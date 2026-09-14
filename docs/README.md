@@ -5,6 +5,8 @@
 
 | 문서 | 내용 |
 | --- | --- |
+| [우리 셋업](setup/README.md) | PC 구성, 세 개의 네트워크, 자원 배분 — **처음 읽을 것** |
+| [Tailscale 설정](setup/tailscale.md) | 원격 접속 |
 | [P3 기획](planning/p3-project-plan.md) | 시나리오, 시스템 구성, 지표, 리스크 |
 | [D1 스파이크](planning/d1-spikes.md) | 기획 확정 전 확인할 것 |
 | [평가 기준](reference/tutor/evaluation.md) | 과제 평가 항목과 저장소 매핑 |
@@ -21,6 +23,7 @@
 
 | 디렉토리 | 내용 |
 | --- | --- |
+| `setup/` | 장비·네트워크 구성과 그 이유 |
 | `network/` | ROS 2 네트워크 구성, 스위치·DDS 설정 |
 | `process/` | 작업 방식과 규약 |
 | `planning/` | 기획과 계획 |
