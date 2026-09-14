@@ -19,7 +19,15 @@ Isaac Sim 공식 저장소도 같은 이유로 standalone 예제를 별도 디�
 
 ## 실행
 
+먼저 워크스페이스를 빌드하고 source 한다. 씬이
+[`rokey_p3_description`](../src/rokey_p3_description/README.md) 패키지의 share 에
+설치되어 있어야 스크립트가 찾을 수 있다.
+
 ```bash
+cd ~/Dev/ROKEY_P3_A3
+colcon build --packages-select rokey_p3_description
+source install/setup.bash
+
 # Isaac Sim 설치 경로에서
 ./python.sh ~/Dev/ROKEY_P3_A3/sim/standalone/<스크립트>.py
 ```
@@ -37,15 +45,33 @@ enable_extension("isaacsim.ros2.bridge")
 [유선 폐쇄망 설정](../docs/network/ros2-wired-network-setup.md)을 따른다 —
 다른 PC 에서 토픽이 안 보이면 그 문서의 진단 순서를 먼저 밟는다.
 
-## 씬 경로
+## 씬 경로를 찾는 법
 
-씬은 [`assets/stages/`](../assets/README.md) 에 있다. 스크립트에서 열 때는
-저장소 루트 기준 상대 경로로 잡아, 각자 클론 위치가 달라도 동작하게 한다.
+ROS 2 노드라면 `get_package_share_directory()` 를 쓰면 된다.
+하지만 이 스크립트들은 Isaac Sim 의 Python 으로 도는데, 그 인터프리터에는
+`ament_index_python` 이 없을 수 있다. 대신 `source` 가 설정해 둔
+`AMENT_PREFIX_PATH` 를 직접 읽는다 — 표준 라이브러리만 쓰므로 어느 런타임에서도 동작한다.
 
 ```python
+import os
 from pathlib import Path
-REPO = Path(__file__).resolve().parents[2]
-stage = REPO / "assets" / "stages" / "my_first_scene.usd"
+
+def share(pkg: str) -> Path:
+    """source 된 워크스페이스에서 패키지의 share 디렉토리를 찾는다."""
+    for prefix in os.environ.get("AMENT_PREFIX_PATH", "").split(os.pathsep):
+        candidate = Path(prefix) / "share" / pkg
+        if candidate.is_dir():
+            return candidate
+    raise RuntimeError(
+        f"{pkg} 의 share 를 찾지 못했다. "
+        "colcon build 후 install/setup.bash 를 source 했는지 확인할 것."
+    )
+
+stage = share("rokey_p3_description") / "stages" / "my_first_scene.usd"
 ```
+
+소스 트리의 경로(`src/rokey_p3_description/stages/...`)를 직접 쓰지 않는다.
+그 경로는 각자 클론 위치에 따라 다르고, 설치본과 어긋나면 고친 씬이 아니라
+옛 씬이 열린다.
 
 `sim/outputs/` 는 실행 산출물 자리이며 추적하지 않는다.

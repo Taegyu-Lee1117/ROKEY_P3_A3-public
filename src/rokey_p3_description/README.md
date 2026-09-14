@@ -1,11 +1,31 @@
-# assets
+# rokey_p3_description
 
-Isaac Sim 이 읽는 USD 씬과 자산. **colcon 빌드 대상이 아니다** — 여기에 ROS 패키지를 만들지 않는다.
+Isaac Sim 이 읽는 USD 씬과 자산을 담은 ROS 2 패키지.
 
 | 폴더 | 내용 |
 | --- | --- |
-| `stages/` | 씬(스테이지). Isaac Sim 에서 열어 실행하는 최상위 파일 |
+| `stages/` | 씬(스테이지). Isaac Sim 에서 여는 최상위 파일 |
 | `models/` | 로봇·물체·장비 등 씬이 참조하는 개별 자산 |
+
+## 왜 패키지 안에 두는가
+
+ROS 2 에서 실행 시점에 파일을 찾는 방법은 share 디렉토리 하나뿐이다.
+`CMakeLists.txt` 의 `install(DIRECTORY ...)` 가 이 폴더들을
+`install/rokey_p3_description/share/rokey_p3_description/` 로 복사하고,
+런치 파일과 노드는 거기서 찾는다.
+
+저장소 루트에 두면 `colcon build` 이후 실행되는 코드가 찾지 못한다.
+*"파일은 있는데 `ros2 launch` 가 못 찾는다"* 는 대부분 install 을 빠뜨린 경우다.
+
+```bash
+colcon build --packages-select rokey_p3_description
+source install/setup.bash
+ros2 pkg prefix --share rokey_p3_description   # 설치 경로 확인
+```
+
+`stages/` 나 `models/` 아래에 새 하위 폴더를 만들어도 `install(DIRECTORY ...)` 가
+통째로 복사하므로 `CMakeLists.txt` 를 고칠 필요는 없다. **새 최상위 폴더를 만들면**
+그때는 `install` 목록에 추가한다.
 
 ## 경로는 반드시 상대 경로로
 
@@ -15,16 +35,17 @@ Isaac Sim 에서 자산을 끌어다 놓으면 참조가 `/home/<내계정>/Dev/
 그 씬을 다른 조원이 열면 자산을 찾지 못하고 빈 씬이 뜬다. 파일이 저장소에 있어도
 재현이 안 되는 것이다 — 계정 이름과 경로가 사람마다 다르기 때문이다.
 
-- 자산은 `assets/` 안에 두고, 씬에서 `../models/…` 같은 **상대 경로**로 참조한다.
+- 자산은 이 패키지 안에 두고, 씬에서 `../models/…` 같은 **상대 경로**로 참조한다.
+  share 로 설치될 때 폴더 구조가 그대로 유지되므로 상대 경로는 설치본에서도 살아 있다.
 - Isaac Sim 기본 제공 자산(원격 경로)은 그대로 참조해도 된다. 복사해 오지 않는다.
 - 커밋 전에 확인한다:
 
   ```bash
   # USDA 는 바로 보인다
-  grep -n "/home/\|/media/\|C:" assets/stages/*.usda
+  grep -n "/home/\|/media/\|C:" stages/*.usda
 
   # USDC(바이너리)는 변환해서 본다
-  usdcat assets/stages/my_first_scene.usd | grep -n "/home/\|/media/\|C:"
+  usdcat stages/my_first_scene.usd | grep -n "/home/\|/media/\|C:"
   ```
 
   걸리는 줄이 있으면 그 참조를 상대 경로로 다시 걸고 저장한다.
@@ -48,17 +69,7 @@ Isaac Sim 에서 자산을 끌어다 놓으면 참조가 `/home/<내계정>/Dev/
 지오메트리·머티리얼·물리처럼 성격이 다른 것을 별도 레이어로 두고 씬에서 합치면
 각자 자기 레이어만 고칠 수 있다. NVIDIA 가 자산 구조 원칙에서 말하는 모듈성이 이것이다.
 
-## 언제 여기서 빼는가
+## 쓰는 쪽
 
-지금은 씬을 사람이 Isaac Sim 에서 직접 연다. 그래서 루트 `assets/` 로 충분하다.
-
-**런치 파일이나 standalone 스크립트가 씬을 열기 시작하면 옮겨야 한다.**
-`colcon build` 후 실행되는 코드는 `install/` 아래를 보는데 루트 `assets/` 는 거기 없다.
-그때는 ROS 2 관행대로 `src/` 의 패키지 안에 두고 share 로 설치한 뒤
-`get_package_share_directory()` 로 찾는다. 이것이 *"파일은 있는데 `ros2 launch` 가 못 찾는"*
-가장 흔한 원인이다.
-
-## 관련
-
-- [`sim/`](../sim/README.md) — 씬을 여는 Isaac Sim standalone 스크립트
-- [`src/`](../src/README.md) — ROS 2 패키지
+- 런치 파일·노드 — `get_package_share_directory("rokey_p3_description")`
+- [Isaac Sim standalone 스크립트](../../sim/README.md) — `AMENT_PREFIX_PATH` 로 share 를 찾는다
