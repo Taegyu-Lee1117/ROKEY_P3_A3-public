@@ -9,7 +9,7 @@
 | [Tailscale 설정](setup/tailscale.md) | 원격 접속 |
 | [P3 기획](planning/p3-project-plan.md) | 시나리오, 시스템 구성, 지표, 리스크 |
 | [일정](planning/schedule.md) | 날짜별 목표와 완료 판정 |
-| [D1 스파이크](planning/d1-spikes.md) | 기획 확정 전 확인할 것 |
+| [첫날 확인 항목](planning/first-day-checks.md) | 기획 확정 전 확인할 것 |
 | [평가 기준](reference/tutor/evaluation.md) | 과제 평가 항목과 저장소 매핑 |
 | [ROS 2 유선 폐쇄망 구성](setup/ros2-wired-network.md) | 스위치·고정 IP·FastDDS 화이트리스트 설정과 그 배경 |
 | [개발 프로세스](process/development-process.md) | V-Model, 테스트 3계층, 작업 순서 |
