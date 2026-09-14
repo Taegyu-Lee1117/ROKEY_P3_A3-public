@@ -20,7 +20,7 @@ colcon build --symlink-install
 source install/setup.bash
 ```
 
-여러 PC 로 통신하려면 [ROS 2 유선 폐쇄망 구성](docs/network/ros2-wired-network-setup.md)을
+여러 PC 로 통신하려면 [ROS 2 유선 폐쇄망 구성](docs/setup/ros2-wired-network.md)을
 먼저 마쳐야 합니다. 빌드를 어디서 해야 하는지는
 [워크스페이스 배치](docs/process/workspace-layout.md)를 보세요 —
 **저장소 상위 폴더에서 빌드하면 설치본이 두 벌 생깁니다.**
@@ -49,6 +49,6 @@ source install/setup.bash
 | [우리 셋업](docs/setup/README.md) | PC 구성, 세 개의 네트워크, 자원 배분 — **처음 읽을 것** |
 | [P3 기획](docs/planning/p3-project-plan.md) | 시나리오, 시스템 구성, 지표, 리스크 |
 | [평가 기준](docs/reference/tutor/evaluation.md) | 과제 평가 항목과 저장소 매핑 |
-| [ROS 2 유선 폐쇄망 구성](docs/network/ros2-wired-network-setup.md) | 스위치·고정 IP·FastDDS 화이트리스트 설정과 그 배경 |
+| [ROS 2 유선 폐쇄망 구성](docs/setup/ros2-wired-network.md) | 스위치·고정 IP·FastDDS 화이트리스트 설정과 그 배경 |
 | [inbox 사용법](docs/process/inbox.md) | 자료를 올리는 위치, 허용 형식, 보안 원칙 |
 | [기여 방법](CONTRIBUTING.md) | 브랜치·PR·문서 규약 |

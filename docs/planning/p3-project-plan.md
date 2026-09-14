@@ -77,7 +77,7 @@
 | 개인 2 | `10.10.0.4` | AMR-A/B Nav2·도킹·교차로 조율·진단 |
 
 4 PC 전부 `net.ipv4.ip_local_port_range` 하한을 40000 으로 올려야 한다
-([네트워크 문서](../network/ros2-wired-network-setup.md)). 도메인 115 가 기본 ephemeral 구간과 겹친다.
+([네트워크 문서](../setup/ros2-wired-network.md)). 도메인 115 가 기본 ephemeral 구간과 겹친다.
 
 ### 2.3 씬 구역 매핑
 

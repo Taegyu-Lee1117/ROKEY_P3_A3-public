@@ -62,7 +62,7 @@ Multiple Robot ROS2 Navigation 튜토리얼 구성을 **그대로 복제한 뒤*
 
 도메인 115 는 기본 ephemeral 포트 구간과 겹친다. 안 맞춰두면
 "가끔 노드가 안 보인다" 가 나오고 원인 찾는 데 오래 걸린다 —
-[네트워크 문서](../network/ros2-wired-network-setup.md) 참고.
+[네트워크 문서](../setup/ros2-wired-network.md) 참고.
 
 ## 오후: 인터페이스 고정 (30분)
 

@@ -104,7 +104,7 @@ tmux attach -t train
 카메라 토픽을 태우면 시뮬레이션이 멈춘 것처럼 보인다.
 
 FastDDS 화이트리스트가 `tailscale0` 을 이미 막고 있으므로
-([네트워크 문서](../network/ros2-wired-network-setup.md) 5번) 설정만 지키면 실수로 새어 나가지 않는다.
+([네트워크 문서](ros2-wired-network.md) 5번) 설정만 지키면 실수로 새어 나가지 않는다.
 
 `ip -br addr` 에 `tailscale0` 이 보이는 것은 정상이다. **DDS 가 그 주소를 쓰지 않을 뿐이다.**
 

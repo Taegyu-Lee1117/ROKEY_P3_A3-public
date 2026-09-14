@@ -3,7 +3,7 @@
 처음 합류하거나 "이 PC는 뭐 하는 거지" 싶을 때 읽는 문서.
 설정 절차가 아니라 **왜 이런 구성인지**를 설명한다. 절차는 아래 링크를 따라간다.
 
-- [ROS 2 유선 폐쇄망 구성](../network/ros2-wired-network-setup.md) — 고정 IP·방화벽·DDS
+- [ROS 2 유선 폐쇄망 구성](ros2-wired-network.md) — 고정 IP·방화벽·DDS
 - [Tailscale 설정](tailscale.md) — 원격 접속
 - [워크스페이스 배치](../process/workspace-layout.md) — 어디서 빌드하는가
 
@@ -192,8 +192,8 @@ Isaac Sim 이 쓸 VRAM 을 브라우저가 잡고 있으면 프레임레이트�
 | --- | --- |
 | ping 도 안 됨 | 케이블, `ip -br addr` 로 내 IP 확인 |
 | ping 은 되는데 토픽이 안 옴 | `ROS_DOMAIN_ID` 일치, `sudo ufw status`, 화이트리스트 |
-| 간헐적으로 노드가 사라짐 | ephemeral 포트 범위 ([네트워크 문서](../network/ros2-wired-network-setup.md) 4번) |
+| 간헐적으로 노드가 사라짐 | ephemeral 포트 범위 ([네트워크 문서](ros2-wired-network.md) 4번) |
 | 유선 꽂으니 인터넷이 끊김 | IPv4 설정에 Gateway 를 넣었거나 "only for resources on its network" 미체크 |
 | 원격에서 SSH 가 안 됨 | `tailscale status` 로 상대가 온라인인지 |
 
-자세한 진단 순서는 [네트워크 문서의 부록](../network/ros2-wired-network-setup.md)에 있다.
+자세한 진단 순서는 [네트워크 문서의 부록](ros2-wired-network.md)에 있다.

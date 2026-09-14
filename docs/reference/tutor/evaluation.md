@@ -87,7 +87,7 @@ PPT 및 발표가 제시한 문서 구성과 시간을 준수하였는가.
 
 | 평가 항목 | 받는 곳 | 현재 |
 | --- | --- | --- |
-| 시스템 통합 — 다중 PC ROS2 통신 | [네트워크 문서](../../network/ros2-wired-network-setup.md) | 작성됨 |
+| 시스템 통합 — 다중 PC ROS2 통신 | [네트워크 문서](../../setup/ros2-wired-network.md) | 작성됨 |
 | 제어 구조 설계 — 다이어그램 문서화 | `docs/architecture/` | 없음 |
 | 제어 방식 선택 근거 (FSM/BT 등) | [ADR](../../adr/README.md) | 템플릿만 |
 | 검증 및 분석 — 정량 지표 | `docs/policy/metrics.md` (신설 예정) | **없음 — 사전 정의가 조건** |
