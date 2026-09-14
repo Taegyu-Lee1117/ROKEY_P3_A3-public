@@ -1,1 +1,19 @@
-# ROKEY_P3_A3
+# ROKEY P3 A3
+
+## 팀
+
+| 이름 | 역할 |
+| --- | --- |
+| 임재범 | 미정 |
+| 전재환 | 미정 |
+| 이태규 | 미정 |
+| 박세준 | 미정 |
+
+## 문서
+
+프로젝트 문서는 [`docs/`](docs/README.md) 에 있습니다.
+정리 전 원본 자료는 [`inbox/`](inbox/README.md) 에 둡니다.
+
+| 문서 | 내용 |
+| --- | --- |
+| [ROS 2 유선 폐쇄망 구성](docs/network/ros2-wired-network-setup.md) | 스위치·고정 IP·FastDDS 화이트리스트 설정과 그 배경 |
