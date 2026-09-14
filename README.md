@@ -9,10 +9,23 @@
 | 이태규 | 미정 |
 | 박세준 | 미정 |
 
-## 문서
+## 저장소 구조
 
-프로젝트 문서는 [`docs/`](docs/README.md) 에 있습니다.
-정리 전 원본 자료는 [`inbox/`](inbox/README.md) 에 둡니다.
+| 디렉토리 | 내용 |
+| --- | --- |
+| [`src/`](src/README.md) | ROS 2 패키지. 루트에서 `colcon build` 로 빌드합니다 |
+| [`assets/`](assets/README.md) | Isaac Sim USD 씬과 자산. 빌드 대상이 아닙니다 |
+| [`docs/`](docs/README.md) | 문서. `images/` 에 문서용 그림을 둡니다 |
+| [`inbox/`](inbox/README.md) | 정리 전 메모·초안 |
+
+## 작업 규칙
+
+- 개인 작업은 **폴더가 아니라 브랜치**로 나눕니다 — `feat/<패키지명>`, `fix/...`, `docs/...`
+- ROS 2 코드는 전부 `src/` 아래 패키지로 만듭니다
+- USD 씬은 `assets/stages/`, 참조 자산은 `assets/models/`
+- 자세한 절차는 [CONTRIBUTING.md](CONTRIBUTING.md)
+
+## 문서
 
 | 문서 | 내용 |
 | --- | --- |
