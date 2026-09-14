@@ -18,7 +18,6 @@
 | [inbox 사용법](process/inbox.md) | 자료를 올리는 위치, 허용 형식, 보안 원칙 |
 | [reference](reference/README.md) | 강의 자료·샘플 패키지를 두는 로컬 전용 폴더 |
 | [ADR](adr/README.md) | 승인된 설계 결정 |
-| [ADR 0001](adr/0001-devops-after-design.md) | DevOps 확장은 설계가 닫힌 뒤에 |
 | [RFC](rfc/README.md) | 결정 전 제안 |
 
 ## 디렉토리
