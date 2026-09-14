@@ -42,7 +42,7 @@ enable_extension("isaacsim.ros2.bridge")
 
 `~/.bashrc` 에 넣어 둔 `ROS_DOMAIN_ID` 와 `FASTRTPS_DEFAULT_PROFILES_FILE` 이
 이 프로세스에도 그대로 적용된다. 즉 Isaac Sim 이 발행하는 토픽도
-[유선 폐쇄망 설정](../docs/network/ros2-wired-network-setup.md)을 따른다 —
+[유선 폐쇄망 설정](../docs/setup/ros2-wired-network.md)을 따른다 —
 다른 PC 에서 토픽이 안 보이면 그 문서의 진단 순서를 먼저 밟는다.
 
 ## 씬 경로를 찾는 법
