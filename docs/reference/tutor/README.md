@@ -8,6 +8,7 @@
 | 받은 날짜 | 폴더·파일명 | 내용 | 원본 위치 |
 | --- | --- | --- | --- |
 | 2026-09-14 | [`evaluation.md`](evaluation.md) | 과제 평가 기준 (100점 만점) | 강사 배포 |
+| 2026-09-14 | [`digital-twin-and-isaac-sim.md`](digital-twin-and-isaac-sim.md) | 디지털 트윈 개념, Isaac Sim 을 쓰는 이유 | 강사 배포 (이미지 미포함) |
 
 ## 쓰는 법
 
