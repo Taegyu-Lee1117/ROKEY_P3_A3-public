@@ -7,6 +7,7 @@
 | --- | --- |
 | [평가 기준](reference/tutor/evaluation.md) | 과제 평가 항목과 저장소 매핑 |
 | [ROS 2 유선 폐쇄망 구성](network/ros2-wired-network-setup.md) | 스위치·고정 IP·FastDDS 화이트리스트 설정과 그 배경 |
+| [워크스페이스 배치](process/workspace-layout.md) | 클론 위치, 빌드를 어디서 하는가 |
 | [inbox 사용법](process/inbox.md) | 자료를 올리는 위치, 허용 형식, 보안 원칙 |
 | [reference](reference/README.md) | 강의 자료·샘플 패키지를 두는 로컬 전용 폴더 |
 | [ADR](adr/README.md) | 승인된 설계 결정 |

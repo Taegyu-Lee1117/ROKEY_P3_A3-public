@@ -9,11 +9,27 @@
 | 이태규 | 미정 |
 | 박세준 | 미정 |
 
+## 빠른 시작
+
+Ubuntu 24.04 + ROS 2 Jazzy 기준입니다. 저장소 자체가 colcon 워크스페이스입니다.
+
+```bash
+git clone https://github.com/jaebeom/ROKEY_P3_A3.git
+cd ROKEY_P3_A3
+colcon build --symlink-install
+source install/setup.bash
+```
+
+여러 PC 로 통신하려면 [ROS 2 유선 폐쇄망 구성](docs/network/ros2-wired-network-setup.md)을
+먼저 마쳐야 합니다. 빌드를 어디서 해야 하는지는
+[워크스페이스 배치](docs/process/workspace-layout.md)를 보세요 —
+**저장소 상위 폴더에서 빌드하면 설치본이 두 벌 생깁니다.**
+
 ## 저장소 구조
 
 | 디렉토리 | 내용 |
 | --- | --- |
-| [`src/`](src/README.md) | ROS 2 패키지. 루트에서 `colcon build` 로 빌드합니다 |
+| [`src/`](src/README.md) | ROS 2 패키지. 저장소 루트에서 `colcon build` 로 빌드합니다 |
 | [`sim/`](sim/README.md) | Isaac Sim standalone 스크립트. `python.sh` 로 실행합니다 |
 | [`docs/`](docs/README.md) | 문서. `images/` 에 문서용 그림을 둡니다 |
 | [`inbox/`](inbox/README.md) | 정리 전 메모·초안 |
