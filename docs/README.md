@@ -5,6 +5,8 @@
 
 | 문서 | 내용 |
 | --- | --- |
+| [P3 기획](planning/p3-project-plan.md) | 시나리오, 시스템 구성, 지표, 리스크 |
+| [D1 스파이크](planning/d1-spikes.md) | 기획 확정 전 확인할 것 |
 | [평가 기준](reference/tutor/evaluation.md) | 과제 평가 항목과 저장소 매핑 |
 | [ROS 2 유선 폐쇄망 구성](network/ros2-wired-network-setup.md) | 스위치·고정 IP·FastDDS 화이트리스트 설정과 그 배경 |
 | [개발 프로세스](process/development-process.md) | V-Model, 테스트 3계층, 작업 순서 |
@@ -21,6 +23,7 @@
 | --- | --- |
 | `network/` | ROS 2 네트워크 구성, 스위치·DDS 설정 |
 | `process/` | 작업 방식과 규약 |
+| `planning/` | 기획과 계획 |
 | `policy/` | 팀이 지켜야 하는 기준 |
 | `reference/` | 강사·외부에서 받은 자료. Markdown 만 추적 |
 | `adr/` | 되돌리기 어려운 결정과 그 근거 |
