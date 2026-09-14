@@ -20,11 +20,15 @@ ros2 pkg create --build-type ament_python <패키지명>
 역할이 다르면 패키지를 나눈다. 인터페이스(msg/srv)는 별도 패키지로 두어야
 다른 패키지에서 순환 의존 없이 참조할 수 있다.
 
+런치 파일·설정·모델 파일은 **패키지 안에 두고 install 로 share 에 설치한다.**
+설치하지 않으면 `ros2 launch` 가 찾지 못한다 — 파일이 `src/` 에 있어도 마찬가지다.
+실행 시점에는 `get_package_share_directory()` 로 경로를 얻는다.
+
 ## 여기 두지 않는 것
 
 | 대상 | 위치 |
 | --- | --- |
 | USD 씬·자산 | [`assets/`](../assets/README.md) |
-| Isaac Sim standalone 스크립트 | `sim/` — Isaac 의 `python.sh` 로 실행되므로 colcon 빌드 대상과 섞지 않는다 |
+| Isaac Sim standalone 스크립트 | [`sim/`](../sim/README.md) — Isaac 의 `python.sh` 로 실행되므로 colcon 빌드 대상과 섞지 않는다 |
 | 강사 배포 자료 | [`docs/reference/tutor/`](../docs/reference/tutor/README.md) |
 | 정리 전 메모·초안 | [`inbox/`](../inbox/README.md) |

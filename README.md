@@ -15,6 +15,7 @@
 | --- | --- |
 | [`src/`](src/README.md) | ROS 2 패키지. 루트에서 `colcon build` 로 빌드합니다 |
 | [`assets/`](assets/README.md) | Isaac Sim USD 씬과 자산. 빌드 대상이 아닙니다 |
+| [`sim/`](sim/README.md) | Isaac Sim standalone 스크립트. `python.sh` 로 실행합니다 |
 | [`docs/`](docs/README.md) | 문서. `images/` 에 문서용 그림을 둡니다 |
 | [`inbox/`](inbox/README.md) | 정리 전 메모·초안 |
 
