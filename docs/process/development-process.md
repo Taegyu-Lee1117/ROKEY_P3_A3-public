@@ -56,6 +56,10 @@ src/rokey_p3_<이름>/
 L3 만 예외다. 여러 패키지가 함께 도는 시나리오이고 Isaac 런타임에서 실행되므로
 [`sim/tests/`](../../sim/tests/README.md) 에 둔다.
 
+날짜별 목표와 완료 판정은 [일정](../planning/schedule.md)에 있다.
+CI 를 더 확장하는 시점은 [ADR 0001](../adr/0001-devops-after-design.md) 에서 정했다 —
+**설계가 닫히기 전에는 착수하지 않는다.**
+
 ## GitHub 을 어디까지 쓰는가
 
 | 기능 | 쓰는가 | 이유 |
