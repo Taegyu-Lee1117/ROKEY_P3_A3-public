@@ -30,7 +30,7 @@ source install/setup.bash
 | 디렉토리 | 내용 |
 | --- | --- |
 | [`src/`](src/README.md) | ROS 2 패키지. 저장소 루트에서 `colcon build` 로 빌드합니다 |
-| [`sim/`](sim/README.md) | Isaac Sim standalone 스크립트. `python.sh` 로 실행합니다 |
+| [`sim/`](sim/README.md) | Isaac Sim standalone 스크립트와 L3 테스트. `python.sh` 로 실행합니다 |
 | [`docs/`](docs/README.md) | 문서. `images/` 에 문서용 그림을 둡니다 |
 | [`inbox/`](inbox/README.md) | 정리 전 메모·초안 |
 
@@ -39,6 +39,7 @@ source install/setup.bash
 - 개인 작업은 **폴더가 아니라 브랜치**로 나눕니다 — `feat/<패키지명>`, `fix/...`, `docs/...`
 - ROS 2 코드는 전부 `src/` 아래 패키지로 만듭니다
 - USD 씬과 자산은 [`src/rokey_p3_description/`](src/rokey_p3_description/README.md) 에 두고 share 로 설치합니다
+- 구현 전에 합격 조건을 먼저 정합니다 — [개발 프로세스](docs/process/development-process.md)
 - 자세한 절차는 [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## 문서
