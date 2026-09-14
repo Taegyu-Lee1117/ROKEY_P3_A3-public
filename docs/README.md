@@ -1,9 +1,22 @@
-# docs
+# 문서
 
-정리된 문서를 주제별 디렉토리로 나눠 보관한다.
+프로젝트 소개와 팀 구성은 [루트 README](../README.md)에 있습니다.
+정리 전 원본 자료는 [`inbox/`](../inbox/README.md)에 둡니다.
+
+| 문서 | 내용 |
+| --- | --- |
+| [ROS 2 유선 폐쇄망 구성](network/ros2-wired-network-setup.md) | 스위치·고정 IP·FastDDS 화이트리스트 설정과 그 배경 |
+| [inbox 사용법](process/inbox.md) | 자료를 올리는 위치, 허용 형식, 보안 원칙 |
+| [ADR](adr/README.md) | 승인된 설계 결정 |
+| [RFC](rfc/README.md) | 결정 전 제안 |
+
+## 디렉토리
 
 | 디렉토리 | 내용 |
 | --- | --- |
-| `network/` | ROS 2 네트워크 구성, 스위치/DDS 설정 |
+| `network/` | ROS 2 네트워크 구성, 스위치·DDS 설정 |
+| `process/` | 작업 방식과 규약 |
+| `adr/` | 되돌리기 어려운 결정과 그 근거 |
+| `rfc/` | 아직 결정되지 않은 제안 |
 
-정리 전 원본 자료는 저장소 루트의 `inbox/` 에 둔다.
+문서를 추가하면 이 표와 루트 README 의 표에 같이 추가한다.
