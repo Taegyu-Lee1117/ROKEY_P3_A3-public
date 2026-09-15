@@ -13,6 +13,8 @@
 | `dev03` | 이태규 | `10.10.0.13` | 포트 3·4 교대 | 개발 |
 | `dev04` | 박세준 | `10.10.0.14` | 포트 3·4 교대 | 개발 |
 
+<img width="672" height="422" alt="image" src="https://github.com/user-attachments/assets/bc517f1a-0bfd-46ae-a2b8-e24af85ad3be" />
+
 - 스위치: TP-Link TL-SG105S-M2 (5포트, 2.5G). 케이블 4개. 마스터가 2개를 상시 점유하므로 **개인 노트북은 동시에 2대**.
 - Tailscale: 6대 모두 연결. 주소는 `100.x.x.x` 로 자동 배정되며 유선 IP 와 무관하다. `tailscale status` 로 확인.
 - 별칭(`master01`, `dev01`)은 실행 기록(`evidence/runs/`)에서 장비를 가리키는 ID 다. 사람 이름 대신 쓴다.
