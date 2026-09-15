@@ -9,7 +9,7 @@
 | Python 파일·함수 | snake_case | collect_metrics.py |
 | ROS 토픽·프레임 | 소문자 snake_case; robot namespace 명시 | carter_a/odom |
 | 브랜치 | feat/fix/docs/test/refactor/chore/ci + topic; 도구 codex/claude 허용 | fix/interlock-timeout |
-| ADR·RFC | NNNN-kebab-title.md; 디렉토리 내 증가 | 0001-evidence-workflow.md |
+| ADR·RFC | NNNN-kebab-title.md; 디렉토리 내 증가 | 0001-intersection-lease-policy.md |
 | inbox 메모·review·analysis | YYYY-MM-DD-owner-topic.md; owner는 GitHub handle | 2026-09-15-jaebeom-reset.md |
 | protocol | scenario-phase-vN.json | delivery-pilot-v1.json |
 | run | UTC compact + host + 8자리 hex | 20260915T010203Z-master01-a1b2c3d4.json |

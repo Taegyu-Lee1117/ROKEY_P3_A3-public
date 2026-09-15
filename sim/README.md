@@ -68,4 +68,4 @@ simulation_app.close()
 `sim/outputs/`는 추적하지 않는 로컬 산출물 자리다.
 공유할 실측은 [evidence](../evidence/README.md)의 원본 보존·manifest·리뷰 흐름을 따른다.
 
-공식 자료 확인일: **2026-09-15**. 이 PR에서 Isaac/GPU 실행 검증은 하지 않았다.
+공식 자료 확인일: **2026-09-15**. 마스터에서의 실행 검증은 아직 없다.
