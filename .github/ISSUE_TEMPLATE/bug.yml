@@ -40,4 +40,4 @@ body:
     id: log
     attributes:
       label: 관측 증거와 가설
-      description: run ID, 코드 SHA, protocol, 원본 위치·hash를 적고 관측/가설/미확인을 구분하세요. 비밀이나 대량 로그는 붙이지 마세요.
+      description: 어느 커밋에서, 무엇을 봤고(관측), 원인은 뭐라고 생각하는지(가설)를 나눠 적습니다. 긴 로그는 붙이지 말고 위치만.

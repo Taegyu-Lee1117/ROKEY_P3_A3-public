@@ -1,77 +1,94 @@
-# ROS 2 유선 실험망 구성
+# ROS 2 유선 폐쇄망 구성 (스위치 + FastDDS 화이트리스트)
 
-상태: **현장 적용 전 검증 절차**. 기존 교육 자료의 고정 IP·DDS 설정 예시는 유지하되,
-전역 방화벽 해제, 일괄 sysctl 수정, 사람별 공유 IP를 기본 절차에서 제외했다.
-이 문서의 명령은 Linux/Ubuntu 현장 호스트용이며 이 PR에서 실행하지 않았다.
+교육 자료 "GPU-개인PC—ROS 네트워크 구성 및 설정"을 실제 환경에 맞게 정정한 버전.
+왜 이렇게 하는지는 [부록](#부록-이-설정을-왜-하는가)에, 전체 그림은 [우리 셋업](README.md)에 있다.
 
-## 전제와 변경 기록
+## 전제
 
-| 항목 | 초기 후보 / 확인 상태 |
+| 항목 | 값 |
 | --- | --- |
-| OS / ROS | Ubuntu 24.04 / Jazzy, 호스트별 설치 버전 미확인 |
-| Isaac Sim | 계획의 5.1, 정확한 설치·패치 버전 미확인 |
-| RMW | 기존 후보 `rmw_fastrtps_cpp`, 실제 DDS 버전 확인 필요 |
-| Domain ID | 기존 잠정 합의 `115`; 배정 범위 `115`~`121`는 담당자 재확인 |
-| 유선 대역 | 기존 후보 `10.10.0.0/24`, 현장 경로 중복 확인 필요 |
-| 물리 연결 | 포트 1·2 마스터 상시, 포트 3·4 팀원 PC 교대 |
+| OS / ROS 2 | Ubuntu 24.04 / Jazzy (Isaac Sim 5.1.0 이 요구하는 조합. Humble 아님) |
+| RMW | `rmw_fastrtps_cpp` (Jazzy 기본) |
+| ROS_DOMAIN_ID | 우리 조 배정 `115`~`121` 중 **115** (팀 전원 동일) |
+| 유선 대역 | `10.10.0.0/24` (= 넷마스크 `255.255.255.0`). 스위치 폐쇄망 |
+| 무선 | rokey3 AP. 인터넷 전용, ROS 트래픽 없음 |
+| 스위치 | TP-Link TL-SG105S-M2 (5포트 2.5G), 케이블 4개 |
 
-ROS 2의 "마스터 PC"는 팀의 장비 별칭이다. ROS 1 `roscore`와 같은 등록 서버를 의미하지 않는다.
-동일 domain ID만으로 통신 성공이나 접근 통제가 보장되지 않는다. 도메인 ID는 논리적 분리이며 인증 수단이 아니다.
+원본 자료의 `WSL2 humble` 표기는 오기다. WSL2 는 NAT 뒤라 고정 IP 를 못 받고, Humble 은 Isaac 5.1 과 맞지 않는다.
 
-변경 전 현재 IP·route, 방화벽 규칙, DDS 파일·환경, 커널 포트 설정을 기록한다.
-한 번에 한 계층만 변경하고 전후 결과를 같은 실행 기록에 남긴다.
-WSL2·컨테이너는 별도 네트워크 구성이 필요하며 네이티브 Ubuntu 절차를 그대로 적용했다고 보지 않는다.
+## IP 배정
 
-## 1. 고정 IP와 기본 경로
+**사람마다 자기 주소가 있다.** 케이블은 4개라 개인 노트북은 동시에 2대만 붙지만, 주소는 나눠 쓰지 않는다.
 
-주소는 [호스트 인벤토리](host-inventory.md)의 현장 확인된 배정을 따른다.
-동시 유선 슬롯이 2개인 개인 PC 4대에도 각자 고유 IP를 예약한다.
-다음은 기존 대역을 유지하기로 한 경우의 Ubuntu GUI 절차다.
+| 장비 | IP | 누구 |
+| --- | --- | --- |
+| 마스터 1 (`master01`) | `10.10.0.1` | 공용 |
+| 마스터 2 (`master02`) | `10.10.0.2` | 공용 |
+| `dev01` | `10.10.0.11` | 임재범 |
+| `dev02` | `10.10.0.12` | 전재환 |
+| `dev03` | `10.10.0.13` | 이태규 |
+| `dev04` | `10.10.0.14` | 박세준 |
 
-1. 케이블 연결 후 `ip -br addr`로 실제 유선 NIC를 확인한다.
-2. Settings → Network → Wired → IPv4에서 Manual을 선택한다.
-3. 자기 호스트 주소와 `/24` 또는 `255.255.255.0`을 입력한다.
-4. 인터넷에 연결되지 않은 실험망은 gateway·DNS를 비운다.
-5. 해당 UI에 있으면 "Use this connection only for resources on its network"를 선택한다.
-6. 연결을 재적용하고 아래 결과를 확인한다. 원격 연결을 끊을 수 있는 재설정은 현장 복구 경로를 확보한다.
+배정표의 기준 위치는 [장비 목록](host-inventory.md)이다. 바뀌면 거기를 고친다.
+
+같은 IP 가 둘이면 ARP 충돌로 **양쪽 다 끊긴다.** IP 는 노트북 설정에 들어가는 값이지 케이블에 붙어 있지 않아서,
+케이블을 나눠 쓰는 것만으로는 충돌이 막히지 않는다. 그래서 한 사람에 한 주소다.
+(9/14 까지는 `.3`/`.4` 를 둘씩 나눠 썼다. 아직 `.3`/`.4` 인 사람은 위 표대로 바꾼다.)
+
+Netmask 는 전부 `255.255.255.0`, Gateway 는 **비워둔다**. 인터넷은 무선으로 나간다.
+
+## 1. 고정 IP 설정
+
+1. LAN 케이블을 PC 와 스위치에 연결한다.
+2. Settings → Network → Wired 의 톱니바퀴 아이콘 클릭.
+3. IPv4 탭에서 **Manual** 선택.
+4. Address 에 자기 주소, Netmask 에 `255.255.255.0`. Gateway 와 DNS 는 비워둔다.
+5. **"Use this connection only for resources on its network" 를 체크한다.**
+   체크하지 않으면 유선이 기본 경로를 잡아채 무선 인터넷이 끊긴다.
+6. Apply 후, 유선 연결 토글을 OFF → ON 하여 재적용한다.
+
+확인:
 
 ```bash
-ip -br addr
-ip route
-ip route get 10.10.0.1  # 자기 주소가 아닌 유선 peer로 변경
-ip route get 1.1.1.1   # 인터넷 연결 쪽 NIC인지 확인
-ping -c 3 10.10.0.1    # 자기 주소가 아닌 peer로 변경
+ip -br addr             # enp*  UP  10.10.0.xx/24 가 보여야 한다
+ip route                # default 가 wlo* (무선) 쪽이어야 한다
+```
+
+## 2. 유·무선 분리 검증
+
+둘 다 성공해야 한다.
+
+```bash
+# (a) 폐쇄망 — 마스터 1 로 ping
+ping -c 3 10.10.0.1
+
+# (b) 인터넷 — 무선으로 나가는지
+ping -c 3 8.8.8.8
 curl -I https://github.com
 ```
 
-유선 기본 경로가 생기는지는 NetworkManager 설정에 따라 다르므로 위 출력으로 판단한다.
-ICMP 무응답은 주소·링크·라우팅·필터링 중 하나의 증상이지 케이블 장애의 확정 진단이 아니다.
+(a) 가 무응답이면 케이블·주소·상대 PC 전원 중 하나다. (b) 가 안 되면 1번의 5단계를 다시 본다.
 
-## 2. 방화벽은 범위를 제한해서 확인
+## 3. 방화벽
+
+ping 이 되어도 방화벽이 DDS 의 UDP 를 막으면 토픽만 안 온다.
 
 ```bash
-sudo ufw status verbose
+sudo ufw status
+```
+
+`Status: inactive` 면 끝. `active` 면 유선 NIC 와 우리 대역만 열어준다 (`ufw disable` 로 통째로 끄지 않는다).
+
+```bash
+sudo ufw allow in on enp4s0 from 10.10.0.0/24 proto udp   # enp4s0 은 ip -br addr 에서 본 자기 유선 NIC 이름
 sudo ufw status numbered
 ```
 
-UFW 활성 여부만으로 DDS 허용 여부를 판정하지 않는다. 실제 규칙·인터페이스·패킷을 확인한다.
-호스트에 적용된 다른 방화벽과 컨테이너 규칙도 있을 수 있다.
-유선망의 초기 통신 검증에 규칙이 필요하면 아래처럼 **유선 NIC와 송신 대역**으로 한정한 규칙을 먼저 검토한다.
+## 4. ephemeral 포트 범위 조정
 
-```bash
-P3_WIRED_IF=enp4s0  # 예시: 반드시 이 호스트에서 확인한 NIC 이름으로 바꾼다
-sudo ufw --dry-run allow in on "$P3_WIRED_IF" from 10.10.0.0/24 to any proto udp
-```
-
-`--dry-run`은 적용하지 않는다. 기존 규칙, 실제 대역, 원격 SSH 유지 여부를 검토한 뒤
-필요한 현장 변경에서만 `--dry-run`을 제거한다. 위 예시는 해당 NIC·대역의 전체 UDP를 허용하므로
-domain과 participant 범위가 정해지면 계산된 포트 범위로 더 좁힌다. 별도 outgoing 제한이 있으면 송신도 확인한다.
-등록한 규칙과 번호를 기록해 필요 시 해당 규칙만 되돌린다. 전역 `ufw disable`은 기본 해결책으로 쓰지 않는다.
-([Ubuntu UFW 공식 문서](https://documentation.ubuntu.com/server/how-to/security/firewalls/index.html))
-
-## 3. Domain 115와 ephemeral 포트
-
-기본 DDS 포트 계산은 다음과 같다. `D`는 domain ID, `P`는 0부터 시작하는 participant ID다.
+Linux 기본 ephemeral 포트 범위는 `32768–60999` 다. DDS 는 도메인 ID `D` 에 대해 `7400 + 250×D` 부터 포트를 쓰므로
+도메인 115 는 `36150`~, 121 은 `37650`~ 이고 전부 이 구간과 겹친다.
+다른 프로그램이 그 포트를 먼저 잡으면 **그 PC 만 간헐적으로** 디스커버리에 실패한다.
 
 | 용도 | 계산식 | D=115, P=0 |
 | --- | --- | --- |
@@ -80,140 +97,215 @@ domain과 participant 범위가 정해지면 계산된 포트 범위로 더 좁�
 | discovery unicast | `7410 + 250×D + 2×P` | `36160` |
 | user unicast | `7411 + 250×D + 2×P` | `36161` |
 
-일반적인 Linux ephemeral 범위 `32768–60999`와 겹친다. 겹침은 **충돌 가능성**이며
-간헐적 discovery 실패의 원인이 확정됐다는 뜻은 아니다. 현재 호스트에서 먼저 읽는다.
+`P` 는 같은 PC 의 참가자(프로세스) 번호다. 도메인 121 의 P=119 까지 써도 `37899` 이므로 하한 40000 이면 충분하다.
 
 ```bash
-sysctl net.ipv4.ip_local_port_range
-sysctl net.ipv4.ip_local_reserved_ports
-ss -uapn
+echo 'net.ipv4.ip_local_port_range = 40000 60999' | sudo tee /etc/sysctl.d/99-ros-domain.conf
+sudo sysctl --system
+sysctl net.ipv4.ip_local_port_range   # 40000  60999
 ```
 
-기본 계산에서 participant는 호스트의 ROS node 개수와 동일하다고 가정하지 않는다.
-composed node, 여러 ROS context, daemon과 실행 프로세스를 함께 확인한다.
-P=119의 마지막 포트는 domain 115에서 `36399`, domain 121에서 `37899`다.
-P=120부터는 다음 domain의 포트와 겹칠 수 있다.
-([ROS 2 Jazzy 공식 포트 계산 원문](https://raw.githubusercontent.com/ros2/ros2_documentation/jazzy/source/Concepts/Intermediate/About-Domain-ID.rst))
+**스위치에 붙는 전 PC 에 동일하게 적용한다.**
+([ROS 2 Domain ID 문서](https://docs.ros.org/en/jazzy/Concepts/Intermediate/About-Domain-ID.html))
 
-팀 배정 변경이 가능하면 충돌 없는 낮은 domain을 협의하는 것이 한 선택지다.
-115를 유지해야 하면 필요한 포트 범위와 실제 커널 설정을 바탕으로 예약 포트 또는 ephemeral 범위 조정을 검토한다.
-기존 예약 값을 덮어쓰지 않으며, 변경 이유·전후 값·롤백 방법을 기록한다.
-이전 문서의 `40000 60999` 일괄 적용은 participant 범위와 다른 서비스 영향을 검토하지 않아 기본값에서 제거했다.
+## 5. FastDDS 유선 전용 설정
 
-## 4. Fast DDS의 유선 인터페이스 제한
+ROS 2 토픽이 무선이나 가상 인터페이스(Tailscale, Docker)로 새지 않게 인터페이스를 제한한다.
+`ip -br addr` 에 `tailscale0`, `docker0` 가 보인다면 이 설정이 특히 중요하다 —
+화이트리스트가 없으면 참가자가 그 주소들까지 광고해서 상대가 닿지 않는 경로로 연결을 시도한다.
 
-`interfaceWhiteList`는 **로컬 송수신 인터페이스 목록**이다. 상대 호스트의 접속 허용 목록이나 인증 규칙이 아니다.
-각 PC에 자기 유선 주소만 넣으면 다른 PC 주소가 바뀌어도 이 로컬 목록을 수정할 필요는 없다.
-아래는 `master01=10.10.0.1`일 때의 기본 UDP 프로파일 예시다.
-다른 호스트는 `10.10.0.1`을 자신의 확인된 유선 주소로 바꾼다.
+화이트리스트는 **자기 PC 의 로컬 인터페이스** 주소만 매칭한다. 없는 주소는 무시되므로
+아래 파일을 **전 PC 에 그대로 복사**해 쓰면 된다.
 
 ```bash
 mkdir -p ~/.ros
-cat > ~/.ros/fastdds_whitelist.xml <<'XML'
+cat > ~/.ros/fastdds_whitelist.xml << 'EOF_XML'
 <?xml version="1.0" encoding="UTF-8" ?>
-<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
-  <transport_descriptors>
-    <transport_descriptor>
-      <transport_id>p3_wired_udp</transport_id>
-      <type>UDPv4</type>
-      <interfaceWhiteList>
-        <address>127.0.0.1</address>
-        <address>10.10.0.1</address>
-      </interfaceWhiteList>
-    </transport_descriptor>
-  </transport_descriptors>
-  <participant profile_name="p3_wired" is_default_profile="true">
-    <rtps>
-      <userTransports><transport_id>p3_wired_udp</transport_id></userTransports>
-      <useBuiltinTransports>false</useBuiltinTransports>
-    </rtps>
-  </participant>
-</profiles>
-XML
-sha256sum ~/.ros/fastdds_whitelist.xml
+<dds xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+    <profiles>
+        <transport_descriptors>
+            <transport_descriptor>
+                <transport_id>wired_udp</transport_id>
+                <type>UDPv4</type>
+                <interfaceWhiteList>
+                    <address>127.0.0.1</address>
+                    <address>10.10.0.1</address>
+                    <address>10.10.0.2</address>
+                    <address>10.10.0.11</address>
+                    <address>10.10.0.12</address>
+                    <address>10.10.0.13</address>
+                    <address>10.10.0.14</address>
+                </interfaceWhiteList>
+            </transport_descriptor>
+        </transport_descriptors>
+        <participant profile_name="wired_only" is_default_profile="true">
+            <rtps>
+                <userTransports>
+                    <transport_id>wired_udp</transport_id>
+                </userTransports>
+                <useBuiltinTransports>false</useBuiltinTransports>
+            </rtps>
+        </participant>
+    </profiles>
+</dds>
+EOF_XML
+ls -l ~/.ros/fastdds_whitelist.xml
 ```
 
-loopback은 같은 호스트의 UDP 통신 확인에 사용한다.
-이 예시는 builtin transport를 끄므로 builtin shared-memory transport도 사용하지 않는다.
-따라서 성능 최적화가 끝난 프로파일이 아니다. 같은 호스트의 대용량 전송 병목이 확인되면
-공유 메모리를 포함한 프로파일을 별도 비교하고 설정 해시를 구분한다.
-`interfaceWhiteList`는 Fast DDS 2.14.5 공식 문서에 지원 기능으로 설명되어 있다.
-Jazzy라는 이름만으로 실제 DDS 버전을 단정하거나 다른 버전의 XML 문법을 섞지 않는다.
-([Fast DDS 2.14.5 인터페이스 설정](https://fast-dds.docs.eprosima.com/en/v2.14.5/fastdds/transport/whitelist.html))
+`127.0.0.1` 은 반드시 포함한다. `useBuiltinTransports=false` 로 공유메모리 전송이 꺼지므로
+같은 PC 안의 노드 간 통신이 localhost UDP 로 이루어진다.
 
-## 5. 실행 셸과 discovery 설정
+> `interfaceWhiteList` 는 Fast DDS 2.14(Jazzy)에서 동작하지만 deprecated 이며,
+> 향후 `<interfaces><allowlist>` 형식으로 옮겨야 한다.
+> ([Fast DDS 2.14 문서](https://fast-dds.docs.eprosima.com/en/v2.14.5/fastdds/transport/whitelist.html))
 
-아래는 **외부 ROS 노드의 유선 통합 테스트용 셸** 예시다.
-설정을 바꾼 뒤에는 기존 프로세스를 종료하고 같은 환경으로 다시 실행한다.
+## 6. 환경 변수 등록
+
+`~/.bashrc` 에 직접 기록한다. 현재 셸에만 `export` 하면 새 터미널에서 전부 사라진다.
 
 ```bash
+cat >> ~/.bashrc << 'EOF_RC'
 source /opt/ros/jazzy/setup.bash
 export ROS_DOMAIN_ID=115
 export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
-export FASTRTPS_DEFAULT_PROFILES_FILE="$HOME/.ros/fastdds_whitelist.xml"
-unset ROS_LOCALHOST_ONLY ROS_STATIC_PEERS ROS_DISCOVERY_SERVER
-export ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
-
-printenv ROS_DISTRO ROS_DOMAIN_ID RMW_IMPLEMENTATION FASTRTPS_DEFAULT_PROFILES_FILE ROS_AUTOMATIC_DISCOVERY_RANGE
-sha256sum "$FASTRTPS_DEFAULT_PROFILES_FILE"
-ros2 daemon stop
-ros2 daemon start
+export FASTRTPS_DEFAULT_PROFILES_FILE=$HOME/.ros/fastdds_whitelist.xml
+EOF_RC
+source ~/.bashrc
 ```
 
-`SUBNET`은 DDS middleware에서 multicast로 발견 가능한 범위를 사용한다.
-멀티캐스트를 쓰지 않는 대안으로 Jazzy의 `LOCALHOST` + `ROS_STATIC_PEERS` 또는
-Fast DDS Discovery Server가 있으나, 주소·프로파일·운영 방식이 달라진다.
-초기에는 한 방식만 검증하고, 바꿀 때 Isaac의 bundled RMW에서도 지원·동작하는지 확인한다.
-([Jazzy discovery 설정 원문](https://raw.githubusercontent.com/ros2/ros2_documentation/jazzy/source/Tutorials/Advanced/Improved-Dynamic-Discovery.rst))
+확인 후 데몬 재시작:
 
-Isaac Sim 5.1은 내부 ROS/Python 환경이 다르다. **위의 `/opt/ros/jazzy/setup.bash`를 source한 셸에서
-무조건 Isaac을 실행하지 않는다.** 네이티브 ROS가 자동 source되지 않는 깨끗한 환경에서
-NVIDIA의 내부 Jazzy 라이브러리 경로 절차를 따른다. `bash --norc`만으로는 상속된 환경 변수가 없어지지 않는다.
-Domain/RMW/프로파일 경로는 Isaac 실행 프로세스에도 명시하고 Bridge·ROS2 Context 설정을 확인한다.
-GUI·tmux·서비스·컨테이너는 `~/.bashrc`를 읽는지 다르므로 셸 파일의 존재를 적용 증거로 삼지 않는다.
-([Isaac Sim 5.1 설치·환경 설정](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/install_ros.html))
+```bash
+printenv ROS_DISTRO ROS_DOMAIN_ID RMW_IMPLEMENTATION FASTRTPS_DEFAULT_PROFILES_FILE
+ros2 daemon stop && ros2 daemon start
+```
 
-## 6. 통신을 단계별로 검증
+`export ROS_DISTRO=...` 는 넣지 않는다. `setup.bash` 가 알아서 넣는 값이라 수동 지정하면 소싱 순서에 따라 꼬인다.
 
-같은 PC에서 시작한 뒤 두 마스터 사이, 유선에 연결한 개인 PC 순서로 확인한다.
-각 터미널에 5번 환경이 적용되어 있어야 한다.
+**Isaac Sim 은 이 `~/.bashrc` 가 적용된 터미널에서 띄우지 않는다.** Isaac 5.1 은 내부 Python 3.11 을 쓰고
+Jazzy 는 3.12 라서 섞이면 죽는다. Isaac 용 터미널은 [`sim/README.md`](../../sim/README.md) 대로 따로 연다.
+
+## 7. 통신 테스트
+
+같은 PC 안에서 먼저 확인한다.
 
 ```bash
 # 터미널 A
-ros2 run demo_nodes_cpp talker
+ros2 run demo_nodes_py talker
+
 # 터미널 B
-ros2 run demo_nodes_cpp listener
+ros2 run demo_nodes_py listener
 ```
+
+그다음 PC 간 확인 — 한 대에서 talker, 나머지에서 listener 를 띄운다.
+`[INFO] I heard: [Hello World: N]` 이 출력되면 성공. (9/14 에 도메인 105 로 마스터 간 확인 완료. 115 로 재확인할 것.)
+
+노드가 보이는지 확인:
 
 ```bash
 ros2 node list
-ros2 topic list -t
-ros2 topic info /chatter --verbose
+ros2 topic list
 ros2 topic echo /chatter
 ```
 
-1. 송신·수신 양방향과 재시작 후 재발견을 확인한다. 메시지 수·기간·중단 여부를 기록한다.
-2. 실제 사용하는 서비스·액션도 각각 호출해 본다. 토픽 성공이 모든 DDS 동작의 성공을 뜻하지 않는다.
-3. Isaac의 `/clock` 수신, 단일 발행자, 관련 노드의 `use_sim_time`, TF timestamp와 reset 동작을 확인한다.
-4. 최소 센서에서 목표 센서 부하로 올리며 QoS, topic 도착률·대역폭, RTF, GPU·VRAM을 측정한다.
-   `ros2 topic hz` 결과는 수신 측 관측값이며 센서 설정 주기 자체의 증거가 아니다.
-5. 프로파일이 실제 유선만 사용했는지 packet capture로 확인한다. 예: 유선·무선·`tailscale0`에서
-   DDS 헤더의 `RTPS` signature와 주소·포트를 비교한다. 포트 번호만으로 Tailscale 외부 암호화 패킷을
-   ROS 유출로 판정하지 않는다. 원본 캡처는 접근 제한된 증거로 보관한다.
+토픽이 되면 실제로 쓸 서비스·액션과 Isaac 의 `/clock` 수신도 같은 방식으로 확인한다.
+토픽 성공이 DDS 전체의 성공은 아니다.
 
-## 트러블슈팅: 원인 후보와 확인 증거
+## 트러블슈팅
 
-| 증상 | 확인할 후보 / 다음 관측 |
+| 증상 | 원인 |
 | --- | --- |
-| ping 실패 | 링크·주소 중복·대역·route·ICMP 필터링; `ip -br addr`, `ip route`, 상대 호스트 상태 |
-| ping 성공, 노드 안 보임 | domain, discovery 방식, 프로파일 실제 적용, UDP 규칙, DDS 오류 로그 |
-| 노드는 보임, 데이터 없음 | 토픽·타입·QoS 호환, 송신 상태, 데이터 경로·MTU·부하 |
-| 간헐적 discovery 실패 | 포트 점유, 프로세스 재시작, 손실·리소스 부족 등; 실패 시각과 패킷·로그 대조 |
-| 유선 재연결 후 장애 | 중복 IP, NIC 주소 변경, 오래된 프로파일·daemon·참가자 상태 |
-| `/clock`은 옴, TF 오류 | `use_sim_time`, 센서 timestamp, reset·시간 점프, clock 발행자 중복 |
-| 새 터미널에서만 실패 | 환경과 파일 해시 비교; shell startup·서비스 환경 차이 |
+| ping 은 되는데 토픽이 안 옴 | `ROS_DOMAIN_ID` 불일치 / ufw 활성 / 화이트리스트 파일이 로드 안 됨 |
+| 갑자기 양쪽 다 통신 끊김 | 같은 IP 를 두 대가 쓰고 있다 (IP 충돌). `.3`/`.4` 옛 설정이 남은 PC 가 있는지 확인 |
+| Tailscale·Docker 켠 뒤로 안 됨 | 가상 인터페이스가 잡힌 상태. `echo $FASTRTPS_DEFAULT_PROFILES_FILE` 로 XML 이 실제로 로드됐는지 확인 |
+| 아까는 됐는데 새 터미널에서 안 됨 | 환경 변수를 `~/.bashrc` 에 넣지 않음 |
+| 간헐적으로 노드가 안 보임 | ephemeral 포트 충돌 (4번 적용) 또는 오래된 `ros2 daemon` (재시작) |
+| 유선 연결 후 인터넷 끊김 | IPv4 에 Gateway 입력했거나 "only for resources on its network" 미체크 |
+| Isaac 을 띄우면 이상하게 죽음 | ROS 를 source 한 터미널에서 띄웠다. 6번 마지막 문단 |
+| `/opt/ros/jazzy/setup.bash: No such file` | 해당 PC 의 ROS 2 배포판이 다름. 전 PC Jazzy 여야 한다 |
 
-Humble과 Jazzy는 교차 버전 통신을 무조건 불가능하다고 단정하지 않는다.
-P3는 검증 범위를 줄이기 위해 합의한 Jazzy·메시지 버전을 맞추며 예외는 별도 시험한다.
+---
 
-공식 자료 확인일: **2026-09-15**. 현장 검증일: **미확인**.
+## 부록: 이 설정을 왜 하는가
+
+### 목적
+
+여러 대의 PC 를 **하나의 ROS 2 시스템처럼** 동작하게 만드는 것이다.
+Isaac Sim 을 돌리는 GPU PC 와 개인 노트북에서 띄운 노드가 같은 토픽을 주고받아야 하는데,
+그러려면 모든 장비가 같은 네트워크 위에서 서로를 발견할 수 있어야 한다.
+위 1~7번은 그 조건을 만드는 절차다.
+
+### ROS 2 에는 마스터가 없다
+
+ROS 1 은 `roscore` 가 중앙 등록소 역할을 해서, 모든 노드가 `ROS_MASTER_URI` 로 한 곳을 바라봤다.
+ROS 2 는 그게 없다. 대신 DDS 가 **분산 디스커버리**를 한다 —
+노드가 뜨면 네트워크에 "나 여기 있다"를 멀티캐스트로 뿌리고, 그걸 받은 다른 노드가 직접 연결을 맺는다.
+(우리가 "마스터 PC" 라고 부르는 건 공용 GPU PC 라는 뜻이지 ROS 의 마스터가 아니다.)
+
+여기서 두 가지가 따라 나온다.
+
+- 설정 파일에 상대 PC 의 주소를 적을 곳이 없다. **같은 네트워크에 있고 도메인 ID 가 같으면 자동으로 붙는다.**
+- 반대로, 격리해 주는 장치도 없다. 옆 조가 같은 망에 같은 도메인 ID 로 들어오면 그쪽 토픽이 그대로 섞인다.
+
+`ROS_DOMAIN_ID` 가 조별로 배정되는 이유가 이것이다. 도메인 ID 는 DDS 가 쓰는 UDP 포트 번호를 결정하고
+(`7400 + 250 × 도메인 ID` 부터), 번호가 다르면 애초에 서로의 패킷을 듣지 않는다.
+**팀 내에서 한 명이라도 값이 다르면 그 사람만 아무것도 안 보인다.**
+
+### 왜 굳이 유선인가
+
+무선으로도 원리상 되지만, 실제로는 잘 깨진다.
+
+- DDS 디스커버리는 멀티캐스트에 의존하는데, Wi-Fi 에서 멀티캐스트는 가장 낮은 전송률로 나가고 재전송이 없다.
+  패킷이 조용히 사라져서 "노드가 떴다 사라졌다" 하는 증상이 나온다.
+- 교육장 AP 는 클라이언트 간 통신을 막아두는 경우가 많다. 그러면 ping 도 안 된다.
+- Isaac Sim 의 카메라·포인트클라우드 토픽은 수십~수백 Mbps 를 쉽게 넘긴다. 공용 AP 로는 감당이 안 되고,
+  같은 AP 를 쓰는 다른 조까지 느려진다.
+
+그래서 **ROS 트래픽은 유선 스위치, 인터넷은 무선**으로 역할을 나눈다.
+스위치는 외부와 연결되지 않은 폐쇄망이라 다른 조 트래픽이 섞일 일도 없다.
+
+### 각 단계가 막는 것
+
+| 단계 | 없으면 생기는 일 |
+| --- | --- |
+| 고정 IP (`10.10.0.X/24`) | DHCP 서버가 없는 폐쇄망이라 주소를 못 받는다. 링크로컬(`169.254.x.x`)로 떨어져 서로 다른 대역이 된다 |
+| Gateway 비우기 + "only for resources on its network" | 유선이 기본 경로를 가져가는데 그 너머에 인터넷이 없어서 웹·apt 가 전부 죽는다 |
+| 사람마다 고유 IP | 같은 주소 두 대가 동시에 붙으면 ARP 충돌로 둘 다 끊긴다 |
+| 방화벽 확인 | DDS 는 동적 UDP 포트를 쓴다. 방화벽이 인바운드를 막으면 ping 은 되는데 토픽만 안 온다 |
+| ephemeral 포트 조정 | 도메인 115 의 포트(36150~)를 다른 프로그램이 먼저 점유하면 그 PC 만 간헐적으로 디스커버리에 실패한다 |
+| FastDDS 화이트리스트 | 참가자가 유선·무선 주소를 **둘 다** 광고한다. 상대가 닿지 않는 무선 주소로 연결을 시도하다 타임아웃을 기다려 디스커버리가 느려지거나 실패한다 |
+| `~/.bashrc` 에 기록 | 터미널을 새로 열 때마다 설정이 사라진다. `ros2 launch` 를 여러 터미널에서 띄우는 순간 일부만 통신된다 |
+| 전 PC 동일 배포판 | Humble 과 Jazzy 는 DDS 버전과 메시지 정의가 달라 서로 붙지 않는다 |
+
+### 이걸 알아야 하는 이유
+
+프로젝트 중 가장 자주 만나는 장애가 **"노드는 떴는데 토픽이 안 온다"** 이고,
+그 원인의 대부분은 코드가 아니라 이 문서의 네트워크 계층에 있다.
+원인을 모르면 멀쩡한 콜백 함수를 몇 시간씩 들여다보게 된다.
+
+증상을 계층으로 나눠서 접근하면 빠르다.
+
+1. **케이블·IP 계층** — `ip -br addr` 로 내 주소 확인 → 상대에게 `ping`.
+   여기서 막히면 ROS 문제가 아니다.
+2. **도메인·방화벽 계층** — `echo $ROS_DOMAIN_ID` 로 팀원과 값 대조, `sudo ufw status` 확인.
+   ping 은 되는데 `ros2 node list` 에 상대가 안 보이면 대개 여기다.
+3. **DDS 설정 계층** — `echo $FASTRTPS_DEFAULT_PROFILES_FILE` 로 프로파일이 실제로 적용됐는지 확인.
+4. **ROS 계층** — 여기까지 통과했는데 안 되면 그제야 토픽 이름, QoS, 메시지 타입을 본다.
+
+1~3 을 건너뛰고 4 부터 보는 것이 시간을 가장 많이 잡아먹는다.
+
+### 시연 전 체크리스트
+
+각자 자기 PC 에서 아래를 실행하고 결과를 맞춰본다.
+
+```bash
+ip -br addr | grep 10.10.0      # 내 IP 가 배정표와 같은가
+ping -c 3 10.10.0.1             # 마스터 1 에 닿는가
+sudo ufw status                 # inactive 이거나 유선 UDP 허용 규칙이 있는가
+echo $ROS_DOMAIN_ID             # 팀 전원 115 인가
+echo $FASTRTPS_DEFAULT_PROFILES_FILE
+sysctl net.ipv4.ip_local_port_range   # 40000 60999
+ros2 node list                  # 팀원 노드가 보이는가
+```
+
+마지막 줄에서 팀원 노드가 보이면 준비 완료다.

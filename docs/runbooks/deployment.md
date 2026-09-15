@@ -38,5 +38,5 @@ commit만으로 충분하지 않다. 실행된 install·설정·씬·모델의 �
 - reset barrier와 smoke 확인 후 새 run을 기록한다.
 - 이전 상태 확인도 실패하면 동작을 재개하지 않고 packet을 전달한다.
 
-자동 deploy 스크립트·self-hosted runner는 아직 없다. 이 PR에서 현장 배포를 수행하지 않는다.
+자동 deploy 스크립트·self-hosted runner는 아직 없다.
 계정/명령 권한 설치는 [역할 가이드](../process/agent-workflow.md)의 현장 적용 항목이다.

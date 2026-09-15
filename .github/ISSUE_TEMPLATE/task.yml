@@ -23,10 +23,10 @@ body:
       label: 완료 판정 (합격 조건)
       description: |
         **숫자로 적습니다.** "잘 동작함" 은 판정이 아닙니다.
-        목표가 미정이면 pilot으로 표시하고 측정 정의·분모부터 정합니다. Acceptance는 사전 frozen protocol이 필요합니다.
+        합격선 숫자가 아직 없으면 "pilot" 이라고 적고 무엇을 어떻게 잴지(정의·분모)만 씁니다.
       placeholder: |
         - 20회 시도 중 19회 이상 바구니 안착
-        - 한 품목당 소요 시간 목표는 pilot 후 별도 acceptance protocol에서 확정
+        - 한 품목당 소요 시간: pilot 후 D6 에 확정
         - 파지 실패 시 재시도 1회 후 Alert 발행
     validations:
       required: true
@@ -49,11 +49,11 @@ body:
     id: pc
     attributes:
       label: 담당 PC
+      description: 별칭은 docs/setup/host-inventory.md
       options:
-        - master01 — 시뮬레이터 후보
-        - master02 — 런타임 후보
-        - dev01 또는 dev02 — 개발
-        - dev03 또는 dev04 — 개발
+        - 마스터 1 (master01) — Isaac Sim
+        - 마스터 2 (master02) — 비전·오케스트레이터
+        - 개인 노트북 (dev01~dev04)
         - 무관
 
   - type: textarea

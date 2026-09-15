@@ -24,7 +24,7 @@
 
 CODEOWNERS는 확인된 handle과 실제 리뷰 담당이 정해진 뒤 넣는다.
 가짜 팀 계정이나 모든 영역을 한 사람에게 임의 배정하지 않는다.
-이 PR은 규칙 적용·사람 승인·호스트 배포를 수행하지 않았다.
+GitHub 설정은 아직 적용하지 않았다. 팀장이 UI 에서 적용한다.
 
 공식 근거:
 [GitHub 보호 브랜치](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches),
