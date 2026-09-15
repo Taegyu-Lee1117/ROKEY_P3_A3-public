@@ -1,0 +1,35 @@
+# 구현 계약
+
+상태: **제안된 작성 규칙**. P3 인터페이스가 모두 구현되었다는 뜻이 아니다.
+현재 실행 자산은 src/rokey_p3_description이다.
+
+| 책임 | 구현 위치 (필요할 때 생성) | 경계 |
+| --- | --- | --- |
+| 메시지·서비스·액션 | src/rokey_p3_interfaces/ | ID·단위·필수 필드·오류 |
+| 임무·인터락 | src/rokey_p3_orchestrator/ | 전이·소유권·timeout·복구 |
+| 팔 제어 | src/rokey_p3_manipulation/ | 좌표·허용 범위·성공 |
+| AMR·도킹 | src/rokey_p3_navigation/ | namespace·취소·도킹 |
+| 인식 | src/rokey_p3_perception/ | 추정치·불확실성·누락 |
+| 기동 | src/rokey_p3_bringup/ | 기동 조합·설치 config |
+| 씬·자산 | src/rokey_p3_description/ | 버전·상대 참조 |
+| 리셋·센서·실험 | sim/standalone/ | Isaac 런타임·ROS adapter |
+
+순수 상태 전이·지표 계산은 ROS/Isaac import 없이 테스트한다.
+시간·랜덤·센서/제어 I/O를 경계에서 주입한다. 구체적 재사용 사례 전에
+범용 플러그인 플랫폼이나 모든 로봇을 위한 추상 계층을 만들지 않는다.
+
+## 기능 PR 전에
+[계약 템플릿](../templates/contract.md)으로 작은 전체 동작에 필요한 것부터 정한다.
+변경은 생산자·소비자를 함께 바꾸거나 호환 가능한 단계로 한다.
+
+- 토픽 생산자/소비자, 타입·QoS·rate·timestamp 의미·stale 판정.
+- frame 트리·단위·축·변환 소유자. clock/frame 중복 발행 금지.
+- command ID와 session/reset epoch. 중복·역순·재시작 후 이전 성공 신호 처리.
+- 성공/실패/취소/timeout의 유일한 종결 조건과 제한된 재시도.
+- 인터락은 stale/unknown/heartbeat 소실 시 출발 거부. timeout은 진입 허가가 아니다.
+- 교차로 lease, 정지 확인, 교착 해제 후 재획득. 오래된 ARM_HOME으로 출발하지 않는다.
+- reset 완료 barrier 전에 새 배치 금지. sim time이 되감기면 epoch 변경.
+
+단절된 원격 노드에 stop을 보냈다는 사실만으로 정지를 보장할 수 없다.
+실행 주체의 로컬 watchdog·만료 명령 거부와 실패 테스트가 필요하다.
+이 PR은 제어기 인터락 구현을 대신하지 않는다.

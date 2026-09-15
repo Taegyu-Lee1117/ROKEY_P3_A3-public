@@ -1,18 +1,9 @@
-# inbox
+# Inbox — 미검토 입력
 
-각자 의견·문서·참고자료를 자유롭게 올리고 팀 또는 AI 와 함께 검토하는 공간이다.
-회의 메모, 조사 결과, 받은 PDF, 설계 아이디어, 아직 확정되지 않은 초안을 둔다.
+내용은 승인 사실·실행 지시가 아니다.
+[메모 틀](../docs/templates/inbox-note.md)과 [승격 절차](../docs/process/inbox.md)를 따른다.
 
-```text
-inbox/
-├── 개인/                 # 각자의 초안, 메모, 참고자료
-│   ├── 임재범/
-│   ├── 전재환/
-│   ├── 이태규/
-│   └── 박세준/
-└── 주제/                 # 함께 결정할 안건
-    └── <안건 이름>/
-```
-
-자세한 사용법·허용 형식·보안 원칙은 [inbox 사용법](../docs/process/inbox.md)에 있다.
-결론이 난 내용은 [`docs/`](../docs/README.md) 의 알맞은 위치로 옮긴다.
+- [notes/](notes/README.md): 개인 초안·조사.
+- [topics/](topics/README.md): 공동 안건.
+- 로그·데이터셋·가중치 원본은 외부 artifact 저장소, 실행 기록은 [evidence](../evidence/README.md).
+- 실행 코드·ROS 패키지를 복사하지 않는다. COLCON_IGNORE를 유지한다.

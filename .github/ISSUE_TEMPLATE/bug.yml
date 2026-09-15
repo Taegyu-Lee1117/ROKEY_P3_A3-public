@@ -39,5 +39,5 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: 로그·출력
-      render: text
+      label: 관측 증거와 가설
+      description: run ID, 코드 SHA, protocol, 원본 위치·hash를 적고 관측/가설/미확인을 구분하세요. 비밀이나 대량 로그는 붙이지 마세요.

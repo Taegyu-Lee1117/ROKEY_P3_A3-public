@@ -1,48 +1,29 @@
-# Contributing
+# 기여 방법
 
-## 작업 흐름
+1. main에서 목적이 하나인 브랜치를 만든다. [명명 규칙](docs/process/naming.md)을 따른다.
+2. issue에 요구사항·재현·완료 조건·담당과 필요한 [계약](docs/architecture/README.md)을 정한다.
+3. 분석·구현은 개발 환경에서 한다. 마스터는 [측정·배포 지원](docs/process/agent-workflow.md)에 집중한다.
+4. 저장소 검사와 해당 L1/L2를 실행하고, 동작 변경은 예약된 master L3 run으로 검증한다.
+5. PR에 요구사항·변경·검사 결과·run·한계를 연결한다.
+6. 작성자 외 팀원 1명이 검토한 뒤 병합한다. GitHub에서 강제할 설정은 [별도 안내](docs/process/github-governance.md).
 
-1. `main`을 최신화하고 목적이 하나인 브랜치를 만듭니다.
-2. **구현 전에 합격 판정 조건을 정합니다** — [개발 프로세스](docs/process/development-process.md),
-   지표 정의는 [정량 지표](docs/policy/metrics.md).
-3. 테스트를 먼저 만들고, 구현하고, `colcon test` 로 L1·L2 를 통과시킵니다.
-4. 시나리오가 걸린 변경이면 로컬에서 L3(`sim/tests/`)를 돌립니다.
-5. PR 템플릿의 V-Left / V-Right 를 채웁니다 — 체크만 하지 말고 결과 수치를 적습니다.
-6. 리뷰를 반영한 뒤 병합합니다.
+```bash
+python3 tools/check_repository.py
+python3 tools/evidence.py validate --base origin/main
+python3 -m unittest discover -s tests -v
+```
 
-권장 브랜치 접두사는 `feat/`, `fix/`, `docs/`, `test/`, `refactor/`, `chore/`, `ci/`입니다.
+ROS 변경은 colcon build/test, Isaac 변경은 [sim 안내](sim/README.md)에 따른다.
+CI와 실제 장비 검증은 구분해 보고한다.
+[측정 정책](docs/policy/metrics.md)에 따라 pilot/acceptance와 실패·누락을 분리한다.
+큰 원본은 [evidence](evidence/README.md)의 외부 저장소로 보낸다.
 
-L1·L2 는 PR 마다 GitHub Actions 에서 자동으로 돕니다 (`.github/workflows/ci.yml`).
-L3 는 GPU 가 필요해 CI 에서 돌지 않으므로 각자 로컬에서 돌리고 결과를 PR 에 적습니다.
+## 변경 범위와 기록
+기존 코드·표준 라이브러리·현재 의존성을 먼저 사용한다.
+새 추상화·서비스·SDK는 실제 필요와 제거 비용을 PR에 적는다.
+단순 구현 선택은 PR, 비용이 큰 결정은 [ADR](docs/adr/README.md)에 이유를 남긴다.
+[inbox](docs/process/inbox.md)의 미검토 주장을 승인 사실로 인용하지 않는다.
 
-## 최소 변경 원칙
-
-- 기존 코드·표준 라이브러리·현재 의존성을 먼저 재사용합니다.
-- 현재 요구사항과 무관한 범용화·정리·의존성 추가는 별도 PR로 분리합니다.
-- 안전장치와 계약 테스트를 코드량 감축 대상으로 보지 않습니다.
-
-## 기여 기록 원칙
-
-- 기여의 1차 기록은 Markdown 명단이 아니라 Git 커밋의 author 정보와 GitHub PR 이력입니다.
-- 각자 GitHub 계정에 연결된 이메일로 커밋하고, 가능하면 본인 브랜치에서 본인 PR을 엽니다.
-- 실제 공동 작성은 커밋 메시지 끝에 `Co-authored-by: 이름 <GitHub 연결 이메일>`을 추가합니다.
-- PR의 `기여자·역할`에는 이번 변경의 작성자, 리뷰어, 실제 담당 범위를 적습니다.
-- README는 팀 소개를 위한 보조 기록이며 커밋·PR 이력을 대신하지 않습니다.
-
-## 의존성 추가 기준
-
-- 표준 라이브러리나 기존 의존성으로 해결할 수 있는지 먼저 확인합니다.
-- provider SDK는 해당 adapter를 구현할 때만 추가하고 optional dependency로 분리합니다.
-- 새 의존성의 목적, 버전 범위, 라이선스, 제거 가능성을 PR에 기록합니다.
-
-## 문서와 자료
-
-- 아직 정리되지 않은 자료는 [`inbox/`](inbox/README.md)에 둡니다. 사용법은 [inbox 사용법](docs/process/inbox.md)을 따릅니다.
-- 결론이 난 내용은 [`docs/`](docs/README.md)의 알맞은 위치로 옮기고 색인 표에 추가합니다.
-- 되돌리기 어려운 결정은 [ADR](docs/adr/README.md), 결정 전 제안은 [RFC](docs/rfc/README.md)로 남깁니다.
-
-## 완료 조건
-
-- 정상 경로와 주요 실패 경로를 확인함
-- 로그·기록에서 민감 데이터가 제외됨
-- 관련 문서가 함께 갱신됨
+기여의 1차 기록은 Git author와 PR 이력이다. 공동 작성은 실제 기여에 맞춰
+Co-authored-by를 사용한다. 에이전트가 사람의 기여·검토·승인을 만들어 적지 않는다.
+완료는 정상/주요 실패 경로, 관련 문서, 증거 범위와 미실행 검증을 함께 설명할 수 있는 상태다.
