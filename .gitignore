@@ -17,7 +17,7 @@ inbox/**
 !inbox/COLCON_IGNORE
 
 # 데이터셋·가중치 파일 자체는 저장소에 넣지 않는다. 원본은 마스터 PC 에 두고
-# 저장소에는 신원(sha256)만 남긴다. 일부러 넣어야 할 때만 git add -f.
+# 저장소에는 신원(sha256)만 남긴다. 원본을 git add -f로 우회하지 않는다.
 inbox/**/*.zip
 
 # 센서 덤프는 디스크에 둔다.
@@ -33,7 +33,7 @@ docs/reference/**
 !docs/reference/COLCON_IGNORE
 
 # ---------- 현장 전용 설정 ----------
-# 고정 IP, 로봇 주소, 보정값처럼 PC 마다 다른 값.
+# 실제 호스트 주소·보정값·계정처럼 PC마다 다른 값. 비밀 없는 예시는 별도 리뷰한다.
 config/local/**
 !config/local/README.md
 *.local.yaml
@@ -74,3 +74,15 @@ venv/
 # Claude Code 로컬 worktree·설정 (공유 대상 아님)
 .claude/
 .worktrees/
+
+# ---------- Raw artifacts / credentials ----------
+/artifacts/
+/data/
+.env
+.env.*
+!.env.example
+*.bag
+*.db3
+*.pt
+*.pth
+*.onnx

@@ -1,50 +1,49 @@
-# sim/tests — L3 시스템 테스트
+# sim/tests — 씬 로드 smoke 검사
 
-Isaac Sim 을 **헤드리스**로 띄워 시나리오가 실제로 도는지 확인한다.
-V-Model 의 시스템 테스트 계층이다 — [개발 프로세스](../../docs/process/development-process.md) 참고.
+현재 `test_stage_loads.py`는 **USD를 열고 짧은 앱 업데이트를 수행하는 사전 검사**다.
+물리·ROS 통신·작업 시나리오를 검증하는 L3 시스템 테스트는 아직 구현되지 않았다.
+이 파일의 PASS를 작업 성공률이나 시뮬레이션 안정성의 증거로 사용하지 않는다.
 
-## CI 에서 돌지 않는다
+## 현재 판정 범위
 
-GPU 가 필요하고 그 GPU 는 폐쇄망 안의 공용 실습 PC 에 있다.
-**각자 로컬에서 돌리고 결과를 PR 본문에 적는다.**
+- 입력 USD 파일 존재와 동기 `open_stage()` 성공
+- 120회 앱 업데이트 동안 실행 유지
+- 마지막 확인 시 대기 중인 파일 로드 없음
+- 스테이지와 탐색 가능한 prim 존재
+
+120회는 앱 프레임 수이며 물리 스텝 수나 2초 실행을 뜻하지 않는다.
+검사는 timeline을 재생하지 않고 물체 상태 변화·물리 시간 증가를 관측하지 않는다.
+모든 참조·텍스처의 정상 로딩, 센서 값, ROS, RTF, 작업 완수도 검증하지 않는다.
+리소스가 늦게 로드되면 실패할 수 있으므로 원본 로그와 실제 환경을 함께 확인한다.
+
+NVIDIA 5.1의 [stage API](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/py/source/extensions/isaacsim.core.utils/docs/index.html)는
+동기 `open_stage()`의 반환값을 bool로 정의한다. async 결과처럼 tuple로 풀지 않는다.
+[SimulationApp API](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/py/source/extensions/isaacsim.simulation_app/docs/index.html)의
+`update()`는 앱을 진행한다. 물리를 검증하려면 재생·물리 step과 상태 관측을 별도 구현해야 한다.
 
 ## 실행
 
-워크스페이스를 먼저 빌드하고 source 해야 씬을 찾을 수 있다.
+[sim 실행 안내](../README.md)에서 별도의 ROS 셸로 description 패키지를 빌드하고 설치 경로를 확인한다.
+그다음 ROS native 환경이 섞이지 않은 Isaac 셸에서 **매 검사마다 새 프로세스**로 실행한다.
 
 ```bash
-cd ~/Dev/cobot3_ws/ROKEY_P3_A3
-colcon build --packages-select rokey_p3_description
-source install/setup.bash
-
-# Isaac Sim 설치 경로에서
-./python.sh ~/Dev/cobot3_ws/ROKEY_P3_A3/sim/tests/test_stage_loads.py
+export P3_SCENE_PATH=/absolute/path/to/install/rokey_p3_description/share/rokey_p3_description/stages/my_first_scene.usd
+/absolute/path/to/isaacsim/python.sh /absolute/path/to/ROKEY_P3_A3/sim/tests/test_stage_loads.py
 ```
 
-`pytest` 로 돌리려면 Isaac 의 Python 에 pytest 가 있어야 한다.
+파일 이름은 유지하지만 일반 `pytest` 수집용 테스트 함수는 제공하지 않는다.
+지원하는 실행 경로는 위의 standalone 명령이며 파일을 import하는 것만으로 앱을 띄우지 않는다.
+초기화 이후의 실패에도 `finally`에서 앱을 닫고, 실패는 nonzero exit로 남긴다.
 
-```bash
-./python.sh -m pytest ~/Dev/cobot3_ws/ROKEY_P3_A3/sim/tests/
-```
+현재 일반 CI에서 GPU 검사를 수행했다고 간주하지 않는다.
+현장 실행 시 명령·exit code·stdout/stderr·Git SHA·정확한 Isaac/드라이버 버전·씬 해시를
+[evidence 기록](../../evidence/README.md)에 남긴다. PR에는 그 실행 기록을 연결한다.
+GPU 미실행은 미검증으로 표시하고 성공 기록을 생성하지 않는다.
 
-## 주의: import 순서
+## 시스템 검사를 추가할 때
 
-`SimulationApp` 을 만들기 **전에** `omni` / `pxr` / `isaacsim` 하위 모듈을 import 하면 안 된다.
-Omniverse 는 런타임에 플러그인을 올리기 때문에, 툴킷이 뜨기 전에는 그 모듈들이 존재하지 않는다.
+[메트릭 정책](../../docs/policy/metrics.md)에 맞춰 protocol·측정값·합격선을 먼저 정한다.
+물리 진행·센서·ROS·시나리오 성공 여부마다 검증 항목을 구현하고 그 범위만 보고한다.
+실패·중단·무효 실행도 보존한다. 시나리오별 앱 lifecycle을 일반 pytest로 통합하는 것은 별도 검증 대상이다.
 
-```python
-from isaacsim import SimulationApp
-simulation_app = SimulationApp({"headless": True})
-
-# 나머지 import 는 전부 이 아래
-from isaacsim.core.api import World
-```
-
-`pytest` 는 수집 단계에서 모듈 최상단을 실행하므로, 이 파일들은 최상단에서 앱을 띄운다.
-그래서 한 파일에 하나의 시나리오만 둔다.
-
-## 테스트를 추가할 때
-
-1. [`docs/policy/metrics.md`](../../docs/policy/metrics.md) 에 **합격선을 먼저 적는다.**
-2. 판정은 숫자로 한다 — "잘 동작함" 이 아니라 "20회 중 19회, 평균 4.1 s".
-3. 실패한 경우도 기록한다. 평가 기준이 「한계를 분석했다」 까지 요구한다.
+공식 자료 확인일: **2026-09-15**. 현장 smoke 실행: **미실시**.

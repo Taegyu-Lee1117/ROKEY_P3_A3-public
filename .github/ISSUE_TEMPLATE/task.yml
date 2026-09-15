@@ -23,10 +23,10 @@ body:
       label: 완료 판정 (합격 조건)
       description: |
         **숫자로 적습니다.** "잘 동작함" 은 판정이 아닙니다.
-        아직 실측 전이라 값을 모르면 `D4 실측 후 확정` 이라고 적고, 무엇을 잴지는 지금 정합니다.
+        목표가 미정이면 pilot으로 표시하고 측정 정의·분모부터 정합니다. Acceptance는 사전 frozen protocol이 필요합니다.
       placeholder: |
         - 20회 시도 중 19회 이상 바구니 안착
-        - 한 품목당 소요 시간 D4 실측 후 확정
+        - 한 품목당 소요 시간 목표는 pilot 후 별도 acceptance protocol에서 확정
         - 파지 실패 시 재시도 1회 후 Alert 발행
     validations:
       required: true
@@ -41,7 +41,7 @@ body:
         - L1 단위 — 순수 로직·좌표 변환·파라미터
         - L2 통합 — 토픽·서비스·액션 인터페이스
         - L3 시스템 — Isaac Sim 헤드리스 시나리오
-        - 해당 없음 — 문서·설정
+        - 저장소 harness — 문서·설정·증거
     validations:
       required: true
 
@@ -50,10 +50,10 @@ body:
     attributes:
       label: 담당 PC
       options:
-        - 마스터 1 (10.10.0.1) — Isaac Sim
-        - 마스터 2 (10.10.0.2) — 비전·오케스트레이터
-        - 개인 (10.10.0.3)
-        - 개인 (10.10.0.4)
+        - master01 — 시뮬레이터 후보
+        - master02 — 런타임 후보
+        - dev01 또는 dev02 — 개발
+        - dev03 또는 dev04 — 개발
         - 무관
 
   - type: textarea

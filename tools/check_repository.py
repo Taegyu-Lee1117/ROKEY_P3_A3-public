@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Small repository boundary and local Markdown-link gate; no external requests."""
+import re
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parents[1]
+AREAS = {'.github', 'src', 'sim', 'config', 'docs', 'inbox', 'experiments',
+         'evidence', 'schemas', 'tools', 'tests'}
+ROOT_FILES = {'README.md', 'CONTRIBUTING.md', 'AGENTS.md', 'CLAUDE.md',
+              '.gitignore', '.gitattributes', '.editorconfig', 'LICENSE', 'LICENSE.md'}
+IGNORED_AREAS = ('docs', 'inbox', 'sim', 'config', 'experiments', 'evidence', 'schemas', 'tools', 'tests')
+RAW_SUFFIXES = {'.mcap', '.bag', '.db3', '.log', '.mp4', '.avi', '.mov', '.wav',
+                '.pt', '.pth', '.onnx', '.npy', '.npz', '.zip', '.tar', '.gz'}
+STANDARD_MD = {'README.md', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md',
+               'pull_request_template.md'}
+LINK = re.compile(r'!?\[[^\]\n]*\]\((<[^>\n]+>|[^\s)]+)(?:\s+"[^"]*")?\)')
+REFERENCE = re.compile(r'^\s*\[[^\]]+\]:\s*(<[^>]+>|\S+)', re.M)
+
+
+def git_files(root):
+    result = subprocess.run(['git', '-C', str(root), 'ls-files', '-z', '--cached',
+                             '--others', '--exclude-standard'], capture_output=True, check=True)
+    return sorted(set(result.stdout.decode().split('\0')) - {''})
+
+
+def prose(text):
+    # Do not interpret sample code as a document navigation link.
+    text = re.sub(r'^\s*(```|~~~).*?^\s*\1[^\n]*$', '', text, flags=re.M | re.S)
+    return re.sub(r'`[^`\n]*`', '', text)
+
+
+def local_link_errors(root, relative, text):
+    errors = []
+    content = prose(text)
+    targets = [match.group(1) for pattern in (LINK, REFERENCE) for match in pattern.finditer(content)]
+    for target in targets:
+        target = target.strip('<>')
+        try:
+            parsed = urlsplit(target)
+        except ValueError:
+            errors.append(f'{relative}: malformed link {target}')
+            continue
+        if parsed.scheme or target.startswith(('#', '//')):
+            continue
+        path = unquote(parsed.path)
+        if not path:
+            continue
+        resolved = (root / relative).parent.joinpath(path).resolve()
+        if not resolved.is_relative_to(root.resolve()):
+            errors.append(f'{relative}: link escapes repository: {target}')
+        elif not resolved.exists():
+            errors.append(f'{relative}: missing link target: {target}')
+    return errors
+
+
+def check(root):
+    errors = []
+    for area in IGNORED_AREAS:
+        if not (root / area / 'COLCON_IGNORE').is_file():
+            errors.append(f'{area}/COLCON_IGNORE is required')
+    for relative in git_files(root):
+        path = root / relative
+        if not path.exists() and not path.is_symlink():
+            continue  # staged or unstaged removal is handled by the history gate where needed
+        parts = Path(relative).parts
+        if (len(parts) == 1 and relative not in ROOT_FILES) or (len(parts) > 1 and parts[0] not in AREAS):
+            errors.append(f'{relative}: undeclared top-level responsibility')
+        if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+            errors.append(f'{relative}: symlinks are not permitted in the foundation tree')
+            continue
+        if path.stat().st_size > 10 * 1024 * 1024:
+            errors.append(f'{relative}: exceeds 10 MiB; use external artifacts or review asset storage policy')
+        if path.suffix.lower() in RAW_SUFFIXES:
+            errors.append(f'{relative}: raw data/model/log/archive belongs outside Git')
+        if path.name == 'package.xml' and parts[0] != 'src':
+            errors.append(f'{relative}: ROS packages must live under src/')
+        if path.suffix == '.md':
+            if path.name not in STANDARD_MD and not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*\.md', path.name):
+                errors.append(f'{relative}: use ASCII kebab-case Markdown names')
+            errors.extend(local_link_errors(root, relative, path.read_text(encoding='utf-8')))
+    return errors
+
+
+def main():
+    try:
+        errors = check(ROOT)
+    except (OSError, UnicodeError, subprocess.CalledProcessError) as exc:
+        print(f'Repository check failed: {exc}', file=sys.stderr)
+        return 1
+    if errors:
+        print('\n'.join(errors), file=sys.stderr)
+        return 1
+    print('PASS: repository boundaries, size policy, Markdown file targets (anchors not checked)')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
