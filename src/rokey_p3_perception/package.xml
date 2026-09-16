@@ -10,6 +10,10 @@
 
   <depend>rclpy</depend>
   <depend>rokey_p3_interfaces</depend>
+  <depend>python3-numpy</depend>
+  <depend>python3-opencv</depend>
+  <depend>cv_bridge</depend>
+  <depend>sensor_msgs</depend>
 
   <test_depend>python3-pytest</test_depend>
 
