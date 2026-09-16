@@ -540,8 +540,14 @@ class ArmNode(Node):
         try:
             outcome, detail = self._run_pick(goal_handle)
             if outcome is CANCELLED:
+                # 계약 2.3절 outcome 목록에 취소 값이 없어 `timeout` 에 실어 보낸다.
+                # 결과만 보면 시한 초과와 구분이 안 되므로 취소라는 사실은 로그로 남긴다.
+                # 예외 문서(9/22)가 취소 값을 정하면 그 값으로 바꾼다.
                 result.success = False
-                result.outcome = perm.OUTCOME_TIMEOUT  # 계약 outcome 목록에 취소 값이 없다
+                result.outcome = perm.OUTCOME_TIMEOUT
+                self.get_logger().info(
+                    f'PickPouch {goal_handle.request.order_id}: 취소됨(cancel). '
+                    f'결과 outcome 은 timeout 으로 나간다. detail={detail}')
                 goal_handle.canceled()
                 return result
             if outcome != perm.OUTCOME_OK:
