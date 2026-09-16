@@ -525,15 +525,15 @@ git worktree remove ../ROKEY_P3_A3-review
 ```bash
 cd ~/p3/ROKEY_P3_A3                                  # 마스터의 클론. 여기서는 빌드하지 않는다
 git fetch origin
-git worktree add ../release/20260918-a1b2c3d a1b2c3d   # <날짜-SHA7>. 배포 기록에 같은 이름을 적는다
-cd ../release/20260918-a1b2c3d
+git worktree add ../release/v0.3.0 v0.3.0              # 릴리즈 태그 이름으로. 태그가 없는 후보 커밋은 <날짜-SHA7>
+cd ../release/v0.3.0
 source /opt/ros/jazzy/setup.bash
 colcon build --base-paths src --symlink-install
 source install/setup.bash                            # 이 터미널은 이 release 만 source 한다
 ```
 
 - 롤백은 이전 release 폴더의 `install/setup.bash`를 source하는 것으로 끝난다. 다시 빌드하지 않는다.
-- 아직 병합 전인 후보 커밋(L3 측정용)도 같은 방식이다. 브랜치 이름이 아니라 **SHA**로 폴더를 만든다.
+- 아직 병합 전인 후보 커밋(L3 측정용)도 같은 방식이다. 브랜치 이름이 아니라 **태그 또는 SHA**로 폴더를 만든다. 태그 규칙은 [일정의 릴리즈 규칙](../planning/schedule.md#릴리즈-규칙).
 - 배포 기록을 쓴 뒤 필요 없는 release는 `git worktree remove ../release/<폴더>`로 지운다. 마지막 정상 release 하나는 남긴다.
 - Isaac 셸은 [sim 안내](../../sim/README.md)대로 별도 환경이며, 씬 경로만 그 release의 `install/`을 가리키게 한다.
 
