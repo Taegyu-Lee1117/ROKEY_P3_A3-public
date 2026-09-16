@@ -1,0 +1,8 @@
+# The orchestrator carries out one request (one trip) end to end.
+DeliveryRequest request
+---
+OrderStatus[] orders         # terminal state per order
+bool success                 # true only when every order is SUCCESS
+---
+string phase                 # phase name (same vocabulary as Event names)
+string current_order_id

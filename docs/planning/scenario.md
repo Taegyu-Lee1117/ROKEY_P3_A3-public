@@ -210,6 +210,7 @@ D1 자산 표([기획서 3.1](p3-project-plan.md#31-씬에셋-후보))에 더해
 ## 7. 이 시나리오가 요구하는 계약 항목
 
 계약은 `docs/architecture/`에 [계약 템플릿](../templates/contract.md)으로 쓴다. 아래는 후보 이름이며 계약에서 확정한다.
+파일로 옮긴 초안은 [src/rokey_p3_interfaces](../../src/rokey_p3_interfaces/README.md).
 
 | 종류 | 후보 |
 | --- | --- |
