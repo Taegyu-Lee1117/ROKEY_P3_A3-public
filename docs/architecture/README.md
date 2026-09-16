@@ -14,6 +14,9 @@
 | 씬·자산 | src/rokey_p3_description/ | 버전·상대 참조 |
 | 리셋·센서·실험 | sim/standalone/ | Isaac 런타임·ROS adapter |
 
+패키지마다 담당 1명이 있고 공용 패키지(interfaces·bringup·config)는 orchestration 담당이 소유한다.
+담당 표와 공용 파일 변경 절차는 [Git 가이드](../process/git-start-guide.md#병렬-작업에서-충돌-줄이기).
+
 순수 상태 전이·지표 계산은 ROS/Isaac import 없이 테스트한다.
 시간·랜덤·센서/제어 I/O를 경계에서 주입한다. 구체적 재사용 사례 전에
 범용 플러그인 플랫폼이나 모든 로봇을 위한 추상 계층을 만들지 않는다.

@@ -47,8 +47,8 @@ flowchart LR
 ```mermaid
 flowchart TB
     MAIN0["<b>main</b>"]
-    B1["마스터 1 의 갈래<br/>feat/scene-import"]
-    B2["마스터 2 의 갈래<br/>feat/vision-node"]
+    B1["마스터 1 의 갈래<br/>feat/description-hospital-scene"]
+    B2["마스터 2 의 갈래<br/>feat/perception-pouch-yolo"]
     PR1["PR — 검토 후 병합"]
     MAIN1["<b>main</b> 갱신됨<br/>마스터 1 작업 포함"]
     SYNC["마스터 2 가 최신 main 을 받아<br/>자기 갈래에 합친다<br/>git fetch origin<br/>git merge origin/main"]
@@ -83,15 +83,15 @@ git switch main
 git pull --ff-only origin main
 
 # 1. 내 갈래를 만든다 (이름은 '하는 일'로 짓는다)
-git switch -c feat/scene-import
+git switch -c feat/description-hospital-scene
 
 # 2. 파일을 고친 뒤, 내가 고친 것만 담아 커밋한다
 git status
 git add <내가 고친 파일>
-git commit -m "feat(scene): 병원 씬 임포트"
+git commit -m "feat(description): 병원 씬 임포트"
 
 # 3. GitHub 에 올린다
-git push -u origin feat/scene-import
+git push -u origin feat/description-hospital-scene
 
 # 4. 터미널에 출력된 링크를 눌러 Pull Request 를 만든다 (Base 는 main)
 ```
@@ -226,12 +226,13 @@ git pull --ff-only origin main
 
 브랜치 이름은 [이름과 위치](naming.md)를 따른다.
 `feat` / `fix` / `docs` / `test` / `refactor` / `chore` / `ci` 뒤에 **주제**를 쓴다.
+ROS 코드면 주제 앞에 **패키지 이름**을 먼저 쓴다 — [브랜치 이름과 수명](#브랜치-이름과-수명).
 도구 이름 `codex` / `claude` 도 허용한다.
 
 ```bash
-git switch -c fix/interlock-timeout
+git switch -c fix/navigation-dock-timeout
 git switch -c docs/git-start-guide
-git switch -c feat/intersection-lease
+git switch -c feat/orchestrator-intersection-lease
 ```
 
 **브랜치 이름에 사람 이름을 넣지 않는다.** `naming.md`가 말하듯 이름은
@@ -369,6 +370,191 @@ git merge origin/main
 팀원이 함께 쓰는 브랜치에서 임의로 rebase 하거나 force push 하지 않는다.
 
 ## 병렬 작업에서 충돌 줄이기
+
+### 한 문장으로
+
+> **브랜치는 "하는 일" 단위로 짧게, 충돌 방지는 "패키지 담당제"로.**
+> 사람마다 브랜치 하나를 두고 거기서 계속 일하는 방식은 쓰지 않는다.
+
+### 왜 사람별 브랜치가 아니라 기능별 브랜치인가
+
+"내 브랜치"를 하나 만들어 2주 내내 거기서 일하면 편해 보이지만, 실제로는 이렇게 된다.
+
+| 사람별 브랜치를 쓰면 | 왜 문제인가 |
+|---|---|
+| 브랜치가 안 닫힌다 | 관계없는 변경이 한 PR에 수십 개 쌓여서 리뷰어가 무엇을 봐야 할지 모른다 |
+| 충돌이 줄지 않는다 | 충돌은 **같은 파일의 같은 줄**을 두 사람이 고칠 때 난다. 브랜치를 사람별로 나눠도 같은 파일을 고치면 똑같이 난다 |
+| 되돌릴 수 없다 | 한 기능이 잘못됐을 때 그 기능만 빼내기가 불가능하다 |
+
+그래서 이 저장소는 **이슈 하나 = 브랜치 하나 = PR 하나**로 간다. 브랜치는 1~2일 안에 병합하고 지운다.
+충돌은 브랜치가 아니라 **"누가 어느 폴더를 고치는가"** 를 정해서 막는다. 그게 아래 담당제다.
+
+### 담당 다섯 자리 — 내 폴더만 고친다
+
+기획서의 네 역할을 [계약 문서](../architecture/README.md)의 패키지에 그대로 얹는다.
+**자기 단독 영역 안에서는 아무도 충돌하지 않는다.** 남의 영역을 고쳐야 할 때만 아래 [공용 파일 절차](#공용-파일을-바꿔야-할-때)를 따른다.
+
+| 담당 | 단독 영역 (여기만 고친다) | 이번 시나리오에서 맡는 것 |
+|---|---|---|
+| **simulation** | `src/rokey_p3_description/`, `sim/` | 병원 씬, 조제기·컨베이어·보관함 자산, 봉투 스폰, 끝 정지 센서, 리셋 |
+| **manipulation** | `src/rokey_p3_manipulation/`, `src/rokey_p3_perception/` | M0609 보충, UR5 벨트 끝 픽과 침상 플레이스, 봉투 YOLO·QR |
+| **navigation** | `src/rokey_p3_navigation/` | occupancy map, Nav2, keepout 마스크, 도킹, 대기 열 이동, 사람 인식 노드(perception에 작은 PR로) |
+| **orchestration** | `src/rokey_p3_orchestrator/`, **`src/rokey_p3_interfaces/`, `src/rokey_p3_bringup/`, `config/`** | 요청·배차·조제기 재고 로직·종료 상태·메트릭. 굵은 폴더는 **공용 파일의 소유자** |
+| **저장소 관리** (1명) | `docs/`, `tools/`, `schemas/`, `evidence/` 규칙, `.github/`, GitHub 설정 | 시나리오·기획 문서, 검사기, 이슈·보드, branch protection |
+
+- 담당 이름은 역할이지 사람 이름이 아니다. 누가 어느 역할인지는 첫날 이슈에 적는다.
+- `src/rokey_p3_perception/`은 manipulation 담당이 소유한다. navigation 담당의 사람 인식 노드는 그 패키지에 **작은 PR**로 넣고 manipulation 담당이 리뷰한다.
+- 저장소 관리 담당은 코드 패키지를 소유하지 않는다. 대신 규약·검사기·문서를 혼자 짧은 PR로 고친다(아래 "높음" 경로).
+
+```mermaid
+flowchart LR
+    MAIN0["<b>main</b>"]
+    SKEL["첫날 뼈대 PR<br/>interfaces + 빈 패키지"]
+    MAIN1["<b>main</b>"]
+    S["feat/description-…"]
+    M["feat/manipulation-…"]
+    N["feat/navigation-…"]
+    O["feat/orchestrator-…"]
+    MAIN2["<b>main</b>"]
+    MAIN0 --> SKEL --> MAIN1
+    MAIN1 --> S & M & N & O
+    S & M & N & O -->|"1~2일 안에 PR → 리뷰 → 병합"| MAIN2
+```
+
+### 첫날 순서 — 뼈대 PR이 제일 먼저
+
+네 명이 각자 브랜치에서 메시지 타입을 따로 만들면, 합칠 때 **반드시** 충돌한다. 그래서 순서가 있다.
+
+1. orchestration 담당이 **뼈대 PR** 하나를 올린다. 내용은 `rokey_p3_interfaces`(시나리오 7절의 후보 이름으로 msg/srv/action 초안)와
+   빈 패키지 `rokey_p3_orchestrator`, `rokey_p3_manipulation`, `rokey_p3_navigation`, `rokey_p3_perception`, `rokey_p3_bringup`.
+   각 패키지는 `package.xml`, `setup.py`, 빈 노드 하나, `test/` 자리만 있으면 된다.
+2. 다른 세 명이 그 PR을 리뷰한다. 자기 패키지가 쓸 메시지 필드가 있는지만 본다. 당일 병합한다.
+3. 병합된 뒤 각자 최신 `main`에서 자기 브랜치를 딴다. **뼈대 PR이 병합되기 전에는 `src/`를 건드리지 않는다.**
+   그동안은 이슈에 합격 조건을 쓰고 자기 패키지의 설계를 정리한다.
+
+### 공용 파일을 바꿔야 할 때
+
+메시지 필드가 하나 더 필요하다, launch에 내 노드를 넣어야 한다, 설정값을 추가해야 한다. 자주 있는 일이고 정상이다. 다만 순서가 있다.
+
+1. 소유자(orchestration 담당)에게 먼저 말한다. Slack 한 줄이면 된다. "`DeliveryRequest`에 `mode` 필드 추가 필요".
+2. **그 변경만 담은 별도 브랜치·PR**을 만든다. 내 기능 PR과 섞지 않는다. 요청한 사람이 올려도 되고 소유자가 올려도 된다.
+3. 메시지를 바꾸면 **그 메시지를 쓰는 쪽(생산자·소비자)도 같은 PR에서 고친다.** 계약 문서가 요구하는 규칙이다.
+4. 소유자가 리뷰하고 **당일 병합**한다. 이런 PR을 이틀 넘게 열어 두면 모두가 막힌다.
+5. 다음 날 아침 전원이 `main`을 받아 **깨끗이 다시 빌드**한다(아래 빌드 절).
+
+### 브랜치 이름과 수명
+
+`feat` / `fix` / `docs` … 뒤에 **패키지 이름을 먼저, 그다음 주제**를 쓴다. 이름만 봐도 누구 영역인지 보인다.
+
+| 하는 일 | 브랜치 이름 |
+|---|---|
+| 병원 씬에 조제기·컨베이어 배치 | `feat/description-dispenser-conveyor` |
+| UR5가 벨트 끝에서 봉투 집기 | `feat/manipulation-belt-pick` |
+| 복도 keepout 마스크 | `feat/navigation-keepout-mask` |
+| 요청 큐와 배차 상태 머신 | `feat/orchestrator-dispatch-fsm` |
+| 메시지 필드 추가 (공용) | `feat/interfaces-request-mode` |
+| 예외 시나리오 문서 | `docs/exception-scenario` |
+| 도킹 타임아웃 버그 | `fix/navigation-dock-timeout` |
+
+- 이슈 하나 = 브랜치 하나 = PR 하나. **1~2일 안에** 병합한다. 길어지면 잘라서 먼저 올린다.
+- PR 하나는 리뷰어가 30분 안에 읽을 크기로 유지한다. 파일 10개가 넘으면 나눈다.
+- 병합되면 브랜치를 지운다([병합 후 정리](#10-병합-후-정리)). 후속 작업은 최신 `main`에서 새 브랜치를 딴다.
+
+### 매일 아침 3분
+
+작업을 시작하기 전에 어제 병합된 남의 작업을 받아 온다. 이걸 거르면 저녁에 큰 충돌을 만난다.
+
+```bash
+cd <저장소 경로>
+git status                          # 깨끗해야 한다. 아니면 먼저 커밋
+git switch main
+git pull --ff-only origin main      # 최신 main
+git switch feat/manipulation-belt-pick
+git merge main                      # 내 브랜치에 최신 main 을 합친다
+source /opt/ros/jazzy/setup.bash
+colcon build --base-paths src --symlink-install
+source install/setup.bash
+```
+
+`git merge main`에서 충돌이 나면 [충돌이 발생했을 때](#충돌이-발생했을-때)를 따른다.
+어제 `interfaces`가 바뀌었다는 공지가 있었으면 빌드 전에 `rm -rf build install log`를 먼저 한다.
+
+### 브랜치를 바꾸면 빌드는 어떻게 되나
+
+이 저장소는 루트가 colcon 워크스페이스라 `build/`, `install/`, `log/`가 클론 안에 생긴다.
+`git switch`는 **소스 파일만** 바꾸고 이 세 폴더는 그대로 둔다. 그래서 규칙이 둘이다.
+
+1. **브랜치를 바꿨으면 무조건 `colcon build`를 다시 한다.** 새 패키지·launch·설정 파일은 빌드해야 `install/`에 들어간다.
+2. **인터페이스(msg/srv/action)나 패키지 목록이 다른 브랜치 사이를 오갔으면 `rm -rf build install log` 후 빌드한다.**
+   지운 패키지가 `install/`에 남아 있거나, 옛 메시지 정의가 섞여서 "필드가 없다"는 이상한 에러가 난다.
+
+`--symlink-install`을 쓰면 Python 파일은 링크라서 고친 즉시 반영된다. 하지만 파일을 **새로 만들면** 다시 빌드해야 한다.
+
+### 워크트리 — 노트북에서는 쓰지 않는다
+
+`git worktree`는 한 저장소를 폴더 여러 개로 동시에 체크아웃하는 기능이다. 편리해 보이지만 이 저장소에서는 노트북에서 쓰지 않는다.
+
+- 워크트리마다 `build/`·`install/`이 따로 생겨서 **폴더마다 전부 다시 빌드**해야 한다.
+- 터미널에서 다른 워크트리의 `install/setup.bash`를 source하면 **옛 코드가 조용히 실행**된다. 이 저장소에서 가장 찾기 어려운 사고다.
+- Git이 처음인 사람에게는 "지금 어느 폴더의 어느 브랜치인가"가 하나 더 늘어나는 셈이다.
+
+**클론 하나, 브랜치 하나씩.** 기능을 하나 끝내 PR을 올리고, 리뷰를 기다리는 동안 `main`에서 다음 브랜치를 딴다.
+
+**딱 하나 예외**: 내 작업이 반쯤 된 상태에서 남의 PR 브랜치를 내 PC에서 돌려 봐야 할 때.
+
+```bash
+git fetch origin
+git worktree add ../ROKEY_P3_A3-review origin/feat/navigation-keepout-mask
+cd ../ROKEY_P3_A3-review
+# 새 터미널에서! 이 폴더의 install 만 source 한다
+source /opt/ros/jazzy/setup.bash
+colcon build --base-paths src --symlink-install
+source install/setup.bash
+# ... 확인이 끝나면
+cd ../ROKEY_P3_A3
+git worktree remove ../ROKEY_P3_A3-review
+```
+
+리뷰용 워크트리에서는 커밋하지 않는다. 고칠 게 있으면 PR에 댓글로 남긴다.
+
+### 워크트리 — 마스터의 배포 폴더에는 쓴다
+
+[배포 runbook](../runbooks/deployment.md)은 "release별 독립 디렉토리"를 요구한다. 워크트리가 정확히 그 용도다.
+마스터에서는 **클론 안에서 브랜치를 바꾸지 않는다.** 배포할 커밋마다 폴더를 하나 만든다.
+
+```bash
+cd ~/p3/ROKEY_P3_A3                                  # 마스터의 클론. 여기서는 빌드하지 않는다
+git fetch origin
+git worktree add ../release/20260918-a1b2c3d a1b2c3d   # <날짜-SHA7>. 배포 기록에 같은 이름을 적는다
+cd ../release/20260918-a1b2c3d
+source /opt/ros/jazzy/setup.bash
+colcon build --base-paths src --symlink-install
+source install/setup.bash                            # 이 터미널은 이 release 만 source 한다
+```
+
+- 롤백은 이전 release 폴더의 `install/setup.bash`를 source하는 것으로 끝난다. 다시 빌드하지 않는다.
+- 아직 병합 전인 후보 커밋(L3 측정용)도 같은 방식이다. 브랜치 이름이 아니라 **SHA**로 폴더를 만든다.
+- 배포 기록을 쓴 뒤 필요 없는 release는 `git worktree remove ../release/<폴더>`로 지운다. 마지막 정상 release 하나는 남긴다.
+- Isaac 셸은 [sim 안내](../../sim/README.md)대로 별도 환경이며, 씬 경로만 그 release의 `install/`을 가리키게 한다.
+
+### 리뷰는 옆 레인이 한다
+
+- 리뷰어는 **다른 담당**이다. manipulation PR은 navigation이나 orchestration 담당이 본다.
+- 리뷰에서 보는 것 세 가지: 자기 단독 영역 밖의 파일을 고쳤는가, 계약(메시지·프레임·이벤트 이름)을 어겼는가, 검사 결과와 미실행 검증이 PR에 적혔는가.
+- 병합은 merge commit이다(squash 아님). 병합 후 브랜치를 지운다.
+- GitHub에서 main에 PR 필수·작성자 외 승인 1명·검사 required를 켜는 것은 [GitHub 적용 상태](github-governance.md)의 첫 적용 체크대로 저장소 관리 담당이 한다.
+
+### 이럴 땐 이렇게
+
+| 상황 | 하는 것 |
+|---|---|
+| 내 기능이 남의 패키지 파일을 고쳐야 한다 | 그 담당에게 말하고, 그 파일만 고치는 **별도 PR**. 내 기능 PR에 섞지 않는다 |
+| 기능 두 개를 동시에 하고 싶다 | 브랜치 두 개. 하나를 끝내 PR을 올린 뒤 `main`에서 다음 브랜치를 딴다 |
+| 브랜치를 바꿨더니 launch 파일이 없다고 한다 | `colcon build`를 안 한 것. 빌드하고 `source install/setup.bash` |
+| 메시지에 필드가 없다는 에러가 난다 | interfaces가 다른 브랜치 사이를 오간 것. `rm -rf build install log` 후 빌드 |
+| 남의 PR 브랜치를 내 PC에서 돌려 봐야 한다 | 위 리뷰용 워크트리 예외. 확인 후 지운다 |
+| 마스터에 내 브랜치를 올려 시험하고 싶다 | 클론에서 switch하지 않는다. 이슈에 실험 슬롯을 예약하고 후보 **SHA**로 release 워크트리를 만든다 |
+| 뼈대 PR이 아직 안 올라왔는데 코드를 쓰고 싶다 | 자기 패키지 폴더 안에서만 쓰고 커밋은 뼈대 병합 후 최신 `main`에서 딴 브랜치에 한다 |
 
 ### 어디서 충돌이 나는가
 
@@ -595,7 +781,8 @@ git remote -v
 ## 작업 완료 체크리스트
 
 - [ ] `main`이 아닌 내 작업 브랜치인가
-- [ ] 브랜치 이름이 [naming.md](naming.md) 규칙을 따르는가 (사람 이름 없이)
+- [ ] 브랜치 이름이 [naming.md](naming.md) 규칙을 따르는가 (사람 이름 없이, ROS 코드는 패키지 이름 먼저)
+- [ ] 내 단독 영역 밖의 파일을 고쳤다면 그 담당에게 알리고 별도 PR로 나눴는가
 - [ ] `git config user.name`이 내 이름인가
 - [ ] `git status`에서 의도한 파일만 변경됐는가
 - [ ] 새 파일 이름이 ASCII kebab-case 인가
