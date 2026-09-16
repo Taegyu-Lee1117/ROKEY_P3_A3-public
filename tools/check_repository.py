@@ -17,6 +17,9 @@ RAW_SUFFIXES = {'.mcap', '.bag', '.db3', '.log', '.mp4', '.avi', '.mov', '.wav',
 STANDARD_MD = {'README.md', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md',
                'pull_request_template.md'}
 LINK = re.compile(r'!?\[[^\]\n]*\]\((<[^>\n]+>|[^\s)]+)(?:\s+"[^"]*")?\)')
+FENCE = re.compile(r'(?ms)^(\s*)(```|~~~)[^\n]*$.*?^\s*\2[^\n]*$')
+INLINE_CODE = re.compile(r'(`+)(?:(?!\1)[\s\S])*?\1')
+LINK_DESTINATION = re.compile(r'\]\([^)\n]*\)')
 REFERENCE = re.compile(r'^\s*\[[^\]]+\]:\s*(<[^>]+>|\S+)', re.M)
 
 
@@ -30,6 +33,22 @@ def prose(text):
     # Do not interpret sample code as a document navigation link.
     text = re.sub(r'^\s*(```|~~~).*?^\s*\1[^\n]*$', '', text, flags=re.M | re.S)
     return re.sub(r'`[^`\n]*`', '', text)
+
+
+def blank_out(match):
+    # Keep line numbers stable while removing text that GitHub never parses as an inline delimiter.
+    return re.sub(r'[^\n]', ' ', match.group(0))
+
+
+def tilde_errors(relative, text):
+    """GitHub renders one or two tildes as strikethrough, so a range like D1~D10 can
+    silently strike out everything up to the next tilde in the same block."""
+    masked = text.replace('\\~', '  ')
+    for pattern in (FENCE, INLINE_CODE, LINK_DESTINATION):
+        masked = pattern.sub(blank_out, masked)
+    return [f'{relative}:{number}: tilde in prose renders as strikethrough on GitHub; '
+            f'write the range with a hyphen (D1-D10), spell it out, or keep the tilde inside a code span'
+            for number, line in enumerate(masked.split('\n'), 1) if '~' in line]
 
 
 def local_link_errors(root, relative, text):
@@ -80,7 +99,9 @@ def check(root):
         if path.suffix == '.md':
             if path.name not in STANDARD_MD and not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*\.md', path.name):
                 errors.append(f'{relative}: use ASCII kebab-case Markdown names')
-            errors.extend(local_link_errors(root, relative, path.read_text(encoding='utf-8')))
+            markdown = path.read_text(encoding='utf-8')
+            errors.extend(local_link_errors(root, relative, markdown))
+            errors.extend(tilde_errors(relative, markdown))
     return errors
 
 
@@ -93,7 +114,7 @@ def main():
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: repository boundaries, size policy, Markdown file targets (anchors not checked)')
+    print('PASS: repository boundaries, size policy, Markdown file targets and tildes (anchors not checked)')
     return 0
 
 

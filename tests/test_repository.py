@@ -31,6 +31,16 @@ class RepositoryTests(unittest.TestCase):
     def test_reference_link_checked(self):
         self.assertEqual(1, len(repository.local_link_errors(self.root, 'README.md', '[x]: missing.md')))
 
+    def test_prose_tilde_fails_and_code_or_escape_passes(self):
+        # A range written with a tilde silently strikes through everything up to the next tilde.
+        self.assertEqual(1, len(repository.tilde_errors('docs/a.md', '기간은 D1~D10 이다.\n')))
+        safe = '`D1~D10` 과 [경로](docs/~a.md) 와 \\~ 와\n```text\nrm ~/.ros/x\n```\n'
+        self.assertEqual([], repository.tilde_errors('docs/a.md', safe))
+
+    def test_tilde_error_reports_every_offending_line(self):
+        errors = repository.tilde_errors('docs/a.md', 'D1~D10\nok\n1~2일\n')
+        self.assertEqual(['docs/a.md:1', 'docs/a.md:3'], [e.split(':', 2)[0] + ':' + e.split(':', 2)[1] for e in errors])
+
     def test_raw_log_and_copied_package_fail(self):
         (self.root / 'inbox/capture.mcap').write_bytes(b'fake')
         (self.root / 'inbox/package.xml').write_text('<package/>')
