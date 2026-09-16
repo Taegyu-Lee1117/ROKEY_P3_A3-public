@@ -6,6 +6,13 @@
 계약 5절의 팔 인터락을 여기서도 본다. base/stopped 가 true 이고 1.0 s 이내여야 하고,
 source=BELT 면 belt.at_end 이고 belt.order_id 가 goal 과 같아야 한다.
 
+인터락 위반은 **goal 을 받은 뒤 바로 abort** 하고 outcome 을 rejected_interlock 으로 낸다.
+계약 5절은 "REJECT" 라고 쓰지만 ROS 2 는 거부한 goal 에 result 를 못 싣고, 계약 2.3절이
+rejected_interlock 을 outcome 목록에 두고 있다. 실물 arm 도 같은 선택이다(PR #37).
+스텁이 실물과 다르게 움직이면 스텁을 실물로 바꿀 때 거동이 바뀐다.
+ScanTag 는 result 에 outcome 이 없어서 status=UNREADABLE 로 닫는다. 이것도 실물과 같다.
+goal 거부는 형식 오류(order_id 없음, 모르는 source)만이다.
+
 홈 복귀는 액션 결과를 돌려준 **뒤**에 끝난다. 그래서 계약 2.6절 한 바퀴처럼
 LOAD_DONE 다음에 ARM_HOME 이 오고, ORDER_DONE 다음에 ARM_HOME 이 온다.
 스캔은 홈을 벗어나지만 바로 전달 픽으로 이어져서 그 사이에 ARM_HOME 이 없다.
@@ -73,8 +80,8 @@ class StubArm(Node):
                      goal_callback=self._on_pick_goal,
                      cancel_callback=lambda _: CancelResponse.ACCEPT,
                      execute_callback=self._execute_pick, callback_group=group)
+        # ScanTag 는 형식 검사가 없다. 인터락은 실행에서 보고 UNREADABLE 로 닫는다.
         ActionServer(self, ScanTag, f'/{common.NAMESPACE}/scan_tag',
-                     goal_callback=self._on_scan_goal,
                      cancel_callback=lambda _: CancelResponse.ACCEPT,
                      execute_callback=self._execute_scan, callback_group=group)
         ActionServer(self, Refill, '/m0609/refill',
@@ -113,19 +120,22 @@ class StubArm(Node):
         return bool(self._belt) and fresh and self._belt.at_end and self._belt.order_id == order_id
 
     def _on_pick_goal(self, goal):
-        if not self._base_is_stopped():
-            self.get_logger().warning('base/stopped 가 true 가 아니거나 오래됐다. 픽을 거부한다.')
+        """형식만 본다. 인터락은 실행에서 보고 outcome 으로 돌려준다."""
+        if not goal.order_id:
+            self.get_logger().warning('PickPouch goal 에 order_id 가 없다. 거부한다.')
             return GoalResponse.REJECT
-        if goal.source == PickPouch.Goal.SOURCE_BELT and not self._belt_ready(goal.order_id):
-            self.get_logger().warning('벨트 끝에 이 주문의 봉투가 없다. 픽을 거부한다.')
+        if goal.source not in (PickPouch.Goal.SOURCE_BELT, PickPouch.Goal.SOURCE_DECK):
+            self.get_logger().warning(f'PickPouch source={goal.source} 를 모른다. 거부한다.')
             return GoalResponse.REJECT
         return GoalResponse.ACCEPT
 
-    def _on_scan_goal(self, goal):
+    def _pick_interlock(self, goal):
+        """계약 5절 팔 동작 guard. 통과하면 빈 문자열, 아니면 사람이 읽을 이유."""
         if not self._base_is_stopped():
-            self.get_logger().warning('base/stopped 가 true 가 아니거나 오래됐다. 스캔을 거부한다.')
-            return GoalResponse.REJECT
-        return GoalResponse.ACCEPT
+            return f'base/stopped={self._stopped} 가 true 가 아니거나 오래됐다'
+        if goal.source == PickPouch.Goal.SOURCE_BELT and not self._belt_ready(goal.order_id):
+            return f'벨트 끝에 {goal.order_id} 의 봉투가 없다'
+        return ''
 
     # 실행 ---------------------------------------------------------------
 
@@ -148,6 +158,12 @@ class StubArm(Node):
 
     def _execute_pick(self, goal_handle):
         goal = goal_handle.request
+        reason = self._pick_interlock(goal)
+        if reason:
+            self.get_logger().warning(f'픽 인터락: {reason}')
+            goal_handle.abort()
+            return PickPouch.Result(success=False, outcome=OUTCOME_REJECTED)
+
         self._at_home = False
         from_belt = goal.source == PickPouch.Goal.SOURCE_BELT
         if not from_belt and not self._wait_for_detection(goal.order_id):
@@ -177,6 +193,12 @@ class StubArm(Node):
 
     def _execute_scan(self, goal_handle):
         zone_id = goal_handle.request.zone_id
+        if not self._base_is_stopped():
+            # ScanTag result 에는 outcome 이 없다. 실물과 같이 UNREADABLE 로 닫는다.
+            self.get_logger().warning('스캔 인터락: base/stopped 가 true 가 아니거나 오래됐다.')
+            goal_handle.abort()
+            return ScanTag.Result(tag_id='', status=TagRead.STATUS_UNREADABLE)
+
         self._at_home = False
         self._phase(goal_handle, ScanTag, 'aim')
         expected = common.zone_tag_id(self._pool, zone_id)

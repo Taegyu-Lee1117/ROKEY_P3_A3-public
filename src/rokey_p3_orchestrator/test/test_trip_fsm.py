@@ -192,18 +192,19 @@ def test_dropped_pouch_aborts_without_retry():
     assert machine.order_states()[ORDER] == 'ABORT'
 
 
-def test_failed_belt_pick_is_retried_once_then_aborts():
+@pytest.mark.parametrize('outcome', ['grasp_failed', 'qr_mismatch', 'rejected_interlock'])
+def test_failed_belt_pick_is_retried_once_then_aborts(outcome):
     machine = make()
     machine.request(request())
     machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
     machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
     machine.result(fsm.DISPENSE, fsm.ACCEPTED)
     machine.state_update(fsm.BELT, belt(True, True, ORDER), True)
-    retry = machine.result(fsm.PICK_POUCH, 'grasp_failed')
+    retry = machine.result(fsm.PICK_POUCH, outcome)
     assert retry == [fsm.SendGoal(fsm.PICK_POUCH,
                                   {'order_id': ORDER, 'source': 'BELT', 'target_slot': 0})]
-    commands = machine.result(fsm.PICK_POUCH, 'grasp_failed')
-    assert fsm.OrderState(ORDER, 'ABORT', 'grasp_failed') in commands
+    commands = machine.result(fsm.PICK_POUCH, outcome)
+    assert fsm.OrderState(ORDER, 'ABORT', outcome) in commands
 
 
 def test_auth_mismatch_holds_the_order_and_returns():

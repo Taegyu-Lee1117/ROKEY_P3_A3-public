@@ -33,8 +33,13 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 지키는 것은 계약이다. 이름·타입·QoS·인터락이 실물과 같다.
 
 - `stub_fleet` 은 `arm/at_home` 이 true 가 아니거나 1.0 s 보다 오래됐으면 `GoToZone` goal 을 거부한다.
-- `stub_arm` 은 `base/stopped` 가 true 가 아니면 픽·스캔을 거부하고, `source=BELT` 면 벨트 끝에
-  그 주문의 봉투가 있어야 받는다.
+  `GoToZone` result 에는 실패 이유 칸이 없어서 거부가 유일한 신호다.
+- `stub_arm` 은 `base/stopped` 가 true 가 아니면, `source=BELT` 인데 벨트 끝에 그 주문의 봉투가
+  없으면 픽을 하지 않는다. 다만 **goal 을 받은 뒤 abort 하고 `outcome=rejected_interlock`** 을 낸다.
+  계약 5절은 "REJECT" 라고 쓰지만 ROS 2 는 거부한 goal 에 result 를 못 싣고, 계약 2.3절이
+  `rejected_interlock` 을 outcome 목록에 두고 있다. 실물 arm 도 같은 선택이다.
+  `ScanTag` 는 result 에 outcome 이 없어서 `status=UNREADABLE` 로 닫는다.
+  goal 거부는 형식 오류(`order_id` 없음, 모르는 `source`)만이다.
 - `stub_arm` 은 액션 결과를 먼저 돌려주고 홈 복귀를 그 뒤에 끝낸다. 그래서 `ARM_HOME` 이
   `LOAD_DONE`·`ORDER_DONE` 뒤에 온다. 계약 2.6절의 순서가 그것이다.
 
