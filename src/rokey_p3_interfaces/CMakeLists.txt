@@ -14,6 +14,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/DeliveryRequest.msg"
   "msg/OrderStatus.msg"
   "msg/Event.msg"
+  "msg/BeltState.msg"
+  "msg/CabinetObservation.msg"
   "msg/DispenserSlot.msg"
   "msg/DispenserStatus.msg"
   "msg/TagRead.msg"
@@ -25,6 +27,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "action/PickPouch.action"
   "action/Refill.action"
   "action/GoToZone.action"
+  "action/ScanTag.action"
   DEPENDENCIES std_msgs geometry_msgs builtin_interfaces action_msgs
 )
 

@@ -6,6 +6,9 @@ uint8 SOURCE_DECK=1
 int32 target_slot            # deck slot index; -1 means cabinet
 ---
 bool success
-string outcome               # failure reason; defined in the exception document
+string outcome               # one of: ok, not_detected, qr_mismatch, grasp_failed, dropped,
+                             # timeout, rejected_interlock. Contract v1 section 2.3.
+                             # Which outcome closes an order in which terminal state is in
+                             # ADR 0001 and, in full, in the exception document
 ---
 string phase

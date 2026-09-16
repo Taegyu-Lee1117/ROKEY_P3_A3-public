@@ -2,6 +2,7 @@
 
 SUCCESS 는 /evaluator/cabinet 관측으로만 쓴다. 오케스트레이터의 DELIVERED 는 주장이라
 관측이 없으면 ABORT(eval_not_observed)로 닫는다. 판정 규칙은 run_log.py 에 있다.
+평가 경로는 이 노드만 구독한다. 운영 노드는 구독하지 않는다(계약 2.1절).
 
 원본 로그는 저장소 밖에 쓴다(AGENTS.md). 기본 위치는 $ROS_HOME/rokey_p3/runs 다.
 evidence/runs/ 의 증거 기록은 사람이 이 파일들을 보고 따로 만든다.
@@ -15,13 +16,9 @@ import socket
 import rclpy
 from rclpy.node import Node
 
-from rokey_p3_interfaces.msg import Event, OrderStatus
+from rokey_p3_interfaces.msg import CabinetObservation, Event, OrderStatus
 from rokey_p3_orchestrator import run_log
 from rokey_p3_orchestrator.ros_qos import latched_qos
-
-# 인터페이스 v1.1 이 들어오면 아래 두 줄을 주석 안의 import 한 줄로 바꾼다(계약 10절).
-#     from rokey_p3_interfaces.msg import CabinetObservation
-CabinetObservation = None
 
 EVENTS_TOPIC = '/events'
 ORDER_STATUS_TOPIC = '/orders/status'
@@ -67,12 +64,7 @@ class EventLoggerNode(Node):
 
         self.create_subscription(Event, EVENTS_TOPIC, self._on_event, latched_qos(500))
         self.create_subscription(OrderStatus, ORDER_STATUS_TOPIC, self._on_order_status, latched_qos(50))
-        if CabinetObservation is not None:
-            self.create_subscription(CabinetObservation, CABINET_TOPIC, self._on_cabinet, latched_qos(50))
-        else:
-            self.get_logger().warning(
-                f'{CABINET_TOPIC} 구독은 꺼져 있다. CabinetObservation 은 인터페이스 v1.1 에서 온다. '
-                'run 기록의 SUCCESS 는 그때부터 쓰인다(계약 8절).')
+        self.create_subscription(CabinetObservation, CABINET_TOPIC, self._on_cabinet, latched_qos(50))
 
     # run 경계 -----------------------------------------------------------
 
@@ -108,7 +100,6 @@ class EventLoggerNode(Node):
             'ended_utc': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
             'counts': dict(self._counts),
             'orders': len(orders),
-            'cabinet_subscribed': CabinetObservation is not None,
         }
         with open(os.path.join(self._run_dir, 'meta.json'), 'w', encoding='utf-8') as handle:
             handle.write(run_log.jsonl(meta))
