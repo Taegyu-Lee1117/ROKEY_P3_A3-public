@@ -255,4 +255,4 @@ D1 자산 표([기획서 3.1](p3-project-plan.md#31-씬에셋-후보))에 더해
 | --- | --- | --- |
 | 2026-09-16 | 4인 합의 시나리오 확정 | [#21](https://github.com/jaebeom/ROKEY_P3_A3/pull/21) |
 | 2026-09-16 | 원안 도판 추가, 적재 위치를 조제실 문 밖으로 정정 | [#22](https://github.com/jaebeom/ROKEY_P3_A3/pull/22) |
-| 2026-09-16 | 조제실 트레이 제거. 조제기가 봉투를 QR 위로 벨트에 직접 배출, 벨트 끝에서 Ridgeback_UR5가 집어 상판 칸에 적재 | 이 문서를 고친 PR |
+| 2026-09-16 | 조제실 트레이 제거. 조제기가 봉투를 QR 위로 벨트에 직접 배출, 벨트 끝에서 Ridgeback_UR5가 집어 상판 칸에 적재 | [#23](https://github.com/jaebeom/ROKEY_P3_A3/pull/23) |
