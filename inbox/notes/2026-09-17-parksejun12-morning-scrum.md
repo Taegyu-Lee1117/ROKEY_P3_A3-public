@@ -13,7 +13,7 @@
 ## 스크럼에서 말할 것 (2분)
 
 - 어제 한 것:
-- 오늘 할 것: standalone 로드 파일 v0 (아래)
+- 오늘 할 것: 조인트 이름 9개 넘기기, standalone 로드 파일 v0 (아래)
 - 막힌 것:
 
 ## 스크럼 전에 볼 것 (5분)
@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | [일정](../../docs/planning/schedule.md#917-목-p2-준비) | "9/17 (목) P2 준비" 표 | 내 행. 오늘 판정: "Isaac 브릿지가 뜨고 실물 노드 하나가 스텁 하나를 대신한다" |
 | [Git 가이드](../../docs/process/git-start-guide.md#매일-아침-3분) | "매일 아침 3분" | 오늘은 interfaces 가 v1.1 이라 `rm -rf build install log` 뒤 재빌드 |
-| [Release v0.2.0](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v0.2.0) | "알려진 문제" | 실제 실행 0회, zones.yaml 전부 0, ADR 드리프트 |
+| [Release v0.2.0](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v0.2.0) | "알려진 문제" | 실제 실행 0회, zones.yaml 값 전부 0, [ADR 0001](../../docs/adr/0001-orchestrator-trip-fsm.md) 이 코드와 다른 점 |
 | [bringup README](../../src/rokey_p3_bringup/README.md#스텁-한-바퀴) | "스텁 한 바퀴" 인자 표 | `use_stub_sim` 이 흉내 내는 것 = 내 브릿지가 대신할 것 |
 | [유선망](../../docs/setup/ros2-wired-network.md#1-고정-ip-설정) | 1절, 7절 | `dev04` = `10.10.0.14`. 아직 `.3`/`.4` 면 바꾼다 |
 
@@ -42,9 +42,9 @@ simulation:
 
 ## 오늘 할 일 (일정 9/17 표)
 
-1. standalone 로드 파일 v0: 씬 + ROS 브릿지(`/clock`, `/amr_1/scan`, `/amr_1/joint_states`, 손 카메라 10 Hz 이하) + `/sim/reset` 스텁 + `/pharmacy/belt`.
-2. master02 와 노트북에서 `/clock` 수신 확인.
-3. USD 조인트 이름 9개를 태규(베이스 3)·제환(UR5 6)에게 넘긴다. 이게 제일 먼저다. 둘 다 이 이름을 기다린다.
+1. **제일 먼저** USD 조인트 이름 9개를 넘긴다. 베이스 3개는 태규, UR5 6개는 제환. 둘 다 이 이름을 기다린다.
+2. standalone 로드 파일 v0 을 만든다. 넣을 것은 씬, ROS 브릿지(`/clock`, `/amr_1/scan`, `/amr_1/joint_states`, 손 카메라 10 Hz 이하), `/sim/reset` 스텁, `/pharmacy/belt` 다.
+3. master02 와 노트북에서 `/clock` 수신 확인.
 4. Surface Gripper 명령 경로를 제환과 정한다.
 
 ## 받을 것 → 넘길 것

@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | [일정](../../docs/planning/schedule.md#917-목-p2-준비) | "9/17 (목) P2 준비" 표 | 내 행. 오늘 판정: "Isaac 브릿지가 뜨고 실물 노드 하나가 스텁 하나를 대신한다" |
 | [Git 가이드](../../docs/process/git-start-guide.md#매일-아침-3분) | "매일 아침 3분" | 오늘은 interfaces 가 v1.1 이라 `rm -rf build install log` 뒤 재빌드 |
-| [Release v0.2.0](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v0.2.0) | "알려진 문제" | 실제 실행 0회, zones.yaml 전부 0, ADR 드리프트 |
+| [Release v0.2.0](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v0.2.0) | "알려진 문제" | 실제 실행 0회, zones.yaml 값 전부 0, [ADR 0001](../../docs/adr/0001-orchestrator-trip-fsm.md) 이 코드와 다른 점 |
 | [bringup README](../../src/rokey_p3_bringup/README.md#스텁-한-바퀴) | "스텁 한 바퀴" 인자 표 | 내 스텁은 `use_stub_arm`, `use_stub_detector` 둘이다 |
 | [유선망](../../docs/setup/ros2-wired-network.md#1-고정-ip-설정) | 1절, 7절 | `dev02` = `10.10.0.12`. 아직 `.3`/`.4` 면 바꾼다 |
 
@@ -34,7 +34,7 @@ manipulation + perception:
 | --- | --- | --- |
 | [계약 v1 2.1절](../../docs/architecture/delivery-contract-v1.md#21-시뮬레이터가-내고-받는-것-simulation) | joint_command, gripper | 팔 관절 명령과 그리퍼 명령이 어느 토픽으로 나가는지 |
 | [계약 v1 2.3절](../../docs/architecture/delivery-contract-v1.md#23-팔-manipulation) | 팔 | `PickPouch`, `ScanTag`, `ARM_HOME` 이벤트 |
-| [계약 v1 2.4절](../../docs/architecture/delivery-contract-v1.md#24-인식-perception) | 인식 | detector 는 yolo 또는 color(폴백). 검출 stale 1초 |
+| [계약 v1 2.4절](../../docs/architecture/delivery-contract-v1.md#24-인식-perception) | 인식 | detector 는 yolo 또는 color(폴백). 요청 시각보다 1.0 s 이상 오래된 판독은 쓰지 않는다(`detection_max_age_s`) |
 | [계약 v1 5절](../../docs/architecture/delivery-contract-v1.md#5-인터락) | 인터락 | 팔은 base `stopped` + `belt.at_end` 일 때만 움직인다 |
 | [manipulation README](../../src/rokey_p3_manipulation/README.md) | 전체 | 마스터에서 확인할 것 |
 | [perception README](../../src/rokey_p3_perception/README.md#마스터에서-확인할-것) | "마스터에서 확인할 것" | 오늘 실측 순서 |

@@ -25,8 +25,8 @@ rm -rf build install log && colcon build && source install/setup.bash
 ros2 launch rokey_p3_bringup stub_loop.launch.py
 ```
 
+계약 v1·ADR 0001 을 accepted 로 바꾸는 조건(결정 1)은 이 명령을 사람이 한 번 돌리는 것이다.
 `dev01` 은 Ubuntu 26.04 라 Jazzy 가 안 잡히면 master02 에서 돌린다([장비 목록](../../docs/setup/host-inventory.md) dev01 행).
-이 한 번이 계약 v1·ADR 0001 을 accepted 로 바꾸는 조건이다(결정 1).
 
 ## 스크럼 전에 볼 것 (5분)
 

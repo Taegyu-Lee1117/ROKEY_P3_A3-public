@@ -48,7 +48,7 @@
 | --- | --- | --- |
 | [일정](../../../docs/planning/schedule.md#917-목-p2-준비) | "9/17 (목) P2 준비" 표 | 내 행. 오늘 판정 문장 |
 | [Git 가이드](../../../docs/process/git-start-guide.md#매일-아침-3분) | "매일 아침 3분" | 오늘은 interfaces 가 v1.1 이라 `rm -rf build install log` 뒤 재빌드 |
-| [Release v0.2.0](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v0.2.0) | "알려진 문제" | 실제 실행 0회, zones.yaml 전부 0, ADR 드리프트 |
+| [Release v0.2.0](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v0.2.0) | "알려진 문제" | 실제 실행 0회, zones.yaml 값 전부 0, [ADR 0001](../../../docs/adr/0001-orchestrator-trip-fsm.md) 이 코드와 다른 점 |
 | [bringup README](../../../src/rokey_p3_bringup/README.md#스텁-한-바퀴) | "스텁 한 바퀴" 인자 표 | 저녁에 내 스텁을 뺄 때 쓰는 인자 `use_stub_arm/fleet/sim/detector` |
 | [유선망](../../../docs/setup/ros2-wired-network.md#1-고정-ip-설정) | 1절 고정 IP, 7절 통신 테스트 | 아직 `.3`/`.4` 면 [장비 목록](../../../docs/setup/host-inventory.md) 표의 내 주소로 |
 
