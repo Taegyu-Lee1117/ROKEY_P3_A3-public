@@ -154,6 +154,27 @@ def test_belt_pick_waits_for_base_stopped():
                                      {'order_id': ORDER, 'source': 'BELT', 'target_slot': 0})]
 
 
+def test_scan_tag_waits_for_base_stopped():
+    """계약 5절의 팔 동작 guard 는 PickPouch 와 ScanTag 둘 다다."""
+    machine = make()
+    machine.request(request())
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    machine.result(fsm.DISPENSE, fsm.ACCEPTED)
+    machine.state_update(fsm.BELT, belt(True, True, ORDER), True)
+    machine.state_update(fsm.BELT, belt(), True)
+    machine.result(fsm.PICK_POUCH, fsm.OK)
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    # 도착 직후에는 아직 정지 신호가 안 왔을 수 있다.
+    machine.state_update(fsm.BASE_STOPPED, False, True)
+    commands = machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    assert events(commands) == ['ARRIVED']
+    assert [c for c in commands if isinstance(c, fsm.SendGoal)] == []
+    assert machine.state == fsm.AUTHENTICATING
+    resumed = machine.state_update(fsm.BASE_STOPPED, True, True)
+    assert resumed == [fsm.SendGoal(fsm.SCAN_TAG, {'kind': 'patient', 'zone_id': BED})]
+
+
 def test_belt_pick_waits_for_the_matching_order_id():
     machine = make()
     machine.request(request())

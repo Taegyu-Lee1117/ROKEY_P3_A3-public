@@ -507,6 +507,12 @@ class TripFsm:
         if stop is None:
             self._goto(NEXT_STOP)
             return []
+        if not self._guard(BASE_STOPPED):
+            # 계약 5절의 팔 동작 guard 는 PickPouch 와 ScanTag 둘 다다. ADR 표의
+            # AUTHENTICATING 칸에는 안 적혀 있지만 계약이 "보내기 전에 같은 조건을 본다"고 한다.
+            # 이게 없으면 도착 직후 base/stopped 가 아직 true 로 안 온 사이에 goal 이 나가고
+            # 팔이 인터락으로 거절한다.
+            return None
         self._scan_attempts += 1
         self._pending = SCAN_TAG
         self._deadline = self._now + self.config.scan_timeout_s
