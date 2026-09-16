@@ -19,8 +19,9 @@ Isaac Sim 기반 병원 약제 물류 시뮬레이션. 마스터 PC 2대 + 개�
 1. [우리 셋업](docs/setup/README.md) — PC 구성, 세 개의 네트워크, 왜 이렇게 생겼나
 2. [첫날 확인 항목](docs/planning/first-day-checks.md) — 오늘 할 것
 3. [일정](docs/planning/schedule.md) — 날짜별 목표와 완료 판정
-4. [개발 프로세스](docs/process/development-process.md) — 이슈 → PR → 배포 → 측정
-5. [용어](docs/README.md#용어) — 모르는 말이 나오면
+4. [Git 시작 가이드](docs/process/git-start-guide.md) — 브랜치 만들고 PR 올리는 법
+5. [개발 프로세스](docs/process/development-process.md) — 이슈 → PR → 배포 → 측정
+6. [용어](docs/README.md#용어) — 모르는 말이 나오면
 
 ## 빠른 시작
 
