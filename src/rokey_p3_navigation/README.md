@@ -96,6 +96,15 @@ Ridgeback 베이스는 바퀴 물리가 아니라 **world 축** dummy 조인트 
 | `at_home_max_age_s`, `odom_timeout_s` | `1.0`, `1.0` | wall |
 | `initialpose_cov_xy`, `initialpose_cov_yaw` | `0.25`, `0.0685` | RViz·AMCL 관례값 |
 
+## zones.yaml
+
+구역 자세·허용오차와 고정 프레임은 `rokey_p3_description/config/zones.yaml` 하나에서 온다
+(계약 3절, **simulation 소유**). `fleet` 과 `zones_tf` 가 읽는다.
+`test/test_zones_skeleton.py` 가 그 파일의 키를 `zones.py` 가 전부 받는지 본다.
+
+값은 아직 전부 0 이다. `x`·`y`·`yaw` 와 `cabinet`·`tag`·`pharmacy` 는 9/17 맵 추출 뒤,
+`tol_xy`·`tol_yaw` 는 9/19 도킹 오차 측정 뒤 채운다. 그때까지 `arrived=true` 는 나오지 않는다.
+
 ## zones_tf
 
 `zones.yaml` 을 읽어 `map` 아래 고정 프레임을 `/tf_static` 으로 **1회** 낸다(계약 3절).
