@@ -47,8 +47,8 @@ def stamp_seconds(stamp):
 class EventLoggerNode(Node):
     """event_logger 노드. run 하나가 디렉토리 하나다."""
 
-    def __init__(self):
-        super().__init__('event_logger')
+    def __init__(self, **kwargs):
+        super().__init__('event_logger', **kwargs)
         self.declare_parameter('log_dir', '')
         self.declare_parameter('run_host', '')
 

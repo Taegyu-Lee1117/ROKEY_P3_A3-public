@@ -1,0 +1,53 @@
+"""스텁 한 바퀴. 계약 8절 L2 의 기동 조합이다.
+
+실물이 되는 대로 인자를 하나씩 false 로 바꾼다. 인터페이스 이름은 그대로다.
+
+    ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
+
+stub_sim 이 /clock 을 만든다. 그래서 stub_sim 만 use_sim_time 을 쓰지 않고
+나머지는 전부 use_sim_time=true 다(계약 4절: /clock 작성자는 하나다).
+"""
+
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+
+STUBS = ('use_stub_arm', 'use_stub_fleet', 'use_stub_sim', 'use_stub_detector')
+
+
+def generate_launch_description():
+    """오케스트레이션 노드 셋 + 켜져 있는 스텁."""
+    arguments = [DeclareLaunchArgument(name, default_value='true') for name in STUBS]
+    arguments.append(DeclareLaunchArgument(
+        'max_requests', default_value='1',
+        description='발행기가 보낼 요청 수. 스텁 한 바퀴는 1건이다. 0 이면 주문 풀 전부'))
+    arguments.append(DeclareLaunchArgument(
+        'log_dir', default_value='',
+        description='run 기록 위치. 비우면 $ROS_HOME/rokey_p3/runs'))
+
+    sim_time = [{'use_sim_time': True}]
+    stub = {name: IfCondition(LaunchConfiguration(name)) for name in STUBS}
+
+    return LaunchDescription(arguments + [
+        Node(package='rokey_p3_orchestrator', executable='orchestrator',
+             name='orchestrator', parameters=sim_time, output='screen'),
+        Node(package='rokey_p3_orchestrator', executable='order_generator',
+             name='order_generator', output='screen',
+             parameters=sim_time + [{'max_requests': ParameterValue(
+                 LaunchConfiguration('max_requests'), value_type=int)}]),
+        Node(package='rokey_p3_orchestrator', executable='event_logger',
+             name='event_logger', output='screen',
+             parameters=sim_time + [{'log_dir': LaunchConfiguration('log_dir')}]),
+        # stub_sim 은 /clock 을 내는 쪽이라 sim time 을 쓸 수 없다.
+        Node(package='rokey_p3_bringup', executable='stub_sim', name='stub_sim',
+             parameters=[{'use_sim_time': False}], output='screen', condition=stub['use_stub_sim']),
+        Node(package='rokey_p3_bringup', executable='stub_fleet', name='stub_fleet',
+             parameters=sim_time, output='screen', condition=stub['use_stub_fleet']),
+        Node(package='rokey_p3_bringup', executable='stub_arm', name='stub_arm',
+             parameters=sim_time, output='screen', condition=stub['use_stub_arm']),
+        Node(package='rokey_p3_bringup', executable='stub_detector', name='stub_detector',
+             parameters=sim_time, output='screen', condition=stub['use_stub_detector']),
+    ])

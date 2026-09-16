@@ -1,7 +1,63 @@
 # rokey_p3_bringup
 
-기동 조합. **orchestration 담당**이 소유한다.
+기동 조합과 스텁 서버 넷. **orchestration 담당**이 소유한다.
 
-- `ros2 launch rokey_p3_bringup skeleton.launch.py` — 뼈대 노드 넷을 `use_sim_time=true` 로 띄운다.
-- 호스트별 실제 배치(마스터 2, 노트북)는 부하 측정 후 `config/` 와 배포 기록으로 정한다.
-- 테스트는 launch 파일이 노드 넷을 나열하는지만 본다. 통신 확인(L2)은 다음 단계.
+## 스텁 한 바퀴
+
+```bash
+ros2 launch rokey_p3_bringup stub_loop.launch.py
+```
+
+오케스트레이션 노드 셋(`orchestrator`, `order_generator`, `event_logger`)과 스텁 넷을 띄운다.
+요청 1건이 `Deliver` 결과 `success=true` 로 끝나고 `/events` 가 계약 2.6절의 순서로 찍힌다.
+
+실물이 되는 대로 인자를 하나씩 끈다. 인터페이스 이름은 그대로다.
+
+```bash
+ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
+```
+
+| 인자 | 기본값 | 무엇 |
+| --- | --- | --- |
+| `use_stub_arm` | `true` | `PickPouch`, `ScanTag`, `/m0609/refill` 서버와 `arm/at_home` |
+| `use_stub_fleet` | `true` | `GoToZone` 서버와 `base/stopped` |
+| `use_stub_sim` | `true` | `/clock`, `Dispense`, `Reset`, `/pharmacy/belt`, `gripper/holding`, `/evaluator/cabinet` |
+| `use_stub_detector` | `true` | `tag_reads`, `pouches` |
+| `max_requests` | `1` | 발행기가 보낼 요청 수. 0 이면 주문 풀 전부 |
+| `log_dir` | 빈 값 | run 기록 위치. 비우면 `$ROS_HOME/rokey_p3/runs` |
+
+`stub_sim` 만 `use_sim_time` 을 쓰지 않는다. `/clock` 을 만드는 쪽이기 때문이다(계약 4절).
+
+## 스텁이 지키는 것과 흉내 내는 것
+
+지키는 것은 계약이다. 이름·타입·QoS·인터락이 실물과 같다.
+
+- `stub_fleet` 은 `arm/at_home` 이 true 가 아니거나 1.0 s 보다 오래됐으면 `GoToZone` goal 을 거부한다.
+  `GoToZone` result 에는 실패 이유 칸이 없어서 거부가 유일한 신호다.
+- `stub_arm` 은 `base/stopped` 가 true 가 아니면, `source=BELT` 인데 벨트 끝에 그 주문의 봉투가
+  없으면 픽을 하지 않는다. 다만 **goal 을 받은 뒤 abort 하고 `outcome=rejected_interlock`** 을 낸다.
+  계약 5절은 "REJECT" 라고 쓰지만 ROS 2 는 거부한 goal 에 result 를 못 싣고, 계약 2.3절이
+  `rejected_interlock` 을 outcome 목록에 두고 있다. 실물 arm 도 같은 선택이다.
+  `ScanTag` 는 result 에 outcome 이 없어서 `status=UNREADABLE` 로 닫는다.
+  goal 거부는 형식 오류(`order_id` 없음, 모르는 `source`)만이다.
+- `stub_arm` 은 액션 결과를 먼저 돌려주고 홈 복귀를 그 뒤에 끝낸다. 그래서 `ARM_HOME` 이
+  `LOAD_DONE`·`ORDER_DONE` 뒤에 온다. 계약 2.6절의 순서가 그것이다.
+
+흉내 내는 것은 물리와 시각이다. 스텁은 볼 수 없어서 주문 풀 파일과 `/events` 로 대신한다.
+
+- `stub_sim` 은 `POUCH_PLACED` 를 보고 그 주문의 침상 보관함에서 봉투를 관측한 것으로
+  `/evaluator/cabinet` 을 낸다. 어느 보관함인지는 주문 풀의 `bed` 로 안다.
+- `stub_detector` 는 `POUCH_LOADED` 로 상판 봉투를 세고, `ARRIVED` 로 인식표를 보고,
+  `AUTH_OK` 뒤부터 봉투를 검출한 것으로 본다.
+- `stub_sim` 은 `/clock` 을 되감지 않는다. 리셋 때 씬 상태만 지운다. sim time 되감기는 Isaac 것이고 L3 에서 본다.
+
+## 테스트
+
+```bash
+colcon test --packages-select rokey_p3_bringup
+```
+
+- `test_skeleton.py` — launch 파일이 노드와 인자를 나열하는지.
+- `test_stub_loop.py` — **L2**. 한 프로세스에서 노드 일곱을 띄워 한 바퀴를 돌리고,
+  `Deliver` 결과 `success=true`, `/events` 순서, run 기록의 `SUCCESS` 를 확인한다.
+  `rclpy` 가 없으면 건너뛴다.

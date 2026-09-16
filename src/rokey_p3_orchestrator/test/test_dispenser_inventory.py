@@ -1,0 +1,130 @@
+import pytest
+
+from rokey_p3_orchestrator.dispenser_inventory import (
+    DispenserInventory, InventoryError, Slot, SLOT_A, SLOT_B)
+
+ITEM = 'drug-amox'
+
+
+def inventory(count_a=3, count_b=3, threshold=1, expiry_a='2027-01-01', expiry_b='2027-06-01'):
+    return DispenserInventory([
+        Slot(ITEM, SLOT_A, 'lot-a', expiry_a, count_a),
+        Slot(ITEM, SLOT_B, 'lot-b', expiry_b, count_b),
+    ], refill_threshold=threshold)
+
+
+def test_two_slots_are_required():
+    with pytest.raises(InventoryError):
+        DispenserInventory([Slot(ITEM, SLOT_A, 'lot-a', '2027-01-01', 1)])
+
+
+def test_fefo_uses_the_earliest_expiry_first():
+    stock = inventory(expiry_a='2027-06-01', expiry_b='2027-01-01')
+    assert stock.active_slot(ITEM).slot == SLOT_B
+    assert stock.take(ITEM).slot == SLOT_B
+
+
+def test_fefo_falls_back_to_slot_a_on_a_tie():
+    stock = inventory(expiry_a='2027-01-01', expiry_b='2027-01-01')
+    assert stock.take(ITEM).slot == SLOT_A
+
+
+def test_take_moves_to_the_other_slot_when_one_empties():
+    stock = inventory(count_a=1, count_b=2)
+    assert stock.take(ITEM).slot == SLOT_A
+    assert stock.take(ITEM).slot == SLOT_B
+    assert stock.active_slot(ITEM).slot == SLOT_B
+
+
+def test_last_pouch_pauses_and_asks_for_a_refill():
+    stock = inventory(count_a=1, count_b=0)
+    result = stock.take(ITEM)
+    assert result.ok
+    assert result.events == ('DISPENSER_PAUSED', 'REFILL_REQUESTED')
+    assert stock.is_paused(ITEM)
+    assert stock.paused_items() == (ITEM,)
+
+
+def test_take_on_an_empty_dispenser_fails_without_dispensing():
+    stock = inventory(count_a=0, count_b=0)
+    result = stock.take(ITEM)
+    assert not result.ok
+    assert result.reason == 'out_of_stock'
+    assert stock.active_slot(ITEM) is None
+
+
+def test_threshold_fires_once_before_the_slots_run_out():
+    stock = inventory(count_a=3, count_b=0, threshold=2)
+    assert stock.take(ITEM).events == ('REFILL_REQUESTED',)   # 남은 2개가 임계값이다
+    assert stock.take(ITEM).events == ()                      # 이미 요청했다. 다시 내지 않는다
+    assert stock.take(ITEM).events == ('DISPENSER_PAUSED', 'REFILL_REQUESTED')
+    assert not stock.take(ITEM).ok
+
+
+def test_threshold_can_fire_again_after_a_refill():
+    stock = inventory(count_a=3, count_b=0, threshold=2)
+    stock.take(ITEM)
+    assert stock.refill(ITEM, SLOT_B, 'lot-c', '2027-09-01', 5) == ()
+    for _ in range(4):
+        stock.take(ITEM)
+    assert stock.take(ITEM).events == ('REFILL_REQUESTED',)
+
+
+def test_refill_resumes_a_paused_item():
+    stock = inventory(count_a=0, count_b=0)
+    assert stock.is_paused(ITEM)
+    assert stock.refill(ITEM, SLOT_A, 'lot-c', '2027-09-01', 5) == ('DISPENSER_RESUMED',)
+    assert not stock.is_paused(ITEM)
+    assert stock.take(ITEM).lot_id == 'lot-c'
+
+
+def test_refill_of_a_running_item_emits_nothing():
+    stock = inventory()
+    assert stock.refill(ITEM, SLOT_B, 'lot-c', '2027-09-01', 5) == ()
+
+
+@pytest.mark.parametrize('kwargs', [
+    {'item_id': 'drug-other', 'slot': SLOT_A, 'count': 1},
+    {'item_id': ITEM, 'slot': 7, 'count': 1},
+    {'item_id': ITEM, 'slot': SLOT_A, 'count': 0},
+])
+def test_refill_rejects_bad_arguments(kwargs):
+    stock = inventory()
+    with pytest.raises(InventoryError):
+        stock.refill(kwargs['item_id'], kwargs['slot'], 'lot-c', '2027-09-01', kwargs['count'])
+
+
+def test_unknown_item_is_reported_not_raised():
+    result = inventory().take('drug-other')
+    assert not result.ok
+    assert result.reason == 'unknown_item'
+
+
+def test_slots_view_is_sorted_and_carries_the_lot_data():
+    stock = inventory()
+    assert [s.slot for s in stock.slots(ITEM)] == [SLOT_A, SLOT_B]
+    assert [s.lot_id for s in stock.slots()] == ['lot-a', 'lot-b']
+    assert stock.items() == (ITEM,)
+
+
+def test_load_inventory_reads_two_slots_per_item():
+    from rokey_p3_orchestrator.dispenser_inventory import load_inventory
+    stock = load_inventory({'refill_threshold': 2, 'items': {ITEM: [
+        {'slot': 'a', 'lot_id': 'lot-a', 'expiry': '2027-01-01', 'count': 4},
+        {'slot': 'b', 'lot_id': 'lot-b', 'expiry': '2027-02-01', 'count': 4},
+    ]}})
+    assert stock.items() == (ITEM,)
+    assert stock.active_slot(ITEM).lot_id == 'lot-a'
+
+
+@pytest.mark.parametrize('document', [
+    {'items': {}},
+    {'items': {ITEM: [{'slot': 'a', 'lot_id': 'x', 'expiry': '2027-01-01', 'count': 1}]}},
+    {'items': {ITEM: ['not-a-mapping', 'nor-this']}},
+    {'items': {ITEM: [{'slot': 'c', 'lot_id': 'x', 'expiry': '2027-01-01', 'count': 1},
+                      {'slot': 'b', 'lot_id': 'y', 'expiry': '2027-01-01', 'count': 1}]}},
+])
+def test_load_inventory_rejects_bad_documents(document):
+    from rokey_p3_orchestrator.dispenser_inventory import load_inventory
+    with pytest.raises(InventoryError):
+        load_inventory(document)
