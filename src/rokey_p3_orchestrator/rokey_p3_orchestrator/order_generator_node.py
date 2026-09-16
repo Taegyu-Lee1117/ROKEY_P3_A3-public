@@ -31,8 +31,8 @@ def default_pool_path():
 class OrderGeneratorNode(Node):
     """order_generator 노드. 요청을 한 건씩 보내고 결과를 기다린다."""
 
-    def __init__(self):
-        super().__init__('order_generator')
+    def __init__(self, **kwargs):
+        super().__init__('order_generator', **kwargs)
         self.declare_parameter('order_pool_file', '')
         self.declare_parameter('max_requests', 0)
         self.declare_parameter('start_delay_s', 3.0)
@@ -52,6 +52,7 @@ class OrderGeneratorNode(Node):
         self._sent = 0
         self._active = False
         self._drained = False
+        self.last_result = None      # 마지막 Deliver 결과. L2 테스트가 읽는다
         self._queue = order_pool.RequestQueue(order_pool.build_requests(self._orders))
 
         self._client = ActionClient(self, Deliver, DELIVER_ACTION)
@@ -124,6 +125,7 @@ class OrderGeneratorNode(Node):
 
     def _on_result(self, future):
         result = future.result().result
+        self.last_result = result
         states = ', '.join(f'{order.order_id}={run_log.state_name(order.state)}'
                            for order in result.orders)
         self.get_logger().info(f'Deliver 결과 success={result.success} [{states}]')

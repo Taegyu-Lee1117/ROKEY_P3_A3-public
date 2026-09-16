@@ -1,0 +1,401 @@
+"""입력 순서 → 명령 순서 표. ADR 0001 이 요구하는 L1 이다."""
+
+import pytest
+
+from rokey_p3_orchestrator import trip_fsm as fsm
+from rokey_p3_orchestrator.dispenser_inventory import DispenserInventory, Slot
+
+ORDER = 'ord-0001'
+PATIENT = '1001'
+BED = 'bed_a1'
+ITEM = 'drug-amox'
+
+
+def request(mode=fsm.MODE_SINGLE, orders=None):
+    return {
+        'request_id': 'r001-0001',
+        'mode': mode,
+        'destination_id': BED,
+        'orders': [{'order_id': ORDER, 'patient_id': PATIENT, 'item_id': ITEM}]
+                  if orders is None else orders,
+    }
+
+
+def belt(occupied=False, at_end=False, order_id=''):
+    return {'occupied': occupied, 'at_end': at_end, 'order_id': order_id}
+
+
+def make(inventory=None, **config):
+    machine = fsm.TripFsm(config=fsm.TripConfig(**config), inventory=inventory,
+                          patient_beds={PATIENT: BED, '1002': 'bed_a2'})
+    machine.tick(0.0)
+    machine.state_update(fsm.AT_HOME, True, True)
+    machine.state_update(fsm.BASE_STOPPED, True, True)
+    machine.state_update(fsm.BELT, belt(), True)
+    return machine
+
+
+def events(commands):
+    return [c.event for c in commands if isinstance(c, fsm.Emit)]
+
+
+def run_one_lap(machine, collected):
+    """1인 배송 정상 한 바퀴. 각 단계의 명령을 collected 에 이어 붙인다."""
+    collected += machine.request(request())
+    collected += machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    collected += machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    collected += machine.result(fsm.DISPENSE, fsm.ACCEPTED)
+    collected += machine.state_update(fsm.BELT, belt(True, True, ORDER), True)
+    collected += machine.result(fsm.PICK_POUCH, fsm.ACCEPTED)
+    collected += machine.state_update(fsm.BELT, belt(), True)
+    collected += machine.result(fsm.PICK_POUCH, fsm.OK)
+    collected += machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    collected += machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    collected += machine.result(fsm.SCAN_TAG, fsm.ACCEPTED)
+    collected += machine.result(fsm.SCAN_TAG, fsm.OK, {'tag_id': 'pt-1001'})
+    collected += machine.result(fsm.PICK_POUCH, fsm.ACCEPTED)
+    collected += machine.result(fsm.PICK_POUCH, fsm.OK)
+    collected += machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    collected += machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    return collected
+
+
+# 정상 한 바퀴 ------------------------------------------------------------
+
+def test_one_lap_emits_the_contract_2_6_order():
+    commands = run_one_lap(make(), [])
+    assert events(commands) == [
+        'REQUEST_ACCEPTED', 'AMR_DOCKED_LOAD', 'LOAD_DONE', 'DEPARTED', 'ARRIVED',
+        'AUTH_OK', 'CABINET_LOCKED', 'ORDER_DONE', 'RETURNED', 'DOCKED',
+    ]
+
+
+def test_one_lap_command_sequence():
+    machine = make()
+    commands = run_one_lap(machine, [])
+    assert commands == [
+        fsm.Emit('REQUEST_ACCEPTED', 'r001-0001'),
+        fsm.OrderState(ORDER, 'ACCEPTED'),
+        fsm.SendGoal(fsm.GO_TO_ZONE, {'zone_id': 'load'}),
+        fsm.Emit('AMR_DOCKED_LOAD', 'r001-0001'),
+        fsm.Call(fsm.DISPENSE, {'request_id': 'r001-0001', 'order_id': ORDER}),
+        fsm.OrderState(ORDER, 'DISPENSED'),
+        fsm.SendGoal(fsm.PICK_POUCH, {'order_id': ORDER, 'source': 'BELT', 'target_slot': 0}),
+        fsm.OrderState(ORDER, 'LOADED'),
+        fsm.Emit('LOAD_DONE', 'r001-0001'),
+        fsm.SendGoal(fsm.GO_TO_ZONE, {'zone_id': BED}),
+        fsm.Emit('DEPARTED', 'r001-0001'),
+        fsm.Emit('ARRIVED', 'r001-0001'),
+        fsm.SendGoal(fsm.SCAN_TAG, {'kind': 'patient', 'zone_id': BED}),
+        fsm.Emit('AUTH_OK', 'r001-0001'),
+        fsm.SendGoal(fsm.PICK_POUCH, {'order_id': ORDER, 'source': 'DECK', 'target_slot': -1}),
+        fsm.Emit('CABINET_LOCKED', 'r001-0001', ORDER),
+        fsm.OrderState(ORDER, 'DELIVERED'),
+        fsm.Emit('ORDER_DONE', 'r001-0001', ORDER),
+        fsm.SendGoal(fsm.GO_TO_ZONE, {'zone_id': 'dock_1'}),
+        fsm.Emit('RETURNED', 'r001-0001'),
+        fsm.Emit('DOCKED', 'r001-0001'),
+        fsm.Finish(True),
+    ]
+    assert machine.state == fsm.IDLE
+    assert not machine.busy
+
+
+def test_urgent_emits_arriving_once_and_only_when_close():
+    machine = fsm.TripFsm(patient_beds={PATIENT: BED})
+    machine.tick(0.0)
+    for name, value in ((fsm.AT_HOME, True), (fsm.BASE_STOPPED, True)):
+        machine.state_update(name, value, True)
+    machine.state_update(fsm.BELT, belt(), True)
+    machine.request(request(mode=fsm.MODE_URGENT))
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    machine.result(fsm.DISPENSE, fsm.ACCEPTED)
+    machine.state_update(fsm.BELT, belt(True, True, ORDER), True)
+    machine.result(fsm.PICK_POUCH, fsm.OK)
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    assert machine.state == fsm.TRANSIT
+    assert machine.feedback(fsm.GO_TO_ZONE, 9.0) == []
+    assert events(machine.feedback(fsm.GO_TO_ZONE, 2.0)) == ['ARRIVING']
+    assert machine.feedback(fsm.GO_TO_ZONE, 1.0) == []
+
+
+# guard = 인터락 ----------------------------------------------------------
+
+def test_no_goal_while_at_home_is_unknown():
+    machine = fsm.TripFsm(patient_beds={PATIENT: BED})
+    machine.tick(0.0)
+    machine.state_update(fsm.BELT, belt(), True)
+    commands = machine.request(request())
+    assert [c for c in commands if isinstance(c, fsm.SendGoal)] == []
+    assert machine.state == fsm.DISPATCHING
+
+
+def test_stale_at_home_is_not_permission():
+    machine = fsm.TripFsm(patient_beds={PATIENT: BED})
+    machine.tick(0.0)
+    machine.state_update(fsm.BELT, belt(), True)
+    machine.request(request())
+    assert machine.state_update(fsm.AT_HOME, True, False) == []
+    commands = machine.state_update(fsm.AT_HOME, True, True)
+    assert commands == [fsm.SendGoal(fsm.GO_TO_ZONE, {'zone_id': 'load'})]
+
+
+def test_belt_pick_waits_for_base_stopped():
+    machine = make()
+    machine.state_update(fsm.BASE_STOPPED, False, True)
+    machine.request(request())
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    machine.result(fsm.DISPENSE, fsm.ACCEPTED)
+    assert machine.state_update(fsm.BELT, belt(True, True, ORDER), True) == []
+    commands = machine.state_update(fsm.BASE_STOPPED, True, True)
+    assert commands == [fsm.SendGoal(fsm.PICK_POUCH,
+                                     {'order_id': ORDER, 'source': 'BELT', 'target_slot': 0})]
+
+
+def test_belt_pick_waits_for_the_matching_order_id():
+    machine = make()
+    machine.request(request())
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    machine.result(fsm.DISPENSE, fsm.ACCEPTED)
+    assert machine.state_update(fsm.BELT, belt(True, True, 'ord-9999'), True) == []
+    assert machine.state == fsm.WAIT_BELT
+
+
+# 실패 → 종료 상태 ---------------------------------------------------------
+
+def test_dispense_rejected_three_times_aborts_the_order():
+    machine = make()
+    machine.request(request())
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    for attempt in range(2):
+        assert machine.result(fsm.DISPENSE, fsm.REJECTED, {'message': 'not_ready'}) == []
+        machine.tick(10.0 * (attempt + 1))
+    commands = machine.result(fsm.DISPENSE, fsm.REJECTED, {'message': 'not_ready'})
+    assert fsm.OrderState(ORDER, 'ABORT', 'not_ready') in commands
+    assert 'ORDER_DONE' in events(commands)
+
+
+def test_dropped_pouch_aborts_without_retry():
+    machine = make()
+    machine.request(request())
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    machine.result(fsm.DISPENSE, fsm.ACCEPTED)
+    machine.state_update(fsm.BELT, belt(True, True, ORDER), True)
+    machine.state_update(fsm.BELT, belt(), True)
+    commands = machine.result(fsm.PICK_POUCH, fsm.DROPPED)
+    assert fsm.OrderState(ORDER, 'ABORT', 'dropped') in commands
+    assert machine.order_states()[ORDER] == 'ABORT'
+
+
+def test_failed_belt_pick_is_retried_once_then_aborts():
+    machine = make()
+    machine.request(request())
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    machine.result(fsm.DISPENSE, fsm.ACCEPTED)
+    machine.state_update(fsm.BELT, belt(True, True, ORDER), True)
+    retry = machine.result(fsm.PICK_POUCH, 'grasp_failed')
+    assert retry == [fsm.SendGoal(fsm.PICK_POUCH,
+                                  {'order_id': ORDER, 'source': 'BELT', 'target_slot': 0})]
+    commands = machine.result(fsm.PICK_POUCH, 'grasp_failed')
+    assert fsm.OrderState(ORDER, 'ABORT', 'grasp_failed') in commands
+
+
+def test_auth_mismatch_holds_the_order_and_returns():
+    machine = make()
+    run = []
+    machine.request(request())
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    machine.result(fsm.DISPENSE, fsm.ACCEPTED)
+    machine.state_update(fsm.BELT, belt(True, True, ORDER), True)
+    machine.result(fsm.PICK_POUCH, fsm.OK)
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    run += machine.result(fsm.SCAN_TAG, fsm.OK, {'tag_id': 'pt-9999'})
+    assert events(run)[:2] == ['AUTH_FAIL', 'ORDER_DONE']
+    assert fsm.OrderState(ORDER, 'HOLD_RETURN', 'auth_mismatch') in run
+    run += machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    run += machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    assert fsm.Finish(False) in run
+
+
+def test_unreadable_tag_is_retried_once():
+    machine = make()
+    machine.request(request())
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    machine.result(fsm.DISPENSE, fsm.ACCEPTED)
+    machine.state_update(fsm.BELT, belt(True, True, ORDER), True)
+    machine.result(fsm.PICK_POUCH, fsm.OK)
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    retry = machine.result(fsm.SCAN_TAG, fsm.UNREADABLE)
+    assert retry == [fsm.SendGoal(fsm.SCAN_TAG, {'kind': 'patient', 'zone_id': BED})]
+    commands = machine.result(fsm.SCAN_TAG, fsm.UNREADABLE)
+    assert events(commands)[0] == 'AUTH_FAIL'
+    assert machine.order_states()[ORDER] == 'HOLD_RETURN'
+
+
+def test_go_to_zone_rejected_twice_holds_every_order():
+    machine = make()
+    machine.request(request())
+    assert machine.result(fsm.GO_TO_ZONE, fsm.REJECTED) == []
+    machine.tick(1.0)
+    assert machine.state == fsm.DISPATCHING     # 5 s 전에는 다시 보내지 않는다
+    resend = machine.tick(6.0)
+    assert resend == [fsm.SendGoal(fsm.GO_TO_ZONE, {'zone_id': 'load'})]
+    commands = machine.result(fsm.GO_TO_ZONE, fsm.REJECTED)
+    assert fsm.OrderState(ORDER, 'HOLD_RETURN', 'goto_rejected') in commands
+
+
+def test_transit_timeout_holds_the_order():
+    machine = make()
+    machine.request(request())
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    machine.result(fsm.DISPENSE, fsm.ACCEPTED)
+    machine.state_update(fsm.BELT, belt(True, True, ORDER), True)
+    machine.result(fsm.PICK_POUCH, fsm.OK)
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    commands = machine.result(fsm.GO_TO_ZONE, fsm.NOT_ARRIVED)
+    assert fsm.OrderState(ORDER, 'HOLD_RETURN', 'transit_not_arrived') in commands
+
+
+def test_belt_timeout_aborts_and_blocked_belt_stops_the_rest():
+    machine = make(belt_timeout_s=20.0)
+    machine.request(request())
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    machine.result(fsm.DISPENSE, fsm.ACCEPTED)
+    machine.state_update(fsm.BELT, belt(occupied=True), True)
+    commands = machine.tick(25.0)
+    assert fsm.OrderState(ORDER, 'ABORT', 'belt_timeout') in commands
+    assert 'LOAD_DONE' in events(commands)
+
+
+def test_trip_limit_closes_open_orders_with_timeout():
+    machine = make(trip_limit_s=100.0)
+    machine.request(request())
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    commands = machine.tick(200.0)
+    assert fsm.OrderState(ORDER, 'TIMEOUT', 'trip_limit') in commands
+    assert machine.state == fsm.RETURNING
+
+
+# 리셋과 이전 epoch --------------------------------------------------------
+
+def test_reset_cancels_aborts_and_calls_the_service():
+    machine = make()
+    machine.request(request())
+    commands = machine.reset(2)
+    assert commands == [fsm.Cancel(fsm.GO_TO_ZONE), fsm.Finish(False, True),
+                        fsm.Call(fsm.RESET, {'epoch': 2})]
+    assert machine.state == fsm.RESETTING
+
+
+def test_results_from_the_old_epoch_are_dropped_while_resetting():
+    machine = make()
+    machine.request(request())
+    machine.reset(2)
+    assert machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED) == []
+    assert machine.state == fsm.RESETTING
+
+
+def test_reset_done_returns_to_idle():
+    machine = make()
+    machine.request(request())
+    machine.reset(2)
+    commands = machine.result(fsm.RESET, fsm.OK)
+    assert commands == [fsm.Emit('RESET_DONE')]
+    assert machine.state == fsm.IDLE
+    assert machine.accepts(request())
+
+
+# 수락 조건과 재고 ---------------------------------------------------------
+
+def test_second_request_is_refused_while_a_trip_runs():
+    machine = make()
+    machine.request(request())
+    assert not machine.accepts(request())
+    assert machine.request(request()) == []
+
+
+def test_empty_order_list_is_refused():
+    machine = make()
+    assert machine.request(request(orders=[])) == []
+
+
+def test_batch_room_makes_one_stop_per_bed():
+    machine = make()
+    orders = [{'order_id': ORDER, 'patient_id': PATIENT, 'item_id': ITEM},
+              {'order_id': 'ord-0002', 'patient_id': '1002', 'item_id': ITEM}]
+    machine.request(request(mode=fsm.MODE_BATCH_ROOM, orders=orders))
+    assert [stop.zone_id for stop in machine.stops()] == ['bed_a1', 'bed_a2']
+    assert [stop.tag_id for stop in machine.stops()] == ['pt-1001', 'pt-1002']
+
+
+def test_batch_ward_makes_one_station_stop():
+    machine = make()
+    orders = [{'order_id': ORDER, 'patient_id': PATIENT, 'item_id': ITEM}]
+    body = request(mode=fsm.MODE_BATCH_WARD, orders=orders)
+    body['destination_id'] = 'station_a'
+    machine.request(body)
+    assert machine.stops() == (fsm.Stop('station_a', 'station', 'st-station_a', (ORDER,)),)
+
+
+def test_empty_dispenser_aborts_the_order_and_asks_for_a_refill():
+    inventory = DispenserInventory([
+        Slot(ITEM, 0, 'lot-a', '2027-01-01', 0),
+        Slot(ITEM, 1, 'lot-b', '2027-02-01', 0),
+    ])
+    machine = make(inventory=inventory)
+    machine.request(request())
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    commands = machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    assert [c for c in commands if isinstance(c, fsm.Call)] == []
+    assert fsm.OrderState(ORDER, 'ABORT', 'out_of_stock') in commands
+    assert 'LOAD_DONE' in events(commands)
+
+
+def test_stock_is_taken_once_even_when_dispense_is_retried():
+    inventory = DispenserInventory([
+        Slot(ITEM, 0, 'lot-a', '2027-01-01', 5),
+        Slot(ITEM, 1, 'lot-b', '2027-02-01', 5),
+    ])
+    machine = make(inventory=inventory)
+    machine.request(request())
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    machine.result(fsm.DISPENSE, fsm.REJECTED, {'message': 'not_ready'})
+    machine.tick(5.0)
+    assert inventory.active_slot(ITEM).count == 4
+
+
+@pytest.mark.parametrize('mode', [fsm.MODE_SINGLE, fsm.MODE_URGENT])
+def test_single_and_urgent_take_exactly_one_order(mode):
+    machine = make()
+    orders = [{'order_id': ORDER, 'patient_id': PATIENT, 'item_id': ITEM},
+              {'order_id': 'ord-0002', 'patient_id': '1002', 'item_id': ITEM}]
+    assert machine.request(request(mode=mode, orders=orders)) == []
+
+
+def test_orders_beyond_the_deck_slots_are_aborted():
+    machine = make(deck_slots=1)
+    orders = [{'order_id': ORDER, 'patient_id': PATIENT, 'item_id': ITEM},
+              {'order_id': 'ord-0002', 'patient_id': PATIENT, 'item_id': ITEM}]
+    machine.request(request(mode=fsm.MODE_BATCH_ROOM, orders=orders))
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    machine.result(fsm.DISPENSE, fsm.ACCEPTED)
+    machine.state_update(fsm.BELT, belt(True, True, ORDER), True)
+    machine.state_update(fsm.BELT, belt(), True)        # 봉투가 벨트를 떠났다
+    machine.result(fsm.PICK_POUCH, fsm.OK)              # 첫 봉투가 칸 0 을 쓴다
+    machine.result(fsm.DISPENSE, fsm.ACCEPTED)
+    commands = machine.state_update(fsm.BELT, belt(True, True, 'ord-0002'), True)
+    assert fsm.OrderState('ord-0002', 'ABORT', 'deck_full') in commands

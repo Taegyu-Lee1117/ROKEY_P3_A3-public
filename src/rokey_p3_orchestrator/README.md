@@ -10,7 +10,7 @@
 
 | 실행 | 무엇 | 계약 |
 | --- | --- | --- |
-| `ros2 run rokey_p3_orchestrator orchestrator` | 뼈대. 로그만 남긴다. 트립 FSM 은 아직 없다 | 1절 |
+| `ros2 run rokey_p3_orchestrator orchestrator` | `Deliver` 서버. 트립 FSM 배선, 인터락 사전 확인, 리셋 barrier | 1절, 5절, 6절 |
 | `ros2 run rokey_p3_orchestrator order_generator` | 주문 풀을 읽어 `Deliver` goal 을 한 건씩 낸다 | 1절, 2.5절 |
 | `ros2 run rokey_p3_orchestrator event_logger` | `/events`, `/orders/status`, `/evaluator/cabinet` 을 run 별 JSONL 로 | 1절, 8절 |
 
@@ -21,6 +21,8 @@
 | `terminal_states.py` | 시나리오 5절의 종료 상태 네 개 |
 | `order_pool.py` | 주문 풀 검사, 요청 큐(긴급 우선), `request_id` 형식, QR 접두 |
 | `run_log.py` | run 기록 한 줄 JSON, 주문별 종료 상태 판정 |
+| `trip_fsm.py` | 트립 상태·전이·guard·이벤트. ADR 0001 의 표 |
+| `dispenser_inventory.py` | 슬롯 2개, FEFO, 임계값, 정지·재개 |
 
 `ros_qos.py` 는 계약 2절의 QoS 약어(S·R·H·L)를 함수로 옮긴 것이고 `rclpy` 를 import 한다.
 
@@ -47,8 +49,27 @@
   [evidence](../../evidence/README.md) 의 증거 기록은 사람이 이 파일들을 보고 따로 만든다.
 - `/evaluator/cabinet` 은 이 노드만 구독한다. 운영 노드(orchestrator·arm·fleet)는 구독하지 않는다(계약 2.1절).
 
+## orchestrator
+
+- 입력(액션 결과, 상태 토픽, 태그, tick, 리셋)을 `trip_fsm.py` 에 넣고 돌려받은 명령을 ROS 로 옮긴다.
+  이 노드에는 판단이 없다.
+- **인터락 사전 확인**은 FSM 의 guard 다. 실행하는 쪽(fleet, arm)도 같은 조건을 본다(계약 5절, 이중).
+  조건이 unknown 이면 기다린다. 타임아웃은 진입 허가가 아니다.
+- `Deliver` 수락 조건은 계약 2.5절 그대로다. `request_id` 새 것, `orders` 비지 않음,
+  `destination_id` 가 구역 ID, 모든 `order_id` 가 풀에 있고 미사용, 진행 중 트립 없음.
+  거부는 goal 거부로 끝나고 이벤트도 지표 분모도 남기지 않는다.
+- **`epoch` 는 이 노드만 발급한다**(계약 4절). 이전 epoch 의 액션 결과는 버린다.
+- 리셋 barrier 는 `ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset` 로 들어간다.
+  활성 goal cancel → `/sim/reset(epoch+1)` → 재고·요청 표시 초기화 → `RESET_DONE` → 3 s wall.
+- **`SUCCESS` 를 내지 않는다.** 주장은 `DELIVERED` 까지이고 판정은 `event_logger` 가 한다(계약 8절).
+- 재고는 `config/dispenser.yaml` 이다. 리셋하면 이 파일의 값으로 되돌린다.
+
 ## 테스트
 
 ```bash
 colcon test --packages-select rokey_p3_orchestrator
 ```
+
+`test_trip_fsm.py` 는 ADR 0001 이 요구하는 "입력 순서 → 명령 순서" 표다.
+`test_lap_order.py` 는 스텁의 규칙을 옮긴 가짜로 계약 2.6절의 스물한 줄을 ROS 없이 확인한다.
+진짜 L2 는 [rokey_p3_bringup](../rokey_p3_bringup/README.md) 에 있다.

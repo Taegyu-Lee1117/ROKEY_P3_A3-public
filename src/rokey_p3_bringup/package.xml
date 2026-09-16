@@ -16,6 +16,11 @@
   <depend>rokey_p3_manipulation</depend>
   <depend>rokey_p3_navigation</depend>
   <depend>rokey_p3_perception</depend>
+  <depend>std_msgs</depend>
+  <depend>rosgraph_msgs</depend>
+  <depend>builtin_interfaces</depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
 
