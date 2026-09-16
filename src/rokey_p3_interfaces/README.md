@@ -35,7 +35,8 @@ P3 메시지·서비스·액션의 **초안**이다. [시나리오 7절](../../d
 - QR 내용 형식. 계약 7절: `ord-`, `pt-`, `st-` 접두로 `TagRead.kind` 를 정한다.
 - 좌표 프레임 이름과 시간 기준. 계약 3절·4절.
 - 토픽 이름과 QoS. 계약 2절. 이름 규칙은 [naming.md](../../docs/process/naming.md).
-- 계약 10절의 v1.1 변경(이벤트 상수 4개, `BeltState`, `CabinetObservation`, `ScanTag`, `STATE_DELIVERED`)은 아직 이 패키지에 없다. 9/17 오전 PR.
+
+계약 10절의 v1.1 변경(이벤트 상수 4개, `BeltState`, `CabinetObservation`, `ScanTag`, `STATE_DELIVERED`)은 아직 이 패키지에 없다. 9/17 오전 PR 로 들어온다.
 
 ## 빌드 확인
 
