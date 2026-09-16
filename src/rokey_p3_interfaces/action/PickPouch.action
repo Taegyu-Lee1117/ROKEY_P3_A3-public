@@ -1,0 +1,11 @@
+# UR5 picks one pouch and places it: belt end -> deck slot, or deck slot -> cabinet slot.
+string order_id
+uint8 source
+uint8 SOURCE_BELT=0
+uint8 SOURCE_DECK=1
+int32 target_slot            # deck slot index; -1 means cabinet
+---
+bool success
+string outcome               # failure reason; defined in the exception document
+---
+string phase

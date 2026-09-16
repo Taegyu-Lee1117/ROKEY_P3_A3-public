@@ -1,7 +1,8 @@
 # 구현 계약
 
 상태: **제안된 작성 규칙**. P3 인터페이스가 모두 구현되었다는 뜻이 아니다.
-현재 실행 자산은 src/rokey_p3_description이다.
+실행 자산은 src/rokey_p3_description이고, 나머지 패키지는 뼈대다.
+메시지·서비스·액션 **초안**은 [src/rokey_p3_interfaces](../../src/rokey_p3_interfaces/README.md)에 있으며 이 문서의 계약으로 확정한다.
 
 | 책임 | 구현 위치 (필요할 때 생성) | 경계 |
 | --- | --- | --- |
