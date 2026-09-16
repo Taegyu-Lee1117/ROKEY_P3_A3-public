@@ -16,7 +16,7 @@
 | --- | --- |
 | 셋업 | [셋업 설명](setup/README.md), [장비 목록](setup/host-inventory.md), [유선망 절차](setup/ros2-wired-network.md), [Tailscale](setup/tailscale.md), [워크스페이스](process/workspace-layout.md) |
 | 기획 | [기획서](planning/p3-project-plan.md), [기획 검토 의견](planning/plan-review.md), [일정](planning/schedule.md), [첫날](planning/first-day-checks.md) |
-| 작업 방식 | [Git 시작 가이드](process/git-start-guide.md), [개발 프로세스](process/development-process.md), [에이전트 역할](process/agent-workflow.md), [이름 규칙](process/naming.md), [저장소 구조](process/repository-layout.md), [inbox](process/inbox.md) |
+| 작업 방식 | [무엇이 어디에](process/README.md), [Git 시작 가이드](process/git-start-guide.md), [개발 프로세스](process/development-process.md), [에이전트 역할](process/agent-workflow.md), [이름 규칙](process/naming.md), [저장소 구조](process/repository-layout.md), [inbox](process/inbox.md) |
 | 설계 계약 | [architecture](architecture/README.md) — 토픽·프레임·시간·실패 동작 |
 | 측정 | [지표 정책](policy/metrics.md), [실험 protocol](../experiments/README.md), [실행 기록](../evidence/README.md) |
 | 운영 | [마스터 배포·롤백](runbooks/deployment.md) |
@@ -54,7 +54,7 @@
 | --- | --- |
 | `setup/` | 장비·네트워크 구성과 설정 절차 |
 | `planning/` | 기획, 일정, 첫날 체크 |
-| `process/` | 작업 방식, 역할, 이름 규칙 |
+| [`process/`](process/README.md) | 작업 방식, 역할, 이름 규칙 |
 | `policy/` | 측정과 합격 판정 규칙 |
 | `architecture/` | 인터페이스 계약 |
 | `runbooks/` | 마스터에서 반복하는 운영 절차 |
