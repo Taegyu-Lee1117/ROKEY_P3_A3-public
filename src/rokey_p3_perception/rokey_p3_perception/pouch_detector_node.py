@@ -171,7 +171,7 @@ class PouchDetectorNode(Node):
             return []
 
         pouches = []
-        for payload, quad in zip(payloads, points):
+        for payload, quad in zip(payloads, points, strict=False):
             size = geom.quad_min_side(quad)
             if not payload:
                 # 자리는 찾았는데 못 읽었다. 해상도·거리 문제의 단서라 크기를 남긴다.

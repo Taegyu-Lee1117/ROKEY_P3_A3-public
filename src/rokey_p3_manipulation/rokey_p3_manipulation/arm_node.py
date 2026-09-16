@@ -143,7 +143,7 @@ class ArmNode(Node):
         self._home = np.asarray(self.get_parameter('home_joint_positions').value, dtype=float)
         self._home_tolerance = float(self.get_parameter('home_tolerance_rad').value)
         self._limits = tuple(zip(self.get_parameter('joint_limits_low').value,
-                                 self.get_parameter('joint_limits_high').value))
+                                 self.get_parameter('joint_limits_high').value, strict=False))
         self._command_rate_hz = float(self.get_parameter('command_rate_hz').value)
         self._max_joint_speed = float(self.get_parameter('max_joint_speed').value)
         self._arm_base_frame = (self.get_parameter('arm_base_frame').value
@@ -242,7 +242,7 @@ class ArmNode(Node):
 
     def _on_joint_states(self, msg):
         """UR5 6개만 뽑는다. 이름이 없으면 무시한다(dummy 조인트가 섞여 온다)."""
-        index = {name: position for name, position in zip(msg.name, msg.position)}
+        index = dict(zip(msg.name, msg.position, strict=False))
         try:
             values = np.array([index[name] for name in self._joint_names], dtype=float)
         except KeyError:
@@ -771,7 +771,7 @@ class ArmNode(Node):
         if self.sim_now() >= deadline:
             return perm.OUTCOME_TIMEOUT, detail
         if self._clock_watch.stalled(self.sim_now()):
-            return perm.OUTCOME_TIMEOUT, f'/clock 이 멈췄다: {detail}' 
+            return perm.OUTCOME_TIMEOUT, f'/clock 이 멈췄다: {detail}'
         if self.dropped():
             return perm.OUTCOME_DROPPED, detail
         return otherwise, detail
