@@ -19,6 +19,7 @@ setup(
     license='TODO: License declaration',
     entry_points={
         'console_scripts': [
+            'base_driver = rokey_p3_navigation.base_driver_node:main',
             'fleet = rokey_p3_navigation.fleet_node:main',
         ],
     },
