@@ -51,21 +51,113 @@ FSM 은 ROS 를 import 하지 않는다.
 ### 트립 상태
 
 한 AMR 에 인스턴스 하나. `Deliver` goal 하나가 트립 하나다. 타임아웃은 sim time, 값은 [계약 7절](../architecture/delivery-contract-v1.md#7-id타임아웃재시도).
+GitHub 미리보기는 5열 표를 세로로 접는다. 상태마다 제목과 `항목 | 값` 두 열만 둔다.
 
-| 상태 | 들어갈 때 하는 것 | 나가는 조건 → 다음 상태 | 내는 이벤트 | 타임아웃·실패 → |
-| --- | --- | --- | --- | --- |
-| `IDLE` | 없음 | `Deliver` 수락 → `DISPATCHING` | `REQUEST_ACCEPTED` | |
-| `DISPATCHING` | guard `at_home` 확인 후 `GoToZone(load)` | `arrived` → `DOCKED_LOAD` | `AMR_DOCKED_LOAD` | 거부 2회·타임아웃 → 전 주문 `HOLD_RETURN`, `RETURNING` |
-| `DOCKED_LOAD` | 미배출 주문이 있고 배출 조건이 맞으면 `Dispense(order)` | 수락 → `WAIT_BELT`. 미배출 주문 없음 → `DEPARTING` | `LOAD_DONE`(출발 쪽으로 나갈 때) | `Dispense` 3회 실패 → 그 주문 `ABORT`, 다음 주문 |
-| `WAIT_BELT` | 없음 | `belt.at_end` 이고 `belt.order_id` 일치 → `PICKING_BELT` | (`DISPENSED`, `POUCH_AT_END` 는 isaac 이 낸다) | 20 s → 주문 `ABORT`, 벨트 막힘이면 남은 미배출 주문 전부 `ABORT`(reason `belt_blocked`), `DEPARTING` |
-| `PICKING_BELT` | guard `base_stopped` 확인 후 `PickPouch(BELT, order, slot k)` | `ok` → 주문 `LOADED`, `DOCKED_LOAD` | (`PICK_ATTEMPT`, `POUCH_PICKED`, `POUCH_LOADED` 는 arm 이 낸다) | 재시도 1회 뒤 실패 → 주문 `ABORT`. `dropped` → `ABORT`. 벨트에 봉투가 남으면 `WAIT_BELT` 의 막힘 규칙 |
-| `DEPARTING` | 실은 주문이 없으면 `RETURNING`. 있으면 guard `at_home` 확인 후 `GoToZone(다음 정거장)` | goal 수락 → `TRANSIT` | `DEPARTED` | 거부 2회 → 남은 주문 `HOLD_RETURN`, `RETURNING` |
-| `TRANSIT` | 없음 | `arrived` → `AUTHENTICATING` | 긴급이고 `distance_remaining <= arriving_distance_m` 이면 `ARRIVING` 1회. 도착 시 `ARRIVED` | 타임아웃·`arrived=false` → 이 정거장과 이후 정거장 주문 `HOLD_RETURN`, `RETURNING` |
-| `AUTHENTICATING` | `ScanTag(kind, zone)` | `tag_id` 가 이 정거장의 환자 ID 또는 스테이션 ID 와 같음 → `DELIVERING` | `AUTH_OK` / `AUTH_FAIL` | 불일치·`UNREADABLE`(재시도 1회 뒤) → 이 정거장 주문 `HOLD_RETURN`, `NEXT_STOP` |
-| `DELIVERING` | 이 정거장의 다음 주문에 guard `base_stopped` 확인 후 `PickPouch(DECK, order, -1)` | `ok` → 주문 `DELIVERED`, 남은 주문 있으면 반복, 없으면 `NEXT_STOP` | `CABINET_LOCKED`, `ORDER_DONE` (`POUCH_DETECTED`, `POUCH_PLACED` 는 각각 detector·arm) | `not_detected`·`qr_mismatch`·`grasp_failed`(재시도 1회 뒤) → 주문 `HOLD_RETURN`. `dropped` → `ABORT`. 다음 주문 계속 |
-| `NEXT_STOP` | 없음 | 남은 정거장 있음 → `DEPARTING`. 없음 → `RETURNING` | `RETURNED`(복귀로 갈 때) | |
-| `RETURNING` | guard `at_home` 확인 후 `GoToZone(dock_k)` | `arrived` → `IDLE`, `Deliver` 결과 반환 | `DOCKED` | 타임아웃 → `IDLE` 로 가되 `DOCKED` 없음. trip_time 은 null 로 기록, 리셋 대상 |
-| `RESETTING` | 어느 상태에서든 리셋 요청. 활성 goal cancel, `Deliver` goal abort | barrier 완료 → `IDLE` | `RESET_DONE` | 10 s 안에 cancel 이 안 끝나도 진행, run 기록에 남긴다 |
+#### `IDLE`
+
+| 항목 | 값 |
+| --- | --- |
+| 들어갈 때 | 없음 |
+| 나가는 조건 | `Deliver` 수락 → `DISPATCHING` |
+| 이벤트 | `REQUEST_ACCEPTED` |
+
+#### `DISPATCHING`
+
+| 항목 | 값 |
+| --- | --- |
+| 들어갈 때 | guard `at_home` 확인 후 `GoToZone(load)` |
+| 나가는 조건 | `arrived` → `DOCKED_LOAD` |
+| 이벤트 | `AMR_DOCKED_LOAD` |
+| 실패 | 거부 2회·타임아웃 → 전 주문 `HOLD_RETURN`, `RETURNING` |
+
+#### `DOCKED_LOAD`
+
+| 항목 | 값 |
+| --- | --- |
+| 들어갈 때 | 미배출 주문이 있고 배출 조건이 맞으면 `Dispense(order)` |
+| 나가는 조건 | 수락 → `WAIT_BELT`. 미배출 주문 없음 → `DEPARTING` |
+| 이벤트 | `LOAD_DONE`(출발 쪽으로 나갈 때) |
+| 실패 | `Dispense` 3회 실패 → 그 주문 `ABORT`, 다음 주문 |
+
+#### `WAIT_BELT`
+
+| 항목 | 값 |
+| --- | --- |
+| 들어갈 때 | 없음 |
+| 나가는 조건 | `belt.at_end` 이고 `belt.order_id` 일치 → `PICKING_BELT` |
+| 이벤트 | (`DISPENSED`, `POUCH_AT_END` 는 isaac 이 낸다) |
+| 실패 | 20 s → 주문 `ABORT`, 벨트 막힘이면 남은 미배출 주문 전부 `ABORT`(reason `belt_blocked`), `DEPARTING` |
+
+#### `PICKING_BELT`
+
+| 항목 | 값 |
+| --- | --- |
+| 들어갈 때 | guard `base_stopped` 확인 후 `PickPouch(BELT, order, slot k)` |
+| 나가는 조건 | `ok` → 주문 `LOADED`, `DOCKED_LOAD` |
+| 이벤트 | (`PICK_ATTEMPT`, `POUCH_PICKED`, `POUCH_LOADED` 는 arm 이 낸다) |
+| 실패 | 재시도 1회 뒤 실패 → 주문 `ABORT`. `dropped` → `ABORT`. 벨트에 봉투가 남으면 `WAIT_BELT` 의 막힘 규칙 |
+
+#### `DEPARTING`
+
+| 항목 | 값 |
+| --- | --- |
+| 들어갈 때 | 실은 주문이 없으면 `RETURNING`. 있으면 guard `at_home` 확인 후 `GoToZone(다음 정거장)` |
+| 나가는 조건 | goal 수락 → `TRANSIT` |
+| 이벤트 | `DEPARTED` |
+| 실패 | 거부 2회 → 남은 주문 `HOLD_RETURN`, `RETURNING` |
+
+#### `TRANSIT`
+
+| 항목 | 값 |
+| --- | --- |
+| 들어갈 때 | 없음 |
+| 나가는 조건 | `arrived` → `AUTHENTICATING` |
+| 이벤트 | 긴급이고 `distance_remaining <= arriving_distance_m` 이면 `ARRIVING` 1회. 도착 시 `ARRIVED` |
+| 실패 | 타임아웃·`arrived=false` → 이 정거장과 이후 정거장 주문 `HOLD_RETURN`, `RETURNING` |
+
+#### `AUTHENTICATING`
+
+| 항목 | 값 |
+| --- | --- |
+| 들어갈 때 | `ScanTag(kind, zone)` |
+| 나가는 조건 | `tag_id` 가 이 정거장의 환자 ID 또는 스테이션 ID 와 같음 → `DELIVERING` |
+| 이벤트 | `AUTH_OK` / `AUTH_FAIL` |
+| 실패 | 불일치·`UNREADABLE`(재시도 1회 뒤) → 이 정거장 주문 `HOLD_RETURN`, `NEXT_STOP` |
+
+#### `DELIVERING`
+
+| 항목 | 값 |
+| --- | --- |
+| 들어갈 때 | 이 정거장의 다음 주문에 guard `base_stopped` 확인 후 `PickPouch(DECK, order, -1)` |
+| 나가는 조건 | `ok` → 주문 `DELIVERED`, 남은 주문 있으면 반복, 없으면 `NEXT_STOP` |
+| 이벤트 | `CABINET_LOCKED`, `ORDER_DONE` (`POUCH_DETECTED`, `POUCH_PLACED` 는 각각 detector·arm) |
+| 실패 | `not_detected`·`qr_mismatch`·`grasp_failed`(재시도 1회 뒤) → 주문 `HOLD_RETURN`. `dropped` → `ABORT`. 다음 주문 계속 |
+
+#### `NEXT_STOP`
+
+| 항목 | 값 |
+| --- | --- |
+| 들어갈 때 | 없음 |
+| 나가는 조건 | 남은 정거장 있음 → `DEPARTING`. 없음 → `RETURNING` |
+| 이벤트 | `RETURNED`(복귀로 갈 때) |
+
+#### `RETURNING`
+
+| 항목 | 값 |
+| --- | --- |
+| 들어갈 때 | guard `at_home` 확인 후 `GoToZone(dock_k)` |
+| 나가는 조건 | `arrived` → `IDLE`, `Deliver` 결과 반환 |
+| 이벤트 | `DOCKED` |
+| 실패 | 타임아웃 → `IDLE` 로 가되 `DOCKED` 없음. trip_time 은 null 로 기록, 리셋 대상 |
+
+#### `RESETTING`
+
+| 항목 | 값 |
+| --- | --- |
+| 들어갈 때 | 어느 상태에서든 리셋 요청. 활성 goal cancel, `Deliver` goal abort |
+| 나가는 조건 | barrier 완료 → `IDLE` |
+| 이벤트 | `RESET_DONE` |
+| 실패 | 10 s 안에 cancel 이 안 끝나도 진행, run 기록에 남긴다 |
 
 트립 제한 시간(protocol)이 어느 상태에서든 넘으면 종료 안 된 주문을 `TIMEOUT` 으로 닫고 `RETURNING` 으로 간다. `RETURNING` 중이면 그대로 둔다.
 
