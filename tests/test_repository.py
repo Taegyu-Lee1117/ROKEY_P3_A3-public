@@ -4,7 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-spec = importlib.util.spec_from_file_location('repository', Path(__file__).resolve().parents[1] / 'tools/check_repository.py')
+CHECKER = Path(__file__).resolve().parents[1] / 'tools/check_repository.py'
+spec = importlib.util.spec_from_file_location('repository', CHECKER)
 repository = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(repository)
 
@@ -39,7 +40,8 @@ class RepositoryTests(unittest.TestCase):
 
     def test_tilde_error_reports_every_offending_line(self):
         errors = repository.tilde_errors('docs/a.md', 'D1~D10\nok\n1~2일\n')
-        self.assertEqual(['docs/a.md:1', 'docs/a.md:3'], [e.split(':', 2)[0] + ':' + e.split(':', 2)[1] for e in errors])
+        located = [':'.join(error.split(':', 2)[:2]) for error in errors]
+        self.assertEqual(['docs/a.md:1', 'docs/a.md:3'], located)
 
     def test_raw_log_and_copied_package_fail(self):
         (self.root / 'inbox/capture.mcap').write_bytes(b'fake')
