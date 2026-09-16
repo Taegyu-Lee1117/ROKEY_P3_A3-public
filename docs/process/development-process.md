@@ -73,13 +73,16 @@ pilot 결과로 기준을 바꿨으면 새 protocol 파일을 만든다. 옛 파
 
 원래 세워 둔 착수 조건과 2026-09-16 기준 상태는 이렇다.
 
+원래 조건의 첫 항목은 두 가지를 한 줄에 묶어 두었다. 빌드되는 것과 명세가 닫힌 것은 다르므로 나눠서 본다.
+
 | 조건 | 상태 |
 | --- | --- |
-| 프레임·인터페이스 명세가 고정되고 `rokey_p3_interfaces` 가 빌드된다 | 충족. [배송 계약 v1](../architecture/delivery-contract-v1.md), CI 의 `colcon build` 통과 |
+| `rokey_p3_interfaces` 가 빌드된다 | 충족. CI 의 `colcon build` 통과 |
+| 프레임·인터페이스 **명세가 고정**된다 | **부분 충족.** [배송 계약 v1](../architecture/delivery-contract-v1.md) 이 이름을 한곳에 모았지만 상태가 `proposed` 이고, 문서 안에 v1.1 변경 목록이 남아 있다 |
 | 시나리오가 확정 상태다 | 충족. [시나리오](../planning/scenario.md) 2026-09-16 팀 확정 |
 | 팔 + AMR 1대 사이클이 실제로 한 바퀴 돈다 | **미충족.** D4(9/18) 기준 |
 
-세 번째가 아직 열려 있다. 그래서 **계약을 모르는 자동화만** 먼저 넣었다.
+넷 중 둘이 아직 열려 있다. 그래서 **계약을 모르는 자동화만** 먼저 넣었다.
 
 ### 들어온 것
 
@@ -103,9 +106,9 @@ pilot 결과로 기준을 바꿨으면 새 protocol 파일을 만든다. 옛 파
 | L3 self-hosted runner (마스터 1) | 사이클 한 바퀴가 돈 뒤. 시연 중 GPU 점유 위험을 먼저 정리 | 반나절에서 하루 |
 | L2 launch_testing 확대 | 계약의 액션·서비스가 실제로 구현된 뒤 | 패키지마다 반나절 |
 
-필수 검사로 지정할 이름은 `Repository and evidence checks`, `Python lint (ruff)`, `L1 · L2 (colcon build + test)` 세 개다.
-ROS CI 는 문서 전용 PR 에서 경로 필터로 생략되므로, 필수로 걸면 문서 PR 이 pending 에 머문다.
-조건부 job 과 항상 끝나는 gate 로 바꾸는 작업을 먼저 하거나, 앞의 두 개만 필수로 둔다.
+필수 검사로는 `Repository and evidence checks` 와 `Python lint (ruff)` **둘만** 건다. 모든 PR 에서 끝까지 돌기 때문이다.
+`L1 · L2 (colcon build + test)` 는 문서 전용 PR 에서 경로 필터로 생략되므로, 필수로 걸면 그런 PR 이 pending 에 머문다.
+셋 다 걸려면 조건부 job 과 항상 끝나는 gate 로 바꾸는 작업이 먼저다. 그때까지 colcon 초록 여부는 사람이 본다.
 
 ## 추적과 진단
 
