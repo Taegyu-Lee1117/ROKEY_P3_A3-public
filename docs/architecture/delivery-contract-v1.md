@@ -290,11 +290,14 @@ N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19]
 | 계층 | 무엇 | 언제 |
 | --- | --- | --- |
 | L1 | 순수 모듈: 트립 FSM 전이·guard, 재고 모듈(2슬롯·FEFO·임계값·정지), `pick_permission`, `zones`, `qr_payload`. ROS import 없음 | 9/17 |
-| L2 | 스텁 서버 넷(`rokey_p3_bringup/stubs/`) + 실제 `orchestrator` 로 요청 1건이 `SUCCESS`. `/events` 순서가 [2.6](#26-이벤트-누가-무엇을-내는가)과 같음. 스텁도 `at_home`·`base/stopped`·`belt` 를 낸다 | 9/17 저녁 = `v0.2.0` 판정 |
+| L2 | 스텁 서버 넷(`rokey_p3_bringup/stubs/`) + 실제 `orchestrator` 로 요청 1건이 `Deliver` 결과 `success=true`(모든 주문 `DELIVERED`, 주장)로 끝나고, event_logger 가 스텁 sim 의 `/evaluator/cabinet` 관측으로 run 기록에 `SUCCESS` 를 쓴다. `/events` 순서가 [2.6](#26-이벤트-누가-무엇을-내는가)과 같음. 스텁은 `at_home`·`base/stopped`·`belt` 와 `/evaluator/cabinet` 도 낸다 | 9/17 저녁 = `v0.2.0` 판정 |
 | L2 실패 주입 | `at_home` 을 안 내면 `GoToZone` 거부. `belt.at_end=false` 면 `PickPouch` 거부. 이전 epoch 이벤트 무시. `holding` false 로 `dropped` → `ABORT` | 9/17-9/18 |
 | L3 | 조제실 구간 run(9/18-9/20). 리셋 3회 초기 상태 동일(9/19). 도킹 오차(9/19). run ID 는 [evidence](../../evidence/README.md) | 마스터 |
 
 스텁은 `rokey_p3_bringup` (orchestration 소유)에 둔다. 다른 레인 패키지를 건드리지 않고, launch 인자 `use_stub_arm`, `use_stub_fleet`, `use_stub_sim`, `use_stub_detector` 로 실물이 되는 대로 하나씩 끈다.
+
+`use_stub_sim` 은 `Dispense`·`Reset` 서버, `/pharmacy/belt`, `/amr_1/gripper/holding` 에 더해 **`/evaluator/cabinet` 을 낸다.** 스텁 arm 이 `POUCH_PLACED` 를 내면 그 주문을 그 정거장 보관함에서 `present=true` 로 관측한 것으로 발행한다.
+그래서 스텁 환경에서도 orchestrator 는 `SUCCESS` 를 내지 않고 event_logger 만 쓴다. `Deliver` 결과의 `success`(주장 `DELIVERED`)와 종료 상태 `SUCCESS`(평가 관측)는 다른 것이고 같은 단어로 쓰지 않는다.
 
 이 PR 시점의 검증: **전부 미실행.**
 
