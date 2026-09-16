@@ -1,3 +1,5 @@
+from glob import glob
+
 from setuptools import find_packages, setup
 
 package_name = 'rokey_p3_orchestrator'
@@ -9,6 +11,7 @@ setup(
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
+        ('share/' + package_name + '/config', glob('config/*.yaml')),
     ],
     install_requires=['setuptools'],
     tests_require=['pytest'],
@@ -20,6 +23,8 @@ setup(
     entry_points={
         'console_scripts': [
             'orchestrator = rokey_p3_orchestrator.orchestrator_node:main',
+            'order_generator = rokey_p3_orchestrator.order_generator_node:main',
+            'event_logger = rokey_p3_orchestrator.event_logger_node:main',
         ],
     },
 )
