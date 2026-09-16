@@ -32,8 +32,8 @@
 
 | Phase | 기간 | 목표 | 끝나면 찍는 태그 | 판정 |
 | --- | --- | --- | --- | --- |
-| **P0 뼈대** | 9/16 (수) | 인터페이스 v1, 빈 패키지 6개, 담당·일정 문서 | `v0.1.0` | **끝났다** (#24, #25, #27 병합). 태그만 남았다 |
-| **P1 스텁 한 바퀴** | 9/17 (목) | 모든 액션·서비스 서버가 스텁으로 존재하고, 오케스트레이터가 요청 하나를 스텁만으로 끝까지 돌린다. Isaac 없이 노트북에서 돈다 | `v0.2.0` | `ros2 launch rokey_p3_bringup skeleton.launch.py` 뒤 요청 1건이 `SUCCESS` 로 끝나고 Event 로그가 처음부터 끝까지 남는다 |
+| **P0 뼈대** | 9/16 (수) | 인터페이스 v1, 빈 패키지 6개, 담당·일정 문서, 계약 v1, ADR 0001 | `v0.1.0` = 702bc2a | **끝났다** (#21-#34 병합). 태그는 9/17 아침 |
+| **P1 스텁 한 바퀴** | 9/16 (수) 저녁 | 모든 액션·서비스 서버가 스텁으로 존재하고, 오케스트레이터가 요청 하나를 스텁만으로 끝까지 돌린다. Isaac 없이 노트북에서 돈다 | `v0.2.0` = c325e7f 후보 | **CI 에서 끝났다** (#35, #36, #40, #42, #43). `test_stub_loop.py` 가 요청 1건 `success=true`, 이벤트 21개 순서, run 기록 `SUCCESS` 를 검사한다. 9/17 아침 노트북에서 `ros2 launch rokey_p3_bringup stub_loop.launch.py` 를 사람이 한 번 돌리고 태그 |
 | **P2 조제실 구간 (1차)** | 9/18 (금) - 9/20 (일) | 요청 → 조제기 배출 → 벨트 끝에서 UR5 가 QR 스캔·픽 → 상판 칸 적재 → AMR 이 적재 위치에서 충전 도크로 복귀 → 리셋. M0609 보충 pick & place. 맵 yaml·png | `v0.3.0` (9/20 저녁, 1차 시연 후보) | Isaac 에서 조제실 구간이 한 번 돌고 리셋 후 다시 돈다. M0609 보충 1회. run 기록 있음 |
 | **P3 1차 시연** | 9/21 (월) | `v0.3.0` 으로 리허설·시연. 저녁 회고 | 핫픽스만 `v0.3.x` | 시연 완료. 회고에서 2차 범위(아래 B+)와 AMR 대수 결정 |
 | **P4 병동 구간 (2차)** | 9/22 (화) - 9/23 (수) | 침상·스테이션까지 주행(main2person, main2nurse), 병실·환자 QR 스캔, UR5 약재 전달 pick & place → **전체 한 바퀴**. acceptance protocol 동결, 첫 묶음 실행 | `v0.4.0` (9/23 저녁, acceptance 후보) | 요청부터 보관함 잠금·복귀·리셋까지 한 바퀴. protocol `frozen` 병합. `v0.4.0` 으로 acceptance 첫 묶음 |
@@ -50,7 +50,7 @@ gantt
 
     section Phase
     P0 뼈대 (완료)              :done, p0, 2026-09-16, 1d
-    P1 스텁 한 바퀴             :p1, 2026-09-17, 1d
+    P1 스텁 한 바퀴 (완료)      :done, p1, 2026-09-16, 1d
     P2 조제실 구간 (주말 포함)  :crit, p2, 2026-09-18, 3d
     P3 1차 시연                 :milestone, p3, 2026-09-21, 0d
     P4 병동 구간 + acceptance   :crit, p4, 2026-09-22, 2d
@@ -101,8 +101,15 @@ A 가 9/20 에 안 돌면 B 를 시작하지 않는다. 9/22 는 A 안정화에 
 | `rokey_p3_description`, `sim/` (세준, 부 태규) | USD 씬 1개 | **standalone 로드 파일**(씬 + 브릿지 + `Reset` 스텁). 봉투 자산(강체 상자 + QR 텍스처) | **월드맵**: 조제실·복도·충전 도크. 조제기 스폰, 컨베이어, 끝 정지 센서, `Reset` 실물. 로봇 자산 조립(라이다·손 카메라·상판 칸)은 태규 | 병실·침상·보관함·스테이션, 환자 QR. 보행자·AMR 2대 스폰은 B+ |
 | 문서·evidence (재범) | 시나리오, 담당제, 일정 | 계약 문서 초안(토픽·프레임·시간) | pilot protocol `proposed`, 첫 run 파일 | acceptance protocol `frozen`, 예외 문서 초안, run 묶음 |
 
-**P1 이 핵심이다.** 스텁 한 바퀴가 9/17 에 돌면 그 뒤로는 "스텁을 실물로 바꾸는" 작업만 남고, 네 명이 서로를 기다리지 않는다.
+**P1 이 핵심이다.** 스텁 한 바퀴가 돌면 그 뒤로는 "스텁을 실물로 바꾸는" 작업만 남고, 네 명이 서로를 기다리지 않는다.
 스텁은 액션 goal 을 받아 1초 뒤 `success=true` 를 돌려주는 서버면 충분하다. 실물이 붙기 전까지 launch 에서 스텁을 띄운다.
+
+**9/16 저녁 현재.** P1 열은 전부 `main` 에 있다. 실제로는 P1 을 넘어 실물 노드 초안까지 들어갔다.
+`rokey_p3_manipulation` 은 UR5 IK·`arm`·`PickPouch`·`ScanTag` 서버, `rokey_p3_perception` 은 QR·색 검출 `pouch_detector`,
+`rokey_p3_navigation` 은 `base_driver`·`fleet`·`zones_tf`·Nav2 launch, `rokey_p3_description` 은 `zones.yaml` 뼈대(값 0).
+전부 CI 의 colcon 과 스텁 L2 까지만 통과했고 **ROS 노트북·Isaac 실행은 한 번도 없다.** 실물 노드가 스텁을 대신하려면
+`stub_loop.launch.py` 의 `use_stub_*` 인자를 하나씩 `false` 로 바꾸며 붙인다. 세션들이 "마스터에서 확인"으로 남긴 값은
+USD 조인트 이름, QR 판독 거리·해상도·`qr_min_size_px`, 봉투 폭 `pouch_width_m`, 색 검출 HSV, 도킹 허용오차 `tol_xy`·`tol_yaw` 다.
 
 ## 날짜별 — 누가 언제 무엇을
 
@@ -121,14 +128,18 @@ GitHub 미리보기에서는 표 열 너비를 지정할 수 없다. 날짜를 �
 | manipulation (제환) | 2 | Ridgeback 위 UR5 관절 제어·IK 경로. Surface Gripper 로 봉투 집기. 손 카메라 이미지 확인 |
 | orchestration + 검출 데이터 + 저장소 (재범) | 1 + 1 | 보호 규칙 켜기, 슬롯 예약 이슈, `v0.1.0` 태그. 요청 발행기 v0 + Event 로거 |
 
-### 9/17 (목) P1
+### 9/17 (목) P2 준비
+
+P1 코드가 9/16 저녁에 끝나서 이날은 P2 준비다. 판정은 **"Isaac 브릿지가 뜨고 실물 노드 하나가 스텁 하나를 대신한다"** 다.
+아침 전원: `rm -rf build install log` 뒤 다시 빌드한다. 어제 interfaces 가 v1.1 로 바뀌었고 패키지 다섯이 통째로 들어왔다.
 
 | 담당 | 부하 | 할 일 |
 | --- | --- | --- |
-| simulation (세준) | 2 | **standalone 로드 파일 v0**: 씬 + ROS 브릿지(`/clock`, `/scan`, 카메라) + `Reset` 스텁. 손 카메라는 10 Hz 이하로 발행하고 이미지는 master01 → master02 한 경로만, 노트북엔 `TagRead`·검출 결과 토픽만 간다. master02·노트북에서 수신 확인 |
-| navigation + 로봇 자산 (태규) | 2 | `GoToZone` 스텁 오전 30분. 맵 yaml·png 생성. AMCL + Nav2 기동 |
-| manipulation (제환) | 2 | UR5 QR 스캔 동작(손 카메라를 태그에 대는 궤적). QR 디코더 노드(OpenCV). master02 에 CUDA·ultralytics 설치 |
-| orchestration + 검출 데이터 + 저장소 (재범) | 1 + 1 | 오전: `PickPouch`·`Refill`·`TagRead`·`PouchDetectionArray`·`Dispense`·`Reset` 스텁(전부 같은 틀, 한 PR). interfaces 에 `ARM_HOME` 이벤트 추가. 오후: `Deliver` 상태 머신 v0 + 스텁 한 바퀴 launch, 저녁 `SUCCESS` 확인, `v0.2.0` 태그 |
+| simulation (세준) | 2 | **standalone 로드 파일 v0**: 씬 + ROS 브릿지(`/clock`, `/amr_1/scan`, `/amr_1/joint_states`, 손 카메라 10 Hz 이하) + `/sim/reset` 스텁 + `/pharmacy/belt`. 이미지는 master01 → master02 한 경로만. master02·노트북에서 `/clock` 수신 확인. USD 조인트 이름 9개를 태규·제환에게 넘긴다 |
+| navigation + 로봇 자산 (태규) | 2 | USD 조인트 이름을 `base_driver` 파라미터에 넣고 브릿지가 뜨면 `cmd_vel` 로 베이스가 움직이는지 확인. 맵 yaml·png 생성, `zones.yaml` 의 0 을 좌표로 채우는 PR(세준 리뷰). AMCL + Nav2 기동 |
+| manipulation (제환) | 2 | master02 에 CUDA·ultralytics·OpenCV 설치. UR5 관절 이름을 `arm` 파라미터에 넣고 브릿지가 뜨면 관절이 움직이는지 확인. 손 카메라 이미지로 QR 판독 거리·해상도·`qr_min_size_px` 실측. Surface Gripper 명령 경로는 세준과 |
+| orchestration + 저장소 (재범) | 1 + 1 | 아침: 노트북에서 스텁 한 바퀴 실행, `v0.1.0`·`v0.2.0` 태그와 Release, 보호 규칙(사람 리뷰 1명, up-to-date 필수, 봇 머지 금지), 슬롯 예약 이슈. 낮: 유선망 4 PC 교대 확인 주관, ADR 0001 표를 코드에 맞춰 정정. 저녁: 브릿지가 뜨면 `use_stub_fleet:=false` 부터 실물 교체 지휘 |
+| 전원 | — | 유선망 4 PC 통신(우선순위 표 3번). 퇴실 전 체크리스트 |
 
 ### 9/18 (금) P2
 
@@ -137,7 +148,7 @@ GitHub 미리보기에서는 표 열 너비를 지정할 수 없다. 날짜를 �
 | simulation (세준) | 2 | 조제기 스폰(봉투가 QR 위로 벨트에), 컨베이어 표면 속도, 끝 정지 센서 이벤트 |
 | navigation + 로봇 자산 (태규) | 2 | 충전 도크 주차 실물: dock → load → dock. 적재 위치 도킹 → `AMR_DOCKED_LOAD` |
 | manipulation (제환) | 2 | 벨트 끝 픽 실물 → 상판 칸 안착. M0609 URDF·제어 확인 |
-| orchestration + 검출 데이터 + 저장소 (재범) | 2 | 조제기 재고 로직(2슬롯·임계값, 데이터). 팔·베이스 상호 배타 인터락: 출발 조건 = 팔 홈 자세(`ARM_HOME`) + 정지 + 적재 완료, 팔 동작 조건 = 도킹 완료 + `cmd_vel` 0. 스텁을 실물로 바꾸며 조제실 구간 지휘, 첫 run 파일 |
+| orchestration + 검출 데이터 + 저장소 (재범) | 2 | 재고 로직·인터락은 9/16 에 들어갔다(#40, #43). 스텁 인자를 하나씩 `false` 로 바꾸며 조제실 구간 실물 통합 지휘, 첫 run 파일. `rokey_p3_bringup/config/hosts.yaml` 초안 |
 | 전원 | — | 토픽 4 PC 수신 확인(케이블 교대). Isaac 프로세스 정리 스크립트(`sim/` 에 두고 마스터 홈에 복사)를 한 번 실행해 본다. 퇴실 전 체크리스트 |
 
 ### 9/19 (토) 원격
@@ -412,7 +423,7 @@ CI 초록불은 Isaac 에서 돈다는 뜻이 아니다. 현장 수치가 예상
 | --- | --- |
 | 9/16 Ridgeback UR5 자산이 5.1 에 없다 | 베이스는 Nova Carter, 팔은 그 위에 UR5 를 얹은 자체 조립. 안 되면 팔 없는 AMR + 컨베이어 끝에서 M0609 가 싣는 방식으로 재설계. 당일 결정 |
 | 9/16 파지가 안 된다 | Surface Gripper 고정. 그것도 안 되면 봉투를 상판에 "스폰 이동"으로 넘기고 픽은 C 등급 |
-| 9/17 스텁 한 바퀴가 안 돈다 | 다른 레인은 실물 작업을 멈추고 스텁부터 낸다. `v0.2.0` 없이는 9/18 통합을 시작하지 않는다 |
+| 9/17 Isaac 브릿지가 안 뜬다 | 실물 노드는 노트북에서 스텁 sim 에 붙여 인터페이스만 맞춘다(`use_stub_sim:=true` 유지). 브릿지는 9/18 오전까지 세준 + 재범 둘이 붙는다. 9/18 오후에도 안 뜨면 P2 판정을 9/19 슬롯으로 미루고 조제실 구간 범위는 그대로 둔다 |
 | 9/17 YOLO 학습이 안 끝난다 | 색 검출로 조제실 구간을 먼저 돌린다. YOLO 는 B+ |
 | 9/20 조제실 구간이 안 돈다 | M0609 보충을 빼고 "배출 → 픽 → 적재 → 도크 복귀"만 닫는다. 1차 시연은 그 범위. 태그는 그래도 찍는다 |
 | 9/21 저녁 A 가 불안정 | 9/22 는 전부 A 안정화. 병동 구간은 main2person 주행 하나만 |
@@ -428,7 +439,7 @@ CI 초록불은 Isaac 에서 돈다는 뜻이 아니다. 현장 수치가 예상
 | 시점 | 고정 대상 | 바꾸는 방법 |
 | --- | --- | --- |
 | 9/16 | 인터페이스 v1 (`v0.1.0`) | [공용 파일 절차](../process/git-start-guide.md#공용-파일을-바꿔야-할-때). 당일 병합 |
-| 9/17 저녁 | 스텁 한 바퀴 (`v0.2.0`) | 이후 스텁은 실물로만 바뀐다 |
+| 9/17 아침 | 스텁 한 바퀴 (`v0.2.0`, 9/16 저녁 CI 통과) | 이후 스텁은 실물로만 바뀐다 |
 | 9/20 저녁 | 1차 시연 커밋 (`v0.3.0`) | 9/21 아침 핫픽스만 patch 태그 |
 | 9/22 | acceptance protocol (지표 정의·분모·합격선·N·중단 규칙) | 새 버전 protocol. 이미 본 결과에 소급 적용 금지 |
 | 9/23 저녁 | acceptance 후보 (`v0.4.0`) | 추석 중 수정은 PR → `main` → `v1.0.0` 에 포함 |
