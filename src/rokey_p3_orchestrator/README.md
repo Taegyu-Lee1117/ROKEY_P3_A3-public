@@ -45,8 +45,7 @@
 - `Event.epoch` 가 오르면 리셋이므로 새 run 을 연다(계약 6절). 이전 epoch 이벤트는 `stale` 로 표시해 둔다.
 - 원본 로그는 저장소 밖에 쓴다. 기본 위치는 `$ROS_HOME/rokey_p3/runs` 이고 `log_dir` 로 바꾼다.
   [evidence](../../evidence/README.md) 의 증거 기록은 사람이 이 파일들을 보고 따로 만든다.
-- `CabinetObservation` 은 인터페이스 v1.1 에 들어온다(계약 10절). 그때까지 `/evaluator/cabinet`
-  구독은 주석으로 막혀 있고 run 기록에 `SUCCESS` 가 나오지 않는다.
+- `/evaluator/cabinet` 은 이 노드만 구독한다. 운영 노드(orchestrator·arm·fleet)는 구독하지 않는다(계약 2.1절).
 
 ## 테스트
 
