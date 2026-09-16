@@ -1,0 +1,323 @@
+# 계약: 배송 한 바퀴 v1
+
+- 상태: proposed
+- 담당 / 소비자 / 이슈: orchestration(임재범) / simulation·manipulation·navigation·perception 전원 / 이슈 없음, PR 에서 검토
+- 버전 / 대체 계약: v1 / 없음. 확정되면 [계약 안내](README.md)의 "초안" 표현과 [인터페이스 README](../../src/rokey_p3_interfaces/README.md)의 "정하지 않은 것"이 이 문서를 가리킨다
+- 요구사항 / 완료 조건: [시나리오](../planning/scenario.md) 4절 단계 1-4 를 [인터페이스 초안](../../src/rokey_p3_interfaces/README.md)의 이름으로 돌린다.
+  완료 = P1 스텁 한 바퀴(`v0.2.0`)와 P2 조제실 구간(`v0.3.0`)이 **이 문서의 이름만으로** 돈다.
+  코드와 문서가 다르면 코드를 문서에 맞추거나, 문서를 고치는 PR 을 먼저 낸다.
+
+**이 문서가 정하는 것**: 노드와 호스트 배치, 토픽·서비스·액션 이름과 QoS, 프레임과 단위, 시간·epoch·stale 판정,
+인터락, 리셋 barrier, ID·타임아웃·재시도, 이벤트 순서, 인터페이스 v1.1 변경 목록.
+**정하지 않는 것**: 예외 상황이 어느 종료 상태로 가는지의 전체 표(예외 문서, 9/22), 합격선(지표 정책과 protocol),
+노트북 노드의 최종 배치(9/18 부하 측정 후 `rokey_p3_bringup/config/`).
+
+트립 순서를 누가 어떻게 밀고 가는지는 [ADR 0001](../adr/0001-orchestrator-trip-fsm.md). 이 문서는 이름과 규칙만 정한다.
+
+## 0. 한눈에
+
+```mermaid
+flowchart LR
+    subgraph master01
+        isaac["isaac_standalone<br/>씬·물리·센서·/clock<br/>조제기 스폰·벨트·평가기·리셋"]
+    end
+    subgraph master02
+        orch["orchestrator<br/>Deliver 서버, 재고, 인터락"]
+        gen[order_generator]
+        det["pouch_detector<br/>YOLO + QR"]
+        logger[event_logger]
+    end
+    subgraph 노트북
+        fleet["fleet + Nav2 + AMCL<br/>GoToZone 서버"]
+        base[base_driver]
+        arm["arm<br/>PickPouch·Refill 서버"]
+    end
+    gen -->|"/deliver"| orch
+    orch -->|"/pharmacy/dispense"| isaac
+    isaac -->|"/pharmacy/belt"| orch
+    orch -->|"/amr_1/go_to_zone"| fleet
+    fleet -->|"/amr_1/cmd_vel"| base
+    base -->|"/amr_1/base/joint_command"| isaac
+    orch -->|"/amr_1/pick_pouch"| arm
+    arm -->|"/amr_1/arm/joint_command<br/>/amr_1/gripper/command"| isaac
+    isaac -->|"/amr_1/hand_camera/image_raw"| det
+    det -->|"tag_reads, pouches"| arm
+    det -->|"tag_reads"| orch
+    isaac -->|"/evaluator/cabinet"| logger
+    orch -->|"/events, /orders/status"| logger
+```
+
+## 1. 노드와 배치
+
+v1 은 AMR 1대(`amr_1`)다. 2대째는 네임스페이스만 `amr_2` 로 바뀌고 이름 규칙은 같다.
+
+| 노드 | 패키지 (담당) | v1 호스트 | 하는 것 |
+| --- | --- | --- | --- |
+| `isaac_standalone` | `sim/standalone/` (simulation) | master01 | 씬·물리·센서·`/clock`. 조제기 스폰, 벨트, 끝 정지 센서, 그리퍼, 평가기 관측, 리셋 |
+| `base_driver` | `rokey_p3_navigation` (navigation) | 노트북 | `cmd_vel` 을 dummy 조인트 속도로. `odom` 과 TF `odom → base_link` |
+| `fleet` | `rokey_p3_navigation` (navigation) | 노트북 | `GoToZone` 서버. Nav2 `NavigateToPose` 를 감싼다. 도킹 판정, `base/stopped`, 리셋 후 `initialpose` |
+| Nav2, AMCL, map_server | `rokey_p3_navigation` launch (navigation) | 노트북 | 주행. 내부 BT 는 Nav2 것 그대로 |
+| `arm` | `rokey_p3_manipulation` (manipulation) | 노트북 | `/amr_1/pick_pouch`, `/amr_1/scan_tag` 서버. IK, 관절 명령, 그리퍼 명령, `arm/at_home` |
+| `m0609/arm` | `rokey_p3_manipulation` (manipulation) | 노트북 | `/m0609/refill` 서버 |
+| `pouch_detector` | `rokey_p3_perception` (manipulation 레인) | master02 | 손 카메라 이미지 → YOLO 또는 색 검출 + OpenCV QR → `tag_reads`, `pouches` |
+| `orchestrator` | `rokey_p3_orchestrator` (orchestration) | master02 | `Deliver` 서버. 트립 FSM, 조제기 재고 데이터, 인터락 guard, `OrderStatus`, `Event` |
+| `order_generator` | `rokey_p3_orchestrator` (orchestration) | master02 | 합성 요청 발행 = `Deliver` 액션 클라이언트. 긴급은 큐 맨 앞 |
+| `event_logger` | `rokey_p3_orchestrator` (orchestration) | master02 | `/events`, `/orders/status`, `/evaluator/cabinet` 을 run 기록 파일로 |
+| 스텁 서버 | `rokey_p3_bringup` (orchestration) | 어디든 | 실물이 없는 서버를 같은 이름으로 대신한다. [8절](#8-검증) |
+
+- 실행 위치는 인터페이스가 아니다. `arm` 이 Isaac 프로세스 안에서 도는 편이 빠르면 그렇게 하되 위 이름·QoS 는 같다. 9/18 저녁에 정하고 `rokey_p3_bringup/config/hosts.yaml` 에 적는다.
+- 노트북은 손 카메라 이미지를 구독하지 않는다. 이미지는 master01 → master02 한 경로만 간다([일정 9/17](../planning/schedule.md)).
+- 마스터 위 에이전트는 observer 다. 위 노드의 코드는 클라우드 세션이 PR 로 바꾼다([에이전트 역할](../process/agent-workflow.md)).
+
+## 2. 토픽·서비스·액션
+
+QoS 약어: **S** = sensor data(best effort, volatile, depth 5). **R** = reliable, volatile, depth 10.
+**H** = 상태 heartbeat(reliable, volatile, depth 1, 5 Hz 주기 발행. 1.0 s 안 오면 unknown). **L** = latched(reliable, transient local).
+rate 는 발행 주기의 목표값이다. stamp 는 전부 sim time([4절](#4-시간epochstale)). 표는 이름·방향·타입·QoS 만 적고, 규칙은 표 아래 목록에 있다.
+
+### 2.1 시뮬레이터가 내고 받는 것 (simulation)
+
+| 이름 | 생산자 → 소비자 | 타입 (단위·frame) | QoS·rate |
+| --- | --- | --- | --- |
+| `/clock` | isaac → 전원 | `rosgraph_msgs/Clock` | R, 60 Hz 목표 |
+| `/amr_1/joint_states` | isaac → base_driver, arm | `sensor_msgs/JointState`. dummy 3개 + UR5 6개, USD 조인트 이름 그대로 | S, 30 Hz |
+| `/amr_1/scan` | isaac → Nav2, AMCL | `sensor_msgs/LaserScan`, `amr_1/lidar_link` | S, 10 Hz |
+| `/amr_1/hand_camera/image_raw`, `/amr_1/hand_camera/camera_info` | isaac → pouch_detector **만** | `sensor_msgs/Image` rgb8, `CameraInfo`, `amr_1/hand_camera_optical` | S(depth 2), **10 Hz 이하** |
+| `/amr_1/front_camera/image_raw` | isaac → (C 등급 사람 인식) | `sensor_msgs/Image`, `amr_1/front_camera_optical` | S, 5 Hz, 기본 **꺼짐** |
+| `/pharmacy/belt` | isaac → orchestrator, arm | `BeltState` (v1.1): `occupied`, `at_end`, `order_id` | H |
+| `/amr_1/gripper/holding` | isaac → arm, orchestrator | `std_msgs/Bool` | H, 10 Hz |
+| `/evaluator/cabinet` | isaac → event_logger **만** | `CabinetObservation` (v1.1): `cabinet_id`, `order_id`, `present` | L(depth 50), 변화 시 + 1 Hz |
+| `/pharmacy/dispense` | orchestrator → isaac | srv `Dispense` | 응답 2.0 s wall |
+| `/sim/reset` | orchestrator → isaac | srv `Reset` | 응답 30 s wall |
+| `/amr_1/base/joint_command` | base_driver → isaac | `sensor_msgs/JointState`. dummy 3개만, `velocity` (m/s, rad/s) | R, 20 Hz |
+| `/amr_1/arm/joint_command` | arm → isaac | `sensor_msgs/JointState`. UR5 6개만, `position` (rad) | R, 궤적 점마다 |
+| `/amr_1/gripper/command` | arm → isaac | `std_msgs/Bool`. true = 닫기(흡착) | R |
+| `/tf`, `/tf_static` | [3절](#3-프레임과-단위) | | |
+
+규칙:
+
+- `/clock`: 2.0 s wall 동안 안 오면 시뮬 정지로 본다. orchestrator 는 새 goal 을 내지 않는다.
+- `/amr_1/joint_states`: 1.0 s 없으면 base_driver 와 arm 은 명령을 멈춘다.
+- 손 카메라: 노트북은 구독하지 않는다(대역폭 규칙). 해상도는 QR 판독 거리에서 정한다(9/16 스파이크).
+- 전방 카메라: 파라미터로 켠다. v1 소비자 없음.
+- `/pharmacy/belt`: unknown 이면 배출도 픽도 금지.
+- `/amr_1/gripper/holding`: 이송 중 true → false 는 낙하다. `PickPouch` 결과 `dropped`, 주문 `ABORT`.
+- `/evaluator/cabinet`: **운영 노드(orchestrator·arm·fleet) 구독 금지.** 평가 전용 경로이고 이것만이 `SUCCESS` 의 근거다.
+- `/pharmacy/dispense`: `order_id` 의 QR 텍스처를 붙인 봉투를 벨트 시작에 스폰(위치·yaw 는 설정 범위 무작위)하고 벨트를 돌린다. `accepted=false` 의 `message` 는 `belt_occupied`, `unknown_order`, `not_ready` 중 하나.
+- `/sim/reset`: 순서는 [6절](#6-리셋-barrier). 실패하면 run 무효, 프로세스 재시작 래퍼로 넘긴다.
+- `joint_command` 둘: 자기 조인트 이름만 넣는다. 다른 쪽 이름이 섞인 메시지는 isaac 이 버린다. base 쪽은 0.5 s 없으면 isaac 이 속도 0 으로 둔다.
+
+조제기의 **데이터**(슬롯 2개, 로트, 유통기한, 임계값, FEFO, 정지·재개)는 orchestrator 의 재고 모듈이 갖는다. isaac 은 봉투를 스폰하고 벨트를 돌리는 물리만 맡는다.
+
+### 2.2 주행 (navigation)
+
+| 이름 | 생산자 → 소비자 | 타입 (단위·frame) | QoS·rate |
+| --- | --- | --- | --- |
+| `/amr_1/cmd_vel` | Nav2 → base_driver | `geometry_msgs/Twist`. m/s, rad/s, `amr_1/base_link` 기준 | R, 20 Hz |
+| `/amr_1/odom` | base_driver → Nav2, AMCL, fleet | `nav_msgs/Odometry`. `amr_1/odom` → `amr_1/base_link` | R, 20 Hz |
+| `/amr_1/initialpose` | fleet → AMCL | `geometry_msgs/PoseWithCovarianceStamped`, `map` | R(depth 1), 리셋 뒤 1회 |
+| `/amr_1/go_to_zone` | orchestrator → fleet | action `GoToZone` | 120 s(load·dock), 180 s(병동) sim |
+| `/amr_1/base/stopped` | fleet → orchestrator, arm | `std_msgs/Bool` | H |
+
+규칙:
+
+- `/amr_1/cmd_vel`: base_driver 는 0.5 s 없으면 0 을 낸다.
+- `/amr_1/odom`: dummy 조인트 위치 그대로. 노이즈 없음. 그 사실을 run 기록에 적는다.
+- `GoToZone`: `zone_id` → `zones.yaml` 자세 → Nav2 `NavigateToPose`. 수락 조건은 [5절](#5-인터락). `arrived=true` 는 허용오차 안에 정지한 뒤에만. 타임아웃이면 abort, `arrived=false`.
+- `/amr_1/base/stopped`: true = 활성 goal 없음 + `odom` 속도 0.02 m/s·0.02 rad/s 미만이 0.5 s 이상. unknown 이면 팔 동작 금지.
+- 도킹 허용오차(`tol_xy`, `tol_yaw`)는 zone 마다 `zones.yaml` 에 있다. 값은 UR5 도달 범위와 손 카메라 시야로 정한다(9/19 측정). 부족하면 fleet 안에 전진·후진 정렬 루틴을 넣고 인터페이스는 안 바꾼다.
+
+### 2.3 팔 (manipulation)
+
+| 이름 | 생산자 → 소비자 | 타입 | 타임아웃·QoS |
+| --- | --- | --- | --- |
+| `/amr_1/pick_pouch` | orchestrator → arm | action `PickPouch` | 60 s sim |
+| `/amr_1/scan_tag` | orchestrator → arm | action `ScanTag` (v1.1) | 30 s sim |
+| `/m0609/refill` | orchestrator → m0609/arm | action `Refill` | 90 s sim |
+| `/amr_1/arm/at_home` | arm → fleet, orchestrator | `std_msgs/Bool` | H |
+
+규칙:
+
+- `PickPouch` `source=BELT`: 벨트 끝 봉투의 QR 이 `order_id` 와 같은지 확인한 뒤 집어 `target_slot` 에 놓는다. `source=DECK`: 상판에서 QR 이 `order_id` 인 봉투를 찾아 `<zone>/cabinet` 에 놓는다. 끝나면 홈으로 돌아간다. 수락 조건은 [5절](#5-인터락).
+- `PickPouch` 결과 `outcome` 은 `ok`, `not_detected`, `qr_mismatch`, `grasp_failed`, `dropped`, `timeout`, `rejected_interlock` 중 하나.
+- `ScanTag`: 손 카메라를 `<zone>/tag` 에 대고 `tag_reads` 를 기다린다. 시한 안에 못 읽으면 `status=UNREADABLE`.
+- `Refill`: `pharmacy/shelf` 의 캐니스터를 `pharmacy/dispenser_slot_a` 또는 `pharmacy/dispenser_slot_b` 에 장착한다.
+- `/amr_1/arm/at_home`: true = 관절이 홈 자세 0.05 rad 이내 + 활성 goal 없음. unknown 이면 출발 금지.
+
+검수 두 곳은 arm 이 한다. 벨트 끝: 봉투 QR 과 goal `order_id` 대조(`qr_mismatch`). 침상: 상판 봉투 QR 과 goal `order_id` 대조(`not_detected`). 환자 QR 과 요청의 대조는 orchestrator 가 한다([2.5](#25-오케스트레이션)).
+
+### 2.4 인식 (perception)
+
+| 이름 | 생산자 → 소비자 | 타입 (단위·frame) | QoS·rate |
+| --- | --- | --- | --- |
+| `/amr_1/hand_camera/tag_reads` | pouch_detector → arm, orchestrator | `TagRead`. `amr_1/hand_camera_optical`, stamp = 이미지 시각 | R, 판독마다 |
+| `/amr_1/hand_camera/pouches` | pouch_detector → arm | `PouchDetectionArray`. `pose` 는 optical frame, m | R(depth 5), 이미지마다 |
+
+규칙:
+
+- `TagRead.kind` 는 QR 내용 접두로 정한다: `pt-` 환자, `st-` 스테이션, `ord-` 봉투. 요청 시각보다 1.0 s 이상 오래된 판독은 쓰지 않는다.
+- `/amr_1/hand_camera/pouches`: 검출 0건이면 빈 배열을 낸다. 안 내는 것이 아니다. `slot_index` 는 v1 에서 -1 고정.
+- 파라미터: `detector` = `yolo` 또는 `color`(폴백). `qr_min_size_px`. 사람 인식은 C 등급이라 v1 토픽이 없다.
+
+### 2.5 오케스트레이션
+
+| 이름 | 생산자 → 소비자 | 타입 | QoS·rate |
+| --- | --- | --- | --- |
+| `/deliver` | order_generator, GUI → orchestrator | action `Deliver` | 트립 제한 시간은 protocol |
+| `/orders/status` | orchestrator → GUI, event_logger | `OrderStatus` | L(depth 50), 변화 시 |
+| `/events` | 모든 노드 → event_logger, GUI, fleet | `Event`. stamp = sim time, `epoch` 필수 | L(depth 500) |
+| `/pharmacy/dispenser/status` | orchestrator(재고 모듈) → GUI | `DispenserStatus` | L(depth 1), 변화 시 + 1 Hz |
+
+규칙:
+
+- `Deliver` 수락 조건: `request_id` 새 것, `orders` 비지 않음, `destination_id` 가 `zones.yaml` 에 있음, 모든 `order_id` 가 주문 풀에 있고 미사용, 진행 중 트립 없음(v1). 거부는 goal 거부로 끝난다. Event 없음, 지표 분모에 안 들어간다.
+- `/orders/status`: 종료 상태 4개는 [시나리오 5절](../planning/scenario.md#5-종료-상태). orchestrator 는 `SUCCESS` 를 내지 않는다. 놓기까지 끝나면 `DELIVERED`(v1.1, 주장)이고 `SUCCESS` 는 event_logger 가 `/evaluator/cabinet` 으로 run 기록에 쓴다.
+- `/events`: `epoch` 이 현재와 다르면 버린다. fleet 는 `RESET_DONE` 만 본다.
+- `order_generator` 는 토픽이 아니라 액션 클라이언트다. 긴급 요청은 발행기 큐의 맨 앞에 넣는 것으로 선점을 구현한다. 진행 중인 트립은 건드리지 않는다.
+
+### 2.6 이벤트: 누가 무엇을 내는가
+
+규칙: **상태 전이는 orchestrator 가, 물리 사건은 그 사건을 아는 노드가 낸다.** 같은 이름을 두 노드가 내지 않는다.
+
+| 발행 노드 | 이벤트 |
+| --- | --- |
+| orchestrator | `REQUEST_ACCEPTED`(v1.1), `AMR_DOCKED_LOAD`, `LOAD_DONE`, `DEPARTED`, `ARRIVING`, `ARRIVED`, `AUTH_OK`, `AUTH_FAIL`, `CABINET_LOCKED`, `ORDER_DONE`, `RETURNED`, `DOCKED`, `DISPENSER_PAUSED`, `DISPENSER_RESUMED`, `REFILL_REQUESTED`, `RESET_DONE`(v1.1) |
+| isaac | `DISPENSED`, `POUCH_AT_END` |
+| arm | `PICK_ATTEMPT`(v1.1), `POUCH_PICKED`, `POUCH_LOADED`, `POUCH_PLACED`, `ARM_HOME`(v1.1) |
+| m0609/arm | `REFILL_DONE` |
+| pouch_detector | `POUCH_DETECTED` |
+
+- `ORDER_DONE` = 주문이 종료 상태 4개 중 하나에 들어감. 어느 상태인지는 같은 stamp 의 `/orders/status` 가 말한다.
+- `RETURNED` = 마지막 주문 종료 후 복귀 주행 시작. `DOCKED` = 대기 도크 허용오차 안 정지. trip_time 은 `DOCKED` 에서 끝난다.
+- `detail` 은 사람이 읽는 메모다. 판정·지표 계산에 쓰지 않는다. `PICK_ATTEMPT` 의 시도 번호는 `detail` 이 아니라 **이벤트 개수**로 센다.
+
+1인 배송 `SUCCESS` 한 바퀴의 이벤트 순서. `v0.2.0` 판정은 스텁으로 이 순서가 그대로 찍히는 것이다.
+
+```text
+REQUEST_ACCEPTED → AMR_DOCKED_LOAD → DISPENSED → POUCH_AT_END → PICK_ATTEMPT → POUCH_PICKED
+→ POUCH_LOADED → LOAD_DONE → ARM_HOME → DEPARTED → [ARRIVING: 긴급만] → ARRIVED → AUTH_OK
+→ POUCH_DETECTED → PICK_ATTEMPT → POUCH_PICKED → POUCH_PLACED → CABINET_LOCKED → ORDER_DONE
+→ ARM_HOME → RETURNED → DOCKED
+```
+
+묶음(병실)은 `ARRIVED` 부터 `ORDER_DONE` 까지를 침상마다 반복한다. 묶음(병동)은 `AUTH_OK` 한 번 뒤 `POUCH_DETECTED` 부터 `ORDER_DONE` 까지를 봉투마다 반복한다.
+
+## 3. 프레임과 단위
+
+| 프레임 | 부모 | 작성자 | 비고 |
+| --- | --- | --- | --- |
+| `map` | 없음 | map_server (navigation) | 유일한 world 프레임. **원점·축 = Isaac world 원점·축.** 맵 추출 시 yaml `origin` 을 그렇게 맞춘다 |
+| `amr_1/odom` | `map` | AMCL (navigation) | |
+| `amr_1/base_link` | `amr_1/odom` | base_driver (navigation) | dummy 조인트 x·y·yaw 값 그대로 |
+| `amr_1/lidar_link`, `amr_1/front_camera_optical`, UR5 링크 6개, `amr_1/hand_camera_optical`, `amr_1/deck_slot_0` 부터 `amr_1/deck_slot_{N-1}` | `amr_1/base_link` 아래 | isaac TF 발행기 (simulation) | UR5 링크는 `joint_states` 로 움직이는 TF, 나머지는 `/tf_static`. **isaac 은 `map`·`odom` 을 발행하지 않는다** |
+| `pharmacy/belt_end`, `pharmacy/shelf`, `pharmacy/dispenser_slot_a`, `pharmacy/dispenser_slot_b`, `<zone>/cabinet`, `<zone>/tag` (예: `bed_a1/cabinet`) | `map` | `zones_tf` 노드 (navigation, `zones.yaml` 을 읽어 `/tf_static` 1회) | 씬 배치와 같은 파일에서 나온다 |
+
+- 단위는 m, rad, s. yaw 는 z 축 반시계 양수. optical 프레임은 REP 103 (z 앞, x 오른쪽, y 아래).
+- `PouchDetection.pose` 는 optical 프레임이다. `base_link` 로의 변환은 arm 이 `header.stamp` 의 TF 로 한다.
+- 봉투의 QR 면은 봉투 +z. 상판 칸과 보관함은 위가 열려 있어 놓기는 -z 방향 접근이다.
+- 한 부모→자식 변환의 작성자는 하나다. 두 노드가 같은 변환을 내면 계약 위반이다.
+
+`zones.yaml` 은 `rokey_p3_description/config/zones.yaml` 하나다(simulation 소유, navigation 이 9/17 맵 추출 뒤 값을 채우는 PR 을 내고 simulation 이 리뷰).
+
+```yaml
+frame: map
+zones:
+  load:      {kind: load,    x: 0.0, y: 0.0, yaw: 0.0, tol_xy: 0.05, tol_yaw: 0.05}
+  dock_1:    {kind: dock,    x: 0.0, y: 0.0, yaw: 0.0, tol_xy: 0.10, tol_yaw: 0.10}
+  bed_a1:    {kind: bed,     x: 0.0, y: 0.0, yaw: 0.0, tol_xy: 0.05, tol_yaw: 0.05,
+              cabinet: {x: 0.0, y: 0.0, z: 0.0, yaw: 0.0}, tag: {x: 0.0, y: 0.0, z: 0.0, yaw: 0.0}}
+  station_a: {kind: station, x: 0.0, y: 0.0, yaw: 0.0, tol_xy: 0.05, tol_yaw: 0.05,
+              cabinet: {x: 0.0, y: 0.0, z: 0.0, yaw: 0.0}, tag: {x: 0.0, y: 0.0, z: 0.0, yaw: 0.0}}
+```
+
+zone id 규칙은 `rokey_p3_navigation/zones.py` 의 정규식이다: `pharm`, `load`, `dock_N`, `ward_x`, `station_x`, `room_xN`, `bed_xN`.
+
+## 4. 시간·epoch·stale
+
+- 모든 노드는 `use_sim_time: true`. `/clock` 작성자는 isaac 하나다. Nav2·AMCL 도 같다.
+- 모든 `header.stamp` 와 `Event.header.stamp` 는 sim time. 지표는 이 stamp 의 차이다.
+- **stale·heartbeat·watchdog 는 수신 노드의 steady clock(wall)** 으로 잰다. 시뮬이 멈추면 sim time 도 멈춰서 sim time 으로는 단절을 못 본다. 값: 상태 토픽(H) 1.0 s, `/clock` 2.0 s, `cmd_vel`·`joint_command` 0.5 s.
+- 액션 타임아웃은 sim time. 서비스 응답 시한은 wall.
+- `epoch` 는 orchestrator 가 유일하게 발급한다. 시작 1, 리셋마다 +1. 모든 `Event` 에 들어간다. 액션 결과·`TagRead`·`BeltState` 가 이전 epoch 의 요청에 대한 것이면 버린다.
+- sim time 이 되감기는 일은 리셋뿐이고, 되감기 전에 반드시 epoch 를 올린다([6절](#6-리셋-barrier)).
+- 서버가 재시작되면 활성 goal 을 abort 하고 상태 토픽은 unknown 에서 시작한다(첫 발행 전까지 아무것도 내지 않는다). 오래된 `ARM_HOME` 으로 출발하지 않는다.
+
+## 5. 인터락
+
+guard 는 **실행하는 쪽이 거부**하고 orchestrator 도 보내기 전에 같은 조건을 본다(이중). 어느 한쪽만 믿지 않는다.
+
+| 동작 | 허용 조건 | 확인 | 조건이 깨지면 |
+| --- | --- | --- | --- |
+| 출발: `GoToZone` 수락 | `arm/at_home` 이 true 이고 1.0 s 이내 수신. 적재 위치에서는 `LOAD_DONE` 뒤 | fleet 거부 + orchestrator 사전 확인 | REJECT. orchestrator 는 5 s 뒤 1회 재시도. 그래도 거부면 남은 주문 `HOLD_RETURN` 로 닫고 이유를 `reason` 에 |
+| 팔 동작: `PickPouch`·`ScanTag` 수락 | `base/stopped` 가 true 이고 1.0 s 이내 수신. `source=BELT` 면 `belt.at_end` true 이고 `belt.order_id == goal.order_id` | arm 거부 + orchestrator 사전 확인 | REJECT, `outcome=rejected_interlock` |
+| 배출: `Dispense` 호출 | `belt.occupied` false, `AMR_DOCKED_LOAD` 뒤, 배정 요청에 미배출 주문 있음, 그 약품의 활성 슬롯 `count > 0` | orchestrator | 호출하지 않는다. 슬롯 둘 다 0 이면 `DISPENSER_PAUSED` 와 `REFILL_REQUESTED` |
+| 이송 중 파지 | `gripper/holding` 이 arm 이 열지 않았는데 false 가 됨 | arm | 결과 `dropped`, 주문 `ABORT` |
+| 정지 보장 | 원격 노드에 stop 을 보냈다는 사실은 정지가 아니다 | base_driver: `cmd_vel` 0.5 s 미수신이면 0. arm: 활성 goal 없으면 관절 명령을 내지 않는다 | 각 실행 주체의 로컬 watchdog |
+
+타임아웃은 진입 허가가 아니다. 조건이 unknown 이면 기다리고, 기다림이 액션 타임아웃을 넘으면 실패로 닫는다.
+
+## 6. 리셋 barrier
+
+리셋은 처리량에 안 들어간다. 순서를 어기면 이전 run 의 이벤트가 새 run 에 섞인다.
+
+1. orchestrator: 새 `Deliver` goal 거부 상태로. 활성 `GoToZone`·`PickPouch`·`ScanTag`·`Refill` 을 cancel 하고 완료를 기다린다(최대 10 s wall). 안 끝나도 진행하되 run 기록에 남긴다.
+2. orchestrator → `/sim/reset(epoch + 1)`. isaac: 벨트·상판·보관함의 봉투 prim 삭제, 벨트 정지, 그리퍼 열기, AMR 을 `dock_k` 자세로, UR5 홈 자세, 인식표 배치 복원, `ok`.
+3. orchestrator: 재고 데이터를 설정 파일 초기값으로, 요청 큐 비움, 주문 풀 사용 표시 초기화, `epoch` 갱신, `RESET_DONE`(새 epoch) 발행.
+4. fleet: `RESET_DONE` 을 보고 `initialpose` 를 `dock_k` 로, Nav2 costmap 초기화. arm: 캐시 폐기, `at_home` 재계산. pouch_detector: 캐시 없음.
+5. `RESET_DONE` 뒤 3 s wall 지나야 새 요청을 받는다.
+
+N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19](../planning/schedule.md))는 이 barrier 밖, `RESET_DONE` 뒤에 돈다. 재시작 뒤에도 epoch 는 이어서 센다.
+
+## 7. ID·타임아웃·재시도
+
+| 항목 | 규칙 |
+| --- | --- |
+| `request_id` | `r<epoch 3자리>-<seq 4자리>`, 예 `r001-0007`. 같은 ID 재수신은 거부 |
+| `order_id` | 주문 풀 파일의 ID = QR 내용. `ord-0001` 형식. 형식은 `rokey_p3_perception/qr_payload.py` 정규식 |
+| 환자·스테이션 QR | `pt-<환자 ID>`, `st-<스테이션 zone id>`. `TagRead.kind` 는 이 접두로 정한다 |
+| 주문 풀 | `rokey_p3_orchestrator/config/order_pool.yaml` (orchestration). QR 이미지는 이 파일로 생성해 `rokey_p3_description/models/qr/<id>.png` (simulation 이 생성 스크립트 소유) |
+| 액션 타임아웃(sim) | `GoToZone` 120 s(load·dock), 180 s(병동). `PickPouch` 60 s. `ScanTag` 30 s. `Refill` 90 s |
+| 서비스 시한(wall) | `Dispense` 2 s. `Reset` 30 s |
+| 벨트 | `Dispense` 뒤 20 s sim 안에 `at_end` 가 안 오면 배출 실패. 주문 `ABORT`, 벨트는 리셋 대상 |
+| 재시도 | `PickPouch` 1회(같은 goal 다시). `Dispense` `accepted=false` 면 2 s 뒤 최대 3회. `GoToZone` 재시도 없음(Nav2 recovery 에 맡긴다). `ScanTag` 1회 |
+| 트립 제한 시간 | protocol 파일이 정한다. pilot 초안 600 s sim. 넘으면 남은 주문 `TIMEOUT` |
+| 중복 결과 | 같은 goal 의 결과가 두 번 오면 첫 것만. 이전 epoch 의 결과는 버린다 |
+
+실패 조건이 어느 종료 상태로 가는지의 v1 기본값은 [ADR 0001](../adr/0001-orchestrator-trip-fsm.md)에 있고, 전체 표는 9/22 예외 문서가 확정한다.
+
+## 8. 검증
+
+| 계층 | 무엇 | 언제 |
+| --- | --- | --- |
+| L1 | 순수 모듈: 트립 FSM 전이·guard, 재고 모듈(2슬롯·FEFO·임계값·정지), `pick_permission`, `zones`, `qr_payload`. ROS import 없음 | 9/17 |
+| L2 | 스텁 서버 넷(`rokey_p3_bringup/stubs/`) + 실제 `orchestrator` 로 요청 1건이 `Deliver` 결과 `success=true`(모든 주문 `DELIVERED`, 주장)로 끝나고, event_logger 가 스텁 sim 의 `/evaluator/cabinet` 관측으로 run 기록에 `SUCCESS` 를 쓴다. `/events` 순서가 [2.6](#26-이벤트-누가-무엇을-내는가)과 같음. 스텁은 `at_home`·`base/stopped`·`belt` 와 `/evaluator/cabinet` 도 낸다 | 9/17 저녁 = `v0.2.0` 판정 |
+| L2 실패 주입 | `at_home` 을 안 내면 `GoToZone` 거부. `belt.at_end=false` 면 `PickPouch` 거부. 이전 epoch 이벤트 무시. `holding` false 로 `dropped` → `ABORT` | 9/17-9/18 |
+| L3 | 조제실 구간 run(9/18-9/20). 리셋 3회 초기 상태 동일(9/19). 도킹 오차(9/19). run ID 는 [evidence](../../evidence/README.md) | 마스터 |
+
+스텁은 `rokey_p3_bringup` (orchestration 소유)에 둔다. 다른 레인 패키지를 건드리지 않고, launch 인자 `use_stub_arm`, `use_stub_fleet`, `use_stub_sim`, `use_stub_detector` 로 실물이 되는 대로 하나씩 끈다.
+
+`use_stub_sim` 은 `Dispense`·`Reset` 서버, `/pharmacy/belt`, `/amr_1/gripper/holding` 에 더해 **`/evaluator/cabinet` 을 낸다.** 스텁 arm 이 `POUCH_PLACED` 를 내면 그 주문을 그 정거장 보관함에서 `present=true` 로 관측한 것으로 발행한다.
+그래서 스텁 환경에서도 orchestrator 는 `SUCCESS` 를 내지 않고 event_logger 만 쓴다. `Deliver` 결과의 `success`(주장 `DELIVERED`)와 종료 상태 `SUCCESS`(평가 관측)는 다른 것이고 같은 단어로 쓰지 않는다.
+
+이 PR 시점의 검증: **전부 미실행.**
+
+## 9. 변경·롤백
+
+- 이 문서의 이름·타입·QoS 를 바꾸는 PR 은 생산자와 소비자 코드를 같은 PR 에서 바꾼다([공용 파일 절차](../process/git-start-guide.md#공용-파일을-바꿔야-할-때)). 이름 추가는 호환이고 이름 변경·삭제는 v2 다.
+- 실행 위치·rate·타임아웃 값은 `rokey_p3_bringup/config/` 파라미터다. 값 변경은 이 문서를 안 바꾼다. 의미 변경만 바꾼다.
+- 롤백: v1 이 9/18 통합에서 안 되면 인터페이스 초안 + 스텁 상태(`v0.2.0`)로 돌아간다. 이벤트 이름은 그대로 두고 문제가 된 규칙만 v1.x 로 고친다.
+
+## 10. 인터페이스 v1.1 변경 목록
+
+9/17 오전 orchestration 이 한 PR 로 낸다. 이 목록 밖의 변경은 공용 파일 절차다.
+
+| 파일 | 변경 |
+| --- | --- |
+| `msg/Event.msg` | 상수 추가: `REQUEST_ACCEPTED`, `PICK_ATTEMPT`, `ARM_HOME`, `RESET_DONE` |
+| `msg/BeltState.msg` (신설) | `std_msgs/Header header`, `bool occupied`, `bool at_end`, `string order_id` |
+| `msg/CabinetObservation.msg` (신설) | `std_msgs/Header header`, `string cabinet_id`, `string order_id`, `bool present` |
+| `action/ScanTag.action` (신설) | goal `uint8 kind`(`TagRead` 상수), `string zone_id` / result `string tag_id`, `uint8 status` / feedback `string phase` |
+| `action/PickPouch.action` | 주석에 `outcome` 값 목록. 필드 변경 없음 |
+| `msg/OrderStatus.msg` | 상수 추가: `STATE_DELIVERED=2` (orchestrator 의 주장. `SUCCESS` 는 평가 경로만 쓴다) |
+| `action/Deliver.action` | 주석: `success` = 모든 주문이 `DELIVERED`. 필드 변경 없음 |
+| `README.md` | "정하지 않은 것" 세 항목을 이 문서 링크로 |
