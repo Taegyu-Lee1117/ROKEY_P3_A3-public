@@ -26,29 +26,14 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time as RclTime
-from rokey_p3_interfaces.action import PickPouch
-from rokey_p3_interfaces.msg import Event, PouchDetectionArray, TagRead
+from rokey_p3_interfaces.action import PickPouch, ScanTag
+from rokey_p3_interfaces.msg import BeltState, Event, PouchDetectionArray, TagRead
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from rokey_p3_manipulation import pick_permission as perm
 from rokey_p3_manipulation import ur5_kinematics as kin
-
-# `ScanTag` 는 계약 10절 v1.1 신설이라 아직 없다. 머지되면 아래 import 와
-# `_scan_server` 등록, `_accept_scan`·`_execute_scan` 의 주석을 푼다.
-# 로직은 이미 `run_scan_tag()` 에 있다.
-# from rokey_p3_interfaces.action import ScanTag
-
-try:  # `BeltState` 는 계약 10절 v1.1 신설이다. 머지 전에는 벨트 상태가 unknown 이다.
-    from rokey_p3_interfaces.msg import BeltState
-except ImportError:  # pragma: no cover - v1.1 머지 후 이 분기는 사라진다
-    BeltState = None
-
-# 계약 10절 v1.1 에서 Event.msg 상수로 들어온다. 머지 후 Event.PICK_ATTEMPT 로 교체.
-EVENT_PICK_ATTEMPT = 'PICK_ATTEMPT'
-EVENT_ARM_HOME = 'ARM_HOME'
-EVENT_RESET_DONE = 'RESET_DONE'
 
 # 계약 4절: 상태 토픽(H) 1.0 s, joint_command 0.5 s. 전부 wall 로 잰다.
 STALE_STATUS_S = 1.0
@@ -229,13 +214,8 @@ class ArmNode(Node):
                                  callback_group=self._callbacks)
         self.create_subscription(Event, '/events', self._on_event, QOS_LATCHED_EVENTS,
                                  callback_group=self._callbacks)
-        if BeltState is not None:
-            self.create_subscription(BeltState, '/pharmacy/belt', self._on_belt,
-                                     QOS_HEARTBEAT, callback_group=self._callbacks)
-        else:
-            self.get_logger().warn(
-                'BeltState (계약 10절 v1.1) 가 없다. 벨트 상태가 unknown 이라 '
-                'source=BELT 는 rejected_interlock 으로 끝난다. v1.1 머지 후 풀린다.')
+        self.create_subscription(BeltState, '/pharmacy/belt', self._on_belt,
+                                 QOS_HEARTBEAT, callback_group=self._callbacks)
 
         # `arm/at_home` 는 5 Hz heartbeat 다 (계약 2.3절).
         self.create_timer(0.2, self._publish_at_home, callback_group=self._callbacks)
@@ -247,17 +227,16 @@ class ArmNode(Node):
             cancel_callback=self._accept_cancel,
             callback_group=self._callbacks)
 
-        # `ScanTag` (계약 10절 v1.1) 가 머지되면 주석을 푼다. 로직은 `run_scan_tag()` 에 있다.
-        # self._scan_server = ActionServer(
-        #     self, ScanTag, f'{namespace}/scan_tag',
-        #     execute_callback=self._execute_scan,
-        #     goal_callback=self._accept_scan,
-        #     cancel_callback=self._accept_cancel,
-        #     callback_group=self._callbacks)
+        self._scan_server = ActionServer(
+            self, ScanTag, f'{namespace}/scan_tag',
+            execute_callback=self._execute_scan,
+            goal_callback=self._accept_scan,
+            cancel_callback=self._accept_cancel,
+            callback_group=self._callbacks)
 
         self.get_logger().info(
             f'arm up. robot={self._robot_id} base_frame={self._arm_base_frame} '
-            f'joints={self._joint_names}. scan_tag 서버는 ScanTag(v1.1) 머지 후 켠다.')
+            f'joints={self._joint_names}')
 
     # ---- 수신 ----------------------------------------------------------
 
@@ -299,7 +278,7 @@ class ArmNode(Node):
         with self._lock:
             if msg.epoch > self._epoch:
                 self._epoch = msg.epoch
-        if msg.name == EVENT_RESET_DONE:
+        if msg.name == Event.RESET_DONE:
             self.on_reset(msg.epoch)
 
     def on_reset(self, epoch):
@@ -482,7 +461,7 @@ class ArmNode(Node):
         """홈으로. 도착하면 ARM_HOME 이벤트를 낸다."""
         if not self.move_to(self.home_joints(), cancelled):
             return False
-        self.publish_event(EVENT_ARM_HOME)
+        self.publish_event(Event.ARM_HOME)
         return True
 
     def start_homing(self):
@@ -649,7 +628,7 @@ class ArmNode(Node):
 
         # 1. 검출. 여기부터가 파지 시도다(지표: 벨트 끝 픽 시도 → 상판 칸 안착).
         self._publish_feedback(goal_handle, 'detect')
-        self.publish_event(EVENT_PICK_ATTEMPT, order_id=goal.order_id,
+        self.publish_event(Event.PICK_ATTEMPT, order_id=goal.order_id,
                            detail='belt' if from_belt else 'deck')
         grasp_pose, outcome, detail = self._wait_for_pouch(goal, goal_handle, stop, deadline)
         if outcome != perm.OUTCOME_OK:
@@ -798,30 +777,48 @@ class ArmNode(Node):
         return otherwise, detail
 
 
-    # ---- ScanTag (계약 10절 v1.1 머지 전) --------------------------------
+    # ---- ScanTag -------------------------------------------------------
 
-    # `ScanTag` 액션 타입이 아직 없어서 서버 등록만 막아 뒀다. 아래 두 콜백은 타입이
-    # 생기면 그대로 살아난다. 판정 로직은 `run_scan_tag()` 에 있고 지금도 부를 수 있다.
-    #
-    # def _accept_scan(self, goal):
-    #     """goal 형식 검사. 인터락은 실행에서 본다(PickPouch 와 같다)."""
-    #     if not goal.zone_id or self.goal_active():
-    #         return GoalResponse.REJECT
-    #     return GoalResponse.ACCEPT
-    #
-    # def _execute_scan(self, goal_handle):
-    #     self.set_goal_active(True)
-    #     result = ScanTag.Result()
-    #     try:
-    #         tag_id, status = self.run_scan_tag(
-    #             goal_handle.request.kind, goal_handle.request.zone_id,
-    #             cancelled=lambda: goal_handle.is_cancel_requested)
-    #         result.tag_id = tag_id
-    #         result.status = status
-    #         goal_handle.succeed() if status == TagRead.STATUS_OK else goal_handle.abort()
-    #         return result
-    #     finally:
-    #         self.set_goal_active(False)
+    def _accept_scan(self, goal):
+        """goal 형식 검사. 인터락은 실행에서 본다(`PickPouch` 와 같다)."""
+        if not goal.zone_id:
+            self.get_logger().warn('ScanTag goal 에 zone_id 가 없다. 거부한다.')
+            return GoalResponse.REJECT
+        if self.goal_active():
+            self.get_logger().warn('이미 활성 goal 이 있다. 거부한다.')
+            return GoalResponse.REJECT
+        return GoalResponse.ACCEPT
+
+    def _execute_scan(self, goal_handle):
+        """`ScanTag` 실행. 스캔 다음은 상판 픽이라 **홈으로 가지 않는다**(계약 2.6절).
+
+        인터락 위반은 abort + `STATUS_UNREADABLE`, 시한 안에 못 읽은 것은 succeed +
+        `STATUS_UNREADABLE` 이다. 결과에 outcome 이 없어서 이 둘을 status 로는 못 가르고,
+        스텁 팔(`rokey_p3_bringup/stubs/stub_arm.py`)도 같은 규칙이라 그쪽에 맞춘다.
+        """
+        self.stop_homing()
+        self.set_goal_active(True)
+        result = ScanTag.Result()
+        result.tag_id = ''
+        result.status = TagRead.STATUS_UNREADABLE
+        try:
+            if not perm.arm_motion_allowed(self.base_stopped()):
+                self.get_logger().warn(
+                    f'스캔 인터락: base/stopped={self.base_stopped()} 가 true 가 아니다.')
+                goal_handle.abort()
+                return result
+            tag_id, status = self.run_scan_tag(
+                goal_handle.request.kind, goal_handle.request.zone_id,
+                cancelled=lambda: goal_handle.is_cancel_requested)
+            result.tag_id = tag_id
+            result.status = status
+            if goal_handle.is_cancel_requested:
+                goal_handle.canceled()
+            else:
+                goal_handle.succeed()
+            return result
+        finally:
+            self.set_goal_active(False)
 
     def run_scan_tag(self, kind, zone_id, timeout_s=None, cancelled=None):
         """손 카메라를 `<zone>/tag` 에 대고 태그 하나를 읽는다.

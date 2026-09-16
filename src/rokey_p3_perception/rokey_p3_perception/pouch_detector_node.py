@@ -26,9 +26,6 @@ from sensor_msgs.msg import CameraInfo, Image
 from rokey_p3_perception import pouch_geometry as geom
 from rokey_p3_perception import qr_payload
 
-# 계약 10절 v1.1 에서 Event.msg 상수로 들어온다. 머지 후 Event.RESET_DONE 으로 교체.
-EVENT_RESET_DONE = 'RESET_DONE'
-
 KIND_TO_MSG = {
     qr_payload.KIND_PATIENT: TagRead.KIND_PATIENT,
     qr_payload.KIND_STATION: TagRead.KIND_STATION,
@@ -140,7 +137,7 @@ class PouchDetectorNode(Node):
     def _on_event(self, msg):
         if msg.epoch > self._epoch:
             self._epoch = msg.epoch
-        if msg.name == EVENT_RESET_DONE:
+        if msg.name == Event.RESET_DONE:
             self._announced.clear()
 
     def _on_image(self, msg):
