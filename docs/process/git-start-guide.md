@@ -402,7 +402,7 @@ git merge origin/main
 | **orchestration** | `src/rokey_p3_orchestrator/`, **`src/rokey_p3_interfaces/`, `src/rokey_p3_bringup/`, `config/`** | 요청·배차·조제기 재고 로직·종료 상태·메트릭. 굵은 폴더는 **공용 파일의 소유자** |
 | **저장소 관리** (1명) | `docs/`, `tools/`, `schemas/`, `evidence/` 규칙, `.github/`, GitHub 설정 | 시나리오·기획 문서, 검사기, 이슈·보드, branch protection |
 
-- 담당 이름은 역할이지 사람 이름이 아니다. 누가 어느 역할인지는 첫날 이슈에 적는다.
+- 담당 이름은 역할이지 사람 이름이 아니다. 누가 어느 역할인지는 [일정의 담당 표](../planning/schedule.md#담당)에 있다. 부 담당은 주 담당 패키지에 PR 을 내고 주 담당이 리뷰한다.
 - `src/rokey_p3_perception/`은 manipulation 담당이 소유한다. navigation 담당의 사람 인식 노드는 그 패키지에 **작은 PR**로 넣고 manipulation 담당이 리뷰한다.
 - 저장소 관리 담당은 코드 패키지를 소유하지 않는다. 대신 규약·검사기·문서를 혼자 짧은 PR로 고친다(아래 "높음" 경로).
 
