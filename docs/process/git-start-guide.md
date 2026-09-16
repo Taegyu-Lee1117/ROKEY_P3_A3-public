@@ -402,7 +402,7 @@ git merge origin/main
 | **orchestration** | `src/rokey_p3_orchestrator/`, **`src/rokey_p3_interfaces/`, `src/rokey_p3_bringup/`, `config/`** | 요청·배차·조제기 재고 로직·종료 상태·메트릭. 굵은 폴더는 **공용 파일의 소유자** |
 | **저장소 관리** (1명) | `docs/`, `tools/`, `schemas/`, `evidence/` 규칙, `.github/`, GitHub 설정 | 시나리오·기획 문서, 검사기, 이슈·보드, branch protection |
 
-- 담당 이름은 역할이지 사람 이름이 아니다. 누가 어느 역할인지는 첫날 이슈에 적는다.
+- 담당 이름은 역할이지 사람 이름이 아니다. 누가 어느 역할인지는 [일정의 담당 표](../planning/schedule.md#담당)에 있다. 부 담당은 주 담당 패키지에 PR 을 내고 주 담당이 리뷰한다.
 - `src/rokey_p3_perception/`은 manipulation 담당이 소유한다. navigation 담당의 사람 인식 노드는 그 패키지에 **작은 PR**로 넣고 manipulation 담당이 리뷰한다.
 - 저장소 관리 담당은 코드 패키지를 소유하지 않는다. 대신 규약·검사기·문서를 혼자 짧은 PR로 고친다(아래 "높음" 경로).
 
@@ -525,15 +525,15 @@ git worktree remove ../ROKEY_P3_A3-review
 ```bash
 cd ~/p3/ROKEY_P3_A3                                  # 마스터의 클론. 여기서는 빌드하지 않는다
 git fetch origin
-git worktree add ../release/20260918-a1b2c3d a1b2c3d   # <날짜-SHA7>. 배포 기록에 같은 이름을 적는다
-cd ../release/20260918-a1b2c3d
+git worktree add ../release/v0.3.0 v0.3.0              # 릴리즈 태그 이름으로. 태그가 없는 후보 커밋은 <날짜-SHA7>
+cd ../release/v0.3.0
 source /opt/ros/jazzy/setup.bash
 colcon build --base-paths src --symlink-install
 source install/setup.bash                            # 이 터미널은 이 release 만 source 한다
 ```
 
 - 롤백은 이전 release 폴더의 `install/setup.bash`를 source하는 것으로 끝난다. 다시 빌드하지 않는다.
-- 아직 병합 전인 후보 커밋(L3 측정용)도 같은 방식이다. 브랜치 이름이 아니라 **SHA**로 폴더를 만든다.
+- 아직 병합 전인 후보 커밋(L3 측정용)도 같은 방식이다. 브랜치 이름이 아니라 **태그 또는 SHA**로 폴더를 만든다. 태그 규칙은 [일정의 릴리즈 규칙](../planning/schedule.md#릴리즈-규칙).
 - 배포 기록을 쓴 뒤 필요 없는 release는 `git worktree remove ../release/<폴더>`로 지운다. 마지막 정상 release 하나는 남긴다.
 - Isaac 셸은 [sim 안내](../../sim/README.md)대로 별도 환경이며, 씬 경로만 그 release의 `install/`을 가리키게 한다.
 

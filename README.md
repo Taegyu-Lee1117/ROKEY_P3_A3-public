@@ -7,12 +7,12 @@ Isaac Sim 기반 병원 약제 물류 시뮬레이션. 마스터 PC 2대 + 개�
 
 | 이름 | 역할 | PC |
 | --- | --- | --- |
-| 임재범 | 미정 | `dev01` |
-| 전재환 | 팀장 | `dev02` |
-| 이태규 | 미정 | `dev03` |
-| 박세준 | 미정 | `dev04` |
+| 임재범 | orchestration 주, manipulation 부, 저장소 관리 | `dev01` |
+| 전제환 | 팀장, manipulation 주 | `dev02` |
+| 이태규 | navigation 주, simulation 부 | `dev03` |
+| 박세준 | simulation 주 | `dev04` |
 
-역할은 첫날 이슈에서 배정한다. PC 별칭과 IP 는 [장비 목록](docs/setup/host-inventory.md).
+역할별로 맡는 일은 [일정의 담당 표](docs/planning/schedule.md#담당), 단독 영역 규칙은 [Git 가이드](docs/process/git-start-guide.md#담당-다섯-자리--내-폴더만-고친다). PC 별칭과 IP 는 [장비 목록](docs/setup/host-inventory.md).
 
 ## 처음 읽을 것
 
