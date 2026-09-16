@@ -9,6 +9,8 @@ from rokey_p3_manipulation.ur5_kinematics import (
     UR5_JOINT_LIMITS,
     at_pose,
     clamp_to_limits,
+    facing_pose,
+    invert,
     forward_kinematics,
     interpolate_joint_path,
     jacobian,
@@ -133,3 +135,16 @@ def test_quaternion_conversion_matches_a_known_rotation():
     matrix = matrix_from_quaternion(0.0, 0.0, math.sin(math.pi / 4.0), math.cos(math.pi / 4.0), (1.0, 2.0, 3.0))
     assert np.allclose(matrix[:3, :3], ((0.0, -1.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0)), atol=1e-9)
     assert np.allclose(matrix[:3, 3], (1.0, 2.0, 3.0))
+
+
+def test_facing_pose_looks_back_at_the_frame():
+    tag = top_down_pose((0.5, 0.0, 0.8), 0.0)   # +z 가 아래를 보는 프레임
+    view = facing_pose(tag, 0.2)
+    # 카메라는 태그의 +z 쪽 0.2 m 에 서서 태그를 마주본다.
+    assert np.allclose(view[:3, 3], (0.5, 0.0, 0.6), atol=1e-9)
+    assert np.allclose(view[:3, 2], -tag[:3, 2], atol=1e-9)
+
+
+def test_invert_is_the_rigid_inverse():
+    pose = top_down_pose((0.3, -0.1, 0.5), 0.7)
+    assert np.allclose(invert(pose) @ pose, np.eye(4), atol=1e-12)

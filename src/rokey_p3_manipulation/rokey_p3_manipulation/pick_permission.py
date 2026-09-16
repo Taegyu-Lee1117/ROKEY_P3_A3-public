@@ -34,9 +34,18 @@ def belt_pick_allowed(base_stopped, belt_at_end, belt_order_id, goal_order_id):
     return bool(goal_order_id) and belt_order_id == goal_order_id
 
 
-def deck_pick_allowed(base_stopped):
-    """계약 5절 `source=DECK` guard. 상판에서 집을 때는 `base/stopped` 만 본다."""
+def arm_motion_allowed(base_stopped):
+    """계약 5절 팔 동작 공통 조건. `PickPouch` 와 `ScanTag` 가 같이 쓴다.
+
+    `base/stopped` 가 true 이고 1.0 s 이내 수신이어야 한다. 1.0 s 판정은 노드가 하고
+    여기에는 살아 있는 값이나 unknown(None) 이 온다.
+    """
     return bool(base_stopped)
+
+
+def deck_pick_allowed(base_stopped):
+    """계약 5절 `source=DECK` guard. 상판에서 집을 때는 공통 조건만 본다."""
+    return arm_motion_allowed(base_stopped)
 
 
 def select_detection(order_ids, goal_order_id):

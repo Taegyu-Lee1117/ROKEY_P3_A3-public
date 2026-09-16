@@ -27,13 +27,18 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time as RclTime
 from rokey_p3_interfaces.action import PickPouch
-from rokey_p3_interfaces.msg import Event, PouchDetectionArray
+from rokey_p3_interfaces.msg import Event, PouchDetectionArray, TagRead
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from rokey_p3_manipulation import pick_permission as perm
 from rokey_p3_manipulation import ur5_kinematics as kin
+
+# `ScanTag` 는 계약 10절 v1.1 신설이라 아직 없다. 머지되면 아래 import 와
+# `_scan_server` 등록, `_accept_scan`·`_execute_scan` 의 주석을 푼다.
+# 로직은 이미 `run_scan_tag()` 에 있다.
+# from rokey_p3_interfaces.action import ScanTag
 
 try:  # `BeltState` 는 계약 10절 v1.1 신설이다. 머지 전에는 벨트 상태가 unknown 이다.
     from rokey_p3_interfaces.msg import BeltState
@@ -140,6 +145,13 @@ class ArmNode(Node):
         self.declare_parameter('place_z_offset_m', 0.0)
         self.declare_parameter('grasp_settle_s', 0.5)
         self.declare_parameter('release_settle_s', 0.3)
+        self.declare_parameter('scan_timeout_s', 30.0)          # 계약 7절
+        # 손 카메라를 인식표에서 얼마나 띄울지. QR 판독 거리는 **마스터에서 확인**한다.
+        # 0 이면 ScanTag 를 시도하지 않고 UNREADABLE 로 닫는다.
+        self.declare_parameter('tag_standoff_m', 0.0)
+        # 손 카메라가 달린 UR5 링크(공구 프레임). USD 이름은 마스터에서 확인한다.
+        self.declare_parameter('tool_frame', '')
+        self.declare_parameter('hand_camera_frame', '')
 
         self._robot_id = self.get_parameter('robot_id').value
         self._joint_names = list(self.get_parameter('joint_names').value)
@@ -162,6 +174,11 @@ class ArmNode(Node):
         self._place_z_offset = float(self.get_parameter('place_z_offset_m').value)
         self._grasp_settle = float(self.get_parameter('grasp_settle_s').value)
         self._release_settle = float(self.get_parameter('release_settle_s').value)
+        self._scan_timeout = float(self.get_parameter('scan_timeout_s').value)
+        self._tag_standoff = float(self.get_parameter('tag_standoff_m').value)
+        self._tool_frame = self.get_parameter('tool_frame').value
+        self._hand_camera_frame = (self.get_parameter('hand_camera_frame').value
+                                   or f'{self._robot_id}/hand_camera_optical')
 
         if len(self._joint_names) != 6 or len(self._home) != 6 or len(self._limits) != 6:
             raise ValueError('joint_names, home_joint_positions, joint_limits 는 6개여야 한다')
@@ -174,6 +191,7 @@ class ArmNode(Node):
         self._base_stopped = Freshness(STALE_STATUS_S)
         self._belt = Freshness(STALE_STATUS_S)
         self._pouches = None
+        self._tag_read = None
         self._epoch = 0
         self._goal_active = False
         self._gripper_closed = False
@@ -204,6 +222,9 @@ class ArmNode(Node):
         self.create_subscription(PouchDetectionArray, f'{namespace}/hand_camera/pouches',
                                  self._on_pouches, QOS_DETECTIONS,
                                  callback_group=self._callbacks)
+        self.create_subscription(TagRead, f'{namespace}/hand_camera/tag_reads',
+                                 self._on_tag_read, QOS_RELIABLE,
+                                 callback_group=self._callbacks)
         self.create_subscription(Event, '/events', self._on_event, QOS_LATCHED_EVENTS,
                                  callback_group=self._callbacks)
         if BeltState is not None:
@@ -224,9 +245,17 @@ class ArmNode(Node):
             cancel_callback=self._accept_cancel,
             callback_group=self._callbacks)
 
+        # `ScanTag` (계약 10절 v1.1) 가 머지되면 주석을 푼다. 로직은 `run_scan_tag()` 에 있다.
+        # self._scan_server = ActionServer(
+        #     self, ScanTag, f'{namespace}/scan_tag',
+        #     execute_callback=self._execute_scan,
+        #     goal_callback=self._accept_scan,
+        #     cancel_callback=self._accept_cancel,
+        #     callback_group=self._callbacks)
+
         self.get_logger().info(
             f'arm up. robot={self._robot_id} base_frame={self._arm_base_frame} '
-            f'joints={self._joint_names}')
+            f'joints={self._joint_names}. scan_tag 서버는 ScanTag(v1.1) 머지 후 켠다.')
 
     # ---- 수신 ----------------------------------------------------------
 
@@ -259,6 +288,10 @@ class ArmNode(Node):
         with self._lock:
             self._pouches = msg
 
+    def _on_tag_read(self, msg):
+        with self._lock:
+            self._tag_read = msg
+
     def _on_event(self, msg):
         """epoch 는 orchestrator 만 발급한다. arm 은 본 것 중 가장 큰 값을 따른다(계약 4절)."""
         with self._lock:
@@ -275,6 +308,7 @@ class ArmNode(Node):
             self._base_stopped.clear()
             self._belt.clear()
             self._pouches = None
+            self._tag_read = None
         self._tf_buffer.clear()
         self.get_logger().info(f'RESET_DONE epoch={epoch}. 캐시를 버리고 at_home 을 다시 낸다.')
 
@@ -304,6 +338,15 @@ class ArmNode(Node):
         """`hand_camera/pouches` 의 마지막 메시지. 요청 시각보다 오래되면 None (계약 2.4절)."""
         with self._lock:
             message = self._pouches
+        if message is None:
+            return None
+        stamp = RclTime.from_msg(message.header.stamp).nanoseconds * 1e-9
+        return message if stamp >= not_older_than_sim_s else None
+
+    def latest_tag_read(self, not_older_than_sim_s):
+        """`hand_camera/tag_reads` 의 마지막 판독. 요청 시각보다 오래되면 None (계약 2.4절)."""
+        with self._lock:
+            message = self._tag_read
         if message is None:
             return None
         stamp = RclTime.from_msg(message.header.stamp).nanoseconds * 1e-9
@@ -441,21 +484,25 @@ class ArmNode(Node):
             return False
         return self.move_to(result.joints, cancelled)
 
-    def frame_pose_in_base(self, frame_id, stamp=None):
-        """TF 로 프레임 하나를 팔 베이스 프레임에서 본 4x4 로. 못 찾으면 None."""
+    def lookup_pose(self, parent_frame, child_frame, stamp=None):
+        """TF 로 `parent_frame` 에서 본 `child_frame` 의 4x4. 못 찾으면 None."""
         try:
             transform = self._tf_buffer.lookup_transform(
-                self._arm_base_frame, frame_id,
+                parent_frame, child_frame,
                 stamp if stamp is not None else RclTime(),
                 timeout=Duration(seconds=0.5))
         except TransformException as error:
-            self.get_logger().warn(f'TF {self._arm_base_frame} <- {frame_id} 없음: {error}')
+            self.get_logger().warn(f'TF {parent_frame} <- {child_frame} 없음: {error}')
             return None
         rotation = transform.transform.rotation
         translation = transform.transform.translation
         return kin.matrix_from_quaternion(
             rotation.x, rotation.y, rotation.z, rotation.w,
             (translation.x, translation.y, translation.z))
+
+    def frame_pose_in_base(self, frame_id, stamp=None):
+        """프레임 하나를 팔 베이스 프레임에서 본 4x4. 못 찾으면 None."""
+        return self.lookup_pose(self._arm_base_frame, frame_id, stamp)
 
     # ---- PickPouch ------------------------------------------------------
 
@@ -692,6 +739,91 @@ class ArmNode(Node):
         if self.dropped():
             return perm.OUTCOME_DROPPED, detail
         return otherwise, detail
+
+
+    # ---- ScanTag (계약 10절 v1.1 머지 전) --------------------------------
+
+    # `ScanTag` 액션 타입이 아직 없어서 서버 등록만 막아 뒀다. 아래 두 콜백은 타입이
+    # 생기면 그대로 살아난다. 판정 로직은 `run_scan_tag()` 에 있고 지금도 부를 수 있다.
+    #
+    # def _accept_scan(self, goal):
+    #     """goal 형식 검사. 인터락은 실행에서 본다(PickPouch 와 같다)."""
+    #     if not goal.zone_id or self.goal_active():
+    #         return GoalResponse.REJECT
+    #     return GoalResponse.ACCEPT
+    #
+    # def _execute_scan(self, goal_handle):
+    #     self.set_goal_active(True)
+    #     result = ScanTag.Result()
+    #     try:
+    #         tag_id, status = self.run_scan_tag(
+    #             goal_handle.request.kind, goal_handle.request.zone_id,
+    #             cancelled=lambda: goal_handle.is_cancel_requested)
+    #         result.tag_id = tag_id
+    #         result.status = status
+    #         goal_handle.succeed() if status == TagRead.STATUS_OK else goal_handle.abort()
+    #         return result
+    #     finally:
+    #         self.set_goal_active(False)
+
+    def run_scan_tag(self, kind, zone_id, timeout_s=None, cancelled=None):
+        """손 카메라를 `<zone>/tag` 에 대고 태그 하나를 읽는다.
+
+        반환은 `(tag_id, status)`. status 는 `TagRead.STATUS_OK` 또는 `STATUS_UNREADABLE`
+        (계약 10절 v1.1 의 `ScanTag` result 가 `TagRead` 상수를 쓴다).
+
+        `PickPouch` 와 달리 끝나고 홈으로 가지 않는다. 계약 2.6절 이벤트 순서에서
+        `AUTH_OK` 와 `POUCH_DETECTED` 사이에 `ARM_HOME` 이 없다. 스캔 다음은 상판 픽이다.
+
+        읽은 ID 를 요청 데이터와 대조하는 것은 orchestrator 다(계약 2.3절).
+        """
+        deadline = self.sim_now() + (timeout_s if timeout_s is not None else self._scan_timeout)
+        self._clock_watch = ClockWatch(self.sim_now())
+
+        def stop():
+            return ((cancelled is not None and cancelled()) or not rclpy.ok()
+                    or self.sim_now() >= deadline
+                    or self._clock_watch.stalled(self.sim_now()))
+
+        if not perm.arm_motion_allowed(self.base_stopped()):
+            self.get_logger().warn('ScanTag 인터락: base/stopped 가 true 가 아니다.')
+            return '', TagRead.STATUS_UNREADABLE
+
+        view_pose = self.tag_view_pose(zone_id)
+        if view_pose is None:
+            return '', TagRead.STATUS_UNREADABLE
+        requested_at = self.sim_now()
+        if not self.move_to_pose(view_pose, stop):
+            self.get_logger().warn(f'{zone_id}/tag 를 보는 자세로 못 갔다.')
+            return '', TagRead.STATUS_UNREADABLE
+
+        while not stop():
+            message = self.latest_tag_read(requested_at - self._detection_max_age)
+            if (message is not None and message.kind == kind
+                    and message.status == TagRead.STATUS_OK and message.tag_id):
+                return message.tag_id, TagRead.STATUS_OK
+            self.wait(0.05, stop)
+        return '', TagRead.STATUS_UNREADABLE
+
+    def tag_view_pose(self, zone_id):
+        """`<zone>/tag` 를 손 카메라로 마주보는 손끝 자세. 못 만들면 None.
+
+        카메라 자세를 손끝 자세로 옮기려면 공구 프레임과 손 카메라 프레임 사이의 TF 가
+        필요하다. 두 프레임 이름과 판독 거리는 **마스터에서 확인**하고 파라미터로 넣는다.
+        """
+        if self._tag_standoff <= 0.0 or not self._tool_frame:
+            self.get_logger().error(
+                'tag_standoff_m 또는 tool_frame 이 비어 있다. QR 판독 거리와 공구 프레임 '
+                '이름은 마스터에서 확인해 파라미터로 넣는다. ScanTag 는 UNREADABLE 로 닫는다.')
+            return None
+        tag = self.frame_pose_in_base(f'{zone_id}/tag')
+        if tag is None:
+            return None
+        tool_from_camera = self.lookup_pose(self._tool_frame, self._hand_camera_frame)
+        if tool_from_camera is None:
+            return None
+        camera_pose = kin.facing_pose(tag, self._tag_standoff)
+        return camera_pose @ kin.invert(tool_from_camera)
 
 
 def main(args=None):

@@ -19,4 +19,7 @@ M0609 캐니스터 보충, UR5 의 벨트 끝 픽과 침상·스테이션 플레
     변환은 `header.stamp` 의 TF 로 한다(계약 3절)
   - `outcome` 은 계약 2.3절의 일곱 값 중 하나. 끝나면 홈으로 돌아간다
   - 내는 이벤트: `PICK_ATTEMPT`, `POUCH_PICKED`, `POUCH_LOADED`(상판) 또는 `POUCH_PLACED`(보관함), `ARM_HOME`
-- 받는 액션(예정): `rokey_p3_interfaces/action/Refill`, `ScanTag`(v1.1)
+- `/<robot>/scan_tag` (`ScanTag`, 30 s sim) 은 **서버 등록을 주석으로 막아 뒀다.**
+  `ScanTag` 가 계약 10절 v1.1 신설이라 타입이 아직 없다. 판정 로직은 `arm_node.run_scan_tag()`
+  에 있고, v1.1 이 머지되면 import 와 서버 등록 주석만 푼다
+- 받는 액션(예정): `rokey_p3_interfaces/action/Refill`

@@ -3,6 +3,7 @@ from rokey_p3_manipulation.pick_permission import (
     OUTCOME_OK,
     OUTCOME_QR_MISMATCH,
     OUTCOMES,
+    arm_motion_allowed,
     belt_pick_allowed,
     deck_pick_allowed,
     pick_allowed,
@@ -33,6 +34,9 @@ def test_unknown_is_not_permission():
     assert not deck_pick_allowed(None)
     assert deck_pick_allowed(True)
     assert not deck_pick_allowed(False)
+    # ScanTag 도 같은 공통 조건을 본다.
+    assert not arm_motion_allowed(None)
+    assert arm_motion_allowed(True)
 
 
 def test_select_detection_picks_the_goal_order():

@@ -239,6 +239,10 @@ def at_pose(joints, reference, tolerance):
                for value, target in zip(joints, reference))
 
 
+# z 를 뒤집는 회전(x 축 180도). 위에서 내려다보기와 태그 마주보기에 같이 쓴다.
+FLIP_Z = np.array([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]])
+
+
 def rotation_z(yaw):
     """z 축 회전 3x3."""
     cos, sin = math.cos(yaw), math.sin(yaw)
@@ -252,9 +256,30 @@ def top_down_pose(position, yaw):
     공구 프레임과 흡착면의 관계는 **마스터에서 확인**한다.
     """
     matrix = np.eye(4)
-    matrix[:3, :3] = rotation_z(yaw) @ np.array([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]])
+    matrix[:3, :3] = rotation_z(yaw) @ FLIP_Z
     matrix[:3, 3] = np.asarray(position, dtype=float)
     return matrix
+
+
+def facing_pose(frame, standoff):
+    """프레임의 +z 쪽 `standoff` m 떨어진 곳에서 그 프레임을 마주보는 자세.
+
+    태그의 바깥 방향을 태그 프레임의 +z 로 본다. 실제 축은 zones.yaml 의 태그 배치와
+    함께 **마스터에서 확인**한다. 손 카메라를 인식표에 대는 자세를 이걸로 만든다.
+    """
+    pose = np.eye(4)
+    pose[:3, :3] = frame[:3, :3] @ FLIP_Z
+    pose[:3, 3] = np.asarray(frame[:3, 3], dtype=float) + np.asarray(frame[:3, 2], dtype=float) * standoff
+    return pose
+
+
+def invert(matrix):
+    """강체 변환 4x4 의 역변환."""
+    rotation = matrix[:3, :3]
+    inverse = np.eye(4)
+    inverse[:3, :3] = rotation.T
+    inverse[:3, 3] = -rotation.T @ matrix[:3, 3]
+    return inverse
 
 
 def translate(matrix, offset):
