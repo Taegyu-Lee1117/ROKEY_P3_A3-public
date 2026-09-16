@@ -1,9 +1,26 @@
 # rokey_p3_perception
 
-봉투 YOLO 검출, QR 판독, 사람 인식(기록만). **manipulation 담당이 소유**한다.
+봉투 검출, QR 판독, 사람 인식(기록만). **manipulation 담당이 소유**한다.
 검출에서 파지 포즈까지 한 사람이 끝까지 가져가기 위해서다 — [Git 가이드 담당 표](../../docs/process/git-start-guide.md#담당-다섯-자리--내-폴더만-고친다).
 
-- 노드: `ros2 run rokey_p3_perception pouch_detector` (뼈대)
-- 순수 로직: `qr_payload.py` — QR 내용을 ID 로. 형식은 계약에서 확정한다.
-- 내는 메시지(예정): `rokey_p3_interfaces/msg/PouchDetectionArray`, `TagRead`
-- 학습 데이터(Replicator 합성) 생성 스크립트는 `sim/` 에 두고 simulation 담당이 맡는다.
+- 노드: `ros2 run rokey_p3_perception pouch_detector` (master02)
+  - 받는 것: `/<robot>/hand_camera/image_raw`, `/<robot>/hand_camera/camera_info`, `/events`
+  - 내는 것: `/<robot>/hand_camera/tag_reads` (`TagRead`), `/<robot>/hand_camera/pouches`
+    (`PouchDetectionArray`, 검출 0건이어도 빈 배열), `/events` 의 `POUCH_DETECTED`
+  - 파라미터: `detector` (`yolo` 또는 `color` 폴백), `yolo_weights`, `yolo_confidence`,
+    `qr_min_size_px`, `pouch_width_m`, `pouch_distance_m`, `color_saturation_max`,
+    `color_value_min`, `min_area_px`, `pouch_from_qr`
+- 순수 로직: `qr_payload.py` — QR 내용 → (종류, ID). 접두는 `pt-` 환자, `st-` 스테이션, `ord-` 봉투.
+  봉투는 QR 내용 전체가 주문 ID 이고 환자·스테이션은 접두 뒤가 ID 다 (계약 7절).
+- 순수 로직: `pouch_geometry.py` — 픽셀·깊이 → optical 프레임 위치와 z 축 회전. REP 103.
+- 내는 메시지: `rokey_p3_interfaces/msg/PouchDetectionArray`, `TagRead`
+
+## 마스터에서 확인할 것
+
+- 봉투까지의 거리: `pouch_width_m`(봉투 실제 폭) 또는 `pouch_distance_m`(고정 거리) 중 하나는
+  있어야 `pose` 가 나온다. 둘 다 0 이면 `pose` 를 0 으로 내고 팔이 그 검출을 쓰지 않는다.
+- 손 카메라 해상도와 QR 판독 거리, `qr_min_size_px` 의 실제 값.
+- `color` 폴백의 HSV 시작값은 "밝고 채도 낮은 면"이다. 봉투 자산 색에 맞춘다.
+
+`ultralytics` 는 `detector: yolo` 일 때만 import 한다. 없으면 경고를 내고 `color` 로 돈다.
+학습 데이터(Replicator 합성) 생성 스크립트는 `sim/` 에 두고 simulation 담당이 맡는다.

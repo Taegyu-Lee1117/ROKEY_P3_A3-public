@@ -1,10 +1,52 @@
-"""봉투 YOLO 검출, QR 판독, 사람 인식 기록. manipulation 담당 소유.
+"""손 카메라 이미지 → 봉투 검출과 QR 판독. manipulation 담당 소유, master02 에서 돈다.
 
-뼈대 노드다. 기동해서 로그 한 줄을 남기고 spin 한다. 실제 동작은 아직 없다.
+계약 [배송 한 바퀴 v1](../../../docs/architecture/delivery-contract-v1.md) 2.1·2.4·3절.
+
+- 받는 것: `/<robot>/hand_camera/image_raw`, `/<robot>/hand_camera/camera_info`, `/events`
+- 내는 것: `/<robot>/hand_camera/tag_reads` (`TagRead`), `/<robot>/hand_camera/pouches`
+  (`PouchDetectionArray`, **검출 0건이어도 빈 배열**), `/events` 의 `POUCH_DETECTED`
+- `TagRead.kind` 는 QR 내용 접두로 정한다. 해석은 `qr_payload.py` 순수 함수다.
+- `detector` 파라미터는 `yolo` 또는 `color`(폴백). YOLO 가중치는 경로 파라미터만 받는다.
+  학습은 이 노드 밖(Replicator 합성 데이터)이다.
+
+봉투까지의 거리는 봉투 실제 크기(`pouch_width_m`) 또는 고정 거리(`pouch_distance_m`)
+파라미터로만 정한다. 둘 다 없으면 `pose` 를 0 으로 두고 팔이 그 검출을 쓰지 않는다.
+두 값과 카메라 해상도·판독 거리는 **마스터에서 확인**한다.
 """
 
+import cv2
+import numpy as np
 import rclpy
+from cv_bridge import CvBridge, CvBridgeError
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+from rokey_p3_interfaces.msg import Event, PouchDetection, PouchDetectionArray, TagRead
+from sensor_msgs.msg import CameraInfo, Image
+
+from rokey_p3_perception import pouch_geometry as geom
+from rokey_p3_perception import qr_payload
+
+# 계약 10절 v1.1 에서 Event.msg 상수로 들어온다. 머지 후 Event.RESET_DONE 으로 교체.
+EVENT_RESET_DONE = 'RESET_DONE'
+
+KIND_TO_MSG = {
+    qr_payload.KIND_PATIENT: TagRead.KIND_PATIENT,
+    qr_payload.KIND_STATION: TagRead.KIND_STATION,
+    qr_payload.KIND_POUCH: TagRead.KIND_POUCH,
+}
+
+QOS_RELIABLE = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
+                          durability=DurabilityPolicy.VOLATILE,
+                          history=HistoryPolicy.KEEP_LAST, depth=10)
+QOS_DETECTIONS = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
+                            durability=DurabilityPolicy.VOLATILE,
+                            history=HistoryPolicy.KEEP_LAST, depth=5)
+QOS_SENSOR = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT,
+                        durability=DurabilityPolicy.VOLATILE,
+                        history=HistoryPolicy.KEEP_LAST, depth=2)
+QOS_LATCHED_EVENTS = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
+                                durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                                history=HistoryPolicy.KEEP_LAST, depth=500)
 
 
 class PouchDetectorNode(Node):
@@ -12,7 +54,253 @@ class PouchDetectorNode(Node):
 
     def __init__(self):
         super().__init__('pouch_detector')
-        self.get_logger().info('pouch_detector skeleton up. 검출은 아직 없다.')
+
+        self.declare_parameter('robot_id', 'amr_1')
+        self.declare_parameter('detector', 'color')     # 계약 2.4절: yolo 또는 color(폴백)
+        self.declare_parameter('yolo_weights', '')      # 가중치 경로만 받는다. 학습은 밖에서
+        self.declare_parameter('yolo_confidence', 0.25)
+        self.declare_parameter('qr_min_size_px', 0)     # 0 이면 거르지 않는다
+        # 봉투 실제 크기와 고정 거리. 둘 다 0 이면 거리를 모른다고 본다.
+        self.declare_parameter('pouch_width_m', 0.0)
+        self.declare_parameter('pouch_distance_m', 0.0)
+        # color 폴백의 시작값. 밝고 채도 낮은 면(흰 봉투)을 고른다. 봉투 자산 색이
+        # 정해지면 마스터에서 맞춘다.
+        self.declare_parameter('color_saturation_max', 60)
+        self.declare_parameter('color_value_min', 120)
+        self.declare_parameter('min_area_px', 400)
+        # QR 하나가 봉투 하나라는 폴백. 검출기가 못 잡아도 읽힌 QR 로 봉투를 만든다.
+        self.declare_parameter('pouch_from_qr', True)
+
+        self._robot_id = self.get_parameter('robot_id').value
+        self._detector = self.get_parameter('detector').value
+        self._yolo_weights = self.get_parameter('yolo_weights').value
+        self._yolo_confidence = float(self.get_parameter('yolo_confidence').value)
+        self._qr_min_size = float(self.get_parameter('qr_min_size_px').value)
+        self._pouch_width = float(self.get_parameter('pouch_width_m').value)
+        self._pouch_distance = float(self.get_parameter('pouch_distance_m').value)
+        self._saturation_max = int(self.get_parameter('color_saturation_max').value)
+        self._value_min = int(self.get_parameter('color_value_min').value)
+        self._min_area = float(self.get_parameter('min_area_px').value)
+        self._pouch_from_qr = bool(self.get_parameter('pouch_from_qr').value)
+
+        if not self.get_parameter('use_sim_time').value:
+            self.get_logger().warn('use_sim_time 이 false 다. 계약 4절은 모든 노드가 sim time 이다.')
+
+        self._bridge = CvBridge()
+        self._qr = cv2.QRCodeDetector()
+        self._intrinsics = None
+        self._epoch = 0
+        self._announced = set()
+        self._yolo = self._load_yolo() if self._detector == 'yolo' else None
+        if self._detector == 'yolo' and self._yolo is None:
+            self.get_logger().warn('YOLO 를 못 올렸다. color 폴백으로 돈다(계약 2.4절).')
+            self._detector = 'color'
+
+        namespace = f'/{self._robot_id}'
+        self._tag_pub = self.create_publisher(
+            TagRead, f'{namespace}/hand_camera/tag_reads', QOS_RELIABLE)
+        self._pouch_pub = self.create_publisher(
+            PouchDetectionArray, f'{namespace}/hand_camera/pouches', QOS_DETECTIONS)
+        self._event_pub = self.create_publisher(Event, '/events', QOS_LATCHED_EVENTS)
+
+        self.create_subscription(Image, f'{namespace}/hand_camera/image_raw',
+                                 self._on_image, QOS_SENSOR)
+        self.create_subscription(CameraInfo, f'{namespace}/hand_camera/camera_info',
+                                 self._on_camera_info, QOS_SENSOR)
+        self.create_subscription(Event, '/events', self._on_event, QOS_LATCHED_EVENTS)
+
+        if self._pouch_width <= 0.0 and self._pouch_distance <= 0.0:
+            self.get_logger().warn(
+                'pouch_width_m 과 pouch_distance_m 이 둘 다 0 이다. 거리를 모르니 '
+                'pose 를 0 으로 낸다. 봉투 크기나 손 카메라 거리를 마스터에서 확인해 넣는다.')
+        self.get_logger().info(f'pouch_detector up. robot={self._robot_id} detector={self._detector}')
+
+    def _load_yolo(self):
+        """가중치 경로를 받아 ultralytics 모델을 올린다. 없으면 None (color 폴백)."""
+        if not self._yolo_weights:
+            self.get_logger().warn('detector=yolo 인데 yolo_weights 가 비어 있다.')
+            return None
+        try:
+            from ultralytics import YOLO
+        except ImportError as error:
+            self.get_logger().warn(f'ultralytics 가 없다: {error}')
+            return None
+        try:
+            return YOLO(self._yolo_weights)
+        except (OSError, ValueError, RuntimeError) as error:
+            self.get_logger().error(f'YOLO 가중치를 못 읽었다 ({self._yolo_weights}): {error}')
+            return None
+
+    # ---- 수신 ----------------------------------------------------------
+
+    def _on_camera_info(self, msg):
+        """내부 파라미터. 거리 계산에 fx, fy, cx, cy 만 쓴다."""
+        self._intrinsics = (msg.k[0], msg.k[4], msg.k[2], msg.k[5])
+
+    def _on_event(self, msg):
+        if msg.epoch > self._epoch:
+            self._epoch = msg.epoch
+        if msg.name == EVENT_RESET_DONE:
+            self._announced.clear()
+
+    def _on_image(self, msg):
+        """이미지 한 장 → QR 판독과 봉투 검출. 검출 0건이어도 빈 배열을 낸다."""
+        try:
+            image = self._bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')
+        except CvBridgeError as error:
+            self.get_logger().error(f'이미지를 못 바꿨다: {error}', throttle_duration_sec=5.0)
+            return
+
+        reads = self._read_qr(image, msg.header)
+        boxes = self._detect_pouches(image)
+        detections = self._build_detections(msg.header, boxes, reads)
+
+        array = PouchDetectionArray()
+        array.header = msg.header
+        array.detections = detections
+        self._pouch_pub.publish(array)
+        self._announce(detections)
+
+    # ---- QR ------------------------------------------------------------
+
+    def _read_qr(self, image, header):
+        """QR 을 모두 읽어 `TagRead` 로 낸다. 반환은 봉투 QR 목록 [(order_id, 네 점)]."""
+        try:
+            found, payloads, points, _ = self._qr.detectAndDecodeMulti(image)
+        except cv2.error as error:
+            self.get_logger().warn(f'QR 검출 실패: {error}', throttle_duration_sec=5.0)
+            return []
+        if not found or points is None:
+            return []
+
+        pouches = []
+        for payload, quad in zip(payloads, points):
+            size = geom.quad_min_side(quad)
+            if not payload:
+                # 자리는 찾았는데 못 읽었다. 해상도·거리 문제의 단서라 크기를 남긴다.
+                self.get_logger().warn(f'QR 을 못 읽었다. 한 변 {size:.0f} px',
+                                       throttle_duration_sec=2.0)
+                continue
+            if self._qr_min_size > 0.0 and size < self._qr_min_size:
+                continue
+            kind, tag_id = qr_payload.parse_tag(payload)
+            if kind is None:
+                self.get_logger().warn(f'접두를 모르는 QR: {payload!r}', throttle_duration_sec=5.0)
+                continue
+            message = TagRead()
+            message.header = header
+            message.kind = KIND_TO_MSG[kind]
+            message.tag_id = tag_id
+            message.status = TagRead.STATUS_OK
+            self._tag_pub.publish(message)
+            if kind == qr_payload.KIND_POUCH:
+                pouches.append((tag_id, quad))
+        return pouches
+
+    # ---- 봉투 검출 ------------------------------------------------------
+
+    def _detect_pouches(self, image):
+        """봉투 후보 사각형 [(box, confidence)]."""
+        if self._detector == 'yolo' and self._yolo is not None:
+            return self._detect_yolo(image)
+        return self._detect_color(image)
+
+    def _detect_yolo(self, image):
+        try:
+            results = self._yolo.predict(image, conf=self._yolo_confidence, verbose=False)
+        except (RuntimeError, ValueError) as error:
+            self.get_logger().error(f'YOLO 추론 실패: {error}', throttle_duration_sec=5.0)
+            return []
+        boxes = []
+        for result in results:
+            for box in getattr(result, 'boxes', []):
+                x0, y0, x1, y1 = (float(value) for value in box.xyxy[0].tolist())
+                boxes.append(((x0, y0, x1, y1), float(box.conf[0])))
+        return boxes
+
+    def _detect_color(self, image):
+        """색 폴백. 밝고 채도 낮은 덩어리를 봉투 후보로 본다."""
+        hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+        mask = cv2.inRange(hsv, np.array([0, 0, self._value_min], dtype=np.uint8),
+                           np.array([179, self._saturation_max, 255], dtype=np.uint8))
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        boxes = []
+        for contour in contours:
+            area = cv2.contourArea(contour)
+            if area < self._min_area:
+                continue
+            x, y, width, height = cv2.boundingRect(contour)
+            # 색 검출은 확률이 아니다. 면적 비를 신뢰도 자리에 넣고 1 을 넘지 않게 자른다.
+            confidence = min(1.0, area / float(width * height)) if width and height else 0.0
+            boxes.append(((float(x), float(y), float(x + width), float(y + height)), confidence))
+        return boxes
+
+    def _build_detections(self, header, boxes, pouch_reads):
+        """검출 사각형과 봉투 QR 을 짝지어 `PouchDetection` 목록으로."""
+        detections = []
+        used = set()
+        for box, confidence in boxes:
+            order_id, yaw = '', 0.0
+            for index, (read_id, quad) in enumerate(pouch_reads):
+                if index in used:
+                    continue
+                if geom.point_in_box(geom.box_center(geom.box_of(quad)), box):
+                    order_id, yaw = read_id, geom.quad_yaw(quad)
+                    used.add(index)
+                    break
+            detections.append(self._detection(header, box, confidence, order_id, yaw))
+
+        if self._pouch_from_qr:
+            # 검출기가 못 잡았지만 QR 은 읽힌 봉투. QR 면이 봉투 윗면이라 사각형을 그대로 쓴다.
+            for index, (read_id, quad) in enumerate(pouch_reads):
+                if index in used:
+                    continue
+                detections.append(self._detection(header, geom.box_of(quad), 1.0,
+                                                  read_id, geom.quad_yaw(quad)))
+        return detections
+
+    def _detection(self, header, box, confidence, order_id, yaw):
+        """사각형 하나를 `PouchDetection` 으로. 거리를 모르면 pose 를 0 으로 둔다."""
+        detection = PouchDetection()
+        detection.header = header
+        detection.order_id = order_id
+        detection.confidence = float(confidence)
+        detection.slot_index = -1           # 계약 2.4절: v1 은 -1 고정
+        width, _ = geom.box_size(box)
+        depth = geom.resolve_depth(width, self._pouch_width,
+                                   self._intrinsics[0] if self._intrinsics else 0.0,
+                                   self._pouch_distance)
+        position = (geom.position_from_pixel(*geom.box_center(box), depth, self._intrinsics)
+                    if self._intrinsics else None)
+        if position is None:
+            # 거리를 모른다. 지어내지 않는다. 팔은 0 자세를 쓰지 않는다.
+            detection.pose.orientation.w = 1.0
+            return detection
+        detection.pose.position.x, detection.pose.position.y, detection.pose.position.z = position
+        quaternion = geom.quaternion_about_z(yaw)
+        (detection.pose.orientation.x, detection.pose.orientation.y,
+         detection.pose.orientation.z, detection.pose.orientation.w) = quaternion
+        return detection
+
+    # ---- 이벤트 ----------------------------------------------------------
+
+    def _announce(self, detections):
+        """새로 보이기 시작한 봉투마다 `POUCH_DETECTED` 를 한 번 낸다.
+
+        이미지마다 내면 10 Hz 로 이벤트가 쏟아진다. 계약 2.6절의 지표는 사건 하나당
+        하나를 센다. 봉투가 화면에서 사라지면 다시 낼 수 있게 풀어 준다.
+        """
+        visible = {detection.order_id for detection in detections if detection.order_id}
+        for order_id in sorted(visible - self._announced):
+            message = Event()
+            message.header.stamp = self.get_clock().now().to_msg()
+            message.name = Event.POUCH_DETECTED
+            message.order_id = order_id
+            message.robot_id = self._robot_id
+            message.epoch = self._epoch
+            self._event_pub.publish(message)
+        self._announced = visible
 
 
 def main(args=None):
