@@ -16,7 +16,7 @@
 - 스텁 한 바퀴 결과(아래 명령): 성공/실패, run 기록 경로.
 - 어제 한 것: 태그 `v0.1.0`(702bc2a)·`v0.2.0`(1ce5a02)과 Release. 일정 9/17 을 P2 준비로 고침(#44).
 - 오늘 할 것: 보호 규칙, 슬롯 예약 이슈, 유선망 교대 주관, ADR 0001 정정, 저녁 실물 교체 지휘.
-- 막힌 것:
+- 막힌 것: 브릿지가 뜨면 `/clock` 을 브릿지와 stub_sim 둘이 낸다. 계약 4절은 `/clock` 작성자 하나. stub_sim 에 끄는 파라미터가 없다(`clock_rate_hz` 만 있다). 낮에 bringup PR 로 `publish_clock` 파라미터를 붙인다
 
 ## 아침 스텁 한 바퀴
 
@@ -37,7 +37,7 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py
 | [일정](../../docs/planning/schedule.md#917-목-p2-준비) | "9/17 (목) P2 준비" 표 | 내 행. "판정이 미달일 때" 9/17 행 |
 | [Git 가이드](../../docs/process/git-start-guide.md#매일-아침-3분) | "매일 아침 3분" | 오늘은 interfaces 가 v1.1 이라 `rm -rf build install log` 뒤 재빌드 |
 | [Release v0.2.0](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v0.2.0) | "알려진 문제" | 스크럼에서 그대로 읽는다 |
-| [bringup README](../../src/rokey_p3_bringup/README.md#스텁-한-바퀴) | "스텁 한 바퀴" 인자 표 | 저녁 교체 순서 `use_stub_fleet` → `use_stub_arm` → `use_stub_detector` → `use_stub_sim` |
+| [bringup README](../../src/rokey_p3_bringup/README.md#스텁-한-바퀴) | "스텁 한 바퀴" 인자 표 | 저녁 첫 교체는 `use_stub_fleet:=false`(일정). 그 다음 순서는 스크럼에서 정한다. `use_stub_sim` 은 오늘 못 끈다: 브릿지 v0 에 `Dispense`·`gripper/holding`·`/evaluator/cabinet` 이 없다 |
 | [유선망](../../docs/setup/ros2-wired-network.md#7-통신-테스트) | 7절 통신 테스트 | 낮에 4 PC 교대 확인을 내가 주관한다 |
 
 orchestration + 저장소:
@@ -54,7 +54,7 @@ orchestration + 저장소:
 ## 오늘 할 일 (일정 9/17 표)
 
 1. 아침: 스텁 한 바퀴. 태그·Release 는 끝. 보호 규칙(사람 리뷰 1명, up-to-date 필수, 봇 머지 금지). 슬롯 예약 이슈.
-2. 낮: 유선망 4 PC 교대 확인 주관. ADR 0001 표를 코드에 맞춰 정정하는 PR.
+2. 낮: 유선망 4 PC 교대 확인 주관. ADR 0001 표를 코드에 맞춰 정정하는 PR. stub_sim 에 `publish_clock` 파라미터를 붙이는 bringup PR(저녁 교체 전에 머지).
 3. 저녁: 브릿지가 뜨면 `use_stub_fleet:=false` 부터 실물 교체 지휘.
 
 ## 받을 것 → 넘길 것

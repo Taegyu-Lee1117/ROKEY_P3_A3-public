@@ -34,7 +34,7 @@ navigation:
 | --- | --- | --- |
 | [계약 v1 2.2절](../../docs/architecture/delivery-contract-v1.md#22-주행-navigation) | 주행 | `cmd_vel`, `odom`, fleet state 의 `at_home`·`stopped`, `GoToZone` |
 | [계약 v1 3절](../../docs/architecture/delivery-contract-v1.md#3-프레임과-단위) | 프레임 | `amr_1/odom` 은 AMCL 이, `amr_1/base_link` 는 base_driver 가 낸다 |
-| [계약 v1 5절](../../docs/architecture/delivery-contract-v1.md#5-인터락) | 인터락 | 출발은 `at_home`, 팔은 `stopped`. 내가 내는 값이 팔을 막는다 |
+| [계약 v1 5절](../../docs/architecture/delivery-contract-v1.md#5-인터락) | 인터락 | 출발(`GoToZone` 수락)은 `arm/at_home`, 팔 동작은 `base/stopped`. 내가 내는 `base/stopped` 가 팔을 막는다 |
 | [navigation README](../../src/rokey_p3_navigation/README.md) | base_driver, fleet, zones.yaml, launch 와 파라미터, 마스터에서 확인할 것 | 오늘 마스터에서 할 확인 순서 |
 | [base_driver_node.py](../../src/rokey_p3_navigation/rokey_p3_navigation/base_driver_node.py) | 파라미터 | `joint_x/joint_y/joint_yaw` 기본값이 `dummy_base_*` 다. 세준한테 받은 이름으로 바꾼다 |
 | [nav2_params.yaml](../../src/rokey_p3_navigation/config/nav2_params.yaml) | 프레임·토픽 이름 | 계약 3절과 같은지 |

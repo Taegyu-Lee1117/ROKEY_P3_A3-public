@@ -61,6 +61,12 @@
 | 제환 (manipulation + perception) | [메모](../../notes/2026-09-17-jeonjehwan-morning-scrum.md) | UR5 조인트 이름 6개, 그리퍼 경로 ← 세준 → QR 실측값 |
 | 재범 (orchestration + 저장소) | [메모](../../notes/2026-09-17-jaebeom-morning-scrum.md) | → 스텁 한 바퀴 결과, 보호 규칙, ADR 정정 PR |
 
+### 저녁 교체 전에 풀 것
+
+브릿지와 stub_sim 을 같이 띄우면 `/clock` 발행자가 둘이다(계약 4절은 하나). stub_sim 은 오늘 못 끈다.
+브릿지 v0 에 `Dispense`·`gripper/holding`·`/evaluator/cabinet` 이 없어서다.
+재범이 낮에 stub_sim 에 `publish_clock` 파라미터를 붙이는 bringup PR 을 올리고, 저녁 교체는 그 뒤에 한다.
+
 ### 판정 미달이면
 
 [일정의 "판정이 미달일 때"](../../../docs/planning/schedule.md#판정이-미달일-때) 9/17 행대로 한다.

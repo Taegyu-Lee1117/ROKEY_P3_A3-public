@@ -35,7 +35,7 @@ manipulation + perception:
 | [계약 v1 2.1절](../../docs/architecture/delivery-contract-v1.md#21-시뮬레이터가-내고-받는-것-simulation) | joint_command, gripper | 팔 관절 명령과 그리퍼 명령이 어느 토픽으로 나가는지 |
 | [계약 v1 2.3절](../../docs/architecture/delivery-contract-v1.md#23-팔-manipulation) | 팔 | `PickPouch`, `ScanTag`, `ARM_HOME` 이벤트 |
 | [계약 v1 2.4절](../../docs/architecture/delivery-contract-v1.md#24-인식-perception) | 인식 | detector 는 yolo 또는 color(폴백). 요청 시각보다 1.0 s 이상 오래된 판독은 쓰지 않는다(`detection_max_age_s`) |
-| [계약 v1 5절](../../docs/architecture/delivery-contract-v1.md#5-인터락) | 인터락 | 팔은 base `stopped` + `belt.at_end` 일 때만 움직인다 |
+| [계약 v1 5절](../../docs/architecture/delivery-contract-v1.md#5-인터락) | 인터락 | `PickPouch`·`ScanTag` 는 `base/stopped` 가 true 이고 1.0 s 이내일 때만 수락. 벨트에서 집을 때(`source=BELT`)는 `belt.at_end` 와 `belt.order_id == goal.order_id` 까지 |
 | [manipulation README](../../src/rokey_p3_manipulation/README.md) | 전체 | 마스터에서 확인할 것 |
 | [perception README](../../src/rokey_p3_perception/README.md#마스터에서-확인할-것) | "마스터에서 확인할 것" | 오늘 실측 순서 |
 | [arm_node.py](../../src/rokey_p3_manipulation/rokey_p3_manipulation/arm_node.py) | 파라미터 | `joint_names`(UR5 기본), `home_joint_positions`(전부 0), `arm_base_frame/tool_frame/hand_camera_frame/cabinet_frame`(빈 문자열). 브릿지가 뜨면 채운다 |
