@@ -110,14 +110,14 @@ P0 가 9/20 에 안 돌면 P1 을 시작하지 않는다. 9/22 는 P0 안정화�
 
 | 날짜 | simulation (세준) | navigation + 로봇 자산 (태규) | manipulation (제환) | orchestration + 검출 데이터 + 저장소 (재범) |
 | --- | --- | --- | --- | --- |
-| **9/16 (수) P0** | 자산 조사 3건을 숫자로 이슈에: hospital.usd 열림·RTF·VRAM, 5.1 에 Ridgeback UR5 있음, 컨베이어 확장 동작. 월드맵 v0(조제실·복도·충전 도크 구역 prim). 봉투 자산(얇은 강체 상자 + QR 텍스처) **2** | 베이스 `cmd_vel` → dummy 조인트 속도 노드, odom·TF. 로봇 자산 조립: Ridgeback UR5 에 라이다·손 카메라·상판 칸 N개 부착, `/scan` 확인 **2** | Ridgeback 위 UR5 관절 제어·IK 경로. Surface Gripper 로 봉투 집기. 손 카메라 이미지 확인 **2** | 보호 규칙 켜기, 슬롯 예약 이슈, `v0.1.0` 태그 **1**. 요청 발행기 v0 + Event 로거 **1** |
-| **9/17 (목) P1** | **standalone 로드 파일 v0**: 씬 + ROS 브릿지(`/clock`, `/scan`, 카메라) + `Reset` 스텁. master02·노트북에서 토픽 수신 확인 **2** | `GoToZone` 스텁 오전 30분. 맵 yaml·png 생성. AMCL + Nav2 기동 **2** | UR5 QR 스캔 동작(손 카메라를 태그에 대는 궤적). QR 디코더 노드(OpenCV). master02 에 CUDA·ultralytics 설치 **2** | 오전: `PickPouch`·`Refill`·`TagRead`·`PouchDetectionArray` 스텁 + `Dispense` 서버 **1**. 오후: `Deliver` 상태 머신 v0 + 스텁 한 바퀴 launch, 저녁 `SUCCESS` 확인, `v0.2.0` 태그 **1** |
+| **9/16 (수) P0** | 자산 조사 3건을 숫자로 이슈에: hospital.usd 열림·RTF·VRAM(헤드리스 + WebRTC 상태의 사용률까지, 80% 넘으면 방·센서를 줄인다), 5.1 에 Ridgeback UR5 있음, 컨베이어 확장 동작. 월드맵 v0(조제실·복도·충전 도크 구역 prim). 봉투 자산(얇은 강체 상자 + QR 텍스처) **2** | 베이스 `cmd_vel` → dummy 조인트 속도 노드, odom·TF. 로봇 자산 조립: Ridgeback UR5 에 라이다·손 카메라·상판 칸 N개 부착, `/scan` 확인 **2** | Ridgeback 위 UR5 관절 제어·IK 경로. Surface Gripper 로 봉투 집기. 손 카메라 이미지 확인 **2** | 보호 규칙 켜기, 슬롯 예약 이슈, `v0.1.0` 태그 **1**. 요청 발행기 v0 + Event 로거 **1** |
+| **9/17 (목) P1** | **standalone 로드 파일 v0**: 씬 + ROS 브릿지(`/clock`, `/scan`, 카메라) + `Reset` 스텁. master02·노트북에서 토픽 수신 확인 **2** | `GoToZone` 스텁 오전 30분. 맵 yaml·png 생성. AMCL + Nav2 기동 **2** | UR5 QR 스캔 동작(손 카메라를 태그에 대는 궤적). QR 디코더 노드(OpenCV). master02 에 CUDA·ultralytics 설치 **2** | 오전: `PickPouch`·`Refill`·`TagRead`·`PouchDetectionArray`·`Dispense`·`Reset` 스텁(전부 같은 틀, 한 PR) **1**. 오후: `Deliver` 상태 머신 v0 + 스텁 한 바퀴 launch, 저녁 `SUCCESS` 확인, `v0.2.0` 태그 **1** |
 | **9/18 (금) P2** | 조제기 스폰(봉투가 QR 위로 벨트에), 컨베이어 표면 속도, 끝 정지 센서 이벤트 **2** | 충전 도크 주차 실물: dock → load → dock. 적재 위치 도킹 → `AMR_DOCKED_LOAD` **2** | 벨트 끝 픽 실물 → 상판 칸 안착. M0609 URDF·제어 확인 **2** | 조제기 재고 로직(2슬롯·임계값, 데이터). 스텁을 실물로 바꾸며 조제실 구간 지휘, 첫 run 파일 **2** |
 | — 9/18 전원 | 토픽 4 PC 수신 확인(케이블 교대). 퇴실 전 체크리스트 | | | |
-| **9/19 (토) 원격** | master01 슬롯: `Reset` 실물(epoch), 리셋 3회 반복 초기 상태 동일 **2** | master01 슬롯: 도킹 오차 측정, Nav2 파라미터 **1.5** | master01 슬롯: M0609 보충 pick & place 실물 **2** | master02 슬롯: Replicator 봉투 합성 데이터 → YOLO 학습 시작 **1**. 노트북: 상태 머신 실패 경로, pilot protocol `proposed` **1** |
-| **9/20 (일) 원격** | 조제실 구간 안정화(씬·리셋) **1.5** | 조제실 구간 안정화(도킹) **1.5** | 조제실 구간 안정화(픽·보충) **1.5** | **조제실 구간 3회 연속 성공** → run 기록. `v0.3.0` 태그·Release, master `../release/v0.3.0` 원격 빌드 **2** |
+| **9/19 (토) 원격** | master01 슬롯: `Reset` 실물(epoch), 리셋 3회 반복 초기 상태 동일. N회마다 standalone 프로세스를 통째로 재시작하는 래퍼, 실행마다 VRAM·RSS 기록 **2** | master01 슬롯: 도킹 오차 측정, Nav2 파라미터 **1.5** | master01 슬롯: M0609 보충 pick & place 실물 **2** | master02 슬롯: Replicator 봉투 합성 데이터 → YOLO 학습 시작 **1**. 노트북: 상태 머신 실패 경로, pilot protocol `proposed` **1** |
+| **9/20 (일) 원격** | 조제실 구간 안정화(씬·리셋). 병실·침상 뼈대 prim(벽·침대만, 보관함·QR 은 9/22) **2** | 조제실 구간 안정화(도킹). 뼈대 prim 이 들어간 씬으로 전체 맵 yaml·png 재생성, 웨이포인트(dock, load, bed_a1, station_a) 좌표 추출 **2** | 조제실 구간 안정화(픽·보충) **1.5** | **조제실 구간 3회 연속 성공** → run 기록. `v0.3.0` 태그·Release, master `../release/v0.3.0` 원격 빌드 **2** |
 | **9/21 (월) P3** | 리허설 | 리허설 | 리허설 | **오전 리허설, 1차 시연, 저녁 회고.** P1b 범위·AMR 대수 결정 |
-| **9/22 (화) P4** | 병실·침상·보관함·스테이션 씬, 환자·스테이션 QR 텍스처 **2** | main2person(load → bed_a1), main2nurse(load → station_a), `ARRIVING` **2** | 병실·환자 QR 스캔 동작. 상판 칸 픽 → 보관함 전달 **2** | 주행·인증·전달 단계 추가 → 전체 한 바퀴. **acceptance protocol `frozen` PR 병합**. 예외 문서 초안 **2** |
+| **9/22 (화) P4** | 병실·침상·보관함·스테이션 씬, 환자·스테이션 QR 텍스처 **2** | main2person(load → bed_a1), main2nurse(load → station_a), `ARRIVING` **2** | 병실·환자 QR 스캔 동작. 상판 칸 픽 → 보관함 전달 **2** | 주행·인증·전달 단계 추가 → 전체 한 바퀴. **acceptance protocol `frozen` PR 병합**(프로세스 재시작 주기·VRAM 상한 포함). 예외 문서 초안 **2** |
 | **9/23 (수) P4** | acceptance 지원, 영상 촬영. RTF·CPU 부하 측정 **2** | 도킹 오차·주행 시간 측정. 보행자 prim 준비(P1b) **2** | 전달 성공률 측정, `HOLD_RETURN` 경로 **2** | acceptance 첫 묶음 실행·집계(다른 담당 재집계). `v0.4.0` 태그·Release, master `../release/v0.4.0`. 퇴실 전 체크리스트 **2** |
 | **9/24 (목) 추석·원격** | 슬롯: acceptance 반복 실행 **1.5** | 보행자 회피 1단계(P1b 채택 시) **2** | YOLO 교체 검증(master02, P1b 채택 시) **1.5** | 긴급 선점 로직. 리포트 초안 **2** |
 | **9/25 (금) 추석·원격** | 슬롯: AMR 2대 스폰(P1b 채택 시) **1.5** | AMR 2대 네임스페이스·대기 열 이동(P1b 채택 시) **2** | 묶음(병실): 상판 칸에서 주문별 봉투 선택(P1b 채택 시) **2** | 묶음 요청·2대 배차(P1b 채택 시). 리뷰·머지 **2** |
@@ -179,8 +179,9 @@ P0 가 9/20 에 안 돌면 P1 을 시작하지 않는다. 9/22 는 P0 안정화�
 
 **퇴실 전 체크리스트 (9/18, 9/23).** 마지막에 나가는 사람이 마스터 1·2 에서 확인한다.
 
-- 전원·절전 해제. 화면 잠금은 켜도 된다. 재부팅 예약이 없는지.
-- `tailscale status` 에서 두 마스터가 보인다. 각자 노트북에서 `ssh` 한 번씩 성공한다.
+- 전원·절전 해제. 화면 잠금은 켜도 된다. 재부팅 예약이 없는지. `unattended-upgrades` 의 자동 재부팅이 꺼져 있는지(`Unattended-Upgrade::Automatic-Reboot "false"`).
+- BIOS 의 AC 전원 복구 옵션(Restore AC Power Loss)이 Power On 인지. 정전 뒤 스스로 켜져야 한다.
+- `tailscale status` 에서 두 마스터가 보인다. 각자 노트북에서 `ssh` 한 번씩 성공한다. 관리 콘솔에서 두 마스터의 **키 만료를 끈다**(만료일이 연휴 안이면 접속이 끊긴다).
 - release 워크트리(`../release/<태그>`)가 빌드된 상태로 있다. 개발 클론은 건드리지 않는다.
 - Isaac 은 헤드리스로 띄울 수 있고 WebRTC 로 볼 수 있다 — [sim 안내](../../sim/README.md).
 - 유선망·`ROS_DOMAIN_ID` 설정 그대로. 노트북은 원격에서 ROS 토픽을 받지 않는다(Tailscale 로 ROS 를 보내지 않는다).
@@ -190,6 +191,7 @@ master02 (YOLO 학습·오케스트레이터) 도 같은 방식. 슬롯이 끝�
 남의 슬롯 시간에 마스터에 접속해서 프로세스를 띄우지 않는다.
 
 **원격에서 하는 것.** release 워크트리 배포·실행, 로그 수집, run 기록. 코드 수정은 노트북에서 브랜치·PR 로. 마스터 클론에서 브랜치를 바꾸지 않는다.
+**모든 실행은 `tmux` 세션 안에서 띄운다.** SSH 가 끊겨도 노드와 로그 수집이 죽지 않는다. 세션 이름은 `<태그>-<담당>` 로 하고 슬롯 댓글에 적는다.
 
 **원격에서 하지 않는 것.** `rm -rf`, 씬 파일 직접 편집, 설정 파일 즉석 수정, `main` 에 직접 푸시. 급한 수정도 PR 이다.
 
