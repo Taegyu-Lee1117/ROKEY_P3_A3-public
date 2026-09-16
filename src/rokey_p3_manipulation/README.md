@@ -17,7 +17,10 @@ M0609 캐니스터 보충, UR5 의 벨트 끝 픽과 침상·스테이션 플레
     `belt.order_id == goal.order_id`. unknown 은 허가가 아니다
   - `hand_camera/pouches` 에서 QR 이 `order_id` 인 봉투를 고르고, optical frame → 팔 베이스 프레임
     변환은 `header.stamp` 의 TF 로 한다(계약 3절)
-  - `outcome` 은 계약 2.3절의 일곱 값 중 하나. 끝나면 홈으로 돌아간다
+  - `outcome` 은 계약 2.3절의 일곱 값 중 하나. 인터락 위반은 수락 후 abort + `rejected_interlock` 이다
+    (거부한 goal 에는 result 를 못 싣는다. 스텁 팔도 같다)
+  - **결과를 돌려준 뒤에** 홈으로 간다. 콜백 안에서 복귀를 끝내면 `ARM_HOME` 이 `LOAD_DONE`·
+    `ORDER_DONE` 을 앞질러 계약 2.6절 순서가 어긋난다. 복귀가 끝날 때까지 `at_home` 은 false 다
   - 내는 이벤트: `PICK_ATTEMPT`, `POUCH_PICKED`, `POUCH_LOADED`(상판) 또는 `POUCH_PLACED`(보관함), `ARM_HOME`
 - `/<robot>/scan_tag` (`ScanTag`, 30 s sim) 은 **서버 등록을 주석으로 막아 뒀다.**
   `ScanTag` 가 계약 10절 v1.1 신설이라 타입이 아직 없다. 판정 로직은 `arm_node.run_scan_tag()`

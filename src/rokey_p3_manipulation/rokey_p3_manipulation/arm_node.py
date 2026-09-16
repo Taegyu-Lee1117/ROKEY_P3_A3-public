@@ -194,6 +194,8 @@ class ArmNode(Node):
         self._tag_read = None
         self._epoch = 0
         self._goal_active = False
+        self._homing = False
+        self._homing_cancelled = False
         self._gripper_closed = False
         self._clock_watch = ClockWatch(self.sim_now())
 
@@ -302,6 +304,7 @@ class ArmNode(Node):
 
     def on_reset(self, epoch):
         """리셋 barrier 4단계: 캐시를 버리고 at_home 을 다시 계산한다(계약 6절)."""
+        self.stop_homing()
         with self._lock:
             self._joints.clear()
             self._holding.clear()
@@ -365,12 +368,22 @@ class ArmNode(Node):
         with self._lock:
             return self._goal_active
 
+    def homing(self):
+        """goal 결과를 돌려준 뒤 홈으로 가는 중인가. 이 동안도 팔은 움직인다."""
+        with self._lock:
+            return self._homing
+
+    def moving(self):
+        """관절 명령을 내도 되는 상태. 활성 goal 이거나 그 goal 의 홈 복귀 중."""
+        with self._lock:
+            return self._goal_active or self._homing
+
     def at_home(self):
-        """홈 자세 0.05 rad 이내 + 활성 goal 없음. 관절값이 unknown 이면 None."""
+        """홈 자세 0.05 rad 이내 + 움직이는 중이 아님. 관절값이 unknown 이면 None."""
         joints = self.joint_positions()
         if joints is None:
             return None
-        return kin.at_pose(joints, self._home, self._home_tolerance) and not self.goal_active()
+        return kin.at_pose(joints, self._home, self._home_tolerance) and not self.moving()
 
     def _publish_at_home(self):
         """unknown 이면 아무것도 내지 않는다. 오래된 true 로 출발하지 않게 한다(계약 4절)."""
@@ -382,8 +395,8 @@ class ArmNode(Node):
     # ---- 송신 ----------------------------------------------------------
 
     def send_joint_command(self, joints):
-        """UR5 6개만 position 으로 낸다. 활성 goal 이 없거나 관절값이 stale 이면 내지 않는다."""
-        if not self.goal_active():
+        """UR5 6개만 position 으로 낸다. 움직일 이유가 없거나 관절값이 stale 이면 내지 않는다."""
+        if not self.moving():
             return False
         if self.joint_positions() is None:
             self.get_logger().warn('joint_states 가 1.0 s 없다. 관절 명령을 멈춘다.',
@@ -472,6 +485,46 @@ class ArmNode(Node):
         self.publish_event(EVENT_ARM_HOME)
         return True
 
+    def start_homing(self):
+        """**결과를 돌려준 뒤에** 홈으로 간다.
+
+        액션 콜백 안에서 복귀를 끝내면 `ARM_HOME` 이 orchestrator 의 `LOAD_DONE`·
+        `ORDER_DONE` 을 앞질러 계약 2.6절의 이벤트 순서가 어긋난다. 그래서 결과를 먼저
+        보내고, 복귀는 타이머 콜백에서 마친다. 복귀가 끝날 때까지 `at_home` 은 false 다.
+        """
+        with self._lock:
+            self._homing = True
+            self._homing_cancelled = False
+        handle = {}
+
+        def go_home():
+            # 타이머 손잡이를 잡기 전에 콜백이 먼저 돌 수 있다. 그러면 다음 주기에 정리한다.
+            timer = handle.get('timer')
+            if timer is None:
+                return
+            self.destroy_timer(timer)
+            try:
+                self.move_home(self._homing_stopped)
+            finally:
+                with self._lock:
+                    self._homing = False
+
+        handle['timer'] = self.create_timer(0.01, go_home, callback_group=self._callbacks)
+
+    def _homing_stopped(self):
+        with self._lock:
+            return self._homing_cancelled or not rclpy.ok()
+
+    def stop_homing(self, limit_s=2.0):
+        """새 goal 이나 리셋이 오면 복귀를 접는다. 복귀 콜백이 끝날 때까지 기다린다."""
+        with self._lock:
+            if not self._homing:
+                return
+            self._homing_cancelled = True
+        deadline = time.monotonic() + limit_s
+        while self.homing() and time.monotonic() < deadline:
+            time.sleep(0.01)
+
     def move_to_pose(self, target, cancelled=None):
         """목표 자세를 IK 로 풀어서 간다. 못 풀면 False."""
         seed = self.joint_positions()
@@ -534,7 +587,8 @@ class ArmNode(Node):
         return CancelResponse.ACCEPT
 
     def _execute_pick(self, goal_handle):
-        """`PickPouch` 실행. 끝나면 언제나 홈으로 돌아간다(계약 2.3절)."""
+        """`PickPouch` 실행. 결과를 돌려준 뒤에 홈으로 돌아간다(계약 2.3·2.6절)."""
+        self.stop_homing()
         self.set_goal_active(True)
         result = PickPouch.Result()
         try:
@@ -550,9 +604,6 @@ class ArmNode(Node):
                     f'결과 outcome 은 timeout 으로 나간다. detail={detail}')
                 goal_handle.canceled()
                 return result
-            if outcome != perm.OUTCOME_OK:
-                self._publish_feedback(goal_handle, 'home')
-                self.move_home(lambda: goal_handle.is_cancel_requested)
             result.success = outcome == perm.OUTCOME_OK
             result.outcome = outcome
             if result.success:
@@ -563,6 +614,9 @@ class ArmNode(Node):
             return result
         finally:
             self.set_goal_active(False)
+            if not goal_handle.is_cancel_requested:
+                # 성공이든 실패든 홈으로 간다. 취소는 리셋 barrier 가 자세를 되돌린다.
+                self.start_homing()
 
     def _publish_feedback(self, goal_handle, phase):
         feedback = PickPouch.Feedback()
@@ -648,14 +702,11 @@ class ArmNode(Node):
         self.publish_event(Event.POUCH_LOADED if goal.target_slot >= 0 else Event.POUCH_PLACED,
                            order_id=goal.order_id, detail=place_frame)
 
-        # 5. 후퇴하고 홈으로 (계약 2.3절 "끝나면 홈으로 돌아간다").
+        # 5. 후퇴. 홈 복귀는 결과를 돌려준 뒤에 한다(`_execute_pick` 의 `start_homing`).
         # 봉투는 이미 칸에 있다. 여기서부터 실패해도 픽 자체는 ok 이고,
         # 팔이 홈에 없다는 사실은 `arm/at_home` 이 false 로 말한다.
         if not self.move_to_pose(pre_place, stop):
             self.get_logger().warn('후퇴 IK 실패. 놓기는 끝났다. 그대로 홈으로 간다.')
-        self._publish_feedback(goal_handle, 'home')
-        if not self.move_home(stop):
-            self.get_logger().warn('홈 복귀를 못 끝냈다. at_home 이 false 로 남는다.')
         return perm.OUTCOME_OK, place_frame
 
     def _interlock(self, goal, from_belt):
