@@ -1,6 +1,7 @@
 # 기여 방법
 
 1. main에서 목적이 하나인 브랜치를 만든다. [명명 규칙](docs/process/naming.md)을 따른다.
+   Git 명령이 처음이면 [Git 시작 가이드](docs/process/git-start-guide.md)를 먼저 본다.
 2. issue에 요구사항·재현·완료 조건·담당과 필요한 [계약](docs/architecture/README.md)을 정한다.
 3. 분석·구현은 개발 환경에서 한다. 마스터는 [측정·배포 지원](docs/process/agent-workflow.md)에 집중한다.
 4. 저장소 검사와 해당 L1/L2를 실행하고, 동작 변경은 예약된 master L3 run으로 검증한다.
