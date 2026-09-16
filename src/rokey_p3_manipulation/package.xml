@@ -10,6 +10,7 @@
 
   <depend>rclpy</depend>
   <depend>rokey_p3_interfaces</depend>
+  <depend>python3-numpy</depend>
 
   <test_depend>python3-pytest</test_depend>
 
