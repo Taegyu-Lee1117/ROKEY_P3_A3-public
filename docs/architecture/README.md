@@ -4,6 +4,12 @@
 실행 자산은 src/rokey_p3_description이고, 나머지 패키지는 뼈대다.
 메시지·서비스·액션 **초안**은 [src/rokey_p3_interfaces](../../src/rokey_p3_interfaces/README.md)에 있으며 이 문서의 계약으로 확정한다.
 
+| 계약 | 상태 | 범위 |
+| --- | --- | --- |
+| [배송 한 바퀴 v1](delivery-contract-v1.md) | proposed | 노드 배치, 토픽·서비스·액션 이름과 QoS, 프레임, 시간·epoch, 인터락, 리셋 barrier, 타임아웃, 이벤트 순서, 인터페이스 v1.1 변경 목록 |
+
+트립 순서를 미는 방식은 [ADR 0001](../adr/0001-orchestrator-trip-fsm.md).
+
 | 책임 | 구현 위치 (필요할 때 생성) | 경계 |
 | --- | --- | --- |
 | 메시지·서비스·액션 | src/rokey_p3_interfaces/ | ID·단위·필수 필드·오류 |
