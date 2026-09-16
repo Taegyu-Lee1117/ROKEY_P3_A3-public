@@ -6,7 +6,7 @@
 
 1. [우리 셋업](setup/README.md) — PC 구성, 세 개의 네트워크, 왜 이렇게 생겼나
 2. [장비 목록과 IP](setup/host-inventory.md) — 내 주소가 뭔지
-3. [첫날 확인 항목](planning/first-day-checks.md) → [일정](planning/schedule.md) → [기획서](planning/p3-project-plan.md)
+3. [시나리오](planning/scenario.md) → [첫날 확인 항목](planning/first-day-checks.md) → [일정](planning/schedule.md) → [기획서](planning/p3-project-plan.md)
 4. [Git 시작 가이드](process/git-start-guide.md) — 브랜치 만들고 PR 올리는 법. Git 이 처음이면 여기
 5. [개발 프로세스](process/development-process.md) — 이슈 → PR → 배포 → 측정의 한 바퀴
 
@@ -15,7 +15,7 @@
 | 목적 | 문서 |
 | --- | --- |
 | 셋업 | [셋업 설명](setup/README.md), [장비 목록](setup/host-inventory.md), [유선망 절차](setup/ros2-wired-network.md), [Tailscale](setup/tailscale.md), [워크스페이스](process/workspace-layout.md) |
-| 기획 | [기획서](planning/p3-project-plan.md), [기획 검토 의견](planning/plan-review.md), [일정](planning/schedule.md), [첫날](planning/first-day-checks.md) |
+| 기획 | [시나리오](planning/scenario.md), [기획서](planning/p3-project-plan.md), [기획 검토 의견](planning/plan-review.md), [일정](planning/schedule.md), [첫날](planning/first-day-checks.md) |
 | 작업 방식 | [Git 시작 가이드](process/git-start-guide.md), [개발 프로세스](process/development-process.md), [에이전트 역할](process/agent-workflow.md), [이름 규칙](process/naming.md), [저장소 구조](process/repository-layout.md), [inbox](process/inbox.md) |
 | 설계 계약 | [architecture](architecture/README.md) — 토픽·프레임·시간·실패 동작 |
 | 측정 | [지표 정책](policy/metrics.md), [실험 protocol](../experiments/README.md), [실행 기록](../evidence/README.md) |
@@ -53,7 +53,7 @@
 | 디렉토리 | 내용 |
 | --- | --- |
 | `setup/` | 장비·네트워크 구성과 설정 절차 |
-| `planning/` | 기획, 일정, 첫날 체크 |
+| `planning/` | 시나리오, 기획, 일정, 첫날 체크 |
 | `process/` | 작업 방식, 역할, 이름 규칙 |
 | `policy/` | 측정과 합격 판정 규칙 |
 | `architecture/` | 인터페이스 계약 |
