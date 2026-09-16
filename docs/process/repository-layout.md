@@ -1,7 +1,7 @@
 # 저장소 구조와 이관
 
-기존 ROS 패키지/share 설치와 Isaac 런타임 경계를 유지한다.
-새 디렉토리는 책임이 있는 것만 만든다. 아직 없는 기능 패키지는 필요할 때 생성한다.
+ROS 패키지의 share 설치 경로와 Isaac 런타임 경계를 유지한다.
+새 디렉토리는 책임이 있을 때만 만든다. 아직 없는 기능 패키지는 필요할 때 생성한다.
 
 ```text
 ROKEY_P3_A3/
@@ -48,4 +48,4 @@ ROKEY_P3_A3/
 
 비패키지 영역에는 COLCON_IGNORE를 둔다. 빌드는 저장소 루트에서
 `colcon build --base-paths src --symlink-install`.
-overlay 혼용은 [배치 가이드](workspace-layout.md)를 따른다.
+상위 workspace와 저장소 install을 함께 source하는 방법은 [배치 가이드](workspace-layout.md)를 따른다.

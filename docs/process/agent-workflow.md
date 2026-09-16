@@ -51,8 +51,8 @@ AGENTS.md, 해당 이슈, 관련 계약·ADR. 관측은 run ID 로 골라서 준
 
 ## 이 규칙이 강제하는 것과 못 하는 것
 
-AGENTS.md/CLAUDE.md 는 행동 규약이다. CI 는 형식과 기록 변경 여부를 검사하지만
-원본의 진실이나 사람의 판단을 대신하지 못한다.
+CI는 원본의 진실이나 사람의 판단을 대신하지 못한다.
+AGENTS.md/CLAUDE.md는 행동 규약이다. CI는 형식과 기록 변경 여부만 검사한다.
 
 마스터 PC 에서 실제로 막으려면 observer 용 계정을 따로 만들고 그 계정에 Git push 자격증명과 일반 sudo 를 주지 않는다.
 Claude Code 의 파일 Read/Edit 권한 설정은 Bash 하위 프로세스까지 막는 OS 경계가 아니다.

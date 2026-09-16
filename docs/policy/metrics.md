@@ -1,24 +1,27 @@
 # 측정과 합격 판정
 
-측정값과 해석, 그리고 합격 기준을 분리한다.
-이 문서가 정책 기준이고 실험별 정의·분모·seed·반복·timeout·threshold는
+측정값과 해석을 나눈다. 합격 기준도 따로 둔다.
+이 문서가 정책이다. 실험마다의 정의·분모·seed·반복·timeout·threshold는
 [protocol](../../experiments/README.md)에 둔다. 실측 숫자를 이 문서에 계속 추가하지 않는다.
 
 ## Pilot와 acceptance
+
+[용어](../README.md#용어)의 **pilot**(탐색 실행)과 **acceptance**(최종 평가)다.
+
 1. 측정하려는 정의·분모·실패/누락 처리·시계·seed·반복 계획을 먼저 정한다.
 2. proposed protocol을 검토해 frozen pilot protocol로 저장한다. 이 버전으로 pilot을 실행한다.
 3. pilot으로 측정기·리셋·자원과 목표의 타당성을 확인한다.
-4. 별도 acceptance protocol에 목표·반복·seed·제외 정책을 고정하고 사람의 승인 PR을 기록한다.
+4. 별도 acceptance protocol에 목표·반복·seed·제외 정책을 고정한다. 사람의 승인 PR을 기록한다.
 5. **frozen protocol이 기준 브랜치에 반영된 뒤** 별도 acceptance run을 시작한다.
-   기준과 결과를 같은 PR에서 사후 작성해 사전 정의로 주장하지 않는다.
+   기준과 결과를 같은 PR에서 사후 작성하지 않는다. 사후 작성한 것을 사전 정의라고 주장하지 않는다.
 
-실행된 frozen protocol은 변경하지 않는다. 새 버전과 재검토를 사용한다.
-성능/정확도 목표는 미정일 수 있다. 미정 상태에서 acceptance 합격을 주장하지 않는다.
+실행된 frozen protocol은 변경하지 않는다. 새 버전을 만들고 다시 검토한다.
+성능·정확도 목표는 미정일 수 있다. 미정 상태에서 acceptance 합격을 주장하지 않는다.
 교착·오배송·충돌 관련 금지 조건은 측정 결과를 보고 완화하지 않는다.
-본 프로젝트는 교육용 시뮬레이션이며 임상·실장비 안전성을 입증하지 않는다.
+이 프로젝트는 교육용 시뮬레이션이다. 임상·실장비 안전성을 입증하지 않는다.
 
 ## 지표 정의 초안
-아래는 정의 제안이며 수집기가 구현되었다는 뜻이 아니다.
+아래는 정의 제안이다. 수집기가 구현되었다는 뜻이 아니다.
 기획·계약 확정 후 실제 이벤트 이름을 protocol에 연결한다.
 
 | 지표 | 정의·분모 | 같이 기록할 것 |
@@ -30,28 +33,28 @@
 | docking | 목표 pose 대비 x/y 및 yaw 오차 | frame·rad/m·측정 시점, 실패 도킹도 기록 |
 | waiting/deadlock | 정의된 교차로 대기·교착 이벤트 | 양쪽 도착·소유권·lease·heartbeat 타임라인 |
 
-AprilTag/YOLO의 출력 자체를 독립 정답으로 재사용하지 않는다.
+AprilTag/YOLO의 출력을 독립 정답으로 다시 쓰지 않는다.
 시뮬레이터의 객체 ID/위치 ground truth 또는 독립 검토로 정답을 만든다.
 인지용 정답 신호가 운영 제어로 새어 들어가 성능을 부풀리지 않게 경로를 분리한다.
 
 ## 오염을 막는 계산
-- 분모는 시작한 모든 배치/시도다. 실패·중단·timeout을 삭제하거나 성공 retry로 덮지 않는다.
+실패·중단·timeout을 지우거나 성공 retry로 덮지 않는다. 분모는 시작한 모든 배치·시도다.
 - 값이 없으면 null과 누락 수·이유를 쓴다. 누락을 0으로 바꾸지 않는다.
 - 예정 run 목록과 수집 목록을 대조한다. 수집기 자체가 죽었으면 복구 기록을 남긴다.
-- warmup 제외와 유효하지 않은 run의 기준은 미리 정한다. 사후 제외는 원본 보존,
+- warmup 제외와 유효하지 않은 run의 기준은 미리 정한다. 사후 제외는 원본을 보존하고,
   이유·독립 리뷰, 제외 전후 결과를 함께 제시한다.
-- 조건이 다른 hardware/scene/config/모델은 묶어 한 성공률로 만들지 않는다.
+- 조건이 다른 하드웨어·씬·설정·모델은 한 성공률로 묶지 않는다.
 - 개발/pilot, acceptance, 인식 train/validation/test를 분리한다.
   acceptance와 test를 튜닝에 썼으면 새 holdout/새 protocol로 재평가한다.
 - 평균만 제시하지 않는다. N, 실패 수, 누락, 분포와 사전 선택한 불확실성 구간을 제시한다.
-  20회는 초기 기준안이며 보편적인 신뢰도 보장이 아니다.
+  20회는 초기 기준안일 뿐이다. 보편적인 신뢰도를 보장하지 않는다.
 
 ## 시간·재현
-시뮬레이션 cycle에는 simulation time, 운영 timeout에는 monotonic time을 구분한다.
+시뮬 사이클은 simulation time으로 잰다. 운영 timeout은 monotonic time으로 잰다.
 sim reset·pause·시간 역행은 epoch로 구분한다.
-호스트 간 monotonic timestamp를 직접 빼지 않는다. 한 수집기의 시계 또는
+호스트 간 monotonic timestamp를 직접 빼지 않는다. 한 수집기의 시계, 또는
 동기 오차가 측정된 공통 시계로 구간을 정의한다.
-UTC는 기록 정렬용이며 짧은 지연 측정의 정확성을 자동 보장하지 않는다.
+UTC는 기록 정렬용이다. 짧은 지연 측정의 정확성을 자동으로 보장하지 않는다.
 seed뿐 아니라 physics/render timestep, reset 절차, 확장·GPU driver, 센서 설정을 기록한다.
 
 원본·manifest·교차 검토는 [evidence 절차](../../evidence/README.md)를 따른다.

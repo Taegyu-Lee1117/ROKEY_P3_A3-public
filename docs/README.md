@@ -6,7 +6,7 @@
 
 1. [우리 셋업](setup/README.md) — PC 구성, 세 개의 네트워크, 왜 이렇게 생겼나
 2. [장비 목록과 IP](setup/host-inventory.md) — 내 주소가 뭔지
-3. [시나리오](planning/scenario.md) → [첫날 확인 항목](planning/first-day-checks.md) → [일정](planning/schedule.md) → [기획서](planning/p3-project-plan.md)
+3. [시나리오](planning/scenario.md) — 무엇을 만드는가. **확정 문서.** [일정](planning/schedule.md)은 그 항목을 날짜에 넣는 문서. [첫날 확인 항목](planning/first-day-checks.md)은 D1 스파이크. [기획서](planning/p3-project-plan.md)는 제안이며 시나리오와 충돌하면 시나리오가 우선
 4. [Git 시작 가이드](process/git-start-guide.md) — 브랜치 만들고 PR 올리는 법. Git 이 처음이면 여기
 5. [개발 프로세스](process/development-process.md) — 이슈 → PR → 배포 → 측정의 한 바퀴
 
