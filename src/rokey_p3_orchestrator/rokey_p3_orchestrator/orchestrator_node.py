@@ -119,7 +119,9 @@ class OrchestratorNode(Node):
         self._dispenser_pub = self.create_publisher(
             DispenserStatus, '/pharmacy/dispenser/status', latched_qos(1))
 
-        self._clients = {
+        # 이름을 rclpy Node 의 내부 속성과 겹치게 두면 안 된다. 아래 액션 클라이언트 표를
+        # `_clients` 로 두면 Node 가 create_client 에서 append 하는 목록을 덮어써서 깨진다.
+        self._action_clients = {
             trip_fsm.GO_TO_ZONE: ActionClient(self, GoToZone, f'{namespace}/go_to_zone',
                                               callback_group=group),
             trip_fsm.PICK_POUCH: ActionClient(self, PickPouch, f'{namespace}/pick_pouch',
@@ -305,7 +307,7 @@ class OrchestratorNode(Node):
         self._deliver_done.set()
 
     def _send_goal(self, command):
-        client = self._clients[command.action]
+        client = self._action_clients[command.action]
         if not client.server_is_ready():
             self.get_logger().error(f'{command.action} 서버가 없다. 거부로 본다.')
             self._feed(command.action, trip_fsm.REJECTED, {}, self._epoch)

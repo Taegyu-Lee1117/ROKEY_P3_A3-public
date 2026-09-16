@@ -71,7 +71,7 @@ def dh_transform(theta, d, a, alpha):
 def link_frames(joints, dh=UR5_DH):
     """베이스부터 각 링크까지의 누적 변환. [0] 은 단위행렬, [-1] 이 손끝이다."""
     frames = [np.eye(4)]
-    for theta, (d, a, alpha) in zip(joints, dh):
+    for theta, (d, a, alpha) in zip(joints, dh, strict=True):
         frames.append(frames[-1] @ dh_transform(float(theta), d, a, alpha))
     return frames
 
@@ -136,7 +136,7 @@ def clamp_to_limits(joints, limits=UR5_JOINT_LIMITS):
 def within_limits(joints, limits=UR5_JOINT_LIMITS, tolerance=1e-6):
     """관절 한계 안인가."""
     return all(low - tolerance <= value <= high + tolerance
-               for value, (low, high) in zip(joints, limits))
+               for value, (low, high) in zip(joints, limits, strict=True))
 
 
 def nearest_wrapped(joints, reference, limits=UR5_JOINT_LIMITS):
@@ -236,7 +236,7 @@ def at_pose(joints, reference, tolerance):
     if joints is None or reference is None or len(joints) != len(reference):
         return False
     return all(abs(float(value) - float(target)) <= tolerance
-               for value, target in zip(joints, reference))
+               for value, target in zip(joints, reference, strict=True))
 
 
 # z 를 뒤집는 회전(x 축 180도). 위에서 내려다보기와 태그 마주보기에 같이 쓴다.
