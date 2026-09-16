@@ -15,9 +15,14 @@ occupancy map, AMCL, Nav2, 복도 keepout 마스크, 적재 위치·도크 도�
 | `zones_tf` | `zones.yaml` 의 고정 프레임을 `/tf_static` 으로 1회 |
 
 ```bash
-ros2 run rokey_p3_navigation base_driver
-ros2 run rokey_p3_navigation fleet
-ros2 run rokey_p3_navigation zones_tf
+# 세 노드 + Nav2 + AMCL + map_server
+ros2 launch rokey_p3_navigation navigation.launch.py
+
+# 맵이 아직 없으면 Nav2 는 빼고 띄운다
+ros2 launch rokey_p3_navigation navigation.launch.py use_nav2:=false
+
+# Nav2 쪽만
+ros2 launch rokey_p3_navigation nav2.launch.py map:=/절대/경로/hospital.yaml
 ```
 
 ## 순수 로직 (L1, ROS import 없음)
@@ -118,6 +123,26 @@ transient local 이라 늦게 뜬 노드도 받는다.
 한 부모→자식 변환의 작성자는 하나다. 이 프레임들의 작성자는 `zones_tf` 이고,
 Isaac 은 `map`·`odom` 을 내지 않으며 `amr_1/base_link` 아래만 낸다.
 
+## launch 와 파라미터
+
+| 파일 | 무엇 |
+| --- | --- |
+| `launch/navigation.launch.py` | `base_driver`, `fleet`, `zones_tf` + (선택) Nav2 |
+| `launch/nav2.launch.py` | `map_server`, `amcl`, `controller_server`, `planner_server`, `behavior_server`, `bt_navigator`, lifecycle manager 둘 |
+| `config/navigation_params.yaml` | 세 노드의 파라미터 |
+| `config/nav2_params.yaml` | Nav2 파라미터 |
+| `config/maps/` | occupancy map 자리. 9/17 마스터에서 뽑는다 |
+
+- 전부 `use_sim_time: true` 다. `/clock` 작성자는 Isaac 하나다(계약 4절).
+- 맵 경로는 `map` 인자다. 기본값은 설치된 `config/maps/hospital.yaml` 이고 **아직 없다.**
+- Nav2 노드는 `namespace`(기본 `amr_1`) 안에서 돌고 토픽은 그 안의 상대 이름(`scan`, `odom`, `cmd_vel`)이다.
+  TF 는 remap 하지 않는다. `/tf` 는 전역이라야 Isaac·`base_driver`·`zones_tf` 와 한 트리가 된다.
+- 레인 세 노드는 전역 네임스페이스에서 돌고 토픽 이름을 `robot_namespace` 로 만든다. 같은 이유다.
+- `nav2_params.yaml` 의 속도·가속도·`robot_radius`·goal tolerance 는 **잠정값**이다.
+  9/19 에 마스터에서 튜닝한다. goal tolerance 는 `zones.yaml` 의 `tol_xy`·`tol_yaw` 와 함께 정한다.
+- 플러그인 타입 표기(`nav2_behaviors::Spin` 같은 `::` 형식)와 `progress_checker_plugins` 복수형은
+  **Jazzy 기준으로 적었고 이 저장소에서 확인하지 못했다.** 마스터에서 `ros2 param dump` 로 본다.
+
 ## 마스터에서 확인할 것
 
 - dummy 조인트 3개의 USD 이름. `ros2 topic echo /amr_1/joint_states --once` 의 `name` 배열.
@@ -125,3 +150,7 @@ Isaac 은 `map`·`odom` 을 내지 않으며 `amr_1/base_link` 아래만 낸다.
 - `rokey_p3_description/CMakeLists.txt` 의 `install(DIRECTORY ...)` 에 `config` 가 없다.
   그 패키지는 simulation 소유라 이 PR 에서 고치지 않았다. 추가하기 전에는 `zones_file` 을
   절대 경로로 넘겨야 한다.
+- Nav2 Jazzy 의 플러그인 타입 표기와 파라미터 이름(`progress_checker_plugins`,
+  `robot_model_type: nav2_amcl::OmniMotionModel`). 틀리면 lifecycle 이 active 로 안 간다.
+- `/amr_1/scan` 이 실제로 오는지, 프레임이 `amr_1/lidar_link` 인지.
+- 9/17 맵 추출 시 yaml `origin` 을 Isaac world 원점·축에 맞췄는지.

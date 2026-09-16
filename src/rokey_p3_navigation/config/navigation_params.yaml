@@ -1,0 +1,43 @@
+# navigation 레인 노드 셋의 파라미터. 계약 v1 2.2절·5절·7절.
+#
+# 세 노드는 전역 네임스페이스에서 돌고 토픽 이름은 robot_namespace 로 만든다.
+# TF(/tf, /tf_static)가 전역이라야 Isaac·AMCL 과 같은 트리를 쓴다.
+#
+# **마스터에서 확인할 것**: joint_x·joint_y·joint_yaw 는 USD 조인트 이름이고,
+# dock_zone 은 리셋 뒤 AMR 이 놓이는 도크다(계약 6절 dock_k).
+
+base_driver:
+  ros__parameters:
+    use_sim_time: true
+    robot_namespace: amr_1
+    joint_x: dummy_base_x        # 자리표시자. 마스터에서 확인
+    joint_y: dummy_base_y        # 자리표시자. 마스터에서 확인
+    joint_yaw: dummy_base_yaw    # 자리표시자. 마스터에서 확인
+    command_rate_hz: 20.0
+    cmd_vel_timeout_s: 0.5       # wall
+    joint_states_timeout_s: 1.0  # wall
+
+fleet:
+  ros__parameters:
+    use_sim_time: true
+    robot_namespace: amr_1
+    zones_file: ""               # 비면 rokey_p3_description share 의 config/zones.yaml
+    dock_zone: dock_1            # 마스터에서 확인
+    navigate_action: /amr_1/navigate_to_pose
+    goal_timeout_load_dock_s: 120.0   # sim, 계약 7절
+    goal_timeout_ward_s: 180.0        # sim, 계약 7절
+    settle_timeout_s: 5.0             # sim
+    stopped_rate_hz: 5.0
+    stopped_linear_tol: 0.02
+    stopped_angular_tol: 0.02
+    stopped_hold_s: 0.5
+    at_home_max_age_s: 1.0       # wall
+    odom_timeout_s: 1.0          # wall
+    nav2_server_wait_s: 10.0     # wall
+    initialpose_cov_xy: 0.25
+    initialpose_cov_yaw: 0.0685
+
+zones_tf:
+  ros__parameters:
+    use_sim_time: true
+    zones_file: ""
