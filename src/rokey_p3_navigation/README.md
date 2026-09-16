@@ -89,6 +89,8 @@ Ridgeback 베이스는 바퀴 물리가 아니라 **world 축** dummy 조인트 
 - `/events` 는 계약상 latched(L) 지만 fleet 는 **volatile** 로 구독한다. 재시작한 fleet 가 밀린
   `RESET_DONE` 을 보고 `initialpose` 를 다시 내면 안 되기 때문이다. 발행자가 transient local 이라 호환된다.
 - `Event.RESET_DONE` 상수는 인터페이스 v1.1 에 들어온다(계약 10절). 그때까지 문자열로 비교한다.
+- `RESET_DONE` 의 `epoch` 이 마지막으로 본 것보다 크지 않으면 버린다. 늦게 온 중복으로
+  `initialpose` 를 두 번 내지 않는다. 리셋 때 진행 중인 goal 이 있으면 abort 하고 `message` 는 `reset` 이다.
 
 | 파라미터 | 기본값 | 비고 |
 | --- | --- | --- |

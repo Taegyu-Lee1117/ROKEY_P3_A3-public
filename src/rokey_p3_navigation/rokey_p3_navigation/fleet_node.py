@@ -86,6 +86,7 @@ class FleetNode(Node):
         self._settle_event = threading.Event()
         self._settle_message = None
         self._settle_deadline = None
+        self._epoch = None           # RESET_DONE 이 알려 주는 마지막 epoch
 
         self._tf_buffer = Buffer()
         self._tf_listener = TransformListener(self._tf_buffer, self)
@@ -167,9 +168,12 @@ class FleetNode(Node):
         self._at_home_at = time.monotonic()
 
     def _on_event(self, msg):
-        """fleet 는 RESET_DONE 만 본다(계약 2.5절)."""
+        """fleet 는 RESET_DONE 만 본다(계약 2.5절). 늦게 온 이전 epoch 은 버린다."""
         if msg.name != RESET_DONE:
             return
+        if self._epoch is not None and msg.epoch <= self._epoch:
+            return
+        self._epoch = msg.epoch
         self.get_logger().info(f'RESET_DONE epoch {msg.epoch}. initialpose 를 {self._dock_zone} 로.')
         if self._goal_handle is not None:
             self._close_nav('리셋', 'reset')
