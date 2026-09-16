@@ -46,6 +46,7 @@ PR 을 올리기 전에 저장소 검사를 돌린다. GPU·ROS 없이 Python �
 python3 tools/check_repository.py
 python3 tools/evidence.py validate --base origin/main
 python3 -m unittest discover -s tests
+ruff check .          # pipx install ruff==0.15.8
 ```
 
 ## 저장소 구조

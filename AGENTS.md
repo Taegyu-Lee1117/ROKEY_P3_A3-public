@@ -30,6 +30,7 @@ PR 전에 저장소 루트에서:
 python3 tools/check_repository.py
 python3 tools/evidence.py validate --base origin/main
 python3 -m unittest discover -s tests
+ruff check .
 ```
 ROS 변경은 `colcon build && colcon test`, Isaac 변경은 마스터에서 L3.
 

@@ -73,7 +73,8 @@ class EventLoggerNode(Node):
         self._run_id = run_log.run_id(started, self._host, os.urandom(4).hex())
         self._run_dir = os.path.join(self._root, self._run_id)
         os.makedirs(self._run_dir, exist_ok=True)
-        self._files = {name: open(os.path.join(self._run_dir, f'{name}.jsonl'), 'w', encoding='utf-8')
+        # run 하나가 끝날 때까지 콜백마다 append 하므로 with 로 감쌀 수 없다. _close_run 이 닫는다.
+        self._files = {name: open(os.path.join(self._run_dir, f'{name}.jsonl'), 'w', encoding='utf-8')  # noqa: SIM115
                        for name in ('events', 'order_status', 'cabinet')}
         self._ledger = run_log.OrderLedger()
         self._counts = {'events': 0, 'order_status': 0, 'cabinet': 0, 'stale': 0}

@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 AREAS = {'.github', 'src', 'sim', 'config', 'docs', 'inbox', 'experiments',
          'evidence', 'schemas', 'tools', 'tests'}
 ROOT_FILES = {'README.md', 'CONTRIBUTING.md', 'AGENTS.md', 'CLAUDE.md',
-              '.gitignore', '.gitattributes', '.editorconfig', 'LICENSE', 'LICENSE.md'}
+              '.gitignore', '.gitattributes', '.editorconfig', 'LICENSE', 'LICENSE.md',
+              'ruff.toml'}
 IGNORED_AREAS = ('docs', 'inbox', 'sim', 'config', 'experiments', 'evidence', 'schemas', 'tools', 'tests')
 RAW_SUFFIXES = {'.mcap', '.bag', '.db3', '.log', '.mp4', '.avi', '.mov', '.wav',
                 '.pt', '.pth', '.onnx', '.npy', '.npz', '.zip', '.tar', '.gz'}

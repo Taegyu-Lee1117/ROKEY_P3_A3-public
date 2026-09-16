@@ -12,6 +12,7 @@
 python3 tools/check_repository.py
 python3 tools/evidence.py validate --base origin/main
 python3 -m unittest discover -s tests -v
+ruff check .          # pipx install ruff==0.15.8
 ```
 
 ROS 변경은 colcon build/test, Isaac 변경은 [sim 안내](sim/README.md)에 따른다.

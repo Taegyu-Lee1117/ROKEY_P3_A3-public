@@ -62,7 +62,8 @@ def validate_schema(value, rule, schema, at="$"):
     if "$ref" in rule:
         reference = rule["$ref"]
         require(reference.startswith("#/$defs/"), "only local $defs references are supported")
-        return validate_schema(value, schema["$defs"][reference.removeprefix("#/$defs/")], schema, at)
+        validate_schema(value, schema["$defs"][reference.removeprefix("#/$defs/")], schema, at)
+        return
     if "anyOf" in rule:
         for choice in rule["anyOf"]:
             try:
@@ -266,7 +267,8 @@ def validate_run(root, path):
 
 def git(root, *args):
     result = subprocess.run(["git", "-C", str(root), *args], capture_output=True)
-    require(result.returncode == 0, f"git {' '.join(args[:2])} failed: {result.stderr.decode(errors='replace').strip()}")
+    detail = result.stderr.decode(errors="replace").strip()
+    require(result.returncode == 0, f"git {' '.join(args[:2])} failed: {detail}")
     return result.stdout
 
 
