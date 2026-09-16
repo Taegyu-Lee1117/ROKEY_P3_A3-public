@@ -3,6 +3,156 @@
 occupancy map, AMCL, Nav2, 복도 keepout 마스크, 적재 위치·도크 도킹, 대기 열 이동. **navigation 담당**의 단독 영역이다.
 사람 인식 노드는 `rokey_p3_perception` 에 작은 PR 로 넣고 manipulation 담당이 리뷰한다.
 
-- 노드: `ros2 run rokey_p3_navigation fleet` (뼈대)
-- 순수 로직: `zones.py` — 구역 ID 후보 규칙.
-- 받는 액션(예정): `rokey_p3_interfaces/action/GoToZone`
+이름·QoS·프레임·인터락은 [배송 한 바퀴 계약 v1](../../docs/architecture/delivery-contract-v1.md) 이 정한다.
+이 패키지는 그 이름을 바꾸지 않는다.
+
+## 노드
+
+| 노드 | 하는 것 |
+| --- | --- |
+| `base_driver` | `cmd_vel` → dummy 조인트 속도, `joint_states` → `odom` 과 TF |
+| `fleet` | `GoToZone` 서버. Nav2 를 감싼다. 도킹 판정, `base/stopped`, 리셋 뒤 `initialpose` |
+| `zones_tf` | `zones.yaml` 의 고정 프레임을 `/tf_static` 으로 1회 |
+
+```bash
+# 세 노드 + Nav2 + AMCL + map_server
+ros2 launch rokey_p3_navigation navigation.launch.py
+
+# 맵이 아직 없으면 Nav2 는 빼고 띄운다
+ros2 launch rokey_p3_navigation navigation.launch.py use_nav2:=false
+
+# Nav2 쪽만
+ros2 launch rokey_p3_navigation nav2.launch.py map:=/절대/경로/hospital.yaml
+```
+
+## 순수 로직 (L1, ROS import 없음)
+
+| 모듈 | 무엇 |
+| --- | --- |
+| `zones.py` | 구역 ID 규칙과 `zones.yaml` 읽기·검사 |
+| `base_kinematics.py` | 베이스 변환 두 개(`cmd_vel` → 조인트 속도, 조인트 → `odom`) |
+| `docking.py` | 도킹·정지·출발 판정, 구역 종류별 제한 시간 |
+
+## base_driver
+
+Ridgeback 베이스는 바퀴 물리가 아니라 **world 축** dummy 조인트 셋(prismatic x, prismatic y, revolute z)의
+속도 제어다([시나리오 1절 자산 표](../../docs/planning/scenario.md#시뮬-자산-후보)).
+`cmd_vel` 은 `amr_1/base_link` 기준이므로 현재 yaw 로 돌려서 내보낸다.
+
+| 방향 | 이름 | 타입 | QoS |
+| --- | --- | --- | --- |
+| 받음 | `/amr_1/cmd_vel` | `geometry_msgs/Twist` (`amr_1/base_link` 기준) | R |
+| 받음 | `/amr_1/joint_states` | `sensor_msgs/JointState` (dummy 3개 + UR5 6개) | S |
+| 냄 | `/amr_1/base/joint_command` | `sensor_msgs/JointState` (dummy 3개, `velocity`) | R, 20 Hz |
+| 냄 | `/amr_1/odom` | `nav_msgs/Odometry` (`amr_1/odom` → `amr_1/base_link`) | R |
+| 냄 | `/tf` | `amr_1/odom` → `amr_1/base_link` | |
+
+- `odom` 은 dummy 조인트 위치 그대로다. **노이즈 없음, 공분산 0.** run 기록에 그 사실을 적는다.
+- `odom` 의 `twist` 는 `child_frame_id` 기준이라 world 속도를 yaw 만큼 반대로 돌린 값이다.
+- `joint_states` 의 `velocity` 가 비어 있으면 위치 차이로 속도를 만든다. 0 으로 두면
+  `fleet` 의 `base/stopped` 가 항상 참이 되어 팔 인터락이 무너진다.
+- stale 판정과 명령 주기는 계약 4절대로 **steady clock(wall)** 이다. `cmd_vel` 0.5 s, `joint_states` 1.0 s.
+  둘 중 하나라도 끊기면 0 속도를 계속 낸다. 정지를 Isaac 의 watchdog 에만 맡기지 않는다(계약 5절 "정지 보장").
+  메시지 `stamp` 는 sim time 이다.
+
+| 파라미터 | 기본값 | 비고 |
+| --- | --- | --- |
+| `robot_namespace` | `amr_1` | 토픽 이름 앞부분 |
+| `joint_x`, `joint_y`, `joint_yaw` | `dummy_base_x`, `dummy_base_y`, `dummy_base_yaw` | **자리표시자. USD 조인트 이름은 마스터에서 확인한다** |
+| `command_rate_hz` | `20.0` | |
+| `cmd_vel_timeout_s` | `0.5` | wall |
+| `joint_states_timeout_s` | `1.0` | wall |
+
+이름이 틀리면 노드가 `joint_states 에 dummy 조인트 ... 가 없다` 를 5 s 마다 찍고 0 만 낸다.
+
+## fleet
+
+| 방향 | 이름 | 타입 | QoS |
+| --- | --- | --- | --- |
+| 받음 | `/amr_1/go_to_zone` | action `GoToZone` | |
+| 받음 | `/amr_1/odom` | `nav_msgs/Odometry` | R |
+| 받음 | `/amr_1/arm/at_home` | `std_msgs/Bool` | H |
+| 받음 | `/events` | `Event` (`RESET_DONE` 만 본다) | R(volatile, 아래) |
+| 냄 | `/amr_1/base/stopped` | `std_msgs/Bool` | H, 5 Hz |
+| 냄 | `/amr_1/initialpose` | `geometry_msgs/PoseWithCovarianceStamped` | R, 리셋 뒤 1회 |
+| 보냄 | `/amr_1/navigate_to_pose` | action `NavigateToPose` (Nav2) | |
+
+- **수락 조건**(계약 5절): `zone_id` 가 `zones.yaml` 에 있고, 진행 중인 goal 이 없고,
+  `arm/at_home` 이 true 이며 1.0 s 이내 수신. 하나라도 어긋나면 goal 거부다. 이벤트는 내지 않는다.
+- **`arrived=true`** 는 Nav2 가 성공하고, 그 뒤 `settle_timeout_s` 안에 `map` → `amr_1/base_link` 가
+  `tol_xy`·`tol_yaw` 안에 들어오고 odom 속도가 `stopped_hold_s` 이상 조용할 때만 낸다.
+  아니면 abort + `arrived=false` 이고 `message` 는 `timeout`, `out_of_tolerance`, `not_stopped`,
+  `no_pose`, `nav2_unavailable`, `nav2_rejected`, `nav2_status_<n>`, `reset`, `canceled` 중 하나다.
+- 제한 시간은 계약 7절대로 구역 종류로 고른다. 적재 위치·도크 120 s, 그 밖 180 s, **sim time** 기준.
+  재시도는 없다. Nav2 recovery 에 맡긴다.
+- `base/stopped` 는 5 Hz(**wall**)로 낸다. `odom` 이 1.0 s 없으면 발행을 멈춰 받는 쪽에서 unknown 이 된다.
+- `/events` 는 계약상 latched(L) 지만 fleet 는 **volatile** 로 구독한다. 재시작한 fleet 가 밀린
+  `RESET_DONE` 을 보고 `initialpose` 를 다시 내면 안 되기 때문이다. 발행자가 transient local 이라 호환된다.
+- `Event.RESET_DONE` 상수는 인터페이스 v1.1 에 들어온다(계약 10절). 그때까지 문자열로 비교한다.
+- `RESET_DONE` 의 `epoch` 이 마지막으로 본 것보다 크지 않으면 버린다. 늦게 온 중복으로
+  `initialpose` 를 두 번 내지 않는다. 리셋 때 진행 중인 goal 이 있으면 abort 하고 `message` 는 `reset` 이다.
+
+| 파라미터 | 기본값 | 비고 |
+| --- | --- | --- |
+| `zones_file` | 빈 문자열 | 비면 `rokey_p3_description` share 의 `config/zones.yaml` |
+| `dock_zone` | `dock_1` | 리셋 뒤 `initialpose` 자리. 계약 6절 `dock_k` |
+| `navigate_action` | `/amr_1/navigate_to_pose` | Nav2 액션 이름 |
+| `goal_timeout_load_dock_s`, `goal_timeout_ward_s` | `120.0`, `180.0` | sim |
+| `settle_timeout_s` | `5.0` | Nav2 성공 뒤 정지·허용오차를 기다리는 시간(sim) |
+| `stopped_linear_tol`, `stopped_angular_tol`, `stopped_hold_s` | `0.02`, `0.02`, `0.5` | 계약 2.2절 |
+| `at_home_max_age_s`, `odom_timeout_s` | `1.0`, `1.0` | wall |
+| `initialpose_cov_xy`, `initialpose_cov_yaw` | `0.25`, `0.0685` | RViz·AMCL 관례값 |
+
+## zones.yaml
+
+구역 자세·허용오차와 고정 프레임은 `rokey_p3_description/config/zones.yaml` 하나에서 온다
+(계약 3절, **simulation 소유**). `fleet` 과 `zones_tf` 가 읽는다.
+`test/test_zones_skeleton.py` 가 그 파일의 키를 `zones.py` 가 전부 받는지 본다.
+
+값은 아직 전부 0 이다. `x`·`y`·`yaw` 와 `cabinet`·`tag`·`pharmacy` 는 9/17 맵 추출 뒤,
+`tol_xy`·`tol_yaw` 는 9/19 도킹 오차 측정 뒤 채운다. 그때까지 `arrived=true` 는 나오지 않는다.
+
+## zones_tf
+
+`zones.yaml` 을 읽어 `map` 아래 고정 프레임을 `/tf_static` 으로 **1회** 낸다(계약 3절).
+transient local 이라 늦게 뜬 노드도 받는다.
+
+| 프레임 | 어디서 |
+| --- | --- |
+| `pharmacy/belt_end`, `pharmacy/shelf`, `pharmacy/dispenser_slot_a`, `pharmacy/dispenser_slot_b` | `pharmacy:` 항목 |
+| `<zone>/cabinet`, `<zone>/tag` | 구역의 `cabinet:`·`tag:` 항목 |
+
+한 부모→자식 변환의 작성자는 하나다. 이 프레임들의 작성자는 `zones_tf` 이고,
+Isaac 은 `map`·`odom` 을 내지 않으며 `amr_1/base_link` 아래만 낸다.
+
+## launch 와 파라미터
+
+| 파일 | 무엇 |
+| --- | --- |
+| `launch/navigation.launch.py` | `base_driver`, `fleet`, `zones_tf` + (선택) Nav2 |
+| `launch/nav2.launch.py` | `map_server`, `amcl`, `controller_server`, `planner_server`, `behavior_server`, `bt_navigator`, lifecycle manager 둘 |
+| `config/navigation_params.yaml` | 세 노드의 파라미터 |
+| `config/nav2_params.yaml` | Nav2 파라미터 |
+| `config/maps/` | occupancy map 자리. 9/17 마스터에서 뽑는다 |
+
+- 전부 `use_sim_time: true` 다. `/clock` 작성자는 Isaac 하나다(계약 4절).
+- 맵 경로는 `map` 인자다. 기본값은 설치된 `config/maps/hospital.yaml` 이고 **아직 없다.**
+- Nav2 노드는 `namespace`(기본 `amr_1`) 안에서 돌고 토픽은 그 안의 상대 이름(`scan`, `odom`, `cmd_vel`)이다.
+  TF 는 remap 하지 않는다. `/tf` 는 전역이라야 Isaac·`base_driver`·`zones_tf` 와 한 트리가 된다.
+- 레인 세 노드는 전역 네임스페이스에서 돌고 토픽 이름을 `robot_namespace` 로 만든다. 같은 이유다.
+- `nav2_params.yaml` 의 속도·가속도·`robot_radius`·goal tolerance 는 **잠정값**이다.
+  9/19 에 마스터에서 튜닝한다. goal tolerance 는 `zones.yaml` 의 `tol_xy`·`tol_yaw` 와 함께 정한다.
+- 플러그인 타입 표기(`nav2_behaviors::Spin` 같은 `::` 형식)와 `progress_checker_plugins` 복수형은
+  **Jazzy 기준으로 적었고 이 저장소에서 확인하지 못했다.** 마스터에서 `ros2 param dump` 로 본다.
+
+## 마스터에서 확인할 것
+
+- dummy 조인트 3개의 USD 이름. `ros2 topic echo /amr_1/joint_states --once` 의 `name` 배열.
+- 리셋 뒤 AMR 이 놓이는 도크(`dock_k`)가 `dock_1` 이 맞는지.
+- `rokey_p3_description/CMakeLists.txt` 의 `install(DIRECTORY ...)` 에 `config` 가 없다.
+  그 패키지는 simulation 소유라 이 PR 에서 고치지 않았다. 추가하기 전에는 `zones_file` 을
+  절대 경로로 넘겨야 한다.
+- Nav2 Jazzy 의 플러그인 타입 표기와 파라미터 이름(`progress_checker_plugins`,
+  `robot_model_type: nav2_amcl::OmniMotionModel`). 틀리면 lifecycle 이 active 로 안 간다.
+- `/amr_1/scan` 이 실제로 오는지, 프레임이 `amr_1/lidar_link` 인지.
+- 9/17 맵 추출 시 yaml `origin` 을 Isaac world 원점·축에 맞췄는지.

@@ -1,3 +1,6 @@
+import os
+from glob import glob
+
 from setuptools import find_packages, setup
 
 package_name = 'rokey_p3_navigation'
@@ -9,6 +12,9 @@ setup(
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
+        (os.path.join('share', package_name, 'launch'), glob('launch/*.launch.py')),
+        (os.path.join('share', package_name, 'config'), glob('config/*.yaml')),
+        (os.path.join('share', package_name, 'config', 'maps'), glob('config/maps/*')),
     ],
     install_requires=['setuptools'],
     tests_require=['pytest'],
@@ -19,7 +25,9 @@ setup(
     license='TODO: License declaration',
     entry_points={
         'console_scripts': [
+            'base_driver = rokey_p3_navigation.base_driver_node:main',
             'fleet = rokey_p3_navigation.fleet_node:main',
+            'zones_tf = rokey_p3_navigation.zones_tf_node:main',
         ],
     },
 )
