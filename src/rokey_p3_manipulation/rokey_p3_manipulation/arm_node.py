@@ -1,15 +1,17 @@
-"""UR5 팔 노드. 관절 명령, 그리퍼 명령, `arm/at_home`. manipulation 담당.
+"""UR5 팔 노드. `PickPouch` 서버, 관절·그리퍼 명령, `arm/at_home`. manipulation 담당.
 
-계약 [배송 한 바퀴 v1](../../../docs/architecture/delivery-contract-v1.md) 2.1·2.3·5절.
+계약 [배송 한 바퀴 v1](../../../docs/architecture/delivery-contract-v1.md) 2.1·2.3·2.4·3·4·5·6절.
 
 - 내는 것: `/<robot>/arm/joint_command` (UR5 6개만, position), `/<robot>/gripper/command`,
   `/<robot>/arm/at_home` (5 Hz), `/events`
-- 받는 것: `/<robot>/joint_states`, `/<robot>/gripper/holding`, `/<robot>/base/stopped`, `/events`
-- stale 판정은 수신 노드의 steady clock(wall), 이벤트 stamp 는 sim time (계약 4절).
+- 받는 것: `/<robot>/joint_states`, `/<robot>/gripper/holding`, `/<robot>/base/stopped`,
+  `/<robot>/hand_camera/pouches`, `/pharmacy/belt`, `/events`, TF
+- 서버: `/<robot>/pick_pouch` (`PickPouch`, 60 s sim)
+- stale 판정은 수신 노드의 steady clock(wall), 이벤트·액션 시한은 sim time (계약 4절).
 - 활성 goal 이 없으면 관절 명령을 내지 않는다 (계약 5절 "정지 보장").
 
-DH·관절 이름·관절 한계·홈 자세·속도는 전부 파라미터다. 기본값은 UR5 제원의 표준값이고
-실제 USD 자산 값은 **마스터에서 확인**한다.
+DH·관절 이름·관절 한계·홈 자세·속도·접근 높이는 전부 파라미터다. 기본값은 UR5 제원의
+표준값이고 실제 USD 자산 값과 흡착면 오프셋은 **마스터에서 확인**한다.
 """
 
 import threading
@@ -17,13 +19,26 @@ import time
 
 import numpy as np
 import rclpy
+from rclpy.action import ActionServer, CancelResponse, GoalResponse
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.duration import Duration
+from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
-from rokey_p3_interfaces.msg import Event
+from rclpy.time import Time as RclTime
+from rokey_p3_interfaces.action import PickPouch
+from rokey_p3_interfaces.msg import Event, PouchDetectionArray
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool
+from tf2_ros import Buffer, TransformException, TransformListener
 
+from rokey_p3_manipulation import pick_permission as perm
 from rokey_p3_manipulation import ur5_kinematics as kin
+
+try:  # `BeltState` 는 계약 10절 v1.1 신설이다. 머지 전에는 벨트 상태가 unknown 이다.
+    from rokey_p3_interfaces.msg import BeltState
+except ImportError:  # pragma: no cover - v1.1 머지 후 이 분기는 사라진다
+    BeltState = None
 
 # 계약 10절 v1.1 에서 Event.msg 상수로 들어온다. 머지 후 Event.PICK_ATTEMPT 로 교체.
 EVENT_PICK_ATTEMPT = 'PICK_ATTEMPT'
@@ -44,9 +59,14 @@ QOS_HEARTBEAT = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
 QOS_SENSOR = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT,
                         durability=DurabilityPolicy.VOLATILE,
                         history=HistoryPolicy.KEEP_LAST, depth=5)
+QOS_DETECTIONS = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
+                            durability=DurabilityPolicy.VOLATILE,
+                            history=HistoryPolicy.KEEP_LAST, depth=5)
 QOS_LATCHED_EVENTS = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
                                 durability=DurabilityPolicy.TRANSIENT_LOCAL,
                                 history=HistoryPolicy.KEEP_LAST, depth=500)
+
+CANCELLED = None  # outcome 자리의 None 은 "취소됨"이다. 계약의 outcome 목록에는 없다.
 
 
 class Freshness:
@@ -74,6 +94,22 @@ class Freshness:
         return self._value
 
 
+class ClockWatch:
+    """sim time 이 wall 로 멈춰 있는지 본다. 계약 4절: `/clock` 2.0 s 미수신이면 시뮬 정지."""
+
+    def __init__(self, sim_now, limit_s=2.0):
+        self._sim = sim_now
+        self._wall = time.monotonic()
+        self._limit_s = limit_s
+
+    def stalled(self, sim_now):
+        if sim_now > self._sim:
+            self._sim = sim_now
+            self._wall = time.monotonic()
+            return False
+        return time.monotonic() - self._wall > self._limit_s
+
+
 class ArmNode(Node):
     """arm 노드."""
 
@@ -91,6 +127,19 @@ class ArmNode(Node):
         self.declare_parameter('command_rate_hz', 20.0)
         self.declare_parameter('max_joint_speed', 0.5)
         self.declare_parameter('arm_base_frame', '')
+        self.declare_parameter('deck_slot_frame_prefix', '')
+        # `<zone>/cabinet` 프레임. `PickPouch` goal 에 zone_id 가 없어서 파라미터로 받는다.
+        # 계약 10절 v1.1 에 `string zone_id` 가 들어오면 goal 에서 읽도록 바꾼다.
+        self.declare_parameter('cabinet_frame', '')
+        self.declare_parameter('pick_timeout_s', 60.0)          # 계약 7절
+        self.declare_parameter('detection_timeout_s', 5.0)
+        self.declare_parameter('detection_max_age_s', 1.0)      # 계약 2.4절
+        self.declare_parameter('approach_height_m', 0.10)
+        # 흡착면과 봉투 윗면·칸 바닥의 간격. Surface Gripper 구조를 보고 마스터에서 정한다.
+        self.declare_parameter('grasp_z_offset_m', 0.0)
+        self.declare_parameter('place_z_offset_m', 0.0)
+        self.declare_parameter('grasp_settle_s', 0.5)
+        self.declare_parameter('release_settle_s', 0.3)
 
         self._robot_id = self.get_parameter('robot_id').value
         self._joint_names = list(self.get_parameter('joint_names').value)
@@ -102,6 +151,17 @@ class ArmNode(Node):
         self._max_joint_speed = float(self.get_parameter('max_joint_speed').value)
         self._arm_base_frame = (self.get_parameter('arm_base_frame').value
                                 or f'{self._robot_id}/base_link')
+        self._deck_slot_prefix = (self.get_parameter('deck_slot_frame_prefix').value
+                                  or f'{self._robot_id}/deck_slot_')
+        self._cabinet_frame = self.get_parameter('cabinet_frame').value
+        self._pick_timeout = float(self.get_parameter('pick_timeout_s').value)
+        self._detection_timeout = float(self.get_parameter('detection_timeout_s').value)
+        self._detection_max_age = float(self.get_parameter('detection_max_age_s').value)
+        self._approach_height = float(self.get_parameter('approach_height_m').value)
+        self._grasp_z_offset = float(self.get_parameter('grasp_z_offset_m').value)
+        self._place_z_offset = float(self.get_parameter('place_z_offset_m').value)
+        self._grasp_settle = float(self.get_parameter('grasp_settle_s').value)
+        self._release_settle = float(self.get_parameter('release_settle_s').value)
 
         if len(self._joint_names) != 6 or len(self._home) != 6 or len(self._limits) != 6:
             raise ValueError('joint_names, home_joint_positions, joint_limits 는 6개여야 한다')
@@ -112,9 +172,16 @@ class ArmNode(Node):
         self._joints = Freshness(STALE_JOINTS_S)
         self._holding = Freshness(STALE_STATUS_S)
         self._base_stopped = Freshness(STALE_STATUS_S)
+        self._belt = Freshness(STALE_STATUS_S)
+        self._pouches = None
         self._epoch = 0
         self._goal_active = False
         self._gripper_closed = False
+        self._clock_watch = ClockWatch(self.sim_now())
+
+        self._callbacks = ReentrantCallbackGroup()
+        self._tf_buffer = Buffer()
+        self._tf_listener = TransformListener(self._tf_buffer, self)
 
         namespace = f'/{self._robot_id}'
         self._joint_command_pub = self.create_publisher(
@@ -126,15 +193,36 @@ class ArmNode(Node):
         self._event_pub = self.create_publisher(Event, '/events', QOS_LATCHED_EVENTS)
 
         self.create_subscription(JointState, f'{namespace}/joint_states',
-                                 self._on_joint_states, QOS_SENSOR)
+                                 self._on_joint_states, QOS_SENSOR,
+                                 callback_group=self._callbacks)
         self.create_subscription(Bool, f'{namespace}/gripper/holding',
-                                 self._on_holding, QOS_HEARTBEAT)
+                                 self._on_holding, QOS_HEARTBEAT,
+                                 callback_group=self._callbacks)
         self.create_subscription(Bool, f'{namespace}/base/stopped',
-                                 self._on_base_stopped, QOS_HEARTBEAT)
-        self.create_subscription(Event, '/events', self._on_event, QOS_LATCHED_EVENTS)
+                                 self._on_base_stopped, QOS_HEARTBEAT,
+                                 callback_group=self._callbacks)
+        self.create_subscription(PouchDetectionArray, f'{namespace}/hand_camera/pouches',
+                                 self._on_pouches, QOS_DETECTIONS,
+                                 callback_group=self._callbacks)
+        self.create_subscription(Event, '/events', self._on_event, QOS_LATCHED_EVENTS,
+                                 callback_group=self._callbacks)
+        if BeltState is not None:
+            self.create_subscription(BeltState, '/pharmacy/belt', self._on_belt,
+                                     QOS_HEARTBEAT, callback_group=self._callbacks)
+        else:
+            self.get_logger().warn(
+                'BeltState (계약 10절 v1.1) 가 없다. 벨트 상태가 unknown 이라 '
+                'source=BELT 는 rejected_interlock 으로 끝난다. v1.1 머지 후 풀린다.')
 
         # `arm/at_home` 는 5 Hz heartbeat 다 (계약 2.3절).
-        self.create_timer(0.2, self._publish_at_home)
+        self.create_timer(0.2, self._publish_at_home, callback_group=self._callbacks)
+
+        self._pick_server = ActionServer(
+            self, PickPouch, f'{namespace}/pick_pouch',
+            execute_callback=self._execute_pick,
+            goal_callback=self._accept_pick,
+            cancel_callback=self._accept_cancel,
+            callback_group=self._callbacks)
 
         self.get_logger().info(
             f'arm up. robot={self._robot_id} base_frame={self._arm_base_frame} '
@@ -163,6 +251,14 @@ class ArmNode(Node):
         with self._lock:
             self._base_stopped.update(bool(msg.data))
 
+    def _on_belt(self, msg):
+        with self._lock:
+            self._belt.update(msg)
+
+    def _on_pouches(self, msg):
+        with self._lock:
+            self._pouches = msg
+
     def _on_event(self, msg):
         """epoch 는 orchestrator 만 발급한다. arm 은 본 것 중 가장 큰 값을 따른다(계약 4절)."""
         with self._lock:
@@ -177,6 +273,9 @@ class ArmNode(Node):
             self._joints.clear()
             self._holding.clear()
             self._base_stopped.clear()
+            self._belt.clear()
+            self._pouches = None
+        self._tf_buffer.clear()
         self.get_logger().info(f'RESET_DONE epoch={epoch}. 캐시를 버리고 at_home 을 다시 낸다.')
 
     # ---- 상태 ----------------------------------------------------------
@@ -195,6 +294,20 @@ class ArmNode(Node):
         """`gripper/holding` 의 현재 값. unknown 이면 None."""
         with self._lock:
             return self._holding.get()
+
+    def belt_state(self):
+        """`/pharmacy/belt` 의 현재 값. unknown 이면 None."""
+        with self._lock:
+            return self._belt.get()
+
+    def latest_pouches(self, not_older_than_sim_s):
+        """`hand_camera/pouches` 의 마지막 메시지. 요청 시각보다 오래되면 None (계약 2.4절)."""
+        with self._lock:
+            message = self._pouches
+        if message is None:
+            return None
+        stamp = RclTime.from_msg(message.header.stamp).nanoseconds * 1e-9
+        return message if stamp >= not_older_than_sim_s else None
 
     def epoch(self):
         with self._lock:
@@ -249,6 +362,10 @@ class ArmNode(Node):
         """arm 이 마지막으로 낸 그리퍼 명령. holding 이 이것과 어긋나면 낙하다."""
         return self._gripper_closed
 
+    def dropped(self):
+        """이송 중 `holding` 이 arm 이 열지 않았는데 false 가 됐는가(계약 5절)."""
+        return self.gripper_closed() and self.gripper_holding() is False
+
     def publish_event(self, name, request_id='', order_id='', detail=''):
         """`/events`. stamp 는 sim time, epoch 는 필수다(계약 2.5절)."""
         message = Event()
@@ -265,12 +382,6 @@ class ArmNode(Node):
 
     def home_joints(self):
         return np.array(self._home, dtype=float)
-
-    def joint_limits(self):
-        return self._limits
-
-    def arm_base_frame(self):
-        return self._arm_base_frame
 
     def sim_now(self):
         """sim time (초). 액션 타임아웃은 sim time 이다(계약 4절)."""
@@ -318,13 +429,279 @@ class ArmNode(Node):
         self.publish_event(EVENT_ARM_HOME)
         return True
 
+    def move_to_pose(self, target, cancelled=None):
+        """목표 자세를 IK 로 풀어서 간다. 못 풀면 False."""
+        seed = self.joint_positions()
+        if seed is None:
+            return False
+        result = kin.solve_ik(target, seed, home=self._home, limits=self._limits)
+        if not result.ok:
+            self.get_logger().warn(
+                f'IK 실패. 위치오차 {result.position_error:.4f} m, 회전오차 {result.rotation_error:.4f} rad')
+            return False
+        return self.move_to(result.joints, cancelled)
+
+    def frame_pose_in_base(self, frame_id, stamp=None):
+        """TF 로 프레임 하나를 팔 베이스 프레임에서 본 4x4 로. 못 찾으면 None."""
+        try:
+            transform = self._tf_buffer.lookup_transform(
+                self._arm_base_frame, frame_id,
+                stamp if stamp is not None else RclTime(),
+                timeout=Duration(seconds=0.5))
+        except TransformException as error:
+            self.get_logger().warn(f'TF {self._arm_base_frame} <- {frame_id} 없음: {error}')
+            return None
+        rotation = transform.transform.rotation
+        translation = transform.transform.translation
+        return kin.matrix_from_quaternion(
+            rotation.x, rotation.y, rotation.z, rotation.w,
+            (translation.x, translation.y, translation.z))
+
+    # ---- PickPouch ------------------------------------------------------
+
+    def _accept_pick(self, goal):
+        """goal 형식 검사. 인터락은 실행에서 본다(거부하면 outcome 을 못 돌려준다)."""
+        if not goal.order_id:
+            self.get_logger().warn('PickPouch goal 에 order_id 가 없다. 거부한다.')
+            return GoalResponse.REJECT
+        if goal.source not in (PickPouch.Goal.SOURCE_BELT, PickPouch.Goal.SOURCE_DECK):
+            self.get_logger().warn(f'PickPouch source={goal.source} 를 모른다. 거부한다.')
+            return GoalResponse.REJECT
+        if goal.source == PickPouch.Goal.SOURCE_BELT and goal.target_slot < 0:
+            self.get_logger().warn('source=BELT 는 상판 칸 번호가 있어야 한다. 거부한다.')
+            return GoalResponse.REJECT
+        if goal.target_slot < 0 and not self._cabinet_frame:
+            # `PickPouch` goal 에 zone_id 가 없어서 어느 보관함인지 알 수 없다.
+            # 계약 10절 v1.1 에 `string zone_id` 를 넣거나 `cabinet_frame` 파라미터를 준다.
+            self.get_logger().error(
+                '보관함 플레이스인데 cabinet_frame 파라미터가 비어 있다. 거부한다. '
+                'PickPouch goal 에 zone_id 가 없다 — 계약 10절 v1.1 로 올려야 한다.')
+            return GoalResponse.REJECT
+        if self.goal_active():
+            self.get_logger().warn('이미 활성 goal 이 있다. 거부한다.')
+            return GoalResponse.REJECT
+        return GoalResponse.ACCEPT
+
+    def _accept_cancel(self, goal_handle):
+        """리셋 barrier 1단계가 cancel 을 쓴다(계약 6절)."""
+        return CancelResponse.ACCEPT
+
+    def _execute_pick(self, goal_handle):
+        """`PickPouch` 실행. 끝나면 언제나 홈으로 돌아간다(계약 2.3절)."""
+        self.set_goal_active(True)
+        result = PickPouch.Result()
+        try:
+            outcome, detail = self._run_pick(goal_handle)
+            if outcome is CANCELLED:
+                result.success = False
+                result.outcome = perm.OUTCOME_TIMEOUT  # 계약 outcome 목록에 취소 값이 없다
+                goal_handle.canceled()
+                return result
+            if outcome != perm.OUTCOME_OK:
+                self._publish_feedback(goal_handle, 'home')
+                self.move_home(lambda: goal_handle.is_cancel_requested)
+            result.success = outcome == perm.OUTCOME_OK
+            result.outcome = outcome
+            if result.success:
+                goal_handle.succeed()
+            else:
+                self.get_logger().warn(f'PickPouch {goal_handle.request.order_id}: {outcome} ({detail})')
+                goal_handle.abort()
+            return result
+        finally:
+            self.set_goal_active(False)
+
+    def _publish_feedback(self, goal_handle, phase):
+        feedback = PickPouch.Feedback()
+        feedback.phase = phase
+        goal_handle.publish_feedback(feedback)
+
+    def _run_pick(self, goal_handle):
+        """한 번의 픽·플레이스. 반환은 (outcome, detail). outcome 이 None 이면 취소다."""
+        goal = goal_handle.request
+        deadline = self.sim_now() + self._pick_timeout
+        from_belt = goal.source == PickPouch.Goal.SOURCE_BELT
+
+        self._clock_watch = ClockWatch(self.sim_now())
+
+        def stop():
+            """취소, 액션 시한(sim) 초과, 시뮬 정지 중 하나면 동작을 멈춘다."""
+            return (goal_handle.is_cancel_requested or not rclpy.ok()
+                    or self.sim_now() >= deadline
+                    or self._clock_watch.stalled(self.sim_now()))
+
+        allowed, reason = self._interlock(goal, from_belt)
+        if not allowed:
+            return perm.OUTCOME_REJECTED_INTERLOCK, reason
+
+        place_frame = (f'{self._deck_slot_prefix}{goal.target_slot}'
+                       if goal.target_slot >= 0 else self._cabinet_frame)
+        place_target = self.frame_pose_in_base(place_frame)
+        if place_target is None:
+            return perm.OUTCOME_NOT_DETECTED, f'놓을 곳 TF 없음: {place_frame}'
+
+        # 1. 검출. 여기부터가 파지 시도다(지표: 벨트 끝 픽 시도 → 상판 칸 안착).
+        self._publish_feedback(goal_handle, 'detect')
+        self.publish_event(EVENT_PICK_ATTEMPT, order_id=goal.order_id,
+                           detail='belt' if from_belt else 'deck')
+        grasp_pose, outcome, detail = self._wait_for_pouch(goal, goal_handle, stop, deadline)
+        if outcome != perm.OUTCOME_OK:
+            return outcome, detail
+
+        # 2. 접근 → 파지. 접근은 위에서 내려온다(계약 3절).
+        pre_grasp = kin.translate(grasp_pose, (0.0, 0.0, self._approach_height))
+        self._publish_feedback(goal_handle, 'approach')
+        self.set_gripper(False)
+        if not self.move_to_pose(pre_grasp, stop):
+            return self._stopped_outcome(goal_handle, deadline, perm.OUTCOME_GRASP_FAILED,
+                                         '접근 자세 IK 실패')
+        self._publish_feedback(goal_handle, 'grasp')
+        if not self.move_to_pose(grasp_pose, stop):
+            return self._stopped_outcome(goal_handle, deadline, perm.OUTCOME_GRASP_FAILED,
+                                         '파지 자세 IK 실패')
+        self.set_gripper(True)
+        held, outcome, detail = self._wait_for_hold(goal_handle, stop, deadline)
+        if not held:
+            return outcome, detail
+        self.publish_event(Event.POUCH_PICKED, order_id=goal.order_id)
+
+        # 3. 들어 올리기 → 놓을 곳으로.
+        self._publish_feedback(goal_handle, 'transfer')
+        if not self.move_to_pose(pre_grasp, stop):
+            return self._stopped_outcome(goal_handle, deadline, perm.OUTCOME_GRASP_FAILED,
+                                         '들어 올리기 IK 실패')
+        if self.dropped():
+            return perm.OUTCOME_DROPPED, '들어 올리는 중 holding false'
+
+        place = kin.top_down_pose(place_target[:3, 3] + np.array([0.0, 0.0, self._place_z_offset]),
+                                  kin.yaw_of(place_target))
+        pre_place = kin.translate(place, (0.0, 0.0, self._approach_height))
+        if not self.move_to_pose(pre_place, stop):
+            return self._stopped_outcome(goal_handle, deadline, perm.OUTCOME_GRASP_FAILED,
+                                         '플레이스 접근 IK 실패')
+        if self.dropped():
+            return perm.OUTCOME_DROPPED, '이송 중 holding false'
+
+        # 4. 놓기.
+        self._publish_feedback(goal_handle, 'place')
+        if not self.move_to_pose(place, stop):
+            return self._stopped_outcome(goal_handle, deadline, perm.OUTCOME_GRASP_FAILED,
+                                         '플레이스 자세 IK 실패')
+        if self.dropped():
+            return perm.OUTCOME_DROPPED, '놓기 직전 holding false'
+        self.set_gripper(False)
+        if not self.wait(self._release_settle, stop):
+            return self._stopped_outcome(goal_handle, deadline, perm.OUTCOME_OK, '놓기 대기 중단')
+        self.publish_event(Event.POUCH_LOADED if goal.target_slot >= 0 else Event.POUCH_PLACED,
+                           order_id=goal.order_id, detail=place_frame)
+
+        # 5. 후퇴하고 홈으로 (계약 2.3절 "끝나면 홈으로 돌아간다").
+        # 봉투는 이미 칸에 있다. 여기서부터 실패해도 픽 자체는 ok 이고,
+        # 팔이 홈에 없다는 사실은 `arm/at_home` 이 false 로 말한다.
+        if not self.move_to_pose(pre_place, stop):
+            self.get_logger().warn('후퇴 IK 실패. 놓기는 끝났다. 그대로 홈으로 간다.')
+        self._publish_feedback(goal_handle, 'home')
+        if not self.move_home(stop):
+            self.get_logger().warn('홈 복귀를 못 끝냈다. at_home 이 false 로 남는다.')
+        return perm.OUTCOME_OK, place_frame
+
+    def _interlock(self, goal, from_belt):
+        """계약 5절 팔 동작 guard. unknown 은 허가가 아니다."""
+        base_stopped = self.base_stopped()
+        if not from_belt:
+            return perm.deck_pick_allowed(base_stopped), f'base/stopped={base_stopped}'
+        belt = self.belt_state()
+        at_end = belt.at_end if belt is not None else None
+        belt_order = belt.order_id if belt is not None else ''
+        allowed = perm.belt_pick_allowed(base_stopped, at_end, belt_order, goal.order_id)
+        return allowed, (f'base/stopped={base_stopped} belt.at_end={at_end} '
+                         f'belt.order_id={belt_order!r} goal={goal.order_id!r}')
+
+    def _wait_for_pouch(self, goal, goal_handle, stop, deadline):
+        """검출을 기다려 파지 자세를 만든다. 반환은 (4x4 또는 None, outcome, detail)."""
+        requested_at = self.sim_now()
+        limit = min(deadline, requested_at + self._detection_timeout)
+        outcome, detail = perm.OUTCOME_NOT_DETECTED, '검출 메시지 없음'
+        while True:
+            message = self.latest_pouches(requested_at - self._detection_max_age)
+            if message is not None:
+                index, outcome = perm.select_detection(
+                    [detection.order_id for detection in message.detections], goal.order_id)
+                if index is not None:
+                    pose, detail = self._pouch_pose_in_base(message, message.detections[index])
+                    if pose is not None:
+                        grasp = kin.top_down_pose(
+                            pose[:3, 3] + np.array([0.0, 0.0, self._grasp_z_offset]),
+                            kin.yaw_of(pose))
+                        return grasp, perm.OUTCOME_OK, detail
+                    outcome = perm.OUTCOME_NOT_DETECTED
+                else:
+                    detail = f'검출 {len(message.detections)}건, 맞는 QR 없음'
+            if stop():
+                stopped, stopped_detail = self._stopped_outcome(goal_handle, deadline,
+                                                                outcome, detail)
+                return None, stopped, stopped_detail
+            if self.sim_now() >= limit:
+                return None, outcome, detail
+            self.wait(0.05, stop)
+
+    def _pouch_pose_in_base(self, message, detection):
+        """검출 자세(optical frame) → 팔 베이스 프레임 4x4. 변환은 header.stamp 의 TF 로 한다."""
+        position = detection.pose.position
+        if abs(position.x) + abs(position.y) + abs(position.z) < 1e-6:
+            return None, '검출기가 거리를 못 정했다(pose 가 0). 카메라 거리·봉투 크기 파라미터 확인'
+        base_from_optical = self.frame_pose_in_base(
+            message.header.frame_id, RclTime.from_msg(message.header.stamp))
+        if base_from_optical is None:
+            return None, f'TF 없음: {message.header.frame_id}'
+        orientation = detection.pose.orientation
+        try:
+            in_optical = kin.matrix_from_quaternion(
+                orientation.x, orientation.y, orientation.z, orientation.w,
+                (position.x, position.y, position.z))
+        except ValueError:  # 자세를 안 낸 검출. 위치만 쓴다.
+            in_optical = np.eye(4)
+            in_optical[:3, 3] = (position.x, position.y, position.z)
+        return base_from_optical @ in_optical, ''
+
+    def _wait_for_hold(self, goal_handle, stop, deadline):
+        """흡착을 기다린다. 반환은 (잡았나, outcome, detail)."""
+        self.wait(self._grasp_settle, stop)
+        while True:
+            holding = self.gripper_holding()
+            if holding is True:
+                return True, perm.OUTCOME_OK, ''
+            if holding is False:
+                return False, perm.OUTCOME_GRASP_FAILED, 'holding=false'
+            if stop():
+                # unknown 으로 기다리다 시한을 넘기면 timeout 이다(계약 5절).
+                stopped, detail = self._stopped_outcome(goal_handle, deadline,
+                                                        perm.OUTCOME_GRASP_FAILED,
+                                                        f'holding={holding}')
+                return False, stopped, detail
+            self.wait(0.05, stop)
+
+    def _stopped_outcome(self, goal_handle, deadline, otherwise, detail):
+        """동작이 중간에 멈춘 이유를 outcome 으로. 취소·시한·시뮬 정지·낙하를 먼저 본다."""
+        if goal_handle.is_cancel_requested or not rclpy.ok():
+            return CANCELLED, 'cancelled'
+        if self.sim_now() >= deadline:
+            return perm.OUTCOME_TIMEOUT, detail
+        if self._clock_watch.stalled(self.sim_now()):
+            return perm.OUTCOME_TIMEOUT, f'/clock 이 멈췄다: {detail}' 
+        if self.dropped():
+            return perm.OUTCOME_DROPPED, detail
+        return otherwise, detail
+
 
 def main(args=None):
-    """콘솔 진입점."""
+    """콘솔 진입점. 액션 실행이 상태 수신을 막지 않게 멀티스레드로 돈다."""
     rclpy.init(args=args)
     node = ArmNode()
+    executor = MultiThreadedExecutor()
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
+        executor.spin()
     except KeyboardInterrupt:
         pass
     finally:
