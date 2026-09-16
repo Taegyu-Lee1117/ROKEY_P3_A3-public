@@ -38,7 +38,7 @@ def test_world_to_body_is_the_inverse():
     for yaw in (0.0, 0.3, 1.9, -2.7, math.pi):
         world = body_to_world_velocity(0.31, -0.17, 0.22, yaw)
         back = world_to_body_velocity(*world, yaw)
-        for got, want in zip(back, (0.31, -0.17, 0.22)):
+        for got, want in zip(back, (0.31, -0.17, 0.22), strict=True):
             assert abs(got - want) < CLOSE
 
 
