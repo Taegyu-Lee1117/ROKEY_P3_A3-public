@@ -12,10 +12,12 @@ occupancy map, AMCL, Nav2, 복도 keepout 마스크, 적재 위치·도크 도�
 | --- | --- |
 | `base_driver` | `cmd_vel` → dummy 조인트 속도, `joint_states` → `odom` 과 TF |
 | `fleet` | `GoToZone` 서버. Nav2 를 감싼다. 도킹 판정, `base/stopped`, 리셋 뒤 `initialpose` |
+| `zones_tf` | `zones.yaml` 의 고정 프레임을 `/tf_static` 으로 1회 |
 
 ```bash
 ros2 run rokey_p3_navigation base_driver
 ros2 run rokey_p3_navigation fleet
+ros2 run rokey_p3_navigation zones_tf
 ```
 
 ## 순수 로직 (L1, ROS import 없음)
@@ -93,6 +95,19 @@ Ridgeback 베이스는 바퀴 물리가 아니라 **world 축** dummy 조인트 
 | `stopped_linear_tol`, `stopped_angular_tol`, `stopped_hold_s` | `0.02`, `0.02`, `0.5` | 계약 2.2절 |
 | `at_home_max_age_s`, `odom_timeout_s` | `1.0`, `1.0` | wall |
 | `initialpose_cov_xy`, `initialpose_cov_yaw` | `0.25`, `0.0685` | RViz·AMCL 관례값 |
+
+## zones_tf
+
+`zones.yaml` 을 읽어 `map` 아래 고정 프레임을 `/tf_static` 으로 **1회** 낸다(계약 3절).
+transient local 이라 늦게 뜬 노드도 받는다.
+
+| 프레임 | 어디서 |
+| --- | --- |
+| `pharmacy/belt_end`, `pharmacy/shelf`, `pharmacy/dispenser_slot_a`, `pharmacy/dispenser_slot_b` | `pharmacy:` 항목 |
+| `<zone>/cabinet`, `<zone>/tag` | 구역의 `cabinet:`·`tag:` 항목 |
+
+한 부모→자식 변환의 작성자는 하나다. 이 프레임들의 작성자는 `zones_tf` 이고,
+Isaac 은 `map`·`odom` 을 내지 않으며 `amr_1/base_link` 아래만 낸다.
 
 ## 마스터에서 확인할 것
 
