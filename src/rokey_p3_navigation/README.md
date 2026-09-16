@@ -11,18 +11,20 @@ occupancy map, AMCL, Nav2, 복도 keepout 마스크, 적재 위치·도크 도�
 | 노드 | 하는 것 |
 | --- | --- |
 | `base_driver` | `cmd_vel` → dummy 조인트 속도, `joint_states` → `odom` 과 TF |
+| `fleet` | `GoToZone` 서버. Nav2 를 감싼다. 도킹 판정, `base/stopped`, 리셋 뒤 `initialpose` |
 
 ```bash
 ros2 run rokey_p3_navigation base_driver
-ros2 run rokey_p3_navigation fleet        # 아직 뼈대다
+ros2 run rokey_p3_navigation fleet
 ```
 
 ## 순수 로직 (L1, ROS import 없음)
 
 | 모듈 | 무엇 |
 | --- | --- |
-| `zones.py` | 구역 ID 규칙 |
+| `zones.py` | 구역 ID 규칙과 `zones.yaml` 읽기·검사 |
 | `base_kinematics.py` | 베이스 변환 두 개(`cmd_vel` → 조인트 속도, 조인트 → `odom`) |
+| `docking.py` | 도킹·정지·출발 판정, 구역 종류별 제한 시간 |
 
 ## base_driver
 
@@ -56,6 +58,46 @@ Ridgeback 베이스는 바퀴 물리가 아니라 **world 축** dummy 조인트 
 
 이름이 틀리면 노드가 `joint_states 에 dummy 조인트 ... 가 없다` 를 5 s 마다 찍고 0 만 낸다.
 
+## fleet
+
+| 방향 | 이름 | 타입 | QoS |
+| --- | --- | --- | --- |
+| 받음 | `/amr_1/go_to_zone` | action `GoToZone` | |
+| 받음 | `/amr_1/odom` | `nav_msgs/Odometry` | R |
+| 받음 | `/amr_1/arm/at_home` | `std_msgs/Bool` | H |
+| 받음 | `/events` | `Event` (`RESET_DONE` 만 본다) | R(volatile, 아래) |
+| 냄 | `/amr_1/base/stopped` | `std_msgs/Bool` | H, 5 Hz |
+| 냄 | `/amr_1/initialpose` | `geometry_msgs/PoseWithCovarianceStamped` | R, 리셋 뒤 1회 |
+| 보냄 | `/amr_1/navigate_to_pose` | action `NavigateToPose` (Nav2) | |
+
+- **수락 조건**(계약 5절): `zone_id` 가 `zones.yaml` 에 있고, 진행 중인 goal 이 없고,
+  `arm/at_home` 이 true 이며 1.0 s 이내 수신. 하나라도 어긋나면 goal 거부다. 이벤트는 내지 않는다.
+- **`arrived=true`** 는 Nav2 가 성공하고, 그 뒤 `settle_timeout_s` 안에 `map` → `amr_1/base_link` 가
+  `tol_xy`·`tol_yaw` 안에 들어오고 odom 속도가 `stopped_hold_s` 이상 조용할 때만 낸다.
+  아니면 abort + `arrived=false` 이고 `message` 는 `timeout`, `out_of_tolerance`, `not_stopped`,
+  `no_pose`, `nav2_unavailable`, `nav2_rejected`, `nav2_status_<n>`, `reset`, `canceled` 중 하나다.
+- 제한 시간은 계약 7절대로 구역 종류로 고른다. 적재 위치·도크 120 s, 그 밖 180 s, **sim time** 기준.
+  재시도는 없다. Nav2 recovery 에 맡긴다.
+- `base/stopped` 는 5 Hz(**wall**)로 낸다. `odom` 이 1.0 s 없으면 발행을 멈춰 받는 쪽에서 unknown 이 된다.
+- `/events` 는 계약상 latched(L) 지만 fleet 는 **volatile** 로 구독한다. 재시작한 fleet 가 밀린
+  `RESET_DONE` 을 보고 `initialpose` 를 다시 내면 안 되기 때문이다. 발행자가 transient local 이라 호환된다.
+- `Event.RESET_DONE` 상수는 인터페이스 v1.1 에 들어온다(계약 10절). 그때까지 문자열로 비교한다.
+
+| 파라미터 | 기본값 | 비고 |
+| --- | --- | --- |
+| `zones_file` | 빈 문자열 | 비면 `rokey_p3_description` share 의 `config/zones.yaml` |
+| `dock_zone` | `dock_1` | 리셋 뒤 `initialpose` 자리. 계약 6절 `dock_k` |
+| `navigate_action` | `/amr_1/navigate_to_pose` | Nav2 액션 이름 |
+| `goal_timeout_load_dock_s`, `goal_timeout_ward_s` | `120.0`, `180.0` | sim |
+| `settle_timeout_s` | `5.0` | Nav2 성공 뒤 정지·허용오차를 기다리는 시간(sim) |
+| `stopped_linear_tol`, `stopped_angular_tol`, `stopped_hold_s` | `0.02`, `0.02`, `0.5` | 계약 2.2절 |
+| `at_home_max_age_s`, `odom_timeout_s` | `1.0`, `1.0` | wall |
+| `initialpose_cov_xy`, `initialpose_cov_yaw` | `0.25`, `0.0685` | RViz·AMCL 관례값 |
+
 ## 마스터에서 확인할 것
 
 - dummy 조인트 3개의 USD 이름. `ros2 topic echo /amr_1/joint_states --once` 의 `name` 배열.
+- 리셋 뒤 AMR 이 놓이는 도크(`dock_k`)가 `dock_1` 이 맞는지.
+- `rokey_p3_description/CMakeLists.txt` 의 `install(DIRECTORY ...)` 에 `config` 가 없다.
+  그 패키지는 simulation 소유라 이 PR 에서 고치지 않았다. 추가하기 전에는 `zones_file` 을
+  절대 경로로 넘겨야 한다.

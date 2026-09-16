@@ -1,26 +1,386 @@
-"""occupancy map, Nav2, keepout 마스크, 도킹, 대기 열 이동. navigation 담당.
+"""fleet: GoToZone 서버. Nav2 NavigateToPose 를 감싼다. 계약 v1 2.2절·5절·6절·7절.
 
-뼈대 노드다. 기동해서 로그 한 줄을 남기고 spin 한다. 실제 동작은 아직 없다.
+- `/amr_1/go_to_zone` (`GoToZone`): `zone_id` → `zones.yaml` 자세 → Nav2 `NavigateToPose`
+- `arrived=true` 는 허용오차 안에서 **정지한 뒤에만** 낸다
+- 출발 인터락: `/amr_1/arm/at_home` 이 1.0 s 이내에 true 로 오지 않으면 goal 을 거부한다
+- `/amr_1/base/stopped` 5 Hz
+- `/events` 의 `RESET_DONE` 을 보면 `/amr_1/initialpose` 를 도크 자세로 낸다
+
+판정(도킹·정지·출발·제한 시간)은 `docking` 의 순수 함수다. fleet 는 이벤트를 내지 않는다(계약 2.6절).
+시계는 둘이다. 액션 제한 시간은 sim time, heartbeat 주기와 stale 판정은 steady clock(wall) 이다(계약 4절).
 """
 
+import threading
+import time
+
 import rclpy
+from action_msgs.msg import GoalStatus
+from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped
+from nav2_msgs.action import NavigateToPose
+from nav_msgs.msg import Odometry
+from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
+from rclpy.clock import Clock, ClockType
+from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
+from rclpy.time import Time
+from std_msgs.msg import Bool
+from tf2_ros import Buffer, TransformException, TransformListener
+
+from rokey_p3_interfaces.action import GoToZone
+from rokey_p3_interfaces.msg import Event
+from rokey_p3_navigation.base_kinematics import quaternion_to_yaw, yaw_to_quaternion
+from rokey_p3_navigation.docking import (
+    base_stopped,
+    departure_allowed,
+    docked,
+    goal_timeout_s,
+    pose_error,
+    speed_is_quiet,
+)
+from rokey_p3_navigation.qos_profiles import HEARTBEAT, RELIABLE
+from rokey_p3_navigation.zones import ZonesError, load_zones
+
+#: 인터페이스 v1.1 이 `Event.RESET_DONE` 상수를 넣기 전까지 문자열로 비교한다(계약 10절).
+RESET_DONE = 'RESET_DONE'
 
 
 class FleetNode(Node):
-    """fleet 노드."""
+    """GoToZone 서버 하나. v1 은 AMR 1대라 동시에 goal 하나만 받는다."""
 
     def __init__(self):
         super().__init__('fleet')
-        self.get_logger().info('fleet skeleton up. 구역 이동 액션은 아직 없다.')
+
+        namespace = self.declare_parameter('robot_namespace', 'amr_1').value
+        zones_file = self.declare_parameter('zones_file', '').value
+        self._dock_zone = self.declare_parameter('dock_zone', 'dock_1').value
+        self._at_home_max_age = float(self.declare_parameter('at_home_max_age_s', 1.0).value)
+        self._odom_timeout = float(self.declare_parameter('odom_timeout_s', 1.0).value)
+        self._linear_tol = float(self.declare_parameter('stopped_linear_tol', 0.02).value)
+        self._angular_tol = float(self.declare_parameter('stopped_angular_tol', 0.02).value)
+        self._quiet_hold = float(self.declare_parameter('stopped_hold_s', 0.5).value)
+        self._timeout_load_dock = float(
+            self.declare_parameter('goal_timeout_load_dock_s', 120.0).value)
+        self._timeout_ward = float(self.declare_parameter('goal_timeout_ward_s', 180.0).value)
+        self._settle_timeout = float(self.declare_parameter('settle_timeout_s', 5.0).value)
+        self._nav_server_wait = float(self.declare_parameter('nav2_server_wait_s', 10.0).value)
+        stopped_rate = float(self.declare_parameter('stopped_rate_hz', 5.0).value)
+        navigate_action = self.declare_parameter(
+            'navigate_action', f'/{namespace}/navigate_to_pose').value
+        # RViz·AMCL 관례값이다. 맵과 도킹 오차를 잰 뒤 조정한다.
+        self._cov_xy = float(self.declare_parameter('initialpose_cov_xy', 0.25).value)
+        self._cov_yaw = float(self.declare_parameter('initialpose_cov_yaw', 0.0685).value)
+        self._base_frame = f'{namespace}/base_link'
+
+        self._zones = self._load_zones(zones_file)
+        self._at_home = None
+        self._at_home_at = None      # steady clock
+        self._odom_at = None         # steady clock
+        self._odom_stamp = None      # sim time (초)
+        self._quiet_for = 0.0        # sim time 으로 잰 정지 지속 시간
+        self._accepted = False       # GoToZone goal 을 받아 둔 상태인가
+        self._goal_handle = None
+        self._nav_goal_handle = None
+        self._deadline = None        # sim time
+        self._outcome = None         # tick·RESET_DONE 이 먼저 정한 종료 이유
+        self._settle_event = threading.Event()
+        self._settle_message = None
+        self._settle_deadline = None
+
+        self._tf_buffer = Buffer()
+        self._tf_listener = TransformListener(self._tf_buffer, self)
+
+        watchers = MutuallyExclusiveCallbackGroup()
+        actions = ReentrantCallbackGroup()
+
+        self._stopped_publisher = self.create_publisher(
+            Bool, f'/{namespace}/base/stopped', HEARTBEAT)
+        self._initialpose_publisher = self.create_publisher(
+            PoseWithCovarianceStamped, f'/{namespace}/initialpose', RELIABLE)
+        self.create_subscription(Odometry, f'/{namespace}/odom', self._on_odom,
+                                 RELIABLE, callback_group=watchers)
+        self.create_subscription(Bool, f'/{namespace}/arm/at_home', self._on_at_home,
+                                 HEARTBEAT, callback_group=watchers)
+        # 계약 2.5절의 /events 는 L(latched) 이지만 fleet 는 volatile 로 받는다.
+        # 재시작한 fleet 가 밀린 RESET_DONE 을 보고 initialpose 를 다시 내면 안 된다.
+        # 발행자가 TRANSIENT_LOCAL 이라 QoS 는 호환된다.
+        self.create_subscription(Event, '/events', self._on_event,
+                                 RELIABLE, callback_group=watchers)
+        # heartbeat 주기는 wall 이다. sim time 으로 돌리면 RTF 가 낮을 때 받는 쪽에서 stale 이 된다.
+        self.create_timer(1.0 / stopped_rate, self._tick, callback_group=watchers,
+                          clock=Clock(clock_type=ClockType.STEADY_TIME))
+
+        self._navigator = ActionClient(self, NavigateToPose, navigate_action,
+                                       callback_group=actions)
+        self._server = ActionServer(
+            self, GoToZone, f'/{namespace}/go_to_zone',
+            execute_callback=self._execute,
+            goal_callback=self._on_goal,
+            cancel_callback=self._on_cancel,
+            callback_group=actions)
+
+        self.get_logger().info(
+            f'fleet up. 구역 {sorted(self._zones.zones) if self._zones else "없음"}, '
+            f'리셋 뒤 도크 {self._dock_zone}, Nav2 액션 {navigate_action}')
+
+    # -- 설정 -------------------------------------------------------------
+
+    def _load_zones(self, zones_file):
+        """zones.yaml 을 읽는다. 없으면 goal 을 전부 거부한다."""
+        if not zones_file:
+            try:
+                from ament_index_python.packages import get_package_share_directory
+                share = get_package_share_directory('rokey_p3_description')
+            except Exception as exc:  # 패키지를 못 찾는다
+                self.get_logger().error(f'zones.yaml 경로를 못 찾았다: {exc}')
+                return None
+            zones_file = f'{share}/config/zones.yaml'
+        try:
+            zones = load_zones(zones_file)
+        except (OSError, ZonesError) as exc:
+            self.get_logger().error(f'zones.yaml 을 못 읽었다({zones_file}): {exc}')
+            return None
+        for zone in zones.zones.values():
+            if zone.tol_xy <= 0.0 or zone.tol_yaw <= 0.0:
+                self.get_logger().warn(
+                    f'{zone.zone_id} 의 허용오차가 0 이다. 도착 판정이 성립하지 않는다. '
+                    '9/19 도킹 오차 측정 뒤 채운다.')
+        return zones
+
+    # -- 상태 수신 --------------------------------------------------------
+
+    def _on_odom(self, msg):
+        """정지 판정용 속도만 본다. 자세는 TF(map -> base_link)로 본다."""
+        stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        linear = (msg.twist.twist.linear.x ** 2 + msg.twist.twist.linear.y ** 2) ** 0.5
+        if speed_is_quiet(linear, msg.twist.twist.angular.z, self._linear_tol, self._angular_tol):
+            if self._odom_stamp is not None and stamp > self._odom_stamp:
+                self._quiet_for += stamp - self._odom_stamp
+        else:
+            self._quiet_for = 0.0
+        self._odom_stamp = stamp
+        self._odom_at = time.monotonic()
+
+    def _on_at_home(self, msg):
+        """출발 인터락 입력. 계약 5절."""
+        self._at_home = bool(msg.data)
+        self._at_home_at = time.monotonic()
+
+    def _on_event(self, msg):
+        """fleet 는 RESET_DONE 만 본다(계약 2.5절)."""
+        if msg.name != RESET_DONE:
+            return
+        self.get_logger().info(f'RESET_DONE epoch {msg.epoch}. initialpose 를 {self._dock_zone} 로.')
+        if self._goal_handle is not None:
+            self._close_nav('리셋', 'reset')
+        self._publish_initialpose()
+
+    # -- 액션 -------------------------------------------------------------
+
+    def _on_goal(self, goal):
+        """수락 조건은 계약 5절. 거부는 goal 거부로 끝난다(이벤트 없음)."""
+        zone_id = goal.zone_id
+        if self._zones is None or zone_id not in self._zones.zones:
+            self.get_logger().warn(f'GoToZone 거부: 모르는 구역 {zone_id}')
+            return GoalResponse.REJECT
+        if self._accepted:
+            self.get_logger().warn(f'GoToZone 거부: 진행 중인 goal 이 있다 ({zone_id})')
+            return GoalResponse.REJECT
+        age = None if self._at_home_at is None else time.monotonic() - self._at_home_at
+        if not departure_allowed(self._at_home, age, self._at_home_max_age):
+            self.get_logger().warn(
+                f'GoToZone 거부: arm/at_home 이 {self._at_home} (age {age}). 계약 5절 출발 인터락.')
+            return GoalResponse.REJECT
+        self._accepted = True
+        return GoalResponse.ACCEPT
+
+    def _on_cancel(self, goal_handle):
+        """취소는 받는다. Nav2 goal 취소는 tick 이 보낸다."""
+        return CancelResponse.ACCEPT
+
+    def _execute(self, goal_handle):
+        """Nav2 로 보내고, 멈춰 선 뒤에야 arrived 를 낸다. 재시도는 없다(계약 7절)."""
+        zone = self._zones.zones[goal_handle.request.zone_id]
+        self._outcome = None
+        self._settle_message = None
+        self._settle_deadline = None
+        self._settle_event.clear()
+        self._deadline = self._sim_now() + goal_timeout_s(
+            zone.kind, self._timeout_load_dock, self._timeout_ward)
+        self._goal_handle = goal_handle
+        try:
+            return self._navigate(goal_handle, zone)
+        finally:
+            self._goal_handle = None
+            self._nav_goal_handle = None
+            self._deadline = None
+            self._accepted = False
+
+    def _navigate(self, goal_handle, zone):
+        if not self._navigator.wait_for_server(timeout_sec=self._nav_server_wait):
+            return self._finish(goal_handle, 'nav2_unavailable')
+
+        nav_goal = NavigateToPose.Goal()
+        nav_goal.pose = self._zone_pose(zone)
+        send_future = self._navigator.send_goal_async(
+            nav_goal, feedback_callback=lambda message: self._on_nav_feedback(goal_handle, message))
+        nav_goal_handle = _wait_for(send_future)
+        if nav_goal_handle is None or not nav_goal_handle.accepted:
+            return self._finish(goal_handle, 'nav2_rejected')
+        self._nav_goal_handle = nav_goal_handle
+
+        # 제한 시간·취소·리셋은 tick 과 RESET_DONE 이 Nav2 goal 을 취소해서 이 대기를 끝낸다.
+        status = _wait_for(nav_goal_handle.get_result_async()).status
+        if self._outcome is not None:
+            return self._finish(goal_handle, self._outcome)
+        if status != GoalStatus.STATUS_SUCCEEDED:
+            return self._finish(goal_handle, f'nav2_status_{status}')
+
+        self._settle_deadline = min(self._deadline, self._sim_now() + self._settle_timeout)
+        self._settle_event.wait()
+        return self._finish(goal_handle, self._settle_message)
+
+    def _finish(self, goal_handle, message):
+        """계약 2.2절: 도착이 아니면 abort 이고 arrived=false 다."""
+        if message == 'arrived':
+            goal_handle.succeed()
+            return GoToZone.Result(arrived=True, message='arrived')
+        if message == 'canceled' and goal_handle.is_cancel_requested:
+            goal_handle.canceled()
+            return GoToZone.Result(arrived=False, message='canceled')
+        self.get_logger().warn(f'GoToZone {goal_handle.request.zone_id} 실패: {message}')
+        goal_handle.abort()
+        return GoToZone.Result(arrived=False, message=message)
+
+    def _on_nav_feedback(self, goal_handle, message):
+        goal_handle.publish_feedback(
+            GoToZone.Feedback(distance_remaining=float(message.feedback.distance_remaining)))
+
+    # -- 주기 동작 --------------------------------------------------------
+
+    def _tick(self):
+        """5 Hz(wall). base/stopped 발행, 제한 시간, 도착 판정."""
+        self._publish_stopped()
+        self._enforce_deadline()
+        self._check_settled()
+
+    def _publish_stopped(self):
+        """odom 이 1.0 s 없으면 아무것도 내지 않는다. 받는 쪽에서 unknown 이 된다(계약 2절 H)."""
+        if self._odom_at is None or time.monotonic() - self._odom_at > self._odom_timeout:
+            return
+        self._stopped_publisher.publish(
+            Bool(data=base_stopped(self._accepted, self._quiet_for, self._quiet_hold)))
+
+    def _enforce_deadline(self):
+        goal_handle = self._goal_handle
+        if goal_handle is None or self._outcome is not None:
+            return
+        if goal_handle.is_cancel_requested:
+            self._close_nav('취소 요청', 'canceled')
+        elif self._deadline is not None and self._sim_now() > self._deadline:
+            self._close_nav('제한 시간', 'timeout')
+
+    def _close_nav(self, reason, outcome):
+        """진행 중인 Nav2 goal 을 취소해 실행 중인 goal 을 끝낸다."""
+        self._outcome = outcome
+        self.get_logger().warn(f'Nav2 goal 취소: {reason}')
+        if self._nav_goal_handle is not None:
+            self._nav_goal_handle.cancel_goal_async()
+        self._settle_message = outcome
+        self._settle_event.set()
+
+    def _check_settled(self):
+        """Nav2 가 끝난 뒤 허용오차 안에서 멈췄는지 본다."""
+        goal_handle = self._goal_handle
+        if self._settle_deadline is None or goal_handle is None or self._settle_event.is_set():
+            return
+        zone = self._zones.zones[goal_handle.request.zone_id]
+        current = self._current_pose()
+        target = (zone.x, zone.y, zone.yaw)
+        if current is not None and self._quiet_for >= self._quiet_hold and docked(
+                current, target, zone.tol_xy, zone.tol_yaw):
+            self._settle_message = 'arrived'
+            self._settle_event.set()
+            return
+        if self._sim_now() <= self._settle_deadline:
+            return
+        if current is None:
+            self._settle_message = 'no_pose'
+        else:
+            distance, angle = pose_error(current, target)
+            self.get_logger().warn(
+                f'{zone.zone_id} 도착 판정 실패: 거리 {distance:.3f} m (tol {zone.tol_xy}), '
+                f'각 {angle:.3f} rad (tol {zone.tol_yaw}), 정지 {self._quiet_for:.2f} s')
+            self._settle_message = (
+                'not_stopped' if self._quiet_for < self._quiet_hold else 'out_of_tolerance')
+        self._settle_event.set()
+
+    # -- 보조 ------------------------------------------------------------
+
+    def _sim_now(self):
+        """sim time 초. 액션 제한 시간은 sim time 이다(계약 4절)."""
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    def _zone_pose(self, zone):
+        pose = PoseStamped()
+        pose.header.frame_id = self._zones.frame
+        pose.header.stamp = self.get_clock().now().to_msg()
+        pose.pose.position.x = zone.x
+        pose.pose.position.y = zone.y
+        (pose.pose.orientation.x, pose.pose.orientation.y,
+         pose.pose.orientation.z, pose.pose.orientation.w) = yaw_to_quaternion(zone.yaw)
+        return pose
+
+    def _current_pose(self):
+        """map -> base_link 를 TF 로 본다. AMCL 이 없으면 None 이다."""
+        try:
+            transform = self._tf_buffer.lookup_transform(
+                self._zones.frame, self._base_frame, Time())
+        except TransformException as exc:
+            self.get_logger().warn(f'{self._zones.frame} -> {self._base_frame} TF 가 없다: {exc}',
+                                   throttle_duration_sec=2.0)
+            return None
+        rotation = transform.transform.rotation
+        return (transform.transform.translation.x, transform.transform.translation.y,
+                quaternion_to_yaw(rotation.x, rotation.y, rotation.z, rotation.w))
+
+    def _publish_initialpose(self):
+        """리셋 뒤 AMCL 을 도크 자세로 되돌린다(계약 6절 4단계)."""
+        if self._zones is None or self._dock_zone not in self._zones.zones:
+            self.get_logger().error(
+                f'도크 구역 {self._dock_zone} 이 zones.yaml 에 없다. initialpose 생략.')
+            return
+        zone = self._zones.zones[self._dock_zone]
+        message = PoseWithCovarianceStamped()
+        message.header.frame_id = self._zones.frame
+        message.header.stamp = self.get_clock().now().to_msg()
+        message.pose.pose.position.x = zone.x
+        message.pose.pose.position.y = zone.y
+        (message.pose.pose.orientation.x, message.pose.pose.orientation.y,
+         message.pose.pose.orientation.z,
+         message.pose.pose.orientation.w) = yaw_to_quaternion(zone.yaw)
+        message.pose.covariance[0] = self._cov_xy
+        message.pose.covariance[7] = self._cov_xy
+        message.pose.covariance[35] = self._cov_yaw
+        self._initialpose_publisher.publish(message)
+
+
+def _wait_for(future):
+    """executor 를 막지 않고 future 를 기다린다. 결과 콜백은 다른 스레드가 처리한다."""
+    done = threading.Event()
+    future.add_done_callback(lambda _: done.set())
+    done.wait()
+    return future.result()
 
 
 def main(args=None):
-    """콘솔 진입점."""
+    """콘솔 진입점. 액션 서버가 액션 클라이언트를 기다리므로 멀티스레드 executor 를 쓴다."""
     rclpy.init(args=args)
     node = FleetNode()
+    executor = MultiThreadedExecutor()
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
+        executor.spin()
     except KeyboardInterrupt:
         pass
     finally:

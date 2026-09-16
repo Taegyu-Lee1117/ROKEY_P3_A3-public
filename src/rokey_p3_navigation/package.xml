@@ -10,10 +10,17 @@
 
   <depend>rclpy</depend>
   <depend>rokey_p3_interfaces</depend>
+  <depend>action_msgs</depend>
   <depend>geometry_msgs</depend>
+  <depend>nav2_msgs</depend>
   <depend>nav_msgs</depend>
   <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
   <depend>tf2_ros</depend>
+  <depend>python3-yaml</depend>
+
+  <!-- zones.yaml 은 rokey_p3_description/config/zones.yaml 하나다 (계약 3절, simulation 소유). -->
+  <exec_depend>rokey_p3_description</exec_depend>
 
   <test_depend>python3-pytest</test_depend>
 

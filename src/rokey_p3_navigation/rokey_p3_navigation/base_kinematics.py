@@ -67,3 +67,8 @@ def yaw_to_quaternion(yaw):
     """z 축 회전만 있는 쿼터니언 `(x, y, z, w)`."""
     half = 0.5 * wrap_angle(yaw)
     return (0.0, 0.0, math.sin(half), math.cos(half))
+
+
+def quaternion_to_yaw(x, y, z, w):
+    """쿼터니언에서 z 축 회전만 꺼낸다. TF 로 받은 자세를 판정에 쓸 때 필요하다."""
+    return math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
