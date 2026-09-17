@@ -27,6 +27,8 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `max_requests` | `1` | 발행기가 보낼 요청 수. 0 이면 주문 풀 전부 |
 | `log_dir` | 빈 값 | run 기록 위치. 비우면 `$ROS_HOME/rokey_p3/runs` |
 | `publish_clock` | `true` | `stub_sim` 이 `/clock` 을 낸다. 브릿지가 `/clock` 을 낼 때 `false` |
+| `run_host` | 빈 값 | `event_logger` 의 run ID 호스트 칸. 마스터에서는 `master01` 또는 `master02`. 비우면 hostname |
+| `emulate_m0609` | `true` | `stub_sim` 이 `/m0609/joint_states`·`/m0609/gripper/holding` 을 낸다. 브릿지가 M0609 를 낼 때 `false` |
 
 `/clock` 작성자는 하나다(계약 4절). 기본값에서는 `stub_sim` 이 `/clock` 을 만들고, 그래서 `stub_sim` 만 `use_sim_time` 을 쓰지 않는다.
 브릿지가 `/clock` 을 내는 구성에서는 `publish_clock:=false` 를 준다. `stub_sim` 은 `/clock` 을 내지 않고
@@ -34,6 +36,12 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 
 ```bash
 ros2 launch rokey_p3_bringup stub_loop.launch.py publish_clock:=false
+```
+
+마스터에서 run 을 남길 때는 `run_host` 로 호스트 칸을 정한다. run 디렉토리 이름이 `<UTC>-master02-<hex>` 가 된다([evidence](../../evidence/README.md) run ID 규칙).
+
+```bash
+ros2 launch rokey_p3_bringup stub_loop.launch.py run_host:=master02
 ```
 
 ## 스텁이 지키는 것과 흉내 내는 것
