@@ -6,14 +6,21 @@ SUCCESS 는 /evaluator/cabinet 관측으로만 쓴다. 오케스트레이터의 
 
 원본 로그는 저장소 밖에 쓴다(AGENTS.md). 기본 위치는 $ROS_HOME/rokey_p3/runs 다.
 evidence/runs/ 의 증거 기록은 사람이 이 파일들을 보고 따로 만든다.
+
+run 은 종료 경로마다 한 번 닫는다(orders.jsonl·meta.json). SIGINT·SIGTERM 은 rclpy 가 받아 spin 이
+끝나고, SIGHUP(tmux 창을 닫을 때)은 이 노드가 받는다. SIGKILL 은 막을 수 없다.
+launch 는 SIGTERM 을 받으면 자식에게 신호를 보내지 않고 끝난다. 그러면 이 노드는 신호를 못 받는다.
+launch 는 SIGINT 로 내린다(README).
 """
 
 import datetime
 import os
 import re
+import signal
 import socket
 
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 
 from rokey_p3_interfaces.msg import CabinetObservation, Event, OrderStatus
@@ -25,6 +32,18 @@ ORDER_STATUS_TOPIC = '/orders/status'
 CABINET_TOPIC = '/evaluator/cabinet'
 
 _HOST_BAD = re.compile(r'[^a-z0-9-]+')
+
+#: 닫는 동안 무시하는 신호. 두 번째 Ctrl-C 가 orders.jsonl 을 반쯤 쓴 채로 끊지 않게 한다.
+CLOSE_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+class Hangup(Exception):
+    """SIGHUP. 터미널(tmux 창)이 닫혔다. rclpy 는 이 신호를 받지 않는다."""
+
+
+def raise_hangup(signum, frame):
+    """SIGHUP 을 main 스레드의 예외로 바꾼다. 기본 동작이면 run 을 닫지 못하고 죽는다."""
+    raise Hangup()
 
 
 def default_log_dir():
@@ -83,12 +102,12 @@ class EventLoggerNode(Node):
         self.get_logger().info(f'run {self._run_id} 시작. epoch={epoch} 위치 {self._run_dir}')
 
     def close(self):
-        """열려 있는 run 을 닫는다. 종료 경로에서 부른다."""
+        """열려 있는 run 을 닫는다. 종료 경로에서 부른다. 두 번 불려도 두 번째는 아무것도 안 한다."""
         self._close_run()
 
     def _close_run(self):
         if self._run_dir is None:
-            return
+            return          # 이미 닫았다
         orders = self._ledger.records()
         with open(os.path.join(self._run_dir, 'orders.jsonl'), 'w', encoding='utf-8') as handle:
             for record in orders:
@@ -107,6 +126,7 @@ class EventLoggerNode(Node):
         for handle in self._files.values():
             handle.close()
         self._files = {}
+        self._run_dir = None
         self.get_logger().info(f'run {self._run_id} 끝. 주문 {len(orders)}건 {self._counts}')
 
     def _rotate(self, epoch):
@@ -165,14 +185,22 @@ class EventLoggerNode(Node):
 
 
 def main(args=None):
-    """콘솔 진입점."""
+    """콘솔 진입점. 어느 종료 경로로 나가도 run 을 한 번 닫는다.
+
+    - SIGINT: rclpy 처리기가 Python 처리기로 넘겨 KeyboardInterrupt 가 난다.
+    - SIGTERM: rclpy 처리기가 context 를 내린다. spin 이 돌아오거나 ExternalShutdownException 이 난다.
+    - SIGHUP: raise_hangup 이 Hangup 을 낸다.
+    """
     rclpy.init(args=args)
+    signal.signal(signal.SIGHUP, raise_hangup)
     node = EventLoggerNode()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException, Hangup):
         pass
     finally:
+        for signum in CLOSE_SIGNALS:
+            signal.signal(signum, signal.SIG_IGN)
         node.close()
         node.destroy_node()
         rclpy.try_shutdown()
