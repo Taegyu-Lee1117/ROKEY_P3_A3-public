@@ -11,10 +11,33 @@ pilot/acceptance 혼합, NaN/Infinity, 누락값 은폐, 분모·단위·clock �
 `fixtures/evidence/`의 2000년 날짜·합성 버전·숫자는 **검사기 테스트 전용**이다.
 실제 실행이나 측정이 아니며 `evidence/runs/`에 복사하지 않는다. 실제 프로토콜 작성에는
 [proposed template](../experiments/templates/pilot-smoke-v1.json)을 사용한다.
+`fixtures/runs/` 의 run 디렉토리도 집계기 테스트용 합성 출력이다.
 
-`test_interface_contract.py`는 `src/rokey_p3_interfaces/`의 파일이
-[계약 10절](../docs/architecture/delivery-contract-v1.md#10-인터페이스-v11-변경-목록)의 v1.1 목록과 같은지,
-CMakeLists 목록이 빠짐없는지, 주석이 ASCII 인지 글자로만 확인한다. ROS 빌드는 하지 않는다.
+## 파일
 
-ROS 패키지 테스트는 각 `src/<package>/test/`, Isaac Sim 통합 테스트는 `sim/tests/`에 둔다.
-이 디렉터리는 `COLCON_IGNORE`로 colcon 패키지 탐색에서 제외한다.
+| 파일 | 케이스 | 검사하는 것 |
+| --- | --- | --- |
+| `test_evidence.py` | 33 | `tools/evidence.py` 가 잘못된 기록·protocol 을 거부하는지(위 목록) |
+| `test_aggregate_runs.py` | 17 | `tools/aggregate_runs.py` 가 합성 event_logger run 디렉토리를 protocol 지표로 집계하는지 |
+| `test_repository.py` | 9 | `tools/check_repository.py` 가 깨진·저장소 밖 링크, 본문 물결표, 원본 로그·패키지 복사, `COLCON_IGNORE` 경계, Markdown 파일 이름, symlink 를 잡는지 |
+| `test_interface_contract.py` | 9 | `src/rokey_p3_interfaces/` 파일이 [계약 10절](../docs/architecture/delivery-contract-v1.md#10-인터페이스-v11-변경-목록)의 v1.1 목록과 같은지, CMakeLists 목록이 빠짐없는지, 주석이 ASCII 인지. 글자로만 보고 ROS 빌드는 하지 않는다 |
+| `test_node_attributes.py` | 3 | ROS 노드 파일이 rclpy `Node` 의 내부 속성 이름(`self._clients` 등)을 덮어쓰지 않는지. `ast` 로만 본다 |
+
+케이스 수는 main ef0e733 에서 위 명령을 돌린 값이다(`Ran 71 tests`, OK).
+
+## 세 곳의 테스트와 명령
+
+테스트는 세 곳에 있고, 도는 명령이 서로 다르다. 한 명령이 다른 곳을 수집하지 않는다.
+
+| 위치 | 무엇 | 명령 | 필요한 것 | CI |
+| --- | --- | --- | --- | --- |
+| `tests/`(여기) | 저장소 하네스. 검사기·집계기·계약 글자·노드 속성 | `python3 -m unittest discover -s tests -p 'test_*.py'` | 표준 라이브러리만 | `harness.yml`(모든 PR·main push) |
+| `src/<package>/test/` | ROS 패키지의 L1(순수 모듈)·L2(노드를 띄우는 한 바퀴) | `colcon build --symlink-install` 뒤 `colcon test` 와 `colcon test-result --verbose` | ROS 2 Jazzy | `ci.yml`(문서만 바뀐 변경은 건너뛴다) |
+| `sim/tests/` | Isaac 쪽. `test_minimal_clock_args.py` 는 일반 python3, `test_stage_loads.py` 는 Isaac `python.sh` 로 마스터에서 | `python3 -m unittest discover -s sim/tests -p 'test_minimal_clock_args.py'`. 씬 로드는 [sim/tests/README](../sim/tests/README.md) | 앞의 것은 python3, 뒤의 것은 Isaac Sim | 없음 |
+
+- 루트 `python3 -m unittest discover -s tests` 는 `sim/tests/` 를 수집하지 않는다.
+  main ef0e733 에서 `-v` 출력에 `minimal_clock` 이 0건이었고, `sim/tests` 명령은 따로 `Ran 11 tests`, OK 였다.
+- `tests/`·`tools/`·`sim/` 에는 `COLCON_IGNORE` 가 있어서 `colcon test` 도 이 디렉토리들을 돌지 않는다.
+  `colcon test` 는 `src/<package>/test/` 만 pytest 로 돈다.
+- `ruff check .` 는 세 곳을 모두 린트한다(`harness.yml` 의 lint job, 설정은 루트 `ruff.toml`).
+- PR 전 명령 전체는 [AGENTS.md](../AGENTS.md) 에 있다. ROS 없는 세션에서 `colcon` 을 돌리는 방법은 [bringup README 검증 방법](../src/rokey_p3_bringup/README.md#검증-방법)에 있다.

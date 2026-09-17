@@ -33,6 +33,8 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `dispenser_file` | 빈 값 | `orchestrator` 재고 파일. 비우면 `rokey_p3_orchestrator` share 의 `config/dispenser.yaml` |
 | `order_pool_file` | 빈 값 | 주문 풀 파일. `orchestrator`·`order_generator`·`stub_sim`·`stub_arm`·`stub_detector` 가 같은 파일을 읽는다. 비우면 share 의 `config/order_pool.yaml` |
 
+이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 13개와 이름·기본값이 1:1 이다(main ef0e733 에서 파일을 읽어 확인).
+
 `/clock` 작성자는 하나다(계약 4절). 기본값에서는 `stub_sim` 이 `/clock` 을 만들고, 그래서 `stub_sim` 만 `use_sim_time` 을 쓰지 않는다.
 브릿지가 `/clock` 을 내는 구성에서는 `publish_clock:=false` 를 준다. `stub_sim` 은 `/clock` 을 내지 않고
 `use_sim_time=true` 로 브릿지 시계를 따라 `belt`·`cabinet`·이벤트 stamp 를 찍는다. 벨트 이동 시간은 그대로 wall 이다.
@@ -87,21 +89,113 @@ ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset "{epoch: 2}"
     `m0609_reset_homes:=false`(기본 `true`)면 관절은 그대로 두고 그리퍼만 연다. `m0609_arm` 이 `RESET_DONE` 뒤 스스로 홈으로 가는 경로를 L2 에서 보기 위한 것이다.
   - 브릿지가 M0609 를 내면 `emulate_m0609:=false`. 안 그러면 `/m0609/joint_states` 작성자가 둘이 된다.
 
+## 스텁 노드 파라미터
+
+launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> --ros-args -p 이름:=값` 이나 테스트의 `parameter_overrides` 로 준다.
+표는 각 스텁 파일의 `declare_parameter` 전부다(main ef0e733).
+
+| 노드 | 파라미터 | 기본값 | 무엇 | launch 가 넘기나 |
+| --- | --- | --- | --- | --- |
+| `stub_sim` | `order_pool_file` | 빈 값 | 주문 풀. 봉투가 어느 보관함 것인지 안다 | `order_pool_file` |
+| `stub_sim` | `belt_travel_s` | `1.0` | `DISPENSED` 부터 `POUCH_AT_END` 까지(wall) | 아니오 |
+| `stub_sim` | `clock_rate_hz` | `60.0` | `/clock` 발행 주기 | 아니오 |
+| `stub_sim` | `publish_clock` | `true` | `/clock` 을 낸다. false 면 `use_sim_time` 으로 브릿지 시계를 따른다 | `publish_clock` |
+| `stub_sim` | `emulate_m0609` | `true` | `/m0609/joint_states`·`/m0609/gripper/holding` 흉내 | `emulate_m0609` |
+| `stub_sim` | `m0609_joint_names` | `joint_1`-`joint_6` | 흉내 내는 M0609 관절 이름 | 아니오 |
+| `stub_sim` | `m0609_settle_s` | `0.2` | 그리퍼 닫기 명령에서 `holding` true 까지 | 아니오 |
+| `stub_sim` | `m0609_reset_homes` | `true` | `/sim/reset` 때 M0609 관절을 0 으로. false 면 관절은 두고 그리퍼만 연다 | 아니오 |
+| `stub_arm` | `order_pool_file` | 빈 값 | 주문 풀. 인식표 QR 내용을 안다 | `order_pool_file` |
+| `stub_arm` | `motion_s` | `0.3` | 픽 동작 한 단계(`PICK_ATTEMPT` 부터 `POUCH_PICKED`, 거기서 `POUCH_LOADED`·`POUCH_PLACED`)와 Refill 동작 시간 | 아니오 |
+| `stub_arm` | `home_s` | `0.3` | 픽 결과를 돌려준 뒤 `ARM_HOME` 까지 | 아니오 |
+| `stub_arm` | `detection_wait_s` | `5.0` | 상판(DECK) 픽에서 `pouches` 검출을 기다리는 시간 | 아니오 |
+| `stub_arm` | `tag_wait_s` | `5.0` | `ScanTag` 에서 `tag_reads` 를 기다리는 시간 | 아니오 |
+| `stub_arm` | `serve_refill` | `true` | `/m0609/refill` 서버를 연다 | `use_stub_m0609` |
+| `stub_fleet` | `travel_s` | `1.0` | `GoToZone` 한 번의 주행 시간(wall) | 아니오 |
+| `stub_fleet` | `start_distance_m` | `6.0` | feedback `distance_remaining` 의 시작값 | 아니오 |
+| `stub_detector` | `order_pool_file` | 빈 값 | 주문 풀. 정거장 인식표를 안다 | `order_pool_file` |
+| `stub_detector` | `rate_hz` | `5.0` | `tag_reads`·`pouches` 발행 주기 | 아니오 |
+
+모든 스텁은 launch 에서 `use_sim_time` 을 받는다(`stub_sim` 만 `publish_clock` 의 반대).
+리셋 실패 주입(`reset_fail`, `reset_delay_s`)은 아직 main 에 없다(브랜치 `test/bringup-reset-barrier-l2`).
+
 ## 테스트
 
 ```bash
 colcon test --packages-select rokey_p3_bringup
 ```
 
-- `test_skeleton.py` — launch 파일이 노드와 인자를 나열하는지.
-- `test_stub_loop.py` — **L2**. 한 프로세스에서 노드 일곱을 띄워 한 바퀴를 돌리고,
-  `Deliver` 결과 `success=true`, `/events` 순서, run 기록의 `SUCCESS` 를 확인한다.
-  `rclpy` 가 없으면 건너뛴다.
-- `test_m0609_loop.py` — **L2**. `stub_sim` 의 M0609 흉내와 실물 `m0609_arm`(`open_loop=false`)을 한 프로세스에서 띄운다.
-  0 이 아닌 waypoint 로 `Refill` 이 `success=true` 로 끝나고 `REFILL_DONE` 이 1건인지 본다.
-  대조로 `emulate_m0609=false` 면 같은 goal 이 실패하는지도 본다. 건너뛰지 않는다.
-  `m0609_reset_homes=false` 로 goal 도중 cancel 하고 복귀가 끊긴 채(홈 밖) 리셋(`/sim/reset`, `RESET_DONE`)을 보내,
-  `m0609_arm` 이 스스로 홈으로 가 `at_home` 이 true 가 되는지도 본다.
-  울타리(계약 6절 0): goal 도중 cancel 해 홈 복귀 명령이 나가는 중에 `RESET_BEGIN`(e2) → `/sim/reset`(e2) → `RESET_DONE`(e2) 를 내고,
-  울타리 구간의 `/m0609/arm/joint_command`·`/m0609/gripper/command` 가 0건인지, `RESET_DONE` 뒤 스스로 홈으로 가는지 본다.
-  joint_command 는 `header.stamp`(sim time)로 울타리가 닫힌 뒤 보낸 것만 센다.
+세 파일 모두 `colcon test` 가 pytest 로 돈다. 루트 `tests/` 의 unittest 와는 따로다([tests/README](../../tests/README.md)).
+
+### `test_skeleton.py` — launch 파일을 읽기만 한다
+
+`launch_ros` 가 없으면 건너뛴다(`importorskip`). 노드를 띄우지 않는다.
+
+- `test_skeleton_launch_lists_four_nodes` — `skeleton.launch.py` 가 노드 4개를 나열한다.
+- `test_stub_loop_launch_has_the_four_contract_arguments` — 이름과 달리 지금은 인자 10개를 본다.
+  `use_stub_arm`·`use_stub_fleet`·`use_stub_sim`·`use_stub_detector`·`publish_clock`·`run_host`·`emulate_m0609`·`pharmacy_only`·`dispenser_file`·`order_pool_file`.
+  `use_stub_m0609`·`max_requests`·`log_dir` 는 확인하지 않는다.
+- `test_stub_loop_launch_runs_the_three_orchestration_nodes_and_four_stubs` — `stub_loop.launch.py` 의 Node 가 7개다.
+
+### `test_stub_loop.py` — L2, 스텁 한 바퀴
+
+`rclpy` 가 없으면 건너뛴다. 한 프로세스에서 노드 일곱(스텁 넷, `orchestrator`·`order_generator`·`event_logger`)을 띄워 요청 1건을 돌린다.
+네 케이스가 그 한 바퀴를 같이 쓴다.
+
+- `test_deliver_result_is_success` — `Deliver` 결과 `success=true`, 주문 `ord-0001` 이 `DELIVERED`.
+- `test_event_order_matches_the_contract` — `events.jsonl` 의 이름 순서가 계약 2.6절 1인 배송 한 바퀴와 같고, stale 이 없고 epoch 가 1 뿐이다.
+- `test_run_record_writes_success_from_the_evaluator_observation` — `orders.jsonl` 이 주장 `DELIVERED`, 관측 있음, `bed_a1/cabinet`, 판정 `SUCCESS`.
+- `test_cabinet_observation_is_recorded` — `cabinet.jsonl` 의 관측이 모두 `ord-0001`, `present=true`.
+
+### `test_m0609_loop.py` — L2, M0609 닫힌 루프
+
+건너뛰지 않는다. `stub_sim`(M0609 흉내)과 실물 `m0609_arm`(`open_loop=false`, 0 이 아닌 waypoint)을 한 프로세스에서 띄운다.
+
+- `test_refill_succeeds_on_the_loop_closed_by_stub_sim` — `Refill` 이 SUCCEEDED·`success=true`·`lot-drug-amox-01`, `REFILL_DONE`(m0609) 1건, `joint_states` 가 waypoint(0.65 rad)까지 간다.
+- `test_without_emulation_the_same_refill_fails` — `emulate_m0609=false` 면 `joint_states` 가 없어서 같은 goal 이 ABORTED 이고 `REFILL_DONE` 이 없다.
+- `test_arm_homes_itself_after_reset_when_the_sim_does_not` — goal 도중 cancel 하고, 이어진 복귀를 끊어 홈 밖에서 멈춘 상태를 만든다.
+  그 뒤 `/sim/reset`(e2)(`m0609_reset_homes=false` 라 관절이 그대로), `RESET_DONE`(e2). `m0609_arm` 이 스스로 홈으로 가 `at_home` true 가 된다.
+- `test_reset_begin_fences_m0609_commands_until_reset_done` — 울타리(계약 6절 0). cancel 뒤 복귀 명령이 나가는 중에 테스트가 `RESET_BEGIN`(e2) 을 직접 낸다.
+  이어서 `/sim/reset`(e2), 1 s, `RESET_DONE`(e2). 울타리 구간의 `/m0609/arm/joint_command`·`/m0609/gripper/command` 가 0건이고, 그동안 관절이 홈 밖에 머물며, `RESET_DONE` 뒤 복귀해 홈에 닿는다.
+  joint_command 구간은 `header.stamp`(sim time)가 울타리 확인 뒤인 것부터, `RESET_DONE` 발행 전에 받은 것까지다(sim 시계 60 Hz 라 끝은 받은 시각으로 자른다).
+
+## 검증 방법
+
+이 노트북 세션에는 ROS 가 없어서 L1·L2·launch 검증을 docker 로 돌린다. CI(`ci.yml`)와 같은 명령이다.
+
+- 이미지 `ros:jazzy-ros-base-noble`. 컨테이너 안에 저장소를 복사해 `colcon build --symlink-install`, `colcon test`, `colcon test-result --verbose`.
+- `--network none`. 검증 노드가 팀 DDS 도메인에 나가지 않는다.
+- 케이스마다 새 컨테이너. 한 컨테이너에서 이어 돌리면 내린 노드가 discovery 캐시에 남아 `ros2 topic info` 의 발행자 수가 틀리게 나왔다.
+- **검증 컨테이너는 이름을 붙여 띄우고 이름으로 내린다.** `docker run --name p3v-<케이스>` 로 띄우고 `docker kill -s INT p3v-<케이스>` 또는 `docker rm -f p3v-<케이스>` 로 내린다.
+  PID 를 모아 kill 하지 않는다(9/17 에 부모 PID 를 따라 kill 하다 `systemd --user` 를 내렸다).
+- launch 는 SIGINT 로 내린다. SIGTERM·`docker stop` 은 run 기록(`orders.jsonl`·`meta.json`)을 닫지 못한다(아래 표).
+  컨테이너 안 셸에서 띄울 때는 `set -m` 을 켠다. 안 켜면 백그라운드 작업이 SIGINT 를 무시한다.
+  `ros2 run` 래퍼는 SIGINT 를 노드에 넘기지 않는다.
+
+### 9/17 에 돌린 기준선
+
+출처: 9/17 정비 세션 보고(4호·7호·8호, 작전 세션에 보냄). 명령·출력 원문은 이 정리 PR 본문과 PR #54·#55·#66·#74·#79 본문. 트리 SHA 는 각 행에 적었다.
+
+| 항목 | 트리 | 결과 |
+| --- | --- | --- |
+| colcon build·test | main 7ac85b7 | `Summary: 225 tests, 0 errors, 0 failures, 0 skipped` |
+| 기본 스텁 한 바퀴 | main 7ac85b7 | `Deliver` `success=True [ord-0002=DELIVERED]`, `orders.jsonl` `SUCCESS`, 이벤트 22건 |
+| `pharmacy_only` 한 바퀴 | main 7ac85b7 | 이벤트 12건, `LOAD_DONE` → `ORDER_DONE` → `ARM_HOME` → `RETURNED` → `DOCKED`, 마지막 상태 `HOLD_RETURN`(`pharmacy_only`), `success=False`. 당시 launch 인자가 없어 wrapper 로 넘겼다(#74 에서 인자 추가) |
+| 보충, `stub_arm` Refill | main 7ac85b7 | `DISPENSER_PAUSED`·`REFILL_REQUESTED` → `REFILL_DONE`(m0609) → `DISPENSER_RESUMED`, 트립 `SUCCESS`, 이벤트 26건 |
+| 보충, `use_stub_m0609:=false` + `m0609_arm` | main 7ac85b7 | 같은 순서, 트립 `SUCCESS`, 이벤트 26건 |
+| 집계기 | main 7ac85b7 | epoch 2 트립 `counted`, `lap_success 1`. `pharmacy_only`+보충 유도에서 `refill_s 0.499957145` |
+| 서버 지연 N=6 s(#67) | main bdbd4d1 | 대기 WARN 1줄, 거부 0, `success=True` |
+| 서버 지연 N=15 s(#67) | main bdbd4d1 | 10 s 에 "거부로 본다" 1회, 5 s 뒤 재시도 성공, `success=True` |
+| 서버 지연 N=35 s(#67) | main bdbd4d1 | 거부 2회, 주문 `ABORT`(`goto_rejected`), `success=False` |
+| 리셋 뒤 요청 대기(#72) | 22f9d88(#74+#72 로컬 merge) | barrier 거부 0건(수정 전 3건), `r002-0001`(긴급 `ord-0002`) 수락, `lap_success 1`, `refill_s 0.233569537` |
+| tmux 창 닫기(#73) | 2d352f5 대 main bdbd4d1 | `event_logger` 0.45 s 에 종료·`orders.jsonl`·`meta.json` 있음 대 30 s 안에 안 끝남·없음 |
+| 리셋 울타리(#78·#79) | 0bbd317 | `RESET_BEGIN` 있음: 구간 joint_command 0건 ×8. 없음: 16·16·15(같은 코드), 16·16·16(main 79b9d38) |
+
+종료 신호별 run 기록(main 7ac85b7, 기본 launch, `Deliver` 결과 뒤 신호):
+
+| 내린 방법 | 노드 | `orders.jsonl`·`meta.json` |
+| --- | --- | --- |
+| launch 에 SIGINT | 모두 정상 종료 | 있음 |
+| launch 에 SIGTERM | launch 만 죽고 노드 7개가 남음 | 없음 |
+| `docker stop`(PID 1 이 launch) | 10 s 뒤 SIGKILL, exit 137 | 없음 |
+| `docker kill -s INT` | 정상, exit 0 | 있음 |
+| tmux 창 닫기 | `event_logger` 만 남아 멈춤 | 없음(#73 이후 0.45 s 에 닫힘, 위 표) |
