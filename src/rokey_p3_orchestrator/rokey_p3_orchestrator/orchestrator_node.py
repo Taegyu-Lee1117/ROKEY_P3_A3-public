@@ -6,6 +6,8 @@
 - 인터락 사전 확인은 FSM 의 guard 다. 실행하는 쪽(fleet, arm)도 같은 조건을 본다(계약 5절, 이중).
 - epoch 는 이 노드만 발급한다(계약 4절). 이전 epoch 의 액션 결과는 버린다.
 - SUCCESS 는 내지 않는다. 주장은 DELIVERED 까지이고 판정은 event_logger 가 한다(계약 8절).
+- 액션 서버·서비스가 아직 안 보이면 거부가 아니라 unknown 이다(계약 5절). server_wait_s(wall) 까지
+  기다렸다 보내고, 넘으면 그때 거부로 넣는다.
 """
 
 import os
@@ -71,12 +73,53 @@ def read_yaml(path):
         return yaml.safe_load(handle)
 
 
+class ServerWait:
+    """아직 안 보이는 액션 서버·서비스로 갈 명령을 잡아 둔다. ROS 를 모른다.
+
+    discovery 는 부하가 있거나 PC 가 여러 대면 몇 초 늦는다. 그 사이의 명령을 거부로 세면
+    재시도 두 번이 금방 지나가 주문이 닫힌다. 이름(액션·서비스)마다 하나만 둔다. 같은 이름이 또 오면
+    새 것으로 바꾼다. 시간은 wall 이다(계약 4절: 서비스 응답·단절 판정은 수신 쪽 wall).
+    """
+
+    def __init__(self, limit_s):
+        self.limit_s = float(limit_s)
+        self._held = {}          # 이름 → (명령, epoch, 잡은 시각)
+
+    def names(self):
+        """기다리는 이름."""
+        return tuple(self._held)
+
+    def hold(self, name, command, epoch, now):
+        self._held[name] = (command, epoch, now)
+
+    def drop(self, name):
+        """기다리던 것을 버린다. 있었으면 True."""
+        return self._held.pop(name, None) is not None
+
+    def due(self, epoch, now, ready):
+        """(보낼 것, 거부할 것, 버릴 것). ready(이름) 가 True 면 보낸다. epoch 가 바뀐 것은 버린다."""
+        send, expired, stale = [], [], []
+        for name, (command, held_epoch, since) in list(self._held.items()):
+            if held_epoch != epoch:
+                stale.append(command)
+            elif ready(name):
+                send.append(command)
+            elif now - since >= self.limit_s:
+                expired.append(command)
+            else:
+                continue
+            del self._held[name]
+        return send, expired, stale
+
+
 class OrchestratorNode(Node):
     """orchestrator 노드. Deliver 서버 하나, 트립 FSM 하나."""
 
     def __init__(self, **kwargs):
         super().__init__('orchestrator', **kwargs)
         self.declare_parameter('robot_id', DEFAULT_ROBOT_ID)
+        # 액션 서버·서비스가 안 보일 때 거부로 보기 전에 기다리는 시간(wall).
+        self.declare_parameter('server_wait_s', 10.0)
         self.declare_parameter('order_pool_file', '')
         self.declare_parameter('dispenser_file', '')
         self.declare_parameter('load_zone', 'load')
@@ -102,6 +145,7 @@ class OrchestratorNode(Node):
         self._status = {}
         self._deliver_done = threading.Event()
         self._deliver_result = None
+        self._server_wait = ServerWait(float(self.get_parameter('server_wait_s').value))
 
         self._fsm = trip_fsm.TripFsm(
             config=trip_fsm.TripConfig(
@@ -180,6 +224,7 @@ class OrchestratorNode(Node):
 
     def _tick(self):
         with self._lock:
+            self._flush_waiting()
             for name in list(self._states):
                 self._push(name)
             now = self.get_clock().now().nanoseconds * 1e-9
@@ -309,8 +354,7 @@ class OrchestratorNode(Node):
     def _send_goal(self, command):
         client = self._action_clients[command.action]
         if not client.server_is_ready():
-            self.get_logger().error(f'{command.action} 서버가 없다. 거부로 본다.')
-            self._feed(command.action, trip_fsm.REJECTED, {}, self._epoch)
+            self._hold(command.action, command)
             return
         epoch = self._epoch
         goal = self._build_goal(command)
@@ -328,6 +372,7 @@ class OrchestratorNode(Node):
         return ScanTag.Goal(kind=TAG_KINDS[command.goal['kind']], zone_id=command.goal['zone_id'])
 
     def _cancel(self, command):
+        self._server_wait.drop(command.action)      # 서버를 기다리던 goal 은 보내지 않는다
         handle = self._goals.pop(command.action, None)
         if handle is not None:
             handle.cancel_goal_async()
@@ -339,12 +384,41 @@ class OrchestratorNode(Node):
         else:
             client, request = self._sim_reset, Reset.Request(epoch=command.request['epoch'])
         if not client.service_is_ready():
-            self.get_logger().error(f'{command.service} 서비스가 없다.')
-            outcome = trip_fsm.REJECTED if command.service == trip_fsm.DISPENSE else 'failed'
-            self._feed(command.service, outcome, {'message': 'no_server'}, epoch)
+            self._hold(command.service, command)
             return
         client.call_async(request).add_done_callback(
             partial(self._on_service, command.service, epoch))
+
+    # 서버 대기 ------------------------------------------------------------
+
+    def _hold(self, name, command):
+        """서버가 아직 안 보인다. 거부로 세지 않고 기다린다. FSM 의 액션 시한은 SendGoal 때 이미 걸렸다."""
+        self.get_logger().warning(
+            f'{name} 서버가 아직 안 보인다. 최대 {self._server_wait.limit_s:g} s 기다린다.')
+        self._server_wait.hold(name, command, self._epoch, time.monotonic())
+
+    def _server_ready(self, name):
+        if name in self._action_clients:
+            return self._action_clients[name].server_is_ready()
+        client = self._dispense if name == trip_fsm.DISPENSE else self._sim_reset
+        return client.service_is_ready()
+
+    def _flush_waiting(self):
+        """기다리던 명령 중 서버가 보인 것은 보내고, server_wait_s 를 넘은 것은 거부로 넣는다."""
+        send, expired, stale = self._server_wait.due(self._epoch, time.monotonic(), self._server_ready)
+        for command in stale:
+            self.get_logger().info(f'{command} 는 이전 epoch 의 명령이다. 서버를 기다리지 않고 버린다.')
+        self._run(send)
+        for command in expired:
+            if isinstance(command, trip_fsm.SendGoal):
+                self.get_logger().error(
+                    f'{command.action} 서버가 {self._server_wait.limit_s:g} s 안에 안 보였다. 거부로 본다.')
+                self._feed(command.action, trip_fsm.REJECTED, {}, self._epoch)
+            else:
+                self.get_logger().error(
+                    f'{command.service} 서비스가 {self._server_wait.limit_s:g} s 안에 안 보였다.')
+                outcome = trip_fsm.REJECTED if command.service == trip_fsm.DISPENSE else 'failed'
+                self._feed(command.service, outcome, {'message': 'no_server'}, self._epoch)
 
     # 액션·서비스 응답 ------------------------------------------------------
 
