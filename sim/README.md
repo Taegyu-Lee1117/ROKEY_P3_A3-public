@@ -336,10 +336,10 @@ simulation 레인(세준)의 몫이다. 여기서는 구현하지 않고 후보�
 공통 규칙:
 - 타입은 전부 `std_msgs/String`, `data` 에 JSON 객체 하나. 모든 메시지에 `"v": 1`(스키마 버전). 정의에 없는 필드가 있으면 형식 오류다.
 - `stamp` 는 sim time(`{"sec": int, "nanosec": int}`, `builtin_interfaces/Time` 과 같은 뜻). 어댑터가 `header.stamp` 로 옮긴다.
-- `epoch` 는 uint32. Isaac 은 마지막으로 받은 `reset_request` 의 epoch 를 이후 `belt`·`events` 에 싣는다. 기동 직후 첫 리셋 전에는 0.
+- `epoch` 는 uint32. Isaac 은 마지막으로 받은 `reset_request` 의 epoch 를 이후 `belt`·`events` 에 싣는다. 기동 직후 첫 리셋 전에는 **1**(계약 4절: epoch 는 1 부터. 0 이면 event_logger 가 stale 로 적는다).
 - 형식 오류인 요청은 Isaac 이 응답하지 않고 로그만 남긴다(어댑터의 서비스 시한으로 실패 처리).
 - Isaac 은 `RESET_BEGIN`·`RESET_DONE` 을 내지 않는다(오케스트레이터 소관). `/isaac/events` 에는 `DISPENSED`, `POUCH_AT_END` 만 낸다(`Event.msg` 상수 철자, `robot_id` 는 `dispenser`).
-- `reset_response` 는 타임라인을 멈추지 않고(`/clock` 은 되감기지 않는다) 봉투 삭제·벨트 정지·그리퍼 열기·M0609 홈·캐니스터 복원이 **끝난 뒤에만** `ok: true` 로 낸다. `epoch` 는 요청 값을 그대로 돌려준다.
+- `reset_response` 는 타임라인을 멈추지 않고(`/clock` 은 되감기지 않는다) 계약 6절 2 범위를 **끝낸 뒤에만** `ok: true` 로 낸다: 벨트 정지, 봉투 주차(삭제하지 않는다), UR5 흡착 끄고 시작 관절로, M0609 그리퍼 열기·홈과 레일 원점(이 스테이지에서 레일은 M0609 의 일부, `set_joint_positions` 로 위치와 목표를 같이), 캐니스터를 선반 칸으로, 보충 데모 사이클 처음으로. `epoch` 는 요청 값을 그대로 돌려준다.
 
 | 토픽 | 방향 | QoS | 필드 | 대응 계약 |
 | --- | --- | --- | --- | --- |
@@ -382,7 +382,8 @@ simulation 레인(세준)의 몫이다. 여기서는 구현하지 않고 후보�
 {"detail":"","epoch":3,"name":"POUCH_AT_END","order_id":"ord-0001","request_id":"r002-0001","robot_id":"dispenser","stamp":{"nanosec":450000000,"sec":123},"v":1}
 ```
 
-배출 판정 순서(Isaac): 준비 안 됨(기동 중·리셋 처리 중) → `not_ready`, `order_id` 가 `ord-` 숫자 4자리가 아니거나 `--order-pool` 에 없음 → `unknown_order`, 벨트에 봉투가 있음 → `belt_occupied`, 아니면 수락. 수락하면 봉투를 벨트 시작에 스폰하고 벨트를 돌리고 `DISPENSED` 를 낸다.
+배출 판정 순서(Isaac): 준비 안 됨(기동 중·리셋 처리 중) → `not_ready`, `order_id` 가 `ord-` 숫자 4자리가 아니거나 `--order-pool` 에 없음 → `unknown_order`, 벨트에 봉투가 있음 → `belt_occupied`, 미리 만든 봉투가 전부 나가 있음(벨트·상판) → `pool_exhausted`, 아니면 수락.
+**`pool_exhausted` 는 계약 2.1 의 세 값(`belt_occupied`·`unknown_order`·`not_ready`)에 없는 스테이지 전용 값이다.** 멈추는 대신 거부하려고 넣었다(9/17 작전 세션 요청). 어댑터·오케스트레이터가 이 값을 어떻게 다룰지는 정하지 않았다. 수락하면 봉투를 벨트 시작에 스폰하고 벨트를 돌리고 `DISPENSED` 를 낸다.
 배출·리셋 응답 시한(계약 7절: `Dispense` 2 s, `Reset` 30 s wall)은 어댑터가 잰다.
 이 표를 바꾸면 `"v"` 를 올리고 어댑터와 같은 PR 흐름으로 맞춘다.
 
@@ -672,10 +673,11 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 - `--mode selfdemo`(기본): ROS 없이 배출 → 벨트 → 끝 정지 → `--pick-delay-s` 뒤 봉투 제거 → 다음 배출(`--loop`, 0 = 무한).
   `--robot-usd`·`--urdf`·`--robot-description` 이 있으면 **보충 반복**도 같이 돈다(`--refill-loop`, 0 = 무한): 레일로 선반 앞 이동 → 집을 칸 약통 위 → 내려가 잡기 → 들기 → 레일로 투입구 앞 이동 → 투입구 위 → 넣기 → 놓기 → 올라오기 → 레일 원점 → 약통을 칸에 되돌림. 바퀴마다 투입구 A·B 번갈아.
   선반에는 앞쪽 지점(`--pull-margin`)을 거쳐 y 방향으로만 드나들고, 약통이 선반 밖일 때만 레일이 움직인다. 각 단계는 계획한 움직임 뒤 오차가 허용치 안이 되거나, `--phase-timeout-s` 에 계획 시간을 더한 만큼이 지나야 끝난다. 허용치는 레일 `--rail-tolerance`(0.01 m), 잡기·넣기 `--tcp-tolerance`(0.01 m), 지나가는 자세(위·들기·빼기·물러나기) `--via-tolerance`(0.03 m). 레일 목표는 관절 한계 0.02 m 안쪽으로 잡는다.
-  `--mode ros --ros-refill-selfdemo` 면 ros 모드에서도 이 보충 반복을 스스로 돌린다(그동안 `/m0609/*` 명령은 무시). 어댑터 연결 시험에서 보충을 같은 화면에 보이려는 옵션이다.
+  `--mode ros --ros-refill-selfdemo` 면 ros 모드에서도 이 보충 반복을 스스로 돌린다(그동안 `/m0609/*` 명령은 무시). 어댑터 연결 시험에서 보충을 같은 화면에 보이려는 옵션이다. 리셋이 오면 사이클도 처음으로.
+  `--mode ros --ros-pick-stand-in-s N` 이면 `POUCH_AT_END` 뒤 N sim s 에 봉투를 주차로 돌리고 벨트를 비운다(`ros pick_stand_in …`). 스텁 팔은 봉투를 실제로 집지 않으므로 이게 없으면 같은 epoch 의 두 번째 배출이 `belt_occupied` 로 거부된다. 기본은 꺼짐(진짜 UR5 가 집을 때).
   기본은 닫을 때의 상대 자세로 약통을 매 스텝 그리퍼 링크에 텔레포트한다(attach, prim 편집 없음). `--physics-grasp` 면 마찰로만 잡는다.
   줄: `rail drive joint=… stiffness=…`, `refill cycle=… phase=… kind=rail|tcp|hold target=…`, `refill reached|TIMEOUT … error_m=… extra_s=… rail=… canister=…`, `refill cycle=… canister_in_inlet=… sim_s=… next=…`, `refill respawn …`, `refill respawn_settled …`.
-  봉투는 기동 때 `--pouch-pool`(4) 개를 바닥 주차 줄(`--parking-origin`)에 만들고 스폰·제거·리셋 모두 텔레포트한다(`pouch_pool …`, `spawn … pool_slot=…`, `pouch_parked …`).
+  봉투는 기동 때 `--pouch-pool`(8) 개를 바닥 주차 줄(`--parking-origin`)에 만들고 스폰·제거·리셋 모두 텔레포트한다(`pouch_pool …`, `spawn … pool_slot=…`, `pouch_parked …`).
 - `--mode ros`: 위 [JSON 인터페이스](#isaac--ros-어댑터-인터페이스-json-v1) 6개 토픽. `--robot-usd` 가 있으면 0.5단계와 같은 `/m0609/joint_states`·`/m0609/arm/joint_command`·`/m0609/gripper/command`·`/m0609/gripper/holding`(이 스테이지에서는 항상 false) 과 레일 토픽 `/m0609/rail/joint_states`(S, `rail_x`·`rail_y`)·`/m0609/rail/joint_command`(R, position) 를 연다.
   **레일 토픽은 제안이고 계약 밖이다.** 계약 반영은 재범 결정으로 올라가 있다(작전 추천: 오케스트레이터는 보지 않고 팔 레인의 `m0609_arm` 이 구동).
 

@@ -128,6 +128,28 @@ class BeltTests(unittest.TestCase):
         self.assertEqual([belt.DISPENSED], model.accept("r001-0001", "ord-0001", 0.0))
         self.assertEqual(belt.BELT_OCCUPIED, model.decide_dispense("ord-0002", ready=True, known_order=True))
 
+    def test_pool_exhausted_comes_after_contract_rejections(self):
+        model = self.model()
+        self.assertEqual(belt.POOL_EXHAUSTED, model.decide_dispense("ord-0001", True, True, pouch_available=False))
+        self.assertEqual(belt.UNKNOWN_ORDER, model.decide_dispense("x", True, False, pouch_available=False))
+        self.assertNotIn(belt.POOL_EXHAUSTED, belt.DISPENSE_REJECTIONS)  # stage-only value, not contract 2.1
+
+    def test_first_epoch_is_one(self):
+        self.assertEqual(1, belt.FIRST_EPOCH)
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        self.assertIn('"epoch": beltlib.FIRST_EPOCH', source)
+        self.assertNotIn("is exhausted; raise --pouch-pool", source)
+
+    def test_stage_stand_in_and_reset_scope(self):
+        args = STAGE.parse_args(["--mode", "ros", "--ros-pick-stand-in-s", "2"])
+        self.assertEqual(2.0, args.ros_pick_stand_in_s)
+        self.assertEqual(0.0, STAGE.parse_args([]).ros_pick_stand_in_s)
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        reset_body = source[source.index("def do_reset"):source.index("def handle_ros")]
+        for needle in ("set_joint_positions(arm[\"home_positions\"])", "cell.robot.set_joint_positions",
+                       "obj.set_world_pose", "park(index)", "set_belt(0.0)"):
+            self.assertIn(needle, reset_body)
+
     def test_travel_stop_settle_then_at_end_once(self):
         model = self.model()
         model.accept("r001-0001", "ord-0001", 0.0)

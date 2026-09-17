@@ -10,6 +10,10 @@ BELT_OCCUPIED = "belt_occupied"
 UNKNOWN_ORDER = "unknown_order"
 NOT_READY = "not_ready"
 DISPENSE_REJECTIONS = (BELT_OCCUPIED, UNKNOWN_ORDER, NOT_READY)
+# Stage-only rejection when every pre-built pouch is out (on the belt or on the deck). Not one of the contract's three
+# messages; requested by the operations session on 9/17 so the stage refuses instead of stopping.
+POOL_EXHAUSTED = "pool_exhausted"
+FIRST_EPOCH = 1  # contract 4: epochs start at 1; 0 reaches /events as stale
 
 DISPENSED = "DISPENSED"
 POUCH_AT_END = "POUCH_AT_END"
@@ -52,14 +56,16 @@ class BeltModel:
         self.slow_since = None
         self.timeout_reported = False
 
-    def decide_dispense(self, order_id, ready, known_order):
-        """Contract message for a Dispense call: '' when accepted, else one of DISPENSE_REJECTIONS."""
+    def decide_dispense(self, order_id, ready, known_order, pouch_available=True):
+        """Message for a Dispense call: '' when accepted, else one of DISPENSE_REJECTIONS or POOL_EXHAUSTED."""
         if not ready:
             return NOT_READY
         if not known_order:
             return UNKNOWN_ORDER
         if self.occupied:
             return BELT_OCCUPIED
+        if not pouch_available:
+            return POOL_EXHAUSTED
         return ""
 
     def accept(self, request_id, order_id, now_s):

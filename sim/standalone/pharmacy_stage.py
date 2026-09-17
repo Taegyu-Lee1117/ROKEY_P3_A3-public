@@ -165,6 +165,10 @@ def build_parser():
                         help="suction face in the tool0 frame, m")
     parser.add_argument("--suck-distance", type=common.positive_float, default=0.04,
                         help="suction takes the pouch when its centre is within this of the TCP, m")
+    parser.add_argument("--ros-pick-stand-in-s", type=common.non_negative_float, default=0.0,
+                        help="ros mode: sim seconds after POUCH_AT_END to park the pouch and free the belt, standing in"
+                             " "
+                             "for an arm that does not really pick; 0 = off (a real UR5 picks)")
     parser.add_argument("--reset-fail", action="store_true", help="answer every reset with ok=false")
     parser.add_argument("--reset-delay-s", type=common.non_negative_float, default=0.0,
                         help="wall seconds to wait before answering a reset")
@@ -385,16 +389,20 @@ def run(args):
                     f"damping={float(prop['damping']):.4g} max_force={float(prop['maxEffort']):.4g} "
                     f"max_velocity={float(prop['maxVelocity']):.4g} lower={float(prop['lower']):.3f} "
                     f"upper={float(prop['upper']):.3f} requested={tuple(args.rail_drive)}")
-            log(f"arm ready rail_dofs={list(arm['rail'])} mode={args.mode}")
+            arm["home_positions"] = robot.get_joint_positions().copy()
+            log(f"arm ready rail_dofs={list(arm['rail'])} mode={args.mode} "
+                f"home={common.format_values(arm['home_positions'])}")
         if cell is not None:
             with common.step(log, "ur5_ready"):
                 cell.ready(refill.log_dofs)
+                cell.home_positions = cell.robot.get_joint_positions().copy()
 
         model = beltlib.BeltModel(args.belt_length, args.belt_width, args.end_zone, args.settle_speed,
                                   args.settle_time_s)
         pool_ids = known_order_ids(args)
         injection = resetlib.ResetInjection(args.reset_fail, args.reset_delay_s)
-        state = {"epoch": 0, "spawned": 0, "pouch": None, "pouch_path": None, "pouch_index": None, "at_end_since": None,
+        state = {"epoch": beltlib.FIRST_EPOCH, "spawned": 0, "pouch": None, "pouch_path": None, "pouch_index": None,
+                 "at_end_since": None,
                  "carried": [], "ur5": {"seq": None, "slot": 0},
                  "reset_due": None, "reset_epoch": None, "demo_orders": None, "demo_count": 0}
 
@@ -440,9 +448,7 @@ def run(args):
             up = args.pouch_size[2] / 2.0 + args.spawn_drop
             position = pouch.belt_to_world(args.belt_start, args.belt_yaw, along, lateral, up)
             world_yaw = args.belt_yaw + yaw
-            slot = pool.acquire(order_id)
-            if slot is None:
-                raise RuntimeError(f"pouch pool of {args.pouch_pool} is exhausted; raise --pouch-pool")
+            slot = pool.acquire(order_id)  # dispense() checked pool.free first
             obj = pool_objects[slot]
             path = f"{POUCH_ROOT}/Pouch_{slot:02d}"
             # Order id lives in this log and in state, not in USD customData: no USD edits on physics prims mid-run.
@@ -459,9 +465,11 @@ def run(args):
 
         def dispense(request_id, order_id):
             ready = state["reset_due"] is None
-            message = model.decide_dispense(order_id, ready, is_known(order_id, pool_ids))
+            message = model.decide_dispense(order_id, ready, is_known(order_id, pool_ids), bool(pool.free))
             accepted = message == ""
-            log(f"dispense request_id={request_id} order_id={order_id} accepted={accepted} message={message}")
+            log(f"dispense request_id={request_id} order_id={order_id} accepted={accepted} message={message}"
+                + (f" pool={args.pouch_pool} in_use={sorted(pool.in_use)}"
+                   if message == beltlib.POOL_EXHAUSTED else ""))
             if accepted:
                 model.accept(request_id, order_id, sim_now())
                 spawn_pouch(order_id)
@@ -506,15 +514,34 @@ def run(args):
             log(f"reset begin epoch={epoch} steps={list(resetlib.STEPS)}")
             set_belt(0.0)
             remove_pouch("reset")
-            if cell is not None:
+            if cell is not None:  # UR5: suction off, back to its start joints
                 cell.suck(False, None)
                 state["carried"] = []
                 state["ur5"] = {"seq": None, "slot": 0}
+                if getattr(cell, "home_positions", None) is not None:
+                    cell.robot.set_joint_positions(cell.home_positions)
             for index in range(args.pouch_pool):  # teleport, never delete (PouchPool)
                 park(index)
             pool.release_all()
             model.reset()
-            # open_grippers, m0609_home: no robot in this stage yet. restore_canisters: the props are static.
+            if arm is not None and arm.get("home_positions") is not None:
+                # Contract 6 step 2: gripper open, M0609 home; on this stage the rail is part of the M0609 and goes to
+                # its zero. set_joint_positions writes positions and drive targets together (no prim edits).
+                arm["articulation"].set_joint_positions(arm["home_positions"])
+                if arm.get("demo"):
+                    demo = arm["demo"]
+                    if demo["attach"] is not None:
+                        demo["attach"]["local"] = None
+                    demo.update(seq=None, closed=False, rail_hold=None, cycle_letter="a", respawn_check=None)
+            if canisters:  # canisters moved by refills go back to their cells
+                for cell_key, (_path, obj) in canisters.items():
+                    x, y, z = layout["cells"][cell_key]
+                    obj.set_world_pose(position=np.array((x, y, z + args.room_canister_size[2] / 2.0)),
+                                       orientation=np.array([1.0, 0.0, 0.0, 0.0]))
+                    obj.set_linear_velocity(np.zeros(3))
+                    obj.set_angular_velocity(np.zeros(3))
+            log(f"reset scope belt=stopped pouches=parked ur5={'home' if cell is not None else '-'} "
+                f"m0609_rail={'home+zero' if arm is not None else '-'} canisters={len(canisters or {})}")
             state["epoch"] = epoch
             state["spawned"] = 0
             ok, message = injection.outcome()
@@ -887,6 +914,14 @@ def run(args):
             if ros is not None:
                 ros.spin_once()
                 handle_ros()
+                if args.ros_pick_stand_in_s > 0 and model.at_end and state["pouch"] is not None:
+                    if state["at_end_since"] is None:
+                        state["at_end_since"] = sim_now()
+                    elif sim_now() - state["at_end_since"] >= args.ros_pick_stand_in_s:
+                        log(f"ros pick_stand_in order_id={model.order_id} after_s={args.ros_pick_stand_in_s} "
+                            f"sim_time={sim_now():.3f}")
+                        remove_pouch("ros_pick_stand_in")
+                        model.reset()
                 if ur5_ros is not None and cell is not None:
                     cell.follow()
                     ur5_ros.spin_once()
