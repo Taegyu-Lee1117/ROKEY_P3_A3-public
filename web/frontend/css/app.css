@@ -67,7 +67,7 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
 .topbar {
   flex: none;
   display: flex; align-items: center; gap: 22px;
-  height: 52px; padding: 0 16px;
+  height: 62px; padding: 0 16px;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
 }
@@ -80,9 +80,9 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
 
 .stat { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .stat-label { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-faint); }
-.stat-value { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; white-space: nowrap; }
+.stat-value { display: flex; align-items: center; gap: 6px; font-size: 19px; font-weight: 600; white-space: nowrap; }
 
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--stale); flex: none; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--stale); flex: none; }
 .dot.ok { background: var(--ok); }
 .dot.warn { background: var(--warn); }
 .dot.error { background: var(--error); animation: pulse 1.1s ease-in-out infinite; }
@@ -159,6 +159,11 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
 }
 .flag-paused { color: var(--warn); border-color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
 .flag-refill { color: var(--info); border-color: color-mix(in srgb, var(--info) 55%, transparent); background: color-mix(in srgb, var(--info) 12%, transparent); }
+/* 보충 장면의 핵심 표시라 3 m 층으로 올린다. 다른 flag 는 걸어가서 보는 층. */
+.disp-flags .flag-paused,
+.disp-flags .flag-refill,
+.panel-dispenser .head-meta .flag-paused,
+.panel-dispenser .head-meta .flag-refill { font-size: 15px; padding: 3px 10px; }
 .flag-empty  { color: var(--error); border-color: color-mix(in srgb, var(--error) 55%, transparent); }
 .flag-stale  { color: var(--stale); border-color: var(--line); border-style: dashed; }
 .flag-reset  { color: var(--mode-3); border-color: var(--mode-3); background: color-mix(in srgb, var(--mode-3) 16%, transparent); }
@@ -184,12 +189,15 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
   font-size: 11px; font-weight: 700; letter-spacing: .04em;
   padding: 2px 8px; border-radius: 999px; border: 1px solid; white-space: nowrap;
 }
-.mode-badge.mode-big { font-size: 14px; padding: 6px 14px; border-radius: 8px; }
+.mode-badge.mode-big { font-size: 22px; padding: 8px 18px; border-radius: 10px; }
 .mode-0 { color: var(--mode-0); border-color: color-mix(in srgb, var(--mode-0) 50%, transparent); background: color-mix(in srgb, var(--mode-0) 13%, transparent); }
 .mode-1 { color: #fff; border-color: var(--mode-1); background: var(--mode-1); }
 .mode-2 { color: var(--mode-2); border-color: color-mix(in srgb, var(--mode-2) 50%, transparent); background: color-mix(in srgb, var(--mode-2) 13%, transparent); }
 .mode-3 { color: var(--mode-3); border-color: color-mix(in srgb, var(--mode-3) 50%, transparent); background: color-mix(in srgb, var(--mode-3) 13%, transparent); }
-.mode-null { color: var(--stale); border-color: var(--line); border-style: dashed; background: transparent; }
+.mode-null { color: var(--fg-dim); border-color: var(--line); border-style: dashed; background: transparent; }
+/* 모드를 못 얻은 것은 알려야 하지만, 없는 값이 있는 값보다 크게 외치면 안 된다.
+   긴급·1인·묶음은 3 m 층(22px), '모드 불명'은 그보다 작게 둔다. */
+.mode-badge.mode-big.mode-null { font-size: 15px; padding: 6px 12px; }
 
 /* ---------- 현재 트립 ---------- */
 
@@ -344,18 +352,18 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--urgent) 22%, transparent);
 }
 .alarm.is-urgent .alarm-kind { color: #fff; background: var(--urgent); border-color: var(--urgent); }
-.alarm-stamp { font-family: var(--mono); font-size: 12px; color: var(--fg-faint); padding-top: 2px; }
+.alarm-stamp { font-family: var(--mono); font-size: 13px; color: var(--fg-faint); padding-top: 4px; }
 .alarm-main { min-width: 0; }
 .alarm-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .alarm-kind {
-  font-family: var(--mono); font-size: 11px; font-weight: 700;
-  padding: 1px 6px; border-radius: 3px; border: 1px solid var(--line); color: var(--fg-dim);
+  font-family: var(--mono); font-size: 15px; font-weight: 700;
+  padding: 2px 8px; border-radius: 3px; border: 1px solid var(--line); color: var(--fg-dim);
 }
 .alarm-error .alarm-kind { color: #ffb3ae; border-color: color-mix(in srgb, var(--error) 55%, transparent); }
 .alarm-warn .alarm-kind { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
 .alarm-info .alarm-kind { color: var(--info); border-color: color-mix(in srgb, var(--info) 55%, transparent); }
 .alarm-ref { font-family: var(--mono); font-size: 11px; color: var(--fg-faint); }
-.alarm-msg { font-size: 13px; margin-top: 2px; word-break: break-word; }
+.alarm-msg { font-size: 17px; margin-top: 3px; word-break: break-word; line-height: 1.35; }
 
 /* ---------- 탭 / 타임라인 / 로그 ---------- */
 
@@ -470,9 +478,10 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
 
 /* ---------- 단계 표시 (phase_label 원문) ---------- */
 
-.phase-now { margin-left: auto; text-align: right; padding-right: 14px; }
-.phase-now-label { display: block; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-faint); }
-.phase-now-value { display: block; font-size: 17px; font-weight: 700; color: var(--info); white-space: nowrap; }
+.phase-now { margin-left: 26px; text-align: left; }
+.phase-now-label { display: block; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--fg-faint); }
+/* 3 m 에서 설명 없이 읽혀야 하는 글자. 트립 카드 아래가 비어 있어 자리 비용이 없다. */
+.phase-now-value { display: block; font-size: 36px; font-weight: 700; color: var(--info); white-space: nowrap; line-height: 1.15; }
 .trip.is-urgent .phase-now-value { color: #ffb3ae; }
 
 /* 1차 시연 구간은 조제실이다. 병동 단계는 자리만 두고 흐리게. */

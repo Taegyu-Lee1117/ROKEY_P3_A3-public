@@ -15,6 +15,8 @@ import pytest
 
 rclpy = pytest.importorskip('rclpy')
 
+from l2_discovery import ReadyWatch, wait_for_discovery  # noqa: E402  (rclpy 가 있을 때만)
+
 # 계약 2.6절 1인 배송 SUCCESS 한 바퀴. ARRIVING 은 긴급만이라 여기 없다.
 CONTRACT_ORDER = [
     'REQUEST_ACCEPTED', 'AMR_DOCKED_LOAD', 'DISPENSED', 'POUCH_AT_END',
@@ -81,12 +83,17 @@ def run_one_lap(tmp_path):
             executor.add_node(node)
         thread = threading.Thread(target=executor.spin, daemon=True)
         thread.start()
+        discovery_s = wait_for_discovery(nodes)   # 발견 실패는 트립 시한(90 s) 전에 원인을 밝히고 실패한다
 
         generator = nodes['generator']
+        watch = ReadyWatch(generator, observer=nodes['logger'])
         deadline = time.monotonic() + LAP_TIMEOUT_S
         while time.monotonic() < deadline and generator.last_result is None:
+            watch.sample_from_test_thread()
             time.sleep(0.05)
         result = generator.last_result
+        diagnosis = watch.report(discovery_s) if result is None else ''
+        watch.stop()
         time.sleep(1.5)                 # 평가 관측(1 Hz)이 한 번 더 올 시간
         nodes['logger'].close()
         executor.shutdown()
@@ -97,7 +104,7 @@ def run_one_lap(tmp_path):
                 node.destroy_node()
         rclpy.try_shutdown()
 
-    assert result is not None, f'{LAP_TIMEOUT_S} s 안에 Deliver 결과가 오지 않았다'
+    assert result is not None, f'{LAP_TIMEOUT_S} s 안에 Deliver 결과가 오지 않았다\n{diagnosis}'
     runs = sorted(log_dir.iterdir())
     assert len(runs) == 1, f'run 디렉토리가 하나여야 한다. {runs}'
     return {'result': result, 'run': runs[0]}

@@ -20,6 +20,7 @@ from rclpy.node import Node
 from rclpy.parameter import Parameter
 
 from fake_isaac import FakeIsaac
+from l2_discovery import wait_for_discovery
 from rokey_p3_bringup.isaac_adapter import IsaacAdapter
 from rokey_p3_bringup.stubs.stub_arm import StubArm
 from rokey_p3_bringup.stubs.stub_detector import StubDetector
@@ -106,7 +107,8 @@ def pharmacy_loop(tmp_path, use_adapter, pool_text=POOL, max_requests=1, pick_no
             nodes['adapter'] = IsaacAdapter(parameter_overrides=overrides({'pick_notice': pick_notice}))
             nodes['isaac'] = FakeIsaac(str(pool_path), belt_travel_s=0.3)
         nodes['fleet'] = StubFleet(parameter_overrides=overrides({'travel_s': 0.3}))
-        nodes['arm'] = StubArm(parameter_overrides=overrides({**pool, 'motion_s': 0.1, 'home_s': 0.1}))
+        # home_s 0.5: ARM_HOME 이 LOAD_DONE 뒤에 온다(계약 2.6절). 0.1 s 면 부하에서 도착 순서가 뒤집혔다(9/17).
+        nodes['arm'] = StubArm(parameter_overrides=overrides({**pool, 'motion_s': 0.1, 'home_s': 0.5}))
         nodes['detector'] = StubDetector(parameter_overrides=overrides(pool))
         nodes['orchestrator'] = OrchestratorNode(parameter_overrides=overrides({**pool, 'pharmacy_only': True}))
         nodes['logger'] = EventLoggerNode(parameter_overrides=overrides({'log_dir': str(log_dir)}))
@@ -117,6 +119,7 @@ def pharmacy_loop(tmp_path, use_adapter, pool_text=POOL, max_requests=1, pick_no
             executor.add_node(node)
         thread = threading.Thread(target=executor.spin, daemon=True)
         thread.start()
+        wait_for_discovery(nodes)
         yield nodes, log_dir
     finally:
         if 'logger' in nodes:

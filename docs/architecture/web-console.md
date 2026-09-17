@@ -6,7 +6,7 @@
 - 출처 표시:
   - "#112" 는 기록 세션이 PR #112 의 `web/frontend/README.md`·`js/api.js` 에서 읽은 것이다.
   - 그 밖은 작전 세션 전달이고 기록 세션은 확인하지 않았다.
-  - `web/API.md` 가 들어오면 그것을 기준으로 이 문서를 맞춘다.
+  - `web/api.md` 가 들어오면 그것을 기준으로 이 문서를 맞춘다.
 
 ## 목적
 
@@ -21,9 +21,9 @@
 
 | 경로 | 무엇 | 주인 |
 | --- | --- | --- |
-| `web/frontend/` | 빌드 단계가 없는 정적 페이지. 데이터는 `web/API.md` 의 API 만 쓰고 ROS 를 모른다(#112) | 프론트 세션 |
+| `web/frontend/` | 빌드 단계가 없는 정적 페이지. 데이터는 `web/api.md` 의 API 만 쓰고 ROS 를 모른다(#112) | 프론트 세션 |
 | `web/backend/` | 게이트웨이. rclpy 구독 + FastAPI(HTTP·WebSocket). 받은 메시지는 `rokey_p3_orchestrator` 의 `status_view.StatusModel` 을 재사용해 모은다 | 백엔드 세션 |
-| `web/API.md` | 프론트와 백엔드 사이의 계약(HTTP·WS 모양, 거부 코드) | 백엔드 세션 |
+| `web/api.md` | 프론트와 백엔드 사이의 계약(HTTP·WS 모양, 거부 코드) | 백엔드 세션 |
 | `web/README.md` | 실행 방법 | 백엔드 세션 |
 | `web/COLCON_IGNORE` | colcon 이 `web/` 을 빌드 대상으로 훑지 않게 한다(#112) | 프론트·백엔드 |
 
@@ -36,7 +36,7 @@
 | --- | --- |
 | WebSocket 주기 | 변화가 없어도 1 s 에 한 번 `snapshot` 을 push 한다(keepalive, #112) |
 | 연결 끊김 판정 | 마지막 WS 프레임 뒤 3 s(`PUSH_GRACE_S`). 신호가 낡았는지(`age_wall_s`·`stale`, 토픽 1.0 s·`/clock` 2.0 s)와는 다른 판정이다(#112) |
-| 거부 코드 | 명령 거부는 코드 7종으로 돌려준다. 목록은 `web/API.md`(아직 저장소에 없음) |
+| 거부 코드 | 명령 거부는 코드 7종으로 돌려준다. 목록은 `web/api.md`(아직 저장소에 없음) |
 | `--mock-fault` | 개발 전용 고장 흉내. `--mock` 없이 주면 기동을 거부한다(#112) |
 | 배송 모드 출처 | `REQUEST_ACCEPTED` 이벤트의 `detail` compact JSON(#104). `detail` 이 비면 모드는 `null` 이고 화면은 "모드 불명" 으로 뜬다. 오류가 아니라 정상 경로다(#112) |
 | 트립 상태 | `status_view` 처럼 최근 이벤트로 **추정**한다. orchestrator FSM 상태를 읽지 않는다 |

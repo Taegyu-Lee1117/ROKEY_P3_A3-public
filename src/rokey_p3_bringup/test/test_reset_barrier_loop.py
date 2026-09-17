@@ -42,6 +42,7 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 
+from l2_discovery import wait_for_discovery
 from rokey_p3_bringup.stubs.stub_arm import StubArm
 from rokey_p3_bringup.stubs.stub_detector import StubDetector
 from rokey_p3_bringup.stubs.stub_fleet import StubFleet
@@ -216,6 +217,7 @@ def barrier_loop(tmp_path, orchestrator=None, sim=None, fleet=None, arm=None, ge
             executor.add_node(node)
         thread = threading.Thread(target=executor.spin, daemon=True)
         thread.start()
+        wait_for_discovery(nodes)
         yield nodes, marks, log_dir
     finally:
         if 'logger' in nodes:

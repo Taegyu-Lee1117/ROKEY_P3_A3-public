@@ -18,7 +18,7 @@
 | 코드 | sim `ed91f0b`(실행 때 #100 브랜치 HEAD), ROS `9eaf573`(#108) |
 | 작성자 | `/clock` 은 Isaac 하나. `/pharmacy/dispense`·`/sim/reset` 서버는 `isaac_adapter` 하나. stub_sim 은 서버 없음 |
 | 결과 | epoch 1-13. 리셋 11회. 집계 `lap_success` 10/11(실패 1 은 아래 주의 1 의 개입). 닫힌 run 12개 모두 파일 다섯 개 |
-| 수치(sim s) | `REQUEST_ACCEPTED`→`DOCKED` 8.92-9.82, `DISPENSED`→`POUCH_AT_END` 5.83-6.20. RTF 0.98 |
+| 수치(sim s) | `REQUEST_ACCEPTED`→`DOCKED` 8.92-9.82, `DISPENSED`→`POUCH_AT_END` 5.83-6.20(벨트가 실측 0.24 m/s 로 돈 값. 설계 0.15 m/s 면 9.0-9.7, [일정](../planning/schedule.md)의 "9/17 저녁 현재" 벨트 속도 관측). RTF 0.98 |
 
 ## 규칙
 
@@ -174,7 +174,21 @@ tmux new -s m2-loop -d; tmux send-keys -t m2-loop "\$HOME/markle_tmp/loop_D.sh 2
    - run ID 는 UTC 시각으로 시작하므로 이름순이 시작 순서다.
 2. **창 모드 Isaac 은 같은 PC 에서 다른 Isaac GUI 가 뜰 때 꺼진 적이 있다(원인 미확인). headless 는 꺼지지 않았다**(마클2, 작전 전달).
    - `master02` 는 다른 사용자와 같이 쓴다([장비 목록](../setup/host-inventory.md#master02-공유-사용-관측-917)).
-3. **터미널 Ctrl-C 로 launch 를 내리면 노드마다 `process has died … exit code -2` ERROR 줄이 나온다.** 이중 SIGINT 의 정상 표기다(정비 관측, 9/17).
-   - Ctrl-C 는 launch 와 노드가 모두 든 프로세스 그룹에 SIGINT 를 보낸다. 그러면 노드는 터미널에서 한 번, launch 에서 한 번 받는다. `tmux send-keys C-c` 도 터미널 Ctrl-C 와 같다.
-   - launch 프로세스 하나에만 SIGINT 를 주면(예: launch 가 PID 1 인 컨테이너에 `docker kill -s INT`) 한 번만 받고 전부 깨끗이 끝난다.
-4. 이 구성에서 M0609 보충은 오케스트레이터와 연동되지 않는다. 오케스트레이터 보충은 [보충 장면 runbook](master02-m0609-refill-stage.md)의 고정 받침 구성이다.
+3. **터미널 Ctrl-C 로 launch 를 내리면 노드마다 `process has died … exit code -2` ERROR 줄이 나온다.** 이중 SIGINT 의 정상 표기다.
+   - Ctrl-C 는 launch 와 노드가 모두 든 전경 프로세스 그룹에 SIGINT 를 보낸다. 노드는 직접 한 번, launch 가 넘기는 것으로 한 번 받는다.
+   - `tmux send-keys C-c` 도 그 창의 전경 프로세스 그룹 전체에 SIGINT 를 보낸다. 터미널 Ctrl-C 와 같다.
+   - launch 하나에만 한 번 보내면(launch 가 PID 1 인 컨테이너에 `docker kill -s INT`) 노드 8개 모두 `process has finished cleanly` 로 끝난다.
+   - 출처: 정비 관측(9/17, docker). 그룹에 보낸 `kill -INT %1` 은 -2 줄이 나왔고, `docker kill -s INT` 한 번은 cleanly 였다.
+4. **순서는 Isaac 스테이지를 먼저 띄워 준비 줄을 확인한 뒤 `stub_loop`(orchestrator·order_generator)를 띄우기를 권한다.** 기동 확인이 쉽기 때문이다.
+   - Isaac 스테이지가 늦게 떠도 트립은 끊기지 않는다. 적재 위치에서 기다렸다가 이어진다.
+     - 출처: 정비 재현(9/17, docker, `main` `98e0ec8`, `stub_loop use_isaac_adapter:=true pharmacy_only:=true` 를 먼저 띄우고 가짜 Isaac 을 N 초 뒤).
+     - N = 0·5·15·40·150 s 모두 첫 트립이 `HOLD_RETURN`(`pharmacy_only`)으로 완주했다.
+     - 예: N=40 에서 `REQUEST_ACCEPTED` 3.0, `AMR_DOCKED_LOAD` 4.3, `DISPENSED` 39.8 sim s, 결과 45 s.
+     - 한계: Isaac 이 `/clock` 도 내는 구성(`publish_clock:=false`)은 재현하지 않았다.
+   - 다만 기다리는 동안 orchestrator·어댑터 로그가 조용하다(WARN 0줄). 기다리는 이유를 WARN 으로 남기는 변경은 PR #137(팔, 열림), 어댑터 WARN 은 정비 PR 예정이다.
+   - **주행 서버(`GoToZone`)가 늦을 때**는 다르다.
+     - orchestrator 는 서버가 안 보이면 `server_wait_s`(10 s)를 기다린 뒤 거부로 본다.
+     - `GoToZone` 은 이것을 출발 2회, 복귀 2회까지 되풀이한다(5 s 간격, `goto_max_rejects` 2, 약 40 s).
+     - 그 안에 서버가 뜨지 않으면 첫 트립이 `goto_rejected` 로 닫힐 수 있다.
+     - 출처: 정비의 L2 로그 판독. 횟수 분해는 기록 세션이 `trip_fsm.py` 에서 읽었다.
+5. 이 구성에서 M0609 보충은 오케스트레이터와 연동되지 않는다. 오케스트레이터 보충은 [보충 장면 runbook](master02-m0609-refill-stage.md)의 고정 받침 구성이다.

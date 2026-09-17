@@ -1,7 +1,7 @@
 name: CI
 
 # 항상 돈다. 대신 colcon 이 보지 않는 경로(문서, sim/, web/, tests/)만 바뀐 변경에서는
-# colcon(ROS 2 설치 3.5분 + 빌드·테스트 5.5분)을 건너뛴다.
+# colcon(ROS 2 이미지 컨테이너에서 빌드·테스트)을 건너뛴다.
 # `CI gate` 가 항상 끝나는 job 이라 required check 로 걸어도 문서 PR 이 pending 에 머물지 않는다.
 # docs/process/github-governance.md 의 "봇 머지 조건" 1번.
 on:
@@ -52,13 +52,15 @@ jobs:
     needs: changes
     if: needs.changes.outputs.ros == 'true'
     runs-on: ubuntu-24.04
+    # ROS 2 Jazzy 가 이미 든 공식 이미지에서 돈다. setup-ros(apt 로 ROS 설치)는 9/17 colcon job 시간의 절반
+    # (평균 3.32 분 × 105 job)이었고 설치 단계에서 두 번 실패했다. 정비 docker 검증과 같은 이미지다.
+    # 이미지에는 colcon·colcon-mixin·rosdep·pytest·numpy·git 이 있다. pytest-cov·pytest-repeat·pytest-rerunfailures 는
+    # 없지만 이 저장소 테스트는 쓰지 않는다. 태그를 따라가므로 이미지 갱신으로 거동이 바뀔 수 있다(digest 고정은 하지 않음).
+    container:
+      image: ros:jazzy-ros-base-noble
 
     steps:
       - uses: actions/checkout@v4
-
-      - uses: ros-tooling/setup-ros@v0.7
-        with:
-          required-ros-distributions: jazzy
 
       - name: colcon build
         shell: bash
@@ -68,10 +70,19 @@ jobs:
 
       - name: colcon test
         shell: bash
+        env:
+          # L2 는 한 프로세스에 노드 여럿을 띄운다. 9/17 에 같은 프로세스 안 발견 실패가 2번 났다(test_stub_loop).
+          # 발견을 이 러너의 localhost 로 좁히고 도메인을 run 마다 바꿔 다른 DDS 트래픽과 섞이지 않게 한다.
+          # 테스트 step 안에서만 쓴다. 마스터 PC 의 launch 에는 영향이 없다.
+          # --executor sequential: colcon 은 기본으로 패키지 테스트를 동시에 돌려 같은 도메인에 다른 패키지의
+          # 노드·서버가 섞인다. 순서대로 돌려 패키지 사이 DDS 간섭을 없앤다(docker 4 CPU 에서 303.5 s → 305.8 s).
+          ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
         run: |
+          export ROS_DOMAIN_ID=$(( (GITHUB_RUN_ID + GITHUB_RUN_ATTEMPT) % 101 + 1 ))
+          echo "ROS_AUTOMATIC_DISCOVERY_RANGE=$ROS_AUTOMATIC_DISCOVERY_RANGE ROS_DOMAIN_ID=$ROS_DOMAIN_ID"
           source /opt/ros/jazzy/setup.bash
           source install/setup.bash
-          colcon test --event-handlers console_direct+
+          colcon test --executor sequential --event-handlers console_direct+
           colcon test-result --verbose
 
   gate:
