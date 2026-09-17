@@ -45,6 +45,8 @@ from rokey_p3_orchestrator.dispenser_inventory import load_inventory
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
 
 DEFAULT_ROBOT_ID = 'amr_1'
+#: Deliver 실행이 트립 끝을 기다리며 종료 여부를 보는 주기(wall).
+DELIVER_POLL_S = 0.2
 STATE_FRESH_S = 1.0          # 계약 4절: 상태 토픽(H)의 신선도는 wall 로 잰다
 RESET_SETTLE_S = 3.0         # 계약 6절 5: RESET_DONE 뒤 3 s wall
 
@@ -173,6 +175,7 @@ class OrchestratorNode(Node):
         self._unsent_cancels = []     # 보내기 전에 cancel 한 goal. 다음 tick 에 종결로 알린다
         self._status = {}
         self._deliver_done = threading.Event()
+        self._closing = threading.Event()     # 노드를 내리는 중. Deliver 실행이 기다림을 풀고 abort 한다
         self._deliver_result = None
         self._server_wait = ServerWait(float(self.get_parameter('server_wait_s').value))
 
@@ -335,7 +338,11 @@ class OrchestratorNode(Node):
         if not commands:
             goal_handle.abort()
             return Deliver.Result(success=False)
-        self._deliver_done.wait()
+        # 트립 끝(Finish)을 기다린다. 노드를 내리거나 rclpy 가 꺼지면 풀고 abort 한다. 시한 없이 기다리면
+        # 실행 스레드가 안 끝나 인터프리터 종료(concurrent.futures join)가 멈춘다(정비 L2 관측).
+        while not self._deliver_done.wait(DELIVER_POLL_S):
+            if self._closing.is_set() or not rclpy.ok():
+                return self._abort_on_shutdown(goal_handle, request.request_id)
         with self._lock:
             result, aborted = self._deliver_result
         if aborted:
@@ -343,6 +350,28 @@ class OrchestratorNode(Node):
         else:
             goal_handle.succeed()
         return result
+
+    def _abort_on_shutdown(self, goal_handle, request_id):
+        """종료는 리셋이 아니다. 주문 상태·이벤트를 새로 내지 않고 goal 만 abort 한다.
+
+        결과의 orders 는 지금까지 발행한 마지막 상태 그대로다. Deliver.Result 에 사유 칸이 없어 로그에만 남긴다.
+        """
+        self.get_logger().warning(f'{request_id}: 노드 종료(shutdown). 트립을 끝내지 않고 Deliver goal 을 abort 한다.')
+        with self._lock:
+            result = Deliver.Result(success=False, orders=list(self._status.values()))
+        try:
+            goal_handle.abort()
+        except Exception as error:          # 액션 서버가 먼저 내려갔을 수 있다
+            self.get_logger().warning(f'{request_id}: abort 를 보내지 못했다: {error}')
+        return result
+
+    def close(self):
+        """종료 경로. Deliver 실행이 기다림을 풀게 한다. 여러 번 불러도 된다."""
+        self._closing.set()
+
+    def destroy_node(self):
+        self.close()
+        return super().destroy_node()
 
     # 리셋 barrier ---------------------------------------------------------
 
