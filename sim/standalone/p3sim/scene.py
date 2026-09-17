@@ -177,3 +177,38 @@ def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_str
         f"rail_y(Y {-y_stroke / 2:.2f}..{y_stroke / 2:.2f}) drive={tuple(drive)} robot={robot_prim} "
         f"robot_root_body0={carriage_y.GetPath()} pedestal_top_z={oz + carriage_height:.3f}")
     return arm_root, robot_prim, ("rail_x", "rail_y")
+
+
+def add_top_texture(stage, pouch_path, image_path, fraction=0.8, material_root=None):
+    """Textured quad on the pouch's +z face (contract 3: the QR face is pouch +z). Call before the simulation starts.
+
+    The quad is a child of the pouch prim in its unit-cube local frame (DynamicCuboid scales the prim), so it moves and
+    scales with the pouch. Material: UsdPreviewSurface with a UsdUVTexture on st."""
+    from pxr import Gf, Sdf, UsdGeom, UsdShade, Vt
+
+    half = fraction / 2.0
+    mesh = UsdGeom.Mesh.Define(stage, f"{pouch_path}/QrFace")
+    mesh.CreatePointsAttr(Vt.Vec3fArray([Gf.Vec3f(-half, -half, 0.501), Gf.Vec3f(half, -half, 0.501),
+                                          Gf.Vec3f(half, half, 0.501), Gf.Vec3f(-half, half, 0.501)]))
+    mesh.CreateFaceVertexCountsAttr([4])
+    mesh.CreateFaceVertexIndicesAttr([0, 1, 2, 3])
+    mesh.CreateNormalsAttr(Vt.Vec3fArray([Gf.Vec3f(0.0, 0.0, 1.0)] * 4))
+    st = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.varying)
+    st.Set(Vt.Vec2fArray([Gf.Vec2f(0, 0), Gf.Vec2f(1, 0), Gf.Vec2f(1, 1), Gf.Vec2f(0, 1)]))
+    root = material_root or f"{pouch_path}/Looks"
+    material = UsdShade.Material.Define(stage, f"{root}/QrMaterial")
+    shader = UsdShade.Shader.Define(stage, f"{root}/QrMaterial/Surface")
+    shader.CreateIdAttr("UsdPreviewSurface")
+    shader.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.8)
+    reader = UsdShade.Shader.Define(stage, f"{root}/QrMaterial/StReader")
+    reader.CreateIdAttr("UsdPrimvarReader_float2")
+    reader.CreateInput("varname", Sdf.ValueTypeNames.Token).Set("st")
+    texture = UsdShade.Shader.Define(stage, f"{root}/QrMaterial/Texture")
+    texture.CreateIdAttr("UsdUVTexture")
+    texture.CreateInput("file", Sdf.ValueTypeNames.Asset).Set(str(image_path))
+    texture.CreateInput("st", Sdf.ValueTypeNames.Float2).ConnectToSource(reader.ConnectableAPI(), "result")
+    texture.CreateOutput("rgb", Sdf.ValueTypeNames.Float3)
+    shader.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).ConnectToSource(texture.ConnectableAPI(), "rgb")
+    material.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), "surface")
+    UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(material)
+    return mesh

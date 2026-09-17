@@ -98,6 +98,7 @@ def build_parser():
     parser.add_argument("--spawn-yaw", type=common.pair, default=(-0.3, 0.3), help="rad range relative to the belt")
     parser.add_argument("--spawn-drop", type=common.non_negative_float, default=0.02, help="height above belt, m")
     parser.add_argument("--seed", type=int, default=0, help="spawn randomness; draws use (seed, epoch, index)")
+    parser.add_argument("--qr-dir", help="directory of <order_id>.png from make_qr_textures.py; pouches get QR tops")
     parser.add_argument("--pouch-pool", type=int, default=8,
                         help="pouches created before the simulation starts and reused (no prim create/delete while "
                              "running)")
@@ -353,7 +354,21 @@ def run(args):
                                           position=np.array(spot), scale=np.array(args.pouch_size), size=1.0,
                                           mass=args.pouch_mass, color=np.array([0.95, 0.95, 0.85]))
                             for i, spot in enumerate(parking)]
-        pool = pouch.PouchPool(args.pouch_pool)
+        labels = [None] * args.pouch_pool
+        if args.qr_dir:
+            with common.step(log, "qr_textures"):
+                texture_ids = known_order_ids(args)
+                if not texture_ids:
+                    raise RuntimeError("--qr-dir needs --order-pool to know which order goes on which pouch")
+                labels = pouch.pool_labels(texture_ids, args.pouch_pool)
+                qr_dir = Path(args.qr_dir).expanduser().resolve()
+                for index, order_id in enumerate(labels):
+                    image = qr_dir / f"{order_id}.png"
+                    if not image.is_file():
+                        raise RuntimeError(f"missing {image}; run make_qr_textures.py")
+                    scene.add_top_texture(stage, f"{POUCH_ROOT}/Pouch_{index:02d}", image)
+            log(f"qr_textures dir={args.qr_dir} labels={labels}")
+        pool = pouch.PouchPool(args.pouch_pool, labels)
         log(f"pouch_pool count={args.pouch_pool} parking={[common.format_values(s, 2) for s in parking]}")
 
         def set_belt(speed):
@@ -463,6 +478,8 @@ def run(args):
             position = pouch.belt_to_world(args.belt_start, args.belt_yaw, along, lateral, up)
             world_yaw = args.belt_yaw + yaw
             slot = pool.acquire(order_id)  # dispense() checked pool.free first
+            if pool.labels[slot] not in (None, order_id):
+                log(f"qr_mismatch order_id={order_id} pouch_label={pool.labels[slot]} pool_slot={slot}")
             obj = pool_objects[slot]
             path = f"{POUCH_ROOT}/Pouch_{slot:02d}"
             # Order id lives in this log and in state, not in USD customData: no USD edits on physics prims mid-run.

@@ -55,16 +55,29 @@ class PouchPool:
     ("prim ... was deleted while being used by a shape in a tensor view class"), and the next articulation read
     failed. So spawn = take a parked pouch and teleport it onto the belt; remove = teleport it back to its spot."""
 
-    def __init__(self, count):
+    def __init__(self, count, labels=None):
+        """labels[i] is the order id printed on pouch i (its QR texture), or None for a blank pouch."""
         if count < 1:
             raise ValueError("pool needs at least one pouch")
         self.free = list(range(count))
         self.in_use = {}
+        self.labels = list(labels) if labels is not None else [None] * count
+        if len(self.labels) != count:
+            raise ValueError("labels must match the pool size")
 
     def acquire(self, order_id):
-        """Index of a parked pouch now assigned to order_id, or None when all are out."""
+        """Index of a parked pouch now assigned to order_id, or None when all are out.
+
+        Prefers a free pouch labelled with order_id, then a blank one, then any free pouch (a label mismatch the
+        caller should log)."""
         if not self.free:
             return None
+        for wanted in (order_id, None):
+            for index in self.free:
+                if self.labels[index] == wanted:
+                    self.free.remove(index)
+                    self.in_use[index] = order_id
+                    return index
         index = self.free.pop(0)
         self.in_use[index] = order_id
         return index
@@ -78,3 +91,11 @@ class PouchPool:
     def release_all(self):
         for index in list(self.in_use):
             self.release(index)
+
+
+def pool_labels(order_ids, count):
+    """Label pouches with the order ids in turn so each order has count // len(order_ids) or more textured copies."""
+    ids = sorted(order_ids)
+    if not ids:
+        return [None] * count
+    return [ids[i % len(ids)] for i in range(count)]

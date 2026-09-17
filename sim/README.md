@@ -683,6 +683,19 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 
 첫 실행 실패를 한 줄로 보는 법: 준비 단계마다 `step=<이름> ok` 또는 `step=<이름> FAILED <예외>: <원인>` 이 찍힌다. 단계는 `build_room`, `build_rail_and_mount_robot`(참조한 로봇 prim, `root_joint`, ArticulationRootAPI 제거, body0 재연결, articulation root 가 하나인지까지 검사), `create_conveyor_belt`(그래프 prim·`Velocity` 변수 유무), `articulation_ready`(관절값을 못 읽으면 스테이지의 ArticulationRootAPI prim 목록), `refill_demo_ik`. 성공하면 `rail rewire robot_root=… schemas_before=… schemas_after=… body0=… articulation_roots=…` 한 줄이 함께 나온다.
 
+### 봉투 QR 텍스처 (`--qr-dir`)
+
+계약 7절: QR 내용 = 주문 ID(`ord-NNNN`), QR 이미지는 주문 풀로 만들고 생성 스크립트는 simulation 소유다.
+
+```bash
+# 시스템 Python(OpenCV 가 있는 셸). 산출물은 Git 밖(sim/outputs/ 는 무시 대상)
+python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrator/config/order_pool.yaml --out sim/outputs/qr
+```
+
+- 인코더는 OpenCV `QRCodeEncoder`(오류 정정 M, 여백 4 모듈, 512 px), OpenCV 가 없으면 `qrcode` 패키지. 파일마다 OpenCV 로 다시 읽어 `decode=ok` 와 sha256 을 찍는다. 9/17 dev01 에서 OpenCV 5.0.0(scratch venv)으로 주문 4개 모두 `decode=ok` 를 확인했다(Isaac 아님).
+- 스테이지: `--qr-dir sim/outputs/qr --order-pool …` 이면 기동 때 풀 봉투마다 윗면(+z)에 텍스처 사각형을 붙인다. 주문을 차례로 배정해 주문마다 여러 장이 생기고, 배출 때 그 주문 봉투를 먼저 꺼낸다. 맞는 봉투가 없으면 다른 봉투를 쓰고 `qr_mismatch …` 를 찍는다. 텍스처는 실행 전에만 만든다(실행 중 USD 편집 없음).
+- 판독 거리·해상도(`qr_min_size_px`)는 manipulation 레인 실측 대상이다. 봉투 0.10×0.07 에 QR 이 0.8 비율(약 0.056 m)이다.
+
 ### 벨트 끝 UR5 (`--ur5`)
 
 복도 적재 위치(벨트 끝)에 **고정 받침대 위 UR5** 와 상판 칸 N 개를 둔다. 계약의 Ridgeback_UR5(도킹한 AMR 의 팔)를 대신하는 것이고 이동 베이스는 없다. 전부 라이브러리 부품이다.
@@ -753,6 +766,7 @@ sleep 5; ros2 topic echo /m0609/rail/joint_states --once --field position
 | `get_assets_root_path()` 로 UR5 자산을 받는다(마스터의 네트워크) | 2b 의 `step=build_ur5_cell ok`, 아니면 `--ur5-usd` |
 | UR5 자산의 dof 이름이 Lula UR5 cspace 와 같고 끝단이 `tool0` 이다 | 2b 의 `step=ur5_ready ok` 와 `dof` 줄 |
 | 받침대 0.45 위 UR5 가 벨트 끝과 칸 1-5 에 닿는다 | 2b 에 `ur5 ik_failed`·`ur5 TIMEOUT` 이 없고 `ur5 placed … in_slot=True` |
+| QR 텍스처가 봉투 윗면에 보이고 손 카메라 이미지에서 읽힌다 | `--qr-dir` 로 띄워 화면 확인, pouch_detector 의 `tag_reads` |
 | 손 카메라 이미지가 10 Hz 이하 rgb8 로 나온다 | `ros2 topic hz /amr_1/hand_camera/image_raw`, `ros2 topic echo /amr_1/hand_camera/image_raw --once --field encoding` |
 | TF 프레임 이름이 `amr_1/…` 로 나온다(`isaac:nameOverride`) | `ros2 run tf2_ros tf2_echo amr_1/base_link amr_1/hand_camera_optical`, `ros2 topic echo /tf_static --once` |
 | 리셋이 타임라인을 멈추지 않는다 | 3 의 로그에 `timeline_event type=STOP` 이 없다(0.5단계 진단 줄) |

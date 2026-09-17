@@ -354,6 +354,36 @@ class PouchPoolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             pouch.PouchPool(0)
 
+    def test_labelled_pool_prefers_the_matching_pouch(self):
+        labels = pouch.pool_labels({"ord-0002", "ord-0001"}, 5)
+        self.assertEqual(["ord-0001", "ord-0002", "ord-0001", "ord-0002", "ord-0001"], labels)
+        pool = pouch.PouchPool(5, labels)
+        self.assertEqual(1, pool.acquire("ord-0002"))
+        self.assertEqual(3, pool.acquire("ord-0002"))
+        self.assertEqual(0, pool.acquire("ord-0002"))  # no ord-0002 or blank left: any free pouch
+        with self.assertRaises(ValueError):
+            pouch.PouchPool(2, ["ord-0001"])
+        self.assertEqual([None, None], pouch.pool_labels(set(), 2))
+
+    def test_qr_generator_imports_without_opencv_and_reads_ids(self):
+        spec = importlib.util.spec_from_file_location("make_qr_textures", STANDALONE / "make_qr_textures.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        args = module.build_parser().parse_args(["--order-pool", "x.yaml", "--out", "/tmp/qr"])
+        self.assertEqual((512, 4), (args.pixels, args.border))
+        try:
+            import cv2  # noqa: F401
+        except ImportError:
+            return
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as out:
+            pool = Path(out) / "pool.yaml"
+            pool.write_text("orders:\n  - {order_id: ord-0007}\n")
+            with contextlib.redirect_stdout(io.StringIO()) as printed:
+                self.assertEqual(0, module.main(["--order-pool", str(pool), "--out", out]))
+            self.assertIn("decode=ok", printed.getvalue())
+
     def test_parking_row(self):
         self.assertEqual([(2.2, -1.3, 0.005), (2.2, -1.15, 0.005)],
                          [tuple(round(v, 6) for v in spot) for spot in pouch.parking_positions(2, (2.2, -1.3), 0.15,
