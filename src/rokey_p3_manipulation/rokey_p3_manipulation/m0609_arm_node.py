@@ -1,0 +1,461 @@
+"""M0609 팔 노드. `Refill` 서버, 관절·그리퍼 명령, `arm/at_home`. manipulation 담당(부 재범).
+
+계약 [배송 한 바퀴 v1](../../../docs/architecture/delivery-contract-v1.md) 2.1·2.3·4·6·7절.
+토픽 이름은 amr_1 팔과 같은 꼴이고 네임스페이스만 `m0609` 다.
+
+- 내는 것: `/m0609/arm/joint_command` (6개, position), `/m0609/gripper/command`,
+  `/m0609/arm/at_home` (5 Hz), `/events` (`REFILL_DONE`)
+- 받는 것: `/m0609/joint_states`, `/m0609/gripper/holding`, `/events`
+- 서버: `/m0609/refill` (`Refill`, 90 s sim)
+- 인터락은 없다. M0609 는 조제실 고정이라 베이스가 없다(계약 5절은 amr_1 팔 것).
+  활성 goal 이 없으면 관절 명령을 내지 않는다.
+
+v0 는 관절 공간 waypoint 티칭이다. 선반 1자리, 슬롯 a·b 의 접근·삽입 자세, 홈 자세를
+파라미터로 받는다. M0609 의 DH·USD 조인트 이름·관절 한계는 **마스터에서 확인**한다.
+`open_loop` 이면 joint_states·holding 없이 시퀀스를 낸다(브릿지가 M0609 를 아직 안 낼 때).
+"""
+
+import math
+import threading
+import time
+
+import rclpy
+from rclpy.action import ActionServer, CancelResponse, GoalResponse
+from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.executors import MultiThreadedExecutor
+from rclpy.node import Node
+from rokey_p3_interfaces.action import Refill
+from rokey_p3_interfaces.msg import Event
+from sensor_msgs.msg import JointState
+from std_msgs.msg import Bool
+
+from rokey_p3_manipulation import refill_sequence as seq
+from rokey_p3_manipulation.arm_node import (
+    QOS_HEARTBEAT,
+    QOS_LATCHED_EVENTS,
+    QOS_RELIABLE,
+    QOS_SENSOR,
+    STALE_JOINTS_S,
+    STALE_STATUS_S,
+    Freshness,
+)
+
+#: Doosan M0609 의 ROS 관절 이름 관례. USD 자산 이름은 마스터에서 확인해 파라미터로 덮는다.
+DEFAULT_JOINT_NAMES = ('joint_1', 'joint_2', 'joint_3', 'joint_4', 'joint_5', 'joint_6')
+TAU = 2.0 * math.pi
+
+STATUS_OK = 'ok'
+STATUS_FAILED = 'failed'
+STATUS_CANCELLED = 'cancelled'
+
+
+class M0609ArmNode(Node):
+    """m0609_arm 노드."""
+
+    def __init__(self):
+        super().__init__('m0609_arm')
+
+        self.declare_parameter('robot_id', 'm0609')
+        self.declare_parameter('joint_names', list(DEFAULT_JOINT_NAMES))
+        self.declare_parameter('home_joint_positions', [0.0] * seq.DOF)
+        for key in seq.POSE_KEYS:
+            # 마스터에서 티칭한 관절값. 기본값 0 은 "아직 안 쟀다" 다.
+            self.declare_parameter(f'{key}_joints', [0.0] * seq.DOF)
+        self.declare_parameter('home_tolerance_rad', 0.05)
+        self.declare_parameter('waypoint_tolerance_rad', 0.05)
+        self.declare_parameter('waypoint_timeout_s', 10.0)
+        self.declare_parameter('joint_limits_low', [-TAU] * seq.DOF)
+        self.declare_parameter('joint_limits_high', [TAU] * seq.DOF)
+        self.declare_parameter('command_rate_hz', 20.0)
+        self.declare_parameter('max_joint_speed', 0.5)
+        self.declare_parameter('refill_timeout_s', 90.0)      # 계약 7절
+        self.declare_parameter('grasp_settle_s', 0.5)
+        self.declare_parameter('release_settle_s', 0.3)
+        self.declare_parameter('hold_timeout_s', 2.0)
+        # true 면 joint_states·holding 이 없어도 시퀀스를 낸다. 도착 확인·낙하 판정을 건너뛴다.
+        self.declare_parameter('open_loop', False)
+
+        self._robot_id = self.get_parameter('robot_id').value
+        self._joint_names = list(self.get_parameter('joint_names').value)
+        self._home = seq.check_joints('home_joint_positions',
+                                      self.get_parameter('home_joint_positions').value)
+        self._poses = {key: seq.check_joints(f'{key}_joints', self.get_parameter(f'{key}_joints').value)
+                       for key in seq.POSE_KEYS}
+        self._home_tolerance = float(self.get_parameter('home_tolerance_rad').value)
+        self._waypoint_tolerance = float(self.get_parameter('waypoint_tolerance_rad').value)
+        self._waypoint_timeout = float(self.get_parameter('waypoint_timeout_s').value)
+        self._limits = tuple(zip(self.get_parameter('joint_limits_low').value,
+                                 self.get_parameter('joint_limits_high').value, strict=True))
+        self._command_rate_hz = float(self.get_parameter('command_rate_hz').value)
+        self._max_joint_speed = float(self.get_parameter('max_joint_speed').value)
+        self._refill_timeout = float(self.get_parameter('refill_timeout_s').value)
+        self._grasp_settle = float(self.get_parameter('grasp_settle_s').value)
+        self._release_settle = float(self.get_parameter('release_settle_s').value)
+        self._hold_timeout = float(self.get_parameter('hold_timeout_s').value)
+        self._open_loop = bool(self.get_parameter('open_loop').value)
+
+        if len(self._joint_names) != seq.DOF or len(self._limits) != seq.DOF:
+            raise ValueError(f'joint_names, joint_limits 는 {seq.DOF}개여야 한다')
+        if not self.get_parameter('use_sim_time').value:
+            self.get_logger().warn('use_sim_time 이 false 다. 계약 4절은 모든 노드가 sim time 이다.')
+
+        self._lock = threading.Lock()
+        self._joints = Freshness(STALE_JOINTS_S)
+        self._holding = Freshness(STALE_STATUS_S)
+        self._commanded = tuple(self._home)
+        self._epoch = 0
+        self._goal_active = False
+        self._homing = False
+        self._homing_cancelled = False
+        self._homing_thread = None
+        self._gripper_closed = False
+        self._lot_sequence = 0
+
+        self._callbacks = ReentrantCallbackGroup()
+        namespace = f'/{self._robot_id}'
+        self._joint_command_pub = self.create_publisher(
+            JointState, f'{namespace}/arm/joint_command', QOS_RELIABLE)
+        self._gripper_pub = self.create_publisher(Bool, f'{namespace}/gripper/command', QOS_RELIABLE)
+        self._at_home_pub = self.create_publisher(Bool, f'{namespace}/arm/at_home', QOS_HEARTBEAT)
+        self._event_pub = self.create_publisher(Event, '/events', QOS_LATCHED_EVENTS)
+
+        self.create_subscription(JointState, f'{namespace}/joint_states', self._on_joint_states,
+                                 QOS_SENSOR, callback_group=self._callbacks)
+        self.create_subscription(Bool, f'{namespace}/gripper/holding', self._on_holding,
+                                 QOS_HEARTBEAT, callback_group=self._callbacks)
+        self.create_subscription(Event, '/events', self._on_event, QOS_LATCHED_EVENTS,
+                                 callback_group=self._callbacks)
+        # `arm/at_home` 는 5 Hz heartbeat 다 (계약 2.3절).
+        self.create_timer(0.2, self._publish_at_home, callback_group=self._callbacks)
+
+        self._refill_server = ActionServer(
+            self, Refill, f'{namespace}/refill',
+            execute_callback=self._execute_refill,
+            goal_callback=self._accept_refill,
+            cancel_callback=self._accept_cancel,
+            callback_group=self._callbacks)
+
+        self.get_logger().info(
+            f'm0609_arm up. robot={self._robot_id} joints={self._joint_names} '
+            f'open_loop={self._open_loop}')
+
+    # ---- 수신 ----------------------------------------------------------
+
+    def _on_joint_states(self, msg):
+        """M0609 6개만 뽑는다. 이름이 없으면 무시한다."""
+        index = dict(zip(msg.name, msg.position, strict=False))
+        try:
+            values = tuple(float(index[name]) for name in self._joint_names)
+        except KeyError:
+            self.get_logger().warn(
+                f'joint_states 에 M0609 관절이 없다. 기대: {self._joint_names}, 받음: {list(msg.name)}',
+                throttle_duration_sec=5.0)
+            return
+        with self._lock:
+            self._joints.update(values)
+
+    def _on_holding(self, msg):
+        with self._lock:
+            self._holding.update(bool(msg.data))
+
+    def _on_event(self, msg):
+        """epoch 는 orchestrator 만 발급한다. 본 것 중 가장 큰 값을 따른다(계약 4절)."""
+        with self._lock:
+            if msg.epoch > self._epoch:
+                self._epoch = msg.epoch
+        if msg.name == Event.RESET_DONE:
+            self.on_reset(msg.epoch)
+
+    def on_reset(self, epoch):
+        """리셋 barrier 4단계: 캐시를 버리고 at_home 을 다시 계산한다(계약 6절)."""
+        self.stop_homing()
+        with self._lock:
+            self._joints.clear()
+            self._holding.clear()
+            self._commanded = tuple(self._home)
+        self.get_logger().info(f'RESET_DONE epoch={epoch}. 캐시를 버리고 at_home 을 다시 낸다.')
+
+    # ---- 상태 ----------------------------------------------------------
+
+    def joint_positions(self):
+        """살아 있는 관절값 6개. 1.0 s 안 오면 None. open_loop 면 마지막 명령값."""
+        with self._lock:
+            value = self._joints.get()
+            if value is None and self._open_loop:
+                return self._commanded
+            return value
+
+    def gripper_holding(self):
+        with self._lock:
+            return self._holding.get()
+
+    def epoch(self):
+        with self._lock:
+            return self._epoch
+
+    def set_goal_active(self, active):
+        with self._lock:
+            self._goal_active = bool(active)
+
+    def goal_active(self):
+        with self._lock:
+            return self._goal_active
+
+    def moving(self):
+        """관절 명령을 내도 되는 상태. 활성 goal 이거나 그 goal 의 홈 복귀 중."""
+        with self._lock:
+            return self._goal_active or self._homing
+
+    def at_home(self):
+        """홈 자세 이내 + 움직이는 중이 아님. 관절값이 unknown 이면 None."""
+        joints = self.joint_positions()
+        if joints is None:
+            return None
+        return seq.at_pose(joints, self._home, self._home_tolerance) and not self.moving()
+
+    def _publish_at_home(self):
+        value = self.at_home()
+        if value is None:
+            return
+        self._at_home_pub.publish(Bool(data=value))
+
+    # ---- 송신 ----------------------------------------------------------
+
+    def send_joint_command(self, joints):
+        """6개만 position 으로 낸다. 움직일 이유가 없거나 관절값이 stale 이면 내지 않는다."""
+        if not self.moving():
+            return False
+        if self.joint_positions() is None:
+            self.get_logger().warn('joint_states 가 1.0 s 없다. 관절 명령을 멈춘다.',
+                                   throttle_duration_sec=1.0)
+            return False
+        clamped = seq.clamp(joints, self._limits)
+        message = JointState()
+        message.header.stamp = self.get_clock().now().to_msg()
+        message.name = list(self._joint_names)
+        message.position = list(clamped)
+        self._joint_command_pub.publish(message)
+        with self._lock:
+            self._commanded = clamped
+        return True
+
+    def set_gripper(self, closed):
+        """그리퍼 명령. true = 닫기. Isaac 쪽 구현은 simulation 레인이다."""
+        self._gripper_closed = bool(closed)
+        self._gripper_pub.publish(Bool(data=self._gripper_closed))
+
+    def dropped(self):
+        """쥔 채로 holding 이 false 가 됐는가. unknown(None) 은 낙하로 보지 않는다."""
+        return self._gripper_closed and self.gripper_holding() is False
+
+    def publish_event(self, name, detail=''):
+        """`/events`. stamp 는 sim time, epoch 는 필수다(계약 2.5절)."""
+        message = Event()
+        message.header.stamp = self.get_clock().now().to_msg()
+        message.name = name
+        message.robot_id = self._robot_id
+        message.epoch = self.epoch()
+        message.detail = detail
+        self._event_pub.publish(message)
+
+    # ---- 동작 ----------------------------------------------------------
+
+    def sim_now(self):
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    def wait(self, sim_seconds, cancelled=None):
+        """sim time 으로 기다린다. `/clock` 이 멈추면 wall 상한(계약 4절 2.0 s 의 두 배)에서 나온다."""
+        start_sim = self.sim_now()
+        start_wall = time.monotonic()
+        wall_limit = sim_seconds + 4.0
+        while rclpy.ok():
+            if cancelled is not None and cancelled():
+                return False
+            if self.sim_now() - start_sim >= sim_seconds:
+                return True
+            if time.monotonic() - start_wall > wall_limit:
+                self.get_logger().warn('/clock 이 멈춘 것 같다. wall 상한에서 빠져나온다.')
+                return False
+            time.sleep(0.005)
+        return False
+
+    def move_to(self, target, cancelled=None):
+        """관절 공간 직선 경로를 궤적 점마다 낸다. 닫힌 루프면 도착까지 기다린다."""
+        current = self.joint_positions()
+        if current is None:
+            return False
+        step = max(1e-3, self._max_joint_speed / max(1.0, self._command_rate_hz))
+        period = 1.0 / max(1.0, self._command_rate_hz)
+        for point in seq.interpolate(current, target, step):
+            if cancelled is not None and cancelled():
+                return False
+            if not self.send_joint_command(point):
+                return False
+            if not self.wait(period, cancelled):
+                return False
+        if self._open_loop:
+            return True
+        return self._wait_until_reached(target, cancelled)
+
+    def _wait_until_reached(self, target, cancelled):
+        deadline = self.sim_now() + self._waypoint_timeout
+        while self.sim_now() < deadline:
+            if cancelled is not None and cancelled():
+                return False
+            if seq.at_pose(self.joint_positions(), target, self._waypoint_tolerance):
+                return True
+            if not self.wait(0.05, cancelled):
+                return False
+        self.get_logger().warn(f'waypoint 도착 못 함 ({self._waypoint_timeout} s sim).')
+        return False
+
+    def start_homing(self):
+        """결과를 돌려준 뒤에 홈으로 간다. 그동안 at_home 은 false 다."""
+        self.stop_homing()
+        with self._lock:
+            self._homing = True
+            self._homing_cancelled = False
+        self._homing_thread = threading.Thread(target=self._home_worker, daemon=True)
+        self._homing_thread.start()
+
+    def _home_worker(self):
+        try:
+            self.move_to(self._home, cancelled=self._homing_stopped)
+        finally:
+            with self._lock:
+                self._homing = False
+
+    def _homing_stopped(self):
+        with self._lock:
+            return self._homing_cancelled
+
+    def stop_homing(self, limit_s=2.0):
+        with self._lock:
+            self._homing_cancelled = True
+            thread = self._homing_thread
+        if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(limit_s)
+
+    # ---- Refill 서버 ---------------------------------------------------
+
+    def _accept_refill(self, goal):
+        """goal 형식 검사. 슬롯 값과 item_id 만 본다."""
+        if not goal.item_id:
+            self.get_logger().warn('Refill goal 에 item_id 가 없다. 거부한다.')
+            return GoalResponse.REJECT
+        try:
+            seq.slot_letter(goal.slot)
+        except seq.RefillPlanError as error:
+            self.get_logger().warn(f'Refill goal 거부: {error}')
+            return GoalResponse.REJECT
+        if self.goal_active():
+            self.get_logger().warn('이미 활성 goal 이 있다. 거부한다.')
+            return GoalResponse.REJECT
+        return GoalResponse.ACCEPT
+
+    def _accept_cancel(self, goal_handle):
+        """리셋 barrier 1단계가 cancel 을 쓴다(계약 6절)."""
+        return CancelResponse.ACCEPT
+
+    def _execute_refill(self, goal_handle):
+        """`Refill` 실행. 결과를 돌려준 뒤에 홈으로 돌아간다."""
+        self.stop_homing()
+        self.set_goal_active(True)
+        result = Refill.Result()
+        try:
+            status, detail, lot_id = self._run_refill(goal_handle)
+            result.success = status == STATUS_OK
+            result.lot_id = lot_id
+            item = goal_handle.request.item_id
+            if status == STATUS_CANCELLED:
+                self.get_logger().info(f'Refill {item}: 취소됨. {detail}')
+                goal_handle.canceled()
+            elif status == STATUS_OK:
+                goal_handle.succeed()
+            else:
+                self.get_logger().warn(f'Refill {item}: 실패. {detail}')
+                goal_handle.abort()
+            return result
+        finally:
+            self.set_goal_active(False)
+            if not goal_handle.is_cancel_requested:
+                self.start_homing()
+
+    def _publish_feedback(self, goal_handle, phase):
+        feedback = Refill.Feedback()
+        feedback.phase = phase
+        goal_handle.publish_feedback(feedback)
+
+    def _run_refill(self, goal_handle):
+        """한 번의 보충. 반환은 (status, detail, lot_id)."""
+        goal = goal_handle.request
+        deadline = self.sim_now() + self._refill_timeout
+
+        def cancelled():
+            return goal_handle.is_cancel_requested or self.sim_now() > deadline
+
+        letter = seq.slot_letter(goal.slot)
+        steps = seq.plan_refill(goal.slot, self._poses)
+        for step in steps:
+            self._publish_feedback(goal_handle, step.phase)
+            if not self.move_to(step.joints, cancelled):
+                return self._stopped(goal_handle, deadline, f'{step.phase}: 이동 실패')
+            if step.gripper == seq.GRIP_CLOSE:
+                self.set_gripper(True)
+                if not self.wait(self._grasp_settle, cancelled):
+                    return self._stopped(goal_handle, deadline, 'grasp: settle 중단')
+                if not self._wait_for_hold(cancelled):
+                    return self._stopped(goal_handle, deadline,
+                                         f'grasp: holding 이 {self._hold_timeout} s 안에 true 가 되지 않았다')
+            elif step.gripper == seq.GRIP_OPEN:
+                self.set_gripper(False)
+                if not self.wait(self._release_settle, cancelled):
+                    return self._stopped(goal_handle, deadline, 'insert: settle 중단')
+            elif step.phase in seq.CARRYING_PHASES and self.dropped():
+                return STATUS_FAILED, f'{step.phase}: 이송 중 holding false (낙하)', ''
+
+        self._lot_sequence += 1
+        lot_id = seq.lot_id_for(goal.item_id, self._lot_sequence)
+        self.publish_event(Event.REFILL_DONE, detail=f'{goal.item_id} slot {letter} lot {lot_id}')
+        return STATUS_OK, '', lot_id
+
+    def _wait_for_hold(self, cancelled):
+        """닫은 뒤 holding 이 true 가 될 때까지. open_loop 면 묻지 않는다."""
+        if self._open_loop:
+            return True
+        deadline = self.sim_now() + self._hold_timeout
+        while self.sim_now() < deadline:
+            if cancelled():
+                return False
+            if self.gripper_holding() is True:
+                return True
+            if not self.wait(0.05, cancelled):
+                return False
+        return False
+
+    def _stopped(self, goal_handle, deadline, detail):
+        """이동·대기가 중단된 이유를 status 로 나눈다."""
+        if goal_handle.is_cancel_requested:
+            return STATUS_CANCELLED, detail, ''
+        if self.sim_now() > deadline:
+            return STATUS_FAILED, f'timeout {self._refill_timeout} s sim. {detail}', ''
+        return STATUS_FAILED, detail, ''
+
+
+def main(args=None):
+    """콘솔 진입점. 액션 실행이 상태 수신을 막지 않게 멀티스레드로 돈다."""
+    rclpy.init(args=args)
+    node = M0609ArmNode()
+    executor = MultiThreadedExecutor()
+    executor.add_node(node)
+    try:
+        executor.spin()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

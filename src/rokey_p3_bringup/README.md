@@ -23,6 +23,7 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `use_stub_fleet` | `true` | `GoToZone` 서버와 `base/stopped` |
 | `use_stub_sim` | `true` | `/clock`, `Dispense`, `Reset`, `/pharmacy/belt`, `gripper/holding`, `/evaluator/cabinet` |
 | `use_stub_detector` | `true` | `tag_reads`, `pouches` |
+| `use_stub_m0609` | `true` | stub_arm 의 `/m0609/refill` 서버. `false` 면 `ros2 run rokey_p3_manipulation m0609_arm` 을 따로 띄운다 |
 | `max_requests` | `1` | 발행기가 보낼 요청 수. 0 이면 주문 풀 전부 |
 | `log_dir` | 빈 값 | run 기록 위치. 비우면 `$ROS_HOME/rokey_p3/runs` |
 

@@ -27,3 +27,19 @@ M0609 캐니스터 보충, UR5 의 벨트 끝 픽과 침상·스테이션 플레
   - 인터락 위반은 abort + `UNREADABLE`, 못 읽은 것은 succeed + `UNREADABLE`. 스텁 팔과 같은 규칙이다
   - **끝나고 홈으로 가지 않는다.** 계약 2.6절에서 `AUTH_OK` 와 `POUCH_DETECTED` 사이에 `ARM_HOME` 이 없다
 - 받는 액션(예정): `rokey_p3_interfaces/action/Refill`
+
+## m0609_arm
+
+M0609 보충 팔. `ros2 run rokey_p3_manipulation m0609_arm`. 계약 2.1절 M0609 항목과 2.3절 `/m0609/refill`.
+
+- 내는 것: `/m0609/arm/joint_command` (6개 position), `/m0609/gripper/command`, `/m0609/arm/at_home` (5 Hz), `/events` (`REFILL_DONE`)
+- 받는 것: `/m0609/joint_states`, `/m0609/gripper/holding`, `/events` (`RESET_DONE` 이면 캐시를 버린다)
+- 서버: `/m0609/refill` (`Refill`, 90 s sim). 인터락은 없다. M0609 는 고정이라 베이스가 없다.
+- 순수 로직: `refill_sequence.py` — 슬롯별 waypoint 순서(선반 접근 → 잡기 → 들기 → 슬롯 접근 → 삽입 → 후퇴), 보간, 도착 판정, 로트 ID. `test/test_refill_sequence.py` 가 L1 이다.
+- v0 는 **관절 waypoint 티칭**이다. 선반·슬롯은 시나리오 2절대로 고정 좌표라 비전이 없고, M0609 DH 는 아직 확인하지 못해 IK 를 두지 않았다.
+  파라미터 `shelf_approach_joints`, `shelf_grasp_joints`, `slot_a_approach_joints`, `slot_a_insert_joints`, `slot_b_approach_joints`, `slot_b_insert_joints`, `home_joint_positions` (각 6개, 기본 0 = 아직 안 쟀다).
+- 결과 `lot_id` 는 `lot-<item_id>-<순번>` 이다. 로트·유통기한 데이터는 orchestrator 재고 모듈 것이고(계약 2.1절 끝) 이 값은 그쪽이 맞추는 열쇠다. **미결정**: orchestrator 의 `Refill` 클라이언트가 이 값을 어떻게 재고에 반영하는지.
+- 실패: 잡은 뒤 `hold_timeout_s` 안에 `holding` 이 true 가 안 되면, 이송 중 `holding` 이 false 가 되면(낙하), waypoint 에 `waypoint_timeout_s` 안에 못 가면, 90 s 를 넘기면 `success=false`. 취소는 `canceled`.
+- `open_loop:=true` 면 `joint_states`·`holding` 없이 시퀀스를 낸다. 브릿지가 M0609 를 아직 안 낼 때 이벤트 순서만 보는 용도다.
+- 마스터에서 확인할 것: USD 조인트 이름 6개(기본 `joint_1`-`joint_6`), 관절 한계, waypoint 7개 티칭, 그리퍼 `holding` 이 M0609 에도 오는지.
+- 스텁 한 바퀴에서 이 노드로 바꾸려면 `stub_loop.launch.py use_stub_m0609:=false` 로 stub_arm 의 `/m0609/refill` 을 끄고 이 노드를 따로 띄운다.
