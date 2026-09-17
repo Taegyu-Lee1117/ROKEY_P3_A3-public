@@ -814,7 +814,7 @@ class GripAttach:
 class RosBridge:
     """Contract v1 2.1 M0609 topics on Isaac's internal rclpy."""
 
-    def __init__(self, arm_joint_names):
+    def __init__(self, arm_joint_names, namespace=NAMESPACE, node_name="isaac_m0609_stage"):
         import rclpy
         from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
         from sensor_msgs.msg import JointState
@@ -827,18 +827,20 @@ class RosBridge:
         self.targets = None
         self.gripper_closed = None
         self._lock = threading.Lock()
-        rclpy.init()
-        self.node = rclpy.create_node("isaac_m0609_stage")
+        if not rclpy.ok():
+            rclpy.init()
+        self.namespace = namespace
+        self.node = rclpy.create_node(node_name)
         sensor = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, durability=DurabilityPolicy.VOLATILE,
                             history=HistoryPolicy.KEEP_LAST, depth=5)
         reliable = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE,
                               history=HistoryPolicy.KEEP_LAST, depth=COMMAND_QOS_DEPTH)
         heartbeat = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE,
                                history=HistoryPolicy.KEEP_LAST, depth=1)
-        self.joint_states_pub = self.node.create_publisher(JointState, f"{NAMESPACE}/joint_states", sensor)
-        self.holding_pub = self.node.create_publisher(Bool, f"{NAMESPACE}/gripper/holding", heartbeat)
-        self.node.create_subscription(JointState, f"{NAMESPACE}/arm/joint_command", self._on_joint_command, reliable)
-        self.node.create_subscription(Bool, f"{NAMESPACE}/gripper/command", self._on_gripper_command, reliable)
+        self.joint_states_pub = self.node.create_publisher(JointState, f"{namespace}/joint_states", sensor)
+        self.holding_pub = self.node.create_publisher(Bool, f"{namespace}/gripper/holding", heartbeat)
+        self.node.create_subscription(JointState, f"{namespace}/arm/joint_command", self._on_joint_command, reliable)
+        self.node.create_subscription(Bool, f"{namespace}/gripper/command", self._on_gripper_command, reliable)
         self._dropped = 0
 
     def _on_joint_command(self, msg):
@@ -860,6 +862,45 @@ class RosBridge:
             targets, self.targets = self.targets, None
             return targets, self.gripper_closed
 
+    def add_rail_topics(self, rail_joint_names):
+        """Rail on the pharmacy stage: /m0609/rail/joint_command (R), /m0609/rail/joint_states (S). Not contract v1."""
+        from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+        from sensor_msgs.msg import JointState
+
+        self.rail_joint_names = list(rail_joint_names)
+        self.rail_targets = None
+        sensor = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, durability=DurabilityPolicy.VOLATILE,
+                            history=HistoryPolicy.KEEP_LAST, depth=5)
+        reliable = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE,
+                              history=HistoryPolicy.KEEP_LAST, depth=COMMAND_QOS_DEPTH)
+        self.rail_states_pub = self.node.create_publisher(JointState, f"{NAMESPACE}/rail/joint_states", sensor)
+
+        def on_rail(msg):
+            targets, reason = filter_joint_command(self.rail_joint_names, msg.name, msg.position)
+            if reason is not None:
+                log(f"rail joint_command dropped reason={reason}")
+                return
+            with self._lock:
+                self.rail_targets = targets
+
+        self.node.create_subscription(JointState, f"{NAMESPACE}/rail/joint_command", on_rail, reliable)
+        log(f"ros rail topics pub={NAMESPACE}/rail/joint_states sub={NAMESPACE}/rail/joint_command "
+            f"joints={self.rail_joint_names}")
+
+    def take_rail(self):
+        with self._lock:
+            targets, self.rail_targets = getattr(self, "rail_targets", None), None
+            return targets
+
+    def publish_rail_states(self, sim_time, positions, velocities):
+        msg = self._joint_state_type()
+        msg.header.stamp.sec = int(sim_time)
+        msg.header.stamp.nanosec = int(round((sim_time - int(sim_time)) * 1e9)) % 1000000000
+        msg.name = list(self.rail_joint_names)
+        msg.position = [float(value) for value in positions]
+        msg.velocity = [float(value) for value in velocities]
+        self.rail_states_pub.publish(msg)
+
     def spin_once(self):
         self._rclpy.spin_once(self.node, timeout_sec=0.0)
 
@@ -877,9 +918,9 @@ class RosBridge:
         msg.data = bool(holding)
         self.holding_pub.publish(msg)
 
-    def close(self):
+    def close(self, shutdown=True):
         self.node.destroy_node()
-        if self._rclpy.ok():
+        if shutdown and self._rclpy.ok():
             self._rclpy.shutdown()
 
 
