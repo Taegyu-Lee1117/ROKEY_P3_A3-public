@@ -74,7 +74,14 @@ jobs:
 
       - name: colcon test
         shell: bash
+        env:
+          # L2 는 한 프로세스에 노드 여럿을 띄운다. 9/17 에 같은 프로세스 안 발견 실패가 2번 났다(test_stub_loop).
+          # 발견을 이 러너의 localhost 로 좁히고 도메인을 run 마다 바꿔 다른 DDS 트래픽과 섞이지 않게 한다.
+          # 테스트 step 안에서만 쓴다. 마스터 PC 의 launch 에는 영향이 없다.
+          ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
         run: |
+          export ROS_DOMAIN_ID=$(( (GITHUB_RUN_ID + GITHUB_RUN_ATTEMPT) % 101 + 1 ))
+          echo "ROS_AUTOMATIC_DISCOVERY_RANGE=$ROS_AUTOMATIC_DISCOVERY_RANGE ROS_DOMAIN_ID=$ROS_DOMAIN_ID"
           source /opt/ros/jazzy/setup.bash
           source install/setup.bash
           colcon test --event-handlers console_direct+

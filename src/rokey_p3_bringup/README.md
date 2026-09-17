@@ -280,6 +280,14 @@ stub 구성은 `stub_sim` 기본값. epoch 마다 `events.jsonl` 이름 순서, 
 `fake_isaac` 은 표대로만 말하고 계약 토픽을 구독하지 않는다. 봉투가 집힌 것은 `pick_notice` 로만 안다.
 `test_second_dispense_in_one_epoch_needs_the_pick_notice[True|False]` 는 주문 둘을 한 epoch 에 보낸다. 켜져 있으면 두 번째 `Dispense` 가 바로 수락되고 두 트립이 끝나며, 꺼져 있으면 두 번째 배출 요청이 가지 않는다.
 
+### `test_l2_discovery.py` 와 `l2_discovery.py` — L2 발견 확인
+
+한 바퀴 L2(`test_stub_loop`·`test_reset_barrier_loop`·`test_isaac_adapter_loop`)는 노드를 띄운 뒤 트립 전에 `l2_discovery.wait_for_discovery` 로
+`order_generator` 의 `/deliver` 와 `orchestrator` 의 액션·서비스 클라이언트가 서버를 보는지 20 s 까지 기다린다. 못 보면 그 자리에서
+빠진 클라이언트와 노드·액션·서비스 그래프를 싣고 실패한다(9/17 CI 에서 "/deliver 서버를 기다린다" 로 90 s 트립 시한까지 간 실패 2회를 가르려고).
+`test_l2_discovery.py` 는 서버가 없을 때 시한에 실패하는지, 클라이언트 목록 이름을 본다.
+CI 의 `colcon test` step 은 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` 와 run 마다 다른 `ROS_DOMAIN_ID` 로 돈다(`ci.yml`). 마스터 PC 의 launch 에는 적용하지 않는다.
+
 ## 내리기
 
 - **SIGINT 로 내린다.** 호스트 tmux 에서는 launch 창에서 Ctrl-C, 컨테이너는 `docker kill -s INT <이름>`. 그래야 `event_logger` 가 `orders.jsonl`·`meta.json` 을 닫는다.

@@ -20,6 +20,7 @@ from rclpy.node import Node
 from rclpy.parameter import Parameter
 
 from fake_isaac import FakeIsaac
+from l2_discovery import wait_for_discovery
 from rokey_p3_bringup.isaac_adapter import IsaacAdapter
 from rokey_p3_bringup.stubs.stub_arm import StubArm
 from rokey_p3_bringup.stubs.stub_detector import StubDetector
@@ -117,6 +118,7 @@ def pharmacy_loop(tmp_path, use_adapter, pool_text=POOL, max_requests=1, pick_no
             executor.add_node(node)
         thread = threading.Thread(target=executor.spin, daemon=True)
         thread.start()
+        wait_for_discovery(nodes)
         yield nodes, log_dir
     finally:
         if 'logger' in nodes:
