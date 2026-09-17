@@ -33,6 +33,7 @@ from rokey_p3_interfaces.action import Refill
 from rokey_p3_interfaces.msg import Event
 from rokey_p3_manipulation.m0609_arm_node import M0609ArmNode
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos
+from l2_discovery import missing_server_report, wait_for_discovery
 
 POOL = """version: 1
 orders:
@@ -74,7 +75,9 @@ class Probe(Node):
 
     def send(self):
         """drug-amox 슬롯 a 를 보내고 수락된 goal handle."""
-        assert self.client.wait_for_server(timeout_sec=10.0), '/m0609/refill 서버가 없다'
+        if not self.client.wait_for_server(timeout_sec=10.0):
+            raise AssertionError(f'/m0609/refill 서버가 없다(fixture 에서는 보였다)\n'
+                                 f'{missing_server_report(self, "/m0609/refill")}')
         sent = self.client.send_goal_async(Refill.Goal(item_id='drug-amox', slot=0))
         wait_until(sent.done, 10.0, 'goal 응답이 없다')
         assert sent.result().accepted
@@ -134,6 +137,9 @@ def running(tmp_path, serve_refill=True, real_arm=False):
             executor.add_node(node)
         thread = threading.Thread(target=executor.spin, daemon=True)
         thread.start()
+        # 9/17 #137 CI: 결과 전에 "/m0609/refill 서버가 없다". 처음부터 못 본 것인지 도중에 놓친 것인지 가른다.
+        wait_for_discovery({'probe': probe},
+                           checks=[('m0609_at_home_probe → /m0609/refill', probe.client.server_is_ready)])
         yield probe
     finally:
         for node in nodes:

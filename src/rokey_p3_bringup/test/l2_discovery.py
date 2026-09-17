@@ -126,14 +126,27 @@ class ReadyWatch:
         return '\n'.join(line for line in lines if line)
 
 
-def deliver_graph(node):
-    """그래프에 /deliver 액션 서버 엔티티가 있는지: (status 발행자 수, feedback 발행자 수, send_goal 서비스 있음)."""
+def action_graph(node, action):
+    """그래프에 액션 서버 엔티티가 있는지: (status 발행자 수, feedback 발행자 수, send_goal 서비스 있음)."""
     try:
         services = {name for name, _ in node.get_service_names_and_types()}
-        return (node.count_publishers('/deliver/_action/status'), node.count_publishers('/deliver/_action/feedback'),
-                '/deliver/_action/send_goal' in services)
+        return (node.count_publishers(f'{action}/_action/status'),
+                node.count_publishers(f'{action}/_action/feedback'),
+                f'{action}/_action/send_goal' in services)
     except Exception as error:
         return f'조회 실패: {error}'
+
+
+def deliver_graph(node):
+    return action_graph(node, '/deliver')
+
+
+def missing_server_report(node, action):
+    """발견 확인 뒤 서버를 놓쳤을 때 실패 메시지에 싣는 것: 그 액션의 그래프 엔티티, 그래프, /dev/shm, 앞선 L2."""
+    return (f'{action} 그래프(status pub, feedback pub, send_goal 서비스): {action_graph(node, action)}\n'
+            f'{graph_snapshot(node)}\n'
+            f'/dev/shm fastrtps 세그먼트 지금 {shm_segments()}. '
+            f'이 프로세스의 앞선 L2(테스트, 그때 세그먼트): {HISTORY}')
 
 
 def graph_dump(node):
