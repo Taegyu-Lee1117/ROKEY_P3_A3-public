@@ -13,6 +13,11 @@ stub_sim 이 /clock 을 만든다. 그래서 stub_sim 만 use_sim_time 을 쓰�
 마스터에서 띄우면 run_host 로 run ID 의 호스트 칸을 정한다(evidence run ID 는 master01|master02).
 
     ros2 launch rokey_p3_bringup stub_loop.launch.py run_host:=master02
+
+protocol pharmacy-lap-pilot-v1 조건(조제실 구간, 보충 유도 재고)도 인자로 준다. 파일 인자를 비우면
+각 노드가 지금처럼 rokey_p3_orchestrator share 의 config 기본 파일을 읽는다.
+
+    ros2 launch rokey_p3_bringup stub_loop.launch.py pharmacy_only:=true dispenser_file:=/path/dispenser.yaml
 """
 
 from launch import LaunchDescription
@@ -46,17 +51,34 @@ def generate_launch_description():
     arguments.append(DeclareLaunchArgument(
         'emulate_m0609', default_value='true',
         description='stub_sim 이 /m0609/joint_states·gripper/holding 을 낸다. 브릿지가 낼 때 false'))
+    arguments.append(DeclareLaunchArgument(
+        'pharmacy_only', default_value='false',
+        description='orchestrator 가 조제실 구간만 돈다. 적재 뒤 도크로 복귀하고 실은 주문은 HOLD_RETURN'))
+    arguments.append(DeclareLaunchArgument(
+        'dispenser_file', default_value='',
+        description='orchestrator 재고 파일. 비우면 rokey_p3_orchestrator share 의 config/dispenser.yaml'))
+    arguments.append(DeclareLaunchArgument(
+        'order_pool_file', default_value='',
+        description='주문 풀 파일. orchestrator·order_generator·stub_sim·stub_arm·stub_detector 가 같이 읽는다. '
+                    '비우면 share 의 config/order_pool.yaml'))
 
     sim_time = [{'use_sim_time': True}]
     stub = {name: IfCondition(LaunchConfiguration(name)) for name in STUBS}
     publish_clock = LaunchConfiguration('publish_clock')
+    # 풀을 읽는 노드는 모두 같은 파일을 봐야 한다. 빈 값은 문자열로 넘겨 노드가 기본 파일로 간다.
+    pool = {'order_pool_file': ParameterValue(LaunchConfiguration('order_pool_file'), value_type=str)}
 
     return LaunchDescription(arguments + [
         Node(package='rokey_p3_orchestrator', executable='orchestrator',
-             name='orchestrator', parameters=sim_time, output='screen'),
+             name='orchestrator', output='screen',
+             parameters=sim_time + [{
+                 **pool,
+                 'pharmacy_only': ParameterValue(LaunchConfiguration('pharmacy_only'), value_type=bool),
+                 'dispenser_file': ParameterValue(LaunchConfiguration('dispenser_file'), value_type=str),
+             }]),
         Node(package='rokey_p3_orchestrator', executable='order_generator',
              name='order_generator', output='screen',
-             parameters=sim_time + [{'max_requests': ParameterValue(
+             parameters=sim_time + [{**pool, 'max_requests': ParameterValue(
                  LaunchConfiguration('max_requests'), value_type=int)}]),
         Node(package='rokey_p3_orchestrator', executable='event_logger',
              name='event_logger', output='screen',
@@ -65,6 +87,7 @@ def generate_launch_description():
         # stub_sim 은 /clock 을 내면 sim time 을 쓸 수 없고, 안 내면 다른 노드처럼 sim time 을 따른다.
         Node(package='rokey_p3_bringup', executable='stub_sim', name='stub_sim',
              parameters=[{
+                 **pool,
                  'publish_clock': ParameterValue(publish_clock, value_type=bool),
                  'use_sim_time': ParameterValue(NotSubstitution(publish_clock), value_type=bool),
                  'emulate_m0609': ParameterValue(LaunchConfiguration('emulate_m0609'), value_type=bool),
@@ -72,9 +95,9 @@ def generate_launch_description():
         Node(package='rokey_p3_bringup', executable='stub_fleet', name='stub_fleet',
              parameters=sim_time, output='screen', condition=stub['use_stub_fleet']),
         Node(package='rokey_p3_bringup', executable='stub_arm', name='stub_arm',
-             parameters=sim_time + [{'serve_refill': ParameterValue(
+             parameters=sim_time + [{**pool, 'serve_refill': ParameterValue(
                  LaunchConfiguration('use_stub_m0609'), value_type=bool)}],
              output='screen', condition=stub['use_stub_arm']),
         Node(package='rokey_p3_bringup', executable='stub_detector', name='stub_detector',
-             parameters=sim_time, output='screen', condition=stub['use_stub_detector']),
+             parameters=sim_time + [pool], output='screen', condition=stub['use_stub_detector']),
     ])

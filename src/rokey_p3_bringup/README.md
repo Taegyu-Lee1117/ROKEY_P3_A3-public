@@ -29,6 +29,9 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `publish_clock` | `true` | `stub_sim` 이 `/clock` 을 낸다. 브릿지가 `/clock` 을 낼 때 `false` |
 | `run_host` | 빈 값 | `event_logger` 의 run ID 호스트 칸. 마스터에서는 `master01` 또는 `master02`. 비우면 hostname |
 | `emulate_m0609` | `true` | `stub_sim` 이 `/m0609/joint_states`·`/m0609/gripper/holding` 을 낸다. 브릿지가 M0609 를 낼 때 `false` |
+| `pharmacy_only` | `false` | `orchestrator` 가 조제실 구간만 돈다. 적재 뒤 도크로 복귀하고 실은 주문은 `HOLD_RETURN`(reason `pharmacy_only`) |
+| `dispenser_file` | 빈 값 | `orchestrator` 재고 파일. 비우면 `rokey_p3_orchestrator` share 의 `config/dispenser.yaml` |
+| `order_pool_file` | 빈 값 | 주문 풀 파일. `orchestrator`·`order_generator`·`stub_sim`·`stub_arm`·`stub_detector` 가 같은 파일을 읽는다. 비우면 share 의 `config/order_pool.yaml` |
 
 `/clock` 작성자는 하나다(계약 4절). 기본값에서는 `stub_sim` 이 `/clock` 을 만들고, 그래서 `stub_sim` 만 `use_sim_time` 을 쓰지 않는다.
 브릿지가 `/clock` 을 내는 구성에서는 `publish_clock:=false` 를 준다. `stub_sim` 은 `/clock` 을 내지 않고
@@ -42,6 +45,14 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py publish_clock:=false
 
 ```bash
 ros2 launch rokey_p3_bringup stub_loop.launch.py run_host:=master02
+```
+
+protocol `pharmacy-lap-pilot-v1`(조제실 구간 한 바퀴)은 `pharmacy_only:=true` 로 띄운다. 보충을 관측하려면 활성 슬롯 count 1, 다른 슬롯 0 같은 재고 파일을
+`dispenser_file` 로 준다(파일은 run 의 config fingerprint 로 남긴다). 시행마다 `/orchestrator/reset` 을 부르고 새 epoch 의 트립을 센다.
+
+```bash
+ros2 launch rokey_p3_bringup stub_loop.launch.py pharmacy_only:=true dispenser_file:=/path/dispenser_refill.yaml run_host:=master02
+ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset "{epoch: 2}"
 ```
 
 ## 스텁이 지키는 것과 흉내 내는 것
