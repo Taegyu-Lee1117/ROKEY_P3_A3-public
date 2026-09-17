@@ -40,7 +40,8 @@
   epoch 만 오르고 `RESET_DONE` 을 아직 못 봤어도 보내지 않는다. barrier 동안 보내면 거부되고 버려져 긴급 요청까지 사라진다.
 - `max_requests` 는 epoch 마다 센다. 결과까지 받은 요청만 세고, 그 요청을 보낸 epoch 가 지금 epoch 일 때만 센다.
   트립 도중 리셋하면 끊긴 요청의 abort 결과가 epoch 상승 뒤에 오는데, 그것은 새 epoch 의 수에 들어가지 않는다.
-- 파라미터: `order_pool_file`, `max_requests`(0 = 전부), `start_delay_s`, `gap_s`, `reset_settle_s`.
+- 파라미터: `order_pool_file`(빈 값이면 share 의 `config/order_pool.yaml`), `max_requests`(`0` = 전부), `start_delay_s`(`3.0`, wall),
+  `gap_s`(`1.0`, tick 주기. 0.1 보다 작으면 0.1), `reset_settle_s`(`3.5`, wall).
 
 묶음 배송(병실·병동)은 주문 여러 개를 한 요청으로 묶어야 해서 이 파일만으로는 못 만든다. 아직 없다.
 
@@ -55,14 +56,17 @@
   - 이벤트는 epoch 로 그 run 에 쓴다. 주문 상태는 그 `request_id` 를 아는 run 에 쓴다. `order_id` 만으로 묶지 않는다.
   - 보관함 관측은 새 run 이 자기 `RESET_DONE` 을 보기 전에는 새 run 판정에 쓰지 않는다. 이전 run 이 열려 있으면 그쪽에 쓰고,
     아니면 새 run `cabinet.jsonl` 에 `pre_reset: true` 로 남긴다. 관측은 그 run 에 상태가 있는 주문에만 쓴다(`used`).
+    그래서 `orders.jsonl` 에 상태 없이 관측만 있는 행(`claim ""`)은 생기지 않는다.
   - 닫힌 run 은 고치지 않는다. drain 뒤에 온 이전 epoch 이벤트는 새 run 에 `stale: true`, 이전 요청의 상태는 `late: true` 로 남기고 판정에는 안 넣는다.
   - `meta.json` 의 `closed_by_reset_epoch` 는 그 run 을 끝낸 리셋의 epoch 다(종료 경로로 닫혔으면 `null`). `counts` 에 `late`·`pre_reset` 이 있다.
 - 원본 로그는 저장소 밖에 쓴다. 기본 위치는 `$ROS_HOME/rokey_p3/runs` 이고 `log_dir` 로 바꾼다.
+  run ID 의 host 칸은 `run_host`(빈 값이면 hostname)를 소문자·`[a-z0-9-]`·32자로 다듬은 값이다.
   [evidence](../../evidence/README.md) 의 증거 기록은 사람이 이 파일들을 보고 따로 만든다.
 - `/evaluator/cabinet` 은 이 노드만 구독한다. 운영 노드(orchestrator·arm·fleet)는 구독하지 않는다(계약 2.1절).
 - 종료: SIGINT·SIGTERM·SIGHUP(tmux 창 닫기) 어느 것으로 끝나도 열린 run 을 모두(drain 중인 이전 run 포함) 한 번 닫아 `orders.jsonl`·`meta.json` 을 남긴다. SIGKILL 은 못 막는다.
   `ros2 launch` 는 SIGTERM 을 받으면 자식에게 신호를 보내지 않고 끝나므로 SIGINT 로 내린다(docker 는 `STOPSIGNAL SIGINT` 또는 `docker kill -s INT`).
   SIGHUP 처리기는 Python 처리기라 spin 이 깨어나야 돈다. 받을 메시지가 없어도 돌도록 0.5 s steady clock 타이머로 spin 을 깨운다(`/clock` 이 멈춰도 돈다).
+  같은 타이머가 `run_drain_s` 가 지난 이전 run 을 닫는다(메시지가 없어도 최대 0.5 s 늦게).
 
 ## 보충 클라이언트 (orchestrator 노드 안)
 
@@ -77,7 +81,9 @@
   `REFILL_DONE` 은 m0609/arm 이 낸다(계약 2.6절).
 - 실패(거부·서버 없음·`success=false`·90 s sim 시한 초과)는 재고를 건드리지 않는다. `refill_retry_delay_s`(5.0) 뒤 다시,
   `refill_max_attempts`(3) 번째 실패면 경고를 남기고 리셋 전까지 그 약품을 보충하지 않는다.
-- 리셋은 활성 `Refill` 을 `/sim/reset` 호출보다 먼저 cancel 하고, 새 재고로 처음부터 본다. 이전 epoch 결과는 버린다.
+  시한 초과로 cancel 한 goal 은 종결이 오거나 `cancel_wait_s`(10 s wall)가 지나야 다시 보낸다. 그 사이 온 늦은 결과는 token 이 달라 재고·선반을 바꾸지 않는다.
+- 리셋 barrier 에 들어가면 시도 횟수·포기 표시를 비우고 barrier 동안 새 `Refill` goal 을 내지 않는다. 활성 `Refill` 은 drain 에서 cancel 된다.
+  재고·선반은 `/sim/reset` 이 ok 한 뒤 파일 값으로 돌아간다(아래 리셋 절 3). 이전 epoch 결과는 버린다.
 - 캐니스터의 로트·유통기한·수량 출처는 orchestrator 데이터다(계약 2.1절 끝). `config/dispenser.yaml` 최상위 `shelf:` 에
   약품별 캐니스터를 꺼내는 순서대로 적는다. 보낼 때 맨 앞을 보고(peek), 성공했을 때만 뺀다(pop). 선반이 비면 보내지 않고 경고를 한 번 남긴다.
   리셋하면 파일을 다시 읽어 선반도 돌아간다. arm 결과의 `lot_id` 는 기록용이다. 성공 로그에만 남기고, 달라도 재고는 선반 값이다.
@@ -91,7 +97,7 @@
   조건이 unknown 이면 기다린다. 타임아웃은 진입 허가가 아니다.
 - 액션 서버·서비스가 아직 안 보이는 것도 unknown 이다. 거부로 세지 않고 `server_wait_s`(기본 10.0, wall) 까지 기다렸다 보낸다.
   `/sim/reset` 은 예외로 `reset_timeout_s`(30 s) 전체를 서버 탐색에 쓴다.
-  넘으면 그때 거부(서비스는 `no_server`)로 넣는다. 기다리는 동안 epoch 가 바뀌거나 FSM 이 cancel 하면 보내지 않는다.
+  넘으면 그때 거부로 넣는다(`Dispense` 는 `no_server` 거부, `/sim/reset` 은 리셋 실패). 기다리는 동안 epoch 가 바뀌거나 FSM 이 cancel 하면 보내지 않는다.
 - goal·서비스 호출마다 token(epoch, owner `trip`·`refill`, 순번)을 붙인다. 결과·피드백은 그 token 으로 FSM·보충 클라이언트에 들어가고,
   지금 기다리는 token 이 아니면 버린다. 같은 epoch 안에서도 이전 goal 의 늦은 결과가 새 goal·재고·선반을 바꾸지 못한다.
   수락 전에 cancel 하면 수락되자마자 cancel 하고 결과(종결)까지 본다. 결과는 액션 status(CANCELED·ABORTED)를 먼저 본다.
@@ -105,13 +111,17 @@
 - 조제기 이벤트(`DISPENSER_PAUSED`, `DISPENSER_RESUMED`, `REFILL_REQUESTED`)의 `robot_id` 는 `dispenser` 다.
 - 리셋 barrier 는 `ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset` 로 들어간다. 응답은 곧바로 ok 다(barrier 완료가 아니다).
   새 epoch 는 항상 지금 epoch + 1 이다(계약 4절). 요청의 `epoch` 는 쓰지 않고, 응답 `message` 에 실제 epoch 가 있다.
-  1. 끊긴 주문을 이전 epoch·이전 request_id·같은 stamp 로 `ABORT`(`reset_interrupted`)·`ORDER_DONE`. Deliver 결과는 aborted 한 번.
-  2. epoch +1, `RESET_BEGIN`(새 epoch). 팔 노드는 여기서 명령을 멈춘다.
-  3. drain: 활성 goal(트립·보충) 전부 cancel, 종결을 `cancel_wait_s`(wall) 까지 기다린다. 넘으면 경고를 남기고 진행하며 `RESET_DONE.detail` 이 `drain_timeout`.
+  번호는 계약 6절과 같다.
+  0. Deliver 를 거부하기 시작하고 새 보충 goal 을 내지 않는다. 끊긴 주문을 이전 epoch·이전 request_id·같은 stamp 로 `ABORT`(`reset_interrupted`)·`ORDER_DONE`.
+     이미 종료 상태인 주문은 덮지 않는다. Deliver 결과는 aborted 한 번. 그다음 epoch +1, `RESET_BEGIN`(새 epoch). 팔 노드는 여기서 명령을 멈춘다.
+  1. drain: 활성 goal(트립·보충) 전부 cancel, 종결을 `cancel_wait_s`(wall) 까지 기다린다. 넘으면 경고를 남기고 진행하며 `RESET_DONE.detail` 이 `drain_timeout`.
      그래도 종결이 안 온 goal 은 goal 표에서 뺀다(다음 리셋이 또 기다리지 않게). 뒤늦게 수락되면 곧바로 cancel 한다.
-  4. `/sim/reset(새 epoch)`. `reset_timeout_s`(wall) 안에 ok 면 재고·선반·요청 사용 표를 파일 값으로 되돌리고 `RESET_DONE` → 3 s wall 뒤 요청 수락.
-  - false·예외·시한 초과면 **리셋 실패로 멈춘다.** Deliver 거부, `RESET_DONE` 없음, 자동 재시도 없음, 10 s 마다 에러 로그. 새 `/orchestrator/reset` 이 새 epoch 로 다시 시작한다.
-  - barrier 중 리셋 요청은 합류한다(epoch 를 다시 올리지 않는다). barrier 중에는 새 보충 goal 을 내지 않는다. 상한은 wall 이라 sim 이 멈춰도 돈다.
+  2. `/sim/reset(새 epoch)`. 응답 상한은 `reset_timeout_s`(wall, 서버 탐색 포함).
+  3. ok 한 뒤에만 재고·선반·요청/주문 사용 표를 파일 값으로 되돌리고 `RESET_DONE`(새 epoch).
+  4. fleet·arm 쪽 처리(계약 6절 4). 이 노드는 하는 일이 없다.
+  5. `RESET_DONE` 뒤 3 s wall 지나야 요청을 받는다.
+  - false·예외·시한 초과면 **리셋 실패로 멈춘다.** Deliver 거부, `RESET_DONE` 없음, 재고 안 되돌림, 자동 재시도 없음, ERROR 로그 한 번과 그 뒤 10 s 마다. 새 `/orchestrator/reset` 이 새 epoch 로 0 부터 다시 시작한다.
+  - 1-2(drain·`/sim/reset` 응답 대기) 중에 온 리셋 요청은 합류한다(epoch·상한 그대로, 응답 ok). 상한은 wall 이라 sim 이 멈춰도 돈다.
 - 복귀(도크) goal 이 거부되면 5 s 뒤 1회 더 보낸다(계약 5절). 끝내 거부·미도착이면 `DOCKED` 없이 Deliver `success=false` 다.
 - **`SUCCESS` 를 내지 않는다.** 주장은 `DELIVERED` 까지이고 판정은 `event_logger` 가 한다(계약 8절).
 - 재고는 `config/dispenser.yaml` 이다. 리셋하면 이 파일의 값으로 되돌린다.

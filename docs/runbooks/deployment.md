@@ -69,6 +69,62 @@ docker kill -s INT p3-stub
 문제 발생 시 [진단 packet](../templates/diagnostic.md)을 클라우드에 보낸다.
 긴급 정지와 승인된 롤백은 가능하다. 새 실행 기록을 남긴다.
 
+## 관측 세션으로 돌리는 절차
+
+9/17 에 `master02` 의 관측 세션(마클2)이 스텁 루프를 돌린 방식을 절차로 옮겼다.
+기록 세션은 마스터에서 이 절차를 직접 돌리지 않았다. 명령은 `main` 코드와 위 "중지" 절 기준이다.
+
+### 1. 후보 커밋을 따로 받는다
+
+```bash
+git worktree add ../candidate/<sha> <sha>
+cd ../candidate/<sha>
+source /opt/ros/jazzy/setup.bash
+colcon build
+```
+
+- 후보마다 디렉토리를 새로 만들어 이전 `build`·`install` 과 섞지 않는다(배포 전 5).
+- 실행 셸은 이 디렉토리의 `install/setup.bash` 하나만 source 한다.
+- `master02` 의 개발 clone(`/home/rokey/Dev/cobot3_ws/ROKEY_P3_A3`)은 개인 작업 사본이다. 9/17 에 HEAD 가 `5107d7e` 였고 추적 안 된 파일이 있었다. 배포에 쓰지 않는다.
+
+### 2. tmux 안에서 띄우고 C-c 로 내린다
+
+```bash
+tmux new-session -d -s p3
+tmux send-keys -t p3 "source install/setup.bash && ros2 launch rokey_p3_bringup stub_loop.launch.py run_host:=master02" Enter
+# 끝낼 때
+tmux send-keys -t p3 C-c
+```
+
+- 창을 닫거나(`kill-window`) 세션을 죽이지 않는다. 이유는 위 "중지" 절.
+- 멈춘 뒤 고아 노드가 없는지 본다. 아무것도 안 나와야 한다.
+
+```bash
+pgrep -af rokey_p3
+```
+
+- 남은 노드가 있으면 번호로 하나씩 죽이지 말고, 그 노드가 뜬 tmux 세션이나 컨테이너 이름으로 내린다. 9/17 에 PID 목록으로 kill 하다 `systemd --user` 가 섞여 사용자 세션이 통째로 끝난 일이 있었다([세션 운영](../process/agent-workflow.md#917-부터의-세션-운영)).
+
+### 3. run 파일 다섯 개를 확인한다
+
+run 디렉토리는 기본 `$HOME/.ros/rokey_p3/runs/<run-id>/` 다(`log_dir` 로 바꿨으면 그 경로).
+
+```bash
+ls $HOME/.ros/rokey_p3/runs/<run-id>/
+```
+
+`events.jsonl`, `order_status.jsonl`, `cabinet.jsonl`, `orders.jsonl`, `meta.json` 다섯 개가 있어야 한다.
+뒤의 둘이 없으면 run 이 닫히지 않은 것이라 evidence 로 쓰지 않는다.
+
+### 4. 집계기를 돌린다
+
+```bash
+python3 tools/aggregate_runs.py --run $HOME/.ros/rokey_p3/runs/<run-id> --protocol experiments/protocols/pharmacy-lap-pilot-v1.json
+```
+
+출력 `status` 의 뜻과 9/17 실제 run 결과는 [도구 README](../../tools/README.md#run-디렉토리-집계).
+스텁 조합의 시간 값은 성능이 아니다. evidence run manifest 는 사람이 이 출력을 보고 따로 쓴다.
+
 ## 롤백
 - 기동 실패, heartbeat/clock/인터락 이상, 회귀·protocol의 중단 조건이면 후보 실행을 멈춘다.
 - 원본을 보존한 뒤 양쪽 프로세스를 정지하고 이전 승인 SHA·설정 조합으로 재기동한다.

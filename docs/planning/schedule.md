@@ -111,6 +111,12 @@ A 가 9/20 에 안 돌면 B 를 시작하지 않는다. 9/22 는 A 안정화에 
 `stub_loop.launch.py` 의 `use_stub_*` 인자를 하나씩 `false` 로 바꾸며 붙인다. 세션들이 "마스터에서 확인"으로 남긴 값은
 USD 조인트 이름, QR 판독 거리·해상도·`qr_min_size_px`, 봉투 폭 `pouch_width_m`, 색 검출 HSV, 도킹 허용오차 `tol_xy`·`tol_yaw` 다.
 
+**9/17 저녁 현재.** `main` 에 #50-#87 이 들어갔다. 코드 쪽은 리셋 barrier v2(#76 `RESET_BEGIN`, #77 goal token, #78 팔 울타리, #80), 조제실 구간만 도는 `pharmacy_only`(#57),
+M0609 보충 `m0609_arm`·`Refill` 클라이언트(#51, #58), stub_sim `publish_clock`(#54), `event_logger` 신호 처리와 run 경계(#65, #73, #87), 리셋 뒤 발행기(#72, #84), `sim/standalone/minimal_clock.py` 0단계(#83)다.
+문서 쪽은 계약 v1·ADR 0001 을 코드에 맞춤(#59, #61, #81, #82, #86), pilot protocol·집계기(#62, #63), README 실행 절차(#64, #70, #75)다. 계약·ADR 은 여전히 proposed 다.
+`master02` 에서 네이티브 빌드로 스텁 루프를 돌렸고 리셋 3회, 트립 중 리셋 5회를 관측했다(마클2). `master01`·`master02` 사이 도메인 115 토픽 양방향도 확인했다([9/17 실측](../setup/ros2-wired-network.md#917-실측)).
+Isaac 브릿지로 실물 노드가 스텁을 대신한 기록은 저장소에 없고 PC 간 Isaac `/clock` 은 미확인이다. 그래서 9/17 판정은 **미달(부분)** 이다.
+
 ## 날짜별 — 누가 언제 무엇을
 
 각 칸은 그날 저녁에 "된다/안 된다"로 판정할 수 있는 크기다. 브랜치 `feat/<패키지>-<주제>` 하나에 칸 하나.

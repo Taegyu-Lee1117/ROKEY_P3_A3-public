@@ -36,8 +36,8 @@
 
 | 별칭 | OS / 커널 | CPU / RAM | GPU / VRAM / 드라이버 | Isaac | ROS·RMW | 확인일 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `master01` | | | | | | |
-| `master02` | | | | | | |
+| `master01` (`IsaacSim14`) | Ubuntu 24.04.4 / 커널 미확인 | 미확인 | RTX 5080 Laptop / 미확인 / 미확인 | Isaac Sim Full 5.1.0 (GUI 창 제목) | Jazzy 미확인 / `rmw_fastrtps_cpp` | 2026-09-17 (마클1) |
+| `master02` (`IsaacSim07`) | Ubuntu 24.04.4 / 6.14.0-27 | 24 코어 / 62G / NVMe 937G | RTX 5080 Laptop / 16303 MiB / 580.173.02 | 5.1.0-rc.19+release.26219 (홈 디렉토리 `isaacsim/VERSION`) | Jazzy / `rmw_fastrtps_cpp` | 2026-09-17 (마클2) |
 | `dev01` (`romanty-LOQ-15AHP10`, Lenovo LOQ 15AHP10) | Ubuntu 26.04.1 LTS / 커널 미확인 | AMD Ryzen 7 250 / 16 GiB / 512 GB | Radeon 780M 내장 (NVIDIA 없음) | 해당 없음 | 미확인 — **26.04 라 Jazzy 설치 가능 여부 확인 필요** | 2026-09-15 |
 | `dev02` | | | | | | |
 | `dev03` | | | | | | |
@@ -56,3 +56,35 @@ GPU 가 없는 노트북은 `nvidia-smi` 가 실패하는 게 정상이다. 그�
 `dev01` 은 설정 → 정보 화면 기준이며 커널·ROS 는 위 명령으로 다시 채운다.
 마스터는 Ubuntu 24.04 인데 노트북이 26.04 면 ROS 2 Jazzy 공식 패키지(24.04 용)가 안 잡힐 수 있다. `ls /opt/ros` 로 확인하고 없으면 24.04 Docker 또는 듀얼부팅을 검토한다.
 로그인 이메일, 키, 토큰은 표에 넣지 않는다.
+
+## 마스터 9/17 실측
+
+위 표의 마스터 두 줄은 9/17 에 각 마스터의 관측 세션(마클1 은 `master01`, 마클2 는 `master02`)이 확인한 값이다.
+기록 세션은 마스터에서 직접 확인하지 않았다. "미확인" 칸은 그날 명령을 돌리지 않은 것이다.
+
+두 대 공통:
+
+| 항목 | 값 |
+| --- | --- |
+| `ROS_DOMAIN_ID` | `115` |
+| `RMW_IMPLEMENTATION` | `rmw_fastrtps_cpp` |
+| `FASTRTPS_DEFAULT_PROFILES_FILE` | 홈 디렉토리 `.ros/fastdds_whitelist.xml`, `.bashrc` 에서 설정 |
+| 방화벽 | ufw `ENABLED=no` |
+
+`master01`:
+
+| 항목 | 값 |
+| --- | --- |
+| 유선 | `10.10.0.1`, 인터페이스 `enp131s0` |
+| Isaac | Isaac Sim Full 5.1.0. GUI 창 제목으로 확인, 빌드 번호는 미확인 |
+
+`master02`:
+
+| 항목 | 값 |
+| --- | --- |
+| 유선 | `10.10.0.2` |
+| tmux | 3.4. 9/17 재범 설치 |
+| ultralytics·`nvcc` | 둘 다 없음(9/17). 설치 요청은 9/18 스크럼 안건 |
+| unattended-upgrades | 활성. `Automatic-Reboot` 줄은 모두 주석이다 |
+
+`dev02`-`dev04` 는 아직 비어 있다.
