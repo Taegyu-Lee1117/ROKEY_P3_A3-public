@@ -13,6 +13,7 @@
 | `ros2 run rokey_p3_orchestrator orchestrator` | `Deliver` 서버. 트립 FSM 배선, 인터락 사전 확인, 리셋 barrier, `Refill` 클라이언트 | 1절, 2.3절, 5절, 6절 |
 | `ros2 run rokey_p3_orchestrator order_generator` | 주문 풀을 읽어 `Deliver` goal 을 한 건씩 낸다 | 1절, 2.5절 |
 | `ros2 run rokey_p3_orchestrator event_logger` | `/events`, `/orders/status`, `/evaluator/cabinet` 을 run 별 JSONL 로 | 1절, 8절 |
+| `ros2 run rokey_p3_orchestrator status_monitor` | 구독만 하는 텍스트 상태 화면(1 Hz). 시연·통합 때 한 화면으로 흐름을 본다 | 2절, 4절 |
 
 ## 순수 로직 (ROS 없이 테스트한다)
 
@@ -25,6 +26,7 @@
 | `trip_fsm.py` | 트립 상태·전이·guard·이벤트. ADR 0001 의 표 |
 | `dispenser_inventory.py` | 슬롯 2개, FEFO, 임계값, 정지·재개, 보충 요청 목록, 보충 선반 |
 | `refill_planner.py` | 보충 goal 을 언제·어느 슬롯으로 보내고 결과를 재고에 넣을지. 재시도·시한·리셋 |
+| `status_view.py` | status_monitor 화면 조립. 받은 메시지 모으기(`StatusModel`)와 텍스트 한 장(`render`) |
 
 `ros_qos.py` 는 계약 2절의 QoS 약어(S·R·H·L)를 함수로 옮긴 것이고 `rclpy` 를 import 한다.
 
@@ -67,6 +69,28 @@
   `ros2 launch` 는 SIGTERM 을 받으면 자식에게 신호를 보내지 않고 끝나므로 SIGINT 로 내린다(docker 는 `STOPSIGNAL SIGINT` 또는 `docker kill -s INT`).
   SIGHUP 처리기는 Python 처리기라 spin 이 깨어나야 돈다. 받을 메시지가 없어도 돌도록 0.5 s steady clock 타이머로 spin 을 깨운다(`/clock` 이 멈춰도 돈다).
   같은 타이머가 `run_drain_s` 가 지난 이전 run 을 닫는다(메시지가 없어도 최대 0.5 s 늦게).
+
+## status_monitor
+
+시연·통합 때 마스터에서 흐름을 한 화면으로 본다(시나리오의 마스터 2 상태 GUI 자리). **구독만 한다.** 발행·서비스 호출·액션이 없고 판정에 쓰지 않는다.
+
+```bash
+ros2 run rokey_p3_orchestrator status_monitor                    # 1 Hz 로 화면을 지우고 다시 그린다
+ros2 run rokey_p3_orchestrator status_monitor --no-clear         # 지우지 않고 이어 쓴다(tmux 로그)
+ros2 run rokey_p3_orchestrator status_monitor --once             # 2 s wall 동안 모은 뒤 한 번 찍고 끝낸다
+ros2 run rokey_p3_orchestrator status_monitor --robot-id amr_2   # AMR 네임스페이스(기본 amr_1)
+```
+
+- 머리줄: epoch(받은 이벤트 중 최대), `/clock` 의 sim time 과 신선도(2.0 s wall 넘으면 `STOPPED`), 트립 단계.
+  트립 단계는 최근 트립 이벤트 이름으로 **추정**한 것이다(FSM 상태를 읽지 않는다). 조제기·M0609 이벤트는 단계를 바꾸지 않는다.
+- 주문: `/orders/status` 의 최근 8행(request_id·order_id·상태·reason). 이전 epoch 요청은 `*` 로 표시한다.
+- 조제기: `/pharmacy/dispenser/status` 의 약품별 슬롯 A/B(lot·수량, `*` 는 활성), 멈춘 약품 `PAUSED`, 대기열.
+- 인터락 신호: `/<robot>/arm/at_home`, `/<robot>/base/stopped`, `/<robot>/gripper/holding`, `/pharmacy/belt`, `/m0609/arm/at_home`.
+  값과 받은 지 몇 초인지. 1.0 s wall 을 넘으면 `unknown`(계약 4절).
+- 최근 이벤트 12줄(stamp·robot_id·name·order_id·detail). `RESET_BEGIN`·`RESET_DONE` 은 구분선으로 그린다.
+- `/evaluator/cabinet` 은 평가 전용 경로라 기본으로 구독하지 않는다(계약 2.1절). `--with-evaluator` 면 주문 행에 관측한 보관함을 붙인다.
+- 그리기는 ANSI 지우기와 다시 쓰기다(의존성 없음). 폭은 고정폭 글꼴·한 글자 한 칸으로 가정한다. 그리기 타이머는 steady clock 이라 `/clock` 이 멈춰도 화면은 갱신된다.
+- Ctrl-C(SIGINT)로 끝낸다.
 
 ## 보충 클라이언트 (orchestrator 노드 안)
 
