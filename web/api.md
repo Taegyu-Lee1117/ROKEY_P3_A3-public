@@ -1,0 +1,978 @@
+# 관제 웹 서비스 — 백엔드 API v0.1 (초안)
+
+ROKEY_P3_A3 병원 약제 배송 시뮬의 ROS 2 상태를 브라우저로 내보내는 게이트웨이.
+프론트는 이 문서만 보고 시작할 수 있다.
+
+- 상태: **초안**. `status_view.py` 원문 대조 전이라 아래 "미확정" 표시 항목은 바뀔 수 있다.
+- 기본 bind: `127.0.0.1:8000`. 호스트는 `--host`, 포트는 `--port` 로만 변경.
+- 개발용 실행: `python -m app.main --mock` (ROS 없이 fixture 재생, 프론트는 이 모드로 개발)
+- 실물 실행: `python -m app.main` (ROS 2 Jazzy 환경 source 필요)
+- 명령 API(2단계)는 `--allow-commands` 로 띄웠을 때만 열린다. 기본은 **403**.
+
+---
+
+## 0. 공통 규약
+
+### 0.1 시간
+
+| 필드 | 뜻 |
+|---|---|
+| `sim_s` | 시뮬 시각(초, float). ROS `header.stamp` 기준. |
+| `wall` | 서버가 수신한 실제 시각. ISO 8601 UTC, 밀리초 3자리 (`2026-09-17T08:12:03.412Z`). |
+
+판정·정렬은 `sim_s` + `epoch`, 신선도(stale) 판정은 `wall` 을 쓴다. 섞지 않는다.
+
+**리셋이 `sim_s` 를 되감는다고 가정하지 마라.** 우리 리셋은 타임라인을 Stop 하지 않아서
+`/clock` 이 되감기지 않는다(스텁도 Isaac 스테이지도). 되감길 수도 있고 아닐 수도 있다 —
+**세대 구분은 언제나 `epoch` 으로 하고 `sim_s` 비교로 하지 마라.**
+
+### 0.2 epoch 과 리셋
+
+`Event.epoch`(uint32) 가 리셋 세대다. `RESET_BEGIN` 이 새 epoch 를 연다.
+**프론트는 `epoch` 이 바뀌면 화면 상태를 통째로 버리고 새 snapshot 으로 다시 그려야 한다.**
+epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
+
+### 0.3 seq (커서)
+
+서버는 수신한 이벤트마다 **도착 순서대로 1부터 증가하는 정수 `seq`** 를 붙인다.
+`seq` 는 서버가 만든 것이고 ROS 에는 없다. 페이지네이션·재연결 복구는 전부 `seq` 로 한다.
+
+**`seq` 는 커서일 뿐 표시 순서가 아니다.** 목록의 순서는 `status_view.event_key`
+= `(epoch, 리셋 구분, stamp, 도착 순번)` 로 정한다(그 함수를 `import` 해서 쓴다).
+
+이게 중요한 이유: `/events` 는 `transient_local` 이라 **늦게 붙으면 지난 이벤트가 작성자별로
+뭉쳐서 한꺼번에 온다.** 도착 순서로 그리면 늦게 연 화면의 타임라인이 통째로 뒤죽박죽이 된다.
+서버가 정렬해서 주므로 **프론트는 받은 순서대로 그리면 된다.**
+
+서버가 재시작하면 `seq` 는 1로 돌아간다. snapshot 의 `server_run_id` 가 바뀌므로
+프론트는 `server_run_id` 가 달라지면 커서를 버리고 처음부터 받는다.
+
+### 0.4 오류
+
+```json
+{ "error": { "code": "duplicate_request_id", "message": "request_id 가 이미 쓰였다: web-0001" } }
+```
+
+**화면 분기는 `code` 로 한다. `message` 로 분기하지 마라** — 문구는 다듬을 수 있다.
+`message` 는 사람에게 그대로 보여 주는 용도다.
+
+| HTTP | `code` | 언제 |
+|---|---|---|
+| 400 | `bad_request` | 파라미터·본문 형식 오류 (`request_id` 없음, `order_id` 없음 등) |
+| 403 | `commands_disabled` | 명령 API 인데 `--allow-commands` 가 없다 |
+| 503 | `no_ros` | 실물 모드인데 ROS 연결이 없다 |
+| 409 | `duplicate_request_id` | `request_id` 가 이미 쓰였다 |
+| 409 | `empty_orders` | `orders` 가 비었다 |
+| 409 | `bad_destination` | `destination_id` 가 구역 ID 모양이 아니다 |
+| 409 | `unknown_or_used_order` | 주문 풀에 없거나 이미 쓰인 `order_id` |
+| 409 | `trip_in_progress` | 진행 중 트립이 있다 |
+| 409 | `barrier_running` | 리셋 barrier 중이거나, `RESET_DONE` 뒤 3.5 s 가 안 지났다 (§1.4) |
+| 409 | `rejected` | 그 밖 — **실물에서 사유 없이 거부된 경우가 여기로 온다** |
+
+`trip_in_progress` 는 **사람이 잠깐 기다렸다 다시 누르면 되는 유일한 거부**다. 나머지 409 는
+입력을 고쳐야 한다. 화면에서 이 둘을 다르게 다루면 쓰기 편해진다.
+
+#### 실물과 mock 의 차이 — 중요
+
+**실물에서는 goal 거부에 사유가 실려 오지 않는다.** 거부는 `Event` 도 남기지 않는다.
+그래서 서버는 **보내기 전에 orchestrator 의 수락 조건을 미리 검사해서** 위 코드를 붙인다.
+
+- 미리 잡은 것 → 구체적인 `code` (`duplicate_request_id` 등)
+- **미리 못 잡고 orchestrator 가 거부한 것 → `rejected`** (사유를 알 수 없다)
+
+즉 `rejected` 는 "서버가 예상하지 못한 거부" 라는 뜻이다. mock 에서는 거의 안 나오지만
+실물에서는 나올 수 있다. 화면은 이 경우 **"요청이 거부됐습니다 (사유 불명)"** 정도로 처리해야 한다.
+
+---
+
+## 1. GET /api/snapshot
+
+현재 전체 상태 한 장. 프론트는 첫 화면에서 이것 하나만 받으면 된다.
+
+```json
+{
+  "server_run_id": "5f2c1a90",
+  "server_time": "2026-09-17T08:12:03.412Z",
+  "mode": "mock",
+  "commands_enabled": false,
+  "mock_faults": [],
+  "seq": 1042,
+  "epoch": 3,
+  "reset_in_progress": false,
+  "accepting_requests": true,
+  "accept_after_wall": null,
+  "clock": {
+    "sim_s": 184.25,
+    "alive": true,
+    "age_wall_s": 0.08
+  },
+  "trip": {
+    "request_id": "req-0007",
+    "mode": 1,
+    "mode_name": "MODE_URGENT",
+    "mode_source": "event_detail",
+    "destination_id": "bed_a1",
+    "robot_id": "amr_1",
+    "phase": "arriving",
+    "phase_label": "병동 도착 직전",
+    "phase_source": "status_view",
+    "started_sim_s": 120.5,
+    "last_event_sim_s": 183.9,
+    "orders": [
+      {
+        "order_id": "ord-12",
+        "patient_id": null,
+        "item_id": null,
+        "state": 2,
+        "state_name": "DELIVERED",
+        "reason": "",
+        "stamp": 183.1
+      }
+    ]
+  },
+  "dispenser": {
+    "paused": true,
+    "paused_item_ids": ["drug-ibu"],
+    "refilling": true,
+    "refilling_item_ids": ["drug-ibu"],
+    "queue_length": 2,
+    "belt_occupied": false,
+    "slots": [
+      {
+        "item_id": "drug-ibu",
+        "slot": 0,
+        "slot_name": "A",
+        "lot_id": "L-2409",
+        "expiry": "2027-03-01",
+        "count": 0,
+        "active": false
+      },
+      {
+        "item_id": "drug-acet",
+        "slot": 1,
+        "slot_name": "B",
+        "lot_id": "L-2411",
+        "expiry": "2027-06-30",
+        "count": 7,
+        "active": true
+      }
+    ],
+    "stamp": 183.0,
+    "wall": "2026-09-17T08:12:02.900Z",
+    "stale": false
+  },
+  "belt": {
+    "occupied": false,
+    "at_end": false,
+    "order_id": "",
+    "stamp": 183.8,
+    "wall": "2026-09-17T08:12:03.330Z",
+    "stale": false
+  },
+  "signals": {
+    "arm_at_home":     { "value": false, "wall": "2026-09-17T08:12:03.400Z", "age_wall_s": 0.01, "stale": false },
+    "base_stopped":    { "value": false, "wall": "2026-09-17T08:12:03.400Z", "age_wall_s": 0.01, "stale": false },
+    "gripper_holding": { "value": true,  "wall": "2026-09-17T08:12:03.400Z", "age_wall_s": 0.01, "stale": false },
+    "belt":            { "value": false, "wall": "2026-09-17T08:12:03.330Z", "age_wall_s": 0.08, "stale": false },
+    "m0609_at_home":   { "value": true,  "wall": "2026-09-17T08:10:41.000Z", "age_wall_s": 82.4, "stale": true }
+  },
+  "cabinet": {
+    "order_id": "ord-12",
+    "cabinet_id": "bed_a1",
+    "present": true,
+    "wall": "2026-09-17T08:12:01.100Z",
+    "source": "evaluator",
+    "display_only": true
+  },
+  "recent_events": [],
+  "alarms": []
+}
+```
+
+- `trip` 은 진행 중 트립이 없으면 `null`. (orchestrator 는 동시에 한 트립만 받는다.)
+- **`mock_faults`** 가 비어 있지 않으면 **고장 흉내가 켜진 서버다**(§11). 화면은 "고장 흉내 중"
+  배지를 띄워야 한다 — 그때 보이는 빨간 알람이 진짜인지 흉내인지 사람이 구분해야 한다.
+  실물 모드와 평소 mock 에서는 `[]` 다.
+- **`orders[].state_name` 으로 `SUCCESS` 는 절대 오지 않는다.** `OrderStatus.msg` 원문:
+  *"The orchestrator never publishes this one; event_logger writes it into the run record from
+  /evaluator/cabinet only."* orchestrator 가 주장하는 최선은 `DELIVERED` 이고, `SUCCESS` 판정은
+  평가 노드가 기록에만 남긴다. **화면에 `SUCCESS` 자리를 만들어도 실물에서는 채워지지 않는다.**
+- **`accepting_requests`** 가 `false` 면 지금 `POST /api/requests` 가 `barrier_running` 으로
+  거부된다. **화면은 이 값으로 보내기 버튼을 잠가야 한다.**
+- **`accept_after_wall`** 은 언제 다시 받는지다 (§1.4). `null` 이면 "아직 모른다".
+- **`trip.robot_id` 는 `null` 일 수 있다.** 요청이 수락된 직후에는 아직 로봇이 안 붙는다.
+- `dispenser`, `belt` 는 아직 한 번도 못 받았으면 `null`.
+- **`cabinet` 은 기본이 `null` 이다.** `/evaluator/cabinet` 은 **평가 전용** 토픽이고, 계약상
+  운영 노드는 구독하지 않는다. 웹은 운영 노드가 아니라 표시만 하므로 구독은 허용되지만
+  **`--show-evaluator` 로 켜야** 나온다. 나올 때는 `source:"evaluator"`,
+  `display_only:true` 가 붙는다 — **판정에 쓰지 마라.**
+- `recent_events` 는 §2 의 이벤트 객체 배열(기본 12개, `status_view.StatusModel(max_events=12)` 와 같게).
+- `alarms` 는 §4 의 알람 객체 배열(현재 살아있는 것).
+- `signals` 의 5개 키는 고정이다: `arm_at_home`, `base_stopped`, `gripper_holding`, `belt`, `m0609_at_home`.
+
+### 1.1 신선도(stale) 기준
+
+**신선도는 언제나 `wall` 로 잰다** — 수신 노드의 steady clock 기준이다(계약 4절). sim 아니다.
+
+| 대상 | 임계 | 발행 주기 | 근거 |
+|---|---|---|---|
+| 상태 heartbeat (`signals.*`, `belt`) | `1.0 s` | **H = 5 Hz** (`gripper_holding` 은 10 Hz) | 계약 4절 값 |
+| `/clock` | `2.0 s` → `clock.alive=false` | — | 계약 4절 값 |
+| `dispenser` | **`3.0 s`** | **L = 변화 시 + 1 Hz** | **계약에 임계 없음 — 웹 표시용** |
+
+`1.0 s` 는 5 Hz 에서 **5주기 누락**에 해당하므로 빡빡하지 않다.
+
+`DispenserStatus` 는 heartbeat(H)가 아니라 **latched(L)** 다 — 변화가 있을 때와 1 Hz 로만 온다.
+여기에 `1.0 s` 를 쓰면 **가짜 stale 이 깜빡인다.** 그래서 `3.0 s` 를 따로 쓴다.
+이 값은 계약에 없는 **우리 표시용 판단**이고, `status_view` 가 dispenser 신선도를 어떻게 다루는지
+클론 뒤 원문으로 맞춘다(**미확정**).
+
+> `STATUS_STALE` 알람은 `signals` 5개만 본다. `dispenser.stale` 은 화면 표시용 표식이고
+> 알람을 만들지 않는다.
+
+**`belt` 가 낡으면 그냥 표시 문제가 아니다.** `BeltState.msg` 원문: *"No message for 1.0 s wall
+means unknown, and unknown forbids both dispensing and picking."* 즉 벨트 상태를 모르면
+**배출도 픽도 못 한다** — 조제실이 멈춘다. 화면에서 이 신호의 `stale` 은 다른 넷보다 무겁게
+다루는 편이 좋다.
+
+### 1.4 리셋 barrier — 언제 요청을 넣을 수 있나
+
+리셋은 **두 단계로** 요청을 막는다. 둘 다 `barrier_running` 으로 거부된다.
+
+| 구간 | `reset_in_progress` | `accepting_requests` | `accept_after_wall` |
+|---|---|---|---|
+| 평소 | `false` | `true` | `null` |
+| `RESET_BEGIN` 부터 `RESET_DONE` 까지 | **`true`** | `false` | `null` (언제 풀릴지 모른다) |
+| `RESET_DONE` 부터 **3.5 s wall** 까지 | `false` | **`false`** | 풀리는 시각 (ISO) |
+| 그 뒤 | `false` | `true` | `null` |
+
+**`RESET_DONE` 이 왔다고 바로 넣을 수 있는 게 아니다.** orchestrator 는 `_accept_after` 까지
+약 3 s 더 거부한다(계약 6절 5). 발행기가 `reset_settle_s` 3.5 s 를 기다리는 이유이고,
+status_view 의 표시가 `리셋 끝(3 s 뒤 요청 수락)` 인 이유다.
+
+**이 창은 wall 시각으로 잰다** — sim 시각이 아니다. orchestrator 가 `time.monotonic()` 을 쓴다.
+
+화면은 `accepting_requests` 로 버튼을 잠그고, `accept_after_wall` 까지 남은 시간을 보여 주면 된다.
+
+### 1.2 trip.phase 와 trip.phase_label
+
+| 필드 | 쓰임 |
+|---|---|
+| `phase` | 영문 키. **프론트의 분기는 이것으로 한다.** |
+| `phase_label` | `status_view.py` 의 **한글 원문**. **화면 표시는 이것을 그대로 찍는다.** |
+| `phase_source` | 항상 `"status_view"` |
+
+**표는 `status_view.TRIP_PHASES` 를 `import` 해서 쓴다 — 베껴 두지 않는다.** 저쪽이 바뀌면
+여기도 따라 바뀐다. 영문 `phase` 는 **한글 라벨에서** 뽑으므로 라벨이 같으면 `phase` 도 같다 —
+둘이 어긋날 수 없다.
+
+**주의 — 둘은 한 칸 어긋나 보인다.** 한글 라벨은 "지금 막 무엇을 하려는가"를 말하기 때문이다.
+예: `ARRIVED` 는 `phase="arrived"` 인데 `phase_label="인증"` 이다. status_monitor 터미널 화면과
+같은 규칙이니 **고쳐 쓰지 말고 그대로 표시**해야 한다.
+
+| 이벤트 | `phase` | `phase_label` |
+|---|---|---|
+| `REQUEST_ACCEPTED` | `accepted` | 적재 위치로 이동 |
+| `AMR_DOCKED_LOAD` | `docked_load` | 배출 |
+| `DISPENSED` | `dispensing` | 벨트 이송 |
+| `POUCH_AT_END` | `dispensing` | 벨트 끝 픽 |
+| `PICK_ATTEMPT` | `loading` | 픽 |
+| `POUCH_PICKED` | `loading` | 픽 |
+| `POUCH_LOADED` | `loading` | 적재 |
+| `LOAD_DONE` | `load_done` | 적재 끝 |
+| `ARM_HOME` | `arm_home` | 팔 홈 |
+| `DEPARTED` | `moving` | 병동으로 이동 |
+| `ARRIVING` | `arriving` | 병동 도착 직전 |
+| `ARRIVED` | `arrived` | 인증 |
+| `AUTH_OK` | `unloading` | 보관함 배달 |
+| `AUTH_FAIL` | `auth` | 인증 실패 |
+| `POUCH_DETECTED` | `unloading` | 보관함 배달 |
+| `POUCH_PLACED` | `unloading` | 보관함 배달 |
+| `CABINET_LOCKED` | `locked` | 보관함 잠김 |
+| `ORDER_DONE` | `order_done` | 주문 닫힘 |
+| `RETURNED` | `returning` | 도크로 복귀 |
+| `DOCKED` | `docked` | 대기(도크) |
+| `RESET_BEGIN` | `reset` | 리셋 중 |
+| `RESET_DONE` | `reset_done` | 리셋 끝(3 s 뒤 요청 수락) |
+
+**조제기·M0609 이벤트(`DISPENSER_*`, `REFILL_*`)는 단계를 바꾸지 않는다.** 보충이 끼어들어도
+트립 단계는 그대로 유지된다. 보충 진행은 `dispenser.refilling` 으로 따로 본다.
+
+### 1.3 mode · destination_id · 주문 상세의 출처 (`mode_source`)
+
+`/deliver` 는 **액션**이라 goal(`DeliveryRequest`)이 토픽으로 안 나온다. 따라서 외부 관찰만으로는
+`mode`, `destination_id`, `Order.patient_id`, `Order.item_id` 를 **알 수 없다**.
+확인 결과 `trip_fsm.py:352` 는 `Emit(EVENT_REQUEST_ACCEPTED, request_id)` 라 **detail 이 비어 있다.**
+
+**해결 예정(아직 머지 전):** `REQUEST_ACCEPTED.detail` 에 compact JSON 한 줄을 싣는다.
+계약과 msg 는 바꾸지 않는다 — `detail` 은 원래 자유 문자열이고 판정에 안 쓰는 메모다.
+
+```json
+{"mode":1,"destination_id":"bed_a1","orders":[{"order_id":"ord-12","patient_id":"p-7","item_id":"drug-ibu"}]}
+```
+
+위 네 필드는 **전부 같은 출처**다. 그래서 출처 표시는 `mode_source` **하나로 묶는다**
+(`destination_source` 같은 필드를 따로 두지 않는다).
+
+| `mode_source` | 뜻 |
+|---|---|
+| `"event_detail"` | `REQUEST_ACCEPTED.detail` 을 파싱해서 얻었다 |
+| `"web_request"` | 웹이 직접 넣은 요청(§7)이라 서버가 원래부터 안다 |
+| `null` | 얻을 길이 없었다 (detail 이 비었거나 파싱 실패) |
+
+파싱에 실패해도 **오류가 아니다.** 조용히 `null` 로 두고 나머지 필드는 그대로 낸다.
+
+**지금은 `mode_source` 가 항상 `null` 이다** — 위 변경이 머지되기 전까지는.
+**프론트는 `mode`, `destination_id`, `patient_id`, `item_id` 가 `null` 인 화면을 먼저 만들어야 한다.**
+`null` 일 때는 "알 수 없음"으로 표시하고, 값이 생기면 자연히 채워진다.
+
+---
+
+## 2. GET /api/events
+
+```
+GET /api/events?epoch=3&since=1000&limit=200
+```
+
+| 파라미터 | 기본 | 뜻 |
+|---|---|---|
+| `epoch` | 현재 epoch | 이 세대만. `all` 이면 전부. |
+| `since` | 0 | `seq > since` 인 것만 (배타) |
+| `limit` | 200 | 1..500 |
+
+```json
+{
+  "epoch": 3,
+  "next_since": 1042,
+  "has_more": false,
+  "events": [
+    {
+      "seq": 1041,
+      "name": "ARRIVING",
+      "request_id": "req-0007",
+      "order_id": "ord-12",
+      "robot_id": "amr_1",
+      "epoch": 3,
+      "detail": "",
+      "stamp": 180.4,
+      "wall": "2026-09-17T08:11:59.900Z"
+    },
+    {
+      "seq": 1042,
+      "name": "ARRIVED",
+      "request_id": "req-0007",
+      "order_id": "ord-12",
+      "robot_id": "amr_1",
+      "epoch": 3,
+      "detail": "",
+      "stamp": 183.9,
+      "wall": "2026-09-17T08:12:03.330Z"
+    }
+  ]
+}
+```
+
+- `robot_id` 는 `amr_1`..`amr_5`, `m0609`, `dispenser` 중 하나.
+- `detail` 은 자유 문자열이고 **판정에 쓰지 않는다**. 화면 표시에만 쓴다.
+- `ORDER_DONE` 의 **종료 상태는 이벤트가 아니라 같은 stamp 의 `/orders/status`** 가 말한다.
+  프론트는 `ORDER_DONE` 만 보고 성공이라 쓰면 안 된다 — `trip.orders[].state_name` 을 봐라.
+
+### 2.1 이벤트 이름 (작성자별)
+
+| 작성자 | 이름 |
+|---|---|
+| orchestrator | `REQUEST_ACCEPTED`, `AMR_DOCKED_LOAD`, `LOAD_DONE`, `DEPARTED`, `ARRIVING`, `ARRIVED`, `AUTH_OK`, `AUTH_FAIL`, `CABINET_LOCKED`, `ORDER_DONE`, `RETURNED`, `DOCKED`, `DISPENSER_PAUSED`, `DISPENSER_RESUMED`, `REFILL_REQUESTED`, `RESET_BEGIN`, `RESET_DONE` |
+| isaac | `DISPENSED`, `POUCH_AT_END` |
+| arm | `PICK_ATTEMPT`, `POUCH_PICKED`, `POUCH_LOADED`, `POUCH_PLACED`, `ARM_HOME` |
+| m0609 | `REFILL_DONE` |
+| pouch_detector | `POUCH_DETECTED` |
+
+---
+
+## 3. WS /ws
+
+연결하면 서버가 **먼저 `hello`(전체 snapshot)를 한 번** 보낸다. 그 뒤로는 변화분만 push.
+클라이언트→서버 메시지는 v0.1 에 없다(`ping` 은 WS 프로토콜 레벨 ping 을 쓴다).
+
+공통 봉투:
+
+```json
+{ "type": "snapshot", "seq": 1042, "server_time": "2026-09-17T08:12:03.412Z", "data": {} }
+```
+
+| `type` | `data` |
+|---|---|
+| `hello` | §1 snapshot 전문 + `"server_run_id"` |
+| `snapshot` | §1 snapshot 전문. 변화가 있으면 최대 **5 Hz** 로 합쳐서, 변화가 없어도 **최소 1 Hz** 로 |
+| `events` | §2 의 `events` 배열 (새로 온 것만) |
+| `alarms` | §4 의 알람 배열 (뜨거나 사라진 것. 전체 목록이 아니라 변화분) |
+
+#### 조용한 것과 죽은 것은 다르다
+
+**변화가 없어도 서버는 1 초에 한 번은 `snapshot` 을 보낸다.** 그래서 소켓의 침묵은
+**서버가 죽었거나 연결이 끊겼다는 뜻**이다 — "지금 아무 일도 안 일어난다" 가 아니다.
+
+이게 없으면 보충 대기처럼 조용한 구간(관측된 최대 침묵 11.8 초)을 화면이 "갱신이 멎었다" 와
+구별할 수 없다.
+
+> **`age_wall_s` 에 "스냅샷을 받은 뒤 흐른 시간" 을 더하지 마라.** 서버가 보낸 값을 그대로 써라.
+> 연결이 끊겼는지는 **마지막 WS 메시지 이후 경과**로 따로 판정한다. 둘을 섞으면 조용한 구간이
+> 전부 "낡음" 으로 뒤집힌다.
+
+#### 끊김 판정은 하나뿐이다
+
+**`WS 프레임이 3 초 없음` — 이것만 쓴다.** 유휴 push 가 1 Hz 이므로 3 초는 3회 누락이다.
+
+**REST 로 생존을 찔러 보지 마라.** 같은 일을 두 경로로 하면 어느 쪽이 화면을 갱신했는지
+알 수 없게 된다. `GET /api/snapshot` 은 **첫 화면과 재연결 복구**에만 쓴다(§3.1).
+
+**알람은 델타가 아니라 전체 목록이다.** 제거 표식 없는 델타로는 사라진 알람을 알 수 없어서,
+알람 집합이 바뀔 때마다 **현재 살아있는 전체 목록**을 보낸다. 프론트는 통째로 갈아 끼우면 된다.
+(개수가 적어 비용이 문제되지 않는다.)
+
+### 3.1 재연결
+
+끊기면 `GET /api/events?since=<마지막 seq>` 로 빈 구간을 메우고, `GET /api/snapshot` 을 한 번 받는다.
+`server_run_id` 가 이전과 다르면 커서를 버리고 처음부터.
+
+### 3.2 epoch 이 바뀌면
+
+`RESET_BEGIN` 이 오면 서버는 즉시 `snapshot`(새 epoch, `reset_in_progress: true`)을 push 한다.
+프론트는 이벤트 목록·트립·알람을 비우고 다시 쌓는다.
+
+---
+
+## 4. GET /api/alarms
+
+```json
+{
+  "alarms": [
+    {
+      "id": "a3f1c2",
+      "level": "error",
+      "kind": "AUTH_FAIL",
+      "message": "bed_a1 인증 실패 — ord-12",
+      "request_id": "req-0007",
+      "order_id": "ord-12",
+      "stamp": 183.9,
+      "epoch": 3
+    },
+    {
+      "id": "b71e08",
+      "level": "warn",
+      "kind": "DISPENSER_PAUSED",
+      "message": "조제기 정지 — drug-ibu",
+      "request_id": null,
+      "order_id": null,
+      "stamp": 150.2,
+      "epoch": 3
+    }
+  ]
+}
+```
+
+알람 객체는 정확히 이 8개 필드다: `id`, `level`, `kind`, `message`, `request_id`, `order_id`, `stamp`, `epoch`.
+`level` 은 `info` | `warn` | `error`. `request_id`·`order_id` 는 해당 없으면 `null`.
+
+### 4.1 규칙표
+
+알람 판정은 **ROS 를 import 하지 않는 순수 함수**다.
+입력 = (이벤트 목록, 주문 상태, 신호 신선도), 출력 = 알람 배열.
+
+| kind | level | 조건 | message 예 |
+|---|---|---|---|
+| `URGENT_ARRIVING` | `warn` | `ARRIVING` 이벤트 (긴급 모드만 나온다) | `긴급 배송 접근 중 — bed_a1` |
+| `AUTH_FAIL` | `error` | `AUTH_FAIL` 이벤트 | `bed_a1 인증 실패 — ord-12` |
+| `HOLD_RETURN` | `warn` | `OrderStatus.state == 11` | `주문 회수 — ord-12 (사유: pharmacy_only)` |
+| `ABORT` | `error` | `OrderStatus.state == 12` | `주문 중단 — ord-12 (사유: ...)` |
+| `TIMEOUT` | `error` | `OrderStatus.state == 13` | `주문 시간초과 — ord-12 (사유: ...)` |
+| `DISPENSER_PAUSED` | `warn` | `DispenserStatus.paused_item_ids` 가 비지 않음 | `조제기 정지 — drug-ibu` |
+| `REFILL_FAILED` | `error` | `REFILL_REQUESTED` 뒤 **`--refill-timeout` sim s**(기본 120) 안에 `REFILL_DONE` 없음 | `보충 실패 — 120 s 내 REFILL_DONE 없음` |
+| `STATUS_STALE` | `warn` | `signals` 중 `age_wall_s > 1.0` (§1.1) | `상태 끊김 — m0609_at_home (82.4 s)` |
+| `CLOCK_STOPPED` | `error` | `/clock` `age_wall_s > 2.0` | `/clock 멈춤 (3.1 s)` |
+| `RESET_IN_PROGRESS` | `info` | `RESET_BEGIN` 뒤 `RESET_DONE` 전 | `리셋 중 (epoch 4)` |
+| `RESET_STUCK` | `error` | `RESET_BEGIN` 뒤 **`--reset-timeout` wall s**(기본 35) 이 지나도 `RESET_DONE` 이 없음 | `리셋이 41 s 째 안 끝났다 (epoch 4)` |
+
+- `RESET_STUCK` 은 **리셋이 실패로 멈춘 것(`barrier_failed`)을 밖에서 아는 유일한 신호**다.
+  그 상태를 알리는 토픽이 없어서, "`RESET_DONE` 이 끝내 안 온다" 로 추론한다.
+  **화면에서 확인하려면** §11 의 `--mock-fault stuck_reset` 을 쓴다. 임계는 35 s wall
+  (orchestrator 의 리셋 시한 30 s + 여유). 이게 뜨면 **사람이 개입해야 한다** — 저절로 안 풀린다.
+- `HOLD_RETURN`·`ABORT`·`TIMEOUT` 의 `message` 에는 `OrderStatus.reason` 을 **반드시** 넣는다.
+- `REFILL_FAILED` 임계는 설정값(`--refill-timeout`, 기본 **120 sim s**)이다. orchestrator 의 실제
+  규칙(refill 액션 시한 90 s, 재시도 5 s 간격 최대 3회)을 클론 뒤 코드로 확인해 맞춘다.
+  정상 보충은 현재 약 28 sim s 이고, 팔 #99 가 들어가면 홈 복귀를 포함해 33-34 sim s 로 늘어난다.
+- 조건이 풀리면 알람은 사라진다(`DISPENSER_PAUSED`, `STATUS_STALE`, `CLOCK_STOPPED`, `RESET_IN_PROGRESS`).
+  이벤트성 알람(`AUTH_FAIL`, `ABORT` 등)은 epoch 이 바뀔 때까지 남는다.
+- `id` 는 `(kind, request_id, order_id, epoch)` 해시라 같은 알람이 중복으로 안 쌓인다.
+
+---
+
+## 5. GET /api/logs
+
+`/rosout` 의 WARN 이상을 노드 이름과 함께 최근 N개.
+
+```
+GET /api/logs?level=warn&limit=100
+```
+
+| 파라미터 | 기본 | 값 |
+|---|---|---|
+| `level` | `warn` | `warn` \| `error` \| `fatal` (이 레벨 **이상**) |
+| `limit` | 100 | 1..500 |
+
+```json
+{
+  "logs": [
+    {
+      "level": "error",
+      "level_value": 40,
+      "node": "orchestrator",
+      "message": "deliver goal rejected: destination_id 'bed_z9' not in zones.yaml",
+      "stamp": 181.0,
+      "wall": "2026-09-17T08:12:00.500Z"
+    }
+  ]
+}
+```
+
+`level_value` 는 `rcl_interfaces/msg/Log` 상수: DEBUG=10, INFO=20, WARN=30, ERROR=40, FATAL=50.
+`node` 는 `Log.name`, `message` 는 `Log.msg` 다. WARN 미만은 아예 담지 않는다.
+
+`--mock` 은 하트비트 토픽을 **계약과 같은 주기로 다시 실어 준다**(H 5 Hz, `gripper_holding`
+10 Hz, dispenser 1 Hz). fixture 는 값이 바뀔 때만 담고 있어서, 이걸 안 하면 mock 이 실물에는
+없는 `STATUS_STALE` 을 만들어 낸다. **재생 배속과 무관하게 wall 주기로 낸다** — sim 기준으로
+내면 `--speed 0.05` 같은 느린 재생에서 가짜 stale 이 뜬다.
+
+`--mock` 은 fixture 에 **예시 `/rosout` 줄 6개**(WARN·ERROR)를 섞어 재생하므로, 에러 로그 탭을
+실데이터로 그려 볼 수 있다. **문구는 예시일 뿐** 실물에서 그 문장이 나온다는 뜻이 아니다.
+
+---
+
+## 6. 구독하는 ROS 토픽 (참고)
+
+프론트가 쓸 건 아니지만, 어떤 필드가 어디서 오는지 추적용.
+
+| 토픽 | 타입 | QoS |
+|---|---|---|
+| `/clock` | `rosgraph_msgs/Clock` | sensor, depth 1 |
+| `/events` | `Event` | reliable, transient_local, depth 500 |
+| `/orders/status` | `OrderStatus` | transient_local, depth 50 |
+| `/pharmacy/dispenser/status` | `DispenserStatus` | transient_local, depth 1 (변화 시 + 1 Hz) |
+| `/pharmacy/belt` | `BeltState` | heartbeat 5 Hz, depth 1 |
+| `/amr_1/arm/at_home` | `std_msgs/Bool` | heartbeat |
+| `/amr_1/base/stopped` | `std_msgs/Bool` | heartbeat |
+| `/amr_1/gripper/holding` | `std_msgs/Bool` | heartbeat |
+| `/m0609/arm/at_home` | `std_msgs/Bool` | heartbeat |
+| `/evaluator/cabinet` | `CabinetObservation` | depth 50 (선택) |
+
+`status_monitor` 가 지금 쓰는 것과 같다. 새 msg/srv 는 만들지 않는다.
+
+### 6.1 서버가 파생하는 조제기 필드
+
+`DispenserStatus` 에 없는 두 필드를 서버가 만들어 붙인다.
+
+| 필드 | 어떻게 |
+|---|---|
+| `dispenser.paused` | `paused_item_ids` 가 비지 않으면 `true` |
+| `dispenser.refilling` | `REFILL_REQUESTED` 뒤 `REFILL_DONE` 이 없으면 `true`. **이벤트 이름만으로 판정** |
+| `dispenser.refilling_item_ids` | 보충 중이면 그 시점의 `paused_item_ids`, 아니면 `[]` |
+
+둘 다 **`detail` 을 읽지 않는다.** `detail` 은 자유 문자열이고 구조 파싱 대상이 아니다 —
+유일한 예외는 `REQUEST_ACCEPTED` 의 #104 JSON 하나뿐이다(§1.3).
+리셋으로 epoch 이 바뀌면 `refilling` 은 자동으로 풀린다(이벤트를 epoch 으로 거르기 때문).
+
+**`DispenserSlot` 에 `capacity` 는 없다 — 넣지 않는다.** `item_id`, `slot`, `lot_id`, `expiry`,
+`count`, `active` 가 전부다. msg 확장도 하지 않는다(보호 경로·계약 변경이고 시연 전 가치가 없다).
+재고는 **숫자 `count` 로 표시**한다. 기준치를 가정한 막대는 만들지 않는다.
+
+---
+
+## 7. 명령 API (2단계, 기본 403)
+
+`--allow-commands` 없이 뜨면 두 엔드포인트 모두 **403 `commands_disabled`**.
+
+### 7.1 POST /api/reset
+
+`{}` → **202 Accepted**
+
+```json
+{ "ok": true, "accepted": true }
+```
+
+**동기 응답에 `epoch` 이 없다.** 리셋은 서버 탐색을 포함해 **30 s 이상** 걸릴 수 있어서
+HTTP 를 붙들지 않는다. 프론트는 202 를 받으면 "리셋 요청됨"만 표시하고,
+**새 epoch 은 WS 로 오는 `snapshot`(`reset_in_progress: true`)에서 읽는다.**
+
+호출하는 서비스:
+
+```
+ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset "{epoch: 0}"
+→ Reset_Response(ok=True, message='epoch=2')
+```
+
+- 타입은 `rokey_p3_interfaces/srv/Reset`. **새 srv 를 만들지 않는다.**
+- **요청의 `epoch` 값은 무시된다** — orchestrator 가 항상 현재 epoch + 1 을 쓴다(관측).
+  그래서 웹은 epoch 을 고를 수 없고, 서버는 `{epoch: 0}` 으로 보낸다.
+- **응답의 `message` 를 파싱하지 마라.** `'epoch=2'` 는 사람이 읽는 문자열이다.
+  새 epoch 은 뒤따르는 **`RESET_BEGIN` 이벤트의 `epoch`** 로 채운다 — 그게 정본이다.
+
+서비스 호출 자체가 실패하면(서버 없음·타임아웃) `503 no_ros`.
+
+### 7.2 POST /api/requests
+
+```json
+{
+  "request_id": "web-0001",
+  "mode": 1,
+  "destination_id": "bed_a1",
+  "orders": [
+    { "order_id": "ord-31", "patient_id": "p-7", "item_id": "drug-ibu" }
+  ]
+}
+```
+→
+```json
+{ "ok": true, "request_id": "web-0001", "mode_source": "web_request" }
+```
+
+기존 `/deliver` 액션 경로로만 보낸다. orchestrator 수락 조건은 그대로다:
+`request_id` 가 새 것, `orders` 가 비지 않음, `destination_id` 가 `zones.yaml` 에 있음,
+모든 `order_id` 가 주문 풀에 있고 미사용, **진행 중 트립이 없음**.
+
+`orders` 에 **여러 건을 넣으면 묶음 요청**이 된다. 지금 order_pool 은 주문 1건 = 요청 1건
+구조라 묶음을 만드는 발행기가 없다 — **웹이 묶음을 만드는 첫 경로다.** 프론트는 §7.3 의 풀에서
+여러 주문을 골라 한 요청으로 묶을 수 있어야 한다.
+
+거부되면 goal 거부이고 **Event 가 안 나온다**. 서버는 `409 rejected` 로 돌려주고,
+`message` 에 어느 조건에서 걸렸는지 적는다.
+
+#### 검사 순서
+
+`orchestrator_node._on_deliver_goal`(:303-325) 원문과 **같은 순서**로 검사한다.
+여러 조건이 한꺼번에 걸려도 실물과 같은 코드가 나오게 하려는 것이다.
+
+| # | 검사 | `code` |
+|---|---|---|
+| 0 | 본문 형식 (`request_id` 없음, `order_id` 없음) | 400 `bad_request` — 우리 입력 검사다 |
+| 1 | 리셋 barrier 중 | `barrier_running` |
+| 2 | `RESET_DONE` 뒤 3.5 s 안 (§1.4) | `barrier_running` |
+| 3 | `orders` 가 비었다 | `empty_orders` |
+| 4 | `request_id` 중복 | `duplicate_request_id` |
+| 5 | 구역 ID 정규식 | `bad_destination` |
+| 6 | 주문 풀에 없다 | `unknown_or_used_order` |
+| 7 | 이미 쓴 주문 | `unknown_or_used_order` |
+| 8 | 진행 중 트립 | `trip_in_progress` |
+
+예: 트립이 열려 있고 주문도 이미 쓰였다면 **`unknown_or_used_order`** 가 나온다(7이 8보다 앞).
+
+8번은 실물에서 `fsm.accepts` 실패이고, 사유가 "진행 중 트립" 말고 **"정거장을 만들 수 없다"**
+(예: 묶음인데 destination 종류가 안 맞음)일 수도 있다. 밖에서 둘을 구분할 수 없어,
+**트립이 실제로 열려 있을 때만 `trip_in_progress`** 이고 그렇지 않으면 `rejected` 다.
+
+#### destination_id 는 정규식으로만 검사한다
+
+**orchestrator 는 `zones.yaml` 을 읽지 않는다.** 구역 ID 모양만 맞으면 수락한다.
+
+```
+^(pharm|load|dock_[0-9]+|ward_[a-z]|station_[a-z]|room_[a-z][0-9]+|bed_[a-z][0-9]+)$
+```
+
+(정확한 식은 `rokey_p3_navigation/zones.py:12` 로 맞춘다 — **미확정**.)
+
+> **주의 — 수락된다고 갈 수 있는 것은 아니다.**
+> `zones.yaml` 에 없는 구역도 이 검사를 통과한다. 그런 요청은 수락된 뒤 실물 fleet 의
+> `GoToZone` 거부로 드러난다 → `HOLD_RETURN`(`reason: goto_rejected`).
+> **`pharmacy_only` 모드에서는 아예 드러나지 않는다** — 병동에 가지 않기 때문이다.
+>
+> 지금 `zones.yaml` 에 있는 구역은 `load`, `dock_1`, `bed_a1`, `station_a` **넷뿐이고 좌표는 전부 0**
+> (미측정)이다. 그런데 `order_pool.yaml` 은 `bed_a2`, `bed_b1`, `bed_b2` 를 쓴다 —
+> **이 셋은 zones 에 없다.** 풀에서 고른 대로 보내면 실물에서 `goto_rejected` 가 난다.
+> 프론트는 §7.4 의 후보 목록에 없는 목적지를 고를 때 **경고를 보여 주는 편이 좋다.**
+
+#### 1인·긴급은 목적지를 풀에서 자동으로 채운다
+
+**1인(`mode 0`)·긴급(`mode 1`)의 실제 목적 침상은 요청의 `destination_id` 가 아니라
+주문 풀의 환자→`bed` 매핑이 우선한다.** 서버가 자동으로 바꿔 넣는다.
+
+묶음(`mode 2`·`3`)은 풀에 표현이 없으므로 **사람이 고른 `destination_id` 를 그대로 쓴다.**
+
+응답의 `destination_source` 가 어느 쪽이 이겼는지 말해 준다.
+
+| `destination_source` | 뜻 |
+|---|---|
+| `"order_pool"` | 풀의 `bed` 로 바꿔 넣었다 (1인·긴급) |
+| `"request"` | 요청에 적힌 값을 그대로 썼다 |
+
+프론트는 **응답의 `destination_id` 를 확인해서 화면에 반영**해야 한다 — 보낸 값과 다를 수 있다.
+
+```json
+{ "error": { "code": "rejected", "message": "진행 중 트립이 있다" } }
+```
+
+`destination_id` 는 `bed_a1` / `room_a1` / `station_a` 형식.
+
+### 7.3 GET /api/order_pool
+
+`order_id` 는 **주문 풀에 있고 미사용**이어야 수락된다. 웹에서 자유 입력을 받으면 거의 항상
+거부되므로, 서버가 고를 수 있는 목록을 준다.
+
+```json
+{
+  "source": "file",
+  "orders": [
+    { "order_id": "ord-0002", "patient_id": "1002", "item_id": "drug-ibu",
+      "bed": "bed_a2", "mode": "urgent", "mode_value": 1, "used": false }
+  ],
+  "problems": []
+}
+```
+
+| 필드 | 뜻 |
+|---|---|
+| `bed` | 이 환자의 침상. **1인·긴급이면 서버가 `destination_id` 를 이 값으로 덮는다**(§7.2) |
+| `mode` / `mode_value` | 풀이 권하는 모드. `single`(0) 또는 `urgent`(1). 없으면 `single` |
+| `used` | 이미 쓰인 주문. **`true` 는 고를 수 없다** |
+
+`source` — `"file"`(`--order-pool` 로 준 파일) /
+`"repo_default"`(기본: **저장소의 `src/rokey_p3_orchestrator/config/order_pool.yaml` 원문**.
+orchestrator 가 읽는 그 파일이고 **실물·mock 이 같다**) /
+`"fixture"`(저장소 밖 mock) / `"none"`(풀을 모른다).
+
+> **풀이 비면 주문 검사가 통째로 건너뛰어진다.** 그러면 웹이 없는 주문도 수락해 버리고,
+> 거부는 실물 goal 거부로만 드러난다(사유 없이). 풀을 못 읽으면 `problems` 를 봐라.
+
+#### 파일 스키마 (하나로 고정)
+
+```yaml
+version: 1
+orders:
+  - {order_id: ord-0001, patient_id: "1001", item_id: drug-amox, bed: bed_a1}
+  - {order_id: ord-0002, patient_id: "1002", item_id: drug-ibu, bed: bed_a2, mode: urgent}
+```
+
+> **숫자로 보이는 ID 는 따옴표가 필수다.** `patient_id: 1001` 처럼 쓰면 YAML 이 정수로 읽고
+> orchestrator 가 거부한다. 서버는 이런 항목을 **조용히 고치지 않고 버린 뒤 `problems` 에 적는다** —
+> 고쳐 주면 웹에서는 되는데 실물에서만 터지는, 제일 찾기 어려운 버그가 된다.
+
+`problems` 는 버려진 항목의 이유 목록이다. 비어 있어야 정상이고, 비어 있지 않으면 **화면에 보여
+주는 편이 좋다** — 풀 파일이 잘못됐다는 뜻이다.
+
+#### 묶음은 웹이 만든다
+
+풀에는 묶음 표현이 없다(주문 1건 = 요청 1건). **웹이 주문 여러 개를 골라 `mode` 2·3 과
+`destination_id` 를 직접 정하는 것이 묶음을 만드는 첫 경로다.**
+
+#### 리셋하면 풀이 되살아난다
+
+orchestrator 는 리셋 때 `_reload_stores` 로 재고·선반을 파일 값으로 되돌리고
+**`_used_requests` 와 `_used_orders` 를 둘 다 비운다**(계약 6절 3).
+
+- 시점은 `/sim/reset` 이 ok 한 뒤 — 즉 **`RESET_DONE` 이다.** `RESET_BEGIN` 만으로는 아직 아니다.
+- 그래서 `RESET_DONE` 이 지나가면 `used` 가 전부 `false` 로 돌아가고, **`request_id` 도 다시 쓸 수 있다.**
+
+그래도 웹이 만드는 `request_id` 는 **매번 새 것으로** 만드는 편이 안전하다
+(예: `web-<epoch 3자리>-<seq 4자리>`). 발행기가 `r<epoch>-<seq>` 를 쓰므로 **접두를 다르게** 한다.
+
+### 7.4 GET /api/destinations
+
+목적지 후보 목록. **표시 전용이고 검증에 쓰지 않는다**(검증은 §7.2 의 정규식).
+
+```json
+{
+  "source": "file",
+  "destinations": [
+    { "destination_id": "bed_a1", "kind": "bed" },
+    { "destination_id": "station_a", "kind": "station" }
+  ]
+}
+```
+
+`kind` 가 `bed`·`room`·`station` 인 구역만 나온다 — `load`·`dock` 은 배송 목적지가 아니다.
+`source` 는 `"file"`(`--zones-file`) 또는 `"mock"`(mock 기본: `bed_a1`, `station_a`).
+
+**이 목록에 없는 목적지도 §7.2 는 수락한다.** 후보에 없는 것을 고르면 화면에서 경고하는 편이 좋다 —
+실물에서 `goto_rejected` 로 끝날 가능성이 높다.
+
+---
+
+## 8. --mock 모드
+
+ROS 없이 녹화 fixture(JSON)를 재생해 **위와 똑같은 API** 를 낸다. 프론트는 이 모드로 개발한다.
+
+```
+python -m app.main --mock                 # 실시간 속도
+python -m app.main --mock --speed 5       # 5배속
+python -m app.main --mock --loop          # 끝나면 처음부터
+```
+
+fixture 한 편의 내용: **조제실 한 바퀴(pharmacy_only) + 보충 + 리셋 1회 + 리셋 뒤 새 요청**.
+
+`REQUEST_ACCEPTED.detail` 은 **두 경우를 다 담았다** — `req-0001` 은 §1.3 의 JSON(파싱 성공,
+`mode_source="event_detail"`), `req-0002` 는 빈 문자열(파싱 실패, `mode_source=null`).
+프론트는 한 번 재생하면 두 화면을 모두 볼 수 있다.
+
+mock 에서도 `--allow-commands` 를 주면 §7 의 두 명령이 동작한다. `POST /api/reset` 은
+`RESET_BEGIN` 을 넣어 **epoch 전환 화면을 시험할 수 있게** 하고, `POST /api/requests` 는
+`mode_source="web_request"` 경로를 낸다. 실물 ROS 를 부르는 게 아니라 흉내다.
+이벤트 이름·순서는 `src/rokey_p3_bringup/test` 의 기대 순서와 `Event.msg` 상수를 따른다.
+
+---
+
+## 9. 원문 대조 결과
+
+저장소 원문과 맞춘 것 (2026-09-17, `9b61659`):
+
+| 항목 | 결과 |
+|---|---|
+| `status_view.TRIP_PHASES` 22개 | **일치.** 이제 베끼지 않고 `import` 해서 쓴다 |
+| `status_view.SIGNALS` · 신선도 임계 | **일치.** 마찬가지로 `import` |
+| `status_view.event_key` | **빠져 있던 것을 넣었다** — §0.3 |
+| `StatusModel.note_*` dict 키 | `event`·`order`·`dispenser`·`signal`·`cabinet` 모두 맞다. 단 `note_order` 의 `state` 는 **이름 문자열**이다(우리 API 는 숫자 + `state_name`) |
+| `zones.py` 구역 ID 정규식 | **고쳤다.** dock 은 `dock_[1-9][0-9]*` — `dock_0`·`dock_01` 은 구역이 아니다 |
+| `CabinetObservation.msg` | **일치**(`header`·`cabinet_id`·`order_id`·`present`) |
+| `BeltState.msg` | **H(5 Hz) 확인.** "unknown 이면 배출도 픽도 못 한다" |
+| `DispenserSlot.msg` | **`capacity` 없음 확인.** 만들지 않은 판단이 맞다 |
+| `order_pool.yaml` · `zones.yaml` | **일치.** 사본이 원문과 같다 |
+| `ruff.toml` | **일치** |
+| `OrderStatus.STATE_SUCCESS` | **orchestrator 가 발행하지 않는다** — §1 |
+
+남은 것:
+
+| # | 항목 | 상태 |
+|---|---|---|
+| 1 | `REQUEST_ACCEPTED.detail` 의 compact JSON | **PR #104, 머지 전.** 파서·테스트 완료, 실패 시 `null` |
+| 2 | 실물 ROS 브리지 | 변환기(`ros_convert.py`)는 있고 구독 배선이 남았다 |
+
+### 9.1 알아 둘 불일치
+
+`order_pool.yaml` 은 `bed_a2`·`bed_b1`·`bed_b2` 를 쓰는데 **`zones.yaml` 에는 이 셋이 없다**
+(지금 있는 구역은 `load`·`dock_1`·`bed_a1`·`station_a` 넷뿐이고 좌표는 전부 0).
+풀에서 고른 대로 보내면 §7.2 의 검사는 통과하지만 실물 fleet 의 `GoToZone` 이 거부한다
+→ `HOLD_RETURN`(`reason: goto_rejected`). `pharmacy_only` 에서는 드러나지 않는다.
+
+---
+
+## 10. 띄우는 방법
+
+### 10.1 개발 (프론트·백엔드 공용)
+
+```
+python -m app.main --mock                 # ROS 없이 fixture 재생, 127.0.0.1:8000
+```
+
+ROS 도, Isaac 도, colcon 도 필요 없다. 프론트는 이것만 쓴다.
+
+**교차 출처(CORS):** `--mock` 일 때만 `Access-Control-Allow-Origin: *` 를 붙인다.
+프론트가 다른 포트에서 정적 파일을 띄워 개발할 수 있게 하려는 것이다.
+**실물 모드에서는 켜지 않는다** — 그때는 같은 출처로 서빙하거나 리버스 프록시를 둔다.
+
+**같은 출처로 쓰려면** 프론트 빌드 디렉터리를 넘긴다. 그러면 CORS 자체가 필요 없다.
+
+```
+python -m app.main --mock --static ../frontend
+```
+
+정적 서빙은 API 라우트 **뒤에** 걸리므로 `/api/*` 와 `/ws` 를 덮지 않는다.
+
+### 10.2 ROS 실물 연결 확인
+
+```
+ROS_DOMAIN_ID=118 ros2 launch rokey_p3_bringup stub_loop.launch.py pharmacy_only:=true
+ROS_DOMAIN_ID=118 python -m app.main
+```
+
+`ROS_DOMAIN_ID` 는 **118**. (115 통합, 117 master02 개발과 겹치지 않게.)
+
+### 10.3 시연
+
+master02 에서 tmux `m2-web` 으로 띄운다.
+
+```
+python -m app.main --host 10.10.0.2 --port 8000
+```
+
+그래서 서버는 **`python -m` 한 줄 + `requirements.txt`** 로 끝나야 한다. 별도 설치 스크립트 없음.
+
+### 10.4 venv
+
+```
+python3 -m venv --system-site-packages .venv
+```
+
+`--system-site-packages` 가 **필수**다. 없으면 venv 안에서 `rclpy` 가 안 보여 실물 모드가 죽는다
+(`rclpy` 는 apt 로 깔린 `/opt/ros/jazzy` 에 있고 pip 로 설치하는 물건이 아니다).
+`--mock` 모드만 쓸 거면 없어도 되지만, 같은 venv 를 두 모드에 쓰므로 항상 붙인다.
+
+### 10.5 실행 인자
+
+| 인자 | 기본 | 뜻 |
+|---|---|---|
+| `--mock` | 꺼짐 | ROS 대신 fixture 재생 |
+| `--fixture` | `fixtures/pharmacy_loop.json` | 재생할 fixture 경로 |
+| `--host` | `127.0.0.1` | bind 주소 |
+| `--port` | `8000` | bind 포트 |
+| `--allow-commands` | 꺼짐 | §7 명령 API 를 연다 |
+| `--refill-timeout` | `120` | `REFILL_FAILED` 임계 (sim s) |
+| `--reset-timeout` | `35` | `RESET_STUCK` 임계 (**wall** s) |
+| `--mock-fault` | 없음 | **개발 전용, 시연 절차에 없음** — 고장 흉내 (§11) |
+| `--robot-id` | `amr_1` | 구독할 AMR 이름. 실물 모드에서 신호 토픽 접두가 된다 |
+| `--order-pool` | mock 은 저장소 원문 | `order_pool.yaml` 경로 (§7.3) |
+| `--zones-file` | 없음 | `zones.yaml` 경로. **후보 표시용**이고 검증에 안 쓴다 (§7.4) |
+| `--show-evaluator` | 꺼짐 | `/evaluator/cabinet` 관측을 snapshot 에 싣는다 (표시 전용) |
+| `--static` | 없음 | 이 디렉터리를 `/` 에 서빙한다 (예: `web/frontend`) |
+| `--speed` | `1.0` | mock 재생 배속 |
+| `--loop` | 꺼짐 | mock fixture 반복 |
+
+---
+
+## 11. 고장 흉내 (`--mock-fault`)
+
+> **개발 전용이다. 시연 절차에 없다.**
+
+알람 대부분은 실물이 고장 났을 때만 뜬다. 그래서 화면이 그것을 제대로 그리는지 시연 전에
+확인할 방법이 없다. `--mock-fault` 는 **mock 재생 데이터만** 비틀어 고장을 만든다.
+
+```
+python -m app.main --mock --mock-fault clock_stop
+python -m app.main --mock --mock-fault stale:m0609_at_home,refill_fail
+```
+
+**알람 규칙과 상태 조립 코드는 손대지 않는다.** 실물이 타는 그 길을 그대로 타야 확인에
+의미가 있다 — 화면에 알람을 억지로 꽂아 넣는 것이 아니다.
+
+| 이름 | 하는 일 | 뜨는 알람 |
+|---|---|---|
+| `stuck_reset` | `POST /api/reset` 이 `RESET_DONE` 을 내지 않는다 | `RESET_STUCK` |
+| `clock_stop` | sim 10 s 를 지나면 `/clock` 을 흘리지 않는다 | `CLOCK_STOPPED` |
+| `stale:<신호키>` | 그 신호만 갱신하지 않는다 | `STATUS_STALE` |
+| `refill_fail` | `REFILL_DONE`·`DISPENSER_RESUMED` 를 버린다 | `REFILL_FAILED` |
+| `order_timeout` | 주문 종료 상태를 `TIMEOUT`(13)으로 바꾼다 | `TIMEOUT` |
+| `late_join` | 첫 25 sim s 의 이벤트를 **작성자별로 묶어 한꺼번에** 쏟는다 | (없음 — §0.3 검증용) |
+
+`<신호키>` 는 `arm_at_home`, `base_stopped`, `gripper_holding`, `belt`, `m0609_at_home`.
+
+빨리 보려면 임계를 함께 줄인다: `--reset-timeout 3`, `--refill-timeout 5`.
+
+### late_join 은 알람이 아니라 **순서**를 시험한다
+
+`/events` 는 `transient_local` 이라 **늦게 붙으면 지난 이벤트가 작성자별로 뭉쳐서 온다**(§0.3).
+평소 mock 은 한 줄로 재생하므로 **도착 순서 = 시각 순서**이고, 그 조건이 아예 생기지 않는다.
+그래서 `seq` 와 `event_key` 를 다루는 코드는 **mock 으로 아무리 재도 검증되지 않는다** —
+실제로 그 경로에서 버그가 둘 났다(화면의 중복 판정, 서버의 페이지 커서).
+
+`late_join` 을 켜면 전달 순서에 **`seq` 역행**이 생긴다. 그 상태에서도
+페이징이 빠짐·중복 0 이고 한 epoch 안의 stamp 가 단조인지를 본다.
+
+**측정할 때는 "조건 재현: 예/아니오" 를 결과와 같이 남겨라.** 조건이 안 만들어진 표본에서의
+통과는 아무것도 증명하지 않는다.
+
+### 안전장치
+
+- **`--mock` 없이 주면 기동을 거부한다**(exit 2). 실물에 고장을 주입할 길을 두지 않는다.
+- 모르는 이름이면 기동을 거부한다(exit 2). 오타를 조용히 무시하면 "왜 안 뜨지" 로 시간을 버린다.
+- 기동 로그에 `** 고장 흉내 중 (개발 전용): … **` 를 찍는다.
+- **snapshot 의 `mock_faults` 에 켜진 목록이 실린다.** 화면은 이것으로 "고장 흉내 중" 배지를
+  띄워야 한다 — 시연 때 실수로 켠 채 띄우는 사고를 막는 장치다. 평소에는 `[]` 다.
+
+고장을 켜지 않은 정상 재생에서는 위 알람이 **하나도 뜨지 않는다**(테스트로 고정).
+즉 **시연 중에 이 알람이 보이면 진짜 문제다.**
