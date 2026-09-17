@@ -74,6 +74,25 @@ class ArgumentTests(unittest.TestCase):
         self.assertAlmostEqual(1.0, math.sqrt(sum(v * v for v in args_for("--tool-quat", "0 2 0 0").tool_quat)))
 
 
+class LivestreamAndLoopTests(unittest.TestCase):
+    def test_livestream_is_off_by_default(self):
+        args = args_for("--headless")
+        self.assertFalse(args.livestream)
+        self.assertEqual({"headless": True}, STAGE.simulation_app_config(args))
+
+    def test_livestream_config_follows_class_example(self):
+        args = args_for("--livestream", "--stream-width", "1280", "--stream-height", "720")
+        self.assertEqual({"headless": True, "hide_ui": False, "width": 1280, "height": 720},
+                         STAGE.simulation_app_config(args))
+        self.assertEqual("omni.kit.livestream.webrtc", args.livestream_extension)
+
+    def test_loop_condition(self):
+        self.assertTrue(STAGE.keep_running(True, False, False))
+        self.assertTrue(STAGE.keep_running(False, False, True))
+        self.assertFalse(STAGE.keep_running(False, True, True))
+        self.assertFalse(STAGE.keep_running(False, False, False))
+
+
 class LayoutTests(unittest.TestCase):
     def test_default_layout_is_consistent(self):
         self.assertEqual([], STAGE.validate_layout(args_for()))

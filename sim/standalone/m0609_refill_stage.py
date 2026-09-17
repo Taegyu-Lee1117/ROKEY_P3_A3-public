@@ -67,6 +67,12 @@ DEFAULT_CANISTER_XYZ = (0.35, 0.25, 0.14)  # bottom resting on the shelf top
 DEFAULT_SLOT_XYZ = (0.35, -0.25, 0.05)
 DEFAULT_SLOT_SIZE = (0.10, 0.10, 0.10)  # outer box; the top face is open
 
+# Remote viewing, as the class example 7_pick_place_color.py does it (LIVESTREAM=1): headless app, UI shown,
+# explicit window size, then this extension. NVIDIA's 5.1.0 standalone_examples/api/isaacsim.simulation_app/
+# livestream.py enables "omni.services.livestream.nvcf" instead. 마클 확인 필요:
+#   ls ~/isaacsim/exts ~/isaacsim/extscache | grep -i livestream
+DEFAULT_LIVESTREAM_EXTENSION = "omni.kit.livestream.webrtc"
+
 STAGE_ROOT = "/World/P3Refill"
 EE_HINTS = ("link_6", "tool0", "tcp", "flange", "gripper", "finger", "ee")
 TEACH_KEYS = {"to_shelf": "shelf_approach", "descend": "shelf_grasp", "to_slot": "slot_{slot}_approach",
@@ -111,6 +117,11 @@ def quat(text):
 def build_parser():
     parser = argparse.ArgumentParser(description="Isaac Sim 5.1 M0609 refill stage (stage 0.5).")
     parser.add_argument("--headless", action="store_true")
+    parser.add_argument("--livestream", action="store_true",
+                        help="WebRTC stream for remote viewing; implies headless with the UI shown (default off)")
+    parser.add_argument("--livestream-extension", default=DEFAULT_LIVESTREAM_EXTENSION)
+    parser.add_argument("--stream-width", type=int, default=1920, help="app window width for the stream")
+    parser.add_argument("--stream-height", type=int, default=1080, help="app window height for the stream")
     parser.add_argument("--mode", choices=("ros", "selfdemo"), default="ros")
     parser.add_argument("--robot-usd", required=True, help="absolute path of the M0609 + gripper USD (not in Git)")
     parser.add_argument("--mount-prim", default=DEFAULT_MOUNT_PRIM, help="prim that references the USD defaultPrim")
@@ -154,6 +165,22 @@ def build_parser():
 def parse_args(argv=None):
     args, _unknown = build_parser().parse_known_args(argv)
     return args
+
+
+def simulation_app_config(args):
+    """SimulationApp launch config. --livestream follows 7_pick_place_color.py: headless, hide_ui False, size."""
+    if not args.livestream:
+        return {"headless": args.headless}
+    return {"headless": True, "hide_ui": False, "width": args.stream_width, "height": args.stream_height}
+
+
+def keep_running(app_running, app_exiting, headless):
+    """Loop condition. Headless (and livestream) keep going while the app is not exiting, as 7_pick_place_color.py
+    (`is_running() or args.headless or LIVESTREAM`) and NVIDIA 5.1.0 livestream.py (`_app.is_running() and not
+    is_exiting()`) do, because is_running() can be False early when headless."""
+    if app_running:
+        return True
+    return headless and not app_exiting
 
 
 def aabb(center, size):
@@ -536,7 +563,7 @@ def run(args):
 
     from isaacsim import SimulationApp
 
-    simulation_app = SimulationApp({"headless": args.headless})
+    simulation_app = SimulationApp(simulation_app_config(args))
     stop_event = threading.Event()
     clock.install_sigint_handler(stop_event)
     exit_code = 0
@@ -546,6 +573,8 @@ def run(args):
         import omni.kit.app
         from isaacsim.core.utils.extensions import enable_extension
 
+        if args.livestream:
+            enable_extension(args.livestream_extension)
         enable_extension(clock.ROS2_BRIDGE_EXTENSION)
         simulation_app.update()
         if not omni.kit.app.get_app().get_extension_manager().is_extension_enabled(clock.ROS2_BRIDGE_EXTENSION):
@@ -597,6 +626,8 @@ def run(args):
             f"robot_usd_sha256={file_sha256(robot_usd)} robot_prim={args.robot_prim} grip_link={grip_link_path} "
             f"tcp_offset={args.tcp_offset} arm_joints={list(args.arm_joints)} gripper_joint={args.gripper_joint} "
             f"gripper_open={args.gripper_open} gripper_close={args.gripper_close} hold_distance={args.hold_distance}")
+        log(f"livestream enabled={args.livestream} extension={args.livestream_extension if args.livestream else '-'} "
+            f"size={args.stream_width}x{args.stream_height}")
         log(f"layout shelf={args.shelf_xyz}/{args.shelf_size} canister={args.canister_xyz}/{args.canister_size} "
             f"mass={args.canister_mass} slot={args.slot_xyz}/{args.slot_size} wall={args.slot_wall}")
         log(f"teach home_joint_positions={format_joints(home)}")
@@ -703,8 +734,9 @@ def run(args):
         next_holding = started
         updates = 0
         reason = "app_stopped"
-        # 7_pick_place_color.py notes is_running() can be False right away when headless; keep going then.
-        while not stop_event.is_set() and (simulation_app.is_running() or args.headless):
+        headless = args.headless or args.livestream
+        while not stop_event.is_set() and keep_running(simulation_app.is_running(), simulation_app.is_exiting(),
+                                                       headless):
             now = time.monotonic()
             if args.duration and now - started >= args.duration:
                 reason = "duration"

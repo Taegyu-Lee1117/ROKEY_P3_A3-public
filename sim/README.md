@@ -390,7 +390,7 @@ echo "exit=${PIPESTATUS[0]}"
 - `selfdemo result canister_in_slot=True|False …`, `stop reason=duration … rtf=…`
 
 `canister_in_slot=False` 이거나 `grasp` 뒤 `holding=False` 면 같은 명령 끝에 `--attach` 를 붙여 한 번 더 돌리고 두 로그를 같이 보고한다.
-화면으로 보려면 `--headless` 를 빼고 GUI 가 있는 세션에서 돌린다(원격이면 수업 예제의 WebRTC 방식, 이 스크립트는 livestream 을 켜지 않는다).
+화면으로 보려면 `--headless` 를 빼고 GUI 가 있는 세션에서 돌리거나, 원격이면 아래 [원격으로 보기](#원격으로-보기-livestream)의 `--livestream` 을 쓴다.
 
 **2. ros 모드 기동과 토픽 확인**
 
@@ -466,6 +466,23 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 
 **보고할 것**: 0 출력, 1 로그(물리·attach), 2 로그와 토픽 출력, 3 에서 쓴 값, 4 의 feedback·결과·양쪽 로그. 관측과 판단을 나눠 적는다.
 
+### 원격으로 보기: livestream
+
+기본은 꺼짐이다. 켜면 수업 예제 `7_pick_place_color.py` 의 `LIVESTREAM=1` 과 같게 한다: `SimulationApp` 을 headless 로 띄우되 `hide_ui` False, 창 크기 `--stream-width`×`--stream-height`(기본 1920×1080), 그 뒤 `--livestream-extension`(기본 `omni.kit.livestream.webrtc`)을 켠다.
+`--livestream` 은 `--headless` 를 겸한다. 시작 줄 `livestream enabled=… extension=… size=…` 에 찍힌다.
+
+```bash
+# 절차 1 또는 2 의 명령에서 --headless 를 --livestream 으로 바꾼다
+~/isaacsim/python.sh sim/standalone/m0609_refill_stage.py --livestream --mode selfdemo …
+```
+
+접속 — **전부 마클 확인 필요**(9/17 기준 우리 환경에서 스트림을 본 기록 없음):
+- 확장 이름: 수업 예제는 `omni.kit.livestream.webrtc`, NVIDIA 5.1.0 `standalone_examples/api/isaacsim.simulation_app/livestream.py` 는 `omni.services.livestream.nvcf` 를 켠다. master02 에 무엇이 있는지 `ls ~/isaacsim/exts ~/isaacsim/extscache | grep -i livestream` 로 보고, 기본값이 없으면 `--livestream-extension` 으로 바꾼다.
+- 클라이언트: 5.1 [livestream 클라이언트 안내](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/manual_livestream_clients.html)의 Isaac Sim WebRTC Streaming Client. 같은 네트워크에서 master02 IP 로 붙는다(같은 기계면 127.0.0.1).
+- 포트: 같은 안내가 UDP 47998, TCP 49100 을 연다고 적는다. 방화벽·유선망 whitelist 와 겹치는지 확인한다: `ss -lunp | grep 47998; ss -ltnp | grep 49100`(Isaac 을 띄운 뒤).
+- 제한(같은 안내): 인스턴스 하나에 클라이언트 하나, 스트리밍 방식도 하나. 같은 기계에 다른 사람의 Isaac 이 스트리밍 중이면 포트가 겹칠 수 있다(판단, 미관측).
+- 수업 예제 주석: SSH 세션에서 창 없이 띄우면 GLFW 초기화로 죽으므로 원격에서는 스트리밍이 필수다. 이 주석은 관측하지 않았다.
+
 ### 확인할 가정
 
 | 가정 | 확인 방법 |
@@ -481,6 +498,7 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 | 내부 rclpy 에 `sensor_msgs`·`std_msgs` 가 있다 | 2 기동 로그에 import 오류가 없다 |
 | `/m0609/*` QoS 가 `m0609_arm` 과 맞는다 | 2 의 `topic info -v`, 4 에서 `m0609_arm` 이 joint_states 를 받는다 |
 | headless 에서 루프가 바로 끝나지 않는다 | 1 의 `stop reason=duration`(바로 `app_stopped` 로 끝나지 않는다) |
+| `--livestream` 확장·포트·클라이언트 접속 | 위 "원격으로 보기" 의 명령과 접속 결과 |
 
 ## 향후 ROS Bridge 실행기
 
