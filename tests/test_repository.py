@@ -48,6 +48,8 @@ class RepositoryTests(unittest.TestCase):
         errors = repository.nul_errors('sim/README.md', b'first\nsecond\x00 tail\n')
         self.assertEqual(1, len(errors))
         self.assertTrue(errors[0].startswith('sim/README.md:2: NUL byte'), errors)
+        self.assertIn('(1 total)', errors[0])
+        self.assertIn('(2 total)', repository.nul_errors('a.md', b'\x00\x00')[0])
         self.assertEqual([], repository.nul_errors('sim/README.md', b"tr '\\0' '\\n' < x\n"))
 
     def test_nul_check_runs_on_the_tree_and_skips_images(self):
@@ -57,6 +59,15 @@ class RepositoryTests(unittest.TestCase):
         errors = repository.check(self.root)
         self.assertTrue(any('docs/notes.md:2: NUL byte' in error for error in errors), errors)
         self.assertFalse(any('shot.webp' in error and 'NUL' in error for error in errors), errors)
+
+    def test_nul_check_lets_an_occupancy_map_through(self):
+        # Nav2 map_server 의 P5 PGM 은 점유 칸이 0 이라 NUL 이 거의 반드시 있다. 맵 PR 을 막으면 안 된다.
+        maps = self.root / 'src/rokey_p3_navigation/config/maps'
+        maps.mkdir(parents=True, exist_ok=True)
+        (maps / 'hospital.pgm').write_bytes(b'P5\n2 3\n255\n' + bytes([0, 0, 254, 254, 205, 0]))
+        (maps / 'hospital.yaml').write_text('image: hospital.pgm\nresolution: 0.05\n')
+        errors = repository.check(self.root)
+        self.assertFalse(any('hospital.pgm' in error for error in errors), errors)
 
     def test_raw_log_and_copied_package_fail(self):
         (self.root / 'inbox/capture.mcap').write_bytes(b'fake')
