@@ -31,7 +31,7 @@ import minimal_clock as clock  # noqa: E402  (/clock graph, SIGINT flag, env sum
 import m0609_refill_stage as refill  # noqa: E402  (app config, light, livestream default, app_state log)
 from p3sim import belt as beltlib  # noqa: E402
 from p3sim import layout as roomlib  # noqa: E402
-from p3sim import bridge, common, pouch  # noqa: E402
+from p3sim import bridge, common, diag, pouch  # noqa: E402
 from p3sim import reset as resetlib  # noqa: E402
 from p3sim import scene  # noqa: E402
 from p3sim import ur5_cell  # noqa: E402
@@ -105,6 +105,12 @@ def build_parser():
     parser.add_argument("--belt-thickness", type=common.positive_float, default=DEFAULT_BELT_THICKNESS)
     parser.add_argument("--belt-yaw", type=float, default=DEFAULT_BELT_YAW, help="rad about world z")
     parser.add_argument("--belt-speed", type=common.positive_float, default=0.15, help="m/s surface speed")
+    parser.add_argument("--belt-presurface", action="store_true",
+                        help="apply PhysxSurfaceVelocityAPI (enabled, velocity 0) to the belt before the first play, "
+                             "so PhysX parses it at attach time instead of when the conveyor node first adds it")
+    parser.add_argument("--kit-log-file", default="",
+                        help="fix Kit's own log file path (--/log/file); printed at start so it can be tailed after "
+                             "an unexplained end. Empty keeps Kit's default path")
     parser.add_argument("--belt-body", choices=("scaled-cube", "xform"), default="scaled-cube",
                         help="conveyor rigid body: scaled Cube (9/17 runs) or unscaled Xform with a Cube collider "
                              "child (test for the 0.24 m/s runs)")
@@ -313,7 +319,11 @@ def run(args):
 
     from isaacsim import SimulationApp
 
-    simulation_app = SimulationApp(refill.simulation_app_config(args))
+    app_config = refill.simulation_app_config(args)
+    if args.kit_log_file:
+        Path(args.kit_log_file).expanduser().parent.mkdir(parents=True, exist_ok=True)
+        app_config["extra_args"] = diag.kit_log_args(str(Path(args.kit_log_file).expanduser()))
+    simulation_app = SimulationApp(app_config)
     stop_event = threading.Event()
     clock.install_sigint_handler(stop_event)
     exit_code = 0
@@ -326,6 +336,8 @@ def run(args):
         import omni.usd
         from isaacsim.core.utils.extensions import enable_extension
 
+        log(f"kit_log settings={diag.kit_log_settings()} requested={args.kit_log_file or '-'}")
+        quit_watch = diag.subscribe_quit(log)  # kept alive for the whole run
         if args.livestream:
             enable_extension(args.livestream_extension)
         enable_extension(clock.ROS2_BRIDGE_EXTENSION)
@@ -407,8 +419,9 @@ def run(args):
         with common.step(log, "create_conveyor_belt"):
             velocity_attr = scene.build_conveyor(stage, BELT_PRIM, args.belt_start, args.belt_length,
                                                  args.belt_width, args.belt_thickness, args.belt_yaw,
-                                                 body=args.belt_body)
-            log(f"belt body={args.belt_body} prim={BELT_PRIM} requested_speed={args.belt_speed}")
+                                                 body=args.belt_body, presurface=args.belt_presurface)
+            log(f"belt body={args.belt_body} presurface={args.belt_presurface} prim={BELT_PRIM} "
+                f"requested_speed={args.belt_speed}")
         cell = None
         if args.ur5:
             cell = ur5_cell.Ur5Cell(stage, world, f"{STAGE_ROOT}/Loading", {
@@ -468,6 +481,13 @@ def run(args):
         world.reset()
         for _ in range(10):
             world.step(render=True)
+        # What PhysX parsed for the belt right after the first play (9/17: a run keeps 0.24 or 0.15 m/s for its whole
+        # life, so the difference is fixed at start).
+        diag.query_rigid_body(stage, BELT_PRIM, log, "belt_after_reset")
+        belt_prim = stage.GetPrimAtPath(BELT_PRIM)
+        log(f"belt_after_reset applied_schemas={list(belt_prim.GetAppliedSchemas())} "
+            f"surface_velocity_attr={belt_prim.GetAttribute('physxSurfaceVelocity:surfaceVelocity').Get()} "
+            f"surface_velocity_enabled={belt_prim.GetAttribute('physxSurfaceVelocity:surfaceVelocityEnabled').Get()}")
         if arm is not None:
             from isaacsim.core.utils.types import ArticulationAction
 
@@ -1252,6 +1272,8 @@ def run(args):
             reason = "sigint"
         if reason == "app_stopped":
             refill.log_app_state(simulation_app)
+            log(f"kit_log tail this file for the reason: {diag.kit_log_settings().get('/log/file')} "
+                f"quit_watch={'on' if quit_watch is not None else 'off'}")
         # Every end uses the last sim time read inside the loop: no clock graph reads on the way out (9/17 master02:
         # two OmniGraphError tracebacks after app_stopped and after --duration).
         sim_elapsed = sim_clock["last"] - sim_started

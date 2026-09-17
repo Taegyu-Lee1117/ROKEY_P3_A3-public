@@ -771,3 +771,43 @@ class BeltSpeedCheckTest(unittest.TestCase):
         decoded, errors = bridge.decode(bridge.EVENTS, message)
         self.assertEqual([], errors)
         self.assertEqual("belt_ratio=1.600", decoded["detail"])
+
+
+class DiagnosticsTest(unittest.TestCase):
+    def test_kit_log_args(self):
+        from p3sim import diag
+
+        self.assertEqual([], diag.kit_log_args(""))
+        args = diag.kit_log_args("/tmp/p3-kit.log")
+        self.assertIn("--/log/file=/tmp/p3-kit.log", args)
+        self.assertTrue(all(a.startswith("--/log/") for a in args))
+
+    def test_public_fields_skips_private_and_callables_and_survives_raising_properties(self):
+        from p3sim import diag
+
+        class Response:
+            mass = 50.0
+            _hidden = 1
+
+            @property
+            def broken(self):
+                raise RuntimeError("binding")
+
+            def method(self):
+                return 0
+
+        fields = diag.public_fields(Response())
+        self.assertIn("mass=50.0", fields)
+        self.assertIn("broken=<RuntimeError>", fields)
+        self.assertFalse(any(f.startswith(("_hidden", "method")) for f in fields))
+
+    def test_new_arguments(self):
+        args = STAGE.parse_args([])
+        self.assertEqual(("", False), (args.kit_log_file, args.belt_presurface))
+        args = STAGE.parse_args(["--kit-log-file", "/tmp/k.log", "--belt-presurface"])
+        self.assertEqual(("/tmp/k.log", True), (args.kit_log_file, args.belt_presurface))
+
+    def test_diag_module_has_no_isaac_imports_at_top(self):
+        source = (Path(__file__).resolve().parents[1] / "standalone" / "p3sim" / "diag.py").read_text()
+        top = [line for line in source.splitlines() if line.startswith(("import ", "from "))]
+        self.assertEqual(["import traceback"], top)

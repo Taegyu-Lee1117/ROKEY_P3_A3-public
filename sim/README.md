@@ -37,6 +37,11 @@ sim/
   - `7ae2879`: 준비·카메라·TF 는 떴지만 봉투 집기가 `ik_failed` 62줄로 실패했다. 손 카메라는 1280×720 창 모드에서 2.855 Hz 였다(목표 10 Hz).
   - `3b114c4`: `ur5 tcp_source` 에서 `tool0` 정기구학과 끝 prim 이 같은 (0.80, 0.21, 0.27) 이었다(받침대 3.25, 0.55, 0.45). `suction miss distance=2.1791`. sim 69 s 에 외부 원인으로 보이는 `app_stopped`.
   - 대응: UR5 월드 고정 관절을 받침대로 옮기는 수정(`f796210`)과 640×480 기본값(`3b114c4`)은 **미실행**이다. main 에 들어가 있지만 시연에는 쓰지 않는다.
+- **창 모드 `app_stopped`(원인 미확인).** 9/17 master02 창 모드 실행이 wall 12-788 s 에 `app_state kit_running=False exiting=False stage_missing=False` 로 끝났다. timeline STOP 없음, 그 구간 다른 Isaac 없음. 19:38 실행은 `gnome-session-inhibit` 로 화면 유휴·잠금을 막은 채(Monitor On, IdleHint no, LockedHint no) wall 287.7 s 에 끝났다 — 화면 유휴 가설은 기각. headless 는 330 s 까지 무사.
+  계측(`#128`, 미실행):
+  - 기동 때 `kit_log settings={'/log/file': …}` 로 Kit 자체 로그 경로를 찍는다. `--kit-log-file <경로>` 로 고정할 수 있다(`--/log/file`, `--/log/fileFlushLevel=verbose` — 뒤의 키는 5.1 에서 미확인). 끝나면 `kit_log tail this file for the reason: <경로>` 가 한 번 더 나온다.
+  - `omni.kit.app` 종료 이벤트 스트림의 `POST_QUIT` 을 받으면 `kit_shutdown_event POST_QUIT payload=… python_stack=…` 을 찍는다. 누가 quit 을 요청했는지 보려는 것이다(5.1.0 `isaacsim.code_editor.jupyter` 와 같은 API). 창 닫기 이벤트 API 는 못 찾았다.
+  - 끝난 직후 볼 것: `tail -n 50 <Kit 로그>` 에서 GPU device lost/removed, Vulkan swapchain 오류, OOM, quit 요청.
 - **종료 중 OmniGraph traceback.** 9/17 master02 에서 `--duration`·`app_stopped` 종료 뒤 `OmniGraphError … /P3ClockGraph/ReadSimTime` traceback 이 2개 찍혔다. `simulation_app.close()` 가 타임라인을 멈출 때 `timeline_event` 콜백이 이미 없는 시계 그래프를 읽는 것으로 본다(판단). 0.7단계는 루프가 끝나면 콜백이 그래프를 읽지 않게 했다(`1b9cfc4`, 미실행). **0.5단계 `m0609_refill_stage.py` 에 같은 콜백 패턴이 남아 있다**(이번에는 고치지 않음).
 - 헤드리스 경로(#94)와 livestream 접속은 아직 실행하지 않았다.
 
@@ -407,6 +412,7 @@ simulation 레인(세준)의 몫이다. 여기서는 구현하지 않고 후보�
 - 판단(미확인): PhysX 가 이 로컬 벡터를 prim 변환(scale 포함)으로 바꾸는 경로와 scale 없이 쓰는 경로가 있고, 토글과 값 변경 알림이 처리되는 순서에 따라 실행마다 다른 경로를 타는 것으로 본다.
 - 9/17 19:30-19:38 판별(`6720679`): headless `--preset selfdemo-refill` 8회(scaled-cube 4, xform 4)는 전부 `ratio=1.000`. 창 모드 `--preset demo-ros` + 어댑터 `b3bb789` + orchestrator 첫 바퀴는 `speed_measured=0.2400 ratio=1.600 mismatch=True surface_velocity_attr=(0.15, 0, 0) graph_velocity=0.15`(scaled-cube). USD 속성과 그래프는 0.15 이므로 PhysX 적용 쪽에서 1.6 이 곱해진 것으로 본다(판단). 조건은 창 모드 + ros 모드에서만 관측됐다. 코드로 본 두 모드의 차이: 배출은 둘 다 `world.step` 전 같은 틱 위치의 `dispense()` 이고, ros 모드만 하는 일(rclpy 노드, JSON 발행, reset)은 벨트 prim 을 건드리지 않는다. 창 모드와 headless 의 앱 설정 차이는 `headless` 하나다. 원인은 여기서 더 좁히지 못했다.
 - 대응: 봉투마다 벨트 중간(길이의 40-75%)에서 한 번 `belt speed_measured=… requested=… ratio=… mismatch=… surface_velocity_attr=… graph_velocity=… body=… body_scale=…` 을 찍는다. 설정값을 다시 거는 것으로는 못 고친다(USD 속성은 이미 0.15 로 보일 것이다 — 이 줄로 확인). `--belt-body xform`(scale 없는 Xform 강체 + scale 된 Cube 충돌 자식)으로 scale 경로를 없애는 시험을 할 수 있다(기본은 9/17 에 돈 `scaled-cube`, 미실행).
+- 9/17 19:38 창 모드 ros 실행은 14바퀴 **전부** ratio 1.600 이었다. 한 실행 안에서는 고정이고 기동 때 정해진다. 그래서 기동 직후(첫 play 뒤 10 스텝) PhysX 가 파싱한 벨트 강체를 property query 로 찍는다: `physx_query belt_after_reset path=… rigid_body …`·`… collider …`(응답 필드를 그대로 나열), `belt_after_reset applied_schemas=… surface_velocity_attr=… surface_velocity_enabled=…`. 기본 몸체에서는 `PhysxSurfaceVelocityAPI` 를 컨베이어 노드가 첫 compute 때(타임라인 시작 뒤) 붙인다. `--belt-presurface` 는 그 API 를 첫 play 전에 붙여 PhysX 가 붙을 때 한 번에 파싱하게 한다(판별용, 미실행).
 - 불일치(±20% 밖)면 한 줄을 더 찍는다: `ERROR 벨트 속도 이상: 실측 0.24 / 설정 0.15 (ratio 1.6). 이 실행의 시간 지표는 쓰지 말 것. 재기동 권장`. 자동 보정은 하지 않는다(원인을 모르는 채 가리게 된다). 같은 봉투의 `POUCH_AT_END` 이벤트 `detail` 에 `belt_ratio=1.600` 을 싣는다(정상이면 빈 문자열). 측정이 `DISPENSED` 뒤라 `DISPENSED` 가 아니라 `POUCH_AT_END` 에 싣는다. `detail` 은 판정에 쓰지 않는 메모라 인터페이스 v1 안이다.
 - protocol 지표 `dispense_to_end_s` 를 모을 때는 `ratio` 가 1 인 실행만 쓴다. 9/17 의 5.83-6.20 s 는 0.24 m/s 로 돈 값이다.
 이 표를 바꾸면 `"v"` 를 올리고 어댑터와 같은 PR 흐름으로 맞춘다.

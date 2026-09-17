@@ -32,7 +32,7 @@ def build_canisters(root, cell_centers, size, mass, pick_cell):
     return canisters
 
 
-def build_conveyor(stage, path, start_xyz, length, width, thickness, yaw, body="scaled-cube"):
+def build_conveyor(stage, path, start_xyz, length, width, thickness, yaw, body="scaled-cube", presurface=False):
     """Belt box as a kinematic rigid collider, then Isaac 5.1's CreateConveyorBelt (isaacsim.asset.gen.conveyor), as
     its 5.1.0 test does. Returns the graph 'Velocity' variable attribute (m/s).
 
@@ -40,7 +40,9 @@ def build_conveyor(stage, path, start_xyz, length, width, thickness, yaw, body="
     body "xform": the rigid body is an unscaled Xform with the scaled Cube as its collider child. The 5.1.0 conveyor
     node writes direction * velocity to physxSurfaceVelocity:surfaceVelocity in the body's local frame; with the belt
     running at 1.6x (= length) in some runs, a scale applied to that local vector is one explanation (not confirmed),
-    and an unscaled body removes it."""
+    and an unscaled body removes it.
+    presurface applies PhysxSurfaceVelocityAPI (enabled, zero velocity) before the first play; otherwise the node
+    applies it on its first compute, after the timeline started."""
     import math
 
     import omni.kit.commands
@@ -73,6 +75,12 @@ def build_conveyor(stage, path, start_xyz, length, width, thickness, yaw, body="
     rigid.CreateRigidBodyEnabledAttr(True)
     rigid.CreateKinematicEnabledAttr(True)
     UsdPhysics.CollisionAPI.Apply(collider)
+    if presurface:
+        from pxr import PhysxSchema
+
+        surface = PhysxSchema.PhysxSurfaceVelocityAPI.Apply(prim)
+        surface.CreateSurfaceVelocityEnabledAttr(True)
+        surface.CreateSurfaceVelocityAttr(Gf.Vec3f(0.0, 0.0, 0.0))
     result = omni.kit.commands.execute("CreateConveyorBelt", conveyor_prim=prim)
     graph_path = str(prim.GetParent().GetPath()) + "/ConveyorBeltGraph"
     graph = stage.GetPrimAtPath(graph_path)
