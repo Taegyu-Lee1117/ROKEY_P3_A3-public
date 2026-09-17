@@ -541,3 +541,65 @@ def test_seq_is_not_contiguous_inside_one_epoch(state):
     seqs = sorted(e["seq"] for e in page)
     assert seqs == [2, 3], seqs
     assert seqs[0] != 1, "1번은 다른 epoch 것이라 이 목록에 없다 — 구멍은 정상이다"
+
+
+# ── 트립의 로봇은 AMR 뿐이다 ────────────────────────────────────────────
+
+def trip_robot(state):
+    return state.snapshot(T0)["trip"]["robot_id"]
+
+
+def test_a_dispenser_event_does_not_become_the_trip_robot(state):
+    """master02 스텁 원문에 `"robot_id": "dispenser"` 가 찍혔다.
+
+    "마지막 이벤트의 robot_id" 로 채우면 DISPENSED 직후에 로봇이 조제기로 보인다.
+    조제기·M0609 는 조제실 설비이고 트립을 수행하는 로봇이 아니다.
+    """
+    ev(state, "REQUEST_ACCEPTED", 2.0, request_id="req-1", detail=DETAIL)
+    ev(state, "AMR_DOCKED_LOAD", 4.0, request_id="req-1", robot_id="amr_1")
+    ev(state, "DISPENSED", 7.0, request_id="req-1", robot_id="dispenser")
+    assert trip_robot(state) == "amr_1"
+
+
+@pytest.mark.parametrize("robot", ["dispenser", "m0609"])
+def test_pharmacy_equipment_never_becomes_the_trip_robot(state, robot):
+    ev(state, "REQUEST_ACCEPTED", 2.0, request_id="req-1", detail=DETAIL)
+    ev(state, "AMR_DOCKED_LOAD", 4.0, request_id="req-1", robot_id="amr_1")
+    ev(state, "POUCH_AT_END", 9.0, request_id="req-1", robot_id=robot)
+    ev(state, "REFILL_DONE", 11.0, request_id="req-1", robot_id=robot)
+    assert trip_robot(state) == "amr_1"
+
+
+def test_the_robot_is_unknown_until_an_amr_event_arrives(state):
+    """요청이 수락된 직후에는 아직 로봇이 안 붙는다. 지어내지 않는다."""
+    ev(state, "REQUEST_ACCEPTED", 2.0, request_id="req-1", detail=DETAIL)
+    assert trip_robot(state) is None
+
+
+def test_the_robot_is_taken_from_request_accepted_when_it_carries_one(state):
+    ev(state, "REQUEST_ACCEPTED", 2.0, request_id="req-1", detail=DETAIL, robot_id="amr_3")
+    ev(state, "DISPENSED", 7.0, request_id="req-1", robot_id="dispenser")
+    assert trip_robot(state) == "amr_3"
+
+
+def test_the_robot_stays_fixed_for_the_trip(state):
+    """한 번 정해지면 트립 동안 바뀌지 않는다 — 뒤에 다른 AMR 이벤트가 와도."""
+    ev(state, "REQUEST_ACCEPTED", 2.0, request_id="req-1", detail=DETAIL)
+    ev(state, "AMR_DOCKED_LOAD", 4.0, request_id="req-1", robot_id="amr_1")
+    ev(state, "DEPARTED", 10.0, request_id="req-1", robot_id="amr_2")
+    assert trip_robot(state) == "amr_1", "처음 붙은 AMR 이 트립의 로봇이다"
+
+
+@pytest.mark.parametrize("robot", ["amr_1", "amr_2", "amr_5", "amr_12"])
+def test_every_amr_id_shape_is_accepted(state, robot):
+    ev(state, "REQUEST_ACCEPTED", 2.0, request_id="req-1", detail=DETAIL)
+    ev(state, "AMR_DOCKED_LOAD", 4.0, request_id="req-1", robot_id=robot)
+    assert trip_robot(state) == robot
+
+
+def test_a_late_arriving_amr_event_does_not_win_over_an_earlier_one(state):
+    """뭉쳐 와도 event_key 순으로 처음 나오는 AMR 이 트립의 로봇이다."""
+    ev(state, "REQUEST_ACCEPTED", 2.0, request_id="req-1", detail=DETAIL)
+    ev(state, "DEPARTED", 10.0, request_id="req-1", robot_id="amr_2")   # 먼저 도착
+    ev(state, "AMR_DOCKED_LOAD", 4.0, request_id="req-1", robot_id="amr_1")  # 늦게 도착
+    assert trip_robot(state) == "amr_1", "stamp 가 이른 쪽이 트립의 로봇이다"
