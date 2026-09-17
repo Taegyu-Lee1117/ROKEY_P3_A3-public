@@ -2,7 +2,7 @@
 
 - 대상: `master02` 에서 Isaac 조제실 스테이지(`sim/standalone/pharmacy_stage.py` ros 모드), `isaac_adapter`, 오케스트레이터, `status_monitor` 를 띄워 조제실 구간(A)을 stub_sim 없이 돈다. 팔 픽과 주행은 스텁이다.
 - 상태: **초안.**
-  - 두 코드 모두 머지 전이다: 스테이지는 PR #100(`feat/sim-pharmacy-stage`), 어댑터는 PR #108(`feat/bringup-isaac-adapter`).
+  - 두 코드 모두 `main` 에 들어왔다(9/17 18:26-18:37 머지): 스테이지는 PR #100(마지막 커밋 `9d0a441`), 어댑터는 PR #108.
   - 9/17 명령은 마클2 가 (C)(D) 실행에서 친 원문을 작전 세션이 전달한 것이다. 개인 경로는 변수로 뺐고 홈 줄임은 `$HOME` 으로 바꿨다. 반복 스크립트만 마클2 의 주의를 반영해 고친 판이다(아래 `m2-loop`).
 - 출처:
   - #108 PR 본문의 master02 절(정비 세션)
@@ -66,7 +66,7 @@ git worktree add ../candidate/$A $A; cd ../candidate/$A && source /opt/ros/jazzy
 Isaac 셸 환경의 정본은 Simu README 의 `P3_ISAAC_ENV` 배열 방식이다. 9/17 에 풀어 쓴 `env -i …` 형태는 [보충 장면 runbook 2.1](master02-m0609-refill-stage.md#21-m2-stage)에 있다.
 
 **정본: `--preset demo-ros`.**
-- 출처: #100 브랜치 `9d0a441` 의 `sim/README.md` 0.7단계 "시연 때 띄우는 명령 (`--preset`)" 절이다. #100 머지 전이라 링크 대신 경로만 적는다.
+- 출처: [Simu README 0.7단계 "시연 때 띄우는 명령"](../../sim/README.md#시연-때-띄우는-명령---preset) 절이다(#100, `9d0a441`).
 - 그 절이 기준이다. 아래는 옮긴 것이다(홈 줄임은 `$HOME` 으로 바꿈). Isaac 에서는 아직 실행하지 않았다(커밋 본문 "Isaac 미실행(인자 처리만)").
 
 ```bash
