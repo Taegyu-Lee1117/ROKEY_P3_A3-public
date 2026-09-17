@@ -542,7 +542,9 @@ source install/setup.bash                            # 이 터미널은 이 rele
 - 리뷰어는 **다른 담당**이다. manipulation PR은 navigation이나 orchestration 담당이 본다.
 - 리뷰에서 보는 것 세 가지: 자기 단독 영역 밖의 파일을 고쳤는가, 계약(메시지·프레임·이벤트 이름)을 어겼는가, 검사 결과와 미실행 검증이 PR에 적혔는가.
 - 병합은 merge commit이다(squash 아님). 병합 후 브랜치를 지운다.
-- GitHub에서 main에 PR 필수·작성자 외 승인 1명·검사 required를 켜는 것은 [GitHub 적용 상태](github-governance.md)의 첫 적용 체크대로 저장소 관리 담당이 한다.
+- 봇(cursor[bot])이 병합해도 되는 PR 은 [봇 머지 조건](github-governance.md#봇-머지-조건)을 다 채운 것뿐이다. 보호 경로는 사람 승인이 필수다.
+- 봇이 병합한 PR 도 사람이 사후 검토한다. 다음 날 스크럼 "어제 달라진 것"에서 훑고, 문제면 24시간 안에 revert PR 을 낸다.
+- GitHub에서 main에 PR 필수·검사 required·보호 경로 Code Owners 승인을 켜는 것은 [GitHub 적용 상태](github-governance.md)의 첫 적용 체크대로 저장소 관리 담당이 한다.
 
 ### 이럴 땐 이렇게
 

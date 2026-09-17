@@ -6,7 +6,8 @@
 3. 분석·구현은 개발 환경에서 한다. 마스터는 [측정·배포 지원](docs/process/agent-workflow.md)에 집중한다.
 4. 저장소 검사와 해당 L1/L2를 실행하고, 동작 변경은 예약된 master L3 run으로 검증한다.
 5. PR에 요구사항·변경·검사 결과·run·한계를 연결한다.
-6. 작성자 외 팀원 1명이 검토한 뒤 병합한다. GitHub에서 강제할 설정은 [별도 안내](docs/process/github-governance.md).
+6. 병합은 merge commit이다. 작성자 외 검토가 있어야 한다. 사람이 하거나, [봇 머지 조건](docs/process/github-governance.md#봇-머지-조건)을 다 채운 cursor[bot] 검토다.
+   보호 경로(`.github/CODEOWNERS`)는 담당 사람의 승인이 필수다. GitHub에서 강제할 설정은 [별도 안내](docs/process/github-governance.md).
 
 ```bash
 python3 tools/check_repository.py
