@@ -193,6 +193,7 @@ class M0609ArmNode(Node):
         (sim time 되감기) 새 관절값으로 복귀를 다시 시작한다. 이미 홈이면 아무것도 안 내서 isaac 리셋과 겹치지 않는다.
         이 노드가 goal 로 홈을 떠난 적이 없으면(시작 직후 래치된 `RESET_DONE`) 움직이지 않는다.
         같은 RESET_DONE 은 한 번만 처리한다. 이전 goal 이 끝나기를(wall 2 s) 기다린 뒤 울타리를 연다.
+        리셋은 선반을 복원하므로 보충 로트 순번도 처음부터 센다(epoch 마다 같은 보충이 같은 lot_id).
         """
         with self._lock:
             if not self._fence.accepts_done(epoch):
@@ -204,6 +205,7 @@ class M0609ArmNode(Node):
             self._joints.clear()
             self._holding.clear()
             self._commanded = tuple(self._home)
+            self._lot_sequence = 0
             left_home = self._left_home
         self.get_logger().info(f'RESET_DONE epoch={epoch}. 캐시를 버리고 at_home 을 다시 낸다.')
         if left_home and not self.goal_active():
