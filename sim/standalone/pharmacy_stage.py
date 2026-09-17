@@ -286,6 +286,22 @@ def run(args):
                 raise RuntimeError(f"{extension} did not stay enabled; see the startup log")
         clock.build_clock_graph()
 
+        import omni.timeline
+
+        timeline_flags = {"stopped": False}
+
+        def on_timeline(name):
+            log(f"timeline_event type={name} sim_time={clock.read_graph_sim_time():.3f}")
+            if name == "STOP":
+                timeline_flags["stopped"] = True
+
+        timeline_events = omni.timeline.get_timeline_interface().get_timeline_event_stream()
+        timeline_subscriptions = [  # kept alive for the whole run
+            timeline_events.create_subscription_to_pop_by_type(
+                int(getattr(omni.timeline.TimelineEventType, name)), lambda event, n=name: on_timeline(n))
+            for name in ("PLAY", "PAUSE", "STOP")
+        ]
+
         arm_ros = None
         ur5_ros = None
         if args.mode == "ros":
@@ -742,10 +758,25 @@ def run(args):
                 demo["respawn_check"] -= 1
                 if demo["respawn_check"] <= 0:
                     _link, can_pose = demo_poses()
+                    offset = math.dist(can_pose[0], demo["canister_home"])
+                    upright = abs(can_pose[1][0])  # |w| of the unit quaternion; 1 = no tilt or yaw
                     log(f"refill respawn_settled canister={common.format_values(can_pose[0])} "
-                        f"quat={common.format_values(can_pose[1])} home={common.format_values(demo['canister_home'])}")
+                        f"quat={common.format_values(can_pose[1])} home={common.format_values(demo['canister_home'])} "
+                        f"offset_m={offset:.4f} upright={upright:.4f}")
                     demo["respawn_check"] = None
+                    if (offset > 0.01 or upright < 0.995) and demo.get("respawn_retries", 0) < 3:
+                        # 9/17 4c07d8f: a respawned canister lay on its side (z 0.83, y +0.09) and was not lifted.
+                        demo["respawn_retries"] = demo.get("respawn_retries", 0) + 1
+                        log(f"refill respawn_retry attempt={demo['respawn_retries']}")
+                        demo_respawn()
+                    else:
+                        demo["respawn_retries"] = 0
             robot = arm["articulation"]
+            if robot.get_joint_positions() is None:
+                if not_ready_ik.hit():
+                    log(f"refill paused: articulation has no joint positions (count={not_ready_ik.count}); "
+                        "waiting for the physics view")
+                return
             if demo["seq"] is None:
                 demo["plan"] = refill_plan(demo["cycle_letter"])
                 demo["seq"] = refill.DemoSequencer(len(demo["plan"]), args.refill_loop, demo["pause_updates"])
@@ -969,6 +1000,49 @@ def run(args):
             if args.duration and now - started >= args.duration:
                 reason = "duration"
                 break
+            if timeline_flags["stopped"]:
+                # A timeline STOP drops every physics handle (5.1.0 SimulationManager._on_stop) and PhysX puts bodies
+                # back to their authored USD poses. 9/17 master02 4c07d8f died ~2 s after one (no timeline log then).
+                timeline_flags["stopped"] = False
+                stops = state.get("stops", 0) + 1
+                state["stops"] = stops
+                log(f"physics_view lost by timeline STOP count={stops}; playing again and restarting cycles")
+                world.play()
+                recovered = False
+                waited = 0
+                for _ in range(120):
+                    world.step(render=True)
+                    waited += 1
+                    ready = arm is None or arm["articulation"].get_joint_positions() is not None
+                    ready = ready and (cell is None or cell.robot.get_joint_positions() is not None)
+                    if ready:
+                        recovered = True
+                        break
+                    if arm is not None:
+                        arm["articulation"].initialize()
+                    if cell is not None:
+                        cell.robot.initialize()
+                if not recovered:
+                    log("physics_view not recovered after 120 updates; exiting with code 3")
+                    exit_code = 3
+                    reason = "physics_view_lost"
+                    break
+                set_belt(0.0)
+                remove_pouch("timeline_stop")
+                for index in range(args.pouch_pool):
+                    park(index)
+                pool.release_all()
+                model.reset()
+                if arm is not None and arm.get("demo"):
+                    arm["demo"].update(seq=None, closed=False, rail_hold=None, respawn_check=None)
+                    if arm["demo"]["attach"] is not None:
+                        arm["demo"]["attach"]["local"] = None
+                if cell is not None:
+                    cell.suck(False, None)
+                    state["carried"] = []
+                    state["ur5"] = {"seq": None, "slot": 0}
+                log(f"physics_view recovered updates={waited} timeline_subscriptions={len(timeline_subscriptions)}")
+                continue
             for index, face in enumerate(qr_faces):  # QR quads follow their pouches (no nesting under the Cube gprim)
                 position, orientation = pool_objects[index].get_world_pose()
                 face.set_world_pose(position=position, orientation=orientation)

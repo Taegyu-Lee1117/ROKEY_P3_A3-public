@@ -395,6 +395,12 @@ class PouchPoolTests(unittest.TestCase):
         self.assertNotIn("SetCustomData", source)
         self.assertNotIn("GripAttach", source)
 
+    def test_timeline_stop_is_logged_and_recovered(self):
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        for needle in ('for name in ("PLAY", "PAUSE", "STOP")', 'timeline_flags["stopped"]', "world.play()",
+                       'reason = "physics_view_lost"', "exit_code = 3", "refill respawn_retry"):
+            self.assertIn(needle, source)
+
     def test_qr_quads_are_not_nested_under_pouch_gprims(self):
         source = (STANDALONE / "pharmacy_stage.py").read_text()
         self.assertIn('f"{STAGE_ROOT}/QrFaces/Qr_{index:02d}"', source)
