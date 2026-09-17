@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `test_stage_loads.py` | Isaac `python.sh`, 마스터 | 아래 본문의 씬 로드 smoke |
 | `test_minimal_clock_args.py` | 일반 `python3`, Isaac 없음 | [`minimal_clock.py`](../standalone/minimal_clock.py) 의 인자 파싱·계약 상수·import 가드·SIGINT 플래그. `/clock` 발행은 검사하지 않는다 |
-| `test_m0609_refill_stage.py` | 일반 `python3`, Isaac 없음 | [`m0609_refill_stage.py`](../standalone/m0609_refill_stage.py) 의 인자 파싱·배치 검증·holding 판정·관절 명령 필터·자세 계산·selfdemo 경로. 물리·ROS·파지는 검사하지 않는다 |
+| `test_m0609_refill_stage.py` | 일반 `python3`, Isaac 없음 | [`m0609_refill_stage.py`](../standalone/m0609_refill_stage.py) 의 인자 파싱·배치 검증(슬롯 A·B, 몸체, 선반 캐니스터)·holding·grasp_verified 판정·관절 명령 필터·자세·도구 yaw 계산·selfdemo 경로·반복 상태 기계·재스폰 타이머·그리퍼 닫힘 목표 유도·발행 주기·종료 코드. 물리·ROS·파지는 검사하지 않는다 |
 
 ```bash
 python3 -m unittest discover -s sim/tests -p 'test_m*.py'
