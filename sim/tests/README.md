@@ -1,5 +1,18 @@
 # sim/tests — 씬 로드 smoke 검사
 
+이 디렉토리에는 성격이 다른 파일 둘이 있다.
+
+| 파일 | 실행 | 검사하는 것 |
+| --- | --- | --- |
+| `test_stage_loads.py` | Isaac `python.sh`, 마스터 | 아래 본문의 씬 로드 smoke |
+| `test_minimal_clock_args.py` | 일반 `python3`, Isaac 없음 | [`minimal_clock.py`](../standalone/minimal_clock.py) 의 인자 파싱·계약 상수·import 가드·SIGINT 플래그. `/clock` 발행은 검사하지 않는다 |
+
+```bash
+python3 -m unittest discover -s sim/tests -p 'test_minimal_clock_args.py'
+```
+
+저장소 루트의 `python3 -m unittest discover -s tests` 는 이 파일을 수집하지 않는다. 위 명령을 따로 돌린다.
+
 현재 `test_stage_loads.py`는 **USD를 열고 짧은 앱 업데이트를 수행하는 사전 검사**다.
 물리·ROS 통신·작업 시나리오를 검증하는 L3 시스템 테스트는 아직 구현되지 않았다.
 이 파일의 PASS를 작업 성공률이나 시뮬레이션 안정성의 증거로 사용하지 않는다.
