@@ -23,7 +23,7 @@ ROKEY_P3_A3/
 │   ├── templates/          # 작성 틀
 │   └── reference/          # 외부 자료
 └── inbox/
-    ├── notes/              # 미검토 개인 메모
+    ├── <github-handle>/    # 사람마다 하나. 미검토 개인 자료
     └── topics/             # 논의 안건
 ```
 
@@ -38,7 +38,7 @@ ROKEY_P3_A3/
 | 미검증 조사 | inbox → RFC 또는 analysis |
 
 ## 이번 이관
-- 빈 inbox/개인/<이름>/.gitkeep → inbox/notes/.
+- inbox 는 사람마다 GitHub handle 디렉토리를 쓴다. 파일 이름은 YYYY-MM-DD-주제.md.
 - 빈 inbox/주제/.gitkeep → inbox/topics/.
 - 존재하지 않던 docs/network/ 안내 → docs/setup/.
 - 기획의 isaac/, p3_interfaces/, results/ 표기 → sim/,

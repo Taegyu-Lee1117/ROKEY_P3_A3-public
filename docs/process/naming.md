@@ -10,7 +10,8 @@
 | ROS 토픽·프레임 | 소문자 snake_case; robot namespace 명시 | carter_a/odom |
 | 브랜치 | feat/fix/docs/test/refactor/chore/ci + topic; ROS 코드는 topic 앞에 패키지 이름; 도구 codex/claude 허용 | feat/manipulation-belt-pick |
 | ADR·RFC | NNNN-kebab-title.md; 디렉토리 내 증가 | 0001-intersection-lease-policy.md |
-| inbox 메모·review·analysis | YYYY-MM-DD-owner-topic.md; owner는 GitHub handle | 2026-09-15-jaebeom-reset.md |
+| inbox 메모 | 자기 handle 디렉토리 안에 YYYY-MM-DD-주제.md | inbox/jaebeom/2026-09-15-reset.md |
+| review·analysis | YYYY-MM-DD-owner-topic.md; owner는 GitHub handle | 2026-09-15-jaebeom-reset.md |
 | protocol | scenario-phase-vN.json | delivery-pilot-v1.json |
 | run | UTC compact + host + 8자리 hex | 20260915T010203Z-master01-a1b2c3d4.json |
 | 범위 표기 | **본문에 물결표를 쓰지 않는다.** 하이픈이나 '부터/까지'로 쓴다 | D1-D10, 수십에서 수백 Mbps |
