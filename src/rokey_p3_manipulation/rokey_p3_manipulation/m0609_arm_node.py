@@ -9,8 +9,9 @@
 - 서버: `/m0609/refill` (`Refill`, 90 s sim)
 - 인터락은 없다. M0609 는 조제실 고정이라 베이스가 없다(계약 5절은 amr_1 팔 것).
   활성 goal 도 홈 복귀도 없으면 관절 명령을 내지 않는다.
-- isaac 리셋은 M0609 자세를 되돌리지 않는다(계약 6절 2 는 UR5 홈만). 그래서 amr_1 팔과 달리
-  취소된 뒤에도, `RESET_DONE` 뒤에도 스스로 홈으로 간다. 이미 홈이면 명령을 내지 않는다.
+- 계약 6절 2 가 M0609 홈·그리퍼·캐니스터를 isaac 리셋 범위에 넣는다. 이 노드는 그와 별개로 취소된 뒤에도,
+  `RESET_DONE` 뒤에도 스스로 홈으로 간다. 리셋 중 끊긴 복귀를 되살리고, 취소 뒤 리셋 전까지 홈 밖에
+  머물지 않으려고다. 이미 홈이면 명령을 내지 않으므로 isaac 리셋과 겹치지 않는다.
 
 v0 는 관절 공간 waypoint 티칭이다. 선반 1자리, 슬롯 a·b 의 접근·삽입 자세, 홈 자세를
 파라미터로 받는다. M0609 의 DH·USD 조인트 이름·관절 한계는 **마스터에서 확인**한다.
@@ -173,8 +174,8 @@ class M0609ArmNode(Node):
     def on_reset(self, epoch):
         """리셋 barrier 4단계: 캐시를 버리고 at_home 을 다시 계산한다(계약 6절).
 
-        isaac 은 M0609 를 홈에 되돌리지 않는다. 1단계 cancel 뒤 시작한 복귀가 리셋 중에 끊겼을 수
-        있으니(sim time 되감기) 새 관절값으로 복귀를 다시 시작한다. 이미 홈이면 아무것도 안 낸다.
+        isaac 리셋(계약 6절 2)과 별개로, 1단계 cancel 뒤 시작한 복귀가 리셋 중에 끊겼을 수 있으니
+        (sim time 되감기) 새 관절값으로 복귀를 다시 시작한다. 이미 홈이면 아무것도 안 내서 isaac 리셋과 겹치지 않는다.
         이 노드가 goal 로 홈을 떠난 적이 없으면(시작 직후 래치된 `RESET_DONE`) 움직이지 않는다.
         """
         self.stop_homing()
@@ -408,8 +409,8 @@ class M0609ArmNode(Node):
             return result
         finally:
             self.set_goal_active(False)
-            # 취소여도 홈으로 간다. amr_1 팔은 리셋이 UR5 를 홈에 되돌리지만 M0609 는
-            # 계약 6절 2 의 isaac 리셋 범위에 없어서, 안 가면 홈 밖에서 at_home=false 로 남는다.
+            # 취소여도 홈으로 간다. 리셋 중 끊긴 복귀는 on_reset 이 되살리고, 여기서는 취소 뒤 리셋 전까지
+            # 홈 밖에서 at_home=false 로 머물지 않으려고 간다. isaac 리셋(계약 6절 2)과는 별개다.
             self.start_homing()
 
     def _publish_feedback(self, goal_handle, phase):
