@@ -1,6 +1,6 @@
 name: CI
 
-# 항상 돈다. 대신 colcon 이 보지 않는 경로(문서, sim/)만 바뀐 변경에서는
+# 항상 돈다. 대신 colcon 이 보지 않는 경로(문서, sim/, web/, tests/)만 바뀐 변경에서는
 # colcon(ROS 2 설치 3.5분 + 빌드·테스트 5.5분)을 건너뛴다.
 # `CI gate` 가 항상 끝나는 job 이라 required check 로 걸어도 문서 PR 이 pending 에 머물지 않는다.
 # docs/process/github-governance.md 의 "봇 머지 조건" 1번.
@@ -43,15 +43,9 @@ jobs:
           fi
           changed=$(git diff --name-only "$BASE" "$HEAD")
           echo "$changed"
-          # colcon 이 보지 않는 경로만 바뀌면 빌드 대상이 없다.
-          #   문서·inbox·이슈 틀·PR 틀·CODEOWNERS: 코드가 아니다.
-          #   sim/: COLCON_IGNORE 가 있어 colcon 이 패키지로 보지 않는다. sim/tests/ 는
-          #         Evidence harness 가 ROS 없이 돌린다(그쪽 Isaac launcher 단계).
-          if echo "$changed" | grep -Ev '(^|/)[^/]*\.md$|^docs/|^inbox/|^sim/|^\.github/ISSUE_TEMPLATE/|^\.github/pull_request_template\.md$|^\.github/CODEOWNERS$' | grep -q .; then
-            echo "ros=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ros=false" >> "$GITHUB_OUTPUT"
-          fi
+          # colcon 이 보지 않는 경로(문서·inbox·sim·web·tests·이슈·PR 틀·CODEOWNERS)만 바뀌면 빌드 대상이 없다.
+          # 판정 규칙과 근거는 tools/ci_changed_paths.py, 단위 테스트는 tests/test_ci_changed_paths.py.
+          echo "$changed" | python3 tools/ci_changed_paths.py | tee -a "$GITHUB_OUTPUT"
 
   build-and-test:
     name: L1 · L2 (colcon build + test)

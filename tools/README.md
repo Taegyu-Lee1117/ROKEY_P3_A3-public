@@ -38,6 +38,17 @@ URI는 SHA-256 전체를 경로 한 구간에 포함해야 한다. `latest`처�
 환경에 대한 허위 선언, 사람의 승인 여부, 통계적 유의성은 이 도구로 입증되지 않는다.
 GitHub hosted CI는 GPU나 마스터 PC에 접속하지 않으며 artifact 원본도 자동으로 내려받지 않는다.
 
+## CI 의 colcon 실행 판정
+
+`ci_changed_paths.py` 는 `.github/workflows/ci.yml` 의 changes job 이 부른다. 바뀐 경로를 한 줄에 하나씩 받아 `ros=true|false` 를 낸다.
+
+```bash
+git diff --name-only origin/main HEAD | python3 tools/ci_changed_paths.py
+```
+
+- 바뀐 파일이 전부 colcon 이 읽지 않는 경로(어디든 `*.md`, `docs/`, `inbox/`, `sim/`, `web/`, `tests/`, 이슈·PR 틀, `CODEOWNERS`)면 `ros=false` 다.
+- `tools/`·`experiments/`·`schemas/` 는 COLCON_IGNORE 여도 bringup L2 가 읽어서 colcon 을 태운다. 근거는 파일 docstring, 테스트는 `tests/test_ci_changed_paths.py`.
+
 ## run 디렉토리 집계
 
 `aggregate_runs.py` 는 `event_logger` 의 run 디렉토리 하나를 protocol 의 지표로 모은다.
