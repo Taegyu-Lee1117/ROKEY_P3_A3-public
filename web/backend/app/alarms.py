@@ -1,0 +1,293 @@
+"""알람 규칙 — 순수 함수.
+
+이 모듈은 ROS 를 import 하지 않는다. 입력은 평범한 dict/float 뿐이고,
+출력은 API.md §4 의 알람 객체(dict) 목록이다. 그래서 ROS 없이 테스트된다.
+
+판정·정렬은 sim 시각(stamp)과 epoch 으로, 신선도(stale)는 wall 나이로 한다.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
+
+from app.orchestrator_view import CLOCK_FRESH_S, SIGNAL_FRESH_S
+from app.orchestrator_view import SIGNAL_KEYS as _SIGNAL_KEYS
+
+# ── 임계값 ──────────────────────────────────────────────────────────────
+# 상태 heartbeat(H) 토픽의 신선도 임계. **계약 v1 4절 값 그대로다.**
+# H 는 5 Hz 주기 발행(gripper_holding 은 10 Hz)이라 1.0 s 는 5주기 누락에 해당한다 — 빡빡하지 않다.
+STALE_WALL_S = SIGNAL_FRESH_S
+
+# DispenserStatus 는 H 가 아니라 L(latched, 변화 시 + 1 Hz)이다. 1 Hz 발행에 1.0 s 임계를
+# 적용하면 실물에서 가짜 stale 이 깜빡인다. **계약에 이 임계는 없다 — 웹 표시용이다.**
+# status_view 가 dispenser 신선도를 어떻게 다루는지는 클론 뒤 원문으로 맞춘다 (미확정).
+DISPENSER_STALE_WALL_S = 3.0
+CLOCK_STALE_WALL_S = CLOCK_FRESH_S
+# 보충 실패 임계. orchestrator 의 refill 액션 시한(90 s) + 재시도(5 s 간격 최대 3회)를
+# 클론 뒤 코드로 확인해 맞춘다. 그 전 기본값이며 실행 인자로 덮어쓸 수 있다.
+# 팔 #99 가 들어가면 정상 보충이 28 → 33-34 sim s(홈 복귀 포함)로 늘어난다.
+REFILL_TIMEOUT_SIM_S = 120.0
+
+# RESET_BEGIN 뒤 이만큼(wall)이 지나도 RESET_DONE 이 없으면 리셋이 멈춘 것으로 본다.
+# orchestrator 의 리셋 시한이 30 s wall 이라 여유를 얹었다. 밖에서 barrier_failed 를
+# 알 방법이 지금은 "RESET_DONE 이 끝내 안 온다" 뿐이다.
+RESET_TIMEOUT_WALL_S = 35.0
+
+# RESET_DONE 뒤에도 orchestrator 는 약 3 s wall 동안 요청을 거부한다(계약 6절 5).
+# 발행기가 기다리는 reset_settle_s 와 같은 값을 쓴다.
+RESET_SETTLE_WALL_S = 3.5
+
+# ── OrderStatus.state ───────────────────────────────────────────────────
+STATE_ACCEPTED = 0
+STATE_IN_PROGRESS = 1
+STATE_DELIVERED = 2
+STATE_SUCCESS = 10  # orchestrator 는 안 냄. event_logger 가 기록에만 쓴다.
+STATE_HOLD_RETURN = 11
+STATE_ABORT = 12
+STATE_TIMEOUT = 13
+
+STATE_NAMES = {
+    STATE_ACCEPTED: "ACCEPTED",
+    STATE_IN_PROGRESS: "IN_PROGRESS",
+    STATE_DELIVERED: "DELIVERED",
+    STATE_SUCCESS: "SUCCESS",
+    STATE_HOLD_RETURN: "HOLD_RETURN",
+    STATE_ABORT: "ABORT",
+    STATE_TIMEOUT: "TIMEOUT",
+}
+
+# 종료 상태 → (kind, level)
+TERMINAL_STATES = {
+    STATE_HOLD_RETURN: ("HOLD_RETURN", "warn"),
+    STATE_ABORT: ("ABORT", "error"),
+    STATE_TIMEOUT: ("TIMEOUT", "error"),
+}
+
+LEVEL_ORDER = {"error": 0, "warn": 1, "info": 2}
+
+#: 신호 키 5개. **원문(status_view.SIGNALS)에서 온다** — 여기서 새로 적지 않는다.
+SIGNAL_KEYS = _SIGNAL_KEYS
+
+
+def alarm_id(kind: str, request_id: str | None, order_id: str | None, epoch: int) -> str:
+    """같은 알람이 중복으로 쌓이지 않도록 하는 안정적인 짧은 id."""
+    raw = f"{kind}|{request_id or ''}|{order_id or ''}|{epoch}"
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:6]
+
+
+def make_alarm(
+    kind: str,
+    level: str,
+    message: str,
+    *,
+    epoch: int,
+    stamp: float,
+    request_id: str | None = None,
+    order_id: str | None = None,
+) -> dict[str, Any]:
+    """API.md §4 의 알람 객체. 필드는 정확히 8개."""
+    return {
+        "id": alarm_id(kind, request_id, order_id, epoch),
+        "level": level,
+        "kind": kind,
+        "message": message,
+        "request_id": request_id,
+        "order_id": order_id,
+        "stamp": stamp,
+        "epoch": epoch,
+    }
+
+
+def _with_reason(base: str, reason: str | None) -> str:
+    """HOLD_RETURN·ABORT·TIMEOUT 은 reason 을 반드시 싣는다."""
+    reason = (reason or "").strip()
+    return f"{base} (사유: {reason})" if reason else base
+
+
+def _last_event(events: Sequence[Mapping[str, Any]], *names: str) -> Mapping[str, Any] | None:
+    for ev in reversed(events):
+        if ev.get("name") in names:
+            return ev
+    return None
+
+
+# ── 개별 규칙 ───────────────────────────────────────────────────────────
+# 각 규칙은 (입력) -> Iterable[alarm] 이다. 부작용 없음.
+
+
+def rule_urgent_arriving(events, epoch, destination_id) -> Iterable[dict]:
+    """ARRIVING 은 긴급 모드에서만 나온다. 나오면 곧 도착한다는 뜻."""
+    for ev in events:
+        if ev.get("name") != "ARRIVING":
+            continue
+        where = destination_id or ev.get("detail") or "목적지"
+        yield make_alarm(
+            "URGENT_ARRIVING", "warn", f"긴급 배송 접근 중 — {where}",
+            epoch=epoch, stamp=float(ev.get("stamp", 0.0)),
+            request_id=ev.get("request_id") or None,
+            order_id=ev.get("order_id") or None,
+        )
+
+
+def rule_auth_fail(events, epoch, destination_id) -> Iterable[dict]:
+    for ev in events:
+        if ev.get("name") != "AUTH_FAIL":
+            continue
+        where = destination_id or "목적지"
+        order = ev.get("order_id") or "?"
+        yield make_alarm(
+            "AUTH_FAIL", "error", f"{where} 인증 실패 — {order}",
+            epoch=epoch, stamp=float(ev.get("stamp", 0.0)),
+            request_id=ev.get("request_id") or None,
+            order_id=ev.get("order_id") or None,
+        )
+
+
+def rule_order_terminal(orders, epoch) -> Iterable[dict]:
+    """HOLD_RETURN / ABORT / TIMEOUT. reason 을 반드시 싣는다."""
+    for order_id, st in orders.items():
+        spec = TERMINAL_STATES.get(int(st.get("state", -1)))
+        if spec is None:
+            continue
+        kind, level = spec
+        base = {
+            "HOLD_RETURN": f"주문 회수 — {order_id}",
+            "ABORT": f"주문 중단 — {order_id}",
+            "TIMEOUT": f"주문 시간초과 — {order_id}",
+        }[kind]
+        yield make_alarm(
+            kind, level, _with_reason(base, st.get("reason")),
+            epoch=epoch, stamp=float(st.get("stamp", 0.0)),
+            request_id=st.get("request_id") or None,
+            order_id=order_id,
+        )
+
+
+def rule_dispenser_paused(dispenser, epoch, now_sim_s) -> Iterable[dict]:
+    if not dispenser:
+        return
+    paused = [i for i in (dispenser.get("paused_item_ids") or []) if i]
+    if not paused:
+        return
+    yield make_alarm(
+        "DISPENSER_PAUSED", "warn", f"조제기 정지 — {', '.join(paused)}",
+        epoch=epoch, stamp=float(dispenser.get("stamp", now_sim_s)),
+    )
+
+
+def rule_refill_failed(events, epoch, now_sim_s, timeout_sim_s) -> Iterable[dict]:
+    """REFILL_REQUESTED 뒤 timeout_sim_s 안에 REFILL_DONE 이 없으면 실패."""
+    requested = _last_event(events, "REFILL_REQUESTED")
+    if requested is None:
+        return
+    done = _last_event(events, "REFILL_DONE")
+    req_stamp = float(requested.get("stamp", 0.0))
+    if done is not None and float(done.get("stamp", 0.0)) >= req_stamp:
+        return  # 요청 뒤에 완료가 왔다
+    if now_sim_s - req_stamp <= timeout_sim_s:
+        return  # 아직 기다릴 시간이 남았다
+    yield make_alarm(
+        "REFILL_FAILED", "error",
+        f"보충 실패 — {timeout_sim_s:.0f} s 내 REFILL_DONE 없음",
+        epoch=epoch, stamp=req_stamp,
+        request_id=requested.get("request_id") or None,
+        order_id=requested.get("order_id") or None,
+    )
+
+
+def rule_status_stale(signal_ages, epoch, now_sim_s) -> Iterable[dict]:
+    for key in SIGNAL_KEYS:
+        age = signal_ages.get(key)
+        if age is None or age <= STALE_WALL_S:
+            continue
+        yield make_alarm(
+            "STATUS_STALE", "warn", f"상태 끊김 — {key} ({age:.1f} s)",
+            epoch=epoch, stamp=now_sim_s, order_id=key,
+        )
+
+
+def rule_clock_stopped(clock_age_wall_s, epoch, now_sim_s) -> Iterable[dict]:
+    if clock_age_wall_s is None or clock_age_wall_s <= CLOCK_STALE_WALL_S:
+        return
+    yield make_alarm(
+        "CLOCK_STOPPED", "error", f"/clock 멈춤 ({clock_age_wall_s:.1f} s)",
+        epoch=epoch, stamp=now_sim_s,
+    )
+
+
+def rule_reset_stuck(events, epoch, now_sim_s, reset_age_wall_s, timeout_wall_s
+                     ) -> Iterable[dict]:
+    """리셋이 시한 안에 안 끝났다. 밖에서 barrier_failed 를 알 수 있는 유일한 신호다."""
+    if reset_age_wall_s is None or reset_age_wall_s <= timeout_wall_s:
+        return
+    begin = _last_event(events, "RESET_BEGIN")
+    yield make_alarm(
+        "RESET_STUCK", "error",
+        f"리셋이 {reset_age_wall_s:.0f} s 째 안 끝났다 (epoch {epoch})",
+        epoch=epoch,
+        stamp=float(begin.get("stamp", now_sim_s)) if begin else now_sim_s,
+    )
+
+
+def rule_reset_in_progress(events, epoch, now_sim_s) -> Iterable[dict]:
+    """RESET_BEGIN 뒤 RESET_DONE 전이면 리셋 중."""
+    begin = _last_event(events, "RESET_BEGIN")
+    if begin is None:
+        return
+    done = _last_event(events, "RESET_DONE")
+    if done is not None and float(done.get("stamp", 0.0)) >= float(begin.get("stamp", 0.0)):
+        return
+    yield make_alarm(
+        "RESET_IN_PROGRESS", "info", f"리셋 중 (epoch {epoch})",
+        epoch=epoch, stamp=float(begin.get("stamp", now_sim_s)),
+    )
+
+
+# ── 진입점 ──────────────────────────────────────────────────────────────
+
+
+def evaluate_alarms(
+    *,
+    events: Sequence[Mapping[str, Any]] = (),
+    orders: Mapping[str, Mapping[str, Any]] | None = None,
+    dispenser: Mapping[str, Any] | None = None,
+    signal_ages: Mapping[str, float] | None = None,
+    clock_age_wall_s: float | None = None,
+    epoch: int = 0,
+    now_sim_s: float = 0.0,
+    destination_id: str | None = None,
+    refill_timeout_sim_s: float = REFILL_TIMEOUT_SIM_S,
+    reset_age_wall_s: float | None = None,
+    reset_timeout_wall_s: float = RESET_TIMEOUT_WALL_S,
+) -> list[dict[str, Any]]:
+    """현재 상태에서 살아있는 알람 목록을 만든다. 순수 함수.
+
+    events 는 **현재 epoch 의** 이벤트만 seq 순으로 넘긴다.
+    같은 (kind, request_id, order_id, epoch) 는 하나로 접힌다 — 나중 것이 이긴다.
+    반환은 level(error→warn→info) 그다음 stamp 내림차순.
+    """
+    orders = orders or {}
+    signal_ages = signal_ages or {}
+
+    produced: list[dict[str, Any]] = []
+    produced += list(rule_clock_stopped(clock_age_wall_s, epoch, now_sim_s))
+    produced += list(rule_auth_fail(events, epoch, destination_id))
+    produced += list(rule_order_terminal(orders, epoch))
+    produced += list(rule_refill_failed(events, epoch, now_sim_s, refill_timeout_sim_s))
+    produced += list(rule_urgent_arriving(events, epoch, destination_id))
+    produced += list(rule_dispenser_paused(dispenser, epoch, now_sim_s))
+    produced += list(rule_status_stale(signal_ages, epoch, now_sim_s))
+    produced += list(rule_reset_in_progress(events, epoch, now_sim_s))
+    produced += list(rule_reset_stuck(events, epoch, now_sim_s,
+                                      reset_age_wall_s, reset_timeout_wall_s))
+
+    deduped: dict[str, dict[str, Any]] = {}
+    for alarm in produced:
+        deduped[alarm["id"]] = alarm  # 나중 것이 이긴다
+
+    return sorted(
+        deduped.values(),
+        key=lambda a: (LEVEL_ORDER.get(a["level"], 9), -a["stamp"]),
+    )

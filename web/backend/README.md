@@ -1,0 +1,157 @@
+# 관제 웹 서비스 — 백엔드
+
+ROKEY_P3_A3 의 ROS 2 상태를 HTTP/WebSocket 으로 내보내는 게이트웨이.
+**API 계약은 [`API.md`](API.md) 가 유일한 기준이다.** 프론트는 그것만 보면 된다.
+
+---
+
+## 1. 설치
+
+```bash
+python3 -m venv --system-site-packages .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+```
+
+### `--system-site-packages` 가 필요한 이유
+
+`rclpy` 는 apt 로 깔린 `/opt/ros/jazzy` 에 있고 **pip 로 설치하는 물건이 아니다.**
+이 옵션 없이 venv 를 만들면 venv 안에서 `rclpy` 가 안 보여 **실물 모드가 죽는다.**
+`--mock` 만 쓸 거면 없어도 되지만, 같은 venv 를 두 모드에 쓰므로 항상 붙인다.
+
+`requirements.txt` 에 `rclpy` 는 없다. 대신 **`websockets` 는 반드시 있어야 한다** —
+없으면 uvicorn 이 WebSocket 업그레이드를 거절해 `/ws` 가 404 로 보인다.
+(FastAPI TestClient 는 자체 구현을 써서, 이게 없어도 테스트는 통과한다. 속지 말 것.)
+
+---
+
+## 2. 띄우기 — 3단계
+
+### 2.1 개발 (프론트·백엔드 공용) — ROS 없음
+
+```bash
+python -m app.main --mock --allow-commands --loop \
+  --static ../frontend --port 8001
+```
+
+- 녹화 fixture(조제실 한 바퀴 + 보충 + 리셋 + 리셋 뒤 새 요청, 85 sim s)를 재생해
+  **실물과 똑같은 API** 를 낸다. ROS 도 Isaac 도 colcon 도 필요 없다.
+- `--static` 을 주면 화면과 API 가 **같은 출처**가 되어 CORS 가 필요 없다.
+- `--allow-commands` 가 있어야 `POST /api/reset`·`/api/requests` 가 열린다(기본 403).
+- `--speed 20` 으로 빨리 감고, `--loop` 로 계속 돌린다.
+- 주문 풀 기본값은 `fixtures/order_pool.yaml`(저장소 원문 사본, 4건).
+  더 많은 주문으로 묶음 UI 를 시험하려면 `--order-pool fixtures/order_pool.dev.yaml`.
+
+### 2.2 ROS 실물 연결 확인 — 이 기계에서
+
+```bash
+. /opt/ros/jazzy/setup.bash
+colcon build --symlink-install
+. install/setup.bash
+
+# 터미널 1 — 스텁 루프
+ROS_DOMAIN_ID=118 ros2 launch rokey_p3_bringup stub_loop.launch.py pharmacy_only:=true
+
+# 터미널 2 — 백엔드 실물 모드
+ROS_DOMAIN_ID=118 python -m app.main --port 8001
+```
+
+**`ROS_DOMAIN_ID` 는 118.** 115(통합)·117(master02 개발)과 겹치면 안 된다.
+
+> 빌드에 없는 의존이 나오면 **설치하지 말고 작전에 보고한다.** `sudo` 는 쓰지 않는다.
+
+### 2.3 시연 — master02
+
+master02 의 tmux `m2-web` 에서 띄운다.
+
+```bash
+python -m app.main --host 10.10.0.2 --port 8000 \
+  --static /path/to/web/frontend \
+  --order-pool /path/to/config/order_pool.yaml \
+  --zones-file /path/to/src/rokey_p3_description/config/zones.yaml
+```
+
+설치 스크립트는 없다. **`python -m` 한 줄 + `requirements.txt`** 로 끝난다.
+
+#### 시연 전 점검
+
+| 확인 | 명령 | 기대 |
+|---|---|---|
+| 화면이 뜬다 | `curl -s -o /dev/null -w '%{http_code}' http://10.10.0.2:8000/` | `200` |
+| API 가 산다 | `curl -s http://10.10.0.2:8000/api/snapshot \| head -c 80` | JSON |
+| `/clock` 이 산다 | snapshot 의 `clock.alive` | `true` |
+| 신호가 신선하다 | snapshot 의 `signals.*.stale` | 전부 `false` |
+| WS 가 붙는다 | 브라우저 콘솔에 `hello` | 1건 |
+| 명령이 잠겨 있다 | `curl -X POST .../api/reset` | `403` (열려면 `--allow-commands`) |
+
+**명령 API 는 시연에서 쓸 때만 `--allow-commands` 로 연다.** 기본은 잠겨 있다.
+
+---
+
+## 3. 안전 기본값
+
+- bind 기본은 `127.0.0.1`. 외부 노출은 `--host` 를 **명시해야만** 된다.
+- 명령 API 는 기본 **403**.
+- `/evaluator/cabinet` 은 **평가 전용** 토픽이라 기본으로 구독·표시하지 않는다
+  (`--show-evaluator` 로만 켜고, 켜도 `display_only` 로 표시된다).
+- 환자 식별자(`patient_id`)는 **서버 로그에 남기지 않는다.**
+
+---
+
+## 4. 실행 인자
+
+| 인자 | 기본 | 뜻 |
+|---|---|---|
+| `--mock` | 꺼짐 | ROS 대신 fixture 재생 |
+| `--fixture` | `fixtures/pharmacy_loop.json` | 재생할 fixture |
+| `--host` | `127.0.0.1` | bind 주소 |
+| `--port` | `8000` | bind 포트 |
+| `--static` | 없음 | 이 디렉터리를 `/` 에서 서빙 (같은 출처) |
+| `--allow-commands` | 꺼짐 | `POST /api/reset`·`/api/requests` 를 연다 |
+| `--refill-timeout` | `120` | `REFILL_FAILED` 임계 (sim s) |
+| `--reset-timeout` | `35` | `RESET_STUCK` 임계 (wall s) |
+| `--mock-fault` | 없음 | **개발 전용**: 고장 흉내 (API.md §11). `--mock` 없이는 기동 거부 |
+| `--order-pool` | mock 은 원문 사본 | `order_pool.yaml` 경로 |
+| `--zones-file` | 없음 | `zones.yaml` 경로 (**후보 표시용**, 검증 아님) |
+| `--show-evaluator` | 꺼짐 | `/evaluator/cabinet` 을 snapshot 에 싣는다 |
+| `--speed` | `1.0` | mock 재생 배속 |
+| `--loop` | 꺼짐 | mock fixture 반복 |
+
+---
+
+## 5. 구조
+
+| 경로 | 역할 | ROS |
+|---|---|---|
+| `app/alarms.py` | 알람 규칙표 | **없음 (순수)** |
+| `app/request_detail.py` | `REQUEST_ACCEPTED.detail` 파서 | **없음 (순수)** |
+| `app/order_pool.py` | `order_pool.yaml` | **없음 (순수)** |
+| `app/zones.py` | 구역 ID 검사·후보 목록 | **없음 (순수)** |
+| `app/ros_convert.py` | ROS 메시지 → dict | **없음 (duck typing)** |
+| `app/state.py` | snapshot 조립 | 없음 |
+| `app/mock.py` | fixture 재생 | 없음 |
+| `app/main.py` | FastAPI 앱 + 실행 인자 | 없음 |
+| `fixtures/` | 녹화 JSON + **생성 스크립트** | — |
+| `tests/` | pytest | 없음 |
+
+**fixture JSON 을 손으로 고치지 마라.** `fixtures/make_pharmacy_loop.py` 를 고치고 다시 돌린다.
+
+```bash
+python fixtures/make_pharmacy_loop.py
+```
+
+`rokey_p3_orchestrator/status_view.py` 의 `StatusModel`·`event_key` 는 ROS 를 import 하지 않으므로
+**그대로 import 해서 쓴다.** 복사하거나 고치지 않는다. 메시지는 `rokey_p3_interfaces` 만 쓰고
+**새 msg/srv 는 만들지 않는다.**
+
+---
+
+## 6. 테스트
+
+```bash
+python -m pytest tests/ -q
+ruff check .
+```
+
+`tests/test_live_server.py` 는 **진짜 uvicorn 을 서브프로세스로 띄워** 밖에서 두드린다.
+TestClient 만으로는 WebSocket 이 실제로 되는지 알 수 없어서 따로 둔 것이다 — 지우지 마라.

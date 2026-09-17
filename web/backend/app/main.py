@@ -1,0 +1,482 @@
+"""관제 웹 서비스 백엔드 — FastAPI 앱. 계약은 API.md 가 기준이다.
+
+    python -m app.main --mock          # ROS 없이 fixture 재생 (프론트 개발용)
+    python -m app.main                 # 실물 (ROS 2 Jazzy 환경 필요)
+
+환자 식별자(patient_id)는 **서버 로그에 남기지 않는다.** 합성 주문 풀 전제라 해도
+로그로 새는 경로를 처음부터 만들지 않는다.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import contextlib
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.alarms import REFILL_TIMEOUT_SIM_S, RESET_TIMEOUT_WALL_S
+from app.faults import HELP as FAULT_HELP
+from app.faults import Faults, FaultSpecError, parse_faults
+from app.mock import DEFAULT_ORDER_POOL, MockPlayer, load_fixture
+from app.order_pool import PoolResult, load_pool, pool_from_fixture, with_used
+from app.zones import MOCK_ZONES, destinations, is_zone_id, load_zones
+from app.state import WorldState
+
+# mock 의 리셋이 RESET_BEGIN 에서 RESET_DONE 까지 걸리는 시간 (wall).
+# 실물은 서버 탐색을 포함해 30 s 까지 걸리지만, 개발에서 그만큼 기다릴 이유는 없다.
+MOCK_RESET_SECONDS = 1.0
+
+# WS push 를 합치는 주기 (API.md §3: 최대 5 Hz)
+WS_MIN_INTERVAL_S = 0.2
+
+# 변화가 없어도 이 주기로는 한 번 보낸다.
+# **조용한 것과 죽은 것을 클라이언트가 구분할 수 있게 하려는 것이다.** 변화 때만 보내면
+# 보충 대기처럼 조용한 구간이 10 s 넘게 이어져, 화면이 "갱신이 멎었다" 와 구별할 수 없다.
+WS_IDLE_PUSH_S = 1.0
+
+LOG_LEVELS = {"warn": 30, "error": 40, "fatal": 50}
+LOG_LEVEL_NAMES = {10: "debug", 20: "info", 30: "warn", 40: "error", 50: "fatal"}
+
+# mock 이 zones.yaml 대신 쓰는 목적지는 app/zones.py 의 MOCK_ZONES 다 — origin/main 에 실제로
+# 있는 bed_a1·station_a 둘뿐이다. 실물 판정은 orchestrator 가 zones.yaml 로 하므로
+# mock 통과가 실물 통과를 뜻하지 않는다.
+
+
+def error(status: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
+
+
+# 요청 거부 사유 코드. **화면 분기는 message 가 아니라 이 코드로 한다** — 문구는 다듬을 수 있다.
+REJECT_CODES = (
+    "duplicate_request_id",   # request_id 가 이미 쓰였다
+    "empty_orders",           # orders 가 비었다
+    "bad_destination",        # destination_id 가 구역 ID 모양이 아니다
+    "unknown_or_used_order",  # 주문 풀에 없거나 이미 쓰인 order_id
+    "trip_in_progress",       # 진행 중 트립이 있다
+    "barrier_running",        # 리셋 중이다
+    "rejected",               # 그 밖 — 실물에서 사유 없이 거부된 경우가 여기로 온다
+)
+
+
+def check_request(body: dict[str, Any], state: WorldState, now: datetime,
+                  pool_ids: set[str], used: set[str]) -> tuple[int, str, str] | None:
+    """orchestrator 의 수락 조건을 미리 검사한다. 통과하면 None, 아니면 (HTTP, code, 사유).
+
+    **검사 순서는 `orchestrator_node._on_deliver_goal`(:303-325) 원문과 같게 맞췄다.**
+    여러 조건이 한꺼번에 걸릴 때 실물과 같은 코드가 나오게 하려는 것이다.
+
+    **실물에서도 이 검사를 보낸다** — goal 거부에는 사유가 안 실려 오고 Event 도 안 남기
+    때문이다. 여기서 못 잡고 거부된 것은 `rejected` 로 떨어진다.
+    """
+    # 0. 본문 형식 — 이건 orchestrator 의 조건이 아니라 우리 입력 검사다. 그래서 400 이고,
+    #    id 가 없으면 아래 검사를 할 수조차 없으므로 맨 앞이다.
+    request_id = body.get("request_id")
+    if not request_id:
+        return 400, "bad_request", "request_id 가 필요하다"
+    orders = body.get("orders") or []
+    for order in orders:
+        if not (order or {}).get("order_id"):
+            return 400, "bad_request", "order 에 order_id 가 없다"
+
+    # 1. fsm.resetting — 리셋 barrier 가 도는 중. 큐에 넣지 않고 바로 거부한다.
+    if state.snapshot_reset_in_progress():
+        return 409, "barrier_running", "리셋 barrier 중이다"
+
+    # 2. accept_after — RESET_DONE 뒤에도 약 3 s wall 은 더 거부한다 (계약 6절 5).
+    if not state.accepting_requests(now):
+        return 409, "barrier_running", "리셋 barrier 가 아직 안 끝났다"
+
+    # 3. 빈 orders
+    if not orders:
+        return 409, "empty_orders", "orders 가 비었다"
+
+    # 4. 중복 request_id
+    if request_id in state.used_request_ids:
+        return 409, "duplicate_request_id", f"request_id 가 이미 쓰였다: {request_id}"
+
+    # 5. 구역 ID 정규식 (zones.yaml 을 보지 않는다)
+    destination_id = body.get("destination_id") or ""
+    if not is_zone_id(destination_id):
+        return 409, "bad_destination", \
+            f"destination_id 가 구역 ID 모양이 아니다: {destination_id or '(비었음)'}"
+
+    # 6·7. 주문 풀에 없음 → 이미 쓴 주문
+    for order in orders:
+        order_id = order["order_id"]
+        if pool_ids and order_id not in pool_ids:
+            return 409, "unknown_or_used_order", f"주문 풀에 없는 order_id: {order_id}"
+    for order in orders:
+        if order["order_id"] in used:
+            return 409, "unknown_or_used_order", f"이미 쓰인 order_id: {order['order_id']}"
+
+    # 8. fsm.accepts — '진행 중 트립이 있거나 정거장을 만들 수 없다'.
+    #    둘을 밖에서 구분할 수 없으므로, 트립이 실제로 열려 있을 때만 trip_in_progress 다.
+    if state.trip_open:
+        return 409, "trip_in_progress", "진행 중 트립이 있다"
+    return None
+
+
+class Hub:
+    """붙어 있는 WS 들에게 snapshot 변화를 밀어 준다. 5 Hz 로 합친다."""
+
+    def __init__(self, state: WorldState) -> None:
+        self.state = state
+        self.clients: set[WebSocket] = set()
+        self._dirty = asyncio.Event()
+        self._task: asyncio.Task | None = None
+        self._last_alarm_ids: tuple[str, ...] = ()
+
+    def mark_dirty(self) -> None:
+        self._dirty.set()
+
+    def start(self) -> None:
+        if self._task is None:
+            self._task = asyncio.create_task(self._pump())
+
+    async def stop(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
+            self._task = None
+
+    async def _pump(self) -> None:
+        while True:
+            # 시간이 지나면 조용해도 한 번 보낸다 — 살아 있다는 신호가 된다.
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(self._dirty.wait(), timeout=WS_IDLE_PUSH_S)
+            self._dirty.clear()
+            if self.clients:
+                snap = self.state.snapshot(datetime.now(timezone.utc))
+                await self.broadcast("snapshot", snap)
+                # 알람은 변화분이 아니라 **매번 전체 목록**을 보낸다. 몇 개 안 되고,
+                # 제거 표식 없는 델타는 클라이언트가 사라짐을 알 수 없다.
+                ids = tuple(a["id"] for a in snap["alarms"])
+                if ids != self._last_alarm_ids:
+                    self._last_alarm_ids = ids
+                    await self.broadcast("alarms", snap["alarms"])
+            await asyncio.sleep(WS_MIN_INTERVAL_S)
+
+    async def broadcast(self, kind: str, data: Any) -> None:
+        if not self.clients:
+            return
+        envelope = {
+            "type": kind,
+            "seq": self.state.seq,
+            "server_time": self.state.snapshot(datetime.now(timezone.utc))["server_time"],
+            "data": data,
+        }
+        dead = []
+        for ws in list(self.clients):
+            try:
+                await ws.send_json(envelope)
+            except Exception:  # noqa: BLE001 - 끊긴 소켓은 조용히 걷어낸다
+                dead.append(ws)
+        for ws in dead:
+            self.clients.discard(ws)
+
+
+def create_app(*, mock: bool = True, fixture_path: str | None = None,
+               speed: float = 1.0, loop: bool = False, allow_commands: bool = False,
+               refill_timeout: float = REFILL_TIMEOUT_SIM_S,
+               reset_timeout: float = RESET_TIMEOUT_WALL_S,
+               order_pool: str | None = None, static_dir: str | None = None,
+               zones_file: str | None = None, show_evaluator: bool = False,
+               faults: Faults | None = None,
+               autostart: bool = True) -> FastAPI:
+    state = WorldState(
+        refill_timeout_sim_s=refill_timeout,
+        reset_timeout_wall_s=reset_timeout,
+        source_mode="mock" if mock else "ros",
+        commands_enabled=allow_commands,
+        show_evaluator=show_evaluator,
+    )
+    faults = faults or Faults()
+    state.mock_faults = faults.active
+    hub = Hub(state)
+    player: MockPlayer | None = None
+    if mock:
+        player = MockPlayer(state, load_fixture(fixture_path), speed=speed, loop=loop,
+                            faults=faults, on_change=hub.mark_dirty)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_: FastAPI):
+        # Hub 는 WS 서빙의 일부라 언제나 띄운다. `autostart` 가 끄는 것은 **재생기**뿐이다
+        # (테스트가 상태를 직접 넣어 결정적으로 시험할 수 있게).
+        hub.start()
+        if autostart and player is not None:
+            player.start()
+        yield
+        if player is not None:
+            await player.stop()
+        await hub.stop()
+
+    app = FastAPI(title="ROKEY P3 관제 백엔드", version="0.1.0", lifespan=lifespan)
+    app.state.world = state
+    app.state.hub = hub
+    app.state.player = player
+    app.state.allow_commands = allow_commands
+    app.state.order_pool = order_pool
+
+    # 개발 편의: **mock 일 때만** 교차 출처를 연다. 프론트가 별도 포트에서 정적 파일을 띄우기 때문.
+    # 실물 모드에서는 켜지 않는다 — 그때는 --static 으로 같은 출처가 되거나 리버스 프록시를 둔다.
+    if mock:
+        app.add_middleware(
+            CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+    def now() -> datetime:
+        return datetime.now(timezone.utc)
+
+    @app.get("/api/snapshot")
+    def get_snapshot() -> dict[str, Any]:
+        return state.snapshot(now())
+
+    @app.get("/api/events")
+    def get_events(
+        epoch: str | None = Query(default=None),
+        since: int = Query(default=0, ge=0),
+        limit: int = Query(default=200, ge=1, le=500),
+    ):
+        if epoch is None:
+            want: int | None = state.epoch
+        elif epoch == "all":
+            want = None
+        elif epoch.lstrip("-").isdigit():
+            want = int(epoch)
+        else:
+            return error(400, "bad_request", "epoch 은 정수이거나 'all' 이어야 한다")
+        events = state.events_for(want, since, limit + 1)
+        has_more = len(events) > limit
+        events = events[:limit]
+        return {
+            "epoch": want,
+            "next_since": events[-1]["seq"] if events else since,
+            "has_more": has_more,
+            "events": events,
+        }
+
+    @app.get("/api/alarms")
+    def get_alarms() -> dict[str, Any]:
+        return {"alarms": state.snapshot(now())["alarms"]}
+
+    @app.get("/api/logs")
+    def get_logs(
+        level: str = Query(default="warn"),
+        limit: int = Query(default=100, ge=1, le=500),
+    ):
+        if level not in LOG_LEVELS:
+            return error(400, "bad_request", "level 은 warn·error·fatal 중 하나여야 한다")
+        floor = LOG_LEVELS[level]
+        logs = [log for log in state.logs if log["level_value"] >= floor]
+        return {"logs": logs[-limit:]}
+
+    @app.websocket("/ws")
+    async def ws_endpoint(ws: WebSocket) -> None:
+        await ws.accept()
+        hub.clients.add(ws)
+        try:
+            await ws.send_json({
+                "type": "hello",
+                "seq": state.seq,
+                "server_time": state.snapshot(now())["server_time"],
+                "data": state.snapshot(now()),
+            })
+            while True:
+                # v0.1 에 클라이언트→서버 메시지는 없다. 끊길 때까지 잡고만 있는다.
+                await ws.receive_text()
+        except WebSocketDisconnect:
+            pass
+        finally:
+            hub.clients.discard(ws)
+
+    # ── 주문 풀 (§7.3) ──────────────────────────────────────────────────
+
+    def current_pool() -> PoolResult:
+        """`--order-pool` 이 있으면 그 파일, 없고 mock 이면 fixture 에서 만든다."""
+        if order_pool:
+            return load_pool(order_pool)
+        if player is not None:
+            # mock 기본은 저장소 원문. 저장소 밖에서 돌면 fixture 에서 짜낸다.
+            if DEFAULT_ORDER_POOL is not None:
+                return load_pool(DEFAULT_ORDER_POOL)
+            return pool_from_fixture(player.fixture)
+        return PoolResult([], [])
+
+    def current_zones() -> dict[str, str]:
+        """`--zones-file` 이 있으면 그 파일, 없으면 mock 의 고정 목록."""
+        return load_zones(zones_file) if zones_file else dict(MOCK_ZONES)
+
+    @app.get("/api/order_pool")
+    def get_order_pool() -> dict[str, Any]:
+        pool = current_pool()
+        return {
+            "source": ("file" if order_pool
+                       else ("mock_default" if player is not None else "none")),
+            "orders": with_used(pool.orders, state.used_order_ids),
+            # 버려진 항목이 있으면 왜 버렸는지 말해 준다. 조용히 고치지 않는다.
+            "problems": pool.problems,
+        }
+
+    @app.get("/api/destinations")
+    def get_destinations() -> dict[str, Any]:
+        zones = current_zones()
+        return {
+            "source": "file" if zones_file else "mock",
+            "destinations": destinations(zones),
+        }
+
+    # ── 명령 API (기본 403) ─────────────────────────────────────────────
+
+    @app.post("/api/reset")
+    async def post_reset():
+        if not allow_commands:
+            return error(403, "commands_disabled", "서버가 --allow-commands 없이 떴다")
+        if not mock:
+            return error(503, "no_ros", "ROS 브리지가 아직 붙지 않았다")
+        # mock 에서는 리셋을 흉내 낸다 — 프론트가 epoch 전환 화면을 시험할 수 있게.
+        # **RESET_DONE 까지 반드시 낸다.** BEGIN 만 내면 barrier 가 영영 안 풀려
+        # 이후 요청이 전부 barrier_running 으로 거부되고 RESET_STUCK 까지 뜬다.
+        epoch = state.epoch + 1
+        state.note_event({"name": "RESET_BEGIN", "epoch": epoch,
+                          "stamp": state.clock_sim_s or 0.0}, now())
+        hub.mark_dirty()
+
+        if faults.stuck_reset:
+            # **개발 전용 고장 흉내.** RESET_DONE 을 내지 않아 barrier 가 안 풀린다.
+            # --reset-timeout 을 줄여 띄우면 RESET_STUCK 알람을 화면에서 볼 수 있다.
+            return JSONResponse({"ok": True, "accepted": True}, status_code=202)
+
+        async def finish_reset() -> None:
+            await asyncio.sleep(MOCK_RESET_SECONDS)
+            state.note_event({"name": "RESET_DONE", "epoch": epoch,
+                              "stamp": state.clock_sim_s or 0.0}, now())
+            hub.mark_dirty()
+
+        app.state.reset_task = asyncio.create_task(finish_reset())
+        return JSONResponse({"ok": True, "accepted": True}, status_code=202)
+
+    @app.post("/api/requests")
+    async def post_request(req: Request):
+        if not allow_commands:
+            return error(403, "commands_disabled", "서버가 --allow-commands 없이 떴다")
+        if not mock:
+            return error(503, "no_ros", "ROS 브리지가 아직 붙지 않았다")
+        try:
+            body = await req.json()
+        except Exception:  # noqa: BLE001 - 깨진 본문은 400 이지 500 이 아니다
+            return error(400, "bad_request", "본문이 JSON 이 아니다")
+        if not isinstance(body, dict):
+            return error(400, "bad_request", "본문은 객체여야 한다")
+
+        pool = current_pool()
+        by_id = {o["order_id"]: o for o in pool.orders}
+
+        # 1인·긴급의 실제 목적 침상은 요청의 destination_id 가 아니라
+        # **주문 풀의 환자→bed 매핑이 우선한다.** 여기서 자동으로 채운다.
+        destination_source = "request"
+        if body.get("mode") in (0, 1):
+            beds = [by_id[o["order_id"]]["bed"]
+                    for o in (body.get("orders") or [])
+                    if isinstance(o, dict) and by_id.get(o.get("order_id", ""), {}).get("bed")]
+            if beds:
+                body = {**body, "destination_id": beds[0]}
+                destination_source = "order_pool"
+
+        verdict = check_request(body, state, now(), set(by_id), state.used_order_ids)
+        if verdict is not None:
+            return error(*verdict)
+
+        orders = body["orders"]
+        detail = json.dumps(
+            {"mode": body.get("mode"), "destination_id": body.get("destination_id"),
+             "orders": orders},
+            separators=(",", ":"), ensure_ascii=False)
+        request_id = body["request_id"]
+        state.note_event({"name": "REQUEST_ACCEPTED", "epoch": state.epoch,
+                          "request_id": request_id, "detail": detail,
+                          "stamp": state.clock_sim_s or 0.0}, now())
+        for order in orders:
+            state.note_order({"request_id": request_id, "order_id": order["order_id"],
+                              "state": 0, "stamp": state.clock_sim_s or 0.0})
+        # 웹이 직접 넣었으니 출처는 web_request 다 (API.md §1.3)
+        parsed = state.request_detail.get(request_id)
+        if parsed is not None:
+            parsed["mode_source"] = "web_request"
+        hub.mark_dirty()
+        return {"ok": True, "request_id": request_id, "mode_source": "web_request",
+                "destination_id": body.get("destination_id"),
+                "destination_source": destination_source,
+                "order_ids": [o["order_id"] for o in orders]}
+
+    # 정적 서빙은 **맨 마지막에** mount 한다 — 먼저 걸면 "/" 가 API 라우트를 덮는다.
+    if static_dir and Path(static_dir).is_dir():
+        app.mount("/", StaticFiles(directory=static_dir, html=True), name="frontend")
+
+    return app
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="app.main", description="ROKEY P3 관제 백엔드")
+    p.add_argument("--mock", action="store_true", help="ROS 대신 fixture 를 재생한다")
+    p.add_argument("--fixture", default=None, help="fixture JSON 경로")
+    p.add_argument("--host", default="127.0.0.1", help="bind 주소 (기본 127.0.0.1)")
+    p.add_argument("--port", type=int, default=8000, help="bind 포트 (기본 8000)")
+    p.add_argument("--speed", type=float, default=1.0, help="mock 재생 배속")
+    p.add_argument("--loop", action="store_true", help="mock fixture 를 반복 재생")
+    p.add_argument("--allow-commands", action="store_true",
+                   help="POST /api/reset·/api/requests 를 연다 (기본 403)")
+    p.add_argument("--refill-timeout", type=float, default=REFILL_TIMEOUT_SIM_S,
+                   help=f"REFILL_FAILED 임계 sim s (기본 {REFILL_TIMEOUT_SIM_S:.0f})")
+    p.add_argument("--mock-fault", default=None, metavar="이름[,이름…]",
+                   help="**개발 전용, 시연 절차에 없음.** mock 재생 데이터에 고장을 넣어 "
+                        f"알람 화면을 확인한다. {FAULT_HELP}")
+    p.add_argument("--reset-timeout", type=float, default=RESET_TIMEOUT_WALL_S,
+                   help=f"RESET_STUCK 임계 wall s (기본 {RESET_TIMEOUT_WALL_S:.0f}). "
+                        "화면에서 확인하려면 3 정도로 줄여서 띄운다")
+    p.add_argument("--order-pool", default=None, help="order_pool.yaml 경로")
+    p.add_argument("--zones-file", default=None,
+                   help="zones.yaml 경로. 목적지 후보를 kind 가 bed·room·station 인 구역으로 낸다")
+    p.add_argument("--show-evaluator", action="store_true",
+                   help="/evaluator/cabinet 관측을 snapshot 에 싣는다 (표시 전용, 기본 꺼짐)")
+    p.add_argument("--static", default=None,
+                   help="이 디렉터리를 / 에서 서빙한다 (index.html). 같은 출처가 되어 CORS 가 필요 없다")
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        faults = parse_faults(args.mock_fault)
+    except FaultSpecError as exc:
+        print(f"--mock-fault: {exc}")
+        return 2
+    if faults and not args.mock:
+        # 실물에 고장을 주입할 길을 아예 두지 않는다.
+        print("--mock-fault 는 --mock 과 함께만 쓸 수 있다.")
+        return 2
+    if faults:
+        print(f"** 고장 흉내 중 (개발 전용): {', '.join(faults.active)} **")
+    if not args.mock:
+        print("실물 모드의 ROS 브리지는 아직 없다 (저장소 클론 대기). 지금은 --mock 으로 띄워라.")
+        return 2
+    import uvicorn
+    app = create_app(mock=True, fixture_path=args.fixture, speed=args.speed, loop=args.loop,
+                     allow_commands=args.allow_commands,
+                     refill_timeout=args.refill_timeout, reset_timeout=args.reset_timeout,
+                     order_pool=args.order_pool, static_dir=args.static,
+                     zones_file=args.zones_file, show_evaluator=args.show_evaluator,
+                     faults=faults)
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

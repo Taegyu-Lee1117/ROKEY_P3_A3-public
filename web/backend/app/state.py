@@ -1,0 +1,397 @@
+"""snapshot 조립 — API.md §1.
+
+**얇게 유지한다.** 클론이 열리면 `rokey_p3_orchestrator.status_view` 의 `StatusModel` 과
+`event_key` 를 **그대로 import 해서** 이 파일의 이벤트 버퍼·정렬·단계 추정을 대체한다
+(복사하거나 고치지 않는다). 그때까지 쓰는 최소 구현이다.
+
+ROS 를 import 하지 않는다 — 실물 모드에서도 ROS 메시지는 바깥에서 dict 로 바꿔 넣어 준다.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from datetime import timedelta
+
+from app.alarms import (
+    CLOCK_STALE_WALL_S,
+    DISPENSER_STALE_WALL_S,
+    RESET_SETTLE_WALL_S,
+    RESET_TIMEOUT_WALL_S,
+    REFILL_TIMEOUT_SIM_S,
+    SIGNAL_KEYS,
+    STALE_WALL_S,
+    STATE_NAMES,
+    evaluate_alarms,
+)
+from app.orchestrator_view import event_key, phase_for
+from app.request_detail import parse_request_detail
+
+# 트립을 닫는 이벤트. 이게 오면 trip 을 null 로 돌린다.
+TRIP_CLOSING = {"DOCKED"}
+
+
+def iso(dt: datetime) -> str:
+    """ISO 8601 UTC, 밀리초 3자리 (API.md §0.1)."""
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{dt.microsecond // 1000:03d}Z"
+
+
+class WorldState:
+    """지금까지 본 것을 담고 snapshot 한 장을 만든다. 스레드 안전하지 않다 —
+    호출자가 단일 이벤트 루프에서만 건드린다."""
+
+    def __init__(self, *, refill_timeout_sim_s: float = REFILL_TIMEOUT_SIM_S,
+                 reset_timeout_wall_s: float = RESET_TIMEOUT_WALL_S,
+                 max_events: int = 12, event_buffer: int = 500, log_buffer: int = 500,
+                 source_mode: str = "mock", commands_enabled: bool = False,
+                 show_evaluator: bool = False) -> None:
+        self.server_run_id = uuid.uuid4().hex[:8]
+        self.source_mode = source_mode
+        self.commands_enabled = commands_enabled
+        # 켜진 고장 흉내 목록. 화면이 "고장 흉내 중" 배지를 띄워, 시연 때 실수로
+        # 켠 채 띄우는 사고를 막는다. 평소에는 빈 목록이다.
+        self.mock_faults: list[str] = []
+        # /evaluator/cabinet 은 **평가 전용** 토픽이다. 계약상 운영 노드는 구독하지 않는다.
+        # 웹은 운영 노드가 아니고 표시만 하므로 구독은 허용되지만, 기본은 꺼 둔다.
+        self.show_evaluator = show_evaluator
+        self.refill_timeout_sim_s = refill_timeout_sim_s
+        self.reset_timeout_wall_s = reset_timeout_wall_s
+        self.max_events = max_events
+        self.event_buffer = event_buffer
+        self.log_buffer = log_buffer
+
+        self.seq = 0
+        self.epoch = 0
+        self.events: list[dict[str, Any]] = []
+        self.logs: list[dict[str, Any]] = []
+        self.orders: dict[str, dict[str, Any]] = {}
+        self.dispenser: dict[str, Any] | None = None
+        self.belt: dict[str, Any] | None = None
+        self.cabinet: dict[str, Any] | None = None
+        self.signals: dict[str, dict[str, Any]] = {}
+        self.clock_sim_s: float | None = None
+        self.clock_wall: datetime | None = None
+        # request_id -> REQUEST_ACCEPTED.detail 파싱 결과 (없으면 None)
+        self.request_detail: dict[str, dict[str, Any] | None] = {}
+        self.current_request_id: str | None = None
+        self.trip_open = False
+        # 이번 세대에서 쓰인 order_id 와 request_id.
+        # **둘 다 리셋하면 비운다.** orchestrator_node `_reload_stores`(:398-404) 가
+        # /sim/reset 이 ok 한 뒤 `_used_requests.clear()` 와 `_used_orders.clear()` 를
+        # 둘 다 하기 때문이다(계약 6절 3). 그래서 비우는 시점은 RESET_DONE 이다.
+        self.used_order_ids: set[str] = set()
+        self.used_request_ids: set[str] = set()
+        # 리셋 barrier 의 wall 시각. 판정이 sim 이 아니라 wall 인 유일한 곳이다 —
+        # orchestrator 가 `time.monotonic()` 으로 재기 때문이다.
+        self.reset_begin_wall: datetime | None = None
+        self.reset_done_wall: datetime | None = None
+
+    # ── 입력 ────────────────────────────────────────────────────────────
+
+    def note_event(self, ev: dict[str, Any], wall: datetime) -> dict[str, Any]:
+        self.seq += 1
+        epoch = int(ev.get("epoch", self.epoch))
+        record = {
+            "seq": self.seq,
+            "name": ev.get("name", ""),
+            "request_id": ev.get("request_id") or "",
+            "order_id": ev.get("order_id") or "",
+            "robot_id": ev.get("robot_id") or "",
+            "epoch": epoch,
+            "detail": ev.get("detail") or "",
+            "stamp": float(ev.get("stamp", 0.0)),
+            "wall": iso(wall),
+        }
+        self.events.append(record)
+        if len(self.events) > self.event_buffer:
+            del self.events[: len(self.events) - self.event_buffer]
+
+        self.epoch = max(self.epoch, epoch)
+
+        name = record["name"]
+        if name == "RESET_BEGIN":
+            # 새 세대. 트립과 주문을 비운다 — 이벤트는 epoch 으로 걸러 낸다.
+            # 아직 _reload_stores 전이라 사용 표는 그대로 둔다.
+            self.orders.clear()
+            self.current_request_id = None
+            self.trip_open = False
+            self.reset_begin_wall = wall
+            self.reset_done_wall = None
+        elif name == "RESET_DONE":
+            self.reset_done_wall = wall
+            # _reload_stores 가 도는 시점. 주문 풀과 request_id 표가 함께 되살아난다.
+            self.used_order_ids.clear()
+            self.used_request_ids.clear()
+        elif name == "REQUEST_ACCEPTED" and record["request_id"]:
+            rid = record["request_id"]
+            self.current_request_id = rid
+            self.trip_open = True
+            # detail 은 신뢰할 수 없는 자유 문자열이다. 실패하면 조용히 None.
+            self.request_detail[rid] = parse_request_detail(record["detail"])
+            self.used_request_ids.add(rid)
+            parsed = self.request_detail[rid]
+            if parsed:
+                self.used_order_ids.update(parsed["orders"])
+            if record["order_id"]:
+                self.used_order_ids.add(record["order_id"])
+        elif name in TRIP_CLOSING:
+            self.trip_open = False
+        return record
+
+    def note_log(self, log: dict[str, Any], wall: datetime) -> None:
+        """`/rosout` 한 줄. WARN 이상만 넣는다 — 거르는 것은 호출자 몫이다."""
+        self.logs.append({**log, "wall": iso(wall)})
+        if len(self.logs) > self.log_buffer:
+            del self.logs[: len(self.logs) - self.log_buffer]
+
+    def note_order(self, st: dict[str, Any]) -> None:
+        order_id = st.get("order_id") or ""
+        if not order_id:
+            return
+        self.used_order_ids.add(order_id)
+        self.orders[order_id] = {
+            "request_id": st.get("request_id") or "",
+            "state": int(st.get("state", 0)),
+            "reason": st.get("reason") or "",
+            "stamp": float(st.get("stamp", 0.0)),
+        }
+
+    def note_dispenser(self, st: dict[str, Any], wall: datetime) -> None:
+        self.dispenser = {**st, "wall": wall}
+
+    def note_belt(self, st: dict[str, Any], wall: datetime) -> None:
+        self.belt = {**st, "wall": wall}
+        # 벨트는 신호 5개 중 하나이기도 하다 (status_view 의 'belt' 키)
+        self.note_signal("belt", bool(st.get("occupied")), wall)
+
+    def note_cabinet(self, order_id: str, cabinet_id: str, present: bool,
+                     wall: datetime) -> None:
+        self.cabinet = {"order_id": order_id, "cabinet_id": cabinet_id,
+                        "present": present, "wall": wall}
+
+    def note_signal(self, key: str, value: bool, wall: datetime) -> None:
+        self.signals[key] = {"value": bool(value), "wall": wall}
+
+    def note_clock(self, sim_s: float, wall: datetime) -> None:
+        self.clock_sim_s = float(sim_s)
+        self.clock_wall = wall
+
+    # ── 조회 ────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def ordered(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """`status_view.event_key` 순으로 줄 세운다 — 도착 순서가 아니다.
+
+        `/events` 는 latched(transient_local)라 **늦게 붙으면 작성자별로 뭉쳐서 온다.**
+        도착 순서로 그리면 늦게 붙은 화면의 타임라인이 통째로 뒤죽박죽이 된다.
+        `seq` 는 커서일 뿐 표시 순서가 아니다.
+        """
+        return sorted(events, key=event_key)
+
+    def events_for(self, epoch: int | None, since: int, limit: int) -> list[dict[str, Any]]:
+        out = [e for e in self.events
+               if e["seq"] > since and (epoch is None or e["epoch"] == epoch)]
+        return self.ordered(out)[:limit]
+
+    def _age(self, wall: datetime | None, now: datetime) -> float | None:
+        return None if wall is None else max(0.0, (now - wall).total_seconds())
+
+    def _signal_ages(self, now: datetime) -> dict[str, float]:
+        return {k: self._age(v["wall"], now) for k, v in self.signals.items()
+                if v.get("wall") is not None}
+
+    def _trip(self) -> dict[str, Any] | None:
+        rid = self.current_request_id
+        if rid is None or not self.trip_open:
+            return None
+        mine = self.ordered(
+            [e for e in self.events if e["epoch"] == self.epoch and e["request_id"] == rid])
+        if not mine:
+            return None
+        last = mine[-1]
+        # 조제기·M0609 이벤트는 단계를 바꾸지 않는다 — 원문 표에 있는 마지막 것을 찾는다.
+        # 순서는 도착 순번이 아니라 event_key 다 (아래 _ordered 설명 참고).
+        phase = phase_label = None
+        for record in reversed(mine):
+            phase, phase_label = phase_for(record["name"])
+            if phase is not None:
+                break
+        detail = self.request_detail.get(rid)
+        known = detail or {}
+        detail_orders = known.get("orders") or {}
+
+        orders = []
+        for order_id, st in self.orders.items():
+            if st["request_id"] and st["request_id"] != rid:
+                continue
+            extra = detail_orders.get(order_id) or {}
+            orders.append({
+                "order_id": order_id,
+                # detail 이 없으면 null. 외부 관찰로는 얻을 길이 없다 (API.md §1.3).
+                "patient_id": extra.get("patient_id"),
+                "item_id": extra.get("item_id"),
+                "state": st["state"],
+                "state_name": STATE_NAMES.get(st["state"], str(st["state"])),
+                "reason": st["reason"],
+                "stamp": st["stamp"],
+            })
+        orders.sort(key=lambda o: o["order_id"])
+
+        return {
+            "request_id": rid,
+            "mode": known.get("mode"),
+            "mode_name": known.get("mode_name"),
+            "mode_source": known.get("mode_source"),
+            "destination_id": known.get("destination_id"),
+            "robot_id": next((e["robot_id"] for e in reversed(mine) if e["robot_id"]), None),
+            "phase": phase,
+            "phase_label": phase_label,
+            "phase_source": "status_view",
+            "started_sim_s": mine[0]["stamp"],
+            "last_event_sim_s": last["stamp"],
+            "orders": orders,
+        }
+
+    def _refilling(self, epoch_events: list[dict[str, Any]],
+                   paused_item_ids: list[str]) -> tuple[bool, list[str]]:
+        """보충이 진행 중인가. **이벤트 이름만으로** 판정한다 — detail 은 읽지 않는다.
+
+        `REFILL_REQUESTED` 뒤 `REFILL_DONE` 이 없으면 진행 중이다.
+        `epoch_events` 는 현재 epoch 것만 들어오므로, 리셋으로 세대가 바뀌면 자연히 풀린다.
+
+        어떤 약품인지는 **그 시점의 `paused_item_ids`** 로 본다. 조제기가 직접 말해 주는 값이라
+        detail 을 긁는 것보다 정확하다.
+        """
+        refilling = False
+        for e in epoch_events:
+            if e["name"] == "REFILL_REQUESTED":
+                refilling = True
+            elif e["name"] == "REFILL_DONE":
+                refilling = False
+        return refilling, (list(paused_item_ids) if refilling else [])
+
+    def snapshot_reset_in_progress(self) -> bool:
+        """리셋 barrier 가 도는 중인가 (RESET_BEGIN 뒤 RESET_DONE 전)."""
+        return self._reset_in_progress()
+
+    def accept_after_wall(self, now: datetime | None = None) -> datetime | None:
+        """이 시각 전에는 요청이 거부된다. **기다릴 것이 없으면 None.**
+
+        orchestrator 는 `RESET_DONE` 뒤에도 `self._accept_after` 까지 약 3 s 거부한다
+        (계약 6절 5). 발행기가 `reset_settle_s` 3.5 s 를 기다리는 이유가 이것이다.
+        """
+        if self._reset_in_progress():
+            return None  # 아직 RESET_DONE 도 안 왔다 — 언제 풀릴지 모른다
+        if self.reset_done_wall is None:
+            return None
+        after = self.reset_done_wall + timedelta(seconds=RESET_SETTLE_WALL_S)
+        # 이미 지났으면 None — 화면이 "기다릴 것 없음" 을 한 눈에 알게 한다.
+        return None if (now is not None and now >= after) else after
+
+    def accepting_requests(self, now: datetime) -> bool:
+        """지금 요청을 넣을 수 있는가. barrier 와 settle 창만 본다 (트립 여부는 별개)."""
+        if self._reset_in_progress():
+            return False
+        after = self.accept_after_wall()
+        return after is None or now >= after
+
+    # 주의: accepting_requests 는 now 를 넘기지 않은 accept_after_wall() 을 써야 한다.
+    # now 를 넘기면 "지났으니 None" 이 되어 늘 True 가 되어 버린다.
+
+    def _reset_in_progress(self) -> bool:
+        begin = done = None
+        for e in self.events:
+            if e["name"] == "RESET_BEGIN":
+                begin = e
+            elif e["name"] == "RESET_DONE":
+                done = e
+        if begin is None:
+            return False
+        return done is None or done["seq"] < begin["seq"]
+
+    def _stamped(self, src: dict[str, Any] | None, now: datetime,
+                 keys: tuple[str, ...],
+                 stale_after_s: float = STALE_WALL_S) -> dict[str, Any] | None:
+        if src is None:
+            return None
+        age = self._age(src.get("wall"), now)
+        out = {k: src.get(k) for k in keys}
+        out["stamp"] = src.get("stamp")
+        out["wall"] = iso(src["wall"]) if src.get("wall") else None
+        out["stale"] = age is not None and age > stale_after_s
+        return out
+
+    def snapshot(self, now: datetime) -> dict[str, Any]:
+        clock_age = self._age(self.clock_wall, now)
+        signal_ages = self._signal_ages(now)
+        epoch_events = self.ordered([e for e in self.events if e["epoch"] == self.epoch])
+        trip = self._trip()
+
+        dispenser = None
+        if self.dispenser is not None:
+            paused = list(self.dispenser.get("paused_item_ids") or [])
+            dispenser = self._stamped(
+                self.dispenser, now, ("paused_item_ids", "queue_length", "belt_occupied"),
+                stale_after_s=DISPENSER_STALE_WALL_S)
+            dispenser["paused"] = bool(paused)
+            refilling, refilling_items = self._refilling(epoch_events, paused)
+            dispenser["refilling"] = refilling
+            dispenser["refilling_item_ids"] = refilling_items
+            dispenser["slots"] = [
+                {**s, "slot_name": "A" if int(s.get("slot", 0)) == 0 else "B"}
+                for s in (self.dispenser.get("slots") or [])
+            ]
+
+        return {
+            "server_run_id": self.server_run_id,
+            "server_time": iso(now),
+            "mode": self.source_mode,
+            "commands_enabled": self.commands_enabled,
+            "mock_faults": list(self.mock_faults),
+            "seq": self.seq,
+            "epoch": self.epoch,
+            "reset_in_progress": self._reset_in_progress(),
+            "accepting_requests": self.accepting_requests(now),
+            "accept_after_wall": (iso(after) if (after := self.accept_after_wall(now)) else None),
+            "clock": {
+                "sim_s": self.clock_sim_s,
+                "alive": clock_age is not None and clock_age <= CLOCK_STALE_WALL_S,
+                "age_wall_s": clock_age,
+            },
+            "trip": trip,
+            "dispenser": dispenser,
+            "belt": self._stamped(self.belt, now, ("occupied", "at_end", "order_id")),
+            "signals": {
+                key: {
+                    "value": self.signals[key]["value"],
+                    "wall": iso(self.signals[key]["wall"]),
+                    "age_wall_s": signal_ages.get(key),
+                    "stale": (signal_ages.get(key) or 0.0) > STALE_WALL_S,
+                }
+                for key in SIGNAL_KEYS if key in self.signals
+            },
+            "cabinet": (None if (self.cabinet is None or not self.show_evaluator) else {
+                **{k: self.cabinet[k] for k in ("order_id", "cabinet_id", "present")},
+                "wall": iso(self.cabinet["wall"]),
+                # 판정에 쓰지 말 것 — 평가 노드의 관측이다.
+                "source": "evaluator",
+                "display_only": True,
+            }),
+            "recent_events": epoch_events[-self.max_events:],
+            "alarms": evaluate_alarms(
+                events=epoch_events,
+                orders=self.orders,
+                dispenser=self.dispenser,
+                signal_ages=signal_ages,
+                clock_age_wall_s=clock_age,
+                epoch=self.epoch,
+                now_sim_s=self.clock_sim_s or 0.0,
+                destination_id=(trip or {}).get("destination_id"),
+                refill_timeout_sim_s=self.refill_timeout_sim_s,
+                reset_age_wall_s=(self._age(self.reset_begin_wall, now)
+                                  if self._reset_in_progress() else None),
+                reset_timeout_wall_s=self.reset_timeout_wall_s,
+            ),
+        }

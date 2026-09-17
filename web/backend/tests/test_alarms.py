@@ -1,0 +1,315 @@
+"""알람 규칙표(API.md §4.1) 테스트. ROS 없이 돈다."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from app.alarms import (
+    CLOCK_STALE_WALL_S,
+    RESET_TIMEOUT_WALL_S,
+    REFILL_TIMEOUT_SIM_S,
+    STALE_WALL_S,
+    STATE_ABORT,
+    STATE_DELIVERED,
+    STATE_HOLD_RETURN,
+    STATE_TIMEOUT,
+    alarm_id,
+    evaluate_alarms,
+)
+
+ALARM_FIELDS = {"id", "level", "kind", "message", "request_id", "order_id", "stamp", "epoch"}
+
+
+def ev(name, stamp, **kw):
+    base = {"name": name, "stamp": stamp, "request_id": "req-1", "order_id": "ord-1",
+            "robot_id": "amr_1", "epoch": 3, "detail": ""}
+    base.update(kw)
+    return base
+
+
+def kinds(alarms):
+    return {a["kind"] for a in alarms}
+
+
+def by_kind(alarms, kind):
+    return next(a for a in alarms if a["kind"] == kind)
+
+
+# ── 계약: 객체 모양 ──────────────────────────────────────────────────────
+
+def test_alarm_has_exactly_the_eight_documented_fields():
+    alarms = evaluate_alarms(events=[ev("AUTH_FAIL", 10.0)], epoch=3, now_sim_s=11.0)
+    assert alarms, "AUTH_FAIL 은 알람을 내야 한다"
+    for a in alarms:
+        assert set(a) == ALARM_FIELDS
+
+
+def test_level_is_always_one_of_three():
+    alarms = evaluate_alarms(
+        events=[ev("AUTH_FAIL", 10.0), ev("ARRIVING", 9.0), ev("RESET_BEGIN", 12.0)],
+        epoch=3, now_sim_s=13.0,
+    )
+    assert {a["level"] for a in alarms} <= {"info", "warn", "error"}
+
+
+def test_empty_input_yields_no_alarms():
+    assert evaluate_alarms(epoch=0, now_sim_s=0.0) == []
+
+
+# ── 이벤트성 규칙 ────────────────────────────────────────────────────────
+
+def test_auth_fail_is_error_and_names_destination_and_order():
+    alarms = evaluate_alarms(
+        events=[ev("AUTH_FAIL", 10.0, order_id="ord-12")],
+        epoch=3, now_sim_s=11.0, destination_id="bed_a1",
+    )
+    a = by_kind(alarms, "AUTH_FAIL")
+    assert a["level"] == "error"
+    assert "bed_a1" in a["message"] and "ord-12" in a["message"]
+    assert a["order_id"] == "ord-12"
+
+
+def test_urgent_arriving_is_warn():
+    alarms = evaluate_alarms(
+        events=[ev("ARRIVING", 20.0)], epoch=3, now_sim_s=21.0, destination_id="bed_a1"
+    )
+    a = by_kind(alarms, "URGENT_ARRIVING")
+    assert a["level"] == "warn"
+    assert "bed_a1" in a["message"]
+
+
+def test_non_urgent_trip_has_no_arriving_alarm():
+    """ARRIVING 은 긴급만 낸다. 일반 트립 이벤트열에는 없으므로 알람도 없다."""
+    events = [ev("DEPARTED", 30.0), ev("ARRIVED", 40.0), ev("AUTH_OK", 41.0)]
+    assert "URGENT_ARRIVING" not in kinds(evaluate_alarms(events=events, epoch=3, now_sim_s=42.0))
+
+
+# ── 주문 종료 상태 ───────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(
+    ("state", "kind", "level"),
+    [
+        (STATE_HOLD_RETURN, "HOLD_RETURN", "warn"),
+        (STATE_ABORT, "ABORT", "error"),
+        (STATE_TIMEOUT, "TIMEOUT", "error"),
+    ],
+)
+def test_terminal_states_map_to_documented_kind_and_level(state, kind, level):
+    orders = {"ord-12": {"state": state, "reason": "pharmacy_only",
+                         "stamp": 50.0, "request_id": "req-1"}}
+    a = by_kind(evaluate_alarms(orders=orders, epoch=3, now_sim_s=51.0), kind)
+    assert a["level"] == level
+    assert a["order_id"] == "ord-12"
+
+
+def test_terminal_alarm_always_carries_the_reason():
+    orders = {"ord-12": {"state": STATE_ABORT, "reason": "gripper_lost",
+                         "stamp": 50.0, "request_id": "req-1"}}
+    a = by_kind(evaluate_alarms(orders=orders, epoch=3, now_sim_s=51.0), "ABORT")
+    assert "gripper_lost" in a["message"]
+
+
+def test_empty_reason_does_not_leave_a_dangling_label():
+    orders = {"ord-12": {"state": STATE_ABORT, "reason": "", "stamp": 50.0}}
+    a = by_kind(evaluate_alarms(orders=orders, epoch=3, now_sim_s=51.0), "ABORT")
+    assert "사유" not in a["message"]
+
+
+def test_in_flight_and_delivered_orders_raise_nothing():
+    orders = {"ord-12": {"state": STATE_DELIVERED, "reason": "", "stamp": 50.0}}
+    assert evaluate_alarms(orders=orders, epoch=3, now_sim_s=51.0) == []
+
+
+# ── 조제기 ───────────────────────────────────────────────────────────────
+
+def test_dispenser_paused_lists_the_paused_items():
+    disp = {"paused_item_ids": ["drug-ibu"], "stamp": 60.0}
+    a = by_kind(evaluate_alarms(dispenser=disp, epoch=3, now_sim_s=61.0), "DISPENSER_PAUSED")
+    assert a["level"] == "warn" and "drug-ibu" in a["message"]
+
+
+def test_dispenser_alarm_clears_when_resumed():
+    disp = {"paused_item_ids": [], "stamp": 90.0}
+    assert "DISPENSER_PAUSED" not in kinds(
+        evaluate_alarms(dispenser=disp, epoch=3, now_sim_s=91.0)
+    )
+
+
+# ── 보충 ─────────────────────────────────────────────────────────────────
+
+def test_refill_within_normal_28s_is_not_a_failure():
+    """정상 보충은 약 28 sim s. 아직 기다릴 시간이 남았으면 알람 없음."""
+    events = [ev("REFILL_REQUESTED", 100.0)]
+    assert "REFILL_FAILED" not in kinds(
+        evaluate_alarms(events=events, epoch=3, now_sim_s=100.0 + 28.0)
+    )
+
+
+def test_refill_failure_fires_past_the_threshold():
+    events = [ev("REFILL_REQUESTED", 100.0)]
+    now = 100.0 + REFILL_TIMEOUT_SIM_S + 0.1
+    a = by_kind(evaluate_alarms(events=events, epoch=3, now_sim_s=now), "REFILL_FAILED")
+    assert a["level"] == "error"
+
+
+def test_refill_done_clears_the_pending_refill():
+    events = [ev("REFILL_REQUESTED", 100.0), ev("REFILL_DONE", 128.0, detail="drug-ibu slot a")]
+    assert "REFILL_FAILED" not in kinds(
+        evaluate_alarms(events=events, epoch=3, now_sim_s=200.0)
+    )
+
+
+def test_a_stale_done_from_an_earlier_refill_does_not_clear_a_new_request():
+    """이전 보충의 완료가 새 요청을 지워버리면 안 된다."""
+    events = [ev("REFILL_DONE", 50.0), ev("REFILL_REQUESTED", 100.0)]
+    now = 100.0 + REFILL_TIMEOUT_SIM_S + 0.1
+    assert "REFILL_FAILED" in kinds(evaluate_alarms(events=events, epoch=3, now_sim_s=now))
+
+
+# ── 신선도 ───────────────────────────────────────────────────────────────
+
+def test_signal_exactly_at_the_threshold_is_not_stale():
+    ages = {"m0609_at_home": STALE_WALL_S}
+    assert "STATUS_STALE" not in kinds(evaluate_alarms(signal_ages=ages, epoch=3, now_sim_s=1.0))
+
+
+def test_signal_past_the_threshold_is_stale_and_names_the_signal():
+    ages = {"m0609_at_home": 82.4}
+    a = by_kind(evaluate_alarms(signal_ages=ages, epoch=3, now_sim_s=1.0), "STATUS_STALE")
+    assert a["level"] == "warn" and "m0609_at_home" in a["message"]
+
+
+def test_each_stale_signal_gets_its_own_alarm():
+    ages = {"m0609_at_home": 5.0, "belt": 5.0}
+    stale = [a for a in evaluate_alarms(signal_ages=ages, epoch=3, now_sim_s=1.0)
+             if a["kind"] == "STATUS_STALE"]
+    assert len(stale) == 2
+    assert len({a["id"] for a in stale}) == 2
+
+
+def test_unknown_signal_keys_are_ignored():
+    ages = {"not_a_real_signal": 999.0}
+    assert evaluate_alarms(signal_ages=ages, epoch=3, now_sim_s=1.0) == []
+
+
+def test_clock_exactly_at_the_threshold_is_alive():
+    assert "CLOCK_STOPPED" not in kinds(
+        evaluate_alarms(clock_age_wall_s=CLOCK_STALE_WALL_S, epoch=3, now_sim_s=1.0)
+    )
+
+
+def test_clock_past_the_threshold_is_an_error():
+    a = by_kind(evaluate_alarms(clock_age_wall_s=3.1, epoch=3, now_sim_s=1.0), "CLOCK_STOPPED")
+    assert a["level"] == "error"
+
+
+def test_clock_never_seen_is_not_reported_as_stopped():
+    assert evaluate_alarms(clock_age_wall_s=None, epoch=3, now_sim_s=1.0) == []
+
+
+# ── 리셋 ─────────────────────────────────────────────────────────────────
+
+def test_reset_in_progress_is_info_and_names_the_epoch():
+    a = by_kind(evaluate_alarms(events=[ev("RESET_BEGIN", 200.0, epoch=4)],
+                                epoch=4, now_sim_s=201.0), "RESET_IN_PROGRESS")
+    assert a["level"] == "info" and "4" in a["message"]
+
+
+def test_reset_done_clears_it():
+    events = [ev("RESET_BEGIN", 200.0), ev("RESET_DONE", 203.5)]
+    assert "RESET_IN_PROGRESS" not in kinds(
+        evaluate_alarms(events=events, epoch=4, now_sim_s=204.0)
+    )
+
+
+# ── 중복 접기와 정렬 ─────────────────────────────────────────────────────
+
+def test_the_same_alarm_twice_is_folded_into_one():
+    events = [ev("AUTH_FAIL", 10.0, order_id="ord-12"), ev("AUTH_FAIL", 12.0, order_id="ord-12")]
+    fails = [a for a in evaluate_alarms(events=events, epoch=3, now_sim_s=13.0)
+             if a["kind"] == "AUTH_FAIL"]
+    assert len(fails) == 1
+    assert fails[0]["stamp"] == 12.0, "접힐 때 나중 것이 이겨야 한다"
+
+
+def test_the_same_kind_on_different_orders_stays_separate():
+    events = [ev("AUTH_FAIL", 10.0, order_id="ord-12"), ev("AUTH_FAIL", 11.0, order_id="ord-13")]
+    fails = [a for a in evaluate_alarms(events=events, epoch=3, now_sim_s=12.0)
+             if a["kind"] == "AUTH_FAIL"]
+    assert len(fails) == 2
+
+
+def test_epoch_is_part_of_the_identity():
+    assert alarm_id("AUTH_FAIL", "req-1", "ord-1", 3) != alarm_id("AUTH_FAIL", "req-1", "ord-1", 4)
+
+
+def test_errors_sort_before_warns_before_infos():
+    alarms = evaluate_alarms(
+        events=[ev("AUTH_FAIL", 10.0), ev("ARRIVING", 11.0), ev("RESET_BEGIN", 12.0)],
+        epoch=3, now_sim_s=13.0,
+    )
+    levels = [a["level"] for a in alarms]
+    assert levels == sorted(levels, key=lambda name: {"error": 0, "warn": 1, "info": 2}[name])
+
+
+def test_same_level_sorts_newest_first():
+    orders = {
+        "ord-1": {"state": STATE_ABORT, "reason": "x", "stamp": 10.0},
+        "ord-2": {"state": STATE_ABORT, "reason": "y", "stamp": 20.0},
+    }
+    stamps = [a["stamp"] for a in evaluate_alarms(orders=orders, epoch=3, now_sim_s=21.0)]
+    assert stamps == [20.0, 10.0]
+
+
+# ── 순수성 ───────────────────────────────────────────────────────────────
+
+def test_evaluate_does_not_mutate_its_inputs():
+    events = [ev("AUTH_FAIL", 10.0)]
+    orders = {"ord-12": {"state": STATE_ABORT, "reason": "x", "stamp": 50.0}}
+    disp = {"paused_item_ids": ["drug-ibu"], "stamp": 60.0}
+    before = (repr(events), repr(orders), repr(disp))
+    evaluate_alarms(events=events, orders=orders, dispenser=disp, epoch=3, now_sim_s=61.0)
+    assert (repr(events), repr(orders), repr(disp)) == before
+
+
+def test_evaluate_is_deterministic():
+    events = [ev("AUTH_FAIL", 10.0), ev("ARRIVING", 11.0)]
+    first = evaluate_alarms(events=events, epoch=3, now_sim_s=12.0)
+    second = evaluate_alarms(events=events, epoch=3, now_sim_s=12.0)
+    assert first == second
+
+
+def test_module_does_not_import_ros():
+    import app.alarms as mod
+    src = Path(mod.__file__).read_text(encoding="utf-8")
+    for banned in ("import rclpy", "from rclpy", "rokey_p3_interfaces", "std_msgs"):
+        assert banned not in src, f"순수 함수 모듈에 {banned} 가 있으면 안 된다"
+
+
+# ── 리셋이 멈춤 (barrier_failed 를 밖에서 아는 유일한 신호) ───────────────
+
+def test_a_reset_within_the_deadline_is_not_stuck():
+    alarms = evaluate_alarms(events=[ev("RESET_BEGIN", 200.0)], epoch=4, now_sim_s=205.0,
+                             reset_age_wall_s=RESET_TIMEOUT_WALL_S)
+    assert "RESET_STUCK" not in kinds(alarms)
+    assert "RESET_IN_PROGRESS" in kinds(alarms), "그동안은 진행 중으로 보인다"
+
+
+def test_a_reset_past_the_deadline_is_an_error():
+    alarms = evaluate_alarms(events=[ev("RESET_BEGIN", 200.0)], epoch=4, now_sim_s=205.0,
+                             reset_age_wall_s=RESET_TIMEOUT_WALL_S + 1.0)
+    a = by_kind(alarms, "RESET_STUCK")
+    assert a["level"] == "error" and "4" in a["message"]
+
+
+def test_no_reset_means_no_stuck_alarm():
+    assert "RESET_STUCK" not in kinds(
+        evaluate_alarms(epoch=4, now_sim_s=1.0, reset_age_wall_s=None))
+
+
+def test_the_stuck_deadline_is_configurable():
+    alarms = evaluate_alarms(events=[ev("RESET_BEGIN", 200.0)], epoch=4, now_sim_s=205.0,
+                             reset_age_wall_s=10.0, reset_timeout_wall_s=5.0)
+    assert "RESET_STUCK" in kinds(alarms)
