@@ -41,7 +41,7 @@ class ImportAndArgumentTests(unittest.TestCase):
         self.assertEqual("selfdemo", args.mode)
         self.assertEqual([], STAGE.validate(args))
         layout = STAGE.room(args)
-        self.assertEqual(20, len(layout["cells"]))  # 4 rows x 5 columns of canisters
+        self.assertEqual(15, len(layout["cells"]))  # 3 rows x 5 columns of canisters
         self.assertEqual(ROOM_OUTLET, layout["belt_start"])  # belt starts at the dispenser outlet
 
     def test_bad_spawn_ranges_are_reported(self):
@@ -210,7 +210,9 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual({(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)}, set(cells))
         self.assertEqual((0.15, 1.15, 0.2), tuple(round(v, 6) for v in cells[(0, 0)]))
         self.assertAlmostEqual(0.6, cells[(1, 2)][2])
-        self.assertEqual(3 + 3, len(boxes))  # back, two sides, three boards
+        self.assertEqual(3 + 2, len(boxes))  # back, two sides, two boards; open top
+        closed, _cells = self.layout.shelf_boxes((0.0, 1.0, 0.0), 3, 2, (0.3, 0.4), 0.3, plinth=0.2, open_top=False)
+        self.assertEqual(3 + 3, len(closed))
 
     def test_dispenser_inlets_face_the_rail_and_outlet_faces_the_corridor(self):
         _boxes, inlets, outlet = self.layout.dispenser_boxes((1.0, 1.0, 0.0), (0.7, 0.6, 1.6), (0.1, 0.1, 0.12), 0.85,
@@ -238,6 +240,52 @@ class LayoutTests(unittest.TestCase):
         x, y = self.layout.rail_target((0.5, 0.6), (0.0, 0.5), (-1.2, 1.2), (-0.3, 0.3))
         self.assertEqual((0.5, 0.1), (round(x, 6), round(y, 6)))
         self.assertEqual((1.2, 0.3), self.layout.rail_target((3.0, 2.0), (0.0, 0.5), (-1.2, 1.2), (-0.3, 0.3)))
+
+
+class RailRefillPlanTests(unittest.TestCase):
+    def setUp(self):
+        from p3sim import layout
+        self.layout = layout
+        room = layout.default_layout()
+        _boxes, cells = layout.shelf_boxes(room["shelf_origin"], room["shelf_cols"], room["shelf_rows"],
+                                           room["shelf_cell"], room["shelf_depth"], room["shelf_plinth"])
+        _b, self.inlets, _o = layout.dispenser_boxes(room["dispenser_origin"], room["dispenser_size"],
+                                                     room["inlet_size"], room["inlet_height"], room["inlet_wall"],
+                                                     room["belt_top"], room["outlet_size"])
+        cell = cells[room["pick_cell"]]
+        self.canister = (cell[0], cell[1], cell[2] + room["canister_size"][2] / 2)
+        self.room = room
+        self.plan = layout.plan_rail_refill(self.canister, room["canister_size"][2], self.inlets["a"],
+                                            room["inlet_size"], room["inlet_wall"], room["rail_origin"],
+                                            room["reach_offset"], (-1.2, 1.2), (-0.3, 0.3), room["clearance"],
+                                            room["grip_depth"])
+
+    def test_phase_order_and_grippers(self):
+        self.assertEqual(["rail_to_shelf", "above_canister", "descend", "grasp", "lift", "rail_to_inlet",
+                          "above_inlet", "insert", "release", "retreat", "rail_home"], [s[0] for s in self.plan])
+        self.assertEqual("close", {s[0]: s[3] for s in self.plan}["rail_to_inlet"])  # carries the canister
+        self.assertEqual({"rail"}, {s[1] for s in self.plan if s[0].startswith("rail_")})
+
+    def test_rail_targets_stay_within_strokes_and_park_the_base_near_the_target(self):
+        for phase, kind, target, _g in self.plan:
+            if kind == "rail":
+                self.assertTrue(-1.2 <= target[0] <= 1.2 and -0.3 <= target[1] <= 0.3, phase)
+        steps = {s[0]: s for s in self.plan}
+        ox, oy, _oz = self.room["rail_origin"]
+        base = (ox + steps["rail_to_shelf"][2][0], oy + steps["rail_to_shelf"][2][1])
+        self.assertLess(((self.canister[0] - base[0]) ** 2 + (self.canister[1] - base[1]) ** 2) ** 0.5, 0.6)
+
+    def test_carry_clears_inlet_rim_and_insert_lands_in_the_inlet(self):
+        steps = {s[0]: s[2] for s in self.plan}
+        size = self.room["canister_size"][2]
+        below_tcp = size - self.room["grip_depth"]
+        inlet = self.inlets["a"]
+        rim = inlet[2] + self.room["inlet_size"][2] / 2
+        self.assertGreaterEqual(steps["lift"][2] - below_tcp, rim + self.room["clearance"] - 1e-9)
+        bottom = steps["insert"][2] - below_tcp
+        self.assertGreater(bottom, inlet[2] - self.room["inlet_size"][2] / 2)
+        self.assertLess(bottom, rim)
+        self.assertEqual((inlet[0], inlet[1]), steps["insert"][:2])
 
 
 class ResetTests(unittest.TestCase):

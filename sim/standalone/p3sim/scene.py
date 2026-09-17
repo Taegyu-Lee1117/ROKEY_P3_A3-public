@@ -54,11 +54,17 @@ def build_conveyor(stage, path, start_xyz, length, width, thickness, yaw):
     rigid.CreateRigidBodyEnabledAttr(True)
     rigid.CreateKinematicEnabledAttr(True)
     UsdPhysics.CollisionAPI.Apply(prim)
-    _ok, node = omni.kit.commands.execute("CreateConveyorBelt", conveyor_prim=prim)
+    result = omni.kit.commands.execute("CreateConveyorBelt", conveyor_prim=prim)
     graph_path = str(prim.GetParent().GetPath()) + "/ConveyorBeltGraph"
-    attr = stage.GetPrimAtPath(graph_path).GetAttribute("graph:variable:Velocity")
+    graph = stage.GetPrimAtPath(graph_path)
+    if not graph.IsValid():
+        siblings = [str(child.GetPath()) for child in prim.GetParent().GetChildren()]
+        raise RuntimeError(f"CreateConveyorBelt returned {result!r} but {graph_path} does not exist; "
+                           f"prims next to the belt: {siblings}; is isaacsim.asset.gen.conveyor enabled?")
+    attr = graph.GetAttribute("graph:variable:Velocity")
     if not attr:
-        raise RuntimeError(f"conveyor graph variable not found under {graph_path}; node={node}")
+        names = [a.GetName() for a in graph.GetAttributes() if "variable" in a.GetName()]
+        raise RuntimeError(f"{graph_path} has no graph:variable:Velocity; variable attributes: {names}")
     return attr
 
 
@@ -111,7 +117,7 @@ def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_str
     in the class asset, dev01 9/17) is re-targeted: body0 = CarriageY, ArticulationRootAPI removed. All links start
     at the rail zero so joint local frames are just offsets. Collisions are only on the base track and the robot.
     Returns (articulation_prim_path, robot_prim_path, joint names)."""
-    from pxr import Gf, Sdf, UsdGeom, UsdPhysics
+    from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics
 
     ox, oy, oz = origin
     rail = f"{arm_root}/Rail"
@@ -138,16 +144,35 @@ def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_str
     mount.AddTranslateOp().Set(Gf.Vec3d(ox, oy, oz + carriage_height))
     mount.GetPrim().GetReferences().AddReference(robot_usd)
     robot_prim = f"{arm_root}/Mount/{robot_child}"
+    mount_prim = stage.GetPrimAtPath(f"{arm_root}/Mount")
+    if not stage.GetPrimAtPath(robot_prim).IsValid():
+        children = [child.GetName() for child in mount_prim.GetChildren()]
+        raise RuntimeError(f"robot prim {robot_prim} missing after referencing {robot_usd}; Mount children: "
+                           f"{children}; check --robot-child and that the USD defaultPrim holds the robot")
     robot_root = stage.GetPrimAtPath(f"{robot_prim}/root_joint")
     if not robot_root.IsValid():
-        raise RuntimeError(f"{robot_prim}/root_joint not found; is --robot-usd the class M0609 gripper asset?")
+        joints = [str(p.GetPath()) for p in Usd.PrimRange(mount_prim) if "Joint" in p.GetTypeName()][:10]
+        raise RuntimeError(f"{robot_prim}/root_joint not found; first joints under Mount: {joints}")
+    before = list(robot_root.GetAppliedSchemas())
     robot_root.RemoveAPI(UsdPhysics.ArticulationRootAPI)
+    if robot_root.HasAPI(UsdPhysics.ArticulationRootAPI):
+        raise RuntimeError(f"could not remove ArticulationRootAPI from {robot_root.GetPath()} (schemas {before}); "
+                           "the rail and the robot would be two articulations")
     joint = UsdPhysics.Joint(robot_root)
     joint.GetBody0Rel().SetTargets([Sdf.Path(str(carriage_y.GetPath()))])
     joint.CreateLocalPos0Attr().Set(Gf.Vec3f(0.0, 0.0, float(carriage_height - base_height / 2.0)))
     joint.CreateLocalRot0Attr().Set(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
     joint.CreateLocalPos1Attr().Set(Gf.Vec3f(0.0, 0.0, 0.0))
     joint.CreateLocalRot1Attr().Set(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
+    targets = [str(p) for p in joint.GetBody0Rel().GetTargets()]
+    if targets != [str(carriage_y.GetPath())]:
+        raise RuntimeError(f"{robot_root.GetPath()} body0 is {targets}, expected {carriage_y.GetPath()}")
+    roots = [str(p.GetPath()) for p in Usd.PrimRange(stage.GetPrimAtPath(arm_root))
+             if p.HasAPI(UsdPhysics.ArticulationRootAPI)]
+    if roots != [f"{rail}/root_joint"]:
+        raise RuntimeError(f"expected exactly one ArticulationRootAPI at {rail}/root_joint, found {roots}")
+    log(f"rail rewire robot_root={robot_root.GetPath()} schemas_before={before} "
+        f"schemas_after={list(robot_root.GetAppliedSchemas())} body0={targets} articulation_roots={roots}")
     log(f"rail built root={rail}/root_joint joints=rail_x(X {-x_stroke / 2:.2f}..{x_stroke / 2:.2f}) "
         f"rail_y(Y {-y_stroke / 2:.2f}..{y_stroke / 2:.2f}) drive={tuple(drive)} robot={robot_prim} "
         f"robot_root_body0={carriage_y.GetPath()} pedestal_top_z={oz + carriage_height:.3f}")

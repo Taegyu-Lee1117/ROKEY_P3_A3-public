@@ -1,6 +1,7 @@
 """Logging, loop and exit helpers shared by the standalone scripts. No Isaac imports."""
 
 import argparse
+import contextlib
 import hashlib
 import math
 
@@ -13,6 +14,26 @@ class Logger:
 
     def __call__(self, text):
         print(f"{self.prefix} {text}", flush=True)
+
+
+class StepError(RuntimeError):
+    """A named setup step failed; the message already says which step and why."""
+
+
+@contextlib.contextmanager
+def step(log, name):
+    """Log `step=<name> ok` or one line `step=<name> FAILED <type>: <cause>` and re-raise as StepError.
+
+    For first runs on the master where the observer cannot change code: the failing step must be readable from one
+    line without a traceback."""
+    try:
+        yield
+    except StepError:
+        raise
+    except Exception as exc:
+        log(f"step={name} FAILED {type(exc).__name__}: {exc}")
+        raise StepError(f"{name}: {type(exc).__name__}: {exc}") from exc
+    log(f"step={name} ok")
 
 
 class ThrottledLog:

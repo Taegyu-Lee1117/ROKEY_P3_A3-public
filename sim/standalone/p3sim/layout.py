@@ -23,11 +23,12 @@ COLORS = {
 }
 
 
-def shelf_boxes(origin, cols, rows, cell, depth, plinth=0.25, board=0.02):
+def shelf_boxes(origin, cols, rows, cell, depth, plinth=0.25, board=0.02, open_top=True):
     """Open-front rack against the wall. origin = (x_left, y_front, z_floor). Returns (boxes, cell_centers).
 
     cell = (width, height) of one cell; the lowest board sits at plinth. cell_centers[(row, col)] is the point on the
-    board surface at the cell centre (row 0 is the lowest board)."""
+    board surface at the cell centre (row 0 is the lowest board). open_top leaves out the board above the top row so the
+    arm can grasp top-row canisters from above (a board there would sit in the way of a top-down gripper)."""
     x0, y0, z0 = origin
     width, height = cols * cell[0], plinth + rows * cell[1]
     boxes = [
@@ -41,6 +42,8 @@ def shelf_boxes(origin, cols, rows, cell, depth, plinth=0.25, board=0.02):
     centers = {}
     for row in range(rows + 1):
         z = z0 + plinth + row * cell[1]
+        if row == rows and open_top:
+            break
         boxes.append(Box(f"ShelfBoard{row}", (x0 + width / 2, y0 + depth / 2, z - board / 2), (width, depth, board),
                          COLORS["shelf"], "fixed"))
         if row < rows:
@@ -126,20 +129,58 @@ def rail_boxes(origin, x_stroke, y_stroke, base_height, carriage_height):
     return boxes
 
 
-def rail_target(point_xy, reach_offset_xy, x_limits, y_limits):
-    """Carriage position (x, y) that puts point_xy at reach_offset_xy from the robot base, clamped to the strokes."""
-    x = min(max(point_xy[0] - reach_offset_xy[0], x_limits[0]), x_limits[1])
-    y = min(max(point_xy[1] - reach_offset_xy[1], y_limits[0]), y_limits[1])
+def rail_target(point_xy, reach_offset_xy, x_limits, y_limits, rail_origin_xy=(0.0, 0.0)):
+    """Rail joint positions (rail_x, rail_y) that put point_xy at reach_offset_xy from the robot base, clamped to the
+    strokes. Joint zero is the rail origin."""
+    x = min(max(point_xy[0] - reach_offset_xy[0] - rail_origin_xy[0], x_limits[0]), x_limits[1])
+    y = min(max(point_xy[1] - reach_offset_xy[1] - rail_origin_xy[1], y_limits[0]), y_limits[1])
     return x, y
+
+
+def plan_rail_refill(canister_xyz, canister_height, inlet_center, inlet_size, inlet_wall, rail_origin, reach_offset,
+                     x_limits, y_limits, clearance, grip_depth, rail_home=(0.0, 0.0)):
+    """One refill cycle on the rail: park at the shelf, pick the canister top-down, park at the inlet, insert, go home.
+
+    Steps are (phase, kind, target, gripper): kind "rail" (target = rail joint positions), "tcp" (target = TCP xyz
+    moved in a straight line), "hold" (stay, gripper settles). Carry height clears both the canister top and the
+    inlet rim with the canister hanging grip_depth below its top."""
+    cx, cy, cz = canister_xyz
+    top = cz + canister_height / 2.0
+    below_tcp = canister_height - grip_depth
+    inlet_top = inlet_center[2] + inlet_size[2] / 2.0
+    inlet_floor = inlet_center[2] - inlet_size[2] / 2.0 + inlet_wall
+    safe_z = max(top + clearance, inlet_top + clearance + below_tcp)
+    grasp = (cx, cy, top - grip_depth)
+    above_canister = (cx, cy, safe_z)
+    above_inlet = (inlet_center[0], inlet_center[1], safe_z)
+    insert = (inlet_center[0], inlet_center[1], inlet_floor + 0.005 + below_tcp)
+    shelf_rail = rail_target((cx, cy), reach_offset, x_limits, y_limits, rail_origin[:2])
+    inlet_rail = rail_target(inlet_center[:2], reach_offset, x_limits, y_limits, rail_origin[:2])
+    return [
+        ("rail_to_shelf", "rail", shelf_rail, "open"),
+        ("above_canister", "tcp", above_canister, "open"),
+        ("descend", "tcp", grasp, "open"),
+        ("grasp", "hold", grasp, "close"),
+        ("lift", "tcp", above_canister, "close"),
+        ("rail_to_inlet", "rail", inlet_rail, "close"),
+        ("above_inlet", "tcp", above_inlet, "close"),
+        ("insert", "tcp", insert, "close"),
+        ("release", "hold", insert, "open"),
+        ("retreat", "tcp", above_inlet, "open"),
+        ("rail_home", "rail", tuple(rail_home), "open"),
+    ]
 
 
 def default_layout():
     """Numbers for the default pharmacy room. All are overridable through pharmacy_stage.py arguments."""
     return {
-        "rail_origin": (0.0, 0.0, 0.0), "rail_x_stroke": 2.4, "rail_y_stroke": 0.6, "rail_base_height": 0.05,
-        "carriage_height": 0.35,
-        "shelf_origin": (-1.3, 0.75, 0.0), "shelf_cols": 5, "shelf_rows": 4, "shelf_cell": (0.30, 0.32),
-        "shelf_depth": 0.32, "shelf_plinth": 0.25, "canister_size": (0.06, 0.06, 0.12), "pick_cell": (1, 4),
+        # Reach (M0609 about 0.9 m, TCP 0.197 below link_6 from the class example): base on a 0.6 m pedestal, rail
+        # origin 0.2 m toward the shelf, top row surface at 0.8 m. Not verified in Isaac.
+        "rail_origin": (0.0, 0.2, 0.0), "rail_x_stroke": 2.4, "rail_y_stroke": 0.6, "rail_base_height": 0.05,
+        "carriage_height": 0.6,
+        "shelf_origin": (-1.3, 0.75, 0.0), "shelf_cols": 5, "shelf_rows": 3, "shelf_cell": (0.30, 0.25),
+        "shelf_depth": 0.32, "shelf_plinth": 0.30, "canister_size": (0.06, 0.06, 0.12), "pick_cell": (2, 4),
+        "reach_offset": (0.0, 0.40), "clearance": 0.06, "grip_depth": 0.05,
         "dispenser_origin": (1.0, 1.0, 0.0), "dispenser_size": (0.7, 0.6, 1.6), "inlet_size": (0.10, 0.10, 0.12),
         "inlet_height": 0.85, "inlet_wall": 0.01, "outlet_height": 0.75, "outlet_size": (0.08, 0.20, 0.12),
         "belt_length": 1.6, "belt_width": 0.25, "belt_top": 0.75,

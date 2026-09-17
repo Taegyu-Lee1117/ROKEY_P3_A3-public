@@ -628,12 +628,12 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
         y
         ^            뒤 벽
   1.3 --+   +---------------------------+   +--------+
-        |   | 약품 선반 랙 4단 x 5칸      |   | 조제기  |  출구 =>=>=>=>=>=>=>=>=>=>|벽|=> 적재 위치(복도)
-  0.75 -+   | (칸마다 약통, 집을 칸 빨강)  |   | 1.6 높이 |  벨트 윗면 0.75          |x=2.7|
+        |   | 약품 선반 랙 3단 x 5칸      |   | 조제기  |  출구 =>=>=>=>=>=>=>=>=>=>|벽|=> 적재 위치(복도)
+  0.75 -+   | (칸마다 약통, 윗단 위 열림)  |   | 1.6 높이 |  벨트 윗면 0.75          |x=2.7|
         |   +---------------------------+   +--------+
   0.65 -+                                    [A][B] 보충 투입구(높이 0.85)
         |
-   0.0 -+   ===========[ 캐리지 + M0609 ]===========   2축 레일 X ±1.2, Y ±0.3, 받침대 윗면 0.35
+   0.2 -+   ===========[ 캐리지 + M0609 ]===========   2축 레일 X ±1.2, Y ±0.3(원점 y 0.2), 받침대 윗면 0.6
         |                                                                  |문| y=-0.6
         +---+-------------------------------+---------+----------------------+-----> x
           -1.3                             0.2       1.0                    2.7
@@ -641,19 +641,24 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 
 | 부품 | 무엇 | 인자(기본) |
 | --- | --- | --- |
-| 약품 선반 랙 | 뒤판·옆판·선반판, 칸마다 동적 약통 0.06×0.06×0.12. 집을 칸은 빨강 | `--shelf-origin`(-1.3 0.75 0), `--shelf-cols`(5), `--shelf-rows`(4), `--shelf-cell`(0.30 0.32), `--shelf-depth`(0.32), `--shelf-plinth`(0.25), `--room-canister-size`, `--pick-cell`(1 4) |
+| 약품 선반 랙 | 뒤판·옆판·선반판(윗단 위는 열림 — 위에서 집으려고), 칸마다 동적 약통 0.06×0.06×0.12. 집을 칸은 빨강 | `--shelf-origin`(-1.3 0.75 0), `--shelf-cols`(5), `--shelf-rows`(3), `--shelf-cell`(0.30 0.25), `--shelf-depth`(0.32), `--shelf-plinth`(0.30), `--room-canister-size`, `--pick-cell`(2 4, 윗단 오른쪽 끝) |
 | 조제기 | 키 큰 캐비닛. 레일 쪽 면 선반에 보충 투입구 A(파랑)·B(초록, 위가 열린 칸), 복도 쪽 면에 약 출구 | `--dispenser-origin`(1.0 1.0 0), `--dispenser-size`(0.7 0.6 1.6), `--inlet-size`, `--inlet-height`(0.85) |
 | 컨베이어 | 출구에서 시작해 벽 구멍을 지나 복도 적재 위치까지. Isaac 5.1 `isaacsim.asset.gen.conveyor` 의 `CreateConveyorBelt` 로 만든다(직접 물리 구현 없음) | `--belt-length`(1.6), `--belt-width`(0.25), `--belt-top`(0.75), `--belt-speed`(0.15) |
 | 벽·문 | 조제실/복도 경계. 벨트 구멍과 사람용 문(AMR 은 들어오지 않는다) | `--wall-x`(2.7), `--door-y`(-0.6) |
-| 2축 레일 | 바닥 X 트랙 + X 캐리지 + Y 캐리지(받침대). 직선 관절 `rail_x`·`rail_y` 와 M0609 가 한 articulation | `--rail-x-stroke`(2.4), `--rail-y-stroke`(0.6), `--carriage-height`(0.35), `--rail-drive`(1e5 1e4 5e3, 우리 선택값) |
+| 2축 레일 | 바닥 X 트랙 + X 캐리지 + Y 캐리지(받침대). 직선 관절 `rail_x`·`rail_y` 와 M0609 가 한 articulation | `--rail-origin`(0 0.2 0), `--rail-x-stroke`(2.4), `--rail-y-stroke`(0.6), `--carriage-height`(0.6), `--rail-drive`(1e5 1e4 5e3, 우리 선택값), `--reach-offset`(0 0.40) |
 | M0609 | `--robot-usd` 를 주면 받침대 위에 올린다. 수업 자산의 `root_joint` 를 월드 고정에서 Y 캐리지 고정으로 바꾸고 articulation root 를 레일로 옮긴다 | `--robot-usd`, `--robot-child`(m0609), `--arm-drive`(1e8 1e4 1e8) |
 
-좌표·크기는 전부 임시다. **M0609 의 선반 윗단·투입구 도달 여부와 레일 위 흔들림은 확인하지 않았다.**
+좌표·크기는 전부 임시다. 받침대 0.6 m, 레일 원점 y 0.2, 윗단 선반 0.8 m 는 M0609 도달 거리(약 0.9 m)와 수업 예제 TCP 오프셋으로 계산해 잡았다(계산상 베이스에서 수평 약 0.4 m, 높이 약 0.6 m). **Isaac 에서 도달 여부와 레일 위 흔들림은 확인하지 않았다.**
 
 ### 모드
 
-- `--mode selfdemo`(기본): ROS 없이 배출 → 벨트 → 끝 정지 → `--pick-delay-s` 뒤 봉투 제거 → 다음 배출(`--loop`, 0 = 무한). `--robot-usd` 가 있으면 레일이 집을 칸 앞 → 투입구 A 앞 → B 앞 → 원점을 `--rail-speed` 로 돌고(팔은 `--ready-joints` 자세 유지), 멈출 때마다 `rail reached stop=… target=… actual=…`. 집기·넣기 동작은 아직 없다.
-- `--mode ros`: 위 [JSON 인터페이스](#isaac--ros-어댑터-인터페이스-json-v1) 6개 토픽. `--robot-usd` 가 있으면 0.5단계와 같은 `/m0609/joint_states`·`/m0609/arm/joint_command`·`/m0609/gripper/command`·`/m0609/gripper/holding`(이 스테이지에서는 항상 false) 과, **계약에 없는** `/m0609/rail/joint_states`(S, `rail_x`·`rail_y`)·`/m0609/rail/joint_command`(R, position) 를 연다. 레일 토픽 이름은 제안이고 계약 반영은 작전 세션 결정이다.
+- `--mode selfdemo`(기본): ROS 없이 배출 → 벨트 → 끝 정지 → `--pick-delay-s` 뒤 봉투 제거 → 다음 배출(`--loop`, 0 = 무한).
+  `--robot-usd`·`--urdf`·`--robot-description` 이 있으면 **보충 반복**도 같이 돈다(`--refill-loop`, 0 = 무한): 레일로 선반 앞 이동 → 집을 칸 약통 위 → 내려가 잡기 → 들기 → 레일로 투입구 앞 이동 → 투입구 위 → 넣기 → 놓기 → 올라오기 → 레일 원점 → 약통을 칸에 되돌림. 바퀴마다 투입구 A·B 번갈아.
+  기본은 닫을 때 약통을 잡는 링크에 고정한다(`--attach` 방식). `--physics-grasp` 면 마찰로만 잡는다. 줄: `refill cycle=… phase=… kind=rail|tcp|hold target=…`, `refill reached … error_m=… rail=… canister=…`, `refill cycle=… canister_in_inlet=… sim_s=… next=…`, `refill respawn …`.
+- `--mode ros`: 위 [JSON 인터페이스](#isaac--ros-어댑터-인터페이스-json-v1) 6개 토픽. `--robot-usd` 가 있으면 0.5단계와 같은 `/m0609/joint_states`·`/m0609/arm/joint_command`·`/m0609/gripper/command`·`/m0609/gripper/holding`(이 스테이지에서는 항상 false) 과 레일 토픽 `/m0609/rail/joint_states`(S, `rail_x`·`rail_y`)·`/m0609/rail/joint_command`(R, position) 를 연다.
+  **레일 토픽은 제안이고 계약 밖이다.** 계약 반영은 재범 결정으로 올라가 있다(작전 추천: 오케스트레이터는 보지 않고 팔 레인의 `m0609_arm` 이 구동).
+
+첫 실행 실패를 한 줄로 보는 법: 준비 단계마다 `step=<이름> ok` 또는 `step=<이름> FAILED <예외>: <원인>` 이 찍힌다. 단계는 `build_room`, `build_rail_and_mount_robot`(참조한 로봇 prim, `root_joint`, ArticulationRootAPI 제거, body0 재연결, articulation root 가 하나인지까지 검사), `create_conveyor_belt`(그래프 prim·`Velocity` 변수 유무), `articulation_ready`(관절값을 못 읽으면 스테이지의 ArticulationRootAPI prim 목록), `refill_demo_ik`. 성공하면 `rail rewire robot_root=… schemas_before=… schemas_after=… body0=… articulation_roots=…` 한 줄이 함께 나온다.
 
 ### master02 절차 (마클2)
 
@@ -664,9 +669,9 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 "${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --loop 3 \
   2>&1 | tee -i /tmp/p3-pharmacy-room.log
 
-# 2. 레일 위 M0609 순회
-"${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --loop 0 \
-  --robot-usd "$M0609/Collected_m0609_gripper/m0609_gripper.usd" 2>&1 | tee -i /tmp/p3-pharmacy-rail.log
+# 2. 레일 위 M0609 보충 반복(레일 이동 → 선반 칸 집기 → 투입구 넣기, 무한)
+"${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --loop 0 --refill-loop 0 \
+  "${P3_ASSETS[@]}" 2>&1 | tee -i /tmp/p3-pharmacy-rail.log
 
 # 3. ros 모드(어댑터 없이 JSON 직접 확인)
 "${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode ros \
@@ -688,7 +693,7 @@ ros2 topic pub -w 1 --once /m0609/rail/joint_command sensor_msgs/msg/JointState 
 sleep 5; ros2 topic echo /m0609/rail/joint_states --once --field position
 ```
 
-볼 줄: `room shelf_cells=20 …`, `rail built …`, `dof … name=rail_x …`, `arm ready …`, `spawn index=… order_id=… xyz=…`, `event {"…DISPENSED…"}`, `belt note=stop_belt`, `event {"…POUCH_AT_END…"}`, `rail reached stop=…`, `reset begin/done`, `stop … rtf=…`.
+볼 줄: `step=… ok`(FAILED 면 그 한 줄), `room shelf_cells=15 …`, `rail built …`, `rail rewire …`, `dof … name=rail_x …`, `arm ready …`, `spawn index=… order_id=… xyz=…`, `event {"…DISPENSED…"}`, `belt note=stop_belt`, `event {"…POUCH_AT_END…"}`, `refill cycle=… canister_in_inlet=…`, `reset begin/done`, `stop … rtf=…`.
 
 ### 확인할 가정
 
@@ -698,7 +703,9 @@ sleep 5; ros2 topic echo /m0609/rail/joint_states --once --field position
 | 끝 구역에서 속도 0 으로 바꾸면 봉투가 벨트 위에 선다(떨어지지 않는다) | `belt note=pouch_left_belt` 가 없다 |
 | 레일 관절 재연결(수업 자산 `root_joint` → Y 캐리지)로 articulation 이 하나로 잡힌다 | 2 의 `dof` 줄에 `rail_x`·`rail_y` 와 `joint_1`-`joint_6` |
 | 레일 드라이브 값으로 캐리지가 목표에 선다 | 2 의 `rail reached … actual=…` 가 target 근처 |
-| 받침대 0.35 위 M0609 가 선반 윗단·투입구에 닿는다 | 미확인 — 집기 동작을 넣은 뒤 본다 |
+| 받침대 0.6 위 M0609 가 선반 윗단·투입구에 닿는다 | 2 에 `refill ik_failed` 가 없고 `refill reached … error_m` 이 작다 |
+| 레일이 움직이는 동안 Lula IK 가 로봇 베이스 위치를 따라간다(매 스텝 `set_robot_base_pose`) | 2 의 tcp 단계 `error_m` |
+| attach 로 약통이 투입구에 들어간다 | 2 의 `canister_in_inlet=True` |
 | JSON 토픽 QoS·내용이 표와 같다 | 3 의 echo 출력 |
 | 리셋이 타임라인을 멈추지 않는다 | 3 의 로그에 `timeline_event type=STOP` 이 없다(0.5단계 진단 줄) |
 

@@ -115,12 +115,26 @@ def build_parser():
                         help="rail prismatic drives; our choice, not measured")
     parser.add_argument("--carriage-height", type=common.positive_float, default=ROOM["carriage_height"],
                         help="robot base height on the carriage pedestal, m")
+    parser.add_argument("--rail-origin", type=common.xyz, default=ROOM["rail_origin"],
+                        help="rail centre on the floor = rail joint zero, m")
     parser.add_argument("--rail-speed", type=common.positive_float, default=0.2, help="selfdemo rail speed, m/s")
-    parser.add_argument("--reach-offset", type=common.positive_float, nargs=2, default=[0.0, 0.55],
+    parser.add_argument("--reach-offset", type=float, nargs=2, default=list(ROOM["reach_offset"]),
                         metavar=("DX", "DY"), help="selfdemo: target minus robot base (x, y) when the rail parks")
-    parser.add_argument("--ready-joints", type=float, nargs=6, default=[0.0, 0.0, 1.5882, 0.0, 1.5778, 0.0],
-                        help="selfdemo arm pose while touring (9/17 master02 initial joints)")
-    parser.add_argument("--tour-pause-s", type=common.non_negative_float, default=1.0)
+    parser.add_argument("--urdf", help="selfdemo refill: M0609 URDF for Lula IK (class asset doosan-robot2/urdf)")
+    parser.add_argument("--robot-description", help="selfdemo refill: Lula description yaml (class asset rmpflow/)")
+    parser.add_argument("--grip-link", default=refill.DEFAULT_GRIP_LINK)
+    parser.add_argument("--tcp-offset", type=common.xyz, default=refill.DEFAULT_TCP_OFFSET)
+    parser.add_argument("--tool-quat", type=common.quat, default=refill.DEFAULT_TOOL_QUAT)
+    parser.add_argument("--tcp-speed", type=common.positive_float, default=0.0007, help="m per update")
+    parser.add_argument("--clearance", type=common.positive_float, default=ROOM["clearance"])
+    parser.add_argument("--grip-depth", type=common.non_negative_float, default=ROOM["grip_depth"])
+    parser.add_argument("--phase-pause-s", type=common.non_negative_float, default=0.5)
+    parser.add_argument("--grasp-settle-s", type=common.non_negative_float, default=1.0)
+    parser.add_argument("--refill-loop", type=int, default=0, help="selfdemo refill cycles; 0 = forever")
+    parser.add_argument("--physics-grasp", action="store_true",
+                        help="grip by friction only; default fixes the canister to the grip link on close (attach)")
+    parser.add_argument("--hold-distance", type=common.positive_float, default=0.08,
+                        help="attach when closed and TCP to canister centre is below this, m")
     parser.add_argument("--reset-fail", action="store_true", help="answer every reset with ok=false")
     parser.add_argument("--reset-delay-s", type=common.non_negative_float, default=0.0,
                         help="wall seconds to wait before answering a reset")
@@ -149,7 +163,7 @@ def room(args):
                               (belt_start[1] - half, belt_start[1] + half),
                               (args.belt_top - args.belt_thickness - 0.05, args.belt_top + 0.20),
                               args.door_y, ROOM["door_width"])
-    rails = roomlib.rail_boxes(ROOM["rail_origin"], args.rail_x_stroke, args.rail_y_stroke, ROOM["rail_base_height"],
+    rails = roomlib.rail_boxes(args.rail_origin, args.rail_x_stroke, args.rail_y_stroke, ROOM["rail_base_height"],
                                ROOM["carriage_height"])
     end_x = belt_start[0] + args.belt_length
     loading = [roomlib.Box("LoadingSpot", (end_x + 0.35, belt_start[1], 0.005), (0.6, 0.8, 0.01),
@@ -245,10 +259,12 @@ def run(args):
         refill.ensure_light(stage)
         layout = room(args)
         args.belt_start = layout["belt_start"]
+        canisters = None
         if not args.no_room:
-            scene.build_boxes(f"{STAGE_ROOT}/Room", layout["boxes"])
-            scene.build_canisters(f"{STAGE_ROOT}/Shelf", layout["cells"], args.room_canister_size, 0.1,
-                                  args.pick_cell)
+            with common.step(log, "build_room"):
+                scene.build_boxes(f"{STAGE_ROOT}/Room", layout["boxes"])
+                canisters = scene.build_canisters(f"{STAGE_ROOT}/Shelf", layout["cells"], args.room_canister_size,
+                                                  0.1, args.pick_cell)
             log(f"room shelf_cells={len(layout['cells'])} pick_cell={args.pick_cell} "
                 f"pick_xyz={common.format_values(layout['cells'][tuple(args.pick_cell)])} "
                 f"inlet_a={common.format_values(layout['inlets']['a'])} "
@@ -257,10 +273,11 @@ def run(args):
                 f"wall_x={args.wall_x}")
         arm = None
         if args.robot_usd:
-            arm_root, robot_prim, rail_names = scene.build_xy_rail_with_robot(
-                stage, f"{STAGE_ROOT}/Arm", str(Path(args.robot_usd).expanduser()), ROOM["rail_origin"],
-                args.rail_x_stroke, args.rail_y_stroke, ROOM["rail_base_height"], args.carriage_height,
-                args.rail_drive, args.robot_child, log)
+            with common.step(log, "build_rail_and_mount_robot"):
+                arm_root, robot_prim, rail_names = scene.build_xy_rail_with_robot(
+                    stage, f"{STAGE_ROOT}/Arm", str(Path(args.robot_usd).expanduser()), args.rail_origin,
+                    args.rail_x_stroke, args.rail_y_stroke, ROOM["rail_base_height"], args.carriage_height,
+                    args.rail_drive, args.robot_child, log)
             for _ in range(15):
                 simulation_app.update()
             refill.override_drives(stage, robot_prim, args.arm_joints, args.arm_drive, False, "arm")
@@ -268,8 +285,9 @@ def run(args):
 
             arm = {"root": arm_root, "robot_prim": robot_prim, "rail": rail_names,
                    "articulation": world.scene.add(SingleArticulation(prim_path=arm_root, name="m0609_on_rail"))}
-        velocity_attr = scene.build_conveyor(stage, BELT_PRIM, args.belt_start, args.belt_length, args.belt_width,
-                                             args.belt_thickness, args.belt_yaw)
+        with common.step(log, "create_conveyor_belt"):
+            velocity_attr = scene.build_conveyor(stage, BELT_PRIM, args.belt_start, args.belt_length,
+                                                 args.belt_width, args.belt_thickness, args.belt_yaw)
 
         def set_belt(speed):
             velocity_attr.Set(float(speed))
@@ -282,16 +300,24 @@ def run(args):
             from isaacsim.core.utils.types import ArticulationAction
 
             robot = arm["articulation"]
-            for _ in range(50):
-                if robot.handles_initialized and robot.get_joint_positions() is not None:
-                    break
-                robot.initialize()
-                world.step(render=True)
+            with common.step(log, "articulation_ready"):
+                for _attempt in range(50):
+                    if robot.handles_initialized and robot.get_joint_positions() is not None:
+                        break
+                    robot.initialize()
+                    world.step(render=True)
+                else:
+                    from pxr import Usd, UsdPhysics
+
+                    roots = [str(p.GetPath()) for p in Usd.PrimRange(stage.GetPseudoRoot())
+                             if p.HasAPI(UsdPhysics.ArticulationRootAPI)]
+                    raise RuntimeError(f"no joint positions from {arm['root']} after 50 tries; "
+                                       f"playing={world.is_playing()}; ArticulationRootAPI prims in stage: {roots}")
             refill.log_dofs(robot)
             names = list(robot.dof_names)
             missing = [n for n in [*arm["rail"], *args.arm_joints, args.gripper_joint] if n not in names]
             if missing:
-                raise RuntimeError(f"joints {missing} are not articulation dofs; see the dof lines above")
+                raise common.StepError(f"dof_names: joints {missing} are not articulation dofs; have {names}")
             arm["rail_idx"] = np.array([robot.get_dof_index(n) for n in arm["rail"]])
             arm["arm_idx"] = np.array([robot.get_dof_index(n) for n in args.arm_joints])
             arm["grip_idx"] = np.array([robot.get_dof_index(args.gripper_joint)])
@@ -303,13 +329,7 @@ def run(args):
                                                       joint_indices=indices))
 
             arm["command"] = command
-            tour = [("pick_cell", layout["cells"][tuple(args.pick_cell)]), ("inlet_a", layout["inlets"]["a"]),
-                    ("inlet_b", layout["inlets"]["b"]), ("home", (ROOM["rail_origin"][0] + args.reach_offset[0],
-                                                                 ROOM["rail_origin"][1] + args.reach_offset[1], 0.0))]
-            arm["tour"] = [(name, roomlib.rail_target(point[:2], args.reach_offset, *arm["rail_limits"]))
-                           for name, point in tour]
-            arm["tour_index"], arm["from"], arm["step"], arm["steps"], arm["pause"] = -1, (0.0, 0.0), 0, 0, 0
-            log(f"arm ready rail_dofs={list(arm['rail'])} tour={arm['tour']} reach_offset={args.reach_offset}")
+            log(f"arm ready rail_dofs={list(arm['rail'])} mode={args.mode}")
 
         model = beltlib.BeltModel(args.belt_length, args.belt_width, args.end_zone, args.settle_speed,
                                   args.settle_time_s)
@@ -442,32 +462,173 @@ def run(args):
                                                                  ok=ok, message=reason))
                 state["reset_due"] = None
 
+        def setup_refill_demo(arm, layout, canisters):
+            if not (args.urdf and args.robot_description):
+                log("refill_demo off: --urdf and --robot-description are needed for IK; the rail stays at zero")
+                return None
+            from isaacsim.core.prims import SingleXFormPrim
+            from isaacsim.robot_motion.motion_generation import ArticulationKinematicsSolver, LulaKinematicsSolver
+            from pxr import Usd
+
+            with common.step(log, "refill_demo_ik"):
+                robot_root = stage.GetPrimAtPath(arm["robot_prim"])
+                links = {p.GetName(): str(p.GetPath()) for p in Usd.PrimRange(robot_root)}
+                for needed in (args.grip_link, "base_link"):
+                    if needed not in links:
+                        raise RuntimeError(f"link {needed!r} not under {arm['robot_prim']}")
+                lula = LulaKinematicsSolver(robot_description_path=str(Path(args.robot_description).expanduser()),
+                                            urdf_path=str(Path(args.urdf).expanduser()))
+                solver = ArticulationKinematicsSolver(arm["articulation"], lula, args.grip_link)
+            pick_path, pick_obj = canisters[tuple(args.pick_cell)]
+            cell = layout["cells"][tuple(args.pick_cell)]
+            home_xyz = (cell[0], cell[1], cell[2] + args.room_canister_size[2] / 2.0)
+            dt = world.get_rendering_dt()
+            demo = {
+                "lula": lula, "solver": solver, "grip": SingleXFormPrim(prim_path=links[args.grip_link], name="grip"),
+                "base": SingleXFormPrim(prim_path=links["base_link"], name="arm_base"), "canister": pick_obj,
+                "canister_home": home_xyz, "attach": None if args.physics_grasp else
+                refill.GripAttach(stage, links[args.grip_link], pick_path),
+                "seq": None, "plan": None, "cycle_letter": "a", "step": 0, "steps": 0, "start": None,
+                "closed": False, "pause_updates": int(round(args.phase_pause_s / dt)),
+                "settle_updates": max(1, int(round(args.grasp_settle_s / dt))), "cycle_started": None,
+            }
+            log(f"refill_demo on pick_cell={args.pick_cell} canister={pick_path} home={common.format_values(home_xyz)} "
+                f"grasp={'physics' if args.physics_grasp else 'attach'} loop={args.refill_loop or 'forever'} "
+                f"reach_offset={args.reach_offset} tcp_speed={args.tcp_speed} rail_speed={args.rail_speed}")
+            return demo
+
+        def refill_plan(letter):
+            return roomlib.plan_rail_refill(
+                arm["demo"]["canister_home"], args.room_canister_size[2], layout["inlets"][letter], args.inlet_size,
+                ROOM["inlet_wall"], args.rail_origin, args.reach_offset, arm["rail_limits"][0], arm["rail_limits"][1],
+                args.clearance, args.grip_depth)
+
+        def demo_poses():
+            demo = arm["demo"]
+            link = demo["grip"].get_world_pose()
+            link_pose = (tuple(map(float, link[0])), tuple(map(float, link[1])))
+            can = demo["canister"].get_world_pose()
+            return link_pose, (tuple(map(float, can[0])), tuple(map(float, can[1])))
+
+        def demo_gripper(closed):
+            demo = arm["demo"]
+            arm["command"](arm["grip_idx"], [args.gripper_close if closed else args.gripper_open])
+            if closed != demo["closed"]:
+                log(f"refill gripper {'close' if closed else 'open'}")
+                demo["closed"] = closed
+            if demo["attach"] is None:
+                return
+            link_pose, can_pose = demo_poses()
+            tcp = refill.tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
+            if closed and not demo["attach"].attached and refill.holding_state(True, tcp, can_pose[0],
+                                                                                 args.hold_distance):
+                demo["attach"].attach(link_pose, can_pose)
+            elif not closed:
+                demo["attach"].release()
+
+        def demo_respawn():
+            demo = arm["demo"]
+            if demo["attach"] is not None:
+                demo["attach"].release()
+            demo["canister"].set_world_pose(position=np.array(demo["canister_home"]),
+                                            orientation=np.array([1.0, 0.0, 0.0, 0.0]))
+            demo["canister"].set_linear_velocity(np.zeros(3))
+            demo["canister"].set_angular_velocity(np.zeros(3))
+            log(f"refill respawn canister_home={common.format_values(demo['canister_home'])}")
+
         def arm_tour_update():
             if arm is None:
                 return
-            arm["command"](arm["arm_idx"], args.ready_joints)
-            if arm["pause"] > 0:
-                arm["pause"] -= 1
+            if "demo" not in arm:
+                arm["demo"] = setup_refill_demo(arm, layout, canisters) if canisters else None
+                if not canisters:
+                    log("refill_demo off: --no-room has no shelf canisters")
+            if not arm["demo"]:
                 return
-            if arm["step"] >= arm["steps"]:
-                if arm["tour_index"] >= 0:
-                    current = arm["articulation"].get_joint_positions()[arm["rail_idx"]]
-                    name, goal = arm["tour"][arm["tour_index"]]
-                    log(f"rail reached stop={name} target={common.format_values(goal)} "
-                        f"actual={common.format_values(current)}")
-                    arm["from"] = goal
-                    arm["pause"] = int(round(args.tour_pause_s / world.get_rendering_dt()))
-                arm["tour_index"] = (arm["tour_index"] + 1) % len(arm["tour"])
-                goal = arm["tour"][arm["tour_index"]][1]
-                distance = max(abs(goal[0] - arm["from"][0]), abs(goal[1] - arm["from"][1]))
-                arm["steps"] = max(1, int(distance / (args.rail_speed * world.get_rendering_dt())))
-                arm["step"] = 0
+            demo = arm["demo"]
+            robot = arm["articulation"]
+            if demo["seq"] is None:
+                demo["plan"] = refill_plan(demo["cycle_letter"])
+                demo["seq"] = refill.DemoSequencer(len(demo["plan"]), args.refill_loop, demo["pause_updates"])
+                demo["cycle_started"] = sim_now()
+            seq = demo["seq"]
+            if seq.mode == "finished":
                 return
-            goal = arm["tour"][arm["tour_index"]][1]
-            alpha = (arm["step"] + 1) / arm["steps"]
-            arm["command"](arm["rail_idx"], [arm["from"][0] + alpha * (goal[0] - arm["from"][0]),
-                                             arm["from"][1] + alpha * (goal[1] - arm["from"][1])])
-            arm["step"] += 1
+            if seq.mode == "home":  # plan already ends at rail home; respawn and alternate inlets
+                demo_respawn()
+                demo["cycle_letter"] = "b" if demo["cycle_letter"] == "a" else "a"
+                demo["plan"] = refill_plan(demo["cycle_letter"])
+                seq.home_done()
+                demo["cycle_started"] = sim_now()
+                return
+            if seq.mode == "pause":
+                event = seq.tick_pause()
+                if event:
+                    report_cycle(event)
+                return
+            phase, kind, goal, gripper = demo["plan"][seq.index]
+            if seq.mode == "start_phase":
+                seq.mode = "run"
+                demo["step"] = 0
+                if kind == "rail":
+                    demo["start"] = tuple(map(float, robot.get_joint_positions()[arm["rail_idx"]]))
+                    distance = max(abs(goal[0] - demo["start"][0]), abs(goal[1] - demo["start"][1]))
+                    demo["steps"] = max(1, int(distance / (args.rail_speed * world.get_rendering_dt())))
+                elif kind == "tcp":
+                    link_pose, _can = demo_poses()
+                    demo["start"] = refill.tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
+                    demo["steps"] = refill.interpolation_steps(demo["start"], goal, args.tcp_speed)
+                else:
+                    demo["steps"] = demo["settle_updates"]
+                log(f"refill cycle={seq.cycle} inlet={demo['cycle_letter']} phase={phase} kind={kind} "
+                    f"target={common.format_values(goal)} steps={demo['steps']}")
+                demo_gripper(gripper == "close")
+            if demo["step"] >= demo["steps"]:
+                link_pose, can_pose = demo_poses()
+                rail_now = robot.get_joint_positions()[arm["rail_idx"]]
+                tcp_now = refill.tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
+                error = math.dist(tcp_now, goal) if kind != "rail" else math.dist(tuple(map(float, rail_now)), goal)
+                log(f"refill reached cycle={seq.cycle} phase={phase} error_m={error:.4f} "
+                    f"rail={common.format_values(rail_now)} canister={common.format_values(can_pose[0])}")
+                event = seq.phase_done()
+                if event:
+                    report_cycle(event)
+                return
+            alpha = (demo["step"] + 1) / demo["steps"]
+            if kind == "rail":
+                arm["command"](arm["rail_idx"], [demo["start"][0] + alpha * (goal[0] - demo["start"][0]),
+                                                 demo["start"][1] + alpha * (goal[1] - demo["start"][1])])
+            else:
+                target = goal if kind == "hold" else refill.lerp(demo["start"], goal, alpha)
+                base = demo["base"].get_world_pose()
+                demo["lula"].set_robot_base_pose(robot_position=base[0], robot_orientation=base[1])
+                offset = refill.quat_rotate(args.tool_quat, args.tcp_offset)
+                flange = np.array([t - o for t, o in zip(target, offset, strict=True)])
+                action, solved = demo["solver"].compute_inverse_kinematics(
+                    target_position=flange, target_orientation=np.array(args.tool_quat))
+                if solved:
+                    robot.apply_action(action)
+                elif not_ready_ik.hit():
+                    log(f"refill ik_failed phase={phase} target={common.format_values(target)} "
+                        f"count={not_ready_ik.count}")
+            demo_gripper(gripper == "close")
+            demo["step"] += 1
+
+        def report_cycle(event):
+            demo = arm["demo"]
+            _link, can_pose = demo_poses()
+            letter = demo["cycle_letter"]
+            inlet = layout["inlets"][letter]
+            wall = ROOM["inlet_wall"]
+            cavity = refill.aabb((inlet[0], inlet[1], inlet[2] + wall / 2.0),
+                                 (args.inlet_size[0] - 2 * wall, args.inlet_size[1] - 2 * wall,
+                                  args.inlet_size[2] - wall))
+            inside = refill.point_in_aabb(can_pose[0], cavity)
+            log(f"refill cycle={demo['seq'].cycle} inlet={letter} canister_in_inlet={inside} "
+                f"canister={common.format_values(can_pose[0])} grasp={'physics' if args.physics_grasp else 'attach'} "
+                f"sim_s={sim_now() - demo['cycle_started']:.3f} next={event}")
+
+        not_ready_ik = common.ThrottledLog(60)
 
         def selfdemo_update():
             arm_tour_update()
