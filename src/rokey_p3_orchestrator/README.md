@@ -94,8 +94,14 @@
 - 포기해서 남은 주문을 닫을 때 `HOLD_RETURN` 은 상판에 실은(`LOADED`) 주문만이다. 아직 안 실은 주문은 같은 reason 으로 `ABORT` 다.
   이 트립에서 이미 끝난 주문의 봉투가 벨트에 남아 있으면 벨트 막힘으로 보고 남은 미배출 주문을 `ABORT`(`belt_blocked`)로 닫는다.
 - 조제기 이벤트(`DISPENSER_PAUSED`, `DISPENSER_RESUMED`, `REFILL_REQUESTED`)의 `robot_id` 는 `dispenser` 다.
-- 리셋 barrier 는 `ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset` 로 들어간다.
-  활성 goal cancel → `/sim/reset(epoch+1)` → 재고·요청 표시 초기화 → `RESET_DONE` → 3 s wall.
+- 리셋 barrier 는 `ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset` 로 들어간다. 응답은 곧바로 ok 다(barrier 완료가 아니다).
+  1. 끊긴 주문을 이전 epoch·이전 request_id·같은 stamp 로 `ABORT`(`reset_interrupted`)·`ORDER_DONE`. Deliver 결과는 aborted 한 번.
+  2. epoch +1, `RESET_BEGIN`(새 epoch). 팔 노드는 여기서 명령을 멈춘다.
+  3. drain: 활성 goal(트립·보충) 전부 cancel, 종결을 `cancel_wait_s`(wall) 까지 기다린다. 넘으면 경고를 남기고 진행하며 `RESET_DONE.detail` 이 `drain_timeout`.
+  4. `/sim/reset(새 epoch)`. `reset_timeout_s`(wall) 안에 ok 면 재고·선반·요청 사용 표를 파일 값으로 되돌리고 `RESET_DONE` → 3 s wall 뒤 요청 수락.
+  - false·예외·시한 초과면 **리셋 실패로 멈춘다.** Deliver 거부, `RESET_DONE` 없음, 자동 재시도 없음, 10 s 마다 에러 로그. 새 `/orchestrator/reset` 이 새 epoch 로 다시 시작한다.
+  - barrier 중 리셋 요청은 합류한다(epoch 를 다시 올리지 않는다). barrier 중에는 새 보충 goal 을 내지 않는다. 상한은 wall 이라 sim 이 멈춰도 돈다.
+- 복귀(도크) goal 이 거부되면 5 s 뒤 1회 더 보낸다(계약 5절). 끝내 거부·미도착이면 `DOCKED` 없이 Deliver `success=false` 다.
 - **`SUCCESS` 를 내지 않는다.** 주장은 `DELIVERED` 까지이고 판정은 `event_logger` 가 한다(계약 8절).
 - 재고는 `config/dispenser.yaml` 이다. 리셋하면 이 파일의 값으로 되돌린다.
 
@@ -110,6 +116,10 @@
 | `trip_limit_s` | `600.0` | 트립 제한 시간(sim). 넘으면 남은 주문 `TIMEOUT` |
 | `pharmacy_only` | `false` | true 면 조제실 구간만 돈다. 아래 절 |
 | `server_wait_s` | `10.0` | 액션 서버·서비스가 안 보일 때 거부로 보기 전에 기다리는 시간(wall). 넘으면 거부 |
+| `cancel_wait_s` | `10.0` | cancel 한 goal 의 종결을 기다리는 상한(wall). 대체 goal·보충 재시도·리셋 drain 이 같이 쓴다 |
+| `reset_timeout_s` | `30.0` | `/sim/reset` 응답 상한(wall, 서버 탐색 포함). 넘으면 리셋 실패로 멈춘다 |
+| `refill_retry_delay_s` | `5.0` | 보충 실패 뒤 다시 보내기까지(sim) |
+| `refill_max_attempts` | `3` | 이 횟수만큼 실패하면 리셋 전까지 그 약품을 보충하지 않는다 |
 
 ### 조제실 구간만 (`pharmacy_only`)
 

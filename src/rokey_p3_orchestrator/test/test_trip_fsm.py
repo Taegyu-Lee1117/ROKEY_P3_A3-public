@@ -445,13 +445,20 @@ def test_trip_limit_closes_open_orders_with_timeout():
 
 # 리셋과 이전 epoch --------------------------------------------------------
 
-def test_reset_cancels_aborts_and_calls_the_service():
+def test_reset_closes_the_trip_announces_the_barrier_and_calls_the_service_after_cancel():
+    """barrier v2: 끊긴 주문 종료 → Finish → RESET_BEGIN → Cancel. /sim/reset 은 goal 이 종결된 뒤다."""
     machine = make()
-    machine.request(request())
+    [load] = [c for c in machine.request(request()) if isinstance(c, fsm.SendGoal)]
     commands = machine.reset(2)
-    assert commands == [fsm.Cancel(fsm.GO_TO_ZONE), fsm.Finish(False, True),
-                        fsm.Call(fsm.RESET, {'epoch': 2})]
+    assert commands == [
+        fsm.OrderState(ORDER, 'ABORT', 'reset_interrupted'),
+        fsm.Emit('ORDER_DONE', 'r001-0001', ORDER),
+        fsm.Finish(False, True),
+        fsm.Emit('RESET_BEGIN'),
+        fsm.Cancel(fsm.GO_TO_ZONE),
+    ]
     assert machine.state == fsm.RESETTING
+    assert machine.result(fsm.GO_TO_ZONE, fsm.CANCELED, token=load.token) == [fsm.Call(fsm.RESET, {'epoch': 2})]
 
 
 def test_results_from_the_old_epoch_are_dropped_while_resetting():
@@ -464,10 +471,11 @@ def test_results_from_the_old_epoch_are_dropped_while_resetting():
 
 def test_reset_done_returns_to_idle():
     machine = make()
-    machine.request(request())
+    [load] = [c for c in machine.request(request()) if isinstance(c, fsm.SendGoal)]
     machine.reset(2)
+    machine.result(fsm.GO_TO_ZONE, fsm.CANCELED, token=load.token)
     commands = machine.result(fsm.RESET, fsm.OK)
-    assert commands == [fsm.Emit('RESET_DONE')]
+    assert commands == [fsm.ReloadStores(), fsm.Emit('RESET_DONE')]
     assert machine.state == fsm.IDLE
     assert machine.accepts(request())
 

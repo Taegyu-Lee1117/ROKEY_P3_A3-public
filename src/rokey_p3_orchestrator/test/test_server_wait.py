@@ -72,6 +72,7 @@ def _fake_modules():
             'rclpy.callback_groups': _stub_types('rclpy.callback_groups', ('ReentrantCallbackGroup',)),
             'rclpy.executors': _stub_types('rclpy.executors', ('MultiThreadedExecutor',)),
             'rclpy.node': _stub_types('rclpy.node', ('Node',)),
+            'rclpy.time': _stub_types('rclpy.time', ('Time',)),
             'rclpy.qos': _stub_types('rclpy.qos',
                                      ('DurabilityPolicy', 'HistoryPolicy', 'QoSProfile', 'ReliabilityPolicy')),
         })
@@ -207,6 +208,9 @@ class _Fsm:
 
     def result(self, name, outcome, detail=None, token=None):
         self.results.append((name, outcome, dict(detail or {})))
+        return []
+
+    def terminated(self, token):
         return []
 
 

@@ -141,13 +141,22 @@ def test_failure_keeps_the_stock_retries_after_the_delay_then_gives_up():
 def test_timeout_cancels_and_a_late_result_changes_nothing():
     inventory = stock(a=0, b=0)
     planner = rp.RefillPlanner(inventory, Shelf(), timeout_s=90.0)
-    planner.tick(0.0)
+    [first] = planner.tick(0.0)
     assert planner.tick(89.9) == []
     commands = planner.tick(90.0)
     assert commands[0] == Cancel(rp.REFILL) and len(notes(commands)) == 1
-    assert planner.result(OK, 91.0) == []
+    assert planner.tick(95.0) == []                                  # cancel 한 goal 이 아직 안 끝났다
+    assert planner.result(OK, 96.0, token=first.token) == []         # 늦게 온 성공도 재고를 안 바꾼다
     assert inventory.is_paused(ITEM)
-    assert planner.tick(95.0) == [send(ITEM, SLOT_A)]
+    assert planner.tick(96.1) == [send(ITEM, SLOT_A)]
+
+
+def test_retry_waits_for_the_cancelled_goal_at_most_cancel_wait_s_wall():
+    planner = rp.RefillPlanner(stock(a=0, b=0), Shelf(), timeout_s=90.0, cancel_wait_s=10.0)
+    planner.tick(0.0, now_wall=0.0)
+    planner.tick(90.0, now_wall=90.0)                                # cancel. 종결은 오지 않는다
+    assert planner.tick(95.0, now_wall=99.9) == []
+    assert planner.tick(95.0, now_wall=100.0) == [send(ITEM, SLOT_A)]
 
 
 def test_nothing_is_sent_without_a_source_or_a_canister():
