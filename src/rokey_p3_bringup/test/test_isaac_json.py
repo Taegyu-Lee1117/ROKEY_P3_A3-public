@@ -115,3 +115,25 @@ def test_a_stage_only_reject_message_is_not_a_format_error():
     """
     parsed = isaac_json.parse_dispense_response(mutate(DISPENSE_RESPONSE_REJECTED, message='pool_exhausted'))
     assert (parsed['accepted'], parsed['message'], parsed['contract_message']) == (False, 'pool_exhausted', False)
+
+
+# sim/README.md 415e4ae 의 pick_notice 예시 두 개. 바꾸지 않는다.
+PICK_NOTICE_OK = \
+    '{"epoch":3,"order_id":"ord-0001","source":"POUCH_PICKED","stamp":{"nanosec":850000000,"sec":123},"v":1}'
+PICK_NOTICE_OLD_EPOCH = \
+    '{"epoch":2,"order_id":"ord-0001","source":"POUCH_PICKED","stamp":{"nanosec":850000000,"sec":123},"v":1}'
+
+
+def test_pick_notice_examples():
+    """형식은 둘 다 맞다(epoch 2 를 무시하는 것은 Isaac 판단). 만들기는 예시와 바이트까지 같다."""
+    assert isaac_json.pick_notice(123, 850000000, 3, 'ord-0001') == PICK_NOTICE_OK
+    assert isaac_json.pick_notice(123, 850000000, 2, 'ord-0001') == PICK_NOTICE_OLD_EPOCH
+    assert isaac_json.parse_pick_notice(PICK_NOTICE_OK) == {
+        'stamp': (123, 850000000), 'epoch': 3, 'order_id': 'ord-0001', 'source': 'POUCH_PICKED'}
+    assert isaac_json.parse_pick_notice(PICK_NOTICE_OLD_EPOCH)['epoch'] == 2
+    with pytest.raises(isaac_json.IsaacJsonError):
+        isaac_json.pick_notice(123, 0, 3, '')                                   # order_id 가 비면 보내지 않는다
+    for text in (mutate(PICK_NOTICE_OK, source='POUCH_PLACED'), mutate(PICK_NOTICE_OK, order_id=''),
+                 mutate(PICK_NOTICE_OK, extra=1), mutate(PICK_NOTICE_OK, stamp=KeyError)):
+        with pytest.raises(isaac_json.IsaacJsonError):
+            isaac_json.parse_pick_notice(text)

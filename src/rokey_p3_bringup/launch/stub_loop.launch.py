@@ -70,6 +70,10 @@ def generate_launch_description():
     arguments.append(DeclareLaunchArgument(
         'use_isaac_adapter', default_value='false',
         description='true 면 stub_sim 의 조제기·리셋·벨트를 끄고 isaac_adapter 가 Isaac JSON 토픽으로 맡는다'))
+    arguments.append(DeclareLaunchArgument(
+        'pick_notice', default_value='true',
+        description='isaac_adapter 가 적재 픽 POUCH_PICKED 를 Isaac 에 알려 봉투를 치우게 한다. '
+                    '진짜 UR5 가 Isaac 에서 집으면 false'))
 
     sim_time = [{'use_sim_time': True}]
     use_isaac_adapter = LaunchConfiguration('use_isaac_adapter')
@@ -116,7 +120,9 @@ def generate_launch_description():
                  'publish_belt': stub_sim_serves,
              }], output='screen', condition=stub['use_stub_sim']),
         Node(package='rokey_p3_bringup', executable='isaac_adapter', name='isaac_adapter',
-             parameters=sim_time, output='screen', condition=IfCondition(use_isaac_adapter)),
+             parameters=sim_time + [{
+                 'pick_notice': ParameterValue(LaunchConfiguration('pick_notice'), value_type=bool)}],
+             output='screen', condition=IfCondition(use_isaac_adapter)),
         Node(package='rokey_p3_bringup', executable='stub_fleet', name='stub_fleet',
              parameters=sim_time, output='screen', condition=stub['use_stub_fleet']),
         Node(package='rokey_p3_bringup', executable='stub_arm', name='stub_arm',

@@ -6,7 +6,7 @@ Isaac Sim 5.1 내부 Python(3.11)은 rokey_p3_interfaces 를 import 하지 못�
 
 내는 것: /pharmacy/dispense(srv Dispense), /sim/reset(srv Reset), /pharmacy/belt(BeltState, H), /events(Event, L 500).
 Isaac 과 주고받는 것: /isaac/pharmacy/dispense_request·dispense_response, /isaac/sim/reset_request·reset_response,
-/isaac/pharmacy/belt, /isaac/events.
+/isaac/pharmacy/belt, /isaac/events, /isaac/pharmacy/pick_notice.
 
 - 서비스 응답 시한은 이 노드가 wall 로 잰다(계약 7절: Dispense 2 s, Reset 30 s). Isaac 구독자가 안 보이는 시간도
   시한 안에 든다. 넘으면 Dispense 는 accepted=false(message not_ready), Reset 은 ok=false 로 답하고 로그 한 줄.
@@ -26,6 +26,10 @@ Isaac 과 주고받는 것: /isaac/pharmacy/dispense_request·dispense_response,
   (epoch, name, stamp, order_id, request_id) 가 이미 옮긴 것과 같으면 버린다.
   이 노드가 다시 떠도 막으려고 /events(latched)에서 받은 dispenser 이벤트도 같은 키로 기억한다.
   다만 Isaac 의 지난 이벤트가 /events 이력보다 먼저 도착하면 그 몇 건은 못 막는다.
+- pick_notice(파라미터 pick_notice, 기본 true): 스텁 팔이 봉투를 실제로 집지 않아도 Isaac 이 벨트 끝 봉투를 치우게 한다.
+  /events 의 POUCH_PICKED 중 robot_id 가 amr_* 이고, epoch 가 현재 epoch 이고, 마지막으로 옮긴 belt 가 at_end 이며 그
+  order_id 가 같을 때만(적재 픽. 병동 픽은 아니다) 그 stamp·epoch·order_id 로 /isaac/pharmacy/pick_notice 를 낸다.
+  같은 (epoch, order_id) 로는 한 번만 낸다. 진짜 UR5 가 Isaac 에서 봉투를 집는 구성에서는 false.
 """
 
 import collections
@@ -50,6 +54,7 @@ RESET_REQUEST = '/isaac/sim/reset_request'
 RESET_RESPONSE = '/isaac/sim/reset_response'
 BELT = '/isaac/pharmacy/belt'
 EVENTS = '/isaac/events'
+PICK_NOTICE = '/isaac/pharmacy/pick_notice'
 POLL_S = 0.01
 SEEN_EVENTS = 2000             # 중복 판정에 기억하는 이벤트 수(/isaac/events depth 500 의 네 배)
 LOG_THROTTLE_S = 5.0
@@ -74,6 +79,8 @@ class IsaacAdapter(Node):
         super().__init__('isaac_adapter', **kwargs)
         self.declare_parameter('dispense_timeout_s', 2.0)      # 계약 7절
         self.declare_parameter('reset_timeout_s', 30.0)        # 계약 7절
+        self.declare_parameter('pick_notice', True)
+        self._pick_notice = bool(self.get_parameter('pick_notice').value)
         self._dispense_timeout_s = float(self.get_parameter('dispense_timeout_s').value)
         self._reset_timeout_s = float(self.get_parameter('reset_timeout_s').value)
 
@@ -84,6 +91,9 @@ class IsaacAdapter(Node):
         self._seen = collections.deque(maxlen=SEEN_EVENTS)
         self._seen_keys = set()
         self.dropped = {'stale_belt': 0, 'duplicate_event': 0}
+        self._last_belt = None           # 마지막으로 옮긴 belt (at_end, order_id)
+        self._noticed = set()            # pick_notice 를 낸 (epoch, order_id)
+        self.pick_notices = 0
         services = ReentrantCallbackGroup()
         inbound = MutuallyExclusiveCallbackGroup()
 
@@ -91,6 +101,7 @@ class IsaacAdapter(Node):
         self._reset_pub = self.create_publisher(String, RESET_REQUEST, reliable_qos(10))
         self._belt_pub = self.create_publisher(BeltState, '/pharmacy/belt', heartbeat_qos())
         self._event_pub = self.create_publisher(Event, '/events', latched_qos(500))
+        self._pick_pub = self.create_publisher(String, PICK_NOTICE, reliable_qos(10)) if self._pick_notice else None
 
         self.create_subscription(String, DISPENSE_RESPONSE, self._on_dispense_response, reliable_qos(10),
                                  callback_group=inbound)
@@ -224,6 +235,8 @@ class IsaacAdapter(Node):
         out.occupied = belt['occupied']
         out.at_end = belt['at_end']
         out.order_id = belt['order_id']
+        with self._lock:
+            self._last_belt = (belt['at_end'], belt['order_id'])
         self._belt_pub.publish(out)
 
     def _on_isaac_event(self, msg):
@@ -265,6 +278,22 @@ class IsaacAdapter(Node):
         if msg.robot_id == isaac_json.EVENT_ROBOT_ID and msg.name in isaac_json.EVENT_NAMES:
             self._remember((msg.epoch, msg.name, (msg.header.stamp.sec, msg.header.stamp.nanosec),
                             msg.order_id, msg.request_id))
+        elif msg.name == Event.POUCH_PICKED and msg.robot_id.startswith('amr_'):
+            self._maybe_notice_pick(msg)
+
+    def _maybe_notice_pick(self, msg):
+        """적재 픽이면 Isaac 에 pick_notice 한 번. 조건은 모듈 docstring."""
+        if self._pick_pub is None or not msg.order_id:
+            return
+        key = (msg.epoch, msg.order_id)
+        with self._lock:
+            if (msg.epoch != self._epoch or self._last_belt != (True, msg.order_id) or key in self._noticed):
+                return
+            self._noticed.add(key)
+            self.pick_notices += 1
+        self._pick_pub.publish(String(data=isaac_json.pick_notice(
+            msg.header.stamp.sec, msg.header.stamp.nanosec, msg.epoch, msg.order_id)))
+        self.get_logger().info(f'{PICK_NOTICE}: epoch {msg.epoch} {msg.order_id} 봉투를 팔이 집었다고 알린다.')
 
 
 def main(args=None):

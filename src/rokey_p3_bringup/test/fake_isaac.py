@@ -3,12 +3,12 @@
 - /isaac/pharmacy/dispense_request 에 표의 판정 순서로 답한다(unknown_order → belt_occupied → 수락).
   수락하면 벨트에 봉투를 올리고 DISPENSED, belt_travel_s(wall) 뒤 at_end 와 POUCH_AT_END 를 낸다.
 - /isaac/sim/reset_request 에 벨트를 비우고 epoch 를 그대로 돌려준다.
-  이후 belt·events 에 그 epoch 를 싣는다. 첫 리셋 전은 0.
+  이후 belt·events 에 그 epoch 를 싣는다. 첫 리셋 전은 1(sim/README 889d895).
+- /isaac/pharmacy/pick_notice 를 받으면 epoch 가 같고 벨트 끝 봉투의 order_id 와 같을 때만 벨트를 비운다(415e4ae).
 - /isaac/pharmacy/belt 를 5 Hz(wall) 로 낸다. stamp 는 sim time(use_sim_time, 스텁의 /clock)이다.
 - 형식 오류인 요청에는 답하지 않는다(표와 같다).
 
-지름길 하나: 실물 Isaac 은 봉투가 집힌 것을 물리로 안다.
-가짜는 볼 수 없어서 계약 /events 의 POUCH_PICKED 로 벨트를 비운다.
+가짜 Isaac 은 계약 토픽을 구독하지 않는다. 봉투가 집힌 것은 pick_notice 로만 안다.
 """
 
 import time
@@ -19,7 +19,6 @@ from std_msgs.msg import String
 
 from rokey_p3_bringup import isaac_json
 from rokey_p3_bringup.stubs import common
-from rokey_p3_interfaces.msg import Event
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
 
 
@@ -30,7 +29,9 @@ class FakeIsaac(Node):
         super().__init__('fake_isaac', parameter_overrides=[Parameter('use_sim_time', value=True)])
         self._pool = common.load_pool_index(pool_path)
         self._travel_s = belt_travel_s
-        self.epoch = 0
+        self.epoch = 1
+        self.responses = []          # 보낸 dispense_response 원문
+        self.notices = []            # 받은 pick_notice 원문
         self.requests = []           # 받은 JSON 원문(형식 오류 포함)
         self._belt = {'occupied': False, 'at_end': False, 'order_id': ''}
         self._request_id = ''
@@ -42,7 +43,7 @@ class FakeIsaac(Node):
         self._event_pub = self.create_publisher(String, '/isaac/events', latched_qos(500))
         self.create_subscription(String, '/isaac/pharmacy/dispense_request', self._on_dispense, reliable_qos(10))
         self.create_subscription(String, '/isaac/sim/reset_request', self._on_reset, reliable_qos(10))
-        self.create_subscription(Event, '/events', self._on_contract_event, latched_qos(500))
+        self.create_subscription(String, '/isaac/pharmacy/pick_notice', self._on_pick_notice, reliable_qos(10))
         self.create_timer(0.2, self._publish_belt)
         self.create_timer(0.05, self._advance)
 
@@ -71,8 +72,9 @@ class FakeIsaac(Node):
             self._request_id = request['request_id']
             self._at_end_wall = time.monotonic() + self._travel_s
             self._emit('DISPENSED', request['order_id'])
-        self._dispense_pub.publish(String(data=isaac_json.dispense_response(
-            request['request_id'], request['order_id'], accepted, message)))
+        text = isaac_json.dispense_response(request['request_id'], request['order_id'], accepted, message)
+        self.responses.append(text)
+        self._dispense_pub.publish(String(data=text))
 
     def _on_reset(self, msg):
         self.requests.append(msg.data)
@@ -87,10 +89,18 @@ class FakeIsaac(Node):
         self._at_end_wall = None
         self._reset_pub.publish(String(data=isaac_json.reset_response(request['epoch'], True)))
 
-    def _on_contract_event(self, msg):
-        if msg.name == 'POUCH_PICKED' and self._belt['occupied'] and msg.order_id == self._belt['order_id']:
-            self._belt = {'occupied': False, 'at_end': False, 'order_id': ''}
-            self._at_end_wall = None
+    def _on_pick_notice(self, msg):
+        self.notices.append(msg.data)
+        try:
+            notice = isaac_json.parse_pick_notice(msg.data)
+        except isaac_json.IsaacJsonError as error:
+            self.get_logger().warning(f'pick_notice 형식 오류, 무시한다: {error}')
+            return
+        if notice['epoch'] != self.epoch or not self._belt['at_end'] or notice['order_id'] != self._belt['order_id']:
+            self.get_logger().info(f'pick_notice 무시: {notice} epoch={self.epoch} belt={self._belt}')
+            return
+        self._belt = {'occupied': False, 'at_end': False, 'order_id': ''}
+        self._at_end_wall = None
 
     def _advance(self):
         if self._at_end_wall is None or time.monotonic() < self._at_end_wall:

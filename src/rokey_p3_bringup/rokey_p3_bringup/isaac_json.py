@@ -1,6 +1,7 @@
 """Isaac ↔ ROS 어댑터의 JSON 형식. ROS 를 import 하지 않는다.
 
-기준 문서는 sim/README.md "Isaac ↔ ROS 어댑터 인터페이스 (JSON, v1)" 표다(Simu 소유, 5ac8628 에서 읽음).
+기준 문서는 sim/README.md "Isaac ↔ ROS 어댑터 인터페이스 (JSON, v1)" 표다(Simu 소유, 5ac8628 에서 읽음.
+pick_notice 는 415e4ae 에서 더해졌고 v 는 1 그대로다).
 - 모든 메시지는 JSON 객체 하나이고 "v": 1 이다. 정의에 없는 필드가 있거나 빠진 필드가 있으면 형식 오류다.
 - stamp 는 {"sec": int, "nanosec": int} sim time. epoch 는 uint32.
 - Isaac 은 /isaac/events 에 DISPENSED·POUCH_AT_END 만 내고 robot_id 는 dispenser 다.
@@ -15,6 +16,7 @@ UINT32_MAX = 2 ** 32 - 1
 DISPENSE_REJECT_MESSAGES = ('belt_occupied', 'unknown_order', 'not_ready')
 EVENT_NAMES = ('DISPENSED', 'POUCH_AT_END')
 EVENT_ROBOT_ID = 'dispenser'
+PICK_SOURCES = ('POUCH_PICKED',)
 
 DISPENSE_REQUEST_FIELDS = ('v', 'request_id', 'order_id')
 DISPENSE_RESPONSE_FIELDS = ('v', 'request_id', 'order_id', 'accepted', 'message')
@@ -22,6 +24,7 @@ RESET_REQUEST_FIELDS = ('v', 'epoch')
 RESET_RESPONSE_FIELDS = ('v', 'epoch', 'ok', 'message')
 BELT_FIELDS = ('v', 'stamp', 'occupied', 'at_end', 'order_id', 'epoch')
 EVENT_FIELDS = ('v', 'stamp', 'name', 'request_id', 'order_id', 'robot_id', 'epoch', 'detail')
+PICK_NOTICE_FIELDS = ('v', 'stamp', 'epoch', 'order_id', 'source')
 
 
 class IsaacJsonError(ValueError):
@@ -92,6 +95,25 @@ def dispense_request(request_id, order_id):
 
 def reset_request(epoch):
     return dumps({'v': VERSION, 'epoch': int(epoch)})
+
+
+def pick_notice(sec, nanosec, epoch, order_id, source='POUCH_PICKED'):
+    """팔이 낸 POUCH_PICKED 의 stamp·epoch·order_id 를 그대로. order_id 가 비면 보내지 않는다."""
+    if not order_id:
+        raise IsaacJsonError('order_id 가 비어 있다')
+    if source not in PICK_SOURCES:
+        raise IsaacJsonError(f'source {source!r} 는 {PICK_SOURCES} 가 아니다')
+    return dumps({'v': VERSION, 'stamp': _stamp_fields(sec, nanosec), 'epoch': int(epoch), 'order_id': order_id,
+                  'source': source})
+
+
+def parse_pick_notice(text):
+    data = _object(text, PICK_NOTICE_FIELDS)
+    source = _string(data, 'source')
+    if source not in PICK_SOURCES:
+        raise IsaacJsonError(f'source {source!r} 는 {PICK_SOURCES} 가 아니다')
+    return {'stamp': _stamp(data), 'epoch': _uint32(data, 'epoch'),
+            'order_id': _string(data, 'order_id', non_empty=True), 'source': source}
 
 
 def parse_dispense_request(text):
