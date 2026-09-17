@@ -42,7 +42,18 @@ def _stub_module(name, **attrs):
 
 
 def _stub_types(module_name, names):
-    return _stub_module(module_name, **{n: _StubType(n, (), {'__init__': _stub_init}) for n in names})
+    """names 는 미리 만들고, 그 밖의 타입 이름도 import 할 때 만든다(다른 PR 이 import 를 늘려도 돈다)."""
+    module = _stub_module(module_name, **{n: _StubType(n, (), {'__init__': _stub_init}) for n in names})
+
+    def make(name):
+        if name.startswith('__'):
+            raise AttributeError(name)
+        stub = _StubType(name, (), {'__init__': _stub_init})
+        setattr(module, name, stub)
+        return stub
+
+    module.__getattr__ = make
+    return module
 
 
 def _fake_modules():
