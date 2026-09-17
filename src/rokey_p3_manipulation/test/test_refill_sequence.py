@@ -53,6 +53,12 @@ def test_missing_or_short_waypoint_is_rejected():
         seq.check_joints('x', ['a'] * 6)
 
 
+def test_lot_id_needs_an_item():
+    assert seq.lot_id_for('drug-amox', 3) == 'lot-drug-amox-03'
+    with pytest.raises(seq.RefillPlanError):
+        seq.lot_id_for('', 1)
+
+
 def test_interpolate_ends_exactly_on_goal_and_respects_step():
     points = seq.interpolate([0.0] * 6, [1.0, 0.0, 0.0, 0.0, 0.0, 0.0], 0.3)
     assert len(points) == math.ceil(1.0 / 0.3)
