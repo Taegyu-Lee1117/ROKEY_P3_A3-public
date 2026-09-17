@@ -34,11 +34,14 @@ Isaac Sim 없이 ROS 2 노드만으로 배송 한 바퀴를 돌린다.
 
 - Ubuntu 24.04 + ROS 2 Jazzy(`/opt/ros/jazzy`), `colcon`, `git`, Python 3. 또는 docker 이미지 `ros:jazzy-ros-base-noble`.
 - 저장소는 익명 HTTPS 로 받을 수 없다(2026-09-17 확인). 접근 권한이 있는 GitHub 계정으로 받는다.
-- docker 를 쓰면 호스트에서 저장소를 받고 그 폴더에서 컨테이너에 들어간다. 2단계의 `source` 부터는 컨테이너 안에서 한다.
-
 ```bash
 git clone https://github.com/jaebeom/ROKEY_P3_A3.git
 cd ROKEY_P3_A3
+```
+
+docker 를 쓰면 받은 폴더에서 컨테이너에 들어간다. 2단계부터는 컨테이너 안에서 한다. Ubuntu 24.04 + Jazzy 에서 바로 하면 이 명령은 건너뛴다.
+
+```bash
 docker run --rm -it --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
   -v "$PWD":/work -w /work ros:jazzy-ros-base-noble bash
 ```
