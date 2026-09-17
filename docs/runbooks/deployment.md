@@ -28,6 +28,13 @@ git diff --exit-code
 4. 운영 합격 조건은 frozen protocol을 따른다. 실패하면 로그를 보존하고 출발을 중단한다.
 5. 결과 run과 누락을 대조한 뒤 담당자가 슬롯을 반환한다.
 
+`event_logger` 는 `run_host` 를 자기가 도는 수집 마스터 이름(`master01` 또는 `master02`)으로 주고 띄운다.
+비우면 hostname 이 run ID 에 들어가서 [evidence run ID 규칙](../../schemas/README.md)(`...-master01-...` 또는 `...-master02-...`)에 안 맞는다.
+
+```bash
+ros2 run rokey_p3_orchestrator event_logger --ros-args -p use_sim_time:=true -p run_host:=master02
+```
+
 마스터 observer는 현장 코드를 수정하지 않는다.
 문제 발생 시 [진단 packet](../templates/diagnostic.md)을 클라우드에 보낸다.
 긴급 정지와 승인된 롤백은 가능하다. 새 실행 기록을 남긴다.

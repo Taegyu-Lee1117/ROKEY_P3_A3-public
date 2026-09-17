@@ -77,6 +77,9 @@ EVENT_RETURNED = 'RETURNED'
 EVENT_DOCKED = 'DOCKED'
 EVENT_RESET_DONE = 'RESET_DONE'
 
+# 조제기 이벤트(DISPENSER_PAUSED·DISPENSER_RESUMED·REFILL_REQUESTED)의 Event.robot_id.
+ROBOT_DISPENSER = 'dispenser'
+
 MODE_SINGLE = 'single'
 MODE_URGENT = 'urgent'
 MODE_BATCH_ROOM = 'batch_room'
@@ -87,6 +90,8 @@ KIND_STATION = 'station'
 
 SOURCE_BELT = 'BELT'
 SOURCE_DECK = 'DECK'
+
+REASON_PHARMACY_ONLY = 'pharmacy_only'
 
 
 @dataclass(frozen=True)
@@ -109,6 +114,9 @@ class TripConfig:
     pick_max_attempts: int = 2
     scan_max_attempts: int = 2
     trip_limit_s: float = 600.0
+    # 조제실 구간만 돈다(일정 P2, 1차 시연). 적재 뒤 정거장으로 가지 않고 도크로 복귀하고,
+    # 실은 주문은 HOLD_RETURN(reason pharmacy_only) 으로 닫는다. 봉투가 상판에 남은 채 복귀한 것이 사실이다.
+    pharmacy_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -151,6 +159,8 @@ class Emit:
     event: str
     request_id: str = ''
     order_id: str = ''
+    # 비우면 노드의 robot_id. 조제기 이벤트는 ROBOT_DISPENSER 다(Event.msg robot_id 주석).
+    robot_id: str = ''
 
 
 @dataclass(frozen=True)
@@ -445,13 +455,17 @@ class TripFsm:
             self._goto(DEPARTING)
             return [Emit(EVENT_LOAD_DONE, self._trip.request_id)]
         belt = self._belt()
+        if belt is not None and belt.get('occupied') and self._closed(belt.get('order_id')):
+            # 이 트립에서 이미 끝난 주문(픽 실패 ABORT 등)의 봉투가 벨트에 남았다. 치울 주체가 없어서
+            # 기다려도 안 풀린다. 성공한 픽 직후에는 그 주문이 LOADED 라 여기에 걸리지 않는다.
+            return self._belt_blocked()
         if belt is None or belt.get('occupied') or self._waiting_retry():
             return None
         out = []
         order = self._trip.orders[order_id]
         if self.inventory is not None and order_id not in self._taken:
             take = self.inventory.take(order.item_id)
-            out += [Emit(name, self._trip.request_id, order_id) for name in take.events]
+            out += [Emit(name, self._trip.request_id, order_id, ROBOT_DISPENSER) for name in take.events]
             if not take.ok:
                 out += self._close_order(order_id, ABORT, take.reason)
                 self._goto(DOCKED_LOAD)
@@ -491,6 +505,14 @@ class TripFsm:
                                       'target_slot': order.slot})]
 
     def _enter_departing(self):
+        if self.config.pharmacy_only:
+            # 정상 적재와 벨트 막힘 둘 다 LOAD_DONE 을 낸 뒤 여기로 온다. 닫는 것을 at_home 을
+            # 기다리기 전에 해야 ORDER_DONE 이 팔의 ARM_HOME 보다 앞에 온다.
+            out = []
+            for order_id in self._loaded():
+                out += self._close_order(order_id, HOLD_RETURN, REASON_PHARMACY_ONLY)
+            self._goto(RETURNING)
+            return out
         stop = self._current_stop()
         if stop is None:
             self._goto(RETURNING)
@@ -704,14 +726,23 @@ class TripFsm:
         self._belt_deadline = None
         out = self._close_order(self._current_order, ABORT, 'belt_timeout')
         if belt and belt.get('occupied'):
-            # 벨트가 막혔다. 남은 미배출 주문을 더 기다리지 않는다.
-            for order_id in self._undispensed():
-                out += self._close_order(order_id, ABORT, 'belt_blocked')
-            out.append(Emit(EVENT_LOAD_DONE, self._trip.request_id))
-            self._goto(DEPARTING)
-            return out
+            return out + self._belt_blocked()
         self._goto(DOCKED_LOAD)
         return out
+
+    def _belt_blocked(self):
+        """벨트가 막혔다. 남은 미배출 주문을 더 기다리지 않고 실은 것만 싣고 떠난다."""
+        out = []
+        for order_id in self._undispensed():
+            out += self._close_order(order_id, ABORT, 'belt_blocked')
+        out.append(Emit(EVENT_LOAD_DONE, self._trip.request_id))
+        self._goto(DEPARTING)
+        return out
+
+    def _closed(self, order_id):
+        """이 트립의 주문이고 이미 종료 상태인가. 모르는 ID 는 False 다."""
+        order = self._trip.orders.get(order_id)
+        return order is not None and order.state in _TERMINAL
 
     def _close_order(self, order_id, state, reason=''):
         """주문을 닫고 ORDER_DONE 을 낸다. DELIVERED 도 오케스트레이터에게는 끝이다."""
@@ -724,8 +755,13 @@ class TripFsm:
     def _close_all(self, state, reason):
         out = []
         for order_id in self._trip.sequence:
-            if self._trip.orders[order_id].state not in _TERMINAL:
-                out += self._close_order(order_id, state, reason)
+            current = self._trip.orders[order_id].state
+            if current in _TERMINAL:
+                continue
+            # HOLD_RETURN 은 봉투가 상판 칸에 있는 주문만이다(ADR 주문 상태 절). 아직 안 실은
+            # 주문(ACCEPTED·DISPENSED)은 같은 이유로 ABORT 다. TIMEOUT 은 그대로 둔다.
+            closing = ABORT if state == HOLD_RETURN and current != ORDER_LOADED else state
+            out += self._close_order(order_id, closing, reason)
         return out
 
     def _finish(self):

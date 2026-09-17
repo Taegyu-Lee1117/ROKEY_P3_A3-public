@@ -9,6 +9,10 @@ stub_sim 이 /clock 을 만든다. 그래서 stub_sim 만 use_sim_time 을 쓰�
 브릿지가 /clock 을 내면 publish_clock:=false. stub_sim 도 /clock 을 내지 않고 sim time 을 따른다.
 
     ros2 launch rokey_p3_bringup stub_loop.launch.py publish_clock:=false
+
+마스터에서 띄우면 run_host 로 run ID 의 호스트 칸을 정한다(evidence run ID 는 master01|master02).
+
+    ros2 launch rokey_p3_bringup stub_loop.launch.py run_host:=master02
 """
 
 from launch import LaunchDescription
@@ -36,6 +40,12 @@ def generate_launch_description():
     arguments.append(DeclareLaunchArgument(
         'publish_clock', default_value='true',
         description='브릿지가 /clock 을 낼 때 false. stub_sim 이 /clock 을 내지 않고 sim time 을 따른다'))
+    arguments.append(DeclareLaunchArgument(
+        'run_host', default_value='',
+        description='run ID 의 호스트 칸(master01, master02). 비우면 event_logger 가 hostname 을 쓴다'))
+    arguments.append(DeclareLaunchArgument(
+        'emulate_m0609', default_value='true',
+        description='stub_sim 이 /m0609/joint_states·gripper/holding 을 낸다. 브릿지가 낼 때 false'))
 
     sim_time = [{'use_sim_time': True}]
     stub = {name: IfCondition(LaunchConfiguration(name)) for name in STUBS}
@@ -50,12 +60,14 @@ def generate_launch_description():
                  LaunchConfiguration('max_requests'), value_type=int)}]),
         Node(package='rokey_p3_orchestrator', executable='event_logger',
              name='event_logger', output='screen',
-             parameters=sim_time + [{'log_dir': LaunchConfiguration('log_dir')}]),
+             parameters=sim_time + [{'log_dir': LaunchConfiguration('log_dir'),
+                                     'run_host': ParameterValue(LaunchConfiguration('run_host'), value_type=str)}]),
         # stub_sim 은 /clock 을 내면 sim time 을 쓸 수 없고, 안 내면 다른 노드처럼 sim time 을 따른다.
         Node(package='rokey_p3_bringup', executable='stub_sim', name='stub_sim',
              parameters=[{
                  'publish_clock': ParameterValue(publish_clock, value_type=bool),
                  'use_sim_time': ParameterValue(NotSubstitution(publish_clock), value_type=bool),
+                 'emulate_m0609': ParameterValue(LaunchConfiguration('emulate_m0609'), value_type=bool),
              }], output='screen', condition=stub['use_stub_sim']),
         Node(package='rokey_p3_bringup', executable='stub_fleet', name='stub_fleet',
              parameters=sim_time, output='screen', condition=stub['use_stub_fleet']),

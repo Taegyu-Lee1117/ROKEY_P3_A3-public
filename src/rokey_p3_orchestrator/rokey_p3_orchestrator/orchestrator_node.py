@@ -1,7 +1,8 @@
 """Deliver 서버와 트립 FSM 배선. 계약 1절·2.5절·5절·6절, ADR 0001.
 
 이 파일에는 판단이 없다. 입력을 FSM 에 넣고 FSM 이 돌려준 명령을 ROS 로 옮긴다.
-상태·전이·guard·이벤트 순서는 trip_fsm.py 에, 재고 규칙은 dispenser_inventory.py 에 있다.
+상태·전이·guard·이벤트 순서는 trip_fsm.py 에, 재고 규칙은 dispenser_inventory.py 에,
+보충(Refill) 판단은 refill_planner.py 에 있다. 보충은 트립 FSM 밖에서 트립과 병렬로 돈다.
 
 - 인터락 사전 확인은 FSM 의 guard 다. 실행하는 쪽(fleet, arm)도 같은 조건을 본다(계약 5절, 이중).
 - epoch 는 이 노드만 발급한다(계약 4절). 이전 epoch 의 액션 결과는 버린다.
@@ -24,12 +25,12 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from std_msgs.msg import Bool
 
-from rokey_p3_interfaces.action import Deliver, GoToZone, PickPouch, ScanTag
+from rokey_p3_interfaces.action import Deliver, GoToZone, PickPouch, Refill, ScanTag
 from rokey_p3_interfaces.msg import (BeltState, DeliveryRequest, DispenserSlot, DispenserStatus,
                                      Event, OrderStatus, TagRead)
 from rokey_p3_interfaces.srv import Dispense, Reset
 from rokey_p3_navigation.zones import is_zone_id
-from rokey_p3_orchestrator import order_pool, trip_fsm
+from rokey_p3_orchestrator import order_pool, refill_planner, trip_fsm
 from rokey_p3_orchestrator.dispenser_inventory import load_inventory
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
 
@@ -126,6 +127,8 @@ class OrchestratorNode(Node):
         self.declare_parameter('dock_zone', 'dock_1')
         self.declare_parameter('arriving_distance_m', 3.0)
         self.declare_parameter('trip_limit_s', 600.0)
+        # true 면 조제실 구간만 돈다. 적재 뒤 도크로 복귀하고 실은 주문은 HOLD_RETURN 이다.
+        self.declare_parameter('pharmacy_only', False)
         self._robot_id = str(self.get_parameter('robot_id').value or DEFAULT_ROBOT_ID)
 
         self._pool_path = self.get_parameter('order_pool_file').value or share_config('order_pool.yaml')
@@ -152,9 +155,21 @@ class OrchestratorNode(Node):
                 load_zone=str(self.get_parameter('load_zone').value),
                 dock_zone=str(self.get_parameter('dock_zone').value),
                 arriving_distance_m=float(self.get_parameter('arriving_distance_m').value),
-                trip_limit_s=float(self.get_parameter('trip_limit_s').value)),
+                trip_limit_s=float(self.get_parameter('trip_limit_s').value),
+                pharmacy_only=bool(self.get_parameter('pharmacy_only').value)),
             inventory=load_inventory(read_yaml(self._dispenser_path)),
             patient_beds={order.patient_id: order.bed for order in self._pool.values()})
+
+        # 보충 클라이언트. 트립 FSM 밖에서 트립과 병렬로 돈다(refill_planner.py).
+        self.declare_parameter('refill_retry_delay_s', 5.0)
+        self.declare_parameter('refill_max_attempts', 3)
+        # 장착한 캐니스터의 로트·유통기한·수량은 재고 파일의 선반에서 꺼낸다(A 안, 계약 2.1절 끝).
+        # 리셋은 _fsm.inventory 를 파일에서 다시 읽으므로 선반도 함께 돌아간다.
+        self._refill = refill_planner.RefillPlanner(
+            self._fsm.inventory, source=refill_planner.ShelfSource(lambda: self._fsm.inventory),
+            retry_delay_s=float(self.get_parameter('refill_retry_delay_s').value),
+            max_attempts=int(self.get_parameter('refill_max_attempts').value),
+            epoch=self._epoch)
 
         group = ReentrantCallbackGroup()
         namespace = f'/{self._robot_id}'
@@ -170,6 +185,7 @@ class OrchestratorNode(Node):
                                               callback_group=group),
             trip_fsm.PICK_POUCH: ActionClient(self, PickPouch, f'{namespace}/pick_pouch',
                                               callback_group=group),
+            refill_planner.REFILL: ActionClient(self, Refill, '/m0609/refill', callback_group=group),
             trip_fsm.SCAN_TAG: ActionClient(self, ScanTag, f'{namespace}/scan_tag',
                                             callback_group=group),
         }
@@ -193,7 +209,8 @@ class OrchestratorNode(Node):
 
         self.create_timer(0.1, self._tick, callback_group=group)
         self.create_timer(1.0, self._publish_dispenser, callback_group=group)
-        self.get_logger().info(f'orchestrator up. 주문 풀 {len(self._pool)}건, epoch={self._epoch}')
+        self.get_logger().info(f'orchestrator up. 주문 풀 {len(self._pool)}건, epoch={self._epoch}, '
+                               f'pharmacy_only={self._fsm.config.pharmacy_only}')
 
     # 입력 ---------------------------------------------------------------
 
@@ -229,6 +246,7 @@ class OrchestratorNode(Node):
                 self._push(name)
             now = self.get_clock().now().nanoseconds * 1e-9
             self._run(self._fsm.tick(now, time.monotonic()))
+            self._run(self._refill.tick(now))
 
     # Deliver 서버 ---------------------------------------------------------
 
@@ -295,8 +313,10 @@ class OrchestratorNode(Node):
         with self._lock:
             self._epoch = max(int(request.epoch), self._epoch + 1)
             self._accept_after = time.monotonic() + RESET_SETTLE_S
-            commands = self._fsm.reset(self._epoch)
-            self._fsm.inventory = load_inventory(read_yaml(self._dispenser_path))
+            inventory = load_inventory(read_yaml(self._dispenser_path))
+            # 활성 Refill cancel 이 FSM 의 /sim/reset 호출보다 앞에 나간다(계약 6절 1-2).
+            commands = self._refill.reset(self._epoch, inventory) + self._fsm.reset(self._epoch)
+            self._fsm.inventory = inventory
             self._used_requests.clear()
             self._used_orders.clear()
             self._run(commands)
@@ -320,6 +340,9 @@ class OrchestratorNode(Node):
                 self._publish_order(command)
             elif isinstance(command, trip_fsm.Finish):
                 self._finish(command)
+            elif isinstance(command, refill_planner.Note):
+                log = self.get_logger()
+                (log.info if command.level == 'info' else log.warning)(command.text)
 
     def _emit(self, command):
         msg = Event()
@@ -327,7 +350,7 @@ class OrchestratorNode(Node):
         msg.name = command.event
         msg.request_id = command.request_id
         msg.order_id = command.order_id
-        msg.robot_id = self._robot_id
+        msg.robot_id = command.robot_id or self._robot_id
         msg.epoch = self._epoch
         self._event_pub.publish(msg)
         if command.event == trip_fsm.EVENT_RESET_DONE:
@@ -369,6 +392,8 @@ class OrchestratorNode(Node):
             return PickPouch.Goal(order_id=command.goal['order_id'],
                                   source=PICK_SOURCES[command.goal['source']],
                                   target_slot=command.goal['target_slot'])
+        if command.action == refill_planner.REFILL:
+            return Refill.Goal(item_id=command.goal['item_id'], slot=command.goal['slot'])
         return ScanTag.Goal(kind=TAG_KINDS[command.goal['kind']], zone_id=command.goal['zone_id'])
 
     def _cancel(self, command):
@@ -453,6 +478,8 @@ class OrchestratorNode(Node):
         if action == trip_fsm.PICK_POUCH:
             outcome = result.outcome or (trip_fsm.OK if result.success else trip_fsm.TIMED_OUT)
             return outcome, {}
+        if action == refill_planner.REFILL:
+            return (trip_fsm.OK if result.success else refill_planner.FAILED), {'lot_id': result.lot_id}
         status = trip_fsm.OK if result.status == TagRead.STATUS_OK else trip_fsm.UNREADABLE
         return status, {'tag_id': result.tag_id}
 
@@ -469,6 +496,11 @@ class OrchestratorNode(Node):
             if epoch != self._epoch:
                 # 계약 4절: 이전 epoch 의 결과는 버린다.
                 self.get_logger().info(f'{name} 결과를 버린다. epoch {epoch} != {self._epoch}')
+                return
+            if name == refill_planner.REFILL:
+                # 보충 결과는 트립 FSM 이 아니라 보충 클라이언트로 간다.
+                now = self.get_clock().now().nanoseconds * 1e-9
+                self._run(self._refill.result(outcome, now, detail, epoch))
                 return
             self._run(self._fsm.result(name, outcome, detail))
 

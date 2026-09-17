@@ -10,7 +10,7 @@
 
 | 실행 | 무엇 | 계약 |
 | --- | --- | --- |
-| `ros2 run rokey_p3_orchestrator orchestrator` | `Deliver` 서버. 트립 FSM 배선, 인터락 사전 확인, 리셋 barrier | 1절, 5절, 6절 |
+| `ros2 run rokey_p3_orchestrator orchestrator` | `Deliver` 서버. 트립 FSM 배선, 인터락 사전 확인, 리셋 barrier, `Refill` 클라이언트 | 1절, 2.3절, 5절, 6절 |
 | `ros2 run rokey_p3_orchestrator order_generator` | 주문 풀을 읽어 `Deliver` goal 을 한 건씩 낸다 | 1절, 2.5절 |
 | `ros2 run rokey_p3_orchestrator event_logger` | `/events`, `/orders/status`, `/evaluator/cabinet` 을 run 별 JSONL 로 | 1절, 8절 |
 
@@ -22,7 +22,8 @@
 | `order_pool.py` | 주문 풀 검사, 요청 큐(긴급 우선), `request_id` 형식, QR 접두 |
 | `run_log.py` | run 기록 한 줄 JSON, 주문별 종료 상태 판정 |
 | `trip_fsm.py` | 트립 상태·전이·guard·이벤트. ADR 0001 의 표 |
-| `dispenser_inventory.py` | 슬롯 2개, FEFO, 임계값, 정지·재개 |
+| `dispenser_inventory.py` | 슬롯 2개, FEFO, 임계값, 정지·재개, 보충 요청 목록, 보충 선반 |
+| `refill_planner.py` | 보충 goal 을 언제·어느 슬롯으로 보내고 결과를 재고에 넣을지. 재시도·시한·리셋 |
 
 `ros_qos.py` 는 계약 2절의 QoS 약어(S·R·H·L)를 함수로 옮긴 것이고 `rclpy` 를 import 한다.
 
@@ -48,6 +49,27 @@
 - 원본 로그는 저장소 밖에 쓴다. 기본 위치는 `$ROS_HOME/rokey_p3/runs` 이고 `log_dir` 로 바꾼다.
   [evidence](../../evidence/README.md) 의 증거 기록은 사람이 이 파일들을 보고 따로 만든다.
 - `/evaluator/cabinet` 은 이 노드만 구독한다. 운영 노드(orchestrator·arm·fleet)는 구독하지 않는다(계약 2.1절).
+- 종료: SIGINT·SIGTERM·SIGHUP(tmux 창 닫기) 어느 것으로 끝나도 run 을 한 번 닫아 `orders.jsonl`·`meta.json` 을 남긴다. SIGKILL 은 못 막는다.
+  `ros2 launch` 는 SIGTERM 을 받으면 자식에게 신호를 보내지 않고 끝나므로 SIGINT 로 내린다(docker 는 `STOPSIGNAL SIGINT` 또는 `docker kill -s INT`).
+
+## 보충 클라이언트 (orchestrator 노드 안)
+
+조제기 보충을 M0609 에 시킨다. 판단은 `refill_planner.py`, 배선은 `orchestrator_node.py` 다.
+트립 FSM 밖에 있어서 **트립 중에도 보충한다.**
+
+- 재고의 보충 요청(`REFILL_REQUESTED` 를 낸 약품, 파일에서 0/0 으로 시작한 약품)을 요청 순서대로 `/m0609/refill` 에 보낸다.
+  이벤트가 아니라 재고 상태를 읽으므로 실패 뒤에도 요청이 남아 있다. goal 은 한 번에 하나다.
+- 슬롯: 그 약품의 빈 슬롯 중 A 먼저. 비지 않은 슬롯에는 보내지 않는다(보충은 추가이지 교체가 아니다).
+  빈 슬롯이 없으면 기다린다. 둘 다 비었으면 A 만 채우고 B 는 다음 요청 때 채운다.
+- 성공하면 장착한 캐니스터를 재고에 넣는다. 멈춰 있던 약품이면 `DISPENSER_RESUMED` 를 낸다.
+  `REFILL_DONE` 은 m0609/arm 이 낸다(계약 2.6절).
+- 실패(거부·서버 없음·`success=false`·90 s sim 시한 초과)는 재고를 건드리지 않는다. `refill_retry_delay_s`(5.0) 뒤 다시,
+  `refill_max_attempts`(3) 번째 실패면 경고를 남기고 리셋 전까지 그 약품을 보충하지 않는다.
+- 리셋은 활성 `Refill` 을 `/sim/reset` 호출보다 먼저 cancel 하고, 새 재고로 처음부터 본다. 이전 epoch 결과는 버린다.
+- 캐니스터의 로트·유통기한·수량 출처는 orchestrator 데이터다(계약 2.1절 끝). `config/dispenser.yaml` 최상위 `shelf:` 에
+  약품별 캐니스터를 꺼내는 순서대로 적는다. 보낼 때 맨 앞을 보고(peek), 성공했을 때만 뺀다(pop). 선반이 비면 보내지 않고 경고를 한 번 남긴다.
+  리셋하면 파일을 다시 읽어 선반도 돌아간다. arm 결과의 `lot_id` 는 기록용이다. 성공 로그에만 남기고, 달라도 재고는 선반 값이다.
+- 작전 결정: Astra 1호 답 전에 A 안(선반 데이터)을 먼저 넣었다. B 안(`Refill.action` 필드)으로 결정되면 이 출처 커밋을 되돌린다.
 
 ## orchestrator
 
@@ -61,10 +83,36 @@
   `destination_id` 가 구역 ID, 모든 `order_id` 가 풀에 있고 미사용, 진행 중 트립 없음.
   거부는 goal 거부로 끝나고 이벤트도 지표 분모도 남기지 않는다.
 - **`epoch` 는 이 노드만 발급한다**(계약 4절). 이전 epoch 의 액션 결과는 버린다.
+- 포기해서 남은 주문을 닫을 때 `HOLD_RETURN` 은 상판에 실은(`LOADED`) 주문만이다. 아직 안 실은 주문은 같은 reason 으로 `ABORT` 다.
+  이 트립에서 이미 끝난 주문의 봉투가 벨트에 남아 있으면 벨트 막힘으로 보고 남은 미배출 주문을 `ABORT`(`belt_blocked`)로 닫는다.
+- 조제기 이벤트(`DISPENSER_PAUSED`, `DISPENSER_RESUMED`, `REFILL_REQUESTED`)의 `robot_id` 는 `dispenser` 다.
 - 리셋 barrier 는 `ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset` 로 들어간다.
   활성 goal cancel → `/sim/reset(epoch+1)` → 재고·요청 표시 초기화 → `RESET_DONE` → 3 s wall.
 - **`SUCCESS` 를 내지 않는다.** 주장은 `DELIVERED` 까지이고 판정은 `event_logger` 가 한다(계약 8절).
 - 재고는 `config/dispenser.yaml` 이다. 리셋하면 이 파일의 값으로 되돌린다.
+
+| 파라미터 | 기본값 | 뜻 |
+| --- | --- | --- |
+| `robot_id` | `amr_1` | 액션·상태 토픽의 네임스페이스 |
+| `order_pool_file` | 빈 값 | 비우면 share 의 `config/order_pool.yaml` |
+| `dispenser_file` | 빈 값 | 비우면 share 의 `config/dispenser.yaml` |
+| `load_zone` | `load` | 적재 위치 zone |
+| `dock_zone` | `dock_1` | 복귀할 도크 zone |
+| `arriving_distance_m` | `3.0` | 긴급 `ARRIVING` 을 내는 남은 거리 |
+| `trip_limit_s` | `600.0` | 트립 제한 시간(sim). 넘으면 남은 주문 `TIMEOUT` |
+| `pharmacy_only` | `false` | true 면 조제실 구간만 돈다. 아래 절 |
+
+### 조제실 구간만 (`pharmacy_only`)
+
+일정 P2 의 1차 시연 범위(요청 → 배출 → 픽 → 적재 → 충전 도크 복귀 → 리셋)를 같은 FSM 으로 돈다.
+
+- 적재가 끝나 `LOAD_DONE` 을 낸 뒤 정거장으로 가지 않는다. 실은 주문을 `HOLD_RETURN`(reason `pharmacy_only`)으로 닫고
+  `dock_zone` 으로 복귀한다. 벨트 막힘으로 적재를 끝낸 경우도 같은 분기다.
+- 한 바퀴의 이벤트: `REQUEST_ACCEPTED → AMR_DOCKED_LOAD → DISPENSED → POUCH_AT_END → PICK_ATTEMPT → POUCH_PICKED
+  → POUCH_LOADED → LOAD_DONE → ORDER_DONE → ARM_HOME → RETURNED → DOCKED`.
+- `Deliver` 결과는 `success=false` 다. **1차 시연은 `HOLD_RETURN` 이 정상 종료다.** 봉투가 상판에 남은 채 복귀한 것이 사실이다.
+- `HOLD_RETURN` 을 쓰는 이유: ADR 0001 주문 상태 절의 정의 "봉투가 상판 칸에 남아 있는 경우"와 물리가 같다.
+  종료 상태를 새로 만들면 시나리오 5절·`run_log`·evidence 스키마가 다 바뀐다.
 
 ## 테스트
 
@@ -74,4 +122,5 @@ colcon test --packages-select rokey_p3_orchestrator
 
 `test_trip_fsm.py` 는 ADR 0001 이 요구하는 "입력 순서 → 명령 순서" 표다.
 `test_lap_order.py` 는 스텁의 규칙을 옮긴 가짜로 계약 2.6절의 스물한 줄을 ROS 없이 확인한다.
+`pharmacy_only` 한 바퀴의 열두 줄도 같은 가짜로 본다.
 진짜 L2 는 [rokey_p3_bringup](../rokey_p3_bringup/README.md) 에 있다.

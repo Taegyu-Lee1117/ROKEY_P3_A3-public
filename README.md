@@ -24,23 +24,79 @@ Isaac Sim 기반 병원 약제 물류 시뮬레이션. 마스터 PC 2대 + 개�
 6. [개발 프로세스](docs/process/development-process.md) — 이슈 → PR → 배포 → 측정
 7. [용어](docs/README.md#용어) — 모르는 말이 나오면
 
-## 빠른 시작
+## 실행 절차 — Isaac 없이 스텁 한 바퀴
 
-Ubuntu 24.04 + ROS 2 Jazzy. 저장소 자체가 colcon 워크스페이스다.
+Isaac Sim 없이 ROS 2 노드만으로 배송 한 바퀴를 돌린다.
+시뮬레이터·주행·팔·인식 자리는 스텁 서버가 같은 토픽·서비스·액션 이름으로 대신한다([`rokey_p3_bringup`](src/rokey_p3_bringup/README.md)).
+명령마다 누가 어디서 돌려 확인했는지는 이 절 끝의 [확인 출처](#확인-출처)에 있다.
 
+### 1. 전제
+
+- Ubuntu 24.04 + ROS 2 Jazzy(`/opt/ros/jazzy`), `colcon`, `git`, Python 3. 또는 docker 이미지 `ros:jazzy-ros-base-noble`.
+- 저장소는 익명 HTTPS 로 받을 수 없다(2026-09-17 확인). 접근 권한이 있는 GitHub 계정으로 받는다.
 ```bash
 git clone https://github.com/jaebeom/ROKEY_P3_A3.git
 cd ROKEY_P3_A3
-source /opt/ros/jazzy/setup.bash
-colcon build --symlink-install
-source install/setup.bash
 ```
 
-여러 PC 로 통신하려면 [ROS 2 유선 폐쇄망 구성](docs/setup/ros2-wired-network.md)을 먼저 마친다.
-**저장소 상위 폴더에서 빌드하면 설치본이 두 벌 생긴다** — [워크스페이스 배치](docs/process/workspace-layout.md).
-Isaac Sim 은 ROS 를 source 하지 않은 별도 터미널에서 띄운다 — [`sim/README.md`](sim/README.md).
+docker 를 쓰면 받은 폴더에서 컨테이너에 들어간다. 2단계부터는 컨테이너 안에서 한다. Ubuntu 24.04 + Jazzy 에서 바로 하면 이 명령은 건너뛴다.
 
-PR 을 올리기 전에 저장소 검사를 돌린다. GPU·ROS 없이 Python 만 있으면 된다.
+```bash
+docker run --rm -it --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$PWD":/work -w /work ros:jazzy-ros-base-noble bash
+```
+
+### 2. 빌드
+
+CI(`.github/workflows/ci.yml`)와 같은 명령이다. 저장소 폴더 자체가 colcon 워크스페이스다.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install --event-handlers console_direct+
+```
+
+끝에 `Summary: 7 packages finished` 가 나오면 된다.
+**저장소 상위 폴더에서 빌드하면 설치본이 두 벌 생긴다** — [워크스페이스 배치](docs/process/workspace-layout.md).
+
+### 3. 테스트
+
+```bash
+source install/setup.bash
+colcon test --event-handlers console_direct+
+colcon test-result --verbose
+```
+
+끝에 `0 errors, 0 failures` 가 나오면 된다. 테스트 수는 커밋마다 다르다.
+L2 스텁 한 바퀴 테스트(`src/rokey_p3_bringup/test/test_stub_loop.py`)도 여기서 돈다.
+
+### 4. 스텁 한 바퀴
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+ros2 launch rokey_p3_bringup stub_loop.launch.py
+```
+
+성공이면 아래 순서로 보인다.
+
+1. `order_generator` 로그에 `Deliver 결과 success=True [ord-0002=DELIVERED]` 가 찍힌다. 기본 주문 풀의 첫 요청이 `ord-0002`(긴급)다.
+2. 요청은 한 건만 보낸다(`max_requests` 기본 1). launch 는 스스로 끝나지 않는다. **Ctrl+C 로 멈춘다.**
+3. run 기록은 `$HOME/.ros/rokey_p3/runs/<run-id>/` 에 생긴다. `ROS_HOME` 을 정했으면 그 아래, `log_dir:=<경로>` 를 주면 그 경로다.
+   도는 동안에는 `events.jsonl`, `order_status.jsonl`, `cabinet.jsonl` 이 있다. 멈춘 뒤에 `orders.jsonl`, `meta.json` 이 더 생긴다.
+4. 멈춘 뒤 판정을 본다.
+
+```bash
+cat "$HOME"/.ros/rokey_p3/runs/*/orders.jsonl
+```
+
+`"state": "SUCCESS"` 와 `"cabinet_id": "bed_a2/cabinet"` 이 보이면 성공이다.
+이 `SUCCESS` 는 오케스트레이터의 주장(`DELIVERED`)이 아니다. 스텁 시뮬레이터의 보관함 관측으로 `event_logger` 가 쓴 것이다([계약 8절](docs/architecture/delivery-contract-v1.md#8-검증)).
+`events.jsonl` 의 이벤트는 [계약 2.6절](docs/architecture/delivery-contract-v1.md#26-이벤트-누가-무엇을-내는가)의 한 바퀴에 긴급 요청의 `ARRIVING` 이 더해진 22개다.
+run 을 여러 번 돌렸으면 `runs/` 아래 가장 최근 디렉토리를 본다.
+
+### 5. 저장소 검사
+
+PR 을 올리기 전에 저장소 루트에서 돌린다([AGENTS.md](AGENTS.md)). GPU·ROS 없이 Python 만 있으면 된다.
 
 ```bash
 python3 tools/check_repository.py
@@ -48,6 +104,24 @@ python3 tools/evidence.py validate --base origin/main
 python3 -m unittest discover -s tests
 ruff check .          # pipx install ruff==0.15.8
 ```
+
+### 6. 아직 없는 것
+
+- **Isaac Sim 실행 절차: 아직 없음.** standalone 실행 파일이 저장소에 없다. Isaac Sim 은 ROS 를 source 하지 않은 별도 터미널에서 띄운다 — [`sim/README.md`](sim/README.md).
+- **여러 PC 에 노드를 나눠 띄우는 절차: 아직 없음.** 통신 준비는 [ROS 2 유선 폐쇄망 구성](docs/setup/ros2-wired-network.md), 호스트 배치 초안은 [계약 1절](docs/architecture/delivery-contract-v1.md#1-노드와-배치).
+
+### 확인 출처
+
+실제 Isaac Sim 이나 여러 PC 로 돌린 기록은 아직 없다. 아래는 모두 한 PC 안에서 스텁으로 확인한 것이다.
+
+| 단계 | 누가·어디서·무엇으로 확인했나 |
+| --- | --- |
+| 1 `git clone` | 기록 세션 미실행. 익명 HTTPS 접근이 인증을 요구하는 것만 `git ls-remote` 로 확인(2026-09-17) |
+| 1 `docker run` | 기록 세션, `dev01`, 2026-09-17. 위 옵션 그대로(대화형 `-it` 만 빼고)로 컨테이너를 띄워 2-4단계 코드 블록을 이 README 에서 추출해 돌렸다. 이미지 `ros:jazzy-ros-base-noble` 은 Ubuntu 24.04.4, `ROS_DISTRO=jazzy` |
+| 2 빌드 | 기록 세션, 위 컨테이너, `main` `5d16d38` 을 새로 풀어 빌드: `Summary: 7 packages finished`, exit 0. 정비 세션도 같은 이미지에서 `546c142` 로 같은 결과(브랜치 `feat/bringup-stub-sim-publish-clock` PR 본문). GitHub CI 결과는 기록 세션이 볼 수 없었다 |
+| 3 테스트 | 기록 세션, 같은 컨테이너, `5d16d38`: `Summary: 175 tests, 0 errors, 0 failures, 0 skipped`. 정비 세션 `546c142` 도 175 |
+| 4 스텁 한 바퀴 | 기록 세션, 같은 컨테이너, `5d16d38`. Ctrl+C 대신 `timeout -s INT 40` 으로 40 s 뒤 SIGINT 를 보냈다. `Deliver 결과 success=True [ord-0002=DELIVERED]`, 멈춘 뒤 `orders.jsonl` 에 `"state": "SUCCESS"`·`"cabinet_id": "bed_a2/cabinet"`, `meta.json` 도 생김. 따로 한 실행에서 이벤트 22개, 기동 뒤 12 s 에 `Deliver 결과`, 그 시점 run 디렉토리에는 `cabinet.jsonl`·`events.jsonl`·`order_status.jsonl` 만 있음을 확인. 사람이 Ctrl+C 를 누른 확인은 아니다 |
+| 5 저장소 검사 | 기록 세션, `dev01` 호스트(Python 3.14.4, ruff 0.15.8 은 가상환경에 설치): 네 명령 모두 통과. `pipx` 설치 명령은 기록 세션 미실행 |
 
 ## 저장소 구조
 
