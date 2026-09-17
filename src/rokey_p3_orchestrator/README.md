@@ -101,6 +101,7 @@
 | `arriving_distance_m` | `3.0` | 긴급 `ARRIVING` 을 내는 남은 거리 |
 | `trip_limit_s` | `600.0` | 트립 제한 시간(sim). 넘으면 남은 주문 `TIMEOUT` |
 | `pharmacy_only` | `false` | true 면 조제실 구간만 돈다. 아래 절 |
+| `server_wait_s` | `10.0` | 액션 서버·서비스가 안 보일 때 거부로 보기 전에 기다리는 시간(wall). 넘으면 거부 |
 
 ### 조제실 구간만 (`pharmacy_only`)
 

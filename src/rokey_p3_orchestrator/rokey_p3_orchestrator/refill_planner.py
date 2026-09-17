@@ -22,7 +22,7 @@ orchestrator 가 낸다), 4절(이전 epoch 의 결과는 버린다), 6절 1(리
 from dataclasses import dataclass
 
 from rokey_p3_orchestrator.dispenser_inventory import SLOT_NAMES
-from rokey_p3_orchestrator.trip_fsm import ACCEPTED, OK, Cancel, Emit, SendGoal
+from rokey_p3_orchestrator.trip_fsm import ACCEPTED, OK, ROBOT_DISPENSER, Cancel, Emit, SendGoal
 
 REFILL = 'refill'
 FAILED = 'failed'
@@ -140,7 +140,7 @@ class RefillPlanner:
         mismatch = ' (다르다. 재고는 선반 값)' if reported and reported != canister.lot_id else ''
         note = Note(f'Refill {item_id} 슬롯 {SLOT_NAMES[slot]}: {canister.lot_id} {canister.count}개 장착. '
                     f'arm lot_id={reported or "-"}{mismatch}', level='info')
-        return [note] + [Emit(name) for name in events]
+        return [note] + [Emit(name, robot_id=ROBOT_DISPENSER) for name in events]
 
     def reset(self, epoch, inventory):
         """리셋 barrier 1단계(계약 6절). 활성 goal 을 cancel 하고 새 재고로 처음부터 본다."""
