@@ -8,7 +8,9 @@
 - 받는 것: `/m0609/joint_states`, `/m0609/gripper/holding`, `/events`
 - 서버: `/m0609/refill` (`Refill`, 90 s sim)
 - 인터락은 없다. M0609 는 조제실 고정이라 베이스가 없다(계약 5절은 amr_1 팔 것).
-  활성 goal 이 없으면 관절 명령을 내지 않는다.
+  활성 goal 도 홈 복귀도 없으면 관절 명령을 내지 않는다.
+- isaac 리셋은 M0609 자세를 되돌리지 않는다(계약 6절 2 는 UR5 홈만). 그래서 amr_1 팔과 달리
+  취소된 뒤에도, `RESET_DONE` 뒤에도 스스로 홈으로 간다. 이미 홈이면 명령을 내지 않는다.
 
 v0 는 관절 공간 waypoint 티칭이다. 선반 1자리, 슬롯 a·b 의 접근·삽입 자세, 홈 자세를
 파라미터로 받는다. M0609 의 DH·USD 조인트 이름·관절 한계는 **마스터에서 확인**한다.
@@ -108,6 +110,8 @@ class M0609ArmNode(Node):
         self._homing = False
         self._homing_cancelled = False
         self._homing_thread = None
+        # goal 을 받은 뒤 홈 복귀를 끝내기 전까지 true. 리셋 뒤 다시 복귀할지 정한다.
+        self._left_home = False
         self._gripper_closed = False
         self._lot_sequence = 0
 
@@ -167,13 +171,21 @@ class M0609ArmNode(Node):
             self.on_reset(msg.epoch)
 
     def on_reset(self, epoch):
-        """리셋 barrier 4단계: 캐시를 버리고 at_home 을 다시 계산한다(계약 6절)."""
+        """리셋 barrier 4단계: 캐시를 버리고 at_home 을 다시 계산한다(계약 6절).
+
+        isaac 은 M0609 를 홈에 되돌리지 않는다. 1단계 cancel 뒤 시작한 복귀가 리셋 중에 끊겼을 수
+        있으니(sim time 되감기) 새 관절값으로 복귀를 다시 시작한다. 이미 홈이면 아무것도 안 낸다.
+        이 노드가 goal 로 홈을 떠난 적이 없으면(시작 직후 래치된 `RESET_DONE`) 움직이지 않는다.
+        """
         self.stop_homing()
         with self._lock:
             self._joints.clear()
             self._holding.clear()
             self._commanded = tuple(self._home)
+            left_home = self._left_home
         self.get_logger().info(f'RESET_DONE epoch={epoch}. 캐시를 버리고 at_home 을 다시 낸다.')
+        if left_home and not self.goal_active():
+            self.start_homing()
 
     # ---- 상태 ----------------------------------------------------------
 
@@ -320,10 +332,26 @@ class M0609ArmNode(Node):
 
     def _home_worker(self):
         try:
-            self.move_to(self._home, cancelled=self._homing_stopped)
+            joints = self._wait_for_joints(self._homing_stopped)
+            if joints is None:
+                return
+            if (seq.at_pose(joints, self._home, self._home_tolerance)
+                    or self.move_to(self._home, cancelled=self._homing_stopped)):
+                with self._lock:
+                    self._left_home = False
         finally:
             with self._lock:
                 self._homing = False
+
+    def _wait_for_joints(self, cancelled):
+        """리셋 직후엔 캐시가 비어 있다. joint_states 한 주기를 wall 1.0 s 까지 기다린다(계약 2.1절)."""
+        deadline = time.monotonic() + STALE_JOINTS_S
+        while rclpy.ok() and not cancelled():
+            joints = self.joint_positions()
+            if joints is not None or time.monotonic() > deadline:
+                return joints
+            time.sleep(0.01)
+        return None
 
     def _homing_stopped(self):
         with self._lock:
@@ -361,6 +389,8 @@ class M0609ArmNode(Node):
         """`Refill` 실행. 결과를 돌려준 뒤에 홈으로 돌아간다."""
         self.stop_homing()
         self.set_goal_active(True)
+        with self._lock:
+            self._left_home = True
         result = Refill.Result()
         try:
             status, detail, lot_id = self._run_refill(goal_handle)
@@ -378,8 +408,9 @@ class M0609ArmNode(Node):
             return result
         finally:
             self.set_goal_active(False)
-            if not goal_handle.is_cancel_requested:
-                self.start_homing()
+            # 취소여도 홈으로 간다. amr_1 팔은 리셋이 UR5 를 홈에 되돌리지만 M0609 는
+            # 계약 6절 2 의 isaac 리셋 범위에 없어서, 안 가면 홈 밖에서 at_home=false 로 남는다.
+            self.start_homing()
 
     def _publish_feedback(self, goal_handle, phase):
         feedback = Refill.Feedback()
@@ -400,6 +431,9 @@ class M0609ArmNode(Node):
             self._publish_feedback(goal_handle, step.phase)
             if not self.move_to(step.joints, cancelled):
                 return self._stopped(goal_handle, deadline, f'{step.phase}: 이동 실패')
+            # 여는 단계(insert)도 이송이다. 열기 전에 봐야 떨어뜨린 채 REFILL_DONE 을 내지 않는다.
+            if step.phase in seq.CARRYING_PHASES and self.dropped():
+                return STATUS_FAILED, f'{step.phase}: 이송 중 holding false (낙하)', ''
             if step.gripper == seq.GRIP_CLOSE:
                 self.set_gripper(True)
                 if not self.wait(self._grasp_settle, cancelled):
@@ -411,8 +445,6 @@ class M0609ArmNode(Node):
                 self.set_gripper(False)
                 if not self.wait(self._release_settle, cancelled):
                     return self._stopped(goal_handle, deadline, 'insert: settle 중단')
-            elif step.phase in seq.CARRYING_PHASES and self.dropped():
-                return STATUS_FAILED, f'{step.phase}: 이송 중 holding false (낙하)', ''
 
         self._lot_sequence += 1
         lot_id = seq.lot_id_for(goal.item_id, self._lot_sequence)
