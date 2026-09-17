@@ -7,6 +7,10 @@ Refill 을 success=true 로 끝내고 /events 에 REFILL_DONE 을 한 번 낸다
 리셋: goal 도중 cancel 한 뒤 복귀가 끊긴 채(홈 밖, 명령 없음) 리셋이 오는 경우를 만든다.
 m0609_reset_homes=false 면 스텁이 관절을 두므로 m0609_arm 이 RESET_DONE 을 보고 스스로 홈으로 가야
 at_home 이 true 가 된다. 스텁은 스스로 움직이지 않으니 홈에 닿았다면 노드가 옮긴 것이다.
+울타리: goal 도중 cancel 해 m0609_arm 의 홈 복귀 명령이 나가는 중에 RESET_BEGIN(e2) → /sim/reset(e2) →
+RESET_DONE(e2) 를 낸다(계약 6절 0). 울타리 구간에 /m0609/arm/joint_command·/m0609/gripper/command 가 0건이고,
+RESET_DONE 뒤 노드가 스스로 홈으로 가 at_home 이 true 가 된다. orchestrator 는 아직 RESET_BEGIN 을 안 내서
+테스트가 /events 에 직접 낸다.
 
 launch 대신 한 프로세스에서 노드를 띄운다. m0609_arm 은 생성자로 파라미터를 못 받아서
 --params-file 로 준다. waypoint 가 0 이 아니어야 되돌림을 실제로 쓴다(기본값 0 은 홈과 같다).
@@ -23,13 +27,14 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from sensor_msgs.msg import JointState
+from std_msgs.msg import Bool
 
 from rokey_p3_bringup.stubs.stub_sim import StubSim
 from rokey_p3_interfaces.action import Refill
 from rokey_p3_interfaces.msg import Event
 from rokey_p3_interfaces.srv import Reset
 from rokey_p3_manipulation.m0609_arm_node import M0609ArmNode
-from rokey_p3_orchestrator.ros_qos import latched_qos, sensor_qos
+from rokey_p3_orchestrator.ros_qos import latched_qos, reliable_qos, sensor_qos
 
 POOL = """version: 1
 orders:
@@ -49,6 +54,8 @@ PEAK_RAD = 0.65
 HOME_TOLERANCE_RAD = 0.05       # m0609_arm 의 home_tolerance_rad 기본값
 
 REFILL_TIMEOUT_S = 60.0
+# 울타리를 닫아 두는 시간(wall). 울타리가 없으면 cancel 뒤 홈 복귀 명령(20 Hz)이 이 동안 계속 나간다.
+FENCE_HOLD_S = 1.0
 
 
 class Probe(Node):
@@ -59,15 +66,25 @@ class Probe(Node):
         self.events = []
         self.peak = 0.0
         self.latest = None
+        self.commands = []      # (받은 wall, header.stamp sim 초 또는 None, 토픽)
         self.client = ActionClient(self, Refill, '/m0609/refill')
         self.reset_client = self.create_client(Reset, '/sim/reset')
         self.event_pub = self.create_publisher(Event, '/events', latched_qos(500))
         self.create_subscription(Event, '/events', self.events.append, latched_qos(500))
         self.create_subscription(JointState, '/m0609/joint_states', self._on_joints, sensor_qos())
+        self.create_subscription(JointState, '/m0609/arm/joint_command', self._on_joint_command, reliable_qos())
+        self.create_subscription(Bool, '/m0609/gripper/command', self._on_gripper_command, reliable_qos())
 
     def _on_joints(self, msg):
         self.latest = tuple(msg.position)
         self.peak = max([self.peak] + [abs(value) for value in msg.position])
+
+    def _on_joint_command(self, msg):
+        stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        self.commands.append((time.monotonic(), stamp, 'joint_command'))
+
+    def _on_gripper_command(self, msg):
+        self.commands.append((time.monotonic(), None, 'gripper/command'))
 
     def farthest(self):
         """지금 관절값 중 홈(0)에서 가장 먼 값. 아직 못 받았으면 0."""
@@ -82,9 +99,13 @@ class Probe(Node):
 
     def publish_reset_done(self, epoch):
         """계약 6절 3 의 orchestrator 몫: RESET_DONE(새 epoch)."""
+        self.publish_event(Event.RESET_DONE, epoch)
+
+    def publish_event(self, name, epoch):
+        """orchestrator 이름으로 barrier 이벤트 하나. RESET_BEGIN 은 계약 6절 0, RESET_DONE 은 3."""
         event = Event()
         event.header.stamp = self.get_clock().now().to_msg()
-        event.name = Event.RESET_DONE
+        event.name = name
         event.robot_id = 'orchestrator'
         event.epoch = epoch
         self.event_pub.publish(event)
@@ -225,3 +246,49 @@ def test_arm_homes_itself_after_reset_when_the_sim_does_not(tmp_path):
     assert after_reset == stopped_at, f'm0609_reset_homes=false 인데 리셋이 관절을 바꿨다({stopped_at} → {after_reset})'
     assert final <= HOME_TOLERANCE_RAD, f'at_home 인데 joint_states 가 홈이 아니다({final} rad)'
     assert not done
+
+
+def test_reset_begin_fences_m0609_commands_until_reset_done(tmp_path):
+    with m0609_loop(tmp_path, emulate=True, reset_homes=False) as (arm, probe):
+        wait_until(lambda: arm.joint_positions() is not None, 5.0,
+                   'm0609_arm 이 /m0609/joint_states 를 받지 못했다')
+        handle = send_refill(probe)
+        wait_until(lambda: probe.farthest() >= 0.45, 10.0, 'goal 이 홈을 떠나지 않았다')
+
+        cancel_wall = time.monotonic()
+        cancel_done = handle.cancel_goal_async()
+        wait_until(cancel_done.done, 5.0, 'cancel 응답이 없다')
+        result = handle.get_result_async()
+        wait_until(result.done, 10.0, 'cancel 뒤 결과가 오지 않았다')
+        # cancel 뒤 m0609_arm 은 바로 홈 복귀를 시작한다. 그 명령이 나가는 중에 barrier 를 친다.
+        wait_until(lambda: any(c[2] == 'joint_command' and c[0] > cancel_wall for c in probe.commands), 2.0,
+                   'cancel 뒤 홈 복귀 명령이 나가지 않았다(울타리가 막을 것이 없다)')
+
+        probe.publish_event(Event.RESET_BEGIN, 2)
+        wait_until(arm.fenced, 5.0, 'm0609_arm 이 RESET_BEGIN 을 받지 못했다')
+        # 구간 시작은 stamp(m0609_arm 의 sim time)로 가린다. RESET_BEGIN 발행 직전에 이미 나간 명령이 늦게 도착한 것은
+        # 위반이 아니다. 구간 끝은 받은 시각으로 자른다. sim 시계는 60 Hz 라 RESET_DONE 뒤 복귀 명령의 stamp 가
+        # done 순간의 sim time 과 같게 찍힐 수 있다(측정에서 1건 나왔다). RESET_DONE 을 발행하기 전에 받은 것만 센다.
+        fenced_sim = arm.sim_now()
+        fenced_wall = time.monotonic()
+        probe.reset_sim(epoch=2)
+        time.sleep(FENCE_HOLD_S)
+        held_at = probe.farthest()
+        done_wall = time.monotonic()
+        probe.publish_reset_done(epoch=2)
+
+        wait_until(lambda: arm.epoch() == 2 and not arm.fenced(), 5.0, 'RESET_DONE 뒤 울타리가 안 열렸다')
+        wait_until(lambda: arm.at_home() is True, 15.0, 'RESET_DONE 뒤 스스로 홈으로 가지 않았다')
+        time.sleep(0.2)
+        final = probe.farthest()
+        commands = list(probe.commands)
+
+    fenced_joint = [c for c in commands if c[2] == 'joint_command' and c[1] > fenced_sim and c[0] <= done_wall]
+    fenced_gripper = [c for c in commands if c[2] == 'gripper/command' and fenced_wall <= c[0] <= done_wall]
+    after_done = [c for c in commands if c[2] == 'joint_command' and c[0] > done_wall]
+    assert result.result().status == GoalStatus.STATUS_CANCELED
+    assert not fenced_joint, f'울타리 구간 joint_command {len(fenced_joint)}건'
+    assert not fenced_gripper, f'울타리 구간 gripper/command {len(fenced_gripper)}건'
+    assert held_at > HOME_TOLERANCE_RAD, f'울타리 중 관절이 이미 홈이다({held_at} rad). 막은 것을 못 본다'
+    assert after_done, 'RESET_DONE 뒤 복귀 명령이 없다'
+    assert final <= HOME_TOLERANCE_RAD, f'at_home 인데 joint_states 가 홈이 아니다({final} rad)'
