@@ -68,3 +68,6 @@ colcon test --packages-select rokey_p3_bringup
 - `test_stub_loop.py` — **L2**. 한 프로세스에서 노드 일곱을 띄워 한 바퀴를 돌리고,
   `Deliver` 결과 `success=true`, `/events` 순서, run 기록의 `SUCCESS` 를 확인한다.
   `rclpy` 가 없으면 건너뛴다.
+- `test_m0609_loop.py` — **L2**. `stub_sim` 의 M0609 흉내와 실물 `m0609_arm`(`open_loop=false`)을 한 프로세스에서 띄운다.
+  0 이 아닌 waypoint 로 `Refill` 이 `success=true` 로 끝나고 `REFILL_DONE` 이 1건인지 본다.
+  대조로 `emulate_m0609=false` 면 같은 goal 이 실패하는지도 본다. 건너뛰지 않는다.
