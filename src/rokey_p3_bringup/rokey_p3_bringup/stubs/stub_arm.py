@@ -1,6 +1,6 @@
 """스텁 팔. arm 과 m0609/arm 을 계약과 같은 이름으로 대신한다(계약 8절).
 
-내는 것: /amr_1/arm/at_home, PickPouch·ScanTag·Refill 서버,
+내는 것: /amr_1/arm/at_home, PickPouch·ScanTag·Refill 서버, Refill 을 맡을 때 /m0609/arm/at_home,
 이벤트 PICK_ATTEMPT, POUCH_PICKED, POUCH_LOADED, POUCH_PLACED, ARM_HOME, REFILL_DONE.
 
 계약 5절의 팔 인터락을 여기서도 본다. base/stopped 가 true 이고 1.0 s 이내여야 하고,
@@ -25,6 +25,15 @@ goal 수락도 실물과 같은 순서로 본다. 형식 오류, 이미 활성 g
 나눠 쓰고 M0609 Refill 은 따로), 리셋 barrier 중(RESET_BEGIN 뒤 같은 epoch 의 RESET_DONE 전, 계약 6절 0)이면
 거부한다. barrier 판정은 실물과 같은 rokey_p3_manipulation.reset_fence.ResetFence 로 한다.
 스텁은 관절·그리퍼 명령을 내지 않으므로 barrier 가 막을 명령은 없다. 실행 중인 goal 을 barrier 로 멈추지도 않는다.
+
+/m0609/arm/at_home 은 실물 m0609_arm 처럼 5 Hz(H)로 낸다. serve_refill 이 false 면(실물이 /m0609/refill 을 맡을 때)
+publisher 를 만들지 않는다. 같은 이름을 둘이 내지 않게 한다. 규칙은 UR5 쪽과 같다: Refill 실행 중 false,
+결과를 돌려준 뒤 home_s 에 true. 리셋은 실물과 같게 한다.
+- RESET_BEGIN 이 오면 진행 중인 홈 복귀를 멈춘다(홈에 닿지 않고 false 로 남는다).
+- 같은 epoch 의 RESET_DONE 을 처음 받으면 보충 로트 순번을 처음부터 세고, 홈 밖이고 실행 중인 Refill 이 없으면
+  다시 home_s 복귀한다.
+실물은 /sim/reset 이 관절을 홈으로 옮기면 RESET_DONE 전에도 true 가 될 수 있다.
+스텁은 관절을 모르므로 RESET_DONE 을 기다린다.
 """
 
 import threading
@@ -70,6 +79,8 @@ class StubArm(Node):
         self._tag_wait_s = float(self.get_parameter('tag_wait_s').value)
 
         self._at_home = True
+        self._serve_refill = bool(self.get_parameter('serve_refill').value)
+        self._m0609_at_home = True
         self._lot_sequence = 0
         self._lock = threading.Lock()
         self._fence = ResetFence()
@@ -104,14 +115,18 @@ class StubArm(Node):
                      goal_callback=self._on_scan_goal,
                      cancel_callback=lambda _: CancelResponse.ACCEPT,
                      execute_callback=self._execute_scan, callback_group=group)
-        if self.get_parameter('serve_refill').value:
+        self._m0609_home_pub = None
+        if self._serve_refill:
             ActionServer(self, Refill, '/m0609/refill',
                          goal_callback=self._on_refill_goal,
                          cancel_callback=lambda _: CancelResponse.ACCEPT,
                          execute_callback=self._execute_refill, callback_group=group)
+            self._m0609_home_pub = self.create_publisher(Bool, '/m0609/arm/at_home', heartbeat_qos())
         self.create_timer(0.2, self._publish_home)      # H = 5 Hz
-        served = 'PickPouch·ScanTag·Refill' if self.get_parameter('serve_refill').value else 'PickPouch·ScanTag'
-        self.get_logger().info(f'stub_arm up. {served} 서버와 arm/at_home.')
+        if self._serve_refill:
+            self.get_logger().info('stub_arm up. PickPouch·ScanTag·Refill 서버와 arm/at_home·m0609/arm/at_home.')
+        else:
+            self.get_logger().info('stub_arm up. PickPouch·ScanTag 서버와 arm/at_home.')
 
     # 구독 ---------------------------------------------------------------
 
@@ -124,7 +139,12 @@ class StubArm(Node):
                 self.get_logger().info(f'RESET_BEGIN epoch={msg.epoch}. RESET_DONE 까지 새 goal 을 거부한다.')
         elif msg.name == Event.RESET_DONE:
             with self._lock:
-                self._fence.done(msg.epoch)
+                first = self._fence.done(msg.epoch)
+                if first:
+                    self._lot_sequence = 0      # 실물처럼 리셋이 선반을 복원하므로 로트 순번도 처음부터
+                rehome = first and self._serve_refill and not self._m0609_at_home and not self._refill_active
+            if rehome:
+                self._schedule_m0609_home()
 
     def _on_stopped(self, msg):
         self._stopped = bool(msg.data)
@@ -143,6 +163,8 @@ class StubArm(Node):
 
     def _publish_home(self):
         self._home_pub.publish(Bool(data=self._at_home))
+        if self._m0609_home_pub is not None:
+            self._m0609_home_pub.publish(Bool(data=self._m0609_at_home))
 
     # 인터락 ---------------------------------------------------------------
 
@@ -294,11 +316,27 @@ class StubArm(Node):
             return GoalResponse.REJECT
         return self._accept_unless_busy('_refill_active')
 
+    def _schedule_m0609_home(self):
+        """home_s 뒤 M0609 가 홈에 닿는다. 그 사이 barrier 경계를 지났거나 새 Refill 이 돌면 닿지 않는다
+        (실물은 RESET_BEGIN 에서 복귀를 멈추고 RESET_DONE 에서 다시 시작한다)."""
+        with self._lock:
+            generation = self._fence.generation
+        timer = None
+
+        def arrive_home():
+            self.destroy_timer(timer)
+            with self._lock:
+                if self._fence.generation == generation and not self._refill_active:
+                    self._m0609_at_home = True
+
+        timer = self.create_timer(self._home_s, arrive_home)
+
     def _execute_refill(self, goal_handle):
         return self._run_active('_refill_active', self._run_refill, goal_handle)
 
     def _run_refill(self, goal_handle):
         goal = goal_handle.request
+        self._m0609_at_home = False
         time.sleep(self._motion_s)
         self._lot_sequence += 1
         lot_id = refill_sequence.lot_id_for(goal.item_id, self._lot_sequence)
@@ -306,6 +344,7 @@ class StubArm(Node):
         self._events.emit('REFILL_DONE', detail=f'{goal.item_id} slot {letter} lot {lot_id}',
                           robot_id='m0609')
         goal_handle.succeed()
+        self._schedule_m0609_home()
         return Refill.Result(success=True, lot_id=lot_id)
 
 
