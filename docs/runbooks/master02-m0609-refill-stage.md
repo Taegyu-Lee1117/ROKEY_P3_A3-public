@@ -62,7 +62,7 @@ source /opt/ros/jazzy/setup.bash; date +%T; ROS_DOMAIN_ID=117 ros2 topic info /c
 
 ### 2.1 `m2-stage`
 
-아래 명령은 `env -i` 인자를 풀어서 쳤다. [Simu README](../../sim/README.md#05단계-m0609-보충-스테이지)의 `P3_ISAAC_ENV` 배열 변수는 실제로 쓰지 않았다(마클2). 어느 쪽을 정본으로 할지는 미결정이다.
+Isaac 셸 환경의 정본은 [Simu README](../../sim/README.md#05단계-m0609-보충-스테이지)의 `P3_ISAAC_ENV` 배열 방식이다. 이 절은 9/17 에 실제로 친 형태다. 마클2 는 배열 변수를 쓰지 않고 `env -i` 인자를 풀어서 쳤다.
 
 ```bash
 tmux new -s m2-stage -d; tmux send-keys -t m2-stage "cd $W && env -i HOME=\$HOME USER=\$USER TERM=\$TERM PATH=/usr/local/bin:/usr/bin:/bin DISPLAY=:1 XAUTHORITY=/run/user/1000/gdm/Xauthority XDG_RUNTIME_DIR=/run/user/1000 ROS_DISTRO=jazzy RMW_IMPLEMENTATION=rmw_fastrtps_cpp ROS_DOMAIN_ID=117 FASTRTPS_DEFAULT_PROFILES_FILE=\$HOME/.ros/fastdds_whitelist.xml LD_LIBRARY_PATH=\$HOME/isaacsim/exts/isaacsim.ros2.bridge/jazzy/lib \$HOME/isaacsim/python.sh sim/standalone/m0609_refill_stage.py --mode ros --attach --respawn-delay-s 3 --robot-usd $M/Collected_m0609_gripper/m0609_gripper.usd 2>&1 | tee -i $LOG; echo \"exit=\${PIPESTATUS[0]}\"" Enter
