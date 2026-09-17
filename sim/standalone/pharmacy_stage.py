@@ -105,6 +105,9 @@ def build_parser():
     parser.add_argument("--belt-thickness", type=common.positive_float, default=DEFAULT_BELT_THICKNESS)
     parser.add_argument("--belt-yaw", type=float, default=DEFAULT_BELT_YAW, help="rad about world z")
     parser.add_argument("--belt-speed", type=common.positive_float, default=0.15, help="m/s surface speed")
+    parser.add_argument("--belt-body", choices=("scaled-cube", "xform"), default="scaled-cube",
+                        help="conveyor rigid body: scaled Cube (9/17 runs) or unscaled Xform with a Cube collider "
+                             "child (test for the 0.24 m/s runs)")
     parser.add_argument("--end-zone", type=common.positive_float, default=0.15, help="end stop zone length, m")
     parser.add_argument("--settle-speed", type=common.positive_float, default=0.01, help="m/s")
     parser.add_argument("--settle-time-s", type=common.non_negative_float, default=0.3)
@@ -397,7 +400,9 @@ def run(args):
                    "articulation": world.scene.add(SingleArticulation(prim_path=arm_root, name="m0609_on_rail"))}
         with common.step(log, "create_conveyor_belt"):
             velocity_attr = scene.build_conveyor(stage, BELT_PRIM, args.belt_start, args.belt_length,
-                                                 args.belt_width, args.belt_thickness, args.belt_yaw)
+                                                 args.belt_width, args.belt_thickness, args.belt_yaw,
+                                                 body=args.belt_body)
+            log(f"belt body={args.belt_body} prim={BELT_PRIM} requested_speed={args.belt_speed}")
         cell = None
         if args.ur5:
             cell = ur5_cell.Ur5Cell(stage, world, f"{STAGE_ROOT}/Loading", {
@@ -564,6 +569,7 @@ def run(args):
             position = pouch.belt_to_world(args.belt_start, args.belt_yaw, along, lateral, up)
             world_yaw = args.belt_yaw + yaw
             slot = pool.acquire(order_id)  # dispense() checked pool.free first
+            state["speed_checked"] = False
             if pool.labels[slot] not in (None, order_id):
                 log(f"qr_mismatch order_id={order_id} pouch_label={pool.labels[slot]} pool_slot={slot}")
             obj = pool_objects[slot]
@@ -606,6 +612,19 @@ def run(args):
                 top = (args.belt_start[0], args.belt_start[1], args.belt_start[2])
                 frame = beltlib.belt_frame(position, top, args.belt_yaw)
                 frame = (frame[0], frame[1], frame[2] - args.pouch_size[2] / 2.0)
+                if (model.running and velocity is not None and not state.get("speed_checked")
+                        and beltlib.speed_sample_due(frame[0], args.belt_length)):
+                    state["speed_checked"] = True
+                    along = beltlib.speed_along(tuple(map(float, velocity)), args.belt_yaw)
+                    ratio, mismatch = beltlib.speed_mismatch(along, args.belt_speed)
+                    belt_prim = stage.GetPrimAtPath(BELT_PRIM)
+                    surface = belt_prim.GetAttribute("physxSurfaceVelocity:surfaceVelocity")
+                    scale = belt_prim.GetAttribute("xformOp:scale")
+                    log(f"belt speed_measured={along:.4f} requested={args.belt_speed} ratio={ratio:.3f} "
+                        f"mismatch={mismatch} surface_velocity_attr={surface.Get() if surface else None} "
+                        f"graph_velocity={velocity_attr.Get()} body={args.belt_body} "
+                        f"body_scale={scale.Get() if scale else None} frame_x={frame[0]:.3f} "
+                        f"order_id={model.order_id}")
             if cell is not None and cell.held is not None and cell.held[0] is obj:
                 state["carried"].append(state["pouch_index"])
                 log(f"pouch picked_by=ur5 order_id={model.order_id} pool_slot={state['pouch_index']}")

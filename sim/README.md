@@ -399,7 +399,13 @@ simulation 레인(세준)의 몫이다. 여기서는 구현하지 않고 후보�
 `pick_notice` 처리(Isaac): 어댑터는 `/events` 의 `POUCH_PICKED` 를 받으면 그 `order_id`·`epoch`·`stamp` 로 보낸다. Isaac 은 `epoch` 가 현재와 같고, 벨트 끝에 선 봉투가 있고(`at_end`), `order_id` 가 그 봉투와 같을 때만 즉시 봉투를 주차하고 벨트를 비운다(`ros pick_notice order_id=… delay_s=…`, delay 는 `POUCH_AT_END` 부터). 아니면 이유를 찍고 무시한다. 응답 토픽은 없다. `--ros-pick-stand-in-s` 는 폴백으로 남고 둘 중 먼저 온 쪽이 치운다. 진짜 UR5(`--ur5`)가 봉투를 집는 구성에서는 어댑터가 이 토픽을 보내지 않는다.
 9/17 마클2 확인: `9d0a441`(`--preset demo-ros`) + 어댑터 `b3bb789`, 도메인 117. epoch 1 에서 `POUCH_AT_END` 11.95 → `ros pick_notice order_id=ord-0002 delay_s=0.350 sim_time=12.300` → `pouch_parked … reason=ros_pick_notice`, stand-in 은 발동하지 않았다. 이어서 reset 반복 30회(epoch 2→31)에서 pick_notice 31회 모두 처리(`delay_s` 0.317-0.717), stand-in·ignored·dropped 0.
 
-벨트 이송 시간(기본값 계산): 스폰 벨트 좌표 x 0.05-0.15(`--spawn-along`), 끝 구역 시작 x = 길이 1.6 − `--end-zone` 0.15 = 1.45, 속도 0.15 m/s → 끝 구역까지 8.7-9.3 s, 거기에 정지 판정 `--settle-time-s` 0.3 s 를 더해 약 9.0-9.7 s. 9/17 G-4(`9d0a441`) 의 9.10-9.67 sim s 는 이 계산과 맞는다. `ed91f0b` 어댑터 실행의 5.83-6.20 s 는 이 계산보다 짧고 원인은 미확인이다(`ed91f0b`→`9d0a441` 사이 벨트·스폰·끝 구역 코드와 기본값은 바뀌지 않았고 preset 도 벨트 인자를 건드리지 않는다). 시연에서 더 짧게 하려면 `--belt-speed` 로 바꾼다(예: 0.25 m/s 면 약 5.5-5.9 s, 미실행).
+벨트 이송 시간(기본값 계산): 스폰 벨트 좌표 x 0.05-0.15(`--spawn-along`), 끝 구역 시작 x = 길이 1.6 − `--end-zone` 0.15 = 1.45, 속도 0.15 m/s → 끝 구역까지 8.7-9.3 s, 거기에 정지 판정 `--settle-time-s` 0.3 s 를 더해 약 9.0-9.7 s.
+
+**벨트 실제 속도가 실행마다 갈린다(9/17 master02, 원인 미확인).** 같은 인자(`--belt-speed 0.15`, start 줄 글자까지 같음)로 `ed91f0b` 17:08·`9d0a441` 18:32 실행은 `belt note=stop_belt … speed=0.2400`, `DISPENSED`→`POUCH_AT_END` 5.85-5.88 s 였다. `9d0a441` 18:43 재기동(G-4)은 `speed=0.1500`, 9.12-9.18 s 였다. `stop_belt` 줄의 `speed=` 는 봉투 강체의 선속도 크기(`get_linear_velocity` 노름)이고, 이송 시간과도 맞는다. 0.24 = 0.15 × 1.6 이고 1.6 은 벨트 길이이자 벨트 Cube 의 x scale 이다.
+- 코드로 본 것: 5.1.0 `OgnIsaacConveyor.cpp` 는 `direction × velocity` 를 벨트 강체 prim 의 `physxSurfaceVelocity:surfaceVelocity`(로컬 벡터)에 쓰고, 값이 바뀔 때마다 `surfaceVelocityEnabled` 를 false→true 로 토글한다. 거기에 scale 을 곱하는 코드는 노드에 없다.
+- 판단(미확인): PhysX 가 이 로컬 벡터를 prim 변환(scale 포함)으로 바꾸는 경로와 scale 없이 쓰는 경로가 있고, 토글과 값 변경 알림이 처리되는 순서에 따라 실행마다 다른 경로를 타는 것으로 본다.
+- 대응: 봉투마다 벨트 중간(길이의 40-75%)에서 한 번 `belt speed_measured=… requested=… ratio=… mismatch=… surface_velocity_attr=… graph_velocity=… body=… body_scale=…` 을 찍는다. 설정값을 다시 거는 것으로는 못 고친다(USD 속성은 이미 0.15 로 보일 것이다 — 이 줄로 확인). `--belt-body xform`(scale 없는 Xform 강체 + scale 된 Cube 충돌 자식)으로 scale 경로를 없애는 시험을 할 수 있다(기본은 9/17 에 돈 `scaled-cube`, 미실행).
+- protocol 지표 `dispense_to_end_s` 를 모을 때는 `ratio` 가 1 인 실행만 쓴다. 9/17 의 5.83-6.20 s 는 0.24 m/s 로 돈 값이다.
 이 표를 바꾸면 `"v"` 를 올리고 어댑터와 같은 PR 흐름으로 맞춘다.
 
 ## 0.5단계: M0609 보충 스테이지

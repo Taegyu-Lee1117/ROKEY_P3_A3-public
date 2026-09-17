@@ -725,3 +725,29 @@ class ShutdownPathTest(unittest.TestCase):
         self.assertNotIn("sim_now()", stopped)
         self.assertIn('sim_clock["last"]', stopped)
         self.assertNotIn("sim_now()", tail.split('if reason == "app_stopped":', 1)[0])
+
+
+class BeltSpeedCheckTest(unittest.TestCase):
+    def test_sample_window_is_mid_belt(self):
+        self.assertFalse(belt.speed_sample_due(0.15, 1.6))  # spawn area
+        self.assertTrue(belt.speed_sample_due(0.8, 1.6))
+        self.assertFalse(belt.speed_sample_due(1.45, 1.6))  # end zone
+
+    def test_ratio_and_mismatch(self):
+        # 9/17 master02: stop_belt speed 0.2400 in two runs and 0.1500 in another, both with --belt-speed 0.15.
+        ratio, mismatch = belt.speed_mismatch(0.24, 0.15)
+        self.assertAlmostEqual(1.6, ratio)
+        self.assertTrue(mismatch)
+        self.assertEqual((1.0, False), belt.speed_mismatch(0.15, 0.15))
+        self.assertFalse(belt.speed_mismatch(0.0, 0.0)[1])
+
+    def test_speed_along_projects_on_the_belt_direction(self):
+        import math
+
+        self.assertAlmostEqual(0.15, belt.speed_along((0.15, 0.0, 0.0), 0.0))
+        self.assertAlmostEqual(0.15, belt.speed_along((0.0, 0.15, 0.01), math.pi / 2))
+
+    def test_belt_body_argument(self):
+        self.assertEqual("scaled-cube", STAGE.parse_args([]).belt_body)
+        self.assertEqual("scaled-cube", STAGE.parse_args(["--preset", "demo-ros"]).belt_body)
+        self.assertEqual("xform", STAGE.parse_args(["--belt-body", "xform"]).belt_body)
