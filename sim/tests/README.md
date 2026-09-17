@@ -1,17 +1,18 @@
 # sim/tests — 씬 로드 smoke 검사
 
-이 디렉토리에는 성격이 다른 파일 둘이 있다.
+이 디렉토리에는 Isaac 에서 도는 파일과 일반 Python 으로 도는 파일이 섞여 있다.
 
 | 파일 | 실행 | 검사하는 것 |
 | --- | --- | --- |
 | `test_stage_loads.py` | Isaac `python.sh`, 마스터 | 아래 본문의 씬 로드 smoke |
 | `test_minimal_clock_args.py` | 일반 `python3`, Isaac 없음 | [`minimal_clock.py`](../standalone/minimal_clock.py) 의 인자 파싱·계약 상수·import 가드·SIGINT 플래그. `/clock` 발행은 검사하지 않는다 |
+| `test_m0609_refill_stage.py` | 일반 `python3`, Isaac 없음 | [`m0609_refill_stage.py`](../standalone/m0609_refill_stage.py) 의 인자 파싱·배치 검증·holding 판정·관절 명령 필터·자세 계산·selfdemo 경로. 물리·ROS·파지는 검사하지 않는다 |
 
 ```bash
-python3 -m unittest discover -s sim/tests -p 'test_minimal_clock_args.py'
+python3 -m unittest discover -s sim/tests -p 'test_m*.py'
 ```
 
-저장소 루트의 `python3 -m unittest discover -s tests` 는 이 파일을 수집하지 않는다. 위 명령을 따로 돌린다.
+저장소 루트의 `python3 -m unittest discover -s tests` 는 이 파일들을 수집하지 않는다. 위 명령을 따로 돌린다.
 
 현재 `test_stage_loads.py`는 **USD를 열고 짧은 앱 업데이트를 수행하는 사전 검사**다.
 물리·ROS 통신·작업 시나리오를 검증하는 L3 시스템 테스트는 아직 구현되지 않았다.

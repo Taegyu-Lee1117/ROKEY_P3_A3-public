@@ -1,0 +1,198 @@
+"""Plain-Python checks for sim/standalone/m0609_refill_stage.py; Isaac is not needed and not started.
+
+    python3 -m unittest discover -s sim/tests -p 'test_m0609_refill_stage.py'
+"""
+
+import contextlib
+import importlib.util
+import io
+import math
+import sys
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "standalone" / "m0609_refill_stage.py"
+ISAAC_MODULES = ("isaacsim", "omni", "pxr", "carb", "rclpy")
+ROBOT_USD = "/abs/m0609_gripper.usd"
+
+
+def load_script():
+    spec = importlib.util.spec_from_file_location("m0609_refill_stage", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+STAGE = load_script()
+
+
+def args_for(*extra):
+    return STAGE.parse_args(["--robot-usd", ROBOT_USD, *extra])
+
+
+class ImportGuardTests(unittest.TestCase):
+    def test_module_import_does_not_touch_isaac_or_ros(self):
+        before = {name for name in sys.modules if name.split(".")[0] in ISAAC_MODULES}
+        load_script()
+        after = {name for name in sys.modules if name.split(".")[0] in ISAAC_MODULES}
+        self.assertEqual(before, after)
+
+
+class ArgumentTests(unittest.TestCase):
+    def test_robot_usd_is_required(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            STAGE.build_parser().parse_args([])
+
+    def test_defaults(self):
+        args = args_for()
+        self.assertEqual("ros", args.mode)
+        self.assertFalse(args.attach)
+        self.assertEqual("/World/m0609", args.robot_prim)
+        self.assertEqual(["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"], args.arm_joints)
+        self.assertEqual("finger_joint", args.gripper_joint)
+        self.assertEqual((0.0, 0.0, 0.19671), args.tcp_offset)
+
+    def test_coordinates_accept_spaces_or_commas(self):
+        args = args_for("--mode", "selfdemo", "--canister-xyz", "0.1,0.2,0.3", "--slot-xyz", "0.4 -0.5 0.06",
+                        "--canister-size", "0.03 0.03 0.07", "--attach", "--arm-joints", "a", "b", "c", "d", "e", "f")
+        self.assertEqual("selfdemo", args.mode)
+        self.assertEqual((0.1, 0.2, 0.3), args.canister_xyz)
+        self.assertEqual((0.4, -0.5, 0.06), args.slot_xyz)
+        self.assertEqual((0.03, 0.03, 0.07), args.canister_size)
+        self.assertTrue(args.attach)
+        self.assertEqual(["a", "b", "c", "d", "e", "f"], args.arm_joints)
+
+    def test_invalid_values_fail(self):
+        cases = (["--canister-xyz", "1 2"], ["--canister-xyz", "1 2 nan"], ["--slot-size", "0.1 0 0.1"],
+                 ["--mode", "teleop"], ["--hold-distance", "0"], ["--tool-quat", "0 0 0 0"], ["--slot-letter", "c"])
+        for extra in cases:
+            with self.subTest(extra=extra), self.assertRaises(SystemExit), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                STAGE.build_parser().parse_args(["--robot-usd", ROBOT_USD, *extra])
+
+    def test_tool_quat_is_normalized(self):
+        self.assertAlmostEqual(1.0, math.sqrt(sum(v * v for v in args_for("--tool-quat", "0 2 0 0").tool_quat)))
+
+
+class LayoutTests(unittest.TestCase):
+    def test_default_layout_is_consistent(self):
+        self.assertEqual([], STAGE.validate_layout(args_for()))
+
+    def test_canister_floating_above_shelf_is_reported(self):
+        problems = STAGE.validate_layout(args_for("--canister-xyz", "0.35 0.25 0.30"))
+        self.assertTrue(any("shelf top" in problem for problem in problems))
+
+    def test_canister_off_shelf_footprint_is_reported(self):
+        problems = STAGE.validate_layout(args_for("--canister-xyz", "0.60 0.25 0.14"))
+        self.assertTrue(any("footprint" in problem for problem in problems))
+
+    def test_slot_too_narrow_is_reported(self):
+        problems = STAGE.validate_layout(args_for("--slot-size", "0.06 0.10 0.10"))
+        self.assertTrue(any("cavity x" in problem for problem in problems))
+
+    def test_overlapping_shelf_and_slot_is_reported(self):
+        problems = STAGE.validate_layout(args_for("--slot-xyz", "0.35 0.25 0.05"))
+        self.assertTrue(any("overlap" in problem for problem in problems))
+
+    def test_slot_cavity_is_open_on_top(self):
+        center, inner = STAGE.slot_cavity((0.0, 0.0, 0.05), (0.10, 0.10, 0.10), 0.01)
+        low, high = STAGE.aabb(center, inner)
+        self.assertAlmostEqual(0.01, low[2])  # floor top
+        self.assertAlmostEqual(0.10, high[2])  # outer top, no lid
+        self.assertAlmostEqual(0.08, inner[0])
+
+
+class HoldingTests(unittest.TestCase):
+    def test_closed_and_near_is_holding(self):
+        self.assertTrue(STAGE.holding_state(True, (0.0, 0.0, 0.1), (0.0, 0.0, 0.08), 0.05))
+
+    def test_open_or_far_or_unknown_is_not_holding(self):
+        self.assertFalse(STAGE.holding_state(False, (0.0, 0.0, 0.1), (0.0, 0.0, 0.08), 0.05))
+        self.assertFalse(STAGE.holding_state(True, (0.0, 0.0, 0.1), (0.0, 0.0, 0.0), 0.05))
+        self.assertFalse(STAGE.holding_state(True, None, (0.0, 0.0, 0.0), 0.05))
+
+    def test_threshold_is_strict(self):
+        self.assertFalse(STAGE.holding_state(True, (0.0, 0.0, 0.05), (0.0, 0.0, 0.0), 0.05))
+
+
+class JointCommandTests(unittest.TestCase):
+    NAMES = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"]
+
+    def test_full_and_partial_commands_are_accepted(self):
+        targets, reason = STAGE.filter_joint_command(self.NAMES, self.NAMES, [0.1] * 6)
+        self.assertIsNone(reason)
+        self.assertEqual(6, len(targets))
+        targets, reason = STAGE.filter_joint_command(self.NAMES, ["joint_3"], [0.5])
+        self.assertIsNone(reason)
+        self.assertEqual({"joint_3": 0.5}, targets)
+
+    def test_foreign_names_drop_the_whole_command(self):
+        targets, reason = STAGE.filter_joint_command(self.NAMES, ["joint_1", "shoulder_pan_joint"], [0.0, 0.0])
+        self.assertEqual({}, targets)
+        self.assertIn("shoulder_pan_joint", reason)
+
+    def test_malformed_commands_are_dropped(self):
+        for names, positions in (([], []), (["joint_1"], []), (["joint_1", "joint_1"], [0.0, 0.1]),
+                                 (["joint_1"], [float("nan")])):
+            with self.subTest(names=names, positions=positions):
+                targets, reason = STAGE.filter_joint_command(self.NAMES, names, positions)
+                self.assertEqual({}, targets)
+                self.assertIsNotNone(reason)
+
+
+class PoseMathTests(unittest.TestCase):
+    def assertVecAlmostEqual(self, expected, actual, places=6):
+        for e, a in zip(expected, actual, strict=True):
+            self.assertAlmostEqual(e, a, places=places)
+
+    def test_rotate_by_downward_tool_quat_flips_z(self):
+        self.assertVecAlmostEqual((0.0, 0.0, -0.19671), STAGE.quat_rotate((0.0, 1.0, 0.0, 0.0), (0.0, 0.0, 0.19671)))
+
+    def test_relative_pose_round_trips(self):
+        half = math.sqrt(0.5)
+        parent = ((0.3, -0.1, 0.4), (half, 0.0, 0.0, half))  # 90 deg about z
+        child = ((0.3, 0.1, 0.4), (1.0, 0.0, 0.0, 0.0))
+        local_xyz, local_quat = STAGE.relative_pose(*parent, *child)
+        self.assertVecAlmostEqual((0.2, 0.0, 0.0), local_xyz)
+        back = STAGE.tcp_world(parent[0], parent[1], local_xyz)
+        self.assertVecAlmostEqual(child[0], back)
+        self.assertVecAlmostEqual(child[1], STAGE.quat_multiply(parent[1], local_quat))
+
+
+class SelfdemoPlanTests(unittest.TestCase):
+    def test_phases_follow_the_m0609_arm_sequence(self):
+        plan = STAGE.plan_selfdemo(args_for())
+        self.assertEqual(["to_shelf", "descend", "grasp", "lift", "to_slot", "insert", "release", "retreat"],
+                         [step[0] for step in plan])
+        self.assertEqual(["open", "open", "close", "close", "close", "close", "open", "open"],
+                         [step[2] for step in plan])
+
+    def test_carried_canister_clears_shelf_and_slot_and_lands_in_cavity(self):
+        args = args_for()
+        plan = {step[0]: step[1] for step in STAGE.plan_selfdemo(args)}
+        height = args.canister_size[2]
+        below_tcp = height - args.grip_depth
+        top = max(args.shelf_xyz[2] + args.shelf_size[2] / 2, args.slot_xyz[2] + args.slot_size[2] / 2)
+        for phase in ("lift", "to_slot"):
+            self.assertGreaterEqual(plan[phase][2] - below_tcp, top + args.clearance - 1e-9)
+        center_in_slot = (plan["insert"][0], plan["insert"][1], plan["insert"][2] - (height / 2 - args.grip_depth))
+        cavity = STAGE.aabb(*STAGE.slot_cavity(args.slot_xyz, args.slot_size, args.slot_wall))
+        self.assertTrue(STAGE.point_in_aabb(center_in_slot, cavity))
+        self.assertAlmostEqual(plan["descend"][2], args.canister_xyz[2] + height / 2 - args.grip_depth)
+
+    def test_teach_keys_match_m0609_arm_parameters(self):
+        self.assertEqual("shelf_approach", STAGE.teach_key("to_shelf", "a"))
+        self.assertEqual("shelf_grasp", STAGE.teach_key("descend", "a"))
+        self.assertEqual("slot_b_approach", STAGE.teach_key("to_slot", "b"))
+        self.assertEqual("slot_b_insert", STAGE.teach_key("insert", "b"))
+        self.assertIsNone(STAGE.teach_key("grasp", "a"))
+
+    def test_interpolation_helpers(self):
+        self.assertEqual(30, STAGE.interpolation_steps((0, 0, 0), (0, 0, 0.001), 0.002))
+        self.assertEqual(900, STAGE.interpolation_steps((0, 0, 0), (0, 0, 100), 0.002))
+        self.assertEqual((0.5, 1.0, 1.5), STAGE.lerp((0, 0, 0), (1, 2, 3), 0.5))
+        self.assertEqual((1.0, 2.0, 3.0), STAGE.lerp((0, 0, 0), (1, 2, 3), 7.0))
+
+
+if __name__ == "__main__":
+    unittest.main()
