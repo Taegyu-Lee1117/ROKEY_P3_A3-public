@@ -11,7 +11,7 @@ source=BELT 면 belt.at_end 이고 belt.order_id 가 goal 과 같아야 한다.
 rejected_interlock 을 outcome 목록에 두고 있다. 실물 arm 도 같은 선택이다(PR #37).
 스텁이 실물과 다르게 움직이면 스텁을 실물로 바꿀 때 거동이 바뀐다.
 ScanTag 는 result 에 outcome 이 없어서 status=UNREADABLE 로 닫는다. 이것도 실물과 같다.
-goal 거부는 형식 오류(order_id 없음, 모르는 source)만이다.
+goal 거부는 형식 오류(order_id 없음, 모르는 source), 활성 goal, 리셋 barrier 뿐이다(아래).
 
 홈 복귀는 액션 결과를 돌려준 **뒤**에 끝난다. 그래서 계약 2.6절 한 바퀴처럼
 LOAD_DONE 다음에 ARM_HOME 이 오고, ORDER_DONE 다음에 ARM_HOME 이 온다.
@@ -20,8 +20,14 @@ LOAD_DONE 다음에 ARM_HOME 이 오고, ORDER_DONE 다음에 ARM_HOME 이 온�
 Refill 은 m0609_arm 과 같은 형식을 쓴다. REFILL_DONE detail 은 "<item_id> slot <a|b> lot <lot_id>",
 lot_id 는 "lot-<item_id>-<순번 두 자리>" 이고, item_id 가 비었거나 slot 이 0·1 이 아니면 goal 을 거부한다.
 형식 함수는 rokey_p3_manipulation.refill_sequence 의 것을 그대로 쓴다(스텁과 실물이 갈라지지 않게).
+
+goal 수락도 실물과 같은 순서로 본다. 형식 오류, 이미 활성 goal 이 있음(UR5 는 PickPouch·ScanTag 가 하나를
+나눠 쓰고 M0609 Refill 은 따로), 리셋 barrier 중(RESET_BEGIN 뒤 같은 epoch 의 RESET_DONE 전, 계약 6절 0)이면
+거부한다. barrier 판정은 실물과 같은 rokey_p3_manipulation.reset_fence.ResetFence 로 한다.
+스텁은 관절·그리퍼 명령을 내지 않으므로 barrier 가 막을 명령은 없다. 실행 중인 goal 을 barrier 로 멈추지도 않는다.
 """
 
+import threading
 import time
 
 import rclpy
@@ -33,8 +39,9 @@ from std_msgs.msg import Bool
 
 from rokey_p3_bringup.stubs import common
 from rokey_p3_interfaces.action import PickPouch, Refill, ScanTag
-from rokey_p3_interfaces.msg import BeltState, PouchDetectionArray, TagRead
+from rokey_p3_interfaces.msg import BeltState, Event, PouchDetectionArray, TagRead
 from rokey_p3_manipulation import refill_sequence
+from rokey_p3_manipulation.reset_fence import ResetFence
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, reliable_qos
 
 FRESH_S = 1.0
@@ -64,6 +71,10 @@ class StubArm(Node):
 
         self._at_home = True
         self._lot_sequence = 0
+        self._lock = threading.Lock()
+        self._fence = ResetFence()
+        self._arm_active = False        # UR5: PickPouch·ScanTag 가 나눠 쓴다
+        self._refill_active = False     # M0609: Refill
         self._stopped = None
         self._stopped_wall = 0.0
         self._belt = None
@@ -82,14 +93,15 @@ class StubArm(Node):
                                  self._on_pouches, reliable_qos(5))
         self.create_subscription(TagRead, f'/{common.NAMESPACE}/hand_camera/tag_reads',
                                  self._on_tag, reliable_qos())
-        self._events = common.EventIo(self, common.NAMESPACE)
+        self._events = common.EventIo(self, common.NAMESPACE, self._on_event)
 
         ActionServer(self, PickPouch, f'/{common.NAMESPACE}/pick_pouch',
                      goal_callback=self._on_pick_goal,
                      cancel_callback=lambda _: CancelResponse.ACCEPT,
                      execute_callback=self._execute_pick, callback_group=group)
-        # ScanTag 는 형식 검사가 없다. 인터락은 실행에서 보고 UNREADABLE 로 닫는다.
+        # ScanTag 인터락은 실행에서 보고 UNREADABLE 로 닫는다. 수락에서는 zone_id·활성 goal·barrier 만 본다.
         ActionServer(self, ScanTag, f'/{common.NAMESPACE}/scan_tag',
+                     goal_callback=self._on_scan_goal,
                      cancel_callback=lambda _: CancelResponse.ACCEPT,
                      execute_callback=self._execute_scan, callback_group=group)
         if self.get_parameter('serve_refill').value:
@@ -102,6 +114,17 @@ class StubArm(Node):
         self.get_logger().info(f'stub_arm up. {served} 서버와 arm/at_home.')
 
     # 구독 ---------------------------------------------------------------
+
+    def _on_event(self, msg):
+        """리셋 barrier 경계. 중복·이전 epoch 신호는 ResetFence 가 무시한다."""
+        if msg.name == Event.RESET_BEGIN:
+            with self._lock:
+                closed = self._fence.begin(msg.epoch)
+            if closed:
+                self.get_logger().info(f'RESET_BEGIN epoch={msg.epoch}. RESET_DONE 까지 새 goal 을 거부한다.')
+        elif msg.name == Event.RESET_DONE:
+            with self._lock:
+                self._fence.done(msg.epoch)
 
     def _on_stopped(self, msg):
         self._stopped = bool(msg.data)
@@ -138,7 +161,37 @@ class StubArm(Node):
         if goal.source not in (PickPouch.Goal.SOURCE_BELT, PickPouch.Goal.SOURCE_DECK):
             self.get_logger().warning(f'PickPouch source={goal.source} 를 모른다. 거부한다.')
             return GoalResponse.REJECT
+        return self._accept_unless_busy('_arm_active')
+
+    def _on_scan_goal(self, goal):
+        """실물 arm 과 같다. zone_id 가 없거나, 활성 goal 이 있거나, 리셋 barrier 중이면 거부한다."""
+        if not goal.zone_id:
+            self.get_logger().warning('ScanTag goal 에 zone_id 가 없다. 거부한다.')
+            return GoalResponse.REJECT
+        return self._accept_unless_busy('_arm_active')
+
+    def _accept_unless_busy(self, flag):
+        """형식 검사 뒤의 공통 순서(실물과 같다): 활성 goal 이 있으면, 리셋 barrier 중이면 거부."""
+        with self._lock:
+            busy = getattr(self, flag)
+            fenced = self._fence.fenced
+        if busy:
+            self.get_logger().warning('이미 활성 goal 이 있다. 거부한다.')
+            return GoalResponse.REJECT
+        if fenced:
+            self.get_logger().warning('리셋 barrier 중이다. 거부한다.')
+            return GoalResponse.REJECT
         return GoalResponse.ACCEPT
+
+    def _run_active(self, flag, run, goal_handle):
+        """실행하는 동안 활성 goal 로 표시한다. 결과를 돌려주기 전에 푼다(실물 finally 와 같다)."""
+        with self._lock:
+            setattr(self, flag, True)
+        try:
+            return run(goal_handle)
+        finally:
+            with self._lock:
+                setattr(self, flag, False)
 
     def _pick_interlock(self, goal):
         """계약 5절 팔 동작 guard. 통과하면 빈 문자열, 아니면 사람이 읽을 이유."""
@@ -168,6 +221,9 @@ class StubArm(Node):
         timer = self.create_timer(self._home_s, arrive_home)
 
     def _execute_pick(self, goal_handle):
+        return self._run_active('_arm_active', self._run_pick, goal_handle)
+
+    def _run_pick(self, goal_handle):
         goal = goal_handle.request
         reason = self._pick_interlock(goal)
         if reason:
@@ -203,6 +259,9 @@ class StubArm(Node):
         return False
 
     def _execute_scan(self, goal_handle):
+        return self._run_active('_arm_active', self._run_scan, goal_handle)
+
+    def _run_scan(self, goal_handle):
         zone_id = goal_handle.request.zone_id
         if not self._base_is_stopped():
             # ScanTag result 에는 outcome 이 없다. 실물과 같이 UNREADABLE 로 닫는다.
@@ -233,9 +292,12 @@ class StubArm(Node):
         except refill_sequence.RefillPlanError as error:
             self.get_logger().warning(f'Refill goal 거부: {error}')
             return GoalResponse.REJECT
-        return GoalResponse.ACCEPT
+        return self._accept_unless_busy('_refill_active')
 
     def _execute_refill(self, goal_handle):
+        return self._run_active('_refill_active', self._run_refill, goal_handle)
+
+    def _run_refill(self, goal_handle):
         goal = goal_handle.request
         time.sleep(self._motion_s)
         self._lot_sequence += 1

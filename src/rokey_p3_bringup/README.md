@@ -66,7 +66,9 @@ ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset "{epoch: 2}"
   계약 5절은 "REJECT" 라고 쓰지만 ROS 2 는 거부한 goal 에 result 를 못 싣고, 계약 2.3절이
   `rejected_interlock` 을 outcome 목록에 두고 있다. 실물 arm 도 같은 선택이다.
   `ScanTag` 는 result 에 outcome 이 없어서 `status=UNREADABLE` 로 닫는다.
-  goal 거부는 형식 오류(`order_id` 없음, 모르는 `source`)만이다.
+  goal 거부는 실물 `arm`·`m0609_arm` 과 같은 순서다. 형식 오류(`order_id`·`zone_id` 없음, 모르는 `source`, Refill 의 item_id·slot),
+  이미 활성 goal 이 있음(UR5 는 `PickPouch`·`ScanTag` 가 하나를 나눠 쓰고 M0609 `Refill` 은 따로),
+  리셋 barrier 중(`RESET_BEGIN` 뒤 같은 epoch 의 `RESET_DONE` 전, 계약 6절 0). barrier 판정은 실물과 같은 `ResetFence` 다.
 - `stub_arm` 은 액션 결과를 먼저 돌려주고 홈 복귀를 그 뒤에 끝낸다. 그래서 `ARM_HOME` 이
   `LOAD_DONE`·`ORDER_DONE` 뒤에 온다. 계약 2.6절의 순서가 그것이다.
 
@@ -100,3 +102,6 @@ colcon test --packages-select rokey_p3_bringup
   대조로 `emulate_m0609=false` 면 같은 goal 이 실패하는지도 본다. 건너뛰지 않는다.
   `m0609_reset_homes=false` 로 goal 도중 cancel 하고 복귀가 끊긴 채(홈 밖) 리셋(`/sim/reset`, `RESET_DONE`)을 보내,
   `m0609_arm` 이 스스로 홈으로 가 `at_home` 이 true 가 되는지도 본다.
+  울타리(계약 6절 0): goal 도중 cancel 해 홈 복귀 명령이 나가는 중에 `RESET_BEGIN`(e2) → `/sim/reset`(e2) → `RESET_DONE`(e2) 를 내고,
+  울타리 구간의 `/m0609/arm/joint_command`·`/m0609/gripper/command` 가 0건인지, `RESET_DONE` 뒤 스스로 홈으로 가는지 본다.
+  joint_command 는 `header.stamp`(sim time)로 울타리가 닫힌 뒤 보낸 것만 센다.
