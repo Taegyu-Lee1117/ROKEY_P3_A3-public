@@ -1,14 +1,37 @@
 # sim — Isaac Sim 실행 코드
 
 Isaac Sim 전용 Python으로 실행할 코드와 GPU 현장에서 수행하는 검사를 둔다.
-현재 포함된 실행 코드는 [씬 로드 smoke 검사](tests/README.md), [0단계 빈 월드 + `/clock`](#0단계-빈-월드--clock), [0.5단계 M0609 보충 스테이지](#05단계-m0609-보충-스테이지), [0.7단계 조제실 스테이지](#07단계-조제실-스테이지)다.
-병원 씬·AMR·센서·벨트·조제기 스폰·`/sim/reset` 은 아직 이 디렉토리에 구현되지 않았다.
+현재 포함된 실행 코드는 [씬 로드 smoke 검사](tests/README.md)와 아래 표의 단계별 스테이지다. 병원 씬·AMR·UR5·센서는 아직 없다.
 
 ```text
 sim/
-├── tests/          # 씬 로드 smoke 검사(Isaac), minimal_clock·m0609_refill_stage 검사(일반 Python)
-└── standalone/     # minimal_clock.py(0단계 /clock), m0609_refill_stage.py(0.5단계 M0609 보충)
+├── tests/          # 씬 로드 smoke 검사(Isaac), 스테이지 인자·순수 로직 검사(일반 Python)
+└── standalone/     # minimal_clock.py(0단계), m0609_refill_stage.py(0.5단계), pharmacy_stage.py(0.7단계)
+    └── p3sim/      # 공용 부품: 순수(common, geometry, bridge, belt, pouch, reset, layout)와 Isaac(scene)
 ```
+
+## 단계 요약
+
+"Isaac 실행 확인" 은 마스터에서 누가 언제 어떤 커밋으로 돌려 무엇을 봤는지다. 출처는 작전 세션이 전달한 마클 관측이고, 이 문서 작성자(Simu 세션)가 직접 본 것은 없다.
+
+| 단계 | 스크립트 | 모드 | 무엇을 보여주나 | Isaac 실행 확인 |
+| --- | --- | --- | --- | --- |
+| 0 | `minimal_clock.py` | 창·headless | 빈 월드 + `/clock` 하나 | 9/17 master02 마클2, 창 모드·도메인 117: 714 s, `loop_hz=59.42 rtf=0.990`, `/clock` 발행자 1 RELIABLE 59.999 Hz, exit 0. headless(#94)·Stop/Play 단조성은 미실행 |
+| 0.5 | `m0609_refill_stage.py` | `selfdemo` | 고정 받침 M0609 가 선반 캐니스터를 조제기 슬롯 A·B 에 넣기 반복, `teach` 줄 | 9/17 master02 마클2: `--attach` 넣기 성공(`5d6a10b`), 슬롯 A·B 와 `teach` 값 추출(`38b08eb`). 물리 파지는 미확인 |
+| 0.5 | `m0609_refill_stage.py` | `ros` | 계약 `/m0609/*` 로 `m0609_arm` 이 이 씬을 움직임 | 9/17 master02 마클2: `--attach` 에서 `/m0609/refill` SUCCEEDED(feedback 6단계, 29 s), `joint_states` 22.9 Hz(목표 30, `38b08eb` 에서 주기 수정, 수정 후 미측정) |
+| 0.7 | `pharmacy_stage.py` | `selfdemo` | 약품 선반 랙, 2축 레일 위 M0609 보충 반복, 조제기(투입구·출구), 컨베이어, 벽 | 9/17 master02 마클2, 창 모드(`147c8ee`): 방·레일 재배선·컨베이어·articulation 준비 전부 `ok`, 레일 목표 0.02 m 안, 봉투 끝 정지·`POUCH_AT_END`. 첫 실행은 봉투 prim 삭제로 12.8 s 에 exit 1, 우회 재실행에서 약통을 들었지만 투입구에 못 넣음. 그 뒤 수정(`2961136`, `16a6f09`, `82e440a`)은 **미실행** |
+| 0.7 | `pharmacy_stage.py` | `ros` | JSON 어댑터 토픽 6개 + `/m0609/*` + 레일 토픽(계약 밖) | **Isaac 미실행** |
+
+## 알려진 문제·미확인
+
+- **물리 파지 미확인.** 9/17 물리 파지(`5d6a10b`)는 약통이 들리지 않았다. 수정(`dcfe1cd`: 그리퍼 드라이브·마찰·닫힘 목표 유도·`grasp_verified`)은 Isaac 에서 돌지 않았다. 그리퍼 드라이브 기본값 (1e4, 1e2, 10)은 **근거 없는 선택값**이다. 데모는 `--attach`(닫을 때 고정)로 한다.
+- **`app_stopped` 2회, 원인 미확인.** 루프가 SIGINT·`--duration` 없이 끝난 실행이 두 번 있었다(하나는 9/17 15:22 `minimal_clock.py` 창 모드 9.7 s). 같은 기계에 다른 사람의 Isaac 이 떠 있던 것과 관련이 있을 수 있다(판단, 미확인). 이제 그 사유로 끝나면 `app_state kit_running=… exiting=… stage_missing=…` 을 찍는다.
+- **ros 모드 첫 실행 종료와 재실행.** 9/17 첫 `--mode ros` 는 기동 직후 물리 핸들이 사라져 끝났다(타임라인 STOP 이 원인으로 보이나 누가 멈췄는지 미확인). `7049c1a` 뒤 재실행에서는 STOP 이벤트가 없었고(`timeline_event` 는 PLAY 만) 정상 동작했다. 같은 조건이 다시 오면 `timeline_event type=STOP` 줄로 본다.
+- **운영 규칙: 같은 기계에 다른 사람의 Isaac 이 떠 있으면 띄우지 않는다.** GPU·도메인·스트리밍 포트를 나눠 쓰고, 위 두 문제와의 관련을 가를 수 없어서다. `pgrep -af isaacsim` 으로 먼저 본다(보기만, 끄지 않는다).
+- 0.7단계 기본 배치의 도달 범위, 레일 드라이브 값(우리 선택값), 컨베이어가 봉투를 옮기는지, 레일 재배선이 하나의 articulation 으로 잡히는지는 전부 미확인이다(0.7단계 가정 표).
+- **시뮬 도중 prim 생성·삭제 금지.** 9/17 0.7단계 첫 실행에서 봉투 prim 을 지우자 "prim … was deleted while being used by a shape in a tensor view class" 로 physics tensor view 가 무효화되고 다음 관절 읽기가 실패했다(exit 1). 조제실 스테이지는 봉투를 기동 때 풀(`--pouch-pool`)로 만들어 텔레포트로만 옮기고, 보충 데모의 attach 도 관절 prim 대신 매 스텝 텔레포트로 따라가게 바꿨다(`2961136`, 미실행). 0.5단계 `--attach` 는 실행 중 FixedJoint prim 을 만들고 지우는데 9/17 에 문제가 없었다.
+- **0.7단계 약통이 투입구에 안 들어감.** 9/17 우회 재실행: 레일이 운반 중 목표에 0.35 m 못 미친 채 다음 단계로 넘어갔고, 넣는 동안 `rail_y` 가 밀렸고, 놓자 약통이 바닥으로 떨어졌고, 재스폰 뒤 약통이 누웠다. 도달 기준 전환·레일 목표 유지·선반에서 빼는 단계·재스폰 확인 줄(`82e440a`)은 미실행이다. 약통이 선반 옆판에 걸렸다는 설명은 확인되지 않았다.
+- 헤드리스 경로(#94)와 livestream 접속은 아직 실행하지 않았다.
 
 ## `src/`와의 경계
 
@@ -303,7 +326,7 @@ simulation 레인(세준)의 몫이다. 여기서는 구현하지 않고 후보�
 
 ## Isaac ↔ ROS 어댑터 인터페이스 (JSON, v1)
 
-조제실 스테이지(`pharmacy_stage.py`)가 계약 타입 대신 쓰는 토픽이다. **이 표가 기준 문서다.** 시스템 ROS 쪽 어댑터(`rokey_p3_bringup` 의 `isaac_adapter`, 정비 담당)가 이 토픽을 계약 이름·타입(`/pharmacy/dispense`, `/sim/reset`, `/pharmacy/belt`, `/events`)으로 바꾼다. 어댑터는 `sim/` 을 import 하지 않는다.
+조제실 스테이지(`pharmacy_stage.py`)가 계약 타입 대신 쓰는 토픽이다. **이 표가 기준 문서다.** 결정 기록은 ADR 0002(proposed, 기록 세션 작성 중, `docs/adr/`)에 둔다. 시스템 ROS 쪽 어댑터(`rokey_p3_bringup` 의 `isaac_adapter`, 정비 담당)가 이 토픽을 계약 이름·타입(`/pharmacy/dispense`, `/sim/reset`, `/pharmacy/belt`, `/events`)으로 바꾼다. 어댑터는 `sim/` 을 import 하지 않는다.
 
 왜 JSON 인가(2026-09-17 결정, 작전 세션 채택): Isaac Sim 5.1 은 Python 3.11 전용이고 내부 ROS 라이브러리는 공통 인터페이스만 싣는다([5.1 ROS 설치 안내](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/install_ros.html)).
 `rokey_p3_interfaces` 는 시스템 Jazzy(Python 3.12)로 빌드되므로 Isaac 안에서 import 되지 않는다고 봤다. Python 3.11 커스텀 빌드는 마스터 설치 작업이 필요해 택하지 않았다.
@@ -376,7 +399,7 @@ M0609 가 선반 맨 앞 캐니스터를 집어 빈 슬롯에 넣는 장면을 �
   dof 12개(팔 6 + 그리퍼 6), `finger_joint` 드라이브는 USD 값 그대로(stiffness 36.06, max effort 50), mimic 5개 stiffness 0. dof 종류가 전부 `type=invalid` 로 찍혔다. 종료 줄 `loop_hz=59.10 rtf=0.962`, exit 0. 기동 중 Ctrl+C 한 번이 섞인 오염된 실행이다.
 - selfdemo `--attach`(`5d6a10b`): 15:48:23 `canister_in_slot=True`, `canister_xyz=[0.3531, -0.2586, 0.0500]`, grasp 부터 insert 까지 `holding=True`. 재범이 화면으로 확인.
 - `--mode ros --attach`(`5d6a10b`): 기동 뒤 첫 관절 읽기에서 "Physics Simulation View is not created yet" 경고와 `TypeError` 로 끝났고 exit 는 0 이었다. `/m0609/*` 토픽은 하나도 안 보였다.
-- 이 관측들 뒤에 고친 것은 `fix/sim-m0609-grasp` 브랜치 커밋이다(아래 절). **그 수정들은 Isaac 에서 아직 실행되지 않았다.**
+- 이 관측들 뒤의 수정은 `fix/sim-m0609-grasp`(#98) 커밋이다. 그 뒤 실행 확인은 [단계 요약](#단계-요약)과 [알려진 문제](#알려진-문제미확인)에 모아 둔다.
 
 ### 모드
 
@@ -540,31 +563,13 @@ ros2 topic pub -w 1 --once /m0609/arm/joint_command sensor_msgs/msg/JointState \
   "{name: [joint_1, shoulder_pan_joint], position: [0.0, 0.0]}"          # Isaac 로그에 joint_command dropped
 ```
 
-**4. waypoint 7개 티칭** — `m0609_arm` 파라미터 `home_joint_positions`, `shelf_approach_joints`, `shelf_grasp_joints`, `slot_a_approach_joints`, `slot_a_insert_joints`, `slot_b_approach_joints`, `slot_b_insert_joints`(각 6개, rad).
-- 1차 후보: 2 의 `teach` 줄. `--loop 2 --loop-slots ab` 면 한 번에 slot_a_*·slot_b_* 가 다 나온다. `home_joint_positions` 는 시작 때 찍힌다.
-- 손으로 맞출 때: ros 모드로 띄운 채 관절 명령을 보내고 실제 값을 읽는다. GUI 가 있으면 슬롯·선반 자세를 눈으로 보며 값을 고친다.
+**4. waypoint 7개 티칭** — 아래 [teach 값 뽑기](#teach-값-뽑기). 손으로 고칠 때는 ros 모드로 띄운 채 관절 명령을 보내고 실제 값을 읽는다.
 
-  ```bash
-  ros2 topic pub -w 1 --once /m0609/arm/joint_command sensor_msgs/msg/JointState \
-    "{name: [joint_1, joint_2, joint_3, joint_4, joint_5, joint_6], position: [0.0, 0.0, 1.57, 0.0, 1.57, 0.0]}"
-  sleep 3; ros2 topic echo /m0609/joint_states --once --field position
-  ```
-
-  GUI 에서 관절을 직접 끌어 움직여도 이 스크립트는 명령이 오지 않는 동안 드라이브 목표를 바꾸지 않으므로 마지막 목표로 되돌아갈 수 있다(판단, 미관측). 그래서 명령을 보내고 읽는 방식을 기본으로 한다.
-- 읽은 값은 파라미터 파일로 남긴다(저장소 밖, 실행 기록에 경로와 sha256).
-
-  ```yaml
-  m0609_arm:
-    ros__parameters:
-      use_sim_time: true
-      home_joint_positions: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-      shelf_approach_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-      shelf_grasp_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-      slot_a_approach_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-      slot_a_insert_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-      slot_b_approach_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-      slot_b_insert_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-  ```
+```bash
+ros2 topic pub -w 1 --once /m0609/arm/joint_command sensor_msgs/msg/JointState \
+  "{name: [joint_1, joint_2, joint_3, joint_4, joint_5, joint_6], position: [0.0, 0.0, 1.57, 0.0, 1.57, 0.0]}"
+sleep 3; ros2 topic echo /m0609/joint_states --once --field position
+```
 
 **5. `m0609_arm` 으로 `Refill` 반복** — 3 의 Isaac(`--mode ros`)을 띄운 채 새 ROS 셸 둘. 도메인은 Isaac 과 같게(`export ROS_DOMAIN_ID=$P3_DOMAIN`).
 
@@ -572,6 +577,8 @@ ros2 topic pub -w 1 --once /m0609/arm/joint_command sensor_msgs/msg/JointState \
 source /opt/ros/jazzy/setup.bash && source "$P3_WS_INSTALL/setup.bash"
 ros2 run rokey_p3_manipulation m0609_arm --ros-args --params-file /absolute/path/to/m0609_waypoints.yaml
 ```
+
+파라미터 파일을 만드는 법은 [manipulation README](../src/rokey_p3_manipulation/README.md#m0609_arm) 를 따른다(팔 레인이 쓴다).
 
 ```bash
 source /opt/ros/jazzy/setup.bash && source "$P3_WS_INSTALL/setup.bash"
@@ -583,6 +590,15 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 종료는 `m0609_arm` 과 Isaac 모두 각 터미널에서 Ctrl+C(SIGINT). 종료 줄과 `echo "exit=${PIPESTATUS[0]}"` 를 보고한다.
 
 **보고할 것**: 0 출력, 1 로그(와 조정한 재실행), 2 의 바퀴 줄 몇 개와 `teach` 줄, 3 로그와 토픽 출력, 4 에서 쓴 값, 5 의 feedback·결과·`respawn` 줄·양쪽 로그. 관측과 판단을 나눠 적는다.
+
+### teach 값 뽑기
+
+`m0609_arm` 의 관절 waypoint 7개(`home_joint_positions`, `shelf_approach_joints`, `shelf_grasp_joints`, `slot_a_approach_joints`, `slot_a_insert_joints`, `slot_b_approach_joints`, `slot_b_insert_joints`, 각 6개 rad)를 selfdemo 로그에서 뽑는다.
+
+1. **selfdemo 한 번 실행으로 7개 한 세트를 얻는다.** `--loop 2 --loop-slots ab` 로 돌리면 시작 때 `teach home_joint_positions=[…]`, 첫 바퀴에 `shelf_*`·`slot_a_*`, 둘째 바퀴에 `slot_b_*` 가 찍힌다(`--attach` 여도 값은 같다).
+2. **다른 실행의 값과 섞지 않는다.** IK 는 현재 관절값에서 풀기 시작하므로 실행마다 같은 자세라도 다른 해가 나올 수 있다. 특히 **joint_6 은 2π 만큼 갈린다**(같은 손목 방향이 -3.78 과 2.50 처럼 찍힌다). 한 세트 안에서는 이어지는 값이지만, 세트를 섞으면 `m0609_arm` 이 waypoint 사이에서 손목을 한 바퀴 돌린다.
+3. 배치(`--canister-xyz`, `--slot-xyz`, `--slot-b-xyz`, `--dispenser-height`)나 `--tool-yaw` 를 바꾸면 세트를 새로 뽑는다. 뽑은 실행의 커밋·인자·로그 경로를 값과 같이 남긴다.
+4. `m0609_arm` 에 넘기는 법: [manipulation README](../src/rokey_p3_manipulation/README.md#m0609_arm) 참조.
 
 ### 원격으로 보기: livestream
 
@@ -618,9 +634,9 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 
 `standalone/pharmacy_stage.py` 는 빈 월드에 조제실 한 칸을 세운다. 재범 지시(9/17): **약품 선반, 2축 레일 위 M0609, 조제기(보충 투입구·약 출구), 컨베이어**를 시나리오대로.
 근거는 [시나리오](../docs/planning/scenario.md) 1절(조제실: 보관 선반·조제기·컨베이어, 문 밖 적재 위치)과 원안 그림(`docs/images/scenario-concept-v0.webp`)이다.
-**2축 레일은 시나리오 문서에 없다**(문서는 "M0609 조제실 고정"). 9/17 재범 결정으로 넣었고, 문서 반영은 기록 담당 몫이다.
+2축 레일은 9/17 재범 결정이고, 시나리오 문서에는 #101 에서 제안으로 반영됐다.
 
-상태: **Isaac 에서 한 번도 실행되지 않았다.** dev01 에는 Isaac 이 없다.
+상태: 9/17 master02 에서 `147c8ee` 로 두 번 돌았다([단계 요약](#단계-요약), [알려진 문제](#알려진-문제미확인)). 그 뒤 수정은 미실행이다. dev01 에는 Isaac 이 없다.
 
 ### 배치 (기본값, 위에서 본 그림, 단위 m, 원점 = 레일 중심 바닥)
 
@@ -654,7 +670,10 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 
 - `--mode selfdemo`(기본): ROS 없이 배출 → 벨트 → 끝 정지 → `--pick-delay-s` 뒤 봉투 제거 → 다음 배출(`--loop`, 0 = 무한).
   `--robot-usd`·`--urdf`·`--robot-description` 이 있으면 **보충 반복**도 같이 돈다(`--refill-loop`, 0 = 무한): 레일로 선반 앞 이동 → 집을 칸 약통 위 → 내려가 잡기 → 들기 → 레일로 투입구 앞 이동 → 투입구 위 → 넣기 → 놓기 → 올라오기 → 레일 원점 → 약통을 칸에 되돌림. 바퀴마다 투입구 A·B 번갈아.
-  기본은 닫을 때 약통을 잡는 링크에 고정한다(`--attach` 방식). `--physics-grasp` 면 마찰로만 잡는다. 줄: `refill cycle=… phase=… kind=rail|tcp|hold target=…`, `refill reached … error_m=… rail=… canister=…`, `refill cycle=… canister_in_inlet=… sim_s=… next=…`, `refill respawn …`.
+  선반에는 앞쪽 지점(`--pull-margin`)을 거쳐 y 방향으로만 드나들고, 약통이 선반 밖일 때만 레일이 움직인다. 각 단계는 계획한 움직임 뒤 오차가 `--rail-tolerance`·`--tcp-tolerance`(0.01 m) 안이 되거나 `--phase-timeout-s` 가 지나야 끝난다.
+  기본은 닫을 때의 상대 자세로 약통을 매 스텝 그리퍼 링크에 텔레포트한다(attach, prim 편집 없음). `--physics-grasp` 면 마찰로만 잡는다.
+  줄: `rail drive joint=… stiffness=…`, `refill cycle=… phase=… kind=rail|tcp|hold target=…`, `refill reached|TIMEOUT … error_m=… extra_s=… rail=… canister=…`, `refill cycle=… canister_in_inlet=… sim_s=… next=…`, `refill respawn …`, `refill respawn_settled …`.
+  봉투는 기동 때 `--pouch-pool`(4) 개를 바닥 주차 줄(`--parking-origin`)에 만들고 스폰·제거·리셋 모두 텔레포트한다(`pouch_pool …`, `spawn … pool_slot=…`, `pouch_parked …`).
 - `--mode ros`: 위 [JSON 인터페이스](#isaac--ros-어댑터-인터페이스-json-v1) 6개 토픽. `--robot-usd` 가 있으면 0.5단계와 같은 `/m0609/joint_states`·`/m0609/arm/joint_command`·`/m0609/gripper/command`·`/m0609/gripper/holding`(이 스테이지에서는 항상 false) 과 레일 토픽 `/m0609/rail/joint_states`(S, `rail_x`·`rail_y`)·`/m0609/rail/joint_command`(R, position) 를 연다.
   **레일 토픽은 제안이고 계약 밖이다.** 계약 반영은 재범 결정으로 올라가 있다(작전 추천: 오케스트레이터는 보지 않고 팔 레인의 `m0609_arm` 이 구동).
 
