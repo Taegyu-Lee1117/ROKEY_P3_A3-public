@@ -82,11 +82,12 @@ def harness(orch, machine=None):
     """노드의 goal·cancel·결과 경로만 빌린다. 이벤트·주문 상태·Deliver 결과 발행은 적기만 한다."""
     borrowed = ('_run', '_send_goal', '_build_goal', '_cancel', '_call', '_feed', '_hold', '_server_ready',
                 '_flush_waiting', '_finish_unsent_cancels', '_on_feedback', '_on_goal_response', '_on_result',
-                '_read_result', '_on_service')
+                '_read_result', '_on_service', '_abandon_undrained', '_wait_limit')
     node = type('Harness', (), {name: getattr(orch.OrchestratorNode, name) for name in borrowed})()
     node._lock = threading.RLock()
     node._epoch = 1
     node._goals = {}
+    node._drain_tokens = []
     node._unsent_cancels = []
     node._action_clients = {name: _ActionClient() for name in (fsm.GO_TO_ZONE, fsm.PICK_POUCH, fsm.SCAN_TAG)}
     node._dispense = sw._ServiceClient()

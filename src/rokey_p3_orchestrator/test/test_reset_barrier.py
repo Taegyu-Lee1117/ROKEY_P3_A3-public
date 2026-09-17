@@ -19,6 +19,8 @@ orch = sw.orch
 ORDER = gt.ORDER
 REQUEST = gt.REQUEST
 RID = 'r001-0001'
+DISPENSER = {'items': {gt.ITEM: [{'slot': 'a', 'lot_id': 'x', 'expiry': '2027-01-01', 'count': 5},
+                                 {'slot': 'b', 'lot_id': 'y', 'expiry': '2027-02-01', 'count': 5}]}}
 
 
 def calls(commands):
@@ -251,8 +253,7 @@ def test_return_rejection_never_marks_lap_success():
 
 def test_reload_stores_reads_the_file_only_after_reset_ok(orch, monkeypatch):
     """재고·선반·사용 표 초기화는 /sim/reset ok 뒤다. 진입 때는 그대로 둔다."""
-    document = {'items': {gt.ITEM: [{'slot': 'a', 'lot_id': 'x', 'expiry': '2027-01-01', 'count': 5},
-                                    {'slot': 'b', 'lot_id': 'y', 'expiry': '2027-02-01', 'count': 5}]}}
+    document = DISPENSER
     monkeypatch.setattr(orch, 'read_yaml', lambda path: document)
     node = harness(orch, gt.trip())
     node._dispenser_path = 'dispenser.yaml'
@@ -268,3 +269,100 @@ def test_reload_stores_reads_the_file_only_after_reset_ok(orch, monkeypatch):
     node._on_service(fsm.RESET, token, types.SimpleNamespace(result=lambda: types.SimpleNamespace(ok=True, message='')))
     assert node._fsm.inventory is not before and node._refill.inventory is node._fsm.inventory
     assert node._used_requests == set() and node._used_orders == set()
+
+
+def test_drain_timeout_forgets_unterminated_goals(orch, monkeypatch):
+    """drain 상한을 넘긴 goal 은 goal 표에서 뺀다. 다음 리셋이 그 goal 을 또 10 s 기다리지 않는다."""
+    wall = types.SimpleNamespace(now=0.0)
+    monkeypatch.setattr(orch, 'time', types.SimpleNamespace(monotonic=lambda: wall.now))
+    monkeypatch.setattr(orch, 'read_yaml', lambda path: DISPENSER)
+    node = harness(orch, gt.trip(cancel_wait_s=10.0))
+    node._dispenser_path = 'dispenser.yaml'
+    node._refill = rp.RefillPlanner(None, epoch=1)
+    node._used_requests, node._used_orders = set(), set()
+    node._sim_reset.ready = True
+    node._run(node._fsm.request(REQUEST))
+    [(_, response)] = node._action_clients[fsm.GO_TO_ZONE].sent
+    [trip_token] = list(node._goals)
+    trip_handle = gt._Handle()
+    response.resolve(trip_handle)                                   # 수락됐지만 결과가 안 온다
+    refill_token = fsm.Token(1, 'refill', 1)
+    node._goals[refill_token] = orch.GoalEntry(rp.REFILL)           # 수락 응답도 안 온다
+
+    node._on_reset(types.SimpleNamespace(epoch=0), types.SimpleNamespace(ok=None, message=''))
+    wall.now = 9.9
+    node._run(node._fsm.tick(0.0, wall.now))
+    assert node._sim_reset.calls == [] and set(node._goals) == {trip_token, refill_token}
+    wall.now = 10.0
+    node._run(node._fsm.tick(0.0, wall.now))
+    assert len(node._sim_reset.calls) == 1
+    assert node._goals == {}                                        # 종결이 안 온 두 goal 을 표에서 뺐다
+
+    # 뺀 goal 이 늦게 수락되면 곧바로 cancel 하고 표에 다시 넣지 않는다. 늦은 결과도 표를 안 바꾼다.
+    refill_handle = gt._Handle()
+    node._on_goal_response(rp.REFILL, refill_token, types.SimpleNamespace(result=lambda: refill_handle))
+    assert refill_handle.cancel_calls == 1 and node._goals == {}
+    trip_handle.result_future.resolve(gt.result_of(orch, orch.GoalStatus.STATUS_CANCELED, arrived=False, message=''))
+    assert node._goals == {}
+
+    token = node._fsm._expected[fsm.RESET]
+    node._on_service(fsm.RESET, token, types.SimpleNamespace(result=lambda: types.SimpleNamespace(ok=True, message='')))
+    assert node._fsm.state == fsm.IDLE
+
+    # 다음 리셋: 기다릴 goal 이 없으니 wall 이 흐르지 않아도 곧바로 /sim/reset 이다.
+    node._on_reset(types.SimpleNamespace(epoch=0), types.SimpleNamespace(ok=None, message=''))
+    assert len(node._sim_reset.calls) == 2 and node._epoch == 3
+
+
+def test_reset_server_discovery_uses_the_whole_reset_timeout(orch, monkeypatch):
+    """/sim/reset 서버가 늦게 보여도 reset_timeout_s(30 s wall) 안이면 barrier 가 끝난다. 넘으면 그때 failed."""
+    wall = types.SimpleNamespace(now=0.0)
+    monkeypatch.setattr(orch, 'time', types.SimpleNamespace(monotonic=lambda: wall.now))
+    monkeypatch.setattr(orch, 'read_yaml', lambda path: DISPENSER)
+
+    def barrier():
+        node = harness(orch, gt.trip())
+        node._server_wait = orch.ServerWait(10.0)
+        node._dispenser_path = 'dispenser.yaml'
+        node._refill = rp.RefillPlanner(None, epoch=1)
+        node._used_requests, node._used_orders = set(), set()
+        node._sim_reset.ready = False
+        wall.now = 0.0
+        node._on_reset(types.SimpleNamespace(epoch=0), types.SimpleNamespace(ok=None, message=''))
+        return node
+
+    def tick(node, now):
+        wall.now = now
+        node._flush_waiting()
+        node._run(node._fsm.tick(0.0, now))
+
+    # 서버가 25 s 에 보인다: server_wait_s(10 s) 를 넘었어도 거부하지 않고 부른다.
+    node = barrier()
+    tick(node, 10.0)
+    assert not node._fsm.barrier_failed and node._sim_reset.calls == []
+    node._sim_reset.ready = True
+    tick(node, 25.0)
+    assert len(node._sim_reset.calls) == 1
+    token = node._fsm._expected[fsm.RESET]
+    node._on_service(fsm.RESET, token, types.SimpleNamespace(result=lambda: types.SimpleNamespace(ok=True, message='')))
+    assert node._fsm.state == fsm.IDLE
+
+    # 끝내 안 보이면 30 s 에 failed. 호출은 나가지 않는다.
+    node = barrier()
+    tick(node, 29.9)
+    assert not node._fsm.barrier_failed
+    tick(node, 30.0)
+    assert node._fsm.barrier_failed and node._sim_reset.calls == []
+    assert node._server_wait.tokens() == ()
+
+
+def test_reset_always_raises_the_epoch_by_one(orch):
+    """계약 4절: 리셋마다 +1. 요청의 epoch 는 쓰지 않고 응답 message 에 실제 epoch 를 적는다."""
+    node = harness(orch, gt.trip())
+    node._refill = rp.RefillPlanner(None, epoch=1)
+    node._sim_reset.ready = True
+    reply = node._on_reset(types.SimpleNamespace(epoch=7), types.SimpleNamespace(ok=None, message=''))
+    assert node._epoch == 2 and node._fsm.epoch == 2
+    assert reply.ok and reply.message.startswith('epoch=2 ') and 'epoch=7' in reply.message
+    [call] = node._sim_reset.calls
+    assert call.epoch == 2
