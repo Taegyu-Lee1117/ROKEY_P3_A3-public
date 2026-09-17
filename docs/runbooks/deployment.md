@@ -35,6 +35,34 @@ git diff --exit-code
 ros2 run rokey_p3_orchestrator event_logger --ros-args -p use_sim_time:=true -p run_host:=master02
 ```
 
+`stub_loop.launch.py` 로 띄우면 같은 값을 launch 인자 `run_host:=master02` 로 준다.
+
+### 중지
+
+`ros2 launch` 는 **SIGINT** 로 내린다. `event_logger` 는 멈출 때 run 을 닫으면서 `orders.jsonl`·`meta.json` 을 쓴다.
+이 두 파일이 없는 run 에는 판정이 없으므로 evidence 로 쓰지 않는다.
+
+1. 터미널에서 띄웠으면 그 터미널에서 Ctrl+C.
+2. tmux 안에서 띄웠으면 `tmux send-keys -t <세션> C-c`. `tmux kill-session` 으로 닫지 않는다.
+3. docker 로 띄웠으면 launch 가 컨테이너의 PID 1 이 되게 `exec ros2 launch …` 로 시작하고, `docker kill -s INT <컨테이너>` 로 내린다. `docker stop` 은 쓰지 않는다.
+4. 멈춘 뒤 run 디렉토리에 `orders.jsonl`·`meta.json` 이 있는지 본다. 없으면 그 run 을 evidence 로 쓰지 않고 [진단 packet](../templates/diagnostic.md)에 적는다.
+
+```bash
+docker run -d --name p3-stub <마운트·네트워크 옵션> ros:jazzy-ros-base-noble bash -c \
+  "source /opt/ros/jazzy/setup.bash && source install/setup.bash && exec ros2 launch rokey_p3_bringup stub_loop.launch.py run_host:=master02"
+docker kill -s INT p3-stub
+```
+
+왜 SIGINT 인가:
+- `ros2 launch` 는 SIGTERM 을 받으면 자식 노드에 신호를 넘기지 않고 끝난다. 원인은 #65 에서 jazzy launch 소스를 읽고 판단했다.
+- `docker stop` 은 SIGTERM 을 보내고 10 s 뒤 SIGKILL 이다. 그래서 `event_logger` 가 run 을 닫지 못한다.
+- 셸의 작업 프로세스 그룹에 오는 SIGHUP(tmux 창 닫기)은 #65 이후 `event_logger` 가 받아 run 을 닫는다. 다만 launch 전체가 정리되는지는 확인하지 않았다. 그래서 규칙은 `send-keys C-c` 다(#65 작전 결정).
+
+확인(기록 세션, `dev01` docker, `main` `7ac85b7`, launch 를 PID 1 로 둔 컨테이너 둘):
+- `docker kill -s INT`: exit 0, `orders.jsonl`·`meta.json` 이 생김.
+- `docker stop`: 10 s 뒤 exit 137, 두 파일 없음.
+- tmux 와 셸의 `kill` 은 미실행.
+
 마스터 observer는 현장 코드를 수정하지 않는다.
 문제 발생 시 [진단 packet](../templates/diagnostic.md)을 클라우드에 보낸다.
 긴급 정지와 승인된 롤백은 가능하다. 새 실행 기록을 남긴다.

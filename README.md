@@ -34,6 +34,7 @@ Isaac Sim 없이 ROS 2 노드만으로 배송 한 바퀴를 돌린다.
 
 - Ubuntu 24.04 + ROS 2 Jazzy(`/opt/ros/jazzy`), `colcon`, `git`, Python 3. 또는 docker 이미지 `ros:jazzy-ros-base-noble`.
 - 저장소는 익명 HTTPS 로 받을 수 없다(2026-09-17 확인). 접근 권한이 있는 GitHub 계정으로 받는다.
+
 ```bash
 git clone https://github.com/jaebeom/ROKEY_P3_A3.git
 cd ROKEY_P3_A3
@@ -80,7 +81,8 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py
 성공이면 아래 순서로 보인다.
 
 1. `order_generator` 로그에 `Deliver 결과 success=True [ord-0002=DELIVERED]` 가 찍힌다. 기본 주문 풀의 첫 요청이 `ord-0002`(긴급)다.
-2. 요청은 한 건만 보낸다(`max_requests` 기본 1). launch 는 스스로 끝나지 않는다. **Ctrl+C 로 멈춘다.**
+2. 요청은 한 건만 보낸다(`max_requests` 기본 1). launch 는 스스로 끝나지 않는다. **Ctrl+C(SIGINT) 로 멈춘다.**
+   `docker stop` 이나 `kill`(SIGTERM)로 내리면 launch 가 자식 노드에 신호를 넘기지 않아 `orders.jsonl`·`meta.json` 이 남지 않을 수 있다. tmux·docker 에서 멈추는 법은 [배포 runbook 의 중지](docs/runbooks/deployment.md#중지).
 3. run 기록은 `$HOME/.ros/rokey_p3/runs/<run-id>/` 에 생긴다. `ROS_HOME` 을 정했으면 그 아래, `log_dir:=<경로>` 를 주면 그 경로다.
    도는 동안에는 `events.jsonl`, `order_status.jsonl`, `cabinet.jsonl` 이 있다. 멈춘 뒤에 `orders.jsonl`, `meta.json` 이 더 생긴다.
 4. 멈춘 뒤 판정을 본다.
@@ -93,6 +95,18 @@ cat "$HOME"/.ros/rokey_p3/runs/*/orders.jsonl
 이 `SUCCESS` 는 오케스트레이터의 주장(`DELIVERED`)이 아니다. 스텁 시뮬레이터의 보관함 관측으로 `event_logger` 가 쓴 것이다([계약 8절](docs/architecture/delivery-contract-v1.md#8-검증)).
 `events.jsonl` 의 이벤트는 [계약 2.6절](docs/architecture/delivery-contract-v1.md#26-이벤트-누가-무엇을-내는가)의 한 바퀴에 긴급 요청의 `ARRIVING` 이 더해진 22개다.
 run 을 여러 번 돌렸으면 `runs/` 아래 가장 최근 디렉토리를 본다.
+
+상황에 따라 주는 인자. 전체 인자 표는 [`rokey_p3_bringup`](src/rokey_p3_bringup/README.md)에 있다.
+
+- `run_host:=master01` 또는 `run_host:=master02`: evidence 로 남길 run. 비우면 run ID 의 호스트 칸이 hostname 이 되어 [evidence run ID 규칙](schemas/README.md)에 안 맞는다.
+- `publish_clock:=false`: Isaac 브릿지가 `/clock` 을 낼 때. 스텁 시뮬레이터가 `/clock` 을 내지 않고 브릿지 시계를 따른다.
+- `emulate_m0609:=false`: 브릿지가 `/m0609/joint_states`·`/m0609/gripper/holding` 을 낼 때.
+- 조제실 구간만(`pharmacy_only`): `stub_loop.launch.py` 에는 이 인자가 아직 없다. orchestrator 노드 파라미터라서 노드를 따로 띄울 때만 켜진다.
+  launch 가 orchestrator 를 같이 띄우므로 지금은 launch 하나로 조제실 구간만 돌릴 수 없다.
+
+```bash
+ros2 run rokey_p3_orchestrator orchestrator --ros-args -p use_sim_time:=true -p pharmacy_only:=true
+```
 
 ### 5. 저장소 검사
 
@@ -117,10 +131,13 @@ ruff check .          # pipx install ruff==0.15.8
 | 단계 | 누가·어디서·무엇으로 확인했나 |
 | --- | --- |
 | 1 `git clone` | 기록 세션 미실행. 익명 HTTPS 접근이 인증을 요구하는 것만 `git ls-remote` 로 확인(2026-09-17) |
-| 1 `docker run` | 기록 세션, `dev01`, 2026-09-17. 위 옵션 그대로(대화형 `-it` 만 빼고)로 컨테이너를 띄워 2-4단계 코드 블록을 이 README 에서 추출해 돌렸다. 이미지 `ros:jazzy-ros-base-noble` 은 Ubuntu 24.04.4, `ROS_DISTRO=jazzy` |
-| 2 빌드 | 기록 세션, 위 컨테이너, `main` `5d16d38` 을 새로 풀어 빌드: `Summary: 7 packages finished`, exit 0. 정비 세션도 같은 이미지에서 `546c142` 로 같은 결과(브랜치 `feat/bringup-stub-sim-publish-clock` PR 본문). GitHub CI 결과는 기록 세션이 볼 수 없었다 |
-| 3 테스트 | 기록 세션, 같은 컨테이너, `5d16d38`: `Summary: 175 tests, 0 errors, 0 failures, 0 skipped`. 정비 세션 `546c142` 도 175 |
-| 4 스텁 한 바퀴 | 기록 세션, 같은 컨테이너, `5d16d38`. Ctrl+C 대신 `timeout -s INT 40` 으로 40 s 뒤 SIGINT 를 보냈다. `Deliver 결과 success=True [ord-0002=DELIVERED]`, 멈춘 뒤 `orders.jsonl` 에 `"state": "SUCCESS"`·`"cabinet_id": "bed_a2/cabinet"`, `meta.json` 도 생김. 따로 한 실행에서 이벤트 22개, 기동 뒤 12 s 에 `Deliver 결과`, 그 시점 run 디렉토리에는 `cabinet.jsonl`·`events.jsonl`·`order_status.jsonl` 만 있음을 확인. 사람이 Ctrl+C 를 누른 확인은 아니다 |
+| 1 `docker run` | 기록 세션, `dev01`, 2026-09-17. `5d16d38` 에서 이 README 의 2-4단계 코드 블록을 추출해 위 옵션(대화형 `-it` 만 빼고)으로 돌렸다. `7ac85b7` 에서는 같은 이미지·같은 명령을 스크립트로 다시 돌렸다. 이미지 `ros:jazzy-ros-base-noble` 은 Ubuntu 24.04.4, `ROS_DISTRO=jazzy` |
+| 2 빌드 | 기록 세션, 위 컨테이너, `main` `7ac85b7`: `Summary: 7 packages finished`, exit 0. GitHub CI 의 `main` push 실행도 `7ac85b7` 에서 success(run 35178078916) |
+| 3 테스트 | 기록 세션, 같은 컨테이너, `7ac85b7`: `Summary: 225 tests, 0 errors, 0 failures, 0 skipped` |
+| 4 스텁 한 바퀴 | 기록 세션, `7ac85b7`, `run_host:=master02`, Ctrl+C 대신 `timeout -s INT 40`: `Deliver 결과 success=True [ord-0002=DELIVERED]`, run 디렉토리 이름에 `master02`, 멈춘 뒤 `orders.jsonl` 에 `"state": "SUCCESS"`·`"cabinet_id": "bed_a2/cabinet"`, `meta.json` 있음. 이벤트 22개, 도는 동안 파일 셋은 `5d16d38` 에서 확인. 사람이 Ctrl+C 를 누른 확인은 아니다 |
+| 4 멈추기 | 기록 세션, `7ac85b7`, launch 를 PID 1(`exec ros2 launch`)로 둔 컨테이너 둘. `docker kill -s INT`: exit 0, `orders.jsonl`·`meta.json` 생김. `docker stop`: 10 s 뒤 exit 137, 두 파일 없음. 셸에서 `kill`(SIGTERM)과 tmux 는 기록 세션 미실행. launch 가 SIGTERM 을 자식에게 넘기지 않는다는 원인은 #65(jazzy launch 소스 읽기) |
+| 4 `publish_clock:=false`, `emulate_m0609:=false` | 기록 세션, `7ac85b7`: 두 인자를 주면 `/stub_sim` 의 두 파라미터가 False, `/clock` 발행자 0, `/m0609/joint_states` 발행자 없음. 인자 없이 띄우면 둘 다 발행자 1. 실제 브릿지와 함께 돈 확인은 없다(#54, #66) |
+| 4 `pharmacy_only` | 기록 세션, `7ac85b7`: 위 `ros2 run` 명령으로 띄우면 기동 로그에 `pharmacy_only=True`. 그 상태로 한 바퀴를 돈 확인은 없다. FSM 규칙과 L1 은 #57. launch 인자가 없다는 것은 `stub_loop.launch.py` 를 읽고 확인 |
 | 5 저장소 검사 | 기록 세션, `dev01` 호스트(Python 3.14.4, ruff 0.15.8 은 가상환경에 설치): 네 명령 모두 통과. `pipx` 설치 명령은 기록 세션 미실행 |
 
 ## 저장소 구조
