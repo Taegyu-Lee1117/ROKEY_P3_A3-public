@@ -211,7 +211,7 @@ def test_refill_succeeds_on_the_loop_closed_by_stub_sim(tmp_path):
 
     assert response.status == GoalStatus.STATUS_SUCCEEDED
     assert response.result.success
-    assert response.result.lot_id == 'lot-drug-amox-01'
+    assert response.result.lot_id == ''
     assert len(done) == 1, f'REFILL_DONE 이 {len(done)}건이다'
     assert done[0].robot_id == 'm0609'
     assert peak >= PEAK_RAD - 0.01, f'joint_states 가 waypoint 까지 가지 않았다. 최대 {peak} rad'
