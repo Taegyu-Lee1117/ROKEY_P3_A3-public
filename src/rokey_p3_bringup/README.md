@@ -74,7 +74,7 @@ ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset "{epoch: 2}"
 - `stub_arm` 은 액션 결과를 먼저 돌려주고 홈 복귀를 그 뒤에 끝낸다. 그래서 `ARM_HOME` 이
   `LOAD_DONE`·`ORDER_DONE` 뒤에 온다. 계약 2.6절의 순서가 그것이다.
 - `stub_arm` 은 `/m0609/refill` 을 맡을 때(`serve_refill`) 실물 `m0609_arm` 처럼 `/m0609/arm/at_home` 을 5 Hz(H)로 낸다.
-  `Refill` 실행 중 false, 결과 뒤 `home_s` 에 true(UR5 쪽과 같은 규칙). 홈 복귀 도중 `RESET_BEGIN` 이 오면 홈에 닿지 않고,
+  `Refill` 실행 중 false, 결과 뒤 `home_s` 에 true(UR5 쪽과 같은 규칙). 홈 복귀 도중 `RESET_BEGIN` 이 오거나 barrier 안에서 `Refill` 이 끝나면 홈에 닿지 않고,
   같은 epoch 의 `RESET_DONE` 을 처음 받으면 보충 로트 순번을 처음부터 세고 `home_s` 뒤 홈에 닿는다(실물 `on_reset_begin`·`on_reset` 과 같다).
   `serve_refill=false`(`use_stub_m0609:=false`)면 이 토픽을 내지 않는다. 작성자는 실물 하나다. `stub_sim` 은 M0609 를 흉내 내도 이 토픽을 내지 않는다.
   실물은 `/sim/reset` 이 관절을 홈으로 옮기면 `RESET_DONE` 전에도 true 가 될 수 있다. 스텁은 관절을 모르므로 `RESET_DONE` 을 기다린다.
@@ -187,6 +187,7 @@ colcon test --packages-select rokey_p3_bringup
 
 - `test_stub_arm_publishes_m0609_at_home_around_a_refill` — 쉬는 동안 2 s 에 8건에서 12건(5 Hz), 모두 true. `Refill` 실행 중 false, 결과 뒤 `home_s` 에 true.
 - `test_m0609_at_home_waits_for_reset_done` — 결과 직후 `RESET_BEGIN`(e2). `home_s` 가 지나도 false 이고, `RESET_DONE`(e2) 뒤 `home_s` 에 true. 리셋 뒤 `Refill` 의 lot_id 가 다시 `-01` 이다.
+- `test_refill_that_ends_inside_the_barrier_homes_only_after_reset_done` — `Refill` 실행 중 `RESET_BEGIN`(e2). barrier 안에서 결과가 나도 `home_s` 가 지나도록 false 이고, `RESET_DONE`(e2) 뒤 `home_s` 에 true.
 - `test_one_writer_for_m0609_at_home[stub|real]` — 작성자가 하나다. 기본 구성은 `stub_arm`, `serve_refill=false` 와 실물 `m0609_arm` 구성은 `m0609_arm`.
 
 ## 검증 방법

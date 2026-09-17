@@ -29,7 +29,7 @@ goal 수락도 실물과 같은 순서로 본다. 형식 오류, 이미 활성 g
 /m0609/arm/at_home 은 실물 m0609_arm 처럼 5 Hz(H)로 낸다. serve_refill 이 false 면(실물이 /m0609/refill 을 맡을 때)
 publisher 를 만들지 않는다. 같은 이름을 둘이 내지 않게 한다. 규칙은 UR5 쪽과 같다: Refill 실행 중 false,
 결과를 돌려준 뒤 home_s 에 true. 리셋은 실물과 같게 한다.
-- RESET_BEGIN 이 오면 진행 중인 홈 복귀를 멈춘다(홈에 닿지 않고 false 로 남는다).
+- RESET_BEGIN 이 오면 진행 중인 홈 복귀를 멈춘다. barrier 중에 끝난 Refill 도 홈에 닿지 않는다(false 로 남는다).
 - 같은 epoch 의 RESET_DONE 을 처음 받으면 보충 로트 순번을 처음부터 세고, 홈 밖이고 실행 중인 Refill 이 없으면
   다시 home_s 복귀한다.
 실물은 /sim/reset 이 관절을 홈으로 옮기면 RESET_DONE 전에도 true 가 될 수 있다.
@@ -317,8 +317,8 @@ class StubArm(Node):
         return self._accept_unless_busy('_refill_active')
 
     def _schedule_m0609_home(self):
-        """home_s 뒤 M0609 가 홈에 닿는다. 그 사이 barrier 경계를 지났거나 새 Refill 이 돌면 닿지 않는다
-        (실물은 RESET_BEGIN 에서 복귀를 멈추고 RESET_DONE 에서 다시 시작한다)."""
+        """home_s 뒤 M0609 가 홈에 닿는다. barrier 경계를 지났거나, barrier 중이거나, 새 Refill 이 돌면 닿지 않는다
+        (실물은 barrier 중 복귀 명령을 내지 않고 RESET_DONE 에서 다시 시작한다)."""
         with self._lock:
             generation = self._fence.generation
         timer = None
@@ -326,7 +326,7 @@ class StubArm(Node):
         def arrive_home():
             self.destroy_timer(timer)
             with self._lock:
-                if self._fence.generation == generation and not self._refill_active:
+                if self._fence.generation == generation and not self._fence.fenced and not self._refill_active:
                     self._m0609_at_home = True
 
         timer = self.create_timer(self._home_s, arrive_home)

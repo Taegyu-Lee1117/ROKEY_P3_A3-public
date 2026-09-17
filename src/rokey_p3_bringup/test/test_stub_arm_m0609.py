@@ -4,6 +4,8 @@
   결과 뒤 home_s 에 true.
 - test_m0609_at_home_waits_for_reset_done: 결과 뒤 홈 복귀 중에 RESET_BEGIN 이 오면 홈에 닿지 않고,
   같은 epoch 의 RESET_DONE 뒤 home_s 에 닿는다. 로트 순번도 처음부터 센다(실물 on_reset 과 같다).
+- test_refill_that_ends_inside_the_barrier_homes_only_after_reset_done: Refill 실행 중에 RESET_BEGIN 이 오고
+  barrier 안에서 결과가 나도 RESET_DONE 전에는 홈에 닿지 않는다.
 - test_one_writer_for_m0609_at_home[stub|real]: 토픽 작성자가 하나다.
   stub 은 기본 구성(stub_sim emulate_m0609 + stub_arm serve_refill)으로 stub_arm 하나,
   real 은 use_stub_m0609:=false 구성(stub_arm serve_refill=false + 실물 m0609_arm)으로 m0609_arm 하나.
@@ -169,6 +171,28 @@ def test_m0609_at_home_waits_for_reset_done(tmp_path):
     assert home_wall - reset_done_wall >= HOME_S * 0.7, f'RESET_DONE 뒤 {home_wall - reset_done_wall:.2f} s 만에 홈이다'
     assert first.lot_id == 'lot-drug-amox-01'
     assert second.lot_id == 'lot-drug-amox-01', f'리셋 뒤 로트 순번이 처음부터가 아니다: {second.lot_id}'
+
+
+def test_refill_that_ends_inside_the_barrier_homes_only_after_reset_done(tmp_path):
+    """RESET_BEGIN 뒤에 끝난 Refill(스텁은 실행 중 goal 을 멈추지 않는다)도 barrier 중에는 홈에 닿지 않는다."""
+    with running(tmp_path) as probe:
+        wait_until(lambda: probe.latest() is True, 5.0, f'{TOPIC} true 가 없다')
+        assert probe.client.wait_for_server(timeout_sec=10.0)
+        sent = probe.client.send_goal_async(Refill.Goal(item_id='drug-amox', slot=0))
+        wait_until(sent.done, 10.0, 'goal 응답이 없다')
+        assert sent.result().accepted
+        probe.publish_event(Event.RESET_BEGIN, 2)       # 실행(MOTION_S) 도중
+        result = sent.result().get_result_async()
+        wait_until(result.done, 30.0, 'Refill 결과가 오지 않았다')
+        done_wall = time.monotonic()
+        time.sleep(HOME_S + 1.0)
+        fenced = probe.since(done_wall)
+        probe.publish_event(Event.RESET_DONE, 2)
+        reset_done_wall = time.monotonic()
+        home_wall = first_true_after(probe, reset_done_wall, HOME_S + 2.0)
+
+    assert fenced and not any(fenced), f'barrier 중에 홈에 닿았다: {fenced}'
+    assert home_wall - reset_done_wall >= HOME_S * 0.7, f'RESET_DONE 뒤 {home_wall - reset_done_wall:.2f} s 만에 홈이다'
 
 
 @pytest.mark.parametrize('combination', ['stub', 'real'])
