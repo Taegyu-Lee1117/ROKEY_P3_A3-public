@@ -88,7 +88,10 @@ jobs:
   gate:
     name: CI gate
     needs: [changes, build-and-test]
-    if: always()
+    # always() 가 아니라 !cancelled() 다. 새 push 가 이전 run 을 취소하면(concurrency) gate 도 같이
+    # 취소돼 대체된 커밋에 가짜 빨간불이 남지 않는다. 문서 PR 의 build-and-test 는 skipped 라
+    # cancelled 가 아니므로 gate 가 돌아 ros=false 로 통과한다. 진짜 빌드 실패는 그대로 빨갛다.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     steps:
       - shell: bash
