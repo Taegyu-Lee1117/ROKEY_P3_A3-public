@@ -141,6 +141,11 @@ def build_parser():
                         help="a tcp phase ends when the TCP is within this of the target, m")
     parser.add_argument("--phase-timeout-s", type=common.positive_float, default=5.0,
                         help="sim seconds allowed after the planned motion to reach tolerance; then TIMEOUT and go on")
+    parser.add_argument("--via-tolerance", type=common.positive_float, default=0.03,
+                        help="tolerance for pass-through poses (above, lift, pull_out, retreat), m")
+    parser.add_argument("--ros-refill-selfdemo", action="store_true",
+                        help="in --mode ros, run the rail+arm refill loop by itself (ignores /m0609/* commands) so the "
+                             "adapter test shows refills on the same screen")
     parser.add_argument("--pull-margin", type=common.non_negative_float, default=0.12,
                         help="TCP enters and leaves the shelf through a point this far in front of it, m")
     parser.add_argument("--grasp-settle-s", type=common.non_negative_float, default=1.0)
@@ -698,16 +703,19 @@ def run(args):
                 link_pose, can_pose = demo_poses()
                 rail_now = tuple(map(float, robot.get_joint_positions()[arm["rail_idx"]]))
                 tcp_now = refill.tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
+                tolerance = roomlib.phase_tolerance(phase, kind, args.rail_tolerance, args.tcp_tolerance,
+                                                    args.via_tolerance)
                 if kind == "rail":
                     error = max(abs(rail_now[0] - goal[0]), abs(rail_now[1] - goal[1]))
-                    reached = error <= args.rail_tolerance
+                    reached = error <= tolerance
                 elif kind == "tcp":
                     error = math.dist(tcp_now, goal)
-                    reached = error <= args.tcp_tolerance
+                    reached = error <= tolerance
                 else:
                     error, reached = math.dist(tcp_now, goal), True
                 overtime = demo["step"] - demo["steps"]
-                if not reached and overtime < demo["timeout_updates"]:
+                # Allowance grows with the planned motion (4c07d8f: rail_home from x 1.05 ran out of a flat 5 s).
+                if not reached and overtime < demo["timeout_updates"] + demo["steps"]:
                     if kind == "rail":
                         arm["command"](arm["rail_idx"], list(goal))
                     else:
@@ -889,7 +897,9 @@ def run(args):
                                                              joint_indices=indices))
                     if closed is not None and closed != cell.holding():
                         cell.suck(closed, state["pouch"])
-                if arm_ros is not None and arm is not None:
+                if arm is not None and args.ros_refill_selfdemo:
+                    arm_tour_update()
+                elif arm_ros is not None and arm is not None:
                     arm_ros.spin_once()
                     targets, closed = arm_ros.take()
                     if targets:

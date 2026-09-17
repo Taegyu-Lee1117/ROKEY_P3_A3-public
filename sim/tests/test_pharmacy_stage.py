@@ -290,6 +290,22 @@ class RailRefillPlanTests(unittest.TestCase):
                                             (0, 0.2, 0), (0, 0.4), (-1.2, 1.2), (-0.3, 0.3), 0.06, 0.05)
         self.assertNotIn("pull_out", [s[0] for s in plan])
 
+    def test_rail_targets_stay_inside_the_limits(self):
+        for _phase, kind, target, _g in self.plan:
+            if kind == "rail":
+                self.assertTrue(-1.18 - 1e-9 <= target[0] <= 1.18 + 1e-9 and -0.28 - 1e-9 <= target[1] <= 0.28 + 1e-9)
+
+    def test_retreat_backs_off_toward_the_rail(self):
+        steps = {s[0]: s[2] for s in self.plan}
+        self.assertLess(steps["retreat"][1], steps["insert"][1])
+        self.assertEqual(steps["above_inlet"][2], steps["retreat"][2])
+
+    def test_phase_tolerances(self):
+        tol = self.layout.phase_tolerance
+        self.assertEqual(0.01, tol("rail_to_inlet", "rail", 0.01, 0.01, 0.03))
+        self.assertEqual(0.03, tol("above_canister", "tcp", 0.01, 0.01, 0.03))
+        self.assertEqual(0.01, tol("insert", "tcp", 0.01, 0.01, 0.03))
+
     def test_carry_clears_inlet_rim_and_insert_lands_in_the_inlet(self):
         steps = {s[0]: s[2] for s in self.plan}
         size = self.room["canister_size"][2]

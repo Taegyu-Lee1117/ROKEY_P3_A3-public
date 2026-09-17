@@ -671,7 +671,8 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 
 - `--mode selfdemo`(기본): ROS 없이 배출 → 벨트 → 끝 정지 → `--pick-delay-s` 뒤 봉투 제거 → 다음 배출(`--loop`, 0 = 무한).
   `--robot-usd`·`--urdf`·`--robot-description` 이 있으면 **보충 반복**도 같이 돈다(`--refill-loop`, 0 = 무한): 레일로 선반 앞 이동 → 집을 칸 약통 위 → 내려가 잡기 → 들기 → 레일로 투입구 앞 이동 → 투입구 위 → 넣기 → 놓기 → 올라오기 → 레일 원점 → 약통을 칸에 되돌림. 바퀴마다 투입구 A·B 번갈아.
-  선반에는 앞쪽 지점(`--pull-margin`)을 거쳐 y 방향으로만 드나들고, 약통이 선반 밖일 때만 레일이 움직인다. 각 단계는 계획한 움직임 뒤 오차가 `--rail-tolerance`·`--tcp-tolerance`(0.01 m) 안이 되거나 `--phase-timeout-s` 가 지나야 끝난다.
+  선반에는 앞쪽 지점(`--pull-margin`)을 거쳐 y 방향으로만 드나들고, 약통이 선반 밖일 때만 레일이 움직인다. 각 단계는 계획한 움직임 뒤 오차가 허용치 안이 되거나, `--phase-timeout-s` 에 계획 시간을 더한 만큼이 지나야 끝난다. 허용치는 레일 `--rail-tolerance`(0.01 m), 잡기·넣기 `--tcp-tolerance`(0.01 m), 지나가는 자세(위·들기·빼기·물러나기) `--via-tolerance`(0.03 m). 레일 목표는 관절 한계 0.02 m 안쪽으로 잡는다.
+  `--mode ros --ros-refill-selfdemo` 면 ros 모드에서도 이 보충 반복을 스스로 돌린다(그동안 `/m0609/*` 명령은 무시). 어댑터 연결 시험에서 보충을 같은 화면에 보이려는 옵션이다.
   기본은 닫을 때의 상대 자세로 약통을 매 스텝 그리퍼 링크에 텔레포트한다(attach, prim 편집 없음). `--physics-grasp` 면 마찰로만 잡는다.
   줄: `rail drive joint=… stiffness=…`, `refill cycle=… phase=… kind=rail|tcp|hold target=…`, `refill reached|TIMEOUT … error_m=… extra_s=… rail=… canister=…`, `refill cycle=… canister_in_inlet=… sim_s=… next=…`, `refill respawn …`, `refill respawn_settled …`.
   봉투는 기동 때 `--pouch-pool`(4) 개를 바닥 주차 줄(`--parking-origin`)에 만들고 스폰·제거·리셋 모두 텔레포트한다(`pouch_pool …`, `spawn … pool_slot=…`, `pouch_parked …`).

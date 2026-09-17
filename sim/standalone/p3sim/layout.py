@@ -139,7 +139,7 @@ def rail_target(point_xy, reach_offset_xy, x_limits, y_limits, rail_origin_xy=(0
 
 def plan_rail_refill(canister_xyz, canister_height, inlet_center, inlet_size, inlet_wall, rail_origin, reach_offset,
                      x_limits, y_limits, clearance, grip_depth, rail_home=(0.0, 0.0), shelf_front_y=None,
-                     pull_margin=0.12):
+                     pull_margin=0.12, limit_margin=0.02, retreat_back=0.10):
     """One refill cycle on the rail: park at the shelf, pick the canister top-down, park at the inlet, insert, go home.
 
     Steps are (phase, kind, target, gripper): kind "rail" (target = rail joint positions), "tcp" (target = TCP xyz
@@ -158,8 +158,14 @@ def plan_rail_refill(canister_xyz, canister_height, inlet_center, inlet_size, in
     above_canister = (cx, cy, safe_z)
     above_inlet = (inlet_center[0], inlet_center[1], safe_z)
     insert = (inlet_center[0], inlet_center[1], inlet_floor + 0.005 + below_tcp)
-    shelf_rail = rail_target((cx, cy), reach_offset, x_limits, y_limits, rail_origin[:2])
-    inlet_rail = rail_target(inlet_center[:2], reach_offset, x_limits, y_limits, rail_origin[:2])
+    # 9/17 master02 4c07d8f: a target exactly at the joint limit (rail_y 0.30) settled at 0.28 and timed out, so
+    # targets stay limit_margin inside the strokes.
+    x_in = (x_limits[0] + limit_margin, x_limits[1] - limit_margin)
+    y_in = (y_limits[0] + limit_margin, y_limits[1] - limit_margin)
+    shelf_rail = rail_target((cx, cy), reach_offset, x_in, y_in, rail_origin[:2])
+    inlet_rail = rail_target(inlet_center[:2], reach_offset, x_in, y_in, rail_origin[:2])
+    # Retreat backs off toward the rail as well as up (the straight-up point missed by 0.16 m on 9/17).
+    back_off = (inlet_center[0], inlet_center[1] - retreat_back, safe_z)
     front = None if shelf_front_y is None else (cx, shelf_front_y - pull_margin, safe_z)
     steps = [("rail_to_shelf", "rail", shelf_rail, "open")]
     if front:
@@ -177,9 +183,21 @@ def plan_rail_refill(canister_xyz, canister_height, inlet_center, inlet_size, in
         ("above_inlet", "tcp", above_inlet, "close"),
         ("insert", "tcp", insert, "close"),
         ("release", "hold", insert, "open"),
-        ("retreat", "tcp", above_inlet, "open"),
+        ("retreat", "tcp", back_off, "open"),
         ("rail_home", "rail", tuple(rail_home), "open"),
     ]
+
+
+VIA_PHASES = ("rail_to_shelf", "shelf_front", "above_canister", "lift", "pull_out", "rail_to_inlet", "above_inlet",
+              "retreat", "rail_home")  # pass-through poses: a looser tolerance is enough
+
+
+def phase_tolerance(phase, kind, rail_tolerance, tcp_tolerance, via_tolerance):
+    """Tolerance for ending a refill phase: the rail tolerance for rail moves, loose for pass-through poses,
+    precise for descend, grasp, insert and release."""
+    if kind == "rail":
+        return rail_tolerance
+    return via_tolerance if phase in VIA_PHASES else tcp_tolerance
 
 
 def deck_boxes(center, count, slot_size, wall, color=None):
