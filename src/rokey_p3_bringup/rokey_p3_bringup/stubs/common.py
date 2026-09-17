@@ -56,7 +56,7 @@ class EventIo:
         self._node = node
         self._robot_id = robot_id
         self._on_event = on_event
-        # stub_sim 은 /clock 을 만드는 쪽이라 use_sim_time 을 쓸 수 없다. 자기 stamp 를 준다.
+        # stub_sim 은 /clock 을 만들 때 use_sim_time 을 쓸 수 없어서 자기 stamp 를 준다.
         self._stamp = stamp_source or (lambda: node.get_clock().now().to_msg())
         self.epoch = 1
         self._publisher = node.create_publisher(Event, EVENTS_TOPIC, latched_qos(500))

@@ -6,12 +6,15 @@
 
 stub_sim 이 /clock 을 만든다. 그래서 stub_sim 만 use_sim_time 을 쓰지 않고
 나머지는 전부 use_sim_time=true 다(계약 4절: /clock 작성자는 하나다).
+브릿지가 /clock 을 내면 publish_clock:=false. stub_sim 도 /clock 을 내지 않고 sim time 을 따른다.
+
+    ros2 launch rokey_p3_bringup stub_loop.launch.py publish_clock:=false
 """
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, NotSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -27,9 +30,13 @@ def generate_launch_description():
     arguments.append(DeclareLaunchArgument(
         'log_dir', default_value='',
         description='run 기록 위치. 비우면 $ROS_HOME/rokey_p3/runs'))
+    arguments.append(DeclareLaunchArgument(
+        'publish_clock', default_value='true',
+        description='브릿지가 /clock 을 낼 때 false. stub_sim 이 /clock 을 내지 않고 sim time 을 따른다'))
 
     sim_time = [{'use_sim_time': True}]
     stub = {name: IfCondition(LaunchConfiguration(name)) for name in STUBS}
+    publish_clock = LaunchConfiguration('publish_clock')
 
     return LaunchDescription(arguments + [
         Node(package='rokey_p3_orchestrator', executable='orchestrator',
@@ -41,9 +48,12 @@ def generate_launch_description():
         Node(package='rokey_p3_orchestrator', executable='event_logger',
              name='event_logger', output='screen',
              parameters=sim_time + [{'log_dir': LaunchConfiguration('log_dir')}]),
-        # stub_sim 은 /clock 을 내는 쪽이라 sim time 을 쓸 수 없다.
+        # stub_sim 은 /clock 을 내면 sim time 을 쓸 수 없고, 안 내면 다른 노드처럼 sim time 을 따른다.
         Node(package='rokey_p3_bringup', executable='stub_sim', name='stub_sim',
-             parameters=[{'use_sim_time': False}], output='screen', condition=stub['use_stub_sim']),
+             parameters=[{
+                 'publish_clock': ParameterValue(publish_clock, value_type=bool),
+                 'use_sim_time': ParameterValue(NotSubstitution(publish_clock), value_type=bool),
+             }], output='screen', condition=stub['use_stub_sim']),
         Node(package='rokey_p3_bringup', executable='stub_fleet', name='stub_fleet',
              parameters=sim_time, output='screen', condition=stub['use_stub_fleet']),
         Node(package='rokey_p3_bringup', executable='stub_arm', name='stub_arm',

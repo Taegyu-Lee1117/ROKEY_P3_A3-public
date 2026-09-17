@@ -28,6 +28,7 @@ def test_stub_loop_launch_has_the_four_contract_arguments():
                 if isinstance(e, launch.actions.DeclareLaunchArgument)]
     for name in ('use_stub_arm', 'use_stub_fleet', 'use_stub_sim', 'use_stub_detector'):
         assert name in declared
+    assert 'publish_clock' in declared
 
 
 def test_stub_loop_launch_runs_the_three_orchestration_nodes_and_four_stubs():
