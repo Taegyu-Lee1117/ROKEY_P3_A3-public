@@ -571,6 +571,8 @@ def run(args):
                     set_belt(0.0)
                     remove_pouch("left_belt")
             for name in events:
+                if name == beltlib.POUCH_AT_END:
+                    state["at_end_time"] = sim_now()
                 emit(name)
 
         def do_reset(epoch):
@@ -632,6 +634,21 @@ def run(args):
                 ros.publish(bridge.DISPENSE_RESPONSE, bridge.encode(
                     bridge.DISPENSE_RESPONSE, request_id=message["request_id"], order_id=message["order_id"],
                     accepted=accepted, message=reason))
+            for text in ros.take(bridge.PICK_NOTICE):
+                message, errors = bridge.decode(bridge.PICK_NOTICE, text)
+                if errors:
+                    log(f"pick_notice dropped errors={errors} data={text!r}")
+                    continue
+                applies, why = bridge.pick_notice_applies(message, state["epoch"], model.order_id,
+                                                          model.at_end and state["pouch"] is not None)
+                if not applies:
+                    log(f"ros pick_notice ignored order_id={message['order_id']} epoch={message['epoch']} reason={why}")
+                    continue
+                at_end_time = state.get("at_end_time")
+                delay = sim_now() - at_end_time if at_end_time is not None else float("nan")
+                log(f"ros pick_notice order_id={message['order_id']} delay_s={delay:.3f} sim_time={sim_now():.3f}")
+                remove_pouch("ros_pick_notice")
+                model.reset()
             for text in ros.take(bridge.RESET_REQUEST):
                 message, errors = bridge.decode(bridge.RESET_REQUEST, text)
                 if errors:
@@ -1176,7 +1193,7 @@ class JsonBridge:
 
         self._publishers = {topic: self.node.create_publisher(String, topic, profile(topic))
                             for topic in (bridge.DISPENSE_RESPONSE, bridge.RESET_RESPONSE, bridge.BELT, bridge.EVENTS)}
-        self._inbox = {bridge.DISPENSE_REQUEST: [], bridge.RESET_REQUEST: []}
+        self._inbox = {bridge.DISPENSE_REQUEST: [], bridge.RESET_REQUEST: [], bridge.PICK_NOTICE: []}
         for topic in self._inbox:
             self.node.create_subscription(String, topic, lambda msg, t=topic: self._inbox[t].append(msg.data),
                                           profile(topic))

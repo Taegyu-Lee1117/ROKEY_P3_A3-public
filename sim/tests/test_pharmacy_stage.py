@@ -433,6 +433,12 @@ class PouchPoolTests(unittest.TestCase):
         self.assertNotIn("SetCustomData", source)
         self.assertNotIn("GripAttach", source)
 
+    def test_stage_subscribes_and_handles_pick_notice(self):
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        for needle in ("bridge.PICK_NOTICE: []", "ros.take(bridge.PICK_NOTICE)", "bridge.pick_notice_applies(",
+                       'remove_pouch("ros_pick_notice")', "ros pick_notice ignored"):
+            self.assertIn(needle, source)
+
     def test_timeline_stop_is_logged_and_recovered(self):
         source = (STANDALONE / "pharmacy_stage.py").read_text()
         for needle in ('for name in ("PLAY", "PAUSE", "STOP")', 'timeline_flags["stopped"]', "world.play()",
