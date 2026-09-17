@@ -66,3 +66,17 @@ python3 tools/aggregate_runs.py --run /path/to/runs/<run-id> \
 - 주문 상태 기록이 없으면 `lap_success` 는 0 이 아니라 null(누락)이다.
 - 출력의 `metrics` 는 내보내기 전에 `evidence.py` 의 run schema 와 누락값 규칙으로 검사한다.
   통과해도 원본이 완전하다거나 시행이 protocol 대로 돌았다는 뜻은 아니다.
+
+### 실제 run 으로 돌린 기록
+
+9/17 에 `master02` 관측 세션(마클2)이 `main` `fd13a46`·`c3ca8fa` 로 스텁 루프를 돌리고, 그 run 디렉토리(epoch 2-11)에 이 집계기를 돌렸다.
+스텁 조합이라 시간 값은 스텁이 정한 대기 시간이다. 성능 수치로 쓰지 않는다. evidence run 으로도 올리지 않았다.
+기록 세션은 그 출력을 직접 보지 않았다. 아래는 세 경우의 출력 모양을 위 규칙과 코드로 정리한 것이다.
+
+| 경우 | 출력 |
+| --- | --- |
+| 기동 직후 epoch 1 디렉토리 | `status` `not_a_trial`, `metrics` null. 트립은 목록에 `excluded` 로 남는다 |
+| 리셋 뒤 요청이 오기 전에 끝난 epoch | `status` `trial_without_start`, 지표 일곱 개가 모두 null(`missing_count` 1) |
+| 트립 중 리셋으로 끊긴 epoch | 트립 하나라 `status` `trial`. 주문 마지막 상태가 `ABORT`(`reset_interrupted`)면 `lap_success` 는 0. 그 상태가 이 디렉토리에 없으면(다음 run 에 `late` 로 간 경우) null. `DOCKED` 가 없어 `lap_s` 는 null |
+
+- #87 이 `meta.json` 에 `closed_by_reset_epoch` 를, `order_status.jsonl` 행에 `late` 표시를 더했다. 집계기는 이 둘을 아직 쓰지 않는다(후속).
