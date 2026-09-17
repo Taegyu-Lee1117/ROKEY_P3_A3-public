@@ -85,6 +85,7 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py
    `docker stop`, 셸의 `kill -TERM`, tmux 창 닫기로 내린 실행에서는 `orders.jsonl`·`meta.json` 이 남지 않았다([확인 출처](#확인-출처)). tmux·docker 에서 멈추는 법은 [배포 runbook 의 중지](docs/runbooks/deployment.md#중지).
 3. run 기록은 `$HOME/.ros/rokey_p3/runs/<run-id>/` 에 생긴다. `ROS_HOME` 을 정했으면 그 아래, `log_dir:=<경로>` 를 주면 그 경로다.
    도는 동안에는 `events.jsonl`, `order_status.jsonl`, `cabinet.jsonl` 이 있다. 멈춘 뒤에 `orders.jsonl`, `meta.json` 이 더 생긴다.
+   이 파일은 실행 확인·검증용 기록이며 현재 로봇 상태나 작업명령을 관리하는 DB가 아니다. 메모리 상태, run 기록, JSON 통신 형식의 구분은 [orchestrator 설명](src/rokey_p3_orchestrator/README.md#실행-상태와-json의-역할-현재-구현)에 있다.
 4. 멈춘 뒤 판정을 본다.
 
 ```bash
