@@ -37,3 +37,32 @@ URI는 SHA-256 전체를 경로 한 구간에 포함해야 한다. `latest`처�
 통과 의미는 **형식·참조·기록 보존 조건 충족**이다. 측정 진실성, 전체 시행의 누락 여부,
 환경에 대한 허위 선언, 사람의 승인 여부, 통계적 유의성은 이 도구로 입증되지 않는다.
 GitHub hosted CI는 GPU나 마스터 PC에 접속하지 않으며 artifact 원본도 자동으로 내려받지 않는다.
+
+## run 디렉토리 집계
+
+`aggregate_runs.py` 는 `event_logger` 의 run 디렉토리 하나를 protocol 의 지표로 모은다.
+입력 파일은 `events.jsonl`, `order_status.jsonl` 이다. 그 run 이 닫혀 있으면 `orders.jsonl`, `meta.json` 도 읽는다.
+출력의 `metrics` 는 run manifest 의 `metrics` 항목 형식이다. **manifest 는 사람이 이 출력을 보고 따로 쓴다.**
+
+```bash
+python3 tools/aggregate_runs.py --run /path/to/runs/<run-id> \
+  --protocol experiments/protocols/pharmacy-lap-pilot-v1.json [--trip-limit-s 600] [--json]
+```
+
+- 계산 규칙은 `pharmacy-lap-pilot-v1` 의 정의만 구현한다.
+  - 다른 protocol ID 나 규칙이 없는 지표 이름을 받으면 오류로 끝난다.
+  - 지표 이름과 단위는 protocol 파일에서 읽고, protocol 에 없는 지표는 내지 않는다.
+- 트립은 한 epoch 안의 `request_id` 다.
+  - 시간 지표는 `events.jsonl` 의 `stamp`(sim time) 차이다.
+  - arm·isaac 이벤트는 `order_id` 로 맞춘다.
+  - `stale` 이벤트는 쓰지 않는다.
+- `status` 값:
+  - `trial`: 센 트립이 하나다.
+  - `trial_without_start`: `REQUEST_ACCEPTED` 가 없다. 지표는 전부 null.
+  - `not_a_trial`: epoch 1 이거나 epoch 을 모른다.
+  - `ambiguous`: 센 트립이 둘 이상이다. exit 1.
+- epoch 1 트립은 목록에 남기되 `excluded` 로 표시한다.
+- `lap_success` 의 `--trip-limit-s` 는 그 run 에서 쓴 orchestrator `trip_limit_s` 값을 준다.
+- 주문 상태 기록이 없으면 `lap_success` 는 0 이 아니라 null(누락)이다.
+- 출력의 `metrics` 는 내보내기 전에 `evidence.py` 의 run schema 와 누락값 규칙으로 검사한다.
+  통과해도 원본이 완전하다거나 시행이 protocol 대로 돌았다는 뜻은 아니다.
