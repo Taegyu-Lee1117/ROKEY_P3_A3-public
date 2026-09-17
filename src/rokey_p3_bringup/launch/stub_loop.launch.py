@@ -18,12 +18,17 @@ protocol pharmacy-lap-pilot-v1 조건(조제실 구간, 보충 유도 재고)도
 각 노드가 지금처럼 rokey_p3_orchestrator share 의 config 기본 파일을 읽는다.
 
     ros2 launch rokey_p3_bringup stub_loop.launch.py pharmacy_only:=true dispenser_file:=/path/dispenser.yaml
+
+Isaac 조제실 스테이지가 JSON 토픽으로 조제기·벨트·리셋을 맡으면 use_isaac_adapter 하나로 바꾼다.
+stub_sim 의 /pharmacy/dispense·/sim/reset·/pharmacy/belt 를 끄고 isaac_adapter 를 켠다. 나머지 stub_sim 기능은 그대로다.
+
+    ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true
 """
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, LogInfo
 from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration, NotSubstitution
+from launch.substitutions import LaunchConfiguration, NotSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -62,13 +67,32 @@ def generate_launch_description():
         description='주문 풀 파일. orchestrator·order_generator·stub_sim·stub_arm·stub_detector 가 같이 읽는다. '
                     '비우면 share 의 config/order_pool.yaml'))
 
+    arguments.append(DeclareLaunchArgument(
+        'use_isaac_adapter', default_value='false',
+        description='true 면 stub_sim 의 조제기·리셋·벨트를 끄고 isaac_adapter 가 Isaac JSON 토픽으로 맡는다'))
+    arguments.append(DeclareLaunchArgument(
+        'pick_notice', default_value='true',
+        description='isaac_adapter 가 적재 픽 POUCH_PICKED 를 Isaac 에 알려 봉투를 치우게 한다. '
+                    '진짜 UR5 가 Isaac 에서 집으면 false'))
+
     sim_time = [{'use_sim_time': True}]
+    use_isaac_adapter = LaunchConfiguration('use_isaac_adapter')
+    stub_sim_serves = ParameterValue(NotSubstitution(use_isaac_adapter), value_type=bool)
+    # Isaac 이 /clock·/m0609/* 를 낼 때 스텁도 내면 작성자가 둘이 된다(계약 4절).
+    # 자동으로 끄지 않고 경고만 한다(명시가 낫다).
+    clock_or_m0609_from_stub = PythonExpression([
+        "'", use_isaac_adapter, "'.lower() == 'true' and ('", LaunchConfiguration('publish_clock'),
+        "'.lower() == 'true' or '", LaunchConfiguration('emulate_m0609'), "'.lower() == 'true')"])
     stub = {name: IfCondition(LaunchConfiguration(name)) for name in STUBS}
     publish_clock = LaunchConfiguration('publish_clock')
     # 풀을 읽는 노드는 모두 같은 파일을 봐야 한다. 빈 값은 문자열로 넘겨 노드가 기본 파일로 간다.
     pool = {'order_pool_file': ParameterValue(LaunchConfiguration('order_pool_file'), value_type=str)}
 
     return LaunchDescription(arguments + [
+        LogInfo(msg=['경고: use_isaac_adapter:=true 인데 publish_clock:=', LaunchConfiguration('publish_clock'),
+                     ' emulate_m0609:=', LaunchConfiguration('emulate_m0609'),
+                     '. Isaac 이 /clock·/m0609/* 를 내면 작성자가 둘이 된다. 그 경우 둘 다 false 로 준다.'],
+                condition=IfCondition(clock_or_m0609_from_stub)),
         Node(package='rokey_p3_orchestrator', executable='orchestrator',
              name='orchestrator', output='screen',
              parameters=sim_time + [{
@@ -91,7 +115,14 @@ def generate_launch_description():
                  'publish_clock': ParameterValue(publish_clock, value_type=bool),
                  'use_sim_time': ParameterValue(NotSubstitution(publish_clock), value_type=bool),
                  'emulate_m0609': ParameterValue(LaunchConfiguration('emulate_m0609'), value_type=bool),
+                 'serve_dispense': stub_sim_serves,
+                 'serve_reset': stub_sim_serves,
+                 'publish_belt': stub_sim_serves,
              }], output='screen', condition=stub['use_stub_sim']),
+        Node(package='rokey_p3_bringup', executable='isaac_adapter', name='isaac_adapter',
+             parameters=sim_time + [{
+                 'pick_notice': ParameterValue(LaunchConfiguration('pick_notice'), value_type=bool)}],
+             output='screen', condition=IfCondition(use_isaac_adapter)),
         Node(package='rokey_p3_bringup', executable='stub_fleet', name='stub_fleet',
              parameters=sim_time, output='screen', condition=stub['use_stub_fleet']),
         Node(package='rokey_p3_bringup', executable='stub_arm', name='stub_arm',

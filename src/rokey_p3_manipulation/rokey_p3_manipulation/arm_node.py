@@ -13,8 +13,10 @@
   실행 중 goal 은 멈추고, 홈 복귀는 접고, 새 goal 은 거부한다. 초기 자세는 isaac 리셋이 되돌린다.
   명시적 cancel 이면 원래부터 홈 복귀를 시작하지 않는다(M0609 는 시작한다).
 
-DH·관절 이름·관절 한계·홈 자세·속도·접근 높이는 전부 파라미터다. 기본값은 UR5 제원의
-표준값이고 실제 USD 자산 값과 흡착면 오프셋은 **마스터에서 확인**한다.
+관절 이름·관절 한계·홈 자세·속도·접근 높이는 파라미터다. IK 의 DH 는 현재
+`ur5_kinematics.UR5_DH` 기본값을 쓴다(노드 파라미터 없음). 실제 USD 자산과
+흡착면 오프셋은 **마스터에서 확인**한다. DH 가 다르면 노드에서 솔버로 전달하는
+코드 변경이 필요하다.
 """
 
 import threading
@@ -61,6 +63,7 @@ QOS_LATCHED_EVENTS = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
                                 history=HistoryPolicy.KEEP_LAST, depth=500)
 
 CANCELLED = None  # outcome 자리의 None 은 "취소됨"이다. 계약의 outcome 목록에는 없다.
+SHUTDOWN = 'shutdown'  # 노드 종료(close)로 멈췄다. 계약 outcome 이 아니다. 결과에는 timeout 으로 싣고 abort 한다.
 
 
 class Freshness:
@@ -172,6 +175,8 @@ class ArmNode(Node):
         self._gripper_closed = False
         self._clock_watch = ClockWatch(self.sim_now())
         self._fence = ResetFence()
+        # 노드를 내리는 중. 액션 실행·홈 복귀가 멈추고 관절·그리퍼 명령·이벤트를 더 내지 않는다.
+        self._closing = threading.Event()
         self._goal_generation = 0
 
         self._callbacks = ReentrantCallbackGroup()
@@ -400,8 +405,8 @@ class ArmNode(Node):
     # ---- 송신 ----------------------------------------------------------
 
     def send_joint_command(self, joints):
-        """UR5 6개만 position 으로 낸다. 움직일 이유가 없거나 관절값이 stale 이거나 리셋 barrier 중이면 내지 않는다."""
-        if self.fenced() or not self.moving():
+        """UR5 6개만 position 으로 낸다. 움직일 이유가 없거나, 관절값이 stale 이거나, barrier·종료 중이면 안 낸다."""
+        if self._closing.is_set() or self.fenced() or not self.moving():
             return False
         if self.joint_positions() is None:
             self.get_logger().warn('joint_states 가 1.0 s 없다. 관절 명령을 멈춘다.',
@@ -415,8 +420,8 @@ class ArmNode(Node):
         return True
 
     def set_gripper(self, closed):
-        """Surface Gripper 명령. true = 닫기(흡착). Isaac 쪽 구현은 simulation 레인이다. barrier 중이면 안 낸다."""
-        if self.fenced():
+        """Surface Gripper 명령. true = 닫기(흡착). Isaac 쪽 구현은 simulation 레인이다. barrier·종료 중이면 안 낸다."""
+        if self._closing.is_set() or self.fenced():
             return
         self._gripper_closed = bool(closed)
         self._gripper_pub.publish(Bool(data=self._gripper_closed))
@@ -430,7 +435,9 @@ class ArmNode(Node):
         return self.gripper_closed() and self.gripper_holding() is False
 
     def publish_event(self, name, request_id='', order_id='', detail=''):
-        """`/events`. stamp 는 sim time, epoch 는 필수다(계약 2.5절)."""
+        """`/events`. stamp 는 sim time, epoch 는 필수다(계약 2.5절). 종료 중이면 내지 않는다."""
+        if self._closing.is_set():
+            return
         message = Event()
         message.header.stamp = self.get_clock().now().to_msg()
         message.name = name
@@ -459,7 +466,7 @@ class ArmNode(Node):
         start_wall = time.monotonic()
         wall_limit = sim_seconds + 4.0
         while rclpy.ok():
-            if cancelled is not None and cancelled():
+            if self._closing.is_set() or (cancelled is not None and cancelled()):
                 return False
             if self.sim_now() - start_sim >= sim_seconds:
                 return True
@@ -500,8 +507,8 @@ class ArmNode(Node):
         보내고, 복귀는 타이머 콜백에서 마친다. 복귀가 끝날 때까지 `at_home` 은 false 다.
         """
         with self._lock:
-            if self._fence.fenced:
-                return               # 리셋 barrier 중에는 홈으로 가지 않는다. isaac 이 되돌린다
+            if self._fence.fenced or self._closing.is_set():
+                return               # 리셋 barrier·종료 중에는 홈으로 가지 않는다. isaac 이 되돌린다
             self._homing = True
             self._homing_cancelled = False
             generation = self._fence.generation
@@ -523,7 +530,7 @@ class ArmNode(Node):
 
     def _homing_stopped(self):
         with self._lock:
-            return self._homing_cancelled or not rclpy.ok()
+            return self._homing_cancelled or self._closing.is_set() or not rclpy.ok()
 
     def stop_homing(self, limit_s=2.0):
         """새 goal 이나 리셋이 오면 복귀를 접는다. 복귀 콜백이 끝날 때까지 기다린다."""
@@ -607,6 +614,14 @@ class ArmNode(Node):
         result = PickPouch.Result()
         try:
             outcome, detail = self._run_pick(goal_handle, generation)
+            if outcome == SHUTDOWN or self._closing.is_set():
+                # 종료는 리셋이 아니다(#111). 이벤트 없이 abort 한다. 그리퍼는 그대로 둔다.
+                self.get_logger().warn(f'PickPouch {goal_handle.request.order_id}: 노드 종료(shutdown). '
+                                       f'abort 한다. 관절·그리퍼 명령을 더 내지 않는다(쥐고 있으면 쥔 채).')
+                result.success = False
+                result.outcome = perm.OUTCOME_TIMEOUT
+                goal_handle.abort()
+                return result
             if outcome is CANCELLED:
                 # 계약 2.3절 outcome 목록에 취소 값이 없어 `timeout` 에 실어 보낸다.
                 # 결과만 보면 시한 초과와 구분이 안 되므로 취소라는 사실은 로그로 남긴다.
@@ -628,7 +643,8 @@ class ArmNode(Node):
             return result
         finally:
             self.set_goal_active(False)
-            if not goal_handle.is_cancel_requested and not self.fence_moved(generation):
+            if (not goal_handle.is_cancel_requested and not self.fence_moved(generation)
+                    and not self._closing.is_set()):
                 # 성공이든 실패든 홈으로 간다. 취소·리셋 barrier 는 isaac 리셋이 자세를 되돌린다.
                 self.start_homing()
 
@@ -651,7 +667,7 @@ class ArmNode(Node):
 
         def stop():
             """취소, 액션 시한(sim) 초과, 시뮬 정지, 리셋 barrier 중 하나면 동작을 멈춘다."""
-            return (goal_handle.is_cancel_requested or not rclpy.ok()
+            return (goal_handle.is_cancel_requested or not rclpy.ok() or self._closing.is_set()
                     or self.fence_moved(generation)
                     or self.sim_now() >= deadline
                     or self._clock_watch.stalled(self.sim_now()))
@@ -805,7 +821,9 @@ class ArmNode(Node):
             self.wait(0.05, stop)
 
     def _stopped_outcome(self, goal_handle, deadline, otherwise, detail):
-        """동작이 중간에 멈춘 이유를 outcome 으로. 취소·시한·시뮬 정지·낙하를 먼저 본다."""
+        """동작이 중간에 멈춘 이유를 outcome 으로. 종료·취소·시한·시뮬 정지·낙하를 먼저 본다."""
+        if self._closing.is_set():
+            return SHUTDOWN, 'shutdown'
         if goal_handle.is_cancel_requested or not rclpy.ok():
             return CANCELLED, 'cancelled'
         if self.fence_moved(self._goal_generation):
@@ -855,10 +873,14 @@ class ArmNode(Node):
                 return result
             tag_id, status = self.run_scan_tag(
                 goal_handle.request.kind, goal_handle.request.zone_id,
-                cancelled=lambda: goal_handle.is_cancel_requested or self.fence_moved(generation))
+                cancelled=lambda: (goal_handle.is_cancel_requested or self.fence_moved(generation)
+                                   or self._closing.is_set()))
             result.tag_id = tag_id
             result.status = status
-            if goal_handle.is_cancel_requested:
+            if self._closing.is_set():
+                self.get_logger().warn(f'ScanTag {goal_handle.request.zone_id}: 노드 종료(shutdown). abort 한다.')
+                goal_handle.abort()
+            elif goal_handle.is_cancel_requested:
                 goal_handle.canceled()
             else:
                 goal_handle.succeed()
@@ -881,7 +903,7 @@ class ArmNode(Node):
         self._clock_watch = ClockWatch(self.sim_now())
 
         def stop():
-            return ((cancelled is not None and cancelled()) or not rclpy.ok()
+            return ((cancelled is not None and cancelled()) or not rclpy.ok() or self._closing.is_set()
                     or self.sim_now() >= deadline
                     or self._clock_watch.stalled(self.sim_now()))
 
@@ -924,6 +946,15 @@ class ArmNode(Node):
             return None
         camera_pose = kin.facing_pose(tag, self._tag_standoff)
         return camera_pose @ kin.invert(tool_from_camera)
+
+    def close(self):
+        """종료 경로. 액션 실행·홈 복귀가 멈추고 관절·그리퍼 명령·이벤트를 더 내지 않는다. 여러 번 불러도 된다."""
+        self._closing.set()
+        self.stop_homing()
+
+    def destroy_node(self):
+        self.close()
+        return super().destroy_node()
 
 
 def main(args=None):

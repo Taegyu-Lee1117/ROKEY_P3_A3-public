@@ -32,8 +32,10 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `pharmacy_only` | `false` | `orchestrator` 가 조제실 구간만 돈다. 적재 뒤 도크로 복귀하고 실은 주문은 `HOLD_RETURN`(reason `pharmacy_only`) | protocol `pharmacy-lap-pilot-v1` 을 돌릴 때 `true` |
 | `dispenser_file` | 빈 값 | `orchestrator` 재고 파일. 비우면 `rokey_p3_orchestrator` share 의 `config/dispenser.yaml` | 보충을 유도할 때(활성 슬롯 1, 다른 슬롯 0) |
 | `order_pool_file` | 빈 값 | 주문 풀 파일. `orchestrator`·`order_generator`·`stub_sim`·`stub_arm`·`stub_detector` 가 같은 파일을 읽는다. 비우면 share 의 `config/order_pool.yaml` | 다른 주문 풀로 돌릴 때 |
+| `use_isaac_adapter` | `false` | `true` 면 `stub_sim` 의 `Dispense`·`Reset`·`/pharmacy/belt` 를 끄고 `isaac_adapter` 가 Isaac JSON 토픽으로 맡는다(아래) | Isaac 조제실 스테이지(`pharmacy_stage.py --mode ros`)를 붙일 때 `true`. `publish_clock`·`emulate_m0609` 중 하나라도 true 면 launch 가 경고한다 |
+| `pick_notice` | `true` | `isaac_adapter` 가 적재 픽 `POUCH_PICKED` 를 `/isaac/pharmacy/pick_notice` 로 Isaac 에 알려 벨트 끝 봉투를 치우게 한다 | 진짜 UR5 가 Isaac 에서 봉투를 집는 구성에서 `false` |
 
-이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 13개와 이름·기본값이 1:1 이다. `test_skeleton` 이 이름·기본값을 확인한다(#91).
+이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 15개와 이름·기본값이 1:1 이다. `test_skeleton` 이 이름·기본값을 확인한다(#91).
 
 `/clock` 작성자는 하나다(계약 4절). 기본값에서는 `stub_sim` 이 `/clock` 을 만들고, 그래서 `stub_sim` 만 `use_sim_time` 을 쓰지 않는다.
 브릿지가 `/clock` 을 내는 구성에서는 `publish_clock:=false` 를 준다. `stub_sim` 은 `/clock` 을 내지 않고
@@ -74,11 +76,45 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py publish_clock:=false use_stub_m
 ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true
 ```
 
-③ (예정, 미구현) Isaac 조제실 스테이지가 조제기·벨트·리셋을 JSON 토픽으로 맡는 조합. main 에는 이 인자가 없다.
+③ Isaac 조제실 스테이지(`sim/standalone/pharmacy_stage.py --mode ros`)가 조제기·벨트·리셋을 JSON 토픽으로 맡는 조합(아래 "Isaac 어댑터").
+스테이지가 `/clock`·`/m0609/joint_states`·`/m0609/gripper/holding` 도 내므로 `publish_clock:=false emulate_m0609:=false` 를 같이 준다.
+9/17 master02(도메인 117) 에서 마클2 가 이 조합으로 두 바퀴를 돌렸다(PR #108 본문).
 
 ```bash
-ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true
+ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=true \
+  publish_clock:=false emulate_m0609:=false order_pool_file:=/abs/order_pool.yaml run_host:=master02
 ```
+
+M0609 를 누가 움직이느냐에 따라 `use_stub_m0609` 가 갈린다. 9/17 마클2 관측: 기본값이면 `/m0609/arm/at_home` 은 `stub_arm`, 관절·파지는 Isaac 이 내서 둘이 섞인다.
+- Isaac 이 보충을 혼자 돌리는 시연(`pharmacy_stage.py --ros-refill-selfdemo`): `use_stub_m0609` 기본값(`true`). 오케스트레이터가 M0609 를 구동하지 않아 섞여도 무해하다.
+- 오케스트레이터가 Isaac M0609 를 구동: `use_stub_m0609:=false emulate_m0609:=false` 에 `ros2 run rokey_p3_manipulation m0609_arm`(teach 한 waypoint 파라미터)을 같이 띄운다.
+
+## Isaac 어댑터
+
+Isaac Sim 5.1 안의 Python(3.11)은 `rokey_p3_interfaces` 를 import 하지 못한다. 조제실 스테이지는 `std_msgs/String` JSON 토픽만 내고,
+`isaac_adapter` 가 계약 이름·타입으로 바꾼다. 형식의 기준은 [sim/README](../../sim/README.md) "Isaac ↔ ROS 어댑터 인터페이스 (JSON, v1)" 표다.
+
+| 계약 쪽(어댑터가 제공) | Isaac 쪽 JSON 토픽 |
+| --- | --- |
+| `/pharmacy/dispense`(srv `Dispense`) | `/isaac/pharmacy/dispense_request` → `/isaac/pharmacy/dispense_response` |
+| `/sim/reset`(srv `Reset`) | `/isaac/sim/reset_request` → `/isaac/sim/reset_response` |
+| `/pharmacy/belt`(`BeltState`, H) | `/isaac/pharmacy/belt` |
+| `/events`(`Event`, L 500) | `/isaac/events`(`DISPENSED`·`POUCH_AT_END`) |
+| `/events` 의 적재 픽 `POUCH_PICKED`(읽기) | `/isaac/pharmacy/pick_notice`(어댑터 → Isaac) |
+
+- 응답 시한은 어댑터가 wall 로 잰다(파라미터 `dispense_timeout_s` 2.0, `reset_timeout_s` 30.0, 계약 7절). Isaac 구독자가 안 보이는 시간도 들어간다.
+  넘으면 `Dispense` 는 `accepted=false`·`not_ready`, `Reset` 은 `ok=false`(`message` 는 `isaac_adapter: …`)로 답하고 로그 한 줄을 남긴다.
+- 응답은 `Dispense` 는 `request_id`, `Reset` 은 `epoch` 로 기다리는 요청에 맞춘다. 기다리는 요청이 없는 응답은 버린다. `order_id` 가 다르면 거부.
+  JSON 형식 오류(필드 빠짐·정의 밖 필드·`v` 가 1 이 아님·타입)는 버리고 로그 한 줄. `request_id` 가 빈 `Dispense` 는 Isaac 에 보내지 않고 거부한다.
+  거부 message 가 계약의 세 값 밖(스테이지 전용 `pool_exhausted` 등)이면 그대로 넘기고 warn 한다. orchestrator 는 message 와 상관없이 같은 거부로 본다.
+- `stamp` 는 JSON 의 sim time 을 `header.stamp` 로 옮긴다. epoch 0(Isaac 이 고치기 전 기동값)은 방어로 어댑터가 `/events` 에서 본 epoch(시작 1)로 바꾸고 warn 한다.
+- `/isaac/pharmacy/belt` 의 epoch 가 어댑터의 현재 epoch 보다 작으면 버린다. `BeltState` 에 epoch 칸이 없어 계약 4절 "이전 epoch BeltState 버림"을 어댑터가 대신 지킨다.
+- `/isaac/events` 는 transient local 이라 다시 뜨면 지난 이벤트가 또 온다. (epoch, name, stamp, order_id, request_id) 가 이미 옮긴 것이면 버린다.
+- `pick_notice`(파라미터·launch 인자, 기본 true): 스텁 팔은 봉투를 실제로 집지 않아 Isaac 벨트에 봉투가 남는다. `/events` 의 `POUCH_PICKED` 중 `robot_id` 가 `amr_*` 이고,
+  epoch 가 현재 epoch 이고, 마지막으로 옮긴 belt 가 `at_end` 이며 그 `order_id` 와 같을 때만(적재 픽) 그 stamp·epoch·`order_id` 로 알린다. 같은 (epoch, `order_id`)로는 한 번.
+  꺼져 있으면 첫 봉투가 벨트에 남고, orchestrator 는 벨트가 비지 않으면 `Dispense` 를 부르지 않아 같은 epoch 의 두 번째 트립이 적재 위치에서 기다린다.
+- `stub_sim` 의 나머지(`/clock`, `/amr_1/gripper/holding`, `/evaluator/cabinet`, M0609 흉내)는 그대로 켜져 있다.
+  `/sim/reset` 을 어댑터가 맡으면 `stub_sim` 은 새 epoch 의 `RESET_DONE` 을 보고 자기 씬 상태를 같은 규칙으로 비운다.
 
 ## 스텁이 지키는 것과 흉내 내는 것
 
@@ -124,7 +160,7 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true
 ## 스텁 노드 파라미터
 
 launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> --ros-args -p 이름:=값` 이나 테스트의 `parameter_overrides` 로 준다.
-표는 각 스텁 파일의 `declare_parameter` 전부다(main ef0e733 의 18개와 이 PR 의 `reset_fail`·`reset_delay_s`).
+표는 각 스텁 파일과 `isaac_adapter` 의 `declare_parameter` 전부다.
 
 | 노드 | 파라미터 | 기본값 | 무엇 | launch 가 넘기나 |
 | --- | --- | --- | --- | --- |
@@ -138,6 +174,9 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 | `stub_sim` | `m0609_reset_homes` | `true` | `/sim/reset` 때 M0609 관절을 0 으로. false 면 관절은 두고 그리퍼만 연다 | 아니오 |
 | `stub_sim` | `reset_fail` | `false` | 검증용 실패 주입. true 면 씬을 건드리지 않고 `/sim/reset` 에 `ok=false` 로 답한다 | 아니오 |
 | `stub_sim` | `reset_delay_s` | `0.0` | 검증용 실패 주입. `/sim/reset` 응답 전 wall 대기. orchestrator `reset_timeout_s`(기본 30 s)보다 길면 무응답과 같고, 응답은 결국 늦게 간다 | 아니오 |
+| `stub_sim` | `serve_dispense` | `true` | `/pharmacy/dispense` 서버. false 면 `DISPENSED`·`POUCH_AT_END` 도 내지 않는다 | `use_isaac_adapter` 의 반대 |
+| `stub_sim` | `serve_reset` | `true` | `/sim/reset` 서버. false 면 새 epoch 의 `RESET_DONE` 에 스텁 씬 상태를 비운다 | `use_isaac_adapter` 의 반대 |
+| `stub_sim` | `publish_belt` | `true` | `/pharmacy/belt` 를 낸다 | `use_isaac_adapter` 의 반대 |
 | `stub_arm` | `order_pool_file` | 빈 값 | 주문 풀. 인식표 QR 내용을 안다 | `order_pool_file` |
 | `stub_arm` | `motion_s` | `0.3` | 픽 동작 한 단계(`PICK_ATTEMPT` 부터 `POUCH_PICKED`, 거기서 `POUCH_LOADED`·`POUCH_PLACED`)와 Refill 동작 시간 | 아니오 |
 | `stub_arm` | `home_s` | `0.3` | 픽 결과를 돌려준 뒤 `ARM_HOME` 까지. Refill 결과 뒤 `/m0609/arm/at_home` true 까지도 | 아니오 |
@@ -148,6 +187,9 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 | `stub_fleet` | `start_distance_m` | `6.0` | feedback `distance_remaining` 의 시작값 | 아니오 |
 | `stub_detector` | `order_pool_file` | 빈 값 | 주문 풀. 정거장 인식표를 안다 | `order_pool_file` |
 | `stub_detector` | `rate_hz` | `5.0` | `tag_reads`·`pouches` 발행 주기 | 아니오 |
+| `isaac_adapter` | `dispense_timeout_s` | `2.0` | `Dispense` 응답 시한(wall) | 아니오 |
+| `isaac_adapter` | `reset_timeout_s` | `30.0` | `/sim/reset` 응답 시한(wall) | 아니오 |
+| `isaac_adapter` | `pick_notice` | `true` | 적재 픽을 `/isaac/pharmacy/pick_notice` 로 알린다 | `pick_notice` |
 
 모든 스텁은 launch 에서 `use_sim_time` 을 받는다(`stub_sim` 만 `publish_clock` 의 반대).
 `reset_fail`·`reset_delay_s` 는 `/sim/reset` 마다 다시 읽으므로 `ros2 param set /stub_sim reset_fail true` 처럼 띄운 채로 켜고 끈다.
@@ -158,16 +200,17 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 colcon test --packages-select rokey_p3_bringup
 ```
 
-다섯 파일 모두 `colcon test` 가 pytest 로 돈다. 루트 `tests/` 의 unittest 와는 따로다([tests/README](../../tests/README.md)).
+여덟 파일 모두 `colcon test` 가 pytest 로 돈다(`fake_isaac.py` 는 테스트가 쓰는 노드다). 루트 `tests/` 의 unittest 와는 따로다([tests/README](../../tests/README.md)).
 
 ### `test_skeleton.py` — launch 파일을 읽기만 한다
 
 `launch_ros` 가 없으면 건너뛴다(`importorskip`). 노드를 띄우지 않는다.
 
 - `test_skeleton_launch_lists_four_nodes` — `skeleton.launch.py` 가 노드 4개를 나열한다.
-- `test_stub_loop_launch_declares_every_argument_with_its_default` — `stub_loop.launch.py` 의 `DeclareLaunchArgument` 13개의 이름과 기본값이 위 인자 표와 같다.
+- `test_stub_loop_launch_declares_every_argument_with_its_default` — `stub_loop.launch.py` 의 `DeclareLaunchArgument` 15개의 이름과 기본값이 위 인자 표와 같다.
   이름·기본값이 하나라도 더해지거나 빠지거나 바뀌면 실패한다. 인자를 고칠 때는 테스트의 `STUB_LOOP_ARGUMENTS` 와 인자 표를 같이 고친다.
-- `test_stub_loop_launch_runs_the_three_orchestration_nodes_and_four_stubs` — `stub_loop.launch.py` 의 Node 가 7개다.
+- `test_stub_loop_launch_runs_the_three_orchestration_nodes_four_stubs_and_the_isaac_adapter` — `stub_loop.launch.py` 의 Node 가 8개다(`isaac_adapter` 는 조건부).
+- `test_stub_loop_warns_when_the_isaac_adapter_runs_with_stub_clock_or_m0609[…]` — `use_isaac_adapter:=true` 인데 `publish_clock`·`emulate_m0609` 중 하나라도 true 인 조합에만 경고 `LogInfo` 의 조건이 참이다(5가지).
 
 ### `test_stub_loop.py` — L2, 스텁 한 바퀴
 
@@ -216,6 +259,26 @@ colcon test --packages-select rokey_p3_bringup
 - `test_m0609_at_home_waits_for_reset_done` — 결과 직후 `RESET_BEGIN`(e2). `home_s` 가 지나도 false 이고, `RESET_DONE`(e2) 뒤 `home_s` 에 true. `lot_id` 는 리셋 앞뒤 모두 빈 값이다.
 - `test_refill_that_ends_inside_the_barrier_homes_only_after_reset_done` — `Refill` 실행 중 `RESET_BEGIN`(e2). barrier 안에서 결과가 나도 `home_s` 가 지나도록 false 이고, `RESET_DONE`(e2) 뒤 `home_s` 에 true.
 - `test_one_writer_for_m0609_at_home[stub|real]` — 작성자가 하나다. 기본 구성은 `stub_arm`, `serve_refill=false` 와 실물 `m0609_arm` 구성은 `m0609_arm`.
+
+### `test_isaac_json.py` — L1, Isaac JSON 형식
+
+sim/README 표의 예시 11개(5ac8628)와 `pick_notice` 예시 2개(415e4ae)를 글자 그대로 옮겨, 만들기가 예시와 바이트까지 같고 읽기가 예시를 읽는지 본다. 형식 오류 예시(`request_id` 빈 값)는 보내지 않는다.
+필드 빠짐·정의 밖 필드·`v`·bool·uint32·stamp·거부 message·이벤트 이름과 `robot_id` 가 틀린 메시지 21종을 거부한다. `pool_exhausted` 같은 계약 밖 거부 message 는 형식 오류가 아니다.
+
+### `test_isaac_adapter.py` — L2, 어댑터 하나
+
+`isaac_adapter` 와 Isaac 자리(probe)만 띄운다(시한 `Dispense` 0.6 s, `Reset` 0.8 s).
+응답 전달, 무응답·형식 오류·다른 `request_id` 는 시한에 `not_ready`, 다른 `order_id` 는 바로 거부, Isaac 구독자 없음, 빈 `request_id` 는 안 보냄,
+`Reset` 의 ok·실패·다른 epoch·무응답, belt·event 의 stamp 와 epoch 옮김, epoch 0 을 현재 epoch 로 바꿈,
+계약 밖 거부 message(`pool_exhausted`) 즉시 전달, 이전 epoch belt 버림, `/isaac/events` 재수신 중복 버림,
+`pick_notice` 를 적재 픽에만 한 번 보냄(켜기·끄기).
+
+### `test_isaac_adapter_loop.py` — L2, 가짜 Isaac 으로 조제실 한 바퀴
+
+`pharmacy_only` 한 바퀴, `/orchestrator/reset`(e2), 한 바퀴를 두 구성으로 돈다. adapter 구성은 `stub_sim`(`serve_dispense`·`serve_reset`·`publish_belt` false) + `isaac_adapter` + `fake_isaac`,
+stub 구성은 `stub_sim` 기본값. epoch 마다 `events.jsonl` 이름 순서, `Deliver` 결과, dispenser 이벤트의 `request_id` 가 같고, adapter 구성의 `/pharmacy/belt` 작성자와 두 서버가 `isaac_adapter` 하나다.
+`fake_isaac` 은 표대로만 말하고 계약 토픽을 구독하지 않는다. 봉투가 집힌 것은 `pick_notice` 로만 안다.
+`test_second_dispense_in_one_epoch_needs_the_pick_notice[True|False]` 는 주문 둘을 한 epoch 에 보낸다. 켜져 있으면 두 번째 `Dispense` 가 바로 수락되고 두 트립이 끝나며, 꺼져 있으면 두 번째 배출 요청이 가지 않는다.
 
 ## 내리기
 

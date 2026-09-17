@@ -1,0 +1,216 @@
+"""Isaac-side builders for the pharmacy room boxes from layout.py. Imports Isaac inside functions."""
+
+from . import layout as L
+
+
+def build_boxes(root, boxes):
+    """FixedCuboid for 'fixed' boxes, VisualCuboid for 'visual'. Prim path = root/name."""
+    import numpy as np
+    from isaacsim.core.api.objects import FixedCuboid, VisualCuboid
+
+    made = {}
+    for box in boxes:
+        cls = FixedCuboid if box.kind == "fixed" else VisualCuboid
+        made[box.name] = cls(prim_path=f"{root}/{box.name}", name=f"{root.strip('/').replace('/', '_')}_{box.name}",
+                             position=np.array(box.center), scale=np.array(box.size), size=1.0,
+                             color=np.array(box.color))
+    return made
+
+
+def build_canisters(root, cell_centers, size, mass, pick_cell):
+    """One dynamic canister standing on every shelf cell; the pick cell is red. Returns {cell: (prim_path, obj)}."""
+    import numpy as np
+    from isaacsim.core.api.objects import DynamicCuboid
+
+    canisters = {}
+    for (row, col), (x, y, z) in sorted(cell_centers.items()):
+        path = f"{root}/Canister_r{row}_c{col}"
+        color = L.COLORS["canister_pick"] if (row, col) == tuple(pick_cell) else L.COLORS["canister"]
+        obj = DynamicCuboid(prim_path=path, name=f"canister_r{row}_c{col}", position=np.array((x, y, z + size[2] / 2)),
+                            scale=np.array(size), size=1.0, mass=mass, color=np.array(color))
+        canisters[(row, col)] = (path, obj)
+    return canisters
+
+
+def build_conveyor(stage, path, start_xyz, length, width, thickness, yaw):
+    """Belt box as a kinematic rigid collider, then Isaac 5.1's CreateConveyorBelt (isaacsim.asset.gen.conveyor), as
+    its 5.1.0 test does. Returns the graph 'Velocity' variable attribute (m/s)."""
+    import math
+
+    import omni.kit.commands
+    from pxr import Gf, UsdGeom, UsdPhysics
+
+    bx, by, bz = start_xyz
+    center = (bx + math.cos(yaw) * length / 2.0, by + math.sin(yaw) * length / 2.0, bz - thickness / 2.0)
+    cube = UsdGeom.Cube.Define(stage, path)
+    cube.CreateSizeAttr(1.0)
+    xform = UsdGeom.Xformable(cube)
+    xform.AddTranslateOp().Set(Gf.Vec3d(*center))
+    xform.AddOrientOp().Set(Gf.Quatf(math.cos(yaw / 2.0), 0.0, 0.0, math.sin(yaw / 2.0)))
+    xform.AddScaleOp().Set(Gf.Vec3f(length, width, thickness))
+    cube.CreateDisplayColorAttr([(0.12, 0.12, 0.12)])
+    prim = stage.GetPrimAtPath(path)
+    rigid = UsdPhysics.RigidBodyAPI.Apply(prim)
+    rigid.CreateRigidBodyEnabledAttr(True)
+    rigid.CreateKinematicEnabledAttr(True)
+    UsdPhysics.CollisionAPI.Apply(prim)
+    result = omni.kit.commands.execute("CreateConveyorBelt", conveyor_prim=prim)
+    graph_path = str(prim.GetParent().GetPath()) + "/ConveyorBeltGraph"
+    graph = stage.GetPrimAtPath(graph_path)
+    if not graph.IsValid():
+        siblings = [str(child.GetPath()) for child in prim.GetParent().GetChildren()]
+        raise RuntimeError(f"CreateConveyorBelt returned {result!r} but {graph_path} does not exist; "
+                           f"prims next to the belt: {siblings}; is isaacsim.asset.gen.conveyor enabled?")
+    attr = graph.GetAttribute("graph:variable:Velocity")
+    if not attr:
+        names = [a.GetName() for a in graph.GetAttributes() if "variable" in a.GetName()]
+        raise RuntimeError(f"{graph_path} has no graph:variable:Velocity; variable attributes: {names}")
+    return attr
+
+
+def _link(stage, path, world_xyz, mass, parts):
+    """Rigid-body Xform at world_xyz with child cubes parts = [(name, local_center, size, color, collide)]."""
+    from pxr import Gf, UsdGeom, UsdPhysics
+
+    xform = UsdGeom.Xform.Define(stage, path)
+    xform.AddTranslateOp().Set(Gf.Vec3d(*world_xyz))
+    prim = xform.GetPrim()
+    UsdPhysics.RigidBodyAPI.Apply(prim)
+    UsdPhysics.MassAPI.Apply(prim).CreateMassAttr(float(mass))
+    for name, center, size, color, collide in parts:
+        cube = UsdGeom.Cube.Define(stage, f"{path}/{name}")
+        cube.CreateSizeAttr(1.0)
+        cube_xform = UsdGeom.Xformable(cube)
+        cube_xform.AddTranslateOp().Set(Gf.Vec3d(*center))
+        cube_xform.AddScaleOp().Set(Gf.Vec3f(*size))
+        cube.CreateDisplayColorAttr([tuple(color)])
+        if collide:
+            UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
+    return prim
+
+
+def _prismatic(stage, path, body0, body1, axis, lower, upper, drive):
+    from pxr import Sdf, UsdPhysics
+
+    joint = UsdPhysics.PrismaticJoint.Define(stage, path)
+    joint.CreateBody0Rel().SetTargets([Sdf.Path(body0)])
+    joint.CreateBody1Rel().SetTargets([Sdf.Path(body1)])
+    joint.CreateAxisAttr(axis)
+    joint.CreateLowerLimitAttr(float(lower))
+    joint.CreateUpperLimitAttr(float(upper))
+    api = UsdPhysics.DriveAPI.Apply(joint.GetPrim(), "linear")
+    api.CreateTypeAttr("force")
+    api.CreateStiffnessAttr(float(drive[0]))
+    api.CreateDampingAttr(float(drive[1]))
+    api.CreateMaxForceAttr(float(drive[2]))
+    api.CreateTargetPositionAttr(0.0)
+    return joint
+
+
+def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_limits, base_height, carriage_height,
+                             drive, robot_child="m0609", log=print):
+    """2-axis rail carrying the robot, as one articulation rooted at arm_root.
+
+    Links under arm_root/Rail: Base (fixed to the world by a fixed joint that carries ArticulationRootAPI), CarriageX
+    (prismatic 'rail_x' along X), CarriageY (prismatic 'rail_y' along Y, with the pedestal). The robot USD's
+    defaultPrim is referenced at arm_root/Mount, and its own root_joint (a world-fixed joint with ArticulationRootAPI
+    in the class asset, dev01 9/17) is re-targeted: body0 = CarriageY, ArticulationRootAPI removed. All links start
+    at the rail zero so joint local frames are just offsets. Collisions are only on the base track and the robot.
+    Returns (articulation_prim_path, robot_prim_path, joint names)."""
+    from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics
+
+    ox, oy, oz = origin
+    rail = f"{arm_root}/Rail"
+    UsdGeom.Xform.Define(stage, arm_root)
+    link_origin = (ox, oy, oz + base_height / 2.0)
+    grey, light = L.COLORS["rail"], L.COLORS["carriage"]
+    base = _link(stage, f"{rail}/Base", link_origin, 50.0,
+                 [("Track", (0.0, 0.0, 0.0), (x_stroke + 0.4, 0.10, base_height), grey, True)])
+    carriage_x = _link(stage, f"{rail}/CarriageX", link_origin, 10.0,
+                       [("Bridge", (0.0, (y_limits[0] + y_limits[1]) / 2.0, base_height),
+                         (0.25, y_limits[1] - y_limits[0] + 0.4, 0.04), light, False)])
+    pedestal_h = carriage_height - base_height
+    carriage_y = _link(stage, f"{rail}/CarriageY", link_origin, 10.0,
+                       [("Pedestal", (0.0, 0.0, base_height / 2.0 + pedestal_h / 2.0), (0.22, 0.22, pedestal_h),
+                         light, False)])
+    root = UsdPhysics.FixedJoint.Define(stage, f"{rail}/root_joint")
+    root.CreateBody1Rel().SetTargets([base.GetPath()])
+    UsdPhysics.ArticulationRootAPI.Apply(root.GetPrim())
+    _prismatic(stage, f"{rail}/rail_x", str(base.GetPath()), str(carriage_x.GetPath()), "X", -x_stroke / 2.0,
+               x_stroke / 2.0, drive)
+    _prismatic(stage, f"{rail}/rail_y", str(carriage_x.GetPath()), str(carriage_y.GetPath()), "Y", y_limits[0],
+               y_limits[1], drive)
+
+    mount = UsdGeom.Xform.Define(stage, f"{arm_root}/Mount")
+    mount.AddTranslateOp().Set(Gf.Vec3d(ox, oy, oz + carriage_height))
+    mount.GetPrim().GetReferences().AddReference(robot_usd)
+    robot_prim = f"{arm_root}/Mount/{robot_child}"
+    mount_prim = stage.GetPrimAtPath(f"{arm_root}/Mount")
+    if not stage.GetPrimAtPath(robot_prim).IsValid():
+        children = [child.GetName() for child in mount_prim.GetChildren()]
+        raise RuntimeError(f"robot prim {robot_prim} missing after referencing {robot_usd}; Mount children: "
+                           f"{children}; check --robot-child and that the USD defaultPrim holds the robot")
+    robot_root = stage.GetPrimAtPath(f"{robot_prim}/root_joint")
+    if not robot_root.IsValid():
+        joints = [str(p.GetPath()) for p in Usd.PrimRange(mount_prim) if "Joint" in p.GetTypeName()][:10]
+        raise RuntimeError(f"{robot_prim}/root_joint not found; first joints under Mount: {joints}")
+    before = list(robot_root.GetAppliedSchemas())
+    robot_root.RemoveAPI(UsdPhysics.ArticulationRootAPI)
+    if robot_root.HasAPI(UsdPhysics.ArticulationRootAPI):
+        raise RuntimeError(f"could not remove ArticulationRootAPI from {robot_root.GetPath()} (schemas {before}); "
+                           "the rail and the robot would be two articulations")
+    joint = UsdPhysics.Joint(robot_root)
+    joint.GetBody0Rel().SetTargets([Sdf.Path(str(carriage_y.GetPath()))])
+    joint.CreateLocalPos0Attr().Set(Gf.Vec3f(0.0, 0.0, float(carriage_height - base_height / 2.0)))
+    joint.CreateLocalRot0Attr().Set(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
+    joint.CreateLocalPos1Attr().Set(Gf.Vec3f(0.0, 0.0, 0.0))
+    joint.CreateLocalRot1Attr().Set(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
+    targets = [str(p) for p in joint.GetBody0Rel().GetTargets()]
+    if targets != [str(carriage_y.GetPath())]:
+        raise RuntimeError(f"{robot_root.GetPath()} body0 is {targets}, expected {carriage_y.GetPath()}")
+    roots = [str(p.GetPath()) for p in Usd.PrimRange(stage.GetPrimAtPath(arm_root))
+             if p.HasAPI(UsdPhysics.ArticulationRootAPI)]
+    if roots != [f"{rail}/root_joint"]:
+        raise RuntimeError(f"expected exactly one ArticulationRootAPI at {rail}/root_joint, found {roots}")
+    log(f"rail rewire robot_root={robot_root.GetPath()} schemas_before={before} "
+        f"schemas_after={list(robot_root.GetAppliedSchemas())} body0={targets} articulation_roots={roots}")
+    log(f"rail built root={rail}/root_joint joints=rail_x(X {-x_stroke / 2:.2f}..{x_stroke / 2:.2f}) "
+        f"rail_y(Y {y_limits[0]:.2f}..{y_limits[1]:.2f}) drive={tuple(drive)} robot={robot_prim} "
+        f"robot_root_body0={carriage_y.GetPath()} pedestal_top_z={oz + carriage_height:.3f}")
+    return arm_root, robot_prim, ("rail_x", "rail_y")
+
+
+def add_top_texture(stage, face_path, image_path, size_xy, lift):
+    """Textured quad for a pouch's +z face (contract 3: QR face is pouch +z). Call before the simulation starts.
+
+    The quad is its own Mesh prim, not a child of the pouch: DynamicCuboid makes the pouch a Cube gprim, and UsdGeom
+    does not support gprims nested under gprims. The caller moves the quad to the pouch pose every update. Points are
+    in metres around the pouch centre with the face lift above it. Material: UsdPreviewSurface + UsdUVTexture on st."""
+    from pxr import Gf, Sdf, UsdGeom, UsdShade, Vt
+
+    hx, hy = size_xy[0] / 2.0, size_xy[1] / 2.0
+    mesh = UsdGeom.Mesh.Define(stage, face_path)
+    mesh.CreatePointsAttr(Vt.Vec3fArray([Gf.Vec3f(-hx, -hy, lift), Gf.Vec3f(hx, -hy, lift),
+                                          Gf.Vec3f(hx, hy, lift), Gf.Vec3f(-hx, hy, lift)]))
+    mesh.CreateFaceVertexCountsAttr([4])
+    mesh.CreateFaceVertexIndicesAttr([0, 1, 2, 3])
+    mesh.CreateNormalsAttr(Vt.Vec3fArray([Gf.Vec3f(0.0, 0.0, 1.0)] * 4))
+    st = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.varying)
+    st.Set(Vt.Vec2fArray([Gf.Vec2f(0, 0), Gf.Vec2f(1, 0), Gf.Vec2f(1, 1), Gf.Vec2f(0, 1)]))
+    root = f"{face_path}_Looks"
+    material = UsdShade.Material.Define(stage, f"{root}/QrMaterial")
+    shader = UsdShade.Shader.Define(stage, f"{root}/QrMaterial/Surface")
+    shader.CreateIdAttr("UsdPreviewSurface")
+    shader.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.8)
+    reader = UsdShade.Shader.Define(stage, f"{root}/QrMaterial/StReader")
+    reader.CreateIdAttr("UsdPrimvarReader_float2")
+    reader.CreateInput("varname", Sdf.ValueTypeNames.Token).Set("st")
+    texture = UsdShade.Shader.Define(stage, f"{root}/QrMaterial/Texture")
+    texture.CreateIdAttr("UsdUVTexture")
+    texture.CreateInput("file", Sdf.ValueTypeNames.Asset).Set(str(image_path))
+    texture.CreateInput("st", Sdf.ValueTypeNames.Float2).ConnectToSource(reader.ConnectableAPI(), "result")
+    texture.CreateOutput("rgb", Sdf.ValueTypeNames.Float3)
+    shader.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).ConnectToSource(texture.ConnectableAPI(), "rgb")
+    material.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), "surface")
+    UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(material)
+    return mesh

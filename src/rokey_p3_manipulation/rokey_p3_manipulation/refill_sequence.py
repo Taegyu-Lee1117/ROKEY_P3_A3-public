@@ -3,9 +3,10 @@
 계약 [배송 한 바퀴 v1](../../../docs/architecture/delivery-contract-v1.md) 2.3절 `/m0609/refill`:
 `pharmacy/shelf` 의 캐니스터를 `pharmacy/dispenser_slot_a` 또는 `_b` 에 장착한다.
 
-v0 는 관절 공간 waypoint 를 그대로 잇는다. 선반·슬롯 위치는 시나리오 2절대로 고정 좌표라
-비전이 없고, M0609 의 DH 는 아직 확인하지 못해 IK 를 두지 않는다. waypoint 6개는
-`m0609_arm` 노드 파라미터이고 **마스터에서 티칭**한다.
+v0 는 레일 없는 고정 스테이지에서 관절 공간 waypoint 를 그대로 잇는다.
+`m0609_arm` 은 실행 중 FK·IK 솔버를 호출하지 않는다. waypoint 6개는 노드 파라미터이고
+**마스터에서 티칭**한다. Isaac `selfdemo` 는 현장 URDF·robot description 으로 Lula IK 를
+사용해 teach 후보를 만들지만, 이 ROS 실행 경로와는 분리되어 있다.
 """
 
 import math

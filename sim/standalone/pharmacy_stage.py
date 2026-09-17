@@ -1,0 +1,1306 @@
+"""Stage 0.7: pharmacy room in an empty world. Medicine shelf, 2-axis rail, dispenser with refill inlets and outlet,
+belt through the wall to the loading spot.
+
+Run in an Isaac shell (see sim/README.md, "0.7단계"):
+    ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --loop 0
+    ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode ros --order-pool /abs/order_pool.yaml
+
+Belt: Isaac Sim 5.1's own conveyor extension (isaacsim.asset.gen.conveyor), used the way its 5.1.0 test does:
+a kinematic rigid collision box, omni.kit.commands "CreateConveyorBelt", speed through the graph variable
+"graph:variable:Velocity" (the IsaacConveyor node writes PhysxSurfaceVelocityAPI). We do not implement belt physics.
+End stop: when the pouch reaches the end zone the belt speed goes to 0; when it has settled, at_end and POUCH_AT_END.
+
+--mode ros: the JSON topics of sim/README.md "Isaac ↔ ROS 어댑터 인터페이스" on std_msgs/String (dispense and
+reset request/response, belt 5 Hz, events). An adapter on system ROS maps them to the contract types.
+--mode selfdemo: no ROS besides /clock. Dispense -> belt -> at_end -> after --pick-delay-s remove the pouch (a pick
+stand-in) -> next dispense, --loop times.
+Stop with SIGINT only. Importing this module does not start Isaac.
+"""
+
+import argparse
+import itertools
+import json
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import minimal_clock as clock  # noqa: E402  (/clock graph, SIGINT flag, env summary)
+import m0609_refill_stage as refill  # noqa: E402  (app config, light, livestream default, app_state log)
+from p3sim import belt as beltlib  # noqa: E402
+from p3sim import layout as roomlib  # noqa: E402
+from p3sim import bridge, common, pouch  # noqa: E402
+from p3sim import reset as resetlib  # noqa: E402
+from p3sim import scene  # noqa: E402
+from p3sim import ur5_cell  # noqa: E402
+
+log = common.Logger("[pharmacy_stage]")
+
+CONVEYOR_EXTENSION = "isaacsim.asset.gen.conveyor"
+# Rail topics are NOT in contract v1 (the rail is 재범's 9/17 decision). Proposed names, same shape as the arm topics:
+# /m0609/rail/joint_states (JointState rail_x, rail_y, S) and /m0609/rail/joint_command (JointState position, R).
+RAIL_JOINTS = ("rail_x", "rail_y")
+STAGE_ROOT = "/World/P3Pharmacy"
+BELT_PRIM = f"{STAGE_ROOT}/Belt"
+POUCH_ROOT = f"{STAGE_ROOT}/Pouches"
+
+# Room layout: p3sim/layout.py default_layout() (scenario.md 1 and the concept image). The belt starts at the
+# dispenser outlet on its +x face and runs +x through the wall opening to the loading spot in the corridor.
+ROOM = roomlib.default_layout()
+DEFAULT_BELT_LENGTH = ROOM["belt_length"]
+DEFAULT_BELT_WIDTH = ROOM["belt_width"]
+DEFAULT_BELT_THICKNESS = 0.10
+DEFAULT_BELT_YAW = 0.0  # belt runs along +x
+DEFAULT_POUCH_SIZE = (0.10, 0.07, 0.01)
+
+# Presets change argument defaults only; any argument given on the command line wins. For people starting the demo
+# from the runbook (9/21). Geometry is left at the defaults verified on 9/17 master02 with f796210 (refill 3/3);
+# rail_drive is pinned to the f796210 value because the stronger default of 2b846f2 has not run in Isaac yet.
+VERIFIED_RAIL_DRIVE = [1e5, 1e4, 5e4]
+PRESETS = {
+    # Adapter demo: JSON topics for the adapter, refills on the same screen, stand-in pick as a fallback for
+    # pick_notice.
+    "demo-ros": {"mode": "ros", "ros_refill_selfdemo": True, "ros_pick_stand_in_s": 5.0, "refill_loop": 0,
+                 "rail_drive": VERIFIED_RAIL_DRIVE},
+    # No ROS: belt dispensing and the rail refill loop forever (what 마클2 runs for selfdemo refills).
+    "selfdemo-refill": {"mode": "selfdemo", "loop": 0, "refill_loop": 0, "rail_drive": VERIFIED_RAIL_DRIVE},
+}
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description="Isaac Sim 5.1 pharmacy section stage (stage 0.7).")
+    parser.add_argument("--headless", action="store_true")
+    parser.add_argument("--livestream", action="store_true")
+    parser.add_argument("--livestream-extension", default=refill.DEFAULT_LIVESTREAM_EXTENSION)
+    parser.add_argument("--preset", choices=sorted(PRESETS),
+                        help="set argument defaults for a named run; explicit arguments still win (see README)")
+    parser.add_argument("--mode", choices=("ros", "selfdemo"), default="selfdemo")
+    parser.add_argument("--belt-start", type=common.xyz, default=None,
+                        help="belt top-surface point at the start; default: the dispenser outlet at --belt-top")
+    parser.add_argument("--belt-top", type=common.positive_float, default=ROOM["belt_top"], help="belt top height, m")
+    parser.add_argument("--shelf-origin", type=common.xyz, default=ROOM["shelf_origin"],
+                        help="medicine shelf rack: x of the left side, y of the open front, floor z")
+    parser.add_argument("--shelf-cols", type=int, default=ROOM["shelf_cols"])
+    parser.add_argument("--shelf-rows", type=int, default=ROOM["shelf_rows"])
+    parser.add_argument("--shelf-cell", type=common.positive_float, nargs=2, default=list(ROOM["shelf_cell"]),
+                        metavar=("WIDTH", "HEIGHT"))
+    parser.add_argument("--shelf-depth", type=common.positive_float, default=ROOM["shelf_depth"])
+    parser.add_argument("--shelf-plinth", type=common.non_negative_float, default=ROOM["shelf_plinth"])
+    parser.add_argument("--room-canister-size", type=common.positive_xyz, default=ROOM["canister_size"])
+    parser.add_argument("--pick-cell", type=int, nargs=2, default=list(ROOM["pick_cell"]), metavar=("ROW", "COL"))
+    parser.add_argument("--dispenser-origin", type=common.xyz, default=ROOM["dispenser_origin"],
+                        help="dispenser cabinet: x, y centre and floor z")
+    parser.add_argument("--dispenser-size", type=common.positive_xyz, default=ROOM["dispenser_size"])
+    parser.add_argument("--inlet-size", type=common.positive_xyz, default=ROOM["inlet_size"])
+    parser.add_argument("--inlet-height", type=common.positive_float, default=ROOM["inlet_height"])
+    parser.add_argument("--rail-x-stroke", type=common.positive_float, default=ROOM["rail_x_stroke"])
+    parser.add_argument("--rail-y-limits", type=float, nargs=2, default=list(ROOM["rail_y_limits"]),
+                        metavar=("LOWER", "UPPER"), help="rail_y joint limits, m (joint zero = rail origin)")
+    parser.add_argument("--wall-x", type=float, default=ROOM["wall_x"], help="pharmacy/corridor wall, m")
+    parser.add_argument("--door-y", type=float, default=ROOM["door_y"])
+    parser.add_argument("--belt-length", type=common.positive_float, default=DEFAULT_BELT_LENGTH)
+    parser.add_argument("--belt-width", type=common.positive_float, default=DEFAULT_BELT_WIDTH)
+    parser.add_argument("--belt-thickness", type=common.positive_float, default=DEFAULT_BELT_THICKNESS)
+    parser.add_argument("--belt-yaw", type=float, default=DEFAULT_BELT_YAW, help="rad about world z")
+    parser.add_argument("--belt-speed", type=common.positive_float, default=0.15, help="m/s surface speed")
+    parser.add_argument("--end-zone", type=common.positive_float, default=0.15, help="end stop zone length, m")
+    parser.add_argument("--settle-speed", type=common.positive_float, default=0.01, help="m/s")
+    parser.add_argument("--settle-time-s", type=common.non_negative_float, default=0.3)
+    parser.add_argument("--pouch-size", type=common.positive_xyz, default=DEFAULT_POUCH_SIZE)
+    parser.add_argument("--pouch-mass", type=common.positive_float, default=0.02, help="kg")
+    parser.add_argument("--spawn-along", type=common.pair, default=(0.05, 0.15), help="belt-frame x range, m")
+    parser.add_argument("--spawn-lateral", type=common.pair, default=(-0.04, 0.04), help="belt-frame y range, m")
+    parser.add_argument("--spawn-yaw", type=common.pair, default=(-0.3, 0.3), help="rad range relative to the belt")
+    parser.add_argument("--spawn-drop", type=common.non_negative_float, default=0.02, help="height above belt, m")
+    parser.add_argument("--seed", type=int, default=0, help="spawn randomness; draws use (seed, epoch, index)")
+    parser.add_argument("--qr-dir", help="directory of <order_id>.png from make_qr_textures.py; pouches get QR tops")
+    parser.add_argument("--pouch-pool", type=int, default=8,
+                        help="pouches created before the simulation starts and reused (no prim create/delete while "
+                             "running)")
+    parser.add_argument("--parking-origin", type=float, nargs=2, default=[2.2, -1.3], metavar=("X", "Y"),
+                        help="floor spot of the first idle pouch; the rest follow along +y")
+    parser.add_argument("--order-pool", help="order_pool.yaml; if omitted any ord-NNNN id is known")
+    parser.add_argument("--loop", type=int, default=0, help="selfdemo dispenses; 0 = forever")
+    parser.add_argument("--pick-delay-s", type=common.non_negative_float, default=3.0,
+                        help="selfdemo: sim seconds at the end before the pouch is removed")
+    parser.add_argument("--no-room", action="store_true", help="belt only: skip shelf, dispenser, rail tracks, wall")
+    parser.add_argument("--robot-usd", help="M0609 + gripper USD; mounts it on the 2-axis rail (omit for no robot)")
+    parser.add_argument("--robot-child", default="m0609", help="robot prim name under the USD defaultPrim")
+    parser.add_argument("--arm-joints", nargs=6, default=list(refill.DEFAULT_ARM_JOINTS), metavar="NAME")
+    parser.add_argument("--gripper-joint", default=refill.DEFAULT_GRIPPER_JOINT)
+    parser.add_argument("--gripper-open", type=float, default=refill.DEFAULT_GRIPPER_OPEN)
+    parser.add_argument("--gripper-close", type=float, default=refill.DEFAULT_GRIPPER_CLOSE)
+    parser.add_argument("--arm-drive", type=float, nargs=3, default=list(refill.DEFAULT_DRIVE),
+                        metavar=("STIFFNESS", "DAMPING", "MAX_FORCE"))
+    parser.add_argument("--rail-drive", type=float, nargs=3, default=[1e7, 1e5, 1e8],
+                        metavar=("STIFFNESS", "DAMPING", "MAX_FORCE"),
+                        help="rail prismatic drives; our choice, not measured. 9/17: with (1e5, 1e4, 5e3) and "
+                             "(1e5, 1e4, 5e4) the carriage was pushed 0.05-0.12 m during arm phases while the arm "
+                             "drives are (1e8, 1e4, 1e8)")
+    parser.add_argument("--carriage-height", type=common.positive_float, default=ROOM["carriage_height"],
+                        help="robot base height on the carriage pedestal, m")
+    parser.add_argument("--rail-origin", type=common.xyz, default=ROOM["rail_origin"],
+                        help="rail centre on the floor = rail joint zero, m")
+    parser.add_argument("--rail-origin-y", type=float, help="overrides only the y of --rail-origin, m")
+    parser.add_argument("--rail-speed", type=common.positive_float, default=0.2, help="selfdemo rail speed, m/s")
+    parser.add_argument("--reach-offset", "--shelf-standoff", dest="reach_offset", type=float, nargs=2,
+                        default=list(ROOM["reach_offset"]), metavar=("DX", "DY"),
+                        help="selfdemo: shelf canister minus robot base (x, y) when the rail parks at the shelf")
+    parser.add_argument("--inlet-standoff", type=float, nargs=2, default=list(ROOM["inlet_offset"]),
+                        metavar=("DX", "DY"), help="selfdemo: inlet centre minus robot base (x, y) at the inlet")
+    parser.add_argument("--carry-z", type=common.positive_float,
+                        help="selfdemo: TCP z while carrying (raise, above_inlet); default inlet rim + clearance + "
+                             "canister below the TCP")
+    parser.add_argument("--retreat-z", type=common.positive_float,
+                        help="selfdemo: TCP z after release (retreat); default = carry z")
+    parser.add_argument("--retreat-back", type=common.non_negative_float, default=0.10,
+                        help="selfdemo: retreat point is this far from the inlet toward the rail (-y), m")
+    parser.add_argument("--urdf", help="selfdemo refill: M0609 URDF for Lula IK (class asset doosan-robot2/urdf)")
+    parser.add_argument("--robot-description", help="selfdemo refill: Lula description yaml (class asset rmpflow/)")
+    parser.add_argument("--grip-link", default=refill.DEFAULT_GRIP_LINK)
+    parser.add_argument("--tcp-offset", type=common.xyz, default=refill.DEFAULT_TCP_OFFSET)
+    parser.add_argument("--tool-quat", type=common.quat, default=refill.DEFAULT_TOOL_QUAT)
+    parser.add_argument("--tcp-speed", type=common.positive_float, default=0.0007, help="m per update")
+    parser.add_argument("--clearance", type=common.positive_float, default=ROOM["clearance"])
+    parser.add_argument("--grip-depth", type=common.non_negative_float, default=ROOM["grip_depth"])
+    parser.add_argument("--phase-pause-s", type=common.non_negative_float, default=0.5)
+    parser.add_argument("--rail-tolerance", type=common.positive_float, default=0.01,
+                        help="a rail phase ends when both rail joints are within this of the target, m")
+    parser.add_argument("--tcp-tolerance", type=common.positive_float, default=0.01,
+                        help="a tcp phase ends when the TCP is within this of the target, m")
+    parser.add_argument("--phase-timeout-s", type=common.positive_float, default=5.0,
+                        help="sim seconds allowed after the planned motion to reach tolerance; then TIMEOUT and go on")
+    parser.add_argument("--via-tolerance", type=common.positive_float, default=0.03,
+                        help="tolerance for pass-through poses (above, lift, pull_out, retreat), m")
+    parser.add_argument("--ros-refill-selfdemo", action="store_true",
+                        help="in --mode ros, run the rail+arm refill loop by itself (ignores /m0609/* commands) so the "
+                             "adapter test shows refills on the same screen")
+    parser.add_argument("--pull-margin", type=common.non_negative_float, default=0.12,
+                        help="TCP enters and leaves the shelf through a point this far in front of it, m")
+    parser.add_argument("--grasp-settle-s", type=common.non_negative_float, default=1.0)
+    parser.add_argument("--refill-loop", type=int, default=0, help="selfdemo refill cycles; 0 = forever")
+    parser.add_argument("--physics-grasp", action="store_true",
+                        help="grip by friction only; default fixes the canister to the grip link on close (attach)")
+    parser.add_argument("--hold-distance", type=common.positive_float, default=0.08,
+                        help="attach when closed and TCP to canister centre is below this, m")
+    parser.add_argument("--ur5", action="store_true",
+                        help="UR5 on a pedestal at the belt end with deck slots (stand-in for the docked AMR arm)")
+    parser.add_argument("--ur5-usd", default="", help="UR5 USD; default: assets root + " + ur5_cell.UR5_ASSET)
+    parser.add_argument("--ur5-base", type=common.xyz, default=ROOM["ur5_base"], help="pedestal top centre, m")
+    parser.add_argument("--deck-center", type=common.xyz, default=ROOM["deck_center"])
+    parser.add_argument("--deck-count", type=int, default=ROOM["deck_count"])
+    parser.add_argument("--ur5-ready", type=common.xyz, default=ROOM["ur5_ready"], help="TCP rest point, m")
+    parser.add_argument("--ur5-tcp-speed", type=common.positive_float, default=0.003,
+                        help="UR5 TCP m per update (the rail arm uses --tcp-speed)")
+    parser.add_argument("--ur5-tcp-offset", type=common.xyz, default=(0.0, 0.0, 0.0),
+                        help="suction face in the tool0 frame, m")
+    parser.add_argument("--no-hand-camera", action="store_true",
+                        help="--ur5 without the hand camera and TF graph (contract 2.1 hand camera, 3 frames)")
+    parser.add_argument("--camera-resolution", type=int, nargs=2, default=[640, 480], metavar=("W", "H"),
+                        help="hand camera pixels; the contract leaves it to the QR read distance (not measured). "
+                             "9/17 7ae2879: 1280x720 in window mode published 2.9 Hz")
+    parser.add_argument("--camera-max-hz", type=common.positive_float, default=10.0, help="contract: 10 Hz or less")
+    parser.add_argument("--camera-offset", type=common.xyz, default=(0.06, 0.0, 0.0),
+                        help="camera origin in the tool0 frame, m (beside the suction face)")
+    parser.add_argument("--camera-focal-mm", type=common.positive_float, default=18.0)
+    parser.add_argument("--suck-distance", type=common.positive_float, default=0.04,
+                        help="suction takes the pouch when its centre is within this of the TCP, m")
+    parser.add_argument("--ros-pick-stand-in-s", type=common.non_negative_float, default=0.0,
+                        help="ros mode: sim seconds after POUCH_AT_END to park the pouch and free the belt, standing in"
+                             " "
+                             "for an arm that does not really pick; 0 = off (a real UR5 picks)")
+    parser.add_argument("--reset-fail", action="store_true", help="answer every reset with ok=false")
+    parser.add_argument("--reset-delay-s", type=common.non_negative_float, default=0.0,
+                        help="wall seconds to wait before answering a reset")
+    parser.add_argument("--rate", type=common.positive_float, default=60.0)
+    parser.add_argument("--duration", type=common.non_negative_float, default=0.0)
+    parser.add_argument("--physics-dt", type=common.positive_float, default=1.0 / 60.0)
+    parser.add_argument("--render-dt", type=common.positive_float, default=1.0 / 60.0)
+    return parser
+
+
+def parse_args(argv=None):
+    parser = build_parser()
+    first, _unknown = parser.parse_known_args(argv)
+    if first.preset:
+        parser.set_defaults(**PRESETS[first.preset])
+    args, _unknown = parser.parse_known_args(argv)
+    if args.rail_y_limits[0] >= args.rail_y_limits[1]:
+        parser.error(f"--rail-y-limits: lower must be below upper, got {args.rail_y_limits}")
+    if args.rail_origin_y is not None:
+        args.rail_origin = (args.rail_origin[0], args.rail_origin_y, args.rail_origin[2])
+    return args
+
+
+def room(args):
+    """All static boxes, shelf cell centres, inlet centres, and the belt start, from the arguments."""
+    shelf, cells = roomlib.shelf_boxes(args.shelf_origin, args.shelf_cols, args.shelf_rows, tuple(args.shelf_cell),
+                                       args.shelf_depth, args.shelf_plinth)
+    dispenser, inlets, outlet = roomlib.dispenser_boxes(
+        args.dispenser_origin, args.dispenser_size, args.inlet_size, args.inlet_height, ROOM["inlet_wall"],
+        args.belt_top, ROOM["outlet_size"])
+    belt_start = args.belt_start or (outlet[0], outlet[1], args.belt_top)
+    half = args.belt_width / 2.0 + 0.03
+    wall = roomlib.wall_boxes(args.wall_x, ROOM["wall_y_range"], ROOM["wall_height"], ROOM["wall_thickness"],
+                              (belt_start[1] - half, belt_start[1] + half),
+                              (args.belt_top - args.belt_thickness - 0.05, args.belt_top + 0.20),
+                              args.door_y, ROOM["door_width"])
+    rails = roomlib.rail_boxes(args.rail_origin, args.rail_x_stroke, args.rail_y_limits, ROOM["rail_base_height"],
+                               ROOM["carriage_height"])
+    end_x = belt_start[0] + args.belt_length
+    loading = [roomlib.Box("LoadingSpot", (end_x + 0.35, belt_start[1], 0.005), (0.6, 0.8, 0.01),
+                           roomlib.COLORS["loading"], "visual")]
+    legs = [roomlib.Box(f"BeltLeg{i}", (belt_start[0] + f * args.belt_length, belt_start[1],
+                                        (args.belt_top - args.belt_thickness) / 2),
+                        (0.05, args.belt_width * 0.8, args.belt_top - args.belt_thickness),
+                        roomlib.COLORS["belt_frame"], "fixed") for i, f in enumerate((0.1, 0.5, 0.9))]
+    return {"boxes": shelf + dispenser + wall + rails + loading + legs, "cells": cells, "inlets": inlets,
+            "belt_start": belt_start}
+
+
+def validate(args):
+    problems = []
+    if args.shelf_cols < 1 or args.shelf_rows < 1:
+        problems.append("--shelf-cols and --shelf-rows must be at least 1")
+    elif tuple(args.pick_cell) not in room(args)["cells"]:
+        problems.append(f"--pick-cell {args.pick_cell} is not a shelf cell")
+    if args.room_canister_size[0] >= args.shelf_cell[0] or args.room_canister_size[2] >= args.shelf_cell[1]:
+        problems.append("--room-canister-size does not fit a shelf cell")
+    belt_start = room(args)["belt_start"]
+    if not belt_start[0] < args.wall_x < belt_start[0] + args.belt_length:
+        problems.append("the belt must pass through the wall: belt start < --wall-x < belt end")
+    low, high = args.spawn_along
+    if low < 0.0 or high > args.belt_length - args.end_zone:
+        problems.append("--spawn-along must stay between the belt start and the end zone")
+    half = args.belt_width / 2.0
+    if args.spawn_lateral[0] < -half or args.spawn_lateral[1] > half:
+        problems.append("--spawn-lateral must stay within the belt width")
+    if args.end_zone > args.belt_length:
+        problems.append("--end-zone is longer than the belt")
+    return problems
+
+
+def known_order_ids(args):
+    if not args.order_pool:
+        return None
+    return pouch.order_ids_from_pool_text(Path(args.order_pool).expanduser().read_text())
+
+
+def is_known(order_id, pool_ids):
+    return pouch.is_order_id(order_id) and (pool_ids is None or order_id in pool_ids)
+
+
+def startup_line(args):
+    """First log line: which preset and every resolved argument, so a log alone tells how the stage was started."""
+    resolved = json.dumps(vars(args), sort_keys=True, separators=(",", ":"), default=str)
+    return f"preset={args.preset or '-'} resolved_args={resolved}"
+
+
+def run(args):
+    log(startup_line(args))
+    problems = validate(args)
+    if args.order_pool and not Path(args.order_pool).expanduser().is_file():
+        problems.append(f"--order-pool does not exist: {args.order_pool}")
+    if problems:
+        for problem in problems:
+            print(f"[pharmacy_stage] error layout: {problem}", file=sys.stderr, flush=True)
+        return 2
+
+    from isaacsim import SimulationApp
+
+    simulation_app = SimulationApp(refill.simulation_app_config(args))
+    stop_event = threading.Event()
+    clock.install_sigint_handler(stop_event)
+    exit_code = 0
+    ros = None
+    try:
+        import math
+
+        import numpy as np
+        import omni.kit.app
+        import omni.usd
+        from isaacsim.core.utils.extensions import enable_extension
+
+        if args.livestream:
+            enable_extension(args.livestream_extension)
+        enable_extension(clock.ROS2_BRIDGE_EXTENSION)
+        enable_extension(CONVEYOR_EXTENSION)
+        simulation_app.update()
+        manager = omni.kit.app.get_app().get_extension_manager()
+        for extension in (clock.ROS2_BRIDGE_EXTENSION, CONVEYOR_EXTENSION):
+            if not manager.is_extension_enabled(extension):
+                raise RuntimeError(f"{extension} did not stay enabled; see the startup log")
+        clock.build_clock_graph()
+
+        import omni.timeline
+
+        timeline_flags = {"stopped": False}
+
+        def on_timeline(name):
+            log(f"timeline_event type={name} sim_time={clock.read_graph_sim_time():.3f}")
+            if name == "STOP":
+                timeline_flags["stopped"] = True
+
+        timeline_events = omni.timeline.get_timeline_interface().get_timeline_event_stream()
+        timeline_subscriptions = [  # kept alive for the whole run
+            timeline_events.create_subscription_to_pop_by_type(
+                int(getattr(omni.timeline.TimelineEventType, name)), lambda event, n=name: on_timeline(n))
+            for name in ("PLAY", "PAUSE", "STOP")
+        ]
+
+        arm_ros = None
+        ur5_ros = None
+        if args.mode == "ros":
+            if args.ur5:
+                ur5_ros = refill.RosBridge(ur5_cell.UR5_JOINTS, namespace="/amr_1", node_name="isaac_amr_1_arm")
+            if args.robot_usd:
+                arm_ros = refill.RosBridge(args.arm_joints)  # calls rclpy.init(); JsonBridge reuses the context
+                arm_ros.add_rail_topics(RAIL_JOINTS)
+            ros = JsonBridge()
+
+        from isaacsim.core.api import World
+        from isaacsim.core.api.objects import DynamicCuboid, GroundPlane
+
+        world = World(stage_units_in_meters=1.0, physics_dt=args.physics_dt, rendering_dt=args.render_dt)
+        stage = omni.usd.get_context().get_stage()
+        GroundPlane(prim_path=f"{STAGE_ROOT}/GroundPlane")
+        refill.ensure_light(stage)
+        layout = room(args)
+        args.belt_start = layout["belt_start"]
+        canisters = None
+        if not args.no_room:
+            with common.step(log, "build_room"):
+                scene.build_boxes(f"{STAGE_ROOT}/Room", layout["boxes"])
+                canisters = scene.build_canisters(f"{STAGE_ROOT}/Shelf", layout["cells"], args.room_canister_size,
+                                                  0.1, args.pick_cell)
+            log(f"room shelf_cells={len(layout['cells'])} pick_cell={args.pick_cell} "
+                f"pick_xyz={common.format_values(layout['cells'][tuple(args.pick_cell)])} "
+                f"inlet_a={common.format_values(layout['inlets']['a'])} "
+                f"inlet_b={common.format_values(layout['inlets']['b'])} "
+                f"belt_start={common.format_values(args.belt_start)} "
+                f"wall_x={args.wall_x}")
+        arm = None
+        if args.robot_usd:
+            with common.step(log, "build_rail_and_mount_robot"):
+                arm_root, robot_prim, rail_names = scene.build_xy_rail_with_robot(
+                    stage, f"{STAGE_ROOT}/Arm", str(Path(args.robot_usd).expanduser()), args.rail_origin,
+                    args.rail_x_stroke, args.rail_y_limits, ROOM["rail_base_height"], args.carriage_height,
+                    args.rail_drive, args.robot_child, log)
+            for _ in range(15):
+                simulation_app.update()
+            refill.override_drives(stage, robot_prim, args.arm_joints, args.arm_drive, False, "arm")
+            from isaacsim.core.prims import SingleArticulation
+
+            arm = {"root": arm_root, "robot_prim": robot_prim, "rail": rail_names,
+                   "articulation": world.scene.add(SingleArticulation(prim_path=arm_root, name="m0609_on_rail"))}
+        with common.step(log, "create_conveyor_belt"):
+            velocity_attr = scene.build_conveyor(stage, BELT_PRIM, args.belt_start, args.belt_length,
+                                                 args.belt_width, args.belt_thickness, args.belt_yaw)
+        cell = None
+        if args.ur5:
+            cell = ur5_cell.Ur5Cell(stage, world, f"{STAGE_ROOT}/Loading", {
+                "base": args.ur5_base, "usd": args.ur5_usd, "deck_center": args.deck_center,
+                "deck_count": args.deck_count, "deck_slot_size": ROOM["deck_slot_size"], "deck_wall": ROOM["deck_wall"],
+                "ready": args.ur5_ready, "tcp_offset": args.ur5_tcp_offset, "suck_distance": args.suck_distance,
+                "namespace": "/amr_1", "camera_resolution": tuple(args.camera_resolution),
+                "camera_max_hz": args.camera_max_hz, "camera_offset": args.camera_offset,
+                "camera_focal_mm": args.camera_focal_mm}, log)
+            try:
+                with common.step(log, "build_ur5_cell"):
+                    cell.build()
+            except common.StepError as error:
+                # e.g. no asset server within its timeout: keep the rest of the stage running without the UR5.
+                log(f"ur5 disabled reason={error}; continuing without --ur5 (use --ur5-usd with a local file)")
+                cell = None
+            if cell is not None and not args.no_hand_camera:
+                try:
+                    with common.step(log, "ur5_camera_and_tf"):
+                        cell.add_camera_and_tf(1.0 / args.render_dt)
+                except common.StepError as error:
+                    log(f"ur5 camera_and_tf disabled reason={error}; the UR5 still runs")
+        parking = pouch.parking_positions(args.pouch_pool, args.parking_origin, 0.15, args.pouch_size[2] / 2.0)
+        with common.step(log, "create_pouch_pool"):
+            pool_objects = [DynamicCuboid(prim_path=f"{POUCH_ROOT}/Pouch_{i:02d}", name=f"pouch_{i}",
+                                          position=np.array(spot), scale=np.array(args.pouch_size), size=1.0,
+                                          mass=args.pouch_mass, color=np.array([0.95, 0.95, 0.85]))
+                            for i, spot in enumerate(parking)]
+        labels = [None] * args.pouch_pool
+        qr_faces = []
+        if args.qr_dir:
+            with common.step(log, "qr_textures"):
+                texture_ids = known_order_ids(args)
+                if not texture_ids:
+                    raise RuntimeError("--qr-dir needs --order-pool to know which order goes on which pouch")
+                labels = pouch.pool_labels(texture_ids, args.pouch_pool)
+                qr_dir = Path(args.qr_dir).expanduser().resolve()
+                from isaacsim.core.prims import SingleXFormPrim
+
+                for index, order_id in enumerate(labels):
+                    image = qr_dir / f"{order_id}.png"
+                    if not image.is_file():
+                        raise RuntimeError(f"missing {image}; run make_qr_textures.py")
+                    face = f"{STAGE_ROOT}/QrFaces/Qr_{index:02d}"
+                    scene.add_top_texture(stage, face, image, (args.pouch_size[0] * 0.8, args.pouch_size[1] * 0.8),
+                                          args.pouch_size[2] / 2.0 + 0.0005)
+                    qr_faces.append(SingleXFormPrim(prim_path=face, name=f"qr_face_{index}",
+                                                    position=np.array(parking[index])))
+            log(f"qr_textures dir={args.qr_dir} labels={labels}")
+        pool = pouch.PouchPool(args.pouch_pool, labels)
+        log(f"pouch_pool count={args.pouch_pool} parking={[common.format_values(s, 2) for s in parking]}")
+
+        def set_belt(speed):
+            velocity_attr.Set(float(speed))
+
+        set_belt(0.0)
+        world.reset()
+        for _ in range(10):
+            world.step(render=True)
+        if arm is not None:
+            from isaacsim.core.utils.types import ArticulationAction
+
+            robot = arm["articulation"]
+            with common.step(log, "articulation_ready"):
+                for _attempt in range(50):
+                    if robot.handles_initialized and robot.get_joint_positions() is not None:
+                        break
+                    robot.initialize()
+                    world.step(render=True)
+                else:
+                    from pxr import Usd, UsdPhysics
+
+                    roots = [str(p.GetPath()) for p in Usd.PrimRange(stage.GetPseudoRoot())
+                             if p.HasAPI(UsdPhysics.ArticulationRootAPI)]
+                    raise RuntimeError(f"no joint positions from {arm['root']} after 50 tries; "
+                                       f"playing={world.is_playing()}; ArticulationRootAPI prims in stage: {roots}")
+            refill.log_dofs(robot)
+            names = list(robot.dof_names)
+            missing = [n for n in [*arm["rail"], *args.arm_joints, args.gripper_joint] if n not in names]
+            if missing:
+                raise common.StepError(f"dof_names: joints {missing} are not articulation dofs; have {names}")
+            arm["rail_idx"] = np.array([robot.get_dof_index(n) for n in arm["rail"]])
+            arm["arm_idx"] = np.array([robot.get_dof_index(n) for n in args.arm_joints])
+            arm["grip_idx"] = np.array([robot.get_dof_index(args.gripper_joint)])
+            arm["rail_limits"] = ((-args.rail_x_stroke / 2, args.rail_x_stroke / 2), tuple(args.rail_y_limits))
+
+            def command(indices, values):
+                robot.apply_action(ArticulationAction(joint_positions=np.array(values, dtype=float),
+                                                      joint_indices=indices))
+
+            arm["command"] = command
+            props = robot.dof_properties
+            for name, index in zip(arm["rail"], arm["rail_idx"], strict=True):
+                prop = props[int(index)]
+                log(f"rail drive joint={name} stiffness={float(prop['stiffness']):.4g} "
+                    f"damping={float(prop['damping']):.4g} max_force={float(prop['maxEffort']):.4g} "
+                    f"max_velocity={float(prop['maxVelocity']):.4g} lower={float(prop['lower']):.3f} "
+                    f"upper={float(prop['upper']):.3f} requested={tuple(args.rail_drive)}")
+            arm["home_positions"] = robot.get_joint_positions().copy()
+            log(f"arm ready rail_dofs={list(arm['rail'])} mode={args.mode} "
+                f"home={common.format_values(arm['home_positions'])}")
+        if cell is not None:
+            try:
+                with common.step(log, "ur5_ready"):
+                    cell.ready(refill.log_dofs)
+                    cell.home_positions = cell.robot.get_joint_positions().copy()
+            except common.StepError as error:
+                log(f"ur5 disabled after reset reason={error}; continuing without the UR5")
+                cell = None
+
+        model = beltlib.BeltModel(args.belt_length, args.belt_width, args.end_zone, args.settle_speed,
+                                  args.settle_time_s)
+        pool_ids = known_order_ids(args)
+        injection = resetlib.ResetInjection(args.reset_fail, args.reset_delay_s)
+        state = {"epoch": beltlib.FIRST_EPOCH, "spawned": 0, "pouch": None, "pouch_path": None, "pouch_index": None,
+                 "at_end_since": None,
+                 "carried": [], "ur5": {"seq": None, "slot": 0},
+                 "reset_due": None, "reset_epoch": None, "demo_orders": None, "demo_count": 0}
+
+        log(f"start mode={args.mode} isaac={clock.isaac_version_string()} belt_start={args.belt_start} "
+            f"length={args.belt_length} width={args.belt_width} yaw={args.belt_yaw} speed={args.belt_speed} "
+            f"end_zone={args.end_zone} seed={args.seed} spawn_along={args.spawn_along} "
+            f"spawn_lateral={args.spawn_lateral} spawn_yaw={args.spawn_yaw} pouch_size={args.pouch_size} "
+            f"order_pool={args.order_pool or 'any ord-NNNN'} room={not args.no_room} "
+            f"reset_fail={args.reset_fail} reset_delay_s={args.reset_delay_s}")
+        print(clock.format_start_line(clock.isaac_version_string(), clock.environment_summary(os.environ),
+                                      world.get_physics_dt(), world.get_rendering_dt(), args.rate), flush=True)
+
+        def sim_now():
+            return clock.read_graph_sim_time()
+
+        def emit(name, detail=""):
+            text = bridge.encode(bridge.EVENTS, stamp=bridge.stamp(sim_now()), name=name,
+                                 request_id=model.request_id, order_id=model.order_id,
+                                 robot_id=beltlib.ROBOT_ID, epoch=state["epoch"], detail=detail)
+            log(f"event {text}")
+            if ros is not None:
+                ros.publish(bridge.EVENTS, text)
+
+        def park(index):
+            obj = pool_objects[index]
+            obj.set_world_pose(position=np.array(parking[index]), orientation=np.array([1.0, 0.0, 0.0, 0.0]))
+            obj.set_linear_velocity(np.zeros(3))
+            obj.set_angular_velocity(np.zeros(3))
+
+        def remove_pouch(reason):
+            """Teleport the active pouch back to its parking spot. Never deletes the prim (see PouchPool)."""
+            index = state.get("pouch_index")
+            if index is not None:
+                park(index)
+                pool.release(index)
+                log(f"pouch_parked path={state['pouch_path']} reason={reason}")
+            state["pouch"], state["pouch_path"], state["pouch_index"], state["at_end_since"] = None, None, None, None
+
+        def spawn_pouch(order_id):
+            index = state["spawned"]
+            rng = pouch.spawn_rng(args.seed, state["epoch"], index)
+            along, lateral, yaw = pouch.sample_spawn(rng, args.spawn_along, args.spawn_lateral, args.spawn_yaw)
+            up = args.pouch_size[2] / 2.0 + args.spawn_drop
+            position = pouch.belt_to_world(args.belt_start, args.belt_yaw, along, lateral, up)
+            world_yaw = args.belt_yaw + yaw
+            slot = pool.acquire(order_id)  # dispense() checked pool.free first
+            if pool.labels[slot] not in (None, order_id):
+                log(f"qr_mismatch order_id={order_id} pouch_label={pool.labels[slot]} pool_slot={slot}")
+            obj = pool_objects[slot]
+            path = f"{POUCH_ROOT}/Pouch_{slot:02d}"
+            # Order id lives in this log and in state, not in USD customData: no USD edits on physics prims mid-run.
+            obj.set_world_pose(position=np.array(position),
+                               orientation=np.array([math.cos(world_yaw / 2), 0.0, 0.0, math.sin(world_yaw / 2)]))
+            obj.set_linear_velocity(np.zeros(3))
+            obj.set_angular_velocity(np.zeros(3))
+            state["spawned"] += 1
+            state["pouch"], state["pouch_path"], state["pouch_index"] = obj, path, slot
+            log(f"spawn index={index} pool_slot={slot} order_id={order_id} path={path} "
+                f"xyz={common.format_values(position)} "
+                f"yaw={world_yaw:.4f} along={along:.4f} lateral={lateral:.4f} rel_yaw={yaw:.4f} "
+                f"seed={args.seed} epoch={state['epoch']}")
+
+        def dispense(request_id, order_id):
+            ready = state["reset_due"] is None
+            message = model.decide_dispense(order_id, ready, is_known(order_id, pool_ids), bool(pool.free))
+            accepted = message == ""
+            log(f"dispense request_id={request_id} order_id={order_id} accepted={accepted} message={message}"
+                + (f" pool={args.pouch_pool} in_use={sorted(pool.in_use)}"
+                   if message == beltlib.POOL_EXHAUSTED else ""))
+            if accepted:
+                model.accept(request_id, order_id, sim_now())
+                spawn_pouch(order_id)
+                set_belt(args.belt_speed)
+                emit(beltlib.DISPENSED)
+            return accepted, message
+
+        def observe_belt():
+            if not model.occupied:
+                return
+            obj = state["pouch"]
+            frame, speed = None, 0.0
+            if obj is not None:
+                position = tuple(map(float, obj.get_world_pose()[0]))
+                velocity = obj.get_linear_velocity()
+                speed = float(np.linalg.norm(velocity)) if velocity is not None else 0.0
+                top = (args.belt_start[0], args.belt_start[1], args.belt_start[2])
+                frame = beltlib.belt_frame(position, top, args.belt_yaw)
+                frame = (frame[0], frame[1], frame[2] - args.pouch_size[2] / 2.0)
+            if cell is not None and cell.held is not None and cell.held[0] is obj:
+                state["carried"].append(state["pouch_index"])
+                log(f"pouch picked_by=ur5 order_id={model.order_id} pool_slot={state['pouch_index']}")
+                state.update(pouch=None, pouch_path=None, pouch_index=None, at_end_since=None)
+                model.reset()
+                return
+            was_running = model.running
+            events, notes = model.observe(frame, speed, sim_now())
+            if was_running and not model.running:
+                set_belt(0.0)
+            for note in notes:
+                log(f"belt note={note} order_id={model.order_id or '-'} frame={frame} speed={speed:.4f}")
+                if note == "pouch_left_belt":
+                    set_belt(0.0)
+                    remove_pouch("left_belt")
+            for name in events:
+                if name == beltlib.POUCH_AT_END:
+                    state["at_end_time"] = sim_now()
+                emit(name)
+
+        def do_reset(epoch):
+            try:
+                return do_reset_steps(epoch)
+            except Exception as exc:  # answer ok=false instead of ending the stage
+                log(f"step=reset FAILED {type(exc).__name__}: {exc}")
+                state["epoch"] = epoch
+                return False, f"reset_error: {type(exc).__name__}"
+
+        def do_reset_steps(epoch):
+            note = resetlib.epoch_note(state["epoch"], epoch)
+            if note:
+                log(f"reset note={note}")
+            log(f"reset begin epoch={epoch} steps={list(resetlib.STEPS)}")
+            set_belt(0.0)
+            remove_pouch("reset")
+            if cell is not None:  # UR5: suction off, back to its start joints
+                cell.suck(False, None)
+                state["carried"] = []
+                state["ur5"] = {"seq": None, "slot": 0}
+                if getattr(cell, "home_positions", None) is not None:
+                    cell.robot.set_joint_positions(cell.home_positions)
+            for index in range(args.pouch_pool):  # teleport, never delete (PouchPool)
+                park(index)
+            pool.release_all()
+            model.reset()
+            if arm is not None and arm.get("home_positions") is not None:
+                # Contract 6 step 2: gripper open, M0609 home; on this stage the rail is part of the M0609 and goes to
+                # its zero. set_joint_positions writes positions and drive targets together (no prim edits).
+                arm["articulation"].set_joint_positions(arm["home_positions"])
+                if arm.get("demo"):
+                    demo = arm["demo"]
+                    if demo["attach"] is not None:
+                        demo["attach"]["local"] = None
+                    demo.update(seq=None, closed=False, rail_hold=None, cycle_letter="a", respawn_check=None)
+            if canisters:  # canisters moved by refills go back to their cells
+                for cell_key, (_path, obj) in canisters.items():
+                    x, y, z = layout["cells"][cell_key]
+                    obj.set_world_pose(position=np.array((x, y, z + args.room_canister_size[2] / 2.0)),
+                                       orientation=np.array([1.0, 0.0, 0.0, 0.0]))
+                    obj.set_linear_velocity(np.zeros(3))
+                    obj.set_angular_velocity(np.zeros(3))
+            log(f"reset scope belt=stopped pouches=parked ur5={'home' if cell is not None else '-'} "
+                f"m0609_rail={'home+zero' if arm is not None else '-'} canisters={len(canisters or {})}")
+            state["epoch"] = epoch
+            state["spawned"] = 0
+            ok, message = injection.outcome()
+            log(f"reset done epoch={epoch} ok={ok} message={message}")
+            return ok, message
+
+        def handle_ros():
+            for text in ros.take(bridge.DISPENSE_REQUEST):
+                message, errors = bridge.decode(bridge.DISPENSE_REQUEST, text)
+                if errors:
+                    log(f"dispense_request dropped errors={errors} data={text!r}")
+                    continue
+                accepted, reason = dispense(message["request_id"], message["order_id"])
+                ros.publish(bridge.DISPENSE_RESPONSE, bridge.encode(
+                    bridge.DISPENSE_RESPONSE, request_id=message["request_id"], order_id=message["order_id"],
+                    accepted=accepted, message=reason))
+            for text in ros.take(bridge.PICK_NOTICE):
+                message, errors = bridge.decode(bridge.PICK_NOTICE, text)
+                if errors:
+                    log(f"pick_notice dropped errors={errors} data={text!r}")
+                    continue
+                applies, why = bridge.pick_notice_applies(message, state["epoch"], model.order_id,
+                                                          model.at_end and state["pouch"] is not None)
+                if not applies:
+                    log(f"ros pick_notice ignored order_id={message['order_id']} epoch={message['epoch']} reason={why}")
+                    continue
+                at_end_time = state.get("at_end_time")
+                delay = sim_now() - at_end_time if at_end_time is not None else float("nan")
+                log(f"ros pick_notice order_id={message['order_id']} delay_s={delay:.3f} sim_time={sim_now():.3f}")
+                remove_pouch("ros_pick_notice")
+                model.reset()
+            for text in ros.take(bridge.RESET_REQUEST):
+                message, errors = bridge.decode(bridge.RESET_REQUEST, text)
+                if errors:
+                    log(f"reset_request dropped errors={errors} data={text!r}")
+                    continue
+                ok, reason = do_reset(message["epoch"])
+                state["reset_due"] = time.monotonic() + injection.delay_s
+                state["reset_epoch"], state["reset_result"] = message["epoch"], (ok, reason)
+            if state["reset_due"] is not None and time.monotonic() >= state["reset_due"]:
+                ok, reason = state["reset_result"]
+                ros.publish(bridge.RESET_RESPONSE, bridge.encode(bridge.RESET_RESPONSE, epoch=state["reset_epoch"],
+                                                                 ok=ok, message=reason))
+                state["reset_due"] = None
+
+        def setup_refill_demo(arm, layout, canisters):
+            if not (args.urdf and args.robot_description):
+                log("refill_demo off: --urdf and --robot-description are needed for IK; the rail stays at zero")
+                return None
+            from isaacsim.core.prims import SingleXFormPrim
+            from isaacsim.robot_motion.motion_generation import ArticulationKinematicsSolver, LulaKinematicsSolver
+            from pxr import Usd
+
+            with common.step(log, "refill_demo_ik"):
+                robot_root = stage.GetPrimAtPath(arm["robot_prim"])
+                links = {p.GetName(): str(p.GetPath()) for p in Usd.PrimRange(robot_root)}
+                for needed in (args.grip_link, "base_link"):
+                    if needed not in links:
+                        raise RuntimeError(f"link {needed!r} not under {arm['robot_prim']}")
+                lula = LulaKinematicsSolver(robot_description_path=str(Path(args.robot_description).expanduser()),
+                                            urdf_path=str(Path(args.urdf).expanduser()))
+                solver = ArticulationKinematicsSolver(arm["articulation"], lula, args.grip_link)
+            pick_path, pick_obj = canisters[tuple(args.pick_cell)]
+            cell = layout["cells"][tuple(args.pick_cell)]
+            home_xyz = (cell[0], cell[1], cell[2] + args.room_canister_size[2] / 2.0)
+            dt = world.get_rendering_dt()
+            demo = {
+                "lula": lula, "solver": solver, "grip": SingleXFormPrim(prim_path=links[args.grip_link], name="grip"),
+                "base": SingleXFormPrim(prim_path=links["base_link"], name="arm_base"), "canister": pick_obj,
+                "canister_home": home_xyz, "attach": None if args.physics_grasp else {"local": None},
+                "seq": None, "plan": None, "cycle_letter": "a", "step": 0, "steps": 0, "start": None,
+                "closed": False, "pause_updates": int(round(args.phase_pause_s / dt)),
+                "settle_updates": max(1, int(round(args.grasp_settle_s / dt))), "cycle_started": None,
+                "timeout_updates": max(1, int(round(args.phase_timeout_s / dt))), "rail_hold": None,
+                "respawn_check": None,
+            }
+            log(f"refill_demo on pick_cell={args.pick_cell} canister={pick_path} "
+                f"home={common.format_values(home_xyz)} "
+                f"grasp={'physics' if args.physics_grasp else 'attach(follow)'} "
+                f"loop={args.refill_loop or 'forever'} "
+                f"reach_offset={args.reach_offset} tcp_speed={args.tcp_speed} rail_speed={args.rail_speed}")
+            return demo
+
+        def refill_plan(letter):
+            plan = roomlib.plan_rail_refill(
+                arm["demo"]["canister_home"], args.room_canister_size[2], layout["inlets"][letter], args.inlet_size,
+                ROOM["inlet_wall"], args.rail_origin, args.reach_offset, arm["rail_limits"][0], arm["rail_limits"][1],
+                args.clearance, args.grip_depth, shelf_front_y=args.shelf_origin[1], pull_margin=args.pull_margin,
+                inlet_offset=args.inlet_standoff, carry_z=args.carry_z, retreat_z=args.retreat_z,
+                retreat_back=args.retreat_back)
+            steps = {phase: target for phase, _kind, target, _gripper in plan}
+            log(f"refill plan inlet={letter} shelf_rail={common.format_values(steps['rail_to_shelf'])} "
+                f"inlet_rail={common.format_values(steps['rail_to_inlet'])} "
+                f"above_canister={common.format_values(steps['above_canister'])} "
+                f"above_inlet={common.format_values(steps['above_inlet'])} "
+                f"insert={common.format_values(steps['insert'])} retreat={common.format_values(steps['retreat'])} "
+                f"rail_origin={common.format_values(args.rail_origin)} shelf_standoff={args.reach_offset} "
+                f"inlet_standoff={args.inlet_standoff} rail_y_limits={common.format_values(args.rail_y_limits)} "
+                f"rail_drive={args.rail_drive}")
+            return plan
+
+        def demo_poses():
+            demo = arm["demo"]
+            link = demo["grip"].get_world_pose()
+            link_pose = (tuple(map(float, link[0])), tuple(map(float, link[1])))
+            can = demo["canister"].get_world_pose()
+            return link_pose, (tuple(map(float, can[0])), tuple(map(float, can[1])))
+
+        def demo_gripper(closed):
+            demo = arm["demo"]
+            arm["command"](arm["grip_idx"], [args.gripper_close if closed else args.gripper_open])
+            if closed != demo["closed"]:
+                log(f"refill gripper {'close' if closed else 'open'}")
+                demo["closed"] = closed
+            attach = demo["attach"]
+            if attach is None:
+                return
+            link_pose, can_pose = demo_poses()
+            tcp = refill.tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
+            if closed and attach["local"] is None and refill.holding_state(True, tcp, can_pose[0], args.hold_distance):
+                attach["local"] = refill.relative_pose(link_pose[0], link_pose[1], can_pose[0], can_pose[1])
+                log(f"refill attach follow local_xyz={common.format_values(attach['local'][0])}")
+            elif not closed and attach["local"] is not None:
+                attach["local"] = None
+                log("refill release follow")
+
+        def demo_follow():
+            """Attach without USD edits: teleport the held canister to the grip link pose every update.
+
+            9/17 master02: creating or deleting prims while simulating invalidated the physics tensor view, so this
+            stage does not add a FixedJoint at grasp time (0.5단계 m0609_refill_stage still does and ran fine)."""
+            attach = arm["demo"]["attach"]
+            if attach is None or attach["local"] is None:
+                return
+            link = arm["demo"]["grip"].get_world_pose()
+            link_xyz, link_quat = tuple(map(float, link[0])), tuple(map(float, link[1]))
+            local_xyz, local_quat = attach["local"]
+            position = refill.tcp_world(link_xyz, link_quat, local_xyz)
+            orientation = refill.quat_multiply(link_quat, local_quat)
+            arm["demo"]["canister"].set_world_pose(position=np.array(position), orientation=np.array(orientation))
+            arm["demo"]["canister"].set_linear_velocity(np.zeros(3))
+            arm["demo"]["canister"].set_angular_velocity(np.zeros(3))
+
+        def demo_respawn():
+            demo = arm["demo"]
+            if demo["attach"] is not None:
+                demo["attach"]["local"] = None
+            demo["canister"].set_world_pose(position=np.array(demo["canister_home"]),
+                                            orientation=np.array([1.0, 0.0, 0.0, 0.0]))
+            demo["canister"].set_linear_velocity(np.zeros(3))
+            demo["canister"].set_angular_velocity(np.zeros(3))
+            demo["respawn_check"] = 30
+            log(f"refill respawn canister_home={common.format_values(demo['canister_home'])}")
+
+        def arm_tour_update():
+            if arm is None:
+                return
+            if "demo" not in arm:
+                arm["demo"] = setup_refill_demo(arm, layout, canisters) if canisters else None
+                if not canisters:
+                    log("refill_demo off: --no-room has no shelf canisters")
+            if not arm["demo"]:
+                return
+            demo = arm["demo"]
+            demo_follow()
+            if demo["respawn_check"] is not None:
+                demo["respawn_check"] -= 1
+                if demo["respawn_check"] <= 0:
+                    _link, can_pose = demo_poses()
+                    offset = math.dist(can_pose[0], demo["canister_home"])
+                    upright = abs(can_pose[1][0])  # |w| of the unit quaternion; 1 = no tilt or yaw
+                    log(f"refill respawn_settled canister={common.format_values(can_pose[0])} "
+                        f"quat={common.format_values(can_pose[1])} home={common.format_values(demo['canister_home'])} "
+                        f"offset_m={offset:.4f} upright={upright:.4f}")
+                    demo["respawn_check"] = None
+                    if (offset > 0.01 or upright < 0.995) and demo.get("respawn_retries", 0) < 3:
+                        # 9/17 4c07d8f: a respawned canister lay on its side (z 0.83, y +0.09) and was not lifted.
+                        demo["respawn_retries"] = demo.get("respawn_retries", 0) + 1
+                        log(f"refill respawn_retry attempt={demo['respawn_retries']}")
+                        demo_respawn()
+                    else:
+                        demo["respawn_retries"] = 0
+            robot = arm["articulation"]
+            if robot.get_joint_positions() is None:
+                if not_ready_ik.hit():
+                    log(f"refill paused: articulation has no joint positions (count={not_ready_ik.count}); "
+                        "waiting for the physics view")
+                return
+            if demo["seq"] is None:
+                demo["plan"] = refill_plan(demo["cycle_letter"])
+                demo["seq"] = refill.DemoSequencer(len(demo["plan"]), args.refill_loop, demo["pause_updates"])
+                demo["cycle_started"] = sim_now()
+            seq = demo["seq"]
+            if seq.mode == "finished":
+                return
+            if seq.mode == "home":  # plan already ends at rail home; respawn and alternate inlets
+                demo_respawn()
+                demo["cycle_letter"] = "b" if demo["cycle_letter"] == "a" else "a"
+                demo["plan"] = refill_plan(demo["cycle_letter"])
+                seq.home_done()
+                demo["cycle_started"] = sim_now()
+                return
+            if seq.mode == "pause":
+                event = seq.tick_pause()
+                if event:
+                    report_cycle(event)
+                return
+            phase, kind, goal, gripper = demo["plan"][seq.index]
+            if seq.mode == "start_phase":
+                seq.mode = "run"
+                demo["step"] = 0
+                link_pose, _can = demo_poses()
+                rail_start = tuple(map(float, robot.get_joint_positions()[arm["rail_idx"]]))
+                tcp_start = refill.tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
+                rail_goal = goal if kind == "rail" else demo["rail_hold"]
+                arm_now = robot.get_joint_positions()[arm["arm_idx"]]
+                if kind == "rail":
+                    demo["start"] = rail_start
+                    distance = max(abs(goal[0] - demo["start"][0]), abs(goal[1] - demo["start"][1]))
+                    demo["steps"] = max(1, int(distance / (args.rail_speed * world.get_rendering_dt())))
+                elif kind == "tcp":
+                    demo["start"] = tcp_start
+                    demo["steps"] = refill.interpolation_steps(demo["start"], goal, args.tcp_speed)
+                else:
+                    demo["steps"] = demo["settle_updates"]
+                log(f"refill cycle={seq.cycle} inlet={demo['cycle_letter']} phase={phase} kind={kind} "
+                    f"target={common.format_values(goal)} steps={demo['steps']} "
+                    f"rail={common.format_values(rail_start)} "
+                    f"rail_target={'-' if rail_goal is None else common.format_values(rail_goal)} "
+                    f"tcp={common.format_values(tcp_start)} "
+                    f"tcp_target={common.format_values(goal) if kind != 'rail' else '-'} "
+                    f"applied_rail_target={applied_rail_target()} arm={common.format_values(arm_now)}")
+                demo_gripper(gripper == "close")
+            if kind != "rail" and demo["rail_hold"] is not None:
+                arm["command"](arm["rail_idx"], list(demo["rail_hold"]))  # keep the carriage parked during arm motion
+            if demo["step"] >= demo["steps"]:
+                link_pose, can_pose = demo_poses()
+                rail_now = tuple(map(float, robot.get_joint_positions()[arm["rail_idx"]]))
+                tcp_now = refill.tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
+                tolerance = roomlib.phase_tolerance(phase, kind, args.rail_tolerance, args.tcp_tolerance,
+                                                    args.via_tolerance)
+                if kind == "rail":
+                    error = max(abs(rail_now[0] - goal[0]), abs(rail_now[1] - goal[1]))
+                    reached = error <= tolerance
+                elif kind == "tcp":
+                    error = math.dist(tcp_now, goal)
+                    reached = error <= tolerance
+                else:
+                    error, reached = math.dist(tcp_now, goal), True
+                overtime = demo["step"] - demo["steps"]
+                # Allowance grows with the planned motion (4c07d8f: rail_home from x 1.05 ran out of a flat 5 s).
+                if not reached and overtime < demo["timeout_updates"] + demo["steps"]:
+                    if kind == "rail":
+                        arm["command"](arm["rail_idx"], list(goal))
+                    else:
+                        hold_ik(goal)
+                    demo["step"] += 1
+                    return
+                status = "reached" if reached else "TIMEOUT"
+                log(f"refill {status} cycle={seq.cycle} phase={phase} error_m={error:.4f} "
+                    f"extra_s={overtime * world.get_rendering_dt():.2f} rail={common.format_values(rail_now)} "
+                    f"canister={common.format_values(can_pose[0])} applied_rail_target={applied_rail_target()} "
+                    f"arm={common.format_values(robot.get_joint_positions()[arm['arm_idx']])}")
+                event = seq.phase_done()
+                if event:
+                    report_cycle(event)
+                return
+            alpha = (demo["step"] + 1) / demo["steps"]
+            if kind == "rail":
+                arm["command"](arm["rail_idx"], [demo["start"][0] + alpha * (goal[0] - demo["start"][0]),
+                                                 demo["start"][1] + alpha * (goal[1] - demo["start"][1])])
+                demo["rail_hold"] = goal
+            else:
+                target = goal if kind == "hold" else refill.lerp(demo["start"], goal, alpha)
+                hold_ik(target, phase)
+            demo_gripper(gripper == "close")
+            demo["step"] += 1
+
+        def applied_rail_target():
+            """Rail position targets the articulation controller last applied, as the physics sees them."""
+            try:
+                positions = arm["articulation"].get_applied_action().joint_positions
+                values = [positions[int(i)] for i in arm["rail_idx"]]
+            except (AttributeError, IndexError, TypeError) as error:
+                return f"unavailable({type(error).__name__})"
+            if any(v is None for v in values):
+                return str(values)
+            return common.format_values([float(v) for v in values])
+
+        def hold_ik(target, phase="settle"):
+            """IK for the six arm joints only (Lula cspace joint_1..joint_6); the rail joints are not in the solve."""
+            demo = arm["demo"]
+            base = demo["base"].get_world_pose()
+            demo["lula"].set_robot_base_pose(robot_position=base[0], robot_orientation=base[1])
+            offset = refill.quat_rotate(args.tool_quat, args.tcp_offset)
+            flange = np.array([t - o for t, o in zip(target, offset, strict=True)])
+            action, solved = demo["solver"].compute_inverse_kinematics(
+                target_position=flange, target_orientation=np.array(args.tool_quat))
+            if solved:
+                arm["articulation"].apply_action(action)
+            elif not_ready_ik.hit():
+                log(f"refill ik_failed phase={phase} target={common.format_values(target)} count={not_ready_ik.count}")
+
+        def report_cycle(event):
+            demo = arm["demo"]
+            _link, can_pose = demo_poses()
+            letter = demo["cycle_letter"]
+            inlet = layout["inlets"][letter]
+            wall = ROOM["inlet_wall"]
+            cavity = refill.aabb((inlet[0], inlet[1], inlet[2] + wall / 2.0),
+                                 (args.inlet_size[0] - 2 * wall, args.inlet_size[1] - 2 * wall,
+                                  args.inlet_size[2] - wall))
+            inside = refill.point_in_aabb(can_pose[0], cavity)
+            log(f"refill cycle={demo['seq'].cycle} inlet={letter} canister_in_inlet={inside} "
+                f"canister={common.format_values(can_pose[0])} grasp={'physics' if args.physics_grasp else 'attach'} "
+                f"sim_s={sim_now() - demo['cycle_started']:.3f} next={event}")
+
+        not_ready_ik = common.ThrottledLog(60)
+
+        def ur5_update():
+            if cell is None:
+                return
+            cell.follow()
+            if args.mode != "selfdemo":
+                return
+            u = state["ur5"]
+            if u["seq"] is None:
+                if not (model.at_end and state["pouch"] is not None):
+                    return
+                pick = tuple(map(float, state["pouch"].get_world_pose()[0]))
+                u["pouch"] = state["pouch"]
+                u["plan"] = roomlib.plan_suction_pick_place(pick, args.pouch_size[2], cell.slots[u["slot"]],
+                                                            ROOM["deck_slot_size"], ROOM["deck_wall"], args.clearance,
+                                                            args.ur5_ready)
+                u["seq"] = refill.DemoSequencer(len(u["plan"]), 1, int(round(args.phase_pause_s /
+                                                                             world.get_rendering_dt())))
+                log(f"ur5 pick order_id={model.order_id} pick={common.format_values(pick)} "
+                    f"deck_slot={u['slot'] + 1}")
+            seq = u["seq"]
+            if seq.mode == "pause":
+                event = seq.tick_pause()
+                if event == "finished":
+                    finish_ur5_pick()
+                return
+            if seq.mode == "finished":
+                finish_ur5_pick()
+                return
+            phase, kind, goal, suction = u["plan"][seq.index]
+            if seq.mode == "start_phase":
+                seq.mode = "run"
+                u["step"] = 0
+                u["start"] = cell.tcp()[0]
+                u["steps"] = (refill.interpolation_steps(u["start"], goal, args.ur5_tcp_speed) if kind == "tcp"
+                              else max(1, int(round(args.grasp_settle_s / world.get_rendering_dt()))))
+                log(f"ur5 phase={phase} kind={kind} target={common.format_values(goal)} suction={suction} "
+                    f"steps={u['steps']} tcp={common.format_values(u['start'])} "
+                    f"base={common.format_values(args.ur5_base)}")
+                cell.suck(suction == "on", u["pouch"])
+            if u["step"] >= u["steps"]:
+                error = math.dist(cell.tcp()[0], goal)
+                overtime = u["step"] - u["steps"]
+                if kind == "tcp" and error > args.tcp_tolerance and overtime < int(round(
+                        args.phase_timeout_s / world.get_rendering_dt())):
+                    cell.ik_to(goal)
+                    u["step"] += 1
+                    return
+                status = "reached" if kind != "tcp" or error <= args.tcp_tolerance else "TIMEOUT"
+                log(f"ur5 {status} phase={phase} error_m={error:.4f} holding={cell.holding()}")
+                event = seq.phase_done()
+                if event == "finished":
+                    finish_ur5_pick()
+                return
+            target = goal if kind == "hold" else refill.lerp(u["start"], goal, (u["step"] + 1) / u["steps"])
+            if not cell.ik_to(target) and not_ready_ik.hit():
+                log(f"ur5 ik_failed phase={phase} target={common.format_values(target)} count={not_ready_ik.count}")
+            u["step"] += 1
+
+        def finish_ur5_pick():
+            u = state["ur5"]
+            slot = cell.slots[u["slot"]]
+            pos = tuple(map(float, u["pouch"].get_world_pose()[0]))
+            inside = refill.point_in_aabb(pos, refill.aabb(slot, ROOM["deck_slot_size"]))
+            log(f"ur5 placed deck_slot={u['slot'] + 1} in_slot={inside} pouch={common.format_values(pos)} "
+                f"sim_time={sim_now():.3f}")
+            u["seq"] = None
+            u["slot"] += 1
+            if u["slot"] >= args.deck_count:
+                log(f"ur5 deck full slots={args.deck_count}; parking carried pouches {state['carried']}")
+                for index in state["carried"]:
+                    park(index)
+                    pool.release(index)
+                state["carried"] = []
+                u["slot"] = 0
+
+        def selfdemo_update():
+            ur5_update()
+            arm_tour_update()
+            if state["demo_orders"] is None:
+                ids = sorted(pool_ids) if pool_ids else [f"ord-{n:04d}" for n in range(1, 5)]
+                state["demo_orders"] = itertools.cycle(ids)
+            if not model.occupied:
+                if args.loop and state["demo_count"] >= args.loop:
+                    return
+                state["demo_count"] += 1
+                dispense(f"r000-{state['demo_count']:04d}", next(state["demo_orders"]))
+                return
+            if model.at_end and cell is not None:
+                return  # the UR5 takes it (ur5_update)
+            if model.at_end:
+                if state["at_end_since"] is None:
+                    state["at_end_since"] = sim_now()
+                elif sim_now() - state["at_end_since"] >= args.pick_delay_s:
+                    log(f"cycle={state['demo_count']} order_id={model.order_id} picked_stand_in=True "
+                        f"sim_time={sim_now():.3f}")
+                    remove_pouch("selfdemo_pick")
+                    model.reset()
+
+        period = 1.0 / args.rate
+        started = time.monotonic()
+        sim_started = sim_now()
+        next_tick = started
+        next_belt = started
+        next_arm_states = started
+        next_ur5_states = started
+        updates = 0
+        reason = "app_stopped"
+        headless = args.headless or args.livestream
+        while not stop_event.is_set() and common.keep_running(simulation_app.is_running(),
+                                                              simulation_app.is_exiting(), headless):
+            now = time.monotonic()
+            if args.duration and now - started >= args.duration:
+                reason = "duration"
+                break
+            if timeline_flags["stopped"]:
+                # A timeline STOP drops every physics handle (5.1.0 SimulationManager._on_stop) and PhysX puts bodies
+                # back to their authored USD poses. 9/17 master02 4c07d8f died ~2 s after one (no timeline log then).
+                timeline_flags["stopped"] = False
+                stops = state.get("stops", 0) + 1
+                state["stops"] = stops
+                log(f"physics_view lost by timeline STOP count={stops}; playing again and restarting cycles")
+                world.play()
+                recovered = False
+                waited = 0
+                for _ in range(120):
+                    world.step(render=True)
+                    waited += 1
+                    ready = arm is None or arm["articulation"].get_joint_positions() is not None
+                    ready = ready and (cell is None or cell.robot.get_joint_positions() is not None)
+                    if ready:
+                        recovered = True
+                        break
+                    if arm is not None:
+                        arm["articulation"].initialize()
+                    if cell is not None:
+                        cell.robot.initialize()
+                if not recovered:
+                    log("physics_view not recovered after 120 updates; exiting with code 3")
+                    exit_code = 3
+                    reason = "physics_view_lost"
+                    break
+                set_belt(0.0)
+                remove_pouch("timeline_stop")
+                for index in range(args.pouch_pool):
+                    park(index)
+                pool.release_all()
+                model.reset()
+                if arm is not None and arm.get("demo"):
+                    arm["demo"].update(seq=None, closed=False, rail_hold=None, respawn_check=None)
+                    if arm["demo"]["attach"] is not None:
+                        arm["demo"]["attach"]["local"] = None
+                if cell is not None:
+                    cell.suck(False, None)
+                    state["carried"] = []
+                    state["ur5"] = {"seq": None, "slot": 0}
+                log(f"physics_view recovered updates={waited} timeline_subscriptions={len(timeline_subscriptions)}")
+                continue
+            for index, face in enumerate(qr_faces):  # QR quads follow their pouches (no nesting under the Cube gprim)
+                position, orientation = pool_objects[index].get_world_pose()
+                face.set_world_pose(position=position, orientation=orientation)
+            if ros is not None:
+                ros.spin_once()
+                handle_ros()
+                if args.ros_pick_stand_in_s > 0 and model.at_end and state["pouch"] is not None:
+                    if state["at_end_since"] is None:
+                        state["at_end_since"] = sim_now()
+                    elif sim_now() - state["at_end_since"] >= args.ros_pick_stand_in_s:
+                        log(f"ros pick_stand_in order_id={model.order_id} after_s={args.ros_pick_stand_in_s} "
+                            f"sim_time={sim_now():.3f}")
+                        remove_pouch("ros_pick_stand_in")
+                        model.reset()
+                if ur5_ros is not None and cell is not None:
+                    cell.follow()
+                    ur5_ros.spin_once()
+                    targets, closed = ur5_ros.take()
+                    if targets:
+                        indices = np.array([cell.robot.get_dof_index(name) for name in targets])
+                        cell.robot.apply_action(cell._action(joint_positions=np.array(list(targets.values())),
+                                                             joint_indices=indices))
+                    if closed is not None and closed != cell.holding():
+                        cell.suck(closed, state["pouch"])
+                if arm is not None and args.ros_refill_selfdemo:
+                    arm_tour_update()
+                elif arm_ros is not None and arm is not None:
+                    arm_ros.spin_once()
+                    targets, closed = arm_ros.take()
+                    if targets:
+                        indices = np.array([arm["articulation"].get_dof_index(name) for name in targets])
+                        arm["command"](indices, list(targets.values()))
+                    rail_targets = arm_ros.take_rail()
+                    if rail_targets:
+                        indices = np.array([arm["articulation"].get_dof_index(name) for name in rail_targets])
+                        arm["command"](indices, list(rail_targets.values()))
+                    if closed is not None:
+                        arm["command"](arm["grip_idx"], [args.gripper_close if closed else args.gripper_open])
+            else:
+                selfdemo_update()
+            world.step(render=True)
+            updates += 1
+            observe_belt()
+            now = time.monotonic()
+            if arm_ros is not None and arm is not None and now >= next_arm_states:
+                positions = arm["articulation"].get_joint_positions()
+                velocities = arm["articulation"].get_joint_velocities()
+                if positions is not None and velocities is not None:
+                    arm_ros.publish_joint_states(sim_now(), positions[arm["arm_idx"]], velocities[arm["arm_idx"]])
+                    arm_ros.publish_rail_states(sim_now(), positions[arm["rail_idx"]], velocities[arm["rail_idx"]])
+                    arm_ros.publish_holding(False)  # no canister tracking in this stage yet
+                next_arm_states = common.next_publish_time(next_arm_states, now, refill.JOINT_STATES_HZ)
+            if ur5_ros is not None and cell is not None and now >= next_ur5_states:
+                positions = cell.robot.get_joint_positions()
+                velocities = cell.robot.get_joint_velocities()
+                if positions is not None and velocities is not None:
+                    ur5_ros.publish_joint_states(sim_now(), positions[cell.arm_idx], velocities[cell.arm_idx])
+                    ur5_ros.publish_holding(cell.holding())
+                next_ur5_states = common.next_publish_time(next_ur5_states, now, refill.JOINT_STATES_HZ)
+            if ros is not None and now >= next_belt:
+                st = model.state()
+                ros.publish(bridge.BELT, bridge.encode(bridge.BELT, stamp=bridge.stamp(sim_now()), epoch=state["epoch"],
+                                                       **st))
+                next_belt = common.next_publish_time(next_belt, now, 5.0)
+            next_tick += period
+            delay = next_tick - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
+            else:
+                next_tick = time.monotonic()
+
+        elapsed = time.monotonic() - started
+        sim_elapsed = sim_now() - sim_started
+        if stop_event.is_set():
+            reason = "sigint"
+        if reason == "app_stopped":
+            refill.log_app_state(simulation_app)
+        log(f"stop reason={reason} updates={updates} wall_s={elapsed:.3f} "
+            f"loop_hz={updates / elapsed if elapsed > 0 else 0.0:.2f} sim_s={sim_elapsed:.3f} "
+            f"rtf={sim_elapsed / elapsed if elapsed > 0 else 0.0:.3f} dispensed={state['spawned']} "
+            f"render_products={cell.render_products if cell is not None else 0} "
+            f"ur5={'on' if cell is not None else 'off'}")
+    except Exception as exc:
+        import traceback
+
+        print(f"[pharmacy_stage] error {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        traceback.print_exc()
+        exit_code = common.exit_code_for(True)
+    finally:
+        if ros is not None:
+            try:
+                ros.node.destroy_node()
+                for extra in (ur5_ros, arm_ros):
+                    if extra is not None:
+                        extra.close(shutdown=False)
+                import rclpy
+
+                if rclpy.ok():
+                    rclpy.shutdown()
+            except Exception as exc:  # shutdown must continue
+                print(f"[pharmacy_stage] ros close error {exc}", file=sys.stderr, flush=True)
+        if exit_code:
+            print(f"[pharmacy_stage] exit code={exit_code} (skipping simulation_app.close(), which exits 0)",
+                  file=sys.stderr, flush=True)
+            os._exit(exit_code)
+        simulation_app.close()
+    return exit_code
+
+
+class JsonBridge:
+    """std_msgs/String publishers and subscribers for the JSON topics, on Isaac's internal rclpy."""
+
+    def __init__(self):
+        import rclpy
+        from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+        from std_msgs.msg import String
+
+        self._rclpy = rclpy
+        self._string = String
+        if not rclpy.ok():
+            rclpy.init()
+        self.node = rclpy.create_node("isaac_pharmacy_stage")
+
+        def profile(topic):
+            reliability, durability, depth = bridge.QOS[topic]
+            return QoSProfile(
+                reliability=ReliabilityPolicy.RELIABLE if reliability == "reliable" else ReliabilityPolicy.BEST_EFFORT,
+                durability=(DurabilityPolicy.TRANSIENT_LOCAL if durability == "transient_local"
+                            else DurabilityPolicy.VOLATILE),
+                history=HistoryPolicy.KEEP_LAST, depth=depth)
+
+        self._publishers = {topic: self.node.create_publisher(String, topic, profile(topic))
+                            for topic in (bridge.DISPENSE_RESPONSE, bridge.RESET_RESPONSE, bridge.BELT, bridge.EVENTS)}
+        self._inbox = {bridge.DISPENSE_REQUEST: [], bridge.RESET_REQUEST: [], bridge.PICK_NOTICE: []}
+        for topic in self._inbox:
+            self.node.create_subscription(String, topic, lambda msg, t=topic: self._inbox[t].append(msg.data),
+                                          profile(topic))
+        log(f"ros json topics pub={sorted(self._publishers)} sub={sorted(self._inbox)}")
+
+    def spin_once(self):
+        self._rclpy.spin_once(self.node, timeout_sec=0.0)
+
+    def take(self, topic):
+        items, self._inbox[topic] = self._inbox[topic], []
+        return items
+
+    def publish(self, topic, text):
+        msg = self._string()
+        msg.data = text
+        self._publishers[topic].publish(msg)
+
+    def close(self):
+        self.node.destroy_node()
+        if self._rclpy.ok():
+            self._rclpy.shutdown()
+
+
+def main(argv=None):
+    return run(parse_args(argv))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

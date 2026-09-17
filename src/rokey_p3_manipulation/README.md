@@ -3,6 +3,17 @@
 M0609 캐니스터 보충, UR5 의 벨트 끝 픽과 침상·스테이션 플레이스. **manipulation 담당**의 단독 영역이다.
 같은 담당이 `rokey_p3_perception` 도 소유한다.
 
+## 현재 팔 제어 방식
+
+| 팔·실행 경로 | 목표를 관절 명령으로 바꾸는 방법 | 확인 범위 |
+| --- | --- | --- |
+| UR5 `arm` | 목표 손끝 자세를 `ur5_kinematics.solve_ik()` 로 풀고, 현재 관절값에서 해까지 관절 공간으로 보간 | 수치 IK 안에서 FK 로 예상 손끝 자세와 목표의 오차를 계산한다. FK 로 팔을 제어하는 경로는 아니다 |
+| M0609 ROS `m0609_arm` | 파라미터의 관절 waypoint 를 순서대로 보간 | 기본값은 `joint_states` 로 각 waypoint 도착을 확인한다. 실행 중 IK·손끝 자세 검증·충돌 검사는 없다 |
+| M0609 Isaac `selfdemo` | Lula IK 로 목표 TCP 자세를 풀고 도달한 관절값을 `teach` 후보로 기록 | 별도 Isaac 실행이다. ROS `m0609_arm` 이 Lula 를 호출하지는 않는다 |
+
+M0609 의 USD·URDF·Lula robot description YAML 은 [sim README 의 9/17 자산 확인](../../sim/README.md#배치--임시-시나리오-자리)에 기록된 현장 파일이다. 이 저장소에는 없다. DH 를 직접 확인하지 않았다는 사실은 **자체 DH 모델의 미확인 상태**이며, Lula IK 에 필요한 모델 파일이 없다는 뜻은 아니다.
+현재 waypoint 는 레일 없는 고정 M0609 보충 스테이지의 v0 경로다. [시나리오의 2축 레일](../../docs/planning/scenario.md)은 이 노드에 구현되지 않았다. 레일 위치나 대상 자세가 바뀌는 제어에 이 waypoint 를 그대로 적용할 근거는 없다. 온라인 IK 를 도입하려면 먼저 목표 TCP·팔 베이스·레일 프레임과 자산을 맞추고, 해와 이동 경로를 검증해야 한다. 솔버 선택과 인터페이스 변경은 별도 이슈·PR 에서 정한다.
+
 - 노드: `ros2 run rokey_p3_manipulation arm`
   - 내는 것: `/<robot>/arm/joint_command` (UR5 6개만 position), `/<robot>/gripper/command`,
     `/<robot>/arm/at_home` (5 Hz, 홈 0.05 rad 이내 + 활성 goal 없음), `/events`
@@ -15,6 +26,11 @@ M0609 캐니스터 보충, UR5 의 벨트 끝 픽과 침상·스테이션 플레
     - `pick_timeout_s`(`60.0`, 계약 7절), `detection_timeout_s`(`5.0`), `detection_max_age_s`(`1.0`, 계약 2.4절), `approach_height_m`(`0.10`)
     - `grasp_z_offset_m`·`place_z_offset_m`(`0.0`), `grasp_settle_s`(`0.5`), `release_settle_s`(`0.3`)
     - `scan_timeout_s`(`30.0`, 계약 7절), `tag_standoff_m`(`0.0`. 0 이면 `ScanTag` 를 시도하지 않고 `UNREADABLE`)
+- **종료(`destroy_node`·SIGINT)는 리셋이 아니다**(orchestrator #111 과 같은 규칙). `arm`·`m0609_arm` 둘 다 `destroy_node` 가 먼저 `close()` 를 부른다.
+  실행 중 `PickPouch`·`ScanTag`·`Refill` 은 대기·이동이 곧바로 끝나 abort 로 닫고(PickPouch outcome 은 `timeout`), 홈 복귀도 멈춘다.
+  그 뒤로는 관절·그리퍼 명령과 이벤트를 내지 않는다. **그리퍼는 그대로 둔다** — M0609 는 캐니스터를 쥔 채 멈출 수 있고 로그 한 줄에 남긴다.
+  재기동 때도 자동으로 열지 않는다(쥔 물체를 떨어뜨린다). 첫 `gripper/holding` 이 true 면 경고 한 줄을 남기고, 다음 보충이 시작에 그리퍼를 연다.
+  전에는 `destroy_node` 만으로는 안 풀려 rclpy 종료·취소·sim 시한(60·90 s)·`/clock` 정지를 기다렸다.
 - 순수 로직: `pick_permission.py` — 벨트 정지, 봉투 정지, AMR 도킹 완료 셋이 모두 참일 때만 픽.
 - 순수 로직: `reset_fence.py` — 리셋 barrier 울타리(`ResetFence`)와 sim 정지 감시(`ClockWatch`). 두 팔 노드가 같이 쓴다.
 - **리셋 barrier 울타리(계약 6절 0):** `RESET_BEGIN`(새 epoch)부터 같은 epoch 의 `RESET_DONE` 까지 관절·그리퍼 명령을 내지 않는다.
@@ -22,7 +38,7 @@ M0609 캐니스터 보충, UR5 의 벨트 끝 픽과 침상·스테이션 플레
   `RESET_DONE` 에서 캐시를 버리고 `ClockWatch` 기준을 다시 잡는다(sim time 이 작아져도 멈춤으로 안 본다). 중복·이전 epoch 신호는 무시한다.
   명시적 cancel 이면 원래부터 홈 복귀를 시작하지 않는다(M0609 는 시작한다). `RESET_BEGIN` 없이 `RESET_DONE` 만 오면 기존 동작 그대로다.
 - 순수 로직: `ur5_kinematics.py` — UR5 표준 DH 정기구학, 감쇠 최소자승 수치 역기구학, 관절 한계·해 선택 규칙.
-  DH·관절 이름·관절 한계는 표준값이고 USD 자산과 다를 수 있다. **마스터에서 확인**하고 노드 파라미터로 덮는다.
+  DH·관절 이름·관절 한계는 표준값이고 USD 자산과 다를 수 있다. **마스터에서 확인**한다. 현재 노드는 관절 이름·한계만 파라미터로 받으며, DH 는 `UR5_DH` 기본값을 쓴다. USD 와 다르면 DH 를 노드에 전달하는 코드 변경이 필요하다.
 - 서버: `/<robot>/pick_pouch` (`PickPouch`, 60 s sim)
   - guard 는 계약 5절: `base/stopped` true 이고 1.0 s 이내, `source=BELT` 면 `belt.at_end` true 이고
     `belt.order_id == goal.order_id`. unknown 은 허가가 아니다
@@ -48,7 +64,7 @@ M0609 보충 팔. `ros2 run rokey_p3_manipulation m0609_arm`. 계약 2.1절 M060
   복귀하지 않고, `RESET_DONE` 뒤 새 `joint_states` 로 홈 밖이면 기존대로 스스로 복귀한다.
 - 서버: `/m0609/refill` (`Refill`, 90 s sim). 인터락은 없다. M0609 는 고정이라 베이스가 없다.
 - 순수 로직: `refill_sequence.py` — 슬롯별 waypoint 순서(선반 접근 → 잡기 → 들기 → 슬롯 접근 → 삽입 → 후퇴), 보간, 도착 판정. `test/test_refill_sequence.py` 가 L1 이다.
-- v0 는 **관절 waypoint 티칭**이다. 선반·슬롯은 시나리오 2절대로 고정 좌표라 비전이 없고, M0609 DH 는 아직 확인하지 못해 IK 를 두지 않았다.
+- v0 는 레일 없는 고정 스테이지의 **관절 waypoint 티칭**이다. 운영 노드는 목표 TCP 자세를 만들거나 IK 를 호출하지 않는다. Isaac `selfdemo` 의 Lula IK 로 waypoint 후보를 뽑을 수 있지만, 그 솔버는 이 ROS 노드의 실행 경로에 없다.
   파라미터 `shelf_approach_joints`, `shelf_grasp_joints`, `slot_a_approach_joints`, `slot_a_insert_joints`, `slot_b_approach_joints`, `slot_b_insert_joints`, `home_joint_positions` (각 6개, 기본 0 = 아직 안 쟀다).
 - 나머지 파라미터(기본값): `robot_id`(`m0609`), `joint_names`(`joint_1` 에서 `joint_6`), `home_tolerance_rad`(`0.05`), `waypoint_tolerance_rad`(`0.05`),
   `waypoint_timeout_s`(`10.0`), `joint_limits_low/high`(M0609 자산 한계: `joint_3` ±2.618 rad(±150°), 나머지 ±2π(±360°). sim README·마클2 master02 자산), `command_rate_hz`(`20.0`), `max_joint_speed`(`0.5`), `refill_timeout_s`(`90.0`, 계약 7절),
@@ -80,6 +96,7 @@ M0609 보충 팔. `ros2 run rokey_p3_manipulation m0609_arm`. 계약 2.1절 M060
 
 | 순서 | feedback `phase` | 관절 목표(파라미터) | 그리퍼 | 실패 조건 |
 | --- | --- | --- | --- | --- |
+| 0 | (feedback 없음) | - | **열기 명령 1회**(쥔 채 재기동 대비, 이미 열려 있으면 무해) | 관절 한계 검사가 먼저다. 밖이면 이것도 안 낸다 |
 | 1 | `to_shelf` | `shelf_approach_joints` | - | `waypoint_timeout_s` 안에 못 감 |
 | 2 | `grasp` | `shelf_grasp_joints` | 닫기 → `grasp_settle_s` → `holding` true 대기 | `hold_timeout_s` 안에 `holding` 이 안 옴 |
 | 3 | `lift` | `shelf_approach_joints` | 쥔 채 | 이동 중 `holding` false(낙하) |

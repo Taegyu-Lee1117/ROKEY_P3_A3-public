@@ -19,11 +19,11 @@ pilot/acceptance 혼합, NaN/Infinity, 누락값 은폐, 분모·단위·clock �
 | --- | --- | --- |
 | `test_evidence.py` | 33 | `tools/evidence.py` 가 잘못된 기록·protocol 을 거부하는지(위 목록) |
 | `test_aggregate_runs.py` | 17 | `tools/aggregate_runs.py` 가 합성 event_logger run 디렉토리를 protocol 지표로 집계하는지 |
-| `test_repository.py` | 9 | `tools/check_repository.py` 가 깨진·저장소 밖 링크, 본문 물결표, 원본 로그·패키지 복사, `COLCON_IGNORE` 경계, Markdown 파일 이름, symlink 를 잡는지 |
+| `test_repository.py` | 11 | `tools/check_repository.py` 가 깨진·저장소 밖 링크, 본문 물결표, 원본 로그·패키지 복사, `COLCON_IGNORE` 경계(영역 디렉토리가 있을 때만), Markdown 파일 이름, symlink 를 잡는지, `web/` 이 선언된 영역이고 그 아래도 같은 검사를 받는지 |
 | `test_interface_contract.py` | 9 | `src/rokey_p3_interfaces/` 파일이 [계약 10절](../docs/architecture/delivery-contract-v1.md#10-인터페이스-v11-변경-목록)의 v1.1 목록과 같은지, CMakeLists 목록이 빠짐없는지, 주석이 ASCII 인지. 글자로만 보고 ROS 빌드는 하지 않는다 |
 | `test_node_attributes.py` | 3 | ROS 노드 파일이 rclpy `Node` 의 내부 속성 이름(`self._clients` 등)을 덮어쓰지 않는지. `ast` 로만 본다 |
 
-케이스 수는 main ef0e733 에서 위 명령을 돌린 값이다(`Ran 71 tests`, OK).
+케이스 수는 main ef0e733 에서 위 명령을 돌린 값이다(`Ran 71 tests`, OK). `test_repository.py` 만 `chore/tools-web-area` 에서 11 로 다시 셌다(`Ran 73 tests`, OK).
 
 ## 세 곳의 테스트와 명령
 
