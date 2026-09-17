@@ -174,7 +174,14 @@ tmux new -s m2-loop -d; tmux send-keys -t m2-loop "\$HOME/markle_tmp/loop_D.sh 2
    - run ID 는 UTC 시각으로 시작하므로 이름순이 시작 순서다.
 2. **창 모드 Isaac 은 같은 PC 에서 다른 Isaac GUI 가 뜰 때 꺼진 적이 있다(원인 미확인). headless 는 꺼지지 않았다**(마클2, 작전 전달).
    - `master02` 는 다른 사용자와 같이 쓴다([장비 목록](../setup/host-inventory.md#master02-공유-사용-관측-917)).
-3. **터미널 Ctrl-C 로 launch 를 내리면 노드마다 `process has died … exit code -2` ERROR 줄이 나온다.** 이중 SIGINT 의 정상 표기다(정비 관측, 9/17).
-   - Ctrl-C 는 launch 와 노드가 모두 든 프로세스 그룹에 SIGINT 를 보낸다. 그러면 노드는 터미널에서 한 번, launch 에서 한 번 받는다. `tmux send-keys C-c` 도 터미널 Ctrl-C 와 같다.
-   - launch 프로세스 하나에만 SIGINT 를 주면(예: launch 가 PID 1 인 컨테이너에 `docker kill -s INT`) 한 번만 받고 전부 깨끗이 끝난다.
-4. 이 구성에서 M0609 보충은 오케스트레이터와 연동되지 않는다. 오케스트레이터 보충은 [보충 장면 runbook](master02-m0609-refill-stage.md)의 고정 받침 구성이다.
+3. **터미널 Ctrl-C 로 launch 를 내리면 노드마다 `process has died … exit code -2` ERROR 줄이 나온다.** 이중 SIGINT 의 정상 표기다.
+   - Ctrl-C 는 launch 와 노드가 모두 든 전경 프로세스 그룹에 SIGINT 를 보낸다. 노드는 직접 한 번, launch 가 넘기는 것으로 한 번 받는다.
+   - `tmux send-keys C-c` 도 그 창의 전경 프로세스 그룹 전체에 SIGINT 를 보낸다. 터미널 Ctrl-C 와 같다.
+   - launch 하나에만 한 번 보내면(launch 가 PID 1 인 컨테이너에 `docker kill -s INT`) 노드 8개 모두 `process has finished cleanly` 로 끝난다.
+   - 출처: 정비 관측(9/17, docker). 그룹에 보낸 `kill -INT %1` 은 -2 줄이 나왔고, `docker kill -s INT` 한 번은 cleanly 였다.
+4. **Isaac 스테이지(어댑터가 붙을 서버들)를 먼저 띄워 준비 줄을 확인한 뒤 `stub_loop`(orchestrator·order_generator)를 띄운다.**
+   - orchestrator 는 서버가 안 보이면 `server_wait_s`(10 s)를 기다린 뒤 거부로 본다.
+   - `GoToZone` 은 이것을 4번까지 되풀이해 약 40 s 가 걸린다. 코드로는 출발 2회(5 s 간격, `goto_max_rejects` 2)와 복귀 2회다.
+   - 그래서 늦게 뜨는 서버가 있으면 첫 트립이 `goto_rejected` 로 닫힐 수 있다.
+   - 출처: 정비의 L2 로그 판독(작전 채택). 횟수 분해는 기록 세션이 `trip_fsm.py` 에서 읽었다.
+5. 이 구성에서 M0609 보충은 오케스트레이터와 연동되지 않는다. 오케스트레이터 보충은 [보충 장면 runbook](master02-m0609-refill-stage.md)의 고정 받침 구성이다.

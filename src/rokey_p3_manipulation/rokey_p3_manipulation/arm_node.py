@@ -19,6 +19,7 @@
 코드 변경이 필요하다.
 """
 
+import contextlib
 import threading
 import time
 
@@ -616,11 +617,11 @@ class ArmNode(Node):
             outcome, detail = self._run_pick(goal_handle, generation)
             if outcome == SHUTDOWN or self._closing.is_set():
                 # 종료는 리셋이 아니다(#111). 이벤트 없이 abort 한다. 그리퍼는 그대로 둔다.
-                self.get_logger().warn(f'PickPouch {goal_handle.request.order_id}: 노드 종료(shutdown). '
+                self.get_logger().info(f'PickPouch {goal_handle.request.order_id}: 노드 종료(shutdown). '
                                        f'abort 한다. 관절·그리퍼 명령을 더 내지 않는다(쥐고 있으면 쥔 채).')
                 result.success = False
                 result.outcome = perm.OUTCOME_TIMEOUT
-                goal_handle.abort()
+                self._end_goal(goal_handle, 'abort')
                 return result
             if outcome is CANCELLED:
                 # 계약 2.3절 outcome 목록에 취소 값이 없어 `timeout` 에 실어 보낸다.
@@ -631,15 +632,15 @@ class ArmNode(Node):
                 self.get_logger().info(
                     f'PickPouch {goal_handle.request.order_id}: 취소됨(cancel). '
                     f'결과 outcome 은 timeout 으로 나간다. detail={detail}')
-                goal_handle.canceled()
+                self._end_goal(goal_handle, 'canceled')
                 return result
             result.success = outcome == perm.OUTCOME_OK
             result.outcome = outcome
             if result.success:
-                goal_handle.succeed()
+                self._end_goal(goal_handle, 'succeed')
             else:
                 self.get_logger().warn(f'PickPouch {goal_handle.request.order_id}: {outcome} ({detail})')
-                goal_handle.abort()
+                self._end_goal(goal_handle, 'abort')
             return result
         finally:
             self.set_goal_active(False)
@@ -869,7 +870,7 @@ class ArmNode(Node):
             if not perm.arm_motion_allowed(self.base_stopped()):
                 self.get_logger().warn(
                     f'스캔 인터락: base/stopped={self.base_stopped()} 가 true 가 아니다.')
-                goal_handle.abort()
+                self._end_goal(goal_handle, 'abort')
                 return result
             tag_id, status = self.run_scan_tag(
                 goal_handle.request.kind, goal_handle.request.zone_id,
@@ -878,12 +879,12 @@ class ArmNode(Node):
             result.tag_id = tag_id
             result.status = status
             if self._closing.is_set():
-                self.get_logger().warn(f'ScanTag {goal_handle.request.zone_id}: 노드 종료(shutdown). abort 한다.')
-                goal_handle.abort()
+                self.get_logger().info(f'ScanTag {goal_handle.request.zone_id}: 노드 종료(shutdown). abort 한다.')
+                self._end_goal(goal_handle, 'abort')
             elif goal_handle.is_cancel_requested:
-                goal_handle.canceled()
+                self._end_goal(goal_handle, 'canceled')
             else:
-                goal_handle.succeed()
+                self._end_goal(goal_handle, 'succeed')
             return result
         finally:
             self.set_goal_active(False)
@@ -947,10 +948,28 @@ class ArmNode(Node):
         camera_pose = kin.facing_pose(tag, self._tag_standoff)
         return camera_pose @ kin.invert(tool_from_camera)
 
+    def _end_goal(self, goal_handle, how):
+        """goal 을 succeed·abort·canceled 로 닫는다. 종료 중 발행이 실패하면 debug 한 줄로 넘긴다.
+
+        종료 중 = close 가 불렸거나 context 가 내려갔다. SIGINT 에서는 rclpy 신호 처리기가 context 를 먼저 내려
+        액션 서버 publisher 가 무효다. 그때 나는 RCLError("feedback publisher is invalid")는 고장이 아니라
+        ERROR·traceback 을 남기지 않는다. 종료가 아니면 그대로 올린다.
+        상태 전이를 아예 건너뛰지는 않는다. 실행 콜백이 종결 상태 없이 끝나면 rclpy 가 콜백 밖에서 다시
+        abort 해서 거기서 예외가 나기 때문이다(정비 변형 시험으로 확인, 9/17).
+        """
+        try:
+            getattr(goal_handle, how)()
+        except Exception as error:
+            if not (self._closing.is_set() or not rclpy.ok()):
+                raise
+            self.get_logger().debug(f'종료 중이라 goal {how} 를 보내지 못했다: {error}')
+
     def close(self):
         """종료 경로. 액션 실행·홈 복귀가 멈추고 관절·그리퍼 명령·이벤트를 더 내지 않는다. 여러 번 불러도 된다."""
         self._closing.set()
-        self.stop_homing()
+        # 이중 SIGINT 로 대기 중 KeyboardInterrupt 가 나도 플래그는 이미 켜져 루프가 곧 멈춘다. traceback 없이 넘긴다.
+        with contextlib.suppress(KeyboardInterrupt):
+            self.stop_homing()
 
     def destroy_node(self):
         self.close()

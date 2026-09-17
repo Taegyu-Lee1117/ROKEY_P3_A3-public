@@ -19,7 +19,8 @@ JOIN_LIMIT_S = 2.0
 
 def deliver_node(orch, monkeypatch, rclpy_ok=True):
     node = gt.harness(orch, gt.trip())
-    for name in ('_execute_deliver', '_run_deliver', '_abort_on_shutdown', 'close', '_to_fsm_request', '_finish'):
+    for name in ('_execute_deliver', '_run_deliver', '_abort_on_shutdown', 'close', '_to_fsm_request', '_finish',
+                 '_end_goal'):
         setattr(node, name, getattr(orch.OrchestratorNode, name).__get__(node))
     node._status = {}
     node._deliver_done = threading.Event()
@@ -116,3 +117,63 @@ def test_close_gives_up_waiting_after_close_wait_s_but_the_flag_is_already_set(o
     assert 0.25 <= time.monotonic() - started < 1.0
     assert node._closing.is_set()
 
+
+
+# 종료 로그 소음 ---------------------------------------------------------------------
+# 정비 머지 뒤 L2(진짜 rclpy): SIGINT 한 번에도
+# "abort 를 보내지 못했다: Failed get goal status array: feedback publisher is invalid" 경고가 남았다.
+# rclpy 신호 처리기가 destroy_node 전에 context 를 내려 publisher 가 이미 무효다.
+# 이중 SIGINT 면 close() 의 대기에서 KeyboardInterrupt traceback 이 났다.
+
+class _Recorder:
+    def __init__(self):
+        self.lines = []
+
+    def __getattr__(self, level):
+        return lambda text, **kwargs: self.lines.append((level, text))
+
+
+def invalid_publisher_handle():
+    handle = types.SimpleNamespace(state=None)
+
+    def abort():
+        raise RuntimeError('Failed get goal status array: feedback publisher is invalid')
+
+    handle.abort = abort
+    handle.succeed = abort
+    return handle
+
+
+def test_invalid_publisher_during_shutdown_is_not_a_warning_or_error(orch, monkeypatch):
+    for closing, context_ok in ((True, True), (False, False)):                 # close 경로, SIGINT 경로
+        node = deliver_node(orch, monkeypatch, rclpy_ok=context_ok)
+        log = _Recorder()
+        node.get_logger = lambda log=log: log
+        if closing:
+            node._closing.set()
+        result = node._abort_on_shutdown(invalid_publisher_handle(), 'r001-0002')
+        assert result.success is False
+        levels = [level for level, _ in log.lines]
+        assert 'warning' not in levels and 'error' not in levels, log.lines
+        assert levels == ['info', 'debug']
+
+
+def test_a_publish_failure_outside_shutdown_still_raises(orch, monkeypatch):
+    node = deliver_node(orch, monkeypatch, rclpy_ok=True)
+    try:
+        node._end_goal(invalid_publisher_handle(), 'abort')
+    except RuntimeError:
+        return
+    raise AssertionError('종료가 아닐 때의 발행 실패를 삼켰다')
+
+
+def test_close_swallows_a_second_sigint_during_the_wait(orch, monkeypatch):
+    node = deliver_node(orch, monkeypatch)
+
+    class Interrupted:
+        def wait(self, timeout=None):
+            raise KeyboardInterrupt()
+
+    node._deliver_idle = Interrupted()
+    node.close()                                                               # traceback 없이 돌아온다
+    assert node._closing.is_set()

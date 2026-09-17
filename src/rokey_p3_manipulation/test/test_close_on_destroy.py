@@ -134,3 +134,66 @@ def test_each_close_guard_on_its_own(nodes, monkeypatch):
     finally:
         m0609_node.plant.stop()
         ur5_node.plant.stop()
+
+
+# 종료 로그 소음 ---------------------------------------------------------------------
+# 정비 머지 뒤 L2(진짜 rclpy): m0609_arm 이 SIGINT 에서
+# "[ERROR] Error raised in execute callback: Failed get goal status array: feedback publisher is invalid"
+# + RCLError traceback 을 냈다(두 트리 모두). 실행 콜백이 무효 goal_handle 을 닫았다.
+
+class _Recorder:
+    def __init__(self):
+        self.lines = []
+
+    def __getattr__(self, level):
+        return lambda text, **kwargs: self.lines.append((level, text))
+
+
+def _raise_invalid():
+    raise RuntimeError('Failed get goal status array: feedback publisher is invalid')
+
+
+def test_end_goal_is_quiet_only_while_shutting_down(nodes, monkeypatch):
+    m0609_node, _ = rf.m0609_harness(nodes, monkeypatch, start=(0.0,) * 6)
+    ur5_node, _ = rf.ur5_harness(nodes, monkeypatch, start=(0.0,) * 6)
+    try:
+        for node in (m0609_node, ur5_node):
+            handle = types.SimpleNamespace(abort=_raise_invalid, succeed=_raise_invalid, canceled=_raise_invalid)
+            try:
+                node._end_goal(handle, 'abort')                                   # 종료가 아니면 그대로 올린다
+                raise AssertionError('종료가 아닐 때의 발행 실패를 삼켰다')
+            except RuntimeError:
+                pass
+            log = _Recorder()
+            node.get_logger = lambda log=log: log
+            node._closing.set()
+            for how in ('abort', 'succeed', 'canceled'):
+                node._end_goal(handle, how)
+            assert [level for level, _ in log.lines] == ['debug'] * 3
+
+            def interrupted(limit_s=2.0):
+                raise KeyboardInterrupt()
+
+            node.stop_homing = interrupted
+            node.close()                                                          # 이중 SIGINT 도 traceback 없음
+    finally:
+        m0609_node.plant.stop()
+        ur5_node.plant.stop()
+
+
+def test_m0609_refill_on_a_dead_context_ends_without_warning_or_error(nodes, monkeypatch):
+    """SIGINT 경로: rclpy 신호 처리기가 context 를 먼저 내렸고 close 는 아직이다. 보충이 멈추고 조용히 닫힌다."""
+    node, m0609 = rf_finish.refill_node(nodes, monkeypatch)
+    try:
+        monkeypatch.setattr(m0609, 'rclpy', types.SimpleNamespace(ok=lambda: False))
+        log = _Recorder()
+        node.get_logger = lambda: log
+        handle = rf_finish.handle_for(node)
+        handle.abort = _raise_invalid
+        result = node._execute_refill(handle)
+        assert result.success is False
+        levels = [level for level, _ in log.lines]
+        assert 'warn' not in levels and 'error' not in levels, log.lines
+        assert any(level == 'info' and '노드 종료(shutdown)' in text for level, text in log.lines)
+    finally:
+        node.stop_threads()
