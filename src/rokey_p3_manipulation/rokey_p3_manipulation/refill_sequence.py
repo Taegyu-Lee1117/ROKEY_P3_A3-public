@@ -92,7 +92,10 @@ def limit_violation(joints, limits):
 
 
 def plan_limit_violation(slot, poses, home, limits):
-    """이 슬롯 보충이 갈 자세(실행 순서, 마지막은 홈) 중 한계 밖의 첫 것. (파라미터 이름, index, 값, low, high) 또는 None."""
+    """이 슬롯 보충이 갈 자세(실행 순서, 마지막은 홈) 중 한계 밖의 첫 것.
+
+    (파라미터 이름, index, 값, low, high) 또는 None.
+    """
     letter = slot_letter(slot)
     names = ('shelf_approach', 'shelf_grasp', f'slot_{letter}_approach', f'slot_{letter}_insert')
     targets = [(f'{name}_joints', check_joints(name, poses[name])) for name in names]

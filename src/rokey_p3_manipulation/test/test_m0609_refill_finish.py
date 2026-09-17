@@ -175,11 +175,11 @@ def test_joint_6_two_pi_apart_teach_values_run_normally_and_limits_can_be_overri
     try:
         node._limits = m0609.seq.M0609_JOINT_LIMITS
         for joint_6 in (3.7457, -2.5352, -3.7749):
-            node._poses = {key: (0.3, 0.2, 1.1, 0.0, 1.2, joint_6) for key in node._poses}
+            node._poses = dict.fromkeys(node._poses, (0.3, 0.2, 1.1, 0.0, 1.2, joint_6))
             node._event_pub.sent.clear()
             result = node._execute_refill(handle_for(node))
             assert result.success, joint_6
-        node._poses = {key: (0.3, 0.2, 1.1, 0.0, 1.2, 0.0) for key in node._poses}
+        node._poses = dict.fromkeys(node._poses, (0.3, 0.2, 1.1, 0.0, 1.2, 0.0))
         node._poses['slot_a_insert'] = (0.3, 0.2, 2.8, 0.0, 1.2, 0.0)                   # joint_3 150° 밖
         assert not node._execute_refill(handle_for(node)).success
         node._limits = tuple((-3.2, 3.2) for _ in range(6))                              # 파라미터로 덮으면 통과
