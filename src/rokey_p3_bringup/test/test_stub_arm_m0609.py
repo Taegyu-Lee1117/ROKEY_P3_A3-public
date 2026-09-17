@@ -3,7 +3,7 @@
 - test_stub_arm_publishes_m0609_at_home_around_a_refill: serve_refill 이면 5 Hz 로 내고, Refill 실행 중 false,
   결과 뒤 home_s 에 true.
 - test_m0609_at_home_waits_for_reset_done: 결과 뒤 홈 복귀 중에 RESET_BEGIN 이 오면 홈에 닿지 않고,
-  같은 epoch 의 RESET_DONE 뒤 home_s 에 닿는다. 로트 순번도 처음부터 센다(실물 on_reset 과 같다).
+  같은 epoch 의 RESET_DONE 뒤 home_s 에 닿는다. 결과 lot_id 는 리셋 앞뒤 모두 빈 값이다(실물 #99 와 같다).
 - test_refill_that_ends_inside_the_barrier_homes_only_after_reset_done: Refill 실행 중에 RESET_BEGIN 이 오고
   barrier 안에서 결과가 나도 RESET_DONE 전에는 홈에 닿지 않는다.
 - test_one_writer_for_m0609_at_home[stub|real]: 토픽 작성자가 하나다.
@@ -147,7 +147,7 @@ def test_stub_arm_publishes_m0609_at_home_around_a_refill(tmp_path):
         during = [value for received, value in probe.samples if sent + 0.3 < received < done_wall]
         home_wall = first_true_after(probe, done_wall, HOME_S + 2.0)
 
-    assert result.success and result.lot_id == 'lot-drug-amox-01'
+    assert result.success and result.lot_id == ''
     assert 8 <= len(idle) <= 12 and all(idle), f'2 s 동안 {len(idle)}건(5 Hz 면 10): {idle}'
     assert during and not any(during), f'Refill 실행 중 at_home: {during}'
     assert home_wall - done_wall >= HOME_S * 0.7, f'결과 뒤 {home_wall - done_wall:.2f} s 만에 홈이다'
@@ -169,8 +169,7 @@ def test_m0609_at_home_waits_for_reset_done(tmp_path):
     assert begin_wall - done_wall < HOME_S * 0.5, 'RESET_BEGIN 이 홈 복귀 도중에 나가지 않았다'
     assert fenced and not any(fenced), f'RESET_DONE 전에 홈에 닿았다: {fenced}'
     assert home_wall - reset_done_wall >= HOME_S * 0.7, f'RESET_DONE 뒤 {home_wall - reset_done_wall:.2f} s 만에 홈이다'
-    assert first.lot_id == 'lot-drug-amox-01'
-    assert second.lot_id == 'lot-drug-amox-01', f'리셋 뒤 로트 순번이 처음부터가 아니다: {second.lot_id}'
+    assert first.lot_id == '' and second.lot_id == '', f'lot_id 를 지어냈다: {first.lot_id!r}, {second.lot_id!r}'
 
 
 def test_refill_that_ends_inside_the_barrier_homes_only_after_reset_done(tmp_path):

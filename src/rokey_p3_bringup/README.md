@@ -101,7 +101,8 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true
   `LOAD_DONE`·`ORDER_DONE` 뒤에 온다. 계약 2.6절의 순서가 그것이다.
 - `stub_arm` 은 `/m0609/refill` 을 맡을 때(`serve_refill`) 실물 `m0609_arm` 처럼 `/m0609/arm/at_home` 을 5 Hz(H)로 낸다.
   `Refill` 실행 중 false, 결과 뒤 `home_s` 에 true(UR5 쪽과 같은 규칙). 홈 복귀 도중 `RESET_BEGIN` 이 오거나 barrier 안에서 `Refill` 이 끝나면 홈에 닿지 않고,
-  같은 epoch 의 `RESET_DONE` 을 처음 받으면 보충 로트 순번을 처음부터 세고 `home_s` 뒤 홈에 닿는다(실물 `on_reset_begin`·`on_reset` 과 같다).
+  같은 epoch 의 `RESET_DONE` 을 처음 받으면 `home_s` 뒤 홈에 닿는다(실물 `on_reset_begin`·`on_reset` 과 같다).
+  결과 `lot_id` 는 지어내지 않는다. goal 에 lot 이 없으면 빈 값이고 `REFILL_DONE` detail 에 ` lot …` 이 붙지 않는다(실물 #99 와 같다).
   `serve_refill=false`(`use_stub_m0609:=false`)면 이 토픽을 내지 않는다. 작성자는 실물 하나다. `stub_sim` 은 M0609 를 흉내 내도 이 토픽을 내지 않는다.
   실물은 `/sim/reset` 이 관절을 홈으로 옮기면 `RESET_DONE` 전에도 true 가 될 수 있다. 스텁은 관절을 모르므로 `RESET_DONE` 을 기다린다.
 
@@ -187,7 +188,7 @@ colcon test --packages-select rokey_p3_bringup
 
 건너뛰지 않는다. `stub_sim`(M0609 흉내)과 실물 `m0609_arm`(`open_loop=false`, 0 이 아닌 waypoint)을 한 프로세스에서 띄운다.
 
-- `test_refill_succeeds_on_the_loop_closed_by_stub_sim` — `Refill` 이 SUCCEEDED·`success=true`·`lot-drug-amox-01`, `REFILL_DONE`(m0609) 1건, `joint_states` 가 waypoint(0.65 rad)까지 간다.
+- `test_refill_succeeds_on_the_loop_closed_by_stub_sim` — `Refill` 이 SUCCEEDED·`success=true`·`lot_id` 빈 값, `REFILL_DONE`(m0609) 1건, `joint_states` 가 waypoint(0.65 rad)까지 간다.
 - `test_without_emulation_the_same_refill_fails` — `emulate_m0609=false` 면 `joint_states` 가 없어서 같은 goal 이 ABORTED 이고 `REFILL_DONE` 이 없다.
 - `test_arm_homes_itself_after_reset_when_the_sim_does_not` — goal 도중 cancel 하고, 이어진 복귀를 끊어 홈 밖에서 멈춘 상태를 만든다.
   그 뒤 `/sim/reset`(e2)(`m0609_reset_homes=false` 라 관절이 그대로), `RESET_DONE`(e2). `m0609_arm` 이 스스로 홈으로 가 `at_home` true 가 된다.
@@ -217,7 +218,7 @@ colcon test --packages-select rokey_p3_bringup
 `stub_sim`(M0609 흉내)과 `stub_arm` 을 한 프로세스에서 띄운다(`motion_s`·`home_s` 1.0).
 
 - `test_stub_arm_publishes_m0609_at_home_around_a_refill` — 쉬는 동안 2 s 에 8건에서 12건(5 Hz), 모두 true. `Refill` 실행 중 false, 결과 뒤 `home_s` 에 true.
-- `test_m0609_at_home_waits_for_reset_done` — 결과 직후 `RESET_BEGIN`(e2). `home_s` 가 지나도 false 이고, `RESET_DONE`(e2) 뒤 `home_s` 에 true. 리셋 뒤 `Refill` 의 lot_id 가 다시 `-01` 이다.
+- `test_m0609_at_home_waits_for_reset_done` — 결과 직후 `RESET_BEGIN`(e2). `home_s` 가 지나도 false 이고, `RESET_DONE`(e2) 뒤 `home_s` 에 true. `lot_id` 는 리셋 앞뒤 모두 빈 값이다.
 - `test_refill_that_ends_inside_the_barrier_homes_only_after_reset_done` — `Refill` 실행 중 `RESET_BEGIN`(e2). barrier 안에서 결과가 나도 `home_s` 가 지나도록 false 이고, `RESET_DONE`(e2) 뒤 `home_s` 에 true.
 - `test_one_writer_for_m0609_at_home[stub|real]` — 작성자가 하나다. 기본 구성은 `stub_arm`, `serve_refill=false` 와 실물 `m0609_arm` 구성은 `m0609_arm`.
 
