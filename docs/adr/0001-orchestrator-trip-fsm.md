@@ -175,8 +175,8 @@ GitHub 미리보기는 5열 표를 세로로 접는다. 상태마다 제목과 `
 
 | 하위 단계 | 하는 일·끝·상한 |
 | --- | --- |
-| drain | 기다리는 token 이 모두 종결되면(`terminated` 입력, 또는 그 token 의 수락 외 결과) `Call(Reset, 새 epoch)` 를 내고 reset_wait 로. 상한 `cancel_wait_s`(10 s). 넘으면 `Note`(warning)를 내고 그대로 진행한다 |
-| reset_wait | `ok` → `ReloadStores`, `RESET_DONE`, `IDLE`. `ok` 가 아닌 응답(false·예외·`failed`) 또는 상한 `reset_timeout_s`(30 s) 초과 → failed. 이 barrier 의 token 이 아닌 응답은 버린다. 서버가 안 보이면 노드가 `server_wait_s`(10 s) 뒤 `failed` 를 넣으므로 그때 실패한다 |
+| drain | 기다리는 token 이 모두 종결되면(`terminated` 입력, 또는 그 token 의 수락 외 결과) `Call(Reset, 새 epoch)` 를 내고 reset_wait 로. 상한 `cancel_wait_s`(10 s). 넘으면 `Note`(warning)를 내고 그대로 진행한다. 이때 종결이 안 온 goal 은 노드가 goal 표에서 빼고, 늦게 수락되면 곧바로 cancel 한다(#84) |
+| reset_wait | `ok` → `ReloadStores`, `RESET_DONE`, `IDLE`. `ok` 가 아닌 응답(false·예외·`failed`) 또는 상한 `reset_timeout_s`(30 s) 초과 → failed. 이 barrier 의 token 이 아닌 응답은 버린다. 서버가 안 보이는 동안 노드는 호출을 잡고 있다가 `reset_timeout_s`(30 s)에 `failed` 를 넣는다. FSM 상한과 같은 tick 이라 실패는 한 번이다(#84) |
 | failed | 종착. `Note`(error)를 한 번 내고 노드가 10 s 마다 다시 로그를 남긴다. `Deliver` 거부, `RESET_DONE` 없음, 자동 재시도 없음, 재고는 되돌리지 않는다. 새 `reset` 입력은 새 epoch 로 새 barrier 를 시작한다 |
 
 트립 제한 시간(protocol)이 `IDLE`·`RESETTING` 이 아닌 어느 상태에서든 넘으면 종료 안 된 주문을 `TIMEOUT`(reason `trip_limit`)으로 닫고 `RETURNING` 으로 간다. `RETURNING` 중이면 그대로 둔다.
@@ -303,7 +303,7 @@ FSM 은 아래 입력만 받고 아래 명령만 낸다. 노드는 이 둘을 RO
 | `state_update(name, value, fresh)` | `at_home`, `base_stopped`, `belt`, `holding` 의 최신값과 신선도(노드가 wall 로 잰다). v1 FSM 은 `holding` 을 판정에 쓰지 않는다. 낙하는 arm 의 outcome `dropped` 로 온다 |
 | `tag(tag_id, kind, stamp)` | `tag_reads`. `ScanTag` 결과에 `tag_id` 가 없을 때만 쓴다 |
 | `tick(now_sim, now_wall)` | 타이머. 액션 시한·트립 제한은 `now_sim`, cancel 종결 대기와 리셋 상한은 `now_wall` 로 잰다 |
-| `reset(epoch, now_sim, now_wall, drain)` | 리셋 요청. `drain` 은 노드 goal 표의 활성 goal `(액션, token)` 목록이다(트립·보충). 진행 중 barrier 면 합류한다 |
+| `reset(epoch, now_sim, now_wall, drain)` | 리셋 요청. 노드는 `epoch` 를 요청값과 상관없이 지금 + 1 로 넣는다(#84). `drain` 은 노드 goal 표의 활성 goal `(액션, token)` 목록이다(트립·보충). 진행 중 barrier 면 합류한다 |
 
 token 은 `Token(epoch, owner, seq)` 이다. owner 는 `trip`(FSM) 또는 `refill`(보충 planner)이고, ROS goal UUID 와의 대응은 노드가 갖는다(#77). 액션 메시지 필드는 바뀌지 않았다.
 
@@ -364,7 +364,7 @@ planner 는 트립과 병렬로 돌고 goal 은 한 번에 하나다. 명령은 
    - 실패: 응답 `failed` → failed 에서 `Note`(error), 60 s 뒤에도 그대로, `request` 는 빈 목록. 새 `reset(3)` → `RESET_BEGIN`(epoch 3), `Call(Reset, epoch 3)`. 이전 barrier token 의 늦은 `ok` 는 버림. 30 s wall 무응답 → 다시 failed.
    남은 것:
    - 재시작 래퍼가 failed 를 어떻게 감지할지는 정하지 않았다.
-   - 결과가 영영 안 오는 goal 은 노드 goal 표에 남아 다음 리셋도 10 s 를 기다린다(#80 미결정).
+   - 결과가 영영 안 오는 goal 이 노드 goal 표에 남아 다음 리셋도 10 s 를 기다리던 것은 #84 로 해소됐다. drain 이 끝나 `Call(Reset)` 을 낼 때 노드가 남은 drain goal 을 표에서 빼고, 늦게 수락되면 곧바로 cancel 한다(코드 읽기, `test_drain_timeout_forgets_unterminated_goals`).
    - 지표에서는 [pharmacy-lap-pilot-v1](../../experiments/protocols/pharmacy-lap-pilot-v1.json) 이 끊긴 트립을 outcome `aborted` 로 분모에 넣기로 했다(proposed).
 6. **해소(#77, #80). 같은 액션의 이전 goal 결과를 구분하지 않았다.** 입력에 goal ID 가 없고 노드는 epoch 만 비교했다.
    `TRANSIT` 타임아웃이나 트립 제한 시간으로 `RETURNING` 에 들어갈 때 진행 중 `GoToZone` 을 취소하지 않고 복귀 goal 을 보냈다.
