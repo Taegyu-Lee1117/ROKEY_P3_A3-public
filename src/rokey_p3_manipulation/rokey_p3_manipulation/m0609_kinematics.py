@@ -248,8 +248,11 @@ class M0609:
     def inverse(self, target: Pose, seed: Joints) -> Joints:
         """Bounded damped Newton solve; one local branch, no random retry/jump.
 
-        Damping regularizes the solve only. Every returned solution still has
-        to pass FK residual, full-J and wrist checks in validate_plan().
+        Damping regularizes the solve only. A returned solution is **not**
+        a permission to move. P2 가 그 검증을 `validate_plan()` 에서 했는데
+        그 함수는 카테시안 궤적 쪽이라 아직 안 옮겼다. 그때까지는 호출부가
+        `check_joint_segment()` 로 가지 점프와 J5 특이점 통과를,
+        `jacobian_metrics()` 로 손목 여유를 직접 봐야 한다.
         """
         q = self.check_limits(seed)
         for _ in range(100):
