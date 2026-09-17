@@ -82,7 +82,7 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py
 
 1. `order_generator` 로그에 `Deliver 결과 success=True [ord-0002=DELIVERED]` 가 찍힌다. 기본 주문 풀의 첫 요청이 `ord-0002`(긴급)다.
 2. 요청은 한 건만 보낸다(`max_requests` 기본 1). launch 는 스스로 끝나지 않는다. **Ctrl+C(SIGINT) 로 멈춘다.**
-   `docker stop` 이나 `kill`(SIGTERM)로 내리면 launch 가 자식 노드에 신호를 넘기지 않아 `orders.jsonl`·`meta.json` 이 남지 않을 수 있다. tmux·docker 에서 멈추는 법은 [배포 runbook 의 중지](docs/runbooks/deployment.md#중지).
+   `docker stop`, 셸의 `kill -TERM`, tmux 창 닫기로 내린 실행에서는 `orders.jsonl`·`meta.json` 이 남지 않았다([확인 출처](#확인-출처)). tmux·docker 에서 멈추는 법은 [배포 runbook 의 중지](docs/runbooks/deployment.md#중지).
 3. run 기록은 `$HOME/.ros/rokey_p3/runs/<run-id>/` 에 생긴다. `ROS_HOME` 을 정했으면 그 아래, `log_dir:=<경로>` 를 주면 그 경로다.
    도는 동안에는 `events.jsonl`, `order_status.jsonl`, `cabinet.jsonl` 이 있다. 멈춘 뒤에 `orders.jsonl`, `meta.json` 이 더 생긴다.
 4. 멈춘 뒤 판정을 본다.
@@ -101,11 +101,14 @@ run 을 여러 번 돌렸으면 `runs/` 아래 가장 최근 디렉토리를 본
 - `run_host:=master01` 또는 `run_host:=master02`: evidence 로 남길 run. 비우면 run ID 의 호스트 칸이 hostname 이 되어 [evidence run ID 규칙](schemas/README.md)에 안 맞는다.
 - `publish_clock:=false`: Isaac 브릿지가 `/clock` 을 낼 때. 스텁 시뮬레이터가 `/clock` 을 내지 않고 브릿지 시계를 따른다.
 - `emulate_m0609:=false`: 브릿지가 `/m0609/joint_states`·`/m0609/gripper/holding` 을 낼 때.
-- 조제실 구간만(`pharmacy_only`): `stub_loop.launch.py` 에는 이 인자가 아직 없다. orchestrator 노드 파라미터라서 노드를 따로 띄울 때만 켜진다.
-  launch 가 orchestrator 를 같이 띄우므로 지금은 launch 하나로 조제실 구간만 돌릴 수 없다.
+- `pharmacy_only:=true`: 조제실 구간만 돈다. 주문은 `HOLD_RETURN`(reason `pharmacy_only`)으로 끝나고 `Deliver` 결과는 `success=False` 다. 1차 시연 범위에서는 이것이 정상 종료다.
+- `dispenser_file:=<yaml>`: 조제기 재고 파일. 비우면 패키지의 `config/dispenser.yaml`. 보충(`REFILL_REQUESTED`)을 보려면 슬롯 a 의 count 1, b 의 count 0 인 파일을 준다([pilot protocol](experiments/protocols/pharmacy-lap-pilot-v1.json) purpose 7).
+- `order_pool_file:=<yaml>`: 주문 풀. 비우면 패키지의 `config/order_pool.yaml`. 풀을 읽는 노드 다섯이 같은 파일을 받는다.
+
+조제실 구간 pilot 조건으로 띄우는 예:
 
 ```bash
-ros2 run rokey_p3_orchestrator orchestrator --ros-args -p use_sim_time:=true -p pharmacy_only:=true
+ros2 launch rokey_p3_bringup stub_loop.launch.py pharmacy_only:=true dispenser_file:=<yaml> run_host:=master02
 ```
 
 ### 5. 저장소 검사
@@ -135,9 +138,9 @@ ruff check .          # pipx install ruff==0.15.8
 | 2 빌드 | 기록 세션, 위 컨테이너, `main` `7ac85b7`: `Summary: 7 packages finished`, exit 0. GitHub CI 의 `main` push 실행도 `7ac85b7` 에서 success(run 35178078916) |
 | 3 테스트 | 기록 세션, 같은 컨테이너, `7ac85b7`: `Summary: 225 tests, 0 errors, 0 failures, 0 skipped` |
 | 4 스텁 한 바퀴 | 기록 세션, `7ac85b7`, `run_host:=master02`, Ctrl+C 대신 `timeout -s INT 40`: `Deliver 결과 success=True [ord-0002=DELIVERED]`, run 디렉토리 이름에 `master02`, 멈춘 뒤 `orders.jsonl` 에 `"state": "SUCCESS"`·`"cabinet_id": "bed_a2/cabinet"`, `meta.json` 있음. 이벤트 22개, 도는 동안 파일 셋은 `5d16d38` 에서 확인. 사람이 Ctrl+C 를 누른 확인은 아니다 |
-| 4 멈추기 | 기록 세션, `7ac85b7`, launch 를 PID 1(`exec ros2 launch`)로 둔 컨테이너 둘. `docker kill -s INT`: exit 0, `orders.jsonl`·`meta.json` 생김. `docker stop`: 10 s 뒤 exit 137, 두 파일 없음. 셸에서 `kill`(SIGTERM)과 tmux 는 기록 세션 미실행. launch 가 SIGTERM 을 자식에게 넘기지 않는다는 원인은 #65(jazzy launch 소스 읽기) |
+| 4 멈추기 | 기록 세션, `7ac85b7`, launch 를 PID 1(`exec ros2 launch`)로 둔 컨테이너 둘. `docker kill -s INT`: exit 0, `orders.jsonl`·`meta.json` 생김. `docker stop`: 10 s 뒤 exit 137, 두 파일 없음. 셸에서 launch 에 `kill -TERM`: 기록 세션, #74 커밋 `2b81b75`(orchestrator 패키지는 main 과 같음). launch exit 143, 5 s 뒤에도 노드 7개가 살아 있고 파일 셋뿐. 남은 노드에 SIGINT 를 보내자 두 파일이 생김. tmux 창 닫기(`kill-window`): 기록 세션 미실행. 정비 세션 실측(`7ac85b7`)에서 `event_logger` 가 20 s 넘게 남고 두 파일이 없었다(#73 본문). launch 가 SIGTERM 을 자식에게 넘기지 않는다는 원인은 #65(jazzy launch 소스 읽기) |
 | 4 `publish_clock:=false`, `emulate_m0609:=false` | 기록 세션, `7ac85b7`: 두 인자를 주면 `/stub_sim` 의 두 파라미터가 False, `/clock` 발행자 0, `/m0609/joint_states` 발행자 없음. 인자 없이 띄우면 둘 다 발행자 1. 실제 브릿지와 함께 돈 확인은 없다(#54, #66) |
-| 4 `pharmacy_only` | 기록 세션, `7ac85b7`: 위 `ros2 run` 명령으로 띄우면 기동 로그에 `pharmacy_only=True`. 그 상태로 한 바퀴를 돈 확인은 없다. FSM 규칙과 L1 은 #57. launch 인자가 없다는 것은 `stub_loop.launch.py` 를 읽고 확인 |
+| 4 `pharmacy_only`, `dispenser_file` | 기록 세션, #74 커밋 `2b81b75`(머지 전), `dev01` docker. 위 한 줄에 `dispenser_file` 로 슬롯 a 1·b 0 파일, `log_dir`, Ctrl+C 대신 `timeout -s INT 40`. 기동 로그 `pharmacy_only=True`, `Deliver 결과 success=False [ord-0002=HOLD_RETURN]`, `orders.jsonl` 에 `"state": "HOLD_RETURN"`·`"reason": "pharmacy_only"`, `events.jsonl` 에 `REFILL_REQUESTED`, `REFILL_DONE`(`m0609`), `DISPENSER_RESUMED` 순서. `order_pool_file` 이 다섯 노드에 가는 것은 #74 PR 본문(정비 세션), 기록 세션 미실행. FSM 규칙은 #57 |
 | 5 저장소 검사 | 기록 세션, `dev01` 호스트(Python 3.14.4, ruff 0.15.8 은 가상환경에 설치): 네 명령 모두 통과. `pipx` 설치 명령은 기록 세션 미실행 |
 
 ## 저장소 구조
