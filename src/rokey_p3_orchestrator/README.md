@@ -88,6 +88,8 @@ ros2 run rokey_p3_orchestrator status_monitor --robot-id amr_2   # AMR 네임스
 - 인터락 신호: `/<robot>/arm/at_home`, `/<robot>/base/stopped`, `/<robot>/gripper/holding`, `/pharmacy/belt`, `/m0609/arm/at_home`.
   값과 받은 지 몇 초인지. 1.0 s wall 을 넘으면 `unknown`(계약 4절).
 - 최근 이벤트 12줄(stamp·robot_id·name·order_id·detail). `RESET_BEGIN`·`RESET_DONE` 은 구분선으로 그린다.
+  도착 순서가 아니라 epoch → 구분선(`RESET_BEGIN`, `RESET_DONE`) → stamp 순이고 같은 stamp 는 도착 순이다. `/events` 는 latched 라 늦게 붙으면 이력이 작성자 단위로 뭉쳐 온다.
+  트립 단계도 이 순서로 가장 늦은 트립 이벤트로 정한다.
 - `/evaluator/cabinet` 은 평가 전용 경로라 기본으로 구독하지 않는다(계약 2.1절). `--with-evaluator` 면 주문 행에 관측한 보관함을 붙인다.
 - 그리기는 ANSI 지우기와 다시 쓰기다(의존성 없음). 폭은 고정폭 글꼴·한 글자 한 칸으로 가정한다. 그리기 타이머는 steady clock 이라 `/clock` 이 멈춰도 화면은 갱신된다.
 - Ctrl-C(SIGINT)로 끝낸다.

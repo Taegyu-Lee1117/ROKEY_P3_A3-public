@@ -134,3 +134,78 @@ def test_options_and_frame():
     assert (options.once, options.no_clear, options.with_evaluator, options.robot_id) == (True, True, True, 'amr_2')
     assert view.frame(['a', 'b'], clear=True) == '\x1b[H\x1b[2Ja\nb\n'
     assert view.frame(['a'], clear=False) == '=' * 60 + '\na\n'
+
+
+# 이벤트 순서 ---------------------------------------------------------------------
+# 정비 실제 실행(--once, 기본 구성) 원문 순서:
+#   "7.88 POUCH_DETECTED, 3.01 REQUEST_ACCEPTED, 4.38 AMR_DOCKED_LOAD, 6.24 LOAD_DONE …".
+# /events 는 latched 라 늦게 붙으면 작성자별 이력이 작성자 단위로 뭉쳐 온다.
+# 최근 창에서 DISPENSED·POUCH_PLACED·ARM_HOME 이 빠졌다.
+
+def event_lines(lines):
+    return section(lines, 'EVENTS')[1:]
+
+
+def names(lines):
+    return [line.split()[2] if not line.startswith('  ----') else line.split()[1] for line in event_lines(lines)]
+
+
+def test_events_arriving_grouped_by_author_are_drawn_in_stamp_order():
+    model = view.StatusModel()
+    arm = [('POUCH_DETECTED', 7.88), ('PICK_ATTEMPT', 8.10), ('POUCH_PLACED', 9.40), ('ARM_HOME', 9.90)]
+    orchestrator = [('REQUEST_ACCEPTED', 3.01), ('AMR_DOCKED_LOAD', 4.38), ('LOAD_DONE', 6.24), ('DEPARTED', 6.50),
+                    ('ARRIVED', 7.20), ('AUTH_OK', 7.60), ('CABINET_LOCKED', 9.60), ('ORDER_DONE', 9.70)]
+    dispenser = [('DISPENSED', 5.02), ('POUCH_AT_END', 5.80)]
+    older = [('PICK_ATTEMPT', float(stamp)) for stamp in (0.5, 1.0, 1.5)]
+    for group in (arm, orchestrator, dispenser, older):                 # 작성자 단위로 도착한다
+        for name, stamp in group:
+            model.note_event(event(name, 1, stamp))
+
+    lines = view.render(model, now=0.0)
+    stamps = [float(line.split()[0]) for line in event_lines(lines)]
+    everything = sorted(stamp for group in (arm, orchestrator, dispenser, older) for _, stamp in group)
+    assert stamps == everything[-view.MAX_EVENTS:]                      # stamp 순, 가장 늦은 12건
+    assert {'DISPENSED', 'POUCH_PLACED', 'ARM_HOME'} <= set(names(lines))
+    assert lines[1] == 'trip (estimated from events): 팔 홈 <- ARM_HOME'  # 마지막 도착(PICK_ATTEMPT 1.5)이 아니다
+
+
+def test_events_with_the_same_stamp_keep_their_arrival_order():
+    model = view.StatusModel()
+    for name in ('LOAD_DONE', 'ORDER_DONE', 'ARM_HOME'):
+        model.note_event(event(name, 1, 6.24))
+    model.note_event(event('AMR_DOCKED_LOAD', 1, 4.38))
+    assert names(view.render(model, now=0.0)) == ['AMR_DOCKED_LOAD', 'LOAD_DONE', 'ORDER_DONE', 'ARM_HOME']
+    assert view.render(model, now=0.0)[1] == 'trip (estimated from events): 팔 홈 <- ARM_HOME'
+
+
+def test_reset_separators_stay_between_epochs_after_sorting():
+    model = view.StatusModel()
+    # 새 epoch 이벤트가 먼저, 리셋 구분선과 이전 epoch 이력이 나중에 도착한다.
+    # RESET_BEGIN 은 이전 epoch 의 sim stamp(24.0)를, RESET_DONE 은 되감긴 뒤의 stamp(0.4)를 싣는다.
+    model.note_event(event('AMR_DOCKED_LOAD', 2, 19.8, 'r002-0001'))
+    model.note_event(event('REQUEST_ACCEPTED', 2, 4.1, 'r002-0001'))
+    model.note_event(event('RESET_DONE', 2, 0.4))
+    model.note_event(event('RESET_BEGIN', 2, 24.0))
+    model.note_event(event('ORDER_DONE', 1, 24.0, 'r001-0001', 'ord-0002'))
+    model.note_event(event('DISPENSED', 1, 19.1, 'r001-0001', 'ord-0002', 'dispenser'))
+
+    lines = view.render(model, now=0.0)
+    assert names(lines) == [
+        'DISPENSED', 'ORDER_DONE', 'RESET_BEGIN', 'RESET_DONE', 'REQUEST_ACCEPTED', 'AMR_DOCKED_LOAD']
+    assert event_lines(lines)[2] == '  ---- RESET_BEGIN epoch 2 ----'
+    assert lines[1] == 'trip (estimated from events): 배출 <- AMR_DOCKED_LOAD'
+
+    # 실패한 barrier 뒤 다시 리셋: epoch 2 에는 RESET_BEGIN 만 있다.
+    model.note_event(event('RESET_BEGIN', 3, 20.0))
+    assert names(view.render(model, now=0.0))[-2:] == ['AMR_DOCKED_LOAD', 'RESET_BEGIN']
+    assert view.render(model, now=0.0)[1] == 'trip (estimated from events): 리셋 중 <- RESET_BEGIN'
+
+
+def test_the_event_buffer_drops_the_earliest_by_order_not_by_arrival():
+    model = view.StatusModel(max_events=3, event_buffer=4)
+    for stamp in (10.0, 11.0, 12.0, 13.0):
+        model.note_event(event('PICK_ATTEMPT', 1, stamp))
+    model.note_event(event('REQUEST_ACCEPTED', 1, 1.0))                  # 늦게 도착한 가장 이른 이벤트
+    assert len(model.events) == 4
+    assert min(e['stamp'] for e in model.events) == 10.0                 # 1.0 을 버렸다(13.0 이 아니라)
+    assert [float(line.split()[0]) for line in event_lines(view.render(model, now=0.0))] == [11.0, 12.0, 13.0]
