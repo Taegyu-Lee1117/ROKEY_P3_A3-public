@@ -33,6 +33,7 @@ from p3sim import layout as roomlib  # noqa: E402
 from p3sim import bridge, common, pouch  # noqa: E402
 from p3sim import reset as resetlib  # noqa: E402
 from p3sim import scene  # noqa: E402
+from p3sim import ur5_cell  # noqa: E402
 
 log = common.Logger("[pharmacy_stage]")
 
@@ -97,7 +98,7 @@ def build_parser():
     parser.add_argument("--spawn-yaw", type=common.pair, default=(-0.3, 0.3), help="rad range relative to the belt")
     parser.add_argument("--spawn-drop", type=common.non_negative_float, default=0.02, help="height above belt, m")
     parser.add_argument("--seed", type=int, default=0, help="spawn randomness; draws use (seed, epoch, index)")
-    parser.add_argument("--pouch-pool", type=int, default=4,
+    parser.add_argument("--pouch-pool", type=int, default=8,
                         help="pouches created before the simulation starts and reused (no prim create/delete while "
                              "running)")
     parser.add_argument("--parking-origin", type=float, nargs=2, default=[2.2, -1.3], metavar=("X", "Y"),
@@ -148,6 +149,17 @@ def build_parser():
                         help="grip by friction only; default fixes the canister to the grip link on close (attach)")
     parser.add_argument("--hold-distance", type=common.positive_float, default=0.08,
                         help="attach when closed and TCP to canister centre is below this, m")
+    parser.add_argument("--ur5", action="store_true",
+                        help="UR5 on a pedestal at the belt end with deck slots (stand-in for the docked AMR arm)")
+    parser.add_argument("--ur5-usd", default="", help="UR5 USD; default: assets root + " + ur5_cell.UR5_ASSET)
+    parser.add_argument("--ur5-base", type=common.xyz, default=ROOM["ur5_base"], help="pedestal top centre, m")
+    parser.add_argument("--deck-center", type=common.xyz, default=ROOM["deck_center"])
+    parser.add_argument("--deck-count", type=int, default=ROOM["deck_count"])
+    parser.add_argument("--ur5-ready", type=common.xyz, default=ROOM["ur5_ready"], help="TCP rest point, m")
+    parser.add_argument("--ur5-tcp-offset", type=common.xyz, default=(0.0, 0.0, 0.0),
+                        help="suction face in the tool0 frame, m")
+    parser.add_argument("--suck-distance", type=common.positive_float, default=0.04,
+                        help="suction takes the pouch when its centre is within this of the TCP, m")
     parser.add_argument("--reset-fail", action="store_true", help="answer every reset with ok=false")
     parser.add_argument("--reset-delay-s", type=common.non_negative_float, default=0.0,
                         help="wall seconds to wait before answering a reset")
@@ -257,7 +269,10 @@ def run(args):
         clock.build_clock_graph()
 
         arm_ros = None
+        ur5_ros = None
         if args.mode == "ros":
+            if args.ur5:
+                ur5_ros = refill.RosBridge(ur5_cell.UR5_JOINTS, namespace="/amr_1", node_name="isaac_amr_1_arm")
             if args.robot_usd:
                 arm_ros = refill.RosBridge(args.arm_joints)  # calls rclpy.init(); JsonBridge reuses the context
                 arm_ros.add_rail_topics(RAIL_JOINTS)
@@ -301,6 +316,14 @@ def run(args):
         with common.step(log, "create_conveyor_belt"):
             velocity_attr = scene.build_conveyor(stage, BELT_PRIM, args.belt_start, args.belt_length,
                                                  args.belt_width, args.belt_thickness, args.belt_yaw)
+        cell = None
+        if args.ur5:
+            cell = ur5_cell.Ur5Cell(stage, world, f"{STAGE_ROOT}/Loading", {
+                "base": args.ur5_base, "usd": args.ur5_usd, "deck_center": args.deck_center,
+                "deck_count": args.deck_count, "deck_slot_size": ROOM["deck_slot_size"], "deck_wall": ROOM["deck_wall"],
+                "ready": args.ur5_ready, "tcp_offset": args.ur5_tcp_offset, "suck_distance": args.suck_distance}, log)
+            with common.step(log, "build_ur5_cell"):
+                cell.build()
         parking = pouch.parking_positions(args.pouch_pool, args.parking_origin, 0.15, args.pouch_size[2] / 2.0)
         with common.step(log, "create_pouch_pool"):
             pool_objects = [DynamicCuboid(prim_path=f"{POUCH_ROOT}/Pouch_{i:02d}", name=f"pouch_{i}",
@@ -358,12 +381,16 @@ def run(args):
                     f"max_velocity={float(prop['maxVelocity']):.4g} lower={float(prop['lower']):.3f} "
                     f"upper={float(prop['upper']):.3f} requested={tuple(args.rail_drive)}")
             log(f"arm ready rail_dofs={list(arm['rail'])} mode={args.mode}")
+        if cell is not None:
+            with common.step(log, "ur5_ready"):
+                cell.ready(refill.log_dofs)
 
         model = beltlib.BeltModel(args.belt_length, args.belt_width, args.end_zone, args.settle_speed,
                                   args.settle_time_s)
         pool_ids = known_order_ids(args)
         injection = resetlib.ResetInjection(args.reset_fail, args.reset_delay_s)
         state = {"epoch": 0, "spawned": 0, "pouch": None, "pouch_path": None, "pouch_index": None, "at_end_since": None,
+                 "carried": [], "ur5": {"seq": None, "slot": 0},
                  "reset_due": None, "reset_epoch": None, "demo_orders": None, "demo_count": 0}
 
         log(f"start mode={args.mode} isaac={clock.isaac_version_string()} belt_start={args.belt_start} "
@@ -449,6 +476,12 @@ def run(args):
                 top = (args.belt_start[0], args.belt_start[1], args.belt_start[2])
                 frame = beltlib.belt_frame(position, top, args.belt_yaw)
                 frame = (frame[0], frame[1], frame[2] - args.pouch_size[2] / 2.0)
+            if cell is not None and cell.held is not None and cell.held[0] is obj:
+                state["carried"].append(state["pouch_index"])
+                log(f"pouch picked_by=ur5 order_id={model.order_id} pool_slot={state['pouch_index']}")
+                state.update(pouch=None, pouch_path=None, pouch_index=None, at_end_since=None)
+                model.reset()
+                return
             was_running = model.running
             events, notes = model.observe(frame, speed, sim_now())
             if was_running and not model.running:
@@ -468,6 +501,10 @@ def run(args):
             log(f"reset begin epoch={epoch} steps={list(resetlib.STEPS)}")
             set_belt(0.0)
             remove_pouch("reset")
+            if cell is not None:
+                cell.suck(False, None)
+                state["carried"] = []
+                state["ur5"] = {"seq": None, "slot": 0}
             for index in range(args.pouch_pool):  # teleport, never delete (PouchPool)
                 park(index)
             pool.release_all()
@@ -726,7 +763,82 @@ def run(args):
 
         not_ready_ik = common.ThrottledLog(60)
 
+        def ur5_update():
+            if cell is None:
+                return
+            cell.follow()
+            if args.mode != "selfdemo":
+                return
+            u = state["ur5"]
+            if u["seq"] is None:
+                if not (model.at_end and state["pouch"] is not None):
+                    return
+                pick = tuple(map(float, state["pouch"].get_world_pose()[0]))
+                u["pouch"] = state["pouch"]
+                u["plan"] = roomlib.plan_suction_pick_place(pick, args.pouch_size[2], cell.slots[u["slot"]],
+                                                            ROOM["deck_slot_size"], ROOM["deck_wall"], args.clearance,
+                                                            args.ur5_ready)
+                u["seq"] = refill.DemoSequencer(len(u["plan"]), 1, int(round(args.phase_pause_s /
+                                                                             world.get_rendering_dt())))
+                log(f"ur5 pick order_id={model.order_id} pick={common.format_values(pick)} "
+                    f"deck_slot={u['slot'] + 1}")
+            seq = u["seq"]
+            if seq.mode == "pause":
+                event = seq.tick_pause()
+                if event == "finished":
+                    finish_ur5_pick()
+                return
+            if seq.mode == "finished":
+                finish_ur5_pick()
+                return
+            phase, kind, goal, suction = u["plan"][seq.index]
+            if seq.mode == "start_phase":
+                seq.mode = "run"
+                u["step"] = 0
+                u["start"] = cell.tcp()[0]
+                u["steps"] = (refill.interpolation_steps(u["start"], goal, args.tcp_speed) if kind == "tcp"
+                              else max(1, int(round(args.grasp_settle_s / world.get_rendering_dt()))))
+                log(f"ur5 phase={phase} kind={kind} target={common.format_values(goal)} suction={suction} "
+                    f"steps={u['steps']}")
+                cell.suck(suction == "on", u["pouch"])
+            if u["step"] >= u["steps"]:
+                error = math.dist(cell.tcp()[0], goal)
+                overtime = u["step"] - u["steps"]
+                if kind == "tcp" and error > args.tcp_tolerance and overtime < int(round(
+                        args.phase_timeout_s / world.get_rendering_dt())):
+                    cell.ik_to(goal)
+                    u["step"] += 1
+                    return
+                status = "reached" if kind != "tcp" or error <= args.tcp_tolerance else "TIMEOUT"
+                log(f"ur5 {status} phase={phase} error_m={error:.4f} holding={cell.holding()}")
+                event = seq.phase_done()
+                if event == "finished":
+                    finish_ur5_pick()
+                return
+            target = goal if kind == "hold" else refill.lerp(u["start"], goal, (u["step"] + 1) / u["steps"])
+            if not cell.ik_to(target) and not_ready_ik.hit():
+                log(f"ur5 ik_failed phase={phase} target={common.format_values(target)} count={not_ready_ik.count}")
+            u["step"] += 1
+
+        def finish_ur5_pick():
+            u = state["ur5"]
+            slot = cell.slots[u["slot"]]
+            pos = tuple(map(float, u["pouch"].get_world_pose()[0]))
+            inside = refill.point_in_aabb(pos, refill.aabb(slot, ROOM["deck_slot_size"]))
+            log(f"ur5 placed deck_slot={u['slot'] + 1} in_slot={inside} pouch={common.format_values(pos)} "
+                f"sim_time={sim_now():.3f}")
+            u["seq"] = None
+            u["slot"] += 1
+            if u["slot"] >= args.deck_count:
+                log(f"ur5 deck full slots={args.deck_count}; parking carried pouches {state['carried']}")
+                for index in state["carried"]:
+                    park(index)
+                    pool.release(index)
+                state["carried"] = []
+                u["slot"] = 0
+
         def selfdemo_update():
+            ur5_update()
             arm_tour_update()
             if state["demo_orders"] is None:
                 ids = sorted(pool_ids) if pool_ids else [f"ord-{n:04d}" for n in range(1, 5)]
@@ -737,6 +849,8 @@ def run(args):
                 state["demo_count"] += 1
                 dispense(f"r000-{state['demo_count']:04d}", next(state["demo_orders"]))
                 return
+            if model.at_end and cell is not None:
+                return  # the UR5 takes it (ur5_update)
             if model.at_end:
                 if state["at_end_since"] is None:
                     state["at_end_since"] = sim_now()
@@ -752,6 +866,7 @@ def run(args):
         next_tick = started
         next_belt = started
         next_arm_states = started
+        next_ur5_states = started
         updates = 0
         reason = "app_stopped"
         headless = args.headless or args.livestream
@@ -764,6 +879,16 @@ def run(args):
             if ros is not None:
                 ros.spin_once()
                 handle_ros()
+                if ur5_ros is not None and cell is not None:
+                    cell.follow()
+                    ur5_ros.spin_once()
+                    targets, closed = ur5_ros.take()
+                    if targets:
+                        indices = np.array([cell.robot.get_dof_index(name) for name in targets])
+                        cell.robot.apply_action(cell._action(joint_positions=np.array(list(targets.values())),
+                                                             joint_indices=indices))
+                    if closed is not None and closed != cell.holding():
+                        cell.suck(closed, state["pouch"])
                 if arm_ros is not None and arm is not None:
                     arm_ros.spin_once()
                     targets, closed = arm_ros.take()
@@ -790,6 +915,13 @@ def run(args):
                     arm_ros.publish_rail_states(sim_now(), positions[arm["rail_idx"]], velocities[arm["rail_idx"]])
                     arm_ros.publish_holding(False)  # no canister tracking in this stage yet
                 next_arm_states = common.next_publish_time(next_arm_states, now, refill.JOINT_STATES_HZ)
+            if ur5_ros is not None and cell is not None and now >= next_ur5_states:
+                positions = cell.robot.get_joint_positions()
+                velocities = cell.robot.get_joint_velocities()
+                if positions is not None and velocities is not None:
+                    ur5_ros.publish_joint_states(sim_now(), positions[cell.arm_idx], velocities[cell.arm_idx])
+                    ur5_ros.publish_holding(cell.holding())
+                next_ur5_states = common.next_publish_time(next_ur5_states, now, refill.JOINT_STATES_HZ)
             if ros is not None and now >= next_belt:
                 st = model.state()
                 ros.publish(bridge.BELT, bridge.encode(bridge.BELT, stamp=bridge.stamp(sim_now()), epoch=state["epoch"],
@@ -820,11 +952,14 @@ def run(args):
     finally:
         if ros is not None:
             try:
-                if arm_ros is not None:
-                    ros.node.destroy_node()
-                    arm_ros.close()  # also shuts down the shared rclpy context
-                else:
-                    ros.close()
+                ros.node.destroy_node()
+                for extra in (ur5_ros, arm_ros):
+                    if extra is not None:
+                        extra.close(shutdown=False)
+                import rclpy
+
+                if rclpy.ok():
+                    rclpy.shutdown()
             except Exception as exc:  # shutdown must continue
                 print(f"[pharmacy_stage] ros close error {exc}", file=sys.stderr, flush=True)
         if exit_code:

@@ -814,7 +814,7 @@ class GripAttach:
 class RosBridge:
     """Contract v1 2.1 M0609 topics on Isaac's internal rclpy."""
 
-    def __init__(self, arm_joint_names):
+    def __init__(self, arm_joint_names, namespace=NAMESPACE, node_name="isaac_m0609_stage"):
         import rclpy
         from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
         from sensor_msgs.msg import JointState
@@ -827,18 +827,20 @@ class RosBridge:
         self.targets = None
         self.gripper_closed = None
         self._lock = threading.Lock()
-        rclpy.init()
-        self.node = rclpy.create_node("isaac_m0609_stage")
+        if not rclpy.ok():
+            rclpy.init()
+        self.namespace = namespace
+        self.node = rclpy.create_node(node_name)
         sensor = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, durability=DurabilityPolicy.VOLATILE,
                             history=HistoryPolicy.KEEP_LAST, depth=5)
         reliable = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE,
                               history=HistoryPolicy.KEEP_LAST, depth=COMMAND_QOS_DEPTH)
         heartbeat = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE,
                                history=HistoryPolicy.KEEP_LAST, depth=1)
-        self.joint_states_pub = self.node.create_publisher(JointState, f"{NAMESPACE}/joint_states", sensor)
-        self.holding_pub = self.node.create_publisher(Bool, f"{NAMESPACE}/gripper/holding", heartbeat)
-        self.node.create_subscription(JointState, f"{NAMESPACE}/arm/joint_command", self._on_joint_command, reliable)
-        self.node.create_subscription(Bool, f"{NAMESPACE}/gripper/command", self._on_gripper_command, reliable)
+        self.joint_states_pub = self.node.create_publisher(JointState, f"{namespace}/joint_states", sensor)
+        self.holding_pub = self.node.create_publisher(Bool, f"{namespace}/gripper/holding", heartbeat)
+        self.node.create_subscription(JointState, f"{namespace}/arm/joint_command", self._on_joint_command, reliable)
+        self.node.create_subscription(Bool, f"{namespace}/gripper/command", self._on_gripper_command, reliable)
         self._dropped = 0
 
     def _on_joint_command(self, msg):
@@ -916,9 +918,9 @@ class RosBridge:
         msg.data = bool(holding)
         self.holding_pub.publish(msg)
 
-    def close(self):
+    def close(self, shutdown=True):
         self.node.destroy_node()
-        if self._rclpy.ok():
+        if shutdown and self._rclpy.ok():
             self._rclpy.shutdown()
 
 

@@ -20,12 +20,13 @@ sim/
 | 0.5 | `m0609_refill_stage.py` | `selfdemo` | 고정 받침 M0609 가 선반 캐니스터를 조제기 슬롯 A·B 에 넣기 반복, `teach` 줄 | 9/17 master02 마클2: `--attach` 넣기 성공(`5d6a10b`), 슬롯 A·B 와 `teach` 값 추출(`38b08eb`). 물리 파지는 미확인 |
 | 0.5 | `m0609_refill_stage.py` | `ros` | 계약 `/m0609/*` 로 `m0609_arm` 이 이 씬을 움직임 | 9/17 master02 마클2: `--attach` 에서 `/m0609/refill` SUCCEEDED(feedback 6단계, 29 s), `joint_states` 22.9 Hz(목표 30, `38b08eb` 에서 주기 수정, 수정 후 미측정) |
 | 0.7 | `pharmacy_stage.py` | `selfdemo` | 약품 선반 랙, 2축 레일 위 M0609 보충 반복, 조제기(투입구·출구), 컨베이어, 벽 | 9/17 master02 마클2, 창 모드(`147c8ee`): 방·레일 재배선·컨베이어·articulation 준비 전부 `ok`, 레일 목표 0.02 m 안, 봉투 끝 정지·`POUCH_AT_END`. 첫 실행은 봉투 prim 삭제로 12.8 s 에 exit 1, 우회 재실행에서 약통을 들었지만 투입구에 못 넣음. 그 뒤 수정(`2961136`, `16a6f09`, `82e440a`)은 **미실행** |
-| 0.7 | `pharmacy_stage.py` | `ros` | JSON 어댑터 토픽 6개 + `/m0609/*` + 레일 토픽(계약 밖) | **Isaac 미실행** |
+| 0.7 | `pharmacy_stage.py` | `ros` | JSON 어댑터 토픽 6개 + `/m0609/*` + 레일 토픽(계약 밖) + `--ur5` 면 `/amr_1/*` | **Isaac 미실행** |
+| 0.7 | `pharmacy_stage.py --ur5` | `selfdemo` | 벨트 끝 받침대 UR5 가 봉투를 흡착해 상판 칸 5개에 차례로 놓기 | **Isaac 미실행** |
 
 ## 알려진 문제·미확인
 
 - **물리 파지 미확인.** 9/17 물리 파지(`5d6a10b`)는 약통이 들리지 않았다. 수정(`dcfe1cd`: 그리퍼 드라이브·마찰·닫힘 목표 유도·`grasp_verified`)은 Isaac 에서 돌지 않았다. 그리퍼 드라이브 기본값 (1e4, 1e2, 10)은 **근거 없는 선택값**이다. 데모는 `--attach`(닫을 때 고정)로 한다.
-- **`app_stopped` 2회, 원인 미확인.** 루프가 SIGINT·`--duration` 없이 끝난 실행이 두 번 있었다(하나는 9/17 15:22 `minimal_clock.py` 창 모드 9.7 s). 같은 기계에 다른 사람의 Isaac 이 떠 있던 것과 관련이 있을 수 있다(판단, 미확인). 이제 그 사유로 끝나면 `app_state kit_running=… exiting=… stage_missing=…` 을 찍는다.
+- **`app_stopped` 2회, 원인 미확인.** 루프가 SIGINT·`--duration` 없이 끝난 실행이 두 번 있었다(9/17 15:22 `minimal_clock.py` 창 모드 9.7 s, 15:51 5.9 s — 두 번째는 스크립트·커밋 미확인, 작전 전달). 같은 기계에 다른 사람의 Isaac 이 떠 있던 것과 관련이 있을 수 있다(판단, 미확인). 이제 그 사유로 끝나면 `app_state kit_running=… exiting=… stage_missing=…` 을 찍는다.
 - **ros 모드 첫 실행 종료와 재실행.** 9/17 첫 `--mode ros` 는 기동 직후 물리 핸들이 사라져 끝났다(타임라인 STOP 이 원인으로 보이나 누가 멈췄는지 미확인). `7049c1a` 뒤 재실행에서는 STOP 이벤트가 없었고(`timeline_event` 는 PLAY 만) 정상 동작했다. 같은 조건이 다시 오면 `timeline_event type=STOP` 줄로 본다.
 - **운영 규칙: 같은 기계에 다른 사람의 Isaac 이 떠 있으면 띄우지 않는다.** GPU·도메인·스트리밍 포트를 나눠 쓰고, 위 두 문제와의 관련을 가를 수 없어서다. `pgrep -af isaacsim` 으로 먼저 본다(보기만, 끄지 않는다).
 - 0.7단계 기본 배치의 도달 범위, 레일 드라이브 값(우리 선택값), 컨베이어가 봉투를 옮기는지, 레일 재배선이 하나의 articulation 으로 잡히는지는 전부 미확인이다(0.7단계 가정 표).
@@ -679,6 +680,17 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 
 첫 실행 실패를 한 줄로 보는 법: 준비 단계마다 `step=<이름> ok` 또는 `step=<이름> FAILED <예외>: <원인>` 이 찍힌다. 단계는 `build_room`, `build_rail_and_mount_robot`(참조한 로봇 prim, `root_joint`, ArticulationRootAPI 제거, body0 재연결, articulation root 가 하나인지까지 검사), `create_conveyor_belt`(그래프 prim·`Velocity` 변수 유무), `articulation_ready`(관절값을 못 읽으면 스테이지의 ArticulationRootAPI prim 목록), `refill_demo_ik`. 성공하면 `rail rewire robot_root=… schemas_before=… schemas_after=… body0=… articulation_roots=…` 한 줄이 함께 나온다.
 
+### 벨트 끝 UR5 (`--ur5`)
+
+복도 적재 위치(벨트 끝)에 **고정 받침대 위 UR5** 와 상판 칸 N 개를 둔다. 계약의 Ridgeback_UR5(도킹한 AMR 의 팔)를 대신하는 것이고 이동 베이스는 없다. 전부 라이브러리 부품이다.
+- 로봇: Isaac 5.1 기본 자산 `Isaac/Robots/UniversalRobots/ur5/ur5.usd`(`get_assets_root_path()` 기준, [5.1 로봇 자산 목록](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/assets/usd_assets_robots.html)). 자산 서버에 못 닿으면 `--ur5-usd` 로 로컬 경로. 같은 목록에 `Clearpath/RidgebackUr/ridgeback_ur5.usd` 도 있다(미사용).
+- IK: `isaacsim.robot_motion.motion_generation` 에 들어 있는 UR5 Lula 설정(`load_supported_lula_kinematics_solver_config("UR5")`, 끝단 `tool0`, cspace `shoulder_pan_joint` 부터 `wrist_3_joint`).
+- 도구: 흡착. 계약 2.1 `/amr_1/gripper/command` 가 "true = 닫기(흡착)" 이다. 켤 때 봉투 중심이 TCP 에서 `--suck-distance`(0.04 m) 안이면 봉투가 `tool0` 을 매 스텝 텔레포트로 따라간다(prim 편집 없음).
+- 배치(임시, 도달 계산만): 받침대 윗면 (3.25, 0.55, 0.45), 상판 칸 5개 중심 (3.30, 0.05, 0.45) 에서 x 로 0.16 간격, 칸 0.14×0.11×0.04. 벨트 끝 봉투까지 수평 약 0.59 m, 칸까지 약 0.5-0.62 m.
+- selfdemo: 봉투가 끝에 서면 위 → 표면 접촉 → 흡착 → 들기 → 칸 위 → 내리기 → 떼기 → 물러나기 → 대기 자세, 칸 1 부터 차례로. 5칸이 차면 봉투를 주차 줄로 되돌리고 칸 1 부터 다시. 줄: `ur5 pick …`, `ur5 phase=…`, `ur5 reached|TIMEOUT …`, `ur5 suction on|miss|off …`, `pouch picked_by=ur5 …`, `ur5 placed deck_slot=… in_slot=…`, `ur5 deck full …`.
+- ros: `/amr_1/joint_states`(S 30 Hz), `/amr_1/arm/joint_command`(R), `/amr_1/gripper/command`(R, true = 흡착), `/amr_1/gripper/holding`(H 10 Hz). **계약과 다른 점: `joint_states` 는 UR5 6개만 싣는다**(계약은 dummy 베이스 3개 + UR5 6개, 이 스테이지에는 베이스가 없다). 계약 관절 이름이 USD 이름과 같은지는 미확인이다.
+- 봉투 풀 기본은 8 개(칸 5 + 벨트 위 1 + 여유).
+
 ### master02 절차 (마클2)
 
 0.5단계 절차 0 의 `P3_REPO`·`M0609`·`P3_DOMAIN=117`·`P3_ISAAC_ENV` 를 그대로 쓴다.
@@ -691,6 +703,10 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 # 2. 레일 위 M0609 보충 반복(레일 이동 → 선반 칸 집기 → 투입구 넣기, 무한)
 "${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --loop 0 --refill-loop 0 \
   "${P3_ASSETS[@]}" 2>&1 | tee -i /tmp/p3-pharmacy-rail.log
+
+# 2b. 벨트 끝 UR5 가 봉투를 상판 칸에 놓기(보충 반복과 함께)
+"${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --loop 0 --refill-loop 0 --ur5 \
+  "${P3_ASSETS[@]}" 2>&1 | tee -i /tmp/p3-pharmacy-ur5.log
 
 # 3. ros 모드(어댑터 없이 JSON 직접 확인)
 "${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode ros \
@@ -726,6 +742,9 @@ sleep 5; ros2 topic echo /m0609/rail/joint_states --once --field position
 | 레일이 움직이는 동안 Lula IK 가 로봇 베이스 위치를 따라간다(매 스텝 `set_robot_base_pose`) | 2 의 tcp 단계 `error_m` |
 | attach 로 약통이 투입구에 들어간다 | 2 의 `canister_in_inlet=True` |
 | JSON 토픽 QoS·내용이 표와 같다 | 3 의 echo 출력 |
+| `get_assets_root_path()` 로 UR5 자산을 받는다(마스터의 네트워크) | 2b 의 `step=build_ur5_cell ok`, 아니면 `--ur5-usd` |
+| UR5 자산의 dof 이름이 Lula UR5 cspace 와 같고 끝단이 `tool0` 이다 | 2b 의 `step=ur5_ready ok` 와 `dof` 줄 |
+| 받침대 0.45 위 UR5 가 벨트 끝과 칸 1-5 에 닿는다 | 2b 에 `ur5 ik_failed`·`ur5 TIMEOUT` 이 없고 `ur5 placed … in_slot=True` |
 | 리셋이 타임라인을 멈추지 않는다 | 3 의 로그에 `timeline_event type=STOP` 이 없다(0.5단계 진단 줄) |
 
 ## 향후 ROS Bridge 실행기

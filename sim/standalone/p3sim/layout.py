@@ -182,6 +182,51 @@ def plan_rail_refill(canister_xyz, canister_height, inlet_center, inlet_size, in
     ]
 
 
+def deck_boxes(center, count, slot_size, wall, color=None):
+    """Deck plate with `count` open-top slots in a row along x (contract 3: deck_slot_* frames on the AMR deck).
+
+    center = (x, y, z_top_of_plate). Returns (boxes, slot_centers) with slot_centers[i] = outer-box centre of
+    deck_slot_i (0-based here, deck_slot_{i+1} in names)."""
+    color = color or COLORS["loading"]
+    x, y, z = center
+    pitch = slot_size[0] + 0.02
+    width = count * pitch + 0.04
+    boxes = [Box("DeckPlate", (x, y, z - 0.01), (width, slot_size[1] + 0.06, 0.02), COLORS["carriage"], "fixed")]
+    centers = []
+    for i in range(count):
+        cx = x - (count - 1) * pitch / 2.0 + i * pitch
+        slot_center = (cx, y, z + slot_size[2] / 2.0)
+        centers.append(slot_center)
+        boxes.extend(open_box_boxes(f"DeckSlot{i + 1}", slot_center, slot_size, wall, color))
+    return boxes, centers
+
+
+def plan_suction_pick_place(pick_xyz, pouch_height, place_center, slot_size, slot_wall, clearance, ready_xyz,
+                            rest_gap=0.005):
+    """UR5 with a suction tool: take the pouch lying at pick_xyz (its centre) and drop it into a deck slot.
+
+    Steps are (phase, kind, tcp_xyz, suction 'on'|'off'); the TCP is the suction face, so it touches the pouch top."""
+    top = pick_xyz[2] + pouch_height / 2.0
+    slot_top = place_center[2] + slot_size[2] / 2.0
+    slot_floor = place_center[2] - slot_size[2] / 2.0 + slot_wall
+    carry_z = max(top, slot_top + pouch_height) + clearance
+    touch = (pick_xyz[0], pick_xyz[1], top)
+    above_pick = (pick_xyz[0], pick_xyz[1], carry_z)
+    above_slot = (place_center[0], place_center[1], carry_z)
+    place = (place_center[0], place_center[1], slot_floor + rest_gap + pouch_height)
+    return [
+        ("above_pouch", "tcp", above_pick, "off"),
+        ("touch", "tcp", touch, "off"),
+        ("suck", "hold", touch, "on"),
+        ("lift", "tcp", above_pick, "on"),
+        ("above_slot", "tcp", above_slot, "on"),
+        ("lower", "tcp", place, "on"),
+        ("drop", "hold", place, "off"),
+        ("retreat", "tcp", above_slot, "off"),
+        ("ready", "tcp", tuple(ready_xyz), "off"),
+    ]
+
+
 def default_layout():
     """Numbers for the default pharmacy room. All are overridable through pharmacy_stage.py arguments."""
     return {
@@ -195,6 +240,10 @@ def default_layout():
         "dispenser_origin": (1.0, 1.0, 0.0), "dispenser_size": (0.7, 0.6, 1.6), "inlet_size": (0.10, 0.10, 0.12),
         "inlet_height": 0.85, "inlet_wall": 0.01, "outlet_height": 0.75, "outlet_size": (0.08, 0.20, 0.12),
         "belt_length": 1.6, "belt_width": 0.25, "belt_top": 0.75,
+        # Loading spot in the corridor (scenario 1: outside the door, at the belt end). Contract robot is Ridgeback_UR5;
+        # here a UR5 on a fixed pedestal stands in for the docked AMR arm, with its deck slots next to it.
+        "ur5_base": (3.25, 0.55, 0.45), "deck_center": (3.30, 0.05, 0.45), "deck_count": 5,
+        "deck_slot_size": (0.14, 0.11, 0.04), "deck_wall": 0.008, "ur5_ready": (3.05, 0.55, 1.00),
         "wall_x": 2.7, "wall_y_range": (-1.5, 1.6), "wall_height": 2.4, "wall_thickness": 0.10,
         "door_y": -0.6, "door_width": 0.9,
     }

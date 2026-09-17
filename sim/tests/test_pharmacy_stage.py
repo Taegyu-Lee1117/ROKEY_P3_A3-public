@@ -328,6 +328,43 @@ class PouchPoolTests(unittest.TestCase):
         self.assertNotIn("GripAttach", source)
 
 
+class LoadingCellTests(unittest.TestCase):
+    def setUp(self):
+        from p3sim import layout
+        self.layout = layout
+        self.room = layout.default_layout()
+
+    def test_deck_slots_in_a_row(self):
+        boxes, slots = self.layout.deck_boxes((3.3, 0.05, 0.45), 5, (0.14, 0.11, 0.04), 0.008)
+        self.assertEqual(5, len(slots))
+        self.assertEqual(1 + 5 * 5, len(boxes))  # plate + five open boxes
+        pitches = {round(slots[i + 1][0] - slots[i][0], 6) for i in range(4)}
+        self.assertEqual({0.16}, pitches)
+        self.assertAlmostEqual(3.3, (slots[0][0] + slots[-1][0]) / 2)
+
+    def test_suction_plan(self):
+        room = self.room
+        _boxes, slots = self.layout.deck_boxes(room["deck_center"], room["deck_count"], room["deck_slot_size"],
+                                               room["deck_wall"])
+        plan = self.layout.plan_suction_pick_place((2.87, 1.0, 0.755), 0.01, slots[0], room["deck_slot_size"],
+                                                   room["deck_wall"], 0.06, room["ur5_ready"])
+        self.assertEqual(["above_pouch", "touch", "suck", "lift", "above_slot", "lower", "drop", "retreat", "ready"],
+                         [s[0] for s in plan])
+        steps = {s[0]: s for s in plan}
+        self.assertAlmostEqual(0.76, steps["touch"][2][2])  # suction face on the pouch top
+        self.assertEqual("on", steps["lift"][3])
+        self.assertEqual("off", steps["drop"][3])
+        slot_top = slots[0][2] + room["deck_slot_size"][2] / 2
+        self.assertGreater(steps["above_slot"][2][2] - 0.01, slot_top)  # carried pouch clears the slot rim
+        self.assertLess(steps["lower"][2][2] - 0.01, slot_top)  # ends inside the slot
+
+    def test_stage_ur5_arguments(self):
+        args = STAGE.parse_args(["--ur5"])
+        self.assertTrue(args.ur5)
+        self.assertEqual(5, args.deck_count)
+        self.assertGreaterEqual(args.pouch_pool, args.deck_count + 1)
+
+
 class ResetTests(unittest.TestCase):
     def test_injection(self):
         self.assertEqual((True, ""), reset.ResetInjection().outcome())
