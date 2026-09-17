@@ -13,6 +13,7 @@ import types
 
 import pytest
 
+from rokey_p3_orchestrator import refill_planner as rp
 from rokey_p3_orchestrator import trip_fsm as fsm
 
 MODULE = 'rokey_p3_orchestrator.orchestrator_node'
@@ -284,3 +285,39 @@ def test_reset_while_waiting_sends_nothing_from_the_old_epoch(node):
     assert node._dispense.calls == []
     assert len(node._sim_reset.calls) == 1
     assert node._fsm.results == []
+
+
+class _Planner:
+    """보충 클라이언트 대역. 노드가 넣은 결과만 적는다."""
+
+    def __init__(self):
+        self.results = []
+
+    def result(self, outcome, now, detail=None, epoch=None):
+        self.results.append((outcome, epoch))
+        return []
+
+
+def test_refill_goal_waits_for_the_m0609_server_the_same_way(node):
+    """Refill(#58)도 같은 _send_goal 을 지난다. 기다렸다 보내고, 만료 거부는 FSM 이 아니라 보충 클라이언트로 간다."""
+    refill = _ActionClient()
+    node._action_clients[rp.REFILL] = refill
+    node._refill = _Planner()
+    node.get_clock = lambda: types.SimpleNamespace(now=lambda: types.SimpleNamespace(nanoseconds=0))
+    goal = fsm.SendGoal(rp.REFILL, {'item_id': 'drug-amox', 'slot': 0})
+
+    node._run([goal])
+    node.clock['now'] = 6.5
+    node._flush_waiting()
+    assert refill.sent == [] and node._refill.results == []
+    refill.ready = True
+    node._flush_waiting()
+    assert len(refill.sent) == 1
+
+    refill.ready = False
+    node._run([goal])
+    node.clock['now'] = 20.0
+    node._flush_waiting()
+    assert node._refill.results == [(fsm.REJECTED, 1)]
+    assert node._fsm.results == []
+
