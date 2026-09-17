@@ -286,7 +286,7 @@ stub 구성은 `stub_sim` 기본값. epoch 마다 `events.jsonl` 이름 순서, 
 `order_generator` 의 `/deliver` 와 `orchestrator` 의 액션·서비스 클라이언트가 서버를 보는지 20 s 까지 기다린다. 못 보면 그 자리에서
 빠진 클라이언트와 노드·액션·서비스 그래프를 싣고 실패한다(9/17 CI 에서 "/deliver 서버를 기다린다" 로 90 s 트립 시한까지 간 실패 2회를 가르려고).
 `test_l2_discovery.py` 는 서버가 없을 때 시한에 실패하는지, 클라이언트 목록 이름을 본다.
-CI 의 `colcon test` step 은 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` 와 run 마다 다른 `ROS_DOMAIN_ID` 로 돈다(`ci.yml`). 마스터 PC 의 launch 에는 적용하지 않는다.
+CI 의 `colcon test` step 은 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, run 마다 다른 `ROS_DOMAIN_ID`, `--executor sequential`(패키지 테스트를 동시에 돌리지 않음)로 돈다(`ci.yml`). 마스터 PC 의 launch 에는 적용하지 않는다.
 
 ## 내리기
 
