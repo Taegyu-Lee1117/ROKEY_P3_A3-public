@@ -505,7 +505,7 @@ def run(args):
                 lula = LulaKinematicsSolver(robot_description_path=str(Path(args.robot_description).expanduser()),
                                             urdf_path=str(Path(args.urdf).expanduser()))
                 solver = ArticulationKinematicsSolver(arm["articulation"], lula, args.grip_link)
-            _pick_path, pick_obj = canisters[tuple(args.pick_cell)]
+            pick_path, pick_obj = canisters[tuple(args.pick_cell)]
             cell = layout["cells"][tuple(args.pick_cell)]
             home_xyz = (cell[0], cell[1], cell[2] + args.room_canister_size[2] / 2.0)
             dt = world.get_rendering_dt()
@@ -517,7 +517,8 @@ def run(args):
                 "closed": False, "pause_updates": int(round(args.phase_pause_s / dt)),
                 "settle_updates": max(1, int(round(args.grasp_settle_s / dt))), "cycle_started": None,
             }
-            log(f"refill_demo on pick_cell={args.pick_cell} canister={_pick_path} home={common.format_values(home_xyz)} "
+            log(f"refill_demo on pick_cell={args.pick_cell} canister={pick_path} "
+                f"home={common.format_values(home_xyz)} "
                 f"grasp={'physics' if args.physics_grasp else 'attach(follow)'} "
                 f"loop={args.refill_loop or 'forever'} "
                 f"reach_offset={args.reach_offset} tcp_speed={args.tcp_speed} rail_speed={args.rail_speed}")
