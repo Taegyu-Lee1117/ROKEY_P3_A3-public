@@ -646,6 +646,72 @@ class TripFsm:
                 self._entered = True
         return out
 
+    # 기다리는 이유(로그용) -------------------------------------------------
+
+    #: 상태 → 사람이 읽는 대기 이름. 이 상태의 진입이 guard 로 멈춰 있을 때만 이유를 낸다.
+    WAIT_KINDS = {
+        DISPATCHING: '출발(적재 위치로)',
+        DOCKED_LOAD: '배출',
+        WAIT_BELT: '벨트 끝 도착',
+        PICKING_BELT: '벨트 픽',
+        DEPARTING: '출발(병동으로)',
+        AUTHENTICATING: '인식표 스캔',
+        DELIVERING: '보관함 배달',
+        RETURNING: '복귀(도크로)',
+    }
+
+    def wait_reason(self, names=None):
+        """지금 진입이 guard 로 멈춰 있으면 (대기 이름, 이유), 아니면 None. 로그용이고 상태를 바꾸지 않는다.
+
+        판정은 각 _enter_* 와 같은 조건을 같은 순서로 읽기만 한다. names 는 상태 키 → 사람에게 보일 토픽 이름.
+        """
+        kind = self.WAIT_KINDS.get(self.state)
+        if kind is None or self._entered:
+            return None
+        names = {AT_HOME: 'arm/at_home', BASE_STOPPED: 'base/stopped', BELT: '/pharmacy/belt', **(names or {})}
+
+        def signal(name):
+            value, fresh = self._states.get(name, (None, False))
+            if not fresh:
+                return f'{names[name]} unknown(1.0 s 넘게 소식 없음. 발행하는 노드·Isaac 이 떠 있는지 확인)'
+            if not value:
+                return f'{names[name]} false'
+            return None
+
+        draining = [until for until in self._draining.values()
+                    if until is None or self._wall is None or self._wall < until]
+        drain = 'cancel 한 goal 의 종결 대기' if draining else None
+        retry = '거부된 요청의 재시도 대기(5 s)' if self._waiting_retry() else None
+
+        if self.state in (DISPATCHING, DEPARTING, RETURNING):
+            if self.state == DEPARTING and self.config.pharmacy_only:
+                return None
+            reason = drain or signal(AT_HOME) or retry
+        elif self.state == DOCKED_LOAD:
+            if self._next_undispensed() is None:
+                return None
+            value, fresh = self._states.get(BELT, (None, False))
+            belt = value if fresh and isinstance(value, dict) else None
+            if belt is None:
+                reason = signal(BELT) or f'{names[BELT]} 값이 벨트 상태가 아니다'
+            elif belt.get('occupied'):
+                if self._closed(belt.get('order_id')):
+                    return None                    # 벨트 막힘으로 곧바로 닫힌다. 기다림이 아니다
+                reason = f'벨트에 봉투가 있다(order_id={belt.get("order_id") or "-"}). 치워지거나 픽될 때까지'
+            else:
+                reason = retry or drain
+        elif self.state == WAIT_BELT:
+            reason = signal(BELT)                  # 봉투가 굴러오는 동안은 정상이다. 벨트 소식이 끊겼을 때만
+        elif self.state == PICKING_BELT:
+            value, fresh = self._states.get(BELT, (None, False))
+            belt = value if fresh and isinstance(value, dict) else None
+            reason = drain or signal(BASE_STOPPED)
+            if reason is None and (not belt or not belt.get('at_end') or belt.get('order_id') != self._current_order):
+                reason = signal(BELT) or f'벨트 끝에 {self._current_order} 봉투가 없다'
+        else:                                      # AUTHENTICATING, DELIVERING
+            reason = drain or signal(BASE_STOPPED)
+        return (kind, reason) if reason else None
+
     # 상태별 진입 ----------------------------------------------------------
 
     def _value(self, name):
