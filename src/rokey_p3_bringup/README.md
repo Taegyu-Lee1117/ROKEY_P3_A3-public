@@ -55,7 +55,8 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
   - `/m0609/joint_states` 를 S 30 Hz 로 낸다. 시작은 전부 0(홈)이고, `/m0609/arm/joint_command` 의 position 을 다음 발행부터 그대로 되돌린다. 보간·지연·관절 한계가 없다.
   - `/m0609/gripper/holding` 을 H 10 Hz 로 낸다. `/m0609/gripper/command` 가 true 면 `m0609_settle_s`(기본 0.2 s) 뒤 true, false 면 바로 false 다. 캐니스터가 그 자리에 있는지는 보지 않는다.
   - 관절 이름은 `m0609_joint_names`(기본 `joint_1`-`joint_6`, `m0609_arm` 기본값과 같다). USD 의 실제 이름은 마스터에서 확인한다. 모르는 이름이 섞인 명령은 통째로 버린다.
-  - `/sim/reset` 이면 관절 0, 그리퍼 열림. 계약 6절 2 에는 M0609 항목이 아직 없다.
+  - `/sim/reset` 이면 관절 0, 그리퍼 열림(`holding` false). 계약 6절 2 가 M0609 홈·그리퍼·캐니스터를 isaac 리셋 범위에 둔다(PR `docs/contract-v1-reset-m0609-dispense` 기준).
+    `m0609_reset_homes:=false`(기본 `true`)면 관절은 그대로 두고 그리퍼만 연다. `m0609_arm` 이 `RESET_DONE` 뒤 스스로 홈으로 가는 경로를 L2 에서 보기 위한 것이다.
   - 브릿지가 M0609 를 내면 `emulate_m0609:=false`. 안 그러면 `/m0609/joint_states` 작성자가 둘이 된다.
 
 ## 테스트
@@ -71,3 +72,5 @@ colcon test --packages-select rokey_p3_bringup
 - `test_m0609_loop.py` — **L2**. `stub_sim` 의 M0609 흉내와 실물 `m0609_arm`(`open_loop=false`)을 한 프로세스에서 띄운다.
   0 이 아닌 waypoint 로 `Refill` 이 `success=true` 로 끝나고 `REFILL_DONE` 이 1건인지 본다.
   대조로 `emulate_m0609=false` 면 같은 goal 이 실패하는지도 본다. 건너뛰지 않는다.
+  `m0609_reset_homes=false` 로 goal 도중 cancel 하고 복귀가 끊긴 채(홈 밖) 리셋(`/sim/reset`, `RESET_DONE`)을 보내,
+  `m0609_arm` 이 스스로 홈으로 가 `at_home` 이 true 가 되는지도 본다.

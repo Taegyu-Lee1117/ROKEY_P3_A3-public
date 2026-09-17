@@ -13,6 +13,9 @@ M0609(emulate_m0609=true, 기본). 브릿지가 M0609 를 아직 안 낼 때 m06
 - 관절은 받은 position 을 다음 발행부터 그대로 되돌린다. 보간·지연·관절 한계가 없다. 스텁은 물리가 아니다.
 - 그리퍼는 닫기 뒤 m0609_settle_s 가 지나면 holding true, 열기면 바로 false.
   캐니스터가 그 자리에 있는지는 보지 않는다. 이것도 지름길이다.
+- /sim/reset 이면 그리퍼를 열고(holding false), m0609_reset_homes=true(기본)면 관절도 0 으로 둔다.
+  계약 6절 2 가 M0609 홈·그리퍼·캐니스터를 isaac 리셋 범위에 둔다(PR docs/contract-v1-reset-m0609-dispense 기준).
+  false 면 관절을 그대로 둔다. m0609_arm 이 RESET_DONE 뒤 스스로 홈으로 가는 경로를 L2 에서 보기 위한 것이다.
 브릿지가 M0609 를 내면 emulate_m0609=false. 안 그러면 /m0609/joint_states 작성자가 둘이 된다.
 """
 
@@ -143,10 +146,14 @@ class StubSim(Node):
         self._holding = False
         self._cabinet.clear()
         self._pending_at_end = None
-        # 계약 6절 2 에는 M0609 항목이 아직 없다(기록 세션이 추가 예정). 스텁은 관절 0(홈), 그리퍼 열기.
-        self._m0609_joints = [0.0] * len(self._m0609_names)
+        # 계약 6절 2 가 M0609 홈·그리퍼·캐니스터를 isaac 리셋 범위에 둔다
+        # (PR docs/contract-v1-reset-m0609-dispense 기준).
+        # 스텁은 그대로 리셋 때 관절 0·holding false. m0609_reset_homes=false 면 관절은 두고 그리퍼만 연다.
+        if self._m0609_reset_homes:
+            self._m0609_joints = [0.0] * len(self._m0609_names)
         self._m0609_closed_at = None
-        self.get_logger().info(f'reset epoch={request.epoch}. 벨트와 보관함을 비웠다. M0609 는 홈, 그리퍼 열림.')
+        homed = '홈' if self._m0609_reset_homes else '관절 그대로'
+        self.get_logger().info(f'reset epoch={request.epoch}. 벨트와 보관함을 비웠다. M0609 는 {homed}, 그리퍼 열림.')
         response.ok = True
         response.message = ''
         return response
@@ -174,9 +181,11 @@ class StubSim(Node):
         self.declare_parameter('emulate_m0609', True)
         self.declare_parameter('m0609_joint_names', list(M0609_JOINT_NAMES))
         self.declare_parameter('m0609_settle_s', 0.2)
+        self.declare_parameter('m0609_reset_homes', True)
         self._m0609_names = [str(name) for name in self.get_parameter('m0609_joint_names').value]
         self._m0609_index = {name: index for index, name in enumerate(self._m0609_names)}
         self._m0609_settle_s = float(self.get_parameter('m0609_settle_s').value)
+        self._m0609_reset_homes = bool(self.get_parameter('m0609_reset_homes').value)
         self._m0609_joints = [0.0] * len(self._m0609_names)
         self._m0609_closed_at = None    # 닫기 명령을 받은 _seconds(). 열려 있으면 None
         if not self.get_parameter('emulate_m0609').value:
