@@ -38,6 +38,8 @@ class ImportAndArgumentTests(unittest.TestCase):
 
     def test_defaults_are_consistent(self):
         args = STAGE.parse_args([])
+        self.assertEqual([-0.10, 0.33], args.rail_y_limits)
+        self.assertEqual(5e4, args.rail_drive[2])
         self.assertEqual("selfdemo", args.mode)
         self.assertEqual([], STAGE.validate(args))
         layout = STAGE.room(args)
@@ -290,12 +292,12 @@ class RailRefillPlanTests(unittest.TestCase):
         self.canister = (cell[0], cell[1], cell[2] + room["canister_size"][2] / 2)
         self.room = room
         self.limits = ((-room["rail_x_stroke"] / 2, room["rail_x_stroke"] / 2),
-                       (-room["rail_y_stroke"] / 2, room["rail_y_stroke"] / 2))
+                       tuple(room["rail_y_limits"]))
         self.plans = {letter: layout.plan_rail_refill(self.canister, room["canister_size"][2], self.inlets[letter],
                                                       room["inlet_size"], room["inlet_wall"], room["rail_origin"],
                                                       room["reach_offset"], *self.limits, room["clearance"],
                                                       room["grip_depth"], shelf_front_y=room["shelf_origin"][1],
-                                                      pull_margin=0.12)
+                                                      pull_margin=0.12, inlet_offset=room["inlet_offset"])
                       for letter in ("a", "b")}
         self.plan = self.plans["a"]
 
@@ -353,7 +355,38 @@ class RailRefillPlanTests(unittest.TestCase):
         self.assertEqual(steps["pull_out"][:2], steps["raise"][:2])
         self.assertGreater(steps["raise"][2], steps["pull_out"][2])  # rises only once out of the shelf
         self.assertEqual(steps["raise"][2], steps["above_inlet"][2])
-        self.assertLess(steps["retreat"][2], steps["above_inlet"][2])  # empty gripper needs less height
+        self.assertEqual(steps["retreat"][2], steps["above_inlet"][2])  # d38a2c2 inlet side: retreat at carry z
+
+    def test_inlet_side_parks_the_base_where_d38a2c2_did(self):
+        # 9/17 7ae2879: shelf side reached with the new standoff, inlet side 6 cm short; d38a2c2 inserted within
+        # 0.0033 m with origin y 0.2 and standoff (0, 0.40). Same base world position for the inlets now.
+        ox, oy, _oz = self.room["rail_origin"]
+        for letter, plan in self.plans.items():
+            rail = {s[0]: s[2] for s in plan}["rail_to_inlet"]
+            inlet = self.inlets[letter]
+            self.assertAlmostEqual(inlet[0] - 0.0, ox + rail[0], places=9)
+            self.assertAlmostEqual(inlet[1] - 0.40, oy + rail[1], places=9)
+        shelf = {s[0]: s[2] for s in self.plan}["rail_to_shelf"]
+        self.assertAlmostEqual(self.canister[0] - 0.15, ox + shelf[0], places=9)
+
+    def test_rail_y_lower_limit_keeps_the_carriage_off_the_negative_side(self):
+        # 9/17 7ae2879: with lower -0.33 the carriage got stuck at y -0.25.
+        self.assertGreaterEqual(self.room["rail_y_limits"][0], -0.10)
+        for plan in self.plans.values():
+            for _phase, kind, target, _g in plan:
+                if kind == "rail":
+                    self.assertGreaterEqual(target[1], self.room["rail_y_limits"][0] + 0.02 - 1e-9)
+
+    def test_heights_can_be_overridden(self):
+        room = self.room
+        plan = self.layout.plan_rail_refill(self.canister, room["canister_size"][2], self.inlets["a"],
+                                            room["inlet_size"], room["inlet_wall"], room["rail_origin"],
+                                            room["reach_offset"], *self.limits, room["clearance"], room["grip_depth"],
+                                            shelf_front_y=room["shelf_origin"][1], carry_z=1.25, retreat_z=1.05)
+        steps = {s[0]: s[2] for s in plan}
+        self.assertEqual(1.25, steps["above_inlet"][2])
+        self.assertEqual(1.25, steps["raise"][2])
+        self.assertEqual(1.05, steps["retreat"][2])
 
     def test_retreat_backs_off_toward_the_rail(self):
         steps = {s[0]: s[2] for s in self.plan}
@@ -554,3 +587,54 @@ class CommonTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RailGeometryArgsTest(unittest.TestCase):
+    def test_geometry_values_are_arguments(self):
+        args = STAGE.parse_args(["--rail-origin-y", "0.2", "--inlet-standoff", "0.05", "0.45", "--shelf-standoff",
+                                 "0.1", "0.35", "--carry-z", "1.2", "--retreat-z", "1.1", "--rail-y-limits", "-0.05",
+                                 "0.30", "--rail-drive", "1e5", "1e4", "5000"])
+        self.assertEqual(0.2, args.rail_origin[1])
+        self.assertEqual([0.05, 0.45], args.inlet_standoff)
+        self.assertEqual([0.1, 0.35], args.reach_offset)
+        self.assertEqual((1.2, 1.1), (args.carry_z, args.retreat_z))
+        self.assertEqual([-0.05, 0.30], args.rail_y_limits)
+        self.assertEqual(5000.0, args.rail_drive[2])
+
+    def test_defaults_leave_heights_computed(self):
+        args = STAGE.parse_args([])
+        self.assertIsNone(args.carry_z)
+        self.assertIsNone(args.retreat_z)
+        self.assertEqual(0.30, args.rail_origin[1])
+
+    def test_rail_y_limits_must_be_ordered(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            STAGE.parse_args(["--rail-y-limits", "0.3", "-0.1"])
+
+
+class Ur5TcpAndCameraArgsTest(unittest.TestCase):
+    def test_quat_from_matrix_round_trips(self):
+        import math
+
+        from p3sim import geometry
+
+        for q in [(1.0, 0.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0.0, 0.0, 1.0, 0.0), (0.0, 0.0, 0.0, 1.0),
+                  (0.5, 0.5, 0.5, 0.5), (math.cos(0.3), 0.0, 0.0, math.sin(0.3))]:
+            columns = [geometry.quat_rotate(q, axis) for axis in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
+            rows = [[columns[c][r] for c in range(3)] for r in range(3)]
+            back = geometry.quat_from_matrix(rows)
+            sign = 1.0 if sum(a * b for a, b in zip(q, back, strict=True)) >= 0 else -1.0
+            for a, b in zip(q, back, strict=True):
+                self.assertAlmostEqual(a, sign * b, places=9)
+
+    def test_camera_and_ur5_speed_defaults(self):
+        args = STAGE.parse_args([])
+        self.assertEqual([640, 480], args.camera_resolution)  # 9/17 7ae2879: 1280x720 gave 2.9 Hz
+        self.assertEqual(0.003, args.ur5_tcp_speed)
+        self.assertEqual(0.0007, args.tcp_speed)
+
+    def test_ur5_tcp_reads_forward_kinematics(self):
+        source = (Path(__file__).resolve().parents[1] / "standalone" / "p3sim" / "ur5_cell.py").read_text()
+        body = source.split("    def tcp(self):", 1)[1].split("\n    def ", 1)[0]
+        self.assertIn("compute_end_effector_pose", body)
+        self.assertNotIn("self.tool.get_world_pose", body)

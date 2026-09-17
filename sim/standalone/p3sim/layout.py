@@ -117,14 +117,15 @@ def wall_boxes(wall_x, y_range, height, thickness, opening_y, opening_z, door_y,
     return boxes
 
 
-def rail_boxes(origin, x_stroke, y_stroke, base_height, carriage_height):
+def rail_boxes(origin, x_stroke, y_limits, base_height, carriage_height):
     """Visual/static parts of the 2-axis rail: two X rails on the floor and a Y beam drawn at the centre.
 
-    The moving carriages are articulation links built in scene.py; these are the fixed tracks."""
+    The moving carriages are articulation links built in scene.py; these are the fixed tracks. y_limits = rail_y
+    joint (lower, upper); joint zero is the origin."""
     ox, oy, oz = origin
     boxes = []
     # Tracks just outside the carriage travel; wider offsets ran into the shelf once the rail moved toward it.
-    for side, dy in (("Left", -(y_stroke / 2 + 0.05)), ("Right", y_stroke / 2 + 0.05)):
+    for side, dy in (("Left", y_limits[0] - 0.05), ("Right", y_limits[1] + 0.05)):
         boxes.append(Box(f"RailX{side}", (ox, oy + dy, oz + base_height / 2), (x_stroke + 0.4, 0.06, base_height),
                          COLORS["rail"], "fixed"))
     return boxes
@@ -140,7 +141,8 @@ def rail_target(point_xy, reach_offset_xy, x_limits, y_limits, rail_origin_xy=(0
 
 def plan_rail_refill(canister_xyz, canister_height, inlet_center, inlet_size, inlet_wall, rail_origin, reach_offset,
                      x_limits, y_limits, clearance, grip_depth, rail_home=(0.0, 0.0), shelf_front_y=None,
-                     pull_margin=0.12, limit_margin=0.02, retreat_back=0.10):
+                     pull_margin=0.12, limit_margin=0.02, retreat_back=0.10, inlet_offset=None, carry_z=None,
+                     retreat_z=None):
     """One refill cycle on the rail: park at the shelf, pick the canister top-down, park at the inlet, insert, go home.
 
     Steps are (phase, kind, target, gripper): kind "rail" (target = rail joint positions), "tcp" (target = TCP xyz
@@ -149,7 +151,9 @@ def plan_rail_refill(canister_xyz, canister_height, inlet_center, inlet_size, in
     - shelf_z = canister top + clearance for everything at the shelf (the top row is open, nothing above it);
     - carry_z clears the inlet rim with the canister hanging below the TCP; the TCP rises to it only after the
       canister is out in front of the shelf (raise), because the inlets stand right in front of the dispenser;
-    - free_z = inlet rim + clearance for the empty gripper after release.
+    - retreat_z (after release) defaults to carry_z, as in d38a2c2 where the inlet side reached (insert 0.0033 m);
+      carry_z and retreat_z can be given to test other heights without code changes.
+    reach_offset is the base-to-target standoff at the shelf, inlet_offset at the inlets (default: reach_offset).
     With shelf_front_y, the TCP enters and leaves the shelf straight along y through a point pull_margin in front, so
     the rail never moves while the canister is inside the rack (9/17: a canister kept at shelf depth hit the
     dispenser body while the rail moved)."""
@@ -159,8 +163,10 @@ def plan_rail_refill(canister_xyz, canister_height, inlet_center, inlet_size, in
     inlet_top = inlet_center[2] + inlet_size[2] / 2.0
     inlet_floor = inlet_center[2] - inlet_size[2] / 2.0 + inlet_wall
     shelf_z = top + clearance
-    carry_z = max(inlet_top + clearance + below_tcp, shelf_z)
-    free_z = inlet_top + clearance
+    if carry_z is None:
+        carry_z = max(inlet_top + clearance + below_tcp, shelf_z)
+    if retreat_z is None:
+        retreat_z = carry_z
     grasp = (cx, cy, top - grip_depth)
     above_canister = (cx, cy, shelf_z)
     above_inlet = (inlet_center[0], inlet_center[1], carry_z)
@@ -169,8 +175,9 @@ def plan_rail_refill(canister_xyz, canister_height, inlet_center, inlet_size, in
     x_in = (x_limits[0] + limit_margin, x_limits[1] - limit_margin)
     y_in = (y_limits[0] + limit_margin, y_limits[1] - limit_margin)
     shelf_rail = rail_target((cx, cy), reach_offset, x_in, y_in, rail_origin[:2])
-    inlet_rail = rail_target(inlet_center[:2], reach_offset, x_in, y_in, rail_origin[:2])
-    back_off = (inlet_center[0], inlet_center[1] - retreat_back, free_z)
+    inlet_rail = rail_target(inlet_center[:2], reach_offset if inlet_offset is None else inlet_offset, x_in, y_in,
+                             rail_origin[:2])
+    back_off = (inlet_center[0], inlet_center[1] - retreat_back, retreat_z)
     front_y = None if shelf_front_y is None else shelf_front_y - pull_margin
     steps = [("rail_to_shelf", "rail", shelf_rail, "open")]
     if front_y is not None:
@@ -284,14 +291,18 @@ def default_layout():
         # Reach (M0609 about 0.9 m, TCP 0.197 below link_6 from the class example): base on a 0.6 m pedestal, rail
         # origin 0.2 m toward the shelf, top row surface at 0.8 m. Not verified in Isaac.
         # 9/17 d38a2c2: with the origin at y 0.2 and ±0.3 the base stopped 0.43 m short of the shelf cell centre and
-        # the arm could not reach above it. Origin y 0.30 and ±0.33 let the base park 0.3 m from the cell.
-        "rail_origin": (0.0, 0.30, 0.0), "rail_x_stroke": 2.4, "rail_y_stroke": 0.66, "rail_base_height": 0.05,
+        # the arm could not reach above it. Origin y 0.30 and upper 0.33 let the base park 0.3 m from the cell.
+        # 9/17 7ae2879: with lower -0.33 the carriage was pushed to y -0.25 and stuck there, so lower is -0.10 (the
+        # inlet park point is -0.05).
+        "rail_origin": (0.0, 0.30, 0.0), "rail_x_stroke": 2.4, "rail_y_limits": (-0.10, 0.33), "rail_base_height": 0.05,
         "carriage_height": 0.6,
         "shelf_origin": (-1.3, 0.75, 0.0), "shelf_cols": 5, "shelf_rows": 3, "shelf_cell": (0.30, 0.25),
         "shelf_depth": 0.32, "shelf_plinth": 0.30, "canister_size": (0.06, 0.06, 0.12), "pick_cell": (2, 4),
         # The base parks 0.15 m to the side and 0.30 m in front of each target so no TCP point sits right above the
         # base axis (the pull-out point in front of the shelf would otherwise be 0.02 m from it).
-        "reach_offset": (0.15, 0.30), "clearance": 0.06, "grip_depth": 0.05,
+        # Shelf side reached with this on 9/17 7ae2879 (above_canister 0.0001 m). The inlet side did not (above_inlet
+        # 6 cm short), so the inlets keep the d38a2c2 standoff: base 0.40 m straight in front (insert 0.0033 m then).
+        "reach_offset": (0.15, 0.30), "inlet_offset": (0.0, 0.40), "clearance": 0.06, "grip_depth": 0.05,
         "dispenser_origin": (1.0, 1.0, 0.0), "dispenser_size": (0.7, 0.6, 1.6), "inlet_size": (0.10, 0.10, 0.12),
         "inlet_height": 0.85, "inlet_wall": 0.01, "outlet_height": 0.75, "outlet_size": (0.08, 0.20, 0.12),
         "belt_length": 1.6, "belt_width": 0.25, "belt_top": 0.75,

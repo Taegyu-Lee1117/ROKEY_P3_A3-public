@@ -222,11 +222,23 @@ class Ur5Cell:
         self._action = ArticulationAction
         self.log(f"ur5 ready joints={list(UR5_JOINTS)} end_link={links[end]} ik_frame=tool0(lula) lula={kinematics} "
                  f"base_pose={common.format_values(position)}")
+        prim_xyz = tuple(map(float, self.tool.get_world_pose()[0]))
+        fk_xyz = self.tcp()[1][0]
+        self.log(f"ur5 tcp_source fk_tool0={common.format_values(fk_xyz)} end_prim={common.format_values(prim_xyz)} "
+                 f"difference_m={math.dist(fk_xyz, prim_xyz):.4f} (tcp uses fk)")
 
     # ---- motion helpers ----
     def tcp(self):
-        pose = self.tool.get_world_pose()
-        xyz, quat = tuple(map(float, pose[0])), tuple(map(float, pose[1]))
+        """(TCP xyz, (tool0 xyz, tool0 quat)) in world from Lula forward kinematics of the current joints.
+
+        Same frame the IK solves for. 9/17 master02 7ae2879: the start point read from the end prim pose (an
+        instance proxy under the UR5 reference) came out about 2.5 m from the pedestal, so every interpolated target
+        failed IK."""
+        from . import geometry as G
+
+        position, rotation = self.solver.compute_end_effector_pose()
+        xyz = tuple(map(float, position))
+        quat = G.quat_from_matrix([[float(v) for v in row] for row in rotation])
         return L_tcp(xyz, quat, self.cfg["tcp_offset"]), (xyz, quat)
 
     def ik_to(self, tcp_xyz):

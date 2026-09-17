@@ -21,7 +21,7 @@ sim/
 | 0.5 | `m0609_refill_stage.py` | `ros` | 계약 `/m0609/*` 로 `m0609_arm` 이 이 씬을 움직임 | 9/17 master02 마클2: `--attach` 에서 `/m0609/refill` SUCCEEDED(feedback 6단계, 29 s), `joint_states` 22.9 Hz(목표 30, `38b08eb` 에서 주기 수정, 수정 후 미측정) |
 | 0.7 | `pharmacy_stage.py` | `selfdemo` | 약품 선반 랙, 2축 레일 위 M0609 보충 반복, 조제기(투입구·출구), 컨베이어, 벽 | 9/17 master02 마클2, 창 모드(`147c8ee`): 방·레일 재배선·컨베이어·articulation 준비 전부 `ok`, 레일 목표 0.02 m 안, 봉투 끝 정지·`POUCH_AT_END`. 첫 실행은 봉투 prim 삭제로 12.8 s 에 exit 1, 우회 재실행에서 약통을 들었지만 투입구에 못 넣음. 그 뒤 수정(`2961136`, `16a6f09`, `82e440a`)은 **미실행** |
 | 0.7 | `pharmacy_stage.py` | `ros` | JSON 어댑터 토픽 6개 + `/m0609/*` + 레일 토픽(계약 밖) + `--ur5` 면 `/amr_1/*` | 9/17 master02 마클2 확인: `ed91f0b` + 어댑터 `9eaf573`(#108), 도메인 117, `--ros-refill-selfdemo --ros-pick-stand-in-s 3`, `--ur5` 없음. 스텁 sim 없이 epoch 1·2 두 바퀴 `HOLD_RETURN`/`pharmacy_only`, 어댑터 WARN 0, 리셋 ok, 벨트 이송 5.85-5.88 sim s |
-| 0.7 | `pharmacy_stage.py --ur5` | `selfdemo` | 벨트 끝 받침대 UR5 가 봉투를 흡착해 상판 칸 5개에 차례로 놓기 | 9/17 `d38a2c2`: 자산은 받아졌지만 `tool0` prim 이 없어 준비 실패(exit 1). 끝 링크 탐색 수정은 미실행 |
+| 0.7 | `pharmacy_stage.py --ur5` | `selfdemo` | 벨트 끝 받침대 UR5 가 봉투를 흡착해 상판 칸 5개에 차례로 놓기 | 9/17 `d38a2c2`: `tool0` prim 이 없어 준비 실패. 9/17 `7ae2879`(마클2): `end_link=flange`, `build_ur5_cell`·`ur5_camera_and_tf`·`ur5_ready` ok, 손 카메라 2.855 Hz(1280×720), `tf2_echo amr_1/base_link amr_1/hand_camera_optical` 나옴. 집기는 보간 시작점이 틀려 `ik_failed` 62줄 — FK 로 바꾼 수정은 미실행 |
 
 ## 알려진 문제·미확인
 
@@ -660,7 +660,7 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
         |   +---------------------------+   +--------+
   0.65 -+                                    [A][B] 보충 투입구(높이 0.85)
         |
-   0.2 -+   ===========[ 캐리지 + M0609 ]===========   2축 레일 X ±1.2, Y ±0.3(원점 y 0.2), 받침대 윗면 0.6
+   0.2 -+   ===========[ 캐리지 + M0609 ]===========   2축 레일 X ±1.2, Y -0.10..0.33(원점 y 0.30), 받침대 윗면 0.6
         |                                                                  |문| y=-0.6
         +---+-------------------------------+---------+----------------------+-----> x
           -1.3                             0.2       1.0                    2.7
@@ -672,11 +672,14 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 | 조제기 | 키 큰 캐비닛. 레일 쪽 면 선반에 보충 투입구 A(파랑)·B(초록, 위가 열린 칸), 복도 쪽 면에 약 출구 | `--dispenser-origin`(1.0 1.0 0), `--dispenser-size`(0.7 0.6 1.6), `--inlet-size`, `--inlet-height`(0.85) |
 | 컨베이어 | 출구에서 시작해 벽 구멍을 지나 복도 적재 위치까지. Isaac 5.1 `isaacsim.asset.gen.conveyor` 의 `CreateConveyorBelt` 로 만든다(직접 물리 구현 없음) | `--belt-length`(1.6), `--belt-width`(0.25), `--belt-top`(0.75), `--belt-speed`(0.15) |
 | 벽·문 | 조제실/복도 경계. 벨트 구멍과 사람용 문(AMR 은 들어오지 않는다) | `--wall-x`(2.7), `--door-y`(-0.6) |
-| 2축 레일 | 바닥 X 트랙 + X 캐리지 + Y 캐리지(받침대). 직선 관절 `rail_x`·`rail_y` 와 M0609 가 한 articulation | `--rail-origin`(0 0.30 0), `--rail-x-stroke`(2.4), `--rail-y-stroke`(0.66), `--carriage-height`(0.6), `--rail-drive`(1e5 1e4 5e3, 우리 선택값), `--reach-offset`(0.15 0.30) |
+| 2축 레일 | 바닥 X 트랙 + X 캐리지 + Y 캐리지(받침대). 직선 관절 `rail_x`·`rail_y` 와 M0609 가 한 articulation | `--rail-origin`(0 0.30 0) 또는 `--rail-origin-y`, `--rail-x-stroke`(2.4), `--rail-y-limits`(-0.10 0.33), `--carriage-height`(0.6), `--rail-drive`(1e5 1e4 5e4, 우리 선택값), `--shelf-standoff`(= `--reach-offset`, 0.15 0.30), `--inlet-standoff`(0 0.40), `--carry-z`·`--retreat-z`(기본 계산값) |
 | M0609 | `--robot-usd` 를 주면 받침대 위에 올린다. 수업 자산의 `root_joint` 를 월드 고정에서 Y 캐리지 고정으로 바꾸고 articulation root 를 레일로 옮긴다 | `--robot-usd`, `--robot-child`(m0609), `--arm-drive`(1e8 1e4 1e8) |
 
-좌표·크기는 전부 임시다. 9/17 d38a2c2 실행에서 레일 원점 y 0.2·Y ±0.3 으로는 선반 칸 위(z 1.10)에 5 cm 못 닿았다. 그래서 원점 y 0.30·Y ±0.33 으로 레일을 선반 쪽으로 더 보내고, 목표에서 x 0.15·y 0.30 떨어져 세운다(베이스 축 바로 위 목표를 피하려고).
-높이도 나눴다: 선반에서는 약통 윗면 + 여유(0.98 m), 투입구로 옮길 때만 운반 높이(1.10 m)로 올리고(선반 앞에서 `raise`), 놓은 뒤 빈손은 투입구 테두리 + 여유(1.03 m). 기본 칸과 투입구 A·B 의 모든 팔 목표가 어깨-플랜지 거리 0.85 m 안, 베이스 축에서 0.1 m 이상인지 테스트가 본다(거리 검사일 뿐 IK 아님, 어깨 높이 0.135 m 는 어림값). 윗단이라도 레일 X 끝을 넘는 칸(왼쪽 끝)은 축 가까이 서게 된다. **Isaac 에서 도달 여부는 확인하지 않았다.**
+좌표·크기는 전부 임시다. 기본값은 두 실행을 섞은 것이다(작전 세션 제안):
+- 선반 쪽은 `7ae2879` 값: 원점 y 0.30, 선반 약통에서 x 0.15·y 0.30 떨어져 선다, 선반 높이 약통 윗면 + 여유(0.98 m). 9/17 `7ae2879` 에서 `above_canister`·`lift` 0.0001-0.0002 m 로 도달(그 전 `d38a2c2` 는 원점 y 0.2 로 5 cm 미달).
+- 투입구 쪽은 `d38a2c2` 값: 투입구 바로 앞 0.40 m(베이스 월드 위치가 `d38a2c2` 와 같다), 물러날 때도 운반 높이(1.10 m). 9/17 `7ae2879` 의 x 0.15·y 0.30 은 `above_inlet`·`insert` 가 6 cm 미달, `d38a2c2` 는 `insert` 0.0033 m 도달.
+- `rail_y` 하한 -0.10(투입구 주차가 -0.05). 9/17 `7ae2879` 에서 하한 -0.33 일 때 캐리지가 y -0.25 까지 밀려 걸렸고 5000 N 으로 못 돌아왔다. 팔 단계 중 레일이 0.12 m 밀린 것도 있어 최대 힘 기본을 5e4 로 올렸다(우리 선택값, 밀린 원인이 팔 반력인지는 미확인).
+- 운반 높이는 `raise` 에서만 올린다(선반 앞에서). 기본 칸과 투입구 A·B 의 모든 팔 목표가 어깨-플랜지 거리 0.85 m 안, 베이스 축에서 0.1 m 이상인지 테스트가 본다(거리 검사일 뿐 IK 아님, 어깨 높이 0.135 m 는 어림값). 윗단이라도 레일 X 끝을 넘는 칸(왼쪽 끝)은 축 가까이 서게 된다. **Isaac 에서 도달 여부는 확인하지 않았다.**
 
 ### 모드
 
@@ -686,7 +689,7 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
   `--mode ros --ros-refill-selfdemo` 면 ros 모드에서도 이 보충 반복을 스스로 돌린다(그동안 `/m0609/*` 명령은 무시). 어댑터 연결 시험에서 보충을 같은 화면에 보이려는 옵션이다. 리셋이 오면 사이클도 처음으로.
   `--mode ros --ros-pick-stand-in-s N` 이면 `POUCH_AT_END` 뒤 N sim s 에 봉투를 주차로 돌리고 벨트를 비운다(`ros pick_stand_in …`). 스텁 팔은 봉투를 실제로 집지 않으므로 이게 없으면 같은 epoch 의 두 번째 배출이 `belt_occupied` 로 거부된다. 기본은 꺼짐(진짜 UR5 가 집을 때).
   기본은 닫을 때의 상대 자세로 약통을 매 스텝 그리퍼 링크에 텔레포트한다(attach, prim 편집 없음). `--physics-grasp` 면 마찰로만 잡는다.
-  줄: `rail drive joint=… stiffness=…`, `refill cycle=… phase=… kind=rail|tcp|hold target=…`, `refill reached|TIMEOUT … error_m=… extra_s=… rail=… canister=…`, `refill cycle=… canister_in_inlet=… sim_s=… next=…`, `refill respawn …`, `refill respawn_settled …`.
+  줄: `rail drive joint=… stiffness=…`, `refill plan inlet=… shelf_rail=… inlet_rail=… above_canister=… above_inlet=… insert=… retreat=… rail_origin=… shelf_standoff=… inlet_standoff=… rail_y_limits=… rail_drive=…`(바퀴마다), `refill cycle=… phase=… kind=rail|tcp|hold target=… steps=… rail=… rail_target=… tcp=… tcp_target=…`(단계 시작 때 실제값과 목표), `refill reached|TIMEOUT … error_m=… extra_s=… rail=… canister=…`, `refill cycle=… canister_in_inlet=… sim_s=… next=…`, `refill respawn …`, `refill respawn_settled …`.
   봉투는 기동 때 `--pouch-pool`(8) 개를 바닥 주차 줄(`--parking-origin`)에 만들고 스폰·제거·리셋 모두 텔레포트한다(`pouch_pool …`, `spawn … pool_slot=…`, `pouch_parked …`).
 - `--mode ros`: 위 [JSON 인터페이스](#isaac--ros-어댑터-인터페이스-json-v1) 6개 토픽. `--robot-usd` 가 있으면 0.5단계와 같은 `/m0609/joint_states`·`/m0609/arm/joint_command`·`/m0609/gripper/command`·`/m0609/gripper/holding`(이 스테이지에서는 항상 false) 과 레일 토픽 `/m0609/rail/joint_states`(S, `rail_x`·`rail_y`)·`/m0609/rail/joint_command`(R, position) 를 연다.
   **레일 토픽은 제안이고 계약 밖이다.** 계약 반영은 재범 결정으로 올라가 있다(작전 추천: 오케스트레이터는 보지 않고 팔 레인의 `m0609_arm` 이 구동).
@@ -712,13 +715,14 @@ python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrato
 - 로봇: Isaac 5.1 기본 자산 `Isaac/Robots/UniversalRobots/ur5/ur5.usd`(`get_assets_root_path()` 기준, [5.1 로봇 자산 목록](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/assets/usd_assets_robots.html)). 자산 서버에 못 닿으면 `--ur5-usd` 로 로컬 경로. 같은 목록에 `Clearpath/RidgebackUr/ridgeback_ur5.usd` 도 있다(미사용).
 - IK: `isaacsim.robot_motion.motion_generation` 에 들어 있는 UR5 Lula 설정(`load_supported_lula_kinematics_solver_config("UR5")`, 끝단 프레임 `tool0`, cspace `shoulder_pan_joint` 부터 `wrist_3_joint`). Lula 프레임 이름은 USD prim 이름과 별개다.
 - 끝 prim(흡착·카메라 부착): 9/17 master02 에서 5.1 `ur5.usd` 에는 `tool0` prim 이 없고 `flange`·`ft_frame` 이 있었다. 그래서 `tool0` → `flange` → `ft_frame` → `wrist_3_link` 순으로 찾고 `ur5 end_link=…` 를 찍는다. `flange` 면 ur_description 의 `tool0 = flange × rpy(π/2, 0, π/2)`(원점 같음)로 카메라 방향을 맞춘다. `ft_frame`·`wrist_3_link` 의 회전은 모르므로 항등(미확인)으로 둔다.
+- TCP 읽기: 보간 시작점과 오차는 Lula 정기구학(`compute_end_effector_pose`, `tool0`)으로 잡는다. 9/17 `7ae2879` 에서 끝 prim 자세로 잡은 시작점이 (0.30, 0.73, 0.45) 로 읽혀(받침대는 x 3.25) 모든 보간 목표가 `ik_failed` 였다. 끝 prim 이 instance proxy 라 자세가 틀리게 읽힌 것으로 본다(판단). 준비 때 `ur5 tcp_source fk_tool0=… end_prim=… difference_m=…` 로 둘을 같이 찍는다. 속도는 `--ur5-tcp-speed`(0.003 m/update, 보충 팔의 `--tcp-speed` 와 별개).
 - 도구: 흡착. 계약 2.1 `/amr_1/gripper/command` 가 "true = 닫기(흡착)" 이다. 켤 때 봉투 중심이 TCP 에서 `--suck-distance`(0.04 m) 안이면 봉투가 `tool0` 을 매 스텝 텔레포트로 따라간다(prim 편집 없음).
 - 배치(임시, 도달 계산만): 받침대 윗면 (3.25, 0.55, 0.45), 상판 칸 5개 중심 (3.30, 0.05, 0.45) 에서 x 로 0.16 간격, 칸 0.14×0.11×0.04. 벨트 끝 봉투까지 수평 약 0.59 m, 칸까지 약 0.5-0.62 m.
 - selfdemo: 봉투가 끝에 서면 위 → 표면 접촉 → 흡착 → 들기 → 칸 위 → 내리기 → 떼기 → 물러나기 → 대기 자세, 칸 1 부터 차례로. 5칸이 차면 봉투를 주차 줄로 되돌리고 칸 1 부터 다시. 줄: `ur5 pick …`, `ur5 phase=…`, `ur5 reached|TIMEOUT …`, `ur5 suction on|miss|off …`, `pouch picked_by=ur5 …`, `ur5 placed deck_slot=… in_slot=…`, `ur5 deck full …`.
-- ros: `/amr_1/joint_states`(S 30 Hz), `/amr_1/arm/joint_command`(R), `/amr_1/gripper/command`(R, true = 흡착), `/amr_1/gripper/holding`(H 10 Hz). **계약과 다른 점: `joint_states` 는 UR5 6개만 싣는다**(계약은 dummy 베이스 3개 + UR5 6개, 이 스테이지에는 베이스가 없다). 계약 관절 이름이 USD 이름과 같은지는 미확인이다.
+- ros(**`--mode ros` 에서만**, selfdemo 에서는 `/amr_1/*` 를 내지 않는다): `/amr_1/joint_states`(S 30 Hz), `/amr_1/arm/joint_command`(R), `/amr_1/gripper/command`(R, true = 흡착), `/amr_1/gripper/holding`(H 10 Hz). **계약과 다른 점: `joint_states` 는 UR5 6개만 싣는다**(계약은 dummy 베이스 3개 + UR5 6개, 이 스테이지에는 베이스가 없다). 계약 관절 이름이 USD 이름과 같은지는 미확인이다.
 - 봉투 풀 기본은 8 개(칸 5 + 벨트 위 1 + 여유).
-- **손 카메라·TF**(`--no-hand-camera` 로 끔): `tool0` 아래 USD 카메라(`--camera-offset` 0.06 0 0, `--camera-focal-mm` 18, `--camera-resolution` 1280×720)와 OmniGraph 한 개. 노드는 5.1.0 기본 노드 그대로: `IsaacCreateRenderProduct` → `ROS2CameraHelper`(rgb)·`ROS2CameraInfoHelper`, `ROS2PublishTransformTree` 둘.
-  - 토픽 `/amr_1/hand_camera/image_raw`·`camera_info`, 프레임 `amr_1/hand_camera_optical`(REP 103, 카메라 prim 아래 x 축 180° 회전한 자식), QoS best effort depth 2, `frameSkipCount` 로 렌더 60 Hz 에서 10 Hz(계약 "10 Hz 이하"). 해상도는 QR 판독 거리 실측 전이라 임시값이다.
+- **손 카메라·TF**(`--no-hand-camera` 로 끔): `tool0` 아래 USD 카메라(`--camera-offset` 0.06 0 0, `--camera-focal-mm` 18, `--camera-resolution` 640×480)와 OmniGraph 한 개. 노드는 5.1.0 기본 노드 그대로: `IsaacCreateRenderProduct` → `ROS2CameraHelper`(rgb)·`ROS2CameraInfoHelper`, `ROS2PublishTransformTree` 둘.
+  - 토픽 `/amr_1/hand_camera/image_raw`·`camera_info`, 프레임 `amr_1/hand_camera_optical`(REP 103, 카메라 prim 아래 x 축 180° 회전한 자식), QoS best effort depth 2, `frameSkipCount` 로 렌더 60 Hz 에서 10 Hz(계약 "10 Hz 이하"). 해상도는 QR 판독 거리 실측 전이라 임시값이다. 9/17 `7ae2879` 창 모드에서 1280×720 은 2.855 Hz 였다(기본을 640×480 으로 내림, 미실행).
   - `/tf`: 부모 `amr_1/base_link`, 자식 UR5 링크 6개·찾은 끝 prim(`amr_1/flange` 등)·`amr_1/hand_camera_optical`. `/tf_static`: `amr_1/deck_slot_1` 부터 `amr_1/deck_slot_5`. 프레임 이름은 prim 의 `isaac:nameOverride` 속성으로 붙인다(5.1.0 `PoseTree.h`). `map`·`odom` 은 내지 않는다(계약 3절).
   - 계약과 다른 점: TF 끝 프레임은 찾은 USD prim 이름이다(5.1 `ur5.usd` 면 `amr_1/flange`). 계약 3절의 로봇 링크 이름과 맞추는 일은 이 받침대 단계에서 하지 않는다 — 세준 씬의 UR5 가 기준이 된다(작전 세션 결정).
   - 계약과 다른 점: 계약은 `amr_1/base_link` 의 부모 `amr_1/odom` 을 base_driver 가 낸다. 이 스테이지에는 AMR 이 없어 `amr_1/base_link` 가 트리 뿌리로 남는다. 받침대 UR5 의 `base_link` 가 곧 `amr_1/base_link` 다.
@@ -741,6 +745,13 @@ python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrato
 # 2b. 벨트 끝 UR5 가 봉투를 상판 칸에 놓기(보충 반복과 함께)
 "${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --loop 0 --refill-loop 0 --ur5 \
   "${P3_ASSETS[@]}" 2>&1 | tee -i /tmp/p3-pharmacy-ur5.log
+
+# 2c. 보충 기하 조합(코드 수정 없이 값만 바꿔 여러 번). 비교는 refill plan 줄과 단계 시작 줄의 rail/tcp 실제값
+#   A 기본(혼합)            : 추가 인자 없음
+#   B 투입구 더 뒤·더 높이   : --inlet-standoff 0 0.45 --carry-z 1.15 --rail-y-limits -0.15 0.33
+#   C 7ae2879 투입구 값 재현 : --inlet-standoff 0.15 0.30 --retreat-z 1.03   (레일 힘 5e4 에서 여전히 미달인지)
+"${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --loop 0 --refill-loop 3 \
+  "${P3_ASSETS[@]}" <조합 인자> 2>&1 | tee -i /tmp/p3-pharmacy-rail-<A|B|C>.log
 
 # 3. ros 모드(어댑터 없이 JSON 직접 확인)
 "${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode ros \

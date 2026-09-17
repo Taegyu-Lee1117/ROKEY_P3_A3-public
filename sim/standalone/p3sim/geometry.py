@@ -35,6 +35,23 @@ def quat_rotate(q, v):
     return rotated[1:]
 
 
+def quat_from_matrix(m):
+    """(w, x, y, z) unit quaternion from a 3x3 rotation matrix given as rows."""
+    trace = m[0][0] + m[1][1] + m[2][2]
+    if trace > 0.0:
+        s = 0.5 / math.sqrt(trace + 1.0)
+        return (0.25 / s, (m[2][1] - m[1][2]) * s, (m[0][2] - m[2][0]) * s, (m[1][0] - m[0][1]) * s)
+    i = max(range(3), key=lambda k: m[k][k])
+    j, k = (i + 1) % 3, (i + 2) % 3
+    s = math.sqrt(m[i][i] - m[j][j] - m[k][k] + 1.0) * 2.0
+    q = [0.0, 0.0, 0.0, 0.0]
+    q[i + 1] = 0.25 * s
+    q[0] = (m[k][j] - m[j][k]) / s
+    q[j + 1] = (m[j][i] + m[i][j]) / s
+    q[k + 1] = (m[k][i] + m[i][k]) / s
+    return tuple(q)
+
+
 def yaw_quat(yaw):
     return (math.cos(yaw / 2.0), 0.0, 0.0, math.sin(yaw / 2.0))
 

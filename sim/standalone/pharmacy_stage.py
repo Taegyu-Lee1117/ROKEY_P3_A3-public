@@ -80,7 +80,8 @@ def build_parser():
     parser.add_argument("--inlet-size", type=common.positive_xyz, default=ROOM["inlet_size"])
     parser.add_argument("--inlet-height", type=common.positive_float, default=ROOM["inlet_height"])
     parser.add_argument("--rail-x-stroke", type=common.positive_float, default=ROOM["rail_x_stroke"])
-    parser.add_argument("--rail-y-stroke", type=common.positive_float, default=ROOM["rail_y_stroke"])
+    parser.add_argument("--rail-y-limits", type=float, nargs=2, default=list(ROOM["rail_y_limits"]),
+                        metavar=("LOWER", "UPPER"), help="rail_y joint limits, m (joint zero = rail origin)")
     parser.add_argument("--wall-x", type=float, default=ROOM["wall_x"], help="pharmacy/corridor wall, m")
     parser.add_argument("--door-y", type=float, default=ROOM["door_y"])
     parser.add_argument("--belt-length", type=common.positive_float, default=DEFAULT_BELT_LENGTH)
@@ -117,16 +118,26 @@ def build_parser():
     parser.add_argument("--gripper-close", type=float, default=refill.DEFAULT_GRIPPER_CLOSE)
     parser.add_argument("--arm-drive", type=float, nargs=3, default=list(refill.DEFAULT_DRIVE),
                         metavar=("STIFFNESS", "DAMPING", "MAX_FORCE"))
-    parser.add_argument("--rail-drive", type=float, nargs=3, default=[1e5, 1e4, 5e3],
+    parser.add_argument("--rail-drive", type=float, nargs=3, default=[1e5, 1e4, 5e4],
                         metavar=("STIFFNESS", "DAMPING", "MAX_FORCE"),
-                        help="rail prismatic drives; our choice, not measured")
+                        help="rail prismatic drives; our choice, not measured (9/17 7ae2879: with max force 5000 the "
+                             "carriage moved 0.12 m during arm phases)")
     parser.add_argument("--carriage-height", type=common.positive_float, default=ROOM["carriage_height"],
                         help="robot base height on the carriage pedestal, m")
     parser.add_argument("--rail-origin", type=common.xyz, default=ROOM["rail_origin"],
                         help="rail centre on the floor = rail joint zero, m")
+    parser.add_argument("--rail-origin-y", type=float, help="overrides only the y of --rail-origin, m")
     parser.add_argument("--rail-speed", type=common.positive_float, default=0.2, help="selfdemo rail speed, m/s")
-    parser.add_argument("--reach-offset", type=float, nargs=2, default=list(ROOM["reach_offset"]),
-                        metavar=("DX", "DY"), help="selfdemo: target minus robot base (x, y) when the rail parks")
+    parser.add_argument("--reach-offset", "--shelf-standoff", dest="reach_offset", type=float, nargs=2,
+                        default=list(ROOM["reach_offset"]), metavar=("DX", "DY"),
+                        help="selfdemo: shelf canister minus robot base (x, y) when the rail parks at the shelf")
+    parser.add_argument("--inlet-standoff", type=float, nargs=2, default=list(ROOM["inlet_offset"]),
+                        metavar=("DX", "DY"), help="selfdemo: inlet centre minus robot base (x, y) at the inlet")
+    parser.add_argument("--carry-z", type=common.positive_float,
+                        help="selfdemo: TCP z while carrying (raise, above_inlet); default inlet rim + clearance + "
+                             "canister below the TCP")
+    parser.add_argument("--retreat-z", type=common.positive_float,
+                        help="selfdemo: TCP z after release (retreat); default = carry z")
     parser.add_argument("--urdf", help="selfdemo refill: M0609 URDF for Lula IK (class asset doosan-robot2/urdf)")
     parser.add_argument("--robot-description", help="selfdemo refill: Lula description yaml (class asset rmpflow/)")
     parser.add_argument("--grip-link", default=refill.DEFAULT_GRIP_LINK)
@@ -162,12 +173,15 @@ def build_parser():
     parser.add_argument("--deck-center", type=common.xyz, default=ROOM["deck_center"])
     parser.add_argument("--deck-count", type=int, default=ROOM["deck_count"])
     parser.add_argument("--ur5-ready", type=common.xyz, default=ROOM["ur5_ready"], help="TCP rest point, m")
+    parser.add_argument("--ur5-tcp-speed", type=common.positive_float, default=0.003,
+                        help="UR5 TCP m per update (the rail arm uses --tcp-speed)")
     parser.add_argument("--ur5-tcp-offset", type=common.xyz, default=(0.0, 0.0, 0.0),
                         help="suction face in the tool0 frame, m")
     parser.add_argument("--no-hand-camera", action="store_true",
                         help="--ur5 without the hand camera and TF graph (contract 2.1 hand camera, 3 frames)")
-    parser.add_argument("--camera-resolution", type=int, nargs=2, default=[1280, 720], metavar=("W", "H"),
-                        help="hand camera pixels; the contract leaves it to the QR read distance (not measured)")
+    parser.add_argument("--camera-resolution", type=int, nargs=2, default=[640, 480], metavar=("W", "H"),
+                        help="hand camera pixels; the contract leaves it to the QR read distance (not measured). "
+                             "9/17 7ae2879: 1280x720 in window mode published 2.9 Hz")
     parser.add_argument("--camera-max-hz", type=common.positive_float, default=10.0, help="contract: 10 Hz or less")
     parser.add_argument("--camera-offset", type=common.xyz, default=(0.06, 0.0, 0.0),
                         help="camera origin in the tool0 frame, m (beside the suction face)")
@@ -189,7 +203,12 @@ def build_parser():
 
 
 def parse_args(argv=None):
-    args, _unknown = build_parser().parse_known_args(argv)
+    parser = build_parser()
+    args, _unknown = parser.parse_known_args(argv)
+    if args.rail_y_limits[0] >= args.rail_y_limits[1]:
+        parser.error(f"--rail-y-limits: lower must be below upper, got {args.rail_y_limits}")
+    if args.rail_origin_y is not None:
+        args.rail_origin = (args.rail_origin[0], args.rail_origin_y, args.rail_origin[2])
     return args
 
 
@@ -206,7 +225,7 @@ def room(args):
                               (belt_start[1] - half, belt_start[1] + half),
                               (args.belt_top - args.belt_thickness - 0.05, args.belt_top + 0.20),
                               args.door_y, ROOM["door_width"])
-    rails = roomlib.rail_boxes(args.rail_origin, args.rail_x_stroke, args.rail_y_stroke, ROOM["rail_base_height"],
+    rails = roomlib.rail_boxes(args.rail_origin, args.rail_x_stroke, args.rail_y_limits, ROOM["rail_base_height"],
                                ROOM["carriage_height"])
     end_x = belt_start[0] + args.belt_length
     loading = [roomlib.Box("LoadingSpot", (end_x + 0.35, belt_start[1], 0.005), (0.6, 0.8, 0.01),
@@ -338,7 +357,7 @@ def run(args):
             with common.step(log, "build_rail_and_mount_robot"):
                 arm_root, robot_prim, rail_names = scene.build_xy_rail_with_robot(
                     stage, f"{STAGE_ROOT}/Arm", str(Path(args.robot_usd).expanduser()), args.rail_origin,
-                    args.rail_x_stroke, args.rail_y_stroke, ROOM["rail_base_height"], args.carriage_height,
+                    args.rail_x_stroke, args.rail_y_limits, ROOM["rail_base_height"], args.carriage_height,
                     args.rail_drive, args.robot_child, log)
             for _ in range(15):
                 simulation_app.update()
@@ -434,8 +453,7 @@ def run(args):
             arm["rail_idx"] = np.array([robot.get_dof_index(n) for n in arm["rail"]])
             arm["arm_idx"] = np.array([robot.get_dof_index(n) for n in args.arm_joints])
             arm["grip_idx"] = np.array([robot.get_dof_index(args.gripper_joint)])
-            arm["rail_limits"] = ((-args.rail_x_stroke / 2, args.rail_x_stroke / 2),
-                                  (-args.rail_y_stroke / 2, args.rail_y_stroke / 2))
+            arm["rail_limits"] = ((-args.rail_x_stroke / 2, args.rail_x_stroke / 2), tuple(args.rail_y_limits))
 
             def command(indices, values):
                 robot.apply_action(ArticulationAction(joint_positions=np.array(values, dtype=float),
@@ -702,10 +720,21 @@ def run(args):
             return demo
 
         def refill_plan(letter):
-            return roomlib.plan_rail_refill(
+            plan = roomlib.plan_rail_refill(
                 arm["demo"]["canister_home"], args.room_canister_size[2], layout["inlets"][letter], args.inlet_size,
                 ROOM["inlet_wall"], args.rail_origin, args.reach_offset, arm["rail_limits"][0], arm["rail_limits"][1],
-                args.clearance, args.grip_depth, shelf_front_y=args.shelf_origin[1], pull_margin=args.pull_margin)
+                args.clearance, args.grip_depth, shelf_front_y=args.shelf_origin[1], pull_margin=args.pull_margin,
+                inlet_offset=args.inlet_standoff, carry_z=args.carry_z, retreat_z=args.retreat_z)
+            steps = {phase: target for phase, _kind, target, _gripper in plan}
+            log(f"refill plan inlet={letter} shelf_rail={common.format_values(steps['rail_to_shelf'])} "
+                f"inlet_rail={common.format_values(steps['rail_to_inlet'])} "
+                f"above_canister={common.format_values(steps['above_canister'])} "
+                f"above_inlet={common.format_values(steps['above_inlet'])} "
+                f"insert={common.format_values(steps['insert'])} retreat={common.format_values(steps['retreat'])} "
+                f"rail_origin={common.format_values(args.rail_origin)} shelf_standoff={args.reach_offset} "
+                f"inlet_standoff={args.inlet_standoff} rail_y_limits={common.format_values(args.rail_y_limits)} "
+                f"rail_drive={args.rail_drive}")
+            return plan
 
         def demo_poses():
             demo = arm["demo"]
@@ -817,18 +846,25 @@ def run(args):
             if seq.mode == "start_phase":
                 seq.mode = "run"
                 demo["step"] = 0
+                link_pose, _can = demo_poses()
+                rail_start = tuple(map(float, robot.get_joint_positions()[arm["rail_idx"]]))
+                tcp_start = refill.tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
+                rail_goal = goal if kind == "rail" else demo["rail_hold"]
                 if kind == "rail":
-                    demo["start"] = tuple(map(float, robot.get_joint_positions()[arm["rail_idx"]]))
+                    demo["start"] = rail_start
                     distance = max(abs(goal[0] - demo["start"][0]), abs(goal[1] - demo["start"][1]))
                     demo["steps"] = max(1, int(distance / (args.rail_speed * world.get_rendering_dt())))
                 elif kind == "tcp":
-                    link_pose, _can = demo_poses()
-                    demo["start"] = refill.tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
+                    demo["start"] = tcp_start
                     demo["steps"] = refill.interpolation_steps(demo["start"], goal, args.tcp_speed)
                 else:
                     demo["steps"] = demo["settle_updates"]
                 log(f"refill cycle={seq.cycle} inlet={demo['cycle_letter']} phase={phase} kind={kind} "
-                    f"target={common.format_values(goal)} steps={demo['steps']}")
+                    f"target={common.format_values(goal)} steps={demo['steps']} "
+                    f"rail={common.format_values(rail_start)} "
+                    f"rail_target={'-' if rail_goal is None else common.format_values(rail_goal)} "
+                    f"tcp={common.format_values(tcp_start)} "
+                    f"tcp_target={common.format_values(goal) if kind != 'rail' else '-'}")
                 demo_gripper(gripper == "close")
             if kind != "rail" and demo["rail_hold"] is not None:
                 arm["command"](arm["rail_idx"], list(demo["rail_hold"]))  # keep the carriage parked during arm motion
@@ -937,10 +973,11 @@ def run(args):
                 seq.mode = "run"
                 u["step"] = 0
                 u["start"] = cell.tcp()[0]
-                u["steps"] = (refill.interpolation_steps(u["start"], goal, args.tcp_speed) if kind == "tcp"
+                u["steps"] = (refill.interpolation_steps(u["start"], goal, args.ur5_tcp_speed) if kind == "tcp"
                               else max(1, int(round(args.grasp_settle_s / world.get_rendering_dt()))))
                 log(f"ur5 phase={phase} kind={kind} target={common.format_values(goal)} suction={suction} "
-                    f"steps={u['steps']}")
+                    f"steps={u['steps']} tcp={common.format_values(u['start'])} "
+                    f"base={common.format_values(args.ur5_base)}")
                 cell.suck(suction == "on", u["pouch"])
             if u["step"] >= u["steps"]:
                 error = math.dist(cell.tcp()[0], goal)

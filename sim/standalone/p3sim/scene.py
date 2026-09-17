@@ -107,7 +107,7 @@ def _prismatic(stage, path, body0, body1, axis, lower, upper, drive):
     return joint
 
 
-def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_stroke, base_height, carriage_height,
+def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_limits, base_height, carriage_height,
                              drive, robot_child="m0609", log=print):
     """2-axis rail carrying the robot, as one articulation rooted at arm_root.
 
@@ -127,7 +127,8 @@ def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_str
     base = _link(stage, f"{rail}/Base", link_origin, 50.0,
                  [("Track", (0.0, 0.0, 0.0), (x_stroke + 0.4, 0.10, base_height), grey, True)])
     carriage_x = _link(stage, f"{rail}/CarriageX", link_origin, 10.0,
-                       [("Bridge", (0.0, 0.0, base_height), (0.25, y_stroke + 0.4, 0.04), light, False)])
+                       [("Bridge", (0.0, (y_limits[0] + y_limits[1]) / 2.0, base_height),
+                         (0.25, y_limits[1] - y_limits[0] + 0.4, 0.04), light, False)])
     pedestal_h = carriage_height - base_height
     carriage_y = _link(stage, f"{rail}/CarriageY", link_origin, 10.0,
                        [("Pedestal", (0.0, 0.0, base_height / 2.0 + pedestal_h / 2.0), (0.22, 0.22, pedestal_h),
@@ -137,8 +138,8 @@ def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_str
     UsdPhysics.ArticulationRootAPI.Apply(root.GetPrim())
     _prismatic(stage, f"{rail}/rail_x", str(base.GetPath()), str(carriage_x.GetPath()), "X", -x_stroke / 2.0,
                x_stroke / 2.0, drive)
-    _prismatic(stage, f"{rail}/rail_y", str(carriage_x.GetPath()), str(carriage_y.GetPath()), "Y", -y_stroke / 2.0,
-               y_stroke / 2.0, drive)
+    _prismatic(stage, f"{rail}/rail_y", str(carriage_x.GetPath()), str(carriage_y.GetPath()), "Y", y_limits[0],
+               y_limits[1], drive)
 
     mount = UsdGeom.Xform.Define(stage, f"{arm_root}/Mount")
     mount.AddTranslateOp().Set(Gf.Vec3d(ox, oy, oz + carriage_height))
@@ -174,7 +175,7 @@ def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_str
     log(f"rail rewire robot_root={robot_root.GetPath()} schemas_before={before} "
         f"schemas_after={list(robot_root.GetAppliedSchemas())} body0={targets} articulation_roots={roots}")
     log(f"rail built root={rail}/root_joint joints=rail_x(X {-x_stroke / 2:.2f}..{x_stroke / 2:.2f}) "
-        f"rail_y(Y {-y_stroke / 2:.2f}..{y_stroke / 2:.2f}) drive={tuple(drive)} robot={robot_prim} "
+        f"rail_y(Y {y_limits[0]:.2f}..{y_limits[1]:.2f}) drive={tuple(drive)} robot={robot_prim} "
         f"robot_root_body0={carriage_y.GetPath()} pedestal_top_z={oz + carriage_height:.3f}")
     return arm_root, robot_prim, ("rail_x", "rail_y")
 
