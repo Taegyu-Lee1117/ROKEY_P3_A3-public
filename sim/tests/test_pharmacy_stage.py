@@ -608,6 +608,8 @@ class RailGeometryArgsTest(unittest.TestCase):
         self.assertEqual([0.05, 0.45], args.inlet_standoff)
         self.assertEqual([0.1, 0.35], args.reach_offset)
         self.assertEqual((1.2, 1.1), (args.carry_z, args.retreat_z))
+        self.assertEqual(0.10, STAGE.parse_args([]).retreat_back)
+        self.assertEqual(0.0, STAGE.parse_args(["--retreat-back", "0"]).retreat_back)
         self.assertEqual([-0.05, 0.30], args.rail_y_limits)
         self.assertEqual(5000.0, args.rail_drive[2])
 

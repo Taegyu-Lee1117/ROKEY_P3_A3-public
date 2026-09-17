@@ -138,6 +138,8 @@ def build_parser():
                              "canister below the TCP")
     parser.add_argument("--retreat-z", type=common.positive_float,
                         help="selfdemo: TCP z after release (retreat); default = carry z")
+    parser.add_argument("--retreat-back", type=common.non_negative_float, default=0.10,
+                        help="selfdemo: retreat point is this far from the inlet toward the rail (-y), m")
     parser.add_argument("--urdf", help="selfdemo refill: M0609 URDF for Lula IK (class asset doosan-robot2/urdf)")
     parser.add_argument("--robot-description", help="selfdemo refill: Lula description yaml (class asset rmpflow/)")
     parser.add_argument("--grip-link", default=refill.DEFAULT_GRIP_LINK)
@@ -724,7 +726,8 @@ def run(args):
                 arm["demo"]["canister_home"], args.room_canister_size[2], layout["inlets"][letter], args.inlet_size,
                 ROOM["inlet_wall"], args.rail_origin, args.reach_offset, arm["rail_limits"][0], arm["rail_limits"][1],
                 args.clearance, args.grip_depth, shelf_front_y=args.shelf_origin[1], pull_margin=args.pull_margin,
-                inlet_offset=args.inlet_standoff, carry_z=args.carry_z, retreat_z=args.retreat_z)
+                inlet_offset=args.inlet_standoff, carry_z=args.carry_z, retreat_z=args.retreat_z,
+                retreat_back=args.retreat_back)
             steps = {phase: target for phase, _kind, target, _gripper in plan}
             log(f"refill plan inlet={letter} shelf_rail={common.format_values(steps['rail_to_shelf'])} "
                 f"inlet_rail={common.format_values(steps['rail_to_inlet'])} "

@@ -19,7 +19,7 @@ sim/
 | 0 | `minimal_clock.py` | 창·headless | 빈 월드 + `/clock` 하나 | 9/17 master02 마클2, 창 모드·도메인 117: 714 s, `loop_hz=59.42 rtf=0.990`, `/clock` 발행자 1 RELIABLE 59.999 Hz, exit 0. headless(#94)·Stop/Play 단조성은 미실행 |
 | 0.5 | `m0609_refill_stage.py` | `selfdemo` | 고정 받침 M0609 가 선반 캐니스터를 조제기 슬롯 A·B 에 넣기 반복, `teach` 줄 | 9/17 master02 마클2: `--attach` 넣기 성공(`5d6a10b`), 슬롯 A·B 와 `teach` 값 추출(`38b08eb`). 물리 파지는 미확인 |
 | 0.5 | `m0609_refill_stage.py` | `ros` | 계약 `/m0609/*` 로 `m0609_arm` 이 이 씬을 움직임 | 9/17 master02 마클2: `--attach` 에서 `/m0609/refill` SUCCEEDED(feedback 6단계, 29 s), `joint_states` 22.9 Hz(목표 30, `38b08eb` 에서 주기 수정, 수정 후 미측정) |
-| 0.7 | `pharmacy_stage.py` | `selfdemo` | 약품 선반 랙, 2축 레일 위 M0609 보충 반복, 조제기(투입구·출구), 컨베이어, 벽 | 9/17 master02 마클2, 창 모드(`147c8ee`): 방·레일 재배선·컨베이어·articulation 준비 전부 `ok`, 레일 목표 0.02 m 안, 봉투 끝 정지·`POUCH_AT_END`. 첫 실행은 봉투 prim 삭제로 12.8 s 에 exit 1, 우회 재실행에서 약통을 들었지만 투입구에 못 넣음. 그 뒤 수정(`2961136`, `16a6f09`, `82e440a`)은 **미실행** |
+| 0.7 | `pharmacy_stage.py` | `selfdemo` | 약품 선반 랙, 2축 레일 위 M0609 보충 반복, 조제기(투입구·출구), 컨베이어, 벽 | 9/17 마클2 확인: `f796210`, 보충 3/3(`canister_in_inlet=True` A·B·A), 한 바퀴 62.9-73.2 sim s, TIMEOUT 0-1(headless 3바퀴에서 투입구 B `retreat` 1회 error 0.175, 창 모드 1바퀴 0), timeline PLAY 1회·tensor 경고 0, headless rtf 0.878. `--physics-grasp` 는 미확인 |
 | 0.7 | `pharmacy_stage.py` | `ros` | JSON 어댑터 토픽 6개 + `/m0609/*` + 레일 토픽(계약 밖) + `--ur5` 면 `/amr_1/*` | 9/17 master02 마클2 확인: `ed91f0b` + 어댑터 `9eaf573`(#108), 도메인 117, `--ros-refill-selfdemo --ros-pick-stand-in-s 3`, `--ur5` 없음. 스텁 sim 없이 epoch 1·2 두 바퀴 `HOLD_RETURN`/`pharmacy_only`, 어댑터 WARN 0, 리셋 ok, 벨트 이송 5.85-5.88 sim s |
 | 0.7 | `pharmacy_stage.py --ur5` | `selfdemo` | 벨트 끝 받침대 UR5 가 봉투를 흡착해 상판 칸 5개에 차례로 놓기 | 9/17 `d38a2c2`: `tool0` prim 이 없어 준비 실패. 9/17 `7ae2879`(마클2): `end_link=flange`, `build_ur5_cell`·`ur5_camera_and_tf`·`ur5_ready` ok, 손 카메라 2.855 Hz(1280×720), `tf2_echo amr_1/base_link amr_1/hand_camera_optical` 나옴. 집기는 보간 시작점이 틀려 `ik_failed` 62줄 — FK 로 바꾼 수정은 미실행 |
 
@@ -31,7 +31,7 @@ sim/
 - **운영 규칙: 같은 기계에 다른 사람의 Isaac 이 떠 있으면 띄우지 않는다.** GPU·도메인·스트리밍 포트를 나눠 쓰고, 위 두 문제와의 관련을 가를 수 없어서다. `pgrep -af isaacsim` 으로 먼저 본다(보기만, 끄지 않는다).
 - 0.7단계 기본 배치의 도달 범위, 레일 드라이브 값(우리 선택값), 컨베이어가 봉투를 옮기는지, 레일 재배선이 하나의 articulation 으로 잡히는지는 전부 미확인이다(0.7단계 가정 표).
 - **시뮬 도중 prim 생성·삭제 금지.** 9/17 0.7단계 첫 실행에서 봉투 prim 을 지우자 "prim … was deleted while being used by a shape in a tensor view class" 로 physics tensor view 가 무효화되고 다음 관절 읽기가 실패했다(exit 1). 조제실 스테이지는 봉투를 기동 때 풀(`--pouch-pool`)로 만들어 텔레포트로만 옮기고, 보충 데모의 attach 도 관절 prim 대신 매 스텝 텔레포트로 따라가게 바꿨다(`2961136`, 미실행). 0.5단계 `--attach` 는 실행 중 FixedJoint prim 을 만들고 지우는데 9/17 에 문제가 없었다.
-- **0.7단계 약통이 투입구에 안 들어감.** 9/17 우회 재실행: 레일이 운반 중 목표에 0.35 m 못 미친 채 다음 단계로 넘어갔고, 넣는 동안 `rail_y` 가 밀렸고, 놓자 약통이 바닥으로 떨어졌고, 재스폰 뒤 약통이 누웠다. 도달 기준 전환·레일 목표 유지·선반에서 빼는 단계·재스폰 확인 줄(`82e440a`)은 미실행이다. 약통이 선반 옆판에 걸렸다는 설명은 확인되지 않았다.
+- **0.7단계 보충(해결, 9/17 `f796210`).** 이전 실행들의 투입구 미달·레일 밀림·약통 낙하는 `f796210` 에서 재현되지 않았다(3/3). 남은 것: 투입구 B 의 `retreat` TIMEOUT 1회(error 0.175, A 는 0.0002). 원인 미확인 — 그 바퀴의 단계 시작 줄(`rail=`·`tcp=`)과 `ik_failed` 줄로 본다. `--retreat-back`·`--retreat-z` 로 코드 수정 없이 바꿔 볼 수 있다. 첫 `rail_to_shelf` 가 베이스 월드 y 0.48 에서 서던 것: `arm ready home=` 의 joint_3·joint_5 가 1.59·1.58 rad(팔꿈치 90° 접힘)라 홈 자세 팔이 선반 앞(y 0.75, 축에서 0.27 m)에 닿는 것으로 본다(판단, 충돌 접점은 미확인).
 - **0.7단계 긴 실행 사망(9/17 4c07d8f, sim 453-456 s, exit 1).** 보충 4바퀴째 약통 넣기 실패, 5바퀴째 약통이 넘어진 채 안 들림, 그 뒤 스폰 직후 봉투가 주차 자리로 읽히고 "Physics Simulation View is not created yet" 로 관절 읽기가 실패했다. 5.1.0 에서 그 경고는 타임라인 STOP 이 물리 핸들을 지웠을 때 나오고, STOP 은 물체를 USD 에 작성된 자세(봉투의 주차 자리)로 돌린다 — 그래서 STOP 이 원인으로 보인다(판단). 그 실행에는 타임라인 로그가 없었다. 이제 `timeline_event type=…` 를 찍고, STOP 이면 `physics_view lost by timeline STOP` → 재생 → 핸들 재초기화 → 벨트·봉투·데모 사이클 초기화(`physics_view recovered`), 실패하면 exit 3. 재스폰한 약통이 넘어지거나 1 cm 넘게 어긋나면 3번까지 다시 놓는다(`refill respawn_retry`). 미실행.
 - 헤드리스 경로(#94)와 livestream 접속은 아직 실행하지 않았다.
 
@@ -647,7 +647,7 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 근거는 [시나리오](../docs/planning/scenario.md) 1절(조제실: 보관 선반·조제기·컨베이어, 문 밖 적재 위치)과 원안 그림(`docs/images/scenario-concept-v0.webp`)이다.
 2축 레일은 9/17 재범 결정이고, 시나리오 문서에는 #101 에서 제안으로 반영됐다.
 
-상태: 9/17 master02 에서 `147c8ee` 로 두 번 돌았다([단계 요약](#단계-요약), [알려진 문제](#알려진-문제미확인)). 그 뒤 수정은 미실행이다. dev01 에는 Isaac 이 없다.
+상태: 9/17 master02 에서 `f796210` 보충 3/3 을 확인했다([단계 요약](#단계-요약)). `--ur5` 수정(`f796210`)·손 카메라 hz·pick_notice 는 미실행이다. dev01 에는 Isaac 이 없다.
 
 ### 배치 (기본값, 위에서 본 그림, 단위 m, 원점 = 레일 중심 바닥)
 
@@ -672,7 +672,7 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 | 조제기 | 키 큰 캐비닛. 레일 쪽 면 선반에 보충 투입구 A(파랑)·B(초록, 위가 열린 칸), 복도 쪽 면에 약 출구 | `--dispenser-origin`(1.0 1.0 0), `--dispenser-size`(0.7 0.6 1.6), `--inlet-size`, `--inlet-height`(0.85) |
 | 컨베이어 | 출구에서 시작해 벽 구멍을 지나 복도 적재 위치까지. Isaac 5.1 `isaacsim.asset.gen.conveyor` 의 `CreateConveyorBelt` 로 만든다(직접 물리 구현 없음) | `--belt-length`(1.6), `--belt-width`(0.25), `--belt-top`(0.75), `--belt-speed`(0.15) |
 | 벽·문 | 조제실/복도 경계. 벨트 구멍과 사람용 문(AMR 은 들어오지 않는다) | `--wall-x`(2.7), `--door-y`(-0.6) |
-| 2축 레일 | 바닥 X 트랙 + X 캐리지 + Y 캐리지(받침대). 직선 관절 `rail_x`·`rail_y` 와 M0609 가 한 articulation | `--rail-origin`(0 0.30 0) 또는 `--rail-origin-y`, `--rail-x-stroke`(2.4), `--rail-y-limits`(-0.10 0.33), `--carriage-height`(0.6), `--rail-drive`(1e5 1e4 5e4, 우리 선택값), `--shelf-standoff`(= `--reach-offset`, 0.15 0.43), `--inlet-standoff`(0 0.40), `--carry-z`·`--retreat-z`(기본 계산값) |
+| 2축 레일 | 바닥 X 트랙 + X 캐리지 + Y 캐리지(받침대). 직선 관절 `rail_x`·`rail_y` 와 M0609 가 한 articulation | `--rail-origin`(0 0.30 0) 또는 `--rail-origin-y`, `--retreat-back`(0.10), `--rail-x-stroke`(2.4), `--rail-y-limits`(-0.10 0.33), `--carriage-height`(0.6), `--rail-drive`(1e5 1e4 5e4, 우리 선택값), `--shelf-standoff`(= `--reach-offset`, 0.15 0.43), `--inlet-standoff`(0 0.40), `--carry-z`·`--retreat-z`(기본 계산값) |
 | M0609 | `--robot-usd` 를 주면 받침대 위에 올린다. 수업 자산의 `root_joint` 를 월드 고정에서 Y 캐리지 고정으로 바꾸고 articulation root 를 레일로 옮긴다 | `--robot-usd`, `--robot-child`(m0609), `--arm-drive`(1e8 1e4 1e8) |
 
 좌표·크기는 전부 임시다. 기본값은 두 실행을 섞은 것이다(작전 세션 제안):
