@@ -301,6 +301,67 @@ simulation 레인(세준)의 몫이다. 여기서는 구현하지 않고 후보�
 - 수업 자산 `~/cobot3_ws/isaacpjt/M0609/`: dev01(재범 노트북)에서 작전 세션이 본 경로다. 292 MB, `Collected_m0609_gripper/m0609_gripper.usd` 와 `rmpflow/` 설정이 있다. master02 개발 클론의 미추적 `isaacpjt/M0609/` 는 마클2 관측이고 내용이 같은지는 미확인.
   저장소에 넣지 않는다. 스크립트는 경로를 인자로 받고, 실행 기록에 쓴 파일의 sha256 을 남기는 방식을 권한다.
 
+## Isaac ↔ ROS 어댑터 인터페이스 (JSON, v1)
+
+조제실 스테이지(`pharmacy_stage.py`)가 계약 타입 대신 쓰는 토픽이다. **이 표가 기준 문서다.** 시스템 ROS 쪽 어댑터(`rokey_p3_bringup` 의 `isaac_adapter`, 정비 담당)가 이 토픽을 계약 이름·타입(`/pharmacy/dispense`, `/sim/reset`, `/pharmacy/belt`, `/events`)으로 바꾼다. 어댑터는 `sim/` 을 import 하지 않는다.
+
+왜 JSON 인가(2026-09-17 결정, 작전 세션 채택): Isaac Sim 5.1 은 Python 3.11 전용이고 내부 ROS 라이브러리는 공통 인터페이스만 싣는다([5.1 ROS 설치 안내](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/install_ros.html)).
+`rokey_p3_interfaces` 는 시스템 Jazzy(Python 3.12)로 빌드되므로 Isaac 안에서 import 되지 않는다고 봤다. Python 3.11 커스텀 빌드는 마스터 설치 작업이 필요해 택하지 않았다.
+9/17 master02 에서 Isaac 내부 rclpy 로 `std_msgs`·`sensor_msgs` 는 실제로 돌았다. `std_srvs` 는 확인하지 않아 서비스 대신 요청·응답 토픽 쌍으로 한다.
+
+공통 규칙:
+- 타입은 전부 `std_msgs/String`, `data` 에 JSON 객체 하나. 모든 메시지에 `"v": 1`(스키마 버전). 정의에 없는 필드가 있으면 형식 오류다.
+- `stamp` 는 sim time(`{"sec": int, "nanosec": int}`, `builtin_interfaces/Time` 과 같은 뜻). 어댑터가 `header.stamp` 로 옮긴다.
+- `epoch` 는 uint32. Isaac 은 마지막으로 받은 `reset_request` 의 epoch 를 이후 `belt`·`events` 에 싣는다. 기동 직후 첫 리셋 전에는 0.
+- 형식 오류인 요청은 Isaac 이 응답하지 않고 로그만 남긴다(어댑터의 서비스 시한으로 실패 처리).
+- Isaac 은 `RESET_BEGIN`·`RESET_DONE` 을 내지 않는다(오케스트레이터 소관). `/isaac/events` 에는 `DISPENSED`, `POUCH_AT_END` 만 낸다(`Event.msg` 상수 철자, `robot_id` 는 `dispenser`).
+- `reset_response` 는 타임라인을 멈추지 않고(`/clock` 은 되감기지 않는다) 봉투 삭제·벨트 정지·그리퍼 열기·M0609 홈·캐니스터 복원이 **끝난 뒤에만** `ok: true` 로 낸다. `epoch` 는 요청 값을 그대로 돌려준다.
+
+| 토픽 | 방향 | QoS | 필드 | 대응 계약 |
+| --- | --- | --- | --- | --- |
+| `/isaac/pharmacy/dispense_request` | 어댑터 → Isaac | reliable, volatile, depth 10 | `v`, `request_id`(비어 있으면 안 됨), `order_id` | `/pharmacy/dispense` 요청 |
+| `/isaac/pharmacy/dispense_response` | Isaac → 어댑터 | reliable, volatile, depth 10 | `v`, `request_id`, `order_id`(요청 값 그대로), `accepted`, `message`(수락이면 `""`, 거부면 `belt_occupied`·`unknown_order`·`not_ready` 중 하나) | `/pharmacy/dispense` 응답 |
+| `/isaac/sim/reset_request` | 어댑터 → Isaac | reliable, volatile, depth 10 | `v`, `epoch` | `/sim/reset` 요청 |
+| `/isaac/sim/reset_response` | Isaac → 어댑터 | reliable, volatile, depth 10 | `v`, `epoch`(요청 값 그대로), `ok`, `message`(성공이면 `""`) | `/sim/reset` 응답 |
+| `/isaac/pharmacy/belt` | Isaac → 어댑터 | reliable, volatile, depth 1, 5 Hz(wall) | `v`, `stamp`, `occupied`, `at_end`, `order_id`(비었으면 `""`), `epoch` | `/pharmacy/belt` `BeltState` |
+| `/isaac/events` | Isaac → 어댑터 | reliable, transient local, depth 500 | `v`, `stamp`, `name`, `request_id`, `order_id`, `robot_id`, `epoch`, `detail` | `/events` `Event` |
+
+예시(글자 그대로. 키 순서는 의미 없고 Isaac 은 키를 정렬해 낸다):
+
+```text
+/isaac/pharmacy/dispense_request   정상
+{"order_id":"ord-0001","request_id":"r002-0001","v":1}
+/isaac/pharmacy/dispense_request   형식 오류(request_id 비어 있음, Isaac 이 응답하지 않는다)
+{"order_id":"ord-0001","request_id":"","v":1}
+
+/isaac/pharmacy/dispense_response  수락
+{"accepted":true,"message":"","order_id":"ord-0001","request_id":"r002-0001","v":1}
+/isaac/pharmacy/dispense_response  거부
+{"accepted":false,"message":"belt_occupied","order_id":"ord-0002","request_id":"r002-0002","v":1}
+
+/isaac/sim/reset_request           정상
+{"epoch":3,"v":1}
+
+/isaac/sim/reset_response          성공
+{"epoch":3,"message":"","ok":true,"v":1}
+/isaac/sim/reset_response          실패(--reset-fail 주입)
+{"epoch":3,"message":"injected_failure","ok":false,"v":1}
+
+/isaac/pharmacy/belt               봉투가 끝에 섰다
+{"at_end":true,"epoch":3,"occupied":true,"order_id":"ord-0001","stamp":{"nanosec":450000000,"sec":123},"v":1}
+/isaac/pharmacy/belt               비어 있음
+{"at_end":false,"epoch":3,"occupied":false,"order_id":"","stamp":{"nanosec":0,"sec":130},"v":1}
+
+/isaac/events                      DISPENSED
+{"detail":"","epoch":3,"name":"DISPENSED","order_id":"ord-0001","request_id":"r002-0001","robot_id":"dispenser","stamp":{"nanosec":200000000,"sec":118},"v":1}
+/isaac/events                      POUCH_AT_END
+{"detail":"","epoch":3,"name":"POUCH_AT_END","order_id":"ord-0001","request_id":"r002-0001","robot_id":"dispenser","stamp":{"nanosec":450000000,"sec":123},"v":1}
+```
+
+배출 판정 순서(Isaac): 준비 안 됨(기동 중·리셋 처리 중) → `not_ready`, `order_id` 가 `ord-` 숫자 4자리가 아니거나 `--order-pool` 에 없음 → `unknown_order`, 벨트에 봉투가 있음 → `belt_occupied`, 아니면 수락. 수락하면 봉투를 벨트 시작에 스폰하고 벨트를 돌리고 `DISPENSED` 를 낸다.
+배출·리셋 응답 시한(계약 7절: `Dispense` 2 s, `Reset` 30 s wall)은 어댑터가 잰다.
+이 표를 바꾸면 `"v"` 를 올리고 어댑터와 같은 PR 흐름으로 맞춘다.
+
 ## 0.5단계: M0609 보충 스테이지
 
 `standalone/m0609_refill_stage.py` 는 빈 월드에 M0609 + 그리퍼 USD, 보관 선반(캐니스터 여러 개), 조제기 몸체 위의 슬롯 A·B 를 놓는다.
