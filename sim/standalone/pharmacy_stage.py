@@ -106,14 +106,14 @@ def build_parser():
     parser.add_argument("--belt-yaw", type=float, default=DEFAULT_BELT_YAW, help="rad about world z")
     parser.add_argument("--belt-speed", type=common.positive_float, default=0.15, help="m/s surface speed")
     parser.add_argument("--belt-presurface", action="store_true",
-                        help="apply PhysxSurfaceVelocityAPI (enabled, velocity 0) to the belt before the first play, "
-                             "so PhysX parses it at attach time instead of when the conveyor node first adds it")
+                        help="apply PhysxSurfaceVelocityAPI (enabled, velocity 0) to the belt before the first play. "
+                             "9/17 master02: no effect on the 1.6x speed of the scaled-cube body (5/5)")
     parser.add_argument("--kit-log-file", default="",
                         help="fix Kit's own log file path (--/log/file); printed at start so it can be tailed after "
                              "an unexplained end. Empty keeps Kit's default path")
-    parser.add_argument("--belt-body", choices=("scaled-cube", "xform"), default="scaled-cube",
-                        help="conveyor rigid body: scaled Cube (9/17 runs) or unscaled Xform with a Cube collider "
-                             "child (test for the 0.24 m/s runs)")
+    parser.add_argument("--belt-body", choices=("scaled-cube", "xform"), default="xform",
+                        help="conveyor rigid body: unscaled Xform with a scaled Cube collider child (default) or the "
+                             "scaled Cube itself (reproduces 9/17: window + ros runs moved at 1.6x --belt-speed)")
     parser.add_argument("--end-zone", type=common.positive_float, default=0.15, help="end stop zone length, m")
     parser.add_argument("--settle-speed", type=common.positive_float, default=0.01, help="m/s")
     parser.add_argument("--settle-time-s", type=common.non_negative_float, default=0.3)

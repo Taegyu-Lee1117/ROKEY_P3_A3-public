@@ -755,9 +755,11 @@ class BeltSpeedCheckTest(unittest.TestCase):
         self.assertAlmostEqual(0.15, belt.speed_along((0.0, 0.15, 0.01), math.pi / 2))
 
     def test_belt_body_argument(self):
-        self.assertEqual("scaled-cube", STAGE.parse_args([]).belt_body)
-        self.assertEqual("scaled-cube", STAGE.parse_args(["--preset", "demo-ros"]).belt_body)
-        self.assertEqual("xform", STAGE.parse_args(["--belt-body", "xform"]).belt_body)
+        # 9/17 master02 window + ros: scaled-cube 5/5 ratio 1.6, xform 5/5 ratio 1.0.
+        self.assertEqual("xform", STAGE.parse_args([]).belt_body)
+        for preset in STAGE.PRESETS:
+            self.assertEqual("xform", STAGE.parse_args(["--preset", preset]).belt_body)
+        self.assertEqual("scaled-cube", STAGE.parse_args(["--belt-body", "scaled-cube"]).belt_body)
 
     def test_mismatch_error_and_at_end_detail(self):
         text = belt.speed_mismatch_error(0.24, 0.15, 1.6)

@@ -32,15 +32,15 @@ def build_canisters(root, cell_centers, size, mass, pick_cell):
     return canisters
 
 
-def build_conveyor(stage, path, start_xyz, length, width, thickness, yaw, body="scaled-cube", presurface=False):
+def build_conveyor(stage, path, start_xyz, length, width, thickness, yaw, body="xform", presurface=False):
     """Belt box as a kinematic rigid collider, then Isaac 5.1's CreateConveyorBelt (isaacsim.asset.gen.conveyor), as
     its 5.1.0 test does. Returns the graph 'Velocity' variable attribute (m/s).
 
-    body "scaled-cube" (default, what ran on 9/17): the rigid body is a unit Cube scaled (length, width, thickness).
-    body "xform": the rigid body is an unscaled Xform with the scaled Cube as its collider child. The 5.1.0 conveyor
-    node writes direction * velocity to physxSurfaceVelocity:surfaceVelocity in the body's local frame; with the belt
-    running at 1.6x (= length) in some runs, a scale applied to that local vector is one explanation (not confirmed),
-    and an unscaled body removes it.
+    body "xform" (default): the rigid body is an unscaled Xform with the scaled Cube as its collider child.
+    body "scaled-cube" (the body until 9/17, kept to reproduce): the rigid body is a unit Cube scaled (length, width,
+    thickness). The 5.1.0 conveyor node writes direction * velocity to physxSurfaceVelocity:surfaceVelocity in the
+    body's local frame. 9/17 master02, window mode + ros: scaled-cube moved pouches at 1.6x (= x scale) in 5/5 laps
+    with the attribute at 0.15, xform at 1.0x in 5/5. Headless selfdemo was 1.0x with both bodies (why: not known).
     presurface applies PhysxSurfaceVelocityAPI (enabled, zero velocity) before the first play; otherwise the node
     applies it on its first compute, after the timeline started."""
     import math
