@@ -38,6 +38,8 @@
 - goal 이 거부되면 다음 요청으로 넘어간다. 계약 2.5절대로 거부는 이벤트도 지표도 남기지 않는다.
 - 리셋 뒤에는 새 epoch 의 `RESET_DONE` 을 본 뒤 `reset_settle_s`(기본 3.5 s wall, 계약 6절 5 의 3 s + 여유) 동안 보내지 않는다.
   epoch 만 오르고 `RESET_DONE` 을 아직 못 봤어도 보내지 않는다. barrier 동안 보내면 거부되고 버려져 긴급 요청까지 사라진다.
+- `max_requests` 는 epoch 마다 센다. 결과까지 받은 요청만 세고, 그 요청을 보낸 epoch 가 지금 epoch 일 때만 센다.
+  트립 도중 리셋하면 끊긴 요청의 abort 결과가 epoch 상승 뒤에 오는데, 그것은 새 epoch 의 수에 들어가지 않는다.
 - 파라미터: `order_pool_file`, `max_requests`(0 = 전부), `start_delay_s`, `gap_s`, `reset_settle_s`.
 
 묶음 배송(병실·병동)은 주문 여러 개를 한 요청으로 묶어야 해서 이 파일만으로는 못 만든다. 아직 없다.
@@ -82,6 +84,7 @@
 - **인터락 사전 확인**은 FSM 의 guard 다. 실행하는 쪽(fleet, arm)도 같은 조건을 본다(계약 5절, 이중).
   조건이 unknown 이면 기다린다. 타임아웃은 진입 허가가 아니다.
 - 액션 서버·서비스가 아직 안 보이는 것도 unknown 이다. 거부로 세지 않고 `server_wait_s`(기본 10.0, wall) 까지 기다렸다 보낸다.
+  `/sim/reset` 은 예외로 `reset_timeout_s`(30 s) 전체를 서버 탐색에 쓴다.
   넘으면 그때 거부(서비스는 `no_server`)로 넣는다. 기다리는 동안 epoch 가 바뀌거나 FSM 이 cancel 하면 보내지 않는다.
 - goal·서비스 호출마다 token(epoch, owner `trip`·`refill`, 순번)을 붙인다. 결과·피드백은 그 token 으로 FSM·보충 클라이언트에 들어가고,
   지금 기다리는 token 이 아니면 버린다. 같은 epoch 안에서도 이전 goal 의 늦은 결과가 새 goal·재고·선반을 바꾸지 못한다.
@@ -95,9 +98,11 @@
   이 트립에서 이미 끝난 주문의 봉투가 벨트에 남아 있으면 벨트 막힘으로 보고 남은 미배출 주문을 `ABORT`(`belt_blocked`)로 닫는다.
 - 조제기 이벤트(`DISPENSER_PAUSED`, `DISPENSER_RESUMED`, `REFILL_REQUESTED`)의 `robot_id` 는 `dispenser` 다.
 - 리셋 barrier 는 `ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset` 로 들어간다. 응답은 곧바로 ok 다(barrier 완료가 아니다).
+  새 epoch 는 항상 지금 epoch + 1 이다(계약 4절). 요청의 `epoch` 는 쓰지 않고, 응답 `message` 에 실제 epoch 가 있다.
   1. 끊긴 주문을 이전 epoch·이전 request_id·같은 stamp 로 `ABORT`(`reset_interrupted`)·`ORDER_DONE`. Deliver 결과는 aborted 한 번.
   2. epoch +1, `RESET_BEGIN`(새 epoch). 팔 노드는 여기서 명령을 멈춘다.
   3. drain: 활성 goal(트립·보충) 전부 cancel, 종결을 `cancel_wait_s`(wall) 까지 기다린다. 넘으면 경고를 남기고 진행하며 `RESET_DONE.detail` 이 `drain_timeout`.
+     그래도 종결이 안 온 goal 은 goal 표에서 뺀다(다음 리셋이 또 기다리지 않게). 뒤늦게 수락되면 곧바로 cancel 한다.
   4. `/sim/reset(새 epoch)`. `reset_timeout_s`(wall) 안에 ok 면 재고·선반·요청 사용 표를 파일 값으로 되돌리고 `RESET_DONE` → 3 s wall 뒤 요청 수락.
   - false·예외·시한 초과면 **리셋 실패로 멈춘다.** Deliver 거부, `RESET_DONE` 없음, 자동 재시도 없음, 10 s 마다 에러 로그. 새 `/orchestrator/reset` 이 새 epoch 로 다시 시작한다.
   - barrier 중 리셋 요청은 합류한다(epoch 를 다시 올리지 않는다). barrier 중에는 새 보충 goal 을 내지 않는다. 상한은 wall 이라 sim 이 멈춰도 돈다.
@@ -115,7 +120,7 @@
 | `arriving_distance_m` | `3.0` | 긴급 `ARRIVING` 을 내는 남은 거리 |
 | `trip_limit_s` | `600.0` | 트립 제한 시간(sim). 넘으면 남은 주문 `TIMEOUT` |
 | `pharmacy_only` | `false` | true 면 조제실 구간만 돈다. 아래 절 |
-| `server_wait_s` | `10.0` | 액션 서버·서비스가 안 보일 때 거부로 보기 전에 기다리는 시간(wall). 넘으면 거부 |
+| `server_wait_s` | `10.0` | 액션 서버·서비스가 안 보일 때 거부로 보기 전에 기다리는 시간(wall). 넘으면 거부. `/sim/reset` 은 `reset_timeout_s` |
 | `cancel_wait_s` | `10.0` | cancel 한 goal 의 종결을 기다리는 상한(wall). 대체 goal·보충 재시도·리셋 drain 이 같이 쓴다 |
 | `reset_timeout_s` | `30.0` | `/sim/reset` 응답 상한(wall, 서버 탐색 포함). 넘으면 리셋 실패로 멈춘다 |
 | `refill_retry_delay_s` | `5.0` | 보충 실패 뒤 다시 보내기까지(sim) |

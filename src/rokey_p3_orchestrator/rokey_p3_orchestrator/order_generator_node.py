@@ -7,6 +7,7 @@ request_pacer.py 에 있고 여기는 ROS 배선만 한다.
 
 import os
 import time
+from functools import partial
 
 import rclpy
 import yaml
@@ -53,8 +54,8 @@ class OrderGeneratorNode(Node):
         # epoch 는 orchestrator 만 발급한다(계약 4절). 발행기는 /events 로 따라 읽기만 한다.
         self._pacer = RequestPacer(order_pool.build_requests(self._orders),
                                    settle_s=float(self.get_parameter('reset_settle_s').value))
-        self._sent = 0
-        self._active = False
+        self._sent = 0               # 지금 epoch 에서 결과까지 받은 요청 수(max_requests 와 비교)
+        self._active = None          # 결과를 기다리는 request_id. v1 은 한 번에 하나
         self._drained = False
         self.last_result = None      # 마지막 Deliver 결과. L2 테스트가 읽는다
 
@@ -95,13 +96,14 @@ class OrderGeneratorNode(Node):
             self.get_logger().warning(f'{DELIVER_ACTION} 서버를 기다린다.', throttle_duration_sec=5.0)
             return
 
+        epoch = self._pacer.epoch
         request_id, pending = self._pacer.take(now)
-        self._active = True
+        self._active = request_id
         goal = self._build_goal(request_id, pending)
         self.get_logger().info(
             f'{goal.request.request_id} 보냄. mode={pending.mode} '
             f'destination={pending.destination_id} orders={list(pending.order_ids)}')
-        self._client.send_goal_async(goal).add_done_callback(self._on_goal_response)
+        self._client.send_goal_async(goal).add_done_callback(partial(self._on_goal_response, request_id, epoch))
 
     def _announce_drained(self, message):
         if not self._drained:
@@ -122,23 +124,36 @@ class OrderGeneratorNode(Node):
         entry = self._by_id[order_id]
         return Order(order_id=entry.order_id, patient_id=entry.patient_id, item_id=entry.item_id)
 
-    def _on_goal_response(self, future):
+    def _on_goal_response(self, request_id, epoch, future):
         handle = future.result()
         if not handle.accepted:
             # 계약 2.5절: 거부는 goal 거부로 끝난다. 이벤트도 지표 분모도 없다.
-            self.get_logger().error('Deliver goal 이 거부됐다. 다음 요청으로 넘어간다.')
-            self._active = False
+            self.get_logger().error(f'{request_id} Deliver goal 이 거부됐다. 다음 요청으로 넘어간다.')
+            self._release(request_id)
             return
-        handle.get_result_async().add_done_callback(self._on_result)
+        handle.get_result_async().add_done_callback(partial(self._on_result, request_id, epoch))
 
-    def _on_result(self, future):
+    def _on_result(self, request_id, epoch, future):
+        """보낸 수는 그 요청을 보낸 epoch 가 지금 epoch 일 때만 센다.
+
+        트립 도중 리셋하면 끊긴 요청의 abort 결과가 epoch 상승(보낸 수 0) 뒤에 올 수 있다. 그것을 세면
+        새 epoch 가 요청 한 건도 안 보내고 max_requests 에 닿는다(마클 실측, main fd13a46).
+        """
         result = future.result().result
         self.last_result = result
         states = ', '.join(f'{order.order_id}={run_log.state_name(order.state)}'
                            for order in result.orders)
-        self.get_logger().info(f'Deliver 결과 success={result.success} [{states}]')
-        self._sent += 1
-        self._active = False
+        self.get_logger().info(f'{request_id} Deliver 결과 success={result.success} [{states}]')
+        if epoch == self._pacer.epoch:
+            self._sent += 1
+        else:
+            self.get_logger().info(
+                f'{request_id} 는 epoch {epoch} 의 요청이다. epoch {self._pacer.epoch} 의 보낸 수에 세지 않는다.')
+        self._release(request_id)
+
+    def _release(self, request_id):
+        if self._active == request_id:
+            self._active = None
 
 
 def main(args=None):

@@ -5,10 +5,11 @@
 보충(Refill) 판단은 refill_planner.py 에 있다. 보충은 트립 FSM 밖에서 트립과 병렬로 돈다.
 
 - 인터락 사전 확인은 FSM 의 guard 다. 실행하는 쪽(fleet, arm)도 같은 조건을 본다(계약 5절, 이중).
-- epoch 는 이 노드만 발급한다(계약 4절). 이전 epoch 의 액션 결과는 버린다.
+- epoch 는 이 노드만 발급한다(계약 4절). 리셋마다 +1 이고 /orchestrator/reset 요청의 epoch 는 쓰지 않는다.
+  이전 epoch 의 액션 결과는 버린다.
 - SUCCESS 는 내지 않는다. 주장은 DELIVERED 까지이고 판정은 event_logger 가 한다(계약 8절).
 - 액션 서버·서비스가 아직 안 보이면 거부가 아니라 unknown 이다(계약 5절). server_wait_s(wall) 까지
-  기다렸다 보내고, 넘으면 그때 거부로 넣는다.
+  기다렸다 보내고, 넘으면 그때 거부로 넣는다. /sim/reset 호출은 reset_timeout_s 전체를 서버 탐색에 쓴다.
 - goal·호출은 token(epoch, owner, seq) 으로 추적한다. 결과는 그 token 으로 FSM·보충 클라이언트에 넣고,
   goal 표에서도 그 token 항목만 지운다. 수락 전에 cancel 을 받으면 기억했다가 수락되자마자 cancel 하고
   결과(종결)까지 본다. 결과는 액션 wrapper status(CANCELED·ABORTED)를 payload 보다 먼저 본다.
@@ -93,14 +94,15 @@ class ServerWait:
 
     def __init__(self, limit_s):
         self.limit_s = float(limit_s)
-        self._held = {}          # token → (명령, 잡은 시각)
+        self._held = {}          # token → (명령, 잡은 시각, 기다리는 시간)
 
     def tokens(self):
         """기다리는 token."""
         return tuple(self._held)
 
-    def hold(self, token, command, now):
-        self._held[token] = (command, now)
+    def hold(self, token, command, now, limit_s=None):
+        """limit_s 를 주면 이 명령만 그 시간까지 기다린다(없으면 limit_s)."""
+        self._held[token] = (command, now, self.limit_s if limit_s is None else float(limit_s))
 
     def drop(self, token):
         """그 token 만 버린다. 있었으면 True."""
@@ -109,12 +111,12 @@ class ServerWait:
     def due(self, epoch, now, ready):
         """(보낼 것, 거부할 것, 버릴 것). ready(명령) 가 True 면 보낸다. epoch 가 바뀐 token 은 버린다."""
         send, expired, stale = [], [], []
-        for token, (command, since) in list(self._held.items()):
+        for token, (command, since, limit_s) in list(self._held.items()):
             if token.epoch != epoch:
                 stale.append(command)
             elif ready(command):
                 send.append(command)
-            elif now - since >= self.limit_s:
+            elif now - since >= limit_s:
                 expired.append(command)
             else:
                 continue
@@ -167,6 +169,7 @@ class OrchestratorNode(Node):
         self._states = {}
         self._pushed = {}
         self._goals = {}              # token → GoalEntry. 결과가 오면 그 token 만 지운다
+        self._drain_tokens = []       # 진행 중 리셋 drain 이 기다리는 token. drain 이 끝나면 비운다
         self._unsent_cancels = []     # 보내기 전에 cancel 한 goal. 다음 tick 에 종결로 알린다
         self._status = {}
         self._deliver_done = threading.Event()
@@ -348,21 +351,25 @@ class OrchestratorNode(Node):
 
         진행 중 barrier 에 온 요청은 합류한다(epoch 를 다시 올리지 않는다). 리셋 실패로 멈춘 뒤의 요청은
         새 epoch 로 barrier 를 다시 시작한다. 재고·선반·사용 표는 /sim/reset 이 ok 한 뒤에 되돌린다(ReloadStores).
+        새 epoch 는 항상 지금 epoch + 1 이다(계약 4절). 요청의 epoch 는 쓰지 않고, 응답 message 에 실제 epoch 를 적는다.
         """
         with self._lock:
             if self._fsm.barrier_running:
                 response.ok = True
                 response.message = f'epoch={self._epoch} (진행 중 barrier 에 합류)'
                 return response
-            new_epoch = max(int(request.epoch), self._epoch + 1)
+            new_epoch = self._epoch + 1
             now_sim = self.get_clock().now().nanoseconds * 1e-9
             drain = self._drain_for_reset()
+            self._drain_tokens = [token for _, token in drain]
             self._epoch = new_epoch
             # 보충 클라이언트는 새 goal 을 멈추고 상태를 비운다. 활성 goal 의 cancel 은 FSM 이 drain 으로 낸다.
             self._refill.reset(new_epoch, self._refill.inventory)
             self._run(self._fsm.reset(new_epoch, now_sim=now_sim, now_wall=time.monotonic(), drain=drain))
         response.ok = True
         response.message = f'epoch={self._epoch}'
+        if int(request.epoch) not in (0, self._epoch):
+            response.message += f' (요청 epoch={request.epoch} 은 쓰지 않는다. epoch 는 리셋마다 +1)'
         return response
 
     def _drain_for_reset(self):
@@ -374,6 +381,19 @@ class OrchestratorNode(Node):
                 continue
             drain.append((entry.action, token))
         return drain
+
+    def _abandon_undrained(self):
+        """리셋 drain 이 끝났다(모두 종결했거나 cancel_wait_s 를 넘겼다). 표에 남은 drain goal 은 종결이 안 온 것이다.
+
+        표에서 뺀다. 두면 다음 리셋마다 drain 이 그 goal 을 또 cancel_wait_s 동안 기다린다.
+        뺀 goal 이 늦게 수락되면 곧바로 cancel 하고 따라가지 않는다(_on_goal_response). 늦은 결과는 epoch 로 버린다.
+        """
+        tokens, self._drain_tokens = self._drain_tokens, []
+        for token in tokens:
+            entry = self._goals.pop(token, None)
+            if entry is not None:
+                self.get_logger().warning(
+                    f'{entry.action} goal {token} 의 종결이 cancel_wait_s 안에 안 왔다. goal 표에서 뺀다.')
 
     def _reload_stores(self):
         """/sim/reset 이 ok 한 뒤. 재고·선반을 파일 값으로, 요청·주문 사용 표를 비운다(계약 6절 3)."""
@@ -491,6 +511,9 @@ class OrchestratorNode(Node):
 
     def _call(self, command):
         token = command.token
+        if command.service == trip_fsm.RESET:
+            # FSM 은 drain 이 끝나야 /sim/reset 을 부른다.
+            self._abandon_undrained()
         if command.service == trip_fsm.DISPENSE:
             client, request = self._dispense, Dispense.Request(**command.request)
         else:
@@ -505,9 +528,15 @@ class OrchestratorNode(Node):
 
     def _hold(self, name, command):
         """서버가 아직 안 보인다. 거부로 세지 않고 기다린다. FSM 의 액션 시한은 SendGoal 때 이미 걸렸다."""
-        self.get_logger().warning(
-            f'{name} 서버가 아직 안 보인다. 최대 {self._server_wait.limit_s:g} s 기다린다.')
-        self._server_wait.hold(command.token, command, time.monotonic())
+        limit_s = self._wait_limit(command)
+        self.get_logger().warning(f'{name} 서버가 아직 안 보인다. 최대 {limit_s:g} s 기다린다.')
+        self._server_wait.hold(command.token, command, time.monotonic(), limit_s)
+
+    def _wait_limit(self, command):
+        """서버를 기다리는 시간(wall). /sim/reset 은 reset_timeout_s 가 서버 탐색을 포함한다(FSM 시한과 같이 만료)."""
+        if isinstance(command, trip_fsm.Call) and command.service == trip_fsm.RESET:
+            return self._fsm.config.reset_timeout_s
+        return self._server_wait.limit_s
 
     def _server_ready(self, command):
         if isinstance(command, trip_fsm.SendGoal):
@@ -526,7 +555,7 @@ class OrchestratorNode(Node):
             self._feed(token, action, trip_fsm.CANCELED, {})
 
     def _flush_waiting(self):
-        """기다리던 명령 중 서버가 보인 것은 보내고, server_wait_s 를 넘은 것은 거부로 넣는다."""
+        """기다리던 명령 중 서버가 보인 것은 보내고, 기다리는 시간(_wait_limit)을 넘은 것은 거부로 넣는다."""
         send, expired, stale = self._server_wait.due(self._epoch, time.monotonic(), self._server_ready)
         for command in stale:
             self._goals.pop(command.token, None)
@@ -536,11 +565,11 @@ class OrchestratorNode(Node):
             if isinstance(command, trip_fsm.SendGoal):
                 self._goals.pop(command.token, None)
                 self.get_logger().error(
-                    f'{command.action} 서버가 {self._server_wait.limit_s:g} s 안에 안 보였다. 거부로 본다.')
+                    f'{command.action} 서버가 {self._wait_limit(command):g} s 안에 안 보였다. 거부로 본다.')
                 self._feed(command.token, command.action, trip_fsm.REJECTED, {})
             else:
                 self.get_logger().error(
-                    f'{command.service} 서비스가 {self._server_wait.limit_s:g} s 안에 안 보였다.')
+                    f'{command.service} 서비스가 {self._wait_limit(command):g} s 안에 안 보였다.')
                 outcome = trip_fsm.REJECTED if command.service == trip_fsm.DISPENSE else trip_fsm.FAILED
                 self._feed(command.token, command.service, outcome, {'message': 'no_server'})
 
@@ -553,7 +582,12 @@ class OrchestratorNode(Node):
                 self._goals.pop(token, None)
                 self._feed(token, action, trip_fsm.REJECTED, {})
                 return
-            entry = self._goals.setdefault(token, GoalEntry(action))
+            entry = self._goals.get(token)
+            if entry is None:
+                # 리셋 drain 이 상한을 넘겨 표에서 뺀 goal 이 이제야 수락됐다. 곧바로 cancel 하고 따라가지 않는다.
+                self.get_logger().warning(f'{action} goal {token} 이 drain 뒤에 수락됐다. 곧바로 cancel 한다.')
+                handle.cancel_goal_async()
+                return
             entry.handle = handle
             if entry.cancel_requested:
                 # 수락 전에 cancel 을 받았다. 받자마자 cancel 하고 결과(종결)까지 표에 둔다.

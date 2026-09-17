@@ -203,6 +203,8 @@ class _ServiceClient:
 
 
 class _Fsm:
+    config = fsm.TripConfig()
+
     def __init__(self):
         self.results = []
 
@@ -224,12 +226,14 @@ def node(orch, monkeypatch):
     clock = {'now': 0.0}
     monkeypatch.setattr(orch, 'time', types.SimpleNamespace(monotonic=lambda: clock['now']))
     borrowed = ('_run', '_send_goal', '_build_goal', '_cancel', '_call', '_feed', '_hold', '_server_ready',
-                '_flush_waiting', '_finish_unsent_cancels', '_on_feedback', '_on_goal_response', '_on_service')
+                '_flush_waiting', '_finish_unsent_cancels', '_on_feedback', '_on_goal_response', '_on_service',
+                '_abandon_undrained', '_wait_limit')
     harness_type = type('Harness', (), {name: getattr(orch.OrchestratorNode, name) for name in borrowed})
     harness = harness_type()
     harness._lock = threading.RLock()
     harness._epoch = 1
     harness._goals = {}
+    harness._drain_tokens = []
     harness._unsent_cancels = []
     harness._action_clients = {name: _ActionClient() for name in (fsm.GO_TO_ZONE, fsm.PICK_POUCH, fsm.SCAN_TAG)}
     harness._dispense = _ServiceClient()
@@ -264,12 +268,19 @@ def test_goal_is_rejected_once_after_server_wait_s(node):
     assert node._action_clients[fsm.GO_TO_ZONE].sent == []
 
 
-def test_service_waits_then_calls_and_expires_like_before(node):
+def test_service_waits_then_calls_and_reset_expires_at_reset_timeout_s(node):
+    """/sim/reset 은 server_wait_s 가 아니라 reset_timeout_s(서버 탐색 포함) 에 만료한다."""
     node._run([DISPENSE, fsm.Call(fsm.RESET, {'epoch': 1}, token=fsm.Token(1, 'trip', 4))])
     node._dispense.ready = True
     node._flush_waiting()
     assert len(node._dispense.calls) == 1 and node._sim_reset.calls == []
     node.clock['now'] = 10.0
+    node._flush_waiting()
+    assert node._fsm.results == []
+    node.clock['now'] = 29.9
+    node._flush_waiting()
+    assert node._fsm.results == []
+    node.clock['now'] = 30.0
     node._flush_waiting()
     assert node._fsm.results == [(fsm.RESET, 'failed', {'message': 'no_server'})]
 
