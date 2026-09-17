@@ -154,7 +154,19 @@ def build_parser():
     parser.add_argument("--clearance", type=clock.positive_float, default=0.06, help="selfdemo vertical clearance, m")
     parser.add_argument("--grip-depth", type=clock.non_negative_float, default=0.02,
                         help="selfdemo: TCP this far below the canister top when grasping, m")
-    parser.add_argument("--tcp-speed", type=clock.positive_float, default=0.002, help="selfdemo m per update")
+    parser.add_argument("--tcp-speed", type=clock.positive_float, default=0.0007,
+                        help="selfdemo m per update; 0.0007 at 60 Hz is about 4 cm/s, slow enough to follow by eye "
+                             "(was 0.002)")
+    parser.add_argument("--joint-speed", type=clock.positive_float, default=0.5,
+                        help="selfdemo return-home joint speed, rad per sim s (m0609_arm max_joint_speed default)")
+    parser.add_argument("--phase-pause-s", type=clock.non_negative_float, default=0.5,
+                        help="selfdemo: sim seconds to hold still between phases")
+    parser.add_argument("--loop", type=int, default=1,
+                        help="selfdemo cycles; after each the arm goes home and the canister returns to the shelf. "
+                             "0 = forever")
+    parser.add_argument("--respawn-delay-s", type=clock.non_negative_float, default=3.0,
+                        help="ros: once the canister has sat in the slot with the gripper open for this long (sim s), "
+                             "put it back on the shelf so the next Refill has one")
     parser.add_argument("--warmup-updates", type=int, default=10,
                         help="world steps after reset before reading joints and starting ROS publishing")
     parser.add_argument("--rate", type=clock.positive_float, default=clock.DEFAULT_RATE_HZ)
@@ -335,7 +347,81 @@ class ThrottledLog:
         return self.count == 1 or self.count % self.every == 0
 
 
-def interpolation_steps(start, goal, speed, minimum=30, maximum=900):
+class DemoSequencer:
+    """Selfdemo cycle state without Isaac. Modes: start_phase, run, pause, home, finished.
+
+    start_phase -> run (the caller moves toward plan[index]) -> phase_done() -> pause -> next phase ... after the
+    last phase: cycle_end (caller logs the result, goes home, respawns, calls home_done()) or finished."""
+
+    def __init__(self, plan_length, loops, pause_updates):
+        if plan_length < 1:
+            raise ValueError("empty plan")
+        self.plan_length = plan_length
+        self.loops = max(0, int(loops))
+        self.pause_updates = max(0, int(pause_updates))
+        self.cycle = 1
+        self.index = 0
+        self.mode = "start_phase"
+        self.remaining = 0
+
+    def phase_done(self):
+        """The current phase was reached. Returns None, "cycle_end" or "finished"."""
+        if self.pause_updates:
+            self.mode, self.remaining = "pause", self.pause_updates
+            return None
+        return self._advance()
+
+    def tick_pause(self):
+        """One update of pausing. Returns None, "cycle_end" or "finished" when the pause ends."""
+        if self.mode != "pause":
+            return None
+        self.remaining -= 1
+        if self.remaining > 0:
+            return None
+        return self._advance()
+
+    def home_done(self):
+        self.cycle += 1
+        self.index = 0
+        self.mode = "start_phase"
+
+    def _advance(self):
+        if self.index + 1 < self.plan_length:
+            self.index += 1
+            self.mode = "start_phase"
+            return None
+        if self.loops and self.cycle >= self.loops:
+            self.mode = "finished"
+            return "finished"
+        self.mode = "home"
+        return "cycle_end"
+
+
+class RespawnTimer:
+    """ros mode: refill the shelf once the canister has sat in the slot with the gripper open for delay_s."""
+
+    def __init__(self, delay_s):
+        self.delay_s = delay_s
+        self.since = None
+
+    def update(self, in_slot, gripper_open, now_s):
+        if not (in_slot and gripper_open):
+            self.since = None
+            return False
+        if self.since is None:
+            self.since = now_s
+        if now_s - self.since >= self.delay_s:
+            self.since = None
+            return True
+        return False
+
+
+def joint_steps(start, goal, speed_rad_s, dt, minimum=30):
+    largest = max((abs(g - s) for s, g in zip(start, goal, strict=True)), default=0.0)
+    return max(minimum, math.ceil(largest / (speed_rad_s * dt)))
+
+
+def interpolation_steps(start, goal, speed, minimum=30, maximum=6000):
     return int(min(maximum, max(minimum, math.ceil(math.dist(start, goal) / speed))))
 
 
@@ -709,6 +795,23 @@ def run(args):
             elif not closed:
                 attach.release()
 
+        respawns = {"count": 0}
+
+        def respawn_canister(reason):
+            if attach is not None:
+                attach.release()
+            _link_pose, can_pose = poses()
+            canister.set_world_pose(position=np.array(args.canister_xyz), orientation=np.array([1.0, 0.0, 0.0, 0.0]))
+            canister.set_linear_velocity(np.zeros(3))
+            canister.set_angular_velocity(np.zeros(3))
+            respawns["count"] += 1
+            log(f"respawn count={respawns['count']} reason={reason} from={format_joints(can_pose[0])} "
+                f"to={format_joints(args.canister_xyz)} sim_time={clock.read_graph_sim_time():.3f}")
+
+        def canister_in_slot():
+            _link_pose, can_pose = poses()
+            return point_in_aabb(can_pose[0], aabb(*slot_cavity(args.slot_xyz, args.slot_size, args.slot_wall)))
+
         def holding_now():
             link_pose, can_pose = poses()
             tcp = tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
@@ -726,8 +829,13 @@ def run(args):
             base_xyz, base_quat = robot.get_world_pose()
             lula.set_robot_base_pose(robot_position=base_xyz, robot_orientation=base_quat)
             solver = ArticulationKinematicsSolver(robot, lula, args.grip_link)
-            demo = {"plan": plan_selfdemo(args), "index": -1, "step": 0, "steps": 0, "start": None,
-                    "done": False, "wait_updates": int(round(1.0 / world.get_rendering_dt()))}
+            dt = world.get_rendering_dt()
+            plan = plan_selfdemo(args)
+            demo = {"plan": plan, "seq": DemoSequencer(len(plan), args.loop, round(args.phase_pause_s / dt)),
+                    "step": 0, "steps": 0, "start": None, "wait_updates": int(round(1.0 / dt)), "homing": None,
+                    "cycle_started": None}
+            log(f"selfdemo loop={args.loop if args.loop else 'forever'} tcp_speed={args.tcp_speed} "
+                f"joint_speed={args.joint_speed} phase_pause_s={args.phase_pause_s}")
             for phase, tcp, gripper, _wait in demo["plan"]:
                 log(f"selfdemo plan phase={phase} tcp={format_joints(tcp)} gripper={gripper}")
 
@@ -735,39 +843,65 @@ def run(args):
             offset = quat_rotate(args.tool_quat, args.tcp_offset)
             return np.array([t - o for t, o in zip(tcp, offset, strict=True)])
 
+        def selfdemo_result(event):
+            seq = demo["seq"]
+            _link_pose, can_pose = poses()
+            log(f"cycle={seq.cycle} canister_in_slot={canister_in_slot()} canister_xyz={format_joints(can_pose[0])} "
+                f"grasp={'attach' if args.attach else 'physics'} "
+                f"sim_s={clock.read_graph_sim_time() - demo['cycle_started']:.3f} next={event}")
+            if event == "cycle_end":
+                start = tuple(map(float, robot.get_joint_positions()[arm_indices]))
+                demo["homing"] = {"start": start, "step": 0,
+                                  "steps": joint_steps(start, tuple(map(float, home)), args.joint_speed, dt)}
+                set_gripper(False)
+                log(f"selfdemo phase=home cycle={seq.cycle} steps={demo['homing']['steps']}")
+
         def selfdemo_update():
-            if demo["done"]:
+            seq = demo["seq"]
+            if seq.mode == "finished":
                 return
-            if demo["index"] < 0 or demo["step"] > demo["steps"]:
-                if demo["index"] >= 0:
-                    phase = demo["plan"][demo["index"]][0]
-                    joints = robot.get_joint_positions()[arm_indices]
-                    link_pose, can_pose = poses()
-                    tcp_now = tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
-                    goal = demo["plan"][demo["index"]][1]
-                    log(f"selfdemo reached phase={phase} tcp_error_m={math.dist(tcp_now, goal):.4f} "
-                        f"holding={holding_now()} joints={format_joints(joints)}")
-                    key = teach_key(phase, args.slot_letter)
-                    if key:
-                        log(f"teach {key}_joints={format_joints(joints)}")
-                demo["index"] += 1
-                if demo["index"] >= len(demo["plan"]):
-                    demo["done"] = True
-                    _link_pose, can_pose = poses()
-                    cavity = aabb(*slot_cavity(args.slot_xyz, args.slot_size, args.slot_wall))
-                    inside = point_in_aabb(can_pose[0], cavity)
-                    log(f"selfdemo result canister_in_slot={inside} canister_xyz={format_joints(can_pose[0])} "
-                        f"grasp={'attach' if args.attach else 'physics'}")
+            if demo["cycle_started"] is None:
+                demo["cycle_started"] = clock.read_graph_sim_time()
+            if seq.mode == "home":
+                homing = demo["homing"]
+                if homing["step"] <= homing["steps"]:
+                    alpha = homing["step"] / max(1, homing["steps"])
+                    robot.apply_action(ArticulationAction(joint_positions=np.array(lerp(homing["start"], home, alpha)),
+                                                          joint_indices=arm_indices))
+                    homing["step"] += 1
                     return
-                phase, goal, gripper, wait = demo["plan"][demo["index"]]
+                respawn_canister(f"selfdemo_cycle_{seq.cycle}")
+                seq.home_done()
+                demo["cycle_started"] = clock.read_graph_sim_time()
+                return
+            if seq.mode == "pause":
+                event = seq.tick_pause()
+                if event:
+                    selfdemo_result(event)
+                return
+            phase, goal, gripper, wait = demo["plan"][seq.index]
+            if seq.mode == "start_phase":
                 link_pose, _can_pose = poses()
                 demo["start"] = tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
                 demo["steps"] = demo["wait_updates"] if wait else interpolation_steps(demo["start"], goal,
                                                                                       args.tcp_speed)
                 demo["step"] = 0
-                log(f"selfdemo phase={phase} steps={demo['steps']}")
+                seq.mode = "run"
+                log(f"selfdemo cycle={seq.cycle} phase={phase} steps={demo['steps']}")
                 set_gripper(gripper == "close")
-            phase, goal, gripper, wait = demo["plan"][demo["index"]]
+            if demo["step"] > demo["steps"]:
+                joints = robot.get_joint_positions()[arm_indices]
+                link_pose, _can_pose = poses()
+                tcp_now = tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
+                log(f"selfdemo reached cycle={seq.cycle} phase={phase} tcp_error_m={math.dist(tcp_now, goal):.4f} "
+                    f"holding={holding_now()} joints={format_joints(joints)}")
+                key = teach_key(phase, args.slot_letter)
+                if key and seq.cycle == 1:
+                    log(f"teach {key}_joints={format_joints(joints)}")
+                event = seq.phase_done()
+                if event:
+                    selfdemo_result(event)
+                return
             target = goal if wait else lerp(demo["start"], goal, demo["step"] / max(1, demo["steps"]))
             action, solved = solver.compute_inverse_kinematics(target_position=flange_target(target),
                                                                target_orientation=np.array(args.tool_quat))
@@ -788,6 +922,7 @@ def run(args):
         reason = "app_stopped"
         headless = args.headless or args.livestream
         not_ready = ThrottledLog(60)
+        respawn_timer = RespawnTimer(args.respawn_delay_s)
         while not stop_event.is_set() and keep_running(simulation_app.is_running(), simulation_app.is_exiting(),
                                                        headless):
             now = time.monotonic()
@@ -825,6 +960,9 @@ def run(args):
                 bridge.publish_joint_states(clock.read_graph_sim_time(), robot.get_joint_positions()[arm_indices],
                                             robot.get_joint_velocities()[arm_indices])
                 next_joint_states = now + 1.0 / JOINT_STATES_HZ
+            if bridge is not None and respawn_timer.update(canister_in_slot(), not state["closed"],
+                                                           clock.read_graph_sim_time()):
+                respawn_canister("ros_refill_done")
             if bridge is not None and now >= next_holding:
                 bridge.publish_holding(holding_now())
                 next_holding = now + 1.0 / HOLDING_HZ

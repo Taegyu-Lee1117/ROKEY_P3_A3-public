@@ -106,6 +106,85 @@ class StartupAndExitTests(unittest.TestCase):
         self.assertEqual([True, False, True, False, False, True], [throttle.hit() for _ in range(6)])
 
 
+class LoopTests(unittest.TestCase):
+    def test_loop_and_speed_defaults(self):
+        args = args_for()
+        self.assertEqual(1, args.loop)
+        self.assertEqual(0.0007, args.tcp_speed)
+        self.assertEqual(0.5, args.phase_pause_s)
+        self.assertEqual(3.0, args.respawn_delay_s)
+
+    def run_sequencer(self, plan_length, loops, pause, max_updates=1000):
+        seq = STAGE.DemoSequencer(plan_length, loops, pause)
+        trace = []
+        for _ in range(max_updates):
+            if seq.mode == "finished":
+                break
+            if seq.mode == "start_phase":
+                trace.append((seq.cycle, seq.index))
+                seq.mode = "run"
+                event = seq.phase_done()  # reach the phase immediately
+            elif seq.mode == "pause":
+                event = seq.tick_pause()
+            elif seq.mode == "home":
+                seq.home_done()
+                event = None
+            else:
+                self.fail(f"unexpected mode {seq.mode}")
+            if event:
+                trace.append(event)
+        return seq, trace
+
+    def test_single_cycle_without_pause(self):
+        seq, trace = self.run_sequencer(3, 1, 0)
+        self.assertEqual([(1, 0), (1, 1), (1, 2), "finished"], trace)
+        self.assertEqual("finished", seq.mode)
+
+    def test_two_cycles_go_home_between(self):
+        _seq, trace = self.run_sequencer(2, 2, 0)
+        self.assertEqual([(1, 0), (1, 1), "cycle_end", (2, 0), (2, 1), "finished"], trace)
+
+    def test_pause_holds_for_the_given_updates(self):
+        seq = STAGE.DemoSequencer(2, 1, 3)
+        seq.mode = "run"
+        self.assertIsNone(seq.phase_done())
+        self.assertEqual("pause", seq.mode)
+        self.assertEqual([None, None], [seq.tick_pause(), seq.tick_pause()])
+        self.assertEqual("pause", seq.mode)
+        self.assertIsNone(seq.tick_pause())
+        self.assertEqual(("start_phase", 1), (seq.mode, seq.index))
+
+    def test_loop_zero_runs_forever(self):
+        seq, trace = self.run_sequencer(2, 0, 0, max_updates=200)
+        self.assertNotEqual("finished", seq.mode)
+        self.assertGreater(trace.count("cycle_end"), 10)
+
+    def test_empty_plan_is_rejected(self):
+        with self.assertRaises(ValueError):
+            STAGE.DemoSequencer(0, 1, 0)
+
+    def test_respawn_waits_for_slot_open_and_delay(self):
+        timer = STAGE.RespawnTimer(3.0)
+        self.assertFalse(timer.update(True, False, 10.0))  # still closed
+        self.assertFalse(timer.update(True, True, 11.0))  # starts counting
+        self.assertFalse(timer.update(True, True, 13.9))
+        self.assertTrue(timer.update(True, True, 14.0))
+        self.assertFalse(timer.update(True, True, 14.1))  # restarted after firing
+
+    def test_respawn_resets_when_canister_leaves_or_gripper_closes(self):
+        timer = STAGE.RespawnTimer(3.0)
+        timer.update(True, True, 0.0)
+        self.assertFalse(timer.update(False, True, 2.0))
+        self.assertFalse(timer.update(True, True, 4.0))
+        self.assertFalse(timer.update(True, False, 6.5))
+        self.assertFalse(timer.update(True, True, 7.0))
+        self.assertTrue(timer.update(True, True, 10.0))
+
+    def test_joint_steps_follow_speed(self):
+        self.assertEqual(120, STAGE.joint_steps((0.0,) * 6, (1.0, 0, 0, 0, 0, 0), 0.5, 1 / 60))
+        self.assertEqual(30, STAGE.joint_steps((0.0,) * 6, (0.0,) * 6, 0.5, 1 / 60))
+
+
 class LayoutTests(unittest.TestCase):
     def test_default_layout_is_consistent(self):
         self.assertEqual([], STAGE.validate_layout(args_for()))
@@ -221,7 +300,7 @@ class SelfdemoPlanTests(unittest.TestCase):
 
     def test_interpolation_helpers(self):
         self.assertEqual(30, STAGE.interpolation_steps((0, 0, 0), (0, 0, 0.001), 0.002))
-        self.assertEqual(900, STAGE.interpolation_steps((0, 0, 0), (0, 0, 100), 0.002))
+        self.assertEqual(6000, STAGE.interpolation_steps((0, 0, 0), (0, 0, 100), 0.002))
         self.assertEqual((0.5, 1.0, 1.5), STAGE.lerp((0, 0, 0), (1, 2, 3), 0.5))
         self.assertEqual((1.0, 2.0, 3.0), STAGE.lerp((0, 0, 0), (1, 2, 3), 7.0))
 
