@@ -29,17 +29,20 @@ GitHub 에서 멘션할 때는 위 원형(`@JeonJehwan` 등)을 쓴다. 명단�
 
 자기 디렉토리 안에서는 `YYYY-MM-DD-주제.md` 로 쓴다. 디렉토리가 이미 누구인지 말하므로
 파일 이름에 자기 이름을 넣지 않는다.
+**주제는 ASCII 소문자와 붙임표만 쓴다.** 본문은 한국어여도 되지만 파일 이름은 아니다. 저장소 검사가 막는다.
 
 ```text
 inbox/personal/jaebeom/2026-09-17-morning-scrum.md
-inbox/personal/taegyu-lee1117/2026-09-18-nav2-costmap-조사.md   ← 주제는 한국어도 된다
+inbox/personal/taegyu-lee1117/2026-09-18-nav2-costmap-survey.md
 ```
 
 [메모 틀](../docs/templates/inbox-note.md)에 출처·상태·작성자·검토 기한 칸이 있다. 쓰면 나중에 승격이 쉽다.
 
 ## 규칙
 
-- **남의 디렉토리에 파일을 만들지 않는다.** 남의 초안에 대한 의견은 내 디렉토리에 쓰고 그 파일을 링크한다.
+- **남의 디렉토리에는 그 사람에게 전달하는 것만 넣는다.** 그 사람의 질문에 대한 답, 그 사람이 부탁한 조사가 그렇다.
+  머리말의 작성자 칸에 내 이름을 적는다. 남의 파일을 고치거나 남의 이름으로 쓰지 않는다.
+  남의 초안에 대한 의견은 내 디렉토리에 쓰고 그 파일을 링크한다.
 - `personal/<handle>/*-morning-scrum.md` 와 `topics/morning-scrum/` 은 당일 할 일을 전달하므로 가독성 검토 대상이다. 내용은 여전히 미검토다.
 - 로그·데이터셋·가중치 원본은 외부 artifact 저장소에, 실행 기록은 [evidence](../evidence/README.md) 에 둔다.
 - 실행 코드와 ROS 패키지를 복사하지 않는다. `inbox/COLCON_IGNORE` 를 지우지 않는다.

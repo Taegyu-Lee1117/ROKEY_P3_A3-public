@@ -112,7 +112,7 @@ GitHub 미리보기는 5열 표를 세로로 접는다. 상태마다 제목과 `
 
 | 항목 | 값 |
 | --- | --- |
-| 들어갈 때 | `pharmacy_only` 면 정거장으로 가지 않는다. 실은 주문을 전부 `HOLD_RETURN`(reason `pharmacy_only`)으로 닫고 `RETURNING`. 아니면: 실은 주문이 있는 남은 정거장이 없으면 `RETURNING`, 있으면 guard `at_home` 확인 후 `GoToZone(그 정거장)`. 시한 180 s, `TRANSIT` 까지 이어진다 |
+| 들어갈 때 | `pharmacy_only` 면 정거장으로 가지 않는다. 실은 주문을 전부 `HOLD_RETURN`(reason `pharmacy_only`)으로 닫고 `RETURNING`. 아니면: 실은 주문이 있는 남은 정거장이 없으면 `RETURNING`, 있으면 guard `at_home` 확인 후 `GoToZone(그 정거장)`. 시한 180 s, `TRANSIT` 까지 이어진다. **180 s 는 근거 없는 초안이다**([미해결 항목](#미해결-항목)) |
 | 나가는 조건 | goal 수락 → `TRANSIT`. `pharmacy_only` 이거나 갈 정거장이 없으면 → `RETURNING` |
 | 이벤트 | `DEPARTED`. `GoToZone` goal 이 수락된 순간(주행 시작). `pharmacy_only` 에서는 내지 않는다 |
 | 실패 | 거부 → 5 s 뒤 1회 다시 보낸다. 두 번째 거부 → 실은 주문 전부 `HOLD_RETURN`(reason `goto_rejected`), `RETURNING` |
@@ -373,6 +373,35 @@ planner 는 트립과 병렬로 돌고 goal 은 한 번에 하나다. 명령은 
    - token 4 `canceled` → `GoToZone(dock_1)`(token 5). token 4 의 늦은 `ARRIVED` 는 빈 목록. token 5 수락 → `RETURNED`.
    - 트립 제한 시간: `TIMEOUT`, `ORDER_DONE`, `Cancel`. 종결이 안 와도 10 s wall 에 복귀 goal.
    남은 것: fleet 내부 `NavigateToPose` 의 수락 전 취소는 navigation 코드라 확인하지 않았다.
+
+## 미해결 항목
+
+아래는 이 ADR 이 **정하지 못한 것**이다. 표의 값이 확정값으로 읽히지 않도록 여기 모은다.
+출처는 [issue #33](https://github.com/jaebeom/ROKEY_P3_A3/issues/33) 의 검토이고,
+정리본이 [inbox 노트](../../inbox/personal/jeonjehwan/2026-09-17-fsm-question-review.md)에 있다.
+
+| 항목 | 지금 | 왜 미정인가 | 정해지는 시점 |
+| --- | --- | --- | --- |
+| **주행 시한 180 s** | `DEPARTING` 에서 `TRANSIT` 까지 180 s sim | 병동 구간은 P4 이고 주행 실측이 없다. 보행자 회피나 저속 구역에서 모자랄 수 있다 | P4 pilot 주행 시간 분포 |
+| **멈춤 판정 방식** | 시한 하나 | 시한은 느려진 것과 멈춘 것을 구분하지 못한다. `distance_remaining` 변화 없음(짧은 상한)과 전체 상한(긴 값)을 같이 두는 쪽이 낫다는 제안이 있다. `ClockWatch` 가 sim time 에 이미 같은 방식을 쓴다 | 위와 같이 P4 pilot |
+| **묶음(병실)의 범위** | [정거장 표](#정거장)대로 침상 순회 | [시나리오 110·156·168줄](../planning/scenario.md)은 침상 순회이고, 병동 앞에서 간호사에게 넘긴다는 팀 이해와 다르다. 묶음(병실)을 빼면 `NEXT_STOP` 이 통과 상태가 된다. `DEPARTING` 은 인터락 guard 때문에 남는다 | 팀 결정 후 `scenario.md` 를 먼저 고친다 |
+
+시한 자체를 없애지는 않는다. 없으면 안 끝나는 트립이 AMR 을 영구히 묶고, 지표가 전부 이벤트 stamp
+차이라서 분모가 안 닫힌다. **실패도 수치로 남으려면 상한이 필요하다.** 바뀌는 것은 값과 판정 방식이다.
+
+## 한계
+
+이 FSM 이 감수하고 있는 것. 리포트의 "디지털 트윈으로 어디까지 검증했는가" 절에 그대로 들어간다.
+
+- **리셋이 제품 경로에 있다.** `orchestrator` 가 `/sim/reset` 을 호출한다. 제품 코드가 시뮬레이터를
+  아는 구조다. 실기기에서는 의미가 없고, 평가용 경로를 제품 경로에서 분리하는 것이 맞다.
+  2주 안에 측정을 돌리려는 타협이다.
+  리셋은 **다음 run 의 준비**이지 끝난 run 을 되돌리는 것이 아니다. run 중 실패는 `ABORT`·`HOLD_RETURN`·`TIMEOUT`
+  으로 실패 그대로 기록하고 끝낸다. 실패를 지우고 다시 하면 성공률이 오염된다.
+- **정지와 걸림 판정이 시뮬레이터 상태를 믿는다.** 벨트 걸림은 `BeltState` 의 `occupied` 와 `order_id`
+  로 판정한다(시간이 아니라 논리다. 20 s `belt_timeout` 은 "배출했는데 끝에 안 왔다" 이고 그 시점에
+  `occupied` 를 봐서 걸림인지 가른다). `base/stopped` 도 AMR 자신이 낸다.
+  봉투가 물리적으로 끼었는지 독립적으로 관측하는 센서는 없다.
 
 ## 결과
 
