@@ -83,6 +83,10 @@
   조건이 unknown 이면 기다린다. 타임아웃은 진입 허가가 아니다.
 - 액션 서버·서비스가 아직 안 보이는 것도 unknown 이다. 거부로 세지 않고 `server_wait_s`(기본 10.0, wall) 까지 기다렸다 보낸다.
   넘으면 그때 거부(서비스는 `no_server`)로 넣는다. 기다리는 동안 epoch 가 바뀌거나 FSM 이 cancel 하면 보내지 않는다.
+- goal·서비스 호출마다 token(epoch, owner `trip`·`refill`, 순번)을 붙인다. 결과·피드백은 그 token 으로 FSM·보충 클라이언트에 들어가고,
+  지금 기다리는 token 이 아니면 버린다. 같은 epoch 안에서도 이전 goal 의 늦은 결과가 새 goal·재고·선반을 바꾸지 못한다.
+  수락 전에 cancel 하면 수락되자마자 cancel 하고 결과(종결)까지 본다. 결과는 액션 status(CANCELED·ABORTED)를 먼저 본다.
+- 액션 시한·트립 제한으로 goal 을 cancel 하면 그 goal 이 종결될 때까지(최대 `cancel_wait_s` 10 s wall) 대체 goal 을 보내지 않는다.
 - `Deliver` 수락 조건은 계약 2.5절 그대로다. `request_id` 새 것, `orders` 비지 않음,
   `destination_id` 가 구역 ID, 모든 `order_id` 가 풀에 있고 미사용, 진행 중 트립 없음.
   거부는 goal 거부로 끝나고 이벤트도 지표 분모도 남기지 않는다.

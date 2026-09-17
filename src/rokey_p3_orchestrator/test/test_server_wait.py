@@ -75,6 +75,10 @@ def _fake_modules():
             'rclpy.qos': _stub_types('rclpy.qos',
                                      ('DurabilityPolicy', 'HistoryPolicy', 'QoSProfile', 'ReliabilityPolicy')),
         })
+    if missing('action_msgs'):
+        goal_status = types.SimpleNamespace(STATUS_UNKNOWN=0, STATUS_SUCCEEDED=4, STATUS_CANCELED=5, STATUS_ABORTED=6)
+        fakes.update({'action_msgs': _stub_module('action_msgs'),
+                      'action_msgs.msg': _stub_module('action_msgs.msg', GoalStatus=goal_status)})
     if missing('std_msgs'):
         fakes.update({'std_msgs': _stub_module('std_msgs'), 'std_msgs.msg': _stub_types('std_msgs.msg', ('Bool',))})
     if missing('yaml'):
@@ -119,21 +123,21 @@ def orch():
 
 # ServerWait 표 -----------------------------------------------------------
 
-GOTO = fsm.SendGoal(fsm.GO_TO_ZONE, {'zone_id': 'load'})
-DISPENSE = fsm.Call(fsm.DISPENSE, {'request_id': 'r001-0001', 'order_id': 'ord-0001'})
+GOTO = fsm.SendGoal(fsm.GO_TO_ZONE, {'zone_id': 'load'}, token=fsm.Token(1, 'trip', 1))
+DISPENSE = fsm.Call(fsm.DISPENSE, {'request_id': 'r001-0001', 'order_id': 'ord-0001'}, token=fsm.Token(1, 'trip', 2))
 
 
-def never(name):
+def never(command):
     return False
 
 
-def always(name):
+def always(command):
     return True
 
 
 def test_held_command_is_sent_once_the_server_appears(orch):
     wait = orch.ServerWait(10.0)
-    wait.hold(fsm.GO_TO_ZONE, GOTO, epoch=1, now=0.0)
+    wait.hold(GOTO.token, GOTO, now=0.0)
     assert wait.due(1, 5.0, never) == ([], [], [])
     assert wait.due(1, 6.0, always) == ([GOTO], [], [])
     assert wait.due(1, 7.0, always) == ([], [], [])
@@ -141,26 +145,27 @@ def test_held_command_is_sent_once_the_server_appears(orch):
 
 def test_held_command_expires_at_the_limit(orch):
     wait = orch.ServerWait(10.0)
-    wait.hold(fsm.GO_TO_ZONE, GOTO, epoch=1, now=0.0)
+    wait.hold(GOTO.token, GOTO, now=0.0)
     assert wait.due(1, 9.9, never) == ([], [], [])
     assert wait.due(1, 10.0, never) == ([], [GOTO], [])
-    assert wait.names() == ()
+    assert wait.tokens() == ()
 
 
 def test_held_command_from_an_old_epoch_is_dropped(orch):
     wait = orch.ServerWait(10.0)
-    wait.hold(fsm.DISPENSE, DISPENSE, epoch=1, now=0.0)
+    wait.hold(DISPENSE.token, DISPENSE, now=0.0)
     assert wait.due(2, 1.0, always) == ([], [], [DISPENSE])
 
 
-def test_one_command_per_name_and_drop(orch):
+def test_commands_of_the_same_action_are_held_per_token(orch):
+    """이름으로 덮거나 지우지 않는다. 같은 액션의 다른 goal 이 대기를 잃지 않는다."""
     wait = orch.ServerWait(10.0)
-    newer = fsm.SendGoal(fsm.GO_TO_ZONE, {'zone_id': 'dock_1'})
-    wait.hold(fsm.GO_TO_ZONE, GOTO, epoch=1, now=0.0)
-    wait.hold(fsm.GO_TO_ZONE, newer, epoch=1, now=1.0)
-    assert wait.names() == (fsm.GO_TO_ZONE,)
-    assert wait.drop(fsm.GO_TO_ZONE) and not wait.drop(fsm.GO_TO_ZONE)
-    assert wait.due(1, 2.0, always) == ([], [], [])
+    newer = fsm.SendGoal(fsm.GO_TO_ZONE, {'zone_id': 'dock_1'}, token=fsm.Token(1, 'trip', 3))
+    wait.hold(GOTO.token, GOTO, now=0.0)
+    wait.hold(newer.token, newer, now=1.0)
+    assert wait.tokens() == (GOTO.token, newer.token)
+    assert wait.drop(GOTO.token) and not wait.drop(GOTO.token)
+    assert wait.due(1, 2.0, always) == ([newer], [], [])
 
 
 # 노드 배선(가짜 클라이언트) ---------------------------------------------------
@@ -200,7 +205,7 @@ class _Fsm:
     def __init__(self):
         self.results = []
 
-    def result(self, name, outcome, detail=None):
+    def result(self, name, outcome, detail=None, token=None):
         self.results.append((name, outcome, dict(detail or {})))
         return []
 
@@ -215,12 +220,13 @@ def node(orch, monkeypatch):
     clock = {'now': 0.0}
     monkeypatch.setattr(orch, 'time', types.SimpleNamespace(monotonic=lambda: clock['now']))
     borrowed = ('_run', '_send_goal', '_build_goal', '_cancel', '_call', '_feed', '_hold', '_server_ready',
-                '_flush_waiting', '_on_feedback', '_on_goal_response', '_on_service')
+                '_flush_waiting', '_finish_unsent_cancels', '_on_feedback', '_on_goal_response', '_on_service')
     harness_type = type('Harness', (), {name: getattr(orch.OrchestratorNode, name) for name in borrowed})
     harness = harness_type()
     harness._lock = threading.RLock()
     harness._epoch = 1
     harness._goals = {}
+    harness._unsent_cancels = []
     harness._action_clients = {name: _ActionClient() for name in (fsm.GO_TO_ZONE, fsm.PICK_POUCH, fsm.SCAN_TAG)}
     harness._dispense = _ServiceClient()
     harness._sim_reset = _ServiceClient()
@@ -255,7 +261,7 @@ def test_goal_is_rejected_once_after_server_wait_s(node):
 
 
 def test_service_waits_then_calls_and_expires_like_before(node):
-    node._run([DISPENSE, fsm.Call(fsm.RESET, {'epoch': 1})])
+    node._run([DISPENSE, fsm.Call(fsm.RESET, {'epoch': 1}, token=fsm.Token(1, 'trip', 4))])
     node._dispense.ready = True
     node._flush_waiting()
     assert len(node._dispense.calls) == 1 and node._sim_reset.calls == []
@@ -275,11 +281,13 @@ def test_reset_while_waiting_sends_nothing_from_the_old_epoch(node):
     node._run([GOTO, DISPENSE])
     # 리셋 barrier: epoch 이 오르고 FSM 이 활성 goal 을 cancel 하고 /sim/reset 을 부른다.
     node._epoch = 2
-    node._run([fsm.Cancel(fsm.GO_TO_ZONE), fsm.Call(fsm.RESET, {'epoch': 2})])
+    reset_call = fsm.Call(fsm.RESET, {'epoch': 2}, token=fsm.Token(2, 'trip', 5))
+    node._run([fsm.Cancel(fsm.GO_TO_ZONE, token=GOTO.token), reset_call])
     for client in node._action_clients.values():
         client.ready = True
     node._dispense.ready = True
     node._sim_reset.ready = True
+    node._finish_unsent_cancels()           # 이전 epoch 의 canceled 알림은 노드가 버린다
     node._flush_waiting()
     assert node._action_clients[fsm.GO_TO_ZONE].sent == []
     assert node._dispense.calls == []
@@ -293,7 +301,7 @@ class _Planner:
     def __init__(self):
         self.results = []
 
-    def result(self, outcome, now, detail=None, epoch=None):
+    def result(self, outcome, now, detail=None, epoch=None, token=None):
         self.results.append((outcome, epoch))
         return []
 
@@ -304,7 +312,7 @@ def test_refill_goal_waits_for_the_m0609_server_the_same_way(node):
     node._action_clients[rp.REFILL] = refill
     node._refill = _Planner()
     node.get_clock = lambda: types.SimpleNamespace(now=lambda: types.SimpleNamespace(nanoseconds=0))
-    goal = fsm.SendGoal(rp.REFILL, {'item_id': 'drug-amox', 'slot': 0})
+    goal = fsm.SendGoal(rp.REFILL, {'item_id': 'drug-amox', 'slot': 0}, token=fsm.Token(1, 'refill', 1))
 
     node._run([goal])
     node.clock['now'] = 6.5

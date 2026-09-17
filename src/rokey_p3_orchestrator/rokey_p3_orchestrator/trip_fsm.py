@@ -11,6 +11,11 @@ ADR 의 입력 집합을 그대로 쓴다. 액션 goal 의 수락·거부도 `re
 - `LOAD_DONE` 은 `DOCKED_LOAD` 를 떠날 때 내고 팔의 `ARM_HOME` 은 그 뒤에 온다.
 - `DEPARTED` 와 `RETURNED` 는 "주행 시작"이라 `GoToZone` goal 이 수락된 순간에 낸다.
   `RETURNED` 를 `NEXT_STOP` 전이에서 내면 `ORDER_DONE` 다음에 와야 할 `ARM_HOME` 을 앞지른다.
+
+goal·서비스 호출마다 `Token(epoch, owner, seq)` 을 붙인다. `result`·`feedback` 은 token 을 받아 지금 기다리는
+것과 다르면 버린다. 같은 epoch 안에서도 이전 goal 의 늦은 수락·결과가 현재 상태를 바꾸지 못한다.
+시한이나 트립 제한으로 goal 을 cancel 하면 그 token 이 종결될 때까지(또는 cancel_wait_s wall) 대체 goal 을
+보내지 않는다. token 을 안 주면(None) 지금 기다리는 것의 결과로 본다(ROS 없는 표 테스트용).
 """
 
 from dataclasses import dataclass, field
@@ -54,6 +59,9 @@ NOT_ARRIVED = 'not_arrived'
 UNREADABLE = 'unreadable'
 DROPPED = 'dropped'
 TIMED_OUT = 'timeout'
+CANCELED = 'canceled'          # 노드가 액션 wrapper status 가 CANCELED 일 때 넣는다
+
+OWNER_TRIP = 'trip'
 
 # 주문 상태. 앞 넷은 오케스트레이터의 주장, 뒤 셋은 종료 상태다(ADR 주문 상태 절).
 ORDER_ACCEPTED = 'ACCEPTED'
@@ -117,6 +125,17 @@ class TripConfig:
     # 조제실 구간만 돈다(일정 P2, 1차 시연). 적재 뒤 정거장으로 가지 않고 도크로 복귀하고,
     # 실은 주문은 HOLD_RETURN(reason pharmacy_only) 으로 닫는다. 봉투가 상판에 남은 채 복귀한 것이 사실이다.
     pharmacy_only: bool = False
+    # cancel 한 goal 이 종결될 때까지 대체 goal 을 보내지 않는 상한(wall). 계약 6절 1 의 cancel 대기와 같은 값이다.
+    cancel_wait_s: float = 10.0
+
+
+@dataclass(frozen=True)
+class Token:
+    """goal·서비스 호출 하나. owner 는 'trip'(FSM) 또는 'refill'(보충 클라이언트)."""
+
+    epoch: int
+    owner: str
+    seq: int
 
 
 @dataclass(frozen=True)
@@ -135,13 +154,16 @@ class SendGoal:
 
     action: str
     goal: dict
+    # 명령 표(ADR)의 같음 비교에는 넣지 않는다. 식별은 노드와 result 입력이 쓴다.
+    token: Token = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
 class Cancel:
-    """활성 goal 을 취소한다."""
+    """활성 goal 을 취소한다. token 이 있으면 그 goal 만."""
 
     action: str
+    token: Token = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -150,6 +172,7 @@ class Call:
 
     service: str
     request: dict
+    token: Token = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -213,7 +236,12 @@ class TripFsm:
         self._states = {}
         self._last_tag = ''
         self._now = 0.0
+        self._wall = None
         self._version = 0
+        self._epoch = 1
+        self._seq = 0
+        self._expected = {}          # 액션·서비스 이름 → 지금 기다리는 token
+        self._draining = {}          # cancel 한 token → 종결을 기다리는 wall 상한(None 이면 상한 모름)
         self.state = IDLE
         self._entered = True
         self._trip = _Trip()
@@ -271,8 +299,10 @@ class TripFsm:
         self._last_tag = tag_id
         return []
 
-    def feedback(self, action, distance_remaining):
-        """GoToZone 피드백. 긴급만 ARRIVING 을 한 번 낸다."""
+    def feedback(self, action, distance_remaining, token=None):
+        """GoToZone 피드백. 긴급만 ARRIVING 을 한 번 낸다. 이전 goal 의 피드백은 버린다."""
+        if token is not None and self._expected.get(action) != token:
+            return []
         if action != GO_TO_ZONE or self.state != TRANSIT:
             return []
         if self._trip.mode != MODE_URGENT or self._trip.arriving_emitted:
@@ -285,42 +315,62 @@ class TripFsm:
     def tick(self, now_sim, now_wall=None):
         """타임아웃 판정. 타임아웃은 sim time 이다(계약 4절)."""
         self._now = float(now_sim)
+        if now_wall is not None:
+            self._wall = float(now_wall)
         if self.state in (IDLE, RESETTING):
             return []
         out = []
         limit = self._trip.started_s + self.config.trip_limit_s
         if self._now >= limit and self.state != RETURNING:
             out += self._close_all(TIMEOUT, 'trip_limit')
+            out += self._cancel_pending()
             self._goto(RETURNING)
             return out + self._pump()
         if self._pending is not None and self._deadline is not None and self._now >= self._deadline:
             pending = self._pending
-            self._pending = None
-            self._deadline = None
-            return out + self.result(pending, TIMED_OUT)
+            out += self._cancel_pending()
+            return out + self._handle_result(pending, TIMED_OUT, {})
         return out + self._pump()
 
     def reset(self, epoch):
         """리셋 barrier 진입. 활성 goal 을 취소하고 Deliver goal 을 abort 한다(계약 6절 1-2)."""
         out = []
         if self._pending is not None:
-            out.append(Cancel(self._pending))
+            out.append(Cancel(self._pending, token=self._expected.get(self._pending)))
         if self._trip.request_id:
             out.append(Finish(success=False, aborted=True))
         self._clear_trip()
+        # 새 epoch 의 token 만 받는다. 이전 epoch 의 goal 종결은 노드가 추적한다.
+        self._epoch = int(epoch)
+        self._expected.clear()
+        self._draining.clear()
         self.state = RESETTING
         self._entered = True
-        out.append(Call(RESET, {'epoch': int(epoch)}))
+        out.append(Call(RESET, {'epoch': int(epoch)}, token=self._issue(RESET)))
         return out
 
-    def result(self, action, outcome, detail=None):
-        """액션 결과 또는 서비스 응답 하나."""
+    def result(self, action, outcome, detail=None, token=None):
+        """액션 수락·거부·결과 또는 서비스 응답 하나. token 이 지금 기다리는 것과 다르면 버린다."""
         detail = detail or {}
+        if token is not None:
+            if token in self._draining:
+                if outcome != ACCEPTED:
+                    del self._draining[token]          # cancel 한 goal 이 끝났다. 막아 둔 대체 goal 을 보낸다
+                    return self._pump()
+                return []
+            if self._expected.get(action) != token:
+                return []          # 같은 epoch 의 이전 goal·호출이다
         if self.state == RESETTING:
             if action == RESET and outcome == OK:
+                self._expected.pop(RESET, None)
                 self._goto(IDLE)
                 return [Emit(EVENT_RESET_DONE)] + self._pump()
             return []          # 리셋 중에 들어온 이전 epoch 의 결과는 버린다(계약 4절)
+        return self._handle_result(action, outcome, detail)
+
+    def _handle_result(self, action, outcome, detail):
+        if action in (DISPENSE, RESET) or outcome != ACCEPTED:
+            self._expected.pop(action, None)
         if action in (GO_TO_ZONE, PICK_POUCH, SCAN_TAG):
             if outcome == ACCEPTED:
                 return self._on_accepted(action)
@@ -445,7 +495,7 @@ class TripFsm:
         return []
 
     def _enter_dispatching(self):
-        if not self._guard(AT_HOME) or self._waiting_retry():
+        if not self._drained() or not self._guard(AT_HOME) or self._waiting_retry():
             return None
         return self._send_goto(self.config.load_zone, self.config.goto_timeout_load_s)
 
@@ -459,7 +509,7 @@ class TripFsm:
             # 이 트립에서 이미 끝난 주문(픽 실패 ABORT 등)의 봉투가 벨트에 남았다. 치울 주체가 없어서
             # 기다려도 안 풀린다. 성공한 픽 직후에는 그 주문이 LOADED 라 여기에 걸리지 않는다.
             return self._belt_blocked()
-        if belt is None or belt.get('occupied') or self._waiting_retry():
+        if belt is None or belt.get('occupied') or self._waiting_retry() or not self._drained():
             return None
         out = []
         order = self._trip.orders[order_id]
@@ -473,7 +523,8 @@ class TripFsm:
             self._taken.add(order_id)
         self._current_order = order_id
         self._dispense_calls += 1
-        return out + [Call(DISPENSE, {'request_id': self._trip.request_id, 'order_id': order_id})]
+        return out + [Call(DISPENSE, {'request_id': self._trip.request_id, 'order_id': order_id},
+                           token=self._issue(DISPENSE))]
 
     def _enter_wait_belt(self):
         belt = self._belt()
@@ -486,7 +537,7 @@ class TripFsm:
 
     def _enter_picking_belt(self):
         belt = self._belt()
-        if not self._guard(BASE_STOPPED):
+        if not self._drained() or not self._guard(BASE_STOPPED):
             return None
         if not belt or not belt.get('at_end') or belt.get('order_id') != self._current_order:
             return None
@@ -502,7 +553,7 @@ class TripFsm:
         self._pending = PICK_POUCH
         self._deadline = self._now + self.config.pick_timeout_s
         return [SendGoal(PICK_POUCH, {'order_id': order.order_id, 'source': SOURCE_BELT,
-                                      'target_slot': order.slot})]
+                                      'target_slot': order.slot}, token=self._issue(PICK_POUCH))]
 
     def _enter_departing(self):
         if self.config.pharmacy_only:
@@ -517,7 +568,7 @@ class TripFsm:
         if stop is None:
             self._goto(RETURNING)
             return []
-        if not self._guard(AT_HOME) or self._waiting_retry():
+        if not self._drained() or not self._guard(AT_HOME) or self._waiting_retry():
             return None
         return self._send_goto(stop.zone_id, self.config.goto_timeout_ward_s)
 
@@ -529,7 +580,7 @@ class TripFsm:
         if stop is None:
             self._goto(NEXT_STOP)
             return []
-        if not self._guard(BASE_STOPPED):
+        if not self._drained() or not self._guard(BASE_STOPPED):
             # 계약 5절의 팔 동작 guard 는 PickPouch 와 ScanTag 둘 다다. ADR 표의
             # AUTHENTICATING 칸에는 안 적혀 있지만 계약이 "보내기 전에 같은 조건을 본다"고 한다.
             # 이게 없으면 도착 직후 base/stopped 가 아직 true 로 안 온 사이에 goal 이 나가고
@@ -538,21 +589,21 @@ class TripFsm:
         self._scan_attempts += 1
         self._pending = SCAN_TAG
         self._deadline = self._now + self.config.scan_timeout_s
-        return [SendGoal(SCAN_TAG, {'kind': stop.kind, 'zone_id': stop.zone_id})]
+        return [SendGoal(SCAN_TAG, {'kind': stop.kind, 'zone_id': stop.zone_id}, token=self._issue(SCAN_TAG))]
 
     def _enter_delivering(self):
         order_id = self._next_at_stop()
         if order_id is None:
             self._goto(NEXT_STOP)
             return []
-        if not self._guard(BASE_STOPPED):
+        if not self._drained() or not self._guard(BASE_STOPPED):
             return None
         self._current_order = order_id
         self._pick_attempts += 1
         self._pending = PICK_POUCH
         self._deadline = self._now + self.config.pick_timeout_s
         return [SendGoal(PICK_POUCH, {'order_id': order_id, 'source': SOURCE_DECK,
-                                      'target_slot': -1})]
+                                      'target_slot': -1}, token=self._issue(PICK_POUCH))]
 
     def _enter_next_stop(self):
         self._trip.stop_index += 1
@@ -563,7 +614,7 @@ class TripFsm:
         return []
 
     def _enter_returning(self):
-        if not self._guard(AT_HOME) or self._waiting_retry():
+        if not self._drained() or not self._guard(AT_HOME) or self._waiting_retry():
             return None
         return self._send_goto(self.config.dock_zone, self.config.goto_timeout_load_s)
 
@@ -695,7 +746,35 @@ class TripFsm:
         self._retry_at = None
         self._pending = GO_TO_ZONE
         self._deadline = self._now + timeout_s
-        return [SendGoal(GO_TO_ZONE, {'zone_id': zone_id})]
+        return [SendGoal(GO_TO_ZONE, {'zone_id': zone_id}, token=self._issue(GO_TO_ZONE))]
+
+    def _issue(self, name):
+        """새 token 을 만들고 그 이름으로 기다린다. 이전 token 은 이제 기다리지 않는다."""
+        self._seq += 1
+        token = Token(self._epoch, OWNER_TRIP, self._seq)
+        self._expected[name] = token
+        return token
+
+    def _cancel_pending(self):
+        """기다리던 goal 을 cancel 한다. 그 token 이 종결될 때까지(또는 cancel_wait_s wall) 대체 goal 을 막는다."""
+        if self._pending is None:
+            return []
+        action = self._pending
+        token = self._expected.pop(action, None)
+        self._pending = None
+        self._deadline = None
+        if token is None:
+            return [Cancel(action)]
+        self._draining[token] = None if self._wall is None else self._wall + self.config.cancel_wait_s
+        return [Cancel(action, token=token)]
+
+    def _drained(self):
+        """cancel 한 goal 이 모두 종결됐는가. wall 상한이 지난 것은 더 기다리지 않는다."""
+        if self._wall is not None:
+            for token, until in list(self._draining.items()):
+                if until is not None and self._wall >= until:
+                    del self._draining[token]
+        return not self._draining
 
     def _waiting_retry(self):
         return self._retry_at is not None and self._now < self._retry_at
