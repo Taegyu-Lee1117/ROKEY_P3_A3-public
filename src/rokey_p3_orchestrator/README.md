@@ -19,7 +19,7 @@
 
 | 모듈 | 무엇 |
 | --- | --- |
-| `terminal_states.py` | 시나리오 5절의 종료 상태 네 개 |
+| `terminal_states.py` | 주문 종료 상태 이름 네 개(`SUCCESS`·`HOLD_RETURN`·`ABORT`·`TIMEOUT`)의 상수와 종료 여부·트립 성공 판정 보조 함수. 현재 상태값 저장소는 아님 |
 | `order_pool.py` | 주문 풀 검사, 요청 큐(긴급 우선), `request_id` 형식, QR 접두 |
 | `request_pacer.py` | 발행기가 언제 어느 요청을 보낼지. epoch 따라 큐 다시 채우기, 리셋 뒤 대기 |
 | `run_log.py` | run 기록 한 줄 JSON, 주문별 종료 상태 판정, run 경계(`RunBook`: drain·라우팅) |
@@ -29,6 +29,22 @@
 | `status_view.py` | status_monitor 화면 조립. 받은 메시지 모으기(`StatusModel`)와 텍스트 한 장(`render`) |
 
 `ros_qos.py` 는 계약 2절의 QoS 약어(S·R·H·L)를 함수로 옮긴 것이고 `rclpy` 를 import 한다.
+
+## 실행 상태와 JSON의 역할 (현재 구현)
+
+| 대상 | 현재 역할 | 재시작 후 현재 상태 복원에 사용하나 |
+| --- | --- | --- |
+| `terminal_states.py` / `OrderStatus.msg` | 주문 종료 상태의 문자열 이름과 ROS 메시지의 숫자 코드를 정의한다. `terminal_states.py` 에는 `is_terminal()`·`trip_succeeded()` 보조 함수도 있다 | 아니요 |
+| `trip_fsm.py` / `orchestrator_node.py` | AMR별 트립 상태(`IDLE`, `DISPATCHING`, `TRANSIT` 등), epoch, 진행 중인 명령·주문을 실행 중 메모리에서 관리하고 ROS 액션·토픽으로 진행한다 | 아니요 |
+| `config/order_pool.yaml` / `config/dispenser.yaml` | 합성 주문 목록과 조제기 초기 재고·보충 선반을 입력한다. 종료 상태 코드나 실행 중 주문별 상태를 저장하지 않는다 | 아니요 |
+| `status_view.py` / `status_monitor` | 수신한 토픽으로 화면용 상태를 메모리에 모은다. 트립 단계는 이벤트로 추정하며 FSM 내부 상태를 읽지 않는다 | 아니요 |
+| `event_logger` 의 run별 `*.jsonl`·`meta.json` | 받은 이벤트·주문 상태·보관함 관측, 주문별 평가 판정, run 요약을 남긴다. 사람이 실행을 확인하고 지표·증거를 검토할 때 쓴다 | 아니요 |
+| Isaac ↔ ROS 어댑터의 JSON | `std_msgs/String` 토픽에 싣는 메시지 형식이다. 파일 저장 방식이 아니다 | 해당 없음 |
+| `experiments/protocols/*.json` | 실행 전에 정한 실험 조건이다. 실행 중 로봇 상태가 아니다 | 해당 없음 |
+
+run 파일의 `order_status.jsonl` 은 **주문 상태 메시지의 기록**이고, `orders.jsonl` 의 `SUCCESS` 는 `event_logger` 가 관측으로 판정한 **실험 결과**다. 어느 쪽도 지금 움직이는 로봇의 상태를 조회하는 저장소는 아니다. `Event.robot_id` 역시 이벤트가 가리키는 로봇 ID이지 DB의 로봇 행은 아니다. `terminal_states.py` 의 상수는 상태의 **가능한 이름**이고, 실제 주문별 상태는 실행 중 FSM·ROS 메시지와 run 기록에 나타난다. YAML 에 종료 상태값이 들어 있는 것은 아니다.
+
+현재 `main` 에는 `robot_id` 별 최신 운영 상태(`IDLE`/`RUNNING` 등), 현재 작업명령 코드와 명령 이력을 영속적으로 저장·조회하는 DB가 없다. 그런 기능은 별도 요구사항과 계약으로 정의해야 한다. 그때도 현재 상태·명령 이력의 DB와 run별 검증 원본은 용도가 다르다. 이 절은 현행 구현의 경계를 설명하며 DB 방식이나 상태 코드 체계를 확정하지 않는다.
 
 ## order_generator
 
@@ -178,6 +194,8 @@ ROS 를 import 하지 않는다. 시각 인자 `wall` 은 수신 쪽 monotonic �
   - false·예외·시한 초과면 **리셋 실패로 멈춘다.** Deliver 거부, `RESET_DONE` 없음, 재고 안 되돌림, 자동 재시도 없음, ERROR 로그 한 번과 그 뒤 10 s 마다. 새 `/orchestrator/reset` 이 새 epoch 로 0 부터 다시 시작한다.
   - 1-2(drain·`/sim/reset` 응답 대기) 중에 온 리셋 요청은 합류한다(epoch·상한 그대로, 응답 ok). 상한은 wall 이라 sim 이 멈춰도 돈다.
 - 복귀(도크) goal 이 거부되면 5 s 뒤 1회 더 보낸다(계약 5절). 끝내 거부·미도착이면 `DOCKED` 없이 Deliver `success=false` 다.
+- **종료는 리셋이 아니다.** 트립 도중 노드를 내리면(SIGINT·`destroy_node`·rclpy 종료) `Deliver` 실행은 0.2 s 안에 기다림을 풀고 goal 을 abort 한다.
+  주문 상태·이벤트는 새로 내지 않고, 결과의 `orders` 는 마지막으로 발행한 상태 그대로다. 사유(shutdown)는 결과에 칸이 없어 로그에만 남긴다.
 - **`SUCCESS` 를 내지 않는다.** 주장은 `DELIVERED` 까지이고 판정은 `event_logger` 가 한다(계약 8절).
 - 재고는 `config/dispenser.yaml` 이다. 리셋하면 이 파일의 값으로 되돌린다.
 

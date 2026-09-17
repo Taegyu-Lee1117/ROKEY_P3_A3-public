@@ -1,6 +1,6 @@
 name: CI
 
-# 항상 돈다. 대신 colcon 이 보지 않는 경로(문서, sim/)만 바뀐 변경에서는
+# 항상 돈다. 대신 colcon 이 보지 않는 경로(문서, sim/, web/, tests/)만 바뀐 변경에서는
 # colcon(ROS 2 설치 3.5분 + 빌드·테스트 5.5분)을 건너뛴다.
 # `CI gate` 가 항상 끝나는 job 이라 required check 로 걸어도 문서 PR 이 pending 에 머물지 않는다.
 # docs/process/github-governance.md 의 "봇 머지 조건" 1번.
@@ -43,15 +43,9 @@ jobs:
           fi
           changed=$(git diff --name-only "$BASE" "$HEAD")
           echo "$changed"
-          # colcon 이 보지 않는 경로만 바뀌면 빌드 대상이 없다.
-          #   문서·inbox·이슈 틀·PR 틀·CODEOWNERS: 코드가 아니다.
-          #   sim/: COLCON_IGNORE 가 있어 colcon 이 패키지로 보지 않는다. sim/tests/ 는
-          #         Evidence harness 가 ROS 없이 돌린다(그쪽 Isaac launcher 단계).
-          if echo "$changed" | grep -Ev '(^|/)[^/]*\.md$|^docs/|^inbox/|^sim/|^\.github/ISSUE_TEMPLATE/|^\.github/pull_request_template\.md$|^\.github/CODEOWNERS$' | grep -q .; then
-            echo "ros=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ros=false" >> "$GITHUB_OUTPUT"
-          fi
+          # colcon 이 보지 않는 경로(문서·inbox·sim·web·tests·이슈·PR 틀·CODEOWNERS)만 바뀌면 빌드 대상이 없다.
+          # 판정 규칙과 근거는 tools/ci_changed_paths.py, 단위 테스트는 tests/test_ci_changed_paths.py.
+          echo "$changed" | python3 tools/ci_changed_paths.py | tee -a "$GITHUB_OUTPUT"
 
   build-and-test:
     name: L1 · L2 (colcon build + test)
@@ -74,10 +68,19 @@ jobs:
 
       - name: colcon test
         shell: bash
+        env:
+          # L2 는 한 프로세스에 노드 여럿을 띄운다. 9/17 에 같은 프로세스 안 발견 실패가 2번 났다(test_stub_loop).
+          # 발견을 이 러너의 localhost 로 좁히고 도메인을 run 마다 바꿔 다른 DDS 트래픽과 섞이지 않게 한다.
+          # 테스트 step 안에서만 쓴다. 마스터 PC 의 launch 에는 영향이 없다.
+          # --executor sequential: colcon 은 기본으로 패키지 테스트를 동시에 돌려 같은 도메인에 다른 패키지의
+          # 노드·서버가 섞인다. 순서대로 돌려 패키지 사이 DDS 간섭을 없앤다(docker 4 CPU 에서 303.5 s → 305.8 s).
+          ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
         run: |
+          export ROS_DOMAIN_ID=$(( (GITHUB_RUN_ID + GITHUB_RUN_ATTEMPT) % 101 + 1 ))
+          echo "ROS_AUTOMATIC_DISCOVERY_RANGE=$ROS_AUTOMATIC_DISCOVERY_RANGE ROS_DOMAIN_ID=$ROS_DOMAIN_ID"
           source /opt/ros/jazzy/setup.bash
           source install/setup.bash
-          colcon test --event-handlers console_direct+
+          colcon test --executor sequential --event-handlers console_direct+
           colcon test-result --verbose
 
   gate:

@@ -43,6 +43,7 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from std_msgs.msg import String
 
+from rokey_p3_bringup.shutdown import spin_until_interrupted
 from rokey_p3_bringup import isaac_json
 from rokey_p3_interfaces.msg import BeltState, Event
 from rokey_p3_interfaces.srv import Dispense, Reset
@@ -303,13 +304,7 @@ def main(args=None):
     # 서비스 콜백이 응답을 기다리며 스레드를 잡는다. 응답 구독은 다른 스레드에서 돈다.
     executor = MultiThreadedExecutor(num_threads=8)
     executor.add_node(node)
-    try:
-        executor.spin()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    spin_until_interrupted(node, executor)
 
 
 if __name__ == '__main__':

@@ -206,11 +206,13 @@ def _common(node, module, monkeypatch):
     monkeypatch.setattr(module, 'rclpy', types.SimpleNamespace(ok=lambda: True))
     node._lock = threading.Lock()
     node._fence = ResetFence()
+    node._closing = threading.Event()
     node._epoch = 0
     node._goal_active = False
     node._homing = False
     node._homing_cancelled = False
     node._gripper_closed = False
+    node._holding_seen = False
     node._joint_names = [f'joint_{i}' for i in range(1, 7)]
     node._home_tolerance = 0.05
     node._command_rate_hz = 50.0
@@ -232,7 +234,7 @@ def m0609_harness(nodes, monkeypatch, start):
              'send_joint_command', 'set_gripper', 'dropped', 'publish_event', 'sim_now', 'wait', 'move_to',
              '_wait_until_reached', 'start_homing', '_home_worker', '_wait_for_joints', '_homing_stopped',
              'stop_homing', '_accept_refill', '_execute_refill', '_publish_feedback', '_run_refill',
-             '_wait_for_hold', '_stopped', '_return_home', '_limit_text')
+             '_wait_for_hold', '_stopped', '_return_home', '_limit_text', 'close', '_on_holding', '_end_goal')
     node = type('M0609Harness', (), {n: getattr(m0609.M0609ArmNode, n) for n in names})()
     _common(node, m0609, monkeypatch)
     node._joints = m0609.Freshness(m0609.STALE_JOINTS_S)
@@ -261,7 +263,8 @@ def ur5_harness(nodes, monkeypatch, start):
     names = ('on_reset_begin', 'on_reset', 'fenced', 'generation', 'fence_moved', '_wait_goal_idle',
              'joint_positions', 'epoch', 'set_goal_active', 'goal_active', 'homing', 'moving', 'send_joint_command',
              'set_gripper', 'gripper_closed', 'publish_event', 'home_joints', 'sim_now', 'wait', 'move_to',
-             'move_home', 'start_homing', '_homing_stopped', 'stop_homing', '_accept_pick', '_execute_pick')
+             'move_home', 'start_homing', '_homing_stopped', 'stop_homing', '_accept_pick', '_execute_pick', 'close',
+             '_stopped_outcome', '_end_goal')
     node = type('ArmHarness', (), {n: getattr(arm.ArmNode, n) for n in names})()
     _common(node, arm, monkeypatch)
     node._joints = arm.Freshness(arm.STALE_JOINTS_S)

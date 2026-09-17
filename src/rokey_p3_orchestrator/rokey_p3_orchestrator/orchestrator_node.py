@@ -45,6 +45,10 @@ from rokey_p3_orchestrator.dispenser_inventory import load_inventory
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
 
 DEFAULT_ROBOT_ID = 'amr_1'
+#: Deliver 실행이 트립 끝을 기다리며 종료 여부를 보는 주기(wall).
+DELIVER_POLL_S = 0.2
+#: close() 가 Deliver 실행이 abort 를 마치기를 기다리는 상한(wall). 액션 서버를 내리기 전에 abort 가 나가게 한다.
+CLOSE_WAIT_S = 1.0
 STATE_FRESH_S = 1.0          # 계약 4절: 상태 토픽(H)의 신선도는 wall 로 잰다
 RESET_SETTLE_S = 3.0         # 계약 6절 5: RESET_DONE 뒤 3 s wall
 
@@ -173,6 +177,9 @@ class OrchestratorNode(Node):
         self._unsent_cancels = []     # 보내기 전에 cancel 한 goal. 다음 tick 에 종결로 알린다
         self._status = {}
         self._deliver_done = threading.Event()
+        self._closing = threading.Event()     # 노드를 내리는 중. Deliver 실행이 기다림을 풀고 abort 한다
+        self._deliver_idle = threading.Event()  # Deliver 실행 콜백이 돌고 있지 않다
+        self._deliver_idle.set()
         self._deliver_result = None
         self._server_wait = ServerWait(float(self.get_parameter('server_wait_s').value))
 
@@ -325,6 +332,13 @@ class OrchestratorNode(Node):
         return GoalResponse.ACCEPT
 
     def _execute_deliver(self, goal_handle):
+        self._deliver_idle.clear()
+        try:
+            return self._run_deliver(goal_handle)
+        finally:
+            self._deliver_idle.set()
+
+    def _run_deliver(self, goal_handle):
         request = goal_handle.request.request
         self._deliver_done.clear()
         with self._lock:
@@ -333,16 +347,62 @@ class OrchestratorNode(Node):
             commands = self._fsm.request(self._to_fsm_request(request))
             self._run(commands)
         if not commands:
-            goal_handle.abort()
+            self._end_goal(goal_handle, 'abort')
             return Deliver.Result(success=False)
-        self._deliver_done.wait()
+        # 트립 끝(Finish)을 기다린다. 노드를 내리거나 rclpy 가 꺼지면 풀고 abort 한다. 시한 없이 기다리면
+        # 실행 스레드가 안 끝나 인터프리터 종료(concurrent.futures join)가 멈춘다(정비 L2 관측).
+        while not self._deliver_done.wait(DELIVER_POLL_S):
+            if self._closing.is_set() or not rclpy.ok():
+                return self._abort_on_shutdown(goal_handle, request.request_id)
         with self._lock:
             result, aborted = self._deliver_result
-        if aborted:
-            goal_handle.abort()
-        else:
-            goal_handle.succeed()
+        self._end_goal(goal_handle, 'abort' if aborted else 'succeed')
         return result
+
+    def _abort_on_shutdown(self, goal_handle, request_id):
+        """종료는 리셋이 아니다. 주문 상태·이벤트를 새로 내지 않고 goal 만 abort 한다.
+
+        결과의 orders 는 지금까지 발행한 마지막 상태 그대로다. Deliver.Result 에 사유 칸이 없어 로그에만 남긴다.
+        """
+        self.get_logger().info(f'{request_id}: 노드 종료(shutdown). 트립을 끝내지 않고 Deliver goal 을 abort 한다.')
+        with self._lock:
+            result = Deliver.Result(success=False, orders=list(self._status.values()))
+        self._end_goal(goal_handle, 'abort')
+        return result
+
+    def _end_goal(self, goal_handle, how):
+        """goal 을 succeed·abort·canceled 로 닫는다. 종료 중 발행이 실패하면 debug 한 줄로 넘긴다.
+
+        종료 중 = close 가 불렸거나 context 가 내려갔다. SIGINT 에서는 rclpy 신호 처리기가 context 를 먼저 내려
+        액션 서버 publisher 가 무효다. 그때 나는 RCLError("feedback publisher is invalid")는 고장이 아니라
+        ERROR·traceback 을 남기지 않는다. 종료가 아니면 그대로 올린다.
+        상태 전이를 아예 건너뛰지는 않는다. 실행 콜백이 종결 상태 없이 끝나면 rclpy 가 콜백 밖에서 다시
+        abort 해서 거기서 예외가 나기 때문이다(정비 변형 시험으로 확인, 9/17).
+        """
+        try:
+            getattr(goal_handle, how)()
+        except Exception as error:
+            if not (self._closing.is_set() or not rclpy.ok()):
+                raise
+            self.get_logger().debug(f'종료 중이라 goal {how} 를 보내지 못했다: {error}')
+
+    def close(self):
+        """종료 경로. Deliver 실행이 기다림을 풀고 abort 를 마치기를 CLOSE_WAIT_S 까지 기다린다. 여러 번 불러도 된다.
+
+        플래그를 먼저 켠다. 이중 SIGINT 로 이 대기 중에 KeyboardInterrupt 가 나도 플래그는 이미 켜져 있어
+        실행 스레드는 다음 주기(DELIVER_POLL_S)에 풀린다.
+        대기는 abort 가 액션 서버를 내리기 전에 나가게 하려는 것뿐이다.
+        """
+        self._closing.set()
+        try:
+            if not self._deliver_idle.wait(CLOSE_WAIT_S):
+                self.get_logger().warning(f'Deliver 실행이 {CLOSE_WAIT_S:g} s 안에 안 끝났다. 그대로 노드를 내린다.')
+        except KeyboardInterrupt:
+            pass        # 이중 SIGINT. 플래그는 이미 켜져 실행 스레드는 다음 주기에 풀린다. traceback 없이 넘긴다
+
+    def destroy_node(self):
+        self.close()
+        return super().destroy_node()
 
     # 리셋 barrier ---------------------------------------------------------
 

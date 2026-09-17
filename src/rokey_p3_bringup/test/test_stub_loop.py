@@ -15,6 +15,8 @@ import pytest
 
 rclpy = pytest.importorskip('rclpy')
 
+from l2_discovery import wait_for_discovery  # noqa: E402  (rclpy 가 있을 때만)
+
 # 계약 2.6절 1인 배송 SUCCESS 한 바퀴. ARRIVING 은 긴급만이라 여기 없다.
 CONTRACT_ORDER = [
     'REQUEST_ACCEPTED', 'AMR_DOCKED_LOAD', 'DISPENSED', 'POUCH_AT_END',
@@ -81,6 +83,7 @@ def run_one_lap(tmp_path):
             executor.add_node(node)
         thread = threading.Thread(target=executor.spin, daemon=True)
         thread.start()
+        wait_for_discovery(nodes)       # 발견 실패는 트립 시한(90 s) 전에 원인을 밝히고 실패한다
 
         generator = nodes['generator']
         deadline = time.monotonic() + LAP_TIMEOUT_S

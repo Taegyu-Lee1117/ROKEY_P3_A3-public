@@ -22,10 +22,12 @@
   at_home 을 다시 보고, goal 로 홈을 떠났으면 기존대로 스스로 복귀한다.
 
 v0 는 관절 공간 waypoint 티칭이다. 선반 1자리, 슬롯 a·b 의 접근·삽입 자세, 홈 자세를
-파라미터로 받는다. M0609 의 DH·USD 조인트 이름·관절 한계는 **마스터에서 확인**한다.
+파라미터로 받는다. 실행 중 FK·IK 솔버는 호출하지 않는다. USD 조인트 이름·관절 한계와
+teach 값은 **마스터에서 확인**한다. Isaac `selfdemo` 의 Lula IK 는 별도 실행 경로다.
 `open_loop` 이면 joint_states·holding 없이 시퀀스를 낸다(브릿지가 M0609 를 아직 안 낼 때).
 """
 
+import contextlib
 import threading
 import time
 
@@ -122,7 +124,10 @@ class M0609ArmNode(Node):
         # goal 을 받은 뒤 홈 복귀를 끝내기 전까지 true. 리셋 뒤 다시 복귀할지 정한다.
         self._left_home = False
         self._gripper_closed = False
+        self._holding_seen = False       # 기동 뒤 holding 을 한 번이라도 받았나(쥔 채 시작 경고 한 번)
         self._fence = ResetFence()
+        # 노드를 내리는 중. 보충·홈 복귀가 멈추고 관절·그리퍼 명령·이벤트를 더 내지 않는다.
+        self._closing = threading.Event()
 
         self._callbacks = ReentrantCallbackGroup()
         namespace = f'/{self._robot_id}'
@@ -170,6 +175,10 @@ class M0609ArmNode(Node):
     def _on_holding(self, msg):
         with self._lock:
             self._holding.update(bool(msg.data))
+            first, self._holding_seen = not self._holding_seen, True
+        if first and msg.data:
+            # 쥔 채 종료(#113) 뒤 재기동일 수 있다. 자동으로 열면 쥔 물체를 떨어뜨리므로 열지 않는다.
+            self.get_logger().warn('쥔 채 시작했다(gripper/holding=true). 다음 보충은 그리퍼를 열고 시작한다.')
 
     def _on_event(self, msg):
         """epoch 는 orchestrator 만 발급한다. 본 것 중 가장 큰 값을 따른다(계약 4절)."""
@@ -280,7 +289,7 @@ class M0609ArmNode(Node):
 
     def send_joint_command(self, joints):
         """6개만 position 으로 낸다. 움직일 이유가 없거나 관절값이 stale 이거나 리셋 barrier 중이면 내지 않는다."""
-        if self.fenced() or not self.moving():
+        if self._closing.is_set() or self.fenced() or not self.moving():
             return False
         if self.joint_positions() is None:
             self.get_logger().warn('joint_states 가 1.0 s 없다. 관절 명령을 멈춘다.',
@@ -297,8 +306,8 @@ class M0609ArmNode(Node):
         return True
 
     def set_gripper(self, closed):
-        """그리퍼 명령. true = 닫기. Isaac 쪽 구현은 simulation 레인이다. barrier 중이면 안 낸다."""
-        if self.fenced():
+        """그리퍼 명령. true = 닫기. Isaac 쪽 구현은 simulation 레인이다. barrier·종료 중이면 안 낸다."""
+        if self._closing.is_set() or self.fenced():
             return
         self._gripper_closed = bool(closed)
         self._gripper_pub.publish(Bool(data=self._gripper_closed))
@@ -308,7 +317,9 @@ class M0609ArmNode(Node):
         return self._gripper_closed and self.gripper_holding() is False
 
     def publish_event(self, name, detail=''):
-        """`/events`. stamp 는 sim time, epoch 는 필수다(계약 2.5절)."""
+        """`/events`. stamp 는 sim time, epoch 는 필수다(계약 2.5절). 종료 중이면 내지 않는다."""
+        if self._closing.is_set():
+            return
         message = Event()
         message.header.stamp = self.get_clock().now().to_msg()
         message.name = name
@@ -328,7 +339,7 @@ class M0609ArmNode(Node):
         start_wall = time.monotonic()
         wall_limit = sim_seconds + 4.0
         while rclpy.ok():
-            if cancelled is not None and cancelled():
+            if self._closing.is_set() or (cancelled is not None and cancelled()):
                 return False
             if self.sim_now() - start_sim >= sim_seconds:
                 return True
@@ -380,8 +391,8 @@ class M0609ArmNode(Node):
         """결과를 돌려준 뒤에 홈으로 간다. 그동안 at_home 은 false 다."""
         self.stop_homing()
         with self._lock:
-            if self._fence.fenced:
-                return               # 리셋 barrier 중에는 홈으로 가지 않는다. RESET_DONE 뒤 on_reset 이 다시 본다
+            if self._fence.fenced or self._closing.is_set():
+                return               # 리셋 barrier·종료 중에는 홈으로 가지 않는다. RESET_DONE 뒤 on_reset 이 다시 본다
             self._homing = True
             self._homing_cancelled = False
             generation = self._fence.generation
@@ -409,7 +420,7 @@ class M0609ArmNode(Node):
     def _wait_for_joints(self, cancelled):
         """리셋 직후엔 캐시가 비어 있다. joint_states 한 주기를 wall 1.0 s 까지 기다린다(계약 2.1절)."""
         deadline = time.monotonic() + STALE_JOINTS_S
-        while rclpy.ok() and not cancelled():
+        while rclpy.ok() and not cancelled() and not self._closing.is_set():
             joints = self.joint_positions()
             if joints is not None or time.monotonic() > deadline:
                 return joints
@@ -418,7 +429,7 @@ class M0609ArmNode(Node):
 
     def _homing_stopped(self):
         with self._lock:
-            return self._homing_cancelled
+            return self._homing_cancelled or self._closing.is_set()
 
     def stop_homing(self, limit_s=2.0):
         with self._lock:
@@ -468,12 +479,13 @@ class M0609ArmNode(Node):
             item = goal_handle.request.item_id
             if status == STATUS_CANCELLED:
                 self.get_logger().info(f'Refill {item}: 취소됨. {detail}')
-                goal_handle.canceled()
+                self._end_goal(goal_handle, 'canceled')
             elif status == STATUS_OK:
-                goal_handle.succeed()
+                self._end_goal(goal_handle, 'succeed')
             else:
-                self.get_logger().warn(f'Refill {item}: 실패. {detail}')
-                goal_handle.abort()
+                if not (self._closing.is_set() or not rclpy.ok()):
+                    self.get_logger().warn(f'Refill {item}: 실패. {detail}')
+                self._end_goal(goal_handle, 'abort')
             return result
         finally:
             self.set_goal_active(False)
@@ -492,7 +504,7 @@ class M0609ArmNode(Node):
         (장착은 이미 끝났다). 로그를 남기고 결과 뒤 finally 가 한 번 더 복귀를 시도한다.
         """
         def stopped():
-            return self.fence_moved(generation)
+            return self.fence_moved(generation) or self._closing.is_set() or not rclpy.ok()
 
         if stopped() or self.fenced():
             return False
@@ -520,7 +532,8 @@ class M0609ArmNode(Node):
             return STATUS_FAILED, '리셋 barrier', ''
 
         def cancelled():
-            return goal_handle.is_cancel_requested or self.fence_moved(generation) or self.sim_now() > deadline
+            return (goal_handle.is_cancel_requested or self.fence_moved(generation) or self._closing.is_set()
+                    or self.sim_now() > deadline)
 
         letter = seq.slot_letter(goal.slot)
         steps = seq.plan_refill(goal.slot, self._poses)
@@ -530,6 +543,8 @@ class M0609ArmNode(Node):
             detail = self._limit_text(*violation)
             self.get_logger().error(f'Refill {goal.item_id}: 관절 한계 밖이라 보내지 않는다. {detail}')
             return STATUS_FAILED, detail, ''
+        # 시작에 그리퍼를 한 번 연다. 쥔 채 종료·재기동 뒤일 수 있다. 이미 열려 있으면 무해하다.
+        self.set_gripper(False)
         for step in steps:
             self._publish_feedback(goal_handle, step.phase)
             if not self.move_to(step.joints, cancelled):
@@ -571,6 +586,11 @@ class M0609ArmNode(Node):
 
     def _stopped(self, goal_handle, deadline, detail):
         """이동·대기가 중단된 이유를 status 로 나눈다."""
+        if self._closing.is_set() or not rclpy.ok():
+            # 종료는 리셋이 아니다(#111). 이벤트 없이 abort 한다. 캐니스터를 쥔 채일 수 있지만 그리퍼를 열지 않는다.
+            self.get_logger().info(f'Refill {goal_handle.request.item_id}: 노드 종료(shutdown). abort 한다. '
+                                   f'그리퍼는 그대로 둔다(closed={self._gripper_closed}).')
+            return STATUS_FAILED, f'shutdown. {detail}', ''
         if goal_handle.is_cancel_requested:
             return STATUS_CANCELLED, detail, ''
         if self.fenced():
@@ -578,6 +598,33 @@ class M0609ArmNode(Node):
         if self.sim_now() > deadline:
             return STATUS_FAILED, f'timeout {self._refill_timeout} s sim. {detail}', ''
         return STATUS_FAILED, detail, ''
+
+    def _end_goal(self, goal_handle, how):
+        """goal 을 succeed·abort·canceled 로 닫는다. 종료 중 발행이 실패하면 debug 한 줄로 넘긴다.
+
+        종료 중 = close 가 불렸거나 context 가 내려갔다. SIGINT 에서는 rclpy 신호 처리기가 context 를 먼저 내려
+        액션 서버 publisher 가 무효다. 그때 나는 RCLError("feedback publisher is invalid")는 고장이 아니라
+        ERROR·traceback 을 남기지 않는다. 종료가 아니면 그대로 올린다.
+        상태 전이를 아예 건너뛰지는 않는다. 실행 콜백이 종결 상태 없이 끝나면 rclpy 가 콜백 밖에서 다시
+        abort 해서 거기서 예외가 나기 때문이다(정비 변형 시험으로 확인, 9/17).
+        """
+        try:
+            getattr(goal_handle, how)()
+        except Exception as error:
+            if not (self._closing.is_set() or not rclpy.ok()):
+                raise
+            self.get_logger().debug(f'종료 중이라 goal {how} 를 보내지 못했다: {error}')
+
+    def close(self):
+        """종료 경로. 보충·홈 복귀가 멈추고 관절·그리퍼 명령·이벤트를 더 내지 않는다. 여러 번 불러도 된다."""
+        self._closing.set()
+        # 이중 SIGINT 로 대기 중 KeyboardInterrupt 가 나도 플래그는 이미 켜져 루프가 곧 멈춘다. traceback 없이 넘긴다.
+        with contextlib.suppress(KeyboardInterrupt):
+            self.stop_homing()
+
+    def destroy_node(self):
+        self.close()
+        return super().destroy_node()
 
 
 def main(args=None):

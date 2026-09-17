@@ -1,0 +1,705 @@
+"""Plain-Python checks for sim/standalone/pharmacy_stage.py and sim/standalone/p3sim; Isaac is not started.
+
+    python3 -m unittest discover -s sim/tests -p 'test_*stage*.py'
+"""
+
+import contextlib
+import importlib.util
+import io
+import json
+import sys
+import unittest
+from pathlib import Path
+
+STANDALONE = Path(__file__).resolve().parents[1] / "standalone"
+sys.path.insert(0, str(STANDALONE))
+
+from p3sim import belt, bridge, common, pouch, reset  # noqa: E402
+
+ISAAC_MODULES = ("isaacsim", "omni", "pxr", "carb", "rclpy")
+ROOM_OUTLET = (1.35, 1.0, 0.75)
+
+
+def load_stage():
+    spec = importlib.util.spec_from_file_location("pharmacy_stage", STANDALONE / "pharmacy_stage.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+STAGE = load_stage()
+
+
+class ImportAndArgumentTests(unittest.TestCase):
+    def test_import_does_not_touch_isaac(self):
+        before = {name for name in sys.modules if name.split(".")[0] in ISAAC_MODULES}
+        load_stage()
+        self.assertEqual(before, {name for name in sys.modules if name.split(".")[0] in ISAAC_MODULES})
+
+    def test_defaults_are_consistent(self):
+        args = STAGE.parse_args([])
+        self.assertEqual([-0.10, 0.33], args.rail_y_limits)
+        self.assertEqual([1e7, 1e5, 1e8], args.rail_drive)
+        self.assertEqual("selfdemo", args.mode)
+        self.assertEqual([], STAGE.validate(args))
+        layout = STAGE.room(args)
+        self.assertEqual(15, len(layout["cells"]))  # 3 rows x 5 columns of canisters
+        self.assertEqual(ROOM_OUTLET, layout["belt_start"])  # belt starts at the dispenser outlet
+
+    def test_bad_spawn_ranges_are_reported(self):
+        problems = STAGE.validate(STAGE.parse_args(["--spawn-along", "0.0 1.6", "--spawn-lateral", "-0.2 0.2"]))
+        self.assertEqual(2, len(problems))
+
+    def test_room_rules(self):
+        self.assertTrue(any("--pick-cell" in p for p in STAGE.validate(STAGE.parse_args(["--pick-cell", "9", "9"]))))
+        self.assertTrue(any("through the wall" in p for p in STAGE.validate(STAGE.parse_args(["--wall-x", "5"]))))
+        self.assertTrue(any("canister-size" in p
+                            for p in STAGE.validate(STAGE.parse_args(["--room-canister-size", "0.4 0.1 0.1"]))))
+
+    def test_pair_rejects_reversed_range(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            STAGE.build_parser().parse_args(["--spawn-yaw", "0.3 -0.3"])
+
+    def test_known_orders(self):
+        self.assertTrue(STAGE.is_known("ord-0001", None))
+        self.assertFalse(STAGE.is_known("ORD-1", None))
+        self.assertFalse(STAGE.is_known("ord-0009", {"ord-0001"}))
+
+
+class BridgeTests(unittest.TestCase):
+    README = (Path(__file__).resolve().parents[1] / "README.md").read_text()
+
+    def test_readme_examples_validate(self):
+        # The table in sim/README.md is the reference; every example line there must match its topic's schema.
+        lines = self.README.split("\n")
+        start = lines.index("예시(글자 그대로. 키 순서는 의미 없고 Isaac 은 키를 정렬해 낸다):")
+        checked = 0
+        topic = None
+        for line in lines[start:]:
+            if line.startswith("## "):
+                break
+            if line.startswith("/isaac/"):
+                topic = line.split()[0]
+            elif line.startswith("{") and topic:
+                message = json.loads(line)
+                problems = bridge.validate(topic, message)
+                if topic == bridge.DISPENSE_REQUEST and message["request_id"] == "":
+                    self.assertEqual(["request_id is empty"], problems)
+                else:
+                    self.assertEqual([], problems, line)
+                    self.assertEqual(line, bridge.encode(topic, **{k: v for k, v in message.items() if k != "v"}))
+                checked += 1
+        self.assertEqual(13, checked)
+
+    def test_decode_reports_problems(self):
+        self.assertEqual(["not JSON: Expecting value: line 1 column 1 (char 0)"],
+                         bridge.decode(bridge.RESET_REQUEST, "nope")[1])
+        _msg, problems = bridge.decode(bridge.RESET_REQUEST, '{"v":1,"epoch":-1}')
+        self.assertIn("epoch out of uint32 range", problems)
+        _msg, problems = bridge.decode(bridge.RESET_REQUEST, '{"v":1,"epoch":true}')
+        self.assertIn("epoch must be an integer", problems)
+        _msg, problems = bridge.decode(bridge.RESET_REQUEST, '{"v":2,"epoch":1,"x":0}')
+        self.assertIn("unexpected fields ['x']", problems)
+
+    def test_pick_notice_schema_and_rules(self):
+        good = {"v": 1, "stamp": {"sec": 1, "nanosec": 0}, "epoch": 3, "order_id": "ord-0001",
+                "source": "POUCH_PICKED"}
+        self.assertEqual([], bridge.validate(bridge.PICK_NOTICE, good))
+        self.assertIn("source must be one of ['POUCH_PICKED']",
+                      bridge.validate(bridge.PICK_NOTICE, {**good, "source": "gripper_command"}))
+        self.assertIn("order_id is empty", bridge.validate(bridge.PICK_NOTICE, {**good, "order_id": ""}))
+        self.assertEqual((True, ""), bridge.pick_notice_applies(good, 3, "ord-0001", True))
+        self.assertFalse(bridge.pick_notice_applies({**good, "epoch": 2}, 3, "ord-0001", True)[0])
+        self.assertFalse(bridge.pick_notice_applies(good, 3, "ord-0002", True)[0])
+        self.assertFalse(bridge.pick_notice_applies(good, 3, "ord-0001", False)[0])
+
+    def test_encode_refuses_bad_messages(self):
+        with self.assertRaises(ValueError):
+            bridge.encode(bridge.BELT, stamp={"sec": 1}, occupied=True, at_end=False, order_id="", epoch=0)
+
+    def test_stamp_rounds_into_range(self):
+        self.assertEqual({"sec": 2, "nanosec": 0}, bridge.stamp(1.9999999999))
+        self.assertEqual({"sec": 118, "nanosec": 200000000}, bridge.stamp(118.2))
+
+    def test_every_topic_has_qos_and_schema(self):
+        topics = {bridge.DISPENSE_REQUEST, bridge.DISPENSE_RESPONSE, bridge.RESET_REQUEST, bridge.RESET_RESPONSE,
+                  bridge.BELT, bridge.EVENTS, bridge.PICK_NOTICE}
+        self.assertEqual(topics, set(bridge.QOS))
+        self.assertEqual(topics, set(bridge.SCHEMAS))
+        self.assertEqual(("reliable", "transient_local", 500), bridge.QOS[bridge.EVENTS])
+        self.assertEqual(("reliable", "volatile", 1), bridge.QOS[bridge.BELT])
+
+
+class BeltTests(unittest.TestCase):
+    def model(self):
+        return belt.BeltModel(length=1.2, width=0.2, end_zone_length=0.15, settle_speed=0.01, settle_time_s=0.3)
+
+    def test_dispense_rule_order(self):
+        model = self.model()
+        self.assertEqual(belt.NOT_READY, model.decide_dispense("ord-0001", ready=False, known_order=False))
+        self.assertEqual(belt.UNKNOWN_ORDER, model.decide_dispense("x", ready=True, known_order=False))
+        self.assertEqual("", model.decide_dispense("ord-0001", ready=True, known_order=True))
+        self.assertEqual([belt.DISPENSED], model.accept("r001-0001", "ord-0001", 0.0))
+        self.assertEqual(belt.BELT_OCCUPIED, model.decide_dispense("ord-0002", ready=True, known_order=True))
+
+    def test_pool_exhausted_comes_after_contract_rejections(self):
+        model = self.model()
+        self.assertEqual(belt.POOL_EXHAUSTED, model.decide_dispense("ord-0001", True, True, pouch_available=False))
+        self.assertEqual(belt.UNKNOWN_ORDER, model.decide_dispense("x", True, False, pouch_available=False))
+        self.assertNotIn(belt.POOL_EXHAUSTED, belt.DISPENSE_REJECTIONS)  # stage-only value, not contract 2.1
+
+    def test_first_epoch_is_one(self):
+        self.assertEqual(1, belt.FIRST_EPOCH)
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        self.assertIn('"epoch": beltlib.FIRST_EPOCH', source)
+        self.assertNotIn("is exhausted; raise --pouch-pool", source)
+
+    def test_stage_stand_in_and_reset_scope(self):
+        args = STAGE.parse_args(["--mode", "ros", "--ros-pick-stand-in-s", "2"])
+        self.assertEqual(2.0, args.ros_pick_stand_in_s)
+        self.assertEqual(0.0, STAGE.parse_args([]).ros_pick_stand_in_s)
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        reset_body = source[source.index("def do_reset"):source.index("def handle_ros")]
+        for needle in ("set_joint_positions(arm[\"home_positions\"])", "cell.robot.set_joint_positions",
+                       "obj.set_world_pose", "park(index)", "set_belt(0.0)"):
+            self.assertIn(needle, reset_body)
+
+    def test_travel_stop_settle_then_at_end_once(self):
+        model = self.model()
+        model.accept("r001-0001", "ord-0001", 0.0)
+        events, notes = model.observe((0.5, 0.0, 0.0), 0.15, 1.0)
+        self.assertEqual(([], []), (events, notes))
+        self.assertTrue(model.running)
+        events, notes = model.observe((1.10, 0.0, 0.0), 0.15, 2.0)
+        self.assertEqual(["stop_belt"], notes)
+        self.assertFalse(model.at_end)
+        self.assertEqual([], model.observe((1.12, 0.0, 0.0), 0.005, 2.1)[0])
+        self.assertEqual([belt.POUCH_AT_END], model.observe((1.12, 0.0, 0.0), 0.004, 2.5)[0])
+        self.assertEqual({"occupied": True, "at_end": True, "order_id": "ord-0001"}, model.state())
+        self.assertEqual([], model.observe((1.12, 0.0, 0.0), 0.0, 3.0)[0])
+
+    def test_moving_again_restarts_settling(self):
+        model = self.model()
+        model.accept("r", "ord-0001", 0.0)
+        model.observe((1.10, 0.0, 0.0), 0.2, 1.0)
+        model.observe((1.12, 0.0, 0.0), 0.005, 1.1)
+        model.observe((1.13, 0.0, 0.0), 0.05, 1.3)
+        self.assertEqual([], model.observe((1.13, 0.0, 0.0), 0.0, 1.5)[0])
+        self.assertEqual([belt.POUCH_AT_END], model.observe((1.13, 0.0, 0.0), 0.0, 1.8)[0])
+
+    def test_pouch_off_the_belt_clears_state(self):
+        model = self.model()
+        model.accept("r", "ord-0001", 0.0)
+        _events, notes = model.observe((1.5, 0.0, 0.0), 0.3, 1.0)
+        self.assertEqual(["pouch_left_belt"], notes)
+        self.assertEqual({"occupied": False, "at_end": False, "order_id": ""}, model.state())
+        model.accept("r", "ord-0002", 2.0)
+        self.assertEqual(["pouch_left_belt"], model.observe(None, 0.0, 2.1)[1])
+
+    def test_at_end_timeout_note_once(self):
+        model = self.model()
+        model.accept("r", "ord-0001", 0.0)
+        self.assertEqual(["at_end_timeout"], model.observe((0.1, 0.0, 0.0), 0.0, 20.5)[1])
+        self.assertEqual([], model.observe((0.1, 0.0, 0.0), 0.0, 21.0)[1])
+
+    def test_belt_frame_follows_yaw(self):
+        along, lateral, up = belt.belt_frame((0.0, 1.0, 0.5), (0.0, 0.0, 0.1), 1.5707963267948966)
+        self.assertAlmostEqual(1.0, along)
+        self.assertAlmostEqual(0.0, lateral)
+        self.assertAlmostEqual(0.4, up)
+
+    def test_invalid_geometry(self):
+        with self.assertRaises(ValueError):
+            belt.BeltModel(length=1.0, width=0.2, end_zone_length=2.0)
+
+
+class PouchTests(unittest.TestCase):
+    def test_same_seed_epoch_index_gives_same_spawn(self):
+        first = pouch.sample_spawn(pouch.spawn_rng(7, 3, 2), (0.05, 0.15), (-0.04, 0.04), (-0.3, 0.3))
+        again = pouch.sample_spawn(pouch.spawn_rng(7, 3, 2), (0.05, 0.15), (-0.04, 0.04), (-0.3, 0.3))
+        other = pouch.sample_spawn(pouch.spawn_rng(8, 3, 2), (0.05, 0.15), (-0.04, 0.04), (-0.3, 0.3))
+        self.assertEqual(first, again)
+        self.assertNotEqual(first, other)
+        self.assertTrue(0.05 <= first[0] <= 0.15 and -0.04 <= first[1] <= 0.04 and -0.3 <= first[2] <= 0.3)
+
+    def test_order_ids_from_pool_text(self):
+        text = "orders:\n  - {order_id: ord-0001, bed: a}\n  - {order_id: 'ord-0002'}\n# order_id: bad\n"
+        self.assertEqual({"ord-0001", "ord-0002"}, pouch.order_ids_from_pool_text(text))
+        repo_pool = Path(__file__).resolve().parents[2] / "src/rokey_p3_orchestrator/config/order_pool.yaml"
+        if repo_pool.is_file():
+            self.assertIn("ord-0001", pouch.order_ids_from_pool_text(repo_pool.read_text()))
+
+    def test_belt_to_world_and_prim_name(self):
+        x, y, z = pouch.belt_to_world((1.0, 2.0, 0.1), 0.0, 0.2, -0.05, 0.03)
+        self.assertEqual((1.2, 1.95, 0.13), (round(x, 6), round(y, 6), round(z, 6)))
+        self.assertEqual("Pouch_ord_0001_0003", pouch.pouch_prim_name("ord-0001", 3))
+
+
+class LayoutTests(unittest.TestCase):
+    def setUp(self):
+        from p3sim import layout
+        self.layout = layout
+        self.room = layout.default_layout()
+
+    def test_shelf_cells_sit_on_boards(self):
+        boxes, cells = self.layout.shelf_boxes((0.0, 1.0, 0.0), 3, 2, (0.3, 0.4), 0.3, plinth=0.2)
+        self.assertEqual({(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)}, set(cells))
+        self.assertEqual((0.15, 1.15, 0.2), tuple(round(v, 6) for v in cells[(0, 0)]))
+        self.assertAlmostEqual(0.6, cells[(1, 2)][2])
+        self.assertEqual(3 + 2, len(boxes))  # back, two sides, two boards; open top
+        closed, _cells = self.layout.shelf_boxes((0.0, 1.0, 0.0), 3, 2, (0.3, 0.4), 0.3, plinth=0.2, open_top=False)
+        self.assertEqual(3 + 3, len(closed))
+
+    def test_dispenser_inlets_face_the_rail_and_outlet_faces_the_corridor(self):
+        _boxes, inlets, outlet = self.layout.dispenser_boxes((1.0, 1.0, 0.0), (0.7, 0.6, 1.6), (0.1, 0.1, 0.12), 0.85,
+                                                              0.01, 0.75, (0.08, 0.2, 0.12))
+        self.assertLess(inlets["a"][0], inlets["b"][0])
+        self.assertLess(inlets["a"][1], 1.0 - 0.3)  # in front of the -y face
+        self.assertEqual((1.35, 1.0, 0.75), outlet)
+
+    def test_wall_leaves_the_belt_opening_and_door_empty(self):
+        boxes = self.layout.wall_boxes(2.7, (-1.5, 1.6), 2.4, 0.1, (0.85, 1.15), (0.6, 0.95), -0.6, 0.9)
+        names = {box.name for box in boxes}
+        self.assertIn("Wall_belt_below", names)
+        self.assertIn("Wall_door_above", names)
+        for box in boxes:
+            low = box.center[1] - box.size[1] / 2
+            high = box.center[1] + box.size[1] / 2
+            z_low = box.center[2] - box.size[2] / 2
+            z_high = box.center[2] + box.size[2] / 2
+            if box.name.startswith("Wall_belt"):
+                continue
+            self.assertFalse(low < 1.0 < high and z_low < 0.75 < z_high, box.name)  # belt passes
+            self.assertFalse(low < -0.6 < high and z_low < 1.0 < z_high, box.name)  # door is open
+
+    def test_rail_target_clamps_to_strokes(self):
+        x, y = self.layout.rail_target((0.5, 0.6), (0.0, 0.5), (-1.2, 1.2), (-0.3, 0.3))
+        self.assertEqual((0.5, 0.1), (round(x, 6), round(y, 6)))
+        self.assertEqual((1.2, 0.3), self.layout.rail_target((3.0, 2.0), (0.0, 0.5), (-1.2, 1.2), (-0.3, 0.3)))
+
+
+class RailRefillPlanTests(unittest.TestCase):
+    def setUp(self):
+        from p3sim import layout
+        self.layout = layout
+        room = layout.default_layout()
+        _boxes, cells = layout.shelf_boxes(room["shelf_origin"], room["shelf_cols"], room["shelf_rows"],
+                                           room["shelf_cell"], room["shelf_depth"], room["shelf_plinth"])
+        _b, self.inlets, _o = layout.dispenser_boxes(room["dispenser_origin"], room["dispenser_size"],
+                                                     room["inlet_size"], room["inlet_height"], room["inlet_wall"],
+                                                     room["belt_top"], room["outlet_size"])
+        cell = cells[room["pick_cell"]]
+        self.canister = (cell[0], cell[1], cell[2] + room["canister_size"][2] / 2)
+        self.room = room
+        self.limits = ((-room["rail_x_stroke"] / 2, room["rail_x_stroke"] / 2),
+                       tuple(room["rail_y_limits"]))
+        self.plans = {letter: layout.plan_rail_refill(self.canister, room["canister_size"][2], self.inlets[letter],
+                                                      room["inlet_size"], room["inlet_wall"], room["rail_origin"],
+                                                      room["reach_offset"], *self.limits, room["clearance"],
+                                                      room["grip_depth"], shelf_front_y=room["shelf_origin"][1],
+                                                      pull_margin=0.12, inlet_offset=room["inlet_offset"])
+                      for letter in ("a", "b")}
+        self.plan = self.plans["a"]
+
+    def test_phase_order_and_grippers(self):
+        self.assertEqual(["rail_to_shelf", "shelf_front", "above_canister", "descend", "grasp", "lift", "pull_out",
+                          "raise", "rail_to_inlet", "above_inlet", "insert", "release", "retreat", "rail_home"],
+                         [s[0] for s in self.plan])
+        self.assertEqual("close", {s[0]: s[3] for s in self.plan}["rail_to_inlet"])  # carries the canister
+        self.assertEqual({"rail"}, {s[1] for s in self.plan if s[0].startswith("rail_")})
+
+    def test_rail_targets_stay_within_strokes_and_park_the_base_near_the_target(self):
+        for phase, kind, target, _g in self.plan:
+            if kind == "rail":
+                (xl, xh), (yl, yh) = self.limits
+                self.assertTrue(xl <= target[0] <= xh and yl <= target[1] <= yh, phase)
+        steps = {s[0]: s for s in self.plan}
+        ox, oy, _oz = self.room["rail_origin"]
+        base = (ox + steps["rail_to_shelf"][2][0], oy + steps["rail_to_shelf"][2][1])
+        self.assertLess(((self.canister[0] - base[0]) ** 2 + (self.canister[1] - base[1]) ** 2) ** 0.5, 0.6)
+
+    def test_rail_moves_only_with_the_canister_outside_the_shelf(self):
+        steps = [s[0] for s in self.plan]
+        front_y = self.room["shelf_origin"][1]
+        tcp_before_rail = {s[0]: s[2] for s in self.plan}
+        self.assertLess(tcp_before_rail["pull_out"][1], front_y)
+        self.assertEqual(steps.index("pull_out") + 2, steps.index("rail_to_inlet"))
+        self.assertEqual(tcp_before_rail["pull_out"][2], tcp_before_rail["lift"][2])  # straight out along y
+
+    def test_without_front_there_is_no_pull_out(self):
+        plan = self.layout.plan_rail_refill(self.canister, 0.12, self.inlets["a"], (0.1, 0.1, 0.12), 0.01,
+                                            (0, 0.2, 0), (0, 0.4), (-1.2, 1.2), (-0.3, 0.3), 0.06, 0.05)
+        self.assertNotIn("pull_out", [s[0] for s in plan])
+        self.assertIn("raise", [s[0] for s in plan])
+
+    def test_rail_targets_stay_inside_the_limits(self):
+        (xl, xh), (yl, yh) = self.limits
+        for _phase, kind, target, _g in self.plan:
+            if kind == "rail":
+                self.assertTrue(xl + 0.02 - 1e-9 <= target[0] <= xh - 0.02 + 1e-9)
+                self.assertTrue(yl + 0.02 - 1e-9 <= target[1] <= yh - 0.02 + 1e-9)
+
+    def test_every_arm_target_is_within_reach_and_off_the_base_axis(self):
+        # 9/17 d38a2c2: above_canister stayed 5 cm short with the old rail. Distance check only (no IK): shoulder to
+        # flange under 0.85 m (M0609 reach 0.9 m) and at least 0.1 m sideways from the base axis.
+        for letter, plan in self.plans.items():
+            for phase, distance, horizontal in self.layout.plan_reach(plan, self.room["rail_origin"],
+                                                                        self.room["carriage_height"]):
+                self.assertLess(distance, 0.85, (letter, phase))
+                self.assertGreaterEqual(horizontal, 0.1, (letter, phase))
+
+    def test_heights_split_shelf_carry_and_empty(self):
+        steps = {s[0]: s[2] for s in self.plan}
+        top = self.canister[2] + self.room["canister_size"][2] / 2
+        self.assertAlmostEqual(top + self.room["clearance"], steps["above_canister"][2])
+        self.assertEqual(steps["pull_out"][:2], steps["raise"][:2])
+        self.assertGreater(steps["raise"][2], steps["pull_out"][2])  # rises only once out of the shelf
+        self.assertEqual(steps["raise"][2], steps["above_inlet"][2])
+        self.assertEqual(steps["retreat"][2], steps["above_inlet"][2])  # d38a2c2 inlet side: retreat at carry z
+
+    def test_inlet_side_parks_the_base_where_d38a2c2_did(self):
+        # 9/17 7ae2879: shelf side reached with the new standoff, inlet side 6 cm short; d38a2c2 inserted within
+        # 0.0033 m with origin y 0.2 and standoff (0, 0.40). Same base world position for the inlets now.
+        ox, oy, _oz = self.room["rail_origin"]
+        for letter, plan in self.plans.items():
+            rail = {s[0]: s[2] for s in plan}["rail_to_inlet"]
+            inlet = self.inlets[letter]
+            self.assertAlmostEqual(inlet[0] - 0.0, ox + rail[0], places=9)
+            self.assertAlmostEqual(inlet[1] - 0.40, oy + rail[1], places=9)
+        shelf = {s[0]: s[2] for s in self.plan}["rail_to_shelf"]
+        self.assertAlmostEqual(self.canister[0] - 0.15, ox + shelf[0], places=9)
+
+    def test_shelf_park_is_where_the_rail_stopped_and_still_reached(self):
+        # 9/17 4c07d8f/7ae2879/3b114c4: first rail_to_shelf stopped with the base at world y 0.48, shelf phases reached.
+        rail = {s[0]: s[2] for s in self.plan}["rail_to_shelf"]
+        self.assertAlmostEqual(0.48, self.room["rail_origin"][1] + rail[1], places=9)
+
+    def test_ur5_world_joints_are_moved_to_the_pedestal(self):
+        source = (Path(__file__).resolve().parents[1] / "standalone" / "p3sim" / "ur5_cell.py").read_text()
+        build = source.split("    def build(self):", 1)[1].split("\n    def ", 1)[0]
+        self.assertLess(build.index("self._pin_world_joints("), build.index("SingleArticulation(prim_path"))
+
+    def test_rail_y_lower_limit_keeps_the_carriage_off_the_negative_side(self):
+        # 9/17 7ae2879: with lower -0.33 the carriage got stuck at y -0.25.
+        self.assertGreaterEqual(self.room["rail_y_limits"][0], -0.10)
+        for plan in self.plans.values():
+            for _phase, kind, target, _g in plan:
+                if kind == "rail":
+                    self.assertGreaterEqual(target[1], self.room["rail_y_limits"][0] + 0.02 - 1e-9)
+
+    def test_heights_can_be_overridden(self):
+        room = self.room
+        plan = self.layout.plan_rail_refill(self.canister, room["canister_size"][2], self.inlets["a"],
+                                            room["inlet_size"], room["inlet_wall"], room["rail_origin"],
+                                            room["reach_offset"], *self.limits, room["clearance"], room["grip_depth"],
+                                            shelf_front_y=room["shelf_origin"][1], carry_z=1.25, retreat_z=1.05)
+        steps = {s[0]: s[2] for s in plan}
+        self.assertEqual(1.25, steps["above_inlet"][2])
+        self.assertEqual(1.25, steps["raise"][2])
+        self.assertEqual(1.05, steps["retreat"][2])
+
+    def test_retreat_backs_off_toward_the_rail(self):
+        steps = {s[0]: s[2] for s in self.plan}
+        self.assertLess(steps["retreat"][1], steps["insert"][1])
+
+    def test_phase_tolerances(self):
+        tol = self.layout.phase_tolerance
+        self.assertEqual(0.01, tol("rail_to_inlet", "rail", 0.01, 0.01, 0.03))
+        self.assertEqual(0.03, tol("above_canister", "tcp", 0.01, 0.01, 0.03))
+        self.assertEqual(0.01, tol("insert", "tcp", 0.01, 0.01, 0.03))
+
+    def test_carry_clears_inlet_rim_and_insert_lands_in_the_inlet(self):
+        steps = {s[0]: s[2] for s in self.plan}
+        size = self.room["canister_size"][2]
+        below_tcp = size - self.room["grip_depth"]
+        inlet = self.inlets["a"]
+        rim = inlet[2] + self.room["inlet_size"][2] / 2
+        self.assertGreaterEqual(steps["raise"][2] - below_tcp, rim + self.room["clearance"] - 1e-9)
+        self.assertGreaterEqual(steps["above_inlet"][2] - below_tcp, rim + self.room["clearance"] - 1e-9)
+        bottom = steps["insert"][2] - below_tcp
+        self.assertGreater(bottom, inlet[2] - self.room["inlet_size"][2] / 2)
+        self.assertLess(bottom, rim)
+        self.assertEqual((inlet[0], inlet[1]), steps["insert"][:2])
+
+
+class PouchPoolTests(unittest.TestCase):
+    def test_acquire_release_reuses_lowest_free(self):
+        pool = pouch.PouchPool(2)
+        self.assertEqual(0, pool.acquire("ord-0001"))
+        self.assertEqual(1, pool.acquire("ord-0002"))
+        self.assertIsNone(pool.acquire("ord-0003"))
+        pool.release(0)
+        self.assertEqual(0, pool.acquire("ord-0003"))
+        pool.release_all()
+        self.assertEqual([0, 1], pool.free)
+        with self.assertRaises(ValueError):
+            pouch.PouchPool(0)
+
+    def test_labelled_pool_prefers_the_matching_pouch(self):
+        labels = pouch.pool_labels({"ord-0002", "ord-0001"}, 5)
+        self.assertEqual(["ord-0001", "ord-0002", "ord-0001", "ord-0002", "ord-0001"], labels)
+        pool = pouch.PouchPool(5, labels)
+        self.assertEqual(1, pool.acquire("ord-0002"))
+        self.assertEqual(3, pool.acquire("ord-0002"))
+        self.assertEqual(0, pool.acquire("ord-0002"))  # no ord-0002 or blank left: any free pouch
+        with self.assertRaises(ValueError):
+            pouch.PouchPool(2, ["ord-0001"])
+        self.assertEqual([None, None], pouch.pool_labels(set(), 2))
+
+    def test_qr_generator_imports_without_opencv_and_reads_ids(self):
+        spec = importlib.util.spec_from_file_location("make_qr_textures", STANDALONE / "make_qr_textures.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        args = module.build_parser().parse_args(["--order-pool", "x.yaml", "--out", "/tmp/qr"])
+        self.assertEqual((512, 4), (args.pixels, args.border))
+        try:
+            import cv2  # noqa: F401
+        except ImportError:
+            return
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as out:
+            pool = Path(out) / "pool.yaml"
+            pool.write_text("orders:\n  - {order_id: ord-0007}\n")
+            with contextlib.redirect_stdout(io.StringIO()) as printed:
+                self.assertEqual(0, module.main(["--order-pool", str(pool), "--out", out]))
+            self.assertIn("decode=ok", printed.getvalue())
+
+    def test_parking_row(self):
+        self.assertEqual([(2.2, -1.3, 0.005), (2.2, -1.15, 0.005)],
+                         [tuple(round(v, 6) for v in spot) for spot in pouch.parking_positions(2, (2.2, -1.3), 0.15,
+                                                                                               0.005)])
+
+    def test_stage_never_deletes_or_creates_prims_while_running(self):
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        self.assertNotIn("RemovePrim", source)
+        self.assertNotIn("SetCustomData", source)
+        self.assertNotIn("GripAttach", source)
+
+    def test_stage_subscribes_and_handles_pick_notice(self):
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        for needle in ("bridge.PICK_NOTICE: []", "ros.take(bridge.PICK_NOTICE)", "bridge.pick_notice_applies(",
+                       'remove_pouch("ros_pick_notice")', "ros pick_notice ignored"):
+            self.assertIn(needle, source)
+
+    def test_timeline_stop_is_logged_and_recovered(self):
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        for needle in ('for name in ("PLAY", "PAUSE", "STOP")', 'timeline_flags["stopped"]', "world.play()",
+                       'reason = "physics_view_lost"', "exit_code = 3", "refill respawn_retry"):
+            self.assertIn(needle, source)
+
+    def test_qr_quads_are_not_nested_under_pouch_gprims(self):
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        self.assertIn('f"{STAGE_ROOT}/QrFaces/Qr_{index:02d}"', source)
+        self.assertNotIn('add_top_texture(stage, f"{POUCH_ROOT}', source)
+
+
+class LoadingCellTests(unittest.TestCase):
+    def setUp(self):
+        from p3sim import layout
+        self.layout = layout
+        self.room = layout.default_layout()
+
+    def test_deck_slots_in_a_row(self):
+        boxes, slots = self.layout.deck_boxes((3.3, 0.05, 0.45), 5, (0.14, 0.11, 0.04), 0.008)
+        self.assertEqual(5, len(slots))
+        self.assertEqual(1 + 5 * 5, len(boxes))  # plate + five open boxes
+        pitches = {round(slots[i + 1][0] - slots[i][0], 6) for i in range(4)}
+        self.assertEqual({0.16}, pitches)
+        self.assertAlmostEqual(3.3, (slots[0][0] + slots[-1][0]) / 2)
+
+    def test_suction_plan(self):
+        room = self.room
+        _boxes, slots = self.layout.deck_boxes(room["deck_center"], room["deck_count"], room["deck_slot_size"],
+                                               room["deck_wall"])
+        plan = self.layout.plan_suction_pick_place((2.87, 1.0, 0.755), 0.01, slots[0], room["deck_slot_size"],
+                                                   room["deck_wall"], 0.06, room["ur5_ready"])
+        self.assertEqual(["above_pouch", "touch", "suck", "lift", "above_slot", "lower", "drop", "retreat", "ready"],
+                         [s[0] for s in plan])
+        steps = {s[0]: s for s in plan}
+        self.assertAlmostEqual(0.76, steps["touch"][2][2])  # suction face on the pouch top
+        self.assertEqual("on", steps["lift"][3])
+        self.assertEqual("off", steps["drop"][3])
+        slot_top = slots[0][2] + room["deck_slot_size"][2] / 2
+        self.assertGreater(steps["above_slot"][2][2] - 0.01, slot_top)  # carried pouch clears the slot rim
+        self.assertLess(steps["lower"][2][2] - 0.01, slot_top)  # ends inside the slot
+
+    def test_stage_ur5_arguments(self):
+        args = STAGE.parse_args(["--ur5"])
+        self.assertTrue(args.ur5)
+        self.assertEqual(5, args.deck_count)
+        self.assertGreaterEqual(args.pouch_pool, args.deck_count + 1)
+
+
+class SensorNamingTests(unittest.TestCase):
+    def setUp(self):
+        from p3sim import sensors
+        self.sensors = sensors
+
+    def test_frames_carry_the_robot_namespace(self):
+        self.assertEqual("amr_1/hand_camera_optical", self.sensors.frame("/amr_1", "hand_camera_optical"))
+        self.assertEqual(["amr_1/deck_slot_1", "amr_1/deck_slot_2"], self.sensors.deck_frames("/amr_1", 2))
+        self.assertEqual(6, len(self.sensors.UR5_LINKS))  # the end prim is searched separately
+
+    def test_end_link_search_order(self):
+        pick = self.sensors.pick_end_link
+        self.assertEqual("tool0", pick({"tool0", "flange", "wrist_3_link"}))
+        # 9/17 master02: Isaac 5.1 ur5.usd has flange and ft_frame but no tool0.
+        self.assertEqual("flange", pick({"base_link", "flange", "ft_frame", "wrist_3_link"}))
+        self.assertEqual("wrist_3_link", pick({"wrist_3_link"}))
+        self.assertIsNone(pick({"base_link"}))
+
+    def test_flange_to_tool_rotation_points_tool_z_along_flange_x(self):
+        from p3sim import geometry
+
+        tool_z_in_flange = geometry.quat_rotate(self.sensors.END_TO_TOOL["flange"], (0.0, 0.0, 1.0))
+        for expected, actual in zip((1.0, 0.0, 0.0), tool_z_in_flange, strict=True):
+            self.assertAlmostEqual(expected, actual)
+
+    def test_frame_skip_keeps_rate_at_or_below_limit(self):
+        for render_hz in (60.0, 30.0, 50.0, 10.0, 120.0):
+            skip = self.sensors.frame_skip(render_hz, 10.0)
+            self.assertLessEqual(self.sensors.published_rate(render_hz, skip), 10.0 + 1e-9)
+            if skip:
+                self.assertGreater(self.sensors.published_rate(render_hz, skip - 1), 10.0)
+        self.assertEqual(5, self.sensors.frame_skip(60.0, 10.0))
+        with self.assertRaises(ValueError):
+            self.sensors.frame_skip(60.0, 0.0)
+
+    def test_sensor_qos_is_best_effort_depth_two(self):
+        qos = json.loads(self.sensors.SENSOR_QOS_DEPTH2)
+        self.assertEqual(("keepLast", 2, "bestEffort", "volatile"),
+                         (qos["history"], qos["depth"], qos["reliability"], qos["durability"]))
+        self.assertEqual({"history", "depth", "reliability", "durability", "deadline", "lifespan", "liveliness",
+                          "leaseDuration"}, set(qos))
+
+
+class ResetTests(unittest.TestCase):
+    def test_injection(self):
+        self.assertEqual((True, ""), reset.ResetInjection().outcome())
+        self.assertEqual((False, "injected_failure"), reset.ResetInjection(fail=True).outcome())
+        self.assertEqual(0.0, reset.ResetInjection(delay_s=-1).delay_s)
+
+    def test_epoch_note_and_steps(self):
+        self.assertIsNone(reset.epoch_note(2, 3))
+        self.assertIn("not greater", reset.epoch_note(3, 3))
+        self.assertEqual("stop_belt", reset.STEPS[0])
+        self.assertEqual("set_epoch", reset.STEPS[-1])
+
+
+class CommonTests(unittest.TestCase):
+    def test_keep_running_and_schedule(self):
+        self.assertFalse(common.keep_running(False, False, False))
+        self.assertTrue(common.keep_running(False, False, True))
+        self.assertEqual(5.0, common.next_publish_time(1.0, 5.0, 5.0))
+        self.assertAlmostEqual(1.2, common.next_publish_time(1.0, 1.05, 5.0))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class RailGeometryArgsTest(unittest.TestCase):
+    def test_geometry_values_are_arguments(self):
+        args = STAGE.parse_args(["--rail-origin-y", "0.2", "--inlet-standoff", "0.05", "0.45", "--shelf-standoff",
+                                 "0.1", "0.35", "--carry-z", "1.2", "--retreat-z", "1.1", "--rail-y-limits", "-0.05",
+                                 "0.30", "--rail-drive", "1e5", "1e4", "5000"])
+        self.assertEqual(0.2, args.rail_origin[1])
+        self.assertEqual([0.05, 0.45], args.inlet_standoff)
+        self.assertEqual([0.1, 0.35], args.reach_offset)
+        self.assertEqual((1.2, 1.1), (args.carry_z, args.retreat_z))
+        self.assertEqual(0.10, STAGE.parse_args([]).retreat_back)
+        self.assertEqual(0.0, STAGE.parse_args(["--retreat-back", "0"]).retreat_back)
+        self.assertEqual([-0.05, 0.30], args.rail_y_limits)
+        self.assertEqual(5000.0, args.rail_drive[2])
+
+    def test_defaults_leave_heights_computed(self):
+        args = STAGE.parse_args([])
+        self.assertIsNone(args.carry_z)
+        self.assertIsNone(args.retreat_z)
+        self.assertEqual(0.30, args.rail_origin[1])
+
+    def test_rail_y_limits_must_be_ordered(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            STAGE.parse_args(["--rail-y-limits", "0.3", "-0.1"])
+
+
+class Ur5TcpAndCameraArgsTest(unittest.TestCase):
+    def test_quat_from_matrix_round_trips(self):
+        import math
+
+        from p3sim import geometry
+
+        for q in [(1.0, 0.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0.0, 0.0, 1.0, 0.0), (0.0, 0.0, 0.0, 1.0),
+                  (0.5, 0.5, 0.5, 0.5), (math.cos(0.3), 0.0, 0.0, math.sin(0.3))]:
+            columns = [geometry.quat_rotate(q, axis) for axis in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
+            rows = [[columns[c][r] for c in range(3)] for r in range(3)]
+            back = geometry.quat_from_matrix(rows)
+            sign = 1.0 if sum(a * b for a, b in zip(q, back, strict=True)) >= 0 else -1.0
+            for a, b in zip(q, back, strict=True):
+                self.assertAlmostEqual(a, sign * b, places=9)
+
+    def test_camera_and_ur5_speed_defaults(self):
+        args = STAGE.parse_args([])
+        self.assertEqual([640, 480], args.camera_resolution)  # 9/17 7ae2879: 1280x720 gave 2.9 Hz
+        self.assertEqual(0.003, args.ur5_tcp_speed)
+        self.assertEqual(0.0007, args.tcp_speed)
+
+    def test_ur5_tcp_reads_forward_kinematics(self):
+        source = (Path(__file__).resolve().parents[1] / "standalone" / "p3sim" / "ur5_cell.py").read_text()
+        body = source.split("    def tcp(self):", 1)[1].split("\n    def ", 1)[0]
+        self.assertIn("compute_end_effector_pose", body)
+        self.assertNotIn("self.tool.get_world_pose", body)
+
+
+class PresetTest(unittest.TestCase):
+    def test_no_preset_keeps_plain_defaults(self):
+        args = STAGE.parse_args([])
+        self.assertIsNone(args.preset)
+        self.assertEqual("selfdemo", args.mode)
+        self.assertFalse(args.ros_refill_selfdemo)
+
+    def test_demo_ros_sets_the_adapter_demo(self):
+        args = STAGE.parse_args(["--preset", "demo-ros"])
+        self.assertEqual("ros", args.mode)
+        self.assertTrue(args.ros_refill_selfdemo)
+        self.assertEqual(5.0, args.ros_pick_stand_in_s)
+        self.assertEqual(0, args.refill_loop)
+        self.assertEqual(STAGE.VERIFIED_RAIL_DRIVE, args.rail_drive)
+        self.assertEqual([], STAGE.validate(args))
+
+    def test_selfdemo_refill(self):
+        args = STAGE.parse_args(["--preset", "selfdemo-refill"])
+        self.assertEqual(("selfdemo", 0, 0), (args.mode, args.loop, args.refill_loop))
+        self.assertEqual([1e5, 1e4, 5e4], args.rail_drive)
+
+    def test_explicit_arguments_win_in_any_order(self):
+        for argv in (["--preset", "demo-ros", "--ros-pick-stand-in-s", "2", "--rail-drive", "1e7", "1e5", "1e8"],
+                     ["--ros-pick-stand-in-s", "2", "--rail-drive", "1e7", "1e5", "1e8", "--preset", "demo-ros"]):
+            args = STAGE.parse_args(argv)
+            self.assertEqual(2.0, args.ros_pick_stand_in_s)
+            self.assertEqual([1e7, 1e5, 1e8], args.rail_drive)
+            self.assertEqual("ros", args.mode)
+
+    def test_presets_only_name_real_arguments(self):
+        known = set(vars(STAGE.parse_args([])))
+        for name, values in STAGE.PRESETS.items():
+            self.assertLessEqual(set(values), known, name)
+
+    def test_unknown_preset_is_rejected(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            STAGE.parse_args(["--preset", "nope"])
+
+    def test_startup_line_names_preset_and_all_arguments(self):
+        args = STAGE.parse_args(["--preset", "demo-ros", "--seed", "7"])
+        line = STAGE.startup_line(args)
+        self.assertTrue(line.startswith("preset=demo-ros resolved_args={"))
+        resolved = json.loads(line.split("resolved_args=", 1)[1])
+        self.assertEqual(set(vars(args)), set(resolved))
+        self.assertEqual(("ros", 7, 5.0), (resolved["mode"], resolved["seed"], resolved["ros_pick_stand_in_s"]))
+        self.assertTrue(STAGE.startup_line(STAGE.parse_args([])).startswith("preset=- "))
+
+    def test_startup_line_is_logged_first(self):
+        source = (Path(__file__).resolve().parents[1] / "standalone" / "pharmacy_stage.py").read_text()
+        body = source.split("def run(args):", 1)[1]
+        self.assertTrue(body.lstrip().startswith("log(startup_line(args))"))

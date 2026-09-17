@@ -74,6 +74,7 @@ docker kill -s INT p3-stub
 9/17 에 `master02` 의 관측 세션(마클2)이 스텁 루프를 돌린 방식을 절차로 옮겼다.
 기록 세션은 마스터에서 이 절차를 직접 돌리지 않았다. 명령은 `main` 코드와 위 "중지" 절 기준이다.
 Isaac M0609 보충 장면을 띄우는 절차는 따로 둔다: [master02 M0609 보충 장면 띄우기](master02-m0609-refill-stage.md).
+스텁 없는 조제실 한 바퀴(Isaac 조제실 스테이지 + `isaac_adapter`)는 [master02 스텁 없는 조제실 한 바퀴](master02-pharmacy-stack.md).
 
 ### 1. 후보 커밋을 따로 받는다
 

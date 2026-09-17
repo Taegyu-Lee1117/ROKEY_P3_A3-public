@@ -125,6 +125,35 @@ Isaac 브릿지로 실물 노드가 스텁을 대신한 기록은 저장소에 �
   M0609 레일을 계약에 넣을지(#101 은 시나리오만 바꿨다), `/m0609/refill` 수락에 `at_home` 인터락을 둘지(#99 본문 질문), 도메인 규칙(115 통합·117 개발),
   `master02` 시간 창(다른 사용자와 공유), 웹 관제의 `master02` pip 설치 동의([관제 웹 서비스](../architecture/web-console.md)). 조제실 레일 스테이지(#100)는 뒤에 Isaac 에서 돌았다.
 - 관측(마클2, 작전 전달, 기록 미확인): #100 `147c8ee` 첫 실행은 sim 12.8 s 에 crash 했다(실행 중 봉투 prim 삭제로 physics tensor view 무효화). `--pick-delay-s` 로 우회한 실행은 반복되지만 `canister_in_inlet=False` 였다(레일이 0.35 m 못 미침). 수정 `16a6f09` 는 재실행 대기다.
+- 관측(9/17 17:08 부터 `master02`, 도메인 117 개발 확인, 마클2 관측, 작전 전달·기록 미확인). protocol `pharmacy-lap-pilot-v1`(proposed) 밖이라 evidence run 이 아니다.
+  - 구성:
+    - sim `ed91f0b`: `pharmacy_stage.py --mode ros --ros-refill-selfdemo --ros-pick-stand-in-s 3`.
+    - ROS `9eaf573`(#108 `isaac_adapter`): `stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=true publish_clock:=false emulate_m0609:=false`.
+    - `/clock` 발행자는 Isaac 하나였다. `/pharmacy/dispense`·`/sim/reset` 서버는 `isaac_adapter` 하나였고 stub_sim 은 서버가 없었다.
+  - epoch 1-13 을 돌렸고 리셋은 모두 11회였다.
+    - epoch 1·2·4-13 은 `HOLD_RETURN`/`pharmacy_only` 로 끝났다.
+    - epoch 3 은 `ABORT`/`reset_interrupted` 였다. 반복 스크립트가 최신 run 을 mtime 으로 골라 `DOCKED` 전에 리셋을 한 번 더 부른 실수로 생긴 인위적 중단이다(개입 이력).
+  - 수치(sim s): `REQUEST_ACCEPTED`→`DOCKED` 8.92-9.82, `DISPENSED`→`POUCH_AT_END` 5.83-6.20(Isaac 물리 벨트). RTF 0.98.
+  - 집계기 `tools/aggregate_runs.py`(`9eaf573`):
+    - epoch 1 은 `not_a_trial` 이었다.
+    - 시행 11개 중 `lap_success` 10/11 이다. 실패 1개가 위 개입이다.
+    - 보충 요청이 없어(기본 재고) `refill_s` 는 null 이었다.
+  - 닫힌 run 12개 모두 파일 다섯 개가 있었다. 기록 위치는 `$HOME/.ros/rokey_p3/runs` 다.
+    - 닫힌 run ID: `20260917T080914Z-master02-9cbe728a`, `20260917T081021Z-master02-26a66f71`, `20260917T081201Z-master02-317c809d`, `20260917T081211Z-master02-e315f6b1`, `20260917T081231Z-master02-08d42dab`, `20260917T081251Z-master02-89723f32`, `20260917T081312Z-master02-9a7ab31b`, `20260917T081331Z-master02-02c9def3`, `20260917T081352Z-master02-0c7581cb`, `20260917T081412Z-master02-5f2c6371`, `20260917T081433Z-master02-b4f34a5e`, `20260917T081452Z-master02-053aea22`.
+    - 열린 채인 마지막 run: `20260917T081512Z-master02-cb772a8f`.
+  - Isaac 의 reset scope 줄은 12회 모두 같았다. 거부 0, timeline STOP·PAUSE 0, 어댑터 WARN 0.
+  - 보충 selfdemo 는 리셋 간격이 짧아 한 바퀴도 끝내지 못했다. 이 구성에서 보충은 오케스트레이터와 무관한 화면용이다.
+- 판단: A 구간의 벨트·배출·리셋이 Isaac 물리와 계약 v1 오케스트레이터로 이어졌다.
+  - 팔 픽은 스텁이다(봉투는 시간 대역으로 치움). 주행도 스텁이다.
+  - M0609 보충은 이 구성에서 오케스트레이터와 연동되지 않았다. 고정 받침 구성에서는 따로 2회 성공했다.
+  - 9/17 판정을 바꿀지는 재범이 정한다.
+- 관측(9/17 18시대 `master02`, 도메인 117 개발 확인, 마클2 관측, 작전 전달·기록 미확인):
+  - 레일 보충 selfdemo: sim `f796210`, 창 모드. 11바퀴 모두 `canister_in_inlet=True` 였다(TIMEOUT 2, 마클2 보고 그대로).
+  - 18:09:12 에 `app_stopped` 로 꺼졌다. 원인은 미확인이다. 같은 X 세션의 다른 창 모드 Isaac 과 시간대가 겹친다는 관찰이 있다. headless 실행은 꺼지지 않았다.
+  - 18:32 부터 시연 구성: sim `9d0a441` `--preset demo-ros` + 어댑터 `b3bb789`.
+    - pick_notice 가 실물 경로로 처음 확인됐다: `ros pick_notice order_id=ord-0002 delay_s=0.350`.
+    - stand-in(시간 대역 픽)은 발동하지 않았고 어댑터 WARN 은 0 이었다.
+- 판단: 시연 구성(preset + 어댑터)에서 봉투 치우기가 시간 대역이 아니라 pick_notice 로 돈다. 시연을 창 모드로 띄울지 headless 로 띄울지는 재범 결정이다.
 
 ## 날짜별 — 누가 언제 무엇을
 
