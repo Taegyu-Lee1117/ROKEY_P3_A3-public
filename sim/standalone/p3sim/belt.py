@@ -44,6 +44,19 @@ def speed_mismatch(measured, requested, tolerance=SPEED_TOLERANCE):
     return ratio, abs(ratio - 1.0) > tolerance
 
 
+def speed_mismatch_error(measured, requested, ratio):
+    """ERROR log text for a belt that runs at the wrong speed (no automatic correction: the cause is not known)."""
+    return (f"ERROR 벨트 속도 이상: 실측 {measured:.2f} / 설정 {requested:.2f} (ratio {ratio:.1f}). "
+            "이 실행의 시간 지표는 쓰지 말 것. 재기동 권장")
+
+
+def at_end_detail(ratio, mismatch):
+    """POUCH_AT_END detail: a memo naming a wrong belt speed so run records can be filtered; empty when normal.
+
+    The measurement is taken mid-belt, after DISPENSED was already sent, so it rides on POUCH_AT_END."""
+    return f"belt_ratio={ratio:.3f}" if mismatch else ""
+
+
 def belt_frame(point, start_xyz, yaw):
     """(along, lateral, up) of a world point in the belt frame: origin at the start, x along the belt."""
     dx, dy, dz = (point[0] - start_xyz[0], point[1] - start_xyz[1], point[2] - start_xyz[2])

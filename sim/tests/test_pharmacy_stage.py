@@ -758,3 +758,16 @@ class BeltSpeedCheckTest(unittest.TestCase):
         self.assertEqual("scaled-cube", STAGE.parse_args([]).belt_body)
         self.assertEqual("scaled-cube", STAGE.parse_args(["--preset", "demo-ros"]).belt_body)
         self.assertEqual("xform", STAGE.parse_args(["--belt-body", "xform"]).belt_body)
+
+    def test_mismatch_error_and_at_end_detail(self):
+        text = belt.speed_mismatch_error(0.24, 0.15, 1.6)
+        self.assertTrue(text.startswith("ERROR 벨트 속도 이상: 실측 0.24 / 설정 0.15 (ratio 1.6)."))
+        self.assertIn("재기동 권장", text)
+        self.assertEqual("belt_ratio=1.600", belt.at_end_detail(1.6, True))
+        self.assertEqual("", belt.at_end_detail(1.0, False))
+        message = bridge.encode(bridge.EVENTS, stamp=bridge.stamp(12.0), name=belt.POUCH_AT_END, request_id="r001-0001",
+                                order_id="ord-0001", robot_id=belt.ROBOT_ID, epoch=1,
+                                detail=belt.at_end_detail(1.6, True))
+        decoded, errors = bridge.decode(bridge.EVENTS, message)
+        self.assertEqual([], errors)
+        self.assertEqual("belt_ratio=1.600", decoded["detail"])

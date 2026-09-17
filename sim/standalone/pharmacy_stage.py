@@ -574,6 +574,7 @@ def run(args):
             world_yaw = args.belt_yaw + yaw
             slot = pool.acquire(order_id)  # dispense() checked pool.free first
             state["speed_checked"] = False
+            state["belt_speed_check"] = None
             if pool.labels[slot] not in (None, order_id):
                 log(f"qr_mismatch order_id={order_id} pouch_label={pool.labels[slot]} pool_slot={slot}")
             obj = pool_objects[slot]
@@ -621,6 +622,7 @@ def run(args):
                     state["speed_checked"] = True
                     along = beltlib.speed_along(tuple(map(float, velocity)), args.belt_yaw)
                     ratio, mismatch = beltlib.speed_mismatch(along, args.belt_speed)
+                    state["belt_speed_check"] = (ratio, mismatch)
                     belt_prim = stage.GetPrimAtPath(BELT_PRIM)
                     surface = belt_prim.GetAttribute("physxSurfaceVelocity:surfaceVelocity")
                     scale = belt_prim.GetAttribute("xformOp:scale")
@@ -629,6 +631,8 @@ def run(args):
                         f"graph_velocity={velocity_attr.Get()} body={args.belt_body} "
                         f"body_scale={scale.Get() if scale else None} frame_x={frame[0]:.3f} "
                         f"order_id={model.order_id}")
+                    if mismatch:
+                        log(beltlib.speed_mismatch_error(along, args.belt_speed, ratio))
             if cell is not None and cell.held is not None and cell.held[0] is obj:
                 state["carried"].append(state["pouch_index"])
                 log(f"pouch picked_by=ur5 order_id={model.order_id} pool_slot={state['pouch_index']}")
@@ -647,7 +651,10 @@ def run(args):
             for name in events:
                 if name == beltlib.POUCH_AT_END:
                     state["at_end_time"] = sim_now()
-                emit(name)
+                    check = state.get("belt_speed_check")
+                    emit(name, beltlib.at_end_detail(*check) if check else "")
+                else:
+                    emit(name)
 
         def do_reset(epoch):
             try:
