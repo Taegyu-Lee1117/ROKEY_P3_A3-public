@@ -50,6 +50,24 @@ class RepositoryTests(unittest.TestCase):
         self.assertTrue(any('outside Git' in error for error in errors))
         self.assertTrue(any('under src/' in error for error in errors))
 
+    def test_web_area_is_declared_and_still_checked(self):
+        # web/(관제 웹)은 선언된 영역이고 COLCON_IGNORE 가 필요하다. Markdown 링크·물결표 검사는 그대로 돈다.
+        (self.root / 'web/frontend').mkdir(parents=True)
+        (self.root / 'web/frontend/index.html').write_text('<html></html>')
+        (self.root / 'web/frontend/README.md').write_text('기간 D1~D10 [x](missing.md)\n')
+        errors = repository.check(self.root)
+        self.assertFalse(any('undeclared top-level responsibility' in error for error in errors), errors)
+        self.assertTrue(any('web/frontend/README.md:1: tilde' in error for error in errors), errors)
+        self.assertTrue(any('web/frontend/README.md: missing link target' in error for error in errors), errors)
+        (self.root / 'web/COLCON_IGNORE').unlink()
+        self.assertTrue(any('web/COLCON_IGNORE' in error for error in repository.check(self.root)))
+
+    def test_absent_ignored_area_needs_no_colcon_ignore(self):
+        # 아직 들어오지 않은 영역은 COLCON_IGNORE 를 요구하지 않는다(colcon 이 들어갈 디렉토리가 없다).
+        (self.root / 'web/COLCON_IGNORE').unlink()
+        (self.root / 'web').rmdir()
+        self.assertFalse(any('COLCON_IGNORE' in error for error in repository.check(self.root)))
+
     def test_missing_colcon_boundary_fails(self):
         (self.root / 'inbox/COLCON_IGNORE').unlink()
         self.assertTrue(any('inbox/COLCON_IGNORE' in error for error in repository.check(self.root)))

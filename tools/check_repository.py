@@ -8,11 +8,13 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 AREAS = {'.github', 'src', 'sim', 'config', 'docs', 'inbox', 'experiments',
-         'evidence', 'schemas', 'tools', 'tests'}
+         'evidence', 'schemas', 'tools', 'tests', 'web'}
 ROOT_FILES = {'README.md', 'CONTRIBUTING.md', 'AGENTS.md', 'CLAUDE.md',
               '.gitignore', '.gitattributes', '.editorconfig', 'LICENSE', 'LICENSE.md',
               'ruff.toml'}
-IGNORED_AREAS = ('docs', 'inbox', 'sim', 'config', 'experiments', 'evidence', 'schemas', 'tools', 'tests')
+# colcon 이 들어가면 안 되는 영역. check() 는 이 영역 디렉토리가 있으면 COLCON_IGNORE 가 있는지만 본다
+# (다른 검사를 건너뛰지 않는다). 아직 없는 영역(예: web/ 이 들어오기 전)은 요구하지 않는다.
+IGNORED_AREAS = ('docs', 'inbox', 'sim', 'config', 'experiments', 'evidence', 'schemas', 'tools', 'tests', 'web')
 RAW_SUFFIXES = {'.mcap', '.bag', '.db3', '.log', '.mp4', '.avi', '.mov', '.wav',
                 '.pt', '.pth', '.onnx', '.npy', '.npz', '.zip', '.tar', '.gz'}
 STANDARD_MD = {'README.md', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md',
@@ -79,7 +81,7 @@ def local_link_errors(root, relative, text):
 def check(root):
     errors = []
     for area in IGNORED_AREAS:
-        if not (root / area / 'COLCON_IGNORE').is_file():
+        if (root / area).is_dir() and not (root / area / 'COLCON_IGNORE').is_file():
             errors.append(f'{area}/COLCON_IGNORE is required')
     for relative in git_files(root):
         path = root / relative

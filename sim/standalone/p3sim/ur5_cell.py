@@ -1,0 +1,331 @@
+"""UR5 on a fixed pedestal at the belt end with deck slots: a stand-in for the docked Ridgeback_UR5 (Isaac side).
+
+Library parts only: Isaac 5.1 asset Isaac/Robots/UniversalRobots/ur5/ur5.usd from get_assets_root_path(), and the
+UR5 Lula kinematics shipped with isaacsim.robot_motion.motion_generation (load_supported_lula_kinematics_solver_config,
+end effector tool0, cspace shoulder_pan_joint..wrist_3_joint). The tool is suction, as contract 2.1 /amr_1/gripper/
+command says "true = 닫기(흡착)": on suck the pouch follows the end link by teleport every update (no prim edits while
+simulating, see PouchPool). Imports Isaac inside methods.
+"""
+
+import math
+
+from . import common
+from . import layout as L
+from . import sensors as S
+
+UR5_ASSET = "/Isaac/Robots/UniversalRobots/ur5/ur5.usd"
+UR5_JOINTS = ("shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint", "wrist_1_joint", "wrist_2_joint",
+              "wrist_3_joint")
+TOOL_DOWN = (0.0, 1.0, 0.0, 0.0)
+
+
+class Ur5Cell:
+    def __init__(self, stage, world, root, cfg, log):
+        """cfg: base (x, y, z top of pedestal), usd ('' = assets root), deck_center, deck_count, deck_slot_size,
+        deck_wall, ready, tcp_offset, tcp_speed, clearance, pause_s, timeout_s, tolerance, suck_distance, pouch_height,
+        loop, namespace."""
+        self.stage, self.world, self.root, self.cfg, self.log = stage, world, root, cfg, log
+        self.robot = None
+        self.demo = None
+        self.held = None
+        self.deck_fill = []
+        self.render_products = 0
+
+    # ---- build (before world.reset) ----
+    def build(self):
+        import numpy as np
+        from isaacsim.core.api.objects import FixedCuboid
+        from isaacsim.core.prims import SingleArticulation
+        from isaacsim.core.utils.stage import add_reference_to_stage
+
+        cfg = self.cfg
+        bx, by, bz = cfg["base"]
+        FixedCuboid(prim_path=f"{self.root}/Pedestal", name="ur5_pedestal", position=np.array((bx, by, bz / 2.0)),
+                    scale=np.array((0.30, 0.30, bz)), size=1.0, color=np.array(L.COLORS["carriage"]))
+        boxes, self.slots = L.deck_boxes(cfg["deck_center"], cfg["deck_count"], cfg["deck_slot_size"], cfg["deck_wall"])
+        from . import scene
+
+        scene.build_boxes(f"{self.root}/Deck", boxes)
+        usd = cfg["usd"]
+        if not usd:
+            from isaacsim.storage.native import get_assets_root_path
+
+            # 5.1.0 nucleus.py: waits up to the asset-root timeout setting (default 10 s), then raises RuntimeError.
+            assets = get_assets_root_path()
+            if assets is None:
+                raise RuntimeError("get_assets_root_path() returned None; pass --ur5-usd with a local UR5 USD")
+            usd = assets + UR5_ASSET
+        self.usd = usd
+        prim_path = f"{self.root}/UR5"
+        add_reference_to_stage(usd_path=usd, prim_path=prim_path)
+        self.prim_path = prim_path
+        from pxr import Usd
+
+        names = {p.GetName() for p in Usd.PrimRange(self.stage.GetPrimAtPath(prim_path), Usd.TraverseInstanceProxies())}
+        self.end_link = S.pick_end_link(names)
+        if "base_link" not in names or self.end_link is None:
+            self.stage.RemovePrim(self.root)  # before play only: nothing simulates yet
+            raise RuntimeError(f"UR5 reference {usd} did not load (base_link or any of {S.END_LINK_CANDIDATES} "
+                               f"missing; {len(names)} prims)")
+        self.log(f"ur5 end_link={self.end_link} candidates={S.END_LINK_CANDIDATES} "
+                 f"end_to_tool={'known' if self.end_link in S.END_TO_TOOL else 'identity (unconfirmed)'}")
+        self._pin_world_joints(prim_path, cfg["base"])
+        # Added to the scene only after the reference is known good, so a failed load can be dropped cleanly.
+        self.robot = self.world.scene.add(SingleArticulation(prim_path=prim_path, name="ur5_loading",
+                                                             position=np.array(cfg["base"])))
+        self.log(f"ur5 built usd={usd} prim={prim_path} base={common.format_values(cfg['base'])} "
+                 f"deck_slots={[common.format_values(s, 3) for s in self.slots]}")
+
+    def _pin_world_joints(self, prim_path, base_xyz):
+        """Move joints that fix the UR5 to the world (body0 empty) to the pedestal.
+
+        9/17 master02 3b114c4: Lula FK of tool0 and the end prim pose agreed at (0.80, 0.21, 0.27) with the pedestal at
+        (3.25, 0.55, 0.45). Our reading: the asset's world-fixed root joint keeps its authored world anchor (localPos0
+        is in world coordinates when body0 is empty), so the robot simulates at the stage origin whatever the prim
+        translation is. Not confirmed; the log line shows what the asset has."""
+        from pxr import Gf, Usd, UsdPhysics
+
+        found = []
+        for prim in Usd.PrimRange(self.stage.GetPrimAtPath(prim_path), Usd.TraverseInstanceProxies()):
+            if not prim.IsA(UsdPhysics.Joint):
+                continue
+            joint = UsdPhysics.Joint(prim)
+            body0 = joint.GetBody0Rel().GetTargets()
+            if body0:
+                continue
+            before = joint.GetLocalPos0Attr().Get() or Gf.Vec3f(0.0, 0.0, 0.0)
+            if prim.IsInstanceProxy():
+                found.append(f"{prim.GetPath()}(instance proxy, not moved, local_pos0={tuple(before)})")
+                continue
+            after = Gf.Vec3f(*(float(b) + float(o) for b, o in zip(before, base_xyz, strict=True)))
+            joint.GetLocalPos0Attr().Set(after)
+            found.append(f"{prim.GetPath()} body1={[str(t) for t in joint.GetBody1Rel().GetTargets()]} "
+                         f"local_pos0={common.format_values(tuple(before))}->{common.format_values(tuple(after))} "
+                         f"articulation_root={prim.HasAPI(UsdPhysics.ArticulationRootAPI)}")
+        self.log(f"ur5 world_joints count={len(found)} {found or 'none (base not fixed by a joint)'}")
+
+    def add_camera_and_tf(self, render_hz):
+        """Hand camera on tool0 and TF graph with contract frame names. Call after build(), before world.reset."""
+        import omni.graph.core as og
+        import usdrt.Sdf
+        from pxr import Gf, Sdf, Usd, UsdGeom
+
+        cfg = self.cfg
+        ns = cfg.get("namespace", "/amr_1")
+        stage = self.stage
+        links = {p.GetName(): p for p in Usd.PrimRange(stage.GetPrimAtPath(self.prim_path),
+                                                       Usd.TraverseInstanceProxies())}
+        end = self.end_link
+        missing = [name for name in ("base_link", end, *S.UR5_LINKS) if name not in links]
+        if missing:
+            raise RuntimeError(f"UR5 links {missing} not found under {self.prim_path}")
+        proxies = [str(p.GetPath()) for p in (links["base_link"], links[end], *[links[n] for n in S.UR5_LINKS])
+                   if p.IsInstanceProxy()]
+        if proxies:
+            raise RuntimeError(f"UR5 links are instance proxies {proxies[:3]}; "
+                               "cannot add the camera or isaac:nameOverride")
+        from . import geometry as G
+
+        end_path = links[end].GetPath()
+        to_tool = S.END_TO_TOOL.get(end, (1.0, 0.0, 0.0, 0.0))
+        # USD cameras look along -Z with +Y up; 180 deg about x makes the view follow the tool +Z, expressed in the end
+        # prim's frame through END_TO_TOOL.
+        camera_quat = G.quat_multiply(to_tool, (0.0, 1.0, 0.0, 0.0))
+        camera_offset = G.quat_rotate(to_tool, cfg["camera_offset"])
+        camera = UsdGeom.Camera.Define(stage, end_path.AppendChild("hand_camera"))
+        xform = UsdGeom.Xformable(camera)
+        xform.AddTranslateOp().Set(Gf.Vec3d(*camera_offset))
+        xform.AddOrientOp().Set(Gf.Quatf(*map(float, camera_quat)))
+        camera.CreateFocalLengthAttr(float(cfg["camera_focal_mm"]))
+        camera.CreateClippingRangeAttr(Gf.Vec2f(0.01, 10.0))
+        # REP 103 optical frame (x right, y down, z forward) = camera frame turned 180 deg about x again.
+        optical = UsdGeom.Xform.Define(stage, camera.GetPath().AppendChild("optical"))
+        optical.AddOrientOp().Set(Gf.Quatf(0.0, 1.0, 0.0, 0.0))
+        names = {links["base_link"]: S.frame(ns, "base_link"), optical.GetPrim(): S.frame(ns, "hand_camera_optical")}
+        names.update({links[name]: S.frame(ns, name) for name in (*S.UR5_LINKS, end)})
+        deck_paths = [f"{self.root}/Deck/DeckSlot{i + 1}Floor" for i in range(cfg["deck_count"])]
+        for path, name in zip(deck_paths, S.deck_frames(ns, cfg["deck_count"]), strict=True):
+            names[stage.GetPrimAtPath(path)] = name
+        for prim, name in names.items():
+            if not prim.IsValid():
+                raise RuntimeError(f"frame prim for {name} is not valid")
+            prim.CreateAttribute("isaac:nameOverride", Sdf.ValueTypeNames.String).Set(name)
+        skip = S.frame_skip(render_hz, cfg["camera_max_hz"])
+        width, height = cfg["camera_resolution"]
+        dynamic = [str(links[name].GetPath()) for name in (*S.UR5_LINKS, end)] + [str(optical.GetPath())]
+        keys = og.Controller.Keys
+        og.Controller.edit(
+            {"graph_path": f"{self.root}/SensorGraph", "evaluator_name": "execution"},
+            {
+                keys.CREATE_NODES: [
+                    ("OnTick", "omni.graph.action.OnPlaybackTick"),
+                    ("SimTime", "isaacsim.core.nodes.IsaacReadSimulationTime"),
+                    ("RenderProduct", "isaacsim.core.nodes.IsaacCreateRenderProduct"),
+                    ("CameraRgb", "isaacsim.ros2.bridge.ROS2CameraHelper"),
+                    ("CameraInfo", "isaacsim.ros2.bridge.ROS2CameraInfoHelper"),
+                    ("TfDynamic", "isaacsim.ros2.bridge.ROS2PublishTransformTree"),
+                    ("TfStatic", "isaacsim.ros2.bridge.ROS2PublishTransformTree"),
+                ],
+                keys.CONNECT: [
+                    ("OnTick.outputs:tick", "RenderProduct.inputs:execIn"),
+                    ("RenderProduct.outputs:execOut", "CameraRgb.inputs:execIn"),
+                    ("RenderProduct.outputs:execOut", "CameraInfo.inputs:execIn"),
+                    ("RenderProduct.outputs:renderProductPath", "CameraRgb.inputs:renderProductPath"),
+                    ("RenderProduct.outputs:renderProductPath", "CameraInfo.inputs:renderProductPath"),
+                    ("OnTick.outputs:tick", "TfDynamic.inputs:execIn"),
+                    ("OnTick.outputs:tick", "TfStatic.inputs:execIn"),
+                    ("SimTime.outputs:simulationTime", "TfDynamic.inputs:timeStamp"),
+                    ("SimTime.outputs:simulationTime", "TfStatic.inputs:timeStamp"),
+                ],
+                keys.SET_VALUES: [
+                    ("SimTime.inputs:resetOnStop", False),
+                    ("RenderProduct.inputs:cameraPrim", [usdrt.Sdf.Path(str(camera.GetPath()))]),
+                    ("RenderProduct.inputs:width", int(width)),
+                    ("RenderProduct.inputs:height", int(height)),
+                    ("CameraRgb.inputs:type", "rgb"),
+                    ("CameraRgb.inputs:nodeNamespace", ns.strip("/") + "/hand_camera"),
+                    ("CameraRgb.inputs:topicName", "image_raw"),
+                    ("CameraRgb.inputs:frameId", S.frame(ns, "hand_camera_optical")),
+                    ("CameraRgb.inputs:qosProfile", S.SENSOR_QOS_DEPTH2),
+                    ("CameraRgb.inputs:frameSkipCount", skip),
+                    ("CameraInfo.inputs:nodeNamespace", ns.strip("/") + "/hand_camera"),
+                    ("CameraInfo.inputs:topicName", "camera_info"),
+                    ("CameraInfo.inputs:frameId", S.frame(ns, "hand_camera_optical")),
+                    ("CameraInfo.inputs:qosProfile", S.SENSOR_QOS_DEPTH2),
+                    ("CameraInfo.inputs:frameSkipCount", skip),
+                    ("TfDynamic.inputs:parentPrim", [usdrt.Sdf.Path(str(links["base_link"].GetPath()))]),
+                    ("TfDynamic.inputs:targetPrims", [usdrt.Sdf.Path(path) for path in dynamic]),
+                    ("TfDynamic.inputs:topicName", "tf"),
+                    ("TfStatic.inputs:parentPrim", [usdrt.Sdf.Path(str(links["base_link"].GetPath()))]),
+                    ("TfStatic.inputs:targetPrims", [usdrt.Sdf.Path(path) for path in deck_paths]),
+                    ("TfStatic.inputs:topicName", "tf_static"),
+                    ("TfStatic.inputs:staticPublisher", True),
+                ],
+            },
+        )
+        self.render_products = 1
+        self.log(f"ur5 sensors camera={camera.GetPath()} resolution={width}x{height} "
+                 f"rate={S.published_rate(render_hz, skip):.1f}Hz(skip {skip}) "
+                 f"topics=/{ns.strip('/')}/hand_camera/image_raw,camera_info "
+                 f"frame={S.frame(ns, 'hand_camera_optical')} "
+                 f"tf_parent={S.frame(ns, 'base_link')} tf_dynamic={len(dynamic)} tf_static={len(deck_paths)}")
+
+    # ---- after world.reset ----
+    def ready(self, log_dofs):
+        import numpy as np
+        from isaacsim.core.prims import SingleXFormPrim
+        from isaacsim.core.utils.types import ArticulationAction
+        from isaacsim.robot_motion.motion_generation import ArticulationKinematicsSolver, LulaKinematicsSolver
+        from isaacsim.robot_motion.motion_generation.interface_config_loader import (
+            load_supported_lula_kinematics_solver_config,
+        )
+        from pxr import Usd
+
+        robot = self.robot
+        for _ in range(50):
+            if robot.handles_initialized and robot.get_joint_positions() is not None:
+                break
+            robot.initialize()
+            self.world.step(render=True)
+        else:
+            raise RuntimeError(f"UR5 at {self.prim_path} gives no joint positions after 50 tries")
+        log_dofs(robot)
+        names = list(robot.dof_names)
+        missing = [n for n in UR5_JOINTS if n not in names]
+        if missing:
+            raise RuntimeError(f"UR5 dofs {missing} missing; have {names}")
+        self.arm_idx = np.array([robot.get_dof_index(n) for n in UR5_JOINTS])
+        links = {p.GetName(): str(p.GetPath()) for p in Usd.PrimRange(self.stage.GetPrimAtPath(self.prim_path),
+                                                                     Usd.TraverseInstanceProxies())}
+        end = self.end_link
+        if end not in links:
+            raise RuntimeError(f"{end} not under {self.prim_path}; links: {sorted(links)}")
+        self.tool = SingleXFormPrim(prim_path=links[end], name="ur5_end_link")
+        kinematics = load_supported_lula_kinematics_solver_config("UR5")
+        if not kinematics:
+            raise RuntimeError("load_supported_lula_kinematics_solver_config('UR5') returned nothing")
+        self.lula = LulaKinematicsSolver(**kinematics)
+        position, orientation = robot.get_world_pose()
+        self.lula.set_robot_base_pose(robot_position=position, robot_orientation=orientation)
+        self.solver = ArticulationKinematicsSolver(robot, self.lula, "tool0")
+        self._action = ArticulationAction
+        self.log(f"ur5 ready joints={list(UR5_JOINTS)} end_link={links[end]} ik_frame=tool0(lula) lula={kinematics} "
+                 f"base_pose={common.format_values(position)}")
+        prim_xyz = tuple(map(float, self.tool.get_world_pose()[0]))
+        fk_xyz = self.tcp()[1][0]
+        base_link = SingleXFormPrim(prim_path=links["base_link"], name="ur5_base_link")
+        base_link_xyz = tuple(map(float, base_link.get_world_pose()[0]))
+        from_base = math.dist(fk_xyz, self.cfg["base"])
+        self.log(f"ur5 tcp_source fk_tool0={common.format_values(fk_xyz)} end_prim={common.format_values(prim_xyz)} "
+                 f"difference_m={math.dist(fk_xyz, prim_xyz):.4f} base_link={common.format_values(base_link_xyz)} "
+                 f"articulation={common.format_values(position)} pedestal={common.format_values(self.cfg['base'])} "
+                 f"tool0_from_pedestal_m={from_base:.3f} (tcp uses fk)")
+        if from_base > 1.2 or math.dist(base_link_xyz, self.cfg["base"]) > 0.05:
+            self.log("ur5 base_frame_mismatch: the simulated UR5 is not on its pedestal; picks will fail IK")
+
+    # ---- motion helpers ----
+    def tcp(self):
+        """(TCP xyz, (tool0 xyz, tool0 quat)) in world from Lula forward kinematics of the current joints.
+
+        Same frame the IK solves for. 9/17 master02 7ae2879: the start point read from the end prim pose (an
+        instance proxy under the UR5 reference) came out about 2.5 m from the pedestal, so every interpolated target
+        failed IK."""
+        from . import geometry as G
+
+        position, rotation = self.solver.compute_end_effector_pose()
+        xyz = tuple(map(float, position))
+        quat = G.quat_from_matrix([[float(v) for v in row] for row in rotation])
+        return L_tcp(xyz, quat, self.cfg["tcp_offset"]), (xyz, quat)
+
+    def ik_to(self, tcp_xyz):
+        import numpy as np
+
+        from . import geometry as G
+
+        offset = G.quat_rotate(TOOL_DOWN, self.cfg["tcp_offset"])
+        flange = np.array([t - o for t, o in zip(tcp_xyz, offset, strict=True)])
+        action, solved = self.solver.compute_inverse_kinematics(target_position=flange,
+                                                                target_orientation=np.array(TOOL_DOWN))
+        if solved:
+            self.robot.apply_action(action)
+        return solved
+
+    def follow(self):
+        import numpy as np
+
+        from . import geometry as G
+
+        if self.held is None:
+            return
+        obj, local_xyz, local_quat = self.held
+        _tcp, (xyz, quat) = self.tcp()
+        obj.set_world_pose(position=np.array(G.tcp_world(xyz, quat, local_xyz)),
+                           orientation=np.array(G.quat_multiply(quat, local_quat)))
+        obj.set_linear_velocity(np.zeros(3))
+        obj.set_angular_velocity(np.zeros(3))
+
+    def suck(self, on, pouch_obj):
+        from . import geometry as G
+
+        if on and self.held is None and pouch_obj is not None:
+            tcp, (xyz, quat) = self.tcp()
+            pos, rot = pouch_obj.get_world_pose()
+            pos, rot = tuple(map(float, pos)), tuple(map(float, rot))
+            if math.dist(tcp, pos) <= self.cfg["suck_distance"]:
+                local_xyz, local_quat = G.relative_pose(xyz, quat, pos, rot)
+                self.held = (pouch_obj, local_xyz, local_quat)
+                self.log(f"ur5 suction on distance={math.dist(tcp, pos):.4f}")
+            else:
+                self.log(f"ur5 suction miss distance={math.dist(tcp, pos):.4f} limit={self.cfg['suck_distance']}")
+        elif not on and self.held is not None:
+            self.held = None
+            self.log("ur5 suction off")
+
+    def holding(self):
+        return self.held is not None
+
+
+def L_tcp(xyz, quat, offset):
+    from . import geometry as G
+
+    return G.tcp_world(xyz, quat, offset)

@@ -21,6 +21,14 @@ M0609(emulate_m0609=true, 기본). 브릿지가 M0609 를 아직 안 낼 때 m06
   계약 6절 2 가 M0609 홈·그리퍼·캐니스터를 isaac 리셋 범위에 둔다(PR docs/contract-v1-reset-m0609-dispense 기준).
   false 면 관절을 그대로 둔다. m0609_arm 이 RESET_DONE 뒤 스스로 홈으로 가는 경로를 L2 에서 보기 위한 것이다.
 브릿지가 M0609 를 내면 emulate_m0609=false. 안 그러면 /m0609/joint_states 작성자가 둘이 된다.
+
+Isaac 어댑터(isaac_adapter)가 조제기·리셋을 맡을 때는 기능별로 끈다. 기본값은 모두 true(지금 거동)다.
+- serve_dispense=false: /pharmacy/dispense 서버를 열지 않는다. 그러면 DISPENSED·POUCH_AT_END 도 내지 않는다
+  (Isaac 이 낸다).
+- serve_reset=false: /sim/reset 서버를 열지 않는다. 스텁에 남은 씬 상태(그리퍼 holding, 보관함 관측, M0609, 벨트)는
+  새 epoch 의 RESET_DONE 을 보면 /sim/reset 때와 같은 규칙으로 비운다.
+  RESET_DONE 은 /sim/reset ok 뒤에만 나온다(계약 6절 3).
+- publish_belt=false: /pharmacy/belt 를 내지 않는다(작성자는 어댑터 하나).
 """
 
 import time
@@ -58,6 +66,13 @@ class StubSim(Node):
         self.declare_parameter('reset_fail', False)      # true 면 씬을 건드리지 않고 ok=false
         # 응답 전 wall 대기. orchestrator reset_timeout_s 보다 길면 무응답과 같다
         self.declare_parameter('reset_delay_s', 0.0)
+        self.declare_parameter('serve_dispense', True)
+        self.declare_parameter('serve_reset', True)
+        self.declare_parameter('publish_belt', True)
+        self._serve_dispense = bool(self.get_parameter('serve_dispense').value)
+        self._serve_reset = bool(self.get_parameter('serve_reset').value)
+        self._publishes_belt = bool(self.get_parameter('publish_belt').value)
+        self._scene_reset_epoch = 1     # serve_reset=false 일 때 RESET_DONE 으로 비운 마지막 epoch
         self._pool = common.load_pool_index(
             self.get_parameter('order_pool_file').value or common.default_pool_path())
         self._travel_s = float(self.get_parameter('belt_travel_s').value)
@@ -74,25 +89,30 @@ class StubSim(Node):
         self._holding = False
         self._cabinet = {}
         self._pending_at_end = None
+        self._belt_request_id = ''       # 벨트 위 봉투를 배출한 요청. POUCH_AT_END 에 싣는다(Isaac 과 같다)
         group = ReentrantCallbackGroup()
 
         if self._publishes_clock:
             self._clock_pub = self.create_publisher(Clock, '/clock', reliable_qos())
-        self._belt_pub = self.create_publisher(BeltState, '/pharmacy/belt', heartbeat_qos())
+        if self._publishes_belt:
+            self._belt_pub = self.create_publisher(BeltState, '/pharmacy/belt', heartbeat_qos())
         self._holding_pub = self.create_publisher(
             Bool, f'/{common.NAMESPACE}/gripper/holding', heartbeat_qos())
         self._cabinet_pub = self.create_publisher(
             CabinetObservation, '/evaluator/cabinet', latched_qos(50))
 
         self._events = common.EventIo(self, 'dispenser', self._on_event, self._stamp)
-        self.create_service(Dispense, '/pharmacy/dispense', self._on_dispense, callback_group=group)
-        self.create_service(Reset, '/sim/reset', self._on_reset, callback_group=group)
+        if self._serve_dispense:
+            self.create_service(Dispense, '/pharmacy/dispense', self._on_dispense, callback_group=group)
+        if self._serve_reset:
+            self.create_service(Reset, '/sim/reset', self._on_reset, callback_group=group)
         self._setup_m0609()
 
         if self._publishes_clock:
             rate = float(self.get_parameter('clock_rate_hz').value)
             self.create_timer(1.0 / rate, self._publish_clock)
-        self.create_timer(0.2, self._publish_belt)      # H = 5 Hz
+        if self._publishes_belt:
+            self.create_timer(0.2, self._publish_belt)  # H = 5 Hz
         self.create_timer(0.1, self._publish_holding)   # H = 10 Hz
         self.create_timer(1.0, self._publish_cabinet)
         self.create_timer(0.05, self._advance_belt)
@@ -100,6 +120,10 @@ class StubSim(Node):
             self.get_logger().info('stub_sim up. /clock 을 낸다. use_sim_time 은 쓰지 않는다.')
         else:
             self.get_logger().info('stub_sim up. /clock 은 내지 않고 브릿지 /clock 을 따른다.')
+        off = [name for name, on in (('/pharmacy/dispense', self._serve_dispense), ('/sim/reset', self._serve_reset),
+                                     ('/pharmacy/belt', self._publishes_belt)) if not on]
+        if off:
+            self.get_logger().info(f'stub_sim: {", ".join(off)} 는 맡지 않는다(Isaac 어댑터).')
 
     # 시간 ---------------------------------------------------------------
 
@@ -145,7 +169,7 @@ class StubSim(Node):
             return
         self._pending_at_end = None
         self._belt.at_end = True
-        self._events.emit('POUCH_AT_END', order_id=self._belt.order_id)
+        self._events.emit('POUCH_AT_END', self._belt_request_id, self._belt.order_id)
 
     def _on_dispense(self, request, response):
         if self._belt.occupied:
@@ -160,6 +184,7 @@ class StubSim(Node):
         self._belt.at_end = False
         self._belt.order_id = request.order_id
         self._pending_at_end = self._seconds() + self._travel_s
+        self._belt_request_id = request.request_id
         self._events.emit('DISPENSED', request.request_id, request.order_id)
         response.accepted = True
         response.message = ''
@@ -183,7 +208,17 @@ class StubSim(Node):
             response.ok = False
             response.message = 'reset_fail'
             return response
+        self._reset_scene()
+        homed = '홈' if self._m0609_reset_homes else '관절 그대로'
+        self.get_logger().info(f'reset epoch={request.epoch}. 벨트와 보관함을 비웠다. M0609 는 {homed}, 그리퍼 열림.')
+        response.ok = True
+        response.message = ''
+        return response
+
+    def _reset_scene(self):
+        """계약 6절 2 중 스텁이 가진 씬 상태를 비운다."""
         self._belt = BeltState()
+        self._belt_request_id = ''
         self._holding = False
         self._cabinet.clear()
         self._pending_at_end = None
@@ -193,16 +228,17 @@ class StubSim(Node):
         if self._m0609_reset_homes:
             self._m0609_joints = [0.0] * len(self._m0609_names)
         self._m0609_closed_at = None
-        homed = '홈' if self._m0609_reset_homes else '관절 그대로'
-        self.get_logger().info(f'reset epoch={request.epoch}. 벨트와 보관함을 비웠다. M0609 는 {homed}, 그리퍼 열림.')
-        response.ok = True
-        response.message = ''
-        return response
 
     # 팔이 낸 이벤트로 물리를 흉내 낸다 ------------------------------------
 
     def _on_event(self, msg):
-        if msg.name == 'POUCH_PICKED':
+        if msg.name == 'RESET_DONE' and not self._serve_reset and msg.epoch > self._scene_reset_epoch:
+            # /sim/reset 을 Isaac 이 맡는다. 스텁에 남은 씬 상태도 같은 리셋을 따른다.
+            self._scene_reset_epoch = msg.epoch
+            self._reset_scene()
+            self.get_logger().info(
+                f'RESET_DONE epoch={msg.epoch}. /sim/reset 은 Isaac 이 맡았다. 스텁 씬 상태를 비웠다.')
+        elif msg.name == 'POUCH_PICKED':
             self._holding = True
             if self._belt.occupied and msg.order_id == self._belt.order_id:
                 self._belt = BeltState()

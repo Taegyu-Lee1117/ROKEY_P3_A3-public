@@ -1,0 +1,317 @@
+"""Pharmacy room layout as plain boxes. No Isaac imports; scene.py turns these into prims.
+
+Follows docs/planning/scenario.md 1 (pharmacy room: storage shelf, dispenser, conveyor; loading spot outside the door
+at the belt end) and the concept image docs/images/scenario-concept-v0.webp (tall multi-tier shelf with boxes along
+the back wall, M0609 in front of it, a tall dispenser cabinet with a refill inlet at arm height, conveyor from the
+dispenser to the wall and out to the corridor).
+The 2-axis rail under the M0609 is 재범's decision on 9/17 (not in scenario.md, which still says "M0609 조제실 고정"):
+the arm rides an X-Y carriage to cover the whole shelf and the dispenser.
+
+Frame: metres, z up, rail centre on the floor at the origin, the back wall toward +y, the corridor toward +x.
+Every box is (name, center, size, color, kind) with kind "fixed" (static collider) or "visual" (no collision).
+"""
+
+from collections import namedtuple
+
+Box = namedtuple("Box", ("name", "center", "size", "color", "kind"))
+
+COLORS = {
+    "shelf": (0.85, 0.85, 0.88), "canister": (0.95, 0.55, 0.15), "canister_pick": (0.90, 0.15, 0.15),
+    "dispenser": (0.92, 0.92, 0.95), "inlet_a": (0.20, 0.35, 0.85), "inlet_b": (0.20, 0.70, 0.35),
+    "outlet": (0.15, 0.15, 0.18), "rail": (0.35, 0.35, 0.40), "carriage": (0.55, 0.55, 0.60),
+    "wall": (0.80, 0.84, 0.88), "loading": (0.30, 0.60, 0.90), "belt_frame": (0.40, 0.40, 0.42),
+}
+
+
+def shelf_boxes(origin, cols, rows, cell, depth, plinth=0.25, board=0.02, open_top=True):
+    """Open-front rack against the wall. origin = (x_left, y_front, z_floor). Returns (boxes, cell_centers).
+
+    cell = (width, height) of one cell; the lowest board sits at plinth. cell_centers[(row, col)] is the point on the
+    board surface at the cell centre (row 0 is the lowest board). open_top leaves out the board above the top row so the
+    arm can grasp top-row canisters from above (a board there would sit in the way of a top-down gripper)."""
+    x0, y0, z0 = origin
+    width, height = cols * cell[0], plinth + rows * cell[1]
+    boxes = [
+        Box("ShelfBack", (x0 + width / 2, y0 + depth + board / 2, z0 + height / 2), (width, board, height),
+            COLORS["shelf"], "fixed"),
+        Box("ShelfSideLeft", (x0 - board / 2, y0 + depth / 2, z0 + height / 2), (board, depth, height),
+            COLORS["shelf"], "fixed"),
+        Box("ShelfSideRight", (x0 + width + board / 2, y0 + depth / 2, z0 + height / 2), (board, depth, height),
+            COLORS["shelf"], "fixed"),
+    ]
+    centers = {}
+    for row in range(rows + 1):
+        z = z0 + plinth + row * cell[1]
+        if row == rows and open_top:
+            break
+        boxes.append(Box(f"ShelfBoard{row}", (x0 + width / 2, y0 + depth / 2, z - board / 2), (width, depth, board),
+                         COLORS["shelf"], "fixed"))
+        if row < rows:
+            for col in range(cols):
+                centers[(row, col)] = (x0 + (col + 0.5) * cell[0], y0 + depth / 2, z)
+    return boxes, centers
+
+
+def dispenser_boxes(origin, size, inlet_size, inlet_height, inlet_wall, outlet_height, outlet_size):
+    """Tall cabinet. origin = (x_center, y_center, z_floor), size = (x, y, z).
+
+    Refill inlets A and B are open-top boxes on a ledge on the cabinet's -y face (toward the rail) at inlet_height,
+    side by side along x (A at -x). The outlet is a dark chute on the +x face at outlet_height where the belt starts.
+    Returns (boxes, inlet_centers {'a','b'} as outer-box centres, outlet_point on the +x face)."""
+    cx, cy, z0 = origin
+    sx, sy, sz = size
+    boxes = [Box("DispenserBody", (cx, cy, z0 + sz / 2), size, COLORS["dispenser"], "fixed")]
+    ledge_y = cy - sy / 2 - inlet_size[1] / 2
+    ledge = Box("DispenserLedge", (cx, ledge_y, inlet_height - 0.01), (2 * inlet_size[0] + 0.06, inlet_size[1], 0.02),
+                COLORS["dispenser"], "fixed")
+    boxes.append(ledge)
+    inlets = {}
+    for letter, dx in (("a", -(inlet_size[0] / 2 + 0.01)), ("b", inlet_size[0] / 2 + 0.01)):
+        center = (cx + dx, ledge_y, inlet_height + inlet_size[2] / 2)
+        inlets[letter] = center
+        boxes.extend(open_box_boxes(f"Inlet{letter.upper()}", center, inlet_size, inlet_wall,
+                                    COLORS[f"inlet_{letter}"]))
+    outlet_point = (cx + sx / 2, cy, outlet_height)
+    boxes.append(Box("DispenserOutlet", (cx + sx / 2 + outlet_size[0] / 2, cy, outlet_height + outlet_size[2] / 2),
+                     outlet_size, COLORS["outlet"], "visual"))
+    return boxes, inlets, outlet_point
+
+
+def open_box_boxes(prefix, center, size, wall, color):
+    x, y, z = center
+    sx, sy, sz = size
+    return [
+        Box(f"{prefix}Floor", (x, y, z - sz / 2 + wall / 2), (sx, sy, wall), color, "fixed"),
+        Box(f"{prefix}WallXMinus", (x - sx / 2 + wall / 2, y, z), (wall, sy, sz), color, "fixed"),
+        Box(f"{prefix}WallXPlus", (x + sx / 2 - wall / 2, y, z), (wall, sy, sz), color, "fixed"),
+        Box(f"{prefix}WallYMinus", (x, y - sy / 2 + wall / 2, z), (sx, wall, sz), color, "fixed"),
+        Box(f"{prefix}WallYPlus", (x, y + sy / 2 - wall / 2, z), (sx, wall, sz), color, "fixed"),
+    ]
+
+
+def wall_boxes(wall_x, y_range, height, thickness, opening_y, opening_z, door_y, door_width):
+    """Room wall at x = wall_x between the pharmacy (x < wall_x) and the corridor.
+
+    opening_y/opening_z = (low, high) is the hole the belt passes through; the door is a gap of door_width centred at
+    door_y (staff only; AMRs stay outside). Pieces are fixed boxes around both holes."""
+    y_low, y_high = y_range
+    boxes = []
+
+    def piece(name, y0, y1, z0, z1):
+        if y1 - y0 > 1e-6 and z1 - z0 > 1e-6:
+            boxes.append(Box(name, (wall_x, (y0 + y1) / 2, (z0 + z1) / 2), (thickness, y1 - y0, z1 - z0),
+                             COLORS["wall"], "fixed"))
+
+    door_low, door_high = door_y - door_width / 2, door_y + door_width / 2
+    holes = sorted([(opening_y[0], opening_y[1], "belt"), (door_low, door_high, "door")])
+    cursor = y_low
+    for low, high, kind in holes:
+        piece(f"Wall_{kind}_before", cursor, low, 0.0, height)
+        if kind == "belt":
+            piece("Wall_belt_below", low, high, 0.0, opening_z[0])
+            piece("Wall_belt_above", low, high, opening_z[1], height)
+        else:
+            piece("Wall_door_above", low, high, 2.1, height)
+        cursor = high
+    piece("Wall_after", cursor, y_high, 0.0, height)
+    return boxes
+
+
+def rail_boxes(origin, x_stroke, y_limits, base_height, carriage_height):
+    """Visual/static parts of the 2-axis rail: two X rails on the floor and a Y beam drawn at the centre.
+
+    The moving carriages are articulation links built in scene.py; these are the fixed tracks. y_limits = rail_y
+    joint (lower, upper); joint zero is the origin."""
+    ox, oy, oz = origin
+    boxes = []
+    # Tracks just outside the carriage travel; wider offsets ran into the shelf once the rail moved toward it.
+    for side, dy in (("Left", y_limits[0] - 0.05), ("Right", y_limits[1] + 0.05)):
+        boxes.append(Box(f"RailX{side}", (ox, oy + dy, oz + base_height / 2), (x_stroke + 0.4, 0.06, base_height),
+                         COLORS["rail"], "fixed"))
+    return boxes
+
+
+def rail_target(point_xy, reach_offset_xy, x_limits, y_limits, rail_origin_xy=(0.0, 0.0)):
+    """Rail joint positions (rail_x, rail_y) that put point_xy at reach_offset_xy from the robot base, clamped to the
+    strokes. Joint zero is the rail origin."""
+    x = min(max(point_xy[0] - reach_offset_xy[0] - rail_origin_xy[0], x_limits[0]), x_limits[1])
+    y = min(max(point_xy[1] - reach_offset_xy[1] - rail_origin_xy[1], y_limits[0]), y_limits[1])
+    return x, y
+
+
+def plan_rail_refill(canister_xyz, canister_height, inlet_center, inlet_size, inlet_wall, rail_origin, reach_offset,
+                     x_limits, y_limits, clearance, grip_depth, rail_home=(0.0, 0.0), shelf_front_y=None,
+                     pull_margin=0.12, limit_margin=0.02, retreat_back=0.10, inlet_offset=None, carry_z=None,
+                     retreat_z=None):
+    """One refill cycle on the rail: park at the shelf, pick the canister top-down, park at the inlet, insert, go home.
+
+    Steps are (phase, kind, target, gripper): kind "rail" (target = rail joint positions), "tcp" (target = TCP xyz
+    moved in a straight line), "hold" (stay, gripper settles).
+    Heights (9/17 master02 d38a2c2: above_canister at z 1.10 stayed 5 cm short with rail_y at its limit):
+    - shelf_z = canister top + clearance for everything at the shelf (the top row is open, nothing above it);
+    - carry_z clears the inlet rim with the canister hanging below the TCP; the TCP rises to it only after the
+      canister is out in front of the shelf (raise), because the inlets stand right in front of the dispenser;
+    - retreat_z (after release) defaults to carry_z, as in d38a2c2 where the inlet side reached (insert 0.0033 m);
+      carry_z and retreat_z can be given to test other heights without code changes.
+    reach_offset is the base-to-target standoff at the shelf, inlet_offset at the inlets (default: reach_offset).
+    With shelf_front_y, the TCP enters and leaves the shelf straight along y through a point pull_margin in front, so
+    the rail never moves while the canister is inside the rack (9/17: a canister kept at shelf depth hit the
+    dispenser body while the rail moved)."""
+    cx, cy, cz = canister_xyz
+    top = cz + canister_height / 2.0
+    below_tcp = canister_height - grip_depth
+    inlet_top = inlet_center[2] + inlet_size[2] / 2.0
+    inlet_floor = inlet_center[2] - inlet_size[2] / 2.0 + inlet_wall
+    shelf_z = top + clearance
+    if carry_z is None:
+        carry_z = max(inlet_top + clearance + below_tcp, shelf_z)
+    if retreat_z is None:
+        retreat_z = carry_z
+    grasp = (cx, cy, top - grip_depth)
+    above_canister = (cx, cy, shelf_z)
+    above_inlet = (inlet_center[0], inlet_center[1], carry_z)
+    insert = (inlet_center[0], inlet_center[1], inlet_floor + 0.005 + below_tcp)
+    # A target exactly at the joint limit (rail_y 0.30) settled at 0.28 and timed out, so targets stay inside.
+    x_in = (x_limits[0] + limit_margin, x_limits[1] - limit_margin)
+    y_in = (y_limits[0] + limit_margin, y_limits[1] - limit_margin)
+    shelf_rail = rail_target((cx, cy), reach_offset, x_in, y_in, rail_origin[:2])
+    inlet_rail = rail_target(inlet_center[:2], reach_offset if inlet_offset is None else inlet_offset, x_in, y_in,
+                             rail_origin[:2])
+    back_off = (inlet_center[0], inlet_center[1] - retreat_back, retreat_z)
+    front_y = None if shelf_front_y is None else shelf_front_y - pull_margin
+    steps = [("rail_to_shelf", "rail", shelf_rail, "open")]
+    if front_y is not None:
+        steps.append(("shelf_front", "tcp", (cx, front_y, shelf_z), "open"))
+    steps += [
+        ("above_canister", "tcp", above_canister, "open"),
+        ("descend", "tcp", grasp, "open"),
+        ("grasp", "hold", grasp, "close"),
+        ("lift", "tcp", above_canister, "close"),
+    ]
+    if front_y is not None:
+        steps.append(("pull_out", "tcp", (cx, front_y, shelf_z), "close"))
+        steps.append(("raise", "tcp", (cx, front_y, carry_z), "close"))
+    else:
+        steps.append(("raise", "tcp", (cx, cy, carry_z), "close"))
+    return steps + [
+        ("rail_to_inlet", "rail", inlet_rail, "close"),
+        ("above_inlet", "tcp", above_inlet, "close"),
+        ("insert", "tcp", insert, "close"),
+        ("release", "hold", insert, "open"),
+        ("retreat", "tcp", back_off, "open"),
+        ("rail_home", "rail", tuple(rail_home), "open"),
+    ]
+
+
+def reach_distance(base_xyz, tcp_xyz, tool_length=0.19671, shoulder_height=0.135):
+    """Straight-line distance from the arm shoulder to the flange for a tool pointing down.
+
+    A plain distance check, not IK: tool_length is the class-example TCP offset on link_6, shoulder_height is our
+    rough M0609 base-to-joint_2 height (not measured). Doosan lists the M0609 reach as 900 mm."""
+    shoulder = (base_xyz[0], base_xyz[1], base_xyz[2] + shoulder_height)
+    flange = (tcp_xyz[0], tcp_xyz[1], tcp_xyz[2] + tool_length)
+    return sum((a - b) ** 2 for a, b in zip(shoulder, flange, strict=True)) ** 0.5
+
+
+def plan_reach(plan, rail_origin, carriage_height, **kwargs):
+    """(phase, shoulder-to-flange distance, horizontal distance from the base axis) for every tcp/hold step, with the
+    base where the last rail step parked it."""
+    rail = (0.0, 0.0)
+    out = []
+    for phase, kind, target, _gripper in plan:
+        if kind == "rail":
+            rail = target
+            continue
+        base = (rail_origin[0] + rail[0], rail_origin[1] + rail[1], rail_origin[2] + carriage_height)
+        horizontal = ((target[0] - base[0]) ** 2 + (target[1] - base[1]) ** 2) ** 0.5
+        out.append((phase, reach_distance(base, target, **kwargs), horizontal))
+    return out
+
+
+VIA_PHASES = ("rail_to_shelf", "shelf_front", "above_canister", "lift", "pull_out", "raise", "rail_to_inlet",
+              "above_inlet", "retreat", "rail_home")  # pass-through poses: a looser tolerance is enough
+
+
+def phase_tolerance(phase, kind, rail_tolerance, tcp_tolerance, via_tolerance):
+    """Tolerance for ending a refill phase: the rail tolerance for rail moves, loose for pass-through poses,
+    precise for descend, grasp, insert and release."""
+    if kind == "rail":
+        return rail_tolerance
+    return via_tolerance if phase in VIA_PHASES else tcp_tolerance
+
+
+def deck_boxes(center, count, slot_size, wall, color=None):
+    """Deck plate with `count` open-top slots in a row along x (contract 3: deck_slot_* frames on the AMR deck).
+
+    center = (x, y, z_top_of_plate). Returns (boxes, slot_centers) with slot_centers[i] = outer-box centre of
+    deck_slot_i (0-based here, deck_slot_{i+1} in names)."""
+    color = color or COLORS["loading"]
+    x, y, z = center
+    pitch = slot_size[0] + 0.02
+    width = count * pitch + 0.04
+    boxes = [Box("DeckPlate", (x, y, z - 0.01), (width, slot_size[1] + 0.06, 0.02), COLORS["carriage"], "fixed")]
+    centers = []
+    for i in range(count):
+        cx = x - (count - 1) * pitch / 2.0 + i * pitch
+        slot_center = (cx, y, z + slot_size[2] / 2.0)
+        centers.append(slot_center)
+        boxes.extend(open_box_boxes(f"DeckSlot{i + 1}", slot_center, slot_size, wall, color))
+    return boxes, centers
+
+
+def plan_suction_pick_place(pick_xyz, pouch_height, place_center, slot_size, slot_wall, clearance, ready_xyz,
+                            rest_gap=0.005):
+    """UR5 with a suction tool: take the pouch lying at pick_xyz (its centre) and drop it into a deck slot.
+
+    Steps are (phase, kind, tcp_xyz, suction 'on'|'off'); the TCP is the suction face, so it touches the pouch top."""
+    top = pick_xyz[2] + pouch_height / 2.0
+    slot_top = place_center[2] + slot_size[2] / 2.0
+    slot_floor = place_center[2] - slot_size[2] / 2.0 + slot_wall
+    carry_z = max(top, slot_top + pouch_height) + clearance
+    touch = (pick_xyz[0], pick_xyz[1], top)
+    above_pick = (pick_xyz[0], pick_xyz[1], carry_z)
+    above_slot = (place_center[0], place_center[1], carry_z)
+    place = (place_center[0], place_center[1], slot_floor + rest_gap + pouch_height)
+    return [
+        ("above_pouch", "tcp", above_pick, "off"),
+        ("touch", "tcp", touch, "off"),
+        ("suck", "hold", touch, "on"),
+        ("lift", "tcp", above_pick, "on"),
+        ("above_slot", "tcp", above_slot, "on"),
+        ("lower", "tcp", place, "on"),
+        ("drop", "hold", place, "off"),
+        ("retreat", "tcp", above_slot, "off"),
+        ("ready", "tcp", tuple(ready_xyz), "off"),
+    ]
+
+
+def default_layout():
+    """Numbers for the default pharmacy room. All are overridable through pharmacy_stage.py arguments."""
+    return {
+        # Reach (M0609 about 0.9 m, TCP 0.197 below link_6 from the class example): base on a 0.6 m pedestal, rail
+        # origin 0.2 m toward the shelf, top row surface at 0.8 m. Not verified in Isaac.
+        # 9/17 d38a2c2: with the origin at y 0.2 and ±0.3 the base stopped 0.43 m short of the shelf cell centre and
+        # the arm could not reach above it. Origin y 0.30 and upper 0.33 let the base park 0.3 m from the cell.
+        # 9/17 7ae2879: with lower -0.33 the carriage was pushed to y -0.25 and stuck there, so lower is -0.10 (the
+        # inlet park point is -0.05).
+        "rail_origin": (0.0, 0.30, 0.0), "rail_x_stroke": 2.4, "rail_y_limits": (-0.10, 0.33), "rail_base_height": 0.05,
+        "carriage_height": 0.6,
+        "shelf_origin": (-1.3, 0.75, 0.0), "shelf_cols": 5, "shelf_rows": 3, "shelf_cell": (0.30, 0.25),
+        "shelf_depth": 0.32, "shelf_plinth": 0.30, "canister_size": (0.06, 0.06, 0.12), "pick_cell": (2, 4),
+        # The base parks 0.15 m to the side and 0.30 m in front of each target so no TCP point sits right above the
+        # base axis (the pull-out point in front of the shelf would otherwise be 0.02 m from it).
+        # Shelf side: on 9/17 (4c07d8f, 7ae2879, 3b114c4) the first rail_to_shelf always stopped with the base at
+        # world y 0.48 (rail_y 0.28 with origin 0.2, 0.18 with origin 0.3) and every shelf phase still reached within
+        # 0.0007 m from there. Parking there on purpose: y standoff 0.43. The inlets keep the d38a2c2 standoff, base
+        # 0.40 m straight in front (3b114c4: insert 0.0030 m, canister_in_inlet).
+        "reach_offset": (0.15, 0.43), "inlet_offset": (0.0, 0.40), "clearance": 0.06, "grip_depth": 0.05,
+        "dispenser_origin": (1.0, 1.0, 0.0), "dispenser_size": (0.7, 0.6, 1.6), "inlet_size": (0.10, 0.10, 0.12),
+        "inlet_height": 0.85, "inlet_wall": 0.01, "outlet_height": 0.75, "outlet_size": (0.08, 0.20, 0.12),
+        "belt_length": 1.6, "belt_width": 0.25, "belt_top": 0.75,
+        # Loading spot in the corridor (scenario 1: outside the door, at the belt end). Contract robot is Ridgeback_UR5;
+        # here a UR5 on a fixed pedestal stands in for the docked AMR arm, with its deck slots next to it.
+        "ur5_base": (3.25, 0.55, 0.45), "deck_center": (3.30, 0.05, 0.45), "deck_count": 5,
+        "deck_slot_size": (0.14, 0.11, 0.04), "deck_wall": 0.008, "ur5_ready": (3.05, 0.55, 1.00),
+        "wall_x": 2.7, "wall_y_range": (-1.5, 1.6), "wall_height": 2.4, "wall_thickness": 0.10,
+        "door_y": -0.6, "door_width": 0.9,
+    }

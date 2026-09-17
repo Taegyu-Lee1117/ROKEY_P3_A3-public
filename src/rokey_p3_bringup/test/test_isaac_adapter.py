@@ -1,0 +1,317 @@
+"""L2. isaac_adapter 하나와 대본대로 답하는 Isaac 자리(probe). 시한·불일치·형식 오류·stamp·epoch 옮김.
+
+probe 가 Isaac 쪽 JSON 토픽을 직접 주고받는다. 표의 예시 문자열(test_isaac_json)을 그대로 보낸다.
+"""
+
+import contextlib
+import threading
+import time
+
+import pytest
+import rclpy
+from rclpy.executors import MultiThreadedExecutor
+from rclpy.node import Node
+from builtin_interfaces.msg import Time
+from rclpy.parameter import Parameter
+from std_msgs.msg import Header, String
+
+from rokey_p3_bringup import isaac_json
+from rokey_p3_bringup.isaac_adapter import IsaacAdapter
+from rokey_p3_interfaces.msg import BeltState, Event
+from rokey_p3_interfaces.srv import Dispense, Reset
+from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
+from test_isaac_json import BELT_AT_END, EVENT_DISPENSED, EVENT_POUCH_AT_END, PICK_NOTICE_OK, RESET_RESPONSE_FAILED
+
+DISPENSE_TIMEOUT_S = 0.6
+RESET_TIMEOUT_S = 0.8
+
+
+class IsaacProbe(Node):
+    """Isaac 자리. answer(topic, request_dict) 가 돌려준 문자열(또는 None 이면 무응답)을 응답으로 낸다."""
+
+    def __init__(self, listen=True):
+        super().__init__('isaac_probe')
+        self.answer = lambda topic, request: None
+        self.requests = []
+        self.belts = []
+        self.events = []
+        self.notices = []
+        self.create_subscription(String, '/isaac/pharmacy/pick_notice', lambda m: self.notices.append(m.data),
+                                 reliable_qos(10))
+        self.dispense_response = self.create_publisher(String, '/isaac/pharmacy/dispense_response', reliable_qos(10))
+        self.reset_response = self.create_publisher(String, '/isaac/sim/reset_response', reliable_qos(10))
+        self.belt = self.create_publisher(String, '/isaac/pharmacy/belt', heartbeat_qos())
+        self.isaac_events = self.create_publisher(String, '/isaac/events', latched_qos(500))
+        if listen:
+            self.create_subscription(String, '/isaac/pharmacy/dispense_request', self._on_dispense, reliable_qos(10))
+            self.create_subscription(String, '/isaac/sim/reset_request', self._on_reset, reliable_qos(10))
+        self.create_subscription(BeltState, '/pharmacy/belt', self.belts.append, heartbeat_qos())
+        self.create_subscription(Event, '/events', self.events.append, latched_qos(500))
+        self.dispense = self.create_client(Dispense, '/pharmacy/dispense')
+        self.reset = self.create_client(Reset, '/sim/reset')
+        self.event_pub = self.create_publisher(Event, '/events', latched_qos(500))
+
+    def _on_dispense(self, msg):
+        request = isaac_json.parse_dispense_request(msg.data)
+        self.requests.append(('dispense', msg.data))
+        text = self.answer('dispense', request)
+        if text is not None:
+            self.dispense_response.publish(String(data=text))
+
+    def _on_reset(self, msg):
+        request = isaac_json.parse_reset_request(msg.data)
+        self.requests.append(('reset', msg.data))
+        text = self.answer('reset', request)
+        if text is not None:
+            self.reset_response.publish(String(data=text))
+
+    def call(self, client, request):
+        """(wall 걸린 시간, 응답)."""
+        assert client.wait_for_service(timeout_sec=5.0), f'{client.srv_name} 서버가 없다'
+        started = time.monotonic()
+        future = client.call_async(request)
+        wait_until(future.done, 10.0, f'{client.srv_name} 응답이 없다')
+        return time.monotonic() - started, future.result()
+
+
+def wait_until(condition, timeout_s, message):
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if condition():
+            return
+        time.sleep(0.02)
+    raise AssertionError(f'{timeout_s} s: {message}')
+
+
+@contextlib.contextmanager
+def adapter(listen=True, pick_notice=True):
+    rclpy.init()
+    executor = MultiThreadedExecutor(num_threads=8)
+    nodes = []
+    thread = None
+    try:
+        nodes.append(IsaacAdapter(parameter_overrides=[
+            Parameter('dispense_timeout_s', value=DISPENSE_TIMEOUT_S),
+            Parameter('reset_timeout_s', value=RESET_TIMEOUT_S),
+            Parameter('pick_notice', value=pick_notice)]))
+        probe = IsaacProbe(listen=listen)
+        probe.adapter = nodes[0]
+        nodes.append(probe)
+        for node in nodes:
+            executor.add_node(node)
+        thread = threading.Thread(target=executor.spin, daemon=True)
+        thread.start()
+        if listen:
+            wait_until(lambda: probe.count_subscribers('/isaac/pharmacy/dispense_request') >= 1
+                       and probe.count_publishers('/isaac/pharmacy/dispense_response') >= 1, 5.0, '발견이 안 됐다')
+        yield probe
+    finally:
+        executor.shutdown()
+        if thread is not None:
+            thread.join(timeout=5.0)
+        for node in nodes:
+            node.destroy_node()
+        rclpy.try_shutdown()
+
+
+def dispense_request(request_id='r002-0001', order_id='ord-0001'):
+    return Dispense.Request(request_id=request_id, order_id=order_id)
+
+
+def test_dispense_passes_the_isaac_answer_through():
+    with adapter() as probe:
+        probe.answer = lambda topic, r: isaac_json.dispense_response(r['request_id'], r['order_id'], True)
+        _, accepted = probe.call(probe.dispense, dispense_request())
+        probe.answer = lambda topic, r: isaac_json.dispense_response(
+            r['request_id'], r['order_id'], False, 'belt_occupied')
+        _, rejected = probe.call(probe.dispense, dispense_request('r002-0002', 'ord-0002'))
+        sent = [text for kind, text in probe.requests if kind == 'dispense']
+
+    assert (accepted.accepted, accepted.message) == (True, '')
+    assert (rejected.accepted, rejected.message) == (False, 'belt_occupied')
+    assert sent[0] == '{"order_id":"ord-0001","request_id":"r002-0001","v":1}'     # 표의 예시와 글자까지 같다
+
+
+def test_a_stage_only_reject_message_is_passed_through_at_once():
+    """pool_exhausted(계약 밖)를 not_ready 로 바꾸거나 시한까지 기다리지 않고 그대로 넘긴다(warn 로그)."""
+    with adapter() as probe:
+        probe.answer = lambda topic, r: isaac_json.dispense_response(
+            r['request_id'], r['order_id'], False, 'pool_exhausted')
+        elapsed, response = probe.call(probe.dispense, dispense_request())
+
+    assert (response.accepted, response.message) == (False, 'pool_exhausted')
+    assert elapsed < DISPENSE_TIMEOUT_S, f'{elapsed:.2f} s'
+
+
+@pytest.mark.parametrize('case', ['silent', 'malformed', 'other_order', 'other_request', 'no_isaac'])
+def test_dispense_failures_become_a_rejection_within_the_timeout(case):
+    answers = {
+        'silent': lambda r: None,
+        'malformed': lambda r: '{"accepted":true,"request_id":"' + r['request_id'] + '"}',
+        'other_order': lambda r: isaac_json.dispense_response(r['request_id'], 'ord-0009', True),
+        'other_request': lambda r: isaac_json.dispense_response('r999-0001', r['order_id'], True),
+    }
+    with adapter(listen=case != 'no_isaac') as probe:
+        if case in answers:
+            probe.answer = lambda topic, r: answers[case](r)
+        elapsed, response = probe.call(probe.dispense, dispense_request())
+
+    assert (response.accepted, response.message) == (False, 'not_ready')
+    if case == 'other_order':
+        assert elapsed < DISPENSE_TIMEOUT_S, f'불일치는 바로 거부해야 한다({elapsed:.2f} s)'
+    else:
+        assert DISPENSE_TIMEOUT_S * 0.8 <= elapsed <= DISPENSE_TIMEOUT_S + 1.0, f'{elapsed:.2f} s'
+
+
+def test_empty_request_id_is_not_sent():
+    with adapter() as probe:
+        probe.answer = lambda topic, r: isaac_json.dispense_response(r['request_id'], r['order_id'], True)
+        elapsed, response = probe.call(probe.dispense, dispense_request(request_id=''))
+        time.sleep(0.3)
+        sent = list(probe.requests)
+
+    assert (response.accepted, response.message) == (False, 'not_ready')
+    assert elapsed < DISPENSE_TIMEOUT_S and not sent
+
+
+@pytest.mark.parametrize('case', ['ok', 'failed', 'other_epoch', 'silent'])
+def test_reset_answers(case):
+    answers = {
+        'ok': lambda r: isaac_json.reset_response(r['epoch'], True),
+        'failed': lambda r: RESET_RESPONSE_FAILED,                   # 표의 예시(epoch 3)
+        'other_epoch': lambda r: isaac_json.reset_response(r['epoch'] + 1, True),
+        'silent': lambda r: None,
+    }
+    with adapter() as probe:
+        probe.answer = lambda topic, r: answers[case](r)
+        elapsed, response = probe.call(probe.reset, Reset.Request(epoch=3))
+
+    if case == 'ok':
+        assert (response.ok, response.message) == (True, '')
+    elif case == 'failed':
+        assert (response.ok, response.message) == (False, 'injected_failure')
+    else:
+        assert not response.ok and response.message.startswith('isaac_adapter:'), response.message
+        assert RESET_TIMEOUT_S * 0.8 <= elapsed <= RESET_TIMEOUT_S + 1.0, f'{elapsed:.2f} s'
+
+
+def test_belt_and_events_carry_the_json_stamp_and_epoch():
+    with adapter() as probe:
+        wait_until(lambda: probe.count_subscribers('/isaac/events') >= 1, 5.0, '어댑터가 /isaac/events 를 안 본다')
+        probe.belt.publish(String(data='{"at_end":true}'))                           # 형식 오류: 버린다
+        probe.belt.publish(String(data=BELT_AT_END))
+        wait_until(lambda: probe.belts, 5.0, '/pharmacy/belt 가 없다')
+        probe.isaac_events.publish(String(data=EVENT_DISPENSED))
+        probe.isaac_events.publish(String(data=isaac_json.event(5, 0, 'POUCH_AT_END', 'r001-0001', 'ord-0001', 3)))
+        probe.isaac_events.publish(String(data=isaac_json.event(6, 0, 'RESET_DONE', '', '', 3)))   # 표 밖 이름: 버린다
+        wait_until(lambda: len([e for e in probe.events if e.robot_id == 'dispenser']) >= 2, 5.0, '/events 가 없다')
+        time.sleep(0.5)
+        belts = list(probe.belts)
+        events = [e for e in probe.events if e.robot_id == 'dispenser']
+
+    belt = belts[0]
+    assert len(belts) == 1
+    assert (belt.header.stamp.sec, belt.header.stamp.nanosec) == (123, 450000000)
+    assert (belt.occupied, belt.at_end, belt.order_id) == (True, True, 'ord-0001')
+    assert [(e.name, e.epoch, e.header.stamp.sec, e.header.stamp.nanosec, e.request_id, e.order_id)
+            for e in events] == [('DISPENSED', 3, 118, 200000000, 'r002-0001', 'ord-0001'),
+                                 ('POUCH_AT_END', 3, 5, 0, 'r001-0001', 'ord-0001')]
+
+
+def test_epoch_zero_from_isaac_becomes_the_current_epoch():
+    """Isaac 은 첫 리셋 전 epoch 0 을 싣는다. 계약 epoch 는 1 부터라 어댑터가 본 epoch 로 바꾼다."""
+    with adapter() as probe:
+        wait_until(lambda: probe.count_subscribers('/isaac/events') >= 1, 5.0, '어댑터가 /isaac/events 를 안 본다')
+        probe.isaac_events.publish(String(data=isaac_json.event(1, 0, 'DISPENSED', 'r001-0001', 'ord-0001', 0)))
+        wait_until(lambda: [e for e in probe.events if e.robot_id == 'dispenser'], 5.0, '/events 가 없다')
+        first = [e for e in probe.events if e.robot_id == 'dispenser'][0].epoch
+        marker = Event(name='RESET_BEGIN', robot_id='orchestrator', epoch=4)
+        probe.event_pub.publish(marker)
+        time.sleep(0.5)
+        probe.isaac_events.publish(String(data=isaac_json.event(2, 0, 'DISPENSED', 'r004-0001', 'ord-0001', 0)))
+        wait_until(lambda: len([e for e in probe.events if e.robot_id == 'dispenser']) >= 2, 5.0, '/events 가 없다')
+        second = [e for e in probe.events if e.robot_id == 'dispenser'][1].epoch
+
+    assert (first, second) == (1, 4)
+
+
+def stamps(messages):
+    return [(m.header.stamp.sec, m.header.stamp.nanosec) for m in messages]
+
+
+def test_belt_from_an_earlier_epoch_is_dropped():
+    """BeltState 에 epoch 칸이 없어 어댑터가 계약 4절의 "이전 epoch BeltState 버림"을 대신 지킨다."""
+    with adapter() as probe:
+        wait_until(lambda: probe.count_subscribers('/isaac/pharmacy/belt') >= 1, 5.0, '어댑터가 belt 를 안 본다')
+        probe.event_pub.publish(Event(name='RESET_BEGIN', robot_id='orchestrator', epoch=3))
+        wait_until(lambda: probe.adapter._epoch == 3, 5.0, '어댑터가 epoch 3 을 못 봤다')
+        for sec, epoch in ((1, 2), (2, 3), (3, 0), (4, 4)):
+            probe.belt.publish(String(data=isaac_json.belt(sec, 0, False, False, '', epoch)))
+            time.sleep(0.2)                                  # belt 는 depth 1 이라 하나씩 보낸다
+        wait_until(lambda: len(probe.belts) >= 3, 5.0, '/pharmacy/belt 가 셋이 아니다')
+        time.sleep(0.3)
+        forwarded = stamps(probe.belts)
+        dropped = dict(probe.adapter.dropped)
+
+    assert forwarded == [(2, 0), (3, 0), (4, 0)], forwarded       # epoch 2 는 버림, 0 은 현재 epoch 로 봄
+    assert dropped['stale_belt'] == 1
+
+
+def test_isaac_events_received_again_are_not_republished():
+    """transient local 재수신. 같은 (epoch, name, stamp, order_id, request_id) 는 한 번만 /events 로 간다."""
+    with adapter() as probe:
+        wait_until(lambda: probe.count_subscribers('/isaac/events') >= 1, 5.0, '어댑터가 /isaac/events 를 안 본다')
+        # 어댑터가 다시 뜬 경우: 이미 /events 에 있는 dispenser 이벤트(POUCH_AT_END, 표 예시와 같은 키)
+        probe.event_pub.publish(Event(name='POUCH_AT_END', robot_id='dispenser', epoch=3, request_id='r002-0001',
+                                      order_id='ord-0001', header=Header(stamp=Time(sec=123, nanosec=450000000))))
+        time.sleep(0.5)
+        probe.isaac_events.publish(String(data=EVENT_DISPENSED))
+        probe.isaac_events.publish(String(data=EVENT_DISPENSED))                   # 같은 것 한 번 더
+        probe.isaac_events.publish(String(data=EVENT_POUCH_AT_END))                # /events 에 이미 있던 것
+        probe.isaac_events.publish(String(data=isaac_json.event(119, 0, 'DISPENSED', 'r002-0001', 'ord-0001', 3)))
+        wait_until(lambda: len([e for e in probe.events if e.robot_id == 'dispenser']) >= 3, 5.0, '/events 가 없다')
+        time.sleep(0.5)
+        events = [(e.name, e.header.stamp.sec) for e in probe.events if e.robot_id == 'dispenser']
+        dropped = dict(probe.adapter.dropped)
+
+    assert events == [('POUCH_AT_END', 123), ('DISPENSED', 118), ('DISPENSED', 119)], events
+    assert dropped['duplicate_event'] == 2
+
+
+def picked(order_id='ord-0001', epoch=3, robot_id='amr_1', sec=123, nanosec=850000000):
+    return Event(name='POUCH_PICKED', robot_id=robot_id, epoch=epoch, order_id=order_id,
+                 header=Header(stamp=Time(sec=sec, nanosec=nanosec)))
+
+
+@pytest.mark.parametrize('enabled', [True, False])
+def test_pick_notice_only_for_the_loading_pick(enabled):
+    """amr_* 의 POUCH_PICKED 중 현재 epoch 이고 마지막 belt 가 at_end·같은 order_id 인 것만.
+
+    (epoch, order_id) 당 한 번.
+    """
+    with adapter(pick_notice=enabled) as probe:
+        wait_until(lambda: probe.count_subscribers('/isaac/pharmacy/belt') >= 1, 5.0, '어댑터가 belt 를 안 본다')
+        if enabled:
+            wait_until(lambda: probe.count_publishers('/isaac/pharmacy/pick_notice') >= 1, 5.0,
+                       'pick_notice 발행자 없음')
+        probe.event_pub.publish(Event(name='RESET_BEGIN', robot_id='orchestrator', epoch=3))
+        wait_until(lambda: probe.adapter._epoch == 3, 5.0, '어댑터가 epoch 3 을 못 봤다')
+        probe.event_pub.publish(picked())                          # belt 를 아직 못 봤다: 안 보냄
+        time.sleep(0.3)
+        probe.belt.publish(String(data=BELT_AT_END))               # epoch 3, at_end, ord-0001
+        wait_until(lambda: probe.belts, 5.0, '/pharmacy/belt 가 없다')
+        for event in (picked(robot_id='dispenser'),                # 팔이 아니다
+                      picked(order_id='ord-0002'),                 # 벨트 끝 봉투가 아니다
+                      picked(epoch=2),                             # 현재 epoch 가 아니다
+                      picked(),                                    # 보낸다
+                      picked(sec=124)):                            # 같은 (epoch, order_id): 한 번만
+            probe.event_pub.publish(event)
+            time.sleep(0.2)
+        time.sleep(0.5)
+        notices = list(probe.notices)
+        count = probe.adapter.pick_notices
+
+    if enabled:
+        assert notices == [PICK_NOTICE_OK] and count == 1, notices          # 표의 예시와 글자까지 같다
+    else:
+        assert notices == [] and count == 0, notices

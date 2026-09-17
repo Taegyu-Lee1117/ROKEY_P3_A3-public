@@ -178,6 +178,8 @@ ROS 를 import 하지 않는다. 시각 인자 `wall` 은 수신 쪽 monotonic �
   - false·예외·시한 초과면 **리셋 실패로 멈춘다.** Deliver 거부, `RESET_DONE` 없음, 재고 안 되돌림, 자동 재시도 없음, ERROR 로그 한 번과 그 뒤 10 s 마다. 새 `/orchestrator/reset` 이 새 epoch 로 0 부터 다시 시작한다.
   - 1-2(drain·`/sim/reset` 응답 대기) 중에 온 리셋 요청은 합류한다(epoch·상한 그대로, 응답 ok). 상한은 wall 이라 sim 이 멈춰도 돈다.
 - 복귀(도크) goal 이 거부되면 5 s 뒤 1회 더 보낸다(계약 5절). 끝내 거부·미도착이면 `DOCKED` 없이 Deliver `success=false` 다.
+- **종료는 리셋이 아니다.** 트립 도중 노드를 내리면(SIGINT·`destroy_node`·rclpy 종료) `Deliver` 실행은 0.2 s 안에 기다림을 풀고 goal 을 abort 한다.
+  주문 상태·이벤트는 새로 내지 않고, 결과의 `orders` 는 마지막으로 발행한 상태 그대로다. 사유(shutdown)는 결과에 칸이 없어 로그에만 남긴다.
 - **`SUCCESS` 를 내지 않는다.** 주장은 `DELIVERED` 까지이고 판정은 `event_logger` 가 한다(계약 8절).
 - 재고는 `config/dispenser.yaml` 이다. 리셋하면 이 파일의 값으로 되돌린다.
 
