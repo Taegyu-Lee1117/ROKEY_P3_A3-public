@@ -4,12 +4,12 @@ inbox는 미검토 입력이다. 위치를 옮기는 것만으로 승인된 지�
 에이전트는 inbox 전체를 기본 컨텍스트에서 뺀다. 필요한 파일만 지정해 읽는다.
 
 **모닝 스크럼만 가독성 검토 대상이다.** `inbox/topics/morning-scrum/` 과
-`inbox/notes/*-morning-scrum.md` 는 당일 할 일을 처음 읽는 팀원에게 전달해야 한다.
+각자의 `inbox/<handle>/*-morning-scrum.md` 는 당일 할 일을 처음 읽는 팀원에게 전달해야 한다.
 나머지 inbox는 다듬지 않는다. 모닝 스크럼 문장도 승인 사실이 아니다.
 
 | 단계 | 기록 | 다음 위치 |
 | --- | --- | --- |
-| 수집 | unreviewed, 작성자, 출처·시각, 질문, 기한 | inbox/notes 또는 topics |
+| 수집 | unreviewed, 작성자, 출처·시각, 질문, 기한 | inbox/<handle> 또는 inbox/topics |
 | 선별 | 중복/무관/오래됨 판정, 담당, issue | 원본에 triaged 또는 rejected |
 | 조사 | 근거·반증 가능한 가설·부족한 자료 | docs/rfc 또는 docs/analysis |
 | 검증 | protocol·run·원본 hash·독립 리뷰 | evidence/reviews |

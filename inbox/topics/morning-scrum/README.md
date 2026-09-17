@@ -7,7 +7,7 @@
 - 질문: 어제 저장소가 어떻게 바뀌었고, 오늘 판정을 위해 누가 무엇을 하는가
 
 회차마다 `YYYY-MM-DD-<handle>.md` 파일을 하나 만든다. handle 은 그날 진행자다.
-개인 준비 메모는 `inbox/notes/YYYY-MM-DD-<handle>-morning-scrum.md`.
+개인 준비 메모는 각자의 `inbox/<handle>/YYYY-MM-DD-morning-scrum.md`.
 여기 적힌 것은 검토용이다. 결정은 이슈·PR·ADR 에만 있다.
 
 | 회차 | 파일 |
