@@ -73,7 +73,9 @@ class WorldState:
         self.signals: dict[str, dict[str, Any]] = {}
         self.clock_sim_s: float | None = None
         self.clock_wall: datetime | None = None
-        # request_id -> REQUEST_ACCEPTED.detail 파싱 결과 (없으면 None)
+        # request_id -> REQUEST_ACCEPTED.detail 파싱 결과 (없으면 None).
+        # **세대가 바뀌면 비운다.** detail 은 그 epoch 의 트립에만 쓰인다. 리셋이 20 s 마다
+        # 도는 실물에서 안 비우면 실행 내내 자란다.
         self.request_detail: dict[str, dict[str, Any] | None] = {}
         self.current_request_id: str | None = None
         self.trip_open = False
@@ -115,6 +117,7 @@ class WorldState:
             # 새 세대. 트립과 주문을 비운다 — 이벤트는 epoch 으로 걸러 낸다.
             # 아직 _reload_stores 전이라 사용 표는 그대로 둔다.
             self.orders.clear()
+            self.request_detail.clear()
             self.current_request_id = None
             self.trip_open = False
             self.reset_begin_wall = wall
@@ -130,6 +133,9 @@ class WorldState:
             self.trip_open = True
             # detail 은 신뢰할 수 없는 자유 문자열이다. 실패하면 조용히 None.
             self.request_detail[rid] = parse_request_detail(record["detail"])
+            # 한 epoch 안에서 요청이 아주 많아도 자라지 않게 위에서부터 버린다.
+            while len(self.request_detail) > self.event_buffer:
+                self.request_detail.pop(next(iter(self.request_detail)))
             self.used_request_ids.add(rid)
             parsed = self.request_detail[rid]
             if parsed:
@@ -301,15 +307,15 @@ class WorldState:
     # now 를 넘기면 "지났으니 None" 이 되어 늘 True 가 되어 버린다.
 
     def _reset_in_progress(self) -> bool:
-        begin = done = None
-        for e in self.events:
-            if e["name"] == "RESET_BEGIN":
-                begin = e
-            elif e["name"] == "RESET_DONE":
-                done = e
-        if begin is None:
-            return False
-        return done is None or done["seq"] < begin["seq"]
+        """마지막 리셋이 아직 안 끝났는가.
+
+        **도착 순서가 아니라 `event_key` 순으로 본다.** 늦게 붙으면 지난 이벤트가 작성자별로
+        뭉쳐서 오므로, 도착 순서로 보면 옛 `RESET_BEGIN` 이 새 `RESET_DONE` 뒤로 갈 수 있고
+        그러면 첫 화면이 "리셋 중" 으로 잘못 잠긴다.
+        """
+        marks = [e for e in self.ordered(self.events)
+                 if e["name"] in ("RESET_BEGIN", "RESET_DONE")]
+        return bool(marks) and marks[-1]["name"] == "RESET_BEGIN"
 
     def _stamped(self, src: dict[str, Any] | None, now: datetime,
                  keys: tuple[str, ...],

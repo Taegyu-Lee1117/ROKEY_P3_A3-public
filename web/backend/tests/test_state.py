@@ -406,3 +406,84 @@ def test_the_reset_divider_stays_in_place_even_when_stamps_rewind(state):
     ev(state, "REQUEST_ACCEPTED", 7.5, epoch=2, request_id="req-2")
     names = [e["name"] for e in state.snapshot(T0)["recent_events"]]
     assert names == ["RESET_BEGIN", "RESET_DONE", "REQUEST_ACCEPTED"]
+
+
+# ── 리셋이 계속 도는 실물에서 새지 않는가 ────────────────────────────────
+
+def churn(state, resets=200, per_epoch=3):
+    """리셋이 20 s 마다 도는 실물(Isaac 조제실)을 흉내 낸다."""
+    for epoch in range(1, resets + 1):
+        state.note_event({"name": "RESET_BEGIN", "epoch": epoch, "stamp": epoch * 20.0}, T0)
+        state.note_event({"name": "RESET_DONE", "epoch": epoch, "stamp": epoch * 20.0 + 2}, T0)
+        for i in range(per_epoch):
+            rid = f"r{epoch:03d}-{i}"
+            state.note_event({"name": "REQUEST_ACCEPTED", "epoch": epoch,
+                              "stamp": epoch * 20.0 + 3 + i, "request_id": rid,
+                              "detail": DETAIL}, T0)
+            state.note_order({"request_id": rid, "order_id": f"ord-{i}",
+                              "state": 11, "reason": "pharmacy_only", "stamp": 0.0})
+            state.note_event({"name": "DOCKED", "epoch": epoch,
+                              "stamp": epoch * 20.0 + 8 + i, "request_id": rid}, T0)
+            state.note_log({"level": "warn", "level_value": 30, "node": "n",
+                            "message": "m", "stamp": 0.0}, T0)
+
+
+def test_nothing_grows_without_bound_while_resets_keep_coming(state):
+    """리셋이 20 s 마다 도는 실물에서 몇 시간을 버텨야 한다."""
+    churn(state)
+    assert len(state.events) <= state.event_buffer
+    assert len(state.logs) <= state.log_buffer
+    assert len(state.request_detail) <= 10, \
+        f"request_detail 이 {len(state.request_detail)}개까지 자랐다 — 세대마다 비워야 한다"
+    assert len(state.used_request_ids) <= 10
+    assert len(state.used_order_ids) <= 10
+    assert len(state.orders) <= 10
+
+
+def test_a_snapshot_after_long_churn_only_shows_the_current_epoch(state):
+    churn(state, resets=50)
+    snap = state.snapshot(T0)
+    assert snap["epoch"] == 50
+    assert all(e["epoch"] == 50 for e in snap["recent_events"])
+    assert all(a["epoch"] == 50 for a in snap["alarms"])
+
+
+def test_detail_from_an_earlier_epoch_does_not_bleed_through(state):
+    """세대가 바뀌면 detail 도 비운다 — 옛 트립의 환자·약품이 새 화면에 남으면 안 된다."""
+    ev(state, "REQUEST_ACCEPTED", 2.0, request_id="req-1", detail=DETAIL)
+    assert "req-1" in state.request_detail
+    ev(state, "RESET_BEGIN", 60.0, epoch=2)
+    assert state.request_detail == {}
+
+
+# ── 늦게 붙어 이벤트가 뭉쳐 올 때의 리셋 판정 ───────────────────────────
+
+def test_a_burst_on_connect_does_not_lock_the_screen_in_reset(state):
+    """latched 라 지난 이벤트가 작성자별로 뭉쳐 온다.
+
+    도착 순서로 보면 옛 RESET_BEGIN 이 새 RESET_DONE 뒤로 가서, 첫 화면이 "리셋 중" 으로
+    잘못 잠기고 요청이 전부 barrier_running 으로 거부된다.
+    """
+    # 새 세대의 완료가 먼저 도착하고, 옛 세대의 시작이 뒤늦게 도착한다
+    ev(state, "RESET_DONE", 22.0, epoch=2)
+    ev(state, "RESET_BEGIN", 20.0, epoch=2)
+    ev(state, "RESET_BEGIN", 0.5, epoch=1)
+    assert state.snapshot(T0)["reset_in_progress"] is False
+
+
+def test_a_real_unfinished_reset_is_still_detected(state):
+    ev(state, "RESET_DONE", 22.0, epoch=2)
+    ev(state, "RESET_BEGIN", 40.0, epoch=3)
+    assert state.snapshot(T0)["reset_in_progress"] is True
+
+
+# ── Isaac 쪽 작성자 ──────────────────────────────────────────────────────
+
+def test_dispenser_events_from_isaac_do_not_disturb_the_trip(state):
+    """Isaac 이 낸 이벤트는 어댑터가 robot_id 'dispenser' 로 옮겨 싣는다."""
+    ev(state, "REQUEST_ACCEPTED", 2.0, request_id="req-1", detail=DETAIL)
+    ev(state, "DEPARTED", 10.0, request_id="req-1", robot_id="amr_1")
+    ev(state, "DISPENSER_PAUSED", 12.0, robot_id="dispenser")
+    trip = state.snapshot(T0)["trip"]
+    assert trip["phase"] == "moving", "조제기 이벤트가 트립 단계를 덮었다"
+    assert trip["robot_id"] == "amr_1", "트립의 로봇이 dispenser 로 바뀌었다"

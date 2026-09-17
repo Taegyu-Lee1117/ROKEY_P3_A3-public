@@ -467,6 +467,24 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
     return app
 
 
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def host_warnings(host: str, allow_commands: bool) -> list[str]:
+    """127.0.0.1 밖으로 여는 경우의 경고. 기동 로그에 찍는다.
+
+    이 서버에는 **인증이 없다.** 교육장 유선망 안에서 쓰는 전제이고,
+    그 밖에서는 리버스 프록시나 방화벽이 앞에 있어야 한다.
+    """
+    if host in LOCAL_HOSTS:
+        return []
+    lines = [f"** {host} 로 연다 — 이 서버에는 인증이 없다. 망 안의 누구나 화면을 본다. **"]
+    if allow_commands:
+        lines.append(
+            "** --allow-commands 까지 켜져 있다 — 망 안의 누구나 리셋·배송 요청을 넣을 수 있다. **")
+    return lines
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="app.main", description="ROKEY P3 관제 백엔드")
     p.add_argument("--mock", action="store_true", help="ROS 대신 fixture 를 재생한다")
@@ -509,6 +527,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if faults:
         print(f"** 고장 흉내 중 (개발 전용): {', '.join(faults.active)} **")
+    for line in host_warnings(args.host, args.allow_commands):
+        print(line)
     import uvicorn
     app = create_app(mock=args.mock, fixture_path=args.fixture, speed=args.speed, loop=args.loop,
                      allow_commands=args.allow_commands,

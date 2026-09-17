@@ -51,11 +51,29 @@ from app.ros_convert import (
     log_to_dict,
     order_status_to_dict,
 )
+from app.ros_spec import apply_update, subscriptions
 from app.state import WorldState
 
-M0609_ID = "m0609"
-ROSOUT_DEPTH = 200
 SERVICE_WAIT_S = 5.0
+
+#: 표의 이름 → 실제 메시지 타입
+MSG_TYPES = {
+    "Clock": ClockMsg, "Event": Event, "OrderStatus": OrderStatus,
+    "DispenserStatus": DispenserStatus, "BeltState": BeltState, "Bool": Bool,
+    "Log": Log, "CabinetObservation": CabinetObservation,
+}
+
+#: 표의 이름 → QoS 함수 (ros_qos.py 원문)
+QOS_FACTORIES = {
+    "sensor_qos": sensor_qos, "heartbeat_qos": heartbeat_qos, "latched_qos": latched_qos,
+}
+
+#: 표의 kind → 변환기
+CONVERTERS = {
+    "clock": clock_to_seconds, "event": event_to_dict, "order": order_status_to_dict,
+    "dispenser": dispenser_status_to_dict, "belt": belt_state_to_dict,
+    "cabinet": cabinet_observation_to_dict, "log": log_to_dict,
+}
 
 
 class BridgeNode(Node):
@@ -71,25 +89,12 @@ class BridgeNode(Node):
         # 전용 컨텍스트를 init 했으므로 "rclpy.init() has not been called" 로 죽는다.
         super().__init__("web_gateway", context=context)
         self._submit = submit
-        robot = f"/{robot_id}"
 
-        self.create_subscription(ClockMsg, "/clock", self._on_clock, sensor_qos(1))
-        self.create_subscription(Event, "/events", self._on_event, latched_qos(500))
-        self.create_subscription(OrderStatus, "/orders/status", self._on_order, latched_qos(50))
-        self.create_subscription(DispenserStatus, "/pharmacy/dispenser/status",
-                                 self._on_dispenser, latched_qos(1))
-        for key, topic in (("arm_at_home", f"{robot}/arm/at_home"),
-                           ("base_stopped", f"{robot}/base/stopped"),
-                           ("gripper_holding", f"{robot}/gripper/holding"),
-                           ("m0609_at_home", f"/{M0609_ID}/arm/at_home")):
-            self.create_subscription(Bool, topic, self._signal_callback(key), heartbeat_qos())
-        self.create_subscription(BeltState, "/pharmacy/belt", self._on_belt, heartbeat_qos())
-        # /rosout 은 reliable + transient_local 로 발행된다. 같은 내구성으로 받아야 한다.
-        self.create_subscription(Log, "/rosout", self._on_log, latched_qos(ROSOUT_DEPTH))
-        if show_evaluator:
-            # 평가 전용 경로다. 표시만 하고 판정에 쓰지 않는다 (계약 2.1절).
-            self.create_subscription(CabinetObservation, "/evaluator/cabinet",
-                                     self._on_cabinet, latched_qos(50))
+        for sub in subscriptions(robot_id, show_evaluator=show_evaluator):
+            qos = QOS_FACTORIES[sub.qos]
+            profile = qos(sub.depth) if sub.depth is not None else qos()
+            self.create_subscription(MSG_TYPES[sub.msg], sub.topic,
+                                     self._callback(sub), profile)
 
         # 명령을 안 열었으면 클라이언트를 **만들지도 않는다.**
         self.reset_client = self.create_client(Reset, "/orchestrator/reset") \
@@ -99,35 +104,24 @@ class BridgeNode(Node):
             from rclpy.action import ActionClient
             self.deliver_client = ActionClient(self, Deliver, "/deliver")
 
-    # ── 구독 ────────────────────────────────────────────────────────────
+    def _callback(self, sub):
+        """표 한 줄에 대한 콜백. 변환만 하고 넘긴다."""
+        if sub.signal_key is not None:
+            def on_signal(msg):
+                self._submit("signal", {"key": sub.signal_key, "value": bool_value(msg)})
+            return on_signal
 
-    def _on_clock(self, msg):
-        self._submit("clock", clock_to_seconds(msg))
+        convert = CONVERTERS[sub.kind]
+        if sub.kind == "log":
+            def on_log(msg):
+                record = convert(msg)
+                if record["level_value"] >= LOG_WARN:   # WARN 미만은 담지 않는다 (API.md §5)
+                    self._submit("log", record)
+            return on_log
 
-    def _on_event(self, msg):
-        self._submit("event", event_to_dict(msg))
-
-    def _on_order(self, msg):
-        self._submit("order", order_status_to_dict(msg))
-
-    def _on_dispenser(self, msg):
-        self._submit("dispenser", dispenser_status_to_dict(msg))
-
-    def _on_belt(self, msg):
-        self._submit("belt", belt_state_to_dict(msg))
-
-    def _on_cabinet(self, msg):
-        self._submit("cabinet", cabinet_observation_to_dict(msg))
-
-    def _on_log(self, msg):
-        record = log_to_dict(msg)
-        if record["level_value"] >= LOG_WARN:   # WARN 미만은 담지 않는다 (API.md §5)
-            self._submit("log", record)
-
-    def _signal_callback(self, key: str):
-        def callback(msg):
-            self._submit("signal", {"key": key, "value": bool_value(msg)})
-        return callback
+        def on_message(msg):
+            self._submit(sub.kind, convert(msg))
+        return on_message
 
 
 class RosBridge:
@@ -187,24 +181,7 @@ class RosBridge:
 
     def _apply(self, kind: str, payload: Any, wall: datetime) -> None:
         """asyncio 루프에서만 불린다 — WorldState 를 만지는 유일한 자리."""
-        state = self.state
-        if kind == "clock":
-            state.note_clock(payload, wall)
-        elif kind == "event":
-            state.note_event(payload, wall)
-        elif kind == "order":
-            state.note_order(payload)
-        elif kind == "dispenser":
-            state.note_dispenser(payload, wall)
-        elif kind == "belt":
-            state.note_belt(payload, wall)
-        elif kind == "signal":
-            state.note_signal(payload["key"], payload["value"], wall)
-        elif kind == "cabinet":
-            state.note_cabinet(payload["order_id"], payload["cabinet_id"],
-                               payload["present"], wall)
-        elif kind == "log":
-            state.note_log(payload, wall)
+        apply_update(self.state, kind, payload, wall)
         self.on_change()
 
     # ── 명령 (열렸을 때만) ──────────────────────────────────────────────

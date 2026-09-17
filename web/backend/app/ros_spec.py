@@ -1,0 +1,82 @@
+"""구독 명세와 상태 반영 — **순수. rclpy 를 import 하지 않는다.**
+
+브리지의 "무엇을 어떤 QoS 로 구독하고, 받은 것을 어디에 넣는가" 를 여기에 표로 둔다.
+`ros_bridge.py` 는 이 표를 읽어 배선만 한다. 그래서 **배선 자체를 ROS 없이 시험**할 수 있다 —
+토픽 이름 오타나 QoS 선택 실수는 실물에서만 드러나는 종류라, 표로 빼 두는 값이 크다.
+
+QoS 이름은 `rokey_p3_orchestrator.ros_qos` 의 함수 이름이다(계약 2절 약어).
+`status_monitor_node.py` 가 쓰는 것과 같아야 한다 — 같은 토픽을 다른 QoS 로 구독하면
+한쪽만 메시지를 못 받는다.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, NamedTuple
+
+M0609_ID = "m0609"
+ROSOUT_DEPTH = 200
+
+
+class Sub(NamedTuple):
+    """구독 한 줄. `topic` 의 `{robot}` 은 `--robot-id` 로 채운다."""
+
+    kind: str          # 상태에 넣을 때 쓰는 이름 (apply_update 의 분기)
+    topic: str
+    msg: str           # 메시지 타입 이름 (표에서는 문자열, 배선에서 실제 타입으로)
+    qos: str           # ros_qos 의 함수 이름
+    depth: int | None = None
+    signal_key: str | None = None   # Bool 신호일 때 어느 키인지
+    evaluator_only: bool = False
+
+
+#: 구독 표. `status_monitor_node.py` 의 QoS 와 같다.
+SUBSCRIPTIONS: tuple[Sub, ...] = (
+    Sub("clock", "/clock", "Clock", "sensor_qos", 1),
+    Sub("event", "/events", "Event", "latched_qos", 500),
+    Sub("order", "/orders/status", "OrderStatus", "latched_qos", 50),
+    Sub("dispenser", "/pharmacy/dispenser/status", "DispenserStatus", "latched_qos", 1),
+    Sub("belt", "/pharmacy/belt", "BeltState", "heartbeat_qos"),
+    Sub("signal", "/{robot}/arm/at_home", "Bool", "heartbeat_qos", signal_key="arm_at_home"),
+    Sub("signal", "/{robot}/base/stopped", "Bool", "heartbeat_qos", signal_key="base_stopped"),
+    Sub("signal", "/{robot}/gripper/holding", "Bool", "heartbeat_qos",
+        signal_key="gripper_holding"),
+    Sub("signal", f"/{M0609_ID}/arm/at_home", "Bool", "heartbeat_qos",
+        signal_key="m0609_at_home"),
+    # /rosout 은 reliable + transient_local 로 발행된다. 같은 내구성으로 받아야 지난 줄도 온다.
+    Sub("log", "/rosout", "Log", "latched_qos", ROSOUT_DEPTH),
+    # 평가 전용 경로. 기본으로 구독하지 않는다 (계약 2.1절).
+    Sub("cabinet", "/evaluator/cabinet", "CabinetObservation", "latched_qos", 50,
+        evaluator_only=True),
+)
+
+
+def subscriptions(robot_id: str, *, show_evaluator: bool = False) -> list[Sub]:
+    """이 실행에서 실제로 걸 구독 목록. `{robot}` 을 채우고 평가 토픽을 걸러 낸다."""
+    return [sub._replace(topic=sub.topic.format(robot=robot_id))
+            for sub in SUBSCRIPTIONS
+            if show_evaluator or not sub.evaluator_only]
+
+
+def apply_update(state: Any, kind: str, payload: Any, wall: datetime) -> None:
+    """받은 것을 `WorldState` 에 넣는다. **호출자가 단일 이벤트 루프에서만 부른다.**
+
+    모르는 `kind` 는 조용히 무시한다 — 표가 앞서 나가도 서버가 죽지 않게.
+    """
+    if kind == "clock":
+        state.note_clock(payload, wall)
+    elif kind == "event":
+        state.note_event(payload, wall)
+    elif kind == "order":
+        state.note_order(payload)
+    elif kind == "dispenser":
+        state.note_dispenser(payload, wall)
+    elif kind == "belt":
+        state.note_belt(payload, wall)
+    elif kind == "signal":
+        state.note_signal(payload["key"], payload["value"], wall)
+    elif kind == "cabinet":
+        state.note_cabinet(payload["order_id"], payload["cabinet_id"],
+                           payload["present"], wall)
+    elif kind == "log":
+        state.note_log(payload, wall)
