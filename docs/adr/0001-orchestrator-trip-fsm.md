@@ -55,10 +55,13 @@ GitHub 미리보기는 5열 표를 세로로 접는다. 상태마다 제목과 `
 
 2026-09-17 에 이 절을 `rokey_p3_orchestrator/trip_fsm.py` 와 `test/test_trip_fsm.py`(기준 커밋 `5995899`)에 맞춰 고쳤다. 기준은 코드다.
 같은 날 #56(배출 전 주문·벨트 막힘)과 #57(`pharmacy_only`), #58(보충 클라이언트)이 머지된 main `c4a9249` 로 다시 대조했다. `trip_fsm.py` 는 `7ac85b7` 과 같다.
+이어서 #77(goal token)과 #80(리셋 barrier v2, 복귀 거부 재시도)이 머지된 main `fd13a46` 으로 한 번 더 대조했다.
 코드가 계약 v1 과 다른 곳은 표를 코드로 바꾸지 않고 해당 상태의 "코드 차이" 행과 [코드 대조](#코드-대조)에 남겼다.
 
-- 시한은 goal 을 보낸 시각부터 잰다. FSM 이 `tick` 에서 넘은 것을 보면 그 goal 의 결과를 outcome `timeout` 으로 처리한다.
+- 시한은 goal 을 보낸 시각부터 sim time 으로 잰다. 넘으면 FSM 이 그 goal 을 `Cancel` 하고 outcome `timeout` 결과로 처리한다.
+- cancel 한 goal 이 종결(결과·거부·`canceled`)되거나 `cancel_wait_s`(10 s wall)가 지나기 전에는 트립의 새 goal·`Dispense` 를 보내지 않는다.
 - goal 의 수락·거부도 결과 입력으로 들어온다(outcome `accepted`, `rejected`). 아래 "거부"는 goal 거부다.
+- goal·서비스 호출마다 token 을 붙이고, 지금 기다리는 token 이 아닌 결과·피드백은 버린다([입력과 명령](#입력과-명령)).
 - 주문을 닫으면 언제나 `OrderStatus`(종료 상태, reason) 다음에 `ORDER_DONE` 을 낸다.
 
 #### `IDLE`
@@ -155,23 +158,29 @@ GitHub 미리보기는 5열 표를 세로로 접는다. 상태마다 제목과 `
 | 항목 | 값 |
 | --- | --- |
 | 들어갈 때 | guard `at_home` 확인 후 `GoToZone(dock_k)`. 시한 120 s |
-| 나가는 조건 | `arrived` → `IDLE`, `Deliver` 결과 반환(`success` = 모든 주문 `DELIVERED`) |
+| 나가는 조건 | `arrived` → `IDLE`, `Deliver` 결과 반환(`success` = `DOCKED` 했고 모든 주문 `DELIVERED`) |
 | 이벤트 | `RETURNED`: 복귀 goal 이 수락된 순간 트립마다 1회. 정상 끝이든 실패 경로로 들어왔든 같다. `DOCKED`: `arrived` 결과를 받은 순간 |
-| 실패 | 타임아웃·`arrived=false` → `IDLE` 로 가되 `DOCKED` 없음. trip_time 은 null 로 기록, 리셋 대상 |
-| 코드 차이 | 거부를 받으면 코드는 다시 보내지 않고 바로 `IDLE` 로 가서 결과를 반환한다. 계약 5절은 5 s 뒤 1회 재시도다. [코드 대조](#코드-대조) 2 |
+| 실패 | 거부 → 5 s 뒤 1회 다시 보낸다. 두 번째 거부, 타임아웃, `arrived=false` → `DOCKED` 없이 `IDLE`, `success=false`. trip_time 은 null 로 기록, 리셋 대상 |
 
 #### `RESETTING`
 
 | 항목 | 값 |
 | --- | --- |
-| 들어갈 때 | 어느 상태에서든 `reset(epoch)`. 활성 goal `Cancel`, 트립 중이면 `Deliver` goal abort, `Reset(epoch)` 호출을 한 명령 목록으로 낸다. 진행 중 주문은 종료 상태를 내지 않고 지운다. 활성 `Refill` 의 `Cancel` 은 FSM 이 아니라 [보충 planner](#보충은-fsm-밖이다) 가 같은 리셋에서 이 목록보다 먼저 낸다 |
-| 나가는 조건 | `Reset` 응답 `ok` → `IDLE`. 새 요청은 노드가 `RESET_DONE` 뒤 3 s wall 이 지나야 받는다 |
-| 이벤트 | `RESET_DONE`. `ok` 응답을 받은 순간. 이 상태에서 받은 다른 결과는 버린다 |
-| 실패 | 10 s 안에 cancel 이 안 끝나도 진행, run 기록에 남긴다 |
-| 코드 차이 | cancel 완료를 기다리지 않고 바로 `Reset` 을 부른다. `Reset` 실패 응답을 받으면 `RESETTING` 에 머문다. [코드 대조](#코드-대조) 5 |
+| 들어갈 때 | 어느 상태에서든 `reset(epoch, now_sim, now_wall, drain)`. 진행 중 barrier(drain·reset_wait)면 **합류**한다: 아무것도 내지 않고 epoch·상한 그대로. 아니면(실패로 멈춘 barrier 포함) 새 barrier 를 시작한다. 순서는 ① 끊긴 주문을 `OrderState(ABORT, reset_interrupted)`·`ORDER_DONE` 으로 닫는다(이전 epoch·이전 request_id·같은 stamp, 이미 닫힌 주문은 그대로). 트립 중이었으면 `Finish(aborted)` ② 새 epoch 로 `RESET_BEGIN` ③ 노드가 넘긴 활성 goal(트립·보충)과 FSM 이 종결을 기다리던 goal 을 `Cancel` 하고 하위 단계 drain 으로 |
+| 나가는 조건 | reset_wait 에서 `Reset` 응답 `ok` → `ReloadStores`, `RESET_DONE`, `IDLE`. 새 요청은 노드가 `RESET_DONE` 뒤 3 s wall 이 지나야 받는다 |
+| 이벤트 | `RESET_BEGIN`(진입), `RESET_DONE`(`ok` 를 받은 순간, drain 상한을 넘겼으면 `detail` 이 `drain_timeout`). 끊긴 주문의 `ORDER_DONE` 은 이전 epoch 로 나간다 |
+| 실패 | 하위 단계 failed(아래). 이 상태에서 받은 트립 결과는 버리고, drain 이 기다리던 token 의 종결 확인에만 쓴다 |
+
+하위 단계. 상한은 wall 이고 노드가 `tick` 의 `now_wall` 로 넣는다(sim 이 멈춰도 상한이 돈다).
+
+| 하위 단계 | 하는 일·끝·상한 |
+| --- | --- |
+| drain | 기다리는 token 이 모두 종결되면(`terminated` 입력, 또는 그 token 의 수락 외 결과) `Call(Reset, 새 epoch)` 를 내고 reset_wait 로. 상한 `cancel_wait_s`(10 s). 넘으면 `Note`(warning)를 내고 그대로 진행한다 |
+| reset_wait | `ok` → `ReloadStores`, `RESET_DONE`, `IDLE`. `ok` 가 아닌 응답(false·예외·`failed`) 또는 상한 `reset_timeout_s`(30 s) 초과 → failed. 이 barrier 의 token 이 아닌 응답은 버린다. 서버가 안 보이면 노드가 `server_wait_s`(10 s) 뒤 `failed` 를 넣으므로 그때 실패한다 |
+| failed | 종착. `Note`(error)를 한 번 내고 노드가 10 s 마다 다시 로그를 남긴다. `Deliver` 거부, `RESET_DONE` 없음, 자동 재시도 없음, 재고는 되돌리지 않는다. 새 `reset` 입력은 새 epoch 로 새 barrier 를 시작한다 |
 
 트립 제한 시간(protocol)이 `IDLE`·`RESETTING` 이 아닌 어느 상태에서든 넘으면 종료 안 된 주문을 `TIMEOUT`(reason `trip_limit`)으로 닫고 `RETURNING` 으로 간다. `RETURNING` 중이면 그대로 둔다.
-이때 진행 중인 goal 을 취소하는 명령은 내지 않는다([코드 대조](#코드-대조) 6).
+진행 중인 goal 은 `Cancel` 하고, 그 goal 이 종결되거나 10 s wall 이 지난 뒤에 복귀 goal 을 보낸다.
 
 `pharmacy_only`(조제실 구간만, #57) 한 바퀴의 이벤트는 `REQUEST_ACCEPTED → AMR_DOCKED_LOAD → DISPENSED → POUCH_AT_END → PICK_ATTEMPT → POUCH_PICKED
 → POUCH_LOADED → LOAD_DONE → ORDER_DONE → ARM_HOME → RETURNED → DOCKED` 다. 주문은 `HOLD_RETURN`(reason `pharmacy_only`), `Deliver` 결과는 `success=false` 다.
@@ -202,8 +211,22 @@ stateDiagram-v2
         GoToZone(dock) goal 수락 순간 RETURNED
     end note
     state "어느 상태든" as ANY
-    ANY --> RESETTING: Reset
-    RESETTING --> IDLE: Reset ok / RESET_DONE
+    ANY --> RESETTING: reset / 끊긴 주문 ABORT, RESET_BEGIN
+    RESETTING --> IDLE: Reset ok / ReloadStores, RESET_DONE
+```
+
+`RESETTING` 의 하위 단계. 끝(`[*]`)은 `IDLE` 이다.
+
+```mermaid
+stateDiagram-v2
+    [*] --> drain: reset / ORDER_DONE(이전 epoch), RESET_BEGIN, Cancel
+    drain --> reset_wait: 모두 종결 또는 10 s wall / Call(Reset)
+    reset_wait --> [*]: ok / ReloadStores, RESET_DONE
+    reset_wait --> failed: ok 아님 또는 30 s wall
+    failed --> drain: 새 reset / 새 epoch
+    note right of drain
+        drain·reset_wait 중 reset 은 합류
+    end note
 ```
 
 실패 경로. 재시도(같은 상태로 다시 보내기)는 표에만 적는다.
@@ -220,7 +243,7 @@ stateDiagram-v2
     DEPARTING --> RETURNING: 두 번째 거부 / 실은 주문 HOLD_RETURN
     TRANSIT --> RETURNING: 타임아웃, arrived=false / 실은 주문 HOLD_RETURN
     DELIVERING --> DELIVERING: 두 번째 실패 또는 dropped / 그 주문 HOLD_RETURN 또는 ABORT
-    RETURNING --> IDLE: 타임아웃, arrived=false / DOCKED 없음
+    RETURNING --> IDLE: 두 번째 거부, 타임아웃, arrived=false / DOCKED 없음, success=false
     state "IDLE, RESETTING 밖의 어느 상태든" as LIMIT
     LIMIT --> RETURNING: 트립 제한 시간 / 주문 TIMEOUT
 ```
@@ -274,28 +297,38 @@ FSM 은 아래 입력만 받고 아래 명령만 낸다. 노드는 이 둘을 RO
 | 입력 | 출처 |
 | --- | --- |
 | `request(goal)` | `Deliver` goal |
-| `result(action, outcome, detail)` | goal 수락·거부(outcome `accepted`, `rejected`), 액션 결과, 서비스 응답(`dispense`, `reset`). goal ID 는 받지 않는다. 이전 epoch 의 결과는 노드가 버린다 |
-| `feedback(action, distance_remaining)` | `GoToZone` 피드백 |
+| `result(action, outcome, detail, token)` | goal 수락·거부(outcome `accepted`, `rejected`), 액션 결과, 서비스 응답(`dispense`, `reset`). outcome 에는 `canceled`(wrapper status CANCELED)와 `failed`(서비스 false·예외·서버 없음)도 있다. token 이 지금 기다리는 것과 다르면 버린다. cancel 한 token 의 종결은 대체 goal 차단을 푼다. token 없이 넣으면 지금 기다리는 것의 결과로 본다(L1 표 테스트용) |
+| `terminated(token)` | 노드가 아는 goal 하나가 종결됐다(결과·거부·보내기 전 cancel). 리셋 drain 이 기다리던 token 이면 뺀다. 노드는 epoch 확인 전에 넣으므로 이전 epoch 의 결과도 종결 확인에는 쓰인다 |
+| `feedback(action, distance_remaining, token)` | `GoToZone` 피드백. 이전 goal 의 피드백은 버린다 |
 | `state_update(name, value, fresh)` | `at_home`, `base_stopped`, `belt`, `holding` 의 최신값과 신선도(노드가 wall 로 잰다). v1 FSM 은 `holding` 을 판정에 쓰지 않는다. 낙하는 arm 의 outcome `dropped` 로 온다 |
 | `tag(tag_id, kind, stamp)` | `tag_reads`. `ScanTag` 결과에 `tag_id` 가 없을 때만 쓴다 |
-| `tick(now_sim, now_wall)` | 타이머. 타임아웃 판정은 `now_sim` 으로 한다 |
-| `reset(epoch)` | 리셋 요청 |
+| `tick(now_sim, now_wall)` | 타이머. 액션 시한·트립 제한은 `now_sim`, cancel 종결 대기와 리셋 상한은 `now_wall` 로 잰다 |
+| `reset(epoch, now_sim, now_wall, drain)` | 리셋 요청. `drain` 은 노드 goal 표의 활성 goal `(액션, token)` 목록이다(트립·보충). 진행 중 barrier 면 합류한다 |
+
+token 은 `Token(epoch, owner, seq)` 이다. owner 는 `trip`(FSM) 또는 `refill`(보충 planner)이고, ROS goal UUID 와의 대응은 노드가 갖는다(#77). 액션 메시지 필드는 바뀌지 않았다.
 
 | 명령 | 뜻 |
 | --- | --- |
-| `SendGoal(action, goal)` / `Cancel(action)` | 액션 |
-| `Call(service, request)` | `Dispense`, `Reset` |
-| `Emit(event, request_id, order_id, robot_id)` | `Event` 발행. `epoch` 은 노드가 붙인다. `robot_id` 가 비면 노드의 `robot_id`, 조제기 이벤트는 `dispenser` |
-| `OrderState(order_id, state, reason)` | `OrderStatus` 발행 |
+| `SendGoal(action, goal, token)` / `Cancel(action, token)` | 액션. `Cancel` 은 그 token 의 goal 만 |
+| `Call(service, request, token)` | `Dispense`, `Reset` |
+| `Emit(event, request_id, order_id, robot_id, detail, epoch, stamp)` | `Event` 발행. `epoch`·`stamp` 는 리셋으로 끊긴 주문을 닫을 때의 snapshot 이고, 비면 노드의 지금 epoch·sim time 을 쓴다. `robot_id` 가 비면 노드의 `robot_id`, 조제기 이벤트는 `dispenser` |
+| `OrderState(order_id, state, reason, request_id, stamp)` | `OrderStatus` 발행. `request_id`·`stamp` 는 snapshot 이고, 비면 지금 요청·sim time |
+| `Note(text, level)` | 노드 로그(`info`·`warning`·`error`). 판정에 쓰지 않는다 |
+| `ReloadStores()` | 재고·선반·요청과 주문 사용 표시를 설정 파일 값으로 되돌린다. `/sim/reset` 이 `ok` 한 뒤에만 나온다 |
 | `Finish(success, aborted)` | `Deliver` 결과. `aborted` 는 리셋으로 끊긴 경우 |
 
-L1 테스트는 "입력 순서 → 명령 순서"를 표로 검사한다. 1인 배송 정상 한 바퀴, guard 미충족 시 무전이, 각 실패 → 종료 상태, 리셋 중간 진입, 리셋 중에 들어온 결과 무시. epoch 비교는 노드가 하므로 L1 대상이 아니다.
+token 과 snapshot 필드(`epoch`·`stamp`·`request_id`)는 명령 비교(`==`)에서 빠진다. 그래서 L1 표는 명령의 종류와 내용만 비교한다.
+
+L1 테스트는 "입력 순서 → 명령 순서"를 표로 검사한다. 1인 배송 정상 한 바퀴, guard 미충족 시 무전이, 각 실패 → 종료 상태, 리셋 중간 진입, 리셋 중에 들어온 결과 무시.
+goal token 은 `test_goal_tokens.py`, 리셋 barrier 는 `test_reset_barrier.py` 가 본다. 뒤쪽은 노드 대역으로 drain 목록과 snapshot 발행도 확인한다.
 
 ### 보충은 FSM 밖이다
 
 보충(`/m0609/refill`)은 트립 FSM 의 상태가 아니다(#58). orchestrator 노드 안의 `refill_planner.py`(ROS 를 import 하지 않는 모듈)가 재고의 보충 요청을 보고 goal 을 보낸다.
 성공하면 재고에 반영하고, 멈춰 있던 약품이면 `DISPENSER_RESUMED` 를 낸다. 노드는 `Refill` 결과를 FSM 이 아니라 planner 에 넣는다.
 planner 는 트립과 병렬로 돌고 goal 은 한 번에 하나다. 명령은 FSM 과 같은 `SendGoal`·`Cancel`·`Emit` 을 쓰므로 FSM 의 상태·전이·명령 집합은 바뀌지 않았다.
+보충 goal 도 token(owner `refill`)을 쓴다. 이전 token 의 늦은 성공은 재고·선반을 바꾸지 않는다. 시한 초과로 cancel 한 goal 이 종결되기(최대 10 s wall) 전에는 재시도하지 않는다(#77, #80).
+리셋 barrier 동안(실패로 멈춘 경우 포함) 노드는 planner 를 tick 하지 않아 새 goal 이 없다. 활성 보충 goal 은 노드가 drain 목록으로 FSM 에 넘기고, FSM 이 `Cancel` 한다.
 이 병렬은 FSM 안의 분기가 아니어서 [결과](#결과) 절의 재검토 조건(적재와 보충을 FSM 안에서 동시에)에 해당하지 않는다고 작전 세션이 정했다(#58).
 
 ### 코드 대조
@@ -303,28 +336,43 @@ planner 는 트립과 병렬로 돌고 goal 은 한 번에 하나다. 명령은 
 2026-09-17 에 위 표를 `trip_fsm.py`(기준 커밋 `5995899`)와 대조했다. 방법은 두 가지다. 코드와 `test_trip_fsm.py` 를 읽었고,
 저장소 밖 스크립트로 순수 FSM 에 입력을 넣어 명령 목록을 봤다(L1 수준). ROS 노드·스텁·Isaac 은 이 대조에서 실행하지 않았다.
 
-아래는 코드가 계약 v1 또는 이 ADR 의 정의와 달랐던 곳이다. 1, 2, 5 는 계약과 다르므로 표를 코드로 바꾸지 않았다. 6 은 확인하지 못한 위험이다.
-3, 4 는 #56 으로 코드가 고쳐져 해소됐고, 위 표는 고친 코드를 따른다. 같은 날 main `c4a9249` 에서 1, 2, 3, 4 를 같은 방법으로 다시 관측했다.
-1, 2, 5, 6 은 **미해결**이다. 코드를 고칠지 문서를 고칠지는 orchestration 담당이 정한다.
+아래는 코드가 계약 v1 또는 이 ADR 의 정의와 달랐던 곳이다. 계약과 다른 곳은 표를 코드로 바꾸지 않고 여기 남겼다.
+- 3, 4 는 #56 으로 해소됐다(main `c4a9249` 에서 재관측).
+- 2, 5, 6 은 #77·#80 으로 해소됐다. main `fd13a46` 에서 같은 방법으로 1, 2, 5, 6 을 다시 관측했고, 위 표는 고친 코드를 따른다.
+- 1 은 **미해결**이다. 코드를 고칠지 문서를 고칠지는 orchestration 담당이 정한다.
 
 1. **미해결. 묶음(병실)에서 다음 침상으로 안 간다.** 계약 2.6 은 "`ARRIVED` 부터 `ORDER_DONE` 까지를 침상마다 반복"이다.
    관측: 침상 둘(`bed_a1`, `bed_a2`) 요청에서 `bed_a1` 주문이 `DELIVERED` 된 직후, 코드는 `DEPARTED`·`ARRIVED`·`AUTH_OK` 없이
    `bed_a2` 주문의 `PickPouch(DECK)` 를 보낸다. 그 주문도 `ok` 면 `DELIVERED` 로 닫고 `RETURNING` 으로 간다.
    가설: `_orders_at_stop` 이 부르는 `_current_stop` 이 실은 주문이 있는 다음 정거장으로 `stop_index` 를 옮긴다. 기존 L1·L2 는 1인 배송만 돈다.
-2. **미해결. `RETURNING` 에서 거부를 재시도하지 않는다.** 계약 5절은 `GoToZone` 이 거부되면 5 s 뒤 1회 재시도다.
-   관측: 복귀 goal 거부를 받으면 `DOCKED` 없이 바로 `Finish` 하고 `IDLE` 이다. 모든 주문이 `DELIVERED` 였으면 `success=true` 다.
+   재관측(`fd13a46`): 같다. `bed_a1` 주문 `DELIVERED` 직후 `ord-0002` 의 `PickPouch(DECK)` 가 나간다.
+2. **해소(#80). `RETURNING` 에서 거부를 재시도하지 않았다.** 계약 5절은 `GoToZone` 이 거부되면 5 s 뒤 1회 재시도다.
+   이전 관측: 복귀 goal 거부를 받으면 `DOCKED` 없이 바로 `Finish` 하고 `IDLE` 이었다. 모든 주문이 `DELIVERED` 였으면 `success=true` 였다.
+   재관측(`fd13a46`): 첫 거부 뒤 2 s sim 에는 아무것도 없고, 6 s sim 에 새 token 으로 `GoToZone(dock_1)`. 두 번째 거부 → `Finish(success=False)`, `DOCKED` 없음. 모든 주문 `DELIVERED` 인데 `arrived=false` 여도 `success=False`.
 3. **해소(#56). 배출 전 주문이 `HOLD_RETURN` 이었다.** `DISPATCHING` 실패는 봉투를 배출하기 전인데 주문을 `HOLD_RETURN` 으로 닫았다.
    `HOLD_RETURN` 의 정의("봉투가 상판 칸에 남은 경우")를 두고 코드를 고쳤다. 이제 `LOADED` 가 아닌 주문은 같은 reason 의 `ABORT` 다.
    재관측: `DISPATCHING` 에서 `arrived=false` → `ABORT`(reason `goto_not_arrived`). 실은 주문이 있는 `DEPARTING` 두 번째 거부는 `HOLD_RETURN`(reason `goto_rejected`).
 4. **해소(#56). 픽 실패 뒤 벨트에 봉투가 남으면 트립 제한 시간까지 기다렸다.** 원래 표의 의도는 "벨트에 봉투가 남으면 막힘 규칙" 이었다.
    이제 `DOCKED_LOAD` 가 이 트립에서 이미 닫힌 주문의 봉투를 벨트에서 보면 막힘으로 처리한다.
    재관측: 벨트 픽 두 번 실패, 봉투가 벨트에 남고 미배출 1건 → 그 주문 `ABORT`(`grasp_failed`), 미배출 주문 `ABORT`(`belt_blocked`), `LOAD_DONE`, 실은 주문이 없어 `RETURNING`.
-5. **미해결. 리셋.** 계약 6절 1 은 cancel 완료를 최대 10 s 기다린다. 2.1절 `/sim/reset` 은 실패하면 run 무효, 재시작 래퍼로 넘긴다.
-   관측: FSM 은 `Cancel` 과 `Reset` 호출을 한 명령 목록으로 낸다. `orchestrator_node.py` 도 그대로 실행한다(기다림 없음, 코드 읽기로 확인). `c4a9249` 에서도 같다. #58 이 보충 `Cancel` 을 앞에 붙였을 뿐 기다리지는 않는다.
-   `Reset` 응답이 `ok` 가 아니면 `RESETTING` 에 머문다. 진행 중 주문은 종료 상태 없이 지워진다. 지표에서는 [pharmacy-lap-pilot-v1](../../experiments/protocols/pharmacy-lap-pilot-v1.json) 이 이 트립을 outcome `aborted` 로 분모에 넣기로 했다(proposed).
-6. **미해결. 같은 액션의 이전 goal 결과를 구분하지 않는다.** 입력에 goal ID 가 없고 노드는 epoch 만 비교한다.
-   `TRANSIT` 타임아웃이나 트립 제한 시간으로 `RETURNING` 에 들어갈 때 진행 중 `GoToZone` 을 취소하지 않고 복귀 goal 을 보낸다.
-   앞 goal 의 늦은 결과가 복귀 goal 의 결과로 읽힐 수 있는지는 fleet 서버의 선점 동작에 달렸다. 확인하지 않았다.
+5. **해소(#80). 리셋이 cancel 을 기다리지 않았고 실패 경로가 없었다.** 계약 6절 1 은 cancel 완료를 최대 10 s 기다린다. 2.1절 `/sim/reset` 은 실패하면 run 무효, 재시작 래퍼로 넘긴다.
+   이전 관측(`c4a9249`): FSM 이 `Cancel` 과 `Reset` 호출을 한 명령 목록으로 냈다. `Reset` 응답이 `ok` 가 아니면 `RESETTING` 에 머물렀다. 진행 중 주문은 종료 상태 없이 지워졌다.
+   재관측(`fd13a46`, 트립 중 리셋, 노드 drain 에 보충 goal 1건):
+   - 명령 순서는 `OrderState(ABORT, reset_interrupted)`(request_id `r001-0001`, stamp 1.5), `ORDER_DONE`(epoch 1, stamp 1.5), `Finish(aborted)`, `RESET_BEGIN`(epoch 2), `Cancel(refill)`, `Cancel(go_to_zone)`.
+   - 5 s wall 동안 `Call` 없음. 트립 token `canceled` 뒤에도 없음. 그사이 온 리셋은 합류(명령 없음, epoch 2 그대로). 보충 token 종결 뒤 `Call(Reset, epoch 2)`. `ok` → `ReloadStores`, `RESET_DONE`.
+   - drain 상한: 9.9 s wall 에는 없고 10.1 s 에 `Note`(warning)와 `Call`. 이어서 `ok` → `RESET_DONE` 의 `detail` 이 `drain_timeout`.
+   - 실패: 응답 `failed` → failed 에서 `Note`(error), 60 s 뒤에도 그대로, `request` 는 빈 목록. 새 `reset(3)` → `RESET_BEGIN`(epoch 3), `Call(Reset, epoch 3)`. 이전 barrier token 의 늦은 `ok` 는 버림. 30 s wall 무응답 → 다시 failed.
+   남은 것:
+   - 재시작 래퍼가 failed 를 어떻게 감지할지는 정하지 않았다.
+   - 결과가 영영 안 오는 goal 은 노드 goal 표에 남아 다음 리셋도 10 s 를 기다린다(#80 미결정).
+   - 지표에서는 [pharmacy-lap-pilot-v1](../../experiments/protocols/pharmacy-lap-pilot-v1.json) 이 끊긴 트립을 outcome `aborted` 로 분모에 넣기로 했다(proposed).
+6. **해소(#77, #80). 같은 액션의 이전 goal 결과를 구분하지 않았다.** 입력에 goal ID 가 없고 노드는 epoch 만 비교했다.
+   `TRANSIT` 타임아웃이나 트립 제한 시간으로 `RETURNING` 에 들어갈 때 진행 중 `GoToZone` 을 취소하지 않고 복귀 goal 을 보냈다.
+   재관측(`fd13a46`):
+   - `TRANSIT` 시한 초과(181 s sim) → `Cancel(go_to_zone)`(token 4), 주문 `HOLD_RETURN`(`transit_timeout`), `ORDER_DONE`. 5 s wall 동안 복귀 goal 없음.
+   - token 4 `canceled` → `GoToZone(dock_1)`(token 5). token 4 의 늦은 `ARRIVED` 는 빈 목록. token 5 수락 → `RETURNED`.
+   - 트립 제한 시간: `TIMEOUT`, `ORDER_DONE`, `Cancel`. 종결이 안 와도 10 s wall 에 복귀 goal.
+   남은 것: fleet 내부 `NavigateToPose` 의 수락 전 취소는 navigation 코드라 확인하지 않았다.
 
 ## 결과
 
