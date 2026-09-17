@@ -350,6 +350,7 @@ simulation 레인(세준)의 몫이다. 여기서는 구현하지 않고 후보�
 | `/isaac/sim/reset_response` | Isaac → 어댑터 | reliable, volatile, depth 10 | `v`, `epoch`(요청 값 그대로), `ok`, `message`(성공이면 `""`) | `/sim/reset` 응답 |
 | `/isaac/pharmacy/belt` | Isaac → 어댑터 | reliable, volatile, depth 1, 5 Hz(wall) | `v`, `stamp`, `occupied`, `at_end`, `order_id`(비었으면 `""`), `epoch` | `/pharmacy/belt` `BeltState` |
 | `/isaac/events` | Isaac → 어댑터 | reliable, transient local, depth 500 | `v`, `stamp`, `name`, `request_id`, `order_id`, `robot_id`, `epoch`, `detail` | `/events` `Event` |
+| `/isaac/pharmacy/pick_notice` | 어댑터 → Isaac | reliable, volatile, depth 10 | `v`, `stamp`(원 사건의 stamp), `epoch`, `order_id`(비어 있으면 안 됨), `source`(`POUCH_PICKED` 만) | `/events` 의 `POUCH_PICKED`(팔) — 9/17 추가, 계약 v1 변경 없음 |
 
 예시(글자 그대로. 키 순서는 의미 없고 Isaac 은 키를 정렬해 낸다):
 
@@ -381,11 +382,18 @@ simulation 레인(세준)의 몫이다. 여기서는 구현하지 않고 후보�
 {"detail":"","epoch":3,"name":"DISPENSED","order_id":"ord-0001","request_id":"r002-0001","robot_id":"dispenser","stamp":{"nanosec":200000000,"sec":118},"v":1}
 /isaac/events                      POUCH_AT_END
 {"detail":"","epoch":3,"name":"POUCH_AT_END","order_id":"ord-0001","request_id":"r002-0001","robot_id":"dispenser","stamp":{"nanosec":450000000,"sec":123},"v":1}
+
+/isaac/pharmacy/pick_notice        정상(벨트 끝 봉투가 ord-0001, 현재 epoch 3 → 즉시 주차)
+{"epoch":3,"order_id":"ord-0001","source":"POUCH_PICKED","stamp":{"nanosec":850000000,"sec":123},"v":1}
+/isaac/pharmacy/pick_notice        무시(형식은 맞지만 epoch 2 는 현재 3 이 아니다)
+{"epoch":2,"order_id":"ord-0001","source":"POUCH_PICKED","stamp":{"nanosec":850000000,"sec":123},"v":1}
 ```
 
 배출 판정 순서(Isaac): 준비 안 됨(기동 중·리셋 처리 중) → `not_ready`, `order_id` 가 `ord-` 숫자 4자리가 아니거나 `--order-pool` 에 없음 → `unknown_order`, 벨트에 봉투가 있음 → `belt_occupied`, 미리 만든 봉투가 전부 나가 있음(벨트·상판) → `pool_exhausted`, 아니면 수락.
 **`pool_exhausted` 는 계약 2.1 의 세 값(`belt_occupied`·`unknown_order`·`not_ready`)에 없는 스테이지 전용 값이다.** 멈추는 대신 거부하려고 넣었다(9/17 작전 세션 요청). 어댑터(#108 `9eaf573`)는 세 값 밖 `message` 를 그대로 넘기고 경고를 찍는다. orchestrator 는 거부를 2 s 간격으로 최대 3회 다시 부른 뒤 그 주문을 `ABORT`(reason = message)로 닫는다(작전 세션 전달). 수락하면 봉투를 벨트 시작에 스폰하고 벨트를 돌리고 `DISPENSED` 를 낸다.
 배출·리셋 응답 시한(계약 7절: `Dispense` 2 s, `Reset` 30 s wall)은 어댑터가 잰다.
+
+`pick_notice` 처리(Isaac): 어댑터는 `/events` 의 `POUCH_PICKED` 를 받으면 그 `order_id`·`epoch`·`stamp` 로 보낸다. Isaac 은 `epoch` 가 현재와 같고, 벨트 끝에 선 봉투가 있고(`at_end`), `order_id` 가 그 봉투와 같을 때만 즉시 봉투를 주차하고 벨트를 비운다(`ros pick_notice order_id=… delay_s=…`, delay 는 `POUCH_AT_END` 부터). 아니면 이유를 찍고 무시한다. 응답 토픽은 없다. `--ros-pick-stand-in-s` 는 폴백으로 남고 둘 중 먼저 온 쪽이 치운다. 진짜 UR5(`--ur5`)가 봉투를 집는 구성에서는 어댑터가 이 토픽을 보내지 않는다.
 이 표를 바꾸면 `"v"` 를 올리고 어댑터와 같은 PR 흐름으로 맞춘다.
 
 ## 0.5단계: M0609 보충 스테이지
@@ -712,6 +720,7 @@ python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrato
 - **손 카메라·TF**(`--no-hand-camera` 로 끔): `tool0` 아래 USD 카메라(`--camera-offset` 0.06 0 0, `--camera-focal-mm` 18, `--camera-resolution` 1280×720)와 OmniGraph 한 개. 노드는 5.1.0 기본 노드 그대로: `IsaacCreateRenderProduct` → `ROS2CameraHelper`(rgb)·`ROS2CameraInfoHelper`, `ROS2PublishTransformTree` 둘.
   - 토픽 `/amr_1/hand_camera/image_raw`·`camera_info`, 프레임 `amr_1/hand_camera_optical`(REP 103, 카메라 prim 아래 x 축 180° 회전한 자식), QoS best effort depth 2, `frameSkipCount` 로 렌더 60 Hz 에서 10 Hz(계약 "10 Hz 이하"). 해상도는 QR 판독 거리 실측 전이라 임시값이다.
   - `/tf`: 부모 `amr_1/base_link`, 자식 UR5 링크 6개·찾은 끝 prim(`amr_1/flange` 등)·`amr_1/hand_camera_optical`. `/tf_static`: `amr_1/deck_slot_1` 부터 `amr_1/deck_slot_5`. 프레임 이름은 prim 의 `isaac:nameOverride` 속성으로 붙인다(5.1.0 `PoseTree.h`). `map`·`odom` 은 내지 않는다(계약 3절).
+  - 계약과 다른 점: TF 끝 프레임은 찾은 USD prim 이름이다(5.1 `ur5.usd` 면 `amr_1/flange`). 계약 3절의 로봇 링크 이름과 맞추는 일은 이 받침대 단계에서 하지 않는다 — 세준 씬의 UR5 가 기준이 된다(작전 세션 결정).
   - 계약과 다른 점: 계약은 `amr_1/base_link` 의 부모 `amr_1/odom` 을 base_driver 가 낸다. 이 스테이지에는 AMR 이 없어 `amr_1/base_link` 가 트리 뿌리로 남는다. 받침대 UR5 의 `base_link` 가 곧 `amr_1/base_link` 다.
   - 카메라·TF 준비가 실패하면(예: UR5 링크가 instance proxy 라 자식·속성을 못 붙임) `ur5 camera_and_tf disabled reason=…` 을 찍고 UR5 는 계속 돈다. UR5 자산을 못 받으면(자산 서버 시한 기본 10 s 뒤 오류, 또는 참조에 `base_link`·`tool0` 없음) `ur5 disabled reason=…` 을 찍고 UR5 없이 계속한다. 종료 줄에 `render_products=` 와 `ur5=on|off`.
   - 줄: `step=ur5_camera_and_tf ok`, `ur5 sensors camera=… resolution=… rate=10.0Hz(skip 5) topics=… frame=… tf_parent=… tf_dynamic=8 tf_static=5`.

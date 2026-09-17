@@ -87,7 +87,7 @@ class BridgeTests(unittest.TestCase):
                     self.assertEqual([], problems, line)
                     self.assertEqual(line, bridge.encode(topic, **{k: v for k, v in message.items() if k != "v"}))
                 checked += 1
-        self.assertEqual(11, checked)
+        self.assertEqual(13, checked)
 
     def test_decode_reports_problems(self):
         self.assertEqual(["not JSON: Expecting value: line 1 column 1 (char 0)"],
@@ -99,6 +99,18 @@ class BridgeTests(unittest.TestCase):
         _msg, problems = bridge.decode(bridge.RESET_REQUEST, '{"v":2,"epoch":1,"x":0}')
         self.assertIn("unexpected fields ['x']", problems)
 
+    def test_pick_notice_schema_and_rules(self):
+        good = {"v": 1, "stamp": {"sec": 1, "nanosec": 0}, "epoch": 3, "order_id": "ord-0001",
+                "source": "POUCH_PICKED"}
+        self.assertEqual([], bridge.validate(bridge.PICK_NOTICE, good))
+        self.assertIn("source must be one of ['POUCH_PICKED']",
+                      bridge.validate(bridge.PICK_NOTICE, {**good, "source": "gripper_command"}))
+        self.assertIn("order_id is empty", bridge.validate(bridge.PICK_NOTICE, {**good, "order_id": ""}))
+        self.assertEqual((True, ""), bridge.pick_notice_applies(good, 3, "ord-0001", True))
+        self.assertFalse(bridge.pick_notice_applies({**good, "epoch": 2}, 3, "ord-0001", True)[0])
+        self.assertFalse(bridge.pick_notice_applies(good, 3, "ord-0002", True)[0])
+        self.assertFalse(bridge.pick_notice_applies(good, 3, "ord-0001", False)[0])
+
     def test_encode_refuses_bad_messages(self):
         with self.assertRaises(ValueError):
             bridge.encode(bridge.BELT, stamp={"sec": 1}, occupied=True, at_end=False, order_id="", epoch=0)
@@ -109,7 +121,7 @@ class BridgeTests(unittest.TestCase):
 
     def test_every_topic_has_qos_and_schema(self):
         topics = {bridge.DISPENSE_REQUEST, bridge.DISPENSE_RESPONSE, bridge.RESET_REQUEST, bridge.RESET_RESPONSE,
-                  bridge.BELT, bridge.EVENTS}
+                  bridge.BELT, bridge.EVENTS, bridge.PICK_NOTICE}
         self.assertEqual(topics, set(bridge.QOS))
         self.assertEqual(topics, set(bridge.SCHEMAS))
         self.assertEqual(("reliable", "transient_local", 500), bridge.QOS[bridge.EVENTS])

@@ -19,6 +19,8 @@ RESET_REQUEST = "/isaac/sim/reset_request"
 RESET_RESPONSE = "/isaac/sim/reset_response"
 BELT = "/isaac/pharmacy/belt"
 EVENTS = "/isaac/events"
+PICK_NOTICE = "/isaac/pharmacy/pick_notice"  # adapter -> Isaac: the arm reported POUCH_PICKED (added 9/17, v stays 1)
+PICK_SOURCES = ("POUCH_PICKED",)
 
 # QoS per topic: (reliability, durability, depth). Belt mirrors contract H, events mirror the latched /events.
 QOS = {
@@ -28,6 +30,7 @@ QOS = {
     RESET_RESPONSE: ("reliable", "volatile", 10),
     BELT: ("reliable", "volatile", 1),
     EVENTS: ("reliable", "transient_local", 500),
+    PICK_NOTICE: ("reliable", "volatile", 10),
 }
 
 # Field name -> accepted Python types. "v" is the schema version on every message.
@@ -39,6 +42,7 @@ SCHEMAS = {
     BELT: {"v": int, "stamp": dict, "occupied": bool, "at_end": bool, "order_id": str, "epoch": int},
     EVENTS: {"v": int, "stamp": dict, "name": str, "request_id": str, "order_id": str, "robot_id": str,
              "epoch": int, "detail": str},
+    PICK_NOTICE: {"v": int, "stamp": dict, "epoch": int, "order_id": str, "source": str},
 }
 
 UINT32_MAX = 2**32 - 1
@@ -87,6 +91,11 @@ def validate(topic, message):
                 problems.append("stamp.nanosec out of range")
         if topic == DISPENSE_REQUEST and not message["request_id"]:
             problems.append("request_id is empty")
+        if topic == PICK_NOTICE:
+            if message["source"] not in PICK_SOURCES:
+                problems.append(f"source must be one of {list(PICK_SOURCES)}")
+            if not message["order_id"]:
+                problems.append("order_id is empty")
     return problems
 
 
@@ -107,3 +116,14 @@ def decode(topic, text):
         return None, [f"not JSON: {error}"]
     problems = validate(topic, message)
     return (message if not problems else None), problems
+
+
+def pick_notice_applies(message, current_epoch, belt_order_id, belt_at_end):
+    """Whether a valid pick_notice should park the pouch at the belt end. Returns (applies, reason)."""
+    if message["epoch"] != current_epoch:
+        return False, f"epoch {message['epoch']} is not current {current_epoch}"
+    if not belt_at_end:
+        return False, "no pouch stopped at the belt end"
+    if message["order_id"] != belt_order_id:
+        return False, f"order_id {message['order_id']} is not the pouch at the end ({belt_order_id or '-'})"
+    return True, ""
