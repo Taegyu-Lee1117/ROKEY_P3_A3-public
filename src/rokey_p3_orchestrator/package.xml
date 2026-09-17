@@ -10,6 +10,7 @@
 
   <depend>action_msgs</depend>
   <depend>rclpy</depend>
+  <depend>rosgraph_msgs</depend>
   <depend>rokey_p3_interfaces</depend>
   <depend>std_msgs</depend>
   <depend>rokey_p3_navigation</depend>
