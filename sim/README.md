@@ -25,6 +25,27 @@ sim/
 
 ## 알려진 문제·미확인
 
+### 9/17 저녁 기준 미실행·미확인 (0.7단계, 브랜치 `fix/sim-pharmacy-stage-followup`)
+
+Isaac 에서 **돌지 않은 커밋**과 그 확인 방법. 아래 항목을 master02 에서 확인하면 이 표에서 지운다.
+
+| 커밋 | 무엇 | 확인 방법(볼 줄) |
+| --- | --- | --- |
+| `b0d21e3` | 벨트 기본 몸체 `xform`(preset 포함). 판별은 `021a80b --belt-body xform` 으로 했고 기본값으로 돈 적은 없다 | `--preset demo-ros` 창 모드 몇 바퀴: `belt body=xform`, `belt speed_measured=… ratio=1.000`, `ERROR 벨트 속도 이상` 없음 |
+| `a086c4d` | timeline STOP 때 `timeline_stop_context timeline=… python_stack=…`·`recent_calls=…`, `--kit-log-verbose` | 다음 STOP 때 두 줄. Kit 로그에 Verbose 줄 |
+| `021a80b` 일부 | `kit_shutdown_event POST_QUIT …`(quit 요청 스택), `kit_log settings=…`, `physx_query belt_after_reset …` | `physx_query belt_after_reset …`·`belt_after_reset applied_schemas=…` 는 9/17 20:38 실물에서 찍혔고, `--kit-log-file` 로 Kit 로그 파일(`kit-204656.log`)이 만들어졌다. `kit_shutdown_event` 줄은 아직 app_stopped 를 만나지 않았다 |
+| `1b9cfc4` | 종료 뒤 OmniGraph traceback 제거(모든 종료 경로·타임라인 콜백) | `--duration` 종료 뒤 `OmniGraphError` 없음, `timeline_event … (closing)` |
+| `2b846f2` | 레일 드라이브 (1e7 1e5 1e8)(preset 은 `f796210` 값 1e5 1e4 5e4 고정)·`applied_rail_target`·`arm` 줄 | 마클2 G-1(새 드라이브)·G-2(옛 드라이브) headless 4바퀴 — 대기 |
+| `f796210` | `--ur5` 받침대 월드 고정 관절, 640×480 손 카메라 | 마클2 G-3 — 대기 |
+
+**원인 미확인(관측만 있음):**
+- 창 모드 `app_stopped`(STOP 없이 `kit_running=False`): 15:22 빈 월드 `minimal_clock` 9.7 s, 18:37:49 wall 317, 18:56:36 wall 788, 19:43 wall 287.7(화면 잠금 막은 채). 우리 동작과 무관한 창 모드 Kit 쪽으로 본다(판단). 마클2 과거 로그 추출 대기.
+- Kit 내부 timeline STOP: 16:50 `4c07d8f`(추정), 17:4x `3b114c4 --ur5`(STOP 뒤 앱 종료), 20:49:19 `021a80b`(복구됨). 전부 창 모드·레일 보충 중. 직전 봉투 텔레포트가 3건 중 2건(약한 단서).
+- headless selfdemo 8/8 이 `scaled-cube` 에서도 벨트 1.0 이었던 이유(창 모드 selfdemo 판별 대기).
+- 보충 `retreat` TIMEOUT(창 모드 cycle 2·5): 레일 드라이브 약함 대 IK 자세 분기 — G-1·G-2 대기.
+- 첫 `rail_to_shelf` 가 베이스 y 0.48 에서 서는 충돌 접점(홈 자세 팔꿈치가 선반 앞이라는 판단).
+- `--ur5` 집기·손 카메라 hz·QR 판독·`--physics-grasp`.
+
 - **물리 파지 미확인.** 9/17 물리 파지(`5d6a10b`)는 약통이 들리지 않았다. 수정(`dcfe1cd`: 그리퍼 드라이브·마찰·닫힘 목표 유도·`grasp_verified`)은 Isaac 에서 돌지 않았다. 그리퍼 드라이브 기본값 (1e4, 1e2, 10)은 **근거 없는 선택값**이다. 데모는 `--attach`(닫을 때 고정)로 한다.
 - **`app_stopped` 2회, 원인 미확인.** 루프가 SIGINT·`--duration` 없이 끝난 실행이 두 번 있었다(9/17 15:22 `minimal_clock.py` 창 모드 9.7 s, 15:51 5.9 s — 두 번째는 스크립트·커밋 미확인, 작전 전달). 같은 기계에 다른 사람의 Isaac 이 떠 있던 것과 관련이 있을 수 있다(판단, 미확인). 이제 그 사유로 끝나면 `app_state kit_running=… exiting=… stage_missing=…` 을 찍는다.
 - **ros 모드 첫 실행 종료와 재실행.** 9/17 첫 `--mode ros` 는 기동 직후 물리 핸들이 사라져 끝났다(타임라인 STOP 이 원인으로 보이나 누가 멈췄는지 미확인). `7049c1a` 뒤 재실행에서는 STOP 이벤트가 없었고(`timeline_event` 는 PLAY 만) 정상 동작했다. 같은 조건이 다시 오면 `timeline_event type=STOP` 줄로 본다.
