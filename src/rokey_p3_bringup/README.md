@@ -19,11 +19,11 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 
 | 인자 | 기본값 | 무엇 |
 | --- | --- | --- |
-| `use_stub_arm` | `true` | `PickPouch`, `ScanTag`, `/m0609/refill` 서버와 `arm/at_home` |
+| `use_stub_arm` | `true` | `PickPouch`, `ScanTag`, `/m0609/refill` 서버와 `arm/at_home`·`/m0609/arm/at_home` |
 | `use_stub_fleet` | `true` | `GoToZone` 서버와 `base/stopped` |
 | `use_stub_sim` | `true` | `/clock`, `Dispense`, `Reset`, `/pharmacy/belt`, `gripper/holding`, `/evaluator/cabinet`, `/m0609/joint_states`, `/m0609/gripper/holding` |
 | `use_stub_detector` | `true` | `tag_reads`, `pouches` |
-| `use_stub_m0609` | `true` | stub_arm 의 `/m0609/refill` 서버. `false` 면 `ros2 run rokey_p3_manipulation m0609_arm` 을 따로 띄운다 |
+| `use_stub_m0609` | `true` | stub_arm 의 `/m0609/refill` 서버와 `/m0609/arm/at_home`. `false` 면 `ros2 run rokey_p3_manipulation m0609_arm` 을 따로 띄운다 |
 | `max_requests` | `1` | 발행기가 보낼 요청 수. 0 이면 주문 풀 전부 |
 | `log_dir` | 빈 값 | run 기록 위치. 비우면 `$ROS_HOME/rokey_p3/runs` |
 | `publish_clock` | `true` | `stub_sim` 이 `/clock` 을 낸다. 브릿지가 `/clock` 을 낼 때 `false` |
@@ -73,6 +73,11 @@ ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset "{epoch: 2}"
   리셋 barrier 중(`RESET_BEGIN` 뒤 같은 epoch 의 `RESET_DONE` 전, 계약 6절 0). barrier 판정은 실물과 같은 `ResetFence` 다.
 - `stub_arm` 은 액션 결과를 먼저 돌려주고 홈 복귀를 그 뒤에 끝낸다. 그래서 `ARM_HOME` 이
   `LOAD_DONE`·`ORDER_DONE` 뒤에 온다. 계약 2.6절의 순서가 그것이다.
+- `stub_arm` 은 `/m0609/refill` 을 맡을 때(`serve_refill`) 실물 `m0609_arm` 처럼 `/m0609/arm/at_home` 을 5 Hz(H)로 낸다.
+  `Refill` 실행 중 false, 결과 뒤 `home_s` 에 true(UR5 쪽과 같은 규칙). 홈 복귀 도중 `RESET_BEGIN` 이 오거나 barrier 안에서 `Refill` 이 끝나면 홈에 닿지 않고,
+  같은 epoch 의 `RESET_DONE` 을 처음 받으면 보충 로트 순번을 처음부터 세고 `home_s` 뒤 홈에 닿는다(실물 `on_reset_begin`·`on_reset` 과 같다).
+  `serve_refill=false`(`use_stub_m0609:=false`)면 이 토픽을 내지 않는다. 작성자는 실물 하나다. `stub_sim` 은 M0609 를 흉내 내도 이 토픽을 내지 않는다.
+  실물은 `/sim/reset` 이 관절을 홈으로 옮기면 `RESET_DONE` 전에도 true 가 될 수 있다. 스텁은 관절을 모르므로 `RESET_DONE` 을 기다린다.
 
 흉내 내는 것은 물리와 시각이다. 스텁은 볼 수 없어서 주문 풀 파일과 `/events` 로 대신한다.
 
@@ -108,10 +113,10 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 | `stub_sim` | `reset_delay_s` | `0.0` | 검증용 실패 주입. `/sim/reset` 응답 전 wall 대기. orchestrator `reset_timeout_s`(기본 30 s)보다 길면 무응답과 같고, 응답은 결국 늦게 간다 | 아니오 |
 | `stub_arm` | `order_pool_file` | 빈 값 | 주문 풀. 인식표 QR 내용을 안다 | `order_pool_file` |
 | `stub_arm` | `motion_s` | `0.3` | 픽 동작 한 단계(`PICK_ATTEMPT` 부터 `POUCH_PICKED`, 거기서 `POUCH_LOADED`·`POUCH_PLACED`)와 Refill 동작 시간 | 아니오 |
-| `stub_arm` | `home_s` | `0.3` | 픽 결과를 돌려준 뒤 `ARM_HOME` 까지 | 아니오 |
+| `stub_arm` | `home_s` | `0.3` | 픽 결과를 돌려준 뒤 `ARM_HOME` 까지. Refill 결과 뒤 `/m0609/arm/at_home` true 까지도 | 아니오 |
 | `stub_arm` | `detection_wait_s` | `5.0` | 상판(DECK) 픽에서 `pouches` 검출을 기다리는 시간 | 아니오 |
 | `stub_arm` | `tag_wait_s` | `5.0` | `ScanTag` 에서 `tag_reads` 를 기다리는 시간 | 아니오 |
-| `stub_arm` | `serve_refill` | `true` | `/m0609/refill` 서버를 연다 | `use_stub_m0609` |
+| `stub_arm` | `serve_refill` | `true` | `/m0609/refill` 서버를 열고 `/m0609/arm/at_home` 을 낸다 | `use_stub_m0609` |
 | `stub_fleet` | `travel_s` | `1.0` | `GoToZone` 한 번의 주행 시간(wall) | 아니오 |
 | `stub_fleet` | `start_distance_m` | `6.0` | feedback `distance_remaining` 의 시작값 | 아니오 |
 | `stub_detector` | `order_pool_file` | 빈 값 | 주문 풀. 정거장 인식표를 안다 | `order_pool_file` |
@@ -126,7 +131,7 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 colcon test --packages-select rokey_p3_bringup
 ```
 
-네 파일 모두 `colcon test` 가 pytest 로 돈다. 루트 `tests/` 의 unittest 와는 따로다([tests/README](../../tests/README.md)).
+다섯 파일 모두 `colcon test` 가 pytest 로 돈다. 루트 `tests/` 의 unittest 와는 따로다([tests/README](../../tests/README.md)).
 
 ### `test_skeleton.py` — launch 파일을 읽기만 한다
 
@@ -175,6 +180,15 @@ colcon test --packages-select rokey_p3_bringup
   - `test_generator_sends_after_a_reset_that_interrupted_a_trip` — 트립을 끊은 리셋 뒤에도 발행기가 새 epoch 요청을 보낸다(#84).
   - `test_interrupted_order_is_closed_in_the_previous_epoch_run` — 주행 중 리셋으로 끊긴 주문의 `ABORT`(`reset_interrupted`)가 이전 run 에만 있다(#87).
   - `test_observation_before_reset_done_is_not_judged_in_the_new_run` — 느린 리셋(`reset_delay_s` 3 s)의 `RESET_DONE` 전 보관함 관측이 새 run 에 `pre_reset` 으로만 남고 판정에 쓰이지 않는다(#87).
+
+### `test_stub_arm_m0609.py` — L2, 스텁 팔의 `/m0609/arm/at_home`
+
+`stub_sim`(M0609 흉내)과 `stub_arm` 을 한 프로세스에서 띄운다(`motion_s`·`home_s` 1.0).
+
+- `test_stub_arm_publishes_m0609_at_home_around_a_refill` — 쉬는 동안 2 s 에 8건에서 12건(5 Hz), 모두 true. `Refill` 실행 중 false, 결과 뒤 `home_s` 에 true.
+- `test_m0609_at_home_waits_for_reset_done` — 결과 직후 `RESET_BEGIN`(e2). `home_s` 가 지나도 false 이고, `RESET_DONE`(e2) 뒤 `home_s` 에 true. 리셋 뒤 `Refill` 의 lot_id 가 다시 `-01` 이다.
+- `test_refill_that_ends_inside_the_barrier_homes_only_after_reset_done` — `Refill` 실행 중 `RESET_BEGIN`(e2). barrier 안에서 결과가 나도 `home_s` 가 지나도록 false 이고, `RESET_DONE`(e2) 뒤 `home_s` 에 true.
+- `test_one_writer_for_m0609_at_home[stub|real]` — 작성자가 하나다. 기본 구성은 `stub_arm`, `serve_refill=false` 와 실물 `m0609_arm` 구성은 `m0609_arm`.
 
 ## 검증 방법
 
