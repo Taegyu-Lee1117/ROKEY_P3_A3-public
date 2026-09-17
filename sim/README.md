@@ -42,6 +42,8 @@ sim/
   - 기동 때 `kit_log settings={'/log/file': …}` 로 Kit 자체 로그 경로를 찍는다. `--kit-log-file <경로>` 로 고정할 수 있다(`--/log/file`, `--/log/fileFlushLevel=verbose` — 뒤의 키는 5.1 에서 미확인). 끝나면 `kit_log tail this file for the reason: <경로>` 가 한 번 더 나온다.
   - `omni.kit.app` 종료 이벤트 스트림의 `POST_QUIT` 을 받으면 `kit_shutdown_event POST_QUIT payload=… python_stack=…` 을 찍는다. 누가 quit 을 요청했는지 보려는 것이다(5.1.0 `isaacsim.code_editor.jupyter` 와 같은 API). 창 닫기 이벤트 API 는 못 찾았다.
   - 끝난 직후 볼 것: `tail -n 50 <Kit 로그>` 에서 GPU device lost/removed, Vulkan swapchain 오류, OOM, quit 요청.
+- **Kit 안에서 난 timeline STOP(원인 미확인).** 9/17 20:49:19 master02(`021a80b --preset demo-ros --belt-presurface`, 창 모드): 보충 `descend` 시작 0.7 s 뒤 sim 96.350 에 `timeline_event type=STOP` 이 왔다. Kit 로그(Info)에는 그 앞에 원인 줄이 없고, 다른 프로세스·quit 요청도 없었다. STOP 복구가 처음 실물에서 동작했다(`physics_view recovered updates=2`, 이어서 리셋 정상). 우리 코드에는 `world.stop()`·`timeline.stop()` 호출이 없고, `world.reset()` 은 기동 때 한 번, `world.play()` 는 STOP 복구에서만 부른다.
+  계측(미실행): STOP 을 받으면 `timeline_stop_context timeline={current/start/end time, looping, …} python_stack=…` 과 `timeline_stop_context recent_calls=tick…[sim=… refill=<phase>/<mode> belt_occupied=…]: <그 틱에 부른 Isaac 호출>` 을 찍는다(마지막 3틱 + 진행 중 틱). `--kit-log-verbose` 는 `--kit-log-file` 에 Verbose 줄까지 쓴다(파일이 커진다).
 - **종료 중 OmniGraph traceback.** 9/17 master02 에서 `--duration`·`app_stopped` 종료 뒤 `OmniGraphError … /P3ClockGraph/ReadSimTime` traceback 이 2개 찍혔다. `simulation_app.close()` 가 타임라인을 멈출 때 `timeline_event` 콜백이 이미 없는 시계 그래프를 읽는 것으로 본다(판단). 0.7단계는 루프가 끝나면 콜백이 그래프를 읽지 않게 했다(`1b9cfc4`, 미실행). **0.5단계 `m0609_refill_stage.py` 에 같은 콜백 패턴이 남아 있다**(이번에는 고치지 않음).
 - 헤드리스 경로(#94)와 livestream 접속은 아직 실행하지 않았다.
 

@@ -11,11 +11,35 @@ import traceback
 KIT_LOG_SETTINGS = ("/log/file", "/log/fileFlushLevel", "/log/level", "/log/fileLogLevel")
 
 
-def kit_log_args(path):
-    """Extra Kit command-line arguments that fix the Kit log file path (empty path: keep Kit's default)."""
+def kit_log_args(path, verbose=False):
+    """Extra Kit command-line arguments that fix the Kit log file path (empty path: keep Kit's default). verbose also
+    writes Verbose lines to that file (large: 9/17 an Info-level file had no line before an unexplained STOP)."""
     if not path:
         return []
-    return [f"--/log/file={path}", "--/log/fileAppend=false", "--/log/fileFlushLevel=verbose"]
+    args = [f"--/log/file={path}", "--/log/fileAppend=false", "--/log/fileFlushLevel=verbose"]
+    if verbose:
+        args.append("--/log/fileLogLevel=verbose")
+    return args
+
+
+def timeline_state():
+    """Kit timeline times and looping at this moment, for a STOP nobody asked for. Missing methods are named."""
+    import omni.timeline
+
+    timeline = omni.timeline.get_timeline_interface()
+    out = {}
+    for name in ("get_current_time", "get_start_time", "get_end_time", "is_looping", "is_playing", "is_stopped",
+                 "get_time_codes_per_seconds"):
+        method = getattr(timeline, name, None)
+        try:
+            out[name] = method() if method is not None else "missing"
+        except Exception as exc:  # diagnostics must not end the stage
+            out[name] = f"<{type(exc).__name__}>"
+    return out
+
+
+def python_stack(frames=12):
+    return " | ".join(line.strip().replace("\n", " ") for line in traceback.format_stack()[-frames - 1:-1])
 
 
 def public_fields(obj, limit=12):

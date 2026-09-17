@@ -1,6 +1,7 @@
 """Logging, loop and exit helpers shared by the standalone scripts. No Isaac imports."""
 
 import argparse
+import collections
 import contextlib
 import hashlib
 import math
@@ -34,6 +35,37 @@ def step(log, name):
         log(f"step={name} FAILED {type(exc).__name__}: {exc}")
         raise StepError(f"{name}: {type(exc).__name__}: {exc}") from exc
     log(f"step={name} ok")
+
+
+class TickTrace:
+    """Names of the Isaac calls made in the last few loop ticks, dumped when something unexplained happens.
+
+    9/17 master02: a timeline STOP came from inside Kit with no log line before it; the calls we made right before are
+    the first suspects. Cheap: one short string per call, a few ticks kept."""
+
+    def __init__(self, ticks=3, per_tick=40):
+        self.ticks = collections.deque(maxlen=ticks)
+        self.per_tick = per_tick
+        self.current = []
+        self.label = "start"
+        self.index = 0
+
+    def mark(self, name):
+        if len(self.current) < self.per_tick:
+            self.current.append(name)
+        elif len(self.current) == self.per_tick:
+            self.current.append("...")
+
+    def next_tick(self, label):
+        self.ticks.append((self.index, self.label, self.current))
+        self.index += 1
+        self.label = label
+        self.current = []
+
+    def dump(self):
+        parts = [f"tick{index}[{label}]: {', '.join(calls) or '-'}" for index, label, calls in self.ticks]
+        parts.append(f"tick{self.index}[{self.label}] (in progress): {', '.join(self.current) or '-'}")
+        return " || ".join(parts)
 
 
 class ThrottledLog:

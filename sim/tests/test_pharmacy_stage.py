@@ -813,3 +813,34 @@ class DiagnosticsTest(unittest.TestCase):
         source = (Path(__file__).resolve().parents[1] / "standalone" / "p3sim" / "diag.py").read_text()
         top = [line for line in source.splitlines() if line.startswith(("import ", "from "))]
         self.assertEqual(["import traceback"], top)
+
+
+class TimelineStopContextTest(unittest.TestCase):
+    def test_tick_trace_keeps_the_last_ticks(self):
+        trace = common.TickTrace(ticks=3, per_tick=2)
+        for tick in range(5):
+            trace.next_tick(f"t{tick}")
+            trace.mark("a")
+            trace.mark("b")
+            trace.mark("c")
+        dump = trace.dump()
+        self.assertNotIn("[t0]", dump)  # three finished ticks (t1-t3) and the one in progress
+        self.assertIn("[t1]: a, b, ...", dump)
+        self.assertIn("[t3]: a, b, ...", dump)
+        self.assertIn("[t4] (in progress): a, b, ...", dump)
+
+    def test_kit_log_verbose(self):
+        from p3sim import diag
+
+        self.assertNotIn("--/log/fileLogLevel=verbose", diag.kit_log_args("/tmp/k.log"))
+        self.assertIn("--/log/fileLogLevel=verbose", diag.kit_log_args("/tmp/k.log", verbose=True))
+        self.assertEqual([], diag.kit_log_args("", verbose=True))
+        self.assertTrue(STAGE.parse_args(["--kit-log-verbose"]).kit_log_verbose)
+
+    def test_stop_logs_context_and_the_loop_labels_ticks(self):
+        source = (Path(__file__).resolve().parents[1] / "standalone" / "pharmacy_stage.py").read_text()
+        callback = source.split("        def on_timeline(name):", 1)[1].split("\n        timeline_events", 1)[0]
+        self.assertIn("timeline_stop_context timeline=", callback)
+        self.assertIn("trace.dump()", callback)
+        loop = source.split("        while not stop_event.is_set()", 1)[1]
+        self.assertLess(loop.index("trace.next_tick("), loop.index("world.step(render=True)\n            updates += 1"))
