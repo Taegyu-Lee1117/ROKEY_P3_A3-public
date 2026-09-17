@@ -5,6 +5,7 @@ rclpy·인터페이스가 없는 곳에서는 이 모듈 안에서만 가짜 모
 가짜로 바꿔서 본다. 실제 신호로 rclpy 가 spin 을 끝내는 것(L2)은 ROS 가 있는 곳에서 따로 본다.
 """
 
+import datetime
 import importlib
 import importlib.util
 import json
@@ -15,6 +16,8 @@ import time
 import types
 
 import pytest
+
+from rokey_p3_orchestrator import run_log
 
 MODULE = 'rokey_p3_orchestrator.event_logger_node'
 
@@ -60,28 +63,16 @@ def elog():
                 sys.modules.pop(name, None)
 
 
-class _Logger:
-    def info(self, text):
-        pass
-
-
 def make_harness(elog, root):
-    """노드의 run 파일 메서드만 빌린 객체. Node 를 만들지 않는다."""
+    """노드의 close 만 빌린 객체. Node 를 만들지 않는다. run 파일은 run_log.RunBook 이 쓴다."""
 
     class Harness:
-        _open_run = elog.EventLoggerNode._open_run
-        _close_run = elog.EventLoggerNode._close_run
-        _write = elog.EventLoggerNode._write
         close = elog.EventLoggerNode.close
 
         def __init__(self):
-            self._root = str(root)
-            self._host = 'master02'
-            self._files = {}
-            self._run_dir = None
-
-        def get_logger(self):
-            return _Logger()
+            self._book = run_log.RunBook(
+                str(root), 'master02', 2.0,
+                now_utc=lambda: datetime.datetime.now(datetime.timezone.utc), nonce=lambda: os.urandom(4).hex())
 
     return Harness()
 
@@ -90,18 +81,18 @@ def make_harness(elog, root):
 
 def test_close_writes_the_judgement_files_and_a_second_close_changes_nothing(elog, tmp_path):
     node = make_harness(elog, tmp_path)
-    node._open_run(epoch=1)
-    run_dir = node._run_dir
-    node._ledger.note_status('ord-0001', 'HOLD_RETURN', 'pharmacy_only', 'r001-0001')
-    node._write('events', {'name': 'LOAD_DONE'})
-    events = node._files['events']
+    run = node._book.current
+    run_dir = run.dir
+    run.ledger.note_status('ord-0001', 'HOLD_RETURN', 'pharmacy_only', 'r001-0001')
+    run.write('events', {'name': 'LOAD_DONE'})
+    events = run._files['events']
 
     node.close()
     orders = (tmp_path / os.path.basename(run_dir) / 'orders.jsonl').read_bytes()
     meta = (tmp_path / os.path.basename(run_dir) / 'meta.json').read_bytes()
     assert json.loads(orders)['order_id'] == 'ord-0001'
     assert json.loads(meta)['counts']['events'] == 1
-    assert events.closed and node._files == {}
+    assert events.closed and run.closed
 
     time.sleep(1.1)                         # ended_utc 는 초 단위다. 다시 썼다면 값이 달라진다
     node.close()
@@ -187,12 +178,15 @@ def test_wake_timer_uses_a_steady_clock_so_it_runs_after_clock_stops(elog):
             return object()
 
     node = Harness()
+    expired = []
+    node._book = types.SimpleNamespace(expire=expired.append)
     node._start_wake_timer()
     [(period, callback, clock)] = created
     assert period == elog.WAKE_PERIOD_S == 0.5
     assert callback == node._wake
     assert clock.clock_type == elog.ClockType.STEADY_TIME      # sim time 이면 /clock 이 멈출 때 같이 멈춘다
     assert node._wake() is None
+    assert len(expired) == 1                                    # 메시지가 없어도 drain 이 끝난 run 을 닫는다
 
 
 def test_the_node_starts_the_wake_timer_and_main_installs_the_sighup_handler(elog):

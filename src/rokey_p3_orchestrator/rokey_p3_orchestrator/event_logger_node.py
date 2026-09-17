@@ -7,8 +7,11 @@ SUCCESS 는 /evaluator/cabinet 관측으로만 쓴다. 오케스트레이터의 
 원본 로그는 저장소 밖에 쓴다(AGENTS.md). 기본 위치는 $ROS_HOME/rokey_p3/runs 다.
 evidence/runs/ 의 증거 기록은 사람이 이 파일들을 보고 따로 만든다.
 
-run 은 종료 경로마다 한 번 닫는다(orders.jsonl·meta.json). SIGINT·SIGTERM 은 rclpy 가 받아 spin 이
-끝나고, SIGHUP(tmux 창을 닫을 때)은 이 노드가 받는다. SIGKILL 은 막을 수 없다.
+epoch 가 오르면 새 run 을 열고 이전 run 은 run_drain_s(wall) 동안 열어 둔다. 토픽마다 도착 순서가 달라서
+이전 요청의 늦은 주문 상태·RESET_DONE 전 보관함 관측이 새 run 에 섞이지 않게 한다(run_log.RunBook).
+
+run 은 종료 경로마다 한 번 닫는다(orders.jsonl·meta.json). drain 중인 이전 run 도 같이 닫는다.
+SIGINT·SIGTERM 은 rclpy 가 받아 spin 이 끝나고, SIGHUP(tmux 창을 닫을 때)은 이 노드가 받는다. SIGKILL 은 막을 수 없다.
 SIGHUP 처리기는 Python 처리기라 spin 이 깨어나야 돈다. 그래서 steady clock 타이머로 spin 을 주기적으로 깨운다.
 launch 는 SIGTERM 을 받으면 자식에게 신호를 보내지 않고 끝난다. 그러면 이 노드는 신호를 못 받는다.
 launch 는 SIGINT 로 내린다(README).
@@ -19,6 +22,7 @@ import os
 import re
 import signal
 import socket
+import time
 
 import rclpy
 from rclpy.clock import Clock, ClockType
@@ -69,22 +73,22 @@ def stamp_seconds(stamp):
 
 
 class EventLoggerNode(Node):
-    """event_logger 노드. run 하나가 디렉토리 하나다."""
+    """event_logger 노드. run 하나가 디렉토리 하나다. run 경계·판정은 run_log.RunBook 이 정한다."""
 
     def __init__(self, **kwargs):
         super().__init__('event_logger', **kwargs)
         self.declare_parameter('log_dir', '')
         self.declare_parameter('run_host', '')
+        # epoch 가 오른 뒤 이전 run 이 늦은 주문 상태·이벤트·관측을 받는 시간(wall).
+        self.declare_parameter('run_drain_s', 2.0)
 
-        self._root = self.get_parameter('log_dir').value or default_log_dir()
-        self._host = sanitize_host(self.get_parameter('run_host').value or socket.gethostname())
-        self._files = {}
-        self._ledger = None
-        self._run_id = None
-        self._run_dir = None
-        self._epoch = 0
-        self._counts = {}
-        self._open_run(epoch=1)
+        root = self.get_parameter('log_dir').value or default_log_dir()
+        host = sanitize_host(self.get_parameter('run_host').value or socket.gethostname())
+        self._book = run_log.RunBook(
+            root, host, float(self.get_parameter('run_drain_s').value),
+            now_utc=lambda: datetime.datetime.now(datetime.timezone.utc),
+            nonce=lambda: os.urandom(4).hex(),
+            log=lambda text: self.get_logger().info(text))
 
         self.create_subscription(Event, EVENTS_TOPIC, self._on_event, latched_qos(500))
         self.create_subscription(OrderStatus, ORDER_STATUS_TOPIC, self._on_order_status, latched_qos(50))
@@ -92,7 +96,7 @@ class EventLoggerNode(Node):
         self._start_wake_timer()
 
     def _start_wake_timer(self):
-        """SIGHUP 처리기가 돌 틈을 만든다.
+        """SIGHUP 처리기가 돌 틈을 만들고, drain 이 끝난 이전 run 을 닫는다.
 
         signal.signal 로 건 Python 처리기는 main 스레드가 인터프리터로 돌아와야 돈다. rclpy.spin 은 받을 것이
         없으면 rcl_wait 안에서 무기한 기다리므로, 다른 노드가 다 죽은 뒤에는 처리기가 안 돌고 run 을 못 닫는다
@@ -105,75 +109,17 @@ class EventLoggerNode(Node):
             WAKE_PERIOD_S, self._wake, clock=Clock(clock_type=ClockType.STEADY_TIME))
 
     def _wake(self):
-        """하는 일이 없다. spin 이 돌아오기만 하면 된다."""
-
-    # run 경계 -----------------------------------------------------------
-
-    def _open_run(self, epoch):
-        started = datetime.datetime.now(datetime.timezone.utc)
-        self._run_id = run_log.run_id(started, self._host, os.urandom(4).hex())
-        self._run_dir = os.path.join(self._root, self._run_id)
-        os.makedirs(self._run_dir, exist_ok=True)
-        # run 하나가 끝날 때까지 콜백마다 append 하므로 with 로 감쌀 수 없다. _close_run 이 닫는다.
-        self._files = {name: open(os.path.join(self._run_dir, f'{name}.jsonl'), 'w', encoding='utf-8')  # noqa: SIM115
-                       for name in ('events', 'order_status', 'cabinet')}
-        self._ledger = run_log.OrderLedger()
-        self._counts = {'events': 0, 'order_status': 0, 'cabinet': 0, 'stale': 0}
-        self._epoch = epoch
-        self._started = started
-        self.get_logger().info(f'run {self._run_id} 시작. epoch={epoch} 위치 {self._run_dir}')
+        """spin 이 돌아오게 하고, 메시지가 없어도 drain 마감이 지난 이전 run 을 닫는다(최대 WAKE_PERIOD_S 늦게)."""
+        self._book.expire(time.monotonic())
 
     def close(self):
-        """열려 있는 run 을 닫는다. 종료 경로에서 부른다. 두 번 불려도 두 번째는 아무것도 안 한다."""
-        self._close_run()
-
-    def _close_run(self):
-        if self._run_dir is None:
-            return          # 이미 닫았다
-        orders = self._ledger.records()
-        with open(os.path.join(self._run_dir, 'orders.jsonl'), 'w', encoding='utf-8') as handle:
-            for record in orders:
-                handle.write(run_log.jsonl(record))
-        meta = {
-            'run_id': self._run_id,
-            'host': self._host,
-            'epoch': self._epoch,
-            'started_utc': self._started.strftime('%Y-%m-%dT%H:%M:%SZ'),
-            'ended_utc': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
-            'counts': dict(self._counts),
-            'orders': len(orders),
-        }
-        with open(os.path.join(self._run_dir, 'meta.json'), 'w', encoding='utf-8') as handle:
-            handle.write(run_log.jsonl(meta))
-        for handle in self._files.values():
-            handle.close()
-        self._files = {}
-        self._run_dir = None
-        self.get_logger().info(f'run {self._run_id} 끝. 주문 {len(orders)}건 {self._counts}')
-
-    def _rotate(self, epoch):
-        """리셋으로 epoch 가 오르면 새 run 이다(계약 6절)."""
-        self.get_logger().info(f'epoch {self._epoch} -> {epoch}. 새 run 을 연다.')
-        self._close_run()
-        self._open_run(epoch)
-
-    def _write(self, name, record):
-        handle = self._files.get(name)
-        if handle is None:
-            return
-        handle.write(run_log.jsonl(record))
-        handle.flush()
-        self._counts[name] += 1
+        """열려 있는 run 을 모두 닫는다(drain 중인 이전 run 포함). 종료 경로에서 부른다. 두 번째는 아무것도 안 한다."""
+        self._book.close_all()
 
     # 구독 ---------------------------------------------------------------
 
     def _on_event(self, msg):
-        if msg.epoch > self._epoch:
-            self._rotate(msg.epoch)
-        stale = msg.epoch < self._epoch
-        if stale:
-            self._counts['stale'] += 1
-        self._write('events', {
+        self._book.event({
             'stamp': stamp_seconds(msg.header.stamp),
             'epoch': msg.epoch,
             'name': msg.name,
@@ -181,29 +127,25 @@ class EventLoggerNode(Node):
             'order_id': msg.order_id,
             'robot_id': msg.robot_id,
             'detail': msg.detail,
-            'stale': stale,
-        })
+        }, time.monotonic())
 
     def _on_order_status(self, msg):
-        state = run_log.state_name(msg.state)
-        self._write('order_status', {
+        self._book.order_status({
             'stamp': stamp_seconds(msg.header.stamp),
             'request_id': msg.request_id,
             'order_id': msg.order_id,
-            'state': state,
+            'state': run_log.state_name(msg.state),
             'reason': msg.reason,
-        })
-        self._ledger.note_status(msg.order_id, state, msg.reason, msg.request_id)
+        }, time.monotonic())
 
     def _on_cabinet(self, msg):
         """평가 전용 경로. run 기록의 SUCCESS 는 여기서만 나온다(계약 2.1절·8절)."""
-        self._write('cabinet', {
+        self._book.cabinet({
             'stamp': stamp_seconds(msg.header.stamp),
             'cabinet_id': msg.cabinet_id,
             'order_id': msg.order_id,
             'present': msg.present,
-        })
-        self._ledger.note_observation(msg.order_id, msg.cabinet_id, msg.present)
+        }, time.monotonic())
 
 
 def main(args=None):
