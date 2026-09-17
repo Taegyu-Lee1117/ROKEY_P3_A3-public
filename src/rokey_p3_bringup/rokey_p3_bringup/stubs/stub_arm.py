@@ -48,6 +48,8 @@ class StubArm(Node):
         self.declare_parameter('home_s', 0.3)
         self.declare_parameter('detection_wait_s', 5.0)
         self.declare_parameter('tag_wait_s', 5.0)
+        # false 면 /m0609/refill 서버를 열지 않는다. 실물 m0609_arm 이 그 이름을 맡을 때.
+        self.declare_parameter('serve_refill', True)
         self._pool = common.load_pool_index(
             self.get_parameter('order_pool_file').value or common.default_pool_path())
         self._motion_s = float(self.get_parameter('motion_s').value)
@@ -84,11 +86,13 @@ class StubArm(Node):
         ActionServer(self, ScanTag, f'/{common.NAMESPACE}/scan_tag',
                      cancel_callback=lambda _: CancelResponse.ACCEPT,
                      execute_callback=self._execute_scan, callback_group=group)
-        ActionServer(self, Refill, '/m0609/refill',
-                     cancel_callback=lambda _: CancelResponse.ACCEPT,
-                     execute_callback=self._execute_refill, callback_group=group)
+        if self.get_parameter('serve_refill').value:
+            ActionServer(self, Refill, '/m0609/refill',
+                         cancel_callback=lambda _: CancelResponse.ACCEPT,
+                         execute_callback=self._execute_refill, callback_group=group)
         self.create_timer(0.2, self._publish_home)      # H = 5 Hz
-        self.get_logger().info('stub_arm up. PickPouch·ScanTag·Refill 서버와 arm/at_home.')
+        served = 'PickPouch·ScanTag·Refill' if self.get_parameter('serve_refill').value else 'PickPouch·ScanTag'
+        self.get_logger().info(f'stub_arm up. {served} 서버와 arm/at_home.')
 
     # 구독 ---------------------------------------------------------------
 

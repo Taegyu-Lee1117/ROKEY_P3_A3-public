@@ -48,7 +48,7 @@ orchestration + 저장소:
 | [orchestrator README](../../src/rokey_p3_orchestrator/README.md) | orchestrator, event_logger | 파라미터 `order_pool_file`, `dispenser_file`, `log_dir`. run 기록이 어디 쌓이는지 |
 | [GitHub 적용 상태](../../docs/process/github-governance.md#첫-적용-체크) | "첫 적용 체크" | 보호 규칙 켠 뒤 "조회한 상태" 절을 오늘 날짜로 갱신 |
 | [장비 목록](../../docs/setup/host-inventory.md) | 사양 표 | master01·02, dev02·03·04 가 비어 있다. 스크럼에서 각자 채우라고 한다 |
-| [P2 선별 목록](2026-09-16-jaebeom-p2-port-inventory.md) | 비밀값 5개 파일 | 오늘 값 교체 여부를 정한다. 값은 어디에도 옮기지 않는다 |
+| [P2 선별 목록](2026-09-16-p2-port-inventory.md) | 비밀값 5개 파일 | 오늘 값 교체 여부를 정한다. 값은 어디에도 옮기지 않는다 |
 | [배포 runbook](../../docs/runbooks/deployment.md) | worktree 배포 | 저녁 실물 교체 전 마스터 배포 절차 |
 
 ## 오늘 할 일 (일정 9/17 표)

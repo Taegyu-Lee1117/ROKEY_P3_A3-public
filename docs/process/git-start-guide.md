@@ -250,7 +250,7 @@ git diff
 이 저장소에서 특히 확인할 것:
 
 - 새 문서·디렉토리 이름이 **ASCII kebab-case** 인가 (`naming.md`)
-- inbox 메모가 `YYYY-MM-DD-owner-topic.md` 형식인가
+- inbox 메모가 내 handle 디렉토리 안에 `YYYY-MM-DD-주제.md` 로 있는가
 - 측정 결과·run 파일이 규칙에 맞는 이름인가
 - 비밀번호·토큰·호스트 주소·개인정보가 섞이지 않았는가
 - 큰 원본을 저장소에 직접 넣고 있지 않은가 → [evidence](../../evidence/README.md)의 외부 저장소로 보낸다
