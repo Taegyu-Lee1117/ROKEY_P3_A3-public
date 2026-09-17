@@ -4,7 +4,7 @@
 - 날짜: 2026-09-17
 - 결정자: 작전 세션 채택(9/17). 재범 승인 전
 - 승인 PR: 없음(이 ADR 의 PR 에서 검토)
-- 관련 issue / RFC / evidence review: PR #100(조제실 스테이지와 JSON 표), 계약 v1 2.1절·7절
+- 관련 issue / RFC / evidence review: PR #100(조제실 스테이지와 JSON 표, 머지됨), PR #108(`isaac_adapter`, 머지됨), 계약 v1 2.1절·7절
 - 대체 관계: 없음
 
 ## 맥락
@@ -37,8 +37,8 @@
 
 ## 결과
 
-- **어댑터 노드**: `rokey_p3_bringup` 의 `isaac_adapter`. 정비 세션이 작업 중이고(원격 브랜치 `feat/bringup-isaac-adapter`) `main` 에는 아직 없다. 어댑터는 `sim/` 을 import 하지 않는다.
-- **JSON 표의 기준 문서**: `sim/README.md` 의 "Isaac ↔ ROS 어댑터 인터페이스 (JSON, v1)" 절([PR #100](https://github.com/jaebeom/ROKEY_P3_A3/pull/100), 머지 전). 토픽 여섯 개(`/isaac/pharmacy/dispense_request`·`_response`, `/isaac/sim/reset_request`·`_response`, `/isaac/pharmacy/belt`, `/isaac/events`), 모든 메시지에 `"v": 1`. 표를 바꾸면 `v` 를 올린다.
+- **어댑터 노드**: `rokey_p3_bringup` 의 `isaac_adapter`. PR #108 로 `main` 에 들어왔다. 어댑터는 `sim/` 을 import 하지 않는다.
+- **JSON 표의 기준 문서**: `sim/README.md` 의 "Isaac ↔ ROS 어댑터 인터페이스 (JSON, v1)" 절([Simu README](../../sim/README.md#isaac--ros-어댑터-인터페이스-json-v1), PR #100). 토픽 여섯 개(`/isaac/pharmacy/dispense_request`·`_response`, `/isaac/sim/reset_request`·`_response`, `/isaac/pharmacy/belt`, `/isaac/events`), 모든 메시지에 `"v": 1`. 표를 바꾸면 `v` 를 올린다.
 - **계약 v1 은 바꾸지 않는다.** `Dispense` 2 s, `Reset` 30 s 시한은 어댑터가 잰다(PR #100 표 설명).
 - **감수할 부채**: 형식 오류는 Isaac 이 응답하지 않고 로그만 남긴다. 그래서 어댑터 시한 초과로만 보인다. JSON 표와 계약 사이의 대응은 사람이 맞춘다.
 - **미결정**: 세준의 병원 씬(저장소 밖)이 같은 JSON 방식을 따를지.

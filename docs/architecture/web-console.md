@@ -1,7 +1,7 @@
 # 관제 웹 서비스
 
 - 상태: **proposed** (2026-09-17 작성, 2026-09-18 갱신).
-- `web/` 코드는 아직 `main` 에 없다. 프론트는 PR #112(`feat/web-frontend-shell`)에 있다. 백엔드는 PR 전이고, `check_repository` 의 `web/` 영역 허용은 PR #114 다.
+- `web/` 코드는 아직 `main` 에 없다. 프론트는 PR #112, 백엔드는 PR #117(실물 브리지 포함)이고 둘 다 열려 있다. `check_repository` 의 `web/` 영역 허용은 PR #114 로 `main` 에 들어왔다.
 - 이 문서는 [계약 v1](delivery-contract-v1.md)을 바꾸지 않는다. 계약이 이미 적어 둔 "GUI" 소비자 자리를 웹으로 채운다: `/orders/status`·`/events` 의 방향, `/deliver` 의 클라이언트.
 - 출처 표시:
   - "#112" 는 기록 세션이 PR #112 의 `web/frontend/README.md`·`js/api.js` 에서 읽은 것이다.
