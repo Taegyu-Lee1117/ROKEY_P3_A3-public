@@ -206,6 +206,7 @@ def _common(node, module, monkeypatch):
     monkeypatch.setattr(module, 'rclpy', types.SimpleNamespace(ok=lambda: True))
     node._lock = threading.Lock()
     node._fence = ResetFence()
+    node._closing = threading.Event()
     node._epoch = 0
     node._goal_active = False
     node._homing = False
@@ -232,7 +233,7 @@ def m0609_harness(nodes, monkeypatch, start):
              'send_joint_command', 'set_gripper', 'dropped', 'publish_event', 'sim_now', 'wait', 'move_to',
              '_wait_until_reached', 'start_homing', '_home_worker', '_wait_for_joints', '_homing_stopped',
              'stop_homing', '_accept_refill', '_execute_refill', '_publish_feedback', '_run_refill',
-             '_wait_for_hold', '_stopped', '_return_home', '_limit_text')
+             '_wait_for_hold', '_stopped', '_return_home', '_limit_text', 'close')
     node = type('M0609Harness', (), {n: getattr(m0609.M0609ArmNode, n) for n in names})()
     _common(node, m0609, monkeypatch)
     node._joints = m0609.Freshness(m0609.STALE_JOINTS_S)
@@ -261,7 +262,8 @@ def ur5_harness(nodes, monkeypatch, start):
     names = ('on_reset_begin', 'on_reset', 'fenced', 'generation', 'fence_moved', '_wait_goal_idle',
              'joint_positions', 'epoch', 'set_goal_active', 'goal_active', 'homing', 'moving', 'send_joint_command',
              'set_gripper', 'gripper_closed', 'publish_event', 'home_joints', 'sim_now', 'wait', 'move_to',
-             'move_home', 'start_homing', '_homing_stopped', 'stop_homing', '_accept_pick', '_execute_pick')
+             'move_home', 'start_homing', '_homing_stopped', 'stop_homing', '_accept_pick', '_execute_pick', 'close',
+             '_stopped_outcome')
     node = type('ArmHarness', (), {n: getattr(arm.ArmNode, n) for n in names})()
     _common(node, arm, monkeypatch)
     node._joints = arm.Freshness(arm.STALE_JOINTS_S)
