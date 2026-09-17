@@ -78,6 +78,31 @@ def test_refill_resumes_a_paused_item():
     assert stock.take(ITEM).lot_id == 'lot-c'
 
 
+def test_refill_requests_keep_the_request_order():
+    stock = DispenserInventory([
+        Slot(ITEM, SLOT_A, 'lot-a', '2027-01-01', 1), Slot(ITEM, SLOT_B, 'lot-b', '2027-06-01', 0),
+        Slot('drug-ibu', SLOT_A, 'lot-c', '2027-01-01', 1), Slot('drug-ibu', SLOT_B, 'lot-d', '2027-06-01', 0),
+    ])
+    assert stock.refill_requests() == ()
+    stock.take('drug-ibu')
+    stock.take(ITEM)
+    assert stock.refill_requests() == ('drug-ibu', ITEM)
+
+
+def test_refill_request_stays_until_a_refill_lifts_it():
+    stock = inventory(count_a=3, count_b=0, threshold=2)
+    stock.take(ITEM)
+    assert stock.refill_requests() == (ITEM,)
+    assert stock.take(ITEM).events == ()                      # 이벤트는 한 번이지만 요청은 남는다
+    assert stock.refill_requests() == (ITEM,)
+    stock.refill(ITEM, SLOT_B, 'lot-c', '2027-09-01', 5)
+    assert stock.refill_requests() == ()
+
+
+def test_an_empty_item_in_the_file_is_already_requested():
+    assert inventory(count_a=0, count_b=0).refill_requests() == (ITEM,)
+
+
 def test_refill_of_a_running_item_emits_nothing():
     stock = inventory()
     assert stock.refill(ITEM, SLOT_B, 'lot-c', '2027-09-01', 5) == ()

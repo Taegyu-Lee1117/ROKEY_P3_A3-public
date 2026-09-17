@@ -66,7 +66,8 @@ class DispenserInventory:
                 raise InventoryError(f'{item_id}: 슬롯은 A 와 B 둘이어야 한다. 지금 {sorted(by_slot)}')
         self._threshold = int(refill_threshold)
         self._paused = {item_id for item_id in self._slots if self._total(item_id) == 0}
-        self._requested = set(self._paused)
+        # 보충 요청. 순서가 보충 순서라서 set 이 아니라 dict(삽입 순서) 로 둔다. 값은 쓰지 않는다.
+        self._requested = dict.fromkeys(item_id for item_id in self._slots if item_id in self._paused)
 
     # 조회 ---------------------------------------------------------------
 
@@ -100,6 +101,10 @@ class DispenserInventory:
         """멈춰 있는 약품 ID. DispenserStatus.paused_item_ids 다."""
         return tuple(sorted(self._paused))
 
+    def refill_requests(self):
+        """보충을 기다리는 약품 ID, 요청한 순서대로. 이벤트를 한 번만 내도 요청은 풀릴 때까지 남는다."""
+        return tuple(self._requested)
+
     def _total(self, item_id):
         return sum(s.count for s in self._slots[item_id].values())
 
@@ -116,7 +121,7 @@ class DispenserInventory:
                 self._paused.add(item_id)
                 events = (EVENT_PAUSED,)
             if item_id not in self._requested:
-                self._requested.add(item_id)
+                self._requested[item_id] = None
                 events += (EVENT_REFILL_REQUESTED,)
             return TakeResult(ok=False, reason=REASON_OUT_OF_STOCK, events=events)
 
@@ -125,10 +130,10 @@ class DispenserInventory:
         if self._total(item_id) == 0:
             # 방금 마지막 봉투를 뺐다. 다음 요청 전에 보충이 필요하다.
             self._paused.add(item_id)
-            self._requested.add(item_id)
+            self._requested[item_id] = None
             events = (EVENT_PAUSED, EVENT_REFILL_REQUESTED)
         elif self._total(item_id) <= self._threshold and item_id not in self._requested:
-            self._requested.add(item_id)
+            self._requested[item_id] = None
             events = (EVENT_REFILL_REQUESTED,)
         return TakeResult(ok=True, slot=slot.slot, lot_id=slot.lot_id, events=events)
 
@@ -147,7 +152,7 @@ class DispenserInventory:
             self._paused.discard(item_id)
             events = (EVENT_RESUMED,)
         if self._total(item_id) > self._threshold:
-            self._requested.discard(item_id)
+            self._requested.pop(item_id, None)
         return events
 
 
