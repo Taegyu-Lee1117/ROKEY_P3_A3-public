@@ -51,9 +51,6 @@ export function renderTimeline(store, root) {
   if (store.truncated) {
     rows.push(el('div', { class: 'trunc-note', text: '오래된 이벤트는 잘렸습니다' }));
   }
-  if (store.gap) {
-    rows.push(el('div', { class: 'trunc-note', text: 'seq 가 건너뛰었습니다 — 못 받은 이벤트가 있습니다' }));
-  }
 
   // 그래도 한 목록 안에 다른 epoch 가 섞여 들어오면(서버 변경 등) 그 자리에 구분선을 넣는다.
   let prevEpoch = null;

@@ -74,7 +74,7 @@ export const PHASE_TRACK = [
   { label: '병동으로 이동',    phase: 'moving',      zone: 'ward' },
   { label: '병동 도착 직전',   phase: 'arriving',    zone: 'ward' },
   { label: '인증',            phase: 'arrived',     zone: 'ward' },
-  { label: '보관함 배달',      phase: 'auth',        zone: 'ward' },
+  { label: '보관함 배달',      phase: 'unloading',   zone: 'ward' },
   { label: '인증 실패',        phase: 'auth',        zone: 'ward', bad: true },
   { label: '보관함 잠김',      phase: 'locked',      zone: 'ward' },
   { label: '주문 닫힘',        phase: 'order_done',  zone: 'pharmacy' },
