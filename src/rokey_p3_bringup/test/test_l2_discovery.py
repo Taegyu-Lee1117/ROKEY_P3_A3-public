@@ -12,7 +12,7 @@ import rclpy
 from rclpy.action import ActionClient
 from rclpy.executors import MultiThreadedExecutor
 
-from l2_discovery import client_checks, wait_for_discovery
+from l2_discovery import client_checks, missing_server_report, wait_for_discovery
 from rokey_p3_interfaces.action import Deliver
 
 
@@ -91,3 +91,16 @@ def test_ready_watch_reports_both_threads_and_the_graph():
     assert "'MainThread'" in report, report                                           # 테스트 스레드 이름
     assert '/orchestrator: 액션' in report and '/order_generator: 액션' in report, report
     assert '/deliver 그래프' in report and '/dev/shm fastrtps 세그먼트' in report, report
+
+
+def test_missing_server_report_names_the_action_graph_and_shm():
+    rclpy.init()
+    node = rclpy.create_node('l2_discovery_report_probe')
+    name = f'/l2_discovery_report_{uuid.uuid4().hex[:8]}'
+    try:
+        report = missing_server_report(node, name)
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+    assert f'{name} 그래프(status pub, feedback pub, send_goal 서비스): (0, 0, False)' in report
+    assert '노드 [' in report and '/dev/shm fastrtps 세그먼트 지금' in report and '앞선 L2' in report
