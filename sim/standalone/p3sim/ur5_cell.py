@@ -69,11 +69,40 @@ class Ur5Cell:
                                f"missing; {len(names)} prims)")
         self.log(f"ur5 end_link={self.end_link} candidates={S.END_LINK_CANDIDATES} "
                  f"end_to_tool={'known' if self.end_link in S.END_TO_TOOL else 'identity (unconfirmed)'}")
+        self._pin_world_joints(prim_path, cfg["base"])
         # Added to the scene only after the reference is known good, so a failed load can be dropped cleanly.
         self.robot = self.world.scene.add(SingleArticulation(prim_path=prim_path, name="ur5_loading",
                                                              position=np.array(cfg["base"])))
         self.log(f"ur5 built usd={usd} prim={prim_path} base={common.format_values(cfg['base'])} "
                  f"deck_slots={[common.format_values(s, 3) for s in self.slots]}")
+
+    def _pin_world_joints(self, prim_path, base_xyz):
+        """Move joints that fix the UR5 to the world (body0 empty) to the pedestal.
+
+        9/17 master02 3b114c4: Lula FK of tool0 and the end prim pose agreed at (0.80, 0.21, 0.27) with the pedestal at
+        (3.25, 0.55, 0.45). Our reading: the asset's world-fixed root joint keeps its authored world anchor (localPos0
+        is in world coordinates when body0 is empty), so the robot simulates at the stage origin whatever the prim
+        translation is. Not confirmed; the log line shows what the asset has."""
+        from pxr import Gf, Usd, UsdPhysics
+
+        found = []
+        for prim in Usd.PrimRange(self.stage.GetPrimAtPath(prim_path), Usd.TraverseInstanceProxies()):
+            if not prim.IsA(UsdPhysics.Joint):
+                continue
+            joint = UsdPhysics.Joint(prim)
+            body0 = joint.GetBody0Rel().GetTargets()
+            if body0:
+                continue
+            before = joint.GetLocalPos0Attr().Get() or Gf.Vec3f(0.0, 0.0, 0.0)
+            if prim.IsInstanceProxy():
+                found.append(f"{prim.GetPath()}(instance proxy, not moved, local_pos0={tuple(before)})")
+                continue
+            after = Gf.Vec3f(*(float(b) + float(o) for b, o in zip(before, base_xyz, strict=True)))
+            joint.GetLocalPos0Attr().Set(after)
+            found.append(f"{prim.GetPath()} body1={[str(t) for t in joint.GetBody1Rel().GetTargets()]} "
+                         f"local_pos0={common.format_values(tuple(before))}->{common.format_values(tuple(after))} "
+                         f"articulation_root={prim.HasAPI(UsdPhysics.ArticulationRootAPI)}")
+        self.log(f"ur5 world_joints count={len(found)} {found or 'none (base not fixed by a joint)'}")
 
     def add_camera_and_tf(self, render_hz):
         """Hand camera on tool0 and TF graph with contract frame names. Call after build(), before world.reset."""
@@ -224,8 +253,15 @@ class Ur5Cell:
                  f"base_pose={common.format_values(position)}")
         prim_xyz = tuple(map(float, self.tool.get_world_pose()[0]))
         fk_xyz = self.tcp()[1][0]
+        base_link = SingleXFormPrim(prim_path=links["base_link"], name="ur5_base_link")
+        base_link_xyz = tuple(map(float, base_link.get_world_pose()[0]))
+        from_base = math.dist(fk_xyz, self.cfg["base"])
         self.log(f"ur5 tcp_source fk_tool0={common.format_values(fk_xyz)} end_prim={common.format_values(prim_xyz)} "
-                 f"difference_m={math.dist(fk_xyz, prim_xyz):.4f} (tcp uses fk)")
+                 f"difference_m={math.dist(fk_xyz, prim_xyz):.4f} base_link={common.format_values(base_link_xyz)} "
+                 f"articulation={common.format_values(position)} pedestal={common.format_values(self.cfg['base'])} "
+                 f"tool0_from_pedestal_m={from_base:.3f} (tcp uses fk)")
+        if from_base > 1.2 or math.dist(base_link_xyz, self.cfg["base"]) > 0.05:
+            self.log("ur5 base_frame_mismatch: the simulated UR5 is not on its pedestal; picks will fail IK")
 
     # ---- motion helpers ----
     def tcp(self):

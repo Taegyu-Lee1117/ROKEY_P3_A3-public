@@ -369,6 +369,16 @@ class RailRefillPlanTests(unittest.TestCase):
         shelf = {s[0]: s[2] for s in self.plan}["rail_to_shelf"]
         self.assertAlmostEqual(self.canister[0] - 0.15, ox + shelf[0], places=9)
 
+    def test_shelf_park_is_where_the_rail_stopped_and_still_reached(self):
+        # 9/17 4c07d8f/7ae2879/3b114c4: first rail_to_shelf stopped with the base at world y 0.48, shelf phases reached.
+        rail = {s[0]: s[2] for s in self.plan}["rail_to_shelf"]
+        self.assertAlmostEqual(0.48, self.room["rail_origin"][1] + rail[1], places=9)
+
+    def test_ur5_world_joints_are_moved_to_the_pedestal(self):
+        source = (Path(__file__).resolve().parents[1] / "standalone" / "p3sim" / "ur5_cell.py").read_text()
+        build = source.split("    def build(self):", 1)[1].split("\n    def ", 1)[0]
+        self.assertLess(build.index("self._pin_world_joints("), build.index("SingleArticulation(prim_path"))
+
     def test_rail_y_lower_limit_keeps_the_carriage_off_the_negative_side(self):
         # 9/17 7ae2879: with lower -0.33 the carriage got stuck at y -0.25.
         self.assertGreaterEqual(self.room["rail_y_limits"][0], -0.10)

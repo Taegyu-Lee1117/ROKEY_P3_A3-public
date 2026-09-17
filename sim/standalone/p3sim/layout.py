@@ -300,9 +300,11 @@ def default_layout():
         "shelf_depth": 0.32, "shelf_plinth": 0.30, "canister_size": (0.06, 0.06, 0.12), "pick_cell": (2, 4),
         # The base parks 0.15 m to the side and 0.30 m in front of each target so no TCP point sits right above the
         # base axis (the pull-out point in front of the shelf would otherwise be 0.02 m from it).
-        # Shelf side reached with this on 9/17 7ae2879 (above_canister 0.0001 m). The inlet side did not (above_inlet
-        # 6 cm short), so the inlets keep the d38a2c2 standoff: base 0.40 m straight in front (insert 0.0033 m then).
-        "reach_offset": (0.15, 0.30), "inlet_offset": (0.0, 0.40), "clearance": 0.06, "grip_depth": 0.05,
+        # Shelf side: on 9/17 (4c07d8f, 7ae2879, 3b114c4) the first rail_to_shelf always stopped with the base at
+        # world y 0.48 (rail_y 0.28 with origin 0.2, 0.18 with origin 0.3) and every shelf phase still reached within
+        # 0.0007 m from there. Parking there on purpose: y standoff 0.43. The inlets keep the d38a2c2 standoff, base
+        # 0.40 m straight in front (3b114c4: insert 0.0030 m, canister_in_inlet).
+        "reach_offset": (0.15, 0.43), "inlet_offset": (0.0, 0.40), "clearance": 0.06, "grip_depth": 0.05,
         "dispenser_origin": (1.0, 1.0, 0.0), "dispenser_size": (0.7, 0.6, 1.6), "inlet_size": (0.10, 0.10, 0.12),
         "inlet_height": 0.85, "inlet_wall": 0.01, "outlet_height": 0.75, "outlet_size": (0.08, 0.20, 0.12),
         "belt_length": 1.6, "belt_width": 0.25, "belt_top": 0.75,
