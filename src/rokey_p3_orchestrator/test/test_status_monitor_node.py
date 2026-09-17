@@ -74,12 +74,17 @@ def mon():
 
 
 def build(mon, monkeypatch, argv):
-    """Node.__init__ 을 건너뛰고 노드 __init__ 이 무엇을 구독·생성하는지 적는다."""
+    """Node.__init__ 을 건너뛰고 노드 __init__ 이 무엇을 구독·생성하는지 적는다.
+
+    기록용 속성 이름은 rclpy Node 의 이름(publishers·subscriptions·timers·clients·services·guards·waitables·
+    executor·context·handle 등 읽기 전용 property)과 겹치면 안 된다. 진짜 rclpy 에서 `timers` 에 값을 넣다가
+    AttributeError 로 깨졌다(정비 docker Jazzy, eed318a). 대역 Node 에는 그 property 가 없어 로컬에서는 통과했다.
+    """
     monkeypatch.setattr(mon.Node, '__init__', lambda self, *args, **kwargs: None)
     node = mon.StatusMonitorNode.__new__(mon.StatusMonitorNode)
-    node.topics, node.timers = [], []
-    node.create_subscription = lambda kind, topic, callback, qos: node.topics.append(topic)
-    node.create_timer = lambda period, callback, clock=None: node.timers.append((period, clock)) or object()
+    node.seen_topics, node.seen_timers = [], []
+    node.create_subscription = lambda kind, topic, callback, qos: node.seen_topics.append(topic)
+    node.create_timer = lambda period, callback, clock=None: node.seen_timers.append((period, clock)) or object()
     for name in ('create_publisher', 'create_service', 'create_client'):
         setattr(node, name, lambda *args, _name=name, **kwargs: pytest.fail(f'{_name} 를 쓰지 않는다'))
     node.__init__(view.parse_options(argv))
@@ -92,14 +97,14 @@ BASE_TOPICS = ['/clock', '/events', '/orders/status', '/pharmacy/dispenser/statu
 
 def test_subscribes_only_and_skips_the_evaluator_by_default(mon, monkeypatch):
     node = build(mon, monkeypatch, [])
-    assert node.topics == BASE_TOPICS
-    [(period, clock)] = node.timers
+    assert node.seen_topics == BASE_TOPICS
+    [(period, clock)] = node.seen_timers
     assert period == 1.0 and clock.clock_type == mon.ClockType.STEADY_TIME     # /clock 이 멈춰도 그린다
 
     node = build(mon, monkeypatch, ['--with-evaluator', '--robot-id', 'amr_2', '--once'])
-    assert node.topics[-1] == '/evaluator/cabinet'
-    assert '/amr_2/arm/at_home' in node.topics
-    assert node.timers == []                                                   # --once 는 타이머 없이 한 번
+    assert node.seen_topics[-1] == '/evaluator/cabinet'
+    assert '/amr_2/arm/at_home' in node.seen_topics
+    assert node.seen_timers == []                                                   # --once 는 타이머 없이 한 번
 
 
 def test_callbacks_fill_the_model(mon, monkeypatch):
