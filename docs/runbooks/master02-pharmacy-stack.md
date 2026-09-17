@@ -174,4 +174,7 @@ tmux new -s m2-loop -d; tmux send-keys -t m2-loop "\$HOME/markle_tmp/loop_D.sh 2
    - run ID 는 UTC 시각으로 시작하므로 이름순이 시작 순서다.
 2. **창 모드 Isaac 은 같은 PC 에서 다른 Isaac GUI 가 뜰 때 꺼진 적이 있다(원인 미확인). headless 는 꺼지지 않았다**(마클2, 작전 전달).
    - `master02` 는 다른 사용자와 같이 쓴다([장비 목록](../setup/host-inventory.md#master02-공유-사용-관측-917)).
-3. 이 구성에서 M0609 보충은 오케스트레이터와 연동되지 않는다. 오케스트레이터 보충은 [보충 장면 runbook](master02-m0609-refill-stage.md)의 고정 받침 구성이다.
+3. **터미널 Ctrl-C 로 launch 를 내리면 노드마다 `process has died … exit code -2` ERROR 줄이 나온다.** 이중 SIGINT 의 정상 표기다(정비 관측, 9/17).
+   - Ctrl-C 는 launch 와 노드가 모두 든 프로세스 그룹에 SIGINT 를 보낸다. 그러면 노드는 터미널에서 한 번, launch 에서 한 번 받는다. `tmux send-keys C-c` 도 터미널 Ctrl-C 와 같다.
+   - launch 프로세스 하나에만 SIGINT 를 주면(예: launch 가 PID 1 인 컨테이너에 `docker kill -s INT`) 한 번만 받고 전부 깨끗이 끝난다.
+4. 이 구성에서 M0609 보충은 오케스트레이터와 연동되지 않는다. 오케스트레이터 보충은 [보충 장면 runbook](master02-m0609-refill-stage.md)의 고정 받침 구성이다.
