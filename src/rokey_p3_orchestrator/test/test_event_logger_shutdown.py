@@ -31,7 +31,12 @@ def _fake_modules():
         qos = types.ModuleType('rclpy.qos')
         for name in ('DurabilityPolicy', 'HistoryPolicy', 'QoSProfile', 'ReliabilityPolicy'):
             setattr(qos, name, types.SimpleNamespace())
-        fakes.update({'rclpy': rclpy, 'rclpy.node': node, 'rclpy.executors': executors, 'rclpy.qos': qos})
+        clock = types.ModuleType('rclpy.clock')
+        clock.ClockType = types.SimpleNamespace(ROS_TIME='ROS_TIME', STEADY_TIME='STEADY_TIME')
+        clock.Clock = type('Clock', (), {'__init__': lambda self, clock_type='ROS_TIME': setattr(
+            self, 'clock_type', clock_type)})
+        fakes.update({'rclpy': rclpy, 'rclpy.node': node, 'rclpy.executors': executors, 'rclpy.qos': qos,
+                      'rclpy.clock': clock})
     if importlib.util.find_spec('rokey_p3_interfaces') is None:
         msg = types.ModuleType('rokey_p3_interfaces.msg')
         for name in ('CabinetObservation', 'Event', 'OrderStatus'):
@@ -165,3 +170,32 @@ def test_sighup_becomes_an_exception_in_the_main_thread(elog):
             time.sleep(1.0)                 # 처리기는 main 스레드의 다음 바이트코드에서 돈다
     finally:
         signal.signal(signal.SIGHUP, previous)
+
+
+# SIGHUP 이 spin 대기에 갇히지 않게 ------------------------------------------
+
+def test_wake_timer_uses_a_steady_clock_so_it_runs_after_clock_stops(elog):
+    """정비 4호: tmux kill-window 뒤 받을 메시지가 없어 spin 이 깨지 않고 SIGHUP 처리기가 안 돌았다."""
+    created = []
+
+    class Harness:
+        _start_wake_timer = elog.EventLoggerNode._start_wake_timer
+        _wake = elog.EventLoggerNode._wake
+
+        def create_timer(self, period, callback, clock=None):
+            created.append((period, callback, clock))
+            return object()
+
+    node = Harness()
+    node._start_wake_timer()
+    [(period, callback, clock)] = created
+    assert period == elog.WAKE_PERIOD_S == 0.5
+    assert callback == node._wake
+    assert clock.clock_type == elog.ClockType.STEADY_TIME      # sim time 이면 /clock 이 멈출 때 같이 멈춘다
+    assert node._wake() is None
+
+
+def test_the_node_starts_the_wake_timer_and_main_installs_the_sighup_handler(elog):
+    import inspect
+    assert 'self._start_wake_timer()' in inspect.getsource(elog.EventLoggerNode.__init__)
+    assert 'signal.signal(signal.SIGHUP, raise_hangup)' in inspect.getsource(elog.main)

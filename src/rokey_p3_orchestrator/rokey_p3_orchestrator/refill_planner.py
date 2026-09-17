@@ -14,6 +14,8 @@ orchestrator 가 낸다), 4절(이전 epoch 의 결과는 버린다), 6절 1(리
   둘 다 비었으면 A 만 채운다. 재개가 빠르고, B 는 다음 요청 때 채운다.
 - 실패(거부·서버 없음·success=false·시한 초과)는 재고를 건드리지 않는다. `retry_delay_s` 뒤 다시 보내고
   `max_attempts` 번째 실패면 리셋 전까지 그 약품을 포기한다.
+- goal 마다 `Token(epoch, 'refill', seq)` 을 붙인다. 결과의 token 이 지금 활성 goal 과 다르면 버린다.
+  시한 초과로 cancel 한 goal 의 늦은 성공이 재시도 goal 대신 재고·선반을 바꾸지 못한다.
 - 장착한 캐니스터의 로트·유통기한·수량은 `source` 가 준다. source 가 없으면 goal 을 보내지 않는다.
   지금 출처는 `ShelfSource` 다. 재고 파일의 선반(orchestrator 데이터, 계약 2.1절 끝)에서 꺼내고,
   arm 결과의 `lot_id` 는 기록용이라 로그에만 남긴다.
@@ -22,10 +24,11 @@ orchestrator 가 낸다), 4절(이전 epoch 의 결과는 버린다), 6절 1(리
 from dataclasses import dataclass
 
 from rokey_p3_orchestrator.dispenser_inventory import SLOT_NAMES
-from rokey_p3_orchestrator.trip_fsm import ACCEPTED, OK, ROBOT_DISPENSER, Cancel, Emit, SendGoal
+from rokey_p3_orchestrator.trip_fsm import ACCEPTED, OK, ROBOT_DISPENSER, Cancel, Emit, SendGoal, Token
 
 REFILL = 'refill'
 FAILED = 'failed'
+OWNER_REFILL = 'refill'
 
 
 @dataclass(frozen=True)
@@ -74,10 +77,11 @@ class RefillPlanner:
         self._max_attempts = int(max_attempts)
         self._timeout_s = float(timeout_s)
         self._epoch = epoch
+        self._seq = 0
         self._clear()
 
     def _clear(self):
-        self._active = None          # (item_id, slot, deadline)
+        self._active = None          # (item_id, slot, deadline, token)
         self._attempts = {}
         self._retry_at = {}
         self._given_up = set()
@@ -100,7 +104,7 @@ class RefillPlanner:
         if self._active is not None:
             if now < self._active[2]:
                 return []
-            return [Cancel(REFILL)] + self._failed(now, f'timeout {self._timeout_s:g} s')
+            return [Cancel(REFILL, token=self._active[3])] + self._failed(now, f'timeout {self._timeout_s:g} s')
         if self.inventory is None or self.source is None:
             return []
         out = []
@@ -115,19 +119,23 @@ class RefillPlanner:
                     self._noted_unavailable.add(item_id)
                     out.append(Note(f'Refill {item_id}: 선반에 캐니스터가 없다. 보충하지 않는다.'))
                 continue
-            self._active = (item_id, slot, now + self._timeout_s)
-            return out + [SendGoal(REFILL, {'item_id': item_id, 'slot': slot})]
+            self._seq += 1
+            token = Token(self._epoch, OWNER_REFILL, self._seq)
+            self._active = (item_id, slot, now + self._timeout_s, token)
+            return out + [SendGoal(REFILL, {'item_id': item_id, 'slot': slot}, token=token)]
         return out
 
-    def result(self, outcome, now, detail=None, epoch=None):
+    def result(self, outcome, now, detail=None, epoch=None, token=None):
         """goal 수락·거부 또는 결과 하나. 성공이면 재고에 넣고 재고가 낸 이벤트를 돌려준다."""
         if epoch is not None and epoch != self._epoch:
             return []            # 계약 4절: 이전 epoch 의 결과는 버린다
+        if token is not None and (self._active is None or token != self._active[3]):
+            return []            # 같은 epoch 의 이전 goal 이다. 재고·선반을 건드리지 않는다
         if outcome == ACCEPTED or self._active is None:
             return []            # 시한 초과로 이미 닫은 goal 의 늦은 결과도 여기서 버린다
         if outcome != OK:
             return self._failed(now, outcome)
-        item_id, slot, _ = self._active
+        item_id, slot, _, _ = self._active
         canister = self.source.canister(item_id, detail or {}) if self.source is not None else None
         if canister is None or canister.count <= 0:
             return self._failed(now, '장착한 캐니스터의 데이터가 없다')
@@ -144,7 +152,7 @@ class RefillPlanner:
 
     def reset(self, epoch, inventory):
         """리셋 barrier 1단계(계약 6절). 활성 goal 을 cancel 하고 새 재고로 처음부터 본다."""
-        out = [Cancel(REFILL)] if self._active is not None else []
+        out = [Cancel(REFILL, token=self._active[3])] if self._active is not None else []
         self._clear()
         self._epoch = epoch
         self.inventory = inventory

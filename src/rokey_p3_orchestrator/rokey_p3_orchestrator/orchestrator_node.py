@@ -9,15 +9,20 @@
 - SUCCESS 는 내지 않는다. 주장은 DELIVERED 까지이고 판정은 event_logger 가 한다(계약 8절).
 - 액션 서버·서비스가 아직 안 보이면 거부가 아니라 unknown 이다(계약 5절). server_wait_s(wall) 까지
   기다렸다 보내고, 넘으면 그때 거부로 넣는다.
+- goal·호출은 token(epoch, owner, seq) 으로 추적한다. 결과는 그 token 으로 FSM·보충 클라이언트에 넣고,
+  goal 표에서도 그 token 항목만 지운다. 수락 전에 cancel 을 받으면 기억했다가 수락되자마자 cancel 하고
+  결과(종결)까지 본다. 결과는 액션 wrapper status(CANCELED·ABORTED)를 payload 보다 먼저 본다.
 """
 
 import os
 import threading
 import time
+from dataclasses import dataclass
 from functools import partial
 
 import rclpy
 import yaml
+from action_msgs.msg import GoalStatus
 from ament_index_python.packages import get_package_share_directory
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
@@ -78,39 +83,48 @@ class ServerWait:
     """아직 안 보이는 액션 서버·서비스로 갈 명령을 잡아 둔다. ROS 를 모른다.
 
     discovery 는 부하가 있거나 PC 가 여러 대면 몇 초 늦는다. 그 사이의 명령을 거부로 세면
-    재시도 두 번이 금방 지나가 주문이 닫힌다. 이름(액션·서비스)마다 하나만 둔다. 같은 이름이 또 오면
-    새 것으로 바꾼다. 시간은 wall 이다(계약 4절: 서비스 응답·단절 판정은 수신 쪽 wall).
+    재시도 두 번이 금방 지나가 주문이 닫힌다. token 마다 명령 하나를 둔다. 같은 액션의 다른 token 을
+    덮거나 지우지 않는다. 시간은 wall 이다(계약 4절: 서비스 응답·단절 판정은 수신 쪽 wall).
     """
 
     def __init__(self, limit_s):
         self.limit_s = float(limit_s)
-        self._held = {}          # 이름 → (명령, epoch, 잡은 시각)
+        self._held = {}          # token → (명령, 잡은 시각)
 
-    def names(self):
-        """기다리는 이름."""
+    def tokens(self):
+        """기다리는 token."""
         return tuple(self._held)
 
-    def hold(self, name, command, epoch, now):
-        self._held[name] = (command, epoch, now)
+    def hold(self, token, command, now):
+        self._held[token] = (command, now)
 
-    def drop(self, name):
-        """기다리던 것을 버린다. 있었으면 True."""
-        return self._held.pop(name, None) is not None
+    def drop(self, token):
+        """그 token 만 버린다. 있었으면 True."""
+        return self._held.pop(token, None) is not None
 
     def due(self, epoch, now, ready):
-        """(보낼 것, 거부할 것, 버릴 것). ready(이름) 가 True 면 보낸다. epoch 가 바뀐 것은 버린다."""
+        """(보낼 것, 거부할 것, 버릴 것). ready(명령) 가 True 면 보낸다. epoch 가 바뀐 token 은 버린다."""
         send, expired, stale = [], [], []
-        for name, (command, held_epoch, since) in list(self._held.items()):
-            if held_epoch != epoch:
+        for token, (command, since) in list(self._held.items()):
+            if token.epoch != epoch:
                 stale.append(command)
-            elif ready(name):
+            elif ready(command):
                 send.append(command)
             elif now - since >= self.limit_s:
                 expired.append(command)
             else:
                 continue
-            del self._held[name]
+            del self._held[token]
         return send, expired, stale
+
+
+@dataclass
+class GoalEntry:
+    """보낸(또는 서버를 기다리는) goal 하나. handle 은 수락되면 생긴다."""
+
+    action: str
+    handle: object = None
+    cancel_requested: bool = False
 
 
 class OrchestratorNode(Node):
@@ -144,7 +158,8 @@ class OrchestratorNode(Node):
         self._used_orders = set()
         self._states = {}
         self._pushed = {}
-        self._goals = {}
+        self._goals = {}              # token → GoalEntry. 결과가 오면 그 token 만 지운다
+        self._unsent_cancels = []     # 보내기 전에 cancel 한 goal. 다음 tick 에 종결로 알린다
         self._status = {}
         self._deliver_done = threading.Event()
         self._deliver_result = None
@@ -241,6 +256,7 @@ class OrchestratorNode(Node):
 
     def _tick(self):
         with self._lock:
+            self._finish_unsent_cancels()
             self._flush_waiting()
             for name in list(self._states):
                 self._push(name)
@@ -375,15 +391,16 @@ class OrchestratorNode(Node):
         self._deliver_done.set()
 
     def _send_goal(self, command):
+        token = command.token
+        self._goals.setdefault(token, GoalEntry(command.action))
         client = self._action_clients[command.action]
         if not client.server_is_ready():
             self._hold(command.action, command)
             return
-        epoch = self._epoch
         goal = self._build_goal(command)
         future = client.send_goal_async(
-            goal, feedback_callback=partial(self._on_feedback, command.action, epoch))
-        future.add_done_callback(partial(self._on_goal_response, command.action, epoch))
+            goal, feedback_callback=partial(self._on_feedback, command.action, token))
+        future.add_done_callback(partial(self._on_goal_response, command.action, token))
 
     def _build_goal(self, command):
         if command.action == trip_fsm.GO_TO_ZONE:
@@ -397,13 +414,30 @@ class OrchestratorNode(Node):
         return ScanTag.Goal(kind=TAG_KINDS[command.goal['kind']], zone_id=command.goal['zone_id'])
 
     def _cancel(self, command):
-        self._server_wait.drop(command.action)      # 서버를 기다리던 goal 은 보내지 않는다
-        handle = self._goals.pop(command.action, None)
-        if handle is not None:
-            handle.cancel_goal_async()
+        """그 token 의 goal 만 cancel 한다. token 이 없으면 그 액션의 goal 전부.
+
+        - 서버를 기다리며 아직 안 보냈으면 대기에서 빼고, 다음 tick 에 종결(canceled)로 알린다.
+        - 보냈지만 수락 전이면 표시만 해 두고 수락되자마자 cancel 한다.
+        - 수락됐으면 cancel 을 보낸다. cancel 응답은 종결이 아니다. 결과가 와야 표에서 지운다.
+        """
+        if command.token is not None:
+            tokens = [command.token]
+        else:
+            tokens = [token for token, entry in self._goals.items() if entry.action == command.action]
+        for token in tokens:
+            if self._server_wait.drop(token):
+                self._goals.pop(token, None)
+                self._unsent_cancels.append((token, command.action))
+                continue
+            entry = self._goals.get(token)
+            if entry is None:
+                continue
+            entry.cancel_requested = True
+            if entry.handle is not None:
+                entry.handle.cancel_goal_async()
 
     def _call(self, command):
-        epoch = self._epoch
+        token = command.token
         if command.service == trip_fsm.DISPENSE:
             client, request = self._dispense, Dispense.Request(**command.request)
         else:
@@ -412,7 +446,7 @@ class OrchestratorNode(Node):
             self._hold(command.service, command)
             return
         client.call_async(request).add_done_callback(
-            partial(self._on_service, command.service, epoch))
+            partial(self._on_service, command.service, token))
 
     # 서버 대기 ------------------------------------------------------------
 
@@ -420,79 +454,105 @@ class OrchestratorNode(Node):
         """서버가 아직 안 보인다. 거부로 세지 않고 기다린다. FSM 의 액션 시한은 SendGoal 때 이미 걸렸다."""
         self.get_logger().warning(
             f'{name} 서버가 아직 안 보인다. 최대 {self._server_wait.limit_s:g} s 기다린다.')
-        self._server_wait.hold(name, command, self._epoch, time.monotonic())
+        self._server_wait.hold(command.token, command, time.monotonic())
 
-    def _server_ready(self, name):
-        if name in self._action_clients:
-            return self._action_clients[name].server_is_ready()
-        client = self._dispense if name == trip_fsm.DISPENSE else self._sim_reset
+    def _server_ready(self, command):
+        if isinstance(command, trip_fsm.SendGoal):
+            return self._action_clients[command.action].server_is_ready()
+        client = self._dispense if command.service == trip_fsm.DISPENSE else self._sim_reset
         return client.service_is_ready()
+
+    def _finish_unsent_cancels(self):
+        """보내기 전에 cancel 한 goal 을 종결(canceled)로 알린다.
+
+        cancel 명령을 실행하는 도중에 FSM 을 다시 돌리면 뒤따르는 명령(ORDER_DONE 등)보다 새 명령이 앞선다.
+        그래서 다음 tick 으로 미룬다.
+        """
+        pending, self._unsent_cancels = self._unsent_cancels, []
+        for token, action in pending:
+            self._feed(token, action, trip_fsm.CANCELED, {})
 
     def _flush_waiting(self):
         """기다리던 명령 중 서버가 보인 것은 보내고, server_wait_s 를 넘은 것은 거부로 넣는다."""
         send, expired, stale = self._server_wait.due(self._epoch, time.monotonic(), self._server_ready)
         for command in stale:
+            self._goals.pop(command.token, None)
             self.get_logger().info(f'{command} 는 이전 epoch 의 명령이다. 서버를 기다리지 않고 버린다.')
         self._run(send)
         for command in expired:
             if isinstance(command, trip_fsm.SendGoal):
+                self._goals.pop(command.token, None)
                 self.get_logger().error(
                     f'{command.action} 서버가 {self._server_wait.limit_s:g} s 안에 안 보였다. 거부로 본다.')
-                self._feed(command.action, trip_fsm.REJECTED, {}, self._epoch)
+                self._feed(command.token, command.action, trip_fsm.REJECTED, {})
             else:
                 self.get_logger().error(
                     f'{command.service} 서비스가 {self._server_wait.limit_s:g} s 안에 안 보였다.')
                 outcome = trip_fsm.REJECTED if command.service == trip_fsm.DISPENSE else 'failed'
-                self._feed(command.service, outcome, {'message': 'no_server'}, self._epoch)
+                self._feed(command.token, command.service, outcome, {'message': 'no_server'})
 
     # 액션·서비스 응답 ------------------------------------------------------
 
-    def _on_goal_response(self, action, epoch, future):
+    def _on_goal_response(self, action, token, future):
         handle = future.result()
-        if not handle.accepted:
-            self._feed(action, trip_fsm.REJECTED, {}, epoch)
-            return
         with self._lock:
-            self._goals[action] = handle
-        handle.get_result_async().add_done_callback(partial(self._on_result, action, epoch))
-        self._feed(action, trip_fsm.ACCEPTED, {}, epoch)
+            if not handle.accepted:
+                self._goals.pop(token, None)
+                self._feed(token, action, trip_fsm.REJECTED, {})
+                return
+            entry = self._goals.setdefault(token, GoalEntry(action))
+            entry.handle = handle
+            if entry.cancel_requested:
+                # 수락 전에 cancel 을 받았다. 받자마자 cancel 하고 결과(종결)까지 표에 둔다.
+                handle.cancel_goal_async()
+        handle.get_result_async().add_done_callback(partial(self._on_result, action, token))
+        self._feed(token, action, trip_fsm.ACCEPTED, {})
 
-    def _on_feedback(self, action, epoch, message):
+    def _on_feedback(self, action, token, message):
         if action != trip_fsm.GO_TO_ZONE:
             return
         with self._lock:
-            if epoch != self._epoch:
+            if token.epoch != self._epoch:
                 return
-            self._run(self._fsm.feedback(action, message.feedback.distance_remaining))
+            self._run(self._fsm.feedback(action, message.feedback.distance_remaining, token))
 
-    def _on_result(self, action, epoch, future):
-        outcome, detail = self._read_result(action, future.result().result)
+    def _on_result(self, action, token, future):
+        response = future.result()
+        outcome, detail = self._read_result(action, response.status, response.result)
         with self._lock:
-            self._goals.pop(action, None)
-        self._feed(action, outcome, detail, epoch)
+            self._goals.pop(token, None)          # 그 token 만. 같은 액션의 새 goal 은 그대로 둔다
+        self._feed(token, action, outcome, detail)
 
-    def _read_result(self, action, result):
+    def _read_result(self, action, status, result):
+        """wrapper status 를 payload 보다 먼저 본다. canceled·aborted 를 성공으로 읽지 않는다."""
+        if status == GoalStatus.STATUS_CANCELED:
+            return trip_fsm.CANCELED, {}
+        succeeded = status == GoalStatus.STATUS_SUCCEEDED
         if action == trip_fsm.GO_TO_ZONE:
-            return (trip_fsm.ARRIVED if result.arrived else trip_fsm.NOT_ARRIVED,
-                    {'message': result.message})
+            arrived = succeeded and result.arrived
+            return (trip_fsm.ARRIVED if arrived else trip_fsm.NOT_ARRIVED), {'message': result.message}
         if action == trip_fsm.PICK_POUCH:
             outcome = result.outcome or (trip_fsm.OK if result.success else trip_fsm.TIMED_OUT)
+            if outcome == trip_fsm.OK and not succeeded:
+                outcome = trip_fsm.TIMED_OUT
             return outcome, {}
         if action == refill_planner.REFILL:
-            return (trip_fsm.OK if result.success else refill_planner.FAILED), {'lot_id': result.lot_id}
-        status = trip_fsm.OK if result.status == TagRead.STATUS_OK else trip_fsm.UNREADABLE
-        return status, {'tag_id': result.tag_id}
+            ok = succeeded and result.success
+            return (trip_fsm.OK if ok else refill_planner.FAILED), {'lot_id': result.lot_id}
+        ok = succeeded and result.status == TagRead.STATUS_OK
+        return (trip_fsm.OK if ok else trip_fsm.UNREADABLE), {'tag_id': result.tag_id}
 
-    def _on_service(self, service, epoch, future):
+    def _on_service(self, service, token, future):
         response = future.result()
         if service == trip_fsm.DISPENSE:
             outcome = trip_fsm.ACCEPTED if response.accepted else trip_fsm.REJECTED
         else:
             outcome = trip_fsm.OK if response.ok else 'failed'
-        self._feed(service, outcome, {'message': response.message}, epoch)
+        self._feed(token, service, outcome, {'message': response.message})
 
-    def _feed(self, name, outcome, detail, epoch):
+    def _feed(self, token, name, outcome, detail):
         with self._lock:
+            epoch = token.epoch if token is not None else self._epoch
             if epoch != self._epoch:
                 # 계약 4절: 이전 epoch 의 결과는 버린다.
                 self.get_logger().info(f'{name} 결과를 버린다. epoch {epoch} != {self._epoch}')
@@ -500,9 +560,9 @@ class OrchestratorNode(Node):
             if name == refill_planner.REFILL:
                 # 보충 결과는 트립 FSM 이 아니라 보충 클라이언트로 간다.
                 now = self.get_clock().now().nanoseconds * 1e-9
-                self._run(self._refill.result(outcome, now, detail, epoch))
+                self._run(self._refill.result(outcome, now, detail, epoch, token))
                 return
-            self._run(self._fsm.result(name, outcome, detail))
+            self._run(self._fsm.result(name, outcome, detail, token))
 
     # 조제기 상태 ----------------------------------------------------------
 

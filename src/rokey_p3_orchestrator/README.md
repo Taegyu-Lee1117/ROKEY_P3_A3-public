@@ -20,6 +20,7 @@
 | --- | --- |
 | `terminal_states.py` | 시나리오 5절의 종료 상태 네 개 |
 | `order_pool.py` | 주문 풀 검사, 요청 큐(긴급 우선), `request_id` 형식, QR 접두 |
+| `request_pacer.py` | 발행기가 언제 어느 요청을 보낼지. epoch 따라 큐 다시 채우기, 리셋 뒤 대기 |
 | `run_log.py` | run 기록 한 줄 JSON, 주문별 종료 상태 판정 |
 | `trip_fsm.py` | 트립 상태·전이·guard·이벤트. ADR 0001 의 표 |
 | `dispenser_inventory.py` | 슬롯 2개, FEFO, 임계값, 정지·재개, 보충 요청 목록, 보충 선반 |
@@ -35,7 +36,9 @@
 - `request_id` 는 `r<epoch 3자리>-<seq 4자리>` 다. `epoch` 는 orchestrator 만 발급하므로
   발행기는 `/events` 를 구독해 따라 읽기만 하고, epoch 가 오르면 `seq` 를 1부터 다시 센다.
 - goal 이 거부되면 다음 요청으로 넘어간다. 계약 2.5절대로 거부는 이벤트도 지표도 남기지 않는다.
-- 파라미터: `order_pool_file`, `max_requests`(0 = 전부), `start_delay_s`, `gap_s`.
+- 리셋 뒤에는 새 epoch 의 `RESET_DONE` 을 본 뒤 `reset_settle_s`(기본 3.5 s wall, 계약 6절 5 의 3 s + 여유) 동안 보내지 않는다.
+  epoch 만 오르고 `RESET_DONE` 을 아직 못 봤어도 보내지 않는다. barrier 동안 보내면 거부되고 버려져 긴급 요청까지 사라진다.
+- 파라미터: `order_pool_file`, `max_requests`(0 = 전부), `start_delay_s`, `gap_s`, `reset_settle_s`.
 
 묶음 배송(병실·병동)은 주문 여러 개를 한 요청으로 묶어야 해서 이 파일만으로는 못 만든다. 아직 없다.
 
@@ -51,6 +54,7 @@
 - `/evaluator/cabinet` 은 이 노드만 구독한다. 운영 노드(orchestrator·arm·fleet)는 구독하지 않는다(계약 2.1절).
 - 종료: SIGINT·SIGTERM·SIGHUP(tmux 창 닫기) 어느 것으로 끝나도 run 을 한 번 닫아 `orders.jsonl`·`meta.json` 을 남긴다. SIGKILL 은 못 막는다.
   `ros2 launch` 는 SIGTERM 을 받으면 자식에게 신호를 보내지 않고 끝나므로 SIGINT 로 내린다(docker 는 `STOPSIGNAL SIGINT` 또는 `docker kill -s INT`).
+  SIGHUP 처리기는 Python 처리기라 spin 이 깨어나야 돈다. 받을 메시지가 없어도 돌도록 0.5 s steady clock 타이머로 spin 을 깨운다(`/clock` 이 멈춰도 돈다).
 
 ## 보충 클라이언트 (orchestrator 노드 안)
 
@@ -79,6 +83,10 @@
   조건이 unknown 이면 기다린다. 타임아웃은 진입 허가가 아니다.
 - 액션 서버·서비스가 아직 안 보이는 것도 unknown 이다. 거부로 세지 않고 `server_wait_s`(기본 10.0, wall) 까지 기다렸다 보낸다.
   넘으면 그때 거부(서비스는 `no_server`)로 넣는다. 기다리는 동안 epoch 가 바뀌거나 FSM 이 cancel 하면 보내지 않는다.
+- goal·서비스 호출마다 token(epoch, owner `trip`·`refill`, 순번)을 붙인다. 결과·피드백은 그 token 으로 FSM·보충 클라이언트에 들어가고,
+  지금 기다리는 token 이 아니면 버린다. 같은 epoch 안에서도 이전 goal 의 늦은 결과가 새 goal·재고·선반을 바꾸지 못한다.
+  수락 전에 cancel 하면 수락되자마자 cancel 하고 결과(종결)까지 본다. 결과는 액션 status(CANCELED·ABORTED)를 먼저 본다.
+- 액션 시한·트립 제한으로 goal 을 cancel 하면 그 goal 이 종결될 때까지(최대 `cancel_wait_s` 10 s wall) 대체 goal 을 보내지 않는다.
 - `Deliver` 수락 조건은 계약 2.5절 그대로다. `request_id` 새 것, `orders` 비지 않음,
   `destination_id` 가 구역 ID, 모든 `order_id` 가 풀에 있고 미사용, 진행 중 트립 없음.
   거부는 goal 거부로 끝나고 이벤트도 지표 분모도 남기지 않는다.

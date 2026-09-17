@@ -31,6 +31,8 @@ def test_stub_loop_launch_has_the_four_contract_arguments():
     assert 'publish_clock' in declared
     assert 'run_host' in declared
     assert 'emulate_m0609' in declared
+    for name in ('pharmacy_only', 'dispenser_file', 'order_pool_file'):
+        assert name in declared
 
 
 def test_stub_loop_launch_runs_the_three_orchestration_nodes_and_four_stubs():

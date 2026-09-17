@@ -9,6 +9,7 @@ evidence/runs/ 의 증거 기록은 사람이 이 파일들을 보고 따로 만
 
 run 은 종료 경로마다 한 번 닫는다(orders.jsonl·meta.json). SIGINT·SIGTERM 은 rclpy 가 받아 spin 이
 끝나고, SIGHUP(tmux 창을 닫을 때)은 이 노드가 받는다. SIGKILL 은 막을 수 없다.
+SIGHUP 처리기는 Python 처리기라 spin 이 깨어나야 돈다. 그래서 steady clock 타이머로 spin 을 주기적으로 깨운다.
 launch 는 SIGTERM 을 받으면 자식에게 신호를 보내지 않고 끝난다. 그러면 이 노드는 신호를 못 받는다.
 launch 는 SIGINT 로 내린다(README).
 """
@@ -20,6 +21,7 @@ import signal
 import socket
 
 import rclpy
+from rclpy.clock import Clock, ClockType
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 
@@ -35,6 +37,9 @@ _HOST_BAD = re.compile(r'[^a-z0-9-]+')
 
 #: 닫는 동안 무시하는 신호. 두 번째 Ctrl-C 가 orders.jsonl 을 반쯤 쓴 채로 끊지 않게 한다.
 CLOSE_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+#: spin 을 깨우는 주기(wall). SIGHUP 을 받고 run 을 닫기까지 최대 이만큼 늦다.
+WAKE_PERIOD_S = 0.5
 
 
 class Hangup(Exception):
@@ -84,6 +89,23 @@ class EventLoggerNode(Node):
         self.create_subscription(Event, EVENTS_TOPIC, self._on_event, latched_qos(500))
         self.create_subscription(OrderStatus, ORDER_STATUS_TOPIC, self._on_order_status, latched_qos(50))
         self.create_subscription(CabinetObservation, CABINET_TOPIC, self._on_cabinet, latched_qos(50))
+        self._start_wake_timer()
+
+    def _start_wake_timer(self):
+        """SIGHUP 처리기가 돌 틈을 만든다.
+
+        signal.signal 로 건 Python 처리기는 main 스레드가 인터프리터로 돌아와야 돈다. rclpy.spin 은 받을 것이
+        없으면 rcl_wait 안에서 무기한 기다리므로, 다른 노드가 다 죽은 뒤에는 처리기가 안 돌고 run 을 못 닫는다
+        (정비 4호: tmux kill-window 뒤 20 s 넘게 멈췄고 /events 한 건을 보내자 끝났다).
+        SIGINT·SIGTERM 은 rclpy 의 C 처리기가 guard 를 직접 깨워서 이 문제가 없다. rclpy 에는 SIGHUP 을
+        더 거는 API 가 없고, 처리기 안에서 guard 를 깨우는 것은 처리기가 돌아야 하므로 소용없다.
+        노드 clock 은 use_sim_time 이면 sim time 이라 /clock 이 멈추면 타이머도 멈춘다. 그래서 steady clock 이다.
+        """
+        self._wake_timer = self.create_timer(
+            WAKE_PERIOD_S, self._wake, clock=Clock(clock_type=ClockType.STEADY_TIME))
+
+    def _wake(self):
+        """하는 일이 없다. spin 이 돌아오기만 하면 된다."""
 
     # run 경계 -----------------------------------------------------------
 
