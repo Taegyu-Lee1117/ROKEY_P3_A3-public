@@ -1,0 +1,455 @@
+// api.js — 서버 접촉을 모으는 유일한 모듈. 대상: 백엔드 API v0.1 (web/API.md).
+//
+// API.md 가 바뀌면 **이 파일만** 고친다. 패널(js/panels/*)은 아래 화면 모델만 안다.
+//   - 엔드포인트/봉투  -> connect(), fetchSnapshot(), fetchEvents(), fetchLogs()
+//   - 서버 필드 매핑   -> normalizeSnapshot() 과 map* 들
+//   - 명령            -> postReset(), postRequest()
+//
+// 시간 규약(§0.1): 정렬·판정은 sim_s + epoch, 신선도는 wall. 섞지 않는다.
+
+const params = new URLSearchParams(location.search);
+
+/** `?api=http://127.0.0.1:8000` 로 백엔드를 가리킬 수 있다(개발 중 :8000 과 정적 서버가 다를 때). */
+const API_BASE = (params.get('api') || '').replace(/\/$/, '');
+
+/** fixture 모드는 명시적 opt-in 만. 끊긴 걸 가짜 데이터로 덮으면 안 된다(요건 3). */
+export const isFixtureMode = params.get('fixture') === '1';
+
+const apiUrl = (path) => `${API_BASE}${path}`;
+
+function wsUrl() {
+  const q = params.get('ws');
+  if (q) return q;
+  if (API_BASE) return API_BASE.replace(/^http/, 'ws') + '/ws';
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${location.host}/ws`;
+}
+
+export const STALE_TOPIC_S = 1.0; // §1.1
+export const STALE_CLOCK_S = 2.0; // §1.1
+
+/** 서버는 변화가 없어도 **1초에 한 번은** snapshot 을 push 한다(§3).
+ *  그래서 소켓의 침묵은 곧 죽음이다 — "지금 아무 일도 안 일어난다"가 아니다.
+ *  실측 push 간격: 중앙값 1007 ms, 최대 1208 ms. 지터를 감안해 3배로 잡는다.
+ *
+ *  주의: age_wall_s 에 "스냅샷을 받은 뒤 흐른 시간"을 더하지 않는다(§3).
+ *  서버가 보낸 값을 그대로 쓰고, 끊겼는지는 이 유예로만 따로 판정한다. */
+export const PUSH_GRACE_S = 3.0;
+const RECONNECT_MIN_MS = 500;
+const RECONNECT_MAX_MS = 8000;
+
+/** signals 의 5개 키는 고정이다(§1). 표시 순서도 여기서 정한다. */
+export const SIGNAL_KEYS = ['arm_at_home', 'base_stopped', 'gripper_holding', 'belt', 'm0609_at_home'];
+export const SIGNAL_LABEL = {
+  arm_at_home: 'AMR 팔 원위치',
+  base_stopped: 'AMR 정지',
+  gripper_holding: '그리퍼 파지',
+  belt: '벨트',
+  m0609_at_home: 'M0609 원위치',
+};
+
+// ---------------------------------------------------------------- 매핑
+
+const num = (v, d = NaN) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+const str = (v, d = '') => (typeof v === 'string' ? v : d);
+const bool = (v) => v === true;
+const arr = (v) => (Array.isArray(v) ? v : []);
+/** null 을 살려서 넘긴다 — "알 수 없음"으로 그려야 하는 값들(§1.3). */
+const nullable = (v) => (v === undefined ? null : v);
+
+function mapOrder(o) {
+  return {
+    orderId: str(o.order_id),
+    patientId: nullable(typeof o.patient_id === 'string' ? o.patient_id : null),
+    itemId: nullable(typeof o.item_id === 'string' ? o.item_id : null),
+    state: typeof o.state === 'number' ? o.state : null,
+    // 종료 상태의 근거는 이벤트가 아니라 이것이다(§2).
+    stateName: str(o.state_name),
+    reason: str(o.reason),
+    stamp: num(o.stamp),
+  };
+}
+
+function mapTrip(t) {
+  if (!t || typeof t !== 'object') return null; // 진행 중 트립 없음(§1)
+  return {
+    requestId: str(t.request_id),
+    mode: typeof t.mode === 'number' ? t.mode : null,   // null 가능(§1.3)
+    modeName: str(t.mode_name),
+    modeSource: nullable(typeof t.mode_source === 'string' ? t.mode_source : null),
+    destinationId: nullable(typeof t.destination_id === 'string' && t.destination_id ? t.destination_id : null),
+    robotId: str(t.robot_id),
+    phase: str(t.phase),
+    // status_view.py 의 한글 원문. 화면에는 이것을 그대로 찍는다(§1.2). 고쳐 쓰지 않는다.
+    phaseLabel: str(t.phase_label),
+    phaseSource: nullable(typeof t.phase_source === 'string' ? t.phase_source : null),
+    startedSimS: num(t.started_sim_s),
+    lastEventSimS: num(t.last_event_sim_s),
+    orders: arr(t.orders).map(mapOrder),
+  };
+}
+
+function mapDispenser(d) {
+  if (!d || typeof d !== 'object') return null; // 아직 한 번도 못 받음(§1)
+  return {
+    paused: bool(d.paused),
+    pausedItemIds: arr(d.paused_item_ids).map(String),
+    // refilling 은 이벤트 이름만으로 판정하므로 정확하다.
+    // refilling_item_ids 는 detail 에서 긁는 표시 전용이라 비어 있을 수 있다(§4.1).
+    refilling: bool(d.refilling),
+    refillingItemIds: arr(d.refilling_item_ids).map(String),
+    queueLength: num(d.queue_length, 0),
+    beltOccupied: bool(d.belt_occupied),
+    slots: arr(d.slots).map((s) => ({
+      itemId: str(s.item_id),
+      slot: typeof s.slot === 'number' ? s.slot : null,
+      slotName: str(s.slot_name),
+      lotId: str(s.lot_id),
+      expiry: str(s.expiry),
+      count: num(s.count, 0),
+      active: bool(s.active),
+    })),
+    stamp: num(d.stamp),
+    wall: str(d.wall),
+    stale: bool(d.stale),
+  };
+}
+
+function mapBelt(b) {
+  if (!b || typeof b !== 'object') return null;
+  return {
+    occupied: bool(b.occupied),
+    atEnd: bool(b.at_end),
+    orderId: str(b.order_id),
+    stamp: num(b.stamp),
+    wall: str(b.wall),
+    stale: bool(b.stale),
+  };
+}
+
+function mapCabinet(c) {
+  if (!c || typeof c !== 'object') return null;
+  return {
+    orderId: str(c.order_id),
+    cabinetId: str(c.cabinet_id),
+    present: bool(c.present),
+    wall: str(c.wall),
+  };
+}
+
+/** signals 는 객체(고정 5키) -> 표시 순서가 정해진 배열로. */
+function mapSignals(s) {
+  const src = s && typeof s === 'object' ? s : {};
+  return SIGNAL_KEYS.map((key) => {
+    const v = src[key];
+    if (!v || typeof v !== 'object') {
+      return { key, value: null, ageWallS: Infinity, stale: true, present: false };
+    }
+    return {
+      key,
+      value: typeof v.value === 'boolean' ? v.value : null,
+      ageWallS: num(v.age_wall_s, Infinity),
+      stale: bool(v.stale),
+      present: true,
+    };
+  });
+}
+
+export function mapEvent(e) {
+  return {
+    seq: typeof e.seq === 'number' ? e.seq : null,
+    name: str(e.name),
+    requestId: str(e.request_id),
+    orderId: str(e.order_id),
+    robotId: str(e.robot_id),
+    epoch: typeof e.epoch === 'number' ? e.epoch : null,
+    detail: str(e.detail), // 표시 전용. 판정에 쓰지 않는다(§2).
+    stamp: num(e.stamp),
+    wall: str(e.wall),
+  };
+}
+
+export function mapAlarm(a) {
+  const level = str(a.level, 'info').toLowerCase();
+  return {
+    id: str(a.id),
+    level: ['info', 'warn', 'error'].includes(level) ? level : 'info',
+    kind: str(a.kind),
+    message: str(a.message),
+    requestId: nullable(typeof a.request_id === 'string' ? a.request_id : null),
+    orderId: nullable(typeof a.order_id === 'string' ? a.order_id : null),
+    stamp: num(a.stamp),
+    epoch: typeof a.epoch === 'number' ? a.epoch : null,
+  };
+}
+
+export function mapLog(l) {
+  const level = str(l.level, 'info').toLowerCase();
+  return {
+    level,
+    levelValue: num(l.level_value, 0),
+    node: str(l.node),
+    message: str(l.message),
+    stamp: num(l.stamp),
+    wall: str(l.wall),
+  };
+}
+
+/** §1 snapshot -> 화면 모델. */
+export function normalizeSnapshot(raw) {
+  const d = raw && typeof raw === 'object' ? raw : {};
+  const clock = d.clock && typeof d.clock === 'object' ? d.clock : {};
+  return {
+    serverRunId: str(d.server_run_id),
+    serverTime: str(d.server_time),
+    serverMode: str(d.mode),          // "mock" | "ros"
+    // 개발용 고장 주입이 켜져 있으면 그 이름들이 들어온다. 비어 있어야 정상이다.
+    // 화면의 빨간 알람이 진짜인지 흉내인지 사람이 구분할 수 있어야 한다.
+    mockFaults: arr(d.mock_faults).map(String),
+    commandsEnabled: bool(d.commands_enabled),
+    seq: typeof d.seq === 'number' ? d.seq : 0,
+    epoch: typeof d.epoch === 'number' ? d.epoch : null,
+    resetInProgress: bool(d.reset_in_progress),
+    // 요청을 받을 수 있는지. RESET_DONE 만으로는 부족하다 — orchestrator 가 settle(약 3.5초)까지 더 거부한다.
+    // 서버가 필드를 안 주는 옛 버전이면 막지 않는다(undefined -> true).
+    acceptingRequests: d.accepting_requests === undefined ? true : bool(d.accepting_requests),
+    // 풀리는 시각(wall, ISO). null 이면 기다릴 게 없거나 언제 풀릴지 모른다.
+    acceptAfterWall: typeof d.accept_after_wall === 'string' ? d.accept_after_wall : null,
+    clock: {
+      simS: num(clock.sim_s),
+      alive: bool(clock.alive),
+      ageWallS: num(clock.age_wall_s, Infinity),
+    },
+    trip: mapTrip(d.trip),
+    dispenser: mapDispenser(d.dispenser),
+    belt: mapBelt(d.belt),
+    cabinet: mapCabinet(d.cabinet),
+    signals: mapSignals(d.signals),
+    recentEvents: arr(d.recent_events).map(mapEvent),
+    alarms: arr(d.alarms).map(mapAlarm),
+    receivedAt: performance.now(),
+  };
+}
+
+// ---------------------------------------------------------------- REST
+
+async function getJson(path) {
+  const res = await fetch(apiUrl(path), { cache: 'no-store' });
+  if (!res.ok) {
+    let body = null;
+    try { body = await res.json(); } catch { /* 본문 없음 */ }
+    const code = body && body.error ? body.error.code : `HTTP ${res.status}`;
+    const err = new Error(code);
+    err.status = res.status;
+    err.body = body;
+    throw err;
+  }
+  return res.json();
+}
+
+export async function fetchSnapshot() {
+  return normalizeSnapshot(await getJson('/api/snapshot'));
+}
+
+/** §2. epoch 를 넘기면 그 세대만. since 는 배타(seq > since). */
+export async function fetchEvents({ epoch = null, since = 0, limit = 500 } = {}) {
+  const q = new URLSearchParams();
+  if (epoch !== null) q.set('epoch', String(epoch));
+  q.set('since', String(since));
+  q.set('limit', String(limit));
+  const d = await getJson(`/api/events?${q}`);
+  return {
+    epoch: typeof d.epoch === 'number' ? d.epoch : null,
+    nextSince: num(d.next_since, since),
+    hasMore: bool(d.has_more),
+    events: arr(d.events).map(mapEvent),
+  };
+}
+
+/** §5. /rosout 의 WARN 이상. */
+export async function fetchLogs({ level = 'warn', limit = 200 } = {}) {
+  const q = new URLSearchParams({ level, limit: String(limit) });
+  const d = await getJson(`/api/logs?${q}`);
+  return arr(d.logs).map(mapLog);
+}
+
+export async function fetchAlarms() {
+  const d = await getJson('/api/alarms');
+  return arr(d.alarms).map(mapAlarm);
+}
+
+// ---------------------------------------------------------------- WS
+
+/**
+ * WS /ws 구독. 서버는 붙자마자 hello(전체 snapshot) 를 한 번 보낸다(§3).
+ * @param {{onHello, onSnapshot, onEvents, onAlarms, onStatus}} h
+ */
+export function connect(h) {
+  if (isFixtureMode) return connectFixture(h);
+
+  const url = wsUrl();
+  let ws = null;
+  let attempt = 0;
+  let timer = null;
+  let closedByUs = false;
+
+  function open() {
+    h.onStatus({ state: 'connecting', detail: url, attempt });
+    try {
+      ws = new WebSocket(url);
+    } catch (err) {
+      return scheduleReconnect(String(err && err.message ? err.message : err));
+    }
+
+    ws.onopen = () => { attempt = 0; h.onStatus({ state: 'open', detail: url, attempt }); };
+
+    ws.onmessage = (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch { return; }
+      dispatch(msg, h);
+    };
+
+    ws.onerror = () => { /* onclose 가 이어서 온다 */ };
+    ws.onclose = (ev) => {
+      if (closedByUs) return;
+      scheduleReconnect(ev.reason || `code ${ev.code}`);
+    };
+  }
+
+  function scheduleReconnect(detail) {
+    attempt += 1;
+    const wait = Math.min(RECONNECT_MAX_MS, RECONNECT_MIN_MS * 2 ** (attempt - 1));
+    h.onStatus({ state: 'closed', detail: `${detail} · ${(wait / 1000).toFixed(1)}s 후 재연결 (${attempt}회)`, attempt });
+    clearTimeout(timer);
+    timer = setTimeout(open, wait);
+  }
+
+  open();
+  return { close() { closedByUs = true; clearTimeout(timer); if (ws) ws.close(); } };
+}
+
+/** §3 공통 봉투 { type, seq, server_time, data }. */
+function dispatch(msg, h) {
+  if (!msg || typeof msg !== 'object') return;
+  const data = msg.data;
+  switch (msg.type) {
+    case 'hello':
+      h.onHello(normalizeSnapshot(data));
+      break;
+    case 'snapshot':
+      h.onSnapshot(normalizeSnapshot(data));
+      break;
+    case 'events':
+      h.onEvents(arr(data).map(mapEvent));
+      break;
+    case 'alarms':
+      h.onAlarms(arr(data).map(mapAlarm));
+      break;
+    default:
+      break; // 모르는 type 은 무시. 새 type 이 생기면 여기에 갈래를 친다.
+  }
+}
+
+/** fixture 모드: 정적 JSON 한 장을 hello 로 재생. 시간은 흐르지 않는다.
+ *  `?fixture=1&file=dev-fixture-unknown.json` 으로 다른 fixture 를 볼 수 있다. */
+function connectFixture(h) {
+  // 페이지에 fixture 가 박혀 있으면(스크린샷용 미리보기 파일) 그걸 동기로 쓴다.
+  const inline = document.getElementById('fixture-data');
+  if (inline) {
+    let raw = null;
+    try { raw = JSON.parse(inline.textContent); } catch { raw = null; }
+    if (raw) {
+      h.onStatus({ state: 'open', detail: 'inline fixture (가짜 데이터, 서버 없음)', attempt: 0 });
+      if (h.onLogs && Array.isArray(raw.logs)) h.onLogs(raw.logs.map(mapLog));
+      const push = () => h.onHello(normalizeSnapshot(raw));
+      push();
+      const t = setInterval(push, 500);
+      return { close() { clearInterval(t); } };
+    }
+  }
+
+  const file = params.get('file') || 'dev-fixture.json';
+  // 경로 주입을 막는다 — 같은 디렉터리의 .json 파일만.
+  const safe = /^[\w.-]+\.json$/.test(file) ? file : 'dev-fixture.json';
+
+  h.onStatus({ state: 'connecting', detail: safe, attempt: 0 });
+  let timer = null;
+  fetch(safe, { cache: 'no-store' })
+    .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+    .then((raw) => {
+      h.onStatus({ state: 'open', detail: `${safe} (가짜 데이터, 서버 없음)`, attempt: 0 });
+      if (h.onLogs && Array.isArray(raw.logs)) h.onLogs(raw.logs.map(mapLog));
+      const push = () => h.onHello(normalizeSnapshot(raw)); // 신선도가 늙지 않게 계속 다시 민다
+      push();
+      timer = setInterval(push, 500);
+    })
+    .catch((err) => h.onStatus({ state: 'closed', detail: `fixture 로드 실패: ${err.message}`, attempt: 1 }));
+  return { close() { clearInterval(timer); } };
+}
+
+// ---------------------------------------------------------------- 명령 (§7, 기본 403)
+
+async function post(path, body) {
+  const res = await fetch(apiUrl(path), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  let payload = null;
+  try { payload = await res.json(); } catch { /* 본문 없음 */ }
+  return {
+    ok: res.ok,
+    status: res.status,
+    forbidden: res.status === 403,
+    code: payload && payload.error ? payload.error.code : null,
+    message: payload && payload.error ? payload.error.message : null,
+    body: payload,
+  };
+}
+
+export const postReset = () => post('/api/reset', {});
+
+/** §7.3 — 주문 풀. 없으면 404 이므로 호출부가 조용히 넘어간다. */
+export async function fetchOrderPool() {
+  const d = await getJson('/api/order_pool');
+  return {
+    source: str(d.source, 'none'),
+    // 풀 파일이 잘못됐을 때 이유가 들어온다. 비어 있지 않으면 화면에 보여준다.
+    problems: arr(d.problems).map(String),
+    orders: arr(d.orders).map((o) => ({
+      orderId: str(o.order_id),
+      patientId: nullable(typeof o.patient_id === 'string' ? o.patient_id : null),
+      itemId: nullable(typeof o.item_id === 'string' ? o.item_id : null),
+      // 풀이 아는 침상. 1인·긴급은 서버가 이 값으로 destination_id 를 덮어쓴다.
+      bed: nullable(typeof o.bed === 'string' ? o.bed : null),
+      modeValue: typeof o.mode_value === 'number' ? o.mode_value : null,
+      used: bool(o.used),
+    })),
+  };
+}
+
+/** §7.4 — 목적지 후보 목록. **검증용이 아니다.**
+ *  orchestrator 는 zones.yaml 을 안 읽고 정규식으로만 거르므로 목록 밖 값도 수락된다.
+ *  목록에 없는 목적지는 실물에서 GoToZone 이 거부해 HOLD_RETURN 으로 끝날 수 있어 경고만 띄운다. */
+export async function fetchDestinations() {
+  const d = await getJson('/api/destinations');
+  return {
+    source: str(d.source, 'none'),
+    destinations: arr(d.destinations).map((x) => ({
+      destinationId: str(x.destination_id),
+      kind: str(x.kind),
+    })),
+  };
+}
+/** 응답의 destination_id 는 보낸 값과 다를 수 있다 —
+ *  1인·긴급은 서버가 풀의 환자→침상 매핑으로 덮어쓴다(destination_source 가 말해 준다). */
+export async function postRequest(req) {
+  const r = await post('/api/requests', req);
+  const b = r.body || {};
+  return {
+    ...r,
+    appliedDestinationId: typeof b.destination_id === 'string' ? b.destination_id : null,
+    destinationSource: typeof b.destination_source === 'string' ? b.destination_source : null,
+    modeSource: typeof b.mode_source === 'string' ? b.mode_source : null,
+  };
+}
