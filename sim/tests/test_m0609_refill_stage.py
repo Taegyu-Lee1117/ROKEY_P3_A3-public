@@ -262,6 +262,29 @@ class P4Tests(unittest.TestCase):
             self.assertAlmostEqual(e, a)
 
 
+class PublishScheduleTests(unittest.TestCase):
+    def test_thirty_hz_on_a_sixty_hz_loop(self):
+        scheduled, published = 0.0, 0
+        for update in range(600):  # 10 s of 60 Hz updates
+            now = update / 60.0
+            if now >= scheduled - 1e-9:
+                published += 1
+                scheduled = STAGE.next_publish_time(scheduled, now, 30.0)
+        self.assertEqual(300, published)
+
+    def test_old_now_plus_period_rule_undershoots(self):
+        scheduled, published = 0.0, 0
+        for update in range(600):
+            now = update / 60.0
+            if now >= scheduled:
+                published += 1
+                scheduled = now + 1.0 / 30.0
+        self.assertLess(published, 300)
+
+    def test_far_behind_restarts_from_now(self):
+        self.assertEqual(5.0, STAGE.next_publish_time(1.0, 5.0, 30.0))
+
+
 class LayoutTests(unittest.TestCase):
     def test_default_layout_is_consistent(self):
         self.assertEqual([], STAGE.validate_layout(args_for()))

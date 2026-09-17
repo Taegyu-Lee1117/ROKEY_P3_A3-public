@@ -450,6 +450,17 @@ def tool_quat_for(tool_quat, target_xyz, base_xyz, mode):
     return quat_multiply(yaw_quat(bearing), tool_quat)
 
 
+def next_publish_time(scheduled, now, rate_hz):
+    """Advance a wall-clock publish schedule by one period without drift.
+
+    `now + period` (the 9/17 code) pushes each deadline past the next 60 Hz update and gave 22.9 Hz for a 30 Hz
+    target on master02. Stepping from the previous deadline keeps the average rate; if we fell more than a period
+    behind, restart from now instead of bursting."""
+    period = 1.0 / rate_hz
+    following = scheduled + period
+    return now if following < now - period else following
+
+
 def exit_code_for(error_seen):
     """Process exit code. SimulationApp.close() ended the process with 0 even after an error on master02 (9/17),
     so the error path exits with this code before close()."""
@@ -1315,7 +1326,7 @@ def run(args):
             if bridge is not None and now >= next_joint_states:
                 bridge.publish_joint_states(clock.read_graph_sim_time(), robot.get_joint_positions()[arm_indices],
                                             robot.get_joint_velocities()[arm_indices])
-                next_joint_states = now + 1.0 / JOINT_STATES_HZ
+                next_joint_states = next_publish_time(next_joint_states, now, JOINT_STATES_HZ)
             if bridge is not None and respawn_timer.update(canister_in_slot(), not state["closed"],
                                                            clock.read_graph_sim_time()):
                 respawn_canister("ros_refill_done")
@@ -1326,7 +1337,7 @@ def run(args):
                 if (holding, verified) != (state["holding"], state["verified"]):
                     log(f"holding topic={holding} (distance only) grasp_verified={verified} lift_dz={lift_dz()}")
                     state["holding"], state["verified"] = holding, verified
-                next_holding = now + 1.0 / HOLDING_HZ
+                next_holding = next_publish_time(next_holding, now, HOLDING_HZ)
             next_tick += period
             delay = next_tick - time.monotonic()
             if delay > 0:
