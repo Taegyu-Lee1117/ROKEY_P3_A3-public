@@ -77,17 +77,6 @@ def plan_refill(slot, poses):
     ]
 
 
-def lot_id_for(item_id, sequence):
-    """순번으로 만든 로트 ID. **m0609_arm 노드는 쓰지 않는다**(결과 lot_id 를 지어내지 않는다).
-
-    bringup 의 stub_arm 이 아직 이 함수로 lot_id 를 만든다. 스텁을 바꾸는 것은 bringup 레인이라 남겨 둔다.
-    로트·유통기한 데이터는 orchestrator 재고 모듈(선반 값)이 갖는다(계약 2.1절 끝).
-    """
-    if not item_id:
-        raise RefillPlanError('item_id 가 비어 있다')
-    return f'lot-{item_id}-{int(sequence):02d}'
-
-
 def at_pose(joints, reference, tolerance):
     """모든 관절이 tolerance(rad) 이내인가."""
     if joints is None or reference is None or len(joints) != len(reference):
