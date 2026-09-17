@@ -122,6 +122,7 @@ class M0609ArmNode(Node):
         # goal 을 받은 뒤 홈 복귀를 끝내기 전까지 true. 리셋 뒤 다시 복귀할지 정한다.
         self._left_home = False
         self._gripper_closed = False
+        self._holding_seen = False       # 기동 뒤 holding 을 한 번이라도 받았나(쥔 채 시작 경고 한 번)
         self._fence = ResetFence()
         # 노드를 내리는 중. 보충·홈 복귀가 멈추고 관절·그리퍼 명령·이벤트를 더 내지 않는다.
         self._closing = threading.Event()
@@ -172,6 +173,10 @@ class M0609ArmNode(Node):
     def _on_holding(self, msg):
         with self._lock:
             self._holding.update(bool(msg.data))
+            first, self._holding_seen = not self._holding_seen, True
+        if first and msg.data:
+            # 쥔 채 종료(#113) 뒤 재기동일 수 있다. 자동으로 열면 쥔 물체를 떨어뜨리므로 열지 않는다.
+            self.get_logger().warn('쥔 채 시작했다(gripper/holding=true). 다음 보충은 그리퍼를 열고 시작한다.')
 
     def _on_event(self, msg):
         """epoch 는 orchestrator 만 발급한다. 본 것 중 가장 큰 값을 따른다(계약 4절)."""
@@ -535,6 +540,8 @@ class M0609ArmNode(Node):
             detail = self._limit_text(*violation)
             self.get_logger().error(f'Refill {goal.item_id}: 관절 한계 밖이라 보내지 않는다. {detail}')
             return STATUS_FAILED, detail, ''
+        # 시작에 그리퍼를 한 번 연다. 쥔 채 종료·재기동 뒤일 수 있다. 이미 열려 있으면 무해하다.
+        self.set_gripper(False)
         for step in steps:
             self._publish_feedback(goal_handle, step.phase)
             if not self.move_to(step.joints, cancelled):

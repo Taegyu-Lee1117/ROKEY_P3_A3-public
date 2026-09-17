@@ -212,6 +212,7 @@ def _common(node, module, monkeypatch):
     node._homing = False
     node._homing_cancelled = False
     node._gripper_closed = False
+    node._holding_seen = False
     node._joint_names = [f'joint_{i}' for i in range(1, 7)]
     node._home_tolerance = 0.05
     node._command_rate_hz = 50.0
@@ -233,7 +234,7 @@ def m0609_harness(nodes, monkeypatch, start):
              'send_joint_command', 'set_gripper', 'dropped', 'publish_event', 'sim_now', 'wait', 'move_to',
              '_wait_until_reached', 'start_homing', '_home_worker', '_wait_for_joints', '_homing_stopped',
              'stop_homing', '_accept_refill', '_execute_refill', '_publish_feedback', '_run_refill',
-             '_wait_for_hold', '_stopped', '_return_home', '_limit_text', 'close')
+             '_wait_for_hold', '_stopped', '_return_home', '_limit_text', 'close', '_on_holding')
     node = type('M0609Harness', (), {n: getattr(m0609.M0609ArmNode, n) for n in names})()
     _common(node, m0609, monkeypatch)
     node._joints = m0609.Freshness(m0609.STALE_JOINTS_S)
