@@ -41,3 +41,40 @@ def belt_to_world(start_xyz, belt_yaw, along, lateral, up):
 def pouch_prim_name(order_id, index):
     safe = re.sub(r"[^A-Za-z0-9_]", "_", order_id or "unknown")
     return f"Pouch_{safe}_{index:04d}"
+
+
+def parking_positions(count, origin, pitch, height):
+    """Floor spots for idle pouches, in a row along +y from origin (x, y). Out of the robot's and belt's way."""
+    return [(origin[0], origin[1] + i * pitch, height) for i in range(count)]
+
+
+class PouchPool:
+    """Pouches are created once before the simulation starts and then only moved.
+
+    9/17 master02: deleting a pouch prim during simulation invalidated the physics tensor simulationView
+    ("prim ... was deleted while being used by a shape in a tensor view class"), and the next articulation read
+    failed. So spawn = take a parked pouch and teleport it onto the belt; remove = teleport it back to its spot."""
+
+    def __init__(self, count):
+        if count < 1:
+            raise ValueError("pool needs at least one pouch")
+        self.free = list(range(count))
+        self.in_use = {}
+
+    def acquire(self, order_id):
+        """Index of a parked pouch now assigned to order_id, or None when all are out."""
+        if not self.free:
+            return None
+        index = self.free.pop(0)
+        self.in_use[index] = order_id
+        return index
+
+    def release(self, index):
+        if index in self.in_use:
+            del self.in_use[index]
+            self.free.append(index)
+            self.free.sort()
+
+    def release_all(self):
+        for index in list(self.in_use):
+            self.release(index)

@@ -288,6 +288,31 @@ class RailRefillPlanTests(unittest.TestCase):
         self.assertEqual((inlet[0], inlet[1]), steps["insert"][:2])
 
 
+class PouchPoolTests(unittest.TestCase):
+    def test_acquire_release_reuses_lowest_free(self):
+        pool = pouch.PouchPool(2)
+        self.assertEqual(0, pool.acquire("ord-0001"))
+        self.assertEqual(1, pool.acquire("ord-0002"))
+        self.assertIsNone(pool.acquire("ord-0003"))
+        pool.release(0)
+        self.assertEqual(0, pool.acquire("ord-0003"))
+        pool.release_all()
+        self.assertEqual([0, 1], pool.free)
+        with self.assertRaises(ValueError):
+            pouch.PouchPool(0)
+
+    def test_parking_row(self):
+        self.assertEqual([(2.2, -1.3, 0.005), (2.2, -1.15, 0.005)],
+                         [tuple(round(v, 6) for v in spot) for spot in pouch.parking_positions(2, (2.2, -1.3), 0.15,
+                                                                                               0.005)])
+
+    def test_stage_never_deletes_or_creates_prims_while_running(self):
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        self.assertNotIn("RemovePrim", source)
+        self.assertNotIn("SetCustomData", source)
+        self.assertNotIn("GripAttach", source)
+
+
 class ResetTests(unittest.TestCase):
     def test_injection(self):
         self.assertEqual((True, ""), reset.ResetInjection().outcome())

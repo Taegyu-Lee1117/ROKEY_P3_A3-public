@@ -97,6 +97,11 @@ def build_parser():
     parser.add_argument("--spawn-yaw", type=common.pair, default=(-0.3, 0.3), help="rad range relative to the belt")
     parser.add_argument("--spawn-drop", type=common.non_negative_float, default=0.02, help="height above belt, m")
     parser.add_argument("--seed", type=int, default=0, help="spawn randomness; draws use (seed, epoch, index)")
+    parser.add_argument("--pouch-pool", type=int, default=4,
+                        help="pouches created before the simulation starts and reused (no prim create/delete while "
+                             "running)")
+    parser.add_argument("--parking-origin", type=float, nargs=2, default=[2.2, -1.3], metavar=("X", "Y"),
+                        help="floor spot of the first idle pouch; the rest follow along +y")
     parser.add_argument("--order-pool", help="order_pool.yaml; if omitted any ord-NNNN id is known")
     parser.add_argument("--loop", type=int, default=0, help="selfdemo dispenses; 0 = forever")
     parser.add_argument("--pick-delay-s", type=common.non_negative_float, default=3.0,
@@ -288,6 +293,14 @@ def run(args):
         with common.step(log, "create_conveyor_belt"):
             velocity_attr = scene.build_conveyor(stage, BELT_PRIM, args.belt_start, args.belt_length,
                                                  args.belt_width, args.belt_thickness, args.belt_yaw)
+        parking = pouch.parking_positions(args.pouch_pool, args.parking_origin, 0.15, args.pouch_size[2] / 2.0)
+        with common.step(log, "create_pouch_pool"):
+            pool_objects = [DynamicCuboid(prim_path=f"{POUCH_ROOT}/Pouch_{i:02d}", name=f"pouch_{i}",
+                                          position=np.array(spot), scale=np.array(args.pouch_size), size=1.0,
+                                          mass=args.pouch_mass, color=np.array([0.95, 0.95, 0.85]))
+                            for i, spot in enumerate(parking)]
+        pool = pouch.PouchPool(args.pouch_pool)
+        log(f"pouch_pool count={args.pouch_pool} parking={[common.format_values(s, 2) for s in parking]}")
 
         def set_belt(speed):
             velocity_attr.Set(float(speed))
@@ -335,7 +348,7 @@ def run(args):
                                   args.settle_time_s)
         pool_ids = known_order_ids(args)
         injection = resetlib.ResetInjection(args.reset_fail, args.reset_delay_s)
-        state = {"epoch": 0, "spawned": 0, "pouch": None, "pouch_path": None, "at_end_since": None,
+        state = {"epoch": 0, "spawned": 0, "pouch": None, "pouch_path": None, "pouch_index": None, "at_end_since": None,
                  "reset_due": None, "reset_epoch": None, "demo_orders": None, "demo_count": 0}
 
         log(f"start mode={args.mode} isaac={clock.isaac_version_string()} belt_start={args.belt_start} "
@@ -358,11 +371,20 @@ def run(args):
             if ros is not None:
                 ros.publish(bridge.EVENTS, text)
 
+        def park(index):
+            obj = pool_objects[index]
+            obj.set_world_pose(position=np.array(parking[index]), orientation=np.array([1.0, 0.0, 0.0, 0.0]))
+            obj.set_linear_velocity(np.zeros(3))
+            obj.set_angular_velocity(np.zeros(3))
+
         def remove_pouch(reason):
-            if state["pouch_path"]:
-                stage.RemovePrim(state["pouch_path"])
-                log(f"pouch_removed path={state['pouch_path']} reason={reason}")
-            state["pouch"], state["pouch_path"], state["at_end_since"] = None, None, None
+            """Teleport the active pouch back to its parking spot. Never deletes the prim (see PouchPool)."""
+            index = state.get("pouch_index")
+            if index is not None:
+                park(index)
+                pool.release(index)
+                log(f"pouch_parked path={state['pouch_path']} reason={reason}")
+            state["pouch"], state["pouch_path"], state["pouch_index"], state["at_end_since"] = None, None, None, None
 
         def spawn_pouch(order_id):
             index = state["spawned"]
@@ -371,17 +393,20 @@ def run(args):
             up = args.pouch_size[2] / 2.0 + args.spawn_drop
             position = pouch.belt_to_world(args.belt_start, args.belt_yaw, along, lateral, up)
             world_yaw = args.belt_yaw + yaw
-            path = f"{POUCH_ROOT}/{pouch.pouch_prim_name(order_id, index)}"
-            obj = DynamicCuboid(prim_path=path, name=f"pouch_{index}", position=np.array(position),
-                                orientation=np.array([math.cos(world_yaw / 2), 0.0, 0.0, math.sin(world_yaw / 2)]),
-                                scale=np.array(args.pouch_size), size=1.0, mass=args.pouch_mass,
-                                color=np.array([0.95, 0.95, 0.85]))
-            prim = stage.GetPrimAtPath(path)
-            prim.SetCustomDataByKey("p3:order_id", order_id)
-            prim.SetCustomDataByKey("p3:epoch", state["epoch"])
+            slot = pool.acquire(order_id)
+            if slot is None:
+                raise RuntimeError(f"pouch pool of {args.pouch_pool} is exhausted; raise --pouch-pool")
+            obj = pool_objects[slot]
+            path = f"{POUCH_ROOT}/Pouch_{slot:02d}"
+            # Order id lives in this log and in state, not in USD customData: no USD edits on physics prims mid-run.
+            obj.set_world_pose(position=np.array(position),
+                               orientation=np.array([math.cos(world_yaw / 2), 0.0, 0.0, math.sin(world_yaw / 2)]))
+            obj.set_linear_velocity(np.zeros(3))
+            obj.set_angular_velocity(np.zeros(3))
             state["spawned"] += 1
-            state["pouch"], state["pouch_path"] = obj, path
-            log(f"spawn index={index} order_id={order_id} path={path} xyz={common.format_values(position)} "
+            state["pouch"], state["pouch_path"], state["pouch_index"] = obj, path, slot
+            log(f"spawn index={index} pool_slot={slot} order_id={order_id} path={path} "
+                f"xyz={common.format_values(position)} "
                 f"yaw={world_yaw:.4f} along={along:.4f} lateral={lateral:.4f} rel_yaw={yaw:.4f} "
                 f"seed={args.seed} epoch={state['epoch']}")
 
@@ -402,7 +427,7 @@ def run(args):
                 return
             obj = state["pouch"]
             frame, speed = None, 0.0
-            if obj is not None and stage.GetPrimAtPath(state["pouch_path"]).IsValid():
+            if obj is not None:
                 position = tuple(map(float, obj.get_world_pose()[0]))
                 velocity = obj.get_linear_velocity()
                 speed = float(np.linalg.norm(velocity)) if velocity is not None else 0.0
@@ -428,8 +453,9 @@ def run(args):
             log(f"reset begin epoch={epoch} steps={list(resetlib.STEPS)}")
             set_belt(0.0)
             remove_pouch("reset")
-            for child in list(stage.GetPrimAtPath(POUCH_ROOT).GetChildren()) if stage.GetPrimAtPath(POUCH_ROOT) else []:
-                stage.RemovePrim(child.GetPath())
+            for index in range(args.pouch_pool):  # teleport, never delete (PouchPool)
+                park(index)
+            pool.release_all()
             model.reset()
             # open_grippers, m0609_home: no robot in this stage yet. restore_canisters: the props are static.
             state["epoch"] = epoch
@@ -479,21 +505,21 @@ def run(args):
                 lula = LulaKinematicsSolver(robot_description_path=str(Path(args.robot_description).expanduser()),
                                             urdf_path=str(Path(args.urdf).expanduser()))
                 solver = ArticulationKinematicsSolver(arm["articulation"], lula, args.grip_link)
-            pick_path, pick_obj = canisters[tuple(args.pick_cell)]
+            _pick_path, pick_obj = canisters[tuple(args.pick_cell)]
             cell = layout["cells"][tuple(args.pick_cell)]
             home_xyz = (cell[0], cell[1], cell[2] + args.room_canister_size[2] / 2.0)
             dt = world.get_rendering_dt()
             demo = {
                 "lula": lula, "solver": solver, "grip": SingleXFormPrim(prim_path=links[args.grip_link], name="grip"),
                 "base": SingleXFormPrim(prim_path=links["base_link"], name="arm_base"), "canister": pick_obj,
-                "canister_home": home_xyz, "attach": None if args.physics_grasp else
-                refill.GripAttach(stage, links[args.grip_link], pick_path),
+                "canister_home": home_xyz, "attach": None if args.physics_grasp else {"local": None},
                 "seq": None, "plan": None, "cycle_letter": "a", "step": 0, "steps": 0, "start": None,
                 "closed": False, "pause_updates": int(round(args.phase_pause_s / dt)),
                 "settle_updates": max(1, int(round(args.grasp_settle_s / dt))), "cycle_started": None,
             }
-            log(f"refill_demo on pick_cell={args.pick_cell} canister={pick_path} home={common.format_values(home_xyz)} "
-                f"grasp={'physics' if args.physics_grasp else 'attach'} loop={args.refill_loop or 'forever'} "
+            log(f"refill_demo on pick_cell={args.pick_cell} canister={_pick_path} home={common.format_values(home_xyz)} "
+                f"grasp={'physics' if args.physics_grasp else 'attach(follow)'} "
+                f"loop={args.refill_loop or 'forever'} "
                 f"reach_offset={args.reach_offset} tcp_speed={args.tcp_speed} rail_speed={args.rail_speed}")
             return demo
 
@@ -516,20 +542,39 @@ def run(args):
             if closed != demo["closed"]:
                 log(f"refill gripper {'close' if closed else 'open'}")
                 demo["closed"] = closed
-            if demo["attach"] is None:
+            attach = demo["attach"]
+            if attach is None:
                 return
             link_pose, can_pose = demo_poses()
             tcp = refill.tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
-            if closed and not demo["attach"].attached and refill.holding_state(True, tcp, can_pose[0],
-                                                                                 args.hold_distance):
-                demo["attach"].attach(link_pose, can_pose)
-            elif not closed:
-                demo["attach"].release()
+            if closed and attach["local"] is None and refill.holding_state(True, tcp, can_pose[0], args.hold_distance):
+                attach["local"] = refill.relative_pose(link_pose[0], link_pose[1], can_pose[0], can_pose[1])
+                log(f"refill attach follow local_xyz={common.format_values(attach['local'][0])}")
+            elif not closed and attach["local"] is not None:
+                attach["local"] = None
+                log("refill release follow")
+
+        def demo_follow():
+            """Attach without USD edits: teleport the held canister to the grip link pose every update.
+
+            9/17 master02: creating or deleting prims while simulating invalidated the physics tensor view, so this
+            stage does not add a FixedJoint at grasp time (0.5단계 m0609_refill_stage still does and ran fine)."""
+            attach = arm["demo"]["attach"]
+            if attach is None or attach["local"] is None:
+                return
+            link = arm["demo"]["grip"].get_world_pose()
+            link_xyz, link_quat = tuple(map(float, link[0])), tuple(map(float, link[1]))
+            local_xyz, local_quat = attach["local"]
+            position = refill.tcp_world(link_xyz, link_quat, local_xyz)
+            orientation = refill.quat_multiply(link_quat, local_quat)
+            arm["demo"]["canister"].set_world_pose(position=np.array(position), orientation=np.array(orientation))
+            arm["demo"]["canister"].set_linear_velocity(np.zeros(3))
+            arm["demo"]["canister"].set_angular_velocity(np.zeros(3))
 
         def demo_respawn():
             demo = arm["demo"]
             if demo["attach"] is not None:
-                demo["attach"].release()
+                demo["attach"]["local"] = None
             demo["canister"].set_world_pose(position=np.array(demo["canister_home"]),
                                             orientation=np.array([1.0, 0.0, 0.0, 0.0]))
             demo["canister"].set_linear_velocity(np.zeros(3))
@@ -546,6 +591,7 @@ def run(args):
             if not arm["demo"]:
                 return
             demo = arm["demo"]
+            demo_follow()
             robot = arm["articulation"]
             if demo["seq"] is None:
                 demo["plan"] = refill_plan(demo["cycle_letter"])
