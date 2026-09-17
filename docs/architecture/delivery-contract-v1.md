@@ -363,7 +363,7 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 
 #### orchestrator
 
-`REQUEST_ACCEPTED`(v1.1), `AMR_DOCKED_LOAD`, `LOAD_DONE`, `DEPARTED`, `ARRIVING`, `ARRIVED`, `AUTH_OK`, `AUTH_FAIL`, `CABINET_LOCKED`, `ORDER_DONE`, `RETURNED`, `DOCKED`, `DISPENSER_PAUSED`, `DISPENSER_RESUMED`, `REFILL_REQUESTED`, `RESET_DONE`(v1.1), `RESET_BEGIN`(이름 추가, 발행 배선 전)
+`REQUEST_ACCEPTED`(v1.1), `AMR_DOCKED_LOAD`, `LOAD_DONE`, `DEPARTED`, `ARRIVING`, `ARRIVED`, `AUTH_OK`, `AUTH_FAIL`, `CABINET_LOCKED`, `ORDER_DONE`, `RETURNED`, `DOCKED`, `DISPENSER_PAUSED`, `DISPENSER_RESUMED`, `REFILL_REQUESTED`, `RESET_DONE`(v1.1), `RESET_BEGIN`
 
 #### isaac
 
@@ -383,7 +383,8 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 
 - `ORDER_DONE` = 주문이 종료 상태 4개 중 하나에 들어감. 어느 상태인지는 같은 stamp 의 `/orders/status` 가 말한다.
 - `RETURNED` = 마지막 주문 종료 후 복귀 주행 시작. `DOCKED` = 대기 도크 허용오차 안 정지. trip_time 은 `DOCKED` 에서 끝난다.
-- `detail` 은 사람이 읽는 메모다. 판정·지표 계산에 쓰지 않는다. `PICK_ATTEMPT` 의 시도 번호는 `detail` 이 아니라 **이벤트 개수**로 센다.
+- `RESET_BEGIN` = 리셋 barrier 시작. 끊긴 주문의 `ORDER_DONE`(이전 epoch) 뒤, cancel 전에 새 epoch 로 낸다. `RESET_DONE` = `/sim/reset` 이 `ok` 한 뒤 barrier 끝. 순서는 [6절](#6-리셋-barrier).
+- `detail` 은 사람이 읽는 메모다. 판정·지표 계산에 쓰지 않는다. `PICK_ATTEMPT` 의 시도 번호는 `detail` 이 아니라 **이벤트 개수**로 센다. `RESET_DONE` 의 `detail` 이 `drain_timeout` 이면 cancel 대기 상한을 넘긴 barrier 다(기록용).
 
 1인 배송 `SUCCESS` 한 바퀴의 이벤트 순서. `v0.2.0` 판정은 스텁으로 이 순서가 그대로 찍히는 것이다.
 
@@ -463,9 +464,9 @@ zone id 규칙은 `rokey_p3_navigation/zones.py` 의 정규식이다: `pharm`, `
 - 모든 `header.stamp` 와 `Event.header.stamp` 는 sim time. 지표는 이 stamp 의 차이다.
 - **stale·heartbeat·watchdog 는 수신 노드의 steady clock(wall)** 으로 잰다. 시뮬이 멈추면 sim time 도 멈춰서 sim time 으로는 단절을 못 본다. 값: 상태 토픽(H) 1.0 s, `/clock` 2.0 s, `cmd_vel`·`joint_command` 0.5 s.
 - 액션 타임아웃은 sim time. 서비스 응답 시한은 wall.
-- `epoch` 는 orchestrator 가 유일하게 발급한다. 시작 1, 리셋마다 +1. 모든 `Event` 에 들어간다. 액션 결과·`TagRead`·`BeltState` 가 이전 epoch 의 요청에 대한 것이면 버린다.
+- `epoch` 는 orchestrator 가 유일하게 발급한다. 시작 1, 리셋 barrier 마다 +1. 진행 중 barrier 에 합류한 리셋 요청은 올리지 않는다. 모든 `Event` 에 들어간다. 액션 결과·`TagRead`·`BeltState` 가 이전 epoch 의 요청에 대한 것이면 버린다. 같은 epoch 안에서도 goal token 이 지금 기다리는 것과 다르면 버린다([7절](#7-id타임아웃재시도)).
 - sim time 이 되감기는 일은 리셋뿐이고, 되감기 전에 반드시 epoch 를 올린다([6절](#6-리셋-barrier)).
-  epoch 는 리셋 barrier 시작(6절 0)에 올리고 `/sim/reset` 호출 전에 확정한다. `/sim/reset` 과 `RESET_DONE` 은 그 epoch 를 싣는다.
+  epoch 는 리셋 barrier 0단계에서 끊긴 주문을 이전 epoch 로 닫은 **뒤** 올리고, `/sim/reset` 호출 전에 확정한다. `RESET_BEGIN`·`/sim/reset`·`RESET_DONE` 은 그 epoch 를 싣는다.
 - 서버가 재시작되면 활성 goal 을 abort 하고 상태 토픽은 unknown 에서 시작한다(첫 발행 전까지 아무것도 내지 않는다). 오래된 `ARM_HOME` 으로 출발하지 않는다.
 
 ## 5. 인터락
@@ -478,7 +479,15 @@ guard 는 **실행하는 쪽이 거부**하고 orchestrator 도 보내기 전에
 | --- | --- |
 | 허용 조건 | `arm/at_home` 이 true 이고 1.0 s 이내 수신. 적재 위치에서는 `LOAD_DONE` 뒤 |
 | 확인 | fleet 거부 + orchestrator 사전 확인 |
-| 깨지면 | REJECT. orchestrator 는 5 s 뒤 1회 재시도. 그래도 거부면 남은 주문 `HOLD_RETURN` 로 닫고 이유를 `reason` 에 |
+| 깨지면 | REJECT. orchestrator 는 5 s 뒤 1회 재시도. 그래도 거부면 실은 주문은 `HOLD_RETURN`, 안 실은 주문은 `ABORT` 로 닫고 이유(`goto_rejected`)를 `reason` 에 |
+
+#### 복귀: 도크로 가는 `GoToZone` 수락
+
+| 항목 | 값 |
+| --- | --- |
+| 허용 조건 | 출발과 같다 |
+| 확인 | fleet 거부 + orchestrator 사전 확인 |
+| 깨지면 | REJECT. orchestrator 는 5 s 뒤 1회 재시도. 그래도 거부면 `DOCKED` 없이 트립을 끝내고 `Deliver` 결과는 `success=false`. `arrived=false`·타임아웃도 `DOCKED` 없이 `success=false` 이고 재시도하지 않는다(7절) |
 
 #### 팔 동작: `PickPouch`·`ScanTag` 수락
 
@@ -518,13 +527,30 @@ guard 는 **실행하는 쪽이 거부**하고 orchestrator 도 보내기 전에
 
 리셋은 처리량에 안 들어간다. 순서를 어기면 이전 run 의 이벤트가 새 run 에 섞인다.
 
-0. orchestrator: epoch 를 올리고 `RESET_BEGIN`(새 epoch)을 낸다. UR5·M0609 제어 노드는 `RESET_BEGIN` 부터 `RESET_DONE` 까지 기존 실행·홈 복귀의 명령 발행을 멈추고 초기 자세 복원을 isaac 에 양보한다(fleet·base_driver 는 navigation 확인 필요).
-1. orchestrator: 새 `Deliver` goal 거부 상태로. 활성 `GoToZone`·`PickPouch`·`ScanTag`·`Refill` 을 cancel 하고 완료를 기다린다(최대 10 s wall). 안 끝나도 진행하되 run 기록에 남긴다.
-2. orchestrator → `/sim/reset(새 epoch)`. isaac: 벨트·상판·보관함의 봉투 prim 삭제, 벨트 정지, 그리퍼 열기, AMR 을 `dock_k` 자세로, UR5 홈 자세, 인식표 배치 복원, M0609 홈 자세·그리퍼 열기·쥐고 있던 캐니스터와 리셋 전 보충으로 슬롯에 꽂힌 캐니스터 prim 삭제 후 선반 복원(씬 초기 배치는 그대로), `ok`.
+리셋 요청은 `/orchestrator/reset`(`Reset`)이다. 응답은 곧바로 `ok`(`message` 는 `epoch=N`)이고 **barrier 완료를 뜻하지 않는다.** 완료는 `RESET_DONE` 으로 본다.
+
+0. orchestrator:
+   - 새 `Deliver` goal 을 거부하기 시작하고, 새 `Refill` goal 을 내지 않는다.
+   - 끊긴 트립의 아직 안 닫힌 주문을 `ABORT`(reason `reset_interrupted`)로 닫고 `ORDER_DONE` 을 낸다. 둘 다 **이전 epoch·이전 `request_id`·같은 sim stamp** 다. 이미 종료 상태인 주문은 덮지 않는다. `Deliver` 결과는 abort 로 한 번 돌려준다.
+   - 그다음 epoch 를 올리고 `RESET_BEGIN`(새 epoch)을 낸다.
+   - UR5·M0609 제어 노드는 `RESET_BEGIN` 부터 같은 epoch 의 `RESET_DONE` 까지 기존 실행·홈 복귀의 관절·그리퍼 명령을 멈추고 새 goal 을 거부해, 초기 자세 복원을 isaac 에 양보한다. fleet·base_driver 는 navigation 확인이 필요하다.
+1. orchestrator: 활성 `GoToZone`·`PickPouch`·`ScanTag`·`Refill` 을 모두 cancel 하고 종결(결과·거부)을 기다린다(drain).
+   - 수락 응답이 아직 안 온 goal 도 기다린다. 서버를 기다리며 아직 보내지 않은 goal 은 대기에서 빼면 끝이다.
+   - 최대 10 s wall. 넘어도 진행하고, `RESET_DONE` 의 `detail` 을 `drain_timeout` 으로 남긴다.
+   - `Dispense` 는 cancel 이 없어 대상이 아니다. 늦은 응답은 token 으로 버린다.
+2. orchestrator → `/sim/reset(새 epoch)`, 응답 최대 30 s wall. 서버가 안 보이는 시간도 이 안에 들고, 서버 탐색이 `server_wait_s`(10 s)를 넘으면 그때 실패다. isaac: 벨트·상판·보관함의 봉투 prim 삭제, 벨트 정지, 그리퍼 열기, AMR 을 `dock_k` 자세로, UR5 홈 자세, 인식표 배치 복원, M0609 홈 자세·그리퍼 열기·쥐고 있던 캐니스터와 리셋 전 보충으로 슬롯에 꽂힌 캐니스터 prim 삭제 후 선반 복원(씬 초기 배치는 그대로), `ok`.
    M0609 의 물리 리셋 범위는 simulation 이 확인한다(미확인). m0609/arm 노드는 `RESET_DONE` 뒤 스스로 홈으로 가지만(#51) 이미 홈이면 명령을 내지 않으므로 isaac 리셋과 겹치지 않는다.
-3. orchestrator: 재고 데이터를 설정 파일 초기값으로, 요청 큐 비움, 주문 풀 사용 표시 초기화, `RESET_DONE`(새 epoch) 발행. epoch 는 0 에서 이미 확정됐다.
-4. fleet: `RESET_DONE` 을 보고 `initialpose` 를 `dock_k` 로, Nav2 costmap 초기화. arm: 캐시 폐기, `at_home` 재계산. pouch_detector: 캐시 없음.
-5. `RESET_DONE` 뒤 3 s wall 지나야 새 요청을 받는다.
+3. orchestrator: `/sim/reset` 이 `ok` 한 **뒤에만** 재고·선반을 설정 파일 값으로 되돌리고, 요청·주문 사용 표시를 비우고, `RESET_DONE`(새 epoch)을 낸다.
+4. fleet: `RESET_DONE` 을 보고 `initialpose` 를 `dock_k` 로, Nav2 costmap 초기화. arm·m0609/arm: 이전 goal 종료를 최대 2 s wall 기다린 뒤 명령 차단을 풀고 캐시 폐기, `at_home` 재계산. pouch_detector: 캐시 없음.
+5. `RESET_DONE` 뒤 3 s wall 지나야 새 요청을 받는다. order_generator 는 새 epoch 의 `RESET_DONE` 을 본 뒤 `reset_settle_s`(3.5 s wall) 동안 요청을 보내지 않는다.
+
+실패와 합류:
+
+- `/sim/reset` 응답이 `ok` 가 아니거나(false·예외) 30 s wall 안에 오지 않으면 barrier 는 **실패로 멈춘다.**
+  - `Deliver` 를 계속 거부하고 `RESET_DONE` 을 내지 않는다.
+  - 재고는 되돌리지 않는다. 자동 재시도도 없고 ERROR 로그를 남긴다.
+  - 새 `/orchestrator/reset` 요청은 새 epoch 로 0 부터 다시 시작한다. 실패한 barrier 의 늦은 응답은 버린다.
+- 1-2(drain·`/sim/reset` 응답 대기)가 진행 중일 때 온 리셋 요청은 진행 중 barrier 에 **합류**한다. epoch 와 상한은 그대로이고 응답은 `ok` 다.
 
 N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19](../planning/schedule.md))는 이 barrier 밖, `RESET_DONE` 뒤에 돈다. 재시작 뒤에도 epoch 는 이어서 센다.
 
@@ -537,11 +563,13 @@ N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19]
 | 환자·스테이션 QR | `pt-<환자 ID>`, `st-<스테이션 zone id>`. `TagRead.kind` 는 이 접두로 정한다 |
 | 주문 풀 | `rokey_p3_orchestrator/config/order_pool.yaml` (orchestration). QR 이미지는 이 파일로 생성해 `rokey_p3_description/models/qr/<id>.png` (simulation 이 생성 스크립트 소유) |
 | 액션 타임아웃(sim) | `GoToZone` 120 s(load·dock), 180 s(병동). `PickPouch` 60 s. `ScanTag` 30 s. `Refill` 90 s |
-| 서비스 시한(wall) | `Dispense` 2 s. `Reset` 30 s |
+| 서비스 시한(wall) | `Dispense` 2 s. `Reset`(`/sim/reset`) 30 s. 서버가 안 보이는 시간도 이 안에 들고, 서버 탐색이 `server_wait_s` 를 넘으면 그때 실패다. 넘으면 리셋 실패([6절](#6-리셋-barrier)) |
+| 서버 탐색(wall) | 액션 서버·서비스가 아직 안 보이면 거부가 아니라 기다린다. 최대 10 s(`server_wait_s`), 넘으면 거부로 본다 |
+| cancel 종결 대기(wall) | cancel 한 goal 은 종결(결과·거부)을 최대 10 s(`cancel_wait_s`) 기다린다. 트립에서는 그동안 대체 goal·`Dispense` 를 보내지 않는다. 리셋에서는 drain(6절 1)이다. 보충은 종결 뒤에 재시도한다 |
 | 벨트 | `Dispense` 뒤 20 s sim 안에 `at_end` 가 안 오면 배출 실패. 주문 `ABORT`, 벨트는 리셋 대상 |
-| 재시도 | `PickPouch` 1회(같은 goal 다시). `Dispense` `accepted=false` 면 2 s 뒤 재호출, 호출은 총 3회(코드 `TripConfig.dispense_max_calls`). 3회째도 거부면 그 주문 `ABORT`. `GoToZone` 재시도 없음(Nav2 recovery 에 맡긴다). `ScanTag` 1회 |
-| 트립 제한 시간 | protocol 파일이 정한다. pilot 초안 600 s sim. 넘으면 남은 주문 `TIMEOUT` |
-| 중복 결과 | 같은 goal 의 결과가 두 번 오면 첫 것만. 이전 epoch 의 결과는 버린다 |
+| 재시도 | `PickPouch` 1회(같은 goal 다시). `Dispense` `accepted=false` 면 2 s 뒤 재호출, 호출은 총 3회(코드 `TripConfig.dispense_max_calls`). 3회째도 거부면 그 주문 `ABORT`. `GoToZone` 거부는 5 s 뒤 1회(출발·복귀, [5절](#5-인터락)). `arrived=false`·타임아웃은 재시도 없음(Nav2 recovery 에 맡긴다). `ScanTag` 1회. `Refill` 실패는 `refill_retry_delay_s`(5 s sim) 뒤 최대 `refill_max_attempts`(3)번 |
+| 트립 제한 시간 | protocol 파일이 정한다. pilot 초안 600 s sim. 넘으면 남은 주문 `TIMEOUT`, 진행 중 goal 은 cancel 하고 종결 뒤(최대 10 s wall) 복귀 goal |
+| 중복·늦은 결과 | goal·서비스 호출마다 token(epoch, owner, seq)을 붙인다. 지금 기다리는 token 이 아닌 수락·결과·피드백은 같은 epoch 안이어도 버린다. 이전 epoch 의 결과는 버리되 리셋 drain 의 종결 확인에는 쓴다. 액션 결과는 wrapper status 를 payload 보다 먼저 본다(CANCELED 는 canceled, SUCCEEDED 가 아니면 성공으로 읽지 않는다) |
 
 실패 조건이 어느 종료 상태로 가는지의 v1 기본값은 [ADR 0001](../adr/0001-orchestrator-trip-fsm.md)에 있고, 전체 표는 9/22 예외 문서가 확정한다.
 
