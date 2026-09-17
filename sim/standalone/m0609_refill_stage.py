@@ -64,8 +64,14 @@ DEFAULT_SHELF_XYZ = (0.35, 0.25, 0.05)
 DEFAULT_SHELF_SIZE = (0.16, 0.16, 0.10)
 DEFAULT_CANISTER_SIZE = (0.04, 0.04, 0.08)
 DEFAULT_CANISTER_XYZ = (0.35, 0.25, 0.14)  # bottom resting on the shelf top
-DEFAULT_SLOT_XYZ = (0.35, -0.25, 0.05)
+DEFAULT_SLOT_XYZ = (0.35, -0.25, 0.15)  # slot A, on top of the dispenser body
+DEFAULT_SLOT_B_XYZ = (0.35, -0.37, 0.15)  # slot B, next to A along y
 DEFAULT_SLOT_SIZE = (0.10, 0.10, 0.10)  # outer box; the top face is open
+DEFAULT_DISPENSER_HEIGHT = 0.10  # body under both slots; scenario 2: two slots A/B per drug
+DEFAULT_SHELF_COUNT = 2  # dispenser.yaml shelf holds 2 per drug
+DEFAULT_SHELF_PITCH = 0.06  # canisters side by side along +x behind the front one
+COLORS = {"shelf": (0.55, 0.40, 0.25), "canister_front": (0.90, 0.15, 0.15), "canister_spare": (0.95, 0.60, 0.20),
+          "dispenser": (0.45, 0.45, 0.50), "slot_a": (0.20, 0.35, 0.85), "slot_b": (0.20, 0.70, 0.35)}
 
 # Remote viewing, as the class example 7_pick_place_color.py does it (LIVESTREAM=1): headless app, UI shown,
 # explicit window size, then this extension. NVIDIA's 5.1.0 standalone_examples/api/isaacsim.simulation_app/
@@ -142,7 +148,16 @@ def build_parser():
     parser.add_argument("--canister-size", type=positive_xyz, default=DEFAULT_CANISTER_SIZE)
     parser.add_argument("--canister-mass", type=clock.positive_float, default=0.05, help="kg")
     parser.add_argument("--slot-xyz", type=xyz, default=DEFAULT_SLOT_XYZ, help="slot outer box center, m")
+    parser.add_argument("--slot-b-xyz", type=xyz, default=DEFAULT_SLOT_B_XYZ, help="slot B outer box center, m")
     parser.add_argument("--slot-size", type=positive_xyz, default=DEFAULT_SLOT_SIZE, help="slot outer box, open top")
+    parser.add_argument("--dispenser-height", type=clock.non_negative_float, default=DEFAULT_DISPENSER_HEIGHT,
+                        help="dispenser body under slots A and B, m; 0 = no body")
+    parser.add_argument("--shelf-count", type=int, default=DEFAULT_SHELF_COUNT,
+                        help="canisters on the shelf; the front one (--canister-xyz) is picked and respawned")
+    parser.add_argument("--shelf-pitch", type=clock.positive_float, default=DEFAULT_SHELF_PITCH,
+                        help="spacing of spare canisters along +x behind the front one, m")
+    parser.add_argument("--loop-slots", choices=("a", "b", "ab"), default=None,
+                        help="selfdemo slot per cycle; ab alternates A, B, A, ... (default: --slot-letter)")
     parser.add_argument("--slot-wall", type=clock.positive_float, default=0.01, help="slot wall and floor, m")
     parser.add_argument("--slot-letter", choices=("a", "b"), default="a", help="names teach lines slot_<a|b>_*")
     parser.add_argument("--hold-distance", type=clock.positive_float, default=0.05,
@@ -220,12 +235,43 @@ def slot_cavity(slot_xyz, slot_size, wall):
     return center, inner
 
 
+def slot_center(args, letter):
+    return args.slot_xyz if letter == "a" else args.slot_b_xyz
+
+
+def slot_for_cycle(pattern, cycle):
+    """Slot letter for a 1-based cycle: 'a', 'b', or 'ab' alternating starting with A."""
+    if pattern == "ab":
+        return "a" if cycle % 2 == 1 else "b"
+    return pattern
+
+
+def shelf_canister_positions(args):
+    """Front canister first (the one picked), spares behind it along +x."""
+    x, y, z = args.canister_xyz
+    return [(x + i * args.shelf_pitch, y, z) for i in range(max(1, args.shelf_count))]
+
+
+def dispenser_body(args):
+    """(center, size) of the body under both slots, or None. Top face meets the lower slot bottom."""
+    if args.dispenser_height <= 0.0:
+        return None
+    centers = (args.slot_xyz, args.slot_b_xyz)
+    half = (args.slot_size[0] / 2.0, args.slot_size[1] / 2.0)
+    low_x = min(c[0] for c in centers) - half[0] - 0.02
+    high_x = max(c[0] for c in centers) + half[0] + 0.02
+    low_y = min(c[1] for c in centers) - half[1] - 0.02
+    high_y = max(c[1] for c in centers) + half[1] + 0.02
+    top = min(c[2] for c in centers) - args.slot_size[2] / 2.0
+    center = ((low_x + high_x) / 2.0, (low_y + high_y) / 2.0, top - args.dispenser_height / 2.0)
+    return center, (high_x - low_x, high_y - low_y, args.dispenser_height)
+
+
 def validate_layout(args, fit_margin=0.005, rest_tolerance=0.01):
     """Return a list of problems; empty means the boxes are consistent. Reach is not checked here."""
     problems = []
     shelf = aabb(args.shelf_xyz, args.shelf_size)
-    canister = aabb(args.canister_xyz, args.canister_size)
-    slot = aabb(args.slot_xyz, args.slot_size)
+    slots = {letter: aabb(slot_center(args, letter), args.slot_size) for letter in ("a", "b")}
     _cavity_center, inner = slot_cavity(args.slot_xyz, args.slot_size, args.slot_wall)
     if inner[0] <= 0.0 or inner[1] <= 0.0 or inner[2] <= 0.0:
         problems.append(f"slot wall {args.slot_wall} leaves no cavity in slot size {args.slot_size}")
@@ -233,18 +279,40 @@ def validate_layout(args, fit_margin=0.005, rest_tolerance=0.01):
         if inner[axis] < args.canister_size[axis] + 2.0 * fit_margin:
             problems.append(f"slot cavity {label} {inner[axis]:.3f} m does not fit canister "
                             f"{args.canister_size[axis]:.3f} m with {fit_margin} m margin each side")
+    if args.shelf_count < 1:
+        problems.append("--shelf-count must be at least 1")
+    if args.shelf_count > 1 and args.shelf_pitch < args.canister_size[0] + fit_margin:
+        problems.append(f"--shelf-pitch {args.shelf_pitch} m is narrower than a canister plus margin")
     shelf_top = shelf[1][2]
-    canister_bottom = canister[0][2]
-    if abs(canister_bottom - shelf_top) > rest_tolerance:
-        problems.append(f"canister bottom z {canister_bottom:.3f} is not on shelf top z {shelf_top:.3f} "
-                        f"(tolerance {rest_tolerance} m)")
-    for axis, label in ((0, "x"), (1, "y")):
-        if not shelf[0][axis] <= args.canister_xyz[axis] <= shelf[1][axis]:
-            problems.append(f"canister center {label} is outside the shelf footprint")
-    if aabbs_overlap(shelf, slot):
-        problems.append("shelf and slot boxes overlap")
-    if aabbs_overlap(canister, slot):
-        problems.append("canister starts inside the slot box")
+    canisters = [aabb(position, args.canister_size) for position in shelf_canister_positions(args)]
+    for number, (position, box) in enumerate(zip(shelf_canister_positions(args), canisters, strict=True), 1):
+        name = "canister" if number == 1 else f"shelf canister {number}"
+        if abs(box[0][2] - shelf_top) > rest_tolerance:
+            problems.append(f"{name} bottom z {box[0][2]:.3f} is not on shelf top z {shelf_top:.3f} "
+                            f"(tolerance {rest_tolerance} m)")
+        for axis, label in ((0, "x"), (1, "y")):
+            if not shelf[0][axis] <= position[axis] <= shelf[1][axis]:
+                problems.append(f"{name} center {label} is outside the shelf footprint")
+        for letter, slot in slots.items():
+            if aabbs_overlap(box, slot):
+                problems.append(f"{name} starts inside slot {letter.upper()}")
+    for letter, slot in slots.items():
+        if aabbs_overlap(shelf, slot):
+            problems.append(f"shelf and slot {letter.upper()} boxes overlap")
+    if aabbs_overlap(slots["a"], slots["b"]):
+        problems.append("slot A and slot B boxes overlap")
+    body = dispenser_body(args)
+    if body is not None:
+        body_box = aabb(*body)
+        if aabbs_overlap(body_box, shelf):
+            problems.append("dispenser body and shelf overlap")
+        if body_box[0][2] < -rest_tolerance:
+            problems.append(f"dispenser body bottom z {body_box[0][2]:.3f} is below the ground; raise the slots")
+        for letter in ("a", "b"):
+            bottom = slot_center(args, letter)[2] - args.slot_size[2] / 2.0
+            if abs(bottom - body_box[1][2]) > rest_tolerance:
+                problems.append(f"slot {letter.upper()} bottom z {bottom:.3f} is not on the dispenser top "
+                                f"z {body_box[1][2]:.3f}")
     return problems
 
 
@@ -303,20 +371,24 @@ def tcp_world(link_xyz, link_quat, tcp_offset):
     return tuple(p + r for p, r in zip(link_xyz, quat_rotate(link_quat, tcp_offset), strict=True))
 
 
-def plan_selfdemo(args):
-    """TCP targets for one pick-and-insert. Each step is (phase, tcp_xyz, gripper 'open'|'close', wait)."""
+def plan_selfdemo(args, letter=None):
+    """TCP targets for one pick-and-insert into slot `letter` (default --slot-letter).
+
+    Each step is (phase, tcp_xyz, gripper 'open'|'close', wait). Clearance covers both slots so A and B plans
+    share the same carry height."""
+    target = slot_center(args, letter or args.slot_letter)
     cx, cy, cz = args.canister_xyz
     height = args.canister_size[2]
     shelf_top = args.shelf_xyz[2] + args.shelf_size[2] / 2.0
-    slot_top = args.slot_xyz[2] + args.slot_size[2] / 2.0
-    slot_floor = args.slot_xyz[2] - args.slot_size[2] / 2.0 + args.slot_wall
+    slot_top = max(args.slot_xyz[2], args.slot_b_xyz[2]) + args.slot_size[2] / 2.0
+    slot_floor = target[2] - args.slot_size[2] / 2.0 + args.slot_wall
     canister_top = cz + height / 2.0
     below_tcp = height - args.grip_depth  # canister bottom is this far below the TCP while carried
     safe_z = max(canister_top + args.clearance, max(shelf_top, slot_top) + args.clearance + below_tcp)
     grasp = (cx, cy, canister_top - args.grip_depth)
     above_canister = (cx, cy, safe_z)
-    above_slot = (args.slot_xyz[0], args.slot_xyz[1], safe_z)
-    insert = (args.slot_xyz[0], args.slot_xyz[1], slot_floor + 0.005 + below_tcp)
+    above_slot = (target[0], target[1], safe_z)
+    insert = (target[0], target[1], slot_floor + 0.005 + below_tcp)
     return [
         ("to_shelf", above_canister, "open", False),
         ("descend", grasp, "open", False),
@@ -510,27 +582,39 @@ def override_arm_drives(stage, args):
 
 
 def build_boxes(args):
+    """Shelf, spare and front canisters, dispenser body and slots A/B. Returns the front (picked) canister."""
     import numpy as np
     from isaacsim.core.api.objects import DynamicCuboid, FixedCuboid
 
     FixedCuboid(prim_path=f"{STAGE_ROOT}/Shelf", name="shelf", position=np.array(args.shelf_xyz),
-                scale=np.array(args.shelf_size), size=1.0, color=np.array([0.6, 0.5, 0.4]))
-    x, y, z = args.slot_xyz
+                scale=np.array(args.shelf_size), size=1.0, color=np.array(COLORS["shelf"]))
+    body = dispenser_body(args)
+    if body is not None:
+        FixedCuboid(prim_path=f"{STAGE_ROOT}/Dispenser/Body", name="dispenser_body", position=np.array(body[0]),
+                    scale=np.array(body[1]), size=1.0, color=np.array(COLORS["dispenser"]))
     sx, sy, sz = args.slot_size
     wall = args.slot_wall
-    parts = {
-        "Floor": ((x, y, z - sz / 2.0 + wall / 2.0), (sx, sy, wall)),
-        "WallXMinus": ((x - sx / 2.0 + wall / 2.0, y, z), (wall, sy, sz)),
-        "WallXPlus": ((x + sx / 2.0 - wall / 2.0, y, z), (wall, sy, sz)),
-        "WallYMinus": ((x, y - sy / 2.0 + wall / 2.0, z), (sx, wall, sz)),
-        "WallYPlus": ((x, y + sy / 2.0 - wall / 2.0, z), (sx, wall, sz)),
-    }
-    for name, (center, size) in parts.items():
-        FixedCuboid(prim_path=f"{STAGE_ROOT}/Slot/{name}", name=f"slot_{name.lower()}", position=np.array(center),
-                    scale=np.array(size), size=1.0, color=np.array([0.3, 0.4, 0.6]))
-    return DynamicCuboid(prim_path=f"{STAGE_ROOT}/Canister", name="canister", position=np.array(args.canister_xyz),
+    for letter in ("a", "b"):
+        x, y, z = slot_center(args, letter)
+        parts = {
+            "Floor": ((x, y, z - sz / 2.0 + wall / 2.0), (sx, sy, wall)),
+            "WallXMinus": ((x - sx / 2.0 + wall / 2.0, y, z), (wall, sy, sz)),
+            "WallXPlus": ((x + sx / 2.0 - wall / 2.0, y, z), (wall, sy, sz)),
+            "WallYMinus": ((x, y - sy / 2.0 + wall / 2.0, z), (sx, wall, sz)),
+            "WallYPlus": ((x, y + sy / 2.0 - wall / 2.0, z), (sx, wall, sz)),
+        }
+        for name, (center, size) in parts.items():
+            FixedCuboid(prim_path=f"{STAGE_ROOT}/Dispenser/Slot{letter.upper()}/{name}",
+                        name=f"slot_{letter}_{name.lower()}", position=np.array(center), scale=np.array(size),
+                        size=1.0, color=np.array(COLORS[f"slot_{letter}"]))
+    positions = shelf_canister_positions(args)
+    for number, position in enumerate(positions[1:], 2):
+        DynamicCuboid(prim_path=f"{STAGE_ROOT}/ShelfCanister{number}", name=f"shelf_canister_{number}",
+                      position=np.array(position), scale=np.array(args.canister_size), size=1.0,
+                      mass=args.canister_mass, color=np.array(COLORS["canister_spare"]))
+    return DynamicCuboid(prim_path=f"{STAGE_ROOT}/Canister", name="canister", position=np.array(positions[0]),
                          scale=np.array(args.canister_size), size=1.0, mass=args.canister_mass,
-                         color=np.array([0.9, 0.2, 0.2]))
+                         color=np.array(COLORS["canister_front"]))
 
 
 def log_dofs(robot):
@@ -767,8 +851,9 @@ def run(args):
             f"gripper_open={args.gripper_open} gripper_close={args.gripper_close} hold_distance={args.hold_distance}")
         log(f"livestream enabled={args.livestream} extension={args.livestream_extension if args.livestream else '-'} "
             f"size={args.stream_width}x{args.stream_height}")
-        log(f"layout shelf={args.shelf_xyz}/{args.shelf_size} canister={args.canister_xyz}/{args.canister_size} "
-            f"mass={args.canister_mass} slot={args.slot_xyz}/{args.slot_size} wall={args.slot_wall}")
+        log(f"layout shelf={args.shelf_xyz}/{args.shelf_size} canisters={shelf_canister_positions(args)}/"
+            f"{args.canister_size} mass={args.canister_mass} slot_a={args.slot_xyz} slot_b={args.slot_b_xyz} "
+            f"slot_size={args.slot_size} wall={args.slot_wall} dispenser_body={dispenser_body(args)}")
         log(f"teach home_joint_positions={format_joints(home)}")
 
         state = {"closed": False}
@@ -808,9 +893,17 @@ def run(args):
             log(f"respawn count={respawns['count']} reason={reason} from={format_joints(can_pose[0])} "
                 f"to={format_joints(args.canister_xyz)} sim_time={clock.read_graph_sim_time():.3f}")
 
-        def canister_in_slot():
+        def canister_slot():
+            """'a', 'b' or None: which slot cavity holds the picked canister's center."""
             _link_pose, can_pose = poses()
-            return point_in_aabb(can_pose[0], aabb(*slot_cavity(args.slot_xyz, args.slot_size, args.slot_wall)))
+            for letter in ("a", "b"):
+                cavity = aabb(*slot_cavity(slot_center(args, letter), args.slot_size, args.slot_wall))
+                if point_in_aabb(can_pose[0], cavity):
+                    return letter
+            return None
+
+        def canister_in_slot():
+            return canister_slot() is not None
 
         def holding_now():
             link_pose, can_pose = poses()
@@ -830,11 +923,13 @@ def run(args):
             lula.set_robot_base_pose(robot_position=base_xyz, robot_orientation=base_quat)
             solver = ArticulationKinematicsSolver(robot, lula, args.grip_link)
             dt = world.get_rendering_dt()
-            plan = plan_selfdemo(args)
+            loop_slots = args.loop_slots or args.slot_letter
+            plan = plan_selfdemo(args, slot_for_cycle(loop_slots, 1))
             demo = {"plan": plan, "seq": DemoSequencer(len(plan), args.loop, round(args.phase_pause_s / dt)),
                     "step": 0, "steps": 0, "start": None, "wait_updates": int(round(1.0 / dt)), "homing": None,
-                    "cycle_started": None}
-            log(f"selfdemo loop={args.loop if args.loop else 'forever'} tcp_speed={args.tcp_speed} "
+                    "cycle_started": None, "letter": slot_for_cycle(loop_slots, 1), "taught": set()}
+            log(f"selfdemo loop={args.loop if args.loop else 'forever'} loop_slots={loop_slots} "
+                f"tcp_speed={args.tcp_speed} "
                 f"joint_speed={args.joint_speed} phase_pause_s={args.phase_pause_s}")
             for phase, tcp, gripper, _wait in demo["plan"]:
                 log(f"selfdemo plan phase={phase} tcp={format_joints(tcp)} gripper={gripper}")
@@ -846,7 +941,8 @@ def run(args):
         def selfdemo_result(event):
             seq = demo["seq"]
             _link_pose, can_pose = poses()
-            log(f"cycle={seq.cycle} canister_in_slot={canister_in_slot()} canister_xyz={format_joints(can_pose[0])} "
+            log(f"cycle={seq.cycle} slot={demo['letter']} canister_in_slot={canister_slot() == demo['letter']} "
+                f"canister_xyz={format_joints(can_pose[0])} "
                 f"grasp={'attach' if args.attach else 'physics'} "
                 f"sim_s={clock.read_graph_sim_time() - demo['cycle_started']:.3f} next={event}")
             if event == "cycle_end":
@@ -873,6 +969,8 @@ def run(args):
                 respawn_canister(f"selfdemo_cycle_{seq.cycle}")
                 seq.home_done()
                 demo["cycle_started"] = clock.read_graph_sim_time()
+                demo["letter"] = slot_for_cycle(loop_slots, seq.cycle)
+                demo["plan"] = plan_selfdemo(args, demo["letter"])
                 return
             if seq.mode == "pause":
                 event = seq.tick_pause()
@@ -887,7 +985,7 @@ def run(args):
                                                                                       args.tcp_speed)
                 demo["step"] = 0
                 seq.mode = "run"
-                log(f"selfdemo cycle={seq.cycle} phase={phase} steps={demo['steps']}")
+                log(f"selfdemo cycle={seq.cycle} slot={demo['letter']} phase={phase} steps={demo['steps']}")
                 set_gripper(gripper == "close")
             if demo["step"] > demo["steps"]:
                 joints = robot.get_joint_positions()[arm_indices]
@@ -895,8 +993,9 @@ def run(args):
                 tcp_now = tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
                 log(f"selfdemo reached cycle={seq.cycle} phase={phase} tcp_error_m={math.dist(tcp_now, goal):.4f} "
                     f"holding={holding_now()} joints={format_joints(joints)}")
-                key = teach_key(phase, args.slot_letter)
-                if key and seq.cycle == 1:
+                key = teach_key(phase, demo["letter"])
+                if key and key not in demo["taught"]:
+                    demo["taught"].add(key)
                     log(f"teach {key}_joints={format_joints(joints)}")
                 event = seq.phase_done()
                 if event:

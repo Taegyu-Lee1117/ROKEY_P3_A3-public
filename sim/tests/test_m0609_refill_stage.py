@@ -213,6 +213,49 @@ class LayoutTests(unittest.TestCase):
         self.assertAlmostEqual(0.08, inner[0])
 
 
+class DispenserLayoutTests(unittest.TestCase):
+    def test_defaults_have_two_slots_body_and_two_shelf_canisters(self):
+        args = args_for()
+        self.assertEqual((0.35, -0.37, 0.15), args.slot_b_xyz)
+        self.assertEqual(2, args.shelf_count)
+        center, size = STAGE.dispenser_body(args)
+        self.assertAlmostEqual(0.10, center[2] + size[2] / 2)  # body top meets slot bottoms
+        self.assertAlmostEqual(0.0, center[2] - size[2] / 2)  # body stands on the ground
+        self.assertEqual([(0.35, 0.25, 0.14), (0.41, 0.25, 0.14)],
+                         [tuple(round(v, 6) for v in p) for p in STAGE.shelf_canister_positions(args)])
+
+    def test_no_body_when_height_zero(self):
+        self.assertIsNone(STAGE.dispenser_body(args_for("--dispenser-height", "0")))
+
+    def test_slot_alternation(self):
+        self.assertEqual(["a", "b", "a", "b"], [STAGE.slot_for_cycle("ab", c) for c in (1, 2, 3, 4)])
+        self.assertEqual(["b", "b"], [STAGE.slot_for_cycle("b", c) for c in (1, 2)])
+
+    def test_overlapping_slots_are_reported(self):
+        problems = STAGE.validate_layout(args_for("--slot-b-xyz", "0.35 -0.28 0.15"))
+        self.assertTrue(any("slot A and slot B" in problem for problem in problems))
+
+    def test_spare_canister_off_shelf_is_reported(self):
+        problems = STAGE.validate_layout(args_for("--shelf-count", "3", "--shelf-pitch", "0.08"))
+        self.assertTrue(any("shelf canister 3" in problem for problem in problems))
+
+    def test_tight_pitch_is_reported(self):
+        problems = STAGE.validate_layout(args_for("--shelf-pitch", "0.03"))
+        self.assertTrue(any("--shelf-pitch" in problem for problem in problems))
+
+    def test_slot_not_on_body_is_reported(self):
+        problems = STAGE.validate_layout(args_for("--slot-b-xyz", "0.35 -0.37 0.30"))
+        self.assertTrue(any("slot B bottom" in problem for problem in problems))
+
+    def test_plan_targets_the_requested_slot(self):
+        args = args_for()
+        plan_a = {step[0]: step[1] for step in STAGE.plan_selfdemo(args, "a")}
+        plan_b = {step[0]: step[1] for step in STAGE.plan_selfdemo(args, "b")}
+        self.assertEqual((0.35, -0.25), plan_a["insert"][:2])
+        self.assertEqual((0.35, -0.37), plan_b["insert"][:2])
+        self.assertEqual(plan_a["lift"], plan_b["lift"])  # same carry height for A and B
+
+
 class HoldingTests(unittest.TestCase):
     def test_closed_and_near_is_holding(self):
         self.assertTrue(STAGE.holding_state(True, (0.0, 0.0, 0.1), (0.0, 0.0, 0.08), 0.05))
