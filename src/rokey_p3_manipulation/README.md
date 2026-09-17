@@ -51,10 +51,14 @@ M0609 보충 팔. `ros2 run rokey_p3_manipulation m0609_arm`. 계약 2.1절 M060
 - v0 는 **관절 waypoint 티칭**이다. 선반·슬롯은 시나리오 2절대로 고정 좌표라 비전이 없고, M0609 DH 는 아직 확인하지 못해 IK 를 두지 않았다.
   파라미터 `shelf_approach_joints`, `shelf_grasp_joints`, `slot_a_approach_joints`, `slot_a_insert_joints`, `slot_b_approach_joints`, `slot_b_insert_joints`, `home_joint_positions` (각 6개, 기본 0 = 아직 안 쟀다).
 - 나머지 파라미터(기본값): `robot_id`(`m0609`), `joint_names`(`joint_1` 에서 `joint_6`), `home_tolerance_rad`(`0.05`), `waypoint_tolerance_rad`(`0.05`),
-  `waypoint_timeout_s`(`10.0`), `joint_limits_low/high`(±2π × 6), `command_rate_hz`(`20.0`), `max_joint_speed`(`0.5`), `refill_timeout_s`(`90.0`, 계약 7절),
+  `waypoint_timeout_s`(`10.0`), `joint_limits_low/high`(M0609 자산 한계: `joint_3` ±2.618 rad(±150°), 나머지 ±2π(±360°). sim README·마클2 master02 자산), `command_rate_hz`(`20.0`), `max_joint_speed`(`0.5`), `refill_timeout_s`(`90.0`, 계약 7절),
   `grasp_settle_s`(`0.5`), `release_settle_s`(`0.3`), `hold_timeout_s`(`2.0`), `open_loop`(`false`).
 - 결과 `lot_id` 는 지어내지 않는다. goal 에 lot 이 있으면 그대로 되돌리고, 없으면(지금 `Refill` goal 에는 없다) 빈 값이다. `REFILL_DONE` detail 도 lot 없이 `<item_id> slot <a|b>` 다.
   로트·유통기한 데이터는 orchestrator 재고 모듈 것이다(계약 2.1절 끝, 재고는 `dispenser.yaml` 선반 값). 그래서 orchestrator 의 "다르다" 경고가 정상 경로에서 나오지 않는다.
+- 관절 한계: 보충을 시작하기 전에 이 슬롯이 갈 자세 넷(`shelf_approach`, `shelf_grasp`, `slot_<a|b>_approach`, `slot_<a|b>_insert`)과 `home_joint_positions` 를 한계와 비교한다.
+  하나라도 밖이면 한 관절도 움직이지 않고 `success=false` 다. 로그 한 줄에 파라미터·관절·값·한계를 적는다(예: `slot_a_insert_joints joint_3=2.8000 가 한계 [-2.6180, 2.6180] 밖이다`).
+  홈 복귀 목표가 한계 밖이어도 보내지 않는다. 경계값은 안이다. teach 값의 `joint_6` 이 실행마다 2π 갈리는 것(3.7457, -2.5352, -3.7749)은 모두 ±2π 안이라 통과한다.
+  다른 자산이면 `joint_limits_low/high` 로 덮는다.
 - 실패: 잡은 뒤 `hold_timeout_s` 안에 `holding` 이 true 가 안 되면, 이송 중(들기·슬롯 접근·삽입 자세에서 열기 전) `holding` 이 false 가 되면(낙하), waypoint 에 `waypoint_timeout_s` 안에 못 가면, 90 s 를 넘기면 `success=false`. 취소는 `canceled`.
 - 홈 복귀: **성공·실패는 홈에 돌아온 뒤 결과를 낸다.** 결과 직후 `at_home` 이 true 라 orchestrator 의 다음 goal 은 홈에서 시작한다.
   돌아오는 동안은 goal 이 활성이라 `at_home` 이 false 다. 복귀가 시한 안에 안 끝나도 보충 결과는 바꾸지 않고(장착은 끝났다) 결과 뒤 다시 복귀한다.

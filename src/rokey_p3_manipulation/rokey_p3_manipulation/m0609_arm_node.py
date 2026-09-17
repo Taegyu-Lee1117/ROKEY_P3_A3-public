@@ -26,7 +26,6 @@ v0 는 관절 공간 waypoint 티칭이다. 선반 1자리, 슬롯 a·b 의 접�
 `open_loop` 이면 joint_states·holding 없이 시퀀스를 낸다(브릿지가 M0609 를 아직 안 낼 때).
 """
 
-import math
 import threading
 import time
 
@@ -54,7 +53,6 @@ from rokey_p3_manipulation.arm_node import (
 
 #: Doosan M0609 의 ROS 관절 이름 관례. USD 자산 이름은 마스터에서 확인해 파라미터로 덮는다.
 DEFAULT_JOINT_NAMES = ('joint_1', 'joint_2', 'joint_3', 'joint_4', 'joint_5', 'joint_6')
-TAU = 2.0 * math.pi
 
 STATUS_OK = 'ok'
 STATUS_FAILED = 'failed'
@@ -76,8 +74,9 @@ class M0609ArmNode(Node):
         self.declare_parameter('home_tolerance_rad', 0.05)
         self.declare_parameter('waypoint_tolerance_rad', 0.05)
         self.declare_parameter('waypoint_timeout_s', 10.0)
-        self.declare_parameter('joint_limits_low', [-TAU] * seq.DOF)
-        self.declare_parameter('joint_limits_high', [TAU] * seq.DOF)
+        # 기본값은 M0609 자산 한계(joint_3 ±150°, 나머지 ±360°). 다른 자산이면 파라미터로 덮는다.
+        self.declare_parameter('joint_limits_low', [low for low, _ in seq.M0609_JOINT_LIMITS])
+        self.declare_parameter('joint_limits_high', [high for _, high in seq.M0609_JOINT_LIMITS])
         self.declare_parameter('command_rate_hz', 20.0)
         self.declare_parameter('max_joint_speed', 0.5)
         self.declare_parameter('refill_timeout_s', 90.0)      # 계약 7절
@@ -339,8 +338,16 @@ class M0609ArmNode(Node):
             time.sleep(0.005)
         return False
 
+    def _limit_text(self, name, index, value, low, high):
+        joint = self._joint_names[index] if index < len(self._joint_names) else f'#{index}'
+        return f'{name} {joint}={value:.4f} 가 한계 [{low:.4f}, {high:.4f}] 밖이다'
+
     def move_to(self, target, cancelled=None):
-        """관절 공간 직선 경로를 궤적 점마다 낸다. 닫힌 루프면 도착까지 기다린다."""
+        """관절 공간 직선 경로를 궤적 점마다 낸다. 닫힌 루프면 도착까지 기다린다. 목표가 한계 밖이면 보내지 않는다."""
+        violation = seq.limit_violation(target, self._limits)
+        if violation is not None:
+            self.get_logger().error(f'관절 한계 밖 목표라 보내지 않는다. {self._limit_text("target", *violation)}')
+            return False
         current = self.joint_positions()
         if current is None:
             return False
@@ -517,6 +524,12 @@ class M0609ArmNode(Node):
 
         letter = seq.slot_letter(goal.slot)
         steps = seq.plan_refill(goal.slot, self._poses)
+        violation = seq.plan_limit_violation(goal.slot, self._poses, self._home, self._limits)
+        if violation is not None:
+            # 한계 밖 waypoint 는 자르지 않고 보내기 전에 거부한다. 한 관절도 움직이지 않는다.
+            detail = self._limit_text(*violation)
+            self.get_logger().error(f'Refill {goal.item_id}: 관절 한계 밖이라 보내지 않는다. {detail}')
+            return STATUS_FAILED, detail, ''
         for step in steps:
             self._publish_feedback(goal_handle, step.phase)
             if not self.move_to(step.joints, cancelled):
