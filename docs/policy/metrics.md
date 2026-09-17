@@ -37,6 +37,45 @@ AprilTag/YOLO의 출력을 독립 정답으로 다시 쓰지 않는다.
 시뮬레이터의 객체 ID/위치 ground truth 또는 독립 검토로 정답을 만든다.
 인지용 정답 신호가 운영 제어로 새어 들어가 성능을 부풀리지 않게 경로를 분리한다.
 
+### 조제실 구간 (pharmacy-lap-pilot-v1)
+
+[pharmacy-lap-pilot-v1](../../experiments/protocols/pharmacy-lap-pilot-v1.json) 은 **proposed** 다.
+정의·분모·성공 정의·outcome 규칙의 원문은 그 파일이다. 이 표는 각 지표가 어느 이벤트에서 오는지만 보인다.
+실측은 없다. 이 절에 숫자와 합격선을 쓰지 않는다. pilot 이라 threshold 도 없다.
+
+| 지표 | 시작 이벤트 | 종료 이벤트 | 분모 | 수집 상태 |
+| --- | --- | --- | --- | --- |
+| `lap_s` | `REQUEST_ACCEPTED` (orchestrator) | `DOCKED` (orchestrator) | 시작한 트립 하나 | 원본 있음, 계산기 없음 |
+| `load_s` | `REQUEST_ACCEPTED` (orchestrator) | `LOAD_DONE` (orchestrator) | 시작한 트립 하나 | 원본 있음, 계산기 없음 |
+| `dispense_to_end_s` | `DISPENSED` (isaac) | 같은 `order_id` 의 `POUCH_AT_END` (isaac) | `DISPENSED` 가 나온 주문 하나 | 스텁만 발행, 계산기 없음 |
+| `return_s` | `RETURNED` (orchestrator) | `DOCKED` (orchestrator) | `RETURNED` 가 나온 트립 하나 | 원본 있음, 계산기 없음 |
+| `refill_s` | `REFILL_REQUESTED` (orchestrator 재고 모듈) | `REFILL_DONE` (m0609/arm) | 그 epoch 의 보충 요청 하나 | 지금은 늘 누락, 아래 |
+| `pick_attempts` | `PICK_ATTEMPT` 의 개수 (arm) | 없음 | 시작한 트립 하나 | 원본 있음, 계산기 없음 |
+| `lap_success` | `REQUEST_ACCEPTED` | `DOCKED`, 주문마다 `ORDER_DONE` 과 `HOLD_RETURN`(reason `pharmacy_only`) | 시작한 트립 | 원본 있음, 계산기 없음 |
+
+위 초안 표와의 관계:
+
+- `lap_success` 는 `cycle_success` 의 조제실 구간 판이고, `lap_s` 는 `cycle_time_s` 의 조제실 구간 판이다. 목적지 인도가 없으므로 성공 정의가 다르다.
+- `pick_attempts` 는 `grasp_success` 의 분모 쪽만 센다.
+- inspection, docking, waiting/deadlock 은 이 protocol 에 없다.
+
+수집 상태의 근거. 2026-09-17 에 origin/main `5995899` 코드를 읽고 적었다. 실행은 하지 않았다.
+
+- `event_logger` 는 epoch 마다 run 디렉토리 하나를 연다. 그 안에 다섯 파일을 쓴다.
+  - `events.jsonl`: 이름·stamp·epoch·request_id·order_id
+  - `order_status.jsonl`
+  - `cabinet.jsonl`
+  - `orders.jsonl`: 주문별 판정과 reason
+  - `meta.json`
+- 위 지표를 이 파일들에서 계산하는 집계기는 아직 없다.
+- arm 과 isaac 이 내는 이벤트에는 `request_id` 가 없다. 그래서 트립은 epoch 로 묶는다.
+- `DISPENSED` 와 `POUCH_AT_END` 를 내는 코드는 `stub_sim` 뿐이다. isaac 쪽 발행 코드는 저장소에 없다.
+- `pharmacy_only` 파라미터는 작성 시점에 main 에 병합되지 않았다. `HOLD_RETURN`(reason `pharmacy_only`)은 병합 뒤에만 나온다.
+- `refill_s` 는 지금 늘 누락이다. 이유는 셋이다.
+  - `REFILL_REQUESTED` 는 남은 봉투가 `refill_threshold` 이하일 때 나온다.
+  - 그런데 리셋마다 재고가 [설정 파일](../../src/rokey_p3_orchestrator/config/dispenser.yaml) 값으로 돌아가고, 한 시행은 주문 1건이라 그 조건이 오지 않는다.
+  - `/m0609/refill` goal 을 보내는 노드도 없다.
+
 ## 오염을 막는 계산
 실패·중단·timeout을 지우거나 성공 retry로 덮지 않는다. 분모는 시작한 모든 배치·시도다.
 - 값이 없으면 null과 누락 수·이유를 쓴다. 누락을 0으로 바꾸지 않는다.
