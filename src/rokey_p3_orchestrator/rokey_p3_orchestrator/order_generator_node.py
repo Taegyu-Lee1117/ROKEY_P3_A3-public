@@ -1,7 +1,8 @@
 """합성 요청 발행기. 주문 풀을 읽어 Deliver goal 을 낸다. 계약 1절·2.5절.
 
 토픽이 아니라 액션 클라이언트다. 긴급 요청은 큐 맨 앞에 넣는 것으로 선점을 구현하고
-진행 중인 트립은 건드리지 않는다. 순서 규칙은 order_pool.py 에 있고 여기는 ROS 배선만 한다.
+진행 중인 트립은 건드리지 않는다. 순서 규칙은 order_pool.py, 언제 보낼지(리셋 뒤 대기)는
+request_pacer.py 에 있고 여기는 ROS 배선만 한다.
 """
 
 import os
@@ -16,6 +17,7 @@ from rclpy.node import Node
 from rokey_p3_interfaces.action import Deliver
 from rokey_p3_interfaces.msg import Event, Order
 from rokey_p3_orchestrator import order_pool, run_log
+from rokey_p3_orchestrator.request_pacer import RequestPacer
 from rokey_p3_orchestrator.ros_qos import latched_qos
 
 DELIVER_ACTION = '/deliver'
@@ -37,6 +39,8 @@ class OrderGeneratorNode(Node):
         self.declare_parameter('max_requests', 0)
         self.declare_parameter('start_delay_s', 3.0)
         self.declare_parameter('gap_s', 1.0)
+        # RESET_DONE 을 본 뒤 보내지 않는 시간(wall). 계약 6절 5 의 3 s 에 여유를 더했다.
+        self.declare_parameter('reset_settle_s', 3.5)
 
         path = self.get_parameter('order_pool_file').value or default_pool_path()
         with open(path, encoding='utf-8') as handle:
@@ -47,49 +51,53 @@ class OrderGeneratorNode(Node):
         # 시작 유예와 요청 사이 간격은 실행 환경의 시계다. sim time 이 멈춰도 흘러야 한다.
         self._ready_at = time.monotonic() + float(self.get_parameter('start_delay_s').value)
         # epoch 는 orchestrator 만 발급한다(계약 4절). 발행기는 /events 로 따라 읽기만 한다.
-        self._epoch = 1
-        self._seq = 0
+        self._pacer = RequestPacer(order_pool.build_requests(self._orders),
+                                   settle_s=float(self.get_parameter('reset_settle_s').value))
         self._sent = 0
         self._active = False
         self._drained = False
         self.last_result = None      # 마지막 Deliver 결과. L2 테스트가 읽는다
-        self._queue = order_pool.RequestQueue(order_pool.build_requests(self._orders))
 
         self._client = ActionClient(self, Deliver, DELIVER_ACTION)
         self._events = self.create_subscription(Event, EVENTS_TOPIC, self._on_event, latched_qos(500))
         self._timer = self.create_timer(max(0.1, float(self.get_parameter('gap_s').value)), self._tick)
         self.get_logger().info(
-            f'order_generator up. 주문 {len(self._orders)}건, 요청 {len(self._queue)}건, 풀 {path}')
+            f'order_generator up. 주문 {len(self._orders)}건, 요청 {len(self._pacer.queue)}건, 풀 {path}')
 
     def _on_event(self, msg):
-        """리셋으로 epoch 가 오르면 seq 를 1부터 다시 세고 큐를 다시 채운다(계약 6절 3)."""
-        if msg.epoch <= self._epoch:
-            return
-        self.get_logger().info(f'epoch {self._epoch} -> {msg.epoch}. 요청 큐를 다시 채운다.')
-        self._epoch = msg.epoch
-        self._seq = 0
-        self._sent = 0
-        self._drained = False
-        self._queue = order_pool.RequestQueue(order_pool.build_requests(self._orders))
+        """리셋으로 epoch 가 오르면 seq 를 1부터 다시 세고 큐를 다시 채운다(계약 6절 3).
+
+        RESET_DONE 을 본 뒤 reset_settle_s 동안은 보내지 않는다. orchestrator 가 barrier 동안 거부하고
+        거부된 요청은 버려지기 때문이다(계약 2.5절·6절 5).
+        """
+        previous = self._pacer.epoch
+        if self._pacer.observe(msg.name, msg.epoch, time.monotonic()):
+            self.get_logger().info(f'epoch {previous} -> {msg.epoch}. 요청 큐를 다시 채운다.')
+            self._sent = 0
+            self._drained = False
 
     def _tick(self):
         """다음 요청 하나를 보낸다. v1 은 진행 중 트립이 하나뿐이다."""
-        if self._active or time.monotonic() < self._ready_at:
+        now = time.monotonic()
+        if self._active or now < self._ready_at:
             return
         if self._max_requests and self._sent >= self._max_requests:
             self._announce_drained(f'max_requests={self._max_requests} 만큼 보냈다. 더 안 보낸다.')
             return
-        if not self._queue:
+        if not self._pacer.queue:
             self._announce_drained('요청 큐가 비었다.')
+            return
+        holding = self._pacer.holding(now)
+        if holding:
+            self.get_logger().info(f'요청을 보내지 않는다: {holding}', throttle_duration_sec=1.0)
             return
         if not self._client.server_is_ready():
             self.get_logger().warning(f'{DELIVER_ACTION} 서버를 기다린다.', throttle_duration_sec=5.0)
             return
 
-        pending = self._queue.pop()
-        self._seq += 1
+        request_id, pending = self._pacer.take(now)
         self._active = True
-        goal = self._build_goal(pending)
+        goal = self._build_goal(request_id, pending)
         self.get_logger().info(
             f'{goal.request.request_id} 보냄. mode={pending.mode} '
             f'destination={pending.destination_id} orders={list(pending.order_ids)}')
@@ -100,11 +108,11 @@ class OrderGeneratorNode(Node):
             self._drained = True
             self.get_logger().info(message)
 
-    def _build_goal(self, pending):
+    def _build_goal(self, request_id, pending):
         goal = Deliver.Goal()
         request = goal.request
         request.header.stamp = self.get_clock().now().to_msg()
-        request.request_id = order_pool.request_id(self._epoch, self._seq)
+        request.request_id = request_id
         request.mode = pending.mode_value
         request.destination_id = pending.destination_id
         request.orders = [self._order_msg(order_id) for order_id in pending.order_ids]
