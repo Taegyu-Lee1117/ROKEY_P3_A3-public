@@ -49,7 +49,7 @@ AprilTag/YOLO의 출력을 독립 정답으로 다시 쓰지 않는다.
 | `load_s` | `REQUEST_ACCEPTED` (orchestrator) | `LOAD_DONE` (orchestrator) | 시작한 트립 하나 | 원본 있음, 계산기 없음 |
 | `dispense_to_end_s` | `DISPENSED` (isaac) | 같은 `order_id` 의 `POUCH_AT_END` (isaac) | `DISPENSED` 가 나온 주문 하나 | 스텁만 발행, 계산기 없음 |
 | `return_s` | `RETURNED` (orchestrator) | `DOCKED` (orchestrator) | `RETURNED` 가 나온 트립 하나 | 원본 있음, 계산기 없음 |
-| `refill_s` | `REFILL_REQUESTED` (orchestrator 재고 모듈) | `REFILL_DONE` (m0609/arm) | 그 epoch 의 보충 요청 하나 | 지금은 늘 누락, 아래 |
+| `refill_s` | `REFILL_REQUESTED` (orchestrator 재고 모듈) | `REFILL_DONE` (m0609/arm) | 그 epoch 의 보충 요청 하나 | 기본 설정에서는 누락, 아래 |
 | `pick_attempts` | `PICK_ATTEMPT` 의 개수 (arm) | 없음 | 시작한 트립 하나 | 원본 있음, 계산기 없음 |
 | `lap_success` | `REQUEST_ACCEPTED` | `DOCKED`, 주문마다 `ORDER_DONE` 과 `HOLD_RETURN`(reason `pharmacy_only`) | 시작한 트립 | 원본 있음, 계산기 없음 |
 
@@ -71,10 +71,11 @@ AprilTag/YOLO의 출력을 독립 정답으로 다시 쓰지 않는다.
 - arm 과 isaac 이 내는 이벤트에는 `request_id` 가 없다. 그래서 트립은 epoch 로 묶는다.
 - `DISPENSED` 와 `POUCH_AT_END` 를 내는 코드는 `stub_sim` 뿐이다. isaac 쪽 발행 코드는 저장소에 없다.
 - `pharmacy_only` 파라미터는 작성 시점에 main 에 병합되지 않았다. `HOLD_RETURN`(reason `pharmacy_only`)은 병합 뒤에만 나온다.
-- `refill_s` 는 지금 늘 누락이다. 이유는 셋이다.
+- `refill_s` 는 기본 설정에서는 누락이다. 이유는 셋이다.
   - `REFILL_REQUESTED` 는 남은 봉투가 `refill_threshold` 이하일 때 나온다.
   - 그런데 리셋마다 재고가 [설정 파일](../../src/rokey_p3_orchestrator/config/dispenser.yaml) 값으로 돌아가고, 한 시행은 주문 1건이라 그 조건이 오지 않는다.
-  - `/m0609/refill` goal 을 보내는 노드도 없다.
+  - `/m0609/refill` goal 을 보내는 노드도 main 에 없다.
+- 보충을 관측하려면 run 의 dispenser 설정으로 `REFILL_REQUESTED` 를 유도한다. 예: 활성 슬롯 count 1, 다른 슬롯 0. 그 설정은 config fingerprint 로 남는다(protocol purpose 7).
 
 ## 오염을 막는 계산
 실패·중단·timeout을 지우거나 성공 retry로 덮지 않는다. 분모는 시작한 모든 배치·시도다.
