@@ -947,10 +947,24 @@ python -m app.main --mock --mock-fault stale:m0609_at_home,refill_fail
 | `stale:<신호키>` | 그 신호만 갱신하지 않는다 | `STATUS_STALE` |
 | `refill_fail` | `REFILL_DONE`·`DISPENSER_RESUMED` 를 버린다 | `REFILL_FAILED` |
 | `order_timeout` | 주문 종료 상태를 `TIMEOUT`(13)으로 바꾼다 | `TIMEOUT` |
+| `late_join` | 첫 25 sim s 의 이벤트를 **작성자별로 묶어 한꺼번에** 쏟는다 | (없음 — §0.3 검증용) |
 
 `<신호키>` 는 `arm_at_home`, `base_stopped`, `gripper_holding`, `belt`, `m0609_at_home`.
 
 빨리 보려면 임계를 함께 줄인다: `--reset-timeout 3`, `--refill-timeout 5`.
+
+### late_join 은 알람이 아니라 **순서**를 시험한다
+
+`/events` 는 `transient_local` 이라 **늦게 붙으면 지난 이벤트가 작성자별로 뭉쳐서 온다**(§0.3).
+평소 mock 은 한 줄로 재생하므로 **도착 순서 = 시각 순서**이고, 그 조건이 아예 생기지 않는다.
+그래서 `seq` 와 `event_key` 를 다루는 코드는 **mock 으로 아무리 재도 검증되지 않는다** —
+실제로 그 경로에서 버그가 둘 났다(화면의 중복 판정, 서버의 페이지 커서).
+
+`late_join` 을 켜면 전달 순서에 **`seq` 역행**이 생긴다. 그 상태에서도
+페이징이 빠짐·중복 0 이고 한 epoch 안의 stamp 가 단조인지를 본다.
+
+**측정할 때는 "조건 재현: 예/아니오" 를 결과와 같이 남겨라.** 조건이 안 만들어진 표본에서의
+통과는 아무것도 증명하지 않는다.
 
 ### 안전장치
 

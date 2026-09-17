@@ -20,7 +20,10 @@ from typing import Any
 CLOCK_FREEZE_AT_SIM_S = 10.0
 
 STALE_PREFIX = "stale:"
-SIMPLE_FAULTS = ("stuck_reset", "clock_stop", "refill_fail", "order_timeout")
+SIMPLE_FAULTS = ("stuck_reset", "clock_stop", "refill_fail", "order_timeout", "late_join")
+
+# late_join 이 처음에 한꺼번에 쏟아 낼 구간(sim 초). 이 안의 이벤트를 작성자별로 묶어 낸다.
+LATE_JOIN_BACKLOG_SIM_S = 25.0
 
 # stale:<key> 에 쓸 수 있는 신호 키 (status_view 와 같다)
 STALE_KEYS = ("arm_at_home", "base_stopped", "gripper_holding", "belt", "m0609_at_home")
@@ -44,6 +47,7 @@ class Faults:
         self.clock_stop = "clock_stop" in self.names
         self.refill_fail = "refill_fail" in self.names
         self.order_timeout = "order_timeout" in self.names
+        self.late_join = "late_join" in self.names
         self.stale_keys = {n[len(STALE_PREFIX):] for n in self.names
                            if n.startswith(STALE_PREFIX)}
 
@@ -114,3 +118,29 @@ def apply_to_frame(frame: dict[str, Any], faults: Faults) -> dict[str, Any] | No
 def clock_frozen_at(faults: Faults, sim_s: float) -> bool:
     """clock_stop 이 켜졌고 얼릴 시각을 지났는가."""
     return faults.clock_stop and sim_s >= CLOCK_FREEZE_AT_SIM_S
+
+
+def split_late_join(frames: list[dict[str, Any]]) -> tuple[list[dict[str, Any]],
+                                                           list[dict[str, Any]]]:
+    """`late_join` 의 (먼저 쏟아 낼 것, 그 뒤 평소대로 재생할 것).
+
+    `/events` 는 `transient_local` 이라 **늦게 붙으면 지난 이벤트가 작성자별로 뭉쳐서
+    한꺼번에 온다.** mock 은 한 줄로 재생하니 도착 순서 = 시각 순서라 그 상황이 안 생기고,
+    그래서 "seq 가 낮은데 event_key 가 늦은 이벤트" 를 다루는 코드가 검증되지 않는다.
+    오늘 그 경로에서 버그가 둘 났다(화면의 중복 판정, 서버의 페이지 커서).
+
+    쏟아 내는 묶음 안에서는 **작성자(robot_id)별로 모아** 내보낸다. 실물에서 뭉쳐 오는
+    모양이 그렇다. 시각이 아니라 도착 순서만 바꾸는 것이고, 프레임 내용은 안 건드린다.
+    """
+    backlog = [f for f in frames if f["t"] <= LATE_JOIN_BACKLOG_SIM_S]
+    rest = [f for f in frames if f["t"] > LATE_JOIN_BACKLOG_SIM_S]
+
+    # 이벤트가 아닌 것(신호·조제기·벨트·로그)은 최신값만 의미가 있으므로 순서 그대로 먼저.
+    others = [f for f in backlog if f["kind"] != "event"]
+    events = [f for f in backlog if f["kind"] == "event"]
+
+    by_author: dict[str, list[dict[str, Any]]] = {}
+    for frame in events:
+        by_author.setdefault(frame["data"].get("robot_id") or "", []).append(frame)
+    grouped = [f for author in sorted(by_author) for f in by_author[author]]
+    return others + grouped, rest

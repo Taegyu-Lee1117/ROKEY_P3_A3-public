@@ -131,3 +131,106 @@ def test_the_socket_keeps_talking_even_when_nothing_changes(live_server):
     assert len(got) >= 3, f"4 초 동안 {len(got)}건밖에 안 왔다 — 유휴 push 가 없다"
     gaps = [b - a for a, b in zip(got, got[1:], strict=False)]
     assert max(gaps) < 2.0, f"가장 긴 침묵이 {max(gaps):.1f} s — 1 s 주기가 안 지켜졌다"
+
+
+# ── late_join: 실물의 뭉쳐 오는 순서를 mock 에서 만든다 ──────────────────
+
+@pytest.fixture(scope="module")
+def late_join_server():
+    """`--mock-fault late_join` 으로 띄운 진짜 서버."""
+    port = free_port()
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "app.main", "--mock", "--speed", "30", "--loop",
+         "--mock-fault", "late_join", "--port", str(port)],
+        cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    base = f"http://127.0.0.1:{port}"
+    deadline = time.time() + BOOT_TIMEOUT_S
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            pytest.fail(f"서버가 떠보지도 못하고 죽었다:\n{proc.stdout.read()}")
+        try:
+            urllib.request.urlopen(base + "/api/snapshot", timeout=2).read()
+            break
+        except Exception:
+            time.sleep(0.2)
+    else:
+        proc.kill()
+        pytest.fail("서버가 시간 안에 안 떴다")
+    # backlog 를 쏟고 한 바퀴(85.8 sim s)를 넘겨 돌 틈. 표본이 작으면 검사가 헐거워진다.
+    time.sleep(4.5)
+    try:
+        yield base
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+def all_events(base: str, limit: int = 500):
+    """커서를 끝까지 돌려 받은 (전달된 seq 목록, 페이지별 stamp 목록)."""
+    seqs, stamps, cursor = [], [], 0
+    for _ in range(400):
+        body = get_json(base, f"/api/events?epoch=all&since={cursor}&limit={limit}")
+        seqs += [e["seq"] for e in body["events"]]
+        stamps.append([e["stamp"] for e in body["events"]])
+        assert body["next_since"] >= cursor, "커서가 되돌아갔다"
+        cursor = body["next_since"]
+        if not body["has_more"]:
+            break
+    return seqs, stamps
+
+
+def test_the_fault_is_advertised_so_nobody_mistakes_it_for_real(late_join_server):
+    assert get_json(late_join_server, "/api/snapshot")["mock_faults"] == ["late_join"]
+
+
+def test_late_join_actually_reproduces_the_condition(late_join_server):
+    """조건 재현: 예. 이게 아니오면 아래 통과는 아무것도 증명하지 않는다.
+
+    원래 버그는 **seq 가 낮은데 event_key 가 늦은 이벤트**에서 났다. 평소 mock 은
+    한 줄 재생이라 도착 순서 = 시각 순서고, 그 조건이 아예 안 생긴다.
+    """
+    seqs, _stamps = all_events(late_join_server)
+    regressions = sum(1 for a, b in zip(seqs, seqs[1:], strict=False) if b < a)
+    assert len(seqs) > 20, f"표본이 너무 작다: {len(seqs)}"
+    assert regressions >= 1, (
+        f"전달 순서에 seq 역행이 {regressions}곳이다 — 이 fault 가 조건을 못 만들고 있다")
+
+
+def test_paging_loses_nothing_even_when_events_arrive_grouped(late_join_server):
+    seen_all = set(all_events(late_join_server, limit=500)[0])
+    for limit in (2, 3, 7, 11, 23):
+        seqs, _stamps = all_events(late_join_server, limit=limit)
+        assert len(seqs) == len(set(seqs)), f"limit={limit}: 중복 {len(seqs) - len(set(seqs))}건"
+        assert seen_all <= set(seqs), f"limit={limit}: 빠진 이벤트가 있다"
+
+
+def test_each_page_is_still_in_timeline_order(late_join_server):
+    """뭉쳐 와도 화면은 stamp 순으로 그릴 수 있어야 한다.
+
+    **한 epoch 안에서만 따진다.** `event_key` 는 epoch 을 먼저 보므로 세대가 섞이면
+    stamp 는 단조가 아니다 — 리셋이 sim 시각을 되감을 수 있기 때문이고, 화면도
+    세대가 바뀌면 목록을 통째로 버린다.
+    """
+    epoch = get_json(late_join_server, "/api/snapshot")["epoch"]
+    cursor, pages = 0, 0
+    for _ in range(200):
+        body = get_json(late_join_server, f"/api/events?epoch={epoch}&since={cursor}&limit=7")
+        page = [e["stamp"] for e in body["events"]]
+        assert page == sorted(page), f"페이지 안이 stamp 순이 아니다: {page}"
+        assert all(e["epoch"] == epoch for e in body["events"])
+        pages += 1
+        cursor = body["next_since"]
+        if not body["has_more"]:
+            break
+    assert pages >= 1
+
+
+def test_a_clean_server_does_not_reproduce_the_condition(live_server):
+    """대조군 — 고장을 안 켜면 조건이 안 생긴다. 그래서 이 fault 가 필요하다."""
+    base, _port = live_server
+    seqs, _stamps = all_events(base)
+    regressions = sum(1 for a, b in zip(seqs, seqs[1:], strict=False) if b < a)
+    assert regressions == 0, "평소 mock 에서 역행이 생긴다면 이 fault 의 전제가 틀렸다"

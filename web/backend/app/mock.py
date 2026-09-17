@@ -13,7 +13,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from app.faults import Faults, apply_to_frame, clock_frozen_at
+from app.faults import (
+    LATE_JOIN_BACKLOG_SIM_S,
+    Faults,
+    apply_to_frame,
+    clock_frozen_at,
+    split_late_join,
+)
 from app.state import WorldState
 
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures"
@@ -127,28 +133,50 @@ class MockPlayer:
     async def _play_once(self) -> None:
         frames: list[dict[str, Any]] = self.fixture["frames"]
         base_sim = self.state.clock_sim_s or 0.0
+        if self.faults.late_join:
+            # 늦게 붙은 구독자가 받는 backlog 를 먼저 한꺼번에 쏟는다.
+            burst, frames = split_late_join(frames)
+            wall = datetime.now(timezone.utc)
+            for frame in burst:
+                shifted = self._shift(frame, base_sim, wall)
+                if shifted is not None:
+                    apply_frame(self.state, shifted, wall)
+            self._maybe_note_clock(base_sim + LATE_JOIN_BACKLOG_SIM_S, wall)
+            self.on_change()
+            # 쏟아 낸 구간은 이미 지난 것으로 친다. 안 그러면 첫 _tick 이 0 부터
+            # 기다려 backlog 만큼을 통째로 다시 재운다.
+            prev_t_start = LATE_JOIN_BACKLOG_SIM_S
+        else:
+            prev_t_start = 0.0
         epoch_shift = self.state.epoch - int(self.fixture.get("start_epoch", 0)) \
             if self.state.epoch else 0
-        prev_t = 0.0
+        prev_t = prev_t_start
         for frame in frames:
             await self._tick(base_sim + prev_t, base_sim + frame["t"])
             prev_t = frame["t"]
             wall = datetime.now(timezone.utc)
-            shifted = dict(frame)
-            data = dict(frame["data"])
-            if "stamp" in data:
-                data["stamp"] = base_sim + float(data["stamp"])
-            if "epoch" in data and epoch_shift:
-                data["epoch"] = int(data["epoch"]) + epoch_shift
-            shifted["data"] = data
-            # 고장 흉내는 **여기서 데이터만** 비튼다. 상태·알람 경로는 실물과 같다.
-            shifted = apply_to_frame(shifted, self.faults)
+            shifted = self._shift(frame, base_sim, wall, epoch_shift)
             if shifted is None:
                 continue
             self._remember(shifted)
             apply_frame(self.state, shifted, wall)
             self._maybe_note_clock(base_sim + frame["t"], wall)
             self.on_change()
+
+    def _shift(self, frame: dict[str, Any], base_sim: float, wall: datetime,
+               epoch_shift: int = 0) -> dict[str, Any] | None:
+        """프레임의 시각·epoch 을 이번 바퀴에 맞추고 고장 흉내를 적용한다.
+
+        고장 흉내는 **여기서 데이터만** 비튼다. 상태·알람 경로는 실물과 같다.
+        """
+        shifted = dict(frame)
+        data = dict(frame["data"])
+        if "stamp" in data:
+            data["stamp"] = base_sim + float(data["stamp"])
+        if "epoch" in data and epoch_shift:
+            data["epoch"] = int(data["epoch"]) + epoch_shift
+        shifted["data"] = data
+        return apply_to_frame(shifted, self.faults)
 
     def _remember(self, frame: dict[str, Any]) -> None:
         kind, data = frame["kind"], frame["data"]
