@@ -1,5 +1,5 @@
 // 현재 트립: 모드 배지, request_id, 목적지, 단계, 주문(봉투)별 상태.
-// orchestrator 는 동시에 한 트립만 받으므로(API.md §1) 한 장을 크게 그린다.
+// orchestrator 는 동시에 한 트립만 받으므로(api.md §1) 한 장을 크게 그린다.
 import { el, replace, emptyNote } from '../dom.js';
 import {
   modeInfo, isUrgent, orderState, isBadState,

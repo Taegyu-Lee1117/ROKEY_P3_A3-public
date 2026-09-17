@@ -1,4 +1,4 @@
-// format.js — 값 -> 사람이 읽는 표기. 코드 값의 출처는 DeliveryRequest.msg / OrderStatus.msg / API.md.
+// format.js — 값 -> 사람이 읽는 표기. 코드 값의 출처는 DeliveryRequest.msg / OrderStatus.msg / api.md.
 
 export const MODE = {
   0: { short: '1인',       label: 'MODE_SINGLE' },
@@ -24,7 +24,7 @@ export const UNKNOWN = '알 수 없음';
 export const orNull = (v) => (v === null || v === undefined || v === '' ? null : v);
 
 // ---- 주문 상태 --------------------------------------------------------
-// 종료 상태의 근거는 ORDER_DONE 이벤트가 아니라 /orders/status 다(API.md §2).
+// 종료 상태의 근거는 ORDER_DONE 이벤트가 아니라 /orders/status 다(api.md §2).
 
 export const ORDER_STATE = {
   0:  { name: 'ACCEPTED',    ko: '접수',      cls: 'ostate-accepted' },

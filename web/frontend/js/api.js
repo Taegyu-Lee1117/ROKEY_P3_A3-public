@@ -1,6 +1,6 @@
-// api.js — 서버 접촉을 모으는 유일한 모듈. 대상: 백엔드 API v0.1 (web/API.md).
+// api.js — 서버 접촉을 모으는 유일한 모듈. 대상: 백엔드 API v0.1 (web/api.md).
 //
-// API.md 가 바뀌면 **이 파일만** 고친다. 패널(js/panels/*)은 아래 화면 모델만 안다.
+// api.md 가 바뀌면 **이 파일만** 고친다. 패널(js/panels/*)은 아래 화면 모델만 안다.
 //   - 엔드포인트/봉투  -> connect(), fetchSnapshot(), fetchEvents(), fetchLogs()
 //   - 서버 필드 매핑   -> normalizeSnapshot() 과 map* 들
 //   - 명령            -> postReset(), postRequest()

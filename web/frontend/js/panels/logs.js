@@ -1,4 +1,4 @@
-// 에러 로그 탭: /rosout 의 WARN 이상. 노드 이름 + level 필터(API.md §5).
+// 에러 로그 탭: /rosout 의 WARN 이상. 노드 이름 + level 필터(api.md §5).
 import { el, replace, emptyNote } from '../dom.js';
 import { simStamp, wallClock } from '../format.js';
 

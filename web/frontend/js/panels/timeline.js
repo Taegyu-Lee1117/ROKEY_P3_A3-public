@@ -1,5 +1,5 @@
 // 이벤트 타임라인: 서버가 준 순서(seq 오름차순) 그대로. 클라이언트에서 재정렬하지 않는다.
-// epoch 이 다른 이벤트는 섞지 않는다(API.md §0.2) — 목록 머리에 세대 구분선을 둔다.
+// epoch 이 다른 이벤트는 섞지 않는다(api.md §0.2) — 목록 머리에 세대 구분선을 둔다.
 import { el, replace, emptyNote } from '../dom.js';
 import { simStamp, ALARMISH_EVENTS, URGENT_EVENTS, RESET_EVENTS } from '../format.js';
 

@@ -1,6 +1,6 @@
 // store.js — 화면이 들고 있는 상태. seq 커서 / epoch 리셋 / server_run_id 교체를 여기서 처리한다.
 //
-// 규칙(API.md §0.2, §0.3, §3.1, §3.2)
+// 규칙(api.md §0.2, §0.3, §3.1, §3.2)
 //  - epoch 이 바뀌면 이벤트·알람을 통째로 버리고 새 snapshot 으로 다시 쌓는다.
 //  - server_run_id 가 달라지면 커서를 버리고 처음부터.
 //  - 이벤트는 서버가 준 순서(seq 오름차순) 그대로 둔다. 클라이언트에서 재정렬하지 않는다.
@@ -82,7 +82,7 @@ export function createStore() {
     return true;
   }
 
-  /** WS alarms push 는 델타가 아니라 **현재 살아있는 전체 목록**이다(API.md §3).
+  /** WS alarms push 는 델타가 아니라 **현재 살아있는 전체 목록**이다(api.md §3).
    *  통째로 갈아 끼운다 — 사라진 알람이 남지 않는다. */
   function applyAlarms(list) {
     s.alarms = list.filter((a) => a.epoch === null || s.epoch === null || a.epoch === s.epoch);

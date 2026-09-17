@@ -1,4 +1,4 @@
-// 인터락 신호: 값과 신선도. stale 은 회색 unknown. 키 5개는 고정이다(API.md §1).
+// 인터락 신호: 값과 신선도. stale 은 회색 unknown. 키 5개는 고정이다(api.md §1).
 import { el, replace } from '../dom.js';
 import { ageText } from '../format.js';
 import { SIGNAL_LABEL, STALE_TOPIC_S } from '../api.js';
