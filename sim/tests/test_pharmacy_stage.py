@@ -718,13 +718,20 @@ class TextFilesTest(unittest.TestCase):
 
 
 class ShutdownPathTest(unittest.TestCase):
-    def test_app_stopped_does_not_read_the_graph_clock(self):
-        source = (Path(__file__).resolve().parents[1] / "standalone" / "pharmacy_stage.py").read_text()
-        tail = source.split("        elapsed = time.monotonic() - started", 1)[1].split("    except Exception", 1)[0]
-        stopped = tail.split('if reason == "app_stopped":', 1)[1].split("        else:", 1)[0]
-        self.assertNotIn("sim_now()", stopped)
-        self.assertIn('sim_clock["last"]', stopped)
-        self.assertNotIn("sim_now()", tail.split('if reason == "app_stopped":', 1)[0])
+    def setUp(self):
+        self.source = (Path(__file__).resolve().parents[1] / "standalone" / "pharmacy_stage.py").read_text()
+
+    def test_no_clock_graph_reads_after_the_loop(self):
+        after_loop = self.source.split("        elapsed = time.monotonic() - started", 1)[1]
+        tail = after_loop.split("    except Exception", 1)[0]
+        self.assertNotIn("sim_now()", tail)
+        self.assertNotIn("read_graph_sim_time", tail)
+        self.assertIn('timeline_flags["closing"] = True', tail)
+        self.assertIn('sim_clock["last"] - sim_started', tail)
+
+    def test_timeline_callback_skips_the_graph_while_closing(self):
+        callback = self.source.split("        def on_timeline(name):", 1)[1].split("\n        timeline_events", 1)[0]
+        self.assertLess(callback.index('if timeline_flags["closing"]:'), callback.index("read_graph_sim_time"))
 
 
 class BeltSpeedCheckTest(unittest.TestCase):

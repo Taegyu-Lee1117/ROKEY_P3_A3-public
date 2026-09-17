@@ -339,9 +339,15 @@ def run(args):
 
         import omni.timeline
 
-        timeline_flags = {"stopped": False}
+        timeline_flags = {"stopped": False, "closing": False}
+        sim_clock = {"last": 0.0}
 
         def on_timeline(name):
+            # simulation_app.close() stops the timeline after the clock graph is gone: reading it then raised
+            # OmniGraphError (9/17 master02, after --duration and app_stopped ends), so log the last read value.
+            if timeline_flags["closing"]:
+                log(f"timeline_event type={name} sim_time_last={sim_clock['last']:.3f} (closing)")
+                return
             log(f"timeline_event type={name} sim_time={clock.read_graph_sim_time():.3f}")
             if name == "STOP":
                 timeline_flags["stopped"] = True
@@ -530,8 +536,6 @@ def run(args):
             f"reset_fail={args.reset_fail} reset_delay_s={args.reset_delay_s}")
         print(clock.format_start_line(clock.isaac_version_string(), clock.environment_summary(os.environ),
                                       world.get_physics_dt(), world.get_rendering_dt(), args.rate), flush=True)
-
-        sim_clock = {"last": 0.0}
 
         def sim_now():
             value = clock.read_graph_sim_time()
@@ -1236,15 +1240,14 @@ def run(args):
                 next_tick = time.monotonic()
 
         elapsed = time.monotonic() - started
+        timeline_flags["closing"] = True  # from here on nothing reads the clock graph from timeline callbacks
         if stop_event.is_set():
             reason = "sigint"
         if reason == "app_stopped":
-            # Kit is already shutting down: reading the OmniGraph clock here printed two omni.graph object_lookup
-            # tracebacks (9/17 master02 window mode), so use the last sim time read inside the loop.
-            sim_elapsed = sim_clock["last"] - sim_started
             refill.log_app_state(simulation_app)
-        else:
-            sim_elapsed = sim_now() - sim_started
+        # Every end uses the last sim time read inside the loop: no clock graph reads on the way out (9/17 master02:
+        # two OmniGraphError tracebacks after app_stopped and after --duration).
+        sim_elapsed = sim_clock["last"] - sim_started
         log(f"stop reason={reason} updates={updates} wall_s={elapsed:.3f} "
             f"loop_hz={updates / elapsed if elapsed > 0 else 0.0:.2f} sim_s={sim_elapsed:.3f} "
             f"rtf={sim_elapsed / elapsed if elapsed > 0 else 0.0:.3f} dispensed={state['spawned']} "
