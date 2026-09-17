@@ -25,6 +25,7 @@ setup(
             'orchestrator = rokey_p3_orchestrator.orchestrator_node:main',
             'order_generator = rokey_p3_orchestrator.order_generator_node:main',
             'event_logger = rokey_p3_orchestrator.event_logger_node:main',
+            'status_monitor = rokey_p3_orchestrator.status_monitor_node:main',
         ],
     },
 )
