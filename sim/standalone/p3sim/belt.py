@@ -1,0 +1,118 @@
+"""Belt, end stop sensor and dispense rules for the pharmacy stage. No Isaac imports.
+
+Contract v1 2.1 /pharmacy/dispense and /pharmacy/belt, 2.6 (isaac emits DISPENSED, POUCH_AT_END), 7 (20 s sim
+from Dispense to at_end), scenario 4 step 1 (one pouch on the belt at a time).
+"""
+
+import math
+
+BELT_OCCUPIED = "belt_occupied"
+UNKNOWN_ORDER = "unknown_order"
+NOT_READY = "not_ready"
+DISPENSE_REJECTIONS = (BELT_OCCUPIED, UNKNOWN_ORDER, NOT_READY)
+
+DISPENSED = "DISPENSED"
+POUCH_AT_END = "POUCH_AT_END"
+ROBOT_ID = "dispenser"
+
+
+def belt_frame(point, start_xyz, yaw):
+    """(along, lateral, up) of a world point in the belt frame: origin at the start, x along the belt."""
+    dx, dy, dz = (point[0] - start_xyz[0], point[1] - start_xyz[1], point[2] - start_xyz[2])
+    cos_yaw, sin_yaw = math.cos(yaw), math.sin(yaw)
+    return (cos_yaw * dx + sin_yaw * dy, -sin_yaw * dx + cos_yaw * dy, dz)
+
+
+class BeltModel:
+    """Belt state that the Isaac script drives with pouch observations.
+
+    Geometry is in the belt frame: the belt top surface spans along 0..length, lateral +-width/2, and its top is
+    at up = 0 (start_xyz is the top-surface point at the start). The end zone is the last end_zone_length."""
+
+    def __init__(self, length, width, end_zone_length, settle_speed=0.01, settle_time_s=0.3, at_end_timeout_s=20.0,
+                 on_belt_height=0.05):
+        if not (length > 0 and width > 0 and 0 < end_zone_length <= length):
+            raise ValueError("need length > 0, width > 0 and 0 < end_zone_length <= length")
+        self.length = length
+        self.width = width
+        self.end_zone_length = end_zone_length
+        self.settle_speed = settle_speed
+        self.settle_time_s = settle_time_s
+        self.at_end_timeout_s = at_end_timeout_s
+        self.on_belt_height = on_belt_height
+        self.reset()
+
+    def reset(self):
+        self.occupied = False
+        self.at_end = False
+        self.order_id = ""
+        self.request_id = ""
+        self.running = False
+        self.dispensed_at = None
+        self.slow_since = None
+        self.timeout_reported = False
+
+    def decide_dispense(self, order_id, ready, known_order):
+        """Contract message for a Dispense call: '' when accepted, else one of DISPENSE_REJECTIONS."""
+        if not ready:
+            return NOT_READY
+        if not known_order:
+            return UNKNOWN_ORDER
+        if self.occupied:
+            return BELT_OCCUPIED
+        return ""
+
+    def accept(self, request_id, order_id, now_s):
+        self.occupied = True
+        self.at_end = False
+        self.order_id = order_id
+        self.request_id = request_id
+        self.running = True
+        self.dispensed_at = now_s
+        self.slow_since = None
+        self.timeout_reported = False
+        return [DISPENSED]
+
+    def on_belt(self, frame_point):
+        along, lateral, up = frame_point
+        return (-0.02 <= along <= self.length + 0.02 and abs(lateral) <= self.width / 2.0 + 0.02
+                and -0.02 <= up <= self.on_belt_height)
+
+    def in_end_zone(self, frame_point):
+        return frame_point[0] >= self.length - self.end_zone_length
+
+    def observe(self, frame_point, speed, now_s):
+        """Update with the pouch position (belt frame) and speed. Returns events and notes as lists of str.
+
+        Events: POUCH_AT_END once per pouch. Notes (log only): 'stop_belt', 'pouch_left_belt', 'at_end_timeout'."""
+        events, notes = [], []
+        if not self.occupied:
+            return events, notes
+        if frame_point is None or not self.on_belt(frame_point):
+            notes.append("pouch_left_belt")
+            self.occupied = False
+            self.at_end = False
+            self.order_id = ""
+            self.running = False
+            self.slow_since = None
+            return events, notes
+        if self.running and self.in_end_zone(frame_point):
+            self.running = False
+            notes.append("stop_belt")
+        if not self.running and not self.at_end and self.in_end_zone(frame_point):
+            if speed <= self.settle_speed:
+                if self.slow_since is None:
+                    self.slow_since = now_s
+                if now_s - self.slow_since >= self.settle_time_s:
+                    self.at_end = True
+                    events.append(POUCH_AT_END)
+            else:
+                self.slow_since = None
+        if (not self.at_end and not self.timeout_reported and self.dispensed_at is not None
+                and now_s - self.dispensed_at > self.at_end_timeout_s):
+            self.timeout_reported = True
+            notes.append("at_end_timeout")
+        return events, notes
+
+    def state(self):
+        return {"occupied": self.occupied, "at_end": self.at_end, "order_id": self.order_id}
