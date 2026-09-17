@@ -135,6 +135,9 @@ ros2 run rokey_p3_orchestrator status_monitor --robot-id amr_2   # AMR 네임스
 - 포기해서 남은 주문을 닫을 때 `HOLD_RETURN` 은 상판에 실은(`LOADED`) 주문만이다. 아직 안 실은 주문은 같은 reason 으로 `ABORT` 다.
   이 트립에서 이미 끝난 주문의 봉투가 벨트에 남아 있으면 벨트 막힘으로 보고 남은 미배출 주문을 `ABORT`(`belt_blocked`)로 닫는다.
 - 조제기 이벤트(`DISPENSER_PAUSED`, `DISPENSER_RESUMED`, `REFILL_REQUESTED`)의 `robot_id` 는 `dispenser` 다.
+- `REQUEST_ACCEPTED` 의 `detail` 은 요청 요약 한 줄 JSON 이다: `{"mode":1,"destination_id":"bed_a1","orders":[{"order_id":…,"patient_id":…,"item_id":…}]}`.
+  키 순서 고정·공백 없음·한글 그대로이고 `mode` 는 `DeliveryRequest` 상수 값(0 1인, 1 긴급, 2 병실 묶음, 3 병동 묶음)이다. 관제 화면 표시용이다.
+  계약대로 판정·지표에는 쓰지 않는다. `event_logger` 는 받은 그대로 적기만 하고 `run_log`·`tools/aggregate_runs.py` 는 detail 을 읽지 않는다.
 - 리셋 barrier 는 `ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset` 로 들어간다. 응답은 곧바로 ok 다(barrier 완료가 아니다).
   새 epoch 는 항상 지금 epoch + 1 이다(계약 4절). 요청의 `epoch` 는 쓰지 않고, 응답 `message` 에 실제 epoch 가 있다.
   번호는 계약 6절과 같다.

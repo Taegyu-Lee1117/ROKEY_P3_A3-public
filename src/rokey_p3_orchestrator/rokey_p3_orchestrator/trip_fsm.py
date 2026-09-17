@@ -29,6 +29,7 @@ wall 로 상한을 잰다(sim 이 멈춰도 상한이 돈다).
 진행 중 barrier(drain·reset_wait)에 온 리셋 요청은 합류한다(epoch·상한 그대로).
 """
 
+import json
 from dataclasses import dataclass, field
 
 from rokey_p3_orchestrator.order_pool import patient_tag_id, station_tag_id
@@ -105,6 +106,8 @@ MODE_SINGLE = 'single'
 MODE_URGENT = 'urgent'
 MODE_BATCH_ROOM = 'batch_room'
 MODE_BATCH_WARD = 'batch_ward'
+#: DeliveryRequest.msg 의 mode 상수 값. REQUEST_ACCEPTED detail 에 숫자로 싣는다.
+MODE_VALUES = {MODE_SINGLE: 0, MODE_URGENT: 1, MODE_BATCH_ROOM: 2, MODE_BATCH_WARD: 3}
 
 KIND_PATIENT = 'patient'
 KIND_STATION = 'station'
@@ -195,6 +198,22 @@ class Call:
     service: str
     request: dict
     token: Token = field(default=None, compare=False)
+
+
+def request_summary(request):
+    """REQUEST_ACCEPTED 의 detail. 표시용 한 줄 JSON 이다(관제 화면이 모드·환자·약품을 보여 준다).
+
+    `{"mode":1,"destination_id":"bed_a1","orders":[{"order_id":"…","patient_id":"…","item_id":"…"}]}`.
+    키 순서는 이대로 고정, 공백 없음, 한글은 그대로(ensure_ascii=False). mode 는 DeliveryRequest 상수 값이다.
+    계약상 detail 은 판정·지표에 쓰지 않는다. event_logger·집계기도 읽지 않는다.
+    """
+    summary = {
+        'mode': MODE_VALUES.get(request.get('mode', MODE_SINGLE), MODE_VALUES[MODE_SINGLE]),
+        'destination_id': request.get('destination_id', ''),
+        'orders': [{'order_id': row.get('order_id', ''), 'patient_id': row.get('patient_id', ''),
+                    'item_id': row.get('item_id', '')} for row in request.get('orders') or ()],
+    }
+    return json.dumps(summary, ensure_ascii=False, separators=(',', ':'))
 
 
 @dataclass(frozen=True)
@@ -349,7 +368,7 @@ class TripFsm:
         if not self.accepts(request):
             return []
         self._start_trip(request)
-        out = [Emit(EVENT_REQUEST_ACCEPTED, self._trip.request_id)]
+        out = [Emit(EVENT_REQUEST_ACCEPTED, self._trip.request_id, detail=request_summary(request))]
         out += [OrderState(oid, ORDER_ACCEPTED) for oid in self._trip.sequence]
         self._goto(DISPATCHING)
         return out + self._pump()

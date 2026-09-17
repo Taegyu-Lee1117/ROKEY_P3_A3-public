@@ -9,6 +9,9 @@ ORDER = 'ord-0001'
 PATIENT = '1001'
 BED = 'bed_a1'
 ITEM = 'drug-amox'
+#: 기본 request() 의 REQUEST_ACCEPTED detail(표시용 한 줄 JSON)
+SINGLE_DETAIL = ('{"mode":0,"destination_id":"bed_a1",'
+                 '"orders":[{"order_id":"ord-0001","patient_id":"1001","item_id":"drug-amox"}]}')
 
 
 def request(mode=fsm.MODE_SINGLE, orders=None):
@@ -74,7 +77,7 @@ def test_one_lap_command_sequence():
     machine = make()
     commands = run_one_lap(machine, [])
     assert commands == [
-        fsm.Emit('REQUEST_ACCEPTED', 'r001-0001'),
+        fsm.Emit('REQUEST_ACCEPTED', 'r001-0001', detail=SINGLE_DETAIL),
         fsm.OrderState(ORDER, 'ACCEPTED'),
         fsm.SendGoal(fsm.GO_TO_ZONE, {'zone_id': 'load'}),
         fsm.Emit('AMR_DOCKED_LOAD', 'r001-0001'),
@@ -127,7 +130,7 @@ def test_pharmacy_only_lap_input_to_command_table():
     machine = make(pharmacy_only=True)
     rid = 'r001-0001'
     assert machine.request(request()) == [
-        fsm.Emit('REQUEST_ACCEPTED', rid),
+        fsm.Emit('REQUEST_ACCEPTED', rid, detail=SINGLE_DETAIL),
         fsm.OrderState(ORDER, 'ACCEPTED'),
         fsm.SendGoal(fsm.GO_TO_ZONE, {'zone_id': 'load'}),
     ]
@@ -579,3 +582,25 @@ def test_orders_beyond_the_deck_slots_are_aborted():
     machine.result(fsm.DISPENSE, fsm.ACCEPTED)
     commands = machine.state_update(fsm.BELT, belt(True, True, 'ord-0002'), True)
     assert fsm.OrderState('ord-0002', 'ABORT', 'deck_full') in commands
+
+
+# REQUEST_ACCEPTED detail(표시용) ----------------------------------------------
+
+def test_request_accepted_detail_is_a_compact_one_line_json_of_the_request():
+    """관제 화면이 모드·환자·약품을 보여 준다. 키 순서 고정, 공백 없음, 한글 그대로. 판정·지표는 읽지 않는다."""
+    import json
+
+    machine = make()
+    urgent = dict(request(mode=fsm.MODE_URGENT),
+                  orders=[{'order_id': ORDER, 'patient_id': '환자-1001', 'item_id': ITEM}])
+    [accepted] = [c for c in machine.request(urgent) if isinstance(c, fsm.Emit)]
+    assert accepted.detail == ('{"mode":1,"destination_id":"bed_a1","orders":'
+                               '[{"order_id":"ord-0001","patient_id":"환자-1001","item_id":"drug-amox"}]}')
+    assert list(json.loads(accepted.detail)) == ['mode', 'destination_id', 'orders']
+
+    orders = [{'order_id': f'ord-{n:04d}', 'patient_id': str(1000 + n), 'item_id': ITEM} for n in range(1, 5)]
+    batch = {'request_id': 'r001-0002', 'mode': fsm.MODE_BATCH_WARD, 'destination_id': 'station_a', 'orders': orders}
+    assert json.loads(fsm.request_summary(batch)) == {'mode': 3, 'destination_id': 'station_a', 'orders': orders}
+    assert '\n' not in fsm.request_summary(batch) and ' ' not in fsm.request_summary(batch)
+    modes = (fsm.MODE_SINGLE, fsm.MODE_URGENT, fsm.MODE_BATCH_ROOM, fsm.MODE_BATCH_WARD)
+    assert [fsm.MODE_VALUES[m] for m in modes] == [0, 1, 2, 3]            # DeliveryRequest.msg 상수 값
