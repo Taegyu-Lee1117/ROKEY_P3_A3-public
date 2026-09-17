@@ -36,7 +36,8 @@ NODE_PUBLISH_CLOCK = "isaacsim.ros2.bridge.ROS2PublishClock"
 GRAPH_PATH = "/P3ClockGraph"
 GROUND_PLANE_PATH = "/World/GroundPlane"
 
-# Contract v1 2.1: /clock is written by isaac alone. The node prepends no namespace, so "clock" becomes /clock.
+# Contract v1 2.1: /clock is written by isaac alone. 5.1.0 Ros2Node.h addTopicPrefix() returns namespace + "/" + name;
+# the graph prim carries no isaac:namespace and nodeNamespace stays empty, so "clock" becomes /clock.
 CLOCK_TOPIC = "clock"
 
 # Contract v1 2 "R" = reliable, volatile, depth 10. OgnROS2PublishClock.cpp: an empty qosProfile keeps the
@@ -107,6 +108,8 @@ def environment_summary(env):
         "RMW_IMPLEMENTATION": env.get("RMW_IMPLEMENTATION", "<unset>"),
         "ROS_DOMAIN_ID": env.get("ROS_DOMAIN_ID", "<unset>"),
         "ROS_DISTRO": env.get("ROS_DISTRO", "<unset>"),
+        # Wired whitelist profile. Whether Isaac's internal Fast DDS reads it is checked on master02, not assumed.
+        "FASTRTPS_DEFAULT_PROFILES_FILE": env.get("FASTRTPS_DEFAULT_PROFILES_FILE", "<unset>"),
         # Which ROS libraries the bridge can load: Isaac's internal Jazzy or a sourced system install.
         "ld_internal_jazzy": any(f"{ROS2_BRIDGE_EXTENSION}/jazzy/lib" in entry for entry in entries),
         "ld_opt_ros": any(entry.startswith("/opt/ros/") for entry in entries),

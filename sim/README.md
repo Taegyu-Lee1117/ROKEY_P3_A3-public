@@ -80,11 +80,12 @@ export P3_SCENE_PATH=/absolute/path/to/install/rokey_p3_description/share/rokey_
 로그 세 종류(각 한 줄):
 
 ```text
-[minimal_clock] start isaac=... RMW_IMPLEMENTATION=... ROS_DOMAIN_ID=... ROS_DISTRO=... ld_internal_jazzy=... ld_opt_ros=... physics_dt=... render_dt=... rate_hz=... expected_rtf=... topic=/clock qos=reliable/volatile/keep_last depth=10 reset_on_stop=False
+[minimal_clock] start isaac=... RMW_IMPLEMENTATION=... ROS_DOMAIN_ID=... ROS_DISTRO=... FASTRTPS_DEFAULT_PROFILES_FILE=... ld_internal_jazzy=... ld_opt_ros=... physics_dt=... render_dt=... rate_hz=... expected_rtf=... topic=/clock qos=reliable/volatile/keep_last depth=10 reset_on_stop=False
 [minimal_clock] stop_play sim_time_before=... sim_time_after=...
 [minimal_clock] stop reason=sigint|duration|app_stopped updates=... wall_s=... loop_hz=... sim_s=... rtf=... sim_time=...
 ```
 
+`FASTRTPS_DEFAULT_PROFILES_FILE` 은 Isaac 프로세스에 넘어온 값일 뿐 내부 Fast DDS 가 그 파일을 읽었다는 뜻이 아니다(3b 에서 확인).
 `ld_internal_jazzy`·`ld_opt_ros` 는 `LD_LIBRARY_PATH` 에 Isaac 내부 Jazzy 라이브러리 경로와 `/opt/ros/` 가 있는지다. 어느 라이브러리가 실제로 로드됐는지는 아니다.
 `loop_hz` 는 wall 초당 업데이트(= `/clock` 발행) 수로 계약의 60 Hz 목표와 비교한다. `rtf` 는 같은 구간의 sim 초 / wall 초다.
 `ROS_DISTRO` 는 브릿지 확장이 켜진 뒤 읽는다. 비어 있으면 확장이 Ubuntu 버전으로 정해 넣는다(5.1.0 `extension.py`).
@@ -99,7 +100,8 @@ export P3_SCENE_PATH=/absolute/path/to/install/rokey_p3_description/share/rokey_
 - 5.1.0 브릿지 `extension.py` 는 시작할 때 별도 프로세스로 `jazzy/lib` 를 로드해 보고, 실패하면 위 환경변수 안내를 찍고 확장을 끈다.
 
 그래서 **경우 A(내부 Jazzy, 상속 환경 없음)가 기본**이다. 경우 B(시스템 Jazzy 를 source 한 셸)는 문서상 지원 경로가 아니다.
-master02 의 로그인 셸은 `ROS_DISTRO=jazzy` 가 잡혀 있어(마클 관측 2026-09-17) `~/.bashrc` 가 `/opt/ros/jazzy` 를 source 하는지 모른다.
+master02 의 `~/.bashrc` 는 `ROS_DOMAIN_ID=115`, `ROS_DISTRO=jazzy`, `RMW_IMPLEMENTATION=rmw_fastrtps_cpp`, `FASTRTPS_DEFAULT_PROFILES_FILE=$HOME/.ros/fastdds_whitelist.xml` 을 export 하고
+`/opt/ros` 는 자동 source 하지 않는다(마클 관측 2026-09-17, 로그인 셸 `LD_LIBRARY_PATH` 에 `/opt/ros` 항목 0).
 A 가 실패했을 때 원인을 가르려고만 B 를 돌린다. B 가 되더라도 기본 절차로 삼지 않고 결과를 PR 에 적는다.
 
 ### master02 절차 (마클)
@@ -132,7 +134,9 @@ ros2 topic info /clock -v
 발행자가 이미 있으면 멈추고 그 출력을 보고한다. 작성자는 하나여야 한다.
 
 **2A. Isaac 띄우기 — 경우 A(내부 Jazzy)**: 새 터미널. `env -i` 로 상속 환경을 버리고 필요한 값만 넘긴다.
-`FASTRTPS_DEFAULT_PROFILES_FILE` 은 [유선망 설정](../docs/setup/ros2-wired-network.md)의 파일이다. 없으면 그 줄을 빼고 뺐다고 적는다.
+domain·RMW·DDS 프로파일 세 값은 `~/.bashrc` 에 있어도 `env -i` 가 지우므로 **명시해 넘긴다**([일정](../docs/planning/schedule.md) "교육장에서 최우선" 4번: Isaac 프로세스에 DDS 프로파일 전달).
+`FASTRTPS_DEFAULT_PROFILES_FILE` 은 [유선망 설정](../docs/setup/ros2-wired-network.md)의 whitelist 파일이다(master02 에 있음, 마클 관측: UDPv4 전용, `useBuiltinTransports` false, 127.0.0.1 과 10.10.0.1-10.10.0.4).
+우리 ROS 스택은 이 파일로 UDP 만 쓴다. Isaac 쪽이 이 파일을 안 읽으면 기본 전송(공유 메모리 + 모든 인터페이스 UDP)이 되어 경로가 어긋날 수 있다(가설, 미관측). 읽는지는 3b 에서 본다.
 
 ```bash
 cd "$P3_REPO"
@@ -143,7 +147,7 @@ env -i HOME="$HOME" USER="$USER" TERM="$TERM" PATH=/usr/local/bin:/usr/bin:/bin 
   ~/isaacsim/python.sh sim/standalone/minimal_clock.py --headless 2>&1 | tee -i /tmp/p3-minimal-clock-A.log
 ```
 
-`[minimal_clock] start` 줄이 나오고 `ld_internal_jazzy=True ld_opt_ros=False` 인지 본다.
+`[minimal_clock] start` 줄이 나오고 `FASTRTPS_DEFAULT_PROFILES_FILE=/home/rokey/.ros/fastdds_whitelist.xml ld_internal_jazzy=True ld_opt_ros=False` 인지 본다.
 `error` 줄이나 `ROS2 Bridge startup failed` 가 나오면 그 앞뒤 로그를 보고하고 2B 로 간다.
 
 **2B. 비교용 — 경우 B(시스템 Jazzy 를 source 한 셸)**: 2A 가 실패했을 때만. 5.1 문서상 지원 경로가 아니다.
@@ -161,6 +165,26 @@ export ROS_DOMAIN_ID=115 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 ros2 topic info /clock -v                 # 기대: Publisher count 1, Reliability RELIABLE, Durability VOLATILE
 timeout -s INT 15 ros2 topic hz /clock    # wall 기준 평균 Hz. 목표 60
 ros2 topic echo /clock --once; sleep 2; ros2 topic echo /clock --once   # 두 번째 sec/nanosec 가 더 크다
+```
+
+1 의 ROS 셸은 `~/.bashrc` 로 whitelist 프로파일을 이미 쓴다. `printenv FASTRTPS_DEFAULT_PROFILES_FILE` 출력도 함께 남긴다.
+
+**3b. Isaac 의 Fast DDS 가 whitelist 프로파일을 읽는지** — 마클 확인 필요. Isaac 이 도는 동안. 한 가지 결과만으로 판정하지 않고 셋을 모두 적는다.
+
+```bash
+pgrep -af 'sim/standalone/minimal_clock.py'; PID=$(pgrep -f 'sim/standalone/minimal_clock.py' | tail -n 1); echo "$PID"
+tr '\0' '\n' < /proc/$PID/environ | grep -E '^(FASTRTPS_DEFAULT_PROFILES_FILE|ROS_DOMAIN_ID|RMW_IMPLEMENTATION)='   # (a) 변수 전달
+ls -l /proc/$PID/fd 2>/dev/null | grep -c /dev/shm        # (b) 공유 메모리 파일 수. 프로파일이 읽혔으면 0 이어야 한다(useBuiltinTransports false)
+ss -uanp 2>/dev/null | grep "pid=$PID," | awk '{print $4}' | sort | uniq -c   # (c) UDP 소켓 주소. 0.0.0.0 과 특정 IP 중 무엇에 묶였는지
+```
+
+`python.sh` 셸과 그 자식 python 이 둘 다 잡힐 수 있다. `PID` 는 `pgrep -af` 목록에서 python 실행 파일 쪽이어야 한다. 셸이 골라졌으면 그 PID 로 바꿔 다시 본다.
+비교: 3b 를 끝낸 뒤 Isaac 을 Ctrl+C 로 내리고, 2A 명령에서 `FASTRTPS_DEFAULT_PROFILES_FILE=...` 줄만 뺀 채 다시 띄워 (b)·(c) 를 한 번 더 본다. 두 결과가 같으면 내부 Fast DDS 가 변수를 안 읽는다는 쪽이다.
+구독 쪽 비교(같은 기계라 둘 다 보일 수 있어 판정력은 약하다): whitelist 가 있는 셸과 없는 셸에서 각각 `ros2 topic hz /clock` 이 도는지.
+
+```bash
+env -u FASTRTPS_DEFAULT_PROFILES_FILE bash -c 'source /opt/ros/jazzy/setup.bash; ros2 daemon stop; timeout -s INT 10 ros2 topic hz /clock'
+bash -c 'source /opt/ros/jazzy/setup.bash; ros2 daemon stop; timeout -s INT 10 ros2 topic hz /clock'
 ```
 
 **4. Stop/Play 에 되감기지 않는지** — Isaac 을 Ctrl+C 로 내리고 옵션을 붙여 다시 띄운다(2A 또는 성공한 경우의 명령 끝에 `--stop-play-after 10`).

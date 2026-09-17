@@ -98,13 +98,16 @@ class LoggingTests(unittest.TestCase):
         internal = self.clock.environment_summary({
             "RMW_IMPLEMENTATION": "rmw_fastrtps_cpp", "ROS_DOMAIN_ID": "115", "ROS_DISTRO": "jazzy",
             "LD_LIBRARY_PATH": "/x:/home/rokey/isaacsim/exts/isaacsim.ros2.bridge/jazzy/lib",
+            "FASTRTPS_DEFAULT_PROFILES_FILE": "/home/rokey/.ros/fastdds_whitelist.xml",
         })
         self.assertEqual("115", internal["ROS_DOMAIN_ID"])
+        self.assertEqual("/home/rokey/.ros/fastdds_whitelist.xml", internal["FASTRTPS_DEFAULT_PROFILES_FILE"])
         self.assertTrue(internal["ld_internal_jazzy"])
         self.assertFalse(internal["ld_opt_ros"])
 
         system = self.clock.environment_summary({"LD_LIBRARY_PATH": "/opt/ros/jazzy/lib"})
         self.assertEqual("<unset>", system["RMW_IMPLEMENTATION"])
+        self.assertEqual("<unset>", system["FASTRTPS_DEFAULT_PROFILES_FILE"])
         self.assertFalse(system["ld_internal_jazzy"])
         self.assertTrue(system["ld_opt_ros"])
 
@@ -113,7 +116,8 @@ class LoggingTests(unittest.TestCase):
             "5.1.0-rc.19", self.clock.environment_summary({"ROS_DOMAIN_ID": "115"}), 1 / 60, 1 / 60, 60.0
         )
         self.assertNotIn("\n", line)
-        for field in ("isaac=5.1.0-rc.19", "RMW_IMPLEMENTATION=", "ROS_DOMAIN_ID=115", "physics_dt=",
+        for field in ("isaac=5.1.0-rc.19", "RMW_IMPLEMENTATION=", "ROS_DOMAIN_ID=115",
+                      "FASTRTPS_DEFAULT_PROFILES_FILE=", "physics_dt=",
                       "render_dt=", "topic=/clock", "reset_on_stop=False", "expected_rtf=1.000"):
             self.assertIn(field, line)
 
