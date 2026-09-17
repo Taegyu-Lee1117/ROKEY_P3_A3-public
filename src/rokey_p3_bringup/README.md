@@ -92,7 +92,7 @@ ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset "{epoch: 2}"
 ## 스텁 노드 파라미터
 
 launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> --ros-args -p 이름:=값` 이나 테스트의 `parameter_overrides` 로 준다.
-표는 각 스텁 파일의 `declare_parameter` 전부다(main ef0e733).
+표는 각 스텁 파일의 `declare_parameter` 전부다(main ef0e733 의 18개와 이 PR 의 `reset_fail`·`reset_delay_s`).
 
 | 노드 | 파라미터 | 기본값 | 무엇 | launch 가 넘기나 |
 | --- | --- | --- | --- | --- |
@@ -104,6 +104,8 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 | `stub_sim` | `m0609_joint_names` | `joint_1`-`joint_6` | 흉내 내는 M0609 관절 이름 | 아니오 |
 | `stub_sim` | `m0609_settle_s` | `0.2` | 그리퍼 닫기 명령에서 `holding` true 까지 | 아니오 |
 | `stub_sim` | `m0609_reset_homes` | `true` | `/sim/reset` 때 M0609 관절을 0 으로. false 면 관절은 두고 그리퍼만 연다 | 아니오 |
+| `stub_sim` | `reset_fail` | `false` | 검증용 실패 주입. true 면 씬을 건드리지 않고 `/sim/reset` 에 `ok=false` 로 답한다 | 아니오 |
+| `stub_sim` | `reset_delay_s` | `0.0` | 검증용 실패 주입. `/sim/reset` 응답 전 wall 대기. orchestrator `reset_timeout_s`(기본 30 s)보다 길면 무응답과 같고, 응답은 결국 늦게 간다 | 아니오 |
 | `stub_arm` | `order_pool_file` | 빈 값 | 주문 풀. 인식표 QR 내용을 안다 | `order_pool_file` |
 | `stub_arm` | `motion_s` | `0.3` | 픽 동작 한 단계(`PICK_ATTEMPT` 부터 `POUCH_PICKED`, 거기서 `POUCH_LOADED`·`POUCH_PLACED`)와 Refill 동작 시간 | 아니오 |
 | `stub_arm` | `home_s` | `0.3` | 픽 결과를 돌려준 뒤 `ARM_HOME` 까지 | 아니오 |
@@ -116,7 +118,7 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 | `stub_detector` | `rate_hz` | `5.0` | `tag_reads`·`pouches` 발행 주기 | 아니오 |
 
 모든 스텁은 launch 에서 `use_sim_time` 을 받는다(`stub_sim` 만 `publish_clock` 의 반대).
-리셋 실패 주입(`reset_fail`, `reset_delay_s`)은 아직 main 에 없다(브랜치 `test/bringup-reset-barrier-l2`).
+`reset_fail`·`reset_delay_s` 는 `/sim/reset` 마다 다시 읽으므로 `ros2 param set /stub_sim reset_fail true` 처럼 띄운 채로 켜고 끈다.
 
 ## 테스트
 
@@ -124,7 +126,7 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 colcon test --packages-select rokey_p3_bringup
 ```
 
-세 파일 모두 `colcon test` 가 pytest 로 돈다. 루트 `tests/` 의 unittest 와는 따로다([tests/README](../../tests/README.md)).
+네 파일 모두 `colcon test` 가 pytest 로 돈다. 루트 `tests/` 의 unittest 와는 따로다([tests/README](../../tests/README.md)).
 
 ### `test_skeleton.py` — launch 파일을 읽기만 한다
 
@@ -153,9 +155,26 @@ colcon test --packages-select rokey_p3_bringup
 - `test_without_emulation_the_same_refill_fails` — `emulate_m0609=false` 면 `joint_states` 가 없어서 같은 goal 이 ABORTED 이고 `REFILL_DONE` 이 없다.
 - `test_arm_homes_itself_after_reset_when_the_sim_does_not` — goal 도중 cancel 하고, 이어진 복귀를 끊어 홈 밖에서 멈춘 상태를 만든다.
   그 뒤 `/sim/reset`(e2)(`m0609_reset_homes=false` 라 관절이 그대로), `RESET_DONE`(e2). `m0609_arm` 이 스스로 홈으로 가 `at_home` true 가 된다.
-- `test_reset_begin_fences_m0609_commands_until_reset_done` — 울타리(계약 6절 0). cancel 뒤 복귀 명령이 나가는 중에 테스트가 `RESET_BEGIN`(e2) 을 직접 낸다.
-  이어서 `/sim/reset`(e2), 1 s, `RESET_DONE`(e2). 울타리 구간의 `/m0609/arm/joint_command`·`/m0609/gripper/command` 가 0건이고, 그동안 관절이 홈 밖에 머물며, `RESET_DONE` 뒤 복귀해 홈에 닿는다.
-  joint_command 구간은 `header.stamp`(sim time)가 울타리 확인 뒤인 것부터, `RESET_DONE` 발행 전에 받은 것까지다(sim 시계 60 Hz 라 끝은 받은 시각으로 자른다).
+- `test_reset_begin_fences_m0609_commands_until_reset_done` — 울타리(계약 6절 0). cancel 뒤 복귀 명령이 나가는 중에 실물 `orchestrator` 의 `/orchestrator/reset`(e2) 로 리셋한다.
+  `RESET_BEGIN` 은 orchestrator 가 내고, `stub_sim` `reset_delay_s` 1 s 로 울타리를 1 s 넘게 닫아 둔다.
+  울타리 구간의 `/m0609/arm/joint_command`·`/m0609/gripper/command` 가 0건이고, 그동안 관절이 홈 밖에 머물며, `RESET_DONE` 뒤 복귀해 홈에 닿는다.
+  joint_command 구간은 `header.stamp`(sim time)가 울타리 확인 뒤인 것부터, 울타리가 열리기 전에 받은 것까지다(sim 시계 60 Hz 라 끝은 받은 시각으로 자른다).
+- `test_reset_begin_fences_m0609_gripper_right_after_grasp` — grasp 의 `gripper/command` true 직후 같은 경로로 리셋한다(`reset_delay_s` 4 s).
+  울타리 구간 명령 0건, `Refill` ABORTED·`success=false`, `REFILL_DONE` 없음.
+
+### `test_reset_barrier_loop.py` — L2, 리셋 barrier v2(계약 6절)
+
+`test_stub_loop` 와 같은 한 바퀴(스텁 넷, 실물 `orchestrator`·`order_generator`·`event_logger`)에서 리셋을 건다. 스텁을 감싼 하위 클래스가 goal 시작·종결과 `/sim/reset` 호출 시각을 기록한다. 스텁 동작은 바꾸지 않는다.
+집계기와 protocol 을 저장소 루트에서 읽으므로 저장소 전체 checkout 에서 돈다.
+
+- `test_reset_barrier_cancel_races[pick|drive|return]` — 벨트 픽·침상 주행·복귀 주행 도중 리셋.
+  `/sim/reset` 이 끊긴 goal 의 종결보다 먼저 불리지 않고, 끊긴 주문의 `ORDER_DONE` 이 이전 run 에 `RESET_BEGIN` 과 같은 stamp 로 남고, 새 run 은 `r002-0001` `SUCCESS` 하나다.
+- `test_pharmacy_reset_three_laps` — `pharmacy_only` 로 (리셋, 트립)×3. epoch 2·3·4 run 마다 `RESET_BEGIN` 시작, epoch 섞임·stale 없음, 첫 요청 수락, 집계기 `lap_success 1`.
+- `test_reset_failure_stops_and_a_new_reset_recovers[fail|hang]` — `reset_fail` 또는 `reset_delay_s` 4 s(시한 2 s). 실패 epoch 에 `RESET_DONE` 없음, `Deliver` 거부, 그 run 에 관측만으로 `SUCCESS` 없음. 새 리셋으로 다음 트립이 끝난다.
+- 회귀 셋:
+  - `test_generator_sends_after_a_reset_that_interrupted_a_trip` — 트립을 끊은 리셋 뒤에도 발행기가 새 epoch 요청을 보낸다(#84).
+  - `test_interrupted_order_is_closed_in_the_previous_epoch_run` — 주행 중 리셋으로 끊긴 주문의 `ABORT`(`reset_interrupted`)가 이전 run 에만 있다(#87).
+  - `test_observation_before_reset_done_is_not_judged_in_the_new_run` — 느린 리셋(`reset_delay_s` 3 s)의 `RESET_DONE` 전 보관함 관측이 새 run 에 `pre_reset` 으로만 남고 판정에 쓰이지 않는다(#87).
 
 ## 검증 방법
 
