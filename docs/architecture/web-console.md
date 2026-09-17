@@ -72,6 +72,6 @@
 
 | 항목 | 내용 |
 | --- | --- |
-| `master02` venv 에 pip 설치 | fastapi·uvicorn·websockets 를 venv 안에(sudo 없음). 재범 동의가 필요하다 |
+| `master02` venv 에 pip 설치 | **정함: 허용(9/17 저녁, 재범, 작전 세션 전달).** 관제 웹 백엔드 requirements 를 venv 안에 설치한다. sudo 없음 |
 | 9/21 범위 | 보기 + 리셋 버튼까지인지, 요청 넣기까지인지 |
 | 포트 | 정하지 않았다. 9/17 관측으로는 8000-8010 이 비어 있다 |
