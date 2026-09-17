@@ -1,6 +1,7 @@
 name: CI
 
-# 항상 돈다. 대신 문서만 바뀐 변경에서는 colcon(ROS 2 설치 4분)을 건너뛴다.
+# 항상 돈다. 대신 colcon 이 보지 않는 경로(문서, sim/)만 바뀐 변경에서는
+# colcon(ROS 2 설치 3.5분 + 빌드·테스트 5.5분)을 건너뛴다.
 # `CI gate` 가 항상 끝나는 job 이라 required check 로 걸어도 문서 PR 이 pending 에 머물지 않는다.
 # docs/process/github-governance.md 의 "봇 머지 조건" 1번.
 on:
@@ -8,6 +9,12 @@ on:
     branches: [main]
   push:
     branches: [main]
+
+# 같은 PR 에 연달아 push 하면 이전 run 을 죽인다. 어차피 버릴 결과에 러너를 태우지 않는다.
+# main push 는 커밋마다 group 이 달라서 취소되지 않는다. 머지된 커밋은 전부 검증한다.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
@@ -36,8 +43,11 @@ jobs:
           fi
           changed=$(git diff --name-only "$BASE" "$HEAD")
           echo "$changed"
-          # 문서·inbox·이슈 틀·PR 틀·CODEOWNERS 만 바뀌면 빌드 대상이 없다.
-          if echo "$changed" | grep -Ev '(^|/)[^/]*\.md$|^docs/|^inbox/|^\.github/ISSUE_TEMPLATE/|^\.github/pull_request_template\.md$|^\.github/CODEOWNERS$' | grep -q .; then
+          # colcon 이 보지 않는 경로만 바뀌면 빌드 대상이 없다.
+          #   문서·inbox·이슈 틀·PR 틀·CODEOWNERS: 코드가 아니다.
+          #   sim/: COLCON_IGNORE 가 있어 colcon 이 패키지로 보지 않는다. sim/tests/ 는
+          #         Evidence harness 가 ROS 없이 돌린다(그쪽 Isaac launcher 단계).
+          if echo "$changed" | grep -Ev '(^|/)[^/]*\.md$|^docs/|^inbox/|^sim/|^\.github/ISSUE_TEMPLATE/|^\.github/pull_request_template\.md$|^\.github/CODEOWNERS$' | grep -q .; then
             echo "ros=true" >> "$GITHUB_OUTPUT"
           else
             echo "ros=false" >> "$GITHUB_OUTPUT"

@@ -2,9 +2,15 @@ name: Evidence harness
 
 on:
   pull_request:
+    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
+
+# CI 와 같은 규칙. 같은 PR 의 이전 run 은 죽이고, main 커밋은 전부 검증한다.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -22,6 +28,10 @@ jobs:
         run: python3 tools/check_repository.py
       - name: Test the validators with synthetic failures
         run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+      # sim/ 은 COLCON_IGNORE 라 colcon 이 보지 않는다. 여기서 안 돌리면 어디서도 안 돈다.
+      # Isaac 을 띄우지 않는 인자·배치·루프 조건 검사라 ROS 없이 1초 안에 끝난다.
+      - name: Test the Isaac launcher logic (no Isaac, no ROS)
+        run: python3 -m unittest discover -s sim/tests -p 'test_*.py'
       - name: Validate records and append-only history
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
