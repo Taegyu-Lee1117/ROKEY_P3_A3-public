@@ -89,6 +89,8 @@ COLORS = {"shelf": (0.55, 0.40, 0.25), "canister_front": (0.90, 0.15, 0.15), "ca
 #   ls ~/isaacsim/exts ~/isaacsim/extscache | grep -i livestream
 DEFAULT_LIVESTREAM_EXTENSION = "omni.kit.livestream.webrtc"
 
+DOF_TYPE_NAMES = {0: "rotation", 1: "translation"}  # omni.physics.tensors DofType, see log_dofs
+
 STAGE_ROOT = "/World/P3Refill"
 EE_HINTS = ("link_6", "tool0", "tcp", "flange", "gripper", "finger", "ee")
 TEACH_KEYS = {"to_shelf": "shelf_approach", "descend": "shelf_grasp", "to_slot": "slot_{slot}_approach",
@@ -201,6 +203,12 @@ def build_parser():
     parser.add_argument("--tcp-speed", type=clock.positive_float, default=0.0007,
                         help="selfdemo m per update; 0.0007 at 60 Hz is about 4 cm/s, slow enough to follow by eye "
                              "(was 0.002)")
+    parser.add_argument("--joint-space-phases", nargs="*", default=["to_shelf"],
+                        help="selfdemo phases moved by interpolating joints to the IK solution at the goal instead "
+                             "of a straight TCP line (9/17: to_shelf from home failed IK at 7 midpoints)")
+    parser.add_argument("--tool-yaw", choices=("fixed", "radial"), default="fixed",
+                        help="selfdemo tool yaw: fixed world orientation (--tool-quat), or turned about world z to "
+                             "face the target from the robot base, which keeps joint_6 from counter-rotating")
     parser.add_argument("--joint-speed", type=clock.positive_float, default=0.5,
                         help="selfdemo return-home joint speed, rad per sim s (m0609_arm max_joint_speed default)")
     parser.add_argument("--phase-pause-s", type=clock.non_negative_float, default=0.5,
@@ -428,6 +436,18 @@ def plan_selfdemo(args, letter=None):
         ("release", insert, "open", True),
         ("retreat", above_slot, "open", False),
     ]
+
+
+def yaw_quat(yaw):
+    return (math.cos(yaw / 2.0), 0.0, 0.0, math.sin(yaw / 2.0))
+
+
+def tool_quat_for(tool_quat, target_xyz, base_xyz, mode):
+    """Tool orientation for a TCP target. radial: pre-rotate about world z by the base-to-target bearing."""
+    if mode != "radial":
+        return tuple(tool_quat)
+    bearing = math.atan2(target_xyz[1] - base_xyz[1], target_xyz[0] - base_xyz[0])
+    return quat_multiply(yaw_quat(bearing), tool_quat)
 
 
 def exit_code_for(error_seen):
@@ -732,11 +752,15 @@ def log_dofs(robot):
     names = list(robot.dof_names)
     properties = robot.dof_properties
     initial = robot.get_joint_positions()
-    kinds = {0: "invalid", 1: "rotation", 2: "translation"}
+    # 5.1.0 SingleArticulation.dof_properties docstring says 0 invalid / 1 rotation / 2 translation, but the tensor
+    # DofType used by Articulation.get_dof_types() is Rotation 0 / Translation 1. master02 (9/17) showed "invalid"
+    # for all 12 revolute dofs with the docstring mapping, so we use the tensor enum and also print the raw value.
+    kinds = DOF_TYPE_NAMES
     log(f"dof count={robot.num_dof} names={names}")
     for index, name in enumerate(names):
         prop = properties[index]
-        log(f"dof index={index} name={name} type={kinds.get(int(prop['type']), prop['type'])} "
+        log(f"dof index={index} name={name} type={kinds.get(int(prop['type']), 'unknown')} "
+            f"type_raw={int(prop['type'])} "
             f"has_limits={bool(prop['hasLimits'])} lower={float(prop['lower']):.4f} upper={float(prop['upper']):.4f} "
             f"stiffness={float(prop['stiffness']):.4g} damping={float(prop['damping']):.4g} "
             f"max_effort={float(prop['maxEffort']):.4g} max_velocity={float(prop['maxVelocity']):.4g} "
@@ -846,6 +870,18 @@ class RosBridge:
         self.node.destroy_node()
         if self._rclpy.ok():
             self._rclpy.shutdown()
+
+
+def log_app_state(simulation_app):
+    """Why the loop saw the app stop: the three terms of SimulationApp.is_running() in 5.1.0."""
+    try:
+        kit_running = simulation_app._app.is_running()
+        exiting = simulation_app.is_exiting()
+        stage_missing = simulation_app.context.get_stage() is None
+    except Exception as exc:  # diagnostics only
+        log(f"app_state unavailable {type(exc).__name__}: {exc}")
+        return
+    log(f"app_state kit_running={kit_running} exiting={exiting} stage_missing={stage_missing}")
 
 
 def run(args):
@@ -1117,14 +1153,19 @@ def run(args):
                     "step": 0, "steps": 0, "start": None, "homing": None, "verified": None,
                     "wait_updates": max(1, int(round(args.grasp_settle / dt))),
                     "cycle_started": None, "letter": slot_for_cycle(loop_slots, 1), "taught": set()}
+            log(f"selfdemo tool_yaw={args.tool_yaw} joint_space_phases={args.joint_space_phases} "
+                "ik_seed=current joint positions (ArticulationKinematicsSolver warm start)")
             log(f"selfdemo loop={args.loop if args.loop else 'forever'} loop_slots={loop_slots} "
                 f"tcp_speed={args.tcp_speed} "
                 f"joint_speed={args.joint_speed} phase_pause_s={args.phase_pause_s}")
             for phase, tcp, gripper, _wait in demo["plan"]:
                 log(f"selfdemo plan phase={phase} tcp={format_joints(tcp)} gripper={gripper}")
 
+        def tool_orientation(tcp):
+            return tool_quat_for(args.tool_quat, tcp, tuple(map(float, robot.get_world_pose()[0])), args.tool_yaw)
+
         def flange_target(tcp):
-            offset = quat_rotate(args.tool_quat, args.tcp_offset)
+            offset = quat_rotate(tool_orientation(tcp), args.tcp_offset)
             return np.array([t - o for t, o in zip(tcp, offset, strict=True)])
 
         def selfdemo_result(event):
@@ -1174,6 +1215,19 @@ def run(args):
                 demo["steps"] = demo["wait_updates"] if wait else interpolation_steps(demo["start"], goal,
                                                                                       args.tcp_speed)
                 demo["step"] = 0
+                demo["joint_path"] = None
+                if phase in args.joint_space_phases and not wait:
+                    solution, solved = solver.compute_inverse_kinematics(
+                        target_position=flange_target(goal), target_orientation=np.array(tool_orientation(goal)))
+                    if solved:
+                        indices = np.array(solution.joint_indices)  # Lula cspace order, not necessarily --arm-joints
+                        start_joints = tuple(map(float, robot.get_joint_positions()[indices]))
+                        goal_joints = tuple(map(float, solution.joint_positions))
+                        demo["joint_path"] = (start_joints, goal_joints, indices)
+                        demo["steps"] = joint_steps(start_joints, goal_joints, args.joint_speed, dt)
+                        log(f"selfdemo joint_space phase={phase} goal_joints={format_joints(goal_joints)}")
+                    else:
+                        log(f"selfdemo joint_space phase={phase} ik_failed_at_goal; falling back to TCP line")
                 seq.mode = "run"
                 log(f"selfdemo cycle={seq.cycle} slot={demo['letter']} phase={phase} steps={demo['steps']}")
                 set_gripper(gripper == "close")
@@ -1196,9 +1250,17 @@ def run(args):
                 if event:
                     selfdemo_result(event)
                 return
+            if demo["joint_path"] is not None:
+                start_joints, goal_joints, indices = demo["joint_path"]
+                robot.apply_action(ArticulationAction(
+                    joint_positions=np.array(lerp(start_joints, goal_joints, demo["step"] / max(1, demo["steps"]))),
+                    joint_indices=indices))
+                set_gripper(gripper == "close")
+                demo["step"] += 1
+                return
             target = goal if wait else lerp(demo["start"], goal, demo["step"] / max(1, demo["steps"]))
             action, solved = solver.compute_inverse_kinematics(target_position=flange_target(target),
-                                                               target_orientation=np.array(args.tool_quat))
+                                                               target_orientation=np.array(tool_orientation(target)))
             if solved:
                 robot.apply_action(action)
             elif demo["step"] % 60 == 0:
@@ -1276,6 +1338,8 @@ def run(args):
         sim_elapsed = clock.read_graph_sim_time() - sim_started
         if stop_event.is_set():
             reason = "sigint"
+        if reason == "app_stopped":
+            log_app_state(simulation_app)
         log(f"stop reason={reason} updates={updates} wall_s={elapsed:.3f} "
             f"loop_hz={updates / elapsed if elapsed > 0 else 0.0:.2f} sim_s={sim_elapsed:.3f} "
             f"rtf={sim_elapsed / elapsed if elapsed > 0 else 0.0:.3f}")

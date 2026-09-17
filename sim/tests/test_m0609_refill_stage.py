@@ -233,6 +233,35 @@ class GraspTests(unittest.TestCase):
         self.assertFalse(STAGE.grasp_verified(True, None, 0.20, 0.01))
 
 
+class P4Tests(unittest.TestCase):
+    def test_dof_type_names_follow_tensor_enum(self):
+        self.assertEqual({0: "rotation", 1: "translation"}, STAGE.DOF_TYPE_NAMES)
+
+    def test_joint_space_and_tool_yaw_defaults(self):
+        args = args_for()
+        self.assertEqual(["to_shelf"], args.joint_space_phases)
+        self.assertEqual("fixed", args.tool_yaw)
+        self.assertEqual([], args_for("--joint-space-phases").joint_space_phases)
+
+    def test_fixed_tool_yaw_keeps_the_quaternion(self):
+        self.assertEqual((0.0, 1.0, 0.0, 0.0), STAGE.tool_quat_for((0.0, 1.0, 0.0, 0.0), (0.3, 0.3, 0.1), (0, 0, 0),
+                                                                   "fixed"))
+
+    def test_radial_tool_yaw_turns_with_the_bearing(self):
+        down = (0.0, 1.0, 0.0, 0.0)
+        ahead = STAGE.tool_quat_for(down, (0.35, 0.0, 0.1), (0.0, 0.0, 0.0), "radial")
+        for e, a in zip(down, ahead, strict=True):
+            self.assertAlmostEqual(e, a)
+        left = STAGE.tool_quat_for(down, (0.0, 0.35, 0.1), (0.0, 0.0, 0.0), "radial")
+        # tool x axis (fingers) turns from world +x to world +y; tool z still points down
+        x_axis = STAGE.quat_rotate(left, (1.0, 0.0, 0.0))
+        z_axis = STAGE.quat_rotate(left, (0.0, 0.0, 1.0))
+        for e, a in zip((0.0, 1.0, 0.0), x_axis, strict=True):
+            self.assertAlmostEqual(e, a)
+        for e, a in zip((0.0, 0.0, -1.0), z_axis, strict=True):
+            self.assertAlmostEqual(e, a)
+
+
 class LayoutTests(unittest.TestCase):
     def test_default_layout_is_consistent(self):
         self.assertEqual([], STAGE.validate_layout(args_for()))

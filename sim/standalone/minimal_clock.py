@@ -271,6 +271,14 @@ def run(args):
             else:
                 next_tick = time.monotonic()  # Behind schedule: do not burst to catch up.
 
+        if not stop_event.is_set() and not (args.duration and time.monotonic() - started >= args.duration):
+            # 9/17 master02 GUI run ended with app_stopped after 9.7 s; record which term of is_running() was false.
+            try:
+                print(f"{LOG_PREFIX} app_state kit_running={simulation_app._app.is_running()} "
+                      f"exiting={simulation_app.is_exiting()} "
+                      f"stage_missing={simulation_app.context.get_stage() is None}", flush=True)
+            except Exception as exc:  # diagnostics only
+                print(f"{LOG_PREFIX} app_state unavailable {type(exc).__name__}: {exc}", flush=True)
         elapsed = time.monotonic() - started
         sim_elapsed = read_graph_sim_time() - sim_started
         reason = "sigint" if stop_event.is_set() else ("duration" if simulation_app.is_running() else "app_stopped")
