@@ -7,6 +7,7 @@
 | 계약 | 상태 | 범위 |
 | --- | --- | --- |
 | [배송 한 바퀴 v1](delivery-contract-v1.md) | proposed | 노드 배치, 토픽·서비스·액션 이름과 QoS, 프레임, 시간·epoch, 인터락, 리셋 barrier, 타임아웃, 이벤트 순서, 인터페이스 v1.1 변경 목록 |
+| [관제 웹 서비스](web-console.md) | proposed | 웹 백엔드·프론트 구성과 띄우는 단계. 계약 v1 의 GUI 소비자 자리이며 계약을 바꾸지 않는다 |
 
 트립 순서를 미는 방식은 [ADR 0001](../adr/0001-orchestrator-trip-fsm.md).
 
