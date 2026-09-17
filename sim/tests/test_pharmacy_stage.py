@@ -277,15 +277,19 @@ class RailRefillPlanTests(unittest.TestCase):
         cell = cells[room["pick_cell"]]
         self.canister = (cell[0], cell[1], cell[2] + room["canister_size"][2] / 2)
         self.room = room
-        self.plan = layout.plan_rail_refill(self.canister, room["canister_size"][2], self.inlets["a"],
-                                            room["inlet_size"], room["inlet_wall"], room["rail_origin"],
-                                            room["reach_offset"], (-1.2, 1.2), (-0.3, 0.3), room["clearance"],
-                                            room["grip_depth"], shelf_front_y=room["shelf_origin"][1],
-                                            pull_margin=0.12)
+        self.limits = ((-room["rail_x_stroke"] / 2, room["rail_x_stroke"] / 2),
+                       (-room["rail_y_stroke"] / 2, room["rail_y_stroke"] / 2))
+        self.plans = {letter: layout.plan_rail_refill(self.canister, room["canister_size"][2], self.inlets[letter],
+                                                      room["inlet_size"], room["inlet_wall"], room["rail_origin"],
+                                                      room["reach_offset"], *self.limits, room["clearance"],
+                                                      room["grip_depth"], shelf_front_y=room["shelf_origin"][1],
+                                                      pull_margin=0.12)
+                      for letter in ("a", "b")}
+        self.plan = self.plans["a"]
 
     def test_phase_order_and_grippers(self):
         self.assertEqual(["rail_to_shelf", "shelf_front", "above_canister", "descend", "grasp", "lift", "pull_out",
-                          "rail_to_inlet", "above_inlet", "insert", "release", "retreat", "rail_home"],
+                          "raise", "rail_to_inlet", "above_inlet", "insert", "release", "retreat", "rail_home"],
                          [s[0] for s in self.plan])
         self.assertEqual("close", {s[0]: s[3] for s in self.plan}["rail_to_inlet"])  # carries the canister
         self.assertEqual({"rail"}, {s[1] for s in self.plan if s[0].startswith("rail_")})
@@ -293,7 +297,8 @@ class RailRefillPlanTests(unittest.TestCase):
     def test_rail_targets_stay_within_strokes_and_park_the_base_near_the_target(self):
         for phase, kind, target, _g in self.plan:
             if kind == "rail":
-                self.assertTrue(-1.2 <= target[0] <= 1.2 and -0.3 <= target[1] <= 0.3, phase)
+                (xl, xh), (yl, yh) = self.limits
+                self.assertTrue(xl <= target[0] <= xh and yl <= target[1] <= yh, phase)
         steps = {s[0]: s for s in self.plan}
         ox, oy, _oz = self.room["rail_origin"]
         base = (ox + steps["rail_to_shelf"][2][0], oy + steps["rail_to_shelf"][2][1])
@@ -304,23 +309,43 @@ class RailRefillPlanTests(unittest.TestCase):
         front_y = self.room["shelf_origin"][1]
         tcp_before_rail = {s[0]: s[2] for s in self.plan}
         self.assertLess(tcp_before_rail["pull_out"][1], front_y)
-        self.assertEqual(steps.index("pull_out") + 1, steps.index("rail_to_inlet"))
+        self.assertEqual(steps.index("pull_out") + 2, steps.index("rail_to_inlet"))
         self.assertEqual(tcp_before_rail["pull_out"][2], tcp_before_rail["lift"][2])  # straight out along y
 
     def test_without_front_there_is_no_pull_out(self):
         plan = self.layout.plan_rail_refill(self.canister, 0.12, self.inlets["a"], (0.1, 0.1, 0.12), 0.01,
                                             (0, 0.2, 0), (0, 0.4), (-1.2, 1.2), (-0.3, 0.3), 0.06, 0.05)
         self.assertNotIn("pull_out", [s[0] for s in plan])
+        self.assertIn("raise", [s[0] for s in plan])
 
     def test_rail_targets_stay_inside_the_limits(self):
+        (xl, xh), (yl, yh) = self.limits
         for _phase, kind, target, _g in self.plan:
             if kind == "rail":
-                self.assertTrue(-1.18 - 1e-9 <= target[0] <= 1.18 + 1e-9 and -0.28 - 1e-9 <= target[1] <= 0.28 + 1e-9)
+                self.assertTrue(xl + 0.02 - 1e-9 <= target[0] <= xh - 0.02 + 1e-9)
+                self.assertTrue(yl + 0.02 - 1e-9 <= target[1] <= yh - 0.02 + 1e-9)
+
+    def test_every_arm_target_is_within_reach_and_off_the_base_axis(self):
+        # 9/17 d38a2c2: above_canister stayed 5 cm short with the old rail. Distance check only (no IK): shoulder to
+        # flange under 0.85 m (M0609 reach 0.9 m) and at least 0.1 m sideways from the base axis.
+        for letter, plan in self.plans.items():
+            for phase, distance, horizontal in self.layout.plan_reach(plan, self.room["rail_origin"],
+                                                                        self.room["carriage_height"]):
+                self.assertLess(distance, 0.85, (letter, phase))
+                self.assertGreaterEqual(horizontal, 0.1, (letter, phase))
+
+    def test_heights_split_shelf_carry_and_empty(self):
+        steps = {s[0]: s[2] for s in self.plan}
+        top = self.canister[2] + self.room["canister_size"][2] / 2
+        self.assertAlmostEqual(top + self.room["clearance"], steps["above_canister"][2])
+        self.assertEqual(steps["pull_out"][:2], steps["raise"][:2])
+        self.assertGreater(steps["raise"][2], steps["pull_out"][2])  # rises only once out of the shelf
+        self.assertEqual(steps["raise"][2], steps["above_inlet"][2])
+        self.assertLess(steps["retreat"][2], steps["above_inlet"][2])  # empty gripper needs less height
 
     def test_retreat_backs_off_toward_the_rail(self):
         steps = {s[0]: s[2] for s in self.plan}
         self.assertLess(steps["retreat"][1], steps["insert"][1])
-        self.assertEqual(steps["above_inlet"][2], steps["retreat"][2])
 
     def test_phase_tolerances(self):
         tol = self.layout.phase_tolerance
@@ -334,7 +359,8 @@ class RailRefillPlanTests(unittest.TestCase):
         below_tcp = size - self.room["grip_depth"]
         inlet = self.inlets["a"]
         rim = inlet[2] + self.room["inlet_size"][2] / 2
-        self.assertGreaterEqual(steps["lift"][2] - below_tcp, rim + self.room["clearance"] - 1e-9)
+        self.assertGreaterEqual(steps["raise"][2] - below_tcp, rim + self.room["clearance"] - 1e-9)
+        self.assertGreaterEqual(steps["above_inlet"][2] - below_tcp, rim + self.room["clearance"] - 1e-9)
         bottom = steps["insert"][2] - below_tcp
         self.assertGreater(bottom, inlet[2] - self.room["inlet_size"][2] / 2)
         self.assertLess(bottom, rim)

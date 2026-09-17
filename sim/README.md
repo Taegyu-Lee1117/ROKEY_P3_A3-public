@@ -345,7 +345,7 @@ simulation 레인(세준)의 몫이다. 여기서는 구현하지 않고 후보�
 | 토픽 | 방향 | QoS | 필드 | 대응 계약 |
 | --- | --- | --- | --- | --- |
 | `/isaac/pharmacy/dispense_request` | 어댑터 → Isaac | reliable, volatile, depth 10 | `v`, `request_id`(비어 있으면 안 됨), `order_id` | `/pharmacy/dispense` 요청 |
-| `/isaac/pharmacy/dispense_response` | Isaac → 어댑터 | reliable, volatile, depth 10 | `v`, `request_id`, `order_id`(요청 값 그대로), `accepted`, `message`(수락이면 `""`, 거부면 `belt_occupied`·`unknown_order`·`not_ready` 중 하나) | `/pharmacy/dispense` 응답 |
+| `/isaac/pharmacy/dispense_response` | Isaac → 어댑터 | reliable, volatile, depth 10 | `v`, `request_id`, `order_id`(요청 값 그대로), `accepted`, `message`(수락이면 `""`, 거부면 계약 세 값 `belt_occupied`·`unknown_order`·`not_ready` 또는 스테이지 전용 `pool_exhausted`) | `/pharmacy/dispense` 응답 |
 | `/isaac/sim/reset_request` | 어댑터 → Isaac | reliable, volatile, depth 10 | `v`, `epoch` | `/sim/reset` 요청 |
 | `/isaac/sim/reset_response` | Isaac → 어댑터 | reliable, volatile, depth 10 | `v`, `epoch`(요청 값 그대로), `ok`, `message`(성공이면 `""`) | `/sim/reset` 응답 |
 | `/isaac/pharmacy/belt` | Isaac → 어댑터 | reliable, volatile, depth 1, 5 Hz(wall) | `v`, `stamp`, `occupied`, `at_end`, `order_id`(비었으면 `""`), `epoch` | `/pharmacy/belt` `BeltState` |
@@ -384,7 +384,7 @@ simulation 레인(세준)의 몫이다. 여기서는 구현하지 않고 후보�
 ```
 
 배출 판정 순서(Isaac): 준비 안 됨(기동 중·리셋 처리 중) → `not_ready`, `order_id` 가 `ord-` 숫자 4자리가 아니거나 `--order-pool` 에 없음 → `unknown_order`, 벨트에 봉투가 있음 → `belt_occupied`, 미리 만든 봉투가 전부 나가 있음(벨트·상판) → `pool_exhausted`, 아니면 수락.
-**`pool_exhausted` 는 계약 2.1 의 세 값(`belt_occupied`·`unknown_order`·`not_ready`)에 없는 스테이지 전용 값이다.** 멈추는 대신 거부하려고 넣었다(9/17 작전 세션 요청). 어댑터·오케스트레이터가 이 값을 어떻게 다룰지는 정하지 않았다. 수락하면 봉투를 벨트 시작에 스폰하고 벨트를 돌리고 `DISPENSED` 를 낸다.
+**`pool_exhausted` 는 계약 2.1 의 세 값(`belt_occupied`·`unknown_order`·`not_ready`)에 없는 스테이지 전용 값이다.** 멈추는 대신 거부하려고 넣었다(9/17 작전 세션 요청). 어댑터(#108 `9eaf573`)는 세 값 밖 `message` 를 그대로 넘기고 경고를 찍는다. orchestrator 는 거부를 2 s 간격으로 최대 3회 다시 부른 뒤 그 주문을 `ABORT`(reason = message)로 닫는다(작전 세션 전달). 수락하면 봉투를 벨트 시작에 스폰하고 벨트를 돌리고 `DISPENSED` 를 낸다.
 배출·리셋 응답 시한(계약 7절: `Dispense` 2 s, `Reset` 30 s wall)은 어댑터가 잰다.
 이 표를 바꾸면 `"v"` 를 올리고 어댑터와 같은 PR 흐름으로 맞춘다.
 
@@ -664,15 +664,16 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 | 조제기 | 키 큰 캐비닛. 레일 쪽 면 선반에 보충 투입구 A(파랑)·B(초록, 위가 열린 칸), 복도 쪽 면에 약 출구 | `--dispenser-origin`(1.0 1.0 0), `--dispenser-size`(0.7 0.6 1.6), `--inlet-size`, `--inlet-height`(0.85) |
 | 컨베이어 | 출구에서 시작해 벽 구멍을 지나 복도 적재 위치까지. Isaac 5.1 `isaacsim.asset.gen.conveyor` 의 `CreateConveyorBelt` 로 만든다(직접 물리 구현 없음) | `--belt-length`(1.6), `--belt-width`(0.25), `--belt-top`(0.75), `--belt-speed`(0.15) |
 | 벽·문 | 조제실/복도 경계. 벨트 구멍과 사람용 문(AMR 은 들어오지 않는다) | `--wall-x`(2.7), `--door-y`(-0.6) |
-| 2축 레일 | 바닥 X 트랙 + X 캐리지 + Y 캐리지(받침대). 직선 관절 `rail_x`·`rail_y` 와 M0609 가 한 articulation | `--rail-origin`(0 0.2 0), `--rail-x-stroke`(2.4), `--rail-y-stroke`(0.6), `--carriage-height`(0.6), `--rail-drive`(1e5 1e4 5e3, 우리 선택값), `--reach-offset`(0 0.40) |
+| 2축 레일 | 바닥 X 트랙 + X 캐리지 + Y 캐리지(받침대). 직선 관절 `rail_x`·`rail_y` 와 M0609 가 한 articulation | `--rail-origin`(0 0.30 0), `--rail-x-stroke`(2.4), `--rail-y-stroke`(0.66), `--carriage-height`(0.6), `--rail-drive`(1e5 1e4 5e3, 우리 선택값), `--reach-offset`(0.15 0.30) |
 | M0609 | `--robot-usd` 를 주면 받침대 위에 올린다. 수업 자산의 `root_joint` 를 월드 고정에서 Y 캐리지 고정으로 바꾸고 articulation root 를 레일로 옮긴다 | `--robot-usd`, `--robot-child`(m0609), `--arm-drive`(1e8 1e4 1e8) |
 
-좌표·크기는 전부 임시다. 받침대 0.6 m, 레일 원점 y 0.2, 윗단 선반 0.8 m 는 M0609 도달 거리(약 0.9 m)와 수업 예제 TCP 오프셋으로 계산해 잡았다(계산상 베이스에서 수평 약 0.4 m, 높이 약 0.6 m). **Isaac 에서 도달 여부와 레일 위 흔들림은 확인하지 않았다.**
+좌표·크기는 전부 임시다. 9/17 d38a2c2 실행에서 레일 원점 y 0.2·Y ±0.3 으로는 선반 칸 위(z 1.10)에 5 cm 못 닿았다. 그래서 원점 y 0.30·Y ±0.33 으로 레일을 선반 쪽으로 더 보내고, 목표에서 x 0.15·y 0.30 떨어져 세운다(베이스 축 바로 위 목표를 피하려고).
+높이도 나눴다: 선반에서는 약통 윗면 + 여유(0.98 m), 투입구로 옮길 때만 운반 높이(1.10 m)로 올리고(선반 앞에서 `raise`), 놓은 뒤 빈손은 투입구 테두리 + 여유(1.03 m). 기본 칸과 투입구 A·B 의 모든 팔 목표가 어깨-플랜지 거리 0.85 m 안, 베이스 축에서 0.1 m 이상인지 테스트가 본다(거리 검사일 뿐 IK 아님, 어깨 높이 0.135 m 는 어림값). 윗단이라도 레일 X 끝을 넘는 칸(왼쪽 끝)은 축 가까이 서게 된다. **Isaac 에서 도달 여부는 확인하지 않았다.**
 
 ### 모드
 
 - `--mode selfdemo`(기본): ROS 없이 배출 → 벨트 → 끝 정지 → `--pick-delay-s` 뒤 봉투 제거 → 다음 배출(`--loop`, 0 = 무한).
-  `--robot-usd`·`--urdf`·`--robot-description` 이 있으면 **보충 반복**도 같이 돈다(`--refill-loop`, 0 = 무한): 레일로 선반 앞 이동 → 집을 칸 약통 위 → 내려가 잡기 → 들기 → 레일로 투입구 앞 이동 → 투입구 위 → 넣기 → 놓기 → 올라오기 → 레일 원점 → 약통을 칸에 되돌림. 바퀴마다 투입구 A·B 번갈아.
+  `--robot-usd`·`--urdf`·`--robot-description` 이 있으면 **보충 반복**도 같이 돈다(`--refill-loop`, 0 = 무한): 레일로 선반 앞 이동 → 선반 앞 → 약통 위 → 내려가 잡기 → 들기 → 선반 앞으로 빼기 → 운반 높이로 올리기 → 레일로 투입구 앞 이동 → 투입구 위 → 넣기 → 놓기 → 물러나기 → 레일 원점 → 약통을 칸에 되돌림. 바퀴마다 투입구 A·B 번갈아.
   선반에는 앞쪽 지점(`--pull-margin`)을 거쳐 y 방향으로만 드나들고, 약통이 선반 밖일 때만 레일이 움직인다. 각 단계는 계획한 움직임 뒤 오차가 허용치 안이 되거나, `--phase-timeout-s` 에 계획 시간을 더한 만큼이 지나야 끝난다. 허용치는 레일 `--rail-tolerance`(0.01 m), 잡기·넣기 `--tcp-tolerance`(0.01 m), 지나가는 자세(위·들기·빼기·물러나기) `--via-tolerance`(0.03 m). 레일 목표는 관절 한계 0.02 m 안쪽으로 잡는다.
   `--mode ros --ros-refill-selfdemo` 면 ros 모드에서도 이 보충 반복을 스스로 돌린다(그동안 `/m0609/*` 명령은 무시). 어댑터 연결 시험에서 보충을 같은 화면에 보이려는 옵션이다. 리셋이 오면 사이클도 처음으로.
   `--mode ros --ros-pick-stand-in-s N` 이면 `POUCH_AT_END` 뒤 N sim s 에 봉투를 주차로 돌리고 벨트를 비운다(`ros pick_stand_in …`). 스텁 팔은 봉투를 실제로 집지 않으므로 이게 없으면 같은 epoch 의 두 번째 배출이 `belt_occupied` 로 거부된다. 기본은 꺼짐(진짜 UR5 가 집을 때).

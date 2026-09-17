@@ -123,7 +123,8 @@ def rail_boxes(origin, x_stroke, y_stroke, base_height, carriage_height):
     The moving carriages are articulation links built in scene.py; these are the fixed tracks."""
     ox, oy, oz = origin
     boxes = []
-    for side, dy in (("Left", -(y_stroke / 2 + 0.15)), ("Right", y_stroke / 2 + 0.15)):
+    # Tracks just outside the carriage travel; wider offsets ran into the shelf once the rail moved toward it.
+    for side, dy in (("Left", -(y_stroke / 2 + 0.05)), ("Right", y_stroke / 2 + 0.05)):
         boxes.append(Box(f"RailX{side}", (ox, oy + dy, oz + base_height / 2), (x_stroke + 0.4, 0.06, base_height),
                          COLORS["rail"], "fixed"))
     return boxes
@@ -143,41 +144,48 @@ def plan_rail_refill(canister_xyz, canister_height, inlet_center, inlet_size, in
     """One refill cycle on the rail: park at the shelf, pick the canister top-down, park at the inlet, insert, go home.
 
     Steps are (phase, kind, target, gripper): kind "rail" (target = rail joint positions), "tcp" (target = TCP xyz
-    moved in a straight line), "hold" (stay, gripper settles). Carry height clears both the canister top and the
-    inlet rim with the canister hanging grip_depth below its top.
-    With shelf_front_y, the TCP enters and leaves the shelf straight along y through a point pull_margin in front of
-    it, so the rail never moves while the canister is inside the rack (9/17 master02: the rail stopped 0.35 m short
-    while carrying; a canister dragging along the rack's side panel is one explanation, not confirmed)."""
+    moved in a straight line), "hold" (stay, gripper settles).
+    Heights (9/17 master02 d38a2c2: above_canister at z 1.10 stayed 5 cm short with rail_y at its limit):
+    - shelf_z = canister top + clearance for everything at the shelf (the top row is open, nothing above it);
+    - carry_z clears the inlet rim with the canister hanging below the TCP; the TCP rises to it only after the
+      canister is out in front of the shelf (raise), because the inlets stand right in front of the dispenser;
+    - free_z = inlet rim + clearance for the empty gripper after release.
+    With shelf_front_y, the TCP enters and leaves the shelf straight along y through a point pull_margin in front, so
+    the rail never moves while the canister is inside the rack (9/17: a canister kept at shelf depth hit the
+    dispenser body while the rail moved)."""
     cx, cy, cz = canister_xyz
     top = cz + canister_height / 2.0
     below_tcp = canister_height - grip_depth
     inlet_top = inlet_center[2] + inlet_size[2] / 2.0
     inlet_floor = inlet_center[2] - inlet_size[2] / 2.0 + inlet_wall
-    safe_z = max(top + clearance, inlet_top + clearance + below_tcp)
+    shelf_z = top + clearance
+    carry_z = max(inlet_top + clearance + below_tcp, shelf_z)
+    free_z = inlet_top + clearance
     grasp = (cx, cy, top - grip_depth)
-    above_canister = (cx, cy, safe_z)
-    above_inlet = (inlet_center[0], inlet_center[1], safe_z)
+    above_canister = (cx, cy, shelf_z)
+    above_inlet = (inlet_center[0], inlet_center[1], carry_z)
     insert = (inlet_center[0], inlet_center[1], inlet_floor + 0.005 + below_tcp)
-    # 9/17 master02 4c07d8f: a target exactly at the joint limit (rail_y 0.30) settled at 0.28 and timed out, so
-    # targets stay limit_margin inside the strokes.
+    # A target exactly at the joint limit (rail_y 0.30) settled at 0.28 and timed out, so targets stay inside.
     x_in = (x_limits[0] + limit_margin, x_limits[1] - limit_margin)
     y_in = (y_limits[0] + limit_margin, y_limits[1] - limit_margin)
     shelf_rail = rail_target((cx, cy), reach_offset, x_in, y_in, rail_origin[:2])
     inlet_rail = rail_target(inlet_center[:2], reach_offset, x_in, y_in, rail_origin[:2])
-    # Retreat backs off toward the rail as well as up (the straight-up point missed by 0.16 m on 9/17).
-    back_off = (inlet_center[0], inlet_center[1] - retreat_back, safe_z)
-    front = None if shelf_front_y is None else (cx, shelf_front_y - pull_margin, safe_z)
+    back_off = (inlet_center[0], inlet_center[1] - retreat_back, free_z)
+    front_y = None if shelf_front_y is None else shelf_front_y - pull_margin
     steps = [("rail_to_shelf", "rail", shelf_rail, "open")]
-    if front:
-        steps.append(("shelf_front", "tcp", front, "open"))
+    if front_y is not None:
+        steps.append(("shelf_front", "tcp", (cx, front_y, shelf_z), "open"))
     steps += [
         ("above_canister", "tcp", above_canister, "open"),
         ("descend", "tcp", grasp, "open"),
         ("grasp", "hold", grasp, "close"),
         ("lift", "tcp", above_canister, "close"),
     ]
-    if front:
-        steps.append(("pull_out", "tcp", front, "close"))
+    if front_y is not None:
+        steps.append(("pull_out", "tcp", (cx, front_y, shelf_z), "close"))
+        steps.append(("raise", "tcp", (cx, front_y, carry_z), "close"))
+    else:
+        steps.append(("raise", "tcp", (cx, cy, carry_z), "close"))
     return steps + [
         ("rail_to_inlet", "rail", inlet_rail, "close"),
         ("above_inlet", "tcp", above_inlet, "close"),
@@ -188,8 +196,33 @@ def plan_rail_refill(canister_xyz, canister_height, inlet_center, inlet_size, in
     ]
 
 
-VIA_PHASES = ("rail_to_shelf", "shelf_front", "above_canister", "lift", "pull_out", "rail_to_inlet", "above_inlet",
-              "retreat", "rail_home")  # pass-through poses: a looser tolerance is enough
+def reach_distance(base_xyz, tcp_xyz, tool_length=0.19671, shoulder_height=0.135):
+    """Straight-line distance from the arm shoulder to the flange for a tool pointing down.
+
+    A plain distance check, not IK: tool_length is the class-example TCP offset on link_6, shoulder_height is our
+    rough M0609 base-to-joint_2 height (not measured). Doosan lists the M0609 reach as 900 mm."""
+    shoulder = (base_xyz[0], base_xyz[1], base_xyz[2] + shoulder_height)
+    flange = (tcp_xyz[0], tcp_xyz[1], tcp_xyz[2] + tool_length)
+    return sum((a - b) ** 2 for a, b in zip(shoulder, flange, strict=True)) ** 0.5
+
+
+def plan_reach(plan, rail_origin, carriage_height, **kwargs):
+    """(phase, shoulder-to-flange distance, horizontal distance from the base axis) for every tcp/hold step, with the
+    base where the last rail step parked it."""
+    rail = (0.0, 0.0)
+    out = []
+    for phase, kind, target, _gripper in plan:
+        if kind == "rail":
+            rail = target
+            continue
+        base = (rail_origin[0] + rail[0], rail_origin[1] + rail[1], rail_origin[2] + carriage_height)
+        horizontal = ((target[0] - base[0]) ** 2 + (target[1] - base[1]) ** 2) ** 0.5
+        out.append((phase, reach_distance(base, target, **kwargs), horizontal))
+    return out
+
+
+VIA_PHASES = ("rail_to_shelf", "shelf_front", "above_canister", "lift", "pull_out", "raise", "rail_to_inlet",
+              "above_inlet", "retreat", "rail_home")  # pass-through poses: a looser tolerance is enough
 
 
 def phase_tolerance(phase, kind, rail_tolerance, tcp_tolerance, via_tolerance):
@@ -250,11 +283,15 @@ def default_layout():
     return {
         # Reach (M0609 about 0.9 m, TCP 0.197 below link_6 from the class example): base on a 0.6 m pedestal, rail
         # origin 0.2 m toward the shelf, top row surface at 0.8 m. Not verified in Isaac.
-        "rail_origin": (0.0, 0.2, 0.0), "rail_x_stroke": 2.4, "rail_y_stroke": 0.6, "rail_base_height": 0.05,
+        # 9/17 d38a2c2: with the origin at y 0.2 and ±0.3 the base stopped 0.43 m short of the shelf cell centre and
+        # the arm could not reach above it. Origin y 0.30 and ±0.33 let the base park 0.3 m from the cell.
+        "rail_origin": (0.0, 0.30, 0.0), "rail_x_stroke": 2.4, "rail_y_stroke": 0.66, "rail_base_height": 0.05,
         "carriage_height": 0.6,
         "shelf_origin": (-1.3, 0.75, 0.0), "shelf_cols": 5, "shelf_rows": 3, "shelf_cell": (0.30, 0.25),
         "shelf_depth": 0.32, "shelf_plinth": 0.30, "canister_size": (0.06, 0.06, 0.12), "pick_cell": (2, 4),
-        "reach_offset": (0.0, 0.40), "clearance": 0.06, "grip_depth": 0.05,
+        # The base parks 0.15 m to the side and 0.30 m in front of each target so no TCP point sits right above the
+        # base axis (the pull-out point in front of the shelf would otherwise be 0.02 m from it).
+        "reach_offset": (0.15, 0.30), "clearance": 0.06, "grip_depth": 0.05,
         "dispenser_origin": (1.0, 1.0, 0.0), "dispenser_size": (0.7, 0.6, 1.6), "inlet_size": (0.10, 0.10, 0.12),
         "inlet_height": 0.85, "inlet_wall": 0.01, "outlet_height": 0.75, "outlet_size": (0.08, 0.20, 0.12),
         "belt_length": 1.6, "belt_width": 0.25, "belt_top": 0.75,
