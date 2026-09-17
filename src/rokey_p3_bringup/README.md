@@ -21,7 +21,7 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | --- | --- | --- |
 | `use_stub_arm` | `true` | `PickPouch`, `ScanTag`, `/m0609/refill` 서버와 `arm/at_home` |
 | `use_stub_fleet` | `true` | `GoToZone` 서버와 `base/stopped` |
-| `use_stub_sim` | `true` | `/clock`, `Dispense`, `Reset`, `/pharmacy/belt`, `gripper/holding`, `/evaluator/cabinet` |
+| `use_stub_sim` | `true` | `/clock`, `Dispense`, `Reset`, `/pharmacy/belt`, `gripper/holding`, `/evaluator/cabinet`, `/m0609/joint_states`, `/m0609/gripper/holding` |
 | `use_stub_detector` | `true` | `tag_reads`, `pouches` |
 | `use_stub_m0609` | `true` | stub_arm 의 `/m0609/refill` 서버. `false` 면 `ros2 run rokey_p3_manipulation m0609_arm` 을 따로 띄운다 |
 | `max_requests` | `1` | 발행기가 보낼 요청 수. 0 이면 주문 풀 전부 |
@@ -51,6 +51,12 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 - `stub_detector` 는 `POUCH_LOADED` 로 상판 봉투를 세고, `ARRIVED` 로 인식표를 보고,
   `AUTH_OK` 뒤부터 봉투를 검출한 것으로 본다.
 - `stub_sim` 은 `/clock` 을 되감지 않는다. 리셋 때 씬 상태만 지운다. sim time 되감기는 Isaac 것이고 L3 에서 본다.
+- `stub_sim` 은 브릿지가 M0609 를 아직 안 낼 때 `m0609_arm` 의 닫힌 루프를 닫는다(노드 파라미터 `emulate_m0609`, 기본 `true`).
+  - `/m0609/joint_states` 를 S 30 Hz 로 낸다. 시작은 전부 0(홈)이고, `/m0609/arm/joint_command` 의 position 을 다음 발행부터 그대로 되돌린다. 보간·지연·관절 한계가 없다.
+  - `/m0609/gripper/holding` 을 H 10 Hz 로 낸다. `/m0609/gripper/command` 가 true 면 `m0609_settle_s`(기본 0.2 s) 뒤 true, false 면 바로 false 다. 캐니스터가 그 자리에 있는지는 보지 않는다.
+  - 관절 이름은 `m0609_joint_names`(기본 `joint_1`-`joint_6`, `m0609_arm` 기본값과 같다). USD 의 실제 이름은 마스터에서 확인한다. 모르는 이름이 섞인 명령은 통째로 버린다.
+  - `/sim/reset` 이면 관절 0, 그리퍼 열림. 계약 6절 2 에는 M0609 항목이 아직 없다.
+  - 브릿지가 M0609 를 내면 `emulate_m0609:=false`. 안 그러면 `/m0609/joint_states` 작성자가 둘이 된다.
 
 ## 테스트
 

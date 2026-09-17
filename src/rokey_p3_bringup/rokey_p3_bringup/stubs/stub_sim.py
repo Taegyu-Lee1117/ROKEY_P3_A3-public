@@ -6,6 +6,14 @@
 지름길 둘:
 - 봉투가 어느 보관함에 들어갔는지는 주문 풀 파일로 안다. 스텁은 볼 수 없다.
 - /clock 을 되감지 않는다. 리셋 때 씬 상태만 지운다. sim time 되감기는 Isaac 것이고 L3 에서 본다.
+
+M0609(emulate_m0609=true, 기본). 브릿지가 M0609 를 아직 안 낼 때 m0609_arm 의 닫힌 루프를 닫는다.
+- 내는 것: /m0609/joint_states(S 30 Hz, 시작은 전부 0 = 홈), /m0609/gripper/holding(H 10 Hz).
+- 받는 것: /m0609/arm/joint_command, /m0609/gripper/command.
+- 관절은 받은 position 을 다음 발행부터 그대로 되돌린다. 보간·지연·관절 한계가 없다. 스텁은 물리가 아니다.
+- 그리퍼는 닫기 뒤 m0609_settle_s 가 지나면 holding true, 열기면 바로 false.
+  캐니스터가 그 자리에 있는지는 보지 않는다. 이것도 지름길이다.
+브릿지가 M0609 를 내면 emulate_m0609=false. 안 그러면 /m0609/joint_states 작성자가 둘이 된다.
 """
 
 import time
@@ -16,12 +24,18 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rosgraph_msgs.msg import Clock
+from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool
 
 from rokey_p3_bringup.stubs import common
 from rokey_p3_interfaces.msg import BeltState, CabinetObservation
 from rokey_p3_interfaces.srv import Dispense, Reset
-from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
+from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos, sensor_qos
+
+#: m0609_arm(PR #51) 의 DEFAULT_JOINT_NAMES 와 같은 문자열이다. USD 조인트의 실제 이름은 아직 모른다.
+#: 마스터에서 확인하면 양쪽 파라미터(m0609_joint_names, joint_names)로 덮는다.
+M0609_JOINT_NAMES = ('joint_1', 'joint_2', 'joint_3', 'joint_4', 'joint_5', 'joint_6')
+M0609_JOINT_RATE_HZ = 30.0      # 계약 2.1절: joint_states 는 S, 30 Hz
 
 
 class StubSim(Node):
@@ -53,6 +67,7 @@ class StubSim(Node):
         self._events = common.EventIo(self, 'dispenser', self._on_event, self._stamp)
         self.create_service(Dispense, '/pharmacy/dispense', self._on_dispense, callback_group=group)
         self.create_service(Reset, '/sim/reset', self._on_reset, callback_group=group)
+        self._setup_m0609()
 
         rate = float(self.get_parameter('clock_rate_hz').value)
         self.create_timer(1.0 / rate, self._publish_clock)
@@ -128,7 +143,10 @@ class StubSim(Node):
         self._holding = False
         self._cabinet.clear()
         self._pending_at_end = None
-        self.get_logger().info(f'reset epoch={request.epoch}. 벨트와 보관함을 비웠다.')
+        # 계약 6절 2 에는 M0609 항목이 아직 없다(기록 세션이 추가 예정). 스텁은 관절 0(홈), 그리퍼 열기.
+        self._m0609_joints = [0.0] * len(self._m0609_names)
+        self._m0609_closed_at = None
+        self.get_logger().info(f'reset epoch={request.epoch}. 벨트와 보관함을 비웠다. M0609 는 홈, 그리퍼 열림.')
         response.ok = True
         response.message = ''
         return response
@@ -148,6 +166,64 @@ class StubSim(Node):
             if cabinet:
                 self._cabinet[msg.order_id] = cabinet
                 self._emit_cabinet(msg.order_id, cabinet)
+
+    # M0609 관절·그리퍼를 되돌려 준다 ------------------------------------
+
+    def _setup_m0609(self):
+        """emulate_m0609=false 면 상태만 두고 토픽은 열지 않는다(브릿지가 M0609 를 낼 때)."""
+        self.declare_parameter('emulate_m0609', True)
+        self.declare_parameter('m0609_joint_names', list(M0609_JOINT_NAMES))
+        self.declare_parameter('m0609_settle_s', 0.2)
+        self._m0609_names = [str(name) for name in self.get_parameter('m0609_joint_names').value]
+        self._m0609_index = {name: index for index, name in enumerate(self._m0609_names)}
+        self._m0609_settle_s = float(self.get_parameter('m0609_settle_s').value)
+        self._m0609_joints = [0.0] * len(self._m0609_names)
+        self._m0609_closed_at = None    # 닫기 명령을 받은 _seconds(). 열려 있으면 None
+        if not self.get_parameter('emulate_m0609').value:
+            return
+
+        self._m0609_joint_pub = self.create_publisher(JointState, '/m0609/joint_states', sensor_qos())
+        self._m0609_holding_pub = self.create_publisher(Bool, '/m0609/gripper/holding', heartbeat_qos())
+        self.create_subscription(JointState, '/m0609/arm/joint_command',
+                                 self._on_m0609_joint_command, reliable_qos())
+        self.create_subscription(Bool, '/m0609/gripper/command',
+                                 self._on_m0609_gripper_command, reliable_qos())
+        self.create_timer(1.0 / M0609_JOINT_RATE_HZ, self._publish_m0609_joints)
+        self.create_timer(0.1, self._publish_m0609_holding)     # H = 10 Hz
+        self.get_logger().info(f'M0609 흉내: joint_states·gripper/holding. 관절 {self._m0609_names}')
+
+    def _on_m0609_joint_command(self, msg):
+        """자기 관절 이름만 받는다. 다른 이름이 섞이면 통째로 버린다(계약 2.1절, isaac 과 같다)."""
+        unknown = [name for name in msg.name if name not in self._m0609_index]
+        if unknown or len(msg.position) != len(msg.name):
+            self.get_logger().warning(
+                f'/m0609/arm/joint_command 를 버린다. 모르는 이름 {unknown}, '
+                f'name {len(msg.name)}개 position {len(msg.position)}개',
+                throttle_duration_sec=5.0)
+            return
+        joints = list(self._m0609_joints)
+        for name, position in zip(msg.name, msg.position, strict=True):
+            joints[self._m0609_index[name]] = float(position)
+        self._m0609_joints = joints
+
+    def _on_m0609_gripper_command(self, msg):
+        if not msg.data:
+            self._m0609_closed_at = None
+        elif self._m0609_closed_at is None:
+            self._m0609_closed_at = self._seconds()
+
+    def _publish_m0609_joints(self):
+        msg = JointState()
+        msg.header.stamp = self._stamp()
+        msg.name = list(self._m0609_names)
+        msg.position = list(self._m0609_joints)
+        self._m0609_joint_pub.publish(msg)
+
+    def _publish_m0609_holding(self):
+        """settle 은 벨트 이동처럼 wall 로 잰다. 스텁 내부 타이밍이다."""
+        closed_at = self._m0609_closed_at
+        holding = closed_at is not None and self._seconds() - closed_at >= self._m0609_settle_s
+        self._m0609_holding_pub.publish(Bool(data=holding))
 
 
 def main(args=None):
