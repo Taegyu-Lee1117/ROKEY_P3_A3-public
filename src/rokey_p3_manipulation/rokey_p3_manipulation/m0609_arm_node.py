@@ -606,7 +606,7 @@ class M0609ArmNode(Node):
         액션 서버 publisher 가 무효다. 그때 나는 RCLError("feedback publisher is invalid")는 고장이 아니라
         ERROR·traceback 을 남기지 않는다. 종료가 아니면 그대로 올린다.
         상태 전이를 아예 건너뛰지는 않는다. 실행 콜백이 종결 상태 없이 끝나면 rclpy 가 콜백 밖에서 다시
-        abort 해서 거기서 예외가 날 수 있기 때문이다(판단).
+        abort 해서 거기서 예외가 나기 때문이다(정비 변형 시험으로 확인, 9/17).
         """
         try:
             getattr(goal_handle, how)()
