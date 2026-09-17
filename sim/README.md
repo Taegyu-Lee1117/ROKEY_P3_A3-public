@@ -51,7 +51,9 @@ export P3_SCENE_PATH=/absolute/path/to/install/rokey_p3_description/share/rokey_
 [계약 v1](../docs/architecture/delivery-contract-v1.md) 2.1절(`/clock`: `rosgraph_msgs/Clock`, R, 60 Hz 목표, 작성자 isaac 하나)과
 4절(stamp 는 sim time, 리셋 barrier 밖에서 되감지 않음)만 다룬다. 로봇·센서·벨트·조제기·병원 씬·`/sim/reset` 은 없다(1단계 이후, simulation 레인).
 
-상태: **마스터 실행 미실행**. 아래 절차의 결과가 오기 전까지 이 스크립트가 도는지 모른다.
+상태: 스크립트는 main 에 있다(#83). **Isaac 에서 아직 한 번도 실행되지 않았다**(2026-09-17 기준).
+아래 구성의 근거는 NVIDIA 소스·문서를 읽은 것이고, 마스터에서 본 것은 설치본 파일과 환경뿐이다([9/17 관측](#917-관측)).
+`/clock` 발행·주기·QoS·단조성·종료 코드는 전부 미확인이다.
 
 ### 구성
 
@@ -104,6 +106,64 @@ master02 의 `~/.bashrc` 는 `ROS_DOMAIN_ID=115`, `ROS_DISTRO=jazzy`, `RMW_IMPLE
 `/opt/ros` 는 자동 source 하지 않는다(마클 관측 2026-09-17, 로그인 셸 `LD_LIBRARY_PATH` 에 `/opt/ros` 항목 0).
 A 가 실패했을 때 원인을 가르려고만 B 를 돌린다. B 가 되더라도 기본 절차로 삼지 않고 결과를 PR 에 적는다.
 
+### 9/17 관측
+
+출처: **마클1** = master01 관측 세션, **마클2** = master02 관측 세션. 작전 세션이 전달한 보고를 옮긴 것이고 이 문서 작성자가 직접 본 것은 없다.
+시각은 보고에 적힌 그대로다(시간대 표기 없음). 이 스크립트는 아래 어느 관측에서도 실행되지 않았다.
+
+master02 (`IsaacSim07`, 마클2, Isaac 미기동 상태의 파일·환경 읽기):
+- `~/isaacsim/VERSION` 은 `5.1.0-rc.19+release.26219.9c81211b.gl`.
+- `~/isaacsim/exts` 에 `isaacsim.ros2.bridge`·`isaacsim.ros2.sim_control`·`isaacsim.ros2.tf_viewer`·`isaacsim.ros2.urdf` 가 있다. `isaacsim.ros2.bridge` 아래 `humble`·`jazzy` 가 있고 `jazzy` 아래 `lib`·`rclpy` 가 있다.
+- `standalone_examples/api/isaacsim.ros2.bridge/clock.py` 가 이 스크립트와 같은 그래프 패턴(`OnPlaybackTick` → `ROS2PublishClock`, `IsaacReadSimulationTime` → `timeStamp`)이다. 예제의 `topicName` 은 `sim_time` 이다.
+- 설치본 `docs/ogn/OgnIsaacReadSimulationTime.rst` 가 `resetOnStop` 을 기본 False, "False means time increases monotonically" 로 적는다.
+- `~/.bashrc` 는 `/opt/ros` 를 자동 source 하지 않고 `ROS_DOMAIN_ID=115`·`RMW_IMPLEMENTATION=rmw_fastrtps_cpp`·`FASTRTPS_DEFAULT_PROFILES_FILE`(whitelist)을 export 한다.
+
+master01 (`IsaacSim14`, 마클1):
+- `~/.bashrc` 124-147행이 `LD_LIBRARY_PATH` 에 `~/isaacsim/exts/isaacsim.ros2.bridge/jazzy/lib` 를 더한다.
+- 14:29: GUI 로 뜬 Isaac kit 프로세스(`apps/isaacsim.exp.full.kit`)의 environ 에 `ROS_DOMAIN_ID=115`·`rmw_fastrtps_cpp`·whitelist 프로파일이 있었다. 그런데 그 프로세스의 **UDP 소켓이 0개**였다(DDS 참여자 없음). 같은 기계에서도 `/clock` 이 보이지 않았다.
+- 14:11: 같은 기계 터미널에서 `/clock` echo 가 보였다. 그때 도메인은 116 이었다고 한다(재범 전언, 마클 관측 아님).
+- 14:33:23: master02 의 토픽 목록에 `/clock` 이 한 번 보였다가 사라졌다. 누가 냈는지는 미확인.
+
+두 PC 사이:
+- 14:30-14:35 에 도메인 115·유선·whitelist 로 talker/echo 가 양방향으로 확인됐다.
+
+판단(관측 아님): "Isaac 의 `/clock` 이 다른 PC 에서 안 보인다" 의 1차 점검 대상은 네트워크가 아니라 Isaac 프로세스 쪽이다. master01 14:29 의 UDP 소켓 0개가 그 근거다.
+그 kit 에서 bridge 확장이 켜져 있었는지, Play 상태였는지, 그래프가 있었는지는 보고에 없어 미확인이다.
+
+### Isaac 이 ROS 2 에 참여하고 있는지 보는 법
+
+앞 단계가 아니면 뒤 단계는 볼 필요가 없다. 위에서부터 순서대로 보고, 결과를 단계 번호와 함께 적는다.
+
+1. **Play 상태인가.** `OnPlaybackTick` 은 타임라인이 재생 중일 때만 돈다. GUI 는 재생 버튼 상태를 본다. 이 스크립트는 시작 뒤 스스로 Play 한다.
+2. **bridge 확장이 켜져 있는가.** GUI 는 Window → Extensions 에서 `isaacsim.ros2.bridge` 가 enabled 인지 본다. 로그에 `ROS2 Bridge startup failed` 가 있으면 여기서 멈춘 것이다.
+3. **그래프가 지금 씬에 있는가.** GUI 에서 만든 Action Graph 는 씬을 저장하지 않고 다시 열면 없다. Stage 창에서 그래프 prim 과 `ROS2PublishClock` 노드를 찾는다.
+   파일로 확인할 때 `.usda` 는 텍스트 검색이 되고 `.usd` 는 `strings <씬>.usd | grep -c ROS2PublishClock` 로 흔적만 본다(보조, 0 이 아니라고 그래프가 연결됐다는 뜻은 아니다).
+4. **DDS 참여자가 있는가.** kit(또는 `python.sh` 의 자식 python) PID 로 UDP 소켓을 센다. **0 이면 참여자가 없다**. 이 경우 도메인·네트워크를 볼 단계가 아니다.
+
+   ```bash
+   pgrep -af 'isaacsim.exp.full.kit|minimal_clock.py'      # kit 또는 python PID 를 고른다
+   ss -uanp | grep "pid=<PID>,"
+   ```
+
+5. **그 프로세스의 환경이 맞는가.**
+
+   ```bash
+   tr ' ' '
+' < /proc/<PID>/environ | grep -E 'ROS_DOMAIN_ID|RMW|FASTRTPS'
+   ```
+
+6. **같은 기계에서 보이는가.** 같은 도메인·프로파일의 ROS 셸에서 `ros2 topic info /clock -v`(발행자 수, QoS).
+7. **다른 PC 에서 보이는가.** 6 이 되는데 7 이 안 될 때만 [유선망 설정](../docs/setup/ros2-wired-network.md)의 네트워크 점검으로 넘어간다.
+
+주의: 데스크톱 아이콘·런처·다른 사용자 세션으로 GUI 를 띄우면 `~/.bashrc` 를 읽는 셸을 거치지 않아 `ROS_DOMAIN_ID`·`FASTRTPS_DEFAULT_PROFILES_FILE` 이 상속되지 않을 수 있다.
+그래서 셸에 값이 있다는 것으로 판단하지 않고 5 의 `/proc/<PID>/environ` 을 본다. 환경이 맞아도 4 가 0 일 수 있다(master01 14:29).
+
+### 도메인과 `/clock` 작성자
+
+`ROS_DOMAIN_ID=115` 는 통합 도메인으로 쓰자는 **제안이고 아직 결정되지 않았다**. 계약 4절대로 한 도메인에서 `/clock` 작성자는 하나다.
+115 에서 이 스크립트를 띄우기 전에 `ros2 topic info /clock -v` 로 발행자 수를 본다. **발행자가 이미 있으면 115 에서 띄우지 않는다.** 다른 도메인에서 띄우고, 붙일 스텁 스택(`stub_loop.launch.py`)도 같은 도메인으로 띄운다.
+같은 기계에 다른 사람의 Isaac 이 돌 수 있다(9/17 master02 관측). 그 프로세스를 끄지 않는다.
+
 ### master02 절차 (마클)
 
 계약 1절의 isaac 호스트는 master01 이지만 이 절차는 관측 가능한 master02 기준이다. master01 절차는 세준 확인 뒤에 적는다.
@@ -131,7 +191,7 @@ export ROS_DOMAIN_ID=115 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 ros2 topic info /clock -v
 ```
 
-발행자가 이미 있으면 멈추고 그 출력을 보고한다. 작성자는 하나여야 한다.
+발행자가 이미 있으면 멈추고 그 출력을 보고한다. 작성자는 하나여야 한다([도메인과 `/clock` 작성자](#도메인과-clock-작성자)).
 
 **2A. Isaac 띄우기 — 경우 A(내부 Jazzy)**: 새 터미널. `env -i` 로 상속 환경을 버리고 필요한 값만 넘긴다.
 domain·RMW·DDS 프로파일 세 값은 `~/.bashrc` 에 있어도 `env -i` 가 지우므로 **명시해 넘긴다**([일정](../docs/planning/schedule.md) "교육장에서 최우선" 4번: Isaac 프로세스에 DDS 프로파일 전달).
@@ -225,9 +285,15 @@ echo "exit=${PIPESTATUS[0]}"    # tee -i 파이프의 첫 명령(Isaac) exit cod
 
 **보고할 것**: 0 의 출력, 2A(와 2B) 로그 원문, 3·4·5 의 출력, 6 의 exit code. 관측과 판단을 나눠 적는다.
 
-### 1단계 후보(이 PR 범위 밖)
+### 1단계 후보 메모
 
-- master02 `~/isaacsim/exts` 에 `isaacsim.ros2.sim_control` 이 있다(마클 관측). ROS 2 로 시뮬레이션을 제어하는 확장으로 보이며 `/sim/reset` 구현 후보다. 동작은 미확인.
+simulation 레인(세준)의 몫이다. 여기서는 구현하지 않고 후보만 적는다. 어느 것도 확인·결정되지 않았다.
+
+- 조제실 최소 구성: 직선 벨트 1구간 + 봉투 + 끝 정지 센서.
+- `/sim/reset`: 타임라인 Stop 없이 상태만 되돌리거나, Stop 을 쓰면 `resetOnStop` False 로 `/clock` 이 되감기지 않게 한다(계약 4절). 어느 쪽이 되는지는 미확인.
+- `isaacsim.ros2.sim_control` 확장: master02 `~/isaacsim/exts` 에 있다(마클2 관측). ROS 2 로 시뮬레이션을 제어하는 확장으로 보이며 동작은 미확인.
+- 수업 자산 `~/cobot3_ws/isaacpjt/M0609/`(`m0609_gripper.usd`, rmpflow 설정): 저장소 밖에 있고 292 MB 라고 전달받았다(어느 PC 의 경로인지 이 문서 작성자 미확인).
+  저장소에 넣지 않는다. 스크립트는 경로를 인자로 받고, 실행 기록에 쓴 파일의 sha256 을 남기는 방식을 권한다.
 
 ## 향후 ROS Bridge 실행기
 
