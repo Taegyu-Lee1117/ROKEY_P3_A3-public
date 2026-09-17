@@ -161,11 +161,12 @@ Isaac 브릿지로 실물 노드가 스텁을 대신한 기록은 저장소에 �
     - 0.24 는 창 모드 + ros 모드에서만 나왔다(17:08, 18:32, 19:38 실행). headless selfdemo 8/8 은 0.15 였다.
     - USD 속성과 그래프 변수는 0.15 인데 봉투 실측이 1.6배다. 1.6 은 벨트 몸체의 x scale 과 같다.
     - 그래서 위 17:08 실행 집계의 `DISPENSED`→`POUCH_AT_END` 5.83-6.20 s 는 0.24 로 돈 값이다(설계값 9.0-9.7 s).
-  - 창 모드 Isaac 의 `app_stopped`: `master02` 의 GNOME `idle-delay` 300 s, `lock-delay` 0 이다. 유휴 5분에 화면이 꺼지고 즉시 잠긴다. `gnome-session-inhibit` 로 이것이 원인인지 가리는 실험 중이다(결과 미도착).
+  - 창 모드 Isaac 의 `app_stopped`: `master02` 의 GNOME `idle-delay` 300 s, `lock-delay` 0 이다. 유휴 5분에 화면이 꺼지고 즉시 잠긴다. `gnome-session-inhibit` 로 감싼 판별 실험(19:43)에서 Monitor On, `IdleHint` no, `LockedHint` no 인 채로 wall 287 s 에 꺼졌다(14바퀴 뒤). 같은 실행의 벨트는 14/14 바퀴 모두 1.6배였다(실행 안에서는 고정).
 - 판단:
   - 벨트 속도 원인은 미확인이다. 1.6배가 몸체 scale 과 같다는 것은 단서일 뿐이다.
   - 벨트를 거치는 시간 지표(`dispense_to_end_s`)는 벨트 실측 속도를 같이 적지 않으면 실행끼리 비교할 수 없다.
-  - `app_stopped` 가 화면 잠금 때문인지는 실험 결과 전까지 모른다.
+  - 화면 유휴·잠금 가설은 기각이다. `app_stopped` 원인은 미확인이다.
+  - headless 는 9/17 에 꺼진 적이 없다. 다만 가장 긴 headless 실행이 330 s 라 장시간 생존은 미확인이다.
 
 ## 날짜별 — 누가 언제 무엇을
 
