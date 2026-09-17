@@ -1,4 +1,4 @@
-"""조제기 재고. 약품마다 슬롯 2개, FEFO, 임계값, 정지·재개. ROS 를 import 하지 않는다.
+"""조제기 재고. 약품마다 슬롯 2개, FEFO, 임계값, 정지·재개, 보충 선반. ROS 를 import 하지 않는다.
 
 계약 2.1절: 조제기의 데이터는 orchestrator 가 갖고 isaac 은 물리만 맡는다.
 계약 5절: 슬롯 둘 다 0 이면 Dispense 를 호출하지 않고 DISPENSER_PAUSED 와 REFILL_REQUESTED 를 낸다.
@@ -39,6 +39,15 @@ class Slot:
 
 
 @dataclass(frozen=True)
+class Canister:
+    """선반의 캐니스터 하나. 보충하면 빈 슬롯 하나가 이 값이 된다."""
+
+    lot_id: str
+    expiry: str          # ISO 8601 date. 물리 없이 데이터로만 쓴다
+    count: int
+
+
+@dataclass(frozen=True)
 class TakeResult:
     """배출 한 번의 결과와 그때 내야 할 이벤트."""
 
@@ -57,7 +66,7 @@ def _slot_key(slot):
 class DispenserInventory:
     """약품마다 슬롯 2개를 갖는 재고 데이터."""
 
-    def __init__(self, slots, refill_threshold=1):
+    def __init__(self, slots, refill_threshold=1, shelf=None):
         self._slots = {}
         for slot in slots:
             self._slots.setdefault(slot.item_id, {})[slot.slot] = slot
@@ -65,6 +74,11 @@ class DispenserInventory:
             if set(by_slot) != {SLOT_A, SLOT_B}:
                 raise InventoryError(f'{item_id}: 슬롯은 A 와 B 둘이어야 한다. 지금 {sorted(by_slot)}')
         self._threshold = int(refill_threshold)
+        # 보충 선반. 약품 ID → 꺼내는 순서대로의 Canister 목록. 없는 약품은 빈 선반이다.
+        self._shelf = {item_id: list(canisters) for item_id, canisters in (shelf or {}).items()}
+        unknown = sorted(set(self._shelf) - set(self._slots))
+        if unknown:
+            raise InventoryError(f'선반에 슬롯이 없는 약품이 있다: {unknown}')
         self._paused = {item_id for item_id in self._slots if self._total(item_id) == 0}
         # 보충 요청. 순서가 보충 순서라서 set 이 아니라 dict(삽입 순서) 로 둔다. 값은 쓰지 않는다.
         self._requested = dict.fromkeys(item_id for item_id in self._slots if item_id in self._paused)
@@ -104,6 +118,16 @@ class DispenserInventory:
     def refill_requests(self):
         """보충을 기다리는 약품 ID, 요청한 순서대로. 이벤트를 한 번만 내도 요청은 풀릴 때까지 남는다."""
         return tuple(self._requested)
+
+    def shelf_peek(self, item_id):
+        """다음에 꺼낼 캐니스터. 선반이 비었거나 모르는 약품이면 None. 꺼내지 않는다."""
+        canisters = self._shelf.get(item_id)
+        return canisters[0] if canisters else None
+
+    def shelf_pop(self, item_id):
+        """다음 캐니스터를 선반에서 뺀다. 보충이 성공한 뒤에만 부른다. 비었으면 None."""
+        canisters = self._shelf.get(item_id)
+        return canisters.pop(0) if canisters else None
 
     def _total(self, item_id):
         return sum(s.count for s in self._slots[item_id].values())
@@ -158,6 +182,33 @@ class DispenserInventory:
 
 SLOT_KEYS = {'a': SLOT_A, 'b': SLOT_B}
 _SLOT_FIELDS = ('slot', 'lot_id', 'expiry', 'count')
+_SHELF_FIELDS = ('lot_id', 'expiry', 'count')
+
+
+def _load_shelf(document):
+    """최상위 `shelf:` 를 읽는다. 없으면 빈 선반. 캐니스터 수량은 1 이상이어야 한다."""
+    shelf = document.get('shelf')
+    if shelf is None:
+        return {}
+    if not isinstance(shelf, dict):
+        raise InventoryError('shelf 는 약품 ID → 캐니스터 목록의 mapping 이어야 한다')
+    out = {}
+    for item_id, rows in shelf.items():
+        if not isinstance(rows, list):
+            raise InventoryError(f'shelf.{item_id}: 캐니스터 목록이어야 한다')
+        canisters = []
+        for row in rows:
+            if not isinstance(row, dict):
+                raise InventoryError(f'shelf.{item_id}: 캐니스터 한 줄은 mapping 이어야 한다')
+            missing = [field for field in _SHELF_FIELDS if field not in row]
+            if missing:
+                raise InventoryError(f'shelf.{item_id}: {missing} 가 없다')
+            if int(row['count']) <= 0:
+                raise InventoryError(f'shelf.{item_id}: 캐니스터 수량은 1 이상이어야 한다. 받은 값 {row["count"]!r}')
+            canisters.append(Canister(lot_id=str(row['lot_id']), expiry=str(row['expiry']),
+                                      count=int(row['count'])))
+        out[item_id] = canisters
+    return out
 
 
 def load_inventory(document):
@@ -182,4 +233,4 @@ def load_inventory(document):
                 raise InventoryError(f'{item_id}: slot 은 a 또는 b 여야 한다. 받은 값 {row["slot"]!r}')
             slots.append(Slot(item_id=item_id, slot=SLOT_KEYS[key], lot_id=str(row['lot_id']),
                               expiry=str(row['expiry']), count=int(row['count'])))
-    return DispenserInventory(slots, document.get('refill_threshold', 1))
+    return DispenserInventory(slots, document.get('refill_threshold', 1), _load_shelf(document))

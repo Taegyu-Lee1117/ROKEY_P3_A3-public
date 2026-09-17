@@ -22,7 +22,7 @@
 | `order_pool.py` | 주문 풀 검사, 요청 큐(긴급 우선), `request_id` 형식, QR 접두 |
 | `run_log.py` | run 기록 한 줄 JSON, 주문별 종료 상태 판정 |
 | `trip_fsm.py` | 트립 상태·전이·guard·이벤트. ADR 0001 의 표 |
-| `dispenser_inventory.py` | 슬롯 2개, FEFO, 임계값, 정지·재개, 보충 요청 목록 |
+| `dispenser_inventory.py` | 슬롯 2개, FEFO, 임계값, 정지·재개, 보충 요청 목록, 보충 선반 |
 | `refill_planner.py` | 보충 goal 을 언제·어느 슬롯으로 보내고 결과를 재고에 넣을지. 재시도·시한·리셋 |
 
 `ros_qos.py` 는 계약 2절의 QoS 약어(S·R·H·L)를 함수로 옮긴 것이고 `rclpy` 를 import 한다.
@@ -64,7 +64,10 @@
 - 실패(거부·서버 없음·`success=false`·90 s sim 시한 초과)는 재고를 건드리지 않는다. `refill_retry_delay_s`(5.0) 뒤 다시,
   `refill_max_attempts`(3) 번째 실패면 경고를 남기고 리셋 전까지 그 약품을 보충하지 않는다.
 - 리셋은 활성 `Refill` 을 `/sim/reset` 호출보다 먼저 cancel 하고, 새 재고로 처음부터 본다. 이전 epoch 결과는 버린다.
-- **캐니스터의 로트·유통기한·수량 출처는 아직 없다.** 출처가 붙기 전에는 goal 을 보내지 않고 시작할 때 경고를 남긴다.
+- 캐니스터의 로트·유통기한·수량 출처는 orchestrator 데이터다(계약 2.1절 끝). `config/dispenser.yaml` 최상위 `shelf:` 에
+  약품별 캐니스터를 꺼내는 순서대로 적는다. 보낼 때 맨 앞을 보고(peek), 성공했을 때만 뺀다(pop). 선반이 비면 보내지 않고 경고를 한 번 남긴다.
+  리셋하면 파일을 다시 읽어 선반도 돌아간다. arm 결과의 `lot_id` 는 기록용이다. 성공 로그에만 남기고, 달라도 재고는 선반 값이다.
+- 작전 결정: Astra 1호 답 전에 A 안(선반 데이터)을 먼저 넣었다. B 안(`Refill.action` 필드)으로 결정되면 이 출처 커밋을 되돌린다.
 
 ## orchestrator
 

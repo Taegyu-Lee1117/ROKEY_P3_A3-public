@@ -15,10 +15,13 @@ orchestrator 가 낸다), 4절(이전 epoch 의 결과는 버린다), 6절 1(리
 - 실패(거부·서버 없음·success=false·시한 초과)는 재고를 건드리지 않는다. `retry_delay_s` 뒤 다시 보내고
   `max_attempts` 번째 실패면 리셋 전까지 그 약품을 포기한다.
 - 장착한 캐니스터의 로트·유통기한·수량은 `source` 가 준다. source 가 없으면 goal 을 보내지 않는다.
+  지금 출처는 `ShelfSource` 다. 재고 파일의 선반(orchestrator 데이터, 계약 2.1절 끝)에서 꺼내고,
+  arm 결과의 `lot_id` 는 기록용이라 로그에만 남긴다.
 """
 
 from dataclasses import dataclass
 
+from rokey_p3_orchestrator.dispenser_inventory import SLOT_NAMES
 from rokey_p3_orchestrator.trip_fsm import ACCEPTED, OK, Cancel, Emit, SendGoal
 
 REFILL = 'refill'
@@ -26,19 +29,31 @@ FAILED = 'failed'
 
 
 @dataclass(frozen=True)
-class Canister:
-    """장착한 캐니스터 하나의 데이터. `inventory.refill` 의 인자다."""
-
-    lot_id: str
-    expiry: str
-    count: int
-
-
-@dataclass(frozen=True)
 class Note:
-    """노드가 경고 로그로 남길 문장. 판정에는 쓰지 않는다."""
+    """노드가 로그로 남길 문장. 판정에는 쓰지 않는다. level 은 'warning' 또는 'info'."""
 
     text: str
+    level: str = 'warning'
+
+
+class ShelfSource:
+    """A 안 출처: 재고 파일의 선반. 전송 때 peek, 성공 때 pop 한다.
+
+    `inventory()` 는 지금 재고를 돌려주는 함수다. 리셋하면 노드가 재고를 파일에서 다시 읽으므로
+    선반도 그 값으로 돌아간다. arm 결과의 `lot_id` 는 재고에 쓰지 않는다(재고는 선반 값).
+    """
+
+    def __init__(self, inventory):
+        self._inventory = inventory
+
+    def available(self, item_id):
+        return self._inventory().shelf_peek(item_id) is not None
+
+    def canister(self, item_id, detail):
+        return self._inventory().shelf_peek(item_id)
+
+    def consumed(self, item_id):
+        self._inventory().shelf_pop(item_id)
 
 
 class RefillPlanner:
@@ -47,7 +62,8 @@ class RefillPlanner:
     `source` 는 세 메서드를 갖는다.
 
     - `available(item_id)`: 이 약품의 캐니스터를 지금 줄 수 있는가.
-    - `canister(item_id, detail)`: 성공한 결과로 장착된 `Canister`. 모르면 None. `detail` 은 액션 결과(`lot_id`).
+    - `canister(item_id, detail)`: 성공한 결과로 장착된 `dispenser_inventory.Canister`. 모르면 None.
+      `detail` 은 액션 결과(`lot_id`)다.
     - `consumed(item_id)`: 재고에 반영한 뒤 한 번 부른다.
     """
 
@@ -65,6 +81,7 @@ class RefillPlanner:
         self._attempts = {}
         self._retry_at = {}
         self._given_up = set()
+        self._noted_unavailable = set()
 
     @property
     def active_item(self):
@@ -86,15 +103,21 @@ class RefillPlanner:
             return [Cancel(REFILL)] + self._failed(now, f'timeout {self._timeout_s:g} s')
         if self.inventory is None or self.source is None:
             return []
+        out = []
         for item_id in self.inventory.refill_requests():
             if item_id in self._given_up or now < self._retry_at.get(item_id, now):
                 continue
             slot = self.target_slot(item_id)
-            if slot is None or not self.source.available(item_id):
+            if slot is None:
+                continue
+            if not self.source.available(item_id):
+                if item_id not in self._noted_unavailable:     # 리셋 전까지 한 번만 남긴다
+                    self._noted_unavailable.add(item_id)
+                    out.append(Note(f'Refill {item_id}: 선반에 캐니스터가 없다. 보충하지 않는다.'))
                 continue
             self._active = (item_id, slot, now + self._timeout_s)
-            return [SendGoal(REFILL, {'item_id': item_id, 'slot': slot})]
-        return []
+            return out + [SendGoal(REFILL, {'item_id': item_id, 'slot': slot})]
+        return out
 
     def result(self, outcome, now, detail=None, epoch=None):
         """goal 수락·거부 또는 결과 하나. 성공이면 재고에 넣고 재고가 낸 이벤트를 돌려준다."""
@@ -113,7 +136,11 @@ class RefillPlanner:
         self._active = None
         self._attempts.pop(item_id, None)
         self._retry_at.pop(item_id, None)
-        return [Emit(name) for name in events]
+        reported = (detail or {}).get('lot_id', '')
+        mismatch = ' (다르다. 재고는 선반 값)' if reported and reported != canister.lot_id else ''
+        note = Note(f'Refill {item_id} 슬롯 {SLOT_NAMES[slot]}: {canister.lot_id} {canister.count}개 장착. '
+                    f'arm lot_id={reported or "-"}{mismatch}', level='info')
+        return [note] + [Emit(name) for name in events]
 
     def reset(self, epoch, inventory):
         """리셋 barrier 1단계(계약 6절). 활성 goal 을 cancel 하고 새 재고로 처음부터 본다."""

@@ -116,14 +116,13 @@ class OrchestratorNode(Node):
         # 보충 클라이언트. 트립 FSM 밖에서 트립과 병렬로 돈다(refill_planner.py).
         self.declare_parameter('refill_retry_delay_s', 5.0)
         self.declare_parameter('refill_max_attempts', 3)
-        # 장착한 캐니스터의 로트·유통기한·수량 출처는 아직 정하지 않았다. 출처가 없으면 goal 을 보내지 않는다.
+        # 장착한 캐니스터의 로트·유통기한·수량은 재고 파일의 선반에서 꺼낸다(A 안, 계약 2.1절 끝).
+        # 리셋은 _fsm.inventory 를 파일에서 다시 읽으므로 선반도 함께 돌아간다.
         self._refill = refill_planner.RefillPlanner(
-            self._fsm.inventory, source=None,
+            self._fsm.inventory, source=refill_planner.ShelfSource(lambda: self._fsm.inventory),
             retry_delay_s=float(self.get_parameter('refill_retry_delay_s').value),
             max_attempts=int(self.get_parameter('refill_max_attempts').value),
             epoch=self._epoch)
-        if self._refill.source is None:
-            self.get_logger().warning('Refill 캐니스터 출처가 없다. /m0609/refill goal 을 보내지 않는다.')
 
         group = ReentrantCallbackGroup()
         namespace = f'/{self._robot_id}'
@@ -293,7 +292,8 @@ class OrchestratorNode(Node):
             elif isinstance(command, trip_fsm.Finish):
                 self._finish(command)
             elif isinstance(command, refill_planner.Note):
-                self.get_logger().warning(command.text)
+                log = self.get_logger()
+                (log.info if command.level == 'info' else log.warning)(command.text)
 
     def _emit(self, command):
         msg = Event()
