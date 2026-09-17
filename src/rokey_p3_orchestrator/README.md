@@ -20,6 +20,7 @@
 | --- | --- |
 | `terminal_states.py` | 시나리오 5절의 종료 상태 네 개 |
 | `order_pool.py` | 주문 풀 검사, 요청 큐(긴급 우선), `request_id` 형식, QR 접두 |
+| `request_pacer.py` | 발행기가 언제 어느 요청을 보낼지. epoch 따라 큐 다시 채우기, 리셋 뒤 대기 |
 | `run_log.py` | run 기록 한 줄 JSON, 주문별 종료 상태 판정 |
 | `trip_fsm.py` | 트립 상태·전이·guard·이벤트. ADR 0001 의 표 |
 | `dispenser_inventory.py` | 슬롯 2개, FEFO, 임계값, 정지·재개, 보충 요청 목록, 보충 선반 |
@@ -35,7 +36,9 @@
 - `request_id` 는 `r<epoch 3자리>-<seq 4자리>` 다. `epoch` 는 orchestrator 만 발급하므로
   발행기는 `/events` 를 구독해 따라 읽기만 하고, epoch 가 오르면 `seq` 를 1부터 다시 센다.
 - goal 이 거부되면 다음 요청으로 넘어간다. 계약 2.5절대로 거부는 이벤트도 지표도 남기지 않는다.
-- 파라미터: `order_pool_file`, `max_requests`(0 = 전부), `start_delay_s`, `gap_s`.
+- 리셋 뒤에는 새 epoch 의 `RESET_DONE` 을 본 뒤 `reset_settle_s`(기본 3.5 s wall, 계약 6절 5 의 3 s + 여유) 동안 보내지 않는다.
+  epoch 만 오르고 `RESET_DONE` 을 아직 못 봤어도 보내지 않는다. barrier 동안 보내면 거부되고 버려져 긴급 요청까지 사라진다.
+- 파라미터: `order_pool_file`, `max_requests`(0 = 전부), `start_delay_s`, `gap_s`, `reset_settle_s`.
 
 묶음 배송(병실·병동)은 주문 여러 개를 한 요청으로 묶어야 해서 이 파일만으로는 못 만든다. 아직 없다.
 
