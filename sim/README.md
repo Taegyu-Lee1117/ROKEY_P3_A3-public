@@ -82,10 +82,11 @@ export P3_SCENE_PATH=/absolute/path/to/install/rokey_p3_description/share/rokey_
 ```text
 [minimal_clock] start isaac=... RMW_IMPLEMENTATION=... ROS_DOMAIN_ID=... ROS_DISTRO=... ld_internal_jazzy=... ld_opt_ros=... physics_dt=... render_dt=... rate_hz=... expected_rtf=... topic=/clock qos=reliable/volatile/keep_last depth=10 reset_on_stop=False
 [minimal_clock] stop_play sim_time_before=... sim_time_after=...
-[minimal_clock] stop reason=sigint|duration|app_stopped updates=... wall_s=... loop_hz=... sim_time=...
+[minimal_clock] stop reason=sigint|duration|app_stopped updates=... wall_s=... loop_hz=... sim_s=... rtf=... sim_time=...
 ```
 
 `ld_internal_jazzy`·`ld_opt_ros` 는 `LD_LIBRARY_PATH` 에 Isaac 내부 Jazzy 라이브러리 경로와 `/opt/ros/` 가 있는지다. 어느 라이브러리가 실제로 로드됐는지는 아니다.
+`loop_hz` 는 wall 초당 업데이트(= `/clock` 발행) 수로 계약의 60 Hz 목표와 비교한다. `rtf` 는 같은 구간의 sim 초 / wall 초다.
 `ROS_DISTRO` 는 브릿지 확장이 켜진 뒤 읽는다. 비어 있으면 확장이 Ubuntu 버전으로 정해 넣는다(5.1.0 `extension.py`).
 
 ### 내부 Jazzy 라이브러리 방식과 시스템 ROS
@@ -103,6 +104,7 @@ A 가 실패했을 때 원인을 가르려고만 B 를 돌린다. B 가 되더�
 
 ### master02 절차 (마클)
 
+계약 1절의 isaac 호스트는 master01 이지만 이 절차는 관측 가능한 master02 기준이다. master01 절차는 세준 확인 뒤에 적는다.
 관측만 한다. 코드·설정을 고치지 않는다. 명령마다 출력 원문과 exit code 를 남긴다.
 같은 기계에 다른 사람의 Isaac 프로세스가 돌 수 있다(2026-09-17 관측: `m0617_pick_place_fsm.py`, `/clock` 미발행). 끄지 않는다.
 
@@ -195,7 +197,7 @@ python3 "$P3_REPO/tools/aggregate_runs.py" --run "$RUN" --protocol "$P3_REPO/exp
 echo "exit=${PIPESTATUS[0]}"    # tee -i 파이프의 첫 명령(Isaac) exit code. 기대 0
 ```
 
-`[minimal_clock] stop reason=sigint ... loop_hz=...` 줄과 exit code 를 보고한다.
+`[minimal_clock] stop reason=sigint ... loop_hz=... rtf=...` 줄과 exit code 를 보고한다.
 
 **보고할 것**: 0 의 출력, 2A(와 2B) 로그 원문, 3·4·5 의 출력, 6 의 exit code. 관측과 판단을 나눠 적는다.
 

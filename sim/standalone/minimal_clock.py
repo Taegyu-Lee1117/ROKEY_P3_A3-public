@@ -223,6 +223,7 @@ def run(args):
         simulation_context.play()
         period = 1.0 / args.rate
         started = time.monotonic()
+        sim_started = read_graph_sim_time()
         next_tick = started
         updates = 0
         stop_play_done = args.stop_play_after == 0.0
@@ -251,10 +252,12 @@ def run(args):
                 next_tick = time.monotonic()  # Behind schedule: do not burst to catch up.
 
         elapsed = time.monotonic() - started
+        sim_elapsed = read_graph_sim_time() - sim_started
         reason = "sigint" if stop_event.is_set() else ("duration" if simulation_app.is_running() else "app_stopped")
         print(
             f"{LOG_PREFIX} stop reason={reason} updates={updates} wall_s={elapsed:.3f} "
-            f"loop_hz={updates / elapsed if elapsed > 0 else 0.0:.2f} sim_time={read_graph_sim_time():.6f}",
+            f"loop_hz={updates / elapsed if elapsed > 0 else 0.0:.2f} sim_s={sim_elapsed:.3f} "
+            f"rtf={sim_elapsed / elapsed if elapsed > 0 else 0.0:.3f} sim_time={read_graph_sim_time():.6f}",
             flush=True,
         )
     except Exception as exc:  # Report, then still close the app below.
