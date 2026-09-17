@@ -117,10 +117,14 @@ M0609 보충 `m0609_arm`·`Refill` 클라이언트(#51, #58), stub_sim `publish_
 `master02` 에서 네이티브 빌드로 스텁 루프를 돌렸고 리셋 3회, 트립 중 리셋 5회를 관측했다(마클2). `master01`·`master02` 사이 도메인 115 토픽 양방향도 확인했다([9/17 실측](../setup/ros2-wired-network.md#917-실측)).
 Isaac 브릿지로 실물 노드가 스텁을 대신한 기록은 저장소에 없고 PC 간 Isaac `/clock` 은 미확인이다. 그래서 9/17 판정은 **미달(부분)** 이다.
 - 관측(`master02`, 도메인 117, 마클2 보고를 작전 세션이 전달, 기록 세션은 run 파일을 보지 않음): orchestrator → `/m0609/refill` → Isaac 의 M0609 로 보충 2회 성공, 28.3 s·27.35 s(sim).
-  스테이지는 **레일 없는 고정 받침** 스테이지(`sim/standalone/m0609_refill_stage.py`, `ab90cd5`)다. 레일 스테이지(`pharmacy_stage.py`, #100)는 Isaac 에서 돌리지 않았다.
+  스테이지는 **레일 없는 고정 받침** 스테이지(`sim/standalone/m0609_refill_stage.py`, `ab90cd5`)다. 이 두 run 에서 레일 스테이지(`pharmacy_stage.py`, #100)는 쓰지 않았다.
   run ID `20260917T070727Z-master02-9e95a366`, `20260917T070822Z-master02-6c3f14b1`. 두 run 모두 파일 다섯 개가 있고 스테이지는 SIGINT 로 끝나 exit 0 이었다(마클2).
 - 판단: M0609 보충 구간은 고정 받침 스테이지에서 Isaac 쪽이 stub_sim 을 대신해 돌았다. 레일 위 보충은 아직 기록이 없다.
   도메인 117 은 개발 확인용이다(115 는 통합용, 9/17 운영 규칙이며 재범 확정 전). protocol 밖의 개발 확인이라 evidence run 으로 올리지 않는다. 위 판정을 바꿀지는 재범이 정한다.
+- 재범 결정 대기(9/17 오후, 목록은 [9/18 요청 모음](../../inbox/personal/jaebeom/2026-09-18-requests.md#결정할-것)):
+  M0609 레일을 계약에 넣을지(#101 은 시나리오만 바꿨다), `/m0609/refill` 수락에 `at_home` 인터락을 둘지(#99 본문 질문), 도메인 규칙(115 통합·117 개발),
+  `master02` 시간 창(다른 사용자와 공유), 웹 관제의 `master02` pip 설치 동의([관제 웹 서비스](../architecture/web-console.md)). 조제실 레일 스테이지(#100)는 뒤에 Isaac 에서 돌았다.
+- 관측(마클2, 작전 전달, 기록 미확인): #100 `147c8ee` 첫 실행은 sim 12.8 s 에 crash 했다(실행 중 봉투 prim 삭제로 physics tensor view 무효화). `--pick-delay-s` 로 우회한 실행은 반복되지만 `canister_in_inlet=False` 였다(레일이 0.35 m 못 미침). 수정 `16a6f09` 는 재실행 대기다.
 
 ## 날짜별 — 누가 언제 무엇을
 

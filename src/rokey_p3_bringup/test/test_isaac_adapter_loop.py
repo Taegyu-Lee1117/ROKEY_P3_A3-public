@@ -13,6 +13,7 @@ import json
 import threading
 import time
 
+import pytest
 import rclpy
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
@@ -34,6 +35,11 @@ from rokey_p3_orchestrator.ros_qos import latched_qos
 POOL = """version: 1
 orders:
   - {order_id: ord-0001, patient_id: "1001", item_id: drug-amox, bed: bed_a1}
+"""
+POOL_TWO = """version: 1
+orders:
+  - {order_id: ord-0001, patient_id: "1001", item_id: drug-amox, bed: bed_a1}
+  - {order_id: ord-0002, patient_id: "1002", item_id: drug-ibu, bed: bed_a2}
 """
 TRIP_TIMEOUT_S = 60.0
 
@@ -80,10 +86,10 @@ def wait_until(condition, timeout_s, message):
 
 
 @contextlib.contextmanager
-def pharmacy_loop(tmp_path, use_adapter):
+def pharmacy_loop(tmp_path, use_adapter, pool_text=POOL, max_requests=1, pick_notice=True):
     tmp_path.mkdir(parents=True, exist_ok=True)
     pool_path = tmp_path / 'order_pool.yaml'
-    pool_path.write_text(POOL, encoding='utf-8')
+    pool_path.write_text(pool_text, encoding='utf-8')
     pool = {'order_pool_file': str(pool_path)}
     log_dir = tmp_path / 'runs'
     sim = {**pool, 'belt_travel_s': 0.3}
@@ -97,7 +103,7 @@ def pharmacy_loop(tmp_path, use_adapter):
     try:
         nodes['sim'] = StubSim(parameter_overrides=overrides(sim))
         if use_adapter:
-            nodes['adapter'] = IsaacAdapter()
+            nodes['adapter'] = IsaacAdapter(parameter_overrides=overrides({'pick_notice': pick_notice}))
             nodes['isaac'] = FakeIsaac(str(pool_path), belt_travel_s=0.3)
         nodes['fleet'] = StubFleet(parameter_overrides=overrides({'travel_s': 0.3}))
         nodes['arm'] = StubArm(parameter_overrides=overrides({**pool, 'motion_s': 0.1, 'home_s': 0.1}))
@@ -105,7 +111,7 @@ def pharmacy_loop(tmp_path, use_adapter):
         nodes['orchestrator'] = OrchestratorNode(parameter_overrides=overrides({**pool, 'pharmacy_only': True}))
         nodes['logger'] = EventLoggerNode(parameter_overrides=overrides({'log_dir': str(log_dir)}))
         nodes['generator'] = RecordingGenerator(parameter_overrides=overrides(
-            {**pool, 'max_requests': 1, 'start_delay_s': 1.0, 'gap_s': 0.2}))
+            {**pool, 'max_requests': max_requests, 'start_delay_s': 1.0, 'gap_s': 0.2}))
         nodes['probe'] = Probe()
         for node in nodes.values():
             executor.add_node(node)
@@ -185,3 +191,42 @@ def test_pharmacy_lap_and_reset_through_the_isaac_adapter_match_stub_sim(tmp_pat
     assert graph['belt_writers'] == ['isaac_adapter'], graph
     assert graph['/pharmacy/dispense'] == ['isaac_adapter'] and graph['/sim/reset'] == ['isaac_adapter'], graph
     assert '{"epoch":2,"v":1}' in graph['isaac_requests'], graph
+
+
+@pytest.mark.parametrize('pick_notice', [True, False])
+def test_second_dispense_in_one_epoch_needs_the_pick_notice(tmp_path, pick_notice):
+    """가짜 Isaac 은 봉투가 집힌 것을 pick_notice 로만 안다.
+
+    켜져 있으면 같은 epoch 의 두 번째 Dispense 가 바로 수락되고 두 트립이 끝난다.
+    꺼져 있으면 벨트에 첫 봉투가 남는다. orchestrator 는 벨트가 비지 않으면 Dispense 를 부르지 않으므로(배출 조건)
+    두 번째 트립은 적재 위치에서 기다리고 Isaac 에 두 번째 배출 요청이 가지 않는다.
+    """
+    with pharmacy_loop(tmp_path, True, pool_text=POOL_TWO, max_requests=2, pick_notice=pick_notice) as (nodes, _):
+        generator, probe = nodes['generator'], nodes['probe']
+        if pick_notice:
+            wait_until(lambda: len(generator.results) >= 2, TRIP_TIMEOUT_S, 'Deliver 결과가 둘이 아니다')
+        else:
+            wait_until(lambda: len(probe.named('AMR_DOCKED_LOAD', 1)) >= 2, TRIP_TIMEOUT_S,
+                       '두 번째 트립이 적재 위치에 안 왔다')
+            time.sleep(5.0)                                    # Dispense 재시도 간격(2 s)보다 길게 본다
+        results = [[f'{o.order_id}={o.state}' for o in result.orders] for _, result in generator.results]
+        responses = [json.loads(text) for text in nodes['isaac'].responses]
+        notices = list(nodes['isaac'].notices)
+        if not pick_notice:
+            # 기다리는 트립을 리셋으로 끝낸다. orchestrator 의 Deliver 실행 콜백은 트립이 끝날 때까지
+            # 스레드를 잡고 있어서, 트립 도중에 끝내면 인터프리터 종료가 그 스레드를 기다리며 멈춘다(9/17 관측).
+            probe.reset(2)
+            wait_until(lambda: len(generator.results) >= 2, 40.0, '리셋 뒤 두 번째 Deliver 결과가 없다')
+
+    detail = f'results={results} responses={responses} notices={notices}'
+    first = [r for r in responses if r['order_id'] == 'ord-0001']
+    second = [r for r in responses if r['order_id'] == 'ord-0002']
+    assert [r['accepted'] for r in first] == [True], detail
+    if pick_notice:
+        assert [(r['accepted'], r['message']) for r in second] == [(True, '')], detail
+        assert [json.loads(n)['order_id'] for n in notices] == ['ord-0001', 'ord-0002'], detail
+        assert results == [['ord-0001=11'], ['ord-0002=11']], detail              # 11 = HOLD_RETURN
+    else:
+        assert second == [], detail                                               # 두 번째 배출 요청이 없다
+        assert notices == [], detail
+        assert results == [['ord-0001=11']], detail

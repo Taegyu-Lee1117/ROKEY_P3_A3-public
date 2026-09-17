@@ -36,6 +36,7 @@ STUB_LOOP_ARGUMENTS = {
     'dispenser_file': '',
     'order_pool_file': '',
     'use_isaac_adapter': 'false',
+    'pick_notice': 'true',
 }
 
 

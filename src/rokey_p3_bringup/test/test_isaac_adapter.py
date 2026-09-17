@@ -20,7 +20,7 @@ from rokey_p3_bringup.isaac_adapter import IsaacAdapter
 from rokey_p3_interfaces.msg import BeltState, Event
 from rokey_p3_interfaces.srv import Dispense, Reset
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
-from test_isaac_json import BELT_AT_END, EVENT_DISPENSED, EVENT_POUCH_AT_END, RESET_RESPONSE_FAILED
+from test_isaac_json import BELT_AT_END, EVENT_DISPENSED, EVENT_POUCH_AT_END, PICK_NOTICE_OK, RESET_RESPONSE_FAILED
 
 DISPENSE_TIMEOUT_S = 0.6
 RESET_TIMEOUT_S = 0.8
@@ -35,6 +35,9 @@ class IsaacProbe(Node):
         self.requests = []
         self.belts = []
         self.events = []
+        self.notices = []
+        self.create_subscription(String, '/isaac/pharmacy/pick_notice', lambda m: self.notices.append(m.data),
+                                 reliable_qos(10))
         self.dispense_response = self.create_publisher(String, '/isaac/pharmacy/dispense_response', reliable_qos(10))
         self.reset_response = self.create_publisher(String, '/isaac/sim/reset_response', reliable_qos(10))
         self.belt = self.create_publisher(String, '/isaac/pharmacy/belt', heartbeat_qos())
@@ -81,7 +84,7 @@ def wait_until(condition, timeout_s, message):
 
 
 @contextlib.contextmanager
-def adapter(listen=True):
+def adapter(listen=True, pick_notice=True):
     rclpy.init()
     executor = MultiThreadedExecutor(num_threads=8)
     nodes = []
@@ -89,7 +92,8 @@ def adapter(listen=True):
     try:
         nodes.append(IsaacAdapter(parameter_overrides=[
             Parameter('dispense_timeout_s', value=DISPENSE_TIMEOUT_S),
-            Parameter('reset_timeout_s', value=RESET_TIMEOUT_S)]))
+            Parameter('reset_timeout_s', value=RESET_TIMEOUT_S),
+            Parameter('pick_notice', value=pick_notice)]))
         probe = IsaacProbe(listen=listen)
         probe.adapter = nodes[0]
         nodes.append(probe)
@@ -272,3 +276,42 @@ def test_isaac_events_received_again_are_not_republished():
 
     assert events == [('POUCH_AT_END', 123), ('DISPENSED', 118), ('DISPENSED', 119)], events
     assert dropped['duplicate_event'] == 2
+
+
+def picked(order_id='ord-0001', epoch=3, robot_id='amr_1', sec=123, nanosec=850000000):
+    return Event(name='POUCH_PICKED', robot_id=robot_id, epoch=epoch, order_id=order_id,
+                 header=Header(stamp=Time(sec=sec, nanosec=nanosec)))
+
+
+@pytest.mark.parametrize('enabled', [True, False])
+def test_pick_notice_only_for_the_loading_pick(enabled):
+    """amr_* 의 POUCH_PICKED 중 현재 epoch 이고 마지막 belt 가 at_end·같은 order_id 인 것만.
+
+    (epoch, order_id) 당 한 번.
+    """
+    with adapter(pick_notice=enabled) as probe:
+        wait_until(lambda: probe.count_subscribers('/isaac/pharmacy/belt') >= 1, 5.0, '어댑터가 belt 를 안 본다')
+        if enabled:
+            wait_until(lambda: probe.count_publishers('/isaac/pharmacy/pick_notice') >= 1, 5.0,
+                       'pick_notice 발행자 없음')
+        probe.event_pub.publish(Event(name='RESET_BEGIN', robot_id='orchestrator', epoch=3))
+        wait_until(lambda: probe.adapter._epoch == 3, 5.0, '어댑터가 epoch 3 을 못 봤다')
+        probe.event_pub.publish(picked())                          # belt 를 아직 못 봤다: 안 보냄
+        time.sleep(0.3)
+        probe.belt.publish(String(data=BELT_AT_END))               # epoch 3, at_end, ord-0001
+        wait_until(lambda: probe.belts, 5.0, '/pharmacy/belt 가 없다')
+        for event in (picked(robot_id='dispenser'),                # 팔이 아니다
+                      picked(order_id='ord-0002'),                 # 벨트 끝 봉투가 아니다
+                      picked(epoch=2),                             # 현재 epoch 가 아니다
+                      picked(),                                    # 보낸다
+                      picked(sec=124)):                            # 같은 (epoch, order_id): 한 번만
+            probe.event_pub.publish(event)
+            time.sleep(0.2)
+        time.sleep(0.5)
+        notices = list(probe.notices)
+        count = probe.adapter.pick_notices
+
+    if enabled:
+        assert notices == [PICK_NOTICE_OK] and count == 1, notices          # 표의 예시와 글자까지 같다
+    else:
+        assert notices == [] and count == 0, notices

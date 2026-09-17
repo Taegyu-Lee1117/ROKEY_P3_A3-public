@@ -140,3 +140,64 @@ def test_a_reset_barrier_during_the_refill_still_skips_homing(nodes, monkeypatch
         assert rf.frozen(node.joints, 0.3) and not node._homing
     finally:
         node.stop_threads()
+
+
+# 관절 한계 ------------------------------------------------------------------------
+
+class _Recorder:
+    def __init__(self):
+        self.lines = []
+
+    def __getattr__(self, level):
+        return lambda text, **kwargs: self.lines.append((level, text))
+
+
+def test_a_waypoint_outside_the_joint_limits_is_refused_before_any_command(nodes, monkeypatch):
+    node, m0609 = refill_node(nodes, monkeypatch)
+    try:
+        node._limits = m0609.seq.M0609_JOINT_LIMITS
+        node._poses = dict(node._poses, slot_a_insert=(1.5, 1.5, 2.8, 1.5, 1.5, 1.5))    # joint_3 150° 밖
+        log = _Recorder()
+        node.get_logger = lambda: log
+        handle = handle_for(node)
+        result = node._execute_refill(handle)
+        assert handle.state == 'aborted' and not result.success
+        assert node.joints.sent == [] and node.gripper.sent == []                         # 한 관절도 안 움직였다
+        [error] = [text for level, text in log.lines if level == 'error']
+        assert 'slot_a_insert_joints joint_3=2.8000' in error and '[-2.6180, 2.6180]' in error
+        assert node.at_home() is True
+    finally:
+        node.stop_threads()
+
+
+def test_joint_6_two_pi_apart_teach_values_run_normally_and_limits_can_be_overridden(nodes, monkeypatch):
+    node, m0609 = refill_node(nodes, monkeypatch)
+    try:
+        node._limits = m0609.seq.M0609_JOINT_LIMITS
+        for joint_6 in (3.7457, -2.5352, -3.7749):
+            node._poses = dict.fromkeys(node._poses, (0.3, 0.2, 1.1, 0.0, 1.2, joint_6))
+            node._event_pub.sent.clear()
+            result = node._execute_refill(handle_for(node))
+            assert result.success, joint_6
+        node._poses = dict.fromkeys(node._poses, (0.3, 0.2, 1.1, 0.0, 1.2, 0.0))
+        node._poses['slot_a_insert'] = (0.3, 0.2, 2.8, 0.0, 1.2, 0.0)                   # joint_3 150° 밖
+        assert not node._execute_refill(handle_for(node)).success
+        node._limits = tuple((-3.2, 3.2) for _ in range(6))                              # 파라미터로 덮으면 통과
+        assert node._execute_refill(handle_for(node)).success
+    finally:
+        node.stop_threads()
+
+
+def test_homing_to_a_home_outside_the_limits_sends_nothing(nodes, monkeypatch):
+    node, m0609 = refill_node(nodes, monkeypatch)
+    try:
+        node._limits = m0609.seq.M0609_JOINT_LIMITS
+        node._home = (0.0, 0.0, -3.0, 0.0, 0.0, 0.0)
+        node.plant.joints = (0.5,) * 6
+        node._left_home = True
+        node.start_homing()
+        assert rf.wait_until(lambda: not node._homing)
+        assert node.joints.sent == []
+    finally:
+        node.stop_threads()
+

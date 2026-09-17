@@ -232,7 +232,7 @@ def m0609_harness(nodes, monkeypatch, start):
              'send_joint_command', 'set_gripper', 'dropped', 'publish_event', 'sim_now', 'wait', 'move_to',
              '_wait_until_reached', 'start_homing', '_home_worker', '_wait_for_joints', '_homing_stopped',
              'stop_homing', '_accept_refill', '_execute_refill', '_publish_feedback', '_run_refill',
-             '_wait_for_hold', '_stopped', '_return_home')
+             '_wait_for_hold', '_stopped', '_return_home', '_limit_text')
     node = type('M0609Harness', (), {n: getattr(m0609.M0609ArmNode, n) for n in names})()
     _common(node, m0609, monkeypatch)
     node._joints = m0609.Freshness(m0609.STALE_JOINTS_S)

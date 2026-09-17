@@ -33,6 +33,8 @@
 ## order_generator
 
 - 주문 풀은 `config/order_pool.yaml` 이다. 계약 7절이 정한 위치이고 봉투 QR 이미지도 이 파일로 만든다.
+  **합성 데이터 전제다.** 환자 ID(`patient_id`)가 `/events`(`REQUEST_ACCEPTED` detail, #104)와 run 기록에 실린다.
+  실환자 데이터를 쓰게 되면 `/events` 에 싣지 않는다.
 - 한 주문이 요청 한 건이 되고 목적지는 그 주문의 침상이다. `mode: urgent` 인 주문은 큐 맨 앞으로 간다.
   긴급끼리는 FIFO 이고 진행 중인 트립은 건드리지 않는다.
 - `request_id` 는 `r<epoch 3자리>-<seq 4자리>` 다. `epoch` 는 orchestrator 만 발급하므로
@@ -94,6 +96,29 @@ ros2 run rokey_p3_orchestrator status_monitor --robot-id amr_2   # AMR 네임스
 - 그리기는 ANSI 지우기와 다시 쓰기다(의존성 없음). 폭은 고정폭 글꼴·한 글자 한 칸으로 가정한다. 그리기 타이머는 steady clock 이라 `/clock` 이 멈춰도 화면은 갱신된다.
 - Ctrl-C(SIGINT)로 끝낸다.
 
+### `status_view` 를 코드에서 쓰기 (공개 API)
+
+관제 웹 백엔드가 `status_view` 를 import 해서 같은 모델을 채우고 읽는다. **아래 이름과 dict 키는 공개 API 로 취급한다.** 바꾸면 백엔드와 같은 PR 에서 고친다.
+ROS 를 import 하지 않는다. 시각 인자 `wall` 은 수신 쪽 monotonic 초(`time.monotonic()`), `stamp` 는 메시지 `header.stamp` 의 sim 초(float)다.
+
+| 메서드 | 인자 | dict 키(값) | 비고 |
+| --- | --- | --- | --- |
+| `StatusModel(max_events=12, event_buffer=500)` | - | - | 화면 이벤트 수, 보관 이벤트 수 |
+| `note_clock(sim_s, wall)` | `/clock` 의 sim 초 | - | `/clock` 신선도 2.0 s |
+| `note_event(event)` | `/events` 한 건 | `stamp`(float), `epoch`(int), `name`(str), `request_id`(str), `order_id`(str), `robot_id`(str), `detail`(str) | `epoch`·`name`·`stamp` 는 필수, 나머지는 없으면 빈 값으로 본다. 순서는 도착이 아니라 `event_key` 다 |
+| `note_order(status)` | `/orders/status` 한 건 | `request_id`, `order_id`, `state`(이름. `run_log.state_name(msg.state)`: `ACCEPTED`·`IN_PROGRESS`·`DELIVERED`·`HOLD_RETURN`·`ABORT`·`TIMEOUT`), `reason` | `request_id`·`order_id`·`state` 필수, `reason` 은 없으면 빈 값. 같은 (request_id, order_id) 는 덮는다. 처음 본 request_id 의 epoch 를 붙인다 |
+| `note_dispenser(status, wall)` | `/pharmacy/dispenser/status` | `slots`(목록: `item_id`, `slot`(0=A, 1=B), `lot_id`, `count`(int), `active`(bool)), `paused_item_ids`(str 목록), `queue_length`(int), `belt_occupied`(bool) | 슬롯의 `item_id`·`slot` 필수, 나머지는 없으면 빈 값·0·false. 최신 한 건만 둔다 |
+| `note_signal(key, value, wall)` | 인터락 신호 | `key` 는 `arm_at_home`·`base_stopped`·`gripper_holding`·`m0609_at_home`(값 bool) 또는 `belt`(값 dict: `occupied`, `at_end`(bool), `order_id`(str)) | 신선도 1.0 s 넘으면 unknown |
+| `note_cabinet(order_id, cabinet_id, present)` | `/evaluator/cabinet`(평가 전용) | - | `present=true` 만 남긴다. 운영 화면에서는 쓰지 않는다(계약 2.1절) |
+
+읽는 쪽:
+
+- `render(model, now_wall, options=None)` → 화면 줄 목록. `options` 는 `{'with_evaluator': bool}`.
+- `model.recent_events()` → 순서 키 순 최근 `max_events` 건(dict, 도착 순번 `seq` 가 붙어 있다).
+- `event_key(event)` → `(epoch, 구분, stamp, seq)`. 구분은 `RESET_BEGIN` 0, `RESET_DONE` 1, 나머지 2.
+- 속성: `epoch`(받은 최대), `clock`(`(sim_s, wall)` 또는 None), `trip_event`(추정 단계의 근거 이벤트 이름), `orders`(`(request_id, order_id)` → 행 dict + `epoch`), `dispenser`(`(dict, wall)` 또는 None), `signals`(키 → `(값, wall)`), `observed`(order_id → cabinet_id).
+- 상수: `TRIP_PHASES`(이벤트 이름 → 단계 문구), `SIGNALS`(신호 키·이름표 순서), `SIGNAL_FRESH_S`(1.0), `CLOCK_FRESH_S`(2.0).
+
 ## 보충 클라이언트 (orchestrator 노드 안)
 
 조제기 보충을 M0609 에 시킨다. 판단은 `refill_planner.py`, 배선은 `orchestrator_node.py` 다.
@@ -113,6 +138,7 @@ ros2 run rokey_p3_orchestrator status_monitor --robot-id amr_2   # AMR 네임스
 - 캐니스터의 로트·유통기한·수량 출처는 orchestrator 데이터다(계약 2.1절 끝). `config/dispenser.yaml` 최상위 `shelf:` 에
   약품별 캐니스터를 꺼내는 순서대로 적는다. 보낼 때 맨 앞을 보고(peek), 성공했을 때만 뺀다(pop). 선반이 비면 보내지 않고 경고를 한 번 남긴다.
   리셋하면 파일을 다시 읽어 선반도 돌아간다. arm 결과의 `lot_id` 는 기록용이다. 성공 로그에만 남기고, 달라도 재고는 선반 값이다.
+  m0609_arm 은 lot 을 지어내지 않아 빈 값을 낸다(#99). 그러면 로그는 `arm lot_id=-` 이고 "다르다" 경고가 나오지 않는다.
 - 작전 결정: Astra 1호 답 전에 A 안(선반 데이터)을 먼저 넣었다. B 안(`Refill.action` 필드)으로 결정되면 이 출처 커밋을 되돌린다.
 
 ## orchestrator
@@ -135,6 +161,9 @@ ros2 run rokey_p3_orchestrator status_monitor --robot-id amr_2   # AMR 네임스
 - 포기해서 남은 주문을 닫을 때 `HOLD_RETURN` 은 상판에 실은(`LOADED`) 주문만이다. 아직 안 실은 주문은 같은 reason 으로 `ABORT` 다.
   이 트립에서 이미 끝난 주문의 봉투가 벨트에 남아 있으면 벨트 막힘으로 보고 남은 미배출 주문을 `ABORT`(`belt_blocked`)로 닫는다.
 - 조제기 이벤트(`DISPENSER_PAUSED`, `DISPENSER_RESUMED`, `REFILL_REQUESTED`)의 `robot_id` 는 `dispenser` 다.
+- `REQUEST_ACCEPTED` 의 `detail` 은 요청 요약 한 줄 JSON 이다: `{"mode":1,"destination_id":"bed_a1","orders":[{"order_id":…,"patient_id":…,"item_id":…}]}`.
+  키 순서 고정·공백 없음·한글 그대로이고 `mode` 는 `DeliveryRequest` 상수 값(0 1인, 1 긴급, 2 병실 묶음, 3 병동 묶음)이다. 관제 화면 표시용이다.
+  계약대로 판정·지표에는 쓰지 않는다. `event_logger` 는 받은 그대로 적기만 하고 `run_log`·`tools/aggregate_runs.py` 는 detail 을 읽지 않는다.
 - 리셋 barrier 는 `ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset` 로 들어간다. 응답은 곧바로 ok 다(barrier 완료가 아니다).
   새 epoch 는 항상 지금 epoch + 1 이다(계약 4절). 요청의 `epoch` 는 쓰지 않고, 응답 `message` 에 실제 epoch 가 있다.
   번호는 계약 6절과 같다.
