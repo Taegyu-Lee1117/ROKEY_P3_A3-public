@@ -44,9 +44,11 @@ M0609 보충 팔. `ros2 run rokey_p3_manipulation m0609_arm`. 계약 2.1절 M060
   이 노드는 그와 별개로 리셋 중 끊긴 복귀를 되살리고 취소 뒤 리셋 전까지 홈 밖에 머물지 않으려고 스스로 홈으로 간다.
   goal 로 홈을 떠난 뒤 `RESET_DONE` 이 오면 새 `joint_states` 로 복귀를 다시 시작한다. 이미 홈이면 명령을 내지 않는다. `ARM_HOME` 은 내지 않는다(계약 2.6절에서 m0609/arm 은 `REFILL_DONE` 만).
 - 닫힌 루프(기본 `open_loop:=false`)는 `/m0609/joint_states` 가 1.0 s 안에 없으면 관절 명령을 내지 않는다. 그래서 **joint_states 없이 띄우면 모든 `Refill` 이 `success=false`** 로 끝난다.
-- `open_loop:=true` 면 `joint_states`·`holding` 없이 시퀀스를 낸다. 브릿지가 M0609 를 아직 안 낼 때 이벤트 순서만 보는 용도다. 도착·낙하 판정을 건너뛴다.
+- `open_loop:=true` 면 `joint_states`·`holding` 없이 시퀀스를 낸다. 도착·낙하 판정을 건너뛴다. stub_sim 의 M0609 흉내도 브릿지도 없을 때만 쓴다.
 - 마스터에서 확인할 것: USD 조인트 이름 6개(기본 `joint_1`-`joint_6`), 관절 한계, waypoint 7개 티칭, 그리퍼 `holding` 이 M0609 에도 오는지.
 - 스텁 한 바퀴에서 이 노드로 바꾸려면 `stub_loop.launch.py use_stub_m0609:=false` 로 stub_arm 의 `/m0609/refill` 을 끄고 이 노드를 따로 띄운다. launch 는 이 노드를 띄우지 않는다.
-  스텁 sim 은 `/m0609/joint_states` 를 내지 않으므로 `open_loop` 가 필요하다:
-  `ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true -p open_loop:=true`
-- 검증: L1 은 `test/test_refill_sequence.py` 뿐이다. 이 노드를 띄우는 L2 는 **없다**. orchestrator 에 `Refill` 클라이언트가 아직 없어 스텁 한 바퀴도 `/m0609/refill` 을 부르지 않는다.
+  stub_sim 이 `emulate_m0609`(기본 true)로 `/m0609/joint_states`·`/m0609/gripper/holding` 을 흉내 내므로 `open_loop` 없이 닫힌 루프로 돈다:
+  `ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true`
+- 검증: L1 은 `test/test_refill_sequence.py`. L2 는 `rokey_p3_bringup/test/test_m0609_loop.py` 다. stub_sim 흉내와 이 노드(`open_loop=false`)를 띄워
+  `Refill` 성공과 `REFILL_DONE` 1건을 보고, 흉내를 끄면 같은 goal 이 실패하는지도 본다.
+  orchestrator 쪽 `Refill` 클라이언트가 머지되기 전에는 스텁 한 바퀴가 `/m0609/refill` 을 부르지 않는다.
