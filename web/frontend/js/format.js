@@ -1,0 +1,140 @@
+// format.js — 값 -> 사람이 읽는 표기. 코드 값의 출처는 DeliveryRequest.msg / OrderStatus.msg / api.md.
+
+export const MODE = {
+  0: { short: '1인',       label: 'MODE_SINGLE' },
+  1: { short: '긴급',       label: 'MODE_URGENT' },
+  2: { short: '병실 묶음',   label: 'MODE_BATCH_ROOM' },
+  3: { short: '병동 묶음',   label: 'MODE_BATCH_WARD' },
+};
+
+/** mode 는 null 일 수 있다(§1.3 — /deliver 가 액션이라 goal 이 토픽에 안 나온다). */
+export function modeInfo(mode) {
+  if (mode === null || mode === undefined) {
+    return { short: '모드 불명', label: 'UNKNOWN', cls: 'mode-null', unknown: true };
+  }
+  const m = MODE[mode];
+  if (!m) return { short: `모드 ${mode}`, label: `MODE_${mode}`, cls: 'mode-null', unknown: true };
+  return { ...m, cls: `mode-${mode}`, unknown: false };
+}
+
+export const isUrgent = (mode) => mode === 1;
+
+/** 값을 못 얻은 필드의 표기. 빈 문자열과 구분되게 한다. */
+export const UNKNOWN = '알 수 없음';
+export const orNull = (v) => (v === null || v === undefined || v === '' ? null : v);
+
+// ---- 주문 상태 --------------------------------------------------------
+// 종료 상태의 근거는 ORDER_DONE 이벤트가 아니라 /orders/status 다(api.md §2).
+
+export const ORDER_STATE = {
+  0:  { name: 'ACCEPTED',    ko: '접수',      cls: 'ostate-accepted' },
+  1:  { name: 'IN_PROGRESS', ko: '진행 중',    cls: 'ostate-inprogress' },
+  2:  { name: 'DELIVERED',   ko: '전달 완료',  cls: 'ostate-delivered' },
+  10: { name: 'SUCCESS',     ko: '성공',      cls: 'ostate-success' },
+  11: { name: 'HOLD_RETURN', ko: '보류 회수',  cls: 'ostate-hold' },
+  12: { name: 'ABORT',       ko: '중단',      cls: 'ostate-abort' },
+  13: { name: 'TIMEOUT',     ko: '시간 초과',  cls: 'ostate-timeout' },
+};
+
+const BY_NAME = Object.fromEntries(
+  Object.entries(ORDER_STATE).map(([k, v]) => [v.name, { ...v, code: Number(k) }])
+);
+
+/** state_name 을 먼저 믿고, 없으면 state 정수로 떨어진다. */
+export function orderState(o) {
+  if (o.stateName && BY_NAME[o.stateName]) return BY_NAME[o.stateName];
+  if (o.state !== null && ORDER_STATE[o.state]) return { ...ORDER_STATE[o.state], code: o.state };
+  if (o.stateName) return { name: o.stateName, ko: o.stateName, cls: 'ostate-unknown', code: null };
+  return { name: 'UNKNOWN', ko: UNKNOWN, cls: 'ostate-unknown', code: null };
+}
+
+const BAD_STATES = new Set(['HOLD_RETURN', 'ABORT', 'TIMEOUT']);
+export const isBadState = (name) => BAD_STATES.has(name);
+
+// ---- 트립 단계 --------------------------------------------------------
+
+// §1.2 — 단계 표시.
+//
+// 화면 글자는 status_view.py 의 한글 원문(`phase_label`)을 **그대로** 찍는다.
+// 아래 track 은 그 원문들을 진행 순서대로 늘어놓은 것이다. 여기서 한글을 지어내지 않는다.
+// 현재 단계는 서버가 준 phase_label 문자열과 정확히 맞춰 찾는다.
+//
+// 주의: phase(영문) 하나에 label 이 여럿 붙는다(loading -> '픽'/'적재',
+// auth -> '인증 실패'/'보관함 배달'). 그래서 phase -> 한글은 함수가 아니다.
+// 분기는 phase 로, 표시는 label 로 한다.
+export const PHASE_TRACK = [
+  { label: '적재 위치로 이동', phase: 'accepted',    zone: 'pharmacy' },
+  { label: '배출',            phase: 'docked_load', zone: 'pharmacy' },
+  { label: '벨트 이송',       phase: 'dispensing',  zone: 'pharmacy' },
+  { label: '벨트 끝 픽',      phase: 'dispensing',  zone: 'pharmacy' },
+  { label: '픽',              phase: 'loading',     zone: 'pharmacy' },
+  { label: '적재',            phase: 'loading',     zone: 'pharmacy' },
+  { label: '적재 끝',         phase: 'load_done',   zone: 'pharmacy' },
+  { label: '팔 홈',           phase: 'arm_home',    zone: 'pharmacy' },
+  { label: '병동으로 이동',    phase: 'moving',      zone: 'ward' },
+  { label: '병동 도착 직전',   phase: 'arriving',    zone: 'ward' },
+  { label: '인증',            phase: 'arrived',     zone: 'ward' },
+  { label: '보관함 배달',      phase: 'unloading',   zone: 'ward' },
+  { label: '인증 실패',        phase: 'auth',        zone: 'ward', bad: true },
+  { label: '보관함 잠김',      phase: 'locked',      zone: 'ward' },
+  { label: '주문 닫힘',        phase: 'order_done',  zone: 'pharmacy' },
+  { label: '도크로 복귀',      phase: 'returning',   zone: 'pharmacy' },
+  { label: '대기(도크)',       phase: 'docked',      zone: 'pharmacy' },
+];
+
+/** 트립 진행이 아니라 리셋을 뜻하는 단계. 스텝퍼를 그리지 않는다. */
+export const RESET_PHASES = new Set(['reset', 'reset_done']);
+
+/** 현재 단계의 track 위치. label 을 먼저 맞추고, 없으면 phase 로 떨어진다. */
+export function trackIndex(trip) {
+  if (trip.phaseLabel) {
+    const i = PHASE_TRACK.findIndex((p) => p.label === trip.phaseLabel);
+    if (i >= 0) return i;
+  }
+  if (trip.phase) {
+    const i = PHASE_TRACK.findIndex((p) => p.phase === trip.phase);
+    if (i >= 0) return i;
+  }
+  return -1;
+}
+
+/** 화면에 찍을 단계 이름. 서버의 한글 원문이 있으면 그것, 없으면 영문 키. */
+export const phaseText = (trip) => trip.phaseLabel || trip.phase || UNKNOWN;
+
+/** 1차 시연 구간은 조제실(A)이다. 병동 단계는 자리만 두고 흐리게 그린다. */
+export const DEMO_ZONE = 'pharmacy';
+
+// ---- 이벤트 강조 ------------------------------------------------------
+
+export const ALARMISH_EVENTS = new Set(['AUTH_FAIL', 'ORDER_DONE', 'DISPENSER_PAUSED', 'REFILL_REQUESTED']);
+export const URGENT_EVENTS = new Set(['ARRIVING']);
+export const RESET_EVENTS = new Set(['RESET_BEGIN', 'RESET_DONE']);
+
+// ---- 시간 ------------------------------------------------------------
+
+/** sim 초 -> m:ss.s */
+export function simClock(sec) {
+  if (!Number.isFinite(sec)) return '—';
+  const s = Math.max(0, sec);
+  return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+}
+
+/** 타임라인 왼쪽 칸에 쓰는 sim 초 원값. */
+export function simStamp(sec) {
+  return Number.isFinite(sec) ? sec.toFixed(1) : '—';
+}
+
+export function ageText(sec) {
+  if (!Number.isFinite(sec)) return '—';
+  if (sec < 10) return `${sec.toFixed(2)}s`;
+  if (sec < 100) return `${sec.toFixed(1)}s`;
+  return '>99s';
+}
+
+/** wall ISO -> HH:MM:SS (로컬). */
+export function wallClock(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleTimeString('ko-KR', { hour12: false });
+}
