@@ -4,20 +4,23 @@
 
 ## 장비 6대, 케이블 4개
 
-| 별칭 | 누구 | 유선 IP | 유선 슬롯 | 하는 일 |
-| --- | --- | --- | --- | --- |
-| `master01` (마스터 1) | 공용 | `10.10.0.1` | 포트 1 상시 | Isaac Sim 씬·물리·센서, `/clock` |
-| `master02` (마스터 2) | 공용 | `10.10.0.2` | 포트 2 상시 | YOLO 추론, 오케스트레이터, 메트릭 |
-| `dev01` | 임재범 | `10.10.0.11` | 포트 3·4 교대 | 개발 |
-| `dev02` | 전제환 | `10.10.0.12` | 포트 3·4 교대 | 개발 |
-| `dev03` | 이태규 | `10.10.0.13` | 포트 3·4 교대 | 개발 |
-| `dev04` | 박세준 | `10.10.0.14` | 포트 3·4 교대 | 개발 |
+| 별칭 | 누구 | GitHub | 유선 IP | 유선 슬롯 | 하는 일 |
+| --- | --- | --- | --- | --- | --- |
+| `master01` (마스터 1) | 공용 | 없음 | `10.10.0.1` | 포트 1 상시 | Isaac Sim 씬·물리·센서, `/clock` |
+| `master02` (마스터 2) | 공용 | 없음 | `10.10.0.2` | 포트 2 상시 | YOLO 추론, 오케스트레이터, 메트릭 |
+| `dev01` | 임재범 | [@jaebeom](https://github.com/jaebeom) | `10.10.0.11` | 포트 3·4 교대 | 개발 |
+| `dev02` | 전제환 | [@JeonJehwan](https://github.com/JeonJehwan) | `10.10.0.12` | 포트 3·4 교대 | 개발 |
+| `dev03` | 이태규 | [@Taegyu-Lee1117](https://github.com/Taegyu-Lee1117) | `10.10.0.13` | 포트 3·4 교대 | 개발 |
+| `dev04` | 박세준 | [@parksejun12](https://github.com/parksejun12) | `10.10.0.14` | 포트 3·4 교대 | 개발 |
 
 <img width="672" height="422" alt="image" src="https://github.com/user-attachments/assets/bc517f1a-0bfd-46ae-a2b8-e24af85ad3be" />
 
 - 스위치: TP-Link TL-SG105S-M2 (5포트, 2.5G). 케이블 4개. 마스터가 2개를 상시 점유하므로 **개인 노트북은 동시에 2대**.
 - Tailscale: 6대 모두 연결. 주소는 `100.x.x.x` 로 자동 배정되며 유선 IP 와 무관하다. `tailscale status` 로 확인.
 - 별칭(`master01`, `dev01`)은 실행 기록(`evidence/runs/`)에서 장비를 가리키는 ID 다. 사람 이름 대신 쓴다.
+- GitHub handle 은 PR 리뷰 요청과 이슈 배정에 쓴다. `inbox/personal/` 의 디렉토리 이름은 이 handle 을
+  소문자로 쓴 것이다([이름 규칙](../process/naming.md)이 디렉토리를 소문자로 정한다).
+- 전화번호와 개인 이메일은 저장소에 두지 않는다. 팀 Notion 페이지에 있다.
 
 ## 주소는 케이블이 아니라 PC 에 붙는다
 
