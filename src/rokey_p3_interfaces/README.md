@@ -20,7 +20,7 @@ P3 메시지·서비스·액션이다. [시나리오 7절](../../docs/planning/s
 | `msg/Order.msg` | 주문 = 봉투 1개 | 발행기 → 오케스트레이터 |
 | `msg/DeliveryRequest.msg` | 배송 요청. `mode` 상수 4개 | 발행기 → 오케스트레이터 |
 | `msg/OrderStatus.msg` | 주문 상태. 주장 `STATE_DELIVERED` 와 종료 상태 4개 | 오케스트레이터 → 메트릭·GUI |
-| `msg/Event.msg` | 실행 이벤트 한 줄. 이름 상수 25개 | 모든 노드 → 메트릭 |
+| `msg/Event.msg` | 실행 이벤트 한 줄. 이름 상수 26개(`RESET_BEGIN` 포함, #76) | 모든 노드 → 메트릭 |
 | `msg/BeltState.msg` | 벨트 점유·끝 정지·봉투 주문 ID | isaac → 오케스트레이터·manipulation |
 | `msg/CabinetObservation.msg` | 평가 전용 보관함 관측 | isaac → `event_logger` **만** |
 | `msg/DispenserSlot.msg`, `msg/DispenserStatus.msg` | 조제기 슬롯·상태 | 조제기 → 오케스트레이터 |
