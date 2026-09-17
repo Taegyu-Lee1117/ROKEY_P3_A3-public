@@ -175,8 +175,12 @@ def test_pharmacy_lap_and_reset_through_the_isaac_adapter_match_stub_sim(tmp_pat
     assert [r[:2] for r in adapter_results] == [r[:2] for r in stub_results]
     assert [r[2] for r in adapter_results] == [r[2] for r in stub_results]
     dispenser = [e for e in adapter_runs[1] + adapter_runs[2] if e['robot_id'] == 'dispenser']
-    assert [(e['epoch'], e['name']) for e in dispenser] == [
-        (1, 'DISPENSED'), (1, 'POUCH_AT_END'), (2, 'DISPENSED'), (2, 'POUCH_AT_END')], dispenser
+    assert [(e['epoch'], e['name'], e['request_id']) for e in dispenser] == [
+        (1, 'DISPENSED', 'r001-0001'), (1, 'POUCH_AT_END', 'r001-0001'),
+        (2, 'DISPENSED', 'r002-0001'), (2, 'POUCH_AT_END', 'r002-0001')], dispenser
+    stub_dispenser = [e for e in stub_runs[1] + stub_runs[2] if e['robot_id'] == 'dispenser']
+    assert [(e['epoch'], e['name'], e['request_id']) for e in stub_dispenser] == \
+        [(e['epoch'], e['name'], e['request_id']) for e in dispenser], stub_dispenser  # stub_sim 도 request_id
     assert not [e for e in adapter_runs[1] + adapter_runs[2] if e['stale']], detail
     assert graph['belt_writers'] == ['isaac_adapter'], graph
     assert graph['/pharmacy/dispense'] == ['isaac_adapter'] and graph['/sim/reset'] == ['isaac_adapter'], graph

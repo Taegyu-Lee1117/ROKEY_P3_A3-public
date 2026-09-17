@@ -14,11 +14,18 @@ Isaac 과 주고받는 것: /isaac/pharmacy/dispense_request·dispense_response,
   버리고 로그 한 줄. request_id 는 맞는데 order_id 가 다르면 거부로 돌린다.
 - JSON 형식 오류는 버리고 로그 한 줄. 응답이면 그 요청은 시한으로 실패한다.
 - stamp 는 JSON 의 sim time 을 header.stamp 로 옮긴다.
-- 이벤트 epoch: Isaac 은 첫 리셋 전에 0 을 싣는다. 계약 4절의 epoch 는 1 부터라서, 0 이면 이 노드가 /events 에서 본
-  가장 큰 epoch(시작 1)로 바꾼다. stub_sim 이 이벤트에 싣는 값과 같다.
-- /isaac/events 는 transient local 이다. 이 노드가 늦게 뜨면 Isaac 의 지난 이벤트도 /events 로 다시 나간다.
+- epoch: 계약 4절의 epoch 는 1 부터다. Isaac 이 0(첫 리셋 전)을 실으면 방어로 이 노드가 /events 에서 본 가장 큰 epoch
+  (시작 1)로 바꾸고 warn 로그를 남긴다(Isaac 쪽을 1 로 고치기로 했다).
+- belt 의 epoch 가 이 노드의 현재 epoch 보다 작으면 버린다. BeltState 에 epoch 칸이 없어서 계약 4절
+  "이전 epoch 의 BeltState 는 버린다"를 이 노드가 대신 지킨다.
+  리셋 barrier 중에는 Isaac 이 새 epoch 를 받기 전까지 belt 가 끊긴다.
+- /isaac/events 는 transient local 이라 이 노드나 Isaac 이 다시 뜨면 지난 이벤트가 다시 온다.
+  (epoch, name, stamp, order_id, request_id) 가 이미 옮긴 것과 같으면 버린다.
+  이 노드가 다시 떠도 막으려고 /events(latched)에서 받은 dispenser 이벤트도 같은 키로 기억한다.
+  다만 Isaac 의 지난 이벤트가 /events 이력보다 먼저 도착하면 그 몇 건은 못 막는다.
 """
 
+import collections
 import threading
 import time
 
@@ -41,6 +48,8 @@ RESET_RESPONSE = '/isaac/sim/reset_response'
 BELT = '/isaac/pharmacy/belt'
 EVENTS = '/isaac/events'
 POLL_S = 0.01
+SEEN_EVENTS = 2000             # 중복 판정에 기억하는 이벤트 수(/isaac/events depth 500 의 네 배)
+LOG_THROTTLE_S = 5.0
 
 
 class Waiter:
@@ -69,6 +78,9 @@ class IsaacAdapter(Node):
         self._dispense_waiters = {}      # request_id → [Waiter]
         self._reset_waiters = {}         # epoch → [Waiter]
         self._epoch = 1                  # /events 에서 본 가장 큰 epoch
+        self._seen = collections.deque(maxlen=SEEN_EVENTS)
+        self._seen_keys = set()
+        self.dropped = {'stale_belt': 0, 'duplicate_event': 0}
         services = ReentrantCallbackGroup()
         inbound = MutuallyExclusiveCallbackGroup()
 
@@ -177,9 +189,28 @@ class IsaacAdapter(Node):
         if answer is not None:
             self._deliver(self._reset_waiters, answer['epoch'], answer, RESET_RESPONSE)
 
+    def _epoch_of(self, epoch, topic):
+        """Isaac epoch 를 계약 epoch 로. 0 이면 현재 epoch 로 바꾸고 warn 한다."""
+        with self._lock:
+            current = self._epoch
+        if epoch == 0:
+            self.get_logger().warning(
+                f'{topic}: Isaac epoch 0 을 현재 epoch {current} 로 바꾼다(계약 4절 epoch 는 1 부터).',
+                throttle_duration_sec=LOG_THROTTLE_S)
+            return current, current
+        return epoch, current
+
     def _on_belt(self, msg):
         belt = self._parse(isaac_json.parse_belt, msg, BELT)
         if belt is None:
+            return
+        epoch, current = self._epoch_of(belt['epoch'], BELT)
+        if epoch < current:
+            self.dropped['stale_belt'] += 1
+            self.get_logger().info(
+                f'{BELT}: epoch {epoch} belt 를 버린다(현재 epoch {current}, 계약 4절). '
+                f'버린 수 {self.dropped["stale_belt"]}',
+                throttle_duration_sec=LOG_THROTTLE_S)
             return
         out = BeltState()
         out.header.stamp = Time(sec=belt['stamp'][0], nanosec=belt['stamp'][1])
@@ -192,21 +223,41 @@ class IsaacAdapter(Node):
         event = self._parse(isaac_json.parse_event, msg, EVENTS)
         if event is None:
             return
+        key = (event['epoch'], event['name'], event['stamp'], event['order_id'], event['request_id'])
+        if not self._remember(key):
+            self.dropped['duplicate_event'] += 1
+            self.get_logger().info(
+                f'{EVENTS}: 이미 옮긴 이벤트를 버린다(재수신). 버린 수 {self.dropped["duplicate_event"]}',
+                throttle_duration_sec=LOG_THROTTLE_S)
+            return
         out = Event()
         out.header.stamp = Time(sec=event['stamp'][0], nanosec=event['stamp'][1])
         out.name = event['name']
         out.request_id = event['request_id']
         out.order_id = event['order_id']
         out.robot_id = event['robot_id']
-        with self._lock:
-            out.epoch = event['epoch'] or self._epoch
+        out.epoch, _ = self._epoch_of(event['epoch'], EVENTS)
         out.detail = event['detail']
         self._event_pub.publish(out)
+
+    def _remember(self, key):
+        """처음 본 키면 기억하고 True, 이미 본 키면 False."""
+        with self._lock:
+            if key in self._seen_keys:
+                return False
+            if len(self._seen) == self._seen.maxlen:
+                self._seen_keys.discard(self._seen[0])
+            self._seen.append(key)
+            self._seen_keys.add(key)
+            return True
 
     def _on_event(self, msg):
         with self._lock:
             if msg.epoch > self._epoch:
                 self._epoch = msg.epoch
+        if msg.robot_id == isaac_json.EVENT_ROBOT_ID and msg.name in isaac_json.EVENT_NAMES:
+            self._remember((msg.epoch, msg.name, (msg.header.stamp.sec, msg.header.stamp.nanosec),
+                            msg.order_id, msg.request_id))
 
 
 def main(args=None):

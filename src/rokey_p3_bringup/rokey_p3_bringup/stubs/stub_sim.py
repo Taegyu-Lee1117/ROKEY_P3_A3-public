@@ -89,6 +89,7 @@ class StubSim(Node):
         self._holding = False
         self._cabinet = {}
         self._pending_at_end = None
+        self._belt_request_id = ''       # 벨트 위 봉투를 배출한 요청. POUCH_AT_END 에 싣는다(Isaac 과 같다)
         group = ReentrantCallbackGroup()
 
         if self._publishes_clock:
@@ -168,7 +169,7 @@ class StubSim(Node):
             return
         self._pending_at_end = None
         self._belt.at_end = True
-        self._events.emit('POUCH_AT_END', order_id=self._belt.order_id)
+        self._events.emit('POUCH_AT_END', self._belt_request_id, self._belt.order_id)
 
     def _on_dispense(self, request, response):
         if self._belt.occupied:
@@ -183,6 +184,7 @@ class StubSim(Node):
         self._belt.at_end = False
         self._belt.order_id = request.order_id
         self._pending_at_end = self._seconds() + self._travel_s
+        self._belt_request_id = request.request_id
         self._events.emit('DISPENSED', request.request_id, request.order_id)
         response.accepted = True
         response.message = ''
@@ -216,6 +218,7 @@ class StubSim(Node):
     def _reset_scene(self):
         """계약 6절 2 중 스텁이 가진 씬 상태를 비운다."""
         self._belt = BeltState()
+        self._belt_request_id = ''
         self._holding = False
         self._cabinet.clear()
         self._pending_at_end = None

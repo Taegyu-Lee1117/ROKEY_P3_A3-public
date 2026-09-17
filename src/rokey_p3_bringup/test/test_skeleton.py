@@ -56,3 +56,22 @@ def test_stub_loop_launch_runs_the_three_orchestration_nodes_four_stubs_and_the_
     nodes = [e for e in description.entities if isinstance(e, launch_ros.actions.Node)]
     # 오케스트레이션 셋, 스텁 넷, use_isaac_adapter 로 켜는 isaac_adapter 하나
     assert len(nodes) == 8
+
+
+@pytest.mark.parametrize('overrides,warns', [
+    ({}, False),
+    ({'use_isaac_adapter': 'true'}, True),
+    ({'use_isaac_adapter': 'true', 'publish_clock': 'false'}, True),
+    ({'use_isaac_adapter': 'true', 'publish_clock': 'false', 'emulate_m0609': 'false'}, False),
+    ({'publish_clock': 'true', 'emulate_m0609': 'true'}, False),
+])
+def test_stub_loop_warns_when_the_isaac_adapter_runs_with_stub_clock_or_m0609(overrides, warns):
+    """/clock·/m0609/* 작성자가 둘이 될 수 있는 조합에만 경고한다. 자동으로 끄지는 않는다."""
+    pytest.importorskip('launch_ros')
+    launch = pytest.importorskip('launch')
+    description = load('stub_loop.launch.py')
+    context = launch.LaunchContext()
+    context.launch_configurations.update({**STUB_LOOP_ARGUMENTS, **overrides})
+    logs = [e for e in description.entities if isinstance(e, launch.actions.LogInfo)]
+    assert len(logs) == 1
+    assert logs[0].condition.evaluate(context) is warns

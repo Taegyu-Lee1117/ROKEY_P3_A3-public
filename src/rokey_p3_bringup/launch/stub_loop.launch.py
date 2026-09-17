@@ -26,9 +26,9 @@ stub_sim 의 /pharmacy/dispense·/sim/reset·/pharmacy/belt 를 끄고 isaac_ada
 """
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, LogInfo
 from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration, NotSubstitution
+from launch.substitutions import LaunchConfiguration, NotSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -74,12 +74,21 @@ def generate_launch_description():
     sim_time = [{'use_sim_time': True}]
     use_isaac_adapter = LaunchConfiguration('use_isaac_adapter')
     stub_sim_serves = ParameterValue(NotSubstitution(use_isaac_adapter), value_type=bool)
+    # Isaac 이 /clock·/m0609/* 를 낼 때 스텁도 내면 작성자가 둘이 된다(계약 4절).
+    # 자동으로 끄지 않고 경고만 한다(명시가 낫다).
+    clock_or_m0609_from_stub = PythonExpression([
+        "'", use_isaac_adapter, "'.lower() == 'true' and ('", LaunchConfiguration('publish_clock'),
+        "'.lower() == 'true' or '", LaunchConfiguration('emulate_m0609'), "'.lower() == 'true')"])
     stub = {name: IfCondition(LaunchConfiguration(name)) for name in STUBS}
     publish_clock = LaunchConfiguration('publish_clock')
     # 풀을 읽는 노드는 모두 같은 파일을 봐야 한다. 빈 값은 문자열로 넘겨 노드가 기본 파일로 간다.
     pool = {'order_pool_file': ParameterValue(LaunchConfiguration('order_pool_file'), value_type=str)}
 
     return LaunchDescription(arguments + [
+        LogInfo(msg=['경고: use_isaac_adapter:=true 인데 publish_clock:=', LaunchConfiguration('publish_clock'),
+                     ' emulate_m0609:=', LaunchConfiguration('emulate_m0609'),
+                     '. Isaac 이 /clock·/m0609/* 를 내면 작성자가 둘이 된다. 그 경우 둘 다 false 로 준다.'],
+                condition=IfCondition(clock_or_m0609_from_stub)),
         Node(package='rokey_p3_orchestrator', executable='orchestrator',
              name='orchestrator', output='screen',
              parameters=sim_time + [{

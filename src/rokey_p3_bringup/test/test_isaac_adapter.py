@@ -11,15 +11,16 @@ import pytest
 import rclpy
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
+from builtin_interfaces.msg import Time
 from rclpy.parameter import Parameter
-from std_msgs.msg import String
+from std_msgs.msg import Header, String
 
 from rokey_p3_bringup import isaac_json
 from rokey_p3_bringup.isaac_adapter import IsaacAdapter
 from rokey_p3_interfaces.msg import BeltState, Event
 from rokey_p3_interfaces.srv import Dispense, Reset
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
-from test_isaac_json import BELT_AT_END, EVENT_DISPENSED, RESET_RESPONSE_FAILED
+from test_isaac_json import BELT_AT_END, EVENT_DISPENSED, EVENT_POUCH_AT_END, RESET_RESPONSE_FAILED
 
 DISPENSE_TIMEOUT_S = 0.6
 RESET_TIMEOUT_S = 0.8
@@ -90,6 +91,7 @@ def adapter(listen=True):
             Parameter('dispense_timeout_s', value=DISPENSE_TIMEOUT_S),
             Parameter('reset_timeout_s', value=RESET_TIMEOUT_S)]))
         probe = IsaacProbe(listen=listen)
+        probe.adapter = nodes[0]
         nodes.append(probe)
         for node in nodes:
             executor.add_node(node)
@@ -216,3 +218,46 @@ def test_epoch_zero_from_isaac_becomes_the_current_epoch():
         second = [e for e in probe.events if e.robot_id == 'dispenser'][1].epoch
 
     assert (first, second) == (1, 4)
+
+
+def stamps(messages):
+    return [(m.header.stamp.sec, m.header.stamp.nanosec) for m in messages]
+
+
+def test_belt_from_an_earlier_epoch_is_dropped():
+    """BeltState 에 epoch 칸이 없어 어댑터가 계약 4절의 "이전 epoch BeltState 버림"을 대신 지킨다."""
+    with adapter() as probe:
+        wait_until(lambda: probe.count_subscribers('/isaac/pharmacy/belt') >= 1, 5.0, '어댑터가 belt 를 안 본다')
+        probe.event_pub.publish(Event(name='RESET_BEGIN', robot_id='orchestrator', epoch=3))
+        wait_until(lambda: probe.adapter._epoch == 3, 5.0, '어댑터가 epoch 3 을 못 봤다')
+        for sec, epoch in ((1, 2), (2, 3), (3, 0), (4, 4)):
+            probe.belt.publish(String(data=isaac_json.belt(sec, 0, False, False, '', epoch)))
+            time.sleep(0.2)                                  # belt 는 depth 1 이라 하나씩 보낸다
+        wait_until(lambda: len(probe.belts) >= 3, 5.0, '/pharmacy/belt 가 셋이 아니다')
+        time.sleep(0.3)
+        forwarded = stamps(probe.belts)
+        dropped = dict(probe.adapter.dropped)
+
+    assert forwarded == [(2, 0), (3, 0), (4, 0)], forwarded       # epoch 2 는 버림, 0 은 현재 epoch 로 봄
+    assert dropped['stale_belt'] == 1
+
+
+def test_isaac_events_received_again_are_not_republished():
+    """transient local 재수신. 같은 (epoch, name, stamp, order_id, request_id) 는 한 번만 /events 로 간다."""
+    with adapter() as probe:
+        wait_until(lambda: probe.count_subscribers('/isaac/events') >= 1, 5.0, '어댑터가 /isaac/events 를 안 본다')
+        # 어댑터가 다시 뜬 경우: 이미 /events 에 있는 dispenser 이벤트(POUCH_AT_END, 표 예시와 같은 키)
+        probe.event_pub.publish(Event(name='POUCH_AT_END', robot_id='dispenser', epoch=3, request_id='r002-0001',
+                                      order_id='ord-0001', header=Header(stamp=Time(sec=123, nanosec=450000000))))
+        time.sleep(0.5)
+        probe.isaac_events.publish(String(data=EVENT_DISPENSED))
+        probe.isaac_events.publish(String(data=EVENT_DISPENSED))                   # 같은 것 한 번 더
+        probe.isaac_events.publish(String(data=EVENT_POUCH_AT_END))                # /events 에 이미 있던 것
+        probe.isaac_events.publish(String(data=isaac_json.event(119, 0, 'DISPENSED', 'r002-0001', 'ord-0001', 3)))
+        wait_until(lambda: len([e for e in probe.events if e.robot_id == 'dispenser']) >= 3, 5.0, '/events 가 없다')
+        time.sleep(0.5)
+        events = [(e.name, e.header.stamp.sec) for e in probe.events if e.robot_id == 'dispenser']
+        dropped = dict(probe.adapter.dropped)
+
+    assert events == [('POUCH_AT_END', 123), ('DISPENSED', 118), ('DISPENSED', 119)], events
+    assert dropped['duplicate_event'] == 2
