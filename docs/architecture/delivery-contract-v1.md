@@ -509,7 +509,8 @@ guard 는 **실행하는 쪽이 거부**하고 orchestrator 도 보내기 전에
 리셋은 처리량에 안 들어간다. 순서를 어기면 이전 run 의 이벤트가 새 run 에 섞인다.
 
 1. orchestrator: 새 `Deliver` goal 거부 상태로. 활성 `GoToZone`·`PickPouch`·`ScanTag`·`Refill` 을 cancel 하고 완료를 기다린다(최대 10 s wall). 안 끝나도 진행하되 run 기록에 남긴다.
-2. orchestrator → `/sim/reset(epoch + 1)`. isaac: 벨트·상판·보관함의 봉투 prim 삭제, 벨트 정지, 그리퍼 열기, AMR 을 `dock_k` 자세로, UR5 홈 자세, 인식표 배치 복원, `ok`.
+2. orchestrator → `/sim/reset(epoch + 1)`. isaac: 벨트·상판·보관함의 봉투 prim 삭제, 벨트 정지, 그리퍼 열기, AMR 을 `dock_k` 자세로, UR5 홈 자세, 인식표 배치 복원, M0609 홈 자세·그리퍼 열기·쥐고 있던 캐니스터와 슬롯에 꽂힌 캐니스터 prim 삭제 후 선반 복원, `ok`.
+   M0609 의 물리 리셋 범위는 simulation 이 확인한다(미확인). m0609/arm 노드는 `RESET_DONE` 뒤 스스로 홈으로 가지만(#51) 이미 홈이면 명령을 내지 않으므로 isaac 리셋과 겹치지 않는다.
 3. orchestrator: 재고 데이터를 설정 파일 초기값으로, 요청 큐 비움, 주문 풀 사용 표시 초기화, `epoch` 갱신, `RESET_DONE`(새 epoch) 발행.
 4. fleet: `RESET_DONE` 을 보고 `initialpose` 를 `dock_k` 로, Nav2 costmap 초기화. arm: 캐시 폐기, `at_home` 재계산. pouch_detector: 캐시 없음.
 5. `RESET_DONE` 뒤 3 s wall 지나야 새 요청을 받는다.
@@ -527,7 +528,7 @@ N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19]
 | 액션 타임아웃(sim) | `GoToZone` 120 s(load·dock), 180 s(병동). `PickPouch` 60 s. `ScanTag` 30 s. `Refill` 90 s |
 | 서비스 시한(wall) | `Dispense` 2 s. `Reset` 30 s |
 | 벨트 | `Dispense` 뒤 20 s sim 안에 `at_end` 가 안 오면 배출 실패. 주문 `ABORT`, 벨트는 리셋 대상 |
-| 재시도 | `PickPouch` 1회(같은 goal 다시). `Dispense` `accepted=false` 면 2 s 뒤 최대 3회. `GoToZone` 재시도 없음(Nav2 recovery 에 맡긴다). `ScanTag` 1회 |
+| 재시도 | `PickPouch` 1회(같은 goal 다시). `Dispense` `accepted=false` 면 2 s 뒤 재호출, 호출은 총 3회(코드 `TripConfig.dispense_max_calls`). 3회째도 거부면 그 주문 `ABORT`. `GoToZone` 재시도 없음(Nav2 recovery 에 맡긴다). `ScanTag` 1회 |
 | 트립 제한 시간 | protocol 파일이 정한다. pilot 초안 600 s sim. 넘으면 남은 주문 `TIMEOUT` |
 | 중복 결과 | 같은 goal 의 결과가 두 번 오면 첫 것만. 이전 epoch 의 결과는 버린다 |
 
