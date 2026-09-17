@@ -185,6 +185,54 @@ class LoopTests(unittest.TestCase):
         self.assertEqual(30, STAGE.joint_steps((0.0,) * 6, (0.0,) * 6, 0.5, 1 / 60))
 
 
+class GraspTests(unittest.TestCase):
+    def test_grasp_arguments_defaults(self):
+        args = args_for()
+        self.assertIsNone(args.gripper_close)  # derived from the sweep unless given
+        self.assertEqual([1e4, 1e2, 10.0], args.gripper_drive)
+        self.assertFalse(args.keep_usd_gripper_drive)
+        self.assertEqual([1.0, 1.0], args.friction)
+        self.assertEqual(["left_inner_finger", "right_inner_finger"], args.finger_links)
+        self.assertEqual(0.04, args.grip_depth)
+        overridden = args_for("--gripper-close", "0.6", "--gripper-drive", "1", "2", "3", "--friction", "0.8", "0.6")
+        self.assertEqual(0.6, overridden.gripper_close)
+        self.assertEqual([1.0, 2.0, 3.0], overridden.gripper_drive)
+        self.assertEqual([0.8, 0.6], overridden.friction)
+
+    def test_negative_friction_fails(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            STAGE.build_parser().parse_args(["--robot-usd", ROBOT_USD, "--friction", "-1", "1"])
+
+    def test_pad_widths_anchor_open_spacing(self):
+        widths = STAGE.pad_widths([0.150, 0.120, 0.060], 0.110)
+        for expected, actual in zip([0.110, 0.080, 0.020], widths, strict=True):
+            self.assertAlmostEqual(expected, actual)
+        self.assertEqual([], STAGE.pad_widths([], 0.110))
+
+    def test_close_target_interpolates_on_the_sweep(self):
+        angles = [0.0, 0.5, 1.0]
+        widths = [0.110, 0.070, 0.010]
+        angle, clamped = STAGE.close_target_from_sweep(angles, widths, 0.036)
+        self.assertFalse(clamped)
+        self.assertAlmostEqual(0.5 + 0.5 * (0.070 - 0.036) / 0.060, angle)
+
+    def test_close_target_clamps_outside_the_sweep(self):
+        self.assertEqual((1.0, True), STAGE.close_target_from_sweep([0.0, 1.0], [0.110, 0.050], 0.036))
+        self.assertEqual((0.0, True), STAGE.close_target_from_sweep([0.0, 1.0], [0.110, 0.050], 0.200))
+        with self.assertRaises(ValueError):
+            STAGE.close_target_from_sweep([0.0], [0.110], 0.036)
+
+    def test_mimic_expected_follows_physx_convention(self):
+        self.assertAlmostEqual(-0.5, STAGE.mimic_expected(0.5, 1.0, 0.0))
+        self.assertAlmostEqual(0.5, STAGE.mimic_expected(0.5, -1.0, 0.0))
+
+    def test_grasp_verified_needs_closed_and_lift(self):
+        self.assertTrue(STAGE.grasp_verified(True, 0.14, 0.20, 0.01))
+        self.assertFalse(STAGE.grasp_verified(True, 0.14, 0.1401, 0.01))  # 9/17 master02: canister stayed put
+        self.assertFalse(STAGE.grasp_verified(False, 0.14, 0.20, 0.01))
+        self.assertFalse(STAGE.grasp_verified(True, None, 0.20, 0.01))
+
+
 class LayoutTests(unittest.TestCase):
     def test_default_layout_is_consistent(self):
         self.assertEqual([], STAGE.validate_layout(args_for()))

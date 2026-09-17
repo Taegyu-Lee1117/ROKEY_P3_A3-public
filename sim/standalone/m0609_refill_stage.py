@@ -58,6 +58,16 @@ DEFAULT_TOOL_QUAT = (0.0, 1.0, 0.0, 0.0)  # wxyz, tool z pointing down
 DEFAULT_GRIPPER_OPEN = 0.0
 DEFAULT_GRIPPER_CLOSE = 0.8
 DEFAULT_DRIVE = (1e8, 1e4, 1e8)  # stiffness, damping, max force
+# Gripper drive. The class example does NOT override the gripper drive (it only raises joint_1..joint_6). master02's
+# first run (9/17) logged finger_joint stiffness 36.06, max effort 50 from the USD. These defaults are our choice,
+# not a measured or documented value: stiff enough to hold a position target, torque capped low so the fingers do
+# not shove the canister away. Tune with --gripper-drive.
+DEFAULT_GRIPPER_DRIVE = (1e4, 1e2, 10.0)
+DEFAULT_FINGER_LINKS = ("left_inner_finger", "right_inner_finger")
+# OnRobot RG2 stroke 0 to 110 mm (manufacturer datasheet figure, not re-checked in this repo). Used only to turn the
+# measured finger-link spacing into a pad gap; override with --open-width.
+DEFAULT_OPEN_WIDTH = 0.110
+DEFAULT_FRICTION = (1.0, 1.0)  # static, dynamic; our choice for a dry grip, not measured
 
 # Provisional layout near the class example's pick area (x 0.30 to 0.38 m). Reach and collisions are NOT verified.
 DEFAULT_SHELF_XYZ = (0.35, 0.25, 0.05)
@@ -135,7 +145,26 @@ def build_parser():
     parser.add_argument("--arm-joints", nargs=6, default=list(DEFAULT_ARM_JOINTS), metavar="NAME")
     parser.add_argument("--gripper-joint", default=DEFAULT_GRIPPER_JOINT)
     parser.add_argument("--gripper-open", type=float, default=DEFAULT_GRIPPER_OPEN, help="rad")
-    parser.add_argument("--gripper-close", type=float, default=DEFAULT_GRIPPER_CLOSE, help="rad")
+    parser.add_argument("--gripper-close", type=float, default=None,
+                        help="rad; default derives it from --canister-size via the startup gripper sweep "
+                             f"(fallback {DEFAULT_GRIPPER_CLOSE})")
+    parser.add_argument("--gripper-drive", type=float, nargs=3, default=list(DEFAULT_GRIPPER_DRIVE),
+                        metavar=("STIFFNESS", "DAMPING", "MAX_FORCE"), help="gripper (--gripper-joint) drive override")
+    parser.add_argument("--keep-usd-gripper-drive", action="store_true", help="do not override the gripper drive")
+    parser.add_argument("--finger-links", nargs=2, default=list(DEFAULT_FINGER_LINKS), metavar="LINK",
+                        help="two finger pad links: spacing sweep and friction material")
+    parser.add_argument("--open-width", type=clock.positive_float, default=DEFAULT_OPEN_WIDTH,
+                        help="pad gap at gripper-open, m (RG2 datasheet stroke)")
+    parser.add_argument("--grip-squeeze", type=clock.non_negative_float, default=0.004,
+                        help="close target aims this much narrower than the canister width, m")
+    parser.add_argument("--sweep-updates", type=int, default=30, help="updates per angle in the startup sweep")
+    parser.add_argument("--no-gripper-sweep", action="store_true", help="skip the startup open/close sweep")
+    parser.add_argument("--friction", type=clock.non_negative_float, nargs=2, default=list(DEFAULT_FRICTION),
+                        metavar=("STATIC", "DYNAMIC"), help="physics material on canister and finger links")
+    parser.add_argument("--grasp-settle", type=clock.non_negative_float, default=1.0,
+                        help="selfdemo: sim seconds to hold still after closing")
+    parser.add_argument("--lift-verify", type=clock.positive_float, default=0.01,
+                        help="grasp_verified needs the canister this much above its z at grasp, m")
     parser.add_argument("--grip-link", default=DEFAULT_GRIP_LINK, help="link name under --robot-prim carrying the TCP")
     parser.add_argument("--tcp-offset", type=xyz, default=DEFAULT_TCP_OFFSET, help="TCP in --grip-link frame, m")
     parser.add_argument("--tool-quat", type=quat, default=DEFAULT_TOOL_QUAT, help="selfdemo TCP orientation w x y z")
@@ -167,7 +196,7 @@ def build_parser():
     parser.add_argument("--urdf", help="selfdemo: URDF for Lula IK (class asset doosan-robot2/urdf)")
     parser.add_argument("--robot-description", help="selfdemo: Lula robot description yaml (class asset rmpflow/)")
     parser.add_argument("--clearance", type=clock.positive_float, default=0.06, help="selfdemo vertical clearance, m")
-    parser.add_argument("--grip-depth", type=clock.non_negative_float, default=0.02,
+    parser.add_argument("--grip-depth", type=clock.non_negative_float, default=0.04,
                         help="selfdemo: TCP this far below the canister top when grasping, m")
     parser.add_argument("--tcp-speed", type=clock.positive_float, default=0.0007,
                         help="selfdemo m per update; 0.0007 at 60 Hz is about 4 cm/s, slow enough to follow by eye "
@@ -493,6 +522,43 @@ def joint_steps(start, goal, speed_rad_s, dt, minimum=30):
     return max(minimum, math.ceil(largest / (speed_rad_s * dt)))
 
 
+def pad_widths(spacings, open_width):
+    """Measured finger-link spacing per sweep angle -> pad gap, anchored so the first (open) spacing is open_width.
+
+    The RG2 inner fingers stay parallel, so link spacing and pad gap differ by a constant."""
+    if not spacings:
+        return []
+    offset = spacings[0] - open_width
+    return [spacing - offset for spacing in spacings]
+
+
+def close_target_from_sweep(angles, widths, target_width):
+    """Angle where the pad gap reaches target_width, by linear interpolation. Returns (angle, clamped).
+
+    Clamped is True when the gripper never gets that narrow (returns the last angle) or starts narrower."""
+    pairs = list(zip(angles, widths, strict=True))
+    if len(pairs) < 2:
+        raise ValueError("need at least two sweep samples")
+    if target_width >= pairs[0][1]:
+        return pairs[0][0], True
+    for (a0, w0), (a1, w1) in zip(pairs, pairs[1:], strict=False):
+        if (w0 - target_width) * (w1 - target_width) <= 0.0 and w0 != w1:
+            return a0 + (a1 - a0) * (w0 - target_width) / (w0 - w1), False
+    return pairs[-1][0], True
+
+
+def mimic_expected(reference_position, gearing, offset):
+    """PhysX mimic joint constraint q + gearing * q_ref + offset = 0 (convention to confirm against the log)."""
+    return -(gearing * reference_position + offset)
+
+
+def grasp_verified(gripper_closed, z_at_grasp, z_now, threshold):
+    """Contact grasp evidence: closed and the canister rose above its z at grasp by more than threshold."""
+    if not gripper_closed or z_at_grasp is None or z_now is None:
+        return False
+    return z_now - z_at_grasp > threshold
+
+
 def interpolation_steps(start, goal, speed, minimum=30, maximum=6000):
     return int(min(maximum, max(minimum, math.ceil(math.dist(start, goal) / speed))))
 
@@ -561,24 +627,69 @@ def log_ee_candidates(stage, robot_prim):
             log(f"ee_candidate path={prim.GetPath()} type={prim.GetTypeName()}")
 
 
-def override_arm_drives(stage, args):
+def override_drives(stage, robot_prim, joint_names, gains, keep, group):
     from pxr import Usd, UsdPhysics
 
-    wanted = set(args.arm_joints)
-    for prim in Usd.PrimRange(stage.GetPrimAtPath(args.robot_prim)):
+    wanted = set(joint_names)
+    for prim in Usd.PrimRange(stage.GetPrimAtPath(robot_prim)):
         if prim.GetName() not in wanted:
             continue
         drive = UsdPhysics.DriveAPI.Get(prim, "angular")
         if not drive or not drive.GetStiffnessAttr().IsValid():
-            log(f"drive joint={prim.GetName()} none (angular DriveAPI missing)")
+            log(f"drive group={group} joint={prim.GetName()} none (angular DriveAPI missing)")
             continue
         before = (drive.GetStiffnessAttr().Get(), drive.GetDampingAttr().Get(), drive.GetMaxForceAttr().Get())
-        if not args.keep_usd_drives:
-            drive.GetStiffnessAttr().Set(float(args.drive[0]))
-            drive.GetDampingAttr().Set(float(args.drive[1]))
-            drive.GetMaxForceAttr().Set(float(args.drive[2]))
+        if not keep:
+            drive.GetStiffnessAttr().Set(float(gains[0]))
+            drive.GetDampingAttr().Set(float(gains[1]))
+            drive.GetMaxForceAttr().Set(float(gains[2]))
         after = (drive.GetStiffnessAttr().Get(), drive.GetDampingAttr().Get(), drive.GetMaxForceAttr().Get())
-        log(f"drive joint={prim.GetName()} path={prim.GetPath()} before={before} after={after}")
+        log(f"drive group={group} joint={prim.GetName()} path={prim.GetPath()} before={before} after={after}")
+
+
+def read_mimics(stage, robot_prim, reference_joint):
+    """{joint name: (gearing, offset)} for joints whose physxMimicJoint reference is reference_joint; logged."""
+    from pxr import Usd
+
+    mimics = {}
+    for prim in Usd.PrimRange(stage.GetPrimAtPath(robot_prim)):
+        for axis in ("rotX", "rotY", "rotZ"):
+            rel = prim.GetRelationship(f"physxMimicJoint:{axis}:referenceJoint")
+            targets = rel.GetTargets() if rel else []
+            if not targets or targets[0].name != reference_joint:
+                continue
+            gearing = prim.GetAttribute(f"physxMimicJoint:{axis}:gearing").Get()
+            offset = prim.GetAttribute(f"physxMimicJoint:{axis}:offset").Get()
+            mimics[prim.GetName()] = (float(gearing or 0.0), float(offset or 0.0))
+            log(f"mimic joint={prim.GetName()} axis={axis} reference={targets[0]} gearing={gearing} offset={offset} "
+                f"api_schemas={list(prim.GetAppliedSchemas())}")
+    if not mimics:
+        log(f"mimic none referencing {reference_joint}")
+    return mimics
+
+
+def apply_friction(stage, args, canister, robot_prim):
+    from isaacsim.core.api.materials import PhysicsMaterial
+    from pxr import Usd, UsdShade
+
+    material = PhysicsMaterial(prim_path=f"{STAGE_ROOT}/GripMaterial", name="grip_material",
+                               static_friction=float(args.friction[0]), dynamic_friction=float(args.friction[1]),
+                               restitution=0.0)
+    canister.apply_physics_material(material)
+    log(f"friction material={STAGE_ROOT}/GripMaterial static={args.friction[0]} dynamic={args.friction[1]} "
+        f"bound={STAGE_ROOT}/Canister")
+    shade = UsdShade.Material(material.prim)
+    for link in args.finger_links:
+        matches = [p for p in Usd.PrimRange(stage.GetPrimAtPath(robot_prim)) if p.GetName() == link]
+        if not matches:
+            log(f"friction finger_link={link} not found")
+            continue
+        # Finger collision meshes are instance proxies in the class asset; bind on the non-instanced "collisions"
+        # parent (physics purpose) so the binding is inherited, else on the link itself.
+        target = matches[0].GetChild("collisions")
+        target = target if target.IsValid() and not target.IsInstanceProxy() else matches[0]
+        UsdShade.MaterialBindingAPI.Apply(target).Bind(shade, UsdShade.Tokens.weakerThanDescendants, "physics")
+        log(f"friction bound={target.GetPath()}")
 
 
 def build_boxes(args):
@@ -799,8 +910,12 @@ def run(args):
         GroundPlane(prim_path=f"{STAGE_ROOT}/GroundPlane")
         ensure_light(stage)
         log_ee_candidates(stage, args.robot_prim)
-        override_arm_drives(stage, args)
+        override_drives(stage, args.robot_prim, args.arm_joints, args.drive, args.keep_usd_drives, "arm")
+        override_drives(stage, args.robot_prim, [args.gripper_joint], args.gripper_drive, args.keep_usd_gripper_drive,
+                        "gripper")
+        mimics = read_mimics(stage, args.robot_prim, args.gripper_joint)
         canister = build_boxes(args)
+        apply_friction(stage, args, canister, args.robot_prim)
         robot = world.scene.add(SingleArticulation(prim_path=args.robot_prim, name="m0609"))
         world.scene.add(canister)
         world.reset()
@@ -842,13 +957,76 @@ def run(args):
         gripper_index = np.array([robot.get_dof_index(args.gripper_joint)])
         home = robot.get_joint_positions()[arm_indices]
         attach = GripAttach(stage, grip_link_path, f"{STAGE_ROOT}/Canister") if args.attach else None
+        mimic_indices = {name: robot.get_dof_index(name) for name in mimics if name in dof_names}
+
+        from pxr import Usd
+
+        finger_prims = []
+        for link in args.finger_links:
+            found = [str(prim.GetPath()) for prim in Usd.PrimRange(stage.GetPrimAtPath(args.robot_prim))
+                     if prim.GetName() == link]
+            finger_prims.append(SingleXFormPrim(prim_path=found[0], name=f"finger_{link}") if found else None)
+
+        def finger_spacing():
+            if None in finger_prims:
+                return None
+            a = finger_prims[0].get_world_pose()[0]
+            b = finger_prims[1].get_world_pose()[0]
+            return math.dist(tuple(map(float, a)), tuple(map(float, b)))
+
+        def log_gripper_state(tag):
+            positions = robot.get_joint_positions()
+            reference = float(positions[gripper_index[0]])
+            parts = [f"{args.gripper_joint}={reference:.4f}"]
+            for name, index in mimic_indices.items():
+                gearing, offset = mimics[name]
+                expected = mimic_expected(reference, gearing, offset)
+                parts.append(f"{name}={float(positions[index]):.4f}(expected {expected:.4f})")
+            spacing = finger_spacing()
+            log(f"gripper_state tag={tag} finger_spacing={spacing if spacing is None else round(spacing, 4)} "
+                + " ".join(parts))
+
+        close_target = DEFAULT_GRIPPER_CLOSE if args.gripper_close is None else args.gripper_close
+        close_source = "fallback" if args.gripper_close is None else "argument"
+        if not args.no_gripper_sweep:
+            upper = float(robot.dof_properties[gripper_index[0]]["upper"])
+            lower = float(robot.dof_properties[gripper_index[0]]["lower"])
+            if not upper > lower:
+                upper, lower = 1.18, 0.0  # USD finger_joint limit 67.6 deg, if the dof reports no limit
+            angles = [lower + (upper - lower) * i / 6.0 for i in range(7)]
+            spacings = []
+            for angle in angles:
+                robot.apply_action(ArticulationAction(joint_positions=np.array([angle]), joint_indices=gripper_index))
+                for _ in range(max(1, args.sweep_updates)):
+                    world.step(render=True)
+                spacings.append(finger_spacing())
+                log_gripper_state(f"sweep_target_{angle:.3f}")
+            robot.apply_action(ArticulationAction(joint_positions=np.array([args.gripper_open]),
+                                                  joint_indices=gripper_index))
+            for _ in range(max(1, args.sweep_updates)):
+                world.step(render=True)
+            if None not in spacings:
+                widths = pad_widths(spacings, args.open_width)
+                target_width = min(args.canister_size[0], args.canister_size[1]) - args.grip_squeeze
+                derived, clamped = close_target_from_sweep(angles, widths, target_width)
+                log(f"gripper_sweep angles={format_joints(angles)} spacing={format_joints(spacings)} "
+                    f"pad_width={format_joints(widths)} target_width={target_width:.4f} derived={derived:.4f} "
+                    f"clamped={clamped}")
+                if args.gripper_close is None:
+                    close_target, close_source = derived, "sweep"
+            else:
+                log("gripper_sweep skipped_derivation finger link prims not found")
+        log(f"gripper_close target={close_target:.4f} source={close_source} open={args.gripper_open}")
 
         print(clock.format_start_line(clock.isaac_version_string(), clock.environment_summary(os.environ),
                                       world.get_physics_dt(), world.get_rendering_dt(), args.rate), flush=True)
         log(f"start mode={args.mode} grasp={'attach' if args.attach else 'physics'} robot_usd={robot_usd} "
             f"robot_usd_sha256={file_sha256(robot_usd)} robot_prim={args.robot_prim} grip_link={grip_link_path} "
             f"tcp_offset={args.tcp_offset} arm_joints={list(args.arm_joints)} gripper_joint={args.gripper_joint} "
-            f"gripper_open={args.gripper_open} gripper_close={args.gripper_close} hold_distance={args.hold_distance}")
+            f"gripper_open={args.gripper_open} gripper_close={close_target:.4f} hold_distance={args.hold_distance} "
+            f"gripper_drive={args.gripper_drive if not args.keep_usd_gripper_drive else 'usd'} "
+            f"friction={args.friction} grip_depth={args.grip_depth} grasp_settle={args.grasp_settle} "
+            f"lift_verify={args.lift_verify}")
         log(f"livestream enabled={args.livestream} extension={args.livestream_extension if args.livestream else '-'} "
             f"size={args.stream_width}x{args.stream_height}")
         log(f"layout shelf={args.shelf_xyz}/{args.shelf_size} canisters={shelf_canister_positions(args)}/"
@@ -856,7 +1034,7 @@ def run(args):
             f"slot_size={args.slot_size} wall={args.slot_wall} dispenser_body={dispenser_body(args)}")
         log(f"teach home_joint_positions={format_joints(home)}")
 
-        state = {"closed": False}
+        state = {"closed": False, "z_at_grasp": None, "verified": None, "holding": None}
 
         def poses():
             link = grip_link.get_world_pose()
@@ -866,10 +1044,11 @@ def run(args):
             return link_pose, can_pose
 
         def set_gripper(closed):
-            target = args.gripper_close if closed else args.gripper_open
+            target = close_target if closed else args.gripper_open
             robot.apply_action(ArticulationAction(joint_positions=np.array([target]), joint_indices=gripper_index))
             if closed != state["closed"]:
-                log(f"gripper {'close' if closed else 'open'} target={target}")
+                log(f"gripper {'close' if closed else 'open'} target={target:.4f}")
+                state["z_at_grasp"] = poses()[1][0][2] if closed else None
             state["closed"] = closed
             if attach is None:
                 return
@@ -910,6 +1089,15 @@ def run(args):
             tcp = tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
             return holding_state(state["closed"], tcp, can_pose[0], args.hold_distance)
 
+        def verified_now():
+            _link_pose, can_pose = poses()
+            return grasp_verified(state["closed"], state["z_at_grasp"], can_pose[0][2], args.lift_verify)
+
+        def lift_dz():
+            if state["z_at_grasp"] is None:
+                return None
+            return round(poses()[1][0][2] - state["z_at_grasp"], 4)
+
         demo = None
         if args.mode == "ros":
             log(f"ros topics pub={NAMESPACE}/joint_states(S {JOINT_STATES_HZ} Hz),{NAMESPACE}/gripper/holding"
@@ -926,7 +1114,8 @@ def run(args):
             loop_slots = args.loop_slots or args.slot_letter
             plan = plan_selfdemo(args, slot_for_cycle(loop_slots, 1))
             demo = {"plan": plan, "seq": DemoSequencer(len(plan), args.loop, round(args.phase_pause_s / dt)),
-                    "step": 0, "steps": 0, "start": None, "wait_updates": int(round(1.0 / dt)), "homing": None,
+                    "step": 0, "steps": 0, "start": None, "homing": None, "verified": None,
+                    "wait_updates": max(1, int(round(args.grasp_settle / dt))),
                     "cycle_started": None, "letter": slot_for_cycle(loop_slots, 1), "taught": set()}
             log(f"selfdemo loop={args.loop if args.loop else 'forever'} loop_slots={loop_slots} "
                 f"tcp_speed={args.tcp_speed} "
@@ -943,8 +1132,9 @@ def run(args):
             _link_pose, can_pose = poses()
             log(f"cycle={seq.cycle} slot={demo['letter']} canister_in_slot={canister_slot() == demo['letter']} "
                 f"canister_xyz={format_joints(can_pose[0])} "
-                f"grasp={'attach' if args.attach else 'physics'} "
+                f"grasp={'attach' if args.attach else 'physics'} grasp_verified_at_lift={demo['verified']} "
                 f"sim_s={clock.read_graph_sim_time() - demo['cycle_started']:.3f} next={event}")
+            demo["verified"] = None
             if event == "cycle_end":
                 start = tuple(map(float, robot.get_joint_positions()[arm_indices]))
                 demo["homing"] = {"start": start, "step": 0,
@@ -992,7 +1182,12 @@ def run(args):
                 link_pose, _can_pose = poses()
                 tcp_now = tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
                 log(f"selfdemo reached cycle={seq.cycle} phase={phase} tcp_error_m={math.dist(tcp_now, goal):.4f} "
-                    f"holding={holding_now()} joints={format_joints(joints)}")
+                    f"holding_distance={holding_now()} grasp_verified={verified_now()} lift_dz={lift_dz()} "
+                    f"canister_xyz={format_joints(poses()[1][0])} joints={format_joints(joints)}")
+                if phase in ("grasp", "lift", "release"):
+                    log_gripper_state(f"after_{phase}")
+                if phase == "lift":
+                    demo["verified"] = verified_now()
                 key = teach_key(phase, demo["letter"])
                 if key and key not in demo["taught"]:
                     demo["taught"].add(key)
@@ -1063,7 +1258,12 @@ def run(args):
                                                            clock.read_graph_sim_time()):
                 respawn_canister("ros_refill_done")
             if bridge is not None and now >= next_holding:
-                bridge.publish_holding(holding_now())
+                holding = holding_now()
+                bridge.publish_holding(holding)
+                verified = verified_now()
+                if (holding, verified) != (state["holding"], state["verified"]):
+                    log(f"holding topic={holding} (distance only) grasp_verified={verified} lift_dz={lift_dz()}")
+                    state["holding"], state["verified"] = holding, verified
                 next_holding = now + 1.0 / HOLDING_HZ
             next_tick += period
             delay = next_tick - time.monotonic()
