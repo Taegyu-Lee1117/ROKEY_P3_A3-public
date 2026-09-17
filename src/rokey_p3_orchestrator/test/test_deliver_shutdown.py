@@ -5,6 +5,7 @@
 """
 
 import threading
+import time
 import types
 
 import test_goal_tokens as gt
@@ -18,12 +19,14 @@ JOIN_LIMIT_S = 2.0
 
 def deliver_node(orch, monkeypatch, rclpy_ok=True):
     node = gt.harness(orch, gt.trip())
-    for name in ('_execute_deliver', '_abort_on_shutdown', 'close', '_to_fsm_request', '_finish'):
+    for name in ('_execute_deliver', '_run_deliver', '_abort_on_shutdown', 'close', '_to_fsm_request', '_finish'):
         setattr(node, name, getattr(orch.OrchestratorNode, name).__get__(node))
     node._status = {}
     node._deliver_done = threading.Event()
     node._deliver_result = None
     node._closing = threading.Event()
+    node._deliver_idle = threading.Event()
+    node._deliver_idle.set()
     node.rclpy_ok = {'value': rclpy_ok}
     monkeypatch.setattr(orch, 'rclpy', types.SimpleNamespace(ok=lambda: node.rclpy_ok['value']))
     return node
@@ -64,7 +67,12 @@ def test_closing_the_node_mid_trip_ends_the_deliver_thread_with_abort(orch, monk
     assert worker.is_alive()                                           # 트립 중에는 계속 기다린다
 
     published = len(node.published)
+    order = []
+    original_abort = handle.abort
+    handle.abort = lambda: (order.append('abort'), original_abort())
     node.close()                                                       # destroy_node 가 부르는 종료 경로
+    order.append('close returned')                     # 이 뒤에 super().destroy_node() 가 액션 서버를 내린다
+    assert order == ['abort', 'close returned']                        # abort 가 서버를 내리기 전에 나갔다
     worker.join(JOIN_LIMIT_S)
     assert not worker.is_alive()
     assert handle.state == 'aborted' and out['result'].success is False
@@ -93,3 +101,18 @@ def test_destroy_node_closes_before_the_rclpy_node_goes_away(orch):
     import inspect
     source = inspect.getsource(orch.OrchestratorNode.destroy_node)
     assert source.index('self.close()') < source.index('super().destroy_node()')
+
+
+def test_close_gives_up_waiting_after_close_wait_s_but_the_flag_is_already_set(orch, monkeypatch):
+    """Deliver 실행이 안 끝나도 close 는 CLOSE_WAIT_S 에서 돌아온다.
+
+    플래그를 먼저 켜므로 대기가 끊겨도 스레드는 풀린다.
+    """
+    node = deliver_node(orch, monkeypatch)
+    node._deliver_idle.clear()                                         # 끝나지 않는 실행 흉내
+    monkeypatch.setattr(orch, 'CLOSE_WAIT_S', 0.3)
+    started = time.monotonic()
+    node.close()
+    assert 0.25 <= time.monotonic() - started < 1.0
+    assert node._closing.is_set()
+

@@ -47,6 +47,8 @@ from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_q
 DEFAULT_ROBOT_ID = 'amr_1'
 #: Deliver 실행이 트립 끝을 기다리며 종료 여부를 보는 주기(wall).
 DELIVER_POLL_S = 0.2
+#: close() 가 Deliver 실행이 abort 를 마치기를 기다리는 상한(wall). 액션 서버를 내리기 전에 abort 가 나가게 한다.
+CLOSE_WAIT_S = 1.0
 STATE_FRESH_S = 1.0          # 계약 4절: 상태 토픽(H)의 신선도는 wall 로 잰다
 RESET_SETTLE_S = 3.0         # 계약 6절 5: RESET_DONE 뒤 3 s wall
 
@@ -176,6 +178,8 @@ class OrchestratorNode(Node):
         self._status = {}
         self._deliver_done = threading.Event()
         self._closing = threading.Event()     # 노드를 내리는 중. Deliver 실행이 기다림을 풀고 abort 한다
+        self._deliver_idle = threading.Event()  # Deliver 실행 콜백이 돌고 있지 않다
+        self._deliver_idle.set()
         self._deliver_result = None
         self._server_wait = ServerWait(float(self.get_parameter('server_wait_s').value))
 
@@ -328,6 +332,13 @@ class OrchestratorNode(Node):
         return GoalResponse.ACCEPT
 
     def _execute_deliver(self, goal_handle):
+        self._deliver_idle.clear()
+        try:
+            return self._run_deliver(goal_handle)
+        finally:
+            self._deliver_idle.set()
+
+    def _run_deliver(self, goal_handle):
         request = goal_handle.request.request
         self._deliver_done.clear()
         with self._lock:
@@ -366,8 +377,15 @@ class OrchestratorNode(Node):
         return result
 
     def close(self):
-        """종료 경로. Deliver 실행이 기다림을 풀게 한다. 여러 번 불러도 된다."""
+        """종료 경로. Deliver 실행이 기다림을 풀고 abort 를 마치기를 CLOSE_WAIT_S 까지 기다린다. 여러 번 불러도 된다.
+
+        플래그를 먼저 켠다. 이중 SIGINT 로 이 대기 중에 KeyboardInterrupt 가 나도 플래그는 이미 켜져 있어
+        실행 스레드는 다음 주기(DELIVER_POLL_S)에 풀린다.
+        대기는 abort 가 액션 서버를 내리기 전에 나가게 하려는 것뿐이다.
+        """
         self._closing.set()
+        if not self._deliver_idle.wait(CLOSE_WAIT_S):
+            self.get_logger().warning(f'Deliver 실행이 {CLOSE_WAIT_S:g} s 안에 끝나지 않았다. 그대로 노드를 내린다.')
 
     def destroy_node(self):
         self.close()
