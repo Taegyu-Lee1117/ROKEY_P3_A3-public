@@ -39,7 +39,7 @@ class ImportAndArgumentTests(unittest.TestCase):
     def test_defaults_are_consistent(self):
         args = STAGE.parse_args([])
         self.assertEqual([-0.10, 0.33], args.rail_y_limits)
-        self.assertEqual(5e4, args.rail_drive[2])
+        self.assertEqual([1e7, 1e5, 1e8], args.rail_drive)
         self.assertEqual("selfdemo", args.mode)
         self.assertEqual([], STAGE.validate(args))
         layout = STAGE.room(args)

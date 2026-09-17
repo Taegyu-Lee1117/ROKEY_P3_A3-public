@@ -672,13 +672,13 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 | 조제기 | 키 큰 캐비닛. 레일 쪽 면 선반에 보충 투입구 A(파랑)·B(초록, 위가 열린 칸), 복도 쪽 면에 약 출구 | `--dispenser-origin`(1.0 1.0 0), `--dispenser-size`(0.7 0.6 1.6), `--inlet-size`, `--inlet-height`(0.85) |
 | 컨베이어 | 출구에서 시작해 벽 구멍을 지나 복도 적재 위치까지. Isaac 5.1 `isaacsim.asset.gen.conveyor` 의 `CreateConveyorBelt` 로 만든다(직접 물리 구현 없음) | `--belt-length`(1.6), `--belt-width`(0.25), `--belt-top`(0.75), `--belt-speed`(0.15) |
 | 벽·문 | 조제실/복도 경계. 벨트 구멍과 사람용 문(AMR 은 들어오지 않는다) | `--wall-x`(2.7), `--door-y`(-0.6) |
-| 2축 레일 | 바닥 X 트랙 + X 캐리지 + Y 캐리지(받침대). 직선 관절 `rail_x`·`rail_y` 와 M0609 가 한 articulation | `--rail-origin`(0 0.30 0) 또는 `--rail-origin-y`, `--retreat-back`(0.10), `--rail-x-stroke`(2.4), `--rail-y-limits`(-0.10 0.33), `--carriage-height`(0.6), `--rail-drive`(1e5 1e4 5e4, 우리 선택값), `--shelf-standoff`(= `--reach-offset`, 0.15 0.43), `--inlet-standoff`(0 0.40), `--carry-z`·`--retreat-z`(기본 계산값) |
+| 2축 레일 | 바닥 X 트랙 + X 캐리지 + Y 캐리지(받침대). 직선 관절 `rail_x`·`rail_y` 와 M0609 가 한 articulation | `--rail-origin`(0 0.30 0) 또는 `--rail-origin-y`, `--retreat-back`(0.10), `--rail-x-stroke`(2.4), `--rail-y-limits`(-0.10 0.33), `--carriage-height`(0.6), `--rail-drive`(1e7 1e5 1e8, 우리 선택값), `--shelf-standoff`(= `--reach-offset`, 0.15 0.43), `--inlet-standoff`(0 0.40), `--carry-z`·`--retreat-z`(기본 계산값) |
 | M0609 | `--robot-usd` 를 주면 받침대 위에 올린다. 수업 자산의 `root_joint` 를 월드 고정에서 Y 캐리지 고정으로 바꾸고 articulation root 를 레일로 옮긴다 | `--robot-usd`, `--robot-child`(m0609), `--arm-drive`(1e8 1e4 1e8) |
 
 좌표·크기는 전부 임시다. 기본값은 두 실행을 섞은 것이다(작전 세션 제안):
 - 선반 쪽: 원점 y 0.30, 선반 약통에서 x 0.15·y 0.43 떨어져 선다(베이스 월드 y 0.48), 선반 높이 약통 윗면 + 여유(0.98 m). 9/17 세 실행(`4c07d8f` 원점 y 0.2 에서 `rail_y` 0.28, `7ae2879`·`3b114c4` 원점 y 0.30 에서 0.18)에서 첫 `rail_to_shelf` 가 늘 베이스 월드 y 0.48 에서 멈췄고(목표는 더 선반 쪽), 거기서 선반 단계는 전부 0.0007 m 안에 도달했다. 그래서 거기에 세운다. 멈춘 원인은 미확인이다: 레일 트랙은 원점과 함께 움직였는데 멈춘 월드 위치는 같았고, 캐리지 부품에는 충돌이 없다. `7ae2879` 2바퀴(팔이 다른 자세)는 0.09 m 더 갔다 — 홈 자세 팔이 선반에 닿는 것이 가장 그럴듯하다(판단).
 - 투입구 쪽은 `d38a2c2` 값: 투입구 바로 앞 0.40 m(베이스 월드 위치가 `d38a2c2` 와 같다), 물러날 때도 운반 높이(1.10 m). 9/17 `7ae2879` 의 x 0.15·y 0.30 은 `above_inlet`·`insert` 가 6 cm 미달, `d38a2c2` 는 `insert` 0.0033 m 도달.
-- `rail_y` 하한 -0.10(투입구 주차가 -0.05). 9/17 `7ae2879` 에서 하한 -0.33 일 때 캐리지가 y -0.25 까지 밀려 걸렸고 5000 N 으로 못 돌아왔다. 팔 단계 중 레일이 0.12 m 밀린 것도 있어 최대 힘 기본을 5e4 로 올렸다(우리 선택값, 밀린 원인이 팔 반력인지는 미확인).
+- `rail_y` 하한 -0.10(투입구 주차가 -0.05). 9/17 `7ae2879` 에서 하한 -0.33 일 때 캐리지가 y -0.25 까지 밀려 걸렸고 5000 N 으로 못 돌아왔다. 팔 단계 중 레일이 밀렸다: `7ae2879`(5e3) 0.12 m, `f796210`(5e4) 2바퀴에서만 `rail_y` 가 목표 -0.05 에서 하한 -0.10 까지, `retreat` 에서 `rail_x` 0.09 m(4바퀴는 안 밀림). 레일 목표는 팔 단계에서 매 스텝 다시 건다. 팔 드라이브(1e8 1e4 1e8)보다 한참 약해서 밀린 것으로 보고 기본을 1e7 1e5 1e8 로 올렸다(우리 선택값, 미확인). 2바퀴에서만 밀린 이유는 미확인 — 단계 시작 줄과 도달 줄의 `applied_rail_target=`·`arm=`(팔 6관절)로 바퀴끼리 비교한다.
 - 운반 높이는 `raise` 에서만 올린다(선반 앞에서). 기본 칸과 투입구 A·B 의 모든 팔 목표가 어깨-플랜지 거리 0.85 m 안, 베이스 축에서 0.1 m 이상인지 테스트가 본다(거리 검사일 뿐 IK 아님, 어깨 높이 0.135 m 는 어림값). 윗단이라도 레일 X 끝을 넘는 칸(왼쪽 끝)은 축 가까이 서게 된다. **Isaac 에서 도달 여부는 확인하지 않았다.**
 
 ### 모드
@@ -689,7 +689,7 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
   `--mode ros --ros-refill-selfdemo` 면 ros 모드에서도 이 보충 반복을 스스로 돌린다(그동안 `/m0609/*` 명령은 무시). 어댑터 연결 시험에서 보충을 같은 화면에 보이려는 옵션이다. 리셋이 오면 사이클도 처음으로.
   `--mode ros --ros-pick-stand-in-s N` 이면 `POUCH_AT_END` 뒤 N sim s 에 봉투를 주차로 돌리고 벨트를 비운다(`ros pick_stand_in …`). 스텁 팔은 봉투를 실제로 집지 않으므로 이게 없으면 같은 epoch 의 두 번째 배출이 `belt_occupied` 로 거부된다. 기본은 꺼짐(진짜 UR5 가 집을 때).
   기본은 닫을 때의 상대 자세로 약통을 매 스텝 그리퍼 링크에 텔레포트한다(attach, prim 편집 없음). `--physics-grasp` 면 마찰로만 잡는다.
-  줄: `rail drive joint=… stiffness=…`, `refill plan inlet=… shelf_rail=… inlet_rail=… above_canister=… above_inlet=… insert=… retreat=… rail_origin=… shelf_standoff=… inlet_standoff=… rail_y_limits=… rail_drive=…`(바퀴마다), `refill cycle=… phase=… kind=rail|tcp|hold target=… steps=… rail=… rail_target=… tcp=… tcp_target=…`(단계 시작 때 실제값과 목표), `refill reached|TIMEOUT … error_m=… extra_s=… rail=… canister=…`, `refill cycle=… canister_in_inlet=… sim_s=… next=…`, `refill respawn …`, `refill respawn_settled …`.
+  줄: `rail drive joint=… stiffness=…`, `refill plan inlet=… shelf_rail=… inlet_rail=… above_canister=… above_inlet=… insert=… retreat=… rail_origin=… shelf_standoff=… inlet_standoff=… rail_y_limits=… rail_drive=…`(바퀴마다), `refill cycle=… phase=… kind=rail|tcp|hold target=… steps=… rail=… rail_target=… tcp=… tcp_target=… applied_rail_target=… arm=…`(단계 시작 때 실제값과 목표, 컨트롤러가 마지막으로 건 레일 목표, 팔 6관절), `refill reached|TIMEOUT … error_m=… extra_s=… rail=… canister=…`, `refill cycle=… canister_in_inlet=… sim_s=… next=…`, `refill respawn …`, `refill respawn_settled …`.
   봉투는 기동 때 `--pouch-pool`(8) 개를 바닥 주차 줄(`--parking-origin`)에 만들고 스폰·제거·리셋 모두 텔레포트한다(`pouch_pool …`, `spawn … pool_slot=…`, `pouch_parked …`).
 - `--mode ros`: 위 [JSON 인터페이스](#isaac--ros-어댑터-인터페이스-json-v1) 6개 토픽. `--robot-usd` 가 있으면 0.5단계와 같은 `/m0609/joint_states`·`/m0609/arm/joint_command`·`/m0609/gripper/command`·`/m0609/gripper/holding`(이 스테이지에서는 항상 false) 과 레일 토픽 `/m0609/rail/joint_states`(S, `rail_x`·`rail_y`)·`/m0609/rail/joint_command`(R, position) 를 연다.
   **레일 토픽은 제안이고 계약 밖이다.** 계약 반영은 재범 결정으로 올라가 있다(작전 추천: 오케스트레이터는 보지 않고 팔 레인의 `m0609_arm` 이 구동).
@@ -750,7 +750,7 @@ python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrato
 # 2c. 보충 기하 조합(코드 수정 없이 값만 바꿔 여러 번). 비교는 refill plan 줄과 단계 시작 줄의 rail/tcp 실제값
 #   A 기본(혼합)            : 추가 인자 없음
 #   B 투입구 더 뒤·더 높이   : --inlet-standoff 0 0.45 --carry-z 1.15 --rail-y-limits -0.15 0.33
-#   C 7ae2879 투입구 값 재현 : --inlet-standoff 0.15 0.30 --retreat-z 1.03   (레일 힘 5e4 에서 여전히 미달인지)
+#   C 7ae2879 투입구 값 재현 : --inlet-standoff 0.15 0.30 --retreat-z 1.03   (강한 레일 드라이브에서 여전히 미달인지)
 "${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --loop 0 --refill-loop 3 \
   "${P3_ASSETS[@]}" <조합 인자> 2>&1 | tee -i /tmp/p3-pharmacy-rail-<A|B|C>.log
 

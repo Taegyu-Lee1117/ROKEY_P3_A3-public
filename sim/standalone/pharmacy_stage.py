@@ -118,10 +118,11 @@ def build_parser():
     parser.add_argument("--gripper-close", type=float, default=refill.DEFAULT_GRIPPER_CLOSE)
     parser.add_argument("--arm-drive", type=float, nargs=3, default=list(refill.DEFAULT_DRIVE),
                         metavar=("STIFFNESS", "DAMPING", "MAX_FORCE"))
-    parser.add_argument("--rail-drive", type=float, nargs=3, default=[1e5, 1e4, 5e4],
+    parser.add_argument("--rail-drive", type=float, nargs=3, default=[1e7, 1e5, 1e8],
                         metavar=("STIFFNESS", "DAMPING", "MAX_FORCE"),
-                        help="rail prismatic drives; our choice, not measured (9/17 7ae2879: with max force 5000 the "
-                             "carriage moved 0.12 m during arm phases)")
+                        help="rail prismatic drives; our choice, not measured. 9/17: with (1e5, 1e4, 5e3) and "
+                             "(1e5, 1e4, 5e4) the carriage was pushed 0.05-0.12 m during arm phases while the arm "
+                             "drives are (1e8, 1e4, 1e8)")
     parser.add_argument("--carriage-height", type=common.positive_float, default=ROOM["carriage_height"],
                         help="robot base height on the carriage pedestal, m")
     parser.add_argument("--rail-origin", type=common.xyz, default=ROOM["rail_origin"],
@@ -853,6 +854,7 @@ def run(args):
                 rail_start = tuple(map(float, robot.get_joint_positions()[arm["rail_idx"]]))
                 tcp_start = refill.tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
                 rail_goal = goal if kind == "rail" else demo["rail_hold"]
+                arm_now = robot.get_joint_positions()[arm["arm_idx"]]
                 if kind == "rail":
                     demo["start"] = rail_start
                     distance = max(abs(goal[0] - demo["start"][0]), abs(goal[1] - demo["start"][1]))
@@ -867,7 +869,8 @@ def run(args):
                     f"rail={common.format_values(rail_start)} "
                     f"rail_target={'-' if rail_goal is None else common.format_values(rail_goal)} "
                     f"tcp={common.format_values(tcp_start)} "
-                    f"tcp_target={common.format_values(goal) if kind != 'rail' else '-'}")
+                    f"tcp_target={common.format_values(goal) if kind != 'rail' else '-'} "
+                    f"applied_rail_target={applied_rail_target()} arm={common.format_values(arm_now)}")
                 demo_gripper(gripper == "close")
             if kind != "rail" and demo["rail_hold"] is not None:
                 arm["command"](arm["rail_idx"], list(demo["rail_hold"]))  # keep the carriage parked during arm motion
@@ -897,7 +900,8 @@ def run(args):
                 status = "reached" if reached else "TIMEOUT"
                 log(f"refill {status} cycle={seq.cycle} phase={phase} error_m={error:.4f} "
                     f"extra_s={overtime * world.get_rendering_dt():.2f} rail={common.format_values(rail_now)} "
-                    f"canister={common.format_values(can_pose[0])}")
+                    f"canister={common.format_values(can_pose[0])} applied_rail_target={applied_rail_target()} "
+                    f"arm={common.format_values(robot.get_joint_positions()[arm['arm_idx']])}")
                 event = seq.phase_done()
                 if event:
                     report_cycle(event)
@@ -912,6 +916,17 @@ def run(args):
                 hold_ik(target, phase)
             demo_gripper(gripper == "close")
             demo["step"] += 1
+
+        def applied_rail_target():
+            """Rail position targets the articulation controller last applied, as the physics sees them."""
+            try:
+                positions = arm["articulation"].get_applied_action().joint_positions
+                values = [positions[int(i)] for i in arm["rail_idx"]]
+            except (AttributeError, IndexError, TypeError) as error:
+                return f"unavailable({type(error).__name__})"
+            if any(v is None for v in values):
+                return str(values)
+            return common.format_values([float(v) for v in values])
 
         def hold_ik(target, phase="settle"):
             """IK for the six arm joints only (Lula cspace joint_1..joint_6); the rail joints are not in the solve."""
