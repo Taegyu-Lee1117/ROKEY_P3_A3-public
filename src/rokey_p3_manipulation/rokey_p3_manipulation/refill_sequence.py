@@ -57,8 +57,8 @@ def check_joints(name, values, dof=DOF):
 def plan_refill(slot, poses):
     """슬롯 하나의 보충 순서. `poses` 는 POSE_KEYS → 관절값 6개.
 
-    선반 접근 → 잡기(닫기) → 들기 → 슬롯 접근 → 삽입(열기) → 후퇴. 홈 복귀는 결과를
-    돌려준 뒤 노드가 따로 한다(amr_1 팔과 같은 규칙).
+    선반 접근 → 잡기(닫기) → 들기 → 슬롯 접근 → 삽입(열기) → 후퇴. 후퇴는 슬롯 접근 자세다.
+    홈 복귀는 이 순서 밖에서 노드가 한다(성공·실패는 결과 전, 취소는 결과 뒤).
     """
     letter = slot_letter(slot)
     missing = [key for key in POSE_KEYS if key not in poses]
@@ -75,17 +75,6 @@ def plan_refill(slot, poses):
         Step('insert', insert, GRIP_OPEN),
         Step('retreat', approach, None),
     ]
-
-
-def lot_id_for(item_id, sequence):
-    """장착한 캐니스터의 로트 ID. 물리에 로트가 없어 노드가 순번으로 만든다.
-
-    로트·유통기한 데이터는 orchestrator 의 재고 모듈이 갖는다(계약 2.1절 끝). 이 값은
-    orchestrator 가 자기 데이터와 맞추는 열쇠일 뿐이다.
-    """
-    if not item_id:
-        raise RefillPlanError('item_id 가 비어 있다')
-    return f'lot-{item_id}-{int(sequence):02d}'
 
 
 def at_pose(joints, reference, tolerance):

@@ -9,9 +9,14 @@
 - 서버: `/m0609/refill` (`Refill`, 90 s sim)
 - 인터락은 없다. M0609 는 조제실 고정이라 베이스가 없다(계약 5절은 amr_1 팔 것).
   활성 goal 도 홈 복귀도 없으면 관절 명령을 내지 않는다.
+- 보충이 성공·실패로 끝나면 **홈에 돌아온 뒤에** 결과를 낸다. 결과를 받은 orchestrator 가 다음 goal 을 보낼 때
+  팔은 홈이고 at_home 은 true 다(마클2 관측: 결과 뒤 slot_a_approach 에 멈춰 at_home=false). 취소는 결과를
+  곧바로 내고 그 뒤 홈으로 간다. orchestrator 의 drain·대체 goal 이 종결을 cancel_wait_s(10 s wall)까지만 기다린다.
 - 계약 6절 2 가 M0609 홈·그리퍼·캐니스터를 isaac 리셋 범위에 넣는다. 이 노드는 그와 별개로 취소된 뒤에도,
   `RESET_DONE` 뒤에도 스스로 홈으로 간다. 리셋 중 끊긴 복귀를 되살리고, 취소 뒤 리셋 전까지 홈 밖에
   머물지 않으려고다. 이미 홈이면 명령을 내지 않으므로 isaac 리셋과 겹치지 않는다.
+- 결과 `lot_id` 는 지어내지 않는다. 물리에 로트가 없고 로트 데이터는 orchestrator 선반 값이다(계약 2.1절 끝).
+  goal 에 lot 이 있으면 그대로, 없으면(지금 `Refill` goal) 빈 값이다.
 - `RESET_BEGIN`(새 epoch)부터 같은 epoch 의 `RESET_DONE` 까지 관절·그리퍼 명령을 내지 않는다(계약 6절 0).
   실행 중 goal·홈 복귀·finally 의 복귀가 모두 멈추고 새 goal 은 거부한다. `RESET_DONE` 뒤 새 joint_states 로
   at_home 을 다시 보고, goal 로 홈을 떠났으면 기존대로 스스로 복귀한다.
@@ -118,7 +123,6 @@ class M0609ArmNode(Node):
         # goal 을 받은 뒤 홈 복귀를 끝내기 전까지 true. 리셋 뒤 다시 복귀할지 정한다.
         self._left_home = False
         self._gripper_closed = False
-        self._lot_sequence = 0
         self._fence = ResetFence()
 
         self._callbacks = ReentrantCallbackGroup()
@@ -193,7 +197,6 @@ class M0609ArmNode(Node):
         (sim time 되감기) 새 관절값으로 복귀를 다시 시작한다. 이미 홈이면 아무것도 안 내서 isaac 리셋과 겹치지 않는다.
         이 노드가 goal 로 홈을 떠난 적이 없으면(시작 직후 래치된 `RESET_DONE`) 움직이지 않는다.
         같은 RESET_DONE 은 한 번만 처리한다. 이전 goal 이 끝나기를(wall 2 s) 기다린 뒤 울타리를 연다.
-        리셋은 선반을 복원하므로 보충 로트 순번도 처음부터 센다(epoch 마다 같은 보충이 같은 lot_id).
         """
         with self._lock:
             if not self._fence.accepts_done(epoch):
@@ -205,7 +208,6 @@ class M0609ArmNode(Node):
             self._joints.clear()
             self._holding.clear()
             self._commanded = tuple(self._home)
-            self._lot_sequence = 0
             left_home = self._left_home
         self.get_logger().info(f'RESET_DONE epoch={epoch}. 캐시를 버리고 at_home 을 다시 낸다.')
         if left_home and not self.goal_active():
@@ -443,7 +445,7 @@ class M0609ArmNode(Node):
         return CancelResponse.ACCEPT
 
     def _execute_refill(self, goal_handle):
-        """`Refill` 실행. 결과를 돌려준 뒤에 홈으로 돌아간다."""
+        """`Refill` 실행. 성공·실패는 홈에 돌아온 뒤 결과를 내고, 취소는 결과를 낸 뒤 홈으로 간다."""
         self.stop_homing()
         self.set_goal_active(True)
         with self._lock:
@@ -452,6 +454,8 @@ class M0609ArmNode(Node):
         result = Refill.Result()
         try:
             status, detail, lot_id = self._run_refill(goal_handle, generation)
+            if status != STATUS_CANCELLED:
+                self._return_home(generation)
             result.success = status == STATUS_OK
             result.lot_id = lot_id
             item = goal_handle.request.item_id
@@ -466,11 +470,34 @@ class M0609ArmNode(Node):
             return result
         finally:
             self.set_goal_active(False)
-            # 취소여도 홈으로 간다. 리셋 중 끊긴 복귀는 on_reset 이 되살리고, 여기서는 취소 뒤 리셋 전까지
-            # 홈 밖에서 at_home=false 로 머물지 않으려고 간다. isaac 리셋(계약 6절 2)과는 별개다.
+            # 아직 홈이 아니면(취소, 결과 전 복귀 실패, 예외) 결과를 낸 뒤 홈으로 간다. 취소 뒤 리셋 전까지
+            # 홈 밖에서 at_home=false 로 머물지 않으려고다. isaac 리셋(계약 6절 2)과는 별개다.
             # 리셋 barrier 를 지난 goal 은 여기서 복귀하지 않는다. RESET_DONE 뒤 on_reset 이 복귀한다.
-            if not self.fence_moved(generation):
+            with self._lock:
+                left_home = self._left_home
+            if left_home and not self.fence_moved(generation):
                 self.start_homing()
+
+    def _return_home(self, generation):
+        """결과를 내기 전에 홈으로 간다. 도착했으면 True. goal 이 활성인 채라 그동안 at_home 은 false 다.
+
+        리셋 barrier 를 지났으면 가지 않는다(RESET_DONE 뒤 on_reset 이 간다). 도착하지 못해도 보충 결과는 바꾸지 않는다
+        (장착은 이미 끝났다). 로그를 남기고 결과 뒤 finally 가 한 번 더 복귀를 시도한다.
+        """
+        def stopped():
+            return self.fence_moved(generation)
+
+        if stopped() or self.fenced():
+            return False
+        joints = self._wait_for_joints(stopped)
+        if joints is not None and (seq.at_pose(joints, self._home, self._home_tolerance)
+                                   or self.move_to(self._home, cancelled=stopped)):
+            with self._lock:
+                self._left_home = False
+            return True
+        if not stopped():
+            self.get_logger().warn('결과 전 홈 복귀를 못 했다. 결과를 낸 뒤 다시 복귀한다.')
+        return False
 
     def _publish_feedback(self, goal_handle, phase):
         feedback = Refill.Feedback()
@@ -509,9 +536,10 @@ class M0609ArmNode(Node):
                 if not self.wait(self._release_settle, cancelled):
                     return self._stopped(goal_handle, deadline, 'insert: settle 중단')
 
-        self._lot_sequence += 1
-        lot_id = seq.lot_id_for(goal.item_id, self._lot_sequence)
-        self.publish_event(Event.REFILL_DONE, detail=f'{goal.item_id} slot {letter} lot {lot_id}')
+        # lot 은 지어내지 않는다. goal 에 lot 이 있으면 그대로 되돌리고 없으면 빈 값이다(계약 2.1절 끝).
+        lot_id = str(getattr(goal, 'lot_id', '') or '')
+        detail = f'{goal.item_id} slot {letter}' + (f' lot {lot_id}' if lot_id else '')
+        self.publish_event(Event.REFILL_DONE, detail=detail)
         return STATUS_OK, '', lot_id
 
     def _wait_for_hold(self, cancelled):

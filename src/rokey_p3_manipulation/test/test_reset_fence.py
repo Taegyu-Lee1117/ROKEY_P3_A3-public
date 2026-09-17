@@ -232,7 +232,7 @@ def m0609_harness(nodes, monkeypatch, start):
              'send_joint_command', 'set_gripper', 'dropped', 'publish_event', 'sim_now', 'wait', 'move_to',
              '_wait_until_reached', 'start_homing', '_home_worker', '_wait_for_joints', '_homing_stopped',
              'stop_homing', '_accept_refill', '_execute_refill', '_publish_feedback', '_run_refill',
-             '_wait_for_hold', '_stopped')
+             '_wait_for_hold', '_stopped', '_return_home')
     node = type('M0609Harness', (), {n: getattr(m0609.M0609ArmNode, n) for n in names})()
     _common(node, m0609, monkeypatch)
     node._joints = m0609.Freshness(m0609.STALE_JOINTS_S)
@@ -250,7 +250,6 @@ def m0609_harness(nodes, monkeypatch, start):
     node._poses = {key: (1.0 + 0.1 * index,) * 6 for index, key in enumerate(m0609.seq.POSE_KEYS)}
     node._homing_thread = None
     node._left_home = False
-    node._lot_sequence = 0
     node.plant = _Plant(node, start)
     node.joints = _Pub(node.plant.command)
     node._joint_command_pub = node.joints
@@ -365,20 +364,6 @@ def test_reset_done_without_begin_keeps_the_existing_m0609_self_homing(nodes, mo
         node.stop_homing()
         node.plant.stop()
 
-
-def test_m0609_lot_sequence_restarts_at_reset_done(nodes, monkeypatch):
-    """리셋은 선반을 복원한다. 보충 로트 순번도 RESET_DONE 에서 처음부터 센다. 같은 RESET_DONE 이 다시 와도 그대로."""
-    node, _ = m0609_harness(nodes, monkeypatch, start=(0.0,) * 6)
-    try:
-        node._lot_sequence = 4
-        node.on_reset(2)
-        assert node._lot_sequence == 0
-        node._lot_sequence = 1
-        node.on_reset(2)
-        assert node._lot_sequence == 1
-    finally:
-        node.stop_homing()
-        node.plant.stop()
 
 def test_reset_fences_home_and_finally_publishers_ur5(nodes, monkeypatch):
     """UR5 홈 복귀 타이머 중 RESET_BEGIN → 명령 0건. finally 도 barrier 를 지났으면 홈으로 안 간다."""
