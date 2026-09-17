@@ -1,4 +1,5 @@
-"""Stage 0.7: pharmacy section in an empty world. Dispenser -> belt -> end stop, plus the M0609 refill props.
+"""Stage 0.7: pharmacy room in an empty world. Medicine shelf, 2-axis rail, dispenser with refill inlets and outlet,
+belt through the wall to the loading spot.
 
 Run in an Isaac shell (see sim/README.md, "0.7단계"):
     ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --loop 0
@@ -26,24 +27,25 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import minimal_clock as clock  # noqa: E402  (/clock graph, SIGINT flag, env summary)
-import m0609_refill_stage as refill  # noqa: E402  (shelf, canisters, dispenser body, slots A/B)
+import m0609_refill_stage as refill  # noqa: E402  (app config, light, livestream default, app_state log)
 from p3sim import belt as beltlib  # noqa: E402
+from p3sim import layout as roomlib  # noqa: E402
 from p3sim import bridge, common, pouch  # noqa: E402
 from p3sim import reset as resetlib  # noqa: E402
+from p3sim import scene  # noqa: E402
 
 log = common.Logger("[pharmacy_stage]")
 
 CONVEYOR_EXTENSION = "isaacsim.asset.gen.conveyor"
 STAGE_ROOT = "/World/P3Pharmacy"
 BELT_PRIM = f"{STAGE_ROOT}/Belt"
-BELT_GRAPH = f"{STAGE_ROOT}/ConveyorBeltGraph"  # CreateConveyorBelt: <belt parent>/<prim_name default>
 POUCH_ROOT = f"{STAGE_ROOT}/Pouches"
 
-# Provisional layout (m, world frame, M0609 base at the origin). Scenario 2: pharmacy room holds shelf, dispenser
-# and conveyor; the loading spot outside the door is the belt end. Reach and look are not verified.
-DEFAULT_BELT_START = (0.45, -0.31, 0.10)  # top-surface point at the dispenser outlet, next to the dispenser body
-DEFAULT_BELT_LENGTH = 1.20
-DEFAULT_BELT_WIDTH = 0.20
+# Room layout: p3sim/layout.py default_layout() (scenario.md 1 and the concept image). The belt starts at the
+# dispenser outlet on its +x face and runs +x through the wall opening to the loading spot in the corridor.
+ROOM = roomlib.default_layout()
+DEFAULT_BELT_LENGTH = ROOM["belt_length"]
+DEFAULT_BELT_WIDTH = ROOM["belt_width"]
 DEFAULT_BELT_THICKNESS = 0.10
 DEFAULT_BELT_YAW = 0.0  # belt runs along +x
 DEFAULT_POUCH_SIZE = (0.10, 0.07, 0.01)
@@ -55,7 +57,28 @@ def build_parser():
     parser.add_argument("--livestream", action="store_true")
     parser.add_argument("--livestream-extension", default=refill.DEFAULT_LIVESTREAM_EXTENSION)
     parser.add_argument("--mode", choices=("ros", "selfdemo"), default="selfdemo")
-    parser.add_argument("--belt-start", type=common.xyz, default=DEFAULT_BELT_START)
+    parser.add_argument("--belt-start", type=common.xyz, default=None,
+                        help="belt top-surface point at the start; default: the dispenser outlet at --belt-top")
+    parser.add_argument("--belt-top", type=common.positive_float, default=ROOM["belt_top"], help="belt top height, m")
+    parser.add_argument("--shelf-origin", type=common.xyz, default=ROOM["shelf_origin"],
+                        help="medicine shelf rack: x of the left side, y of the open front, floor z")
+    parser.add_argument("--shelf-cols", type=int, default=ROOM["shelf_cols"])
+    parser.add_argument("--shelf-rows", type=int, default=ROOM["shelf_rows"])
+    parser.add_argument("--shelf-cell", type=common.positive_float, nargs=2, default=list(ROOM["shelf_cell"]),
+                        metavar=("WIDTH", "HEIGHT"))
+    parser.add_argument("--shelf-depth", type=common.positive_float, default=ROOM["shelf_depth"])
+    parser.add_argument("--shelf-plinth", type=common.non_negative_float, default=ROOM["shelf_plinth"])
+    parser.add_argument("--room-canister-size", type=common.positive_xyz, default=ROOM["canister_size"])
+    parser.add_argument("--pick-cell", type=int, nargs=2, default=list(ROOM["pick_cell"]), metavar=("ROW", "COL"))
+    parser.add_argument("--dispenser-origin", type=common.xyz, default=ROOM["dispenser_origin"],
+                        help="dispenser cabinet: x, y centre and floor z")
+    parser.add_argument("--dispenser-size", type=common.positive_xyz, default=ROOM["dispenser_size"])
+    parser.add_argument("--inlet-size", type=common.positive_xyz, default=ROOM["inlet_size"])
+    parser.add_argument("--inlet-height", type=common.positive_float, default=ROOM["inlet_height"])
+    parser.add_argument("--rail-x-stroke", type=common.positive_float, default=ROOM["rail_x_stroke"])
+    parser.add_argument("--rail-y-stroke", type=common.positive_float, default=ROOM["rail_y_stroke"])
+    parser.add_argument("--wall-x", type=float, default=ROOM["wall_x"], help="pharmacy/corridor wall, m")
+    parser.add_argument("--door-y", type=float, default=ROOM["door_y"])
     parser.add_argument("--belt-length", type=common.positive_float, default=DEFAULT_BELT_LENGTH)
     parser.add_argument("--belt-width", type=common.positive_float, default=DEFAULT_BELT_WIDTH)
     parser.add_argument("--belt-thickness", type=common.positive_float, default=DEFAULT_BELT_THICKNESS)
@@ -75,7 +98,7 @@ def build_parser():
     parser.add_argument("--loop", type=int, default=0, help="selfdemo dispenses; 0 = forever")
     parser.add_argument("--pick-delay-s", type=common.non_negative_float, default=3.0,
                         help="selfdemo: sim seconds at the end before the pouch is removed")
-    parser.add_argument("--no-refill-props", action="store_true", help="skip shelf, canisters, dispenser, slots")
+    parser.add_argument("--no-room", action="store_true", help="belt only: skip shelf, dispenser, rail tracks, wall")
     parser.add_argument("--reset-fail", action="store_true", help="answer every reset with ok=false")
     parser.add_argument("--reset-delay-s", type=common.non_negative_float, default=0.0,
                         help="wall seconds to wait before answering a reset")
@@ -88,17 +111,46 @@ def build_parser():
 
 def parse_args(argv=None):
     args, _unknown = build_parser().parse_known_args(argv)
-    # Refill props reuse m0609_refill_stage defaults and layout rules.
-    props = refill.parse_args(["--robot-usd", "/unused"])
-    for name in ("shelf_xyz", "shelf_size", "canister_xyz", "canister_size", "canister_mass", "slot_xyz",
-                 "slot_b_xyz", "slot_size", "slot_wall", "dispenser_height", "shelf_count", "shelf_pitch",
-                 "slot_letter", "grip_depth", "clearance"):
-        setattr(args, name, getattr(props, name))
     return args
 
 
+def room(args):
+    """All static boxes, shelf cell centres, inlet centres, and the belt start, from the arguments."""
+    shelf, cells = roomlib.shelf_boxes(args.shelf_origin, args.shelf_cols, args.shelf_rows, tuple(args.shelf_cell),
+                                       args.shelf_depth, args.shelf_plinth)
+    dispenser, inlets, outlet = roomlib.dispenser_boxes(
+        args.dispenser_origin, args.dispenser_size, args.inlet_size, args.inlet_height, ROOM["inlet_wall"],
+        args.belt_top, ROOM["outlet_size"])
+    belt_start = args.belt_start or (outlet[0], outlet[1], args.belt_top)
+    half = args.belt_width / 2.0 + 0.03
+    wall = roomlib.wall_boxes(args.wall_x, ROOM["wall_y_range"], ROOM["wall_height"], ROOM["wall_thickness"],
+                              (belt_start[1] - half, belt_start[1] + half),
+                              (args.belt_top - args.belt_thickness - 0.05, args.belt_top + 0.20),
+                              args.door_y, ROOM["door_width"])
+    rails = roomlib.rail_boxes(ROOM["rail_origin"], args.rail_x_stroke, args.rail_y_stroke, ROOM["rail_base_height"],
+                               ROOM["carriage_height"])
+    end_x = belt_start[0] + args.belt_length
+    loading = [roomlib.Box("LoadingSpot", (end_x + 0.35, belt_start[1], 0.005), (0.6, 0.8, 0.01),
+                           roomlib.COLORS["loading"], "visual")]
+    legs = [roomlib.Box(f"BeltLeg{i}", (belt_start[0] + f * args.belt_length, belt_start[1],
+                                        (args.belt_top - args.belt_thickness) / 2),
+                        (0.05, args.belt_width * 0.8, args.belt_top - args.belt_thickness),
+                        roomlib.COLORS["belt_frame"], "fixed") for i, f in enumerate((0.1, 0.5, 0.9))]
+    return {"boxes": shelf + dispenser + wall + rails + loading + legs, "cells": cells, "inlets": inlets,
+            "belt_start": belt_start}
+
+
 def validate(args):
-    problems = [] if args.no_refill_props else refill.validate_layout(args)
+    problems = []
+    if args.shelf_cols < 1 or args.shelf_rows < 1:
+        problems.append("--shelf-cols and --shelf-rows must be at least 1")
+    elif tuple(args.pick_cell) not in room(args)["cells"]:
+        problems.append(f"--pick-cell {args.pick_cell} is not a shelf cell")
+    if args.room_canister_size[0] >= args.shelf_cell[0] or args.room_canister_size[2] >= args.shelf_cell[1]:
+        problems.append("--room-canister-size does not fit a shelf cell")
+    belt_start = room(args)["belt_start"]
+    if not belt_start[0] < args.wall_x < belt_start[0] + args.belt_length:
+        problems.append("the belt must pass through the wall: belt start < --wall-x < belt end")
     low, high = args.spawn_along
     if low < 0.0 or high > args.belt_length - args.end_zone:
         problems.append("--spawn-along must stay between the belt start and the end zone")
@@ -141,7 +193,6 @@ def run(args):
 
         import numpy as np
         import omni.kit.app
-        import omni.kit.commands
         import omni.usd
         from isaacsim.core.utils.extensions import enable_extension
 
@@ -161,36 +212,25 @@ def run(args):
 
         from isaacsim.core.api import World
         from isaacsim.core.api.objects import DynamicCuboid, GroundPlane
-        from pxr import Gf, UsdGeom, UsdPhysics
 
         world = World(stage_units_in_meters=1.0, physics_dt=args.physics_dt, rendering_dt=args.render_dt)
         stage = omni.usd.get_context().get_stage()
         GroundPlane(prim_path=f"{STAGE_ROOT}/GroundPlane")
         refill.ensure_light(stage)
-        if not args.no_refill_props:
-            refill.build_boxes(args)
-
-        # Belt box: kinematic rigid body with collision, as in the 5.1.0 conveyor test.
-        bx, by, bz = args.belt_start
-        center_along = args.belt_length / 2.0
-        center = (bx + math.cos(args.belt_yaw) * center_along, by + math.sin(args.belt_yaw) * center_along,
-                  bz - args.belt_thickness / 2.0)
-        cube = UsdGeom.Cube.Define(stage, BELT_PRIM)
-        cube.CreateSizeAttr(1.0)
-        xform = UsdGeom.Xformable(cube)
-        xform.AddTranslateOp().Set(Gf.Vec3d(*center))
-        xform.AddOrientOp().Set(Gf.Quatf(math.cos(args.belt_yaw / 2.0), 0.0, 0.0, math.sin(args.belt_yaw / 2.0)))
-        xform.AddScaleOp().Set(Gf.Vec3f(args.belt_length, args.belt_width, args.belt_thickness))
-        cube.CreateDisplayColorAttr([(0.15, 0.15, 0.15)])
-        belt_prim = stage.GetPrimAtPath(BELT_PRIM)
-        rigid = UsdPhysics.RigidBodyAPI.Apply(belt_prim)
-        rigid.CreateRigidBodyEnabledAttr(True)
-        rigid.CreateKinematicEnabledAttr(True)
-        UsdPhysics.CollisionAPI.Apply(belt_prim)
-        _ok, graph_node = omni.kit.commands.execute("CreateConveyorBelt", conveyor_prim=belt_prim)
-        velocity_attr = stage.GetPrimAtPath(BELT_GRAPH).GetAttribute("graph:variable:Velocity")
-        if not velocity_attr:
-            raise RuntimeError(f"conveyor graph variable not found at {BELT_GRAPH}; node={graph_node}")
+        layout = room(args)
+        args.belt_start = layout["belt_start"]
+        if not args.no_room:
+            scene.build_boxes(f"{STAGE_ROOT}/Room", layout["boxes"])
+            scene.build_canisters(f"{STAGE_ROOT}/Shelf", layout["cells"], args.room_canister_size, 0.1,
+                                  args.pick_cell)
+            log(f"room shelf_cells={len(layout['cells'])} pick_cell={args.pick_cell} "
+                f"pick_xyz={common.format_values(layout['cells'][tuple(args.pick_cell)])} "
+                f"inlet_a={common.format_values(layout['inlets']['a'])} "
+                f"inlet_b={common.format_values(layout['inlets']['b'])} "
+                f"belt_start={common.format_values(args.belt_start)} "
+                f"wall_x={args.wall_x}")
+        velocity_attr = scene.build_conveyor(stage, BELT_PRIM, args.belt_start, args.belt_length, args.belt_width,
+                                             args.belt_thickness, args.belt_yaw)
 
         def set_belt(speed):
             velocity_attr.Set(float(speed))
@@ -211,7 +251,7 @@ def run(args):
             f"length={args.belt_length} width={args.belt_width} yaw={args.belt_yaw} speed={args.belt_speed} "
             f"end_zone={args.end_zone} seed={args.seed} spawn_along={args.spawn_along} "
             f"spawn_lateral={args.spawn_lateral} spawn_yaw={args.spawn_yaw} pouch_size={args.pouch_size} "
-            f"order_pool={args.order_pool or 'any ord-NNNN'} refill_props={not args.no_refill_props} "
+            f"order_pool={args.order_pool or 'any ord-NNNN'} room={not args.no_room} "
             f"reset_fail={args.reset_fail} reset_delay_s={args.reset_delay_s}")
         print(clock.format_start_line(clock.isaac_version_string(), clock.environment_summary(os.environ),
                                       world.get_physics_dt(), world.get_rendering_dt(), args.rate), flush=True)

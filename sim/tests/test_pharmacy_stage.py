@@ -17,6 +17,7 @@ sys.path.insert(0, str(STANDALONE))
 from p3sim import belt, bridge, common, pouch, reset  # noqa: E402
 
 ISAAC_MODULES = ("isaacsim", "omni", "pxr", "carb", "rclpy")
+ROOM_OUTLET = (1.35, 1.0, 0.75)
 
 
 def load_stage():
@@ -39,11 +40,19 @@ class ImportAndArgumentTests(unittest.TestCase):
         args = STAGE.parse_args([])
         self.assertEqual("selfdemo", args.mode)
         self.assertEqual([], STAGE.validate(args))
-        self.assertEqual((0.35, -0.25, 0.15), args.slot_xyz)  # refill props come from m0609_refill_stage
+        layout = STAGE.room(args)
+        self.assertEqual(20, len(layout["cells"]))  # 4 rows x 5 columns of canisters
+        self.assertEqual(ROOM_OUTLET, layout["belt_start"])  # belt starts at the dispenser outlet
 
     def test_bad_spawn_ranges_are_reported(self):
-        problems = STAGE.validate(STAGE.parse_args(["--spawn-along", "0.0 1.2", "--spawn-lateral", "-0.2 0.2"]))
+        problems = STAGE.validate(STAGE.parse_args(["--spawn-along", "0.0 1.6", "--spawn-lateral", "-0.2 0.2"]))
         self.assertEqual(2, len(problems))
+
+    def test_room_rules(self):
+        self.assertTrue(any("--pick-cell" in p for p in STAGE.validate(STAGE.parse_args(["--pick-cell", "9", "9"]))))
+        self.assertTrue(any("through the wall" in p for p in STAGE.validate(STAGE.parse_args(["--wall-x", "5"]))))
+        self.assertTrue(any("canister-size" in p
+                            for p in STAGE.validate(STAGE.parse_args(["--room-canister-size", "0.4 0.1 0.1"]))))
 
     def test_pair_rejects_reversed_range(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
@@ -188,6 +197,47 @@ class PouchTests(unittest.TestCase):
         x, y, z = pouch.belt_to_world((1.0, 2.0, 0.1), 0.0, 0.2, -0.05, 0.03)
         self.assertEqual((1.2, 1.95, 0.13), (round(x, 6), round(y, 6), round(z, 6)))
         self.assertEqual("Pouch_ord_0001_0003", pouch.pouch_prim_name("ord-0001", 3))
+
+
+class LayoutTests(unittest.TestCase):
+    def setUp(self):
+        from p3sim import layout
+        self.layout = layout
+        self.room = layout.default_layout()
+
+    def test_shelf_cells_sit_on_boards(self):
+        boxes, cells = self.layout.shelf_boxes((0.0, 1.0, 0.0), 3, 2, (0.3, 0.4), 0.3, plinth=0.2)
+        self.assertEqual({(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)}, set(cells))
+        self.assertEqual((0.15, 1.15, 0.2), tuple(round(v, 6) for v in cells[(0, 0)]))
+        self.assertAlmostEqual(0.6, cells[(1, 2)][2])
+        self.assertEqual(3 + 3, len(boxes))  # back, two sides, three boards
+
+    def test_dispenser_inlets_face_the_rail_and_outlet_faces_the_corridor(self):
+        _boxes, inlets, outlet = self.layout.dispenser_boxes((1.0, 1.0, 0.0), (0.7, 0.6, 1.6), (0.1, 0.1, 0.12), 0.85,
+                                                              0.01, 0.75, (0.08, 0.2, 0.12))
+        self.assertLess(inlets["a"][0], inlets["b"][0])
+        self.assertLess(inlets["a"][1], 1.0 - 0.3)  # in front of the -y face
+        self.assertEqual((1.35, 1.0, 0.75), outlet)
+
+    def test_wall_leaves_the_belt_opening_and_door_empty(self):
+        boxes = self.layout.wall_boxes(2.7, (-1.5, 1.6), 2.4, 0.1, (0.85, 1.15), (0.6, 0.95), -0.6, 0.9)
+        names = {box.name for box in boxes}
+        self.assertIn("Wall_belt_below", names)
+        self.assertIn("Wall_door_above", names)
+        for box in boxes:
+            low = box.center[1] - box.size[1] / 2
+            high = box.center[1] + box.size[1] / 2
+            z_low = box.center[2] - box.size[2] / 2
+            z_high = box.center[2] + box.size[2] / 2
+            if box.name.startswith("Wall_belt"):
+                continue
+            self.assertFalse(low < 1.0 < high and z_low < 0.75 < z_high, box.name)  # belt passes
+            self.assertFalse(low < -0.6 < high and z_low < 1.0 < z_high, box.name)  # door is open
+
+    def test_rail_target_clamps_to_strokes(self):
+        x, y = self.layout.rail_target((0.5, 0.6), (0.0, 0.5), (-1.2, 1.2), (-0.3, 0.3))
+        self.assertEqual((0.5, 0.1), (round(x, 6), round(y, 6)))
+        self.assertEqual((1.2, 0.3), self.layout.rail_target((3.0, 2.0), (0.0, 0.5), (-1.2, 1.2), (-0.3, 0.3)))
 
 
 class ResetTests(unittest.TestCase):
