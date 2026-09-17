@@ -650,3 +650,56 @@ class Ur5TcpAndCameraArgsTest(unittest.TestCase):
         body = source.split("    def tcp(self):", 1)[1].split("\n    def ", 1)[0]
         self.assertIn("compute_end_effector_pose", body)
         self.assertNotIn("self.tool.get_world_pose", body)
+
+
+class PresetTest(unittest.TestCase):
+    def test_no_preset_keeps_plain_defaults(self):
+        args = STAGE.parse_args([])
+        self.assertIsNone(args.preset)
+        self.assertEqual("selfdemo", args.mode)
+        self.assertFalse(args.ros_refill_selfdemo)
+
+    def test_demo_ros_sets_the_adapter_demo(self):
+        args = STAGE.parse_args(["--preset", "demo-ros"])
+        self.assertEqual("ros", args.mode)
+        self.assertTrue(args.ros_refill_selfdemo)
+        self.assertEqual(5.0, args.ros_pick_stand_in_s)
+        self.assertEqual(0, args.refill_loop)
+        self.assertEqual(STAGE.VERIFIED_RAIL_DRIVE, args.rail_drive)
+        self.assertEqual([], STAGE.validate(args))
+
+    def test_selfdemo_refill(self):
+        args = STAGE.parse_args(["--preset", "selfdemo-refill"])
+        self.assertEqual(("selfdemo", 0, 0), (args.mode, args.loop, args.refill_loop))
+        self.assertEqual([1e5, 1e4, 5e4], args.rail_drive)
+
+    def test_explicit_arguments_win_in_any_order(self):
+        for argv in (["--preset", "demo-ros", "--ros-pick-stand-in-s", "2", "--rail-drive", "1e7", "1e5", "1e8"],
+                     ["--ros-pick-stand-in-s", "2", "--rail-drive", "1e7", "1e5", "1e8", "--preset", "demo-ros"]):
+            args = STAGE.parse_args(argv)
+            self.assertEqual(2.0, args.ros_pick_stand_in_s)
+            self.assertEqual([1e7, 1e5, 1e8], args.rail_drive)
+            self.assertEqual("ros", args.mode)
+
+    def test_presets_only_name_real_arguments(self):
+        known = set(vars(STAGE.parse_args([])))
+        for name, values in STAGE.PRESETS.items():
+            self.assertLessEqual(set(values), known, name)
+
+    def test_unknown_preset_is_rejected(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            STAGE.parse_args(["--preset", "nope"])
+
+    def test_startup_line_names_preset_and_all_arguments(self):
+        args = STAGE.parse_args(["--preset", "demo-ros", "--seed", "7"])
+        line = STAGE.startup_line(args)
+        self.assertTrue(line.startswith("preset=demo-ros resolved_args={"))
+        resolved = json.loads(line.split("resolved_args=", 1)[1])
+        self.assertEqual(set(vars(args)), set(resolved))
+        self.assertEqual(("ros", 7, 5.0), (resolved["mode"], resolved["seed"], resolved["ros_pick_stand_in_s"]))
+        self.assertTrue(STAGE.startup_line(STAGE.parse_args([])).startswith("preset=- "))
+
+    def test_startup_line_is_logged_first(self):
+        source = (Path(__file__).resolve().parents[1] / "standalone" / "pharmacy_stage.py").read_text()
+        body = source.split("def run(args):", 1)[1]
+        self.assertTrue(body.lstrip().startswith("log(startup_line(args))"))

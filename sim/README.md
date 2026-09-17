@@ -730,6 +730,31 @@ python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrato
   - 카메라·TF 준비가 실패하면(예: UR5 링크가 instance proxy 라 자식·속성을 못 붙임) `ur5 camera_and_tf disabled reason=…` 을 찍고 UR5 는 계속 돈다. UR5 자산을 못 받으면(자산 서버 시한 기본 10 s 뒤 오류, 또는 참조에 `base_link`·`tool0` 없음) `ur5 disabled reason=…` 을 찍고 UR5 없이 계속한다. 종료 줄에 `render_products=` 와 `ur5=on|off`.
   - 줄: `step=ur5_camera_and_tf ok`, `ur5 sensors camera=… resolution=… rate=10.0Hz(skip 5) topics=… frame=… tf_parent=… tf_dynamic=8 tf_static=5`.
 
+### 시연 때 띄우는 명령 (`--preset`)
+
+사람이 runbook 대로 띄울 때 인자 실수를 줄이려고 이름 붙인 묶음을 둔다. preset 은 **인자 기본값만** 바꾸고, 명령줄에 적은 인자가 순서와 상관없이 이긴다. 스테이지의 첫 로그 줄(Isaac 앱 시작 전)이 `[pharmacy_stage] preset=<이름|-> resolved_args={…}` 이다. 로그만 보고도 어떤 값으로 떴는지 알 수 있다.
+
+| preset | 바뀌는 기본값 | 용도 |
+| --- | --- | --- |
+| `demo-ros` | `--mode ros --ros-refill-selfdemo --ros-pick-stand-in-s 5 --refill-loop 0`, `--rail-drive 1e5 1e4 5e4` | 어댑터 연결 시연. 보충 반복이 같은 화면에서 돌고, pick_notice 가 안 오면 5 sim s 뒤 봉투를 치운다 |
+| `selfdemo-refill` | `--mode selfdemo --loop 0 --refill-loop 0`, `--rail-drive 1e5 1e4 5e4` | ROS 없이 배출·벨트·보충 반복 무한 |
+
+기하 값(선반·투입구 standoff, 운반 높이, `rail_y` 한계)은 9/17 master02 에서 보충 3/3 을 확인한 `f796210` 의 기본값 그대로다. `--rail-drive` 는 `f796210` 값으로 고정했다. `2b846f2` 의 더 강한 기본값은 아직 Isaac 에서 돌지 않았기 때문이다. 자산 경로·주문 풀·도메인은 현장 값이라 preset 에 넣지 않는다.
+
+```bash
+# 어댑터 시연(0.5단계 절차 0 의 P3_REPO·P3_ISAAC_ENV·P3_ASSETS)
+"${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --preset demo-ros \
+  --order-pool "$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml" "${P3_ASSETS[@]}" \
+  2>&1 | tee -i /tmp/p3-demo-ros.log
+
+# ROS 없는 보충 반복
+"${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --preset selfdemo-refill "${P3_ASSETS[@]}" \
+  2>&1 | tee -i /tmp/p3-selfdemo-refill.log
+
+# 띄운 값 확인(python.sh 가 앞에 다른 줄을 찍을 수 있어 grep)
+grep -m1 'preset=' /tmp/p3-demo-ros.log
+```
+
 ### master02 절차 (마클2)
 
 0.5단계 절차 0 의 `P3_REPO`·`M0609`·`P3_DOMAIN=117`·`P3_ISAAC_ENV` 를 그대로 쓴다.

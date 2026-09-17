@@ -19,6 +19,7 @@ Stop with SIGINT only. Importing this module does not start Isaac.
 
 import argparse
 import itertools
+import json
 import os
 import sys
 import threading
@@ -54,12 +55,27 @@ DEFAULT_BELT_THICKNESS = 0.10
 DEFAULT_BELT_YAW = 0.0  # belt runs along +x
 DEFAULT_POUCH_SIZE = (0.10, 0.07, 0.01)
 
+# Presets change argument defaults only; any argument given on the command line wins. For people starting the demo
+# from the runbook (9/21). Geometry is left at the defaults verified on 9/17 master02 with f796210 (refill 3/3);
+# rail_drive is pinned to the f796210 value because the stronger default of 2b846f2 has not run in Isaac yet.
+VERIFIED_RAIL_DRIVE = [1e5, 1e4, 5e4]
+PRESETS = {
+    # Adapter demo: JSON topics for the adapter, refills on the same screen, stand-in pick as a fallback for
+    # pick_notice.
+    "demo-ros": {"mode": "ros", "ros_refill_selfdemo": True, "ros_pick_stand_in_s": 5.0, "refill_loop": 0,
+                 "rail_drive": VERIFIED_RAIL_DRIVE},
+    # No ROS: belt dispensing and the rail refill loop forever (what 마클2 runs for selfdemo refills).
+    "selfdemo-refill": {"mode": "selfdemo", "loop": 0, "refill_loop": 0, "rail_drive": VERIFIED_RAIL_DRIVE},
+}
+
 
 def build_parser():
     parser = argparse.ArgumentParser(description="Isaac Sim 5.1 pharmacy section stage (stage 0.7).")
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--livestream", action="store_true")
     parser.add_argument("--livestream-extension", default=refill.DEFAULT_LIVESTREAM_EXTENSION)
+    parser.add_argument("--preset", choices=sorted(PRESETS),
+                        help="set argument defaults for a named run; explicit arguments still win (see README)")
     parser.add_argument("--mode", choices=("ros", "selfdemo"), default="selfdemo")
     parser.add_argument("--belt-start", type=common.xyz, default=None,
                         help="belt top-surface point at the start; default: the dispenser outlet at --belt-top")
@@ -207,6 +223,9 @@ def build_parser():
 
 def parse_args(argv=None):
     parser = build_parser()
+    first, _unknown = parser.parse_known_args(argv)
+    if first.preset:
+        parser.set_defaults(**PRESETS[first.preset])
     args, _unknown = parser.parse_known_args(argv)
     if args.rail_y_limits[0] >= args.rail_y_limits[1]:
         parser.error(f"--rail-y-limits: lower must be below upper, got {args.rail_y_limits}")
@@ -273,7 +292,14 @@ def is_known(order_id, pool_ids):
     return pouch.is_order_id(order_id) and (pool_ids is None or order_id in pool_ids)
 
 
+def startup_line(args):
+    """First log line: which preset and every resolved argument, so a log alone tells how the stage was started."""
+    resolved = json.dumps(vars(args), sort_keys=True, separators=(",", ":"), default=str)
+    return f"preset={args.preset or '-'} resolved_args={resolved}"
+
+
 def run(args):
+    log(startup_line(args))
     problems = validate(args)
     if args.order_pool and not Path(args.order_pool).expanduser().is_file():
         problems.append(f"--order-pool does not exist: {args.order_pool}")
