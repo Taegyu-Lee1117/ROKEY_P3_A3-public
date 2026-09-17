@@ -5,12 +5,12 @@ Isaac Sim 기반 병원 약제 물류 시뮬레이션. 마스터 PC 2대 + 개�
 
 ## 팀
 
-| 이름 | 역할 | PC |
-| --- | --- | --- |
-| 임재범 | orchestration 주, manipulation 부, 저장소 관리 | `dev01` |
-| 전제환 | 팀장, manipulation 주 | `dev02` |
-| 이태규 | navigation 주, simulation 부 | `dev03` |
-| 박세준 | simulation 주 | `dev04` |
+| 이름 | GitHub | 역할 | PC |
+| --- | --- | --- | --- |
+| 임재범 | [@jaebeom](https://github.com/jaebeom) | orchestration 주, manipulation 부, 저장소 관리 | `dev01` |
+| 전제환 | [@JeonJehwan](https://github.com/JeonJehwan) | 팀장, manipulation 주 | `dev02` |
+| 이태규 | [@Taegyu-Lee1117](https://github.com/Taegyu-Lee1117) | navigation 주, simulation 부 | `dev03` |
+| 박세준 | [@parksejun12](https://github.com/parksejun12) | simulation 주 | `dev04` |
 
 역할별로 맡는 일은 [일정의 담당 표](docs/planning/schedule.md#담당), 단독 영역 규칙은 [Git 가이드](docs/process/git-start-guide.md#담당-다섯-자리--내-폴더만-고친다). PC 별칭과 IP 는 [장비 목록](docs/setup/host-inventory.md).
 

@@ -10,10 +10,10 @@
 ```text
 inbox/
 ├── personal/               # 사람별 메모
-│   ├── jaebeom/            # 임재범
-│   ├── jeonjehwan/         # 전제환
-│   ├── taegyu-lee1117/     # 이태규
-│   └── parksejun12/        # 박세준
+│   ├── jaebeom/            # 임재범      @jaebeom
+│   ├── jeonjehwan/         # 전제환      @JeonJehwan
+│   ├── taegyu-lee1117/     # 이태규      @Taegyu-Lee1117
+│   └── parksejun12/        # 박세준      @parksejun12
 └── topics/                 # 여러 명이 같이 쓰는 안건
 ```
 
@@ -22,7 +22,8 @@ inbox/
 | [`personal/`](personal/README.md) | 사람마다 GitHub handle 디렉토리 하나 |
 | [`topics/`](topics/README.md) | 공동 안건. 모닝 스크럼 회의록이 여기 있다 |
 
-새 사람이 들어오면 `personal/<handle>/` 을 만든다.
+새 사람이 들어오면 `personal/<handle>/` 을 만든다. **디렉토리는 handle 을 소문자로 쓴다.**
+GitHub 에서 멘션할 때는 위 원형(`@JeonJehwan` 등)을 쓴다. 명단은 [장비 목록](../docs/setup/host-inventory.md).
 
 ## 파일 이름
 
