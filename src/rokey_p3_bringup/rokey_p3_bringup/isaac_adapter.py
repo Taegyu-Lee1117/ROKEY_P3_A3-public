@@ -13,6 +13,9 @@ Isaac 과 주고받는 것: /isaac/pharmacy/dispense_request·dispense_response,
 - 응답은 Dispense 는 request_id, Reset 은 epoch 로 기다리는 요청에 맞춘다. 기다리는 요청이 없는 응답(늦은 응답 포함)은
   버리고 로그 한 줄. request_id 는 맞는데 order_id 가 다르면 거부로 돌린다.
 - JSON 형식 오류는 버리고 로그 한 줄. 응답이면 그 요청은 시한으로 실패한다.
+  거부 message 가 계약 2.1 의 세 값 밖(스테이지 전용 pool_exhausted 등)이면 형식 오류로 보지 않고
+  그대로 넘기고 warn 한다. orchestrator 는 accepted=false 를 message 와 상관없이 같은 거부로 보고
+  (2 s 뒤 재호출, 총 3회), 끝내 거부면 그 message 를 ABORT reason 으로 남긴다.
 - stamp 는 JSON 의 sim time 을 header.stamp 로 옮긴다.
 - epoch: 계약 4절의 epoch 는 1 부터다. Isaac 이 0(첫 리셋 전)을 실으면 방어로 이 노드가 /events 에서 본 가장 큰 epoch
   (시작 1)로 바꾸고 warn 로그를 남긴다(Isaac 쪽을 1 로 고치기로 했다).
@@ -146,6 +149,10 @@ class IsaacAdapter(Node):
                 f'요청 {request.order_id} 와 다르다. 거부로 답한다.')
             response.accepted, response.message = False, 'not_ready'
         else:
+            if not answer['contract_message']:
+                self.get_logger().warning(
+                    f'Dispense {request.request_id} {request.order_id}: 거부 message {answer["message"]!r} 는 '
+                    f'계약 2.1 의 {isaac_json.DISPENSE_REJECT_MESSAGES} 밖이다. 그대로 넘긴다.')
             response.accepted, response.message = answer['accepted'], answer['message']
         return response
 

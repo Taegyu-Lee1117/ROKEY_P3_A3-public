@@ -45,9 +45,10 @@ def test_parsers_read_the_readme_examples():
     assert isaac_json.parse_dispense_request(DISPENSE_REQUEST_OK) == {'request_id': 'r002-0001', 'order_id': 'ord-0001'}
     assert isaac_json.parse_reset_request(RESET_REQUEST_OK) == {'epoch': 3}
     assert isaac_json.parse_dispense_response(DISPENSE_RESPONSE_ACCEPTED) == {
-        'request_id': 'r002-0001', 'order_id': 'ord-0001', 'accepted': True, 'message': ''}
+        'request_id': 'r002-0001', 'order_id': 'ord-0001', 'accepted': True, 'message': '', 'contract_message': True}
     assert isaac_json.parse_dispense_response(DISPENSE_RESPONSE_REJECTED) == {
-        'request_id': 'r002-0002', 'order_id': 'ord-0002', 'accepted': False, 'message': 'belt_occupied'}
+        'request_id': 'r002-0002', 'order_id': 'ord-0002', 'accepted': False, 'message': 'belt_occupied',
+        'contract_message': True}
     assert isaac_json.parse_reset_response(RESET_RESPONSE_OK) == {'epoch': 3, 'ok': True, 'message': ''}
     assert isaac_json.parse_reset_response(RESET_RESPONSE_FAILED) == {
         'epoch': 3, 'ok': False, 'message': 'injected_failure'}
@@ -88,7 +89,7 @@ def mutate(text, **changes):
     (isaac_json.parse_dispense_response, mutate(DISPENSE_RESPONSE_ACCEPTED, message=KeyError)),
     (isaac_json.parse_dispense_response, mutate(DISPENSE_RESPONSE_ACCEPTED, accepted='true')),
     (isaac_json.parse_dispense_response, mutate(DISPENSE_RESPONSE_ACCEPTED, message='belt_occupied')),
-    (isaac_json.parse_dispense_response, mutate(DISPENSE_RESPONSE_REJECTED, message='busy')),
+    (isaac_json.parse_dispense_response, mutate(DISPENSE_RESPONSE_REJECTED, message='')),
     (isaac_json.parse_dispense_response, mutate(DISPENSE_RESPONSE_ACCEPTED, request_id='')),
     (isaac_json.parse_reset_response, mutate(RESET_RESPONSE_OK, epoch=-1)),
     (isaac_json.parse_reset_response, mutate(RESET_RESPONSE_OK, epoch=3.0)),
@@ -105,3 +106,12 @@ def mutate(text, **changes):
 def test_malformed_messages_are_rejected(parser, text):
     with pytest.raises(isaac_json.IsaacJsonError):
         parser(text)
+
+
+def test_a_stage_only_reject_message_is_not_a_format_error():
+    """sim/README 889d895: 풀 고갈은 계약 세 값 밖의 pool_exhausted 로 거부한다.
+
+    형식 오류가 아니고 계약 밖 표시만 붙는다.
+    """
+    parsed = isaac_json.parse_dispense_response(mutate(DISPENSE_RESPONSE_REJECTED, message='pool_exhausted'))
+    assert (parsed['accepted'], parsed['message'], parsed['contract_message']) == (False, 'pool_exhausted', False)

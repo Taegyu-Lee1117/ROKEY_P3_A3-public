@@ -111,10 +111,13 @@ def parse_dispense_response(text):
     message = _string(data, 'message')
     if accepted and message:
         raise IsaacJsonError(f'수락인데 message 가 비어 있지 않다: {message!r}')
-    if not accepted and message not in DISPENSE_REJECT_MESSAGES:
-        raise IsaacJsonError(f'거부 message {message!r} 가 {DISPENSE_REJECT_MESSAGES} 밖이다')
+    if not accepted and not message:
+        raise IsaacJsonError('거부인데 message 가 비어 있다')
+    # 계약 2.1 의 세 값 밖(스테이지 전용 pool_exhausted 등)도 형식 오류로 버리지 않는다.
+    # 어댑터가 그대로 넘기고 warn 한다.
     return {'request_id': _string(data, 'request_id', non_empty=True), 'order_id': _string(data, 'order_id'),
-            'accepted': accepted, 'message': message}
+            'accepted': accepted, 'message': message,
+            'contract_message': accepted or message in DISPENSE_REJECT_MESSAGES}
 
 
 def parse_reset_response(text):
