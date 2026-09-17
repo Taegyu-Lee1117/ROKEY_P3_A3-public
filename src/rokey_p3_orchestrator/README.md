@@ -21,7 +21,7 @@
 | `terminal_states.py` | 시나리오 5절의 종료 상태 네 개 |
 | `order_pool.py` | 주문 풀 검사, 요청 큐(긴급 우선), `request_id` 형식, QR 접두 |
 | `request_pacer.py` | 발행기가 언제 어느 요청을 보낼지. epoch 따라 큐 다시 채우기, 리셋 뒤 대기 |
-| `run_log.py` | run 기록 한 줄 JSON, 주문별 종료 상태 판정 |
+| `run_log.py` | run 기록 한 줄 JSON, 주문별 종료 상태 판정, run 경계(`RunBook`: drain·라우팅) |
 | `trip_fsm.py` | 트립 상태·전이·guard·이벤트. ADR 0001 의 표 |
 | `dispenser_inventory.py` | 슬롯 2개, FEFO, 임계값, 정지·재개, 보충 요청 목록, 보충 선반 |
 | `refill_planner.py` | 보충 goal 을 언제·어느 슬롯으로 보내고 결과를 재고에 넣을지. 재시도·시한·리셋 |
@@ -50,11 +50,17 @@
   `orders.jsonl` 은 주문별 판정, `meta.json` 은 run 요약이다.
 - **`SUCCESS` 는 `/evaluator/cabinet` 관측으로만 쓴다**(계약 8절). 오케스트레이터의 `DELIVERED` 는 주장이라
   관측이 없으면 `ABORT`(reason `eval_not_observed`)로 닫는다.
-- `Event.epoch` 가 오르면 리셋이므로 새 run 을 연다(계약 6절). 이전 epoch 이벤트는 `stale` 로 표시해 둔다.
+- `Event.epoch` 가 오르면 리셋이므로 새 run 을 연다(계약 6절). 이전 run 은 곧바로 닫지 않고 `run_drain_s`(기본 2.0 s wall) 동안 열어 둔다.
+  `/events`·`/orders/status`·`/evaluator/cabinet` 은 다른 토픽이라 도착 순서가 정해지지 않기 때문이다(리셋으로 끊긴 주문의 `ABORT` 가 `RESET_BEGIN` 보다 늦게 올 수 있다).
+  - 이벤트는 epoch 로 그 run 에 쓴다. 주문 상태는 그 `request_id` 를 아는 run 에 쓴다. `order_id` 만으로 묶지 않는다.
+  - 보관함 관측은 새 run 이 자기 `RESET_DONE` 을 보기 전에는 새 run 판정에 쓰지 않는다. 이전 run 이 열려 있으면 그쪽에 쓰고,
+    아니면 새 run `cabinet.jsonl` 에 `pre_reset: true` 로 남긴다. 관측은 그 run 에 상태가 있는 주문에만 쓴다(`used`).
+  - 닫힌 run 은 고치지 않는다. drain 뒤에 온 이전 epoch 이벤트는 새 run 에 `stale: true`, 이전 요청의 상태는 `late: true` 로 남기고 판정에는 안 넣는다.
+  - `meta.json` 의 `closed_by_reset_epoch` 는 그 run 을 끝낸 리셋의 epoch 다(종료 경로로 닫혔으면 `null`). `counts` 에 `late`·`pre_reset` 이 있다.
 - 원본 로그는 저장소 밖에 쓴다. 기본 위치는 `$ROS_HOME/rokey_p3/runs` 이고 `log_dir` 로 바꾼다.
   [evidence](../../evidence/README.md) 의 증거 기록은 사람이 이 파일들을 보고 따로 만든다.
 - `/evaluator/cabinet` 은 이 노드만 구독한다. 운영 노드(orchestrator·arm·fleet)는 구독하지 않는다(계약 2.1절).
-- 종료: SIGINT·SIGTERM·SIGHUP(tmux 창 닫기) 어느 것으로 끝나도 run 을 한 번 닫아 `orders.jsonl`·`meta.json` 을 남긴다. SIGKILL 은 못 막는다.
+- 종료: SIGINT·SIGTERM·SIGHUP(tmux 창 닫기) 어느 것으로 끝나도 열린 run 을 모두(drain 중인 이전 run 포함) 한 번 닫아 `orders.jsonl`·`meta.json` 을 남긴다. SIGKILL 은 못 막는다.
   `ros2 launch` 는 SIGTERM 을 받으면 자식에게 신호를 보내지 않고 끝나므로 SIGINT 로 내린다(docker 는 `STOPSIGNAL SIGINT` 또는 `docker kill -s INT`).
   SIGHUP 처리기는 Python 처리기라 spin 이 깨어나야 돈다. 받을 메시지가 없어도 돌도록 0.5 s steady clock 타이머로 spin 을 깨운다(`/clock` 이 멈춰도 돈다).
 
