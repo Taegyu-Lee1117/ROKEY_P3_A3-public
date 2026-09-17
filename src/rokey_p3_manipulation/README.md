@@ -70,7 +70,7 @@ M0609 보충 팔. `ros2 run rokey_p3_manipulation m0609_arm`. 계약 2.1절 M060
 - `open_loop:=true` 면 `joint_states`·`holding` 없이 시퀀스를 낸다. 도착·낙하 판정을 건너뛴다. stub_sim 의 M0609 흉내도 브릿지도 없을 때만 쓴다.
 - 마스터에서 확인할 것(9/17 저녁 기준, 이 세션은 직접 보지 않았다. 출처를 적는다):
   - USD 조인트 이름 `joint_1`-`joint_6`: 확인([sim README](../../sim/README.md) 의 9/17 dof 줄, Simu).
-  - 관절 한계: USD 는 `joint_3` ±150°, 나머지 ±360°([sim README](../../sim/README.md), Simu). 노드 기본값 ±2π 와 `joint_3` 이 다르다. 파라미터로 덮을지는 미정.
+  - 관절 한계: USD 는 `joint_3` ±150°, 나머지 ±360°([sim README](../../sim/README.md), Simu). #107 부터 노드 기본값이 이 값이다(위 파라미터 목록과 "관절 한계" 항목).
   - waypoint 7개: master02 에서 한 세트를 티칭해 보충 2회가 성공했다(마클2, 작전 전달). 값은 저장소 밖 파라미터 파일이다.
   - 그리퍼 `holding`: master02 보충이 성공했으니 왔다고 본다(판단, 토픽 출력은 미확인).
 - **기종 관측(미결정):** 9/17 master01 Isaac 씬의 매니퓰레이터 prim 경로가 `/World/manipulator/m0617/…` 였다(재범 사진. 이 세션은 씬을 직접 보지 않았다).
