@@ -1,9 +1,9 @@
 # v1 노드 수와 실행 소유권 점검
 
-- 상태: **unreviewed**. 2026-09-17 `main` `924a247`의 launch·계약·runbook을 읽은 정적 점검이다.
+- 상태: **unreviewed**. 2026-09-17 `main` `ce9c2d2`의 launch·계약·웹 백엔드 코드를 읽은 정적 점검이다.
 - 작성: cloud developer. 검토자: 미지정. 대응 run: 없음. 실제 전체 그래프·자원 사용량은 측정하지 않았다.
 - 범위: AMR 1대의 배송 v1. 추가 AMR이나 이후 기능의 노드 수는 이 표로 확정하지 않는다.
-- 기준: [배송 계약 v1 1절](../architecture/delivery-contract-v1.md#1-노드와-배치), [스텁 launch](../../src/rokey_p3_bringup/launch/stub_loop.launch.py), [주행 launch](../../src/rokey_p3_navigation/launch/navigation.launch.py), [Nav2 launch](../../src/rokey_p3_navigation/launch/nav2.launch.py).
+- 기준: [배송 계약 v1 1절](../architecture/delivery-contract-v1.md#1-노드와-배치), [스텁 launch](../../src/rokey_p3_bringup/launch/stub_loop.launch.py), [주행 launch](../../src/rokey_p3_navigation/launch/navigation.launch.py), [Nav2 launch](../../src/rokey_p3_navigation/launch/nav2.launch.py), [웹 ROS 브리지](../../web/backend/app/ros_bridge.py).
 
 ## 몇 개로 보는가
 
@@ -14,7 +14,7 @@
 | 현재 기본 스텁 한 바퀴 | orchestrator·order_generator·event_logger 3 + 스텁 4 | 7 | [stub_loop.launch.py](../../src/rokey_p3_bringup/launch/stub_loop.launch.py) 기본값. 전체 실물 구성 아님 |
 | 스텁 + Isaac 어댑터 | 위 7 + isaac_adapter 1 | 8 | 스텁의 조제·리셋·벨트 기능만 어댑터로 넘기는 구성. 스텁 노드 자체는 남음 |
 | v1 전체 목표 구성 | 오케스트레이션 3 + 주행 자체 노드 3 + Nav2/AMCL/맵/lifecycle 8 + 팔 2 + 인식 1 + Isaac 어댑터 1 | **18** | 계약상 AMR 1대, 스텁 4개를 실물 노드로 교체한 계획치. 이 조합의 동시 실행 검증은 아직 없음 |
-| 선택 화면 포함 | 위 18 + status_monitor 1 + 웹 백엔드 ROS 노드 1 | **최대 20 예상** | status_monitor는 선택 실행. [웹 백엔드](../architecture/web-console.md)는 제안 상태이며 현재 `main`에 코드가 없음 |
+| 선택 화면 포함 | 위 18 + status_monitor 1 + 웹 백엔드 `web_gateway` 1 | **20 예상** | status_monitor는 선택 실행. 웹 백엔드 [실물 모드](../../web/backend/app/ros_bridge.py)는 ROS 노드 1개를 만들고, mock 모드는 ROS 노드를 만들지 않음 |
 
 Isaac 스테이지는 위 숫자 밖의 **별도 프로세스**다. 그 안에서 생성되는 ROS 노드 수는 이 저장소의 launch 항목만으로 확정할 수 없다. 프론트엔드 브라우저도 ROS 노드로 세지 않는다. `order_generator`는 합성 요청용이므로 웹에서 요청을 넣는 운영 구성에서 빼면 계획치가 1개 줄 수 있다. 따라서 **18은 현재 v1 목표 구성의 계산값이지 최종 상한이나 실측값이 아니다.**
 
