@@ -209,3 +209,18 @@ def test_the_event_buffer_drops_the_earliest_by_order_not_by_arrival():
     assert len(model.events) == 4
     assert min(e['stamp'] for e in model.events) == 10.0                 # 1.0 을 버렸다(13.0 이 아니라)
     assert [float(line.split()[0]) for line in event_lines(view.render(model, now=0.0))] == [11.0, 12.0, 13.0]
+
+
+def test_a_long_request_accepted_detail_does_not_break_the_event_line():
+    """REQUEST_ACCEPTED detail 은 요청 요약 JSON 이다. 묶음 배송이면 길어도 이벤트 한 줄은 detail 40자에서 잘린다."""
+    import json
+
+    orders = [{'order_id': f'ord-{n:04d}', 'patient_id': str(1000 + n), 'item_id': 'drug-amox'} for n in range(1, 21)]
+    detail = json.dumps({'mode': 3, 'destination_id': 'station_a', 'orders': orders}, separators=(',', ':'))
+    assert len(detail) > 1000
+    model = view.StatusModel()
+    model.note_event(event('REQUEST_ACCEPTED', 1, 3.0, 'r001-0001', detail=detail))
+    [line] = event_lines(view.render(model, now=0.0))
+    assert '\n' not in line and line.endswith(detail[:view.DETAIL_WIDTH - 2] + '..')
+    fixed = len('  ') + 9 + len('  ') + 9 + 1 + 17 + 1 + 10 + 1          # stamp·robot_id·name·order_id 칸
+    assert len(line) == fixed + view.DETAIL_WIDTH                        # 1000 자 넘는 detail 이어도 한 줄 92 자

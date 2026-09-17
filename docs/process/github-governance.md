@@ -18,8 +18,10 @@
 3. PR 필요, 필수 승인 0, Code Owners 리뷰 필수, 새 변경 후 오래된 승인 해제, 대화 해결을 선택한다.
    봇 병합을 허용하려면 필수 승인이 0 이어야 한다(봇은 GitHub 리뷰를 못 낸다). 사람 승인은 CODEOWNERS 경로에만 붙는다.
 4. required check 셋: `Repository and evidence checks`, `Python lint (ruff)`, `CI gate`.
-5. `CI gate` 는 항상 끝나는 job 이다. 문서만 바뀐 PR 에서는 colcon 을 건너뛰고 통과하고, `src/`·`sim/`·`config/`·
-   workflow 가 바뀌면 colcon L1·L2 가 성공해야 통과한다. 그래서 문서 PR 이 pending 에 머물지 않는다.
+5. `CI gate` 는 항상 끝나는 job 이다. colcon 이 보지 않는 경로(문서, `inbox/`, `sim/`)만 바뀐 PR 에서는
+   colcon 을 건너뛰고 통과하고, `src/`·`config/`·workflow 가 바뀌면 colcon L1·L2 가 성공해야 통과한다.
+   그래서 문서 PR 이 pending 에 머물지 않는다. `sim/` 은 `COLCON_IGNORE` 라 colcon 이 패키지로 보지 않는다.
+   `sim/tests/` 는 `Repository and evidence checks` 가 Isaac·ROS 없이 돌린다.
 6. force push/삭제 방지와 bypass 범위를 확인한다. 실제 설정은 팀 합의와 권한에 맞춰 적용한다.
 7. 검사기·schema·정책·agent 규칙 자체의 변경도 사람의 리뷰 대상이다.
 

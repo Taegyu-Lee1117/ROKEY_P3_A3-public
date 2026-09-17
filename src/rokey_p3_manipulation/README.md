@@ -47,14 +47,18 @@ M0609 보충 팔. `ros2 run rokey_p3_manipulation m0609_arm`. 계약 2.1절 M060
 - 리셋 barrier 울타리는 UR5 와 같다(`RESET_BEGIN` 부터 같은 epoch 의 `RESET_DONE` 까지 명령 0건). 다른 점: barrier 를 지난 goal 은 finally 에서
   복귀하지 않고, `RESET_DONE` 뒤 새 `joint_states` 로 홈 밖이면 기존대로 스스로 복귀한다.
 - 서버: `/m0609/refill` (`Refill`, 90 s sim). 인터락은 없다. M0609 는 고정이라 베이스가 없다.
-- 순수 로직: `refill_sequence.py` — 슬롯별 waypoint 순서(선반 접근 → 잡기 → 들기 → 슬롯 접근 → 삽입 → 후퇴), 보간, 도착 판정, 로트 ID. `test/test_refill_sequence.py` 가 L1 이다.
+- 순수 로직: `refill_sequence.py` — 슬롯별 waypoint 순서(선반 접근 → 잡기 → 들기 → 슬롯 접근 → 삽입 → 후퇴), 보간, 도착 판정. `test/test_refill_sequence.py` 가 L1 이다.
 - v0 는 **관절 waypoint 티칭**이다. 선반·슬롯은 시나리오 2절대로 고정 좌표라 비전이 없고, M0609 DH 는 아직 확인하지 못해 IK 를 두지 않았다.
   파라미터 `shelf_approach_joints`, `shelf_grasp_joints`, `slot_a_approach_joints`, `slot_a_insert_joints`, `slot_b_approach_joints`, `slot_b_insert_joints`, `home_joint_positions` (각 6개, 기본 0 = 아직 안 쟀다).
 - 나머지 파라미터(기본값): `robot_id`(`m0609`), `joint_names`(`joint_1` 에서 `joint_6`), `home_tolerance_rad`(`0.05`), `waypoint_tolerance_rad`(`0.05`),
-  `waypoint_timeout_s`(`10.0`), `joint_limits_low/high`(±2π × 6), `command_rate_hz`(`20.0`), `max_joint_speed`(`0.5`), `refill_timeout_s`(`90.0`, 계약 7절),
+  `waypoint_timeout_s`(`10.0`), `joint_limits_low/high`(M0609 자산 한계: `joint_3` ±2.618 rad(±150°), 나머지 ±2π(±360°). sim README·마클2 master02 자산), `command_rate_hz`(`20.0`), `max_joint_speed`(`0.5`), `refill_timeout_s`(`90.0`, 계약 7절),
   `grasp_settle_s`(`0.5`), `release_settle_s`(`0.3`), `hold_timeout_s`(`2.0`), `open_loop`(`false`).
 - 결과 `lot_id` 는 지어내지 않는다. goal 에 lot 이 있으면 그대로 되돌리고, 없으면(지금 `Refill` goal 에는 없다) 빈 값이다. `REFILL_DONE` detail 도 lot 없이 `<item_id> slot <a|b>` 다.
   로트·유통기한 데이터는 orchestrator 재고 모듈 것이다(계약 2.1절 끝, 재고는 `dispenser.yaml` 선반 값). 그래서 orchestrator 의 "다르다" 경고가 정상 경로에서 나오지 않는다.
+- 관절 한계: 보충을 시작하기 전에 이 슬롯이 갈 자세 넷(`shelf_approach`, `shelf_grasp`, `slot_<a|b>_approach`, `slot_<a|b>_insert`)과 `home_joint_positions` 를 한계와 비교한다.
+  하나라도 밖이면 한 관절도 움직이지 않고 `success=false` 다. 로그 한 줄에 파라미터·관절·값·한계를 적는다(예: `slot_a_insert_joints joint_3=2.8000 가 한계 [-2.6180, 2.6180] 밖이다`).
+  홈 복귀 목표가 한계 밖이어도 보내지 않는다. 경계값은 안이다. teach 값의 `joint_6` 이 실행마다 2π 갈리는 것(3.7457, -2.5352, -3.7749)은 모두 ±2π 안이라 통과한다.
+  다른 자산이면 `joint_limits_low/high` 로 덮는다.
 - 실패: 잡은 뒤 `hold_timeout_s` 안에 `holding` 이 true 가 안 되면, 이송 중(들기·슬롯 접근·삽입 자세에서 열기 전) `holding` 이 false 가 되면(낙하), waypoint 에 `waypoint_timeout_s` 안에 못 가면, 90 s 를 넘기면 `success=false`. 취소는 `canceled`.
 - 홈 복귀: **성공·실패는 홈에 돌아온 뒤 결과를 낸다.** 결과 직후 `at_home` 이 true 라 orchestrator 의 다음 goal 은 홈에서 시작한다.
   돌아오는 동안은 goal 이 활성이라 `at_home` 이 false 다. 복귀가 시한 안에 안 끝나도 보충 결과는 바꾸지 않고(장착은 끝났다) 결과 뒤 다시 복귀한다.
@@ -64,12 +68,75 @@ M0609 보충 팔. `ros2 run rokey_p3_manipulation m0609_arm`. 계약 2.1절 M060
   goal 로 홈을 떠난 뒤 `RESET_DONE` 이 오면 새 `joint_states` 로 복귀를 다시 시작한다. 이미 홈이면 명령을 내지 않는다. `ARM_HOME` 은 내지 않는다(계약 2.6절에서 m0609/arm 은 `REFILL_DONE` 만).
 - 닫힌 루프(기본 `open_loop:=false`)는 `/m0609/joint_states` 가 1.0 s 안에 없으면 관절 명령을 내지 않는다. 그래서 **joint_states 없이 띄우면 모든 `Refill` 이 `success=false`** 로 끝난다.
 - `open_loop:=true` 면 `joint_states`·`holding` 없이 시퀀스를 낸다. 도착·낙하 판정을 건너뛴다. stub_sim 의 M0609 흉내도 브릿지도 없을 때만 쓴다.
-- 마스터에서 확인할 것(9/17 기준 **모두 미확인**): USD 조인트 이름 6개(기본 `joint_1`-`joint_6`), 관절 한계, waypoint 7개 티칭, 그리퍼 `holding` 이 M0609 에도 오는지.
+- 마스터에서 확인할 것(9/17 저녁 기준, 이 세션은 직접 보지 않았다. 출처를 적는다):
+  - USD 조인트 이름 `joint_1`-`joint_6`: 확인([sim README](../../sim/README.md) 의 9/17 dof 줄, Simu).
+  - 관절 한계: USD 는 `joint_3` ±150°, 나머지 ±360°([sim README](../../sim/README.md), Simu). 노드 기본값 ±2π 와 `joint_3` 이 다르다. 파라미터로 덮을지는 미정.
+  - waypoint 7개: master02 에서 한 세트를 티칭해 보충 2회가 성공했다(마클2, 작전 전달). 값은 저장소 밖 파라미터 파일이다.
+  - 그리퍼 `holding`: master02 보충이 성공했으니 왔다고 본다(판단, 토픽 출력은 미확인).
 - **기종 관측(미결정):** 9/17 master01 Isaac 씬의 매니퓰레이터 prim 경로가 `/World/manipulator/m0617/…` 였다(재범 사진. 이 세션은 씬을 직접 보지 않았다).
   계약·코드·이 README 는 M0609 다. M0609 와 M0617 중 무엇으로 갈지는 정하지 않았다(스크럼에서 결정할 것). 정해질 때까지 이름·토픽은 `m0609` 그대로다.
+
+### 보충 한 번의 순서 (#99 기준)
+
+| 순서 | feedback `phase` | 관절 목표(파라미터) | 그리퍼 | 실패 조건 |
+| --- | --- | --- | --- | --- |
+| 1 | `to_shelf` | `shelf_approach_joints` | - | `waypoint_timeout_s` 안에 못 감 |
+| 2 | `grasp` | `shelf_grasp_joints` | 닫기 → `grasp_settle_s` → `holding` true 대기 | `hold_timeout_s` 안에 `holding` 이 안 옴 |
+| 3 | `lift` | `shelf_approach_joints` | 쥔 채 | 이동 중 `holding` false(낙하) |
+| 4 | `to_slot` | `slot_a_approach_joints` 또는 `slot_b_approach_joints` | 쥔 채 | 낙하 |
+| 5 | `insert` | `slot_<a\|b>_insert_joints` | 도착 확인 뒤 열기 → `release_settle_s` | 열기 전 낙하 |
+| 6 | `retreat` | 4 와 같은 접근 자세 | - | 못 감 |
+| - | (`REFILL_DONE` 발행) | - | - | - |
+| 7 | (feedback 없음) | `home_joint_positions` | - | 못 가도 결과는 그대로, 결과 뒤 다시 복귀 |
+| 끝 | 결과 `succeed`/`abort` | - | - | - |
+
+- 성공·실패는 7(홈 복귀)을 마친 뒤 결과를 낸다. **취소는 그 자리에서 결과를 곧바로 내고 그 뒤 홈으로 간다.**
+- 전체 시한 `refill_timeout_s`(90 s sim)는 1 부터 센다. 리셋 울타리(`RESET_BEGIN` 부터 같은 epoch 의 `RESET_DONE` 까지)에 걸리면 그 자리에서 멈추고 `abort` 하며 홈으로 가지 않는다. `RESET_DONE` 뒤 홈 밖이면 스스로 복귀한다.
+
+### `at_home` 은 goal 수락 조건이 아니다
+
+`/m0609/refill` 은 item_id·slot 값·활성 goal·리셋 울타리만 보고 수락한다. 계약 5절에 M0609 인터락이 없고, orchestrator 도 `/m0609/arm/at_home` 을 구독하지 않는다.
+#99 로 "결과 뒤 복귀 중에 다음 goal 이 오는" 경로는 없어졌다(결과 = 홈 도착 뒤). `at_home=false` 인 채로 수락되는 경로는 둘 남는다.
+
+- ② 홈 복귀가 `waypoint_timeout_s` 안에 못 닿아 홈 밖에 남은 경우. 다음 goal 은 그 자리에서 선반 접근을 시작한다.
+- ③ `RESET_DONE` 뒤 스스로 복귀하는 중. 새 goal 이 그 복귀를 멈추고 그 자리에서 시작한다.
+
+수락 조건으로 넣을지는 계약 결정이다(재범). 넣지 않은 이유: 홈이 티칭 전이거나 닿지 못하면 보충이 영영 거부된다.
+
+### 실물 Isaac 에 붙이기
+
+launch 는 이 노드를 띄우지 않는다. `ros2 run` 에 파라미터 파일을 준다. Isaac 쪽 띄우기·티칭 절차는 [sim README](../../sim/README.md) 의 M0609 보충 스테이지 절(4 티칭, 5 `Refill` 반복)을 따른다.
+
+```bash
+ros2 run rokey_p3_manipulation m0609_arm --ros-args --params-file /absolute/path/to/m0609_waypoints.yaml
+```
+
+```yaml
+# 예시 파일이다. 관절값 0.0 은 자리표시다(노드 기본값 0 = "아직 안 쟀다"). master 에서 티칭한 값으로 바꾼다.
+# 값은 저장소에 넣지 않는다. 실행 기록에 파일 경로와 sha256 을 남긴다.
+m0609_arm:
+  ros__parameters:
+    use_sim_time: true
+    max_joint_speed: 0.3          # master02 9/17 실행 값(마클2). 기본 0.5
+    waypoint_timeout_s: 10.0      # 기본값
+    home_joint_positions: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    shelf_approach_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    shelf_grasp_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    slot_a_approach_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    slot_a_insert_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    slot_b_approach_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    slot_b_insert_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+```
+
+- **teach 값 7개는 한 실행에서 나온 한 세트만 쓴다.** `joint_6` 은 실행마다 2π 만큼 다르게 나올 수 있다(작전 전달). 다른 실행의 값을 섞으면 waypoint 사이에서 `joint_6` 이 한 바퀴 돈다. 관절 공간 직선 보간이라 2π 를 줄여 주지 않는다.
+- `use_sim_time: true` — 대기(`grasp_settle_s` 등)·시한은 sim time 이다(계약 4절). false 면 시작 때 경고가 나온다. `/clock` 이 멈추면 대기는 wall 상한(sim 초 + 4 s)에서 빠져나와 실패한다.
+- `max_joint_speed`(rad/s, 기본 0.5) — 보간 한 점의 크기다(÷ `command_rate_hz`). 줄이면 느리고 부드럽다. 복귀 시간은 (후퇴 자세와 홈의 관절 차 최댓값) ÷ 이 값에 추종 지연을 더한 만큼이다.
+- `waypoint_timeout_s`(sim, 기본 10) — 마지막 점을 낸 뒤 `waypoint_tolerance_rad`(0.05) 이내로 닿기를 기다리는 상한이다. 드라이브가 느리면(sim README: 강성이 낮다) 늘린다.
+- master02 실측(마클2 관측, 작전 전달): 5d6a10b install, `max_joint_speed` 0.3 에서 orchestrator 보충 2회가 성공했다. `REFILL_REQUESTED` → `REFILL_DONE` 28.3 s, 27.35 s sim. #99 전 코드라 결과 뒤 복귀였고 lot_id 를 지어냈다.
+
 - 스텁 한 바퀴에서 이 노드로 바꾸려면 `stub_loop.launch.py use_stub_m0609:=false` 로 stub_arm 의 `/m0609/refill` 을 끄고 이 노드를 따로 띄운다. launch 는 이 노드를 띄우지 않는다.
   stub_sim 이 `emulate_m0609`(기본 true)로 `/m0609/joint_states`·`/m0609/gripper/holding` 을 흉내 내므로 `open_loop` 없이 닫힌 루프로 돈다:
   `ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true`
-- 검증: L1 은 `test/test_refill_sequence.py`. L2 는 `rokey_p3_bringup/test/test_m0609_loop.py` 다. stub_sim 흉내와 이 노드(`open_loop=false`)를 띄워
+- 검증: L1 은 `test/test_refill_sequence.py`(순서·보간), `test/test_m0609_refill_finish.py`(결과 전 홈 복귀·취소·lot_id), `test/test_reset_fence.py`(울타리). L2 는 `rokey_p3_bringup/test/test_m0609_loop.py` 다. stub_sim 흉내와 이 노드(`open_loop=false`)를 띄워
   `Refill` 성공과 `REFILL_DONE` 1건을 보고, 흉내를 끄면 같은 goal 이 실패하는지도 본다.
   orchestrator 의 `Refill` 클라이언트(#58)는 재고에 보충 요청이 있으면 `/m0609/refill` 을 부른다(orchestrator README 보충 절).
