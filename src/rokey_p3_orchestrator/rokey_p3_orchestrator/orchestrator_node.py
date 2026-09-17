@@ -40,7 +40,7 @@ from rokey_p3_interfaces.msg import (BeltState, DeliveryRequest, DispenserSlot, 
                                      Event, OrderStatus, TagRead)
 from rokey_p3_interfaces.srv import Dispense, Reset
 from rokey_p3_navigation.zones import is_zone_id
-from rokey_p3_orchestrator import order_pool, refill_planner, trip_fsm
+from rokey_p3_orchestrator import order_pool, refill_planner, trip_fsm, wait_report
 from rokey_p3_orchestrator.dispenser_inventory import load_inventory
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
 
@@ -209,6 +209,11 @@ class OrchestratorNode(Node):
 
         group = ReentrantCallbackGroup()
         namespace = f'/{self._robot_id}'
+        # 트립이 guard 로 멈춰 있을 때 5 s 마다 이유를 WARN 으로 남긴다(판정은 FSM 그대로, 로그만).
+        self._wait_report = wait_report.WaitReport()
+        self._wait_names = {trip_fsm.AT_HOME: f'{namespace}/arm/at_home',
+                            trip_fsm.BASE_STOPPED: f'{namespace}/base/stopped',
+                            trip_fsm.BELT: '/pharmacy/belt'}
         self._event_pub = self.create_publisher(Event, '/events', latched_qos(500))
         self._status_pub = self.create_publisher(OrderStatus, '/orders/status', latched_qos(50))
         self._dispenser_pub = self.create_publisher(
@@ -284,12 +289,23 @@ class OrchestratorNode(Node):
             now = self.get_clock().now().nanoseconds * 1e-9
             wall = time.monotonic()
             self._run(self._fsm.tick(now, wall))
+            self._report_wait(wall)
             if not self._fsm.resetting:
                 self._run(self._refill.tick(now, wall))       # 리셋 barrier 중에는 새 보충 goal 을 안 낸다
             elif self._fsm.barrier_failed:
                 self.get_logger().error(
                     '리셋 실패로 멈춰 있다. Deliver 를 거부한다. /orchestrator/reset 으로 다시 시작한다.',
                     throttle_duration_sec=10.0)
+
+    def _report_wait(self, wall):
+        """트립이 guard 로 멈춰 있으면 5 s 마다 WARN, 풀리면 INFO. 이벤트를 새로 내지 않는다."""
+        wait = self._fsm.wait_reason(self._wait_names)
+        for level, text in self._wait_report.update(wait, wall):
+            log = self.get_logger()
+            if level == wait_report.WARN:
+                log.warning(f'{self._fsm.request_id or "-"}: {text}')
+            else:
+                log.info(f'{self._fsm.request_id or "-"}: {text}')
 
     # Deliver 서버 ---------------------------------------------------------
 
