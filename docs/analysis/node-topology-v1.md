@@ -18,6 +18,21 @@
 
 Isaac 스테이지는 위 숫자 밖의 **별도 프로세스**다. 그 안에서 생성되는 ROS 노드 수는 이 저장소의 launch 항목만으로 확정할 수 없다. 프론트엔드 브라우저도 ROS 노드로 세지 않는다. `order_generator`는 합성 요청용이므로 웹에서 요청을 넣는 운영 구성에서 빼면 계획치가 1개 줄 수 있다. 따라서 **18은 현재 v1 목표 구성의 계산값이지 최종 상한이나 실측값이 아니다.**
 
+### AMR 2대와 M0609
+
+계약의 "2대째는 네임스페이스만 `amr_2`"는 **이름 규칙**이다([계약 1절](../architecture/delivery-contract-v1.md#1-노드와-배치)). 실행 노드 수가 그대로라는 뜻이 아니다. 현재 구현은 [orchestrator 한 노드에 `TripFsm` 하나](../../src/rokey_p3_orchestrator/rokey_p3_orchestrator/orchestrator_node.py), [arm](../../src/rokey_p3_manipulation/rokey_p3_manipulation/arm_node.py)·[pouch_detector](../../src/rokey_p3_perception/rokey_p3_perception/pouch_detector_node.py) 각각 `robot_id` 하나, [주행 launch](../../src/rokey_p3_navigation/launch/navigation.launch.py)도 `namespace` 하나를 받는다.
+
+| 역할 | AMR 2대가 되면 |
+| --- | --- |
+| 로봇별 주행·팔·카메라 인식 | 현재 구조에서는 AMR별 인스턴스가 필요하다. 주행 launch는 로봇당 3개 자체 노드와 Nav2 8개를 생성한다. arm·pouch_detector도 각각 로봇 하나를 대상으로 한다 |
+| 조제기·M0609 | 물리 설비는 각각 하나다. **AMR이 2대라는 이유로 `m0609_arm`을 추가하지 않는다.** 같은 조제기와 M0609에 대한 배출·보충 요청은 한 소유자가 조정해야 한다 |
+| Isaac 스테이지·run 기록·웹 | 프로세스·노드 공유는 가능하지만, 현재 코드의 2대 동시 처리와 로봇별 표시·기록 분리는 확인되지 않았다. 2대가 된다고 반드시 두 벌로 복제하는 대상은 아니다 |
+| orchestrator | 현재 단일 FSM·단일 `robot_id`·전역 `/deliver` 서버라 두 프로세스를 그대로 띄울 수 없다. [ADR 0001](../adr/0001-orchestrator-trip-fsm.md)의 확장안은 FSM 인스턴스 둘과 배차기 하나이며, 한 ROS 노드 안에 둘 수 있지만 아직 구현되지 않았다 |
+
+현재 주행 launch를 두 번째 AMR에 그대로 한 번 더 실행하면 로봇별 노드 13개(주행 11 + arm 1 + 인식 1)가 늘지만 `zones_tf`도 다시 떠 같은 정적 TF를 발행하고, 전역 이름 `base_driver`·`fleet`·`zones_tf`도 중복된다. 이는 유효한 2대 배포안이 아니다. `zones_tf`를 공유하고 나머지 주행/Nav2·arm·인식을 로봇별로 둔다는 **가정** 아래에는 핵심 18개에 약 12개가 더해져 **30개 안팎**이다. 맵·Nav2 구성, 배차기 구현, 화면 배치에 따라 달라지므로 2대의 최종 수는 아직 미결정이다. 로봇 모델 둘을 한 Isaac 프로세스에 넣을지는 별개이며, M0609 실물은 한 대다.
+
+두 AMR이 공유 조제기·벨트·M0609를 요청할 때는 재고·배출·보충·적재 구역의 소유권과 대기/취소 순서를 먼저 정해야 한다. 현재 orchestrator를 두 개 띄우면 `/deliver` 서버와 재고·epoch·리셋 소유권이 중복되므로 노드 수 계산 이전에 배차/공유 자원 계약이 필요하다.
+
 한 배송에 여러 노드가 참여하는 것은 의도된 흐름이다: 요청 클라이언트 → orchestrator(`Deliver` 서버) → fleet·arm·조제기 서버 → orchestrator 결과, 별도로 event_logger·화면이 이벤트를 소비한다. 충돌 여부는 참여 노드의 총수보다 명령·상태 신호의 소유권과 시간 경계에 달려 있다.
 
 ## 지금 확인된 위험과 빈틈
