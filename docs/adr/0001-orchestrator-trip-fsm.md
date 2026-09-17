@@ -54,6 +54,7 @@ FSM 은 ROS 를 import 하지 않는다.
 GitHub 미리보기는 5열 표를 세로로 접는다. 상태마다 제목과 `항목 | 값` 두 열만 둔다.
 
 2026-09-17 에 이 절을 `rokey_p3_orchestrator/trip_fsm.py` 와 `test/test_trip_fsm.py`(기준 커밋 `5995899`)에 맞춰 고쳤다. 기준은 코드다.
+같은 날 #56(배출 전 주문·벨트 막힘)과 #57(`pharmacy_only`), #58(보충 클라이언트)이 머지된 main `c4a9249` 로 다시 대조했다. `trip_fsm.py` 는 `7ac85b7` 과 같다.
 코드가 계약 v1 과 다른 곳은 표를 코드로 바꾸지 않고 해당 상태의 "코드 차이" 행과 [코드 대조](#코드-대조)에 남겼다.
 
 - 시한은 goal 을 보낸 시각부터 잰다. FSM 이 `tick` 에서 넘은 것을 보면 그 goal 의 결과를 outcome `timeout` 으로 처리한다.
@@ -75,17 +76,16 @@ GitHub 미리보기는 5열 표를 세로로 접는다. 상태마다 제목과 `
 | 들어갈 때 | guard `at_home` 확인 후 `GoToZone(load)`. 시한 120 s |
 | 나가는 조건 | `arrived` → `DOCKED_LOAD` |
 | 이벤트 | `AMR_DOCKED_LOAD`. `arrived` 결과를 받은 순간 |
-| 실패 | 거부 → 5 s 뒤 1회 다시 보낸다. 두 번째 거부, 타임아웃, `arrived=false` → 종료 안 된 주문 전부 `HOLD_RETURN`(reason `goto_rejected`, `goto_timeout`, `goto_not_arrived`), `RETURNING` |
-| 코드 차이 | 봉투를 배출하기 전인데 `HOLD_RETURN` 이다. [주문 상태](#주문-상태)의 정의와 다르다. [코드 대조](#코드-대조) 3 |
+| 실패 | 거부 → 5 s 뒤 1회 다시 보낸다. 두 번째 거부, 타임아웃, `arrived=false` → 종료 안 된 주문 전부 `ABORT`(reason `goto_rejected`, `goto_timeout`, `goto_not_arrived`), `RETURNING`. 아직 실은 주문이 없어서 `HOLD_RETURN` 이 아니다([주문 상태](#주문-상태)) |
 
 #### `DOCKED_LOAD`
 
 | 항목 | 값 |
 | --- | --- |
-| 들어갈 때 | 미배출 주문이 없으면 `LOAD_DONE` 을 내고 `DEPARTING`. 있으면 `belt` 가 신선하고 `occupied=false` 일 때 재고에서 한 개를 빼고(주문마다 한 번) `Dispense(order)`. 조건이 안 맞으면 기다린다. 이 상태 자체의 시한은 없고 트립 제한 시간만 적용된다 |
+| 들어갈 때 | 미배출 주문이 없으면 `LOAD_DONE` 을 내고 `DEPARTING`. 있으면 먼저 벨트 막힘을 본다: `belt.occupied` 이고 그 봉투(`belt.order_id`)가 이 트립에서 이미 종료된 주문이면 막힘이다(아래 실패). 막힘이 아니면 `belt` 가 신선하고 `occupied=false` 일 때 재고에서 한 개를 빼고(주문마다 한 번) `Dispense(order)`. 조건이 안 맞으면 기다린다. 이 상태 자체의 시한은 없고 트립 제한 시간만 적용된다(이 트립 밖 주문의 봉투가 벨트에 있을 때가 그렇다) |
 | 나가는 조건 | `Dispense` 수락 → 주문 `DISPENSED`, `WAIT_BELT`. 미배출 주문 없음 → `DEPARTING` |
-| 이벤트 | `LOAD_DONE`(`DEPARTING` 으로 나갈 때). 재고 모듈이 돌려준 `DISPENSER_PAUSED`, `REFILL_REQUESTED` 를 그대로 낸다 |
-| 실패 | 재고 없음 → `Dispense` 를 부르지 않고 그 주문 `ABORT`(reason `out_of_stock` 또는 `unknown_item`), 다음 주문. `Dispense` 거부 → 2 s 뒤 다시 부른다. 세 번째 거부 → 그 주문 `ABORT`(reason 은 응답 `message`, 비었으면 `dispense_failed`), 다음 주문 |
+| 이벤트 | `LOAD_DONE`(`DEPARTING` 으로 나갈 때). 재고 모듈이 돌려준 `DISPENSER_PAUSED`, `REFILL_REQUESTED` 를 `robot_id` `dispenser` 로 낸다 |
+| 실패 | 재고 없음 → `Dispense` 를 부르지 않고 그 주문 `ABORT`(reason `out_of_stock` 또는 `unknown_item`), 다음 주문. `Dispense` 거부 → 2 s 뒤 다시 부른다. 세 번째 거부 → 그 주문 `ABORT`(reason 은 응답 `message`, 비었으면 `dispense_failed`), 다음 주문. 벨트 막힘 → 남은 미배출 주문 전부 `ABORT`(reason `belt_blocked`), `LOAD_DONE`, `DEPARTING` |
 
 #### `WAIT_BELT`
 
@@ -103,16 +103,16 @@ GitHub 미리보기는 5열 표를 세로로 접는다. 상태마다 제목과 `
 | 들어갈 때 | guard `base_stopped` 와 벨트 끝 봉투가 그 주문인지(`belt.at_end`, `belt.order_id`) 확인 후 `PickPouch(BELT, order, slot k)`. k 는 이 트립에서 실은 순서(0부터). 시한 60 s |
 | 나가는 조건 | `ok` → 주문 `LOADED`, `DOCKED_LOAD` |
 | 이벤트 | 없음(`PICK_ATTEMPT`, `POUCH_PICKED`, `POUCH_LOADED` 는 arm 이 낸다) |
-| 실패 | 상판 칸이 안 남음 → goal 없이 그 주문 `ABORT`(reason `deck_full`). `dropped` → 재시도 없이 `ABORT`. 그 밖의 실패(거부, 타임아웃, `rejected_interlock` 포함) → 같은 goal 1회 다시, 두 번째 실패 → `ABORT`(reason 은 outcome). 어느 경우든 `DOCKED_LOAD` 로 돌아간다. 봉투가 벨트에 남아 있으면 `DOCKED_LOAD` 가 `occupied=false` 를 기다린다([코드 대조](#코드-대조) 4) |
+| 실패 | 상판 칸이 안 남음 → goal 없이 그 주문 `ABORT`(reason `deck_full`). `dropped` → 재시도 없이 `ABORT`. 그 밖의 실패(거부, 타임아웃, `rejected_interlock` 포함) → 같은 goal 1회 다시, 두 번째 실패 → `ABORT`(reason 은 outcome). 어느 경우든 `DOCKED_LOAD` 로 돌아간다. 닫힌 주문의 봉투가 벨트에 남고 미배출 주문이 있으면 `DOCKED_LOAD` 가 곧바로 벨트 막힘으로 처리한다 |
 
 #### `DEPARTING`
 
 | 항목 | 값 |
 | --- | --- |
-| 들어갈 때 | 실은 주문이 있는 남은 정거장이 없으면 `RETURNING`. 있으면 guard `at_home` 확인 후 `GoToZone(그 정거장)`. 시한 180 s, `TRANSIT` 까지 이어진다 |
-| 나가는 조건 | goal 수락 → `TRANSIT` |
-| 이벤트 | `DEPARTED`. `GoToZone` goal 이 수락된 순간(주행 시작) |
-| 실패 | 거부 → 5 s 뒤 1회 다시 보낸다. 두 번째 거부 → 종료 안 된 주문 전부 `HOLD_RETURN`(reason `goto_rejected`), `RETURNING` |
+| 들어갈 때 | `pharmacy_only` 면 정거장으로 가지 않는다. 실은 주문을 전부 `HOLD_RETURN`(reason `pharmacy_only`)으로 닫고 `RETURNING`. 아니면: 실은 주문이 있는 남은 정거장이 없으면 `RETURNING`, 있으면 guard `at_home` 확인 후 `GoToZone(그 정거장)`. 시한 180 s, `TRANSIT` 까지 이어진다 |
+| 나가는 조건 | goal 수락 → `TRANSIT`. `pharmacy_only` 이거나 갈 정거장이 없으면 → `RETURNING` |
+| 이벤트 | `DEPARTED`. `GoToZone` goal 이 수락된 순간(주행 시작). `pharmacy_only` 에서는 내지 않는다 |
+| 실패 | 거부 → 5 s 뒤 1회 다시 보낸다. 두 번째 거부 → 실은 주문 전부 `HOLD_RETURN`(reason `goto_rejected`), `RETURNING` |
 
 #### `TRANSIT`
 
@@ -164,7 +164,7 @@ GitHub 미리보기는 5열 표를 세로로 접는다. 상태마다 제목과 `
 
 | 항목 | 값 |
 | --- | --- |
-| 들어갈 때 | 어느 상태에서든 `reset(epoch)`. 활성 goal `Cancel`, 트립 중이면 `Deliver` goal abort, `Reset(epoch)` 호출을 한 명령 목록으로 낸다. 진행 중 주문은 종료 상태를 내지 않고 지운다 |
+| 들어갈 때 | 어느 상태에서든 `reset(epoch)`. 활성 goal `Cancel`, 트립 중이면 `Deliver` goal abort, `Reset(epoch)` 호출을 한 명령 목록으로 낸다. 진행 중 주문은 종료 상태를 내지 않고 지운다. 활성 `Refill` 의 `Cancel` 은 FSM 이 아니라 [보충 planner](#보충은-fsm-밖이다) 가 같은 리셋에서 이 목록보다 먼저 낸다 |
 | 나가는 조건 | `Reset` 응답 `ok` → `IDLE`. 새 요청은 노드가 `RESET_DONE` 뒤 3 s wall 이 지나야 받는다 |
 | 이벤트 | `RESET_DONE`. `ok` 응답을 받은 순간. 이 상태에서 받은 다른 결과는 버린다 |
 | 실패 | 10 s 안에 cancel 이 안 끝나도 진행, run 기록에 남긴다 |
@@ -172,6 +172,10 @@ GitHub 미리보기는 5열 표를 세로로 접는다. 상태마다 제목과 `
 
 트립 제한 시간(protocol)이 `IDLE`·`RESETTING` 이 아닌 어느 상태에서든 넘으면 종료 안 된 주문을 `TIMEOUT`(reason `trip_limit`)으로 닫고 `RETURNING` 으로 간다. `RETURNING` 중이면 그대로 둔다.
 이때 진행 중인 goal 을 취소하는 명령은 내지 않는다([코드 대조](#코드-대조) 6).
+
+`pharmacy_only`(조제실 구간만, #57) 한 바퀴의 이벤트는 `REQUEST_ACCEPTED → AMR_DOCKED_LOAD → DISPENSED → POUCH_AT_END → PICK_ATTEMPT → POUCH_PICKED
+→ POUCH_LOADED → LOAD_DONE → ORDER_DONE → ARM_HOME → RETURNED → DOCKED` 다. 주문은 `HOLD_RETURN`(reason `pharmacy_only`), `Deliver` 결과는 `success=false` 다.
+노드 파라미터 `pharmacy_only`(기본 `false`)로 켜고, 기동할 때 한 번 읽는다.
 
 정상 경로와 리셋:
 
@@ -185,6 +189,7 @@ stateDiagram-v2
     PICKING_BELT --> DOCKED_LOAD: PickPouch ok
     DOCKED_LOAD --> DEPARTING: 미배출 주문 없음 / LOAD_DONE
     DEPARTING --> TRANSIT: GoToZone(정거장) 수락 / DEPARTED
+    DEPARTING --> RETURNING: pharmacy_only / 실은 주문 HOLD_RETURN(pharmacy_only)
     TRANSIT --> AUTHENTICATING: arrived / ARRIVED
     AUTHENTICATING --> DELIVERING: 태그 일치 / AUTH_OK
     AUTHENTICATING --> NEXT_STOP: 불일치, 또는 두 번 못 읽음 / AUTH_FAIL
@@ -205,14 +210,15 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    DISPATCHING --> RETURNING: 두 번째 거부, 타임아웃, arrived=false / 주문 HOLD_RETURN
+    DISPATCHING --> RETURNING: 두 번째 거부, 타임아웃, arrived=false / 주문 ABORT
     DOCKED_LOAD --> DOCKED_LOAD: 재고 없음, Dispense 세 번째 거부 / 그 주문 ABORT
+    DOCKED_LOAD --> DEPARTING: 벨트 막힘 / 미배출 ABORT, LOAD_DONE
     WAIT_BELT --> DOCKED_LOAD: 20 s 초과, 막힘 아님 / 그 주문 ABORT
-    WAIT_BELT --> DEPARTING: 20 s 초과, 벨트 막힘 / 미배출 주문 ABORT, LOAD_DONE
+    WAIT_BELT --> DEPARTING: 20 s 초과, 막힘 / 미배출 ABORT, LOAD_DONE
     PICKING_BELT --> DOCKED_LOAD: 두 번째 실패, dropped, deck_full / 그 주문 ABORT
     DEPARTING --> RETURNING: 실은 주문 없음
-    DEPARTING --> RETURNING: 두 번째 거부 / 주문 HOLD_RETURN
-    TRANSIT --> RETURNING: 타임아웃, arrived=false / 주문 HOLD_RETURN
+    DEPARTING --> RETURNING: 두 번째 거부 / 실은 주문 HOLD_RETURN
+    TRANSIT --> RETURNING: 타임아웃, arrived=false / 실은 주문 HOLD_RETURN
     DELIVERING --> DELIVERING: 두 번째 실패 또는 dropped / 그 주문 HOLD_RETURN 또는 ABORT
     RETURNING --> IDLE: 타임아웃, arrived=false / DOCKED 없음
     state "IDLE, RESETTING 밖의 어느 상태든" as LIMIT
@@ -225,7 +231,7 @@ stateDiagram-v2
 
 ```text
 ACCEPTED → DISPENSED → LOADED → DELIVERED        (오케스트레이터의 주장)
-   ↘ ABORT / HOLD_RETURN / TIMEOUT
+   ↘ ABORT / TIMEOUT
                ↘ ABORT / TIMEOUT
                            ↘ HOLD_RETURN / ABORT / TIMEOUT
 ```
@@ -237,17 +243,16 @@ ACCEPTED → DISPENSED → LOADED → DELIVERED        (오케스트레이터의
 | `ACCEPTED` → `DISPENSED` | `DOCKED_LOAD` 에서 `Dispense` 수락 |
 | `DISPENSED` → `LOADED` | `PICKING_BELT` 에서 `ok` |
 | `LOADED` → `DELIVERED` | `DELIVERING` 에서 `ok` |
-| `ACCEPTED` → `ABORT` | 재고 없음, `Dispense` 세 번째 거부, 벨트 막힘 |
-| `ACCEPTED` → `HOLD_RETURN` | `DISPATCHING` 실패([코드 대조](#코드-대조) 3) |
+| `ACCEPTED` → `ABORT` | 재고 없음, `Dispense` 세 번째 거부, 벨트 막힘, `DISPATCHING` 실패 |
 | `DISPENSED` → `ABORT` | 벨트 시한 초과, 벨트 픽 실패, `deck_full` |
-| `LOADED` → `HOLD_RETURN` | 주행 실패, 인증 실패, 놓기 실패(`dropped` 제외) |
+| `LOADED` → `HOLD_RETURN` | 주행 실패, 인증 실패, 놓기 실패(`dropped` 제외), `pharmacy_only` 의 적재 끝(reason `pharmacy_only`) |
 | `LOADED` → `ABORT` | 놓기 중 `dropped` |
 | 어느 비종료 상태든 → `TIMEOUT` | 트립 제한 시간 |
 
 - `/orders/status` 의 `state` 는 `OrderStatus.msg` 상수다. `DISPENSED` 와 `LOADED` 는 둘 다 `STATE_IN_PROGRESS` 로 나간다(`orchestrator_node.py` 의 `ORDER_STATE_VALUES`).
 - `DELIVERED` 는 "놓고 잠금 이벤트를 냈다"는 주장이다. `SUCCESS` 는 `event_logger` 가 `/evaluator/cabinet` 에서 그 봉투를 그 보관함에서 본 경우에만 run 기록에 쓴다.
   주장은 `DELIVERED` 인데 관측이 없으면 run 기록은 `ABORT`(reason `eval_not_observed`)다. 오케스트레이터는 평가 토픽을 구독하지 않는다.
-- `HOLD_RETURN` 은 봉투가 상판 칸에 남아 있는 경우만이다. 봉투가 손을 떠났으면(`dropped`) `ABORT` 다. 코드는 배출 전 주문에도 `HOLD_RETURN` 을 쓴다([코드 대조](#코드-대조) 3).
+- `HOLD_RETURN` 은 봉투가 상판 칸에 남아 있는 경우만이다. 봉투가 손을 떠났으면(`dropped`) `ABORT` 다. 여러 주문을 한꺼번에 `HOLD_RETURN` 으로 닫을 때 아직 `LOADED` 가 아닌 주문은 같은 reason 의 `ABORT` 로 닫는다(#56).
 - `Deliver` 결과의 `success` = 모든 주문이 `DELIVERED`. 이것도 주장이다.
 - 인터페이스 v1.1 에 `OrderStatus.STATE_DELIVERED=2` 를 추가한다([계약 10절](../architecture/delivery-contract-v1.md#10-인터페이스-v11-변경-목록)).
 
@@ -280,37 +285,44 @@ FSM 은 아래 입력만 받고 아래 명령만 낸다. 노드는 이 둘을 RO
 | --- | --- |
 | `SendGoal(action, goal)` / `Cancel(action)` | 액션 |
 | `Call(service, request)` | `Dispense`, `Reset` |
-| `Emit(event, request_id, order_id)` | `Event` 발행. `epoch` 은 노드가 붙인다 |
+| `Emit(event, request_id, order_id, robot_id)` | `Event` 발행. `epoch` 은 노드가 붙인다. `robot_id` 가 비면 노드의 `robot_id`, 조제기 이벤트는 `dispenser` |
 | `OrderState(order_id, state, reason)` | `OrderStatus` 발행 |
 | `Finish(success, aborted)` | `Deliver` 결과. `aborted` 는 리셋으로 끊긴 경우 |
 
 L1 테스트는 "입력 순서 → 명령 순서"를 표로 검사한다. 1인 배송 정상 한 바퀴, guard 미충족 시 무전이, 각 실패 → 종료 상태, 리셋 중간 진입, 리셋 중에 들어온 결과 무시. epoch 비교는 노드가 하므로 L1 대상이 아니다.
+
+### 보충은 FSM 밖이다
+
+보충(`/m0609/refill`)은 트립 FSM 의 상태가 아니다(#58). orchestrator 노드 안의 `refill_planner.py`(ROS 를 import 하지 않는 모듈)가 재고의 보충 요청을 보고 goal 을 보낸다.
+성공하면 재고에 반영하고, 멈춰 있던 약품이면 `DISPENSER_RESUMED` 를 낸다. 노드는 `Refill` 결과를 FSM 이 아니라 planner 에 넣는다.
+planner 는 트립과 병렬로 돌고 goal 은 한 번에 하나다. 명령은 FSM 과 같은 `SendGoal`·`Cancel`·`Emit` 을 쓰므로 FSM 의 상태·전이·명령 집합은 바뀌지 않았다.
+이 병렬은 FSM 안의 분기가 아니어서 [결과](#결과) 절의 재검토 조건(적재와 보충을 FSM 안에서 동시에)에 해당하지 않는다고 작전 세션이 정했다(#58).
 
 ### 코드 대조
 
 2026-09-17 에 위 표를 `trip_fsm.py`(기준 커밋 `5995899`)와 대조했다. 방법은 두 가지다. 코드와 `test_trip_fsm.py` 를 읽었고,
 저장소 밖 스크립트로 순수 FSM 에 입력을 넣어 명령 목록을 봤다(L1 수준). ROS 노드·스텁·Isaac 은 이 대조에서 실행하지 않았다.
 
-아래는 코드가 계약 v1 또는 이 ADR 의 정의와 다른 곳이다. 1, 2, 5 는 계약과 다르므로 표를 코드로 바꾸지 않았다.
-3, 4 는 계약 위반이 아니어서 표를 코드에 맞추고 원래 의도와의 차이를 남겼다. 6 은 확인하지 못한 위험이다.
-코드를 고칠지 문서를 고칠지는 orchestration 담당이 정한다.
+아래는 코드가 계약 v1 또는 이 ADR 의 정의와 달랐던 곳이다. 1, 2, 5 는 계약과 다르므로 표를 코드로 바꾸지 않았다. 6 은 확인하지 못한 위험이다.
+3, 4 는 #56 으로 코드가 고쳐져 해소됐고, 위 표는 고친 코드를 따른다. 같은 날 main `c4a9249` 에서 1, 2, 3, 4 를 같은 방법으로 다시 관측했다.
+1, 2, 5, 6 은 **미해결**이다. 코드를 고칠지 문서를 고칠지는 orchestration 담당이 정한다.
 
-1. **묶음(병실)에서 다음 침상으로 안 간다.** 계약 2.6 은 "`ARRIVED` 부터 `ORDER_DONE` 까지를 침상마다 반복"이다.
+1. **미해결. 묶음(병실)에서 다음 침상으로 안 간다.** 계약 2.6 은 "`ARRIVED` 부터 `ORDER_DONE` 까지를 침상마다 반복"이다.
    관측: 침상 둘(`bed_a1`, `bed_a2`) 요청에서 `bed_a1` 주문이 `DELIVERED` 된 직후, 코드는 `DEPARTED`·`ARRIVED`·`AUTH_OK` 없이
    `bed_a2` 주문의 `PickPouch(DECK)` 를 보낸다. 그 주문도 `ok` 면 `DELIVERED` 로 닫고 `RETURNING` 으로 간다.
    가설: `_orders_at_stop` 이 부르는 `_current_stop` 이 실은 주문이 있는 다음 정거장으로 `stop_index` 를 옮긴다. 기존 L1·L2 는 1인 배송만 돈다.
-2. **`RETURNING` 에서 거부를 재시도하지 않는다.** 계약 5절은 `GoToZone` 이 거부되면 5 s 뒤 1회 재시도다.
+2. **미해결. `RETURNING` 에서 거부를 재시도하지 않는다.** 계약 5절은 `GoToZone` 이 거부되면 5 s 뒤 1회 재시도다.
    관측: 복귀 goal 거부를 받으면 `DOCKED` 없이 바로 `Finish` 하고 `IDLE` 이다. 모든 주문이 `DELIVERED` 였으면 `success=true` 다.
-3. **배출 전 주문이 `HOLD_RETURN` 이다.** `DISPATCHING` 실패는 봉투를 배출하기 전인데 주문을 `HOLD_RETURN` 으로 닫는다.
-   이 ADR 의 주문 상태 절, 시나리오 5절, `OrderStatus.msg` 주석은 `HOLD_RETURN` 을 "봉투가 상판 칸에 남은 경우"로 정의한다.
-   원래 표도 "전 주문 `HOLD_RETURN`" 이었으므로 코드는 표를 따랐다. 표와 정의 중 어느 쪽을 고칠지 미정.
-4. **픽 실패 뒤 벨트에 봉투가 남으면 트립 제한 시간까지 기다린다.** 원래 표는 "벨트에 봉투가 남으면 `WAIT_BELT` 의 막힘 규칙" 이었다.
-   관측: 벨트 픽이 두 번 실패하고 `belt.occupied=true` 가 계속되면 `DOCKED_LOAD` 에 머물고, 600 s 에 남은 주문이 `TIMEOUT`(reason `trip_limit`)이다.
-   `deck_full` 로 닫힌 주문도 봉투는 이미 벨트에 있다. 계약 7절의 벨트 규칙은 `Dispense` 뒤 `at_end` 만 말하므로 표를 코드에 맞췄다.
-5. **리셋.** 계약 6절 1 은 cancel 완료를 최대 10 s 기다린다. 2.1절 `/sim/reset` 은 실패하면 run 무효, 재시작 래퍼로 넘긴다.
-   관측: FSM 은 `Cancel` 과 `Reset` 호출을 한 명령 목록으로 낸다. `orchestrator_node.py` 도 그대로 실행한다(기다림 없음, 코드 읽기로 확인).
-   `Reset` 응답이 `ok` 가 아니면 `RESETTING` 에 머문다. 진행 중 주문은 종료 상태 없이 지워진다. 지표 분모에 걸리므로 protocol 에서 정해야 한다.
-6. **같은 액션의 이전 goal 결과를 구분하지 않는다.** 입력에 goal ID 가 없고 노드는 epoch 만 비교한다.
+3. **해소(#56). 배출 전 주문이 `HOLD_RETURN` 이었다.** `DISPATCHING` 실패는 봉투를 배출하기 전인데 주문을 `HOLD_RETURN` 으로 닫았다.
+   `HOLD_RETURN` 의 정의("봉투가 상판 칸에 남은 경우")를 두고 코드를 고쳤다. 이제 `LOADED` 가 아닌 주문은 같은 reason 의 `ABORT` 다.
+   재관측: `DISPATCHING` 에서 `arrived=false` → `ABORT`(reason `goto_not_arrived`). 실은 주문이 있는 `DEPARTING` 두 번째 거부는 `HOLD_RETURN`(reason `goto_rejected`).
+4. **해소(#56). 픽 실패 뒤 벨트에 봉투가 남으면 트립 제한 시간까지 기다렸다.** 원래 표의 의도는 "벨트에 봉투가 남으면 막힘 규칙" 이었다.
+   이제 `DOCKED_LOAD` 가 이 트립에서 이미 닫힌 주문의 봉투를 벨트에서 보면 막힘으로 처리한다.
+   재관측: 벨트 픽 두 번 실패, 봉투가 벨트에 남고 미배출 1건 → 그 주문 `ABORT`(`grasp_failed`), 미배출 주문 `ABORT`(`belt_blocked`), `LOAD_DONE`, 실은 주문이 없어 `RETURNING`.
+5. **미해결. 리셋.** 계약 6절 1 은 cancel 완료를 최대 10 s 기다린다. 2.1절 `/sim/reset` 은 실패하면 run 무효, 재시작 래퍼로 넘긴다.
+   관측: FSM 은 `Cancel` 과 `Reset` 호출을 한 명령 목록으로 낸다. `orchestrator_node.py` 도 그대로 실행한다(기다림 없음, 코드 읽기로 확인). `c4a9249` 에서도 같다. #58 이 보충 `Cancel` 을 앞에 붙였을 뿐 기다리지는 않는다.
+   `Reset` 응답이 `ok` 가 아니면 `RESETTING` 에 머문다. 진행 중 주문은 종료 상태 없이 지워진다. 지표에서는 [pharmacy-lap-pilot-v1](../../experiments/protocols/pharmacy-lap-pilot-v1.json) 이 이 트립을 outcome `aborted` 로 분모에 넣기로 했다(proposed).
+6. **미해결. 같은 액션의 이전 goal 결과를 구분하지 않는다.** 입력에 goal ID 가 없고 노드는 epoch 만 비교한다.
    `TRANSIT` 타임아웃이나 트립 제한 시간으로 `RETURNING` 에 들어갈 때 진행 중 `GoToZone` 을 취소하지 않고 복귀 goal 을 보낸다.
    앞 goal 의 늦은 결과가 복귀 goal 의 결과로 읽힐 수 있는지는 fleet 서버의 선점 동작에 달렸다. 확인하지 않았다.
 

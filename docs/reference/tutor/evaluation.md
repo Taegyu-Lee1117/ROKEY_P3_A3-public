@@ -85,19 +85,21 @@ PPT 및 발표가 제시한 문서 구성과 시간을 준수하였는가.
 
 각 평가 항목을 저장소 어디로 받을 것인지. **이 절은 우리 판단이며 강사 배포 자료가 아니다.**
 
+2026-09-17 main `c4a9249` 기준. "현재" 칸은 있는 것, proposed 인 것, 없는 것만 적는다.
+
 | 평가 항목 | 받는 곳 | 현재 |
 | --- | --- | --- |
-| 시스템 통합 — 다중 PC ROS2 통신 | [네트워크 문서](../../setup/ros2-wired-network.md) | 작성됨 |
-| 제어 구조 설계 — 다이어그램 문서화 | `docs/architecture/` | 없음 |
-| 제어 방식 선택 근거 (FSM/BT 등) | [ADR](../../adr/README.md) | 템플릿만 |
-| 검증 및 분석 — 정량 지표 | `docs/policy/metrics.md` (신설 예정) | **없음 — 사전 정의가 조건** |
+| 시스템 통합 — 다중 PC ROS2 통신 | [네트워크 문서](../../setup/ros2-wired-network.md) | 통신 준비 문서는 있다. 여러 PC 에 노드를 나눠 띄우는 절차와 그 실행 기록은 없다 |
+| 제어 구조 설계 — 다이어그램 문서화 | [ADR 0001 FSM 명세](../../adr/0001-orchestrator-trip-fsm.md#fsm-명세-v1)의 mermaid 상태도 둘(정상·실패 경로), [계약 v1 0절](../../architecture/delivery-contract-v1.md#0-한눈에)의 노드 배치도 | 있다. 둘 다 proposed. ADR 상태도는 2026-09-17 코드와 대조했고 미해결 코드 차이 4건을 표시했다 |
+| 제어 방식 선택 근거 (FSM/BT 등) | [ADR 0001](../../adr/0001-orchestrator-trip-fsm.md) | 있다. 행동 트리·SMACH·순차 스크립트·명시적 FSM 을 비교해 FSM 을 골랐다. 상태는 proposed(accepted 아님) |
+| 검증 및 분석 — 정량 지표 | [지표 정책](../../policy/metrics.md), [조제실 구간 pilot protocol](../../../experiments/protocols/pharmacy-lap-pilot-v1.json), 집계기 [`tools/aggregate_runs.py`](../../../tools/aggregate_runs.py) | 조제실 구간 지표 7개의 정의·분모가 proposed protocol 에 있다(freeze 전). 집계기는 있고 합성 fixture 로만 테스트했다. **실측 run 0.** 병동 구간 지표와 acceptance protocol 은 없다 |
 | 챌린지 — 기술 리포트 | [RFC](../../rfc/README.md) 또는 `docs/report/` | 없음 |
-| 저장소 완결성·실행 재현성 | [루트 README](../../../README.md) | **팀·문서 색인만. 실행 절차 없음** |
+| 저장소 완결성·실행 재현성 | [루트 README 실행 절차](../../../README.md#실행-절차--isaac-없이-스텁-한-바퀴) | Isaac 없이 스텁 한 바퀴까지 있다. 빌드·테스트·한 바퀴를 docker `ros:jazzy-ros-base-noble` 에서 확인했다. Isaac Sim 실행 절차와 여러 PC 절차는 없다 |
 
-두 칸이 지금 비어 있고 둘 다 나중에 메우기 어렵다.
+아직 끝나지 않은 두 칸은 나중에 메우기 어렵다.
 
-- **정량 지표**는 기준 자체가 "**사전** 정의한" 이다. 결과를 보고 지표를 정하면 그 조건을 못 맞춘다. 시나리오가 정해지는 시점에 성공률·소요 시간의 정의와 측정 방법을 먼저 적어야 한다.
-- **실행 재현성**은 "제3자의 환경에서 README 순서만 따라 하면" 이 조건이다. 마지막 주에 몰아서 쓰면 우리 PC에만 있는 전제가 빠진다. 노드가 하나 늘 때마다 README 를 같이 고치는 편이 싸다.
+- **정량 지표**는 기준 자체가 "**사전** 정의한" 이다. 결과를 보고 지표를 정하면 그 조건을 못 맞춘다. 지금 protocol 은 proposed 라서, freeze 한 뒤에 모은 run 만 이 조건을 맞춘다.
+- **실행 재현성**은 "제3자의 환경에서 README 순서만 따라 하면" 이 조건이다. 마지막 주에 몰아서 쓰면 우리 PC에만 있는 전제가 빠진다. 노드·인자가 늘 때마다 README 를 같이 고친다. Isaac 과 여러 PC 절차가 남았다.
 
 ## 미확인 항목
 
