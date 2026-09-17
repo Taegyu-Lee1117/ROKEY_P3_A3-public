@@ -15,6 +15,11 @@ M0609 캐니스터 보충, UR5 의 벨트 끝 픽과 침상·스테이션 플레
     - `pick_timeout_s`(`60.0`, 계약 7절), `detection_timeout_s`(`5.0`), `detection_max_age_s`(`1.0`, 계약 2.4절), `approach_height_m`(`0.10`)
     - `grasp_z_offset_m`·`place_z_offset_m`(`0.0`), `grasp_settle_s`(`0.5`), `release_settle_s`(`0.3`)
     - `scan_timeout_s`(`30.0`, 계약 7절), `tag_standoff_m`(`0.0`. 0 이면 `ScanTag` 를 시도하지 않고 `UNREADABLE`)
+- **종료(`destroy_node`·SIGINT)는 리셋이 아니다**(orchestrator #111 과 같은 규칙). `arm`·`m0609_arm` 둘 다 `destroy_node` 가 먼저 `close()` 를 부른다.
+  실행 중 `PickPouch`·`ScanTag`·`Refill` 은 대기·이동이 곧바로 끝나 abort 로 닫고(PickPouch outcome 은 `timeout`), 홈 복귀도 멈춘다.
+  그 뒤로는 관절·그리퍼 명령과 이벤트를 내지 않는다. **그리퍼는 그대로 둔다** — M0609 는 캐니스터를 쥔 채 멈출 수 있고 로그 한 줄에 남긴다.
+  재기동 때도 자동으로 열지 않는다(쥔 물체를 떨어뜨린다). 첫 `gripper/holding` 이 true 면 경고 한 줄을 남기고, 다음 보충이 시작에 그리퍼를 연다.
+  전에는 `destroy_node` 만으로는 안 풀려 rclpy 종료·취소·sim 시한(60·90 s)·`/clock` 정지를 기다렸다.
 - 순수 로직: `pick_permission.py` — 벨트 정지, 봉투 정지, AMR 도킹 완료 셋이 모두 참일 때만 픽.
 - 순수 로직: `reset_fence.py` — 리셋 barrier 울타리(`ResetFence`)와 sim 정지 감시(`ClockWatch`). 두 팔 노드가 같이 쓴다.
 - **리셋 barrier 울타리(계약 6절 0):** `RESET_BEGIN`(새 epoch)부터 같은 epoch 의 `RESET_DONE` 까지 관절·그리퍼 명령을 내지 않는다.
@@ -80,6 +85,7 @@ M0609 보충 팔. `ros2 run rokey_p3_manipulation m0609_arm`. 계약 2.1절 M060
 
 | 순서 | feedback `phase` | 관절 목표(파라미터) | 그리퍼 | 실패 조건 |
 | --- | --- | --- | --- | --- |
+| 0 | (feedback 없음) | - | **열기 명령 1회**(쥔 채 재기동 대비, 이미 열려 있으면 무해) | 관절 한계 검사가 먼저다. 밖이면 이것도 안 낸다 |
 | 1 | `to_shelf` | `shelf_approach_joints` | - | `waypoint_timeout_s` 안에 못 감 |
 | 2 | `grasp` | `shelf_grasp_joints` | 닫기 → `grasp_settle_s` → `holding` true 대기 | `hold_timeout_s` 안에 `holding` 이 안 옴 |
 | 3 | `lift` | `shelf_approach_joints` | 쥔 채 | 이동 중 `holding` false(낙하) |

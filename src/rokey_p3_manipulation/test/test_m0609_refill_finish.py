@@ -201,3 +201,47 @@ def test_homing_to_a_home_outside_the_limits_sends_nothing(nodes, monkeypatch):
     finally:
         node.stop_threads()
 
+
+# 쥔 채 시작 ---------------------------------------------------------------------
+
+def test_refill_opens_the_gripper_once_before_moving(nodes, monkeypatch):
+    """쥔 채 종료(#113) 뒤 재기동이어도 보충은 그리퍼를 열고 시작한다. 이미 열려 있으면 무해하다."""
+    node, _ = refill_node(nodes, monkeypatch)
+    try:
+        order = []
+        node.gripper = rf._Pub(lambda msg: (order.append(('gripper', bool(msg.data))),
+                                            node.grip.update(closed=bool(msg.data))))
+        node._gripper_pub = node.gripper
+        node.joints._on_publish = (lambda plant_command: (lambda msg: (order.append(('joint', None)),
+                                                                     plant_command(msg))))(node.joints._on_publish)
+        node.grip['closed'] = True                                         # 쥔 채 시작
+        node._gripper_closed = True
+        result = node._execute_refill(handle_for(node))
+        assert result.success
+        assert order[0] == ('gripper', False)                              # 첫 명령이 열기다(관절보다 먼저)
+        assert [value for kind, value in order if kind == 'gripper'] == [False, True, False]
+    finally:
+        node.stop_threads()
+
+
+def test_starting_with_holding_true_warns_once_and_does_not_open(nodes, monkeypatch):
+    node, _ = refill_node(nodes, monkeypatch)
+    try:
+        log = _Recorder()
+        node.get_logger = lambda: log
+        node._on_holding(types.SimpleNamespace(data=True))
+        node._on_holding(types.SimpleNamespace(data=True))
+        warnings = [text for level, text in log.lines if level == 'warn']
+        assert warnings == ['쥔 채 시작했다(gripper/holding=true). 다음 보충은 그리퍼를 열고 시작한다.']
+        assert node.gripper.sent == []                                    # 기동 때 스스로 열지 않는다
+        node.stop_threads()
+
+        node, _ = refill_node(nodes, monkeypatch)
+        log = _Recorder()
+        node.get_logger = lambda: log
+        node._on_holding(types.SimpleNamespace(data=False))
+        node._on_holding(types.SimpleNamespace(data=True))                 # 첫 값이 false 면 경고 없음
+        assert [text for level, text in log.lines if level == 'warn'] == []
+    finally:
+        node.stop_threads()
+
