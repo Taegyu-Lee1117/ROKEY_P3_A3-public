@@ -20,19 +20,33 @@ def test_skeleton_launch_lists_four_nodes():
     assert len(nodes) == 4
 
 
-def test_stub_loop_launch_has_the_four_contract_arguments():
+# stub_loop.launch.py 의 인자 전부와 기본값. 인자를 더하거나 기본값을 바꾸면 여기와 README 인자 표를 같이 고친다.
+STUB_LOOP_ARGUMENTS = {
+    'use_stub_arm': 'true',
+    'use_stub_fleet': 'true',
+    'use_stub_sim': 'true',
+    'use_stub_detector': 'true',
+    'use_stub_m0609': 'true',
+    'max_requests': '1',
+    'log_dir': '',
+    'publish_clock': 'true',
+    'run_host': '',
+    'emulate_m0609': 'true',
+    'pharmacy_only': 'false',
+    'dispenser_file': '',
+    'order_pool_file': '',
+}
+
+
+def test_stub_loop_launch_declares_every_argument_with_its_default():
     pytest.importorskip('launch_ros')
     launch = pytest.importorskip('launch')
     description = load('stub_loop.launch.py')
-    declared = [e.name for e in description.entities
-                if isinstance(e, launch.actions.DeclareLaunchArgument)]
-    for name in ('use_stub_arm', 'use_stub_fleet', 'use_stub_sim', 'use_stub_detector'):
-        assert name in declared
-    assert 'publish_clock' in declared
-    assert 'run_host' in declared
-    assert 'emulate_m0609' in declared
-    for name in ('pharmacy_only', 'dispenser_file', 'order_pool_file'):
-        assert name in declared
+    context = launch.LaunchContext()
+    declared = {e.name: launch.utilities.perform_substitutions(context, e.default_value)
+                for e in description.entities
+                if isinstance(e, launch.actions.DeclareLaunchArgument)}
+    assert declared == STUB_LOOP_ARGUMENTS
 
 
 def test_stub_loop_launch_runs_the_three_orchestration_nodes_and_four_stubs():

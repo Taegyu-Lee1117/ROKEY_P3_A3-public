@@ -131,9 +131,8 @@ colcon test --packages-select rokey_p3_bringup
 `launch_ros` 가 없으면 건너뛴다(`importorskip`). 노드를 띄우지 않는다.
 
 - `test_skeleton_launch_lists_four_nodes` — `skeleton.launch.py` 가 노드 4개를 나열한다.
-- `test_stub_loop_launch_has_the_four_contract_arguments` — 이름과 달리 지금은 인자 10개를 본다.
-  `use_stub_arm`·`use_stub_fleet`·`use_stub_sim`·`use_stub_detector`·`publish_clock`·`run_host`·`emulate_m0609`·`pharmacy_only`·`dispenser_file`·`order_pool_file`.
-  `use_stub_m0609`·`max_requests`·`log_dir` 는 확인하지 않는다.
+- `test_stub_loop_launch_declares_every_argument_with_its_default` — `stub_loop.launch.py` 의 `DeclareLaunchArgument` 13개의 이름과 기본값이 위 인자 표와 같다.
+  이름·기본값이 하나라도 더해지거나 빠지거나 바뀌면 실패한다. 인자를 고칠 때는 테스트의 `STUB_LOOP_ARGUMENTS` 와 인자 표를 같이 고친다.
 - `test_stub_loop_launch_runs_the_three_orchestration_nodes_and_four_stubs` — `stub_loop.launch.py` 의 Node 가 7개다.
 
 ### `test_stub_loop.py` — L2, 스텁 한 바퀴
