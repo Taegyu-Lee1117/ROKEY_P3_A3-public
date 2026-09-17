@@ -30,6 +30,11 @@ Isaac 과 주고받는 것: /isaac/pharmacy/dispense_request·dispense_response,
   /events 의 POUCH_PICKED 중 robot_id 가 amr_* 이고, epoch 가 현재 epoch 이고, 마지막으로 옮긴 belt 가 at_end 이며 그
   order_id 가 같을 때만(적재 픽. 병동 픽은 아니다) 그 stamp·epoch·order_id 로 /isaac/pharmacy/pick_notice 를 낸다.
   같은 (epoch, order_id) 로는 한 번만 낸다. 진짜 UR5 가 Isaac 에서 봉투를 집는 구성에서는 false.
+- Isaac 이 안 보이면 알린다. /isaac/pharmacy/dispense_request·/isaac/sim/reset_request 구독자가 둘 다 0 이고
+  /isaac/pharmacy/belt 를 isaac_missing_after_s(기본 5 s wall) 넘게 못 받았으면
+  isaac_missing_warn_every_s(기본 10 s)마다 WARN, 다시 보이면 INFO 한 줄.
+  orchestrator 는 벨트 unknown 이면 배출을 조용히 기다리므로(9/17 정비 재현) 원인을 여기서 드러낸다.
+  판정 타이머는 steady clock 이라 sim time(/clock)이 멈춰 있어도 돈다.
 """
 
 import collections
@@ -39,6 +44,7 @@ import time
 import rclpy
 from builtin_interfaces.msg import Time
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
+from rclpy.clock import Clock, ClockType
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from std_msgs.msg import String
@@ -81,6 +87,10 @@ class IsaacAdapter(Node):
         self.declare_parameter('dispense_timeout_s', 2.0)      # 계약 7절
         self.declare_parameter('reset_timeout_s', 30.0)        # 계약 7절
         self.declare_parameter('pick_notice', True)
+        self.declare_parameter('isaac_missing_after_s', 5.0)
+        self.declare_parameter('isaac_missing_warn_every_s', 10.0)
+        self._missing_after_s = float(self.get_parameter('isaac_missing_after_s').value)
+        self._missing_warn_every_s = float(self.get_parameter('isaac_missing_warn_every_s').value)
         self._pick_notice = bool(self.get_parameter('pick_notice').value)
         self._dispense_timeout_s = float(self.get_parameter('dispense_timeout_s').value)
         self._reset_timeout_s = float(self.get_parameter('reset_timeout_s').value)
@@ -95,6 +105,12 @@ class IsaacAdapter(Node):
         self._last_belt = None           # 마지막으로 옮긴 belt (at_end, order_id)
         self._noticed = set()            # pick_notice 를 낸 (epoch, order_id)
         self.pick_notices = 0
+        self._started_wall = time.monotonic()
+        self._belt_wall = None           # 마지막 /isaac/pharmacy/belt 를 받은 wall
+        self.isaac_missing = False       # 지금 Isaac 이 안 보인다고 판정했나
+        self.missing_warnings = 0
+        self.recovered_notices = 0
+        self._last_missing_warn = None
         services = ReentrantCallbackGroup()
         inbound = MutuallyExclusiveCallbackGroup()
 
@@ -112,6 +128,7 @@ class IsaacAdapter(Node):
         self.create_subscription(String, EVENTS, self._on_isaac_event, latched_qos(500), callback_group=inbound)
         self.create_subscription(Event, '/events', self._on_event, latched_qos(500), callback_group=inbound)
 
+        self.create_timer(1.0, self._check_isaac, clock=Clock(clock_type=ClockType.STEADY_TIME), callback_group=inbound)
         self.create_service(Dispense, '/pharmacy/dispense', self._on_dispense, callback_group=services)
         self.create_service(Reset, '/sim/reset', self._on_reset, callback_group=services)
         self.get_logger().info(
@@ -220,6 +237,8 @@ class IsaacAdapter(Node):
         return epoch, current
 
     def _on_belt(self, msg):
+        with self._lock:
+            self._belt_wall = time.monotonic()
         belt = self._parse(isaac_json.parse_belt, msg, BELT)
         if belt is None:
             return
@@ -239,6 +258,30 @@ class IsaacAdapter(Node):
         with self._lock:
             self._last_belt = (belt['at_end'], belt['order_id'])
         self._belt_pub.publish(out)
+
+    def _check_isaac(self):
+        """Isaac 이 안 보이는지 1 s 마다 판정한다(모듈 docstring). 형식 오류로 버린 belt 도 받은 것으로 친다."""
+        now = time.monotonic()
+        subscribers = self._dispense_pub.get_subscription_count() + self._reset_pub.get_subscription_count()
+        with self._lock:
+            belt_wall = self._belt_wall
+        silent_s = now - (belt_wall if belt_wall is not None else self._started_wall)
+        missing = subscribers == 0 and silent_s > self._missing_after_s
+        if missing:
+            if self._last_missing_warn is None or now - self._last_missing_warn >= self._missing_warn_every_s:
+                self._last_missing_warn = now
+                self.missing_warnings += 1
+                heard = (f'{silent_s:.0f} s 무소식' if belt_wall is not None
+                         else f'기동 뒤 {silent_s:.0f} s 동안 한 번도 없음')
+                self.get_logger().warning(
+                    f'Isaac 스테이지가 안 보인다(요청 토픽 구독자 0, {BELT} {heard}). '
+                    f'pharmacy_stage(--mode ros)를 띄웠는지, ROS_DOMAIN_ID 가 같은지 확인한다. '
+                    f'그동안 orchestrator 는 벨트 unknown 으로 배출을 기다린다.')
+        elif self.isaac_missing:
+            self.recovered_notices += 1
+            self._last_missing_warn = None
+            self.get_logger().info(f'Isaac 스테이지가 다시 보인다(요청 토픽 구독자 {subscribers}).')
+        self.isaac_missing = missing
 
     def _on_isaac_event(self, msg):
         event = self._parse(isaac_json.parse_event, msg, EVENTS)
