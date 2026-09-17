@@ -10,7 +10,7 @@
 
 | 실행 | 무엇 | 계약 |
 | --- | --- | --- |
-| `ros2 run rokey_p3_orchestrator orchestrator` | `Deliver` 서버. 트립 FSM 배선, 인터락 사전 확인, 리셋 barrier | 1절, 5절, 6절 |
+| `ros2 run rokey_p3_orchestrator orchestrator` | `Deliver` 서버. 트립 FSM 배선, 인터락 사전 확인, 리셋 barrier, `Refill` 클라이언트 | 1절, 2.3절, 5절, 6절 |
 | `ros2 run rokey_p3_orchestrator order_generator` | 주문 풀을 읽어 `Deliver` goal 을 한 건씩 낸다 | 1절, 2.5절 |
 | `ros2 run rokey_p3_orchestrator event_logger` | `/events`, `/orders/status`, `/evaluator/cabinet` 을 run 별 JSONL 로 | 1절, 8절 |
 
@@ -22,7 +22,8 @@
 | `order_pool.py` | 주문 풀 검사, 요청 큐(긴급 우선), `request_id` 형식, QR 접두 |
 | `run_log.py` | run 기록 한 줄 JSON, 주문별 종료 상태 판정 |
 | `trip_fsm.py` | 트립 상태·전이·guard·이벤트. ADR 0001 의 표 |
-| `dispenser_inventory.py` | 슬롯 2개, FEFO, 임계값, 정지·재개 |
+| `dispenser_inventory.py` | 슬롯 2개, FEFO, 임계값, 정지·재개, 보충 요청 목록, 보충 선반 |
+| `refill_planner.py` | 보충 goal 을 언제·어느 슬롯으로 보내고 결과를 재고에 넣을지. 재시도·시한·리셋 |
 
 `ros_qos.py` 는 계약 2절의 QoS 약어(S·R·H·L)를 함수로 옮긴 것이고 `rclpy` 를 import 한다.
 
@@ -50,6 +51,25 @@
 - `/evaluator/cabinet` 은 이 노드만 구독한다. 운영 노드(orchestrator·arm·fleet)는 구독하지 않는다(계약 2.1절).
 - 종료: SIGINT·SIGTERM·SIGHUP(tmux 창 닫기) 어느 것으로 끝나도 run 을 한 번 닫아 `orders.jsonl`·`meta.json` 을 남긴다. SIGKILL 은 못 막는다.
   `ros2 launch` 는 SIGTERM 을 받으면 자식에게 신호를 보내지 않고 끝나므로 SIGINT 로 내린다(docker 는 `STOPSIGNAL SIGINT` 또는 `docker kill -s INT`).
+
+## 보충 클라이언트 (orchestrator 노드 안)
+
+조제기 보충을 M0609 에 시킨다. 판단은 `refill_planner.py`, 배선은 `orchestrator_node.py` 다.
+트립 FSM 밖에 있어서 **트립 중에도 보충한다.**
+
+- 재고의 보충 요청(`REFILL_REQUESTED` 를 낸 약품, 파일에서 0/0 으로 시작한 약품)을 요청 순서대로 `/m0609/refill` 에 보낸다.
+  이벤트가 아니라 재고 상태를 읽으므로 실패 뒤에도 요청이 남아 있다. goal 은 한 번에 하나다.
+- 슬롯: 그 약품의 빈 슬롯 중 A 먼저. 비지 않은 슬롯에는 보내지 않는다(보충은 추가이지 교체가 아니다).
+  빈 슬롯이 없으면 기다린다. 둘 다 비었으면 A 만 채우고 B 는 다음 요청 때 채운다.
+- 성공하면 장착한 캐니스터를 재고에 넣는다. 멈춰 있던 약품이면 `DISPENSER_RESUMED` 를 낸다.
+  `REFILL_DONE` 은 m0609/arm 이 낸다(계약 2.6절).
+- 실패(거부·서버 없음·`success=false`·90 s sim 시한 초과)는 재고를 건드리지 않는다. `refill_retry_delay_s`(5.0) 뒤 다시,
+  `refill_max_attempts`(3) 번째 실패면 경고를 남기고 리셋 전까지 그 약품을 보충하지 않는다.
+- 리셋은 활성 `Refill` 을 `/sim/reset` 호출보다 먼저 cancel 하고, 새 재고로 처음부터 본다. 이전 epoch 결과는 버린다.
+- 캐니스터의 로트·유통기한·수량 출처는 orchestrator 데이터다(계약 2.1절 끝). `config/dispenser.yaml` 최상위 `shelf:` 에
+  약품별 캐니스터를 꺼내는 순서대로 적는다. 보낼 때 맨 앞을 보고(peek), 성공했을 때만 뺀다(pop). 선반이 비면 보내지 않고 경고를 한 번 남긴다.
+  리셋하면 파일을 다시 읽어 선반도 돌아간다. arm 결과의 `lot_id` 는 기록용이다. 성공 로그에만 남기고, 달라도 재고는 선반 값이다.
+- 작전 결정: Astra 1호 답 전에 A 안(선반 데이터)을 먼저 넣었다. B 안(`Refill.action` 필드)으로 결정되면 이 출처 커밋을 되돌린다.
 
 ## orchestrator
 

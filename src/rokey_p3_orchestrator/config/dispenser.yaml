@@ -15,3 +15,14 @@ items:
   drug-ibu:
     - {slot: a, lot_id: lot-ibu-01, expiry: "2027-05-31", count: 5}
     - {slot: b, lot_id: lot-ibu-02, expiry: "2027-11-30", count: 5}
+
+# 보충 선반. 약품별 캐니스터 목록이고 적힌 순서가 꺼내는 순서다. M0609 보충이 성공하면 맨 앞 것이
+# 빈 슬롯 하나에 들어가고 선반에서 빠진다. 값은 합성 데이터이고 리셋하면 이 파일의 값으로 되돌린다.
+# 보충한 캐니스터의 로트·유통기한·수량은 이 표가 정한다(계약 2.1절 끝). arm 결과의 lot_id 는 기록용이다.
+shelf:
+  drug-amox:
+    - {lot_id: lot-amox-03, expiry: "2028-03-31", count: 5}
+    - {lot_id: lot-amox-04, expiry: "2028-09-30", count: 5}
+  drug-ibu:
+    - {lot_id: lot-ibu-03, expiry: "2028-05-31", count: 5}
+    - {lot_id: lot-ibu-04, expiry: "2028-11-30", count: 5}
