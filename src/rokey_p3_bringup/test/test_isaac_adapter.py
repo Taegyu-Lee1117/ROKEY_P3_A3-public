@@ -84,7 +84,7 @@ def wait_until(condition, timeout_s, message):
 
 
 @contextlib.contextmanager
-def adapter(listen=True, pick_notice=True):
+def adapter(listen=True, pick_notice=True, extra=()):
     rclpy.init()
     executor = MultiThreadedExecutor(num_threads=8)
     nodes = []
@@ -93,7 +93,7 @@ def adapter(listen=True, pick_notice=True):
         nodes.append(IsaacAdapter(parameter_overrides=[
             Parameter('dispense_timeout_s', value=DISPENSE_TIMEOUT_S),
             Parameter('reset_timeout_s', value=RESET_TIMEOUT_S),
-            Parameter('pick_notice', value=pick_notice)]))
+            Parameter('pick_notice', value=pick_notice), *extra]))
         probe = IsaacProbe(listen=listen)
         probe.adapter = nodes[0]
         nodes.append(probe)
@@ -315,3 +315,44 @@ def test_pick_notice_only_for_the_loading_pick(enabled):
         assert notices == [PICK_NOTICE_OK] and count == 1, notices          # 표의 예시와 글자까지 같다
     else:
         assert notices == [] and count == 0, notices
+
+
+MISSING = (Parameter('isaac_missing_after_s', value=0.5), Parameter('isaac_missing_warn_every_s', value=2.0))
+
+
+def test_warns_while_isaac_is_missing_and_says_once_when_it_is_back():
+    """요청 토픽 구독자 0 이고 belt 무소식이면 warn_every_s 마다 WARN, 구독자가 생기면 INFO 한 번."""
+    with adapter(listen=False, extra=MISSING) as probe:
+        node = probe.adapter
+        wait_until(lambda: node.missing_warnings >= 2, 6.0, '두 번째 WARN 이 없다')
+        warnings_before = node.missing_warnings
+        assert node.isaac_missing
+        assert node.recovered_notices == 0
+        probe.create_subscription(String, '/isaac/pharmacy/dispense_request', lambda m: None, reliable_qos(10))
+        wait_until(lambda: not node.isaac_missing, 5.0, '구독자가 생겨도 여전히 안 보인다고 한다')
+        time.sleep(2.5)                                      # 다시 보인 뒤로 WARN·INFO 가 더 나지 않는다
+        after = (node.missing_warnings, node.recovered_notices, node.isaac_missing)
+
+    assert warnings_before in (2, 3)                         # 0.5 s 뒤 첫 WARN, 2 s 마다(1 s 판정 주기)
+    assert after == (warnings_before, 1, False)
+
+
+def test_belt_alone_counts_as_isaac_seen_and_its_silence_warns_again():
+    with adapter(listen=False, extra=MISSING) as probe:
+        node = probe.adapter
+        deadline = time.monotonic() + 2.5
+        while time.monotonic() < deadline:                   # 구독자 없이 belt 만 낸다(형식은 받는 쪽이 따짐)
+            probe.belt.publish(String(data=BELT_AT_END))
+            time.sleep(0.2)
+        quiet = (node.missing_warnings, node.isaac_missing)
+        wait_until(lambda: node.missing_warnings >= 1, 5.0, 'belt 가 끊겨도 WARN 이 없다')
+
+    assert quiet == (0, False)
+
+
+def test_no_warning_while_isaac_listens():
+    with adapter(listen=True, extra=MISSING) as probe:
+        time.sleep(2.5)
+        seen = (probe.adapter.missing_warnings, probe.adapter.recovered_notices, probe.adapter.isaac_missing)
+
+    assert seen == (0, 0, False)

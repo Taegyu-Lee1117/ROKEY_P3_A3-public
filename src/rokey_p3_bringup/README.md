@@ -113,6 +113,9 @@ Isaac Sim 5.1 안의 Python(3.11)은 `rokey_p3_interfaces` 를 import 하지 못
 - `pick_notice`(파라미터·launch 인자, 기본 true): 스텁 팔은 봉투를 실제로 집지 않아 Isaac 벨트에 봉투가 남는다. `/events` 의 `POUCH_PICKED` 중 `robot_id` 가 `amr_*` 이고,
   epoch 가 현재 epoch 이고, 마지막으로 옮긴 belt 가 `at_end` 이며 그 `order_id` 와 같을 때만(적재 픽) 그 stamp·epoch·`order_id` 로 알린다. 같은 (epoch, `order_id`)로는 한 번.
   꺼져 있으면 첫 봉투가 벨트에 남고, orchestrator 는 벨트가 비지 않으면 `Dispense` 를 부르지 않아 같은 epoch 의 두 번째 트립이 적재 위치에서 기다린다.
+- Isaac 이 안 보이면 알린다. `/isaac/pharmacy/dispense_request`·`/isaac/sim/reset_request` 구독자가 0 이고 `/isaac/pharmacy/belt` 를
+  `isaac_missing_after_s`(5.0 s, wall) 넘게 못 받았으면 `isaac_missing_warn_every_s`(10.0 s)마다 WARN "Isaac 스테이지가 안 보인다(…)", 다시 보이면 INFO 한 줄.
+  orchestrator 는 벨트가 unknown 이면 배출을 조용히 기다리므로 스테이지를 안 띄웠거나 도메인이 다를 때 이 줄이 원인을 보인다. launch 는 Isaac 을 기다리지 않는다.
 - `stub_sim` 의 나머지(`/clock`, `/amr_1/gripper/holding`, `/evaluator/cabinet`, M0609 흉내)는 그대로 켜져 있다.
   `/sim/reset` 을 어댑터가 맡으면 `stub_sim` 은 새 epoch 의 `RESET_DONE` 을 보고 자기 씬 상태를 같은 규칙으로 비운다.
 
@@ -189,6 +192,8 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 | `isaac_adapter` | `dispense_timeout_s` | `2.0` | `Dispense` 응답 시한(wall) | 아니오 |
 | `isaac_adapter` | `reset_timeout_s` | `30.0` | `/sim/reset` 응답 시한(wall) | 아니오 |
 | `isaac_adapter` | `pick_notice` | `true` | 적재 픽을 `/isaac/pharmacy/pick_notice` 로 알린다 | `pick_notice` |
+| `isaac_adapter` | `isaac_missing_after_s` | `5.0` | 요청 토픽 구독자 0 이고 belt 무소식이 이만큼(wall) 넘으면 Isaac 이 안 보인다고 본다 | 아니오 |
+| `isaac_adapter` | `isaac_missing_warn_every_s` | `10.0` | 안 보이는 동안 WARN 간격(wall) | 아니오 |
 
 모든 스텁은 launch 에서 `use_sim_time` 을 받는다(`stub_sim` 만 `publish_clock` 의 반대).
 `reset_fail`·`reset_delay_s` 는 `/sim/reset` 마다 다시 읽으므로 `ros2 param set /stub_sim reset_fail true` 처럼 띄운 채로 켜고 끈다.
@@ -271,7 +276,9 @@ sim/README 표의 예시 11개(5ac8628)와 `pick_notice` 예시 2개(415e4ae)를
 응답 전달, 무응답·형식 오류·다른 `request_id` 는 시한에 `not_ready`, 다른 `order_id` 는 바로 거부, Isaac 구독자 없음, 빈 `request_id` 는 안 보냄,
 `Reset` 의 ok·실패·다른 epoch·무응답, belt·event 의 stamp 와 epoch 옮김, epoch 0 을 현재 epoch 로 바꿈,
 계약 밖 거부 message(`pool_exhausted`) 즉시 전달, 이전 epoch belt 버림, `/isaac/events` 재수신 중복 버림,
-`pick_notice` 를 적재 픽에만 한 번 보냄(켜기·끄기).
+`pick_notice` 를 적재 픽에만 한 번 보냄(켜기·끄기),
+Isaac 이 안 보이면 WARN 을 되풀이하고 구독자가 생기면 INFO 한 번, belt 만 와도 보이는 것으로 치고 끊기면 다시 WARN, 구독자가 있으면 WARN 없음
+(`isaac_missing_after_s` 0.5, `isaac_missing_warn_every_s` 2.0).
 
 ### `test_isaac_adapter_loop.py` — L2, 가짜 Isaac 으로 조제실 한 바퀴
 
