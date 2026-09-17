@@ -25,6 +25,9 @@ def generate_launch_description():
     """오케스트레이션 노드 셋 + 켜져 있는 스텁."""
     arguments = [DeclareLaunchArgument(name, default_value='true') for name in STUBS]
     arguments.append(DeclareLaunchArgument(
+        'use_stub_m0609', default_value='true',
+        description='stub_arm 이 /m0609/refill 을 맡는다. false 면 실물 m0609_arm 을 따로 띄운다'))
+    arguments.append(DeclareLaunchArgument(
         'max_requests', default_value='1',
         description='발행기가 보낼 요청 수. 스텁 한 바퀴는 1건이다. 0 이면 주문 풀 전부'))
     arguments.append(DeclareLaunchArgument(
@@ -57,7 +60,9 @@ def generate_launch_description():
         Node(package='rokey_p3_bringup', executable='stub_fleet', name='stub_fleet',
              parameters=sim_time, output='screen', condition=stub['use_stub_fleet']),
         Node(package='rokey_p3_bringup', executable='stub_arm', name='stub_arm',
-             parameters=sim_time, output='screen', condition=stub['use_stub_arm']),
+             parameters=sim_time + [{'serve_refill': ParameterValue(
+                 LaunchConfiguration('use_stub_m0609'), value_type=bool)}],
+             output='screen', condition=stub['use_stub_arm']),
         Node(package='rokey_p3_bringup', executable='stub_detector', name='stub_detector',
              parameters=sim_time, output='screen', condition=stub['use_stub_detector']),
     ])

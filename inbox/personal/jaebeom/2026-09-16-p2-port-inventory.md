@@ -9,7 +9,7 @@
 - 승격 위치: 미정
 
 1단계 조사 의견이다. P2 정책·임계값·과거 승인을 P3 결정으로 채택하지 않는다.
-대조 기준은 P3 `9d2d0e17e2f4c507bdf19bb5e1a12329583f9b7d`의 [계약 v1](../../docs/architecture/delivery-contract-v1.md)·[ADR 0001](../../docs/adr/0001-orchestrator-trip-fsm.md)이며, 두 문서의 상태는 proposed다.
+대조 기준은 P3 `9d2d0e17e2f4c507bdf19bb5e1a12329583f9b7d`의 [계약 v1](../../../docs/architecture/delivery-contract-v1.md)·[ADR 0001](../../../docs/adr/0001-orchestrator-trip-fsm.md)이며, 두 문서의 상태는 proposed다.
 문서 충돌 시 AGENTS.md > CONTRIBUTING.md > docs/process > 나머지를 적용했다. 코드·interfaces·에이전트 설정은 변경하지 않는다.
 조사 중 병합된 [P3 PR #35](https://github.com/jaebeom/ROKEY_P3_A3/pull/35)의 기존 event_logger·run_log도 대조했다. E2는 단위 변환 호출부가 실제 필요할 때만 후보이며 로거를 새로 만들거나 대체하지 않는다.
 

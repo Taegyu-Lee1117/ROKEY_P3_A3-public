@@ -1,0 +1,117 @@
+"""M0609 보충 동작의 순수 로직. ROS·numpy 없이 돈다.
+
+계약 [배송 한 바퀴 v1](../../../docs/architecture/delivery-contract-v1.md) 2.3절 `/m0609/refill`:
+`pharmacy/shelf` 의 캐니스터를 `pharmacy/dispenser_slot_a` 또는 `_b` 에 장착한다.
+
+v0 는 관절 공간 waypoint 를 그대로 잇는다. 선반·슬롯 위치는 시나리오 2절대로 고정 좌표라
+비전이 없고, M0609 의 DH 는 아직 확인하지 못해 IK 를 두지 않는다. waypoint 6개는
+`m0609_arm` 노드 파라미터이고 **마스터에서 티칭**한다.
+"""
+
+import math
+from collections import namedtuple
+
+#: `DispenserSlot.SLOT_A` / `SLOT_B`. 인터페이스 상수와 같은 값이다.
+SLOT_A = 0
+SLOT_B = 1
+DOF = 6
+
+GRIP_CLOSE = 'close'
+GRIP_OPEN = 'open'
+
+#: 실행 순서. 이름은 `Refill` feedback.phase 로 나간다.
+PHASES = ('to_shelf', 'grasp', 'lift', 'to_slot', 'insert', 'retreat')
+#: 캐니스터를 쥔 채 움직이는 단계. 이 동안 holding 이 false 가 되면 낙하다.
+CARRYING_PHASES = ('lift', 'to_slot', 'insert')
+#: 노드 파라미터 `<key>_joints` 여섯 개.
+POSE_KEYS = ('shelf_approach', 'shelf_grasp',
+             'slot_a_approach', 'slot_a_insert', 'slot_b_approach', 'slot_b_insert')
+
+Step = namedtuple('Step', ('phase', 'joints', 'gripper'))
+
+
+class RefillPlanError(ValueError):
+    """goal 또는 waypoint 파라미터가 틀렸다."""
+
+
+def slot_letter(slot):
+    """0 → 'a', 1 → 'b'. 다른 값은 goal 거부 사유다."""
+    if slot == SLOT_A:
+        return 'a'
+    if slot == SLOT_B:
+        return 'b'
+    raise RefillPlanError(f'slot={slot!r} 은 SLOT_A(0) 또는 SLOT_B(1) 이어야 한다')
+
+
+def check_joints(name, values, dof=DOF):
+    """관절값 목록을 float 튜플로. 개수가 다르거나 숫자가 아니면 RefillPlanError."""
+    try:
+        joints = tuple(float(value) for value in values)
+    except (TypeError, ValueError) as error:
+        raise RefillPlanError(f'{name}: 숫자 {dof}개 목록이어야 한다 ({values!r})') from error
+    if len(joints) != dof:
+        raise RefillPlanError(f'{name}: 관절 {dof}개여야 한다. {len(joints)}개를 받았다')
+    return joints
+
+
+def plan_refill(slot, poses):
+    """슬롯 하나의 보충 순서. `poses` 는 POSE_KEYS → 관절값 6개.
+
+    선반 접근 → 잡기(닫기) → 들기 → 슬롯 접근 → 삽입(열기) → 후퇴. 홈 복귀는 결과를
+    돌려준 뒤 노드가 따로 한다(amr_1 팔과 같은 규칙).
+    """
+    letter = slot_letter(slot)
+    missing = [key for key in POSE_KEYS if key not in poses]
+    if missing:
+        raise RefillPlanError(f'waypoint 파라미터가 없다: {missing}')
+    checked = {key: check_joints(key, poses[key]) for key in POSE_KEYS}
+    approach = checked[f'slot_{letter}_approach']
+    insert = checked[f'slot_{letter}_insert']
+    return [
+        Step('to_shelf', checked['shelf_approach'], None),
+        Step('grasp', checked['shelf_grasp'], GRIP_CLOSE),
+        Step('lift', checked['shelf_approach'], None),
+        Step('to_slot', approach, None),
+        Step('insert', insert, GRIP_OPEN),
+        Step('retreat', approach, None),
+    ]
+
+
+def lot_id_for(item_id, sequence):
+    """장착한 캐니스터의 로트 ID. 물리에 로트가 없어 노드가 순번으로 만든다.
+
+    로트·유통기한 데이터는 orchestrator 의 재고 모듈이 갖는다(계약 2.1절 끝). 이 값은
+    orchestrator 가 자기 데이터와 맞추는 열쇠일 뿐이다.
+    """
+    if not item_id:
+        raise RefillPlanError('item_id 가 비어 있다')
+    return f'lot-{item_id}-{int(sequence):02d}'
+
+
+def at_pose(joints, reference, tolerance):
+    """모든 관절이 tolerance(rad) 이내인가."""
+    if joints is None or reference is None or len(joints) != len(reference):
+        return False
+    return all(abs(float(a) - float(b)) <= tolerance for a, b in zip(joints, reference, strict=True))
+
+
+def interpolate(start, goal, max_step):
+    """관절 공간 직선 보간. 마지막 점은 goal 그대로다. 움직임이 없으면 goal 하나."""
+    start = tuple(float(value) for value in start)
+    goal = tuple(float(value) for value in goal)
+    if len(start) != len(goal):
+        raise RefillPlanError(f'보간 시작·목표 길이가 다르다 ({len(start)} vs {len(goal)})')
+    largest = max((abs(g - s) for s, g in zip(start, goal, strict=True)), default=0.0)
+    count = max(1, math.ceil(largest / max(1e-6, max_step)))
+    points = []
+    for index in range(1, count + 1):
+        ratio = index / count
+        points.append(tuple(s + (g - s) * ratio for s, g in zip(start, goal, strict=True)))
+    points[-1] = goal
+    return points
+
+
+def clamp(joints, limits):
+    """관절 한계로 자른다. limits 는 (low, high) 쌍의 목록."""
+    return tuple(min(max(float(value), float(low)), float(high))
+                 for value, (low, high) in zip(joints, limits, strict=True))

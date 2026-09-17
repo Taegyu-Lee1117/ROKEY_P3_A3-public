@@ -20,6 +20,7 @@ setup(
     entry_points={
         'console_scripts': [
             'arm = rokey_p3_manipulation.arm_node:main',
+            'm0609_arm = rokey_p3_manipulation.m0609_arm_node:main',
         ],
     },
 )

@@ -193,6 +193,15 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 | 타입 | `std_msgs/Bool`. true = 닫기(흡착) |
 | QoS | R |
 
+#### M0609: `/m0609/joint_states`, `/m0609/arm/joint_command`, `/m0609/gripper/command`, `/m0609/gripper/holding`, `/m0609/arm/at_home`
+
+| 항목 | 값 |
+| --- | --- |
+| 방향 | `joint_states`·`gripper/holding` isaac → m0609/arm. `arm/joint_command`·`gripper/command` m0609/arm → isaac. `arm/at_home` m0609/arm → orchestrator |
+| 타입 | amr_1 팔과 같다. `JointState` 6개(USD 조인트 이름 그대로, `position` rad), `Bool` |
+| QoS | amr_1 팔과 같다(`joint_states` S, `joint_command` R 궤적 점마다, `holding`·`at_home` H) |
+| 규칙 | 네임스페이스만 `m0609` 다. 베이스가 없어 `base/*` 는 없다. 조제기 슬롯·선반 위치는 `zones.yaml` 의 `pharmacy` 프레임([3절](#3-프레임과-단위)) |
+
 #### `/tf`, `/tf_static`
 
 프레임 작성자는 [3절](#3-프레임과-단위).
@@ -274,7 +283,7 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 | 방향 | orchestrator → m0609/arm |
 | 타입 | action `Refill` |
 | QoS | 90 s sim |
-| 규칙 | `pharmacy/shelf` 의 캐니스터를 `pharmacy/dispenser_slot_a` 또는 `pharmacy/dispenser_slot_b` 에 장착한다 |
+| 규칙 | `pharmacy/shelf` 의 캐니스터를 `pharmacy/dispenser_slot_a` 또는 `pharmacy/dispenser_slot_b` 에 장착한다. 장착 뒤 `REFILL_DONE` 을 내고 결과를 돌려준 다음 홈으로 간다. v0 는 관절 waypoint 티칭이다(선반·슬롯은 고정 좌표) |
 
 #### `/amr_1/arm/at_home`
 
