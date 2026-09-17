@@ -1,0 +1,139 @@
+"""L1. isaac_json 형식.
+
+예시는 sim/README.md "Isaac ↔ ROS 어댑터 인터페이스 (JSON, v1)"(5ac8628)의 11개를 글자 그대로 옮겼다.
+"""
+
+import json
+
+import pytest
+
+from rokey_p3_bringup import isaac_json
+
+# sim/README.md 5ac8628 의 예시 11개. 바꾸지 않는다.
+DISPENSE_REQUEST_OK = '{"order_id":"ord-0001","request_id":"r002-0001","v":1}'
+DISPENSE_REQUEST_EMPTY_ID = '{"order_id":"ord-0001","request_id":"","v":1}'
+DISPENSE_RESPONSE_ACCEPTED = '{"accepted":true,"message":"","order_id":"ord-0001","request_id":"r002-0001","v":1}'
+DISPENSE_RESPONSE_REJECTED = \
+    '{"accepted":false,"message":"belt_occupied","order_id":"ord-0002","request_id":"r002-0002","v":1}'
+RESET_REQUEST_OK = '{"epoch":3,"v":1}'
+RESET_RESPONSE_OK = '{"epoch":3,"message":"","ok":true,"v":1}'
+RESET_RESPONSE_FAILED = '{"epoch":3,"message":"injected_failure","ok":false,"v":1}'
+BELT_AT_END = ('{"at_end":true,"epoch":3,"occupied":true,"order_id":"ord-0001",'
+               '"stamp":{"nanosec":450000000,"sec":123},"v":1}')
+BELT_EMPTY = '{"at_end":false,"epoch":3,"occupied":false,"order_id":"","stamp":{"nanosec":0,"sec":130},"v":1}'
+EVENT_DISPENSED = ('{"detail":"","epoch":3,"name":"DISPENSED","order_id":"ord-0001","request_id":"r002-0001",'
+                   '"robot_id":"dispenser","stamp":{"nanosec":200000000,"sec":118},"v":1}')
+EVENT_POUCH_AT_END = ('{"detail":"","epoch":3,"name":"POUCH_AT_END","order_id":"ord-0001","request_id":"r002-0001",'
+                      '"robot_id":"dispenser","stamp":{"nanosec":450000000,"sec":123},"v":1}')
+
+
+def test_builders_write_the_readme_examples_byte_for_byte():
+    """어댑터와 가짜 Isaac 이 만드는 문자열이 표의 예시와 글자까지 같다(키 정렬, 공백 없음)."""
+    assert isaac_json.dispense_request('r002-0001', 'ord-0001') == DISPENSE_REQUEST_OK
+    assert isaac_json.reset_request(3) == RESET_REQUEST_OK
+    assert isaac_json.dispense_response('r002-0001', 'ord-0001', True) == DISPENSE_RESPONSE_ACCEPTED
+    assert isaac_json.dispense_response('r002-0002', 'ord-0002', False, 'belt_occupied') == DISPENSE_RESPONSE_REJECTED
+    assert isaac_json.reset_response(3, True) == RESET_RESPONSE_OK
+    assert isaac_json.reset_response(3, False, 'injected_failure') == RESET_RESPONSE_FAILED
+    assert isaac_json.belt(123, 450000000, True, True, 'ord-0001', 3) == BELT_AT_END
+    assert isaac_json.belt(130, 0, False, False, '', 3) == BELT_EMPTY
+    assert isaac_json.event(118, 200000000, 'DISPENSED', 'r002-0001', 'ord-0001', 3) == EVENT_DISPENSED
+    assert isaac_json.event(123, 450000000, 'POUCH_AT_END', 'r002-0001', 'ord-0001', 3) == EVENT_POUCH_AT_END
+
+
+def test_parsers_read_the_readme_examples():
+    assert isaac_json.parse_dispense_request(DISPENSE_REQUEST_OK) == {'request_id': 'r002-0001', 'order_id': 'ord-0001'}
+    assert isaac_json.parse_reset_request(RESET_REQUEST_OK) == {'epoch': 3}
+    assert isaac_json.parse_dispense_response(DISPENSE_RESPONSE_ACCEPTED) == {
+        'request_id': 'r002-0001', 'order_id': 'ord-0001', 'accepted': True, 'message': '', 'contract_message': True}
+    assert isaac_json.parse_dispense_response(DISPENSE_RESPONSE_REJECTED) == {
+        'request_id': 'r002-0002', 'order_id': 'ord-0002', 'accepted': False, 'message': 'belt_occupied',
+        'contract_message': True}
+    assert isaac_json.parse_reset_response(RESET_RESPONSE_OK) == {'epoch': 3, 'ok': True, 'message': ''}
+    assert isaac_json.parse_reset_response(RESET_RESPONSE_FAILED) == {
+        'epoch': 3, 'ok': False, 'message': 'injected_failure'}
+    assert isaac_json.parse_belt(BELT_AT_END) == {
+        'stamp': (123, 450000000), 'occupied': True, 'at_end': True, 'order_id': 'ord-0001', 'epoch': 3}
+    assert isaac_json.parse_belt(BELT_EMPTY) == {
+        'stamp': (130, 0), 'occupied': False, 'at_end': False, 'order_id': '', 'epoch': 3}
+    assert isaac_json.parse_event(EVENT_DISPENSED) == {
+        'stamp': (118, 200000000), 'name': 'DISPENSED', 'request_id': 'r002-0001', 'order_id': 'ord-0001',
+        'robot_id': 'dispenser', 'epoch': 3, 'detail': ''}
+    assert isaac_json.parse_event(EVENT_POUCH_AT_END)['stamp'] == (123, 450000000)
+
+
+def test_the_malformed_example_is_not_sent():
+    """표의 형식 오류 예시(request_id 비어 있음). Isaac 이 응답하지 않으므로 어댑터가 보내지 않는다."""
+    with pytest.raises(isaac_json.IsaacJsonError):
+        isaac_json.parse_dispense_request(DISPENSE_REQUEST_EMPTY_ID)
+    with pytest.raises(isaac_json.IsaacJsonError):
+        isaac_json.dispense_request('', 'ord-0001')
+
+
+def mutate(text, **changes):
+    data = json.loads(text)
+    for key, value in changes.items():
+        if value is KeyError:
+            data.pop(key)
+        else:
+            data[key] = value
+    return json.dumps(data)
+
+
+@pytest.mark.parametrize('parser,text', [
+    (isaac_json.parse_dispense_response, 'not json'),
+    (isaac_json.parse_dispense_response, '[1, 2]'),
+    (isaac_json.parse_dispense_response, mutate(DISPENSE_RESPONSE_ACCEPTED, v=2)),
+    (isaac_json.parse_dispense_response, mutate(DISPENSE_RESPONSE_ACCEPTED, v=True)),
+    (isaac_json.parse_dispense_response, mutate(DISPENSE_RESPONSE_ACCEPTED, extra='x')),
+    (isaac_json.parse_dispense_response, mutate(DISPENSE_RESPONSE_ACCEPTED, message=KeyError)),
+    (isaac_json.parse_dispense_response, mutate(DISPENSE_RESPONSE_ACCEPTED, accepted='true')),
+    (isaac_json.parse_dispense_response, mutate(DISPENSE_RESPONSE_ACCEPTED, message='belt_occupied')),
+    (isaac_json.parse_dispense_response, mutate(DISPENSE_RESPONSE_REJECTED, message='')),
+    (isaac_json.parse_dispense_response, mutate(DISPENSE_RESPONSE_ACCEPTED, request_id='')),
+    (isaac_json.parse_reset_response, mutate(RESET_RESPONSE_OK, epoch=-1)),
+    (isaac_json.parse_reset_response, mutate(RESET_RESPONSE_OK, epoch=3.0)),
+    (isaac_json.parse_reset_response, mutate(RESET_RESPONSE_OK, epoch=2 ** 32)),
+    (isaac_json.parse_reset_response, mutate(RESET_RESPONSE_OK, message='done')),
+    (isaac_json.parse_belt, mutate(BELT_AT_END, stamp=123.45)),
+    (isaac_json.parse_belt, mutate(BELT_AT_END, stamp={'sec': 1})),
+    (isaac_json.parse_belt, mutate(BELT_AT_END, stamp={'sec': 1, 'nanosec': 1_000_000_000})),
+    (isaac_json.parse_belt, mutate(BELT_AT_END, epoch=KeyError)),
+    (isaac_json.parse_event, mutate(EVENT_DISPENSED, name='RESET_DONE')),
+    (isaac_json.parse_event, mutate(EVENT_DISPENSED, robot_id='isaac')),
+    (isaac_json.parse_event, mutate(EVENT_DISPENSED, detail=None)),
+])
+def test_malformed_messages_are_rejected(parser, text):
+    with pytest.raises(isaac_json.IsaacJsonError):
+        parser(text)
+
+
+def test_a_stage_only_reject_message_is_not_a_format_error():
+    """sim/README 889d895: 풀 고갈은 계약 세 값 밖의 pool_exhausted 로 거부한다.
+
+    형식 오류가 아니고 계약 밖 표시만 붙는다.
+    """
+    parsed = isaac_json.parse_dispense_response(mutate(DISPENSE_RESPONSE_REJECTED, message='pool_exhausted'))
+    assert (parsed['accepted'], parsed['message'], parsed['contract_message']) == (False, 'pool_exhausted', False)
+
+
+# sim/README.md 415e4ae 의 pick_notice 예시 두 개. 바꾸지 않는다.
+PICK_NOTICE_OK = \
+    '{"epoch":3,"order_id":"ord-0001","source":"POUCH_PICKED","stamp":{"nanosec":850000000,"sec":123},"v":1}'
+PICK_NOTICE_OLD_EPOCH = \
+    '{"epoch":2,"order_id":"ord-0001","source":"POUCH_PICKED","stamp":{"nanosec":850000000,"sec":123},"v":1}'
+
+
+def test_pick_notice_examples():
+    """형식은 둘 다 맞다(epoch 2 를 무시하는 것은 Isaac 판단). 만들기는 예시와 바이트까지 같다."""
+    assert isaac_json.pick_notice(123, 850000000, 3, 'ord-0001') == PICK_NOTICE_OK
+    assert isaac_json.pick_notice(123, 850000000, 2, 'ord-0001') == PICK_NOTICE_OLD_EPOCH
+    assert isaac_json.parse_pick_notice(PICK_NOTICE_OK) == {
+        'stamp': (123, 850000000), 'epoch': 3, 'order_id': 'ord-0001', 'source': 'POUCH_PICKED'}
+    assert isaac_json.parse_pick_notice(PICK_NOTICE_OLD_EPOCH)['epoch'] == 2
+    with pytest.raises(isaac_json.IsaacJsonError):
+        isaac_json.pick_notice(123, 0, 3, '')                                   # order_id 가 비면 보내지 않는다
+    for text in (mutate(PICK_NOTICE_OK, source='POUCH_PLACED'), mutate(PICK_NOTICE_OK, order_id=''),
+                 mutate(PICK_NOTICE_OK, extra=1), mutate(PICK_NOTICE_OK, stamp=KeyError)):
+        with pytest.raises(isaac_json.IsaacJsonError):
+            isaac_json.parse_pick_notice(text)
