@@ -5,6 +5,8 @@ status_monitor 노드가 구독한 메시지를 dict 로 바꿔 넣고, 1 Hz 로
 
 - 신선도는 wall 로 잰다(계약 4절). 상태 토픽(H) 1.0 s, /clock 2.0 s 를 넘으면 unknown·멈춤으로 보인다.
 - 트립 상태는 최근 이벤트 이름으로 **추정**한 것이다. orchestrator FSM 의 상태를 읽는 것이 아니다.
+- 이벤트는 도착 순서가 아니라 순서 키(event_key: epoch, 리셋 구분선, stamp, 도착 순번)로 줄 세운다.
+  `/events` 는 latched(transient local)라 늦게 붙으면 작성자별 이력이 작성자 단위로 뭉쳐 온다(정비 실행 관측).
 - 폭은 고정폭 글꼴·한 글자 한 칸으로 가정한다(한글 폭은 맞추지 않는다).
 """
 
@@ -13,6 +15,7 @@ import argparse
 SIGNAL_FRESH_S = 1.0         # 계약 4절: 상태 토픽(H)
 CLOCK_FRESH_S = 2.0          # 계약 4절: /clock
 MAX_EVENTS = 12
+EVENT_BUFFER = 500           # /events latched 깊이와 같다. 넘치면 순서 키가 가장 이른 것부터 버린다
 MAX_ORDERS = 8
 DETAIL_WIDTH = 40
 
@@ -71,20 +74,39 @@ def clip(text, width):
     return text if len(text) <= width else text[:max(0, width - 2)] + '..'
 
 
+def event_key(event):
+    """이벤트 순서 키: (epoch, 구분, stamp, 도착 순번).
+
+    - epoch 가 먼저다. 리셋은 sim time 을 되감으므로 epoch 사이에서는 stamp 를 비교할 수 없다.
+    - 한 epoch 안에서 RESET_BEGIN(0) → RESET_DONE(1) → 나머지(2). RESET_BEGIN 은 이전 epoch 의 sim stamp 를 싣고
+      (끊긴 주문과 같은 stamp) RESET_DONE 은 되감긴 뒤의 stamp 라, stamp 만으로는 구분선이 제자리에 안 선다.
+    - 같은 epoch·구분·stamp 면 도착 순번(seq)이다(안정 정렬). seq 가 없으면 0.
+    """
+    rank = {EVENT_RESET_BEGIN: 0, EVENT_RESET_DONE: 1}.get(event['name'], 2)
+    return int(event['epoch']), rank, float(event['stamp']), event.get('seq', 0)
+
+
 class StatusModel:
     """받은 메시지를 화면에 필요한 만큼만 모은다. 모든 시각 인자는 wall(monotonic) 이다."""
 
-    def __init__(self, max_events=MAX_EVENTS):
+    def __init__(self, max_events=MAX_EVENTS, event_buffer=EVENT_BUFFER):
         self.max_events = max_events
+        self.event_buffer = max(event_buffer, max_events)
         self.epoch = 0
         self.clock = None                # (sim 초, 받은 wall)
-        self.events = []                 # 최근 이벤트 dict, 오래된 것부터
-        self.trip_event = None           # 트립 단계를 정한 마지막 이벤트 이름
+        self.events = []                 # 받은 이벤트 dict(도착 순번 seq 포함). 순서는 recent_events 가 정한다
+        self._seq = 0
+        self.trip_event = None           # 트립 단계를 정한 이벤트 이름(순서 키가 가장 늦은 트립 이벤트)
+        self._trip_key = None
         self.orders = {}                 # (request_id, order_id) → dict. 넣은 순서 = 처음 본 순서
         self.request_epochs = {}         # request_id → 처음 본 epoch
         self.dispenser = None            # (dict, 받은 wall)
         self.signals = {}                # 키 → (값, 받은 wall)
         self.observed = {}               # order_id → cabinet_id (--with-evaluator)
+
+    def recent_events(self):
+        """화면에 그릴 최근 max_events 건. 순서 키 순이다."""
+        return sorted(self.events, key=event_key)[-self.max_events:]
 
     def note_clock(self, sim_s, wall):
         self.clock = (float(sim_s), wall)
@@ -92,9 +114,15 @@ class StatusModel:
     def note_event(self, event):
         """event: stamp·epoch·name·request_id·order_id·robot_id·detail."""
         self.epoch = max(self.epoch, int(event['epoch']))
-        self.events.append(dict(event))
-        del self.events[:-self.max_events]
-        if event['name'] in TRIP_PHASES:
+        self._seq += 1
+        stored = dict(event, seq=self._seq)
+        self.events.append(stored)
+        if len(self.events) > self.event_buffer:
+            self.events.sort(key=event_key)
+            del self.events[:-self.event_buffer]
+        key = event_key(stored)
+        if event['name'] in TRIP_PHASES and (self._trip_key is None or key > self._trip_key):
+            self._trip_key = key
             self.trip_event = event['name']
         if event.get('request_id'):
             self.request_epochs.setdefault(event['request_id'], int(event['epoch']))
@@ -227,7 +255,7 @@ def _events(model):
     lines = ['', f'EVENTS (latest {model.max_events}, /events)']
     if not model.events:
         return lines + ['  (none)']
-    for event in model.events:
+    for event in model.recent_events():
         if event['name'] in (EVENT_RESET_BEGIN, EVENT_RESET_DONE):
             detail = f" {event['detail']}" if event.get('detail') else ''
             lines.append(f"  ---- {event['name']} epoch {event['epoch']}{detail} ----")
