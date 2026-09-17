@@ -83,6 +83,8 @@ class OrchestratorNode(Node):
         self.declare_parameter('dock_zone', 'dock_1')
         self.declare_parameter('arriving_distance_m', 3.0)
         self.declare_parameter('trip_limit_s', 600.0)
+        # true 면 조제실 구간만 돈다. 적재 뒤 도크로 복귀하고 실은 주문은 HOLD_RETURN 이다.
+        self.declare_parameter('pharmacy_only', False)
         self._robot_id = str(self.get_parameter('robot_id').value or DEFAULT_ROBOT_ID)
 
         self._pool_path = self.get_parameter('order_pool_file').value or share_config('order_pool.yaml')
@@ -108,7 +110,8 @@ class OrchestratorNode(Node):
                 load_zone=str(self.get_parameter('load_zone').value),
                 dock_zone=str(self.get_parameter('dock_zone').value),
                 arriving_distance_m=float(self.get_parameter('arriving_distance_m').value),
-                trip_limit_s=float(self.get_parameter('trip_limit_s').value)),
+                trip_limit_s=float(self.get_parameter('trip_limit_s').value),
+                pharmacy_only=bool(self.get_parameter('pharmacy_only').value)),
             inventory=load_inventory(read_yaml(self._dispenser_path)),
             patient_beds={order.patient_id: order.bed for order in self._pool.values()})
 
@@ -149,7 +152,8 @@ class OrchestratorNode(Node):
 
         self.create_timer(0.1, self._tick, callback_group=group)
         self.create_timer(1.0, self._publish_dispenser, callback_group=group)
-        self.get_logger().info(f'orchestrator up. 주문 풀 {len(self._pool)}건, epoch={self._epoch}')
+        self.get_logger().info(f'orchestrator up. 주문 풀 {len(self._pool)}건, epoch={self._epoch}, '
+                               f'pharmacy_only={self._fsm.config.pharmacy_only}')
 
     # 입력 ---------------------------------------------------------------
 

@@ -67,6 +67,29 @@
 - **`SUCCESS` 를 내지 않는다.** 주장은 `DELIVERED` 까지이고 판정은 `event_logger` 가 한다(계약 8절).
 - 재고는 `config/dispenser.yaml` 이다. 리셋하면 이 파일의 값으로 되돌린다.
 
+| 파라미터 | 기본값 | 뜻 |
+| --- | --- | --- |
+| `robot_id` | `amr_1` | 액션·상태 토픽의 네임스페이스 |
+| `order_pool_file` | 빈 값 | 비우면 share 의 `config/order_pool.yaml` |
+| `dispenser_file` | 빈 값 | 비우면 share 의 `config/dispenser.yaml` |
+| `load_zone` | `load` | 적재 위치 zone |
+| `dock_zone` | `dock_1` | 복귀할 도크 zone |
+| `arriving_distance_m` | `3.0` | 긴급 `ARRIVING` 을 내는 남은 거리 |
+| `trip_limit_s` | `600.0` | 트립 제한 시간(sim). 넘으면 남은 주문 `TIMEOUT` |
+| `pharmacy_only` | `false` | true 면 조제실 구간만 돈다. 아래 절 |
+
+### 조제실 구간만 (`pharmacy_only`)
+
+일정 P2 의 1차 시연 범위(요청 → 배출 → 픽 → 적재 → 충전 도크 복귀 → 리셋)를 같은 FSM 으로 돈다.
+
+- 적재가 끝나 `LOAD_DONE` 을 낸 뒤 정거장으로 가지 않는다. 실은 주문을 `HOLD_RETURN`(reason `pharmacy_only`)으로 닫고
+  `dock_zone` 으로 복귀한다. 벨트 막힘으로 적재를 끝낸 경우도 같은 분기다.
+- 한 바퀴의 이벤트: `REQUEST_ACCEPTED → AMR_DOCKED_LOAD → DISPENSED → POUCH_AT_END → PICK_ATTEMPT → POUCH_PICKED
+  → POUCH_LOADED → LOAD_DONE → ORDER_DONE → ARM_HOME → RETURNED → DOCKED`.
+- `Deliver` 결과는 `success=false` 다. **1차 시연은 `HOLD_RETURN` 이 정상 종료다.** 봉투가 상판에 남은 채 복귀한 것이 사실이다.
+- `HOLD_RETURN` 을 쓰는 이유: ADR 0001 주문 상태 절의 정의 "봉투가 상판 칸에 남아 있는 경우"와 물리가 같다.
+  종료 상태를 새로 만들면 시나리오 5절·`run_log`·evidence 스키마가 다 바뀐다.
+
 ## 테스트
 
 ```bash
@@ -75,4 +98,5 @@ colcon test --packages-select rokey_p3_orchestrator
 
 `test_trip_fsm.py` 는 ADR 0001 이 요구하는 "입력 순서 → 명령 순서" 표다.
 `test_lap_order.py` 는 스텁의 규칙을 옮긴 가짜로 계약 2.6절의 스물한 줄을 ROS 없이 확인한다.
+`pharmacy_only` 한 바퀴의 열두 줄도 같은 가짜로 본다.
 진짜 L2 는 [rokey_p3_bringup](../rokey_p3_bringup/README.md) 에 있다.

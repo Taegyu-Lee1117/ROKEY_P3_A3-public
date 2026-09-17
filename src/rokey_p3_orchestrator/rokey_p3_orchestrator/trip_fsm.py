@@ -91,6 +91,8 @@ KIND_STATION = 'station'
 SOURCE_BELT = 'BELT'
 SOURCE_DECK = 'DECK'
 
+REASON_PHARMACY_ONLY = 'pharmacy_only'
+
 
 @dataclass(frozen=True)
 class TripConfig:
@@ -112,6 +114,9 @@ class TripConfig:
     pick_max_attempts: int = 2
     scan_max_attempts: int = 2
     trip_limit_s: float = 600.0
+    # 조제실 구간만 돈다(일정 P2, 1차 시연). 적재 뒤 정거장으로 가지 않고 도크로 복귀하고,
+    # 실은 주문은 HOLD_RETURN(reason pharmacy_only) 으로 닫는다. 봉투가 상판에 남은 채 복귀한 것이 사실이다.
+    pharmacy_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -500,6 +505,14 @@ class TripFsm:
                                       'target_slot': order.slot})]
 
     def _enter_departing(self):
+        if self.config.pharmacy_only:
+            # 정상 적재와 벨트 막힘 둘 다 LOAD_DONE 을 낸 뒤 여기로 온다. 닫는 것을 at_home 을
+            # 기다리기 전에 해야 ORDER_DONE 이 팔의 ARM_HOME 보다 앞에 온다.
+            out = []
+            for order_id in self._loaded():
+                out += self._close_order(order_id, HOLD_RETURN, REASON_PHARMACY_ONLY)
+            self._goto(RETURNING)
+            return out
         stop = self._current_stop()
         if stop is None:
             self._goto(RETURNING)
