@@ -27,6 +27,7 @@ teach 값은 **마스터에서 확인**한다. Isaac `selfdemo` 의 Lula IK 는 
 `open_loop` 이면 joint_states·holding 없이 시퀀스를 낸다(브릿지가 M0609 를 아직 안 낼 때).
 """
 
+import contextlib
 import threading
 import time
 
@@ -478,12 +479,13 @@ class M0609ArmNode(Node):
             item = goal_handle.request.item_id
             if status == STATUS_CANCELLED:
                 self.get_logger().info(f'Refill {item}: 취소됨. {detail}')
-                goal_handle.canceled()
+                self._end_goal(goal_handle, 'canceled')
             elif status == STATUS_OK:
-                goal_handle.succeed()
+                self._end_goal(goal_handle, 'succeed')
             else:
-                self.get_logger().warn(f'Refill {item}: 실패. {detail}')
-                goal_handle.abort()
+                if not (self._closing.is_set() or not rclpy.ok()):
+                    self.get_logger().warn(f'Refill {item}: 실패. {detail}')
+                self._end_goal(goal_handle, 'abort')
             return result
         finally:
             self.set_goal_active(False)
@@ -502,7 +504,7 @@ class M0609ArmNode(Node):
         (장착은 이미 끝났다). 로그를 남기고 결과 뒤 finally 가 한 번 더 복귀를 시도한다.
         """
         def stopped():
-            return self.fence_moved(generation) or self._closing.is_set()
+            return self.fence_moved(generation) or self._closing.is_set() or not rclpy.ok()
 
         if stopped() or self.fenced():
             return False
@@ -584,9 +586,9 @@ class M0609ArmNode(Node):
 
     def _stopped(self, goal_handle, deadline, detail):
         """이동·대기가 중단된 이유를 status 로 나눈다."""
-        if self._closing.is_set():
+        if self._closing.is_set() or not rclpy.ok():
             # 종료는 리셋이 아니다(#111). 이벤트 없이 abort 한다. 캐니스터를 쥔 채일 수 있지만 그리퍼를 열지 않는다.
-            self.get_logger().warn(f'Refill {goal_handle.request.item_id}: 노드 종료(shutdown). abort 한다. '
+            self.get_logger().info(f'Refill {goal_handle.request.item_id}: 노드 종료(shutdown). abort 한다. '
                                    f'그리퍼는 그대로 둔다(closed={self._gripper_closed}).')
             return STATUS_FAILED, f'shutdown. {detail}', ''
         if goal_handle.is_cancel_requested:
@@ -597,10 +599,28 @@ class M0609ArmNode(Node):
             return STATUS_FAILED, f'timeout {self._refill_timeout} s sim. {detail}', ''
         return STATUS_FAILED, detail, ''
 
+    def _end_goal(self, goal_handle, how):
+        """goal 을 succeed·abort·canceled 로 닫는다. 종료 중 발행이 실패하면 debug 한 줄로 넘긴다.
+
+        종료 중 = close 가 불렸거나 context 가 내려갔다. SIGINT 에서는 rclpy 신호 처리기가 context 를 먼저 내려
+        액션 서버 publisher 가 무효다. 그때 나는 RCLError("feedback publisher is invalid")는 고장이 아니라
+        ERROR·traceback 을 남기지 않는다. 종료가 아니면 그대로 올린다.
+        상태 전이를 아예 건너뛰지는 않는다. 실행 콜백이 종결 상태 없이 끝나면 rclpy 가 콜백 밖에서 다시
+        abort 해서 거기서 예외가 날 수 있기 때문이다(판단).
+        """
+        try:
+            getattr(goal_handle, how)()
+        except Exception as error:
+            if not (self._closing.is_set() or not rclpy.ok()):
+                raise
+            self.get_logger().debug(f'종료 중이라 goal {how} 를 보내지 못했다: {error}')
+
     def close(self):
         """종료 경로. 보충·홈 복귀가 멈추고 관절·그리퍼 명령·이벤트를 더 내지 않는다. 여러 번 불러도 된다."""
         self._closing.set()
-        self.stop_homing()
+        # 이중 SIGINT 로 대기 중 KeyboardInterrupt 가 나도 플래그는 이미 켜져 루프가 곧 멈춘다. traceback 없이 넘긴다.
+        with contextlib.suppress(KeyboardInterrupt):
+            self.stop_homing()
 
     def destroy_node(self):
         self.close()
