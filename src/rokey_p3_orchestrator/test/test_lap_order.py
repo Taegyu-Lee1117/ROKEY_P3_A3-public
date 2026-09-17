@@ -23,6 +23,13 @@ CONTRACT_ORDER = [
     'ARM_HOME', 'RETURNED', 'DOCKED',
 ]
 
+#: pharmacy_only 한 바퀴. LOAD_DONE 뒤 정거장 없이 주문을 닫고 도크로 간다.
+PHARMACY_ONLY_ORDER = [
+    'REQUEST_ACCEPTED', 'AMR_DOCKED_LOAD', 'DISPENSED', 'POUCH_AT_END',
+    'PICK_ATTEMPT', 'POUCH_PICKED', 'POUCH_LOADED', 'LOAD_DONE', 'ORDER_DONE',
+    'ARM_HOME', 'RETURNED', 'DOCKED',
+]
+
 ORDER = 'ord-0001'
 REQUEST = {
     'request_id': 'r001-0001',
@@ -39,8 +46,8 @@ class ArmHome:
 class World:
     """스텁 넷의 규칙만 흉내 낸 가짜. ROS 는 없다."""
 
-    def __init__(self):
-        self.machine = fsm.TripFsm(patient_beds={'1001': 'bed_a1'})
+    def __init__(self, config=None):
+        self.machine = fsm.TripFsm(config=config, patient_beds={'1001': 'bed_a1'})
         self.machine.tick(0.0)
         self.events = []
         self.finished = None
@@ -119,3 +126,11 @@ def test_one_lap_finishes_with_the_delivered_claim():
     assert world.finished == fsm.Finish(True)
     assert world.machine.order_states() == {ORDER: 'DELIVERED'}
     assert world.machine.state == fsm.IDLE
+
+
+def test_pharmacy_only_lap_order_and_hold_return():
+    world = World(fsm.TripConfig(pharmacy_only=True))
+    world.run(world.machine.request(REQUEST))
+    assert world.events == PHARMACY_ONLY_ORDER
+    assert world.finished == fsm.Finish(False)
+    assert world.machine.order_states() == {ORDER: 'HOLD_RETURN'}

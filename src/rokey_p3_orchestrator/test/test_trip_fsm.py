@@ -120,6 +120,74 @@ def test_urgent_emits_arriving_once_and_only_when_close():
     assert machine.feedback(fsm.GO_TO_ZONE, 1.0) == []
 
 
+# 조제실 구간만 (pharmacy_only) --------------------------------------------
+
+def test_pharmacy_only_lap_input_to_command_table():
+    """일정 P2 1차 시연: 요청 → 배출 → 픽 → 적재 → 도크 복귀. 정거장으로 가지 않는다."""
+    machine = make(pharmacy_only=True)
+    rid = 'r001-0001'
+    assert machine.request(request()) == [
+        fsm.Emit('REQUEST_ACCEPTED', rid),
+        fsm.OrderState(ORDER, 'ACCEPTED'),
+        fsm.SendGoal(fsm.GO_TO_ZONE, {'zone_id': 'load'}),
+    ]
+    assert machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED) == []
+    assert machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED) == [
+        fsm.Emit('AMR_DOCKED_LOAD', rid),
+        fsm.Call(fsm.DISPENSE, {'request_id': rid, 'order_id': ORDER}),
+    ]
+    assert machine.result(fsm.DISPENSE, fsm.ACCEPTED) == [fsm.OrderState(ORDER, 'DISPENSED')]
+    assert machine.state_update(fsm.BELT, belt(True, True, ORDER), True) == [
+        fsm.SendGoal(fsm.PICK_POUCH, {'order_id': ORDER, 'source': 'BELT', 'target_slot': 0}),
+    ]
+    assert machine.result(fsm.PICK_POUCH, fsm.ACCEPTED) == []
+    assert machine.state_update(fsm.BELT, belt(), True) == []
+    assert machine.state_update(fsm.AT_HOME, False, True) == []      # 팔이 홈을 떠났다
+    # 적재 끝. 주문은 at_home 을 기다리지 않고 닫는다. 그래서 ORDER_DONE 이 ARM_HOME 보다 앞이다.
+    assert machine.result(fsm.PICK_POUCH, fsm.OK) == [
+        fsm.OrderState(ORDER, 'LOADED'),
+        fsm.Emit('LOAD_DONE', rid),
+        fsm.OrderState(ORDER, 'HOLD_RETURN', 'pharmacy_only'),
+        fsm.Emit('ORDER_DONE', rid, ORDER),
+    ]
+    assert machine.state == fsm.RETURNING
+    assert machine.state_update(fsm.AT_HOME, True, True) == [
+        fsm.SendGoal(fsm.GO_TO_ZONE, {'zone_id': 'dock_1'}),
+    ]
+    assert machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED) == [fsm.Emit('RETURNED', rid)]
+    assert machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED) == [
+        fsm.Emit('DOCKED', rid),
+        fsm.Finish(False),      # 모든 주문이 DELIVERED 가 아니다. 주장은 false 가 맞다
+    ]
+    assert machine.order_states() == {ORDER: 'HOLD_RETURN'}
+    assert machine.order_reasons() == {ORDER: 'pharmacy_only'}
+    assert machine.state == fsm.IDLE
+
+
+def test_pharmacy_only_blocked_belt_takes_the_same_branch():
+    """벨트 막힘도 LOAD_DONE 뒤 같은 분기로 간다. 실은 것은 HOLD_RETURN, 못 나온 것은 ABORT."""
+    machine = make(pharmacy_only=True)
+    orders = [{'order_id': ORDER, 'patient_id': PATIENT, 'item_id': ITEM},
+              {'order_id': 'ord-0002', 'patient_id': '1002', 'item_id': ITEM}]
+    machine.request(request(mode=fsm.MODE_BATCH_ROOM, orders=orders))
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    machine.result(fsm.DISPENSE, fsm.ACCEPTED)
+    machine.state_update(fsm.BELT, belt(True, True, ORDER), True)
+    machine.state_update(fsm.BELT, belt(), True)
+    machine.result(fsm.PICK_POUCH, fsm.OK)
+    machine.result(fsm.DISPENSE, fsm.ACCEPTED)
+    machine.state_update(fsm.BELT, belt(occupied=True), True)
+    assert machine.tick(25.0) == [
+        fsm.OrderState('ord-0002', 'ABORT', 'belt_timeout'),
+        fsm.Emit('ORDER_DONE', 'r001-0001', 'ord-0002'),
+        fsm.Emit('LOAD_DONE', 'r001-0001'),
+        fsm.OrderState(ORDER, 'HOLD_RETURN', 'pharmacy_only'),
+        fsm.Emit('ORDER_DONE', 'r001-0001', ORDER),
+        fsm.SendGoal(fsm.GO_TO_ZONE, {'zone_id': 'dock_1'}),
+    ]
+
+
 # guard = 인터락 ----------------------------------------------------------
 
 def test_no_goal_while_at_home_is_unknown():
