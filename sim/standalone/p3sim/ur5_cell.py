@@ -29,6 +29,7 @@ class Ur5Cell:
         self.demo = None
         self.held = None
         self.deck_fill = []
+        self.render_products = 0
 
     # ---- build (before world.reset) ----
     def build(self):
@@ -49,6 +50,7 @@ class Ur5Cell:
         if not usd:
             from isaacsim.storage.native import get_assets_root_path
 
+            # 5.1.0 nucleus.py: waits up to the asset-root timeout setting (default 10 s), then raises RuntimeError.
             assets = get_assets_root_path()
             if assets is None:
                 raise RuntimeError("get_assets_root_path() returned None; pass --ur5-usd with a local UR5 USD")
@@ -57,6 +59,13 @@ class Ur5Cell:
         prim_path = f"{self.root}/UR5"
         add_reference_to_stage(usd_path=usd, prim_path=prim_path)
         self.prim_path = prim_path
+        from pxr import Usd
+
+        names = {p.GetName() for p in Usd.PrimRange(self.stage.GetPrimAtPath(prim_path), Usd.TraverseInstanceProxies())}
+        if not {"base_link", "tool0"} <= names:
+            self.stage.RemovePrim(self.root)  # before play only: nothing simulates yet
+            raise RuntimeError(f"UR5 reference {usd} did not load (base_link/tool0 missing; {len(names)} prims)")
+        # Added to the scene only after the reference is known good, so a failed load can be dropped cleanly.
         self.robot = self.world.scene.add(SingleArticulation(prim_path=prim_path, name="ur5_loading",
                                                              position=np.array(cfg["base"])))
         self.log(f"ur5 built usd={usd} prim={prim_path} base={common.format_values(cfg['base'])} "
@@ -71,10 +80,16 @@ class Ur5Cell:
         cfg = self.cfg
         ns = cfg.get("namespace", "/amr_1")
         stage = self.stage
-        links = {p.GetName(): p for p in Usd.PrimRange(stage.GetPrimAtPath(self.prim_path))}
+        links = {p.GetName(): p for p in Usd.PrimRange(stage.GetPrimAtPath(self.prim_path),
+                                                       Usd.TraverseInstanceProxies())}
         missing = [name for name in ("base_link", *S.UR5_LINKS) if name not in links]
         if missing:
             raise RuntimeError(f"UR5 links {missing} not found under {self.prim_path}")
+        proxies = [str(p.GetPath()) for p in (links["base_link"], links["tool0"], *[links[n] for n in S.UR5_LINKS])
+                   if p.IsInstanceProxy()]
+        if proxies:
+            raise RuntimeError(f"UR5 links are instance proxies {proxies[:3]}; "
+                               "cannot add the camera or isaac:nameOverride")
         tool0 = links["tool0"].GetPath()
         # USD cameras look along -Z with +Y up; turning 180 deg about x makes the view follow tool0 +Z.
         camera = UsdGeom.Camera.Define(stage, tool0.AppendChild("hand_camera"))
@@ -148,6 +163,7 @@ class Ur5Cell:
                 ],
             },
         )
+        self.render_products = 1
         self.log(f"ur5 sensors camera={camera.GetPath()} resolution={width}x{height} "
                  f"rate={S.published_rate(render_hz, skip):.1f}Hz(skip {skip}) "
                  f"topics=/{ns.strip('/')}/hand_camera/image_raw,camera_info "

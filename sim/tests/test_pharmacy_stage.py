@@ -395,6 +395,11 @@ class PouchPoolTests(unittest.TestCase):
         self.assertNotIn("SetCustomData", source)
         self.assertNotIn("GripAttach", source)
 
+    def test_qr_quads_are_not_nested_under_pouch_gprims(self):
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        self.assertIn('f"{STAGE_ROOT}/QrFaces/Qr_{index:02d}"', source)
+        self.assertNotIn('add_top_texture(stage, f"{POUCH_ROOT}', source)
+
 
 class LoadingCellTests(unittest.TestCase):
     def setUp(self):

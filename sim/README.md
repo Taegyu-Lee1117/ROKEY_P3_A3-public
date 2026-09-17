@@ -693,7 +693,7 @@ python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrato
 ```
 
 - 인코더는 OpenCV `QRCodeEncoder`(오류 정정 M, 여백 4 모듈, 512 px), OpenCV 가 없으면 `qrcode` 패키지. 파일마다 OpenCV 로 다시 읽어 `decode=ok` 와 sha256 을 찍는다. 9/17 dev01 에서 OpenCV 5.0.0(scratch venv)으로 주문 4개 모두 `decode=ok` 를 확인했다(Isaac 아님).
-- 스테이지: `--qr-dir sim/outputs/qr --order-pool …` 이면 기동 때 풀 봉투마다 윗면(+z)에 텍스처 사각형을 붙인다. 주문을 차례로 배정해 주문마다 여러 장이 생기고, 배출 때 그 주문 봉투를 먼저 꺼낸다. 맞는 봉투가 없으면 다른 봉투를 쓰고 `qr_mismatch …` 를 찍는다. 텍스처는 실행 전에만 만든다(실행 중 USD 편집 없음).
+- 스테이지: `--qr-dir sim/outputs/qr --order-pool …` 이면 기동 때 풀 봉투마다 윗면(+z)용 텍스처 사각형을 만든다. 사각형은 봉투 큐브의 자식이 아니라 `QrFaces/Qr_NN` 형제 prim 이고(UsdGeom 은 gprim 아래 gprim 을 지원하지 않는다) 매 스텝 봉투 자세로 옮긴다. 주문을 차례로 배정해 주문마다 여러 장이 생기고, 배출 때 그 주문 봉투를 먼저 꺼낸다. 맞는 봉투가 없으면 다른 봉투를 쓰고 `qr_mismatch …` 를 찍는다. 텍스처는 실행 전에만 만든다(실행 중 USD 편집 없음).
 - 판독 거리·해상도(`qr_min_size_px`)는 manipulation 레인 실측 대상이다. 봉투 0.10×0.07 에 QR 이 0.8 비율(약 0.056 m)이다.
 
 ### 벨트 끝 UR5 (`--ur5`)
@@ -710,6 +710,7 @@ python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrato
   - 토픽 `/amr_1/hand_camera/image_raw`·`camera_info`, 프레임 `amr_1/hand_camera_optical`(REP 103, 카메라 prim 아래 x 축 180° 회전한 자식), QoS best effort depth 2, `frameSkipCount` 로 렌더 60 Hz 에서 10 Hz(계약 "10 Hz 이하"). 해상도는 QR 판독 거리 실측 전이라 임시값이다.
   - `/tf`: 부모 `amr_1/base_link`, 자식 UR5 링크 6개·`amr_1/tool0`·`amr_1/hand_camera_optical`. `/tf_static`: `amr_1/deck_slot_1` 부터 `amr_1/deck_slot_5`. 프레임 이름은 prim 의 `isaac:nameOverride` 속성으로 붙인다(5.1.0 `PoseTree.h`). `map`·`odom` 은 내지 않는다(계약 3절).
   - 계약과 다른 점: 계약은 `amr_1/base_link` 의 부모 `amr_1/odom` 을 base_driver 가 낸다. 이 스테이지에는 AMR 이 없어 `amr_1/base_link` 가 트리 뿌리로 남는다. 받침대 UR5 의 `base_link` 가 곧 `amr_1/base_link` 다.
+  - 카메라·TF 준비가 실패하면(예: UR5 링크가 instance proxy 라 자식·속성을 못 붙임) `ur5 camera_and_tf disabled reason=…` 을 찍고 UR5 는 계속 돈다. UR5 자산을 못 받으면(자산 서버 시한 기본 10 s 뒤 오류, 또는 참조에 `base_link`·`tool0` 없음) `ur5 disabled reason=…` 을 찍고 UR5 없이 계속한다. 종료 줄에 `render_products=` 와 `ur5=on|off`.
   - 줄: `step=ur5_camera_and_tf ok`, `ur5 sensors camera=… resolution=… rate=10.0Hz(skip 5) topics=… frame=… tf_parent=… tf_dynamic=8 tf_static=5`.
 
 ### master02 절차 (마클2)

@@ -179,23 +179,24 @@ def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_str
     return arm_root, robot_prim, ("rail_x", "rail_y")
 
 
-def add_top_texture(stage, pouch_path, image_path, fraction=0.8, material_root=None):
-    """Textured quad on the pouch's +z face (contract 3: the QR face is pouch +z). Call before the simulation starts.
+def add_top_texture(stage, face_path, image_path, size_xy, lift):
+    """Textured quad for a pouch's +z face (contract 3: QR face is pouch +z). Call before the simulation starts.
 
-    The quad is a child of the pouch prim in its unit-cube local frame (DynamicCuboid scales the prim), so it moves and
-    scales with the pouch. Material: UsdPreviewSurface with a UsdUVTexture on st."""
+    The quad is its own Mesh prim, not a child of the pouch: DynamicCuboid makes the pouch a Cube gprim, and UsdGeom
+    does not support gprims nested under gprims. The caller moves the quad to the pouch pose every update. Points are
+    in metres around the pouch centre with the face lift above it. Material: UsdPreviewSurface + UsdUVTexture on st."""
     from pxr import Gf, Sdf, UsdGeom, UsdShade, Vt
 
-    half = fraction / 2.0
-    mesh = UsdGeom.Mesh.Define(stage, f"{pouch_path}/QrFace")
-    mesh.CreatePointsAttr(Vt.Vec3fArray([Gf.Vec3f(-half, -half, 0.501), Gf.Vec3f(half, -half, 0.501),
-                                          Gf.Vec3f(half, half, 0.501), Gf.Vec3f(-half, half, 0.501)]))
+    hx, hy = size_xy[0] / 2.0, size_xy[1] / 2.0
+    mesh = UsdGeom.Mesh.Define(stage, face_path)
+    mesh.CreatePointsAttr(Vt.Vec3fArray([Gf.Vec3f(-hx, -hy, lift), Gf.Vec3f(hx, -hy, lift),
+                                          Gf.Vec3f(hx, hy, lift), Gf.Vec3f(-hx, hy, lift)]))
     mesh.CreateFaceVertexCountsAttr([4])
     mesh.CreateFaceVertexIndicesAttr([0, 1, 2, 3])
     mesh.CreateNormalsAttr(Vt.Vec3fArray([Gf.Vec3f(0.0, 0.0, 1.0)] * 4))
     st = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.varying)
     st.Set(Vt.Vec2fArray([Gf.Vec2f(0, 0), Gf.Vec2f(1, 0), Gf.Vec2f(1, 1), Gf.Vec2f(0, 1)]))
-    root = material_root or f"{pouch_path}/Looks"
+    root = f"{face_path}_Looks"
     material = UsdShade.Material.Define(stage, f"{root}/QrMaterial")
     shader = UsdShade.Shader.Define(stage, f"{root}/QrMaterial/Surface")
     shader.CreateIdAttr("UsdPreviewSurface")

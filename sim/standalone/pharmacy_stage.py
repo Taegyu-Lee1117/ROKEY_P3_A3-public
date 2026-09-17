@@ -343,11 +343,19 @@ def run(args):
                 "namespace": "/amr_1", "camera_resolution": tuple(args.camera_resolution),
                 "camera_max_hz": args.camera_max_hz, "camera_offset": args.camera_offset,
                 "camera_focal_mm": args.camera_focal_mm}, log)
-            with common.step(log, "build_ur5_cell"):
-                cell.build()
-            if not args.no_hand_camera:
-                with common.step(log, "ur5_camera_and_tf"):
-                    cell.add_camera_and_tf(1.0 / args.render_dt)
+            try:
+                with common.step(log, "build_ur5_cell"):
+                    cell.build()
+            except common.StepError as error:
+                # e.g. no asset server within its timeout: keep the rest of the stage running without the UR5.
+                log(f"ur5 disabled reason={error}; continuing without --ur5 (use --ur5-usd with a local file)")
+                cell = None
+            if cell is not None and not args.no_hand_camera:
+                try:
+                    with common.step(log, "ur5_camera_and_tf"):
+                        cell.add_camera_and_tf(1.0 / args.render_dt)
+                except common.StepError as error:
+                    log(f"ur5 camera_and_tf disabled reason={error}; the UR5 still runs")
         parking = pouch.parking_positions(args.pouch_pool, args.parking_origin, 0.15, args.pouch_size[2] / 2.0)
         with common.step(log, "create_pouch_pool"):
             pool_objects = [DynamicCuboid(prim_path=f"{POUCH_ROOT}/Pouch_{i:02d}", name=f"pouch_{i}",
@@ -355,6 +363,7 @@ def run(args):
                                           mass=args.pouch_mass, color=np.array([0.95, 0.95, 0.85]))
                             for i, spot in enumerate(parking)]
         labels = [None] * args.pouch_pool
+        qr_faces = []
         if args.qr_dir:
             with common.step(log, "qr_textures"):
                 texture_ids = known_order_ids(args)
@@ -362,11 +371,17 @@ def run(args):
                     raise RuntimeError("--qr-dir needs --order-pool to know which order goes on which pouch")
                 labels = pouch.pool_labels(texture_ids, args.pouch_pool)
                 qr_dir = Path(args.qr_dir).expanduser().resolve()
+                from isaacsim.core.prims import SingleXFormPrim
+
                 for index, order_id in enumerate(labels):
                     image = qr_dir / f"{order_id}.png"
                     if not image.is_file():
                         raise RuntimeError(f"missing {image}; run make_qr_textures.py")
-                    scene.add_top_texture(stage, f"{POUCH_ROOT}/Pouch_{index:02d}", image)
+                    face = f"{STAGE_ROOT}/QrFaces/Qr_{index:02d}"
+                    scene.add_top_texture(stage, face, image, (args.pouch_size[0] * 0.8, args.pouch_size[1] * 0.8),
+                                          args.pouch_size[2] / 2.0 + 0.0005)
+                    qr_faces.append(SingleXFormPrim(prim_path=face, name=f"qr_face_{index}",
+                                                    position=np.array(parking[index])))
             log(f"qr_textures dir={args.qr_dir} labels={labels}")
         pool = pouch.PouchPool(args.pouch_pool, labels)
         log(f"pouch_pool count={args.pouch_pool} parking={[common.format_values(s, 2) for s in parking]}")
@@ -422,9 +437,13 @@ def run(args):
             log(f"arm ready rail_dofs={list(arm['rail'])} mode={args.mode} "
                 f"home={common.format_values(arm['home_positions'])}")
         if cell is not None:
-            with common.step(log, "ur5_ready"):
-                cell.ready(refill.log_dofs)
-                cell.home_positions = cell.robot.get_joint_positions().copy()
+            try:
+                with common.step(log, "ur5_ready"):
+                    cell.ready(refill.log_dofs)
+                    cell.home_positions = cell.robot.get_joint_positions().copy()
+            except common.StepError as error:
+                log(f"ur5 disabled after reset reason={error}; continuing without the UR5")
+                cell = None
 
         model = beltlib.BeltModel(args.belt_length, args.belt_width, args.end_zone, args.settle_speed,
                                   args.settle_time_s)
@@ -539,6 +558,14 @@ def run(args):
                 emit(name)
 
         def do_reset(epoch):
+            try:
+                return do_reset_steps(epoch)
+            except Exception as exc:  # answer ok=false instead of ending the stage
+                log(f"step=reset FAILED {type(exc).__name__}: {exc}")
+                state["epoch"] = epoch
+                return False, f"reset_error: {type(exc).__name__}"
+
+        def do_reset_steps(epoch):
             note = resetlib.epoch_note(state["epoch"], epoch)
             if note:
                 log(f"reset note={note}")
@@ -942,6 +969,9 @@ def run(args):
             if args.duration and now - started >= args.duration:
                 reason = "duration"
                 break
+            for index, face in enumerate(qr_faces):  # QR quads follow their pouches (no nesting under the Cube gprim)
+                position, orientation = pool_objects[index].get_world_pose()
+                face.set_world_pose(position=position, orientation=orientation)
             if ros is not None:
                 ros.spin_once()
                 handle_ros()
@@ -1018,7 +1048,9 @@ def run(args):
             refill.log_app_state(simulation_app)
         log(f"stop reason={reason} updates={updates} wall_s={elapsed:.3f} "
             f"loop_hz={updates / elapsed if elapsed > 0 else 0.0:.2f} sim_s={sim_elapsed:.3f} "
-            f"rtf={sim_elapsed / elapsed if elapsed > 0 else 0.0:.3f} dispensed={state['spawned']}")
+            f"rtf={sim_elapsed / elapsed if elapsed > 0 else 0.0:.3f} dispensed={state['spawned']} "
+            f"render_products={cell.render_products if cell is not None else 0} "
+            f"ur5={'on' if cell is not None else 'off'}")
     except Exception as exc:
         import traceback
 
