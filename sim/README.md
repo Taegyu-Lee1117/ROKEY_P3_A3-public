@@ -20,8 +20,8 @@ sim/
 | 0.5 | `m0609_refill_stage.py` | `selfdemo` | 고정 받침 M0609 가 선반 캐니스터를 조제기 슬롯 A·B 에 넣기 반복, `teach` 줄 | 9/17 master02 마클2: `--attach` 넣기 성공(`5d6a10b`), 슬롯 A·B 와 `teach` 값 추출(`38b08eb`). 물리 파지는 미확인 |
 | 0.5 | `m0609_refill_stage.py` | `ros` | 계약 `/m0609/*` 로 `m0609_arm` 이 이 씬을 움직임 | 9/17 master02 마클2: `--attach` 에서 `/m0609/refill` SUCCEEDED(feedback 6단계, 29 s), `joint_states` 22.9 Hz(목표 30, `38b08eb` 에서 주기 수정, 수정 후 미측정) |
 | 0.7 | `pharmacy_stage.py` | `selfdemo` | 약품 선반 랙, 2축 레일 위 M0609 보충 반복, 조제기(투입구·출구), 컨베이어, 벽 | 9/17 master02 마클2, 창 모드(`147c8ee`): 방·레일 재배선·컨베이어·articulation 준비 전부 `ok`, 레일 목표 0.02 m 안, 봉투 끝 정지·`POUCH_AT_END`. 첫 실행은 봉투 prim 삭제로 12.8 s 에 exit 1, 우회 재실행에서 약통을 들었지만 투입구에 못 넣음. 그 뒤 수정(`2961136`, `16a6f09`, `82e440a`)은 **미실행** |
-| 0.7 | `pharmacy_stage.py` | `ros` | JSON 어댑터 토픽 6개 + `/m0609/*` + 레일 토픽(계약 밖) + `--ur5` 면 `/amr_1/*` | **Isaac 미실행** |
-| 0.7 | `pharmacy_stage.py --ur5` | `selfdemo` | 벨트 끝 받침대 UR5 가 봉투를 흡착해 상판 칸 5개에 차례로 놓기 | **Isaac 미실행** |
+| 0.7 | `pharmacy_stage.py` | `ros` | JSON 어댑터 토픽 6개 + `/m0609/*` + 레일 토픽(계약 밖) + `--ur5` 면 `/amr_1/*` | 9/17 master02 마클2 확인: `ed91f0b` + 어댑터 `9eaf573`(#108), 도메인 117, `--ros-refill-selfdemo --ros-pick-stand-in-s 3`, `--ur5` 없음. 스텁 sim 없이 epoch 1·2 두 바퀴 `HOLD_RETURN`/`pharmacy_only`, 어댑터 WARN 0, 리셋 ok, 벨트 이송 5.85-5.88 sim s |
+| 0.7 | `pharmacy_stage.py --ur5` | `selfdemo` | 벨트 끝 받침대 UR5 가 봉투를 흡착해 상판 칸 5개에 차례로 놓기 | 9/17 `d38a2c2`: 자산은 받아졌지만 `tool0` prim 이 없어 준비 실패(exit 1). 끝 링크 탐색 수정은 미실행 |
 
 ## 알려진 문제·미확인
 
@@ -702,7 +702,8 @@ python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrato
 
 복도 적재 위치(벨트 끝)에 **고정 받침대 위 UR5** 와 상판 칸 N 개를 둔다. 계약의 Ridgeback_UR5(도킹한 AMR 의 팔)를 대신하는 것이고 이동 베이스는 없다. 전부 라이브러리 부품이다.
 - 로봇: Isaac 5.1 기본 자산 `Isaac/Robots/UniversalRobots/ur5/ur5.usd`(`get_assets_root_path()` 기준, [5.1 로봇 자산 목록](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/assets/usd_assets_robots.html)). 자산 서버에 못 닿으면 `--ur5-usd` 로 로컬 경로. 같은 목록에 `Clearpath/RidgebackUr/ridgeback_ur5.usd` 도 있다(미사용).
-- IK: `isaacsim.robot_motion.motion_generation` 에 들어 있는 UR5 Lula 설정(`load_supported_lula_kinematics_solver_config("UR5")`, 끝단 `tool0`, cspace `shoulder_pan_joint` 부터 `wrist_3_joint`).
+- IK: `isaacsim.robot_motion.motion_generation` 에 들어 있는 UR5 Lula 설정(`load_supported_lula_kinematics_solver_config("UR5")`, 끝단 프레임 `tool0`, cspace `shoulder_pan_joint` 부터 `wrist_3_joint`). Lula 프레임 이름은 USD prim 이름과 별개다.
+- 끝 prim(흡착·카메라 부착): 9/17 master02 에서 5.1 `ur5.usd` 에는 `tool0` prim 이 없고 `flange`·`ft_frame` 이 있었다. 그래서 `tool0` → `flange` → `ft_frame` → `wrist_3_link` 순으로 찾고 `ur5 end_link=…` 를 찍는다. `flange` 면 ur_description 의 `tool0 = flange × rpy(π/2, 0, π/2)`(원점 같음)로 카메라 방향을 맞춘다. `ft_frame`·`wrist_3_link` 의 회전은 모르므로 항등(미확인)으로 둔다.
 - 도구: 흡착. 계약 2.1 `/amr_1/gripper/command` 가 "true = 닫기(흡착)" 이다. 켤 때 봉투 중심이 TCP 에서 `--suck-distance`(0.04 m) 안이면 봉투가 `tool0` 을 매 스텝 텔레포트로 따라간다(prim 편집 없음).
 - 배치(임시, 도달 계산만): 받침대 윗면 (3.25, 0.55, 0.45), 상판 칸 5개 중심 (3.30, 0.05, 0.45) 에서 x 로 0.16 간격, 칸 0.14×0.11×0.04. 벨트 끝 봉투까지 수평 약 0.59 m, 칸까지 약 0.5-0.62 m.
 - selfdemo: 봉투가 끝에 서면 위 → 표면 접촉 → 흡착 → 들기 → 칸 위 → 내리기 → 떼기 → 물러나기 → 대기 자세, 칸 1 부터 차례로. 5칸이 차면 봉투를 주차 줄로 되돌리고 칸 1 부터 다시. 줄: `ur5 pick …`, `ur5 phase=…`, `ur5 reached|TIMEOUT …`, `ur5 suction on|miss|off …`, `pouch picked_by=ur5 …`, `ur5 placed deck_slot=… in_slot=…`, `ur5 deck full …`.
@@ -710,7 +711,7 @@ python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrato
 - 봉투 풀 기본은 8 개(칸 5 + 벨트 위 1 + 여유).
 - **손 카메라·TF**(`--no-hand-camera` 로 끔): `tool0` 아래 USD 카메라(`--camera-offset` 0.06 0 0, `--camera-focal-mm` 18, `--camera-resolution` 1280×720)와 OmniGraph 한 개. 노드는 5.1.0 기본 노드 그대로: `IsaacCreateRenderProduct` → `ROS2CameraHelper`(rgb)·`ROS2CameraInfoHelper`, `ROS2PublishTransformTree` 둘.
   - 토픽 `/amr_1/hand_camera/image_raw`·`camera_info`, 프레임 `amr_1/hand_camera_optical`(REP 103, 카메라 prim 아래 x 축 180° 회전한 자식), QoS best effort depth 2, `frameSkipCount` 로 렌더 60 Hz 에서 10 Hz(계약 "10 Hz 이하"). 해상도는 QR 판독 거리 실측 전이라 임시값이다.
-  - `/tf`: 부모 `amr_1/base_link`, 자식 UR5 링크 6개·`amr_1/tool0`·`amr_1/hand_camera_optical`. `/tf_static`: `amr_1/deck_slot_1` 부터 `amr_1/deck_slot_5`. 프레임 이름은 prim 의 `isaac:nameOverride` 속성으로 붙인다(5.1.0 `PoseTree.h`). `map`·`odom` 은 내지 않는다(계약 3절).
+  - `/tf`: 부모 `amr_1/base_link`, 자식 UR5 링크 6개·찾은 끝 prim(`amr_1/flange` 등)·`amr_1/hand_camera_optical`. `/tf_static`: `amr_1/deck_slot_1` 부터 `amr_1/deck_slot_5`. 프레임 이름은 prim 의 `isaac:nameOverride` 속성으로 붙인다(5.1.0 `PoseTree.h`). `map`·`odom` 은 내지 않는다(계약 3절).
   - 계약과 다른 점: 계약은 `amr_1/base_link` 의 부모 `amr_1/odom` 을 base_driver 가 낸다. 이 스테이지에는 AMR 이 없어 `amr_1/base_link` 가 트리 뿌리로 남는다. 받침대 UR5 의 `base_link` 가 곧 `amr_1/base_link` 다.
   - 카메라·TF 준비가 실패하면(예: UR5 링크가 instance proxy 라 자식·속성을 못 붙임) `ur5 camera_and_tf disabled reason=…` 을 찍고 UR5 는 계속 돈다. UR5 자산을 못 받으면(자산 서버 시한 기본 10 s 뒤 오류, 또는 참조에 `base_link`·`tool0` 없음) `ur5 disabled reason=…` 을 찍고 UR5 없이 계속한다. 종료 줄에 `render_products=` 와 `ur5=on|off`.
   - 줄: `step=ur5_camera_and_tf ok`, `ur5 sensors camera=… resolution=… rate=10.0Hz(skip 5) topics=… frame=… tf_parent=… tf_dynamic=8 tf_static=5`.

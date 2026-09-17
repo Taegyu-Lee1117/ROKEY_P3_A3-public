@@ -478,7 +478,22 @@ class SensorNamingTests(unittest.TestCase):
     def test_frames_carry_the_robot_namespace(self):
         self.assertEqual("amr_1/hand_camera_optical", self.sensors.frame("/amr_1", "hand_camera_optical"))
         self.assertEqual(["amr_1/deck_slot_1", "amr_1/deck_slot_2"], self.sensors.deck_frames("/amr_1", 2))
-        self.assertEqual(7, len(self.sensors.UR5_LINKS))  # six moving links and tool0
+        self.assertEqual(6, len(self.sensors.UR5_LINKS))  # the end prim is searched separately
+
+    def test_end_link_search_order(self):
+        pick = self.sensors.pick_end_link
+        self.assertEqual("tool0", pick({"tool0", "flange", "wrist_3_link"}))
+        # 9/17 master02: Isaac 5.1 ur5.usd has flange and ft_frame but no tool0.
+        self.assertEqual("flange", pick({"base_link", "flange", "ft_frame", "wrist_3_link"}))
+        self.assertEqual("wrist_3_link", pick({"wrist_3_link"}))
+        self.assertIsNone(pick({"base_link"}))
+
+    def test_flange_to_tool_rotation_points_tool_z_along_flange_x(self):
+        from p3sim import geometry
+
+        tool_z_in_flange = geometry.quat_rotate(self.sensors.END_TO_TOOL["flange"], (0.0, 0.0, 1.0))
+        for expected, actual in zip((1.0, 0.0, 0.0), tool_z_in_flange, strict=True):
+            self.assertAlmostEqual(expected, actual)
 
     def test_frame_skip_keeps_rate_at_or_below_limit(self):
         for render_hz in (60.0, 30.0, 50.0, 10.0, 120.0):

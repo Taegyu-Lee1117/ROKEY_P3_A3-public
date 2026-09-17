@@ -16,8 +16,23 @@ SENSOR_QOS_DEPTH2 = json.dumps({"history": "keepLast", "depth": 2, "reliability"
                                 "durability": "volatile", "deadline": 0.0, "lifespan": 0.0,
                                 "liveliness": "systemDefault", "leaseDuration": 0.0})
 
-UR5_LINKS = ("shoulder_link", "upper_arm_link", "forearm_link", "wrist_1_link", "wrist_2_link", "wrist_3_link",
-             "tool0")
+UR5_LINKS = ("shoulder_link", "upper_arm_link", "forearm_link", "wrist_1_link", "wrist_2_link", "wrist_3_link")
+
+# End prim candidates in the USD, in order. 9/17 master02: Isaac 5.1 ur5.usd has no tool0 prim but has flange and
+# ft_frame. The Lula IK frame stays "tool0" (a URDF frame in the UR5 Lula config), independent of USD prim names.
+END_LINK_CANDIDATES = ("tool0", "flange", "ft_frame", "wrist_3_link")
+# Rotation from the end prim frame to a tool0-like frame (tool z out of the flange). ur_description: tool0 = flange
+# rotated rpy (pi/2, 0, pi/2) = quaternion (0.5, 0.5, 0.5, 0.5); same origin. ft_frame and wrist_3_link are not
+# known here and use identity (logged as unconfirmed).
+END_TO_TOOL = {"tool0": (1.0, 0.0, 0.0, 0.0), "flange": (0.5, 0.5, 0.5, 0.5)}
+
+
+def pick_end_link(names):
+    """First END_LINK_CANDIDATES name present in `names`, or None."""
+    for candidate in END_LINK_CANDIDATES:
+        if candidate in names:
+            return candidate
+    return None
 
 
 def frame(namespace, name):

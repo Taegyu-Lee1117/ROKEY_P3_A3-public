@@ -3,7 +3,7 @@
 Library parts only: Isaac 5.1 asset Isaac/Robots/UniversalRobots/ur5/ur5.usd from get_assets_root_path(), and the
 UR5 Lula kinematics shipped with isaacsim.robot_motion.motion_generation (load_supported_lula_kinematics_solver_config,
 end effector tool0, cspace shoulder_pan_joint..wrist_3_joint). The tool is suction, as contract 2.1 /amr_1/gripper/
-command says "true = 닫기(흡착)": on suck the pouch follows tool0 by teleport every update (no prim edits while
+command says "true = 닫기(흡착)": on suck the pouch follows the end link by teleport every update (no prim edits while
 simulating, see PouchPool). Imports Isaac inside methods.
 """
 
@@ -62,9 +62,13 @@ class Ur5Cell:
         from pxr import Usd
 
         names = {p.GetName() for p in Usd.PrimRange(self.stage.GetPrimAtPath(prim_path), Usd.TraverseInstanceProxies())}
-        if not {"base_link", "tool0"} <= names:
+        self.end_link = S.pick_end_link(names)
+        if "base_link" not in names or self.end_link is None:
             self.stage.RemovePrim(self.root)  # before play only: nothing simulates yet
-            raise RuntimeError(f"UR5 reference {usd} did not load (base_link/tool0 missing; {len(names)} prims)")
+            raise RuntimeError(f"UR5 reference {usd} did not load (base_link or any of {S.END_LINK_CANDIDATES} "
+                               f"missing; {len(names)} prims)")
+        self.log(f"ur5 end_link={self.end_link} candidates={S.END_LINK_CANDIDATES} "
+                 f"end_to_tool={'known' if self.end_link in S.END_TO_TOOL else 'identity (unconfirmed)'}")
         # Added to the scene only after the reference is known good, so a failed load can be dropped cleanly.
         self.robot = self.world.scene.add(SingleArticulation(prim_path=prim_path, name="ur5_loading",
                                                              position=np.array(cfg["base"])))
@@ -82,27 +86,34 @@ class Ur5Cell:
         stage = self.stage
         links = {p.GetName(): p for p in Usd.PrimRange(stage.GetPrimAtPath(self.prim_path),
                                                        Usd.TraverseInstanceProxies())}
-        missing = [name for name in ("base_link", *S.UR5_LINKS) if name not in links]
+        end = self.end_link
+        missing = [name for name in ("base_link", end, *S.UR5_LINKS) if name not in links]
         if missing:
             raise RuntimeError(f"UR5 links {missing} not found under {self.prim_path}")
-        proxies = [str(p.GetPath()) for p in (links["base_link"], links["tool0"], *[links[n] for n in S.UR5_LINKS])
+        proxies = [str(p.GetPath()) for p in (links["base_link"], links[end], *[links[n] for n in S.UR5_LINKS])
                    if p.IsInstanceProxy()]
         if proxies:
             raise RuntimeError(f"UR5 links are instance proxies {proxies[:3]}; "
                                "cannot add the camera or isaac:nameOverride")
-        tool0 = links["tool0"].GetPath()
-        # USD cameras look along -Z with +Y up; turning 180 deg about x makes the view follow tool0 +Z.
-        camera = UsdGeom.Camera.Define(stage, tool0.AppendChild("hand_camera"))
+        from . import geometry as G
+
+        end_path = links[end].GetPath()
+        to_tool = S.END_TO_TOOL.get(end, (1.0, 0.0, 0.0, 0.0))
+        # USD cameras look along -Z with +Y up; 180 deg about x makes the view follow the tool +Z, expressed in the end
+        # prim's frame through END_TO_TOOL.
+        camera_quat = G.quat_multiply(to_tool, (0.0, 1.0, 0.0, 0.0))
+        camera_offset = G.quat_rotate(to_tool, cfg["camera_offset"])
+        camera = UsdGeom.Camera.Define(stage, end_path.AppendChild("hand_camera"))
         xform = UsdGeom.Xformable(camera)
-        xform.AddTranslateOp().Set(Gf.Vec3d(*cfg["camera_offset"]))
-        xform.AddOrientOp().Set(Gf.Quatf(0.0, 1.0, 0.0, 0.0))
+        xform.AddTranslateOp().Set(Gf.Vec3d(*camera_offset))
+        xform.AddOrientOp().Set(Gf.Quatf(*map(float, camera_quat)))
         camera.CreateFocalLengthAttr(float(cfg["camera_focal_mm"]))
         camera.CreateClippingRangeAttr(Gf.Vec2f(0.01, 10.0))
         # REP 103 optical frame (x right, y down, z forward) = camera frame turned 180 deg about x again.
         optical = UsdGeom.Xform.Define(stage, camera.GetPath().AppendChild("optical"))
         optical.AddOrientOp().Set(Gf.Quatf(0.0, 1.0, 0.0, 0.0))
         names = {links["base_link"]: S.frame(ns, "base_link"), optical.GetPrim(): S.frame(ns, "hand_camera_optical")}
-        names.update({links[name]: S.frame(ns, name) for name in S.UR5_LINKS})
+        names.update({links[name]: S.frame(ns, name) for name in (*S.UR5_LINKS, end)})
         deck_paths = [f"{self.root}/Deck/DeckSlot{i + 1}Floor" for i in range(cfg["deck_count"])]
         for path, name in zip(deck_paths, S.deck_frames(ns, cfg["deck_count"]), strict=True):
             names[stage.GetPrimAtPath(path)] = name
@@ -112,7 +123,7 @@ class Ur5Cell:
             prim.CreateAttribute("isaac:nameOverride", Sdf.ValueTypeNames.String).Set(name)
         skip = S.frame_skip(render_hz, cfg["camera_max_hz"])
         width, height = cfg["camera_resolution"]
-        dynamic = [str(links[name].GetPath()) for name in S.UR5_LINKS] + [str(optical.GetPath())]
+        dynamic = [str(links[name].GetPath()) for name in (*S.UR5_LINKS, end)] + [str(optical.GetPath())]
         keys = og.Controller.Keys
         og.Controller.edit(
             {"graph_path": f"{self.root}/SensorGraph", "evaluator_name": "execution"},
@@ -195,10 +206,12 @@ class Ur5Cell:
         if missing:
             raise RuntimeError(f"UR5 dofs {missing} missing; have {names}")
         self.arm_idx = np.array([robot.get_dof_index(n) for n in UR5_JOINTS])
-        links = {p.GetName(): str(p.GetPath()) for p in Usd.PrimRange(self.stage.GetPrimAtPath(self.prim_path))}
-        if "tool0" not in links:
-            raise RuntimeError(f"tool0 not under {self.prim_path}; links: {sorted(links)[:20]}")
-        self.tool = SingleXFormPrim(prim_path=links["tool0"], name="ur5_tool0")
+        links = {p.GetName(): str(p.GetPath()) for p in Usd.PrimRange(self.stage.GetPrimAtPath(self.prim_path),
+                                                                     Usd.TraverseInstanceProxies())}
+        end = self.end_link
+        if end not in links:
+            raise RuntimeError(f"{end} not under {self.prim_path}; links: {sorted(links)}")
+        self.tool = SingleXFormPrim(prim_path=links[end], name="ur5_end_link")
         kinematics = load_supported_lula_kinematics_solver_config("UR5")
         if not kinematics:
             raise RuntimeError("load_supported_lula_kinematics_solver_config('UR5') returned nothing")
@@ -207,7 +220,7 @@ class Ur5Cell:
         self.lula.set_robot_base_pose(robot_position=position, robot_orientation=orientation)
         self.solver = ArticulationKinematicsSolver(robot, self.lula, "tool0")
         self._action = ArticulationAction
-        self.log(f"ur5 ready joints={list(UR5_JOINTS)} tool0={links['tool0']} lula={kinematics} "
+        self.log(f"ur5 ready joints={list(UR5_JOINTS)} end_link={links[end]} ik_frame=tool0(lula) lula={kinematics} "
                  f"base_pose={common.format_values(position)}")
 
     # ---- motion helpers ----
