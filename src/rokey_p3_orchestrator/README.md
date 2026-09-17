@@ -30,6 +30,20 @@
 
 `ros_qos.py` 는 계약 2절의 QoS 약어(S·R·H·L)를 함수로 옮긴 것이고 `rclpy` 를 import 한다.
 
+## 실행 상태와 JSON의 역할 (현재 구현)
+
+| 대상 | 현재 역할 | 재시작 후 현재 상태 복원에 사용하나 |
+| --- | --- | --- |
+| `trip_fsm.py` / `orchestrator_node.py` | AMR별 트립 상태(`IDLE`, `DISPATCHING`, `TRANSIT` 등), epoch, 진행 중인 명령·주문을 실행 중 메모리에서 관리하고 ROS 액션·토픽으로 진행한다 | 아니요 |
+| `status_view.py` / `status_monitor` | 수신한 토픽으로 화면용 상태를 메모리에 모은다. 트립 단계는 이벤트로 추정하며 FSM 내부 상태를 읽지 않는다 | 아니요 |
+| `event_logger` 의 run별 `*.jsonl`·`meta.json` | 받은 이벤트·주문 상태·보관함 관측, 주문별 평가 판정, run 요약을 남긴다. 사람이 실행을 확인하고 지표·증거를 검토할 때 쓴다 | 아니요 |
+| Isaac ↔ ROS 어댑터의 JSON | `std_msgs/String` 토픽에 싣는 메시지 형식이다. 파일 저장 방식이 아니다 | 해당 없음 |
+| `experiments/protocols/*.json` | 실행 전에 정한 실험 조건이다. 실행 중 로봇 상태가 아니다 | 해당 없음 |
+
+run 파일의 `order_status.jsonl` 은 **주문 상태 메시지의 기록**이고, `orders.jsonl` 의 `SUCCESS` 는 `event_logger` 가 관측으로 판정한 **실험 결과**다. 어느 쪽도 지금 움직이는 로봇의 상태를 조회하는 저장소는 아니다. `Event.robot_id` 역시 이벤트가 가리키는 로봇 ID이지 DB의 로봇 행은 아니다. Python 파일은 이 동작을 정의하는 코드이며, 파일에 적힌 상태 이름이 현재 상태값으로 저장되는 것은 아니다.
+
+현재 `main` 에는 `robot_id` 별 최신 운영 상태(`IDLE`/`RUNNING` 등), 현재 작업명령 코드와 명령 이력을 영속적으로 저장·조회하는 DB가 없다. 그런 기능은 별도 요구사항과 계약으로 정의해야 한다. 그때도 현재 상태·명령 이력의 DB와 run별 검증 원본은 용도가 다르다. 이 절은 현행 구현의 경계를 설명하며 DB 방식이나 상태 코드 체계를 확정하지 않는다.
+
 ## order_generator
 
 - 주문 풀은 `config/order_pool.yaml` 이다. 계약 7절이 정한 위치이고 봉투 QR 이미지도 이 파일로 만든다.
