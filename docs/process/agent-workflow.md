@@ -58,3 +58,26 @@ AGENTS.md/CLAUDE.md는 행동 규약이다. CI는 형식과 기록 변경 여부
 Claude Code 의 파일 Read/Edit 권한 설정은 Bash 하위 프로세스까지 막는 OS 경계가 아니다.
 ([권한 문서](https://code.claude.com/docs/en/permissions), [메모리 import](https://code.claude.com/docs/en/memory))
 이 설정은 아직 적용하지 않았다. 첫 배포 전에 마스터 담당자가 한다.
+
+## 9/17 부터의 세션 운영
+
+9/17 부터는 `dev01` 한 대에 역할별 Claude Code 세션을 여럿 띄우고, 마스터 두 대에는 관측 세션을 하나씩 둔다.
+위 "마스터는 관측, 코드는 PR" 원칙은 그대로다.
+
+| 세션 | 하는 일 |
+| --- | --- |
+| 작전 | 지시문을 쓰고 세션 사이를 조율한다. 코드를 쓰지 않는다. Draft PR 을 `gh` 로 만든다 |
+| 팔 | orchestrator·manipulation 코드 PR |
+| 정비 | bringup·테스트 PR. ROS 실행은 docker `ros:jazzy` 이미지 안에서 한다 |
+| 기록 | 계약·ADR·실험 protocol·evidence·README 등 문서 PR. 코드는 읽기만 한다 |
+| Simu | `sim/` 의 Isaac 쪽 PR |
+| 마클1·마클2 | `master01`·`master02` 에서 관측만 한다. 코드·설정을 고치지 않는다 |
+
+- 세션마다 손대는 경로는 재범이 정한다. 작전 세션은 그 범위를 넓히지 못한다. 범위 밖이 필요하면 재범에게 묻는다.
+- PR 은 Draft 로 올리고 머지는 사람이 한다.
+- 문서와 PR 본문의 "통과" 는 명령과 그 출력이 함께 있을 때만 쓴다.
+- 관측 세션이 결함을 찾고, 코드 세션이 PR 로 고친다. 9/17 예:
+  - 마클 세션이 마스터에서 리셋 뒤 발행기가 새 요청을 보내지 않는 것을 찾았다. 끊긴 요청의 abort 결과가 새 epoch 의 요청 수를 채웠다 → #84.
+  - 정비 세션이 `event_logger` 의 run 경계 문제를 찾았다 → #87.
+- 프로세스는 PID 로 kill 하지 않는다. 이름 붙인 컨테이너(`docker kill -s INT <이름>`)나 tmux 세션(`tmux send-keys -t <세션> C-c`)만 내린다.
+  9/17 14:35 정비 세션이 끝난 원인이 이것이다. 검증 스크립트를 멈추려고 모은 PID 목록에 `systemd --user` 가 섞여 kill 됐고, 사용자 세션이 통째로 끝났다. 기계 재부팅은 아니었다.
