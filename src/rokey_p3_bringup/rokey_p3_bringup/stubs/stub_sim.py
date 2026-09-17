@@ -42,6 +42,7 @@ from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool
 
+from rokey_p3_bringup.shutdown import spin_until_interrupted
 from rokey_p3_bringup.stubs import common
 from rokey_p3_interfaces.msg import BeltState, CabinetObservation
 from rokey_p3_interfaces.srv import Dispense, Reset
@@ -319,13 +320,7 @@ def main(args=None):
     # 액션 실행 콜백이 스레드를 오래 잡는다. 코어 수가 적은 기계에서도 굶지 않게 고정한다.
     executor = MultiThreadedExecutor(num_threads=8)
     executor.add_node(node)
-    try:
-        executor.spin()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    spin_until_interrupted(node, executor)
 
 
 if __name__ == '__main__':

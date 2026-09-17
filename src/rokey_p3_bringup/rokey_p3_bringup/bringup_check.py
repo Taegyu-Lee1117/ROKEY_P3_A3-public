@@ -6,6 +6,8 @@
 import rclpy
 from rclpy.node import Node
 
+from rokey_p3_bringup.shutdown import spin_until_interrupted
+
 
 class BringupCheck(Node):
     """bringup_check 노드."""
@@ -19,13 +21,7 @@ def main(args=None):
     """콘솔 진입점."""
     rclpy.init(args=args)
     node = BringupCheck()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    spin_until_interrupted(node)
 
 
 if __name__ == '__main__':
