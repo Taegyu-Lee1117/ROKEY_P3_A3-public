@@ -10,7 +10,7 @@
 | 위치 | 무엇 |
 | --- | --- |
 | [`jaebeom/`](jaebeom/) | 임재범 |
-| [`jeonjehwan/`](jeonjehwan/) | 전재환 |
+| [`jeonjehwan/`](jeonjehwan/) | 전제환 |
 | [`taegyu-lee1117/`](taegyu-lee1117/) | 이태규 |
 | [`parksejun12/`](parksejun12/) | 박세준 |
 | [`topics/`](topics/README.md) | 여러 명이 같이 쓰는 안건. 모닝 스크럼 회의록이 여기 있다 |
@@ -34,5 +34,6 @@ inbox/taegyu-lee1117/2026-09-18-nav2-costmap-조사.md   ← 주제는 한국어
 - **남의 디렉토리에 파일을 만들지 않는다.** 남의 초안에 대한 의견은 내 디렉토리에 쓰고 그 파일을 링크한다.
 - `*-morning-scrum.md` 는 당일 할 일을 전달하므로 가독성 검토 대상이다. 내용은 여전히 미검토다.
 - 로그·데이터셋·가중치 원본은 외부 artifact 저장소에, 실행 기록은 [evidence](../evidence/README.md) 에 둔다.
-- 실행 코드와 ROS 패키지를 복사하지 않는다. `COLCON_IGNORE` 를 지운다.
+- 실행 코드와 ROS 패키지를 복사하지 않는다. `inbox/COLCON_IGNORE` 를 지우지 않는다.
+  이 파일이 있어야 colcon 이 inbox 를 빌드 대상으로 훑지 않는다.
 - 승격 절차는 [inbox 안내](../docs/process/inbox.md) 를 따른다.
