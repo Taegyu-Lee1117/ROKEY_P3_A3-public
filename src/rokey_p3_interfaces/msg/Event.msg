@@ -34,3 +34,4 @@ string ORDER_DONE="ORDER_DONE"
 string RETURNED="RETURNED"
 string DOCKED="DOCKED"
 string RESET_DONE="RESET_DONE"               # v1.1, orchestrator. Carries the new epoch
+string RESET_BEGIN="RESET_BEGIN"             # orchestrator. Carries the new epoch; starts the reset barrier. Control nodes stop commands until RESET_DONE

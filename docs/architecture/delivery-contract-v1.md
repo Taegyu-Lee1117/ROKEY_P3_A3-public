@@ -363,7 +363,7 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 
 #### orchestrator
 
-`REQUEST_ACCEPTED`(v1.1), `AMR_DOCKED_LOAD`, `LOAD_DONE`, `DEPARTED`, `ARRIVING`, `ARRIVED`, `AUTH_OK`, `AUTH_FAIL`, `CABINET_LOCKED`, `ORDER_DONE`, `RETURNED`, `DOCKED`, `DISPENSER_PAUSED`, `DISPENSER_RESUMED`, `REFILL_REQUESTED`, `RESET_DONE`(v1.1)
+`REQUEST_ACCEPTED`(v1.1), `AMR_DOCKED_LOAD`, `LOAD_DONE`, `DEPARTED`, `ARRIVING`, `ARRIVED`, `AUTH_OK`, `AUTH_FAIL`, `CABINET_LOCKED`, `ORDER_DONE`, `RETURNED`, `DOCKED`, `DISPENSER_PAUSED`, `DISPENSER_RESUMED`, `REFILL_REQUESTED`, `RESET_DONE`(v1.1), `RESET_BEGIN`(이름 추가, 발행 배선 전)
 
 #### isaac
 
@@ -465,6 +465,7 @@ zone id 규칙은 `rokey_p3_navigation/zones.py` 의 정규식이다: `pharm`, `
 - 액션 타임아웃은 sim time. 서비스 응답 시한은 wall.
 - `epoch` 는 orchestrator 가 유일하게 발급한다. 시작 1, 리셋마다 +1. 모든 `Event` 에 들어간다. 액션 결과·`TagRead`·`BeltState` 가 이전 epoch 의 요청에 대한 것이면 버린다.
 - sim time 이 되감기는 일은 리셋뿐이고, 되감기 전에 반드시 epoch 를 올린다([6절](#6-리셋-barrier)).
+  epoch 는 리셋 barrier 시작(6절 0)에 올리고 `/sim/reset` 호출 전에 확정한다. `/sim/reset` 과 `RESET_DONE` 은 그 epoch 를 싣는다.
 - 서버가 재시작되면 활성 goal 을 abort 하고 상태 토픽은 unknown 에서 시작한다(첫 발행 전까지 아무것도 내지 않는다). 오래된 `ARM_HOME` 으로 출발하지 않는다.
 
 ## 5. 인터락
@@ -517,10 +518,11 @@ guard 는 **실행하는 쪽이 거부**하고 orchestrator 도 보내기 전에
 
 리셋은 처리량에 안 들어간다. 순서를 어기면 이전 run 의 이벤트가 새 run 에 섞인다.
 
+0. orchestrator: epoch 를 올리고 `RESET_BEGIN`(새 epoch)을 낸다. UR5·M0609 제어 노드는 `RESET_BEGIN` 부터 `RESET_DONE` 까지 기존 실행·홈 복귀의 명령 발행을 멈추고 초기 자세 복원을 isaac 에 양보한다(fleet·base_driver 는 navigation 확인 필요).
 1. orchestrator: 새 `Deliver` goal 거부 상태로. 활성 `GoToZone`·`PickPouch`·`ScanTag`·`Refill` 을 cancel 하고 완료를 기다린다(최대 10 s wall). 안 끝나도 진행하되 run 기록에 남긴다.
-2. orchestrator → `/sim/reset(epoch + 1)`. isaac: 벨트·상판·보관함의 봉투 prim 삭제, 벨트 정지, 그리퍼 열기, AMR 을 `dock_k` 자세로, UR5 홈 자세, 인식표 배치 복원, M0609 홈 자세·그리퍼 열기·쥐고 있던 캐니스터와 리셋 전 보충으로 슬롯에 꽂힌 캐니스터 prim 삭제 후 선반 복원(씬 초기 배치는 그대로), `ok`.
+2. orchestrator → `/sim/reset(새 epoch)`. isaac: 벨트·상판·보관함의 봉투 prim 삭제, 벨트 정지, 그리퍼 열기, AMR 을 `dock_k` 자세로, UR5 홈 자세, 인식표 배치 복원, M0609 홈 자세·그리퍼 열기·쥐고 있던 캐니스터와 리셋 전 보충으로 슬롯에 꽂힌 캐니스터 prim 삭제 후 선반 복원(씬 초기 배치는 그대로), `ok`.
    M0609 의 물리 리셋 범위는 simulation 이 확인한다(미확인). m0609/arm 노드는 `RESET_DONE` 뒤 스스로 홈으로 가지만(#51) 이미 홈이면 명령을 내지 않으므로 isaac 리셋과 겹치지 않는다.
-3. orchestrator: 재고 데이터를 설정 파일 초기값으로, 요청 큐 비움, 주문 풀 사용 표시 초기화, `epoch` 갱신, `RESET_DONE`(새 epoch) 발행.
+3. orchestrator: 재고 데이터를 설정 파일 초기값으로, 요청 큐 비움, 주문 풀 사용 표시 초기화, `RESET_DONE`(새 epoch) 발행. epoch 는 0 에서 이미 확정됐다.
 4. fleet: `RESET_DONE` 을 보고 `initialpose` 를 `dock_k` 로, Nav2 costmap 초기화. arm: 캐시 폐기, `at_home` 재계산. pouch_detector: 캐시 없음.
 5. `RESET_DONE` 뒤 3 s wall 지나야 새 요청을 받는다.
 
