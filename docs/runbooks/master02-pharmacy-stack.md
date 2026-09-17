@@ -49,15 +49,31 @@
 
 ### `m2-stage`
 
-Isaac 셸 환경(`env -i …`)은 [보충 장면 runbook 2.1](master02-m0609-refill-stage.md#21-m2-stage)과 같다. 정본은 Simu README 의 `P3_ISAAC_ENV` 배열 방식이다.
-스테이지 인자(작전 전달):
+Isaac 셸 환경의 정본은 Simu README 의 `P3_ISAAC_ENV` 배열 방식이다. 9/17 에 풀어 쓴 `env -i …` 형태는 [보충 장면 runbook 2.1](master02-m0609-refill-stage.md#21-m2-stage)에 있다.
+
+**정본: `--preset demo-ros`.**
+- 출처: #100 브랜치 `9d0a441` 의 `sim/README.md` 0.7단계 "시연 때 띄우는 명령 (`--preset`)" 절이다. #100 머지 전이라 링크 대신 경로만 적는다.
+- 그 절이 기준이다. 아래는 옮긴 것이다(홈 줄임은 `$HOME` 으로 바꿈). Isaac 에서는 아직 실행하지 않았다(커밋 본문 "Isaac 미실행(인자 처리만)").
+
+```bash
+"${P3_ISAAC_ENV[@]}" $HOME/isaacsim/python.sh sim/standalone/pharmacy_stage.py --preset demo-ros \
+  --order-pool "$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml" "${P3_ASSETS[@]}" \
+  2>&1 | tee -i /tmp/p3-demo-ros.log
+grep -m1 'preset=' /tmp/p3-demo-ros.log
+```
+
+- `demo-ros` 가 바꾸는 기본값: `--mode ros --ros-refill-selfdemo --ros-pick-stand-in-s 5 --refill-loop 0`, `--rail-drive 1e5 1e4 5e4`. 명령줄에 적은 인자가 preset 보다 이긴다.
+- 첫 로그 줄 `[pharmacy_stage] preset=demo-ros resolved_args={…}` 로 띄운 값을 확인한다.
+- 자산 경로·주문 풀·도메인은 preset 에 없다. `P3_ASSETS`·`P3_REPO` 와 도메인 117 은 현장 값으로 준다.
+
+**9/17 실제로 친 형태**(작전 전달, preset 이전):
 
 ```bash
 $HOME/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode ros --ros-refill-selfdemo --ros-pick-stand-in-s 3 --order-pool $POOL <자산 인자>
 ```
 
-- `<자산 인자>`(M0609 USD 등)는 마클2 전달 대기.
-- tmux `send-keys` 로 감싼 전체 줄도 마클2 전달 대기.
+- 9/17 은 `--ros-pick-stand-in-s 3` 이었다. preset 은 5 다.
+- `<자산 인자>` 와 tmux `send-keys` 로 감싼 전체 줄은 마클2 전달 대기다.
 - `--ros-refill-selfdemo` 의 보충은 오케스트레이터와 무관한 화면용이다. 9/17 에는 리셋 간격이 짧아 한 바퀴도 끝내지 못했다.
 
 ### `m2-stack`
