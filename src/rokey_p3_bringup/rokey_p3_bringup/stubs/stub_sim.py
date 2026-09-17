@@ -54,6 +54,10 @@ class StubSim(Node):
         self.declare_parameter('belt_travel_s', 1.0)
         self.declare_parameter('clock_rate_hz', 60.0)
         self.declare_parameter('publish_clock', True)
+        # 리셋 실패 주입(검증용). 기본값이면 지금 거동이다. /sim/reset 마다 다시 읽어서 ros2 param set 으로 켜고 끈다.
+        self.declare_parameter('reset_fail', False)      # true 면 씬을 건드리지 않고 ok=false
+        # 응답 전 wall 대기. orchestrator reset_timeout_s 보다 길면 무응답과 같다
+        self.declare_parameter('reset_delay_s', 0.0)
         self._pool = common.load_pool_index(
             self.get_parameter('order_pool_file').value or common.default_pool_path())
         self._travel_s = float(self.get_parameter('belt_travel_s').value)
@@ -162,7 +166,23 @@ class StubSim(Node):
         return response
 
     def _on_reset(self, request, response):
-        """계약 6절 2. 봉투 prim 삭제, 벨트 정지, 그리퍼 열기."""
+        """계약 6절 2. 봉투 prim 삭제, 벨트 정지, 그리퍼 열기.
+
+        실패 주입: reset_delay_s 만큼 응답을 늦추고(그동안 씬은 그대로), reset_fail 이면 씬을 건드리지 않고
+        ok=false 로 답한다. 늦춘 응답도 결국 보낸다. 시한을 넘긴 orchestrator 에게는 늦은 응답이다.
+        """
+        delay = float(self.get_parameter('reset_delay_s').value)
+        if delay > 0.0:
+            self.get_logger().warning(
+                f'reset epoch={request.epoch}: reset_delay_s={delay:g} 만큼 응답을 늦춘다(실패 주입).')
+            deadline = time.monotonic() + delay
+            while rclpy.ok(context=self.context) and time.monotonic() < deadline:
+                time.sleep(0.05)
+        if bool(self.get_parameter('reset_fail').value):
+            self.get_logger().warning(f'reset epoch={request.epoch}: reset_fail=true. ok=false 로 답한다(실패 주입).')
+            response.ok = False
+            response.message = 'reset_fail'
+            return response
         self._belt = BeltState()
         self._holding = False
         self._cabinet.clear()
