@@ -1,13 +1,13 @@
 # sim — Isaac Sim 실행 코드
 
 Isaac Sim 전용 Python으로 실행할 코드와 GPU 현장에서 수행하는 검사를 둔다.
-현재 포함된 실행 코드는 [씬 로드 smoke 검사](tests/README.md)다.
-ROS Bridge·물리 제어·시나리오 실행기는 아직 이 디렉토리에 구현되지 않았다.
+현재 포함된 실행 코드는 [씬 로드 smoke 검사](tests/README.md)와 [0단계 빈 월드 + `/clock`](#0단계-빈-월드--clock)이다.
+씬·로봇·센서·벨트·조제기·`/sim/reset` 은 아직 이 디렉토리에 구현되지 않았다.
 
 ```text
 sim/
-├── tests/          # 현재: 씬 로드 smoke 검사
-└── standalone/     # 향후: 시뮬레이터 실행 스크립트; 필요할 때 생성
+├── tests/          # 씬 로드 smoke 검사(Isaac), minimal_clock 인자·상수 검사(일반 Python)
+└── standalone/     # minimal_clock.py: 빈 월드 + /clock (0단계)
 ```
 
 ## `src/`와의 경계
@@ -45,27 +45,197 @@ export P3_SCENE_PATH=/absolute/path/to/install/rokey_p3_description/share/rokey_
 경로를 찾기 위해 native ROS 전체 환경을 Isaac 셸에 source하지 않는다.
 입력 씬은 설치 산출물을 기준으로 하고 실제 경로·해시를 실행 기록에 남겨 오래된 설치본과 소스를 혼동하지 않는다.
 
+## 0단계: 빈 월드 + `/clock`
+
+`standalone/minimal_clock.py` 는 ground plane 하나만 있는 월드를 띄우고 ROS 2 브릿지로 `/clock` 만 낸다.
+[계약 v1](../docs/architecture/delivery-contract-v1.md) 2.1절(`/clock`: `rosgraph_msgs/Clock`, R, 60 Hz 목표, 작성자 isaac 하나)과
+4절(stamp 는 sim time, 리셋 barrier 밖에서 되감지 않음)만 다룬다. 로봇·센서·벨트·조제기·병원 씬·`/sim/reset` 은 없다(1단계 이후, simulation 레인).
+
+상태: **마스터 실행 미실행**. 아래 절차의 결과가 오기 전까지 이 스크립트가 도는지 모른다.
+
+### 구성
+
+- OmniGraph `/P3ClockGraph`: `OnPlaybackTick` → `IsaacReadSimulationTime` → `ROS2PublishClock`.
+  노드 id 와 연결은 NVIDIA `IsaacSim` 저장소 태그 `v5.1.0` 의 `standalone_examples/api/isaacsim.ros2.bridge/clock.py` 와 같다.
+- QoS: `qosProfile` 을 비운다. 5.1.0 `OgnROS2PublishClock.cpp` 는 빈 값이면 `rmw_qos_profile_default`(keep last, reliable, volatile)에 `queueSize`(10)를 깊이로 쓴다.
+- 되감기: `IsaacReadSimulationTime.inputs:resetOnStop` 을 `False` 로 **명시**한다. 5.1 [ROS 2 Clock 안내](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/ros2_tutorials/tutorial_ros2_clock.html)와
+  [노드 문서](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/py/source/extensions/isaacsim.core.nodes/docs/ogn/OgnIsaacReadSimulationTime.html)에 따르면 `False` 는 Stop/Play 에도 단조 증가다.
+  기본값이 `False` 지만 C++ 상태 초기값이 `true` 라서 기본값에 기대지 않는다.
+- 주기: 앱 업데이트 한 번에 `/clock` 한 번. 루프를 `--rate` 로 wall 기준 조절한다. 업데이트가 느리면 목표보다 낮게 나오고 따라잡으려 몰아 내지 않는다.
+  업데이트 한 번에 sim time 은 `render_dt` 만큼 간다. 그래서 기대 실시간 비율은 `render_dt × rate` 이고 시작 로그의 `expected_rtf` 에 찍힌다.
+- 종료: `SimulationApp` 은 생성 때 SIGINT 에 `close()` 없이 `sys.exit(0)` 하는 처리기를 건다(5.1.0 `simulation_app.py`). 스크립트가 그 처리기를 플래그로 바꿔 루프를 빠져나와 `simulation_app.close()` 를 부른다.
+  앱이 뜨기 전(`SimulationApp` 생성 중)의 Ctrl+C 는 NVIDIA 처리기가 받는다.
+
+인자:
+
+| 인자 | 기본값 | 무엇 |
+| --- | --- | --- |
+| `--headless` | 꺼짐 | 창 없이 |
+| `--rate` | `60` | 초당 앱 업데이트 목표(wall). `/clock` 발행 수와 같다 |
+| `--duration` | `0` | wall 초. 0 이면 SIGINT 까지 |
+| `--physics-dt` | Isaac 기본 | 물리 스텝(sim 초). 실제 값은 시작 로그 |
+| `--render-dt` | Isaac 기본 | 업데이트당 sim 초. 실제 값은 시작 로그 |
+| `--stop-play-after` | `0` | wall 초 뒤 timeline Stop → Play 한 번. 되감기 관측용. 0 이면 안 함 |
+
+로그 세 종류(각 한 줄):
+
+```text
+[minimal_clock] start isaac=... RMW_IMPLEMENTATION=... ROS_DOMAIN_ID=... ROS_DISTRO=... FASTRTPS_DEFAULT_PROFILES_FILE=... ld_internal_jazzy=... ld_opt_ros=... physics_dt=... render_dt=... rate_hz=... expected_rtf=... topic=/clock qos=reliable/volatile/keep_last depth=10 reset_on_stop=False
+[minimal_clock] stop_play sim_time_before=... sim_time_after=...
+[minimal_clock] stop reason=sigint|duration|app_stopped updates=... wall_s=... loop_hz=... sim_s=... rtf=... sim_time=...
+```
+
+`FASTRTPS_DEFAULT_PROFILES_FILE` 은 Isaac 프로세스에 넘어온 값일 뿐 내부 Fast DDS 가 그 파일을 읽었다는 뜻이 아니다(3b 에서 확인).
+`ld_internal_jazzy`·`ld_opt_ros` 는 `LD_LIBRARY_PATH` 에 Isaac 내부 Jazzy 라이브러리 경로와 `/opt/ros/` 가 있는지다. 어느 라이브러리가 실제로 로드됐는지는 아니다.
+`loop_hz` 는 wall 초당 업데이트(= `/clock` 발행) 수로 계약의 60 Hz 목표와 비교한다. `rtf` 는 같은 구간의 sim 초 / wall 초다.
+`ROS_DISTRO` 는 브릿지 확장이 켜진 뒤 읽는다. 비어 있으면 확장이 Ubuntu 버전으로 정해 넣는다(5.1.0 `extension.py`).
+
+### 내부 Jazzy 라이브러리 방식과 시스템 ROS
+
+근거(확인일 2026-09-17):
+- 5.1 [ROS 설치 안내](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/install_ros.html): Isaac 을 띄우는 터미널에서는 **Isaac 내부 라이브러리만** source 하거나
+  **Python 3.11 로 빌드한** ROS 2 만 source 한다. Ubuntu 24.04 의 시스템 Jazzy(Python 3.12)는 source 하지 않는다.
+  ROS 를 source 하지 않으면 Ubuntu 24.04 에서 내부 Jazzy 라이브러리를 자동으로 쓴다. 명시하려면 `ROS_DISTRO=jazzy`, `RMW_IMPLEMENTATION=rmw_fastrtps_cpp`,
+  `LD_LIBRARY_PATH` 에 `<isaacsim>/exts/isaacsim.ros2.bridge/jazzy/lib` 를 더한다.
+- 5.1.0 브릿지 `extension.py` 는 시작할 때 별도 프로세스로 `jazzy/lib` 를 로드해 보고, 실패하면 위 환경변수 안내를 찍고 확장을 끈다.
+
+그래서 **경우 A(내부 Jazzy, 상속 환경 없음)가 기본**이다. 경우 B(시스템 Jazzy 를 source 한 셸)는 문서상 지원 경로가 아니다.
+master02 의 `~/.bashrc` 는 `ROS_DOMAIN_ID=115`, `ROS_DISTRO=jazzy`, `RMW_IMPLEMENTATION=rmw_fastrtps_cpp`, `FASTRTPS_DEFAULT_PROFILES_FILE=$HOME/.ros/fastdds_whitelist.xml` 을 export 하고
+`/opt/ros` 는 자동 source 하지 않는다(마클 관측 2026-09-17, 로그인 셸 `LD_LIBRARY_PATH` 에 `/opt/ros` 항목 0).
+A 가 실패했을 때 원인을 가르려고만 B 를 돌린다. B 가 되더라도 기본 절차로 삼지 않고 결과를 PR 에 적는다.
+
+### master02 절차 (마클)
+
+계약 1절의 isaac 호스트는 master01 이지만 이 절차는 관측 가능한 master02 기준이다. master01 절차는 세준 확인 뒤에 적는다.
+관측만 한다. 코드·설정을 고치지 않는다. 명령마다 출력 원문과 exit code 를 남긴다.
+같은 기계에 다른 사람의 Isaac 프로세스가 돌 수 있다(2026-09-17 관측: `m0617_pick_place_fsm.py`, `/clock` 미발행). 끄지 않는다.
+
+**0. 준비** — 경로 두 개는 현장 값으로 바꾼다(마클 확인 필요: 저장소 클론 위치와 `rokey_p3_bringup` 이 설치된 워크스페이스).
+
+```bash
+export P3_REPO=/absolute/path/to/ROKEY_P3_A3      # 이 브랜치를 체크아웃한 클론
+export P3_WS_INSTALL=/absolute/path/to/install     # rokey_p3_bringup 이 든 colcon install
+git -C "$P3_REPO" rev-parse HEAD
+git -C "$P3_REPO" status --porcelain
+cat ~/isaacsim/VERSION
+ls ~/isaacsim/exts/isaacsim.ros2.bridge/jazzy/lib | head
+ls ~/isaacsim/standalone_examples/api/isaacsim.ros2.bridge/
+nvidia-smi --query-gpu=name,memory.used,memory.total --format=csv
+```
+
+**1. `/clock` 작성자가 아직 없는지** — ROS 셸(시스템 Jazzy)에서.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+export ROS_DOMAIN_ID=115 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+ros2 topic info /clock -v
+```
+
+발행자가 이미 있으면 멈추고 그 출력을 보고한다. 작성자는 하나여야 한다.
+
+**2A. Isaac 띄우기 — 경우 A(내부 Jazzy)**: 새 터미널. `env -i` 로 상속 환경을 버리고 필요한 값만 넘긴다.
+domain·RMW·DDS 프로파일 세 값은 `~/.bashrc` 에 있어도 `env -i` 가 지우므로 **명시해 넘긴다**([일정](../docs/planning/schedule.md) "교육장에서 최우선" 4번: Isaac 프로세스에 DDS 프로파일 전달).
+`FASTRTPS_DEFAULT_PROFILES_FILE` 은 [유선망 설정](../docs/setup/ros2-wired-network.md)의 whitelist 파일이다(master02 에 있음, 마클 관측: UDPv4 전용, `useBuiltinTransports` false, 127.0.0.1 과 10.10.0.1-10.10.0.4).
+우리 ROS 스택은 이 파일로 UDP 만 쓴다. Isaac 쪽이 이 파일을 안 읽으면 기본 전송(공유 메모리 + 모든 인터페이스 UDP)이 되어 경로가 어긋날 수 있다(가설, 미관측). 읽는지는 3b 에서 본다.
+
+```bash
+cd "$P3_REPO"
+env -i HOME="$HOME" USER="$USER" TERM="$TERM" PATH=/usr/local/bin:/usr/bin:/bin \
+  ROS_DISTRO=jazzy RMW_IMPLEMENTATION=rmw_fastrtps_cpp ROS_DOMAIN_ID=115 \
+  FASTRTPS_DEFAULT_PROFILES_FILE="$HOME/.ros/fastdds_whitelist.xml" \
+  LD_LIBRARY_PATH="$HOME/isaacsim/exts/isaacsim.ros2.bridge/jazzy/lib" \
+  ~/isaacsim/python.sh sim/standalone/minimal_clock.py --headless 2>&1 | tee -i /tmp/p3-minimal-clock-A.log
+```
+
+`[minimal_clock] start` 줄이 나오고 `FASTRTPS_DEFAULT_PROFILES_FILE=/home/rokey/.ros/fastdds_whitelist.xml ld_internal_jazzy=True ld_opt_ros=False` 인지 본다.
+`error` 줄이나 `ROS2 Bridge startup failed` 가 나오면 그 앞뒤 로그를 보고하고 2B 로 간다.
+
+**2B. 비교용 — 경우 B(시스템 Jazzy 를 source 한 셸)**: 2A 가 실패했을 때만. 5.1 문서상 지원 경로가 아니다.
+
+```bash
+cd "$P3_REPO"
+source /opt/ros/jazzy/setup.bash
+export ROS_DOMAIN_ID=115 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+~/isaacsim/python.sh sim/standalone/minimal_clock.py --headless 2>&1 | tee -i /tmp/p3-minimal-clock-B.log
+```
+
+**3. 발행 확인** — 1 의 ROS 셸에서, Isaac 이 도는 동안.
+
+```bash
+ros2 topic info /clock -v                 # 기대: Publisher count 1, Reliability RELIABLE, Durability VOLATILE
+timeout -s INT 15 ros2 topic hz /clock    # wall 기준 평균 Hz. 목표 60
+ros2 topic echo /clock --once; sleep 2; ros2 topic echo /clock --once   # 두 번째 sec/nanosec 가 더 크다
+```
+
+1 의 ROS 셸은 `~/.bashrc` 로 whitelist 프로파일을 이미 쓴다. `printenv FASTRTPS_DEFAULT_PROFILES_FILE` 출력도 함께 남긴다.
+
+**3b. Isaac 의 Fast DDS 가 whitelist 프로파일을 읽는지** — 마클 확인 필요. Isaac 이 도는 동안. 한 가지 결과만으로 판정하지 않고 셋을 모두 적는다.
+
+```bash
+pgrep -af 'sim/standalone/minimal_clock.py'; PID=$(pgrep -f 'sim/standalone/minimal_clock.py' | tail -n 1); echo "$PID"
+tr '\0' '\n' < /proc/$PID/environ | grep -E '^(FASTRTPS_DEFAULT_PROFILES_FILE|ROS_DOMAIN_ID|RMW_IMPLEMENTATION)='   # (a) 변수 전달
+ls -l /proc/$PID/fd 2>/dev/null | grep -c /dev/shm        # (b) 공유 메모리 파일 수. 프로파일이 읽혔으면 0 이어야 한다(useBuiltinTransports false)
+ss -uanp 2>/dev/null | grep "pid=$PID," | awk '{print $4}' | sort | uniq -c   # (c) UDP 소켓 주소. 0.0.0.0 과 특정 IP 중 무엇에 묶였는지
+```
+
+`python.sh` 셸과 그 자식 python 이 둘 다 잡힐 수 있다. `PID` 는 `pgrep -af` 목록에서 python 실행 파일 쪽이어야 한다. 셸이 골라졌으면 그 PID 로 바꿔 다시 본다.
+비교: 3b 를 끝낸 뒤 Isaac 을 Ctrl+C 로 내리고, 2A 명령에서 `FASTRTPS_DEFAULT_PROFILES_FILE=...` 줄만 뺀 채 다시 띄워 (b)·(c) 를 한 번 더 본다. 두 결과가 같으면 내부 Fast DDS 가 변수를 안 읽는다는 쪽이다.
+구독 쪽 비교(같은 기계라 둘 다 보일 수 있어 판정력은 약하다): whitelist 가 있는 셸과 없는 셸에서 각각 `ros2 topic hz /clock` 이 도는지.
+
+```bash
+env -u FASTRTPS_DEFAULT_PROFILES_FILE bash -c 'source /opt/ros/jazzy/setup.bash; ros2 daemon stop; timeout -s INT 10 ros2 topic hz /clock'
+bash -c 'source /opt/ros/jazzy/setup.bash; ros2 daemon stop; timeout -s INT 10 ros2 topic hz /clock'
+```
+
+**4. Stop/Play 에 되감기지 않는지** — Isaac 을 Ctrl+C 로 내리고 옵션을 붙여 다시 띄운다(2A 또는 성공한 경우의 명령 끝에 `--stop-play-after 10`).
+Isaac 로그의 `stop_play` 줄에서 `sim_time_after >= sim_time_before` 인지, 그 사이 ROS 셸에서 아래 출력의 `sec` 가 줄지 않는지 본다.
+
+```bash
+timeout -s INT 20 ros2 topic echo /clock --field clock.sec | uniq
+```
+
+**5. 스텁 한 바퀴를 Isaac `/clock` 으로** — Isaac 을 띄운 채 새 ROS 셸에서. 이 run 은 smoke 다.
+[protocol](../experiments/protocols/pharmacy-lap-pilot-v1.json) 상 기동 직후 epoch 1 트립은 시행이 아니므로 evidence 시행으로 세지 않는다.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source "$P3_WS_INSTALL/setup.bash"
+export ROS_DOMAIN_ID=115 RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+ros2 launch rokey_p3_bringup stub_loop.launch.py publish_clock:=false pharmacy_only:=true run_host:=master02
+```
+
+다른 ROS 셸에서 `ros2 topic info /clock -v` 가 여전히 발행자 1 인지 본다(`stub_sim` 이 내면 2).
+`order_generator` 로그의 `Deliver` 결과가 나오면 launch 터미널에서 **Ctrl+C**(SIGINT)로 내린다([배포 runbook 중지](../docs/runbooks/deployment.md#중지)).
+run 디렉토리는 `log_dir` 을 안 줬으면 `$ROS_HOME/rokey_p3/runs`(`ROS_HOME` 이 없으면 `~/.ros`) 아래 `<UTC>-master02-<hex>` 다.
+
+```bash
+RUN=$(ls -d "${ROS_HOME:-$HOME/.ros}"/rokey_p3/runs/*-master02-* | tail -n 1); echo "$RUN"
+ls "$RUN"                                   # orders.jsonl, meta.json 이 있어야 run 이 닫힌 것
+cat "$RUN/orders.jsonl"                     # 기대: HOLD_RETURN, reason pharmacy_only
+python3 "$P3_REPO/tools/aggregate_runs.py" --run "$RUN" --protocol "$P3_REPO/experiments/protocols/pharmacy-lap-pilot-v1.json"
+```
+
+**6. 종료** — Isaac 터미널에서 Ctrl+C. `tmux` 면 `tmux send-keys -t <세션> C-c`. `kill -TERM`·`kill-session`·`docker stop` 은 쓰지 않는다.
+
+```bash
+echo "exit=${PIPESTATUS[0]}"    # tee -i 파이프의 첫 명령(Isaac) exit code. 기대 0
+```
+
+`[minimal_clock] stop reason=sigint ... loop_hz=... rtf=...` 줄과 exit code 를 보고한다.
+
+**보고할 것**: 0 의 출력, 2A(와 2B) 로그 원문, 3·4·5 의 출력, 6 의 exit code. 관측과 판단을 나눠 적는다.
+
+### 1단계 후보(이 PR 범위 밖)
+
+- master02 `~/isaacsim/exts` 에 `isaacsim.ros2.sim_control` 이 있다(마클 관측). ROS 2 로 시뮬레이션을 제어하는 확장으로 보이며 `/sim/reset` 구현 후보다. 동작은 미확인.
+
 ## 향후 ROS Bridge 실행기
 
-Bridge를 추가할 때는 [NVIDIA 5.1 ROS 설치 안내](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/install_ros.html)의
-내부 Jazzy 라이브러리 방식 또는 Python 3.11로 빌드한 custom package 방식을 선택한다.
+센서·로봇 토픽을 더할 때도 위 내부 Jazzy 라이브러리 방식 또는 Python 3.11로 빌드한 custom package 방식 중 하나를 쓴다.
 Isaac 프로세스에 domain·RMW·DDS 파일 경로를 전달하고 실제 읽힌 설정을 확인한다.
 `~/.bashrc`에 값이 있다는 사실만으로 GUI·서비스·컨테이너의 환경 적용을 보장할 수 없다.
-
-`SimulationApp`을 만든 뒤 필요한 확장을 켜는 코드는 다음과 같은 순서를 따른다.
-이 예시만으로 Bridge 통신이나 물리 스텝이 검증되는 것은 아니다.
-
-```python
-from isaacsim import SimulationApp
-simulation_app = SimulationApp({"headless": True})
-
-from isaacsim.core.utils.extensions import enable_extension
-enable_extension("isaacsim.ros2.bridge")
-# 실행기에서 정상 초기화·통신 확인과 종료 처리를 구현한다.
-simulation_app.close()
-```
 
 `sim/outputs/`는 추적하지 않는 로컬 산출물 자리다.
 공유할 실측은 [evidence](../evidence/README.md)의 원본 보존·manifest·리뷰 흐름을 따른다.
 
-공식 자료 확인일: **2026-09-15**. 마스터에서의 실행 검증은 아직 없다.
+공식 자료 확인일: **2026-09-15**(씬 로드), **2026-09-17**(0단계 `/clock`). 마스터에서의 실행 검증은 아직 없다.
