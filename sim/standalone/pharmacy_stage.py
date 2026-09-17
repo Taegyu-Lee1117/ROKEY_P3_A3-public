@@ -526,8 +526,12 @@ def run(args):
         print(clock.format_start_line(clock.isaac_version_string(), clock.environment_summary(os.environ),
                                       world.get_physics_dt(), world.get_rendering_dt(), args.rate), flush=True)
 
+        sim_clock = {"last": 0.0}
+
         def sim_now():
-            return clock.read_graph_sim_time()
+            value = clock.read_graph_sim_time()
+            sim_clock["last"] = value
+            return value
 
         def emit(name, detail=""):
             text = bridge.encode(bridge.EVENTS, stamp=bridge.stamp(sim_now()), name=name,
@@ -1213,11 +1217,15 @@ def run(args):
                 next_tick = time.monotonic()
 
         elapsed = time.monotonic() - started
-        sim_elapsed = sim_now() - sim_started
         if stop_event.is_set():
             reason = "sigint"
         if reason == "app_stopped":
+            # Kit is already shutting down: reading the OmniGraph clock here printed two omni.graph object_lookup
+            # tracebacks (9/17 master02 window mode), so use the last sim time read inside the loop.
+            sim_elapsed = sim_clock["last"] - sim_started
             refill.log_app_state(simulation_app)
+        else:
+            sim_elapsed = sim_now() - sim_started
         log(f"stop reason={reason} updates={updates} wall_s={elapsed:.3f} "
             f"loop_hz={updates / elapsed if elapsed > 0 else 0.0:.2f} sim_s={sim_elapsed:.3f} "
             f"rtf={sim_elapsed / elapsed if elapsed > 0 else 0.0:.3f} dispensed={state['spawned']} "
