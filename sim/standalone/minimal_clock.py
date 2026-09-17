@@ -139,6 +139,8 @@ def keep_running(app_running, app_exiting, headless):
     The class example 7_pick_place_color.py (M0609 asset, read on dev01, not run by us) notes that headless
     is_running() can be False right away and loops on `is_running() or args.headless`. We do the same for
     headless but still stop once close/exit has begun, so a real shutdown is not spun forever.
+    NVIDIA's own 5.1.0 standalone_examples/api/isaacsim.simulation_app/livestream.py (headless) likewise loops on
+    `kit._app.is_running() and not kit.is_exiting()`, without the stage check.
     """
     if app_running:
         return True
