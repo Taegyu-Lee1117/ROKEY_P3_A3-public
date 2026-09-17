@@ -505,7 +505,7 @@ sha256sum "$M0609/Collected_m0609_gripper/m0609_gripper.usd" "$M0609/rmpflow/m06
 # 위 "자산" 의 기준 값 세 줄과 같아야 한다
 ```
 
-Isaac 실행 셸의 공통 앞부분(아래 명령들의 `…` 자리):
+Isaac 실행 셸의 공통 앞부분(아래 명령들의 `…` 자리). **이 배열 방식이 정본이다.** 9/17 마클2 는 `env -i` 를 풀어서 쳤고, 그 원문은 실제 실행 기록으로 `docs/runbooks/master02-m0609-refill-stage.md`(PR #103, 기록 세션, 머지 전)에 들어간다.
 
 ```bash
 cd "$P3_REPO"
@@ -585,7 +585,7 @@ source /opt/ros/jazzy/setup.bash && source "$P3_WS_INSTALL/setup.bash"
 ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill "{item_id: 'demo', slot: 0}"
 ```
 
-기대: feedback `phase` 가 `to_shelf`, `grasp`, `lift`, `to_slot`, `insert`, `retreat` 순서, 결과 `success: true`, `lot_id: lot-demo-01`. Isaac 로그의 `gripper close`/`gripper open`(와 `--attach` 면 `attach`/`release`).
+기대: feedback `phase` 가 `to_shelf`, `grasp`, `lift`, `to_slot`, `insert`, `retreat` 순서, 결과 `success: true`, `lot_id: ''`(#99 뒤로 빈 값). `/events` 의 `REFILL_DONE` `detail` 은 `<item_id> slot <a|b>` 꼴이다(로트 없음). Isaac 로그의 `gripper close`/`gripper open`(와 `--attach` 면 `attach`/`release`).
 실패 사유는 `m0609_arm` 로그에 있다([manipulation README](../src/rokey_p3_manipulation/README.md#m0609_arm) "실패"). 물리 파지로 `holding` 이 true 가 안 되면 3 을 `--attach` 로 다시 띄운다. 약통이 슬롯에 들어가고 그리퍼가 열린 뒤 `--respawn-delay-s` 가 지나면 `respawn` 줄과 함께 선반에 다시 놓이므로 같은 goal 을 반복해서 보낼 수 있다.
 종료는 `m0609_arm` 과 Isaac 모두 각 터미널에서 Ctrl+C(SIGINT). 종료 줄과 `echo "exit=${PIPESTATUS[0]}"` 를 보고한다.
 
