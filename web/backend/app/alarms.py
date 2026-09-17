@@ -1,7 +1,7 @@
 """알람 규칙 — 순수 함수.
 
 이 모듈은 ROS 를 import 하지 않는다. 입력은 평범한 dict/float 뿐이고,
-출력은 API.md §4 의 알람 객체(dict) 목록이다. 그래서 ROS 없이 테스트된다.
+출력은 api.md §4 의 알람 객체(dict) 목록이다. 그래서 ROS 없이 테스트된다.
 
 판정·정렬은 sim 시각(stamp)과 epoch 으로, 신선도(stale)는 wall 나이로 한다.
 """
@@ -87,7 +87,7 @@ def make_alarm(
     request_id: str | None = None,
     order_id: str | None = None,
 ) -> dict[str, Any]:
-    """API.md §4 의 알람 객체. 필드는 정확히 8개."""
+    """api.md §4 의 알람 객체. 필드는 정확히 8개."""
     return {
         "id": alarm_id(kind, request_id, order_id, epoch),
         "level": level,

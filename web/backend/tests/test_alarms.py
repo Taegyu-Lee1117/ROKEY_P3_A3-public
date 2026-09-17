@@ -1,4 +1,4 @@
-"""알람 규칙표(API.md §4.1) 테스트. ROS 없이 돈다."""
+"""알람 규칙표(api.md §4.1) 테스트. ROS 없이 돈다."""
 
 from __future__ import annotations
 

@@ -1,7 +1,7 @@
 # 관제 웹 서비스 — 백엔드
 
 ROKEY_P3_A3 의 ROS 2 상태를 HTTP/WebSocket 으로 내보내는 게이트웨이.
-**API 계약은 [`API.md`](API.md) 가 유일한 기준이다.** 프론트는 그것만 보면 된다.
+**API 계약은 [`api.md`](../api.md) 가 유일한 기준이다.** 프론트는 그것만 보면 된다.
 
 ---
 
@@ -110,7 +110,7 @@ python -m app.main --host 10.10.0.2 --port 8000 \
 | `--allow-commands` | 꺼짐 | `POST /api/reset`·`/api/requests` 를 연다 |
 | `--refill-timeout` | `120` | `REFILL_FAILED` 임계 (sim s) |
 | `--reset-timeout` | `35` | `RESET_STUCK` 임계 (wall s) |
-| `--mock-fault` | 없음 | **개발 전용**: 고장 흉내 (API.md §11). `--mock` 없이는 기동 거부 |
+| `--mock-fault` | 없음 | **개발 전용**: 고장 흉내 (api.md §11). `--mock` 없이는 기동 거부 |
 | `--robot-id` | `amr_1` | 구독할 AMR 이름 |
 | `--order-pool` | mock 은 저장소 원문 | `order_pool.yaml` 경로 |
 | `--zones-file` | 없음 | `zones.yaml` 경로 (**후보 표시용**, 검증 아님) |

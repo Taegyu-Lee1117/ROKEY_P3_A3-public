@@ -1,4 +1,4 @@
-"""API.md 와 서버가 어긋나지 않는지 본다.
+"""api.md 와 서버가 어긋나지 않는지 본다.
 
 계약 문서는 프론트가 **유일하게** 보는 것이다. 서버에 필드를 더하고 문서를 안 고치면
 프론트는 그 필드가 있는 줄도 모르고, 반대로 문서에만 있는 필드를 프론트가 기다리면
@@ -20,7 +20,7 @@ from app.main import LOG_LEVELS, REJECT_CODES
 from app.mock import apply_frame, load_fixture
 from app.state import WorldState
 
-DOC = (Path(__file__).resolve().parents[1] / "API.md").read_text(encoding="utf-8")
+DOC = (Path(__file__).resolve().parents[2] / "api.md").read_text(encoding="utf-8")
 NOW = datetime(2026, 9, 17, 8, 0, 0, tzinfo=timezone.utc)
 
 
@@ -62,14 +62,14 @@ def test_the_snapshot_is_not_trivially_empty():
 def test_every_snapshot_field_is_mentioned_in_the_contract(path):
     leaf = path.split(".")[-1]
     assert re.search(rf'"{re.escape(leaf)}"', DOC), (
-        f"snapshot 이 내는 `{path}` 가 API.md 에 없다. "
+        f"snapshot 이 내는 `{path}` 가 api.md 에 없다. "
         "서버에 필드를 더했으면 계약도 고쳐야 한다 — 프론트는 문서만 본다."
     )
 
 
 @pytest.mark.parametrize("code", REJECT_CODES)
 def test_every_reject_code_is_documented(code):
-    assert f"`{code}`" in DOC, f"거부 코드 `{code}` 가 API.md 에 없다"
+    assert f"`{code}`" in DOC, f"거부 코드 `{code}` 가 api.md 에 없다"
 
 
 @pytest.mark.parametrize("level", sorted(LOG_LEVELS))
@@ -86,14 +86,14 @@ def test_every_alarm_kind_is_documented():
         *(kind for kind, _ in TERMINAL_STATES.values()),
     }
     missing = sorted(k for k in kinds if k not in DOC)
-    assert not missing, f"알람 종류가 API.md 에 없다: {missing}"
+    assert not missing, f"알람 종류가 api.md 에 없다: {missing}"
 
 
 def test_every_fault_name_is_documented():
     from app.faults import SIMPLE_FAULTS, STALE_KEYS
 
     missing = [n for n in SIMPLE_FAULTS if f"`{n}`" not in DOC]
-    assert not missing, f"고장 이름이 API.md 에 없다: {missing}"
+    assert not missing, f"고장 이름이 api.md 에 없다: {missing}"
     assert all(key in DOC for key in STALE_KEYS)
 
 
@@ -103,7 +103,7 @@ def test_every_cli_flag_is_documented():
     flags = [a for action in build_parser()._actions for a in action.option_strings
              if a.startswith("--") and a != "--help"]
     missing = [f for f in flags if f"`{f}`" not in DOC]
-    assert not missing, f"실행 인자가 API.md 에 없다: {missing}"
+    assert not missing, f"실행 인자가 api.md 에 없다: {missing}"
 
 
 def test_the_documented_thresholds_match_the_code():
@@ -117,5 +117,5 @@ def test_the_documented_thresholds_match_the_code():
 
     for value, label in [(STALE_WALL_S, "1.0"), (CLOCK_STALE_WALL_S, "2.0"),
                          (DISPENSER_STALE_WALL_S, "3.0"), (RESET_SETTLE_WALL_S, "3.5")]:
-        assert f"{value:.1f}" == label, f"상수가 바뀌었다 — API.md 의 {label} s 도 고쳐라"
-        assert f"{label} s" in DOC, f"{label} s 임계가 API.md 에 없다"
+        assert f"{value:.1f}" == label, f"상수가 바뀌었다 — api.md 의 {label} s 도 고쳐라"
+        assert f"{label} s" in DOC, f"{label} s 임계가 api.md 에 없다"

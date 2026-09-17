@@ -115,7 +115,7 @@ class BridgeNode(Node):
         if sub.kind == "log":
             def on_log(msg):
                 record = convert(msg)
-                if record["level_value"] >= LOG_WARN:   # WARN 미만은 담지 않는다 (API.md §5)
+                if record["level_value"] >= LOG_WARN:   # WARN 미만은 담지 않는다 (api.md §5)
                     self._submit("log", record)
             return on_log
 
@@ -232,6 +232,6 @@ class RosBridge:
             return False, "/deliver 가 응답하지 않는다"
         handle = goal_future.result()
         if not handle.accepted:
-            # goal 거부에는 사유가 실려 오지 않는다 (API.md §0.4).
+            # goal 거부에는 사유가 실려 오지 않는다 (api.md §0.4).
             return False, "orchestrator 가 요청을 거부했다 (사유 없음)"
         return True, ""

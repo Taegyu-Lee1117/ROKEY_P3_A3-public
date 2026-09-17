@@ -242,8 +242,8 @@ means unknown, and unknown forbids both dispensing and picking."* 즉 벨트 상
 | 구간 | `reset_in_progress` | `accepting_requests` | `accept_after_wall` |
 |---|---|---|---|
 | 평소 | `false` | `true` | `null` |
-| `RESET_BEGIN` ~ `RESET_DONE` | **`true`** | `false` | `null` (언제 풀릴지 모른다) |
-| `RESET_DONE` ~ **+3.5 s wall** | `false` | **`false`** | 풀리는 시각 (ISO) |
+| `RESET_BEGIN` 부터 `RESET_DONE` 까지 | **`true`** | `false` | `null` (언제 풀릴지 모른다) |
+| `RESET_DONE` 부터 **3.5 s wall** 까지 | `false` | **`false`** | 풀리는 시각 (ISO) |
 | 그 뒤 | `false` | `true` | `null` |
 
 **`RESET_DONE` 이 왔다고 바로 넣을 수 있는 게 아니다.** orchestrator 는 `_accept_after` 까지

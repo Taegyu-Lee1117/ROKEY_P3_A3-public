@@ -1,4 +1,4 @@
-"""snapshot 조립 — API.md §1.
+"""snapshot 조립 — api.md §1.
 
 **얇게 유지한다.** 클론이 열리면 `rokey_p3_orchestrator.status_view` 의 `StatusModel` 과
 `event_key` 를 **그대로 import 해서** 이 파일의 이벤트 버퍼·정렬·단계 추정을 대체한다
@@ -34,7 +34,7 @@ TRIP_CLOSING = {"DOCKED"}
 
 
 def iso(dt: datetime) -> str:
-    """ISO 8601 UTC, 밀리초 3자리 (API.md §0.1)."""
+    """ISO 8601 UTC, 밀리초 3자리 (api.md §0.1)."""
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{dt.microsecond // 1000:03d}Z"
 
 
@@ -196,10 +196,21 @@ class WorldState:
         """
         return sorted(events, key=event_key)
 
-    def events_for(self, epoch: int | None, since: int, limit: int) -> list[dict[str, Any]]:
-        out = [e for e in self.events
-               if e["seq"] > since and (epoch is None or e["epoch"] == epoch)]
-        return self.ordered(out)[:limit]
+    def events_for(self, epoch: int | None, since: int,
+                   limit: int) -> tuple[list[dict[str, Any]], int, bool]:
+        """`since` 뒤의 이벤트 한 페이지. (이벤트, 다음 커서, 더 있나).
+
+        **페이지는 `seq`(커서 순)로 자르고, 자른 뒤에 `event_key` 로 줄 세운다.**
+        순서로 자르면 커서가 되돌아가거나 건너뛰어 **영영 안 오는 이벤트가 생긴다** —
+        `seq` 가 낮은데 `event_key` 가 늦은 이벤트(늦게 도착한 옛 이벤트)가 정확히 그렇다.
+        """
+        # self.events 는 도착 순서이므로 이 걸러내기는 seq 순을 지킨다.
+        matched = [e for e in self.events
+                   if e["seq"] > since and (epoch is None or e["epoch"] == epoch)]
+        page = matched[:limit]
+        has_more = len(matched) > limit
+        next_since = max((e["seq"] for e in page), default=since)
+        return self.ordered(page), next_since, has_more
 
     def _age(self, wall: datetime | None, now: datetime) -> float | None:
         return None if wall is None else max(0.0, (now - wall).total_seconds())
@@ -235,7 +246,7 @@ class WorldState:
             extra = detail_orders.get(order_id) or {}
             orders.append({
                 "order_id": order_id,
-                # detail 이 없으면 null. 외부 관찰로는 얻을 길이 없다 (API.md §1.3).
+                # detail 이 없으면 null. 외부 관찰로는 얻을 길이 없다 (api.md §1.3).
                 "patient_id": extra.get("patient_id"),
                 "item_id": extra.get("item_id"),
                 "state": st["state"],

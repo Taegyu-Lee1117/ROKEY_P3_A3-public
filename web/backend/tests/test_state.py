@@ -1,4 +1,4 @@
-"""snapshot 조립 테스트 (API.md §1). ROS 없이 돈다."""
+"""snapshot 조립 테스트 (api.md §1). ROS 없이 돈다."""
 
 from __future__ import annotations
 
@@ -38,15 +38,16 @@ def test_seq_starts_at_one_and_increases_by_one(state):
 def test_events_since_is_exclusive(state):
     for i in range(5):
         ev(state, "DEPARTED", float(i))
-    assert [e["seq"] for e in state.events_for(1, since=2, limit=10)] == [3, 4, 5]
+    page, _cursor, _more = state.events_for(1, since=2, limit=10)
+    assert [e["seq"] for e in page] == [3, 4, 5]
 
 
 def test_events_can_be_filtered_to_one_epoch(state):
     ev(state, "DEPARTED", 1.0, epoch=1)
     ev(state, "RESET_BEGIN", 2.0, epoch=2)
     ev(state, "DEPARTED", 3.0, epoch=2)
-    assert len(state.events_for(2, since=0, limit=10)) == 2
-    assert len(state.events_for(None, since=0, limit=10)) == 3
+    assert len(state.events_for(2, since=0, limit=10)[0]) == 2
+    assert len(state.events_for(None, since=0, limit=10)[0]) == 3
 
 
 def test_event_buffer_drops_the_oldest_not_the_newest():
@@ -487,3 +488,56 @@ def test_dispenser_events_from_isaac_do_not_disturb_the_trip(state):
     trip = state.snapshot(T0)["trip"]
     assert trip["phase"] == "moving", "조제기 이벤트가 트립 단계를 덮었다"
     assert trip["robot_id"] == "amr_1", "트립의 로봇이 dispenser 로 바뀌었다"
+
+
+# ── 페이지네이션: 커서로 자르고 나서 정렬한다 ───────────────────────────
+
+def test_paging_never_loses_an_event_that_arrived_out_of_order(state):
+    """순서로 자르면 seq 가 낮은데 event_key 가 늦은 것이 영영 안 온다.
+
+    실물에서 실제로 났다: 화면이 RESET_BEGIN·RESET_DONE 을 끝내 못 받았다.
+    """
+    for name, stamp in [("DOCKED", 30.0), ("REQUEST_ACCEPTED", 10.0), ("DEPARTED", 20.0)]:
+        ev(state, name, stamp, request_id="r1")
+
+    delivered: set[int] = set()
+    cursor = 0
+    for _ in range(10):
+        page, cursor, more = state.events_for(1, since=cursor, limit=2)
+        delivered |= {e["seq"] for e in page}
+        if not more:
+            break
+    assert delivered == {e["seq"] for e in state.events}, "커서를 돌렸는데 빠진 이벤트가 있다"
+
+
+def test_the_cursor_never_goes_backwards(state):
+    for name, stamp in [("DOCKED", 30.0), ("REQUEST_ACCEPTED", 10.0),
+                        ("DEPARTED", 20.0), ("ARRIVED", 25.0)]:
+        ev(state, name, stamp, request_id="r1")
+    cursor = 0
+    seen = [cursor]
+    for _ in range(10):
+        _page, cursor, more = state.events_for(1, since=cursor, limit=2)
+        seen.append(cursor)
+        if not more:
+            break
+    assert seen == sorted(seen), f"커서가 되돌아갔다: {seen}"
+
+
+def test_a_page_is_still_shown_in_event_key_order(state):
+    for name, stamp in [("DOCKED", 30.0), ("REQUEST_ACCEPTED", 10.0), ("DEPARTED", 20.0)]:
+        ev(state, name, stamp, request_id="r1")
+    page, _cursor, _more = state.events_for(1, since=0, limit=10)
+    stamps = [e["stamp"] for e in page]
+    assert stamps == sorted(stamps), f"페이지 안이 stamp 순이 아니다: {stamps}"
+
+
+def test_seq_is_not_contiguous_inside_one_epoch(state):
+    """epoch 로 거르면 seq 에 구멍이 난다 — 구멍으로 유실을 판단하면 안 된다."""
+    ev(state, "DEPARTED", 1.0, epoch=1)
+    ev(state, "RESET_BEGIN", 2.0, epoch=2)
+    ev(state, "DEPARTED", 3.0, epoch=2)
+    page, _cursor, _more = state.events_for(2, since=0, limit=10)
+    seqs = sorted(e["seq"] for e in page)
+    assert seqs == [2, 3], seqs
+    assert seqs[0] != 1, "1번은 다른 epoch 것이라 이 목록에 없다 — 구멍은 정상이다"

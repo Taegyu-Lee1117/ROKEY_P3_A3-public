@@ -66,7 +66,7 @@ LOG_LEVELS = {"warn": 30, "error": 40, "fatal": 50}
 
 
 def log(t: float, level: str, node: str, message: str) -> None:
-    """/rosout 한 줄. WARN 이상만 넣는다 (API.md §5).
+    """/rosout 한 줄. WARN 이상만 넣는다 (api.md §5).
 
     **문구는 예시다.** 실물에서 이 문장이 그대로 나온다는 뜻이 아니다 — 프론트가 에러 로그
     탭을 실데이터로 그려 볼 수 있게 모양만 맞춘 것이다.

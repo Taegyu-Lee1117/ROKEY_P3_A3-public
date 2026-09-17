@@ -1,4 +1,4 @@
-"""주문 풀 — `GET /api/order_pool` (API.md §7.3). 순수하게 유지한다(ROS import 없음).
+"""주문 풀 — `GET /api/order_pool` (api.md §7.3). 순수하게 유지한다(ROS import 없음).
 
 왜 필요한가: orchestrator 는 `order_id` 가 **주문 풀에 있고 미사용**일 때만 요청을 수락한다.
 웹에서 자유 입력을 받으면 거의 항상 goal 거부로 끝나므로, 고를 수 있는 목록을 서버가 준다.

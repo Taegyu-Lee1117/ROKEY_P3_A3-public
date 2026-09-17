@@ -5,7 +5,7 @@
 
 | 경로 | 무엇 | 주인 |
 |---|---|---|
-| [`API.md`](API.md) | **계약.** 서버와 화면 사이의 유일한 기준 | backend |
+| [`api.md`](api.md) | **계약.** 서버와 화면 사이의 유일한 기준 | backend |
 | [`backend/`](backend/) | ROS 2 상태를 HTTP/WebSocket 으로 내보내는 게이트웨이 | backend |
 | [`frontend/`](frontend/) | 브라우저 화면 | frontend |
 
@@ -27,7 +27,11 @@ ROS 도 Isaac 도 colcon 도 필요 없다. `--static` 을 주면 화면과 API 
 
 ## master02 시연 절차
 
-> **전제 — 아직 안 갖춰졌다:** 재범의 pip 설치 동의가 필요하다. `requirements.txt` 를 venv 안에
+> **전제 1 — Ubuntu 24.04 에서는 `python3.12-venv` 가 있어야 한다.**
+> 없으면 `python3 -m venv` 가 `ensurepip` 오류로 실패한다(시스템 pip 도 없다).
+> `sudo apt install python3.12-venv` 가 필요하고, **이건 시스템 변경이라 재범의 결정이다.**
+>
+> **전제 2 — pip 설치 동의.** `requirements.txt` 를 venv 안에
 > 설치하는 것뿐이고 시스템에는 손대지 않지만, **동의 전에는 이 절차를 시작하지 않는다.**
 
 master02 관측값: Python 3.12.3 · firefox·google-chrome 있음 · pypi 접속 됨 · 8000-8010 비어 있음.
@@ -105,7 +109,7 @@ tmux kill-session -t m2-web
 ## 이 디렉터리의 규칙
 
 - **`web/` 은 colcon 패키지가 아니다.** `COLCON_IGNORE` 가 있다.
-- **계약을 먼저 고친다.** 서버에 필드를 더하면 `API.md` 도 같이 고친다 — 프론트는 문서만 본다.
+- **계약을 먼저 고친다.** 서버에 필드를 더하면 `api.md` 도 같이 고친다 — 프론트는 문서만 본다.
   `backend/tests/test_contract_doc.py` 가 둘이 갈라지면 실패시킨다.
 - **원문을 베끼지 않는다.** 단계표·신호 목록·신선도 임계·이벤트 순서 키는
   `rokey_p3_orchestrator/status_view.py` 를 `import` 해서 쓴다(그 파일은 ROS 를 import 하지 않는다).

@@ -1,4 +1,4 @@
-"""관제 웹 서비스 백엔드 — FastAPI 앱. 계약은 API.md 가 기준이다.
+"""관제 웹 서비스 백엔드 — FastAPI 앱. 계약은 api.md 가 기준이다.
 
     python -m app.main --mock          # ROS 없이 fixture 재생 (프론트 개발용)
     python -m app.main                 # 실물 (ROS 2 Jazzy 환경 필요)
@@ -34,7 +34,7 @@ from app.state import WorldState
 # 실물은 서버 탐색을 포함해 30 s 까지 걸리지만, 개발에서 그만큼 기다릴 이유는 없다.
 MOCK_RESET_SECONDS = 1.0
 
-# WS push 를 합치는 주기 (API.md §3: 최대 5 Hz)
+# WS push 를 합치는 주기 (api.md §3: 최대 5 Hz)
 WS_MIN_INTERVAL_S = 0.2
 
 # 변화가 없어도 이 주기로는 한 번 보낸다.
@@ -264,12 +264,10 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
             want = int(epoch)
         else:
             return error(400, "bad_request", "epoch 은 정수이거나 'all' 이어야 한다")
-        events = state.events_for(want, since, limit + 1)
-        has_more = len(events) > limit
-        events = events[:limit]
+        events, next_since, has_more = state.events_for(want, since, limit)
         return {
             "epoch": want,
-            "next_since": events[-1]["seq"] if events else since,
+            "next_since": next_since,
             "has_more": has_more,
             "events": events,
         }
@@ -450,7 +448,7 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
         for order in orders:
             state.note_order({"request_id": request_id, "order_id": order["order_id"],
                               "state": 0, "stamp": state.clock_sim_s or 0.0})
-        # 웹이 직접 넣었으니 출처는 web_request 다 (API.md §1.3)
+        # 웹이 직접 넣었으니 출처는 web_request 다 (api.md §1.3)
         parsed = state.request_detail.get(request_id)
         if parsed is not None:
             parsed["mode_source"] = "web_request"

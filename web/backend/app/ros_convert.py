@@ -106,7 +106,7 @@ def dispenser_slot_to_dict(slot: Any) -> dict[str, Any]:
         "expiry": _text(slot, "expiry"),
         "count": _int(slot, "count"),
         "active": bool(_get(slot, "active", False)),
-        # capacity 는 msg 에 없다 — 만들지 않는다 (API.md §6.1).
+        # capacity 는 msg 에 없다 — 만들지 않는다 (api.md §6.1).
     }
 
 
@@ -163,7 +163,7 @@ def delivery_request_to_dict(msg: Any) -> dict[str, Any]:
 
 
 def log_to_dict(msg: Any) -> dict[str, Any]:
-    """`rcl_interfaces/msg/Log` → API.md §5 의 로그 객체.
+    """`rcl_interfaces/msg/Log` → api.md §5 의 로그 객체.
 
     `name` 이 노드 이름, `msg` 가 본문이다. stamp 는 header 가 아니라 최상위에 있다.
     """
