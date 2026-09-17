@@ -27,7 +27,7 @@ from app.faults import HELP as FAULT_HELP
 from app.faults import Faults, FaultSpecError, parse_faults
 from app.mock import DEFAULT_ORDER_POOL, MockPlayer, load_fixture
 from app.order_pool import PoolResult, load_pool, pool_from_fixture, with_used
-from app.zones import MOCK_ZONES, destinations, is_zone_id, load_zones
+from app.zones import MOCK_ZONES, default_zones_path, destinations, is_zone_id, load_zones
 from app.state import WorldState
 
 # mock 의 리셋이 RESET_BEGIN 에서 RESET_DONE 까지 걸리는 시간 (wall).
@@ -190,7 +190,7 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
                reset_timeout: float = RESET_TIMEOUT_WALL_S,
                order_pool: str | None = None, static_dir: str | None = None,
                zones_file: str | None = None, show_evaluator: bool = False,
-               faults: Faults | None = None,
+               faults: Faults | None = None, robot_id: str = "amr_1",
                autostart: bool = True) -> FastAPI:
     state = WorldState(
         refill_timeout_sim_s=refill_timeout,
@@ -202,6 +202,12 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
     faults = faults or Faults()
     state.mock_faults = faults.active
     hub = Hub(state)
+    bridge = None
+    if not mock:
+        # rclpy 는 여기서만 들어온다. --mock 경로는 ROS 없이 돌아야 하므로 지연 import 다.
+        from app.ros_bridge import RosBridge
+        bridge = RosBridge(state, robot_id=robot_id, show_evaluator=show_evaluator,
+                           allow_commands=allow_commands, on_change=hub.mark_dirty)
     player: MockPlayer | None = None
     if mock:
         player = MockPlayer(state, load_fixture(fixture_path), speed=speed, loop=loop,
@@ -214,15 +220,20 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
         hub.start()
         if autostart and player is not None:
             player.start()
+        if autostart and bridge is not None:
+            bridge.start()
         yield
         if player is not None:
             await player.stop()
+        if bridge is not None:
+            bridge.stop()
         await hub.stop()
 
     app = FastAPI(title="ROKEY P3 관제 백엔드", version="0.1.0", lifespan=lifespan)
     app.state.world = state
     app.state.hub = hub
     app.state.player = player
+    app.state.bridge = bridge
     app.state.allow_commands = allow_commands
     app.state.order_pool = order_pool
 
@@ -303,23 +314,31 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
         """`--order-pool` 이 있으면 그 파일, 없고 mock 이면 fixture 에서 만든다."""
         if order_pool:
             return load_pool(order_pool)
+        # 기본은 저장소 원문 — **실물에서도 같다.** orchestrator 가 읽는 그 파일이다.
+        # 풀이 비면 `check_request` 의 주문 검사가 통째로 건너뛰어져, 웹이 없는 주문도
+        # 수락해 버리고 거부는 실물에서야 드러난다.
+        if DEFAULT_ORDER_POOL is not None:
+            return load_pool(DEFAULT_ORDER_POOL)
         if player is not None:
-            # mock 기본은 저장소 원문. 저장소 밖에서 돌면 fixture 에서 짜낸다.
-            if DEFAULT_ORDER_POOL is not None:
-                return load_pool(DEFAULT_ORDER_POOL)
             return pool_from_fixture(player.fixture)
         return PoolResult([], [])
 
-    def current_zones() -> dict[str, str]:
-        """`--zones-file` 이 있으면 그 파일, 없으면 mock 의 고정 목록."""
-        return load_zones(zones_file) if zones_file else dict(MOCK_ZONES)
+    def current_zones() -> tuple[dict[str, str], str]:
+        """`--zones-file` → 저장소 원문 → 고정 목록 순으로 찾는다. (구역, 출처)."""
+        if zones_file:
+            return load_zones(zones_file), "file"
+        found = default_zones_path()
+        if found is not None:
+            return load_zones(found), "repo_default"
+        return dict(MOCK_ZONES), "mock"
 
     @app.get("/api/order_pool")
     def get_order_pool() -> dict[str, Any]:
         pool = current_pool()
         return {
             "source": ("file" if order_pool
-                       else ("mock_default" if player is not None else "none")),
+                       else ("repo_default" if DEFAULT_ORDER_POOL is not None
+                             else ("fixture" if player is not None else "none"))),
             "orders": with_used(pool.orders, state.used_order_ids),
             # 버려진 항목이 있으면 왜 버렸는지 말해 준다. 조용히 고치지 않는다.
             "problems": pool.problems,
@@ -327,11 +346,8 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
 
     @app.get("/api/destinations")
     def get_destinations() -> dict[str, Any]:
-        zones = current_zones()
-        return {
-            "source": "file" if zones_file else "mock",
-            "destinations": destinations(zones),
-        }
+        zones, source = current_zones()
+        return {"source": source, "destinations": destinations(zones)}
 
     # ── 명령 API (기본 403) ─────────────────────────────────────────────
 
@@ -339,8 +355,12 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
     async def post_reset():
         if not allow_commands:
             return error(403, "commands_disabled", "서버가 --allow-commands 없이 떴다")
-        if not mock:
-            return error(503, "no_ros", "ROS 브리지가 아직 붙지 않았다")
+        if bridge is not None:
+            ok, message = await asyncio.to_thread(bridge.call_reset)
+            if not ok:
+                return error(503, "no_ros", message)
+            # 새 epoch 은 뒤따르는 RESET_BEGIN 이 말한다 — message 를 파싱하지 않는다.
+            return JSONResponse({"ok": True, "accepted": True}, status_code=202)
         # mock 에서는 리셋을 흉내 낸다 — 프론트가 epoch 전환 화면을 시험할 수 있게.
         # **RESET_DONE 까지 반드시 낸다.** BEGIN 만 내면 barrier 가 영영 안 풀려
         # 이후 요청이 전부 barrier_running 으로 거부되고 RESET_STUCK 까지 뜬다.
@@ -367,8 +387,6 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
     async def post_request(req: Request):
         if not allow_commands:
             return error(403, "commands_disabled", "서버가 --allow-commands 없이 떴다")
-        if not mock:
-            return error(503, "no_ros", "ROS 브리지가 아직 붙지 않았다")
         try:
             body = await req.json()
         except Exception:  # noqa: BLE001 - 깨진 본문은 400 이지 500 이 아니다
@@ -381,6 +399,21 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
 
         # 1인·긴급의 실제 목적 침상은 요청의 destination_id 가 아니라
         # **주문 풀의 환자→bed 매핑이 우선한다.** 여기서 자동으로 채운다.
+        # 웹이 order_id 만 보냈으면 환자·약품을 풀에서 채운다. 안 채우면 orchestrator 가
+        # detail 에 빈 값을 싣고, 화면에 환자·약품이 영영 안 뜬다.
+        filled = []
+        for order in (body.get("orders") or []):
+            if not isinstance(order, dict):
+                filled.append(order)
+                continue
+            known = by_id.get(order.get("order_id", "")) or {}
+            filled.append({
+                "order_id": order.get("order_id", ""),
+                "patient_id": order.get("patient_id") or known.get("patient_id"),
+                "item_id": order.get("item_id") or known.get("item_id"),
+            })
+        body = {**body, "orders": filled}
+
         destination_source = "request"
         if body.get("mode") in (0, 1):
             beds = [by_id[o["order_id"]]["bed"]
@@ -393,6 +426,17 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
         verdict = check_request(body, state, now(), set(by_id), state.used_order_ids)
         if verdict is not None:
             return error(*verdict)
+
+        if bridge is not None:
+            # 실물에서는 orchestrator 가 판정한다. 위 검사는 사유를 붙이기 위한 선검사다.
+            ok, message = await asyncio.to_thread(bridge.send_delivery, body)
+            if not ok:
+                return error(409, "rejected", message)
+            return {"ok": True, "request_id": body["request_id"],
+                    "mode_source": "web_request",
+                    "destination_id": body.get("destination_id"),
+                    "destination_source": destination_source,
+                    "order_ids": [o["order_id"] for o in body["orders"]]}
 
         orders = body["orders"]
         detail = json.dumps(
@@ -441,6 +485,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--reset-timeout", type=float, default=RESET_TIMEOUT_WALL_S,
                    help=f"RESET_STUCK 임계 wall s (기본 {RESET_TIMEOUT_WALL_S:.0f}). "
                         "화면에서 확인하려면 3 정도로 줄여서 띄운다")
+    p.add_argument("--robot-id", default="amr_1", help="구독할 AMR 이름 (기본 amr_1)")
     p.add_argument("--order-pool", default=None, help="order_pool.yaml 경로")
     p.add_argument("--zones-file", default=None,
                    help="zones.yaml 경로. 목적지 후보를 kind 가 bed·room·station 인 구역으로 낸다")
@@ -464,16 +509,13 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if faults:
         print(f"** 고장 흉내 중 (개발 전용): {', '.join(faults.active)} **")
-    if not args.mock:
-        print("실물 모드의 ROS 브리지는 아직 없다 (저장소 클론 대기). 지금은 --mock 으로 띄워라.")
-        return 2
     import uvicorn
-    app = create_app(mock=True, fixture_path=args.fixture, speed=args.speed, loop=args.loop,
+    app = create_app(mock=args.mock, fixture_path=args.fixture, speed=args.speed, loop=args.loop,
                      allow_commands=args.allow_commands,
                      refill_timeout=args.refill_timeout, reset_timeout=args.reset_timeout,
                      order_pool=args.order_pool, static_dir=args.static,
                      zones_file=args.zones_file, show_evaluator=args.show_evaluator,
-                     faults=faults)
+                     faults=faults, robot_id=args.robot_id)
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0
 

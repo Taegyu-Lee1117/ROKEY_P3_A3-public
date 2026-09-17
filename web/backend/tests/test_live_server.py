@@ -106,7 +106,7 @@ def test_cors_header_is_present_for_a_cross_origin_dev_page(live_server):
 def test_order_pool_is_served_by_the_real_server(live_server):
     base, _ = live_server
     body = get_json(base, "/api/order_pool")
-    assert body["source"] == "mock_default"
+    assert body["source"] == "repo_default"
     assert all(set(o) == {"order_id", "patient_id", "item_id", "bed", "mode",
                           "mode_value", "used"} for o in body["orders"])
     assert body["problems"] == []

@@ -734,8 +734,12 @@ ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset "{epoch: 0}"
 | `used` | 이미 쓰인 주문. **`true` 는 고를 수 없다** |
 
 `source` — `"file"`(`--order-pool` 로 준 파일) /
-`"mock_default"`(mock 기본: **저장소의 `src/rokey_p3_orchestrator/config/order_pool.yaml` 원문**) /
-`"none"`(풀을 모른다).
+`"repo_default"`(기본: **저장소의 `src/rokey_p3_orchestrator/config/order_pool.yaml` 원문**.
+orchestrator 가 읽는 그 파일이고 **실물·mock 이 같다**) /
+`"fixture"`(저장소 밖 mock) / `"none"`(풀을 모른다).
+
+> **풀이 비면 주문 검사가 통째로 건너뛰어진다.** 그러면 웹이 없는 주문도 수락해 버리고,
+> 거부는 실물 goal 거부로만 드러난다(사유 없이). 풀을 못 읽으면 `problems` 를 봐라.
 
 #### 파일 스키마 (하나로 고정)
 
@@ -911,6 +915,7 @@ python3 -m venv --system-site-packages .venv
 | `--refill-timeout` | `120` | `REFILL_FAILED` 임계 (sim s) |
 | `--reset-timeout` | `35` | `RESET_STUCK` 임계 (**wall** s) |
 | `--mock-fault` | 없음 | **개발 전용, 시연 절차에 없음** — 고장 흉내 (§11) |
+| `--robot-id` | `amr_1` | 구독할 AMR 이름. 실물 모드에서 신호 토픽 접두가 된다 |
 | `--order-pool` | mock 은 저장소 원문 | `order_pool.yaml` 경로 (§7.3) |
 | `--zones-file` | 없음 | `zones.yaml` 경로. **후보 표시용**이고 검증에 안 쓴다 (§7.4) |
 | `--show-evaluator` | 꺼짐 | `/evaluator/cabinet` 관측을 snapshot 에 싣는다 (표시 전용) |

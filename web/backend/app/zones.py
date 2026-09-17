@@ -32,9 +32,20 @@ DESTINATION_KINDS = frozenset({"bed", "room", "station"})
 ZONE_ID_RE = re.compile(
     r"^(pharm|load|dock_[1-9][0-9]*|ward_[a-z]|station_[a-z]|room_[a-z][0-9]+|bed_[a-z][0-9]+)$")
 
-# zones.yaml 없이 mock 으로 띄웠을 때 **후보 목록**에 쓰는 구역. origin/main 에 실제로 있는 것뿐.
-# 검증용이 아니다 — 여기 없어도 정규식을 통과하면 수락된다.
+# zones.yaml 을 못 찾았을 때만 쓰는 후보 목록. 검증용이 아니다 —
+# 여기 없어도 정규식을 통과하면 수락된다.
 MOCK_ZONES: dict[str, str] = {"bed_a1": "bed", "station_a": "station"}
+
+#: 기본은 저장소 원문. simulation 소유 파일이라 **읽기만 한다.**
+_ZONES_RELATIVE = Path("src/rokey_p3_description/config/zones.yaml")
+
+
+def default_zones_path() -> Path | None:
+    for base in Path(__file__).resolve().parents:
+        candidate = base / _ZONES_RELATIVE
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def is_zone_id(destination_id: str | None) -> bool:

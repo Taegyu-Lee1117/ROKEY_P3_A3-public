@@ -111,7 +111,8 @@ python -m app.main --host 10.10.0.2 --port 8000 \
 | `--refill-timeout` | `120` | `REFILL_FAILED` 임계 (sim s) |
 | `--reset-timeout` | `35` | `RESET_STUCK` 임계 (wall s) |
 | `--mock-fault` | 없음 | **개발 전용**: 고장 흉내 (API.md §11). `--mock` 없이는 기동 거부 |
-| `--order-pool` | mock 은 원문 사본 | `order_pool.yaml` 경로 |
+| `--robot-id` | `amr_1` | 구독할 AMR 이름 |
+| `--order-pool` | mock 은 저장소 원문 | `order_pool.yaml` 경로 |
 | `--zones-file` | 없음 | `zones.yaml` 경로 (**후보 표시용**, 검증 아님) |
 | `--show-evaluator` | 꺼짐 | `/evaluator/cabinet` 을 snapshot 에 싣는다 |
 | `--speed` | `1.0` | mock 재생 배속 |

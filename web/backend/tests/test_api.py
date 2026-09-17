@@ -284,7 +284,7 @@ def test_a_malformed_body_is_400_not_500():
 def test_mock_serves_the_real_order_pool_by_default(client_state):
     client, _ = client_state
     body = client.get("/api/order_pool").json()
-    assert body["source"] == "mock_default"
+    assert body["source"] == "repo_default"
     assert [o["order_id"] for o in body["orders"]] == \
         ["ord-0001", "ord-0002", "ord-0003", "ord-0004"]
     assert all(o["used"] is False for o in body["orders"])
@@ -371,10 +371,13 @@ def test_a_missing_pool_file_says_so(tmp_path):
 
 # ── 목적지 (zones.yaml) ──────────────────────────────────────────────────
 
-def test_mock_destinations_are_only_the_zones_that_exist_on_main(client_state):
+def test_destinations_come_from_the_repo_zones_file(client_state):
+    """`--zones-file` 을 안 줘도 저장소 원문을 읽는다 — 손으로 적은 목록이 아니다."""
     client, _ = client_state
     body = client.get("/api/destinations").json()
-    assert body["source"] == "mock"
+    assert body["source"] == "repo_default"
+    # 지금 main 의 zones.yaml 은 load·dock_1·bed_a1·station_a 넷이고,
+    # 그중 배송 목적지가 될 수 있는 kind 는 bed·station 둘뿐이다.
     assert [d["destination_id"] for d in body["destinations"]] == ["bed_a1", "station_a"]
 
 
