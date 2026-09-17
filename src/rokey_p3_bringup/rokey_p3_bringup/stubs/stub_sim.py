@@ -3,6 +3,10 @@
 내는 것: /clock, /pharmacy/belt, /amr_1/gripper/holding, /evaluator/cabinet, DISPENSED, POUCH_AT_END.
 받는 것: /pharmacy/dispense, /sim/reset.
 
+/clock 작성자는 하나다(계약 4절). 브릿지가 /clock 을 내는 구성에서는 publish_clock=false 로
+/clock 을 내지 않고, use_sim_time=true 로 브릿지 시계를 따라 stamp 를 찍는다.
+publish_clock 과 use_sim_time 은 서로 반대여야 한다. launch 가 그렇게 묶는다.
+
 지름길 둘:
 - 봉투가 어느 보관함에 들어갔는지는 주문 풀 파일로 안다. 스텁은 볼 수 없다.
 - /clock 을 되감지 않는다. 리셋 때 씬 상태만 지운다. sim time 되감기는 Isaac 것이고 L3 에서 본다.
@@ -32,9 +36,17 @@ class StubSim(Node):
         self.declare_parameter('order_pool_file', '')
         self.declare_parameter('belt_travel_s', 1.0)
         self.declare_parameter('clock_rate_hz', 60.0)
+        self.declare_parameter('publish_clock', True)
         self._pool = common.load_pool_index(
             self.get_parameter('order_pool_file').value or common.default_pool_path())
         self._travel_s = float(self.get_parameter('belt_travel_s').value)
+        self._publishes_clock = bool(self.get_parameter('publish_clock').value)
+        use_sim_time = bool(self.get_parameter('use_sim_time').value)
+        if self._publishes_clock == use_sim_time:
+            # 둘 다 true 면 자기 /clock 을 기다리느라 타이머가 서고, 둘 다 false 면 stamp 가 wall 이 된다.
+            self.get_logger().warning(
+                f'publish_clock={self._publishes_clock} 인데 use_sim_time={use_sim_time} 이다. '
+                '서로 반대여야 한다(계약 4절).')
 
         self._started = time.monotonic()
         self._belt = BeltState()
@@ -43,7 +55,8 @@ class StubSim(Node):
         self._pending_at_end = None
         group = ReentrantCallbackGroup()
 
-        self._clock_pub = self.create_publisher(Clock, '/clock', reliable_qos())
+        if self._publishes_clock:
+            self._clock_pub = self.create_publisher(Clock, '/clock', reliable_qos())
         self._belt_pub = self.create_publisher(BeltState, '/pharmacy/belt', heartbeat_qos())
         self._holding_pub = self.create_publisher(
             Bool, f'/{common.NAMESPACE}/gripper/holding', heartbeat_qos())
@@ -54,20 +67,28 @@ class StubSim(Node):
         self.create_service(Dispense, '/pharmacy/dispense', self._on_dispense, callback_group=group)
         self.create_service(Reset, '/sim/reset', self._on_reset, callback_group=group)
 
-        rate = float(self.get_parameter('clock_rate_hz').value)
-        self.create_timer(1.0 / rate, self._publish_clock)
+        if self._publishes_clock:
+            rate = float(self.get_parameter('clock_rate_hz').value)
+            self.create_timer(1.0 / rate, self._publish_clock)
         self.create_timer(0.2, self._publish_belt)      # H = 5 Hz
         self.create_timer(0.1, self._publish_holding)   # H = 10 Hz
         self.create_timer(1.0, self._publish_cabinet)
         self.create_timer(0.05, self._advance_belt)
-        self.get_logger().info('stub_sim up. /clock 을 낸다. use_sim_time 은 쓰지 않는다.')
+        if self._publishes_clock:
+            self.get_logger().info('stub_sim up. /clock 을 낸다. use_sim_time 은 쓰지 않는다.')
+        else:
+            self.get_logger().info('stub_sim up. /clock 은 내지 않고 브릿지 /clock 을 따른다.')
 
     # 시간 ---------------------------------------------------------------
 
     def _seconds(self):
+        """벨트 이동 판정용 wall 경과. 스텁 내부 타이밍이지 측정값이 아니다."""
         return time.monotonic() - self._started
 
     def _stamp(self):
+        """sim time stamp(계약 4절). /clock 을 내지 않으면 브릿지 /clock 을 따른 노드 시계다."""
+        if not self._publishes_clock:
+            return self.get_clock().now().to_msg()
         seconds = self._seconds()
         return Time(sec=int(seconds), nanosec=int((seconds % 1.0) * 1e9))
 

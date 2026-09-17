@@ -26,8 +26,15 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `use_stub_m0609` | `true` | stub_arm 의 `/m0609/refill` 서버. `false` 면 `ros2 run rokey_p3_manipulation m0609_arm` 을 따로 띄운다 |
 | `max_requests` | `1` | 발행기가 보낼 요청 수. 0 이면 주문 풀 전부 |
 | `log_dir` | 빈 값 | run 기록 위치. 비우면 `$ROS_HOME/rokey_p3/runs` |
+| `publish_clock` | `true` | `stub_sim` 이 `/clock` 을 낸다. 브릿지가 `/clock` 을 낼 때 `false` |
 
-`stub_sim` 만 `use_sim_time` 을 쓰지 않는다. `/clock` 을 만드는 쪽이기 때문이다(계약 4절).
+`/clock` 작성자는 하나다(계약 4절). 기본값에서는 `stub_sim` 이 `/clock` 을 만들고, 그래서 `stub_sim` 만 `use_sim_time` 을 쓰지 않는다.
+브릿지가 `/clock` 을 내는 구성에서는 `publish_clock:=false` 를 준다. `stub_sim` 은 `/clock` 을 내지 않고
+`use_sim_time=true` 로 브릿지 시계를 따라 `belt`·`cabinet`·이벤트 stamp 를 찍는다. 벨트 이동 시간은 그대로 wall 이다.
+
+```bash
+ros2 launch rokey_p3_bringup stub_loop.launch.py publish_clock:=false
+```
 
 ## 스텁이 지키는 것과 흉내 내는 것
 
