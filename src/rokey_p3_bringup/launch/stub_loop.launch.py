@@ -18,6 +18,11 @@ protocol pharmacy-lap-pilot-v1 조건(조제실 구간, 보충 유도 재고)도
 각 노드가 지금처럼 rokey_p3_orchestrator share 의 config 기본 파일을 읽는다.
 
     ros2 launch rokey_p3_bringup stub_loop.launch.py pharmacy_only:=true dispenser_file:=/path/dispenser.yaml
+
+Isaac 조제실 스테이지가 JSON 토픽으로 조제기·벨트·리셋을 맡으면 use_isaac_adapter 하나로 바꾼다.
+stub_sim 의 /pharmacy/dispense·/sim/reset·/pharmacy/belt 를 끄고 isaac_adapter 를 켠다. 나머지 stub_sim 기능은 그대로다.
+
+    ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true
 """
 
 from launch import LaunchDescription
@@ -62,7 +67,13 @@ def generate_launch_description():
         description='주문 풀 파일. orchestrator·order_generator·stub_sim·stub_arm·stub_detector 가 같이 읽는다. '
                     '비우면 share 의 config/order_pool.yaml'))
 
+    arguments.append(DeclareLaunchArgument(
+        'use_isaac_adapter', default_value='false',
+        description='true 면 stub_sim 의 조제기·리셋·벨트를 끄고 isaac_adapter 가 Isaac JSON 토픽으로 맡는다'))
+
     sim_time = [{'use_sim_time': True}]
+    use_isaac_adapter = LaunchConfiguration('use_isaac_adapter')
+    stub_sim_serves = ParameterValue(NotSubstitution(use_isaac_adapter), value_type=bool)
     stub = {name: IfCondition(LaunchConfiguration(name)) for name in STUBS}
     publish_clock = LaunchConfiguration('publish_clock')
     # 풀을 읽는 노드는 모두 같은 파일을 봐야 한다. 빈 값은 문자열로 넘겨 노드가 기본 파일로 간다.
@@ -91,7 +102,12 @@ def generate_launch_description():
                  'publish_clock': ParameterValue(publish_clock, value_type=bool),
                  'use_sim_time': ParameterValue(NotSubstitution(publish_clock), value_type=bool),
                  'emulate_m0609': ParameterValue(LaunchConfiguration('emulate_m0609'), value_type=bool),
+                 'serve_dispense': stub_sim_serves,
+                 'serve_reset': stub_sim_serves,
+                 'publish_belt': stub_sim_serves,
              }], output='screen', condition=stub['use_stub_sim']),
+        Node(package='rokey_p3_bringup', executable='isaac_adapter', name='isaac_adapter',
+             parameters=sim_time, output='screen', condition=IfCondition(use_isaac_adapter)),
         Node(package='rokey_p3_bringup', executable='stub_fleet', name='stub_fleet',
              parameters=sim_time, output='screen', condition=stub['use_stub_fleet']),
         Node(package='rokey_p3_bringup', executable='stub_arm', name='stub_arm',

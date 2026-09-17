@@ -35,6 +35,7 @@ STUB_LOOP_ARGUMENTS = {
     'pharmacy_only': 'false',
     'dispenser_file': '',
     'order_pool_file': '',
+    'use_isaac_adapter': 'false',
 }
 
 
@@ -49,8 +50,9 @@ def test_stub_loop_launch_declares_every_argument_with_its_default():
     assert declared == STUB_LOOP_ARGUMENTS
 
 
-def test_stub_loop_launch_runs_the_three_orchestration_nodes_and_four_stubs():
+def test_stub_loop_launch_runs_the_three_orchestration_nodes_four_stubs_and_the_isaac_adapter():
     launch_ros = pytest.importorskip('launch_ros')
     description = load('stub_loop.launch.py')
     nodes = [e for e in description.entities if isinstance(e, launch_ros.actions.Node)]
-    assert len(nodes) == 7
+    # 오케스트레이션 셋, 스텁 넷, use_isaac_adapter 로 켜는 isaac_adapter 하나
+    assert len(nodes) == 8

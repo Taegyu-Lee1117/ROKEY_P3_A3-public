@@ -1,0 +1,104 @@
+"""테스트용 가짜 Isaac. sim/README.md 의 JSON 표(v1)대로만 말한다. 조제실 스테이지를 대신한다.
+
+- /isaac/pharmacy/dispense_request 에 표의 판정 순서로 답한다(unknown_order → belt_occupied → 수락).
+  수락하면 벨트에 봉투를 올리고 DISPENSED, belt_travel_s(wall) 뒤 at_end 와 POUCH_AT_END 를 낸다.
+- /isaac/sim/reset_request 에 벨트를 비우고 epoch 를 그대로 돌려준다.
+  이후 belt·events 에 그 epoch 를 싣는다. 첫 리셋 전은 0.
+- /isaac/pharmacy/belt 를 5 Hz(wall) 로 낸다. stamp 는 sim time(use_sim_time, 스텁의 /clock)이다.
+- 형식 오류인 요청에는 답하지 않는다(표와 같다).
+
+지름길 하나: 실물 Isaac 은 봉투가 집힌 것을 물리로 안다.
+가짜는 볼 수 없어서 계약 /events 의 POUCH_PICKED 로 벨트를 비운다.
+"""
+
+import time
+
+from rclpy.node import Node
+from rclpy.parameter import Parameter
+from std_msgs.msg import String
+
+from rokey_p3_bringup import isaac_json
+from rokey_p3_bringup.stubs import common
+from rokey_p3_interfaces.msg import Event
+from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
+
+
+class FakeIsaac(Node):
+    """fake_isaac 노드."""
+
+    def __init__(self, pool_path, belt_travel_s=0.3):
+        super().__init__('fake_isaac', parameter_overrides=[Parameter('use_sim_time', value=True)])
+        self._pool = common.load_pool_index(pool_path)
+        self._travel_s = belt_travel_s
+        self.epoch = 0
+        self.requests = []           # 받은 JSON 원문(형식 오류 포함)
+        self._belt = {'occupied': False, 'at_end': False, 'order_id': ''}
+        self._request_id = ''
+        self._at_end_wall = None
+
+        self._dispense_pub = self.create_publisher(String, '/isaac/pharmacy/dispense_response', reliable_qos(10))
+        self._reset_pub = self.create_publisher(String, '/isaac/sim/reset_response', reliable_qos(10))
+        self._belt_pub = self.create_publisher(String, '/isaac/pharmacy/belt', heartbeat_qos())
+        self._event_pub = self.create_publisher(String, '/isaac/events', latched_qos(500))
+        self.create_subscription(String, '/isaac/pharmacy/dispense_request', self._on_dispense, reliable_qos(10))
+        self.create_subscription(String, '/isaac/sim/reset_request', self._on_reset, reliable_qos(10))
+        self.create_subscription(Event, '/events', self._on_contract_event, latched_qos(500))
+        self.create_timer(0.2, self._publish_belt)
+        self.create_timer(0.05, self._advance)
+
+    def _now(self):
+        stamp = self.get_clock().now().to_msg()
+        return stamp.sec, stamp.nanosec
+
+    def _emit(self, name, order_id):
+        self._event_pub.publish(String(data=isaac_json.event(*self._now(), name, self._request_id, order_id,
+                                                             self.epoch)))
+
+    def _on_dispense(self, msg):
+        self.requests.append(msg.data)
+        try:
+            request = isaac_json.parse_dispense_request(msg.data)
+        except isaac_json.IsaacJsonError as error:
+            self.get_logger().warning(f'dispense_request 형식 오류, 답하지 않는다: {error}')
+            return
+        if request['order_id'] not in self._pool:
+            accepted, message = False, 'unknown_order'
+        elif self._belt['occupied']:
+            accepted, message = False, 'belt_occupied'
+        else:
+            accepted, message = True, ''
+            self._belt = {'occupied': True, 'at_end': False, 'order_id': request['order_id']}
+            self._request_id = request['request_id']
+            self._at_end_wall = time.monotonic() + self._travel_s
+            self._emit('DISPENSED', request['order_id'])
+        self._dispense_pub.publish(String(data=isaac_json.dispense_response(
+            request['request_id'], request['order_id'], accepted, message)))
+
+    def _on_reset(self, msg):
+        self.requests.append(msg.data)
+        try:
+            request = isaac_json.parse_reset_request(msg.data)
+        except isaac_json.IsaacJsonError as error:
+            self.get_logger().warning(f'reset_request 형식 오류, 답하지 않는다: {error}')
+            return
+        self.epoch = request['epoch']
+        self._belt = {'occupied': False, 'at_end': False, 'order_id': ''}
+        self._request_id = ''
+        self._at_end_wall = None
+        self._reset_pub.publish(String(data=isaac_json.reset_response(request['epoch'], True)))
+
+    def _on_contract_event(self, msg):
+        if msg.name == 'POUCH_PICKED' and self._belt['occupied'] and msg.order_id == self._belt['order_id']:
+            self._belt = {'occupied': False, 'at_end': False, 'order_id': ''}
+            self._at_end_wall = None
+
+    def _advance(self):
+        if self._at_end_wall is None or time.monotonic() < self._at_end_wall:
+            return
+        self._at_end_wall = None
+        self._belt['at_end'] = True
+        self._emit('POUCH_AT_END', self._belt['order_id'])
+
+    def _publish_belt(self):
+        self._belt_pub.publish(String(data=isaac_json.belt(
+            *self._now(), self._belt['occupied'], self._belt['at_end'], self._belt['order_id'], self.epoch)))

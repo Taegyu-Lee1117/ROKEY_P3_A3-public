@@ -23,6 +23,7 @@ setup(
     entry_points={
         'console_scripts': [
             'bringup_check = rokey_p3_bringup.bringup_check:main',
+            'isaac_adapter = rokey_p3_bringup.isaac_adapter:main',
             'stub_arm = rokey_p3_bringup.stubs.stub_arm:main',
             'stub_fleet = rokey_p3_bringup.stubs.stub_fleet:main',
             'stub_sim = rokey_p3_bringup.stubs.stub_sim:main',

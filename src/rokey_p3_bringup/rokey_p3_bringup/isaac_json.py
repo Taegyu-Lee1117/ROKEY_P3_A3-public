@@ -1,0 +1,170 @@
+"""Isaac ↔ ROS 어댑터의 JSON 형식. ROS 를 import 하지 않는다.
+
+기준 문서는 sim/README.md "Isaac ↔ ROS 어댑터 인터페이스 (JSON, v1)" 표다(Simu 소유, 5ac8628 에서 읽음).
+- 모든 메시지는 JSON 객체 하나이고 "v": 1 이다. 정의에 없는 필드가 있거나 빠진 필드가 있으면 형식 오류다.
+- stamp 는 {"sec": int, "nanosec": int} sim time. epoch 는 uint32.
+- Isaac 은 /isaac/events 에 DISPENSED·POUCH_AT_END 만 내고 robot_id 는 dispenser 다.
+
+파서는 형식 오류면 IsaacJsonError 를 내고, 맞으면 필드 dict 를 돌려준다. 만들기는 키를 정렬해 쓴다(Isaac 과 같다).
+"""
+
+import json
+
+VERSION = 1
+UINT32_MAX = 2 ** 32 - 1
+DISPENSE_REJECT_MESSAGES = ('belt_occupied', 'unknown_order', 'not_ready')
+EVENT_NAMES = ('DISPENSED', 'POUCH_AT_END')
+EVENT_ROBOT_ID = 'dispenser'
+
+DISPENSE_REQUEST_FIELDS = ('v', 'request_id', 'order_id')
+DISPENSE_RESPONSE_FIELDS = ('v', 'request_id', 'order_id', 'accepted', 'message')
+RESET_REQUEST_FIELDS = ('v', 'epoch')
+RESET_RESPONSE_FIELDS = ('v', 'epoch', 'ok', 'message')
+BELT_FIELDS = ('v', 'stamp', 'occupied', 'at_end', 'order_id', 'epoch')
+EVENT_FIELDS = ('v', 'stamp', 'name', 'request_id', 'order_id', 'robot_id', 'epoch', 'detail')
+
+
+class IsaacJsonError(ValueError):
+    """형식 오류. 메시지는 로그 한 줄에 그대로 쓴다."""
+
+
+def dumps(fields):
+    return json.dumps(fields, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+
+
+def _object(text, fields):
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError) as error:
+        raise IsaacJsonError(f'JSON 이 아니다: {error}') from None
+    if not isinstance(data, dict):
+        raise IsaacJsonError(f'JSON 객체가 아니다: {type(data).__name__}')
+    missing = [name for name in fields if name not in data]
+    extra = sorted(name for name in data if name not in fields)
+    if missing or extra:
+        raise IsaacJsonError(f'필드가 표와 다르다. 빠짐 {missing}, 정의 밖 {extra}')
+    if type(data['v']) is not int or data['v'] != VERSION:
+        raise IsaacJsonError(f'v={data["v"]!r} 는 {VERSION} 이 아니다')
+    return data
+
+
+def _string(data, name, non_empty=False):
+    value = data[name]
+    if not isinstance(value, str):
+        raise IsaacJsonError(f'{name} 이 문자열이 아니다: {value!r}')
+    if non_empty and not value:
+        raise IsaacJsonError(f'{name} 이 비어 있다')
+    return value
+
+
+def _bool(data, name):
+    value = data[name]
+    if not isinstance(value, bool):
+        raise IsaacJsonError(f'{name} 이 bool 이 아니다: {value!r}')
+    return value
+
+
+def _uint32(data, name):
+    value = data[name]
+    if type(value) is not int or not 0 <= value <= UINT32_MAX:
+        raise IsaacJsonError(f'{name} 이 uint32 가 아니다: {value!r}')
+    return value
+
+
+def _stamp(data):
+    value = data['stamp']
+    if not isinstance(value, dict) or sorted(value) != ['nanosec', 'sec']:
+        raise IsaacJsonError(f'stamp 가 {{"sec","nanosec"}} 가 아니다: {value!r}')
+    sec, nanosec = value['sec'], value['nanosec']
+    if type(sec) is not int or type(nanosec) is not int or sec < 0 or not 0 <= nanosec < 1_000_000_000:
+        raise IsaacJsonError(f'stamp 값이 맞지 않다: {value!r}')
+    return sec, nanosec
+
+
+# 어댑터 → Isaac ---------------------------------------------------------------
+
+def dispense_request(request_id, order_id):
+    """request_id 가 비었으면 Isaac 이 응답하지 않으므로 보내기 전에 막는다."""
+    if not request_id:
+        raise IsaacJsonError('request_id 가 비어 있다')
+    return dumps({'v': VERSION, 'request_id': request_id, 'order_id': order_id})
+
+
+def reset_request(epoch):
+    return dumps({'v': VERSION, 'epoch': int(epoch)})
+
+
+def parse_dispense_request(text):
+    data = _object(text, DISPENSE_REQUEST_FIELDS)
+    return {'request_id': _string(data, 'request_id', non_empty=True), 'order_id': _string(data, 'order_id')}
+
+
+def parse_reset_request(text):
+    return {'epoch': _uint32(_object(text, RESET_REQUEST_FIELDS), 'epoch')}
+
+
+# Isaac → 어댑터 ---------------------------------------------------------------
+
+def parse_dispense_response(text):
+    data = _object(text, DISPENSE_RESPONSE_FIELDS)
+    accepted = _bool(data, 'accepted')
+    message = _string(data, 'message')
+    if accepted and message:
+        raise IsaacJsonError(f'수락인데 message 가 비어 있지 않다: {message!r}')
+    if not accepted and message not in DISPENSE_REJECT_MESSAGES:
+        raise IsaacJsonError(f'거부 message {message!r} 가 {DISPENSE_REJECT_MESSAGES} 밖이다')
+    return {'request_id': _string(data, 'request_id', non_empty=True), 'order_id': _string(data, 'order_id'),
+            'accepted': accepted, 'message': message}
+
+
+def parse_reset_response(text):
+    data = _object(text, RESET_RESPONSE_FIELDS)
+    ok = _bool(data, 'ok')
+    message = _string(data, 'message')
+    if ok and message:
+        raise IsaacJsonError(f'성공인데 message 가 비어 있지 않다: {message!r}')
+    return {'epoch': _uint32(data, 'epoch'), 'ok': ok, 'message': message}
+
+
+def parse_belt(text):
+    data = _object(text, BELT_FIELDS)
+    return {'stamp': _stamp(data), 'occupied': _bool(data, 'occupied'), 'at_end': _bool(data, 'at_end'),
+            'order_id': _string(data, 'order_id'), 'epoch': _uint32(data, 'epoch')}
+
+
+def parse_event(text):
+    data = _object(text, EVENT_FIELDS)
+    name = _string(data, 'name')
+    if name not in EVENT_NAMES:
+        raise IsaacJsonError(f'name {name!r} 은 Isaac 이 내는 이벤트({EVENT_NAMES})가 아니다')
+    robot_id = _string(data, 'robot_id')
+    if robot_id != EVENT_ROBOT_ID:
+        raise IsaacJsonError(f'robot_id {robot_id!r} 는 {EVENT_ROBOT_ID} 가 아니다')
+    return {'stamp': _stamp(data), 'name': name, 'request_id': _string(data, 'request_id'),
+            'order_id': _string(data, 'order_id'), 'robot_id': robot_id, 'epoch': _uint32(data, 'epoch'),
+            'detail': _string(data, 'detail')}
+
+
+# 가짜 Isaac(테스트)이 쓰는 만들기 ---------------------------------------------------
+
+def dispense_response(request_id, order_id, accepted, message=''):
+    return dumps({'v': VERSION, 'request_id': request_id, 'order_id': order_id,
+                  'accepted': bool(accepted), 'message': message})
+
+
+def reset_response(epoch, ok, message=''):
+    return dumps({'v': VERSION, 'epoch': int(epoch), 'ok': bool(ok), 'message': message})
+
+
+def _stamp_fields(sec, nanosec):
+    return {'sec': int(sec), 'nanosec': int(nanosec)}
+
+
+def belt(sec, nanosec, occupied, at_end, order_id, epoch):
+    return dumps({'v': VERSION, 'stamp': _stamp_fields(sec, nanosec), 'occupied': bool(occupied),
+                  'at_end': bool(at_end), 'order_id': order_id, 'epoch': int(epoch)})
+
+
+def event(sec, nanosec, name, request_id, order_id, epoch, detail='', robot_id=EVENT_ROBOT_ID):
+    return dumps({'v': VERSION, 'stamp': _stamp_fields(sec, nanosec), 'name': name, 'request_id': request_id,
+                  'order_id': order_id, 'robot_id': robot_id, 'epoch': int(epoch), 'detail': detail})

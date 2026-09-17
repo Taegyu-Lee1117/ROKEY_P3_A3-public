@@ -1,0 +1,183 @@
+"""L2. pharmacy_only 한 바퀴 + 리셋 1회 + 한 바퀴를 두 구성으로 돌려 이벤트 순서를 맞춘다.
+
+- adapter: stub_sim(serve_dispense·serve_reset·publish_belt=false) + isaac_adapter + 가짜 Isaac(test/fake_isaac.py).
+- stub: stub_sim 기본값(지금 거동).
+나머지(orchestrator·order_generator·event_logger 실물, stub_fleet·stub_arm·stub_detector)는 같다.
+run 마다 events.jsonl 의 이름 순서가 두 구성에서 같아야 한다. adapter 구성에서는 /pharmacy/belt 작성자와
+/pharmacy/dispense·/sim/reset 서버가 isaac_adapter 하나인지도 본다(stub_sim 과 겹치지 않는다).
+그래프 캐시에 앞 구성의 노드가 남지 않게 adapter 구성을 먼저 돈다.
+"""
+
+import contextlib
+import json
+import threading
+import time
+
+import rclpy
+from rclpy.executors import MultiThreadedExecutor
+from rclpy.node import Node
+from rclpy.parameter import Parameter
+
+from fake_isaac import FakeIsaac
+from rokey_p3_bringup.isaac_adapter import IsaacAdapter
+from rokey_p3_bringup.stubs.stub_arm import StubArm
+from rokey_p3_bringup.stubs.stub_detector import StubDetector
+from rokey_p3_bringup.stubs.stub_fleet import StubFleet
+from rokey_p3_bringup.stubs.stub_sim import StubSim
+from rokey_p3_interfaces.msg import Event
+from rokey_p3_interfaces.srv import Reset
+from rokey_p3_orchestrator.event_logger_node import EventLoggerNode
+from rokey_p3_orchestrator.order_generator_node import OrderGeneratorNode
+from rokey_p3_orchestrator.orchestrator_node import OrchestratorNode
+from rokey_p3_orchestrator.ros_qos import latched_qos
+
+POOL = """version: 1
+orders:
+  - {order_id: ord-0001, patient_id: "1001", item_id: drug-amox, bed: bed_a1}
+"""
+TRIP_TIMEOUT_S = 60.0
+
+
+def overrides(values):
+    return [Parameter(name, value=value) for name, value in values.items()]
+
+
+class RecordingGenerator(OrderGeneratorNode):
+    def __init__(self, **kwargs):
+        self.results = []
+        super().__init__(**kwargs)
+
+    def _on_result(self, *args):
+        response = args[-1].result()
+        self.results.append((response.status, response.result))
+        super()._on_result(*args)
+
+
+class Probe(Node):
+    def __init__(self):
+        super().__init__('isaac_loop_probe')
+        self.events = []
+        self.reset_client = self.create_client(Reset, '/orchestrator/reset')
+        self.create_subscription(Event, '/events', self.events.append, latched_qos(500))
+
+    def named(self, name, epoch):
+        return [e for e in self.events if e.name == name and e.epoch == epoch]
+
+    def reset(self, epoch):
+        assert self.reset_client.wait_for_service(timeout_sec=5.0), '/orchestrator/reset 서버가 없다'
+        future = self.reset_client.call_async(Reset.Request(epoch=epoch))
+        wait_until(future.done, 5.0, '/orchestrator/reset 응답이 없다')
+        assert future.result().ok, future.result().message
+
+
+def wait_until(condition, timeout_s, message):
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if condition():
+            return
+        time.sleep(0.05)
+    raise AssertionError(f'{timeout_s} s: {message}')
+
+
+@contextlib.contextmanager
+def pharmacy_loop(tmp_path, use_adapter):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    pool_path = tmp_path / 'order_pool.yaml'
+    pool_path.write_text(POOL, encoding='utf-8')
+    pool = {'order_pool_file': str(pool_path)}
+    log_dir = tmp_path / 'runs'
+    sim = {**pool, 'belt_travel_s': 0.3}
+    if use_adapter:
+        sim.update({'serve_dispense': False, 'serve_reset': False, 'publish_belt': False})
+
+    rclpy.init()
+    executor = MultiThreadedExecutor(num_threads=16)
+    nodes = {}
+    thread = None
+    try:
+        nodes['sim'] = StubSim(parameter_overrides=overrides(sim))
+        if use_adapter:
+            nodes['adapter'] = IsaacAdapter()
+            nodes['isaac'] = FakeIsaac(str(pool_path), belt_travel_s=0.3)
+        nodes['fleet'] = StubFleet(parameter_overrides=overrides({'travel_s': 0.3}))
+        nodes['arm'] = StubArm(parameter_overrides=overrides({**pool, 'motion_s': 0.1, 'home_s': 0.1}))
+        nodes['detector'] = StubDetector(parameter_overrides=overrides(pool))
+        nodes['orchestrator'] = OrchestratorNode(parameter_overrides=overrides({**pool, 'pharmacy_only': True}))
+        nodes['logger'] = EventLoggerNode(parameter_overrides=overrides({'log_dir': str(log_dir)}))
+        nodes['generator'] = RecordingGenerator(parameter_overrides=overrides(
+            {**pool, 'max_requests': 1, 'start_delay_s': 1.0, 'gap_s': 0.2}))
+        nodes['probe'] = Probe()
+        for node in nodes.values():
+            executor.add_node(node)
+        thread = threading.Thread(target=executor.spin, daemon=True)
+        thread.start()
+        yield nodes, log_dir
+    finally:
+        if 'logger' in nodes:
+            nodes['logger'].close()
+        executor.shutdown()
+        if thread is not None:
+            thread.join(timeout=5.0)
+        for node in nodes.values():
+            node.destroy_node()
+        rclpy.try_shutdown()
+
+
+def read_jsonl(path):
+    return [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines() if line.strip()]
+
+
+def lap_and_reset(tmp_path, use_adapter):
+    """한 바퀴, /orchestrator/reset(2), 한 바퀴. {epoch: 이벤트 dict 목록}, Deliver 결과, 그래프 확인값."""
+    graph = {}
+    with pharmacy_loop(tmp_path, use_adapter) as (nodes, log_dir):
+        probe, generator = nodes['probe'], nodes['generator']
+        wait_until(lambda: len(generator.results) >= 1, TRIP_TIMEOUT_S, '첫 바퀴 Deliver 결과가 없다')
+        wait_until(lambda: probe.named('DOCKED', 1), 10.0, '첫 바퀴 DOCKED 가 없다')
+        probe.reset(2)
+        wait_until(lambda: probe.named(Event.RESET_DONE, 2), 40.0, 'RESET_DONE(e2) 가 없다')
+        wait_until(lambda: len(generator.results) >= 2, TRIP_TIMEOUT_S, '리셋 뒤 바퀴 Deliver 결과가 없다')
+        wait_until(lambda: probe.named('DOCKED', 2), 10.0, '리셋 뒤 바퀴 DOCKED 가 없다')
+        time.sleep(1.0)
+        nodes['logger'].close()
+        results = [(status, result.success, [f'{o.order_id}={o.state}' for o in result.orders])
+                   for status, result in generator.results]
+        if use_adapter:
+            graph['belt_writers'] = sorted(i.node_name for i in probe.get_publishers_info_by_topic('/pharmacy/belt'))
+            for service in ('/pharmacy/dispense', '/sim/reset'):
+                graph[service] = sorted(
+                    name for name, namespace in probe.get_node_names_and_namespaces()
+                    if service in dict(probe.get_service_names_and_types_by_node(name, namespace)))
+            graph['isaac_requests'] = list(nodes['isaac'].requests)
+    runs = {}
+    for run in sorted(p for p in log_dir.iterdir() if p.is_dir()):
+        meta = json.loads((run / 'meta.json').read_text(encoding='utf-8'))
+        runs[meta['epoch']] = read_jsonl(run / 'events.jsonl')
+    return runs, results, graph
+
+
+def names(events):
+    return [e['name'] for e in events]
+
+
+def test_pharmacy_lap_and_reset_through_the_isaac_adapter_match_stub_sim(tmp_path):
+    adapter_runs, adapter_results, graph = lap_and_reset(tmp_path / 'adapter', use_adapter=True)
+    stub_runs, stub_results, _ = lap_and_reset(tmp_path / 'stub', use_adapter=False)
+
+    detail = '\n'.join(f'{kind} epoch {epoch}: {names(events)}'
+                       for kind, runs in (('adapter', adapter_runs), ('stub', stub_runs))
+                       for epoch, events in sorted(runs.items()))
+    print(detail)
+    print(f'adapter Deliver: {adapter_results}\nstub Deliver: {stub_results}\ngraph: {graph}')
+    assert sorted(adapter_runs) == sorted(stub_runs) == [1, 2], detail
+    for epoch in (1, 2):
+        assert names(adapter_runs[epoch]) == names(stub_runs[epoch]), f'epoch {epoch} 이벤트 순서가 다르다\n{detail}'
+    assert [r[:2] for r in adapter_results] == [r[:2] for r in stub_results]
+    assert [r[2] for r in adapter_results] == [r[2] for r in stub_results]
+    dispenser = [e for e in adapter_runs[1] + adapter_runs[2] if e['robot_id'] == 'dispenser']
+    assert [(e['epoch'], e['name']) for e in dispenser] == [
+        (1, 'DISPENSED'), (1, 'POUCH_AT_END'), (2, 'DISPENSED'), (2, 'POUCH_AT_END')], dispenser
+    assert not [e for e in adapter_runs[1] + adapter_runs[2] if e['stale']], detail
+    assert graph['belt_writers'] == ['isaac_adapter'], graph
+    assert graph['/pharmacy/dispense'] == ['isaac_adapter'] and graph['/sim/reset'] == ['isaac_adapter'], graph
+    assert '{"epoch":2,"v":1}' in graph['isaac_requests'], graph
