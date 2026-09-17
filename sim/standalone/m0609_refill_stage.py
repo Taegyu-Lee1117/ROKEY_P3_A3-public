@@ -155,6 +155,8 @@ def build_parser():
     parser.add_argument("--grip-depth", type=clock.non_negative_float, default=0.02,
                         help="selfdemo: TCP this far below the canister top when grasping, m")
     parser.add_argument("--tcp-speed", type=clock.positive_float, default=0.002, help="selfdemo m per update")
+    parser.add_argument("--warmup-updates", type=int, default=10,
+                        help="world steps after reset before reading joints and starting ROS publishing")
     parser.add_argument("--rate", type=clock.positive_float, default=clock.DEFAULT_RATE_HZ)
     parser.add_argument("--duration", type=clock.non_negative_float, default=0.0, help="wall s, 0 = until SIGINT")
     parser.add_argument("--physics-dt", type=clock.positive_float, default=1.0 / 60.0)
@@ -313,6 +315,24 @@ def plan_selfdemo(args):
         ("release", insert, "open", True),
         ("retreat", above_slot, "open", False),
     ]
+
+
+def exit_code_for(error_seen):
+    """Process exit code. SimulationApp.close() ended the process with 0 even after an error on master02 (9/17),
+    so the error path exits with this code before close()."""
+    return 1 if error_seen else 0
+
+
+class ThrottledLog:
+    """Log the first occurrence and then every `every`-th, so a per-update condition cannot flood the log."""
+
+    def __init__(self, every=60):
+        self.every = every
+        self.count = 0
+
+    def hit(self):
+        self.count += 1
+        return self.count == 1 or self.count % self.every == 0
 
 
 def interpolation_steps(start, goal, speed, minimum=30, maximum=900):
@@ -581,6 +601,22 @@ def run(args):
             raise RuntimeError(f"{clock.ROS2_BRIDGE_EXTENSION} did not stay enabled; see the bridge startup log")
         clock.build_clock_graph()
 
+        import omni.timeline
+
+        def on_timeline(event, name):
+            log(f"timeline_event type={name} sim_time={clock.read_graph_sim_time():.3f}")
+
+        timeline_events = omni.timeline.get_timeline_interface().get_timeline_event_stream()
+        timeline_subscriptions = [  # kept alive for the whole run; diagnostic for the 9/17 ros-mode crash
+            timeline_events.create_subscription_to_pop_by_type(
+                int(getattr(omni.timeline.TimelineEventType, name)), lambda event, n=name: on_timeline(event, n))
+            for name in ("PLAY", "PAUSE", "STOP")
+        ]
+        if args.mode == "ros":
+            # 9/17 master02: --mode ros died on the first joint read after startup ("Physics Simulation View is not
+            # created yet"); selfdemo did not. Start rclpy before any physics exists, like clock.py does.
+            bridge = RosBridge(args.arm_joints)
+
         from isaacsim.core.api import World
         from isaacsim.core.api.objects import GroundPlane
         from isaacsim.core.prims import SingleArticulation, SingleXFormPrim
@@ -598,6 +634,23 @@ def run(args):
         robot = world.scene.add(SingleArticulation(prim_path=args.robot_prim, name="m0609"))
         world.scene.add(canister)
         world.reset()
+
+        def physics_ready():
+            return robot.handles_initialized and robot.get_joint_positions() is not None
+
+        for update in range(1, max(1, args.warmup_updates) + 51):
+            world.step(render=True)
+            if update >= args.warmup_updates and physics_ready():
+                log(f"physics_ready updates={update} playing={world.is_playing()} "
+                    f"timeline_subscriptions={len(timeline_subscriptions)}")
+                break
+            if update >= args.warmup_updates:
+                log(f"physics_not_ready update={update} playing={world.is_playing()}; re-initializing articulation")
+                if not world.is_playing():
+                    world.play()
+                robot.initialize()
+        else:
+            raise RuntimeError("articulation physics view never became ready after world.reset(); see timeline_event")
 
         grip_link_path = f"{args.robot_prim}/{args.grip_link}"
         if not stage.GetPrimAtPath(grip_link_path).IsValid():
@@ -663,7 +716,6 @@ def run(args):
 
         demo = None
         if args.mode == "ros":
-            bridge = RosBridge(args.arm_joints)
             log(f"ros topics pub={NAMESPACE}/joint_states(S {JOINT_STATES_HZ} Hz),{NAMESPACE}/gripper/holding"
                 f"(H {HOLDING_HZ} Hz) sub={NAMESPACE}/arm/joint_command(R),{NAMESPACE}/gripper/command(R)")
         else:
@@ -735,12 +787,24 @@ def run(args):
         updates = 0
         reason = "app_stopped"
         headless = args.headless or args.livestream
+        not_ready = ThrottledLog(60)
         while not stop_event.is_set() and keep_running(simulation_app.is_running(), simulation_app.is_exiting(),
                                                        headless):
             now = time.monotonic()
             if args.duration and now - started >= args.duration:
                 reason = "duration"
                 break
+            if bridge is not None and not physics_ready():
+                # A timeline STOP drops the articulation handle (5.1.0 articulation.py). Skip this tick, recover.
+                if not_ready.hit():
+                    log(f"physics_not_ready count={not_ready.count} playing={world.is_playing()} "
+                        f"stopped={world.is_stopped()}; skipping ROS I/O this tick")
+                if world.is_stopped():
+                    world.play()
+                world.step(render=True)
+                robot.initialize()
+                updates += 1
+                continue
             if bridge is not None:
                 bridge.spin_once()
                 targets, closed = bridge.take()
@@ -778,12 +842,23 @@ def run(args):
         log(f"stop reason={reason} updates={updates} wall_s={elapsed:.3f} "
             f"loop_hz={updates / elapsed if elapsed > 0 else 0.0:.2f} sim_s={sim_elapsed:.3f} "
             f"rtf={sim_elapsed / elapsed if elapsed > 0 else 0.0:.3f}")
-    except Exception as exc:  # Report, then still close the app below.
+    except Exception as exc:
+        import traceback
+
         print(f"{LOG_PREFIX} error {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
-        exit_code = 1
+        traceback.print_exc()
+        exit_code = exit_code_for(True)
     finally:
         if bridge is not None:
-            bridge.close()
+            try:
+                bridge.close()
+            except Exception as exc:  # shutdown must continue
+                print(f"{LOG_PREFIX} bridge close error {exc}", file=sys.stderr, flush=True)
+        if exit_code:
+            print(f"{LOG_PREFIX} exit code={exit_code} (skipping simulation_app.close(), which exits 0)",
+                  file=sys.stderr, flush=True)
+            sys.stdout.flush()
+            os._exit(exit_code)
         simulation_app.close()
     return exit_code
 

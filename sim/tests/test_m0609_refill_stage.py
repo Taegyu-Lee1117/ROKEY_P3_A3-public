@@ -93,6 +93,19 @@ class LivestreamAndLoopTests(unittest.TestCase):
         self.assertFalse(STAGE.keep_running(False, False, False))
 
 
+class StartupAndExitTests(unittest.TestCase):
+    def test_error_exits_nonzero(self):
+        self.assertEqual(1, STAGE.exit_code_for(True))
+        self.assertEqual(0, STAGE.exit_code_for(False))
+
+    def test_warmup_default(self):
+        self.assertEqual(10, args_for().warmup_updates)
+
+    def test_throttled_log_first_then_every_nth(self):
+        throttle = STAGE.ThrottledLog(every=3)
+        self.assertEqual([True, False, True, False, False, True], [throttle.hit() for _ in range(6)])
+
+
 class LayoutTests(unittest.TestCase):
     def test_default_layout_is_consistent(self):
         self.assertEqual([], STAGE.validate_layout(args_for()))
