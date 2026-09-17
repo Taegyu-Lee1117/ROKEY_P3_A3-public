@@ -23,6 +23,12 @@ GRIP_OPEN = 'open'
 PHASES = ('to_shelf', 'grasp', 'lift', 'to_slot', 'insert', 'retreat')
 #: 캐니스터를 쥔 채 움직이는 단계. 이 동안 holding 이 false 가 되면 낙하다.
 CARRYING_PHASES = ('lift', 'to_slot', 'insert')
+#: M0609 자산의 관절 한계(rad). 노드 파라미터 `joint_limits_low/high` 의 기본값이다.
+#: 출처: sim README 의 USD 관절 한계(9/17, Simu)와 마클2 가 master02 자산에서 읽은 dof 한계.
+#: `joint_3` ±150°, 나머지 ±360°. teach 값의 `joint_6` 은 실행마다 2π 갈려(3.7457, -2.5352, -3.7749) 모두 ±2π 안이다.
+M0609_JOINT_LIMITS = tuple(
+    (-math.radians(150.0), math.radians(150.0)) if index == 2 else (-2.0 * math.pi, 2.0 * math.pi)
+    for index in range(DOF))
 #: 노드 파라미터 `<key>_joints` 여섯 개.
 POSE_KEYS = ('shelf_approach', 'shelf_grasp',
              'slot_a_approach', 'slot_a_insert', 'slot_b_approach', 'slot_b_insert')
@@ -75,6 +81,27 @@ def plan_refill(slot, poses):
         Step('insert', insert, GRIP_OPEN),
         Step('retreat', approach, None),
     ]
+
+
+def limit_violation(joints, limits):
+    """한계 밖의 첫 관절 (index, 값, low, high). 모두 안이면 None. 경계값은 안으로 본다."""
+    for index, (value, (low, high)) in enumerate(zip(joints, limits, strict=True)):
+        if not float(low) <= float(value) <= float(high):
+            return index, float(value), float(low), float(high)
+    return None
+
+
+def plan_limit_violation(slot, poses, home, limits):
+    """이 슬롯 보충이 갈 자세(실행 순서, 마지막은 홈) 중 한계 밖의 첫 것. (파라미터 이름, index, 값, low, high) 또는 None."""
+    letter = slot_letter(slot)
+    names = ('shelf_approach', 'shelf_grasp', f'slot_{letter}_approach', f'slot_{letter}_insert')
+    targets = [(f'{name}_joints', check_joints(name, poses[name])) for name in names]
+    targets.append(('home_joint_positions', check_joints('home_joint_positions', home)))
+    for name, joints in targets:
+        violation = limit_violation(joints, limits)
+        if violation is not None:
+            return (name, *violation)
+    return None
 
 
 def at_pose(joints, reference, tolerance):
