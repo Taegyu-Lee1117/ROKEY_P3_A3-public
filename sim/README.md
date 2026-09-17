@@ -1,13 +1,13 @@
 # sim — Isaac Sim 실행 코드
 
 Isaac Sim 전용 Python으로 실행할 코드와 GPU 현장에서 수행하는 검사를 둔다.
-현재 포함된 실행 코드는 [씬 로드 smoke 검사](tests/README.md)와 [0단계 빈 월드 + `/clock`](#0단계-빈-월드--clock)이다.
-씬·로봇·센서·벨트·조제기·`/sim/reset` 은 아직 이 디렉토리에 구현되지 않았다.
+현재 포함된 실행 코드는 [씬 로드 smoke 검사](tests/README.md), [0단계 빈 월드 + `/clock`](#0단계-빈-월드--clock), [0.5단계 M0609 보충 스테이지](#05단계-m0609-보충-스테이지)다.
+병원 씬·AMR·센서·벨트·조제기 스폰·`/sim/reset` 은 아직 이 디렉토리에 구현되지 않았다.
 
 ```text
 sim/
-├── tests/          # 씬 로드 smoke 검사(Isaac), minimal_clock 인자·상수 검사(일반 Python)
-└── standalone/     # minimal_clock.py: 빈 월드 + /clock (0단계)
+├── tests/          # 씬 로드 smoke 검사(Isaac), minimal_clock·m0609_refill_stage 검사(일반 Python)
+└── standalone/     # minimal_clock.py(0단계 /clock), m0609_refill_stage.py(0.5단계 M0609 보충)
 ```
 
 ## `src/`와의 경계
@@ -294,6 +294,211 @@ simulation 레인(세준)의 몫이다. 여기서는 구현하지 않고 후보�
 - `isaacsim.ros2.sim_control` 확장: master02 `~/isaacsim/exts` 에 있다(마클2 관측). ROS 2 로 시뮬레이션을 제어하는 확장으로 보이며 동작은 미확인.
 - 수업 자산 `~/cobot3_ws/isaacpjt/M0609/`: dev01(재범 노트북)에서 작전 세션이 본 경로다. 292 MB, `Collected_m0609_gripper/m0609_gripper.usd` 와 `rmpflow/` 설정이 있다. master02 개발 클론의 미추적 `isaacpjt/M0609/` 는 마클2 관측이고 내용이 같은지는 미확인.
   저장소에 넣지 않는다. 스크립트는 경로를 인자로 받고, 실행 기록에 쓴 파일의 sha256 을 남기는 방식을 권한다.
+
+## 0.5단계: M0609 보충 스테이지
+
+`standalone/m0609_refill_stage.py` 는 빈 월드에 M0609 + 그리퍼 USD 와 상자 셋(선반 고정, 약통 강체, 위가 열린 조제기 슬롯 고정)을 놓는다.
+M0609 가 선반의 약통을 집어 슬롯에 넣는 장면을 본다. 컨베이어·조제기 스폰·`/sim/reset`·AMR 은 없다(simulation·navigation 레인).
+
+상태: **Isaac 에서 한 번도 실행되지 않았다**(2026-09-17 기준). 아래 사실은 파일을 읽은 것이고, 동작·도달 범위·파지·주기는 전부 미확인이다.
+
+### 모드
+
+| 모드 | 무엇 | ROS |
+| --- | --- | --- |
+| `--mode selfdemo` | Lula IK 로 TCP 를 선반 위 → 잡기 → 들기 → 슬롯 위 → 삽입 → 놓기 → 후퇴로 한 번 움직인다. 각 자세에 도달한 관절값을 `teach` 줄로 찍는다 | `/clock` 만 |
+| `--mode ros`(기본) | 계약 v1 2.1절 M0609 항목의 이름·타입·QoS 로 브릿지. `rokey_p3_manipulation` 의 `m0609_arm` 이 이 씬을 그대로 움직인다 | 아래 표 |
+
+`--mode ros` 토픽(계약 2.1절 "amr_1 팔과 같다", QoS 는 `arm_node.py` 의 상수와 같게 두었다):
+
+| 토픽 | 방향 | 타입 | QoS | 주기 |
+| --- | --- | --- | --- | --- |
+| `/clock` | 발행 | `rosgraph_msgs/Clock` | R | 업데이트마다([0단계](#0단계-빈-월드--clock)와 같은 그래프) |
+| `/m0609/joint_states` | 발행 | `sensor_msgs/JointState` 팔 6개, `position`·`velocity`, stamp 는 sim time | S(best effort, depth 5) | wall 30 Hz |
+| `/m0609/gripper/holding` | 발행 | `std_msgs/Bool` | H(reliable, depth 1) | wall 10 Hz |
+| `/m0609/arm/joint_command` | 구독 | `sensor_msgs/JointState` `position` | R(reliable, depth 10) | 받는 대로 |
+| `/m0609/gripper/command` | 구독 | `std_msgs/Bool`, true = 닫기 | R | 받는 대로 |
+
+- `joint_command` 에 팔 관절이 아닌 이름이 하나라도 섞이면 그 메시지를 통째로 버리고 로그에 이유를 남긴다(계약 2.1절). 일부 관절만 온 명령은 받는다.
+- `holding` 은 단순 판정이다: 그리퍼가 닫힘 명령 상태이고, TCP(`--grip-link` + `--tcp-offset`)와 약통 중심 거리가 `--hold-distance` 보다 작으면 true.
+- `--attach`: 닫힘 상태에서 위 거리 조건을 만족하면 `--grip-link` 와 약통 사이에 `PhysicsFixedJoint` 를 만들고, 열면 지운다. 물리 마찰 파지가 안 될 때의 폴백이다([일정](../docs/planning/schedule.md) "파지가 안 되면 Surface Gripper 고정" 과 같은 취지). 어느 쪽인지 시작 줄 `grasp=physics|attach` 에 찍는다.
+- 팔 관절 드라이브는 USD 값을 `--drive`(기본 1e8, 1e4, 1e8)로 덮는다. 바꾸기 전후 값을 관절마다 찍는다. `--keep-usd-drives` 면 덮지 않는다.
+- `/clock`·SIGINT 처리·시작 환경 줄은 `minimal_clock.py` 를 가져다 쓴다. `resetOnStop` False, 종료 줄에 `loop_hz`·`rtf`.
+- 배치가 앞뒤가 안 맞으면(약통이 선반 위에 없음, 슬롯 칸이 약통보다 좁음, 선반·슬롯 겹침) Isaac 을 띄우기 전에 `error layout:` 줄과 exit 2 로 끝난다.
+
+### 자산 — 저장소에 넣지 않는다
+
+수업 자산 `~/cobot3_ws/isaacpjt/M0609/` 을 쓴다. 저장소에 커밋하지 않고 `--robot-usd` 등 절대 경로 인자로 준다. 시작 줄에 `--robot-usd` 파일의 sha256 을 찍는다(참조하는 `SubUSDs/` 는 해시에 안 들어간다).
+
+dev01(재범 노트북)의 사본을 읽은 사실(2026-09-17, Simu 가 `usd-core` 로 파일만 열었다. Isaac 실행 아님):
+- `Collected_m0609_gripper/m0609_gripper.usd` 는 바이너리 usdc, defaultPrim `/World`, `metersPerUnit` 1.0, upAxis Z.
+- 로봇 `/World/m0609`(원점, 회전 없음). articulation root 는 `/World/m0609/root_joint`(body0 없는 fixed joint).
+- 팔 관절 `/World/m0609/joints/joint_1` 부터 `joint_6`, 전부 revolute. 한계(USD, 도) `joint_3` ±150, 나머지 ±360. 드라이브 강성 11 에서 1135 로 낮다.
+- 그리퍼 `onrobot_rg2ft`: 드라이브는 `finger_joint`(0 에서 67.6 도) 하나. 나머지 revolute 5개(`right_inner_finger_joint`, `left_inner_knuckle_joint`, `left_outer_knuckle_joint`, `left_inner_finger_joint`, `right_inner_knuckle_joint`)는 드라이브 없이 `physxMimicJoint:*` 속성만 있다.
+  `link_6` 에 `onrobot_rg2ft/quick_changer` 가 fixed joint 로 붙는다. 파일을 열 때 `onrobot_rg2ft/world/visuals` 참조 하나가 풀리지 않는다는 경고가 났다.
+- `rmpflow/m0609_description.yaml` cspace 는 `joint_1` 부터 `joint_6`, root `base_link`. URDF 는 `doosan-robot2/urdf/m0609_isaac_sim.urdf`(링크 `base_link`, `link_1` 부터 `link_6`, `tool0`).
+- 수업 예제 `7_pick_place_color.py`(실행 안 함)가 쓰는 값: TCP 는 `link_6` 로컬 z 0.19671 m, 도구 자세 쿼터니언 (0, 1, 0, 0), 그리퍼 `finger_joint`·`right_inner_knuckle_joint` 열기 0.0 닫기 0.8 rad, 팔 드라이브 1e8·1e4·1e8. 이 스크립트 기본값은 여기서 왔다.
+- 같은 예제 주석: headless 에서 `simulation_app.is_running()` 이 바로 False 가 되는 경우가 있다. 그래서 이 스크립트는 `--headless` 면 그 값으로 루프를 끝내지 않는다.
+
+master02 에 같은 파일이 있는지, 내용이 같은지는 **미확인**(마클2 가 확인).
+9/17 master01 Isaac 씬의 매니퓰레이터 prim 이 `/World/manipulator/m0617/…` 였다는 관측이 있다([manipulation README](../src/rokey_p3_manipulation/README.md#m0609_arm)). M0609 와 M0617 중 무엇으로 갈지는 정하지 않았다. 이 스크립트는 M0609 수업 자산 기준이다.
+
+### 배치 기본값 — 임시
+
+선반 중심 (0.35, 0.25, 0.05) 크기 0.16×0.16×0.10, 약통 중심 (0.35, 0.25, 0.14) 크기 0.04×0.04×0.08 질량 0.05 kg, 슬롯 바깥 상자 중심 (0.35, -0.25, 0.05) 크기 0.10×0.10×0.10 벽 0.01. 단위 m, 월드 프레임, 로봇 베이스는 원점.
+수업 예제의 집기 영역(x 0.30 에서 0.38)과 놓기 발판(y ±0.20) 근처로 잡았을 뿐 **도달 범위·충돌은 확인하지 않았다**. `--shelf-xyz`, `--canister-xyz`, `--slot-xyz`, `--*-size` 로 바꾼다.
+계약상 선반·슬롯 위치는 `zones.yaml` 의 `pharmacy` 프레임이다(계약 2.1절). 이 스테이지 좌표는 그것과 아직 연결하지 않았다.
+
+### master02 절차 (마클2)
+
+관측만 한다. 명령마다 출력 원문과 exit code 를 남긴다. 셸 환경은 0단계 경우 A 와 같다(`env -i` + 내부 Jazzy + whitelist).
+띄우기 전에 [도메인과 `/clock` 작성자](#도메인과-clock-작성자) 규칙대로 `/clock` 발행자가 없는지 본다. 같은 기계에 다른 사람의 Isaac 이 돌 수 있다. 끄지 않는다.
+
+**0. 자산과 경로** — 경로는 현장 값으로 바꾼다(마클 확인 필요).
+
+```bash
+export P3_REPO=/absolute/path/to/ROKEY_P3_A3          # 이 브랜치를 체크아웃한 클론
+export P3_WS_INSTALL=/absolute/path/to/install         # rokey_p3_manipulation 이 든 colcon install
+export M0609=/absolute/path/to/isaacpjt/M0609          # 수업 자산
+git -C "$P3_REPO" rev-parse HEAD
+ls -la "$M0609/Collected_m0609_gripper" "$M0609/rmpflow" "$M0609/doosan-robot2/urdf"
+sha256sum "$M0609/Collected_m0609_gripper/m0609_gripper.usd" "$M0609/rmpflow/m0609_description.yaml" "$M0609/doosan-robot2/urdf/m0609_isaac_sim.urdf"
+```
+
+**1. selfdemo — ROS 없이 장면이 성립하는지 먼저.** 물리 파지로 한 번, 안 되면 `--attach` 로 한 번.
+
+```bash
+cd "$P3_REPO"
+env -i HOME="$HOME" USER="$USER" TERM="$TERM" PATH=/usr/local/bin:/usr/bin:/bin \
+  ROS_DISTRO=jazzy RMW_IMPLEMENTATION=rmw_fastrtps_cpp ROS_DOMAIN_ID=115 \
+  FASTRTPS_DEFAULT_PROFILES_FILE="$HOME/.ros/fastdds_whitelist.xml" \
+  LD_LIBRARY_PATH="$HOME/isaacsim/exts/isaacsim.ros2.bridge/jazzy/lib" \
+  ~/isaacsim/python.sh sim/standalone/m0609_refill_stage.py --headless --mode selfdemo \
+    --robot-usd "$M0609/Collected_m0609_gripper/m0609_gripper.usd" \
+    --urdf "$M0609/doosan-robot2/urdf/m0609_isaac_sim.urdf" \
+    --robot-description "$M0609/rmpflow/m0609_description.yaml" \
+    --duration 120 2>&1 | tee -i /tmp/p3-m0609-selfdemo.log
+echo "exit=${PIPESTATUS[0]}"
+```
+
+로그에서 볼 줄(순서대로):
+- `[m0609_stage] dof count=… names=[…]` 와 `dof index=… name=… lower=… upper=… initial=…` — **USD 조인트 이름·개수·한계(rad)·초기값의 답이다.** 그대로 보고한다.
+- `ee_candidate path=…` — end-effector·그리퍼 prim 경로 후보.
+- `drive joint=… before=… after=…`, `start mode=selfdemo grasp=physics …`, `layout …`
+- `selfdemo phase=…`, `selfdemo reached phase=… tcp_error_m=… holding=… joints=[…]`, `selfdemo ik_failed …`(있으면)
+- `teach home_joint_positions=[…]`, `teach shelf_approach_joints=[…]` 등 5줄
+- `selfdemo result canister_in_slot=True|False …`, `stop reason=duration … rtf=…`
+
+`canister_in_slot=False` 이거나 `grasp` 뒤 `holding=False` 면 같은 명령 끝에 `--attach` 를 붙여 한 번 더 돌리고 두 로그를 같이 보고한다.
+화면으로 보려면 `--headless` 를 빼고 GUI 가 있는 세션에서 돌리거나, 원격이면 아래 [원격으로 보기](#원격으로-보기-livestream)의 `--livestream` 을 쓴다.
+
+**2. ros 모드 기동과 토픽 확인**
+
+```bash
+cd "$P3_REPO"
+env -i HOME="$HOME" USER="$USER" TERM="$TERM" PATH=/usr/local/bin:/usr/bin:/bin \
+  ROS_DISTRO=jazzy RMW_IMPLEMENTATION=rmw_fastrtps_cpp ROS_DOMAIN_ID=115 \
+  FASTRTPS_DEFAULT_PROFILES_FILE="$HOME/.ros/fastdds_whitelist.xml" \
+  LD_LIBRARY_PATH="$HOME/isaacsim/exts/isaacsim.ros2.bridge/jazzy/lib" \
+  ~/isaacsim/python.sh sim/standalone/m0609_refill_stage.py --headless --mode ros \
+    --robot-usd "$M0609/Collected_m0609_gripper/m0609_gripper.usd" 2>&1 | tee -i /tmp/p3-m0609-ros.log
+```
+
+`rclpy`·`sensor_msgs` import 에서 죽으면 그 로그를 보고한다. 수업 예제 주석은 이때 `PYTHONPATH=$HOME/isaacsim/exts/isaacsim.ros2.bridge/jazzy/rclpy` 와 `unset AMENT_PREFIX_PATH` 를 권한다(미확인). `env -i` 줄에 `PYTHONPATH=…` 를 더해 한 번 더 돌리고 둘 다 보고한다.
+
+다른 셸(시스템 Jazzy, 도메인 115, whitelist):
+
+```bash
+source /opt/ros/jazzy/setup.bash
+ros2 topic info /m0609/joint_states -v          # 발행자 1, BEST_EFFORT
+ros2 topic info /m0609/gripper/holding -v       # 발행자 1, RELIABLE
+timeout -s INT 10 ros2 topic hz /m0609/joint_states
+ros2 topic echo /m0609/joint_states --once
+ros2 topic pub -w 1 --once /m0609/arm/joint_command sensor_msgs/msg/JointState \
+  "{name: [joint_1], position: [0.3]}"
+sleep 3; ros2 topic echo /m0609/joint_states --once --field position   # joint_1 이 0.3 근처인지
+ros2 topic pub -w 1 --once /m0609/gripper/command std_msgs/msg/Bool "{data: true}"
+ros2 topic pub -w 1 --once /m0609/arm/joint_command sensor_msgs/msg/JointState \
+  "{name: [joint_1, shoulder_pan_joint], position: [0.0, 0.0]}"          # Isaac 로그에 joint_command dropped 가 떠야 한다
+```
+
+**3. waypoint 7개 티칭** — `m0609_arm` 파라미터 `home_joint_positions`, `shelf_approach_joints`, `shelf_grasp_joints`, `slot_a_approach_joints`, `slot_a_insert_joints`, `slot_b_approach_joints`, `slot_b_insert_joints`(각 6개, rad).
+- 1차 후보: 1 의 `teach` 줄. slot b 는 `--slot-xyz` 를 b 자리로 바꾸고 `--slot-letter b` 로 selfdemo 를 한 번 더 돌린다.
+- 손으로 맞출 때: ros 모드로 띄운 채 관절 명령을 보내고 실제 값을 읽는다. GUI 가 있으면 슬롯·선반 자세를 눈으로 보며 값을 고친다.
+
+  ```bash
+  ros2 topic pub -w 1 --once /m0609/arm/joint_command sensor_msgs/msg/JointState \
+    "{name: [joint_1, joint_2, joint_3, joint_4, joint_5, joint_6], position: [0.0, 0.0, 1.57, 0.0, 1.57, 0.0]}"
+  sleep 3; ros2 topic echo /m0609/joint_states --once --field position
+  ```
+
+  GUI 에서 관절을 직접 끌어 움직여도 이 스크립트는 명령이 오지 않는 동안 드라이브 목표를 바꾸지 않으므로 마지막 목표로 되돌아갈 수 있다(판단, 미관측). 그래서 명령을 보내고 읽는 방식을 기본으로 한다.
+- 읽은 값은 파라미터 파일로 남긴다(저장소 밖, 실행 기록에 경로와 sha256).
+
+  ```yaml
+  m0609_arm:
+    ros__parameters:
+      use_sim_time: true
+      home_joint_positions: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      shelf_approach_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      shelf_grasp_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      slot_a_approach_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      slot_a_insert_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      slot_b_approach_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      slot_b_insert_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  ```
+
+**4. `m0609_arm` 으로 `Refill` 한 번** — 2 의 Isaac 을 띄운 채 새 ROS 셸 둘.
+
+```bash
+source /opt/ros/jazzy/setup.bash && source "$P3_WS_INSTALL/setup.bash"
+ros2 run rokey_p3_manipulation m0609_arm --ros-args --params-file /absolute/path/to/m0609_waypoints.yaml
+```
+
+```bash
+source /opt/ros/jazzy/setup.bash && source "$P3_WS_INSTALL/setup.bash"
+ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill "{item_id: 'demo', slot: 0}"
+```
+
+기대: feedback `phase` 가 `to_shelf`, `grasp`, `lift`, `to_slot`, `insert`, `retreat` 순서, 결과 `success: true`, `lot_id: lot-demo-01`. Isaac 로그의 `gripper close`/`gripper open`(와 `--attach` 면 `attach`/`release`).
+실패 사유는 `m0609_arm` 로그에 있다([manipulation README](../src/rokey_p3_manipulation/README.md#m0609_arm) "실패"). 물리 파지로 `holding` 이 true 가 안 되면 2 를 `--attach` 로 다시 띄운다.
+종료는 `m0609_arm` 과 Isaac 모두 각 터미널에서 Ctrl+C(SIGINT). 종료 줄과 `echo "exit=${PIPESTATUS[0]}"` 를 보고한다.
+
+**보고할 것**: 0 출력, 1 로그(물리·attach), 2 로그와 토픽 출력, 3 에서 쓴 값, 4 의 feedback·결과·양쪽 로그. 관측과 판단을 나눠 적는다.
+
+### 원격으로 보기: livestream
+
+기본은 꺼짐이다. 켜면 수업 예제 `7_pick_place_color.py` 의 `LIVESTREAM=1` 과 같게 한다: `SimulationApp` 을 headless 로 띄우되 `hide_ui` False, 창 크기 `--stream-width`×`--stream-height`(기본 1920×1080), 그 뒤 `--livestream-extension`(기본 `omni.kit.livestream.webrtc`)을 켠다.
+`--livestream` 은 `--headless` 를 겸한다. 시작 줄 `livestream enabled=… extension=… size=…` 에 찍힌다.
+
+```bash
+# 절차 1 또는 2 의 명령에서 --headless 를 --livestream 으로 바꾼다
+~/isaacsim/python.sh sim/standalone/m0609_refill_stage.py --livestream --mode selfdemo …
+```
+
+접속 — **전부 마클 확인 필요**(9/17 기준 우리 환경에서 스트림을 본 기록 없음):
+- 확장 이름: 수업 예제는 `omni.kit.livestream.webrtc`, NVIDIA 5.1.0 `standalone_examples/api/isaacsim.simulation_app/livestream.py` 는 `omni.services.livestream.nvcf` 를 켠다. master02 에 무엇이 있는지 `ls ~/isaacsim/exts ~/isaacsim/extscache | grep -i livestream` 로 보고, 기본값이 없으면 `--livestream-extension` 으로 바꾼다.
+- 클라이언트: 5.1 [livestream 클라이언트 안내](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/manual_livestream_clients.html)의 Isaac Sim WebRTC Streaming Client. 같은 네트워크에서 master02 IP 로 붙는다(같은 기계면 127.0.0.1).
+- 포트: 같은 안내가 UDP 47998, TCP 49100 을 연다고 적는다. 방화벽·유선망 whitelist 와 겹치는지 확인한다: `ss -lunp | grep 47998; ss -ltnp | grep 49100`(Isaac 을 띄운 뒤).
+- 제한(같은 안내): 인스턴스 하나에 클라이언트 하나, 스트리밍 방식도 하나. 같은 기계에 다른 사람의 Isaac 이 스트리밍 중이면 포트가 겹칠 수 있다(판단, 미관측).
+- 수업 예제 주석: SSH 세션에서 창 없이 띄우면 GLFW 초기화로 죽으므로 원격에서는 스트리밍이 필수다. 이 주석은 관측하지 않았다.
+
+### 확인할 가정
+
+| 가정 | 확인 방법 |
+| --- | --- |
+| master02 에 같은 자산이 있고 내용이 같다 | 0 의 `sha256sum` 을 dev01 값과 비교(dev01 값은 PR 에 적는다) |
+| USD defaultPrim 을 `/World` 에 참조하면 로봇이 `/World/m0609` 에 온다 | 1 로그에 `robot_prim` 오류가 없고 `dof count` 줄이 나온다 |
+| articulation dof 이름에 `joint_1` 부터 `joint_6` 과 `finger_joint` 가 있다 | 1 의 `dof` 줄. 없으면 `error … are not articulation dofs` |
+| mimic 관절이 `finger_joint` 를 따라간다(그리퍼가 열리고 닫힌다) | GUI 로 보거나 1 의 `dof` 줄에 나머지 그리퍼 관절이 dof 로 잡히는지 |
+| 드라이브를 1e8 로 올리면 팔이 명령 자세를 따라간다 | 1 의 `tcp_error_m`, 2 의 `joint_1` 0.3 확인 |
+| 기본 배치가 도달 범위 안이다 | 1 에 `ik_failed` 가 없고 `tcp_error_m` 이 작다 |
+| 물리 파지로 약통이 들린다 / 안 되면 `--attach` 로 된다 | 1 의 `holding`, `canister_in_slot` 을 두 모드로 |
+| 실행 중 만든 `PhysicsFixedJoint` 를 PhysX 가 반영한다 | `--attach` 로 들기 단계에서 `holding=True` 가 유지된다 |
+| 내부 rclpy 에 `sensor_msgs`·`std_msgs` 가 있다 | 2 기동 로그에 import 오류가 없다 |
+| `/m0609/*` QoS 가 `m0609_arm` 과 맞는다 | 2 의 `topic info -v`, 4 에서 `m0609_arm` 이 joint_states 를 받는다 |
+| headless 에서 루프가 바로 끝나지 않는다 | 1 의 `stop reason=duration`(바로 `app_stopped` 로 끝나지 않는다) |
+| `--livestream` 확장·포트·클라이언트 접속 | 위 "원격으로 보기" 의 명령과 접속 결과 |
 
 ## 향후 ROS Bridge 실행기
 

@@ -1,0 +1,796 @@
+"""Stage 0.5: M0609 refill scene. Empty world, M0609 + gripper USD, shelf, canister and an open dispenser slot.
+
+Run in an Isaac shell (see sim/README.md, "0.5단계"):
+    ~/isaacsim/python.sh sim/standalone/m0609_refill_stage.py --headless --robot-usd /abs/m0609_gripper.usd \
+        --mode selfdemo --urdf /abs/m0609_isaac_sim.urdf --robot-description /abs/m0609_description.yaml
+    ~/isaacsim/python.sh sim/standalone/m0609_refill_stage.py --headless --robot-usd /abs/m0609_gripper.usd --mode ros
+
+--mode ros (default): ROS 2 names, types and QoS of contract v1 2.1 "M0609" so that rokey_p3_manipulation's
+m0609_arm node drives this scene unchanged.
+    publishes  /clock (OmniGraph, from minimal_clock.py), /m0609/joint_states (S, 30 Hz),
+               /m0609/gripper/holding (H, 10 Hz)
+    subscribes /m0609/arm/joint_command (R, JointState position), /m0609/gripper/command (R, Bool, true = close)
+--mode selfdemo: no ROS topics besides /clock. Lula IK moves the TCP through a pick-and-insert plan once and logs
+the reached joint positions as waypoint candidates for m0609_arm parameters.
+
+Not here: conveyor, dispenser spawn, /sim/reset, AMR (simulation/navigation lanes). Stop with SIGINT only.
+Importing this module does not start Isaac; Isaac/omni/pxr/rclpy imports live inside functions.
+
+Asset facts used for defaults were read from the class asset on dev01 (2026-09-17, file inspection with usd-core,
+not an Isaac run): Collected_m0609_gripper/m0609_gripper.usd has defaultPrim /World, robot /World/m0609 at the
+origin, articulation root /World/m0609/root_joint, revolute joint_1..joint_6 under /World/m0609/joints, gripper
+drive only on onrobot_rg2ft/joints/finger_joint (limit 0 to 67.6 deg) with five physxMimicJoint joints, and arm
+drive stiffness between 11 and 1135. Whether master02 has the same file is not confirmed.
+Class example 7_pick_place_color.py (same asset family, not run by us) supplied the TCP offset 0.19671 m on link_6,
+the downward tool quaternion (0, 1, 0, 0), gripper open 0.0 / close 0.8 rad and drive gains 1e8 / 1e4 / 1e8.
+"""
+
+import argparse
+import hashlib
+import math
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import minimal_clock as clock  # noqa: E402  (sibling script: /clock graph, SIGINT flag, env summary)
+
+LOG_PREFIX = "[m0609_stage]"
+NAMESPACE = "/m0609"
+
+# Contract v1 2.1 M0609 = same as the amr_1 arm. Values mirror rokey_p3_manipulation arm_node.py QOS_*.
+JOINT_STATES_HZ = 30.0  # S: best effort, volatile, depth 5
+HOLDING_HZ = 10.0  # H: reliable, volatile, depth 1
+COMMAND_QOS_DEPTH = 10  # R: reliable, volatile, depth 10
+
+# From the dev01 class asset (see module docstring). 마클 확인 필요 on master02:
+#   ~/isaacsim/python.sh -c "from pxr import Usd; s=Usd.Stage.Open('<usd>'); \
+#   [print(p.GetPath(), p.GetTypeName()) for p in s.Traverse() if 'Joint' in p.GetTypeName()]"
+DEFAULT_ROBOT_PRIM = "/World/m0609"
+DEFAULT_MOUNT_PRIM = "/World"
+DEFAULT_ARM_JOINTS = ("joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6")
+DEFAULT_GRIPPER_JOINT = "finger_joint"
+DEFAULT_GRIP_LINK = "link_6"
+DEFAULT_TCP_OFFSET = (0.0, 0.0, 0.19671)
+DEFAULT_TOOL_QUAT = (0.0, 1.0, 0.0, 0.0)  # wxyz, tool z pointing down
+DEFAULT_GRIPPER_OPEN = 0.0
+DEFAULT_GRIPPER_CLOSE = 0.8
+DEFAULT_DRIVE = (1e8, 1e4, 1e8)  # stiffness, damping, max force
+
+# Provisional layout near the class example's pick area (x 0.30 to 0.38 m). Reach and collisions are NOT verified.
+DEFAULT_SHELF_XYZ = (0.35, 0.25, 0.05)
+DEFAULT_SHELF_SIZE = (0.16, 0.16, 0.10)
+DEFAULT_CANISTER_SIZE = (0.04, 0.04, 0.08)
+DEFAULT_CANISTER_XYZ = (0.35, 0.25, 0.14)  # bottom resting on the shelf top
+DEFAULT_SLOT_XYZ = (0.35, -0.25, 0.05)
+DEFAULT_SLOT_SIZE = (0.10, 0.10, 0.10)  # outer box; the top face is open
+
+# Remote viewing, as the class example 7_pick_place_color.py does it (LIVESTREAM=1): headless app, UI shown,
+# explicit window size, then this extension. NVIDIA's 5.1.0 standalone_examples/api/isaacsim.simulation_app/
+# livestream.py enables "omni.services.livestream.nvcf" instead. 마클 확인 필요:
+#   ls ~/isaacsim/exts ~/isaacsim/extscache | grep -i livestream
+DEFAULT_LIVESTREAM_EXTENSION = "omni.kit.livestream.webrtc"
+
+STAGE_ROOT = "/World/P3Refill"
+EE_HINTS = ("link_6", "tool0", "tcp", "flange", "gripper", "finger", "ee")
+TEACH_KEYS = {"to_shelf": "shelf_approach", "descend": "shelf_grasp", "to_slot": "slot_{slot}_approach",
+              "insert": "slot_{slot}_insert"}
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Pure helpers (no Isaac, covered by sim/tests/test_m0609_refill_stage.py)
+
+
+def xyz(text):
+    parts = text.replace(",", " ").split()
+    if len(parts) != 3:
+        raise argparse.ArgumentTypeError(f"need three numbers 'x y z', got {text!r}")
+    try:
+        values = tuple(float(part) for part in parts)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"not numbers: {text!r}") from error
+    if not all(math.isfinite(value) for value in values):
+        raise argparse.ArgumentTypeError(f"not finite: {text!r}")
+    return values
+
+
+def positive_xyz(text):
+    values = xyz(text)
+    if not all(value > 0.0 for value in values):
+        raise argparse.ArgumentTypeError(f"sizes must be > 0: {text!r}")
+    return values
+
+
+def quat(text):
+    parts = text.replace(",", " ").split()
+    if len(parts) != 4:
+        raise argparse.ArgumentTypeError(f"need four numbers 'w x y z', got {text!r}")
+    values = tuple(float(part) for part in parts)
+    norm = math.sqrt(sum(value * value for value in values))
+    if not math.isfinite(norm) or norm < 1e-9:
+        raise argparse.ArgumentTypeError(f"not a quaternion: {text!r}")
+    return tuple(value / norm for value in values)
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(description="Isaac Sim 5.1 M0609 refill stage (stage 0.5).")
+    parser.add_argument("--headless", action="store_true")
+    parser.add_argument("--livestream", action="store_true",
+                        help="WebRTC stream for remote viewing; implies headless with the UI shown (default off)")
+    parser.add_argument("--livestream-extension", default=DEFAULT_LIVESTREAM_EXTENSION)
+    parser.add_argument("--stream-width", type=int, default=1920, help="app window width for the stream")
+    parser.add_argument("--stream-height", type=int, default=1080, help="app window height for the stream")
+    parser.add_argument("--mode", choices=("ros", "selfdemo"), default="ros")
+    parser.add_argument("--robot-usd", required=True, help="absolute path of the M0609 + gripper USD (not in Git)")
+    parser.add_argument("--mount-prim", default=DEFAULT_MOUNT_PRIM, help="prim that references the USD defaultPrim")
+    parser.add_argument("--robot-prim", default=DEFAULT_ROBOT_PRIM, help="articulation prim after referencing")
+    parser.add_argument("--arm-joints", nargs=6, default=list(DEFAULT_ARM_JOINTS), metavar="NAME")
+    parser.add_argument("--gripper-joint", default=DEFAULT_GRIPPER_JOINT)
+    parser.add_argument("--gripper-open", type=float, default=DEFAULT_GRIPPER_OPEN, help="rad")
+    parser.add_argument("--gripper-close", type=float, default=DEFAULT_GRIPPER_CLOSE, help="rad")
+    parser.add_argument("--grip-link", default=DEFAULT_GRIP_LINK, help="link name under --robot-prim carrying the TCP")
+    parser.add_argument("--tcp-offset", type=xyz, default=DEFAULT_TCP_OFFSET, help="TCP in --grip-link frame, m")
+    parser.add_argument("--tool-quat", type=quat, default=DEFAULT_TOOL_QUAT, help="selfdemo TCP orientation w x y z")
+    parser.add_argument("--drive", type=float, nargs=3, default=list(DEFAULT_DRIVE),
+                        metavar=("STIFFNESS", "DAMPING", "MAX_FORCE"), help="arm joint drive override")
+    parser.add_argument("--keep-usd-drives", action="store_true", help="do not override arm joint drives")
+    parser.add_argument("--shelf-xyz", type=xyz, default=DEFAULT_SHELF_XYZ, help="shelf box center, m")
+    parser.add_argument("--shelf-size", type=positive_xyz, default=DEFAULT_SHELF_SIZE)
+    parser.add_argument("--canister-xyz", type=xyz, default=DEFAULT_CANISTER_XYZ, help="canister box center, m")
+    parser.add_argument("--canister-size", type=positive_xyz, default=DEFAULT_CANISTER_SIZE)
+    parser.add_argument("--canister-mass", type=clock.positive_float, default=0.05, help="kg")
+    parser.add_argument("--slot-xyz", type=xyz, default=DEFAULT_SLOT_XYZ, help="slot outer box center, m")
+    parser.add_argument("--slot-size", type=positive_xyz, default=DEFAULT_SLOT_SIZE, help="slot outer box, open top")
+    parser.add_argument("--slot-wall", type=clock.positive_float, default=0.01, help="slot wall and floor, m")
+    parser.add_argument("--slot-letter", choices=("a", "b"), default="a", help="names teach lines slot_<a|b>_*")
+    parser.add_argument("--hold-distance", type=clock.positive_float, default=0.05,
+                        help="holding is true when closed and TCP to canister center is below this, m")
+    parser.add_argument("--attach", action="store_true",
+                        help="on close within --hold-distance, fix the canister to --grip-link; release on open")
+    parser.add_argument("--urdf", help="selfdemo: URDF for Lula IK (class asset doosan-robot2/urdf)")
+    parser.add_argument("--robot-description", help="selfdemo: Lula robot description yaml (class asset rmpflow/)")
+    parser.add_argument("--clearance", type=clock.positive_float, default=0.06, help="selfdemo vertical clearance, m")
+    parser.add_argument("--grip-depth", type=clock.non_negative_float, default=0.02,
+                        help="selfdemo: TCP this far below the canister top when grasping, m")
+    parser.add_argument("--tcp-speed", type=clock.positive_float, default=0.002, help="selfdemo m per update")
+    parser.add_argument("--rate", type=clock.positive_float, default=clock.DEFAULT_RATE_HZ)
+    parser.add_argument("--duration", type=clock.non_negative_float, default=0.0, help="wall s, 0 = until SIGINT")
+    parser.add_argument("--physics-dt", type=clock.positive_float, default=1.0 / 60.0)
+    parser.add_argument("--render-dt", type=clock.positive_float, default=1.0 / 60.0)
+    return parser
+
+
+def parse_args(argv=None):
+    args, _unknown = build_parser().parse_known_args(argv)
+    return args
+
+
+def simulation_app_config(args):
+    """SimulationApp launch config. --livestream follows 7_pick_place_color.py: headless, hide_ui False, size."""
+    if not args.livestream:
+        return {"headless": args.headless}
+    return {"headless": True, "hide_ui": False, "width": args.stream_width, "height": args.stream_height}
+
+
+def keep_running(app_running, app_exiting, headless):
+    """Loop condition. Headless (and livestream) keep going while the app is not exiting, as 7_pick_place_color.py
+    (`is_running() or args.headless or LIVESTREAM`) and NVIDIA 5.1.0 livestream.py (`_app.is_running() and not
+    is_exiting()`) do, because is_running() can be False early when headless."""
+    if app_running:
+        return True
+    return headless and not app_exiting
+
+
+def aabb(center, size):
+    low = tuple(c - s / 2.0 for c, s in zip(center, size, strict=True))
+    high = tuple(c + s / 2.0 for c, s in zip(center, size, strict=True))
+    return low, high
+
+
+def aabbs_overlap(first, second, margin=0.0):
+    (low_a, high_a), (low_b, high_b) = first, second
+    return all(low_a[i] < high_b[i] - margin and low_b[i] < high_a[i] - margin for i in range(3))
+
+
+def point_in_aabb(point, box):
+    low, high = box
+    return all(low[i] <= point[i] <= high[i] for i in range(3))
+
+
+def slot_cavity(slot_xyz, slot_size, wall):
+    """Inner box of the open-top slot: walls on four sides and a floor, open above."""
+    inner = (slot_size[0] - 2.0 * wall, slot_size[1] - 2.0 * wall, slot_size[2] - wall)
+    center = (slot_xyz[0], slot_xyz[1], slot_xyz[2] + wall / 2.0)
+    return center, inner
+
+
+def validate_layout(args, fit_margin=0.005, rest_tolerance=0.01):
+    """Return a list of problems; empty means the boxes are consistent. Reach is not checked here."""
+    problems = []
+    shelf = aabb(args.shelf_xyz, args.shelf_size)
+    canister = aabb(args.canister_xyz, args.canister_size)
+    slot = aabb(args.slot_xyz, args.slot_size)
+    _cavity_center, inner = slot_cavity(args.slot_xyz, args.slot_size, args.slot_wall)
+    if inner[0] <= 0.0 or inner[1] <= 0.0 or inner[2] <= 0.0:
+        problems.append(f"slot wall {args.slot_wall} leaves no cavity in slot size {args.slot_size}")
+    for axis, label in ((0, "x"), (1, "y")):
+        if inner[axis] < args.canister_size[axis] + 2.0 * fit_margin:
+            problems.append(f"slot cavity {label} {inner[axis]:.3f} m does not fit canister "
+                            f"{args.canister_size[axis]:.3f} m with {fit_margin} m margin each side")
+    shelf_top = shelf[1][2]
+    canister_bottom = canister[0][2]
+    if abs(canister_bottom - shelf_top) > rest_tolerance:
+        problems.append(f"canister bottom z {canister_bottom:.3f} is not on shelf top z {shelf_top:.3f} "
+                        f"(tolerance {rest_tolerance} m)")
+    for axis, label in ((0, "x"), (1, "y")):
+        if not shelf[0][axis] <= args.canister_xyz[axis] <= shelf[1][axis]:
+            problems.append(f"canister center {label} is outside the shelf footprint")
+    if aabbs_overlap(shelf, slot):
+        problems.append("shelf and slot boxes overlap")
+    if aabbs_overlap(canister, slot):
+        problems.append("canister starts inside the slot box")
+    return problems
+
+
+def holding_state(gripper_closed, tcp_xyz, canister_xyz, threshold):
+    """Contract holding, simplified: gripper closed and canister center within threshold of the TCP."""
+    if not gripper_closed or tcp_xyz is None or canister_xyz is None:
+        return False
+    return math.dist(tcp_xyz, canister_xyz) < threshold
+
+
+def filter_joint_command(arm_joint_names, names, positions):
+    """Map a JointState command to {name: position}. Returns (targets, reason); reason is None when accepted.
+
+    Contract v1 2.1: only this arm's joint names; a command mixing other names is dropped whole.
+    """
+    names = list(names)
+    positions = list(positions)
+    if not names:
+        return {}, "empty name list"
+    if len(names) != len(positions):
+        return {}, f"{len(names)} names but {len(positions)} positions"
+    foreign = [name for name in names if name not in arm_joint_names]
+    if foreign:
+        return {}, f"unknown joint names {foreign}"
+    if len(set(names)) != len(names):
+        return {}, "duplicate joint names"
+    if not all(math.isfinite(float(value)) for value in positions):
+        return {}, "non-finite position"
+    return {name: float(value) for name, value in zip(names, positions, strict=True)}, None
+
+
+def quat_multiply(a, b):
+    w1, x1, y1, z1 = a
+    w2, x2, y2, z2 = b
+    return (w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2, w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+            w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2)
+
+
+def quat_conjugate(q):
+    return (q[0], -q[1], -q[2], -q[3])
+
+
+def quat_rotate(q, v):
+    rotated = quat_multiply(quat_multiply(q, (0.0, *v)), quat_conjugate(q))
+    return rotated[1:]
+
+
+def relative_pose(parent_xyz, parent_quat, child_xyz, child_quat):
+    """Child pose in the parent frame (unit quaternions, wxyz). Used for the attach joint's local frame."""
+    inverse = quat_conjugate(parent_quat)
+    delta = tuple(c - p for c, p in zip(child_xyz, parent_xyz, strict=True))
+    return quat_rotate(inverse, delta), quat_multiply(inverse, child_quat)
+
+
+def tcp_world(link_xyz, link_quat, tcp_offset):
+    return tuple(p + r for p, r in zip(link_xyz, quat_rotate(link_quat, tcp_offset), strict=True))
+
+
+def plan_selfdemo(args):
+    """TCP targets for one pick-and-insert. Each step is (phase, tcp_xyz, gripper 'open'|'close', wait)."""
+    cx, cy, cz = args.canister_xyz
+    height = args.canister_size[2]
+    shelf_top = args.shelf_xyz[2] + args.shelf_size[2] / 2.0
+    slot_top = args.slot_xyz[2] + args.slot_size[2] / 2.0
+    slot_floor = args.slot_xyz[2] - args.slot_size[2] / 2.0 + args.slot_wall
+    canister_top = cz + height / 2.0
+    below_tcp = height - args.grip_depth  # canister bottom is this far below the TCP while carried
+    safe_z = max(canister_top + args.clearance, max(shelf_top, slot_top) + args.clearance + below_tcp)
+    grasp = (cx, cy, canister_top - args.grip_depth)
+    above_canister = (cx, cy, safe_z)
+    above_slot = (args.slot_xyz[0], args.slot_xyz[1], safe_z)
+    insert = (args.slot_xyz[0], args.slot_xyz[1], slot_floor + 0.005 + below_tcp)
+    return [
+        ("to_shelf", above_canister, "open", False),
+        ("descend", grasp, "open", False),
+        ("grasp", grasp, "close", True),
+        ("lift", above_canister, "close", False),
+        ("to_slot", above_slot, "close", False),
+        ("insert", insert, "close", False),
+        ("release", insert, "open", True),
+        ("retreat", above_slot, "open", False),
+    ]
+
+
+def interpolation_steps(start, goal, speed, minimum=30, maximum=900):
+    return int(min(maximum, max(minimum, math.ceil(math.dist(start, goal) / speed))))
+
+
+def lerp(start, goal, alpha):
+    alpha = min(1.0, max(0.0, alpha))
+    return tuple(s + alpha * (g - s) for s, g in zip(start, goal, strict=True))
+
+
+def teach_key(phase, slot_letter):
+    key = TEACH_KEYS.get(phase)
+    return key.format(slot=slot_letter) if key else None
+
+
+def format_joints(values):
+    return "[" + ", ".join(f"{float(value):.4f}" for value in values) + "]"
+
+
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def log(text):
+    print(f"{LOG_PREFIX} {text}", flush=True)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Isaac side
+
+
+def load_robot(args):
+    import omni.usd
+    from pxr import UsdGeom
+
+    stage = omni.usd.get_context().get_stage()
+    mount = stage.GetPrimAtPath(args.mount_prim)
+    if not mount.IsValid():
+        mount = UsdGeom.Xform.Define(stage, args.mount_prim).GetPrim()
+    mount.GetReferences().AddReference(args.robot_usd)
+    return stage
+
+
+def ensure_light(stage):
+    from pxr import UsdLux
+
+    light_types = {"DomeLight", "DistantLight", "SphereLight", "RectLight", "DiskLight", "CylinderLight"}
+    if any(prim.GetTypeName() in light_types for prim in stage.Traverse()):
+        return
+    UsdLux.DomeLight.Define(stage, f"{STAGE_ROOT}/DomeLight").CreateIntensityAttr(1000.0)
+
+
+def log_ee_candidates(stage, robot_prim):
+    from pxr import Usd
+
+    root = stage.GetPrimAtPath(robot_prim)
+    if not root.IsValid():
+        log(f"ee_candidate none: {robot_prim} is not a valid prim")
+        return
+    for prim in Usd.PrimRange(root):
+        name = prim.GetName().lower()
+        if any(hint in name for hint in EE_HINTS):
+            log(f"ee_candidate path={prim.GetPath()} type={prim.GetTypeName()}")
+
+
+def override_arm_drives(stage, args):
+    from pxr import Usd, UsdPhysics
+
+    wanted = set(args.arm_joints)
+    for prim in Usd.PrimRange(stage.GetPrimAtPath(args.robot_prim)):
+        if prim.GetName() not in wanted:
+            continue
+        drive = UsdPhysics.DriveAPI.Get(prim, "angular")
+        if not drive or not drive.GetStiffnessAttr().IsValid():
+            log(f"drive joint={prim.GetName()} none (angular DriveAPI missing)")
+            continue
+        before = (drive.GetStiffnessAttr().Get(), drive.GetDampingAttr().Get(), drive.GetMaxForceAttr().Get())
+        if not args.keep_usd_drives:
+            drive.GetStiffnessAttr().Set(float(args.drive[0]))
+            drive.GetDampingAttr().Set(float(args.drive[1]))
+            drive.GetMaxForceAttr().Set(float(args.drive[2]))
+        after = (drive.GetStiffnessAttr().Get(), drive.GetDampingAttr().Get(), drive.GetMaxForceAttr().Get())
+        log(f"drive joint={prim.GetName()} path={prim.GetPath()} before={before} after={after}")
+
+
+def build_boxes(args):
+    import numpy as np
+    from isaacsim.core.api.objects import DynamicCuboid, FixedCuboid
+
+    FixedCuboid(prim_path=f"{STAGE_ROOT}/Shelf", name="shelf", position=np.array(args.shelf_xyz),
+                scale=np.array(args.shelf_size), size=1.0, color=np.array([0.6, 0.5, 0.4]))
+    x, y, z = args.slot_xyz
+    sx, sy, sz = args.slot_size
+    wall = args.slot_wall
+    parts = {
+        "Floor": ((x, y, z - sz / 2.0 + wall / 2.0), (sx, sy, wall)),
+        "WallXMinus": ((x - sx / 2.0 + wall / 2.0, y, z), (wall, sy, sz)),
+        "WallXPlus": ((x + sx / 2.0 - wall / 2.0, y, z), (wall, sy, sz)),
+        "WallYMinus": ((x, y - sy / 2.0 + wall / 2.0, z), (sx, wall, sz)),
+        "WallYPlus": ((x, y + sy / 2.0 - wall / 2.0, z), (sx, wall, sz)),
+    }
+    for name, (center, size) in parts.items():
+        FixedCuboid(prim_path=f"{STAGE_ROOT}/Slot/{name}", name=f"slot_{name.lower()}", position=np.array(center),
+                    scale=np.array(size), size=1.0, color=np.array([0.3, 0.4, 0.6]))
+    return DynamicCuboid(prim_path=f"{STAGE_ROOT}/Canister", name="canister", position=np.array(args.canister_xyz),
+                         scale=np.array(args.canister_size), size=1.0, mass=args.canister_mass,
+                         color=np.array([0.9, 0.2, 0.2]))
+
+
+def log_dofs(robot):
+    names = list(robot.dof_names)
+    properties = robot.dof_properties
+    initial = robot.get_joint_positions()
+    kinds = {0: "invalid", 1: "rotation", 2: "translation"}
+    log(f"dof count={robot.num_dof} names={names}")
+    for index, name in enumerate(names):
+        prop = properties[index]
+        log(f"dof index={index} name={name} type={kinds.get(int(prop['type']), prop['type'])} "
+            f"has_limits={bool(prop['hasLimits'])} lower={float(prop['lower']):.4f} upper={float(prop['upper']):.4f} "
+            f"stiffness={float(prop['stiffness']):.4g} damping={float(prop['damping']):.4g} "
+            f"max_effort={float(prop['maxEffort']):.4g} max_velocity={float(prop['maxVelocity']):.4g} "
+            f"initial={float(initial[index]):.4f}")
+
+
+class GripAttach:
+    """--attach fallback: a PhysicsFixedJoint from the grip link to the canister, removed on release."""
+
+    def __init__(self, stage, link_path, canister_path):
+        self.stage = stage
+        self.link_path = link_path
+        self.canister_path = canister_path
+        self.joint_path = f"{STAGE_ROOT}/AttachJoint"
+        self.attached = False
+
+    def attach(self, link_pose, canister_pose):
+        from pxr import Gf, Sdf, UsdPhysics
+
+        local_xyz, local_quat = relative_pose(link_pose[0], link_pose[1], canister_pose[0], canister_pose[1])
+        joint = UsdPhysics.FixedJoint.Define(self.stage, self.joint_path)
+        joint.CreateBody0Rel().SetTargets([Sdf.Path(self.link_path)])
+        joint.CreateBody1Rel().SetTargets([Sdf.Path(self.canister_path)])
+        joint.CreateLocalPos0Attr().Set(Gf.Vec3f(*map(float, local_xyz)))
+        joint.CreateLocalRot0Attr().Set(Gf.Quatf(float(local_quat[0]), *map(float, local_quat[1:])))
+        joint.CreateLocalPos1Attr().Set(Gf.Vec3f(0.0, 0.0, 0.0))
+        joint.CreateLocalRot1Attr().Set(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
+        joint.CreateExcludeFromArticulationAttr().Set(True)
+        self.attached = True
+        log(f"attach joint={self.joint_path} body0={self.link_path} body1={self.canister_path} "
+            f"local_pos0={format_joints(local_xyz)}")
+
+    def release(self):
+        if self.attached:
+            self.stage.RemovePrim(self.joint_path)
+            self.attached = False
+            log(f"release joint={self.joint_path}")
+
+
+class RosBridge:
+    """Contract v1 2.1 M0609 topics on Isaac's internal rclpy."""
+
+    def __init__(self, arm_joint_names):
+        import rclpy
+        from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+        from sensor_msgs.msg import JointState
+        from std_msgs.msg import Bool
+
+        self._rclpy = rclpy
+        self._joint_state_type = JointState
+        self._bool_type = Bool
+        self.arm_joint_names = list(arm_joint_names)
+        self.targets = None
+        self.gripper_closed = None
+        self._lock = threading.Lock()
+        rclpy.init()
+        self.node = rclpy.create_node("isaac_m0609_stage")
+        sensor = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, durability=DurabilityPolicy.VOLATILE,
+                            history=HistoryPolicy.KEEP_LAST, depth=5)
+        reliable = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE,
+                              history=HistoryPolicy.KEEP_LAST, depth=COMMAND_QOS_DEPTH)
+        heartbeat = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE,
+                               history=HistoryPolicy.KEEP_LAST, depth=1)
+        self.joint_states_pub = self.node.create_publisher(JointState, f"{NAMESPACE}/joint_states", sensor)
+        self.holding_pub = self.node.create_publisher(Bool, f"{NAMESPACE}/gripper/holding", heartbeat)
+        self.node.create_subscription(JointState, f"{NAMESPACE}/arm/joint_command", self._on_joint_command, reliable)
+        self.node.create_subscription(Bool, f"{NAMESPACE}/gripper/command", self._on_gripper_command, reliable)
+        self._dropped = 0
+
+    def _on_joint_command(self, msg):
+        targets, reason = filter_joint_command(self.arm_joint_names, msg.name, msg.position)
+        if reason is not None:
+            self._dropped += 1
+            if self._dropped <= 5 or self._dropped % 100 == 0:
+                log(f"joint_command dropped count={self._dropped} reason={reason}")
+            return
+        with self._lock:
+            self.targets = targets
+
+    def _on_gripper_command(self, msg):
+        with self._lock:
+            self.gripper_closed = bool(msg.data)
+
+    def take(self):
+        with self._lock:
+            targets, self.targets = self.targets, None
+            return targets, self.gripper_closed
+
+    def spin_once(self):
+        self._rclpy.spin_once(self.node, timeout_sec=0.0)
+
+    def publish_joint_states(self, sim_time, positions, velocities):
+        msg = self._joint_state_type()
+        msg.header.stamp.sec = int(sim_time)
+        msg.header.stamp.nanosec = int(round((sim_time - int(sim_time)) * 1e9)) % 1000000000
+        msg.name = list(self.arm_joint_names)
+        msg.position = [float(value) for value in positions]
+        msg.velocity = [float(value) for value in velocities]
+        self.joint_states_pub.publish(msg)
+
+    def publish_holding(self, holding):
+        msg = self._bool_type()
+        msg.data = bool(holding)
+        self.holding_pub.publish(msg)
+
+    def close(self):
+        self.node.destroy_node()
+        if self._rclpy.ok():
+            self._rclpy.shutdown()
+
+
+def run(args):
+    problems = validate_layout(args)
+    robot_usd = Path(args.robot_usd).expanduser()
+    if not robot_usd.is_absolute() or not robot_usd.is_file():
+        problems.append(f"--robot-usd must be an existing absolute file: {args.robot_usd}")
+    if args.mode == "selfdemo":
+        for flag, value in (("--urdf", args.urdf), ("--robot-description", args.robot_description)):
+            if not value or not Path(value).expanduser().is_file():
+                problems.append(f"selfdemo needs {flag} as an existing file, got {value!r}")
+    if problems:
+        for problem in problems:
+            print(f"{LOG_PREFIX} error layout: {problem}", file=sys.stderr, flush=True)
+        return 2
+
+    from isaacsim import SimulationApp
+
+    simulation_app = SimulationApp(simulation_app_config(args))
+    stop_event = threading.Event()
+    clock.install_sigint_handler(stop_event)
+    exit_code = 0
+    bridge = None
+    try:
+        import numpy as np
+        import omni.kit.app
+        from isaacsim.core.utils.extensions import enable_extension
+
+        if args.livestream:
+            enable_extension(args.livestream_extension)
+        enable_extension(clock.ROS2_BRIDGE_EXTENSION)
+        simulation_app.update()
+        if not omni.kit.app.get_app().get_extension_manager().is_extension_enabled(clock.ROS2_BRIDGE_EXTENSION):
+            raise RuntimeError(f"{clock.ROS2_BRIDGE_EXTENSION} did not stay enabled; see the bridge startup log")
+        clock.build_clock_graph()
+
+        from isaacsim.core.api import World
+        from isaacsim.core.api.objects import GroundPlane
+        from isaacsim.core.prims import SingleArticulation, SingleXFormPrim
+        from isaacsim.core.utils.types import ArticulationAction
+
+        world = World(stage_units_in_meters=1.0, physics_dt=args.physics_dt, rendering_dt=args.render_dt)
+        stage = load_robot(args)
+        for _ in range(15):
+            simulation_app.update()
+        GroundPlane(prim_path=f"{STAGE_ROOT}/GroundPlane")
+        ensure_light(stage)
+        log_ee_candidates(stage, args.robot_prim)
+        override_arm_drives(stage, args)
+        canister = build_boxes(args)
+        robot = world.scene.add(SingleArticulation(prim_path=args.robot_prim, name="m0609"))
+        world.scene.add(canister)
+        world.reset()
+
+        grip_link_path = f"{args.robot_prim}/{args.grip_link}"
+        if not stage.GetPrimAtPath(grip_link_path).IsValid():
+            from pxr import Usd
+
+            matches = [str(p.GetPath()) for p in Usd.PrimRange(stage.GetPrimAtPath(args.robot_prim))
+                       if p.GetName() == args.grip_link]
+            if not matches:
+                raise RuntimeError(f"grip link {args.grip_link!r} not found under {args.robot_prim}")
+            grip_link_path = matches[0]
+        grip_link = SingleXFormPrim(prim_path=grip_link_path, name="grip_link")
+
+        log_dofs(robot)
+        dof_names = list(robot.dof_names)
+        missing = [name for name in [*args.arm_joints, args.gripper_joint] if name not in dof_names]
+        if missing:
+            raise RuntimeError(f"joints {missing} are not articulation dofs; see the dof lines above")
+        arm_indices = np.array([robot.get_dof_index(name) for name in args.arm_joints])
+        gripper_index = np.array([robot.get_dof_index(args.gripper_joint)])
+        home = robot.get_joint_positions()[arm_indices]
+        attach = GripAttach(stage, grip_link_path, f"{STAGE_ROOT}/Canister") if args.attach else None
+
+        print(clock.format_start_line(clock.isaac_version_string(), clock.environment_summary(os.environ),
+                                      world.get_physics_dt(), world.get_rendering_dt(), args.rate), flush=True)
+        log(f"start mode={args.mode} grasp={'attach' if args.attach else 'physics'} robot_usd={robot_usd} "
+            f"robot_usd_sha256={file_sha256(robot_usd)} robot_prim={args.robot_prim} grip_link={grip_link_path} "
+            f"tcp_offset={args.tcp_offset} arm_joints={list(args.arm_joints)} gripper_joint={args.gripper_joint} "
+            f"gripper_open={args.gripper_open} gripper_close={args.gripper_close} hold_distance={args.hold_distance}")
+        log(f"livestream enabled={args.livestream} extension={args.livestream_extension if args.livestream else '-'} "
+            f"size={args.stream_width}x{args.stream_height}")
+        log(f"layout shelf={args.shelf_xyz}/{args.shelf_size} canister={args.canister_xyz}/{args.canister_size} "
+            f"mass={args.canister_mass} slot={args.slot_xyz}/{args.slot_size} wall={args.slot_wall}")
+        log(f"teach home_joint_positions={format_joints(home)}")
+
+        state = {"closed": False}
+
+        def poses():
+            link = grip_link.get_world_pose()
+            link_pose = (tuple(map(float, link[0])), tuple(map(float, link[1])))
+            can = canister.get_world_pose()
+            can_pose = (tuple(map(float, can[0])), tuple(map(float, can[1])))
+            return link_pose, can_pose
+
+        def set_gripper(closed):
+            target = args.gripper_close if closed else args.gripper_open
+            robot.apply_action(ArticulationAction(joint_positions=np.array([target]), joint_indices=gripper_index))
+            if closed != state["closed"]:
+                log(f"gripper {'close' if closed else 'open'} target={target}")
+            state["closed"] = closed
+            if attach is None:
+                return
+            link_pose, can_pose = poses()
+            tcp = tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
+            if closed and not attach.attached and holding_state(True, tcp, can_pose[0], args.hold_distance):
+                attach.attach(link_pose, can_pose)
+            elif not closed:
+                attach.release()
+
+        def holding_now():
+            link_pose, can_pose = poses()
+            tcp = tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
+            return holding_state(state["closed"], tcp, can_pose[0], args.hold_distance)
+
+        demo = None
+        if args.mode == "ros":
+            bridge = RosBridge(args.arm_joints)
+            log(f"ros topics pub={NAMESPACE}/joint_states(S {JOINT_STATES_HZ} Hz),{NAMESPACE}/gripper/holding"
+                f"(H {HOLDING_HZ} Hz) sub={NAMESPACE}/arm/joint_command(R),{NAMESPACE}/gripper/command(R)")
+        else:
+            from isaacsim.robot_motion.motion_generation import ArticulationKinematicsSolver, LulaKinematicsSolver
+
+            lula = LulaKinematicsSolver(robot_description_path=str(Path(args.robot_description).expanduser()),
+                                        urdf_path=str(Path(args.urdf).expanduser()))
+            base_xyz, base_quat = robot.get_world_pose()
+            lula.set_robot_base_pose(robot_position=base_xyz, robot_orientation=base_quat)
+            solver = ArticulationKinematicsSolver(robot, lula, args.grip_link)
+            demo = {"plan": plan_selfdemo(args), "index": -1, "step": 0, "steps": 0, "start": None,
+                    "done": False, "wait_updates": int(round(1.0 / world.get_rendering_dt()))}
+            for phase, tcp, gripper, _wait in demo["plan"]:
+                log(f"selfdemo plan phase={phase} tcp={format_joints(tcp)} gripper={gripper}")
+
+        def flange_target(tcp):
+            offset = quat_rotate(args.tool_quat, args.tcp_offset)
+            return np.array([t - o for t, o in zip(tcp, offset, strict=True)])
+
+        def selfdemo_update():
+            if demo["done"]:
+                return
+            if demo["index"] < 0 or demo["step"] > demo["steps"]:
+                if demo["index"] >= 0:
+                    phase = demo["plan"][demo["index"]][0]
+                    joints = robot.get_joint_positions()[arm_indices]
+                    link_pose, can_pose = poses()
+                    tcp_now = tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
+                    goal = demo["plan"][demo["index"]][1]
+                    log(f"selfdemo reached phase={phase} tcp_error_m={math.dist(tcp_now, goal):.4f} "
+                        f"holding={holding_now()} joints={format_joints(joints)}")
+                    key = teach_key(phase, args.slot_letter)
+                    if key:
+                        log(f"teach {key}_joints={format_joints(joints)}")
+                demo["index"] += 1
+                if demo["index"] >= len(demo["plan"]):
+                    demo["done"] = True
+                    _link_pose, can_pose = poses()
+                    cavity = aabb(*slot_cavity(args.slot_xyz, args.slot_size, args.slot_wall))
+                    inside = point_in_aabb(can_pose[0], cavity)
+                    log(f"selfdemo result canister_in_slot={inside} canister_xyz={format_joints(can_pose[0])} "
+                        f"grasp={'attach' if args.attach else 'physics'}")
+                    return
+                phase, goal, gripper, wait = demo["plan"][demo["index"]]
+                link_pose, _can_pose = poses()
+                demo["start"] = tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
+                demo["steps"] = demo["wait_updates"] if wait else interpolation_steps(demo["start"], goal,
+                                                                                      args.tcp_speed)
+                demo["step"] = 0
+                log(f"selfdemo phase={phase} steps={demo['steps']}")
+                set_gripper(gripper == "close")
+            phase, goal, gripper, wait = demo["plan"][demo["index"]]
+            target = goal if wait else lerp(demo["start"], goal, demo["step"] / max(1, demo["steps"]))
+            action, solved = solver.compute_inverse_kinematics(target_position=flange_target(target),
+                                                               target_orientation=np.array(args.tool_quat))
+            if solved:
+                robot.apply_action(action)
+            elif demo["step"] % 60 == 0:
+                log(f"selfdemo ik_failed phase={phase} target={format_joints(target)}")
+            set_gripper(gripper == "close")
+            demo["step"] += 1
+
+        period = 1.0 / args.rate
+        started = time.monotonic()
+        sim_started = clock.read_graph_sim_time()
+        next_tick = started
+        next_joint_states = started
+        next_holding = started
+        updates = 0
+        reason = "app_stopped"
+        headless = args.headless or args.livestream
+        while not stop_event.is_set() and keep_running(simulation_app.is_running(), simulation_app.is_exiting(),
+                                                       headless):
+            now = time.monotonic()
+            if args.duration and now - started >= args.duration:
+                reason = "duration"
+                break
+            if bridge is not None:
+                bridge.spin_once()
+                targets, closed = bridge.take()
+                if targets:
+                    indices = np.array([robot.get_dof_index(name) for name in targets])
+                    robot.apply_action(ArticulationAction(joint_positions=np.array(list(targets.values())),
+                                                          joint_indices=indices))
+                if closed is not None:
+                    set_gripper(closed)
+                elif attach is not None and state["closed"] and not attach.attached:
+                    set_gripper(True)  # closed before reaching the canister: keep trying to attach
+            else:
+                selfdemo_update()
+            world.step(render=True)
+            updates += 1
+            now = time.monotonic()
+            if bridge is not None and now >= next_joint_states:
+                bridge.publish_joint_states(clock.read_graph_sim_time(), robot.get_joint_positions()[arm_indices],
+                                            robot.get_joint_velocities()[arm_indices])
+                next_joint_states = now + 1.0 / JOINT_STATES_HZ
+            if bridge is not None and now >= next_holding:
+                bridge.publish_holding(holding_now())
+                next_holding = now + 1.0 / HOLDING_HZ
+            next_tick += period
+            delay = next_tick - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
+            else:
+                next_tick = time.monotonic()
+
+        elapsed = time.monotonic() - started
+        sim_elapsed = clock.read_graph_sim_time() - sim_started
+        if stop_event.is_set():
+            reason = "sigint"
+        log(f"stop reason={reason} updates={updates} wall_s={elapsed:.3f} "
+            f"loop_hz={updates / elapsed if elapsed > 0 else 0.0:.2f} sim_s={sim_elapsed:.3f} "
+            f"rtf={sim_elapsed / elapsed if elapsed > 0 else 0.0:.3f}")
+    except Exception as exc:  # Report, then still close the app below.
+        print(f"{LOG_PREFIX} error {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        exit_code = 1
+    finally:
+        if bridge is not None:
+            bridge.close()
+        simulation_app.close()
+    return exit_code
+
+
+def main(argv=None):
+    return run(parse_args(argv))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
