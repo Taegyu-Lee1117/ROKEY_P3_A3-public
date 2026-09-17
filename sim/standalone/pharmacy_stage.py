@@ -163,6 +163,14 @@ def build_parser():
     parser.add_argument("--ur5-ready", type=common.xyz, default=ROOM["ur5_ready"], help="TCP rest point, m")
     parser.add_argument("--ur5-tcp-offset", type=common.xyz, default=(0.0, 0.0, 0.0),
                         help="suction face in the tool0 frame, m")
+    parser.add_argument("--no-hand-camera", action="store_true",
+                        help="--ur5 without the hand camera and TF graph (contract 2.1 hand camera, 3 frames)")
+    parser.add_argument("--camera-resolution", type=int, nargs=2, default=[1280, 720], metavar=("W", "H"),
+                        help="hand camera pixels; the contract leaves it to the QR read distance (not measured)")
+    parser.add_argument("--camera-max-hz", type=common.positive_float, default=10.0, help="contract: 10 Hz or less")
+    parser.add_argument("--camera-offset", type=common.xyz, default=(0.06, 0.0, 0.0),
+                        help="camera origin in the tool0 frame, m (beside the suction face)")
+    parser.add_argument("--camera-focal-mm", type=common.positive_float, default=18.0)
     parser.add_argument("--suck-distance", type=common.positive_float, default=0.04,
                         help="suction takes the pouch when its centre is within this of the TCP, m")
     parser.add_argument("--ros-pick-stand-in-s", type=common.non_negative_float, default=0.0,
@@ -330,9 +338,15 @@ def run(args):
             cell = ur5_cell.Ur5Cell(stage, world, f"{STAGE_ROOT}/Loading", {
                 "base": args.ur5_base, "usd": args.ur5_usd, "deck_center": args.deck_center,
                 "deck_count": args.deck_count, "deck_slot_size": ROOM["deck_slot_size"], "deck_wall": ROOM["deck_wall"],
-                "ready": args.ur5_ready, "tcp_offset": args.ur5_tcp_offset, "suck_distance": args.suck_distance}, log)
+                "ready": args.ur5_ready, "tcp_offset": args.ur5_tcp_offset, "suck_distance": args.suck_distance,
+                "namespace": "/amr_1", "camera_resolution": tuple(args.camera_resolution),
+                "camera_max_hz": args.camera_max_hz, "camera_offset": args.camera_offset,
+                "camera_focal_mm": args.camera_focal_mm}, log)
             with common.step(log, "build_ur5_cell"):
                 cell.build()
+            if not args.no_hand_camera:
+                with common.step(log, "ur5_camera_and_tf"):
+                    cell.add_camera_and_tf(1.0 / args.render_dt)
         parking = pouch.parking_positions(args.pouch_pool, args.parking_origin, 0.15, args.pouch_size[2] / 2.0)
         with common.step(log, "create_pouch_pool"):
             pool_objects = [DynamicCuboid(prim_path=f"{POUCH_ROOT}/Pouch_{i:02d}", name=f"pouch_{i}",

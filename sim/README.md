@@ -693,6 +693,11 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 - selfdemo: 봉투가 끝에 서면 위 → 표면 접촉 → 흡착 → 들기 → 칸 위 → 내리기 → 떼기 → 물러나기 → 대기 자세, 칸 1 부터 차례로. 5칸이 차면 봉투를 주차 줄로 되돌리고 칸 1 부터 다시. 줄: `ur5 pick …`, `ur5 phase=…`, `ur5 reached|TIMEOUT …`, `ur5 suction on|miss|off …`, `pouch picked_by=ur5 …`, `ur5 placed deck_slot=… in_slot=…`, `ur5 deck full …`.
 - ros: `/amr_1/joint_states`(S 30 Hz), `/amr_1/arm/joint_command`(R), `/amr_1/gripper/command`(R, true = 흡착), `/amr_1/gripper/holding`(H 10 Hz). **계약과 다른 점: `joint_states` 는 UR5 6개만 싣는다**(계약은 dummy 베이스 3개 + UR5 6개, 이 스테이지에는 베이스가 없다). 계약 관절 이름이 USD 이름과 같은지는 미확인이다.
 - 봉투 풀 기본은 8 개(칸 5 + 벨트 위 1 + 여유).
+- **손 카메라·TF**(`--no-hand-camera` 로 끔): `tool0` 아래 USD 카메라(`--camera-offset` 0.06 0 0, `--camera-focal-mm` 18, `--camera-resolution` 1280×720)와 OmniGraph 한 개. 노드는 5.1.0 기본 노드 그대로: `IsaacCreateRenderProduct` → `ROS2CameraHelper`(rgb)·`ROS2CameraInfoHelper`, `ROS2PublishTransformTree` 둘.
+  - 토픽 `/amr_1/hand_camera/image_raw`·`camera_info`, 프레임 `amr_1/hand_camera_optical`(REP 103, 카메라 prim 아래 x 축 180° 회전한 자식), QoS best effort depth 2, `frameSkipCount` 로 렌더 60 Hz 에서 10 Hz(계약 "10 Hz 이하"). 해상도는 QR 판독 거리 실측 전이라 임시값이다.
+  - `/tf`: 부모 `amr_1/base_link`, 자식 UR5 링크 6개·`amr_1/tool0`·`amr_1/hand_camera_optical`. `/tf_static`: `amr_1/deck_slot_1` 부터 `amr_1/deck_slot_5`. 프레임 이름은 prim 의 `isaac:nameOverride` 속성으로 붙인다(5.1.0 `PoseTree.h`). `map`·`odom` 은 내지 않는다(계약 3절).
+  - 계약과 다른 점: 계약은 `amr_1/base_link` 의 부모 `amr_1/odom` 을 base_driver 가 낸다. 이 스테이지에는 AMR 이 없어 `amr_1/base_link` 가 트리 뿌리로 남는다. 받침대 UR5 의 `base_link` 가 곧 `amr_1/base_link` 다.
+  - 줄: `step=ur5_camera_and_tf ok`, `ur5 sensors camera=… resolution=… rate=10.0Hz(skip 5) topics=… frame=… tf_parent=… tf_dynamic=8 tf_static=5`.
 
 ### master02 절차 (마클2)
 
@@ -748,6 +753,8 @@ sleep 5; ros2 topic echo /m0609/rail/joint_states --once --field position
 | `get_assets_root_path()` 로 UR5 자산을 받는다(마스터의 네트워크) | 2b 의 `step=build_ur5_cell ok`, 아니면 `--ur5-usd` |
 | UR5 자산의 dof 이름이 Lula UR5 cspace 와 같고 끝단이 `tool0` 이다 | 2b 의 `step=ur5_ready ok` 와 `dof` 줄 |
 | 받침대 0.45 위 UR5 가 벨트 끝과 칸 1-5 에 닿는다 | 2b 에 `ur5 ik_failed`·`ur5 TIMEOUT` 이 없고 `ur5 placed … in_slot=True` |
+| 손 카메라 이미지가 10 Hz 이하 rgb8 로 나온다 | `ros2 topic hz /amr_1/hand_camera/image_raw`, `ros2 topic echo /amr_1/hand_camera/image_raw --once --field encoding` |
+| TF 프레임 이름이 `amr_1/…` 로 나온다(`isaac:nameOverride`) | `ros2 run tf2_ros tf2_echo amr_1/base_link amr_1/hand_camera_optical`, `ros2 topic echo /tf_static --once` |
 | 리셋이 타임라인을 멈추지 않는다 | 3 의 로그에 `timeline_event type=STOP` 이 없다(0.5단계 진단 줄) |
 
 ## 향후 ROS Bridge 실행기

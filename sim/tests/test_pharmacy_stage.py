@@ -403,6 +403,34 @@ class LoadingCellTests(unittest.TestCase):
         self.assertGreaterEqual(args.pouch_pool, args.deck_count + 1)
 
 
+class SensorNamingTests(unittest.TestCase):
+    def setUp(self):
+        from p3sim import sensors
+        self.sensors = sensors
+
+    def test_frames_carry_the_robot_namespace(self):
+        self.assertEqual("amr_1/hand_camera_optical", self.sensors.frame("/amr_1", "hand_camera_optical"))
+        self.assertEqual(["amr_1/deck_slot_1", "amr_1/deck_slot_2"], self.sensors.deck_frames("/amr_1", 2))
+        self.assertEqual(7, len(self.sensors.UR5_LINKS))  # six moving links and tool0
+
+    def test_frame_skip_keeps_rate_at_or_below_limit(self):
+        for render_hz in (60.0, 30.0, 50.0, 10.0, 120.0):
+            skip = self.sensors.frame_skip(render_hz, 10.0)
+            self.assertLessEqual(self.sensors.published_rate(render_hz, skip), 10.0 + 1e-9)
+            if skip:
+                self.assertGreater(self.sensors.published_rate(render_hz, skip - 1), 10.0)
+        self.assertEqual(5, self.sensors.frame_skip(60.0, 10.0))
+        with self.assertRaises(ValueError):
+            self.sensors.frame_skip(60.0, 0.0)
+
+    def test_sensor_qos_is_best_effort_depth_two(self):
+        qos = json.loads(self.sensors.SENSOR_QOS_DEPTH2)
+        self.assertEqual(("keepLast", 2, "bestEffort", "volatile"),
+                         (qos["history"], qos["depth"], qos["reliability"], qos["durability"]))
+        self.assertEqual({"history", "depth", "reliability", "durability", "deadline", "lifespan", "liveliness",
+                          "leaseDuration"}, set(qos))
+
+
 class ResetTests(unittest.TestCase):
     def test_injection(self):
         self.assertEqual((True, ""), reset.ResetInjection().outcome())
