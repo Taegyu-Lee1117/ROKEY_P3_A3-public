@@ -54,14 +54,16 @@ docker kill -s INT p3-stub
 ```
 
 왜 SIGINT 인가:
-- `ros2 launch` 는 SIGTERM 을 받으면 자식 노드에 신호를 넘기지 않고 끝난다. 원인은 #65 에서 jazzy launch 소스를 읽고 판단했다.
+- `ros2 launch` 는 SIGTERM 을 받으면 자식 노드에 신호를 넘기지 않고 끝난다. 원인은 #65 에서 jazzy launch 소스를 읽고 판단했다. 셸에서 launch 에 `kill -TERM` 을 보내면 launch 만 끝나고 노드가 고아로 남는다(아래 확인).
 - `docker stop` 은 SIGTERM 을 보내고 10 s 뒤 SIGKILL 이다. 그래서 `event_logger` 가 run 을 닫지 못한다.
-- 셸의 작업 프로세스 그룹에 오는 SIGHUP(tmux 창 닫기)은 #65 이후 `event_logger` 가 받아 run 을 닫는다. 다만 launch 전체가 정리되는지는 확인하지 않았다. 그래서 규칙은 `send-keys C-c` 다(#65 작전 결정).
+- tmux 창을 닫으면(`kill-window`) SIGHUP 이 간다. 정비 세션 실측(`main` `7ac85b7`, docker)에서 `event_logger` 는 20 s 넘게 멈춘 채 남았고 두 파일이 없었다. `/events` 에 메시지가 하나 오자 그제야 run 을 닫았다(#73 본문).
+  #65 가 건 SIGHUP 처리기는 `spin` 이 메시지를 기다리는 동안 돌지 않기 때문이다. 고치는 변경은 #73 이고, 그 변경을 실제 신호로 확인한 기록은 아직 없다. 그래서 규칙은 `send-keys C-c` 다.
 
 확인(기록 세션, `dev01` docker, `main` `7ac85b7`, launch 를 PID 1 로 둔 컨테이너 둘):
 - `docker kill -s INT`: exit 0, `orders.jsonl`·`meta.json` 이 생김.
 - `docker stop`: 10 s 뒤 exit 137, 두 파일 없음.
-- tmux 와 셸의 `kill` 은 미실행.
+- 셸에서 launch 에 `kill -TERM`(#74 커밋 `2b81b75` 컨테이너, orchestrator 패키지는 `main` 과 같음): launch exit 143. 5 s 뒤에도 노드 7개가 살아 있었고 파일은 `cabinet.jsonl`·`events.jsonl`·`order_status.jsonl` 셋뿐. 남은 노드에 SIGINT 를 보내자 두 파일이 생김.
+- tmux 는 기록 세션 미실행(위 정비 세션 실측이 출처).
 
 마스터 observer는 현장 코드를 수정하지 않는다.
 문제 발생 시 [진단 packet](../templates/diagnostic.md)을 클라우드에 보낸다.
