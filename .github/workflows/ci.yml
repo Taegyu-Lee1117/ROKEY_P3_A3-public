@@ -1,7 +1,7 @@
 name: CI
 
 # 항상 돈다. 대신 colcon 이 보지 않는 경로(문서, sim/, web/, tests/)만 바뀐 변경에서는
-# colcon(ROS 2 설치 3.5분 + 빌드·테스트 5.5분)을 건너뛴다.
+# colcon(ROS 2 이미지 컨테이너에서 빌드·테스트)을 건너뛴다.
 # `CI gate` 가 항상 끝나는 job 이라 required check 로 걸어도 문서 PR 이 pending 에 머물지 않는다.
 # docs/process/github-governance.md 의 "봇 머지 조건" 1번.
 on:
@@ -52,13 +52,15 @@ jobs:
     needs: changes
     if: needs.changes.outputs.ros == 'true'
     runs-on: ubuntu-24.04
+    # ROS 2 Jazzy 가 이미 든 공식 이미지에서 돈다. setup-ros(apt 로 ROS 설치)는 9/17 colcon job 시간의 절반
+    # (평균 3.32 분 × 105 job)이었고 설치 단계에서 두 번 실패했다. 정비 docker 검증과 같은 이미지다.
+    # 이미지에는 colcon·colcon-mixin·rosdep·pytest·numpy·git 이 있다. pytest-cov·pytest-repeat·pytest-rerunfailures 는
+    # 없지만 이 저장소 테스트는 쓰지 않는다. 태그를 따라가므로 이미지 갱신으로 거동이 바뀔 수 있다(digest 고정은 하지 않음).
+    container:
+      image: ros:jazzy-ros-base-noble
 
     steps:
       - uses: actions/checkout@v4
-
-      - uses: ros-tooling/setup-ros@v0.7
-        with:
-          required-ros-distributions: jazzy
 
       - name: colcon build
         shell: bash
