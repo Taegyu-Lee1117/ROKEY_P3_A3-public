@@ -17,8 +17,10 @@ goal 거부는 형식 오류(order_id 없음, 모르는 source), 활성 goal, �
 LOAD_DONE 다음에 ARM_HOME 이 오고, ORDER_DONE 다음에 ARM_HOME 이 온다.
 스캔은 홈을 벗어나지만 바로 전달 픽으로 이어져서 그 사이에 ARM_HOME 이 없다.
 
-Refill 은 m0609_arm 과 같은 형식을 쓴다. REFILL_DONE detail 은 "<item_id> slot <a|b> lot <lot_id>",
-lot_id 는 "lot-<item_id>-<순번 두 자리>" 이고, item_id 가 비었거나 slot 이 0·1 이 아니면 goal 을 거부한다.
+Refill 은 m0609_arm 과 같은 형식을 쓴다. REFILL_DONE detail 은 "<item_id> slot <a|b>" 이고 lot 이 있을 때만
+" lot <lot_id>" 를 붙인다. 결과 lot_id 는 지어내지 않는다.
+goal 에 lot 이 있으면 그대로, 없으면(지금 Refill goal) 빈 값이다(실물 #99 와 같다. 로트 데이터는 orchestrator 선반 값,
+계약 2.1절 끝). item_id 가 비었거나 slot 이 0·1 이 아니면 goal 을 거부한다.
 형식 함수는 rokey_p3_manipulation.refill_sequence 의 것을 그대로 쓴다(스텁과 실물이 갈라지지 않게).
 
 goal 수락도 실물과 같은 순서로 본다. 형식 오류, 이미 활성 goal 이 있음(UR5 는 PickPouch·ScanTag 가 하나를
@@ -30,7 +32,7 @@ goal 수락도 실물과 같은 순서로 본다. 형식 오류, 이미 활성 g
 publisher 를 만들지 않는다. 같은 이름을 둘이 내지 않게 한다. 규칙은 UR5 쪽과 같다: Refill 실행 중 false,
 결과를 돌려준 뒤 home_s 에 true. 리셋은 실물과 같게 한다.
 - RESET_BEGIN 이 오면 진행 중인 홈 복귀를 멈춘다. barrier 중에 끝난 Refill 도 홈에 닿지 않는다(false 로 남는다).
-- 같은 epoch 의 RESET_DONE 을 처음 받으면 보충 로트 순번을 처음부터 세고, 홈 밖이고 실행 중인 Refill 이 없으면
+- 같은 epoch 의 RESET_DONE 을 처음 받으면, 홈 밖이고 실행 중인 Refill 이 없으면
   다시 home_s 복귀한다.
 실물은 /sim/reset 이 관절을 홈으로 옮기면 RESET_DONE 전에도 true 가 될 수 있다.
 스텁은 관절을 모르므로 RESET_DONE 을 기다린다.
@@ -81,7 +83,6 @@ class StubArm(Node):
         self._at_home = True
         self._serve_refill = bool(self.get_parameter('serve_refill').value)
         self._m0609_at_home = True
-        self._lot_sequence = 0
         self._lock = threading.Lock()
         self._fence = ResetFence()
         self._arm_active = False        # UR5: PickPouch·ScanTag 가 나눠 쓴다
@@ -140,8 +141,6 @@ class StubArm(Node):
         elif msg.name == Event.RESET_DONE:
             with self._lock:
                 first = self._fence.done(msg.epoch)
-                if first:
-                    self._lot_sequence = 0      # 실물처럼 리셋이 선반을 복원하므로 로트 순번도 처음부터
                 rehome = first and self._serve_refill and not self._m0609_at_home and not self._refill_active
             if rehome:
                 self._schedule_m0609_home()
@@ -338,11 +337,11 @@ class StubArm(Node):
         goal = goal_handle.request
         self._m0609_at_home = False
         time.sleep(self._motion_s)
-        self._lot_sequence += 1
-        lot_id = refill_sequence.lot_id_for(goal.item_id, self._lot_sequence)
+        # lot 은 지어내지 않는다. goal 에 lot 이 있으면 그대로, 없으면 빈 값이다(실물 m0609_arm 과 같다).
+        lot_id = str(getattr(goal, 'lot_id', '') or '')
         letter = refill_sequence.slot_letter(goal.slot)
-        self._events.emit('REFILL_DONE', detail=f'{goal.item_id} slot {letter} lot {lot_id}',
-                          robot_id='m0609')
+        detail = f'{goal.item_id} slot {letter}' + (f' lot {lot_id}' if lot_id else '')
+        self._events.emit('REFILL_DONE', detail=detail, robot_id='m0609')
         goal_handle.succeed()
         self._schedule_m0609_home()
         return Refill.Result(success=True, lot_id=lot_id)

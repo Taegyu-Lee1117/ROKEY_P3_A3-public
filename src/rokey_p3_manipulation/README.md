@@ -53,10 +53,13 @@ M0609 보충 팔. `ros2 run rokey_p3_manipulation m0609_arm`. 계약 2.1절 M060
 - 나머지 파라미터(기본값): `robot_id`(`m0609`), `joint_names`(`joint_1` 에서 `joint_6`), `home_tolerance_rad`(`0.05`), `waypoint_tolerance_rad`(`0.05`),
   `waypoint_timeout_s`(`10.0`), `joint_limits_low/high`(±2π × 6), `command_rate_hz`(`20.0`), `max_joint_speed`(`0.5`), `refill_timeout_s`(`90.0`, 계약 7절),
   `grasp_settle_s`(`0.5`), `release_settle_s`(`0.3`), `hold_timeout_s`(`2.0`), `open_loop`(`false`).
-- 결과 `lot_id` 는 `lot-<item_id>-<순번>` 이다. 순번은 `RESET_DONE` 에서 처음부터 다시 센다(리셋이 선반을 복원한다).
-  로트·유통기한 데이터는 orchestrator 재고 모듈 것이고(계약 2.1절 끝) orchestrator 는 이 값을 기록에만 쓴다(재고는 `dispenser.yaml` 선반 값).
+- 결과 `lot_id` 는 지어내지 않는다. goal 에 lot 이 있으면 그대로 되돌리고, 없으면(지금 `Refill` goal 에는 없다) 빈 값이다. `REFILL_DONE` detail 도 lot 없이 `<item_id> slot <a|b>` 다.
+  로트·유통기한 데이터는 orchestrator 재고 모듈 것이다(계약 2.1절 끝, 재고는 `dispenser.yaml` 선반 값). 그래서 orchestrator 의 "다르다" 경고가 정상 경로에서 나오지 않는다.
 - 실패: 잡은 뒤 `hold_timeout_s` 안에 `holding` 이 true 가 안 되면, 이송 중(들기·슬롯 접근·삽입 자세에서 열기 전) `holding` 이 false 가 되면(낙하), waypoint 에 `waypoint_timeout_s` 안에 못 가면, 90 s 를 넘기면 `success=false`. 취소는 `canceled`.
-- 홈 복귀: 성공·실패·**취소 모두** 결과를 돌려준 뒤 간다. 계약 6절 2 가 M0609 홈·그리퍼·캐니스터를 isaac 리셋 범위에 넣지만,
+- 홈 복귀: **성공·실패는 홈에 돌아온 뒤 결과를 낸다.** 결과 직후 `at_home` 이 true 라 orchestrator 의 다음 goal 은 홈에서 시작한다.
+  돌아오는 동안은 goal 이 활성이라 `at_home` 이 false 다. 복귀가 시한 안에 안 끝나도 보충 결과는 바꾸지 않고(장착은 끝났다) 결과 뒤 다시 복귀한다.
+  **취소는 결과를 곧바로 낸 뒤 간다.** orchestrator 의 drain·대체 goal 이 종결을 `cancel_wait_s`(10 s wall)까지만 기다리기 때문이다.
+  복귀 시간은 대략 (후퇴 자세와 홈의 관절 차 최댓값) ÷ `max_joint_speed` 다. 계약 6절 2 가 M0609 홈·그리퍼·캐니스터를 isaac 리셋 범위에 넣지만,
   이 노드는 그와 별개로 리셋 중 끊긴 복귀를 되살리고 취소 뒤 리셋 전까지 홈 밖에 머물지 않으려고 스스로 홈으로 간다.
   goal 로 홈을 떠난 뒤 `RESET_DONE` 이 오면 새 `joint_states` 로 복귀를 다시 시작한다. 이미 홈이면 명령을 내지 않는다. `ARM_HOME` 은 내지 않는다(계약 2.6절에서 m0609/arm 은 `REFILL_DONE` 만).
 - 닫힌 루프(기본 `open_loop:=false`)는 `/m0609/joint_states` 가 1.0 s 안에 없으면 관절 명령을 내지 않는다. 그래서 **joint_states 없이 띄우면 모든 `Refill` 이 `success=false`** 로 끝난다.
