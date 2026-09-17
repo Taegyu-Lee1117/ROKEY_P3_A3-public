@@ -134,6 +134,14 @@ def build_parser():
     parser.add_argument("--clearance", type=common.positive_float, default=ROOM["clearance"])
     parser.add_argument("--grip-depth", type=common.non_negative_float, default=ROOM["grip_depth"])
     parser.add_argument("--phase-pause-s", type=common.non_negative_float, default=0.5)
+    parser.add_argument("--rail-tolerance", type=common.positive_float, default=0.01,
+                        help="a rail phase ends when both rail joints are within this of the target, m")
+    parser.add_argument("--tcp-tolerance", type=common.positive_float, default=0.01,
+                        help="a tcp phase ends when the TCP is within this of the target, m")
+    parser.add_argument("--phase-timeout-s", type=common.positive_float, default=5.0,
+                        help="sim seconds allowed after the planned motion to reach tolerance; then TIMEOUT and go on")
+    parser.add_argument("--pull-margin", type=common.non_negative_float, default=0.12,
+                        help="TCP enters and leaves the shelf through a point this far in front of it, m")
     parser.add_argument("--grasp-settle-s", type=common.non_negative_float, default=1.0)
     parser.add_argument("--refill-loop", type=int, default=0, help="selfdemo refill cycles; 0 = forever")
     parser.add_argument("--physics-grasp", action="store_true",
@@ -342,6 +350,13 @@ def run(args):
                                                       joint_indices=indices))
 
             arm["command"] = command
+            props = robot.dof_properties
+            for name, index in zip(arm["rail"], arm["rail_idx"], strict=True):
+                prop = props[int(index)]
+                log(f"rail drive joint={name} stiffness={float(prop['stiffness']):.4g} "
+                    f"damping={float(prop['damping']):.4g} max_force={float(prop['maxEffort']):.4g} "
+                    f"max_velocity={float(prop['maxVelocity']):.4g} lower={float(prop['lower']):.3f} "
+                    f"upper={float(prop['upper']):.3f} requested={tuple(args.rail_drive)}")
             log(f"arm ready rail_dofs={list(arm['rail'])} mode={args.mode}")
 
         model = beltlib.BeltModel(args.belt_length, args.belt_width, args.end_zone, args.settle_speed,
@@ -516,6 +531,8 @@ def run(args):
                 "seq": None, "plan": None, "cycle_letter": "a", "step": 0, "steps": 0, "start": None,
                 "closed": False, "pause_updates": int(round(args.phase_pause_s / dt)),
                 "settle_updates": max(1, int(round(args.grasp_settle_s / dt))), "cycle_started": None,
+                "timeout_updates": max(1, int(round(args.phase_timeout_s / dt))), "rail_hold": None,
+                "respawn_check": None,
             }
             log(f"refill_demo on pick_cell={args.pick_cell} canister={pick_path} "
                 f"home={common.format_values(home_xyz)} "
@@ -528,7 +545,7 @@ def run(args):
             return roomlib.plan_rail_refill(
                 arm["demo"]["canister_home"], args.room_canister_size[2], layout["inlets"][letter], args.inlet_size,
                 ROOM["inlet_wall"], args.rail_origin, args.reach_offset, arm["rail_limits"][0], arm["rail_limits"][1],
-                args.clearance, args.grip_depth)
+                args.clearance, args.grip_depth, shelf_front_y=args.shelf_origin[1], pull_margin=args.pull_margin)
 
         def demo_poses():
             demo = arm["demo"]
@@ -580,6 +597,7 @@ def run(args):
                                             orientation=np.array([1.0, 0.0, 0.0, 0.0]))
             demo["canister"].set_linear_velocity(np.zeros(3))
             demo["canister"].set_angular_velocity(np.zeros(3))
+            demo["respawn_check"] = 30
             log(f"refill respawn canister_home={common.format_values(demo['canister_home'])}")
 
         def arm_tour_update():
@@ -593,6 +611,13 @@ def run(args):
                 return
             demo = arm["demo"]
             demo_follow()
+            if demo["respawn_check"] is not None:
+                demo["respawn_check"] -= 1
+                if demo["respawn_check"] <= 0:
+                    _link, can_pose = demo_poses()
+                    log(f"refill respawn_settled canister={common.format_values(can_pose[0])} "
+                        f"quat={common.format_values(can_pose[1])} home={common.format_values(demo['canister_home'])}")
+                    demo["respawn_check"] = None
             robot = arm["articulation"]
             if demo["seq"] is None:
                 demo["plan"] = refill_plan(demo["cycle_letter"])
@@ -630,13 +655,32 @@ def run(args):
                 log(f"refill cycle={seq.cycle} inlet={demo['cycle_letter']} phase={phase} kind={kind} "
                     f"target={common.format_values(goal)} steps={demo['steps']}")
                 demo_gripper(gripper == "close")
+            if kind != "rail" and demo["rail_hold"] is not None:
+                arm["command"](arm["rail_idx"], list(demo["rail_hold"]))  # keep the carriage parked during arm motion
             if demo["step"] >= demo["steps"]:
                 link_pose, can_pose = demo_poses()
-                rail_now = robot.get_joint_positions()[arm["rail_idx"]]
+                rail_now = tuple(map(float, robot.get_joint_positions()[arm["rail_idx"]]))
                 tcp_now = refill.tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
-                error = math.dist(tcp_now, goal) if kind != "rail" else math.dist(tuple(map(float, rail_now)), goal)
-                log(f"refill reached cycle={seq.cycle} phase={phase} error_m={error:.4f} "
-                    f"rail={common.format_values(rail_now)} canister={common.format_values(can_pose[0])}")
+                if kind == "rail":
+                    error = max(abs(rail_now[0] - goal[0]), abs(rail_now[1] - goal[1]))
+                    reached = error <= args.rail_tolerance
+                elif kind == "tcp":
+                    error = math.dist(tcp_now, goal)
+                    reached = error <= args.tcp_tolerance
+                else:
+                    error, reached = math.dist(tcp_now, goal), True
+                overtime = demo["step"] - demo["steps"]
+                if not reached and overtime < demo["timeout_updates"]:
+                    if kind == "rail":
+                        arm["command"](arm["rail_idx"], list(goal))
+                    else:
+                        hold_ik(goal)
+                    demo["step"] += 1
+                    return
+                status = "reached" if reached else "TIMEOUT"
+                log(f"refill {status} cycle={seq.cycle} phase={phase} error_m={error:.4f} "
+                    f"extra_s={overtime * world.get_rendering_dt():.2f} rail={common.format_values(rail_now)} "
+                    f"canister={common.format_values(can_pose[0])}")
                 event = seq.phase_done()
                 if event:
                     report_cycle(event)
@@ -645,21 +689,26 @@ def run(args):
             if kind == "rail":
                 arm["command"](arm["rail_idx"], [demo["start"][0] + alpha * (goal[0] - demo["start"][0]),
                                                  demo["start"][1] + alpha * (goal[1] - demo["start"][1])])
+                demo["rail_hold"] = goal
             else:
                 target = goal if kind == "hold" else refill.lerp(demo["start"], goal, alpha)
-                base = demo["base"].get_world_pose()
-                demo["lula"].set_robot_base_pose(robot_position=base[0], robot_orientation=base[1])
-                offset = refill.quat_rotate(args.tool_quat, args.tcp_offset)
-                flange = np.array([t - o for t, o in zip(target, offset, strict=True)])
-                action, solved = demo["solver"].compute_inverse_kinematics(
-                    target_position=flange, target_orientation=np.array(args.tool_quat))
-                if solved:
-                    robot.apply_action(action)
-                elif not_ready_ik.hit():
-                    log(f"refill ik_failed phase={phase} target={common.format_values(target)} "
-                        f"count={not_ready_ik.count}")
+                hold_ik(target, phase)
             demo_gripper(gripper == "close")
             demo["step"] += 1
+
+        def hold_ik(target, phase="settle"):
+            """IK for the six arm joints only (Lula cspace joint_1..joint_6); the rail joints are not in the solve."""
+            demo = arm["demo"]
+            base = demo["base"].get_world_pose()
+            demo["lula"].set_robot_base_pose(robot_position=base[0], robot_orientation=base[1])
+            offset = refill.quat_rotate(args.tool_quat, args.tcp_offset)
+            flange = np.array([t - o for t, o in zip(target, offset, strict=True)])
+            action, solved = demo["solver"].compute_inverse_kinematics(
+                target_position=flange, target_orientation=np.array(args.tool_quat))
+            if solved:
+                arm["articulation"].apply_action(action)
+            elif not_ready_ik.hit():
+                log(f"refill ik_failed phase={phase} target={common.format_values(target)} count={not_ready_ik.count}")
 
         def report_cycle(event):
             demo = arm["demo"]

@@ -258,11 +258,13 @@ class RailRefillPlanTests(unittest.TestCase):
         self.plan = layout.plan_rail_refill(self.canister, room["canister_size"][2], self.inlets["a"],
                                             room["inlet_size"], room["inlet_wall"], room["rail_origin"],
                                             room["reach_offset"], (-1.2, 1.2), (-0.3, 0.3), room["clearance"],
-                                            room["grip_depth"])
+                                            room["grip_depth"], shelf_front_y=room["shelf_origin"][1],
+                                            pull_margin=0.12)
 
     def test_phase_order_and_grippers(self):
-        self.assertEqual(["rail_to_shelf", "above_canister", "descend", "grasp", "lift", "rail_to_inlet",
-                          "above_inlet", "insert", "release", "retreat", "rail_home"], [s[0] for s in self.plan])
+        self.assertEqual(["rail_to_shelf", "shelf_front", "above_canister", "descend", "grasp", "lift", "pull_out",
+                          "rail_to_inlet", "above_inlet", "insert", "release", "retreat", "rail_home"],
+                         [s[0] for s in self.plan])
         self.assertEqual("close", {s[0]: s[3] for s in self.plan}["rail_to_inlet"])  # carries the canister
         self.assertEqual({"rail"}, {s[1] for s in self.plan if s[0].startswith("rail_")})
 
@@ -274,6 +276,19 @@ class RailRefillPlanTests(unittest.TestCase):
         ox, oy, _oz = self.room["rail_origin"]
         base = (ox + steps["rail_to_shelf"][2][0], oy + steps["rail_to_shelf"][2][1])
         self.assertLess(((self.canister[0] - base[0]) ** 2 + (self.canister[1] - base[1]) ** 2) ** 0.5, 0.6)
+
+    def test_rail_moves_only_with_the_canister_outside_the_shelf(self):
+        steps = [s[0] for s in self.plan]
+        front_y = self.room["shelf_origin"][1]
+        tcp_before_rail = {s[0]: s[2] for s in self.plan}
+        self.assertLess(tcp_before_rail["pull_out"][1], front_y)
+        self.assertEqual(steps.index("pull_out") + 1, steps.index("rail_to_inlet"))
+        self.assertEqual(tcp_before_rail["pull_out"][2], tcp_before_rail["lift"][2])  # straight out along y
+
+    def test_without_front_there_is_no_pull_out(self):
+        plan = self.layout.plan_rail_refill(self.canister, 0.12, self.inlets["a"], (0.1, 0.1, 0.12), 0.01,
+                                            (0, 0.2, 0), (0, 0.4), (-1.2, 1.2), (-0.3, 0.3), 0.06, 0.05)
+        self.assertNotIn("pull_out", [s[0] for s in plan])
 
     def test_carry_clears_inlet_rim_and_insert_lands_in_the_inlet(self):
         steps = {s[0]: s[2] for s in self.plan}

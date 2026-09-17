@@ -138,12 +138,16 @@ def rail_target(point_xy, reach_offset_xy, x_limits, y_limits, rail_origin_xy=(0
 
 
 def plan_rail_refill(canister_xyz, canister_height, inlet_center, inlet_size, inlet_wall, rail_origin, reach_offset,
-                     x_limits, y_limits, clearance, grip_depth, rail_home=(0.0, 0.0)):
+                     x_limits, y_limits, clearance, grip_depth, rail_home=(0.0, 0.0), shelf_front_y=None,
+                     pull_margin=0.12):
     """One refill cycle on the rail: park at the shelf, pick the canister top-down, park at the inlet, insert, go home.
 
     Steps are (phase, kind, target, gripper): kind "rail" (target = rail joint positions), "tcp" (target = TCP xyz
     moved in a straight line), "hold" (stay, gripper settles). Carry height clears both the canister top and the
-    inlet rim with the canister hanging grip_depth below its top."""
+    inlet rim with the canister hanging grip_depth below its top.
+    With shelf_front_y, the TCP enters and leaves the shelf straight along y through a point pull_margin in front of
+    it, so the rail never moves while the canister is inside the rack (9/17 master02: the rail stopped 0.35 m short
+    while carrying; a canister dragging along the rack's side panel is one explanation, not confirmed)."""
     cx, cy, cz = canister_xyz
     top = cz + canister_height / 2.0
     below_tcp = canister_height - grip_depth
@@ -156,12 +160,19 @@ def plan_rail_refill(canister_xyz, canister_height, inlet_center, inlet_size, in
     insert = (inlet_center[0], inlet_center[1], inlet_floor + 0.005 + below_tcp)
     shelf_rail = rail_target((cx, cy), reach_offset, x_limits, y_limits, rail_origin[:2])
     inlet_rail = rail_target(inlet_center[:2], reach_offset, x_limits, y_limits, rail_origin[:2])
-    return [
-        ("rail_to_shelf", "rail", shelf_rail, "open"),
+    front = None if shelf_front_y is None else (cx, shelf_front_y - pull_margin, safe_z)
+    steps = [("rail_to_shelf", "rail", shelf_rail, "open")]
+    if front:
+        steps.append(("shelf_front", "tcp", front, "open"))
+    steps += [
         ("above_canister", "tcp", above_canister, "open"),
         ("descend", "tcp", grasp, "open"),
         ("grasp", "hold", grasp, "close"),
         ("lift", "tcp", above_canister, "close"),
+    ]
+    if front:
+        steps.append(("pull_out", "tcp", front, "close"))
+    return steps + [
         ("rail_to_inlet", "rail", inlet_rail, "close"),
         ("above_inlet", "tcp", above_inlet, "close"),
         ("insert", "tcp", insert, "close"),
