@@ -60,3 +60,95 @@ def build_conveyor(stage, path, start_xyz, length, width, thickness, yaw):
     if not attr:
         raise RuntimeError(f"conveyor graph variable not found under {graph_path}; node={node}")
     return attr
+
+
+def _link(stage, path, world_xyz, mass, parts):
+    """Rigid-body Xform at world_xyz with child cubes parts = [(name, local_center, size, color, collide)]."""
+    from pxr import Gf, UsdGeom, UsdPhysics
+
+    xform = UsdGeom.Xform.Define(stage, path)
+    xform.AddTranslateOp().Set(Gf.Vec3d(*world_xyz))
+    prim = xform.GetPrim()
+    UsdPhysics.RigidBodyAPI.Apply(prim)
+    UsdPhysics.MassAPI.Apply(prim).CreateMassAttr(float(mass))
+    for name, center, size, color, collide in parts:
+        cube = UsdGeom.Cube.Define(stage, f"{path}/{name}")
+        cube.CreateSizeAttr(1.0)
+        cube_xform = UsdGeom.Xformable(cube)
+        cube_xform.AddTranslateOp().Set(Gf.Vec3d(*center))
+        cube_xform.AddScaleOp().Set(Gf.Vec3f(*size))
+        cube.CreateDisplayColorAttr([tuple(color)])
+        if collide:
+            UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
+    return prim
+
+
+def _prismatic(stage, path, body0, body1, axis, lower, upper, drive):
+    from pxr import Sdf, UsdPhysics
+
+    joint = UsdPhysics.PrismaticJoint.Define(stage, path)
+    joint.CreateBody0Rel().SetTargets([Sdf.Path(body0)])
+    joint.CreateBody1Rel().SetTargets([Sdf.Path(body1)])
+    joint.CreateAxisAttr(axis)
+    joint.CreateLowerLimitAttr(float(lower))
+    joint.CreateUpperLimitAttr(float(upper))
+    api = UsdPhysics.DriveAPI.Apply(joint.GetPrim(), "linear")
+    api.CreateTypeAttr("force")
+    api.CreateStiffnessAttr(float(drive[0]))
+    api.CreateDampingAttr(float(drive[1]))
+    api.CreateMaxForceAttr(float(drive[2]))
+    api.CreateTargetPositionAttr(0.0)
+    return joint
+
+
+def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_stroke, base_height, carriage_height,
+                             drive, robot_child="m0609", log=print):
+    """2-axis rail carrying the robot, as one articulation rooted at arm_root.
+
+    Links under arm_root/Rail: Base (fixed to the world by a fixed joint that carries ArticulationRootAPI), CarriageX
+    (prismatic 'rail_x' along X), CarriageY (prismatic 'rail_y' along Y, with the pedestal). The robot USD's
+    defaultPrim is referenced at arm_root/Mount, and its own root_joint (a world-fixed joint with ArticulationRootAPI
+    in the class asset, dev01 9/17) is re-targeted: body0 = CarriageY, ArticulationRootAPI removed. All links start
+    at the rail zero so joint local frames are just offsets. Collisions are only on the base track and the robot.
+    Returns (articulation_prim_path, robot_prim_path, joint names)."""
+    from pxr import Gf, Sdf, UsdGeom, UsdPhysics
+
+    ox, oy, oz = origin
+    rail = f"{arm_root}/Rail"
+    UsdGeom.Xform.Define(stage, arm_root)
+    link_origin = (ox, oy, oz + base_height / 2.0)
+    grey, light = L.COLORS["rail"], L.COLORS["carriage"]
+    base = _link(stage, f"{rail}/Base", link_origin, 50.0,
+                 [("Track", (0.0, 0.0, 0.0), (x_stroke + 0.4, 0.10, base_height), grey, True)])
+    carriage_x = _link(stage, f"{rail}/CarriageX", link_origin, 10.0,
+                       [("Bridge", (0.0, 0.0, base_height), (0.25, y_stroke + 0.4, 0.04), light, False)])
+    pedestal_h = carriage_height - base_height
+    carriage_y = _link(stage, f"{rail}/CarriageY", link_origin, 10.0,
+                       [("Pedestal", (0.0, 0.0, base_height / 2.0 + pedestal_h / 2.0), (0.22, 0.22, pedestal_h),
+                         light, False)])
+    root = UsdPhysics.FixedJoint.Define(stage, f"{rail}/root_joint")
+    root.CreateBody1Rel().SetTargets([base.GetPath()])
+    UsdPhysics.ArticulationRootAPI.Apply(root.GetPrim())
+    _prismatic(stage, f"{rail}/rail_x", str(base.GetPath()), str(carriage_x.GetPath()), "X", -x_stroke / 2.0,
+               x_stroke / 2.0, drive)
+    _prismatic(stage, f"{rail}/rail_y", str(carriage_x.GetPath()), str(carriage_y.GetPath()), "Y", -y_stroke / 2.0,
+               y_stroke / 2.0, drive)
+
+    mount = UsdGeom.Xform.Define(stage, f"{arm_root}/Mount")
+    mount.AddTranslateOp().Set(Gf.Vec3d(ox, oy, oz + carriage_height))
+    mount.GetPrim().GetReferences().AddReference(robot_usd)
+    robot_prim = f"{arm_root}/Mount/{robot_child}"
+    robot_root = stage.GetPrimAtPath(f"{robot_prim}/root_joint")
+    if not robot_root.IsValid():
+        raise RuntimeError(f"{robot_prim}/root_joint not found; is --robot-usd the class M0609 gripper asset?")
+    robot_root.RemoveAPI(UsdPhysics.ArticulationRootAPI)
+    joint = UsdPhysics.Joint(robot_root)
+    joint.GetBody0Rel().SetTargets([Sdf.Path(str(carriage_y.GetPath()))])
+    joint.CreateLocalPos0Attr().Set(Gf.Vec3f(0.0, 0.0, float(carriage_height - base_height / 2.0)))
+    joint.CreateLocalRot0Attr().Set(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
+    joint.CreateLocalPos1Attr().Set(Gf.Vec3f(0.0, 0.0, 0.0))
+    joint.CreateLocalRot1Attr().Set(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
+    log(f"rail built root={rail}/root_joint joints=rail_x(X {-x_stroke / 2:.2f}..{x_stroke / 2:.2f}) "
+        f"rail_y(Y {-y_stroke / 2:.2f}..{y_stroke / 2:.2f}) drive={tuple(drive)} robot={robot_prim} "
+        f"robot_root_body0={carriage_y.GetPath()} pedestal_top_z={oz + carriage_height:.3f}")
+    return arm_root, robot_prim, ("rail_x", "rail_y")

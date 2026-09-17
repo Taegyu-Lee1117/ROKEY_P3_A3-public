@@ -37,6 +37,9 @@ from p3sim import scene  # noqa: E402
 log = common.Logger("[pharmacy_stage]")
 
 CONVEYOR_EXTENSION = "isaacsim.asset.gen.conveyor"
+# Rail topics are NOT in contract v1 (the rail is 재범's 9/17 decision). Proposed names, same shape as the arm topics:
+# /m0609/rail/joint_states (JointState rail_x, rail_y, S) and /m0609/rail/joint_command (JointState position, R).
+RAIL_JOINTS = ("rail_x", "rail_y")
 STAGE_ROOT = "/World/P3Pharmacy"
 BELT_PRIM = f"{STAGE_ROOT}/Belt"
 POUCH_ROOT = f"{STAGE_ROOT}/Pouches"
@@ -99,6 +102,25 @@ def build_parser():
     parser.add_argument("--pick-delay-s", type=common.non_negative_float, default=3.0,
                         help="selfdemo: sim seconds at the end before the pouch is removed")
     parser.add_argument("--no-room", action="store_true", help="belt only: skip shelf, dispenser, rail tracks, wall")
+    parser.add_argument("--robot-usd", help="M0609 + gripper USD; mounts it on the 2-axis rail (omit for no robot)")
+    parser.add_argument("--robot-child", default="m0609", help="robot prim name under the USD defaultPrim")
+    parser.add_argument("--arm-joints", nargs=6, default=list(refill.DEFAULT_ARM_JOINTS), metavar="NAME")
+    parser.add_argument("--gripper-joint", default=refill.DEFAULT_GRIPPER_JOINT)
+    parser.add_argument("--gripper-open", type=float, default=refill.DEFAULT_GRIPPER_OPEN)
+    parser.add_argument("--gripper-close", type=float, default=refill.DEFAULT_GRIPPER_CLOSE)
+    parser.add_argument("--arm-drive", type=float, nargs=3, default=list(refill.DEFAULT_DRIVE),
+                        metavar=("STIFFNESS", "DAMPING", "MAX_FORCE"))
+    parser.add_argument("--rail-drive", type=float, nargs=3, default=[1e5, 1e4, 5e3],
+                        metavar=("STIFFNESS", "DAMPING", "MAX_FORCE"),
+                        help="rail prismatic drives; our choice, not measured")
+    parser.add_argument("--carriage-height", type=common.positive_float, default=ROOM["carriage_height"],
+                        help="robot base height on the carriage pedestal, m")
+    parser.add_argument("--rail-speed", type=common.positive_float, default=0.2, help="selfdemo rail speed, m/s")
+    parser.add_argument("--reach-offset", type=common.positive_float, nargs=2, default=[0.0, 0.55],
+                        metavar=("DX", "DY"), help="selfdemo: target minus robot base (x, y) when the rail parks")
+    parser.add_argument("--ready-joints", type=float, nargs=6, default=[0.0, 0.0, 1.5882, 0.0, 1.5778, 0.0],
+                        help="selfdemo arm pose while touring (9/17 master02 initial joints)")
+    parser.add_argument("--tour-pause-s", type=common.non_negative_float, default=1.0)
     parser.add_argument("--reset-fail", action="store_true", help="answer every reset with ok=false")
     parser.add_argument("--reset-delay-s", type=common.non_negative_float, default=0.0,
                         help="wall seconds to wait before answering a reset")
@@ -207,7 +229,11 @@ def run(args):
                 raise RuntimeError(f"{extension} did not stay enabled; see the startup log")
         clock.build_clock_graph()
 
+        arm_ros = None
         if args.mode == "ros":
+            if args.robot_usd:
+                arm_ros = refill.RosBridge(args.arm_joints)  # calls rclpy.init(); JsonBridge reuses the context
+                arm_ros.add_rail_topics(RAIL_JOINTS)
             ros = JsonBridge()
 
         from isaacsim.core.api import World
@@ -229,6 +255,19 @@ def run(args):
                 f"inlet_b={common.format_values(layout['inlets']['b'])} "
                 f"belt_start={common.format_values(args.belt_start)} "
                 f"wall_x={args.wall_x}")
+        arm = None
+        if args.robot_usd:
+            arm_root, robot_prim, rail_names = scene.build_xy_rail_with_robot(
+                stage, f"{STAGE_ROOT}/Arm", str(Path(args.robot_usd).expanduser()), ROOM["rail_origin"],
+                args.rail_x_stroke, args.rail_y_stroke, ROOM["rail_base_height"], args.carriage_height,
+                args.rail_drive, args.robot_child, log)
+            for _ in range(15):
+                simulation_app.update()
+            refill.override_drives(stage, robot_prim, args.arm_joints, args.arm_drive, False, "arm")
+            from isaacsim.core.prims import SingleArticulation
+
+            arm = {"root": arm_root, "robot_prim": robot_prim, "rail": rail_names,
+                   "articulation": world.scene.add(SingleArticulation(prim_path=arm_root, name="m0609_on_rail"))}
         velocity_attr = scene.build_conveyor(stage, BELT_PRIM, args.belt_start, args.belt_length, args.belt_width,
                                              args.belt_thickness, args.belt_yaw)
 
@@ -239,6 +278,38 @@ def run(args):
         world.reset()
         for _ in range(10):
             world.step(render=True)
+        if arm is not None:
+            from isaacsim.core.utils.types import ArticulationAction
+
+            robot = arm["articulation"]
+            for _ in range(50):
+                if robot.handles_initialized and robot.get_joint_positions() is not None:
+                    break
+                robot.initialize()
+                world.step(render=True)
+            refill.log_dofs(robot)
+            names = list(robot.dof_names)
+            missing = [n for n in [*arm["rail"], *args.arm_joints, args.gripper_joint] if n not in names]
+            if missing:
+                raise RuntimeError(f"joints {missing} are not articulation dofs; see the dof lines above")
+            arm["rail_idx"] = np.array([robot.get_dof_index(n) for n in arm["rail"]])
+            arm["arm_idx"] = np.array([robot.get_dof_index(n) for n in args.arm_joints])
+            arm["grip_idx"] = np.array([robot.get_dof_index(args.gripper_joint)])
+            arm["rail_limits"] = ((-args.rail_x_stroke / 2, args.rail_x_stroke / 2),
+                                  (-args.rail_y_stroke / 2, args.rail_y_stroke / 2))
+
+            def command(indices, values):
+                robot.apply_action(ArticulationAction(joint_positions=np.array(values, dtype=float),
+                                                      joint_indices=indices))
+
+            arm["command"] = command
+            tour = [("pick_cell", layout["cells"][tuple(args.pick_cell)]), ("inlet_a", layout["inlets"]["a"]),
+                    ("inlet_b", layout["inlets"]["b"]), ("home", (ROOM["rail_origin"][0] + args.reach_offset[0],
+                                                                 ROOM["rail_origin"][1] + args.reach_offset[1], 0.0))]
+            arm["tour"] = [(name, roomlib.rail_target(point[:2], args.reach_offset, *arm["rail_limits"]))
+                           for name, point in tour]
+            arm["tour_index"], arm["from"], arm["step"], arm["steps"], arm["pause"] = -1, (0.0, 0.0), 0, 0, 0
+            log(f"arm ready rail_dofs={list(arm['rail'])} tour={arm['tour']} reach_offset={args.reach_offset}")
 
         model = beltlib.BeltModel(args.belt_length, args.belt_width, args.end_zone, args.settle_speed,
                                   args.settle_time_s)
@@ -371,7 +442,35 @@ def run(args):
                                                                  ok=ok, message=reason))
                 state["reset_due"] = None
 
+        def arm_tour_update():
+            if arm is None:
+                return
+            arm["command"](arm["arm_idx"], args.ready_joints)
+            if arm["pause"] > 0:
+                arm["pause"] -= 1
+                return
+            if arm["step"] >= arm["steps"]:
+                if arm["tour_index"] >= 0:
+                    current = arm["articulation"].get_joint_positions()[arm["rail_idx"]]
+                    name, goal = arm["tour"][arm["tour_index"]]
+                    log(f"rail reached stop={name} target={common.format_values(goal)} "
+                        f"actual={common.format_values(current)}")
+                    arm["from"] = goal
+                    arm["pause"] = int(round(args.tour_pause_s / world.get_rendering_dt()))
+                arm["tour_index"] = (arm["tour_index"] + 1) % len(arm["tour"])
+                goal = arm["tour"][arm["tour_index"]][1]
+                distance = max(abs(goal[0] - arm["from"][0]), abs(goal[1] - arm["from"][1]))
+                arm["steps"] = max(1, int(distance / (args.rail_speed * world.get_rendering_dt())))
+                arm["step"] = 0
+                return
+            goal = arm["tour"][arm["tour_index"]][1]
+            alpha = (arm["step"] + 1) / arm["steps"]
+            arm["command"](arm["rail_idx"], [arm["from"][0] + alpha * (goal[0] - arm["from"][0]),
+                                             arm["from"][1] + alpha * (goal[1] - arm["from"][1])])
+            arm["step"] += 1
+
         def selfdemo_update():
+            arm_tour_update()
             if state["demo_orders"] is None:
                 ids = sorted(pool_ids) if pool_ids else [f"ord-{n:04d}" for n in range(1, 5)]
                 state["demo_orders"] = itertools.cycle(ids)
@@ -395,6 +494,7 @@ def run(args):
         sim_started = sim_now()
         next_tick = started
         next_belt = started
+        next_arm_states = started
         updates = 0
         reason = "app_stopped"
         headless = args.headless or args.livestream
@@ -407,12 +507,32 @@ def run(args):
             if ros is not None:
                 ros.spin_once()
                 handle_ros()
+                if arm_ros is not None and arm is not None:
+                    arm_ros.spin_once()
+                    targets, closed = arm_ros.take()
+                    if targets:
+                        indices = np.array([arm["articulation"].get_dof_index(name) for name in targets])
+                        arm["command"](indices, list(targets.values()))
+                    rail_targets = arm_ros.take_rail()
+                    if rail_targets:
+                        indices = np.array([arm["articulation"].get_dof_index(name) for name in rail_targets])
+                        arm["command"](indices, list(rail_targets.values()))
+                    if closed is not None:
+                        arm["command"](arm["grip_idx"], [args.gripper_close if closed else args.gripper_open])
             else:
                 selfdemo_update()
             world.step(render=True)
             updates += 1
             observe_belt()
             now = time.monotonic()
+            if arm_ros is not None and arm is not None and now >= next_arm_states:
+                positions = arm["articulation"].get_joint_positions()
+                velocities = arm["articulation"].get_joint_velocities()
+                if positions is not None and velocities is not None:
+                    arm_ros.publish_joint_states(sim_now(), positions[arm["arm_idx"]], velocities[arm["arm_idx"]])
+                    arm_ros.publish_rail_states(sim_now(), positions[arm["rail_idx"]], velocities[arm["rail_idx"]])
+                    arm_ros.publish_holding(False)  # no canister tracking in this stage yet
+                next_arm_states = common.next_publish_time(next_arm_states, now, refill.JOINT_STATES_HZ)
             if ros is not None and now >= next_belt:
                 st = model.state()
                 ros.publish(bridge.BELT, bridge.encode(bridge.BELT, stamp=bridge.stamp(sim_now()), epoch=state["epoch"],
@@ -443,7 +563,11 @@ def run(args):
     finally:
         if ros is not None:
             try:
-                ros.close()
+                if arm_ros is not None:
+                    ros.node.destroy_node()
+                    arm_ros.close()  # also shuts down the shared rclpy context
+                else:
+                    ros.close()
             except Exception as exc:  # shutdown must continue
                 print(f"[pharmacy_stage] ros close error {exc}", file=sys.stderr, flush=True)
         if exit_code:
@@ -464,7 +588,8 @@ class JsonBridge:
 
         self._rclpy = rclpy
         self._string = String
-        rclpy.init()
+        if not rclpy.ok():
+            rclpy.init()
         self.node = rclpy.create_node("isaac_pharmacy_stage")
 
         def profile(topic):

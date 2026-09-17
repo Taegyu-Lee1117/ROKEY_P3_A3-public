@@ -860,6 +860,45 @@ class RosBridge:
             targets, self.targets = self.targets, None
             return targets, self.gripper_closed
 
+    def add_rail_topics(self, rail_joint_names):
+        """Rail on the pharmacy stage: /m0609/rail/joint_command (R), /m0609/rail/joint_states (S). Not contract v1."""
+        from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+        from sensor_msgs.msg import JointState
+
+        self.rail_joint_names = list(rail_joint_names)
+        self.rail_targets = None
+        sensor = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, durability=DurabilityPolicy.VOLATILE,
+                            history=HistoryPolicy.KEEP_LAST, depth=5)
+        reliable = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE,
+                              history=HistoryPolicy.KEEP_LAST, depth=COMMAND_QOS_DEPTH)
+        self.rail_states_pub = self.node.create_publisher(JointState, f"{NAMESPACE}/rail/joint_states", sensor)
+
+        def on_rail(msg):
+            targets, reason = filter_joint_command(self.rail_joint_names, msg.name, msg.position)
+            if reason is not None:
+                log(f"rail joint_command dropped reason={reason}")
+                return
+            with self._lock:
+                self.rail_targets = targets
+
+        self.node.create_subscription(JointState, f"{NAMESPACE}/rail/joint_command", on_rail, reliable)
+        log(f"ros rail topics pub={NAMESPACE}/rail/joint_states sub={NAMESPACE}/rail/joint_command "
+            f"joints={self.rail_joint_names}")
+
+    def take_rail(self):
+        with self._lock:
+            targets, self.rail_targets = getattr(self, "rail_targets", None), None
+            return targets
+
+    def publish_rail_states(self, sim_time, positions, velocities):
+        msg = self._joint_state_type()
+        msg.header.stamp.sec = int(sim_time)
+        msg.header.stamp.nanosec = int(round((sim_time - int(sim_time)) * 1e9)) % 1000000000
+        msg.name = list(self.rail_joint_names)
+        msg.position = [float(value) for value in positions]
+        msg.velocity = [float(value) for value in velocities]
+        self.rail_states_pub.publish(msg)
+
     def spin_once(self):
         self._rclpy.spin_once(self.node, timeout_sec=0.0)
 

@@ -1,7 +1,7 @@
 # sim — Isaac Sim 실행 코드
 
 Isaac Sim 전용 Python으로 실행할 코드와 GPU 현장에서 수행하는 검사를 둔다.
-현재 포함된 실행 코드는 [씬 로드 smoke 검사](tests/README.md), [0단계 빈 월드 + `/clock`](#0단계-빈-월드--clock), [0.5단계 M0609 보충 스테이지](#05단계-m0609-보충-스테이지)다.
+현재 포함된 실행 코드는 [씬 로드 smoke 검사](tests/README.md), [0단계 빈 월드 + `/clock`](#0단계-빈-월드--clock), [0.5단계 M0609 보충 스테이지](#05단계-m0609-보충-스테이지), [0.7단계 조제실 스테이지](#07단계-조제실-스테이지)다.
 병원 씬·AMR·센서·벨트·조제기 스폰·`/sim/reset` 은 아직 이 디렉토리에 구현되지 않았다.
 
 ```text
@@ -613,6 +613,94 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 | `/m0609/*` QoS 가 `m0609_arm` 과 맞는다 | 미확인 | 3 의 `topic info -v`, 5 |
 | headless 에서 루프가 바로 끝나지 않는다 | 미확인(9/17 실행은 전부 창 모드) | `--headless` 로 1 |
 | `--livestream` 확장·포트·클라이언트 접속 | 미확인 | "원격으로 보기" |
+
+## 0.7단계: 조제실 스테이지
+
+`standalone/pharmacy_stage.py` 는 빈 월드에 조제실 한 칸을 세운다. 재범 지시(9/17): **약품 선반, 2축 레일 위 M0609, 조제기(보충 투입구·약 출구), 컨베이어**를 시나리오대로.
+근거는 [시나리오](../docs/planning/scenario.md) 1절(조제실: 보관 선반·조제기·컨베이어, 문 밖 적재 위치)과 원안 그림(`docs/images/scenario-concept-v0.webp`)이다.
+**2축 레일은 시나리오 문서에 없다**(문서는 "M0609 조제실 고정"). 9/17 재범 결정으로 넣었고, 문서 반영은 기록 담당 몫이다.
+
+상태: **Isaac 에서 한 번도 실행되지 않았다.** dev01 에는 Isaac 이 없다.
+
+### 배치 (기본값, 위에서 본 그림, 단위 m, 원점 = 레일 중심 바닥)
+
+```text
+        y
+        ^            뒤 벽
+  1.3 --+   +---------------------------+   +--------+
+        |   | 약품 선반 랙 4단 x 5칸      |   | 조제기  |  출구 =>=>=>=>=>=>=>=>=>=>|벽|=> 적재 위치(복도)
+  0.75 -+   | (칸마다 약통, 집을 칸 빨강)  |   | 1.6 높이 |  벨트 윗면 0.75          |x=2.7|
+        |   +---------------------------+   +--------+
+  0.65 -+                                    [A][B] 보충 투입구(높이 0.85)
+        |
+   0.0 -+   ===========[ 캐리지 + M0609 ]===========   2축 레일 X ±1.2, Y ±0.3, 받침대 윗면 0.35
+        |                                                                  |문| y=-0.6
+        +---+-------------------------------+---------+----------------------+-----> x
+          -1.3                             0.2       1.0                    2.7
+```
+
+| 부품 | 무엇 | 인자(기본) |
+| --- | --- | --- |
+| 약품 선반 랙 | 뒤판·옆판·선반판, 칸마다 동적 약통 0.06×0.06×0.12. 집을 칸은 빨강 | `--shelf-origin`(-1.3 0.75 0), `--shelf-cols`(5), `--shelf-rows`(4), `--shelf-cell`(0.30 0.32), `--shelf-depth`(0.32), `--shelf-plinth`(0.25), `--room-canister-size`, `--pick-cell`(1 4) |
+| 조제기 | 키 큰 캐비닛. 레일 쪽 면 선반에 보충 투입구 A(파랑)·B(초록, 위가 열린 칸), 복도 쪽 면에 약 출구 | `--dispenser-origin`(1.0 1.0 0), `--dispenser-size`(0.7 0.6 1.6), `--inlet-size`, `--inlet-height`(0.85) |
+| 컨베이어 | 출구에서 시작해 벽 구멍을 지나 복도 적재 위치까지. Isaac 5.1 `isaacsim.asset.gen.conveyor` 의 `CreateConveyorBelt` 로 만든다(직접 물리 구현 없음) | `--belt-length`(1.6), `--belt-width`(0.25), `--belt-top`(0.75), `--belt-speed`(0.15) |
+| 벽·문 | 조제실/복도 경계. 벨트 구멍과 사람용 문(AMR 은 들어오지 않는다) | `--wall-x`(2.7), `--door-y`(-0.6) |
+| 2축 레일 | 바닥 X 트랙 + X 캐리지 + Y 캐리지(받침대). 직선 관절 `rail_x`·`rail_y` 와 M0609 가 한 articulation | `--rail-x-stroke`(2.4), `--rail-y-stroke`(0.6), `--carriage-height`(0.35), `--rail-drive`(1e5 1e4 5e3, 우리 선택값) |
+| M0609 | `--robot-usd` 를 주면 받침대 위에 올린다. 수업 자산의 `root_joint` 를 월드 고정에서 Y 캐리지 고정으로 바꾸고 articulation root 를 레일로 옮긴다 | `--robot-usd`, `--robot-child`(m0609), `--arm-drive`(1e8 1e4 1e8) |
+
+좌표·크기는 전부 임시다. **M0609 의 선반 윗단·투입구 도달 여부와 레일 위 흔들림은 확인하지 않았다.**
+
+### 모드
+
+- `--mode selfdemo`(기본): ROS 없이 배출 → 벨트 → 끝 정지 → `--pick-delay-s` 뒤 봉투 제거 → 다음 배출(`--loop`, 0 = 무한). `--robot-usd` 가 있으면 레일이 집을 칸 앞 → 투입구 A 앞 → B 앞 → 원점을 `--rail-speed` 로 돌고(팔은 `--ready-joints` 자세 유지), 멈출 때마다 `rail reached stop=… target=… actual=…`. 집기·넣기 동작은 아직 없다.
+- `--mode ros`: 위 [JSON 인터페이스](#isaac--ros-어댑터-인터페이스-json-v1) 6개 토픽. `--robot-usd` 가 있으면 0.5단계와 같은 `/m0609/joint_states`·`/m0609/arm/joint_command`·`/m0609/gripper/command`·`/m0609/gripper/holding`(이 스테이지에서는 항상 false) 과, **계약에 없는** `/m0609/rail/joint_states`(S, `rail_x`·`rail_y`)·`/m0609/rail/joint_command`(R, position) 를 연다. 레일 토픽 이름은 제안이고 계약 반영은 작전 세션 결정이다.
+
+### master02 절차 (마클2)
+
+0.5단계 절차 0 의 `P3_REPO`·`M0609`·`P3_DOMAIN=117`·`P3_ISAAC_ENV` 를 그대로 쓴다.
+
+```bash
+# 1. 방만(로봇 없음): 선반·조제기·벨트·벽이 보이고 봉투가 벨트를 타고 끝에 서는지
+"${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --loop 3 \
+  2>&1 | tee -i /tmp/p3-pharmacy-room.log
+
+# 2. 레일 위 M0609 순회
+"${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --loop 0 \
+  --robot-usd "$M0609/Collected_m0609_gripper/m0609_gripper.usd" 2>&1 | tee -i /tmp/p3-pharmacy-rail.log
+
+# 3. ros 모드(어댑터 없이 JSON 직접 확인)
+"${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode ros \
+  --order-pool "$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml" \
+  --robot-usd "$M0609/Collected_m0609_gripper/m0609_gripper.usd" 2>&1 | tee -i /tmp/p3-pharmacy-ros.log
+```
+
+3 을 띄운 채 다른 셸(시스템 Jazzy, `ROS_DOMAIN_ID=$P3_DOMAIN`):
+
+```bash
+ros2 topic echo /isaac/pharmacy/belt --once
+ros2 topic pub -w 1 --once /isaac/pharmacy/dispense_request std_msgs/msg/String \
+  "{data: '{\"order_id\":\"ord-0001\",\"request_id\":\"r001-0001\",\"v\":1}'}"
+ros2 topic echo /isaac/pharmacy/dispense_response --once
+timeout -s INT 30 ros2 topic echo /isaac/events
+ros2 topic pub -w 1 --once /isaac/sim/reset_request std_msgs/msg/String "{data: '{\"epoch\":2,\"v\":1}'}"
+ros2 topic echo /isaac/sim/reset_response --once
+ros2 topic pub -w 1 --once /m0609/rail/joint_command sensor_msgs/msg/JointState "{name: [rail_x], position: [0.8]}"
+sleep 5; ros2 topic echo /m0609/rail/joint_states --once --field position
+```
+
+볼 줄: `room shelf_cells=20 …`, `rail built …`, `dof … name=rail_x …`, `arm ready …`, `spawn index=… order_id=… xyz=…`, `event {"…DISPENSED…"}`, `belt note=stop_belt`, `event {"…POUCH_AT_END…"}`, `rail reached stop=…`, `reset begin/done`, `stop … rtf=…`.
+
+### 확인할 가정
+
+| 가정 | 확인 방법 |
+| --- | --- |
+| `CreateConveyorBelt` 로 만든 벨트가 봉투를 옮긴다 | 1 의 `event … POUCH_AT_END` 와 화면 |
+| 끝 구역에서 속도 0 으로 바꾸면 봉투가 벨트 위에 선다(떨어지지 않는다) | `belt note=pouch_left_belt` 가 없다 |
+| 레일 관절 재연결(수업 자산 `root_joint` → Y 캐리지)로 articulation 이 하나로 잡힌다 | 2 의 `dof` 줄에 `rail_x`·`rail_y` 와 `joint_1`-`joint_6` |
+| 레일 드라이브 값으로 캐리지가 목표에 선다 | 2 의 `rail reached … actual=…` 가 target 근처 |
+| 받침대 0.35 위 M0609 가 선반 윗단·투입구에 닿는다 | 미확인 — 집기 동작을 넣은 뒤 본다 |
+| JSON 토픽 QoS·내용이 표와 같다 | 3 의 echo 출력 |
+| 리셋이 타임라인을 멈추지 않는다 | 3 의 로그에 `timeline_event type=STOP` 이 없다(0.5단계 진단 줄) |
 
 ## 향후 ROS Bridge 실행기
 
