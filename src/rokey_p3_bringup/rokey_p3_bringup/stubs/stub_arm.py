@@ -16,6 +16,10 @@ goal 거부는 형식 오류(order_id 없음, 모르는 source)만이다.
 홈 복귀는 액션 결과를 돌려준 **뒤**에 끝난다. 그래서 계약 2.6절 한 바퀴처럼
 LOAD_DONE 다음에 ARM_HOME 이 오고, ORDER_DONE 다음에 ARM_HOME 이 온다.
 스캔은 홈을 벗어나지만 바로 전달 픽으로 이어져서 그 사이에 ARM_HOME 이 없다.
+
+Refill 은 m0609_arm 과 같은 형식을 쓴다. REFILL_DONE detail 은 "<item_id> slot <a|b> lot <lot_id>",
+lot_id 는 "lot-<item_id>-<순번 두 자리>" 이고, item_id 가 비었거나 slot 이 0·1 이 아니면 goal 을 거부한다.
+형식 함수는 rokey_p3_manipulation.refill_sequence 의 것을 그대로 쓴다(스텁과 실물이 갈라지지 않게).
 """
 
 import time
@@ -30,6 +34,7 @@ from std_msgs.msg import Bool
 from rokey_p3_bringup.stubs import common
 from rokey_p3_interfaces.action import PickPouch, Refill, ScanTag
 from rokey_p3_interfaces.msg import BeltState, PouchDetectionArray, TagRead
+from rokey_p3_manipulation import refill_sequence
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, reliable_qos
 
 FRESH_S = 1.0
@@ -58,6 +63,7 @@ class StubArm(Node):
         self._tag_wait_s = float(self.get_parameter('tag_wait_s').value)
 
         self._at_home = True
+        self._lot_sequence = 0
         self._stopped = None
         self._stopped_wall = 0.0
         self._belt = None
@@ -88,6 +94,7 @@ class StubArm(Node):
                      execute_callback=self._execute_scan, callback_group=group)
         if self.get_parameter('serve_refill').value:
             ActionServer(self, Refill, '/m0609/refill',
+                         goal_callback=self._on_refill_goal,
                          cancel_callback=lambda _: CancelResponse.ACCEPT,
                          execute_callback=self._execute_refill, callback_group=group)
         self.create_timer(0.2, self._publish_home)      # H = 5 Hz
@@ -216,11 +223,25 @@ class StubArm(Node):
         goal_handle.succeed()
         return ScanTag.Result(tag_id='', status=TagRead.STATUS_UNREADABLE)
 
+    def _on_refill_goal(self, goal):
+        """m0609_arm 과 같은 형식 검사. item_id 가 비었거나 slot 이 0·1 이 아니면 거부한다."""
+        if not goal.item_id:
+            self.get_logger().warning('Refill goal 에 item_id 가 없다. 거부한다.')
+            return GoalResponse.REJECT
+        try:
+            refill_sequence.slot_letter(goal.slot)
+        except refill_sequence.RefillPlanError as error:
+            self.get_logger().warning(f'Refill goal 거부: {error}')
+            return GoalResponse.REJECT
+        return GoalResponse.ACCEPT
+
     def _execute_refill(self, goal_handle):
         goal = goal_handle.request
         time.sleep(self._motion_s)
-        lot_id = f'lot-{goal.item_id}-stub'
-        self._events.emit('REFILL_DONE', detail=f'{goal.item_id} slot {goal.slot}',
+        self._lot_sequence += 1
+        lot_id = refill_sequence.lot_id_for(goal.item_id, self._lot_sequence)
+        letter = refill_sequence.slot_letter(goal.slot)
+        self._events.emit('REFILL_DONE', detail=f'{goal.item_id} slot {letter} lot {lot_id}',
                           robot_id='m0609')
         goal_handle.succeed()
         return Refill.Result(success=True, lot_id=lot_id)
