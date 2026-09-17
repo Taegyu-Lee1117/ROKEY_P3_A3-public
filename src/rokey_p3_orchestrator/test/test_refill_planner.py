@@ -76,7 +76,8 @@ def test_both_empty_fills_slot_a_only_and_resumes():
     planner = rp.RefillPlanner(inventory, Shelf())
     assert planner.tick(0.0) == [send(ITEM, SLOT_A)]
     assert planner.result(ACCEPTED, 0.1) == []
-    assert without_notes(planner.result(OK, 30.0, {'lot_id': 'lot-from-arm'})) == [Emit('DISPENSER_RESUMED')]
+    assert without_notes(planner.result(OK, 30.0, {'lot_id': 'lot-from-arm'})) == [
+        Emit('DISPENSER_RESUMED', robot_id='dispenser')]           # 조제기 이벤트의 robot_id
     assert not inventory.is_paused(ITEM)
     assert inventory.refill_requests() == ()
     assert planner.tick(30.1) == []          # B 는 다음 요청 때
@@ -95,7 +96,7 @@ def test_one_goal_at_a_time_in_request_order():
     planner = rp.RefillPlanner(inventory, Shelf())
     assert planner.tick(0.0) == [send(OTHER, SLOT_A)]
     assert planner.tick(1.0) == []
-    assert without_notes(planner.result(OK, 20.0)) == [Emit('DISPENSER_RESUMED')]
+    assert without_notes(planner.result(OK, 20.0)) == [Emit('DISPENSER_RESUMED', robot_id='dispenser')]
     assert planner.tick(20.1) == [send(ITEM, SLOT_A)]
 
 
