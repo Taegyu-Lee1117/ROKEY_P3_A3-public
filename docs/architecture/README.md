@@ -11,6 +11,8 @@
 
 트립 순서를 미는 방식은 [ADR 0001](../adr/0001-orchestrator-trip-fsm.md).
 AMR 1대 v1의 노드 수 추정과 작성자·제어 소유권 점검은 [노드 구성 분석](../analysis/node-topology-v1.md)에 있다(정적 점검, 실측 전).
+현재 토픽·서비스·액션의 노드별 연결과 앞으로 정의할 운영 상태는
+[통신 경로와 상태 소유권 점검](../analysis/communication-state-inventory-v1.md)에 있다(정적 구현 목록, 신규 계약 아님).
 
 | 책임 | 구현 위치 (필요할 때 생성) | 경계 |
 | --- | --- | --- |
