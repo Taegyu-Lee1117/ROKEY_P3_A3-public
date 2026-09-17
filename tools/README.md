@@ -41,7 +41,8 @@ GitHub hosted CI는 GPU나 마스터 PC에 접속하지 않으며 artifact 원�
 ## run 디렉토리 집계
 
 `aggregate_runs.py` 는 `event_logger` 의 run 디렉토리 하나를 protocol 의 지표로 모은다.
-입력 파일은 `events.jsonl`, `order_status.jsonl` 이다. 그 run 이 닫혀 있으면 `orders.jsonl`, `meta.json` 도 읽는다.
+`event_logger` 는 run 마다 파일 다섯(`events.jsonl`, `order_status.jsonl`, `cabinet.jsonl`, `orders.jsonl`, `meta.json`)을 쓴다.
+집계기는 `events.jsonl`, `order_status.jsonl` 이 꼭 있어야 하고, 그 run 이 닫혀 있으면 `orders.jsonl`, `meta.json` 도 읽는다. `cabinet.jsonl` 은 읽지 않는다.
 출력의 `metrics` 는 run manifest 의 `metrics` 항목 형식이다. **manifest 는 사람이 이 출력을 보고 따로 쓴다.**
 
 ```bash
@@ -52,6 +53,18 @@ python3 tools/aggregate_runs.py --run /path/to/runs/<run-id> \
 - 계산 규칙은 `pharmacy-lap-pilot-v1` 의 정의만 구현한다.
   - 다른 protocol ID 나 규칙이 없는 지표 이름을 받으면 오류로 끝난다.
   - 지표 이름과 단위는 protocol 파일에서 읽고, protocol 에 없는 지표는 내지 않는다.
+- 지표 일곱(`pharmacy-lap-pilot-v1`). 시간은 모두 `events.jsonl` 의 sim time `stamp` 차이다. 한 구간의 끝이 없으면 null(누락)이다.
+
+  | 지표 | 단위 | 구간·값 |
+  | --- | --- | --- |
+  | `lap_s` | s | `REQUEST_ACCEPTED` 부터 같은 `request_id` 의 `DOCKED` 까지 |
+  | `load_s` | s | `REQUEST_ACCEPTED` 부터 `LOAD_DONE` 까지 |
+  | `dispense_to_end_s` | s | 그 트립 주문의 `DISPENSED` 부터 같은 `order_id` 의 `POUCH_AT_END` 까지 |
+  | `return_s` | s | `RETURNED` 부터 `DOCKED` 까지 |
+  | `refill_s` | s | 그 epoch 의 첫 `REFILL_REQUESTED` 부터 그 뒤 첫 `REFILL_DONE` 까지. 보충 요청이 없으면 null |
+  | `pick_attempts` | count | 그 트립 주문의 `PICK_ATTEMPT` 개수 |
+  | `lap_success` | ratio | 주문마다 `ORDER_DONE` 있음, 마지막 상태 `HOLD_RETURN`(`pharmacy_only`), `DOCKED` 있음, `lap_s` 가 `--trip-limit-s` 이하면 1, 아니면 0. 주문 상태 기록이 없으면 null |
+
 - 트립은 한 epoch 안의 `request_id` 다.
   - 시간 지표는 `events.jsonl` 의 `stamp`(sim time) 차이다.
   - arm·isaac 이벤트는 `order_id` 로 맞춘다.
@@ -80,3 +93,6 @@ python3 tools/aggregate_runs.py --run /path/to/runs/<run-id> \
 | 트립 중 리셋으로 끊긴 epoch | 트립 하나라 `status` `trial`. 주문 마지막 상태가 `ABORT`(`reset_interrupted`)면 `lap_success` 는 0. 그 상태가 이 디렉토리에 없으면(다음 run 에 `late` 로 간 경우) null. `DOCKED` 가 없어 `lap_s` 는 null |
 
 - #87 이 `meta.json` 에 `closed_by_reset_epoch` 를, `order_status.jsonl` 행에 `late` 표시를 더했다. 집계기는 이 둘을 아직 쓰지 않는다(후속).
+  - `late` 행도 다른 행과 똑같이 `request_id` 로 트립에 붙는다. 이전 epoch 요청의 늦은 상태는 새 run 에 있어도 그 run 의 트립 `request_id` 와 달라 지표에 들어가지 않는다.
+  - `closed_by_reset_epoch` 는 출력에 나오지 않는다. 리셋으로 닫힌 run 인지는 `meta.json` 을 직접 본다.
+  - `cabinet.jsonl` 의 `pre_reset`·`used` 표시도 읽지 않는다(`pharmacy-lap-pilot-v1` 지표에 보관함 관측이 없다).
