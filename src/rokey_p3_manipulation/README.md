@@ -10,6 +10,11 @@ M0609 캐니스터 보충, UR5 의 벨트 끝 픽과 침상·스테이션 플레
   - 파라미터: `robot_id`, `joint_names`, `home_joint_positions`, `home_tolerance_rad`,
     `joint_limits_low/high`, `command_rate_hz`, `max_joint_speed`, `arm_base_frame`
 - 순수 로직: `pick_permission.py` — 벨트 정지, 봉투 정지, AMR 도킹 완료 셋이 모두 참일 때만 픽.
+- 순수 로직: `reset_fence.py` — 리셋 barrier 울타리(`ResetFence`)와 sim 정지 감시(`ClockWatch`). 두 팔 노드가 같이 쓴다.
+- **리셋 barrier 울타리(계약 6절 0):** `RESET_BEGIN`(새 epoch)부터 같은 epoch 의 `RESET_DONE` 까지 관절·그리퍼 명령을 내지 않는다.
+  실행 중 goal 은 멈추고(abort), 홈 복귀는 접고, finally 의 복귀도 시작하지 않고, 새 goal 은 거부한다. 초기 자세는 isaac 리셋이 되돌린다.
+  `RESET_DONE` 에서 캐시를 버리고 `ClockWatch` 기준을 다시 잡는다(sim time 이 작아져도 멈춤으로 안 본다). 중복·이전 epoch 신호는 무시한다.
+  명시적 cancel 이면 원래부터 홈 복귀를 시작하지 않는다(M0609 는 시작한다). `RESET_BEGIN` 없이 `RESET_DONE` 만 오면 기존 동작 그대로다.
 - 순수 로직: `ur5_kinematics.py` — UR5 표준 DH 정기구학, 감쇠 최소자승 수치 역기구학, 관절 한계·해 선택 규칙.
   DH·관절 이름·관절 한계는 표준값이고 USD 자산과 다를 수 있다. **마스터에서 확인**하고 노드 파라미터로 덮는다.
 - 서버: `/<robot>/pick_pouch` (`PickPouch`, 60 s sim)
@@ -34,6 +39,8 @@ M0609 보충 팔. `ros2 run rokey_p3_manipulation m0609_arm`. 계약 2.1절 M060
 
 - 내는 것: `/m0609/arm/joint_command` (6개 position), `/m0609/gripper/command`, `/m0609/arm/at_home` (5 Hz), `/events` (`REFILL_DONE`)
 - 받는 것: `/m0609/joint_states`, `/m0609/gripper/holding`, `/events` (`RESET_DONE` 이면 캐시를 버리고, goal 로 홈을 떠났으면 다시 복귀한다)
+- 리셋 barrier 울타리는 UR5 와 같다(`RESET_BEGIN` 부터 같은 epoch 의 `RESET_DONE` 까지 명령 0건). 다른 점: barrier 를 지난 goal 은 finally 에서
+  복귀하지 않고, `RESET_DONE` 뒤 새 `joint_states` 로 홈 밖이면 기존대로 스스로 복귀한다.
 - 서버: `/m0609/refill` (`Refill`, 90 s sim). 인터락은 없다. M0609 는 고정이라 베이스가 없다.
 - 순수 로직: `refill_sequence.py` — 슬롯별 waypoint 순서(선반 접근 → 잡기 → 들기 → 슬롯 접근 → 삽입 → 후퇴), 보간, 도착 판정, 로트 ID. `test/test_refill_sequence.py` 가 L1 이다.
 - v0 는 **관절 waypoint 티칭**이다. 선반·슬롯은 시나리오 2절대로 고정 좌표라 비전이 없고, M0609 DH 는 아직 확인하지 못해 IK 를 두지 않았다.

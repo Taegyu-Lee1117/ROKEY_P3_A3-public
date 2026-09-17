@@ -9,6 +9,9 @@
 - 서버: `/<robot>/pick_pouch` (`PickPouch`, 60 s sim)
 - stale 판정은 수신 노드의 steady clock(wall), 이벤트·액션 시한은 sim time (계약 4절).
 - 활성 goal 이 없으면 관절 명령을 내지 않는다 (계약 5절 "정지 보장").
+- `RESET_BEGIN`(새 epoch)부터 같은 epoch 의 `RESET_DONE` 까지 관절·그리퍼 명령을 내지 않는다(계약 6절 0).
+  실행 중 goal 은 멈추고, 홈 복귀는 접고, 새 goal 은 거부한다. 초기 자세는 isaac 리셋이 되돌린다.
+  명시적 cancel 이면 원래부터 홈 복귀를 시작하지 않는다(M0609 는 시작한다).
 
 DH·관절 이름·관절 한계·홈 자세·속도·접근 높이는 전부 파라미터다. 기본값은 UR5 제원의
 표준값이고 실제 USD 자산 값과 흡착면 오프셋은 **마스터에서 확인**한다.
@@ -34,6 +37,7 @@ from tf2_ros import Buffer, TransformException, TransformListener
 
 from rokey_p3_manipulation import pick_permission as perm
 from rokey_p3_manipulation import ur5_kinematics as kin
+from rokey_p3_manipulation.reset_fence import ClockWatch, ResetFence
 
 # 계약 4절: 상태 토픽(H) 1.0 s, joint_command 0.5 s. 전부 wall 로 잰다.
 STALE_STATUS_S = 1.0
@@ -82,22 +86,6 @@ class Freshness:
         if time.monotonic() - self._received_at > self._stale_after_s:
             return None
         return self._value
-
-
-class ClockWatch:
-    """sim time 이 wall 로 멈춰 있는지 본다. 계약 4절: `/clock` 2.0 s 미수신이면 시뮬 정지."""
-
-    def __init__(self, sim_now, limit_s=2.0):
-        self._sim = sim_now
-        self._wall = time.monotonic()
-        self._limit_s = limit_s
-
-    def stalled(self, sim_now):
-        if sim_now > self._sim:
-            self._sim = sim_now
-            self._wall = time.monotonic()
-            return False
-        return time.monotonic() - self._wall > self._limit_s
 
 
 class ArmNode(Node):
@@ -183,6 +171,8 @@ class ArmNode(Node):
         self._homing_cancelled = False
         self._gripper_closed = False
         self._clock_watch = ClockWatch(self.sim_now())
+        self._fence = ResetFence()
+        self._goal_generation = 0
 
         self._callbacks = ReentrantCallbackGroup()
         self._tf_buffer = Buffer()
@@ -278,13 +268,29 @@ class ArmNode(Node):
         with self._lock:
             if msg.epoch > self._epoch:
                 self._epoch = msg.epoch
-        if msg.name == Event.RESET_DONE:
+        if msg.name == Event.RESET_BEGIN:
+            self.on_reset_begin(msg.epoch)
+        elif msg.name == Event.RESET_DONE:
             self.on_reset(msg.epoch)
 
-    def on_reset(self, epoch):
-        """리셋 barrier 4단계: 캐시를 버리고 at_home 을 다시 계산한다(계약 6절)."""
-        self.stop_homing()
+    def on_reset_begin(self, epoch):
+        """계약 6절 0: 같은 epoch 의 RESET_DONE 까지 관절·그리퍼 명령을 멈추고 isaac 에 양보한다."""
         with self._lock:
+            if not self._fence.begin(epoch):
+                return
+        self.stop_homing()
+        self.get_logger().info(f'RESET_BEGIN epoch={epoch}. RESET_DONE 까지 관절·그리퍼 명령을 내지 않는다.')
+
+    def on_reset(self, epoch):
+        """리셋 barrier 4단계: 캐시를 버리고 at_home 을 다시 계산한다(계약 6절). 같은 RESET_DONE 은 한 번만."""
+        with self._lock:
+            if not self._fence.accepts_done(epoch):
+                return
+        self.stop_homing()
+        self._wait_goal_idle()
+        with self._lock:
+            self._fence.done(epoch)
+            self._clock_watch.rebase(self.sim_now())
             self._joints.clear()
             self._holding.clear()
             self._base_stopped.clear()
@@ -352,6 +358,26 @@ class ArmNode(Node):
         with self._lock:
             return self._homing
 
+    def fenced(self):
+        """리셋 barrier 중인가(RESET_BEGIN 뒤, 같은 epoch 의 RESET_DONE 전)."""
+        with self._lock:
+            return self._fence.fenced
+
+    def generation(self):
+        with self._lock:
+            return self._fence.generation
+
+    def fence_moved(self, generation):
+        """작업을 시작한 뒤 barrier 경계를 지났나. 지났으면 그 작업은 명령을 더 내지 않는다."""
+        with self._lock:
+            return self._fence.generation != generation
+
+    def _wait_goal_idle(self, limit_s=2.0):
+        """RESET_DONE 에서 울타리를 열기 전에 이전 goal 이 끝나기를 기다린다(wall 상한)."""
+        deadline = time.monotonic() + limit_s
+        while self.goal_active() and time.monotonic() < deadline:
+            time.sleep(0.01)
+
     def moving(self):
         """관절 명령을 내도 되는 상태. 활성 goal 이거나 그 goal 의 홈 복귀 중."""
         with self._lock:
@@ -374,8 +400,8 @@ class ArmNode(Node):
     # ---- 송신 ----------------------------------------------------------
 
     def send_joint_command(self, joints):
-        """UR5 6개만 position 으로 낸다. 움직일 이유가 없거나 관절값이 stale 이면 내지 않는다."""
-        if not self.moving():
+        """UR5 6개만 position 으로 낸다. 움직일 이유가 없거나 관절값이 stale 이거나 리셋 barrier 중이면 내지 않는다."""
+        if self.fenced() or not self.moving():
             return False
         if self.joint_positions() is None:
             self.get_logger().warn('joint_states 가 1.0 s 없다. 관절 명령을 멈춘다.',
@@ -389,7 +415,9 @@ class ArmNode(Node):
         return True
 
     def set_gripper(self, closed):
-        """Surface Gripper 명령. true = 닫기(흡착). Isaac 쪽 구현은 simulation 레인이다."""
+        """Surface Gripper 명령. true = 닫기(흡착). Isaac 쪽 구현은 simulation 레인이다. barrier 중이면 안 낸다."""
+        if self.fenced():
+            return
         self._gripper_closed = bool(closed)
         self._gripper_pub.publish(Bool(data=self._gripper_closed))
 
@@ -472,8 +500,11 @@ class ArmNode(Node):
         보내고, 복귀는 타이머 콜백에서 마친다. 복귀가 끝날 때까지 `at_home` 은 false 다.
         """
         with self._lock:
+            if self._fence.fenced:
+                return               # 리셋 barrier 중에는 홈으로 가지 않는다. isaac 이 되돌린다
             self._homing = True
             self._homing_cancelled = False
+            generation = self._fence.generation
         handle = {}
 
         def go_home():
@@ -483,7 +514,7 @@ class ArmNode(Node):
                 return
             self.destroy_timer(timer)
             try:
-                self.move_home(self._homing_stopped)
+                self.move_home(lambda: self._homing_stopped() or self.fence_moved(generation))
             finally:
                 with self._lock:
                     self._homing = False
@@ -559,6 +590,9 @@ class ArmNode(Node):
         if self.goal_active():
             self.get_logger().warn('이미 활성 goal 이 있다. 거부한다.')
             return GoalResponse.REJECT
+        if self.fenced():
+            self.get_logger().warn('리셋 barrier 중이다. 거부한다.')
+            return GoalResponse.REJECT
         return GoalResponse.ACCEPT
 
     def _accept_cancel(self, goal_handle):
@@ -569,9 +603,10 @@ class ArmNode(Node):
         """`PickPouch` 실행. 결과를 돌려준 뒤에 홈으로 돌아간다(계약 2.3·2.6절)."""
         self.stop_homing()
         self.set_goal_active(True)
+        generation = self.generation()
         result = PickPouch.Result()
         try:
-            outcome, detail = self._run_pick(goal_handle)
+            outcome, detail = self._run_pick(goal_handle, generation)
             if outcome is CANCELLED:
                 # 계약 2.3절 outcome 목록에 취소 값이 없어 `timeout` 에 실어 보낸다.
                 # 결과만 보면 시한 초과와 구분이 안 되므로 취소라는 사실은 로그로 남긴다.
@@ -593,8 +628,8 @@ class ArmNode(Node):
             return result
         finally:
             self.set_goal_active(False)
-            if not goal_handle.is_cancel_requested:
-                # 성공이든 실패든 홈으로 간다. 취소는 리셋 barrier 가 자세를 되돌린다.
+            if not goal_handle.is_cancel_requested and not self.fence_moved(generation):
+                # 성공이든 실패든 홈으로 간다. 취소·리셋 barrier 는 isaac 리셋이 자세를 되돌린다.
                 self.start_homing()
 
     def _publish_feedback(self, goal_handle, phase):
@@ -602,17 +637,22 @@ class ArmNode(Node):
         feedback.phase = phase
         goal_handle.publish_feedback(feedback)
 
-    def _run_pick(self, goal_handle):
+    def _run_pick(self, goal_handle, generation=None):
         """한 번의 픽·플레이스. 반환은 (outcome, detail). outcome 이 None 이면 취소다."""
         goal = goal_handle.request
         deadline = self.sim_now() + self._pick_timeout
         from_belt = goal.source == PickPouch.Goal.SOURCE_BELT
+        generation = self.generation() if generation is None else generation
+        self._goal_generation = generation
+        if self.fence_moved(generation) or self.fenced():
+            return perm.OUTCOME_TIMEOUT, '리셋 barrier'
 
         self._clock_watch = ClockWatch(self.sim_now())
 
         def stop():
-            """취소, 액션 시한(sim) 초과, 시뮬 정지 중 하나면 동작을 멈춘다."""
+            """취소, 액션 시한(sim) 초과, 시뮬 정지, 리셋 barrier 중 하나면 동작을 멈춘다."""
             return (goal_handle.is_cancel_requested or not rclpy.ok()
+                    or self.fence_moved(generation)
                     or self.sim_now() >= deadline
                     or self._clock_watch.stalled(self.sim_now()))
 
@@ -768,6 +808,8 @@ class ArmNode(Node):
         """동작이 중간에 멈춘 이유를 outcome 으로. 취소·시한·시뮬 정지·낙하를 먼저 본다."""
         if goal_handle.is_cancel_requested or not rclpy.ok():
             return CANCELLED, 'cancelled'
+        if self.fence_moved(self._goal_generation):
+            return perm.OUTCOME_TIMEOUT, f'리셋 barrier: {detail}'
         if self.sim_now() >= deadline:
             return perm.OUTCOME_TIMEOUT, detail
         if self._clock_watch.stalled(self.sim_now()):
@@ -787,6 +829,9 @@ class ArmNode(Node):
         if self.goal_active():
             self.get_logger().warn('이미 활성 goal 이 있다. 거부한다.')
             return GoalResponse.REJECT
+        if self.fenced():
+            self.get_logger().warn('리셋 barrier 중이다. 거부한다.')
+            return GoalResponse.REJECT
         return GoalResponse.ACCEPT
 
     def _execute_scan(self, goal_handle):
@@ -798,6 +843,7 @@ class ArmNode(Node):
         """
         self.stop_homing()
         self.set_goal_active(True)
+        generation = self.generation()
         result = ScanTag.Result()
         result.tag_id = ''
         result.status = TagRead.STATUS_UNREADABLE
@@ -809,7 +855,7 @@ class ArmNode(Node):
                 return result
             tag_id, status = self.run_scan_tag(
                 goal_handle.request.kind, goal_handle.request.zone_id,
-                cancelled=lambda: goal_handle.is_cancel_requested)
+                cancelled=lambda: goal_handle.is_cancel_requested or self.fence_moved(generation))
             result.tag_id = tag_id
             result.status = status
             if goal_handle.is_cancel_requested:

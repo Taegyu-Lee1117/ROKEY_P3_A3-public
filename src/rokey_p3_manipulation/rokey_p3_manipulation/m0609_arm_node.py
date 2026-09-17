@@ -12,6 +12,9 @@
 - 계약 6절 2 가 M0609 홈·그리퍼·캐니스터를 isaac 리셋 범위에 넣는다. 이 노드는 그와 별개로 취소된 뒤에도,
   `RESET_DONE` 뒤에도 스스로 홈으로 간다. 리셋 중 끊긴 복귀를 되살리고, 취소 뒤 리셋 전까지 홈 밖에
   머물지 않으려고다. 이미 홈이면 명령을 내지 않으므로 isaac 리셋과 겹치지 않는다.
+- `RESET_BEGIN`(새 epoch)부터 같은 epoch 의 `RESET_DONE` 까지 관절·그리퍼 명령을 내지 않는다(계약 6절 0).
+  실행 중 goal·홈 복귀·finally 의 복귀가 모두 멈추고 새 goal 은 거부한다. `RESET_DONE` 뒤 새 joint_states 로
+  at_home 을 다시 보고, goal 로 홈을 떠났으면 기존대로 스스로 복귀한다.
 
 v0 는 관절 공간 waypoint 티칭이다. 선반 1자리, 슬롯 a·b 의 접근·삽입 자세, 홈 자세를
 파라미터로 받는다. M0609 의 DH·USD 조인트 이름·관절 한계는 **마스터에서 확인**한다.
@@ -33,6 +36,7 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool
 
 from rokey_p3_manipulation import refill_sequence as seq
+from rokey_p3_manipulation.reset_fence import ResetFence
 from rokey_p3_manipulation.arm_node import (
     QOS_HEARTBEAT,
     QOS_LATCHED_EVENTS,
@@ -115,6 +119,7 @@ class M0609ArmNode(Node):
         self._left_home = False
         self._gripper_closed = False
         self._lot_sequence = 0
+        self._fence = ResetFence()
 
         self._callbacks = ReentrantCallbackGroup()
         namespace = f'/{self._robot_id}'
@@ -168,8 +173,18 @@ class M0609ArmNode(Node):
         with self._lock:
             if msg.epoch > self._epoch:
                 self._epoch = msg.epoch
-        if msg.name == Event.RESET_DONE:
+        if msg.name == Event.RESET_BEGIN:
+            self.on_reset_begin(msg.epoch)
+        elif msg.name == Event.RESET_DONE:
             self.on_reset(msg.epoch)
+
+    def on_reset_begin(self, epoch):
+        """계약 6절 0: 같은 epoch 의 RESET_DONE 까지 관절·그리퍼 명령을 멈추고 isaac 에 양보한다."""
+        with self._lock:
+            if not self._fence.begin(epoch):
+                return
+        self.stop_homing()
+        self.get_logger().info(f'RESET_BEGIN epoch={epoch}. RESET_DONE 까지 관절·그리퍼 명령을 내지 않는다.')
 
     def on_reset(self, epoch):
         """리셋 barrier 4단계: 캐시를 버리고 at_home 을 다시 계산한다(계약 6절).
@@ -177,9 +192,15 @@ class M0609ArmNode(Node):
         isaac 리셋(계약 6절 2)과 별개로, 1단계 cancel 뒤 시작한 복귀가 리셋 중에 끊겼을 수 있으니
         (sim time 되감기) 새 관절값으로 복귀를 다시 시작한다. 이미 홈이면 아무것도 안 내서 isaac 리셋과 겹치지 않는다.
         이 노드가 goal 로 홈을 떠난 적이 없으면(시작 직후 래치된 `RESET_DONE`) 움직이지 않는다.
+        같은 RESET_DONE 은 한 번만 처리한다. 이전 goal 이 끝나기를(wall 2 s) 기다린 뒤 울타리를 연다.
         """
-        self.stop_homing()
         with self._lock:
+            if not self._fence.accepts_done(epoch):
+                return
+        self.stop_homing()
+        self._wait_goal_idle()
+        with self._lock:
+            self._fence.done(epoch)
             self._joints.clear()
             self._holding.clear()
             self._commanded = tuple(self._home)
@@ -214,6 +235,26 @@ class M0609ArmNode(Node):
         with self._lock:
             return self._goal_active
 
+    def fenced(self):
+        """리셋 barrier 중인가(RESET_BEGIN 뒤, 같은 epoch 의 RESET_DONE 전)."""
+        with self._lock:
+            return self._fence.fenced
+
+    def generation(self):
+        with self._lock:
+            return self._fence.generation
+
+    def fence_moved(self, generation):
+        """작업을 시작한 뒤 barrier 경계를 지났나. 지났으면 그 작업은 명령을 더 내지 않는다."""
+        with self._lock:
+            return self._fence.generation != generation
+
+    def _wait_goal_idle(self, limit_s=2.0):
+        """RESET_DONE 에서 울타리를 열기 전에 이전 goal 이 끝나기를 기다린다(wall 상한)."""
+        deadline = time.monotonic() + limit_s
+        while self.goal_active() and time.monotonic() < deadline:
+            time.sleep(0.01)
+
     def moving(self):
         """관절 명령을 내도 되는 상태. 활성 goal 이거나 그 goal 의 홈 복귀 중."""
         with self._lock:
@@ -235,8 +276,8 @@ class M0609ArmNode(Node):
     # ---- 송신 ----------------------------------------------------------
 
     def send_joint_command(self, joints):
-        """6개만 position 으로 낸다. 움직일 이유가 없거나 관절값이 stale 이면 내지 않는다."""
-        if not self.moving():
+        """6개만 position 으로 낸다. 움직일 이유가 없거나 관절값이 stale 이거나 리셋 barrier 중이면 내지 않는다."""
+        if self.fenced() or not self.moving():
             return False
         if self.joint_positions() is None:
             self.get_logger().warn('joint_states 가 1.0 s 없다. 관절 명령을 멈춘다.',
@@ -253,7 +294,9 @@ class M0609ArmNode(Node):
         return True
 
     def set_gripper(self, closed):
-        """그리퍼 명령. true = 닫기. Isaac 쪽 구현은 simulation 레인이다."""
+        """그리퍼 명령. true = 닫기. Isaac 쪽 구현은 simulation 레인이다. barrier 중이면 안 낸다."""
+        if self.fenced():
+            return
         self._gripper_closed = bool(closed)
         self._gripper_pub.publish(Bool(data=self._gripper_closed))
 
@@ -326,18 +369,26 @@ class M0609ArmNode(Node):
         """결과를 돌려준 뒤에 홈으로 간다. 그동안 at_home 은 false 다."""
         self.stop_homing()
         with self._lock:
+            if self._fence.fenced:
+                return               # 리셋 barrier 중에는 홈으로 가지 않는다. RESET_DONE 뒤 on_reset 이 다시 본다
             self._homing = True
             self._homing_cancelled = False
-        self._homing_thread = threading.Thread(target=self._home_worker, daemon=True)
+            generation = self._fence.generation
+        self._homing_thread = threading.Thread(target=self._home_worker, args=(generation,), daemon=True)
         self._homing_thread.start()
 
-    def _home_worker(self):
+    def _home_worker(self, generation=None):
+        generation = self.generation() if generation is None else generation
+
+        def stopped():
+            return self._homing_stopped() or self.fence_moved(generation)
+
         try:
-            joints = self._wait_for_joints(self._homing_stopped)
+            joints = self._wait_for_joints(stopped)
             if joints is None:
                 return
             if (seq.at_pose(joints, self._home, self._home_tolerance)
-                    or self.move_to(self._home, cancelled=self._homing_stopped)):
+                    or self.move_to(self._home, cancelled=stopped)):
                 with self._lock:
                     self._left_home = False
         finally:
@@ -380,6 +431,9 @@ class M0609ArmNode(Node):
         if self.goal_active():
             self.get_logger().warn('이미 활성 goal 이 있다. 거부한다.')
             return GoalResponse.REJECT
+        if self.fenced():
+            self.get_logger().warn('리셋 barrier 중이다. 거부한다.')
+            return GoalResponse.REJECT
         return GoalResponse.ACCEPT
 
     def _accept_cancel(self, goal_handle):
@@ -392,9 +446,10 @@ class M0609ArmNode(Node):
         self.set_goal_active(True)
         with self._lock:
             self._left_home = True
+            generation = self._fence.generation
         result = Refill.Result()
         try:
-            status, detail, lot_id = self._run_refill(goal_handle)
+            status, detail, lot_id = self._run_refill(goal_handle, generation)
             result.success = status == STATUS_OK
             result.lot_id = lot_id
             item = goal_handle.request.item_id
@@ -411,20 +466,25 @@ class M0609ArmNode(Node):
             self.set_goal_active(False)
             # 취소여도 홈으로 간다. 리셋 중 끊긴 복귀는 on_reset 이 되살리고, 여기서는 취소 뒤 리셋 전까지
             # 홈 밖에서 at_home=false 로 머물지 않으려고 간다. isaac 리셋(계약 6절 2)과는 별개다.
-            self.start_homing()
+            # 리셋 barrier 를 지난 goal 은 여기서 복귀하지 않는다. RESET_DONE 뒤 on_reset 이 복귀한다.
+            if not self.fence_moved(generation):
+                self.start_homing()
 
     def _publish_feedback(self, goal_handle, phase):
         feedback = Refill.Feedback()
         feedback.phase = phase
         goal_handle.publish_feedback(feedback)
 
-    def _run_refill(self, goal_handle):
+    def _run_refill(self, goal_handle, generation=None):
         """한 번의 보충. 반환은 (status, detail, lot_id)."""
         goal = goal_handle.request
         deadline = self.sim_now() + self._refill_timeout
+        generation = self.generation() if generation is None else generation
+        if self.fence_moved(generation) or self.fenced():
+            return STATUS_FAILED, '리셋 barrier', ''
 
         def cancelled():
-            return goal_handle.is_cancel_requested or self.sim_now() > deadline
+            return goal_handle.is_cancel_requested or self.fence_moved(generation) or self.sim_now() > deadline
 
         letter = seq.slot_letter(goal.slot)
         steps = seq.plan_refill(goal.slot, self._poses)
@@ -470,6 +530,8 @@ class M0609ArmNode(Node):
         """이동·대기가 중단된 이유를 status 로 나눈다."""
         if goal_handle.is_cancel_requested:
             return STATUS_CANCELLED, detail, ''
+        if self.fenced():
+            return STATUS_FAILED, f'리셋 barrier. {detail}', ''
         if self.sim_now() > deadline:
             return STATUS_FAILED, f'timeout {self._refill_timeout} s sim. {detail}', ''
         return STATUS_FAILED, detail, ''
