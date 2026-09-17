@@ -292,7 +292,7 @@ simulation 레인(세준)의 몫이다. 여기서는 구현하지 않고 후보�
 - 조제실 최소 구성: 직선 벨트 1구간 + 봉투 + 끝 정지 센서.
 - `/sim/reset`: 타임라인 Stop 없이 상태만 되돌리거나, Stop 을 쓰면 `resetOnStop` False 로 `/clock` 이 되감기지 않게 한다(계약 4절). 어느 쪽이 되는지는 미확인.
 - `isaacsim.ros2.sim_control` 확장: master02 `~/isaacsim/exts` 에 있다(마클2 관측). ROS 2 로 시뮬레이션을 제어하는 확장으로 보이며 동작은 미확인.
-- 수업 자산 `~/cobot3_ws/isaacpjt/M0609/`(`m0609_gripper.usd`, rmpflow 설정): 저장소 밖에 있고 292 MB 라고 전달받았다(어느 PC 의 경로인지 이 문서 작성자 미확인).
+- 수업 자산 `~/cobot3_ws/isaacpjt/M0609/`: dev01(재범 노트북)에서 작전 세션이 본 경로다. 292 MB, `Collected_m0609_gripper/m0609_gripper.usd` 와 `rmpflow/` 설정이 있다. master02 개발 클론의 미추적 `isaacpjt/M0609/` 는 마클2 관측이고 내용이 같은지는 미확인.
   저장소에 넣지 않는다. 스크립트는 경로를 인자로 받고, 실행 기록에 쓴 파일의 sha256 을 남기는 방식을 권한다.
 
 ## 향후 ROS Bridge 실행기
