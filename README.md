@@ -154,6 +154,7 @@ ruff check .          # pipx install ruff==0.15.8
 | [`experiments/`](experiments/README.md) | 실험 설계(protocol) | D4 pilot 부터 |
 | [`evidence/`](evidence/README.md) | 실행 기록, 검토, 배포 이력 | D4 pilot 부터. **D7 acceptance 는 필수** |
 | [`tools/`](tools/README.md), [`tests/`](tests/README.md), [`schemas/`](schemas/README.md) | 저장소 자동 검사와 기록 형식 | 건드릴 일 거의 없음 |
+| `web/` | 관제 웹(프론트 정적 페이지, 백엔드 게이트웨이). colcon 제외 | 시연 화면. 프론트·백엔드 세션 |
 | [`inbox/`](inbox/README.md) | 정리 전 메모·받은 자료 | 아무 때나 |
 
 원본 로그·rosbag·영상·가중치는 Git 에 넣지 않는다. 외부 저장소에 두고 `evidence/` 에 위치와 해시만 적는다.
