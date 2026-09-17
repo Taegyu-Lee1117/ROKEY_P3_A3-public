@@ -178,8 +178,7 @@ master01 (`IsaacSim14`, 마클1):
 5. **그 프로세스의 환경이 맞는가.**
 
    ```bash
-   tr ' ' '
-' < /proc/<PID>/environ | grep -E 'ROS_DOMAIN_ID|RMW|FASTRTPS'
+   tr '\0' '\n' < /proc/<PID>/environ | grep -E 'ROS_DOMAIN_ID|RMW|FASTRTPS'
    ```
 
 6. **같은 기계에서 보이는가.** 같은 도메인·프로파일의 ROS 셸에서 `ros2 topic info /clock -v`(발행자 수, QoS).

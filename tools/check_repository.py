@@ -17,6 +17,9 @@ ROOT_FILES = {'README.md', 'CONTRIBUTING.md', 'AGENTS.md', 'CLAUDE.md',
 IGNORED_AREAS = ('docs', 'inbox', 'sim', 'config', 'experiments', 'evidence', 'schemas', 'tools', 'tests', 'web')
 RAW_SUFFIXES = {'.mcap', '.bag', '.db3', '.log', '.mp4', '.avi', '.mov', '.wav',
                 '.pt', '.pth', '.onnx', '.npy', '.npz', '.zip', '.tar', '.gz'}
+# NUL 검사에서 빼는 것. 이 목록 밖은 전부 텍스트로 본다(새 텍스트 확장자가 저절로 검사된다).
+BINARY_SUFFIXES = {'.webp', '.png', '.jpg', '.jpeg', '.gif', '.ico', '.bmp', '.svgz',
+                   '.pdf', '.usd', '.usdc', '.usdz', '.woff', '.woff2', '.ttf', '.otf'}
 STANDARD_MD = {'README.md', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md',
                'pull_request_template.md'}
 LINK = re.compile(r'!?\[[^\]\n]*\]\((<[^>\n]+>|[^\s)]+)(?:\s+"[^"]*")?\)')
@@ -78,6 +81,17 @@ def local_link_errors(root, relative, text):
     return errors
 
 
+def nul_errors(relative, data):
+    """텍스트 파일에 NUL 이 하나라도 있으면 git 이 파일 전체를 binary 로 보고
+    diff 가 사라진다. 셸 예시에서 ``\\0`` 을 쓰려다 진짜 NUL 을 넣는 경우가 그렇다."""
+    position = data.find(b'\x00')
+    if position < 0:
+        return []
+    line = data[:position].count(b'\n') + 1
+    return [f'{relative}:{line}: NUL byte in a text file; git treats the whole file as binary '
+            'and diffs stop working. write the escape (backslash zero) instead of a literal NUL']
+
+
 def check(root):
     errors = []
     for area in IGNORED_AREAS:
@@ -99,6 +113,8 @@ def check(root):
             errors.append(f'{relative}: raw data/model/log/archive belongs outside Git')
         if path.name == 'package.xml' and parts[0] != 'src':
             errors.append(f'{relative}: ROS packages must live under src/')
+        if path.suffix.lower() not in BINARY_SUFFIXES and path.suffix.lower() not in RAW_SUFFIXES:
+            errors.extend(nul_errors(relative, path.read_bytes()))
         if path.suffix == '.md':
             if path.name not in STANDARD_MD and not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*\.md', path.name):
                 errors.append(f'{relative}: use ASCII kebab-case Markdown names')
@@ -117,7 +133,7 @@ def main():
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: repository boundaries, size policy, Markdown file targets and tildes (anchors not checked)')
+    print('PASS: repository boundaries, size policy, NUL bytes, Markdown file targets and tildes (anchors not checked)')
     return 0
 
 

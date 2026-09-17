@@ -43,6 +43,21 @@ class RepositoryTests(unittest.TestCase):
         located = [':'.join(error.split(':', 2)[:2]) for error in errors]
         self.assertEqual(['docs/a.md:1', 'docs/a.md:3'], located)
 
+    def test_nul_byte_in_a_text_file_fails_with_its_line(self):
+        # 셸 예시에서 `\\0` 을 쓰려다 진짜 NUL 이 들어가면 git 이 파일 전체를 binary 로 본다.
+        errors = repository.nul_errors('sim/README.md', b'first\nsecond\x00 tail\n')
+        self.assertEqual(1, len(errors))
+        self.assertTrue(errors[0].startswith('sim/README.md:2: NUL byte'), errors)
+        self.assertEqual([], repository.nul_errors('sim/README.md', b"tr '\\0' '\\n' < x\n"))
+
+    def test_nul_check_runs_on_the_tree_and_skips_images(self):
+        (self.root / 'docs/notes.md').write_bytes(b'ok\n\x00\n')
+        (self.root / 'docs/images').mkdir(parents=True, exist_ok=True)
+        (self.root / 'docs/images/shot.webp').write_bytes(b'RIFF\x00\x00WEBP')
+        errors = repository.check(self.root)
+        self.assertTrue(any('docs/notes.md:2: NUL byte' in error for error in errors), errors)
+        self.assertFalse(any('shot.webp' in error and 'NUL' in error for error in errors), errors)
+
     def test_raw_log_and_copied_package_fail(self):
         (self.root / 'inbox/capture.mcap').write_bytes(b'fake')
         (self.root / 'inbox/package.xml').write_text('<package/>')
