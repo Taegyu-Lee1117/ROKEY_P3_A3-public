@@ -6,6 +6,8 @@
   이후 belt·events 에 그 epoch 를 싣는다. 첫 리셋 전은 1(sim/README 889d895).
 - /isaac/pharmacy/pick_notice 를 받으면 epoch 가 같고 벨트 끝 봉투의 order_id 와 같을 때만 벨트를 비운다(415e4ae).
 - /isaac/pharmacy/belt 를 5 Hz(wall) 로 낸다. stamp 는 sim time(use_sim_time, 스텁의 /clock)이다.
+  publish_clock=True 면 실물 스테이지처럼 /clock 을 스스로 낸다(60 Hz, 기동 뒤 wall 경과를 sim time 으로).
+  그때는 use_sim_time 을 쓰지 않고 자기 시계로 stamp 를 찍는다.
 - 형식 오류인 요청에는 답하지 않는다(표와 같다).
 
 가짜 Isaac 은 계약 토픽을 구독하지 않는다. 봉투가 집힌 것은 pick_notice 로만 안다.
@@ -13,8 +15,11 @@
 
 import time
 
+from builtin_interfaces.msg import Time
+from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from rosgraph_msgs.msg import Clock as ClockMsg
 from std_msgs.msg import String
 
 from rokey_p3_bringup import isaac_json
@@ -25,8 +30,10 @@ from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_q
 class FakeIsaac(Node):
     """fake_isaac 노드."""
 
-    def __init__(self, pool_path, belt_travel_s=0.3):
-        super().__init__('fake_isaac', parameter_overrides=[Parameter('use_sim_time', value=True)])
+    def __init__(self, pool_path, belt_travel_s=0.3, publish_clock=False):
+        super().__init__('fake_isaac', parameter_overrides=[Parameter('use_sim_time', value=not publish_clock)])
+        self._publish_clock = publish_clock
+        self._started = time.monotonic()
         self._pool = common.load_pool_index(pool_path)
         self._travel_s = belt_travel_s
         self.epoch = 1
@@ -44,12 +51,25 @@ class FakeIsaac(Node):
         self.create_subscription(String, '/isaac/pharmacy/dispense_request', self._on_dispense, reliable_qos(10))
         self.create_subscription(String, '/isaac/sim/reset_request', self._on_reset, reliable_qos(10))
         self.create_subscription(String, '/isaac/pharmacy/pick_notice', self._on_pick_notice, reliable_qos(10))
-        self.create_timer(0.2, self._publish_belt)
-        self.create_timer(0.05, self._advance)
+        # 스텁 /clock 이면 노드 시계 타이머라 /clock 이 오기 전에는 돌지 않는다(stamp 0 으로 내지 않는다).
+        timer_clock = None
+        if publish_clock:
+            timer_clock = Clock(clock_type=ClockType.STEADY_TIME)
+            self._clock_pub = self.create_publisher(ClockMsg, '/clock', reliable_qos(10))
+            self.create_timer(1.0 / 60.0, self._publish_clock_tick, clock=timer_clock)
+        self.create_timer(0.2, self._publish_belt, clock=timer_clock)
+        self.create_timer(0.05, self._advance, clock=timer_clock)
 
     def _now(self):
+        if self._publish_clock:
+            seconds = time.monotonic() - self._started
+            return int(seconds), int((seconds % 1.0) * 1e9)
         stamp = self.get_clock().now().to_msg()
         return stamp.sec, stamp.nanosec
+
+    def _publish_clock_tick(self):
+        sec, nanosec = self._now()
+        self._clock_pub.publish(ClockMsg(clock=Time(sec=sec, nanosec=nanosec)))
 
     def _emit(self, name, order_id):
         self._event_pub.publish(String(data=isaac_json.event(*self._now(), name, self._request_id, order_id,
