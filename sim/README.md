@@ -1,13 +1,13 @@
 # sim — Isaac Sim 실행 코드
 
 Isaac Sim 전용 Python으로 실행할 코드와 GPU 현장에서 수행하는 검사를 둔다.
-현재 포함된 실행 코드는 [씬 로드 smoke 검사](tests/README.md)와 아래 표의 단계별 스테이지다. 병원 씬·AMR·UR5·센서는 아직 없다.
+현재 포함된 실행 코드는 [씬 로드 smoke 검사](tests/README.md)와 아래 표의 단계별 스테이지다. 병원 씬·AMR 은 아직 없다. 0.7단계의 벨트 끝 UR5·손 카메라(`--ur5`)는 미완이다([알려진 문제](#알려진-문제미확인)).
 
 ```text
 sim/
 ├── tests/          # 씬 로드 smoke 검사(Isaac), 스테이지 인자·순수 로직 검사(일반 Python)
 └── standalone/     # minimal_clock.py(0단계), m0609_refill_stage.py(0.5단계), pharmacy_stage.py(0.7단계)
-    └── p3sim/      # 공용 부품: 순수(common, geometry, bridge, belt, pouch, reset, layout)와 Isaac(scene)
+    └── p3sim/      # 공용 부품: 순수(common, geometry, bridge, belt, pouch, reset, layout, sensors)와 Isaac(scene, ur5_cell)
 ```
 
 ## 단계 요약
@@ -20,7 +20,7 @@ sim/
 | 0.5 | `m0609_refill_stage.py` | `selfdemo` | 고정 받침 M0609 가 선반 캐니스터를 조제기 슬롯 A·B 에 넣기 반복, `teach` 줄 | 9/17 master02 마클2: `--attach` 넣기 성공(`5d6a10b`), 슬롯 A·B 와 `teach` 값 추출(`38b08eb`). 물리 파지는 미확인 |
 | 0.5 | `m0609_refill_stage.py` | `ros` | 계약 `/m0609/*` 로 `m0609_arm` 이 이 씬을 움직임 | 9/17 master02 마클2: `--attach` 에서 `/m0609/refill` SUCCEEDED(feedback 6단계, 29 s), `joint_states` 22.9 Hz(목표 30, `38b08eb` 에서 주기 수정, 수정 후 미측정) |
 | 0.7 | `pharmacy_stage.py` | `selfdemo` | 약품 선반 랙, 2축 레일 위 M0609 보충 반복, 조제기(투입구·출구), 컨베이어, 벽 | 9/17 마클2 확인: `f796210`, 보충 3/3(`canister_in_inlet=True` A·B·A), 한 바퀴 62.9-73.2 sim s, TIMEOUT 0-1(headless 3바퀴에서 투입구 B `retreat` 1회 error 0.175, 창 모드 1바퀴 0), timeline PLAY 1회·tensor 경고 0, headless rtf 0.878. `--physics-grasp` 는 미확인 |
-| 0.7 | `pharmacy_stage.py` | `ros` | JSON 어댑터 토픽 6개 + `/m0609/*` + 레일 토픽(계약 밖) + `--ur5` 면 `/amr_1/*` | 9/17 master02 마클2 확인: `ed91f0b` + 어댑터 `9eaf573`(#108), 도메인 117, `--ros-refill-selfdemo --ros-pick-stand-in-s 3`, `--ur5` 없음. 스텁 sim 없이 epoch 1·2 두 바퀴 `HOLD_RETURN`/`pharmacy_only`, 어댑터 WARN 0, 리셋 ok, 벨트 이송 5.85-5.88 sim s |
+| 0.7 | `pharmacy_stage.py` | `ros` | JSON 어댑터 토픽 6개 + `/m0609/*` + 레일 토픽(계약 밖) + `--ur5` 면 `/amr_1/*` | 9/17 master02 마클2 확인: `ed91f0b` + 어댑터 `9eaf573`(#108), 도메인 117, `--ros-refill-selfdemo --ros-pick-stand-in-s 3`, `--ur5` 없음. 스텁 sim 없이 epoch 1·2 두 바퀴 `HOLD_RETURN`/`pharmacy_only`, 어댑터 WARN 0, 리셋 ok, 벨트 이송 5.85-5.88 sim s. 9/17 마클2 확인: `9d0a441 --preset demo-ros` + 어댑터 `b3bb789`, 창 모드, pick_notice 로 봉투 치움(`ros pick_notice order_id=ord-0002 delay_s=0.350`, stand-in·ignored·dropped 줄 없음, 스택 WARN 0, `HOLD_RETURN`). reset 반복 결과는 미전달 |
 | 0.7 | `pharmacy_stage.py --ur5` | `selfdemo` | 벨트 끝 받침대 UR5 가 봉투를 흡착해 상판 칸 5개에 차례로 놓기 | 9/17 `d38a2c2`: `tool0` prim 이 없어 준비 실패. 9/17 `7ae2879`(마클2): `end_link=flange`, `build_ur5_cell`·`ur5_camera_and_tf`·`ur5_ready` ok, 손 카메라 2.855 Hz(1280×720), `tf2_echo amr_1/base_link amr_1/hand_camera_optical` 나옴. 집기는 보간 시작점이 틀려 `ik_failed` 62줄 — FK 로 바꾼 수정은 미실행 |
 
 ## 알려진 문제·미확인
@@ -31,8 +31,12 @@ sim/
 - **운영 규칙: 같은 기계에 다른 사람의 Isaac 이 떠 있으면 띄우지 않는다.** GPU·도메인·스트리밍 포트를 나눠 쓰고, 위 두 문제와의 관련을 가를 수 없어서다. `pgrep -af isaacsim` 으로 먼저 본다(보기만, 끄지 않는다).
 - 0.7단계 기본 배치의 도달 범위, 레일 드라이브 값(우리 선택값), 컨베이어가 봉투를 옮기는지, 레일 재배선이 하나의 articulation 으로 잡히는지는 전부 미확인이다(0.7단계 가정 표).
 - **시뮬 도중 prim 생성·삭제 금지.** 9/17 0.7단계 첫 실행에서 봉투 prim 을 지우자 "prim … was deleted while being used by a shape in a tensor view class" 로 physics tensor view 가 무효화되고 다음 관절 읽기가 실패했다(exit 1). 조제실 스테이지는 봉투를 기동 때 풀(`--pouch-pool`)로 만들어 텔레포트로만 옮기고, 보충 데모의 attach 도 관절 prim 대신 매 스텝 텔레포트로 따라가게 바꿨다(`2961136`, 미실행). 0.5단계 `--attach` 는 실행 중 FixedJoint prim 을 만들고 지우는데 9/17 에 문제가 없었다.
-- **0.7단계 보충(해결, 9/17 `f796210`).** 이전 실행들의 투입구 미달·레일 밀림·약통 낙하는 `f796210` 에서 재현되지 않았다(3/3). 남은 것: 투입구 B 의 `retreat` TIMEOUT 1회(error 0.175, A 는 0.0002). 원인 미확인 — 그 바퀴의 단계 시작 줄(`rail=`·`tcp=`)과 `ik_failed` 줄로 본다. `--retreat-back`·`--retreat-z` 로 코드 수정 없이 바꿔 볼 수 있다. 첫 `rail_to_shelf` 가 베이스 월드 y 0.48 에서 서던 것: `arm ready home=` 의 joint_3·joint_5 가 1.59·1.58 rad(팔꿈치 90° 접힘)라 홈 자세 팔이 선반 앞(y 0.75, 축에서 0.27 m)에 닿는 것으로 본다(판단, 충돌 접점은 미확인).
+- **0.7단계 보충(9/17 `f796210` 확인, 물러나기 TIMEOUT 남음).** 이전 실행들의 투입구 미달·약통 낙하는 `f796210` 에서 재현되지 않았다(headless 3/3, 창 모드 6/6 `canister_in_inlet=True`). 남은 것: 넣은 뒤 `retreat` TIMEOUT 이 창 모드 cycle 2(투입구 B, error 0.175)·cycle 5(투입구 A, error 0.188)에 났다(headless cycle 2 도 숫자까지 같음). 그때 팔 단계 중 `rail_y` 가 목표 -0.05 에서 하한 -0.10 으로, `retreat` 에서 `rail_x` 가 0.09-0.17 m 밀렸다. `refill ik_failed phase=settle target=[x,0.55,1.10]` 은 별도 단계가 아니라 `retreat` 의 시한 연장 구간이다(라벨이 전달되지 않음). 원인 후보(판단, 미확인): 레일 드라이브가 팔 드라이브보다 약함, 바퀴 끝에 팔을 홈으로 돌리지 않아 IK 시드가 바퀴마다 달라 자세 분기. `2b846f2` 의 강한 레일 드라이브와 `applied_rail_target=`·`arm=` 줄로 가린다(미실행). 첫 `rail_to_shelf` 가 베이스 월드 y 0.48 에서 서던 것: `arm ready home=` 의 joint_3·joint_5 가 1.59·1.58 rad(팔꿈치 90° 접힘)라 홈 자세 팔이 선반 앞(y 0.75, 축에서 0.27 m)에 닿는 것으로 본다(판단, 충돌 접점은 미확인).
 - **0.7단계 긴 실행 사망(9/17 4c07d8f, sim 453-456 s, exit 1).** 보충 4바퀴째 약통 넣기 실패, 5바퀴째 약통이 넘어진 채 안 들림, 그 뒤 스폰 직후 봉투가 주차 자리로 읽히고 "Physics Simulation View is not created yet" 로 관절 읽기가 실패했다. 5.1.0 에서 그 경고는 타임라인 STOP 이 물리 핸들을 지웠을 때 나오고, STOP 은 물체를 USD 에 작성된 자세(봉투의 주차 자리)로 돌린다 — 그래서 STOP 이 원인으로 보인다(판단). 그 실행에는 타임라인 로그가 없었다. 이제 `timeline_event type=…` 를 찍고, STOP 이면 `physics_view lost by timeline STOP` → 재생 → 핸들 재초기화 → 벨트·봉투·데모 사이클 초기화(`physics_view recovered`), 실패하면 exit 3. 재스폰한 약통이 넘어지거나 1 cm 넘게 어긋나면 3번까지 다시 놓는다(`refill respawn_retry`). 미실행.
+- **0.7단계 `--ur5`(벨트 끝 UR5) 미완 — 집기가 Isaac 에서 실패했다.** 옵션 인자라 기본 경로(`--ur5` 없음, `--preset demo-ros`·`selfdemo-refill`)에는 영향이 없다. 9/17 master02:
+  - `7ae2879`: 준비·카메라·TF 는 떴지만 봉투 집기가 `ik_failed` 62줄로 실패했다. 손 카메라는 1280×720 창 모드에서 2.855 Hz 였다(목표 10 Hz).
+  - `3b114c4`: `ur5 tcp_source` 에서 `tool0` 정기구학과 끝 prim 이 같은 (0.80, 0.21, 0.27) 이었다(받침대 3.25, 0.55, 0.45). `suction miss distance=2.1791`. sim 69 s 에 외부 원인으로 보이는 `app_stopped`.
+  - 대응: UR5 월드 고정 관절을 받침대로 옮기는 수정(`f796210`)과 640×480 기본값(`3b114c4`)은 **미실행**이다. main 에 들어가 있지만 시연에는 쓰지 않는다.
 - 헤드리스 경로(#94)와 livestream 접속은 아직 실행하지 않았다.
 
 ## `src/`와의 경계
@@ -178,8 +182,7 @@ master01 (`IsaacSim14`, 마클1):
 5. **그 프로세스의 환경이 맞는가.**
 
    ```bash
-   tr ' ' '
-' < /proc/<PID>/environ | grep -E 'ROS_DOMAIN_ID|RMW|FASTRTPS'
+   tr '\0' '\n' < /proc/<PID>/environ | grep -E 'ROS_DOMAIN_ID|RMW|FASTRTPS'
    ```
 
 6. **같은 기계에서 보이는가.** 같은 도메인·프로파일의 ROS 셸에서 `ros2 topic info /clock -v`(발행자 수, QoS).
@@ -394,6 +397,7 @@ simulation 레인(세준)의 몫이다. 여기서는 구현하지 않고 후보�
 배출·리셋 응답 시한(계약 7절: `Dispense` 2 s, `Reset` 30 s wall)은 어댑터가 잰다.
 
 `pick_notice` 처리(Isaac): 어댑터는 `/events` 의 `POUCH_PICKED` 를 받으면 그 `order_id`·`epoch`·`stamp` 로 보낸다. Isaac 은 `epoch` 가 현재와 같고, 벨트 끝에 선 봉투가 있고(`at_end`), `order_id` 가 그 봉투와 같을 때만 즉시 봉투를 주차하고 벨트를 비운다(`ros pick_notice order_id=… delay_s=…`, delay 는 `POUCH_AT_END` 부터). 아니면 이유를 찍고 무시한다. 응답 토픽은 없다. `--ros-pick-stand-in-s` 는 폴백으로 남고 둘 중 먼저 온 쪽이 치운다. 진짜 UR5(`--ur5`)가 봉투를 집는 구성에서는 어댑터가 이 토픽을 보내지 않는다.
+9/17 마클2 확인: `9d0a441`(`--preset demo-ros`) + 어댑터 `b3bb789`, 도메인 117. epoch 1 에서 `POUCH_AT_END` 11.95 → `ros pick_notice order_id=ord-0002 delay_s=0.350 sim_time=12.300` → `pouch_parked … reason=ros_pick_notice`, stand-in 은 발동하지 않았다.
 이 표를 바꾸면 `"v"` 를 올리고 어댑터와 같은 PR 흐름으로 맞춘다.
 
 ## 0.5단계: M0609 보충 스테이지

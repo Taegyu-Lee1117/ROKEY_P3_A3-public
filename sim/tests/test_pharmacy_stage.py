@@ -703,3 +703,15 @@ class PresetTest(unittest.TestCase):
         source = (Path(__file__).resolve().parents[1] / "standalone" / "pharmacy_stage.py").read_text()
         body = source.split("def run(args):", 1)[1]
         self.assertTrue(body.lstrip().startswith("log(startup_line(args))"))
+
+
+class TextFilesTest(unittest.TestCase):
+    def test_no_nul_bytes_in_sim_text_files(self):
+        # 9/17: a file-writing tool turned the escape in `tr '\0' '\n'` into a real NUL byte in sim/README.md, and grep
+        # then treated the README as binary.
+        root = Path(__file__).resolve().parents[1]
+        suffixes = {".md", ".py", ".yaml", ".yml", ".json", ".txt", ".toml", ".cfg", ".sh"}
+        found = [str(path.relative_to(root)) for path in root.rglob("*")
+                 if path.is_file() and path.suffix in suffixes and "__pycache__" not in path.parts
+                 and "outputs" not in path.parts and b"\x00" in path.read_bytes()]
+        self.assertEqual([], found)
