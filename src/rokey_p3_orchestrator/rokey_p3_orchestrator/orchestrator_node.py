@@ -12,6 +12,9 @@
 - goal·호출은 token(epoch, owner, seq) 으로 추적한다. 결과는 그 token 으로 FSM·보충 클라이언트에 넣고,
   goal 표에서도 그 token 항목만 지운다. 수락 전에 cancel 을 받으면 기억했다가 수락되자마자 cancel 하고
   결과(종결)까지 본다. 결과는 액션 wrapper status(CANCELED·ABORTED)를 payload 보다 먼저 본다.
+- 리셋 barrier v2(계약 6절): /orchestrator/reset 은 곧바로 ok 를 돌려주고(barrier 완료가 아니다), FSM 이
+  끊긴 주문 종료 → RESET_BEGIN → drain → /sim/reset → 재고 다시 읽기·RESET_DONE 을 차례로 낸다. 노드는 goal 표의
+  token 을 drain 으로 넘기고, 종결(결과·거부)을 epoch 와 상관없이 FSM 에 알린다.
 """
 
 import os
@@ -28,6 +31,7 @@ from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalRespons
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
+from rclpy.time import Time
 from std_msgs.msg import Bool
 
 from rokey_p3_interfaces.action import Deliver, GoToZone, PickPouch, Refill, ScanTag
@@ -143,6 +147,10 @@ class OrchestratorNode(Node):
         self.declare_parameter('trip_limit_s', 600.0)
         # true 면 조제실 구간만 돈다. 적재 뒤 도크로 복귀하고 실은 주문은 HOLD_RETURN 이다.
         self.declare_parameter('pharmacy_only', False)
+        # cancel 한 goal 의 종결을 기다리는 상한(wall). 대체 goal·리셋 drain 이 같이 쓴다(계약 6절 1).
+        self.declare_parameter('cancel_wait_s', 10.0)
+        # /sim/reset 응답을 기다리는 상한(wall). 넘으면 리셋 실패로 멈춘다(계약 7절).
+        self.declare_parameter('reset_timeout_s', 30.0)
         self._robot_id = str(self.get_parameter('robot_id').value or DEFAULT_ROBOT_ID)
 
         self._pool_path = self.get_parameter('order_pool_file').value or share_config('order_pool.yaml')
@@ -171,7 +179,9 @@ class OrchestratorNode(Node):
                 dock_zone=str(self.get_parameter('dock_zone').value),
                 arriving_distance_m=float(self.get_parameter('arriving_distance_m').value),
                 trip_limit_s=float(self.get_parameter('trip_limit_s').value),
-                pharmacy_only=bool(self.get_parameter('pharmacy_only').value)),
+                pharmacy_only=bool(self.get_parameter('pharmacy_only').value),
+                cancel_wait_s=float(self.get_parameter('cancel_wait_s').value),
+                reset_timeout_s=float(self.get_parameter('reset_timeout_s').value)),
             inventory=load_inventory(read_yaml(self._dispenser_path)),
             patient_beds={order.patient_id: order.bed for order in self._pool.values()})
 
@@ -184,7 +194,8 @@ class OrchestratorNode(Node):
             self._fsm.inventory, source=refill_planner.ShelfSource(lambda: self._fsm.inventory),
             retry_delay_s=float(self.get_parameter('refill_retry_delay_s').value),
             max_attempts=int(self.get_parameter('refill_max_attempts').value),
-            epoch=self._epoch)
+            epoch=self._epoch,
+            cancel_wait_s=float(self.get_parameter('cancel_wait_s').value))
 
         group = ReentrantCallbackGroup()
         namespace = f'/{self._robot_id}'
@@ -261,8 +272,14 @@ class OrchestratorNode(Node):
             for name in list(self._states):
                 self._push(name)
             now = self.get_clock().now().nanoseconds * 1e-9
-            self._run(self._fsm.tick(now, time.monotonic()))
-            self._run(self._refill.tick(now))
+            wall = time.monotonic()
+            self._run(self._fsm.tick(now, wall))
+            if not self._fsm.resetting:
+                self._run(self._refill.tick(now, wall))       # 리셋 barrier 중에는 새 보충 goal 을 안 낸다
+            elif self._fsm.barrier_failed:
+                self.get_logger().error(
+                    '리셋 실패로 멈춰 있다. Deliver 를 거부한다. /orchestrator/reset 으로 다시 시작한다.',
+                    throttle_duration_sec=10.0)
 
     # Deliver 서버 ---------------------------------------------------------
 
@@ -283,6 +300,8 @@ class OrchestratorNode(Node):
     def _on_deliver_goal(self, goal):
         request = goal.request
         with self._lock:
+            if self._fsm.resetting:
+                return self._refuse('리셋 barrier 중이다' + (' (리셋 실패로 멈춤)' if self._fsm.barrier_failed else ''))
             if time.monotonic() < self._accept_after:
                 return self._refuse('리셋 barrier 가 아직 안 끝났다')
             if not request.orders:
@@ -325,20 +344,44 @@ class OrchestratorNode(Node):
     # 리셋 barrier ---------------------------------------------------------
 
     def _on_reset(self, request, response):
-        """계약 6절 1-3. 새 goal 거부, 활성 goal cancel, /sim/reset, 재고·큐 초기화."""
+        """리셋 barrier 진입(계약 6절, v2). 응답은 곧바로 ok 다. barrier 완료를 뜻하지 않는다.
+
+        진행 중 barrier 에 온 요청은 합류한다(epoch 를 다시 올리지 않는다). 리셋 실패로 멈춘 뒤의 요청은
+        새 epoch 로 barrier 를 다시 시작한다. 재고·선반·사용 표는 /sim/reset 이 ok 한 뒤에 되돌린다(ReloadStores).
+        """
         with self._lock:
-            self._epoch = max(int(request.epoch), self._epoch + 1)
-            self._accept_after = time.monotonic() + RESET_SETTLE_S
-            inventory = load_inventory(read_yaml(self._dispenser_path))
-            # 활성 Refill cancel 이 FSM 의 /sim/reset 호출보다 앞에 나간다(계약 6절 1-2).
-            commands = self._refill.reset(self._epoch, inventory) + self._fsm.reset(self._epoch)
-            self._fsm.inventory = inventory
-            self._used_requests.clear()
-            self._used_orders.clear()
-            self._run(commands)
+            if self._fsm.barrier_running:
+                response.ok = True
+                response.message = f'epoch={self._epoch} (진행 중 barrier 에 합류)'
+                return response
+            new_epoch = max(int(request.epoch), self._epoch + 1)
+            now_sim = self.get_clock().now().nanoseconds * 1e-9
+            drain = self._drain_for_reset()
+            self._epoch = new_epoch
+            # 보충 클라이언트는 새 goal 을 멈추고 상태를 비운다. 활성 goal 의 cancel 은 FSM 이 drain 으로 낸다.
+            self._refill.reset(new_epoch, self._refill.inventory)
+            self._run(self._fsm.reset(new_epoch, now_sim=now_sim, now_wall=time.monotonic(), drain=drain))
         response.ok = True
         response.message = f'epoch={self._epoch}'
         return response
+
+    def _drain_for_reset(self):
+        """리셋 drain 이 기다릴 goal 들 (액션, token). 서버를 기다리며 아직 안 보낸 것은 대기에서 빼면 끝이다."""
+        drain = []
+        for token, entry in list(self._goals.items()):
+            if self._server_wait.drop(token):
+                self._goals.pop(token, None)
+                continue
+            drain.append((entry.action, token))
+        return drain
+
+    def _reload_stores(self):
+        """/sim/reset 이 ok 한 뒤. 재고·선반을 파일 값으로, 요청·주문 사용 표를 비운다(계약 6절 3)."""
+        inventory = load_inventory(read_yaml(self._dispenser_path))
+        self._fsm.inventory = inventory
+        self._refill.inventory = inventory
+        self._used_requests.clear()
+        self._used_orders.clear()
 
     # 명령 실행 ------------------------------------------------------------
 
@@ -356,18 +399,27 @@ class OrchestratorNode(Node):
                 self._publish_order(command)
             elif isinstance(command, trip_fsm.Finish):
                 self._finish(command)
-            elif isinstance(command, refill_planner.Note):
+            elif isinstance(command, trip_fsm.ReloadStores):
+                self._reload_stores()
+            elif isinstance(command, trip_fsm.Note):
                 log = self.get_logger()
-                (log.info if command.level == 'info' else log.warning)(command.text)
+                {'info': log.info, 'error': log.error}.get(command.level, log.warning)(command.text)
+
+    def _stamp(self, seconds):
+        """명령에 snapshot stamp 가 있으면 그 sim 시각, 없으면 지금."""
+        if seconds is None:
+            return self.get_clock().now().to_msg()
+        return Time(nanoseconds=int(round(seconds * 1e9))).to_msg()
 
     def _emit(self, command):
         msg = Event()
-        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.stamp = self._stamp(command.stamp)
         msg.name = command.event
         msg.request_id = command.request_id
         msg.order_id = command.order_id
         msg.robot_id = command.robot_id or self._robot_id
-        msg.epoch = self._epoch
+        msg.epoch = command.epoch if command.epoch is not None else self._epoch
+        msg.detail = command.detail
         self._event_pub.publish(msg)
         if command.event == trip_fsm.EVENT_RESET_DONE:
             # 계약 6절 5: RESET_DONE 뒤 3 s wall 지나야 새 요청을 받는다.
@@ -375,8 +427,9 @@ class OrchestratorNode(Node):
 
     def _publish_order(self, command):
         msg = OrderStatus()
-        msg.header.stamp = self.get_clock().now().to_msg()
-        msg.request_id = self._fsm.request_id
+        msg.header.stamp = self._stamp(command.stamp)
+        # 리셋으로 끊긴 주문은 FSM 이 트립을 비우기 전의 request_id 를 명령에 담아 온다.
+        msg.request_id = command.request_id if command.request_id is not None else self._fsm.request_id
         msg.order_id = command.order_id
         msg.state = ORDER_STATE_VALUES[command.state]
         msg.reason = command.reason
@@ -488,7 +541,7 @@ class OrchestratorNode(Node):
             else:
                 self.get_logger().error(
                     f'{command.service} 서비스가 {self._server_wait.limit_s:g} s 안에 안 보였다.')
-                outcome = trip_fsm.REJECTED if command.service == trip_fsm.DISPENSE else 'failed'
+                outcome = trip_fsm.REJECTED if command.service == trip_fsm.DISPENSE else trip_fsm.FAILED
                 self._feed(command.token, command.service, outcome, {'message': 'no_server'})
 
     # 액션·서비스 응답 ------------------------------------------------------
@@ -543,15 +596,24 @@ class OrchestratorNode(Node):
         return (trip_fsm.OK if ok else trip_fsm.UNREADABLE), {'tag_id': result.tag_id}
 
     def _on_service(self, service, token, future):
-        response = future.result()
+        try:
+            response = future.result()
+        except Exception as error:
+            self.get_logger().error(f'{service} 호출이 예외로 끝났다: {error}')
+            outcome = trip_fsm.REJECTED if service == trip_fsm.DISPENSE else trip_fsm.FAILED
+            self._feed(token, service, outcome, {'message': 'exception'})
+            return
         if service == trip_fsm.DISPENSE:
             outcome = trip_fsm.ACCEPTED if response.accepted else trip_fsm.REJECTED
         else:
-            outcome = trip_fsm.OK if response.ok else 'failed'
+            outcome = trip_fsm.OK if response.ok else trip_fsm.FAILED
         self._feed(token, service, outcome, {'message': response.message})
 
     def _feed(self, token, name, outcome, detail):
         with self._lock:
+            if token is not None and outcome != trip_fsm.ACCEPTED:
+                # 리셋 drain 이 기다리던 goal 이면 뺀다. 이전 epoch 의 결과도 종결 확인에는 쓴다.
+                self._run(self._fsm.terminated(token))
             epoch = token.epoch if token is not None else self._epoch
             if epoch != self._epoch:
                 # 계약 4절: 이전 epoch 의 결과는 버린다.

@@ -207,16 +207,30 @@ def test_late_refill_result_cannot_consume_shelf():
     planner.result(fsm.ACCEPTED, 0.1, token=first.token)
     timed_out = planner.tick(90.0)
     assert fsm.Cancel(rp.REFILL) in timed_out
-    [retry] = goals(planner.tick(95.0))
-    assert retry.token != first.token
+    assert goals(planner.tick(95.0)) == []                        # cancel 한 goal 이 끝나기 전에는 재시도 없음
 
     assert planner.result(fsm.OK, 96.0, {'lot_id': 'late'}, token=first.token) == []     # 이전 goal 의 늦은 성공
     assert inventory.shelf_peek(ITEM).lot_id == 'lot-amox-03'
     assert [s.count for s in inventory.slots(ITEM) if s.slot == SLOT_A] == [0]
+    [retry] = goals(planner.tick(96.1))
+    assert retry.token != first.token
 
     planner.result(fsm.OK, 120.0, token=retry.token)
     assert inventory.shelf_peek(ITEM).lot_id == 'lot-amox-04'
     assert [s.lot_id for s in inventory.slots(ITEM) if s.slot == SLOT_A] == ['lot-amox-03']
+
+    # 종결 대기가 wall 상한으로 끝나 재시도가 나간 뒤에 온 늦은 성공도 재고·선반을 안 바꾼다.
+    inventory = load_inventory(SHELF)
+    planner = rp.RefillPlanner(inventory, rp.ShelfSource(lambda: inventory), retry_delay_s=5.0, timeout_s=90.0,
+                               cancel_wait_s=10.0)
+    inventory.take(ITEM)
+    [first] = goals(planner.tick(0.0, now_wall=0.0))
+    planner.tick(90.0, now_wall=90.0)
+    [retry] = goals(planner.tick(95.0, now_wall=100.0))
+    assert planner.result(fsm.OK, 101.0, {'lot_id': 'late'}, token=first.token) == []
+    assert inventory.shelf_peek(ITEM).lot_id == 'lot-amox-03'
+    planner.result(fsm.OK, 120.0, token=retry.token)
+    assert inventory.shelf_peek(ITEM).lot_id == 'lot-amox-04'
 
 
 # wrapper status ------------------------------------------------------------

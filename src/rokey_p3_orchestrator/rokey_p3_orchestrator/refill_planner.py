@@ -16,27 +16,19 @@ orchestrator 가 낸다), 4절(이전 epoch 의 결과는 버린다), 6절 1(리
   `max_attempts` 번째 실패면 리셋 전까지 그 약품을 포기한다.
 - goal 마다 `Token(epoch, 'refill', seq)` 을 붙인다. 결과의 token 이 지금 활성 goal 과 다르면 버린다.
   시한 초과로 cancel 한 goal 의 늦은 성공이 재시도 goal 대신 재고·선반을 바꾸지 못한다.
+- 시한 초과로 cancel 한 goal 이 종결될 때까지(또는 `cancel_wait_s` wall) 재시도 goal 을 보내지 않는다.
+  M0609 한 대에 goal 두 개가 겹치지 않게 한다(트립 FSM 과 같은 규칙).
 - 장착한 캐니스터의 로트·유통기한·수량은 `source` 가 준다. source 가 없으면 goal 을 보내지 않는다.
   지금 출처는 `ShelfSource` 다. 재고 파일의 선반(orchestrator 데이터, 계약 2.1절 끝)에서 꺼내고,
   arm 결과의 `lot_id` 는 기록용이라 로그에만 남긴다.
 """
 
-from dataclasses import dataclass
-
 from rokey_p3_orchestrator.dispenser_inventory import SLOT_NAMES
-from rokey_p3_orchestrator.trip_fsm import ACCEPTED, OK, ROBOT_DISPENSER, Cancel, Emit, SendGoal, Token
+from rokey_p3_orchestrator.trip_fsm import ACCEPTED, OK, ROBOT_DISPENSER, Cancel, Emit, Note, SendGoal, Token
 
 REFILL = 'refill'
 FAILED = 'failed'
 OWNER_REFILL = 'refill'
-
-
-@dataclass(frozen=True)
-class Note:
-    """노드가 로그로 남길 문장. 판정에는 쓰지 않는다. level 은 'warning' 또는 'info'."""
-
-    text: str
-    level: str = 'warning'
 
 
 class ShelfSource:
@@ -70,12 +62,14 @@ class RefillPlanner:
     - `consumed(item_id)`: 재고에 반영한 뒤 한 번 부른다.
     """
 
-    def __init__(self, inventory, source=None, retry_delay_s=5.0, max_attempts=3, timeout_s=90.0, epoch=1):
+    def __init__(self, inventory, source=None, retry_delay_s=5.0, max_attempts=3, timeout_s=90.0, epoch=1,
+                 cancel_wait_s=10.0):
         self.inventory = inventory
         self.source = source
         self._retry_delay_s = float(retry_delay_s)
         self._max_attempts = int(max_attempts)
         self._timeout_s = float(timeout_s)
+        self._cancel_wait_s = float(cancel_wait_s)
         self._epoch = epoch
         self._seq = 0
         self._clear()
@@ -86,6 +80,7 @@ class RefillPlanner:
         self._retry_at = {}
         self._given_up = set()
         self._noted_unavailable = set()
+        self._draining = {}          # 시한 초과로 cancel 한 token → 종결을 기다리는 wall 상한(None 이면 모름)
 
     @property
     def active_item(self):
@@ -99,12 +94,20 @@ class RefillPlanner:
 
     # 입력 ---------------------------------------------------------------
 
-    def tick(self, now):
-        """시한 초과를 보고, 한가하면 다음 goal 을 낸다. `now` 는 sim time 이다(계약 4절)."""
+    def tick(self, now, now_wall=None):
+        """시한 초과를 보고, 한가하면 다음 goal 을 낸다. `now` 는 sim time(계약 4절), `now_wall` 은 cancel 대기 상한."""
         if self._active is not None:
             if now < self._active[2]:
                 return []
-            return [Cancel(REFILL, token=self._active[3])] + self._failed(now, f'timeout {self._timeout_s:g} s')
+            token = self._active[3]
+            self._draining[token] = None if now_wall is None else now_wall + self._cancel_wait_s
+            return [Cancel(REFILL, token=token)] + self._failed(now, f'timeout {self._timeout_s:g} s')
+        if now_wall is not None:
+            for token, until in list(self._draining.items()):
+                if until is not None and now_wall >= until:
+                    del self._draining[token]
+        if self._draining:
+            return []                # cancel 한 goal 이 아직 안 끝났다. 대체 goal 을 보내지 않는다
         if self.inventory is None or self.source is None:
             return []
         out = []
@@ -129,6 +132,10 @@ class RefillPlanner:
         """goal 수락·거부 또는 결과 하나. 성공이면 재고에 넣고 재고가 낸 이벤트를 돌려준다."""
         if epoch is not None and epoch != self._epoch:
             return []            # 계약 4절: 이전 epoch 의 결과는 버린다
+        if token is not None and token in self._draining:
+            if outcome != ACCEPTED:
+                del self._draining[token]      # cancel 한 goal 이 끝났다. 다음 tick 에 재시도할 수 있다
+            return []
         if token is not None and (self._active is None or token != self._active[3]):
             return []            # 같은 epoch 의 이전 goal 이다. 재고·선반을 건드리지 않는다
         if outcome == ACCEPTED or self._active is None:

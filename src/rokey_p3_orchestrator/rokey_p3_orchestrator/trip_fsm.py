@@ -16,6 +16,17 @@ goal·서비스 호출마다 `Token(epoch, owner, seq)` 을 붙인다. `result`�
 것과 다르면 버린다. 같은 epoch 안에서도 이전 goal 의 늦은 수락·결과가 현재 상태를 바꾸지 못한다.
 시한이나 트립 제한으로 goal 을 cancel 하면 그 token 이 종결될 때까지(또는 cancel_wait_s wall) 대체 goal 을
 보내지 않는다. token 을 안 주면(None) 지금 기다리는 것의 결과로 본다(ROS 없는 표 테스트용).
+
+리셋 barrier(계약 6절, v2)는 RESETTING 안의 하위 단계다. FSM 은 시계를 갖지 않고 `tick(now_sim, now_wall)` 의
+wall 로 상한을 잰다(sim 이 멈춰도 상한이 돈다).
+
+1. 끊긴 주문을 이전 epoch·이전 request_id·같은 stamp 로 ABORT(`reset_interrupted`)·ORDER_DONE. Deliver 결과는 한 번.
+2. epoch +1, `RESET_BEGIN`(새 epoch).
+3. drain: 활성 goal 전부 Cancel, 종결을 기다린다(`cancel_wait_s` wall). 넘으면 진행하고 `RESET_DONE.detail` 에 남긴다.
+4. reset_wait: `Call(RESET)`. `reset_timeout_s` wall 안에 ok 면 재고 다시 읽기(`ReloadStores`)·`RESET_DONE`.
+   false·예외·시한 초과면 failed: Deliver 거부 유지, `RESET_DONE` 없음, 자동 재시도 없음.
+   새 리셋 요청은 새 epoch 로 다시 시작한다.
+진행 중 barrier(drain·reset_wait)에 온 리셋 요청은 합류한다(epoch·상한 그대로).
 """
 
 from dataclasses import dataclass, field
@@ -60,6 +71,7 @@ UNREADABLE = 'unreadable'
 DROPPED = 'dropped'
 TIMED_OUT = 'timeout'
 CANCELED = 'canceled'          # 노드가 액션 wrapper status 가 CANCELED 일 때 넣는다
+FAILED = 'failed'              # 서비스 응답 false·예외·서버 없음
 
 OWNER_TRIP = 'trip'
 
@@ -84,6 +96,7 @@ EVENT_ORDER_DONE = 'ORDER_DONE'
 EVENT_RETURNED = 'RETURNED'
 EVENT_DOCKED = 'DOCKED'
 EVENT_RESET_DONE = 'RESET_DONE'
+EVENT_RESET_BEGIN = 'RESET_BEGIN'
 
 # 조제기 이벤트(DISPENSER_PAUSED·DISPENSER_RESUMED·REFILL_REQUESTED)의 Event.robot_id.
 ROBOT_DISPENSER = 'dispenser'
@@ -100,6 +113,13 @@ SOURCE_BELT = 'BELT'
 SOURCE_DECK = 'DECK'
 
 REASON_PHARMACY_ONLY = 'pharmacy_only'
+REASON_RESET_INTERRUPTED = 'reset_interrupted'
+DETAIL_DRAIN_TIMEOUT = 'drain_timeout'
+
+# 리셋 barrier 하위 단계
+BARRIER_DRAIN = 'drain'
+BARRIER_RESET_WAIT = 'reset_wait'
+BARRIER_FAILED = 'failed'
 
 
 @dataclass(frozen=True)
@@ -127,6 +147,8 @@ class TripConfig:
     pharmacy_only: bool = False
     # cancel 한 goal 이 종결될 때까지 대체 goal 을 보내지 않는 상한(wall). 계약 6절 1 의 cancel 대기와 같은 값이다.
     cancel_wait_s: float = 10.0
+    # /sim/reset 응답을 기다리는 상한(wall). 서버 탐색 대기도 이 안이다. 계약 7절 Reset 30 s.
+    reset_timeout_s: float = 30.0
 
 
 @dataclass(frozen=True)
@@ -184,6 +206,10 @@ class Emit:
     order_id: str = ''
     # 비우면 노드의 robot_id. 조제기 이벤트는 ROBOT_DISPENSER 다(Event.msg robot_id 주석).
     robot_id: str = ''
+    detail: str = ''
+    # 리셋으로 끊긴 주문을 닫을 때의 snapshot. None 이면 노드의 지금 epoch·지금 sim time 을 쓴다.
+    epoch: int = field(default=None, compare=False)
+    stamp: float = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -193,6 +219,22 @@ class OrderState:
     order_id: str
     state: str
     reason: str = ''
+    # 리셋으로 끊긴 주문을 닫을 때의 snapshot. None 이면 FSM 의 지금 request_id·지금 sim time.
+    request_id: str = field(default=None, compare=False)
+    stamp: float = field(default=None, compare=False)
+
+
+@dataclass(frozen=True)
+class Note:
+    """노드가 로그로 남길 문장. 판정에는 쓰지 않는다. level 은 'info'·'warning'·'error'."""
+
+    text: str
+    level: str = 'warning'
+
+
+@dataclass(frozen=True)
+class ReloadStores:
+    """/sim/reset 이 ok 한 뒤 재고·선반·주문 사용 표를 설정 파일 값으로 되돌린다(계약 6절 3)."""
 
 
 @dataclass(frozen=True)
@@ -242,6 +284,11 @@ class TripFsm:
         self._seq = 0
         self._expected = {}          # 액션·서비스 이름 → 지금 기다리는 token
         self._draining = {}          # cancel 한 token → 종결을 기다리는 wall 상한(None 이면 상한 모름)
+        self._barrier = None         # 리셋 barrier 하위 단계. RESETTING 밖에서는 None
+        self._drain = set()          # barrier 가 종결을 기다리는 token
+        self._drain_deadline = None
+        self._reset_deadline = None
+        self._drain_timed_out = False
         self.state = IDLE
         self._entered = True
         self._trip = _Trip()
@@ -258,6 +305,24 @@ class TripFsm:
     def busy(self):
         """트립이 진행 중인가. v1 은 한 번에 하나다(계약 2.5절)."""
         return self.state != IDLE
+
+    @property
+    def epoch(self):
+        return self._epoch
+
+    @property
+    def resetting(self):
+        """리셋 barrier 안인가(실패로 멈춘 경우 포함)."""
+        return self.state == RESETTING
+
+    @property
+    def barrier_running(self):
+        """barrier 가 진행 중인가(drain·reset_wait). 이때 온 리셋 요청은 합류한다."""
+        return self.state == RESETTING and self._barrier in (BARRIER_DRAIN, BARRIER_RESET_WAIT)
+
+    @property
+    def barrier_failed(self):
+        return self.state == RESETTING and self._barrier == BARRIER_FAILED
 
     def order_states(self):
         """주문 ID → 지금 상태. Deliver 결과를 만들 때 쓴다."""
@@ -317,7 +382,9 @@ class TripFsm:
         self._now = float(now_sim)
         if now_wall is not None:
             self._wall = float(now_wall)
-        if self.state in (IDLE, RESETTING):
+        if self.state == RESETTING:
+            return self._barrier_step()
+        if self.state == IDLE:
             return []
         out = []
         limit = self._trip.started_s + self.config.trip_limit_s
@@ -332,26 +399,66 @@ class TripFsm:
             return out + self._handle_result(pending, TIMED_OUT, {})
         return out + self._pump()
 
-    def reset(self, epoch):
-        """리셋 barrier 진입. 활성 goal 을 취소하고 Deliver goal 을 abort 한다(계약 6절 1-2)."""
+    def reset(self, epoch, now_sim=None, now_wall=None, drain=()):
+        """리셋 barrier 진입(계약 6절). `drain` 은 노드가 아는 활성 goal 들 (액션 이름, token).
+
+        진행 중 barrier 면 합류한다: 아무것도 안 내고 epoch·상한을 그대로 둔다. 실패로 멈춘 barrier 면 새로 시작한다.
+        """
+        if now_sim is not None:
+            self._now = float(now_sim)
+        if now_wall is not None:
+            self._wall = float(now_wall)
+        if self.barrier_running:
+            return []
+        stamp = self._now
+        old_request = self._trip.request_id
+        old_epoch = self._epoch
         out = []
-        if self._pending is not None:
-            out.append(Cancel(self._pending, token=self._expected.get(self._pending)))
-        if self._trip.request_id:
+        # 1. 끊긴 주문을 이전 epoch·이전 request_id·같은 stamp 로 닫는다. 이미 닫힌 주문은 덮지 않는다.
+        for order_id in self._trip.sequence:
+            order = self._trip.orders[order_id]
+            if order.state in _TERMINAL:
+                continue
+            order.state = ABORT
+            order.reason = REASON_RESET_INTERRUPTED
+            out.append(OrderState(order_id, ABORT, REASON_RESET_INTERRUPTED, request_id=old_request, stamp=stamp))
+            out.append(Emit(EVENT_ORDER_DONE, old_request, order_id, epoch=old_epoch, stamp=stamp))
+        if old_request:
             out.append(Finish(success=False, aborted=True))
+        # FSM 이 기다리던 goal 과 대체 goal 을 막으려고 cancel 해 둔 goal 도 종결을 기다린다.
+        cancels = {token: action for action, token in drain}
+        if self._pending is not None and self._expected.get(self._pending) is not None:
+            cancels.setdefault(self._expected[self._pending], self._pending)
+        waiting = set(cancels) | set(self._draining)
         self._clear_trip()
-        # 새 epoch 의 token 만 받는다. 이전 epoch 의 goal 종결은 노드가 추적한다.
+        # 2. 새 epoch. 이전 epoch 의 token 은 이제 기다리지 않는다(종결 확인만 drain 이 한다).
         self._epoch = int(epoch)
         self._expected.clear()
         self._draining.clear()
         self.state = RESETTING
         self._entered = True
-        out.append(Call(RESET, {'epoch': int(epoch)}, token=self._issue(RESET)))
-        return out
+        out.append(Emit(EVENT_RESET_BEGIN, epoch=self._epoch, stamp=stamp))
+        # 3. drain
+        out += [Cancel(action, token=token) for token, action in cancels.items()]
+        self._barrier = BARRIER_DRAIN
+        self._drain = waiting
+        self._drain_timed_out = False
+        self._drain_deadline = None if self._wall is None else self._wall + self.config.cancel_wait_s
+        self._reset_deadline = None
+        return out + self._barrier_step()
+
+    def terminated(self, token):
+        """goal 하나가 종결됐다(결과·거부·보내기 전 cancel). barrier 가 기다리던 것이면 뺀다."""
+        if self._barrier != BARRIER_DRAIN or token not in self._drain:
+            return []
+        self._drain.discard(token)
+        return self._barrier_step()
 
     def result(self, action, outcome, detail=None, token=None):
         """액션 수락·거부·결과 또는 서비스 응답 하나. token 이 지금 기다리는 것과 다르면 버린다."""
         detail = detail or {}
+        if self.state == RESETTING:
+            return self._barrier_result(action, outcome, detail, token)
         if token is not None:
             if token in self._draining:
                 if outcome != ACCEPTED:
@@ -360,13 +467,55 @@ class TripFsm:
                 return []
             if self._expected.get(action) != token:
                 return []          # 같은 epoch 의 이전 goal·호출이다
-        if self.state == RESETTING:
-            if action == RESET and outcome == OK:
-                self._expected.pop(RESET, None)
-                self._goto(IDLE)
-                return [Emit(EVENT_RESET_DONE)] + self._pump()
-            return []          # 리셋 중에 들어온 이전 epoch 의 결과는 버린다(계약 4절)
         return self._handle_result(action, outcome, detail)
+
+    # 리셋 barrier ----------------------------------------------------------
+
+    def _barrier_result(self, action, outcome, detail, token):
+        if token is not None and token in self._drain and outcome != ACCEPTED:
+            return self.terminated(token)
+        if action != RESET or self._barrier != BARRIER_RESET_WAIT:
+            return []          # 리셋 중에 들어온 이전 epoch 의 결과는 버린다(계약 4절)
+        if token is not None and self._expected.get(RESET) != token:
+            return []          # 실패한 barrier 의 늦은 응답이다
+        self._expected.pop(RESET, None)
+        if outcome != OK:
+            return self._barrier_fail(f'/sim/reset 응답 {outcome} {detail.get("message", "")}'.strip())
+        detail_text = DETAIL_DRAIN_TIMEOUT if self._drain_timed_out else ''
+        self._barrier = None
+        self._drain = set()
+        self._goto(IDLE)
+        return [ReloadStores(), Emit(EVENT_RESET_DONE, detail=detail_text)] + self._pump()
+
+    def _barrier_step(self):
+        """drain 이 끝났거나 상한이 지났으면 /sim/reset 을 부른다. reset_wait 상한이 지났으면 실패로 닫는다."""
+        if self._barrier == BARRIER_DRAIN:
+            timed_out = (self._drain and self._drain_deadline is not None
+                         and self._wall is not None and self._wall >= self._drain_deadline)
+            if self._drain and not timed_out:
+                return []
+            out = []
+            if self._drain:
+                self._drain_timed_out = True
+                out.append(Note(f'리셋 drain: goal {len(self._drain)}건이 {self.config.cancel_wait_s:g} s 안에 '
+                                '종결되지 않았다. 진행하고 RESET_DONE detail 에 남긴다.'))
+                self._drain = set()
+            self._barrier = BARRIER_RESET_WAIT
+            self._reset_deadline = None if self._wall is None else self._wall + self.config.reset_timeout_s
+            out.append(Call(RESET, {'epoch': self._epoch}, token=self._issue(RESET)))
+            return out
+        expired = (self._reset_deadline is not None and self._wall is not None
+                   and self._wall >= self._reset_deadline)
+        if self._barrier == BARRIER_RESET_WAIT and expired:
+            self._expected.pop(RESET, None)
+            return self._barrier_fail(f'/sim/reset 이 {self.config.reset_timeout_s:g} s 안에 응답하지 않았다')
+        return []
+
+    def _barrier_fail(self, reason):
+        self._barrier = BARRIER_FAILED
+        return [Note(f'리셋 실패: {reason}. Deliver 를 계속 거부하고 RESET_DONE 을 내지 않는다. '
+                     '자동 재시도는 없다. 새 /orchestrator/reset 으로 새 epoch barrier 를 다시 시작할 수 있다.',
+                     level='error')]
 
     def _handle_result(self, action, outcome, detail):
         if action in (DISPENSE, RESET) or outcome != ACCEPTED:
@@ -408,6 +557,7 @@ class TripFsm:
         self._taken = set()
         self._next_slot = 0
         self._returned_emitted = False
+        self._return_rejects = 0
 
     def _start_trip(self, request):
         self._clear_trip()
@@ -726,8 +876,16 @@ class TripFsm:
         return out
 
     def _result_returning(self, outcome, detail):
-        out = [Emit(EVENT_DOCKED, self._trip.request_id)] if outcome == ARRIVED else []
-        return out + self._finish()
+        if outcome == ARRIVED:
+            return [Emit(EVENT_DOCKED, self._trip.request_id)] + self._finish(docked=True)
+        if outcome == REJECTED:
+            # 계약 5절: 거부되면 5 s 뒤 1회 더. 끝내 거부면 DOCKED 없이 끝낸다.
+            self._return_rejects += 1
+            if self._return_rejects < self.config.goto_max_rejects:
+                self._retry_at = self._now + self.config.goto_retry_delay_s
+                self._goto(RETURNING)
+                return []
+        return self._finish(docked=False)
 
     _RESULT = {
         (DISPATCHING, GO_TO_ZONE): _result_dispatching,
@@ -843,9 +1001,10 @@ class TripFsm:
             out += self._close_order(order_id, closing, reason)
         return out
 
-    def _finish(self):
+    def _finish(self, docked=True):
+        """Deliver 결과. 주장 success 는 모든 주문 DELIVERED 이고 도크에 돌아왔을 때만이다."""
         states = self.order_states()
-        success = bool(states) and all(s == ORDER_DELIVERED for s in states.values())
+        success = docked and bool(states) and all(s == ORDER_DELIVERED for s in states.values())
         self._goto(IDLE)
         return [Finish(success)]
 
