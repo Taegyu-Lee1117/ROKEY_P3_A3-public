@@ -59,6 +59,9 @@
   `destination_id` 가 구역 ID, 모든 `order_id` 가 풀에 있고 미사용, 진행 중 트립 없음.
   거부는 goal 거부로 끝나고 이벤트도 지표 분모도 남기지 않는다.
 - **`epoch` 는 이 노드만 발급한다**(계약 4절). 이전 epoch 의 액션 결과는 버린다.
+- 포기해서 남은 주문을 닫을 때 `HOLD_RETURN` 은 상판에 실은(`LOADED`) 주문만이다. 아직 안 실은 주문은 같은 reason 으로 `ABORT` 다.
+  이 트립에서 이미 끝난 주문의 봉투가 벨트에 남아 있으면 벨트 막힘으로 보고 남은 미배출 주문을 `ABORT`(`belt_blocked`)로 닫는다.
+- 조제기 이벤트(`DISPENSER_PAUSED`, `DISPENSER_RESUMED`, `REFILL_REQUESTED`)의 `robot_id` 는 `dispenser` 다.
 - 리셋 barrier 는 `ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset` 로 들어간다.
   활성 goal cancel → `/sim/reset(epoch+1)` → 재고·요청 표시 초기화 → `RESET_DONE` → 3 s wall.
 - **`SUCCESS` 를 내지 않는다.** 주장은 `DELIVERED` 까지이고 판정은 `event_logger` 가 한다(계약 8절).

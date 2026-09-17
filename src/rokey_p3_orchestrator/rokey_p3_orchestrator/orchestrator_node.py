@@ -282,7 +282,7 @@ class OrchestratorNode(Node):
         msg.name = command.event
         msg.request_id = command.request_id
         msg.order_id = command.order_id
-        msg.robot_id = self._robot_id
+        msg.robot_id = command.robot_id or self._robot_id
         msg.epoch = self._epoch
         self._event_pub.publish(msg)
         if command.event == trip_fsm.EVENT_RESET_DONE:
