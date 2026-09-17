@@ -17,23 +17,23 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py
 ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 ```
 
-| 인자 | 기본값 | 무엇 |
-| --- | --- | --- |
-| `use_stub_arm` | `true` | `PickPouch`, `ScanTag`, `/m0609/refill` 서버와 `arm/at_home`·`/m0609/arm/at_home` |
-| `use_stub_fleet` | `true` | `GoToZone` 서버와 `base/stopped` |
-| `use_stub_sim` | `true` | `/clock`, `Dispense`, `Reset`, `/pharmacy/belt`, `gripper/holding`, `/evaluator/cabinet`, `/m0609/joint_states`, `/m0609/gripper/holding` |
-| `use_stub_detector` | `true` | `tag_reads`, `pouches` |
-| `use_stub_m0609` | `true` | stub_arm 의 `/m0609/refill` 서버와 `/m0609/arm/at_home`. `false` 면 `ros2 run rokey_p3_manipulation m0609_arm` 을 따로 띄운다 |
-| `max_requests` | `1` | 발행기가 보낼 요청 수. 0 이면 주문 풀 전부 |
-| `log_dir` | 빈 값 | run 기록 위치. 비우면 `$ROS_HOME/rokey_p3/runs` |
-| `publish_clock` | `true` | `stub_sim` 이 `/clock` 을 낸다. 브릿지가 `/clock` 을 낼 때 `false` |
-| `run_host` | 빈 값 | `event_logger` 의 run ID 호스트 칸. 마스터에서는 `master01` 또는 `master02`. 비우면 hostname |
-| `emulate_m0609` | `true` | `stub_sim` 이 `/m0609/joint_states`·`/m0609/gripper/holding` 을 낸다. 브릿지가 M0609 를 낼 때 `false` |
-| `pharmacy_only` | `false` | `orchestrator` 가 조제실 구간만 돈다. 적재 뒤 도크로 복귀하고 실은 주문은 `HOLD_RETURN`(reason `pharmacy_only`) |
-| `dispenser_file` | 빈 값 | `orchestrator` 재고 파일. 비우면 `rokey_p3_orchestrator` share 의 `config/dispenser.yaml` |
-| `order_pool_file` | 빈 값 | 주문 풀 파일. `orchestrator`·`order_generator`·`stub_sim`·`stub_arm`·`stub_detector` 가 같은 파일을 읽는다. 비우면 share 의 `config/order_pool.yaml` |
+| 인자 | 기본값 | 무엇 | 언제 바꾸나 |
+| --- | --- | --- | --- |
+| `use_stub_arm` | `true` | `PickPouch`, `ScanTag`, `/m0609/refill` 서버와 `arm/at_home`·`/m0609/arm/at_home` | 실물 UR5 `arm` 노드를 띄울 때 `false` |
+| `use_stub_fleet` | `true` | `GoToZone` 서버와 `base/stopped` | 실물 fleet(Nav2)을 띄울 때 `false` |
+| `use_stub_sim` | `true` | `/clock`, `Dispense`, `Reset`, `/pharmacy/belt`, `gripper/holding`, `/evaluator/cabinet`, `/m0609/joint_states`, `/m0609/gripper/holding` | Isaac 이 이 이름을 **전부** 낼 때만 `false`. 일부만 내면 아래 `publish_clock`·`emulate_m0609` 로 그 기능만 끈다 |
+| `use_stub_detector` | `true` | `tag_reads`, `pouches` | 실물 perception 을 띄울 때 `false` |
+| `use_stub_m0609` | `true` | stub_arm 의 `/m0609/refill` 서버와 `/m0609/arm/at_home` | 실물 `m0609_arm` 을 `ros2 run rokey_p3_manipulation m0609_arm` 으로 따로 띄울 때 `false` |
+| `max_requests` | `1` | 발행기가 보낼 요청 수. 0 이면 주문 풀 전부 | 한 바퀴보다 많이 돌릴 때 |
+| `log_dir` | 빈 값 | run 기록 위치. 비우면 `$ROS_HOME/rokey_p3/runs` | run 을 모을 곳을 정할 때 |
+| `publish_clock` | `true` | `stub_sim` 이 `/clock` 을 낸다 | Isaac 이 `/clock` 을 낼 때 `false`(작성자 하나, 계약 4절) |
+| `run_host` | 빈 값 | `event_logger` 의 run ID 호스트 칸. 비우면 hostname | 마스터에서 `master01`·`master02` |
+| `emulate_m0609` | `true` | `stub_sim` 이 `/m0609/joint_states`·`/m0609/gripper/holding` 을 낸다 | Isaac M0609 장면이 그 둘을 낼 때 `false` |
+| `pharmacy_only` | `false` | `orchestrator` 가 조제실 구간만 돈다. 적재 뒤 도크로 복귀하고 실은 주문은 `HOLD_RETURN`(reason `pharmacy_only`) | protocol `pharmacy-lap-pilot-v1` 을 돌릴 때 `true` |
+| `dispenser_file` | 빈 값 | `orchestrator` 재고 파일. 비우면 `rokey_p3_orchestrator` share 의 `config/dispenser.yaml` | 보충을 유도할 때(활성 슬롯 1, 다른 슬롯 0) |
+| `order_pool_file` | 빈 값 | 주문 풀 파일. `orchestrator`·`order_generator`·`stub_sim`·`stub_arm`·`stub_detector` 가 같은 파일을 읽는다. 비우면 share 의 `config/order_pool.yaml` | 다른 주문 풀로 돌릴 때 |
 
-이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 13개와 이름·기본값이 1:1 이다(main ef0e733 에서 파일을 읽어 확인).
+이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 13개와 이름·기본값이 1:1 이다. `test_skeleton` 이 이름·기본값을 확인한다(#91).
 
 `/clock` 작성자는 하나다(계약 4절). 기본값에서는 `stub_sim` 이 `/clock` 을 만들고, 그래서 `stub_sim` 만 `use_sim_time` 을 쓰지 않는다.
 브릿지가 `/clock` 을 내는 구성에서는 `publish_clock:=false` 를 준다. `stub_sim` 은 `/clock` 을 내지 않고
@@ -57,6 +57,29 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py pharmacy_only:=true dispenser_f
 ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset "{epoch: 2}"
 ```
 
+### 대표 조합
+
+① 전부 스텁 한 바퀴(노트북 docker, CI 의 L2 와 같은 조합)
+
+```bash
+ros2 launch rokey_p3_bringup stub_loop.launch.py
+```
+
+② master02 Isaac 보충 장면. Isaac `sim/standalone/m0609_refill_stage.py --mode ros` 가 `/clock`·`/m0609/joint_states`·`/m0609/gripper/holding` 을 내고,
+실물 `m0609_arm` 이 그 장면을 움직인다. 조제기·벨트·AMR·UR5 는 아직 스텁이다. 두 명령은 같은 `ROS_DOMAIN_ID` 에서 띄운다.
+
+```bash
+ros2 launch rokey_p3_bringup stub_loop.launch.py publish_clock:=false use_stub_m0609:=false emulate_m0609:=false \
+  pharmacy_only:=true dispenser_file:=/path/dispenser_refill.yaml run_host:=master02
+ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true
+```
+
+③ (예정, 미구현) Isaac 조제실 스테이지가 조제기·벨트·리셋을 JSON 토픽으로 맡는 조합. main 에는 이 인자가 없다.
+
+```bash
+ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true
+```
+
 ## 스텁이 지키는 것과 흉내 내는 것
 
 지키는 것은 계약이다. 이름·타입·QoS·인터락이 실물과 같다.
@@ -78,6 +101,9 @@ ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset "{epoch: 2}"
   같은 epoch 의 `RESET_DONE` 을 처음 받으면 보충 로트 순번을 처음부터 세고 `home_s` 뒤 홈에 닿는다(실물 `on_reset_begin`·`on_reset` 과 같다).
   `serve_refill=false`(`use_stub_m0609:=false`)면 이 토픽을 내지 않는다. 작성자는 실물 하나다. `stub_sim` 은 M0609 를 흉내 내도 이 토픽을 내지 않는다.
   실물은 `/sim/reset` 이 관절을 홈으로 옮기면 `RESET_DONE` 전에도 true 가 될 수 있다. 스텁은 관절을 모르므로 `RESET_DONE` 을 기다린다.
+- **M0609 대역과 실물의 차이(맞출 예정).** 열린 PR #99 뒤 실물 `m0609_arm` 은 `Refill` 성공·실패 결과를 **홈에 돌아온 뒤** 내고(취소만 결과 먼저),
+  결과 `lot_id` 를 지어내지 않는다(goal 에 lot 이 없으면 빈 값). main 의 `stub_arm` 은 결과를 먼저 내고 `home_s` 뒤 `/m0609/arm/at_home` 을 true 로 바꾸며,
+  `lot-<item_id>-<순번>` 을 지어낸다. lot 은 #99 브랜치에 bringup 커밋(f9a8a4c)으로 맞춰 두었고, 결과·홈 순서는 #99 머지 뒤 따로 맞춘다. UR5 스텁 규칙(결과 먼저)은 그대로다.
 
 흉내 내는 것은 물리와 시각이다. 스텁은 볼 수 없어서 주문 풀 파일과 `/events` 로 대신한다.
 
@@ -190,18 +216,43 @@ colcon test --packages-select rokey_p3_bringup
 - `test_refill_that_ends_inside_the_barrier_homes_only_after_reset_done` — `Refill` 실행 중 `RESET_BEGIN`(e2). barrier 안에서 결과가 나도 `home_s` 가 지나도록 false 이고, `RESET_DONE`(e2) 뒤 `home_s` 에 true.
 - `test_one_writer_for_m0609_at_home[stub|real]` — 작성자가 하나다. 기본 구성은 `stub_arm`, `serve_refill=false` 와 실물 `m0609_arm` 구성은 `m0609_arm`.
 
+## 내리기
+
+- **SIGINT 로 내린다.** 호스트 tmux 에서는 launch 창에서 Ctrl-C, 컨테이너는 `docker kill -s INT <이름>`. 그래야 `event_logger` 가 `orders.jsonl`·`meta.json` 을 닫는다.
+- **이름으로만 내린다.** 자기가 띄운 셸 작업(`kill -INT %N`), tmux 세션 이름, docker 컨테이너 이름(`p3v-*`)만 쓴다.
+  `ps`·`pgrep` 으로 모은 PID 목록을 kill 에 넘기지 않고, 부모 PID 를 따라 올라가지 않는다. `pkill`·`killall`·`kill -9` 는 쓰지 않는다.
+  9/17 에 docker 프로세스의 부모 PID 를 따라 kill 하다 `systemd --user` 를 내려 그 사용자의 세션이 모두 끊겼다.
+- 안 내려가는 것이 있으면 더 세게 죽이지 말고 무엇이 남았는지 적어 알린다.
+- `ros2 launch` 는 SIGTERM 을 자식 노드에 넘기지 않았다(main 7ac85b7 관측: launch 만 죽고 노드 7개가 남음, 아래 종료 신호 표). `docker stop`(SIGTERM 뒤 10 s SIGKILL)도 run 기록을 닫지 못한다.
+
 ## 검증 방법
 
 이 노트북 세션에는 ROS 가 없어서 L1·L2·launch 검증을 docker 로 돌린다. CI(`ci.yml`)와 같은 명령이다.
 
 - 이미지 `ros:jazzy-ros-base-noble`. 컨테이너 안에 저장소를 복사해 `colcon build --symlink-install`, `colcon test`, `colcon test-result --verbose`.
 - `--network none`. 검증 노드가 팀 DDS 도메인에 나가지 않는다.
-- 케이스마다 새 컨테이너. 한 컨테이너에서 이어 돌리면 내린 노드가 discovery 캐시에 남아 `ros2 topic info` 의 발행자 수가 틀리게 나왔다.
-- **검증 컨테이너는 이름을 붙여 띄우고 이름으로 내린다.** `docker run --name p3v-<케이스>` 로 띄우고 `docker kill -s INT p3v-<케이스>` 또는 `docker rm -f p3v-<케이스>` 로 내린다.
-  PID 를 모아 kill 하지 않는다(9/17 에 부모 PID 를 따라 kill 하다 `systemd --user` 를 내렸다).
-- launch 는 SIGINT 로 내린다. SIGTERM·`docker stop` 은 run 기록(`orders.jsonl`·`meta.json`)을 닫지 못한다(아래 표).
-  컨테이너 안 셸에서 띄울 때는 `set -m` 을 켠다. 안 켜면 백그라운드 작업이 SIGINT 를 무시한다.
-  `ros2 run` 래퍼는 SIGINT 를 노드에 넘기지 않는다.
+- 케이스마다 새 컨테이너(`--rm`). 한 컨테이너에서 이어 돌리면 내린 노드가 discovery 캐시에 남아 `ros2 topic info` 의 발행자 수가 틀리게 나왔다.
+- 컨테이너 이름은 `p3v-<케이스>` 이고 이름으로만 내린다(위 "내리기").
+- 컨테이너 안 셸에서 노드를 띄울 때는 `set -m` 을 켠다. 안 켜면 백그라운드 작업이 SIGINT 를 무시한다.
+  `kill -INT %N` 은 작업의 프로세스 그룹 전체에 가서 터미널 Ctrl-C 와 같다. `ros2 run` 래퍼 PID 하나에만 보내면 노드에 넘어가지 않았다.
+- 아래 명령은 `src/` 의 패키지 일곱을 모두 빌드한다. 저장소 전체를 복사하는 이유는 `test_reset_barrier_loop` 가 루트의 `tools/aggregate_runs.py` 를 읽기 때문이다.
+
+```bash
+docker run --rm --name p3v-colcon --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$PWD":/repo:ro ros:jazzy-ros-base-noble bash -c '
+    mkdir -p /tmp/ws && cd /repo && tar --exclude=.git -cf - . | tar -xf - -C /tmp/ws && cd /tmp/ws
+    source /opt/ros/jazzy/setup.bash
+    colcon build --symlink-install
+    source install/setup.bash
+    colcon test && colcon test-result --verbose'
+```
+
+- 최근 기준:
+  - main d9de1fe 에서 위 명령 그대로: `Summary: 310 tests, 0 errors, 0 failures, 0 skipped`(build `7 packages finished`).
+  - PR #99 브랜치 f9a8a4c(main 2f1b031 위 manipulation 수정 + bringup 커밋): `Summary: 314 tests, 0 errors, 0 failures, 0 skipped`
+    (bringup 26, manipulation 42, navigation 42, orchestrator 191, perception 13).
+- rclpy 를 가짜 모듈로 바꿔 통과한 노드 테스트가 진짜 rclpy 에서 깨진 적이 있다. #92 의 `test_status_monitor_node` 는 테스트 도우미가 `node.timers` 에 값을 넣었는데,
+  실제 rclpy `Node.timers` 는 읽기 전용 property 라 docker Jazzy 에서 2건 `AttributeError` 였다(832c2c3 에서 고침). 노드를 건드린 PR 은 docker 로 한 번은 돌린다.
 
 ### 9/17 에 돌린 기준선
 
