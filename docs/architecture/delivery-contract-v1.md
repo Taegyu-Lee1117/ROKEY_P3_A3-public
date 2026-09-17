@@ -538,7 +538,7 @@ guard 는 **실행하는 쪽이 거부**하고 orchestrator 도 보내기 전에
    - 수락 응답이 아직 안 온 goal 도 기다린다. 서버를 기다리며 아직 보내지 않은 goal 은 대기에서 빼면 끝이다.
    - 최대 10 s wall. 넘어도 진행하고, `RESET_DONE` 의 `detail` 을 `drain_timeout` 으로 남긴다.
    - `Dispense` 는 cancel 이 없어 대상이 아니다. 늦은 응답은 token 으로 버린다.
-2. orchestrator → `/sim/reset(새 epoch)`, 응답 최대 30 s wall(서버 탐색 대기 포함). isaac: 벨트·상판·보관함의 봉투 prim 삭제, 벨트 정지, 그리퍼 열기, AMR 을 `dock_k` 자세로, UR5 홈 자세, 인식표 배치 복원, M0609 홈 자세·그리퍼 열기·쥐고 있던 캐니스터와 리셋 전 보충으로 슬롯에 꽂힌 캐니스터 prim 삭제 후 선반 복원(씬 초기 배치는 그대로), `ok`.
+2. orchestrator → `/sim/reset(새 epoch)`, 응답 최대 30 s wall. 서버가 안 보이는 시간도 이 안에 들고, 서버 탐색이 `server_wait_s`(10 s)를 넘으면 그때 실패다. isaac: 벨트·상판·보관함의 봉투 prim 삭제, 벨트 정지, 그리퍼 열기, AMR 을 `dock_k` 자세로, UR5 홈 자세, 인식표 배치 복원, M0609 홈 자세·그리퍼 열기·쥐고 있던 캐니스터와 리셋 전 보충으로 슬롯에 꽂힌 캐니스터 prim 삭제 후 선반 복원(씬 초기 배치는 그대로), `ok`.
    M0609 의 물리 리셋 범위는 simulation 이 확인한다(미확인). m0609/arm 노드는 `RESET_DONE` 뒤 스스로 홈으로 가지만(#51) 이미 홈이면 명령을 내지 않으므로 isaac 리셋과 겹치지 않는다.
 3. orchestrator: `/sim/reset` 이 `ok` 한 **뒤에만** 재고·선반을 설정 파일 값으로 되돌리고, 요청·주문 사용 표시를 비우고, `RESET_DONE`(새 epoch)을 낸다.
 4. fleet: `RESET_DONE` 을 보고 `initialpose` 를 `dock_k` 로, Nav2 costmap 초기화. arm·m0609/arm: 이전 goal 종료를 최대 2 s wall 기다린 뒤 명령 차단을 풀고 캐시 폐기, `at_home` 재계산. pouch_detector: 캐시 없음.
@@ -563,7 +563,7 @@ N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19]
 | 환자·스테이션 QR | `pt-<환자 ID>`, `st-<스테이션 zone id>`. `TagRead.kind` 는 이 접두로 정한다 |
 | 주문 풀 | `rokey_p3_orchestrator/config/order_pool.yaml` (orchestration). QR 이미지는 이 파일로 생성해 `rokey_p3_description/models/qr/<id>.png` (simulation 이 생성 스크립트 소유) |
 | 액션 타임아웃(sim) | `GoToZone` 120 s(load·dock), 180 s(병동). `PickPouch` 60 s. `ScanTag` 30 s. `Refill` 90 s |
-| 서비스 시한(wall) | `Dispense` 2 s. `Reset`(`/sim/reset`) 30 s, 서버 탐색 대기 포함. 넘으면 리셋 실패([6절](#6-리셋-barrier)) |
+| 서비스 시한(wall) | `Dispense` 2 s. `Reset`(`/sim/reset`) 30 s. 서버가 안 보이는 시간도 이 안에 들고, 서버 탐색이 `server_wait_s` 를 넘으면 그때 실패다. 넘으면 리셋 실패([6절](#6-리셋-barrier)) |
 | 서버 탐색(wall) | 액션 서버·서비스가 아직 안 보이면 거부가 아니라 기다린다. 최대 10 s(`server_wait_s`), 넘으면 거부로 본다 |
 | cancel 종결 대기(wall) | cancel 한 goal 은 종결(결과·거부)을 최대 10 s(`cancel_wait_s`) 기다린다. 트립에서는 그동안 대체 goal·`Dispense` 를 보내지 않는다. 리셋에서는 drain(6절 1)이다. 보충은 종결 뒤에 재시도한다 |
 | 벨트 | `Dispense` 뒤 20 s sim 안에 `at_end` 가 안 오면 배출 실패. 주문 `ABORT`, 벨트는 리셋 대상 |
