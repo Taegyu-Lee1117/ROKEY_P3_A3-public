@@ -132,6 +132,21 @@ def format_start_line(isaac_version, env_summary, physics_dt, render_dt, rate_hz
     return f"{LOG_PREFIX} start " + " ".join(fields)
 
 
+def keep_running(app_running, app_exiting, headless):
+    """Whether the main loop should continue, given SimulationApp.is_running() and is_exiting().
+
+    5.1.0 simulation_app.py: is_running() is `app.is_running() and not is_exiting() and stage is not None`.
+    The class example 7_pick_place_color.py (M0609 asset, read on dev01, not run by us) notes that headless
+    is_running() can be False right away and loops on `is_running() or args.headless`. We do the same for
+    headless but still stop once close/exit has begun, so a real shutdown is not spun forever.
+    NVIDIA's own 5.1.0 standalone_examples/api/isaacsim.simulation_app/livestream.py (headless) likewise loops on
+    `kit._app.is_running() and not kit.is_exiting()`, without the stage check.
+    """
+    if app_running:
+        return True
+    return headless and not app_exiting
+
+
 def install_sigint_handler(stop_event):
     """Replace SimulationApp's SIGINT handler with a flag.
 
@@ -230,7 +245,9 @@ def run(args):
         next_tick = started
         updates = 0
         stop_play_done = args.stop_play_after == 0.0
-        while not stop_event.is_set() and simulation_app.is_running():
+        while not stop_event.is_set() and keep_running(
+            simulation_app.is_running(), simulation_app.is_exiting(), args.headless
+        ):
             now = time.monotonic()
             if args.duration and now - started >= args.duration:
                 break

@@ -122,6 +122,22 @@ class LoggingTests(unittest.TestCase):
             self.assertIn(field, line)
 
 
+class LoopConditionTests(unittest.TestCase):
+    def test_running_app_always_continues(self):
+        clock = load_script()
+        self.assertTrue(clock.keep_running(True, False, False))
+        self.assertTrue(clock.keep_running(True, False, True))
+
+    def test_headless_ignores_early_false_but_not_exit(self):
+        clock = load_script()
+        self.assertTrue(clock.keep_running(False, False, True))
+        self.assertFalse(clock.keep_running(False, True, True))
+
+    def test_windowed_stops_when_app_stops(self):
+        clock = load_script()
+        self.assertFalse(clock.keep_running(False, False, False))
+
+
 class SignalTests(unittest.TestCase):
     def test_sigint_sets_flag_instead_of_exiting(self):
         clock = load_script()

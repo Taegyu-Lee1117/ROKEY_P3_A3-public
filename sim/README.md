@@ -67,6 +67,9 @@ export P3_SCENE_PATH=/absolute/path/to/install/rokey_p3_description/share/rokey_
   업데이트 한 번에 sim time 은 `render_dt` 만큼 간다. 그래서 기대 실시간 비율은 `render_dt × rate` 이고 시작 로그의 `expected_rtf` 에 찍힌다.
 - 종료: `SimulationApp` 은 생성 때 SIGINT 에 `close()` 없이 `sys.exit(0)` 하는 처리기를 건다(5.1.0 `simulation_app.py`). 스크립트가 그 처리기를 플래그로 바꿔 루프를 빠져나와 `simulation_app.close()` 를 부른다.
   앱이 뜨기 전(`SimulationApp` 생성 중)의 Ctrl+C 는 NVIDIA 처리기가 받는다.
+- 루프 조건: 창이 있으면 `simulation_app.is_running()` 이 False 가 될 때 멈춘다. `--headless` 면 `is_running()` 이 False 여도 `is_exiting()` 이 False 인 동안 계속 돈다.
+  수업 예제 `7_pick_place_color.py`(dev01 에서 읽기만 함) 주석이 "headless 에서 `is_running()` 이 바로 False 를 돌려주는 경우가 있다" 고 적고 `is_running() or args.headless` 로 피한다. NVIDIA 5.1.0 `standalone_examples/api/isaacsim.simulation_app/livestream.py`(headless)도 `kit._app.is_running() and not kit.is_exiting()` 로 돌고 스테이지 검사를 하지 않는다. 5.1.0 `is_running()` 은 스테이지가 없을 때도 False 다. 우리 환경에서 실제로 그런지는 미관측이다.
+  headless 로 띄웠는데 곧바로 `stop reason=app_stopped` 가 나오면 이 조건이 아닌 다른 종료 경로다. 그 로그를 보고한다.
 
 인자:
 
