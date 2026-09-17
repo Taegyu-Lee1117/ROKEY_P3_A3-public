@@ -54,6 +54,7 @@
 - `/evaluator/cabinet` 은 이 노드만 구독한다. 운영 노드(orchestrator·arm·fleet)는 구독하지 않는다(계약 2.1절).
 - 종료: SIGINT·SIGTERM·SIGHUP(tmux 창 닫기) 어느 것으로 끝나도 run 을 한 번 닫아 `orders.jsonl`·`meta.json` 을 남긴다. SIGKILL 은 못 막는다.
   `ros2 launch` 는 SIGTERM 을 받으면 자식에게 신호를 보내지 않고 끝나므로 SIGINT 로 내린다(docker 는 `STOPSIGNAL SIGINT` 또는 `docker kill -s INT`).
+  SIGHUP 처리기는 Python 처리기라 spin 이 깨어나야 돈다. 받을 메시지가 없어도 돌도록 0.5 s steady clock 타이머로 spin 을 깨운다(`/clock` 이 멈춰도 돈다).
 
 ## 보충 클라이언트 (orchestrator 노드 안)
 
