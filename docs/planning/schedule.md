@@ -138,7 +138,7 @@ P1 코드가 9/16 저녁에 끝나서 이날은 P2 준비다. 판정은 **"Isaac
 | simulation (세준) | 2 | **standalone 로드 파일 v0**: 씬 + ROS 브릿지(`/clock`, `/amr_1/scan`, `/amr_1/joint_states`, 손 카메라 10 Hz 이하) + `/sim/reset` 스텁 + `/pharmacy/belt`. 이미지는 master01 → master02 한 경로만. master02·노트북에서 `/clock` 수신 확인. USD 조인트 이름 9개를 태규·제환에게 넘긴다 |
 | navigation + 로봇 자산 (태규) | 2 | USD 조인트 이름을 `base_driver` 파라미터에 넣고 브릿지가 뜨면 `cmd_vel` 로 베이스가 움직이는지 확인. 맵 yaml·png 생성, `zones.yaml` 의 0 을 좌표로 채우는 PR(세준 리뷰). AMCL + Nav2 기동 |
 | manipulation (제환) | 2 | master02 에 CUDA·ultralytics·OpenCV 설치. UR5 관절 이름을 `arm` 파라미터에 넣고 브릿지가 뜨면 관절이 움직이는지 확인. 손 카메라 이미지로 QR 판독 거리·해상도·`qr_min_size_px` 실측. Surface Gripper 명령 경로는 세준과 |
-| orchestration + 저장소 (재범) | 1 + 1 | 아침: 노트북에서 스텁 한 바퀴 실행, `v0.1.0`·`v0.2.0` 태그와 Release, 보호 규칙(사람 리뷰 1명, up-to-date 필수, 봇 머지 금지), 슬롯 예약 이슈. 낮: 유선망 4 PC 교대 확인 주관, ADR 0001 표를 코드에 맞춰 정정. 저녁: 브릿지가 뜨면 `use_stub_fleet:=false` 부터 실물 교체 지휘 |
+| orchestration + 저장소 (재범) | 1 + 1 | 아침: 노트북에서 스텁 한 바퀴 실행, `v0.1.0`·`v0.2.0` 태그와 Release, 보호 규칙(검사 required, up-to-date 필수, 보호 경로 Code Owners 승인, 봇 머지는 조건부 허용), 슬롯 예약 이슈. 낮: 유선망 4 PC 교대 확인 주관, ADR 0001 표를 코드에 맞춰 정정. 저녁: 브릿지가 뜨면 `use_stub_fleet:=false` 부터 실물 교체 지휘 |
 | 전원 | — | 유선망 4 PC 통신(우선순위 표 3번). 퇴실 전 체크리스트 |
 
 ### 9/18 (금) P2
