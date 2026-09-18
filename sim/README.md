@@ -42,6 +42,64 @@ Isaac Sim 에서 `/tmp/p3-hospital.usda` 를 열어 병원·컨베이어·machin
 자산이 표시되는지 확인한다. 명령과 로그는 새 L3 기록으로 남긴다.
 이 브랜치의 Isaac 실행은 미실행이다.
 
+## 병원 씬 위에 조제실 얹기 (이식 준비, Isaac 미실행)
+
+재범 계획 6단계 준비(9/18). 위 세준 씬 파일(`scenes/*`)은 고치지 않는다. 우리 스테이지가 그 씬을 **아래에 깔고** 조제실을 얹는다.
+
+- `pharmacy_stage.py --base-usd <준비된 씬> --pharmacy-origin X Y Z YAW_DEG [--base-deactivate 경로…]`.
+  - 인자가 없으면 전과 같다(테스트).
+  - 경로를 채우지 않은 씬(`__P3_…__` 남음)은 기동 전에 거절한다. 먼저 위 `prepare_hospital_scene.py` 를 돌린다.
+- **방식**: 씬을 `/World/P3Base/Scene` 에 참조하고, 감싼 prim `/World/P3Base` 에 조제실 자세의 역변환을 건다(`p3sim/base_scene.py`).
+  - 그래서 우리 좌표가 그대로 월드 좌표다. 텔레포트·IK 목표·겹침 질의·카메라·재고 JSON 을 고치지 않는다.
+  - `--pharmacy-origin` 은 우리 원점(레일 중심 바닥)과 +x 방향을 **씬의 월드 좌표**로 준 것이다. 씬 `/World` 의 translate (0, 2.771, 0) 이 이미 들어간 좌표다.
+  - 씬 안의 절대 경로 relationship(예: 벨트 그래프의 `inputs:conveyorPrim`)은 USD 합성이 새 경로로 옮긴다(usd-core 테스트). OmniGraph 가 Isaac 에서 그대로 도는지는 미실행이다.
+- **바닥**: 우리 GroundPlane 은 충돌만 남기고 숨긴다. 씬 바닥(z 0)과 같은 평면이라 겹쳐 그려지기 때문이다.
+- **끌 prim**: `--base-deactivate` 는 씬 기본 prim 기준 상대 경로다. 마지막 이름에 `*` 패턴을 쓸 수 있다(예: `Environment/hospital/SM_PillBottleSet_*`). 없는 경로는 `WARN base_scene deactivate paths not found` 로 알린다.
+- **점검 도구(읽기만, usd-core)**: `python3 sim/standalone/hospital_scene_check.py <씬> [--pharmacy-origin … --deactivate …]`.
+  - 씬 레이어만 봐도 /clock·ROS 2 그래프 노드, PhysicsScene, 벨트 그래프와 대상, 로봇 참조, 최상위 배치를 알려 준다.
+  - 경로를 채운 씬이면 벨트 몸체의 합성 scale·kinematic·surface velocity, articulation root 를 더 본다.
+  - 원점을 주면 우리 v2 상자와 로봇 범위(레일 x ±1.9, y −0.25..1.0, 높이 2.3)가 씬의 어느 prim 과 겹치는지도 알려 준다.
+
+### 세준 씬 점검 결과 (9/18, Simu, usd-core)
+
+자산 읽기: NVIDIA 공개 자산 서버의 `Assets/Isaac/5.1`(병원·소품·컨베이어, ridgeback 제외)과 팀 릴리스 zip(sha256 이 `scenes/hospital_assets.sha256` 과 같음). 둘 다 읽기용으로 받았고, `prepare_hospital_scene.py` 로 경로를 채운 씬을 scratchpad 에만 만들었다.
+
+| 항목 | 관측 | 근거(prim 경로·좌표, 씬 월드) |
+| --- | --- | --- |
+| (a) /clock | 씬에 /clock·ROS 2 그래프 노드 없음, PhysicsScene 없음. /clock 은 우리 스테이지 그래프 하나뿐이 된다 | 레이어의 OmniGraph 노드 종류는 벨트 노드(`isaacsim.asset.gen.conveyor.IsaacConveyor`) 22개와 그 틱·변수 읽기 노드(`omni.graph.action.OnPlaybackTick`·`omni.graph.core.ReadVariable`)뿐이다(테스트는 ROS·clock 노드 0 과 벨트 노드 22 를 본다) |
+| (b) 벨트 | 벨트 트랙 13개, 강체 22개. 전부 kinematic 이고 합성 scale 이 **0.5 균등**이다. surface velocity 는 0.5·−0.25·1.0 등 트랙마다 다르고, 트랙마다 `ConveyorBeltGraph`(OnPlaybackTick → IsaacConveyor, 변수 Velocity 0.5)가 매 틱 건다 | `/World/Conveyor` scale (0.5, 0.5, 0.5), 트랙 `ConveyorTrack*`(`ConveyorBelt_A03·A06·A09·A24`). 범위 x −8.54..1.51, y 7.42..12.91, z ≤ 1.16 |
+| (c) 조제실 자리 | 세준 조제실 방은 x −10.68..3.03, y 8.28..14.96(바닥 z 0). 서쪽 벽에 약 선반 3개, 가운데에 세준 배치(M0617·조제기·테이블·벨트), 동쪽 벽 너머는 큰 홀(x 3.16..11.2, 계단 x 7.66) | 벽 `Geo_M2_BaseWallCorner3_0x`(서), `Geo_M2_BaseWallSide3_01`·`Geo_M2_WallDoorCorner5_01`(동, y 11.62..15.12), `Geo_M2_BaseWallCorner*`(북 y 14.96), 창벽(남 y 8.12..8.28) |
+| (d) 로봇 | 씬 로봇은 **M0617**(팀 자산). articulation root 는 이것 하나다. 1 m 큐브 받침 위에 있고, 범위 x −8.29..−8.09, y 12.46..13.12, z 0.96..3.05. AMR 은 `ridgeback_ur5`(1.36, 6.99, 방 남쪽 밖, 자산 안 받음) | `/World/manipulator/m0617/m0617/m0617/root_joint`, `/World/Cube`, `/World/ridgeback_ur5` |
+
+조제실 자리 후보(`hospital_scene_check.py` 로 겹침 계산):
+
+| 후보 | `--pharmacy-origin` | 끌 것 | 겹침 | 특징 |
+| --- | --- | --- | --- | --- |
+| **A 동쪽 끝(추천, 판단)** | `0.25 13.3 0 0` | 의약품 캐비닛 2(`Environment/hospital/SM_MedicalCabinet_01a*`), 약병 24(`…/SM_PillBottleSet_*`), 동쪽 벽 2(`…/Geo_M2_BaseWallSide3_01`, `…/Geo_M2_WallDoorCorner5_01`) | 0 | 선반 뒤가 북쪽 벽 앞(y 14.64), 우리 복도 벽이 x 2.95. 벨트가 병원 동쪽 벽 자리를 지나 홀(복도)로 나간다(시나리오 1절과 같음). 세준 배치는 그대로 둘 수 있다. overview 카메라는 (0.25, 10.77, 2.17)로 방 안 |
+| B 세준 배치 자리 | `-7.2 13.3 0 0` | 세준 M0617(`manipulator`)·받침(`Cube`)·조제기(`machine`)·테이블(`Cube_02`)·벨트(`Conveyor`) | 5(위 다섯) | 세준 배치를 우리 것으로 바꾼다. 벨트가 방 안에서 끝난다(복도 없음) |
+
+후보 A 명령(Isaac 미실행):
+
+```bash
+python3 sim/standalone/prepare_hospital_scene.py --custom-assets <custom-assets> --isaac-assets-root <Assets/Isaac/5.1> --output /tmp/p3-hospital.usda
+H=Environment/hospital
+"${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --preset demo-ros-refill-v2 \
+  --base-usd /tmp/p3-hospital.usda --pharmacy-origin 0.25 13.3 0 0 \
+  --base-deactivate "$H/SM_MedicalCabinet_01a*" "$H/SM_PillBottleSet_*" $H/Geo_M2_BaseWallSide3_01 $H/Geo_M2_WallDoorCorner5_01 \
+  --order-pool "$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml" "${P3_ASSETS[@]}" 2>&1 | tee -i /tmp/p3-base.log
+grep -m1 "base_scene usd=" /tmp/p3-base.log      # deactivated 28, missing []
+```
+
+### 재범·세준이 정할 것
+
+| 결정 | 선택지 | Simu 추천(판단) | 근거 |
+| --- | --- | --- | --- |
+| 로봇 기종 | (1) M0609 유지(수업 자산, 레일 위). 씬 M0617 은 끈다(`--base-deactivate manipulator`) (2) M0617 로 바꾼다. 팔 레인의 IK·그리퍼·teach 와 스테이지 자산 경로를 다시 해야 한다 | (1). 실습1-8 이 전부 M0609 로 돌았다 | 씬 articulation root 는 M0617 하나(위 d) |
+| /clock 작성자 | 우리 스테이지 그래프 하나 | 그대로 | 씬에 /clock·ROS 2 노드 없음(위 a, #164) |
+| 조제실 원점 | A `0.25 13.3 0 0`(동쪽 끝, 28개 끔) / B `-7.2 13.3 0 0`(세준 배치 자리) / 다른 곳 | A. 겹침 0, 벨트가 복도로 나가는 시나리오와 같다 | 위 후보 표 |
+| 씬 벨트 대 우리 벨트 | (1) 우리 벨트(xform 몸체, 9/17·실습1 `ratio 1.000`) + 씬 벨트 끔(`--base-deactivate Conveyor`) (2) 씬 벨트. 외부 검토 A4 권고대로 scale 없는 물리 proxy 로 다시 만들어야 한다 | (1) | 씬 벨트 강체 22개가 합성 scale 0.5(위 b). scale 걸린 강체의 surface velocity 는 1.6배 전례가 있다(비균일이었음. 균일 0.5 에서의 영향은 미확인) |
+| 씬의 다른 움직이는 것 | 세준 M0617·벨트 그래프를 켜 둘지 | 우리 원점이 A 면 둘 다 끄는 것이 기동이 가볍다(판단) | 켜 두면 제어 없는 articulation 과 벨트 그래프가 같이 돈다 |
+
 ## 단계 요약
 
 "Isaac 실행 확인" 은 마스터에서 누가 언제 어떤 커밋으로 돌려 무엇을 봤는지다. 출처는 작전 세션이 전달한 마클 관측이고, 이 문서 작성자(Simu 세션)가 직접 본 것은 없다.
