@@ -59,12 +59,14 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
 | HTTP | `code` | 언제 |
 |---|---|---|
 | 400 | `bad_request` | 파라미터·본문 형식 오류 (`request_id` 없음, `order_id` 없음 등) |
+| 400 | `bad_mode_for_orders` | 1인·긴급(mode 0·1)인데 주문이 둘 이상이다 |
 | 403 | `commands_disabled` | 명령 API 인데 `--allow-commands` 가 없다 |
 | 503 | `no_ros` | 실물 모드인데 ROS 연결이 없다 |
 | 409 | `duplicate_request_id` | `request_id` 가 이미 쓰였다 |
 | 409 | `empty_orders` | `orders` 가 비었다 |
 | 409 | `bad_destination` | `destination_id` 가 구역 ID 모양이 아니다 |
 | 409 | `unknown_or_used_order` | 주문 풀에 없거나 이미 쓰인 `order_id` |
+| 409 | `refill_in_progress` | 그 약품이 재고 0 이거나 PAUSED 다 |
 | 409 | `trip_in_progress` | 진행 중 트립이 있다 |
 | 409 | `barrier_running` | 리셋 barrier 중이거나, `RESET_DONE` 뒤 3.5 s 가 안 지났다 (§1.4) |
 | 409 | `rejected` | 그 밖 — **실물에서 사유 없이 거부된 경우가 여기로 온다** |
@@ -75,8 +77,18 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
 > 별도 PR 로 들어온다. 그때까지 두 경우는 각각 `rejected`(사유 없음)와
 > "수락됐다가 적재에서 `ABORT out_of_stock`" 으로 끝난다.
 
-`trip_in_progress` 는 **사람이 잠깐 기다렸다 다시 누르면 되는 유일한 거부**다. 나머지 409 는
-입력을 고쳐야 한다. 화면에서 이 둘을 다르게 다루면 쓰기 편해진다.
+**기다리면 풀리는 것과 입력을 고쳐야 하는 것이 다르다.**
+
+| 기다리면 풀린다 | 입력을 고쳐야 한다 |
+|---|---|
+| `trip_in_progress` — 곧 끝난다 | `bad_request`, `bad_mode_for_orders` |
+| `barrier_running` — 곧 끝난다 | `empty_orders`, `bad_destination` |
+| `refill_in_progress` — **얼마나 걸릴지 모른다**(아래) | `duplicate_request_id`, `unknown_or_used_order` |
+
+**`refill_in_progress` 는 버튼을 잠그는 데 쓰지 마라.** 보충은 28-34 sim s 이고 **실패할 수
+있다.** 실패하면 잠긴 버튼이 영영 안 풀리고, 사람은 눌러 볼 수단조차 잃는다. 버튼은 열어 두고
+옆에 "보충 중 — 요청은 거부됩니다" 를 적는 편이 낫다. 서버가 어차피 막으므로 잠금은 화면
+편의일 뿐이다. `dispenser.refilling` 과 `paused_item_ids` 로 상태를 보여 주면 된다.
 
 #### 실물과 mock 의 차이 — 중요
 
@@ -84,7 +96,17 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
 그래서 서버는 **보내기 전에 orchestrator 의 수락 조건을 미리 검사해서** 위 코드를 붙인다.
 
 - 미리 잡은 것 → 구체적인 `code` (`duplicate_request_id` 등)
-- **미리 못 잡고 orchestrator 가 거부한 것 → `rejected`** (사유를 알 수 없다)
+- **미리 못 잡고 orchestrator 가 거부한 것 → `rejected`**
+
+`rejected` 일 때 서버는 **`/rosout` 에서 그 `request_id` 의 거부 줄을 찾아** `message` 에
+붙인다(형식 `Deliver goal 거부 <request_id>: <사유>`, 최근 10 s 안).
+
+> **`request_id` 가 있는 줄만 쓴다.** 시각만으로 맞추면 남의 거부 사유가 엉뚱한 요청에 붙는다 —
+> **틀린 사유는 사유 없음보다 나쁘다.** 사람이 엉뚱한 곳을 본다.
+>
+> 지금 orchestrator 는 `Deliver goal 거부: <사유>` 로 **`request_id` 없이** 찍는다
+> (`orchestrator_node.py` `_refuse`). 팔 #201 이 넣기 전까지는 **매칭이 안 되고 `message` 가
+> 비어 있다.** 없는 사유를 지어내지 않는다.
 
 즉 `rejected` 는 "서버가 예상하지 못한 거부" 라는 뜻이다. mock 에서는 거의 안 나오지만
 실물에서는 나올 수 있다. 화면은 이 경우 **"요청이 거부됐습니다 (사유 불명)"** 정도로 처리해야 한다.
@@ -766,6 +788,7 @@ ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset "{epoch: 0}"
 | # | 검사 | `code` |
 |---|---|---|
 | 0 | 본문 형식 (`request_id` 없음, `order_id` 없음) | 400 `bad_request` — 우리 입력 검사다 |
+| 0.5 | **모드와 주문 수** | 400 `bad_mode_for_orders` |
 | 1 | 리셋 barrier 중 | `barrier_running` |
 | 2 | `RESET_DONE` 뒤 3.5 s 안 (§1.4) | `barrier_running` |
 | 3 | `orders` 가 비었다 | `empty_orders` |
@@ -773,9 +796,36 @@ ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset "{epoch: 0}"
 | 5 | 구역 ID 정규식 | `bad_destination` |
 | 6 | 주문 풀에 없다 | `unknown_or_used_order` |
 | 7 | 이미 쓴 주문 | `unknown_or_used_order` |
+| 7.5 | **그 약품이 재고 0·PAUSED** | `refill_in_progress` |
 | 8 | 진행 중 트립 | `trip_in_progress` |
 
 예: 트립이 열려 있고 주문도 이미 쓰였다면 **`unknown_or_used_order`** 가 나온다(7이 8보다 앞).
+
+**모드·주문 수를 맨 앞에 두는 이유**: 입력이 **스스로 모순**이라 서버 상태를 보기 전에 답할 수
+있다. 그래야 사람이 "기다리면 되나?" 로 헷갈리지 않는다 — 기다려도 안 풀린다.
+
+#### `refill_in_progress` — 무엇을 보고 막나
+
+요청한 주문의 `item_id` 가 지금 낼 수 없는 약품이면 **보내기 전에** 막는다. 판정은
+snapshot 의 `dispenser` 만 본다:
+
+- `paused_item_ids` 에 있거나
+- 그 약품을 담은 슬롯이 **전부** `count == 0` 이거나 `active == false`
+
+**슬롯에 그 약품이 아예 없으면 막지 않는다** — 모르는 것으로 거부하지 않는다.
+
+> **왜 막나**: orchestrator 는 이 요청을 **수락한 뒤** 적재에서 `ABORT`(reason `out_of_stock`)로
+> 끝낸다. 실습8 에서 `web-0002`(`ord-0003` amox)가 201.767 → 202.950, **1.2 s 만에** 그렇게
+> 죽었다. 사람이 보기엔 "넣었는데 갑자기 죽었다" 다. 미리 막으면 그 자리에서 이유를 말할 수 있다.
+
+#### `bad_mode_for_orders` — 왜 필요한가
+
+`trip_fsm._build_stops` 는 **single·urgent 모드에서 주문이 1개가 아니면 정거장을 만들지 않는다.**
+그러면 goal 이 **사유 없이** 거부된다. 실습8 의 묶음 거부 2회(18:20:54·18:21:54)가 이것이고,
+웹에는 `409 "orchestrator 가 요청을 거부했다 (사유 없음)"` 만 떴다. 진짜 사유는 스택 로그의
+`Deliver goal 거부: 진행 중 트립이 있거나 정거장을 만들 수 없다` 에만 있었다.
+
+묶음(mode 2·3)에 주문이 **1건**인 것은 막지 않는다 — 계약에 그런 제약이 없다.
 
 8번은 실물에서 `fsm.accepts` 실패이고, 사유가 "진행 중 트립" 말고 **"정거장을 만들 수 없다"**
 (예: 묶음인데 destination 종류가 안 맞음)일 수도 있다. 밖에서 둘을 구분할 수 없어,

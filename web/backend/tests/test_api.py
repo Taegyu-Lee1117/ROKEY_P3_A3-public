@@ -992,3 +992,119 @@ def test_an_idle_server_still_pushes_on_the_socket(client_state):
         waited = time.time() - start
     assert second["type"] == "snapshot"
     assert waited < WS_IDLE_PUSH_S * 3, f"{waited:.1f} s 나 기다렸다"
+
+
+# ── 보충 중 거부 (실습8: ABORT out_of_stock 을 미리 막는다) ──────────────
+
+def stocked(state, item="drug-amox", count=5, active=True, paused=()):
+    state.note_dispenser({"paused_item_ids": list(paused), "queue_length": 0,
+                          "belt_occupied": False, "stamp": 0.0,
+                          "slots": [{"item_id": item, "slot": 0, "lot_id": "", "expiry": "",
+                                     "count": count, "active": active}]}, T0)
+
+
+def test_a_request_for_a_paused_item_is_refused_before_it_is_sent():
+    """실습8: web-0002(ord-0003 amox)가 수락됐다가 적재에서 ABORT out_of_stock 으로
+    1.2 s 만에 끝났다. 사람이 보기엔 "넣었는데 갑자기 죽었다" 다."""
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state, paused=["drug-amox"])
+        r = client.post("/api/requests", json=request_body(orders=[{"order_id": "ord-0001"}]))
+        assert r.status_code == 409
+        assert r.json()["error"]["code"] == "refill_in_progress"
+        assert "drug-amox" in r.json()["error"]["message"]
+
+
+def test_a_request_for_an_empty_item_is_refused():
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state, count=0, active=False)
+        r = client.post("/api/requests", json=request_body(orders=[{"order_id": "ord-0001"}]))
+        assert r.json()["error"]["code"] == "refill_in_progress"
+
+
+def test_a_request_for_a_stocked_item_goes_through():
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state)
+        assert client.post("/api/requests",
+                           json=request_body(orders=[{"order_id": "ord-0001"}])).status_code == 200
+
+
+def test_an_item_the_dispenser_never_mentions_is_not_blocked():
+    """모르는 것으로 거부하지 않는다."""
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state, item="drug-ibu")          # ord-0001 은 drug-amox 다
+        assert client.post("/api/requests",
+                           json=request_body(orders=[{"order_id": "ord-0001"}])).status_code == 200
+
+
+def test_the_used_order_check_still_comes_first():
+    """검사 순서: 풀에 없음·이미 쓴 주문 → 보충 중. 겹치면 앞의 것이 나온다."""
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state, paused=["drug-amox"])
+        r = client.post("/api/requests", json=request_body(orders=[{"order_id": "없는주문"}]))
+        assert r.json()["error"]["code"] == "unknown_or_used_order"
+
+
+# ── 모드와 주문 수 (실습8: 묶음을 mode 0 으로 보내 사유 없이 거부됐다) ───
+
+@pytest.mark.parametrize(("mode", "label"), [(0, "1인"), (1, "긴급")])
+def test_single_modes_refuse_more_than_one_order(mode, label):
+    """실습8 의 묶음 거부 2회가 이것이다 — mode 0 에 주문 3개.
+
+    `trip_fsm._build_stops` 가 정거장을 못 만들어 **사유 없이** goal 거부로 끝났다.
+    """
+    client, _ = make_client(allow_commands=True)
+    with client:
+        r = client.post("/api/requests", json=request_body(
+            mode=mode, orders=[{"order_id": "ord-0001"}, {"order_id": "ord-0002"},
+                               {"order_id": "ord-0003"}]))
+        assert r.status_code == 400
+        assert r.json()["error"]["code"] == "bad_mode_for_orders"
+        assert label in r.json()["error"]["message"]
+        assert "3건" in r.json()["error"]["message"]
+
+
+@pytest.mark.parametrize("mode", [0, 1])
+def test_single_modes_accept_exactly_one_order(mode):
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state)
+        assert client.post("/api/requests", json=request_body(
+            mode=mode, orders=[{"order_id": "ord-0001"}])).status_code == 200
+
+
+@pytest.mark.parametrize("mode", [2, 3])
+def test_batch_modes_accept_several_orders(mode):
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state)
+        r = client.post("/api/requests", json=request_body(
+            mode=mode, destination_id="bed_a1",
+            orders=[{"order_id": "ord-0001"}, {"order_id": "ord-0002"}]))
+        assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize("mode", [2, 3])
+def test_a_batch_mode_with_one_order_is_allowed(mode):
+    """계약에 그런 제약이 없다. 실제로 가능한 요청이다."""
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state)
+        assert client.post("/api/requests", json=request_body(
+            mode=mode, orders=[{"order_id": "ord-0001"}])).status_code == 200
+
+
+def test_the_mode_check_comes_before_any_state_check():
+    """입력이 스스로 모순인 것은 서버 상태를 보기 전에 답한다 —
+    그래야 사람이 "기다리면 되나?" 로 헷갈리지 않는다."""
+    client, state = make_client(allow_commands=True)
+    with client:
+        state.note_event({"name": "RESET_BEGIN", "epoch": 2, "stamp": 60.0}, T0)
+        r = client.post("/api/requests", json=request_body(
+            mode=0, orders=[{"order_id": "ord-0001"}, {"order_id": "ord-0002"}]))
+        assert r.json()["error"]["code"] == "bad_mode_for_orders", \
+            "리셋 중이어도 모순된 입력이 먼저다"
