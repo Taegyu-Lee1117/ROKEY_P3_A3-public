@@ -236,7 +236,13 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
 - **`accepting_requests`** 가 `false` 면 지금 `POST /api/requests` 가 `barrier_running` 으로
   거부된다. **화면은 이 값으로 보내기 버튼을 잠가야 한다.**
 - **`accept_after_wall`** 은 언제 다시 받는지다 (§1.4). `null` 이면 "아직 모른다".
-- **`trip.robot_id` 는 `null` 일 수 있다.** 요청이 수락된 직후에는 아직 로봇이 안 붙는다.
+- **`trip.robot_id` 는 이 트립을 수행하는 AMR 이다.** `Event.msg` 의 `robot_id` 는
+  `amr_1 .. amr_5`, `m0609`, `dispenser` 인데, **`m0609` 와 `dispenser` 는 조제실 설비이고
+  트립의 로봇이 아니다** — 여기에는 절대 안 들어간다(단계표가 조제기 이벤트를 무시하는 것과
+  같은 원칙). `REQUEST_ACCEPTED` 가 AMR 을 실었으면 그것, 아니면 `event_key` 순으로 처음
+  나오는 AMR 이벤트의 것이고, 한 번 정해지면 트립 동안 바뀌지 않는다.
+- **그래서 `trip.robot_id` 는 `null` 일 수 있다.** 요청이 수락된 직후에는 아직 AMR 이벤트가
+  없다. 지어내지 않는다 — 화면은 로봇 자리를 비워 두면 된다.
 - `dispenser`, `belt` 는 아직 한 번도 못 받았으면 `null`.
 - **`cabinet` 은 기본이 `null` 이다.** `/evaluator/cabinet` 은 **평가 전용** 토픽이고, 계약상
   운영 노드는 구독하지 않는다. 웹은 운영 노드가 아니라 표시만 하므로 구독은 허용되지만
