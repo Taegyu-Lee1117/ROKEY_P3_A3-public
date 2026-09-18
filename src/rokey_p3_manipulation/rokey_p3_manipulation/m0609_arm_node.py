@@ -360,11 +360,12 @@ class M0609ArmNode(Node):
             self._module_limits = module_path.Limits(
                 joint_speed=self._joint_speed_limits, joint_accel=self._joint_accel_limits,
                 rail_speed=self._rail_max_speed, rail_accel=self._rail_max_accel,
-                period=1.0 / self._rail_command_rate, clearance=self._v2_params.min_clearance)
+                period=self._period(), clearance=self._v2_params.min_clearance)
             self._tcp_model = kin.M0609(kin.ToolTransform(self._v2_tcp, (0., 0., 0., 1.)), self._limits)
         self._v2_picker = pick_plan.CellPicker(int(self.get_parameter('v2_seed').value))
         self._v2_max_skips = int(self.get_parameter('v2_max_skips').value)
         self._scene = None
+        self._module_inventory_valid = False
         # 칸별 계획 캐시. inventory 를 받으면 뒤에서 모든 칸을 미리 푼다(칸당 수 초, 작전 9/18).
         # goal 에서는 고르기만 한다.
         self._v2_cache = scene_v2.PlanCache()
@@ -378,12 +379,15 @@ class M0609ArmNode(Node):
             scene = self._v2.parse_inventory(msg.data)
         except (self._v2.SceneError, KeyError, TypeError, ValueError) as error:
             if getattr(self, '_module_feedback', None) is not None:
-                self._module_feedback.fault = 'invalid inventory; reset required'
+                self._module_inventory_valid = False
+                if getattr(self, '_module_request', False) and self.goal_active():
+                    self._module_feedback.fault = 'invalid inventory during module execution; reset required'
             self.get_logger().warn(f'inventory 를 읽지 못했다: {error}', throttle_duration_sec=5.0)
             return
         with self._lock:
             first = self._scene is None
             self._scene = scene
+            self._module_inventory_valid = True
         with self._v2_cache_lock:
             if self._v2_cache.refresh(scene) and not first:
                 self.get_logger().info('inventory 장면(장애물·수납·레일)이 바뀌었다. 계획 캐시를 비우고 다시 푼다.')
@@ -1052,15 +1056,20 @@ class M0609ArmNode(Node):
     def _execute_refill(self, goal_handle):
         """`Refill` 실행. 성공·실패는 홈에 돌아온 뒤 결과를 내고, 취소는 결과를 낸 뒤 홈으로 간다."""
         self.stop_homing()
+        self._module_request = False  # set only when the guarded executor is entered
+        self._module_preflight = getattr(self, '_module_feedback', None) is not None and self._scene_v2
         self.set_goal_active(True)
         with self._lock:
+            left_home_before = self._left_home
             self._left_home = True
             generation = self._fence.generation
         result = Refill.Result()
         try:
             status, detail, lot_id = self._run_refill(goal_handle, generation)
             self._chained = False
-            if status != STATUS_CANCELLED and self._left_home:
+            # Guarded preflight has sent no commands; guarded execution owns its
+            # checked return/hold. Legacy requests retain their original recovery.
+            if status != STATUS_CANCELLED and not self._module_preflight and not self._module_request:
                 self._return_home(generation)
             self._log_phase_times(goal_handle.request.item_id, status)
             result.success = status == STATUS_OK
@@ -1077,6 +1086,9 @@ class M0609ArmNode(Node):
                 self._end_goal(goal_handle, 'abort')
             return result
         finally:
+            if self._module_preflight:
+                with self._lock:
+                    self._left_home = left_home_before
             if getattr(self, '_module_request', False) and self._left_home:
                 self._module_feedback.fault = (self._module_feedback.fault
                                                or 'module task ended away from verified home; reset required')
@@ -1086,7 +1098,8 @@ class M0609ArmNode(Node):
             # 리셋 barrier 를 지난 goal 은 여기서 복귀하지 않는다. RESET_DONE 뒤 on_reset 이 복귀한다.
             with self._lock:
                 left_home = self._left_home
-            if left_home and not self.fence_moved(generation):
+            if (left_home and not self._module_preflight and not self._module_request
+                    and not self.fence_moved(generation)):
                 self.start_homing()
 
     def _return_home(self, generation):
@@ -1129,7 +1142,6 @@ class M0609ArmNode(Node):
 
     def _run_refill(self, goal_handle, generation=None):
         """한 번의 보충. 반환은 (status, detail, lot_id)."""
-        self._module_request = getattr(self, '_module_feedback', None) is not None and self._scene_v2
         self._phase_marks = []
         goal = goal_handle.request
         deadline = self.sim_now() + self._refill_timeout
@@ -1193,6 +1205,9 @@ class M0609ArmNode(Node):
         goal = goal_handle.request
         with self._lock:
             scene = self._scene
+        if (getattr(self, '_module_feedback', None) is not None
+                and not getattr(self, '_module_inventory_valid', True)):
+            return STATUS_FAILED, '유효한 inventory 를 아직 못 받았다', ''
         if scene is None:
             return STATUS_FAILED, 'inventory 를 아직 못 받았다', ''
         if list(scene.rail_names) != self._rail_joint_names:
@@ -1200,7 +1215,6 @@ class M0609ArmNode(Node):
         kind = self._v2.kind_of(scene, goal.item_id)
         if kind is None:
             return STATUS_FAILED, f'{goal.item_id} 의 약통 종류를 inventory 에서 못 찾았다', ''
-        self._module_request = getattr(self, '_module_feedback', None) is not None and kind == 'module'
         # 캐시가 이미 "계획 없음" 으로 안 칸은 처음부터 고르지 않는다(건너뛰기 횟수를 쓰지 않게).
         with self._v2_cache_lock:
             known_bad = [c.cell_id for c in scene.cells
@@ -1235,17 +1249,25 @@ class M0609ArmNode(Node):
                              'clearance': entry.clearance}
             self._publish_feedback(goal_handle, f'plan cell={cell.cell_id} kind={kind} seed={choice.seed} '
                                                 f'draw={choice.draw}')
+            if (getattr(self, '_module_feedback', None) is not None
+                    and not self._module_inventory_valid):
+                return STATUS_FAILED, '계획 중 inventory 유효성이 바뀌었다', ''
             if guarded:
-                from rokey_p3_manipulation.module_execution import execute
+                from rokey_p3_manipulation.module_execution import execute, hold
                 minimum = entry.steps.seconds + .2 * sum(s.actor in ('arm', 'rail') for s in steps)
                 if self.sim_now() + minimum >= deadline:
                     return STATUS_FAILED, f'guarded module needs at least {minimum:.2f}s before sensor waits', ''
+                self._module_preflight, self._module_request = False, True
                 failure = execute(entry.steps, self, self._module_feedback, cancelled, goal_handle)
                 if failure is not None:
                     return self._stopped(goal_handle, deadline, failure)
+                failure = self._module_feedback.home_reason(self._home, self._rail_teach.home_rail, self.sim_now())
+                if failure:
+                    return self._stopped(goal_handle, deadline, hold(self, self._module_feedback, failure))
                 with self._lock:
-                    self._left_home = False  # checked return is already part of the immutable plan
+                    self._left_home = False  # fresh unloaded arm AND rail home observations confirmed
                 return None
+            self._module_preflight = False
             return self._run_rail_steps(goal_handle, 'plan', deadline, cancelled)
         return (STATUS_FAILED, f'{kind} 칸을 찾지 못했다(건너뜀 {skipped[len(known_bad):]}, 계획 없는 칸 {known_bad})',
                 '')

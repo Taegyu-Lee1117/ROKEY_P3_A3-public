@@ -83,7 +83,7 @@ class Feedback:
                 start -= 1
             return (S.at_pose(latest[2], target, tolerance) and latest[0] - max(history[start][0], after) >= .2)
 
-    def reason(self, holding, locked_actor=None, target=None):
+    def reason(self, holding, locked_actor=None, target=None, now=None):
         with self.lock:
             if self.fault:
                 return self.fault
@@ -92,11 +92,38 @@ class Feedback:
                 return 'missing/stale arm or rail feedback'
             if abs(a[0] - r[0]) > .1:
                 return 'arm and rail source stamps are not synchronized'
+            if now is not None and any(not -.1 <= now - sample[0] <= .5 for sample in (a, r)):
+                return 'feedback source stamp is stale or ahead of simulation clock'
             if self.held() is not holding:
                 return 'missing/stale/unexpected holding feedback'
             if locked_actor and not self.settled(locked_actor, target):
                 return f'{locked_actor} moved or has not settled'
             return ''
+
+
+    def home_reason(self, arm, rail, now):
+        """Confirm the actual unloaded home, using one locked feedback snapshot."""
+        with self.lock:
+            reason = self.reason(False, now=now)
+            if reason:
+                return reason
+            for actor, target in (('arm', arm), ('rail', rail)):
+                if not self.settled(actor, target):
+                    return f'{actor} home has not settled'
+            return ''
+
+
+def hold(node, feedback, reason):
+    """Latch the failure and request holds independently from fresh measured states."""
+    feedback.fault = reason
+    for actor, send in (('arm', node.send_joint_command), ('rail', node.send_rail_command)):
+        value = feedback.latest(actor)
+        if value is not None:
+            try:
+                send(value[2])
+            except Exception as error:
+                feedback.fault += f'; {actor} hold request failed: {type(error).__name__}'
+    return feedback.fault
 
 
 def execute(plan, node, feedback, cancelled, goal_handle):
@@ -107,6 +134,7 @@ def execute(plan, node, feedback, cancelled, goal_handle):
     """
     arm, rail = tuple(node._home), tuple(node._rail_teach.home_rail)
     fault = ''
+    grasp_confirmed = release_confirmed = False
 
     def stop(holding, actor=None, target=None):
         nonlocal fault
@@ -114,14 +142,12 @@ def execute(plan, node, feedback, cancelled, goal_handle):
             return True
         if cancelled():
             fault = 'cancel/reset/deadline'
+        elif not getattr(node, '_module_inventory_valid', True):
+            fault = 'invalid inventory during module execution'
         elif node._scene is None or signature(node._scene) != plan.scene_signature:
             fault = 'scene changed during execution'
         else:
-            fault = feedback.reason(holding, actor, target)
-            if not fault:
-                now = node.sim_now()
-                if any(not -.1 <= now - feedback.latest(a)[0] <= .5 for a in ('arm', 'rail')):
-                    fault = 'feedback source stamp is stale or ahead of simulation clock'
+            fault = feedback.reason(holding, actor, target, now=node.sim_now())
         return bool(fault)
 
     def wait_until(predicate, holding, actor=None, target=None):
@@ -141,6 +167,8 @@ def execute(plan, node, feedback, cancelled, goal_handle):
     try:
         if node._open_loop:
             fault = 'guarded module path forbids open_loop'
+        elif not plan.segments:
+            fault = 'empty module path'
         elif not wait_until(lambda: feedback.settled('arm', arm) and feedback.settled('rail', rail), False):
             fault = fault or 'unloaded home not confirmed'
         for segment in plan.segments:
@@ -168,6 +196,10 @@ def execute(plan, node, feedback, cancelled, goal_handle):
                         fault = fault or 'gripper confirmation lost stationary feedback'
                         break
                     if changed:
+                        if expected:
+                            grasp_confirmed = True
+                        elif grasp_confirmed:
+                            release_confirmed = True
                         break
                     if feedback.wall() >= until or not node._poll(lambda: cancelled()):
                         fault = 'gripper confirmation timeout/cancel'
@@ -200,15 +232,14 @@ def execute(plan, node, feedback, cancelled, goal_handle):
                 arm = segment.points[-1]
             else:
                 rail = segment.points[-1]
+        if not fault and not stop(False):
+            fault = feedback.home_reason(node._home, node._rail_teach.home_rail, node.sim_now())
+            if not fault and not (grasp_confirmed and release_confirmed):
+                fault = 'module cycle missing confirmed grasp/release'
     except Exception as error:
         fault = f'module execution error: {type(error).__name__}: {error}'
     if fault:
-        feedback.fault = fault
         # This requests a position hold; a disconnected controller cannot be
         # proven stopped here. A hardware implementation needs a local watchdog.
-        for actor, send in (('arm', node.send_joint_command), ('rail', node.send_rail_command)):
-            value = feedback.latest(actor)
-            if value is not None:
-                send(value[2])
-        return fault
+        return hold(node, feedback, fault)
     return None

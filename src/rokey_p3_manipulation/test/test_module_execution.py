@@ -1,6 +1,7 @@
 """Feedback-loss/cancel tests drive the executor through real command boundaries."""
 
 import math
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -159,4 +160,10 @@ def test_open_loop_is_rejected():
     plant = Plant()
     plant._open_loop = True
     assert 'open_loop' in E.execute(plant.plan(), plant, plant.feedback, lambda: False, None)
+    assert not any(kind == 'grip' for kind, _ in plant.commands)
+
+
+def test_empty_plan_cannot_succeed_without_executing_a_refill():
+    plant = Plant()
+    assert E.execute(replace(plant.plan(), segments=()), plant, plant.feedback, lambda: False, None)
     assert not any(kind == 'grip' for kind, _ in plant.commands)

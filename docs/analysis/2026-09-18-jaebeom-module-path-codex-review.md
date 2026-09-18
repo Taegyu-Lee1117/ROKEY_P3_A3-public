@@ -73,6 +73,10 @@ ROS 2 Jazzy / Isaac Sim 5.1 프로젝트이며, 이 환경에서는 ROS·Isaac �
 - close/open 뒤 새 holding 관측을 확인하기 전에는 인출·후퇴를 진행하지 않는다.
 - 센서 소실·레일 밀림·취소·타임아웃·장면 변경은 실패를 래치한다. 최신 실측 위치로 hold를 요청하고 그리퍼를 임의로 열지 않는다.
 - 실패 후 자동 홈 복귀·새 goal 수락을 막는다. RESET_DONE은 관측을 비우고 다시 초기 상태를 확인하게 한다.
+- 실행 전 inventory·계획·시한 확인 실패는 명령을 보내지 않고 종료하며, 기존 위치와 파지 상태를 유지한다.
+  이 경우 모듈 실행 실패를 래치하지 않는다. 실제 guarded 실행에 진입한 뒤의 실패에만 HOLD 정책을 적용한다.
+- 성공 시에는 파지·해제 확인 이력과 빈손·팔 홈·레일 홈의 최신 정지 관측을 확인한다.
+  노드가 `REFILL_DONE`과 action 성공을 내기 직전에도 홈 관측을 재확인한다.
 - 예상 이동시간과 최소 정지 관측 시간만으로도 남은 goal 시한을 넘으면 첫 동작 전에 거부한다.
 
 ### 3. 실제 노드 연결
@@ -116,7 +120,8 @@ ros2 run rokey_p3_manipulation m0609_arm --ros-args \
 
 ## 검증 기록
 
-2026-09-18, 위 `main` SHA 위의 로컬 변경분, 매번 새 Python 프로세스로 실행했다. 런타임 노드 캐시는 사용하지 않았다.
+아래는 최초 구현 `abd2243`의 기록이다. 2026-09-18, 위 `main` SHA 위의 로컬 변경분을
+매번 새 Python 프로세스로 실행했다. 런타임 노드 캐시는 사용하지 않았다.
 
 | 검사 | 실행 명령·결과 |
 | --- | --- |
@@ -140,6 +145,36 @@ pytest는 패키지 소스와 `test` 디렉터리를 `PYTHONPATH`에 넣어 ROS 
 
 ROS `colcon build/test`는 로컬 환경에서 **미실행**이다. GitHub CI 결과는 PR의 Checks와 검증 본문에 기록한다.
 Isaac L3와 두산 실기 순응 제어는 **미실행**이다.
+
+## PR 229 재검토와 수정
+
+기준: `abd22437ea7c2f34cc15a5a5781097fd40cb47a2`의 실제 원격 blob과 로컬 파일 9개를 대조했다.
+[리뷰 의견](https://github.com/jaebeom/ROKEY_P3_A3/pull/229#issuecomment-5731704451)을 코드와 테스트로 확인했다.
+최초 커밋의 [ROS CI](https://github.com/jaebeom/ROKEY_P3_A3/actions/runs/35356498366)와
+[저장소 CI](https://github.com/jaebeom/ROKEY_P3_A3/actions/runs/35356498377)는 모두 통과했지만 아래 경계 검사가 빠져 있었다.
+
+| 확인한 문제 | 수정·재현 검사 |
+| --- | --- |
+| `_module_request`가 종류 확인 전부터 true여서 inventory 미수신·미등록 품목·계획 없음·시한 부족도 지속 HOLD로 바뀜 | 동작 전 확인 상태와 실제 guarded 실행을 분리했다. 실제 executor 진입 시에만 `_module_request`를 켠다. 확인 실패는 이전 `_left_home`과 파지 상태를 보존하고 legacy 홈 복귀도 호출하지 않는다 |
+| 잘못된 inventory가 대기 중에도 fault를 래치하거나 계획 중 바뀐 유효성이 실행에 반영되지 않음 | 최신 inventory의 유효성을 별도로 기록하고 실행 직전에 다시 확인한다. 실행 중 무효화는 HOLD, 실행 전 무효화는 명령 없는 실패로 구분한다 |
+| 실행기 반환값만으로 노드가 홈 복귀를 완료한 것으로 처리함 | 빈 경로를 거부하고 파지·해제 관측 이력을 요구한다. 실제 팔·레일 홈 정지와 빈손·source timestamp를 실행기 종료 및 노드 성공 경계에서 확인한다. 복귀 구간 누락과 실행 직후 레일 이동을 주입해 성공 이벤트가 나가지 않는 것을 검사한다 |
+| 새 모드의 성공·실패가 `_execute_refill`부터 action/event까지 연결되는 테스트가 없음 | 실제 `_execute_refill` → `_run_v2` → executor를 실행하는 노드 대역 검사를 추가했다. 성공은 goal의 lot과 기존 `REFILL_DONE.detail`을 유지한 단일 이벤트, 실패·취소는 이벤트와 legacy 복귀가 없는 것을 확인한다 |
+| `rail_command_rate_hz=0.5`에서 계획은 2초 간격, 실제 스트림은 최소 1Hz 적용으로 1초 간격 | 계획기가 실행기의 `_period()`를 사용하게 했다. 낮은 설정과 기본 50Hz에서 계획·실행 주기가 일치하는 것을 검사한다 |
+
+수정 전 추가한 노드·실행기 회귀 검사에서는 **13 failed, 18 passed**로 문제를 재현했다.
+주기 불일치는 별도 설정 검사에서 **1 failed, 1 passed**, 계획 2.0초 대 실행 1.0초로 재현했다.
+충돌 형상·여유·속도/가속 상한을 완화하지 않았으며, 모듈 기능 기본값은 계속 false다.
+수정본은 같은 로컬 소스에서 매번 새 Python 프로세스로 검사했다. 런타임 노드 캐시는 사용하지 않았다.
+
+| 검사 | 실행 명령·결과 |
+| --- | --- |
+| 전체 manipulation 패키지 | `python3 -m pytest src/rokey_p3_manipulation/test -q --tb=short` → **182 passed in 202.43s** |
+| 저장소 단위 검사 | `python3 -m unittest discover -s tests` → **Ran 94 tests / OK** |
+| 저장소 경계·문서 링크 | `python3 tools/check_repository.py` → **PASS** |
+| 증거 구조 | `python3 tools/evidence.py validate --base origin/main` → **Evidence structure OK: 1 protocols, 0 runs** |
+| 린트·공백 | `ruff check .` → **All checks passed!**, `git diff --check` → 출력 없음, 종료 0 |
+
+새 커밋의 ROS CI 결과는 PR 본문과 Checks에 기록한다. Isaac L3·실기는 미실행이며 기능 기본값은 false다.
 
 ## 남은 범위와 출처
 
