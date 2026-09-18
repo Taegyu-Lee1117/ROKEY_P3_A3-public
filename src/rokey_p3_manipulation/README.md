@@ -170,7 +170,21 @@ orchestrator 가 `/m0609/refill` 로 구동한다. **레일은 `/m0609/refill` �
 
 - 켜기: `rail_enabled:=true`. 끄면(기본) 레일 토픽을 만들지 않고 동작이 이전과 같다(아래 검증).
 - 레일 토픽(**계약 v1 밖**, 스테이지 제안 이름, Simu 9/18 표): 내는 것 `/m0609/rail/joint_command`(reliable, `rail_x`·`rail_y` m), 받는 것 `/m0609/rail/joint_states`(best effort, 30 Hz).
-  스테이지는 명령을 드라이브 목표로 바로 넣고 보간하지 않는다. 이 노드가 `max_rail_speed`(0.2 m/s, 스테이지 selfdemo 값)·`command_rate_hz` 로 점을 낸다.
+  스테이지는 명령을 드라이브 목표로 바로 넣고 보간하지 않는다. 이 노드가 궤적 점을 `rail_command_rate_hz`(50 Hz)로 낸다.
+- 속도(재범 9/18, 실습1 "너무 느리다" → **M0609 최고 속도의 80%**). 레일 모드에서만 쓰고, 레일 끔(v0)은 `max_joint_speed` 등속 그대로다.
+
+  | 파라미터 | 기본값 | 출처 |
+  | --- | --- | --- |
+  | `rail_joint_max_speed` | 2.094, 2.094, 2.513, 3.142, 3.142, 3.142 rad/s | 최고 150/150/180/225/225/225 °/s 의 80%. USD `max_velocity`(실습1 로그 `demo18_stage.log` 485-490행)와 두산 M0609 사양이 같다(Simu 9/18) |
+  | `rail_joint_max_accel` | 4, 4, 4, 6, 6, 6 rad/s² | Simu 제안(사양 근거 없음, 흔들림을 줄이려고 낮게, 판단) |
+  | `rail_tcp_max_speed` | 0.8 m/s | 두산 TCP 1.0 m/s 의 80%. 관절 사다리꼴의 TCP 최고 속도(FK, `rail_tcp_offset_m` = link_6 z 0.19671)가 넘으면 속도 f·가속 f² 로 줄인다 |
+  | `rail_max_speed`, `rail_max_accel` | 0.8, 0.8 m/s · 1.0, 1.0 m/s² | 레일 실물 없음, USD 무제한. Simu 제안 1.0 m/s 의 80%, 가속은 제안값 |
+  | `rail_command_rate_hz` | 50 | 80% 속도에서 20 Hz 면 점 간격이 TCP 4.3 cm(스테이지는 점을 바로 드라이브 목표로 넣는다), 50 Hz 면 1.7 cm |
+
+  - 궤적은 **동기화 사다리꼴**이다(`refill_sequence.trapezoid_points`). 모든 관절이 같이 출발·도착하고, 축마다 속도·가속을 넘지 않는다. 짧은 이동은 삼각형이다.
+  - 가감속 없이 속도만 올리지 않는다. `rail_joint_max_speed` 를 주고 `rail_joint_max_accel` 을 비우면(`[0.0]`) 기동하지 않는다. 둘 다 `[0.0]` 이면 `max_joint_speed` 등속이다.
+- 상태 끊김(레일 모드): `joint_states`·`rail/joint_states` 가 stale(1.0 s, 계약 4절)이면 명령을 멈추고 `stale_grace_s`(3 s wall) 동안 다시 오기를 기다렸다가 이어 간다. 안 오면 실패다.
+  Isaac 창 모드는 한 틱이 느리거나 timeline 복구 중에 세 상태 토픽이 같이 끊길 수 있다(Simu 9/18, 9/17 로그에 0.7 s 공백). 수신 간격이 `state_gap_warn_s`(0.2 s)보다 길면 `… 수신 공백 N s(wall)` WARN 한 줄을 남긴다(L3 에서 시한 근거를 모으려고).
 - teach: `config/m0609_rail_teach.yaml`(설치 경로 `share/rokey_p3_manipulation/config/`, `rail_teach_file` 로 덮는다). 슬롯 a·b 마다 단계 목록이다.
   단계는 레일만(`rail`), 팔만(`joints`, 선택 `tolerance_rad`), 그리퍼만(`gripper`) 셋 중 하나다. 홈(`home.joints`·`home.rail`)도 이 파일 것을 쓴다(`home_joint_positions` 는 쓰지 않는다).
   값의 출처(실측·IK)는 파일 머리에 적었다. 기동 때 검사하고 틀리면 노드가 뜨지 않는다.
@@ -181,12 +195,13 @@ orchestrator 가 `/m0609/refill` 로 구동한다. **레일은 `/m0609/refill` �
   - 잡기 뒤 놓기 전까지는 매 단계 뒤 낙하(`holding` false)를 본다.
 - 홈 복귀: 팔이 접힌 자세면 레일 홈 → 팔 홈(스테이지 selfdemo 순서). 단계 중간에 끊겼으면 지나온 팔 자세를 거꾸로 되짚어 접힌 자세로 간 뒤 같은 순서다.
   레일이 선반 앞에 있을 때 홈 자세로 곧장 가면 팔이 선반에 닿을 수 있어서다(Simu: 홈 자세로 레일이 선반 쪽에 가다 막혔다, 판단). 성공·실패는 결과 전, 취소는 결과 뒤인 것은 같다.
-- 시간(계산, 미실행): `max_joint_speed` 0.3 에서 팔 31.5 s + 레일 10.8-12.0 s ≈ 44 s 에 도착 대기가 더해진다. `refill_timeout_s` 90 s 안이다.
+- 시간(계산, 미실행): 기본(80%)에서 팔 11.4 s + 레일 4.9-5.3 s ≈ 17 s 에 settle 0.8 s·도착 대기가 더해진다(9/18 첫 판 0.3 rad/s 등속은 ≈ 44 s). `refill_timeout_s` 90 s 안이다.
 - 띄우기(스테이지는 [sim README](../../sim/README.md) 의 `demo-ros-refill` 절):
 
 ```bash
-ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true -p rail_enabled:=true -p max_joint_speed:=0.3
+ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true -p rail_enabled:=true
 ```
 
   기동 줄 `rail on. teach=… joints=['rail_x', 'rail_y'] home_rail=[0.0, 0.0] safe=['raise', 'retreat']` 로 확인한다.
-- 검증: L1 `test/test_m0609_rail.py`(teach 검사, 접힌 자세에서만 레일, 레일 도착 대기, 레일 시한 초과 abort, 되짚기 복귀, 밀림 WARN, insert 허용오차, 레일 끔 회귀). Isaac 은 미실행이다.
+- 검증: L1 `test/test_m0609_rail.py`(teach 검사, 접힌 자세에서만 레일, 레일 도착 대기, 레일 시한 초과 abort, 되짚기 복귀, 밀림 WARN, insert 허용오차, 레일 끔 회귀,
+  사다리꼴 속도·가속·동기화, TCP 상한, 속도만 주면 거부, 상태 끊김 유예·수신 공백 WARN). Isaac 은 미실행이다.

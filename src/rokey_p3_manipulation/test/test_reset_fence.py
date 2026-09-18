@@ -236,7 +236,8 @@ def m0609_harness(nodes, monkeypatch, start):
              'stop_homing', '_accept_refill', '_execute_refill', '_publish_feedback', '_run_refill',
              '_wait_for_hold', '_stopped', '_return_home', '_limit_text', 'close', '_on_holding', '_end_goal',
              '_go_home', '_run_fixed_steps', '_run_rail_steps', '_apply_gripper', 'rail_positions', 'send_rail_command',
-             'move_rail_to', '_rail_home', '_all_safe_poses', '_fold_tolerance', '_warn_rail_drift', '_on_rail_states')
+             'move_rail_to', '_rail_home', '_all_safe_poses', '_fold_tolerance', '_warn_rail_drift', '_on_rail_states',
+             '_arm_points', '_rail_points', '_wait_fresh', '_note_gap', '_period')
     node = type('M0609Harness', (), {n: getattr(m0609.M0609ArmNode, n) for n in names})()
     _common(node, m0609, monkeypatch)
     node._joints = m0609.Freshness(m0609.STALE_JOINTS_S)
@@ -261,7 +262,16 @@ def m0609_harness(nodes, monkeypatch, start):
     node._rail_joint_names = ['rail_x', 'rail_y']
     node._rail_tolerance = 0.01
     node._rail_timeout = 2.0
-    node._max_rail_speed = 0.2
+    node._rail_max_speed = (0.2, 0.2)
+    node._rail_max_accel = None
+    node._joint_speed_limits = None
+    node._joint_accel_limits = None
+    node._stale_grace = 3.0
+    node._tcp_model = None
+    node._tcp_max_speed = 0.0
+    node._rail_command_rate = 50.0
+    node._gap_warn = 0.2
+    node._last_seen = {}
     node._arm_trail = []
     node.plant = _Plant(node, start)
     node.joints = _Pub(node.plant.command)

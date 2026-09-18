@@ -134,6 +134,58 @@ def interpolate(start, goal, max_step):
     return points
 
 
+def trapezoid_points(start, goal, max_speed, max_accel, period):
+    """동기화 사다리꼴 궤적 점. 모든 축이 같이 출발해 같이 도착하고, 축마다 속도·가속 한계를 넘지 않는다.
+
+    진행률 s(0→1)를 가속·등속·감속으로 움직인다. s 의 속도·가속 상한은 축마다 (한계 ÷ 이동량) 중 가장 작은 값이다.
+    가장 빡빡한 축이 한계에 닿는다. 짧은 이동은 등속 없이 삼각형이다.
+    점은 `period` 초 간격이고 마지막 점은 goal 그대로다.
+    움직임이 없으면 goal 하나다.
+    """
+    start = tuple(float(value) for value in start)
+    goal = tuple(float(value) for value in goal)
+    if not len(start) == len(goal) == len(max_speed) == len(max_accel):
+        raise RefillPlanError('사다리꼴: 시작·목표·속도·가속 길이가 다르다')
+    if not all(v > 0.0 for v in max_speed) or not all(a > 0.0 for a in max_accel) or not period > 0.0:
+        raise RefillPlanError('사다리꼴: 속도·가속·주기는 양수여야 한다')
+    moving = [(abs(g - s), v, a) for s, g, v, a in zip(start, goal, max_speed, max_accel, strict=True)
+              if abs(g - s) > 1e-12]
+    if not moving:
+        return [goal]
+    speed = min(v / d for d, v, _ in moving)
+    accel = min(a / d for d, _, a in moving)
+    ramp = speed / accel
+    if speed * ramp >= 1.0:                      # 최고 속도에 닿기 전에 반을 지난다: 삼각형
+        ramp = math.sqrt(1.0 / accel)
+        speed = accel * ramp
+        cruise = 0.0
+    else:
+        cruise = (1.0 - speed * ramp) / speed
+    total = 2.0 * ramp + cruise
+
+    def progress(t):
+        if t < ramp:
+            return 0.5 * accel * t * t
+        if t < ramp + cruise:
+            return 0.5 * accel * ramp * ramp + speed * (t - ramp)
+        rest = max(0.0, total - t)
+        return 1.0 - 0.5 * accel * rest * rest
+
+    points = []
+    count = max(1, math.ceil(total / period - 1e-9))
+    for index in range(1, count + 1):
+        ratio = progress(min(total, index * period))
+        points.append(tuple(s + (g - s) * ratio for s, g in zip(start, goal, strict=True)))
+    points[-1] = goal
+    return points
+
+
+def peak_speed(points, period, position_of):
+    """이웃한 점 사이 `position_of`(예: FK 의 TCP 위치) 이동 ÷ period 의 최댓값."""
+    positions = [position_of(point) for point in points]
+    return max((math.dist(a, b) / period for a, b in zip(positions, positions[1:], strict=False)), default=0.0)
+
+
 def clamp(joints, limits):
     """관절 한계로 자른다. limits 는 (low, high) 쌍의 목록."""
     return tuple(min(max(float(value), float(low)), float(high))
