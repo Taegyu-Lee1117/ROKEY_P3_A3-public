@@ -65,6 +65,9 @@ M0609 보충 팔. `ros2 run rokey_p3_manipulation m0609_arm`. 계약 2.1절 M060
 - 서버: `/m0609/refill` (`Refill`, 90 s sim). 인터락은 없다. M0609 는 고정이라 베이스가 없다. 조제실 스테이지의 레일 위 M0609 는 `rail_enabled` 로 켠다(아래 [레일 위 M0609](#레일-위-m0609-rail_enabled)).
 - 순수 로직: `refill_sequence.py` — 슬롯별 waypoint 순서(선반 접근 → 잡기 → 들기 → 슬롯 접근 → 삽입 → 후퇴), 보간, 도착 판정. `test/test_refill_sequence.py` 가 L1 이다.
 - v0 는 레일 없는 고정 스테이지의 **관절 waypoint 티칭**이다. 운영 노드는 목표 TCP 자세를 만들거나 IK 를 호출하지 않는다. Isaac `selfdemo` 의 Lula IK 로 waypoint 후보를 뽑을 수 있지만, 그 솔버는 이 ROS 노드의 실행 경로에 없다.
+- 순수 로직: `clearance.py` — 레일 teach 경로의 여유 거리(오프라인, 노드는 안 쓴다). #144 FK 로 링크 collision bbox(`config/m0609_collision.yaml`, master02 자산에서 읽음)를
+  월드 OBB 로 놓고 조제실 스테이지 박스(선반·조제기·투입구, layout.py 값을 옮김)까지 최소 거리를 잰다. bbox 가 convexHull 을 감싸서 표의 값은 실제 여유보다 작거나 같다.
+  `python3 -m rokey_p3_manipulation.clearance config/m0609_rail_teach.yaml config/m0609_collision.yaml` 로 슬롯마다 표를 낸다. `test/test_clearance.py` 가 L1 이다(실습3 접촉 재현 포함).
 - 순수 로직: `m0609_kinematics.py` — M0609 **명목** 기구학(정기구학, 야코비안, 감쇠 Newton 역기구학, 관절 한계·손목 특이점 검사).
   P2(`ROKEY_P2_B2` `56d8246`)에서 옮겼고 **노드는 실행 중에 쓰지 않는다.** 레일 teach 의 IK 점을 오프라인으로 푸는 데 썼다(아래 레일 절).
   기본값은 blue URDF 명목값이다. TCP 오프셋은 그리퍼가 달라 기본값이 없다. 9/18 에 TCP = `link_6` z 0.19671 m(Simu)로 두고
