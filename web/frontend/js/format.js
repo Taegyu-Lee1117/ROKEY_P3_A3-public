@@ -189,3 +189,44 @@ export function wallClock(iso) {
   if (Number.isNaN(d.getTime())) return '—';
   return d.toLocaleTimeString('ko-KR', { hour12: false });
 }
+
+// ---- 보충 약통·수납 종류 ------------------------------------------------
+//
+// 색은 Isaac 스테이지(sim/standalone/p3sim/layout.py 의 COLORS)와 **같은 값**이다.
+// 같은 물건이 두 화면에 다른 색으로 보이면 안 된다.
+//
+// 다만 이 값들은 조명을 받는 3D 장면용이라 어두운 UI 에서 글자색으로 쓰면 대비가 모자란다
+// (모듈 #8C4CCC 는 3.31:1). 그래서 **색 견본(작은 사각형)으로만** 쓰고 글자는 일반 색으로 쓴다.
+// 견본은 색을 보여주는 것이 목적이라 대비 규칙의 대상이 아니다.
+
+export const CANISTER_KIND = {
+  cylinder: { ko: '원통형', color: '#F28C26' },
+  module:   { ko: '모듈형', color: '#8C4CCC' },
+};
+
+export const REFILL_TARGET = {
+  round:  { ko: '원형 수납통' },
+  module: { ko: '모듈 수납' },
+};
+
+/** 보충 한 줄. 아는 것만 찍는다 — 모르는 kind·target 은 서버가 null 로 준다. */
+export function refillSummary(r) {
+  if (!r) return null;
+  const kind = r.kind && CANISTER_KIND[r.kind] ? CANISTER_KIND[r.kind].ko : null;
+  const target = r.target && REFILL_TARGET[r.target] ? REFILL_TARGET[r.target].ko : null;
+  const head = kind && target ? `${kind} → ${target}` : (kind || target || null);
+  const where = r.cell ? `칸 ${r.cell}` : null;
+  const what = [r.item, r.slot].filter(Boolean).join(' ');
+  return {
+    color: r.kind && CANISTER_KIND[r.kind] ? CANISTER_KIND[r.kind].color : null,
+    what,                                   // "drug-amox A"
+    // 타임라인은 좁아서 약품·슬롯을 빼고 종류·칸만 쓴다. 약품은 조제기 패널에 이미 있다.
+    short: [head, where].filter(Boolean).join(' · '),
+    text: [what, head, where].filter(Boolean).join(' · '),
+    tip: [
+      r.seed !== null && r.seed !== undefined ? `seed ${r.seed}` : null,
+      r.draw !== null && r.draw !== undefined ? `draw ${r.draw}` : null,
+      r.clearance !== null && r.clearance !== undefined ? `clearance ${r.clearance} m` : null,
+    ].filter(Boolean).join(' · '),
+  };
+}
