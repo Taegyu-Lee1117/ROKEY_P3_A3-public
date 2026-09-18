@@ -58,7 +58,8 @@ def shelves(params):
         parts, centers = shelf_boxes(origin, spec["cols"], spec["rows"], params["cell"], params["shelf_depth"],
                                      plinth=spec["plinth"], board=params["board"], open_top=spec["open_top"])
         prefix = _pascal(spec["name"])
-        boxes += [box._replace(name=prefix + box.name) for box in parts]
+        color = COLORS.get(f"shelf_{spec['name']}", COLORS["shelf"])
+        boxes += [box._replace(name=prefix + box.name, color=color) for box in parts]
         kind = spec["type"]
         size = dict(params[kind])
         height = size["height"] if kind == "cylinder" else size["z"]

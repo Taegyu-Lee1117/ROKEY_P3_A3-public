@@ -804,6 +804,7 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 - 실습6(9/18, main `6f59377`, v2 단독 창 모드) 뒤 고친 것(미실행):
   - 받침대 무지개 줄: 녹색 승강판 윗면과 회색 받침대 윗면이 `rail_z` 0 에서 둘 다 z 0.60 인 겹친 면(z-fighting)으로 봤다(판단). v2 에서만 받침대를 판 두께 0.04 만큼 짧게 했다.
   - 링크 visuals 경고: 9/17-9/18 Kit 로그를 모으니 실행마다 인스턴스 visuals 하나에 대한 경고 한 쌍이 나오고, 대상이 대개 link_2 이지만 가끔 그리퍼 `right_outer_knuckle` 이었다(같은 코드, 마클2 집계). 너클 메시에는 GeomSubset 이 없다. 그래서 "GeomSubset 메시" 가 아니라 Fabric 의 인스턴스 채우기 경합으로 보고(판단), 로봇 아래 **모든** instanceable `visuals`(팔·그리퍼)를 첫 앱 업데이트 전에 푼다(`link_visuals made non-instanceable count=… parts=…`).
+  - 재범 실습6 화면 답(마클2 전달): 선반 네 개가 "이어진 1개의 직사각형 선반" 으로 보였다. 그래서 선반마다 색을 달리했다(바닥 왼쪽·오른쪽 회색 두 톤, 위 왼쪽·오른쪽 나무색 두 톤). 위치·크기는 그대로다(팔 teach 불변). 약통 색은 정상이었고(원통 노랑, 모듈 보라), 회색 캡처는 캡처 방식 탓이었다(마클2).
   - `omni.hydra … MF0609_2_1/Scene/mesh update topology/point without updating normal, fallback to smooth normal`: 인스턴스를 푼 뒤 한 번 나온다. 메시에 법선은 저작돼 있다(마클2 자산 읽기). 모양은 같고 음영만 달라질 수 있는 알림으로 본다(판단, 조치 없음).
 
 ### 재범 실습3 대응 (9/18)

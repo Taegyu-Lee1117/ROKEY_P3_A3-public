@@ -1120,3 +1120,14 @@ class SceneV2Test(unittest.TestCase):
         self.assertTrue(all(c["present"] for c in data["cells"]))
         self.assertEqual({"round", "module"}, set(data["targets"]))
         self.assertGreater(len(data["obstacles"]), 20)
+
+    def test_v2_shelves_have_their_own_colours(self):
+        layout = STAGE.room(STAGE.parse_args(["--scene", "v2"]))
+        colours = {}
+        for box in layout["boxes"]:
+            for prefix in ("FloorLeft", "FloorRight", "UpperLeft", "UpperRight"):
+                if box.name.startswith(prefix):
+                    colours.setdefault(prefix, set()).add(box.color)
+        self.assertEqual(4, len(colours))
+        self.assertTrue(all(len(c) == 1 for c in colours.values()))
+        self.assertEqual(4, len({next(iter(c)) for c in colours.values()}))  # 재범 실습6: read as one rectangle
