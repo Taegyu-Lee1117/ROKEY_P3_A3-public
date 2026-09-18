@@ -75,3 +75,4 @@
 | `master02` venv 에 pip 설치 | **정함: 허용(9/17 저녁, 재범, 작전 세션 전달).** 관제 웹 백엔드 requirements 를 venv 안에 설치한다. sudo 없음 |
 | 9/21 범위 | 보기 + 리셋 버튼까지인지, 요청 넣기까지인지 |
 | 포트 | 정하지 않았다. 9/17 관측으로는 8000-8010 이 비어 있다 |
+| **저장소 (이력 조회)** | 정하지 않았다. **지금 백엔드에는 저장소가 없다** — `state.py` 가 메모리에만 이벤트를 모으고, 재시작하면 화면이 빈다(`grep -riE 'sqlite|postgres|database' web/backend/app/` 0건). 화면이 "어제 run" 이나 주문 이력을 보여 주려면 무언가 필요하다. **제안: run 별 JSONL 이 계속 원본(authoritative)이고, 웹 백엔드가 조회용 SQLite 하나를 둔다.** JSONL 에서 읽어 채우며 판정을 다시 내리지 않는다 — 두 곳이 다르면 JSONL 이 맞다. [orchestrator 설명](../../src/rokey_p3_orchestrator/README.md)의 구분이 그대로 유지된다. 로봇 제어 경로에는 여전히 DB 가 없다(FSM 은 메모리) |
