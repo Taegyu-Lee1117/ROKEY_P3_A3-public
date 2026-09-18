@@ -643,7 +643,7 @@ class Ur5TcpAndCameraArgsTest(unittest.TestCase):
         args = STAGE.parse_args([])
         self.assertEqual([640, 480], args.camera_resolution)  # 9/17 7ae2879: 1280x720 gave 2.9 Hz
         self.assertEqual(0.003, args.ur5_tcp_speed)
-        self.assertEqual(0.0007, args.tcp_speed)
+        self.assertEqual(0.8, args.tcp_max_speed)  # 재범 실습1: 80% of the M0609 1.0 m/s TCP spec
 
     def test_ur5_tcp_reads_forward_kinematics(self):
         source = (Path(__file__).resolve().parents[1] / "standalone" / "p3sim" / "ur5_cell.py").read_text()
@@ -843,7 +843,7 @@ class TimelineStopContextTest(unittest.TestCase):
         self.assertIn("timeline_stop_context timeline=", callback)
         self.assertIn("trace.dump()", callback)
         loop = source.split("        while not stop_event.is_set()", 1)[1]
-        self.assertLess(loop.index("trace.next_tick("), loop.index("world.step(render=True)\n            updates += 1"))
+        self.assertLess(loop.index("trace.next_tick("), loop.index("step_world()\n            updates += 1"))
 
 
 class RosRefillTest(unittest.TestCase):
@@ -875,3 +875,47 @@ class RosRefillTest(unittest.TestCase):
         self.assertIn("ros_refill_update(closed)", ros_branch)
         reset = source.split("def do_reset_steps(", 1)[1].split("\n        def ", 1)[0]
         self.assertIn('arm["ros_refill"].update(local=None', reset)
+
+
+class Practice1Test(unittest.TestCase):
+    """재범 실습1 (9/18): swing, speed 80%, visible 2-axis rail."""
+
+    def test_speed_defaults_are_80_percent(self):
+        from p3sim import motion
+
+        args = STAGE.parse_args([])
+        self.assertAlmostEqual(0.8, args.rail_speed)
+        self.assertEqual(list(motion.JOINT_SPEED), args.joint_max_speed)
+        for limit, top in zip(args.joint_max_speed, motion.JOINT_MAX_SPEED, strict=True):
+            self.assertAlmostEqual(0.8 * top, limit, places=3)
+        # USD maxVelocity from the practice-1 log equals Doosan's spec in deg/s
+        import math
+        self.assertEqual([150, 150, 180, 225, 225, 225], [round(math.degrees(v)) for v in motion.JOINT_MAX_SPEED])
+
+    def test_trapezoid_profile(self):
+        from p3sim import motion
+
+        d, v, a = 1.04, 0.8, 1.0  # shelf to inlet a on the rail
+        total = motion.trapezoid_duration(d, v, a)
+        self.assertAlmostEqual(d / v + v / a, total)
+        self.assertEqual(0.0, motion.trapezoid_fraction(0.0, d, v, a))
+        self.assertEqual(1.0, motion.trapezoid_fraction(total, d, v, a))
+        self.assertAlmostEqual(0.5, motion.trapezoid_fraction(total / 2, d, v, a), places=6)
+        samples = [motion.trapezoid_fraction(total * k / 100, d, v, a) for k in range(101)]
+        self.assertEqual(samples, sorted(samples))
+        steps = [b - a_ for a_, b in zip(samples[:-1], samples[1:], strict=True)]
+        self.assertLessEqual(max(steps) * d / (total / 100), v + 1e-6)  # never faster than vmax
+        # short move: triangle profile, never reaches vmax
+        self.assertAlmostEqual(2 * (0.1 / a) ** 0.5, motion.trapezoid_duration(0.1, v, a))
+        self.assertEqual(0.0, motion.trapezoid_duration(0.0, v, a))
+
+    def test_clamp_step(self):
+        from p3sim import motion
+
+        self.assertEqual((0.1, -0.1, 0.05), motion.clamp_step((0, 0, 0), (1, -1, 0.05), (0.1, 0.1, 0.1)))
+
+    def test_held_objects_move_after_the_physics_step(self):
+        source = (Path(__file__).resolve().parents[1] / "standalone" / "pharmacy_stage.py").read_text()
+        body = source.split("        def step_world():", 1)[1].split("\n        def ", 1)[0]
+        self.assertLess(body.index("world.step(render=False, update_fabric=True)"), body.index("demo_follow()"))
+        self.assertLess(body.index("ros_refill_follow()"), body.index("world.render()"))

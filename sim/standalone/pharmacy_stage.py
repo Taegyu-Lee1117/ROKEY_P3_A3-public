@@ -31,6 +31,7 @@ import minimal_clock as clock  # noqa: E402  (/clock graph, SIGINT flag, env sum
 import m0609_refill_stage as refill  # noqa: E402  (app config, light, livestream default, app_state log)
 from p3sim import belt as beltlib  # noqa: E402
 from p3sim import layout as roomlib  # noqa: E402
+from p3sim import motion  # noqa: E402
 from p3sim import bridge, common, diag, pouch  # noqa: E402
 from p3sim import reset as resetlib  # noqa: E402
 from p3sim import scene  # noqa: E402
@@ -159,7 +160,9 @@ def build_parser():
     parser.add_argument("--rail-origin", type=common.xyz, default=ROOM["rail_origin"],
                         help="rail centre on the floor = rail joint zero, m")
     parser.add_argument("--rail-origin-y", type=float, help="overrides only the y of --rail-origin, m")
-    parser.add_argument("--rail-speed", type=common.positive_float, default=0.2, help="selfdemo rail speed, m/s")
+    parser.add_argument("--rail-speed", type=common.positive_float, default=motion.RAIL_SPEED,
+                        help="selfdemo rail top speed, m/s (80%% of our 1.0 m/s proposal; 9/17 value was 0.2)")
+    parser.add_argument("--rail-accel", type=common.positive_float, default=motion.RAIL_ACCEL, help="m/s^2")
     parser.add_argument("--reach-offset", "--shelf-standoff", dest="reach_offset", type=float, nargs=2,
                         default=list(ROOM["reach_offset"]), metavar=("DX", "DY"),
                         help="selfdemo: shelf canister minus robot base (x, y) when the rail parks at the shelf")
@@ -177,7 +180,12 @@ def build_parser():
     parser.add_argument("--grip-link", default=refill.DEFAULT_GRIP_LINK)
     parser.add_argument("--tcp-offset", type=common.xyz, default=refill.DEFAULT_TCP_OFFSET)
     parser.add_argument("--tool-quat", type=common.quat, default=refill.DEFAULT_TOOL_QUAT)
-    parser.add_argument("--tcp-speed", type=common.positive_float, default=0.0007, help="m per update")
+    parser.add_argument("--tcp-max-speed", type=common.positive_float, default=motion.TCP_SPEED,
+                        help="selfdemo TCP top speed on straight moves, m/s (80%% of the M0609 1.0 m/s spec; until "
+                             "9/18 the stage moved 0.0007 m per update, about 0.04 m/s)")
+    parser.add_argument("--tcp-accel", type=common.positive_float, default=motion.TCP_ACCEL, help="m/s^2")
+    parser.add_argument("--joint-max-speed", type=common.positive_float, nargs=6, default=list(motion.JOINT_SPEED),
+                        metavar="RAD_S", help="selfdemo per-joint speed cap joint_1..6 (80%% of USD maxVelocity)")
     parser.add_argument("--clearance", type=common.positive_float, default=ROOM["clearance"])
     parser.add_argument("--grip-depth", type=common.non_negative_float, default=ROOM["grip_depth"])
     parser.add_argument("--phase-pause-s", type=common.non_negative_float, default=0.5)
@@ -730,7 +738,8 @@ def run(args):
                     demo = arm["demo"]
                     if demo["attach"] is not None:
                         demo["attach"]["local"] = None
-                    demo.update(seq=None, closed=False, rail_hold=None, cycle_letter="a", respawn_check=None)
+                    demo.update(seq=None, closed=False, rail_hold=None, cycle_letter="a", respawn_check=None,
+                                  arm_cmd=None)
             if canisters:  # canisters moved by refills go back to their cells
                 trace.mark(f"canisters.teleport_home(n={len(canisters)})")
                 for cell_key, (_path, obj) in canisters.items():
@@ -821,7 +830,8 @@ def run(args):
                 f"home={common.format_values(home_xyz)} "
                 f"grasp={'physics' if args.physics_grasp else 'attach(follow)'} "
                 f"loop={args.refill_loop or 'forever'} "
-                f"reach_offset={args.reach_offset} tcp_speed={args.tcp_speed} rail_speed={args.rail_speed}")
+                f"reach_offset={args.reach_offset} tcp_max_speed={args.tcp_max_speed} tcp_accel={args.tcp_accel} "
+                f"rail_speed={args.rail_speed} rail_accel={args.rail_accel} joint_max_speed={args.joint_max_speed}")
             return demo
 
         def refill_plan(letter):
@@ -945,13 +955,7 @@ def run(args):
                     log(f"refill_ros released inlet={inlet or 'none'} canister={common.format_values(can_xyz)} "
                         f"sim_time={sim_now():.3f} respawn_in_s={args.respawn_delay_s}")
             if ros_refill["local"] is not None:
-                local_xyz, local_quat = ros_refill["local"]
-                trace.mark("canister.teleport_follow")
-                ros_refill["canister"].set_world_pose(
-                    position=np.array(refill.tcp_world(link_xyz, link_quat, local_xyz)),
-                    orientation=np.array(refill.quat_multiply(link_quat, local_quat)))
-                ros_refill["canister"].set_linear_velocity(np.zeros(3))
-                ros_refill["canister"].set_angular_velocity(np.zeros(3))
+                ros_refill_follow()
             elif ros_refill["respawn_at"] is not None and sim_now() >= ros_refill["respawn_at"]:
                 ros_refill["respawn_at"] = None
                 trace.mark("canister.teleport_respawn")
@@ -960,6 +964,42 @@ def run(args):
                 ros_refill["canister"].set_linear_velocity(np.zeros(3))
                 ros_refill["canister"].set_angular_velocity(np.zeros(3))
                 log(f"refill_ros respawn canister_home={common.format_values(ros_refill['home'])}")
+
+        def ros_refill_follow():
+            ros_refill = arm.get("ros_refill") if arm is not None else None
+            if not ros_refill or ros_refill["local"] is None:
+                return
+            grip = ros_refill["grip"].get_world_pose()
+            link_xyz, link_quat = tuple(map(float, grip[0])), tuple(map(float, grip[1]))
+            local_xyz, local_quat = ros_refill["local"]
+            trace.mark("canister.teleport_follow")
+            ros_refill["canister"].set_world_pose(position=np.array(refill.tcp_world(link_xyz, link_quat, local_xyz)),
+                                                  orientation=np.array(refill.quat_multiply(link_quat, local_quat)))
+            ros_refill["canister"].set_linear_velocity(np.zeros(3))
+            ros_refill["canister"].set_angular_velocity(np.zeros(3))
+
+        def something_held():
+            demo = arm.get("demo") if arm is not None else None
+            if demo and demo.get("attach") and demo["attach"].get("local") is not None:
+                return True
+            return ros_refill_holding() or (cell is not None and cell.held is not None)
+
+        def step_world():
+            """One update. While something is held by teleport, step physics only, move the held object to the
+            gripper's new pose, then render: otherwise the rendered frame shows the canister where gravity and the
+            finger contacts left it during the step, one update behind the gripper (재범 실습1 P1: the lifted
+            canister swung back and forth — our reading, not confirmed)."""
+            if not something_held():
+                world.step(render=True)
+                return
+            world.step(render=False, update_fabric=True)
+            if arm is not None and arm.get("demo"):
+                demo_follow()
+            ros_refill_follow()
+            if cell is not None:
+                cell.follow()
+            trace.mark("world.render(after_follow)")
+            world.render()
 
         def ros_refill_holding():
             ros_refill = arm.get("ros_refill") if arm is not None else None
@@ -1027,13 +1067,15 @@ def run(args):
                 tcp_start = refill.tcp_world(link_pose[0], link_pose[1], args.tcp_offset)
                 rail_goal = goal if kind == "rail" else demo["rail_hold"]
                 arm_now = robot.get_joint_positions()[arm["arm_idx"]]
+                dt = world.get_rendering_dt()
                 if kind == "rail":
                     demo["start"] = rail_start
-                    distance = max(abs(goal[0] - demo["start"][0]), abs(goal[1] - demo["start"][1]))
-                    demo["steps"] = max(1, int(distance / (args.rail_speed * world.get_rendering_dt())))
+                    demo["profile"] = (math.dist(goal, rail_start), args.rail_speed, args.rail_accel)
+                    demo["steps"] = max(1, math.ceil(motion.trapezoid_duration(*demo["profile"]) / dt))
                 elif kind == "tcp":
                     demo["start"] = tcp_start
-                    demo["steps"] = refill.interpolation_steps(demo["start"], goal, args.tcp_speed)
+                    demo["profile"] = (math.dist(goal, tcp_start), args.tcp_max_speed, args.tcp_accel)
+                    demo["steps"] = max(1, math.ceil(motion.trapezoid_duration(*demo["profile"]) / dt))
                 else:
                     demo["steps"] = demo["settle_updates"]
                 log(f"refill cycle={seq.cycle} inlet={demo['cycle_letter']} phase={phase} kind={kind} "
@@ -1078,7 +1120,8 @@ def run(args):
                 if event:
                     report_cycle(event)
                 return
-            alpha = (demo["step"] + 1) / demo["steps"]
+            alpha = (motion.trapezoid_fraction((demo["step"] + 1) * world.get_rendering_dt(), *demo["profile"])
+                     if kind != "hold" else 1.0)
             if kind == "rail":
                 arm["command"](arm["rail_idx"], [demo["start"][0] + alpha * (goal[0] - demo["start"][0]),
                                                  demo["start"][1] + alpha * (goal[1] - demo["start"][1])])
@@ -1110,6 +1153,18 @@ def run(args):
             action, solved = demo["solver"].compute_inverse_kinematics(
                 target_position=flange, target_orientation=np.array(args.tool_quat))
             if solved:
+                # Joint speed cap (80% of USD maxVelocity) relative to the last commanded arm targets.
+                indices = [int(i) for i in action.joint_indices]
+                order = [list(map(int, arm["arm_idx"])).index(i) for i in indices]
+                previous = demo.get("arm_cmd")
+                if previous is None:
+                    current = arm["articulation"].get_joint_positions()
+                    previous = {i: float(current[i]) for i in indices}
+                dt = world.get_rendering_dt()
+                limited = motion.clamp_step([previous[i] for i in indices], [float(v) for v in action.joint_positions],
+                                            [args.joint_max_speed[k] * dt for k in order])
+                demo["arm_cmd"] = dict(zip(indices, limited, strict=True))
+                action.joint_positions = np.array(limited)
                 trace.mark("m0609.apply_action(ik)")
                 arm["articulation"].apply_action(action)
             elif not_ready_ik.hit():
@@ -1285,7 +1340,7 @@ def run(args):
                 if arm is not None and arm.get("ros_refill"):
                     arm["ros_refill"].update(local=None, closed=False, respawn_at=None)
                 if arm is not None and arm.get("demo"):
-                    arm["demo"].update(seq=None, closed=False, rail_hold=None, respawn_check=None)
+                    arm["demo"].update(seq=None, closed=False, rail_hold=None, respawn_check=None, arm_cmd=None)
                     if arm["demo"]["attach"] is not None:
                         arm["demo"]["attach"]["local"] = None
                 if cell is not None:
@@ -1345,7 +1400,7 @@ def run(args):
             else:
                 selfdemo_update()
             trace.mark("world.step")
-            world.step(render=True)
+            step_world()
             updates += 1
             observe_belt()
             now = time.monotonic()
