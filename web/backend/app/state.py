@@ -24,6 +24,7 @@ from app.alarms import (
     STALE_WALL_S,
     STATE_NAMES,
     evaluate_alarms,
+    outcome_for,
 )
 from app.orchestrator_view import event_key, phase_for
 from app.request_detail import parse_request_detail
@@ -254,6 +255,9 @@ class WorldState:
                 "item_id": extra.get("item_id"),
                 "state": st["state"],
                 "state_name": STATE_NAMES.get(st["state"], str(st["state"])),
+                # 결말 한 낱말. HOLD_RETURN 이 정상 완주와 이상으로 갈리므로,
+                # 화면이 state_name·reason 을 다시 조합하지 않게 서버가 파생한다.
+                "outcome": outcome_for(st["state"], st["reason"]),
                 "reason": st["reason"],
                 "stamp": st["stamp"],
             })
