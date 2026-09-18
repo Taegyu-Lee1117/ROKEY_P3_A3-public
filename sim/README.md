@@ -10,6 +10,35 @@ sim/
     └── p3sim/      # 공용 부품: 순수(common, geometry, bridge, belt, pouch, reset, layout)와 Isaac(scene)
 ```
 
+## 병원 배치 씬 (별도 자산)
+
+`scenes/hospital_layout.usda` 는 병원·컨베이어·조제기·로봇의 배치와 참조만 담은 텍스트 USD 다.
+Isaac Collect Asset 이 복사한 NVIDIA 자산은 저장소에 넣지 않는다. 이 씬은 기존
+`pharmacy_stage.py` 와 별개이며 ROS 제어·계약 연결은 아직 없다.
+M0617 과 계약의 M0609 중 어느 로봇을 쓸지는 미결정이다.
+
+팀 자작 자산은 `hospital-custom-assets-20260918.zip` 에서 아래 구조로 푼다.
+ZIP 은 브랜치에 넣지 않는다. 첨부할 Release URL 은 아직 없다.
+해시는 [`scenes/hospital_assets.sha256`](scenes/hospital_assets.sha256)에 있다.
+
+```text
+<custom-assets>/
+├── m0617/m0617/m0617.usd  # 같은 폴더의 SubUSDs 도 필요
+└── material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd
+```
+
+Isaac 자산 루트는 `Isaac/`·`NVIDIA/` 하위 폴더를 가진 `Assets/Isaac/5.1`
+위치를 지정한다. 설치 환경의 로컬 경로나 접근 가능한 자산 서버 URL 을 쓴다.
+다음 명령은 그 경로를 채운 USD 를 만든다. 자작 모델 두 파일이 없으면 실패한다.
+
+```bash
+python3 sim/standalone/prepare_hospital_scene.py --custom-assets /absolute/path/to/custom-assets --isaac-assets-root /absolute/path/to/Assets/Isaac/5.1 --output /tmp/p3-hospital.usda
+```
+
+Isaac Sim 에서 `/tmp/p3-hospital.usda` 를 열어 병원·컨베이어·machine·M0617
+자산이 표시되는지 확인한다. 명령과 로그는 새 L3 기록으로 남긴다.
+이 브랜치의 Isaac 실행은 미실행이다.
+
 ## 단계 요약
 
 "Isaac 실행 확인" 은 마스터에서 누가 언제 어떤 커밋으로 돌려 무엇을 봤는지다. 출처는 작전 세션이 전달한 마클 관측이고, 이 문서 작성자(Simu 세션)가 직접 본 것은 없다.
