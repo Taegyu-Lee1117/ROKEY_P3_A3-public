@@ -31,7 +31,7 @@ function render() {
   const fresh = live && sinceMsg <= PUSH_GRACE_S;
 
   renderHeader(s, conn, fresh, sinceMsg);
-  renderTrip(s, $('trip'), $('trip-meta'));
+  renderTrip(s, $('trip'), $('trip-meta'), fresh);
   renderDispenser(s, $('dispenser'), $('dispenser-meta'), fresh);
   renderSignals(s, $('signals'), $('signals-meta'), fresh, sinceMsg);
   renderAlarms(s, $('alarms'), $('alarms-meta'));

@@ -1,6 +1,7 @@
 // 현재 트립: 모드 배지, request_id, 목적지, 단계, 주문(봉투)별 상태.
 // orchestrator 는 동시에 한 트립만 받으므로(api.md §1) 한 장을 크게 그린다.
 import { el, replace, emptyNote } from '../dom.js';
+import { STALE_CLOCK_S } from '../api.js';
 import {
   modeInfo, isUrgent, orderState, isBadOrder, isPharmacySegmentDone, isPharmacyLapDone,
   PHASE_TRACK, RESET_PHASES, trackIndex, phaseText, DEMO_ZONE,
@@ -61,7 +62,65 @@ function orderRow(o) {
   ]);
 }
 
-export function renderTrip(store, root, metaRoot) {
+/** 트립이 없을 때 무엇을 보여줄지.
+ *
+ *  실습3 에서 사람이 **대기 상태를 "또 멈췄다" 로 읽었다.** 요청이 안 들어와서 가만히
+ *  있었을 뿐인데 회색 "진행 중인 트립 없음" 한 줄로는 그게 정상인지 고장인지 알 수 없었다.
+ *  9/21 은 사람이 웹에서 요청을 넣으며 진행하므로, **"기다리는 중"과 "멈춘 것"이
+ *  한눈에 갈라져야 한다.**
+ *
+ *  서버가 이미 주는 필드만 쓴다 — 새 필드를 요구하지 않는다.
+ */
+function idleState(snap, fresh) {
+  // 1. 갱신이 끊겼다. 지금 상태를 모르므로 "대기 중" 이라고 말하면 안 된다.
+  if (!fresh) {
+    return { cls: 'idle-dead', title: '갱신 멎음', body: '아래 값은 마지막으로 받은 것입니다', live: false };
+  }
+  // 2. 리셋이 도는 중.
+  if (snap.resetInProgress) {
+    return { cls: 'idle-busy', title: '리셋 중', body: '끝나면 새 요청을 받습니다', live: true };
+  }
+  // 3. 리셋은 끝났지만 orchestrator 가 아직 요청을 안 받는다(settle).
+  if (snap.acceptingRequests === false) {
+    let left = '';
+    if (snap.acceptAfterWall) {
+      const s = (new Date(snap.acceptAfterWall).getTime() - Date.now()) / 1000;
+      if (Number.isFinite(s) && s > 0) left = ` (약 ${s.toFixed(1)}초)`;
+    }
+    return { cls: 'idle-busy', title: `리셋 뒤 대기 중${left}`, body: '곧 새 요청을 받습니다', live: true };
+  }
+  // 4. 연결은 살아 있는데 시뮬 시간이 멈췄다. 이건 기다리는 게 아니라 이상이다.
+  const clockStopped = !snap.clock.alive || snap.clock.ageWallS > STALE_CLOCK_S;
+  if (clockStopped) {
+    return { cls: 'idle-bad', title: '시뮬 시간이 멈췄습니다', body: '/clock 을 확인하세요 — 기다리는 상태가 아닙니다', live: false };
+  }
+  // 5. 정상 대기. 요청만 들어오면 바로 돈다.
+  return {
+    cls: 'idle-ready',
+    title: '대기 중',
+    body: '새 요청을 기다립니다',
+    hint: snap.commandsEnabled ? '상단 "요청 넣기" 로 넣을 수 있습니다' : null,
+    live: true,
+  };
+}
+
+function idlePanel(snap, fresh) {
+  const st = idleState(snap, fresh);
+  return el('div', { class: `idle ${st.cls}` }, [
+    el('div', { class: 'idle-head' }, [
+      el('span', { class: `idle-dot${st.live ? ' is-live' : ''}` }),
+      el('span', { class: 'idle-title', text: st.title }),
+    ]),
+    el('div', { class: 'idle-body', text: st.body }),
+    st.hint ? el('div', { class: 'idle-hint', text: st.hint }) : null,
+    // 시뮬이 돌고 있다는 증거를 같이 둔다 — "멈췄나?" 에 대한 답이다.
+    st.live && snap.clock.alive
+      ? el('div', { class: 'idle-proof', text: `시뮬 시간은 흐르고 있습니다 · /clock 생존` })
+      : null,
+  ]);
+}
+
+export function renderTrip(store, root, metaRoot, fresh) {
   const snap = store.snapshot;
   if (!snap) {
     replace(metaRoot, []);
@@ -83,7 +142,7 @@ export function renderTrip(store, root, metaRoot) {
   ].filter(Boolean));
 
   const t = snap.trip;
-  if (!t) return replace(root, emptyNote('진행 중인 트립 없음'));
+  if (!t) return replace(root, idlePanel(snap, fresh));
 
   const m = modeInfo(t.mode);
   const urgent = isUrgent(t.mode);

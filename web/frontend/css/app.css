@@ -597,3 +597,39 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
   white-space: nowrap;
 }
 .fault-badge[hidden] { display: none; }
+
+/* ---------- 트립이 없을 때 ----------
+   "기다리는 중" 과 "멈춘 것" 이 한눈에 갈라져야 한다.
+   실습3 에서 사람이 대기 상태를 "또 멈췄다" 로 읽었다. */
+
+.idle {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; padding: 48px 20px; text-align: center;
+}
+.idle-head { display: flex; align-items: center; gap: 12px; }
+.idle-title { font-size: 34px; font-weight: 700; letter-spacing: -.01em; }
+.idle-body { font-size: 17px; color: var(--fg-dim); }
+.idle-hint { font-size: 14px; color: var(--fg-faint); margin-top: 2px; }
+.idle-proof { font-size: 13px; color: var(--fg-faint); margin-top: 10px; font-family: var(--mono); }
+
+.idle-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--fg-faint); flex: none; }
+/* 살아 있다는 것을 글자 말고도 보이게 한다 — 멈춘 화면과 구분되는 유일한 움직임이다. */
+.idle-dot.is-live { animation: idle-pulse 1.8s ease-in-out infinite; }
+@keyframes idle-pulse { 0%,100% { opacity: 1; transform: scale(1) } 50% { opacity: .35; transform: scale(.82) } }
+
+/* 정상 대기 — 초록. 고장이 아니다. */
+.idle-ready .idle-title { color: var(--ok); }
+.idle-ready .idle-dot { background: var(--ok); }
+
+/* 리셋 중·settle — 진행 중이라는 뜻의 청록. */
+.idle-busy .idle-title { color: var(--mode-3); }
+.idle-busy .idle-dot { background: var(--mode-3); }
+
+/* 시뮬 시간이 멈췄다 — 기다리는 게 아니라 이상이다. */
+.idle-bad .idle-title { color: var(--error); }
+.idle-bad .idle-dot { background: var(--error); }
+.idle-bad .idle-body { color: #ffc9c5; }
+
+/* 갱신이 끊겼다 — 지금 상태를 모른다. 배너가 따로 말하므로 여기서는 회색. */
+.idle-dead .idle-title { color: var(--fg-dim); }
+.idle-dead .idle-dot { background: var(--stale); }
