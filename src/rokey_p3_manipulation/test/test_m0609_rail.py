@@ -1,0 +1,366 @@
+"""M0609 레일 보충(`rail_enabled`). ROS 없이 돈다(test_reset_fence 의 노드 대역·관절 plant 를 쓴다).
+
+조제실 스테이지(pharmacy_stage.py)의 2축 레일 위 M0609 를 `/m0609/refill` 하나로 구동한다(재범 9/18, 계약 v1 불변).
+- 순서: 레일은 팔이 접힌 자세(홈·raise·retreat)일 때만 움직이고, 레일이 허용오차 안에 든 뒤에 팔이 움직인다.
+- 레일 시한 초과는 기존 실패 결과(abort)다.
+- 끊기면 지나온 팔 경로를 되짚어 접힌 자세로 간 뒤 레일 홈 → 팔 홈이다.
+- 레일 끔(기본)은 이전과 같다.
+"""
+
+import math
+import os
+import threading
+import time
+import types
+
+import pytest
+import test_reset_fence as rf
+import yaml
+
+from rokey_p3_manipulation import refill_sequence as seq
+
+nodes = rf.nodes
+TEACH_FILE = os.path.join(os.path.dirname(__file__), '..', 'config', 'm0609_rail_teach.yaml')
+
+
+def teach_data():
+    with open(TEACH_FILE, encoding='utf-8') as handle:
+        return yaml.safe_load(handle)
+
+
+def teach():
+    return seq.load_rail_teach(teach_data())
+
+
+# ---- teach 파일과 검사(순수) ----------------------------------------------------------------------
+
+def test_the_shipped_teach_moves_the_rail_only_from_folded_poses():
+    loaded = teach()
+    for letter in seq.RAIL_SLOTS:
+        steps = loaded.slots[letter]
+        arm = 'home'
+        for step in steps:
+            if step.rail is not None:
+                assert arm == 'home' or arm in loaded.safe_phases, (letter, step.phase, arm)
+            elif step.joints is not None:
+                arm = step.phase
+        assert [s.gripper for s in steps if s.gripper] == [seq.GRIP_CLOSE, seq.GRIP_OPEN]
+        # 팔 목표가 모두 M0609 자산 한계 안이다(노드가 보내기 전에 거부하지 않는다).
+        for name, joints in seq.rail_arm_targets(loaded, letter):
+            assert seq.limit_violation(joints, seq.M0609_JOINT_LIMITS) is None, name
+    assert loaded.home_rail == (0.0, 0.0)
+    assert loaded.slots['a'][-1].phase == 'retreat' and 'retreat' in loaded.safe_phases
+
+
+@pytest.mark.parametrize('mutate, message', [
+    (lambda d: d['slots']['a'].insert(6, {'phase': 'bad_rail', 'rail': [0.0, 0.0]}), '레일은'),   # descend 뒤
+    (lambda d: d['slots']['a'].__setitem__(0, {'phase': 'x', 'rail': [0.0, 0.0], 'joints': [0.0] * 6}), '같이'),
+    (lambda d: d['slots']['b'].insert(1, {'phase': 'early', 'gripper': 'open'}), '잡기 전에'),
+    (lambda d: d['slots'].pop('b'), 'slots.b'),
+    (lambda d: d['slots']['a'][1].__setitem__('tolerance_rad', 0.0), '양수'),
+    (lambda d: d['slots']['a'][0].__setitem__('tolerance_rad', 0.01), '팔 단계에만'),
+    (lambda d: d['slots']['a'][1].__setitem__('joints', [0.0] * 5), '관절 6개'),
+])
+def test_a_bad_teach_is_refused_before_the_node_starts(mutate, message):
+    data = teach_data()
+    mutate(data)
+    with pytest.raises(seq.RefillPlanError, match=message):
+        seq.load_rail_teach(data)
+
+
+# ---- 노드(대역) --------------------------------------------------------------------------------
+
+class RailPlant:
+    """레일. 기본은 명령값으로 바로 간다. `stuck` 이면 안 움직이고 `lag` 면 명령 쪽으로 천천히 간다."""
+
+    def __init__(self, node, start, mode='follow'):
+        self.position = tuple(start)
+        self.target = tuple(start)
+        self.mode = mode
+        self.drift = None
+        self._node = node
+        self._running = True
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def command(self, message):
+        self.target = tuple(message.position)
+        if self.mode == 'follow':
+            self.position = self.target
+
+    def _loop(self):
+        while self._running:
+            if self.mode == 'lag':
+                pairs = zip(self.position, self.target, strict=True)
+                self.position = tuple(p + max(-0.02, min(0.02, t - p)) for p, t in pairs)
+            reported = self.position if self.drift is None else self.drift
+            with self._node._lock:
+                self._node._rail_states.update(reported)
+            time.sleep(0.02)
+
+    def stop(self):
+        self._running = False
+
+
+class Log:
+    def __init__(self):
+        self.lines = []
+
+    def __getattr__(self, level):
+        return lambda text, **kwargs: self.lines.append((level, text))
+
+
+def rail_node(nodes, monkeypatch, rail_mode='follow'):
+    loaded = teach()
+    node, m0609 = rf.m0609_harness(nodes, monkeypatch, start=loaded.home_joints)
+    node._home = loaded.home_joints
+    node._rail_teach = loaded
+    node._rail_commanded = loaded.home_rail
+    node._max_joint_speed = 25.0                      # 한 점 0.5 rad. 테스트가 빨리 끝나게
+    node._max_rail_speed = 5.0                        # 한 점 0.1 m
+    node._waypoint_timeout = 2.0
+    node.log = Log()
+    node.get_logger = lambda: node.log
+    node.rail = RailPlant(node, loaded.home_rail, rail_mode)
+    node.order = []                                   # ('arm'|'rail'|'grip', 값, 그 순간 다른 쪽 상태)
+
+    def on_arm(message):
+        node.order.append(('arm', tuple(message.position), node.rail.position))
+        node.plant.command(message)
+
+    def on_rail(message):
+        node.order.append(('rail', tuple(message.position), node.plant.joints))
+        node.rail.command(message)
+
+    node.joints = rf._Pub(on_arm)
+    node._joint_command_pub = node.joints
+    node.rails = rf._Pub(on_rail)
+    node._rail_command_pub = node.rails
+    node.grip = {'closed': False}
+
+    def on_grip(message):
+        node.grip['closed'] = bool(message.data)
+        node.order.append(('grip', bool(message.data), None))
+
+    node.gripper = rf._Pub(on_grip)
+    node._gripper_pub = node.gripper
+    running = {'on': True}
+
+    def holding_loop():
+        while running['on']:
+            with node._lock:
+                node._holding.update(node.grip['closed'])
+            time.sleep(0.02)
+
+    threading.Thread(target=holding_loop, daemon=True).start()
+    node.stop_threads = lambda: (running.update(on=False), node.stop_homing(), node.plant.stop(), node.rail.stop())
+    return node, loaded
+
+
+def handle_for(node, slot=0):
+    handle = types.SimpleNamespace(request=types.SimpleNamespace(item_id='drug-ibu', slot=slot),
+                                   is_cancel_requested=False, state=None, at_result=None, phases=[])
+
+    def finish(state):
+        handle.state = state
+        handle.at_result = {'joints': node.plant.joints, 'rail': node.rail.position}
+
+    handle.succeed = lambda: finish('succeeded')
+    handle.abort = lambda: finish('aborted')
+    handle.canceled = lambda: finish('canceled')
+    handle.publish_feedback = lambda feedback: handle.phases.append(feedback.phase)
+    return handle
+
+
+def near(a, b, tolerance=1e-6):
+    return a is not None and all(abs(x - y) <= tolerance for x, y in zip(a, b, strict=True))
+
+
+@pytest.mark.parametrize('slot, letter', [(0, 'a'), (1, 'b')])
+def test_refill_moves_the_rail_only_while_the_arm_is_folded_and_returns_home(nodes, monkeypatch, slot, letter):
+    node, loaded = rail_node(nodes, monkeypatch)
+    try:
+        handle = handle_for(node, slot)
+        result = node._execute_refill(handle)
+        assert handle.state == 'succeeded' and result.success
+        assert handle.phases == [step.phase for step in loaded.slots[letter]]
+        folded = [loaded.home_joints] + [s.joints for s in loaded.slots[letter] if s.phase in loaded.safe_phases]
+        rails = [entry for entry in node.order if entry[0] == 'rail']
+        assert rails, '레일 명령이 없다'
+        for _, _, arm in rails:                                          # 레일 명령 순간 팔은 접힌 자세
+            assert any(near(arm, pose) for pose in folded), arm
+        # 결과 순간 레일·팔 모두 홈이다. 레일 홈은 팔이 retreat 일 때 갔고, 팔 홈은 그 뒤다.
+        assert near(handle.at_result['rail'], loaded.home_rail) and near(handle.at_result['joints'], loaded.home_joints)
+        retreat = loaded.slots[letter][-1].joints
+        last_rail = max(i for i, entry in enumerate(node.order) if entry[0] == 'rail')
+        assert near(node.order[last_rail][2], retreat)
+        assert near(node.order[-1][1], loaded.home_joints) and node.order[-1][0] == 'arm'
+        [done] = [e for e in node._event_pub.sent if e.name.endswith('REFILL_DONE')]
+        assert done.detail == f'drug-ibu slot {letter}'
+    finally:
+        node.stop_threads()
+
+
+def test_the_arm_waits_until_the_rail_arrives(nodes, monkeypatch):
+    node, loaded = rail_node(nodes, monkeypatch, rail_mode='lag')
+    try:
+        node._rail_timeout = 5.0
+        handle = handle_for(node)
+        node._execute_refill(handle)
+        assert handle.state == 'succeeded'
+        rail_targets = [s.rail for s in loaded.slots['a'] if s.rail is not None]
+        # 레일 단계 뒤 첫 팔 명령 순간 레일은 그 단계 목표의 허용오차 안이다(명령만 내고 바로 팔을 움직이지 않는다).
+        seen = 0
+        for index, entry in enumerate(node.order):
+            if entry[0] == 'rail' and near(entry[1], rail_targets[min(seen, len(rail_targets) - 1)]):
+                following = next(e for e in node.order[index + 1:] if e[0] == 'arm')
+                assert seq.at_pose(following[2], entry[1], node._rail_tolerance), (entry[1], following[2])
+                seen += 1
+        assert seen >= len(rail_targets)
+    finally:
+        node.stop_threads()
+
+
+def test_a_rail_that_never_arrives_aborts_with_the_existing_failure(nodes, monkeypatch):
+    node, loaded = rail_node(nodes, monkeypatch, rail_mode='stuck')
+    try:
+        node._rail_timeout = 0.3
+        handle = handle_for(node)
+        started = time.monotonic()
+        result = node._execute_refill(handle)
+        assert handle.state == 'aborted' and not result.success
+        assert time.monotonic() - started < 5.0
+        assert handle.phases == ['rail_to_shelf']                        # 선반 쪽 팔 단계로 가지 않았다
+        assert not [e for e in node.order if e[0] == 'arm' and not near(e[1], loaded.home_joints)]
+        assert not [e for e in node._event_pub.sent if e.name.endswith('REFILL_DONE')]
+        assert any('레일 도착 못 함' in text for _, text in node.log.lines)
+    finally:
+        node.stop_threads()
+
+
+def test_the_rail_is_never_commanded_while_the_arm_is_out(nodes, monkeypatch):
+    node, loaded = rail_node(nodes, monkeypatch)
+    try:
+        node.set_goal_active(True)
+        descend = next(s.joints for s in loaded.slots['a'] if s.phase == 'descend')
+        node.plant.joints = descend                                       # 선반 안
+        time.sleep(0.05)
+        assert node.move_rail_to((0.5, 0.0), seq.rail_safe_poses(loaded, 'a')) is False
+        assert node.rails.sent == []
+        assert any(level == 'error' and '접힌 자세' in text for level, text in node.log.lines)
+    finally:
+        node.set_goal_active(False)
+        node.stop_threads()
+
+
+def test_cancel_inside_the_shelf_retraces_before_the_rail_goes_home(nodes, monkeypatch):
+    node, loaded = rail_node(nodes, monkeypatch)
+    try:
+        handle = handle_for(node)
+        descend = next(s.joints for s in loaded.slots['a'] if s.phase == 'descend')
+        original = node.move_to
+
+        def move_then_cancel(target, cancelled=None, tolerance=None):
+            reached = original(target, cancelled, tolerance)
+            if target == descend:
+                handle.is_cancel_requested = True
+            return reached
+
+        node.move_to = move_then_cancel
+        node._execute_refill(handle)
+        assert handle.state == 'canceled'
+        assert rf.wait_until(lambda: node.at_home() is True and near(node.rail.position, loaded.home_rail), 5.0)
+        after = [entry for entry in node.order if entry[0] in ('arm', 'rail')]
+        cancel_at = max(i for i, e in enumerate(after) if e[0] == 'arm' and near(e[1], descend))
+        tail = after[cancel_at + 1:]
+        first_rail = next(i for i, e in enumerate(tail) if e[0] == 'rail')
+        # 레일이 움직이기 전에 팔이 온 길(above_canister → shelf_in_2 → shelf_in_1 → shelf_front → 홈)을 되짚었다.
+        visited = [e[1] for e in tail[:first_rail]]
+        path = [s.joints for s in loaded.slots['a'] if s.phase in ('above_canister', 'shelf_in_2', 'shelf_in_1',
+                                                                    'shelf_front')]
+        for pose in reversed(path):
+            assert any(near(point, pose) for point in visited), pose
+        assert near(tail[first_rail][2], loaded.home_joints)              # 레일 명령 때 팔은 홈
+        assert ('grip', True, None) not in node.order                     # 취소 뒤 grasp 에서 닫지 않았다
+    finally:
+        node.stop_threads()
+
+
+def test_rail_drift_after_an_arm_step_is_a_warning_not_a_failure(nodes, monkeypatch):
+    node, loaded = rail_node(nodes, monkeypatch)
+    try:
+        handle = handle_for(node)
+        original = node.move_to
+        insert = next(s.joints for s in loaded.slots['a'] if s.phase == 'insert')
+
+        def move_then_drift(target, cancelled=None, tolerance=None):
+            reached = original(target, cancelled, tolerance)
+            if target == insert:
+                node.rail.drift = (0.9444, -0.10)                        # Simu 가 본 밀림(rail_y 하한)
+                time.sleep(0.06)
+            return reached
+
+        node.move_to = move_then_drift
+        node._rail_timeout = 0.3
+        node._execute_refill(handle)
+        warns = [text for level, text in node.log.lines if level == 'warn' and '레일이 밀려' in text]
+        assert warns and warns[0].startswith('insert:')
+    finally:
+        node.stop_threads()
+
+
+def test_insert_points_use_their_tighter_tolerance(nodes, monkeypatch):
+    node, loaded = rail_node(nodes, monkeypatch)
+    try:
+        seen = []
+        original = node._wait_until_reached
+
+        def spy(target, cancelled, tolerance=None):
+            seen.append((target, tolerance))
+            return original(target, cancelled, tolerance)
+
+        node._wait_until_reached = spy
+        node._execute_refill(handle_for(node))
+        tight = {s.joints for s in loaded.slots['a'] if s.tolerance is not None}
+        assert {s.phase for s in loaded.slots['a'] if s.tolerance} == {'inlet_top', 'inlet_mid', 'insert'}
+        assert all(tol == 0.0025 for target, tol in seen if target in tight)
+        assert all(tol is None for target, tol in seen if target not in tight)
+    finally:
+        node.stop_threads()
+
+
+def test_rail_off_publishes_no_rail_command_and_keeps_the_fixed_sequence(nodes, monkeypatch):
+    """레일 끔(기본)은 v0 고정 받침 그대로: 여섯 단계, 레일 명령 0건, 끝에 홈."""
+    node, m0609 = rf.m0609_harness(nodes, monkeypatch, start=(0.0,) * 6)
+    try:
+        node._max_joint_speed = 25.0
+        node._waypoint_timeout = 2.0
+        node._rail_command_pub = rf._Pub()
+        node.grip = {'closed': False}
+        node.gripper = rf._Pub(lambda msg: node.grip.update(closed=bool(msg.data)))
+        node._gripper_pub = node.gripper
+        stop = {'on': True}
+
+        def holding_loop():
+            while stop['on']:
+                with node._lock:
+                    node._holding.update(node.grip['closed'])
+                time.sleep(0.02)
+
+        threading.Thread(target=holding_loop, daemon=True).start()
+        handle = handle_for(node)
+        handle.at_result = None
+        handle.succeed = lambda: setattr(handle, 'state', 'succeeded')
+        node._execute_refill(handle)
+        assert handle.state == 'succeeded'
+        assert handle.phases == list(seq.PHASES)
+        assert node._rail_command_pub.sent == []
+        finals = [tuple(message.position) for message in node.joints.sent]
+        expected = [step.joints for step in seq.plan_refill(0, node._poses)] + [node._home]
+        for pose in expected:                                            # 각 단계 목표를 그 순서로 지난다
+            index = next(i for i, point in enumerate(finals) if near(point, pose))
+            finals = finals[index + 1:]
+        assert math.isclose(sum(node.joints.sent[-1].position), 0.0, abs_tol=1e-9)
+    finally:
+        stop['on'] = False
+        node.stop_homing()
+        node.plant.stop()

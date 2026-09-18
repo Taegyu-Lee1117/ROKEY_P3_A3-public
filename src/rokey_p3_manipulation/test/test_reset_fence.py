@@ -234,7 +234,9 @@ def m0609_harness(nodes, monkeypatch, start):
              'send_joint_command', 'set_gripper', 'dropped', 'publish_event', 'sim_now', 'wait', 'move_to',
              '_wait_until_reached', 'start_homing', '_home_worker', '_wait_for_joints', '_homing_stopped',
              'stop_homing', '_accept_refill', '_execute_refill', '_publish_feedback', '_run_refill',
-             '_wait_for_hold', '_stopped', '_return_home', '_limit_text', 'close', '_on_holding', '_end_goal')
+             '_wait_for_hold', '_stopped', '_return_home', '_limit_text', 'close', '_on_holding', '_end_goal',
+             '_go_home', '_run_fixed_steps', '_run_rail_steps', '_apply_gripper', 'rail_positions', 'send_rail_command',
+             'move_rail_to', '_rail_home', '_all_safe_poses', '_fold_tolerance', '_warn_rail_drift', '_on_rail_states')
     node = type('M0609Harness', (), {n: getattr(m0609.M0609ArmNode, n) for n in names})()
     _common(node, m0609, monkeypatch)
     node._joints = m0609.Freshness(m0609.STALE_JOINTS_S)
@@ -252,6 +254,15 @@ def m0609_harness(nodes, monkeypatch, start):
     node._poses = {key: (1.0 + 0.1 * index,) * 6 for index, key in enumerate(m0609.seq.POSE_KEYS)}
     node._homing_thread = None
     node._left_home = False
+    node._rail_teach = None                          # 레일 끔(기본). test_m0609_rail 이 켠다
+    node._rail_states = m0609.Freshness(m0609.STALE_JOINTS_S)
+    node._rail_commanded = None
+    node._rail_command_pub = None
+    node._rail_joint_names = ['rail_x', 'rail_y']
+    node._rail_tolerance = 0.01
+    node._rail_timeout = 2.0
+    node._max_rail_speed = 0.2
+    node._arm_trail = []
     node.plant = _Plant(node, start)
     node.joints = _Pub(node.plant.command)
     node._joint_command_pub = node.joints
