@@ -1199,4 +1199,28 @@ class SceneV2Test(unittest.TestCase):
         self.assertGreater(high, max(heights))  # and above the highest (z 1.29)
         parts = {p["name"]: p for p in STAGE.v2_rail_info(args)["parts"]}
         for name, part in parts.items():
+            if name == "LiftColumn":  # the mast slides down into the pedestal and under the floor at low rail_z
+                continue
             self.assertGreaterEqual(part["center"][2] - part["size"][2] / 2, -1e-9, name)  # nothing below the floor
+
+    def test_v2_lift_column_leaves_no_gap_under_the_plate(self):
+        # 실습7-a2 (9/18, 재범 "M0609가 공중부양을 하잖아"): nothing held the plate up above the 0.16 m pedestal.
+        from p3sim import diag
+
+        args = STAGE.parse_args(["--preset", "demo-ros-refill-v2"])
+        parts = {p["name"]: p for p in STAGE.v2_rail_info(args)["parts"]}
+        self.assertNotIn("LiftGuide", parts)
+        pedestal_top = parts["Pedestal"]["center"][2] + parts["Pedestal"]["size"][2] / 2
+        column = parts["LiftColumn"]
+        plate = parts["LiftPlate"]
+        self.assertEqual(["x", "y", "z"], column["moves"])
+        for z in (0.0, 0.55, 1.10):
+            rail = {"x": 0.3, "y": 0.1, "z": z}
+            col_center = diag.moved_part_center(column, rail)[2]
+            plate_center = diag.moved_part_center(plate, rail)[2]
+            col_bottom = col_center - column["size"][2] / 2
+            col_top = col_center + column["size"][2] / 2
+            plate_bottom = plate_center - plate["size"][2] / 2
+            self.assertAlmostEqual(col_top, plate_bottom, msg=z)  # column holds the plate
+            self.assertLessEqual(col_bottom, pedestal_top + 1e-9, msg=z)  # and reaches into the pedestal: gap 0
+        self.assertLess(column["size"][0], parts["Pedestal"]["size"][0])  # mast slides inside the pedestal outline

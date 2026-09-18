@@ -21,6 +21,7 @@ from rclpy.parameter import Parameter
 
 from fake_isaac import FakeIsaac
 from l2_discovery import wait_for_discovery
+from l2_teardown import assert_no_leftovers, teardown_nodes
 from rokey_p3_bringup.isaac_adapter import IsaacAdapter
 from rokey_p3_bringup.stubs.stub_arm import StubArm
 from rokey_p3_bringup.stubs.stub_detector import StubDetector
@@ -97,6 +98,7 @@ def pharmacy_loop(tmp_path, use_adapter, pool_text=POOL, max_requests=1, pick_no
     if use_adapter:
         sim.update({'serve_dispense': False, 'serve_reset': False, 'publish_belt': False})
 
+    assert_no_leftovers()
     rclpy.init()
     executor = MultiThreadedExecutor(num_threads=16)
     nodes = {}
@@ -124,12 +126,7 @@ def pharmacy_loop(tmp_path, use_adapter, pool_text=POOL, max_requests=1, pick_no
     finally:
         if 'logger' in nodes:
             nodes['logger'].close()
-        executor.shutdown()
-        if thread is not None:
-            thread.join(timeout=5.0)
-        for node in nodes.values():
-            node.destroy_node()
-        rclpy.try_shutdown()
+        teardown_nodes(executor, thread, list(nodes.values()))
 
 
 def read_jsonl(path):

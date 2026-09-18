@@ -240,7 +240,8 @@ def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_lim
     UsdGeom.Xform.Define(stage, arm_root)
     link_origin = (ox, oy, oz + base_height / 2.0)
     parts = L.rail_link_parts(x_stroke, y_limits, base_height, carriage_height, lift=z_limits is not None,
-                              collide_carriages=collide_carriages)
+                              collide_carriages=collide_carriages,
+                              lift_travel=0.0 if z_limits is None else float(z_limits[1]))
     base = _link(stage, f"{rail}/Base", link_origin, 50.0, parts["Base"])
     # Gantry look (재범 실습1 P4): an orange Y beam spanning both X tracks with a truck over each track, moving with
     # rail_x; the blue Y carriage rides the beam with rail_y (parts in layout.rail_link_parts).
