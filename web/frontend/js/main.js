@@ -120,12 +120,20 @@ async function handleRequestRejection(r) {
   const code = r.code || 'rejected';
 
   // 실물에서는 goal 거부에 사유가 안 실려 온다. 미리 못 잡은 것은 사유 불명으로 온다(§0.4).
-  const head = code === 'rejected'
-    ? '거부됐습니다 (사유 불명)'
-    : `거부됨 — ${code}`;
-
-  const hint = REJECT_HINT[code] || '';
-  showRequestError([head, r.message, hint].filter(Boolean).join(' · '));
+  //
+  // 사유가 비었을 때 화면이 원인을 지어내지 않는다. 오케스트레이터 로그에 흔한 원인이
+  // 셋 있지만, 그중 무엇인지 화면은 모른다. 틀린 사유를 확신 있게 보여주면
+  // 사람이 엉뚱한 곳을 본다. "흔한 원인" 이라고 밝히고 어디를 볼지만 준다.
+  if (code === 'rejected' && !r.message) {
+    showRequestError(
+      '거부됨 (사유 없음) — orchestrator 가 사유를 싣지 않았습니다. '
+      + '흔한 원인: 진행 중 트립, 목적지 정거장 생성 실패. '
+      + '에러 로그 탭에서 orchestrator 줄을 확인하세요.'
+    );
+  } else {
+    const head = code === 'rejected' ? '거부됐습니다 (사유 불명)' : `거부됨 — ${code}`;
+    showRequestError([head, r.message, REJECT_HINT[code] || ''].filter(Boolean).join(' · '));
+  }
 
   if (code === 'duplicate_request_id') $('f-request-id').value = suggestRequestId();
   if (code === 'bad_destination') $('f-destination').focus();
@@ -224,6 +232,34 @@ function waitLeft(snap) {
   return ` (약 ${left.toFixed(1)}초)`;
 }
 
+/** 고른 주문 중 "지금 낼 수 없는" 것을 찾는다.
+ *  조제기가 그 약을 보충 중이거나 정지시켰고 슬롯 재고가 0이면, 요청을 넣어도
+ *  조제가 안 된다. 서버가 전용 code 를 내기 전이라 지금 있는 필드로 본다:
+ *  dispenser.paused_item_ids / refilling_item_ids / slots[].count
+ *  (백엔드가 refill_in_progress code 를 내면 그때 그것으로 바꾼다.) */
+function blockedOrders() {
+  const snap = store.state.snapshot;
+  const d = snap && snap.dispenser;
+  if (!d || !pool || !selected.size) return [];
+
+  const byId = new Map(pool.orders.map((o) => [o.orderId, o]));
+
+  // 슬롯에 그 약이 아예 없으면 **막지 않는다.** 모르는 것으로 거부하면 안 된다.
+  // (없는 약의 재고를 0 으로 읽어 막던 버그가 있었다.)
+  const stock = new Map();
+  for (const sl of d.slots) stock.set(sl.itemId, (stock.get(sl.itemId) || 0) + sl.count);
+
+  const out = [];
+  for (const id of selected) {
+    const o = byId.get(id);
+    if (!o || !o.itemId) continue;
+    if (!stock.has(o.itemId)) continue;              // 슬롯에 없는 약 — 판단하지 않는다
+    const busy = d.pausedItemIds.includes(o.itemId) || d.refillingItemIds.includes(o.itemId);
+    if (busy && stock.get(o.itemId) <= 0) out.push({ orderId: id, itemId: o.itemId });
+  }
+  return out;
+}
+
 function updateSubmitState() {
   const n = selected.size;
   const mode = Number($('f-mode').value);
@@ -237,11 +273,15 @@ function updateSubmitState() {
     : snap && snap.trip ? `진행 중 트립(${snap.trip.requestId})이 끝나야 넣을 수 있습니다`
     : null;
 
-  $('request-submit').disabled = n === 0 || !!blocked;
-  $('request-note').textContent = blocked
-    ? blocked
-    : n === 0 ? '주문을 하나 이상 고르세요'
-    : n === 1 ? '1건 — 단건 요청' : `${n}건 — 묶음 요청`;
+  const busy = blockedOrders();
+  const busyNote = busy.length
+    ? `보충 중이고 재고가 없습니다 — ${busy.map((b) => `${b.orderId}(${b.itemId})`).join(', ')}`
+    : null;
+
+  $('request-submit').disabled = n === 0 || !!blocked || !!busyNote;
+  $('request-note').textContent = blocked || busyNote
+    || (n === 0 ? '주문을 하나 이상 고르세요'
+      : n === 1 ? '1건 — 단건 요청' : `${n}건 — 묶음 요청`);
   updateDestinationHint(mode, n);
 }
 
