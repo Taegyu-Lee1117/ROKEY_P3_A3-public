@@ -9,11 +9,10 @@ ROS 를 import 하지 않는다 — 실물 모드에서도 ROS 메시지는 바�
 
 from __future__ import annotations
 
+import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
-
-from datetime import timedelta
 
 from app.alarms import (
     CLOCK_STALE_WALL_S,
@@ -25,9 +24,14 @@ from app.alarms import (
     STALE_WALL_S,
     STATE_NAMES,
     evaluate_alarms,
+    outcome_for,
 )
 from app.orchestrator_view import event_key, phase_for
 from app.request_detail import parse_request_detail
+
+#: 트립을 수행하는 로봇의 ID 모양. `Event.msg` 의 robot_id 주석은 `amr_1 .. amr_5, m0609, dispenser`.
+#: **`m0609` 와 `dispenser` 는 트립의 로봇이 아니다** — 조제실 설비이고 트립과 무관하게 이벤트를 낸다.
+AMR_ID_RE = re.compile(r"^amr_[0-9]+$")
 
 # 트립을 닫는 이벤트. 이게 오면 trip 을 null 로 돌린다.
 TRIP_CLOSING = {"DOCKED"}
@@ -251,6 +255,9 @@ class WorldState:
                 "item_id": extra.get("item_id"),
                 "state": st["state"],
                 "state_name": STATE_NAMES.get(st["state"], str(st["state"])),
+                # 결말 한 낱말. HOLD_RETURN 이 정상 완주와 이상으로 갈리므로,
+                # 화면이 state_name·reason 을 다시 조합하지 않게 서버가 파생한다.
+                "outcome": outcome_for(st["state"], st["reason"]),
                 "reason": st["reason"],
                 "stamp": st["stamp"],
             })
@@ -262,7 +269,7 @@ class WorldState:
             "mode_name": known.get("mode_name"),
             "mode_source": known.get("mode_source"),
             "destination_id": known.get("destination_id"),
-            "robot_id": next((e["robot_id"] for e in reversed(mine) if e["robot_id"]), None),
+            "robot_id": self._trip_robot(mine),
             "phase": phase,
             "phase_label": phase_label,
             "phase_source": "status_view",
@@ -316,6 +323,23 @@ class WorldState:
 
     # 주의: accepting_requests 는 now 를 넘기지 않은 accept_after_wall() 을 써야 한다.
     # now 를 넘기면 "지났으니 None" 이 되어 늘 True 가 되어 버린다.
+
+    @staticmethod
+    def _trip_robot(mine: list[dict[str, Any]]) -> str | None:
+        """이 트립을 수행하는 로봇. **AMR 만 후보다.**
+
+        `REQUEST_ACCEPTED` 의 robot_id 가 AMR 이면 그것, 아니면 `event_key` 순으로 처음
+        나오는 AMR 이벤트의 robot_id 다. 한 번 정해지면 트립 동안 바뀌지 않는다.
+
+        조제기·M0609 이벤트는 트립의 로봇을 바꾸지 않는다 — 단계표와 같은 원칙이다.
+        "마지막 이벤트의 robot_id" 로 채우면 `DISPENSED` 직후에 로봇이 `dispenser` 로
+        보인다(master02 스텁 원문에서 실제로 그렇게 찍혔다).
+        """
+        accepted = next((e for e in mine if e["name"] == "REQUEST_ACCEPTED"), None)
+        if accepted and AMR_ID_RE.match(accepted["robot_id"] or ""):
+            return accepted["robot_id"]
+        return next((e["robot_id"] for e in mine
+                     if AMR_ID_RE.match(e["robot_id"] or "")), None)
 
     def _reset_in_progress(self) -> bool:
         """마지막 리셋이 아직 안 끝났는가.

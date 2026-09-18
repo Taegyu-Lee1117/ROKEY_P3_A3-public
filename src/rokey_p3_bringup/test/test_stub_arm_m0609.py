@@ -1,9 +1,11 @@
 """L2. 스텁 팔의 /m0609/arm/at_home. 실물 m0609_arm 과 같은 이름·같은 거동(계약 2.1절 M0609, 8절).
 
-- test_stub_arm_publishes_m0609_at_home_around_a_refill: serve_refill 이면 5 Hz 로 내고, Refill 실행 중 false,
-  결과 뒤 home_s 에 true.
-- test_m0609_at_home_waits_for_reset_done: 결과 뒤 홈 복귀 중에 RESET_BEGIN 이 오면 홈에 닿지 않고,
-  같은 epoch 의 RESET_DONE 뒤 home_s 에 닿는다. 결과 lot_id 는 리셋 앞뒤 모두 빈 값이다(실물 #99 와 같다).
+- test_stub_arm_publishes_m0609_at_home_around_a_refill: serve_refill 이면 5 Hz 로 내고, Refill 실행 중 false.
+  실물 #99 처럼 홈에 돌아온 뒤 결과를 내므로 결과는 motion_s + home_s 뒤에 오고, 결과를 받을 때 곧 true 다.
+- test_cancelled_refill_answers_first_and_homes_after: 취소는 결과를 먼저 내고 home_s 뒤 true(실물 #99).
+- test_m0609_at_home_waits_for_reset_done: 결과 전 홈 복귀(REFILL_DONE 뒤) 중에 RESET_BEGIN 이 오면
+  홈에 닿지 않고 결과를 내고, 같은 epoch 의 RESET_DONE 뒤 home_s 에 닿는다.
+  결과 lot_id 는 리셋 앞뒤 모두 빈 값이다(실물 #99 와 같다).
 - test_refill_that_ends_inside_the_barrier_homes_only_after_reset_done: Refill 실행 중에 RESET_BEGIN 이 오고
   barrier 안에서 결과가 나도 RESET_DONE 전에는 홈에 닿지 않는다.
 - test_one_writer_for_m0609_at_home[stub|real]: 토픽 작성자가 하나다.
@@ -18,6 +20,7 @@ import time
 
 import pytest
 import rclpy
+from action_msgs.msg import GoalStatus
 from rclpy.action import ActionClient
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
@@ -30,6 +33,7 @@ from rokey_p3_interfaces.action import Refill
 from rokey_p3_interfaces.msg import Event
 from rokey_p3_manipulation.m0609_arm_node import M0609ArmNode
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos
+from l2_discovery import missing_server_report, wait_for_discovery
 
 POOL = """version: 1
 orders:
@@ -47,7 +51,9 @@ class Probe(Node):
         super().__init__('m0609_at_home_probe')
         self.samples = []
         self.client = ActionClient(self, Refill, '/m0609/refill')
+        self.events = []
         self.event_pub = self.create_publisher(Event, '/events', latched_qos(500))
+        self.create_subscription(Event, '/events', self.events.append, latched_qos(500))
         self.create_subscription(Bool, TOPIC, self._on_at_home, heartbeat_qos())
 
     def _on_at_home(self, msg):
@@ -67,14 +73,22 @@ class Probe(Node):
         event.epoch = epoch
         self.event_pub.publish(event)
 
-    def refill(self):
-        """drug-amox 슬롯 a. (결과 받은 wall, result)."""
-        assert self.client.wait_for_server(timeout_sec=10.0), '/m0609/refill 서버가 없다'
+    def send(self):
+        """drug-amox 슬롯 a 를 보내고 수락된 goal handle."""
+        if not self.client.wait_for_server(timeout_sec=10.0):
+            raise AssertionError(f'/m0609/refill 서버가 없다(fixture 에서는 보였다)\n'
+                                 f'{missing_server_report(self, "/m0609/refill")}')
         sent = self.client.send_goal_async(Refill.Goal(item_id='drug-amox', slot=0))
         wait_until(sent.done, 10.0, 'goal 응답이 없다')
         assert sent.result().accepted
-        result = sent.result().get_result_async()
+        return sent.result()
+
+    def refill(self, handle=None):
+        """(결과 받은 wall, result). status 는 result_status 에 남긴다."""
+        handle = handle or self.send()
+        result = handle.get_result_async()
         wait_until(result.done, 30.0, 'Refill 결과가 오지 않았다')
+        self.result_status = result.result().status
         return time.monotonic(), result.result().result
 
 
@@ -123,6 +137,9 @@ def running(tmp_path, serve_refill=True, real_arm=False):
             executor.add_node(node)
         thread = threading.Thread(target=executor.spin, daemon=True)
         thread.start()
+        # 9/17 #137 CI: 결과 전에 "/m0609/refill 서버가 없다". 처음부터 못 본 것인지 도중에 놓친 것인지 가른다.
+        wait_for_discovery({'probe': probe},
+                           checks=[('m0609_at_home_probe → /m0609/refill', probe.client.server_is_ready)])
         yield probe
     finally:
         for node in nodes:
@@ -144,21 +161,40 @@ def test_stub_arm_publishes_m0609_at_home_around_a_refill(tmp_path):
         idle = probe.since(start)
         sent = time.monotonic()
         done_wall, result = probe.refill()
-        during = [value for received, value in probe.samples if sent + 0.3 < received < done_wall]
-        home_wall = first_true_after(probe, done_wall, HOME_S + 2.0)
+        during = [value for received, value in probe.samples if sent + 0.3 < received < done_wall - 0.3]
+        home_wall = first_true_after(probe, done_wall - 0.3, HOME_S + 2.0)
 
     assert result.success and result.lot_id == ''
     assert 8 <= len(idle) <= 12 and all(idle), f'2 s 동안 {len(idle)}건(5 Hz 면 10): {idle}'
     assert during and not any(during), f'Refill 실행 중 at_home: {during}'
-    assert home_wall - done_wall >= HOME_S * 0.7, f'결과 뒤 {home_wall - done_wall:.2f} s 만에 홈이다'
+    assert done_wall - sent >= (MOTION_S + HOME_S) * 0.9, f'결과가 {done_wall - sent:.2f} s 만에 왔다(홈 복귀 전)'
+    assert home_wall - done_wall <= 0.5, f'결과 뒤 {home_wall - done_wall:.2f} s 에야 홈이다(결과 전에 홈이어야 한다)'
+
+
+def test_cancelled_refill_answers_first_and_homes_after(tmp_path):
+    with running(tmp_path) as probe:
+        wait_until(lambda: probe.latest() is True, 5.0, f'{TOPIC} true 가 없다')
+        handle = probe.send()
+        cancel = handle.cancel_goal_async()
+        wait_until(cancel.done, 5.0, 'cancel 응답이 없다')
+        done_wall, result = probe.refill(handle)
+        status = probe.result_status
+        home_wall = first_true_after(probe, done_wall, HOME_S + 2.0)
+        refill_done = [e for e in probe.events if e.name == Event.REFILL_DONE]
+
+    assert status == GoalStatus.STATUS_CANCELED and not result.success
+    assert not refill_done, '취소한 보충인데 REFILL_DONE 이 나왔다'
+    assert home_wall - done_wall >= HOME_S * 0.7, f'취소 결과 뒤 {home_wall - done_wall:.2f} s 만에 홈이다'
 
 
 def test_m0609_at_home_waits_for_reset_done(tmp_path):
     with running(tmp_path) as probe:
         wait_until(lambda: probe.latest() is True, 5.0, f'{TOPIC} true 가 없다')
-        done_wall, first = probe.refill()
-        probe.publish_event(Event.RESET_BEGIN, 2)       # 홈 복귀(HOME_S) 도중
+        handle = probe.send()
+        wait_until(lambda: [e for e in probe.events if e.name == Event.REFILL_DONE], 10.0, 'REFILL_DONE 이 없다')
+        probe.publish_event(Event.RESET_BEGIN, 2)       # 결과 전 홈 복귀(HOME_S) 도중
         begin_wall = time.monotonic()
+        done_wall, first = probe.refill(handle)
         time.sleep(HOME_S + 1.0)
         fenced = probe.since(begin_wall)
         probe.publish_event(Event.RESET_DONE, 2)
@@ -166,7 +202,7 @@ def test_m0609_at_home_waits_for_reset_done(tmp_path):
         home_wall = first_true_after(probe, reset_done_wall, HOME_S + 2.0)
         _, second = probe.refill()
 
-    assert begin_wall - done_wall < HOME_S * 0.5, 'RESET_BEGIN 이 홈 복귀 도중에 나가지 않았다'
+    assert done_wall - begin_wall < HOME_S * 0.5, 'barrier 인데 결과가 홈 복귀를 기다렸다'
     assert fenced and not any(fenced), f'RESET_DONE 전에 홈에 닿았다: {fenced}'
     assert home_wall - reset_done_wall >= HOME_S * 0.7, f'RESET_DONE 뒤 {home_wall - reset_done_wall:.2f} s 만에 홈이다'
     assert first.lot_id == '' and second.lot_id == '', f'lot_id 를 지어냈다: {first.lot_id!r}, {second.lot_id!r}'

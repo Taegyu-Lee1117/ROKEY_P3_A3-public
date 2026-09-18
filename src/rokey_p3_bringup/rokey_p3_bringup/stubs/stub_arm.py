@@ -13,7 +13,7 @@ rejected_interlock 을 outcome 목록에 두고 있다. 실물 arm 도 같은 �
 ScanTag 는 result 에 outcome 이 없어서 status=UNREADABLE 로 닫는다. 이것도 실물과 같다.
 goal 거부는 형식 오류(order_id 없음, 모르는 source), 활성 goal, 리셋 barrier 뿐이다(아래).
 
-홈 복귀는 액션 결과를 돌려준 **뒤**에 끝난다. 그래서 계약 2.6절 한 바퀴처럼
+UR5 쪽 홈 복귀는 액션 결과를 돌려준 **뒤**에 끝난다. 그래서 계약 2.6절 한 바퀴처럼
 LOAD_DONE 다음에 ARM_HOME 이 오고, ORDER_DONE 다음에 ARM_HOME 이 온다.
 스캔은 홈을 벗어나지만 바로 전달 픽으로 이어져서 그 사이에 ARM_HOME 이 없다.
 
@@ -29,9 +29,14 @@ goal 수락도 실물과 같은 순서로 본다. 형식 오류, 이미 활성 g
 스텁은 관절·그리퍼 명령을 내지 않으므로 barrier 가 막을 명령은 없다. 실행 중인 goal 을 barrier 로 멈추지도 않는다.
 
 /m0609/arm/at_home 은 실물 m0609_arm 처럼 5 Hz(H)로 낸다. serve_refill 이 false 면(실물이 /m0609/refill 을 맡을 때)
-publisher 를 만들지 않는다. 같은 이름을 둘이 내지 않게 한다. 규칙은 UR5 쪽과 같다: Refill 실행 중 false,
-결과를 돌려준 뒤 home_s 에 true. 리셋은 실물과 같게 한다.
-- RESET_BEGIN 이 오면 진행 중인 홈 복귀를 멈춘다. barrier 중에 끝난 Refill 도 홈에 닿지 않는다(false 로 남는다).
+publisher 를 만들지 않는다. 같은 이름을 둘이 내지 않게 한다. 결과·홈 순서는 실물(#99)과 같다(UR5 쪽과 다르다).
+- 성공: motion_s 뒤 REFILL_DONE, home_s 동안 홈으로 간 **뒤** 결과를 낸다. 결과를 받을 때 at_home 은 true 다.
+- 취소: motion_s 가 끝난 시점에 취소 요청이 있으면 결과(canceled)를 먼저 내고 home_s 뒤 true 가 된다.
+  실물은 이동 중에도 취소를 보지만 스텁은 motion_s 끝에서 한 번만 본다.
+- 스텁 Refill 에는 실패 경로가 없다.
+리셋은 실물과 같게 한다.
+- RESET_BEGIN 이 오면(goal 시작 뒤 barrier 경계를 지났거나 barrier 중이면) 결과 전 홈 복귀를 하지 않고 결과를 낸다.
+  결과 뒤 예약한 복귀도 barrier 중에는 홈에 닿지 않는다(false 로 남는다).
 - 같은 epoch 의 RESET_DONE 을 처음 받으면, 홈 밖이고 실행 중인 Refill 이 없으면
   다시 home_s 복귀한다.
 실물은 /sim/reset 이 관절을 홈으로 옮기면 RESET_DONE 전에도 true 가 될 수 있다.
@@ -48,6 +53,7 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from std_msgs.msg import Bool
 
+from rokey_p3_bringup.shutdown import spin_until_interrupted
 from rokey_p3_bringup.stubs import common
 from rokey_p3_interfaces.action import PickPouch, Refill, ScanTag
 from rokey_p3_interfaces.msg import BeltState, Event, PouchDetectionArray, TagRead
@@ -335,16 +341,39 @@ class StubArm(Node):
 
     def _run_refill(self, goal_handle):
         goal = goal_handle.request
+        with self._lock:
+            generation = self._fence.generation
         self._m0609_at_home = False
         time.sleep(self._motion_s)
         # lot 은 지어내지 않는다. goal 에 lot 이 있으면 그대로, 없으면 빈 값이다(실물 m0609_arm 과 같다).
         lot_id = str(getattr(goal, 'lot_id', '') or '')
+        if goal_handle.is_cancel_requested:
+            # 실물 #99: 취소는 결과를 먼저 내고 그 뒤 홈으로 간다.
+            goal_handle.canceled()
+            self._schedule_m0609_home()
+            return Refill.Result(success=False, lot_id=lot_id)
         letter = refill_sequence.slot_letter(goal.slot)
         detail = f'{goal.item_id} slot {letter}' + (f' lot {lot_id}' if lot_id else '')
         self._events.emit('REFILL_DONE', detail=detail, robot_id='m0609')
+        self._return_m0609_home(generation)
         goal_handle.succeed()
-        self._schedule_m0609_home()
         return Refill.Result(success=True, lot_id=lot_id)
+
+    def _return_m0609_home(self, generation):
+        """실물 #99: 성공 결과를 내기 전에 홈으로 간다(home_s). barrier 경계를 지났거나 barrier 중이면 가지 않는다
+        (RESET_DONE 뒤 다시 복귀한다). 도착했으면 True."""
+        deadline = time.monotonic() + self._home_s
+        while True:
+            with self._lock:
+                stopped = self._fence.generation != generation or self._fence.fenced
+            if stopped or not rclpy.ok(context=self.context):
+                return False
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(0.02)
+        with self._lock:
+            self._m0609_at_home = True
+        return True
 
 
 def main(args=None):
@@ -354,13 +383,7 @@ def main(args=None):
     # 액션 실행 콜백이 스레드를 오래 잡는다. 코어 수가 적은 기계에서도 굶지 않게 고정한다.
     executor = MultiThreadedExecutor(num_threads=8)
     executor.add_node(node)
-    try:
-        executor.spin()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    spin_until_interrupted(node, executor)
 
 
 if __name__ == '__main__':

@@ -1,7 +1,7 @@
 name: CI
 
 # 항상 돈다. 대신 colcon 이 보지 않는 경로(문서, sim/, web/, tests/)만 바뀐 변경에서는
-# colcon(ROS 2 설치 3.5분 + 빌드·테스트 5.5분)을 건너뛴다.
+# colcon(ROS 2 이미지 컨테이너에서 빌드·테스트)을 건너뛴다.
 # `CI gate` 가 항상 끝나는 job 이라 required check 로 걸어도 문서 PR 이 pending 에 머물지 않는다.
 # docs/process/github-governance.md 의 "봇 머지 조건" 1번.
 on:
@@ -35,8 +35,10 @@ jobs:
           PUSH_BEFORE: ${{ github.event.before }}
           HEAD: ${{ github.sha }}
         run: |
-          if [[ "$EVENT" == "pull_request" ]]; then BASE="$PR_BASE"; else BASE="$PUSH_BEFORE"; fi
-          if [[ -z "$BASE" || "$BASE" == "0000000000000000000000000000000000000000" ]]; then
+          # pull_request 는 merge ref 의 첫 부모(PR_BASE 는 옛 base 일 수 있다), push 는 before. 규칙은 tools/ci_changed_paths.py.
+          BASE=$(python3 tools/ci_changed_paths.py --base "$EVENT" "$HEAD" "$PR_BASE" "$PUSH_BEFORE")
+          echo "기준 $BASE"
+          if [[ -z "$BASE" ]]; then
             echo "기준 커밋이 없다. colcon 을 돈다."
             echo "ros=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -52,13 +54,15 @@ jobs:
     needs: changes
     if: needs.changes.outputs.ros == 'true'
     runs-on: ubuntu-24.04
+    # ROS 2 Jazzy 가 이미 든 공식 이미지에서 돈다. setup-ros(apt 로 ROS 설치)는 9/17 colcon job 시간의 절반
+    # (평균 3.32 분 × 105 job)이었고 설치 단계에서 두 번 실패했다. 정비 docker 검증과 같은 이미지다.
+    # 이미지에는 colcon·colcon-mixin·rosdep·pytest·numpy·git 이 있다. pytest-cov·pytest-repeat·pytest-rerunfailures 는
+    # 없지만 이 저장소 테스트는 쓰지 않는다. 태그를 따라가므로 이미지 갱신으로 거동이 바뀔 수 있다(digest 고정은 하지 않음).
+    container:
+      image: ros:jazzy-ros-base-noble
 
     steps:
       - uses: actions/checkout@v4
-
-      - uses: ros-tooling/setup-ros@v0.7
-        with:
-          required-ros-distributions: jazzy
 
       - name: colcon build
         shell: bash
@@ -86,7 +90,10 @@ jobs:
   gate:
     name: CI gate
     needs: [changes, build-and-test]
-    if: always()
+    # always() 가 아니라 !cancelled() 다. 새 push 가 이전 run 을 취소하면(concurrency) gate 도 같이
+    # 취소돼 대체된 커밋에 가짜 빨간불이 남지 않는다. 문서 PR 의 build-and-test 는 skipped 라
+    # cancelled 가 아니므로 gate 가 돌아 ros=false 로 통과한다. 진짜 빌드 실패는 그대로 빨갛다.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     steps:
       - shell: bash

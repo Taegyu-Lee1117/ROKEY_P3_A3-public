@@ -113,6 +113,9 @@ Isaac Sim 5.1 안의 Python(3.11)은 `rokey_p3_interfaces` 를 import 하지 못
 - `pick_notice`(파라미터·launch 인자, 기본 true): 스텁 팔은 봉투를 실제로 집지 않아 Isaac 벨트에 봉투가 남는다. `/events` 의 `POUCH_PICKED` 중 `robot_id` 가 `amr_*` 이고,
   epoch 가 현재 epoch 이고, 마지막으로 옮긴 belt 가 `at_end` 이며 그 `order_id` 와 같을 때만(적재 픽) 그 stamp·epoch·`order_id` 로 알린다. 같은 (epoch, `order_id`)로는 한 번.
   꺼져 있으면 첫 봉투가 벨트에 남고, orchestrator 는 벨트가 비지 않으면 `Dispense` 를 부르지 않아 같은 epoch 의 두 번째 트립이 적재 위치에서 기다린다.
+- Isaac 이 안 보이면 알린다. `/isaac/pharmacy/dispense_request`·`/isaac/sim/reset_request` 구독자가 0 이고 `/isaac/pharmacy/belt` 를
+  `isaac_missing_after_s`(5.0 s, wall) 넘게 못 받았으면 `isaac_missing_warn_every_s`(10.0 s)마다 WARN "Isaac 스테이지가 안 보인다(…)", 다시 보이면 INFO 한 줄.
+  orchestrator 는 벨트가 unknown 이면 배출을 조용히 기다리므로 스테이지를 안 띄웠거나 도메인이 다를 때 이 줄이 원인을 보인다. launch 는 Isaac 을 기다리지 않는다.
 - `stub_sim` 의 나머지(`/clock`, `/amr_1/gripper/holding`, `/evaluator/cabinet`, M0609 흉내)는 그대로 켜져 있다.
   `/sim/reset` 을 어댑터가 맡으면 `stub_sim` 은 새 epoch 의 `RESET_DONE` 을 보고 자기 씬 상태를 같은 규칙으로 비운다.
 
@@ -133,14 +136,13 @@ Isaac Sim 5.1 안의 Python(3.11)은 `rokey_p3_interfaces` 를 import 하지 못
 - `stub_arm` 은 액션 결과를 먼저 돌려주고 홈 복귀를 그 뒤에 끝낸다. 그래서 `ARM_HOME` 이
   `LOAD_DONE`·`ORDER_DONE` 뒤에 온다. 계약 2.6절의 순서가 그것이다.
 - `stub_arm` 은 `/m0609/refill` 을 맡을 때(`serve_refill`) 실물 `m0609_arm` 처럼 `/m0609/arm/at_home` 을 5 Hz(H)로 낸다.
-  `Refill` 실행 중 false, 결과 뒤 `home_s` 에 true(UR5 쪽과 같은 규칙). 홈 복귀 도중 `RESET_BEGIN` 이 오거나 barrier 안에서 `Refill` 이 끝나면 홈에 닿지 않고,
+  결과·홈 순서는 실물 #99 와 같다(UR5 스텁 규칙과 다르다). 성공은 `motion_s` 뒤 `REFILL_DONE`, `home_s` 동안 홈으로 간 **뒤** 결과를 내므로 결과를 받을 때 true 다.
+  취소는 결과(canceled)를 먼저 내고 `home_s` 뒤 true(스텁은 `motion_s` 끝에서 취소를 본다). 스텁 `Refill` 에는 실패 경로가 없다.
+  결과 전 홈 복귀 도중 `RESET_BEGIN` 이 오거나 barrier 안에서 `Refill` 이 끝나면 홈에 닿지 않은 채 결과를 내고,
   같은 epoch 의 `RESET_DONE` 을 처음 받으면 `home_s` 뒤 홈에 닿는다(실물 `on_reset_begin`·`on_reset` 과 같다).
   결과 `lot_id` 는 지어내지 않는다. goal 에 lot 이 없으면 빈 값이고 `REFILL_DONE` detail 에 ` lot …` 이 붙지 않는다(실물 #99 와 같다).
   `serve_refill=false`(`use_stub_m0609:=false`)면 이 토픽을 내지 않는다. 작성자는 실물 하나다. `stub_sim` 은 M0609 를 흉내 내도 이 토픽을 내지 않는다.
   실물은 `/sim/reset` 이 관절을 홈으로 옮기면 `RESET_DONE` 전에도 true 가 될 수 있다. 스텁은 관절을 모르므로 `RESET_DONE` 을 기다린다.
-- **M0609 대역과 실물의 차이(맞출 예정).** 열린 PR #99 뒤 실물 `m0609_arm` 은 `Refill` 성공·실패 결과를 **홈에 돌아온 뒤** 내고(취소만 결과 먼저),
-  결과 `lot_id` 를 지어내지 않는다(goal 에 lot 이 없으면 빈 값). main 의 `stub_arm` 은 결과를 먼저 내고 `home_s` 뒤 `/m0609/arm/at_home` 을 true 로 바꾸며,
-  `lot-<item_id>-<순번>` 을 지어낸다. lot 은 #99 브랜치에 bringup 커밋(f9a8a4c)으로 맞춰 두었고, 결과·홈 순서는 #99 머지 뒤 따로 맞춘다. UR5 스텁 규칙(결과 먼저)은 그대로다.
 
 흉내 내는 것은 물리와 시각이다. 스텁은 볼 수 없어서 주문 풀 파일과 `/events` 로 대신한다.
 
@@ -179,7 +181,7 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 | `stub_sim` | `publish_belt` | `true` | `/pharmacy/belt` 를 낸다 | `use_isaac_adapter` 의 반대 |
 | `stub_arm` | `order_pool_file` | 빈 값 | 주문 풀. 인식표 QR 내용을 안다 | `order_pool_file` |
 | `stub_arm` | `motion_s` | `0.3` | 픽 동작 한 단계(`PICK_ATTEMPT` 부터 `POUCH_PICKED`, 거기서 `POUCH_LOADED`·`POUCH_PLACED`)와 Refill 동작 시간 | 아니오 |
-| `stub_arm` | `home_s` | `0.3` | 픽 결과를 돌려준 뒤 `ARM_HOME` 까지. Refill 결과 뒤 `/m0609/arm/at_home` true 까지도 | 아니오 |
+| `stub_arm` | `home_s` | `0.3` | 픽 결과를 돌려준 뒤 `ARM_HOME` 까지. Refill 은 결과 전 홈 복귀 시간(취소면 결과 뒤) | 아니오 |
 | `stub_arm` | `detection_wait_s` | `5.0` | 상판(DECK) 픽에서 `pouches` 검출을 기다리는 시간 | 아니오 |
 | `stub_arm` | `tag_wait_s` | `5.0` | `ScanTag` 에서 `tag_reads` 를 기다리는 시간 | 아니오 |
 | `stub_arm` | `serve_refill` | `true` | `/m0609/refill` 서버를 열고 `/m0609/arm/at_home` 을 낸다 | `use_stub_m0609` |
@@ -190,6 +192,8 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 | `isaac_adapter` | `dispense_timeout_s` | `2.0` | `Dispense` 응답 시한(wall) | 아니오 |
 | `isaac_adapter` | `reset_timeout_s` | `30.0` | `/sim/reset` 응답 시한(wall) | 아니오 |
 | `isaac_adapter` | `pick_notice` | `true` | 적재 픽을 `/isaac/pharmacy/pick_notice` 로 알린다 | `pick_notice` |
+| `isaac_adapter` | `isaac_missing_after_s` | `5.0` | 요청 토픽 구독자 0 이고 belt 무소식이 이만큼(wall) 넘으면 Isaac 이 안 보인다고 본다 | 아니오 |
+| `isaac_adapter` | `isaac_missing_warn_every_s` | `10.0` | 안 보이는 동안 WARN 간격(wall) | 아니오 |
 
 모든 스텁은 launch 에서 `use_sim_time` 을 받는다(`stub_sim` 만 `publish_clock` 의 반대).
 `reset_fail`·`reset_delay_s` 는 `/sim/reset` 마다 다시 읽으므로 `ros2 param set /stub_sim reset_fail true` 처럼 띄운 채로 켜고 끈다.
@@ -255,8 +259,9 @@ colcon test --packages-select rokey_p3_bringup
 
 `stub_sim`(M0609 흉내)과 `stub_arm` 을 한 프로세스에서 띄운다(`motion_s`·`home_s` 1.0).
 
-- `test_stub_arm_publishes_m0609_at_home_around_a_refill` — 쉬는 동안 2 s 에 8건에서 12건(5 Hz), 모두 true. `Refill` 실행 중 false, 결과 뒤 `home_s` 에 true.
-- `test_m0609_at_home_waits_for_reset_done` — 결과 직후 `RESET_BEGIN`(e2). `home_s` 가 지나도 false 이고, `RESET_DONE`(e2) 뒤 `home_s` 에 true. `lot_id` 는 리셋 앞뒤 모두 빈 값이다.
+- `test_stub_arm_publishes_m0609_at_home_around_a_refill` — 쉬는 동안 2 s 에 8건에서 12건(5 Hz), 모두 true. `Refill` 실행 중 false, 결과는 `motion_s + home_s` 뒤에 오고 그때 곧 true.
+- `test_cancelled_refill_answers_first_and_homes_after` — 취소 결과(canceled)가 먼저 오고 `REFILL_DONE` 없이 `home_s` 뒤 true.
+- `test_m0609_at_home_waits_for_reset_done` — `REFILL_DONE` 직후(결과 전 홈 복귀 중) `RESET_BEGIN`(e2). 결과가 곧 오고 `home_s` 가 지나도 false 이고, `RESET_DONE`(e2) 뒤 `home_s` 에 true. `lot_id` 는 리셋 앞뒤 모두 빈 값이다.
 - `test_refill_that_ends_inside_the_barrier_homes_only_after_reset_done` — `Refill` 실행 중 `RESET_BEGIN`(e2). barrier 안에서 결과가 나도 `home_s` 가 지나도록 false 이고, `RESET_DONE`(e2) 뒤 `home_s` 에 true.
 - `test_one_writer_for_m0609_at_home[stub|real]` — 작성자가 하나다. 기본 구성은 `stub_arm`, `serve_refill=false` 와 실물 `m0609_arm` 구성은 `m0609_arm`.
 
@@ -271,7 +276,9 @@ sim/README 표의 예시 11개(5ac8628)와 `pick_notice` 예시 2개(415e4ae)를
 응답 전달, 무응답·형식 오류·다른 `request_id` 는 시한에 `not_ready`, 다른 `order_id` 는 바로 거부, Isaac 구독자 없음, 빈 `request_id` 는 안 보냄,
 `Reset` 의 ok·실패·다른 epoch·무응답, belt·event 의 stamp 와 epoch 옮김, epoch 0 을 현재 epoch 로 바꿈,
 계약 밖 거부 message(`pool_exhausted`) 즉시 전달, 이전 epoch belt 버림, `/isaac/events` 재수신 중복 버림,
-`pick_notice` 를 적재 픽에만 한 번 보냄(켜기·끄기).
+`pick_notice` 를 적재 픽에만 한 번 보냄(켜기·끄기),
+Isaac 이 안 보이면 WARN 을 되풀이하고 구독자가 생기면 INFO 한 번, belt 만 와도 보이는 것으로 치고 끊기면 다시 WARN, 구독자가 있으면 WARN 없음
+(`isaac_missing_after_s` 0.5, `isaac_missing_warn_every_s` 2.0).
 
 ### `test_isaac_adapter_loop.py` — L2, 가짜 Isaac 으로 조제실 한 바퀴
 
@@ -285,7 +292,9 @@ stub 구성은 `stub_sim` 기본값. epoch 마다 `events.jsonl` 이름 순서, 
 한 바퀴 L2(`test_stub_loop`·`test_reset_barrier_loop`·`test_isaac_adapter_loop`)는 노드를 띄운 뒤 트립 전에 `l2_discovery.wait_for_discovery` 로
 `order_generator` 의 `/deliver` 와 `orchestrator` 의 액션·서비스 클라이언트가 서버를 보는지 20 s 까지 기다린다. 못 보면 그 자리에서
 빠진 클라이언트와 노드·액션·서비스 그래프를 싣고 실패한다(9/17 CI 에서 "/deliver 서버를 기다린다" 로 90 s 트립 시한까지 간 실패 2회를 가르려고).
-`test_l2_discovery.py` 는 서버가 없을 때 시한에 실패하는지, 클라이언트 목록 이름을 본다.
+`test_stub_arm_m0609` 도 fixture 에서 probe 의 `/m0609/refill` 클라이언트로 같은 확인을 하고, 그 뒤 `send` 가 서버를 놓치면 `missing_server_report`
+(그 액션의 status·feedback 발행자 수와 send_goal 서비스, 그래프, `/dev/shm` 세그먼트, 앞선 L2)를 싣는다(9/17 #137 CI "/m0609/refill 서버가 없다").
+`test_l2_discovery.py` 는 서버가 없을 때 시한에 실패하는지, 클라이언트 목록 이름, 보고 형식을 본다.
 CI 의 `colcon test` step 은 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, run 마다 다른 `ROS_DOMAIN_ID`, `--executor sequential`(패키지 테스트를 동시에 돌리지 않음)로 돈다(`ci.yml`). 마스터 PC 의 launch 에는 적용하지 않는다.
 
 ## 내리기

@@ -134,6 +134,7 @@ Isaac 브릿지로 실물 노드가 스텁을 대신한 기록은 저장소에 �
     - epoch 1·2·4-13 은 `HOLD_RETURN`/`pharmacy_only` 로 끝났다.
     - epoch 3 은 `ABORT`/`reset_interrupted` 였다. 반복 스크립트가 최신 run 을 mtime 으로 골라 `DOCKED` 전에 리셋을 한 번 더 부른 실수로 생긴 인위적 중단이다(개입 이력).
   - 수치(sim s): `REQUEST_ACCEPTED`→`DOCKED` 8.92-9.82, `DISPENSED`→`POUCH_AT_END` 5.83-6.20(Isaac 물리 벨트). RTF 0.98.
+    - 주석(9/17 저녁 추가): 이 5.83-6.20 s 는 벨트가 실측 0.24 m/s 로 돈 값이다. 설정 0.15 m/s 의 설계값은 9.0-9.7 s 다. 아래 벨트 속도 관측 참고.
   - 집계기 `tools/aggregate_runs.py`(`9eaf573`):
     - epoch 1 은 `not_a_trial` 이었다.
     - 시행 11개 중 `lap_success` 10/11 이다. 실패 1개가 위 개입이다.
@@ -154,6 +155,38 @@ Isaac 브릿지로 실물 노드가 스텁을 대신한 기록은 저장소에 �
     - pick_notice 가 실물 경로로 처음 확인됐다: `ros pick_notice order_id=ord-0002 delay_s=0.350`.
     - stand-in(시간 대역 픽)은 발동하지 않았고 어댑터 WARN 은 0 이었다.
 - 판단: 시연 구성(preset + 어댑터)에서 봉투 치우기가 시간 대역이 아니라 pick_notice 로 돈다. 시연을 창 모드로 띄울지 headless 로 띄울지는 재범 결정이다.
+- 관측(9/17 저녁 `master02`, 도메인 117 개발 확인, 마클2 관측, 작전 전달·기록 미확인):
+  - 시연 구성(sim `9d0a441` `--preset demo-ros` + 어댑터 `b3bb789`): reset 30회 모두 완주했다. pick_notice 31회, delay 0.317-0.717 s, 폴백(stand-in) 0회.
+  - 벨트 실측 속도가 같은 설정(0.15 m/s)에서 실행마다 0.24 또는 0.15 m/s 였다.
+    - 0.24 는 창 모드 + ros 모드에서만 나왔다(17:08, 18:32, 19:38 실행). headless selfdemo 8/8 은 0.15 였다.
+    - USD 속성과 그래프 변수는 0.15 인데 봉투 실측이 1.6배다. 1.6 은 벨트 몸체의 x scale 과 같다.
+    - 그래서 위 17:08 실행 집계의 `DISPENSED`→`POUCH_AT_END` 5.83-6.20 s 는 0.24 로 돈 값이다(설계값 9.0-9.7 s).
+  - 창 모드 Isaac 의 `app_stopped`: `master02` 의 GNOME `idle-delay` 300 s, `lock-delay` 0 이다. 유휴 5분에 화면이 꺼지고 즉시 잠긴다. `gnome-session-inhibit` 로 감싼 판별 실험(19:43)에서 Monitor On, `IdleHint` no, `LockedHint` no 인 채로 wall 287 s 에 꺼졌다(14바퀴 뒤). 같은 실행의 벨트는 14/14 바퀴 모두 1.6배였다(실행 안에서는 고정).
+- 판단:
+  - 벨트 속도 원인은 미확인이다. 1.6배가 몸체 scale 과 같다는 것은 단서일 뿐이다.
+  - 벨트를 거치는 시간 지표(`dispense_to_end_s`)는 벨트 실측 속도를 같이 적지 않으면 실행끼리 비교할 수 없다.
+  - 화면 유휴·잠금 가설은 기각이다. `app_stopped` 원인은 미확인이다.
+  - headless 는 9/17 에 꺼진 적이 없다. 다만 가장 긴 headless 실행이 330 s 라 장시간 생존은 미확인이다.
+- 관측(9/17 밤 `master02`, 도메인 117 개발 확인, 마클2 관측, 작전 전달·기록 미확인):
+  - 벨트 1.6배 판별(20:38-20:49, 창 모드 + ros 모드, 각 5바퀴):
+    - scale (1.6, 0.25, 0.1) Cube 몸체는 5/5 가 1.6배였다.
+    - 같은 몸체에 surface velocity API 를 미리 붙여도 5/5 가 1.6배였다.
+    - scale 없는 xform 몸체는 5/5 가 1.0배였다.
+    - 기본 몸체를 xform 으로 바꾸는 변경은 #128(열림)이다.
+    - headless selfdemo 8/8 은 같은 scale 몸체에서 1.0 이었다.
+  - 창 모드 Isaac 종료에 두 형태가 보였다.
+    - (A) STOP 없이 앱이 바로 꺼진다. 빈 월드 `minimal_clock`(15:22)에서도 났다.
+    - (B) Kit 안에서 타임라인 STOP 이 난다. 20:49:19 에 처음 포착했다. 1 s 프로세스 기록·journal·Kit 로그에 외부 입력이 없었다. STOP 복구 코드가 동작해 앱은 살았다.
+    - 우리 코드에 stop·pause 호출은 없다(grep). STOP 순간 계측은 #128 에 있다(Isaac 미실행).
+  - 관제 웹이 `master02` 에 떴다(20:32, `main` `a57c4ed`, venv 안에만 설치, 보기 전용 `127.0.0.1:8000`, 도메인 117).
+    - index 200, 명령 403, stale 0, 이벤트 stamp 순, reset 에 epoch 1→3, firefox·chrome 둘 다 로드했다.
+    - 상대는 스텁 스택이었다. 이 연결에서 트립의 `robot_id` 가 `dispenser` 로 찍히는 결함이 드러나 #139 로 고쳤다.
+- 판단(밤 관측 뒤 갱신):
+  - 벨트 1.6배의 직접 원인은 "scale 이 걸린 강체 몸체에 surface velocity 를 걸면 x scale 이 곱해진다" 로 좁혀졌다. 위 저녁 판단의 "원인 미확인" 을 이것으로 대신한다.
+  - headless 에서는 같은 몸체가 1.0 이었던 이유는 남은 의문이다.
+  - 9/17 의 벨트를 거치는 시간 지표는 1.6배 속도의 값이라 xform 몸체로 다시 재야 한다.
+  - 창 모드 종료는 형태 (A)가 빈 월드에서도 나서 우리 스테이지 동작 탓으로 보기 어렵다. (B)의 원인은 미확인이다.
+  - 관제 웹의 Isaac 구성 상대 관측은 아직 보고가 없다.
 
 ## 날짜별 — 누가 언제 무엇을
 

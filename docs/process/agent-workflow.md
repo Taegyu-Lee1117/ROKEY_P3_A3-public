@@ -73,7 +73,7 @@ Claude Code 의 파일 Read/Edit 권한 설정은 Bash 하위 프로세스까지
 | Simu | `sim/standalone/`, `sim/README.md`, `sim/tests/` 의 Isaac 쪽 PR |
 | 마클1·마클2 | `master01`·`master02` 에서 실행과 데이터 추출만 한다. 코드·설정을 고치지 않는다. sudo 가 필요한 일은 재범이 한다 |
 | 프론트 | 삼성 PC(`rokey-550XBE-350XBE`)에서 `web/frontend` |
-| 백엔드 | 삼성 PC 에서 `web/backend`, `web/API.md`, `web/README.md` |
+| 백엔드 | 삼성 PC 에서 `web/backend`, `web/api.md`, `web/README.md` |
 
 - 세션마다 손대는 경로는 재범이 정한다. 작전 세션은 그 범위를 넓히지 못한다. 범위 밖이 필요하면 재범에게 묻는다.
 - PR 은 작전 세션이 Draft 로 연다. 머지는 사람이 하거나, [봇 머지 조건](github-governance.md#봇-머지-조건)을 채운 봇이 한다. 세션은 머지하지 않는다.
