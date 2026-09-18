@@ -1,6 +1,7 @@
 import importlib.util
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -65,3 +66,69 @@ class CiChangedPathsTests(unittest.TestCase):
         run = subprocess.run([sys.executable, str(SCRIPT)], input='web/a.js\nsrc/b.py\n', capture_output=True,
                              text=True, check=True)
         self.assertEqual('ros=true\n', run.stdout)
+
+
+class ChooseBaseTests(unittest.TestCase):
+    """GitHub 의 pull_request run 을 흉내 낸 임시 저장소. 9/17 #128 모양.
+
+    A(옛 base.sha) ← M(그 뒤 main 이 src/ 를 바꿈), A ← P(PR 이 sim/ 만 바꿈), H = merge(M, P)(merge ref, 첫 부모 M).
+    """
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.git('init', '-q', '-b', 'main')
+        # 자동 gc·maintenance 가 뒤에서 objects 에 쓰면 cleanup rmtree 와 겹친다(#141).
+        for key, value in (('gc.auto', '0'), ('gc.autoDetach', 'false'),
+                           ('maintenance.auto', 'false'), ('maintenance.autoDetach', 'false'),
+                           ('user.name', 'Harness Tests'), ('user.email', 'tests@example.invalid')):
+            self.git('config', key, value)
+        self.a = self.commit({'src/a.py': 'a\n', 'sim/s.py': 's\n'}, 'A')
+        self.m = self.commit({'src/a.py': 'a2\n'}, 'M: main 이 src 를 바꿈')
+        self.git('checkout', '-q', '-b', 'pr', self.a)
+        self.p = self.commit({'sim/s.py': 's2\n'}, 'P: PR 은 sim 만')
+        self.git('checkout', '-q', 'main')
+        self.git('merge', '-q', '--no-ff', '-m', 'merge ref', 'pr')
+        self.h = self.git('rev-parse', 'HEAD')
+
+    def git(self, *args):
+        return subprocess.run(['git', *args], cwd=self.root, capture_output=True, text=True,
+                              check=True).stdout.strip()
+
+    def commit(self, files, message):
+        for name, text in files.items():
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text(text)
+        self.git('add', '.')
+        self.git('commit', '-qm', message)
+        return self.git('rev-parse', 'HEAD')
+
+    def changed(self, base):
+        return self.git('diff', '--name-only', base, self.h).splitlines()
+
+    def test_main_changes_after_the_old_base_do_not_leak_into_a_pull_request(self):
+        base = paths.choose_base('pull_request', self.h, self.a, '', cwd=self.root)
+        self.assertEqual(self.m, base)
+        self.assertEqual(['sim/s.py'], self.changed(base))
+        self.assertFalse(paths.needs_colcon(self.changed(base)))
+        # 옛 기준(PR_BASE)이면 main 의 src/ 가 섞여 colcon 을 탄다. 고치기 전의 구멍.
+        self.assertEqual(['sim/s.py', 'src/a.py'], sorted(self.changed(self.a)))
+        self.assertTrue(paths.needs_colcon(self.changed(self.a)))
+
+    def test_pull_request_head_that_is_not_a_merge_falls_back_to_pr_base(self):
+        self.assertEqual(self.a, paths.choose_base('pull_request', self.p, self.a, '', cwd=self.root))
+        self.assertEqual(self.a, paths.choose_base('pull_request', 'f' * 40, self.a, '', cwd=self.root))
+
+    def test_push_uses_before_and_missing_base_is_empty(self):
+        self.assertEqual(self.m, paths.choose_base('push', self.h, '', self.m, cwd=self.root))
+        self.assertEqual('', paths.choose_base('push', self.h, '', '0' * 40, cwd=self.root))
+        self.assertEqual('', paths.choose_base('push', self.h, '', '', cwd=self.root))
+        self.assertEqual('', paths.choose_base('pull_request', self.p, '', '', cwd=self.root))
+
+    def test_command_line_prints_the_base(self):
+        run = subprocess.run([sys.executable, str(SCRIPT), '--base', 'pull_request', self.h, self.a, ''],
+                             cwd=self.root, capture_output=True, text=True, check=True)
+        self.assertEqual(self.m + '\n', run.stdout)
+        run = subprocess.run([sys.executable, str(SCRIPT), '--base', 'push'], capture_output=True, text=True)
+        self.assertEqual(2, run.returncode)

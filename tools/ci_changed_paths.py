@@ -5,6 +5,14 @@
 `git diff --name-only BASE HEAD | python3 tools/ci_changed_paths.py` 로 부른다.
 바뀐 파일이 전부 colcon 이 읽지 않는 경로면 false, 하나라도 아니면 true 다. 바뀐 파일이 없으면 false 다.
 
+BASE 는 같은 job 이 `python3 tools/ci_changed_paths.py --base EVENT HEAD PR_BASE PUSH_BEFORE` 로 고른다.
+- pull_request: HEAD(GitHub 의 merge ref)가 merge 커밋이면 첫 부모(merge ref 를 만든 시점의 base 브랜치 끝)다.
+  `github.event.pull_request.base.sha` 는 PR 을 열거나 push 한 시점의 값이라 그 뒤 main 이 움직이면 옛 커밋이다.
+  그것과 merge ref 를 비교하면 그 사이 main 변경이 섞여 sim/ 만 바꾼 PR 도 colcon 을 탔다(9/17 #128).
+  merge 커밋이 아니면(부모 1개) PR_BASE 로 돌아간다.
+- push: `github.event.before`.
+기준이 없으면(빈 값·0 40개) 아무것도 내지 않고, job 은 colcon 을 돈다.
+
 colcon 이 읽지 않는 경로:
 - 어디든 `*.md`, `docs/`, `inbox/`: 코드가 아니다.
 - `.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md`, `.github/CODEOWNERS`: 이슈·PR 틀과 소유자 표.
@@ -20,7 +28,10 @@ colcon 이 읽지 않는 경로:
 """
 
 import re
+import subprocess
 import sys
+
+NO_COMMIT = {'', '0' * 40}
 
 NOT_COLCON = re.compile(
     r'(^|/)[^/]*\.md$'
@@ -33,7 +44,31 @@ def needs_colcon(paths):
     return any(not NOT_COLCON.search(path) for path in (p.strip() for p in paths) if path)
 
 
-def main():
+def parents(commit, cwd=None):
+    """commit 의 부모 sha 목록. 모르는 커밋이면 빈 목록."""
+    result = subprocess.run(['git', 'rev-list', '--parents', '-n', '1', commit], cwd=cwd,
+                            capture_output=True, text=True)
+    return result.stdout.split()[1:] if result.returncode == 0 else []
+
+
+def choose_base(event, head, pr_base, push_before, cwd=None):
+    """diff 기준 커밋(모듈 docstring). 없으면 빈 문자열."""
+    if event == 'pull_request':
+        merge_parents = parents(head, cwd) if head not in NO_COMMIT else []
+        base = merge_parents[0] if len(merge_parents) == 2 else pr_base
+    else:
+        base = push_before
+    return '' if base in NO_COMMIT else base
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ['--base']:
+        if len(argv) != 5:
+            print('사용법: ci_changed_paths.py --base EVENT HEAD PR_BASE PUSH_BEFORE', file=sys.stderr)
+            return 2
+        print(choose_base(*argv[1:]))
+        return 0
     print(f'ros={"true" if needs_colcon(sys.stdin.read().splitlines()) else "false"}')
     return 0
 
