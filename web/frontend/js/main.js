@@ -12,6 +12,12 @@ import { el, replace, emptyNote } from './dom.js';
 
 const $ = (id) => document.getElementById(id);
 
+/** 시연 모드는 **URL 파라미터로만** 켠다(`?demo=1`). 폭으로 자동 전환하지 않는다 —
+ *  이 모드는 신호·타임라인·로그를 **감춘다.** 정보를 감추는 전환이 창 크기 때문에
+ *  저절로 일어나면 안 된다. 좁은 창은 이미 두 칸 배치가 따로 받고 있다.
+ *  발표 배치: 1920 한 화면의 왼쪽은 Isaac, 오른쪽 약 960 이 이 화면이다(재범 결정 9/18). */
+if (new URLSearchParams(location.search).get('demo') === '1') document.body.classList.add('is-demo');
+
 const store = createStore();
 let conn = { state: 'connecting', detail: '', attempt: 0, source: isFixtureMode ? 'fixture' : '' };
 let activeTab = 'timeline';
@@ -34,6 +40,10 @@ function render() {
   renderTrip(s, $('trip'), $('trip-meta'), fresh);
   renderDispenser(s, $('dispenser'), $('dispenser-meta'), fresh);
   renderSignals(s, $('signals'), $('signals-meta'), fresh, sinceMsg);
+  // 시연 모드에서 알람 패널은 알람이 있을 때만 자리를 쓴다.
+  // **그리기 전에** 바꾼다 — renderAlarms 안의 접힘 계산이 clientHeight 를 읽으므로,
+  // 패널이 아직 display:none 이면 전부 접힌 것으로 세고 "아래로 N건 더" 가 붙는다.
+  document.body.classList.toggle('has-alarm', !!(s.alarms && s.alarms.length));
   renderAlarms(s, $('alarms'), $('alarms-meta'));
 
   if (activeTab === 'timeline') renderTimeline(s, $('timeline'));
