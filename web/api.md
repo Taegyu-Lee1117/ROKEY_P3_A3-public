@@ -1008,7 +1008,7 @@ mock 에서도 `--allow-commands` 를 주면 §7 의 두 명령이 동작한다.
 
 | # | 항목 | 상태 |
 |---|---|---|
-| 1 | ~~`REQUEST_ACCEPTED.detail` 의 compact JSON~~ | **해결.** #104 머지됨. 원문 `request_summary` 와 왕복 테스트까지 |
+| 1 | `REQUEST_ACCEPTED.detail` 의 compact JSON | **해결됨.** #104 머지, 원문 `request_summary` 와 왕복 테스트까지 |
 | 2 | 실물 ROS 브리지 | 변환기(`ros_convert.py`)는 있고 구독 배선이 남았다 |
 
 ### 9.1 알아 둘 불일치
