@@ -11,18 +11,19 @@
 
 ## 목적
 
-작전 세션 전달에는 목적 문장이 따로 없다. 받은 사실에서 확인된 것은 하나다: 재범이 창에서 정지 버튼을 누른 목적은 "관제 웹이 sim 시간 정지를 보여 주는지" 확인이었다(아래 로그 관측).
+- 처음 목적(재범, 마클2 경유 원문 취지): 개발 클론을 `main` 최신으로 올리고, 어제 시연을 최신 버전으로 실습한다.
+- 도중에 더한 목적: 관제 웹이 sim 시간 정지를 보여 주는지 확인한다(재범이 창에서 정지 버튼을 누른 이유, 아래 로그 관측).
 
 ## 구성
 
 | 부분 | 값 |
 | --- | --- |
-| Isaac 스테이지 | sim `174bb6a`(PR #128 헤드, 머지 전). `pharmacy_stage.py --preset demo-ros --kit-log-file … --kit-log-verbose`. 로그 파일 경로 값은 전달받지 못했다 |
+| Isaac 스테이지 | sim `174bb6a`(PR #128 헤드, 머지 전). `pharmacy_stage.py --preset demo-ros --kit-log-file … --kit-log-verbose`. kit 로그 파일의 실제 이름은 마클2 종료 보고 대기 |
 | ROS 스택 | `main` `4a00ea8` install. `stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=true publish_clock:=false emulate_m0609:=false` |
 | 관제 웹 | `main` `4a00ea8`. `--allow-commands --host 127.0.0.1` |
 | 도메인 | 117 |
 
-띄우는 절차는 [master02 스텁 없는 조제실 한 바퀴](../runbooks/master02-pharmacy-stack.md) runbook 과 [`web/README.md`](../../web/README.md)를 따른다. 이 실습의 tmux 줄 원문은 전달받지 못했다.
+띄우는 절차는 [master02 스텁 없는 조제실 한 바퀴](../runbooks/master02-pharmacy-stack.md) runbook 과 [`web/README.md`](../../web/README.md)를 따른다. 이 실습의 tmux 줄 원문은 마클2 종료 보고 대기.
 
 ## 관측
 
@@ -42,6 +43,7 @@
 | 트립 | 1개. `r001-0001` `HOLD_RETURN`, reason `pharmacy_only`(정상 완주) |
 | 관제 웹 | POST 1회 |
 | 벨트 | ratio 1.000(xform 몸체) |
+| 레일(P2 관련) | 매 바퀴 insert 에서 `rail_y` 가 하한 -0.10 까지 간다. release 에서 `rail_x` 가 5-15 cm 밀린다. 레일 드라이브는 1e5/5e4 |
 | 타임라인 STOP | 10:09:52 에 5회. 재범이 창에서 정지 버튼을 눌렀다(재범 확인). STOP 복구 5/5 |
 | 웹의 시간 정지 표시 | STOP 복구가 곧바로 PLAY 해서 `/clock` 이 2 s 넘게 멈추지 않았다. 그래서 웹에 정지가 뜨지 않았다 |
 | 끝 시각·총 바퀴·내린 방식 | 마클2 종료 보고 대기 |
@@ -51,10 +53,10 @@
 
 | 번호 | 무엇(재범) | 고치는 쪽 | PR |
 | --- | --- | --- | --- |
-| P1 | 약통을 들어올리면 약통이 왔다갔다 흔들린다 | Simu | 진행 중 |
-| P2 | 로봇이 뭔가 기둥에 밀린다 | Simu | 진행 중 |
-| P3 | 속도가 너무 느리다. 가능 최고 속도의 80% 로 | Simu(스테이지 selfdemo), 팔(`m0609_arm` 경로) | 진행 중 |
-| P4 | 1축 레일이 아니라 2축 레일로 구성 | Simu | 진행 중 |
+| P1 | 약통을 들어올리면 약통이 왔다갔다 흔들린다 | Simu | 아직 없음 |
+| P2 | 로봇이 뭔가 기둥에 밀린다(로그: 위 레일 행) | Simu | 아직 없음 |
+| P3 | 속도가 너무 느리다. 가능 최고 속도의 80% 로 | Simu(스테이지 selfdemo), 팔(`m0609_arm` 경로) | 스테이지: 아직 없음. 팔: #154(Draft, 팔 레일 구동. 속도 80% 커밋 추가 예정), 레일 구동 짝은 #149 |
+| P4 | 1축 레일이 아니라 2축 레일로 구성 | Simu | 아직 없음 |
 
 ## 다음 실습에서 확인할 것
 
