@@ -133,6 +133,15 @@ def query_rigid_body(stage, path, log, label):
         log(f"physx_query {label} path={path} {line}")
 
 
+def contact_kind(impulse, separation, touch_gap=0.001):
+    """'touch' when PhysX pushed (impulse > 0) or the shapes overlap/touch; 'near' for a pair only inside the contact
+    offset. 재범 실습3 (9/18): every reported pair had impulse 0 with contact points about 0.1 m in front of the
+    shelf and dispenser faces, i.e. proximity reports rather than collisions (our reading)."""
+    if impulse > 0.0 or (separation is not None and separation <= touch_gap):
+        return "touch"
+    return "near"
+
+
 class ContactPairLog:
     """Which pairs touched, throttled: first touch of a pair, then at most every `every_s` sim seconds while it lasts.
     Pure (no Isaac); ContactWatch feeds it."""
@@ -178,6 +187,22 @@ def watch_contacts(stage, body_paths, log, now_s, ignore_inside=None, every_s=2.
             continue
         PhysxSchema.PhysxContactReportAPI.Apply(prim).CreateThresholdAttr().Set(0.0)
         applied += 1
+    offsets = {}
+    try:
+        from pxr import Usd, UsdPhysics
+
+        for path in body_paths:
+            for prim in Usd.PrimRange(stage.GetPrimAtPath(path), Usd.TraverseInstanceProxies()):
+                if not prim.HasAPI(UsdPhysics.CollisionAPI):
+                    continue
+                contact = prim.GetAttribute("physxCollision:contactOffset")
+                rest = prim.GetAttribute("physxCollision:restOffset")
+                key = (contact.Get() if contact and contact.HasAuthoredValue() else "default",
+                       rest.Get() if rest and rest.HasAuthoredValue() else "default")
+                offsets[key] = offsets.get(key, 0) + 1
+    except Exception as exc:  # diagnostics only
+        offsets = {"error": f"{type(exc).__name__}: {exc}"}
+    log(f"contact_watch collider offsets (contactOffset, restOffset) -> count: {offsets}")
     pairs = ContactPairLog(every_s)
     wanted = (ContactEventType.CONTACT_FOUND, ContactEventType.CONTACT_PERSIST)
 
@@ -195,15 +220,19 @@ def watch_contacts(stage, body_paths, log, now_s, ignore_inside=None, every_s=2.
                     continue
                 impulse = [0.0, 0.0, 0.0]
                 position = None
+                separation = None
                 for i in range(header.contact_data_offset, header.contact_data_offset + header.num_contact_data):
                     point = data[i]
                     impulse = [s + float(v) for s, v in zip(impulse, point.impulse, strict=True)]
                     position = point.position
+                    gap = float(point.separation)
+                    separation = gap if separation is None else min(separation, gap)
                 magnitude = sum(v * v for v in impulse) ** 0.5
                 kind = "found" if header.type == ContactEventType.CONTACT_FOUND else "persist"
                 where = "-" if position is None else "[" + ", ".join(f"{float(v):.3f}" for v in position) + "]"
-                log(f"contact {kind} a={a} b={b} impulse={magnitude:.4f} at={where} count={pairs.count(a, b)} "
-                    f"sim_time={now:.3f}")
+                log(f"contact {kind} {contact_kind(magnitude, separation)} a={a} b={b} impulse={magnitude:.4f} "
+                    f"sep={'-' if separation is None else f'{separation:.4f}'} at={where} "
+                    f"count={pairs.count(a, b)} sim_time={now:.3f}")
         except Exception as exc:  # a diagnostics callback must not break the physics step
             log(f"contact_watch callback error {type(exc).__name__}: {exc}")
 

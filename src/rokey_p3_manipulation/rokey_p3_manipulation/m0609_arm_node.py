@@ -42,7 +42,7 @@ import time
 import rclpy
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
-from rclpy.executors import MultiThreadedExecutor
+from rclpy.executors import MultiThreadedExecutor, SingleThreadedExecutor
 from rclpy.node import Node
 from rokey_p3_interfaces.action import Refill
 from rokey_p3_interfaces.msg import Event
@@ -85,6 +85,31 @@ def load_rail_teach_file(path):
         return seq.load_rail_teach(yaml.safe_load(handle))
 
 
+def speed_profile(speed, accel, size, name, speed_required=False):
+    """(속도, 가속) 파라미터 쌍 검사. [0.0] 은 안 줬다(None).
+
+    속도를 주고 가속을 비우면 ValueError 다. 가감속 없이 속도만 올리지 않는다(실습1 약통 흔들림).
+    가속만 주면 쓸 곳이 없어 역시 ValueError. `speed_required` 면 속도가 있어야 한다.
+    """
+    speed = _optional_limits(speed, size, f'{name}_max_speed')
+    accel = _optional_limits(accel, size, f'{name}_max_accel')
+    if speed is None and (speed_required or accel is not None):
+        raise ValueError(f'{name}_max_speed 가 없다')
+    if speed is not None and accel is None and not speed_required:
+        raise ValueError(f'{name}_max_speed 를 주면 {name}_max_accel 도 줘야 한다(가감속 없이 속도만 올리지 않는다)')
+    return speed, accel
+
+
+def _optional_limits(values, size, name):
+    """[0.0] 이면 None(안 줬다). 아니면 양수 size 개. 틀리면 ValueError."""
+    values = [float(value) for value in values]
+    if values == [0.0]:
+        return None
+    if len(values) != size or not all(value > 0.0 for value in values):
+        raise ValueError(f'{name} 는 양수 {size}개여야 한다 ({values})')
+    return tuple(values)
+
+
 class M0609ArmNode(Node):
     """m0609_arm 노드."""
 
@@ -117,7 +142,29 @@ class M0609ArmNode(Node):
         self.declare_parameter('rail_joint_names', list(DEFAULT_RAIL_JOINT_NAMES))
         self.declare_parameter('rail_tolerance_m', 0.01)     # 스테이지 selfdemo 의 --rail-tolerance 기본값
         self.declare_parameter('rail_timeout_s', 10.0)       # 레일 한 단계 도착 시한(sim s). waypoint_timeout_s 와 같다
-        self.declare_parameter('max_rail_speed', 0.2)        # m/s. 스테이지 selfdemo 가 레일을 보간한 속도(Simu)
+        # 레일 모드의 속도·가속(관절별 rad/s·rad/s², 레일 축별 m/s·m/s²). 가속이 있으면 동기화 사다리꼴로 낸다.
+        # 속도만 주고 가속을 비우면 기동하지 않는다(실습1: 가감속 없이 속도만 올리면 약통이 흔들렸다).
+        # 관절 속도가 비어 있으면 max_joint_speed 로 이전처럼 등속 보간한다.
+        # 기본값 = M0609 최고 속도의 80%(재범 9/18, 실습1 "너무 느리다"). 최고 속도는 USD max_velocity 와 두산 사양이
+        # 같다(150/150/180/225/225/225 °/s, Simu 9/18). 가속·레일 값은 사양 근거가 없는 Simu 제안이다(판단).
+        # [0.0] 은 비어 있음이다(ROS 파라미터는 빈 배열 타입이 없다).
+        self.declare_parameter('rail_joint_max_speed', [2.094, 2.094, 2.513, 3.142, 3.142, 3.142])   # rad/s
+        self.declare_parameter('rail_joint_max_accel', [4.0, 4.0, 4.0, 6.0, 6.0, 6.0])               # rad/s²
+        self.declare_parameter('rail_max_speed', [0.8, 0.8])   # m/s. 레일 실물 없음, USD 무제한. Simu 제안 1.0 의 80%
+        self.declare_parameter('rail_max_accel', [1.0, 1.0])   # m/s²
+        # TCP 직선 속도 상한(두산 사양 1.0 m/s 의 80%). 관절 사다리꼴의 TCP 최고 속도(FK)가 넘으면 그만큼 늦춘다.
+        # 0 이면 보지 않는다. TCP 는 link_6 z 0.19671 m(Simu, 스테이지 잡힘 판정과 같은 값).
+        self.declare_parameter('rail_tcp_max_speed', 0.8)
+        self.declare_parameter('rail_tcp_offset_m', [0.0, 0.0, 0.19671])
+        # 레일 모드 명령 주기. 스테이지는 명령을 드라이브 목표로 바로 넣는다(보간 없음). 20 Hz 면 80% 속도에서
+        # 점 간격이 TCP 4.3 cm 라 50 Hz(1.7 cm)로 낸다.
+        self.declare_parameter('rail_command_rate_hz', 50.0)
+        # 레일 모드에서 joint_states·rail/joint_states 가 stale(1.0 s, 계약 4절)이면 명령을 멈추고
+        # 이만큼(wall) 기다린다.
+        # Isaac 창 모드는 한 틱이 느리거나 timeline 복구 중에 셋이 같이 끊길 수 있다(Simu 9/18).
+        self.declare_parameter('stale_grace_s', 3.0)
+        # 레일 모드에서 수신 간격이 이보다 길면 WARN 한 줄(틱 간격 기록, L3 에서 1 s 시한 근거를 모으려고).
+        self.declare_parameter('state_gap_warn_s', 0.2)
 
         self._robot_id = self.get_parameter('robot_id').value
         self._joint_names = list(self.get_parameter('joint_names').value)
@@ -144,7 +191,19 @@ class M0609ArmNode(Node):
         self._rail_joint_names = list(self.get_parameter('rail_joint_names').value)
         self._rail_tolerance = float(self.get_parameter('rail_tolerance_m').value)
         self._rail_timeout = float(self.get_parameter('rail_timeout_s').value)
-        self._max_rail_speed = float(self.get_parameter('max_rail_speed').value)
+        self._joint_speed_limits, self._joint_accel_limits = speed_profile(
+            self.get_parameter('rail_joint_max_speed').value, self.get_parameter('rail_joint_max_accel').value,
+            seq.DOF, 'rail_joint')
+        self._rail_max_speed, self._rail_max_accel = speed_profile(
+            self.get_parameter('rail_max_speed').value, self.get_parameter('rail_max_accel').value,
+            seq.RAIL_DOF, 'rail', speed_required=True)
+        self._tcp_max_speed = float(self.get_parameter('rail_tcp_max_speed').value)
+        self._tcp_offset = tuple(float(v) for v in self.get_parameter('rail_tcp_offset_m').value)
+        self._rail_command_rate = float(self.get_parameter('rail_command_rate_hz').value)
+        self._tcp_model = None
+        self._stale_grace = float(self.get_parameter('stale_grace_s').value)
+        self._gap_warn = float(self.get_parameter('state_gap_warn_s').value)
+        self._last_seen = {}
         if self.get_parameter('rail_enabled').value:
             if len(self._rail_joint_names) != seq.RAIL_DOF:
                 raise ValueError(f'rail_joint_names 는 {seq.RAIL_DOF}개여야 한다')
@@ -155,6 +214,9 @@ class M0609ArmNode(Node):
                                        '(home_joint_positions 는 쓰지 않는다).')
             self._home = self._rail_teach.home_joints
             self._rail_teach_path = path
+            if self._tcp_max_speed > 0.0:
+                from rokey_p3_manipulation import m0609_kinematics as kin
+                self._tcp_model = kin.M0609(kin.ToolTransform(self._tcp_offset, (0.0, 0.0, 0.0, 1.0)))
         if not self.get_parameter('use_sim_time').value:
             self.get_logger().warn('use_sim_time 이 false 다. 계약 4절은 모든 노드가 sim time 이다.')
 
@@ -187,10 +249,20 @@ class M0609ArmNode(Node):
         self._at_home_pub = self.create_publisher(Bool, f'{namespace}/arm/at_home', QOS_HEARTBEAT)
         self._event_pub = self.create_publisher(Event, '/events', QOS_LATCHED_EVENTS)
 
-        self.create_subscription(JointState, f'{namespace}/joint_states', self._on_joint_states,
-                                 QOS_SENSOR, callback_group=self._callbacks)
-        self.create_subscription(Bool, f'{namespace}/gripper/holding', self._on_holding,
-                                 QOS_HEARTBEAT, callback_group=self._callbacks)
+        # 레일 모드는 상태 구독(joint_states·rail/joint_states·gripper/holding)을 별도 노드에 두고 그 노드만
+        # SingleThreadedExecutor 스레드로 돌린다. 이 노드의 MultiThreadedExecutor 는 30 Hz 구독 콜백을 0.2-2 s 씩
+        # 늦게 한꺼번에 처리했다(9/18 docker 측정: 발행은 30 Hz 그대로, 최소 rclpy 노드로도 재현, 단일 스레드는 0건).
+        # 그러면 stale(1.0 s)로 명령이 멈춘다. 레일 끔은 이전과 같다(이 노드에서 구독).
+        self._state_node = None
+        self._state_executor = None
+        subscriber, group = self, self._callbacks
+        if self._rail_teach is not None:
+            self._state_node = rclpy.create_node(f'{self.get_name()}_states')
+            subscriber, group = self._state_node, None
+        subscriber.create_subscription(JointState, f'{namespace}/joint_states', self._on_joint_states,
+                                       QOS_SENSOR, callback_group=group)
+        subscriber.create_subscription(Bool, f'{namespace}/gripper/holding', self._on_holding,
+                                       QOS_HEARTBEAT, callback_group=group)
         self.create_subscription(Event, '/events', self._on_event, QOS_LATCHED_EVENTS,
                                  callback_group=self._callbacks)
         self._rail_command_pub = None
@@ -198,8 +270,11 @@ class M0609ArmNode(Node):
             # 계약 v1 밖. 조제실 스테이지가 제안한 이름이다(Simu 9/18 표, QoS 는 팔 토픽과 같다).
             self._rail_command_pub = self.create_publisher(
                 JointState, f'{namespace}/rail/joint_command', QOS_RELIABLE)
-            self.create_subscription(JointState, f'{namespace}/rail/joint_states', self._on_rail_states,
-                                     QOS_SENSOR, callback_group=self._callbacks)
+            self._state_node.create_subscription(JointState, f'{namespace}/rail/joint_states', self._on_rail_states,
+                                                 QOS_SENSOR)
+            self._state_executor = SingleThreadedExecutor()
+            self._state_executor.add_node(self._state_node)
+            threading.Thread(target=self._spin_states, daemon=True).start()
         # `arm/at_home` 는 5 Hz heartbeat 다 (계약 2.3절).
         self.create_timer(0.2, self._publish_at_home, callback_group=self._callbacks)
 
@@ -232,6 +307,8 @@ class M0609ArmNode(Node):
             return
         with self._lock:
             self._joints.update(values)
+        if self._rail_teach is not None:
+            self._note_gap('joint_states')
 
     def _on_rail_states(self, msg):
         """레일 2개만 뽑는다. 이름이 없으면 무시한다."""
@@ -245,6 +322,15 @@ class M0609ArmNode(Node):
             return
         with self._lock:
             self._rail_states.update(values)
+        self._note_gap('rail/joint_states')
+
+    def _note_gap(self, topic):
+        """레일 모드 수신 간격 기록. `state_gap_warn_s` 보다 길면 WARN 한 줄. 스테이지는 30 Hz(0.033 s)로 낸다."""
+        now = time.monotonic()
+        last, self._last_seen[topic] = self._last_seen.get(topic), now
+        if last is not None and now - last > self._gap_warn:
+            self.get_logger().warn(f'{topic} 수신 공백 {now - last:.2f} s(wall). stale 은 {STALE_JOINTS_S} s, '
+                                   f'유예 {self._stale_grace} s.')
 
     def _on_holding(self, msg):
         with self._lock:
@@ -466,20 +552,77 @@ class M0609ArmNode(Node):
             self.get_logger().error(f'관절 한계 밖 목표라 보내지 않는다. {self._limit_text("target", *violation)}')
             return False
         current = self.joint_positions()
+        if current is None and self._wait_fresh(self.joint_positions, 'joint_states', cancelled):
+            current = self.joint_positions()
         if current is None:
             return False
-        step = max(1e-3, self._max_joint_speed / max(1.0, self._command_rate_hz))
-        period = 1.0 / max(1.0, self._command_rate_hz)
-        for point in seq.interpolate(current, target, step):
+        period = self._period()
+        for point in self._arm_points(current, target, period):
             if cancelled is not None and cancelled():
                 return False
             if not self.send_joint_command(point):
-                return False
+                if not self._wait_fresh(self.joint_positions, 'joint_states', cancelled):
+                    return False
+                if not self.send_joint_command(point):
+                    return False
             if not self.wait(period, cancelled):
                 return False
         if self._open_loop:
             return True
         return self._wait_until_reached(target, cancelled, tolerance)
+
+    def _period(self):
+        """명령 점 간격(s). 레일 모드는 `rail_command_rate_hz`, 아니면 `command_rate_hz`(이전과 같다)."""
+        rate = self._command_rate_hz if self._rail_teach is None else self._rail_command_rate
+        return 1.0 / max(1.0, rate)
+
+    def _arm_points(self, current, target, period):
+        """팔 궤적 점. 레일 모드에 관절 속도·가속이 있으면 동기화 사다리꼴, 아니면 max_joint_speed 등속(이전과 같다).
+
+        사다리꼴의 TCP 최고 속도(FK)가 `rail_tcp_max_speed` 를 넘으면 속도를 f, 가속을 f² 로 줄여 한 번 다시 만든다.
+        같은 길을 같은 모양으로 1/f 배 시간에 가므로 TCP 속도가 정확히 f 배가 된다.
+        """
+        if self._rail_teach is not None and self._joint_speed_limits is not None:
+            speed, accel = self._joint_speed_limits, self._joint_accel_limits
+            points = seq.trapezoid_points(current, target, speed, accel, period)
+            if self._tcp_model is not None:
+                peak = seq.peak_speed([tuple(current)] + points, period,
+                                      lambda joints: self._tcp_model.fk(joints).position_m)
+                if peak > self._tcp_max_speed:
+                    scale = 0.98 * self._tcp_max_speed / peak
+                    points = seq.trapezoid_points(current, target, [v * scale for v in speed],
+                                                  [a * scale * scale for a in accel], period)
+            return points
+        step = max(1e-3, self._max_joint_speed / max(1.0, self._command_rate_hz))
+        return seq.interpolate(current, target, step)
+
+    def _rail_points(self, current, target, period):
+        """레일 궤적 점. 가속이 있으면 동기화 사다리꼴, 아니면 느린 축 속도로 등속."""
+        if self._rail_max_accel is not None:
+            return seq.trapezoid_points(current, target, self._rail_max_speed, self._rail_max_accel, period)
+        return seq.interpolate(current, target, max(1e-4, min(self._rail_max_speed) * period))
+
+    def _wait_fresh(self, positions, topic, cancelled):
+        """레일 모드: 상태가 stale 이면 명령을 멈추고 `stale_grace_s`(wall) 동안 다시 오기를 기다린다.
+
+        레일을 안 쓰면(v0) 기다리지 않는다(이전과 같다). barrier·종료·움직일 이유 없음은 기다리지 않는다.
+        이미 다시 왔으면 곧바로 True 다. 늦게 온 메시지가 한꺼번에 처리되면 stale 판정 직후 곧바로 살아난다(9/18 L2).
+        """
+        if self._rail_teach is None or self._closing.is_set() or self.fenced() or not self.moving():
+            return False
+        if positions() is not None:
+            return True
+        self.get_logger().warn(f'{topic} 가 끊겼다. 명령을 멈추고 {self._stale_grace} s(wall) 기다린다.')
+        deadline = time.monotonic() + self._stale_grace
+        while time.monotonic() < deadline:
+            if self._closing.is_set() or (cancelled is not None and cancelled()):
+                return False
+            if positions() is not None:
+                self.get_logger().info(f'{topic} 가 다시 온다. 이어서 간다.')
+                return True
+            time.sleep(0.01)
+        self.get_logger().warn(f'{topic} 가 {self._stale_grace} s 안에 돌아오지 않았다.')
+        return False
 
     def _wait_until_reached(self, target, cancelled, tolerance=None):
         deadline = self.sim_now() + self._waypoint_timeout
@@ -500,7 +643,8 @@ class M0609ArmNode(Node):
     def move_rail_to(self, target, safe_poses, cancelled=None):
         """레일을 target 으로 보간해 낸다. 팔이 접힌 자세(safe_poses)가 아니면 한 점도 내지 않고 False.
 
-        스테이지는 명령을 드라이브 목표로 바로 넣고 보간하지 않는다(Simu). 그래서 `max_rail_speed` 로 점을 촘촘히 낸다.
+        스테이지는 명령을 드라이브 목표로 바로 넣고 보간하지 않는다(Simu). 그래서 `rail_max_speed`·`rail_max_accel` 로
+        점을 촘촘히 낸다.
         닫힌 루프면 rail/joint_states 가 `rail_tolerance_m` 안에 들 때까지 `rail_timeout_s`(sim) 기다린다.
         """
         arm = self.joint_positions()
@@ -509,16 +653,20 @@ class M0609ArmNode(Node):
                                     f'레일을 움직이지 않는다. 팔={None if arm is None else [round(v, 4) for v in arm]}')
             return False
         current = self.rail_positions()
+        if current is None and self._wait_fresh(self.rail_positions, 'rail/joint_states', cancelled):
+            current = self.rail_positions()
         if current is None:
             self.get_logger().warn('rail/joint_states 가 없어 레일을 움직이지 않는다.')
             return False
-        step = max(1e-4, self._max_rail_speed / max(1.0, self._command_rate_hz))
-        period = 1.0 / max(1.0, self._command_rate_hz)
-        for point in seq.interpolate(current, target, step):
+        period = self._period()
+        for point in self._rail_points(current, target, period):
             if cancelled is not None and cancelled():
                 return False
             if not self.send_rail_command(point):
-                return False
+                if not self._wait_fresh(self.rail_positions, 'rail/joint_states', cancelled):
+                    return False
+                if not self.send_rail_command(point):
+                    return False
             if not self.wait(period, cancelled):
                 return False
         if self._open_loop:
@@ -873,8 +1021,16 @@ class M0609ArmNode(Node):
         with contextlib.suppress(KeyboardInterrupt):
             self.stop_homing()
 
+    def _spin_states(self):
+        """레일 모드 상태 구독 전용 스레드. 종료(context 내려감·executor shutdown)면 조용히 끝난다."""
+        with contextlib.suppress(Exception):
+            self._state_executor.spin()
+
     def destroy_node(self):
         self.close()
+        if self._state_executor is not None:
+            self._state_executor.shutdown(timeout_sec=1.0)
+            self._state_node.destroy_node()
         return super().destroy_node()
 
 

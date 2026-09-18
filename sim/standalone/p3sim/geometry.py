@@ -52,6 +52,18 @@ def quat_from_matrix(m):
     return tuple(q)
 
 
+def quat_from_z_to(v):
+    """(w, x, y, z) rotating +z onto the direction of v (identity for a zero vector)."""
+    n = math.sqrt(sum(c * c for c in v))
+    if n == 0.0:
+        return (1.0, 0.0, 0.0, 0.0)
+    x, y, z = (c / n for c in v)
+    if z < -0.999999:  # opposite: 180 deg about x
+        return (0.0, 1.0, 0.0, 0.0)
+    w = math.sqrt((1.0 + z) / 2.0)
+    return (w, -y / (2.0 * w), x / (2.0 * w), 0.0)
+
+
 def yaw_quat(yaw):
     return (math.cos(yaw / 2.0), 0.0, 0.0, math.sin(yaw / 2.0))
 

@@ -58,18 +58,19 @@ def shelf_boxes(origin, cols, rows, cell, depth, plinth=0.25, board=0.02, open_t
     return boxes, centers
 
 
-def dispenser_boxes(origin, size, inlet_size, inlet_height, inlet_wall, outlet_height, outlet_size):
+def dispenser_boxes(origin, size, inlet_size, inlet_height, inlet_wall, outlet_height, outlet_size, inlet_gap=0.0):
     """Tall cabinet. origin = (x_center, y_center, z_floor), size = (x, y, z).
 
     Refill inlets A and B are open-top boxes on a ledge on the cabinet's -y face (toward the rail) at inlet_height,
     side by side along x (A at -x). The outlet is a dark chute on the +x face at outlet_height where the belt starts.
+    inlet_gap is the space between the cabinet face and the inlets' back walls (the ledge covers it).
     Returns (boxes, inlet_centers {'a','b'} as outer-box centres, outlet_point on the +x face)."""
     cx, cy, z0 = origin
     sx, sy, sz = size
     boxes = [Box("DispenserBody", (cx, cy, z0 + sz / 2), size, COLORS["dispenser"], "fixed")]
-    ledge_y = cy - sy / 2 - inlet_size[1] / 2
-    ledge = Box("DispenserLedge", (cx, ledge_y, inlet_height - 0.01), (2 * inlet_size[0] + 0.06, inlet_size[1], 0.02),
-                COLORS["dispenser"], "fixed")
+    ledge_y = cy - sy / 2 - inlet_gap - inlet_size[1] / 2
+    ledge = Box("DispenserLedge", (cx, ledge_y + inlet_gap / 2, inlet_height - 0.01),
+                (2 * inlet_size[0] + 0.06, inlet_size[1] + inlet_gap, 0.02), COLORS["dispenser"], "fixed")
     boxes.append(ledge)
     inlets = {}
     for letter, dx in (("a", -(inlet_size[0] / 2 + 0.01)), ("b", inlet_size[0] / 2 + 0.01)):
@@ -325,7 +326,11 @@ def default_layout():
         # world y 0.48 (rail_y 0.28 with origin 0.2, 0.18 with origin 0.3) and every shelf phase still reached within
         # 0.0007 m from there. Parking there on purpose: y standoff 0.43. The inlets keep the d38a2c2 standoff, base
         # 0.40 m straight in front (3b114c4: insert 0.0030 m, canister_in_inlet).
-        "reach_offset": (0.15, 0.43), "inlet_offset": (0.0, 0.40), "clearance": 0.06, "grip_depth": 0.05,
+        # 재범 실습3 (9/18 7cd4b90): at above_inlet/insert link_4/link_5 hit the dispenser face (impulse up to 540 at
+        # y 0.69-0.70) and above_inlet stopped 3 cm short with joint_3 at 0.115 rad (arm stretched). The inlets now
+        # stand inlet_gap 0.07 m out from the face and the base parks 0.33 m in front of them (rail_y unchanged -0.05).
+        "reach_offset": (0.15, 0.43), "inlet_offset": (0.0, 0.33), "inlet_gap": 0.07, "clearance": 0.06,
+        "grip_depth": 0.05,
         "dispenser_origin": (1.0, 1.0, 0.0), "dispenser_size": (0.7, 0.6, 1.6), "inlet_size": (0.10, 0.10, 0.12),
         "inlet_height": 0.85, "inlet_wall": 0.01, "outlet_height": 0.75, "outlet_size": (0.08, 0.20, 0.12),
         "belt_length": 1.6, "belt_width": 0.25, "belt_top": 0.75,

@@ -15,10 +15,13 @@ sim/
 `scenes/hospital_layout.usda` 는 병원·컨베이어·조제기·로봇의 배치와 참조만 담은 텍스트 USD 다.
 Isaac Collect Asset 이 복사한 NVIDIA 자산은 저장소에 넣지 않는다. 이 씬은 기존
 `pharmacy_stage.py` 와 별개이며 ROS 제어·계약 연결은 아직 없다.
-M0617 과 계약의 M0609 중 어느 로봇을 쓸지는 미결정이다.
+레일 설치와 동작 검증 전에는 배치된 M0617 을 유지한다. 검증이 끝나면 이 로봇을
+Python 코드로 제어할 계획이며, 현재 씬만으로 ROS 연결 완료를 주장하지 않는다.
+컨베이어의 배치와 작성된 제어 그래프도 유지하고 Python 코드에서 제어한다.
 
-팀 자작 자산은 `hospital-custom-assets-20260918.zip` 에서 아래 구조로 푼다.
-ZIP 은 브랜치에 넣지 않는다. 첨부할 Release URL 은 아직 없다.
+팀 자작 자산은
+[`hospital-custom-assets-20260918.zip`](https://github.com/jaebeom/ROKEY_P3_A3/releases/download/assets/hospital-20260918/hospital-custom-assets-20260918.zip)에서
+아래 구조로 푼다. ZIP 은 브랜치에 중복으로 넣지 않는다.
 해시는 [`scenes/hospital_assets.sha256`](scenes/hospital_assets.sha256)에 있다.
 
 ```text
@@ -785,6 +788,18 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 
 팔 노드(`--preset demo-ros-refill`)에도 같은 속도·가속을 보냈다(팔 세션, 9/18): 관절 80% 2.094/2.094/2.513/3.142/3.142/3.142 rad/s(joint_3 은 코드 반올림이 2.514), 가속 4/4/4/6/6/6 rad/s², TCP 0.8 m/s·1.0 m/s², 레일 0.8 m/s·1.0 m/s².
 
+### 재범 실습3 대응 (9/18)
+
+실습3 = 9/18 master02 창 모드, sim `7cd4b90`(main `eda7cb4` 와 실행 코드 같음). A = `--preset selfdemo-refill` 4바퀴, B = `--preset demo-ros-refill` + 팔 노드. 확인된 것: 속도(한 바퀴 64 s → 28 s, 재범 "괜찮다"), 레일 모양(재범 "괜찮다"), Ctrl-C exit 0, B 에서 팔 노드가 `/m0609/refill` 보충 성공. 새 문제 셋과 대응이다(**대응은 Isaac 미실행**).
+
+| | 관측(마클2) | 원인(판단 표시) | 한 것 |
+| --- | --- | --- | --- |
+| P6 로봇 중간이 잘림 | Kit(omni.fabric) 경고 `getAttributeCount/getTypes called on non-existent path …/link_2/visuals/MF0609_2_1/Scene`(9/17 부터). 자산 읽기: `link_2/visuals` 는 instanceable 이고 `MF0609_2_1/Scene/mesh` 는 **있다**. 링크 메시 중 유일하게 GeomSubset 이 둘(재질 둘)이다 | Fabric 이 instance proxy 아래 GeomSubset 메시를 못 찾아 link_2 가운데가 안 그려진다(판단) | 기동 때 링크의 `visuals` 가 instanceable 이고 GeomSubset 메시를 품으면 **우리 스테이지 레이어에서만** non-instanceable 로 바꾼다(`link_visuals link_2/visuals made non-instanceable …`). 자산 파일은 안 건드린다. 시각 gprim 이 아예 없는 링크는 다음 링크 원점까지 회색 원통을 붙인다(`link_visuals gprims=…`). usd-core 로 작은 가짜 장면에서 동작 확인(Isaac 아님) |
+| P7 기둥에 밀림 | 접촉 기록: 선반판·선반 옆판 쌍은 전부 impulse 0, 접촉점이 면보다 약 0.1 m 앞. **impulse 가 난 쌍**: A 에서 `link_4`↔`DispenserBody` 최대 540.6, `link_5`↔`DispenserBody` 최대 431.3(at y 0.69-0.70 = 조제기 앞면, z 1.23-1.35, 매 바퀴 `above_inlet`·`insert`), B 에서 `link_4`↔`DispenserBody` 10.0 | "기둥" = **조제기 몸체 앞면**(키 1.6 m 캐비닛)으로 본다(판단). 투입구가 앞면에 붙어 있어(중심 y 0.65, 앞면 0.70) 손목(link_4·5)이 앞면을 친다. 선반 쪽은 contact offset 안의 근접 보고(충돌 아님)로 본다 | 투입구를 앞면에서 `--inlet-gap` 0.07 m 띄웠다(중심 y 0.65 → 0.58, 받침판은 앞면까지). 투입구 앞 베이스 거리 0.40 → 0.33 m 로 레일 주차는 그대로(`rail_y` −0.05). 접촉 줄에 `touch\|near`(impulse>0 또는 sep≤1 mm 면 touch)와 `sep=`, 기동 때 충돌체 contactOffset·restOffset 분포(자산에는 authored 값 없음 — 마클2) |
+| TIMEOUT(`above_inlet`, 매 바퀴) | error 0.034-0.035 m(허용 0.03), 끝 자세가 매 바퀴 같고 `joint_3` 0.115-0.117 rad(팔이 거의 펴짐), TCP 가 목표보다 y 3 cm 짧다 | 도달 한계: 베이스에서 0.40 m 앞·0.5 m 위는 팔을 다 펴도 약 3 cm 모자란다(판단). 80% 속도와는 무관하게 끝 자세가 같다 | 위 P7 과 같은 수정으로 수평 거리 0.40 → 0.33 m. 허용오차는 그대로 |
+
+선반 쪽 teach 는 그대로다. 투입구 쪽 직교 목표는 위 표(ROS 구동 절)가 새 값이고, 팔 세션에 같은 값을 보냈다.
+
 ### ROS 로 레일+M0609 구동 (`--preset demo-ros-refill`)
 
 재범 결정(9/18): 9/21 시연의 보충 장면은 오케스트레이터 `/m0609/refill` 이 레일 위 M0609 를 구동한다. 레일은 `/m0609/refill` 안에 숨기고 계약 v1 은 바꾸지 않는다. 팔 노드(`src/` manipulation, 팔 세션)가 아래 토픽으로 명령하고, 스테이지는 명령을 따르며 잡힘만 판정한다. 9/18 팔 세션과 맞춘 내용이다. **Isaac 미실행.**
@@ -807,7 +822,7 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 - `/isaac/sim/reset` 때 붙은 것 해제, 팔 홈, 레일 (0, 0), 캐니스터 제자리(계약 6절 2).
 - 줄: `refill_ros on canister=… home=… grip_link=… tcp_offset=… hold_distance=… respawn_delay_s=…`, `refill_ros grasp attached|miss …`, `refill_ros released inlet=… respawn_in_s=…`, `refill_ros respawn …`.
 
-teach(직교 목표, 코드 계산값 — `plan_rail_refill` 과 인자 기본값, `f796210` 에서 보충 3/3·창 모드 6/6 이 된 기하와 같다). 좌표 월드 m. 베이스(`base_link`) 월드 = (`rail_x`, 0.30 + `rail_y`, 0.60), 회전 없음. TCP 자세는 `link_6` z 아래(wxyz (0, 1, 0, 0)). 캐니스터 선반 중심 (0.05, 0.91, 0.86), 투입구 a (0.94, 0.65, 0.91), b (1.06, 0.65, 0.91).
+teach(직교 목표, 코드 계산값 — `plan_rail_refill` 과 인자 기본값, `f796210` 에서 보충 3/3·창 모드 6/6 이 된 기하와 같다). 좌표 월드 m. 베이스(`base_link`) 월드 = (`rail_x`, 0.30 + `rail_y`, 0.60), 회전 없음. TCP 자세는 `link_6` z 아래(wxyz (0, 1, 0, 0)). 캐니스터 선반 중심 (0.05, 0.91, 0.86), 투입구 a (0.94, **0.58**, 0.91), b (1.06, **0.58**, 0.91) — 9/18 실습3 뒤 조제기 앞면에서 0.07 m 띄웠다(아래 실습3 절, 전에는 y 0.65).
 
 | 단계 | 레일 (`rail_x`, `rail_y`) | TCP 월드 | TCP 베이스 기준 | 그리퍼 |
 | --- | --- | --- | --- | --- |
@@ -819,13 +834,13 @@ teach(직교 목표, 코드 계산값 — `plan_rail_refill` 과 인자 기본�
 | `pull_out` | 〃 | (0.05, 0.63, 0.98) | (0.15, 0.15, 0.38) | 닫힘 |
 | `raise` | 〃 | (0.05, 0.63, 1.10) | (0.15, 0.15, 0.50) | 닫힘 |
 | `rail_to_inlet` a / b | (0.94, −0.05) / (1.06, −0.05) | — | — | 닫힘 |
-| `above_inlet` | 〃 | (x, 0.65, 1.10), x = 0.94 / 1.06 | (0.00, 0.40, 0.50) | 닫힘 |
-| `insert`·`release` | 〃 | (x, 0.65, 0.935) | (0.00, 0.40, 0.335) | 열기 |
-| `retreat` | 〃 | (x, 0.55, 1.10) | (0.00, 0.30, 0.50) | 열림 |
+| `above_inlet` | 〃 | (x, 0.58, 1.10), x = 0.94 / 1.06 | (0.00, 0.33, 0.50) | 닫힘 |
+| `insert`·`release` | 〃 | (x, 0.58, 0.935) | (0.00, 0.33, 0.335) | 열기 |
+| `retreat` | 〃 | (x, 0.48, 1.10) | (0.00, 0.23, 0.50) | 열림 |
 | `rail_home` | (0.00, 0.00) | — | — | 열림 |
 
 - selfdemo 허용오차: 레일 0.01 m, 잡기·넣기 TCP 0.01 m, 지나가는 자세 0.03 m.
-관절값(실측): 마클2 master02 9/18 10:05 창 모드, sim `174bb6a` `--preset demo-ros`(selfdemo 보충, 레일 드라이브 1e5/1e4/5e4), 로그 `master02:~/markle_tmp/demo18_stage.log` → `teach_raw_174bb6a.txt`. 각 단계 reached 줄의 `rail=`·`arm=`(joint_1..6 rad). cycle 1 = a, cycle 2 = b, 둘 다 TIMEOUT 0·`canister_in_inlet=True`.
+관절값(실측, **투입구 쪽 행은 9/18 실습3 뒤 투입구를 옮겨 더 이상 맞지 않는다** — 선반 쪽 행만 유효): 마클2 master02 9/18 10:05 창 모드, sim `174bb6a` `--preset demo-ros`(selfdemo 보충, 레일 드라이브 1e5/1e4/5e4), 로그 `master02:~/markle_tmp/demo18_stage.log` → `teach_raw_174bb6a.txt`. 각 단계 reached 줄의 `rail=`·`arm=`(joint_1..6 rad). cycle 1 = a, cycle 2 = b, 둘 다 TIMEOUT 0·`canister_in_inlet=True`.
 
 | 단계 | 레일 실측 | joint_1..6 | 그리퍼 |
 | --- | --- | --- | --- |
