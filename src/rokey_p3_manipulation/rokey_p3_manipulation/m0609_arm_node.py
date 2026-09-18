@@ -1053,7 +1053,11 @@ class M0609ArmNode(Node):
         kind = self._v2.kind_of(scene, goal.item_id)
         if kind is None:
             return STATUS_FAILED, f'{goal.item_id} 의 약통 종류를 inventory 에서 못 찾았다', ''
-        skipped = []
+        # 캐시가 이미 "계획 없음" 으로 안 칸은 처음부터 고르지 않는다(건너뛰기 횟수를 쓰지 않게).
+        with self._v2_cache_lock:
+            known_bad = [c.cell_id for c in scene.cells
+                         if (entry := self._v2_cache.get(scene, c)) is not None and entry.steps is None]
+        skipped = list(known_bad)
         for _ in range(self._v2_max_skips + 1):
             if cancelled():
                 return self._stopped(goal_handle, deadline, 'plan: 시작 전 중단')
@@ -1080,7 +1084,8 @@ class M0609ArmNode(Node):
             self._publish_feedback(goal_handle, f'plan cell={cell.cell_id} kind={kind} seed={choice.seed} '
                                                 f'draw={choice.draw}')
             return self._run_rail_steps(goal_handle, 'plan', deadline, cancelled)
-        return STATUS_FAILED, f'{kind} 칸을 찾지 못했다(건너뜀 {skipped})', ''
+        return (STATUS_FAILED, f'{kind} 칸을 찾지 못했다(건너뜀 {skipped[len(known_bad):]}, 계획 없는 칸 {known_bad})',
+                '')
 
     def _run_rail_steps(self, goal_handle, letter, deadline, cancelled):
         """레일 위 M0609: teach 파일의 단계를 순서대로. 끝까지 가면 None, 아니면 (status, detail, lot_id).

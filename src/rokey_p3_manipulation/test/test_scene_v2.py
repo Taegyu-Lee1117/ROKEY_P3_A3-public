@@ -362,3 +362,20 @@ def test_v2_detail_is_one_compact_json_line_with_the_agreed_fields():
                     '"seed":7,"draw":2,"clearance":0.02}')
     assert tuple(json.loads(text)) == V.DETAIL_FIELDS
     assert json.loads(V.refill_done_detail('a', 'a', 'cylinder', 'c', 'round', 0, 1, 0.01, lot='L1'))['lot'] == 'L1'
+
+
+def test_cells_known_to_have_no_plan_are_not_drawn(nodes, monkeypatch):
+    node = v2_node(nodes, monkeypatch, [])
+    try:
+        cylinders = [c for c in node._scene.cells if c.kind == 'cylinder']
+        for cell in cylinders[:-1]:                                            # 하나만 계획이 있다
+            node._v2_cache.put(node._scene, cell, V.PlanEntry(None, '여유 부족', None, 5.0))
+        node._v2_cache.put(node._scene, cylinders[-1], V.PlanEntry(list(GOOD), '여유 0.03', 0.03, 5.0))
+        handle = handle_for()
+        node.set_goal_active(True)
+        assert node._run_v2(handle, node.sim_now() + 30.0, lambda: False) is None
+        [choice] = node._v2_picker.history                                     # 한 번에 그 칸을 뽑았다
+        assert choice.cell_id == cylinders[-1].cell_id and choice.candidates == 1 and node.planned == []
+    finally:
+        node.set_goal_active(False)
+        node.plant.stop()
