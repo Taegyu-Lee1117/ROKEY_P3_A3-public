@@ -50,6 +50,20 @@ pip 가 실제로 가져오는 것은 `fastapi`·`uvicorn`·`websockets`(+ 개�
 `pyyaml` 은 ROS 가 이미 들고 있어 `Requirement already satisfied` 로 넘어간다.
 **시스템에는 아무것도 설치하지 않는다.**
 
+### 1.5 시계 동기화 확인 (시연 전 필수)
+
+```bash
+timedatectl | grep 'System clock synchronized'
+#   System clock synchronized: yes
+```
+
+**`yes` 가 된 뒤에 웹을 띄운다.** 이 서버는 신선도를 시스템 벽시계로 재는데(계약 4절은
+steady clock 이다 — `api.md` §1.1 의 "알려진 차이"), **띄운 뒤에 시계가 뛰면 신호 나이와
+`stale` 이 한 번 틀어진다.** 켜자마자 NTP 가 붙으면서 뛰는 경우가 실제로 있다.
+
+**시연 중에 신호 5개가 한꺼번에 `stale` 이 되거나 `/clock 멈춤` 이 뜨는데 스택은 멀쩡하면,
+시계가 뛴 것일 수 있다. 웹만 재기동하면 된다** — 스택은 건드리지 않는다.
+
 ### 2. ROS 환경
 
 ```bash
@@ -95,6 +109,7 @@ ROS_DOMAIN_ID=<스택과 같은 값> .venv/bin/python -m app.main   --host 127.0
 | `/clock` 이 산다 | snapshot 의 `clock.alive` | `true` |
 | 신호가 신선하다 | snapshot 의 `signals.*.stale` | 전부 `false` |
 | 고장 흉내가 꺼져 있다 | snapshot 의 `mock_faults` | `[]` |
+| **시계가 동기화됐다** | `timedatectl \| grep synchronized` | `yes` (§1.5) |
 | 명령 상태가 뜻대로다 | `curl -X POST .../api/reset` | 열었으면 `202`, 아니면 `403` |
 
 `mock_faults` 가 비어 있지 않으면 **개발용 스위치가 켜진 채 떴다는 뜻이다.** 내리고 다시 띄운다.

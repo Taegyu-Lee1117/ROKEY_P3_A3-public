@@ -1224,7 +1224,7 @@ python -m app.main --mock --mock-fault stale:m0609_at_home,refill_fail
 | 긴급 `ARRIVING` 알람 | `pharmacy_only` 는 병동에 가지 않아 `ARRIVING` 이 안 나온다 |
 | 배송 완주(`DELIVERED`·`SUCCESS`) | 같은 이유. `SUCCESS` 는 애초에 orchestrator 가 발행하지 않는다(§1) |
 | 여러 AMR | 스택이 `amr_1` 하나만 띄운다 |
-| **신선도를 steady clock 으로 재기** | 계약 4절·`status_monitor` 는 `time.monotonic()` 인데 이 서버는 시스템 UTC 벽시계를 쓴다(§1.1). 서버 시계가 뛰면 나이·`stale` 이 한 번 틀어진다. 고치려면 `WorldState` 가 항목마다 monotonic 을 같이 들고 `_age` 가 그것으로 재야 한다 |
+| **신선도를 steady clock 으로 재기** | 계약 4절·`status_monitor` 는 `time.monotonic()` 인데 이 서버는 시스템 UTC 벽시계를 쓴다(§1.1). 서버 시계가 뛰면 나이·`stale` 이 한 번 틀어진다. 고치려면 `WorldState` 가 항목마다 monotonic 을 같이 들고 `_age` 가 그것으로 재야 한다. **9/21 뒤 과제.** 그때까지는 운영으로 막는다 — 시계 동기화 뒤에 띄우고, 뛰면 웹만 재기동(`web/README` §1.5) |
 
 ### 12.3 mock 이 만들지 못하는 조건
 
