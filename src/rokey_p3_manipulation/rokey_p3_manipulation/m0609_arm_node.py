@@ -248,6 +248,8 @@ class M0609ArmNode(Node):
         self._rail_states = Freshness(STALE_JOINTS_S)
         # 레일 보충에서 지나온 팔 자세(관절값, 접힌 자세인가). 끊기면 이것을 거꾸로 되짚어 접힌 자세로 돌아간다.
         self._arm_trail = []
+        self._chained = False            # 앞 move_to 가 through 였다(다음 이동은 그 목표에서 시작)
+        self._phase_marks = []           # (feedback phase, sim s). 레일 모드 단계 시간 로그용
         self._rail_commanded = None if self._rail_teach is None else self._rail_teach.home_rail
         self._epoch = 0
         self._goal_active = False
@@ -662,11 +664,14 @@ class M0609ArmNode(Node):
         joint = self._joint_names[index] if index < len(self._joint_names) else f'#{index}'
         return f'{name} {joint}={value:.4f} 가 한계 [{low:.4f}, {high:.4f}] 밖이다'
 
-    def move_to(self, target, cancelled=None, tolerance=None):
+    def move_to(self, target, cancelled=None, tolerance=None, through=False):
         """관절 공간 직선 경로를 궤적 점마다 낸다. 닫힌 루프면 도착까지 기다린다. 목표가 한계 밖이면 보내지 않는다.
 
         tolerance(rad)를 주면 도착 판정을 그 값으로 한다. 없으면 `waypoint_tolerance_rad`.
+        through=True(레일 모드, 그리퍼 없이 팔 이동이 이어질 때)면 마지막 점을 낸 뒤 도착을 기다리지 않는다.
+        다음 move_to 는 실제 관절값이 아니라 이 목표에서 시작한다(명령 경로가 계획의 꺾은선 그대로다).
         """
+        chained, self._chained = self._chained, False
         violation = seq.limit_violation(target, self._limits)
         if violation is not None:
             self.get_logger().error(f'관절 한계 밖 목표라 보내지 않는다. {self._limit_text("target", *violation)}')
@@ -677,6 +682,15 @@ class M0609ArmNode(Node):
         if current is None:
             return False
         period = self._period()
+        if self._rail_teach is not None:
+            start = self._commanded if chained and self._commanded is not None else current
+            points = self._arm_points(start, target, period)
+            if not self._stream(points, self.send_joint_command, self.joint_positions, 'joint_states', cancelled):
+                return False
+            if through and not self._open_loop:
+                self._chained = True
+                return True
+            return self._open_loop or self._wait_until_reached(target, cancelled, tolerance)
         for point in self._arm_points(current, target, period):
             if cancelled is not None and cancelled():
                 return False
@@ -695,6 +709,63 @@ class M0609ArmNode(Node):
         """명령 점 간격(s). 레일 모드는 `rail_command_rate_hz`, 아니면 `command_rate_hz`(이전과 같다)."""
         rate = self._command_rate_hz if self._rail_teach is None else self._rail_command_rate
         return 1.0 / max(1.0, rate)
+
+    def _stream(self, points, send, positions, topic, cancelled):
+        """레일 모드: 궤적 점을 흐른 sim 시간에 맞춰 낸다. 점 i 는 시작 뒤 i × period 에 낼 차례다.
+
+        /clock 은 계단으로 오른다(Isaac physics_dt 1/60 s). 예전처럼 점마다 period(0.02 s)를 기다리면 점 하나에 2틱이
+        들었다(실습7-a4 명령 stamp 간격 중앙값 0.0333 s, 마클2). 궤적이 설계의 1.67배가 되어 설정 80% 가 실제로는
+        최고 속도의 약 48% 였다. 여기서는 틱마다 그때 차례인 점 중 마지막 것을 낸다(스테이지는 마지막 명령을
+        드라이브 목표로 쓴다). 시계가 30·60 Hz 어느 쪽이어도 전체 시간이 설계와 같다.
+        상태가 끊겨 기다렸다가 이어 가면 그 점부터 시간을 다시 센다(끊긴 동안의 점을 건너뛰어 튀지 않게).
+        """
+        if not points:
+            return True
+        period = self._period()
+        last = len(points) - 1
+        sent = -1
+        start = self.sim_now()
+        seen_sim, seen_wall = start, time.monotonic()
+        while rclpy.ok():
+            if self._closing.is_set() or (cancelled is not None and cancelled()):
+                return False
+            now = self.sim_now()
+            due = min(last, int((now - start) / period + 1e-6))
+            if due > sent:
+                if not send(points[due]):
+                    if not self._wait_fresh(positions, topic, cancelled):
+                        return False
+                    if not send(points[due]):
+                        return False
+                    now = self.sim_now()
+                    start = now - due * period
+                    seen_sim, seen_wall = now, time.monotonic()
+                sent = due
+                if sent == last:
+                    return True
+            if now != seen_sim:
+                seen_sim, seen_wall = now, time.monotonic()
+            elif time.monotonic() - seen_wall > period + 4.0:
+                self.get_logger().warn('/clock 이 멈춘 것 같다. wall 상한에서 빠져나온다.')
+                return False
+            time.sleep(0.002)
+        return False
+
+    def _poll(self, cancelled):
+        """도착·holding 확인 사이 대기. 레일 모드는 다음 sim 틱까지(예전 0.05 s = 3틱), 레일 끔은 예전처럼 0.05 s."""
+        if self._rail_teach is None:
+            return self.wait(0.05, cancelled)
+        start_sim, start_wall = self.sim_now(), time.monotonic()
+        while rclpy.ok():
+            if self._closing.is_set() or (cancelled is not None and cancelled()):
+                return False
+            if self.sim_now() != start_sim:
+                return True
+            if time.monotonic() - start_wall > 4.0:
+                self.get_logger().warn('/clock 이 멈춘 것 같다. wall 상한에서 빠져나온다.')
+                return False
+            time.sleep(0.002)
+        return False
 
     def _arm_points(self, current, target, period):
         """팔 궤적 점. 레일 모드에 관절 속도·가속이 있으면 동기화 사다리꼴, 아니면 max_joint_speed 등속(이전과 같다).
@@ -752,7 +823,7 @@ class M0609ArmNode(Node):
             if seq.at_pose(self.joint_positions(), target,
                            self._waypoint_tolerance if tolerance is None else tolerance):
                 return True
-            if not self.wait(0.05, cancelled):
+            if not self._poll(cancelled):
                 return False
         self.get_logger().warn(f'waypoint 도착 못 함 ({self._waypoint_timeout} s sim).')
         return False
@@ -778,17 +849,13 @@ class M0609ArmNode(Node):
         if current is None:
             self.get_logger().warn('rail/joint_states 가 없어 레일을 움직이지 않는다.')
             return False
-        period = self._period()
-        for point in self._rail_points(current, target, period):
-            if cancelled is not None and cancelled():
-                return False
-            if not self.send_rail_command(point):
-                if not self._wait_fresh(self.rail_positions, 'rail/joint_states', cancelled):
-                    return False
-                if not self.send_rail_command(point):
-                    return False
-            if not self.wait(period, cancelled):
-                return False
+        if self._rail_commanded is not None and seq.at_pose(current, self._rail_commanded, self._rail_tolerance):
+            # 앞 레일 단계가 허용오차 안에 들었으면 그 목표에서 시작한다. 실제 값에서 시작하면 남은 오차(≤ 1 cm)가
+            # 다음 단계에 섞여 x·y 단계에서 z 가 같이 움직인다(9/18 L2: 마지막 점 뒤 바로 도착 판정이라 5건).
+            current = self._rail_commanded
+        points = self._rail_points(current, target, self._period())
+        if not self._stream(points, self.send_rail_command, self.rail_positions, 'rail/joint_states', cancelled):
+            return False
         if self._open_loop:
             return True
         deadline = self.sim_now() + self._rail_timeout
@@ -797,7 +864,7 @@ class M0609ArmNode(Node):
                 return False
             if seq.at_pose(self.rail_positions(), target, self._rail_tolerance):
                 return True
-            if not self.wait(0.05, cancelled):
+            if not self._poll(cancelled):
                 return False
         self.get_logger().warn(f'레일 도착 못 함 ({self._rail_timeout} s sim). 목표 {list(target)} '
                                f'현재 {self.rail_positions()}')
@@ -932,8 +999,10 @@ class M0609ArmNode(Node):
         result = Refill.Result()
         try:
             status, detail, lot_id = self._run_refill(goal_handle, generation)
+            self._chained = False
             if status != STATUS_CANCELLED:
                 self._return_home(generation)
+            self._log_phase_times(goal_handle.request.item_id, status)
             result.success = status == STATUS_OK
             result.lot_id = lot_id
             item = goal_handle.request.item_id
@@ -977,13 +1046,27 @@ class M0609ArmNode(Node):
             self.get_logger().warn('결과 전 홈 복귀를 못 했다. 결과를 낸 뒤 다시 복귀한다.')
         return False
 
+    def _log_phase_times(self, item, status):
+        """레일 모드: 단계별 sim 시간 한 줄(실습7-a4·7-b 에는 단계 시각 기록이 없어 시간을 나누지 못했다)."""
+        marks, self._phase_marks = self._phase_marks, []
+        if self._rail_teach is None or not marks:
+            return
+        end = self.sim_now()
+        spans = [(phase, (marks[i + 1][1] if i + 1 < len(marks) else end) - at)
+                 for i, (phase, at) in enumerate(marks)]
+        text = ', '.join(f'{phase.split()[0]} {seconds:.2f}' for phase, seconds in spans)
+        self.get_logger().info(f'Refill {item} 단계 시간(sim s, 마지막은 결과 전 복귀 포함, {status}): {text}. '
+                               f'합 {end - marks[0][1]:.2f}')
+
     def _publish_feedback(self, goal_handle, phase):
+        self._phase_marks.append((phase, self.sim_now()))
         feedback = Refill.Feedback()
         feedback.phase = phase
         goal_handle.publish_feedback(feedback)
 
     def _run_refill(self, goal_handle, generation=None):
         """한 번의 보충. 반환은 (status, detail, lot_id)."""
+        self._phase_marks = []
         goal = goal_handle.request
         deadline = self.sim_now() + self._refill_timeout
         generation = self.generation() if generation is None else generation
@@ -1105,7 +1188,8 @@ class M0609ArmNode(Node):
         self._arm_trail = [(teach.home_joints, True)]
         rail_target = teach.home_rail
         self.set_gripper(False)
-        for step in teach.slots[letter]:
+        steps = teach.slots[letter]
+        for index, step in enumerate(steps):
             if cancelled():
                 # 그리퍼만 바꾸는 단계(grasp·release)는 이동이 없어 취소를 못 본다. 닫기 전에 멈춘다.
                 return self._stopped(goal_handle, deadline, f'{step.phase}: 시작 전 중단')
@@ -1117,7 +1201,12 @@ class M0609ArmNode(Node):
                 rail_target = step.rail
             elif step.joints is not None:
                 self._arm_trail.append((step.joints, step.phase in teach.safe_phases))
-                if not self.move_to(step.joints, cancelled, step.tolerance):
+                # 그리퍼 없이 팔 이동이 이어지면 중간 도착을 기다리지 않는다. 잡기·놓기·레일 앞, 단계의 마지막,
+                # 자기 허용오차가 있는 점(v1 투입구 0.0025 rad)은 기다린다.
+                following = steps[index + 1] if index + 1 < len(steps) else None
+                through = (step.gripper is None and step.tolerance is None
+                           and following is not None and following.joints is not None)
+                if not self.move_to(step.joints, cancelled, step.tolerance, through=through):
                     return self._stopped(goal_handle, deadline, f'{step.phase}: 이동 실패')
                 self._warn_rail_drift(step.phase, rail_target)
             if self.dropped():
@@ -1163,7 +1252,7 @@ class M0609ArmNode(Node):
                 return False
             if self.gripper_holding() is True:
                 return True
-            if not self.wait(0.05, cancelled):
+            if not self._poll(cancelled):
                 return False
         return False
 

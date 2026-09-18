@@ -259,8 +259,8 @@ def test_cancel_inside_the_shelf_retraces_before_the_rail_goes_home(nodes, monke
         descend = next(s.joints for s in loaded.slots['a'] if s.phase == 'descend')
         original = node.move_to
 
-        def move_then_cancel(target, cancelled=None, tolerance=None):
-            reached = original(target, cancelled, tolerance)
+        def move_then_cancel(target, cancelled=None, tolerance=None, **options):
+            reached = original(target, cancelled, tolerance, **options)
             if target == descend:
                 handle.is_cancel_requested = True
             return reached
@@ -292,8 +292,8 @@ def test_rail_drift_after_an_arm_step_is_a_warning_not_a_failure(nodes, monkeypa
         original = node.move_to
         insert = next(s.joints for s in loaded.slots['a'] if s.phase == 'insert')
 
-        def move_then_drift(target, cancelled=None, tolerance=None):
-            reached = original(target, cancelled, tolerance)
+        def move_then_drift(target, cancelled=None, tolerance=None, **options):
+            reached = original(target, cancelled, tolerance, **options)
             if target == insert:
                 node.rail.drift = (0.9444, -0.10)                        # Simu 가 본 밀림(rail_y 하한)
                 time.sleep(0.06)
@@ -535,6 +535,117 @@ def test_states_back_by_the_time_we_look_mean_go_on(nodes, monkeypatch):
         assert not [t for _, t in node.log.lines if '끊겼다' in t]
         node._rail_teach = None                                             # 레일 끔은 이전처럼 곧바로 실패
         assert node._wait_fresh(node.joint_positions, 'joint_states', None) is False
+    finally:
+        node.set_goal_active(False)
+        node.stop_threads()
+
+
+# ---- sim 시계 계단과 명령 간격(실습7-a4: 점마다 2틱, 설계의 1.67배) ------------------------------------
+
+def stepped_clock(node, hz):
+    """/clock 흉내: wall 을 따라가되 1/hz 계단으로만 오른다(Isaac physics_dt 1/60, 또는 30 Hz)."""
+    origin = time.monotonic()
+    node.sim_now = lambda: math.floor((time.monotonic() - origin) * hz) / hz
+
+
+@pytest.mark.parametrize('hz', [60.0, 30.0])
+def test_a_stream_takes_the_designed_time_on_a_stepped_clock(nodes, monkeypatch, hz):
+    node, loaded = rail_node(nodes, monkeypatch)
+    try:
+        node.set_goal_active(True)
+        stepped_clock(node, hz)
+        period = node._period()
+        assert period == pytest.approx(0.02)
+        points = [(0.001 * i,) * 6 for i in range(1, 51)]                   # 설계 50 × 0.02 = 1.0 s
+        started = node.sim_now()
+        assert node._stream(points, node.send_joint_command, node.joint_positions, 'joint_states', None)
+        took = node.sim_now() - started
+        design = (len(points) - 1) * period
+        assert design - 1e-9 <= took <= design + 1.0 / hz + 1e-9               # 예전은 1.67배(60 Hz)·1.67배(30 Hz)
+        sent = [m.position for m in node.joints.sent]
+        indexes = [points.index(tuple(p)) for p in sent]
+        assert indexes == sorted(indexes) and indexes[-1] == len(points) - 1   # 순서대로, 마지막 점은 꼭 낸다
+        assert len(sent) <= math.ceil(design * hz) + 1                        # 틱마다 한 번(차례인 것 중 마지막)
+    finally:
+        node.set_goal_active(False)
+        node.stop_threads()
+
+
+def test_polling_waits_one_tick_in_rail_mode(nodes, monkeypatch):
+    node, _ = rail_node(nodes, monkeypatch)
+    try:
+        stepped_clock(node, 60.0)
+        start = node.sim_now()
+        assert node._poll(None)
+        assert node.sim_now() - start == pytest.approx(1.0 / 60.0, abs=1e-9)
+    finally:
+        node.stop_threads()
+
+
+def test_consecutive_arm_moves_do_not_wait_in_between_and_the_path_is_continuous(nodes, monkeypatch):
+    node, loaded = rail_node(nodes, monkeypatch)
+    try:
+        awaited = []
+        original = node._wait_until_reached
+
+        def spy(target, cancelled, tolerance=None):
+            awaited.append(target)
+            return original(target, cancelled, tolerance)
+
+        node._wait_until_reached = spy
+        handle = handle_for(node)
+        node._execute_refill(handle)
+        assert handle.state == 'succeeded'
+        steps = loaded.slots['a']
+        settle = set()
+        for index, step in enumerate(steps):
+            if step.joints is None:
+                continue
+            following = steps[index + 1] if index + 1 < len(steps) else None
+            if step.gripper is not None or step.tolerance is not None or following is None or following.joints is None:
+                settle.add(step.joints)
+        run = [t for t in awaited if t != loaded.home_joints]
+        # 잡기·놓기·레일 앞·끝·허용오차 점만 기다린다
+        assert set(run) == settle and len(run) == len(settle)
+        through = [s.joints for s in steps if s.joints is not None and s.joints not in settle]
+        assert through                                                        # 이 teach 에는 이어지는 이동이 있다
+        arm = [e[1] for e in node.order if e[0] == 'arm']
+        for pose in through:
+            at = max(i for i, point in enumerate(arm) if near(point, pose))
+            step = max(abs(a - b) for a, b in zip(arm[at], arm[at + 1], strict=True))
+            assert step <= 0.5 + 1e-9                     # 다음 이동은 이 목표에서 이어진다(한 점 크기 안)
+    finally:
+        node.stop_threads()
+
+
+def test_phase_times_are_logged_once_per_goal_in_rail_mode(nodes, monkeypatch):
+    node, loaded = rail_node(nodes, monkeypatch)
+    try:
+        handle = handle_for(node)
+        node._execute_refill(handle)
+        [line] = [t for _, t in node.log.lines if '단계 시간' in t]
+        assert line.startswith('Refill drug-ibu 단계 시간(sim s') and ' 합 ' in line
+        for phase in handle.phases:
+            assert f'{phase.split()[0]} ' in line
+    finally:
+        node.stop_threads()
+
+
+def test_a_rail_stage_starts_from_the_previous_target_not_the_residual(nodes, monkeypatch):
+    """앞 단계가 허용오차 안(남은 오차 ≤ 1 cm)에서 끝나면 다음 단계는 그 목표에서 시작한다.
+
+    x 만 가는 단계에 y 가 섞이지 않는다.
+    """
+    node, loaded = rail_node(nodes, monkeypatch)
+    try:
+        node.set_goal_active(True)
+        safe = node._all_safe_poses()
+        node.rail.drift = (0.3, 0.005)                                        # 도착은 했지만 y 가 5 mm 남았다
+        assert node.move_rail_to((0.3, 0.0), safe)
+        node.rails.sent.clear()
+        node.rail.drift = None
+        assert node.move_rail_to((0.6, 0.0), safe)
+        assert node.rails.sent and all(m.position[1] == 0.0 for m in node.rails.sent)
     finally:
         node.set_goal_active(False)
         node.stop_threads()
