@@ -30,6 +30,7 @@ COLORS = {
     # v2 shelves by position (재범 실습6: the four shelves read as one rectangle): floor left/right, upper left/right.
     "shelf_floor_left": (0.80, 0.80, 0.84), "shelf_floor_right": (0.66, 0.70, 0.76),
     "shelf_upper_left": (0.86, 0.74, 0.56), "shelf_upper_right": (0.74, 0.60, 0.42),
+    "shelf_frame_floor": (0.25, 0.27, 0.30), "shelf_frame_upper": (0.35, 0.22, 0.12),
 }
 RAIL_TRACK_HEIGHT = 0.08  # visible X tracks (were base_height 0.05, same grey as the floor parts)
 

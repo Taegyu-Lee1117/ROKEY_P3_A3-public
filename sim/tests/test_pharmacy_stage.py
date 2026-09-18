@@ -1126,8 +1126,30 @@ class SceneV2Test(unittest.TestCase):
         colours = {}
         for box in layout["boxes"]:
             for prefix in ("FloorLeft", "FloorRight", "UpperLeft", "UpperRight"):
-                if box.name.startswith(prefix):
+                if box.name.startswith(prefix) and "Frame" not in box.name:
                     colours.setdefault(prefix, set()).add(box.color)
         self.assertEqual(4, len(colours))
         self.assertTrue(all(len(c) == 1 for c in colours.values()))
         self.assertEqual(4, len({next(iter(c)) for c in colours.values()}))  # 재범 실습6: read as one rectangle
+
+    def test_v2_shelf_frames_outline_each_shelf_without_moving_cells(self):
+        from p3sim import layout_v2
+
+        layout = STAGE.room(STAGE.parse_args(["--scene", "v2"]))
+        frames = [box for box in layout["boxes"] if "Frame" in box.name]
+        self.assertEqual(16, len(frames))  # 4 shelves x (2 posts + bottom + top)
+        self.assertTrue(all(box.kind == "visual" for box in frames))
+        self.assertFalse(any("Frame" in o["name"] for o in layout["v2"]["obstacles"]))  # not in the clearance model
+        # the floor shelf's top bar and the upper shelf's bottom bar meet at z 0.90: a visible boundary line
+        tops = {b.name: b for b in frames if b.name.endswith("FrameTop")}
+        bottoms = {b.name: b for b in frames if b.name.endswith("FrameBottom")}
+        self.assertAlmostEqual(0.90, tops["FloorLeftFrameTop"].center[2] + tops["FloorLeftFrameTop"].size[2] / 2)
+        self.assertAlmostEqual(0.90, bottoms["UpperLeftFrameBottom"].center[2]
+                               - bottoms["UpperLeftFrameBottom"].size[2] / 2)
+        # cells unchanged (same as the main 6f59377 layout JSON the arm uses)
+        cells = layout["v2"]["cells"]
+        def home(cell_id):
+            return tuple(round(v, 4) for v in layout_v2.canister_home(cells[cell_id]))
+
+        self.assertEqual((-1.15, 0.91, 0.36), home("floor_left/r0c0"))
+        self.assertEqual((-0.15, 0.91, 1.29), home("upper_right/r1c1"))
