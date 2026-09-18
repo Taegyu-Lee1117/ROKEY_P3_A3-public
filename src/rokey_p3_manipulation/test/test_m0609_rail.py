@@ -524,3 +524,17 @@ def test_a_move_that_starts_during_a_gap_waits_instead_of_failing(nodes, monkeyp
     finally:
         node.set_goal_active(False)
         node.stop_threads()
+
+
+def test_states_back_by_the_time_we_look_mean_go_on(nodes, monkeypatch):
+    """stale 로 명령을 못 냈는데 확인하는 순간 이미 다시 와 있으면(늦은 메시지가 한꺼번에 처리) 이어 간다."""
+    node, loaded = rail_node(nodes, monkeypatch)
+    try:
+        node.set_goal_active(True)
+        assert node._wait_fresh(node.joint_positions, 'joint_states', None) is True
+        assert not [t for _, t in node.log.lines if '끊겼다' in t]
+        node._rail_teach = None                                             # 레일 끔은 이전처럼 곧바로 실패
+        assert node._wait_fresh(node.joint_positions, 'joint_states', None) is False
+    finally:
+        node.set_goal_active(False)
+        node.stop_threads()

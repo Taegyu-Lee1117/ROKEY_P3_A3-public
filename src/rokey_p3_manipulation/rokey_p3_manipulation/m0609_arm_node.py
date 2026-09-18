@@ -42,7 +42,7 @@ import time
 import rclpy
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
-from rclpy.executors import MultiThreadedExecutor
+from rclpy.executors import MultiThreadedExecutor, SingleThreadedExecutor
 from rclpy.node import Node
 from rokey_p3_interfaces.action import Refill
 from rokey_p3_interfaces.msg import Event
@@ -249,10 +249,20 @@ class M0609ArmNode(Node):
         self._at_home_pub = self.create_publisher(Bool, f'{namespace}/arm/at_home', QOS_HEARTBEAT)
         self._event_pub = self.create_publisher(Event, '/events', QOS_LATCHED_EVENTS)
 
-        self.create_subscription(JointState, f'{namespace}/joint_states', self._on_joint_states,
-                                 QOS_SENSOR, callback_group=self._callbacks)
-        self.create_subscription(Bool, f'{namespace}/gripper/holding', self._on_holding,
-                                 QOS_HEARTBEAT, callback_group=self._callbacks)
+        # 레일 모드는 상태 구독(joint_states·rail/joint_states·gripper/holding)을 별도 노드에 두고 그 노드만
+        # SingleThreadedExecutor 스레드로 돌린다. 이 노드의 MultiThreadedExecutor 는 30 Hz 구독 콜백을 0.2-2 s 씩
+        # 늦게 한꺼번에 처리했다(9/18 docker 측정: 발행은 30 Hz 그대로, 최소 rclpy 노드로도 재현, 단일 스레드는 0건).
+        # 그러면 stale(1.0 s)로 명령이 멈춘다. 레일 끔은 이전과 같다(이 노드에서 구독).
+        self._state_node = None
+        self._state_executor = None
+        subscriber, group = self, self._callbacks
+        if self._rail_teach is not None:
+            self._state_node = rclpy.create_node(f'{self.get_name()}_states')
+            subscriber, group = self._state_node, None
+        subscriber.create_subscription(JointState, f'{namespace}/joint_states', self._on_joint_states,
+                                       QOS_SENSOR, callback_group=group)
+        subscriber.create_subscription(Bool, f'{namespace}/gripper/holding', self._on_holding,
+                                       QOS_HEARTBEAT, callback_group=group)
         self.create_subscription(Event, '/events', self._on_event, QOS_LATCHED_EVENTS,
                                  callback_group=self._callbacks)
         self._rail_command_pub = None
@@ -260,8 +270,11 @@ class M0609ArmNode(Node):
             # 계약 v1 밖. 조제실 스테이지가 제안한 이름이다(Simu 9/18 표, QoS 는 팔 토픽과 같다).
             self._rail_command_pub = self.create_publisher(
                 JointState, f'{namespace}/rail/joint_command', QOS_RELIABLE)
-            self.create_subscription(JointState, f'{namespace}/rail/joint_states', self._on_rail_states,
-                                     QOS_SENSOR, callback_group=self._callbacks)
+            self._state_node.create_subscription(JointState, f'{namespace}/rail/joint_states', self._on_rail_states,
+                                                 QOS_SENSOR)
+            self._state_executor = SingleThreadedExecutor()
+            self._state_executor.add_node(self._state_node)
+            threading.Thread(target=self._spin_states, daemon=True).start()
         # `arm/at_home` 는 5 Hz heartbeat 다 (계약 2.3절).
         self.create_timer(0.2, self._publish_at_home, callback_group=self._callbacks)
 
@@ -593,10 +606,12 @@ class M0609ArmNode(Node):
         """레일 모드: 상태가 stale 이면 명령을 멈추고 `stale_grace_s`(wall) 동안 다시 오기를 기다린다.
 
         레일을 안 쓰면(v0) 기다리지 않는다(이전과 같다). barrier·종료·움직일 이유 없음은 기다리지 않는다.
+        이미 다시 왔으면 곧바로 True 다. 늦게 온 메시지가 한꺼번에 처리되면 stale 판정 직후 곧바로 살아난다(9/18 L2).
         """
-        if (self._rail_teach is None or positions() is not None or self._closing.is_set() or self.fenced()
-                or not self.moving()):
+        if self._rail_teach is None or self._closing.is_set() or self.fenced() or not self.moving():
             return False
+        if positions() is not None:
+            return True
         self.get_logger().warn(f'{topic} 가 끊겼다. 명령을 멈추고 {self._stale_grace} s(wall) 기다린다.')
         deadline = time.monotonic() + self._stale_grace
         while time.monotonic() < deadline:
@@ -1006,8 +1021,16 @@ class M0609ArmNode(Node):
         with contextlib.suppress(KeyboardInterrupt):
             self.stop_homing()
 
+    def _spin_states(self):
+        """레일 모드 상태 구독 전용 스레드. 종료(context 내려감·executor shutdown)면 조용히 끝난다."""
+        with contextlib.suppress(Exception):
+            self._state_executor.spin()
+
     def destroy_node(self):
         self.close()
+        if self._state_executor is not None:
+            self._state_executor.shutdown(timeout_sec=1.0)
+            self._state_node.destroy_node()
         return super().destroy_node()
 
 
