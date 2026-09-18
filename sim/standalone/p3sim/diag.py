@@ -18,7 +18,8 @@ def kit_log_args(path, verbose=False):
         return []
     args = [f"--/log/file={path}", "--/log/fileAppend=false", "--/log/fileFlushLevel=verbose"]
     if verbose:
-        args.append("--/log/fileLogLevel=verbose")
+        # Both thresholds (review A1): lowering only the file level can leave the global filter in the way.
+        args += ["--/log/fileLogLevel=verbose", "--/log/level=verbose"]
     return args
 
 
@@ -283,3 +284,108 @@ def robot_rail_overlaps(parts, rail_positions, robot_prefix, skip=(("LiftPlate",
                 continue
             found.append((part["name"], body))
     return found
+
+
+class A1Probe:
+    """Exit-cause probe from the 9/18 external review (docs/analysis/2026-09-18-jaebeom-a1-a4-codex-review.md, A1
+    "확인 실험 1"): push and pop subscriptions on the Kit shutdown, timeline (STOP only) and app-window close streams,
+    kept for the whole run, and the raw Kit state checked right before every evaluation of the loop condition — also
+    headless, because our keep_running() ignores app_running=False there, so "headless never stopped" was no
+    evidence. One JSON line per event or state change: `a1_probe {...}` (print, flush). The stop condition itself is
+    not changed. A callback's Python stack is the receiver's, not the sender's."""
+
+    def __init__(self, emit=None):
+        self.refs = []  # subscriptions live as long as this object
+        self.last = None
+        self.emit = emit or self._print
+
+    @staticmethod
+    def _print(kind, **fields):
+        import json
+        import threading
+        import time
+
+        print("a1_probe " + json.dumps(dict(kind=kind, wall_ns=time.time_ns(), mono_ns=time.monotonic_ns(),
+                                            tid=threading.get_ident(), **fields), default=str, ensure_ascii=False),
+              flush=True)
+
+    def _event(self, label, event):
+        import omni.timeline
+
+        if label.startswith("timeline:") and event.type != int(omni.timeline.TimelineEventType.STOP):
+            return
+        try:
+            payload = dict(event.payload)
+        except Exception:  # payload may not be a mapping
+            payload = repr(getattr(event, "payload", None))
+        self.emit(label, event_type=int(event.type), payload=payload, stack=traceback.format_stack(limit=10))
+
+    def _watch(self, label, stream):
+        import functools
+
+        for phase in ("push", "pop"):
+            subscribe = getattr(stream, "create_subscription_to_" + phase)
+            self.refs.append(subscribe(functools.partial(self._event, label + ":" + phase),
+                                       name="p3.a1." + label + "." + phase))
+
+    def install(self):
+        import omni.kit.app
+        import omni.timeline
+
+        kit = omni.kit.app.get_app()
+        try:
+            self.emit("build", kit=kit.get_build_version())
+        except Exception as error:  # diagnostics must not end the stage
+            self.emit("unavailable", target="build", error=repr(error))
+
+        def window_close():
+            import omni.appwindow
+
+            return omni.appwindow.get_default_app_window().get_window_close_event_stream()
+
+        for label, get_stream in (
+            ("shutdown", kit.get_shutdown_event_stream),
+            ("timeline", lambda: omni.timeline.get_timeline_interface().get_timeline_event_stream()),
+            ("window_close", window_close),
+        ):
+            try:
+                self._watch(label, get_stream())
+            except Exception as error:  # e.g. no app window when headless
+                self.emit("unavailable", target=label, error=repr(error))
+        return self
+
+    def poll(self, simulation_app):
+        """Call right before the loop condition is evaluated. Emits only when the raw state changes."""
+        import omni.kit.app
+
+        kit = omni.kit.app.get_app()
+        state = (kit.is_running(), simulation_app.is_exiting(), simulation_app.context.get_stage() is None)
+        if state != self.last:
+            self.emit("state", kit_running=state[0], wrapper_exiting=state[1], stage_missing=state[2],
+                      update_number=kit.get_update_number())
+            self.last = state
+
+
+def surface_snapshot(stage, path):
+    """Read-only view of a conveyor body (review A4 "확인 실험 2"): surface velocity attributes and the body's
+    composed world axes (lengths 1, orthogonal, determinant +1 when no scale or mirror reaches the body)."""
+    from pxr import Gf, PhysxSchema, Usd, UsdGeom
+
+    prim = stage.GetPrimAtPath(path)
+    if not prim.IsValid():
+        raise ValueError("missing body: " + path)
+    matrix = UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
+    axes = [matrix.TransformDir(Gf.Vec3d(*axis)) for axis in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
+    api = PhysxSchema.PhysxSurfaceVelocityAPI(prim)
+    names = ("physxSurfaceVelocity:surfaceVelocity", "physxSurfaceVelocity:surfaceVelocityLocalSpace",
+             "physxSurfaceVelocity:surfaceVelocityEnabled")
+    return {
+        "path": path,
+        "meters_per_unit": UsdGeom.GetStageMetersPerUnit(stage),
+        "has_surface_api": bool(api),
+        "attrs": {name: prim.GetAttribute(name).Get() if prim.GetAttribute(name) else None for name in names},
+        "world_axis_lengths": [round(axis.GetLength(), 6) for axis in axes],
+        "world_axis_dot": [round(Gf.Dot(axes[0], axes[1]), 6), round(Gf.Dot(axes[0], axes[2]), 6),
+                           round(Gf.Dot(axes[1], axes[2]), 6)],
+        "world_basis_det": round(Gf.Dot(axes[0], Gf.Cross(axes[1], axes[2])), 6),
+    }
