@@ -1328,17 +1328,28 @@ class ViewTests(unittest.TestCase):
     def inside(point, box, margin=0.0):
         return all(abs(point[i] - box.center[i]) <= box.size[i] / 2 + margin for i in range(3))
 
-    def subjects(self, scene, layout):
+    GRIP_ABOVE = 0.45  # gripper above a canister it reaches from the top (upper shelves' top row), m
+
+    def subjects(self, scene, layout, args):
+        """Points each view must frame. overview = where the robot works (재범 7-a4: "로봇이 작업하는 것을 잘
+        보이는 각도와 줌"): every canister with the gripper above the highest ones, the bins and the carriage's x
+        travel on the pedestal. Floor-level track ends and plinths may fall outside to let the camera come closer."""
+        from p3sim import layout_v2
+
         boxes = layout["boxes"]
         shelf = [p for b in boxes if "Shelf" in b.name for p in self.corners(b)]
-        dispenser = [p for b in boxes if b.name.startswith("Dispenser") for p in self.corners(b)]
-        rails = [p for b in boxes if b.name.startswith("RailX") for p in self.corners(b)]
         if scene == "v2":
             targets = layout["v2"]["targets"]
             bins = [tuple(targets["round"]["center"]), tuple(targets["module"]["entry_center"])]
+            homes = [layout_v2.canister_home(c) for c in layout["v2"]["cells"].values()]
         else:
             bins = [tuple(v) for v in layout["inlets"].values()]
-        return {"overview": shelf + dispenser + rails + bins, "shelves": shelf, "bins": bins}
+            homes = [(x, y, z + args.room_canister_size[2] / 2) for x, y, z in layout["cells"].values()]
+        top = max(h[2] for h in homes)
+        grip = [(x, y, z + self.GRIP_ABOVE) for x, y, z in homes if z == top]
+        ox, oy, oz = args.rail_origin
+        carriage = [(ox + s * args.rail_x_stroke / 2, oy, oz + args.carriage_height) for s in (-1, 1)]
+        return {"overview": homes + grip + bins + carriage, "shelves": shelf, "bins": bins}
 
     def test_views_are_in_the_room_clear_of_boxes_and_frame_their_subjects(self):
         from p3sim import views
@@ -1346,7 +1357,7 @@ class ViewTests(unittest.TestCase):
         for scene, preset in (("v1", "demo-ros-refill"), ("v2", "demo-ros-refill-v2")):
             args = STAGE.parse_args(["--preset", preset])
             layout = STAGE.room(args)
-            subjects = self.subjects(scene, layout)
+            subjects = self.subjects(scene, layout, args)
             walls = [b for b in layout["boxes"] if b.name.startswith("Wall_")]
             reach_y = args.rail_origin[1] + args.rail_y_limits[0] - self.ARM_REACH
             for name in views.VIEW_NAMES:
