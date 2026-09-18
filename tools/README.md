@@ -102,7 +102,7 @@ tools/demo_v2.sh down      # browser·cap·web·stack·arm 에 C-c → 다 내�
 - 로그: `P3_LOG_DIR`(기본 `$HOME/p3_demo_logs`)의 `<기동시각>-stage.log`·`-kit.log`·`-arm.log`·`-stack.log`·`-web.log`. 각 로그 끝에 `exit=N` 이 남는다.
 - **화면 반반**(재범 9/18: 왼쪽 Isaac, 오른쪽 웹): `P3_SCREEN_SIZE`(기본 `2048 1152`)로 Isaac 에 `--window-half left --screen-size W H` 를 넘기고(스테이지가 이 인자를 알 때만. Simu `feat/sim-view-aspect`), 브라우저를 W/2 x H 로 연다(`firefox --new-instance --profile <로그 디렉토리>/browser-profile -width -height`).
   창 위치는 스크립트가 못 정한다(master02 에 wmctrl·xdotool 없음). 창 관리자가 무시하면 Isaac 창은 **Super+←**, 웹 창은 **Super+→**.
-- 시연 URL 쿼리(프론트 시연 모드)는 `P3_WEB_QUERY`(예: `?demo=1`, 프론트가 정하면 그 값).
+- 웹 주소에는 프론트 시연 모드 쿼리 `?demo=1`(#217)이 기본으로 붙는다(`P3_WEB_QUERY`). 일반 화면은 `P3_WEB_QUERY=` 로 빈 값을 준다. 폭을 자동으로 바꾸지는 않는다(창 크기는 위 `P3_SCREEN_SIZE`).
 - 캡처: `P3_CAPTURE_EVERY=5` 면 5 s 마다 화면을 저장한다(`<기동시각>-shots/`). 있는 도구만 쓴다(gst-launch-1.0 ximagesrc → png, 없으면 xwd, 둘 다 없으면 끔). `P3_CAPTURE_WINDOW` 로 창 이름을 주면 xwininfo 가 있을 때 그 창만.
 - 경로·도메인·자산·재고 파일은 전부 환경 변수다(`tools/demo_v2.sh env` 로 본다, 목록은 스크립트 머리 주석).
 - 검증: GPU 없는 docker(`p3-verify/jazzy-tmux:local`)에서 스테이지·팔을 가짜로 바꿔(`P3_STAGE_CMD`·`P3_ARM_CMD`) up/status/down 과 멈춤 셋을 봤다. 실물(master02)은 마클2 실습9.

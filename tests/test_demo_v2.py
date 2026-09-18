@@ -68,6 +68,12 @@ class DemoV2Tests(unittest.TestCase):
         self.assertRegex(default, r'P3_SCREEN_SIZE +2048 1152\n')      # master02 패널(리허설 값)
         self.assertRegex(default, r'P3_BROWSER_WIDTH +1024\n')
 
+    def test_web_url_opens_the_front_demo_mode_by_default(self):
+        default = run('env').stdout
+        plain = run('env', env={'P3_WEB_QUERY': ''}).stdout
+        self.assertRegex(default, r'P3_WEB_QUERY +\?demo=1\n')         # 프론트 시연 모드(#217)
+        self.assertRegex(plain, r'P3_WEB_QUERY +\(없음\)\n')           # 빈 값을 주면 일반 화면
+
 
 if __name__ == '__main__':
     unittest.main()

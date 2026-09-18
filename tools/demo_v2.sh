@@ -33,7 +33,7 @@
 #   P3_BROWSER          웹을 띄울 브라우저(기본 비움 = 안 띄움. 예: firefox)
 #   P3_BROWSER_WIDTH/HEIGHT  브라우저 창 크기(기본 P3_SCREEN_SIZE 의 W/2, H). firefox 의 -width/-height 로 넘긴다.
 #                       창 위치는 못 정한다(master02 에 wmctrl·xdotool 없음). 창 관리자가 무시하면 Super+→
-#   P3_WEB_QUERY        웹 주소 뒤에 붙일 쿼리(기본 비움. 프론트 시연 모드가 정해지면 예: ?demo=1)
+#   P3_WEB_QUERY        웹 주소 뒤에 붙일 쿼리(기본 ?demo=1 = 프론트 시연 모드, #217. 빈 값으로 두면 일반 화면)
 #   P3_CAPTURE_EVERY    N 초 간격 화면 캡처(기본 0 = 끔). gst-launch-1.0(ximagesrc) 또는 xwd 가 있을 때만, 없으면 끈다
 #   P3_CAPTURE_WINDOW   캡처할 창 이름 일부(xwininfo 가 있으면 그 창만, 없거나 못 찾으면 화면 전체)
 #   P3_ISAAC_PATTERN    "남의 Isaac" 을 찾는 pgrep -f 식(기본: isaacsim.exp.full.kit|isaacsim/python.sh|/kit/kit )
@@ -63,7 +63,7 @@ read -r SCREEN_W SCREEN_H _ <<<"$P3_SCREEN_SIZE"
 P3_BROWSER=${P3_BROWSER:-}
 P3_BROWSER_WIDTH=${P3_BROWSER_WIDTH:-$((SCREEN_W / 2))}
 P3_BROWSER_HEIGHT=${P3_BROWSER_HEIGHT:-$SCREEN_H}
-P3_WEB_QUERY=${P3_WEB_QUERY:-}
+P3_WEB_QUERY=${P3_WEB_QUERY-?demo=1}     # 빈 값을 주면 빈 값 그대로(일반 화면)
 P3_CAPTURE_EVERY=${P3_CAPTURE_EVERY:-0}
 P3_CAPTURE_WINDOW=${P3_CAPTURE_WINDOW:-}
 P3_ISAAC_PATTERN=${P3_ISAAC_PATTERN:-isaacsim.exp.full.kit|isaacsim/python.sh|/kit/kit }
