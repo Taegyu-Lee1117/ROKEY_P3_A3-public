@@ -227,6 +227,13 @@ ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true -p rai
 
 ### 레일 보충 v2 (`scene_version:=2`)
 
+**모듈 경로 검토 후보:** `v2_guarded_module_path:=true`는 모듈 파지 후 수평 운반,
+전체 레일 경로 충돌 검사와 예상 이동시간 비교, LIN 진입/후퇴, 정지·파지·해제 관측을 사용하는 별도 모드다.
+기본값은 false이며 아래 기존 v2 실측 결과를 이 모드의 검증으로 사용하면 안 된다.
+계산 예제·동작 차이·제조사 문서 검토·L3 절차는
+[모듈 경로 검토](../../docs/analysis/2026-09-18-jaebeom-module-path-codex-review.md)에 있다.
+실기 순응 제어나 힘/토크 E-Stop은 구현하지 않았다. 실패하면 hold를 요청하고 RESET_DONE 전 자동 홈 복귀를 막는다.
+
 재범 9/18: 레일 3축(x·y·z), 약통 2종(원통 `cylinder`·모듈 `module`), 선반 4개 16칸, 수납 2종(원형 수납통·조제기 모듈 구멍),
 5분 연속 투입, 선반 칸 랜덤 파지. 스테이지는 Simu `--preset demo-ros-refill-v2`(#170). **새 파라미터로만 켜진다.** 기본값(`1`)·#165 레일 모드·레일 끔은 그대로다.
 
