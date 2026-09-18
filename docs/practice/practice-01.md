@@ -98,7 +98,7 @@ tmux new -s m2-browser -d; tmux send-keys -t m2-browser "DISPLAY=:1 XAUTHORITY=/
 | P2 | 로봇이 뭔가 기둥에 밀린다(로그: 위 레일 행) | Simu | 아직 없음 |
 | P3 | 속도가 너무 느리다. 가능 최고 속도의 80% 로 | Simu(스테이지 selfdemo), 팔(`m0609_arm` 경로) | 스테이지: 아직 없음. 팔: #154(Draft, 팔 레일 구동. 속도 80% 커밋 추가 예정), 레일 구동 짝은 #149 |
 | P4 | 1축 레일이 아니라 2축 레일로 구성 | Simu | 아직 없음 |
-| P5 | (로그, 재범이 본 것 아님) 스테이지를 C-c 로 내리면 `publish_joint_states` 가 무효 context 로 publish 해 `exit=1` 로 끝난다 | 미정(작전 배정) | 아직 없음 |
+| P5 | (로그, 재범이 본 것 아님) 스테이지를 C-c 로 내리면 `publish_joint_states` 가 무효 context 로 publish 해 `exit=1` 로 끝난다 | Simu(작전 배정. 실습1 개선 PR 에 작으면 같이, 아니면 `sim/README.md` 알려진 문제) | 아직 없음 |
 
 ## 다음 실습에서 확인할 것
 
