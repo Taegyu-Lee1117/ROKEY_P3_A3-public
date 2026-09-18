@@ -16,6 +16,7 @@ import pytest
 rclpy = pytest.importorskip('rclpy')
 
 from l2_discovery import ReadyWatch, wait_for_discovery  # noqa: E402  (rclpy 가 있을 때만)
+from l2_teardown import assert_no_leftovers, teardown_nodes  # noqa: E402
 
 # 계약 2.6절 1인 배송 SUCCESS 한 바퀴. ARRIVING 은 긴급만이라 여기 없다.
 CONTRACT_ORDER = [
@@ -74,8 +75,10 @@ def run_one_lap(tmp_path):
     pool_path.write_text(POOL, encoding='utf-8')
     log_dir = tmp_path / 'runs'
 
+    assert_no_leftovers()
     rclpy.init()
     nodes = None
+    thread = None
     executor = MultiThreadedExecutor(num_threads=16)
     try:
         nodes = build_nodes(str(pool_path), str(log_dir))
@@ -96,13 +99,8 @@ def run_one_lap(tmp_path):
         watch.stop()
         time.sleep(1.5)                 # 평가 관측(1 Hz)이 한 번 더 올 시간
         nodes['logger'].close()
-        executor.shutdown()
-        thread.join(timeout=5.0)
     finally:
-        if nodes:
-            for node in nodes.values():
-                node.destroy_node()
-        rclpy.try_shutdown()
+        teardown_nodes(executor, thread, list((nodes or {}).values()))
 
     assert result is not None, f'{LAP_TIMEOUT_S} s 안에 Deliver 결과가 오지 않았다\n{diagnosis}'
     runs = sorted(log_dir.iterdir())

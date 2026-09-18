@@ -26,6 +26,7 @@ from rokey_p3_interfaces.msg import BeltState, Event
 from rokey_p3_interfaces.srv import Dispense, Reset
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
 from l2_discovery import wait_for_discovery
+from l2_teardown import assert_no_leftovers, teardown_nodes
 from test_isaac_json import BELT_AT_END, EVENT_DISPENSED, EVENT_POUCH_AT_END, PICK_NOTICE_OK, RESET_RESPONSE_FAILED
 
 DISPENSE_TIMEOUT_S = 0.6
@@ -117,6 +118,7 @@ def matching_checks(probe, pick_notice):
 
 @contextlib.contextmanager
 def adapter(listen=True, pick_notice=True, extra=()):
+    assert_no_leftovers()
     rclpy.init()
     executor = MultiThreadedExecutor(num_threads=8)
     nodes = []
@@ -136,12 +138,7 @@ def adapter(listen=True, pick_notice=True, extra=()):
         wait_for_discovery({'probe': probe}, checks=matching_checks(probe, pick_notice))
         yield probe
     finally:
-        executor.shutdown()
-        if thread is not None:
-            thread.join(timeout=5.0)
-        for node in nodes:
-            node.destroy_node()
-        rclpy.try_shutdown()
+        teardown_nodes(executor, thread, nodes)
 
 
 def dispense_request(request_id='r002-0001', order_id='ord-0001'):

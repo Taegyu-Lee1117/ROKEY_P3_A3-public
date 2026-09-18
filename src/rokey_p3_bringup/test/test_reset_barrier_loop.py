@@ -43,6 +43,7 @@ from rclpy.node import Node
 from rclpy.parameter import Parameter
 
 from l2_discovery import wait_for_discovery
+from l2_teardown import assert_no_leftovers, teardown_nodes
 from rokey_p3_bringup.stubs.stub_arm import StubArm
 from rokey_p3_bringup.stubs.stub_detector import StubDetector
 from rokey_p3_bringup.stubs.stub_fleet import StubFleet
@@ -198,6 +199,7 @@ def barrier_loop(tmp_path, orchestrator=None, sim=None, fleet=None, arm=None, ge
     log_dir = tmp_path / 'runs'
     marks = Marks()
 
+    assert_no_leftovers()
     rclpy.init()
     executor = MultiThreadedExecutor(num_threads=16)
     nodes = {}
@@ -222,12 +224,7 @@ def barrier_loop(tmp_path, orchestrator=None, sim=None, fleet=None, arm=None, ge
     finally:
         if 'logger' in nodes:
             nodes['logger'].close()
-        executor.shutdown()
-        if thread is not None:
-            thread.join(timeout=5.0)
-        for node in nodes.values():
-            node.destroy_node()
-        rclpy.try_shutdown()
+        teardown_nodes(executor, thread, list(nodes.values()))
 
 
 def wait_results(generator, count, timeout_s=TRIP_TIMEOUT_S):

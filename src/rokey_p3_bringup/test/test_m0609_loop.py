@@ -33,6 +33,7 @@ from rclpy.parameter import Parameter
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool
 
+from l2_teardown import assert_no_leftovers, teardown_nodes
 from rokey_p3_bringup.stubs.stub_sim import StubSim
 from rokey_p3_interfaces.action import Refill
 from rokey_p3_interfaces.msg import Event
@@ -166,6 +167,7 @@ def m0609_loop(tmp_path, emulate, reset_homes=True, orchestrator=False, sim_para
     params_path = tmp_path / 'm0609_arm.yaml'
     params_path.write_text(ARM_PARAMS, encoding='utf-8')
 
+    assert_no_leftovers()
     rclpy.init(args=['test_m0609_loop', '--ros-args', '--params-file', str(params_path)])
     executor = MultiThreadedExecutor(num_threads=12)
     nodes = []
@@ -191,12 +193,7 @@ def m0609_loop(tmp_path, emulate, reset_homes=True, orchestrator=False, sim_para
         for node in nodes:
             if isinstance(node, M0609ArmNode):
                 node.stop_homing()
-        executor.shutdown()
-        if thread is not None:
-            thread.join(timeout=5.0)
-        for node in nodes:
-            node.destroy_node()
-        rclpy.try_shutdown()
+        teardown_nodes(executor, thread, nodes)
 
 
 def test_refill_succeeds_on_the_loop_closed_by_stub_sim(tmp_path):

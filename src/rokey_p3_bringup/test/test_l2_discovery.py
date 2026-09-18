@@ -13,10 +13,12 @@ from rclpy.action import ActionClient
 from rclpy.executors import MultiThreadedExecutor
 
 from l2_discovery import client_checks, missing_server_report, wait_for_discovery
+from l2_teardown import assert_no_leftovers, teardown_nodes
 from rokey_p3_interfaces.action import Deliver
 
 
 def test_missing_server_fails_fast_with_the_graph():
+    assert_no_leftovers()
     rclpy.init()
     executor = MultiThreadedExecutor(num_threads=4)
     node = rclpy.create_node('l2_discovery_probe')
@@ -29,10 +31,7 @@ def test_missing_server_fails_fast_with_the_graph():
         with pytest.raises(AssertionError) as failure:
             wait_for_discovery({'probe': node}, timeout_s=1.0, checks=[(f'probe → {name}', client.server_is_ready)])
     finally:
-        executor.shutdown()
-        thread.join(timeout=5.0)
-        node.destroy_node()
-        rclpy.try_shutdown()
+        teardown_nodes(executor, thread, [node])
     message = str(failure.value)
     assert '1 s 안에 발견되지 않았다' in message and name in message
     assert '노드 [' in message and '/l2_discovery_probe' in message
@@ -67,6 +66,7 @@ def test_ready_watch_reports_both_threads_and_the_graph():
     from rokey_p3_orchestrator.order_generator_node import OrderGeneratorNode
     from l2_discovery import ReadyWatch
 
+    assert_no_leftovers()
     rclpy.init()
     executor = MultiThreadedExecutor(num_threads=4)
     generator = OrderGeneratorNode()
@@ -82,10 +82,7 @@ def test_ready_watch_reports_both_threads_and_the_graph():
         report = watch.report(0.0)
         watch.stop()
     finally:
-        executor.shutdown()
-        thread.join(timeout=5.0)
-        generator.destroy_node()
-        rclpy.try_shutdown()
+        teardown_nodes(executor, thread, [generator])
     assert '같은 객체: True' in report
     assert 'executor: 표본 0' not in report and 'test: 표본 0' not in report, report   # 두 스레드 모두 적었다
     assert "'MainThread'" in report, report                                           # 테스트 스레드 이름
