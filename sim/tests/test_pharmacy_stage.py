@@ -844,3 +844,34 @@ class TimelineStopContextTest(unittest.TestCase):
         self.assertIn("trace.dump()", callback)
         loop = source.split("        while not stop_event.is_set()", 1)[1]
         self.assertLess(loop.index("trace.next_tick("), loop.index("world.step(render=True)\n            updates += 1"))
+
+
+class RosRefillTest(unittest.TestCase):
+    def test_demo_ros_refill_preset(self):
+        args = STAGE.parse_args(["--preset", "demo-ros-refill"])
+        self.assertEqual(("ros", False, 5.0), (args.mode, args.ros_refill_selfdemo, args.ros_pick_stand_in_s))
+        self.assertEqual(STAGE.VERIFIED_RAIL_DRIVE, args.rail_drive)
+        self.assertEqual("xform", args.belt_body)
+        self.assertEqual(2.0, args.respawn_delay_s)
+        self.assertEqual([], STAGE.validate(args))
+        # the other presets keep their behaviour
+        self.assertTrue(STAGE.parse_args(["--preset", "demo-ros"]).ros_refill_selfdemo)
+
+    def test_inlet_containing(self):
+        from p3sim import layout
+
+        inlets = {"a": (0.94, 0.65, 0.91), "b": (1.06, 0.65, 0.91)}
+        # 9/17 f796210 canister_in_inlet=True positions (centre after release)
+        self.assertEqual("a", layout.inlet_containing((0.9413, 0.6506, 0.92), inlets, (0.1, 0.1, 0.12), 0.01))
+        self.assertEqual("b", layout.inlet_containing((1.0610, 0.6511, 0.92), inlets, (0.1, 0.1, 0.12), 0.01))
+        # 7ae2879 cycle 1: the canister ended on the floor
+        self.assertIsNone(layout.inlet_containing((0.8711, 0.2693, 0.08), inlets, (0.1, 0.1, 0.12), 0.01))
+
+    def test_ros_refill_is_wired(self):
+        source = (Path(__file__).resolve().parents[1] / "standalone" / "pharmacy_stage.py").read_text()
+        self.assertIn("arm_ros.publish_holding(ros_refill_holding())", source)
+        after = source.split("elif arm_ros is not None and arm is not None:", 1)[1]
+        ros_branch = after.split("            else:", 1)[0]
+        self.assertIn("ros_refill_update(closed)", ros_branch)
+        reset = source.split("def do_reset_steps(", 1)[1].split("\n        def ", 1)[0]
+        self.assertIn('arm["ros_refill"].update(local=None', reset)

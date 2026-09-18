@@ -37,6 +37,7 @@ Isaac 에서 **돌지 않은 커밋**과 그 확인 방법. 아래 항목을 mas
 | `1b9cfc4` | 종료 뒤 OmniGraph traceback 제거(모든 종료 경로·타임라인 콜백) | `--duration` 종료 뒤 `OmniGraphError` 없음, `timeline_event … (closing)` |
 | `2b846f2` | 레일 드라이브 (1e7 1e5 1e8)(preset 은 `f796210` 값 1e5 1e4 5e4 고정)·`applied_rail_target`·`arm` 줄 | 마클2 G-1(새 드라이브)·G-2(옛 드라이브) headless 4바퀴 — 대기 |
 | `f796210` | `--ur5` 받침대 월드 고정 관절, 640×480 손 카메라 | 마클2 G-3 — 대기 |
+| (이 브랜치) `feat/sim-pharmacy-ros-refill` | `--preset demo-ros-refill`: 팔 노드가 토픽으로 레일+M0609 구동, 잡힘(`holding`)·들어감 로그·되돌림 | 팔 노드와 함께 `/m0609/refill` 한 번: `refill_ros grasp attached`, `holding` true→false, `refill_ros released inlet=a`, `refill_ros respawn` |
 
 **원인 미확인(관측만 있음):**
 - 창 모드 `app_stopped`(STOP 없이 `kit_running=False`): 15:22 빈 월드 `minimal_clock` 9.7 s, 18:37:49 wall 317, 18:56:36 wall 788, 19:43 wall 287.7(화면 잠금 막은 채). 우리 동작과 무관한 창 모드 Kit 쪽으로 본다(판단). 마클2 과거 로그 추출 대기.
@@ -740,6 +741,49 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 
 첫 실행 실패를 한 줄로 보는 법: 준비 단계마다 `step=<이름> ok` 또는 `step=<이름> FAILED <예외>: <원인>` 이 찍힌다. 단계는 `build_room`, `build_rail_and_mount_robot`(참조한 로봇 prim, `root_joint`, ArticulationRootAPI 제거, body0 재연결, articulation root 가 하나인지까지 검사), `create_conveyor_belt`(그래프 prim·`Velocity` 변수 유무), `articulation_ready`(관절값을 못 읽으면 스테이지의 ArticulationRootAPI prim 목록), `refill_demo_ik`. 성공하면 `rail rewire robot_root=… schemas_before=… schemas_after=… body0=… articulation_roots=…` 한 줄이 함께 나온다.
 
+### ROS 로 레일+M0609 구동 (`--preset demo-ros-refill`)
+
+재범 결정(9/18): 9/21 시연의 보충 장면은 오케스트레이터 `/m0609/refill` 이 레일 위 M0609 를 구동한다. 레일은 `/m0609/refill` 안에 숨기고 계약 v1 은 바꾸지 않는다. 팔 노드(`src/` manipulation, 팔 세션)가 아래 토픽으로 명령하고, 스테이지는 명령을 따르며 잡힘만 판정한다. 9/18 팔 세션과 맞춘 내용이다. **Isaac 미실행.**
+
+| 토픽 | 방향 | 타입 | QoS | 내용 |
+| --- | --- | --- | --- | --- |
+| `/m0609/joint_states` | Isaac → | `sensor_msgs/JointState` | best effort, volatile, depth 5 | 30 Hz(sim 기준 스케줄). `name` = `joint_1`..`joint_6` **팔 6개만**(그리퍼·레일 없음), `position` rad, `velocity` rad/s, `header.stamp` = sim 시간 |
+| `/m0609/rail/joint_states` | Isaac → | `JointState` | 같음 | 30 Hz. `name` = `rail_x`, `rail_y`, `position` m(관절 0 = 레일 원점, 월드 (0, 0.30, 0)), `velocity` m/s. **계약 v1 밖** |
+| `/m0609/arm/joint_command` | → Isaac | `JointState` | reliable, volatile, depth 10 | `name`·`position` 짝(순서 무관, 일부만 가능). 모르는 이름·길이 불일치면 통째로 버리고 `joint_command dropped reason=…`. 드라이브 목표로 **바로** 들어간다(보간 없음, 팔 드라이브 1e8/1e4/1e8) — 궤적 점을 촘촘히 보낸다 |
+| `/m0609/rail/joint_command` | → Isaac | `JointState` | 같음 | `rail_x`·`rail_y`(하나만도 됨), m. 드라이브 목표 직행. 한계 `rail_x` ±1.20, `rail_y` −0.10..+0.33(USD 관절 한계). 팔 노드가 0.2 m/s·20 Hz(점 간격 1 cm)로 보간한다(팔 세션 답). **계약 v1 밖** |
+| `/m0609/gripper/command` | → Isaac | `std_msgs/Bool` | reliable, depth 10 | true = 닫기(`finger_joint` 목표 0.8 rad), false = 열기(0.0) |
+| `/m0609/gripper/holding` | Isaac → | `Bool` | reliable, volatile, depth 1 | 30 Hz(joint_states 와 같은 틱). 아래 잡힘 판정 |
+
+`/m0609/arm/at_home` 은 팔 노드가 낸다. 스테이지는 명령 도착을 판정하지 않는다(판정은 팔 노드가 joint_states 로).
+
+잡힘·들어감(스테이지 판정, 물리 파지 아님):
+- **잡힘**: 닫기 명령이 들어온 틱에 TCP(`link_6` 원점 + `link_6` z 방향 0.19671 m)와 선반 캐니스터 중심의 거리가 `--hold-distance`(0.08 m) 이하면 캐니스터를 `link_6` 에 붙인다(매 스텝 텔레포트로 따라감). 붙어 있는 동안 `holding=true`. 멀면 안 붙고 `refill_ros grasp miss distance=…`.
+- **들어감**: 열기 순간 캐니스터 중심이 투입구 a·b 내부 공간(바깥 0.10×0.10×0.12, 벽 0.01, 바닥 위)에 있으면 `refill_ros released inlet=a|b`, 아니면 `inlet=none`. 토픽은 없다 — 팔이 holding 과 자세로 REFILL_DONE 을 판단한다(팔 세션 답).
+- **되돌림**: 열고 `--respawn-delay-s`(2.0 sim s) 뒤 캐니스터를 선반 칸으로 순간이동(`refill_ros respawn …`). 선반 캐니스터는 1개(`--pick-cell` 2 4)이고 a·b 둘 다 이것으로 보충한다.
+- `/isaac/sim/reset` 때 붙은 것 해제, 팔 홈, 레일 (0, 0), 캐니스터 제자리(계약 6절 2).
+- 줄: `refill_ros on canister=… home=… grip_link=… tcp_offset=… hold_distance=… respawn_delay_s=…`, `refill_ros grasp attached|miss …`, `refill_ros released inlet=… respawn_in_s=…`, `refill_ros respawn …`.
+
+teach(직교 목표, 코드 계산값 — `plan_rail_refill` 과 인자 기본값, `f796210` 에서 보충 3/3·창 모드 6/6 이 된 기하와 같다). 좌표 월드 m. 베이스(`base_link`) 월드 = (`rail_x`, 0.30 + `rail_y`, 0.60), 회전 없음. TCP 자세는 `link_6` z 아래(wxyz (0, 1, 0, 0)). 캐니스터 선반 중심 (0.05, 0.91, 0.86), 투입구 a (0.94, 0.65, 0.91), b (1.06, 0.65, 0.91).
+
+| 단계 | 레일 (`rail_x`, `rail_y`) | TCP 월드 | TCP 베이스 기준 | 그리퍼 |
+| --- | --- | --- | --- | --- |
+| `rail_to_shelf` | (−0.10, 0.18) | — | — | 열림 |
+| `shelf_front` | 〃 | (0.05, 0.63, 0.98) | (0.15, 0.15, 0.38) | 열림 |
+| `above_canister` | 〃 | (0.05, 0.91, 0.98) | (0.15, 0.43, 0.38) | 열림 |
+| `descend`·`grasp` | 〃 | (0.05, 0.91, 0.87) | (0.15, 0.43, 0.27) | 닫기 |
+| `lift` | 〃 | (0.05, 0.91, 0.98) | (0.15, 0.43, 0.38) | 닫힘 |
+| `pull_out` | 〃 | (0.05, 0.63, 0.98) | (0.15, 0.15, 0.38) | 닫힘 |
+| `raise` | 〃 | (0.05, 0.63, 1.10) | (0.15, 0.15, 0.50) | 닫힘 |
+| `rail_to_inlet` a / b | (0.94, −0.05) / (1.06, −0.05) | — | — | 닫힘 |
+| `above_inlet` | 〃 | (x, 0.65, 1.10), x = 0.94 / 1.06 | (0.00, 0.40, 0.50) | 닫힘 |
+| `insert`·`release` | 〃 | (x, 0.65, 0.935) | (0.00, 0.40, 0.335) | 열기 |
+| `retreat` | 〃 | (x, 0.55, 1.10) | (0.00, 0.30, 0.50) | 열림 |
+| `rail_home` | (0.00, 0.00) | — | — | 열림 |
+
+- selfdemo 허용오차: 레일 0.01 m, 잡기·넣기 TCP 0.01 m, 지나가는 자세 0.03 m.
+- 관절값(6관절 + 레일 + 그리퍼)은 마클2 로그(2b846f2 이후 단계 줄의 `rail=`·`arm=`)에서 뽑아 이 표에 더한다(미정). 홈(기동 관절)은 `joint_3` 1.5883, `joint_5` 1.5778 rad, 나머지 ≈0(`f796210` `arm ready home=`).
+- 주의(판단): 레일이 선반 주차(`rail_y` 0.18)에 있을 때 팔을 홈으로 되돌리면 선반 앞에 닿을 수 있다(그 홈 자세로 선반 쪽 레일 이동이 베이스 y 0.48 에서 막혔다). 레일을 먼저 홈으로 보내려면 팔을 `raise` 자세로 둔다.
+
 ### 봉투 QR 텍스처 (`--qr-dir`)
 
 계약 7절: QR 내용 = 주문 ID(`ord-NNNN`), QR 이미지는 주문 풀로 만들고 생성 스크립트는 simulation 소유다.
@@ -781,6 +825,7 @@ python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrato
 | preset | 바뀌는 기본값 | 용도 |
 | --- | --- | --- |
 | `demo-ros` | `--mode ros --ros-refill-selfdemo --ros-pick-stand-in-s 5 --refill-loop 0`, `--rail-drive 1e5 1e4 5e4` | 어댑터 연결 시연. 보충 반복이 같은 화면에서 돌고, pick_notice 가 안 오면 5 sim s 뒤 봉투를 치운다 |
+| `demo-ros-refill` | `--mode ros --ros-pick-stand-in-s 5`, `--ros-refill-selfdemo` **끔**, `--rail-drive 1e5 1e4 5e4` | 오케스트레이터 `/m0609/refill`(팔 노드)이 레일+M0609 를 토픽으로 구동하는 시연. 아래 [ROS 로 레일+M0609 구동](#ros-로-레일m0609-구동---preset-demo-ros-refill) |
 | `selfdemo-refill` | `--mode selfdemo --loop 0 --refill-loop 0`, `--rail-drive 1e5 1e4 5e4` | ROS 없이 배출·벨트·보충 반복 무한 |
 
 기하 값(선반·투입구 standoff, 운반 높이, `rail_y` 한계)은 9/17 master02 에서 보충 3/3 을 확인한 `f796210` 의 기본값 그대로다. `--rail-drive` 는 `f796210` 값으로 고정했다. `2b846f2` 의 더 강한 기본값은 아직 Isaac 에서 돌지 않았기 때문이다. 자산 경로·주문 풀·도메인은 현장 값이라 preset 에 넣지 않는다.

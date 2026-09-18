@@ -64,6 +64,10 @@ PRESETS = {
     # pick_notice.
     "demo-ros": {"mode": "ros", "ros_refill_selfdemo": True, "ros_pick_stand_in_s": 5.0, "refill_loop": 0,
                  "rail_drive": VERIFIED_RAIL_DRIVE},
+    # Orchestrator refill (9/18 재범): /m0609/refill drives the rail + M0609 through /m0609/arm/joint_command,
+    # /m0609/rail/joint_command and /m0609/gripper/command; the stage only follows commands and reports holding.
+    "demo-ros-refill": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 5.0,
+                        "rail_drive": VERIFIED_RAIL_DRIVE},
     # No ROS: belt dispensing and the rail refill loop forever (what 마클2 runs for selfdemo refills).
     "selfdemo-refill": {"mode": "selfdemo", "loop": 0, "refill_loop": 0, "rail_drive": VERIFIED_RAIL_DRIVE},
 }
@@ -194,6 +198,9 @@ def build_parser():
     parser.add_argument("--refill-loop", type=int, default=0, help="selfdemo refill cycles; 0 = forever")
     parser.add_argument("--physics-grasp", action="store_true",
                         help="grip by friction only; default fixes the canister to the grip link on close (attach)")
+    parser.add_argument("--respawn-delay-s", type=common.non_negative_float, default=2.0,
+                        help="ros refill: sim seconds after the gripper opens before the canister goes back to its "
+                             "shelf cell")
     parser.add_argument("--hold-distance", type=common.positive_float, default=0.08,
                         help="attach when closed and TCP to canister centre is below this, m")
     parser.add_argument("--ur5", action="store_true",
@@ -717,6 +724,8 @@ def run(args):
                 # its zero. set_joint_positions writes positions and drive targets together (no prim edits).
                 trace.mark("m0609.set_joint_positions")
                 arm["articulation"].set_joint_positions(arm["home_positions"])
+                if arm.get("ros_refill"):
+                    arm["ros_refill"].update(local=None, closed=False, respawn_at=None)
                 if arm.get("demo"):
                     demo = arm["demo"]
                     if demo["attach"] is not None:
@@ -887,6 +896,74 @@ def run(args):
             demo["canister"].set_angular_velocity(np.zeros(3))
             demo["respawn_check"] = 30
             log(f"refill respawn canister_home={common.format_values(demo['canister_home'])}")
+
+        def ros_refill_update(closed):
+            """--mode ros without --ros-refill-selfdemo: the arm node drives the rail + M0609 by topics. The stage
+            attaches the shelf canister when the gripper closes near it (holding), follows it, reports which inlet
+            it was released in and puts it back on the shelf after --respawn-delay-s. No IK here."""
+            if arm is None or not canisters:
+                return
+            ros_refill = arm.get("ros_refill")
+            if ros_refill is None:
+                from isaacsim.core.prims import SingleXFormPrim
+                from pxr import Usd
+
+                links = {p.GetName(): str(p.GetPath()) for p in Usd.PrimRange(stage.GetPrimAtPath(arm["robot_prim"]))}
+                if args.grip_link not in links:
+                    raise RuntimeError(f"link {args.grip_link!r} not under {arm['robot_prim']}")
+                pick_path, pick_obj = canisters[tuple(args.pick_cell)]
+                cell_xyz = layout["cells"][tuple(args.pick_cell)]
+                ros_refill = {"grip": SingleXFormPrim(prim_path=links[args.grip_link], name="ros_grip"),
+                              "canister": pick_obj, "path": pick_path, "local": None, "closed": False,
+                              "home": (cell_xyz[0], cell_xyz[1], cell_xyz[2] + args.room_canister_size[2] / 2.0),
+                              "respawn_at": None}
+                arm["ros_refill"] = ros_refill
+                log(f"refill_ros on canister={pick_path} home={common.format_values(ros_refill['home'])} "
+                    f"grip_link={args.grip_link} tcp_offset={args.tcp_offset} hold_distance={args.hold_distance} "
+                    f"respawn_delay_s={args.respawn_delay_s}")
+            grip = ros_refill["grip"].get_world_pose()
+            link_xyz, link_quat = tuple(map(float, grip[0])), tuple(map(float, grip[1]))
+            can = ros_refill["canister"].get_world_pose()
+            can_xyz, can_quat = tuple(map(float, can[0])), tuple(map(float, can[1]))
+            if closed is not None and closed != ros_refill["closed"]:
+                ros_refill["closed"] = closed
+                tcp = refill.tcp_world(link_xyz, link_quat, args.tcp_offset)
+                distance = math.dist(tcp, can_xyz)
+                if closed:
+                    if refill.holding_state(True, tcp, can_xyz, args.hold_distance):
+                        ros_refill["local"] = refill.relative_pose(link_xyz, link_quat, can_xyz, can_quat)
+                        ros_refill["respawn_at"] = None
+                        log(f"refill_ros grasp attached distance={distance:.4f} "
+                            f"canister={common.format_values(can_xyz)} sim_time={sim_now():.3f}")
+                    else:
+                        log(f"refill_ros grasp miss distance={distance:.4f} limit={args.hold_distance} "
+                            f"tcp={common.format_values(tcp)} canister={common.format_values(can_xyz)}")
+                elif ros_refill["local"] is not None:
+                    ros_refill["local"] = None
+                    inlet = roomlib.inlet_containing(can_xyz, layout["inlets"], args.inlet_size, ROOM["inlet_wall"])
+                    ros_refill["respawn_at"] = sim_now() + args.respawn_delay_s
+                    log(f"refill_ros released inlet={inlet or 'none'} canister={common.format_values(can_xyz)} "
+                        f"sim_time={sim_now():.3f} respawn_in_s={args.respawn_delay_s}")
+            if ros_refill["local"] is not None:
+                local_xyz, local_quat = ros_refill["local"]
+                trace.mark("canister.teleport_follow")
+                ros_refill["canister"].set_world_pose(
+                    position=np.array(refill.tcp_world(link_xyz, link_quat, local_xyz)),
+                    orientation=np.array(refill.quat_multiply(link_quat, local_quat)))
+                ros_refill["canister"].set_linear_velocity(np.zeros(3))
+                ros_refill["canister"].set_angular_velocity(np.zeros(3))
+            elif ros_refill["respawn_at"] is not None and sim_now() >= ros_refill["respawn_at"]:
+                ros_refill["respawn_at"] = None
+                trace.mark("canister.teleport_respawn")
+                ros_refill["canister"].set_world_pose(position=np.array(ros_refill["home"]),
+                                                      orientation=np.array([1.0, 0.0, 0.0, 0.0]))
+                ros_refill["canister"].set_linear_velocity(np.zeros(3))
+                ros_refill["canister"].set_angular_velocity(np.zeros(3))
+                log(f"refill_ros respawn canister_home={common.format_values(ros_refill['home'])}")
+
+        def ros_refill_holding():
+            ros_refill = arm.get("ros_refill") if arm is not None else None
+            return bool(ros_refill and ros_refill["local"] is not None)
 
         def arm_tour_update():
             if arm is None:
@@ -1205,6 +1282,8 @@ def run(args):
                     park(index)
                 pool.release_all()
                 model.reset()
+                if arm is not None and arm.get("ros_refill"):
+                    arm["ros_refill"].update(local=None, closed=False, respawn_at=None)
                 if arm is not None and arm.get("demo"):
                     arm["demo"].update(seq=None, closed=False, rail_hold=None, respawn_check=None)
                     if arm["demo"]["attach"] is not None:
@@ -1262,6 +1341,7 @@ def run(args):
                         arm["command"](indices, list(rail_targets.values()))
                     if closed is not None:
                         arm["command"](arm["grip_idx"], [args.gripper_close if closed else args.gripper_open])
+                    ros_refill_update(closed)
             else:
                 selfdemo_update()
             trace.mark("world.step")
@@ -1275,7 +1355,7 @@ def run(args):
                 if positions is not None and velocities is not None:
                     arm_ros.publish_joint_states(sim_now(), positions[arm["arm_idx"]], velocities[arm["arm_idx"]])
                     arm_ros.publish_rail_states(sim_now(), positions[arm["rail_idx"]], velocities[arm["rail_idx"]])
-                    arm_ros.publish_holding(False)  # no canister tracking in this stage yet
+                    arm_ros.publish_holding(ros_refill_holding())  # attach by distance on close (ros refill)
                 next_arm_states = common.next_publish_time(next_arm_states, now, refill.JOINT_STATES_HZ)
             if ur5_ros is not None and cell is not None and now >= next_ur5_states:
                 positions = cell.robot.get_joint_positions()
