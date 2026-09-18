@@ -34,8 +34,7 @@
 | **L2 통합** | 노드 간 인터페이스 — 액션/서비스가 규격대로 응답하는지 | `colcon test` (`launch_testing`) | 돈다 (코드 변경 시) |
 | **L3 시스템** | Isaac Sim 시나리오 — 실제로 집어서 옮기는지 | `python.sh` ([`sim/tests/`](../../sim/tests/README.md)) | **안 돈다** |
 
-ROS CI 는 **문서만 바뀌는 PR 에서는 건너뛴다.** ROS 2 설치에 4분이 걸리는데
-빌드 대상이 하나도 바뀌지 않았으면 확인할 것이 없다. 저장소 검사는 문서 PR 에서도 돈다.
+ROS CI(colcon L1·L2)는 **colcon 이 읽지 않는 경로만 바뀐 PR 에서는 건너뛴다.** 그 경로는 `*.md`·`docs/`·`inbox/`·`sim/`·`web/`·`tests/` 등이고, 판정 규칙은 [`tools/ci_changed_paths.py`](../../tools/ci_changed_paths.py)다. colcon job 은 `ros:jazzy-ros-base-noble` 컨테이너에서 돈다(`a689cde`). 저장소 검사는 문서 PR 에서도 돈다.
 현재 `sim/tests/` 의 씬 로드 smoke 는 "USD 가 열린다"만 확인한다. 피킹·배송·물리 검증이 아니다.
 
 ### L3 를 CI 에서 돌리지 않는 이유
@@ -101,13 +100,12 @@ pilot 결과로 기준을 바꿨으면 새 protocol 파일을 만든다. 옛 파
 
 | 항목 | 착수 조건 | 비용 |
 | --- | --- | --- |
-| ROS CI 속도 — `setup-ros` 설치 대신 `ros:jazzy` 컨테이너 | 지금 가능. PR 에서 초록 확인 후 병합 | 1시간 |
 | 브랜치 보호 — PR 필수, 승인 1명, 필수 검사 지정 | 지금 가능. **팀장이 GitHub UI 에서** ([절차](github-governance.md)) | 15분 |
 | L3 self-hosted runner (마스터 1) | 사이클 한 바퀴가 돈 뒤. 시연 중 GPU 점유 위험을 먼저 정리 | 반나절에서 하루 |
 | L2 launch_testing 확대 | 계약의 액션·서비스가 실제로 구현된 뒤 | 패키지마다 반나절 |
 
 필수 검사로는 `Repository and evidence checks`, `Python lint (ruff)`, `CI gate` **셋**을 건다. 모든 PR 에서 끝까지 돌기 때문이다.
-`L1 · L2 (colcon build + test)` 자체는 걸지 않는다. colcon 이 보지 않는 경로(문서, `sim/`)만 바뀐 PR 에서는
+`L1 · L2 (colcon build + test)` 자체는 걸지 않는다. colcon 이 보지 않는 경로(문서, `inbox/`, `sim/`, `web/`, `tests/`)만 바뀐 PR 에서는
 경로 필터로 생략되므로, 필수로 걸면 그런 PR 이 pending 에 머문다. `CI gate` 가 그 경우를 대신 통과시킨다(#89).
 
 ## 추적과 진단

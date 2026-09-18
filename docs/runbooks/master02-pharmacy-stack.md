@@ -67,7 +67,7 @@ Isaac 셸 환경의 정본은 Simu README 의 `P3_ISAAC_ENV` 배열 방식이다
 
 **정본: `--preset demo-ros`.**
 - 출처: [Simu README 0.7단계 "시연 때 띄우는 명령"](../../sim/README.md#시연-때-띄우는-명령---preset) 절이다(#100, `9d0a441`).
-- 그 절이 기준이다. 아래는 옮긴 것이다(홈 줄임은 `$HOME` 으로 바꿈). Isaac 에서는 아직 실행하지 않았다(커밋 본문 "Isaac 미실행(인자 처리만)").
+- 그 절이 기준이다. 아래는 옮긴 것이다(홈 줄임은 `$HOME` 으로 바꿈). 커밋 본문에는 "Isaac 미실행(인자 처리만)" 이었고, 9/18 [실습1](../practice/practice-01.md)이 `--preset demo-ros` 로 37분 돌렸다.
 
 ```bash
 "${P3_ISAAC_ENV[@]}" $HOME/isaacsim/python.sh sim/standalone/pharmacy_stage.py --preset demo-ros \
@@ -185,10 +185,10 @@ tmux new -s m2-loop -d; tmux send-keys -t m2-loop "\$HOME/markle_tmp/loop_D.sh 2
      - N = 0·5·15·40·150 s 모두 첫 트립이 `HOLD_RETURN`(`pharmacy_only`)으로 완주했다.
      - 예: N=40 에서 `REQUEST_ACCEPTED` 3.0, `AMR_DOCKED_LOAD` 4.3, `DISPENSED` 39.8 sim s, 결과 45 s.
      - 한계: Isaac 이 `/clock` 도 내는 구성(`publish_clock:=false`)은 재현하지 않았다.
-   - 다만 기다리는 동안 orchestrator·어댑터 로그가 조용하다(WARN 0줄). 기다리는 이유를 WARN 으로 남기는 변경은 PR #137(팔, 열림), 어댑터 WARN 은 정비 PR 예정이다.
+   - 다만 기다리는 동안 orchestrator·어댑터 로그가 조용하다(WARN 0줄). 기다리는 이유를 WARN 으로 남기는 변경은 #137(orchestrator, 머지), 어댑터 WARN 은 #140(머지)이다. 위 WARN 0줄 관측은 그 전의 것이다.
    - **주행 서버(`GoToZone`)가 늦을 때**는 다르다.
      - orchestrator 는 서버가 안 보이면 `server_wait_s`(10 s)를 기다린 뒤 거부로 본다.
      - `GoToZone` 은 이것을 출발 2회, 복귀 2회까지 되풀이한다(5 s 간격, `goto_max_rejects` 2, 약 40 s).
      - 그 안에 서버가 뜨지 않으면 첫 트립이 `goto_rejected` 로 닫힐 수 있다.
      - 출처: 정비의 L2 로그 판독. 횟수 분해는 기록 세션이 `trip_fsm.py` 에서 읽었다.
-5. 이 구성에서 M0609 보충은 오케스트레이터와 연동되지 않는다. 오케스트레이터 보충은 [보충 장면 runbook](master02-m0609-refill-stage.md)의 고정 받침 구성이다.
+5. 이 구성에서 M0609 보충은 오케스트레이터와 연동되지 않는다. 오케스트레이터 보충은 [보충 장면 runbook](master02-m0609-refill-stage.md)의 고정 받침 구성, `--preset demo-ros-refill` + 팔 `rail_enabled`([실습3](../practice/practice-03.md) 3-B, 실습4·5), 장면 v2 `--preset demo-ros-refill-v2` + 팔 `scene_version:=2`([실습8](../practice/practice-08.md))에서 돌았다.

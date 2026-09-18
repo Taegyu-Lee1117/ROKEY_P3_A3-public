@@ -13,11 +13,14 @@ ROKEY_P3_A3/
 ├── evidence/               # 실행 manifest·검토·배포 기록
 ├── schemas/                # 기계가 검사할 기록 계약
 ├── tools/ / tests/         # GPU 없는 저장소 검증
+├── web/                    # 관제 웹(프론트·백엔드); colcon 제외
 ├── docs/
 │   ├── architecture/       # 구현 계약
 │   ├── planning/           # 목표·일정·미확정 범위
 │   ├── process/ / policy/  # 작업 절차·측정 규칙
 │   ├── setup/ / runbooks/  # 설치·반복 운영
+│   ├── practice/           # master02 실습 기록(evidence 아님)
+│   ├── images/             # 문서 이미지
 │   ├── analysis/           # 해석·반증·한계
 │   ├── adr/ / rfc/         # 결정 이력 / 제안
 │   ├── templates/          # 작성 틀
