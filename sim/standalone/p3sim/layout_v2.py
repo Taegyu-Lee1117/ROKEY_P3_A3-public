@@ -191,7 +191,7 @@ def aabb_of(box):
     return {"name": box.name, "center": list(box.center), "size": [2 * ex, 2 * ey, 2 * hz]}
 
 
-def rail_parts(origin, x_stroke, y_limits, base_height, carriage_height, lift=True):
+def rail_parts(origin, x_stroke, y_limits, base_height, carriage_height, lift=True, lift_travel=0.0):
     """The rail's own boxes for the arm's clearance model: world axis-aligned box at rail (0, 0, 0) and the rail axes
     that move it (Track [], CarriageX ["x"], CarriageY ["x", "y"], CarriageZ ["x", "y", "z"]). The pedestal stays on
     CarriageY; only the lift plate rides rail_z. From layout.rail_link_parts, the same numbers scene.py builds."""
@@ -199,7 +199,8 @@ def rail_parts(origin, x_stroke, y_limits, base_height, carriage_height, lift=Tr
 
     link_origin = (origin[0], origin[1], origin[2] + base_height / 2.0)
     out = []
-    for link, parts in rail_link_parts(x_stroke, y_limits, base_height, carriage_height, lift=lift).items():
+    for link, parts in rail_link_parts(x_stroke, y_limits, base_height, carriage_height, lift=lift,
+                                       lift_travel=lift_travel).items():
         moves = [joint.split("_")[1] for joint in RAIL_LINK_JOINTS[link]]
         for name, center, size, _color, collide in parts:
             out.append({"name": name, "link": link, "moves": moves, "collision": bool(collide),

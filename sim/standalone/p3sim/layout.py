@@ -135,7 +135,11 @@ RAIL_LINK_JOINTS = {"Base": (), "CarriageX": ("rail_x",), "CarriageY": ("rail_x"
                     "CarriageZ": ("rail_x", "rail_y", "rail_z")}
 
 
-def rail_link_parts(x_stroke, y_limits, base_height, carriage_height, lift=False, collide_carriages=False):
+LIFT_COLUMN_OVERLAP = 0.02  # the lift column always reaches this far into the pedestal
+
+
+def rail_link_parts(x_stroke, y_limits, base_height, carriage_height, lift=False, collide_carriages=False,
+                    lift_travel=0.0):
     """Boxes of the moving rail links, in each link's frame (link origin = rail origin + (0, 0, base_height / 2) at
     joint zero; CarriageX moves with rail_x, CarriageY with rail_x and rail_y, CarriageZ with all three).
     {link: [(name, center, size, color, collide)]}. Shared by scene.py (prims) and the v2 layout JSON (the arm's
@@ -147,7 +151,6 @@ def rail_link_parts(x_stroke, y_limits, base_height, carriage_height, lift=False
     plate = 0.04 if lift else 0.0
     pedestal_h = carriage_height - base_height - plate
     top = carriage_height - base_height / 2.0
-    guide = min(0.40, max(0.05, pedestal_h))  # visual marker beside the pedestal, never below the floor
     c = bool(collide_carriages)
     parts = {
         "Base": [("Track", (0.0, 0.0, 0.0), (x_stroke + 0.4, 0.10, base_height), COLORS["rail"], True)],
@@ -163,8 +166,12 @@ def rail_link_parts(x_stroke, y_limits, base_height, carriage_height, lift=False
         # The robot's base_link sits on the plate; the plate stays visual so it never fights the base (our choice).
         parts["CarriageZ"] = [("LiftPlate", (0.0, 0.0, top - plate / 2.0), (0.28, 0.28, plate), COLORS["carriage_z"],
                                False),
-                              ("LiftGuide", (0.0, -0.13, top - plate - guide / 2.0), (0.04, 0.02, guide),
-                               COLORS["carriage_z"], False)]
+                              # 실습7-a2 (9/18, 재범 "M0609가 공중부양을 하잖아"): with rail_z up to 1.10 the plate and
+                              # robot floated above the 0.16 m pedestal. A mast rides with the plate and is lift_travel
+                              # + overlap long, so from the pedestal top to the plate there is no gap at any rail_z;
+                              # at low rail_z the rest of it sits inside the pedestal and under the floor.
+                              ("LiftColumn", (0.0, 0.0, top - plate - (lift_travel + LIFT_COLUMN_OVERLAP) / 2.0),
+                               (0.16, 0.16, lift_travel + LIFT_COLUMN_OVERLAP), COLORS["carriage_z"], False)]
     return parts
 
 
