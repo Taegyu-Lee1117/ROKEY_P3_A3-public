@@ -56,6 +56,7 @@ v1 은 AMR 1대(`amr_1`)다. 2대째는 네임스페이스만 `amr_2` 로 바뀌
 | `isaac_standalone` | `sim/standalone/` (simulation) | master01 | 씬·물리·센서·`/clock`. 조제기 스폰, 벨트, 끝 정지 센서, 그리퍼, 평가기 관측, 리셋 |
 | `base_driver` | `rokey_p3_navigation` (navigation) | 노트북 | `cmd_vel` 을 dummy 조인트 속도로. `odom` 과 TF `odom → base_link` |
 | `fleet` | `rokey_p3_navigation` (navigation) | 노트북 | `GoToZone` 서버. Nav2 `NavigateToPose` 를 감싼다. 도킹 판정, `base/stopped`, 리셋 후 `initialpose` |
+| `zones_tf` | `rokey_p3_navigation` (navigation) | 노트북 | `zones.yaml` 의 고정 프레임을 `/tf_static` 으로 1회. `pharmacy/*`, `<zone>/cabinet`, `<zone>/tag` 의 **단일 작성자**다([3절](#3-프레임과-단위)). AMR 이 늘어도 공유한다 — 로봇마다 띄우면 같은 변환의 작성자가 둘이 된다 |
 | Nav2, AMCL, map_server | `rokey_p3_navigation` launch (navigation) | 노트북 | 주행. 내부 BT 는 Nav2 것 그대로 |
 | `arm` | `rokey_p3_manipulation` (manipulation) | 노트북 | `/amr_1/pick_pouch`, `/amr_1/scan_tag` 서버. IK, 관절 명령, 그리퍼 명령, `arm/at_home` |
 | `m0609/arm` | `rokey_p3_manipulation` (manipulation) | 노트북 | `/m0609/refill` 서버 |
@@ -63,6 +64,7 @@ v1 은 AMR 1대(`amr_1`)다. 2대째는 네임스페이스만 `amr_2` 로 바뀌
 | `orchestrator` | `rokey_p3_orchestrator` (orchestration) | master02 | `Deliver` 서버. 트립 FSM, 조제기 재고 데이터, 인터락 guard, `OrderStatus`, `Event` |
 | `order_generator` | `rokey_p3_orchestrator` (orchestration) | master02 | 합성 요청 발행 = `Deliver` 액션 클라이언트. 긴급은 큐 맨 앞 |
 | `event_logger` | `rokey_p3_orchestrator` (orchestration) | master02 | `/events`, `/orders/status`, `/evaluator/cabinet` 을 run 기록 파일로 |
+| `isaac_adapter` | `rokey_p3_bringup` (orchestration) | master01 | Isaac 의 JSON 토픽(`std_msgs/String`)을 이 계약의 이름·타입으로 옮긴다. Isaac 5.1 내부 Python(3.11)이 `rokey_p3_interfaces` 를 import 하지 못해서 둔다([ADR 0002](../adr/0002-isaac-json-topics-and-ros-adapter.md)). 켜면 `/pharmacy/dispense`·`/sim/reset` 서버와 `/pharmacy/belt` 작성자가 이 노드다 — 같은 기능의 스텁과 **동시에 켜지 않는다** |
 | 스텁 서버 | `rokey_p3_bringup` (orchestration) | 어디든 | 실물이 없는 서버를 같은 이름으로 대신한다. [8절](#8-검증) |
 
 - 실행 위치는 인터페이스가 아니다. `arm` 이 Isaac 프로세스 안에서 도는 편이 빠르면 그렇게 하되 위 이름·QoS 는 같다. 9/18 저녁에 정하고 `rokey_p3_bringup/config/hosts.yaml` 에 적는다.
