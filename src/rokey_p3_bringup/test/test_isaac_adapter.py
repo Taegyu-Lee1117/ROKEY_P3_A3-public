@@ -1,6 +1,11 @@
 """L2. isaac_adapter 하나와 대본대로 답하는 Isaac 자리(probe). 시한·불일치·형식 오류·stamp·epoch 옮김.
 
 probe 가 Isaac 쪽 JSON 토픽을 직접 주고받는다. 표의 예시 문자열(test_isaac_json)을 그대로 보낸다.
+
+fixture 는 테스트 전에 probe 와 어댑터의 모든 토픽이 양방향으로 **매칭**됐는지 본다(matching_checks).
+토픽이 RELIABLE+VOLATILE 이라 매칭 전에 한 번 낸 메시지는 사라지기 때문이다.
+그래프에 이름이 보이는 것(count_subscribers)은 probe 자신의 엔티티로도 참이 되어 확인이 되지 않았다
+(9/18 팔 docker 4회 중 1회 dispense·belt epoch 실패).
 """
 
 import contextlib
@@ -20,6 +25,7 @@ from rokey_p3_bringup.isaac_adapter import IsaacAdapter
 from rokey_p3_interfaces.msg import BeltState, Event
 from rokey_p3_interfaces.srv import Dispense, Reset
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
+from l2_discovery import wait_for_discovery
 from test_isaac_json import BELT_AT_END, EVENT_DISPENSED, EVENT_POUCH_AT_END, PICK_NOTICE_OK, RESET_RESPONSE_FAILED
 
 DISPENSE_TIMEOUT_S = 0.6
@@ -36,17 +42,20 @@ class IsaacProbe(Node):
         self.belts = []
         self.events = []
         self.notices = []
-        self.create_subscription(String, '/isaac/pharmacy/pick_notice', lambda m: self.notices.append(m.data),
-                                 reliable_qos(10))
+        self.notice_sub = self.create_subscription(String, '/isaac/pharmacy/pick_notice',
+                                                   lambda m: self.notices.append(m.data), reliable_qos(10))
         self.dispense_response = self.create_publisher(String, '/isaac/pharmacy/dispense_response', reliable_qos(10))
         self.reset_response = self.create_publisher(String, '/isaac/sim/reset_response', reliable_qos(10))
         self.belt = self.create_publisher(String, '/isaac/pharmacy/belt', heartbeat_qos())
         self.isaac_events = self.create_publisher(String, '/isaac/events', latched_qos(500))
+        self.request_subs = []
         if listen:
-            self.create_subscription(String, '/isaac/pharmacy/dispense_request', self._on_dispense, reliable_qos(10))
-            self.create_subscription(String, '/isaac/sim/reset_request', self._on_reset, reliable_qos(10))
-        self.create_subscription(BeltState, '/pharmacy/belt', self.belts.append, heartbeat_qos())
-        self.create_subscription(Event, '/events', self.events.append, latched_qos(500))
+            self.request_subs = [
+                self.create_subscription(String, '/isaac/pharmacy/dispense_request', self._on_dispense,
+                                         reliable_qos(10)),
+                self.create_subscription(String, '/isaac/sim/reset_request', self._on_reset, reliable_qos(10))]
+        self.belt_sub = self.create_subscription(BeltState, '/pharmacy/belt', self.belts.append, heartbeat_qos())
+        self.events_sub = self.create_subscription(Event, '/events', self.events.append, latched_qos(500))
         self.dispense = self.create_client(Dispense, '/pharmacy/dispense')
         self.reset = self.create_client(Reset, '/sim/reset')
         self.event_pub = self.create_publisher(Event, '/events', latched_qos(500))
@@ -83,6 +92,29 @@ def wait_until(condition, timeout_s, message):
     raise AssertionError(f'{timeout_s} s: {message}')
 
 
+def matching_checks(probe, pick_notice):
+    """(설명, 매칭됐는지) 목록. rclpy 의 매칭 수(get_subscription_count·get_publisher_count)는 그래프 이름이 아니라
+    실제로 짝이 맞은 상대 수다. /events 는 probe 가 스스로 내고 받으므로 probe 자신 1 + 어댑터 1 = 2 를 본다."""
+    matched = [
+        ('probe → 어댑터 /isaac/pharmacy/dispense_response',
+         lambda: probe.dispense_response.get_subscription_count() >= 1),
+        ('probe → 어댑터 /isaac/sim/reset_response', lambda: probe.reset_response.get_subscription_count() >= 1),
+        ('probe → 어댑터 /isaac/pharmacy/belt', lambda: probe.belt.get_subscription_count() >= 1),
+        ('probe → 어댑터 /isaac/events', lambda: probe.isaac_events.get_subscription_count() >= 1),
+        ('probe → 어댑터 /events(probe 자신 포함 2)', lambda: probe.event_pub.get_subscription_count() >= 2),
+        ('어댑터 → probe /pharmacy/belt', lambda: probe.belt_sub.get_publisher_count() >= 1),
+        ('어댑터 → probe /events(probe 자신 포함 2)', lambda: probe.events_sub.get_publisher_count() >= 2),
+        ('probe → 어댑터 /pharmacy/dispense 서비스', probe.dispense.service_is_ready),
+        ('probe → 어댑터 /sim/reset 서비스', probe.reset.service_is_ready),
+    ]
+    for sub in probe.request_subs:
+        matched.append((f'어댑터 → probe {sub.topic_name}', lambda sub=sub: sub.get_publisher_count() >= 1))
+    if pick_notice:
+        matched.append(('어댑터 → probe /isaac/pharmacy/pick_notice',
+                        lambda: probe.notice_sub.get_publisher_count() >= 1))
+    return matched
+
+
 @contextlib.contextmanager
 def adapter(listen=True, pick_notice=True, extra=()):
     rclpy.init()
@@ -101,9 +133,7 @@ def adapter(listen=True, pick_notice=True, extra=()):
             executor.add_node(node)
         thread = threading.Thread(target=executor.spin, daemon=True)
         thread.start()
-        if listen:
-            wait_until(lambda: probe.count_subscribers('/isaac/pharmacy/dispense_request') >= 1
-                       and probe.count_publishers('/isaac/pharmacy/dispense_response') >= 1, 5.0, '발견이 안 됐다')
+        wait_for_discovery({'probe': probe}, checks=matching_checks(probe, pick_notice))
         yield probe
     finally:
         executor.shutdown()
@@ -245,10 +275,15 @@ def test_belt_from_an_earlier_epoch_is_dropped():
         wait_until(lambda: probe.count_subscribers('/isaac/pharmacy/belt') >= 1, 5.0, '어댑터가 belt 를 안 본다')
         probe.event_pub.publish(Event(name='RESET_BEGIN', robot_id='orchestrator', epoch=3))
         wait_until(lambda: probe.adapter._epoch == 3, 5.0, '어댑터가 epoch 3 을 못 봤다')
-        for sec, epoch in ((1, 2), (2, 3), (3, 0), (4, 4)):
+        # belt 는 depth 1(최신값 하나)이라 앞의 것이 처리되기 전에 다음을 보내면 덮인다. 하나씩 결과를 보고 보낸다.
+        # 고정 0.2 s 간격은 부하에서 덮여 9/18 반복 30회 중 1회 셋이 안 됐다.
+        for sec, epoch, done in ((1, 2, lambda: probe.adapter.dropped['stale_belt'] == 1),
+                                 (2, 3, lambda: len(probe.belts) == 1),
+                                 (3, 0, lambda: len(probe.belts) == 2),
+                                 (4, 4, lambda: len(probe.belts) == 3)):
             probe.belt.publish(String(data=isaac_json.belt(sec, 0, False, False, '', epoch)))
-            time.sleep(0.2)                                  # belt 는 depth 1 이라 하나씩 보낸다
-        wait_until(lambda: len(probe.belts) >= 3, 5.0, '/pharmacy/belt 가 셋이 아니다')
+            wait_until(done, 5.0, f'belt sec={sec} epoch={epoch} 의 결과가 없다(버림 {dict(probe.adapter.dropped)}, '
+                                  f'옮김 {stamps(probe.belts)})')
         time.sleep(0.3)
         forwarded = stamps(probe.belts)
         dropped = dict(probe.adapter.dropped)
@@ -340,12 +375,23 @@ def test_warns_while_isaac_is_missing_and_says_once_when_it_is_back():
 def test_belt_alone_counts_as_isaac_seen_and_its_silence_warns_again():
     with adapter(listen=False, extra=MISSING) as probe:
         node = probe.adapter
-        deadline = time.monotonic() + 2.5
-        while time.monotonic() < deadline:                   # 구독자 없이 belt 만 낸다(형식은 받는 쪽이 따짐)
-            probe.belt.publish(String(data=BELT_AT_END))
-            time.sleep(0.2)
-        quiet = (node.missing_warnings, node.isaac_missing)
-        wait_until(lambda: node.missing_warnings >= 1, 5.0, 'belt 가 끊겨도 WARN 이 없다')
+        # fixture 의 매칭 확인이 isaac_missing_after_s(0.5 s)보다 길 수 있어 첫 belt 전 기동 무소식 WARN 은 날 수 있다.
+        # 첫 belt 를 받고 판정 주기(1 s)가 한 번 지난 뒤부터, belt 를 계속 내는 2 s 동안 WARN 이 늘지 않는지 본다.
+
+        def belts_for(seconds):                              # 구독자 없이 belt 만 낸다(형식은 받는 쪽이 따짐)
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                probe.belt.publish(String(data=BELT_AT_END))
+                time.sleep(0.2)
+
+        belts_for(0.4)
+        wait_until(lambda: node._belt_wall is not None, 5.0, '어댑터가 belt 를 못 받았다')
+        belts_for(1.2)
+        before = node.missing_warnings
+        belts_for(2.0)
+        after_belts = node.missing_warnings
+        quiet = (after_belts - before, node.isaac_missing)
+        wait_until(lambda: node.missing_warnings > after_belts, 5.0, 'belt 가 끊겨도 WARN 이 없다')
 
     assert quiet == (0, False)
 
