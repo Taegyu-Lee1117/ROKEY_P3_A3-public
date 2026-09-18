@@ -56,13 +56,24 @@
 - `진행 중 트립이 있거나 정거장을 만들 수 없다` 는 주문 풀·중복·구역 ID 검사를 지난 뒤 `fsm.accepts` 가 거절할 때 나온다. `trip_fsm.py` `_build_stops` 는 single·urgent 모드에서 주문이 1개가 아니면 정거장을 만들지 않는다. 주문 3개를 `"mode":0`(single)으로 보내면 이 거부가 난다. 마클2 정정(팔 세션 확인)과 맞다.
 - `ABORT out_of_stock` 은 재고가 없을 때 그 주문을 `ABORT` 하는 정해진 동작이다([ADR 0001](../adr/0001-orchestrator-trip-fsm.md) 실패 행). 2' 는 amox 보충 중에 들어온 주문이고, 마클2 정정도 "설계대로의 out_of_stock ABORT" 다.
 
-캡처(마클2 가 Isaac 뷰포트만 잘라 PIL 로 webp q75, 948×532 로 바꿔 보냄. 기록 세션이 sha256 을 대조했다. 원본 PNG 는 `master02` 에 있다):
+캡처 네 장(Isaac 2·웹 2). 마클2 가 Isaac 은 뷰포트만 잘라 webp q75 948×532 로, 웹은 firefox 페이지 부분만 줄여 webp q65 520×537 로 바꿔 보냈다(PIL). 기록 세션이 네 장 모두 크기·sha256 을 대조하고 화면을 봤다. 원본 PNG 는 `master02` 에 있다.
+
+![실습8 18:18:58 첫 보충 잡기 — 새 기본 카메라(#197)에서 녹색 기둥이 올라간 채 위 선반 모듈을 잡는다](../images/practice/p8-grasp-isaac-181858.webp)
+
+18:18:58, 첫 보충(발행기 r001, module `upper_right/r0c1`) 잡기. 녹색 승강 기둥이 올라간 채 팔이 위 선반 모듈 앞에 있다. webp sha256 `20d3baa661f1ad95559cbc3768bcda9f288bc8988e83f92501c3289573778838`, 원본 PNG sha256 `251a5c7406694ea96041b39b54c9cf979fc815d320fa633fe7527584e60cc4c5`.
+
 
 ![실습8 18:19:16 첫 보충 — 새 기본 카메라(#197)에서 모듈을 쥔 팔이 화면 오른쪽 끝, 승강 기둥 위에 보인다](../images/practice/p8-refill-isaac-181916.webp)
 
 18:19:16, 첫 보충(발행기 r001, module `upper_right/r0c1`). #197 의 새 기본 카메라에서 모듈을 쥔 팔이 화면 오른쪽 끝, 승강 기둥 위에 보인다(7-a5 의 P19 장면과 비교). 마클2 는 "모듈을 조제기 구멍에 넣는 장면" 이라고 적었다. 기록 세션이 본 화면에서는 모듈이 아직 구멍 앞이다. webp sha256 `6cb15a159f7ac8f632ab16bdbc2bcb31d670e19c873d834028261709d1b5f514`, 원본 PNG sha256 `746353fd42198c76350c7a4a5eb1744550d92bd248a985bbd62e6523e6268c18`.
 
-나머지 세 장(Isaac 1·웹 2)은 마클2 보고 대기.
+![실습8 18:22:16 웹 — 긴급 web-0005 트립 카드, drug-amox PAUSED·보충 중, 알람 DISPENSER_PAUSED](../images/practice/p8-web-refilling-182216.webp)
+
+18:22:16, 웹. 긴급 `web-0005`(`bed_a1`) 트립 카드, 조제기 drug-amox PAUSED·보충 중(A 0), 보충 흐름 칩 "보충 요청", 마지막 보충은 앞 건(drug-ibu 모듈 `upper_right/r1c0`), 알람 `DISPENSER_PAUSED` warn 1. 조제기 카드 머리 "대기열 0" 이 세로로 줄바꿈되고 마지막 보충 줄이 좁게 줄바꿈된다(P21). webp sha256 `534c55cbbab4946d43e4a364436b5a0d58a9d3b5cf12bcfc58f2926d89d8a0a3`, 원본 PNG sha256 `10c767313c73adcf037976d9a38f5c0969ab62c2d4a48fc61d87e4002bf84d71`.
+
+![실습8 18:23:11 웹 — 원통 보충 완료 뒤 대기 중 초록, drug-amox A 5, 마지막 보충 원통형 → 원형 수납통, 알람 없음](../images/practice/p8-web-idle-182311.webp)
+
+18:23:11, 웹. 원통 보충이 끝난 뒤 "대기 중" 초록, drug-amox A 5, 마지막 보충 "drug-amox A · 원통형 → 원형 수납통 · 칸 floor_left/r0c0"(주황 견본), 알람 없음, 타임라인 끝에 `REFILL_DONE`·`DISPENSER_RESUMED`. webp sha256 `4b66dead24be459101ee25d9f79adbfb60c663ad6e9522f5570f11be778a0de4`, 원본 PNG sha256 `c0b1f5c3ef52fa42c75f2e0bcf2e1ece44e6766eef65c62fd32abf29c319531c`.
 
 ## 문제
 
