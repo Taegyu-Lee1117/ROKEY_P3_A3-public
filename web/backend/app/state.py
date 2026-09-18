@@ -38,6 +38,11 @@ AMR_ID_RE = re.compile(r"^amr_[0-9]+$")
 TRIP_CLOSING = {"DOCKED"}
 
 
+def iso_or_none(dt: datetime | None) -> str | None:
+    """`iso` 인데 None 을 그대로 통과시킨다."""
+    return iso(dt) if dt is not None else None
+
+
 def iso(dt: datetime) -> str:
     """ISO 8601 UTC, 밀리초 3자리 (api.md §0.1)."""
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{dt.microsecond // 1000:03d}Z"

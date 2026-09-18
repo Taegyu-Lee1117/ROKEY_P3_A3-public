@@ -1108,3 +1108,112 @@ def test_the_mode_check_comes_before_any_state_check():
             mode=0, orders=[{"order_id": "ord-0001"}, {"order_id": "ord-0002"}]))
         assert r.json()["error"]["code"] == "bad_mode_for_orders", \
             "리셋 중이어도 모순된 입력이 먼저다"
+
+
+# ── error.detail — 막힌 대상을 구조로 싣는다 ────────────────────────────
+
+def refuse(client, **kw):
+    return client.post("/api/requests", json=request_body(**kw)).json()["error"]
+
+
+def test_refill_in_progress_says_which_item_is_blocked():
+    """화면이 "무엇을 기다려야 하는지" 를 알려면 약 이름이 필요하다.
+
+    `message` 안의 한글 문장에서 뽑게 하면, 계약이 "`message` 로 분기하지 마라" 라고 하면서
+    파싱을 강요하는 셈이 된다. 문구를 다듬으면 조용히 깨진다.
+    """
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state, paused=["drug-amox"])
+        e = refuse(client, orders=[{"order_id": "ord-0001"}])
+        assert e["code"] == "refill_in_progress"
+        assert e["detail"]["item_id"] == "drug-amox"
+        assert e["detail"]["order_id"] == "ord-0001"
+
+
+def test_bad_mode_for_orders_says_the_mode_and_the_count():
+    client, _ = make_client(allow_commands=True)
+    with client:
+        e = refuse(client, mode=0, orders=[{"order_id": "ord-0001"},
+                                           {"order_id": "ord-0002"},
+                                           {"order_id": "ord-0003"}])
+        assert e["detail"] == {"mode": 0, "order_count": 3}
+
+
+def test_unknown_order_says_which_order():
+    client, _ = make_client(allow_commands=True)
+    with client:
+        e = refuse(client, orders=[{"order_id": "없는주문"}])
+        assert e["detail"]["order_id"] == "없는주문"
+
+
+def test_a_used_order_says_which_order():
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state)
+        assert client.post("/api/requests",
+                           json=request_body(orders=[{"order_id": "ord-0001"}])).status_code == 200
+        state.trip_open = False
+        e = refuse(client, request_id="web-2", orders=[{"order_id": "ord-0001"}])
+        assert e["detail"]["order_id"] == "ord-0001"
+
+
+def test_bad_destination_says_which_destination():
+    client, _ = make_client(allow_commands=True)
+    with client:
+        e = refuse(client, mode=2, destination_id="침대")
+        assert e["detail"]["destination_id"] == "침대"
+
+
+def test_duplicate_request_id_says_which_id():
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state)
+        assert client.post("/api/requests",
+                           json=request_body(orders=[{"order_id": "ord-0001"}])).status_code == 200
+        state.trip_open = False
+        e = refuse(client, orders=[{"order_id": "ord-0002"}])
+        assert e["detail"]["request_id"] == "web-0001"
+
+
+def test_trip_in_progress_says_which_trip_holds_it():
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state)
+        assert client.post("/api/requests",
+                           json=request_body(orders=[{"order_id": "ord-0001"}])).status_code == 200
+        e = refuse(client, request_id="web-2", orders=[{"order_id": "ord-0002"}])
+        assert e["code"] == "trip_in_progress"
+        assert e["detail"]["request_id"] == "web-0001", "무엇이 끝나기를 기다리는지 알려야 한다"
+
+
+def test_the_barrier_says_when_it_lifts():
+    from datetime import datetime, timezone
+
+    client, state = make_client(allow_commands=True)
+    with client:
+        now = datetime.now(timezone.utc)
+        state.note_event({"name": "RESET_BEGIN", "epoch": 2, "stamp": 60.0}, now)
+        state.note_event({"name": "RESET_DONE", "epoch": 2, "stamp": 64.0}, now)
+        e = refuse(client, mode=2)
+        assert e["code"] == "barrier_running"
+        assert e["detail"]["accept_after_wall"].endswith("Z")
+
+
+def test_a_refusal_without_a_subject_has_no_detail():
+    """`detail` 은 있을 때만 싣는다. 빈 객체를 보내면 화면이 있는 줄 알고 들여다본다."""
+    client, _ = make_client(allow_commands=True)
+    with client:
+        e = refuse(client, orders=[])
+        assert e["code"] == "empty_orders"
+        assert "detail" not in e
+
+
+def test_every_detail_value_is_json_safe():
+    import json as _json
+
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state, paused=["drug-amox"])
+        e = refuse(client, orders=[{"order_id": "ord-0001"}])
+        _json.dumps(e)   # 던지면 실패

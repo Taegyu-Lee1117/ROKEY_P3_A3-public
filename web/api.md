@@ -50,11 +50,36 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
 ### 0.4 오류
 
 ```json
-{ "error": { "code": "duplicate_request_id", "message": "request_id 가 이미 쓰였다: web-0001" } }
+{ "error": { "code": "duplicate_request_id",
+             "message": "request_id 가 이미 쓰였다: web-0001",
+             "detail": { "request_id": "web-0001" } } }
 ```
 
 **화면 분기는 `code` 로 한다. `message` 로 분기하지 마라** — 문구는 다듬을 수 있다.
 `message` 는 사람에게 그대로 보여 주는 용도다.
+
+#### `detail` — 무엇 때문에 막혔나
+
+**`message` 에서 값을 뽑지 마라.** 계약이 "`message` 로 분기하지 마라" 라고 하면서 값을 문장
+안에만 두면 파싱을 강요하는 셈이고, 문구를 다듬을 때 조용히 깨진다. 막힌 대상은 `detail` 에
+구조로 싣는다.
+
+| `code` | `detail` |
+|---|---|
+| `refill_in_progress` | `item_id`(무엇이 보충 중인가), `order_id` |
+| `bad_mode_for_orders` | `mode`, `order_count` |
+| `unknown_or_used_order` | `order_id` |
+| `bad_destination` | `destination_id` |
+| `duplicate_request_id` | `request_id` |
+| `trip_in_progress` | `request_id`(**무엇이 끝나기를 기다리나**) |
+| `barrier_running` | `accept_after_wall`(**언제 풀리나**. `RESET_DONE` 전이면 `null`) |
+| 그 밖 | **`detail` 키가 아예 없다** |
+
+**대상이 없는 거부에는 `detail` 을 안 싣는다**(`empty_orders`·`bad_request`·`rejected`).
+빈 객체를 보내면 화면이 있는 줄 알고 들여다본다.
+
+`detail` 의 값은 **참고용**이다. 화면 분기는 여전히 `code` 로 하고, `detail` 은 "무엇을·언제까지
+기다려야 하는지" 를 사람에게 말해 줄 때 쓴다.
 
 | HTTP | `code` | 언제 |
 |---|---|---|
