@@ -904,6 +904,23 @@ class RosBridge:
         log(f"ros rail topics pub={NAMESPACE}/rail/joint_states sub={NAMESPACE}/rail/joint_command "
             f"joints={self.rail_joint_names}")
 
+    def add_inventory_topic(self, topic="/m0609/shelf/inventory"):
+        """Pharmacy scene v2: shelf inventory as std_msgs/String JSON, reliable + transient local, depth 1 (the last
+        state reaches late subscribers). Not contract v1 (proposed with the arm session, 9/18)."""
+        from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+        from std_msgs.msg import String
+
+        latched = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                             history=HistoryPolicy.KEEP_LAST, depth=1)
+        self._string_type = String
+        self.inventory_pub = self.node.create_publisher(String, topic, latched)
+        log(f"ros inventory topic pub={topic} (String JSON, reliable, transient_local, depth 1)")
+
+    def publish_inventory(self, text):
+        msg = self._string_type()
+        msg.data = text
+        self.inventory_pub.publish(msg)
+
     def take_rail(self):
         with self._lock:
             targets, self.rail_targets = getattr(self, "rail_targets", None), None
