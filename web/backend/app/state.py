@@ -323,6 +323,20 @@ class WorldState:
         # 이미 지났으면 None — 화면이 "기다릴 것 없음" 을 한 눈에 알게 한다.
         return None if (now is not None and now >= after) else after
 
+    def accept_in_s(self, now: datetime) -> float | None:
+        """요청을 다시 받기까지 남은 초. **서버가 계산한다.**
+
+        `accept_after_wall` 은 절대 시각이라, 화면이 남은 시간을 쓰려면 제 시계와 빼야 한다.
+        **브라우저 시계가 서버와 같다는 보장이 없다** — 30 s 틀어져 있으면 "33초 뒤" 라고 쓴다.
+        신선도를 `age_wall_s` 로 주는 것과 같은 이유로 여기서도 숫자를 서버가 낸다.
+        """
+        # `now` 를 넘긴 쪽을 쓴다 — 창이 지나면 None 이 되어 `accept_after_wall` 과 짝이 맞는다.
+        # 안 넘기면 다 기다린 뒤에도 `0.0` 이 남아, 화면이 "아직 기다리는 중" 으로 읽는다.
+        after = self.accept_after_wall(now)
+        if after is None:
+            return None
+        return max(0.0, (after - now).total_seconds())
+
     def accepting_requests(self, now: datetime) -> bool:
         """지금 요청을 넣을 수 있는가. barrier 와 settle 창만 본다 (트립 여부는 별개)."""
         if self._reset_in_progress():
@@ -421,6 +435,7 @@ class WorldState:
             "reset_in_progress": self._reset_in_progress(),
             "accepting_requests": self.accepting_requests(now),
             "accept_after_wall": (iso(after) if (after := self.accept_after_wall(now)) else None),
+            "accept_in_s": self.accept_in_s(now),
             "clock": {
                 "sim_s": self.clock_sim_s,
                 "alive": clock_age is not None and clock_age <= CLOCK_STALE_WALL_S,

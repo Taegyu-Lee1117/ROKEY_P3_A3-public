@@ -154,6 +154,7 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
   "reset_in_progress": false,
   "accepting_requests": true,
   "accept_after_wall": null,
+  "accept_in_s": null,
   "clock": {
     "sim_s": 184.25,
     "alive": true,
@@ -260,7 +261,11 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
   평가 노드가 기록에만 남긴다. **화면에 `SUCCESS` 자리를 만들어도 실물에서는 채워지지 않는다.**
 - **`accepting_requests`** 가 `false` 면 지금 `POST /api/requests` 가 `barrier_running` 으로
   거부된다. **화면은 이 값으로 보내기 버튼을 잠가야 한다.**
-- **`accept_after_wall`** 은 언제 다시 받는지다 (§1.4). `null` 이면 "아직 모른다".
+- **`accept_in_s`** 는 다시 받기까지 **남은 초**다. **화면은 이것을 써라** — `accept_after_wall`
+  은 절대 시각이라 화면이 제 시계와 빼야 하는데, **브라우저 시계가 서버와 같다는 보장이 없다**
+  (30 s 틀어져 있으면 "33초 뒤" 라고 쓴다). 신선도를 `age_wall_s` 로 주는 것과 같은 이유다.
+- **`accept_after_wall`** 은 같은 것을 절대 시각으로 준다 — 기록·디버그용이다.
+  **둘은 짝으로 `null` 이 된다**(§1.4).
 - **`trip.robot_id` 는 이 트립을 수행하는 AMR 이다.** `Event.msg` 의 `robot_id` 는
   `amr_1 .. amr_5`, `m0609`, `dispenser` 인데, **`m0609` 와 `dispenser` 는 조제실 설비이고
   트립의 로봇이 아니다** — 여기에는 절대 안 들어간다(단계표가 조제기 이벤트를 무시하는 것과
@@ -306,12 +311,15 @@ means unknown, and unknown forbids both dispensing and picking."* 즉 벨트 상
 
 리셋은 **두 단계로** 요청을 막는다. 둘 다 `barrier_running` 으로 거부된다.
 
-| 구간 | `reset_in_progress` | `accepting_requests` | `accept_after_wall` |
-|---|---|---|---|
-| 평소 | `false` | `true` | `null` |
-| `RESET_BEGIN` 부터 `RESET_DONE` 까지 | **`true`** | `false` | `null` (언제 풀릴지 모른다) |
-| `RESET_DONE` 부터 **3.5 s wall** 까지 | `false` | **`false`** | 풀리는 시각 (ISO) |
-| 그 뒤 | `false` | `true` | `null` |
+| 구간 | `reset_in_progress` | `accepting_requests` | `accept_in_s` | `accept_after_wall` |
+|---|---|---|---|---|
+| 평소 | `false` | `true` | `null` | `null` |
+| `RESET_BEGIN` 부터 `RESET_DONE` 까지 | **`true`** | `false` | `null` (모른다) | `null` |
+| `RESET_DONE` 부터 **3.5 s wall** 까지 | `false` | **`false`** | **남은 초** | 풀리는 시각 (ISO) |
+| 그 뒤 | `false` | `true` | `null` | `null` |
+
+**`RESET_DONE` 전에는 남은 시간을 모른다.** 리셋이 얼마나 걸릴지 서버도 알 수 없으므로
+숫자를 지어내지 않는다 — `null` 이다.
 
 **`RESET_DONE` 이 왔다고 바로 넣을 수 있는 게 아니다.** orchestrator 는 `_accept_after` 까지
 약 3 s 더 거부한다(계약 6절 5). 발행기가 `reset_settle_s` 3.5 s 를 기다리는 이유이고,
@@ -319,7 +327,8 @@ status_view 의 표시가 `리셋 끝(3 s 뒤 요청 수락)` 인 이유다.
 
 **이 창은 wall 시각으로 잰다** — sim 시각이 아니다. orchestrator 가 `time.monotonic()` 을 쓴다.
 
-화면은 `accepting_requests` 로 버튼을 잠그고, `accept_after_wall` 까지 남은 시간을 보여 주면 된다.
+화면은 `accepting_requests` 로 버튼을 잠그고, **`accept_in_s` 를 그대로 보여 주면 된다** —
+빼는 계산을 하지 마라.
 
 ### 1.5 orders[].outcome — 주문의 결말 한 낱말
 

@@ -21,6 +21,11 @@ def make_client(**kw):
     return TestClient(app), app.state.world
 
 
+def client_state_pair():
+    """fixture 를 못 쓰는 자리에서 같은 쌍을 만든다."""
+    return make_client()
+
+
 @pytest.fixture
 def client_state():
     client, state = make_client()
@@ -1217,3 +1222,64 @@ def test_every_detail_value_is_json_safe():
         stocked(state, paused=["drug-amox"])
         e = refuse(client, orders=[{"order_id": "ord-0001"}])
         _json.dumps(e)   # 던지면 실패
+
+
+# ── 남은 시간은 서버가 센다 (브라우저 시계를 믿지 않는다) ───────────────
+
+def test_the_snapshot_says_how_many_seconds_remain():
+    """`accept_after_wall` 은 절대 시각이라 화면이 제 시계와 빼야 한다.
+
+    **브라우저 시계가 서버와 같다는 보장이 없다** — 30 s 틀어져 있으면 "33초 뒤" 라고 쓴다.
+    신선도를 `age_wall_s` 로 주는 것과 같은 이유로 남은 초도 서버가 낸다.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    _client, state = make_client(allow_commands=True)
+    now = datetime.now(timezone.utc)
+    state.note_event({"name": "RESET_BEGIN", "epoch": 2, "stamp": 60.0}, now)
+    state.note_event({"name": "RESET_DONE", "epoch": 2, "stamp": 64.0}, now)
+
+    at_once = state.snapshot(now)["accept_in_s"]
+    assert at_once is not None and 3.0 < at_once <= 3.5
+
+    later = state.snapshot(now + timedelta(seconds=2))["accept_in_s"]
+    assert later is not None and later < at_once, "시간이 지나면 줄어야 한다"
+
+
+def test_the_remaining_seconds_go_null_together_with_the_deadline():
+    """`accept_after_wall` 이 null 인데 `accept_in_s` 가 0.0 이면 화면이 아직 기다린다고 읽는다."""
+    from datetime import datetime, timedelta, timezone
+
+    _client, state = make_client(allow_commands=True)
+    now = datetime.now(timezone.utc)
+    state.note_event({"name": "RESET_BEGIN", "epoch": 2, "stamp": 60.0}, now)
+    state.note_event({"name": "RESET_DONE", "epoch": 2, "stamp": 64.0}, now)
+
+    snap = state.snapshot(now + timedelta(seconds=5))
+    assert snap["accepting_requests"] is True
+    assert snap["accept_after_wall"] is None
+    assert snap["accept_in_s"] is None, "둘이 짝으로 null 이어야 한다"
+
+
+def test_during_the_barrier_the_remaining_time_is_unknown():
+    """`RESET_DONE` 전에는 언제 풀릴지 모른다. 숫자를 지어내지 않는다."""
+    client, state = client_state_pair()
+    with client:
+        state.note_event({"name": "RESET_BEGIN", "epoch": 2, "stamp": 60.0}, T0)
+        snap = client.get("/api/snapshot").json()
+        assert snap["accepting_requests"] is False
+        assert snap["accept_in_s"] is None
+        assert snap["accept_after_wall"] is None
+
+
+def test_the_barrier_refusal_carries_the_remaining_seconds():
+    from datetime import datetime, timezone
+
+    client, state = make_client(allow_commands=True)
+    with client:
+        now = datetime.now(timezone.utc)
+        state.note_event({"name": "RESET_BEGIN", "epoch": 2, "stamp": 60.0}, now)
+        state.note_event({"name": "RESET_DONE", "epoch": 2, "stamp": 64.0}, now)
+        e = refuse(client, mode=2)
+        assert e["code"] == "barrier_running"
+        assert 0.0 < e["detail"]["accept_in_s"] <= 3.5

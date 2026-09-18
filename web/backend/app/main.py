@@ -126,7 +126,8 @@ def check_request(body: dict[str, Any], state: WorldState, now: datetime,
     # 2. accept_after — RESET_DONE 뒤에도 약 3 s wall 은 더 거부한다 (계약 6절 5).
     if not state.accepting_requests(now):
         return Refusal(409, "barrier_running", "리셋 barrier 가 아직 안 끝났다",
-                       {"accept_after_wall": iso_or_none(state.accept_after_wall())})
+                       {"accept_after_wall": iso_or_none(state.accept_after_wall()),
+                        "accept_in_s": state.accept_in_s(now)})
 
     # 3. 빈 orders
     if not orders:
