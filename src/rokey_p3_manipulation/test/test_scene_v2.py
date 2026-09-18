@@ -1,6 +1,6 @@
 """L1. 레일 보충 v2(scene_version 2): 칸 랜덤, IK 해 고르기, 여유 부족 칸 건너뛰기, 레일 z 안전 순서, 연속 구동기.
 
-장면은 `test/data/pharmacy_v2.json` 이다. Simu `feat/sim-pharmacy-v2` c16920d 에서
+장면은 `test/data/pharmacy_v2.json` 이다. Simu `fix/sim-v2-lift-column` 6543ec4 에서
 `python3 sim/standalone/pharmacy_layout_json.py --scene v2` 로 뽑았다(치수 임시).
 """
 import json
@@ -79,16 +79,16 @@ def test_select_takes_the_largest_clearance_and_refuses_below_the_minimum():
     targets = [P.Target('t', (0.0, 0.0, 0.0), goal)]
     seeds = [HOME, tuple(q + 0.05 for q in HOME), tuple(q - 0.05 for q in HOME)]
     scores = iter([0.02, 0.05, 0.03])
-    sel = P.select(m, targets, seeds, lambda path: (next(scores), 'x'), 0.01)
+    sel = P.select(m, targets, seeds, lambda path, floor: (next(scores), 'x'), 0.01)
     # 세 시드가 같은 해로 모이면 한 번만 잰다. 그래도 고른 해의 여유는 잰 값 중 최대다.
     assert sel.candidate is not None and sel.candidate.clearance == 0.02
-    sel = P.select(m, targets, seeds, lambda path: (0.004, 'link_6-Board'), 0.01)
+    sel = P.select(m, targets, seeds, lambda path, floor: (0.004, 'link_6-Board'), 0.01)
     assert sel.candidate is None and '0.004' in sel.reason and 'link_6-Board' in sel.reason
 
 
 def test_select_reports_ik_failure():
     far = kin.Pose((3.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
-    sel = P.select(model(), [P.Target('t', (0.0, 0.0, 0.0), far)], [HOME], lambda path: (1.0, ''), 0.0)
+    sel = P.select(model(), [P.Target('t', (0.0, 0.0, 0.0), far)], [HOME], lambda path, floor: (1.0, ''), 0.0)
     assert sel.candidate is None and sel.rejected == [(0, 'ik')]
 
 
@@ -98,19 +98,73 @@ def test_inventory_parses_rail_items_and_targets():
     s = scene()
     assert len(s.cells) == 16 and {c.kind for c in s.cells} == {'cylinder', 'module'}
     assert s.items == {'drug-amox': 'cylinder', 'drug-ibu': 'module'}
-    assert s.rail_names == ('rail_x', 'rail_y', 'rail_z') and s.rail_limits[2] == (0.0, 0.6)
-    assert set(s.targets) == {'cylinder', 'module'} and len(s.obstacles) == 45
+    assert s.rail_names == ('rail_x', 'rail_y', 'rail_z') and s.base_origin == (0.0, 0.3, 0.25)
+    assert s.rail_limits == ((-1.4, 1.4), (-0.1, 0.33), (0.0, 1.1))
+    assert set(s.targets) == {'cylinder', 'module'} and len(s.obstacles) == 47
+    parts = {p.name: p.moves for p in s.rail_parts}
+    assert parts == {'Track': (), 'YBeam': ('x',), 'TruckLeft': ('x',), 'TruckRight': ('x',),
+                     'Pedestal': ('x', 'y'), 'YCarriage': ('x', 'y'), 'LiftPlate': ('x', 'y', 'z'),
+                     'LiftColumn': ('x', 'y', 'z')}
     with pytest.raises(V.SceneError, match='v2'):
         V.parse_inventory('{"scene": "v1"}')
     with pytest.raises(V.SceneError, match='JSON'):
         V.parse_inventory('not json')
 
 
-def test_rail_target_stays_inside_the_limits_with_margin():
+def test_rail_targets_near_the_limits_are_dropped_not_clamped():
     s = scene()
-    rail = V.rail_for((5.0, -3.0, 9.0), (0.0, 0.0, 0.0), 0.0, s)
-    for value, (lo, hi) in zip(rail, s.rail_limits, strict=True):
-        assert lo + V.RAIL_LIMIT_MARGIN - 1e-12 <= value <= hi - V.RAIL_LIMIT_MARGIN + 1e-12
+    assert V.rail_for((5.0, -3.0, 9.0), (0.0, 0.0, 0.0), 0.0, s, 0.05) is None          # 한계 밖: 자르지 않고 뺀다
+    x_hi = s.rail_limits[0][1]
+    near = (x_hi - 0.04 + s.base_origin[0], 0.5, s.base_origin[2] + 0.2)               # x 한계 4 cm 안
+    assert V.rail_for(near, (0.5, 0.0, 0.0), 0.0, s, 0.05) is None
+    rail = V.rail_for((0.0, 0.8, 1.0), (0.5, 0.0, 0.0), 0.0, s, 0.05)
+    assert rail is not None and V.rail_margin(rail, s) >= 0.05 - 1e-9
+
+
+def test_rail_moves_go_up_first_and_down_last():
+    up = V.rail_moves('r', (0.0, 0.0, 0.0), (0.5, 0.1, 0.3))
+    assert [(x.phase, x.rail) for x in up] == [('r_z', (0.0, 0.0, 0.3)), ('r_xy', (0.5, 0.1, 0.3))]
+    down = V.rail_moves('r', (0.5, 0.1, 0.3), (0.0, 0.0, 0.0))
+    assert [(x.phase, x.rail) for x in down] == [('r_xy', (0.0, 0.0, 0.3)), ('r_z', (0.0, 0.0, 0.0))]
+    flat = V.rail_moves('r', (0.0, 0.0, 0.2), (0.4, 0.0, 0.2))
+    assert [x.phase for x in flat] == ['r_xy']
+    assert [x.rail for x in V.rail_moves('r', (0.0, 0.0), (0.3, 0.1))] == [(0.3, 0.1)]      # 2축은 한 번에
+
+
+def test_rail_parts_move_with_their_axes():
+    s = scene()._replace(rail_parts=(V.RailPart('Track', (0.0, 0.3, 0.025), (2.8, 0.1, 0.05), ()),
+                                     V.RailPart('Pedestal', (0.0, 0.3, 0.3), (0.22, 0.22, 0.5), ('x', 'y')),
+                                     V.RailPart('LiftPlate', (0.0, 0.3, 0.58), (0.28, 0.28, 0.04), ('x', 'y', 'z'))))
+    boxes = {b.name: b.center for b in V.obstacles_at(s, (0.5, 0.1, 0.2))}
+    assert boxes['Track'] == (0.0, 0.3, 0.025)
+    assert boxes['Pedestal'] == pytest.approx((0.5, 0.4, 0.3))
+    assert boxes['LiftPlate'] == pytest.approx((0.5, 0.4, 0.78))
+    assert len(V.obstacles_at(s, (0.0, 0.0, 0.0))) == len(s.obstacles) + 3
+    assert V.scene_signature(s) != V.scene_signature(scene())                              # 부품이 바뀌면 캐시도
+    column = s._replace(rail_parts=(V.RailPart('LiftColumn', (0.0, 0.3, -0.35), (0.16, 0.16, 1.12), ('x', 'y', 'z')),))
+    low = {b.name: b for b in V.obstacles_at(column, (0.0, 0.0, 0.0))}['LiftColumn']
+    assert low.center[2] - low.size[2] / 2 == pytest.approx(0.0)
+    assert low.center[2] + low.size[2] / 2 == pytest.approx(0.21)
+    high = {b.name: b for b in V.obstacles_at(column, (0.0, 0.0, 1.0))}['LiftColumn']
+    assert high.center[2] + high.size[2] / 2 == pytest.approx(1.21)                         # 판 아랫면을 따라 오른다
+    assert 'LiftColumn' not in {b.name for b in V.obstacles_at(column._replace(
+        rail_parts=(V.RailPart('LiftColumn', (0.0, 0.3, -1.0), (0.16, 0.16, 0.5), ('z',)),)), (0.0, 0.0, 0.0))}
+
+
+def test_a_link_through_its_own_pedestal_blocks_the_plan():
+    """재범 관찰(실습7-a): 팔이 레일·받침을 관통. 받침 부품을 두면 그 자리를 지나는 계획은 여유가 0 이 된다."""
+    s = scene()
+    tcp, boxes = collision()
+    cell = next(c for c in s.cells if c.cell_id == 'floor_right/r1c0')
+    steps, _, free = V.plan_refill(model(), s, cell, boxes, tcp, P.default_seeds(HOME, 12, seed=1),
+                                   V.DEFAULT_PARAMS, HOME)
+    assert steps is not None and free >= V.DEFAULT_PARAMS.min_clearance
+    # 베이스 바로 아래·앞을 채우는 큰 받침(가상의 틀린 부품)이면 어떤 해도 닿는다.
+    wall = V.RailPart('Pedestal', (0.0, 0.3, 0.6), (3.0, 1.2, 1.2), ('x', 'y', 'z'))
+    blocked = s._replace(rail_parts=(wall,))
+    steps, why, value = V.plan_refill(model(), blocked, cell, boxes, tcp, P.default_seeds(HOME, 12, seed=1),
+                                      V.DEFAULT_PARAMS, HOME)
+    assert steps is None and value is None and '여유' in why
 
 
 def test_plan_moves_the_rail_only_from_the_folded_pose_and_is_valid():
@@ -129,6 +183,18 @@ def test_plan_moves_the_rail_only_from_the_folded_pose_and_is_valid():
             arm = step.phase
     assert [s.gripper for s in checked if s.gripper] == [seq.GRIP_CLOSE, seq.GRIP_OPEN]
     assert checked[-1].phase == 'fold_back' and checked[-1].joints == HOME
+    # 레일은 단계로 나뉜다: 오를 땐 z 만 먼저, 그다음 x·y. 한 단계에서 z 와 x·y 가 같이 바뀌지 않는다.
+    rails = [(s.phase, s.rail) for s in checked if s.rail is not None]
+    previous = (0.0, 0.0, 0.0)
+    for phase, rail in rails:
+        z_moved = abs(rail[2] - previous[2]) > 1e-9
+        xy_moved = max(abs(rail[0] - previous[0]), abs(rail[1] - previous[1])) > 1e-9
+        assert not (z_moved and xy_moved), (phase, previous, rail)
+        assert phase.endswith('_z') == z_moved
+        previous = rail
+    # 잡기 레일 자세에서 베이스가 약통보다 낮다(재범 9/18: 베이스를 약통 근처·아래로).
+    grip_rail = next(r for p, r in rails if p == 'rail_to_shelf_xy')
+    assert C.base_position(grip_rail, s.base_origin)[2] < cell.center[2]
 
 
 def test_a_plan_below_the_clearance_minimum_is_skipped_with_the_reason():
@@ -187,7 +253,7 @@ def v2_node(nodes, monkeypatch, plans):
     node._scene_v2 = True
     node.planned = []
 
-    def plan_refill(model, scene_, cell, *rest):
+    def plan_refill(model, scene_, cell, *rest, **options):
         node.planned.append(cell.cell_id)
         return plans.pop(0)
 
@@ -296,3 +362,20 @@ def test_v2_detail_is_one_compact_json_line_with_the_agreed_fields():
                     '"seed":7,"draw":2,"clearance":0.02}')
     assert tuple(json.loads(text)) == V.DETAIL_FIELDS
     assert json.loads(V.refill_done_detail('a', 'a', 'cylinder', 'c', 'round', 0, 1, 0.01, lot='L1'))['lot'] == 'L1'
+
+
+def test_cells_known_to_have_no_plan_are_not_drawn(nodes, monkeypatch):
+    node = v2_node(nodes, monkeypatch, [])
+    try:
+        cylinders = [c for c in node._scene.cells if c.kind == 'cylinder']
+        for cell in cylinders[:-1]:                                            # 하나만 계획이 있다
+            node._v2_cache.put(node._scene, cell, V.PlanEntry(None, '여유 부족', None, 5.0))
+        node._v2_cache.put(node._scene, cylinders[-1], V.PlanEntry(list(GOOD), '여유 0.03', 0.03, 5.0))
+        handle = handle_for()
+        node.set_goal_active(True)
+        assert node._run_v2(handle, node.sim_now() + 30.0, lambda: False) is None
+        [choice] = node._v2_picker.history                                     # 한 번에 그 칸을 뽑았다
+        assert choice.cell_id == cylinders[-1].cell_id and choice.candidates == 1 and node.planned == []
+    finally:
+        node.set_goal_active(False)
+        node.plant.stop()

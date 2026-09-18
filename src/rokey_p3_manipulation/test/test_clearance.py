@@ -113,3 +113,14 @@ def test_module_imports_no_ros():
         text = handle.read()
     for forbidden in ('import rclpy', 'from rclpy', 'import isaacsim', 'from isaacsim', 'import pxr'):
         assert forbidden not in text
+
+
+def test_worst_clearance_matches_the_table_minimum_and_stops_early():
+    tcp, boxes = C.load_collision(load('m0609_collision.yaml'))
+    teach = seq.load_rail_teach(load('m0609_rail_teach.yaml'))
+    points = C.sample_path(teach, 'a', joint_step=0.05, rail_step=0.05)
+    table = min(C.clearance_table(points, boxes, tcp), key=lambda h: h.distance)
+    worst = C.worst_clearance(points, boxes, tcp, C.STAGE_BOXES)
+    assert worst.distance == pytest.approx(table.distance, abs=1e-9)
+    early = C.worst_clearance(points, boxes, tcp, C.STAGE_BOXES, stop_below=0.05)
+    assert early.distance < 0.05                                    # 기준보다 가까운 곳을 찾자마자 멈춘다

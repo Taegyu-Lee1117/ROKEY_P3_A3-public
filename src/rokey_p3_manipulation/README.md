@@ -224,14 +224,21 @@ ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true -p rai
   slot 은 수납 위치를 정하지 않는다(종류가 정한다, Simu 합의). 결과·로그에만 남는다.
 - 계획(`scene_v2.py`, 순수): 잡기·넣기 자세를 teach 대신 #144 IK 로 실행 중 푼다.
   - 모두 **앞 접근**(공구 +y, 손가락 x 로 닫힘). 위에서 잡은 모듈은 +y 구멍에 못 넣는다(닫힌 손가락 ±0.053 > 구멍 ±0.04).
-  - 원통은 윗면 3 cm 아래를 앞에서 잡아 원형 수납통에 중심이 테두리 2 cm 아래로 들어간 곳에서 놓는다. 공구 yaw(월드 z 축)를 여러 개 시험한다(세운 원통이라 무관).
-  - 모듈은 중심 3 cm 앞을 잡아 중심이 앞면을 2 cm 넘은 곳에서 놓는다. 손가락 끝은 앞면 1 cm 밖이다.
-  - 레일은 접힌 자세(홈 = `fold`·`fold_back`)에서만 움직인다. 잡기 구간·넣기 구간마다 레일 후보(목표 기준 뒤·옆·높이)를 시험한다. 레일 목표는 한계에서 2 cm 안쪽.
-  - IK 시드 여러 개(`v2_ik_seeds`) × 레일 후보의 해 중 여유 거리(#168 `clearance.py`)가 가장 큰 것을 쓴다. 팔·그리퍼 여유가 `v2_min_clearance`(1 cm)보다 작으면 그 칸을 건너뛰고(`v2_max_skips`) 로그를 남긴다.
-  - 잡은 약통↔자기 수납(RoundBin*·DispenserFront*)은 여유에서 빼고 치수(지름 < 안지름, 단면 < 열림)로 본다. 수납통 벽은 회전 조각의 축 정렬 bbox 라 안쪽을 파고들어서다.
+  - 원통은 윗면 2 cm 아래를 앞에서 잡아 원형 수납통에 중심이 테두리 1 cm 아래로 들어간 곳에서 놓는다(손가락은 테두리 1.5 cm 위).
+  - 모듈은 중심 4 cm 앞을 잡아 중심이 앞면을 2 cm 넘은 곳에서 놓는다(손가락 끝은 앞면 2 cm 밖).
+  - **레일 자세는 구간(잡기·넣기)마다 한 번 정한다**(재범 실습7-a: "레일이 먼저 집을 수 있는 최적 위치로"). 후보를 **어깨 → 목표 거리가 짧은 순**으로 시험해
+    처음 제약을 모두 만족한 것을 쓴다. 제약: 레일 한계에서 5 cm 안쪽(자르지 않고 뺀다), IK, 여유 거리 1 cm 이상(레일 부품 포함), 도달 0.40 m 이상.
+    후보(`rail_pick`·`rail_round`·`rail_module`)는 오프라인 전수 탐색에서 칸 종류·수납마다 처음 통과한 자세들이다. 베이스가 약통보다 30-35 cm 낮다.
+  - **레일은 접힌 자세(홈 = `fold`·`fold_back`)에서만** 움직이고, 구간이 끝날 때까지 다시 움직이지 않는다. 레일 이동은 단계로 나뉜다: 오를 땐 z 먼저 → x·y,
+    내릴 땐 x·y 먼저 → z(`rail_to_shelf_z`·`rail_to_shelf_xy` 등). 결과 뒤 복귀도 같다.
+  - **레일 부품**(재고 JSON `rail.parts`: 트랙·Y 빔·받침·Y 캐리지·승강판·승강 기둥)을 레일 자세만큼 옮겨 여유 장애물에 넣는다(바닥 아래는 자른다). 스테이지에서
+    대부분 collision 이 없어 Isaac 이 막지 않는다(실습7-a "M0609 가 레일을 관통"). base_link 만 뺀다(승강판 위에 붙어 있다).
+  - IK 시드 여러 개의 해 중 여유가 가장 큰 것을 쓴다. 넣기 구간은 칸 위치와 무관해 종류마다 한 번만 푼다.
+  - 잡은 약통↔자기 수납(RoundBin*·DispenserFront*)은 여유에서 빼고 치수(지름 < 안지름, 단면 < 열림)로 본다.
   - 계획은 `refill_sequence.validate_plan` 으로 teach 와 같은 규칙을 다시 검사한다.
+  - 지금 장면(Simu 6543ec4)에서 바닥 선반 아랫단 4칸(약통 z 0.36)은 통과 자세가 없어 건너뛴다(link_2 ↔ 승강판·선반 옆판·윗판).
 - feedback 에 `plan cell=<칸> kind=<종류> seed=<n> draw=<n>` 한 줄을 낸 뒤 단계 이름이 이어진다.
 - 5분 연속 구동기 `refill_soak`: `/m0609/refill` goal 을 `duration_s` 동안 연달아 보낸다(item·slot 시드 랜덤). 줄마다 시각·item·slot·종류·칸·결과·소요 s, 끝에 요약(`out_file` 이면 JSONL). orchestrator 와 같이 띄우지 않는다.
 - 파라미터(기본값): `scene_version`(1), `inventory_topic`(`/m0609/shelf/inventory`), `v2_rail_joint_names`(rail_x·rail_y·rail_z), `v2_rail_max_speed`(0.8 ×3), `v2_rail_max_accel`(1.0 ×3),
   `v2_seed`(0), `v2_ik_seeds`(12), `v2_min_clearance`(0.01), `v2_max_skips`(3), `v2_collision_file`(설치된 `config/m0609_collision.yaml`).
-- 검증: L1 `test/test_scene_v2.py`(같은 시드 같은 순서, 종류·있음 필터, IK 해 고르기·여유 부족 거부, 계획의 레일 z 안전 순서, 건너뛰기, 구동기 요약). 장면은 `test/data/pharmacy_v2.json`(Simu c16920d 의 `pharmacy_layout_json.py --scene v2`). Isaac 미실행.
+- 검증: L1 `test/test_scene_v2.py`(같은 시드 같은 순서, 종류·있음 필터, IK 해 고르기·여유 부족 거부, 계획의 레일 z 안전 순서, 건너뛰기, 구동기 요약). 장면은 `test/data/pharmacy_v2.json`(Simu 6543ec4 의 `pharmacy_layout_json.py --scene v2`). Isaac 미실행.
