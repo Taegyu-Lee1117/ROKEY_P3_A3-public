@@ -3,9 +3,9 @@
 | 항목 | 값 |
 | --- | --- |
 | 번호 | 실습6 |
-| 날짜·시각 | 2026-09-18 14:32:24 부터(KST). 보고 시점에도 스테이지가 돌고 있었다. 끝 시각은 마클2 보고 대기 |
+| 날짜·시각 | 2026-09-18 14:32:24-14:42:44(KST) |
 | 장소 | `master02` 개발 클론, 창 모드, 도메인 117 |
-| 돌린 사람 | 재범(지시 "로컬 최신화 및 실습 진행", 화면 확인), 마클2(기동·확인 스크립트) |
+| 돌린 사람 | 재범(지시 "로컬 최신화 및 실습 진행", 화면 확인, 끝 "내리자. 일단 내리고 기다리자."), 마클2(기동·확인 스크립트) |
 | 출처 | 마클2 실습6 보고 원문(기록 세션이 직접 받음). 기록 세션은 `master02` 를 직접 보지 않았다 |
 
 ## 목적
@@ -61,7 +61,8 @@ tmux new -s m2-stage -d; tmux send-keys -t m2-stage "cd $W && env -i HOME=\$HOME
 | 스테이지 로그(발췌) | `rail built … rail_z=(Z 0.00..0.60) drive=(100000.0, 10000.0, 50000.0) … pedestal_top_z=0.600` / `room scene=v2 source=임시(9/18 재범 지시, 세준 실제 USD 로 옮길 때 바뀜) shelves=['floor_left', 'floor_right', 'upper_left', 'upper_right'] cells=16 kinds=['cylinder', 'module']` / `link_visuals link_2/visuals made non-instanceable` / `refill_ros inventory present=16/16` / `refill_ros grasp miss distance=0.8068 limit=0.08`(의도한 것) |
 | 경고 | `link_2` `non-existent path` 경고 **0줄**(실습1-5 는 매번 2줄). 새로 보인 것: 그리퍼 `onrobot_rg2ft/right_outer_knuckle/visuals/…/node_STL_BINARY_` 의 `getAttributeCount/getTypes called on non-existent path` 2줄, `link_2/visuals/MF0609_2_1/Scene/mesh` `update topology/point without updating normal, fallback to smooth normal` 1줄. `onrobot_rg2ft/world/visuals` `Unresolved reference` 는 자산 쪽이고 이전과 같다 |
 | knuckle 경고의 이력 | 새것이 아니다. 9/17 20:42 `kit-204223.log`(`candidate/021a80b`, demo-ros)에서도 `link_2` 경고 대신 이 2줄이 났다. 같은 트리로 띄운 20:38·20:46 은 `link_2` 경고였다(마클2) |
-| 안정성 | Traceback·FAILED 0, `app_stopped` 0. 확인 시점 마지막 sim_time 254.833 |
+| 안정성 | Traceback·FAILED 0, `app_stopped` 0. 타임라인 STOP 은 종료 때의 `STOP sim_time_last=600.283 (closing)` 1줄뿐 |
+| 끝 | 재범 "내리자. 일단 내리고 기다리자." → 14:42:42 `m2-stage` tmux C-c → 14:42:44 `stop reason=sigint updates=36005 wall_s=608.054 loop_hz=59.21 sim_s=600.083 rtf=0.987 dispensed=0 render_products=0 ur5=off contact_watch=on`, **`exit=0`**. Isaac 프로세스가 없는 것을 `pgrep` 으로 확인한 뒤 kill-session. 남긴 세션은 `m2-pswatch`, `m2-browser` |
 | 접촉 | contact 줄 7035. touch 2048줄은 16쌍으로 모두 약통↔자기 선반판(쌍마다 128줄, impulse 0.0163-0.0164). 약통이 판 위에 놓인 접촉으로 본다(마클2 추정). near 40쌍. `m0609` 가 들어간 contact 줄 0 |
 | 보충 | 0(팔 노드 없이 단독 확인) |
 | 캡처 | `practice6_viewport.png`(14:33, 뷰포트만), `practice6_window2.png`(14:37:30, Isaac 창만). 두 캡처 모두 색 면이 회색·무지개 줄무늬로 나왔다. 재범 눈으로는 색이 정상이고 줄무늬는 실제로 보인다. xwd 캡처는 색 판정에 쓰지 않는다(마클2) |
@@ -86,4 +87,4 @@ tmux new -s m2-stage -d; tmux send-keys -t m2-stage "cd $W && env -i HOME=\$HOME
 ## 다음 실습에서 확인할 것
 
 - P10·P13: v2 장면 수정판(#175)에서 줄무늬가 없어지고 선반 넷이 색으로 구분되는지 재범이 본다.
-- 실습6 끝 시각은 마클2 보고 대기.
+- 실습7-a 는 팔 세션의 `feat/manipulation-m0609-scene-v2` 가 올라오면 작전이 트리와 명령을 보낸 뒤 한다(마클2).
