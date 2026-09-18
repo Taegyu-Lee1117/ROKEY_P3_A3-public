@@ -15,9 +15,9 @@ sim/
 `scenes/hospital_layout.usda` 는 병원·컨베이어·조제기·로봇의 배치와 참조만 담은 텍스트 USD 다.
 Isaac Collect Asset 이 복사한 NVIDIA 자산은 저장소에 넣지 않는다. 이 씬은 기존
 `pharmacy_stage.py` 와 별개이며 ROS 제어·계약 연결은 아직 없다.
-레일 설치와 동작 검증 전에는 배치된 M0617 을 유지한다. 검증이 끝나면 이 로봇을
-Python 코드로 제어할 계획이며, 현재 씬만으로 ROS 연결 완료를 주장하지 않는다.
-컨베이어의 배치와 작성된 제어 그래프도 유지하고 Python 코드에서 제어한다.
+로봇은 M0609 기준으로 설계한다(재범 결정 9/18, #215 코멘트). 씬 파일에는 M0617 과 컨베이어·제어 그래프가
+그대로 있고, 우리 스테이지가 씬을 깔 때(`--preset hospital-v2`) M0617 과 씬 벨트 그래프를 끄고 씬 벨트 강체를
+멈춘다. 벨트는 우리 벨트를 쓴다. 현재 씬만으로 ROS 연결 완료를 주장하지 않는다.
 
 팀 자작 자산은
 [`hospital-custom-assets-20260918.zip`](https://github.com/jaebeom/ROKEY_P3_A3/releases/download/assets/hospital-20260918/hospital-custom-assets-20260918.zip)에서
@@ -46,7 +46,7 @@ Isaac Sim 에서 `/tmp/p3-hospital.usda` 를 열어 병원·컨베이어·machin
 
 재범 계획 6단계 준비(9/18). 위 세준 씬 파일(`scenes/*`)은 고치지 않는다. 우리 스테이지가 그 씬을 **아래에 깔고** 조제실을 얹는다.
 
-- `pharmacy_stage.py --base-usd <준비된 씬> --pharmacy-origin X Y Z YAW_DEG [--base-deactivate 경로…]`.
+- `pharmacy_stage.py --base-usd <준비된 씬> --pharmacy-origin X Y Z YAW_DEG [--base-deactivate 경로…] [--base-rigid-off 경로…]`. 결정된 값은 `--preset hospital-v2`(아래).
   - 인자가 없으면 전과 같다(테스트).
   - 경로를 채우지 않은 씬(`__P3_…__` 남음)은 기동 전에 거절한다. 먼저 위 `prepare_hospital_scene.py` 를 돌린다.
 - **방식**: 씬을 `/World/P3Base/Scene` 에 참조하고, 감싼 prim `/World/P3Base` 에 조제실 자세의 역변환을 건다(`p3sim/base_scene.py`).
@@ -54,8 +54,8 @@ Isaac Sim 에서 `/tmp/p3-hospital.usda` 를 열어 병원·컨베이어·machin
   - `--pharmacy-origin` 은 우리 원점(레일 중심 바닥)과 +x 방향을 **씬의 월드 좌표**로 준 것이다. 씬 `/World` 의 translate (0, 2.771, 0) 이 이미 들어간 좌표다.
   - 씬 안의 절대 경로 relationship(예: 벨트 그래프의 `inputs:conveyorPrim`)은 USD 합성이 새 경로로 옮긴다(usd-core 테스트). OmniGraph 가 Isaac 에서 그대로 도는지는 미실행이다.
 - **바닥**: 우리 GroundPlane 은 충돌만 남기고 숨긴다. 씬 바닥(z 0)과 같은 평면이라 겹쳐 그려지기 때문이다.
-- **끌 prim**: `--base-deactivate` 는 씬 기본 prim 기준 상대 경로다. 마지막 이름에 `*` 패턴을 쓸 수 있다(예: `Environment/hospital/SM_PillBottleSet_*`). 없는 경로는 `WARN base_scene deactivate paths not found` 로 알린다.
-- **점검 도구(읽기만, usd-core)**: `python3 sim/standalone/hospital_scene_check.py <씬> [--pharmacy-origin … --deactivate …]`.
+- **끌 prim**: `--base-deactivate`(prim 비활성)·`--base-rigid-off`(강체만 끔, 모양·정적 충돌은 남김)는 씬 기본 prim 기준 상대 경로다. 마지막 이름에 `*` 패턴을 쓸 수 있다(예: `Environment/hospital/SM_PillBottleSet_*`). 없는 경로는 `WARN base_scene deactivate paths not found` 로 알린다.
+- **점검 도구(읽기만, usd-core)**: `python3 sim/standalone/hospital_scene_check.py <씬> [--hospital-v2 | --pharmacy-origin … --deactivate … --rigid-off …]`. 시점별 시선을 막는 씬 prim 도 알려 준다.
   - 씬 레이어만 봐도 /clock·ROS 2 그래프 노드, PhysicsScene, 벨트 그래프와 대상, 로봇 참조, 최상위 배치를 알려 준다.
   - 경로를 채운 씬이면 벨트 몸체의 합성 scale·kinematic·surface velocity, articulation root 를 더 본다.
   - 원점을 주면 우리 v2 상자와 로봇 범위(레일 x ±1.9, y −0.25..1.0, 높이 2.3)가 씬의 어느 prim 과 겹치는지도 알려 준다.
@@ -78,27 +78,40 @@ Isaac Sim 에서 `/tmp/p3-hospital.usda` 를 열어 병원·컨베이어·machin
 | **A 동쪽 끝(추천, 판단)** | `0.25 13.3 0 0` | 의약품 캐비닛 2(`Environment/hospital/SM_MedicalCabinet_01a*`), 약병 24(`…/SM_PillBottleSet_*`), 동쪽 벽 2(`…/Geo_M2_BaseWallSide3_01`, `…/Geo_M2_WallDoorCorner5_01`) | 0 | 선반 뒤가 북쪽 벽 앞(y 14.64), 우리 복도 벽이 x 2.95. 벨트가 병원 동쪽 벽 자리를 지나 홀(복도)로 나간다(시나리오 1절과 같음). 세준 배치는 그대로 둘 수 있다. overview 카메라는 (0.25, 10.77, 2.17)로 방 안 |
 | B 세준 배치 자리 | `-7.2 13.3 0 0` | 세준 M0617(`manipulator`)·받침(`Cube`)·조제기(`machine`)·테이블(`Cube_02`)·벨트(`Conveyor`) | 5(위 다섯) | 세준 배치를 우리 것으로 바꾼다. 벨트가 방 안에서 끝난다(복도 없음) |
 
-후보 A 명령(Isaac 미실행):
+### 재범 결정(9/18, #215 코멘트)과 `--preset hospital-v2`
+
+| 결정 | 내용 |
+| --- | --- |
+| 로봇 기종 | **M0609 기준**으로 모든 것을 설계한다. 씬 M0617(`manipulator`)은 끈다 |
+| 조제실 원점 | **후보 A** `0.25 13.3 0 0`. 캐비닛 2·약병 24·동쪽 벽 2 를 끈다 |
+| 벨트 | **우리 벨트**를 쓴다. 씬 벨트 강체 22개는 끄고(모양·정적 충돌은 남음), 씬 벨트 그래프 22개(ConveyorBeltGraph 20·Sorter ActionGraph 2)는 끈다 |
+| /clock | 우리 스테이지 하나 |
+
+`--preset hospital-v2` 가 이 결정을 한 번에 켠다: `demo-ros-refill-v2` + `--pharmacy-origin 0.25 13.3 0 0` + `--base-deactivate`(51)·`--base-rigid-off`(22) 목록. 준비된 씬 경로 `--base-usd` 는 현장 값이라 따로 준다(없으면 기동 전에 거절). 목록은 점검 도구가 경로를 채운 씬에서 낸 prim 경로로 고정했다(`p3sim/base_scene.py` `HOSPITAL_DEACTIVATE`·`HOSPITAL_RIGID_OFF`, 씬 기본 prim `/World` 기준).
+
+| 묶음 | 수 | 경로 |
+| --- | --- | --- |
+| 끔: M0617 | 1 | `manipulator` |
+| 끔: 의약품 캐비닛 | 2 | `Environment/hospital/SM_MedicalCabinet_01a2`, `…/SM_MedicalCabinet_01a_40` |
+| 끔: 약병 | 24 | `Environment/hospital/SM_PillBottleSet_01a*`·`…_01e*` 24개(코드 목록) |
+| 끔: 동쪽 벽(우리 벨트 자리) | 2 | `Environment/hospital/Geo_M2_BaseWallSide3_01`, `…/Geo_M2_WallDoorCorner5_01` |
+| 끔: 씬 벨트 그래프 | 22 | `Conveyor/<트랙>/ConveyorBeltGraph`·`ConveyorBeltGraph_01`(20), `Conveyor/ConveyorTrack_02·03/Sorter/ActionGraph`(2) |
+| 강체 끔: 씬 벨트 몸체 | 22 | `Conveyor/<트랙>/Belt`·`Belt_01`·`BeltRamp`·`Rollers`·`Rollers_01`·`Sorter/Sorter_physics` |
+
+오프라인 확인(usd-core, 경로를 채운 씬, `hospital_scene_check.py --hospital-v2`, Isaac 미실행):
+- 끈 51·강체 끈 22 모두 찾음(없는 경로 0). 남은 articulation root 0, 켜진 OmniGraph 0, 켜진 씬 벨트 강체 0.
+- 우리 v2 상자·로봇 범위·**우리 벨트**와 씬 prim 겹침 0.
+- 세 시점(overview·shelves·bins)의 눈이 세준 조제실 방 안(x −10.68..3.03, y 8.28..14.96, 천장 z 3.0 아래)에 있다. 눈에서 약통 16·수납 목표·캐리지 끝·윗단 위 그리퍼까지의 시선을 막는 씬 prim(벽·천장 포함, 축 정렬 상자 기준)은 0.
+- 우리 벨트는 씬 좌표 (1.6, 14.3, 0.75) 에서 (3.2, 14.3, 0.75) 로 끈 동쪽 벽 자리(x 3.00..3.16)를 지나 홀로 나간다. 끝과 적재 자리(중심 (3.55, 14.3), 윗면 z 0.01) 아래 바닥은 z 0.0(`Geo_Floor_Costum14_5`)으로 평평하다.
+- 재고 JSON·팔 계획 좌표는 병원 유무와 같다(테스트: `room()`·레일 정보·`pharmacy_layout_json.py` 출력이 `demo-ros-refill-v2` 와 같음).
 
 ```bash
 python3 sim/standalone/prepare_hospital_scene.py --custom-assets <custom-assets> --isaac-assets-root <Assets/Isaac/5.1> --output /tmp/p3-hospital.usda
-H=Environment/hospital
-"${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --preset demo-ros-refill-v2 \
-  --base-usd /tmp/p3-hospital.usda --pharmacy-origin 0.25 13.3 0 0 \
-  --base-deactivate "$H/SM_MedicalCabinet_01a*" "$H/SM_PillBottleSet_*" $H/Geo_M2_BaseWallSide3_01 $H/Geo_M2_WallDoorCorner5_01 \
-  --order-pool "$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml" "${P3_ASSETS[@]}" 2>&1 | tee -i /tmp/p3-base.log
-grep -m1 "base_scene usd=" /tmp/p3-base.log      # deactivated 28, missing []
+python3 sim/standalone/hospital_scene_check.py /tmp/p3-hospital.usda --hospital-v2   # usd-core 있으면: 겹침·시선 0 확인
+"${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --preset hospital-v2 --base-usd /tmp/p3-hospital.usda \
+  --order-pool "$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml" "${P3_ASSETS[@]}" 2>&1 | tee -i /tmp/p3-hospital-stage.log
+grep -m1 "base_scene usd=" /tmp/p3-hospital-stage.log   # "missing": [], "rigid_off": 22, deactivated 51개
 ```
-
-### 재범·세준이 정할 것
-
-| 결정 | 선택지 | Simu 추천(판단) | 근거 |
-| --- | --- | --- | --- |
-| 로봇 기종 | (1) M0609 유지(수업 자산, 레일 위). 씬 M0617 은 끈다(`--base-deactivate manipulator`) (2) M0617 로 바꾼다. 팔 레인의 IK·그리퍼·teach 와 스테이지 자산 경로를 다시 해야 한다 | (1). 실습1-8 이 전부 M0609 로 돌았다 | 씬 articulation root 는 M0617 하나(위 d) |
-| /clock 작성자 | 우리 스테이지 그래프 하나 | 그대로 | 씬에 /clock·ROS 2 노드 없음(위 a, #164) |
-| 조제실 원점 | A `0.25 13.3 0 0`(동쪽 끝, 28개 끔) / B `-7.2 13.3 0 0`(세준 배치 자리) / 다른 곳 | A. 겹침 0, 벨트가 복도로 나가는 시나리오와 같다 | 위 후보 표 |
-| 씬 벨트 대 우리 벨트 | (1) 우리 벨트(xform 몸체, 9/17·실습1 `ratio 1.000`) + 씬 벨트 끔(`--base-deactivate Conveyor`) (2) 씬 벨트. 외부 검토 A4 권고대로 scale 없는 물리 proxy 로 다시 만들어야 한다 | (1) | 씬 벨트 강체 22개가 합성 scale 0.5(위 b). scale 걸린 강체의 surface velocity 는 1.6배 전례가 있다(비균일이었음. 균일 0.5 에서의 영향은 미확인) |
-| 씬의 다른 움직이는 것 | 세준 M0617·벨트 그래프를 켜 둘지 | 우리 원점이 A 면 둘 다 끄는 것이 기동이 가볍다(판단) | 켜 두면 제어 없는 articulation 과 벨트 그래프가 같이 돈다 |
 
 ## 단계 요약
 
@@ -1012,6 +1025,7 @@ python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrato
 | `demo-ros` | `--mode ros --ros-refill-selfdemo --ros-pick-stand-in-s 5 --refill-loop 0`, `--rail-drive 1e5 1e4 5e4` | 어댑터 연결 시연. 보충 반복이 같은 화면에서 돌고, pick_notice 가 안 오면 5 sim s 뒤 봉투를 치운다 |
 | `demo-ros-refill` | `--mode ros --ros-pick-stand-in-s 5`, `--ros-refill-selfdemo` **끔**, `--rail-drive 1e5 1e4 5e4` | 오케스트레이터 `/m0609/refill`(팔 노드)이 레일+M0609 를 토픽으로 구동하는 시연. 아래 [ROS 로 레일+M0609 구동](#ros-로-레일m0609-구동---preset-demo-ros-refill) |
 | `selfdemo-refill` | `--mode selfdemo --loop 0 --refill-loop 0`, `--rail-drive 1e5 1e4 5e4` | ROS 없이 배출·벨트·보충 반복 무한 |
+| `hospital-v2` | `demo-ros-refill-v2` 전부 + `--pharmacy-origin 0.25 13.3 0 0`, `--base-deactivate`(51)·`--base-rigid-off`(22) 목록. `--base-usd` 는 따로 준다 | 세준 병원 씬 위 장면 v2(재범 결정 9/18). 위 [병원 씬 위에 조제실 얹기](#병원-씬-위에-조제실-얹기-이식-준비-isaac-미실행) |
 
 기하 값(선반·투입구 standoff, 운반 높이, `rail_y` 한계)은 9/17 master02 에서 보충 3/3 을 확인한 `f796210` 의 기본값 그대로다. `--rail-drive` 는 `f796210` 값으로 고정했다. `2b846f2` 의 더 강한 기본값은 아직 Isaac 에서 돌지 않았기 때문이다. 자산 경로·주문 풀·도메인은 현장 값이라 preset 에 넣지 않는다.
 

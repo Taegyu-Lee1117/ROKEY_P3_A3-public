@@ -81,6 +81,13 @@ PRESETS = {
     # arm's 1e8 drives. The 2b846f2 stage default (1e7, 1e5, 1e8) is our choice; no G-1 Isaac comparison ran.
     "demo-ros-refill-v2": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 5.0,
                            "rail_drive": [1e7, 1e5, 1e8], "scene": "v2", "view": "overview"},
+    # 세준 hospital under scene v2 (재범 결정 9/18, #215): demo-ros-refill-v2 on site A with the decided prims off.
+    # --base-usd (the prepared scene path) is a site value and must be given.
+    "hospital-v2": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 5.0,
+                    "rail_drive": [1e7, 1e5, 1e8], "scene": "v2", "view": "overview",
+                    "pharmacy_origin": list(base_scene.HOSPITAL_ORIGIN_A),
+                    "base_deactivate": list(base_scene.HOSPITAL_DEACTIVATE),
+                    "base_rigid_off": list(base_scene.HOSPITAL_RIGID_OFF)},
     # No ROS: belt dispensing and the rail refill loop forever (what 마클2 runs for selfdemo refills).
     "selfdemo-refill": {"mode": "selfdemo", "loop": 0, "refill_loop": 0, "rail_drive": VERIFIED_RAIL_DRIVE},
 }
@@ -174,6 +181,8 @@ def build_parser():
                         help="our origin (rail centre on the floor) and +x heading in the base scene's world frame")
     parser.add_argument("--base-deactivate", nargs="*", default=[], metavar="PATH",
                         help="base scene prims to deactivate, relative to its default prim (e.g. Conveyor)")
+    parser.add_argument("--base-rigid-off", nargs="*", default=[], metavar="PATH",
+                        help="base scene rigid bodies to turn off (they stay visible), relative to its default prim")
     parser.add_argument("--view", choices=("none", *views.VIEW_NAMES), default="none",
                         help="viewport camera at start (실습7-a4: the default camera stood behind the corridor wall). "
                              "overview: rail, robot, shelves, dispenser and bins; shelves / bins: close-ups. "
@@ -371,8 +380,11 @@ def validate(args):
         elif base_scene.placeholders(base_path):
             problems.append(f"--base-usd still has {base_scene.placeholders(base_path)}; run "
                             "sim/standalone/prepare_hospital_scene.py first (sim/README.md 병원 배치 씬)")
-    elif any(getattr(args, "pharmacy_origin", [0.0] * 4)) or getattr(args, "base_deactivate", []):
-        problems.append("--pharmacy-origin and --base-deactivate need --base-usd")
+    elif getattr(args, "preset", None) == "hospital-v2":
+        problems.append("--preset hospital-v2 needs --base-usd <scene from prepare_hospital_scene.py>")
+    elif (any(getattr(args, "pharmacy_origin", [0.0] * 4)) or getattr(args, "base_deactivate", [])
+          or getattr(args, "base_rigid_off", [])):
+        problems.append("--pharmacy-origin, --base-deactivate and --base-rigid-off need --base-usd")
     if args.shelf_cols < 1 or args.shelf_rows < 1:
         problems.append("--shelf-cols and --shelf-rows must be at least 1")
     elif getattr(args, "scene", "v1") == "v1" and tuple(args.pick_cell) not in room(args)["cells"]:
@@ -504,7 +516,7 @@ def run(args):
         if args.base_usd:  # 이식 준비: 세준 hospital under us; our coordinates stay the world frame
             with common.step(log, "add_base_scene"):
                 info = base_scene.add_base_scene(stage, str(Path(args.base_usd).expanduser()),
-                                                 args.pharmacy_origin, args.base_deactivate)
+                                                 args.pharmacy_origin, args.base_deactivate, args.base_rigid_off)
             # Keep the ground plane's collision but not its picture: it lies on the base scene's floor (z-fighting).
             from pxr import UsdGeom
 

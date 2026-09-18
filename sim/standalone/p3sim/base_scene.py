@@ -17,6 +17,93 @@ from pathlib import Path
 BASE_ROOT = "/World/P3Base"
 PLACEHOLDER = re.compile(r"__P3_[A-Z_]+__")
 
+# 재범 결정 (9/18, #215 코멘트): M0609 기준(씬 M0617 끔), 원점 A, 우리 벨트(씬 벨트 강체·그래프 끔), /clock 은 우리
+# 스테이지 하나. Paths are relative to the hospital scene's default prim and come from hospital_scene_check.py on the
+# prepared scene (9/18); pharmacy_stage.py --preset hospital-v2 uses them.
+HOSPITAL_ORIGIN_A = (0.25, 13.3, 0.0, 0.0)
+
+# Deactivated: M0617, the 2 medicine cabinets and 24 pill bottle sets on our footprint, the 2 east wall pieces
+# our belt passes, and every scene belt graph (ConveyorBeltGraph* and the sorters' ActionGraph).
+HOSPITAL_DEACTIVATE = (
+    "manipulator",
+    "Environment/hospital/SM_MedicalCabinet_01a2",
+    "Environment/hospital/SM_MedicalCabinet_01a_40",
+    "Environment/hospital/SM_PillBottleSet_01a10",
+    "Environment/hospital/SM_PillBottleSet_01a11",
+    "Environment/hospital/SM_PillBottleSet_01a12",
+    "Environment/hospital/SM_PillBottleSet_01a13",
+    "Environment/hospital/SM_PillBottleSet_01a2_44",
+    "Environment/hospital/SM_PillBottleSet_01a3",
+    "Environment/hospital/SM_PillBottleSet_01a4",
+    "Environment/hospital/SM_PillBottleSet_01a5",
+    "Environment/hospital/SM_PillBottleSet_01a6_60",
+    "Environment/hospital/SM_PillBottleSet_01a7",
+    "Environment/hospital/SM_PillBottleSet_01a8",
+    "Environment/hospital/SM_PillBottleSet_01a9",
+    "Environment/hospital/SM_PillBottleSet_01e10",
+    "Environment/hospital/SM_PillBottleSet_01e11",
+    "Environment/hospital/SM_PillBottleSet_01e12",
+    "Environment/hospital/SM_PillBottleSet_01e2",
+    "Environment/hospital/SM_PillBottleSet_01e3",
+    "Environment/hospital/SM_PillBottleSet_01e4",
+    "Environment/hospital/SM_PillBottleSet_01e5",
+    "Environment/hospital/SM_PillBottleSet_01e6",
+    "Environment/hospital/SM_PillBottleSet_01e7",
+    "Environment/hospital/SM_PillBottleSet_01e8",
+    "Environment/hospital/SM_PillBottleSet_01e9",
+    "Environment/hospital/SM_PillBottleSet_01e_52",
+    "Environment/hospital/Geo_M2_BaseWallSide3_01",
+    "Environment/hospital/Geo_M2_WallDoorCorner5_01",
+    "Conveyor/ConveyorTrack_07/ConveyorBeltGraph",
+    "Conveyor/ConveyorTrack_07/ConveyorBeltGraph_01",
+    "Conveyor/ConveyorTrack_06/ConveyorBeltGraph",
+    "Conveyor/ConveyorTrack_05/ConveyorBeltGraph",
+    "Conveyor/ConveyorTrack/ConveyorBeltGraph",
+    "Conveyor/ConveyorTrack_10/ConveyorBeltGraph",
+    "Conveyor/ConveyorTrack_11/ConveyorBeltGraph",
+    "Conveyor/ConveyorTrack_01/ConveyorBeltGraph",
+    "Conveyor/ConveyorTrack_12/ConveyorBeltGraph",
+    "Conveyor/ConveyorTrack_12/ConveyorBeltGraph_01",
+    "Conveyor/ConveyorTrack_13/ConveyorBeltGraph",
+    "Conveyor/ConveyorTrack_13/ConveyorBeltGraph_01",
+    "Conveyor/ConveyorTrack_14/ConveyorBeltGraph",
+    "Conveyor/ConveyorTrack_14/ConveyorBeltGraph_01",
+    "Conveyor/ConveyorTrack_15/ConveyorBeltGraph",
+    "Conveyor/ConveyorTrack_15/ConveyorBeltGraph_01",
+    "Conveyor/ConveyorTrack_02/Sorter/ActionGraph",
+    "Conveyor/ConveyorTrack_02/ConveyorBeltGraph",
+    "Conveyor/ConveyorTrack_02/ConveyorBeltGraph_01",
+    "Conveyor/ConveyorTrack_03/Sorter/ActionGraph",
+    "Conveyor/ConveyorTrack_03/ConveyorBeltGraph",
+    "Conveyor/ConveyorTrack_03/ConveyorBeltGraph_01",
+)
+
+# Scene belt rigid bodies: rigid body disabled (they stay visible and keep their collision as static).
+HOSPITAL_RIGID_OFF = (
+    "Conveyor/ConveyorTrack_07/Belt",
+    "Conveyor/ConveyorTrack_07/Belt_01",
+    "Conveyor/ConveyorTrack_06/Belt",
+    "Conveyor/ConveyorTrack_05/Belt",
+    "Conveyor/ConveyorTrack/Belt",
+    "Conveyor/ConveyorTrack_10/Belt",
+    "Conveyor/ConveyorTrack_11/Belt",
+    "Conveyor/ConveyorTrack_01/Belt",
+    "Conveyor/ConveyorTrack_12/BeltRamp",
+    "Conveyor/ConveyorTrack_12/Belt",
+    "Conveyor/ConveyorTrack_13/BeltRamp",
+    "Conveyor/ConveyorTrack_13/Belt",
+    "Conveyor/ConveyorTrack_14/BeltRamp",
+    "Conveyor/ConveyorTrack_14/Belt",
+    "Conveyor/ConveyorTrack_15/BeltRamp",
+    "Conveyor/ConveyorTrack_15/Belt",
+    "Conveyor/ConveyorTrack_02/Rollers",
+    "Conveyor/ConveyorTrack_02/Sorter/Sorter_physics",
+    "Conveyor/ConveyorTrack_02/Rollers_01",
+    "Conveyor/ConveyorTrack_03/Rollers",
+    "Conveyor/ConveyorTrack_03/Sorter/Sorter_physics",
+    "Conveyor/ConveyorTrack_03/Rollers_01",
+)
+
 
 def wrapper_transform(pharmacy_origin):
     """(translate xyz, rotate_z_deg) for the wrapper: world = Rz(-yaw) * (base - origin)."""
@@ -70,11 +157,11 @@ def expand_paths(stage, base, patterns):
     return found, missing
 
 
-def add_base_scene(stage, usd_path, pharmacy_origin, deactivate=(), root=BASE_ROOT):
+def add_base_scene(stage, usd_path, pharmacy_origin, deactivate=(), rigid_off=(), root=BASE_ROOT):
     """Reference usd_path (its default prim) at root + "/Scene" under a wrapper Xform; deactivate paths given
     relative to the base scene's default prim. Returns a dict for the log (missing deactivation paths included).
     Works on an Isaac stage and on a usd-core stage (tests)."""
-    from pxr import Gf, Sdf, UsdGeom
+    from pxr import Gf, Sdf, UsdGeom, UsdPhysics
 
     translate, rotate_z = wrapper_transform(pharmacy_origin)
     wrapper = UsdGeom.Xform.Define(stage, root)
@@ -88,9 +175,13 @@ def add_base_scene(stage, usd_path, pharmacy_origin, deactivate=(), root=BASE_RO
     for path in paths:
         stage.GetPrimAtPath(path).SetActive(False)
     done = [p[len(root) + len("/Scene/"):] for p in paths]
+    rigid_paths, rigid_missing = expand_paths(stage, f"{root}/Scene", rigid_off)
+    for path in rigid_paths:  # keep the mesh and its (now static) collision, stop it being a body
+        UsdPhysics.RigidBodyAPI.Apply(stage.GetPrimAtPath(path)).CreateRigidBodyEnabledAttr(False)
     layer = Sdf.Layer.FindOrOpen(str(usd_path))
     meters = layer.pseudoRoot.GetInfo("metersPerUnit") if layer and layer.pseudoRoot.HasInfo("metersPerUnit") else None
     up = layer.pseudoRoot.GetInfo("upAxis") if layer and layer.pseudoRoot.HasInfo("upAxis") else None
     return {"root": root, "scene": f"{root}/Scene", "translate": [round(v, 4) for v in translate],
-            "rotate_z_deg": round(rotate_z, 4), "deactivated": done, "missing": missing,
+            "rotate_z_deg": round(rotate_z, 4), "deactivated": done, "missing": missing + rigid_missing,
+            "rigid_off": len(rigid_paths),
             "meters_per_unit": meters, "up_axis": up, "loaded": bool(scene.GetChildren())}

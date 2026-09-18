@@ -1538,3 +1538,77 @@ class BaseSceneTests(unittest.TestCase):
         self.assertEqual({"/World/manipulator/m0617", "/World/ridgeback_ur5"}, robots)
         self.assertAlmostEqual(2.7715, report["top_level"]["/World"]["translate"][1], places=3)
         self.assertEqual([0.5, 0.5, 0.5], report["top_level"]["/World/Conveyor"]["scale"])
+
+
+class HospitalPresetTests(unittest.TestCase):
+    """재범 결정 (9/18, #215 코멘트): --preset hospital-v2 = demo-ros-refill-v2 on 세준's hospital, site A."""
+
+    # 세준 pharmacy room in the hospital scene's world frame (hospital_scene_check.py, 9/18): inner wall faces and
+    # the ceiling underside (Geo_M2_Ceiling* at z 3.0).
+    ROOM = ((-10.68, 8.28, 0.0), (3.03, 14.96, 3.0))
+
+    def args(self, *extra):
+        import tempfile
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        scene = Path(self.tmp.name) / "p3-hospital.usda"
+        scene.write_text("#usda 1.0\n")
+        return STAGE.parse_args(["--preset", "hospital-v2", "--base-usd", str(scene), *extra])
+
+    def test_preset_is_v2_on_site_a_with_the_decided_prims_off(self):
+        from p3sim import base_scene
+
+        args = self.args()
+        self.assertEqual([], STAGE.validate(args))
+        self.assertEqual(list(base_scene.HOSPITAL_ORIGIN_A), args.pharmacy_origin)
+        self.assertEqual([0.25, 13.3, 0.0, 0.0], args.pharmacy_origin)
+        self.assertIn("manipulator", args.base_deactivate)  # M0617 off (M0609 기준)
+        self.assertEqual(51, len(args.base_deactivate))
+        self.assertEqual(22, sum(1 for p in args.base_deactivate if p.startswith("Conveyor/")))  # scene belt graphs
+        self.assertEqual(22, len(args.base_rigid_off))  # scene belt bodies
+        v2 = vars(STAGE.parse_args(["--preset", "demo-ros-refill-v2"]))
+        hospital = vars(args)
+        differ = {k for k in v2 if v2[k] != hospital[k]}
+        self.assertEqual({"preset", "base_usd", "pharmacy_origin", "base_deactivate", "base_rigid_off"}, differ)
+
+    def test_preset_needs_the_scene(self):
+        problems = STAGE.validate(STAGE.parse_args(["--preset", "hospital-v2"]))
+        self.assertTrue(any("hospital-v2 needs --base-usd" in p for p in problems))
+
+    def test_layout_and_inventory_do_not_change_with_the_hospital(self):
+        import pharmacy_layout_json
+
+        args = self.args()
+        v2 = STAGE.parse_args(["--preset", "demo-ros-refill-v2"])
+        with_base, without = STAGE.room(args), STAGE.room(v2)
+        self.assertEqual(with_base["boxes"], without["boxes"])
+        self.assertEqual(with_base["v2"], without["v2"])
+        self.assertEqual(STAGE.v2_rail_info(args), STAGE.v2_rail_info(v2))
+        scene = str(Path(self.tmp.name) / "p3-hospital.usda")
+        self.assertEqual(pharmacy_layout_json.build(["--preset", "demo-ros-refill-v2"]),
+                         pharmacy_layout_json.build(["--preset", "hospital-v2", "--base-usd", scene]))
+
+    def test_cameras_stand_in_the_hospital_room(self):
+        from p3sim import base_scene, views
+
+        low, high = self.ROOM
+        for name in views.VIEW_NAMES:
+            eye = base_scene.stage_to_base(views.view("v2", name)[0], base_scene.HOSPITAL_ORIGIN_A)
+            for i in range(3):
+                self.assertTrue(low[i] + 0.3 < eye[i] < high[i] - 0.3, f"{name} eye {eye}")
+
+    def test_lists_name_prims_of_the_committed_scene_layer(self):
+        try:
+            from pxr import Sdf
+        except ImportError:
+            self.skipTest("usd-core not installed")
+        from p3sim import base_scene
+
+        layer = Sdf.Layer.FindOrOpen(str(STANDALONE.parent / "scenes" / "hospital_layout.usda"))
+        in_layer = [p for p in base_scene.HOSPITAL_DEACTIVATE + base_scene.HOSPITAL_RIGID_OFF
+                    if layer.GetPrimAtPath(f"/World/{p}")]
+        # Environment/hospital/* and the sorters live in referenced assets; the layer itself holds M0617 and the
+        # 20 ConveyorBeltGraph* prims (the full list was checked on the prepared scene, README).
+        self.assertIn("manipulator", in_layer)
+        self.assertEqual(20, sum(1 for p in in_layer if "/ConveyorBeltGraph" in p))
