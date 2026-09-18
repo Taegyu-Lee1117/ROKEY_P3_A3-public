@@ -103,12 +103,6 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
 | 409 | `trip_in_progress` | 진행 중 트립이 있다 |
 | 409 | `barrier_running` | 리셋 barrier 중이거나, `RESET_DONE` 뒤 3.5 s 가 안 지났다 (§1.4) |
 | 409 | `rejected` | 그 밖 — **실물에서 사유 없이 거부된 경우가 여기로 온다** |
-| 400 | `bad_mode_for_orders` | **예정** — 1인·긴급(mode 0·1)인데 주문이 둘 이상이다 |
-| 409 | `refill_in_progress` | **예정** — 그 약품이 재고 0 이거나 PAUSED 다 |
-
-> **"예정" 두 개는 아직 서버가 내지 않는다.** 실습8 에서 드러난 것을 막으려고 넣기로 한 것이고,
-> 별도 PR 로 들어온다. 그때까지 두 경우는 각각 `rejected`(사유 없음)와
-> "수락됐다가 적재에서 `ABORT out_of_stock`" 으로 끝난다.
 
 **기다리면 풀리는 것과 입력을 고쳐야 하는 것이 다르다.**
 
@@ -136,10 +130,15 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
 
 > **`request_id` 가 있는 줄만 쓴다.** 시각만으로 맞추면 남의 거부 사유가 엉뚱한 요청에 붙는다 —
 > **틀린 사유는 사유 없음보다 나쁘다.** 사람이 엉뚱한 곳을 본다.
->
-> 지금 orchestrator 는 `Deliver goal 거부: <사유>` 로 **`request_id` 없이** 찍는다
-> (`orchestrator_node.py` `_refuse`). 팔 #201 이 넣기 전까지는 **매칭이 안 되고 `message` 가
-> 비어 있다.** 없는 사유를 지어내지 않는다.
+
+orchestrator 가 찍는 줄은 `_refuse` 의 이것이다(#201):
+
+```
+Deliver goal 거부 {request_id or "-"}: {reason}
+```
+
+`request_id` 가 비면 `-` 가 들어간다. 그 줄은 **누구의 것인지 알 수 없으므로 쓰지 않는다.**
+못 찾으면 `message` 를 비운 채로 둔다 — 없는 사유를 지어내지 않는다.
 
 즉 `rejected` 는 "서버가 예상하지 못한 거부" 라는 뜻이다. mock 에서는 거의 안 나오지만
 실물에서는 나올 수 있다. 화면은 이 경우 **"요청이 거부됐습니다 (사유 불명)"** 정도로 처리해야 한다.
@@ -296,7 +295,12 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
 
 > **알려진 차이**: 계약 4절과 `status_monitor` 는 **steady clock**(`time.monotonic()`)으로 재는데,
 > 이 서버는 **시스템 UTC 벽시계**로 잰다. 평소에는 같지만, 서버 시계가 뛰면(NTP 보정 등)
-> 나이와 `stale` 이 한 번 틀어진다. 교육장 유선망에서 NTP 가 이미 안정된 상태라면 실질 위험은
+> 나이와 `stale` 이 한 번 틀어진다.
+>
+> **뒤로 뛰면 `age_wall_s` 가 음수가 되고, `stale` 도 같이 `false` 가 된다** — 둘이 같은
+> 뺄셈에서 나오므로 `stale` 은 방어선이 아니다. 화면은 **음수 나이를 "모름" 으로** 다뤄야
+> 한다("싱싱함" 이 아니다). 특히 `belt` 가 걸리면 화면이 "신선" 이라고 쓰는데 실제로는
+> 수십 초 전 값일 수 있다. 교육장 유선망에서 NTP 가 이미 안정된 상태라면 실질 위험은
 > 낮지만 **계약과 어긋나는 것은 사실이다.** §12.2 에 미해결로 적어 둔다.
 
 | 대상 | 임계 | 발행 주기 | 근거 |
@@ -432,8 +436,9 @@ status_view 의 표시가 `리셋 끝(3 s 뒤 요청 수락)` 인 이유다.
 `mode`, `destination_id`, `Order.patient_id`, `Order.item_id` 를 **알 수 없다**.
 확인 결과 `trip_fsm.py:352` 는 `Emit(EVENT_REQUEST_ACCEPTED, request_id)` 라 **detail 이 비어 있다.**
 
-**해결 예정(아직 머지 전):** `REQUEST_ACCEPTED.detail` 에 compact JSON 한 줄을 싣는다.
-계약과 msg 는 바꾸지 않는다 — `detail` 은 원래 자유 문자열이고 판정에 안 쓰는 메모다.
+**이미 들어갔다**(#104, `trip_fsm.request_summary`). `REQUEST_ACCEPTED.detail` 에 compact JSON
+한 줄이 실린다. 계약과 msg 는 바꾸지 않았다 — `detail` 은 원래 자유 문자열이고 판정에 안 쓰는
+메모다(구조 파싱은 이것과 `REFILL_DONE`(§2.2) 둘만 예외).
 
 ```json
 {"mode":1,"destination_id":"bed_a1","orders":[{"order_id":"ord-12","patient_id":"p-7","item_id":"drug-ibu"}]}
@@ -450,9 +455,9 @@ status_view 의 표시가 `리셋 끝(3 s 뒤 요청 수락)` 인 이유다.
 
 파싱에 실패해도 **오류가 아니다.** 조용히 `null` 로 두고 나머지 필드는 그대로 낸다.
 
-**지금은 `mode_source` 가 항상 `null` 이다** — 위 변경이 머지되기 전까지는.
-**프론트는 `mode`, `destination_id`, `patient_id`, `item_id` 가 `null` 인 화면을 먼저 만들어야 한다.**
-`null` 일 때는 "알 수 없음"으로 표시하고, 값이 생기면 자연히 채워진다.
+**`null` 인 화면은 계속 필요하다.** `detail` 이 비었거나(옛 run) 파싱이 실패하면
+`mode`·`destination_id`·`patient_id`·`item_id` 가 전부 `null` 이다. 그때는 "알 수 없음" 으로
+표시한다 — 오류가 아니다.
 
 ---
 
@@ -1055,7 +1060,7 @@ mock 에서도 `--allow-commands` 를 주면 §7 의 두 명령이 동작한다.
 
 | # | 항목 | 상태 |
 |---|---|---|
-| 1 | `REQUEST_ACCEPTED.detail` 의 compact JSON | **PR #104, 머지 전.** 파서·테스트 완료, 실패 시 `null` |
+| 1 | `REQUEST_ACCEPTED.detail` 의 compact JSON | **해결됨.** #104 머지, 원문 `request_summary` 와 왕복 테스트까지 |
 | 2 | 실물 ROS 브리지 | 변환기(`ros_convert.py`)는 있고 구독 배선이 남았다 |
 
 ### 9.1 알아 둘 불일치

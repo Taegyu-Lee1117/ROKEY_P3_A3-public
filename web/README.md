@@ -27,14 +27,16 @@ ROS 도 Isaac 도 colcon 도 필요 없다. `--static` 을 주면 화면과 API 
 
 ## master02 시연 절차
 
-> **전제 1 — Ubuntu 24.04 에서는 `python3.12-venv` 가 있어야 한다.**
-> 없으면 `python3 -m venv` 가 `ensurepip` 오류로 실패한다(시스템 pip 도 없다).
-> `sudo apt install python3.12-venv` 가 필요하고, **이건 시스템 변경이라 재범의 결정이다.**
->
-> **전제 2 — pip 설치 동의.** `requirements.txt` 를 venv 안에
-> 설치하는 것뿐이고 시스템에는 손대지 않지만, **동의 전에는 이 절차를 시작하지 않는다.**
+**master02 에서는 이미 한 번 돌렸다.** 아래는 다시 할 때의 절차다.
+
+> **Ubuntu 24.04 에서는 `python3.12-venv` 가 있어야 한다.** 없으면 `python3 -m venv` 가
+> `ensurepip` 오류로 실패한다(시스템 pip 도 없다). master02 에는 재범이 설치해 두었다.
+> **다른 기계에서 처음 돌릴 때는 `sudo apt install python3.12-venv` 가 필요하고,
+> 시스템 변경이므로 사람의 결정이다.**
 
 master02 관측값: Python 3.12.3 · firefox·google-chrome 있음 · pypi 접속 됨 · 8000-8010 비어 있음.
+설치 결과: `fastapi 0.115.6`·`uvicorn 0.34.0`·`websockets 17.1`·`pydantic 2.13.5` 가 venv 안에만
+들어가고, 시스템 `typing_extensions` 는 "outside environment" 로 건드리지 않았다.
 
 ### 1. 설치 (한 번)
 
