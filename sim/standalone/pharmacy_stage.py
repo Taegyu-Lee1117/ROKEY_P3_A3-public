@@ -31,6 +31,7 @@ import minimal_clock as clock  # noqa: E402  (/clock graph, SIGINT flag, env sum
 import m0609_refill_stage as refill  # noqa: E402  (app config, light, livestream default, app_state log)
 from p3sim import belt as beltlib  # noqa: E402
 from p3sim import layout as roomlib  # noqa: E402
+from p3sim import layout_v2  # noqa: E402
 from p3sim import motion  # noqa: E402
 from p3sim import bridge, common, diag, pouch  # noqa: E402
 from p3sim import reset as resetlib  # noqa: E402
@@ -43,6 +44,8 @@ CONVEYOR_EXTENSION = "isaacsim.asset.gen.conveyor"
 # Rail topics are NOT in contract v1 (the rail is 재범's 9/17 decision). Proposed names, same shape as the arm topics:
 # /m0609/rail/joint_states (JointState rail_x, rail_y, S) and /m0609/rail/joint_command (JointState position, R).
 RAIL_JOINTS = ("rail_x", "rail_y")
+RAIL_JOINTS_V2 = ("rail_x", "rail_y", "rail_z")
+V2 = layout_v2.default_v2()
 STAGE_ROOT = "/World/P3Pharmacy"
 M0609_LINKS = ("link_1", "link_2", "link_3", "link_4", "link_5", "link_6")
 BELT_PRIM = f"{STAGE_ROOT}/Belt"
@@ -70,6 +73,10 @@ PRESETS = {
     # /m0609/rail/joint_command and /m0609/gripper/command; the stage only follows commands and reports holding.
     "demo-ros-refill": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 5.0,
                         "rail_drive": VERIFIED_RAIL_DRIVE},
+    # Scene v2 (재범 9/18): 3-axis rail, four shelves, cylinder + module canisters, round bin and module hole; the
+    # arm node drives it like demo-ros-refill. Placeholder dimensions (p3sim/layout_v2.py).
+    "demo-ros-refill-v2": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 5.0,
+                           "rail_drive": VERIFIED_RAIL_DRIVE, "scene": "v2"},
     # No ROS: belt dispensing and the rail refill loop forever (what 마클2 runs for selfdemo refills).
     "selfdemo-refill": {"mode": "selfdemo", "loop": 0, "refill_loop": 0, "rail_drive": VERIFIED_RAIL_DRIVE},
 }
@@ -83,6 +90,11 @@ def build_parser():
     parser.add_argument("--preset", choices=sorted(PRESETS),
                         help="set argument defaults for a named run; explicit arguments still win (see README)")
     parser.add_argument("--mode", choices=("ros", "selfdemo"), default="selfdemo")
+    parser.add_argument("--scene", choices=("v1", "v2"), default="v1",
+                        help="v1: the 9/17-9/18 room (default, unchanged). v2: 3-axis rail, four shelves, two canister "
+                             "kinds, round bin and module hole (placeholder dimensions, ros refill only)")
+    parser.add_argument("--rail-z-limits", type=float, nargs=2, default=list(V2["rail_z_limits"]),
+                        metavar=("LOWER", "UPPER"), help="v2 rail_z (lift) joint limits, m")
     parser.add_argument("--belt-start", type=common.xyz, default=None,
                         help="belt top-surface point at the start; default: the dispenser outlet at --belt-top")
     parser.add_argument("--belt-top", type=common.positive_float, default=ROOM["belt_top"], help="belt top height, m")
@@ -268,11 +280,28 @@ def parse_args(argv=None):
 
 def room(args):
     """All static boxes, shelf cell centres, inlet centres, and the belt start, from the arguments."""
-    shelf, cells = roomlib.shelf_boxes(args.shelf_origin, args.shelf_cols, args.shelf_rows, tuple(args.shelf_cell),
-                                       args.shelf_depth, args.shelf_plinth)
-    dispenser, inlets, outlet = roomlib.dispenser_boxes(
-        args.dispenser_origin, args.dispenser_size, args.inlet_size, args.inlet_height, ROOM["inlet_wall"],
-        args.belt_top, ROOM["outlet_size"], inlet_gap=args.inlet_gap)
+    v2 = None
+    if getattr(args, "scene", "v1") == "v2":
+        shelf, v2_cells = layout_v2.shelves(V2)
+        cabinet, module_target = layout_v2.dispenser_with_hole(args.dispenser_origin, args.dispenser_size,
+                                                               V2["module_hole"])
+        bin_boxes, round_target = layout_v2.round_bin_boxes(V2["round_bin"])
+        face_y = args.dispenser_origin[1] - args.dispenser_size[1] / 2.0
+        _unused, _inlets, outlet = roomlib.dispenser_boxes(
+            args.dispenser_origin, args.dispenser_size, args.inlet_size, args.inlet_height, ROOM["inlet_wall"],
+            args.belt_top, ROOM["outlet_size"])
+        outlet_box = [roomlib.Box("DispenserOutlet", (outlet[0] + ROOM["outlet_size"][0] / 2, outlet[1],
+                                                      args.belt_top + ROOM["outlet_size"][2] / 2),
+                                  ROOM["outlet_size"], roomlib.COLORS["outlet"], "visual")]
+        dispenser = cabinet + [layout_v2.ledge_box(V2["ledge"], face_y, V2["round_bin"])] + bin_boxes + outlet_box
+        cells, inlets = {}, {}
+        v2 = {"cells": v2_cells, "targets": {"round": round_target, "module": module_target}}
+    else:
+        shelf, cells = roomlib.shelf_boxes(args.shelf_origin, args.shelf_cols, args.shelf_rows,
+                                           tuple(args.shelf_cell), args.shelf_depth, args.shelf_plinth)
+        dispenser, inlets, outlet = roomlib.dispenser_boxes(
+            args.dispenser_origin, args.dispenser_size, args.inlet_size, args.inlet_height, ROOM["inlet_wall"],
+            args.belt_top, ROOM["outlet_size"], inlet_gap=args.inlet_gap)
     belt_start = args.belt_start or (outlet[0], outlet[1], args.belt_top)
     half = args.belt_width / 2.0 + 0.03
     wall = roomlib.wall_boxes(args.wall_x, ROOM["wall_y_range"], ROOM["wall_height"], ROOM["wall_thickness"],
@@ -288,15 +317,17 @@ def room(args):
                                         (args.belt_top - args.belt_thickness) / 2),
                         (0.05, args.belt_width * 0.8, args.belt_top - args.belt_thickness),
                         roomlib.COLORS["belt_frame"], "fixed") for i, f in enumerate((0.1, 0.5, 0.9))]
-    return {"boxes": shelf + dispenser + wall + rails + loading + legs, "cells": cells, "inlets": inlets,
-            "belt_start": belt_start}
+    boxes = shelf + dispenser + wall + rails + loading + legs
+    if v2 is not None:
+        v2["obstacles"] = [layout_v2.aabb_of(box) for box in shelf + dispenser if box.kind == "fixed"]
+    return {"boxes": boxes, "cells": cells, "inlets": inlets, "belt_start": belt_start, "v2": v2}
 
 
 def validate(args):
     problems = []
     if args.shelf_cols < 1 or args.shelf_rows < 1:
         problems.append("--shelf-cols and --shelf-rows must be at least 1")
-    elif tuple(args.pick_cell) not in room(args)["cells"]:
+    elif getattr(args, "scene", "v1") == "v1" and tuple(args.pick_cell) not in room(args)["cells"]:
         problems.append(f"--pick-cell {args.pick_cell} is not a shelf cell")
     if args.room_canister_size[0] >= args.shelf_cell[0] or args.room_canister_size[2] >= args.shelf_cell[1]:
         problems.append("--room-canister-size does not fit a shelf cell")
@@ -405,7 +436,9 @@ def run(args):
                 ur5_ros = refill.RosBridge(ur5_cell.UR5_JOINTS, namespace="/amr_1", node_name="isaac_amr_1_arm")
             if args.robot_usd:
                 arm_ros = refill.RosBridge(args.arm_joints)  # calls rclpy.init(); JsonBridge reuses the context
-                arm_ros.add_rail_topics(RAIL_JOINTS)
+                arm_ros.add_rail_topics(RAIL_JOINTS_V2 if args.scene == "v2" else RAIL_JOINTS)
+                if args.scene == "v2":
+                    arm_ros.add_inventory_topic()
             ros = JsonBridge()
 
         from isaacsim.core.api import World
@@ -417,25 +450,43 @@ def run(args):
         refill.ensure_light(stage)
         layout = room(args)
         args.belt_start = layout["belt_start"]
+
+        def canister_home(key):
+            """Centre of the canister of shelf cell `key` standing on its cell (v1 keys (row, col), v2 cell ids)."""
+            if layout["v2"] is not None:
+                return layout_v2.canister_home(layout["v2"]["cells"][key])
+            x, y, z = layout["cells"][key]
+            return (x, y, z + args.room_canister_size[2] / 2.0)
         canisters = None
         if not args.no_room:
             with common.step(log, "build_room"):
                 scene.build_boxes(f"{STAGE_ROOT}/Room", layout["boxes"])
-                canisters = scene.build_canisters(f"{STAGE_ROOT}/Shelf", layout["cells"], args.room_canister_size,
-                                                  0.1, args.pick_cell)
-            log(f"room shelf_cells={len(layout['cells'])} pick_cell={args.pick_cell} "
-                f"pick_xyz={common.format_values(layout['cells'][tuple(args.pick_cell)])} "
-                f"inlet_a={common.format_values(layout['inlets']['a'])} "
-                f"inlet_b={common.format_values(layout['inlets']['b'])} "
-                f"belt_start={common.format_values(args.belt_start)} "
-                f"wall_x={args.wall_x}")
+                if layout["v2"] is None:
+                    canisters = scene.build_canisters(f"{STAGE_ROOT}/Shelf", layout["cells"],
+                                                      args.room_canister_size, 0.1, args.pick_cell)
+                else:
+                    canisters = scene.build_canisters_v2(f"{STAGE_ROOT}/Shelf", layout["v2"]["cells"], 0.1)
+            if layout["v2"] is None:
+                log(f"room shelf_cells={len(layout['cells'])} pick_cell={args.pick_cell} "
+                    f"pick_xyz={common.format_values(layout['cells'][tuple(args.pick_cell)])} "
+                    f"inlet_a={common.format_values(layout['inlets']['a'])} "
+                    f"inlet_b={common.format_values(layout['inlets']['b'])} "
+                    f"belt_start={common.format_values(args.belt_start)} "
+                    f"wall_x={args.wall_x}")
+            else:
+                kinds = sorted({c["type"] for c in layout["v2"]["cells"].values()})
+                log(f"room scene=v2 source={layout_v2.SOURCE} shelves={[s['name'] for s in V2['shelves']]} "
+                    f"cells={len(layout['v2']['cells'])} kinds={kinds} "
+                    f"round_bin={layout['v2']['targets']['round']} module_hole={layout['v2']['targets']['module']} "
+                    f"rail_z_limits={args.rail_z_limits}")
         arm = None
         if args.robot_usd:
             with common.step(log, "build_rail_and_mount_robot"):
                 arm_root, robot_prim, rail_names = scene.build_xy_rail_with_robot(
                     stage, f"{STAGE_ROOT}/Arm", str(Path(args.robot_usd).expanduser()), args.rail_origin,
                     args.rail_x_stroke, args.rail_y_limits, ROOM["rail_base_height"], args.carriage_height,
-                    args.rail_drive, args.robot_child, log)
+                    args.rail_drive, args.robot_child, log,
+                    z_limits=tuple(args.rail_z_limits) if args.scene == "v2" else None)
             for _ in range(15):
                 simulation_app.update()
             refill.override_drives(stage, robot_prim, args.arm_joints, args.arm_drive, False, "arm")
@@ -516,7 +567,10 @@ def run(args):
             bodies = [str(p.GetPath()) for p in Usd.PrimRange(stage.GetPrimAtPath(arm["root"]))
                       if p.HasAPI(UsdPhysics.RigidBodyAPI)]
             if canisters:
-                bodies.append(canisters[tuple(args.pick_cell)][0])
+                if layout["v2"] is None:
+                    bodies.append(canisters[tuple(args.pick_cell)][0])
+                else:
+                    bodies += [path for path, _obj in canisters.values()]
             contact_watch = diag.watch_contacts(stage, bodies, log, lambda: sim_clock["last"],
                                                 ignore_inside=arm["root"] + "/")
         set_belt(0.0)
@@ -753,7 +807,7 @@ def run(args):
                 trace.mark("m0609.set_joint_positions")
                 arm["articulation"].set_joint_positions(arm["home_positions"])
                 if arm.get("ros_refill"):
-                    arm["ros_refill"].update(local=None, closed=False, respawn_at=None)
+                    ros_refill_clear()
                 if arm.get("demo"):
                     demo = arm["demo"]
                     if demo["attach"] is not None:
@@ -763,8 +817,7 @@ def run(args):
             if canisters:  # canisters moved by refills go back to their cells
                 trace.mark(f"canisters.teleport_home(n={len(canisters)})")
                 for cell_key, (_path, obj) in canisters.items():
-                    x, y, z = layout["cells"][cell_key]
-                    obj.set_world_pose(position=np.array((x, y, z + args.room_canister_size[2] / 2.0)),
+                    obj.set_world_pose(position=np.array(canister_home(cell_key)),
                                        orientation=np.array([1.0, 0.0, 0.0, 0.0]))
                     obj.set_linear_velocity(np.zeros(3))
                     obj.set_angular_velocity(np.zeros(3))
@@ -929,8 +982,10 @@ def run(args):
 
         def ros_refill_update(closed):
             """--mode ros without --ros-refill-selfdemo: the arm node drives the rail + M0609 by topics. The stage
-            attaches the shelf canister when the gripper closes near it (holding), follows it, reports which inlet
-            it was released in and puts it back on the shelf after --respawn-delay-s. No IK here."""
+            attaches a canister when the gripper closes near it (holding), follows it, reports where it was released
+            and puts it back on its shelf cell after --respawn-delay-s. No IK here.
+            v1: the one pick-cell canister, released into inlet a/b. v2: the nearest of all shelf canisters, released
+            into the round bin or the module hole; the inventory topic follows every pick and respawn."""
             if arm is None or not canisters:
                 return
             ros_refill = arm.get("ros_refill")
@@ -941,49 +996,114 @@ def run(args):
                 links = {p.GetName(): str(p.GetPath()) for p in Usd.PrimRange(stage.GetPrimAtPath(arm["robot_prim"]))}
                 if args.grip_link not in links:
                     raise RuntimeError(f"link {args.grip_link!r} not under {arm['robot_prim']}")
-                pick_path, pick_obj = canisters[tuple(args.pick_cell)]
-                cell_xyz = layout["cells"][tuple(args.pick_cell)]
+                if layout["v2"] is None:
+                    candidates = {tuple(args.pick_cell): canisters[tuple(args.pick_cell)]}
+                else:
+                    candidates = dict(canisters)
                 ros_refill = {"grip": SingleXFormPrim(prim_path=links[args.grip_link], name="ros_grip"),
-                              "canister": pick_obj, "path": pick_path, "local": None, "closed": False,
-                              "home": (cell_xyz[0], cell_xyz[1], cell_xyz[2] + args.room_canister_size[2] / 2.0),
-                              "respawn_at": None}
+                              "candidates": candidates, "held": None, "local": None, "closed": False,
+                              "pending": {}, "last_release": None}
                 arm["ros_refill"] = ros_refill
-                log(f"refill_ros on canister={pick_path} home={common.format_values(ros_refill['home'])} "
-                    f"grip_link={args.grip_link} tcp_offset={args.tcp_offset} hold_distance={args.hold_distance} "
+                log(f"refill_ros on scene={args.scene} canisters={len(candidates)} "
+                    f"first={next(iter(candidates.values()))[0]} grip_link={args.grip_link} "
+                    f"tcp_offset={args.tcp_offset} hold_distance={args.hold_distance} "
                     f"respawn_delay_s={args.respawn_delay_s}")
+                publish_inventory()
             grip = ros_refill["grip"].get_world_pose()
             link_xyz, link_quat = tuple(map(float, grip[0])), tuple(map(float, grip[1]))
-            can = ros_refill["canister"].get_world_pose()
-            can_xyz, can_quat = tuple(map(float, can[0])), tuple(map(float, can[1]))
             if closed is not None and closed != ros_refill["closed"]:
                 ros_refill["closed"] = closed
                 tcp = refill.tcp_world(link_xyz, link_quat, args.tcp_offset)
-                distance = math.dist(tcp, can_xyz)
                 if closed:
-                    if refill.holding_state(True, tcp, can_xyz, args.hold_distance):
+                    poses = {key: ros_refill["candidates"][key][1].get_world_pose()
+                             for key in ros_refill["candidates"] if key not in ros_refill["pending"]}
+                    nearest = min(poses, key=lambda k: math.dist(tcp, tuple(map(float, poses[k][0]))), default=None)
+                    can_xyz = None if nearest is None else tuple(map(float, poses[nearest][0]))
+                    distance = math.inf if can_xyz is None else math.dist(tcp, can_xyz)
+                    if can_xyz is not None and refill.holding_state(True, tcp, can_xyz, args.hold_distance):
+                        can_quat = tuple(map(float, poses[nearest][1]))
+                        ros_refill["held"] = nearest
                         ros_refill["local"] = refill.relative_pose(link_xyz, link_quat, can_xyz, can_quat)
-                        ros_refill["respawn_at"] = None
                         log(f"refill_ros grasp attached distance={distance:.4f} "
-                            f"canister={common.format_values(can_xyz)} sim_time={sim_now():.3f}")
+                            f"canister={common.format_values(can_xyz)} cell={cell_label(nearest)} "
+                            f"sim_time={sim_now():.3f}")
+                        publish_inventory()
                     else:
                         log(f"refill_ros grasp miss distance={distance:.4f} limit={args.hold_distance} "
-                            f"tcp={common.format_values(tcp)} canister={common.format_values(can_xyz)}")
+                            f"tcp={common.format_values(tcp)} nearest={cell_label(nearest)} "
+                            f"canister={'-' if can_xyz is None else common.format_values(can_xyz)}")
                 elif ros_refill["local"] is not None:
-                    ros_refill["local"] = None
-                    inlet = roomlib.inlet_containing(can_xyz, layout["inlets"], args.inlet_size, ROOM["inlet_wall"])
-                    ros_refill["respawn_at"] = sim_now() + args.respawn_delay_s
-                    log(f"refill_ros released inlet={inlet or 'none'} canister={common.format_values(can_xyz)} "
-                        f"sim_time={sim_now():.3f} respawn_in_s={args.respawn_delay_s}")
+                    key = ros_refill["held"]
+                    obj = ros_refill["candidates"][key][1]
+                    can_xyz = tuple(map(float, obj.get_world_pose()[0]))
+                    ros_refill["local"], ros_refill["held"] = None, None
+                    ros_refill["pending"][key] = sim_now() + args.respawn_delay_s
+                    if layout["v2"] is None:
+                        inlet = roomlib.inlet_containing(can_xyz, layout["inlets"], args.inlet_size,
+                                                         ROOM["inlet_wall"])
+                        log(f"refill_ros released inlet={inlet or 'none'} canister={common.format_values(can_xyz)} "
+                            f"sim_time={sim_now():.3f} respawn_in_s={args.respawn_delay_s}")
+                    else:
+                        target = layout_v2.judge_target(can_xyz, layout["v2"]["targets"]["round"],
+                                                        layout["v2"]["targets"]["module"])
+                        ros_refill["last_release"] = {"cell": key, "canister_id": canister_id(key),
+                                                      "type": layout["v2"]["cells"][key]["type"], "target": target,
+                                                      "sim_time": round(sim_now(), 3)}
+                        log(f"refill_ros released cell={key} type={layout['v2']['cells'][key]['type']} "
+                            f"target={target} canister={common.format_values(can_xyz)} sim_time={sim_now():.3f} "
+                            f"respawn_in_s={args.respawn_delay_s}")
+                        publish_inventory()
             if ros_refill["local"] is not None:
                 ros_refill_follow()
-            elif ros_refill["respawn_at"] is not None and sim_now() >= ros_refill["respawn_at"]:
-                ros_refill["respawn_at"] = None
+            for key, due in list(ros_refill["pending"].items()):
+                if sim_now() < due:
+                    continue
+                del ros_refill["pending"][key]
+                obj = ros_refill["candidates"][key][1]
                 trace.mark("canister.teleport_respawn")
-                ros_refill["canister"].set_world_pose(position=np.array(ros_refill["home"]),
-                                                      orientation=np.array([1.0, 0.0, 0.0, 0.0]))
-                ros_refill["canister"].set_linear_velocity(np.zeros(3))
-                ros_refill["canister"].set_angular_velocity(np.zeros(3))
-                log(f"refill_ros respawn canister_home={common.format_values(ros_refill['home'])}")
+                obj.set_world_pose(position=np.array(canister_home(key)), orientation=np.array([1.0, 0.0, 0.0, 0.0]))
+                obj.set_linear_velocity(np.zeros(3))
+                obj.set_angular_velocity(np.zeros(3))
+                log(f"refill_ros respawn cell={cell_label(key)} "
+                    f"canister_home={common.format_values(canister_home(key))}")
+                publish_inventory()
+
+        def cell_label(key):
+            if key is None:
+                return "-"
+            return key if isinstance(key, str) else f"r{key[0]}c{key[1]}"
+
+        def canister_id(key):
+            return "can-" + cell_label(key).replace("/", "-")
+
+        def publish_inventory():
+            """v2 only: /m0609/shelf/inventory (JSON, transient local) with every cell's canister, the targets, the
+            obstacle boxes and the last release."""
+            if layout["v2"] is None or arm_ros is None:
+                return
+            ros_refill = arm.get("ros_refill") or {}
+            absent = set(ros_refill.get("pending", {}))
+            if ros_refill.get("held") is not None:
+                absent.add(ros_refill["held"])
+            present = {cell_id: cell_id not in absent for cell_id in layout["v2"]["cells"]}
+            message = layout_v2.inventory(layout["v2"]["cells"], present, layout["v2"]["targets"],
+                                          layout["v2"]["obstacles"], ros_refill.get("last_release"),
+                                          bridge.stamp(sim_clock["last"]),
+                                          rail={"names": list(arm["rail"]),
+                                                "limits": [[-args.rail_x_stroke / 2, args.rail_x_stroke / 2],
+                                                           list(args.rail_y_limits), list(args.rail_z_limits)],
+                                                "origin": [args.rail_origin[0], args.rail_origin[1],
+                                                           args.rail_origin[2] + args.carriage_height]})
+            arm_ros.publish_inventory(json.dumps(message, separators=(",", ":")))
+            log(f"refill_ros inventory present={sum(present.values())}/{len(present)} "
+                f"last_release={ros_refill.get('last_release')}")
+
+        def ros_refill_clear():
+            """Reset / STOP recovery: drop the attachment; canisters go home through the reset itself."""
+            ros_refill = arm.get("ros_refill") if arm is not None else None
+            if ros_refill:
+                ros_refill.update(local=None, held=None, closed=False, pending={})
+                publish_inventory()
 
         def ros_refill_follow():
             ros_refill = arm.get("ros_refill") if arm is not None else None
@@ -992,11 +1112,12 @@ def run(args):
             grip = ros_refill["grip"].get_world_pose()
             link_xyz, link_quat = tuple(map(float, grip[0])), tuple(map(float, grip[1]))
             local_xyz, local_quat = ros_refill["local"]
+            obj = ros_refill["candidates"][ros_refill["held"]][1]
             trace.mark("canister.teleport_follow")
-            ros_refill["canister"].set_world_pose(position=np.array(refill.tcp_world(link_xyz, link_quat, local_xyz)),
-                                                  orientation=np.array(refill.quat_multiply(link_quat, local_quat)))
-            ros_refill["canister"].set_linear_velocity(np.zeros(3))
-            ros_refill["canister"].set_angular_velocity(np.zeros(3))
+            obj.set_world_pose(position=np.array(refill.tcp_world(link_xyz, link_quat, local_xyz)),
+                               orientation=np.array(refill.quat_multiply(link_quat, local_quat)))
+            obj.set_linear_velocity(np.zeros(3))
+            obj.set_angular_velocity(np.zeros(3))
 
         def something_held():
             demo = arm.get("demo") if arm is not None else None
@@ -1029,6 +1150,10 @@ def run(args):
             if arm is None:
                 return
             if "demo" not in arm:
+                if layout["v2"] is not None:
+                    arm["demo"] = None
+                    log("refill_demo off: scene v2 is driven by the arm node (--preset demo-ros-refill-v2)")
+                    return
                 arm["demo"] = setup_refill_demo(arm, layout, canisters) if canisters else None
                 if not canisters:
                     log("refill_demo off: --no-room has no shelf canisters")
@@ -1358,7 +1483,7 @@ def run(args):
                 pool.release_all()
                 model.reset()
                 if arm is not None and arm.get("ros_refill"):
-                    arm["ros_refill"].update(local=None, closed=False, respawn_at=None)
+                    ros_refill_clear()
                 if arm is not None and arm.get("demo"):
                     arm["demo"].update(seq=None, closed=False, rail_hold=None, respawn_check=None, arm_cmd=None)
                     if arm["demo"]["attach"] is not None:

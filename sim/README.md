@@ -788,6 +788,19 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 
 팔 노드(`--preset demo-ros-refill`)에도 같은 속도·가속을 보냈다(팔 세션, 9/18): 관절 80% 2.094/2.094/2.513/3.142/3.142/3.142 rad/s(joint_3 은 코드 반올림이 2.514), 가속 4/4/4/6/6/6 rad/s², TCP 0.8 m/s·1.0 m/s², 레일 0.8 m/s·1.0 m/s².
 
+### 조제실 장면 v2 (`--preset demo-ros-refill-v2`, 재범 9/18)
+
+실제 시나리오에 가깝게 바꾼 장면이다. **치수는 전부 임시값**이고(`p3sim/layout_v2.py` `default_v2()`, 출처 "임시"), 세준 실제 USD 로 옮길 때 바뀐다. 기존 장면·preset(`demo-ros`, `demo-ros-refill`, `selfdemo-refill`)은 그대로이고 `--scene v2`(또는 새 preset)로만 켠다. v2 는 팔 노드가 구동한다(스테이지 selfdemo 보충 없음). **Isaac 미실행.**
+
+- **레일 3축**: `rail_x` ±1.20, `rail_y` −0.10..0.33, **`rail_z` 0..0.40**(`--rail-z-limits`, 녹색 승강판). 베이스 = (`rail_x`, 0.30 + `rail_y`, 0.60 + `rail_z`). `/m0609/rail/*` 이름이 [`rail_x`, `rail_y`, `rail_z`] 가 된다(v1 장면에 `rail_z` 를 보내면 그 메시지는 통째로 버려진다).
+- **선반 4개**(앞면 y 0.75, 깊이 0.32, 칸 0.30×0.30, 2열×2단): 바닥 `floor_left`(x −1.30..−0.70)·`floor_right`(x −0.60..0.00), 그 위에 `upper_left`·`upper_right`(바닥 z 0.90). 위 선반 윗단만 위가 열려 있다(`access: top`), 나머지는 앞 접근(`front`).
+- **약통 2종, 칸마다 하나(16개)**: 바닥 선반 = `cylinder`(지름 0.07, 높이 0.12, 품목 `drug-amox`), 위 선반 = `module`(x 0.06 × y 0.10 × z 0.14 세움, 품목 `drug-ibu`). 배정은 임시.
+- **원형 수납통(round)**: 조제기 앞 받침판 위, 중심 (0.90, 0.56), 안지름 0.10, 안쪽 바닥 z 0.86, 테두리 z 0.98. 원통을 위에서 넣는다.
+- **모듈 구멍(module)**: 조제기 앞면(y 0.70)에 입구 중심 (1.15, 0.70, 1.02), 열림 x 0.08 × z 0.16, 깊이 0.15, 넣는 방향 +y. 조제기 몸체를 구멍 둘레로 나눈 상자들(`DispenserFront*`)로 만든다.
+- **판정**: 닫기 명령 틱에 TCP–약통 중심이 `--hold-distance`(0.08) 안인 가장 가까운 약통을 붙인다. 열 때 약통 중심이 수납통 안쪽 원기둥 안이면 `target=round`, 앞면을 넘어(절반 넘게) 구멍 단면 안이면 `module`, 아니면 `none`(`refill_ros released cell=… type=… target=…`). 놓고 `--respawn-delay-s`(2.0 sim s) 뒤 원래 칸으로 돌아간다 — 5분 연속 보충이 끊기지 않는다.
+- **재고 토픽** `/m0609/shelf/inventory`(std_msgs/String JSON, reliable + transient local, depth 1): 기동·집힘·놓기·재배치 때 전체를 낸다. `items`(item_id → type), `rail`(이름·한계·베이스 원점), 칸마다 `cell`·`canister_id`·`item`·`type`·`access`·`present`·`pose.xyz`(약통 중심)·`size`, `targets`(round·module), `obstacles`(월드 축 정렬 `name`·`center`·`size` — 팔 #168 clearance 모델과 같은 꼴), `last_release`. 계약 v1 밖(팔 세션과 맞춘 제안).
+- Isaac 없이 같은 JSON: `python3 sim/standalone/pharmacy_layout_json.py --scene v2`.
+
 ### 재범 실습3 대응 (9/18)
 
 실습3 = 9/18 master02 창 모드, sim `7cd4b90`(main `eda7cb4` 와 실행 코드 같음). A = `--preset selfdemo-refill` 4바퀴, B = `--preset demo-ros-refill` + 팔 노드. 확인된 것: 속도(한 바퀴 64 s → 28 s, 재범 "괜찮다"), 레일 모양(재범 "괜찮다"), Ctrl-C exit 0, B 에서 팔 노드가 `/m0609/refill` 보충 성공. 새 문제 셋과 대응이다(**대응은 Isaac 미실행**).
