@@ -79,16 +79,16 @@ def test_select_takes_the_largest_clearance_and_refuses_below_the_minimum():
     targets = [P.Target('t', (0.0, 0.0, 0.0), goal)]
     seeds = [HOME, tuple(q + 0.05 for q in HOME), tuple(q - 0.05 for q in HOME)]
     scores = iter([0.02, 0.05, 0.03])
-    sel = P.select(m, targets, seeds, lambda path: (next(scores), 'x'), 0.01)
+    sel = P.select(m, targets, seeds, lambda path, floor: (next(scores), 'x'), 0.01)
     # 세 시드가 같은 해로 모이면 한 번만 잰다. 그래도 고른 해의 여유는 잰 값 중 최대다.
     assert sel.candidate is not None and sel.candidate.clearance == 0.02
-    sel = P.select(m, targets, seeds, lambda path: (0.004, 'link_6-Board'), 0.01)
+    sel = P.select(m, targets, seeds, lambda path, floor: (0.004, 'link_6-Board'), 0.01)
     assert sel.candidate is None and '0.004' in sel.reason and 'link_6-Board' in sel.reason
 
 
 def test_select_reports_ik_failure():
     far = kin.Pose((3.0, 0.0, 0.0), (0.0, 0.0, 0.0, 1.0))
-    sel = P.select(model(), [P.Target('t', (0.0, 0.0, 0.0), far)], [HOME], lambda path: (1.0, ''), 0.0)
+    sel = P.select(model(), [P.Target('t', (0.0, 0.0, 0.0), far)], [HOME], lambda path, floor: (1.0, ''), 0.0)
     assert sel.candidate is None and sel.rejected == [(0, 'ik')]
 
 

@@ -313,7 +313,7 @@ def plan_leg(model, points, rail, scene, link_boxes, tcp_offset, seeds, params, 
     orientation = tool_quat(yaw)
     targets = [P.Target(phase, rail, kin.Pose(to_base(p, rail, scene), orientation)) for phase, p in points]
 
-    def clearance_of(path):
+    def clearance_of(path, stop_below=-math.inf):
         # 접힌 자세 → 점들 → 접힌 자세. 구간 끝에 접힌 자세로 돌아가 레일을 옮긴다.
         route = [tuple(fold)] + list(path) + [tuple(fold)]
         full = [route[0]]
@@ -321,20 +321,25 @@ def plan_leg(model, points, rail, scene, link_boxes, tcp_offset, seeds, params, 
             full += seq.interpolate(a, b, joint_step)
         samples = [('x', j, rail, carrying) for j in full]
         everything = obstacles_at(scene, rail)
+        shift = params.min_clearance - params.canister_min
         # base_link 은 승강판 위에 붙어 있어 레일 부품과는 재지 않는다. 나머지 링크는 레일 부품도 잰다(관통 방지).
         arm = [b for b in link_boxes if b.link not in ('canister', 'base_link')]
-        hits = C.clearance_table(samples, arm, tcp_offset, everything, scene.base_origin)
-        hits += C.clearance_table(samples, [b for b in link_boxes if b.link == 'base_link'], tcp_offset,
-                                  scene.obstacles, scene.base_origin)
-        if carrying:
+        worst = C.worst_clearance(samples, arm, tcp_offset, everything, scene.base_origin, stop_below)
+        worst_value = worst.distance
+        if worst_value >= stop_below:
+            hit = C.worst_clearance(samples, [b for b in link_boxes if b.link == 'base_link'], tcp_offset,
+                                    scene.obstacles, scene.base_origin, stop_below)
+            if hit.distance < worst_value:
+                worst, worst_value = hit, hit.distance
+        if carrying and worst_value >= stop_below:
             skip = OWN_TARGET_PREFIXES.get(own_target, ())
             boxes = [o for o in everything if not o.name.startswith(skip)]
-            hits += C.clearance_table(samples, [b for b in link_boxes if b.link == 'canister'], tcp_offset, boxes,
-                                      scene.base_origin)
-        shift = params.min_clearance - params.canister_min
-        worst = min(hits, key=lambda h: h.distance + (shift if h.link == 'canister' else 0.0))
-        value = worst.distance + (shift if worst.link == 'canister' else 0.0)
-        return value, f'{worst.link}-{worst.box} {worst.distance:.3f} z {worst.point[2]:.2f}'
+            hit = C.worst_clearance(samples, [b for b in link_boxes if b.link == 'canister'], tcp_offset, boxes,
+                                    scene.base_origin, stop_below - shift)
+            if hit.distance + shift < worst_value:
+                worst, worst_value = hit, hit.distance + shift
+        z = worst.point[2] if worst.point is not None else float('nan')
+        return worst_value, f'{worst.link}-{worst.box} {worst.distance:.3f} z {z:.2f}'
 
     return P.select(model, targets, seeds, clearance_of, params.min_clearance)
 

@@ -152,12 +152,28 @@ def clearance_table(points, link_boxes, tcp_offset, boxes=STAGE_BOXES, base_orig
 
     멀리 있는 박스는 경계구로 먼저 걸러 낸다(OBB 경계구와 박스 사이 거리가 지금 최솟값보다 크면 건너뛴다).
     """
+    return _table(points, link_boxes, tcp_offset, boxes, base_origin, None)
+
+
+def worst_clearance(points, link_boxes, tcp_offset, boxes, base_origin=BASE_ORIGIN, stop_below=None):
+    """경로 전체에서 가장 가까운 한 곳(Hit). 여러 링크·단계 중 최솟값만 필요할 때 쓴다(계획).
+
+    가지치기를 전체 최솟값으로 해 clearance_table 보다 빠르다. stop_below 를 주면 그보다 가까운 곳을 찾는 즉시
+    멈춘다(그 후보는 어차피 뽑히지 않는다). 없으면 Hit(distance=inf).
+    """
+    hits = _table(points, link_boxes, tcp_offset, boxes, base_origin, stop_below)
+    return min(hits, key=lambda h: h.distance) if hits else Hit('', '', math.inf, '', None)
+
+
+def _table(points, link_boxes, tcp_offset, boxes, base_origin, stop_below):
+    """clearance_table·worst_clearance 본체. stop_below 가 None 이면 칸별, 아니면 전체 최솟값으로 가지친다."""
+    global_min = stop_below is not None
     best = {}
     order = []
     for phase, joints, rail, carrying in points:
         for link, _, center, axes, half in link_boxes_world(joints, rail, link_boxes, tcp_offset, carrying,
                                                             base_origin):
-            key = (phase, link)
+            key = ('', '') if global_min else (phase, link)
             if key not in best:
                 order.append(key)
                 best[key] = Hit(phase, link, math.inf, '', None)
@@ -170,6 +186,8 @@ def clearance_table(points, link_boxes, tcp_offset, boxes=STAGE_BOXES, base_orig
                 distance, point = obb_box_distance(center, axes, half, box)
                 if distance < best[key].distance:
                     best[key] = Hit(phase, link, distance, box.name, point)
+                    if global_min and distance < stop_below:
+                        return [best[key]]
     return [best[key] for key in order]
 
 

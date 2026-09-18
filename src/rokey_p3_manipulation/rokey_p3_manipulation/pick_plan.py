@@ -82,8 +82,9 @@ def wrist_safe(path):
 def select(model, targets, seeds, clearance_of, minimum):
     """시드마다 목표 전체를 풀고, 경로 여유가 가장 큰 해를 고른다.
 
-    clearance_of(joints 목록) → (최소 여유 m, 그 자리 설명). 여유가 minimum 보다 작으면 고르지 않고 이유를 돌려준다.
-    같은 해(관절 차 1e-4 rad 안)는 한 번만 잰다.
+    clearance_of(joints 목록, stop_below) → (최소 여유 m, 그 자리 설명). stop_below 보다 작은 것을 찾으면 더 재지 않아도
+    된다(지금까지 가장 좋은 해와 minimum 중 큰 값을 준다. 그보다 작으면 어차피 뽑히지 않는다).
+    여유가 minimum 보다 작으면 고르지 않고 이유를 돌려준다. 같은 해(관절 차 1e-4 rad 안)는 한 번만 잰다.
     """
     candidates, rejected, seen = [], [], []
     for index, seed in enumerate(seeds):
@@ -98,7 +99,8 @@ def select(model, targets, seeds, clearance_of, minimum):
                for other in seen):
             continue
         seen.append(path)
-        clearance, worst = clearance_of(path)
+        floor = max([minimum] + [c.clearance for c in candidates])
+        clearance, worst = clearance_of(path, floor)
         candidates.append(Candidate(index, path, clearance, worst))
     if not candidates:
         return Selection(None, rejected, 'IK 해가 없다')
