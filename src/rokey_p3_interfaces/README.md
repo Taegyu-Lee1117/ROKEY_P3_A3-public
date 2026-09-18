@@ -2,7 +2,8 @@
 
 P3 메시지·서비스·액션이다. [시나리오 7절](../../docs/planning/scenario.md#7-이-시나리오가-요구하는-계약-항목)의
 후보 이름을 파일로 옮겼고, 이름과 규칙은 [계약 v1](../../docs/architecture/delivery-contract-v1.md)이 정한다.
-**계약은 아직 `proposed` 다.** 9/17 저녁 스텁 한 바퀴(`v0.2.0`)가 이 이름들로 돌면 팀이 accepted 로 바꾼다.
+**계약 문서의 상태는 아직 `proposed` 다**(계약 머리). 스텁 한 바퀴는 `v0.2.0` 부터 이 이름들로 돌고, CI 의 L2(`rokey_p3_bringup` 테스트)가 PR 마다 다시 돌린다.
+accepted 로 바꾸는 것은 팀 결정이다.
 지금 파일 버전은 **v1.1** 이고 v1 과의 차이는 [계약 10절](../../docs/architecture/delivery-contract-v1.md#10-인터페이스-v11-변경-목록)에 있다.
 
 이 패키지는 **orchestration 담당이 소유**한다. 필드를 바꾸려면

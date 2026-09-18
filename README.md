@@ -125,12 +125,12 @@ ruff check .          # pipx install ruff==0.15.8
 
 ### 6. 아직 없는 것
 
-- **Isaac Sim 실행 절차: 아직 없음.** standalone 실행 파일이 저장소에 없다. Isaac Sim 은 ROS 를 source 하지 않은 별도 터미널에서 띄운다 — [`sim/README.md`](sim/README.md).
+- **Isaac Sim 실행 절차는 이 README 에 없다.** 실행 스크립트(`sim/standalone/`)와 preset 은 [`sim/README.md`](sim/README.md), `master02` 에서 실제로 친 명령은 [runbook](docs/runbooks/)과 [실습 기록](docs/practice/README.md)에 있다. Isaac Sim 은 ROS 를 source 하지 않은 별도 터미널에서 띄운다.
 - **여러 PC 에 노드를 나눠 띄우는 절차: 아직 없음.** 통신 준비는 [ROS 2 유선 폐쇄망 구성](docs/setup/ros2-wired-network.md), 호스트 배치 초안은 [계약 1절](docs/architecture/delivery-contract-v1.md#1-노드와-배치).
 
 ### 확인 출처
 
-실제 Isaac Sim 이나 여러 PC 로 돌린 기록은 아직 없다. 아래는 모두 한 PC 안에서 스텁으로 확인한 것이다.
+아래는 모두 한 PC 안에서 스텁으로 확인한 것이다. `master02` 한 대에서 Isaac Sim 과 함께 돌린 기록은 [실습 기록](docs/practice/README.md)(9/18)에 있다. 여러 PC 로 돌린 기록은 아직 없다.
 
 | 단계 | 누가·어디서·무엇으로 확인했나 |
 | --- | --- |
@@ -155,7 +155,7 @@ ruff check .          # pipx install ruff==0.15.8
 | [`experiments/`](experiments/README.md) | 실험 설계(protocol) | D4 pilot 부터 |
 | [`evidence/`](evidence/README.md) | 실행 기록, 검토, 배포 이력 | D4 pilot 부터. **D7 acceptance 는 필수** |
 | [`tools/`](tools/README.md), [`tests/`](tests/README.md), [`schemas/`](schemas/README.md) | 저장소 자동 검사와 기록 형식 | 건드릴 일 거의 없음 |
-| `web/` | 관제 웹(프론트 정적 페이지, 백엔드 게이트웨이). colcon 제외 | 시연 화면. 프론트·백엔드 세션 |
+| [`web/`](web/README.md) | 관제 웹(프론트 정적 페이지, 백엔드 게이트웨이). colcon 제외 | 시연 화면. 프론트·백엔드 세션 |
 | [`inbox/`](inbox/README.md) | 정리 전 메모·받은 자료 | 아무 때나 |
 
 원본 로그·rosbag·영상·가중치는 Git 에 넣지 않는다. 외부 저장소에 두고 `evidence/` 에 위치와 해시만 적는다.

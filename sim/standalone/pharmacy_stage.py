@@ -187,6 +187,12 @@ def build_parser():
                         help="viewport camera at start (실습7-a4: the default camera stood behind the corridor wall). "
                              "overview: rail, robot, shelves, dispenser and bins; shelves / bins: close-ups. "
                              "none keeps Kit's default (the default; demo-ros-refill-v2 sets overview)")
+    parser.add_argument("--window-half", choices=("left", "right"), default=None,
+                        help="put the Isaac window on one half of the screen (재범 9/18: Isaac left, 관제 웹 "
+                             "right); sets the window size, position and render resolution. Window managers may "
+                             "ignore the position; fall back to Super+Left on GNOME")
+    parser.add_argument("--screen-size", type=int, nargs=2, default=[1920, 1080], metavar=("WIDTH", "HEIGHT"),
+                        help="screen pixels for --window-half")
     parser.add_argument("--robot-usd", help="M0609 + gripper USD; mounts it on the 2-axis rail (omit for no robot)")
     parser.add_argument("--robot-child", default="m0609", help="robot prim name under the USD defaultPrim")
     parser.add_argument("--arm-joints", nargs=6, default=list(refill.DEFAULT_ARM_JOINTS), metavar="NAME")
@@ -434,9 +440,15 @@ def run(args):
     from isaacsim import SimulationApp
 
     app_config = refill.simulation_app_config(args)
+    app_config["extra_args"] = []
+    if args.window_half and not args.headless and not args.livestream:
+        half = views.window_half(args.window_half, args.screen_size)
+        app_config["extra_args"] += half.pop("extra_args")
+        app_config.update(half)
+        log(f"window half={args.window_half} screen={args.screen_size} config={app_config}")
     if args.kit_log_file:
         Path(args.kit_log_file).expanduser().parent.mkdir(parents=True, exist_ok=True)
-        app_config["extra_args"] = diag.kit_log_args(str(Path(args.kit_log_file).expanduser()), args.kit_log_verbose)
+        app_config["extra_args"] += diag.kit_log_args(str(Path(args.kit_log_file).expanduser()), args.kit_log_verbose)
     simulation_app = SimulationApp(app_config)
     stop_event = threading.Event()
     clock.install_sigint_handler(stop_event)
@@ -676,6 +688,18 @@ def run(args):
                 set_camera_view(eye=list(eye), target=list(target), camera_prim_path="/OmniverseKit_Persp")
                 log(f"viewport view={args.view} scene={args.scene} eye={common.format_values(eye)} "
                     f"target={common.format_values(target)}")
+                try:  # 재범 9/18 half screen: the real image size and apertures decide what the view shows
+                    from omni.kit.viewport.utility import get_active_viewport
+                    from pxr import UsdGeom
+
+                    viewport = get_active_viewport()
+                    cam = UsdGeom.Camera(stage.GetPrimAtPath("/OmniverseKit_Persp"))
+                    log(f"viewport camera resolution={getattr(viewport, 'resolution', None)} "
+                        f"fill_frame={getattr(viewport, 'fill_frame', None)} "
+                        f"focal={cam.GetFocalLengthAttr().Get()} h_aperture={cam.GetHorizontalApertureAttr().Get()} "
+                        f"v_aperture={cam.GetVerticalApertureAttr().Get()}")
+                except Exception as exc:  # diagnostics only
+                    log(f"viewport camera unavailable {type(exc).__name__}: {exc}")
             except Exception as exc:  # a camera pose must not stop the stage
                 log(f"viewport view={args.view} failed {type(exc).__name__}: {exc}")
         # What PhysX parsed for the belt right after the first play (9/17: a run keeps 0.24 or 0.15 m/s for its whole
