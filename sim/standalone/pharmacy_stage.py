@@ -298,7 +298,8 @@ def v2_rail_info(args):
                        list(args.rail_z_limits)],
             "origin": [args.rail_origin[0], args.rail_origin[1], args.rail_origin[2] + args.carriage_height],
             "parts": layout_v2.rail_parts(args.rail_origin, args.rail_x_stroke, args.rail_y_limits,
-                                          ROOM["rail_base_height"], args.carriage_height)}
+                                          ROOM["rail_base_height"], args.carriage_height,
+                                          lift_travel=float(args.rail_z_limits[1]))}
 
 
 def room(args):
@@ -1152,7 +1153,8 @@ def run(args):
             if rail_overlap["parts"] is None:
                 rail_overlap["parts"] = layout_v2.rail_parts(args.rail_origin, args.rail_x_stroke, args.rail_y_limits,
                                                              ROOM["rail_base_height"], args.carriage_height,
-                                                             lift=args.scene == "v2")
+                                                             lift=args.scene == "v2",
+                                                             lift_travel=float(args.rail_z_limits[1]))
             positions = arm["articulation"].get_joint_positions()
             if positions is None:
                 return
