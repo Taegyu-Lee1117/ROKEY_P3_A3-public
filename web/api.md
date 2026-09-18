@@ -18,7 +18,15 @@ ROKEY_P3_A3 병원 약제 배송 시뮬의 ROS 2 상태를 브라우저로 내�
 | 필드 | 뜻 |
 |---|---|
 | `sim_s` | 시뮬 시각(초, float). ROS `header.stamp` 기준. |
-| `wall` | 서버가 수신한 실제 시각. ISO 8601 UTC, 밀리초 3자리 (`2026-09-17T08:12:03.412Z`). |
+| `wall` | 서버가 **수신한** 실제 시각. ISO 8601 UTC, 밀리초 3자리 (`2026-09-17T08:12:03.412Z`). |
+| `server_time` | 서버가 **이 snapshot 을 만든** 실제 시각. 같은 형식·같은 시계다. |
+
+**`server_time` 과 모든 `wall`·`accept_after_wall` 은 같은 시계에서 나온다**(서버의 UTC 벽시계).
+그래서 서로 빼는 것이 정당하다. **브라우저 시계와는 섞지 마라** — 뺄셈의 기준은 언제나
+`server_time` 이지 `Date.now()` 가 아니다.
+
+> 다만 **서버가 계산해 주는 값이 있으면 그걸 써라**(`age_wall_s`, `accept_in_s`). 빼기를
+> 안 하는 것이 가장 안전하다.
 
 판정·정렬은 `sim_s` + `epoch`, 신선도(stale) 판정은 `wall` 을 쓴다. 섞지 않는다.
 
@@ -284,7 +292,12 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
 
 ### 1.1 신선도(stale) 기준
 
-**신선도는 언제나 `wall` 로 잰다** — 수신 노드의 steady clock 기준이다(계약 4절). sim 아니다.
+**신선도는 언제나 `wall` 로 잰다** — sim 아니다(계약 4절).
+
+> **알려진 차이**: 계약 4절과 `status_monitor` 는 **steady clock**(`time.monotonic()`)으로 재는데,
+> 이 서버는 **시스템 UTC 벽시계**로 잰다. 평소에는 같지만, 서버 시계가 뛰면(NTP 보정 등)
+> 나이와 `stale` 이 한 번 틀어진다. 교육장 유선망에서 NTP 가 이미 안정된 상태라면 실질 위험은
+> 낮지만 **계약과 어긋나는 것은 사실이다.** §12.2 에 미해결로 적어 둔다.
 
 | 대상 | 임계 | 발행 주기 | 근거 |
 |---|---|---|---|
@@ -1211,6 +1224,7 @@ python -m app.main --mock --mock-fault stale:m0609_at_home,refill_fail
 | 긴급 `ARRIVING` 알람 | `pharmacy_only` 는 병동에 가지 않아 `ARRIVING` 이 안 나온다 |
 | 배송 완주(`DELIVERED`·`SUCCESS`) | 같은 이유. `SUCCESS` 는 애초에 orchestrator 가 발행하지 않는다(§1) |
 | 여러 AMR | 스택이 `amr_1` 하나만 띄운다 |
+| **신선도를 steady clock 으로 재기** | 계약 4절·`status_monitor` 는 `time.monotonic()` 인데 이 서버는 시스템 UTC 벽시계를 쓴다(§1.1). 서버 시계가 뛰면 나이·`stale` 이 한 번 틀어진다. 고치려면 `WorldState` 가 항목마다 monotonic 을 같이 들고 `_age` 가 그것으로 재야 한다 |
 
 ### 12.3 mock 이 만들지 못하는 조건
 
