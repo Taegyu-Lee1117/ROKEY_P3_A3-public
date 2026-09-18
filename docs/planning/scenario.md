@@ -83,7 +83,7 @@ D1 자산 표([기획서 3.1](p3-project-plan.md#31-씬에셋-후보))에 더해
 | 후보 | 확인할 것 |
 | --- | --- |
 | `Isaac/Robots/Clearpath/` Ridgeback + UR5 | 5.1 설치본에 있는지. 베이스는 바퀴 물리가 아니라 dummy prismatic x·y, revolute z 조인트 속도 제어다. 라이다·odom·ROS2 그래프는 직접 붙인다 |
-| [`isaacsim.asset.gen.conveyor`](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/py/source/extensions/isaacsim.asset.gen.conveyor/docs/index.html) | 강체에 표면 속도를 주는 방식. 봉투가 벨트 위를 미끄러져 끝 정지 위치에 서는 물리와 정지 센서 |
+| [`isaacsim.asset.gen.conveyor`](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/py/source/extensions/isaacsim.asset.gen.conveyor/docs/index.html) | 강체에 표면 속도를 주는 방식. 봉투가 벨트 위를 미끄러져 끝 정지 위치에 서는 물리와 정지 센서. 9/18 결정: 병원 씬 이식에서는 우리 벨트(xform 몸체)를 쓰고 씬의 벨트는 끈다([#215 코멘트](https://github.com/jaebeom/ROKEY_P3_A3/pull/215#issuecomment-5728694347)) |
 | 얇은 강체 상자 + QR 텍스처 | 봉투. UR5 손 카메라 거리에서 QR이 읽히는 해상도 |
 | Replicator | 봉투 YOLO 학습용 합성 데이터 |
 
@@ -263,3 +263,4 @@ D1 자산 표([기획서 3.1](p3-project-plan.md#31-씬에셋-후보))에 더해
 | 2026-09-16 | 원안 도판 추가, 적재 위치를 조제실 문 밖으로 정정 | [#22](https://github.com/jaebeom/ROKEY_P3_A3/pull/22) |
 | 2026-09-16 | 조제실 트레이 제거. 조제기가 봉투를 QR 위로 벨트에 직접 배출, 벨트 끝에서 Ridgeback_UR5가 집어 상판 칸에 적재 | [#23](https://github.com/jaebeom/ROKEY_P3_A3/pull/23) |
 | 2026-09-17 | M0609 를 조제실 고정에서 2축 레일 위로(재범 결정, 문서 반영 제안). 레일 토픽의 계약 반영은 미결정 | [#101](https://github.com/jaebeom/ROKEY_P3_A3/pull/101) |
+| 2026-09-18 | 병원 씬 이식 결정(재범): M0609 기준 우선 설계(씬 M0617 끔), 조제실 원점 A `0.25 13.3 0 0`, 우리 벨트(씬 벨트 끔), `/clock` 은 우리 스테이지 하나. 이 절 밖의 본문(2축 레일, 약통, 마스터 배치)은 아직 고치지 않았다 | [#215 코멘트](https://github.com/jaebeom/ROKEY_P3_A3/pull/215#issuecomment-5728694347) |
