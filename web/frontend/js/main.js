@@ -235,34 +235,40 @@ function waitLeft(snap) {
   return ` (약 ${left.toFixed(1)}초)`;
 }
 
-/** 고른 주문 중 "지금 넣으면 거부될" 것을 찾는다.
+/** 고른 주문 중 "지금 넣으면 서버가 거부할" 것을 찾는다.
  *
- *  **버튼을 잠그지는 않는다.** 보충은 28-34 sim s 이고 실패할 수 있어서, 잠그면
- *  실패했을 때 영영 안 풀리고 사람이 눌러 볼 수단조차 없어진다. 대신 미리 알리고
- *  누르는 것은 사람이 정한다 — 누르면 서버가 정확한 사유(refill_in_progress)를 준다.
+ *  **판정은 서버가 한다**(409 `refill_in_progress`). 이 함수는 누르기 전에 미리
+ *  알리기 위한 **표시용**이고 판정이 아니다. 그래서 서버와 **같은 규칙**을 쓴다
+ *  (api.md §0.4) — 어긋나면 화면이 "거부됩니다" 라고 해놓고 서버는 받거나 그 반대가 된다.
  *
- *  판정은 지금 있는 필드로 한다: paused_item_ids / refilling_item_ids / slots[].count.
- *  서버가 그 code 를 내기 시작하면 이 사전 판정은 지우고 서버 사유만 쓴다 —
- *  같은 규칙이 두 곳에 살면 어긋난다. */
-function blockedOrders() {
+ *    - `paused_item_ids` 에 있거나
+ *    - 그 약품 슬롯이 **전부** count == 0 이거나 active == false
+ *    - **슬롯에 아예 없으면 판단하지 않는다** (모르는 것으로 거부하지 않는다)
+ *
+ *  버튼은 잠그지 않는다. 보충은 28-34 sim s 이고 실패할 수 있어서, 잠그면 실패했을 때
+ *  영영 안 풀리고 사람이 눌러 볼 수단조차 없어진다.
+ */
+function refillBlockedOrders() {
   const snap = store.state.snapshot;
   const d = snap && snap.dispenser;
   if (!d || !pool || !selected.size) return [];
 
   const byId = new Map(pool.orders.map((o) => [o.orderId, o]));
-
-  // 슬롯에 그 약이 아예 없으면 **막지 않는다.** 모르는 것으로 거부하면 안 된다.
-  // (없는 약의 재고를 0 으로 읽어 막던 버그가 있었다.)
-  const stock = new Map();
-  for (const sl of d.slots) stock.set(sl.itemId, (stock.get(sl.itemId) || 0) + sl.count);
+  const slotsOf = new Map();
+  for (const sl of d.slots) {
+    if (!slotsOf.has(sl.itemId)) slotsOf.set(sl.itemId, []);
+    slotsOf.get(sl.itemId).push(sl);
+  }
 
   const out = [];
   for (const id of selected) {
     const o = byId.get(id);
     if (!o || !o.itemId) continue;
-    if (!stock.has(o.itemId)) continue;              // 슬롯에 없는 약 — 판단하지 않는다
-    const busy = d.pausedItemIds.includes(o.itemId) || d.refillingItemIds.includes(o.itemId);
-    if (busy && stock.get(o.itemId) <= 0) out.push({ orderId: id, itemId: o.itemId });
+    const slots = slotsOf.get(o.itemId);
+    if (!slots) continue;                                  // 슬롯에 없는 약 — 판단하지 않는다
+    const paused = d.pausedItemIds.includes(o.itemId);
+    const allDown = slots.every((sl) => sl.count === 0 || !sl.active);
+    if (paused || allDown) out.push({ orderId: id, itemId: o.itemId });
   }
   return out;
 }
@@ -280,7 +286,7 @@ function updateSubmitState() {
     : snap && snap.trip ? `진행 중 트립(${snap.trip.requestId})이 끝나야 넣을 수 있습니다`
     : null;
 
-  const busy = blockedOrders();
+  const busy = refillBlockedOrders();
   const busyNote = busy.length
     ? `보충 중 — 요청은 거부됩니다 (${busy.map((b) => `${b.orderId} ${b.itemId}`).join(', ')})`
     : null;
