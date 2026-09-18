@@ -40,16 +40,67 @@ const BY_NAME = Object.fromEntries(
   Object.entries(ORDER_STATE).map(([k, v]) => [v.name, { ...v, code: Number(k) }])
 );
 
-/** state_name 을 먼저 믿고, 없으면 state 정수로 떨어진다. */
+/** 서버가 주는 파생 결말(api.md §1.5). 값 7개가 화면이 그리는 7가지와 1:1 이라
+ *  **화면은 이것 하나로만 갈래를 친다.** state_name 을 표시용으로 또 보지 않는다. */
+const BY_OUTCOME = {
+  accepted:      { ko: '접수',           cls: 'ostate-accepted' },
+  in_progress:   { ko: '진행 중',         cls: 'ostate-inprogress' },
+  delivered:     { ko: '전달 완료',       cls: 'ostate-delivered' },
+  pharmacy_done: { ko: '조제실 구간 완료', cls: 'ostate-pharmacy-done' },
+  held:          { ko: '보류 회수',       cls: 'ostate-hold' },
+  aborted:       { ko: '중단',           cls: 'ostate-abort' },
+  timeout:       { ko: '시간 초과',       cls: 'ostate-timeout' },
+};
+
+/** 주문 상태 표기.
+ *  outcome 이 있으면 그것 하나로 정한다. 없는 서버에서는 state_name -> state 로 떨어진다.
+ *  어느 쪽이든 바탕 상태(state_name)는 name 에 남겨 툴팁에서 확인할 수 있다 —
+ *  이름을 바꿔 보여주는 것이지 지우는 게 아니다. */
 export function orderState(o) {
+  if (o.outcome && BY_OUTCOME[o.outcome]) {
+    const m = BY_OUTCOME[o.outcome];
+    return { name: o.stateName || o.outcome, ko: m.ko, cls: m.cls, code: o.state };
+  }
+  if (isPharmacySegmentDone(o)) {
+    return { name: 'HOLD_RETURN', ko: '조제실 구간 완료', cls: 'ostate-pharmacy-done', code: 11 };
+  }
   if (o.stateName && BY_NAME[o.stateName]) return BY_NAME[o.stateName];
   if (o.state !== null && ORDER_STATE[o.state]) return { ...ORDER_STATE[o.state], code: o.state };
   if (o.stateName) return { name: o.stateName, ko: o.stateName, cls: 'ostate-unknown', code: null };
   return { name: 'UNKNOWN', ko: UNKNOWN, cls: 'ostate-unknown', code: null };
 }
 
+/** 조제실만 도는 구성(`pharmacy_only`)에서는 주문이 `HOLD_RETURN` 으로 닫히는 것이 **정상 완주**다.
+ *  병동이 없어 배달할 곳이 없으니 회수되는 것이고 실패가 아니다.
+ *  9/21 시연이 이 구성이라, 매 바퀴 성공이 경고로 보이면 안 된다.
+ *
+ *  **서버가 전용 필드를 내기 시작하면 이 함수 안만 바꾼다.** 부르는 쪽은 그대로 둔다.
+ *  지금은 (state_name, reason) 조합으로 판정한다. */
+export const PHARMACY_ONLY_REASON = 'pharmacy_only';
+
+export function isPharmacySegmentDone(o) {
+  // 서버가 outcome 을 내면 그것이 정본이다. 규칙이 서버와 화면 두 곳에 있으면 안 된다.
+  if (o.outcome) return o.outcome === 'pharmacy_done';
+  // 아직 안 내는 서버용 대체 판정.
+  return o.stateName === 'HOLD_RETURN' && o.reason === PHARMACY_ONLY_REASON;
+}
+
+/** 이 트립이 조제실 한 바퀴를 정상 완주했는가.
+ *  주문이 0건이면 공허하게 참이 되므로 따로 막는다(트립 사이 구간). */
+export function isPharmacyLapDone(trip) {
+  if (!trip || !trip.orders.length) return false;
+  return trip.orders.every(isPharmacySegmentDone);
+}
+
 const BAD_STATES = new Set(['HOLD_RETURN', 'ABORT', 'TIMEOUT']);
-export const isBadState = (name) => BAD_STATES.has(name);
+const BAD_OUTCOMES = new Set(['held', 'aborted', 'timeout']);
+
+/** 주문이 나쁜 결말인가. pharmacy_done 은 정상 완주라 여기서 빠진다. */
+export function isBadOrder(o) {
+  if (o.outcome) return BAD_OUTCOMES.has(o.outcome);
+  if (isPharmacySegmentDone(o)) return false;
+  return BAD_STATES.has(o.stateName);
+}
 
 // ---- 트립 단계 --------------------------------------------------------
 
