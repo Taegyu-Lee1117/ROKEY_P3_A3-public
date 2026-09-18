@@ -51,6 +51,14 @@ export const SIGNAL_LABEL = {
 // ---------------------------------------------------------------- 매핑
 
 const num = (v, d = NaN) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+/** 나이는 **음수일 수 없다.** 음수가 왔다는 것은 그 값의 시각이 스냅샷보다 미래라는
+ *  뜻이고, 실제로는 서버 시계가 뒤로 뛰었다는 뜻이다(백엔드 확인: 서버가 나이를
+ *  steady clock 이 아니라 시스템 벽시계로 잰다 — api.md §1.1 의 알려진 차이).
+ *
+ *  그 방향이 위험하다. **낡은 신호가 싱싱해 보인다.** 서버의 `stale` 도 같은 뺄셈에서
+ *  나오므로 그것도 같이 틀린다 — 서버 판정만 믿으면 초록이 뜬다.
+ *  나이를 모른다고 말하는 쪽이 맞다. Infinity 로 보내면 화면이 UNKNOWN 으로 그린다. */
+const age = (v) => { const n = num(v, Infinity); return n < 0 ? Infinity : n; };
 const str = (v, d = '') => (typeof v === 'string' ? v : d);
 const bool = (v) => v === true;
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -161,8 +169,9 @@ function mapSignals(s) {
     return {
       key,
       value: typeof v.value === 'boolean' ? v.value : null,
-      ageWallS: num(v.age_wall_s, Infinity),
-      stale: bool(v.stale),
+      ageWallS: age(v.age_wall_s),
+      // 나이가 음수면 서버의 stale 판정도 같은 뺄셈에서 나온 것이라 못 믿는다.
+      stale: bool(v.stale) || !Number.isFinite(age(v.age_wall_s)),
       present: true,
     };
   });
@@ -251,7 +260,7 @@ export function normalizeSnapshot(raw) {
     clock: {
       simS: num(clock.sim_s),
       alive: bool(clock.alive),
-      ageWallS: num(clock.age_wall_s, Infinity),
+      ageWallS: age(clock.age_wall_s),
     },
     trip: mapTrip(d.trip),
     dispenser: mapDispenser(d.dispenser),
