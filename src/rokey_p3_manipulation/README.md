@@ -242,4 +242,4 @@ ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true -p rai
 - 5분 연속 구동기 `refill_soak`: `/m0609/refill` goal 을 `duration_s` 동안 연달아 보낸다(item·slot 시드 랜덤). 줄마다 시각·item·slot·종류·칸·결과·소요 s, 끝에 요약(`out_file` 이면 JSONL). orchestrator 와 같이 띄우지 않는다.
 - 파라미터(기본값): `scene_version`(1), `inventory_topic`(`/m0609/shelf/inventory`), `v2_rail_joint_names`(rail_x·rail_y·rail_z), `v2_rail_max_speed`(0.8 ×3), `v2_rail_max_accel`(1.0 ×3),
   `v2_seed`(0), `v2_ik_seeds`(12), `v2_min_clearance`(0.01), `v2_max_skips`(3), `v2_collision_file`(설치된 `config/m0609_collision.yaml`).
-- 검증: L1 `test/test_scene_v2.py`(같은 시드 같은 순서, 종류·있음 필터, IK 해 고르기·여유 부족 거부, 계획의 레일 z 안전 순서, 건너뛰기, 구동기 요약). 장면은 `test/data/pharmacy_v2.json`(Simu c40c3f3 의 `pharmacy_layout_json.py --scene v2`). Isaac 미실행.
+- 검증: L1 `test/test_scene_v2.py`(같은 시드 같은 순서, 종류·있음 필터, IK 해 고르기·여유 부족 거부, 계획의 레일 z 안전 순서, 건너뛰기, 구동기 요약). 장면은 `test/data/pharmacy_v2.json`(Simu 3f20086 의 `pharmacy_layout_json.py --scene v2`, 원형 수납통 안지름 0.12). Isaac 미실행.

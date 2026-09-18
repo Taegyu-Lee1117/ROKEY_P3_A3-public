@@ -497,6 +497,36 @@ def test_empty_order_list_is_refused():
     assert machine.request(request(orders=[])) == []
 
 
+def test_refusal_names_the_running_trip_and_its_state():
+    machine = make()
+    assert machine.refusal(request()) is None
+    machine.request(request())
+    reason = machine.refusal(request())
+    assert reason.startswith('진행 중 트립이 있다')
+    assert machine.state in reason and 'r001-0001' in reason
+
+
+def test_refusal_names_orders_whose_bed_is_unknown():
+    machine = make()
+    orders = [{'order_id': ORDER, 'patient_id': PATIENT, 'item_id': ITEM},
+              {'order_id': 'ord-0003', 'patient_id': '1003', 'item_id': ITEM}]
+    body = request(mode=fsm.MODE_BATCH_ROOM, orders=orders)
+    reason = machine.refusal(body)
+    assert not machine.accepts(body)
+    assert reason.startswith('정거장을 만들 수 없다') and 'ord-0003' in reason and 'ord-0001' not in reason
+
+
+def test_refusal_for_batch_ward_without_destination_and_multi_order_single():
+    machine = make()
+    ward = request(mode=fsm.MODE_BATCH_WARD)
+    ward['destination_id'] = ''
+    assert 'destination_id' in machine.refusal(ward)
+    two = [{'order_id': ORDER, 'patient_id': PATIENT, 'item_id': ITEM},
+           {'order_id': 'ord-0002', 'patient_id': '1002', 'item_id': ITEM}]
+    assert '2개' in machine.refusal(request(orders=two))
+    assert machine.refusal(request(orders=[])) == 'orders 가 비었다'
+
+
 def test_batch_room_makes_one_stop_per_bed():
     machine = make()
     orders = [{'order_id': ORDER, 'patient_id': PATIENT, 'item_id': ITEM},

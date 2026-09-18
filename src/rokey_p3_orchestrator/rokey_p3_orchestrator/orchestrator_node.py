@@ -318,31 +318,37 @@ class OrchestratorNode(Node):
                        for o in request.orders],
         }
 
-    def _refuse(self, reason):
-        # 계약 2.5절: 거부는 goal 거부로 끝난다. 이벤트도 지표 분모도 없다.
-        self.get_logger().warning(f'Deliver goal 거부: {reason}')
+    def _refuse(self, reason, request_id=''):
+        # 계약 2.5절: 거부는 goal 거부로 끝난다. 이벤트도 지표 분모도 없다. goal 거부에는 사유를 실을 자리가 없어
+        # 로그(/rosout)에만 남는다. 웹이 request_id 로 이 줄을 찾을 수 있게 앞에 붙인다.
+        self.get_logger().warning(f'Deliver goal 거부 {request_id or "-"}: {reason}')
         return GoalResponse.REJECT
 
     def _on_deliver_goal(self, goal):
         request = goal.request
+
+        def refuse(reason):
+            return self._refuse(reason, request.request_id)
+
         with self._lock:
             if self._fsm.resetting:
-                return self._refuse('리셋 barrier 중이다' + (' (리셋 실패로 멈춤)' if self._fsm.barrier_failed else ''))
+                return refuse('리셋 barrier 중이다' + (' (리셋 실패로 멈춤)' if self._fsm.barrier_failed else ''))
             if time.monotonic() < self._accept_after:
-                return self._refuse('리셋 barrier 가 아직 안 끝났다')
+                return refuse('리셋 barrier 가 아직 안 끝났다')
             if not request.orders:
-                return self._refuse('orders 가 비었다')
+                return refuse('orders 가 비었다')
             if request.request_id in self._used_requests:
-                return self._refuse(f'{request.request_id} 는 이미 받은 ID 다')
+                return refuse(f'{request.request_id} 는 이미 받은 ID 다')
             if not is_zone_id(request.destination_id):
-                return self._refuse(f'{request.destination_id} 는 구역 ID 가 아니다')
+                return refuse(f'{request.destination_id} 는 구역 ID 가 아니다')
             for order in request.orders:
                 if order.order_id not in self._pool:
-                    return self._refuse(f'{order.order_id} 가 주문 풀에 없다')
+                    return refuse(f'{order.order_id} 가 주문 풀에 없다')
                 if order.order_id in self._used_orders:
-                    return self._refuse(f'{order.order_id} 는 이미 쓴 주문이다')
-            if not self._fsm.accepts(self._to_fsm_request(request)):
-                return self._refuse('진행 중 트립이 있거나 정거장을 만들 수 없다')
+                    return refuse(f'{order.order_id} 는 이미 쓴 주문이다')
+            refusal = self._fsm.refusal(self._to_fsm_request(request))
+            if refusal is not None:
+                return refuse(refusal)
             self._used_requests.add(request.request_id)
             self._used_orders.update(order.order_id for order in request.orders)
         return GoalResponse.ACCEPT
