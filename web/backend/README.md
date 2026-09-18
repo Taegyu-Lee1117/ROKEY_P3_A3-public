@@ -131,7 +131,7 @@ python -m app.main --host 10.10.0.2 --port 8000 \
 | `app/ros_convert.py` | ROS 메시지 → dict | **없음 (duck typing)** |
 | `app/state.py` | snapshot 조립 | 없음 |
 | `app/mock.py` | fixture 재생 | 없음 |
-| `app/main.py` | FastAPI 앱 + 실행 인자 | 없음 |
+| `app/main.py` | FastAPI 앱 + 실행 인자 + 요청 선검사 | 없음 |
 | `fixtures/` | 녹화 JSON + **생성 스크립트** | — |
 | `tests/` | pytest | 없음 |
 
@@ -147,12 +147,43 @@ python fixtures/make_pharmacy_loop.py
 
 ---
 
-## 6. 테스트
+## 6. 고장 흉내 (`--mock-fault`)
+
+> **개발 전용이다. 시연 절차에 없다.** `--mock` 없이 주면 기동을 거부한다(exit 2).
+
+정상 재생으로는 볼 수 없는 화면을 시연 전에 확인한다. 자세한 것은 [`api.md` §11](../api.md).
+
+| 이름 | 하는 일 | 보이는 것 |
+|---|---|---|
+| `stuck_reset` | `POST /api/reset` 이 `RESET_DONE` 을 안 낸다 | `RESET_STUCK` |
+| `clock_stop` | sim 10 s 뒤 `/clock` 을 멈춘다 | `CLOCK_STOPPED` |
+| `stale:<신호키>` | 그 신호만 갱신하지 않는다 | `STATUS_STALE` |
+| `refill_fail` | `REFILL_DONE`·`DISPENSER_RESUMED` 를 버린다 | `REFILL_FAILED` |
+| `order_timeout` | 주문을 `TIMEOUT` 으로 닫는다 | `TIMEOUT` |
+| `late_join` | 첫 25 sim s 를 **작성자별로 묶어** 쏟는다 | (알람 아님 — 이벤트 순서 검증) |
 
 ```bash
-python -m pytest tests/ -q
+python -m app.main --mock --mock-fault clock_stop --reset-timeout 3
+python -m app.main --mock --mock-fault stale:m0609_at_home,refill_fail
+```
+
+**켜지면 `snapshot.mock_faults` 에 실린다.** 화면이 "고장 흉내 중" 배지를 띄우므로, 시연 때
+실수로 켠 채 띄우면 바로 보인다. 평소에는 `[]` 다.
+
+## 7. 테스트
+
+```bash
+python -m pytest tests/ -q          # 기본 — ROS 없이 도는 것만
+python -m pytest tests/ -q -m ros   # ROS 통합 (워크스페이스 source 필요)
 ruff check .
 ```
 
+**ROS 통합 테스트는 기본 실행에서 빠져 있다**(`pytest.ini` 의 `-m "not ros"`). skip 으로 두면
+없는 환경에서 조용히 넘어가 "안 돌았는데 초록" 이 된다.
+
 `tests/test_live_server.py` 는 **진짜 uvicorn 을 서브프로세스로 띄워** 밖에서 두드린다.
 TestClient 만으로는 WebSocket 이 실제로 되는지 알 수 없어서 따로 둔 것이다 — 지우지 마라.
+(실제로 `/ws` 가 404 인데 TestClient 테스트는 전부 초록이었던 적이 있다.)
+
+`tests/test_contract_doc.py` 는 **`api.md` 와 서버가 갈라지면 실패**시킨다. 프론트는 문서만
+보므로, 필드를 더하고 문서를 안 고치면 화면에서만 깨진다.
