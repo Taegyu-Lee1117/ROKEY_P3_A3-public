@@ -225,7 +225,7 @@ def load_rail_teach(data):
     return RailTeach(home_joints, home_rail, safe, plans)
 
 
-def _rail_steps(letter, raw_steps, home_joints, safe_phases):
+def _rail_steps(letter, raw_steps, home_joints, safe_phases, rail_dof=RAIL_DOF):
     """한 슬롯의 단계 목록을 Step 으로. 레일 단계는 팔이 접힌 자세(홈 또는 safe_phases)에 있을 때만 둔다."""
     steps = []
     arm_phase, arm_joints = 'home', home_joints
@@ -257,7 +257,7 @@ def _rail_steps(letter, raw_steps, home_joints, safe_phases):
             if arm_phase != 'home' and arm_phase not in safe_phases:
                 raise RefillPlanError(
                     f'{where} {phase}: 팔이 {arm_phase} 자세다. 레일은 홈·{list(safe_phases)} 자세에서만 움직인다')
-            steps.append(Step(phase, None, None, check_joints(f'{where}.rail', rail, RAIL_DOF)))
+            steps.append(Step(phase, None, None, check_joints(f'{where}.rail', rail, rail_dof)))
             continue
         if joints is not None:
             arm_joints = check_joints(f'{where}.joints', joints)
@@ -270,6 +270,26 @@ def _rail_steps(letter, raw_steps, home_joints, safe_phases):
     if grippers != [GRIP_CLOSE, GRIP_OPEN]:
         raise RefillPlanError(f'slots.{letter}: 그리퍼는 close 한 번 뒤 open 한 번이어야 한다 ({grippers})')
     return tuple(steps)
+
+
+def validate_plan(steps, home_joints, safe_phases, rail_dof):
+    """실행 중 만든 계획(Step 목록, 장면 v2)을 teach 와 같은 규칙으로 검사한다. 통과하면 Step 튜플을 돌려준다.
+
+    레일은 접힌 자세(홈·safe_phases) 뒤에만, 레일과 팔을 한 단계에서 같이 움직이지 않는다, close 한 번 뒤 open 한 번.
+    """
+    raw = []
+    for step in steps:
+        item = {'phase': step.phase}
+        if step.rail is not None:
+            item['rail'] = list(step.rail)
+        if step.joints is not None:
+            item['joints'] = list(step.joints)
+        if step.gripper is not None:
+            item['gripper'] = step.gripper
+        if step.tolerance is not None:
+            item['tolerance_rad'] = step.tolerance
+        raw.append(item)
+    return _rail_steps('plan', raw, tuple(home_joints), tuple(safe_phases), rail_dof)
 
 
 def rail_safe_poses(teach, letter):

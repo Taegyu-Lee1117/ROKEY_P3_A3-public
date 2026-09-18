@@ -44,10 +44,11 @@ from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor, SingleThreadedExecutor
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rokey_p3_interfaces.action import Refill
 from rokey_p3_interfaces.msg import Event
 from sensor_msgs.msg import JointState
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, String
 
 from rokey_p3_manipulation import refill_sequence as seq
 from rokey_p3_manipulation.reset_fence import ResetFence
@@ -66,6 +67,12 @@ DEFAULT_JOINT_NAMES = ('joint_1', 'joint_2', 'joint_3', 'joint_4', 'joint_5', 'j
 #: 조제실 스테이지의 레일 관절(Simu 9/18 인터페이스 표). 계약 v1 밖이다.
 DEFAULT_RAIL_JOINT_NAMES = ('rail_x', 'rail_y')
 DEFAULT_RAIL_TEACH = 'm0609_rail_teach.yaml'
+
+#: 장면 v2 재고(Simu 9/18 제안): std_msgs/String JSON, reliable + transient_local, depth 1. 계약 v1 밖.
+QOS_INVENTORY = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                           history=HistoryPolicy.KEEP_LAST, depth=1)
+#: 장면 v2 계획의 접힌 자세 이름. 레일은 홈과 이 단계 자세에서만 움직인다(계획은 이 단계에 홈 관절값을 둔다).
+V2_SAFE_PHASES = ('fold', 'fold_back')
 
 STATUS_OK = 'ok'
 STATUS_FAILED = 'failed'
@@ -165,6 +172,17 @@ class M0609ArmNode(Node):
         self.declare_parameter('stale_grace_s', 3.0)
         # 레일 모드에서 수신 간격이 이보다 길면 WARN 한 줄(틱 간격 기록, L3 에서 1 s 시한 근거를 모으려고).
         self.declare_parameter('state_gap_warn_s', 0.2)
+        # 장면 v2(재범 9/18: 3축 레일, 약통 2종, 칸 랜덤, 실행 중 IK). 1(기본)이면 위의 v1 동작 그대로다.
+        self.declare_parameter('scene_version', 1)
+        self.declare_parameter('inventory_topic', '/m0609/shelf/inventory')
+        self.declare_parameter('v2_rail_joint_names', ['rail_x', 'rail_y', 'rail_z'])
+        self.declare_parameter('v2_rail_max_speed', [0.8, 0.8, 0.8])      # m/s. v1 레일과 같은 80% 값(z 도 같게, 판단)
+        self.declare_parameter('v2_rail_max_accel', [1.0, 1.0, 1.0])
+        self.declare_parameter('v2_seed', 0)                  # 칸 랜덤 시드. 같은 시드·재고·요청이면 같은 순서다
+        self.declare_parameter('v2_ik_seeds', 12)             # IK 시드 수(첫째는 홈)
+        self.declare_parameter('v2_min_clearance', 0.01)      # 팔·그리퍼 여유 기준(m). 모자라면 그 칸을 건너뛴다
+        self.declare_parameter('v2_max_skips', 3)             # goal 하나에서 건너뛸 수 있는 칸 수
+        self.declare_parameter('v2_collision_file', '')       # 빈 값 = 이 패키지 config/m0609_collision.yaml
 
         self._robot_id = self.get_parameter('robot_id').value
         self._joint_names = list(self.get_parameter('joint_names').value)
@@ -217,6 +235,9 @@ class M0609ArmNode(Node):
             if self._tcp_max_speed > 0.0:
                 from rokey_p3_manipulation import m0609_kinematics as kin
                 self._tcp_model = kin.M0609(kin.ToolTransform(self._tcp_offset, (0.0, 0.0, 0.0, 1.0)))
+        self._scene_v2 = int(self.get_parameter('scene_version').value) == 2
+        if self._scene_v2:
+            self._setup_v2()
         if not self.get_parameter('use_sim_time').value:
             self.get_logger().warn('use_sim_time 이 false 다. 계약 4절은 모든 노드가 sim time 이다.')
 
@@ -272,6 +293,9 @@ class M0609ArmNode(Node):
                 JointState, f'{namespace}/rail/joint_command', QOS_RELIABLE)
             self._state_node.create_subscription(JointState, f'{namespace}/rail/joint_states', self._on_rail_states,
                                                  QOS_SENSOR)
+            if self._scene_v2:
+                self._state_node.create_subscription(String, self.get_parameter('inventory_topic').value,
+                                                     self._on_inventory, QOS_INVENTORY)
             self._state_executor = SingleThreadedExecutor()
             self._state_executor.add_node(self._state_node)
             threading.Thread(target=self._spin_states, daemon=True).start()
@@ -292,6 +316,101 @@ class M0609ArmNode(Node):
             self.get_logger().info(
                 f'rail on. teach={self._rail_teach_path} joints={self._rail_joint_names} '
                 f'home_rail={list(self._rail_teach.home_rail)} safe={list(self._rail_teach.safe_phases)}')
+
+    def _setup_v2(self):
+        """장면 v2 준비. 레일 3축, 홈은 레일 teach 파일의 홈(스테이지 홈과 같다), 계획은 goal 마다 만든다."""
+        import yaml
+
+        from rokey_p3_manipulation import clearance
+        from rokey_p3_manipulation import m0609_kinematics as kin
+        from rokey_p3_manipulation import pick_plan
+        from rokey_p3_manipulation import scene_v2
+        self._v2 = scene_v2
+        self._rail_joint_names = list(self.get_parameter('v2_rail_joint_names').value)
+        if len(self._rail_joint_names) != 3:
+            raise ValueError('v2_rail_joint_names 는 3개여야 한다')
+        self._rail_max_speed, self._rail_max_accel = speed_profile(
+            self.get_parameter('v2_rail_max_speed').value, self.get_parameter('v2_rail_max_accel').value,
+            3, 'v2_rail', speed_required=True)
+        path = self.get_parameter('rail_teach_file').value or default_rail_teach_path()
+        home = load_rail_teach_file(path).home_joints
+        self._home = home
+        self._rail_teach = seq.RailTeach(home, (0.0, 0.0, 0.0), V2_SAFE_PHASES, {})
+        self._rail_teach_path = f'scene v2 (홈: {path})'
+        collision = self.get_parameter('v2_collision_file').value or os.path.join(
+            os.path.dirname(default_rail_teach_path()), 'm0609_collision.yaml')
+        with open(collision, encoding='utf-8') as handle:
+            self._v2_tcp, self._v2_link_boxes = clearance.load_collision(yaml.safe_load(handle))
+        self._tcp_model = kin.M0609(kin.ToolTransform(self._v2_tcp, (0.0, 0.0, 0.0, 1.0)))
+        self._v2_seeds = pick_plan.default_seeds(home, int(self.get_parameter('v2_ik_seeds').value), seed=1)
+        self._v2_params = scene_v2.DEFAULT_PARAMS._replace(
+            min_clearance=float(self.get_parameter('v2_min_clearance').value))
+        self._v2_picker = pick_plan.CellPicker(int(self.get_parameter('v2_seed').value))
+        self._v2_max_skips = int(self.get_parameter('v2_max_skips').value)
+        self._scene = None
+        # 칸별 계획 캐시. inventory 를 받으면 뒤에서 모든 칸을 미리 푼다(칸당 수 초, 작전 9/18).
+        # goal 에서는 고르기만 한다.
+        self._v2_cache = scene_v2.PlanCache()
+        self._v2_cache_lock = threading.Lock()
+        self._v2_precompute = None
+        self._v2_done = None
+
+    def _on_inventory(self, msg):
+        """장면 v2 재고. 틀리면 이전 것을 그대로 두고 경고한다."""
+        try:
+            scene = self._v2.parse_inventory(msg.data)
+        except (self._v2.SceneError, KeyError, TypeError, ValueError) as error:
+            self.get_logger().warn(f'inventory 를 읽지 못했다: {error}', throttle_duration_sec=5.0)
+            return
+        with self._lock:
+            first = self._scene is None
+            self._scene = scene
+        with self._v2_cache_lock:
+            if self._v2_cache.refresh(scene) and not first:
+                self.get_logger().info('inventory 장면(장애물·수납·레일)이 바뀌었다. 계획 캐시를 비우고 다시 푼다.')
+            busy = self._v2_precompute is not None and self._v2_precompute.is_alive()
+            if not busy and self._v2_cache.missing(scene):
+                self._v2_precompute = threading.Thread(target=self._precompute_plans, daemon=True)
+                self._v2_precompute.start()
+        if first:
+            present = sum(c.present for c in scene.cells)
+            self.get_logger().info(f'inventory: 칸 {len(scene.cells)}(있음 {present}), 수납 {sorted(scene.targets)}, '
+                                   f'장애물 {len(scene.obstacles)}, 레일 {list(scene.rail_names)} '
+                                   f'한계 {[list(v) for v in scene.rail_limits]}')
+
+    def _plan_cell(self, scene, cell):
+        """칸 하나의 계획. 캐시에 있으면 그것, 없으면 풀어서 넣는다. (PlanEntry, 캐시에서 왔나)."""
+        with self._v2_cache_lock:
+            entry = self._v2_cache.get(scene, cell)
+        if entry is not None:
+            return entry, True
+        started = time.monotonic()
+        steps, why, clearance = self._v2.plan_refill(self._tcp_model, scene, cell, self._v2_link_boxes, self._v2_tcp,
+                                                     self._v2_seeds, self._v2_params, self._home)
+        entry = self._v2.PlanEntry(steps, why, clearance, time.monotonic() - started)
+        with self._v2_cache_lock:
+            self._v2_cache.put(scene, cell, entry)
+        return entry, False
+
+    def _precompute_plans(self):
+        """inventory 를 받은 뒤 못 푼 칸을 차례로 미리 푼다. 끝나면 요약 한 줄."""
+        started = time.monotonic()
+        while not self._closing.is_set():
+            with self._lock:
+                scene = self._scene
+            with self._v2_cache_lock:
+                missing = self._v2_cache.missing(scene)
+            if not missing:
+                break
+            self._plan_cell(scene, missing[0])
+        with self._v2_cache_lock:
+            entries = self._v2_cache.entries()
+        ok = [cid for cid, e in entries.items() if e.steps is not None]
+        skipped = {cid: e.why for cid, e in entries.items() if e.steps is None}
+        seconds = [e.seconds for e in entries.values()]
+        self.get_logger().info(
+            f'v2 계획 캐시: {len(ok)}/{len(entries)}칸 풀림, 전체 {time.monotonic() - started:.1f} s, '
+            f'칸당 {min(seconds, default=0):.1f}-{max(seconds, default=0):.1f} s. 못 푼 칸 {skipped}')
 
     # ---- 수신 ----------------------------------------------------------
 
@@ -690,7 +809,8 @@ class M0609ArmNode(Node):
         return self.move_rail_to(self._rail_teach.home_rail, self._all_safe_poses(), cancelled=stopped)
 
     def _all_safe_poses(self):
-        return tuple(pose for letter in seq.RAIL_SLOTS for pose in seq.rail_safe_poses(self._rail_teach, letter))
+        teach = self._rail_teach
+        return tuple(pose for letter in teach.slots for pose in seq.rail_safe_poses(teach, letter))
 
     def _go_home(self, joints, stopped):
         """팔(레일을 쓰면 레일도)을 홈으로. 둘 다 도착했으면 True.
@@ -866,7 +986,9 @@ class M0609ArmNode(Node):
                     or self.sim_now() > deadline)
 
         letter = seq.slot_letter(goal.slot)
-        if self._rail_teach is None:
+        if self._scene_v2:
+            failure = self._run_v2(goal_handle, deadline, cancelled)
+        elif self._rail_teach is None:
             failure = self._run_fixed_steps(goal_handle, deadline, cancelled)
         else:
             failure = self._run_rail_steps(goal_handle, letter, deadline, cancelled)
@@ -876,6 +998,10 @@ class M0609ArmNode(Node):
         # lot 은 지어내지 않는다. goal 에 lot 이 있으면 그대로 되돌리고 없으면 빈 값이다(계약 2.1절 끝).
         lot_id = str(getattr(goal, 'lot_id', '') or '')
         detail = f'{goal.item_id} slot {letter}' + (f' lot {lot_id}' if lot_id else '')
+        if self._scene_v2 and self._v2_done is not None:
+            # 장면 v2: compact JSON 한 줄(작전 9/18 결정, 계약 2.6절: detail 은 판정에 안 쓰는 메모).
+            # v1 은 위 문자열 그대로.
+            detail = self._v2.refill_done_detail(lot=lot_id, **self._v2_done)
         self.publish_event(Event.REFILL_DONE, detail=detail)
         return STATUS_OK, '', lot_id
 
@@ -902,6 +1028,50 @@ class M0609ArmNode(Node):
             if failure is not None:
                 return failure
         return None
+
+    def _run_v2(self, goal_handle, deadline, cancelled):
+        """장면 v2: item → 종류 → 칸 랜덤 → IK 계획(여유 최대) → 레일 단계 실행. 모자란 칸은 건너뛴다.
+
+        slot 은 수납 위치를 정하지 않는다(종류가 정한다, Simu 합의). 결과·로그에만 남긴다.
+        """
+        goal = goal_handle.request
+        with self._lock:
+            scene = self._scene
+        if scene is None:
+            return STATUS_FAILED, 'inventory 를 아직 못 받았다', ''
+        if list(scene.rail_names) != self._rail_joint_names:
+            return STATUS_FAILED, f'레일 이름이 다르다(inventory {list(scene.rail_names)})', ''
+        kind = self._v2.kind_of(scene, goal.item_id)
+        if kind is None:
+            return STATUS_FAILED, f'{goal.item_id} 의 약통 종류를 inventory 에서 못 찾았다', ''
+        skipped = []
+        for _ in range(self._v2_max_skips + 1):
+            if cancelled():
+                return self._stopped(goal_handle, deadline, 'plan: 시작 전 중단')
+            cell, choice = self._v2_picker.choose(scene.cells, kind, goal.item_id, skipped)
+            self.get_logger().info(f'Refill {goal.item_id}: 칸 선택 seed={choice.seed} draw={choice.draw} '
+                                   f'kind={kind} cell={choice.cell_id} 후보 {choice.candidates} slot={goal.slot}')
+            if cell is None:
+                break
+            started = time.monotonic()
+            entry, cached = self._plan_cell(scene, cell)
+            source = '캐시' if cached else f'계산 {entry.seconds:.1f} s'
+            if entry.steps is None:
+                self.get_logger().warn(f'Refill {goal.item_id}: 칸 {cell.cell_id} 건너뜀 — {entry.why} ({source})')
+                skipped.append(cell.cell_id)
+                continue
+            steps = seq.validate_plan(entry.steps, self._home, V2_SAFE_PHASES, 3)
+            self._rail_teach.slots['plan'] = steps
+            self.get_logger().info(f'Refill {goal.item_id}: 칸 {cell.cell_id} 계획 {len(steps)}단계, {entry.why} '
+                                   f'({source}, 고르기까지 {time.monotonic() - started:.2f} s)')
+            target = scene.targets[kind].kind
+            self._v2_done = {'item': goal.item_id, 'slot': seq.slot_letter(goal.slot), 'kind': kind,
+                             'cell': cell.cell_id, 'target': target, 'seed': choice.seed, 'draw': choice.draw,
+                             'clearance': entry.clearance}
+            self._publish_feedback(goal_handle, f'plan cell={cell.cell_id} kind={kind} seed={choice.seed} '
+                                                f'draw={choice.draw}')
+            return self._run_rail_steps(goal_handle, 'plan', deadline, cancelled)
+        return STATUS_FAILED, f'{kind} 칸을 찾지 못했다(건너뜀 {skipped})', ''
 
     def _run_rail_steps(self, goal_handle, letter, deadline, cancelled):
         """레일 위 M0609: teach 파일의 단계를 순서대로. 끝까지 가면 None, 아니면 (status, detail, lot_id).
