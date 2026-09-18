@@ -127,6 +127,112 @@ def test_success_requires_new_grasp_and_release_observations():
     assert plant.arm == plant._home and plant.rail == plant._rail_teach.home_rail
 
 
+def test_initial_observations_can_arrive_after_executor_start():
+    plant = Plant()
+    plant.feedback.reset()
+    assert E.execute(plant.plan(), plant, plant.feedback, lambda: False, None) is None
+    assert [v for kind, v in plant.commands if kind == 'grip'] == [True, False]
+
+
+def test_initial_observation_wait_is_bounded_and_does_not_open_or_move():
+    plant = Plant()
+    plant.feedback.reset()
+    plant.tick = lambda: setattr(plant, 'now', plant.now + .05)
+    started = plant.now
+    error = E.execute(plant.plan(), plant, plant.feedback, lambda: False, None)
+    assert 'timeout' in error
+    assert 5. <= plant.now - started <= 5.1
+    assert not plant.commands
+
+
+def test_initial_wait_can_be_cancelled_without_inventing_empty_gripper_state():
+    plant = Plant()
+    plant.feedback.reset()
+    plant.tick = lambda: setattr(plant, 'now', plant.now + .05)
+    error = E.execute(plant.plan(), plant, plant.feedback, lambda: plant.now >= .6, None)
+    assert 'cancel' in error
+    assert plant.now < .7 and plant.feedback.held() is None and not plant.commands
+
+
+def test_stream_end_without_feedback_fails_explicitly_without_infinite_stamp():
+    plant = Plant()
+    stream = plant._stream
+
+    def lose_final_observation(points, send, positions, topic, cancelled):
+        result = stream(points, send, positions, topic, cancelled)
+        plant.feedback.samples[topic].clear()
+        return result
+
+    plant._stream = lose_final_observation
+    error = E.execute(plant.plan(), plant, plant.feedback, lambda: False, None)
+    assert 'arm feedback missing at segment completion' in error
+    assert 'grasp' not in plant.phases and plant.now < 1.
+
+
+def test_hold_reports_missing_feedback_and_rejected_commands_without_replaying_stale_positions():
+    plant = Plant()
+    plant.now += .6
+    plant.feedback.observe('rail', plant.rail, plant.now)
+    plant.send_rail_command = lambda point: False
+    error = E.hold(plant, plant.feedback, 'lost feedback')
+    assert 'arm hold not sent: missing/stale feedback' in error
+    assert 'rail hold request rejected' in error
+    assert not plant.commands
+
+
+def test_tiny_stamp_interval_uses_a_longer_velocity_baseline_and_checks_displacement():
+    plant = Plant()
+    plant.feedback.observe('arm', (1e-6,) * 6, plant.now + 1e-8)
+    assert plant.feedback.settled('arm', (0.,) * 6)
+    plant.feedback.observe('arm', (.003,) * 6, plant.now + 2e-8)
+    assert not plant.feedback.settled('arm', (0.,) * 6)
+
+
+@pytest.mark.parametrize('actor,dimension,speed', [('arm', 6, .1), ('rail', 3, .02)])
+def test_reported_velocity_prevents_aliasing_as_a_stationary_axis(actor, dimension, speed):
+    plant = Plant()
+    plant.feedback.observe(actor, (0.,) * dimension, plant.now + .05, velocities=(speed,) * dimension)
+    assert not plant.feedback.settled(actor, (0.,) * dimension)
+
+
+def test_nonfinite_reported_velocity_invalidates_feedback():
+    plant = Plant()
+    plant.feedback.observe('arm', plant.arm, plant.now + .05, velocities=(math.nan,) * 6)
+    assert plant.feedback.latest('arm') is None
+
+
+def test_initial_wait_preserves_existing_fault_and_reset_cancellation():
+    plant = Plant()
+    plant.feedback.reset()
+    plant.feedback.fault = 'existing clock regression'
+    assert 'existing clock regression' in E.execute(plant.plan(), plant, plant.feedback, lambda: False, None)
+    assert not plant.commands
+    plant.feedback.reset()
+    assert 'superseded' in E.execute(plant.plan(), plant, plant.feedback, lambda: False, None,
+                                    superseded=lambda: True)
+    assert not plant.commands and not plant.feedback.fault
+
+
+@pytest.mark.parametrize('actor,residual', [('arm', .0015), ('rail', .0005)])
+def test_small_static_residual_is_allowed_without_changing_the_planned_target(actor, residual):
+    plant = Plant()
+    dimension = 6 if actor == 'arm' else 3
+    setattr(plant, actor, (residual,) * dimension)
+    for _ in range(8):
+        plant.tick()
+    assert plant.feedback.settled(actor, (0.,) * dimension)
+
+
+def test_continuous_holding_observations_remain_fresh_through_a_long_transfer():
+    plant = Plant()
+    plant.holding = True
+    for _ in range(40):
+        plant.tick()
+        assert plant.feedback.held() is True
+    plant.now += .6
+    assert plant.feedback.held() is None
+
+
 @pytest.mark.parametrize('failure', ['no_grasp', 'no_release', 'lost_payload', 'rail_drift', 'cancel', 'scene'])
 def test_faults_stop_the_pipeline_without_opening_or_homing(failure):
     plant = Plant()

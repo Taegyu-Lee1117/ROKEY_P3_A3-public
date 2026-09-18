@@ -1,4 +1,4 @@
-"""Feedback gates for the opt-in v2 module path. No ROS imports.
+"""Feedback gates for the guarded v2 module path. No ROS imports.
 
 This is a simulator interlock, not a safety-rated stop. Bool holding has no
 command ID: require a new observation, but do not claim controller acknowledgement.
@@ -31,12 +31,13 @@ class Feedback:
             self.holding_sequence = 0
             self.fault = ''
 
-    def observe(self, actor, values, stamp):
+    def observe(self, actor, values, stamp, velocities=()):
         with self.lock:
             history = self.samples[actor]
             try:
                 values = K.finite(values, 6 if actor == 'arm' else 3)
                 stamp = K.finite((stamp,), 1)[0]
+                velocities = K.finite(velocities, len(values)) if len(velocities) else ()
             except (K.PlanError, TypeError, ValueError):
                 history.clear()
                 return
@@ -45,7 +46,7 @@ class Feedback:
                 self.fault = 'feedback clock regressed; reset required'
                 return
             if not history or stamp > history[-1][0]:
-                history.append((stamp, self.wall(), values))
+                history.append((stamp, self.wall(), values, velocities))
 
     def grip(self, value):
         with self.lock:
@@ -73,17 +74,30 @@ class Feedback:
                 return False
             history = list(self.samples[actor])
             start = len(history) - 1
-            while start > 0 and history[start][0] - history[start - 1][0] <= .1 + 1e-9:
-                if history[start][0] - history[start - 1][0] <= 0:
-                    return False
-                if not S.at_pose(history[start - 1][2], target, tolerance):
+            baseline = start
+            if (not S.at_pose(latest[2], target, tolerance)
+                    or any(abs(v) > max_speed for v in latest[3])):
+                return False
+            for previous in range(start - 1, -1, -1):
+                gap = history[previous + 1][0] - history[previous][0]
+                if not 0 < gap <= .1 + 1e-9:
                     break
-                speed = max(abs(v - u) / (history[start][0] - history[start - 1][0])
-                            for u, v in zip(history[start - 1][2], history[start][2], strict=True))
+                sample = history[previous]
+                # Every sample still checks position and reported velocity. For
+                # position differences, combine tiny source intervals instead of
+                # dividing numerical noise by a near-zero dt.
+                if (not S.at_pose(sample[2], target, tolerance)
+                        or any(abs(v) > max_speed for v in sample[3])):
+                    break
+                dt = history[baseline][0] - sample[0]
+                if dt < 1e-4:
+                    continue
+                speed = max(abs(v - u) / dt
+                            for u, v in zip(sample[2], history[baseline][2], strict=True))
                 if speed > max_speed:
                     break
-                start -= 1
-            return (S.at_pose(latest[2], target, tolerance) and latest[0] - max(history[start][0], after) >= .2)
+                start = baseline = previous
+            return latest[0] - max(history[start][0], after) >= .2
 
     def reason(self, holding, locked_actor=None, target=None, now=None):
         with self.lock:
@@ -127,13 +141,19 @@ def hold(node, feedback, reason, superseded=lambda: False, revision=None):
         if superseded():
             return reason
         value = feedback.latest(actor)
-        if value is not None:
+        failure = ''
+        if value is None:
+            failure = f'{actor} hold not sent: missing/stale feedback; controller-local stop required'
+        else:
             try:
-                send(value[2])
+                if send(value[2]) is False:
+                    failure = f'{actor} hold request rejected'
             except Exception as error:
-                with feedback.lock:
-                    if revision is None or revision == feedback.revision:
-                        feedback.fault += f'; {actor} hold request failed: {type(error).__name__}'
+                failure = f'{actor} hold request failed: {type(error).__name__}'
+        if failure:
+            with feedback.lock:
+                if revision is None or revision == feedback.revision:
+                    feedback.fault += '; ' + failure
     return feedback.fault or reason
 
 
@@ -149,7 +169,7 @@ def execute(plan, node, feedback, cancelled, goal_handle, superseded=lambda: Fal
     fault = ''
     grasp_confirmed = release_confirmed = False
 
-    def stop(holding, actor=None, target=None):
+    def stop(holding, actor=None, target=None, check_feedback=True):
         nonlocal fault
         if fault:
             return True
@@ -161,20 +181,22 @@ def execute(plan, node, feedback, cancelled, goal_handle, superseded=lambda: Fal
             fault = 'invalid inventory during module execution'
         elif node._scene is None or signature(node._scene) != plan.scene_signature:
             fault = 'scene changed during execution'
-        else:
+        elif feedback.fault:
+            fault = feedback.fault
+        elif check_feedback:
             fault = feedback.reason(holding, actor, target, now=node.sim_now())
         return bool(fault)
 
-    def wait_until(predicate, holding, actor=None, target=None):
+    def wait_until(predicate, holding, actor=None, target=None, check_feedback=True):
         nonlocal fault
         until = feedback.wall() + 5.
-        while not stop(holding, actor, target):
+        while not stop(holding, actor, target, check_feedback):
             if predicate():
                 return True
             if feedback.wall() >= until:
                 fault = 'feedback confirmation timeout'
                 break
-            if not node._poll(lambda: stop(holding, actor, target)):
+            if not node._poll(lambda: stop(holding, actor, target, check_feedback)):
                 fault = fault or 'clock stopped'
                 break
         return False
@@ -184,7 +206,10 @@ def execute(plan, node, feedback, cancelled, goal_handle, superseded=lambda: Fal
             fault = 'guarded module path forbids open_loop'
         elif not plan.segments:
             fault = 'empty module path'
-        elif not wait_until(lambda: feedback.settled('arm', arm) and feedback.settled('rail', rail), False):
+        # Before any command, allow the first valid, unloaded home observations
+        # to arrive. Once motion starts, stale/missing feedback still fails closed.
+        elif not wait_until(lambda: not feedback.home_reason(arm, rail, node.sim_now()),
+                            False, check_feedback=False):
             fault = fault or 'unloaded home not confirmed'
         for segment in plan.segments:
             if fault:
@@ -238,8 +263,11 @@ def execute(plan, node, feedback, cancelled, goal_handle, superseded=lambda: Fal
                                 stopped):
                 fault = fault or 'stream stopped'
                 break
-            last_stamp = feedback.latest(moving)[0] if feedback.latest(moving) else math.inf
-            if not wait_until(lambda actor=moving, goal=segment.points[-1], stamp=last_stamp:
+            completion = feedback.latest(moving)
+            if completion is None:
+                fault = f'{moving} feedback missing at segment completion'
+                break
+            if not wait_until(lambda actor=moving, goal=segment.points[-1], stamp=completion[0]:
                               feedback.settled(actor, goal, after=stamp),
                               segment.carrying, locked, target):
                 break
