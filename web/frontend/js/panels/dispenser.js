@@ -1,7 +1,7 @@
 // 조제기: 약별 슬롯, 재고, PAUSED, 보충 중. 벨트·보관함도 같이 본다.
 // 1차 시연 구간(조제실)의 핵심 패널이라 보충 진행을 따로 드러낸다.
 import { el, replace, emptyNote } from '../dom.js';
-import { wallClock } from '../format.js';
+import { wallClock, refillSummary } from '../format.js';
 
 // 보충 흐름 — 이벤트 '이름'만으로 판정한다(detail 은 표시 전용이라 쓰지 않는다).
 const REFILL_FLOW = [
@@ -77,6 +77,22 @@ function refillStrip(d, events) {
   ]);
 }
 
+/** 마지막 보충이 무엇을 어디에 넣었는지 한 줄.
+ *  v1 이거나 파싱이 깨졌으면(parsed=false) 이 줄을 그리지 않는다 — 지어낼 값이 없다. */
+function lastRefillLine(d) {
+  const r = d.lastRefill;
+  if (!r || !r.parsed) return null;
+  const sum = refillSummary(r);
+  if (!sum || !sum.text) return null;
+  return el('div', { class: 'strip strip-lastrefill', title: sum.tip }, [
+    el('span', { class: 'strip-label', text: '마지막 보충' }),
+    sum.color ? el('span', { class: 'kind-swatch', style: `background:${sum.color}` }) : null,
+    el('span', { class: 'refill-text', text: sum.text }),
+    el('span', { class: 'strip-spacer' }),
+    el('span', { class: 'strip-age', text: Number.isFinite(r.stamp) ? r.stamp.toFixed(1) : '—' }),
+  ]);
+}
+
 export function renderDispenser(store, root, metaRoot, fresh) {
   const snap = store.snapshot;
   if (!snap) {
@@ -111,6 +127,8 @@ export function renderDispenser(store, root, metaRoot, fresh) {
 
     const refill = refillStrip(d, store.events);
     if (refill) blocks.push(refill);
+    const last = lastRefillLine(d);
+    if (last) blocks.push(last);
   }
 
   blocks.push(el('div', { class: `strip${beltStale ? ' is-stale' : ''}` }, [

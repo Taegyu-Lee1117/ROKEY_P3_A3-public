@@ -115,7 +115,17 @@ function mapDispenser(d) {
     stamp: num(d.stamp),
     wall: str(d.wall),
     stale: bool(d.stale),
+    // 현재 epoch 의 마지막 REFILL_DONE 요약. 리셋하면 null 로 돌아간다(api.md §6.1).
+    lastRefill: mapLastRefill(d.last_refill),
   };
+}
+
+/** parsed 가 거짓이면 stamp 만 있고 나머지는 null 이다.
+ *  parsed 는 **JSON 파싱이 됐는가**일 뿐 장면 버전이 아니다(api.md §6.1). */
+function mapLastRefill(r) {
+  if (!r || typeof r !== 'object') return null;
+  const base = mapRefill(r) || {};
+  return { ...base, stamp: num(r.stamp), parsed: bool(r.parsed) };
 }
 
 function mapBelt(b) {
@@ -158,6 +168,22 @@ function mapSignals(s) {
   });
 }
 
+/** REFILL_DONE 의 v2 detail(compact JSON)을 서버가 파싱해 준 것(api.md §2.2).
+ *  v1 이거나 파싱이 깨지면 null 이고, 그때는 detail 원문을 그대로 찍는다. */
+function mapRefill(r) {
+  if (!r || typeof r !== 'object') return null;
+  return {
+    item: str(r.item),
+    slot: str(r.slot),              // 서버가 slot_name 과 같게 대문자로 정규화해 준다
+    kind: nullable(typeof r.kind === 'string' ? r.kind : null),     // cylinder | module | null
+    cell: str(r.cell),
+    target: nullable(typeof r.target === 'string' ? r.target : null), // round | module | null
+    seed: typeof r.seed === 'number' ? r.seed : null,
+    draw: typeof r.draw === 'number' ? r.draw : null,
+    clearance: typeof r.clearance === 'number' ? r.clearance : null,
+  };
+}
+
 export function mapEvent(e) {
   return {
     seq: typeof e.seq === 'number' ? e.seq : null,
@@ -167,6 +193,8 @@ export function mapEvent(e) {
     robotId: str(e.robot_id),
     epoch: typeof e.epoch === 'number' ? e.epoch : null,
     detail: str(e.detail), // 표시 전용. 판정에 쓰지 않는다(§2).
+    // REFILL_DONE 에만 붙는다. 다른 이벤트에는 키 자체가 없다.
+    refill: mapRefill(e.refill),
     stamp: num(e.stamp),
     wall: str(e.wall),
   };
