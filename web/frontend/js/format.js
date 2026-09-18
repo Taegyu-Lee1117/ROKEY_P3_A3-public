@@ -230,3 +230,24 @@ export function refillSummary(r) {
     ].filter(Boolean).join(' · '),
   };
 }
+
+/** 요청을 다시 받기까지 남은 시간을 붙일 꼬리말. 모르면 빈 문자열.
+ *
+ *  **브라우저 시계를 쓰지 않는다.** 예전에는 `accept_after_wall - Date.now()` 로 뺐는데,
+ *  그러면 사용자 PC 시계가 30초 틀어져 있을 때 화면이 "약 33.5초" 라고 **거짓말한다.**
+ *  신선도를 서버가 `age_wall_s` 로 계산해 주는 것과 같은 이유다.
+ *
+ *  1순위는 서버가 세어 주는 `accept_in_s`.
+ *  없으면 `accept_after_wall - server_time` — **둘 다 서버 값이라** 시계가 틀어져도 맞는다.
+ *  둘 다 없으면 숫자를 안 쓴다. 지어내느니 말을 안 하는 쪽이 낫다. */
+export function acceptWaitSuffix(snap) {
+  if (!snap) return '';
+
+  if (snap.acceptInS !== null && snap.acceptInS !== undefined) {
+    return snap.acceptInS > 0 ? ` (약 ${snap.acceptInS.toFixed(1)}초)` : '';
+  }
+
+  if (!snap.acceptAfterWall || !snap.serverTime) return '';
+  const left = (new Date(snap.acceptAfterWall).getTime() - new Date(snap.serverTime).getTime()) / 1000;
+  return Number.isFinite(left) && left > 0 ? ` (약 ${left.toFixed(1)}초)` : '';
+}

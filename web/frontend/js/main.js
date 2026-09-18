@@ -9,6 +9,7 @@ import { renderAlarms } from './panels/alarms.js';
 import { renderTimeline } from './panels/timeline.js';
 import { renderLogs, renderLogFilters } from './panels/logs.js';
 import { el, replace, emptyNote } from './dom.js';
+import { acceptWaitSuffix } from './format.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -226,14 +227,6 @@ function autofillDestination() {
   field.value = uniq.length === 1 ? uniq[0] : '';
 }
 
-/** 요청을 다시 받기까지 남은 시간. wall 기준이고, 모르면 빈 문자열. */
-function waitLeft(snap) {
-  if (!snap.acceptAfterWall) return '';
-  const left = (new Date(snap.acceptAfterWall).getTime() - Date.now()) / 1000;
-  if (!Number.isFinite(left) || left <= 0) return '';
-  return ` (약 ${left.toFixed(1)}초)`;
-}
-
 function updateSubmitState() {
   const n = selected.size;
   const mode = Number($('f-mode').value);
@@ -243,7 +236,7 @@ function updateSubmitState() {
   // 기준은 reset_in_progress 가 아니라 **accepting_requests** 다 —
   // RESET_DONE 뒤에도 orchestrator 가 settle(약 3.5초)까지 더 거부하기 때문이다.
   const blocked = snap && !snap.acceptingRequests
-    ? (snap.resetInProgress ? '리셋이 도는 중입니다' : `리셋 뒤 대기 중입니다${waitLeft(snap)}`)
+    ? (snap.resetInProgress ? '리셋이 도는 중입니다' : `리셋 뒤 대기 중입니다${acceptWaitSuffix(snap)}`)
     : snap && snap.trip ? `진행 중 트립(${snap.trip.requestId})이 끝나야 넣을 수 있습니다`
     : null;
 

@@ -246,6 +246,8 @@ export function normalizeSnapshot(raw) {
     acceptingRequests: d.accepting_requests === undefined ? true : bool(d.accepting_requests),
     // 풀리는 시각(wall, ISO). null 이면 기다릴 게 없거나 언제 풀릴지 모른다.
     acceptAfterWall: typeof d.accept_after_wall === 'string' ? d.accept_after_wall : null,
+    // 요청을 다시 받기까지 남은 초. **서버가 센다.** 브라우저 시계로 빼지 않는다(format.js).
+    acceptInS: typeof d.accept_in_s === 'number' && Number.isFinite(d.accept_in_s) ? d.accept_in_s : null,
     clock: {
       simS: num(clock.sim_s),
       alive: bool(clock.alive),
