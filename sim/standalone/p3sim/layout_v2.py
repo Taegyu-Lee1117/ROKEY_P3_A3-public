@@ -21,7 +21,9 @@ SOURCE = "임시(9/18 재범 지시, 세준 실제 USD 로 옮길 때 바뀜)"
 
 def default_v2():
     return {
-        "rail_z_limits": (0.0, 0.40),
+        # 0.40 was the arm's only IK solution for top access to the upper shelves' top row (arm session 9/18), i.e. a
+        # target at the joint limit; 9/17 showed such targets stop short and time out. 0.60 leaves 0.20 m margin.
+        "rail_z_limits": (0.0, 0.60),
         "shelf_front_y": 0.75, "shelf_depth": 0.32, "board": 0.02, "cell": (0.30, 0.30),
         "shelves": (
             {"name": "floor_left", "x0": -1.30, "z0": 0.0, "plinth": 0.30, "rows": 2, "cols": 2, "open_top": False,

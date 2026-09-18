@@ -1051,7 +1051,7 @@ class SceneV2Test(unittest.TestCase):
     def test_v2_preset(self):
         args = STAGE.parse_args(["--preset", "demo-ros-refill-v2"])
         self.assertEqual(("ros", False, "v2"), (args.mode, args.ros_refill_selfdemo, args.scene))
-        self.assertEqual([0.0, 0.40], args.rail_z_limits)
+        self.assertEqual([0.0, 0.60], args.rail_z_limits)  # arm top access needs 0.40: keep it off the limit
         self.assertEqual([], STAGE.validate(args))
 
     def test_v2_room(self):
