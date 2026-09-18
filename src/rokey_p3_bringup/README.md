@@ -87,7 +87,14 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmac
 
 M0609 를 누가 움직이느냐에 따라 `use_stub_m0609` 가 갈린다. 9/17 마클2 관측: 기본값이면 `/m0609/arm/at_home` 은 `stub_arm`, 관절·파지는 Isaac 이 내서 둘이 섞인다.
 - Isaac 이 보충을 혼자 돌리는 시연(`pharmacy_stage.py --ros-refill-selfdemo`): `use_stub_m0609` 기본값(`true`). 오케스트레이터가 M0609 를 구동하지 않아 섞여도 무해하다.
-- 오케스트레이터가 Isaac M0609 를 구동: `use_stub_m0609:=false emulate_m0609:=false` 에 `ros2 run rokey_p3_manipulation m0609_arm`(teach 한 waypoint 파라미터)을 같이 띄운다.
+- 오케스트레이터가 Isaac M0609 를 구동: `use_stub_m0609:=false emulate_m0609:=false` 에 실물 `m0609_arm` 을 같이 띄운다. 스테이지에 맞는 모드로 띄운다.
+  자세한 것은 [manipulation README](../rokey_p3_manipulation/README.md) 의 M0609 절.
+
+  | 스테이지 | `m0609_arm` | 무엇 |
+  | --- | --- | --- |
+  | `m0609_refill_stage.py --mode ros`(고정 받침) | `-p use_sim_time:=true`(+ teach 한 waypoint 파라미터 파일) | teach 자세만 따라간다 |
+  | `pharmacy_stage.py --preset demo-ros-refill`(레일 2축) | `-p use_sim_time:=true -p rail_enabled:=true` | 팔이 접힌 자세일 때만 레일을 옮기고, 레일이 닿은 뒤 팔이 움직인다(#154·#165) |
+  | `pharmacy_stage.py --preset demo-ros-refill-v2`(레일 3축, 선반 16칸) | `-p use_sim_time:=true -p scene_version:=2 -p v2_seed:=7` | 스테이지의 `/m0609/shelf/inventory` 로 칸·수납·장애물을 받아 실행 중 IK 로 계획한다(#177·#186). 기동 뒤 `v2 계획 캐시: 16/16칸 풀림` 줄을 기다린다 |
 
 ## Isaac 어댑터
 
