@@ -57,7 +57,7 @@ tmux new -s m2-stage -d; tmux send-keys -t m2-stage "cd $W && env -i HOME=\$HOME
 | 시각 | 14:32:24 `precheck 14:32:24 clock117=[Unknown topic '/clock'] others:[]` → 스테이지 기동. 14:32:34 `timeline_event type=PLAY sim_time=0.000`(READY). 이어서 `check_v2stage.sh`, 14:33 뷰포트 캡처, 14:37:30 창 캡처 |
 | 재고 토픽 | `/m0609/shelf/inventory`(String JSON, reliable, transient_local, depth 1). `--once` 는 긴 문자열이 잘려 `--full-length` 로 다시 받았다. 9693 byte, 키 `v, stamp, scene, source, items, rail, cells, targets, obstacles, last_release`. rail names `rail_x, rail_y, rail_z`, limits `[-1.2,1.2]`·`[-0.1,0.33]`·`[0.0,0.6]`, origin `[0.0,0.3,0.6]`. cells 16 / present 16, obstacles 45, last_release None. Isaac 없는 `python3 sim/standalone/pharmacy_layout_json.py --scene v2` 출력과 stamp 를 빼면 같다 |
 | 레일 토픽 | `/m0609/rail/joint_states` name `['rail_x', 'rail_y', 'rail_z']`. `rail_z` 0.30 을 보내고 3 s 뒤 position z 0.2961, 0.0 을 보내고 3 s 뒤 z 1.9e-06 |
-| 그리퍼 | true 를 보내도 `/m0609/gripper/holding` `data: false`, 그다음 false 를 보냄 |
+| 그리퍼 | true 를 보내도 `/m0609/gripper/holding` `data: false`, 그다음 false 를 보냄. 약통에서 0.81 m 떨어진 곳에서 닫은 grasp miss 라 false 가 기대값이다(#170 본문 "기대 data: false", 기록 세션 확인) |
 | 스테이지 로그(발췌) | `rail built … rail_z=(Z 0.00..0.60) drive=(100000.0, 10000.0, 50000.0) … pedestal_top_z=0.600` / `room scene=v2 source=임시(9/18 재범 지시, 세준 실제 USD 로 옮길 때 바뀜) shelves=['floor_left', 'floor_right', 'upper_left', 'upper_right'] cells=16 kinds=['cylinder', 'module']` / `link_visuals link_2/visuals made non-instanceable` / `refill_ros inventory present=16/16` / `refill_ros grasp miss distance=0.8068 limit=0.08`(의도한 것) |
 | 경고 | `link_2` `non-existent path` 경고 **0줄**(실습1-5 는 매번 2줄). 새로 보인 것: 그리퍼 `onrobot_rg2ft/right_outer_knuckle/visuals/…/node_STL_BINARY_` 의 `getAttributeCount/getTypes called on non-existent path` 2줄, `link_2/visuals/MF0609_2_1/Scene/mesh` `update topology/point without updating normal, fallback to smooth normal` 1줄. `onrobot_rg2ft/world/visuals` `Unresolved reference` 는 자산 쪽이고 이전과 같다 |
 | knuckle 경고의 이력 | 새것이 아니다. 9/17 20:42 `kit-204223.log`(`candidate/021a80b`, demo-ros)에서도 `link_2` 경고 대신 이 2줄이 났다. 같은 트리로 띄운 20:38·20:46 은 `link_2` 경고였다(마클2) |
@@ -71,11 +71,11 @@ tmux new -s m2-stage -d; tmux send-keys -t m2-stage "cd $W && env -i HOME=\$HOME
 
 | 번호 | 무엇 | 출처 | 고치는 쪽 | PR |
 | --- | --- | --- | --- | --- |
-| P9 | 약통이 회색으로 보인다 → **캡처에서만 그렇다.** 재범 눈으로는 원통 노랑, 모듈 보라. 마클2 가 물은 기대색은 원통 주황이었다 | 재범 답 2, 캡처 | 없음(캡처 도구). 원통 색이 주황인지 노랑인지는 Simu 확인 | 아직 없음 |
-| P10 | 레일·받침에 무지개 줄무늬 | 재범 답 4, 캡처 | Simu | 아직 없음 |
+| P9 | 약통이 회색으로 보인다 → **캡처에서만 그렇다.** 재범 눈으로는 원통 노랑, 모듈 보라. 마클2 가 물은 기대색은 원통 주황이었다 | 재범 답 2, 캡처 | 없음(캡처 도구). 원통 노랑은 Simu 가 정상으로 받았다 | 없음 |
+| P10 | 레일·받침에 무지개 줄무늬 | 재범 답 4, 캡처 | Simu | #175(열림, 제목 "v2 받침대 무지개 줄(겹친 윗면)", 기록 세션이 제목으로 연결) |
 | P11 | 그리퍼 knuckle `non-existent` 경고 | 로그. 9/17 20:42 에도 있었다(새것 아님). Simu 판단: `link_2` 와 같은 종류 | Simu | 아직 없음 |
 | P12 | `link_2` normal fallback 경고 1줄 | 로그. Simu 판단: 음영만, 조치 없음 | 조치 없음 | 없음 |
-| P13 | 선반 4개가 이어진 직사각형 선반 하나로 보인다. 그래서 사각형·원형 약통이 위아래로 보인다 | 재범 답 1 | 미정(작전 배정) | 아직 없음 |
+| P13 | 선반 4개가 이어진 직사각형 선반 하나로 보인다. 그래서 사각형·원형 약통이 위아래로 보인다 | 재범 답 1 | Simu | #175 의 `bfb14f1`(열림): 선반 넷을 색으로 구분(바닥 좌·우 회색 두 톤, 위 좌·우 나무색 두 톤, 위치·크기 그대로). 색 구분으로 충분한지 재범 확인 대기 |
 
 ### 앞 실습 문제의 해소/남음
 
@@ -85,7 +85,5 @@ tmux new -s m2-stage -d; tmux send-keys -t m2-stage "cd $W && env -i HOME=\$HOME
 
 ## 다음 실습에서 확인할 것
 
-- P10·P13: v2 장면 수정판에서 줄무늬와 선반 구분이 보이는지 재범이 본다.
-- 원통 약통의 의도한 색(주황/노랑).
-- 그리퍼 `holding` 이 true 명령에 false 로 남은 것은 팔 노드 없는 단독 확인이라 파지 대상이 없었기 때문인지(보고에 판단 없음).
+- P10·P13: v2 장면 수정판(#175)에서 줄무늬가 없어지고 선반 넷이 색으로 구분되는지 재범이 본다.
 - 실습6 끝 시각은 마클2 보고 대기.
