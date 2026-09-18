@@ -237,7 +237,8 @@ def m0609_harness(nodes, monkeypatch, start):
              '_wait_for_hold', '_stopped', '_return_home', '_limit_text', 'close', '_on_holding', '_end_goal',
              '_go_home', '_run_fixed_steps', '_run_rail_steps', '_apply_gripper', 'rail_positions', 'send_rail_command',
              'move_rail_to', '_rail_home', '_all_safe_poses', '_fold_tolerance', '_warn_rail_drift', '_on_rail_states',
-             '_arm_points', '_rail_points', '_wait_fresh', '_note_gap', '_period')
+             '_arm_points', '_rail_points', '_wait_fresh', '_note_gap', '_period', '_run_v2', '_on_inventory',
+             '_plan_cell', '_precompute_plans')
     node = type('M0609Harness', (), {n: getattr(m0609.M0609ArmNode, n) for n in names})()
     _common(node, m0609, monkeypatch)
     node._joints = m0609.Freshness(m0609.STALE_JOINTS_S)
@@ -256,6 +257,7 @@ def m0609_harness(nodes, monkeypatch, start):
     node._homing_thread = None
     node._left_home = False
     node._rail_teach = None                          # 레일 끔(기본). test_m0609_rail 이 켠다
+    node._scene_v2 = False                           # 장면 v1(기본). test_scene_v2 가 켠다
     node._rail_states = m0609.Freshness(m0609.STALE_JOINTS_S)
     node._rail_commanded = None
     node._rail_command_pub = None

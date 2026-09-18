@@ -212,3 +212,26 @@ ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true -p rai
   기동 줄 `rail on. teach=… joints=['rail_x', 'rail_y'] home_rail=[0.0, 0.0] safe=['raise', 'retreat']` 로 확인한다.
 - 검증: L1 `test/test_m0609_rail.py`(teach 검사, 접힌 자세에서만 레일, 레일 도착 대기, 레일 시한 초과 abort, 되짚기 복귀, 밀림 WARN, insert 허용오차, 레일 끔 회귀,
   사다리꼴 속도·가속·동기화, TCP 상한, 속도만 주면 거부, 상태 끊김 유예·수신 공백 WARN). Isaac 은 미실행이다.
+
+### 레일 보충 v2 (`scene_version:=2`)
+
+재범 9/18: 레일 3축(x·y·z), 약통 2종(원통 `cylinder`·모듈 `module`), 선반 4개 16칸, 수납 2종(원형 수납통·조제기 모듈 구멍),
+5분 연속 투입, 선반 칸 랜덤 파지. 스테이지는 Simu `--preset demo-ros-refill-v2`(#170). **새 파라미터로만 켜진다.** 기본값(`1`)·#165 레일 모드·레일 끔은 그대로다.
+
+- 기하는 스테이지가 준다: `/m0609/shelf/inventory`(std_msgs/String JSON, reliable + transient_local, depth 1, 계약 v1 밖).
+  칸(약통 중심·종류·있음), `items`(item → 종류), 수납 자세, 장애물 박스, 레일 이름·한계·원점. 치수는 하드코딩하지 않는다(세준 실제 USD 로 옮기면 바뀐다).
+- goal 하나: item → 종류 → 칸 시드 랜덤(`v2_seed`, 매 선택을 로그: seed·draw·kind·cell·후보 수) → 계획 → 레일 단계 실행(#154·#165 의 안전 규칙·속도·되짚기 그대로).
+  slot 은 수납 위치를 정하지 않는다(종류가 정한다, Simu 합의). 결과·로그에만 남는다.
+- 계획(`scene_v2.py`, 순수): 잡기·넣기 자세를 teach 대신 #144 IK 로 실행 중 푼다.
+  - 모두 **앞 접근**(공구 +y, 손가락 x 로 닫힘). 위에서 잡은 모듈은 +y 구멍에 못 넣는다(닫힌 손가락 ±0.053 > 구멍 ±0.04).
+  - 원통은 윗면 3 cm 아래를 앞에서 잡아 원형 수납통에 중심이 테두리 2 cm 아래로 들어간 곳에서 놓는다. 공구 yaw(월드 z 축)를 여러 개 시험한다(세운 원통이라 무관).
+  - 모듈은 중심 3 cm 앞을 잡아 중심이 앞면을 2 cm 넘은 곳에서 놓는다. 손가락 끝은 앞면 1 cm 밖이다.
+  - 레일은 접힌 자세(홈 = `fold`·`fold_back`)에서만 움직인다. 잡기 구간·넣기 구간마다 레일 후보(목표 기준 뒤·옆·높이)를 시험한다. 레일 목표는 한계에서 2 cm 안쪽.
+  - IK 시드 여러 개(`v2_ik_seeds`) × 레일 후보의 해 중 여유 거리(#168 `clearance.py`)가 가장 큰 것을 쓴다. 팔·그리퍼 여유가 `v2_min_clearance`(1 cm)보다 작으면 그 칸을 건너뛰고(`v2_max_skips`) 로그를 남긴다.
+  - 잡은 약통↔자기 수납(RoundBin*·DispenserFront*)은 여유에서 빼고 치수(지름 < 안지름, 단면 < 열림)로 본다. 수납통 벽은 회전 조각의 축 정렬 bbox 라 안쪽을 파고들어서다.
+  - 계획은 `refill_sequence.validate_plan` 으로 teach 와 같은 규칙을 다시 검사한다.
+- feedback 에 `plan cell=<칸> kind=<종류> seed=<n> draw=<n>` 한 줄을 낸 뒤 단계 이름이 이어진다.
+- 5분 연속 구동기 `refill_soak`: `/m0609/refill` goal 을 `duration_s` 동안 연달아 보낸다(item·slot 시드 랜덤). 줄마다 시각·item·slot·종류·칸·결과·소요 s, 끝에 요약(`out_file` 이면 JSONL). orchestrator 와 같이 띄우지 않는다.
+- 파라미터(기본값): `scene_version`(1), `inventory_topic`(`/m0609/shelf/inventory`), `v2_rail_joint_names`(rail_x·rail_y·rail_z), `v2_rail_max_speed`(0.8 ×3), `v2_rail_max_accel`(1.0 ×3),
+  `v2_seed`(0), `v2_ik_seeds`(12), `v2_min_clearance`(0.01), `v2_max_skips`(3), `v2_collision_file`(설치된 `config/m0609_collision.yaml`).
+- 검증: L1 `test/test_scene_v2.py`(같은 시드 같은 순서, 종류·있음 필터, IK 해 고르기·여유 부족 거부, 계획의 레일 z 안전 순서, 건너뛰기, 구동기 요약). 장면은 `test/data/pharmacy_v2.json`(Simu c16920d 의 `pharmacy_layout_json.py --scene v2`). Isaac 미실행.

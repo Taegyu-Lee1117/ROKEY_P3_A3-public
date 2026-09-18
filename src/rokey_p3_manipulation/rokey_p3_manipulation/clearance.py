@@ -10,7 +10,9 @@ master02 자산에서 읽음)를 월드의 방향 있는 박스(OBB)로 놓아 �
   기록은 impulse 0 근접뿐이었다(9/18 대조).
 - 스테이지 박스는 `sim/standalone/p3sim/layout.py` `default_layout()` 을 main 7453b3d 에서 돌린 값을 옮겼다
   (`STAGE_BOXES`). 테스트가 저장소 checkout 에서 layout.py 와 다시 대조한다.
-- 베이스(base_link) 월드 = (rail_x, 0.30 + rail_y, 0.60), 회전 없음(Simu 9/18, layout.py rail_origin·carriage_height).
+- 베이스(base_link) 월드 = (rail_x, 0.30 + rail_y, 0.60 + rail_z), 회전 없음
+  (Simu 9/18, layout.py rail_origin·carriage_height).
+  rail_z 는 장면 v2 의 3축 레일만 있다(2축이면 0).
 """
 
 import math
@@ -94,10 +96,15 @@ def link_frames(joints, tcp_offset):
     return frames
 
 
+def base_position(rail, origin=BASE_ORIGIN):
+    """베이스 월드 위치. rail 은 (x, y) 또는 (x, y, z)(장면 v2 의 3축 레일, z 는 위가 양수, Simu 9/18)."""
+    return (origin[0] + rail[0], origin[1] + rail[1], origin[2] + (rail[2] if len(rail) > 2 else 0.0))
+
+
 def link_boxes_world(joints, rail, link_boxes, tcp_offset, carrying):
     """링크 bbox 를 월드 OBB (link, name, 중심, 축 셋, 반길이 셋) 로. carrying 이 아니면 'canister' 는 뺀다."""
     frames = link_frames(joints, tcp_offset)
-    base = (BASE_ORIGIN[0] + rail[0], BASE_ORIGIN[1] + rail[1], BASE_ORIGIN[2])
+    base = base_position(rail)
     out = []
     for item in link_boxes:
         if item.link == 'canister' and not carrying:
