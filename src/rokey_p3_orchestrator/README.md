@@ -178,6 +178,16 @@ ROS 를 import 하지 않는다. 시각 인자 `wall` 은 수신 쪽 monotonic �
 - `Deliver` 수락 조건은 계약 2.5절 그대로다. `request_id` 새 것, `orders` 비지 않음,
   `destination_id` 가 구역 ID, 모든 `order_id` 가 풀에 있고 미사용, 진행 중 트립 없음.
   거부는 goal 거부로 끝나고 이벤트도 지표 분모도 남기지 않는다.
+  사유는 goal 거부에 실을 자리가 없어(계약 `Deliver` 결과에 message 가 없다) 로그(`/rosout`) WARN 한 줄로만 남는다(#201):
+  `Deliver goal 거부 <request_id>: <사유>`. FSM 쪽 사유는 `TripFsm.refusal()` 이 만든다(`accepts()` 는 그 None 여부, 판정은 같다).
+
+  | 경우 | 사유 |
+  | --- | --- |
+  | 트립 진행 중 | `진행 중 트립이 있다(상태 <state>, 트립 <request_id>)` |
+  | 정거장 실패 | `정거장을 만들 수 없다: ` 뒤에 `batch_ward 인데 destination_id 가 없다` / `single 는 주문이 1개여야 한다(3개)` / `<order_id> 의 환자 '<patient_id>' 침상을 모르고 destination_id 도 없다` / `batch_room 인데 침상을 모르는 주문이 있다: [...]` |
+  | 노드 선검사 | 리셋 barrier 중, `orders 가 비었다`, `<request_id> 는 이미 받은 ID 다`, `<destination_id> 는 구역 ID 가 아니다`, `<order_id> 가 주문 풀에 없다`, `<order_id> 는 이미 쓴 주문이다` |
+
+  실습8 의 묶음 409 두 번은 주문 3개를 `"mode":0`(single)으로 보낸 것이었다. #201 뒤에는 위 표의 `single 는 주문이 1개여야 한다(3개)` 가 찍힌다.
 - **`epoch` 는 이 노드만 발급한다**(계약 4절). 이전 epoch 의 액션 결과는 버린다.
 - 포기해서 남은 주문을 닫을 때 `HOLD_RETURN` 은 상판에 실은(`LOADED`) 주문만이다. 아직 안 실은 주문은 같은 reason 으로 `ABORT` 다.
   이 트립에서 이미 끝난 주문의 봉투가 벨트에 남아 있으면 벨트 막힘으로 보고 남은 미배출 주문을 `ABORT`(`belt_blocked`)로 닫는다.
