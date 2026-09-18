@@ -34,6 +34,7 @@ from rokey_p3_interfaces.msg import Event
 from rokey_p3_manipulation.m0609_arm_node import M0609ArmNode
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos
 from l2_discovery import missing_server_report, wait_for_discovery
+from l2_teardown import assert_no_leftovers, teardown_nodes
 
 POOL = """version: 1
 orders:
@@ -116,6 +117,7 @@ def first_true_after(probe, wall, timeout_s):
 def running(tmp_path, serve_refill=True, real_arm=False):
     pool_path = tmp_path / 'order_pool.yaml'
     pool_path.write_text(POOL, encoding='utf-8')
+    assert_no_leftovers()
     rclpy.init()
     executor = MultiThreadedExecutor(num_threads=8)
     nodes = []
@@ -145,12 +147,7 @@ def running(tmp_path, serve_refill=True, real_arm=False):
         for node in nodes:
             if isinstance(node, M0609ArmNode):
                 node.stop_homing()
-        executor.shutdown()
-        if thread is not None:
-            thread.join(timeout=5.0)
-        for node in nodes:
-            node.destroy_node()
-        rclpy.try_shutdown()
+        teardown_nodes(executor, thread, nodes)
 
 
 def test_stub_arm_publishes_m0609_at_home_around_a_refill(tmp_path):

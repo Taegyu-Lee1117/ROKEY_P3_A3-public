@@ -295,6 +295,10 @@ stub 구성은 `stub_sim` 기본값. epoch 마다 `events.jsonl` 이름 순서, 
 `test_stub_arm_m0609` 도 fixture 에서 probe 의 `/m0609/refill` 클라이언트로 같은 확인을 하고, 그 뒤 `send` 가 서버를 놓치면 `missing_server_report`
 (그 액션의 status·feedback 발행자 수와 send_goal 서비스, 그래프, `/dev/shm` 세그먼트, 앞선 L2)를 싣는다(9/17 #137 CI "/m0609/refill 서버가 없다").
 `test_l2_discovery.py` 는 서버가 없을 때 시한에 실패하는지, 클라이언트 목록 이름, 보고 형식을 본다.
+L2 fixture 는 `l2_teardown.teardown_nodes` 로 내린다. rclpy `destroy_node` 는 액션 서버·클라이언트를 없애지 않아, 그대로 두면
+노드·participant 가 같은 pytest 프로세스에 남아 뒤 테스트의 그래프에 같은 이름의 서버가 겹친다(9/18 #168 CI, `/m0609/refill` 서버 10개).
+fixture 는 `rclpy.init` 전에 `assert_no_leftovers` 로 이 프로세스에 handle 이 살아 있는 액션 엔티티가 없는지 보고, 있으면 목록을 싣고 실패한다.
+`test_l2_teardown.py` 가 두 경우(destroy_node 만 하면 남음, 도우미면 0)를 본다.
 CI 의 `colcon test` step 은 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, run 마다 다른 `ROS_DOMAIN_ID`, `--executor sequential`(패키지 테스트를 동시에 돌리지 않음)로 돈다(`ci.yml`). 마스터 PC 의 launch 에는 적용하지 않는다.
 
 ## 내리기
