@@ -843,7 +843,7 @@ class TimelineStopContextTest(unittest.TestCase):
         callback = source.split("        def on_timeline(name):", 1)[1].split("\n        timeline_events", 1)[0]
         self.assertIn("timeline_stop_context timeline=", callback)
         self.assertIn("trace.dump()", callback)
-        loop = source.split("        while not stop_event.is_set()", 1)[1]
+        loop = source.split("        while a1_poll() and not stop_event.is_set()", 1)[1]
         self.assertLess(loop.index("trace.next_tick("), loop.index("step_world()\n            updates += 1"))
 
 
@@ -1224,3 +1224,56 @@ class SceneV2Test(unittest.TestCase):
             self.assertAlmostEqual(col_top, plate_bottom, msg=z)  # column holds the plate
             self.assertLessEqual(col_bottom, pedestal_top + 1e-9, msg=z)  # and reaches into the pedestal: gap 0
         self.assertLess(column["size"][0], parts["Pedestal"]["size"][0])  # mast slides inside the pedestal outline
+
+
+class A1ProbeTest(unittest.TestCase):
+    """9/18 external review A1: exit-cause probe; the loop condition itself does not change."""
+
+    def test_verbose_sets_both_log_levels(self):
+        from p3sim import diag
+
+        args = diag.kit_log_args("/tmp/k.log", verbose=True)
+        self.assertIn("--/log/fileLogLevel=verbose", args)
+        self.assertIn("--/log/level=verbose", args)
+        self.assertNotIn("--/log/level=verbose", diag.kit_log_args("/tmp/k.log"))
+
+    def test_poll_runs_before_every_loop_condition_and_never_ends_the_loop(self):
+        source = (Path(__file__).resolve().parents[1] / "standalone" / "pharmacy_stage.py").read_text()
+        self.assertIn("        while a1_poll() and not stop_event.is_set() and common.keep_running(", source)
+        poll = source.split("        def a1_poll():", 1)[1].split("\n        def ", 1)[0]
+        self.assertIn("return True", poll)
+        self.assertNotIn("return False", poll)
+
+    def test_probe_emits_only_on_state_change(self):
+        import sys
+        import types
+
+        from p3sim import diag
+
+        kit = types.SimpleNamespace(state=True, is_running=lambda: kit.state, get_update_number=lambda: 7)
+        fake_app = types.ModuleType("omni.kit.app")
+        fake_app.get_app = lambda: kit
+        saved = {name: sys.modules.get(name) for name in ("omni", "omni.kit", "omni.kit.app")}
+        sys.modules["omni"] = types.ModuleType("omni")
+        sys.modules["omni.kit"] = types.ModuleType("omni.kit")
+        sys.modules["omni.kit.app"] = fake_app
+        sys.modules["omni"].kit = sys.modules["omni.kit"]
+        sys.modules["omni.kit"].app = fake_app
+        try:
+            events = []
+            probe = diag.A1Probe(emit=lambda kind, **fields: events.append((kind, fields)))
+            sim_app = types.SimpleNamespace(is_exiting=lambda: False,
+                                            context=types.SimpleNamespace(get_stage=lambda: object()))
+            probe.poll(sim_app)
+            probe.poll(sim_app)
+            kit.state = False
+            probe.poll(sim_app)
+            self.assertEqual(2, len(events))
+            self.assertEqual(("state", False), (events[1][0], events[1][1]["kit_running"]))
+            self.assertEqual(7, events[1][1]["update_number"])
+        finally:
+            for name, module in saved.items():
+                if module is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = module

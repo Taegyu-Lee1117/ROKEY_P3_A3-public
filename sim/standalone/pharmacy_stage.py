@@ -416,6 +416,11 @@ def run(args):
 
         log(f"kit_log settings={diag.kit_log_settings()} requested={args.kit_log_file or '-'}")
         quit_watch = diag.subscribe_quit(log)  # kept alive for the whole run
+        a1_probe = diag.A1Probe()  # review A1: exit-cause probe, subscriptions kept for the whole run
+        try:
+            a1_probe.install()
+        except Exception as exc:  # diagnostics must not end the stage
+            log(f"a1_probe install failed {type(exc).__name__}: {exc}")
         if args.livestream:
             enable_extension(args.livestream_extension)
         enable_extension(clock.ROS2_BRIDGE_EXTENSION)
@@ -599,10 +604,21 @@ def run(args):
                     bodies += [path for path, _obj in canisters.values()]
             contact_watch = diag.watch_contacts(stage, bodies, log, lambda: sim_clock["last"],
                                                 ignore_inside=arm["root"] + "/")
+        def log_surface(when):
+            """Review A4 "확인 실험 2": read-only belt body snapshot (attributes, composed world axes)."""
+            try:
+                snap = diag.surface_snapshot(stage, BELT_PRIM)
+            except Exception as exc:  # diagnostics must not end the stage
+                log(f"belt_surface {when} unavailable {type(exc).__name__}: {exc}")
+                return
+            log(f"belt_surface {when} {json.dumps(snap, default=str, separators=(',', ':'))}")
+
+        log_surface("before_play")
         set_belt(0.0)
         world.reset()
         for _ in range(10):
             world.step(render=True)
+        log_surface("after_reset")
         # What PhysX parsed for the belt right after the first play (9/17: a run keeps 0.24 or 0.15 m/s for its whole
         # life, so the difference is fixed at start).
         diag.query_rigid_body(stage, BELT_PRIM, log, "belt_after_reset")
@@ -776,6 +792,7 @@ def run(args):
                         f"graph_velocity={velocity_attr.Get()} body={args.belt_body} "
                         f"body_scale={scale.Get() if scale else None} frame_x={frame[0]:.3f} "
                         f"order_id={model.order_id}")
+                    log_surface("at_speed_sample")
                     if mismatch:
                         log(beltlib.speed_mismatch_error(along, args.belt_speed, ratio))
             if cell is not None and cell.held is not None and cell.held[0] is obj:
@@ -853,6 +870,7 @@ def run(args):
             state["spawned"] = 0
             ok, message = injection.outcome()
             log(f"reset done epoch={epoch} ok={ok} message={message}")
+            log_surface(f"after_sim_reset epoch={epoch}")
             return ok, message
 
         def handle_ros():
@@ -1169,6 +1187,14 @@ def run(args):
                 if rail_overlap["pairs"].add(part, body, sim_clock["last"]):
                     log(f"rail_overlap part={part} robot={body} rail={common.format_values(list(rail_now.values()))} "
                         f"count={rail_overlap['pairs'].count(part, body)} sim_time={sim_clock['last']:.3f}")
+
+        def a1_poll():
+            """Raw Kit state before every loop-condition evaluation (always True: never ends the loop)."""
+            try:
+                a1_probe.poll(simulation_app)
+            except Exception as exc:  # diagnostics must not end the stage
+                log(f"a1_probe poll failed {type(exc).__name__}: {exc}")
+            return True
 
         def something_held():
             demo = arm.get("demo") if arm is not None else None
@@ -1494,7 +1520,7 @@ def run(args):
         updates = 0
         reason = "app_stopped"
         headless = args.headless or args.livestream
-        while not stop_event.is_set() and common.keep_running(simulation_app.is_running(),
+        while a1_poll() and not stop_event.is_set() and common.keep_running(simulation_app.is_running(),
                                                               simulation_app.is_exiting(), headless):
             now = time.monotonic()
             if args.duration and now - started >= args.duration:
