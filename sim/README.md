@@ -15,10 +15,13 @@ sim/
 `scenes/hospital_layout.usda` 는 병원·컨베이어·조제기·로봇의 배치와 참조만 담은 텍스트 USD 다.
 Isaac Collect Asset 이 복사한 NVIDIA 자산은 저장소에 넣지 않는다. 이 씬은 기존
 `pharmacy_stage.py` 와 별개이며 ROS 제어·계약 연결은 아직 없다.
-M0617 과 계약의 M0609 중 어느 로봇을 쓸지는 미결정이다.
+레일 설치와 동작 검증 전에는 배치된 M0617 을 유지한다. 검증이 끝나면 이 로봇을
+Python 코드로 제어할 계획이며, 현재 씬만으로 ROS 연결 완료를 주장하지 않는다.
+컨베이어의 배치와 작성된 제어 그래프도 유지하고 Python 코드에서 제어한다.
 
-팀 자작 자산은 `hospital-custom-assets-20260918.zip` 에서 아래 구조로 푼다.
-ZIP 은 브랜치에 넣지 않는다. 첨부할 Release URL 은 아직 없다.
+팀 자작 자산은
+[`hospital-custom-assets-20260918.zip`](https://github.com/jaebeom/ROKEY_P3_A3/releases/download/assets/hospital-20260918/hospital-custom-assets-20260918.zip)에서
+아래 구조로 푼다. ZIP 은 브랜치에 중복으로 넣지 않는다.
 해시는 [`scenes/hospital_assets.sha256`](scenes/hospital_assets.sha256)에 있다.
 
 ```text
