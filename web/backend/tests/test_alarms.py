@@ -412,3 +412,65 @@ def test_an_unknown_state_falls_back_to_accepted_not_a_made_up_outcome():
     from app.alarms import outcome_for
 
     assert outcome_for(99, "") == "accepted"
+
+
+# ── 지금 낼 수 없는 약품 (선검사 근거) ──────────────────────────────────
+
+def dispenser_with(slots, paused=()):
+    return {"paused_item_ids": list(paused), "queue_length": 0,
+            "belt_occupied": False, "slots": list(slots), "stamp": 0.0}
+
+
+def slot(item, count=5, active=True, number=0):
+    return {"item_id": item, "slot": number, "lot_id": "", "expiry": "",
+            "count": count, "active": active}
+
+
+def test_a_stocked_item_is_available():
+    from app.alarms import unavailable_items
+
+    assert unavailable_items(dispenser_with([slot("drug-amox")])) == set()
+
+
+def test_a_paused_item_is_unavailable():
+    from app.alarms import unavailable_items
+
+    dispenser = dispenser_with([slot("drug-amox")], paused=["drug-amox"])
+    assert unavailable_items(dispenser) == {"drug-amox"}
+
+
+def test_an_empty_slot_makes_the_item_unavailable():
+    """실습8: amox 재고 0 인데 요청이 수락됐고 적재에서 ABORT out_of_stock 으로 끝났다."""
+    from app.alarms import unavailable_items
+
+    dispenser = dispenser_with([slot("drug-amox", count=0, active=False)])
+    assert unavailable_items(dispenser) == {"drug-amox"}
+
+
+def test_one_empty_slot_does_not_block_when_another_has_stock():
+    from app.alarms import unavailable_items
+
+    dispenser = dispenser_with([slot("drug-amox", count=0, active=False, number=0),
+                                slot("drug-amox", count=3, active=True, number=1)])
+    assert unavailable_items(dispenser) == set()
+
+
+def test_an_item_that_is_in_no_slot_is_not_blocked():
+    """모르는 것으로 거부하지 않는다. 슬롯에 없으면 재고를 판단할 근거가 없다."""
+    from app.alarms import unavailable_items
+
+    assert unavailable_items(dispenser_with([slot("drug-ibu")])) == set()
+
+
+def test_an_inactive_slot_counts_as_unavailable_even_with_stock():
+    from app.alarms import unavailable_items
+
+    dispenser = dispenser_with([slot("drug-amox", count=9, active=False)])
+    assert unavailable_items(dispenser) == {"drug-amox"}
+
+
+@pytest.mark.parametrize("dispenser", [None, {}, {"slots": [], "paused_item_ids": []}])
+def test_no_dispenser_state_blocks_nothing(dispenser):
+    from app.alarms import unavailable_items
+
+    assert unavailable_items(dispenser) == set()

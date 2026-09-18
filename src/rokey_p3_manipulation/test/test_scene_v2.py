@@ -1,7 +1,8 @@
 """L1. 레일 보충 v2(scene_version 2): 칸 랜덤, IK 해 고르기, 여유 부족 칸 건너뛰기, 레일 z 안전 순서, 연속 구동기.
 
-장면은 `test/data/pharmacy_v2.json` 이다. Simu `feat/sim-v2-shelf-plinth055` c40c3f3(받침 0.55) 에서
-`python3 sim/standalone/pharmacy_layout_json.py --scene v2` 로 뽑았다(치수 임시).
+장면은 `test/data/pharmacy_v2.json` 이다. Simu `feat/sim-v2-round-bin-012` 3f20086
+(받침 0.55, 원형 수납통 안지름 0.12)에서 `python3 sim/standalone/pharmacy_layout_json.py --scene v2` 로 뽑았다
+(치수 임시).
 """
 import json
 import math

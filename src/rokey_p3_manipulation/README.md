@@ -8,11 +8,12 @@ M0609 캐니스터 보충, UR5 의 벨트 끝 픽과 침상·스테이션 플레
 | 팔·실행 경로 | 목표를 관절 명령으로 바꾸는 방법 | 확인 범위 |
 | --- | --- | --- |
 | UR5 `arm` | 목표 손끝 자세를 `ur5_kinematics.solve_ik()` 로 풀고, 현재 관절값에서 해까지 관절 공간으로 보간 | 수치 IK 안에서 FK 로 예상 손끝 자세와 목표의 오차를 계산한다. FK 로 팔을 제어하는 경로는 아니다 |
-| M0609 ROS `m0609_arm` | 파라미터의 관절 waypoint 를 순서대로 보간 | 기본값은 `joint_states` 로 각 waypoint 도착을 확인한다. 실행 중 IK·손끝 자세 검증·충돌 검사는 없다 |
+| M0609 ROS `m0609_arm` v0·v1 (`scene_version:=1`) | 파라미터(v0) 또는 레일 teach 파일(v1, `rail_enabled`)의 관절 waypoint 를 순서대로 보간 | 기본값은 `joint_states` 로 각 waypoint 도착을 확인한다. 실행 중 IK·충돌 검사는 없다. v1 은 TCP 최고 속도만 FK 로 본다(#165) |
+| M0609 ROS `m0609_arm` v2 (`scene_version:=2`) | 스테이지 재고 JSON 의 칸·수납 자세를 `m0609_kinematics` IK 로 풀고, 링크 OBB 여유(`clearance`)가 가장 큰 해를 고른다(#177·#186) | 계획은 inventory 를 받으면 16칸을 미리 푼다. 실행은 v1 레일 단계 규칙(접힌 자세에서만 레일, 도착 대기, 낙하 감시)을 그대로 쓴다. master02 실습7-a4·7-a5·7-b·8 에서 돌렸다 |
 | M0609 Isaac `selfdemo` | Lula IK 로 목표 TCP 자세를 풀고 도달한 관절값을 `teach` 후보로 기록 | 별도 Isaac 실행이다. ROS `m0609_arm` 이 Lula 를 호출하지는 않는다 |
 
 M0609 의 USD·URDF·Lula robot description YAML 은 [sim README 의 9/17 자산 확인](../../sim/README.md#배치--임시-시나리오-자리)에 기록된 현장 파일이다. 이 저장소에는 없다. DH 를 직접 확인하지 않았다는 사실은 **자체 DH 모델의 미확인 상태**이며, Lula IK 에 필요한 모델 파일이 없다는 뜻은 아니다.
-현재 waypoint 는 레일 없는 고정 M0609 보충 스테이지의 v0 경로다. [시나리오의 2축 레일](../../docs/planning/scenario.md)은 이 노드에 구현되지 않았다. 레일 위치나 대상 자세가 바뀌는 제어에 이 waypoint 를 그대로 적용할 근거는 없다. 온라인 IK 를 도입하려면 먼저 목표 TCP·팔 베이스·레일 프레임과 자산을 맞추고, 해와 이동 경로를 검증해야 한다. 솔버 선택과 인터페이스 변경은 별도 이슈·PR 에서 정한다.
+`m0609_arm` 은 세 모드가 있다. 기본(v0)은 레일 없는 고정 스테이지의 관절 waypoint 다. `rail_enabled:=true`(v1, #154·#165)는 2축 레일 teach 파일, `scene_version:=2`(v2, #177·#186·#190)는 3축 레일과 실행 중 IK 계획이다. 9/21 시연은 v2 다(아래 [레일 보충 v2](#레일-보충-v2-scene_version2)). Lula(Isaac `selfdemo`)는 여전히 이 노드의 실행 경로에 없다. v2 는 저장소의 명목 기구학(#144)을 쓴다(TCP 대조는 아래 `m0609_kinematics` 항목).
 
 - 노드: `ros2 run rokey_p3_manipulation arm`
   - 내는 것: `/<robot>/arm/joint_command` (UR5 6개만 position), `/<robot>/gripper/command`,
@@ -65,11 +66,11 @@ M0609 보충 팔. `ros2 run rokey_p3_manipulation m0609_arm`. 계약 2.1절 M060
 - 서버: `/m0609/refill` (`Refill`, 90 s sim). 인터락은 없다. M0609 는 고정이라 베이스가 없다. 조제실 스테이지의 레일 위 M0609 는 `rail_enabled` 로 켠다(아래 [레일 위 M0609](#레일-위-m0609-rail_enabled)).
 - 순수 로직: `refill_sequence.py` — 슬롯별 waypoint 순서(선반 접근 → 잡기 → 들기 → 슬롯 접근 → 삽입 → 후퇴), 보간, 도착 판정. `test/test_refill_sequence.py` 가 L1 이다.
 - v0 는 레일 없는 고정 스테이지의 **관절 waypoint 티칭**이다. 운영 노드는 목표 TCP 자세를 만들거나 IK 를 호출하지 않는다. Isaac `selfdemo` 의 Lula IK 로 waypoint 후보를 뽑을 수 있지만, 그 솔버는 이 ROS 노드의 실행 경로에 없다.
-- 순수 로직: `clearance.py` — 레일 teach 경로의 여유 거리(오프라인, 노드는 안 쓴다). #144 FK 로 링크 collision bbox(`config/m0609_collision.yaml`, master02 자산에서 읽음)를
+- 순수 로직: `clearance.py` — 팔·그리퍼와 장애물 사이 여유 거리. v1 teach 경로는 오프라인 표로(#168), v2 는 실행 중 계획의 해 고르기에 쓴다(`worst_clearance`, #177·#186). #144 FK 로 링크 collision bbox(`config/m0609_collision.yaml`, master02 자산에서 읽음)를
   월드 OBB 로 놓고 조제실 스테이지 박스(선반·조제기·투입구, layout.py 값을 옮김)까지 최소 거리를 잰다. bbox 가 convexHull 을 감싸서 표의 값은 실제 여유보다 작거나 같다.
   `python3 -m rokey_p3_manipulation.clearance config/m0609_rail_teach.yaml config/m0609_collision.yaml` 로 슬롯마다 표를 낸다. `test/test_clearance.py` 가 L1 이다(실습3 접촉 재현 포함).
 - 순수 로직: `m0609_kinematics.py` — M0609 **명목** 기구학(정기구학, 야코비안, 감쇠 Newton 역기구학, 관절 한계·손목 특이점 검사).
-  P2(`ROKEY_P2_B2` `56d8246`)에서 옮겼고 **노드는 실행 중에 쓰지 않는다.** 레일 teach 의 IK 점을 오프라인으로 푸는 데 썼다(아래 레일 절).
+  P2(`ROKEY_P2_B2` `56d8246`)에서 옮겼다(#144). v0·v1 에서는 노드가 실행 중에 IK 를 쓰지 않는다(v1 teach 의 IK 점은 오프라인으로 풀었고, 실행 중에는 TCP 속도 상한용 FK 만). v2 는 실행 중 계획에 IK·FK 를 쓴다.
   기본값은 blue URDF 명목값이다. TCP 오프셋은 그리퍼가 달라 기본값이 없다. 9/18 에 TCP = `link_6` z 0.19671 m(Simu)로 두고
   조제실 스테이지 selfdemo 실측 자세 9개의 FK 를 스테이지 TCP 목표와 대조했더니 1 mm 안이었다. `m0609_isaac_sim.urdf` 와 파일을 직접 대조하지는 않았다.
   `test/test_m0609_kinematics.py` 가 L1 이다.
@@ -202,7 +203,7 @@ orchestrator 가 `/m0609/refill` 로 구동한다. **레일은 `/m0609/refill` �
   - 잡기 뒤 놓기 전까지는 매 단계 뒤 낙하(`holding` false)를 본다.
 - 홈 복귀: 팔이 접힌 자세면 레일 홈 → 팔 홈(스테이지 selfdemo 순서). 단계 중간에 끊겼으면 지나온 팔 자세를 거꾸로 되짚어 접힌 자세로 간 뒤 같은 순서다.
   레일이 선반 앞에 있을 때 홈 자세로 곧장 가면 팔이 선반에 닿을 수 있어서다(Simu: 홈 자세로 레일이 선반 쪽에 가다 막혔다, 판단). 성공·실패는 결과 전, 취소는 결과 뒤인 것은 같다.
-- 시간(계산, 미실행): 기본(80%)에서 팔 11.4 s + 레일 4.9-5.3 s ≈ 17 s 에 settle 0.8 s·도착 대기가 더해진다(9/18 첫 판 0.3 rad/s 등속은 ≈ 44 s). `refill_timeout_s` 90 s 안이다.
+- 시간(v1, 계산): 기본(80%)에서 팔 11.4 s + 레일 4.9-5.3 s ≈ 17 s 에 settle 0.8 s·도착 대기가 더해진다(9/18 첫 판 0.3 rad/s 등속은 ≈ 44 s). `refill_timeout_s` 90 s 안이다. v2 실측은 아래 v2 절.
 - 띄우기(스테이지는 [sim README](../../sim/README.md) 의 `demo-ros-refill` 절):
 
 ```bash
@@ -238,8 +239,77 @@ ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true -p rai
   - 계획은 `refill_sequence.validate_plan` 으로 teach 와 같은 규칙을 다시 검사한다.
   - 바닥 선반 받침 0.30 이던 장면(Simu 6543ec4)에서는 아랫단 4칸(약통 z 0.36)이 통과 자세가 없었다(link_2 ↔ 승강판·선반 옆판·윗판).
     재범 결정으로 받침을 0.55 로 올렸다(Simu c40c3f3, 약통 z 0.61/0.91/1.24/1.54). 이제 16칸 모두 통과한다. 계획 없는 칸이 생기면 처음부터 고르지 않는다.
+- **기동 캐시**: inventory 를 받으면 별도 스레드가 칸마다 계획을 미리 풀어 둔다(`PlanCache`, #186).
+  - 장면(장애물·수납·레일)이 바뀌면 전부 버린다. 칸의 종류·중심·크기가 바뀌면 그 칸만 다시 푼다.
+  - 넣기 구간은 종류마다 한 번 풀어 칸끼리 같이 쓴다.
+  - 못 푼 칸도 이유와 함께 넣어 두고, goal 에서 처음부터 고르지 않는다(`v2_max_skips` 를 쓰지 않는다).
+  - 끝나면 한 줄: `v2 계획 캐시: 16/16칸 풀림, 전체 N s, 칸당 a-b s. 못 푼 칸 {}`.
+  - master02 실측: 67.8 s(실습7-a4), 75.7 s(7-a5), 83.7 s(실습8), 모두 16/16.
+  - goal 이 캐시 전에 오면 그 칸을 그 자리에서 푼다. 로그에 `계산 N s` 로 남는다.
+- 칸: 16칸이다. 바닥 선반 둘(`floor_left`·`floor_right`, 2×2)에 원통 8, 위 선반 둘(`upper_left`·`upper_right`, 2×2)에 모듈 8.
+  수납은 원통 → 원형 수납통(`round`, 안지름 0.12 m, Simu #198. 이전 0.10), 모듈 → 조제기 앞면 구멍(`module`).
 - feedback 에 `plan cell=<칸> kind=<종류> seed=<n> draw=<n>` 한 줄을 낸 뒤 단계 이름이 이어진다.
-- 5분 연속 구동기 `refill_soak`: `/m0609/refill` goal 을 `duration_s` 동안 연달아 보낸다(item·slot 시드 랜덤). 줄마다 시각·item·slot·종류·칸·결과·소요 s, 끝에 요약(`out_file` 이면 JSONL). orchestrator 와 같이 띄우지 않는다.
+  원통 16단계: `rail_to_shelf_z`·`rail_to_shelf_xy` → `shelf_front`·`grasp_pose`·`grasp`·`lift`·`pull_out`·`fold` → `rail_to_inlet_z`·`rail_to_inlet_xy` →
+  `inlet_front`·`above_inlet`·`insert`·`release`·`retreat`·`fold_back`. 모듈은 `above_inlet` 이 없는 15단계다. 레일 단계는 오를 땐 z 먼저, 내릴 땐 xy 먼저라 순서가 바뀐다(예: 위 선반 → 구멍은 `rail_to_inlet_xy` → `rail_to_inlet_z`).
+- `REFILL_DONE` detail(v2): compact JSON 한 줄(`scene_v2.refill_done_detail`, 작전 9/18 결정, 계약 2.6절의 판정에 안 쓰는 메모).
+
+  | 필드 | 뜻 |
+  | --- | --- |
+  | `item` | goal 의 item_id |
+  | `slot` | `a`·`b`(goal 의 slot, 수납 위치는 정하지 않는다) |
+  | `kind` | `cylinder`·`module` |
+  | `cell` | 고른 칸(예: `floor_left/r0c0`) |
+  | `target` | `round`·`module` |
+  | `seed`·`draw` | 칸 랜덤 시드와 몇 번째 뽑기 |
+  | `clearance` | 계획의 최소 여유(m, 소수 넷째 자리) |
+  | `lot` | goal 에 lot 이 있을 때만 |
+
+  예(실습8): `{"item":"drug-amox","slot":"a","kind":"cylinder","cell":"floor_left/r0c0","target":"round","seed":7,"draw":4,"clearance":0.0108}`.
+  웹 백엔드가 이 줄을 읽어 "마지막 보충" 을 보여 준다(#176).
+- 연속 구동기 `refill_soak`: `/m0609/refill` goal 을 `duration_s` 동안 연달아 보낸다.
+  - item·slot 은 시드 랜덤이다.
+  - 줄마다 시각·item·slot·종류·칸·결과·소요 s 를 적고, 끝에 요약을 낸다(`out_file` 이면 JSONL).
+  - 종류·칸은 팔 feedback 의 `plan …` 줄에서 읽는다(`soak_report.py`, 순수).
+  - orchestrator 와 같이 띄우지 않는다(같은 액션을 두 클라이언트가 부른다).
+  - 파라미터(기본값): `duration_s`(300.0 wall), `item_ids`(`['drug-ibu']`), `slots`(`[0, 1]`), `seed`(0), `goal_timeout_s`(120.0 wall, 넘으면 cancel 하고 실패로 센다), `server_wait_s`(30.0), `out_file`(빈 값).
+  - 실습7-b 명령:
+
+  ```bash
+  ros2 run rokey_p3_manipulation refill_soak --ros-args -p use_sim_time:=false -p duration_s:=300.0 \
+    -p "item_ids:=['drug-amox','drug-ibu']" -p seed:=3 -p goal_timeout_s:=120.0 -p out_file:=$HOME/markle_tmp/soak_v2.jsonl
+  ```
+
 - 파라미터(기본값): `scene_version`(1), `inventory_topic`(`/m0609/shelf/inventory`), `v2_rail_joint_names`(rail_x·rail_y·rail_z), `v2_rail_max_speed`(0.8 ×3), `v2_rail_max_accel`(1.0 ×3),
   `v2_seed`(0), `v2_ik_seeds`(12), `v2_min_clearance`(0.01), `v2_max_skips`(3), `v2_collision_file`(설치된 `config/m0609_collision.yaml`).
-- 검증: L1 `test/test_scene_v2.py`(같은 시드 같은 순서, 종류·있음 필터, IK 해 고르기·여유 부족 거부, 계획의 레일 z 안전 순서, 건너뛰기, 구동기 요약). 장면은 `test/data/pharmacy_v2.json`(Simu c40c3f3 의 `pharmacy_layout_json.py --scene v2`). Isaac 미실행.
+  팔 관절 속도·가속·TCP 상한·명령 주기·settle 은 v1 레일 표와 같은 파라미터다. 계획 제약(`scene_v2.DEFAULT_PARAMS`)은 파라미터가 아니고 코드 값이다.
+
+  | 계획 값 | 기본 | 뜻 |
+  | --- | --- | --- |
+  | `min_reach` | 0.40 m | 어깨 → 목표 거리가 이보다 짧은 레일 자세는 쓰지 않는다 |
+  | `rail_limit_margin` | 0.05 m | 레일 한계에서 이만큼 안쪽이어야 한다(자르지 않고 후보에서 뺀다) |
+  | `min_clearance` | 0.01 m | 경로 최소 여유. 노드는 `v2_min_clearance` 로 덮는다 |
+  | `max_rail_tries` | 8 | 구간마다 시험할 레일 후보 수 |
+  | `cylinder_grip`·`module_grip` | 0.02·0.04 m | 원통 윗면 아래·모듈 중심 앞 잡는 곳 |
+  | `round_sink`·`module_push` | 0.01·0.02 m | 원형 수납통 테두리 아래·구멍 앞면을 넘는 넣기 깊이 |
+  | `approach`·`lift`·`hover`·`retreat` | 0.20·0.03·0.04·0.12 m | 접근·들기·넣기 위·후퇴 거리 |
+
+- 실측(master02, 저장소 밖 로그):
+
+  | 실습 | 트리 | 결과 |
+  | --- | --- | --- |
+  | 7-a4 | `801ee52`(main `96158eb` + #188 + #190) | goal 4/4, `rail_overlap` 0, "레일이 밀려" 0, 팔 동작 중 레일 명령 0 |
+  | 7-a5 | `a39546f`(main `9f7ed04` + #195) | goal 4/4(카메라 세 뷰), `rail_overlap` 0, 로봇↔`Room` touch 0. 원통 넣기 때 원형 수납통 벽 접촉(0.10 시절) → #198 |
+  | 7-b | `a94f06e`(main `1f2fabb` + #197 + #198) | `refill_soak` 300 s: 7/7 성공, 평균 46.37 s·최대 50.68 s(wall), 원통 39.3-43.0 s·모듈 49.2-50.7 s. `rail_overlap` 0, "레일이 밀려" 0, 수신 공백 최대 0.32 s |
+  | 8 | 7-b 와 같다 | orchestrator 보충 3회 완주. `REFILL_REQUESTED` → `REFILL_DONE` 46.4-52.4 s, → `DISPENSER_RESUMED` 7.5-9.4 s 더(sim). 원통↔`RoundBin` touch 0.0076·0.0046 뿐 |
+
+- 알려진 문제
+  - 보충 한 번이 원통 약 40-46 s, 모듈 약 46-52 s 다. 계획 기준 이론값(계산, 현재 테스트 장면, 80% 속도 사다리꼴)은 이동만 원통 16-18 s, 모듈 19-22 s 에 그리퍼 대기 0.8 s 와 복귀 2.9-3.8 s 다. 차이의 분해는 진행 중이다.
+    `DISPENSER_RESUMED` 는 `Refill` 결과 뒤에 나오고, 결과는 홈 복귀 뒤에 나온다(위 홈 복귀 규칙).
+  - 레일 부품 대부분에 스테이지 collision 이 없다. 그래서 겹침은 계획의 여유와 스테이지의 `rail_overlap` 기록으로만 본다(실습7 P15).
+  - 계획 값의 근거는 Simu 장면(받침 0.55, 원형 수납통 0.12)이다. 세준 실제 USD 로 옮기면 후보(`rail_pick` 등)를 다시 찾아야 할 수 있다.
+  - 보충 중 리셋이면 goal 을 취소한다(실습8: `Refill drug-amox: 취소됨. grasp_pose: 이동 실패`). 잡은 약통은 스테이지 리셋이 되돌린다.
+- 9/21 뒤 과제(작전 9/18, 순서 그대로)
+  1. orchestrator 상태 구독 분리(`feat/orchestrator-state-subscriptions`, PR 없음)를 #185 A2 기준으로 다듬는다.
+     수신 노드는 monotonic 수신 시각과 짧은 lock 아래 snapshot 교체만 한다. EventsExecutor 로 바꾸지 않는다. 이 노드의 v2 L2 수신 공백 표본(0-0.59 s)을 근거로 붙인다.
+  2. orchestrator·`arm`·`m0609_arm` `main()` 종료 경로 점검. rclpy 7.1.11 `Executor.shutdown` 이 진행 중 callback 을 기다리지 않는다(#189). 지금은 `close()` 가 먼저 돈다(#111·#113·#121).
+- 검증: L1 `test/test_scene_v2.py`(같은 시드 같은 순서, 종류·있음 필터, IK 해 고르기·여유 부족 거부, 계획의 레일 z 안전 순서, 건너뛰기, 캐시, 16칸 모두 계획, 레일 한계 5 cm, detail 왕복, 구동기 요약). 장면은 `test/data/pharmacy_v2.json`(Simu 3f20086 의 `pharmacy_layout_json.py --scene v2`, 받침 0.55·원형 수납통 안지름 0.12, #200). Isaac 은 위 실측 표.

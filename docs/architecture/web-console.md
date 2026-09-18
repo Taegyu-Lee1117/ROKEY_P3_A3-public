@@ -1,7 +1,7 @@
 # 관제 웹 서비스
 
 - 상태: **proposed** (2026-09-17 작성, 2026-09-18 갱신).
-- `web/` 코드는 아직 `main` 에 없다. 프론트는 PR #112, 백엔드는 PR #117(실물 브리지 포함)이고 둘 다 열려 있다. `check_repository` 의 `web/` 영역 허용은 PR #114 로 `main` 에 들어왔다.
+- `web/` 코드는 `main` 에 있다. 프론트는 PR #112, 백엔드는 PR #117(실물 브리지 포함)로 들어왔다. `check_repository` 의 `web/` 영역 허용은 PR #114 다. API 정본은 [`web/api.md`](../../web/api.md)다.
 - 이 문서는 [계약 v1](delivery-contract-v1.md)을 바꾸지 않는다. 계약이 이미 적어 둔 "GUI" 소비자 자리를 웹으로 채운다: `/orders/status`·`/events` 의 방향, `/deliver` 의 클라이언트.
 - 출처 표시:
   - "#112" 는 기록 세션이 PR #112 의 `web/frontend/README.md`·`js/api.js` 에서 읽은 것이다.
@@ -36,7 +36,7 @@
 | --- | --- |
 | WebSocket 주기 | 변화가 없어도 1 s 에 한 번 `snapshot` 을 push 한다(keepalive, #112) |
 | 연결 끊김 판정 | 마지막 WS 프레임 뒤 3 s(`PUSH_GRACE_S`). 신호가 낡았는지(`age_wall_s`·`stale`, 토픽 1.0 s·`/clock` 2.0 s)와는 다른 판정이다(#112) |
-| 거부 코드 | 명령 거부는 코드 7종으로 돌려준다. 목록은 `web/api.md`(아직 저장소에 없음) |
+| 거부 코드 | 명령 거부는 코드 7종으로 돌려준다. 목록은 [`web/api.md`](../../web/api.md) |
 | `--mock-fault` | 개발 전용 고장 흉내. `--mock` 없이 주면 기동을 거부한다(#112) |
 | 배송 모드 출처 | `REQUEST_ACCEPTED` 이벤트의 `detail` compact JSON(#104). `detail` 이 비면 모드는 `null` 이고 화면은 "모드 불명" 으로 뜬다. 오류가 아니라 정상 경로다(#112) |
 | 트립 상태 | `status_view` 처럼 최근 이벤트로 **추정**한다. orchestrator FSM 상태를 읽지 않는다 |
@@ -75,4 +75,4 @@
 | `master02` venv 에 pip 설치 | **정함: 허용(9/17 저녁, 재범, 작전 세션 전달).** 관제 웹 백엔드 requirements 를 venv 안에 설치한다. sudo 없음 |
 | 9/21 범위 | 보기 + 리셋 버튼까지인지, 요청 넣기까지인지 |
 | 포트 | 정하지 않았다. 9/17 관측으로는 8000-8010 이 비어 있다 |
-| **저장소 (이력 조회)** | 정하지 않았다. **지금 백엔드에는 저장소가 없다** — `state.py` 가 메모리에만 이벤트를 모으고, 재시작하면 화면이 빈다(`grep -riE 'sqlite|postgres|database' web/backend/app/` 0건). 화면이 "어제 run" 이나 주문 이력을 보여 주려면 무언가 필요하다. **제안: run 별 JSONL 이 계속 원본(authoritative)이고, 웹 백엔드가 조회용 SQLite 하나를 둔다.** JSONL 에서 읽어 채우며 판정을 다시 내리지 않는다 — 두 곳이 다르면 JSONL 이 맞다. [orchestrator 설명](../../src/rokey_p3_orchestrator/README.md)의 구분이 그대로 유지된다. 로봇 제어 경로에는 여전히 DB 가 없다(FSM 은 메모리) |
+| **저장소 (이력 조회)** | 정하지 않았다. **지금 백엔드에는 저장소가 없다** — `state.py` 가 메모리에만 이벤트를 모으고, 재시작하면 화면이 빈다(`grep -riE 'sqlite\|postgres\|database' web/backend/app/` 0건). 화면이 "어제 run" 이나 주문 이력을 보여 주려면 무언가 필요하다. **제안: run 별 JSONL 이 계속 원본(authoritative)이고, 웹 백엔드가 조회용 SQLite 하나를 둔다.** JSONL 에서 읽어 채우며 판정을 다시 내리지 않는다 — 두 곳이 다르면 JSONL 이 맞다. [orchestrator 설명](../../src/rokey_p3_orchestrator/README.md)의 구분이 그대로 유지된다. 로봇 제어 경로에는 여전히 DB 가 없다(FSM 은 메모리) |
