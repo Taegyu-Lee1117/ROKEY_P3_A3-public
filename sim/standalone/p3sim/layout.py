@@ -147,6 +147,7 @@ def rail_link_parts(x_stroke, y_limits, base_height, carriage_height, lift=False
     plate = 0.04 if lift else 0.0
     pedestal_h = carriage_height - base_height - plate
     top = carriage_height - base_height / 2.0
+    guide = min(0.40, max(0.05, pedestal_h))  # visual marker beside the pedestal, never below the floor
     c = bool(collide_carriages)
     parts = {
         "Base": [("Track", (0.0, 0.0, 0.0), (x_stroke + 0.4, 0.10, base_height), COLORS["rail"], True)],
@@ -162,8 +163,8 @@ def rail_link_parts(x_stroke, y_limits, base_height, carriage_height, lift=False
         # The robot's base_link sits on the plate; the plate stays visual so it never fights the base (our choice).
         parts["CarriageZ"] = [("LiftPlate", (0.0, 0.0, top - plate / 2.0), (0.28, 0.28, plate), COLORS["carriage_z"],
                                False),
-                              ("LiftGuide", (0.0, -0.13, top - 0.20), (0.04, 0.02, 0.40), COLORS["carriage_z"],
-                               False)]
+                              ("LiftGuide", (0.0, -0.13, top - plate - guide / 2.0), (0.04, 0.02, guide),
+                               COLORS["carriage_z"], False)]
     return parts
 
 

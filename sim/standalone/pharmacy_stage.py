@@ -280,8 +280,14 @@ def parse_args(argv=None):
     if args.rail_origin_y is not None:
         args.rail_origin = (args.rail_origin[0], args.rail_origin_y, args.rail_origin[2])
     tokens = sys.argv[1:] if argv is None else list(argv)
-    if args.scene == "v2" and not any(t == "--rail-x-stroke" or t.startswith("--rail-x-stroke=") for t in tokens):
-        args.rail_x_stroke = V2["rail_x_stroke"]  # v2 default stroke; v1 keeps ROOM's
+    def given(flag):
+        return any(t == flag or t.startswith(flag + "=") for t in tokens)
+
+    if args.scene == "v2":  # v2 defaults for these two; v1 keeps ROOM's, an explicit argument wins
+        if not given("--rail-x-stroke"):
+            args.rail_x_stroke = V2["rail_x_stroke"]
+        if not given("--carriage-height"):
+            args.carriage_height = V2["carriage_height"]
     return args
 
 

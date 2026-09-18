@@ -25,7 +25,11 @@ def default_v2():
         # out). 실습7-a (9/18): the module insert asked for x 1.150 (limit 1.20) and z 0.576 (limit 0.60) and the rail
         # bounced to the x limit, so the x stroke is ±1.40 and rail_z 0..0.80 (placeholders).
         "rail_x_stroke": 2.8,
-        "rail_z_limits": (0.0, 0.80),
+        # 재범 (실습7-a, 9/18): when picking, the robot base should sit near/below the canister, lower than its home
+        # pose, for the shortest reach. The 0.60 pedestal kept the base above the floor-shelf canisters (z 0.36), so
+        # v2 uses a 0.25 pedestal and rail_z 0..1.10: base z 0.25..1.35 (placeholders, 작전 approved 9/18).
+        "carriage_height": 0.25,
+        "rail_z_limits": (0.0, 1.10),
         "shelf_front_y": 0.75, "shelf_depth": 0.32, "board": 0.02, "cell": (0.30, 0.30),
         "shelves": (
             {"name": "floor_left", "x0": -1.30, "z0": 0.0, "plinth": 0.30, "rows": 2, "cols": 2, "open_top": False,
