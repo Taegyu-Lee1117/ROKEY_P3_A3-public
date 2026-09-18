@@ -65,6 +65,52 @@ TERMINAL_STATES = {
     STATE_TIMEOUT: ("TIMEOUT", "error"),
 }
 
+#: `pharmacy_only` 모드의 **정상 완주** 사유(`trip_fsm.REASON_PHARMACY_ONLY`).
+#: 이 모드는 적재 뒤 정거장으로 가지 않고 도크로 복귀하며, 실은 주문을
+#: `HOLD_RETURN(pharmacy_only)` 로 닫는다(`trip_fsm.py:733`). 봉투가 상판에 남은 채
+#: 복귀한 것이 사실이므로 상태는 `HOLD_RETURN` 이 맞다 — **다만 이상이 아니다.**
+#: 1차 시연이 이 모드라, 경고로 올리면 매 바퀴 성공이 청중에게 노란 줄로 보인다.
+REASON_PHARMACY_ONLY = "pharmacy_only"
+
+#: 주문의 결말. `state`·`reason` 을 화면이 한 번에 분기할 수 있게 서버가 파생한다.
+#: `HOLD_RETURN` 이 둘로 갈리는 것이 이 필드가 있는 이유다.
+#: 값은 화면이 다르게 그리는 경우와 **1:1** 이다. 합쳐 두면 화면이 `state_name` 으로
+#: 다시 갈라야 하고, "화면은 outcome 하나로 분기한다" 가 깨진다.
+OUTCOME_ACCEPTED = "accepted"
+OUTCOME_IN_PROGRESS = "in_progress"
+OUTCOME_DELIVERED = "delivered"
+OUTCOME_PHARMACY_DONE = "pharmacy_done"
+OUTCOME_HELD = "held"
+OUTCOME_ABORTED = "aborted"
+OUTCOME_TIMEOUT = "timeout"
+
+_OUTCOME_BY_STATE = {
+    STATE_ACCEPTED: OUTCOME_ACCEPTED,
+    STATE_IN_PROGRESS: OUTCOME_IN_PROGRESS,
+    STATE_DELIVERED: OUTCOME_DELIVERED,
+    STATE_SUCCESS: OUTCOME_DELIVERED,
+    STATE_ABORT: OUTCOME_ABORTED,
+    STATE_TIMEOUT: OUTCOME_TIMEOUT,
+}
+
+
+def is_pharmacy_only_close(state: int, reason: str | None) -> bool:
+    """`pharmacy_only` 모드의 정상 완주인가. **알람 판정과 outcome 이 같은 함수를 쓴다.**
+
+    두 곳에서 따로 판정하면 한쪽만 고쳐져 "알람은 안 뜨는데 화면은 회수로 보이는" 식이 된다.
+    """
+    return int(state) == STATE_HOLD_RETURN and (reason or "") == REASON_PHARMACY_ONLY
+
+
+def outcome_for(state: int, reason: str | None) -> str:
+    """주문의 결말 한 낱말. 화면은 이것으로 분기한다."""
+    if is_pharmacy_only_close(state, reason):
+        return OUTCOME_PHARMACY_DONE
+    if int(state) == STATE_HOLD_RETURN:
+        return OUTCOME_HELD
+    # 모르는 상태는 접수로 떨어뜨린다 — 없는 결말을 지어내지 않는다.
+    return _OUTCOME_BY_STATE.get(int(state), OUTCOME_ACCEPTED)
+
 LEVEL_ORDER = {"error": 0, "warn": 1, "info": 2}
 
 #: 신호 키 5개. **원문(status_view.SIGNALS)에서 온다** — 여기서 새로 적지 않는다.
@@ -148,7 +194,11 @@ def rule_auth_fail(events, epoch, destination_id) -> Iterable[dict]:
 def rule_order_terminal(orders, epoch) -> Iterable[dict]:
     """HOLD_RETURN / ABORT / TIMEOUT. reason 을 반드시 싣는다."""
     for order_id, st in orders.items():
-        spec = TERMINAL_STATES.get(int(st.get("state", -1)))
+        state = int(st.get("state", -1))
+        if is_pharmacy_only_close(state, st.get("reason")):
+            # 정상 완주다. 알람으로 올리지 않는다 — 화면은 outcome 으로 안다.
+            continue
+        spec = TERMINAL_STATES.get(state)
         if spec is None:
             continue
         kind, level = spec
