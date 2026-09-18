@@ -17,8 +17,9 @@ HORIZONTAL_FOV_DEG = 60.0
 ASPECT = 16.0 / 9.0
 
 # name -> (eye, target) per scene. overview (the v2 preset default): where the robot works, as close as the 60 deg
-# frame allows (재범 7-a4) - shelf picks up to the gripper above the top row, the carriage's x travel, round bin and
-# module hole; the floor-level track ends and plinths fall outside.
+# frame allows (재범 7-a4) - shelf picks up to the gripper above the top row, the robot around every rail pose the
+# arm uses (실습7-a5: at the module insert, rail x 1.30, the arm left the frame), round bin and module hole; the
+# floor-level track ends and plinths fall outside.
 # shelves: the shelves the arm picks from. bins: the round bin and the module hole (v1: inlets A/B).
 VIEWS = {
     "v1": {
@@ -27,7 +28,7 @@ VIEWS = {
         "bins": ((0.55, -0.90, 1.55), (1.00, 0.60, 0.90)),
     },
     "v2": {
-        "overview": ((-0.20, -2.3, 2.2), (-0.20, 0.75, 1.10)),
+        "overview": ((0.0, -2.53, 2.17), (0.0, 0.75, 1.10)),
         "shelves": ((-0.65, -2.3, 1.55), (-0.65, 0.90, 0.90)),
         "bins": ((0.55, -0.90, 1.60), (1.00, 0.65, 0.95)),
     },

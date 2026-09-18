@@ -1329,6 +1329,12 @@ class ViewTests(unittest.TestCase):
         return all(abs(point[i] - box.center[i]) <= box.size[i] / 2 + margin for i in range(3))
 
     GRIP_ABOVE = 0.45  # gripper above a canister it reaches from the top (upper shelves' top row), m
+    # Rail poses (x, y, z) the arm plans for v2 (#190 table, scene c40c3f3): picks per cell, round and module inserts.
+    ARM_RAIL_POSES_V2 = ([(x, 0.11, z) for x in (-1.3, -1.0, -0.6, -0.3) for z in (0.1, 0.4)]
+                         + [(x, y, z) for x in (-1.0, -0.7, -0.3, 0.0) for y, z in ((0.12, 0.69), (0.17, 0.94),
+                                                                                  (0.12, 0.99))]
+                         + [(0.617, -0.023, 0.41), (1.3, 0.03, 0.47)])
+    ROBOT_HALF_WIDTH, ROBOT_HEIGHT = 0.30, 0.80  # robot envelope around its base in the frame, m (ours, conservative)
 
     def subjects(self, scene, layout, args):
         """Points each view must frame. overview = where the robot works (재범 7-a4: "로봇이 작업하는 것을 잘
@@ -1349,7 +1355,13 @@ class ViewTests(unittest.TestCase):
         grip = [(x, y, z + self.GRIP_ABOVE) for x, y, z in homes if z == top]
         ox, oy, oz = args.rail_origin
         carriage = [(ox + s * args.rail_x_stroke / 2, oy, oz + args.carriage_height) for s in (-1, 1)]
-        return {"overview": homes + grip + bins + carriage, "shelves": shelf, "bins": bins}
+        robot = []
+        if scene == "v2":  # 실습7-a5: the robot at the module insert (rail x 1.30) left the overview frame
+            for rx, ry, rz in self.ARM_RAIL_POSES_V2:
+                base = (ox + rx, oy + ry, oz + args.carriage_height + rz)
+                robot += [(base[0] + s * self.ROBOT_HALF_WIDTH, base[1], base[2] + h)
+                          for s in (-1, 1) for h in (0.0, self.ROBOT_HEIGHT)]
+        return {"overview": homes + grip + bins + carriage + robot, "shelves": shelf, "bins": bins}
 
     def test_views_are_in_the_room_clear_of_boxes_and_frame_their_subjects(self):
         from p3sim import views
