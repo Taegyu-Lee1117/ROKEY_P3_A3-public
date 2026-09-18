@@ -196,8 +196,8 @@ def execute(plan, node, feedback, cancelled, goal_handle, superseded=lambda: Fal
             if feedback.wall() >= until:
                 fault = 'feedback confirmation timeout'
                 break
-            if not node._poll(lambda: stop(holding, actor, target, check_feedback)):
-                fault = fault or 'clock stopped'
+            if not node._poll(lambda: stop(holding, actor, target, check_feedback) or feedback.wall() >= until):
+                fault = fault or ('feedback confirmation timeout' if feedback.wall() >= until else 'clock stopped')
                 break
         return False
 

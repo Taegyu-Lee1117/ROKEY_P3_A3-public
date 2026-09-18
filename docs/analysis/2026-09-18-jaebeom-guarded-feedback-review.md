@@ -78,6 +78,8 @@ timeout --signal=TERM 90s env PYTHONPATH=src/rokey_p3_manipulation \
 
 수정 전 새 검사 묶음에서 executor/노드 검사는 **8 failed, 20 passed**였다.
 브리지 검사는 **62개 실행, 두 publisher subtest 실패**로 초 올림 누락을 재현했다.
+추가로 `/clock`이 늦게 한 번 갱신된 뒤 멈추는 경우, `_poll()` 내부에서도 확인 시한을 검사하도록 보완했다.
+수정 전 전용 검사 **1 failed**였으며 초기 5 wall s 시한이 폴링의 별도 4초 상한 때문에 늘어나지 않게 했다.
 추가 콜백·속도 입력 검사를 포함한 수정 후 결과와 전체 패키지·ROS CI 결과는 수정 PR 본문에 기록한다.
 기존 상태 만료·진짜 시계 역행·리셋 울타리·파지 및 해제 확인·충돌 여유·속도/가속 기준을 유지한다.
 

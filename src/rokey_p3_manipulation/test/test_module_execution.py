@@ -154,6 +154,29 @@ def test_initial_wait_can_be_cancelled_without_inventing_empty_gripper_state():
     assert plant.now < .7 and plant.feedback.held() is None and not plant.commands
 
 
+def test_initial_deadline_is_checked_inside_a_poll_when_the_clock_stalls():
+    plant = Plant()
+    plant.feedback.reset()
+    started, calls = plant.now, []
+
+    def poll(cancelled):
+        calls.append(True)
+        if len(calls) == 1:
+            plant.now += 3.9  # one late clock tick, but no state/holding messages
+            return True
+        until = plant.now + 4.  # the node's clock-stall polling bound
+        while plant.now < until:
+            if cancelled():
+                return False
+            plant.now += .01
+        return False
+
+    plant._poll = poll
+    error = E.execute(plant.plan(), plant, plant.feedback, lambda: False, None)
+    assert 'feedback confirmation timeout' in error
+    assert plant.now - started <= 5.02 and not plant.commands
+
+
 def test_stream_end_without_feedback_fails_explicitly_without_infinite_stamp():
     plant = Plant()
     stream = plant._stream
