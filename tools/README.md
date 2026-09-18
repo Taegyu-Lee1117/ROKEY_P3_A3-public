@@ -82,6 +82,31 @@ git diff --name-only "$BASE" "$HEAD" | python3 tools/ci_changed_paths.py
 git diff --name-only origin/main...HEAD | python3 tools/ci_changed_paths.py
 ```
 
+## 시연 한 명령 (`demo_v2.sh`)
+
+v2 시연(Isaac v2 스테이지 → 팔 노드 v2 → 어댑터 스택 → 관제 웹)을 tmux 세션 이름으로 띄우고 내린다(9/21 시연용).
+명령은 실습7·8 의 마클2 절차(stage·arm·stack·web 네 줄)를 그대로 옮긴 것이다. `tools/demo_v2.sh cmds` 로 칠 명령을 먼저 볼 수 있다.
+
+```bash
+export P3_DOMAIN=117 P3_M0609=/path/to/M0609 P3_DISPENSER_FILE=/path/to/dispenser_refill.yaml   # master02 값은 실습 기록
+export P3_BROWSER=firefox                 # 웹 창도 띄울 때(없으면 안 띄운다)
+# 발표장 화면이 master02 패널(2048x1152)과 다르면: export P3_SCREEN_SIZE="1920 1080"
+tools/demo_v2.sh up        # 기동 전 확인 → stage(PLAY 대기) → arm(계획 캐시 16/16 대기) → stack(orchestrator up) → web(HTTP 응답) → 브라우저
+tools/demo_v2.sh status    # 세션마다 떠 있는지, 준비 줄·exit·오류 줄, 도메인의 /clock 발행자 수
+tools/demo_v2.sh down      # browser·cap·web·stack·arm 에 C-c → 다 내려가면 3 s 뒤 stage 에 C-c. exit 코드를 적는다
+```
+
+- **기동 전 확인에서 멈추는 경우**(아무것도 띄우지 않고 exit 3): 같은 이름의 세션이 이미 있다 / 이 기계에 다른 Isaac 이 떠 있다(`pgrep -af` 로 보기만 하고 목록을 출력. 절대 내리지 않는다) / 이 도메인에 `/clock` 발행자가 있다.
+- **준비 줄을 시한 안에 못 보면** 거기서 멈추고 로그 끝을 보여 준다(exit 4). 이미 띄운 것은 `down` 으로 내린다.
+- **안 내려가면 보고만 한다.** `P3_DOWN_TIMEOUT_S`(30 s) 안에 `exit=` 가 없으면 그 세션을 그대로 두고 stage 는 내리지 않는다(exit 1). kill·pkill·sudo 는 쓰지 않는다.
+- 로그: `P3_LOG_DIR`(기본 `$HOME/p3_demo_logs`)의 `<기동시각>-stage.log`·`-kit.log`·`-arm.log`·`-stack.log`·`-web.log`. 각 로그 끝에 `exit=N` 이 남는다.
+- **화면 반반**(재범 9/18: 왼쪽 Isaac, 오른쪽 웹): `P3_SCREEN_SIZE`(기본 `2048 1152`)로 Isaac 에 `--window-half left --screen-size W H` 를 넘기고(스테이지가 이 인자를 알 때만. Simu `feat/sim-view-aspect`), 브라우저를 W/2 x H 로 연다(`firefox --new-instance --profile <로그 디렉토리>/browser-profile -width -height`).
+  창 위치는 스크립트가 못 정한다(master02 에 wmctrl·xdotool 없음). 창 관리자가 무시하면 Isaac 창은 **Super+←**, 웹 창은 **Super+→**.
+- 시연 URL 쿼리(프론트 시연 모드)는 `P3_WEB_QUERY`(예: `?demo=1`, 프론트가 정하면 그 값).
+- 캡처: `P3_CAPTURE_EVERY=5` 면 5 s 마다 화면을 저장한다(`<기동시각>-shots/`). 있는 도구만 쓴다(gst-launch-1.0 ximagesrc → png, 없으면 xwd, 둘 다 없으면 끔). `P3_CAPTURE_WINDOW` 로 창 이름을 주면 xwininfo 가 있을 때 그 창만.
+- 경로·도메인·자산·재고 파일은 전부 환경 변수다(`tools/demo_v2.sh env` 로 본다, 목록은 스크립트 머리 주석).
+- 검증: GPU 없는 docker(`p3-verify/jazzy-tmux:local`)에서 스테이지·팔을 가짜로 바꿔(`P3_STAGE_CMD`·`P3_ARM_CMD`) up/status/down 과 멈춤 셋을 봤다. 실물(master02)은 마클2 실습9.
+
 ## run 디렉토리 집계
 
 `aggregate_runs.py` 는 `event_logger` 의 run 디렉토리 하나를 protocol 의 지표로 모은다.

@@ -22,9 +22,10 @@ pilot/acceptance 혼합, NaN/Infinity, 누락값 은폐, 분모·단위·clock �
 | `test_repository.py` | 14 | `tools/check_repository.py` 가 깨진·저장소 밖 링크, 본문 물결표, 원본 로그·패키지 복사, `COLCON_IGNORE` 경계(영역 디렉토리가 있을 때만), Markdown 파일 이름, symlink 를 잡는지, `web/` 이 선언된 영역이고 그 아래도 같은 검사를 받는지, 텍스트 파일의 NUL 바이트를 줄 번호와 함께 잡고 이미지·Nav2 맵(`.pgm`) 같은 바이너리는 통과시키는지(#131) |
 | `test_interface_contract.py` | 9 | `src/rokey_p3_interfaces/` 파일이 [계약 10절](../docs/architecture/delivery-contract-v1.md#10-인터페이스-v11-변경-목록)의 v1.1 목록과 같은지, CMakeLists 목록이 빠짐없는지, 주석이 ASCII 인지. 글자로만 보고 ROS 빌드는 하지 않는다 |
 | `test_node_attributes.py` | 3 | ROS 노드 파일이 rclpy `Node` 의 내부 속성 이름(`self._clients` 등)을 덮어쓰지 않는지. `ast` 로만 본다 |
+| `test_demo_v2.py` | 5 | `tools/demo_v2.sh`(시연 한 명령)의 문법, 사용법·필수 환경 변수 안내, `cmds` 가 보여 주는 네 명령이 실습 절차와 같은지(stage `env -i`·preset·자산, arm `scene_version:=2 v2_seed:=7`, stack 인자, web `--allow-commands`), 화면 크기로 Isaac 왼쪽 반·브라우저 오른쪽 반 크기가 정해지는지. tmux·ROS 없이 bash 만 |
 | `test_ci_changed_paths.py` | 11 | `tools/ci_changed_paths.py`(CI 의 colcon 실행 판정)가 `web/`·`tests/` 만 바뀐 변경에서 colcon 을 건너뛰고, `tools/`·`experiments/`·`schemas/` 는 여전히 태우며, 그 밖에서는 옮기기 전 `ci.yml` 의 grep 식과 같은지. 비교 기준(`--base`)이 PR 에서 merge ref 의 첫 부모라 옛 base 뒤의 main 변경이 섞이지 않는지(#128 모양의 임시 git 저장소, #148) |
 
-케이스 수는 main edde51f 에서 위 명령을 돌린 값이다(`Ran 87 tests`, OK).
+케이스 수는 main edde51f 에서 위 명령을 돌린 값이다(`Ran 87 tests`, OK). `test_demo_v2.py` 는 `feat/tools-demo-v2` 에서 더했다(`Ran 92 tests`, OK).
 
 ## 세 곳의 테스트와 명령
 
