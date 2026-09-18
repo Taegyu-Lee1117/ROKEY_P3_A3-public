@@ -153,13 +153,21 @@ def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_lim
     grey, light = L.COLORS["rail"], L.COLORS["carriage"]
     base = _link(stage, f"{rail}/Base", link_origin, 50.0,
                  [("Track", (0.0, 0.0, 0.0), (x_stroke + 0.4, 0.10, base_height), grey, True)])
+    # Gantry look (재범 실습1 P4): an orange Y beam spanning both X tracks with a truck over each track, moving with
+    # rail_x; the blue Y carriage rides the beam with rail_y. Visual only (no collision), link-local coordinates.
+    beam_z = L.RAIL_TRACK_HEIGHT + 0.05 - base_height / 2.0
+    left_y, right_y = y_limits[0] - 0.05, y_limits[1] + 0.05
+    beam = L.COLORS["rail_beam"]
     carriage_x = _link(stage, f"{rail}/CarriageX", link_origin, 10.0,
-                       [("Bridge", (0.0, (y_limits[0] + y_limits[1]) / 2.0, base_height),
-                         (0.25, y_limits[1] - y_limits[0] + 0.4, 0.04), light, False)])
+                       [("YBeam", (0.0, (left_y + right_y) / 2.0, beam_z), (0.14, right_y - left_y + 0.12, 0.06), beam,
+                         False),
+                        ("TruckLeft", (0.0, left_y, beam_z - 0.04), (0.24, 0.12, 0.06), beam, False),
+                        ("TruckRight", (0.0, right_y, beam_z - 0.04), (0.24, 0.12, 0.06), beam, False)])
     pedestal_h = carriage_height - base_height
     carriage_y = _link(stage, f"{rail}/CarriageY", link_origin, 10.0,
                        [("Pedestal", (0.0, 0.0, base_height / 2.0 + pedestal_h / 2.0), (0.22, 0.22, pedestal_h),
-                         light, False)])
+                         light, False),
+                        ("YCarriage", (0.0, 0.0, beam_z + 0.05), (0.30, 0.26, 0.05), L.COLORS["carriage_y"], False)])
     root = UsdPhysics.FixedJoint.Define(stage, f"{rail}/root_joint")
     root.CreateBody1Rel().SetTargets([base.GetPath()])
     UsdPhysics.ArticulationRootAPI.Apply(root.GetPrim())

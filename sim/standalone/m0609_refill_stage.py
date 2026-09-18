@@ -353,6 +353,24 @@ def validate_layout(args, fit_margin=0.005, rest_tolerance=0.01):
     return problems
 
 
+def init_rclpy(rclpy):
+    """rclpy.init without rclpy's own SIGINT/SIGTERM handlers, once per process. Returns how it was initialised.
+
+    Our minimal_clock SIGINT handler sets a stop flag and the loop ends cleanly. rclpy's default handler shut the
+    context down first, so the next publish raised and Ctrl-C ended with exit 1 ("publisher context invalid",
+    9/18 master02 practice 1, pharmacy_stage)."""
+    if rclpy.ok():
+        return "already"
+    try:
+        from rclpy.signals import SignalHandlerOptions
+
+        rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+        return "no_signal_handlers"
+    except (ImportError, TypeError, AttributeError):
+        rclpy.init()
+        return "default_signal_handlers"
+
+
 def holding_state(gripper_closed, tcp_xyz, canister_xyz, threshold):
     """Contract holding, simplified: gripper closed and canister center within threshold of the TCP."""
     if not gripper_closed or tcp_xyz is None or canister_xyz is None:
@@ -827,8 +845,7 @@ class RosBridge:
         self.targets = None
         self.gripper_closed = None
         self._lock = threading.Lock()
-        if not rclpy.ok():
-            rclpy.init()
+        log(f"rclpy init={init_rclpy(rclpy)}")
         self.namespace = namespace
         self.node = rclpy.create_node(node_name)
         sensor = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, durability=DurabilityPolicy.VOLATILE,

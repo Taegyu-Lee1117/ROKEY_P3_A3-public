@@ -13,6 +13,8 @@ Every box is (name, center, size, color, kind) with kind "fixed" (static collide
 
 from collections import namedtuple
 
+from . import geometry as G
+
 Box = namedtuple("Box", ("name", "center", "size", "color", "kind"))
 
 COLORS = {
@@ -20,7 +22,11 @@ COLORS = {
     "dispenser": (0.92, 0.92, 0.95), "inlet_a": (0.20, 0.35, 0.85), "inlet_b": (0.20, 0.70, 0.35),
     "outlet": (0.15, 0.15, 0.18), "rail": (0.35, 0.35, 0.40), "carriage": (0.55, 0.55, 0.60),
     "wall": (0.80, 0.84, 0.88), "loading": (0.30, 0.60, 0.90), "belt_frame": (0.40, 0.40, 0.42),
+    # 재범 실습1 P4: the 2-axis rail read as one axis. X tracks yellow, the Y beam (moves with X) orange, the Y carriage
+    # (moves along the beam, carries the robot) blue.
+    "rail_track": (0.95, 0.80, 0.10), "rail_beam": (0.95, 0.50, 0.10), "carriage_y": (0.20, 0.45, 0.85),
 }
+RAIL_TRACK_HEIGHT = 0.08  # visible X tracks (were base_height 0.05, same grey as the floor parts)
 
 
 def shelf_boxes(origin, cols, rows, cell, depth, plinth=0.25, board=0.02, open_top=True):
@@ -126,9 +132,24 @@ def rail_boxes(origin, x_stroke, y_limits, base_height, carriage_height):
     boxes = []
     # Tracks just outside the carriage travel; wider offsets ran into the shelf once the rail moved toward it.
     for side, dy in (("Left", y_limits[0] - 0.05), ("Right", y_limits[1] + 0.05)):
-        boxes.append(Box(f"RailX{side}", (ox, oy + dy, oz + base_height / 2), (x_stroke + 0.4, 0.06, base_height),
-                         COLORS["rail"], "fixed"))
+        boxes.append(Box(f"RailX{side}", (ox, oy + dy, oz + RAIL_TRACK_HEIGHT / 2), (x_stroke + 0.4, 0.06,
+                                                                                    RAIL_TRACK_HEIGHT),
+                         COLORS["rail_track"], "fixed"))
     return boxes
+
+
+def inlet_cavity(center, size, wall):
+    """AABB of the space inside an open-top inlet box (outer centre and size, wall thickness, floor = one wall)."""
+    return G.aabb((center[0], center[1], center[2] + wall / 2.0), (size[0] - 2 * wall, size[1] - 2 * wall,
+                                                                   size[2] - wall))
+
+
+def inlet_containing(point, inlets, size, wall):
+    """Letter of the inlet whose cavity holds point, or None."""
+    for letter in sorted(inlets):
+        if G.point_in_aabb(point, inlet_cavity(inlets[letter], size, wall)):
+            return letter
+    return None
 
 
 def rail_target(point_xy, reach_offset_xy, x_limits, y_limits, rail_origin_xy=(0.0, 0.0)):
