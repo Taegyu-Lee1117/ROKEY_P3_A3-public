@@ -1038,8 +1038,12 @@ class Practice3Test(unittest.TestCase):
         visuals = stage.DefinePrim("/robot/link_2/visuals")
         visuals.GetReferences().AddReference(Sdf.Reference(proto.GetRootLayer().identifier, "/visuals/link_2"))
         visuals.SetInstanceable(True)
+        knuckle = stage.DefinePrim("/robot/gripper/right_outer_knuckle/visuals")  # no GeomSubset (9/18 실습6)
+        knuckle.GetReferences().AddReference(Sdf.Reference(proto.GetRootLayer().identifier, "/visuals/link_2"))
+        knuckle.SetInstanceable(True)
         counts = scene.ensure_link_visuals(stage, "/robot", ("link_1", "link_2", "link_3"), lambda _t: None)
         self.assertFalse(visuals.IsInstanceable())
+        self.assertFalse(knuckle.IsInstanceable())  # every robot visuals prim, not only GeomSubset meshes
         self.assertEqual(1, counts["link_2"])
 
 
