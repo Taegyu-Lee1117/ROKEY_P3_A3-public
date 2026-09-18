@@ -544,11 +544,12 @@ class M0609ArmNode(Node):
                 return
         self.stop_homing()
         self._wait_goal_idle()
-        module_recovery = getattr(self, '_module_feedback', None) is not None and bool(self._module_feedback.fault)
-        if getattr(self, '_module_feedback', None) is not None:
-            self._module_feedback.reset()
+        module_recovery = (getattr(self, '_module_feedback', None) is not None
+                           and (bool(self._module_feedback.fault) or getattr(self, '_module_request', False)))
         with self._lock:
             self._fence.done(epoch)
+            if getattr(self, '_module_feedback', None) is not None:
+                self._module_feedback.reset()
             self._joints.clear()
             self._holding.clear()
             self._commanded = tuple(self._home)
@@ -622,8 +623,15 @@ class M0609ArmNode(Node):
 
     def at_home(self):
         """홈 자세 이내 + 움직이는 중이 아님. 관절값이 unknown 이면 None."""
-        if getattr(self, '_module_feedback', None) is not None and self._module_feedback.fault:
-            return False
+        feedback = getattr(self, '_module_feedback', None)
+        if feedback is not None:
+            if feedback.fault or self.moving():
+                return False
+            now = self.sim_now()
+            with feedback.lock:
+                if any(feedback.latest(actor) is None for actor in ('arm', 'rail')) or feedback.held() is None:
+                    return None
+                return not feedback.home_reason(self._home, self._rail_teach.home_rail, now)
         joints = self.joint_positions()
         if joints is None:
             return None
@@ -650,8 +658,11 @@ class M0609ArmNode(Node):
         message.header.stamp = self.get_clock().now().to_msg()
         message.name = list(self._joint_names)
         message.position = list(clamped)
-        self._joint_command_pub.publish(message)
         with self._lock:
+            if (getattr(self, '_module_request', False)
+                    and self._fence.generation != self._module_generation):
+                return False
+            self._joint_command_pub.publish(message)
             self._commanded = clamped
         return True
 
@@ -667,8 +678,11 @@ class M0609ArmNode(Node):
         message.header.stamp = self.get_clock().now().to_msg()
         message.name = list(self._rail_joint_names)
         message.position = [float(value) for value in position]
-        self._rail_command_pub.publish(message)
         with self._lock:
+            if (getattr(self, '_module_request', False)
+                    and self._fence.generation != self._module_generation):
+                return False
+            self._rail_command_pub.publish(message)
             self._rail_commanded = tuple(message.position)
         return True
 
@@ -676,8 +690,12 @@ class M0609ArmNode(Node):
         """그리퍼 명령. true = 닫기. Isaac 쪽 구현은 simulation 레인이다. barrier·종료 중이면 안 낸다."""
         if self._closing.is_set() or self.fenced():
             return
-        self._gripper_closed = bool(closed)
-        self._gripper_pub.publish(Bool(data=self._gripper_closed))
+        with self._lock:
+            if (getattr(self, '_module_request', False)
+                    and self._fence.generation != self._module_generation):
+                return
+            self._gripper_closed = bool(closed)
+            self._gripper_pub.publish(Bool(data=self._gripper_closed))
 
     def dropped(self):
         """쥔 채로 holding 이 false 가 됐는가. unknown(None) 은 낙하로 보지 않는다."""
@@ -686,14 +704,19 @@ class M0609ArmNode(Node):
     def publish_event(self, name, detail=''):
         """`/events`. stamp 는 sim time, epoch 는 필수다(계약 2.5절). 종료 중이면 내지 않는다."""
         if self._closing.is_set():
-            return
+            return False
         message = Event()
         message.header.stamp = self.get_clock().now().to_msg()
         message.name = name
         message.robot_id = self._robot_id
         message.epoch = self.epoch()
         message.detail = detail
-        self._event_pub.publish(message)
+        with self._lock:
+            if (getattr(self, '_module_request', False)
+                    and self._fence.generation != self._module_generation):
+                return False
+            self._event_pub.publish(message)
+        return True
 
     # ---- 동작 ----------------------------------------------------------
 
@@ -774,10 +797,13 @@ class M0609ArmNode(Node):
         최고 속도의 약 48% 였다. 여기서는 틱마다 그때 차례인 점 중 마지막 것을 낸다(스테이지는 마지막 명령을
         드라이브 목표로 쓴다). 시계가 30·60 Hz 어느 쪽이어도 전체 시간이 설계와 같다.
         상태가 끊겨 기다렸다가 이어 가면 그 점부터 시간을 다시 센다(끊긴 동안의 점을 건너뛰어 튀지 않게).
+        guarded module 은 검사한 점을 생략하지 않는다. 늦은 틱에서는 다음 점 하나만 내고 그때부터 period 를
+        다시 기다린다. 실제 소요시간은 계획의 이상적인 샘플 시간보다 길어질 수 있다.
         """
         if not points:
             return True
         period = self._period()
+        preserve_points = getattr(self, '_module_request', False)
         last = len(points) - 1
         sent = -1
         start = self.sim_now()
@@ -788,6 +814,8 @@ class M0609ArmNode(Node):
             now = self.sim_now()
             due = min(last, int((now - start) / period + 1e-6))
             if due > sent:
+                if preserve_points:
+                    due = sent + 1
                 if not send(points[due]):
                     if not self._wait_fresh(positions, topic, cancelled):
                         return False
@@ -796,6 +824,8 @@ class M0609ArmNode(Node):
                     now = self.sim_now()
                     start = now - due * period
                     seen_sim, seen_wall = now, time.monotonic()
+                if preserve_points:
+                    start = self.sim_now() - due * period
                 sent = due
                 if sent == last:
                     return True
@@ -1063,6 +1093,7 @@ class M0609ArmNode(Node):
             left_home_before = self._left_home
             self._left_home = True
             generation = self._fence.generation
+            self._module_generation = generation
         result = Refill.Result()
         try:
             status, detail, lot_id = self._run_refill(goal_handle, generation)
@@ -1089,9 +1120,11 @@ class M0609ArmNode(Node):
             if self._module_preflight:
                 with self._lock:
                     self._left_home = left_home_before
-            if getattr(self, '_module_request', False) and self._left_home:
-                self._module_feedback.fault = (self._module_feedback.fault
-                                               or 'module task ended away from verified home; reset required')
+            with self._lock:
+                if (getattr(self, '_module_request', False) and self._left_home
+                        and self._fence.generation == generation):
+                    self._module_feedback.fault = (self._module_feedback.fault
+                                                   or 'module task ended away from verified home; reset required')
             self.set_goal_active(False)
             # 아직 홈이 아니면(취소, 결과 전 복귀 실패, 예외) 결과를 낸 뒤 홈으로 간다. 취소 뒤 리셋 전까지
             # 홈 밖에서 at_home=false 로 머물지 않으려고다. isaac 리셋(계약 6절 2)과는 별개다.
@@ -1170,7 +1203,11 @@ class M0609ArmNode(Node):
             # 장면 v2: compact JSON 한 줄(작전 9/18 결정, 계약 2.6절: detail 은 판정에 안 쓰는 메모).
             # v1 은 위 문자열 그대로.
             detail = self._v2.refill_done_detail(lot=lot_id, **self._v2_done)
-        self.publish_event(Event.REFILL_DONE, detail=detail)
+        if getattr(self, '_module_request', False) and cancelled():
+            return self._stopped(goal_handle, deadline, 'module completion interrupted before REFILL_DONE')
+        published = self.publish_event(Event.REFILL_DONE, detail=detail)
+        if getattr(self, '_module_request', False) and not published:
+            return STATUS_FAILED, 'module completion event was blocked', ''
         return STATUS_OK, '', lot_id
 
     def _run_fixed_steps(self, goal_handle, deadline, cancelled):
@@ -1249,6 +1286,8 @@ class M0609ArmNode(Node):
                              'clearance': entry.clearance}
             self._publish_feedback(goal_handle, f'plan cell={cell.cell_id} kind={kind} seed={choice.seed} '
                                                 f'draw={choice.draw}')
+            if cancelled():
+                return self._stopped(goal_handle, deadline, 'plan: 계산 중 취소·리셋·시한 초과')
             if (getattr(self, '_module_feedback', None) is not None
                     and not self._module_inventory_valid):
                 return STATUS_FAILED, '계획 중 inventory 유효성이 바뀌었다', ''
@@ -1257,14 +1296,24 @@ class M0609ArmNode(Node):
                 minimum = entry.steps.seconds + .2 * sum(s.actor in ('arm', 'rail') for s in steps)
                 if self.sim_now() + minimum >= deadline:
                     return STATUS_FAILED, f'guarded module needs at least {minimum:.2f}s before sensor waits', ''
+                generation = self._module_generation
+
+                def superseded(generation=generation):
+                    return self.fence_moved(generation)
+
+                with self._module_feedback.lock:
+                    revision = self._module_feedback.revision
                 self._module_preflight, self._module_request = False, True
-                failure = execute(entry.steps, self, self._module_feedback, cancelled, goal_handle)
+                failure = execute(entry.steps, self, self._module_feedback, cancelled, goal_handle, superseded)
                 if failure is not None:
                     return self._stopped(goal_handle, deadline, failure)
                 failure = self._module_feedback.home_reason(self._home, self._rail_teach.home_rail, self.sim_now())
                 if failure:
-                    return self._stopped(goal_handle, deadline, hold(self, self._module_feedback, failure))
+                    return self._stopped(goal_handle, deadline,
+                                         hold(self, self._module_feedback, failure, superseded, revision))
                 with self._lock:
+                    if self._fence.generation != generation:
+                        return STATUS_FAILED, 'module execution superseded by reset', ''
                     self._left_home = False  # fresh unloaded arm AND rail home observations confirmed
                 return None
             self._module_preflight = False

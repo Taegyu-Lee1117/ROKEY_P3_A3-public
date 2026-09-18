@@ -193,3 +193,35 @@ def test_geometry_change_invalidates_execution_signature_but_pick_presence_does_
     assert M.signature(scene) == M.signature(scene._replace(cells=(first._replace(present=False), *scene.cells[1:])))
     assert M.signature(scene) != M.signature(scene._replace(cells=(first._replace(center=(9., 9., 9.)),
                                                                    *scene.cells[1:])))
+
+
+def test_retimed_chord_cannot_cut_across_a_checked_corner(geometry, monkeypatch):
+    """A synthetic XY tool can follow the L, but a coarse timed chord hits its inside corner."""
+    scene, tcp, boxes, model, _ = geometry
+    monkeypatch.setattr(K.M0609, 'fk', lambda self, q: K.Pose((q[0], q[1], 0.), V.FRONT))
+    monkeypatch.setattr(C, 'link_boxes_world', lambda q, *args: [
+        ('link_2', 'tool', (q[0], q[1], 0.), M.AXES, (.001,) * 3)])
+    scene = scene._replace(rail_parts=(), obstacles=(C.Box('inside_corner', (.05, .115, 0.), (.01,) * 3),))
+    home = (0., 0., 0., 0., 1., 0.)
+    path = (home, (.1, 0., 0., 0., 1., 0.), (.1, .23, 0., 0., 1., 0.))
+    builder = M._Builder(model, scene, boxes, tcp, M.Limits(period=1.), home, (0.,) * 3)
+    for a, b in zip(path, path[1:], strict=False):
+        for point in (a, *M.S.interpolate(a, b, builder.limits.joint_sample)):
+            builder.check(point, builder.rail)
+    with pytest.raises(K.PlanError, match='inside_corner'):
+        builder.arm('corner', path)
+
+
+def test_retimed_lin_chord_is_rechecked_in_cartesian_space(geometry, monkeypatch):
+    """A curved joint-space LIN stays within 0.5 mm until its middle sample is removed."""
+    scene, tcp, _, model, _ = geometry
+    monkeypatch.setattr(K.M0609, 'fk', lambda self, q: K.Pose((q[0], q[1] + q[0]**2, 0.), V.FRONT))
+    scene = scene._replace(obstacles=(), rail_parts=())
+    home = (0., 0., 0., 0., 1., 0.)
+    path = (home, (.025, -.000625, 0., 0., 1., 0.), (.05, -.0025, 0., 0., 1., 0.))
+    builder = M._Builder(model, scene, (), tcp, M.Limits(period=4., joint_sample=.002), home, (0.,) * 3)
+    for a, b in zip(path, path[1:], strict=False):
+        for q in (a, *M.S.interpolate(a, b, builder.limits.joint_sample)):
+            assert abs(model.fk(q).position_m[1]) < .0005
+    with pytest.raises(K.PlanError, match='Cartesian line'):
+        builder.arm('lin', path, linear=True)

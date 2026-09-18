@@ -19,10 +19,12 @@ class Feedback:
         self.wall = wall
         self.lock = threading.RLock()
         self.fault = ''
+        self.revision = 0
         self.reset()
 
     def reset(self):
         with self.lock:
+            self.revision += 1
             self.samples = {'arm': deque(maxlen=64), 'rail': deque(maxlen=64)}
             self.holding = None
             self.holding_at = -math.inf
@@ -113,26 +115,37 @@ class Feedback:
             return ''
 
 
-def hold(node, feedback, reason):
+def hold(node, feedback, reason, superseded=lambda: False, revision=None):
     """Latch the failure and request holds independently from fresh measured states."""
-    feedback.fault = reason
+    if superseded():
+        return reason  # reset owns the controllers and cleared the old task's fault
+    with feedback.lock:
+        if revision is not None and revision != feedback.revision:
+            return reason
+        feedback.fault = reason
     for actor, send in (('arm', node.send_joint_command), ('rail', node.send_rail_command)):
+        if superseded():
+            return reason
         value = feedback.latest(actor)
         if value is not None:
             try:
                 send(value[2])
             except Exception as error:
-                feedback.fault += f'; {actor} hold request failed: {type(error).__name__}'
-    return feedback.fault
+                with feedback.lock:
+                    if revision is None or revision == feedback.revision:
+                        feedback.fault += f'; {actor} hold request failed: {type(error).__name__}'
+    return feedback.fault or reason
 
 
-def execute(plan, node, feedback, cancelled, goal_handle):
+def execute(plan, node, feedback, cancelled, goal_handle, superseded=lambda: False):
     """Execute an immutable simulator plan; return None or a latched failure reason.
 
     Every stream tick checks live locked-axis state and payload feedback. Failures
     request a hold using fresh measured states and never open the gripper or home.
     """
     arm, rail = tuple(node._home), tuple(node._rail_teach.home_rail)
+    with feedback.lock:
+        revision = feedback.revision
     fault = ''
     grasp_confirmed = release_confirmed = False
 
@@ -140,7 +153,9 @@ def execute(plan, node, feedback, cancelled, goal_handle):
         nonlocal fault
         if fault:
             return True
-        if cancelled():
+        if superseded():
+            fault = 'module execution superseded by reset'
+        elif cancelled():
             fault = 'cancel/reset/deadline'
         elif not getattr(node, '_module_inventory_valid', True):
             fault = 'invalid inventory during module execution'
@@ -241,5 +256,5 @@ def execute(plan, node, feedback, cancelled, goal_handle):
     if fault:
         # This requests a position hold; a disconnected controller cannot be
         # proven stopped here. A hardware implementation needs a local watchdog.
-        return hold(node, feedback, fault)
+        return hold(node, feedback, fault, superseded, revision)
     return None

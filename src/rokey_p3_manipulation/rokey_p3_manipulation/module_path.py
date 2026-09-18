@@ -96,6 +96,19 @@ def payload_box(cell, grip):
                      tuple(max(p[i] for p in corners) for i in range(3)))
 
 
+def _check_linear_chord(model, q0, q1, first, point, limits):
+    distance = math.dist(first.position_m, point)
+    axis = K.scale(K.sub(point, first.position_m), 1 / distance) if distance > 1e-12 else (0., 0., 0.)
+    for q in (q0, *S.interpolate(q0, q1, limits.joint_sample)):
+        pose = model.fk(q)
+        along = K.sub(pose.position_m, first.position_m)
+        nearest = K.add(first.position_m, K.scale(axis, min(distance, max(0., K.dot(along, axis)))))
+        if math.dist(pose.position_m, nearest) > 0.0005:
+            raise K.PlanError('joint chord departs from Cartesian line')
+        if math.hypot(*K.rotation_error(V.FRONT, pose.orientation_xyzw)) > 0.005:
+            raise K.PlanError('joint chord tilts payload')
+
+
 def linear_path(model, start, point, limits):
     """Base-frame LIN, constant TCP quaternion, seeded IK, checked joint chords."""
     first = model.fk(start)
@@ -104,23 +117,12 @@ def linear_path(model, start, point, limits):
     path = [tuple(start)]
     distance = math.dist(first.position_m, point)
     count = max(1, math.ceil(distance / limits.linear_sample))
-    axis = K.scale(K.sub(point, first.position_m), 1 / distance) if distance > 1e-12 else (0., 0., 0.)
-
-    def check_chord(q0, q1):
-        for q in S.interpolate(q0, q1, limits.joint_sample):
-            pose = model.fk(q)
-            along = K.sub(pose.position_m, first.position_m)
-            nearest = K.add(first.position_m, K.scale(axis, min(distance, max(0., K.dot(along, axis)))))
-            if math.dist(pose.position_m, nearest) > 0.0005:
-                raise K.PlanError('joint chord departs from Cartesian line')
-            if math.hypot(*K.rotation_error(V.FRONT, pose.orientation_xyzw)) > 0.005:
-                raise K.PlanError('joint chord tilts payload')
 
     def solve_interval(q0, p0, p1, depth=0):
         try:
             q1 = model.inverse(K.Pose(p1, V.FRONT), q0)
             K.check_joint_segment(q0, q1)
-            check_chord(q0, q1)
+            _check_linear_chord(model, q0, q1, first, point, limits)
             return [q1]
         except K.PlanError:
             if depth >= 6:
@@ -136,7 +138,7 @@ def linear_path(model, start, point, limits):
     return tuple(path)
 
 
-def retime(path, speed, accel, period, model=None, tcp_speed=None):
+def retime(path, speed, accel, period, model=None, tcp_speed=None, check_chord=None):
     """Rest-to-rest quintic progress over a polyline; check sampled v/a limits.
 
     The finite differences include zero velocity before/after the segment.
@@ -163,7 +165,7 @@ def retime(path, speed, accel, period, model=None, tcp_speed=None):
         count = math.ceil(duration / period)
         if count > 100000:
             raise K.PlanError('trajectory sample budget exceeded')
-        points, index = [], 0
+        points, sources, index = [], [], 0
         for i in range(count + 1):
             t = i / count
             u = t**3 * (10 + t * (-15 + 6 * t))
@@ -172,6 +174,7 @@ def retime(path, speed, accel, period, model=None, tcp_speed=None):
             span = cumulative[index + 1] - cumulative[index]
             f = 0. if span < 1e-12 else min(1., max(0., (u - cumulative[index]) / span))
             points.append(K.add(path[index], K.scale(K.sub(path[index + 1], path[index]), f)))
+            sources.append(index)
         points[0], points[-1] = path[0], path[-1]
         velocities = [K.scale(K.sub(b, a), 1 / period) for a, b in zip(points, points[1:], strict=False)]
         zero = (0.,) * len(speed)
@@ -182,6 +185,12 @@ def retime(path, speed, accel, period, model=None, tcp_speed=None):
         if model is not None:
             ratio = max(ratio, S.peak_speed(points, period, lambda q: model.fk(q).position_m) / tcp_speed)
         if ratio <= 1 + 1e-9:
+            if check_chord is not None:
+                for i in range(1, len(points)):
+                    # Within one source edge the geometry is unchanged. Crossing
+                    # a vertex creates a new chord that must be checked as sent.
+                    if sources[i - 1] != sources[i]:
+                        check_chord(points[i - 1], points[i])
             return tuple(points)
         duration = count * period * ratio * 1.05
     raise K.PlanError('could not satisfy sampled velocity/acceleration bounds')
@@ -264,14 +273,24 @@ class _Builder:
 
     def arm(self, phase, path, linear=False, support_contact=False):
         self.phase = phase
-        for a, b in zip(path, path[1:], strict=False):
+
+        def checked_chord(a, b):
             previous = a
             for q in [a, *S.interpolate(a, b, self.limits.joint_sample)]:
                 K.check_joint_segment(previous, q)
                 self.check(q, self.rail, support_contact)
                 previous = q
+
+        def retimed_chord(a, b):
+            checked_chord(a, b)
+            if linear:
+                _check_linear_chord(self.model, a, b, self.model.fk(path[0]),
+                                    self.model.fk(path[-1]).position_m, self.limits)
+
+        for a, b in zip(path, path[1:], strict=False):
+            checked_chord(a, b)
         points = retime(path, self.limits.joint_speed, self.limits.joint_accel, self.limits.period,
-                        self.model, self.limits.micro_speed if linear or self.carrying else .8)
+                        self.model, self.limits.micro_speed if linear or self.carrying else .8, retimed_chord)
         self.segments.append(Segment(phase, 'arm', points, self.carrying, (len(points) - 1) * self.limits.period))
         self.q = points[-1]
 

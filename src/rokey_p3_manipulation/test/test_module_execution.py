@@ -167,3 +167,15 @@ def test_empty_plan_cannot_succeed_without_executing_a_refill():
     plant = Plant()
     assert E.execute(replace(plant.plan(), segments=()), plant, plant.feedback, lambda: False, None)
     assert not any(kind == 'grip' for kind, _ in plant.commands)
+
+
+def test_reset_between_hold_guard_and_latch_cannot_restore_an_old_fault():
+    plant = Plant()
+    revision = plant.feedback.revision
+
+    def reset_after_guard_read():
+        plant.feedback.reset()
+        return False  # the generation snapshot was read just before the reset
+
+    assert E.hold(plant, plant.feedback, 'old fault', reset_after_guard_read, revision)
+    assert not plant.feedback.fault and not plant.commands

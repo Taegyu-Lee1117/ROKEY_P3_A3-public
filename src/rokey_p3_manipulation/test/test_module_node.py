@@ -221,3 +221,123 @@ def test_guarded_retiming_uses_the_actual_stream_period(nodes, monkeypatch, comm
     node._limits = module.seq.M0609_JOINT_LIMITS
     module.M0609ArmNode._setup_v2(node)
     assert node._module_limits.period == node._period()
+
+
+@pytest.mark.parametrize('state', ['rail_away', 'holding', 'missing_rail'])
+def test_guarded_home_status_requires_unloaded_arm_and_rail(guarded_node, state):
+    node, _, plant, _ = guarded_node
+    assert node.at_home() is True
+    if state == 'rail_away':
+        plant.rail = (.1, 0., 0.)
+        plant.tick()
+    elif state == 'holding':
+        plant.holding = True
+        plant.tick()
+    else:
+        plant.feedback.samples['rail'].clear()
+    assert node.at_home() is not True
+    plant.rail, plant.holding = plant._rail_teach.home_rail, False
+    for _ in range(8):
+        plant.tick()
+    assert node.at_home() is True
+
+
+@pytest.mark.parametrize('interruption', ['cancel', 'reset'])
+def test_interruption_during_planning_sends_no_hold_and_does_not_latch(guarded_node, interruption):
+    node, _, plant, recovery = guarded_node
+    handle = handle_for(plant)
+    original = node._plan_cell
+
+    def interrupted_plan(*args):
+        entry = original(*args)
+        if interruption == 'cancel':
+            handle.is_cancel_requested = True
+        else:
+            node._wait_goal_idle = lambda: None  # a slow planner can outlive RESET_DONE's bounded wait
+            node.on_reset_begin(1)
+            node.on_reset(1)
+            for _ in range(8):
+                plant.tick()
+        return entry
+
+    node._plan_cell = interrupted_plan
+    assert not node._execute_refill(handle).success
+    assert handle.state == ('canceled' if interruption == 'cancel' else 'aborted')
+    assert not plant.commands and not plant.feedback.fault and not recovery and not node._event_pub.sent
+    assert not node._left_home
+
+
+def test_old_module_execution_cannot_hold_or_relatch_after_reset_done(guarded_node):
+    node, _, plant, recovery = guarded_node
+    after_reset = []
+
+    def reset_during_transfer():
+        if not plant.holding or after_reset:
+            return
+        node._wait_goal_idle = lambda: None  # exercise completion after the bounded drain wait
+        node.on_reset_begin(1)
+        node.on_reset(1)
+        plant.arm, plant.rail, plant.holding = plant._home, plant._rail_teach.home_rail, False
+        after_reset.append(len(plant.commands))
+
+    plant.inject = reset_during_transfer
+    assert not node._execute_refill(handle_for(plant)).success
+    assert after_reset and len(plant.commands) == after_reset[0]
+    assert not plant.feedback.fault and not recovery and not node._event_pub.sent
+
+
+@pytest.mark.parametrize('clock_step', [1 / 30., .2])
+def test_guarded_stream_never_skips_checked_points_or_catches_up_in_a_burst(guarded_node, monkeypatch,
+                                                                         clock_step):
+    node, module, _, _ = guarded_node
+    clock, sent = [0.], []
+    node._module_request = True
+    node.sim_now = lambda: clock[0]
+    monkeypatch.setattr(module.time, 'sleep', lambda _: clock.__setitem__(0, clock[0] + clock_step))
+    points = tuple((.001 * i,) * 6 for i in range(10))
+
+    def send(point):
+        sent.append((clock[0], point))
+        return True
+
+    assert module.M0609ArmNode._stream(node, points, send, lambda: points[0], 'arm', lambda: False)
+    assert [p for _, p in sent] == list(points)
+    assert all(b[0] - a[0] >= node._period() - 1e-9 for a, b in zip(sent, sent[1:], strict=False))
+
+
+def test_reset_after_executor_return_cannot_publish_refill_done(guarded_node):
+    node, _, plant, recovery = guarded_node
+    original = node._run_v2
+
+    def finish_then_reset(*args):
+        assert original(*args) is None
+        node._wait_goal_idle = lambda: None
+        node.on_reset_begin(1)
+        node.on_reset(1)
+
+    node._run_v2 = finish_then_reset
+    assert not node._execute_refill(handle_for(plant)).success
+    assert not node._event_pub.sent and not plant.feedback.fault and not recovery
+
+
+@pytest.mark.parametrize('actor', ['arm', 'rail', 'gripper', 'event'])
+def test_guarded_publishers_reject_a_previous_reset_generation(nodes, monkeypatch, actor):
+    node, module = rf.m0609_harness(nodes, monkeypatch, start=(0.,) * 6)
+    node.plant.stop()
+    node._module_request, node._module_generation = True, node.generation()
+    node.set_goal_active(True)
+    node._rail_states.update((0.,) * 3)
+    node._rail_command_pub = rf._Pub()
+    node._fence.begin(1)
+    node._fence.done(1)  # barrier is open again while an old callback is still unwinding
+    before = len(node.joints.sent)
+    if actor == 'arm':
+        node.send_joint_command((.1,) * 6)
+    elif actor == 'rail':
+        node.send_rail_command((.1,) * 3)
+    elif actor == 'gripper':
+        node.set_gripper(False)
+    else:
+        node.publish_event(module.Event.REFILL_DONE, detail='obsolete task')
+    assert len(node.joints.sent) == before
+    assert not node._rail_command_pub.sent and not node.gripper.sent and not node._event_pub.sent
