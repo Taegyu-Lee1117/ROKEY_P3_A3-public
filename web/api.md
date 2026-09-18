@@ -125,6 +125,7 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
         "item_id": null,
         "state": 2,
         "state_name": "DELIVERED",
+        "outcome": "delivered",
         "reason": "",
         "stamp": 183.1
       }
@@ -253,6 +254,45 @@ status_view 의 표시가 `리셋 끝(3 s 뒤 요청 수락)` 인 이유다.
 **이 창은 wall 시각으로 잰다** — sim 시각이 아니다. orchestrator 가 `time.monotonic()` 을 쓴다.
 
 화면은 `accepting_requests` 로 버튼을 잠그고, `accept_after_wall` 까지 남은 시간을 보여 주면 된다.
+
+### 1.5 orders[].outcome — 주문의 결말 한 낱말
+
+`state`·`state_name`·`reason` 은 **ROS 원본 값**이다. 그 위에 서버가 파생해 싣는 한 낱말이
+`outcome` 이고, **화면은 이것 하나로 분기한다.**
+
+| `outcome` | 언제 | 뜻 |
+|---|---|---|
+| `accepted` | `state 0` | 접수 |
+| `in_progress` | `state 1` | 진행 중 |
+| `delivered` | `state 2`(또는 `10`) | 전달 완료 |
+| **`pharmacy_done`** | **`state 11` + reason `pharmacy_only`** | **조제실 구간 완료 — 정상. 경고가 아니다** |
+| `held` | `state 11` + 그 밖의 reason | 회수됨 — 이상 |
+| `aborted` | `state 12` | 중단 |
+| `timeout` | `state 13` | 시간초과 |
+
+값은 화면이 다르게 그리는 경우와 **1:1** 이다. 합쳐 두면 화면이 `state_name` 으로 다시
+갈라야 하고, 그러면 같은 규칙이 서버와 화면 두 곳에 생긴다. 모르는 `state` 는 `accepted` 로
+떨어진다 — 없는 결말을 지어내지 않는다.
+
+#### 왜 `pharmacy_done` 이 따로 있나
+
+`pharmacy_only` 모드는 적재 뒤 정거장으로 가지 않고 도크로 복귀하며, 실은 주문을
+`HOLD_RETURN(pharmacy_only)` 로 닫는다(`trip_fsm.py:733`). **봉투가 상판에 남은 채 복귀한 것이
+사실이므로 `HOLD_RETURN` 은 맞다** — 다만 이 모드에서는 이상이 아니라 정상 완주다.
+
+`HOLD_RETURN` 이 나오는 다른 자리(`trip_fsm.py:977`)는 `auth_mismatch`·`goto_rejected`·
+`drain_timeout` 같은 진짜 이상이다. **두 경우를 `state_name` 만으로는 못 가른다.**
+
+#### 트립 한 바퀴가 정상 완주인지
+
+**모든 주문의 `outcome` 이 `pharmacy_done` 이면** 조제실 한 바퀴 정상 완주다.
+트립 단위 플래그는 두지 않는다 — 주문별 값과 어긋날 수 있다.
+
+> **`orders` 가 빈 경우를 같이 봐라.** "전부 `pharmacy_done`" 을 그대로 구현하면
+> **주문이 0건일 때 공허하게 참**이 된다(트립 사이 구간). `orders` 가 비지 않았는지도 확인한다.
+
+**묶음에서 섞일 수 있다.** 한 주문은 `pharmacy_done`, 다른 주문은 `held` 일 수 있다.
+그때 **알람은 `held` 인 주문에만** 뜨고, 트립은 완주가 아니다.
 
 ### 1.2 trip.phase 와 trip.phase_label
 
@@ -483,7 +523,7 @@ GET /api/events?epoch=3&since=1000&limit=200
 |---|---|---|---|
 | `URGENT_ARRIVING` | `warn` | `ARRIVING` 이벤트 (긴급 모드만 나온다) | `긴급 배송 접근 중 — bed_a1` |
 | `AUTH_FAIL` | `error` | `AUTH_FAIL` 이벤트 | `bed_a1 인증 실패 — ord-12` |
-| `HOLD_RETURN` | `warn` | `OrderStatus.state == 11` | `주문 회수 — ord-12 (사유: pharmacy_only)` |
+| `HOLD_RETURN` | `warn` | `state == 11` **이고 reason 이 `pharmacy_only` 가 아닐 때** | `주문 회수 — ord-12 (사유: auth_mismatch)` |
 | `ABORT` | `error` | `OrderStatus.state == 12` | `주문 중단 — ord-12 (사유: ...)` |
 | `TIMEOUT` | `error` | `OrderStatus.state == 13` | `주문 시간초과 — ord-12 (사유: ...)` |
 | `DISPENSER_PAUSED` | `warn` | `DispenserStatus.paused_item_ids` 가 비지 않음 | `조제기 정지 — drug-ibu` |
@@ -497,6 +537,13 @@ GET /api/events?epoch=3&since=1000&limit=200
   그 상태를 알리는 토픽이 없어서, "`RESET_DONE` 이 끝내 안 온다" 로 추론한다.
   **화면에서 확인하려면** §11 의 `--mock-fault stuck_reset` 을 쓴다. 임계는 35 s wall
   (orchestrator 의 리셋 시한 30 s + 여유). 이게 뜨면 **사람이 개입해야 한다** — 저절로 안 풀린다.
+- **`HOLD_RETURN` + reason `pharmacy_only` 는 알람을 내지 않는다**(info 도 아니다). 그것은
+  `pharmacy_only` 모드의 **정상 완주**다 — §1.5. 1차 시연이 이 모드이므로, 경고로 올리면
+  **매 바퀴 성공이 청중에게 노란 줄로 보인다.** 그 결과 정상 한 바퀴에는 알람 목록이 비고,
+  **시연 중에 노란 줄이 뜨면 진짜 이상**이라는 뜻이 된다. 흔적은 주문 행의 `outcome` 과
+  타임라인의 `ORDER_DONE` 에 남는다.
+- 면제는 **정확히 일치**할 때만이다. `pharmacy_only_x` 나 `PHARMACY_ONLY` 는 면제되지 않는다 —
+  느슨하게 맞추면 진짜 이상이 조용히 묻힌다.
 - `HOLD_RETURN`·`ABORT`·`TIMEOUT` 의 `message` 에는 `OrderStatus.reason` 을 **반드시** 넣는다.
 - `REFILL_FAILED` 임계는 설정값(`--refill-timeout`, 기본 **120 sim s**)이다. orchestrator 의 실제
   규칙(refill 액션 시한 90 s, 재시도 5 s 간격 최대 3회)을 클론 뒤 코드로 확인해 맞춘다.

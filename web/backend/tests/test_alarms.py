@@ -9,6 +9,9 @@ import pytest
 from app.alarms import (
     CLOCK_STALE_WALL_S,
     RESET_TIMEOUT_WALL_S,
+    STATE_ACCEPTED,
+    STATE_IN_PROGRESS,
+    STATE_SUCCESS,
     REFILL_TIMEOUT_SIM_S,
     STALE_WALL_S,
     STATE_ABORT,
@@ -97,7 +100,8 @@ def test_non_urgent_trip_has_no_arriving_alarm():
     ],
 )
 def test_terminal_states_map_to_documented_kind_and_level(state, kind, level):
-    orders = {"ord-12": {"state": state, "reason": "pharmacy_only",
+    # reason 은 `pharmacy_only` 가 아닌 것으로 — 그건 정상 완주라 알람이 면제된다.
+    orders = {"ord-12": {"state": state, "reason": "auth_mismatch",
                          "stamp": 50.0, "request_id": "req-1"}}
     a = by_kind(evaluate_alarms(orders=orders, epoch=3, now_sim_s=51.0), kind)
     assert a["level"] == level
@@ -313,3 +317,98 @@ def test_the_stuck_deadline_is_configurable():
     alarms = evaluate_alarms(events=[ev("RESET_BEGIN", 200.0)], epoch=4, now_sim_s=205.0,
                              reset_age_wall_s=10.0, reset_timeout_wall_s=5.0)
     assert "RESET_STUCK" in kinds(alarms)
+
+
+# ── pharmacy_only 의 정상 완주는 경고가 아니다 ──────────────────────────
+
+PHARMACY_ONLY = "pharmacy_only"
+
+
+def order_row(state, reason, **kw):
+    row = {"state": state, "reason": reason, "stamp": 18.0, "request_id": "r1"}
+    row.update(kw)
+    return row
+
+
+def test_a_pharmacy_only_close_raises_no_alarm():
+    """1차 시연이 이 모드다. 경고로 올리면 매 바퀴 성공이 노란 줄로 보인다.
+
+    `trip_fsm.py:733` 은 적재 뒤 도크로 복귀하며 실은 주문을
+    `HOLD_RETURN(pharmacy_only)` 로 닫는다. 상태는 맞지만 이상이 아니다.
+    """
+    orders = {"ord-0001": order_row(STATE_HOLD_RETURN, PHARMACY_ONLY)}
+    assert evaluate_alarms(orders=orders, epoch=1, now_sim_s=20.0) == []
+
+
+@pytest.mark.parametrize("reason", ["auth_mismatch", "goto_rejected", "drain_timeout",
+                                    "rejected", ""])
+def test_any_other_hold_return_is_still_a_warning(reason):
+    """`trip_fsm.py:977` 쪽 HOLD_RETURN 은 진짜 이상이다. 지금대로 warn."""
+    orders = {"ord-0001": order_row(STATE_HOLD_RETURN, reason)}
+    a = by_kind(evaluate_alarms(orders=orders, epoch=1, now_sim_s=20.0), "HOLD_RETURN")
+    assert a["level"] == "warn"
+
+
+def test_a_mixed_batch_warns_only_about_the_held_order():
+    """묶음에서 한 주문은 정상 완주, 다른 주문은 인증 실패로 회수될 수 있다."""
+    orders = {
+        "ord-0001": order_row(STATE_HOLD_RETURN, PHARMACY_ONLY),
+        "ord-0002": order_row(STATE_HOLD_RETURN, "auth_mismatch"),
+    }
+    alarms = evaluate_alarms(orders=orders, epoch=1, now_sim_s=20.0)
+    assert len(alarms) == 1, f"알람이 {len(alarms)}건이다: {[a['kind'] for a in alarms]}"
+    assert alarms[0]["order_id"] == "ord-0002"
+    assert "auth_mismatch" in alarms[0]["message"]
+
+
+def test_abort_and_timeout_are_untouched_by_this_rule():
+    """다른 종료 상태의 규칙은 건드리지 않는다 — reason 이 pharmacy_only 라도."""
+    for state, kind in [(STATE_ABORT, "ABORT"), (STATE_TIMEOUT, "TIMEOUT")]:
+        orders = {"ord-0001": order_row(state, PHARMACY_ONLY)}
+        a = by_kind(evaluate_alarms(orders=orders, epoch=1, now_sim_s=20.0), kind)
+        assert a["level"] == "error"
+
+
+def test_the_exemption_is_exact_not_a_prefix_match():
+    """reason 이 조금 달라도 면제되면, 진짜 이상이 조용히 묻힌다."""
+    for reason in ["pharmacy_only_x", "pharmacy", "PHARMACY_ONLY", " pharmacy_only"]:
+        orders = {"ord-0001": order_row(STATE_HOLD_RETURN, reason)}
+        assert kinds(evaluate_alarms(orders=orders, epoch=1, now_sim_s=20.0)) == {"HOLD_RETURN"}, \
+            f"reason {reason!r} 가 면제됐다"
+
+
+# ── outcome 파생 ─────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(("state", "reason", "expected"), [
+    (STATE_ACCEPTED, "", "accepted"),
+    (STATE_IN_PROGRESS, "", "in_progress"),
+    (STATE_DELIVERED, "", "delivered"),
+    (STATE_SUCCESS, "", "delivered"),
+    (STATE_HOLD_RETURN, PHARMACY_ONLY, "pharmacy_done"),
+    (STATE_HOLD_RETURN, "auth_mismatch", "held"),
+    (STATE_HOLD_RETURN, "", "held"),
+    (STATE_ABORT, "gripper_lost", "aborted"),
+    (STATE_TIMEOUT, "", "timeout"),
+])
+def test_outcome_is_one_word_per_case(state, reason, expected):
+    from app.alarms import outcome_for
+
+    assert outcome_for(state, reason) == expected
+
+
+def test_the_alarm_rule_and_outcome_agree():
+    """같은 판정 함수를 쓴다. 따로 판정하면 '알람은 없는데 화면은 회수' 가 된다."""
+    from app.alarms import is_pharmacy_only_close, outcome_for
+
+    for reason in [PHARMACY_ONLY, "auth_mismatch", "goto_rejected", ""]:
+        exempt = is_pharmacy_only_close(STATE_HOLD_RETURN, reason)
+        orders = {"ord-0001": order_row(STATE_HOLD_RETURN, reason)}
+        alarmed = bool(evaluate_alarms(orders=orders, epoch=1, now_sim_s=20.0))
+        assert exempt != alarmed, f"reason {reason!r}: 면제와 알람이 어긋난다"
+        assert (outcome_for(STATE_HOLD_RETURN, reason) == "pharmacy_done") == exempt
+
+
+def test_an_unknown_state_falls_back_to_accepted_not_a_made_up_outcome():
+    from app.alarms import outcome_for
+
+    assert outcome_for(99, "") == "accepted"

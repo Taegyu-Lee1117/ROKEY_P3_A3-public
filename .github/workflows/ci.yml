@@ -35,8 +35,10 @@ jobs:
           PUSH_BEFORE: ${{ github.event.before }}
           HEAD: ${{ github.sha }}
         run: |
-          if [[ "$EVENT" == "pull_request" ]]; then BASE="$PR_BASE"; else BASE="$PUSH_BEFORE"; fi
-          if [[ -z "$BASE" || "$BASE" == "0000000000000000000000000000000000000000" ]]; then
+          # pull_request 는 merge ref 의 첫 부모(PR_BASE 는 옛 base 일 수 있다), push 는 before. 규칙은 tools/ci_changed_paths.py.
+          BASE=$(python3 tools/ci_changed_paths.py --base "$EVENT" "$HEAD" "$PR_BASE" "$PUSH_BEFORE")
+          echo "기준 $BASE"
+          if [[ -z "$BASE" ]]; then
             echo "기준 커밋이 없다. colcon 을 돈다."
             echo "ros=true" >> "$GITHUB_OUTPUT"
             exit 0
