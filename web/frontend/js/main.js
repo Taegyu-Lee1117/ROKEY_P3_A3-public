@@ -117,16 +117,40 @@ function suggestRequestId() {
 // 기다렸다 다시 누르면 되는 것들 — 사람이 입력을 고칠 게 없다.
 const TRANSIENT_CODES = new Set(['trip_in_progress', 'barrier_running', 'refill_in_progress']);
 
+/** 코드별로 사람이 다음에 할 일. **분기는 `code` 로만 한다**(api.md §0.4 — `message` 로
+ *  분기하지 마라). `detail` 은 "무엇을·언제까지" 를 사람에게 말해 줄 때만 쓰고,
+ *  **없을 수 있다** — 대상이 없는 거부에는 키가 아예 안 온다. 없으면 일반 문장으로 떨어진다. */
 const REJECT_HINT = {
   // 기다리면 풀리지만 얼마나 걸릴지 모른다(보충 28-34 sim s, 실패할 수도 있다).
-  refill_in_progress: '보충이 끝나면 다시 눌러 주세요. 조제기 패널에서 진행을 볼 수 있습니다.',
-  bad_mode_for_orders: '모드를 묶음으로 바꾸거나 주문을 하나만 고르세요.',
-  trip_in_progress: '진행 중인 트립이 끝나면 다시 눌러 주세요. 고를 것은 그대로 두었습니다.',
-  barrier_running: '리셋이 도는 중입니다. 끝나면 다시 눌러 주세요.',
-  duplicate_request_id: '새 request_id 를 넣어 두었습니다. 그대로 다시 누르시면 됩니다.',
-  empty_orders: '주문을 하나 이상 고르세요.',
-  bad_destination: 'destination_id 모양이 맞지 않습니다.',
-  unknown_or_used_order: '풀에 없거나 이미 쓴 주문입니다. 목록을 다시 받았습니다.',
+  refill_in_progress: (d) => d && d.item_id
+    ? `${d.item_id} 보충이 끝나면 다시 눌러 주세요. 조제기 패널에서 진행을 볼 수 있습니다.`
+    : '보충이 끝나면 다시 눌러 주세요. 조제기 패널에서 진행을 볼 수 있습니다.',
+  bad_mode_for_orders: (d) => d && typeof d.order_count === 'number'
+    ? `${d.order_count}건에는 그 모드를 쓸 수 없습니다. 모드를 묶음으로 바꾸거나 주문을 하나만 고르세요.`
+    : '모드를 묶음으로 바꾸거나 주문을 하나만 고르세요.',
+  trip_in_progress: (d) => d && d.request_id
+    ? `${d.request_id} 가 끝나면 다시 눌러 주세요. 고를 것은 그대로 두었습니다.`
+    : '진행 중인 트립이 끝나면 다시 눌러 주세요. 고를 것은 그대로 두었습니다.',
+  // **`accept_in_s` 만 쓴다.** detail 에 `accept_after_wall` 도 오지만 그것은 절대 시각이고,
+  // 여기에는 짝이 될 `server_time` 이 안 온다 — 빼려면 브라우저 시계를 써야 한다.
+  // `RESET_DONE` 전이면 언제 풀릴지 서버도 모르므로 둘 다 null 이다. 그때는 숫자를 안 쓴다.
+  barrier_running: (d) => (d && typeof d.accept_in_s === 'number' && d.accept_in_s > 0)
+    ? `리셋 뒤 대기 중입니다 (약 ${d.accept_in_s.toFixed(1)}초). 끝나면 다시 눌러 주세요.`
+    : '리셋이 도는 중입니다. 끝나면 다시 눌러 주세요.',
+  duplicate_request_id: () => '새 request_id 를 넣어 두었습니다. 그대로 다시 누르시면 됩니다.',
+  empty_orders: () => '주문을 하나 이상 고르세요.',
+  bad_destination: (d) => d && d.destination_id
+    ? `destination_id "${d.destination_id}" 의 모양이 맞지 않습니다.`
+    : 'destination_id 모양이 맞지 않습니다.',
+  unknown_or_used_order: (d) => d && d.order_id
+    ? `${d.order_id} 은 풀에 없거나 이미 쓴 주문입니다. 목록을 다시 받았습니다.`
+    : '풀에 없거나 이미 쓴 주문입니다. 목록을 다시 받았습니다.',
+};
+
+/** 힌트 한 줄. 모르는 code 면 빈 문자열 — 지어내지 않는다. */
+const rejectHint = (code, detail) => {
+  const f = REJECT_HINT[code];
+  return typeof f === 'function' ? f(detail) : '';
 };
 
 /** 409 처리. 코드별로 사람이 다음에 할 일을 정해 준다. */
@@ -146,7 +170,7 @@ async function handleRequestRejection(r) {
     );
   } else {
     const head = code === 'rejected' ? '거부됐습니다 (사유 불명)' : `거부됨 — ${code}`;
-    showRequestError([head, r.message, REJECT_HINT[code] || ''].filter(Boolean).join(' · '));
+    showRequestError([head, r.message, rejectHint(code, r.detail)].filter(Boolean).join(' · '));
   }
 
   if (code === 'duplicate_request_id') $('f-request-id').value = suggestRequestId();
@@ -238,44 +262,6 @@ function autofillDestination() {
   field.value = uniq.length === 1 ? uniq[0] : '';
 }
 
-/** 고른 주문 중 "지금 넣으면 서버가 거부할" 것을 찾는다.
- *
- *  **판정은 서버가 한다**(409 `refill_in_progress`). 이 함수는 누르기 전에 미리
- *  알리기 위한 **표시용**이고 판정이 아니다. 그래서 서버와 **같은 규칙**을 쓴다
- *  (api.md §0.4) — 어긋나면 화면이 "거부됩니다" 라고 해놓고 서버는 받거나 그 반대가 된다.
- *
- *    - `paused_item_ids` 에 있거나
- *    - 그 약품 슬롯이 **전부** count == 0 이거나 active == false
- *    - **슬롯에 아예 없으면 판단하지 않는다** (모르는 것으로 거부하지 않는다)
- *
- *  버튼은 잠그지 않는다. 보충은 28-34 sim s 이고 실패할 수 있어서, 잠그면 실패했을 때
- *  영영 안 풀리고 사람이 눌러 볼 수단조차 없어진다.
- */
-function refillBlockedOrders() {
-  const snap = store.state.snapshot;
-  const d = snap && snap.dispenser;
-  if (!d || !pool || !selected.size) return [];
-
-  const byId = new Map(pool.orders.map((o) => [o.orderId, o]));
-  const slotsOf = new Map();
-  for (const sl of d.slots) {
-    if (!slotsOf.has(sl.itemId)) slotsOf.set(sl.itemId, []);
-    slotsOf.get(sl.itemId).push(sl);
-  }
-
-  const out = [];
-  for (const id of selected) {
-    const o = byId.get(id);
-    if (!o || !o.itemId) continue;
-    const slots = slotsOf.get(o.itemId);
-    if (!slots) continue;                                  // 슬롯에 없는 약 — 판단하지 않는다
-    const paused = d.pausedItemIds.includes(o.itemId);
-    const allDown = slots.every((sl) => sl.count === 0 || !sl.active);
-    if (paused || allDown) out.push({ orderId: id, itemId: o.itemId });
-  }
-  return out;
-}
-
 function updateSubmitState() {
   const n = selected.size;
   const mode = Number($('f-mode').value);
@@ -289,19 +275,16 @@ function updateSubmitState() {
     : snap && snap.trip ? `진행 중 트립(${snap.trip.requestId})이 끝나야 넣을 수 있습니다`
     : null;
 
-  const busy = refillBlockedOrders();
-  const busyNote = busy.length
-    ? `보충 중 — 요청은 거부됩니다 (${busy.map((b) => `${b.orderId} ${b.itemId}`).join(', ')})`
-    : null;
-
-  // 보충 중은 버튼을 잠그지 않는다. 알리기만 하고 누를지는 사람이 정한다.
+  // **보충 중인지는 미리 판정하지 않는다.** 예전에는 슬롯 재고를 세어 "거부됩니다" 를
+  // 미리 띄웠는데, 그건 서버 규칙을 화면에 복사한 것이었다(같은 규칙이 두 곳에 있으면
+  // 어긋난다). 서버가 `refill_in_progress` + `detail.item_id` 로 정확히 말해 주므로
+  // 누른 뒤 그 답을 그대로 보여 주는 쪽이 맞다. 조제기 패널에 PAUSED·보충 중이 이미 떠 있다.
   $('request-submit').disabled = n === 0 || !!blocked;
   const note = $('request-note');
   note.textContent = blocked
-    || busyNote
     || (n === 0 ? '주문을 하나 이상 고르세요'
       : n === 1 ? '1건 — 단건 요청' : `${n}건 — 묶음 요청`);
-  note.className = busyNote && !blocked ? 'dialog-note is-warn' : 'dialog-note';
+  note.className = 'dialog-note';
   updateDestinationHint(mode, n);
 }
 
