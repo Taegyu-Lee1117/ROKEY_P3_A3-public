@@ -113,6 +113,9 @@ Isaac Sim 5.1 안의 Python(3.11)은 `rokey_p3_interfaces` 를 import 하지 못
 - `pick_notice`(파라미터·launch 인자, 기본 true): 스텁 팔은 봉투를 실제로 집지 않아 Isaac 벨트에 봉투가 남는다. `/events` 의 `POUCH_PICKED` 중 `robot_id` 가 `amr_*` 이고,
   epoch 가 현재 epoch 이고, 마지막으로 옮긴 belt 가 `at_end` 이며 그 `order_id` 와 같을 때만(적재 픽) 그 stamp·epoch·`order_id` 로 알린다. 같은 (epoch, `order_id`)로는 한 번.
   꺼져 있으면 첫 봉투가 벨트에 남고, orchestrator 는 벨트가 비지 않으면 `Dispense` 를 부르지 않아 같은 epoch 의 두 번째 트립이 적재 위치에서 기다린다.
+- Isaac 이 안 보이면 알린다. `/isaac/pharmacy/dispense_request`·`/isaac/sim/reset_request` 구독자가 0 이고 `/isaac/pharmacy/belt` 를
+  `isaac_missing_after_s`(5.0 s, wall) 넘게 못 받았으면 `isaac_missing_warn_every_s`(10.0 s)마다 WARN "Isaac 스테이지가 안 보인다(…)", 다시 보이면 INFO 한 줄.
+  orchestrator 는 벨트가 unknown 이면 배출을 조용히 기다리므로 스테이지를 안 띄웠거나 도메인이 다를 때 이 줄이 원인을 보인다. launch 는 Isaac 을 기다리지 않는다.
 - `stub_sim` 의 나머지(`/clock`, `/amr_1/gripper/holding`, `/evaluator/cabinet`, M0609 흉내)는 그대로 켜져 있다.
   `/sim/reset` 을 어댑터가 맡으면 `stub_sim` 은 새 epoch 의 `RESET_DONE` 을 보고 자기 씬 상태를 같은 규칙으로 비운다.
 
@@ -189,6 +192,8 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 | `isaac_adapter` | `dispense_timeout_s` | `2.0` | `Dispense` 응답 시한(wall) | 아니오 |
 | `isaac_adapter` | `reset_timeout_s` | `30.0` | `/sim/reset` 응답 시한(wall) | 아니오 |
 | `isaac_adapter` | `pick_notice` | `true` | 적재 픽을 `/isaac/pharmacy/pick_notice` 로 알린다 | `pick_notice` |
+| `isaac_adapter` | `isaac_missing_after_s` | `5.0` | 요청 토픽 구독자 0 이고 belt 무소식이 이만큼(wall) 넘으면 Isaac 이 안 보인다고 본다 | 아니오 |
+| `isaac_adapter` | `isaac_missing_warn_every_s` | `10.0` | 안 보이는 동안 WARN 간격(wall) | 아니오 |
 
 모든 스텁은 launch 에서 `use_sim_time` 을 받는다(`stub_sim` 만 `publish_clock` 의 반대).
 `reset_fail`·`reset_delay_s` 는 `/sim/reset` 마다 다시 읽으므로 `ros2 param set /stub_sim reset_fail true` 처럼 띄운 채로 켜고 끈다.
@@ -271,7 +276,9 @@ sim/README 표의 예시 11개(5ac8628)와 `pick_notice` 예시 2개(415e4ae)를
 응답 전달, 무응답·형식 오류·다른 `request_id` 는 시한에 `not_ready`, 다른 `order_id` 는 바로 거부, Isaac 구독자 없음, 빈 `request_id` 는 안 보냄,
 `Reset` 의 ok·실패·다른 epoch·무응답, belt·event 의 stamp 와 epoch 옮김, epoch 0 을 현재 epoch 로 바꿈,
 계약 밖 거부 message(`pool_exhausted`) 즉시 전달, 이전 epoch belt 버림, `/isaac/events` 재수신 중복 버림,
-`pick_notice` 를 적재 픽에만 한 번 보냄(켜기·끄기).
+`pick_notice` 를 적재 픽에만 한 번 보냄(켜기·끄기),
+Isaac 이 안 보이면 WARN 을 되풀이하고 구독자가 생기면 INFO 한 번, belt 만 와도 보이는 것으로 치고 끊기면 다시 WARN, 구독자가 있으면 WARN 없음
+(`isaac_missing_after_s` 0.5, `isaac_missing_warn_every_s` 2.0).
 
 ### `test_isaac_adapter_loop.py` — L2, 가짜 Isaac 으로 조제실 한 바퀴
 
@@ -285,7 +292,9 @@ stub 구성은 `stub_sim` 기본값. epoch 마다 `events.jsonl` 이름 순서, 
 한 바퀴 L2(`test_stub_loop`·`test_reset_barrier_loop`·`test_isaac_adapter_loop`)는 노드를 띄운 뒤 트립 전에 `l2_discovery.wait_for_discovery` 로
 `order_generator` 의 `/deliver` 와 `orchestrator` 의 액션·서비스 클라이언트가 서버를 보는지 20 s 까지 기다린다. 못 보면 그 자리에서
 빠진 클라이언트와 노드·액션·서비스 그래프를 싣고 실패한다(9/17 CI 에서 "/deliver 서버를 기다린다" 로 90 s 트립 시한까지 간 실패 2회를 가르려고).
-`test_l2_discovery.py` 는 서버가 없을 때 시한에 실패하는지, 클라이언트 목록 이름을 본다.
+`test_stub_arm_m0609` 도 fixture 에서 probe 의 `/m0609/refill` 클라이언트로 같은 확인을 하고, 그 뒤 `send` 가 서버를 놓치면 `missing_server_report`
+(그 액션의 status·feedback 발행자 수와 send_goal 서비스, 그래프, `/dev/shm` 세그먼트, 앞선 L2)를 싣는다(9/17 #137 CI "/m0609/refill 서버가 없다").
+`test_l2_discovery.py` 는 서버가 없을 때 시한에 실패하는지, 클라이언트 목록 이름, 보고 형식을 본다.
 CI 의 `colcon test` step 은 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, run 마다 다른 `ROS_DOMAIN_ID`, `--executor sequential`(패키지 테스트를 동시에 돌리지 않음)로 돈다(`ci.yml`). 마스터 PC 의 launch 에는 적용하지 않는다.
 
 ## 내리기

@@ -27,6 +27,7 @@
 | `dispenser_inventory.py` | 슬롯 2개, FEFO, 임계값, 정지·재개, 보충 요청 목록, 보충 선반 |
 | `refill_planner.py` | 보충 goal 을 언제·어느 슬롯으로 보내고 결과를 재고에 넣을지. 재시도·시한·리셋 |
 | `status_view.py` | status_monitor 화면 조립. 받은 메시지 모으기(`StatusModel`)와 텍스트 한 장(`render`) |
+| `wait_report.py` | 트립이 guard 로 멈춰 있을 때 5 s 마다 WARN, 풀리면 INFO 를 낼지 정한다 |
 
 `ros_qos.py` 는 계약 2절의 QoS 약어(S·R·H·L)를 함수로 옮긴 것이고 `rclpy` 를 import 한다.
 
@@ -163,6 +164,10 @@ ROS 를 import 하지 않는다. 시각 인자 `wall` 은 수신 쪽 monotonic �
   이 노드에는 판단이 없다.
 - **인터락 사전 확인**은 FSM 의 guard 다. 실행하는 쪽(fleet, arm)도 같은 조건을 본다(계약 5절, 이중).
   조건이 unknown 이면 기다린다. 타임아웃은 진입 허가가 아니다.
+- **기다리는 이유를 로그로 남긴다.** 트립이 guard 로 멈춰 있으면 5 s(wall)마다 WARN 한 줄, 풀리면(WARN 을 냈을 때만) INFO 한 줄이다.
+  예: `r001-0001: 배출 대기 10 s: /pharmacy/belt unknown(1.0 s 넘게 소식 없음. 발행하는 노드·Isaac 이 떠 있는지 확인)`, `… 배출 대기 끝. 40 s 기다렸다.`
+  대상은 출발(적재 위치로·병동으로)·복귀의 `arm/at_home`, 배출의 벨트 unknown·봉투 있음·재시도, 벨트 픽·스캔·배달의 `base/stopped`, cancel 종결 대기다.
+  판정은 바꾸지 않고(`TripFsm.wait_reason()` 은 읽기만) 이벤트도 내지 않는다. 관제 웹은 `/rosout` WARN 을 로그 탭에 보여 준다.
 - 액션 서버·서비스가 아직 안 보이는 것도 unknown 이다. 거부로 세지 않고 `server_wait_s`(기본 10.0, wall) 까지 기다렸다 보낸다.
   `/sim/reset` 은 예외로 `reset_timeout_s`(30 s) 전체를 서버 탐색에 쓴다.
   넘으면 그때 거부로 넣는다(`Dispense` 는 `no_server` 거부, `/sim/reset` 은 리셋 실패). 기다리는 동안 epoch 가 바뀌거나 FSM 이 cancel 하면 보내지 않는다.

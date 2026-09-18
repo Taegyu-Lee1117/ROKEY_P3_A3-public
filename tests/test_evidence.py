@@ -30,6 +30,10 @@ class EvidenceTests(unittest.TestCase):
         self.run = json.loads((fixtures / "20000101T000002Z-master01-00000001.json").read_text())
         self.run_path = self.root / "evidence/runs" / (self.run["run_id"] + ".json")
         self.git("init", "-q")
+        # 자동 gc·maintenance 를 끈다. 뒤에서(detached) 돌면 .git/objects 에 늦게 써서 cleanup rmtree 와 겹친다.
+        for key, value in (("gc.auto", "0"), ("gc.autoDetach", "false"),
+                           ("maintenance.auto", "false"), ("maintenance.autoDetach", "false")):
+            self.git("config", key, value)
         self.git("add", ".")
         self.git("-c", "user.name=Harness Tests", "-c", "user.email=tests@example.invalid",
                  "commit", "-qm", "synthetic baseline")
