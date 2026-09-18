@@ -96,5 +96,14 @@ Claude Code 의 파일 Read/Edit 권한 설정은 Bash 하위 프로세스까지
      - 프론트 브라우저가 import 캐시로 옛 코드를 돌렸다.
      - 프론트가 옛 서버를 측정했다.
 2. **push 전에 그 PR 이 아직 OPEN 인지 본다**(`gh pr view <번호> --json state`). 머지됐으면 그 브랜치에 커밋을 더하지 않는다. `main` 위에 새 브랜치를 만들어 새 PR 로 올린다. 머지된 PR 의 브랜치에 올린 커밋은 `main` 에 들어가지 않는다.
-   - 9/18 사례(작전 전달): #139·#162·#195·#203·#208 이 머지된 뒤 같은 브랜치에 커밋이 올라갔다.
-   - #139 의 계약 문장 커밋 `c423f20` 은 그래서 `main` 에 빠졌고, #213 으로 복구했다(#213 본문).
+   - 9/18 사례. PR 이 머지된 뒤 같은 브랜치에 올라간 커밋이다. `git log origin/main..origin/<브랜치>` 로 다시 볼 수 있다(작전이 찾고 기록 세션이 같은 명령으로 확인).
+
+     | 머지된 PR | 브랜치 | 머지 뒤 커밋 | 이어받은 PR |
+     | --- | --- | --- | --- |
+     | #162 | `fix/sim-practice3-fixes` | `4a64ff0` | |
+     | #195 | `feat/sim-view-presets` | `3f6dd85` | |
+     | #203 | `fix/web-frontend-narrow-width` | `7510f65`·`97fcf57`·`f0b9288` | #206 |
+     | #208 | `feat/web-backend-precheck-refill-mode` | `0e2cc28`·`adf2f39` | #211 |
+     | #139 | `fix/web-backend-trip-robot-id` | `c423f20`(계약 문장) | #213 |
+
+   - #139 의 계약 문장은 그래서 `main` 에 빠졌고, #213 으로 복구했다(#213 본문).
