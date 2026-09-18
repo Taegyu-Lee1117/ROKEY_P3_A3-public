@@ -167,6 +167,7 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
 .flag-empty  { color: var(--error); border-color: color-mix(in srgb, var(--error) 55%, transparent); }
 .flag-stale  { color: var(--stale); border-color: var(--line); border-style: dashed; }
 .flag-reset  { color: var(--mode-3); border-color: var(--mode-3); background: color-mix(in srgb, var(--mode-3) 16%, transparent); }
+.flag-done   { color: #0d1117; border-color: var(--ok); background: var(--ok); font-size: 15px; padding: 3px 10px; }
 
 .chip {
   font-family: var(--mono); font-size: 11px; font-weight: 700;
@@ -245,7 +246,7 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
 .orders { display: flex; flex-direction: column; gap: 3px; }
 .order {
   display: grid;
-  grid-template-columns: 92px 76px 92px 82px minmax(0, 1fr) 46px;
+  grid-template-columns: 92px 76px 92px 112px minmax(0, 1fr) 46px;
   align-items: center; gap: 8px;
   padding: 5px 8px; border-radius: 4px;
   background: var(--sunken); border: 1px solid var(--line-soft);
@@ -275,6 +276,12 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
 .ostate-abort,
 .ostate-timeout    { color: #ffb3ae; border-color: var(--error); background: color-mix(in srgb, var(--error) 18%, transparent); }
 .ostate-unknown    { color: var(--stale); border-color: var(--line); border-style: dashed; }
+/* 조제실만 도는 구성의 정상 완주. 바탕 상태는 HOLD_RETURN 이지만 실패가 아니다.
+   STATE_SUCCESS(10)는 orchestrator 가 발행하지 않으므로(OrderStatus.msg) 색이 겹칠 일은 없다. */
+.ostate-pharmacy-done { color: #0d1117; border-color: var(--ok); background: var(--ok); }
+.order.is-done { border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+/* 정상 완주인데 사유가 빨간 글씨로 남아 있으면 초록 배지와 어긋난다. 근거는 남기되 색은 중립으로. */
+.order.is-done .order-reason { color: var(--fg-dim); }
 
 /* ---------- 조제기 ---------- */
 
@@ -472,7 +479,7 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
 @media (max-width: 1500px) {
   .ev { grid-template-columns: 46px 114px minmax(0, 1fr); }
   .err { grid-template-columns: 46px 40px 100px minmax(0, 1fr); }
-  .order { grid-template-columns: 80px 66px 80px 76px minmax(0, 1fr) 42px; }
+  .order { grid-template-columns: 80px 66px 80px 104px minmax(0, 1fr) 42px; }
 }
 
 

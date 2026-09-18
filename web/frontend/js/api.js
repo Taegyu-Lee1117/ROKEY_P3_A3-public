@@ -66,6 +66,9 @@ function mapOrder(o) {
     // 종료 상태의 근거는 이벤트가 아니라 이것이다(§2).
     stateName: str(o.state_name),
     reason: str(o.reason),
+    // 서버가 주는 파생 결말. state/state_name/reason 은 ROS 원본이고 이것은 그 위의 판정이다.
+    // 아직 안 내는 서버도 있으므로 빈 문자열이면 화면이 (state_name, reason)으로 떨어진다.
+    outcome: str(o.outcome),
     stamp: num(o.stamp),
   };
 }

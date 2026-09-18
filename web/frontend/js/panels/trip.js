@@ -2,7 +2,7 @@
 // orchestrator 는 동시에 한 트립만 받으므로(api.md §1) 한 장을 크게 그린다.
 import { el, replace, emptyNote } from '../dom.js';
 import {
-  modeInfo, isUrgent, orderState, isBadState,
+  modeInfo, isUrgent, orderState, isBadOrder, isPharmacySegmentDone, isPharmacyLapDone,
   PHASE_TRACK, RESET_PHASES, trackIndex, phaseText, DEMO_ZONE,
   simClock, simStamp, UNKNOWN,
 } from '../format.js';
@@ -46,11 +46,16 @@ function stepper(trip) {
 
 function orderRow(o) {
   const st = orderState(o);
-  return el('div', { class: `order${isBadState(st.name) ? ' is-bad' : ''}` }, [
+  const done = isPharmacySegmentDone(o);
+  return el('div', { class: `order${isBadOrder(o) ? ' is-bad' : ''}${done ? ' is-done' : ''}` }, [
     el('span', { class: 'order-id', text: o.orderId || '—' }),
     o.patientId ? el('span', { class: 'order-cell', text: o.patientId }) : unknownCell('patient_id — REQUEST_ACCEPTED.detail 이 비면 얻을 수 없다'),
     o.itemId ? el('span', { class: 'order-cell', text: o.itemId }) : unknownCell('item_id — REQUEST_ACCEPTED.detail 이 비면 얻을 수 없다'),
-    el('span', { class: `ostate ${st.cls}`, title: st.name, text: st.ko }),
+    el('span', {
+      class: `ostate ${st.cls}`,
+      title: done ? `${st.name} · ${o.reason} — 조제실만 도는 구성에서는 정상 완주다` : st.name,
+      text: st.ko,
+    }),
     el('span', { class: 'order-reason', title: o.reason, text: o.reason || '' }),
     el('span', { class: 'order-stamp', text: simStamp(o.stamp) }),
   ]);
@@ -65,12 +70,16 @@ export function renderTrip(store, root, metaRoot) {
 
   // 리셋이 멈춘 것(RESET_STUCK)은 저절로 안 풀린다. '리셋 중' 과 구분해서 보여준다.
   const stuck = store.alarms.some((a) => a.kind === 'RESET_STUCK');
+  // 조제실만 도는 구성에서는 주문이 전부 HOLD_RETURN(pharmacy_only)으로 닫히는 것이 정상 완주다.
+  // 하나라도 다른 결말이면 완주가 아니므로 표시하지 않는다.
+  const lapDone = isPharmacyLapDone(snap.trip);
   replace(metaRoot, [
     stuck ? el('span', { class: 'flag flag-stuck', text: '리셋 멈춤 — 사람 개입 필요' })
       : snap.resetInProgress ? el('span', { class: 'flag flag-reset', text: '리셋 중' })
       : null,
     !stuck && snap.acceptingRequests === false
       ? el('span', { class: 'flag flag-stale', text: '요청 대기' }) : null,
+    lapDone ? el('span', { class: 'flag flag-done', text: '조제실 한 바퀴 완료' }) : null,
   ].filter(Boolean));
 
   const t = snap.trip;

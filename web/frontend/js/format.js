@@ -40,16 +40,48 @@ const BY_NAME = Object.fromEntries(
   Object.entries(ORDER_STATE).map(([k, v]) => [v.name, { ...v, code: Number(k) }])
 );
 
-/** state_name 을 먼저 믿고, 없으면 state 정수로 떨어진다. */
+/** state_name 을 먼저 믿고, 없으면 state 정수로 떨어진다.
+ *  pharmacy_only 회수만 초록 "조제실 구간 완료" 로 바꿔 보여준다 —
+ *  바탕 상태(HOLD_RETURN)는 name 에 그대로 남겨 화면 툴팁에서 확인할 수 있다. */
 export function orderState(o) {
+  if (isPharmacySegmentDone(o)) {
+    return { name: 'HOLD_RETURN', ko: '조제실 구간 완료', cls: 'ostate-pharmacy-done', code: 11 };
+  }
   if (o.stateName && BY_NAME[o.stateName]) return BY_NAME[o.stateName];
   if (o.state !== null && ORDER_STATE[o.state]) return { ...ORDER_STATE[o.state], code: o.state };
   if (o.stateName) return { name: o.stateName, ko: o.stateName, cls: 'ostate-unknown', code: null };
   return { name: 'UNKNOWN', ko: UNKNOWN, cls: 'ostate-unknown', code: null };
 }
 
+/** 조제실만 도는 구성(`pharmacy_only`)에서는 주문이 `HOLD_RETURN` 으로 닫히는 것이 **정상 완주**다.
+ *  병동이 없어 배달할 곳이 없으니 회수되는 것이고 실패가 아니다.
+ *  9/21 시연이 이 구성이라, 매 바퀴 성공이 경고로 보이면 안 된다.
+ *
+ *  **서버가 전용 필드를 내기 시작하면 이 함수 안만 바꾼다.** 부르는 쪽은 그대로 둔다.
+ *  지금은 (state_name, reason) 조합으로 판정한다. */
+export const PHARMACY_ONLY_REASON = 'pharmacy_only';
+
+export function isPharmacySegmentDone(o) {
+  // 서버가 outcome 을 내면 그것이 정본이다. 규칙이 서버와 화면 두 곳에 있으면 안 된다.
+  if (o.outcome) return o.outcome === 'pharmacy_done';
+  // 아직 안 내는 서버용 대체 판정.
+  return o.stateName === 'HOLD_RETURN' && o.reason === PHARMACY_ONLY_REASON;
+}
+
+/** 이 트립이 조제실 한 바퀴를 정상 완주했는가.
+ *  주문이 0건이면 공허하게 참이 되므로 따로 막는다(트립 사이 구간). */
+export function isPharmacyLapDone(trip) {
+  if (!trip || !trip.orders.length) return false;
+  return trip.orders.every(isPharmacySegmentDone);
+}
+
 const BAD_STATES = new Set(['HOLD_RETURN', 'ABORT', 'TIMEOUT']);
-export const isBadState = (name) => BAD_STATES.has(name);
+
+/** 주문이 나쁜 결말인가. pharmacy_only 회수는 정상 완주라 여기서 빠진다. */
+export function isBadOrder(o) {
+  if (isPharmacySegmentDone(o)) return false;
+  return BAD_STATES.has(orderState(o).name);
+}
 
 // ---- 트립 단계 --------------------------------------------------------
 
