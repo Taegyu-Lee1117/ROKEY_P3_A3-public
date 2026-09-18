@@ -27,6 +27,7 @@ from app.alarms import (
     outcome_for,
 )
 from app.orchestrator_view import event_key, phase_for
+from app.refill_detail import parse_refill_detail, refill_summary
 from app.request_detail import parse_request_detail
 
 #: 트립을 수행하는 로봇의 ID 모양. `Event.msg` 의 robot_id 주석은 `amr_1 .. amr_5, m0609, dispenser`.
@@ -110,6 +111,9 @@ class WorldState:
             "stamp": float(ev.get("stamp", 0.0)),
             "wall": iso(wall),
         }
+        if record["name"] == "REFILL_DONE":
+            # 장면 v2 의 JSON detail 만 파생한다. v1 문자열이면 None 이고 원문은 detail 에 있다.
+            record["refill"] = parse_refill_detail(record["detail"])
         self.events.append(record)
         if len(self.events) > self.event_buffer:
             del self.events[: len(self.events) - self.event_buffer]
@@ -341,6 +345,21 @@ class WorldState:
         return next((e["robot_id"] for e in mine
                      if AMR_ID_RE.match(e["robot_id"] or "")), None)
 
+    @staticmethod
+    def _last_refill(epoch_events: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """이 세대의 **마지막** REFILL_DONE 요약. 보충 이력이 없으면 None.
+
+        순서는 도착이 아니라 `event_key` 다(호출자가 이미 그 순으로 넘긴다) — 늦게 뭉쳐
+        오면 도착 순서로는 옛 보충이 마지막으로 보인다.
+        """
+        done = None
+        for e in epoch_events:
+            if e["name"] == "REFILL_DONE":
+                done = e
+        if done is None:
+            return None
+        return refill_summary(done["detail"], done["stamp"])
+
     def _reset_in_progress(self) -> bool:
         """마지막 리셋이 아직 안 끝났는가.
 
@@ -380,6 +399,7 @@ class WorldState:
             refilling, refilling_items = self._refilling(epoch_events, paused)
             dispenser["refilling"] = refilling
             dispenser["refilling_item_ids"] = refilling_items
+            dispenser["last_refill"] = self._last_refill(epoch_events)
             dispenser["slots"] = [
                 {**s, "slot_name": "A" if int(s.get("slot", 0)) == 0 else "B"}
                 for s in (self.dispenser.get("slots") or [])

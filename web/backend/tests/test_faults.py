@@ -15,14 +15,20 @@ from app.faults import FaultSpecError, Faults, parse_faults
 from app.main import build_parser, create_app, main
 
 
-def run_until(client, wanted: str, timeout_s: float = 25.0) -> dict:
-    """알람 `wanted` 가 뜰 때까지 재생을 지켜본다."""
+def run_until(client, wanted: str, timeout_s: float = 25.0) -> tuple[dict, dict]:
+    """알람 `wanted` 가 뜰 때까지 재생을 지켜본다. **(알람, 그 알람이 있던 snapshot)**.
+
+    snapshot 을 같이 돌려주는 이유: 알람을 찾은 뒤 snapshot 을 **다시** 받아서 검사하면,
+    `--loop` 재생이 그 사이에 한 바퀴를 새로 시작해 조건이 풀릴 수 있다. 그러면 테스트가
+    부하에 따라 깜빡인다 — 깜빡이는 빨간불은 사람이 빨간불을 무시하게 만든다.
+    **한 관측 안에서 검사한다.**
+    """
     deadline = time.time() + timeout_s
     while time.time() < deadline:
         snap = client.get("/api/snapshot").json()
         for alarm in snap["alarms"]:
             if alarm["kind"] == wanted:
-                return alarm
+                return alarm, snap
         time.sleep(0.1)
     raise AssertionError(f"{wanted} 가 끝내 안 떴다")
 
@@ -97,29 +103,28 @@ def test_a_clean_server_reports_no_faults():
 
 def test_clock_stop_raises_clock_stopped():
     with fault_client(["clock_stop"]) as client:
-        alarm = run_until(client, "CLOCK_STOPPED")
+        alarm, snap = run_until(client, "CLOCK_STOPPED")
         assert alarm["level"] == "error"
-        assert client.get("/api/snapshot").json()["clock"]["alive"] is False
+        assert snap["clock"]["alive"] is False
 
 
 def test_stale_raises_status_stale_for_that_signal():
     with fault_client(["stale:m0609_at_home"]) as client:
-        alarm = run_until(client, "STATUS_STALE")
+        alarm, snap = run_until(client, "STATUS_STALE")
         assert alarm["level"] == "warn"
         assert "m0609_at_home" in alarm["message"]
-        signals = client.get("/api/snapshot").json()["signals"]
-        assert signals["m0609_at_home"]["stale"] is True
+        assert snap["signals"]["m0609_at_home"]["stale"] is True
 
 
 def test_refill_fail_raises_refill_failed():
     with fault_client(["refill_fail"], refill_timeout=5.0) as client:
-        alarm = run_until(client, "REFILL_FAILED")
+        alarm, _snap = run_until(client, "REFILL_FAILED")
         assert alarm["level"] == "error"
 
 
 def test_order_timeout_raises_timeout_with_a_reason():
     with fault_client(["order_timeout"]) as client:
-        alarm = run_until(client, "TIMEOUT")
+        alarm, _snap = run_until(client, "TIMEOUT")
         assert alarm["level"] == "error"
         assert "delivery_timeout" in alarm["message"], "사유가 실려야 한다"
 
@@ -129,8 +134,10 @@ def test_stuck_reset_raises_reset_stuck():
                      faults=Faults(["stuck_reset"]), reset_timeout=0.5)
     with TestClient(app) as client:
         assert client.post("/api/reset", json={}).status_code == 202
-        alarm = run_until(client, "RESET_STUCK", timeout_s=6.0)
+        alarm, snap = run_until(client, "RESET_STUCK", timeout_s=6.0)
         assert alarm["level"] == "error"
+        assert snap["reset_in_progress"] is True
+        assert snap["accepting_requests"] is False
 
 
 # ── 고장을 안 켜면 아무것도 안 뜬다 ──────────────────────────────────────
