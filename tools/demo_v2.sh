@@ -1,0 +1,400 @@
+#!/usr/bin/env bash
+# v2 시연(Isaac v2 스테이지 → 팔 노드 v2 → 어댑터 스택 → 관제 웹)을 한 명령으로 띄우고 내린다.
+#
+#   tools/demo_v2.sh up       기동 전 확인 → stage → PLAY 대기 → arm → 계획 캐시 16/16 대기 → stack → web → 준비
+#   tools/demo_v2.sh down     이름으로 C-c(browser·cap·web·stack·arm → stage), exit 코드 확인. 안 내려가면 보고만 한다
+#   tools/demo_v2.sh status   띄울 때와 지금의 트리 sha·install 시각, 세션마다 떠 있는지·기동 시각과 로그의 주요 줄
+#   tools/demo_v2.sh env      쓰일 값(환경 변수)을 보여 준다
+#   tools/demo_v2.sh cmds     up 이 칠 명령 넷을 띄우지 않고 보여 준다(확인용)
+#
+# 규칙(작전 9/18): 남의 Isaac 이 떠 있으면 멈추고 출력만 한다(절대 내리지 않음). 프로세스는 tmux 세션 이름으로만 다룬다
+# (C-c 를 보낸다). PID kill·pkill·sudo 는 쓰지 않는다. 경로·도메인·자산·재고 파일은 환경 변수로 받는다(아래 표).
+#
+# 환경 변수(필수는 *):
+#   P3_DOMAIN*          ROS_DOMAIN_ID. 스테이지·팔·스택·웹이 같은 값을 쓴다
+#   P3_M0609*           M0609 자산 디렉토리(Collected_m0609_gripper/, doosan-robot2/urdf/, rmpflow/ 가 그 아래)
+#   P3_DISPENSER_FILE*  orchestrator 재고 파일(dispenser_file)
+#   P3_REPO             저장소(기본: 이 스크립트의 위 디렉토리)
+#   P3_INSTALL          colcon install(기본: $P3_REPO/install)
+#   P3_ORDER_POOL       주문 풀(기본: $P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml)
+#   P3_ZONES            웹 구역 파일(기본: $P3_REPO/src/rokey_p3_description/config/zones.yaml)
+#   P3_ISAAC_PY         Isaac python.sh(기본: $HOME/isaacsim/python.sh)
+#   P3_ISAAC_BRIDGE_LIB Isaac 내부 Jazzy 라이브러리(기본: $HOME/isaacsim/exts/isaacsim.ros2.bridge/jazzy/lib)
+#   P3_FASTDDS_PROFILE  Isaac 쪽 FASTRTPS_DEFAULT_PROFILES_FILE(기본: $HOME/.ros/fastdds_whitelist.xml, 없으면 안 넘김)
+#   P3_WEB_PY           웹 백엔드 python(기본: $P3_REPO/web/backend/.venv/bin/python)
+#   P3_WEB_HOST/PORT    웹 bind(기본 127.0.0.1 / 8000)
+#   P3_V2_SEED          팔 v2_seed(기본 7)
+#   P3_RUN_HOST         run ID 호스트 칸(기본: hostname)
+#   P3_LOG_DIR          로그 디렉토리(기본: $HOME/p3_demo_logs). 파일 이름에 기동 시각이 붙는다
+#   P3_SESSION_PREFIX   tmux 세션 이름 앞부분(기본 p3v2 → p3v2-stage·-arm·-stack·-web·-cap·-browser)
+#   P3_SCREEN_SIZE      발표 화면 "W H"(기본 "2048 1152" = master02 패널, 리허설 값. 발표장은 그 화면 값으로). 화면 반반(재범 9/18):
+#                       Isaac 은 --window-half left --screen-size W H(스테이지가 이 인자를 알 때만), 브라우저는 W/2 x H
+#   P3_STAGE_ARGS       스테이지에 더 넘길 인자
+#   P3_BROWSER          웹을 띄울 브라우저(기본 비움 = 안 띄움. 예: firefox)
+#   P3_BROWSER_WIDTH/HEIGHT  브라우저 창 크기(기본 P3_SCREEN_SIZE 의 W/2, H). firefox 의 -width/-height 로 넘긴다.
+#                       창 위치는 못 정한다(master02 에 wmctrl·xdotool 없음). 창 관리자가 무시하면 Super+→
+#   P3_WEB_QUERY        웹 주소 뒤에 붙일 쿼리(기본 ?demo=1 = 프론트 시연 모드, #217. 빈 값으로 두면 일반 화면)
+#   P3_CAPTURE_EVERY    N 초 간격 화면 캡처(기본 0 = 끔). gst-launch-1.0(ximagesrc) 또는 xwd 가 있을 때만, 없으면 끈다
+#   P3_CAPTURE_WINDOW   캡처할 창 이름 일부(xwininfo 가 있으면 그 창만, 없거나 못 찾으면 화면 전체)
+#   P3_ISAAC_PATTERN    "남의 Isaac" 을 찾는 pgrep -f 식(기본: isaacsim.exp.full.kit|isaacsim/python.sh|/kit/kit )
+#   P3_STAGE_TIMEOUT_S·P3_ARM_TIMEOUT_S·P3_STACK_TIMEOUT_S·P3_WEB_TIMEOUT_S·P3_DOWN_TIMEOUT_S  기다림 시한(초)
+#   P3_STAGE_READY·P3_ARM_READY·P3_STACK_READY  준비로 보는 로그 줄(grep -E)
+#   P3_STAGE_CMD·P3_ARM_CMD·P3_STACK_CMD·P3_WEB_CMD  명령을 통째로 바꾼다(GPU 없는 시험용). 비우면 아래 기본 명령
+set -uo pipefail
+
+SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+P3_REPO=${P3_REPO:-$(cd "$SELF_DIR/.." && pwd)}
+P3_INSTALL=${P3_INSTALL:-$P3_REPO/install}
+P3_ORDER_POOL=${P3_ORDER_POOL:-$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml}
+P3_ZONES=${P3_ZONES:-$P3_REPO/src/rokey_p3_description/config/zones.yaml}
+P3_ISAAC_PY=${P3_ISAAC_PY:-$HOME/isaacsim/python.sh}
+P3_ISAAC_BRIDGE_LIB=${P3_ISAAC_BRIDGE_LIB:-$HOME/isaacsim/exts/isaacsim.ros2.bridge/jazzy/lib}
+P3_FASTDDS_PROFILE=${P3_FASTDDS_PROFILE:-$HOME/.ros/fastdds_whitelist.xml}
+P3_WEB_PY=${P3_WEB_PY:-$P3_REPO/web/backend/.venv/bin/python}
+P3_WEB_HOST=${P3_WEB_HOST:-127.0.0.1}
+P3_WEB_PORT=${P3_WEB_PORT:-8000}
+P3_V2_SEED=${P3_V2_SEED:-7}
+P3_RUN_HOST=${P3_RUN_HOST:-$(hostname)}
+P3_LOG_DIR=${P3_LOG_DIR:-$HOME/p3_demo_logs}
+P3_SESSION_PREFIX=${P3_SESSION_PREFIX:-p3v2}
+P3_STAGE_ARGS=${P3_STAGE_ARGS:-}
+P3_SCREEN_SIZE=${P3_SCREEN_SIZE:-2048 1152}
+read -r SCREEN_W SCREEN_H _ <<<"$P3_SCREEN_SIZE"
+P3_BROWSER=${P3_BROWSER:-}
+P3_BROWSER_WIDTH=${P3_BROWSER_WIDTH:-$((SCREEN_W / 2))}
+P3_BROWSER_HEIGHT=${P3_BROWSER_HEIGHT:-$SCREEN_H}
+P3_WEB_QUERY=${P3_WEB_QUERY-?demo=1}     # 빈 값을 주면 빈 값 그대로(일반 화면)
+P3_CAPTURE_EVERY=${P3_CAPTURE_EVERY:-0}
+P3_CAPTURE_WINDOW=${P3_CAPTURE_WINDOW:-}
+P3_ISAAC_PATTERN=${P3_ISAAC_PATTERN:-isaacsim.exp.full.kit|isaacsim/python.sh|/kit/kit }
+P3_STAGE_TIMEOUT_S=${P3_STAGE_TIMEOUT_S:-180}
+P3_ARM_TIMEOUT_S=${P3_ARM_TIMEOUT_S:-420}
+P3_STACK_TIMEOUT_S=${P3_STACK_TIMEOUT_S:-60}
+P3_WEB_TIMEOUT_S=${P3_WEB_TIMEOUT_S:-60}
+P3_DOWN_TIMEOUT_S=${P3_DOWN_TIMEOUT_S:-30}
+P3_STAGE_READY=${P3_STAGE_READY:-timeline_event type=PLAY}
+P3_ARM_READY=${P3_ARM_READY:-v2 계획 캐시: 16/16칸}
+P3_STACK_READY=${P3_STACK_READY:-orchestrator up}
+
+ROLES=(stage arm stack web)
+STAMP_FILE="$P3_LOG_DIR/.current"
+
+say() { printf '[demo_v2 %s] %s\n' "$(date +%H:%M:%S)" "$*"; }
+session() { printf '%s-%s' "$P3_SESSION_PREFIX" "$1"; }
+has_session() { tmux has-session -t "=$(session "$1")" 2>/dev/null; }
+log_of() { printf '%s/%s-%s.log' "$P3_LOG_DIR" "$STAMP" "$1"; }
+ros_env() { printf 'source /opt/ros/jazzy/setup.bash && source %q/setup.bash && export ROS_DOMAIN_ID=%q' \
+  "$P3_INSTALL" "$P3_DOMAIN"; }
+
+need() {
+  local missing=()
+  for name in "$@"; do [[ -n ${!name:-} ]] || missing+=("$name"); done
+  if ((${#missing[@]})); then
+    say "필수 환경 변수가 없다: ${missing[*]} (tools/demo_v2.sh 머리 주석 참고)"
+    exit 2
+  fi
+}
+
+stage_cmd() {
+  if [[ -n ${P3_STAGE_CMD:-} ]]; then printf '%s' "$P3_STAGE_CMD"; return; fi
+  local profile=() kit_log
+  [[ -f $P3_FASTDDS_PROFILE ]] && profile=("FASTRTPS_DEFAULT_PROFILES_FILE=$P3_FASTDDS_PROFILE")
+  kit_log="$P3_LOG_DIR/$STAMP-kit.log"
+  # Isaac 셸은 시스템 ROS 를 source 하지 않는다(sim/README 0.5단계 절차 0 의 env -i 배열이 정본). 화면 변수는 넘긴다.
+  printf 'cd %q && env -i HOME=%q USER=%q TERM=%q PATH=/usr/local/bin:/usr/bin:/bin' \
+    "$P3_REPO" "$HOME" "${USER:-}" "${TERM:-xterm}"
+  for var in DISPLAY XAUTHORITY XDG_RUNTIME_DIR; do
+    [[ -n ${!var:-} ]] && printf ' %s=%q' "$var" "${!var}"
+  done
+  printf ' ROS_DISTRO=jazzy RMW_IMPLEMENTATION=rmw_fastrtps_cpp ROS_DOMAIN_ID=%q' "$P3_DOMAIN"
+  ((${#profile[@]})) && printf ' %q' "${profile[@]}"
+  printf ' LD_LIBRARY_PATH=%q %q sim/standalone/pharmacy_stage.py --preset demo-ros-refill-v2' \
+    "$P3_ISAAC_BRIDGE_LIB" "$P3_ISAAC_PY"
+  printf ' --kit-log-file %q --order-pool %q' "$kit_log" "$P3_ORDER_POOL"
+  printf ' --robot-usd %q --urdf %q --robot-description %q' \
+    "$P3_M0609/Collected_m0609_gripper/m0609_gripper.usd" \
+    "$P3_M0609/doosan-robot2/urdf/m0609_isaac_sim.urdf" \
+    "$P3_M0609/rmpflow/m0609_description.yaml"
+  if grep -q -- '--window-half' "$P3_REPO/sim/standalone/pharmacy_stage.py" 2>/dev/null; then
+    printf ' --window-half left --screen-size %q %q' "$SCREEN_W" "$SCREEN_H"
+  else
+    echo "[demo_v2] 이 트리의 pharmacy_stage.py 에 --window-half 가 없어 창 인자를 넘기지 않는다(Isaac 창은 손으로 Super+←)" >&2
+  fi
+  [[ -n $P3_STAGE_ARGS ]] && printf ' %s' "$P3_STAGE_ARGS"      # 사람이 준 인자 그대로(띄어쓰기로 나뉜다)
+  return 0
+}
+
+arm_cmd() {
+  if [[ -n ${P3_ARM_CMD:-} ]]; then printf '%s' "$P3_ARM_CMD"; return; fi
+  printf '%s && ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true -p scene_version:=2 -p v2_seed:=%q' \
+    "$(ros_env)" "$P3_V2_SEED"
+}
+
+stack_cmd() {
+  if [[ -n ${P3_STACK_CMD:-} ]]; then printf '%s' "$P3_STACK_CMD"; return; fi
+  printf '%s && ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=true' "$(ros_env)"
+  printf ' publish_clock:=false emulate_m0609:=false use_stub_m0609:=false dispenser_file:=%q order_pool_file:=%q run_host:=%q' \
+    "$P3_DISPENSER_FILE" "$P3_ORDER_POOL" "$P3_RUN_HOST"
+}
+
+web_cmd() {
+  if [[ -n ${P3_WEB_CMD:-} ]]; then printf '%s' "$P3_WEB_CMD"; return; fi
+  printf '%s && cd %q/web/backend && %q -m app.main --host %q --port %q --allow-commands --static %q' \
+    "$(ros_env)" "$P3_REPO" "$P3_WEB_PY" "$P3_WEB_HOST" "$P3_WEB_PORT" "$P3_REPO/web/frontend"
+  printf ' --order-pool %q --zones-file %q' "$P3_ORDER_POOL" "$P3_ZONES"
+}
+
+start_role() {  # $1 역할, $2 명령. 끝나면 로그 끝에 exit=N 을 남긴다
+  local role=$1 cmd=$2 log
+  log=$(log_of "$role")
+  printf '%s $ %s\n' "$(date +%FT%T)" "$cmd" > "$log"
+  tmux new-session -d -s "$(session "$role")" -x 220 -y 50 "bash --noprofile --norc"
+  # 감싸는 bash 는 INT 에 빈 처리기(trap :)를 둔다. 처리기는 exec 때 기본값으로 돌아가므로 명령은 C-c 를 그대로 받고,
+  # 감싸는 쪽은 살아남아 exit= 줄을 남긴다. 대화형 셸에서 바로 치면 SIGINT 로 죽은 파이프라인 뒤의 echo 가 버려진다(9/18 docker 시험).
+  local inner
+  inner="trap : INT; ( echo '[demo_v2] started'; $cmd ) 2>&1 | tee -a -i $(printf '%q' "$log"); \
+echo \"exit=\${PIPESTATUS[0]}\" | tee -a $(printf '%q' "$log")"
+  tmux send-keys -t "=$(session "$role"):" "bash -c $(printf '%q' "$inner")" Enter
+  # 셸이 줄을 받아 실행을 시작한 뒤에 돌아간다. 곧바로 C-c 가 가면 입력 줄만 지워지고 명령은 안 돈다(9/18 docker 시험).
+  local start; start=$(date +%s)
+  until grep -q '^\[demo_v2\] started' "$log" 2>/dev/null; do
+    (($(date +%s) - start >= 10)) && { say "$role: 10 s 안에 명령이 시작되지 않았다(tmux $(session "$role") 확인)"; break; }
+    sleep 0.2
+  done
+  say "$role 시작: tmux $(session "$role"), 로그 $log"
+}
+
+wait_line() {  # $1 역할, $2 grep -E 식, $3 시한. 준비 줄이 나오면 0, exit= 가 먼저 나오거나 시한이면 1
+  local role=$1 pattern=$2 limit=$3 log start
+  log=$(log_of "$role"); start=$(date +%s)
+  while :; do
+    # 첫 줄은 명령 원문이라 뺀다(명령에 준비 줄 글자가 들어 있을 수 있다).
+    if tail -n +2 "$log" 2>/dev/null | grep -qE -- "$pattern"; then
+      say "$role 준비: $(tail -n +2 "$log" | grep -m1 -E -- "$pattern" | cut -c1-160)"
+      return 0
+    fi
+    if grep -q '^exit=' "$log" 2>/dev/null; then
+      say "$role 이 준비 전에 끝났다: $(grep '^exit=' "$log" | tail -1). 로그 끝:"; tail -n 15 "$log"
+      return 1
+    fi
+    if (($(date +%s) - start >= limit)); then
+      say "$role 준비 줄('$pattern')이 ${limit} s 안에 없다. 로그 끝:"; tail -n 15 "$log"
+      return 1
+    fi
+    sleep 1
+  done
+}
+
+wait_http() {  # 웹이 응답하면 0
+  local url="http://$P3_WEB_HOST:$P3_WEB_PORT/" start log
+  log=$(log_of web); start=$(date +%s)
+  while :; do
+    if python3 -c "import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=2)" "$url" 2>/dev/null; then
+      say "web 준비: $url 응답"
+      return 0
+    fi
+    if grep -q '^exit=' "$log" 2>/dev/null; then
+      say "web 이 준비 전에 끝났다. 로그 끝:"; tail -n 15 "$log"; return 1
+    fi
+    if (($(date +%s) - start >= P3_WEB_TIMEOUT_S)); then
+      say "web 이 ${P3_WEB_TIMEOUT_S} s 안에 $url 에 응답하지 않는다. 로그 끝:"; tail -n 15 "$log"; return 1
+    fi
+    sleep 1
+  done
+}
+
+clock_publishers() {  # 이 도메인의 /clock 발행자 수(모르면 ?)
+  local out
+  out=$(bash -c "$(ros_env) && timeout 20 ros2 topic info /clock --no-daemon" 2>/dev/null) || true
+  if [[ $out =~ Publisher\ count:\ ([0-9]+) ]]; then echo "${BASH_REMATCH[1]}"
+  elif [[ $out == *'Unknown topic'* || -z $out ]]; then echo 0
+  else echo '?'
+  fi
+}
+
+ntp_state() {  # 읽기만 한다. yes / no / 모름
+  local value
+  value=$(timedatectl show -p NTPSynchronized --value 2>/dev/null) || value=''
+  printf '%s' "${value:-모름}"
+}
+
+preflight() {
+  local busy=() others clock
+  for role in "${ROLES[@]}" cap browser; do has_session "$role" && busy+=("$(session "$role")"); done
+  if ((${#busy[@]})); then
+    say "이미 떠 있는 세션이 있다: ${busy[*]}. status 로 보고, 내리려면 down 한다. 멈춘다."
+    return 1
+  fi
+  # 보기만 한다. 이 목록을 무엇에도 넘기지 않는다(남의 Isaac 은 절대 내리지 않는다).
+  others=$(pgrep -af -- "$P3_ISAAC_PATTERN" 2>/dev/null | grep -v -- "pgrep -af" || true)
+  if [[ -n $others ]]; then
+    say "이 기계에 다른 Isaac 이 떠 있다. 띄우지 않고 멈춘다(내리지 않는다). 사람에게 알린다:"
+    printf '%s\n' "$others" | cut -c1-200
+    return 1
+  fi
+  clock=$(clock_publishers)
+  if [[ $clock != 0 ]]; then
+    say "도메인 $P3_DOMAIN 에 /clock 발행자가 $clock 이다(0 이어야 한다). 다른 스택·Isaac 이 같은 도메인에 있다. 멈춘다."
+    return 1
+  fi
+  say "기동 전 확인: others:[] /clock 0(도메인 $P3_DOMAIN)"
+  # 멈추지 않고 알리기만 한다. 웹 백엔드는 신선도를 벽시계로 잰다(계약 4절과 다름, 백엔드 #219 알려진 차이, 9/21 뒤 수정).
+  local ntp; ntp=$(ntp_state)
+  if [[ $ntp != yes ]]; then
+    say "경고: 시계 동기화 전(NTPSynchronized=$ntp) — 웹 신선도가 시계 보정 때 한 번 틀어질 수 있다. 동기화 뒤 web 만 재기동 권장"
+  fi
+}
+
+start_capture() {
+  ((P3_CAPTURE_EVERY > 0)) || return 0
+  local dir="$P3_LOG_DIR/$STAMP-shots" grab=''
+  if command -v gst-launch-1.0 >/dev/null && gst-inspect-1.0 ximagesrc >/dev/null 2>&1; then grab=gst
+  elif command -v xwd >/dev/null; then grab=xwd
+  fi
+  if [[ -z $grab || -z ${DISPLAY:-} ]]; then
+    say "캡처 끔: gst-launch-1.0(ximagesrc)·xwd 가 없거나 DISPLAY 가 없다(설치하지 않는다)"
+    return 0
+  fi
+  mkdir -p "$dir"
+  local loop
+  loop=$(cat <<EOF
+xid=''
+if [ -n $(printf '%q' "$P3_CAPTURE_WINDOW") ] && command -v xwininfo >/dev/null; then
+  xid=\$(xwininfo -root -tree | grep -F -- $(printf '%q' "$P3_CAPTURE_WINDOW") | head -1 | awk '{print \$1}')
+fi
+echo "capture grab=$grab every=$P3_CAPTURE_EVERY window=\${xid:-root}"
+while sleep $P3_CAPTURE_EVERY; do
+  f=$(printf '%q' "$dir")/\$(date +%H%M%S)
+  if [ $grab = gst ]; then
+    gst-launch-1.0 -q ximagesrc \${xid:+xid=\$xid} num-buffers=1 ! videoconvert ! pngenc ! filesink location=\$f.png
+  else
+    xwd -silent \${xid:+-id \$xid} \${xid:--root} -out \$f.xwd
+  fi
+done
+EOF
+)
+  start_role cap "$loop"
+  say "캡처 켬: ${P3_CAPTURE_EVERY} s 마다 $dir ($grab)"
+}
+
+start_browser() {
+  [[ -n $P3_BROWSER ]] || return 0
+  if ! command -v "$P3_BROWSER" >/dev/null; then say "브라우저 $P3_BROWSER 가 없다. 웹은 떠 있다: $(web_url)"; return 0; fi
+  if [[ -z ${DISPLAY:-} ]]; then say "DISPLAY 가 없어 브라우저를 띄우지 않는다. 웹: $(web_url)"; return 0; fi
+  # 따로 된 프로필로 새 인스턴스를 띄워야 -width/-height 가 먹는다(이미 떠 있는 firefox 에 붙으면 창 크기를 무시한다).
+  local profile="$P3_LOG_DIR/$STAMP-browser-profile"         # 기동마다 새 프로필: 지난 기동의 프론트 캐시를 쓰지 않는다
+  mkdir -p "$profile"
+  start_role browser "$(printf '%q --new-instance --profile %q -width %q -height %q %q' \
+    "$P3_BROWSER" "$profile" "$P3_BROWSER_WIDTH" "$P3_BROWSER_HEIGHT" "$(web_url)")"
+  say "브라우저 ${P3_BROWSER_WIDTH}x${P3_BROWSER_HEIGHT}(화면 $P3_SCREEN_SIZE 의 오른쪽 반). 위치는 스크립트가 못 정한다: 오른쪽에 없으면 창을 누르고 Super+→"
+}
+
+web_url() { printf 'http://%s:%s/%s' "$P3_WEB_HOST" "$P3_WEB_PORT" "$P3_WEB_QUERY"; }
+
+tree_info() {  # 지금 띄우는 것이 고친 그것인지(작전 공통 규칙 9/18): 저장소 sha·고친 파일 수, install 시각
+  local sha dirty install_at head_at
+  sha=$(git -C "$P3_REPO" rev-parse --short=12 HEAD 2>/dev/null || echo '?')
+  dirty=$(git -C "$P3_REPO" status --porcelain --untracked-files=no 2>/dev/null | wc -l)
+  head_at=$(git -C "$P3_REPO" log -1 --format=%cd --date=format-local:'%F %T' 2>/dev/null || echo '?')
+  install_at=$(date -r "$P3_INSTALL/setup.bash" '+%F %T' 2>/dev/null || echo '없음')
+  printf 'tree %s(커밋 %s, 커밋 안 한 변경 %s 파일) install %s(setup.bash 시각)' "$sha" "$head_at" "$dirty" "$install_at"
+  # install 이 HEAD 커밋보다 오래됐으면 알린다(--symlink-install 이면 파이썬은 따라가지만 새 파일·C++·메시지는 다시 빌드해야 한다)
+  if [[ $install_at != 없음 && $head_at != '?' && $install_at < $head_at ]]; then printf ' — install 이 커밋보다 오래됐다. colcon build 를 했는지 본다'; fi
+  return 0
+}
+
+cmd_up() {
+  need P3_DOMAIN P3_M0609 P3_DISPENSER_FILE
+  command -v tmux >/dev/null || { say "tmux 가 없다"; exit 2; }
+  mkdir -p "$P3_LOG_DIR"
+  preflight || exit 3
+  STAMP=$(date +%Y%m%d-%H%M%S)
+  echo "$STAMP" > "$STAMP_FILE"
+  { tree_info; echo; } > "$P3_LOG_DIR/$STAMP-tree.txt"
+  say "$(head -1 "$P3_LOG_DIR/$STAMP-tree.txt")"
+  start_role stage "$(stage_cmd)"
+  wait_line stage "$P3_STAGE_READY" "$P3_STAGE_TIMEOUT_S" || { say "up 중단(stage). 띄운 것은 down 으로 내린다."; exit 4; }
+  start_capture
+  start_role arm "$(arm_cmd)"
+  wait_line arm "$P3_ARM_READY" "$P3_ARM_TIMEOUT_S" || { say "up 중단(arm). 띄운 것은 down 으로 내린다."; exit 4; }
+  start_role stack "$(stack_cmd)"
+  wait_line stack "$P3_STACK_READY" "$P3_STACK_TIMEOUT_S" || { say "up 중단(stack). 띄운 것은 down 으로 내린다."; exit 4; }
+  start_role web "$(web_cmd)"
+  wait_http || { say "up 중단(web). 띄운 것은 down 으로 내린다."; exit 4; }
+  start_browser
+  say "준비 완료. 웹 $(web_url)  로그 $P3_LOG_DIR/$STAMP-*.log  내리기: tools/demo_v2.sh down"
+}
+
+stop_role() {  # C-c 를 보내고 exit= 를 기다린다. 끝나면 빈 셸만 남은 세션을 닫는다. 안 끝나면 보고만 한다
+  local role=$1 log start code
+  has_session "$role" || { say "$role: 세션 없음"; return 0; }
+  log=$(log_of "$role")
+  tmux send-keys -t "=$(session "$role"):" C-c
+  start=$(date +%s)
+  while ! grep -q '^exit=' "$log" 2>/dev/null; do
+    if (($(date +%s) - start >= P3_DOWN_TIMEOUT_S)); then
+      say "$role 이 ${P3_DOWN_TIMEOUT_S} s 안에 안 내려갔다. 세션 $(session "$role") 을 그대로 둔다(kill 하지 않는다). 사람이 본다."
+      return 1
+    fi
+    sleep 1
+  done
+  code=$(grep '^exit=' "$log" | tail -1)
+  tmux kill-session -t "=$(session "$role")"          # 명령이 끝나 셸만 남은 우리 세션
+  say "$role 내려감: $code"
+}
+
+cmd_down() {
+  [[ -f $STAMP_FILE ]] && STAMP=$(<"$STAMP_FILE") || STAMP=unknown
+  local failed=0
+  for role in browser cap web stack arm; do stop_role "$role" || failed=1; done
+  if ((failed)); then
+    say "안 내려간 것이 있어 stage 는 내리지 않는다. status 로 본다."
+    exit 1
+  fi
+  sleep 3                                               # 팔이 멈춘 뒤 스테이지(실습 절차와 같은 순서·간격)
+  stop_role stage || exit 1
+}
+
+cmd_status() {
+  [[ -f $STAMP_FILE ]] && STAMP=$(<"$STAMP_FILE") || STAMP=unknown
+  say "기동 $STAMP, 도메인 ${P3_DOMAIN:-미설정}"
+  [[ -f $P3_LOG_DIR/$STAMP-tree.txt ]] && say "띄울 때 $(head -1 "$P3_LOG_DIR/$STAMP-tree.txt")"
+  say "지금    $(tree_info)"
+  local log started
+  for role in "${ROLES[@]}" cap browser; do
+    log=$(log_of "$role")
+    started=$(head -1 "$log" 2>/dev/null | cut -d' ' -f1)
+    if has_session "$role"; then printf '  %-6s 떠 있음 %s(기동 %s)\n' "$role" "$(session "$role")" "${started:-?}"
+    else printf '  %-6s 없음\n' "$role"
+    fi
+    [[ -f $log ]] || continue
+    tail -n +2 "$log" | grep -E -- "$P3_STAGE_READY|$P3_ARM_READY|$P3_STACK_READY|^exit=|stop reason=|error|ERROR|WARN|Traceback|capture grab" \
+      | tail -n 4 | cut -c1-180 | sed 's/^/           /'
+  done
+  say "시계 동기화 NTPSynchronized=$(ntp_state)(no 면 웹 신선도가 보정 때 틀어질 수 있다)"
+  [[ -n ${P3_DOMAIN:-} ]] && say "/clock 발행자 $(clock_publishers)"
+}
+
+cmd_env() {
+  for name in P3_DOMAIN P3_M0609 P3_DISPENSER_FILE P3_REPO P3_INSTALL P3_ORDER_POOL P3_ZONES P3_ISAAC_PY \
+      P3_ISAAC_BRIDGE_LIB P3_FASTDDS_PROFILE P3_WEB_PY P3_WEB_HOST P3_WEB_PORT P3_V2_SEED P3_RUN_HOST P3_LOG_DIR \
+      P3_SESSION_PREFIX P3_SCREEN_SIZE P3_STAGE_ARGS P3_BROWSER P3_BROWSER_WIDTH P3_BROWSER_HEIGHT P3_WEB_QUERY \
+      P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN; do
+    printf '%-20s %s\n' "$name" "${!name:-(없음)}"
+  done
+}
+
+cmd_cmds() {
+  need P3_DOMAIN P3_M0609 P3_DISPENSER_FILE
+  STAMP='<기동시각>'
+  for role in "${ROLES[@]}"; do printf '%s: %s\n\n' "$role" "$("${role}_cmd")"; done
+}
+
+case ${1:-} in
+  up) cmd_up ;;
+  cmds) cmd_cmds ;;
+  down) cmd_down ;;
+  status) cmd_status ;;
+  env) cmd_env ;;
+  *) sed -n '2,9p' "$0"; exit 2 ;;
+esac
