@@ -1,13 +1,13 @@
 # sim — Isaac Sim 실행 코드
 
 Isaac Sim 전용 Python으로 실행할 코드와 GPU 현장에서 수행하는 검사를 둔다.
-현재 포함된 실행 코드는 [씬 로드 smoke 검사](tests/README.md)와 아래 표의 단계별 스테이지다. 병원 씬·AMR·UR5·센서는 아직 없다.
+현재 포함된 실행 코드는 [씬 로드 smoke 검사](tests/README.md)와 아래 표의 단계별 스테이지다. 병원 씬·AMR 은 아직 없다. 0.7단계의 벨트 끝 UR5·손 카메라(`--ur5`)는 미완이다([알려진 문제](#알려진-문제미확인)).
 
 ```text
 sim/
 ├── tests/          # 씬 로드 smoke 검사(Isaac), 스테이지 인자·순수 로직 검사(일반 Python)
 └── standalone/     # minimal_clock.py(0단계), m0609_refill_stage.py(0.5단계), pharmacy_stage.py(0.7단계)
-    └── p3sim/      # 공용 부품: 순수(common, geometry, bridge, belt, pouch, reset, layout)와 Isaac(scene)
+    └── p3sim/      # 공용 부품: 순수(common, geometry, bridge, belt, pouch, reset, layout, sensors)와 Isaac(scene, ur5_cell)
 ```
 
 ## 단계 요약
@@ -20,10 +20,31 @@ sim/
 | 0.5 | `m0609_refill_stage.py` | `selfdemo` | 고정 받침 M0609 가 선반 캐니스터를 조제기 슬롯 A·B 에 넣기 반복, `teach` 줄 | 9/17 master02 마클2: `--attach` 넣기 성공(`5d6a10b`), 슬롯 A·B 와 `teach` 값 추출(`38b08eb`). 물리 파지는 미확인 |
 | 0.5 | `m0609_refill_stage.py` | `ros` | 계약 `/m0609/*` 로 `m0609_arm` 이 이 씬을 움직임 | 9/17 master02 마클2: `--attach` 에서 `/m0609/refill` SUCCEEDED(feedback 6단계, 29 s), `joint_states` 22.9 Hz(목표 30, `38b08eb` 에서 주기 수정, 수정 후 미측정) |
 | 0.7 | `pharmacy_stage.py` | `selfdemo` | 약품 선반 랙, 2축 레일 위 M0609 보충 반복, 조제기(투입구·출구), 컨베이어, 벽 | 9/17 마클2 확인: `f796210`, 보충 3/3(`canister_in_inlet=True` A·B·A), 한 바퀴 62.9-73.2 sim s, TIMEOUT 0-1(headless 3바퀴에서 투입구 B `retreat` 1회 error 0.175, 창 모드 1바퀴 0), timeline PLAY 1회·tensor 경고 0, headless rtf 0.878. `--physics-grasp` 는 미확인 |
-| 0.7 | `pharmacy_stage.py` | `ros` | JSON 어댑터 토픽 6개 + `/m0609/*` + 레일 토픽(계약 밖) + `--ur5` 면 `/amr_1/*` | 9/17 master02 마클2 확인: `ed91f0b` + 어댑터 `9eaf573`(#108), 도메인 117, `--ros-refill-selfdemo --ros-pick-stand-in-s 3`, `--ur5` 없음. 스텁 sim 없이 epoch 1·2 두 바퀴 `HOLD_RETURN`/`pharmacy_only`, 어댑터 WARN 0, 리셋 ok, 벨트 이송 5.85-5.88 sim s |
+| 0.7 | `pharmacy_stage.py` | `ros` | JSON 어댑터 토픽 6개 + `/m0609/*` + 레일 토픽(계약 밖) + `--ur5` 면 `/amr_1/*` | 9/17 master02 마클2 확인: `ed91f0b` + 어댑터 `9eaf573`(#108), 도메인 117, `--ros-refill-selfdemo --ros-pick-stand-in-s 3`, `--ur5` 없음. 스텁 sim 없이 epoch 1·2 두 바퀴 `HOLD_RETURN`/`pharmacy_only`, 어댑터 WARN 0, 리셋 ok, 벨트 이송 5.85-5.88 sim s. 9/17 마클2 확인: `9d0a441 --preset demo-ros` + 어댑터 `b3bb789`, 창 모드, pick_notice 로 봉투 치움(`ros pick_notice order_id=ord-0002 delay_s=0.350`, stand-in·ignored·dropped 줄 없음, 스택 WARN 0, `HOLD_RETURN`). reset 반복 30회(epoch 2→31): 전부 `HOLD_RETURN`, ABORT 0, pick_notice 31회 `delay_s` 0.317-0.717, stand-in 0, `accepted=False` 0, reset ok 매회, 스택 WARN·ERROR 0. `DISPENSED`→`POUCH_AT_END` 9.10-9.67 sim s(아래 벨트 이송 시간) |
 | 0.7 | `pharmacy_stage.py --ur5` | `selfdemo` | 벨트 끝 받침대 UR5 가 봉투를 흡착해 상판 칸 5개에 차례로 놓기 | 9/17 `d38a2c2`: `tool0` prim 이 없어 준비 실패. 9/17 `7ae2879`(마클2): `end_link=flange`, `build_ur5_cell`·`ur5_camera_and_tf`·`ur5_ready` ok, 손 카메라 2.855 Hz(1280×720), `tf2_echo amr_1/base_link amr_1/hand_camera_optical` 나옴. 집기는 보간 시작점이 틀려 `ik_failed` 62줄 — FK 로 바꾼 수정은 미실행 |
 
 ## 알려진 문제·미확인
+
+### 9/17 저녁 기준 미실행·미확인 (0.7단계, 브랜치 `fix/sim-pharmacy-stage-followup`)
+
+Isaac 에서 **돌지 않은 커밋**과 그 확인 방법. 아래 항목을 master02 에서 확인하면 이 표에서 지운다.
+
+| 커밋 | 무엇 | 확인 방법(볼 줄) |
+| --- | --- | --- |
+| `b0d21e3` | 벨트 기본 몸체 `xform`(preset 포함). 판별은 `021a80b --belt-body xform` 으로 했고 기본값으로 돈 적은 없다 | `--preset demo-ros` 창 모드 몇 바퀴: `belt body=xform`, `belt speed_measured=… ratio=1.000`, `ERROR 벨트 속도 이상` 없음 |
+| `a086c4d` | timeline STOP 때 `timeline_stop_context timeline=… python_stack=…`·`recent_calls=…`, `--kit-log-verbose` | 다음 STOP 때 두 줄. Kit 로그에 Verbose 줄 |
+| `021a80b` 일부 | `kit_shutdown_event POST_QUIT …`(quit 요청 스택), `kit_log settings=…`, `physx_query belt_after_reset …` | `physx_query belt_after_reset …`·`belt_after_reset applied_schemas=…` 는 9/17 20:38 실물에서 찍혔고, `--kit-log-file` 로 Kit 로그 파일(`kit-204656.log`)이 만들어졌다. `kit_shutdown_event` 줄은 아직 app_stopped 를 만나지 않았다 |
+| `1b9cfc4` | 종료 뒤 OmniGraph traceback 제거(모든 종료 경로·타임라인 콜백) | `--duration` 종료 뒤 `OmniGraphError` 없음, `timeline_event … (closing)` |
+| `2b846f2` | 레일 드라이브 (1e7 1e5 1e8)(preset 은 `f796210` 값 1e5 1e4 5e4 고정)·`applied_rail_target`·`arm` 줄 | 마클2 G-1(새 드라이브)·G-2(옛 드라이브) headless 4바퀴 — 대기 |
+| `f796210` | `--ur5` 받침대 월드 고정 관절, 640×480 손 카메라 | 마클2 G-3 — 대기 |
+
+**원인 미확인(관측만 있음):**
+- 창 모드 `app_stopped`(STOP 없이 `kit_running=False`): 15:22 빈 월드 `minimal_clock` 9.7 s, 18:37:49 wall 317, 18:56:36 wall 788, 19:43 wall 287.7(화면 잠금 막은 채). 우리 동작과 무관한 창 모드 Kit 쪽으로 본다(판단). 마클2 과거 로그 추출 대기.
+- Kit 내부 timeline STOP: 16:50 `4c07d8f`(추정), 17:4x `3b114c4 --ur5`(STOP 뒤 앱 종료), 20:49:19 `021a80b`(복구됨). 전부 창 모드·레일 보충 중. 직전 봉투 텔레포트가 3건 중 2건(약한 단서).
+- headless selfdemo 8/8 이 `scaled-cube` 에서도 벨트 1.0 이었던 이유(창 모드 selfdemo 판별 대기).
+- 보충 `retreat` TIMEOUT(창 모드 cycle 2·5): 레일 드라이브 약함 대 IK 자세 분기 — G-1·G-2 대기.
+- 첫 `rail_to_shelf` 가 베이스 y 0.48 에서 서는 충돌 접점(홈 자세 팔꿈치가 선반 앞이라는 판단).
+- `--ur5` 집기·손 카메라 hz·QR 판독·`--physics-grasp`.
 
 - **물리 파지 미확인.** 9/17 물리 파지(`5d6a10b`)는 약통이 들리지 않았다. 수정(`dcfe1cd`: 그리퍼 드라이브·마찰·닫힘 목표 유도·`grasp_verified`)은 Isaac 에서 돌지 않았다. 그리퍼 드라이브 기본값 (1e4, 1e2, 10)은 **근거 없는 선택값**이다. 데모는 `--attach`(닫을 때 고정)로 한다.
 - **`app_stopped` 2회, 원인 미확인.** 루프가 SIGINT·`--duration` 없이 끝난 실행이 두 번 있었다(9/17 15:22 `minimal_clock.py` 창 모드 9.7 s, 15:51 5.9 s — 두 번째는 스크립트·커밋 미확인, 작전 전달). 같은 기계에 다른 사람의 Isaac 이 떠 있던 것과 관련이 있을 수 있다(판단, 미확인). 이제 그 사유로 끝나면 `app_state kit_running=… exiting=… stage_missing=…` 을 찍는다.
@@ -31,8 +52,20 @@ sim/
 - **운영 규칙: 같은 기계에 다른 사람의 Isaac 이 떠 있으면 띄우지 않는다.** GPU·도메인·스트리밍 포트를 나눠 쓰고, 위 두 문제와의 관련을 가를 수 없어서다. `pgrep -af isaacsim` 으로 먼저 본다(보기만, 끄지 않는다).
 - 0.7단계 기본 배치의 도달 범위, 레일 드라이브 값(우리 선택값), 컨베이어가 봉투를 옮기는지, 레일 재배선이 하나의 articulation 으로 잡히는지는 전부 미확인이다(0.7단계 가정 표).
 - **시뮬 도중 prim 생성·삭제 금지.** 9/17 0.7단계 첫 실행에서 봉투 prim 을 지우자 "prim … was deleted while being used by a shape in a tensor view class" 로 physics tensor view 가 무효화되고 다음 관절 읽기가 실패했다(exit 1). 조제실 스테이지는 봉투를 기동 때 풀(`--pouch-pool`)로 만들어 텔레포트로만 옮기고, 보충 데모의 attach 도 관절 prim 대신 매 스텝 텔레포트로 따라가게 바꿨다(`2961136`, 미실행). 0.5단계 `--attach` 는 실행 중 FixedJoint prim 을 만들고 지우는데 9/17 에 문제가 없었다.
-- **0.7단계 보충(해결, 9/17 `f796210`).** 이전 실행들의 투입구 미달·레일 밀림·약통 낙하는 `f796210` 에서 재현되지 않았다(3/3). 남은 것: 투입구 B 의 `retreat` TIMEOUT 1회(error 0.175, A 는 0.0002). 원인 미확인 — 그 바퀴의 단계 시작 줄(`rail=`·`tcp=`)과 `ik_failed` 줄로 본다. `--retreat-back`·`--retreat-z` 로 코드 수정 없이 바꿔 볼 수 있다. 첫 `rail_to_shelf` 가 베이스 월드 y 0.48 에서 서던 것: `arm ready home=` 의 joint_3·joint_5 가 1.59·1.58 rad(팔꿈치 90° 접힘)라 홈 자세 팔이 선반 앞(y 0.75, 축에서 0.27 m)에 닿는 것으로 본다(판단, 충돌 접점은 미확인).
+- **0.7단계 보충(9/17 `f796210` 확인, 물러나기 TIMEOUT 남음).** 이전 실행들의 투입구 미달·약통 낙하는 `f796210` 에서 재현되지 않았다(headless 3/3, 창 모드 6/6 `canister_in_inlet=True`). 남은 것: 넣은 뒤 `retreat` TIMEOUT 이 창 모드 cycle 2(투입구 B, error 0.175)·cycle 5(투입구 A, error 0.188)에 났다(headless cycle 2 도 숫자까지 같음). 그때 팔 단계 중 `rail_y` 가 목표 -0.05 에서 하한 -0.10 으로, `retreat` 에서 `rail_x` 가 0.09-0.17 m 밀렸다. `refill ik_failed phase=settle target=[x,0.55,1.10]` 은 별도 단계가 아니라 `retreat` 의 시한 연장 구간이다(라벨이 전달되지 않음). 원인 후보(판단, 미확인): 레일 드라이브가 팔 드라이브보다 약함, 바퀴 끝에 팔을 홈으로 돌리지 않아 IK 시드가 바퀴마다 달라 자세 분기. `2b846f2` 의 강한 레일 드라이브와 `applied_rail_target=`·`arm=` 줄로 가린다(미실행). 첫 `rail_to_shelf` 가 베이스 월드 y 0.48 에서 서던 것: `arm ready home=` 의 joint_3·joint_5 가 1.59·1.58 rad(팔꿈치 90° 접힘)라 홈 자세 팔이 선반 앞(y 0.75, 축에서 0.27 m)에 닿는 것으로 본다(판단, 충돌 접점은 미확인).
 - **0.7단계 긴 실행 사망(9/17 4c07d8f, sim 453-456 s, exit 1).** 보충 4바퀴째 약통 넣기 실패, 5바퀴째 약통이 넘어진 채 안 들림, 그 뒤 스폰 직후 봉투가 주차 자리로 읽히고 "Physics Simulation View is not created yet" 로 관절 읽기가 실패했다. 5.1.0 에서 그 경고는 타임라인 STOP 이 물리 핸들을 지웠을 때 나오고, STOP 은 물체를 USD 에 작성된 자세(봉투의 주차 자리)로 돌린다 — 그래서 STOP 이 원인으로 보인다(판단). 그 실행에는 타임라인 로그가 없었다. 이제 `timeline_event type=…` 를 찍고, STOP 이면 `physics_view lost by timeline STOP` → 재생 → 핸들 재초기화 → 벨트·봉투·데모 사이클 초기화(`physics_view recovered`), 실패하면 exit 3. 재스폰한 약통이 넘어지거나 1 cm 넘게 어긋나면 3번까지 다시 놓는다(`refill respawn_retry`). 미실행.
+- **0.7단계 `--ur5`(벨트 끝 UR5) 미완 — 집기가 Isaac 에서 실패했다.** 옵션 인자라 기본 경로(`--ur5` 없음, `--preset demo-ros`·`selfdemo-refill`)에는 영향이 없다. 9/17 master02:
+  - `7ae2879`: 준비·카메라·TF 는 떴지만 봉투 집기가 `ik_failed` 62줄로 실패했다. 손 카메라는 1280×720 창 모드에서 2.855 Hz 였다(목표 10 Hz).
+  - `3b114c4`: `ur5 tcp_source` 에서 `tool0` 정기구학과 끝 prim 이 같은 (0.80, 0.21, 0.27) 이었다(받침대 3.25, 0.55, 0.45). `suction miss distance=2.1791`. sim 69 s 에 외부 원인으로 보이는 `app_stopped`.
+  - 대응: UR5 월드 고정 관절을 받침대로 옮기는 수정(`f796210`)과 640×480 기본값(`3b114c4`)은 **미실행**이다. main 에 들어가 있지만 시연에는 쓰지 않는다.
+- **창 모드 `app_stopped`(원인 미확인).** 9/17 master02 창 모드 실행이 wall 12-788 s 에 `app_state kit_running=False exiting=False stage_missing=False` 로 끝났다. timeline STOP 없음, 그 구간 다른 Isaac 없음. 19:38 실행은 `gnome-session-inhibit` 로 화면 유휴·잠금을 막은 채(Monitor On, IdleHint no, LockedHint no) wall 287.7 s 에 끝났다 — 화면 유휴 가설은 기각. headless 는 330 s 까지 무사.
+  계측(`#128`, 미실행):
+  - 기동 때 `kit_log settings={'/log/file': …}` 로 Kit 자체 로그 경로를 찍는다. `--kit-log-file <경로>` 로 고정할 수 있다(`--/log/file`, `--/log/fileFlushLevel=verbose` — 뒤의 키는 5.1 에서 미확인). 끝나면 `kit_log tail this file for the reason: <경로>` 가 한 번 더 나온다.
+  - `omni.kit.app` 종료 이벤트 스트림의 `POST_QUIT` 을 받으면 `kit_shutdown_event POST_QUIT payload=… python_stack=…` 을 찍는다. 누가 quit 을 요청했는지 보려는 것이다(5.1.0 `isaacsim.code_editor.jupyter` 와 같은 API). 창 닫기 이벤트 API 는 못 찾았다.
+  - 끝난 직후 볼 것: `tail -n 50 <Kit 로그>` 에서 GPU device lost/removed, Vulkan swapchain 오류, OOM, quit 요청.
+- **Kit 안에서 난 timeline STOP(원인 미확인).** 9/17 20:49:19 master02(`021a80b --preset demo-ros --belt-presurface`, 창 모드): 보충 `descend` 시작 0.7 s 뒤 sim 96.350 에 `timeline_event type=STOP` 이 왔다. Kit 로그(Info)에는 그 앞에 원인 줄이 없고, 다른 프로세스·quit 요청도 없었다. STOP 복구가 처음 실물에서 동작했다(`physics_view recovered updates=2`, 이어서 리셋 정상). 우리 코드에는 `world.stop()`·`timeline.stop()` 호출이 없고, `world.reset()` 은 기동 때 한 번, `world.play()` 는 STOP 복구에서만 부른다.
+  계측(미실행): STOP 을 받으면 `timeline_stop_context timeline={current/start/end time, looping, …} python_stack=…` 과 `timeline_stop_context recent_calls=tick…[sim=… refill=<phase>/<mode> belt_occupied=…]: <그 틱에 부른 Isaac 호출>` 을 찍는다(마지막 3틱 + 진행 중 틱). `--kit-log-verbose` 는 `--kit-log-file` 에 Verbose 줄까지 쓴다(파일이 커진다).
+- **종료 중 OmniGraph traceback.** 9/17 master02 에서 `--duration`·`app_stopped` 종료 뒤 `OmniGraphError … /P3ClockGraph/ReadSimTime` traceback 이 2개 찍혔다. `simulation_app.close()` 가 타임라인을 멈출 때 `timeline_event` 콜백이 이미 없는 시계 그래프를 읽는 것으로 본다(판단). 0.7단계는 루프가 끝나면 콜백이 그래프를 읽지 않게 했다(`1b9cfc4`, 미실행). **0.5단계 `m0609_refill_stage.py` 에 같은 콜백 패턴이 남아 있다**(이번에는 고치지 않음).
 - 헤드리스 경로(#94)와 livestream 접속은 아직 실행하지 않았다.
 
 ## `src/`와의 경계
@@ -178,8 +211,7 @@ master01 (`IsaacSim14`, 마클1):
 5. **그 프로세스의 환경이 맞는가.**
 
    ```bash
-   tr ' ' '
-' < /proc/<PID>/environ | grep -E 'ROS_DOMAIN_ID|RMW|FASTRTPS'
+   tr '\0' '\n' < /proc/<PID>/environ | grep -E 'ROS_DOMAIN_ID|RMW|FASTRTPS'
    ```
 
 6. **같은 기계에서 보이는가.** 같은 도메인·프로파일의 ROS 셸에서 `ros2 topic info /clock -v`(발행자 수, QoS).
@@ -394,6 +426,18 @@ simulation 레인(세준)의 몫이다. 여기서는 구현하지 않고 후보�
 배출·리셋 응답 시한(계약 7절: `Dispense` 2 s, `Reset` 30 s wall)은 어댑터가 잰다.
 
 `pick_notice` 처리(Isaac): 어댑터는 `/events` 의 `POUCH_PICKED` 를 받으면 그 `order_id`·`epoch`·`stamp` 로 보낸다. Isaac 은 `epoch` 가 현재와 같고, 벨트 끝에 선 봉투가 있고(`at_end`), `order_id` 가 그 봉투와 같을 때만 즉시 봉투를 주차하고 벨트를 비운다(`ros pick_notice order_id=… delay_s=…`, delay 는 `POUCH_AT_END` 부터). 아니면 이유를 찍고 무시한다. 응답 토픽은 없다. `--ros-pick-stand-in-s` 는 폴백으로 남고 둘 중 먼저 온 쪽이 치운다. 진짜 UR5(`--ur5`)가 봉투를 집는 구성에서는 어댑터가 이 토픽을 보내지 않는다.
+9/17 마클2 확인: `9d0a441`(`--preset demo-ros`) + 어댑터 `b3bb789`, 도메인 117. epoch 1 에서 `POUCH_AT_END` 11.95 → `ros pick_notice order_id=ord-0002 delay_s=0.350 sim_time=12.300` → `pouch_parked … reason=ros_pick_notice`, stand-in 은 발동하지 않았다. 이어서 reset 반복 30회(epoch 2→31)에서 pick_notice 31회 모두 처리(`delay_s` 0.317-0.717), stand-in·ignored·dropped 0.
+
+벨트 이송 시간(기본값 계산): 스폰 벨트 좌표 x 0.05-0.15(`--spawn-along`), 끝 구역 시작 x = 길이 1.6 − `--end-zone` 0.15 = 1.45, 속도 0.15 m/s → 끝 구역까지 8.7-9.3 s, 거기에 정지 판정 `--settle-time-s` 0.3 s 를 더해 약 9.0-9.7 s.
+
+**벨트 실제 속도 1.6배(9/17 master02, 원인 확인·기본값 변경).** 같은 인자(`--belt-speed 0.15`)로 창 모드 + ros 모드 실행(`ed91f0b` 17:08, `9d0a441` 18:32, `6720679` 19:38 14/14 바퀴)은 봉투가 0.24 m/s 로 갔고(`DISPENSED`→`POUCH_AT_END` 5.85-5.88 s), 18:43 재기동(G-4)과 headless selfdemo 8회는 0.15 m/s(9.12-9.18 s)였다. 0.24 = 0.15 × 1.6 이고 1.6 은 벨트 Cube 의 x scale 이다.
+- **원인: scale 이 걸린 강체에 surface velocity 를 걸면 PhysX 쪽에서 x scale 이 곱해진다.** 판별(`021a80b`, 창 모드 `--preset demo-ros` + 어댑터 + 웹, 연속 실행, 각 5바퀴): 몸체 `scaled-cube` 5/5 `ratio=1.600`, `scaled-cube --belt-presurface` 5/5 `ratio=1.600`(효과 없음), `xform` 5/5 `ratio=1.000`. 세 실행 모두 USD `physxSurfaceVelocity:surfaceVelocity=(0.15, 0, 0)`, 그래프 Velocity 0.15. 5.1.0 `OgnIsaacConveyor.cpp` 는 scale 을 곱하지 않는다(소스 확인). 한 실행 안에서는 바퀴마다 같다.
+- **기본 몸체를 `xform` 으로 바꿨다**(scale 없는 Xform 강체 + scale 된 Cube 충돌 자식, 벨트 prim 경로·그래프 경로는 같다). preset 둘도 `xform` 이다. 9/17 까지의 몸체는 `--belt-body scaled-cube` 로 재현한다.
+- 남은 의문(미확인): headless `--preset selfdemo-refill` 8회는 `scaled-cube` 에서도 `ratio=1.000` 이었다. 창 모드 때문인지 ros 모드 때문인지 아직 갈리지 않았다(창 모드 selfdemo 판별 대기).
+- `--belt-presurface`(`PhysxSurfaceVelocityAPI` 를 첫 play 전에 붙임)는 효과가 없었다. 옵션은 남겨 둔다.
+- 측정 줄은 그대로다: 봉투마다 벨트 중간(길이의 40-75%)에서 한 번 `belt speed_measured=… requested=… ratio=… mismatch=… surface_velocity_attr=… graph_velocity=… body=… body_scale=…`. 기동 직후 `physx_query belt_after_reset …`·`belt_after_reset applied_schemas=…` 도 남긴다.
+- 불일치(±20% 밖)면 한 줄을 더 찍는다: `ERROR 벨트 속도 이상: 실측 0.24 / 설정 0.15 (ratio 1.6). 이 실행의 시간 지표는 쓰지 말 것. 재기동 권장`. 자동 보정은 하지 않는다(원인을 모르는 채 가리게 된다). 같은 봉투의 `POUCH_AT_END` 이벤트 `detail` 에 `belt_ratio=1.600` 을 싣는다(정상이면 빈 문자열). 측정이 `DISPENSED` 뒤라 `DISPENSED` 가 아니라 `POUCH_AT_END` 에 싣는다. `detail` 은 판정에 쓰지 않는 메모라 인터페이스 v1 안이다.
+- protocol 지표 `dispense_to_end_s` 를 모을 때는 `ratio` 가 1 인 실행만 쓴다. 9/17 의 5.83-6.20 s 는 0.24 m/s 로 돈 값이다. `POUCH_AT_END` `detail` 의 `belt_ratio=` 로 걸러낸다(9/17 I-b 실행에서 실제로 찍힘).
 이 표를 바꾸면 `"v"` 를 올리고 어댑터와 같은 PR 흐름으로 맞춘다.
 
 ## 0.5단계: M0609 보충 스테이지

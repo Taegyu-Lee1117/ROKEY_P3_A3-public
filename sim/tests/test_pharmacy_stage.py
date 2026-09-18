@@ -703,3 +703,144 @@ class PresetTest(unittest.TestCase):
         source = (Path(__file__).resolve().parents[1] / "standalone" / "pharmacy_stage.py").read_text()
         body = source.split("def run(args):", 1)[1]
         self.assertTrue(body.lstrip().startswith("log(startup_line(args))"))
+
+
+class TextFilesTest(unittest.TestCase):
+    def test_no_nul_bytes_in_sim_text_files(self):
+        # 9/17: a file-writing tool turned the escape in `tr '\0' '\n'` into a real NUL byte in sim/README.md, and grep
+        # then treated the README as binary.
+        root = Path(__file__).resolve().parents[1]
+        suffixes = {".md", ".py", ".yaml", ".yml", ".json", ".txt", ".toml", ".cfg", ".sh"}
+        found = [str(path.relative_to(root)) for path in root.rglob("*")
+                 if path.is_file() and path.suffix in suffixes and "__pycache__" not in path.parts
+                 and "outputs" not in path.parts and b"\x00" in path.read_bytes()]
+        self.assertEqual([], found)
+
+
+class ShutdownPathTest(unittest.TestCase):
+    def setUp(self):
+        self.source = (Path(__file__).resolve().parents[1] / "standalone" / "pharmacy_stage.py").read_text()
+
+    def test_no_clock_graph_reads_after_the_loop(self):
+        after_loop = self.source.split("        elapsed = time.monotonic() - started", 1)[1]
+        tail = after_loop.split("    except Exception", 1)[0]
+        self.assertNotIn("sim_now()", tail)
+        self.assertNotIn("read_graph_sim_time", tail)
+        self.assertIn('timeline_flags["closing"] = True', tail)
+        self.assertIn('sim_clock["last"] - sim_started', tail)
+
+    def test_timeline_callback_skips_the_graph_while_closing(self):
+        callback = self.source.split("        def on_timeline(name):", 1)[1].split("\n        timeline_events", 1)[0]
+        self.assertLess(callback.index('if timeline_flags["closing"]:'), callback.index("read_graph_sim_time"))
+
+
+class BeltSpeedCheckTest(unittest.TestCase):
+    def test_sample_window_is_mid_belt(self):
+        self.assertFalse(belt.speed_sample_due(0.15, 1.6))  # spawn area
+        self.assertTrue(belt.speed_sample_due(0.8, 1.6))
+        self.assertFalse(belt.speed_sample_due(1.45, 1.6))  # end zone
+
+    def test_ratio_and_mismatch(self):
+        # 9/17 master02: stop_belt speed 0.2400 in two runs and 0.1500 in another, both with --belt-speed 0.15.
+        ratio, mismatch = belt.speed_mismatch(0.24, 0.15)
+        self.assertAlmostEqual(1.6, ratio)
+        self.assertTrue(mismatch)
+        self.assertEqual((1.0, False), belt.speed_mismatch(0.15, 0.15))
+        self.assertFalse(belt.speed_mismatch(0.0, 0.0)[1])
+
+    def test_speed_along_projects_on_the_belt_direction(self):
+        import math
+
+        self.assertAlmostEqual(0.15, belt.speed_along((0.15, 0.0, 0.0), 0.0))
+        self.assertAlmostEqual(0.15, belt.speed_along((0.0, 0.15, 0.01), math.pi / 2))
+
+    def test_belt_body_argument(self):
+        # 9/17 master02 window + ros: scaled-cube 5/5 ratio 1.6, xform 5/5 ratio 1.0.
+        self.assertEqual("xform", STAGE.parse_args([]).belt_body)
+        for preset in STAGE.PRESETS:
+            self.assertEqual("xform", STAGE.parse_args(["--preset", preset]).belt_body)
+        self.assertEqual("scaled-cube", STAGE.parse_args(["--belt-body", "scaled-cube"]).belt_body)
+
+    def test_mismatch_error_and_at_end_detail(self):
+        text = belt.speed_mismatch_error(0.24, 0.15, 1.6)
+        self.assertTrue(text.startswith("ERROR 벨트 속도 이상: 실측 0.24 / 설정 0.15 (ratio 1.6)."))
+        self.assertIn("재기동 권장", text)
+        self.assertEqual("belt_ratio=1.600", belt.at_end_detail(1.6, True))
+        self.assertEqual("", belt.at_end_detail(1.0, False))
+        message = bridge.encode(bridge.EVENTS, stamp=bridge.stamp(12.0), name=belt.POUCH_AT_END, request_id="r001-0001",
+                                order_id="ord-0001", robot_id=belt.ROBOT_ID, epoch=1,
+                                detail=belt.at_end_detail(1.6, True))
+        decoded, errors = bridge.decode(bridge.EVENTS, message)
+        self.assertEqual([], errors)
+        self.assertEqual("belt_ratio=1.600", decoded["detail"])
+
+
+class DiagnosticsTest(unittest.TestCase):
+    def test_kit_log_args(self):
+        from p3sim import diag
+
+        self.assertEqual([], diag.kit_log_args(""))
+        args = diag.kit_log_args("/tmp/p3-kit.log")
+        self.assertIn("--/log/file=/tmp/p3-kit.log", args)
+        self.assertTrue(all(a.startswith("--/log/") for a in args))
+
+    def test_public_fields_skips_private_and_callables_and_survives_raising_properties(self):
+        from p3sim import diag
+
+        class Response:
+            mass = 50.0
+            _hidden = 1
+
+            @property
+            def broken(self):
+                raise RuntimeError("binding")
+
+            def method(self):
+                return 0
+
+        fields = diag.public_fields(Response())
+        self.assertIn("mass=50.0", fields)
+        self.assertIn("broken=<RuntimeError>", fields)
+        self.assertFalse(any(f.startswith(("_hidden", "method")) for f in fields))
+
+    def test_new_arguments(self):
+        args = STAGE.parse_args([])
+        self.assertEqual(("", False), (args.kit_log_file, args.belt_presurface))
+        args = STAGE.parse_args(["--kit-log-file", "/tmp/k.log", "--belt-presurface"])
+        self.assertEqual(("/tmp/k.log", True), (args.kit_log_file, args.belt_presurface))
+
+    def test_diag_module_has_no_isaac_imports_at_top(self):
+        source = (Path(__file__).resolve().parents[1] / "standalone" / "p3sim" / "diag.py").read_text()
+        top = [line for line in source.splitlines() if line.startswith(("import ", "from "))]
+        self.assertEqual(["import traceback"], top)
+
+
+class TimelineStopContextTest(unittest.TestCase):
+    def test_tick_trace_keeps_the_last_ticks(self):
+        trace = common.TickTrace(ticks=3, per_tick=2)
+        for tick in range(5):
+            trace.next_tick(f"t{tick}")
+            trace.mark("a")
+            trace.mark("b")
+            trace.mark("c")
+        dump = trace.dump()
+        self.assertNotIn("[t0]", dump)  # three finished ticks (t1-t3) and the one in progress
+        self.assertIn("[t1]: a, b, ...", dump)
+        self.assertIn("[t3]: a, b, ...", dump)
+        self.assertIn("[t4] (in progress): a, b, ...", dump)
+
+    def test_kit_log_verbose(self):
+        from p3sim import diag
+
+        self.assertNotIn("--/log/fileLogLevel=verbose", diag.kit_log_args("/tmp/k.log"))
+        self.assertIn("--/log/fileLogLevel=verbose", diag.kit_log_args("/tmp/k.log", verbose=True))
+        self.assertEqual([], diag.kit_log_args("", verbose=True))
+        self.assertTrue(STAGE.parse_args(["--kit-log-verbose"]).kit_log_verbose)
+
+    def test_stop_logs_context_and_the_loop_labels_ticks(self):
+        source = (Path(__file__).resolve().parents[1] / "standalone" / "pharmacy_stage.py").read_text()
+        callback = source.split("        def on_timeline(name):", 1)[1].split("\n        timeline_events", 1)[0]
+        self.assertIn("timeline_stop_context timeline=", callback)
+        self.assertIn("trace.dump()", callback)
+        loop = source.split("        while not stop_event.is_set()", 1)[1]
+        self.assertLess(loop.index("trace.next_tick("), loop.index("world.step(render=True)\n            updates += 1"))

@@ -32,9 +32,17 @@ def build_canisters(root, cell_centers, size, mass, pick_cell):
     return canisters
 
 
-def build_conveyor(stage, path, start_xyz, length, width, thickness, yaw):
+def build_conveyor(stage, path, start_xyz, length, width, thickness, yaw, body="xform", presurface=False):
     """Belt box as a kinematic rigid collider, then Isaac 5.1's CreateConveyorBelt (isaacsim.asset.gen.conveyor), as
-    its 5.1.0 test does. Returns the graph 'Velocity' variable attribute (m/s)."""
+    its 5.1.0 test does. Returns the graph 'Velocity' variable attribute (m/s).
+
+    body "xform" (default): the rigid body is an unscaled Xform with the scaled Cube as its collider child.
+    body "scaled-cube" (the body until 9/17, kept to reproduce): the rigid body is a unit Cube scaled (length, width,
+    thickness). The 5.1.0 conveyor node writes direction * velocity to physxSurfaceVelocity:surfaceVelocity in the
+    body's local frame. 9/17 master02, window mode + ros: scaled-cube moved pouches at 1.6x (= x scale) in 5/5 laps
+    with the attribute at 0.15, xform at 1.0x in 5/5. Headless selfdemo was 1.0x with both bodies (why: not known).
+    presurface applies PhysxSurfaceVelocityAPI (enabled, zero velocity) before the first play; otherwise the node
+    applies it on its first compute, after the timeline started."""
     import math
 
     import omni.kit.commands
@@ -42,18 +50,37 @@ def build_conveyor(stage, path, start_xyz, length, width, thickness, yaw):
 
     bx, by, bz = start_xyz
     center = (bx + math.cos(yaw) * length / 2.0, by + math.sin(yaw) * length / 2.0, bz - thickness / 2.0)
-    cube = UsdGeom.Cube.Define(stage, path)
-    cube.CreateSizeAttr(1.0)
-    xform = UsdGeom.Xformable(cube)
-    xform.AddTranslateOp().Set(Gf.Vec3d(*center))
-    xform.AddOrientOp().Set(Gf.Quatf(math.cos(yaw / 2.0), 0.0, 0.0, math.sin(yaw / 2.0)))
-    xform.AddScaleOp().Set(Gf.Vec3f(length, width, thickness))
+    if body not in ("scaled-cube", "xform"):
+        raise ValueError(f"belt body must be 'scaled-cube' or 'xform', got {body!r}")
+    orient = Gf.Quatf(math.cos(yaw / 2.0), 0.0, 0.0, math.sin(yaw / 2.0))
+    if body == "xform":
+        root = UsdGeom.Xform.Define(stage, path)
+        root.AddTranslateOp().Set(Gf.Vec3d(*center))
+        root.AddOrientOp().Set(orient)
+        cube = UsdGeom.Cube.Define(stage, f"{path}/Surface")
+        cube.CreateSizeAttr(1.0)
+        UsdGeom.Xformable(cube).AddScaleOp().Set(Gf.Vec3f(length, width, thickness))
+        collider = cube.GetPrim()
+    else:
+        cube = UsdGeom.Cube.Define(stage, path)
+        cube.CreateSizeAttr(1.0)
+        xform = UsdGeom.Xformable(cube)
+        xform.AddTranslateOp().Set(Gf.Vec3d(*center))
+        xform.AddOrientOp().Set(orient)
+        xform.AddScaleOp().Set(Gf.Vec3f(length, width, thickness))
+        collider = cube.GetPrim()
     cube.CreateDisplayColorAttr([(0.12, 0.12, 0.12)])
     prim = stage.GetPrimAtPath(path)
     rigid = UsdPhysics.RigidBodyAPI.Apply(prim)
     rigid.CreateRigidBodyEnabledAttr(True)
     rigid.CreateKinematicEnabledAttr(True)
-    UsdPhysics.CollisionAPI.Apply(prim)
+    UsdPhysics.CollisionAPI.Apply(collider)
+    if presurface:
+        from pxr import PhysxSchema
+
+        surface = PhysxSchema.PhysxSurfaceVelocityAPI.Apply(prim)
+        surface.CreateSurfaceVelocityEnabledAttr(True)
+        surface.CreateSurfaceVelocityAttr(Gf.Vec3f(0.0, 0.0, 0.0))
     result = omni.kit.commands.execute("CreateConveyorBelt", conveyor_prim=prim)
     graph_path = str(prim.GetParent().GetPath()) + "/ConveyorBeltGraph"
     graph = stage.GetPrimAtPath(graph_path)

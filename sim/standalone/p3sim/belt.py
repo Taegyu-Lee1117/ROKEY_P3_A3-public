@@ -20,6 +20,43 @@ POUCH_AT_END = "POUCH_AT_END"
 ROBOT_ID = "dispenser"
 
 
+# Measured belt speed check (9/17 master02: same commit and arguments, the pouch ran at 0.24 m/s in some runs and 0.15
+# in others with --belt-speed 0.15). Sampled once per pouch while it is in the middle of the belt, past the spawn
+# acceleration and before the end zone.
+SPEED_WINDOW = (0.40, 0.75)  # fractions of the belt length
+SPEED_TOLERANCE = 0.20  # |measured / requested - 1| above this is a mismatch
+
+
+def speed_sample_due(frame_x, length, window=SPEED_WINDOW):
+    return window[0] * length <= frame_x <= window[1] * length
+
+
+def speed_along(velocity_xyz, yaw):
+    """Velocity component along the belt direction (world yaw)."""
+    return velocity_xyz[0] * math.cos(yaw) + velocity_xyz[1] * math.sin(yaw)
+
+
+def speed_mismatch(measured, requested, tolerance=SPEED_TOLERANCE):
+    """(ratio, mismatch). A stopped belt (requested 0) has no ratio."""
+    if requested <= 0:
+        return float("nan"), False
+    ratio = measured / requested
+    return ratio, abs(ratio - 1.0) > tolerance
+
+
+def speed_mismatch_error(measured, requested, ratio):
+    """ERROR log text for a belt that runs at the wrong speed (no automatic correction: the cause is not known)."""
+    return (f"ERROR 벨트 속도 이상: 실측 {measured:.2f} / 설정 {requested:.2f} (ratio {ratio:.1f}). "
+            "이 실행의 시간 지표는 쓰지 말 것. 재기동 권장")
+
+
+def at_end_detail(ratio, mismatch):
+    """POUCH_AT_END detail: a memo naming a wrong belt speed so run records can be filtered; empty when normal.
+
+    The measurement is taken mid-belt, after DISPENSED was already sent, so it rides on POUCH_AT_END."""
+    return f"belt_ratio={ratio:.3f}" if mismatch else ""
+
+
 def belt_frame(point, start_xyz, yaw):
     """(along, lateral, up) of a world point in the belt frame: origin at the start, x along the belt."""
     dx, dy, dz = (point[0] - start_xyz[0], point[1] - start_xyz[1], point[2] - start_xyz[2])

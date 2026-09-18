@@ -31,7 +31,7 @@ import minimal_clock as clock  # noqa: E402  (/clock graph, SIGINT flag, env sum
 import m0609_refill_stage as refill  # noqa: E402  (app config, light, livestream default, app_state log)
 from p3sim import belt as beltlib  # noqa: E402
 from p3sim import layout as roomlib  # noqa: E402
-from p3sim import bridge, common, pouch  # noqa: E402
+from p3sim import bridge, common, diag, pouch  # noqa: E402
 from p3sim import reset as resetlib  # noqa: E402
 from p3sim import scene  # noqa: E402
 from p3sim import ur5_cell  # noqa: E402
@@ -105,6 +105,17 @@ def build_parser():
     parser.add_argument("--belt-thickness", type=common.positive_float, default=DEFAULT_BELT_THICKNESS)
     parser.add_argument("--belt-yaw", type=float, default=DEFAULT_BELT_YAW, help="rad about world z")
     parser.add_argument("--belt-speed", type=common.positive_float, default=0.15, help="m/s surface speed")
+    parser.add_argument("--belt-presurface", action="store_true",
+                        help="apply PhysxSurfaceVelocityAPI (enabled, velocity 0) to the belt before the first play. "
+                             "9/17 master02: no effect on the 1.6x speed of the scaled-cube body (5/5)")
+    parser.add_argument("--kit-log-verbose", action="store_true",
+                        help="with --kit-log-file, also write Verbose Kit lines to it (large file)")
+    parser.add_argument("--kit-log-file", default="",
+                        help="fix Kit's own log file path (--/log/file); printed at start so it can be tailed after "
+                             "an unexplained end. Empty keeps Kit's default path")
+    parser.add_argument("--belt-body", choices=("scaled-cube", "xform"), default="xform",
+                        help="conveyor rigid body: unscaled Xform with a scaled Cube collider child (default) or the "
+                             "scaled Cube itself (reproduces 9/17: window + ros runs moved at 1.6x --belt-speed)")
     parser.add_argument("--end-zone", type=common.positive_float, default=0.15, help="end stop zone length, m")
     parser.add_argument("--settle-speed", type=common.positive_float, default=0.01, help="m/s")
     parser.add_argument("--settle-time-s", type=common.non_negative_float, default=0.3)
@@ -310,7 +321,11 @@ def run(args):
 
     from isaacsim import SimulationApp
 
-    simulation_app = SimulationApp(refill.simulation_app_config(args))
+    app_config = refill.simulation_app_config(args)
+    if args.kit_log_file:
+        Path(args.kit_log_file).expanduser().parent.mkdir(parents=True, exist_ok=True)
+        app_config["extra_args"] = diag.kit_log_args(str(Path(args.kit_log_file).expanduser()), args.kit_log_verbose)
+    simulation_app = SimulationApp(app_config)
     stop_event = threading.Event()
     clock.install_sigint_handler(stop_event)
     exit_code = 0
@@ -323,6 +338,8 @@ def run(args):
         import omni.usd
         from isaacsim.core.utils.extensions import enable_extension
 
+        log(f"kit_log settings={diag.kit_log_settings()} requested={args.kit_log_file or '-'}")
+        quit_watch = diag.subscribe_quit(log)  # kept alive for the whole run
         if args.livestream:
             enable_extension(args.livestream_extension)
         enable_extension(clock.ROS2_BRIDGE_EXTENSION)
@@ -336,12 +353,22 @@ def run(args):
 
         import omni.timeline
 
-        timeline_flags = {"stopped": False}
+        timeline_flags = {"stopped": False, "closing": False}
+        sim_clock = {"last": 0.0}
+        trace = common.TickTrace(ticks=3)
 
         def on_timeline(name):
+            # simulation_app.close() stops the timeline after the clock graph is gone: reading it then raised
+            # OmniGraphError (9/17 master02, after --duration and app_stopped ends), so log the last read value.
+            if timeline_flags["closing"]:
+                log(f"timeline_event type={name} sim_time_last={sim_clock['last']:.3f} (closing)")
+                return
             log(f"timeline_event type={name} sim_time={clock.read_graph_sim_time():.3f}")
             if name == "STOP":
                 timeline_flags["stopped"] = True
+                # 9/17 20:49:19 master02: a STOP came from inside Kit with no line before it. Record who and when.
+                log(f"timeline_stop_context timeline={diag.timeline_state()} python_stack={diag.python_stack(12)}")
+                log(f"timeline_stop_context recent_calls={trace.dump()}")
 
         timeline_events = omni.timeline.get_timeline_interface().get_timeline_event_stream()
         timeline_subscriptions = [  # kept alive for the whole run
@@ -397,7 +424,10 @@ def run(args):
                    "articulation": world.scene.add(SingleArticulation(prim_path=arm_root, name="m0609_on_rail"))}
         with common.step(log, "create_conveyor_belt"):
             velocity_attr = scene.build_conveyor(stage, BELT_PRIM, args.belt_start, args.belt_length,
-                                                 args.belt_width, args.belt_thickness, args.belt_yaw)
+                                                 args.belt_width, args.belt_thickness, args.belt_yaw,
+                                                 body=args.belt_body, presurface=args.belt_presurface)
+            log(f"belt body={args.belt_body} presurface={args.belt_presurface} prim={BELT_PRIM} "
+                f"requested_speed={args.belt_speed}")
         cell = None
         if args.ur5:
             cell = ur5_cell.Ur5Cell(stage, world, f"{STAGE_ROOT}/Loading", {
@@ -451,12 +481,20 @@ def run(args):
         log(f"pouch_pool count={args.pouch_pool} parking={[common.format_values(s, 2) for s in parking]}")
 
         def set_belt(speed):
+            trace.mark(f"belt.velocity={speed}")
             velocity_attr.Set(float(speed))
 
         set_belt(0.0)
         world.reset()
         for _ in range(10):
             world.step(render=True)
+        # What PhysX parsed for the belt right after the first play (9/17: a run keeps 0.24 or 0.15 m/s for its whole
+        # life, so the difference is fixed at start).
+        diag.query_rigid_body(stage, BELT_PRIM, log, "belt_after_reset")
+        belt_prim = stage.GetPrimAtPath(BELT_PRIM)
+        log(f"belt_after_reset applied_schemas={list(belt_prim.GetAppliedSchemas())} "
+            f"surface_velocity_attr={belt_prim.GetAttribute('physxSurfaceVelocity:surfaceVelocity').Get()} "
+            f"surface_velocity_enabled={belt_prim.GetAttribute('physxSurfaceVelocity:surfaceVelocityEnabled').Get()}")
         if arm is not None:
             from isaacsim.core.utils.types import ArticulationAction
 
@@ -485,6 +523,7 @@ def run(args):
             arm["rail_limits"] = ((-args.rail_x_stroke / 2, args.rail_x_stroke / 2), tuple(args.rail_y_limits))
 
             def command(indices, values):
+                trace.mark(f"m0609.apply_action(n={len(values)})")
                 robot.apply_action(ArticulationAction(joint_positions=np.array(values, dtype=float),
                                                       joint_indices=indices))
 
@@ -527,7 +566,9 @@ def run(args):
                                       world.get_physics_dt(), world.get_rendering_dt(), args.rate), flush=True)
 
         def sim_now():
-            return clock.read_graph_sim_time()
+            value = clock.read_graph_sim_time()
+            sim_clock["last"] = value
+            return value
 
         def emit(name, detail=""):
             text = bridge.encode(bridge.EVENTS, stamp=bridge.stamp(sim_now()), name=name,
@@ -538,6 +579,7 @@ def run(args):
                 ros.publish(bridge.EVENTS, text)
 
         def park(index):
+            trace.mark(f"pouch{index}.teleport_park")
             obj = pool_objects[index]
             obj.set_world_pose(position=np.array(parking[index]), orientation=np.array([1.0, 0.0, 0.0, 0.0]))
             obj.set_linear_velocity(np.zeros(3))
@@ -560,9 +602,12 @@ def run(args):
             position = pouch.belt_to_world(args.belt_start, args.belt_yaw, along, lateral, up)
             world_yaw = args.belt_yaw + yaw
             slot = pool.acquire(order_id)  # dispense() checked pool.free first
+            state["speed_checked"] = False
+            state["belt_speed_check"] = None
             if pool.labels[slot] not in (None, order_id):
                 log(f"qr_mismatch order_id={order_id} pouch_label={pool.labels[slot]} pool_slot={slot}")
             obj = pool_objects[slot]
+            trace.mark(f"pouch{slot}.teleport_spawn")
             path = f"{POUCH_ROOT}/Pouch_{slot:02d}"
             # Order id lives in this log and in state, not in USD customData: no USD edits on physics prims mid-run.
             obj.set_world_pose(position=np.array(position),
@@ -602,6 +647,22 @@ def run(args):
                 top = (args.belt_start[0], args.belt_start[1], args.belt_start[2])
                 frame = beltlib.belt_frame(position, top, args.belt_yaw)
                 frame = (frame[0], frame[1], frame[2] - args.pouch_size[2] / 2.0)
+                if (model.running and velocity is not None and not state.get("speed_checked")
+                        and beltlib.speed_sample_due(frame[0], args.belt_length)):
+                    state["speed_checked"] = True
+                    along = beltlib.speed_along(tuple(map(float, velocity)), args.belt_yaw)
+                    ratio, mismatch = beltlib.speed_mismatch(along, args.belt_speed)
+                    state["belt_speed_check"] = (ratio, mismatch)
+                    belt_prim = stage.GetPrimAtPath(BELT_PRIM)
+                    surface = belt_prim.GetAttribute("physxSurfaceVelocity:surfaceVelocity")
+                    scale = belt_prim.GetAttribute("xformOp:scale")
+                    log(f"belt speed_measured={along:.4f} requested={args.belt_speed} ratio={ratio:.3f} "
+                        f"mismatch={mismatch} surface_velocity_attr={surface.Get() if surface else None} "
+                        f"graph_velocity={velocity_attr.Get()} body={args.belt_body} "
+                        f"body_scale={scale.Get() if scale else None} frame_x={frame[0]:.3f} "
+                        f"order_id={model.order_id}")
+                    if mismatch:
+                        log(beltlib.speed_mismatch_error(along, args.belt_speed, ratio))
             if cell is not None and cell.held is not None and cell.held[0] is obj:
                 state["carried"].append(state["pouch_index"])
                 log(f"pouch picked_by=ur5 order_id={model.order_id} pool_slot={state['pouch_index']}")
@@ -620,7 +681,10 @@ def run(args):
             for name in events:
                 if name == beltlib.POUCH_AT_END:
                     state["at_end_time"] = sim_now()
-                emit(name)
+                    check = state.get("belt_speed_check")
+                    emit(name, beltlib.at_end_detail(*check) if check else "")
+                else:
+                    emit(name)
 
         def do_reset(epoch):
             try:
@@ -642,6 +706,7 @@ def run(args):
                 state["carried"] = []
                 state["ur5"] = {"seq": None, "slot": 0}
                 if getattr(cell, "home_positions", None) is not None:
+                    trace.mark("ur5.set_joint_positions")
                     cell.robot.set_joint_positions(cell.home_positions)
             for index in range(args.pouch_pool):  # teleport, never delete (PouchPool)
                 park(index)
@@ -650,6 +715,7 @@ def run(args):
             if arm is not None and arm.get("home_positions") is not None:
                 # Contract 6 step 2: gripper open, M0609 home; on this stage the rail is part of the M0609 and goes to
                 # its zero. set_joint_positions writes positions and drive targets together (no prim edits).
+                trace.mark("m0609.set_joint_positions")
                 arm["articulation"].set_joint_positions(arm["home_positions"])
                 if arm.get("demo"):
                     demo = arm["demo"]
@@ -657,6 +723,7 @@ def run(args):
                         demo["attach"]["local"] = None
                     demo.update(seq=None, closed=False, rail_hold=None, cycle_letter="a", respawn_check=None)
             if canisters:  # canisters moved by refills go back to their cells
+                trace.mark(f"canisters.teleport_home(n={len(canisters)})")
                 for cell_key, (_path, obj) in canisters.items():
                     x, y, z = layout["cells"][cell_key]
                     obj.set_world_pose(position=np.array((x, y, z + args.room_canister_size[2] / 2.0)),
@@ -804,6 +871,7 @@ def run(args):
             local_xyz, local_quat = attach["local"]
             position = refill.tcp_world(link_xyz, link_quat, local_xyz)
             orientation = refill.quat_multiply(link_quat, local_quat)
+            trace.mark("canister.teleport_follow")
             arm["demo"]["canister"].set_world_pose(position=np.array(position), orientation=np.array(orientation))
             arm["demo"]["canister"].set_linear_velocity(np.zeros(3))
             arm["demo"]["canister"].set_angular_velocity(np.zeros(3))
@@ -812,6 +880,7 @@ def run(args):
             demo = arm["demo"]
             if demo["attach"] is not None:
                 demo["attach"]["local"] = None
+            trace.mark("canister.teleport_respawn")
             demo["canister"].set_world_pose(position=np.array(demo["canister_home"]),
                                             orientation=np.array([1.0, 0.0, 0.0, 0.0]))
             demo["canister"].set_linear_velocity(np.zeros(3))
@@ -964,6 +1033,7 @@ def run(args):
             action, solved = demo["solver"].compute_inverse_kinematics(
                 target_position=flange, target_orientation=np.array(args.tool_quat))
             if solved:
+                trace.mark("m0609.apply_action(ik)")
                 arm["articulation"].apply_action(action)
             elif not_ready_ik.hit():
                 log(f"refill ik_failed phase={phase} target={common.format_values(target)} count={not_ready_ik.count}")
@@ -987,6 +1057,8 @@ def run(args):
         def ur5_update():
             if cell is None:
                 return
+            if cell.held is not None:
+                trace.mark("pouch.teleport_follow_ur5")
             cell.follow()
             if args.mode != "selfdemo":
                 return
@@ -1028,6 +1100,7 @@ def run(args):
                 overtime = u["step"] - u["steps"]
                 if kind == "tcp" and error > args.tcp_tolerance and overtime < int(round(
                         args.phase_timeout_s / world.get_rendering_dt())):
+                    trace.mark("ur5.apply_action(ik)")
                     cell.ik_to(goal)
                     u["step"] += 1
                     return
@@ -1038,6 +1111,7 @@ def run(args):
                     finish_ur5_pick()
                 return
             target = goal if kind == "hold" else refill.lerp(u["start"], goal, (u["step"] + 1) / u["steps"])
+            trace.mark("ur5.apply_action(ik)")
             if not cell.ik_to(target) and not_ready_ik.hit():
                 log(f"ur5 ik_failed phase={phase} target={common.format_values(target)} count={not_ready_ik.count}")
             u["step"] += 1
@@ -1141,6 +1215,15 @@ def run(args):
                     state["ur5"] = {"seq": None, "slot": 0}
                 log(f"physics_view recovered updates={waited} timeline_subscriptions={len(timeline_subscriptions)}")
                 continue
+            demo_now = arm.get("demo") if arm is not None else None
+            refill_label = "-"
+            if demo_now and demo_now.get("seq") is not None and demo_now.get("plan"):
+                seq_now = demo_now["seq"]
+                if seq_now.index < len(demo_now["plan"]):
+                    refill_label = f"{demo_now['plan'][seq_now.index][0]}/{seq_now.mode}"
+            trace.next_tick(f"sim={sim_clock['last']:.2f} refill={refill_label} belt_occupied={model.occupied}")
+            if qr_faces:
+                trace.mark(f"qr_faces.set_world_pose(n={len(qr_faces)})")
             for index, face in enumerate(qr_faces):  # QR quads follow their pouches (no nesting under the Cube gprim)
                 position, orientation = pool_objects[index].get_world_pose()
                 face.set_world_pose(position=position, orientation=orientation)
@@ -1181,6 +1264,7 @@ def run(args):
                         arm["command"](arm["grip_idx"], [args.gripper_close if closed else args.gripper_open])
             else:
                 selfdemo_update()
+            trace.mark("world.step")
             world.step(render=True)
             updates += 1
             observe_belt()
@@ -1213,11 +1297,16 @@ def run(args):
                 next_tick = time.monotonic()
 
         elapsed = time.monotonic() - started
-        sim_elapsed = sim_now() - sim_started
+        timeline_flags["closing"] = True  # from here on nothing reads the clock graph from timeline callbacks
         if stop_event.is_set():
             reason = "sigint"
         if reason == "app_stopped":
             refill.log_app_state(simulation_app)
+            log(f"kit_log tail this file for the reason: {diag.kit_log_settings().get('/log/file')} "
+                f"quit_watch={'on' if quit_watch is not None else 'off'}")
+        # Every end uses the last sim time read inside the loop: no clock graph reads on the way out (9/17 master02:
+        # two OmniGraphError tracebacks after app_stopped and after --duration).
+        sim_elapsed = sim_clock["last"] - sim_started
         log(f"stop reason={reason} updates={updates} wall_s={elapsed:.3f} "
             f"loop_hz={updates / elapsed if elapsed > 0 else 0.0:.2f} sim_s={sim_elapsed:.3f} "
             f"rtf={sim_elapsed / elapsed if elapsed > 0 else 0.0:.3f} dispensed={state['spawned']} "
