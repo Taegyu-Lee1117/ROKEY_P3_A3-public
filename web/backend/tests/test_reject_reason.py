@@ -85,3 +85,28 @@ def test_a_request_id_with_regex_characters_is_escaped():
 def test_a_malformed_wall_time_does_not_crash():
     logs = [{"message": "Deliver goal 거부 web-1: 사유", "wall": "언제인지 모름"}]
     assert find_reject_reason(logs, "web-1", NOW) == "사유"
+
+
+# ── #201 이 실제로 찍는 형식 ─────────────────────────────────────────────
+
+def test_the_real_emitted_format_matches():
+    """`orchestrator_node._refuse` (#201): `Deliver goal 거부 {request_id or "-"}: {reason}`."""
+    request_id, reason = "web-0002", "진행 중 트립이 있거나 정거장을 만들 수 없다"
+    line = f'Deliver goal 거부 {request_id or "-"}: {reason}'
+    assert find_reject_reason([log(line)], request_id, NOW) == reason
+
+
+def test_the_dash_line_belongs_to_nobody():
+    """`request_id` 가 비면 `-` 가 찍힌다. 누구의 거부인지 알 수 없으므로 쓰지 않는다."""
+    empty_id = ""
+    line = f'Deliver goal 거부 {empty_id or "-"}: request_id 가 비었다'
+    assert find_reject_reason([log(line)], "web-0002", NOW) is None
+
+
+def test_a_request_id_that_is_literally_a_dash_is_not_confused():
+    """누가 request_id 를 `-` 로 보내도, 그건 '주인 없는 줄' 과 구분되지 않는다.
+
+    구분할 방법이 없으므로 **매칭되는 쪽이 맞다** — 다만 그런 id 를 쓰지 않는 편이 낫다.
+    이 테스트는 동작을 못박아 두려는 것이지 권장이 아니다.
+    """
+    assert find_reject_reason([log("Deliver goal 거부 -: 사유")], "-", NOW) == "사유"
