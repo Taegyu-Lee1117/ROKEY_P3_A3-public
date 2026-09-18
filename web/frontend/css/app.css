@@ -143,12 +143,17 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
   margin: 0; font-size: 13px; font-weight: 700;
   letter-spacing: .06em; text-transform: uppercase; color: var(--fg-dim); white-space: nowrap;
 }
-.head-meta { font-size: 12px; color: var(--fg-faint); display: flex; align-items: center; gap: 8px; }
+.head-meta { font-size: 12px; color: var(--fg-faint); display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+/* 좁은 폭에서 "대기열 0" 이 한 글자씩 세로로 쪼개지던 것 — 줄어들지도 쪼개지지도 않게 한다. */
+.head-meta > * { white-space: nowrap; flex: 0 0 auto; }
+.panel-head h2 { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .head-meta[hidden] { display: none; }
 
-.panel-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; }
+/* 패널은 옆으로 스크롤되지 않는다 — 내용은 줄바꿈하거나 말줄임한다.
+   overflow-y 만 auto 로 두면 x 축도 auto 가 되어, 좁은 창에서 흰 가로 스크롤바가 생겼다. */
+.panel-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 10px; }
 .panel-body[hidden] { display: none; }
-.panel-body::-webkit-scrollbar { width: 9px; }
+.panel-body::-webkit-scrollbar { width: 9px; height: 9px; }
 .panel-body::-webkit-scrollbar-thumb { background: #2b3542; border-radius: 5px; }
 .panel-body::-webkit-scrollbar-track { background: transparent; }
 
@@ -317,10 +322,10 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
   border: 1px solid var(--line-soft); border-radius: 4px; background: var(--sunken);
 }
 .strip.is-stale { border-style: dashed; opacity: .7; }
-.strip-label { font-size: 12px; font-weight: 700; color: var(--fg-dim); min-width: 42px; white-space: nowrap; }
-.strip-note { font-family: var(--mono); font-size: 11px; color: var(--fg-faint); }
+.strip-label { font-size: 12px; font-weight: 700; color: var(--fg-dim); min-width: 42px; white-space: nowrap; flex: 0 0 auto; }
+.strip-note { font-family: var(--mono); font-size: 11px; color: var(--fg-faint); white-space: nowrap; }
 .strip-spacer { flex: 1; }
-.strip-age { font-family: var(--mono); font-size: 11px; color: var(--fg-faint); }
+.strip-age { font-family: var(--mono); font-size: 11px; color: var(--fg-faint); white-space: nowrap; flex: 0 0 auto; }
 
 /* ---------- 신호 ---------- */
 
@@ -480,8 +485,37 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
 .dialog textarea { resize: vertical; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 
+/* 좁은 창(실습8 의 master02 firefox 는 폭 1043 이었다).
+   3칸을 그대로 두면 한 칸이 330px 남짓이라 주문 표가 가로로 넘치고 글자가 쪼개진다.
+   2칸으로 접어 한 칸을 500px 쯤 준다 — 왼쪽은 트립·신호, 오른쪽은 조제기 / 알람·타임라인. */
+@media (max-width: 1200px) {
+  .board {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1.05fr) minmax(0, 1fr);
+  }
+  .col-left  { grid-column: 1; grid-row: 1 / span 2; }
+  .col-mid   { grid-column: 2; grid-row: 1; }
+  .col-right { grid-column: 2; grid-row: 2; }
+
+  /* 주문 표에서 환자·약품은 걸어가서 보는 값이다. 좁으면 접고 가로 넘침을 없앤다. */
+  .order { grid-template-columns: 88px 104px minmax(0, 1fr) 44px; }
+  .order > :nth-child(2), .order > :nth-child(3) { display: none; }
+
+  .trip-id { font-size: 18px; }
+  .mode-badge.mode-big { font-size: 18px; padding: 6px 13px; }
+
+}
+
 /* 1500 이하에서도 깨지지 않게만 (주 대상은 1920x1080). */
 @media (max-width: 1500px) {
+  /* 현재 단계가 "적…" 으로 잘렸다. 화면에서 가장 중요한 글자라 한 줄 아래로 내려
+     폭을 다 쓰게 한다. 잘리느니 자리를 더 쓰는 게 낫다.
+     2칸으로 접는 1200 보다 넓게 잡는다 — 1280 은 3칸인데도 잘렸다. */
+  .trip-head { flex-wrap: wrap; row-gap: 10px; }
+  .phase-now { flex: 1 0 100%; margin-left: 0; order: 3; }
+  .phase-now-value { font-size: 30px; }
+  .trip-times { order: 2; }
+
   .ev { grid-template-columns: 46px 114px minmax(0, 1fr); }
   .err { grid-template-columns: 46px 40px 100px minmax(0, 1fr); }
   .order { grid-template-columns: 80px 66px 80px 104px minmax(0, 1fr) 42px; }
@@ -642,11 +676,11 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
    3D 장면용 색이라 어두운 UI 에서 글자색으로 쓰면 대비가 모자라므로(모듈 3.31:1),
    **색 견본으로만** 쓰고 글자는 일반 색으로 둔다. */
 .kind-swatch {
-  display: inline-block; width: 12px; height: 12px;
+  display: inline-block; width: 12px; height: 12px; flex: 0 0 auto;
   border-radius: 3px; margin-right: 7px;
   vertical-align: -1px; flex: none;
   box-shadow: inset 0 0 0 1px #0006;
 }
 .strip-lastrefill { border-color: color-mix(in srgb, var(--info) 30%, transparent); align-items: flex-start; }
 .strip-lastrefill .strip-label { padding-top: 1px; }
-.refill-text { font-family: var(--mono); font-size: 12px; color: var(--fg); line-height: 1.45; }
+.refill-text { font-family: var(--mono); font-size: 12px; color: var(--fg); line-height: 1.45; min-width: 0; flex: 1 1 auto; }
