@@ -1312,3 +1312,64 @@ class A1ProbeTest(unittest.TestCase):
                 shelf = name.split("ShelfBoard")[0]
                 self.assertLessEqual(bottom(boxes[shelf + "ShelfSideLeft"]), bottom(box), name)
                 self.assertGreaterEqual(top(boxes[shelf + "ShelfSideLeft"]), top(box), name)
+
+
+class ViewTests(unittest.TestCase):
+    """실습7-a4 (9/18): named viewport cameras stand inside the room, clear of every box, and frame their subjects."""
+
+    ARM_REACH = 0.9  # M0609 reach, m
+
+    @staticmethod
+    def corners(box):
+        return [tuple(box.center[i] + s[i] * box.size[i] / 2 for i in range(3))
+                for s in ((a, b, c) for a in (-1, 1) for b in (-1, 1) for c in (-1, 1))]
+
+    @staticmethod
+    def inside(point, box, margin=0.0):
+        return all(abs(point[i] - box.center[i]) <= box.size[i] / 2 + margin for i in range(3))
+
+    def subjects(self, scene, layout):
+        boxes = layout["boxes"]
+        shelf = [p for b in boxes if "Shelf" in b.name for p in self.corners(b)]
+        dispenser = [p for b in boxes if b.name.startswith("Dispenser") for p in self.corners(b)]
+        rails = [p for b in boxes if b.name.startswith("RailX") for p in self.corners(b)]
+        if scene == "v2":
+            targets = layout["v2"]["targets"]
+            bins = [tuple(targets["round"]["center"]), tuple(targets["module"]["entry_center"])]
+        else:
+            bins = [tuple(v) for v in layout["inlets"].values()]
+        return {"overview": shelf + dispenser + rails + bins, "shelves": shelf, "bins": bins}
+
+    def test_views_are_in_the_room_clear_of_boxes_and_frame_their_subjects(self):
+        from p3sim import views
+
+        for scene, preset in (("v1", "demo-ros-refill"), ("v2", "demo-ros-refill-v2")):
+            args = STAGE.parse_args(["--preset", preset])
+            layout = STAGE.room(args)
+            subjects = self.subjects(scene, layout)
+            walls = [b for b in layout["boxes"] if b.name.startswith("Wall_")]
+            reach_y = args.rail_origin[1] + args.rail_y_limits[0] - self.ARM_REACH
+            for name in views.VIEW_NAMES:
+                eye, target = views.view(scene, name)
+                label = f"{scene}/{name}"
+                # Inside the room: pharmacy side of the corridor wall, below its top, above the floor.
+                self.assertLess(eye[0], args.wall_x - STAGE.ROOM["wall_thickness"] / 2 - 0.1, label)
+                self.assertTrue(0.5 < eye[2] < STAGE.ROOM["wall_height"], label)
+                for box in layout["boxes"]:
+                    self.assertFalse(self.inside(eye, box, margin=0.2), f"{label} eye in {box.name}")
+                self.assertLess(eye[1], reach_y, f"{label} eye within the arm's reach")
+                for i in range(21):  # no wall between the eye and the target
+                    point = tuple(e + (t - e) * i / 20 for e, t in zip(eye, target, strict=True))
+                    for wall in walls:
+                        self.assertFalse(self.inside(point, wall), f"{label} sight line through {wall.name}")
+                for point in subjects[name]:
+                    self.assertTrue(views.in_frame(eye, target, point), f"{label} misses {point}")
+
+    def test_view_argument_defaults(self):
+        self.assertEqual("none", STAGE.parse_args([]).view)
+        self.assertEqual("none", STAGE.parse_args(["--preset", "demo-ros-refill"]).view)
+        self.assertEqual("overview", STAGE.parse_args(["--preset", "demo-ros-refill-v2"]).view)
+        self.assertEqual("bins", STAGE.parse_args(["--preset", "demo-ros-refill-v2", "--view", "bins"]).view)
+        self.assertEqual("none", STAGE.parse_args(["--preset", "demo-ros-refill-v2", "--view", "none"]).view)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            STAGE.parse_args(["--view", "top"])

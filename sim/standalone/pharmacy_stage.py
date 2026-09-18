@@ -37,6 +37,7 @@ from p3sim import bridge, common, diag, pouch  # noqa: E402
 from p3sim import reset as resetlib  # noqa: E402
 from p3sim import scene  # noqa: E402
 from p3sim import ur5_cell  # noqa: E402
+from p3sim import views  # noqa: E402
 
 log = common.Logger("[pharmacy_stage]")
 
@@ -78,7 +79,7 @@ PRESETS = {
     # v2 rail drive: 실습7-a (9/18) pushed the rail 0.05-0.10 m on module inserts with (1e5, 1e4, 5e4) against the
     # arm's 1e8 drives. The 2b846f2 stage default (1e7, 1e5, 1e8) is our choice; no G-1 Isaac comparison ran.
     "demo-ros-refill-v2": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 5.0,
-                           "rail_drive": [1e7, 1e5, 1e8], "scene": "v2"},
+                           "rail_drive": [1e7, 1e5, 1e8], "scene": "v2", "view": "overview"},
     # No ROS: belt dispensing and the rail refill loop forever (what 마클2 runs for selfdemo refills).
     "selfdemo-refill": {"mode": "selfdemo", "loop": 0, "refill_loop": 0, "rail_drive": VERIFIED_RAIL_DRIVE},
 }
@@ -164,6 +165,10 @@ def build_parser():
     parser.add_argument("--pick-delay-s", type=common.non_negative_float, default=3.0,
                         help="selfdemo: sim seconds at the end before the pouch is removed")
     parser.add_argument("--no-room", action="store_true", help="belt only: skip shelf, dispenser, rail tracks, wall")
+    parser.add_argument("--view", choices=("none", *views.VIEW_NAMES), default="none",
+                        help="viewport camera at start (실습7-a4: the default camera stood behind the corridor wall). "
+                             "overview: rail, robot, shelves, dispenser and bins; shelves / bins: close-ups. "
+                             "none keeps Kit's default (the default; demo-ros-refill-v2 sets overview)")
     parser.add_argument("--robot-usd", help="M0609 + gripper USD; mounts it on the 2-axis rail (omit for no robot)")
     parser.add_argument("--robot-child", default="m0609", help="robot prim name under the USD defaultPrim")
     parser.add_argument("--arm-joints", nargs=6, default=list(refill.DEFAULT_ARM_JOINTS), metavar="NAME")
@@ -619,6 +624,16 @@ def run(args):
         for _ in range(10):
             world.step(render=True)
         log_surface("after_reset")
+        if args.view != "none":  # after reset so nothing moves the camera back; the user can orbit freely after
+            eye, target = views.view(args.scene, args.view)
+            try:
+                from isaacsim.core.utils.viewports import set_camera_view
+
+                set_camera_view(eye=list(eye), target=list(target), camera_prim_path="/OmniverseKit_Persp")
+                log(f"viewport view={args.view} scene={args.scene} eye={common.format_values(eye)} "
+                    f"target={common.format_values(target)}")
+            except Exception as exc:  # a camera pose must not stop the stage
+                log(f"viewport view={args.view} failed {type(exc).__name__}: {exc}")
         # What PhysX parsed for the belt right after the first play (9/17: a run keeps 0.24 or 0.15 m/s for its whole
         # life, so the difference is fixed at start).
         diag.query_rigid_body(stage, BELT_PRIM, log, "belt_after_reset")
