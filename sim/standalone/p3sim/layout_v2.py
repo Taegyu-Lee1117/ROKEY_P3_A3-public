@@ -21,9 +21,15 @@ SOURCE = "임시(9/18 재범 지시, 세준 실제 USD 로 옮길 때 바뀜)"
 
 def default_v2():
     return {
-        # 0.40 was the arm's only IK solution for top access to the upper shelves' top row (arm session 9/18), i.e. a
-        # target at the joint limit; 9/17 showed such targets stop short and time out. 0.60 leaves 0.20 m margin.
-        "rail_z_limits": (0.0, 0.60),
+        # Limits keep rail targets away from the joint limits (9/17: a target at the limit stopped short and timed
+        # out). 실습7-a (9/18): the module insert asked for x 1.150 (limit 1.20) and z 0.576 (limit 0.60) and the rail
+        # bounced to the x limit, so the x stroke is ±1.40 and rail_z 0..0.80 (placeholders).
+        "rail_x_stroke": 2.8,
+        # 재범 (실습7-a, 9/18): when picking, the robot base should sit near/below the canister, lower than its home
+        # pose, for the shortest reach. The 0.60 pedestal kept the base above the floor-shelf canisters (z 0.36), so
+        # v2 uses a 0.25 pedestal and rail_z 0..1.10: base z 0.25..1.35 (placeholders, 작전 approved 9/18).
+        "carriage_height": 0.25,
+        "rail_z_limits": (0.0, 1.10),
         "shelf_front_y": 0.75, "shelf_depth": 0.32, "board": 0.02, "cell": (0.30, 0.30),
         "shelves": (
             {"name": "floor_left", "x0": -1.30, "z0": 0.0, "plinth": 0.30, "rows": 2, "cols": 2, "open_top": False,
@@ -183,6 +189,23 @@ def aabb_of(box):
     ex = abs(math.cos(yaw)) * hx + abs(math.sin(yaw)) * hy
     ey = abs(math.sin(yaw)) * hx + abs(math.cos(yaw)) * hy
     return {"name": box.name, "center": list(box.center), "size": [2 * ex, 2 * ey, 2 * hz]}
+
+
+def rail_parts(origin, x_stroke, y_limits, base_height, carriage_height, lift=True):
+    """The rail's own boxes for the arm's clearance model: world axis-aligned box at rail (0, 0, 0) and the rail axes
+    that move it (Track [], CarriageX ["x"], CarriageY ["x", "y"], CarriageZ ["x", "y", "z"]). The pedestal stays on
+    CarriageY; only the lift plate rides rail_z. From layout.rail_link_parts, the same numbers scene.py builds."""
+    from .layout import RAIL_LINK_JOINTS, rail_link_parts
+
+    link_origin = (origin[0], origin[1], origin[2] + base_height / 2.0)
+    out = []
+    for link, parts in rail_link_parts(x_stroke, y_limits, base_height, carriage_height, lift=lift).items():
+        moves = [joint.split("_")[1] for joint in RAIL_LINK_JOINTS[link]]
+        for name, center, size, _color, collide in parts:
+            out.append({"name": name, "link": link, "moves": moves, "collision": bool(collide),
+                        "center": [round(o + c, 4) for o, c in zip(link_origin, center, strict=True)],
+                        "size": [round(v, 4) for v in size]})
+    return out
 
 
 def canister_id(cell_id):

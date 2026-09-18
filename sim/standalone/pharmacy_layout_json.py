@@ -23,11 +23,8 @@ def build(argv=None):
     known, rest = parser.parse_known_args(argv)
     args = stage.parse_args(["--scene", known.scene, *rest])
     layout = stage.room(args)["v2"]
-    rail = {"names": list(stage.RAIL_JOINTS_V2),
-            "limits": [[-args.rail_x_stroke / 2, args.rail_x_stroke / 2], list(args.rail_y_limits),
-                       list(args.rail_z_limits)],
-            "origin": [args.rail_origin[0], args.rail_origin[1], args.rail_origin[2] + args.carriage_height]}
-    return stage.layout_v2.inventory(layout["cells"], {}, layout["targets"], layout["obstacles"], rail=rail)
+    return stage.layout_v2.inventory(layout["cells"], {}, layout["targets"], layout["obstacles"],
+                                     rail=stage.v2_rail_info(args))
 
 
 def main(argv=None):
