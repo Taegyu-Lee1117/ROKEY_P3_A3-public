@@ -1,5 +1,12 @@
 # 통신 경로와 상태 소유권 점검 (2026-09-17)
 
+- 상태: **unreviewed**. 2026-09-17 `main` `bbb8e72`의 노드 코드·계약·웹 백엔드를 읽은 정적 점검이다.
+- 작성: 제환. 대응 run: 없음. 실제 전체 그래프·자원 사용량은 측정하지 않았다.
+- 2026-09-18 `main` `b39e047`에서 링크 대상 12개와 아래 주장을 다시 확인했다: `orchestrator`가
+  `/m0609/arm/at_home`을 구독하지 않는 것, `/orchestrator/reset`이 요청 epoch를 쓰지 않고
+  `self._epoch + 1`을 쓰는 것, 트립 단계 이름 12개, 어댑터 내부 토픽 7개, run 기록 파일 5개.
+  그 사이 main에 들어온 변경 중 이 목록을 바꾸는 것은 없었다.
+
 이 문서는 `main`의 ROS 노드 생성 코드, [배송 계약 v1](../architecture/delivery-contract-v1.md),
 [노드 구성 분석](node-topology-v1.md)을 대조한 **정적 구현 목록**이다. 실제 배포에서 동시에
 기동된 노드·토픽 수나 지연의 측정 결과는 아니다. 아래의 `구현`은 해당 코드 경로가 있다는
@@ -96,7 +103,7 @@ heartbeat·1초 미수신 시 unknown, **L** reliable/transient local. 정확한
 | `/amr_1/hand_camera/pouches` (`PouchDetectionArray`, R depth 5) | `pouch_detector` 또는 `stub_detector` → `arm`/`stub_arm` | 픽 후보 위치·confidence. 0건도 빈 배열로 발행 |
 | `/orders/status` (`OrderStatus`, L depth 50) | `orchestrator` → `event_logger`, `status_monitor`, `web_gateway` | **주문별** 수락·진행·배송 주장·종료 상태를 변화 시 발행. `SUCCESS`는 운영 토픽에 발행하지 않고 평가 기록에서 판정 |
 | `/pharmacy/dispenser/status` (`DispenserStatus`, L depth 1, 변화 + 1 Hz) | `orchestrator` → `status_monitor`, `web_gateway` | 슬롯 재고/로트/유통기한, 품목별 정지, 큐 길이, 벨트 점유를 보여주는 읽기 모델 |
-| `/events` (`Event`, L depth 500) | `orchestrator`, 팔, 인식 노드, 시뮬레이터 또는 어댑터, 스텁 → `event_logger`, `status_monitor`, `web_gateway`, `fleet`, 팔 등 | 단계 전이·물리 사건·리셋 epoch 기록/전달. 한 이벤트 이름의 작성자는 계약 2.6절에서 하나. `detail`은 판정용 필드가 아니다 |
+| `/events` (`Event`, L depth 500) | `orchestrator`, 팔, 인식 노드, 시뮬레이터 또는 어댑터, 스텁 → `event_logger`, `status_monitor`, `web_gateway`, `fleet`, 팔 등 | 단계 전이·물리 사건·리셋 barrier 경계 기록/전달. `RESET_BEGIN`·`RESET_DONE`이 새 epoch를 싣고, 팔 제어 노드는 그 둘 사이에서 관절·그리퍼 명령을 멈춘다(계약 6절). 한 이벤트 이름의 작성자는 계약 2.6절에서 하나. `detail`은 판정용 필드가 아니다 |
 | `/rosout` (`Log`) | ROS 노드 → `web_gateway` | WARN 이상 화면 로그. 배송 상태의 소유자나 명령 경로가 아니다 |
 
 현재 스테이지와 계약을 혼동하기 쉬운 경로:
@@ -119,7 +126,7 @@ heartbeat·1초 미수신 시 unknown, **L** reliable/transient local. 정확한
 | --- | --- | --- |
 | `/pharmacy/dispense` (`Dispense`: `request_id`, `order_id` → `accepted`, `message`) | `orchestrator` → `stub_sim` 또는 `isaac_adapter` | 배출 요청 수락/거부. 실제 벨트 상태는 `/pharmacy/belt`, 물리 사건은 `DISPENSED`·`POUCH_AT_END` 이벤트로 확인. 어댑터는 Isaac JSON 요청/응답 토픽에 상관 ID를 붙여 변환 |
 | `/sim/reset` (`Reset`: 새 `epoch` → `ok`, `message`) | `orchestrator` → `stub_sim` 또는 `isaac_adapter` | 시뮬레이터 reset 응답. 오케스트레이터가 취소 drain·재고 재적재 등을 거친 뒤 `RESET_DONE`을 내야 운영 barrier 완료 |
-| `/orchestrator/reset` (`Reset`) | CLI 또는 `--allow-commands`의 `web_gateway` → `orchestrator` (`~/reset`) | 리셋 **접수** 응답. 현재 구현은 요청의 epoch 값을 사용하지 않고 자체 epoch를 올린다. 완료/실패는 이벤트·오케스트레이터 상태를 봐야 한다 |
+| `/orchestrator/reset` (`Reset`) | CLI 또는 `--allow-commands`의 `web_gateway` → `orchestrator` (`~/reset`) | 리셋 **접수** 응답. 현재 구현은 요청의 epoch 값을 사용하지 않고 자체 epoch를 올린다. 완료/실패는 이벤트·오케스트레이터 상태를 봐야 한다: `RESET_BEGIN`이 barrier 시작, `RESET_DONE`이 완료이고 실패하면 뒤쪽이 없다 |
 
 Nav2의 lifecycle/parameter 서비스 등 ROS 프레임워크 내부 API는 프로젝트 업무 서비스
 목록에서 제외한다. 이 서비스들의 호출과 응답도 다른 구독자에게 자동 전달되지 않는다.
@@ -191,7 +198,7 @@ DB를 추가하더라도 ROS 토픽은 실시간 관측/인터락, 액션은 명
 | 배차 및 공유 자원 | AMR 2대가 조제기·벨트·적재 zone을 함께 사용. 로봇 배정, 예약/lease, 큐 순서, 만료·해제 | 단일 배차기와 조제기 소유자; DB/조회와 필요한 인터락 관측 후보 | `/deliver` 서버·재고·epoch를 로봇마다 복제하면 충돌. 공정성, 선점, 교착 해제 |
 | 연결/신선도/준비 | Isaac·Nav2·팔·인식 연결, `/clock`·joint/scan/카메라 지연, tf 유효성 | 각 실행 주체의 로컬 watchdog + 집계 health 읽기 모델 후보 | 마지막 수신 wall 시각, stale/unknown 기준, 통신 단절 때 로컬 정지 보장 |
 | 안전·고장 | 비상정지, 제어기 fault, 충돌, 파지 상실, 수동 개입 필요, 복구 허가 | 고장을 검출한 제어 주체가 소유; 안전 경로/관제 상태 후보 | fault와 주문 `ABORT` 분리, latch/ack/reset 권한, 실제 장비 안전 인터페이스 |
-| 리셋·세션 | 현재 epoch, `drain`/`reset_wait`/`failed`/`ready`, 완료 시각 | `orchestrator`가 소유; 완료/실패를 조회 가능한 읽기 모델 또는 상태 인터페이스 후보 | 현재 `/orchestrator/reset`은 접수만 응답. 실패 시 `RESET_DONE` 없음. 신규 요청 거부와 복구 절차를 명시 |
+| 리셋·세션 | 현재 epoch, `drain`/`reset_wait`/`failed`/`ready`, 완료 시각 | `orchestrator`가 소유; 완료/실패를 조회 가능한 읽기 모델 또는 상태 인터페이스 후보 | 현재 `/orchestrator/reset`은 접수만 응답한다. 시작은 `RESET_BEGIN`으로 보이지만 실패하면 `RESET_DONE`이 없어 화면에서 '진행 중'과 구분되지 않는다. 신규 요청 거부와 복구 절차를 명시 |
 | 조제기·M0609 진행 | 보충 예약·진행·실패 원인, 슬롯 장착 확인, 재고 불일치 | 재고는 orchestrator, 물리 동작은 M0609/Isaac; 액션 feedback/result + 재고 상태 후보 | `m0609/arm/at_home`의 운영 guard 소비, 실물 관측과 재고 commit 경계, selfdemo와 운영 모드 구분 |
 | 주행·위치·픽 품질 | 로봇별 현재 zone/pose 신뢰도, 주행 실패, 검출 confidence, QR 불일치 | `fleet`/AMCL, `arm`/인식 소유; 기존 액션 feedback/결과·센서 토픽 우선 | 배차에 필요한 요약과 고빈도 원본을 구분. 카메라 원본을 관제/DB로 보내지 않기 |
 | 화면 접속·관측 품질 | 데이터 마지막 갱신, 이벤트 누락, 화면의 추정 상태 여부 | `web_gateway`/모니터가 자신이 받은 시각을 표시 | 화면 값이 authoritative FSM 값처럼 보이지 않게 출처·stale 표시 |
