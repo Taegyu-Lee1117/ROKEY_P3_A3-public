@@ -741,6 +741,19 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 
 첫 실행 실패를 한 줄로 보는 법: 준비 단계마다 `step=<이름> ok` 또는 `step=<이름> FAILED <예외>: <원인>` 이 찍힌다. 단계는 `build_room`, `build_rail_and_mount_robot`(참조한 로봇 prim, `root_joint`, ArticulationRootAPI 제거, body0 재연결, articulation root 가 하나인지까지 검사), `create_conveyor_belt`(그래프 prim·`Velocity` 변수 유무), `articulation_ready`(관절값을 못 읽으면 스테이지의 ArticulationRootAPI prim 목록), `refill_demo_ik`. 성공하면 `rail rewire robot_root=… schemas_before=… schemas_after=… body0=… articulation_roots=…` 한 줄이 함께 나온다.
 
+### 재범 실습1 대응 (9/18)
+
+실습1 = 9/18 10:05 master02 창 모드, sim `174bb6a` `--preset demo-ros`(보충은 스테이지 selfdemo). 재범이 본 문제 넷과 대응이다. **대응은 전부 Isaac 미실행**이다.
+
+| | 관측 | 원인(판단 표시) | 한 것 |
+| --- | --- | --- | --- |
+| P1 약통이 들린 뒤 흔들림 | 재범 화면 | 잡힌 캐니스터는 동적 강체이고, 매 업데이트 **스텝 전에** 그리퍼 자세로 텔레포트하고 속도를 0 으로 둔다(코드 확인). 그 스텝 동안 중력(한 스텝에 약 2.7 mm)과 손가락 접촉이 캐니스터를 옮기고, 렌더된 프레임에는 그 자세가 한 업데이트 늦게 보인다(판단). | 무언가 잡혀 있으면 물리만 한 스텝(`update_fabric=True`) → 그리퍼의 새 자세로 텔레포트 → 렌더(`world.render()`, 물리 안 돎). 잡은 것이 없으면 전과 같다 |
+| P2 기둥에 밀림 | 실습1 로그(마클2): 매 바퀴 `insert`·`release` 에서 레일이 목표를 벗어났다. `insert` 는 `rail_y` 가 −0.05 에서 하한 −0.10 으로(a·b 모두), `release` 는 `rail_x` +5-15 cm(예: 553행 `rail=[1.0348, -0.1000]`, 1155행 cycle 11 `[1.1509, -0.1000]`). `retreat` 에서는 목표로 돌아왔다 | 후보(좌표): ① 투입구 테두리 — `above_inlet` 이 0.0258 m 오차(지나가는 자세 허용오차 0.03 안)로 끝난 뒤 내려가면 캐니스터(폭 0.06)가 안쪽(폭 0.08) 테두리에 닿는다 ② 투입구 벽 — `release` 에서 그리퍼가 투입구 안에서 열리며 손가락이 벽을 민다(x 밀림이 `release` 에서만 난다) ③ 선반 앞판(y 0.75) — 홈 자세 팔꿈치(첫 `rail_to_shelf` 가 베이스 y 0.48 에서 선다). 셋 모두 팔 드라이브(1e8)가 레일(1e5/5e4)보다 훨씬 세서 레일이 밀린다(판단). "기둥" 이 무엇인지는 재범에게 묻는 중 | 접촉 기록: 레일·M0609 링크와 선반 캐니스터에 `PhysxContactReportAPI`(기동 전 적용), `contact found|persist a=<prim> b=<prim> impulse=… at=[x,y,z] count=… sim_time=…`(쌍마다 처음과 이후 2 s 마다, 로봇 자기 링크끼리는 뺌). `--no-contact-log` 로 끈다 |
+| P3 느림 → 최고 속도의 80% | 전 기본: TCP 0.0007 m/업데이트(≈0.04 m/s), 레일 0.2 m/s | "가능 최고 속도" 출처: 관절은 USD `maxVelocity`(실습1 로그 485-490행: 2.618, 2.618, 3.142, 3.927, 3.927, 3.927 rad/s) = 두산 M0609 사양(150/150/180/225/225/225 °/s). TCP 는 사양 1.0 m/s. 레일은 실물이 없어 USD 가 무제한이라 1.0 m/s 를 제안(2.4 m 행정 갠트리의 흔한 값, 판단) | `p3sim/motion.py`. 기본 = 80%: `--tcp-max-speed 0.8`, `--rail-speed 0.8`, `--joint-max-speed` 2.094/2.094/2.514/3.142/3.142/3.142. 단계 이동은 사다리꼴 가감속(`--tcp-accel`·`--rail-accel` 1.0 m/s², 사양 없음·우리 선택), IK 결과는 직전 명령 대비 관절 속도 상한으로 자른다. `--tcp-speed` 는 없앴다 |
+| P4 1축으로 보임 | — | 코드는 처음부터 2축(`rail_x`·`rail_y`)이다. 보충 경로는 x 를 −0.10 → 0.94(a)/1.06(b) 로 1.0-1.2 m, y 를 0.18 → −0.05 로 0.23 m 쓴다(계획값). 다만 Y 쪽 부품이 바닥의 회색 판(높이 4 cm)이라 X 캐리지와 구분이 안 됐고, 두 축이 동시에 움직여 대각선 한 번으로 보였다(판단) | 보이게: X 트랙 노란색·높이 8 cm, X 와 같이 움직이는 **주황 Y 빔**(양쪽 트랙 위 트럭 포함), Y 빔 위를 움직이며 로봇을 싣는 **파란 Y 캐리지**. 전부 시각 부품(충돌 없음) |
+
+팔 노드(`--preset demo-ros-refill`)에도 같은 속도·가속을 보냈다(팔 세션, 9/18): 관절 80% 2.094/2.094/2.513/3.142/3.142/3.142 rad/s(joint_3 은 코드 반올림이 2.514), 가속 4/4/4/6/6/6 rad/s², TCP 0.8 m/s·1.0 m/s², 레일 0.8 m/s·1.0 m/s².
+
 ### ROS 로 레일+M0609 구동 (`--preset demo-ros-refill`)
 
 재범 결정(9/18): 9/21 시연의 보충 장면은 오케스트레이터 `/m0609/refill` 이 레일 위 M0609 를 구동한다. 레일은 `/m0609/refill` 안에 숨기고 계약 v1 은 바꾸지 않는다. 팔 노드(`src/` manipulation, 팔 세션)가 아래 토픽으로 명령하고, 스테이지는 명령을 따르며 잡힘만 판정한다. 9/18 팔 세션과 맞춘 내용이다. **Isaac 미실행.**

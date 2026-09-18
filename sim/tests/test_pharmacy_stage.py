@@ -919,3 +919,23 @@ class Practice1Test(unittest.TestCase):
         body = source.split("        def step_world():", 1)[1].split("\n        def ", 1)[0]
         self.assertLess(body.index("world.step(render=False, update_fabric=True)"), body.index("demo_follow()"))
         self.assertLess(body.index("ros_refill_follow()"), body.index("world.render()"))
+
+    def test_contact_pair_log_throttles_per_pair(self):
+        from p3sim import diag
+
+        pairs = diag.ContactPairLog(every_s=2.0)
+        self.assertTrue(pairs.add("/Arm/link_6", "/Room/InletA_WallN", 1.0))
+        self.assertFalse(pairs.add("/Room/InletA_WallN", "/Arm/link_6", 1.5))  # same pair, either order
+        self.assertTrue(pairs.add("/Arm/link_6", "/Room/Shelf", 1.5))  # another pair logs at once
+        self.assertTrue(pairs.add("/Arm/link_6", "/Room/InletA_WallN", 3.1))
+        self.assertEqual(3, pairs.count("/Arm/link_6", "/Room/InletA_WallN"))
+        self.assertFalse(STAGE.parse_args([]).no_contact_log)
+
+    def test_rail_reads_as_two_axes(self):
+        from p3sim import layout
+
+        # X tracks are raised and yellow; the Y beam and Y carriage have their own colours (visual, 재범 실습1 P4).
+        tracks = layout.rail_boxes((0.0, 0.3, 0.0), 2.4, (-0.10, 0.33), 0.05, 0.6)
+        self.assertEqual({layout.COLORS["rail_track"]}, {box.color for box in tracks})
+        self.assertTrue(all(box.size[2] == layout.RAIL_TRACK_HEIGHT for box in tracks))
+        self.assertEqual(3, len({layout.COLORS[k] for k in ("rail_track", "rail_beam", "carriage_y")}))

@@ -131,3 +131,86 @@ def query_rigid_body(stage, path, log, label):
         log(f"physx_query {label} path={path} no response")
     for line in lines:
         log(f"physx_query {label} path={path} {line}")
+
+
+class ContactPairLog:
+    """Which pairs touched, throttled: first touch of a pair, then at most every `every_s` sim seconds while it lasts.
+    Pure (no Isaac); ContactWatch feeds it."""
+
+    def __init__(self, every_s=2.0):
+        self.every_s = every_s
+        self.last = {}
+        self.counts = {}
+
+    def add(self, a, b, now_s):
+        """Returns True when this touch should be logged."""
+        key = tuple(sorted((a, b)))
+        self.counts[key] = self.counts.get(key, 0) + 1
+        last = self.last.get(key)
+        if last is None or now_s - last >= self.every_s:
+            self.last[key] = now_s
+            return True
+        return False
+
+    def count(self, a, b):
+        return self.counts.get(tuple(sorted((a, b))), 0)
+
+
+def watch_contacts(stage, body_paths, log, now_s, ignore_inside=None, every_s=2.0):
+    """PhysX contact reports for body_paths (robot links, rail carriages, held canister): log who touched whom.
+
+    재범 실습1 P2 ("the robot is pushed by some pillar"): names the prim instead of guessing from coordinates. Uses
+    PhysxSchema.PhysxContactReportAPI (threshold 0) applied before the first play, and
+    omni.physx get_physx_simulation_interface().subscribe_contact_report_events (as in Isaac's proximity/contact
+    sensors). Pairs where both prims are under ignore_inside (the robot's own links) are skipped. Returns the
+    subscription (keep it alive) or None."""
+    try:
+        from omni.physx import get_physx_simulation_interface
+        from omni.physx.bindings._physx import ContactEventType
+        from pxr import PhysicsSchemaTools, PhysxSchema
+    except ImportError as exc:
+        log(f"contact_watch unavailable reason={exc}")
+        return None
+    applied = 0
+    for path in body_paths:
+        prim = stage.GetPrimAtPath(path)
+        if not prim.IsValid() or prim.IsInstanceProxy():
+            continue
+        PhysxSchema.PhysxContactReportAPI.Apply(prim).CreateThresholdAttr().Set(0.0)
+        applied += 1
+    pairs = ContactPairLog(every_s)
+    wanted = (ContactEventType.CONTACT_FOUND, ContactEventType.CONTACT_PERSIST)
+
+    def on_report(headers, data):
+        try:
+            for header in headers:
+                if header.type not in wanted:
+                    continue
+                a = str(PhysicsSchemaTools.intToSdfPath(header.collider0))
+                b = str(PhysicsSchemaTools.intToSdfPath(header.collider1))
+                if ignore_inside and a.startswith(ignore_inside) and b.startswith(ignore_inside):
+                    continue
+                now = now_s()
+                if not pairs.add(a, b, now):
+                    continue
+                impulse = [0.0, 0.0, 0.0]
+                position = None
+                for i in range(header.contact_data_offset, header.contact_data_offset + header.num_contact_data):
+                    point = data[i]
+                    impulse = [s + float(v) for s, v in zip(impulse, point.impulse, strict=True)]
+                    position = point.position
+                magnitude = sum(v * v for v in impulse) ** 0.5
+                kind = "found" if header.type == ContactEventType.CONTACT_FOUND else "persist"
+                where = "-" if position is None else "[" + ", ".join(f"{float(v):.3f}" for v in position) + "]"
+                log(f"contact {kind} a={a} b={b} impulse={magnitude:.4f} at={where} count={pairs.count(a, b)} "
+                    f"sim_time={now:.3f}")
+        except Exception as exc:  # a diagnostics callback must not break the physics step
+            log(f"contact_watch callback error {type(exc).__name__}: {exc}")
+
+    try:
+        subscription = get_physx_simulation_interface().subscribe_contact_report_events(on_report)
+    except Exception as exc:  # diagnostics must not end the stage
+        log(f"contact_watch unavailable reason={type(exc).__name__}: {exc}")
+        return None
+    log(f"contact_watch on bodies={applied} ignore_inside={ignore_inside or '-'} every_s={every_s}")
+    return subscription

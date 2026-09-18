@@ -113,6 +113,8 @@ def build_parser():
     parser.add_argument("--belt-presurface", action="store_true",
                         help="apply PhysxSurfaceVelocityAPI (enabled, velocity 0) to the belt before the first play. "
                              "9/17 master02: no effect on the 1.6x speed of the scaled-cube body (5/5)")
+    parser.add_argument("--no-contact-log", action="store_true",
+                        help="do not log contacts of the rail/M0609 bodies and the pick canister (재범 실습1 P2)")
     parser.add_argument("--kit-log-verbose", action="store_true",
                         help="with --kit-log-file, also write Verbose Kit lines to it (large file)")
     parser.add_argument("--kit-log-file", default="",
@@ -499,6 +501,16 @@ def run(args):
             trace.mark(f"belt.velocity={speed}")
             velocity_attr.Set(float(speed))
 
+        contact_watch = None
+        if arm is not None and not args.no_contact_log:
+            from pxr import Usd, UsdPhysics
+
+            bodies = [str(p.GetPath()) for p in Usd.PrimRange(stage.GetPrimAtPath(arm["root"]))
+                      if p.HasAPI(UsdPhysics.RigidBodyAPI)]
+            if canisters:
+                bodies.append(canisters[tuple(args.pick_cell)][0])
+            contact_watch = diag.watch_contacts(stage, bodies, log, lambda: sim_clock["last"],
+                                                ignore_inside=arm["root"] + "/")
         set_belt(0.0)
         world.reset()
         for _ in range(10):
@@ -1446,7 +1458,7 @@ def run(args):
             f"loop_hz={updates / elapsed if elapsed > 0 else 0.0:.2f} sim_s={sim_elapsed:.3f} "
             f"rtf={sim_elapsed / elapsed if elapsed > 0 else 0.0:.3f} dispensed={state['spawned']} "
             f"render_products={cell.render_products if cell is not None else 0} "
-            f"ur5={'on' if cell is not None else 'off'}")
+            f"ur5={'on' if cell is not None else 'off'} contact_watch={'on' if contact_watch is not None else 'off'}")
     except Exception as exc:
         import traceback
 
