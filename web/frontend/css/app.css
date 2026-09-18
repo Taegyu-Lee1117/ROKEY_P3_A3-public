@@ -581,6 +581,7 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
 }
 .dialog-error[hidden] { display: none; }
 .dialog-note { margin-right: auto; font-size: 11px; color: var(--fg-faint); }
+.dialog-note.is-warn { color: var(--warn); font-weight: 700; font-size: 12px; }
 .dialog-actions { align-items: center; }
 
 /* 알람이 패널 밖으로 밀렸을 때 — 벽 화면에서는 아무도 스크롤하지 않는다. */

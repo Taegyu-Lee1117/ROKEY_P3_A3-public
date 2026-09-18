@@ -104,9 +104,12 @@ function suggestRequestId() {
 
 // 거부 사유는 error.code 로만 갈래를 친다. message 문구는 바뀔 수 있어 표시 전용이다(§0.4).
 // 기다렸다 다시 누르면 되는 것들 — 사람이 입력을 고칠 게 없다.
-const TRANSIENT_CODES = new Set(['trip_in_progress', 'barrier_running']);
+const TRANSIENT_CODES = new Set(['trip_in_progress', 'barrier_running', 'refill_in_progress']);
 
 const REJECT_HINT = {
+  // 기다리면 풀리지만 얼마나 걸릴지 모른다(보충 28-34 sim s, 실패할 수도 있다).
+  refill_in_progress: '보충이 끝나면 다시 눌러 주세요. 조제기 패널에서 진행을 볼 수 있습니다.',
+  bad_mode_for_orders: '모드를 묶음으로 바꾸거나 주문을 하나만 고르세요.',
   trip_in_progress: '진행 중인 트립이 끝나면 다시 눌러 주세요. 고를 것은 그대로 두었습니다.',
   barrier_running: '리셋이 도는 중입니다. 끝나면 다시 눌러 주세요.',
   duplicate_request_id: '새 request_id 를 넣어 두었습니다. 그대로 다시 누르시면 됩니다.',
@@ -232,11 +235,15 @@ function waitLeft(snap) {
   return ` (약 ${left.toFixed(1)}초)`;
 }
 
-/** 고른 주문 중 "지금 낼 수 없는" 것을 찾는다.
- *  조제기가 그 약을 보충 중이거나 정지시켰고 슬롯 재고가 0이면, 요청을 넣어도
- *  조제가 안 된다. 서버가 전용 code 를 내기 전이라 지금 있는 필드로 본다:
- *  dispenser.paused_item_ids / refilling_item_ids / slots[].count
- *  (백엔드가 refill_in_progress code 를 내면 그때 그것으로 바꾼다.) */
+/** 고른 주문 중 "지금 넣으면 거부될" 것을 찾는다.
+ *
+ *  **버튼을 잠그지는 않는다.** 보충은 28-34 sim s 이고 실패할 수 있어서, 잠그면
+ *  실패했을 때 영영 안 풀리고 사람이 눌러 볼 수단조차 없어진다. 대신 미리 알리고
+ *  누르는 것은 사람이 정한다 — 누르면 서버가 정확한 사유(refill_in_progress)를 준다.
+ *
+ *  판정은 지금 있는 필드로 한다: paused_item_ids / refilling_item_ids / slots[].count.
+ *  서버가 그 code 를 내기 시작하면 이 사전 판정은 지우고 서버 사유만 쓴다 —
+ *  같은 규칙이 두 곳에 살면 어긋난다. */
 function blockedOrders() {
   const snap = store.state.snapshot;
   const d = snap && snap.dispenser;
@@ -275,13 +282,17 @@ function updateSubmitState() {
 
   const busy = blockedOrders();
   const busyNote = busy.length
-    ? `보충 중이고 재고가 없습니다 — ${busy.map((b) => `${b.orderId}(${b.itemId})`).join(', ')}`
+    ? `보충 중 — 요청은 거부됩니다 (${busy.map((b) => `${b.orderId} ${b.itemId}`).join(', ')})`
     : null;
 
-  $('request-submit').disabled = n === 0 || !!blocked || !!busyNote;
-  $('request-note').textContent = blocked || busyNote
+  // 보충 중은 버튼을 잠그지 않는다. 알리기만 하고 누를지는 사람이 정한다.
+  $('request-submit').disabled = n === 0 || !!blocked;
+  const note = $('request-note');
+  note.textContent = blocked
+    || busyNote
     || (n === 0 ? '주문을 하나 이상 고르세요'
       : n === 1 ? '1건 — 단건 요청' : `${n}건 — 묶음 요청`);
+  note.className = busyNote && !blocked ? 'dialog-note is-warn' : 'dialog-note';
   updateDestinationHint(mode, n);
 }
 
