@@ -62,12 +62,13 @@ M0609 보충 팔. `ros2 run rokey_p3_manipulation m0609_arm`. 계약 2.1절 M060
 - 받는 것: `/m0609/joint_states`, `/m0609/gripper/holding`, `/events` (`RESET_BEGIN` 이면 울타리를 닫고, `RESET_DONE` 이면 캐시를 버리고 goal 로 홈을 떠났으면 다시 복귀한다)
 - 리셋 barrier 울타리는 UR5 와 같다(`RESET_BEGIN` 부터 같은 epoch 의 `RESET_DONE` 까지 명령 0건). 다른 점: barrier 를 지난 goal 은 finally 에서
   복귀하지 않고, `RESET_DONE` 뒤 새 `joint_states` 로 홈 밖이면 기존대로 스스로 복귀한다.
-- 서버: `/m0609/refill` (`Refill`, 90 s sim). 인터락은 없다. M0609 는 고정이라 베이스가 없다.
+- 서버: `/m0609/refill` (`Refill`, 90 s sim). 인터락은 없다. M0609 는 고정이라 베이스가 없다. 조제실 스테이지의 레일 위 M0609 는 `rail_enabled` 로 켠다(아래 [레일 위 M0609](#레일-위-m0609-rail_enabled)).
 - 순수 로직: `refill_sequence.py` — 슬롯별 waypoint 순서(선반 접근 → 잡기 → 들기 → 슬롯 접근 → 삽입 → 후퇴), 보간, 도착 판정. `test/test_refill_sequence.py` 가 L1 이다.
 - v0 는 레일 없는 고정 스테이지의 **관절 waypoint 티칭**이다. 운영 노드는 목표 TCP 자세를 만들거나 IK 를 호출하지 않는다. Isaac `selfdemo` 의 Lula IK 로 waypoint 후보를 뽑을 수 있지만, 그 솔버는 이 ROS 노드의 실행 경로에 없다.
 - 순수 로직: `m0609_kinematics.py` — M0609 **명목** 기구학(정기구학, 야코비안, 감쇠 Newton 역기구학, 관절 한계·손목 특이점 검사).
-  P2(`ROKEY_P2_B2` `56d8246`)에서 옮겼고 **아직 어느 노드도 쓰지 않는다.** 배선은 2축 레일을 계약에 넣을지 정한 뒤다.
-  기본값은 blue URDF 명목값이라 Isaac 자산(`m0609_isaac_sim.urdf`)과 같은지 미확인이고, TCP 오프셋은 그리퍼가 달라 기본값이 없다.
+  P2(`ROKEY_P2_B2` `56d8246`)에서 옮겼고 **노드는 실행 중에 쓰지 않는다.** 레일 teach 의 IK 점을 오프라인으로 푸는 데 썼다(아래 레일 절).
+  기본값은 blue URDF 명목값이다. TCP 오프셋은 그리퍼가 달라 기본값이 없다. 9/18 에 TCP = `link_6` z 0.19671 m(Simu)로 두고
+  조제실 스테이지 selfdemo 실측 자세 9개의 FK 를 스테이지 TCP 목표와 대조했더니 1 mm 안이었다. `m0609_isaac_sim.urdf` 와 파일을 직접 대조하지는 않았다.
   `test/test_m0609_kinematics.py` 가 L1 이다.
   파라미터 `shelf_approach_joints`, `shelf_grasp_joints`, `slot_a_approach_joints`, `slot_a_insert_joints`, `slot_b_approach_joints`, `slot_b_insert_joints`, `home_joint_positions` (각 6개, 기본 0 = 아직 안 쟀다).
 - 나머지 파라미터(기본값): `robot_id`(`m0609`), `joint_names`(`joint_1` 에서 `joint_6`), `home_tolerance_rad`(`0.05`), `waypoint_tolerance_rad`(`0.05`),
@@ -161,3 +162,31 @@ m0609_arm:
 - 검증: L1 은 `test/test_refill_sequence.py`(순서·보간), `test/test_m0609_refill_finish.py`(결과 전 홈 복귀·취소·lot_id), `test/test_reset_fence.py`(울타리). L2 는 `rokey_p3_bringup/test/test_m0609_loop.py` 다. stub_sim 흉내와 이 노드(`open_loop=false`)를 띄워
   `Refill` 성공과 `REFILL_DONE` 1건을 보고, 흉내를 끄면 같은 goal 이 실패하는지도 본다.
   orchestrator 의 `Refill` 클라이언트(#58)는 재고에 보충 요청이 있으면 `/m0609/refill` 을 부른다(orchestrator README 보충 절).
+
+### 레일 위 M0609 (`rail_enabled`)
+
+재범 결정(9/18): 9/21 시연의 보충은 조제실 스테이지(`sim/standalone/pharmacy_stage.py --preset demo-ros-refill`)의 2축 레일 위 M0609 를
+orchestrator 가 `/m0609/refill` 로 구동한다. **레일은 `/m0609/refill` 안에 숨긴다.** orchestrator·계약 v1·액션 타입은 그대로다.
+
+- 켜기: `rail_enabled:=true`. 끄면(기본) 레일 토픽을 만들지 않고 동작이 이전과 같다(아래 검증).
+- 레일 토픽(**계약 v1 밖**, 스테이지 제안 이름, Simu 9/18 표): 내는 것 `/m0609/rail/joint_command`(reliable, `rail_x`·`rail_y` m), 받는 것 `/m0609/rail/joint_states`(best effort, 30 Hz).
+  스테이지는 명령을 드라이브 목표로 바로 넣고 보간하지 않는다. 이 노드가 `max_rail_speed`(0.2 m/s, 스테이지 selfdemo 값)·`command_rate_hz` 로 점을 낸다.
+- teach: `config/m0609_rail_teach.yaml`(설치 경로 `share/rokey_p3_manipulation/config/`, `rail_teach_file` 로 덮는다). 슬롯 a·b 마다 단계 목록이다.
+  단계는 레일만(`rail`), 팔만(`joints`, 선택 `tolerance_rad`), 그리퍼만(`gripper`) 셋 중 하나다. 홈(`home.joints`·`home.rail`)도 이 파일 것을 쓴다(`home_joint_positions` 는 쓰지 않는다).
+  값의 출처(실측·IK)는 파일 머리에 적었다. 기동 때 검사하고 틀리면 노드가 뜨지 않는다.
+- 순서 규칙
+  - 레일은 팔이 **접힌 자세**(홈 또는 `rail_safe_phases` = `raise`·`retreat`, 허용오차 안)일 때만 명령한다. teach 검사가 한 번, 명령 직전에 실제 관절값으로 한 번 더 본다.
+  - 레일이 `rail_tolerance_m`(0.01 m) 안에 든 뒤에 팔이 움직인다. `rail_timeout_s`(10 s sim) 안에 못 가면 `success=false`(기존 실패 결과)다.
+  - 팔이 도착했을 때 레일이 목표에서 밀려 있으면 WARN 한 줄(`<phase>: 레일이 밀려 있다 …`). 실패로 보지는 않는다. selfdemo 에서 insert 동안 레일이 `rail_y` 하한까지 밀렸다(Simu).
+  - 잡기 뒤 놓기 전까지는 매 단계 뒤 낙하(`holding` false)를 본다.
+- 홈 복귀: 팔이 접힌 자세면 레일 홈 → 팔 홈(스테이지 selfdemo 순서). 단계 중간에 끊겼으면 지나온 팔 자세를 거꾸로 되짚어 접힌 자세로 간 뒤 같은 순서다.
+  레일이 선반 앞에 있을 때 홈 자세로 곧장 가면 팔이 선반에 닿을 수 있어서다(Simu: 홈 자세로 레일이 선반 쪽에 가다 막혔다, 판단). 성공·실패는 결과 전, 취소는 결과 뒤인 것은 같다.
+- 시간(계산, 미실행): `max_joint_speed` 0.3 에서 팔 31.5 s + 레일 10.8-12.0 s ≈ 44 s 에 도착 대기가 더해진다. `refill_timeout_s` 90 s 안이다.
+- 띄우기(스테이지는 [sim README](../../sim/README.md) 의 `demo-ros-refill` 절):
+
+```bash
+ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true -p rail_enabled:=true -p max_joint_speed:=0.3
+```
+
+  기동 줄 `rail on. teach=… joints=['rail_x', 'rail_y'] home_rail=[0.0, 0.0] safe=['raise', 'retreat']` 로 확인한다.
+- 검증: L1 `test/test_m0609_rail.py`(teach 검사, 접힌 자세에서만 레일, 레일 도착 대기, 레일 시한 초과 abort, 되짚기 복귀, 밀림 WARN, insert 허용오차, 레일 끔 회귀). Isaac 은 미실행이다.

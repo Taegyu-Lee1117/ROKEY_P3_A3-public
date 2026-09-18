@@ -34,7 +34,10 @@ M0609_JOINT_LIMITS = tuple(
 POSE_KEYS = ('shelf_approach', 'shelf_grasp',
              'slot_a_approach', 'slot_a_insert', 'slot_b_approach', 'slot_b_insert')
 
-Step = namedtuple('Step', ('phase', 'joints', 'gripper'))
+#: `rail` 은 레일 단계의 목표(2개)다. 그때 `joints` 는 None 이고 팔은 그대로 있는다. 레일을 안 쓰면 늘 None.
+#: 레일 teach 의 잡기·놓기 단계는 `joints` 도 `rail` 도 None 이고 그리퍼만 바꾼다.
+#: `tolerance` 는 그 팔 단계의 도착 허용오차(rad)다. None 이면 노드의 `waypoint_tolerance_rad`.
+Step = namedtuple('Step', ('phase', 'joints', 'gripper', 'rail', 'tolerance'), defaults=(None, None))
 
 
 class RefillPlanError(ValueError):
@@ -135,3 +138,103 @@ def clamp(joints, limits):
     """관절 한계로 자른다. limits 는 (low, high) 쌍의 목록."""
     return tuple(min(max(float(value), float(low)), float(high))
                  for value, (low, high) in zip(joints, limits, strict=True))
+
+
+# ---- 레일(조제실 스테이지, `rail_enabled`) ---------------------------------------------------------
+
+#: 레일 관절 수(rail_x, rail_y, m).
+RAIL_DOF = 2
+#: teach 의 슬롯 키. `slot_letter` 값과 같다.
+RAIL_SLOTS = ('a', 'b')
+
+RailTeach = namedtuple('RailTeach', ('home_joints', 'home_rail', 'safe_phases', 'slots'))
+
+
+def load_rail_teach(data):
+    """레일 teach(yaml 을 읽은 dict)를 검사해 `RailTeach` 로. 틀리면 RefillPlanError.
+
+    모양: `home: {joints: [6], rail: [2]}`, `rail_safe_phases: [phase, ...]`,
+    `slots: {a: [step, ...], b: [step, ...]}`. step 은 `{phase, rail: [2]}`(레일만), `{phase, joints: [6]}`
+    (팔만) 또는 `{phase, gripper: close|open}`(그리퍼만)이고, 팔 단계에는 `gripper` 를 붙일 수 있다(도착 뒤).
+    팔 단계에는 `tolerance_rad`(도착 허용오차, 양수)를 줄 수 있다. 투입구 바로 위처럼 여유가 적은 자세다.
+    """
+    if not isinstance(data, dict):
+        raise RefillPlanError('레일 teach 는 dict 여야 한다')
+    home = data.get('home') or {}
+    home_joints = check_joints('home.joints', home.get('joints', ()))
+    home_rail = check_joints('home.rail', home.get('rail', ()), RAIL_DOF)
+    safe = tuple(str(phase) for phase in data.get('rail_safe_phases') or ())
+    slots = data.get('slots') or {}
+    plans = {}
+    for letter in RAIL_SLOTS:
+        if letter not in slots:
+            raise RefillPlanError(f'레일 teach 에 slots.{letter} 가 없다')
+        plans[letter] = _rail_steps(letter, slots[letter], home_joints, safe)
+    return RailTeach(home_joints, home_rail, safe, plans)
+
+
+def _rail_steps(letter, raw_steps, home_joints, safe_phases):
+    """한 슬롯의 단계 목록을 Step 으로. 레일 단계는 팔이 접힌 자세(홈 또는 safe_phases)에 있을 때만 둔다."""
+    steps = []
+    arm_phase, arm_joints = 'home', home_joints
+    closed = False
+    for index, raw in enumerate(raw_steps or ()):
+        where = f'slots.{letter}[{index}]'
+        if not isinstance(raw, dict) or not raw.get('phase'):
+            raise RefillPlanError(f'{where}: phase 가 있는 dict 여야 한다')
+        phase = str(raw['phase'])
+        rail = raw.get('rail')
+        joints = raw.get('joints')
+        gripper = raw.get('gripper')
+        tolerance = raw.get('tolerance_rad')
+        if tolerance is not None:
+            if joints is None:
+                raise RefillPlanError(f'{where} {phase}: tolerance_rad 는 팔 단계에만 둔다')
+            tolerance = check_joints(f'{where}.tolerance_rad', [tolerance], 1)[0]
+            if not tolerance > 0.0:
+                raise RefillPlanError(f'{where} {phase}: tolerance_rad 는 양수여야 한다 ({tolerance})')
+        if rail is not None and joints is not None:
+            raise RefillPlanError(f'{where} {phase}: 레일과 팔을 한 단계에서 같이 움직이지 않는다')
+        if gripper not in (None, GRIP_CLOSE, GRIP_OPEN):
+            raise RefillPlanError(f'{where} {phase}: gripper 는 close 또는 open 이다 ({gripper!r})')
+        if rail is None and joints is None and gripper is None:
+            raise RefillPlanError(f'{where} {phase}: 할 일이 없다')
+        if rail is not None:
+            if gripper is not None:
+                raise RefillPlanError(f'{where} {phase}: 레일 단계에서는 그리퍼를 바꾸지 않는다')
+            if arm_phase != 'home' and arm_phase not in safe_phases:
+                raise RefillPlanError(
+                    f'{where} {phase}: 팔이 {arm_phase} 자세다. 레일은 홈·{list(safe_phases)} 자세에서만 움직인다')
+            steps.append(Step(phase, None, None, check_joints(f'{where}.rail', rail, RAIL_DOF)))
+            continue
+        if joints is not None:
+            arm_joints = check_joints(f'{where}.joints', joints)
+            arm_phase = phase
+        if gripper == GRIP_OPEN and not closed:
+            raise RefillPlanError(f'{where} {phase}: 잡기 전에 놓는다')
+        closed = closed or gripper == GRIP_CLOSE
+        steps.append(Step(phase, None if joints is None else arm_joints, gripper, None, tolerance))
+    grippers = [step.gripper for step in steps if step.gripper is not None]
+    if grippers != [GRIP_CLOSE, GRIP_OPEN]:
+        raise RefillPlanError(f'slots.{letter}: 그리퍼는 close 한 번 뒤 open 한 번이어야 한다 ({grippers})')
+    return tuple(steps)
+
+
+def rail_safe_poses(teach, letter):
+    """레일이 움직여도 되는 팔 자세: 홈과 이 슬롯에서 rail_safe_phases 에 든 팔 단계의 관절값."""
+    poses = [teach.home_joints]
+    poses += [step.joints for step in teach.slots[letter]
+              if step.joints is not None and step.phase in teach.safe_phases]
+    return tuple(poses)
+
+
+def arm_folded(joints, safe_poses, tolerance):
+    """팔이 레일을 움직여도 되는 자세 중 하나에 tolerance(rad) 이내로 있나. 관절값이 없으면 False."""
+    return any(at_pose(joints, pose, tolerance) for pose in safe_poses)
+
+
+def rail_arm_targets(teach, letter):
+    """이 슬롯 보충이 팔을 보낼 관절값(순서대로, 마지막은 홈)과 그 이름. 관절 한계 검사용."""
+    targets = [(f'slots.{letter} {step.phase}', step.joints) for step in teach.slots[letter]
+               if step.joints is not None]
+    return targets + [('home.joints', teach.home_joints)]

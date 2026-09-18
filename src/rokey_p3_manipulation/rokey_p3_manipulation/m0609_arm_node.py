@@ -25,9 +25,17 @@ v0 는 관절 공간 waypoint 티칭이다. 선반 1자리, 슬롯 a·b 의 접�
 파라미터로 받는다. 실행 중 FK·IK 솔버는 호출하지 않는다. USD 조인트 이름·관절 한계와
 teach 값은 **마스터에서 확인**한다. Isaac `selfdemo` 의 Lula IK 는 별도 실행 경로다.
 `open_loop` 이면 joint_states·holding 없이 시퀀스를 낸다(브릿지가 M0609 를 아직 안 낼 때).
+
+`rail_enabled` 면 조제실 스테이지(`sim/standalone/pharmacy_stage.py`)의 2축 레일 위 M0609 다. 레일은
+`/m0609/refill` 안에 숨긴다(계약 v1·액션 타입 불변). 레일 토픽 `/m0609/rail/joint_command`(R)·
+`/m0609/rail/joint_states`(S), 관절 `rail_x`·`rail_y`(m)는 **계약 v1 밖**이고 스테이지가 제안한 이름이다.
+보충 순서는 teach 파일(`rail_teach_file`, 기본 `config/m0609_rail_teach.yaml`)의 단계를 그대로 잇는다.
+레일은 팔이 접힌 자세(홈·`rail_safe_phases`)에 있을 때만 움직인다. 끄면(기본) 레일 토픽을 만들지 않고
+동작이 이전과 같다.
 """
 
 import contextlib
+import os
 import threading
 import time
 
@@ -55,10 +63,26 @@ from rokey_p3_manipulation.arm_node import (
 
 #: Doosan M0609 의 ROS 관절 이름 관례. USD 자산 이름은 마스터에서 확인해 파라미터로 덮는다.
 DEFAULT_JOINT_NAMES = ('joint_1', 'joint_2', 'joint_3', 'joint_4', 'joint_5', 'joint_6')
+#: 조제실 스테이지의 레일 관절(Simu 9/18 인터페이스 표). 계약 v1 밖이다.
+DEFAULT_RAIL_JOINT_NAMES = ('rail_x', 'rail_y')
+DEFAULT_RAIL_TEACH = 'm0609_rail_teach.yaml'
 
 STATUS_OK = 'ok'
 STATUS_FAILED = 'failed'
 STATUS_CANCELLED = 'cancelled'
+
+
+def default_rail_teach_path():
+    """설치된 이 패키지의 `config/m0609_rail_teach.yaml`. 레일을 켤 때만 부른다(끄면 import 도 하지 않는다)."""
+    from ament_index_python.packages import get_package_share_directory
+    return os.path.join(get_package_share_directory('rokey_p3_manipulation'), 'config', DEFAULT_RAIL_TEACH)
+
+
+def load_rail_teach_file(path):
+    """teach yaml 을 읽어 검사한다. 틀리면 기동하지 않는다(RefillPlanError)."""
+    import yaml
+    with open(path, encoding='utf-8') as handle:
+        return seq.load_rail_teach(yaml.safe_load(handle))
 
 
 class M0609ArmNode(Node):
@@ -87,6 +111,13 @@ class M0609ArmNode(Node):
         self.declare_parameter('hold_timeout_s', 2.0)
         # true 면 joint_states·holding 이 없어도 시퀀스를 낸다. 도착 확인·낙하 판정을 건너뛴다.
         self.declare_parameter('open_loop', False)
+        # 조제실 스테이지의 2축 레일. 끄면 레일 토픽을 만들지 않는다.
+        self.declare_parameter('rail_enabled', False)
+        self.declare_parameter('rail_teach_file', '')       # 빈 값 = 이 패키지 config/m0609_rail_teach.yaml
+        self.declare_parameter('rail_joint_names', list(DEFAULT_RAIL_JOINT_NAMES))
+        self.declare_parameter('rail_tolerance_m', 0.01)     # 스테이지 selfdemo 의 --rail-tolerance 기본값
+        self.declare_parameter('rail_timeout_s', 10.0)       # 레일 한 단계 도착 시한(sim s). waypoint_timeout_s 와 같다
+        self.declare_parameter('max_rail_speed', 0.2)        # m/s. 스테이지 selfdemo 가 레일을 보간한 속도(Simu)
 
         self._robot_id = self.get_parameter('robot_id').value
         self._joint_names = list(self.get_parameter('joint_names').value)
@@ -109,6 +140,21 @@ class M0609ArmNode(Node):
 
         if len(self._joint_names) != seq.DOF or len(self._limits) != seq.DOF:
             raise ValueError(f'joint_names, joint_limits 는 {seq.DOF}개여야 한다')
+        self._rail_teach = None
+        self._rail_joint_names = list(self.get_parameter('rail_joint_names').value)
+        self._rail_tolerance = float(self.get_parameter('rail_tolerance_m').value)
+        self._rail_timeout = float(self.get_parameter('rail_timeout_s').value)
+        self._max_rail_speed = float(self.get_parameter('max_rail_speed').value)
+        if self.get_parameter('rail_enabled').value:
+            if len(self._rail_joint_names) != seq.RAIL_DOF:
+                raise ValueError(f'rail_joint_names 는 {seq.RAIL_DOF}개여야 한다')
+            path = self.get_parameter('rail_teach_file').value or default_rail_teach_path()
+            self._rail_teach = load_rail_teach_file(path)
+            if self._rail_teach.home_joints != self._home:
+                self.get_logger().info(f'레일 teach 의 홈 {list(self._rail_teach.home_joints)} 을 쓴다'
+                                       '(home_joint_positions 는 쓰지 않는다).')
+            self._home = self._rail_teach.home_joints
+            self._rail_teach_path = path
         if not self.get_parameter('use_sim_time').value:
             self.get_logger().warn('use_sim_time 이 false 다. 계약 4절은 모든 노드가 sim time 이다.')
 
@@ -116,6 +162,10 @@ class M0609ArmNode(Node):
         self._joints = Freshness(STALE_JOINTS_S)
         self._holding = Freshness(STALE_STATUS_S)
         self._commanded = tuple(self._home)
+        self._rail_states = Freshness(STALE_JOINTS_S)
+        # 레일 보충에서 지나온 팔 자세(관절값, 접힌 자세인가). 끊기면 이것을 거꾸로 되짚어 접힌 자세로 돌아간다.
+        self._arm_trail = []
+        self._rail_commanded = None if self._rail_teach is None else self._rail_teach.home_rail
         self._epoch = 0
         self._goal_active = False
         self._homing = False
@@ -143,6 +193,13 @@ class M0609ArmNode(Node):
                                  QOS_HEARTBEAT, callback_group=self._callbacks)
         self.create_subscription(Event, '/events', self._on_event, QOS_LATCHED_EVENTS,
                                  callback_group=self._callbacks)
+        self._rail_command_pub = None
+        if self._rail_teach is not None:
+            # 계약 v1 밖. 조제실 스테이지가 제안한 이름이다(Simu 9/18 표, QoS 는 팔 토픽과 같다).
+            self._rail_command_pub = self.create_publisher(
+                JointState, f'{namespace}/rail/joint_command', QOS_RELIABLE)
+            self.create_subscription(JointState, f'{namespace}/rail/joint_states', self._on_rail_states,
+                                     QOS_SENSOR, callback_group=self._callbacks)
         # `arm/at_home` 는 5 Hz heartbeat 다 (계약 2.3절).
         self.create_timer(0.2, self._publish_at_home, callback_group=self._callbacks)
 
@@ -156,6 +213,10 @@ class M0609ArmNode(Node):
         self.get_logger().info(
             f'm0609_arm up. robot={self._robot_id} joints={self._joint_names} '
             f'open_loop={self._open_loop}')
+        if self._rail_teach is not None:
+            self.get_logger().info(
+                f'rail on. teach={self._rail_teach_path} joints={self._rail_joint_names} '
+                f'home_rail={list(self._rail_teach.home_rail)} safe={list(self._rail_teach.safe_phases)}')
 
     # ---- 수신 ----------------------------------------------------------
 
@@ -171,6 +232,19 @@ class M0609ArmNode(Node):
             return
         with self._lock:
             self._joints.update(values)
+
+    def _on_rail_states(self, msg):
+        """레일 2개만 뽑는다. 이름이 없으면 무시한다."""
+        index = dict(zip(msg.name, msg.position, strict=False))
+        try:
+            values = tuple(float(index[name]) for name in self._rail_joint_names)
+        except KeyError:
+            self.get_logger().warn(
+                f'rail/joint_states 에 레일 관절이 없다. 기대: {self._rail_joint_names}, 받음: {list(msg.name)}',
+                throttle_duration_sec=5.0)
+            return
+        with self._lock:
+            self._rail_states.update(values)
 
     def _on_holding(self, msg):
         with self._lock:
@@ -216,6 +290,10 @@ class M0609ArmNode(Node):
             self._joints.clear()
             self._holding.clear()
             self._commanded = tuple(self._home)
+            self._rail_states.clear()
+            self._arm_trail = []
+            if self._rail_teach is not None:
+                self._rail_commanded = self._rail_teach.home_rail
             left_home = self._left_home
         self.get_logger().info(f'RESET_DONE epoch={epoch}. 캐시를 버리고 at_home 을 다시 낸다.')
         if left_home and not self.goal_active():
@@ -229,6 +307,14 @@ class M0609ArmNode(Node):
             value = self._joints.get()
             if value is None and self._open_loop:
                 return self._commanded
+            return value
+
+    def rail_positions(self):
+        """살아 있는 레일값 2개. 1.0 s 안 오면 None. open_loop 면 마지막 명령값."""
+        with self._lock:
+            value = self._rail_states.get()
+            if value is None and self._open_loop:
+                return self._rail_commanded
             return value
 
     def gripper_holding(self):
@@ -305,6 +391,23 @@ class M0609ArmNode(Node):
             self._commanded = clamped
         return True
 
+    def send_rail_command(self, position):
+        """레일 2개를 position 으로 낸다. 관절 명령과 같은 조건(종료·barrier·움직일 이유 없음·stale)이면 내지 않는다."""
+        if self._rail_command_pub is None or self._closing.is_set() or self.fenced() or not self.moving():
+            return False
+        if self.rail_positions() is None:
+            self.get_logger().warn('rail/joint_states 가 1.0 s 없다. 레일 명령을 멈춘다.',
+                                   throttle_duration_sec=1.0)
+            return False
+        message = JointState()
+        message.header.stamp = self.get_clock().now().to_msg()
+        message.name = list(self._rail_joint_names)
+        message.position = [float(value) for value in position]
+        self._rail_command_pub.publish(message)
+        with self._lock:
+            self._rail_commanded = tuple(message.position)
+        return True
+
     def set_gripper(self, closed):
         """그리퍼 명령. true = 닫기. Isaac 쪽 구현은 simulation 레인이다. barrier·종료 중이면 안 낸다."""
         if self._closing.is_set() or self.fenced():
@@ -353,8 +456,11 @@ class M0609ArmNode(Node):
         joint = self._joint_names[index] if index < len(self._joint_names) else f'#{index}'
         return f'{name} {joint}={value:.4f} 가 한계 [{low:.4f}, {high:.4f}] 밖이다'
 
-    def move_to(self, target, cancelled=None):
-        """관절 공간 직선 경로를 궤적 점마다 낸다. 닫힌 루프면 도착까지 기다린다. 목표가 한계 밖이면 보내지 않는다."""
+    def move_to(self, target, cancelled=None, tolerance=None):
+        """관절 공간 직선 경로를 궤적 점마다 낸다. 닫힌 루프면 도착까지 기다린다. 목표가 한계 밖이면 보내지 않는다.
+
+        tolerance(rad)를 주면 도착 판정을 그 값으로 한다. 없으면 `waypoint_tolerance_rad`.
+        """
         violation = seq.limit_violation(target, self._limits)
         if violation is not None:
             self.get_logger().error(f'관절 한계 밖 목표라 보내지 않는다. {self._limit_text("target", *violation)}')
@@ -373,19 +479,97 @@ class M0609ArmNode(Node):
                 return False
         if self._open_loop:
             return True
-        return self._wait_until_reached(target, cancelled)
+        return self._wait_until_reached(target, cancelled, tolerance)
 
-    def _wait_until_reached(self, target, cancelled):
+    def _wait_until_reached(self, target, cancelled, tolerance=None):
         deadline = self.sim_now() + self._waypoint_timeout
         while self.sim_now() < deadline:
             if cancelled is not None and cancelled():
                 return False
-            if seq.at_pose(self.joint_positions(), target, self._waypoint_tolerance):
+            if seq.at_pose(self.joint_positions(), target,
+                           self._waypoint_tolerance if tolerance is None else tolerance):
                 return True
             if not self.wait(0.05, cancelled):
                 return False
         self.get_logger().warn(f'waypoint 도착 못 함 ({self._waypoint_timeout} s sim).')
         return False
+
+    def _fold_tolerance(self):
+        return max(self._waypoint_tolerance, self._home_tolerance)
+
+    def move_rail_to(self, target, safe_poses, cancelled=None):
+        """레일을 target 으로 보간해 낸다. 팔이 접힌 자세(safe_poses)가 아니면 한 점도 내지 않고 False.
+
+        스테이지는 명령을 드라이브 목표로 바로 넣고 보간하지 않는다(Simu). 그래서 `max_rail_speed` 로 점을 촘촘히 낸다.
+        닫힌 루프면 rail/joint_states 가 `rail_tolerance_m` 안에 들 때까지 `rail_timeout_s`(sim) 기다린다.
+        """
+        arm = self.joint_positions()
+        if not seq.arm_folded(arm, safe_poses, self._fold_tolerance()):
+            self.get_logger().error(f'팔이 접힌 자세(홈·{list(self._rail_teach.safe_phases)})가 아니라 '
+                                    f'레일을 움직이지 않는다. 팔={None if arm is None else [round(v, 4) for v in arm]}')
+            return False
+        current = self.rail_positions()
+        if current is None:
+            self.get_logger().warn('rail/joint_states 가 없어 레일을 움직이지 않는다.')
+            return False
+        step = max(1e-4, self._max_rail_speed / max(1.0, self._command_rate_hz))
+        period = 1.0 / max(1.0, self._command_rate_hz)
+        for point in seq.interpolate(current, target, step):
+            if cancelled is not None and cancelled():
+                return False
+            if not self.send_rail_command(point):
+                return False
+            if not self.wait(period, cancelled):
+                return False
+        if self._open_loop:
+            return True
+        deadline = self.sim_now() + self._rail_timeout
+        while self.sim_now() < deadline:
+            if cancelled is not None and cancelled():
+                return False
+            if seq.at_pose(self.rail_positions(), target, self._rail_tolerance):
+                return True
+            if not self.wait(0.05, cancelled):
+                return False
+        self.get_logger().warn(f'레일 도착 못 함 ({self._rail_timeout} s sim). 목표 {list(target)} '
+                               f'현재 {self.rail_positions()}')
+        return False
+
+    def _rail_home(self, stopped):
+        rail = self.rail_positions()
+        if rail is not None and seq.at_pose(rail, self._rail_teach.home_rail, self._rail_tolerance):
+            return True
+        return self.move_rail_to(self._rail_teach.home_rail, self._all_safe_poses(), cancelled=stopped)
+
+    def _all_safe_poses(self):
+        return tuple(pose for letter in seq.RAIL_SLOTS for pose in seq.rail_safe_poses(self._rail_teach, letter))
+
+    def _go_home(self, joints, stopped):
+        """팔(레일을 쓰면 레일도)을 홈으로. 둘 다 도착했으면 True.
+
+        레일을 쓰면 팔 → 레일 → 팔 순서다. 팔이 접힌 자세가 아니면(단계 중간에 끊김) 지나온 팔 자세를 거꾸로 되짚어
+        가장 가까운 접힌 자세로 간다. 레일이 선반 앞에 있을 때 홈 자세로 곧장 가면 팔이 선반에 닿을 수 있어서다
+        (Simu 9/18: 홈 자세로 레일이 선반 쪽에 가다 베이스 y 0.48 에서 막혔다, 판단). 온 길은 한 번 지나간 길이다.
+        그 뒤 레일 홈(스테이지 selfdemo 순서: retreat 자세로 레일 홈), 마지막에 팔 홈이다.
+        """
+        if self._rail_teach is None:
+            return seq.at_pose(joints, self._home, self._home_tolerance) or self.move_to(self._home, cancelled=stopped)
+        if not seq.arm_folded(joints, self._all_safe_poses(), self._fold_tolerance()):
+            for pose, safe in reversed(self._arm_trail[:-1]):
+                if not self.move_to(pose, cancelled=stopped):
+                    return False
+                if safe:
+                    break
+            else:
+                self.get_logger().error('팔이 접힌 자세가 아니고 되짚을 경로가 없다. 레일·팔 홈 복귀를 하지 않는다.')
+                return False
+        if not self._rail_home(stopped):
+            return False
+        if not (seq.at_pose(self.joint_positions(), self._home, self._home_tolerance)
+                or self.move_to(self._home, cancelled=stopped)):
+            return False
+        self._arm_trail = []
+        return True
 
     def start_homing(self):
         """결과를 돌려준 뒤에 홈으로 간다. 그동안 at_home 은 false 다."""
@@ -409,8 +593,7 @@ class M0609ArmNode(Node):
             joints = self._wait_for_joints(stopped)
             if joints is None:
                 return
-            if (seq.at_pose(joints, self._home, self._home_tolerance)
-                    or self.move_to(self._home, cancelled=stopped)):
+            if self._go_home(joints, stopped):
                 with self._lock:
                     self._left_home = False
         finally:
@@ -509,8 +692,7 @@ class M0609ArmNode(Node):
         if stopped() or self.fenced():
             return False
         joints = self._wait_for_joints(stopped)
-        if joints is not None and (seq.at_pose(joints, self._home, self._home_tolerance)
-                                   or self.move_to(self._home, cancelled=stopped)):
+        if joints is not None and self._go_home(joints, stopped):
             with self._lock:
                 self._left_home = False
             return True
@@ -536,6 +718,22 @@ class M0609ArmNode(Node):
                     or self.sim_now() > deadline)
 
         letter = seq.slot_letter(goal.slot)
+        if self._rail_teach is None:
+            failure = self._run_fixed_steps(goal_handle, deadline, cancelled)
+        else:
+            failure = self._run_rail_steps(goal_handle, letter, deadline, cancelled)
+        if failure is not None:
+            return failure
+
+        # lot 은 지어내지 않는다. goal 에 lot 이 있으면 그대로 되돌리고 없으면 빈 값이다(계약 2.1절 끝).
+        lot_id = str(getattr(goal, 'lot_id', '') or '')
+        detail = f'{goal.item_id} slot {letter}' + (f' lot {lot_id}' if lot_id else '')
+        self.publish_event(Event.REFILL_DONE, detail=detail)
+        return STATUS_OK, '', lot_id
+
+    def _run_fixed_steps(self, goal_handle, deadline, cancelled):
+        """레일 없는 고정 받침(v0): 티칭 waypoint 여섯 단계. 끝까지 가면 None, 아니면 (status, detail, lot_id)."""
+        goal = goal_handle.request
         steps = seq.plan_refill(goal.slot, self._poses)
         violation = seq.plan_limit_violation(goal.slot, self._poses, self._home, self._limits)
         if violation is not None:
@@ -552,23 +750,76 @@ class M0609ArmNode(Node):
             # 여는 단계(insert)도 이송이다. 열기 전에 봐야 떨어뜨린 채 REFILL_DONE 을 내지 않는다.
             if step.phase in seq.CARRYING_PHASES and self.dropped():
                 return STATUS_FAILED, f'{step.phase}: 이송 중 holding false (낙하)', ''
-            if step.gripper == seq.GRIP_CLOSE:
-                self.set_gripper(True)
-                if not self.wait(self._grasp_settle, cancelled):
-                    return self._stopped(goal_handle, deadline, 'grasp: settle 중단')
-                if not self._wait_for_hold(cancelled):
-                    return self._stopped(goal_handle, deadline,
-                                         f'grasp: holding 이 {self._hold_timeout} s 안에 true 가 되지 않았다')
-            elif step.gripper == seq.GRIP_OPEN:
-                self.set_gripper(False)
-                if not self.wait(self._release_settle, cancelled):
-                    return self._stopped(goal_handle, deadline, 'insert: settle 중단')
+            failure = self._apply_gripper(goal_handle, step, deadline, cancelled)
+            if failure is not None:
+                return failure
+        return None
 
-        # lot 은 지어내지 않는다. goal 에 lot 이 있으면 그대로 되돌리고 없으면 빈 값이다(계약 2.1절 끝).
-        lot_id = str(getattr(goal, 'lot_id', '') or '')
-        detail = f'{goal.item_id} slot {letter}' + (f' lot {lot_id}' if lot_id else '')
-        self.publish_event(Event.REFILL_DONE, detail=detail)
-        return STATUS_OK, '', lot_id
+    def _run_rail_steps(self, goal_handle, letter, deadline, cancelled):
+        """레일 위 M0609: teach 파일의 단계를 순서대로. 끝까지 가면 None, 아니면 (status, detail, lot_id).
+
+        레일 단계는 팔이 접힌 자세일 때만 명령한다(`move_rail_to`). 레일 시한 초과·도착 실패는 팔 이동 실패와
+        같이 `success=false` 다. 그리퍼가 닫혀 있는 동안(잡기 뒤, 놓기 전)은 매 단계 뒤 낙하를 본다.
+        """
+        teach = self._rail_teach
+        item = goal_handle.request.item_id
+        for name, joints in seq.rail_arm_targets(teach, letter):
+            violation = seq.limit_violation(joints, self._limits)
+            if violation is not None:
+                detail = self._limit_text(name, *violation)
+                self.get_logger().error(f'Refill {item}: 관절 한계 밖이라 보내지 않는다. {detail}')
+                return STATUS_FAILED, detail, ''
+        safe = seq.rail_safe_poses(teach, letter)
+        self._arm_trail = [(teach.home_joints, True)]
+        rail_target = teach.home_rail
+        self.set_gripper(False)
+        for step in teach.slots[letter]:
+            if cancelled():
+                # 그리퍼만 바꾸는 단계(grasp·release)는 이동이 없어 취소를 못 본다. 닫기 전에 멈춘다.
+                return self._stopped(goal_handle, deadline, f'{step.phase}: 시작 전 중단')
+            self._publish_feedback(goal_handle, step.phase)
+            if step.rail is not None:
+                if not self.move_rail_to(step.rail, safe, cancelled):
+                    return self._stopped(goal_handle, deadline, f'{step.phase}: 레일 이동 실패')
+                # 레일 단계 직전 팔 자세는 늘 접힌 자세다(load_rail_teach 가 검사). 되짚기는 레일 이동을 건너지 않는다.
+                rail_target = step.rail
+            elif step.joints is not None:
+                self._arm_trail.append((step.joints, step.phase in teach.safe_phases))
+                if not self.move_to(step.joints, cancelled, step.tolerance):
+                    return self._stopped(goal_handle, deadline, f'{step.phase}: 이동 실패')
+                self._warn_rail_drift(step.phase, rail_target)
+            if self.dropped():
+                return STATUS_FAILED, f'{step.phase}: 이송 중 holding false (낙하)', ''
+            failure = self._apply_gripper(goal_handle, step, deadline, cancelled)
+            if failure is not None:
+                return failure
+        return None
+
+    def _warn_rail_drift(self, phase, rail_target):
+        """팔이 도착했을 때 레일이 목표에서 `rail_tolerance_m` 넘게 밀려 있으면 WARN 한 줄. 실패로 보지는 않는다.
+
+        스테이지 selfdemo 에서 투입구 insert 동안 레일이 rail_y 하한까지 밀렸다(Simu 9/18, 레일 드라이브가 팔보다 약함).
+        그러면 팔 관절이 맞아도 TCP 가 어긋난다. 원인을 로그로 남긴다.
+        """
+        rail = self.rail_positions()
+        if rail is not None and not seq.at_pose(rail, rail_target, self._rail_tolerance):
+            self.get_logger().warn(f'{phase}: 레일이 밀려 있다. 목표 {list(rail_target)} 현재 '
+                                   f'{[round(value, 4) for value in rail]} (허용 {self._rail_tolerance} m)')
+
+    def _apply_gripper(self, goal_handle, step, deadline, cancelled):
+        """단계 끝의 그리퍼. 닫으면 settle 뒤 holding 을 기다리고, 열면 settle 만. 문제없으면 None."""
+        if step.gripper == seq.GRIP_CLOSE:
+            self.set_gripper(True)
+            if not self.wait(self._grasp_settle, cancelled):
+                return self._stopped(goal_handle, deadline, f'{step.phase}: settle 중단')
+            if not self._wait_for_hold(cancelled):
+                return self._stopped(goal_handle, deadline,
+                                     f'{step.phase}: holding 이 {self._hold_timeout} s 안에 true 가 되지 않았다')
+        elif step.gripper == seq.GRIP_OPEN:
+            self.set_gripper(False)
+            if not self.wait(self._release_settle, cancelled):
+                return self._stopped(goal_handle, deadline, f'{step.phase}: settle 중단')
+        return None
 
     def _wait_for_hold(self, cancelled):
         """닫은 뒤 holding 이 true 가 될 때까지. open_loop 면 묻지 않는다."""
