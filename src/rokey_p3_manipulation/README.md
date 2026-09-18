@@ -236,9 +236,10 @@ ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true -p rai
   - IK 시드 여러 개의 해 중 여유가 가장 큰 것을 쓴다. 넣기 구간은 칸 위치와 무관해 종류마다 한 번만 푼다.
   - 잡은 약통↔자기 수납(RoundBin*·DispenserFront*)은 여유에서 빼고 치수(지름 < 안지름, 단면 < 열림)로 본다.
   - 계획은 `refill_sequence.validate_plan` 으로 teach 와 같은 규칙을 다시 검사한다.
-  - 지금 장면(Simu 6543ec4)에서 바닥 선반 아랫단 4칸(약통 z 0.36)은 통과 자세가 없어 건너뛴다(link_2 ↔ 승강판·선반 옆판·윗판).
+  - 바닥 선반 받침 0.30 이던 장면(Simu 6543ec4)에서는 아랫단 4칸(약통 z 0.36)이 통과 자세가 없었다(link_2 ↔ 승강판·선반 옆판·윗판).
+    재범 결정으로 받침을 0.55 로 올렸다(Simu c40c3f3, 약통 z 0.61/0.91/1.24/1.54). 이제 16칸 모두 통과한다. 계획 없는 칸이 생기면 처음부터 고르지 않는다.
 - feedback 에 `plan cell=<칸> kind=<종류> seed=<n> draw=<n>` 한 줄을 낸 뒤 단계 이름이 이어진다.
 - 5분 연속 구동기 `refill_soak`: `/m0609/refill` goal 을 `duration_s` 동안 연달아 보낸다(item·slot 시드 랜덤). 줄마다 시각·item·slot·종류·칸·결과·소요 s, 끝에 요약(`out_file` 이면 JSONL). orchestrator 와 같이 띄우지 않는다.
 - 파라미터(기본값): `scene_version`(1), `inventory_topic`(`/m0609/shelf/inventory`), `v2_rail_joint_names`(rail_x·rail_y·rail_z), `v2_rail_max_speed`(0.8 ×3), `v2_rail_max_accel`(1.0 ×3),
   `v2_seed`(0), `v2_ik_seeds`(12), `v2_min_clearance`(0.01), `v2_max_skips`(3), `v2_collision_file`(설치된 `config/m0609_collision.yaml`).
-- 검증: L1 `test/test_scene_v2.py`(같은 시드 같은 순서, 종류·있음 필터, IK 해 고르기·여유 부족 거부, 계획의 레일 z 안전 순서, 건너뛰기, 구동기 요약). 장면은 `test/data/pharmacy_v2.json`(Simu 6543ec4 의 `pharmacy_layout_json.py --scene v2`). Isaac 미실행.
+- 검증: L1 `test/test_scene_v2.py`(같은 시드 같은 순서, 종류·있음 필터, IK 해 고르기·여유 부족 거부, 계획의 레일 z 안전 순서, 건너뛰기, 구동기 요약). 장면은 `test/data/pharmacy_v2.json`(Simu c40c3f3 의 `pharmacy_layout_json.py --scene v2`). Isaac 미실행.

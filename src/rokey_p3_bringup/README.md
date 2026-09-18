@@ -298,7 +298,10 @@ stub 구성은 `stub_sim` 기본값. epoch 마다 `events.jsonl` 이름 순서, 
 L2 fixture 는 `l2_teardown.teardown_nodes` 로 내린다. rclpy `destroy_node` 는 액션 서버·클라이언트를 없애지 않아, 그대로 두면
 노드·participant 가 같은 pytest 프로세스에 남아 뒤 테스트의 그래프에 같은 이름의 서버가 겹친다(9/18 #168 CI, `/m0609/refill` 서버 10개).
 fixture 는 `rclpy.init` 전에 `assert_no_leftovers` 로 이 프로세스에 handle 이 살아 있는 액션 엔티티가 없는지 보고, 있으면 목록을 싣고 실패한다.
-`test_l2_teardown.py` 가 두 경우(destroy_node 만 하면 남음, 도우미면 0)를 본다.
+내림 순서는 협력 종료(`close()` 가 있는 노드의 close) → 진행 중 goal 이 끝나기를 기다림 → executor 멈춤과 spin·작업 스레드 join
+(살아 있으면 노드를 내리지 않고 실패) → 액션 엔티티 destroy → `destroy_node` 다. rclpy 7.1.11 의 `Executor.shutdown` 은 진행 중 callback 을
+기다리지 않아 작업 스레드를 직접 join 한다. `assert_no_leftovers` 는 gc 전에 먼저 센다(자동 gc 로만 치워질 누락도 잡는다).
+`test_l2_teardown.py` 가 destroy_node 만 하면 남음, 도우미면 0, 실행 중 goal 이 close 로 빠져나옴, close 를 무시하는 goal 은 다 내린 뒤 실패를 본다.
 CI 의 `colcon test` step 은 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, run 마다 다른 `ROS_DOMAIN_ID`, `--executor sequential`(패키지 테스트를 동시에 돌리지 않음)로 돈다(`ci.yml`). 마스터 PC 의 launch 에는 적용하지 않는다.
 
 ## 내리기

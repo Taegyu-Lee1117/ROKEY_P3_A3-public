@@ -1,6 +1,6 @@
 """L1. 레일 보충 v2(scene_version 2): 칸 랜덤, IK 해 고르기, 여유 부족 칸 건너뛰기, 레일 z 안전 순서, 연속 구동기.
 
-장면은 `test/data/pharmacy_v2.json` 이다. Simu `fix/sim-v2-lift-column` 6543ec4 에서
+장면은 `test/data/pharmacy_v2.json` 이다. Simu `feat/sim-v2-shelf-plinth055` c40c3f3(받침 0.55) 에서
 `python3 sim/standalone/pharmacy_layout_json.py --scene v2` 로 뽑았다(치수 임시).
 """
 import json
@@ -379,3 +379,18 @@ def test_cells_known_to_have_no_plan_are_not_drawn(nodes, monkeypatch):
     finally:
         node.set_goal_active(False)
         node.plant.stop()
+
+
+def test_every_cell_of_the_current_scene_has_a_plan():
+    """재범 9/18 결정(받침 0.55): 16칸 모두 기본 후보로 계획이 나온다(잡기·넣기 여유 1 cm 이상, 레일 한계 5 cm 안쪽)."""
+    s = scene()
+    tcp, boxes = collision()
+    legs = {}
+    for cell in s.cells:
+        steps, why, value = V.plan_refill(model(), s, cell, boxes, tcp, P.default_seeds(HOME, 12, seed=1),
+                                          V.DEFAULT_PARAMS, HOME, place_cache=legs)
+        assert steps is not None, why
+        assert value >= V.DEFAULT_PARAMS.min_clearance
+        for step in steps:
+            if step.rail is not None:
+                assert V.rail_margin(step.rail, s) >= V.DEFAULT_PARAMS.rail_limit_margin - 1e-9
