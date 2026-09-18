@@ -27,6 +27,10 @@ COLORS = {
     # (moves along the beam, carries the robot) blue.
     "rail_track": (0.95, 0.80, 0.10), "rail_beam": (0.95, 0.50, 0.10), "carriage_y": (0.20, 0.45, 0.85),
     "carriage_z": (0.25, 0.70, 0.35), "canister_module": (0.55, 0.30, 0.80), "round_bin": (0.20, 0.35, 0.85),
+    # v2 shelves by position (재범 실습6: the four shelves read as one rectangle): floor left/right, upper left/right.
+    "shelf_floor_left": (0.80, 0.80, 0.84), "shelf_floor_right": (0.66, 0.70, 0.76),
+    "shelf_upper_left": (0.86, 0.74, 0.56), "shelf_upper_right": (0.74, 0.60, 0.42),
+    "shelf_frame_floor": (0.25, 0.27, 0.30), "shelf_frame_upper": (0.35, 0.22, 0.12),
 }
 RAIL_TRACK_HEIGHT = 0.08  # visible X tracks (were base_height 0.05, same grey as the floor parts)
 
@@ -124,6 +128,44 @@ def wall_boxes(wall_x, y_range, height, thickness, opening_y, opening_z, door_y,
         cursor = high
     piece("Wall_after", cursor, y_high, 0.0, height)
     return boxes
+
+
+RAIL_LINKS = ("Base", "CarriageX", "CarriageY", "CarriageZ")
+RAIL_LINK_JOINTS = {"Base": (), "CarriageX": ("rail_x",), "CarriageY": ("rail_x", "rail_y"),
+                    "CarriageZ": ("rail_x", "rail_y", "rail_z")}
+
+
+def rail_link_parts(x_stroke, y_limits, base_height, carriage_height, lift=False, collide_carriages=False):
+    """Boxes of the moving rail links, in each link's frame (link origin = rail origin + (0, 0, base_height / 2) at
+    joint zero; CarriageX moves with rail_x, CarriageY with rail_x and rail_y, CarriageZ with all three).
+    {link: [(name, center, size, color, collide)]}. Shared by scene.py (prims) and the v2 layout JSON (the arm's
+    clearance model), so both use the same numbers. The base track always collides; carriage parts only when
+    collide_carriages (v2, 실습7-a 9/18: the robot passed through its own rail)."""
+    beam_z = RAIL_TRACK_HEIGHT + 0.05 - base_height / 2.0
+    left_y, right_y = y_limits[0] - 0.05, y_limits[1] + 0.05
+    beam = COLORS["rail_beam"]
+    plate = 0.04 if lift else 0.0
+    pedestal_h = carriage_height - base_height - plate
+    top = carriage_height - base_height / 2.0
+    guide = min(0.40, max(0.05, pedestal_h))  # visual marker beside the pedestal, never below the floor
+    c = bool(collide_carriages)
+    parts = {
+        "Base": [("Track", (0.0, 0.0, 0.0), (x_stroke + 0.4, 0.10, base_height), COLORS["rail"], True)],
+        "CarriageX": [("YBeam", (0.0, (left_y + right_y) / 2.0, beam_z), (0.14, right_y - left_y + 0.12, 0.06), beam,
+                       c),
+                      ("TruckLeft", (0.0, left_y, beam_z - 0.04), (0.24, 0.12, 0.06), beam, c),
+                      ("TruckRight", (0.0, right_y, beam_z - 0.04), (0.24, 0.12, 0.06), beam, c)],
+        "CarriageY": [("Pedestal", (0.0, 0.0, base_height / 2.0 + pedestal_h / 2.0), (0.22, 0.22, pedestal_h),
+                       COLORS["carriage"], c),
+                      ("YCarriage", (0.0, 0.0, beam_z + 0.05), (0.30, 0.26, 0.05), COLORS["carriage_y"], c)],
+    }
+    if lift:
+        # The robot's base_link sits on the plate; the plate stays visual so it never fights the base (our choice).
+        parts["CarriageZ"] = [("LiftPlate", (0.0, 0.0, top - plate / 2.0), (0.28, 0.28, plate), COLORS["carriage_z"],
+                               False),
+                              ("LiftGuide", (0.0, -0.13, top - plate - guide / 2.0), (0.04, 0.02, guide),
+                               COLORS["carriage_z"], False)]
+    return parts
 
 
 def rail_boxes(origin, x_stroke, y_limits, base_height, carriage_height):

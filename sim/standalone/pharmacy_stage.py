@@ -75,8 +75,10 @@ PRESETS = {
                         "rail_drive": VERIFIED_RAIL_DRIVE},
     # Scene v2 (재범 9/18): 3-axis rail, four shelves, cylinder + module canisters, round bin and module hole; the
     # arm node drives it like demo-ros-refill. Placeholder dimensions (p3sim/layout_v2.py).
+    # v2 rail drive: 실습7-a (9/18) pushed the rail 0.05-0.10 m on module inserts with (1e5, 1e4, 5e4) against the
+    # arm's 1e8 drives. The 2b846f2 stage default (1e7, 1e5, 1e8) is our choice; no G-1 Isaac comparison ran.
     "demo-ros-refill-v2": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 5.0,
-                           "rail_drive": VERIFIED_RAIL_DRIVE, "scene": "v2"},
+                           "rail_drive": [1e7, 1e5, 1e8], "scene": "v2"},
     # No ROS: belt dispensing and the rail refill loop forever (what 마클2 runs for selfdemo refills).
     "selfdemo-refill": {"mode": "selfdemo", "loop": 0, "refill_loop": 0, "rail_drive": VERIFIED_RAIL_DRIVE},
 }
@@ -129,6 +131,8 @@ def build_parser():
     parser.add_argument("--belt-presurface", action="store_true",
                         help="apply PhysxSurfaceVelocityAPI (enabled, velocity 0) to the belt before the first play. "
                              "9/17 master02: no effect on the 1.6x speed of the scaled-cube body (5/5)")
+    parser.add_argument("--rail-overlap-every", type=int, default=12,
+                        help="updates between checks of the robot overlapping its own rail parts (0 = off)")
     parser.add_argument("--no-contact-log", action="store_true",
                         help="do not log contacts of the rail/M0609 bodies and the pick canister (재범 실습1 P2)")
     parser.add_argument("--kit-log-verbose", action="store_true",
@@ -275,7 +279,26 @@ def parse_args(argv=None):
         parser.error(f"--rail-y-limits: lower must be below upper, got {args.rail_y_limits}")
     if args.rail_origin_y is not None:
         args.rail_origin = (args.rail_origin[0], args.rail_origin_y, args.rail_origin[2])
+    tokens = sys.argv[1:] if argv is None else list(argv)
+    def given(flag):
+        return any(t == flag or t.startswith(flag + "=") for t in tokens)
+
+    if args.scene == "v2":  # v2 defaults for these two; v1 keeps ROOM's, an explicit argument wins
+        if not given("--rail-x-stroke"):
+            args.rail_x_stroke = V2["rail_x_stroke"]
+        if not given("--carriage-height"):
+            args.carriage_height = V2["carriage_height"]
     return args
+
+
+def v2_rail_info(args):
+    """The inventory's `rail` block: joint names, limits, base origin and the rail's own parts (arm clearance)."""
+    return {"names": list(RAIL_JOINTS_V2),
+            "limits": [[-args.rail_x_stroke / 2, args.rail_x_stroke / 2], list(args.rail_y_limits),
+                       list(args.rail_z_limits)],
+            "origin": [args.rail_origin[0], args.rail_origin[1], args.rail_origin[2] + args.carriage_height],
+            "parts": layout_v2.rail_parts(args.rail_origin, args.rail_x_stroke, args.rail_y_limits,
+                                          ROOM["rail_base_height"], args.carriage_height)}
 
 
 def room(args):
@@ -319,7 +342,7 @@ def room(args):
                         roomlib.COLORS["belt_frame"], "fixed") for i, f in enumerate((0.1, 0.5, 0.9))]
     boxes = shelf + dispenser + wall + rails + loading + legs
     if v2 is not None:
-        v2["obstacles"] = [layout_v2.aabb_of(box) for box in shelf + dispenser if box.kind == "fixed"]
+        v2["obstacles"] = [layout_v2.aabb_of(box) for box in shelf + dispenser + rails if box.kind == "fixed"]
     return {"boxes": boxes, "cells": cells, "inlets": inlets, "belt_start": belt_start, "v2": v2}
 
 
@@ -1091,11 +1114,7 @@ def run(args):
             message = layout_v2.inventory(layout["v2"]["cells"], present, layout["v2"]["targets"],
                                           layout["v2"]["obstacles"], ros_refill.get("last_release"),
                                           bridge.stamp(sim_clock["last"]),
-                                          rail={"names": list(arm["rail"]),
-                                                "limits": [[-args.rail_x_stroke / 2, args.rail_x_stroke / 2],
-                                                           list(args.rail_y_limits), list(args.rail_z_limits)],
-                                                "origin": [args.rail_origin[0], args.rail_origin[1],
-                                                           args.rail_origin[2] + args.carriage_height]})
+                                          rail=v2_rail_info(args))
             arm_ros.publish_inventory(json.dumps(message, separators=(",", ":")))
             log(f"refill_ros inventory present={sum(present.values())}/{len(present)} "
                 f"last_release={ros_refill.get('last_release')}")
@@ -1120,6 +1139,34 @@ def run(args):
                                orientation=np.array(refill.quat_multiply(link_quat, local_quat)))
             obj.set_linear_velocity(np.zeros(3))
             obj.set_angular_velocity(np.zeros(3))
+
+        rail_overlap = {"pairs": diag.ContactPairLog(every_s=2.0), "parts": None, "count": 0}
+
+        def check_rail_overlap():
+            """Robot vs its own rail parts (재범 실습7-a: "M0609 가 베이스가 되는 레일을 관통"). Logged, not blocked."""
+            if arm is None or args.rail_overlap_every <= 0 or "rail_idx" not in arm:
+                return
+            rail_overlap["count"] += 1
+            if rail_overlap["count"] % args.rail_overlap_every:
+                return
+            if rail_overlap["parts"] is None:
+                rail_overlap["parts"] = layout_v2.rail_parts(args.rail_origin, args.rail_x_stroke, args.rail_y_limits,
+                                                             ROOM["rail_base_height"], args.carriage_height,
+                                                             lift=args.scene == "v2")
+            positions = arm["articulation"].get_joint_positions()
+            if positions is None:
+                return
+            rail_now = dict(zip(("x", "y", "z"), map(float, positions[arm["rail_idx"]]), strict=False))
+            try:
+                hits = diag.robot_rail_overlaps(rail_overlap["parts"], rail_now, arm["robot_prim"] + "/")
+            except Exception as exc:  # diagnostics must not end the stage
+                log(f"rail_overlap check failed {type(exc).__name__}: {exc}")
+                args.rail_overlap_every = 0
+                return
+            for part, body in hits:
+                if rail_overlap["pairs"].add(part, body, sim_clock["last"]):
+                    log(f"rail_overlap part={part} robot={body} rail={common.format_values(list(rail_now.values()))} "
+                        f"count={rail_overlap['pairs'].count(part, body)} sim_time={sim_clock['last']:.3f}")
 
         def something_held():
             demo = arm.get("demo") if arm is not None else None
@@ -1549,6 +1596,7 @@ def run(args):
             trace.mark("world.step")
             step_world()
             updates += 1
+            check_rail_overlap()
             observe_belt()
             now = time.monotonic()
             if arm_ros is not None and arm is not None and now >= next_arm_states:

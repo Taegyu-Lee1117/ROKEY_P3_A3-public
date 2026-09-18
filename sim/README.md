@@ -792,7 +792,7 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 
 실제 시나리오에 가깝게 바꾼 장면이다. **치수는 전부 임시값**이고(`p3sim/layout_v2.py` `default_v2()`, 출처 "임시"), 세준 실제 USD 로 옮길 때 바뀐다. 기존 장면·preset(`demo-ros`, `demo-ros-refill`, `selfdemo-refill`)은 그대로이고 `--scene v2`(또는 새 preset)로만 켠다. v2 는 팔 노드가 구동한다(스테이지 selfdemo 보충 없음). **Isaac 미실행.**
 
-- **레일 3축**: `rail_x` ±1.20, `rail_y` −0.10..0.33, **`rail_z` 0..0.60**(`--rail-z-limits`, 녹색 승강판. 팔 IK 가 위 선반 윗단 위 접근을 `rail_z` 0.40 에서만 풀어, 한계에 붙은 목표가 덜 가는 9/17 전례를 피해 0.20 m 여유를 둠). 베이스 = (`rail_x`, 0.30 + `rail_y`, 0.60 + `rail_z`). `/m0609/rail/*` 이름이 [`rail_x`, `rail_y`, `rail_z`] 가 된다(v1 장면에 `rail_z` 를 보내면 그 메시지는 통째로 버려진다).
+- **레일 3축**: `rail_x` ±1.40, `rail_y` −0.10..0.33, **`rail_z` 0..1.10**(`--rail-z-limits`, 녹색 승강판. 팔 IK 가 위 선반 윗단 위 접근을 `rail_z` 0.40 에서만 풀어, 한계에 붙은 목표가 덜 가는 9/17 전례를 피해 0.20 m 여유를 둠). 베이스 = (`rail_x`, 0.30 + `rail_y`, 0.25 + `rail_z`)(v2 받침 0.25, 9/18 실습7-a 뒤). `/m0609/rail/*` 이름이 [`rail_x`, `rail_y`, `rail_z`] 가 된다(v1 장면에 `rail_z` 를 보내면 그 메시지는 통째로 버려진다).
 - **선반 4개**(앞면 y 0.75, 깊이 0.32, 칸 0.30×0.30, 2열×2단): 바닥 `floor_left`(x −1.30..−0.70)·`floor_right`(x −0.60..0.00), 그 위에 `upper_left`·`upper_right`(바닥 z 0.90). 위 선반 윗단만 위가 열려 있다(`access: top`), 나머지는 앞 접근(`front`).
 - **약통 2종, 칸마다 하나(16개)**: 바닥 선반 = `cylinder`(지름 0.07, 높이 0.12, 품목 `drug-amox`), 위 선반 = `module`(x 0.06 × y 0.10 × z 0.14 세움, 품목 `drug-ibu`). 배정은 임시.
 - **원형 수납통(round)**: 조제기 앞 받침판 위, 중심 (0.90, 0.56), 안지름 0.10, 안쪽 바닥 z 0.86, 테두리 z 0.98. 원통을 위에서 넣는다.
@@ -801,6 +801,17 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 - **판정**: 닫기 명령 틱에 TCP–약통 중심이 `--hold-distance`(0.08) 안인 가장 가까운 약통을 붙인다. 열 때 약통 중심이 수납통 안쪽 원기둥 안이면 `target=round`, 앞면을 넘어(절반 넘게) 구멍 단면 안이면 `module`, 아니면 `none`(`refill_ros released cell=… type=… target=…`). 놓고 `--respawn-delay-s`(2.0 sim s) 뒤 원래 칸으로 돌아간다 — 5분 연속 보충이 끊기지 않는다.
 - **재고 토픽** `/m0609/shelf/inventory`(std_msgs/String JSON, reliable + transient local, depth 1): 기동·집힘·놓기·재배치 때 전체를 낸다. `items`(item_id → type), `rail`(이름·한계·베이스 원점), 칸마다 `cell`·`canister_id`·`item`·`type`·`access`·`present`·`pose.xyz`(약통 중심)·`size`, `targets`(round·module), `obstacles`(월드 축 정렬 `name`·`center`·`size` — 팔 #168 clearance 모델과 같은 꼴), `last_release`. 계약 v1 밖(팔 세션과 맞춘 제안).
 - Isaac 없이 같은 JSON: `python3 sim/standalone/pharmacy_layout_json.py --scene v2`.
+- 실습7-a(9/18, main `e558ee2` + 팔 v2, goal 6/6) 뒤 고친 것(미실행):
+  - 레일이 밀림: 모듈 넣기에서 레일이 x 1.2000(한계)·z 0.4787(목표 0.576)로 튀었다가 돌아왔다(관측). 레일 드라이브(1e5/1e4/5e4)가 팔(1e8)보다 약하다고 보고(판단) v2 preset 만 (1e7, 1e5, 1e8)로 올렸다. 2b846f2 의 스테이지 기본과 같은 값이고, G-1 Isaac 비교는 없었다(우리 선택값). v1 preset 은 검증값 그대로다.
+  - 한계 여유: 넣기 목표가 x 1.150(상한 1.20)·z 0.576(상한 0.60)이었다. v2 기본을 `rail_x` ±1.40(`--rail-x-stroke` 2.8, v2 에서만)으로 넓혔다. 칸·수납 좌표는 그대로다.
+  - 베이스 높이: 재범 "집을 때 로봇 베이스가 약통 높이 근처·홈 자세보다 낮게, 최단 거리"(원문은 실습7-a 재관찰). 받침 0.60 으로는 베이스가 바닥 칸 약통(z 0.36)보다 낮아질 수 없어, v2 만 받침 0.25(`--carriage-height`, v2 에서만)와 `rail_z` 0..1.10(베이스 z 0.25..1.35)로 바꿨다(작전 승인, 임시값). 재고 JSON `rail.origin` z 0.25. 레일 높이 선택은 팔 계획이 한다.
+  - 로봇이 제 레일을 뚫고 지나감: 레일 캐리지 부품은 충돌이 없는 시각 부품이고, 로봇과 레일이 한 articulation 이라 self-collision 도 꺼져 있다. 그래서 물리로 막지 않고, 접촉 보고로도 안 보인다(코드 확인). 조치: (1) 재고 JSON `rail.parts` 에 레일 부품 상자(레일 0 일 때 월드 bbox, 옮기는 축 `moves`, `collision`)를 넣어 팔 계획이 피한다. (2) 스테이지가 12 업데이트마다 PhysX 겹침 질의로 레일 부품 상자와 로봇 충돌체의 겹침을 찍는다(`rail_overlap part=… robot=… rail=[x, y, z]`, 쌍마다 2 s, `--rail-overlap-every`). 물리 충돌은 켜지 않았다 — 켜면 팔이 레일에 걸려 멈출 수 있어 팔과 맞춘 뒤에 한다.
+  - 정적 X 트랙(`RailXLeft`·`RailXRight`)도 `obstacles` 에 넣었다.
+- 실습6(9/18, main `6f59377`, v2 단독 창 모드) 뒤 고친 것(미실행):
+  - 받침대 무지개 줄: 녹색 승강판 윗면과 회색 받침대 윗면이 `rail_z` 0 에서 둘 다 z 0.60 인 겹친 면(z-fighting)으로 봤다(판단). v2 에서만 받침대를 판 두께 0.04 만큼 짧게 했다.
+  - 링크 visuals 경고: 9/17-9/18 Kit 로그를 모으니 실행마다 인스턴스 visuals 하나에 대한 경고 한 쌍이 나오고, 대상이 대개 link_2 이지만 가끔 그리퍼 `right_outer_knuckle` 이었다(같은 코드, 마클2 집계). 너클 메시에는 GeomSubset 이 없다. 그래서 "GeomSubset 메시" 가 아니라 Fabric 의 인스턴스 채우기 경합으로 보고(판단), 로봇 아래 **모든** instanceable `visuals`(팔·그리퍼)를 첫 앱 업데이트 전에 푼다(`link_visuals made non-instanceable count=… parts=…`).
+  - 재범 실습6 화면 답(마클2 전달): 선반 네 개가 "이어진 1개의 직사각형 선반" 으로 보였다. 그래서 선반마다 색을 달리하고(바닥 왼쪽·오른쪽 회색 두 톤, 위 왼쪽·오른쪽 나무색 두 톤), 선반마다 앞면에 어두운 테두리(양옆 기둥 + 위·아래 가로대, 시각 부품, 충돌·장애물 목록 없음)를 둘렀다. 바닥 선반 윗 가로대와 위 선반 아래 가로대가 z 0.90 에서 만나 경계선이 된다. 칸 좌표·장애물은 그대로다(`pharmacy_layout_json.py` 출력이 main `6f59377` 과 바이트 단위로 같음, 팔 teach 불변). 약통 색은 정상이었고(원통 노랑, 모듈 보라), 회색 캡처는 캡처 방식 탓이었다(마클2).
+  - `omni.hydra … MF0609_2_1/Scene/mesh update topology/point without updating normal, fallback to smooth normal`: 인스턴스를 푼 뒤 한 번 나온다. 메시에 법선은 저작돼 있다(마클2 자산 읽기). 모양은 같고 음영만 달라질 수 있는 알림으로 본다(판단, 조치 없음).
 
 ### 재범 실습3 대응 (9/18)
 

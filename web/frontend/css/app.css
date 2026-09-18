@@ -20,7 +20,10 @@
 
   --mode-0: #58a6ff;
   --mode-1: #f85149;
-  --mode-2: #a371f7;
+  /* 병실 묶음. 보라(#a371f7)에서 옮겼다 — 녹색약 시야에서 1인 파랑과 거의 같은 색으로 보였고
+     (RGB 거리 14), Isaac 스테이지의 모듈 약통 보라(#8C4CCC)와도 겹쳤다.
+     자홍은 정상·녹색약·적색약 셋 다에서 다른 모든 색과 97 이상 떨어진다. */
+  --mode-2: #FF7AB6;
   --mode-3: #2bb3a3;
 
   --radius: 6px;
@@ -314,7 +317,7 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
   border: 1px solid var(--line-soft); border-radius: 4px; background: var(--sunken);
 }
 .strip.is-stale { border-style: dashed; opacity: .7; }
-.strip-label { font-size: 12px; font-weight: 700; color: var(--fg-dim); min-width: 42px; }
+.strip-label { font-size: 12px; font-weight: 700; color: var(--fg-dim); min-width: 42px; white-space: nowrap; }
 .strip-note { font-family: var(--mono); font-size: 11px; color: var(--fg-faint); }
 .strip-spacer { flex: 1; }
 .strip-age { font-family: var(--mono); font-size: 11px; color: var(--fg-faint); }
@@ -633,3 +636,17 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
 /* 갱신이 끊겼다 — 지금 상태를 모른다. 배너가 따로 말하므로 여기서는 회색. */
 .idle-dead .idle-title { color: var(--fg-dim); }
 .idle-dead .idle-dot { background: var(--stale); }
+
+/* ---------- 보충 약통 종류 ----------
+   색은 Isaac 스테이지 값 그대로(원통 #F28C26, 모듈 #8C4CCC).
+   3D 장면용 색이라 어두운 UI 에서 글자색으로 쓰면 대비가 모자라므로(모듈 3.31:1),
+   **색 견본으로만** 쓰고 글자는 일반 색으로 둔다. */
+.kind-swatch {
+  display: inline-block; width: 12px; height: 12px;
+  border-radius: 3px; margin-right: 7px;
+  vertical-align: -1px; flex: none;
+  box-shadow: inset 0 0 0 1px #0006;
+}
+.strip-lastrefill { border-color: color-mix(in srgb, var(--info) 30%, transparent); align-items: flex-start; }
+.strip-lastrefill .strip-label { padding-top: 1px; }
+.refill-text { font-family: var(--mono); font-size: 12px; color: var(--fg); line-height: 1.45; }

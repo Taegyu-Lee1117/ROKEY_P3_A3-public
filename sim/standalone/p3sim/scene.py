@@ -165,33 +165,27 @@ def _prismatic(stage, path, body0, body1, axis, lower, upper, drive):
 
 
 def ensure_link_visuals(stage, robot_prim, link_names, log=print, radius=0.06):
-    """Make every arm link's visual mesh render, then log how many visible gprims each link has.
+    """Make every robot visual mesh render, then log how many visible gprims each arm link has.
 
     재범 실습3 (9/18): "the robot is cut in the middle"; Kit (omni.fabric) warned `getAttributeCount/getTypes called on
-    non-existent path …/link_2/visuals/MF0609_2_1/Scene` (also on 9/17). 마클2 read the class asset: link_2/visuals is
-    an instanceable prim and MF0609_2_1/Scene/mesh exists there; it is the only link mesh with GeomSubsets (two
-    materials). Our reading: Fabric does not resolve that mesh under the instance proxy, so the middle of link_2 is
-    not drawn. Fix on our stage layer only (the asset file is not touched): a link's `visuals` prim that is
-    instanceable and holds a Mesh with GeomSubset children is made non-instanceable.
-    Fallback: a link with no visual gprim at all gets a grey stand-in cylinder to the next link's origin.
+    non-existent path …/link_2/visuals/MF0609_2_1/Scene`. 마클2 read the class asset: every link and gripper part has
+    an instanceable `visuals` prim, and the meshes exist. Kit logs from 9/17-9/18: each run warns once (2 lines) about
+    one instanced visual, usually link_2 but in some runs (9/17 20:42, 실습6 after #167) the gripper's
+    right_outer_knuckle — same code, different prim. Our reading: a race in Fabric's population of instance
+    prototypes, whichever prim loses is not drawn. Fix on our stage layer only (the asset file is not touched): every
+    instanceable `visuals` prim under the robot (arm links and gripper) is made non-instanceable before the first app
+    update. Fallback: an arm link with no visual gprim at all gets a grey stand-in cylinder to the next link's origin.
     Returns {link: gprim count}."""
     from pxr import Gf, Usd, UsdGeom
 
     from . import geometry as G
 
-    prims = {p.GetName(): p for p in Usd.PrimRange(stage.GetPrimAtPath(robot_prim), Usd.TraverseInstanceProxies())}
-    for name in link_names:
-        link = prims.get(name)
-        visuals = None if link is None else link.GetChild("visuals")
-        if visuals is None or not visuals.IsValid() or not visuals.IsInstanceable():
-            continue
-        subset_meshes = [str(p.GetPath()) for p in Usd.PrimRange(visuals, Usd.TraverseInstanceProxies())
-                         if p.IsA(UsdGeom.Mesh)
-                         and any(q.IsA(UsdGeom.Subset) for q in Usd.PrimRange(p, Usd.TraverseInstanceProxies()))]
-        if subset_meshes:
-            visuals.SetInstanceable(False)
-            log(f"link_visuals {name}/visuals made non-instanceable (mesh with GeomSubsets under an instance proxy: "
-                f"{subset_meshes[:3]})")
+    released = []
+    for prim in Usd.PrimRange(stage.GetPrimAtPath(robot_prim)):
+        if prim.GetName() == "visuals" and prim.IsInstanceable():
+            prim.SetInstanceable(False)
+            released.append(prim.GetParent().GetName())
+    log(f"link_visuals made non-instanceable count={len(released)} parts={released}")
     prims = {p.GetName(): p for p in Usd.PrimRange(stage.GetPrimAtPath(robot_prim), Usd.TraverseInstanceProxies())}
     cache = UsdGeom.XformCache()
     counts = {}
@@ -228,7 +222,7 @@ def ensure_link_visuals(stage, robot_prim, link_names, log=print, radius=0.06):
 
 
 def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_limits, base_height, carriage_height,
-                             drive, robot_child="m0609", log=print, z_limits=None):
+                             drive, robot_child="m0609", log=print, z_limits=None, collide_carriages=False):
     """2-axis rail carrying the robot, as one articulation rooted at arm_root.
 
     Links under arm_root/Rail: Base (fixed to the world by a fixed joint that carries ArticulationRootAPI), CarriageX
@@ -245,24 +239,13 @@ def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_lim
     rail = f"{arm_root}/Rail"
     UsdGeom.Xform.Define(stage, arm_root)
     link_origin = (ox, oy, oz + base_height / 2.0)
-    grey, light = L.COLORS["rail"], L.COLORS["carriage"]
-    base = _link(stage, f"{rail}/Base", link_origin, 50.0,
-                 [("Track", (0.0, 0.0, 0.0), (x_stroke + 0.4, 0.10, base_height), grey, True)])
+    parts = L.rail_link_parts(x_stroke, y_limits, base_height, carriage_height, lift=z_limits is not None,
+                              collide_carriages=collide_carriages)
+    base = _link(stage, f"{rail}/Base", link_origin, 50.0, parts["Base"])
     # Gantry look (재범 실습1 P4): an orange Y beam spanning both X tracks with a truck over each track, moving with
-    # rail_x; the blue Y carriage rides the beam with rail_y. Visual only (no collision), link-local coordinates.
-    beam_z = L.RAIL_TRACK_HEIGHT + 0.05 - base_height / 2.0
-    left_y, right_y = y_limits[0] - 0.05, y_limits[1] + 0.05
-    beam = L.COLORS["rail_beam"]
-    carriage_x = _link(stage, f"{rail}/CarriageX", link_origin, 10.0,
-                       [("YBeam", (0.0, (left_y + right_y) / 2.0, beam_z), (0.14, right_y - left_y + 0.12, 0.06), beam,
-                         False),
-                        ("TruckLeft", (0.0, left_y, beam_z - 0.04), (0.24, 0.12, 0.06), beam, False),
-                        ("TruckRight", (0.0, right_y, beam_z - 0.04), (0.24, 0.12, 0.06), beam, False)])
-    pedestal_h = carriage_height - base_height
-    carriage_y = _link(stage, f"{rail}/CarriageY", link_origin, 10.0,
-                       [("Pedestal", (0.0, 0.0, base_height / 2.0 + pedestal_h / 2.0), (0.22, 0.22, pedestal_h),
-                         light, False),
-                        ("YCarriage", (0.0, 0.0, beam_z + 0.05), (0.30, 0.26, 0.05), L.COLORS["carriage_y"], False)])
+    # rail_x; the blue Y carriage rides the beam with rail_y (parts in layout.rail_link_parts).
+    carriage_x = _link(stage, f"{rail}/CarriageX", link_origin, 10.0, parts["CarriageX"])
+    carriage_y = _link(stage, f"{rail}/CarriageY", link_origin, 10.0, parts["CarriageY"])
     root = UsdPhysics.FixedJoint.Define(stage, f"{rail}/root_joint")
     root.CreateBody1Rel().SetTargets([base.GetPath()])
     UsdPhysics.ArticulationRootAPI.Apply(root.GetPrim())
@@ -273,10 +256,7 @@ def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_lim
     carrier = carriage_y
     names = ("rail_x", "rail_y")
     if z_limits is not None:
-        top = carriage_height - base_height / 2.0
-        carrier = _link(stage, f"{rail}/CarriageZ", link_origin, 10.0,
-                        [("LiftPlate", (0.0, 0.0, top - 0.02), (0.28, 0.28, 0.04), L.COLORS["carriage_z"], False),
-                         ("LiftGuide", (0.0, -0.13, top - 0.20), (0.04, 0.02, 0.40), L.COLORS["carriage_z"], False)])
+        carrier = _link(stage, f"{rail}/CarriageZ", link_origin, 10.0, parts["CarriageZ"])
         _prismatic(stage, f"{rail}/rail_z", str(carriage_y.GetPath()), str(carrier.GetPath()), "Z", z_limits[0],
                    z_limits[1], drive)
         names = ("rail_x", "rail_y", "rail_z")

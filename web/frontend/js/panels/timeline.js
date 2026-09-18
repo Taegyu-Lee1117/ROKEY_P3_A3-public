@@ -1,7 +1,7 @@
 // 이벤트 타임라인: 서버가 준 순서(seq 오름차순) 그대로. 클라이언트에서 재정렬하지 않는다.
 // epoch 이 다른 이벤트는 섞지 않는다(api.md §0.2) — 목록 머리에 세대 구분선을 둔다.
 import { el, replace, emptyNote } from '../dom.js';
-import { simStamp, ALARMISH_EVENTS, URGENT_EVENTS, RESET_EVENTS } from '../format.js';
+import { simStamp, refillSummary, ALARMISH_EVENTS, URGENT_EVENTS, RESET_EVENTS } from '../format.js';
 
 /** detail 은 자유 문자열이고 구조 파싱 대상이 아니다.
  *  유일한 예외가 REQUEST_ACCEPTED 의 compact JSON(#104)이라, 그 이벤트에서만 줄여 쓴다. */
@@ -25,11 +25,19 @@ function eventRow(e) {
   else if (URGENT_EVENTS.has(e.name)) cls += ' ev-urgent';
   else if (ALARMISH_EVENTS.has(e.name)) cls += ' ev-alarmish';
 
-  const rest = [e.robotId, e.requestId, e.orderId, detailText(e.name, e.detail)].filter(Boolean).join(' · ');
+  // REFILL_DONE 은 서버가 파싱해 준 요약이 있으면 그것을 쓴다. 없으면 detail 원문 그대로.
+  const sum = e.name === 'REFILL_DONE' ? refillSummary(e.refill) : null;
+  const rest = sum && sum.short
+    ? [e.robotId, sum.short].filter(Boolean).join(' · ')
+    : [e.robotId, e.requestId, e.orderId, detailText(e.name, e.detail)].filter(Boolean).join(' · ');
+
   return el('div', { class: cls, title: e.seq === null ? '' : `seq ${e.seq}` }, [
     el('span', { class: 'ev-stamp', text: simStamp(e.stamp) }),
     el('span', { class: 'ev-name', text: e.name || '—' }),
-    el('span', { class: 'ev-rest', title: rest, text: rest }),
+    el('span', { class: 'ev-rest', title: sum && sum.tip ? `${rest} · ${sum.tip}` : rest }, [
+      sum && sum.color ? el('span', { class: 'kind-swatch', style: `background:${sum.color}` }) : null,
+      rest,
+    ]),
   ]);
 }
 

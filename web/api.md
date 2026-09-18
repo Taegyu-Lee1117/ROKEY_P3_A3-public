@@ -136,6 +136,13 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
     "paused_item_ids": ["drug-ibu"],
     "refilling": true,
     "refilling_item_ids": ["drug-ibu"],
+    "last_refill": {
+      "stamp": 54.5,
+      "parsed": true,
+      "item": "drug-amox", "slot": "A", "kind": "cylinder",
+      "cell": "floor_left/r0c1", "target": "round",
+      "seed": 0, "draw": 3, "clearance": 0.011
+    },
     "queue_length": 2,
     "belt_occupied": false,
     "slots": [
@@ -417,6 +424,36 @@ GET /api/events?epoch=3&since=1000&limit=200
 - `ORDER_DONE` 의 **종료 상태는 이벤트가 아니라 같은 stamp 의 `/orders/status`** 가 말한다.
   프론트는 `ORDER_DONE` 만 보고 성공이라 쓰면 안 된다 — `trip.orders[].state_name` 을 봐라.
 
+### 2.2 REFILL_DONE 의 `refill`
+
+조제실 장면 v2 에서 팔 노드는 `REFILL_DONE.detail` 을 compact JSON 한 줄로 낸다.
+서버가 그것을 파싱해 같은 이벤트에 `refill` 을 붙인다.
+
+```json
+{ "name": "REFILL_DONE", "robot_id": "m0609",
+  "detail": "{\"item\":\"drug-amox\",\"slot\":\"a\",...}",
+  "refill": { "item": "drug-amox", "slot": "A", "kind": "cylinder",
+              "cell": "floor_left/r0c1", "target": "round",
+              "seed": 0, "draw": 3, "clearance": 0.011 } }
+```
+
+- 필드의 뜻은 §6.1 의 `last_refill` 표와 같다.
+- **파싱이 안 되면 `refill` 은 `null`** 이다 — 장면 v1 의 문자열(`"drug-amox slot a[ lot …]"`)이거나
+  JSON 이 깨진 경우다. 그때는 **`detail` 원문을 그대로 찍으면 된다.**
+- `REFILL_DONE` 이 **아닌** 이벤트에는 이 키가 없다(값이 `null` 이 아니라 키 자체가 없다).
+
+**`slot` 은 대문자로 맞춘다.** 팔은 소문자로 내지만, `dispenser.slots[].slot_name` 이 `"A"`/`"B"`
+이므로 소문자로 두면 화면이 "방금 보충된 칸" 을 찾을 때 `"a" === "A"` 가 거짓이 되어
+**조용히 아무것도 강조되지 않는다.** 예외도 안 나고 화면도 안 깨져서 아무도 모른다.
+무엇이 실제로 왔는지는 `detail` 원문이 들고 있다.
+
+**장면 v1 의 문자열은 일부러 파싱하지 않는다.** 거기에도 item·slot 이 들어 있지만, 두 형식을
+다 읽으면 유지할 규칙이 둘이 되고 v1 형식은 소비자를 위한 계약이 아니라 팔 노드 내부 문구다
+(`refill_sequence` 가 만든다).
+
+**모르는 `kind`·`target` 은 통과시키지 않고 `null` 로 둔다.** §1.3 의 `mode` 와 같은 원칙 —
+계약에 없는 값을 내려보내면 화면이 그릴 수 없는 것을 받는다.
+
 ### 2.1 이벤트 이름 (작성자별)
 
 | 작성자 | 이름 |
@@ -627,6 +664,28 @@ GET /api/logs?level=warn&limit=100
 둘 다 **`detail` 을 읽지 않는다.** `detail` 은 자유 문자열이고 구조 파싱 대상이 아니다 —
 유일한 예외는 `REQUEST_ACCEPTED` 의 #104 JSON 하나뿐이다(§1.3).
 리셋으로 epoch 이 바뀌면 `refilling` 은 자동으로 풀린다(이벤트를 epoch 으로 거르기 때문).
+
+#### `dispenser.last_refill` — 마지막 보충 한 장
+
+현재 **epoch** 의 마지막 `REFILL_DONE` 요약이다. 보충 이력이 없으면 `null`.
+
+> **리셋하면 `null` 로 돌아간다.** 이벤트를 `epoch` 으로 거르기 때문이다. 화면은 세대가
+> 바뀌면 이 칸을 비워야 한다.
+
+| 필드 | 뜻 |
+|---|---|
+| `stamp` | 그 `REFILL_DONE` 의 sim 시각 |
+| **`parsed`** | **구조 파싱이 됐는가.** `false` 면 아래 필드가 전부 `null` |
+| `item` | `drug-amox` 등 |
+| `slot` | **`"A"` / `"B"`** — `slots[].slot_name` 과 **같은 형태**다 |
+| `kind` | `cylinder` \| `module`. 모르는 값이면 `null` |
+| `target` | `round` \| `module`. 모르는 값이면 `null` |
+| `cell` | 선반 칸 (`floor_left/r0c1` 등) |
+| `seed`·`draw` | 선반 랜덤 파지 **재현용** 정수. 화면에 안 그려도 된다 |
+| `clearance` | m 단위 |
+
+**`parsed` 는 장면 버전이 아니다.** 서버는 장면 버전을 모른다 — `detail` 이 JSON 으로 읽혔는지
+만 말한다. 이 값으로 장면 버전을 판단하지 마라.
 
 **`DispenserSlot` 에 `capacity` 는 없다 — 넣지 않는다.** `item_id`, `slot`, `lot_id`, `expiry`,
 `count`, `active` 가 전부다. msg 확장도 하지 않는다(보호 경로·계약 변경이고 시연 전 가치가 없다).
