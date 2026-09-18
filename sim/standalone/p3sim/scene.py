@@ -134,6 +134,52 @@ def _prismatic(stage, path, body0, body1, axis, lower, upper, drive):
     return joint
 
 
+def ensure_link_visuals(stage, robot_prim, link_names, log=print, radius=0.06):
+    """Log how many visible gprims each arm link has; give a link without any a grey stand-in cylinder to the next
+    link's origin (visual only, our stage layer, the asset file is not touched).
+
+    재범 실습3 (9/18): "the robot is cut in the middle" and Kit warned `non-existent path …/link_2/visuals/MF0609_2_1`
+    (also on 9/17): the class asset's link_2 visual points at a mesh that is not there (our reading, asset not
+    inspected yet). Returns {link: gprim count}."""
+    from pxr import Gf, Usd, UsdGeom
+
+    from . import geometry as G
+
+    prims = {p.GetName(): p for p in Usd.PrimRange(stage.GetPrimAtPath(robot_prim), Usd.TraverseInstanceProxies())}
+    cache = UsdGeom.XformCache()
+    counts = {}
+    for index, name in enumerate(link_names):
+        link = prims.get(name)
+        if link is None:
+            log(f"link_visuals {name} missing under {robot_prim}")
+            continue
+        gprims = [p for p in Usd.PrimRange(link, Usd.TraverseInstanceProxies())
+                  if p.IsA(UsdGeom.Gprim) and "collision" not in str(p.GetPath()).lower()
+                  and p.GetPath() != link.GetPath()]
+        counts[name] = len(gprims)
+        nxt = prims.get(link_names[index + 1]) if index + 1 < len(link_names) else None
+        if gprims or nxt is None or link.IsInstanceProxy():
+            continue
+        local = cache.GetLocalToWorldTransform(nxt) * cache.GetLocalToWorldTransform(link).GetInverse()
+        offset = tuple(float(v) for v in local.ExtractTranslation())
+        length = sum(v * v for v in offset) ** 0.5
+        if length < 0.02:
+            log(f"link_visuals {name} has no visual gprim; next link origin only {length:.3f} m away, no stand-in")
+            continue
+        cylinder = UsdGeom.Cylinder.Define(stage, link.GetPath().AppendChild("p3_visual_standin"))
+        cylinder.CreateRadiusAttr(float(radius))
+        cylinder.CreateHeightAttr(float(length))
+        cylinder.CreateAxisAttr("Z")
+        cylinder.CreateDisplayColorAttr([(0.75, 0.75, 0.78)])
+        xform = UsdGeom.Xformable(cylinder)
+        xform.AddTranslateOp().Set(Gf.Vec3d(*(v / 2.0 for v in offset)))
+        xform.AddOrientOp().Set(Gf.Quatf(*map(float, G.quat_from_z_to(offset))))
+        log(f"link_visuals {name} has no visual gprim → grey stand-in cylinder to {link_names[index + 1]} "
+            f"length={length:.3f} radius={radius} offset={[round(v, 3) for v in offset]}")
+    log(f"link_visuals gprims={counts}")
+    return counts
+
+
 def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_limits, base_height, carriage_height,
                              drive, robot_child="m0609", log=print):
     """2-axis rail carrying the robot, as one articulation rooted at arm_root.

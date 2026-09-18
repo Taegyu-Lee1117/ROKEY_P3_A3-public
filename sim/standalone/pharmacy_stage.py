@@ -44,6 +44,7 @@ CONVEYOR_EXTENSION = "isaacsim.asset.gen.conveyor"
 # /m0609/rail/joint_states (JointState rail_x, rail_y, S) and /m0609/rail/joint_command (JointState position, R).
 RAIL_JOINTS = ("rail_x", "rail_y")
 STAGE_ROOT = "/World/P3Pharmacy"
+M0609_LINKS = ("link_1", "link_2", "link_3", "link_4", "link_5", "link_6")
 BELT_PRIM = f"{STAGE_ROOT}/Belt"
 POUCH_ROOT = f"{STAGE_ROOT}/Pouches"
 
@@ -435,6 +436,10 @@ def run(args):
             for _ in range(15):
                 simulation_app.update()
             refill.override_drives(stage, robot_prim, args.arm_joints, args.arm_drive, False, "arm")
+            try:  # 재범 실습3 P6: a link without its mesh looks like the arm is cut in the middle
+                scene.ensure_link_visuals(stage, robot_prim, ("base_link", *M0609_LINKS), log)
+            except Exception as exc:  # a cosmetic stand-in must not stop the stage
+                log(f"link_visuals check failed {type(exc).__name__}: {exc}")
             from isaacsim.core.prims import SingleArticulation
 
             arm = {"root": arm_root, "robot_prim": robot_prim, "rail": rail_names,

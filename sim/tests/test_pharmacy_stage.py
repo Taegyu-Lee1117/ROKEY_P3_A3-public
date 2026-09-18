@@ -974,3 +974,31 @@ class RclpyInitTest(unittest.TestCase):
             self.assertEqual("default_signal_handlers", STAGE.refill.init_rclpy(rclpy))
         finally:
             del sys.modules["rclpy.signals"]
+
+
+class Practice3Test(unittest.TestCase):
+    """재범 실습3 (9/18): arm looks cut in the middle, contacts with impulse 0."""
+
+    def test_contact_kind(self):
+        from p3sim import diag
+
+        self.assertEqual("near", diag.contact_kind(0.0, 0.08))  # inside the contact offset only
+        self.assertEqual("touch", diag.contact_kind(0.0, -0.002))
+        self.assertEqual("touch", diag.contact_kind(0.5, 0.05))
+        self.assertEqual("near", diag.contact_kind(0.0, None))
+
+    def test_quat_from_z_to(self):
+        from p3sim import geometry
+
+        for v in ((0, 0, 1), (1, 0, 0), (0, 1, 0), (0.3, -0.2, 0.9), (0, 0, -1), (0.0, 0.0, 0.0)):
+            q = geometry.quat_from_z_to(v)
+            n = sum(c * c for c in v) ** 0.5
+            rotated = geometry.quat_rotate(q, (0.0, 0.0, 1.0))
+            expected = (0.0, 0.0, 1.0) if n == 0 else tuple(c / n for c in v)
+            for a, b in zip(rotated, expected, strict=True):
+                self.assertAlmostEqual(a, b, places=9)
+
+    def test_link_visual_check_runs_before_the_articulation_is_added(self):
+        source = (Path(__file__).resolve().parents[1] / "standalone" / "pharmacy_stage.py").read_text()
+        added = source.index("SingleArticulation(prim_path=arm_root")
+        self.assertLess(source.index("scene.ensure_link_visuals("), added)
