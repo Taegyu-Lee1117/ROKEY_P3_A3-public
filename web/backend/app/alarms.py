@@ -102,6 +102,34 @@ def is_pharmacy_only_close(state: int, reason: str | None) -> bool:
     return int(state) == STATE_HOLD_RETURN and (reason or "") == REASON_PHARMACY_ONLY
 
 
+def unavailable_items(dispenser: Mapping[str, Any] | None) -> set[str]:
+    """지금 낼 수 없는 약품. **순수 함수** — snapshot 의 `dispenser` 만 본다.
+
+    실습8 에서 재고 0 인 약품의 요청이 수락됐다가 적재에서 `ABORT out_of_stock` 으로
+    1.2 s 만에 끝났다. 사람이 보기엔 "넣었는데 갑자기 죽었다" 다. 미리 막으면 그 자리에서
+    이유를 말할 수 있다.
+
+    낼 수 없다고 보는 경우:
+      - `paused_item_ids` 에 있다(보충 요청 중·PAUSED)
+      - 그 약품을 담은 슬롯이 **전부** `count == 0` 이거나 `active == false`
+
+    **슬롯에 아예 없는 약품은 넣지 않는다** — 모르는 것으로 거부하지 않는다.
+    """
+    if not dispenser:
+        return set()
+    out = {str(i) for i in (dispenser.get("paused_item_ids") or []) if i}
+
+    usable: dict[str, bool] = {}
+    for slot in dispenser.get("slots") or []:
+        item = str(slot.get("item_id") or "")
+        if not item:
+            continue
+        ok = bool(slot.get("active")) and int(slot.get("count") or 0) > 0
+        usable[item] = usable.get(item, False) or ok
+    out |= {item for item, ok in usable.items() if not ok}
+    return out
+
+
 def outcome_for(state: int, reason: str | None) -> str:
     """주문의 결말 한 낱말. 화면은 이것으로 분기한다."""
     if is_pharmacy_only_close(state, reason):

@@ -18,7 +18,15 @@ ROKEY_P3_A3 병원 약제 배송 시뮬의 ROS 2 상태를 브라우저로 내�
 | 필드 | 뜻 |
 |---|---|
 | `sim_s` | 시뮬 시각(초, float). ROS `header.stamp` 기준. |
-| `wall` | 서버가 수신한 실제 시각. ISO 8601 UTC, 밀리초 3자리 (`2026-09-17T08:12:03.412Z`). |
+| `wall` | 서버가 **수신한** 실제 시각. ISO 8601 UTC, 밀리초 3자리 (`2026-09-17T08:12:03.412Z`). |
+| `server_time` | 서버가 **이 snapshot 을 만든** 실제 시각. 같은 형식·같은 시계다. |
+
+**`server_time` 과 모든 `wall`·`accept_after_wall` 은 같은 시계에서 나온다**(서버의 UTC 벽시계).
+그래서 서로 빼는 것이 정당하다. **브라우저 시계와는 섞지 마라** — 뺄셈의 기준은 언제나
+`server_time` 이지 `Date.now()` 가 아니다.
+
+> 다만 **서버가 계산해 주는 값이 있으면 그걸 써라**(`age_wall_s`, `accept_in_s`). 빼기를
+> 안 하는 것이 가장 안전하다.
 
 판정·정렬은 `sim_s` + `epoch`, 신선도(stale) 판정은 `wall` 을 쓴다. 섞지 않는다.
 
@@ -50,27 +58,70 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
 ### 0.4 오류
 
 ```json
-{ "error": { "code": "duplicate_request_id", "message": "request_id 가 이미 쓰였다: web-0001" } }
+{ "error": { "code": "duplicate_request_id",
+             "message": "request_id 가 이미 쓰였다: web-0001",
+             "detail": { "request_id": "web-0001" } } }
 ```
 
 **화면 분기는 `code` 로 한다. `message` 로 분기하지 마라** — 문구는 다듬을 수 있다.
 `message` 는 사람에게 그대로 보여 주는 용도다.
 
+#### `detail` — 무엇 때문에 막혔나
+
+**`message` 에서 값을 뽑지 마라.** 계약이 "`message` 로 분기하지 마라" 라고 하면서 값을 문장
+안에만 두면 파싱을 강요하는 셈이고, 문구를 다듬을 때 조용히 깨진다. 막힌 대상은 `detail` 에
+구조로 싣는다.
+
+| `code` | `detail` |
+|---|---|
+| `refill_in_progress` | `item_id`(무엇이 보충 중인가), `order_id` |
+| `bad_mode_for_orders` | `mode`, `order_count` |
+| `unknown_or_used_order` | `order_id` |
+| `bad_destination` | `destination_id` |
+| `duplicate_request_id` | `request_id` |
+| `trip_in_progress` | `request_id`(**무엇이 끝나기를 기다리나**) |
+| `barrier_running` | `accept_after_wall`(**언제 풀리나**. `RESET_DONE` 전이면 `null`) |
+| 그 밖 | **`detail` 키가 아예 없다** |
+
+**대상이 없는 거부에는 `detail` 을 안 싣는다**(`empty_orders`·`bad_request`·`rejected`).
+빈 객체를 보내면 화면이 있는 줄 알고 들여다본다.
+
+`detail` 의 값은 **참고용**이다. 화면 분기는 여전히 `code` 로 하고, `detail` 은 "무엇을·언제까지
+기다려야 하는지" 를 사람에게 말해 줄 때 쓴다.
+
 | HTTP | `code` | 언제 |
 |---|---|---|
 | 400 | `bad_request` | 파라미터·본문 형식 오류 (`request_id` 없음, `order_id` 없음 등) |
+| 400 | `bad_mode_for_orders` | 1인·긴급(mode 0·1)인데 주문이 둘 이상이다 |
 | 403 | `commands_disabled` | 명령 API 인데 `--allow-commands` 가 없다 |
 | 503 | `no_ros` | 실물 모드인데 ROS 연결이 없다 |
 | 409 | `duplicate_request_id` | `request_id` 가 이미 쓰였다 |
 | 409 | `empty_orders` | `orders` 가 비었다 |
 | 409 | `bad_destination` | `destination_id` 가 구역 ID 모양이 아니다 |
 | 409 | `unknown_or_used_order` | 주문 풀에 없거나 이미 쓰인 `order_id` |
+| 409 | `refill_in_progress` | 그 약품이 재고 0 이거나 PAUSED 다 |
 | 409 | `trip_in_progress` | 진행 중 트립이 있다 |
 | 409 | `barrier_running` | 리셋 barrier 중이거나, `RESET_DONE` 뒤 3.5 s 가 안 지났다 (§1.4) |
 | 409 | `rejected` | 그 밖 — **실물에서 사유 없이 거부된 경우가 여기로 온다** |
+| 400 | `bad_mode_for_orders` | **예정** — 1인·긴급(mode 0·1)인데 주문이 둘 이상이다 |
+| 409 | `refill_in_progress` | **예정** — 그 약품이 재고 0 이거나 PAUSED 다 |
 
-`trip_in_progress` 는 **사람이 잠깐 기다렸다 다시 누르면 되는 유일한 거부**다. 나머지 409 는
-입력을 고쳐야 한다. 화면에서 이 둘을 다르게 다루면 쓰기 편해진다.
+> **"예정" 두 개는 아직 서버가 내지 않는다.** 실습8 에서 드러난 것을 막으려고 넣기로 한 것이고,
+> 별도 PR 로 들어온다. 그때까지 두 경우는 각각 `rejected`(사유 없음)와
+> "수락됐다가 적재에서 `ABORT out_of_stock`" 으로 끝난다.
+
+**기다리면 풀리는 것과 입력을 고쳐야 하는 것이 다르다.**
+
+| 기다리면 풀린다 | 입력을 고쳐야 한다 |
+|---|---|
+| `trip_in_progress` — 곧 끝난다 | `bad_request`, `bad_mode_for_orders` |
+| `barrier_running` — 곧 끝난다 | `empty_orders`, `bad_destination` |
+| `refill_in_progress` — **얼마나 걸릴지 모른다**(아래) | `duplicate_request_id`, `unknown_or_used_order` |
+
+**`refill_in_progress` 는 버튼을 잠그는 데 쓰지 마라.** 보충은 28-34 sim s 이고 **실패할 수
+있다.** 실패하면 잠긴 버튼이 영영 안 풀리고, 사람은 눌러 볼 수단조차 잃는다. 버튼은 열어 두고
+옆에 "보충 중 — 요청은 거부됩니다" 를 적는 편이 낫다. 서버가 어차피 막으므로 잠금은 화면
+편의일 뿐이다. `dispenser.refilling` 과 `paused_item_ids` 로 상태를 보여 주면 된다.
 
 #### 실물과 mock 의 차이 — 중요
 
@@ -78,7 +129,17 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
 그래서 서버는 **보내기 전에 orchestrator 의 수락 조건을 미리 검사해서** 위 코드를 붙인다.
 
 - 미리 잡은 것 → 구체적인 `code` (`duplicate_request_id` 등)
-- **미리 못 잡고 orchestrator 가 거부한 것 → `rejected`** (사유를 알 수 없다)
+- **미리 못 잡고 orchestrator 가 거부한 것 → `rejected`**
+
+`rejected` 일 때 서버는 **`/rosout` 에서 그 `request_id` 의 거부 줄을 찾아** `message` 에
+붙인다(형식 `Deliver goal 거부 <request_id>: <사유>`, 최근 10 s 안).
+
+> **`request_id` 가 있는 줄만 쓴다.** 시각만으로 맞추면 남의 거부 사유가 엉뚱한 요청에 붙는다 —
+> **틀린 사유는 사유 없음보다 나쁘다.** 사람이 엉뚱한 곳을 본다.
+>
+> 지금 orchestrator 는 `Deliver goal 거부: <사유>` 로 **`request_id` 없이** 찍는다
+> (`orchestrator_node.py` `_refuse`). 팔 #201 이 넣기 전까지는 **매칭이 안 되고 `message` 가
+> 비어 있다.** 없는 사유를 지어내지 않는다.
 
 즉 `rejected` 는 "서버가 예상하지 못한 거부" 라는 뜻이다. mock 에서는 거의 안 나오지만
 실물에서는 나올 수 있다. 화면은 이 경우 **"요청이 거부됐습니다 (사유 불명)"** 정도로 처리해야 한다.
@@ -101,6 +162,7 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
   "reset_in_progress": false,
   "accepting_requests": true,
   "accept_after_wall": null,
+  "accept_in_s": null,
   "clock": {
     "sim_s": 184.25,
     "alive": true,
@@ -207,8 +269,18 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
   평가 노드가 기록에만 남긴다. **화면에 `SUCCESS` 자리를 만들어도 실물에서는 채워지지 않는다.**
 - **`accepting_requests`** 가 `false` 면 지금 `POST /api/requests` 가 `barrier_running` 으로
   거부된다. **화면은 이 값으로 보내기 버튼을 잠가야 한다.**
-- **`accept_after_wall`** 은 언제 다시 받는지다 (§1.4). `null` 이면 "아직 모른다".
-- **`trip.robot_id` 는 `null` 일 수 있다.** 요청이 수락된 직후에는 아직 로봇이 안 붙는다.
+- **`accept_in_s`** 는 다시 받기까지 **남은 초**다. **화면은 이것을 써라** — `accept_after_wall`
+  은 절대 시각이라 화면이 제 시계와 빼야 하는데, **브라우저 시계가 서버와 같다는 보장이 없다**
+  (30 s 틀어져 있으면 "33초 뒤" 라고 쓴다). 신선도를 `age_wall_s` 로 주는 것과 같은 이유다.
+- **`accept_after_wall`** 은 같은 것을 절대 시각으로 준다 — 기록·디버그용이다.
+  **둘은 짝으로 `null` 이 된다**(§1.4).
+- **`trip.robot_id` 는 이 트립을 수행하는 AMR 이다.** `Event.msg` 의 `robot_id` 는
+  `amr_1 .. amr_5`, `m0609`, `dispenser` 인데, **`m0609` 와 `dispenser` 는 조제실 설비이고
+  트립의 로봇이 아니다** — 여기에는 절대 안 들어간다(단계표가 조제기 이벤트를 무시하는 것과
+  같은 원칙). `REQUEST_ACCEPTED` 가 AMR 을 실었으면 그것, 아니면 `event_key` 순으로 처음
+  나오는 AMR 이벤트의 것이고, 한 번 정해지면 트립 동안 바뀌지 않는다.
+- **그래서 `trip.robot_id` 는 `null` 일 수 있다.** 요청이 수락된 직후에는 아직 AMR 이벤트가
+  없다. 지어내지 않는다 — 화면은 로봇 자리를 비워 두면 된다.
 - `dispenser`, `belt` 는 아직 한 번도 못 받았으면 `null`.
 - **`cabinet` 은 기본이 `null` 이다.** `/evaluator/cabinet` 은 **평가 전용** 토픽이고, 계약상
   운영 노드는 구독하지 않는다. 웹은 운영 노드가 아니라 표시만 하므로 구독은 허용되지만
@@ -220,7 +292,12 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
 
 ### 1.1 신선도(stale) 기준
 
-**신선도는 언제나 `wall` 로 잰다** — 수신 노드의 steady clock 기준이다(계약 4절). sim 아니다.
+**신선도는 언제나 `wall` 로 잰다** — sim 아니다(계약 4절).
+
+> **알려진 차이**: 계약 4절과 `status_monitor` 는 **steady clock**(`time.monotonic()`)으로 재는데,
+> 이 서버는 **시스템 UTC 벽시계**로 잰다. 평소에는 같지만, 서버 시계가 뛰면(NTP 보정 등)
+> 나이와 `stale` 이 한 번 틀어진다. 교육장 유선망에서 NTP 가 이미 안정된 상태라면 실질 위험은
+> 낮지만 **계약과 어긋나는 것은 사실이다.** §12.2 에 미해결로 적어 둔다.
 
 | 대상 | 임계 | 발행 주기 | 근거 |
 |---|---|---|---|
@@ -247,12 +324,15 @@ means unknown, and unknown forbids both dispensing and picking."* 즉 벨트 상
 
 리셋은 **두 단계로** 요청을 막는다. 둘 다 `barrier_running` 으로 거부된다.
 
-| 구간 | `reset_in_progress` | `accepting_requests` | `accept_after_wall` |
-|---|---|---|---|
-| 평소 | `false` | `true` | `null` |
-| `RESET_BEGIN` 부터 `RESET_DONE` 까지 | **`true`** | `false` | `null` (언제 풀릴지 모른다) |
-| `RESET_DONE` 부터 **3.5 s wall** 까지 | `false` | **`false`** | 풀리는 시각 (ISO) |
-| 그 뒤 | `false` | `true` | `null` |
+| 구간 | `reset_in_progress` | `accepting_requests` | `accept_in_s` | `accept_after_wall` |
+|---|---|---|---|---|
+| 평소 | `false` | `true` | `null` | `null` |
+| `RESET_BEGIN` 부터 `RESET_DONE` 까지 | **`true`** | `false` | `null` (모른다) | `null` |
+| `RESET_DONE` 부터 **3.5 s wall** 까지 | `false` | **`false`** | **남은 초** | 풀리는 시각 (ISO) |
+| 그 뒤 | `false` | `true` | `null` | `null` |
+
+**`RESET_DONE` 전에는 남은 시간을 모른다.** 리셋이 얼마나 걸릴지 서버도 알 수 없으므로
+숫자를 지어내지 않는다 — `null` 이다.
 
 **`RESET_DONE` 이 왔다고 바로 넣을 수 있는 게 아니다.** orchestrator 는 `_accept_after` 까지
 약 3 s 더 거부한다(계약 6절 5). 발행기가 `reset_settle_s` 3.5 s 를 기다리는 이유이고,
@@ -260,7 +340,8 @@ status_view 의 표시가 `리셋 끝(3 s 뒤 요청 수락)` 인 이유다.
 
 **이 창은 wall 시각으로 잰다** — sim 시각이 아니다. orchestrator 가 `time.monotonic()` 을 쓴다.
 
-화면은 `accepting_requests` 로 버튼을 잠그고, `accept_after_wall` 까지 남은 시간을 보여 주면 된다.
+화면은 `accepting_requests` 로 버튼을 잠그고, **`accept_in_s` 를 그대로 보여 주면 된다** —
+빼는 계산을 하지 마라.
 
 ### 1.5 orders[].outcome — 주문의 결말 한 낱말
 
@@ -760,6 +841,7 @@ ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset "{epoch: 0}"
 | # | 검사 | `code` |
 |---|---|---|
 | 0 | 본문 형식 (`request_id` 없음, `order_id` 없음) | 400 `bad_request` — 우리 입력 검사다 |
+| 0.5 | **모드와 주문 수** | 400 `bad_mode_for_orders` |
 | 1 | 리셋 barrier 중 | `barrier_running` |
 | 2 | `RESET_DONE` 뒤 3.5 s 안 (§1.4) | `barrier_running` |
 | 3 | `orders` 가 비었다 | `empty_orders` |
@@ -767,9 +849,36 @@ ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset "{epoch: 0}"
 | 5 | 구역 ID 정규식 | `bad_destination` |
 | 6 | 주문 풀에 없다 | `unknown_or_used_order` |
 | 7 | 이미 쓴 주문 | `unknown_or_used_order` |
+| 7.5 | **그 약품이 재고 0·PAUSED** | `refill_in_progress` |
 | 8 | 진행 중 트립 | `trip_in_progress` |
 
 예: 트립이 열려 있고 주문도 이미 쓰였다면 **`unknown_or_used_order`** 가 나온다(7이 8보다 앞).
+
+**모드·주문 수를 맨 앞에 두는 이유**: 입력이 **스스로 모순**이라 서버 상태를 보기 전에 답할 수
+있다. 그래야 사람이 "기다리면 되나?" 로 헷갈리지 않는다 — 기다려도 안 풀린다.
+
+#### `refill_in_progress` — 무엇을 보고 막나
+
+요청한 주문의 `item_id` 가 지금 낼 수 없는 약품이면 **보내기 전에** 막는다. 판정은
+snapshot 의 `dispenser` 만 본다:
+
+- `paused_item_ids` 에 있거나
+- 그 약품을 담은 슬롯이 **전부** `count == 0` 이거나 `active == false`
+
+**슬롯에 그 약품이 아예 없으면 막지 않는다** — 모르는 것으로 거부하지 않는다.
+
+> **왜 막나**: orchestrator 는 이 요청을 **수락한 뒤** 적재에서 `ABORT`(reason `out_of_stock`)로
+> 끝낸다. 실습8 에서 `web-0002`(`ord-0003` amox)가 201.767 → 202.950, **1.2 s 만에** 그렇게
+> 죽었다. 사람이 보기엔 "넣었는데 갑자기 죽었다" 다. 미리 막으면 그 자리에서 이유를 말할 수 있다.
+
+#### `bad_mode_for_orders` — 왜 필요한가
+
+`trip_fsm._build_stops` 는 **single·urgent 모드에서 주문이 1개가 아니면 정거장을 만들지 않는다.**
+그러면 goal 이 **사유 없이** 거부된다. 실습8 의 묶음 거부 2회(18:20:54·18:21:54)가 이것이고,
+웹에는 `409 "orchestrator 가 요청을 거부했다 (사유 없음)"` 만 떴다. 진짜 사유는 스택 로그의
+`Deliver goal 거부: 진행 중 트립이 있거나 정거장을 만들 수 없다` 에만 있었다.
+
+묶음(mode 2·3)에 주문이 **1건**인 것은 막지 않는다 — 계약에 그런 제약이 없다.
 
 8번은 실물에서 `fsm.accepts` 실패이고, 사유가 "진행 중 트립" 말고 **"정거장을 만들 수 없다"**
 (예: 묶음인데 destination 종류가 안 맞음)일 수도 있다. 밖에서 둘을 구분할 수 없어,
@@ -1082,3 +1191,50 @@ python -m app.main --mock --mock-fault stale:m0609_at_home,refill_fail
 
 고장을 켜지 않은 정상 재생에서는 위 알람이 **하나도 뜨지 않는다**(테스트로 고정).
 즉 **시연 중에 이 알람이 보이면 진짜 문제다.**
+
+---
+
+## 12. 실물에서 확인한 것 / 아직 못 본 것
+
+계약이 맞다고 말할 수 있는 근거를 한자리에 둔다. **"통과했다" 보다 "그 통과가 무엇을 증명하는가"** 가
+중요하다 — 조건이 안 만들어진 표본에서의 통과는 아무것도 증명하지 않는다.
+
+### 12.1 실물 스택에서 본 것
+
+| 무엇 | 어디서 | 관측 |
+|---|---|---|
+| `#104` detail 파싱 | 도메인 118 스텁 | `mode_source=event_detail`, `MODE_URGENT`, `patient_id`·`item_id` 채워짐 |
+| 신호 신선도 | 도메인 118 스텁 | 30표본 `stale` **0건**. 최대 나이 arm 0.195 / gripper 0.097 / belt 0.196 — 계약 H 5 Hz·gripper 10 Hz 그대로 |
+| 웹 리셋 | 도메인 118 스텁 | epoch 1→2→3, barrier·settle 창이 그대로 |
+| WS keepalive | 도메인 118 스텁 | 20초에 101건, 간격 중앙값 202 ms·최대 211 ms |
+| **`event_key` 정렬** | 도메인 118 스텁 | 첫 화면이 받은 seq 가 `25·26·1·2·9` 로 뒤죽박죽인데 stamp 는 단조 — `transient_local` 로 작성자별로 뭉쳐 오는 것이 재현됐다 |
+| 커서 페이징 | 도메인 118 스텁 | 158건을 limit 2·3·5·7 로 돌려 **빠짐·중복 0** |
+| `trip.robot_id` | 도메인 118 스텁 | 140표본 전부 `amr_1`. 버그가 나던 '벨트 이송'·'벨트 끝 픽' 구간 포함 |
+| **`pharmacy_only` 알람 면제** | 도메인 118 스텁 | 한 바퀴 160표본에 `HOLD_RETURN` 경고 **0건** |
+| 화면 한 바퀴 | 도메인 118 + 프론트 | 풀에서 고르기 → 침상 자동 채움 → 보내기 → 수락 → WS push → 트립 등장 |
+| master02 기동 | master02 스텁 | `GET /` 200, `POST /api/reset` 403(명령 닫힘), `mock_faults []`, `clock.alive`, 신호 5개 `stale=false`, `/api/events` stamp 오름차순, 리셋 2회 epoch 1→2→3. firefox·google-chrome 둘 다 로드 |
+| **`last_refill`** | master02 Isaac v2 | `parsed: true` **실데이터 확인** |
+
+### 12.2 아직 못 본 것
+
+| 무엇 | 왜 |
+|---|---|
+| `/rosout` 실데이터 | 스텁이 WARN 이상을 한 줄도 안 낸다. 구독은 걸려 있고 `--mock` fixture 에 예시 6줄이 있다 |
+| `REFILL_DONE` v2 **왕복** | 팔이 detail 을 만드는 함수와 왕복해 보지 않았다. `REQUEST_ACCEPTED` 는 `request_summary` 를 직접 불러 왕복했다. v2 브랜치가 오면 같은 방식으로 추가한다 |
+| 긴급 `ARRIVING` 알람 | `pharmacy_only` 는 병동에 가지 않아 `ARRIVING` 이 안 나온다 |
+| 배송 완주(`DELIVERED`·`SUCCESS`) | 같은 이유. `SUCCESS` 는 애초에 orchestrator 가 발행하지 않는다(§1) |
+| 여러 AMR | 스택이 `amr_1` 하나만 띄운다 |
+| **신선도를 steady clock 으로 재기** | 계약 4절·`status_monitor` 는 `time.monotonic()` 인데 이 서버는 시스템 UTC 벽시계를 쓴다(§1.1). 서버 시계가 뛰면 나이·`stale` 이 한 번 틀어진다. 고치려면 `WorldState` 가 항목마다 monotonic 을 같이 들고 `_age` 가 그것으로 재야 한다 |
+
+### 12.3 mock 이 만들지 못하는 조건
+
+**mock 으로 아무리 재도 검증되지 않는 것이 있다.** 그 목록을 아는 것이 중요하다.
+
+| 조건 | 왜 mock 이 못 만드나 | 대신 |
+|---|---|---|
+| `seq` 역행(뭉쳐 오는 순서) | 한 줄로 재생하니 **도착 순서 = 시각 순서** | `--mock-fault late_join`, 또는 실물 |
+| `/rosout` 실제 문구 | fixture 의 예시 6줄뿐 | 실물 |
+| 고장 알람 5종 | 정상 재생에는 안 뜬다 | `--mock-fault` (§11) |
+
+이 표 때문에 오늘 버그가 둘 났다 — 화면의 중복 판정과 서버의 페이지 커서. 둘 다 **실물을 띄워야만**
+잡혔고, mock 측정은 통과했었다.

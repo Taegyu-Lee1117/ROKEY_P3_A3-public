@@ -21,6 +21,11 @@ def make_client(**kw):
     return TestClient(app), app.state.world
 
 
+def client_state_pair():
+    """fixture 를 못 쓰는 자리에서 같은 쌍을 만든다."""
+    return make_client()
+
+
 @pytest.fixture
 def client_state():
     client, state = make_client()
@@ -992,3 +997,289 @@ def test_an_idle_server_still_pushes_on_the_socket(client_state):
         waited = time.time() - start
     assert second["type"] == "snapshot"
     assert waited < WS_IDLE_PUSH_S * 3, f"{waited:.1f} s 나 기다렸다"
+
+
+# ── 보충 중 거부 (실습8: ABORT out_of_stock 을 미리 막는다) ──────────────
+
+def stocked(state, item="drug-amox", count=5, active=True, paused=()):
+    state.note_dispenser({"paused_item_ids": list(paused), "queue_length": 0,
+                          "belt_occupied": False, "stamp": 0.0,
+                          "slots": [{"item_id": item, "slot": 0, "lot_id": "", "expiry": "",
+                                     "count": count, "active": active}]}, T0)
+
+
+def test_a_request_for_a_paused_item_is_refused_before_it_is_sent():
+    """실습8: web-0002(ord-0003 amox)가 수락됐다가 적재에서 ABORT out_of_stock 으로
+    1.2 s 만에 끝났다. 사람이 보기엔 "넣었는데 갑자기 죽었다" 다."""
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state, paused=["drug-amox"])
+        r = client.post("/api/requests", json=request_body(orders=[{"order_id": "ord-0001"}]))
+        assert r.status_code == 409
+        assert r.json()["error"]["code"] == "refill_in_progress"
+        assert "drug-amox" in r.json()["error"]["message"]
+
+
+def test_a_request_for_an_empty_item_is_refused():
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state, count=0, active=False)
+        r = client.post("/api/requests", json=request_body(orders=[{"order_id": "ord-0001"}]))
+        assert r.json()["error"]["code"] == "refill_in_progress"
+
+
+def test_a_request_for_a_stocked_item_goes_through():
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state)
+        assert client.post("/api/requests",
+                           json=request_body(orders=[{"order_id": "ord-0001"}])).status_code == 200
+
+
+def test_an_item_the_dispenser_never_mentions_is_not_blocked():
+    """모르는 것으로 거부하지 않는다."""
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state, item="drug-ibu")          # ord-0001 은 drug-amox 다
+        assert client.post("/api/requests",
+                           json=request_body(orders=[{"order_id": "ord-0001"}])).status_code == 200
+
+
+def test_the_used_order_check_still_comes_first():
+    """검사 순서: 풀에 없음·이미 쓴 주문 → 보충 중. 겹치면 앞의 것이 나온다."""
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state, paused=["drug-amox"])
+        r = client.post("/api/requests", json=request_body(orders=[{"order_id": "없는주문"}]))
+        assert r.json()["error"]["code"] == "unknown_or_used_order"
+
+
+# ── 모드와 주문 수 (실습8: 묶음을 mode 0 으로 보내 사유 없이 거부됐다) ───
+
+@pytest.mark.parametrize(("mode", "label"), [(0, "1인"), (1, "긴급")])
+def test_single_modes_refuse_more_than_one_order(mode, label):
+    """실습8 의 묶음 거부 2회가 이것이다 — mode 0 에 주문 3개.
+
+    `trip_fsm._build_stops` 가 정거장을 못 만들어 **사유 없이** goal 거부로 끝났다.
+    """
+    client, _ = make_client(allow_commands=True)
+    with client:
+        r = client.post("/api/requests", json=request_body(
+            mode=mode, orders=[{"order_id": "ord-0001"}, {"order_id": "ord-0002"},
+                               {"order_id": "ord-0003"}]))
+        assert r.status_code == 400
+        assert r.json()["error"]["code"] == "bad_mode_for_orders"
+        assert label in r.json()["error"]["message"]
+        assert "3건" in r.json()["error"]["message"]
+
+
+@pytest.mark.parametrize("mode", [0, 1])
+def test_single_modes_accept_exactly_one_order(mode):
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state)
+        assert client.post("/api/requests", json=request_body(
+            mode=mode, orders=[{"order_id": "ord-0001"}])).status_code == 200
+
+
+@pytest.mark.parametrize("mode", [2, 3])
+def test_batch_modes_accept_several_orders(mode):
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state)
+        r = client.post("/api/requests", json=request_body(
+            mode=mode, destination_id="bed_a1",
+            orders=[{"order_id": "ord-0001"}, {"order_id": "ord-0002"}]))
+        assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize("mode", [2, 3])
+def test_a_batch_mode_with_one_order_is_allowed(mode):
+    """계약에 그런 제약이 없다. 실제로 가능한 요청이다."""
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state)
+        assert client.post("/api/requests", json=request_body(
+            mode=mode, orders=[{"order_id": "ord-0001"}])).status_code == 200
+
+
+def test_the_mode_check_comes_before_any_state_check():
+    """입력이 스스로 모순인 것은 서버 상태를 보기 전에 답한다 —
+    그래야 사람이 "기다리면 되나?" 로 헷갈리지 않는다."""
+    client, state = make_client(allow_commands=True)
+    with client:
+        state.note_event({"name": "RESET_BEGIN", "epoch": 2, "stamp": 60.0}, T0)
+        r = client.post("/api/requests", json=request_body(
+            mode=0, orders=[{"order_id": "ord-0001"}, {"order_id": "ord-0002"}]))
+        assert r.json()["error"]["code"] == "bad_mode_for_orders", \
+            "리셋 중이어도 모순된 입력이 먼저다"
+
+
+# ── error.detail — 막힌 대상을 구조로 싣는다 ────────────────────────────
+
+def refuse(client, **kw):
+    return client.post("/api/requests", json=request_body(**kw)).json()["error"]
+
+
+def test_refill_in_progress_says_which_item_is_blocked():
+    """화면이 "무엇을 기다려야 하는지" 를 알려면 약 이름이 필요하다.
+
+    `message` 안의 한글 문장에서 뽑게 하면, 계약이 "`message` 로 분기하지 마라" 라고 하면서
+    파싱을 강요하는 셈이 된다. 문구를 다듬으면 조용히 깨진다.
+    """
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state, paused=["drug-amox"])
+        e = refuse(client, orders=[{"order_id": "ord-0001"}])
+        assert e["code"] == "refill_in_progress"
+        assert e["detail"]["item_id"] == "drug-amox"
+        assert e["detail"]["order_id"] == "ord-0001"
+
+
+def test_bad_mode_for_orders_says_the_mode_and_the_count():
+    client, _ = make_client(allow_commands=True)
+    with client:
+        e = refuse(client, mode=0, orders=[{"order_id": "ord-0001"},
+                                           {"order_id": "ord-0002"},
+                                           {"order_id": "ord-0003"}])
+        assert e["detail"] == {"mode": 0, "order_count": 3}
+
+
+def test_unknown_order_says_which_order():
+    client, _ = make_client(allow_commands=True)
+    with client:
+        e = refuse(client, orders=[{"order_id": "없는주문"}])
+        assert e["detail"]["order_id"] == "없는주문"
+
+
+def test_a_used_order_says_which_order():
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state)
+        assert client.post("/api/requests",
+                           json=request_body(orders=[{"order_id": "ord-0001"}])).status_code == 200
+        state.trip_open = False
+        e = refuse(client, request_id="web-2", orders=[{"order_id": "ord-0001"}])
+        assert e["detail"]["order_id"] == "ord-0001"
+
+
+def test_bad_destination_says_which_destination():
+    client, _ = make_client(allow_commands=True)
+    with client:
+        e = refuse(client, mode=2, destination_id="침대")
+        assert e["detail"]["destination_id"] == "침대"
+
+
+def test_duplicate_request_id_says_which_id():
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state)
+        assert client.post("/api/requests",
+                           json=request_body(orders=[{"order_id": "ord-0001"}])).status_code == 200
+        state.trip_open = False
+        e = refuse(client, orders=[{"order_id": "ord-0002"}])
+        assert e["detail"]["request_id"] == "web-0001"
+
+
+def test_trip_in_progress_says_which_trip_holds_it():
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state)
+        assert client.post("/api/requests",
+                           json=request_body(orders=[{"order_id": "ord-0001"}])).status_code == 200
+        e = refuse(client, request_id="web-2", orders=[{"order_id": "ord-0002"}])
+        assert e["code"] == "trip_in_progress"
+        assert e["detail"]["request_id"] == "web-0001", "무엇이 끝나기를 기다리는지 알려야 한다"
+
+
+def test_the_barrier_says_when_it_lifts():
+    from datetime import datetime, timezone
+
+    client, state = make_client(allow_commands=True)
+    with client:
+        now = datetime.now(timezone.utc)
+        state.note_event({"name": "RESET_BEGIN", "epoch": 2, "stamp": 60.0}, now)
+        state.note_event({"name": "RESET_DONE", "epoch": 2, "stamp": 64.0}, now)
+        e = refuse(client, mode=2)
+        assert e["code"] == "barrier_running"
+        assert e["detail"]["accept_after_wall"].endswith("Z")
+
+
+def test_a_refusal_without_a_subject_has_no_detail():
+    """`detail` 은 있을 때만 싣는다. 빈 객체를 보내면 화면이 있는 줄 알고 들여다본다."""
+    client, _ = make_client(allow_commands=True)
+    with client:
+        e = refuse(client, orders=[])
+        assert e["code"] == "empty_orders"
+        assert "detail" not in e
+
+
+def test_every_detail_value_is_json_safe():
+    import json as _json
+
+    client, state = make_client(allow_commands=True)
+    with client:
+        stocked(state, paused=["drug-amox"])
+        e = refuse(client, orders=[{"order_id": "ord-0001"}])
+        _json.dumps(e)   # 던지면 실패
+
+
+# ── 남은 시간은 서버가 센다 (브라우저 시계를 믿지 않는다) ───────────────
+
+def test_the_snapshot_says_how_many_seconds_remain():
+    """`accept_after_wall` 은 절대 시각이라 화면이 제 시계와 빼야 한다.
+
+    **브라우저 시계가 서버와 같다는 보장이 없다** — 30 s 틀어져 있으면 "33초 뒤" 라고 쓴다.
+    신선도를 `age_wall_s` 로 주는 것과 같은 이유로 남은 초도 서버가 낸다.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    _client, state = make_client(allow_commands=True)
+    now = datetime.now(timezone.utc)
+    state.note_event({"name": "RESET_BEGIN", "epoch": 2, "stamp": 60.0}, now)
+    state.note_event({"name": "RESET_DONE", "epoch": 2, "stamp": 64.0}, now)
+
+    at_once = state.snapshot(now)["accept_in_s"]
+    assert at_once is not None and 3.0 < at_once <= 3.5
+
+    later = state.snapshot(now + timedelta(seconds=2))["accept_in_s"]
+    assert later is not None and later < at_once, "시간이 지나면 줄어야 한다"
+
+
+def test_the_remaining_seconds_go_null_together_with_the_deadline():
+    """`accept_after_wall` 이 null 인데 `accept_in_s` 가 0.0 이면 화면이 아직 기다린다고 읽는다."""
+    from datetime import datetime, timedelta, timezone
+
+    _client, state = make_client(allow_commands=True)
+    now = datetime.now(timezone.utc)
+    state.note_event({"name": "RESET_BEGIN", "epoch": 2, "stamp": 60.0}, now)
+    state.note_event({"name": "RESET_DONE", "epoch": 2, "stamp": 64.0}, now)
+
+    snap = state.snapshot(now + timedelta(seconds=5))
+    assert snap["accepting_requests"] is True
+    assert snap["accept_after_wall"] is None
+    assert snap["accept_in_s"] is None, "둘이 짝으로 null 이어야 한다"
+
+
+def test_during_the_barrier_the_remaining_time_is_unknown():
+    """`RESET_DONE` 전에는 언제 풀릴지 모른다. 숫자를 지어내지 않는다."""
+    client, state = client_state_pair()
+    with client:
+        state.note_event({"name": "RESET_BEGIN", "epoch": 2, "stamp": 60.0}, T0)
+        snap = client.get("/api/snapshot").json()
+        assert snap["accepting_requests"] is False
+        assert snap["accept_in_s"] is None
+        assert snap["accept_after_wall"] is None
+
+
+def test_the_barrier_refusal_carries_the_remaining_seconds():
+    from datetime import datetime, timezone
+
+    client, state = make_client(allow_commands=True)
+    with client:
+        now = datetime.now(timezone.utc)
+        state.note_event({"name": "RESET_BEGIN", "epoch": 2, "stamp": 60.0}, now)
+        state.note_event({"name": "RESET_DONE", "epoch": 2, "stamp": 64.0}, now)
+        e = refuse(client, mode=2)
+        assert e["code"] == "barrier_running"
+        assert 0.0 < e["detail"]["accept_in_s"] <= 3.5

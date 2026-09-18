@@ -7,3 +7,9 @@
 verified는 검토한 범위의 결론이다. 다른 환경 적용은 재검증한다.
 설계 결정은 [ADR](../adr/README.md)로 연결하고 숫자 원장을 복사하지 않는다.
 현재 P3 실측으로 검증된 분석은 없다.
+
+| 문서 | 무엇 |
+| --- | --- |
+| [node-topology-v1.md](node-topology-v1.md) | AMR 1대 v1 의 노드 수 추정, 작성자·제어 소유권 점검(정적) |
+| [communication-state-inventory-v1.md](communication-state-inventory-v1.md) | 토픽·서비스·액션의 노드별 연결과 운영 상태(정적 구현 목록) |
+| [2026-09-18-jaebeom-a1-a4-codex-review.md](2026-09-18-jaebeom-a1-a4-codex-review.md) | 외부 기술 검토 A1-A4(창 모드 종료, executor, ActionServer 종료, 벨트 scale). #185 |
