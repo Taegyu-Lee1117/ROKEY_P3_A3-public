@@ -3,7 +3,7 @@
 #
 #   tools/demo_v2.sh up       기동 전 확인 → stage → PLAY 대기 → arm → 계획 캐시 16/16 대기 → stack → web → 준비
 #   tools/demo_v2.sh down     이름으로 C-c(browser·cap·web·stack·arm → stage), exit 코드 확인. 안 내려가면 보고만 한다
-#   tools/demo_v2.sh status   세션마다 떠 있는지와 로그의 주요 줄
+#   tools/demo_v2.sh status   띄울 때와 지금의 트리 sha·install 시각, 세션마다 떠 있는지·기동 시각과 로그의 주요 줄
 #   tools/demo_v2.sh env      쓰일 값(환경 변수)을 보여 준다
 #   tools/demo_v2.sh cmds     up 이 칠 명령 넷을 띄우지 않고 보여 준다(확인용)
 #
@@ -271,7 +271,7 @@ start_browser() {
   if ! command -v "$P3_BROWSER" >/dev/null; then say "브라우저 $P3_BROWSER 가 없다. 웹은 떠 있다: $(web_url)"; return 0; fi
   if [[ -z ${DISPLAY:-} ]]; then say "DISPLAY 가 없어 브라우저를 띄우지 않는다. 웹: $(web_url)"; return 0; fi
   # 따로 된 프로필로 새 인스턴스를 띄워야 -width/-height 가 먹는다(이미 떠 있는 firefox 에 붙으면 창 크기를 무시한다).
-  local profile="$P3_LOG_DIR/browser-profile"
+  local profile="$P3_LOG_DIR/$STAMP-browser-profile"         # 기동마다 새 프로필: 지난 기동의 프론트 캐시를 쓰지 않는다
   mkdir -p "$profile"
   start_role browser "$(printf '%q --new-instance --profile %q -width %q -height %q %q' \
     "$P3_BROWSER" "$profile" "$P3_BROWSER_WIDTH" "$P3_BROWSER_HEIGHT" "$(web_url)")"
@@ -280,6 +280,18 @@ start_browser() {
 
 web_url() { printf 'http://%s:%s/%s' "$P3_WEB_HOST" "$P3_WEB_PORT" "$P3_WEB_QUERY"; }
 
+tree_info() {  # 지금 띄우는 것이 고친 그것인지(작전 공통 규칙 9/18): 저장소 sha·고친 파일 수, install 시각
+  local sha dirty install_at head_at
+  sha=$(git -C "$P3_REPO" rev-parse --short=12 HEAD 2>/dev/null || echo '?')
+  dirty=$(git -C "$P3_REPO" status --porcelain --untracked-files=no 2>/dev/null | wc -l)
+  head_at=$(git -C "$P3_REPO" log -1 --format=%cd --date=format-local:'%F %T' 2>/dev/null || echo '?')
+  install_at=$(date -r "$P3_INSTALL/setup.bash" '+%F %T' 2>/dev/null || echo '없음')
+  printf 'tree %s(커밋 %s, 커밋 안 한 변경 %s 파일) install %s(setup.bash 시각)' "$sha" "$head_at" "$dirty" "$install_at"
+  # install 이 HEAD 커밋보다 오래됐으면 알린다(--symlink-install 이면 파이썬은 따라가지만 새 파일·C++·메시지는 다시 빌드해야 한다)
+  if [[ $install_at != 없음 && $head_at != '?' && $install_at < $head_at ]]; then printf ' — install 이 커밋보다 오래됐다. colcon build 를 했는지 본다'; fi
+  return 0
+}
+
 cmd_up() {
   need P3_DOMAIN P3_M0609 P3_DISPENSER_FILE
   command -v tmux >/dev/null || { say "tmux 가 없다"; exit 2; }
@@ -287,6 +299,8 @@ cmd_up() {
   preflight || exit 3
   STAMP=$(date +%Y%m%d-%H%M%S)
   echo "$STAMP" > "$STAMP_FILE"
+  { tree_info; echo; } > "$P3_LOG_DIR/$STAMP-tree.txt"
+  say "$(head -1 "$P3_LOG_DIR/$STAMP-tree.txt")"
   start_role stage "$(stage_cmd)"
   wait_line stage "$P3_STAGE_READY" "$P3_STAGE_TIMEOUT_S" || { say "up 중단(stage). 띄운 것은 down 으로 내린다."; exit 4; }
   start_capture
@@ -333,10 +347,13 @@ cmd_down() {
 cmd_status() {
   [[ -f $STAMP_FILE ]] && STAMP=$(<"$STAMP_FILE") || STAMP=unknown
   say "기동 $STAMP, 도메인 ${P3_DOMAIN:-미설정}"
-  local log
+  [[ -f $P3_LOG_DIR/$STAMP-tree.txt ]] && say "띄울 때 $(head -1 "$P3_LOG_DIR/$STAMP-tree.txt")"
+  say "지금    $(tree_info)"
+  local log started
   for role in "${ROLES[@]}" cap browser; do
     log=$(log_of "$role")
-    if has_session "$role"; then printf '  %-6s 떠 있음 %s\n' "$role" "$(session "$role")"
+    started=$(head -1 "$log" 2>/dev/null | cut -d' ' -f1)
+    if has_session "$role"; then printf '  %-6s 떠 있음 %s(기동 %s)\n' "$role" "$(session "$role")" "${started:-?}"
     else printf '  %-6s 없음\n' "$role"
     fi
     [[ -f $log ]] || continue

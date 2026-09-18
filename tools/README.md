@@ -100,6 +100,8 @@ tools/demo_v2.sh down      # browser·cap·web·stack·arm 에 C-c → 다 내�
 - **준비 줄을 시한 안에 못 보면** 거기서 멈추고 로그 끝을 보여 준다(exit 4). 이미 띄운 것은 `down` 으로 내린다.
 - **안 내려가면 보고만 한다.** `P3_DOWN_TIMEOUT_S`(30 s) 안에 `exit=` 가 없으면 그 세션을 그대로 두고 stage 는 내리지 않는다(exit 1). kill·pkill·sudo 는 쓰지 않는다.
 - 로그: `P3_LOG_DIR`(기본 `$HOME/p3_demo_logs`)의 `<기동시각>-stage.log`·`-kit.log`·`-arm.log`·`-stack.log`·`-web.log`. 각 로그 끝에 `exit=N` 이 남는다.
+- **지금 도는 것이 고친 그것인가**(작전 공통 규칙 9/18): `up` 이 첫 줄에 저장소 sha·커밋 시각·커밋 안 한 변경 수·install(`setup.bash`) 시각을 찍고 `<기동시각>-tree.txt` 에 남긴다.
+  install 이 커밋보다 오래됐으면 경고를 붙인다. `status` 는 띄울 때와 지금의 값, 세션마다 기동 시각을 같이 보여 준다. 브라우저 프로필은 기동마다 새로 만들어 지난 프론트 캐시를 쓰지 않는다.
 - **화면 반반**(재범 9/18: 왼쪽 Isaac, 오른쪽 웹): `P3_SCREEN_SIZE`(기본 `2048 1152`)로 Isaac 에 `--window-half left --screen-size W H` 를 넘기고(스테이지가 이 인자를 알 때만. Simu `feat/sim-view-aspect`), 브라우저를 W/2 x H 로 연다(`firefox --new-instance --profile <로그 디렉토리>/browser-profile -width -height`).
   창 위치는 스크립트가 못 정한다(master02 에 wmctrl·xdotool 없음). 창 관리자가 무시하면 Isaac 창은 **Super+←**, 웹 창은 **Super+→**.
 - 웹 주소에는 프론트 시연 모드 쿼리 `?demo=1`(#217)이 기본으로 붙는다(`P3_WEB_QUERY`). 일반 화면은 `P3_WEB_QUERY=` 로 빈 값을 준다. 폭을 자동으로 바꾸지는 않는다(창 크기는 위 `P3_SCREEN_SIZE`).

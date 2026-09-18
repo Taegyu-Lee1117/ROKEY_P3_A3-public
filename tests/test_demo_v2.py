@@ -74,6 +74,20 @@ class DemoV2Tests(unittest.TestCase):
         self.assertRegex(default, r'P3_WEB_QUERY +\?demo=1\n')         # 프론트 시연 모드(#217)
         self.assertRegex(plain, r'P3_WEB_QUERY +\(없음\)\n')           # 빈 값을 주면 일반 화면
 
+    def test_status_shows_the_tree_at_launch_and_now(self):
+        """지금 도는 것이 고친 그것인지(작전 공통 규칙 9/18): 띄울 때와 지금의 sha·install 시각을 같이 찍는다."""
+        repo = Path(__file__).resolve().parents[1]
+        head = subprocess.run(['git', '-C', str(repo), 'rev-parse', '--short=12', 'HEAD'],
+                              capture_output=True, text=True, check=True).stdout.strip()
+        with tempfile.TemporaryDirectory() as logs:
+            Path(logs, '.current').write_text('20260918-120000\n')
+            Path(logs, '20260918-120000-tree.txt').write_text('tree 0123456789ab(커밋 …) install 없음\n')
+            Path(logs, '20260918-120000-stage.log').write_text('2026-09-18T12:00:01 $ stage\n[demo_v2] started\n')
+            out = run('status', env={'P3_LOG_DIR': logs, 'P3_SESSION_PREFIX': 'p3v2-test-none'}, repo=repo).stdout
+        self.assertIn('띄울 때 tree 0123456789ab', out)
+        self.assertIn(f'지금    tree {head}', out)
+        self.assertRegex(out, r'stage +없음')
+
 
 if __name__ == '__main__':
     unittest.main()
