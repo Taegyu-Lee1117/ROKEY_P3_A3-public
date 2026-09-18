@@ -116,7 +116,7 @@ def rail_node(nodes, monkeypatch, rail_mode='follow'):
     node._rail_teach = loaded
     node._rail_commanded = loaded.home_rail
     node._max_joint_speed = 25.0                      # 한 점 0.5 rad. 테스트가 빨리 끝나게
-    node._max_rail_speed = 5.0                        # 한 점 0.1 m
+    node._rail_max_speed = (5.0, 5.0)                 # 한 점 0.1 m
     node._waypoint_timeout = 2.0
     node.log = Log()
     node.get_logger = lambda: node.log
@@ -364,3 +364,177 @@ def test_rail_off_publishes_no_rail_command_and_keeps_the_fixed_sequence(nodes, 
         stop['on'] = False
         node.stop_homing()
         node.plant.stop()
+
+
+# ---- 속도·가감속(재범 9/18: 최고 속도의 80%, 가감속 필수) --------------------------------------------
+
+SPEED = (2.094, 2.094, 2.513, 3.142, 3.142, 3.142)     # 노드 기본값(80%)
+ACCEL = (4.0, 4.0, 4.0, 6.0, 6.0, 6.0)
+
+
+def velocities(points, start, period):
+    path = [tuple(start)] + list(points)
+    return [tuple((b - a) / period for a, b in zip(p, q, strict=True)) for p, q in zip(path, path[1:], strict=False)]
+
+
+@pytest.mark.parametrize('goal', [(1.5, -0.8, 0.9, 0.3, -2.0, 1.0), (0.02, 0.0, 0.0, 0.0, 0.01, 0.0)])
+def test_trapezoid_is_synchronized_and_within_speed_and_accel(goal):
+    start = (0.0,) * 6
+    period = 0.02
+    points = seq.trapezoid_points(start, goal, SPEED, ACCEL, period)
+    assert points[-1] == tuple(goal)
+    vel = velocities(points, start, period)
+    for axis in range(6):
+        assert max(abs(v[axis]) for v in vel) <= SPEED[axis] * 1.001
+        acc = [(b[axis] - a[axis]) / period for a, b in zip([(0.0,) * 6] + vel, vel, strict=False)]
+        assert max(abs(x) for x in acc[:-1]) <= ACCEL[axis] * 1.001 + 1e-9
+    # 동기화: 모든 축의 진행률이 매 점 같다(같이 출발·같이 도착).
+    for point in points:
+        ratios = {round(p / g, 9) for p, g in zip(point, goal, strict=True) if g}
+        assert len(ratios) == 1
+    # 가감속: 처음과 끝은 느리고 가운데가 빠르다.
+    speeds = [max(abs(x) for x in v) for v in vel]
+    assert speeds[0] < max(speeds) and speeds[-2] < max(speeds)
+
+
+def test_trapezoid_without_motion_is_the_goal():
+    assert seq.trapezoid_points((0.5, 0.5), (0.5, 0.5), (1.0, 1.0), (1.0, 1.0), 0.02) == [(0.5, 0.5)]
+
+
+def test_speed_without_accel_is_refused(nodes):
+    _, m0609 = nodes
+    with pytest.raises(ValueError, match='가감속'):
+        m0609.speed_profile(list(SPEED), [0.0], 6, 'rail_joint')
+    assert m0609.speed_profile([0.0], [0.0], 6, 'rail_joint') == (None, None)          # 비우면 이전처럼 등속
+    assert m0609.speed_profile(list(SPEED), list(ACCEL), 6, 'rail_joint') == (SPEED, ACCEL)
+    with pytest.raises(ValueError):
+        m0609.speed_profile([1.0] * 5, list(ACCEL), 6, 'rail_joint')
+
+
+def test_rail_mode_arm_moves_follow_the_profile_and_the_tcp_cap(nodes, monkeypatch):
+    from rokey_p3_manipulation import m0609_kinematics as kin
+    node, loaded = rail_node(nodes, monkeypatch)
+    try:
+        node._joint_speed_limits, node._joint_accel_limits = SPEED, ACCEL
+        node._rail_max_speed, node._rail_max_accel = (0.8, 0.8), (1.0, 1.0)
+        node._tcp_model = kin.M0609(kin.ToolTransform((0.0, 0.0, 0.19671), (0.0, 0.0, 0.0, 1.0)))
+        node._tcp_max_speed = 0.8
+        node._command_rate_hz = 20.0                                            # v0 명령 주기(기본)
+        period = node._period()
+        assert period == pytest.approx(0.02)                                    # 레일 모드는 rail_command_rate_hz 50
+        retreat = loaded.slots['a'][-1].joints
+        points = node._arm_points(retreat, loaded.home_joints, period)          # 사다리꼴만이면 TCP 0.87 m/s
+        tcp = seq.peak_speed([retreat] + points, period, lambda q: node._tcp_model.fk(q).position_m)
+        assert 0.7 < tcp <= 0.8
+        for axis, v in enumerate(SPEED):
+            assert max(abs(x[axis]) for x in velocities(points, retreat, period)) <= v * 1.001
+        rail = node._rail_points((0.0, 0.0), (0.94, -0.05), period)
+        assert max(max(abs(x) for x in v) for v in velocities(rail, (0.0, 0.0), period)) <= 0.8 * 1.001
+        handle = handle_for(node)
+        node._execute_refill(handle)
+        assert handle.state == 'succeeded'
+    finally:
+        node.stop_threads()
+
+
+def test_rail_off_keeps_the_old_uniform_step_and_rate(nodes, monkeypatch):
+    node, _ = rf.m0609_harness(nodes, monkeypatch, start=(0.0,) * 6)
+    try:
+        node._joint_speed_limits, node._joint_accel_limits = SPEED, ACCEL       # 기본값이 있어도 레일 끔이면 안 쓴다
+        assert node._period() == pytest.approx(1.0 / node._command_rate_hz)
+        points = node._arm_points((0.0,) * 6, (1.0,) * 6, node._period())
+        assert points == seq.interpolate((0.0,) * 6, (1.0,) * 6, node._max_joint_speed / node._command_rate_hz)
+    finally:
+        node.plant.stop()
+
+
+class _Silent:
+    """joint_states 를 잠깐 끊는다. 대역 plant 가 Freshness 를 채우지 못하게 막는다."""
+
+    def __init__(self, node):
+        self.node = node
+
+    def cut(self, seconds):
+        node = self.node
+        real_update = node._joints.update
+        node._joints.update = lambda value: None
+        with node._lock:
+            node._joints.clear()
+        def restore():
+            time.sleep(seconds)
+            node._joints.update = real_update
+
+        threading.Thread(target=restore, daemon=True).start()
+
+
+@pytest.mark.parametrize('gap, grace, expected', [(0.6, 2.0, 'succeeded'), (1.5, 0.3, 'aborted')])
+def test_a_short_state_gap_pauses_and_resumes_a_long_one_aborts(nodes, monkeypatch, gap, grace, expected):
+    node, loaded = rail_node(nodes, monkeypatch)
+    try:
+        node._stale_grace = grace
+        node._max_joint_speed = 5.0                                       # 한 점 0.1 rad: 이동 중간 점이 생긴다
+        handle = handle_for(node)
+        original = node.send_joint_command
+        targets = [s.joints for s in loaded.slots['a'] if s.joints is not None]
+        state = {'done': False}
+
+        def send_then_cut(joints):
+            # 선반 쪽 이동 한가운데(목표가 아닌 점)에서 joint_states 를 끊는다. 다음 점을 낼 때 stale 이다.
+            sent = original(joints)
+            if (sent and not state['done'] and node.rail.position != loaded.home_rail
+                    and not any(seq.at_pose(joints, pose, 1e-9) for pose in targets)):
+                state['done'] = True
+                _Silent(node).cut(gap)
+            return sent
+
+        node.send_joint_command = send_then_cut
+        node._execute_refill(handle)
+        assert handle.state == expected
+        texts = [text for _, text in node.log.lines]
+        assert any('joint_states 가 끊겼다' in text for text in texts)
+        if expected == 'succeeded':
+            assert any('다시 온다' in text for text in texts)
+    finally:
+        node.stop_threads()
+
+
+def test_state_gaps_are_logged_in_rail_mode(nodes, monkeypatch):
+    node, _ = rail_node(nodes, monkeypatch)
+    try:
+        node._note_gap('rail/joint_states')
+        node._note_gap('rail/joint_states')
+        assert not [t for _, t in node.log.lines if '수신 공백' in t]
+        time.sleep(0.25)
+        node._note_gap('rail/joint_states')
+        [line] = [t for _, t in node.log.lines if '수신 공백' in t]
+        assert line.startswith('rail/joint_states 수신 공백 0.2')
+    finally:
+        node.stop_threads()
+
+
+def test_a_move_that_starts_during_a_gap_waits_instead_of_failing(nodes, monkeypatch):
+    node, loaded = rail_node(nodes, monkeypatch)
+    try:
+        node.set_goal_active(True)
+        _Silent(node).cut(0.3)
+        assert node.joint_positions() is None
+        target = loaded.slots['a'][1].joints                                   # shelf_front(레일은 홈이라 무관)
+        assert node.move_to(target) is True
+        assert any('joint_states 가 끊겼다' in text for _, text in node.log.lines)
+    finally:
+        node.set_goal_active(False)
+        node.stop_threads()
+
+
+def test_states_back_by_the_time_we_look_mean_go_on(nodes, monkeypatch):
+    """stale 로 명령을 못 냈는데 확인하는 순간 이미 다시 와 있으면(늦은 메시지가 한꺼번에 처리) 이어 간다."""
+    node, loaded = rail_node(nodes, monkeypatch)
+    try:
+        node.set_goal_active(True)
+        assert node._wait_fresh(node.joint_positions, 'joint_states', None) is True
+        assert not [t for _, t in node.log.lines if '끊겼다' in t]
+        node._rail_teach = None                                             # 레일 끔은 이전처럼 곧바로 실패
+        assert node._wait_fresh(node.joint_positions, 'joint_states', None) is False
+    finally:
+        node.set_goal_active(False)
+        node.stop_threads()
