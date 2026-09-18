@@ -436,13 +436,15 @@ def run(args):
                     stage, f"{STAGE_ROOT}/Arm", str(Path(args.robot_usd).expanduser()), args.rail_origin,
                     args.rail_x_stroke, args.rail_y_limits, ROOM["rail_base_height"], args.carriage_height,
                     args.rail_drive, args.robot_child, log)
-            for _ in range(15):
-                simulation_app.update()
-            refill.override_drives(stage, robot_prim, args.arm_joints, args.arm_drive, False, "arm")
+            # Before any app update: 실습4-B (9/18) still showed 2 of the 4 Fabric warnings for link_2/visuals, our
+            # reading being that Fabric filled the instanced prims during these updates, before the fix below ran.
             try:  # 재범 실습3 P6: a link without its mesh looks like the arm is cut in the middle
                 scene.ensure_link_visuals(stage, robot_prim, ("base_link", *M0609_LINKS), log)
             except Exception as exc:  # a cosmetic stand-in must not stop the stage
                 log(f"link_visuals check failed {type(exc).__name__}: {exc}")
+            for _ in range(15):
+                simulation_app.update()
+            refill.override_drives(stage, robot_prim, args.arm_joints, args.arm_drive, False, "arm")
             from isaacsim.core.prims import SingleArticulation
 
             arm = {"root": arm_root, "robot_prim": robot_prim, "rail": rail_names,
