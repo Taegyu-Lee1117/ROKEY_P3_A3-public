@@ -183,6 +183,8 @@ class M0609ArmNode(Node):
         self.declare_parameter('v2_min_clearance', 0.01)      # 팔·그리퍼 여유 기준(m). 모자라면 그 칸을 건너뛴다
         self.declare_parameter('v2_max_skips', 3)             # goal 하나에서 건너뛸 수 있는 칸 수
         self.declare_parameter('v2_collision_file', '')       # 빈 값 = 이 패키지 config/m0609_collision.yaml
+        # L3 전에는 기본값을 켜지 않는다. module 전용 전체 경로·피드백 검사(Isaac 전용).
+        self.declare_parameter('v2_guarded_module_path', False)
 
         self._robot_id = self.get_parameter('robot_id').value
         self._joint_names = list(self.get_parameter('joint_names').value)
@@ -236,6 +238,9 @@ class M0609ArmNode(Node):
                 from rokey_p3_manipulation import m0609_kinematics as kin
                 self._tcp_model = kin.M0609(kin.ToolTransform(self._tcp_offset, (0.0, 0.0, 0.0, 1.0)))
         self._scene_v2 = int(self.get_parameter('scene_version').value) == 2
+        self._module_feedback = None
+        if self.get_parameter('v2_guarded_module_path').value and not self._scene_v2:
+            raise ValueError('v2_guarded_module_path requires scene_version=2')
         if self._scene_v2:
             self._setup_v2()
         if not self.get_parameter('use_sim_time').value:
@@ -347,6 +352,16 @@ class M0609ArmNode(Node):
         self._v2_seeds = pick_plan.default_seeds(home, int(self.get_parameter('v2_ik_seeds').value), seed=1)
         self._v2_params = scene_v2.DEFAULT_PARAMS._replace(
             min_clearance=float(self.get_parameter('v2_min_clearance').value))
+        if self.get_parameter('v2_guarded_module_path').value:
+            from rokey_p3_manipulation import module_execution, module_path
+            if self._open_loop or not self.get_parameter('use_sim_time').value:
+                raise ValueError('guarded module path requires closed-loop Isaac simulation (use_sim_time=true)')
+            self._module_feedback = module_execution.Feedback()
+            self._module_limits = module_path.Limits(
+                joint_speed=self._joint_speed_limits, joint_accel=self._joint_accel_limits,
+                rail_speed=self._rail_max_speed, rail_accel=self._rail_max_accel,
+                period=1.0 / self._rail_command_rate, clearance=self._v2_params.min_clearance)
+            self._tcp_model = kin.M0609(kin.ToolTransform(self._v2_tcp, (0., 0., 0., 1.)), self._limits)
         self._v2_picker = pick_plan.CellPicker(int(self.get_parameter('v2_seed').value))
         self._v2_max_skips = int(self.get_parameter('v2_max_skips').value)
         self._scene = None
@@ -362,6 +377,8 @@ class M0609ArmNode(Node):
         try:
             scene = self._v2.parse_inventory(msg.data)
         except (self._v2.SceneError, KeyError, TypeError, ValueError) as error:
+            if getattr(self, '_module_feedback', None) is not None:
+                self._module_feedback.fault = 'invalid inventory; reset required'
             self.get_logger().warn(f'inventory 를 읽지 못했다: {error}', throttle_duration_sec=5.0)
             return
         with self._lock:
@@ -384,12 +401,29 @@ class M0609ArmNode(Node):
         """칸 하나의 계획. 캐시에 있으면 그것, 없으면 풀어서 넣는다. (PlanEntry, 캐시에서 왔나)."""
         with self._v2_cache_lock:
             entry = self._v2_cache.get(scene, cell)
+        if getattr(self, '_module_feedback', None) is not None and cell.kind == 'module' and entry is not None:
+            from rokey_p3_manipulation.module_path import signature
+            if entry.steps is not None and entry.steps.scene_signature != signature(scene):
+                entry = None
         if entry is not None:
             return entry, True
         started = time.monotonic()
-        steps, why, clearance = self._v2.plan_refill(self._tcp_model, scene, cell, self._v2_link_boxes, self._v2_tcp,
-                                                     self._v2_seeds, self._v2_params, self._home,
-                                                     place_cache=self._v2_cache.legs)
+        if getattr(self, '_module_feedback', None) is not None and cell.kind == 'module':
+            from rokey_p3_manipulation import module_path
+            from rokey_p3_manipulation.m0609_kinematics import PlanError
+            try:
+                steps = module_path.plan_module(self._tcp_model, scene, cell, self._v2_link_boxes, self._v2_tcp,
+                                                self._v2_seeds, self._v2_params, self._home,
+                                                self._rail_teach.home_rail, self._module_limits)
+                why = (f'guarded module: motion={steps.seconds:.2f}s (sensor waits excluded), '
+                       f'feasible={steps.feasible}/{steps.evaluated}, clearance={steps.clearance:.4f}m')
+                clearance = steps.clearance
+            except PlanError as error:
+                steps, why, clearance = None, str(error), None
+        else:
+            steps, why, clearance = self._v2.plan_refill(
+                self._tcp_model, scene, cell, self._v2_link_boxes, self._v2_tcp,
+                self._v2_seeds, self._v2_params, self._home, place_cache=self._v2_cache.legs)
         entry = self._v2.PlanEntry(steps, why, clearance, time.monotonic() - started)
         with self._v2_cache_lock:
             self._v2_cache.put(scene, cell, entry)
@@ -429,6 +463,7 @@ class M0609ArmNode(Node):
             return
         with self._lock:
             self._joints.update(values)
+        self._observe_module_state('arm', values, msg)
         if self._rail_teach is not None:
             self._note_gap('joint_states')
 
@@ -444,7 +479,17 @@ class M0609ArmNode(Node):
             return
         with self._lock:
             self._rail_states.update(values)
+        self._observe_module_state('rail', values, msg)
         self._note_gap('rail/joint_states')
+
+    def _observe_module_state(self, actor, values, msg):
+        feedback = getattr(self, '_module_feedback', None)
+        if feedback is not None:
+            try:
+                stamp = float(msg.header.stamp.sec) + float(msg.header.stamp.nanosec) * 1e-9
+            except (AttributeError, TypeError, ValueError):
+                stamp = float('nan')
+            feedback.observe(actor, values, stamp)
 
     def _note_gap(self, topic):
         """레일 모드 수신 간격 기록. `state_gap_warn_s` 보다 길면 WARN 한 줄. 스테이지는 30 Hz(0.033 s)로 낸다."""
@@ -455,6 +500,8 @@ class M0609ArmNode(Node):
                                    f'유예 {self._stale_grace} s.')
 
     def _on_holding(self, msg):
+        if getattr(self, '_module_feedback', None) is not None:
+            self._module_feedback.grip(bool(msg.data))
         with self._lock:
             self._holding.update(bool(msg.data))
             first, self._holding_seen = not self._holding_seen, True
@@ -493,6 +540,9 @@ class M0609ArmNode(Node):
                 return
         self.stop_homing()
         self._wait_goal_idle()
+        module_recovery = getattr(self, '_module_feedback', None) is not None and bool(self._module_feedback.fault)
+        if getattr(self, '_module_feedback', None) is not None:
+            self._module_feedback.reset()
         with self._lock:
             self._fence.done(epoch)
             self._joints.clear()
@@ -504,7 +554,7 @@ class M0609ArmNode(Node):
                 self._rail_commanded = self._rail_teach.home_rail
             left_home = self._left_home
         self.get_logger().info(f'RESET_DONE epoch={epoch}. 캐시를 버리고 at_home 을 다시 낸다.')
-        if left_home and not self.goal_active():
+        if left_home and not module_recovery and not self.goal_active():
             self.start_homing()
 
     # ---- 상태 ----------------------------------------------------------
@@ -568,6 +618,8 @@ class M0609ArmNode(Node):
 
     def at_home(self):
         """홈 자세 이내 + 움직이는 중이 아님. 관절값이 unknown 이면 None."""
+        if getattr(self, '_module_feedback', None) is not None and self._module_feedback.fault:
+            return False
         joints = self.joint_positions()
         if joints is None:
             return None
@@ -896,6 +948,9 @@ class M0609ArmNode(Node):
         (Simu 9/18: 홈 자세로 레일이 선반 쪽에 가다 베이스 y 0.48 에서 막혔다, 판단). 온 길은 한 번 지나간 길이다.
         그 뒤 레일 홈(스테이지 selfdemo 순서: retreat 자세로 레일 홈), 마지막에 팔 홈이다.
         """
+        if (getattr(self, '_module_request', False)
+                or (getattr(self, '_module_feedback', None) is not None and self._module_feedback.fault)):
+            return False
         if self._rail_teach is None:
             return seq.at_pose(joints, self._home, self._home_tolerance) or self.move_to(self._home, cancelled=stopped)
         if not seq.arm_folded(joints, self._all_safe_poses(), self._fold_tolerance()):
@@ -917,6 +972,8 @@ class M0609ArmNode(Node):
 
     def start_homing(self):
         """결과를 돌려준 뒤에 홈으로 간다. 그동안 at_home 은 false 다."""
+        if getattr(self, '_module_feedback', None) is not None and self._module_feedback.fault:
+            return
         self.stop_homing()
         with self._lock:
             if self._fence.fenced or self._closing.is_set():
@@ -969,6 +1026,9 @@ class M0609ArmNode(Node):
 
     def _accept_refill(self, goal):
         """goal 형식 검사. 슬롯 값과 item_id 만 본다."""
+        if getattr(self, '_module_feedback', None) is not None and self._module_feedback.fault:
+            self.get_logger().warn(f'guarded module HOLD: {self._module_feedback.fault}')
+            return GoalResponse.REJECT
         if not goal.item_id:
             self.get_logger().warn('Refill goal 에 item_id 가 없다. 거부한다.')
             return GoalResponse.REJECT
@@ -1000,7 +1060,7 @@ class M0609ArmNode(Node):
         try:
             status, detail, lot_id = self._run_refill(goal_handle, generation)
             self._chained = False
-            if status != STATUS_CANCELLED:
+            if status != STATUS_CANCELLED and self._left_home:
                 self._return_home(generation)
             self._log_phase_times(goal_handle.request.item_id, status)
             result.success = status == STATUS_OK
@@ -1017,6 +1077,9 @@ class M0609ArmNode(Node):
                 self._end_goal(goal_handle, 'abort')
             return result
         finally:
+            if getattr(self, '_module_request', False) and self._left_home:
+                self._module_feedback.fault = (self._module_feedback.fault
+                                               or 'module task ended away from verified home; reset required')
             self.set_goal_active(False)
             # 아직 홈이 아니면(취소, 결과 전 복귀 실패, 예외) 결과를 낸 뒤 홈으로 간다. 취소 뒤 리셋 전까지
             # 홈 밖에서 at_home=false 로 머물지 않으려고다. isaac 리셋(계약 6절 2)과는 별개다.
@@ -1066,6 +1129,7 @@ class M0609ArmNode(Node):
 
     def _run_refill(self, goal_handle, generation=None):
         """한 번의 보충. 반환은 (status, detail, lot_id)."""
+        self._module_request = getattr(self, '_module_feedback', None) is not None and self._scene_v2
         self._phase_marks = []
         goal = goal_handle.request
         deadline = self.sim_now() + self._refill_timeout
@@ -1136,6 +1200,7 @@ class M0609ArmNode(Node):
         kind = self._v2.kind_of(scene, goal.item_id)
         if kind is None:
             return STATUS_FAILED, f'{goal.item_id} 의 약통 종류를 inventory 에서 못 찾았다', ''
+        self._module_request = getattr(self, '_module_feedback', None) is not None and kind == 'module'
         # 캐시가 이미 "계획 없음" 으로 안 칸은 처음부터 고르지 않는다(건너뛰기 횟수를 쓰지 않게).
         with self._v2_cache_lock:
             known_bad = [c.cell_id for c in scene.cells
@@ -1156,8 +1221,12 @@ class M0609ArmNode(Node):
                 self.get_logger().warn(f'Refill {goal.item_id}: 칸 {cell.cell_id} 건너뜀 — {entry.why} ({source})')
                 skipped.append(cell.cell_id)
                 continue
-            steps = seq.validate_plan(entry.steps, self._home, V2_SAFE_PHASES, 3)
-            self._rail_teach.slots['plan'] = steps
+            guarded = getattr(self, '_module_feedback', None) is not None and cell.kind == 'module'
+            if guarded:
+                steps = entry.steps.segments
+            else:
+                steps = seq.validate_plan(entry.steps, self._home, V2_SAFE_PHASES, 3)
+                self._rail_teach.slots['plan'] = steps
             self.get_logger().info(f'Refill {goal.item_id}: 칸 {cell.cell_id} 계획 {len(steps)}단계, {entry.why} '
                                    f'({source}, 고르기까지 {time.monotonic() - started:.2f} s)')
             target = scene.targets[kind].kind
@@ -1166,6 +1235,17 @@ class M0609ArmNode(Node):
                              'clearance': entry.clearance}
             self._publish_feedback(goal_handle, f'plan cell={cell.cell_id} kind={kind} seed={choice.seed} '
                                                 f'draw={choice.draw}')
+            if guarded:
+                from rokey_p3_manipulation.module_execution import execute
+                minimum = entry.steps.seconds + .2 * sum(s.actor in ('arm', 'rail') for s in steps)
+                if self.sim_now() + minimum >= deadline:
+                    return STATUS_FAILED, f'guarded module needs at least {minimum:.2f}s before sensor waits', ''
+                failure = execute(entry.steps, self, self._module_feedback, cancelled, goal_handle)
+                if failure is not None:
+                    return self._stopped(goal_handle, deadline, failure)
+                with self._lock:
+                    self._left_home = False  # checked return is already part of the immutable plan
+                return None
             return self._run_rail_steps(goal_handle, 'plan', deadline, cancelled)
         return (STATUS_FAILED, f'{kind} 칸을 찾지 못했다(건너뜀 {skipped[len(known_bad):]}, 계획 없는 칸 {known_bad})',
                 '')

@@ -1,0 +1,214 @@
+"""Feedback gates for the opt-in v2 module path. No ROS imports.
+
+This is a simulator interlock, not a safety-rated stop. Bool holding has no
+command ID: require a new observation, but do not claim controller acknowledgement.
+"""
+
+import math
+import threading
+import time
+from collections import deque
+
+from rokey_p3_manipulation import m0609_kinematics as K
+from rokey_p3_manipulation import refill_sequence as S
+from rokey_p3_manipulation.module_path import signature
+
+
+class Feedback:
+    def __init__(self, wall=time.monotonic):
+        self.wall = wall
+        self.lock = threading.RLock()
+        self.fault = ''
+        self.reset()
+
+    def reset(self):
+        with self.lock:
+            self.samples = {'arm': deque(maxlen=64), 'rail': deque(maxlen=64)}
+            self.holding = None
+            self.holding_at = -math.inf
+            self.holding_sequence = 0
+            self.fault = ''
+
+    def observe(self, actor, values, stamp):
+        with self.lock:
+            history = self.samples[actor]
+            try:
+                values = K.finite(values, 6 if actor == 'arm' else 3)
+                stamp = K.finite((stamp,), 1)[0]
+            except (K.PlanError, TypeError, ValueError):
+                history.clear()
+                return
+            if history and stamp < history[-1][0]:
+                history.clear()
+                self.fault = 'feedback clock regressed; reset required'
+                return
+            if not history or stamp > history[-1][0]:
+                history.append((stamp, self.wall(), values))
+
+    def grip(self, value):
+        with self.lock:
+            self.holding = value if type(value) is bool else None
+            self.holding_at = self.wall()
+            self.holding_sequence += 1
+
+    def latest(self, actor):
+        with self.lock:
+            history = self.samples[actor]
+            if not history or not 0 <= self.wall() - history[-1][1] <= .5:
+                return None
+            return history[-1]
+
+    def held(self):
+        with self.lock:
+            return self.holding if 0 <= self.wall() - self.holding_at <= .5 else None
+
+    def settled(self, actor, target, after=-math.inf):
+        """New increasing source stamps, position AND low measured velocity for 0.2 sim s."""
+        with self.lock:
+            latest = self.latest(actor)
+            tolerance, max_speed = (.001, .002) if actor == 'rail' else (.0025, .01)
+            if latest is None:
+                return False
+            history = list(self.samples[actor])
+            start = len(history) - 1
+            while start > 0 and history[start][0] - history[start - 1][0] <= .1 + 1e-9:
+                if history[start][0] - history[start - 1][0] <= 0:
+                    return False
+                if not S.at_pose(history[start - 1][2], target, tolerance):
+                    break
+                speed = max(abs(v - u) / (history[start][0] - history[start - 1][0])
+                            for u, v in zip(history[start - 1][2], history[start][2], strict=True))
+                if speed > max_speed:
+                    break
+                start -= 1
+            return (S.at_pose(latest[2], target, tolerance) and latest[0] - max(history[start][0], after) >= .2)
+
+    def reason(self, holding, locked_actor=None, target=None):
+        with self.lock:
+            if self.fault:
+                return self.fault
+            a, r = self.latest('arm'), self.latest('rail')
+            if a is None or r is None:
+                return 'missing/stale arm or rail feedback'
+            if abs(a[0] - r[0]) > .1:
+                return 'arm and rail source stamps are not synchronized'
+            if self.held() is not holding:
+                return 'missing/stale/unexpected holding feedback'
+            if locked_actor and not self.settled(locked_actor, target):
+                return f'{locked_actor} moved or has not settled'
+            return ''
+
+
+def execute(plan, node, feedback, cancelled, goal_handle):
+    """Execute an immutable simulator plan; return None or a latched failure reason.
+
+    Every stream tick checks live locked-axis state and payload feedback. Failures
+    request a hold using fresh measured states and never open the gripper or home.
+    """
+    arm, rail = tuple(node._home), tuple(node._rail_teach.home_rail)
+    fault = ''
+
+    def stop(holding, actor=None, target=None):
+        nonlocal fault
+        if fault:
+            return True
+        if cancelled():
+            fault = 'cancel/reset/deadline'
+        elif node._scene is None or signature(node._scene) != plan.scene_signature:
+            fault = 'scene changed during execution'
+        else:
+            fault = feedback.reason(holding, actor, target)
+            if not fault:
+                now = node.sim_now()
+                if any(not -.1 <= now - feedback.latest(a)[0] <= .5 for a in ('arm', 'rail')):
+                    fault = 'feedback source stamp is stale or ahead of simulation clock'
+        return bool(fault)
+
+    def wait_until(predicate, holding, actor=None, target=None):
+        nonlocal fault
+        until = feedback.wall() + 5.
+        while not stop(holding, actor, target):
+            if predicate():
+                return True
+            if feedback.wall() >= until:
+                fault = 'feedback confirmation timeout'
+                break
+            if not node._poll(lambda: stop(holding, actor, target)):
+                fault = fault or 'clock stopped'
+                break
+        return False
+
+    try:
+        if node._open_loop:
+            fault = 'guarded module path forbids open_loop'
+        elif not wait_until(lambda: feedback.settled('arm', arm) and feedback.settled('rail', rail), False):
+            fault = fault or 'unloaded home not confirmed'
+        for segment in plan.segments:
+            if fault:
+                break
+            node._publish_feedback(goal_handle, segment.phase)
+            if segment.actor in ('close', 'open'):
+                # The insertion endpoint was confirmed before release. Both arm
+                # and rail must still be stationary while changing the gripper.
+                if stop(segment.carrying, 'rail', rail) or not feedback.settled('arm', arm):
+                    fault = fault or 'arm not stationary at gripper operation'
+                    break
+                with feedback.lock:
+                    sequence = feedback.holding_sequence
+                node.set_gripper(segment.actor == 'close')
+                expected = segment.actor == 'close'
+                until = feedback.wall() + 5.
+                while True:
+                    # Expected state may legitimately change while awaiting the
+                    # command; all other feedback gates remain in force.
+                    with feedback.lock:
+                        observed = feedback.held()
+                        changed = feedback.holding_sequence > sequence and observed is expected
+                    if observed is None or stop(observed, 'rail', rail) or not feedback.settled('arm', arm):
+                        fault = fault or 'gripper confirmation lost stationary feedback'
+                        break
+                    if changed:
+                        break
+                    if feedback.wall() >= until or not node._poll(lambda: cancelled()):
+                        fault = 'gripper confirmation timeout/cancel'
+                        break
+                continue
+            moving, locked, target = (segment.actor, 'rail', rail) if segment.actor == 'arm' else ('rail', 'arm', arm)
+            if not S.at_pose(feedback.latest(moving)[2] if feedback.latest(moving) else None,
+                             segment.points[0], .0025 if moving == 'arm' else .001):
+                fault = f'{moving} start differs from checked path'
+                break
+            send = node.send_joint_command if moving == 'arm' else node.send_rail_command
+            positions = node.joint_positions if moving == 'arm' else node.rail_positions
+
+            def stopped(carrying=segment.carrying, actor=locked, goal=target):
+                return stop(carrying, actor, goal)
+
+            def checked_send(point, guard=stopped, send_point=send):
+                return not guard() and send_point(point)
+
+            if not node._stream(segment.points, checked_send, positions, moving,
+                                stopped):
+                fault = fault or 'stream stopped'
+                break
+            last_stamp = feedback.latest(moving)[0] if feedback.latest(moving) else math.inf
+            if not wait_until(lambda actor=moving, goal=segment.points[-1], stamp=last_stamp:
+                              feedback.settled(actor, goal, after=stamp),
+                              segment.carrying, locked, target):
+                break
+            if moving == 'arm':
+                arm = segment.points[-1]
+            else:
+                rail = segment.points[-1]
+    except Exception as error:
+        fault = f'module execution error: {type(error).__name__}: {error}'
+    if fault:
+        feedback.fault = fault
+        # This requests a position hold; a disconnected controller cannot be
+        # proven stopped here. A hardware implementation needs a local watchdog.
+        for actor, send in (('arm', node.send_joint_command), ('rail', node.send_rail_command)):
+            value = feedback.latest(actor)
+            if value is not None:
+                send(value[2])
+        return fault
+    return None
