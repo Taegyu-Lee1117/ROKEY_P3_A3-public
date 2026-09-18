@@ -1082,7 +1082,7 @@ class SceneV2Test(unittest.TestCase):
         # the upper shelves stand on the floor shelves
         for spec in layout_v2.default_v2()["shelves"]:
             if spec["name"].startswith("upper"):
-                self.assertAlmostEqual(0.90, spec["z0"])
+                self.assertAlmostEqual(1.15, spec["z0"])  # a_plinth055
         self.assertTrue(all(len(o["size"]) == 3 for o in v2["obstacles"]))
 
     def test_judge_target(self):
@@ -1143,19 +1143,19 @@ class SceneV2Test(unittest.TestCase):
         self.assertEqual(16, len(frames))  # 4 shelves x (2 posts + bottom + top)
         self.assertTrue(all(box.kind == "visual" for box in frames))
         self.assertFalse(any("Frame" in o["name"] for o in layout["v2"]["obstacles"]))  # not in the clearance model
-        # the floor shelf's top bar and the upper shelf's bottom bar meet at z 0.90: a visible boundary line
+        # the floor shelf's top bar and the upper shelf's bottom bar meet at z 1.15: a visible boundary line
         tops = {b.name: b for b in frames if b.name.endswith("FrameTop")}
         bottoms = {b.name: b for b in frames if b.name.endswith("FrameBottom")}
-        self.assertAlmostEqual(0.90, tops["FloorLeftFrameTop"].center[2] + tops["FloorLeftFrameTop"].size[2] / 2)
-        self.assertAlmostEqual(0.90, bottoms["UpperLeftFrameBottom"].center[2]
+        self.assertAlmostEqual(1.15, tops["FloorLeftFrameTop"].center[2] + tops["FloorLeftFrameTop"].size[2] / 2)
+        self.assertAlmostEqual(1.15, bottoms["UpperLeftFrameBottom"].center[2]
                                - bottoms["UpperLeftFrameBottom"].size[2] / 2)
-        # cells unchanged (same as the main 6f59377 layout JSON the arm uses)
+        # cells of a_plinth055 (재범 9/18): the arm reads them from the layout JSON
         cells = layout["v2"]["cells"]
         def home(cell_id):
             return tuple(round(v, 4) for v in layout_v2.canister_home(cells[cell_id]))
 
-        self.assertEqual((-1.15, 0.91, 0.36), home("floor_left/r0c0"))
-        self.assertEqual((-0.15, 0.91, 1.29), home("upper_right/r1c1"))
+        self.assertEqual((-1.15, 0.91, 0.61), home("floor_left/r0c0"))
+        self.assertEqual((-0.15, 0.91, 1.54), home("upper_right/r1c1"))
 
     def test_v2_rail_stroke_default_only_in_v2(self):
         self.assertEqual(2.4, STAGE.parse_args([]).rail_x_stroke)
@@ -1195,8 +1195,11 @@ class SceneV2Test(unittest.TestCase):
         self.assertEqual(0.4, STAGE.parse_args(["--scene", "v2", "--carriage-height", "0.4"]).carriage_height)
         low, high = args.carriage_height + args.rail_z_limits[0], args.carriage_height + args.rail_z_limits[1]
         heights = [layout_v2.canister_home(c)[2] for c in STAGE.room(args)["v2"]["cells"].values()]
-        self.assertLess(low, min(heights))  # the base can go below the lowest canister (z 0.36)
-        self.assertGreater(high, max(heights))  # and above the highest (z 1.29)
+        self.assertLess(low, min(heights))  # the base can go below the lowest canister (z 0.61)
+        # the arm's front approach needs rail_z up to 0.99 for the top cells (arm search, a_plinth055) and keeps
+        # targets 0.05 m inside the limits
+        self.assertGreaterEqual(args.rail_z_limits[1] - 0.05, 0.99)
+        self.assertGreater(high, 0.99 + args.carriage_height - 1e-9)
         parts = {p["name"]: p for p in STAGE.v2_rail_info(args)["parts"]}
         for name, part in parts.items():
             if name == "LiftColumn":  # the mast slides down into the pedestal and under the floor at low rail_z
@@ -1277,3 +1280,35 @@ class A1ProbeTest(unittest.TestCase):
                     sys.modules.pop(name, None)
                 else:
                     sys.modules[name] = module
+
+    def test_v2_shelves_stand_without_gaps(self):
+        """재범 9/18 a_plinth055: the raised shelves must not float or leave gaps (no second "공중부양")."""
+        from p3sim import layout_v2
+
+        layout = STAGE.room(STAGE.parse_args(["--scene", "v2"]))
+        boxes = {b.name: b for b in layout["boxes"]}
+
+        def bottom(b):
+            return b.center[2] - b.size[2] / 2
+
+        def top(b):
+            return b.center[2] + b.size[2] / 2
+
+        heights = sorted({round(layout_v2.canister_home(c)[2], 3) for c in layout["v2"]["cells"].values()})
+        self.assertEqual([0.61, 0.91, 1.24, 1.54], heights)
+        for side in ("Left", "Right"):
+            floor, upper = f"Floor{side}", f"Upper{side}"
+            for panel in ("ShelfSideLeft", "ShelfSideRight", "ShelfBack"):
+                self.assertAlmostEqual(0.0, bottom(boxes[floor + panel]), msg=floor + panel)  # stands on the floor
+                self.assertAlmostEqual(top(boxes[floor + panel]), bottom(boxes[upper + panel]), msg=panel)  # no gap
+            floor_top_board = max((b for n, b in boxes.items() if n.startswith(floor + "ShelfBoard")), key=top)
+            upper_bottom_board = min((b for n, b in boxes.items() if n.startswith(upper + "ShelfBoard")), key=bottom)
+            self.assertAlmostEqual(top(floor_top_board), bottom(upper_bottom_board))  # upper shelf rests on it
+            for frame in ("FramePostLeft", "FramePostRight"):
+                self.assertAlmostEqual(0.0, bottom(boxes[floor + frame]))
+                self.assertAlmostEqual(top(boxes[floor + frame]), bottom(boxes[upper + frame]))
+        for name, box in boxes.items():  # every canister cell's board is held by side panels reaching the floor
+            if "ShelfBoard" in name:
+                shelf = name.split("ShelfBoard")[0]
+                self.assertLessEqual(bottom(boxes[shelf + "ShelfSideLeft"]), bottom(box), name)
+                self.assertGreaterEqual(top(boxes[shelf + "ShelfSideLeft"]), top(box), name)
