@@ -386,7 +386,8 @@ class M0609ArmNode(Node):
             return entry, True
         started = time.monotonic()
         steps, why, clearance = self._v2.plan_refill(self._tcp_model, scene, cell, self._v2_link_boxes, self._v2_tcp,
-                                                     self._v2_seeds, self._v2_params, self._home)
+                                                     self._v2_seeds, self._v2_params, self._home,
+                                                     place_cache=self._v2_cache.legs)
         entry = self._v2.PlanEntry(steps, why, clearance, time.monotonic() - started)
         with self._v2_cache_lock:
             self._v2_cache.put(scene, cell, entry)
