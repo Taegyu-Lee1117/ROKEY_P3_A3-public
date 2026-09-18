@@ -44,6 +44,7 @@ CONVEYOR_EXTENSION = "isaacsim.asset.gen.conveyor"
 # /m0609/rail/joint_states (JointState rail_x, rail_y, S) and /m0609/rail/joint_command (JointState position, R).
 RAIL_JOINTS = ("rail_x", "rail_y")
 STAGE_ROOT = "/World/P3Pharmacy"
+M0609_LINKS = ("link_1", "link_2", "link_3", "link_4", "link_5", "link_6")
 BELT_PRIM = f"{STAGE_ROOT}/Belt"
 POUCH_ROOT = f"{STAGE_ROOT}/Pouches"
 
@@ -100,6 +101,9 @@ def build_parser():
     parser.add_argument("--dispenser-size", type=common.positive_xyz, default=ROOM["dispenser_size"])
     parser.add_argument("--inlet-size", type=common.positive_xyz, default=ROOM["inlet_size"])
     parser.add_argument("--inlet-height", type=common.positive_float, default=ROOM["inlet_height"])
+    parser.add_argument("--inlet-gap", type=common.non_negative_float, default=ROOM["inlet_gap"],
+                        help="space between the dispenser face and the inlets' back walls, m (9/18: 0 let the wrist "
+                             "hit the face)")
     parser.add_argument("--rail-x-stroke", type=common.positive_float, default=ROOM["rail_x_stroke"])
     parser.add_argument("--rail-y-limits", type=float, nargs=2, default=list(ROOM["rail_y_limits"]),
                         metavar=("LOWER", "UPPER"), help="rail_y joint limits, m (joint zero = rail origin)")
@@ -268,7 +272,7 @@ def room(args):
                                        args.shelf_depth, args.shelf_plinth)
     dispenser, inlets, outlet = roomlib.dispenser_boxes(
         args.dispenser_origin, args.dispenser_size, args.inlet_size, args.inlet_height, ROOM["inlet_wall"],
-        args.belt_top, ROOM["outlet_size"])
+        args.belt_top, ROOM["outlet_size"], inlet_gap=args.inlet_gap)
     belt_start = args.belt_start or (outlet[0], outlet[1], args.belt_top)
     half = args.belt_width / 2.0 + 0.03
     wall = roomlib.wall_boxes(args.wall_x, ROOM["wall_y_range"], ROOM["wall_height"], ROOM["wall_thickness"],
@@ -435,6 +439,10 @@ def run(args):
             for _ in range(15):
                 simulation_app.update()
             refill.override_drives(stage, robot_prim, args.arm_joints, args.arm_drive, False, "arm")
+            try:  # 재범 실습3 P6: a link without its mesh looks like the arm is cut in the middle
+                scene.ensure_link_visuals(stage, robot_prim, ("base_link", *M0609_LINKS), log)
+            except Exception as exc:  # a cosmetic stand-in must not stop the stage
+                log(f"link_visuals check failed {type(exc).__name__}: {exc}")
             from isaacsim.core.prims import SingleArticulation
 
             arm = {"root": arm_root, "robot_prim": robot_prim, "rail": rail_names,

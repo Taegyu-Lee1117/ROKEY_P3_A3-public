@@ -287,7 +287,7 @@ class RailRefillPlanTests(unittest.TestCase):
                                            room["shelf_cell"], room["shelf_depth"], room["shelf_plinth"])
         _b, self.inlets, _o = layout.dispenser_boxes(room["dispenser_origin"], room["dispenser_size"],
                                                      room["inlet_size"], room["inlet_height"], room["inlet_wall"],
-                                                     room["belt_top"], room["outlet_size"])
+                                                     room["belt_top"], room["outlet_size"], room["inlet_gap"])
         cell = cells[room["pick_cell"]]
         self.canister = (cell[0], cell[1], cell[2] + room["canister_size"][2] / 2)
         self.room = room
@@ -365,7 +365,8 @@ class RailRefillPlanTests(unittest.TestCase):
             rail = {s[0]: s[2] for s in plan}["rail_to_inlet"]
             inlet = self.inlets[letter]
             self.assertAlmostEqual(inlet[0] - 0.0, ox + rail[0], places=9)
-            self.assertAlmostEqual(inlet[1] - 0.40, oy + rail[1], places=9)
+            self.assertAlmostEqual(inlet[1] - self.room["inlet_offset"][1], oy + rail[1], places=9)
+            self.assertAlmostEqual(-0.05, rail[1], places=9)  # same rail park as f796210 (base world y 0.25)
         shelf = {s[0]: s[2] for s in self.plan}["rail_to_shelf"]
         self.assertAlmostEqual(self.canister[0] - 0.15, ox + shelf[0], places=9)
 
@@ -974,3 +975,66 @@ class RclpyInitTest(unittest.TestCase):
             self.assertEqual("default_signal_handlers", STAGE.refill.init_rclpy(rclpy))
         finally:
             del sys.modules["rclpy.signals"]
+
+
+class Practice3Test(unittest.TestCase):
+    """재범 실습3 (9/18): arm looks cut in the middle, contacts with impulse 0."""
+
+    def test_contact_kind(self):
+        from p3sim import diag
+
+        self.assertEqual("near", diag.contact_kind(0.0, 0.08))  # inside the contact offset only
+        self.assertEqual("touch", diag.contact_kind(0.0, -0.002))
+        self.assertEqual("touch", diag.contact_kind(0.5, 0.05))
+        self.assertEqual("near", diag.contact_kind(0.0, None))
+
+    def test_quat_from_z_to(self):
+        from p3sim import geometry
+
+        for v in ((0, 0, 1), (1, 0, 0), (0, 1, 0), (0.3, -0.2, 0.9), (0, 0, -1), (0.0, 0.0, 0.0)):
+            q = geometry.quat_from_z_to(v)
+            n = sum(c * c for c in v) ** 0.5
+            rotated = geometry.quat_rotate(q, (0.0, 0.0, 1.0))
+            expected = (0.0, 0.0, 1.0) if n == 0 else tuple(c / n for c in v)
+            for a, b in zip(rotated, expected, strict=True):
+                self.assertAlmostEqual(a, b, places=9)
+
+    def test_link_visual_check_runs_before_the_articulation_is_added(self):
+        source = (Path(__file__).resolve().parents[1] / "standalone" / "pharmacy_stage.py").read_text()
+        added = source.index("SingleArticulation(prim_path=arm_root")
+        self.assertLess(source.index("scene.ensure_link_visuals("), added)
+
+    def test_inlets_stand_off_the_dispenser_face(self):
+        from p3sim import layout
+
+        room = layout.default_layout()
+        boxes, inlets, _o = layout.dispenser_boxes(room["dispenser_origin"], room["dispenser_size"],
+                                                   room["inlet_size"], room["inlet_height"], room["inlet_wall"],
+                                                   room["belt_top"], room["outlet_size"], room["inlet_gap"])
+        face_y = room["dispenser_origin"][1] - room["dispenser_size"][1] / 2
+        for center in inlets.values():
+            self.assertAlmostEqual(face_y - room["inlet_gap"], center[1] + room["inlet_size"][1] / 2)
+        ledge = next(box for box in boxes if box.name == "DispenserLedge")
+        self.assertAlmostEqual(face_y, ledge.center[1] + ledge.size[1] / 2)  # ledge still reaches the face
+        # base-to-inlet distance shrank from 0.40 m (arm stretched, joint_3 0.115 rad at above_inlet on 9/18)
+        self.assertLess(room["inlet_offset"][1], 0.40)
+
+    def test_link_visuals_deinstance_meshes_with_subsets(self):
+        try:
+            from pxr import Sdf, Usd, UsdGeom
+        except ImportError:
+            self.skipTest("usd-core not installed")
+        from p3sim import scene
+
+        proto = Usd.Stage.CreateInMemory()
+        UsdGeom.Mesh.Define(proto, "/visuals/link_2/MF0609_2_1/Scene/mesh")
+        UsdGeom.Subset.Define(proto, "/visuals/link_2/MF0609_2_1/Scene/mesh/Material_008")
+        stage = Usd.Stage.CreateInMemory()
+        for name in ("link_1", "link_2", "link_3"):
+            UsdGeom.Xform.Define(stage, f"/robot/{name}")
+        visuals = stage.DefinePrim("/robot/link_2/visuals")
+        visuals.GetReferences().AddReference(Sdf.Reference(proto.GetRootLayer().identifier, "/visuals/link_2"))
+        visuals.SetInstanceable(True)
+        counts = scene.ensure_link_visuals(stage, "/robot", ("link_1", "link_2", "link_3"), lambda _t: None)
+        self.assertFalse(visuals.IsInstanceable())
+        self.assertEqual(1, counts["link_2"])

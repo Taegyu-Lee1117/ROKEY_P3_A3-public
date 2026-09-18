@@ -134,6 +134,69 @@ def _prismatic(stage, path, body0, body1, axis, lower, upper, drive):
     return joint
 
 
+def ensure_link_visuals(stage, robot_prim, link_names, log=print, radius=0.06):
+    """Make every arm link's visual mesh render, then log how many visible gprims each link has.
+
+    재범 실습3 (9/18): "the robot is cut in the middle"; Kit (omni.fabric) warned `getAttributeCount/getTypes called on
+    non-existent path …/link_2/visuals/MF0609_2_1/Scene` (also on 9/17). 마클2 read the class asset: link_2/visuals is
+    an instanceable prim and MF0609_2_1/Scene/mesh exists there; it is the only link mesh with GeomSubsets (two
+    materials). Our reading: Fabric does not resolve that mesh under the instance proxy, so the middle of link_2 is
+    not drawn. Fix on our stage layer only (the asset file is not touched): a link's `visuals` prim that is
+    instanceable and holds a Mesh with GeomSubset children is made non-instanceable.
+    Fallback: a link with no visual gprim at all gets a grey stand-in cylinder to the next link's origin.
+    Returns {link: gprim count}."""
+    from pxr import Gf, Usd, UsdGeom
+
+    from . import geometry as G
+
+    prims = {p.GetName(): p for p in Usd.PrimRange(stage.GetPrimAtPath(robot_prim), Usd.TraverseInstanceProxies())}
+    for name in link_names:
+        link = prims.get(name)
+        visuals = None if link is None else link.GetChild("visuals")
+        if visuals is None or not visuals.IsValid() or not visuals.IsInstanceable():
+            continue
+        subset_meshes = [str(p.GetPath()) for p in Usd.PrimRange(visuals, Usd.TraverseInstanceProxies())
+                         if p.IsA(UsdGeom.Mesh)
+                         and any(q.IsA(UsdGeom.Subset) for q in Usd.PrimRange(p, Usd.TraverseInstanceProxies()))]
+        if subset_meshes:
+            visuals.SetInstanceable(False)
+            log(f"link_visuals {name}/visuals made non-instanceable (mesh with GeomSubsets under an instance proxy: "
+                f"{subset_meshes[:3]})")
+    prims = {p.GetName(): p for p in Usd.PrimRange(stage.GetPrimAtPath(robot_prim), Usd.TraverseInstanceProxies())}
+    cache = UsdGeom.XformCache()
+    counts = {}
+    for index, name in enumerate(link_names):
+        link = prims.get(name)
+        if link is None:
+            log(f"link_visuals {name} missing under {robot_prim}")
+            continue
+        gprims = [p for p in Usd.PrimRange(link, Usd.TraverseInstanceProxies())
+                  if p.IsA(UsdGeom.Gprim) and "collision" not in str(p.GetPath()).lower()
+                  and p.GetPath() != link.GetPath()]
+        counts[name] = len(gprims)
+        nxt = prims.get(link_names[index + 1]) if index + 1 < len(link_names) else None
+        if gprims or nxt is None or link.IsInstanceProxy():
+            continue
+        local = cache.GetLocalToWorldTransform(nxt) * cache.GetLocalToWorldTransform(link).GetInverse()
+        offset = tuple(float(v) for v in local.ExtractTranslation())
+        length = sum(v * v for v in offset) ** 0.5
+        if length < 0.02:
+            log(f"link_visuals {name} has no visual gprim; next link origin only {length:.3f} m away, no stand-in")
+            continue
+        cylinder = UsdGeom.Cylinder.Define(stage, link.GetPath().AppendChild("p3_visual_standin"))
+        cylinder.CreateRadiusAttr(float(radius))
+        cylinder.CreateHeightAttr(float(length))
+        cylinder.CreateAxisAttr("Z")
+        cylinder.CreateDisplayColorAttr([(0.75, 0.75, 0.78)])
+        xform = UsdGeom.Xformable(cylinder)
+        xform.AddTranslateOp().Set(Gf.Vec3d(*(v / 2.0 for v in offset)))
+        xform.AddOrientOp().Set(Gf.Quatf(*map(float, G.quat_from_z_to(offset))))
+        log(f"link_visuals {name} has no visual gprim → grey stand-in cylinder to {link_names[index + 1]} "
+            f"length={length:.3f} radius={radius} offset={[round(v, 3) for v in offset]}")
+    log(f"link_visuals gprims={counts}")
+    return counts
+
+
 def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_limits, base_height, carriage_height,
                              drive, robot_child="m0609", log=print):
     """2-axis rail carrying the robot, as one articulation rooted at arm_root.
