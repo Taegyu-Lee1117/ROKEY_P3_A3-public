@@ -29,7 +29,12 @@ FRONT = (-math.sqrt(0.5), 0.0, 0.0, math.sqrt(0.5))
 
 CellV2 = namedtuple('CellV2', ('cell_id', 'kind', 'item_id', 'present', 'access', 'center', 'size'))
 Target = namedtuple('TargetV2', ('kind', 'point', 'axis', 'data'))
-Scene = namedtuple('Scene', ('cells', 'targets', 'obstacles', 'items', 'rail_names', 'rail_limits', 'base_origin'))
+Scene = namedtuple('Scene', ('cells', 'targets', 'obstacles', 'items', 'rail_names', 'rail_limits', 'base_origin',
+                             'rail_parts'), defaults=((),))
+#: 레일 부품(재고 JSON `rail.parts`). center 는 레일 (0, 0, 0) 일 때의 월드 축 정렬 bbox 중심, moves 는 그 부품을 옮기는
+#: 레일 축('x'·'y'·'z'). 스테이지에서 대부분 collision 없는 visual 이라 Isaac 은 팔이 뚫고 지나가는 것을 막지 않는다
+#: (실습7-a 재범 관찰 "M0609 가 베이스 레일을 관통"). 계획에서 장애물로 본다.
+RailPart = namedtuple('RailPart', ('name', 'center', 'size', 'moves'))
 #: 계획 매개변수. 거리 m, 각 rad. 기본값은 v2 첫판(Simu 9/18 임시 치수)에 맞춘 우리 선택값이다.
 #: 레일 후보는 목표 기준 상대값 (뒤 back, 옆 side, 높이 차 dz) 다: 베이스 = 목표 − 공구 방향 × back + 옆 방향 × side,
 #: 베이스 z = 목표 z − dz. 좌표를 하드코딩하지 않는다. 한계 밖이면 한계로 자른다.
@@ -45,20 +50,34 @@ Params = namedtuple('Params', (
     'min_clearance',   # 팔·그리퍼 여유가 이보다 작으면 그 칸을 건너뛴다
     'canister_min',    # 잡은 약통의 여유 기준(수납에 들어가며 벽과 1 cm 안쪽이 정상이라 따로 둔다)
     'round_yaws',      # 원형 수납에 넣을 때 시험할 공구 yaw(월드 z 축, 0 = 공구가 +y). 세운 원통은 yaw 에 무관
-    'rail_pick',       # 선반 칸 레일 후보 [(back, side, dz)]
-    'rail_round',      # 원형 수납 레일 후보
-    'rail_module',     # 모듈 구멍 레일 후보
+    'rail_back',       # 레일 후보 격자: 목표에서 공구 반대 방향으로 베이스까지(m)
+    'rail_side',       # 레일 후보 격자: 공구 방향의 옆(m)
+    'rail_dz',         # 레일 후보 격자: 목표 z − 베이스 z(m). 양수면 베이스가 목표보다 낮다
+    'rail_limit_margin',  # 레일 목표가 한계에서 이만큼 안쪽이어야 후보가 된다(밖이면 자르지 않고 뺀다)
+    'min_reach',       # 어깨(link_2 원점)에서 목표까지 이보다 가까운 레일 자세는 뺀다(자기 충돌 모델이 없다)
+    'max_rail_tries',  # 구간마다 계획을 시험하는 레일 후보 수 상한
 ))
 #: cylinder_grip 0.02·round_sink 0.01: 손가락(공구 y 반폭 0.015)이 수납통 테두리보다 1.5 cm 위에 남는다
 #: (9/18 계산: 0.03·0.02 면 손가락이 테두리에 닿았다). module_grip 0.04: 놓을 때 손가락 끝이 앞면 2 cm 밖이다.
 DEFAULT_PARAMS = Params(approach=0.20, lift=0.03, cylinder_grip=0.02, module_grip=0.04, round_sink=0.01,
                         module_push=0.02, hover=0.04, retreat=0.12, min_clearance=0.01, canister_min=0.0,
-                        round_yaws=(-math.pi / 4, -math.pi / 2),
-                        rail_pick=((0.5, 0.0, -0.5), (0.8, -0.15, 0.1), (0.5, 0.15, -0.2), (0.7, 0.15, 0.3)),
-                        rail_round=((0.8, -0.15, 0.0), (0.8, 0.15, 0.0)),
-                        rail_module=((0.5, 0.15, -0.1), (0.4, 0.0, -0.5)))
-#: 레일 후보·yaw 는 9/18 오프라인 탐색(Simu c16920d 장면, 뒤 0.4-0.8 × 옆 ±0.15 × 높이 차 −0.5..0.3,
-#: yaw 0·±45°·−90°)에서 여유가 큰 것을 몇 개만 골랐다. goal 마다 모두 시험하므로 후보가 늘면 계획 시간이 는다.
+                        round_yaws=(0.0, -math.pi / 4, -math.pi / 2),
+                        rail_back=(0.35, 0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70),
+                        rail_side=(0.0, 0.15, -0.15),
+                        rail_dz=(0.0, 0.05, 0.10, 0.15, 0.20, 0.25, 0.30, -0.05, -0.10),
+                        rail_limit_margin=0.05, min_reach=0.40, max_rail_tries=40)
+#: 레일 자세 고르기(재범 9/18 실습7-a: "레일이 먼저 로봇이 집을 수 있는 최적 위치로 가고",
+#: "베이스가 알약 위치·홈 자세보다 낮게, 가장 짧게"): 격자 후보를 **어깨 → 목표 거리가 짧은 순**으로 시험해
+#: 처음 제약을 모두 만족하는 것을 쓴다.
+#: 제약은 레일 한계 여유(rail_limit_margin), IK, 여유 거리(min_clearance, 레일 부품 포함), 최소 도달(min_reach).
+#: cylinder_grip 0.02·round_sink 0.01: 손가락(공구 y 반폭 0.015)이 수납통 테두리보다 1.5 cm 위에 남는다
+#: (9/18 계산: 0.03·0.02 면 손가락이 테두리에 닿았다). module_grip 0.04: 놓을 때 손가락 끝이 앞면 2 cm 밖이다.
+#: rail_limit_margin 0.05: 9/17 한계 목표(rail_y 0.30)가 0.28 에서 멈춰 시한 초과(2 cm 부족), 실습7-a 모듈 넣기 목표
+#: x 1.150(상한 1.20 의 5 cm 안)·z 0.576(상한 0.60 의 2.4 cm 안)에서 넣을 때 레일이 x 1.2000·z 0.48 로 튕겼다.
+#: 한계 가까운 목표는 드라이브 여유가 없어 밀리면 되돌리지 못한다(판단). 그래서 5 cm 안쪽만 쓴다.
+#: min_reach 0.40: 팔을 다 접는 자세는 자기 충돌을 모델에서 안 보므로 피한다(판단, 값은 우리 선택).
+#: 어깨 = 베이스 + link_2 원점(관절 0 에서 z 0.1345).
+SHOULDER_HEIGHT = 0.1345
 
 
 class SceneError(ValueError):
@@ -115,9 +134,14 @@ def parse_inventory(text, rail_names=('rail_x', 'rail_y', 'rail_z'),
                                        _vec(raw['axis'], 3, 'targets.module.axis'), dict(raw))
     obstacles = tuple(C.Box(str(o['name']), _vec(o['center'], 3, o['name']), _vec(o['size'], 3, o['name']))
                       for o in data.get('obstacles', ()))
+    parts = tuple(RailPart(str(p['name']), _vec(p['center'], 3, p['name']), _vec(p['size'], 3, p['name']),
+                           tuple(str(axis) for axis in p.get('moves', ()))) for p in rail.get('parts', ()))
+    for part in parts:
+        if not set(part.moves) <= {'x', 'y', 'z'}:
+            raise SceneError(f'rail.parts {part.name}: moves 는 x·y·z 중에서다({part.moves})')
     if not cells or not targets:
         raise SceneError('칸이나 수납 위치가 없다')
-    return Scene(tuple(cells), targets, obstacles, items, names, limits, origin)
+    return Scene(tuple(cells), targets, obstacles, items, names, limits, origin, parts)
 
 
 def kind_of(scene, item_id):
@@ -174,20 +198,74 @@ def place_points(cell, target, grip, params, yaw=0.0):
     return [('inlet_front', front), ('insert', release)], back
 
 
-#: 레일 목표를 한계에서 이만큼 안쪽으로 둔다. 9/17: 한계에 둔 목표(rail_y 0.30)가 0.28 에서 멈춰 시한 초과가 났다
-#: (layout.py limit_margin 과 같은 값).
-RAIL_LIMIT_MARGIN = 0.02
+def rail_for(point, candidate, yaw, scene, margin):
+    """목표 점·레일 후보(back, side, dz)·공구 yaw → (rail_x, rail_y, rail_z). 한계에서 margin 안쪽이 아니면 None.
 
-
-def rail_for(point, candidate, yaw, scene):
-    """목표 점·레일 후보(back, side, dz)·공구 yaw → 한계 안쪽(RAIL_LIMIT_MARGIN)의 (rail_x, rail_y, rail_z)."""
+    한계로 자르지 않는다. 잘린 목표는 계획한 베이스 위치가 아니고, 한계에 붙어 밀리면 되돌리지 못한다(실습7-a).
+    """
     back, side, dz = candidate
     direction = tool_direction(yaw)
     lateral = (direction[1], -direction[0], 0.0)          # 공구 방향의 오른쪽(수평)
     base = tuple(p - d * back + s * side for p, d, s in zip(point, direction, lateral, strict=True))
     wanted = (base[0] - scene.base_origin[0], base[1] - scene.base_origin[1], point[2] - dz - scene.base_origin[2])
-    return tuple(min(max(v, lo + RAIL_LIMIT_MARGIN), hi - RAIL_LIMIT_MARGIN)
-                 for v, (lo, hi) in zip(wanted, scene.rail_limits, strict=True))
+    if any(not lo + margin - 1e-9 <= v <= hi - margin + 1e-9 for v, (lo, hi) in zip(wanted, scene.rail_limits,
+                                                                                      strict=True)):
+        return None
+    return wanted
+
+
+def rail_candidates(point, yaw, scene, params):
+    """목표 점 하나의 레일 후보 [(도달 m, rail)] — 어깨 → 목표 거리가 짧은 순. 한계 여유·최소 도달을 못 채우면 뺀다."""
+    out, seen = [], set()
+    for back in params.rail_back:
+        for side in params.rail_side:
+            for dz in params.rail_dz:
+                rail = rail_for(point, (back, side, dz), yaw, scene, params.rail_limit_margin)
+                if rail is None:
+                    continue
+                key = tuple(round(v, 4) for v in rail)
+                if key in seen:
+                    continue
+                seen.add(key)
+                base = C.base_position(rail, scene.base_origin)
+                reach = math.dist((base[0], base[1], base[2] + SHOULDER_HEIGHT), point)
+                if reach >= params.min_reach:
+                    out.append((reach, rail))
+    return sorted(out)
+
+
+def rail_margin(rail, scene):
+    """레일 자세가 한계에서 떨어진 최소 거리(m)."""
+    return min(min(v - lo, hi - v) for v, (lo, hi) in zip(rail, scene.rail_limits, strict=True))
+
+
+def obstacles_at(scene, rail):
+    """레일 자세 rail 에서의 장애물: 고정 장애물 + 레일 부품(moves 축만큼 옮김)."""
+    moved = []
+    for part in scene.rail_parts:
+        shift = tuple(rail[i] if axis in part.moves else 0.0 for i, axis in enumerate('xyz'))
+        moved.append(C.Box(part.name, tuple(c + s for c, s in zip(part.center, shift, strict=True)), part.size))
+    return tuple(scene.obstacles) + tuple(moved)
+
+
+def rail_moves(name, start, end, tolerance=1e-3):
+    """레일 한 번 이동을 단계로 나눈다(실습7-a 재범: 레일이 "최적 위치로 구분지어" 가는 것이 보이게).
+
+    올라갈 때는 z 먼저 → x·y, 내려갈 때는 x·y 먼저 → z. 움직이지 않는 단계는 뺀다.
+    """
+    start, end = tuple(start), tuple(end)
+    if len(end) < 3:
+        return [seq.Step(name, None, None, end)]
+    lift = (start[0], start[1], end[2])
+    travel = (end[0], end[1], start[2])
+    order = [(f'{name}_z', lift), (f'{name}_xy', end)] if end[2] > start[2] else \
+        [(f'{name}_xy', travel), (f'{name}_z', end)]
+    steps, current = [], start
+    for phase, point in order:
+        if max(abs(a - b) for a, b in zip(point, current, strict=True)) > tolerance:
+            steps.append(seq.Step(phase, None, None, point))
+            current = point
+    return steps
 
 
 def to_base(point, rail, scene):
@@ -224,11 +302,15 @@ def plan_leg(model, points, rail, scene, link_boxes, tcp_offset, seeds, params, 
         for a, b in zip(route, route[1:], strict=False):
             full += seq.interpolate(a, b, joint_step)
         samples = [('x', j, rail, carrying) for j in full]
-        arm = [b for b in link_boxes if b.link != 'canister']
-        hits = C.clearance_table(samples, arm, tcp_offset, scene.obstacles)
+        everything = obstacles_at(scene, rail)
+        # base_link 은 승강판 위에 붙어 있어 레일 부품과는 재지 않는다. 나머지 링크는 레일 부품도 잰다(관통 방지).
+        arm = [b for b in link_boxes if b.link not in ('canister', 'base_link')]
+        hits = C.clearance_table(samples, arm, tcp_offset, everything)
+        hits += C.clearance_table(samples, [b for b in link_boxes if b.link == 'base_link'], tcp_offset,
+                                  scene.obstacles)
         if carrying:
             skip = OWN_TARGET_PREFIXES.get(own_target, ())
-            boxes = [o for o in scene.obstacles if not o.name.startswith(skip)]
+            boxes = [o for o in everything if not o.name.startswith(skip)]
             hits += C.clearance_table(samples, [b for b in link_boxes if b.link == 'canister'], tcp_offset, boxes)
         shift = params.min_clearance - params.canister_min
         worst = min(hits, key=lambda h: h.distance + (shift if h.link == 'canister' else 0.0))
@@ -238,11 +320,12 @@ def plan_leg(model, points, rail, scene, link_boxes, tcp_offset, seeds, params, 
     return P.select(model, targets, seeds, clearance_of, params.min_clearance)
 
 
-def plan_refill(model, scene, cell, link_boxes, tcp_offset, seeds, params, fold):
+def plan_refill(model, scene, cell, link_boxes, tcp_offset, seeds, params, fold, home_rail=(0.0, 0.0, 0.0)):
     """칸 하나 → (Step 목록, 설명, 최소 여유 m). 못 풀면 (None, 이유, None).
 
     fold 는 레일을 움직여도 되는 접힌 자세(보통 홈)다. 각 구간 끝에 fold 로 돌아와 레일을 옮긴다.
-    레일 후보를 차례로 시험해 여유가 가장 큰 것을 쓴다.
+    레일 자세는 구간(잡기·넣기)마다 한 번 정한다: 어깨 → 목표 거리가 짧은 후보부터 시험해 처음 통과한 것.
+    한 레일 자세 안에서는 IK 시드 해 중 여유가 가장 큰 것을 쓴다.
     """
     target = scene.targets.get(cell.kind)
     if target is None:
@@ -250,44 +333,53 @@ def plan_refill(model, scene, cell, link_boxes, tcp_offset, seeds, params, fold)
     if not fits(cell, target):
         return None, f'{cell.cell_id}: 약통 치수 {cell.size} 가 {target.kind} 수납에 안 들어간다', None
     pick, grip = pick_points(cell, params)
+
     legs = []
-    tried = 0
     best = None
-    for candidate in params.rail_pick:
-        rail = rail_for(grip, candidate, 0.0, scene)
+    ordered = rail_candidates(grip, 0.0, scene, params)
+    tried = 0
+    for reach, rail in ordered[:params.max_rail_tries]:
         tried += 1
         selection = plan_leg(model, pick, rail, scene, link_boxes, tcp_offset, seeds, params, False, fold)
-        if selection.candidate and (best is None or selection.candidate.clearance > best[1].clearance):
-            best = (rail, selection.candidate, pick)
+        if selection.candidate:
+            best = (rail, selection.candidate, pick, reach)
+            break
     if best is None:
-        return None, f'{cell.cell_id}: 잡기 — 레일 후보 {tried}곳에서 풀리지 않거나 여유 부족', None
+        return None, (f'{cell.cell_id}: 잡기 — 레일 후보 {tried}/{len(ordered)}곳'
+                      f'(한계 {params.rail_limit_margin} m 안쪽·도달 {params.min_reach} m 이상)'
+                      '에서 풀리지 않거나 여유 부족'), None
     legs.append(best)
     best = None
-    tried = 0
     yaws = params.round_yaws if target.kind == 'round' else (0.0,)
-    candidates = params.rail_round if target.kind == 'round' else params.rail_module
+    options = []
     for yaw in yaws:
         place, back = place_points(cell, target, grip, params, yaw)
         points = place + [('retreat', back)]
-        for candidate in candidates:
-            rail = rail_for(place[-1][1], candidate, yaw, scene)
-            tried += 1
-            selection = plan_leg(model, points, rail, scene, link_boxes, tcp_offset, seeds, params, True, fold, yaw,
-                                 own_target=target.kind)
-            if selection.candidate and (best is None or selection.candidate.clearance > best[1].clearance):
-                best = (rail, selection.candidate, points)
+        options += [(reach, index, yaw, rail, points) for index, (reach, rail) in
+                    enumerate(rail_candidates(place[-1][1], yaw, scene, params))]
+    options.sort(key=lambda o: (o[0], o[1]))
+    tried = 0
+    for reach, _, yaw, rail, points in options[:params.max_rail_tries]:
+        tried += 1
+        selection = plan_leg(model, points, rail, scene, link_boxes, tcp_offset, seeds, params, True, fold, yaw,
+                             own_target=target.kind)
+        if selection.candidate:
+            best = (rail, selection.candidate, points, reach)
+            break
     if best is None:
-        return None, f'{cell.cell_id}: 넣기({target.kind}) — 후보 {tried}곳에서 풀리지 않거나 여유 부족', None
+        return None, (f'{cell.cell_id}: 넣기({target.kind}) — 후보 {tried}/{len(options)}곳에서 '
+                      '풀리지 않거나 여유 부족'), None
     legs.append(best)
-    (pick_rail, pick_sol, pick_pts), (place_rail, place_sol, place_pts) = legs
-    steps = [seq.Step('rail_to_shelf', None, None, pick_rail)]
+    (pick_rail, pick_sol, pick_pts, pick_reach), (place_rail, place_sol, place_pts, place_reach) = legs
+    # 레일은 구간마다 한 번 정한 자세로 간 뒤 그 구간(잡기·넣기)이 끝날 때까지 움직이지 않는다.
+    steps = rail_moves('rail_to_shelf', home_rail, pick_rail)
     steps += [seq.Step(phase, joints, None) for (phase, _), joints in zip(pick_pts[:2], pick_sol.joints[:2],
                                                                           strict=True)]
     steps.append(seq.Step('grasp', None, seq.GRIP_CLOSE))
     steps += [seq.Step(phase, joints, None) for (phase, _), joints in zip(pick_pts[2:], pick_sol.joints[2:],
                                                                           strict=True)]
     steps.append(seq.Step('fold', tuple(fold), None))
-    steps.append(seq.Step('rail_to_inlet', None, None, place_rail))
+    steps += rail_moves('rail_to_inlet', pick_rail, place_rail)
     place_named = place_pts[:-1]
     steps += [seq.Step(phase, joints, None) for (phase, _), joints in zip(place_named, place_sol.joints[:-1],
                                                                           strict=True)]
@@ -295,14 +387,18 @@ def plan_refill(model, scene, cell, link_boxes, tcp_offset, seeds, params, fold)
     steps.append(seq.Step('retreat', place_sol.joints[-1], None))
     steps.append(seq.Step('fold_back', tuple(fold), None))
     clearance = min(pick_sol.clearance, place_sol.clearance)
-    return steps, f'여유 {clearance:.3f} m (잡기 {pick_sol.worst}, 넣기 {place_sol.worst})', clearance
+    rails = (f'레일 잡기 {tuple(round(v, 3) for v in pick_rail)}(도달 {pick_reach:.3f}, 한계까지 '
+             f'{rail_margin(pick_rail, scene):.3f}) 넣기 {tuple(round(v, 3) for v in place_rail)}'
+             f'(도달 {place_reach:.3f}, '
+             f'한계까지 {rail_margin(place_rail, scene):.3f})')
+    return steps, f'여유 {clearance:.3f} m (잡기 {pick_sol.worst}, 넣기 {place_sol.worst}), {rails}', clearance
 
 
 def scene_signature(scene):
     """계획에 영향을 주는 장면 부분(장애물·수납·레일). 칸의 있음/없음은 들어가지 않는다(재배치는 같은 자리다)."""
     return repr((scene.obstacles, sorted((k, v.kind, v.point, v.axis, sorted(v.data.items(), key=str))
                                           for k, v in scene.targets.items()),
-                 scene.rail_names, scene.rail_limits, scene.base_origin))
+                 scene.rail_names, scene.rail_limits, scene.base_origin, scene.rail_parts))
 
 
 def cell_key(cell):

@@ -804,9 +804,17 @@ class M0609ArmNode(Node):
 
     def _rail_home(self, stopped):
         rail = self.rail_positions()
-        if rail is not None and seq.at_pose(rail, self._rail_teach.home_rail, self._rail_tolerance):
+        home = self._rail_teach.home_rail
+        if rail is not None and seq.at_pose(rail, home, self._rail_tolerance):
             return True
-        return self.move_rail_to(self._rail_teach.home_rail, self._all_safe_poses(), cancelled=stopped)
+        if rail is not None and len(home) == 3:
+            # 3축(장면 v2): 계획의 레일 단계와 같은 순서로 나눈다(내려갈 때 x·y 먼저 → z).
+            # 2축(#165)은 이전 그대로 한 번에.
+            for step in self._v2.rail_moves('rail_home', rail, home):
+                if not self.move_rail_to(step.rail, self._all_safe_poses(), cancelled=stopped):
+                    return False
+            return True
+        return self.move_rail_to(home, self._all_safe_poses(), cancelled=stopped)
 
     def _all_safe_poses(self):
         teach = self._rail_teach

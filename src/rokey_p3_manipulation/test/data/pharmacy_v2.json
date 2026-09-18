@@ -18,8 +18,8 @@
   ],
   "limits": [
    [
-    -1.2,
-    1.2
+    -1.4,
+    1.4
    ],
    [
     -0.1,
@@ -27,13 +27,163 @@
    ],
    [
     0.0,
-    0.6
+    0.8
    ]
   ],
   "origin": [
    0.0,
    0.3,
    0.6
+  ],
+  "parts": [
+   {
+    "name": "Track",
+    "link": "Base",
+    "moves": [],
+    "collision": true,
+    "center": [
+     0.0,
+     0.3,
+     0.025
+    ],
+    "size": [
+     3.2,
+     0.1,
+     0.05
+    ]
+   },
+   {
+    "name": "YBeam",
+    "link": "CarriageX",
+    "moves": [
+     "x"
+    ],
+    "collision": false,
+    "center": [
+     0.0,
+     0.415,
+     0.13
+    ],
+    "size": [
+     0.14,
+     0.65,
+     0.06
+    ]
+   },
+   {
+    "name": "TruckLeft",
+    "link": "CarriageX",
+    "moves": [
+     "x"
+    ],
+    "collision": false,
+    "center": [
+     0.0,
+     0.15,
+     0.09
+    ],
+    "size": [
+     0.24,
+     0.12,
+     0.06
+    ]
+   },
+   {
+    "name": "TruckRight",
+    "link": "CarriageX",
+    "moves": [
+     "x"
+    ],
+    "collision": false,
+    "center": [
+     0.0,
+     0.68,
+     0.09
+    ],
+    "size": [
+     0.24,
+     0.12,
+     0.06
+    ]
+   },
+   {
+    "name": "Pedestal",
+    "link": "CarriageY",
+    "moves": [
+     "x",
+     "y"
+    ],
+    "collision": false,
+    "center": [
+     0.0,
+     0.3,
+     0.305
+    ],
+    "size": [
+     0.22,
+     0.22,
+     0.51
+    ]
+   },
+   {
+    "name": "YCarriage",
+    "link": "CarriageY",
+    "moves": [
+     "x",
+     "y"
+    ],
+    "collision": false,
+    "center": [
+     0.0,
+     0.3,
+     0.18
+    ],
+    "size": [
+     0.3,
+     0.26,
+     0.05
+    ]
+   },
+   {
+    "name": "LiftPlate",
+    "link": "CarriageZ",
+    "moves": [
+     "x",
+     "y",
+     "z"
+    ],
+    "collision": false,
+    "center": [
+     0.0,
+     0.3,
+     0.58
+    ],
+    "size": [
+     0.28,
+     0.28,
+     0.04
+    ]
+   },
+   {
+    "name": "LiftGuide",
+    "link": "CarriageZ",
+    "moves": [
+     "x",
+     "y",
+     "z"
+    ],
+    "collision": false,
+    "center": [
+     0.0,
+     0.17,
+     0.4
+    ],
+    "size": [
+     0.04,
+     0.02,
+     0.4
+    ]
+   }
   ]
  },
  "cells": [
@@ -1032,6 +1182,32 @@
     0.018165393613895423,
     0.025377548978286174,
     0.12
+   ]
+  },
+  {
+   "name": "RailXLeft",
+   "center": [
+    0.0,
+    0.14999999999999997,
+    0.04
+   ],
+   "size": [
+    3.1999999999999997,
+    0.06,
+    0.08
+   ]
+  },
+  {
+   "name": "RailXRight",
+   "center": [
+    0.0,
+    0.6799999999999999,
+    0.04
+   ],
+   "size": [
+    3.1999999999999997,
+    0.06,
+    0.08
    ]
   }
  ],
