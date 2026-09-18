@@ -1396,3 +1396,44 @@ class ViewTests(unittest.TestCase):
         self.assertEqual("none", STAGE.parse_args(["--preset", "demo-ros-refill-v2", "--view", "none"]).view)
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             STAGE.parse_args(["--view", "top"])
+
+
+class RoundBinTests(unittest.TestCase):
+    """실습7-a5 (9/18): v2 round bin inner diameter 0.10 -> 0.12; the wider ring must still sit on its ledge."""
+
+    def test_round_bin_sits_on_the_ledge_and_clears_the_cylinder(self):
+        import math
+
+        from p3sim import layout_v2
+
+        args = STAGE.parse_args(["--scene", "v2"])
+        layout = STAGE.room(args)
+        boxes = {b.name: b for b in layout["boxes"]}
+        spec = layout_v2.default_v2()["round_bin"]
+        self.assertAlmostEqual(0.12, spec["inner_diameter"])
+        self.assertAlmostEqual(0.12, layout["v2"]["targets"]["round"]["inner_diameter"])
+        gap = (spec["inner_diameter"] - layout_v2.default_v2()["cylinder"]["diameter"]) / 2.0
+        self.assertGreaterEqual(gap, 0.025 - 1e-9)  # cylinder to wall, a side
+        ledge = boxes["DispenserLedge"]
+        lx0, lx1 = ledge.center[0] - ledge.size[0] / 2, ledge.center[0] + ledge.size[0] / 2
+        ly0, ly1 = ledge.center[1] - ledge.size[1] / 2, ledge.center[1] + ledge.size[1] / 2
+        ledge_top = ledge.center[2] + ledge.size[2] / 2
+        face_y = args.dispenser_origin[1] - args.dispenser_size[1] / 2.0
+        self.assertAlmostEqual(face_y, ly1)  # the ledge runs out from the dispenser face
+        ring = [b for n, b in boxes.items() if n.startswith("RoundBin")]
+        self.assertEqual(17, len(ring))
+        for box in ring:
+            yaw = getattr(box, "yaw", 0.0) or 0.0
+            hx, hy = box.size[0] / 2, box.size[1] / 2
+            for sx in (-1, 1):
+                for sy in (-1, 1):  # footprint corners after yaw
+                    x = box.center[0] + sx * hx * math.cos(yaw) - sy * hy * math.sin(yaw)
+                    y = box.center[1] + sx * hx * math.sin(yaw) + sy * hy * math.cos(yaw)
+                    self.assertTrue(lx0 <= x <= lx1 and ly0 <= y <= ly1, f"{box.name} corner ({x:.3f}, {y:.3f})")
+            self.assertGreaterEqual(box.center[2] - box.size[2] / 2, ledge_top - 1e-9, box.name)  # on, not in
+        floor = boxes["RoundBinFloor"]
+        self.assertAlmostEqual(ledge_top, floor.center[2] - floor.size[2] / 2)  # rests on the ledge
+        for name, box in boxes.items():  # the dispenser front stays clear of the ring
+            if name.startswith("DispenserFront"):
+                self.assertGreaterEqual(box.center[1] - box.size[1] / 2, max(
+                    b.center[1] + b.size[1] / 2 for b in ring) - 1e-9, name)

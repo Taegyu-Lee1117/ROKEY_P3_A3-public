@@ -48,7 +48,9 @@ def default_v2():
         "items": {"cylinder": "drug-amox", "module": "drug-ibu"},
         "cylinder": {"diameter": 0.07, "height": 0.12},
         "module": {"x": 0.06, "y": 0.10, "z": 0.14},
-        "round_bin": {"center_xy": (0.90, 0.56), "inner_diameter": 0.10, "wall": 0.01, "floor_z": 0.85,
+        # Inner diameter 0.10 -> 0.12 (실습7-a5 9/18: the 0.07 cylinder touched the wall 1.3 s before release; the
+        # arm agreed - 2.5 cm a side, rail poses and 16/16 unchanged). Outer ring 0.14 stays on the ledge (test).
+        "round_bin": {"center_xy": (0.90, 0.56), "inner_diameter": 0.12, "wall": 0.01, "floor_z": 0.85,
                       "height": 0.12, "segments": 16},
         "ledge": {"x_range": (0.80, 1.00), "top_z": 0.85, "thickness": 0.02},
         "module_hole": {"center": (1.15, 0.70, 1.02), "opening": (0.08, 0.16), "depth": 0.15},
