@@ -31,14 +31,17 @@ def default_v2():
         "carriage_height": 0.25,
         "rail_z_limits": (0.0, 1.10),
         "shelf_front_y": 0.75, "shelf_depth": 0.32, "board": 0.02, "cell": (0.30, 0.30),
+        # 재범 9/18 (a_plinth055): the arm had no front pose for the floor shelves' bottom row at z 0.36 (link_2 hit the
+        # boards or the lift plate); with the first board at 0.55 all 16 cells pass with the rail >= 0.10 m inside
+        # its limits (arm session search, 1 cm clearance). The upper shelves stand on the floor shelves (z0 = 1.15).
         "shelves": (
-            {"name": "floor_left", "x0": -1.30, "z0": 0.0, "plinth": 0.30, "rows": 2, "cols": 2, "open_top": False,
+            {"name": "floor_left", "x0": -1.30, "z0": 0.0, "plinth": 0.55, "rows": 2, "cols": 2, "open_top": False,
              "type": "cylinder"},
-            {"name": "floor_right", "x0": -0.60, "z0": 0.0, "plinth": 0.30, "rows": 2, "cols": 2, "open_top": False,
+            {"name": "floor_right", "x0": -0.60, "z0": 0.0, "plinth": 0.55, "rows": 2, "cols": 2, "open_top": False,
              "type": "cylinder"},
-            {"name": "upper_left", "x0": -1.30, "z0": 0.90, "plinth": 0.02, "rows": 2, "cols": 2, "open_top": True,
+            {"name": "upper_left", "x0": -1.30, "z0": 1.15, "plinth": 0.02, "rows": 2, "cols": 2, "open_top": True,
              "type": "module"},
-            {"name": "upper_right", "x0": -0.60, "z0": 0.90, "plinth": 0.02, "rows": 2, "cols": 2, "open_top": True,
+            {"name": "upper_right", "x0": -0.60, "z0": 1.15, "plinth": 0.02, "rows": 2, "cols": 2, "open_top": True,
              "type": "module"},
         ),
         # Item per canister kind (placeholder; items from src/rokey_p3_orchestrator/config/dispenser.yaml).
