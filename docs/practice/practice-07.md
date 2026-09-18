@@ -2,11 +2,11 @@
 
 | 항목 | 값 |
 | --- | --- |
-| 번호 | 실습7(7-a, 7-a2, 7-a3, 7-a4, 7-a5) |
-| 날짜·시각 | 2026-09-18(KST). 7-a 14:52:24-15:18:45, 7-a2 15:19:17-15:28:43 무렵, 7-a3 15:31:59-17:18:03, 7-a4 17:40:52-17:56:38, 7-a5 17:56:53-18:16:52 |
+| 번호 | 실습7(7-a, 7-a2, 7-a3, 7-a4, 7-a5, 7-b) |
+| 날짜·시각 | 2026-09-18(KST). 7-a 14:52:24-15:18:45, 7-a2 15:19:17-15:28:43 무렵, 7-a3 15:31:59-17:18:03, 7-a4 17:40:52-17:56:38, 7-a5 17:56:53-18:16:52, 7-b 18:26:31 부터 5분, 스테이지 18:48:02 종료 |
 | 장소 | `master02`, 도메인 117 |
 | 돌린 사람 | 재범(지시·화면), 마클2(기동·goal 보냄·녹화) |
-| 출처 | 마클2 실습7-a·7-a2·7-a3·7-a4 보고, 7-a5 는 작전 세션이 전달한 마클2 보고 요지와 마클2 가 보낸 캡처(핵심을 옮긴 것, 기록 세션이 직접 받음). 전문은 `master02` 의 `practice07a_report.txt`(저장소 밖). 기록 세션은 `master02` 를 직접 보지 않았다 |
+| 출처 | 마클2 실습7-a·7-a2·7-a3·7-a4 보고, 7-b 는 마클2 실습8·실습7-b 보고 원문(기록 세션이 직접 받음), 7-a5 는 작전 세션이 전달한 마클2 보고 요지와 마클2 가 보낸 캡처(핵심을 옮긴 것, 기록 세션이 직접 받음). 전문은 `master02` 의 `practice07a_report.txt`(저장소 밖). 기록 세션은 `master02` 를 직접 보지 않았다 |
 
 ## 목적
 
@@ -216,6 +216,30 @@ goal 6 모듈 넣기 때 레일 상태(녹화, sim s):
 
 18:06:21, `--view bins` 재기동, goal 4(ibu, `upper_right/r0c1`) 모듈을 조제기 구멍에 넣는 장면. webp sha256 `77f842eeb0d7c35f91c7fcf2361d801724402bd96ea977e4158062186393b2d6`, 원본 PNG sha256 `eb9769d59b5107bfa4c7401487168e49c3bd9caf89dad81209001c2e89a1d4ed`.
 
+### 7-b (마클2)
+
+실습7 의 목표인 5분 연속 구동이다. 트리·스테이지·팔은 [실습8](practice-08.md) 과 같은 것을 이어 썼고, 웹·스택·firefox 는 18:26 에 C-c 로 내렸다(`refill_soak` 은 오케스트레이터와 같이 띄우지 않는다).
+
+| 항목 | 값 |
+| --- | --- |
+| 트리 | `candidate/practice-08` `a94f06e` = `main` `1f2fabb` + #197 `580d187` + #198 `3f20086`(실습8 구성 참고) |
+| 명령 | 18:26:31 `ros2 run rokey_p3_manipulation refill_soak --ros-args -p use_sim_time:=false -p duration_s:=300.0 -p "item_ids:=['drug-amox','drug-ibu']" -p seed:=3 -p goal_timeout_s:=120.0 -p out_file:=$HOME/markle_tmp/soak_v2.jsonl` → `soak_exit=0` |
+| 요약 | `{"sent": 7, "succeeded": 7, "failed": {}, "mean_s": 46.37, "max_s": 50.68, "by_kind": {"cylinder": {"sent": 3, "succeeded": 3}, "module": {"sent": 4, "succeeded": 4}}}` |
+| 레일·약통 | 칸 5곳. `released` 10·`respawn` 10(실습8 포함), `target=none` 0, `rail_overlap` 0, "레일이 밀려" 0, 수신 공백 최대 0.32 s |
+| 끝 | 재범 "내려". 18:47:57 m2-arm C-c → m2-stage C-c → 18:48:02 `stop reason=sigint updates=109727 wall_s=1850.680 loop_hz=59.29 sim_s=1828.767 rtf=0.988 dispensed=2 render_products=0 ur5=off contact_watch=on`, `exit=0`, `app_stopped` 0. 이후 `master02` 에는 `m2-pswatch`·`m2-browser` 세션만 남았다 |
+| 로그·캡처 | `soak_v2.log`, `soak_v2.jsonl`, `shots/p7b_t*`(30 s 간격). 모두 `master02`, 저장소 밖 |
+| 녹화 | GStreamer, Isaac 뷰포트 948×532. `p7b_clip_cylinder.mp4` 9.4 MB 38.5 s(#3), `p7b_clip_module.mp4` 12.5 MB 49.4 s(#2), 전체 `p7b_isaac2.mp4` 73.1 MB 4:43. 깃에 올리지 않고 재범에게 파일로 보냈다(재범 요청은 [실습8](practice-08.md) 사람이 본 것) |
+
+| # | 종류 | 칸 | 소요 s |
+| --- | --- | --- | --- |
+| 1 | cylinder | `floor_left/r0c1` | 42.2 |
+| 2 | module | `upper_left/r0c1` | 49.9 |
+| 3 | cylinder | `floor_right/r0c1` | 39.3 |
+| 4 | module | `upper_left/r0c0` | 50.2 |
+| 5 | cylinder | `floor_left/r1c1` | 43.0 |
+| 6 | module | `upper_left/r0c0` | 50.7 |
+| 7 | module | `upper_left/r0c1` | 49.2 |
+
 ## 문제
 
 | 번호 | 무엇 | 출처 | 고치는 쪽 | PR |
@@ -252,4 +276,5 @@ P14 재범 기대에 대한 결정(작전, 9/18):
 - 캡처: 7-a5 부터 시연 카메라(#195) 뷰로 찍은 대표 이미지를 올린다. 전송은 마클2 가 webp(948×533, q75)를 base64 텍스트로 보내고 기록 세션이 sha256 을 대조한다(README 캡처 규칙).
 - P19: #197 머지 뒤 overview 에서 모듈 넣기 때 로봇이 화면 안에 있는지.
 - 위 윗단 잡기 때 팔이 선반 앞에서 접혀 겹쳐 보이는 것이 문제인지(재범 확인).
-- 7-a5 는 작전 요지로 적었다. 마클2 보고 원문이 오면 대조한다.
+- 7-a5 는 작전 요지로 적었다. 마클2 가 보낸 원문에는 7-a5 끝 줄만 있어 나머지는 대조하지 못했다.
+- 7-b 는 5분 연속 7/7 이다. P14·P15·P16·P18 해소는 여전히 재범이 화면(녹화 포함)으로 확인해야 적는다.
