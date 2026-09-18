@@ -15,7 +15,7 @@ import contextlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -29,7 +29,7 @@ from app.mock import DEFAULT_ORDER_POOL, MockPlayer, load_fixture
 from app.order_pool import PoolResult, load_pool, pool_from_fixture, with_used
 from app.reject_reason import find_reject_reason
 from app.zones import MOCK_ZONES, default_zones_path, destinations, is_zone_id, load_zones
-from app.state import WorldState
+from app.state import WorldState, iso_or_none
 
 # mock 의 리셋이 RESET_BEGIN 에서 RESET_DONE 까지 걸리는 시간 (wall).
 # 실물은 서버 탐색을 포함해 30 s 까지 걸리지만, 개발에서 그만큼 기다릴 이유는 없다.
@@ -51,8 +51,26 @@ LOG_LEVEL_NAMES = {10: "debug", 20: "info", 30: "warn", 40: "error", 50: "fatal"
 # mock 통과가 실물 통과를 뜻하지 않는다.
 
 
-def error(status: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
+class Refusal(NamedTuple):
+    """거부 한 건. `detail` 은 **무엇 때문에 막혔는지를 구조로** 담는다.
+
+    `message` 는 사람이 읽는 문구라 다듬을 수 있고, 화면이 거기서 값을 뽑으면 문구를 고칠 때
+    조용히 깨진다(계약이 "`message` 로 분기하지 마라" 라고 하면서 값을 문장 안에만 두면
+    파싱을 강요하는 셈이다). 막힌 대상은 `detail` 에 따로 싣는다.
+    """
+
+    status: int
+    code: str
+    message: str
+    detail: dict[str, Any] = {}
+
+
+def error(status: int, code: str, message: str,
+          detail: dict[str, Any] | None = None) -> JSONResponse:
+    body: dict[str, Any] = {"code": code, "message": message}
+    if detail:
+        body["detail"] = detail
+    return JSONResponse({"error": body}, status_code=status)
 
 
 # 요청 거부 사유 코드. **화면 분기는 message 가 아니라 이 코드로 한다** — 문구는 다듬을 수 있다.
@@ -73,7 +91,7 @@ SINGLE_ORDER_MODES = {0: "1인(mode 0)", 1: "긴급(mode 1)"}
 
 
 def check_request(body: dict[str, Any], state: WorldState, now: datetime,
-                  pool_ids: set[str], used: set[str]) -> tuple[int, str, str] | None:
+                  pool_ids: set[str], used: set[str]) -> Refusal | None:
     """orchestrator 의 수락 조건을 미리 검사한다. 통과하면 None, 아니면 (HTTP, code, 사유).
 
     **검사 순서는 `orchestrator_node._on_deliver_goal`(:303-325) 원문과 같게 맞췄다.**
@@ -86,50 +104,58 @@ def check_request(body: dict[str, Any], state: WorldState, now: datetime,
     #    id 가 없으면 아래 검사를 할 수조차 없으므로 맨 앞이다.
     request_id = body.get("request_id")
     if not request_id:
-        return 400, "bad_request", "request_id 가 필요하다"
+        return Refusal(400, "bad_request", "request_id 가 필요하다")
     orders = body.get("orders") or []
     for order in orders:
         if not (order or {}).get("order_id"):
-            return 400, "bad_request", "order 에 order_id 가 없다"
+            return Refusal(400, "bad_request", "order 에 order_id 가 없다")
 
     # 0.5 모드와 주문 수 — **입력이 스스로 모순**이다. 서버 상태를 보기 전에 답할 수 있고,
     #     그래야 사람이 "기다리면 되나?" 로 헷갈리지 않는다. 기다려도 안 풀린다.
     #     실습8 의 묶음 거부 2회가 이것이었다(mode 0 에 주문 3개 → 사유 없는 goal 거부).
     mode_label = SINGLE_ORDER_MODES.get(body.get("mode"))
     if mode_label and len(orders) > 1:
-        return 400, "bad_mode_for_orders", \
-            f"{mode_label}은 주문 1건만 — {len(orders)}건을 보냈다"
+        return Refusal(400, "bad_mode_for_orders",
+                       f"{mode_label}은 주문 1건만 — {len(orders)}건을 보냈다",
+                       {"mode": body.get("mode"), "order_count": len(orders)})
 
     # 1. fsm.resetting — 리셋 barrier 가 도는 중. 큐에 넣지 않고 바로 거부한다.
     if state.snapshot_reset_in_progress():
-        return 409, "barrier_running", "리셋 barrier 중이다"
+        return Refusal(409, "barrier_running", "리셋 barrier 중이다")
 
     # 2. accept_after — RESET_DONE 뒤에도 약 3 s wall 은 더 거부한다 (계약 6절 5).
     if not state.accepting_requests(now):
-        return 409, "barrier_running", "리셋 barrier 가 아직 안 끝났다"
+        return Refusal(409, "barrier_running", "리셋 barrier 가 아직 안 끝났다",
+                       {"accept_after_wall": iso_or_none(state.accept_after_wall()),
+                        "accept_in_s": state.accept_in_s(now)})
 
     # 3. 빈 orders
     if not orders:
-        return 409, "empty_orders", "orders 가 비었다"
+        return Refusal(409, "empty_orders", "orders 가 비었다")
 
     # 4. 중복 request_id
     if request_id in state.used_request_ids:
-        return 409, "duplicate_request_id", f"request_id 가 이미 쓰였다: {request_id}"
+        return Refusal(409, "duplicate_request_id", f"request_id 가 이미 쓰였다: {request_id}",
+                       {"request_id": request_id})
 
     # 5. 구역 ID 정규식 (zones.yaml 을 보지 않는다)
     destination_id = body.get("destination_id") or ""
     if not is_zone_id(destination_id):
-        return 409, "bad_destination", \
-            f"destination_id 가 구역 ID 모양이 아니다: {destination_id or '(비었음)'}"
+        return Refusal(409, "bad_destination",
+                       f"destination_id 가 구역 ID 모양이 아니다: {destination_id or '(비었음)'}",
+                       {"destination_id": destination_id})
 
     # 6·7. 주문 풀에 없음 → 이미 쓴 주문
     for order in orders:
         order_id = order["order_id"]
         if pool_ids and order_id not in pool_ids:
-            return 409, "unknown_or_used_order", f"주문 풀에 없는 order_id: {order_id}"
+            return Refusal(409, "unknown_or_used_order", f"주문 풀에 없는 order_id: {order_id}",
+                               {"order_id": order_id})
     for order in orders:
         if order["order_id"] in used:
-            return 409, "unknown_or_used_order", f"이미 쓰인 order_id: {order['order_id']}"
+            return Refusal(409, "unknown_or_used_order",
+                           f"이미 쓰인 order_id: {order['order_id']}",
+                           {"order_id": order["order_id"]})
 
     # 7.5 보충 중 — 재고 0 이거나 PAUSED 인 약품은 지금 낼 수 없다. orchestrator 는 수락한 뒤
     #     적재에서 ABORT(out_of_stock) 으로 끝내므로(실습8: 1.2 s 만에 죽었다), 여기서 막아야
@@ -139,12 +165,14 @@ def check_request(body: dict[str, Any], state: WorldState, now: datetime,
         for order in orders:
             item = (order or {}).get("item_id")
             if item and item in blocked:
-                return 409, "refill_in_progress", f"보충 중 — 재개 뒤 다시 ({item})"
+                return Refusal(409, "refill_in_progress", f"보충 중 — 재개 뒤 다시 ({item})",
+                               {"item_id": item, "order_id": order.get("order_id")})
 
     # 8. fsm.accepts — '진행 중 트립이 있거나 정거장을 만들 수 없다'.
     #    둘을 밖에서 구분할 수 없으므로, 트립이 실제로 열려 있을 때만 trip_in_progress 다.
     if state.trip_open:
-        return 409, "trip_in_progress", "진행 중 트립이 있다"
+        return Refusal(409, "trip_in_progress", "진행 중 트립이 있다",
+                       {"request_id": state.current_request_id})
     return None
 
 
@@ -447,7 +475,7 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
 
         verdict = check_request(body, state, now(), set(by_id), state.used_order_ids)
         if verdict is not None:
-            return error(*verdict)
+            return error(verdict.status, verdict.code, verdict.message, verdict.detail)
 
         if bridge is not None:
             # 실물에서는 orchestrator 가 판정한다. 위 검사는 사유를 붙이기 위한 선검사다.

@@ -1385,8 +1385,10 @@ class ViewTests(unittest.TestCase):
                     point = tuple(e + (t - e) * i / 20 for e, t in zip(eye, target, strict=True))
                     for wall in walls:
                         self.assertFalse(self.inside(point, wall), f"{label} sight line through {wall.name}")
-                for point in subjects[name]:
-                    self.assertTrue(views.in_frame(eye, target, point), f"{label} misses {point}")
+                for aspect in (views.ASPECT, views.HALF_SCREEN_ASPECT):  # full screen 16:9, 재범 half screen
+                    for point in subjects[name]:
+                        self.assertTrue(views.in_frame(eye, target, point, aspect=aspect),
+                                        f"{label} aspect {aspect:.2f} misses {point}")
 
     def test_view_argument_defaults(self):
         self.assertEqual("none", STAGE.parse_args([]).view)
@@ -1437,3 +1439,34 @@ class RoundBinTests(unittest.TestCase):
             if name.startswith("DispenserFront"):
                 self.assertGreaterEqual(box.center[1] - box.size[1] / 2, max(
                     b.center[1] + b.size[1] / 2 for b in ring) - 1e-9, name)
+
+
+class WindowHalfTests(unittest.TestCase):
+    """재범 9/18 발표 화면: Isaac on the left half, 관제 웹 on the right."""
+
+    def test_window_half_config(self):
+        from p3sim import views
+
+        left = views.window_half("left", (1920, 1080))
+        self.assertEqual((960, 1080, 960, 1080),
+                         (left["window_width"], left["window_height"], left["width"], left["height"]))
+        self.assertIn("--/app/window/x=0", left["extra_args"])
+        self.assertIn("--/persistent/app/window/width=960", left["extra_args"])
+        self.assertIn("--/app/window/x=960", views.window_half("right", (1920, 1080))["extra_args"])
+        self.assertIn("--/app/window/x=1280", views.window_half("right", (2560, 1440))["extra_args"])
+
+    def test_window_half_arguments(self):
+        self.assertIsNone(STAGE.parse_args([]).window_half)
+        self.assertIsNone(STAGE.parse_args(["--preset", "demo-ros-refill-v2"]).window_half)
+        args = STAGE.parse_args(["--preset", "demo-ros-refill-v2", "--window-half", "left"])
+        self.assertEqual(("left", [1920, 1080]), (args.window_half, args.screen_size))
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            STAGE.parse_args(["--window-half", "top"])
+
+    def test_tall_aspect_keeps_the_width_and_sees_more_height(self):
+        from p3sim import views
+
+        eye, target = views.view("v2", "overview")
+        point = (target[0], target[1], target[2] + 1.2)  # above the 16:9 frame, inside the taller one
+        self.assertFalse(views.in_frame(eye, target, point))
+        self.assertTrue(views.in_frame(eye, target, point, aspect=views.HALF_SCREEN_ASPECT))
