@@ -212,6 +212,12 @@ clock_publishers() {  # 이 도메인의 /clock 발행자 수(모르면 ?)
   fi
 }
 
+ntp_state() {  # 읽기만 한다. yes / no / 모름
+  local value
+  value=$(timedatectl show -p NTPSynchronized --value 2>/dev/null) || value=''
+  printf '%s' "${value:-모름}"
+}
+
 preflight() {
   local busy=() others clock
   for role in "${ROLES[@]}" cap browser; do has_session "$role" && busy+=("$(session "$role")"); done
@@ -232,6 +238,11 @@ preflight() {
     return 1
   fi
   say "기동 전 확인: others:[] /clock 0(도메인 $P3_DOMAIN)"
+  # 멈추지 않고 알리기만 한다. 웹 백엔드는 신선도를 벽시계로 잰다(계약 4절과 다름, 백엔드 #219 알려진 차이, 9/21 뒤 수정).
+  local ntp; ntp=$(ntp_state)
+  if [[ $ntp != yes ]]; then
+    say "경고: 시계 동기화 전(NTPSynchronized=$ntp) — 웹 신선도가 시계 보정 때 한 번 틀어질 수 있다. 동기화 뒤 web 만 재기동 권장"
+  fi
 }
 
 start_capture() {
@@ -360,6 +371,7 @@ cmd_status() {
     tail -n +2 "$log" | grep -E -- "$P3_STAGE_READY|$P3_ARM_READY|$P3_STACK_READY|^exit=|stop reason=|error|ERROR|WARN|Traceback|capture grab" \
       | tail -n 4 | cut -c1-180 | sed 's/^/           /'
   done
+  say "시계 동기화 NTPSynchronized=$(ntp_state)(no 면 웹 신선도가 보정 때 틀어질 수 있다)"
   [[ -n ${P3_DOMAIN:-} ]] && say "/clock 발행자 $(clock_publishers)"
 }
 

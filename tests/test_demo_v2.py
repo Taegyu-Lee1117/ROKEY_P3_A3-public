@@ -87,6 +87,7 @@ class DemoV2Tests(unittest.TestCase):
         self.assertIn('띄울 때 tree 0123456789ab', out)
         self.assertIn(f'지금    tree {head}', out)
         self.assertRegex(out, r'stage +없음')
+        self.assertRegex(out, r'시계 동기화 NTPSynchronized=(yes|no|모름)')   # timedatectl 이 없는 러너면 모름
 
 
 if __name__ == '__main__':
