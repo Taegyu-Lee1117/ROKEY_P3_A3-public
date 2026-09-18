@@ -22,11 +22,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.alarms import REFILL_TIMEOUT_SIM_S, RESET_TIMEOUT_WALL_S
+from app.alarms import REFILL_TIMEOUT_SIM_S, RESET_TIMEOUT_WALL_S, unavailable_items
 from app.faults import HELP as FAULT_HELP
 from app.faults import Faults, FaultSpecError, parse_faults
 from app.mock import DEFAULT_ORDER_POOL, MockPlayer, load_fixture
 from app.order_pool import PoolResult, load_pool, pool_from_fixture, with_used
+from app.reject_reason import find_reject_reason
 from app.zones import MOCK_ZONES, default_zones_path, destinations, is_zone_id, load_zones
 from app.state import WorldState
 
@@ -56,14 +57,19 @@ def error(status: int, code: str, message: str) -> JSONResponse:
 
 # 요청 거부 사유 코드. **화면 분기는 message 가 아니라 이 코드로 한다** — 문구는 다듬을 수 있다.
 REJECT_CODES = (
+    "bad_mode_for_orders",    # 1인·긴급인데 주문이 둘 이상이다 (400)
     "duplicate_request_id",   # request_id 가 이미 쓰였다
     "empty_orders",           # orders 가 비었다
     "bad_destination",        # destination_id 가 구역 ID 모양이 아니다
     "unknown_or_used_order",  # 주문 풀에 없거나 이미 쓰인 order_id
+    "refill_in_progress",     # 그 약품이 재고 0·PAUSED 다
     "trip_in_progress",       # 진행 중 트립이 있다
     "barrier_running",        # 리셋 중이다
     "rejected",               # 그 밖 — 실물에서 사유 없이 거부된 경우가 여기로 온다
 )
+
+#: 주문을 하나만 받는 모드. `trip_fsm._build_stops` 가 정거장을 못 만들어 사유 없이 거부한다.
+SINGLE_ORDER_MODES = {0: "1인(mode 0)", 1: "긴급(mode 1)"}
 
 
 def check_request(body: dict[str, Any], state: WorldState, now: datetime,
@@ -85,6 +91,14 @@ def check_request(body: dict[str, Any], state: WorldState, now: datetime,
     for order in orders:
         if not (order or {}).get("order_id"):
             return 400, "bad_request", "order 에 order_id 가 없다"
+
+    # 0.5 모드와 주문 수 — **입력이 스스로 모순**이다. 서버 상태를 보기 전에 답할 수 있고,
+    #     그래야 사람이 "기다리면 되나?" 로 헷갈리지 않는다. 기다려도 안 풀린다.
+    #     실습8 의 묶음 거부 2회가 이것이었다(mode 0 에 주문 3개 → 사유 없는 goal 거부).
+    mode_label = SINGLE_ORDER_MODES.get(body.get("mode"))
+    if mode_label and len(orders) > 1:
+        return 400, "bad_mode_for_orders", \
+            f"{mode_label}은 주문 1건만 — {len(orders)}건을 보냈다"
 
     # 1. fsm.resetting — 리셋 barrier 가 도는 중. 큐에 넣지 않고 바로 거부한다.
     if state.snapshot_reset_in_progress():
@@ -116,6 +130,16 @@ def check_request(body: dict[str, Any], state: WorldState, now: datetime,
     for order in orders:
         if order["order_id"] in used:
             return 409, "unknown_or_used_order", f"이미 쓰인 order_id: {order['order_id']}"
+
+    # 7.5 보충 중 — 재고 0 이거나 PAUSED 인 약품은 지금 낼 수 없다. orchestrator 는 수락한 뒤
+    #     적재에서 ABORT(out_of_stock) 으로 끝내므로(실습8: 1.2 s 만에 죽었다), 여기서 막아야
+    #     사람이 그 자리에서 이유를 안다.
+    blocked = unavailable_items(state.dispenser)
+    if blocked:
+        for order in orders:
+            item = (order or {}).get("item_id")
+            if item and item in blocked:
+                return 409, "refill_in_progress", f"보충 중 — 재개 뒤 다시 ({item})"
 
     # 8. fsm.accepts — '진행 중 트립이 있거나 정거장을 만들 수 없다'.
     #    둘을 밖에서 구분할 수 없으므로, 트립이 실제로 열려 있을 때만 trip_in_progress 다.
@@ -429,7 +453,10 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
             # 실물에서는 orchestrator 가 판정한다. 위 검사는 사유를 붙이기 위한 선검사다.
             ok, message = await asyncio.to_thread(bridge.send_delivery, body)
             if not ok:
-                return error(409, "rejected", message)
+                # goal REJECT 에는 사유 자리가 없다. /rosout 에서 이 request_id 의 줄을
+                # 찾아 본다 — 못 찾으면 비운 채로 둔다. 추측 문구는 만들지 않는다.
+                found = find_reject_reason(state.logs, body["request_id"], now())
+                return error(409, "rejected", f"{message} — {found}" if found else message)
             return {"ok": True, "request_id": body["request_id"],
                     "mode_source": "web_request",
                     "destination_id": body.get("destination_id"),
