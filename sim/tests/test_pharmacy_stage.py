@@ -1003,6 +1003,9 @@ class Practice3Test(unittest.TestCase):
         source = (Path(__file__).resolve().parents[1] / "standalone" / "pharmacy_stage.py").read_text()
         added = source.index("SingleArticulation(prim_path=arm_root")
         self.assertLess(source.index("scene.ensure_link_visuals("), added)
+        mounted = source.index("scene.build_xy_rail_with_robot(")
+        updates = source.index("simulation_app.update()", mounted)
+        self.assertLess(source.index("scene.ensure_link_visuals("), updates)  # before Fabric fills the prims
 
     def test_inlets_stand_off_the_dispenser_face(self):
         from p3sim import layout
