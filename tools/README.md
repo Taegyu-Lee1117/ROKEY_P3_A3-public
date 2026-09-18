@@ -38,16 +38,49 @@ URI는 SHA-256 전체를 경로 한 구간에 포함해야 한다. `latest`처�
 환경에 대한 허위 선언, 사람의 승인 여부, 통계적 유의성은 이 도구로 입증되지 않는다.
 GitHub hosted CI는 GPU나 마스터 PC에 접속하지 않으며 artifact 원본도 자동으로 내려받지 않는다.
 
+## CI 구성
+
+워크플로 둘이 모든 PR·main push 에서 돈다.
+
+| 워크플로 | job | 무엇 |
+| --- | --- | --- |
+| `harness.yml`(Evidence harness) | Repository and evidence checks | `check_repository.py`, `tests/` unittest, `sim/tests/` unittest(Isaac·ROS 없이 인자·배치·루프 검사), `evidence.py validate --base` |
+| | Python lint (ruff) | `ruff check .`(설정 `ruff.toml`) |
+| `ci.yml`(CI) | Changed paths | 아래 `ci_changed_paths.py` 로 colcon 을 돌릴지 정한다 |
+| | L1 · L2 (colcon build + test) | `ros:jazzy-ros-base-noble` 컨테이너에서 `colcon build`·`colcon test`(#129, setup-ros 대신). `ros=false` 면 건너뛴다 |
+| | CI gate | `if: ${{ !cancelled() }}`. colcon 이 건너뛰어도 끝나므로 required check 로 건다(#145) |
+
+- colcon test step 의 환경: `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, `ROS_DOMAIN_ID=(GITHUB_RUN_ID + GITHUB_RUN_ATTEMPT) % 101 + 1`, `--executor sequential`(#123). L2 의 발견 확인·내림은 [bringup README L2 테스트 구조](../src/rokey_p3_bringup/README.md#l2-테스트-구조).
+- gate 가 `always()` 가 아니라 `!cancelled()` 인 이유: 같은 PR 에 새 push 가 오면 이전 run 이 취소되는데(concurrency), 그때 gate 까지 돌면 취소된 colcon 을 실패로 보고 빨갛게 남았다. 진짜 빌드 실패는 그대로 빨갛다.
+- 같은 PR 의 이전 run 은 새 push 가 취소한다. main push 는 취소하지 않는다(커밋마다 검증).
+
 ## CI 의 colcon 실행 판정
 
-`ci_changed_paths.py` 는 `.github/workflows/ci.yml` 의 changes job 이 부른다. 바뀐 경로를 한 줄에 하나씩 받아 `ros=true|false` 를 낸다.
+`ci_changed_paths.py` 는 `.github/workflows/ci.yml` 의 changes job 이 부른다. 두 가지를 한다.
 
 ```bash
-git diff --name-only origin/main HEAD | python3 tools/ci_changed_paths.py
+# 1) 비교 기준 커밋을 고른다(ci.yml 이 부르는 형태)
+python3 tools/ci_changed_paths.py --base "$EVENT" "$HEAD" "$PR_BASE" "$PUSH_BEFORE"
+# 2) 바뀐 경로를 한 줄에 하나씩 받아 ros=true|false 를 낸다
+git diff --name-only "$BASE" "$HEAD" | python3 tools/ci_changed_paths.py
 ```
 
-- 바뀐 파일이 전부 colcon 이 읽지 않는 경로(어디든 `*.md`, `docs/`, `inbox/`, `sim/`, `web/`, `tests/`, 이슈·PR 틀, `CODEOWNERS`)면 `ros=false` 다.
-- `tools/`·`experiments/`·`schemas/` 는 COLCON_IGNORE 여도 bringup L2 가 읽어서 colcon 을 태운다. 근거는 파일 docstring, 테스트는 `tests/test_ci_changed_paths.py`.
+- 기준(`--base`, #148)
+  - `pull_request`: HEAD(GitHub merge ref)가 merge 커밋이면 **첫 부모**(merge ref 를 만든 시점의 main 끝)다. 부모가 1개이거나 모르는 커밋이면 `PR_BASE` 로 돌아간다.
+  - `push`: `github.event.before`.
+  - 기준이 없으면(빈 값·0 40개) 빈 줄을 내고, job 은 colcon 을 돈다.
+  - 전에는 `github.event.pull_request.base.sha` 와 비교했다. 그 값은 PR 을 열거나 push 한 시점의 main 이라, 그 뒤 main 이 움직이면 main 쪽 변경이 섞였다.
+    예: #128(sim/ 7개만 바꿈)이 colcon 을 탔다. #118 뒤 PR run 가운데 이 구멍으로 헛돈 것이 적어도 2 PR·8 run·37.8 분이었다.
+- 판정
+  - 바뀐 파일이 전부 colcon 이 읽지 않는 경로(어디든 `*.md`, `docs/`, `inbox/`, `sim/`, `web/`, `tests/`, 이슈·PR 틀, `CODEOWNERS`)면 `ros=false` 다.
+  - `tools/`·`experiments/`·`schemas/` 는 COLCON_IGNORE 여도 bringup L2 가 읽어서 colcon 을 태운다.
+- 근거는 파일 docstring, 테스트는 `tests/test_ci_changed_paths.py`(#128 모양의 임시 git 저장소로 기준 고르기를 본다).
+
+로컬에서 PR 의 판정을 미리 볼 때는 PR 자신의 변경만 넣는다.
+
+```bash
+git diff --name-only origin/main...HEAD | python3 tools/ci_changed_paths.py
+```
 
 ## run 디렉토리 집계
 

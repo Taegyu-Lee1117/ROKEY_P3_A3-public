@@ -204,7 +204,8 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 colcon test --packages-select rokey_p3_bringup
 ```
 
-여덟 파일 모두 `colcon test` 가 pytest 로 돈다(`fake_isaac.py` 는 테스트가 쓰는 노드다). 루트 `tests/` 의 unittest 와는 따로다([tests/README](../../tests/README.md)).
+`test_*.py` 열한 파일 모두 `colcon test` 가 pytest 로 돈다. `fake_isaac.py`·`l2_discovery.py`·`l2_teardown.py` 는 테스트가 쓰는 노드·도우미다(아래 "L2 테스트 구조").
+루트 `tests/` 의 unittest 와는 따로다([tests/README](../../tests/README.md)).
 
 ### `test_skeleton.py` — launch 파일을 읽기만 한다
 
@@ -273,6 +274,9 @@ sim/README 표의 예시 11개(5ac8628)와 `pick_notice` 예시 2개(415e4ae)를
 ### `test_isaac_adapter.py` — L2, 어댑터 하나
 
 `isaac_adapter` 와 Isaac 자리(probe)만 띄운다(시한 `Dispense` 0.6 s, `Reset` 0.8 s).
+fixture 는 테스트 전에 probe 와 어댑터의 토픽이 양방향으로 **매칭**됐는지 rclpy 매칭 수로 본다(`matching_checks`, #171).
+토픽이 RELIABLE+VOLATILE 이라 매칭 전에 한 번 낸 메시지는 사라지고, `count_subscribers` 는 probe 자신의 엔티티로도 참이 되어 확인이 되지 않았다.
+belt 는 depth 1 이라 epoch 테스트는 belt 하나씩 결과(버림·옮김)를 보고 다음을 보낸다.
 응답 전달, 무응답·형식 오류·다른 `request_id` 는 시한에 `not_ready`, 다른 `order_id` 는 바로 거부, Isaac 구독자 없음, 빈 `request_id` 는 안 보냄,
 `Reset` 의 ok·실패·다른 epoch·무응답, belt·event 의 stamp 와 epoch 옮김, epoch 0 을 현재 epoch 로 바꿈,
 계약 밖 거부 message(`pool_exhausted`) 즉시 전달, 이전 epoch belt 버림, `/isaac/events` 재수신 중복 버림,
@@ -287,21 +291,36 @@ stub 구성은 `stub_sim` 기본값. epoch 마다 `events.jsonl` 이름 순서, 
 `fake_isaac` 은 표대로만 말하고 계약 토픽을 구독하지 않는다. 봉투가 집힌 것은 `pick_notice` 로만 안다.
 `test_second_dispense_in_one_epoch_needs_the_pick_notice[True|False]` 는 주문 둘을 한 epoch 에 보낸다. 켜져 있으면 두 번째 `Dispense` 가 바로 수락되고 두 트립이 끝나며, 꺼져 있으면 두 번째 배출 요청이 가지 않는다.
 
-### `test_l2_discovery.py` 와 `l2_discovery.py` — L2 발견 확인
+### `test_shutdown.py` — L1, 종료 도우미
 
-한 바퀴 L2(`test_stub_loop`·`test_reset_barrier_loop`·`test_isaac_adapter_loop`)는 노드를 띄운 뒤 트립 전에 `l2_discovery.wait_for_discovery` 로
-`order_generator` 의 `/deliver` 와 `orchestrator` 의 액션·서비스 클라이언트가 서버를 보는지 20 s 까지 기다린다. 못 보면 그 자리에서
-빠진 클라이언트와 노드·액션·서비스 그래프를 싣고 실패한다(9/17 CI 에서 "/deliver 서버를 기다린다" 로 90 s 트립 시한까지 간 실패 2회를 가르려고).
-`test_stub_arm_m0609` 도 fixture 에서 probe 의 `/m0609/refill` 클라이언트로 같은 확인을 하고, 그 뒤 `send` 가 서버를 놓치면 `missing_server_report`
-(그 액션의 status·feedback 발행자 수와 send_goal 서비스, 그래프, `/dev/shm` 세그먼트, 앞선 L2)를 싣는다(9/17 #137 CI "/m0609/refill 서버가 없다").
-`test_l2_discovery.py` 는 서버가 없을 때 시한에 실패하는지, 클라이언트 목록 이름, 보고 형식을 본다.
-L2 fixture 는 `l2_teardown.teardown_nodes` 로 내린다. rclpy `destroy_node` 는 액션 서버·클라이언트를 없애지 않아, 그대로 두면
-노드·participant 가 같은 pytest 프로세스에 남아 뒤 테스트의 그래프에 같은 이름의 서버가 겹친다(9/18 #168 CI, `/m0609/refill` 서버 10개).
-fixture 는 `rclpy.init` 전에 `assert_no_leftovers` 로 이 프로세스에 handle 이 살아 있는 액션 엔티티가 없는지 보고, 있으면 목록을 싣고 실패한다.
-내림 순서는 협력 종료(`close()` 가 있는 노드의 close) → 진행 중 goal 이 끝나기를 기다림 → executor 멈춤과 spin·작업 스레드 join
-(살아 있으면 노드를 내리지 않고 실패) → 액션 엔티티 destroy → `destroy_node` 다. rclpy 7.1.11 의 `Executor.shutdown` 은 진행 중 callback 을
-기다리지 않아 작업 스레드를 직접 join 한다. `assert_no_leftovers` 는 gc 전에 먼저 센다(자동 gc 로만 치워질 누락도 잡는다).
-`test_l2_teardown.py` 가 destroy_node 만 하면 남음, 도우미면 0, 실행 중 goal 이 close 로 빠져나옴, close 를 무시하는 goal 은 다 내린 뒤 실패를 본다.
+`shutdown.spin_until_interrupted`(스텁·`isaac_adapter`·`bringup_check` 의 `main()`)가 첫 인터럽트(`KeyboardInterrupt`·`ExternalShutdownException`)에서 조용히 멈추고,
+`destroy_node` 안의 두 번째 인터럽트(그룹 SIGINT 의 이중 신호)를 삼키면서도 `try_shutdown` 은 부르고, 그 밖의 예외는 숨기지 않는지 본다(4건, #126).
+
+### L2 테스트 구조
+
+노드를 띄우는 L2 는 한 pytest 프로세스 안에서 테스트마다 `rclpy.init` → 노드·executor → 확인 → 내림을 되풀이한다. 도우미 둘을 같이 쓴다.
+
+| 도우미 | 쓰는 곳 | 무엇 |
+| --- | --- | --- |
+| `l2_discovery.wait_for_discovery` | `test_stub_loop`·`test_reset_barrier_loop`·`test_isaac_adapter_loop`(트립 전), `test_stub_arm_m0609`·`test_isaac_adapter`(fixture) | 클라이언트가 서버를 보는지(또는 넘긴 매칭 확인)를 20 s 까지 기다리고, 못 보면 빠진 것과 노드·액션·서비스 그래프를 싣고 실패한다(#123) |
+| `l2_discovery.ReadyWatch`·`missing_server_report` | `test_stub_loop`, `test_stub_arm_m0609` | 발견 확인 뒤 서버를 놓쳤을 때: 스레드별 `server_is_ready` 표본, 그 액션의 status·feedback 발행자 수와 send_goal 서비스, 그래프, `/dev/shm` Fast DDS 세그먼트 수, 이 프로세스의 앞선 L2(#136·#142) |
+| `l2_teardown.assert_no_leftovers` | L2 fixture 전부(`rclpy.init` 전) | 이 프로세스에 handle 이 살아 있는 액션 서버·클라이언트가 있으면(gc 전에 먼저 센다) 목록을 싣고 실패한다(#181·#189) |
+| `l2_teardown.teardown_nodes` | L2 fixture 전부(내림) | 협력 종료(`close()` 가 있는 노드) → 진행 중 goal 대기(5 s) → executor 멈춤과 spin·작업 스레드 join(살아 있으면 노드를 내리지 않고 실패) → 액션 엔티티 destroy → `destroy_node` → `try_shutdown` → gc. 끝나지 않은 goal 이 있었으면 다 내린 뒤 실패한다 |
+| `fake_isaac.FakeIsaac` | `test_isaac_adapter_loop` | 표대로만 말하는 가짜 Isaac. `publish_clock=True` 면 실물 스테이지처럼 `/clock` 도 낸다(#140) |
+
+왜 이렇게 됐나(CI 관측)
+- 9/17: 노드가 다 떠 있는데 `order_generator` 가 `/deliver` 를 90 s 동안 못 봤다. 트립 전 발견 확인과 진단을 넣었다(#123·#136).
+- 9/18 #168: `test_stub_arm_m0609` 에 `/m0609/refill` 서버가 10개 보였다. rclpy `destroy_node` 는 액션 서버·클라이언트를 없애지 않아, 앞 테스트들의 노드·participant 가
+  같은 프로세스에 남아 있었다(docker 재현: `/dev/shm` 세그먼트가 L2 테스트마다 8 씩 늘어 88). `teardown_nodes` 뒤로는 모든 테스트가 끝날 때 0 이다(#181·#189 측정).
+- rclpy 7.1.11(Jazzy 이미지)의 `Executor.shutdown` 은 진행 중 callback 을 기다리지 않는다(`_is_shutdown` 을 켠 뒤 `if not self._is_shutdown` 으로 대기를 건너뜀).
+  `MultiThreadedExecutor` 의 작업 스레드가 spin 스레드가 끝난 뒤에도 돌아서, `teardown_nodes` 가 작업 스레드를 직접 join 한다(비공개 속성, #189).
+- "그래프에는 서버가 보이는데 `wait_for_server` 가 거짓" 인 기전은 미확인이다. 외부 검토(#185 A3): rcl 은 서비스마다 그래프끼리·매칭끼리만 수를 비교한다.
+  그래서 "그래프 수와 매칭 수가 같아야 한다" 는 우리 가설은 틀렸다.
+
+자가 테스트
+- `test_l2_discovery.py`: 서버가 없으면 시한에 실패하는지, 클라이언트 목록 이름, 보고 형식.
+- `test_l2_teardown.py`: `destroy_node` 만 하면 남음, 도우미면 0, 실행 중 goal 이 close 로 빠져나옴, close 를 무시하는 goal 은 다 내린 뒤 실패.
+
 CI 의 `colcon test` step 은 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, run 마다 다른 `ROS_DOMAIN_ID`, `--executor sequential`(패키지 테스트를 동시에 돌리지 않음)로 돈다(`ci.yml`). 마스터 PC 의 launch 에는 적용하지 않는다.
 
 ## 내리기
@@ -315,9 +334,11 @@ CI 의 `colcon test` step 은 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, run 마
 
 ## 검증 방법
 
-이 노트북 세션에는 ROS 가 없어서 L1·L2·launch 검증을 docker 로 돌린다. CI(`ci.yml`)와 같은 명령이다.
+이 노트북 세션에는 ROS 가 없어서 L1·L2·launch 검증을 docker 로 돌린다. CI(`ci.yml`)와 같은 이미지·명령·환경 변수다.
 
-- 이미지 `ros:jazzy-ros-base-noble`. 컨테이너 안에 저장소를 복사해 `colcon build --symlink-install`, `colcon test`, `colcon test-result --verbose`.
+- 이미지 `ros:jazzy-ros-base-noble`. CI 의 colcon job 도 이 이미지 컨테이너에서 돈다(#129). 컨테이너 안에 저장소를 복사해 `colcon build --symlink-install`, `colcon test --executor sequential`, `colcon test-result --verbose`.
+- CI 와 같이 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` 와 쓰지 않는 `ROS_DOMAIN_ID` 를 준다.
+- 노트북을 여러 세션이 같이 쓰면 `--cpus`·`--memory` 로 줄이고 컨테이너는 한 번에 하나만 돌린다(9/18, 가용 메모리 부족으로 대기 명령이 멈춘 일이 있다).
 - `--network none`. 검증 노드가 팀 DDS 도메인에 나가지 않는다.
 - 케이스마다 새 컨테이너(`--rm`). 한 컨테이너에서 이어 돌리면 내린 노드가 discovery 캐시에 남아 `ros2 topic info` 의 발행자 수가 틀리게 나왔다.
 - 컨테이너 이름은 `p3v-<케이스>` 이고 이름으로만 내린다(위 "내리기").
@@ -326,21 +347,33 @@ CI 의 `colcon test` step 은 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, run 마
 - 아래 명령은 `src/` 의 패키지 일곱을 모두 빌드한다. 저장소 전체를 복사하는 이유는 `test_reset_barrier_loop` 가 루트의 `tools/aggregate_runs.py` 를 읽기 때문이다.
 
 ```bash
-docker run --rm --name p3v-colcon --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+docker run --rm --name p3v-colcon --network none --cpus 3 --memory 2500m --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST -e ROS_DOMAIN_ID=77 \
   -v "$PWD":/repo:ro ros:jazzy-ros-base-noble bash -c '
     mkdir -p /tmp/ws && cd /repo && tar --exclude=.git -cf - . | tar -xf - -C /tmp/ws && cd /tmp/ws
     source /opt/ros/jazzy/setup.bash
     colcon build --symlink-install
     source install/setup.bash
-    colcon test && colcon test-result --verbose'
+    colcon test --executor sequential && colcon test-result --verbose'
 ```
 
-- 최근 기준:
-  - main d9de1fe 에서 위 명령 그대로: `Summary: 310 tests, 0 errors, 0 failures, 0 skipped`(build `7 packages finished`).
-  - PR #99 브랜치 f9a8a4c(main 2f1b031 위 manipulation 수정 + bringup 커밋): `Summary: 314 tests, 0 errors, 0 failures, 0 skipped`
-    (bringup 26, manipulation 42, navigation 42, orchestrator 191, perception 13).
+- 최근 기준: main edde51f 에서 위 명령(`--cpus 3 --memory 2500m`, 순차): `Summary: 480 tests, 0 errors, 0 failures, 0 skipped`
+  (build `7 packages finished`, bringup 95, manipulation 122, navigation 42, orchestrator 208, perception 13).
 - rclpy 를 가짜 모듈로 바꿔 통과한 노드 테스트가 진짜 rclpy 에서 깨진 적이 있다. #92 의 `test_status_monitor_node` 는 테스트 도우미가 `node.timers` 에 값을 넣었는데,
   실제 rclpy `Node.timers` 는 읽기 전용 property 라 docker Jazzy 에서 2건 `AttributeError` 였다(832c2c3 에서 고침). 노드를 건드린 PR 은 docker 로 한 번은 돌린다.
+
+## 알려진 문제·9/21 뒤 과제
+
+시연(9/21) 전에는 실행 노드를 바꾸지 않기로 해서(작전 9/18) 미뤄 둔 것이다.
+
+- **스텁 heartbeat 흔들림.** `stub_arm`·`stub_fleet` 의 5 Hz heartbeat 발행 간격이 `MultiThreadedExecutor` 에서 관찰자 기준 최대 0.6-1.0 s 까지 흔들린다(팔 측정 9/18).
+  stale 판정 1.0 s 에 가깝다. GoToZone 거부(`arm/at_home` stale)·`goto_rejected` 불안정과의 관계는 미확인이다.
+- **노드가 자기 액션 엔티티를 내리지 않는다.** `stub_arm`·`stub_fleet` 은 만든 `ActionServer` 를 보관하지도 `destroy_node` 에서 없애지도 않는다.
+  테스트는 `teardown_nodes` 가 대신 치운다. 노드 쪽 수정은 handle 이 살아 있을 때만 destroy 하게 한다(도우미와 겹치지 않게).
+  orchestrator·order_generator·arm·m0609_arm(다른 레인)도 같은 구조다(외부 검토 #185 A3 Q3-1).
+- **rclpy 7.1.11 `Executor.shutdown` 이 진행 중 callback 을 기다리지 않는다**(위 L2 테스트 구조). 실행 노드의 `main()` 종료 경로(spin → destroy)에도 해당한다.
+  테스트 밖 영향은 미확인이고, 다른 레인에도 전달했다.
+- **`wait_for_server` 거짓의 기전 미확인.** 실패 순간 기존 클라이언트의 서비스별 그래프·매칭 수가 필요하다(#185 A3 확인 실험 2).
 
 ### 9/17 에 돌린 기준선
 

@@ -17,14 +17,14 @@ pilot/acceptance 혼합, NaN/Infinity, 누락값 은폐, 분모·단위·clock �
 
 | 파일 | 케이스 | 검사하는 것 |
 | --- | --- | --- |
-| `test_evidence.py` | 33 | `tools/evidence.py` 가 잘못된 기록·protocol 을 거부하는지(위 목록) |
+| `test_evidence.py` | 33 | `tools/evidence.py` 가 잘못된 기록·protocol 을 거부하는지(위 목록). 임시 git 저장소는 자동 gc·maintenance 를 끈다(#141) |
 | `test_aggregate_runs.py` | 17 | `tools/aggregate_runs.py` 가 합성 event_logger run 디렉토리를 protocol 지표로 집계하는지 |
-| `test_repository.py` | 11 | `tools/check_repository.py` 가 깨진·저장소 밖 링크, 본문 물결표, 원본 로그·패키지 복사, `COLCON_IGNORE` 경계(영역 디렉토리가 있을 때만), Markdown 파일 이름, symlink 를 잡는지, `web/` 이 선언된 영역이고 그 아래도 같은 검사를 받는지 |
+| `test_repository.py` | 14 | `tools/check_repository.py` 가 깨진·저장소 밖 링크, 본문 물결표, 원본 로그·패키지 복사, `COLCON_IGNORE` 경계(영역 디렉토리가 있을 때만), Markdown 파일 이름, symlink 를 잡는지, `web/` 이 선언된 영역이고 그 아래도 같은 검사를 받는지, 텍스트 파일의 NUL 바이트를 줄 번호와 함께 잡고 이미지·Nav2 맵(`.pgm`) 같은 바이너리는 통과시키는지(#131) |
 | `test_interface_contract.py` | 9 | `src/rokey_p3_interfaces/` 파일이 [계약 10절](../docs/architecture/delivery-contract-v1.md#10-인터페이스-v11-변경-목록)의 v1.1 목록과 같은지, CMakeLists 목록이 빠짐없는지, 주석이 ASCII 인지. 글자로만 보고 ROS 빌드는 하지 않는다 |
 | `test_node_attributes.py` | 3 | ROS 노드 파일이 rclpy `Node` 의 내부 속성 이름(`self._clients` 등)을 덮어쓰지 않는지. `ast` 로만 본다 |
-| `test_ci_changed_paths.py` | 7 | `tools/ci_changed_paths.py`(CI 의 colcon 실행 판정)가 `web/`·`tests/` 만 바뀐 변경에서 colcon 을 건너뛰고, `tools/`·`experiments/`·`schemas/` 는 여전히 태우며, 그 밖에서는 옮기기 전 `ci.yml` 의 grep 식과 같은지 |
+| `test_ci_changed_paths.py` | 11 | `tools/ci_changed_paths.py`(CI 의 colcon 실행 판정)가 `web/`·`tests/` 만 바뀐 변경에서 colcon 을 건너뛰고, `tools/`·`experiments/`·`schemas/` 는 여전히 태우며, 그 밖에서는 옮기기 전 `ci.yml` 의 grep 식과 같은지. 비교 기준(`--base`)이 PR 에서 merge ref 의 첫 부모라 옛 base 뒤의 main 변경이 섞이지 않는지(#128 모양의 임시 git 저장소, #148) |
 
-케이스 수는 main ef0e733 에서 위 명령을 돌린 값이다(`Ran 71 tests`, OK). `test_repository.py` 만 `chore/tools-web-area` 에서 11 로 다시 셌다(`Ran 73 tests`, OK).
+케이스 수는 main edde51f 에서 위 명령을 돌린 값이다(`Ran 87 tests`, OK).
 
 ## 세 곳의 테스트와 명령
 
@@ -34,10 +34,10 @@ pilot/acceptance 혼합, NaN/Infinity, 누락값 은폐, 분모·단위·clock �
 | --- | --- | --- | --- | --- |
 | `tests/`(여기) | 저장소 하네스. 검사기·집계기·계약 글자·노드 속성 | `python3 -m unittest discover -s tests -p 'test_*.py'` | 표준 라이브러리만 | `harness.yml`(모든 PR·main push) |
 | `src/<package>/test/` | ROS 패키지의 L1(순수 모듈)·L2(노드를 띄우는 한 바퀴) | `colcon build --symlink-install` 뒤 `colcon test` 와 `colcon test-result --verbose` | ROS 2 Jazzy | `ci.yml`(문서만 바뀐 변경은 건너뛴다) |
-| `sim/tests/` | Isaac 쪽. `test_minimal_clock_args.py` 는 일반 python3, `test_stage_loads.py` 는 Isaac `python.sh` 로 마스터에서 | `python3 -m unittest discover -s sim/tests -p 'test_minimal_clock_args.py'`. 씬 로드는 [sim/tests/README](../sim/tests/README.md) | 앞의 것은 python3, 뒤의 것은 Isaac Sim | 없음 |
+| `sim/tests/` | Isaac 쪽. 인자·배치·루프 조건 검사는 일반 python3, `test_stage_loads.py`(씬 로드)는 Isaac `python.sh` 로 마스터에서 | `python3 -m unittest discover -s sim/tests -p 'test_*.py'`. 씬 로드는 [sim/tests/README](../sim/tests/README.md) | 앞의 것은 python3, 뒤의 것은 Isaac Sim | `harness.yml` 이 앞의 것을 돈다(Isaac 없는 러너) |
 
 - 루트 `python3 -m unittest discover -s tests` 는 `sim/tests/` 를 수집하지 않는다.
-  main ef0e733 에서 `-v` 출력에 `minimal_clock` 이 0건이었고, `sim/tests` 명령은 따로 `Ran 11 tests`, OK 였다.
+  main edde51f 에서 `-v` 출력에 `minimal_clock` 이 0건이었고, `sim/tests` 명령은 따로 `Ran 201 tests`, OK(skipped=1, usd-core 가 없어 `test_link_visuals_deinstance_meshes_with_subsets`) 였다. 씬 로드 `test_stage_loads.py` 는 unittest 케이스가 없는 스크립트라 수집되지 않는다(Isaac `python.sh` 로 직접 돌린다).
 - `tests/`·`tools/`·`sim/` 에는 `COLCON_IGNORE` 가 있어서 `colcon test` 도 이 디렉토리들을 돌지 않는다.
   `colcon test` 는 `src/<package>/test/` 만 pytest 로 돈다.
 - `ruff check .` 는 세 곳을 모두 린트한다(`harness.yml` 의 lint job, 설정은 루트 `ruff.toml`).
