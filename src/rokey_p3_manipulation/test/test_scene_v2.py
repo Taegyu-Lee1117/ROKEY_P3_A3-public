@@ -191,7 +191,8 @@ def v2_node(nodes, monkeypatch, plans):
         node.planned.append(cell.cell_id)
         return plans.pop(0)
 
-    node._v2 = types.SimpleNamespace(kind_of=V.kind_of, plan_refill=plan_refill, PlanEntry=V.PlanEntry)
+    node._v2 = types.SimpleNamespace(kind_of=V.kind_of, plan_refill=plan_refill, PlanEntry=V.PlanEntry,
+                                     refill_done_detail=V.refill_done_detail)
     node._scene = scene()
     node._v2_cache = V.PlanCache()
     node._v2_cache.refresh(node._scene)
@@ -287,3 +288,11 @@ def test_node_uses_the_cached_plan_and_reports_v2_detail_json(nodes, monkeypatch
     finally:
         node.set_goal_active(False)
         node.plant.stop()
+
+
+def test_v2_detail_is_one_compact_json_line_with_the_agreed_fields():
+    text = V.refill_done_detail('drug-ibu', 'b', 'module', 'upper_left/r0c0', 'module', 7, 2, 0.019999)
+    assert text == ('{"item":"drug-ibu","slot":"b","kind":"module","cell":"upper_left/r0c0","target":"module",'
+                    '"seed":7,"draw":2,"clearance":0.02}')
+    assert tuple(json.loads(text)) == V.DETAIL_FIELDS
+    assert json.loads(V.refill_done_detail('a', 'a', 'cylinder', 'c', 'round', 0, 1, 0.01, lot='L1'))['lot'] == 'L1'

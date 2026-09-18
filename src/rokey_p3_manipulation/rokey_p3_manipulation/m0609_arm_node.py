@@ -35,7 +35,6 @@ teach 값은 **마스터에서 확인**한다. Isaac `selfdemo` 의 Lula IK 는 
 """
 
 import contextlib
-import json
 import os
 import threading
 import time
@@ -1002,8 +1001,7 @@ class M0609ArmNode(Node):
         if self._scene_v2 and self._v2_done is not None:
             # 장면 v2: compact JSON 한 줄(작전 9/18 결정, 계약 2.6절: detail 은 판정에 안 쓰는 메모).
             # v1 은 위 문자열 그대로.
-            done = dict(self._v2_done, **({'lot': lot_id} if lot_id else {}))
-            detail = json.dumps(done, ensure_ascii=False, separators=(',', ':'))
+            detail = self._v2.refill_done_detail(lot=lot_id, **self._v2_done)
         self.publish_event(Event.REFILL_DONE, detail=detail)
         return STATUS_OK, '', lot_id
 
@@ -1069,7 +1067,7 @@ class M0609ArmNode(Node):
             target = scene.targets[kind].kind
             self._v2_done = {'item': goal.item_id, 'slot': seq.slot_letter(goal.slot), 'kind': kind,
                              'cell': cell.cell_id, 'target': target, 'seed': choice.seed, 'draw': choice.draw,
-                             'clearance': round(entry.clearance, 4)}
+                             'clearance': entry.clearance}
             self._publish_feedback(goal_handle, f'plan cell={cell.cell_id} kind={kind} seed={choice.seed} '
                                                 f'draw={choice.draw}')
             return self._run_rail_steps(goal_handle, 'plan', deadline, cancelled)

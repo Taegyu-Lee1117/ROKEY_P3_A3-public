@@ -347,3 +347,20 @@ class PlanCache:
 
     def entries(self):
         return {cid: entry for cid, (_, entry) in self._plans.items()}
+
+
+#: v2 REFILL_DONE.detail 의 필드(작전 9/18 결정, 백엔드 #176 이 같은 이름으로 읽는다). 바꾸면 작전·백엔드에 먼저 알린다.
+DETAIL_FIELDS = ('item', 'slot', 'kind', 'cell', 'target', 'seed', 'draw', 'clearance')
+
+
+def refill_done_detail(item, slot, kind, cell, target, seed, draw, clearance, lot=''):
+    """장면 v2 의 REFILL_DONE.detail: compact JSON 한 줄. 계약 2.6절: detail 은 판정에 쓰지 않는 메모다.
+
+    slot 은 'a'·'b', target 은 'round'·'module', clearance 는 계획의 최소 여유(m, 소수 넷째 자리). lot 은 있을 때만.
+    ROS 없이 import 된다(백엔드 왕복 테스트용).
+    """
+    detail = {'item': str(item), 'slot': str(slot), 'kind': str(kind), 'cell': str(cell), 'target': str(target),
+              'seed': int(seed), 'draw': int(draw), 'clearance': round(float(clearance), 4)}
+    if lot:
+        detail['lot'] = str(lot)
+    return json.dumps(detail, ensure_ascii=False, separators=(',', ':'))
