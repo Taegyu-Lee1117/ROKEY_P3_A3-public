@@ -40,10 +40,27 @@ const BY_NAME = Object.fromEntries(
   Object.entries(ORDER_STATE).map(([k, v]) => [v.name, { ...v, code: Number(k) }])
 );
 
-/** state_name 을 먼저 믿고, 없으면 state 정수로 떨어진다.
- *  pharmacy_only 회수만 초록 "조제실 구간 완료" 로 바꿔 보여준다 —
- *  바탕 상태(HOLD_RETURN)는 name 에 그대로 남겨 화면 툴팁에서 확인할 수 있다. */
+/** 서버가 주는 파생 결말(api.md §1.5). 값 7개가 화면이 그리는 7가지와 1:1 이라
+ *  **화면은 이것 하나로만 갈래를 친다.** state_name 을 표시용으로 또 보지 않는다. */
+const BY_OUTCOME = {
+  accepted:      { ko: '접수',           cls: 'ostate-accepted' },
+  in_progress:   { ko: '진행 중',         cls: 'ostate-inprogress' },
+  delivered:     { ko: '전달 완료',       cls: 'ostate-delivered' },
+  pharmacy_done: { ko: '조제실 구간 완료', cls: 'ostate-pharmacy-done' },
+  held:          { ko: '보류 회수',       cls: 'ostate-hold' },
+  aborted:       { ko: '중단',           cls: 'ostate-abort' },
+  timeout:       { ko: '시간 초과',       cls: 'ostate-timeout' },
+};
+
+/** 주문 상태 표기.
+ *  outcome 이 있으면 그것 하나로 정한다. 없는 서버에서는 state_name -> state 로 떨어진다.
+ *  어느 쪽이든 바탕 상태(state_name)는 name 에 남겨 툴팁에서 확인할 수 있다 —
+ *  이름을 바꿔 보여주는 것이지 지우는 게 아니다. */
 export function orderState(o) {
+  if (o.outcome && BY_OUTCOME[o.outcome]) {
+    const m = BY_OUTCOME[o.outcome];
+    return { name: o.stateName || o.outcome, ko: m.ko, cls: m.cls, code: o.state };
+  }
   if (isPharmacySegmentDone(o)) {
     return { name: 'HOLD_RETURN', ko: '조제실 구간 완료', cls: 'ostate-pharmacy-done', code: 11 };
   }
@@ -76,11 +93,13 @@ export function isPharmacyLapDone(trip) {
 }
 
 const BAD_STATES = new Set(['HOLD_RETURN', 'ABORT', 'TIMEOUT']);
+const BAD_OUTCOMES = new Set(['held', 'aborted', 'timeout']);
 
-/** 주문이 나쁜 결말인가. pharmacy_only 회수는 정상 완주라 여기서 빠진다. */
+/** 주문이 나쁜 결말인가. pharmacy_done 은 정상 완주라 여기서 빠진다. */
 export function isBadOrder(o) {
+  if (o.outcome) return BAD_OUTCOMES.has(o.outcome);
   if (isPharmacySegmentDone(o)) return false;
-  return BAD_STATES.has(orderState(o).name);
+  return BAD_STATES.has(o.stateName);
 }
 
 // ---- 트립 단계 --------------------------------------------------------
