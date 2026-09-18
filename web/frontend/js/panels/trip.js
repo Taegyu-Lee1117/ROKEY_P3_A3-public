@@ -5,7 +5,7 @@ import { STALE_CLOCK_S } from '../api.js';
 import {
   modeInfo, isUrgent, orderState, isBadOrder, isPharmacySegmentDone, isPharmacyLapDone,
   PHASE_TRACK, RESET_PHASES, trackIndex, phaseText, DEMO_ZONE,
-  simClock, simStamp, UNKNOWN,
+  simClock, simStamp, UNKNOWN, acceptWaitSuffix,
 } from '../format.js';
 
 /** 값을 못 얻은 칸. 빈칸과 구분되게 점선 회색으로. */
@@ -82,12 +82,12 @@ function idleState(snap, fresh) {
   }
   // 3. 리셋은 끝났지만 orchestrator 가 아직 요청을 안 받는다(settle).
   if (snap.acceptingRequests === false) {
-    let left = '';
-    if (snap.acceptAfterWall) {
-      const s = (new Date(snap.acceptAfterWall).getTime() - Date.now()) / 1000;
-      if (Number.isFinite(s) && s > 0) left = ` (약 ${s.toFixed(1)}초)`;
-    }
-    return { cls: 'idle-busy', title: `리셋 뒤 대기 중${left}`, body: '곧 새 요청을 받습니다', live: true };
+    return {
+      cls: 'idle-busy',
+      title: `리셋 뒤 대기 중${acceptWaitSuffix(snap)}`,
+      body: '곧 새 요청을 받습니다',
+      live: true,
+    };
   }
   // 4. 연결은 살아 있는데 시뮬 시간이 멈췄다. 이건 기다리는 게 아니라 이상이다.
   const clockStopped = !snap.clock.alive || snap.clock.ageWallS > STALE_CLOCK_S;
