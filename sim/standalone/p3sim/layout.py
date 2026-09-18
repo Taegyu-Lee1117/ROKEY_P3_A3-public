@@ -15,7 +15,8 @@ from collections import namedtuple
 
 from . import geometry as G
 
-Box = namedtuple("Box", ("name", "center", "size", "color", "kind"))
+# yaw (rad about z) defaults to 0; only the v2 round bin's ring walls use it.
+Box = namedtuple("Box", ("name", "center", "size", "color", "kind", "yaw"), defaults=(0.0,))
 
 COLORS = {
     "shelf": (0.85, 0.85, 0.88), "canister": (0.95, 0.55, 0.15), "canister_pick": (0.90, 0.15, 0.15),
@@ -25,6 +26,7 @@ COLORS = {
     # 재범 실습1 P4: the 2-axis rail read as one axis. X tracks yellow, the Y beam (moves with X) orange, the Y carriage
     # (moves along the beam, carries the robot) blue.
     "rail_track": (0.95, 0.80, 0.10), "rail_beam": (0.95, 0.50, 0.10), "carriage_y": (0.20, 0.45, 0.85),
+    "carriage_z": (0.25, 0.70, 0.35), "canister_module": (0.55, 0.30, 0.80), "round_bin": (0.20, 0.35, 0.85),
 }
 RAIL_TRACK_HEIGHT = 0.08  # visible X tracks (were base_height 0.05, same grey as the floor parts)
 

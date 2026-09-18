@@ -875,7 +875,7 @@ class RosRefillTest(unittest.TestCase):
         ros_branch = after.split("            else:", 1)[0]
         self.assertIn("ros_refill_update(closed)", ros_branch)
         reset = source.split("def do_reset_steps(", 1)[1].split("\n        def ", 1)[0]
-        self.assertIn('arm["ros_refill"].update(local=None', reset)
+        self.assertIn("ros_refill_clear()", reset)
 
 
 class Practice1Test(unittest.TestCase):
@@ -1041,3 +1041,78 @@ class Practice3Test(unittest.TestCase):
         counts = scene.ensure_link_visuals(stage, "/robot", ("link_1", "link_2", "link_3"), lambda _t: None)
         self.assertFalse(visuals.IsInstanceable())
         self.assertEqual(1, counts["link_2"])
+
+
+class SceneV2Test(unittest.TestCase):
+    """재범 9/18: 3-axis rail, four shelves, cylinder + module canisters, round bin, module hole (placeholders)."""
+
+    def test_old_presets_stay_v1(self):
+        for name in ("demo-ros", "demo-ros-refill", "selfdemo-refill"):
+            self.assertEqual("v1", STAGE.parse_args(["--preset", name]).scene, name)
+        self.assertEqual("v1", STAGE.parse_args([]).scene)
+
+    def test_v2_preset(self):
+        args = STAGE.parse_args(["--preset", "demo-ros-refill-v2"])
+        self.assertEqual(("ros", False, "v2"), (args.mode, args.ros_refill_selfdemo, args.scene))
+        self.assertEqual([0.0, 0.60], args.rail_z_limits)  # arm top access needs 0.40: keep it off the limit
+        self.assertEqual([], STAGE.validate(args))
+
+    def test_v2_room(self):
+        from p3sim import layout_v2
+
+        layout = STAGE.room(STAGE.parse_args(["--scene", "v2"]))
+        v2 = layout["v2"]
+        self.assertEqual({}, layout["inlets"])
+        self.assertEqual(16, len(v2["cells"]))
+        kinds = {cell["type"] for cell in v2["cells"].values()}
+        self.assertEqual({"cylinder", "module"}, kinds)
+        tops = sorted(k for k, c in v2["cells"].items() if c["access"] == "top")
+        self.assertEqual(["upper_left/r1c0", "upper_left/r1c1", "upper_right/r1c0", "upper_right/r1c1"], tops)
+        names = {box.name for box in layout["boxes"]}
+        self.assertIn("RoundBinFloor", names)
+        self.assertIn("DispenserFrontAbove", names)
+        self.assertNotIn("InletAFloor", names)
+        # the upper shelves stand on the floor shelves
+        for spec in layout_v2.default_v2()["shelves"]:
+            if spec["name"].startswith("upper"):
+                self.assertAlmostEqual(0.90, spec["z0"])
+        self.assertTrue(all(len(o["size"]) == 3 for o in v2["obstacles"]))
+
+    def test_judge_target(self):
+        from p3sim import layout_v2
+
+        layout = STAGE.room(STAGE.parse_args(["--scene", "v2"]))["v2"]["targets"]
+        judge = layout_v2.judge_target
+        self.assertEqual("round", judge((0.90, 0.56, 0.93), layout["round"], layout["module"]))
+        self.assertEqual("none", judge((0.90, 0.56, 1.05), layout["round"], layout["module"]))  # above the rim
+        self.assertEqual("module", judge((1.15, 0.76, 1.02), layout["round"], layout["module"]))  # more than half in
+        self.assertEqual("none", judge((1.15, 0.66, 1.02), layout["round"], layout["module"]))  # still outside
+        self.assertEqual("none", judge((1.25, 0.76, 1.02), layout["round"], layout["module"]))  # beside the hole
+
+    def test_canisters_fit_their_targets(self):
+        from p3sim import layout_v2
+
+        p = layout_v2.default_v2()
+        self.assertLess(p["cylinder"]["diameter"], p["round_bin"]["inner_diameter"])
+        self.assertLess(p["module"]["x"], p["module_hole"]["opening"][0])
+        self.assertLess(p["module"]["z"], p["module_hole"]["opening"][1])
+
+    def test_inventory_and_layout_json(self):
+        import importlib.util
+        import json as _json
+
+        path = Path(__file__).resolve().parents[1] / "standalone" / "pharmacy_layout_json.py"
+        spec = importlib.util.spec_from_file_location("pharmacy_layout_json", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        data = _json.loads(_json.dumps(module.build(["--scene", "v2"])))
+        self.assertEqual(("v2", 1), (data["scene"], data["v"]))
+        self.assertEqual(["rail_x", "rail_y", "rail_z"], data["rail"]["names"])
+        self.assertEqual([0.0, 0.30, 0.60], data["rail"]["origin"])
+        self.assertEqual({"drug-amox": "cylinder", "drug-ibu": "module"}, data["items"])
+        cell = data["cells"][0]
+        for key in ("cell", "canister_id", "item", "type", "access", "present", "pose", "size"):
+            self.assertIn(key, cell)
+        self.assertTrue(all(c["present"] for c in data["cells"]))
+        self.assertEqual({"round", "module"}, set(data["targets"]))
+        self.assertGreater(len(data["obstacles"]), 20)

@@ -1,5 +1,7 @@
 """Isaac-side builders for the pharmacy room boxes from layout.py. Imports Isaac inside functions."""
 
+import math
+
 from . import layout as L
 
 
@@ -11,10 +13,38 @@ def build_boxes(root, boxes):
     made = {}
     for box in boxes:
         cls = FixedCuboid if box.kind == "fixed" else VisualCuboid
+        extra = {}
+        if box.yaw:
+            extra["orientation"] = np.array((math.cos(box.yaw / 2.0), 0.0, 0.0, math.sin(box.yaw / 2.0)))
         made[box.name] = cls(prim_path=f"{root}/{box.name}", name=f"{root.strip('/').replace('/', '_')}_{box.name}",
                              position=np.array(box.center), scale=np.array(box.size), size=1.0,
-                             color=np.array(box.color))
+                             color=np.array(box.color), **extra)
     return made
+
+
+def build_canisters_v2(root, cells, mass):
+    """v2: one canister per shelf cell, a dynamic cylinder or an upright dynamic box (module) by the cell's type.
+    Returns {cell_id: (prim_path, obj)}. Built before the simulation starts; moved only by teleport afterwards."""
+    import numpy as np
+    from isaacsim.core.api.objects import DynamicCuboid, DynamicCylinder
+
+    from . import layout_v2
+
+    canisters = {}
+    for cell_id, cell in sorted(cells.items()):
+        path = f"{root}/{cell_id.replace('/', '_')}"
+        position = np.array(layout_v2.canister_home(cell))
+        size = cell["size"]
+        if cell["type"] == "cylinder":
+            obj = DynamicCylinder(prim_path=path, name=f"canister_{cell_id.replace('/', '_')}", position=position,
+                                  radius=size["diameter"] / 2.0, height=size["height"], mass=mass,
+                                  color=np.array(L.COLORS["canister"]))
+        else:
+            obj = DynamicCuboid(prim_path=path, name=f"canister_{cell_id.replace('/', '_')}", position=position,
+                                scale=np.array((size["x"], size["y"], size["z"])), size=1.0, mass=mass,
+                                color=np.array(L.COLORS["canister_module"]))
+        canisters[cell_id] = (path, obj)
+    return canisters
 
 
 def build_canisters(root, cell_centers, size, mass, pick_cell):
@@ -198,7 +228,7 @@ def ensure_link_visuals(stage, robot_prim, link_names, log=print, radius=0.06):
 
 
 def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_limits, base_height, carriage_height,
-                             drive, robot_child="m0609", log=print):
+                             drive, robot_child="m0609", log=print, z_limits=None):
     """2-axis rail carrying the robot, as one articulation rooted at arm_root.
 
     Links under arm_root/Rail: Base (fixed to the world by a fixed joint that carries ArticulationRootAPI), CarriageX
@@ -206,6 +236,8 @@ def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_lim
     defaultPrim is referenced at arm_root/Mount, and its own root_joint (a world-fixed joint with ArticulationRootAPI
     in the class asset, dev01 9/17) is re-targeted: body0 = CarriageY, ArticulationRootAPI removed. All links start
     at the rail zero so joint local frames are just offsets. Collisions are only on the base track and the robot.
+    With z_limits (v2 scene, 재범 9/18): a CarriageZ lift (prismatic 'rail_z' along Z, green plate) sits on CarriageY
+    and carries the robot; the robot's root_joint body0 is CarriageZ.
     Returns (articulation_prim_path, robot_prim_path, joint names)."""
     from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics
 
@@ -238,6 +270,16 @@ def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_lim
                x_stroke / 2.0, drive)
     _prismatic(stage, f"{rail}/rail_y", str(carriage_x.GetPath()), str(carriage_y.GetPath()), "Y", y_limits[0],
                y_limits[1], drive)
+    carrier = carriage_y
+    names = ("rail_x", "rail_y")
+    if z_limits is not None:
+        top = carriage_height - base_height / 2.0
+        carrier = _link(stage, f"{rail}/CarriageZ", link_origin, 10.0,
+                        [("LiftPlate", (0.0, 0.0, top - 0.02), (0.28, 0.28, 0.04), L.COLORS["carriage_z"], False),
+                         ("LiftGuide", (0.0, -0.13, top - 0.20), (0.04, 0.02, 0.40), L.COLORS["carriage_z"], False)])
+        _prismatic(stage, f"{rail}/rail_z", str(carriage_y.GetPath()), str(carrier.GetPath()), "Z", z_limits[0],
+                   z_limits[1], drive)
+        names = ("rail_x", "rail_y", "rail_z")
 
     mount = UsdGeom.Xform.Define(stage, f"{arm_root}/Mount")
     mount.AddTranslateOp().Set(Gf.Vec3d(ox, oy, oz + carriage_height))
@@ -258,14 +300,14 @@ def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_lim
         raise RuntimeError(f"could not remove ArticulationRootAPI from {robot_root.GetPath()} (schemas {before}); "
                            "the rail and the robot would be two articulations")
     joint = UsdPhysics.Joint(robot_root)
-    joint.GetBody0Rel().SetTargets([Sdf.Path(str(carriage_y.GetPath()))])
+    joint.GetBody0Rel().SetTargets([Sdf.Path(str(carrier.GetPath()))])
     joint.CreateLocalPos0Attr().Set(Gf.Vec3f(0.0, 0.0, float(carriage_height - base_height / 2.0)))
     joint.CreateLocalRot0Attr().Set(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
     joint.CreateLocalPos1Attr().Set(Gf.Vec3f(0.0, 0.0, 0.0))
     joint.CreateLocalRot1Attr().Set(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
     targets = [str(p) for p in joint.GetBody0Rel().GetTargets()]
-    if targets != [str(carriage_y.GetPath())]:
-        raise RuntimeError(f"{robot_root.GetPath()} body0 is {targets}, expected {carriage_y.GetPath()}")
+    if targets != [str(carrier.GetPath())]:
+        raise RuntimeError(f"{robot_root.GetPath()} body0 is {targets}, expected {carrier.GetPath()}")
     roots = [str(p.GetPath()) for p in Usd.PrimRange(stage.GetPrimAtPath(arm_root))
              if p.HasAPI(UsdPhysics.ArticulationRootAPI)]
     if roots != [f"{rail}/root_joint"]:
@@ -273,9 +315,10 @@ def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_lim
     log(f"rail rewire robot_root={robot_root.GetPath()} schemas_before={before} "
         f"schemas_after={list(robot_root.GetAppliedSchemas())} body0={targets} articulation_roots={roots}")
     log(f"rail built root={rail}/root_joint joints=rail_x(X {-x_stroke / 2:.2f}..{x_stroke / 2:.2f}) "
-        f"rail_y(Y {y_limits[0]:.2f}..{y_limits[1]:.2f}) drive={tuple(drive)} robot={robot_prim} "
-        f"robot_root_body0={carriage_y.GetPath()} pedestal_top_z={oz + carriage_height:.3f}")
-    return arm_root, robot_prim, ("rail_x", "rail_y")
+        f"rail_y(Y {y_limits[0]:.2f}..{y_limits[1]:.2f}) "
+        f"rail_z={'-' if z_limits is None else f'(Z {z_limits[0]:.2f}..{z_limits[1]:.2f})'} drive={tuple(drive)} "
+        f"robot={robot_prim} robot_root_body0={carrier.GetPath()} pedestal_top_z={oz + carriage_height:.3f}")
+    return arm_root, robot_prim, names
 
 
 def add_top_texture(stage, face_path, image_path, size_xy, lift):
