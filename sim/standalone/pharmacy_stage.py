@@ -1496,8 +1496,7 @@ class JsonBridge:
 
         self._rclpy = rclpy
         self._string = String
-        if not rclpy.ok():
-            rclpy.init()
+        log(f"rclpy init={refill.init_rclpy(rclpy)}")
         self.node = rclpy.create_node("isaac_pharmacy_stage")
 
         def profile(topic):

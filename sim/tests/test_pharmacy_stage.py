@@ -939,3 +939,38 @@ class Practice1Test(unittest.TestCase):
         self.assertEqual({layout.COLORS["rail_track"]}, {box.color for box in tracks})
         self.assertTrue(all(box.size[2] == layout.RAIL_TRACK_HEIGHT for box in tracks))
         self.assertEqual(3, len({layout.COLORS[k] for k in ("rail_track", "rail_beam", "carriage_y")}))
+
+
+class RclpyInitTest(unittest.TestCase):
+    """9/18 practice 1: Ctrl-C ended with exit 1 because rclpy's own SIGINT handler shut the context down first."""
+
+    def _fake(self, accepts_options):
+        import types
+
+        calls = []
+        rclpy = types.SimpleNamespace(ok=lambda: bool(calls))
+
+        def init(**kwargs):
+            if kwargs and not accepts_options:
+                raise TypeError("unexpected keyword")
+            calls.append(kwargs)
+
+        rclpy.init = init
+        return rclpy, calls
+
+    def test_disables_rclpy_signal_handlers_when_possible(self):
+        import sys
+        import types
+
+        signals = types.ModuleType("rclpy.signals")
+        signals.SignalHandlerOptions = types.SimpleNamespace(NO="NO")
+        sys.modules["rclpy.signals"] = signals
+        try:
+            rclpy, calls = self._fake(accepts_options=True)
+            self.assertEqual("no_signal_handlers", STAGE.refill.init_rclpy(rclpy))
+            self.assertEqual([{"signal_handler_options": "NO"}], calls)
+            self.assertEqual("already", STAGE.refill.init_rclpy(rclpy))
+            rclpy, calls = self._fake(accepts_options=False)
+            self.assertEqual("default_signal_handlers", STAGE.refill.init_rclpy(rclpy))
+        finally:
+            del sys.modules["rclpy.signals"]

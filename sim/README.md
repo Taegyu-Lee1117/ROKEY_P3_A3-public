@@ -752,6 +752,8 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 | P3 느림 → 최고 속도의 80% | 전 기본: TCP 0.0007 m/업데이트(≈0.04 m/s), 레일 0.2 m/s | "가능 최고 속도" 출처: 관절은 USD `maxVelocity`(실습1 로그 485-490행: 2.618, 2.618, 3.142, 3.927, 3.927, 3.927 rad/s) = 두산 M0609 사양(150/150/180/225/225/225 °/s). TCP 는 사양 1.0 m/s. 레일은 실물이 없어 USD 가 무제한이라 1.0 m/s 를 제안(2.4 m 행정 갠트리의 흔한 값, 판단) | `p3sim/motion.py`. 기본 = 80%: `--tcp-max-speed 0.8`, `--rail-speed 0.8`, `--joint-max-speed` 2.094/2.094/2.514/3.142/3.142/3.142. 단계 이동은 사다리꼴 가감속(`--tcp-accel`·`--rail-accel` 1.0 m/s², 사양 없음·우리 선택), IK 결과는 직전 명령 대비 관절 속도 상한으로 자른다. `--tcp-speed` 는 없앴다 |
 | P4 1축으로 보임 | — | 코드는 처음부터 2축(`rail_x`·`rail_y`)이다. 보충 경로는 x 를 −0.10 → 0.94(a)/1.06(b) 로 1.0-1.2 m, y 를 0.18 → −0.05 로 0.23 m 쓴다(계획값). 다만 Y 쪽 부품이 바닥의 회색 판(높이 4 cm)이라 X 캐리지와 구분이 안 됐고, 두 축이 동시에 움직여 대각선 한 번으로 보였다(판단) | 보이게: X 트랙 노란색·높이 8 cm, X 와 같이 움직이는 **주황 Y 빔**(양쪽 트랙 위 트럭 포함), Y 빔 위를 움직이며 로봇을 싣는 **파란 Y 캐리지**. 전부 시각 부품(충돌 없음) |
 
+실습1 종료 때 Ctrl-C 가 exit 1 로 끝났다("rclpy publisher context invalid", 마클2 관측). rclpy 가 기본으로 다는 SIGINT 처리기가 우리 루프보다 먼저 컨텍스트를 닫아, 다음 발행에서 예외가 난 것으로 본다(판단). 이제 `rclpy.init(signal_handler_options=SignalHandlerOptions.NO)` 로 우리 처리기만 쓴다(`rclpy init=no_signal_handlers` 줄, 0.5단계 스크립트도 같음, 미실행).
+
 팔 노드(`--preset demo-ros-refill`)에도 같은 속도·가속을 보냈다(팔 세션, 9/18): 관절 80% 2.094/2.094/2.513/3.142/3.142/3.142 rad/s(joint_3 은 코드 반올림이 2.514), 가속 4/4/4/6/6/6 rad/s², TCP 0.8 m/s·1.0 m/s², 레일 0.8 m/s·1.0 m/s².
 
 ### ROS 로 레일+M0609 구동 (`--preset demo-ros-refill`)
