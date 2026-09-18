@@ -184,7 +184,11 @@ orchestrator 가 `/m0609/refill` 로 구동한다. **레일은 `/m0609/refill` �
   - 궤적은 **동기화 사다리꼴**이다(`refill_sequence.trapezoid_points`). 모든 관절이 같이 출발·도착하고, 축마다 속도·가속을 넘지 않는다. 짧은 이동은 삼각형이다.
   - 가감속 없이 속도만 올리지 않는다. `rail_joint_max_speed` 를 주고 `rail_joint_max_accel` 을 비우면(`[0.0]`) 기동하지 않는다. 둘 다 `[0.0]` 이면 `max_joint_speed` 등속이다.
 - 상태 끊김(레일 모드): `joint_states`·`rail/joint_states` 가 stale(1.0 s, 계약 4절)이면 명령을 멈추고 `stale_grace_s`(3 s wall) 동안 다시 오기를 기다렸다가 이어 간다. 안 오면 실패다.
-  Isaac 창 모드는 한 틱이 느리거나 timeline 복구 중에 세 상태 토픽이 같이 끊길 수 있다(Simu 9/18, 9/17 로그에 0.7 s 공백). 수신 간격이 `state_gap_warn_s`(0.2 s)보다 길면 `… 수신 공백 N s(wall)` WARN 한 줄을 남긴다(L3 에서 시한 근거를 모으려고).
+  Isaac 창 모드는 한 틱이 느리거나 timeline 복구 중에 세 상태 토픽이 같이 끊길 수 있다(Simu 9/18, 9/17 로그에 0.7 s 공백).
+- 상태 구독 스레드(레일 모드): `joint_states`·`rail/joint_states`·`gripper/holding` 구독은 `m0609_arm_states` 노드에 있고 전용
+  SingleThreadedExecutor 스레드가 돈다. 이 노드의 MultiThreadedExecutor 는 30 Hz 구독 콜백을 0.2-4 s 씩 늦게 한꺼번에 처리했다
+  (9/18 docker: 발행은 30 Hz 그대로, 최소 rclpy 노드로도 재현, MultiThreaded 2·4·16 스레드 모두, SingleThreaded 0건).
+  레일 끔은 이전처럼 이 노드에서 구독한다. 수신 간격이 `state_gap_warn_s`(0.2 s)보다 길면 `… 수신 공백 N s(wall)` WARN 한 줄을 남긴다(L3 에서 시한 근거를 모으려고).
 - teach: `config/m0609_rail_teach.yaml`(설치 경로 `share/rokey_p3_manipulation/config/`, `rail_teach_file` 로 덮는다). 슬롯 a·b 마다 단계 목록이다.
   단계는 레일만(`rail`), 팔만(`joints`, 선택 `tolerance_rad`), 그리퍼만(`gripper`) 셋 중 하나다. 홈(`home.joints`·`home.rail`)도 이 파일 것을 쓴다(`home_joint_positions` 는 쓰지 않는다).
   값의 출처(실측·IK)는 파일 머리에 적었다. 기동 때 검사하고 틀리면 노드가 뜨지 않는다.
