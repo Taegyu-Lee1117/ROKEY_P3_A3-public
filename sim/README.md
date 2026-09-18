@@ -801,6 +801,11 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 - **판정**: 닫기 명령 틱에 TCP–약통 중심이 `--hold-distance`(0.08) 안인 가장 가까운 약통을 붙인다. 열 때 약통 중심이 수납통 안쪽 원기둥 안이면 `target=round`, 앞면을 넘어(절반 넘게) 구멍 단면 안이면 `module`, 아니면 `none`(`refill_ros released cell=… type=… target=…`). 놓고 `--respawn-delay-s`(2.0 sim s) 뒤 원래 칸으로 돌아간다 — 5분 연속 보충이 끊기지 않는다.
 - **재고 토픽** `/m0609/shelf/inventory`(std_msgs/String JSON, reliable + transient local, depth 1): 기동·집힘·놓기·재배치 때 전체를 낸다. `items`(item_id → type), `rail`(이름·한계·베이스 원점), 칸마다 `cell`·`canister_id`·`item`·`type`·`access`·`present`·`pose.xyz`(약통 중심)·`size`, `targets`(round·module), `obstacles`(월드 축 정렬 `name`·`center`·`size` — 팔 #168 clearance 모델과 같은 꼴), `last_release`. 계약 v1 밖(팔 세션과 맞춘 제안).
 - Isaac 없이 같은 JSON: `python3 sim/standalone/pharmacy_layout_json.py --scene v2`.
+- 실습7-a(9/18, main `e558ee2` + 팔 v2, goal 6/6) 뒤 고친 것(미실행):
+  - 레일이 밀림: 모듈 넣기에서 레일이 x 1.2000(한계)·z 0.4787(목표 0.576)로 튀었다가 돌아왔다(관측). 레일 드라이브(1e5/1e4/5e4)가 팔(1e8)보다 약하다고 보고(판단) v2 preset 만 (1e7, 1e5, 1e8)로 올렸다. 2b846f2 의 스테이지 기본과 같은 값이고, G-1 Isaac 비교는 없었다(우리 선택값). v1 preset 은 검증값 그대로다.
+  - 한계 여유: 넣기 목표가 x 1.150(상한 1.20)·z 0.576(상한 0.60)이었다. v2 기본을 `rail_x` ±1.40(`--rail-x-stroke` 2.8, v2 에서만)과 `rail_z` 0..0.80 으로 넓혔다. 칸·수납 좌표는 그대로다.
+  - 로봇이 제 레일을 뚫고 지나감: 레일 캐리지 부품은 충돌이 없는 시각 부품이고, 로봇과 레일이 한 articulation 이라 self-collision 도 꺼져 있다. 그래서 물리로 막지 않고, 접촉 보고로도 안 보인다(코드 확인). 조치: (1) 재고 JSON `rail.parts` 에 레일 부품 상자(레일 0 일 때 월드 bbox, 옮기는 축 `moves`, `collision`)를 넣어 팔 계획이 피한다. (2) 스테이지가 12 업데이트마다 PhysX 겹침 질의로 레일 부품 상자와 로봇 충돌체의 겹침을 찍는다(`rail_overlap part=… robot=… rail=[x, y, z]`, 쌍마다 2 s, `--rail-overlap-every`). 물리 충돌은 켜지 않았다 — 켜면 팔이 레일에 걸려 멈출 수 있어 팔과 맞춘 뒤에 한다.
+  - 정적 X 트랙(`RailXLeft`·`RailXRight`)도 `obstacles` 에 넣었다.
 - 실습6(9/18, main `6f59377`, v2 단독 창 모드) 뒤 고친 것(미실행):
   - 받침대 무지개 줄: 녹색 승강판 윗면과 회색 받침대 윗면이 `rail_z` 0 에서 둘 다 z 0.60 인 겹친 면(z-fighting)으로 봤다(판단). v2 에서만 받침대를 판 두께 0.04 만큼 짧게 했다.
   - 링크 visuals 경고: 9/17-9/18 Kit 로그를 모으니 실행마다 인스턴스 visuals 하나에 대한 경고 한 쌍이 나오고, 대상이 대개 link_2 이지만 가끔 그리퍼 `right_outer_knuckle` 이었다(같은 코드, 마클2 집계). 너클 메시에는 GeomSubset 이 없다. 그래서 "GeomSubset 메시" 가 아니라 Fabric 의 인스턴스 채우기 경합으로 보고(판단), 로봇 아래 **모든** instanceable `visuals`(팔·그리퍼)를 첫 앱 업데이트 전에 푼다(`link_visuals made non-instanceable count=… parts=…`).

@@ -1058,7 +1058,9 @@ class SceneV2Test(unittest.TestCase):
     def test_v2_preset(self):
         args = STAGE.parse_args(["--preset", "demo-ros-refill-v2"])
         self.assertEqual(("ros", False, "v2"), (args.mode, args.ros_refill_selfdemo, args.scene))
-        self.assertEqual([0.0, 0.60], args.rail_z_limits)  # arm top access needs 0.40: keep it off the limit
+        self.assertEqual([0.0, 0.80], args.rail_z_limits)  # 실습7-a: insert asked z 0.576 with limit 0.60
+        self.assertEqual(2.8, args.rail_x_stroke)  # 실습7-a: insert asked x 1.150 with limit 1.20
+        self.assertEqual([1e7, 1e5, 1e8], args.rail_drive)  # 실습7-a: rail pushed 5-10 cm with 5e4
         self.assertEqual([], STAGE.validate(args))
 
     def test_v2_room(self):
@@ -1153,3 +1155,31 @@ class SceneV2Test(unittest.TestCase):
 
         self.assertEqual((-1.15, 0.91, 0.36), home("floor_left/r0c0"))
         self.assertEqual((-0.15, 0.91, 1.29), home("upper_right/r1c1"))
+
+    def test_v2_rail_stroke_default_only_in_v2(self):
+        self.assertEqual(2.4, STAGE.parse_args([]).rail_x_stroke)
+        self.assertEqual(2.4, STAGE.parse_args(["--preset", "demo-ros-refill"]).rail_x_stroke)
+        self.assertEqual(STAGE.VERIFIED_RAIL_DRIVE, STAGE.parse_args(["--preset", "demo-ros-refill"]).rail_drive)
+        self.assertEqual(2.8, STAGE.parse_args(["--scene", "v2"]).rail_x_stroke)
+        self.assertEqual(2.6, STAGE.parse_args(["--scene", "v2", "--rail-x-stroke", "2.6"]).rail_x_stroke)
+        self.assertEqual(2.6, STAGE.parse_args(["--scene", "v2", "--rail-x-stroke=2.6"]).rail_x_stroke)
+
+    def test_v2_rail_parts_for_the_clearance_model(self):
+        from p3sim import diag
+
+        args = STAGE.parse_args(["--preset", "demo-ros-refill-v2"])
+        info = STAGE.v2_rail_info(args)
+        self.assertEqual([[-1.4, 1.4], [-0.1, 0.33], [0.0, 0.8]], info["limits"])
+        parts = {p["name"]: p for p in info["parts"]}
+        self.assertEqual([], parts["Track"]["moves"])
+        self.assertEqual(["x"], parts["YBeam"]["moves"])
+        self.assertEqual(["x", "y"], parts["Pedestal"]["moves"])  # the pedestal does not ride rail_z
+        self.assertEqual(["x", "y", "z"], parts["LiftPlate"]["moves"])
+        pedestal_top = parts["Pedestal"]["center"][2] + parts["Pedestal"]["size"][2] / 2
+        plate_bottom = parts["LiftPlate"]["center"][2] - parts["LiftPlate"]["size"][2] / 2
+        self.assertAlmostEqual(pedestal_top, plate_bottom)  # 실습6: no coplanar top faces
+        self.assertEqual([0.5, 0.3 + 0.1, 0.58 + 0.2],
+                         [round(v, 4) for v in diag.moved_part_center(parts["LiftPlate"], {"x": 0.5, "y": 0.1,
+                                                                                            "z": 0.2})])
+        obstacles = {o["name"] for o in STAGE.room(args)["v2"]["obstacles"]}
+        self.assertTrue({"RailXLeft", "RailXRight"} <= obstacles)

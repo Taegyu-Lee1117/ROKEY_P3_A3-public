@@ -222,7 +222,7 @@ def ensure_link_visuals(stage, robot_prim, link_names, log=print, radius=0.06):
 
 
 def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_limits, base_height, carriage_height,
-                             drive, robot_child="m0609", log=print, z_limits=None):
+                             drive, robot_child="m0609", log=print, z_limits=None, collide_carriages=False):
     """2-axis rail carrying the robot, as one articulation rooted at arm_root.
 
     Links under arm_root/Rail: Base (fixed to the world by a fixed joint that carries ArticulationRootAPI), CarriageX
@@ -239,27 +239,13 @@ def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_lim
     rail = f"{arm_root}/Rail"
     UsdGeom.Xform.Define(stage, arm_root)
     link_origin = (ox, oy, oz + base_height / 2.0)
-    grey, light = L.COLORS["rail"], L.COLORS["carriage"]
-    base = _link(stage, f"{rail}/Base", link_origin, 50.0,
-                 [("Track", (0.0, 0.0, 0.0), (x_stroke + 0.4, 0.10, base_height), grey, True)])
+    parts = L.rail_link_parts(x_stroke, y_limits, base_height, carriage_height, lift=z_limits is not None,
+                              collide_carriages=collide_carriages)
+    base = _link(stage, f"{rail}/Base", link_origin, 50.0, parts["Base"])
     # Gantry look (재범 실습1 P4): an orange Y beam spanning both X tracks with a truck over each track, moving with
-    # rail_x; the blue Y carriage rides the beam with rail_y. Visual only (no collision), link-local coordinates.
-    beam_z = L.RAIL_TRACK_HEIGHT + 0.05 - base_height / 2.0
-    left_y, right_y = y_limits[0] - 0.05, y_limits[1] + 0.05
-    beam = L.COLORS["rail_beam"]
-    carriage_x = _link(stage, f"{rail}/CarriageX", link_origin, 10.0,
-                       [("YBeam", (0.0, (left_y + right_y) / 2.0, beam_z), (0.14, right_y - left_y + 0.12, 0.06), beam,
-                         False),
-                        ("TruckLeft", (0.0, left_y, beam_z - 0.04), (0.24, 0.12, 0.06), beam, False),
-                        ("TruckRight", (0.0, right_y, beam_z - 0.04), (0.24, 0.12, 0.06), beam, False)])
-    # v2: the lift plate (0.04 thick) takes the top of the column; ending the pedestal at the plate's bottom avoids
-    # two coplanar top faces at rail_z 0 (실습6 9/18: rainbow stripes on the pedestal, our reading: z-fighting).
-    lift_plate = 0.04 if z_limits is not None else 0.0
-    pedestal_h = carriage_height - base_height - lift_plate
-    carriage_y = _link(stage, f"{rail}/CarriageY", link_origin, 10.0,
-                       [("Pedestal", (0.0, 0.0, base_height / 2.0 + pedestal_h / 2.0), (0.22, 0.22, pedestal_h),
-                         light, False),
-                        ("YCarriage", (0.0, 0.0, beam_z + 0.05), (0.30, 0.26, 0.05), L.COLORS["carriage_y"], False)])
+    # rail_x; the blue Y carriage rides the beam with rail_y (parts in layout.rail_link_parts).
+    carriage_x = _link(stage, f"{rail}/CarriageX", link_origin, 10.0, parts["CarriageX"])
+    carriage_y = _link(stage, f"{rail}/CarriageY", link_origin, 10.0, parts["CarriageY"])
     root = UsdPhysics.FixedJoint.Define(stage, f"{rail}/root_joint")
     root.CreateBody1Rel().SetTargets([base.GetPath()])
     UsdPhysics.ArticulationRootAPI.Apply(root.GetPrim())
@@ -270,11 +256,7 @@ def build_xy_rail_with_robot(stage, arm_root, robot_usd, origin, x_stroke, y_lim
     carrier = carriage_y
     names = ("rail_x", "rail_y")
     if z_limits is not None:
-        top = carriage_height - base_height / 2.0
-        carrier = _link(stage, f"{rail}/CarriageZ", link_origin, 10.0,
-                        [("LiftPlate", (0.0, 0.0, top - lift_plate / 2.0), (0.28, 0.28, lift_plate),
-                          L.COLORS["carriage_z"], False),
-                         ("LiftGuide", (0.0, -0.13, top - 0.20), (0.04, 0.02, 0.40), L.COLORS["carriage_z"], False)])
+        carrier = _link(stage, f"{rail}/CarriageZ", link_origin, 10.0, parts["CarriageZ"])
         _prismatic(stage, f"{rail}/rail_z", str(carriage_y.GetPath()), str(carrier.GetPath()), "Z", z_limits[0],
                    z_limits[1], drive)
         names = ("rail_x", "rail_y", "rail_z")

@@ -130,6 +130,43 @@ def wall_boxes(wall_x, y_range, height, thickness, opening_y, opening_z, door_y,
     return boxes
 
 
+RAIL_LINKS = ("Base", "CarriageX", "CarriageY", "CarriageZ")
+RAIL_LINK_JOINTS = {"Base": (), "CarriageX": ("rail_x",), "CarriageY": ("rail_x", "rail_y"),
+                    "CarriageZ": ("rail_x", "rail_y", "rail_z")}
+
+
+def rail_link_parts(x_stroke, y_limits, base_height, carriage_height, lift=False, collide_carriages=False):
+    """Boxes of the moving rail links, in each link's frame (link origin = rail origin + (0, 0, base_height / 2) at
+    joint zero; CarriageX moves with rail_x, CarriageY with rail_x and rail_y, CarriageZ with all three).
+    {link: [(name, center, size, color, collide)]}. Shared by scene.py (prims) and the v2 layout JSON (the arm's
+    clearance model), so both use the same numbers. The base track always collides; carriage parts only when
+    collide_carriages (v2, 실습7-a 9/18: the robot passed through its own rail)."""
+    beam_z = RAIL_TRACK_HEIGHT + 0.05 - base_height / 2.0
+    left_y, right_y = y_limits[0] - 0.05, y_limits[1] + 0.05
+    beam = COLORS["rail_beam"]
+    plate = 0.04 if lift else 0.0
+    pedestal_h = carriage_height - base_height - plate
+    top = carriage_height - base_height / 2.0
+    c = bool(collide_carriages)
+    parts = {
+        "Base": [("Track", (0.0, 0.0, 0.0), (x_stroke + 0.4, 0.10, base_height), COLORS["rail"], True)],
+        "CarriageX": [("YBeam", (0.0, (left_y + right_y) / 2.0, beam_z), (0.14, right_y - left_y + 0.12, 0.06), beam,
+                       c),
+                      ("TruckLeft", (0.0, left_y, beam_z - 0.04), (0.24, 0.12, 0.06), beam, c),
+                      ("TruckRight", (0.0, right_y, beam_z - 0.04), (0.24, 0.12, 0.06), beam, c)],
+        "CarriageY": [("Pedestal", (0.0, 0.0, base_height / 2.0 + pedestal_h / 2.0), (0.22, 0.22, pedestal_h),
+                       COLORS["carriage"], c),
+                      ("YCarriage", (0.0, 0.0, beam_z + 0.05), (0.30, 0.26, 0.05), COLORS["carriage_y"], c)],
+    }
+    if lift:
+        # The robot's base_link sits on the plate; the plate stays visual so it never fights the base (our choice).
+        parts["CarriageZ"] = [("LiftPlate", (0.0, 0.0, top - plate / 2.0), (0.28, 0.28, plate), COLORS["carriage_z"],
+                               False),
+                              ("LiftGuide", (0.0, -0.13, top - 0.20), (0.04, 0.02, 0.40), COLORS["carriage_z"],
+                               False)]
+    return parts
+
+
 def rail_boxes(origin, x_stroke, y_limits, base_height, carriage_height):
     """Visual/static parts of the 2-axis rail: two X rails on the floor and a Y beam drawn at the centre.
 

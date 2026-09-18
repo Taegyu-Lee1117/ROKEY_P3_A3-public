@@ -243,3 +243,43 @@ def watch_contacts(stage, body_paths, log, now_s, ignore_inside=None, every_s=2.
         return None
     log(f"contact_watch on bodies={applied} ignore_inside={ignore_inside or '-'} every_s={every_s}")
     return subscription
+
+
+def moved_part_center(part, rail_positions):
+    """World centre of a rail part (layout_v2.rail_parts entry) at the given rail joint positions {'x':, 'y':, 'z':}."""
+    offset = {"x": 0, "y": 1, "z": 2}
+    center = list(part["center"])
+    for axis in part["moves"]:
+        center[offset[axis]] += float(rail_positions.get(axis, 0.0))
+    return center
+
+
+def robot_rail_overlaps(parts, rail_positions, robot_prefix, skip=(("LiftPlate", "base_link"),)):
+    """PhysX scene overlap of each rail part box with the robot's colliders. The rail carriages have no collision
+    (the robot is in the same articulation, whose self-collision is off), so contact reports cannot see the robot
+    passing through its own rail (재범 실습7-a 9/18); an overlap query can. Returns [(part name, robot body path)].
+    Scene query as in Isaac's UR10 palletizing example: get_physx_scene_query_interface().overlap_box."""
+    import carb
+    from omni.physx import get_physx_scene_query_interface
+
+    query = get_physx_scene_query_interface()
+    found = []
+    for part in parts:
+        if part["name"] == "Track":
+            continue
+        hits = []
+
+        def on_hit(hit, hits=hits):
+            body = str(hit.rigid_body)
+            if body.startswith(robot_prefix):
+                hits.append(body)
+            return True  # keep going
+
+        center = moved_part_center(part, rail_positions)
+        half = [s / 2.0 for s in part["size"]]
+        query.overlap_box(carb.Float3(*half), carb.Float3(*center), carb.Float4(0.0, 0.0, 0.0, 1.0), on_hit, False)
+        for body in sorted(set(hits)):
+            if any(part["name"] == p and body.endswith("/" + link) for p, link in skip):
+                continue
+            found.append((part["name"], body))
+    return found
