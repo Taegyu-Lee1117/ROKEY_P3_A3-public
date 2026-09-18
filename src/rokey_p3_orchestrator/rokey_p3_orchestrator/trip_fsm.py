@@ -357,9 +357,34 @@ class TripFsm:
 
     def accepts(self, request):
         """계약 2.5절 수락 조건 중 FSM 이 아는 것. 나머지(중복 ID·풀·zone)는 노드가 본다."""
-        if self.busy or not request.get('orders'):
-            return False
-        return self._build_stops(request) is not None
+        return self.refusal(request) is None
+
+    def refusal(self, request):
+        """받을 수 없으면 사람이 읽을 이유, 받을 수 있으면 None. 판정은 accepts 와 같다(이유만 붙인다)."""
+        if self.busy:
+            return f'진행 중 트립이 있다(상태 {self.state}, 트립 {self._trip.request_id})'
+        if not request.get('orders'):
+            return 'orders 가 비었다'
+        if self._build_stops(request) is None:
+            return f'정거장을 만들 수 없다: {self._stops_problem(request)}'
+        return None
+
+    def _stops_problem(self, request):
+        """_build_stops 가 None 인 까닭(거부 로그·웹 표시용). 판정은 _build_stops 가 한다."""
+        mode = request.get('mode', MODE_SINGLE)
+        orders = list(request.get('orders') or ())
+        if mode == MODE_BATCH_WARD:
+            return 'batch_ward 인데 destination_id 가 없다'
+        if mode in (MODE_SINGLE, MODE_URGENT):
+            if len(orders) != 1:
+                return f'{mode} 는 주문이 1개여야 한다({len(orders)}개)'
+            row = orders[0]
+            return f"{row.get('order_id')} 의 환자 {row.get('patient_id')!r} 침상을 모르고 destination_id 도 없다"
+        if mode == MODE_BATCH_ROOM:
+            missing = [f"{row.get('order_id')}(환자 {row.get('patient_id')!r})" for row in orders
+                       if not self._patient_beds.get(row.get('patient_id', ''))]
+            return f'batch_room 인데 침상을 모르는 주문이 있다: {missing}'
+        return f'모르는 mode {mode!r}'
 
     # 입력 ---------------------------------------------------------------
 
