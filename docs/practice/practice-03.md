@@ -14,14 +14,14 @@
 | 부분 | 목적 |
 | --- | --- |
 | 3-A | `selfdemo-refill --refill-loop 4`, 창 모드. [실습1](practice-01.md) P1-P5 개선 확인: 속도 80%·가감속, 접촉 기록, 2축 색 구분, Ctrl-C `exit 0` |
-| 3-B | `demo-ros-refill` + 팔 노드 `rail_enabled` + 어댑터 스택 + 관제 웹. 오케스트레이터가 `/m0609/refill` 로 레일 보충을 구동하는 첫 실물 시험([실습2](practice-02.md)의 목적을 이어받음). 팔 속도는 아직 0.3 rad/s 다(팔의 속도 80% 커밋 미반영) |
+| 3-B | `demo-ros-refill` + 팔 노드 `rail_enabled`(`max_joint_speed` 0.3) + 어댑터 스택(`dispenser_refill` 슬롯 a=1, b=0) + 관제 웹(`--allow-commands`). 오케스트레이터가 `/m0609/refill` 로 레일 보충을 구동하는 첫 실물 시험([실습2](practice-02.md)의 목적을 이어받음). 팔 속도는 아직 0.3 rad/s 다(팔의 속도 80% 커밋 미반영) |
 
 ## 구성
 
 | 부분 | 값 |
 | --- | --- |
-| 트리 | `master02` 로컬 merge 트리 = `main` `bfdec83`(#154 포함) + #157(`9679d40`, #149 `ae340db`·#128 `174bb6a` 포함). push 하지 않았다. 최종 sha 는 마클2 보고 대기 |
-| 기록 세션 확인 | `bfdec83` 은 `main` 에 있다(#154 머지 커밋). `9679d40` 은 #157(열림, `feat/sim-practice1-fixes`)의 헤드이고 `ae340db`·`174bb6a` 를 조상으로 갖는다 |
+| 트리 | `master02` 의 `candidate/practice-03` = `main` `bfdec83`(#154 포함)에 `git merge --no-ff origin/feat/sim-practice1-fixes`(#157 `9679d40`, #149 `ae340db`·#128 `174bb6a` 포함) → `7cd4b90`. push 하지 않았다. colcon 7 packages OK(작전 전달) |
+| 기록 세션 확인 | `bfdec83` 은 `main` 에 있다(#154 머지 커밋). `9679d40` 은 #157(열림, `feat/sim-practice1-fixes`)의 헤드이고 `ae340db`·`174bb6a` 를 조상으로 갖는다. #128 은 그 뒤 `main` 에 머지됐다(`b0e30b0`). `7cd4b90` 은 원격에 없어 확인할 수 없다 |
 | 명령 | 마클2 종료 보고 대기 |
 
 ## 관측
