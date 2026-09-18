@@ -58,7 +58,9 @@ def shelves(params):
         parts, centers = shelf_boxes(origin, spec["cols"], spec["rows"], params["cell"], params["shelf_depth"],
                                      plinth=spec["plinth"], board=params["board"], open_top=spec["open_top"])
         prefix = _pascal(spec["name"])
-        boxes += [box._replace(name=prefix + box.name) for box in parts]
+        color = COLORS.get(f"shelf_{spec['name']}", COLORS["shelf"])
+        boxes += [box._replace(name=prefix + box.name, color=color) for box in parts]
+        boxes += shelf_frame(prefix, origin, spec, params)
         kind = spec["type"]
         size = dict(params[kind])
         height = size["height"] if kind == "cylinder" else size["z"]
@@ -70,6 +72,29 @@ def shelves(params):
                 "surface": surface, "size": size, "height": height,
             }
     return boxes, cells
+
+
+def shelf_frame(prefix, origin, spec, params, bar=0.03, thick=0.01):
+    """Dark front frame of one shelf (visual only, no collision, not an obstacle): corner posts over the side panels'
+    front edges and bars along the bottom and top front edges. 재범 실습6 (9/18): the four shelves read as one
+    rectangle; the frames outline each shelf without moving any cell (inventory, layout JSON and arm teach keep
+    their coordinates). The frame sits `thick` in front of the shelf face."""
+    x0, y_front, z0 = origin
+    board = params["board"]
+    width = spec["cols"] * params["cell"][0]
+    height = spec["plinth"] + spec["rows"] * params["cell"][1]
+    y = y_front - thick / 2.0
+    color = COLORS["shelf_frame_upper" if spec["name"].startswith("upper") else "shelf_frame_floor"]
+    left, right = x0 - board, x0 + width + board
+    return [
+        Box(f"{prefix}FramePostLeft", (left + bar / 2.0, y, z0 + height / 2.0), (bar, thick, height), color, "visual"),
+        Box(f"{prefix}FramePostRight", (right - bar / 2.0, y, z0 + height / 2.0), (bar, thick, height), color,
+            "visual"),
+        Box(f"{prefix}FrameBottom", ((left + right) / 2.0, y, z0 + bar / 2.0), (right - left, thick, bar), color,
+            "visual"),
+        Box(f"{prefix}FrameTop", ((left + right) / 2.0, y, z0 + height - bar / 2.0), (right - left, thick, bar), color,
+            "visual"),
+    ]
 
 
 def canister_home(cell):
