@@ -43,6 +43,32 @@ class RepositoryTests(unittest.TestCase):
         located = [':'.join(error.split(':', 2)[:2]) for error in errors]
         self.assertEqual(['docs/a.md:1', 'docs/a.md:3'], located)
 
+    def test_nul_byte_in_a_text_file_fails_with_its_line(self):
+        # 셸 예시에서 `\\0` 을 쓰려다 진짜 NUL 이 들어가면 git 이 파일 전체를 binary 로 본다.
+        errors = repository.nul_errors('sim/README.md', b'first\nsecond\x00 tail\n')
+        self.assertEqual(1, len(errors))
+        self.assertTrue(errors[0].startswith('sim/README.md:2: NUL byte'), errors)
+        self.assertIn('(1 total)', errors[0])
+        self.assertIn('(2 total)', repository.nul_errors('a.md', b'\x00\x00')[0])
+        self.assertEqual([], repository.nul_errors('sim/README.md', b"tr '\\0' '\\n' < x\n"))
+
+    def test_nul_check_runs_on_the_tree_and_skips_images(self):
+        (self.root / 'docs/notes.md').write_bytes(b'ok\n\x00\n')
+        (self.root / 'docs/images').mkdir(parents=True, exist_ok=True)
+        (self.root / 'docs/images/shot.webp').write_bytes(b'RIFF\x00\x00WEBP')
+        errors = repository.check(self.root)
+        self.assertTrue(any('docs/notes.md:2: NUL byte' in error for error in errors), errors)
+        self.assertFalse(any('shot.webp' in error and 'NUL' in error for error in errors), errors)
+
+    def test_nul_check_lets_an_occupancy_map_through(self):
+        # Nav2 map_server 의 P5 PGM 은 점유 칸이 0 이라 NUL 이 거의 반드시 있다. 맵 PR 을 막으면 안 된다.
+        maps = self.root / 'src/rokey_p3_navigation/config/maps'
+        maps.mkdir(parents=True, exist_ok=True)
+        (maps / 'hospital.pgm').write_bytes(b'P5\n2 3\n255\n' + bytes([0, 0, 254, 254, 205, 0]))
+        (maps / 'hospital.yaml').write_text('image: hospital.pgm\nresolution: 0.05\n')
+        errors = repository.check(self.root)
+        self.assertFalse(any('hospital.pgm' in error for error in errors), errors)
+
     def test_raw_log_and_copied_package_fail(self):
         (self.root / 'inbox/capture.mcap').write_bytes(b'fake')
         (self.root / 'inbox/package.xml').write_text('<package/>')
