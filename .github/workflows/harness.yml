@@ -46,6 +46,7 @@ jobs:
         env:
           PY: ${{ steps.py311.outputs.python-path }}
         run: |
+          set -o pipefail  # explicit: a failing test must fail this step through the tee
           "$PY" -m pip install --disable-pip-version-check --quiet usd-core==24.5
           "$PY" -c 'from pxr import Usd; print("usd", Usd.GetVersion())'
           "$PY" -m unittest discover -s sim/tests -p 'test_*.py' -v 2>&1 | tee "$RUNNER_TEMP/sim-usd.log"
