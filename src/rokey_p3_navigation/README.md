@@ -25,13 +25,28 @@ ros2 launch rokey_p3_navigation navigation.launch.py use_nav2:=false
 ros2 launch rokey_p3_navigation nav2.launch.py map:=/절대/경로/hospital.yaml
 ```
 
-## 순수 로직 (L1, ROS import 없음)
+## 현황 (9/20)
 
-| 모듈 | 무엇 |
-| --- | --- |
-| `zones.py` | 구역 ID 규칙과 `zones.yaml` 읽기·검사 |
-| `base_kinematics.py` | 베이스 변환 두 개(`cmd_vel` → 조인트 속도, 조인트 → `odom`) |
-| `docking.py` | 도킹·정지·출발 판정, 구역 종류별 제한 시간 |
+**시연 경로(9/21, `tools/demo_v2.sh`)에서는 이 패키지가 뜨지 않는다.** `stub_loop.launch.py` 의 `use_stub_fleet` 기본값이 `true` 라서 `stub_fleet` 이 GoToZone 을 대신한다.
+**L3 는 전부 미실행이다.** Isaac 합성 stage 에 이동 베이스(dummy x/y/yaw 구동, 라이다)가 아직 없다. 설계와 남은 값은 [RFC 0001](../../docs/rfc/0001-navigation-ward-routing-and-reset.md) 에 있다.
+
+ROS 를 import 하지 않는 모듈(L1)과 노드를 한 표로 적는다. "연결"은 `fleet_node` 가 실제로 부르는지다.
+
+| 모듈 | 하는 일 | 연결 | 켜는 파라미터(기본값) | 값이 비어 있으면 | L2 |
+| --- | --- | --- | --- | --- | --- |
+| `zones.py` | 구역 ID 규칙(경유 `door_xN`·`cp_x` 포함)과 `zones.yaml` 형식 검사 | 연결 | — | 형식이 틀리면 fleet 이 goal 을 전부 거부 | — |
+| `readiness.py` | 공차 양수·유한, 좌표 유한, 필수 zone, `frame=map` 검사 | `zone_reasons` 만 `docking_state` 가 씀. 파일 전체 검사는 미연결 | — | 공차 0 이면 막힘. 좌표 0 은 유효 | — |
+| `docking.py` | 도킹·정지·출발 판정, 제한 시간 | 연결 | — | 공차 0 이면 `arrived=true` 가 안 나옴 | — |
+| `base_kinematics.py` | `cmd_vel` ↔ 조인트 속도, 조인트 → `odom` | `base_driver` | — | — | — |
+| `goal_guard.py` | Nav2 하위 goal 의 token·epoch, 늦은 수락 cancel, cancel 종결 대기 10 s(계약 7절) | 연결(#258) | — | — | `test_fleet_nav2_l2.py` 취소·리셋 4건 |
+| `topology.py` | 병동 계층 경로의 로드 검증과 두 정거장 사이 경로(Dijkstra) | `is_terminal` 만 연결(경유 zone 목적지 거부, #285). 경로 계산은 미연결 | — | 폭 `null` 이면 경로 `ready=false`, manifest 없으면 `ready=false` | 경유 zone 거부 1건 |
+| `passage.py` | 문·통로 통과 판정(회전 footprint + 여유 < 문 폭) | 미연결(`topology` 가 씀) | — | 치수 하나라도 없으면 UNKNOWN | — |
+| `docking_state.py` | `/amr_1/base/docked` 판정(계약 11.6) | 연결(#300), opt-in | `publish_docking_state`(false), `amcl_max_age_s`(0.0) | 꺼 두면 토픽 없음. `amcl_max_age_s` 가 0(미정)이면 늘 UNKNOWN | 기본 끔·리셋 전이 2건 |
+
+| 노드 | 스레드 | 비고 |
+| --- | --- | --- |
+| `fleet` | `max(2, CPU 수)`(#295) | 1 코어에서도 tick 이 돌게 하한 2. 2 스레드 취소 L2 는 #293 |
+| `base_driver`, `zones_tf` | 기본 | — |
 
 ## base_driver
 
@@ -76,9 +91,12 @@ Ridgeback 베이스는 바퀴 물리가 아니라 **world 축** dummy 조인트 
 | 냄 | `/amr_1/base/stopped` | `std_msgs/Bool` | H, 5 Hz |
 | 냄 | `/amr_1/initialpose` | `geometry_msgs/PoseWithCovarianceStamped` | R, 리셋 뒤 1회 |
 | 보냄 | `/amr_1/navigate_to_pose` | action `NavigateToPose` (Nav2) | |
+| 냄 | `/amr_1/base/docked` | `DockingState` — **opt-in**(`publish_docking_state`) | H, 5 Hz |
 
-- **수락 조건**(계약 5절): `zone_id` 가 `zones.yaml` 에 있고, 진행 중인 goal 이 없고,
-  `arm/at_home` 이 true 이며 1.0 s 이내 수신. 하나라도 어긋나면 goal 거부다. 이벤트는 내지 않는다.
+- **수락 조건**(계약 5절): `zone_id` 가 `zones.yaml` 에 있고, 종단 zone 이고(`door_*`·`cp_*`·`room_*` 은 경유 전용, 계약 3절),
+  진행 중인 goal 이 없고, `arm/at_home` 이 true 이며 1.0 s 이내 수신. 하나라도 어긋나면 goal 거부다. 이벤트는 내지 않는다.
+- **취소·리셋**(계약 6·7절): 서버 대기·전송 중에 닫히면 Nav2 에 보내지 않는다. 늦게 수락된 Nav2 goal 은 곧바로 cancel 한다.
+  cancel 뒤 Nav2 가 답하지 않아도 10 s(wall) 뒤에 끝내고 다음 goal 을 받는다(`goal_guard`).
 - **`arrived=true`** 는 Nav2 가 성공하고, 그 뒤 `settle_timeout_s` 안에 `map` → `amr_1/base_link` 가
   `tol_xy`·`tol_yaw` 안에 들어오고 odom 속도가 `stopped_hold_s` 이상 조용할 때만 낸다.
   아니면 abort + `arrived=false` 이고 `message` 는 `timeout`, `out_of_tolerance`, `not_stopped`,
@@ -102,6 +120,8 @@ Ridgeback 베이스는 바퀴 물리가 아니라 **world 축** dummy 조인트 
 | `stopped_linear_tol`, `stopped_angular_tol`, `stopped_hold_s` | `0.02`, `0.02`, `0.5` | 계약 2.2절 |
 | `at_home_max_age_s`, `odom_timeout_s` | `1.0`, `1.0` | wall |
 | `initialpose_cov_xy`, `initialpose_cov_yaw` | `0.25`, `0.0685` | RViz·AMCL 관례값 |
+| `publish_docking_state` | `false` | 켜야 `/amr_1/base/docked` 를 만든다(계약 11.6) |
+| `amcl_max_age_s` | `0.0` | AMCL 신선도 문턱(sim s). **L3 측정 전 미정.** 0 이하이면 DockingState 는 늘 UNKNOWN |
 
 ## zones.yaml
 
@@ -109,8 +129,9 @@ Ridgeback 베이스는 바퀴 물리가 아니라 **world 축** dummy 조인트 
 (계약 3절, **simulation 소유**). `fleet` 과 `zones_tf` 가 읽는다.
 `test/test_zones_skeleton.py` 가 그 파일의 키를 `zones.py` 가 전부 받는지 본다.
 
-값은 아직 전부 0 이다. `x`·`y`·`yaw` 와 `cabinet`·`tag`·`pharmacy` 는 9/17 맵 추출 뒤,
-`tol_xy`·`tol_yaw` 는 9/19 도킹 오차 측정 뒤 채운다. 그때까지 `arrived=true` 는 나오지 않는다.
+값은 아직 전부 0 이다(마스터 실측 전). 좌표는 맵 추출 뒤, `tol_xy`·`tol_yaw` 는 도킹 오차 측정 뒤 채운다.
+그때까지 `arrived=true` 는 나오지 않는다. 병동 zone 은 `bed_a1`·`station_a` 뿐이고 `order_pool.yaml` 의
+`bed_a2`·`bed_b1`·`bed_b2` 는 없다(RFC 0001 5절).
 
 ## zones_tf
 
@@ -149,9 +170,8 @@ Isaac 은 `map`·`odom` 을 내지 않으며 `amr_1/base_link` 아래만 낸다.
 
 - dummy 조인트 3개의 USD 이름. `ros2 topic echo /amr_1/joint_states --once` 의 `name` 배열.
 - 리셋 뒤 AMR 이 놓이는 도크(`dock_k`)가 `dock_1` 이 맞는지.
-- `rokey_p3_description/CMakeLists.txt` 의 `install(DIRECTORY ...)` 에 `config` 가 없다.
-  그 패키지는 simulation 소유라 이 PR 에서 고치지 않았다. 추가하기 전에는 `zones_file` 을
-  절대 경로로 넘겨야 한다.
+- (해결됨) `rokey_p3_description` 은 `22d11d1` 부터 `config` 를 설치한다. `zones_file` 을 비우면 share 의 `config/zones.yaml` 을 읽는다.
+- Nav2 costmap clear 서비스의 이름·타입(RFC 0001 3.2). 확인 전에는 리셋 뒤 costmap 초기화를 넣지 않는다.
 - Nav2 Jazzy 의 플러그인 타입 표기와 파라미터 이름(`progress_checker_plugins`,
   `robot_model_type: nav2_amcl::OmniMotionModel`). 틀리면 lifecycle 이 active 로 안 간다.
 - `/amr_1/scan` 이 실제로 오는지, 프레임이 `amr_1/lidar_link` 인지.
