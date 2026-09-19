@@ -461,6 +461,25 @@ zones:
 
 zone id 규칙은 `rokey_p3_navigation/zones.py` 의 정규식이다: `pharm`, `load`, `dock_N`, `ward_x`, `station_x`, `room_xN`, `bed_xN`.
 
+#### 경유 zone 과 경로 토폴로지 (F3, 제안)
+
+병동 주행의 계층 경로(병동 → 병실 → 침상)에 필요한 것만 더한다. 값은 아직 없다. 정규식 변경과 검증기는 navigation 의 `topology.py` 첫 PR 에서 같이 넣는다. 그 전에 아래 ID 를 `zones.yaml` 에 넣으면 로드가 거부된다.
+
+| 항목 | 값 |
+| --- | --- |
+| 새 zone id | `door_xN`(병실 문 접근점, `room_a1` ↔ `door_a1`), `cp_x`(병동 checkpoint, `ward_a` ↔ `cp_a`) |
+| 종단 여부 | `door_*`·`cp_*`·`room_*` 은 **경유 전용**이다. `GoToZone` 목적지·주문 목적지가 되지 않는다. 종단은 `load`, `dock_N`, `bed_xN`, `station_x` 다 |
+| 영향 | 경유 zone 은 종단이 아니라서 주문 풀·orchestrator·스텁 태그·perception 은 바뀌지 않는다. 바뀌는 것은 `zones.py` 정규식과 토폴로지 검증기다 |
+| 토폴로지 파일 | `hospital_topology.yaml` 하나. 위치는 `zones.yaml` 옆(`rokey_p3_description/config/`)을 제안한다. 두 번째 토폴로지 파일을 만들지 않는다 |
+| 좌표 | 토폴로지 파일은 좌표를 담지 않고 zone id 만 참조한다. 절대 좌표의 자리는 `zones.yaml` 하나다 |
+| 프레임 이름 | `<zone>/cabinet`·`<zone>/tag` 는 zone id 에서 만든다. 토폴로지 파일에 다시 적지 않는다(진실이 둘이 되지 않게) |
+| 버전 | 토폴로지 파일에는 `schema_version` 만 둔다. map·zones·topology·stage 가 같은 묶음인지는 실행 manifest 의 해시로 본다(파일끼리 revision 을 따로 두지 않는다). manifest 가 없으면 `ready=false` 다 |
+| 미측정 값 | 문·통로 폭 같은 값이 없으면 `null` 로 두고 그 경로는 `ready=false` 다. `null` 을 0 으로 채우지 않는다. 좌표 0 은 유효한 값이다 |
+| 방문 순서 | 묶음(병실)의 침상 순서는 트립 FSM 의 정거장 순서(요청에서 침상이 처음 나온 순서)다. 경로 계산은 연속한 두 정거장 사이만 하고 순회를 바꾸지 않는다 |
+| 차단 | 첫 버전은 파일의 정적 차단만 쓴다. 동적 차단의 발행자·타입은 뒤의 개정에서 정한다. 경로 계산 함수는 처음부터 차단 edge 집합(기본 빈 집합)을 인자로 받는다 |
+
+토폴로지 로드에서 거부할 것: 없는 zone 참조·중복 id, 계층 순환·역참조 불일치, 다른 병실의 침상, 종단 zone 을 경유로 쓰는 edge, 음수·NaN·Inf 비용·폭, 목적지에 닿지 않는 그래프, manifest 해시 불일치.
+
 ## 4. 시간·epoch·stale
 
 - 모든 노드는 `use_sim_time: true`. `/clock` 작성자는 isaac 하나다. Nav2·AMCL 도 같다.
