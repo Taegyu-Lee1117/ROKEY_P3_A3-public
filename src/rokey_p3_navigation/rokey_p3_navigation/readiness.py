@@ -34,7 +34,8 @@ def _pose_reasons(pose, where):
             for name, value in pose._asdict().items() if not _finite(value)]
 
 
-def _zone_reasons(zone):
+def zone_reasons(zone):
+    """zone 하나가 주행·도킹 판정에 준비됐는가. 막는 이유 목록(빈 목록 = 준비). DockingState 도 이 함수를 쓴다."""
     where = f'zones.{zone.zone_id}'
     reasons = [f'{where}.{name} 이 유한하지 않다: {value!r}'
                for name, value in (('x', zone.x), ('y', zone.y), ('yaw', zone.yaw))
@@ -61,7 +62,7 @@ def check_zones(zones, required=DEFAULT_REQUIRED_ZONES):
         if zone_id not in zones.zones:
             blocking.append(f'필수 zone {zone_id} 가 없다')
     for zone_id in sorted(zones.zones):
-        blocking.extend(_zone_reasons(zones.zones[zone_id]))
+        blocking.extend(zone_reasons(zones.zones[zone_id]))
     for name in sorted(zones.pharmacy):
         blocking.extend(_pose_reasons(zones.pharmacy[name], f'pharmacy.{name}'))
     return Readiness(blocking=blocking, unverified=[COORDINATES_UNVERIFIED])

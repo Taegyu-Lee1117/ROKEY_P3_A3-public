@@ -29,7 +29,7 @@ from std_msgs.msg import Bool
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from rokey_p3_interfaces.action import GoToZone
-from rokey_p3_interfaces.msg import Event
+from rokey_p3_interfaces.msg import DockingState, Event
 from rokey_p3_navigation.base_kinematics import quaternion_to_yaw, yaw_to_quaternion
 from rokey_p3_navigation.docking import (
     base_stopped,
@@ -39,6 +39,7 @@ from rokey_p3_navigation.docking import (
     pose_error,
     speed_is_quiet,
 )
+from rokey_p3_navigation.docking_state import EPOCH_BEFORE_RESET, SeqCounter, judge
 from rokey_p3_navigation.goal_guard import CANCEL, IGNORED, GoalGuard
 from rokey_p3_navigation.qos_profiles import HEARTBEAT, RELIABLE
 from rokey_p3_navigation.topology import is_terminal
@@ -74,6 +75,14 @@ class FleetNode(Node):
         self._cov_xy = float(self.declare_parameter('initialpose_cov_xy', 0.25).value)
         self._cov_yaw = float(self.declare_parameter('initialpose_cov_yaw', 0.0685).value)
         self._base_frame = f'{namespace}/base_link'
+        self._odom_frame = f'{namespace}/odom'
+        # 계약 11.6 `/<ns>/base/docked`(DockingState). opt-in 이다. 끄면 토픽도 만들지 않는다.
+        self._docking_enabled = bool(self.declare_parameter('publish_docking_state', False).value)
+        # AMCL(map -> odom) 신선도 문턱, sim s. 계약 11.6: 문턱은 L3 측정 뒤 정한다.
+        # 0 이하는 미정이고, 미정이면 DockingState 는 늘 UNKNOWN 이다. 값을 추측해 채우지 않는다.
+        self._amcl_max_age = float(self.declare_parameter('amcl_max_age_s', 0.0).value)
+        self._docking_zone_id = None     # 마지막으로 수락한 GoToZone 의 목표. RESET_DONE 에서 비운다
+        self._docking_seq = SeqCounter()
 
         self._zones = self._load_zones(zones_file)
         self._at_home = None
@@ -102,6 +111,10 @@ class FleetNode(Node):
             Bool, f'/{namespace}/base/stopped', HEARTBEAT)
         self._initialpose_publisher = self.create_publisher(
             PoseWithCovarianceStamped, f'/{namespace}/initialpose', RELIABLE)
+        self._docked_publisher = None
+        if self._docking_enabled:
+            self._docked_publisher = self.create_publisher(
+                DockingState, f'/{namespace}/base/docked', HEARTBEAT)
         self.create_subscription(Odometry, f'/{namespace}/odom', self._on_odom,
                                  RELIABLE, callback_group=watchers)
         self.create_subscription(Bool, f'/{namespace}/arm/at_home', self._on_at_home,
@@ -177,6 +190,7 @@ class FleetNode(Node):
             return
         if self._guard.on_reset_done(msg.epoch, time.monotonic()) == IGNORED:
             return
+        self._docking_zone_id = None
         self.get_logger().info(f'RESET_DONE epoch {msg.epoch}. initialpose 를 {self._dock_zone} 로.')
         if self._goal_handle is not None:
             self._close_nav('리셋', 'reset')
@@ -201,6 +215,7 @@ class FleetNode(Node):
             self.get_logger().warn(
                 f'GoToZone 거부: arm/at_home 이 {self._at_home} (age {age}). 계약 5절 출발 인터락.')
             return GoalResponse.REJECT
+        self._docking_zone_id = zone_id
         self._accepted = True
         return GoalResponse.ACCEPT
 
@@ -289,6 +304,7 @@ class FleetNode(Node):
     def _tick(self):
         """5 Hz(wall). base/stopped 발행, 제한 시간, 도착 판정."""
         self._publish_stopped()
+        self._publish_docking_state()
         self._enforce_deadline()
         self._check_settled()
 
@@ -375,6 +391,38 @@ class FleetNode(Node):
         (pose.pose.orientation.x, pose.pose.orientation.y,
          pose.pose.orientation.z, pose.pose.orientation.w) = yaw_to_quaternion(zone.yaw)
         return pose
+
+    def _publish_docking_state(self):
+        """계약 11.6. 판정은 `docking_state.judge` 다. `publish_docking_state` 를 켰을 때만 낸다."""
+        if self._docked_publisher is None:
+            return
+        zone = pose = amcl_age = None
+        if self._zones is not None:
+            zone = self._zones.zones.get(self._docking_zone_id)
+            pose = self._current_pose()
+            amcl_age = self._amcl_age()
+        odom_age = None if self._odom_at is None else time.monotonic() - self._odom_at
+        judgement = judge(
+            epoch_known=self._guard.epoch is not None, goal_active=self._accepted, zone=zone, pose=pose,
+            odom_age_s=odom_age, odom_timeout_s=self._odom_timeout,
+            amcl_age_s=amcl_age, amcl_max_age_s=self._amcl_max_age)
+        epoch = self._guard.epoch if self._guard.epoch is not None else EPOCH_BEFORE_RESET
+        message = DockingState(
+            epoch=epoch, seq=self._docking_seq.advance(epoch, self._odom_stamp), docking=judgement.docking,
+            zone_id=self._docking_zone_id or '',
+            error_xy=float(judgement.error_xy), error_yaw=float(judgement.error_yaw))
+        if self._odom_stamp is not None:
+            message.header.stamp = Time(nanoseconds=int(self._odom_stamp * 1e9)).to_msg()
+        self._docked_publisher.publish(message)
+
+    def _amcl_age(self):
+        """map -> odom(AMCL) 변환이 sim time 으로 얼마나 오래됐나(s). 없으면 None."""
+        try:
+            transform = self._tf_buffer.lookup_transform(self._zones.frame, self._odom_frame, Time())
+        except TransformException:
+            return None
+        stamp = transform.header.stamp.sec + transform.header.stamp.nanosec * 1e-9
+        return max(0.0, self._sim_now() - stamp)
 
     def _current_pose(self):
         """map -> base_link 를 TF 로 본다. AMCL 이 없으면 None 이다."""
