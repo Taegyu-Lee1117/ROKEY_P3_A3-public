@@ -6,9 +6,11 @@
 | 날짜·시각 | 2026-09-20 03:10-05:30 슬롯(KST). ② 증거 실행 03:11:05-03:14:45, ③ 확정 대본 03:16:52-03:23:35, ④ L3-2 03:24:58-03:50(슬롯 반환) |
 | 장소 | `master01`(IsaacSim14), 도메인 117 |
 | 돌린 사람 | 맥마클1(새 세션, 03:15 에 다시 붙음) |
-| 출처 | 이슈 #240 댓글([보류 해제·슬롯 순서](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744225396), [증거 실행](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744270086), [확정 대본](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744328502), [L3-2 1회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744399248), [L3-2 2회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744451586), [L3-2 진단 회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744488538), 작전(Fable-Mac) 대리 게시). 수치가 다르면 #240 이 맞다 |
+| 출처 | 맥마클1 보고와 #240 댓글(아래 목록). 수치가 다르면 #240 이 맞다 |
 | 원본 | `master01` 로컬(저장소 밖) |
 | 기록 세션 | `master01` 을 직접 보지 않았다 |
+
+#240 댓글(작전(Fable-Mac) 대리 게시): [보류 해제·슬롯 순서](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744225396), [증거 실행](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744270086), [확정 대본](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744328502), [L3-2 1회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744399248), [L3-2 2회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744451586), [L3-2 진단 회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744488538).
 
 ## 목적
 
@@ -25,7 +27,7 @@ v0.3.0 후보 SHA `2c68b73` 한 트리로 슬롯 항목 넷을 돈다(#240 보�
 
 | 부분 | 값 |
 | --- | --- |
-| 트리 | ①-③·④ 1·2회차: `release/20260920-2c68b73`(`2c68b73cd0f1`, 커밋 안 한 변경 0), colcon build 12 s exit 0. ④ 진단 회차만 `release/20260920-13a2dfd`(`13a2dfdad0c2` = #322 머지 커밋, colcon 12 s exit 0). 기록 세션이 두 커밋이 `main` 에 있는 것을 확인했다 |
+| 트리 | ①-③·④ 1·2회차 `2c68b73`. ④ 진단 회차만 `13a2dfd`(#322). 두 커밋 모두 `main` 에 있다(기록 세션 확인) |
 | 절차 | ② [증거 실행 runbook](../runbooks/evidence-run-pharmacy-lap.md) 그대로. ③ [시연 runbook](../runbooks/demo-0921-v2.md) 3절. ④ [L3 팔·인식 runbook](../runbooks/l3-arm-perception.md) 분류표 |
 | 웹 python | 지난 세션의 `release/20260920-419b20b/web/backend/.venv` |
 | protocol | `pharmacy-lap-pilot-v1`, frozen(`frozen_at` 2026-09-19T17:44:12Z, #301 머지 2026-09-19T18:07Z), sha256 `7fcf25bd65adbfcea349a75767fd8316c9e731789e0b03e9010cdf9df7c4be05` |
@@ -44,6 +46,7 @@ v0.3.0 후보 SHA `2c68b73` 한 트리로 슬롯 항목 넷을 돈다(#240 보�
 | 3(seed 2) | 4 | `20260919T181358Z-master01-154727c1` | 12.683 | 11.100 | 9.317 | 1.017 | 22.517 | 1 |
 
 - 시행 3개 모두 `status=trial`, `lap_success=1`.
+- 빌드(①): `release/20260920-2c68b73`(`2c68b73cd0f1`, 커밋 안 한 변경 0), colcon build 12 s exit 0. 진단 회차 트리 `release/20260920-13a2dfd`(`13a2dfdad0c2`)도 colcon 12 s exit 0.
 - 기동: `demo_v2 up` 03:11:05, PLAY 8 s, 계획 캐시 16/16(59.8 s, 새로 풂), stack 1 s, web 1 s.
 - epoch 1: 자동 `ord-0002` → `DOCKED` 78.533 → `REFILL_DONE` 87.0 → `DISPENSER_RESUMED` 90.833 sim s. 시행마다 `RESET_DONE` → `REQUEST_ACCEPTED` 는 3.8-4.3 sim s.
 - run `created_at`(18:12-18:13Z)은 `frozen_at` 17:44:12Z 보다 뒤다.
@@ -157,7 +160,7 @@ runbook 과 다른 점(관측자는 고치지 않았다):
 
 | P | 내용 | 출처 | 담당 | PR |
 | --- | --- | --- | --- | --- |
-| P26 | 증거 실행에서 runbook 과 다른 점 넷: scene 해시 없음(a), `cabinet.jsonl` 0 바이트(b), 시드 미적용(c), `trip_limit_s` 600 과 timeout 900 s 불일치(d) | 맥마클1 실습11 ② | 통합&정비(protocol·schema 대조, manifests 에 제한 기록) | #321(Draft). (a) 은 재범 판단 요청 |
+| P26 | 증거 실행이 runbook 과 다른 점 넷((a)-(d), 본문 ②) | 맥마클1 실습11 ② | 통합&정비 | #321(Draft) |
 | P27 | L3-2 에서 UR5 가 받침대가 아니라 원점에 있다(`base_frame_mismatch`, `tool0_from_pedestal_m=2.458`, `pin_failed`). 픽 0/3 을 두 번 재현했다. 9/17 수정 `f796210` 은 효과가 없었다 | 맥마클1 실습11 ④ | 시뮬(SIM-9 2단계) | 진단 #322(머지), 수정 #324(Draft) |
 
 ## 다음 실습에서 확인할 것
