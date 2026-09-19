@@ -44,6 +44,14 @@ M0609 의 USD·URDF·Lula robot description YAML 은 [sim README 의 9/17 자산
     - 닫기 적용 뒤 RELEASED 는 `dropped`(이송 중) 또는 `grasp_failed`(파지 중). 관측이 없거나 오래됐거나 다른 epoch 면
       **관측 소실**이라 멈추고 `timeout` + detail 로 닫는다(계약 outcome 에 관측 소실 값이 아직 없다).
     - 기존 Bool `holding` 으로는 판정하지 않는다. `bool`(기본)은 이전과 같다.
+  - 선택(opt-in) 칸 안착 확인 `placement_check_enabled`(`false`, 계약 11.4 제안). `gripper_observation: state` 가 필요하다(아니면 기동 거부).
+    - 해제 확인 뒤 손 카메라를 놓을 곳 프레임(`deck_slot_N` 또는 보관함, 원점 = 물체가 놓이는 윗면의 중심) 위
+      `placement_view_standoff_m` 로 옮겨, `placement_timeout_s`(sim) 동안 "해제 명령 뒤 stamp ∧ QR = goal 주문 ∧ 위치가
+      `placement_slot_box_m`/`placement_cabinet_box_m` 상자 안(가장자리는 밖)"인 검출을 기다린다. 있을 때만 `POUCH_LOADED/PLACED`.
+    - 확인하지 못하면 outcome `dropped`(detail `placement_unconfirmed: …`)로 닫는다. trip_fsm 이 재시도하지 않는 유일한 기존 값이라서다
+      (즉시 ABORT). 결정 16번 전 임시 매핑이고, 이 경로를 켠 run 의 "낙하" 집계에는 안착 미확인이 섞인다(detail 로 나눠 센다).
+    - 치수·거리·시한은 **기본값이 없다**(미설정이면 모든 픽이 안착 미확인). `tool_frame` 도 필요하다.
+    - **관측 자세 이동은 충돌 검증이 없다. L3 에서 촬영 자세를 확인하기 전에는 켜지 않는다.**
 - **종료(`destroy_node`·SIGINT)는 리셋이 아니다**(orchestrator #111 과 같은 규칙). `arm`·`m0609_arm` 둘 다 `destroy_node` 가 먼저 `close()` 를 부른다.
   실행 중 `PickPouch`·`ScanTag`·`Refill` 은 대기·이동이 곧바로 끝나 abort 로 닫고(PickPouch outcome 은 `timeout`), 홈 복귀도 멈춘다.
   그 뒤로는 관절·그리퍼 명령과 이벤트를 내지 않는다. **그리퍼는 그대로 둔다** — M0609 는 캐니스터를 쥔 채 멈출 수 있고 로그 한 줄에 남긴다.
