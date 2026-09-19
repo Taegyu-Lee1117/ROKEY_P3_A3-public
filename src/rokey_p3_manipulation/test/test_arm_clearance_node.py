@@ -17,7 +17,8 @@ from rokey_p3_manipulation.reset_fence import ResetFence
 
 nodes = rf.nodes
 
-BORROWED = ('clearance_judgement', '_publish_clearance', '_lane_pose_quiet', '_on_gripper_state', '_on_joint_states')
+BORROWED = ('clearance_judgement', '_publish_clearance', '_lane_pose_quiet', '_on_gripper_state', '_on_joint_states',
+            '_setup_clearance', '_clearance_config_from_parameters')
 POSE = (0.3, -1.2, 1.4, -1.6, -1.57, 0.2)
 NAMES = ['shoulder_pan_joint', 'shoulder_lift_joint', 'elbow_joint', 'wrist_1_joint', 'wrist_2_joint', 'wrist_3_joint']
 FAR = (100.0, 100.0, 100.0), (101.0, 101.0, 101.0)
@@ -237,3 +238,53 @@ def test_disabled_or_closing_publishes_nothing(nodes, monkeypatch):
     node._closing.set()
     node._publish_clearance()
     assert published(node) == []
+
+
+# 기본 구성(끔)과 기본값 --------------------------------------------------------------
+
+def recording(node, values):
+    """create_* 호출을 기록하고, get_parameter 는 values 사전에서 읽는다."""
+    node.created = []
+    node.create_publisher = lambda kind, topic, qos: node.created.append(('publisher', topic)) or rf._Pub()
+    node.create_subscription = lambda kind, topic, cb, qos, callback_group=None: node.created.append(
+        ('subscription', topic))
+    node.create_timer = lambda period, cb, callback_group=None: node.created.append(('timer', period))
+    node.get_parameter = lambda name: types.SimpleNamespace(value=values[name])
+    node._callbacks = None
+    return node
+
+
+def test_default_is_off_and_creates_no_topic_subscription_or_timer(nodes, monkeypatch):
+    # 머지 확인 ①: 기본 구성(끔)에서는 새 토픽·구독·타이머를 하나도 만들지 않는다.
+    node, arm = harness(nodes, monkeypatch)
+    defaults = dict(arm.CLEARANCE_PARAMETERS)
+    assert defaults['arm_clearance_enabled'] is False
+    recording(node, defaults)
+    node._clearance_pub = None
+    node._clearance_enabled = defaults['arm_clearance_enabled']
+    node._setup_clearance('/amr_1')
+    assert node.created == [] and node._clearance_pub is None
+
+
+def test_enabled_creates_one_publisher_subscription_and_timer(nodes, monkeypatch):
+    node, arm = harness(nodes, monkeypatch)
+    recording(node, dict(arm.CLEARANCE_PARAMETERS))
+    node._clearance_pub = None
+    node._clearance_enabled = True
+    node._setup_clearance('/amr_1')
+    assert node.created == [('publisher', '/amr_1/arm/clear_of_belt'), ('subscription', '/amr_1/gripper/state'),
+                            ('timer', 0.1)]
+    assert node._clearance_pub is not None
+
+
+def test_parameter_defaults_are_all_unset_geometry(nodes, monkeypatch):
+    # 머지 확인 ③: 통로 상자·링크 반지름·공구·파지물에 추측한 기본값이 없다.
+    # 기본값에서 만든 설정은 전부 미설정(None)이다.
+    node, arm = harness(nodes, monkeypatch)
+    recording(node, dict(arm.CLEARANCE_PARAMETERS))
+    config = node._clearance_config_from_parameters()
+    assert all(value is None for value in config), config
+    node._clearance_config = config
+    ready(node, arm)
+    node._publish_clearance()
+    assert last(node).clearance == arm.ArmClearance.CLEARANCE_UNKNOWN and last(node).detail

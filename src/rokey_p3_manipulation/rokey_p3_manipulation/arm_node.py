@@ -67,6 +67,22 @@ QOS_LATCHED_EVENTS = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
                                 durability=DurabilityPolicy.TRANSIENT_LOCAL,
                                 history=HistoryPolicy.KEEP_LAST, depth=500)
 
+# 계약 11.6 `arm_clear_of_belt` 파라미터와 기본값. 기본은 끔이고, 기하는 전부 "미설정" 표지다
+# (빈 목록 대신 길이가 틀린 [0.0], 음수 길이). 값을 지어내지 않는다. 측정값만 덮어쓴다.
+CLEARANCE_PARAMETERS = (
+    ('arm_clearance_enabled', False),
+    ('arm_clearance_rate_hz', 10.0),
+    ('arm_clearance_region', ''),
+    ('arm_clearance_lane_frame', ''),          # 통로 프레임(x along, y lateral, z up)
+    ('arm_clearance_lane_lower', [0.0]),       # [along, lateral, up] m. 3개가 아니면 미설정
+    ('arm_clearance_lane_upper', [0.0]),
+    ('arm_clearance_link_radii', [0.0]),       # DH 선분 6개. 6개가 아니면 미설정
+    ('arm_clearance_tool_length_m', -1.0),     # 음수 = 미설정
+    ('arm_clearance_tool_radius_m', -1.0),
+    ('arm_clearance_payload_size', [0.0]),     # TCP 축 [x, y, z] m
+    ('arm_clearance_payload_center', [0.0]),
+)
+
 CANCELLED = None  # outcome 자리의 None 은 "취소됨"이다. 계약의 outcome 목록에는 없다.
 SHUTDOWN = 'shutdown'  # 노드 종료(close)로 멈췄다. 계약 outcome 이 아니다. 결과에는 timeout 으로 싣고 abort 한다.
 
@@ -140,18 +156,8 @@ class ArmNode(Node):
         self.declare_parameter('tool_frame', '')
         self.declare_parameter('hand_camera_frame', '')
         # 계약 11.6 `arm_clear_of_belt`. 기본 끔. 통로 상자·링크 반지름·공구·파지물 치수는 **측정값만** 넣는다.
-        # 비어 있거나 음수면 미설정이고 clearance 는 UNKNOWN 이다. 기본값을 지어내지 않는다.
-        self.declare_parameter('arm_clearance_enabled', False)
-        self.declare_parameter('arm_clearance_rate_hz', 10.0)
-        self.declare_parameter('arm_clearance_region', '')
-        self.declare_parameter('arm_clearance_lane_frame', '')       # 통로 프레임(x along, y lateral, z up)
-        self.declare_parameter('arm_clearance_lane_lower', [0.0])    # [along, lateral, up] m. 3개가 아니면 미설정
-        self.declare_parameter('arm_clearance_lane_upper', [0.0])
-        self.declare_parameter('arm_clearance_link_radii', [0.0])    # DH 선분 6개. 6개가 아니면 미설정
-        self.declare_parameter('arm_clearance_tool_length_m', -1.0)  # 음수 = 미설정
-        self.declare_parameter('arm_clearance_tool_radius_m', -1.0)
-        self.declare_parameter('arm_clearance_payload_size', [0.0])  # TCP 축 [x, y, z] m
-        self.declare_parameter('arm_clearance_payload_center', [0.0])
+        for name, default in CLEARANCE_PARAMETERS:
+            self.declare_parameter(name, default)
 
         self._robot_id = self.get_parameter('robot_id').value
         self._joint_names = list(self.get_parameter('joint_names').value)
@@ -223,17 +229,7 @@ class ArmNode(Node):
                                                      GripperState.STATE_RELEASED)
         self._clearance_seq = clear_state.StampSeq()
         self._clearance_pub = None
-        if self._clearance_enabled:
-            self._clearance_pub = self.create_publisher(
-                ArmClearance, f'{namespace}/arm/clear_of_belt', QOS_HEARTBEAT)
-            self.create_subscription(GripperState, f'{namespace}/gripper/state',
-                                     self._on_gripper_state, QOS_HEARTBEAT,
-                                     callback_group=self._callbacks)
-            rate = float(self.get_parameter('arm_clearance_rate_hz').value)
-            self.create_timer(1.0 / max(rate, 0.1), self._publish_clearance, callback_group=self._callbacks)
-            self.get_logger().info(
-                f'arm_clear_of_belt 켬. region={self._clearance_region!r} lane_frame={self._clearance_lane_frame!r}. '
-                'L3 FK↔TCP 대조 전에는 CLEAR 를 배출 허가 근거로 쓰지 않는다(계약 11.6).')
+        self._setup_clearance(namespace)
         self._event_pub = self.create_publisher(Event, '/events', QOS_LATCHED_EVENTS)
 
         self.create_subscription(JointState, f'{namespace}/joint_states',
@@ -626,6 +622,21 @@ class ArmNode(Node):
         return self.lookup_pose(self._arm_base_frame, frame_id, stamp)
 
     # ---- arm_clear_of_belt (계약 11.6, opt-in) ------------------------------
+
+    def _setup_clearance(self, namespace):
+        """켰을 때만 publisher·GripperState 구독·타이머를 만든다. 끄면 아무것도 만들지 않는다(시연·스텁 경로 불변)."""
+        if not self._clearance_enabled:
+            return
+        self._clearance_pub = self.create_publisher(
+            ArmClearance, f'{namespace}/arm/clear_of_belt', QOS_HEARTBEAT)
+        self.create_subscription(GripperState, f'{namespace}/gripper/state',
+                                 self._on_gripper_state, QOS_HEARTBEAT,
+                                 callback_group=self._callbacks)
+        rate = float(self.get_parameter('arm_clearance_rate_hz').value)
+        self.create_timer(1.0 / max(rate, 0.1), self._publish_clearance, callback_group=self._callbacks)
+        self.get_logger().info(
+            f'arm_clear_of_belt 켬. region={self._clearance_region!r} lane_frame={self._clearance_lane_frame!r}. '
+            'L3 FK↔TCP 대조 전에는 CLEAR 를 배출 허가 근거로 쓰지 않는다(계약 11.6).')
 
     def _clearance_config_from_parameters(self):
         """파라미터 → LaneConfig. 통로 프레임 자세는 발행할 때 TF 로 채운다. 미설정은 None 으로 둔다."""
