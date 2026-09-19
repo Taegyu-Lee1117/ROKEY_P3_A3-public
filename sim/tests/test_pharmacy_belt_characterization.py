@@ -5,6 +5,7 @@ Each test says one of:
   CURRENT-KEEP     expected to stay after A1 (INT-1 draft 2.4).
   CURRENT-DEFECT   defect candidate (CPS plan 1, 3). A1 is expected to change the expected value; do not read the
                    assertion as the correct behaviour.
+  RESOLVED #N      was CURRENT-DEFECT; PR #N fixed it and flipped the assertion in the same PR.
 
     python3 -m unittest discover -s sim/tests -p 'test_[mp]*.py'
 """
@@ -91,18 +92,22 @@ class BeltCharacterizationTests(unittest.TestCase):
         self.assertTrue(model.occupied)
         self.assertEqual(belt.BELT_OCCUPIED, model.decide_dispense("ord-0002", ready=True, known_order=True))
 
-    def test_r6_pick_notice_frees_the_belt_without_looking_at_the_arm(self):
-        # CURRENT-KEEP for stub runs (A1-2 b, to be logged as mode=stub). CURRENT-DEFECT with a real arm (A1-4): the
-        # stage does not check --ur5, so a notice also frees the belt when the UR5 is supposed to pick.
+    def test_r6_pick_notice_frees_the_belt_only_without_ur5(self):
+        # CURRENT-KEEP for stub runs (A1-2 b, to be logged as mode=stub): without --ur5 a matching notice parks the
+        # pouch and frees the belt without looking at the arm.
+        # RESOLVED #244 with a real arm (A1-4): under --ur5 the notice is counted and skipped before the rule is
+        # applied. The refusal of --ur5 with a stand-in is pinned in test_pharmacy_ur5_guard.py.
         notice = {"v": 1, "stamp": {"sec": 30, "nanosec": 0}, "epoch": 1, "order_id": "ord-0001",
                   "source": "POUCH_PICKED"}
         self.assertEqual((True, ""), bridge.pick_notice_applies(notice, 1, "ord-0001", True))
         handle = body("def handle_ros", "def setup_refill_demo")
+        received = handle[handle.index("ros.take(bridge.PICK_NOTICE)"):handle.index("bridge.pick_notice_applies(")]
+        self.assertIn("continue", received[received.index("if args.ur5:"):])
+        self.assertNotIn("remove_pouch", received)
         applied = handle[handle.index("bridge.pick_notice_applies("):handle.index("bridge.RESET_REQUEST")]
         self.assertIn('remove_pouch("ros_pick_notice")', applied)
         self.assertIn("model.reset()", applied)
         self.assertNotIn("cell", applied)
-        self.assertNotIn("args.ur5", applied)
 
     def test_r7_notice_from_an_old_epoch_is_ignored(self):
         # CURRENT-KEEP: after a reset the epoch moves on and a late notice for the old epoch does nothing.
