@@ -2,6 +2,7 @@
 
 9/21 시연 대본은 1인 뒤에 묶음을 넣는다. 그 사이에 보충이 돌 수 있다(runbook 3절).
 `unavailable_items` 는 `paused_item_ids` 와 슬롯 수량을 본다(`app/alarms.py`).
+요청에 `item_id` 가 없으면 서버가 주문 풀에서 채운 값으로 검사한다.
 제품 코드는 바꾸지 않는다.
 """
 
@@ -64,15 +65,20 @@ def test_a_batch_passes_once_both_items_have_stock():
         assert client.post("/api/requests", json=batch()).status_code == 200
 
 
-def test_an_order_without_item_id_is_not_checked_here():
-    """**현행 제한.** 요청에 `item_id` 가 없으면 이 검사가 건너뛰어진다.
+def test_an_order_without_item_id_is_still_checked_from_the_pool():
+    """요청에 `item_id` 가 없어도 검사는 돈다. 서버가 주문 풀에서 품목을 채우기 때문이다.
 
-    화면은 주문 풀의 `item_id` 를 넣어 보내므로(`web/frontend/js/main.js`) 시연에서는 걸린다.
-    `curl` 로 직접 넣을 때만 빠진다. 그때는 orchestrator 가 받아서 적재에서 ABORT out_of_stock 이 된다.
+    `POST /api/requests` 는 `order_id` 로 풀을 찾아 `patient_id`·`item_id` 를 채운 뒤
+    검사한다(`app/main.py` `post_request`). 그래서 `curl` 로 `order_id` 만 보내도 막힌다.
+    풀에 없는 주문은 이 검사 전에 409 `unknown_or_used_order` 로 걸린다.
     """
     client, state = make_client()
     with client:
         dispenser(state, [("drug-amox", 0), ("drug-ibu", 5)], paused=["drug-amox"])
         bare = [{"order_id": "ord-0001", "patient_id": "1001"},
                 {"order_id": "ord-0003", "patient_id": "1003"}]
-        assert client.post("/api/requests", json=batch(bare)).status_code == 200
+        response = client.post("/api/requests", json=batch(bare))
+        assert response.status_code == 409
+        error = response.json()["error"]
+        assert error["code"] == "refill_in_progress"
+        assert error["detail"]["item_id"] == "drug-amox"   # 풀에서 채운 값이다
