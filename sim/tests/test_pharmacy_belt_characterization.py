@@ -119,7 +119,7 @@ class BeltCharacterizationTests(unittest.TestCase):
         self.assertFalse(bridge.pick_notice_applies({**notice, "epoch": 2}, 2, "", False)[0])
 
     def test_r8_held_pouch_frees_the_belt_only_off_the_belt(self):
-        # RESOLVED #PR (contract 11.1 a): on the first tick the UR5 holds the belt pouch the belt stays occupied and
+        # RESOLVED #251 (contract 11.1 a): on the first tick the UR5 holds the belt pouch the belt stays occupied and
         # state["pouch"] stays set; the model is freed only once the held pouch is outside the belt volume
         # (BeltModel.observe_held, pinned in test_pharmacy_ur5_held.py). The stage runs this only with a UR5 cell.
         # Still open (VA-1): after release off the belt state["pouch"] is None, and the ROS UR5 suction target is
