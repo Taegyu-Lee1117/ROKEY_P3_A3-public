@@ -10,6 +10,7 @@ import math
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 SCRIPT = Path(__file__).resolve().parents[1] / "standalone" / "m0609_refill_stage.py"
 ISAAC_MODULES = ("isaacsim", "omni", "pxr", "carb", "rclpy")
@@ -24,6 +25,23 @@ def load_script():
 
 
 STAGE = load_script()
+
+
+class JointStateStampTest(unittest.TestCase):
+    def test_both_publishers_carry_rounded_nanoseconds_into_seconds(self):
+        bridge = STAGE.RosBridge.__new__(STAGE.RosBridge)
+        bridge._joint_state_type = lambda: SimpleNamespace(header=SimpleNamespace(stamp=SimpleNamespace()))
+        bridge.arm_joint_names = list(STAGE.DEFAULT_ARM_JOINTS)
+        bridge.rail_joint_names = ['rail_x', 'rail_y', 'rail_z']
+        for method, publisher, size in [('publish_joint_states', 'joint_states_pub', 6),
+                                        ('publish_rail_states', 'rail_states_pub', 3)]:
+            with self.subTest(method=method):
+                messages = []
+                setattr(bridge, publisher, SimpleNamespace(publish=messages.append))
+                for stamp in (1.9, 1.9999999999, 2.):
+                    getattr(bridge, method)(stamp, [0.] * size, [0.] * size)
+                self.assertEqual([(m.header.stamp.sec, m.header.stamp.nanosec) for m in messages],
+                                 [(1, 900000000), (2, 0), (2, 0)])
 
 
 def args_for(*extra):

@@ -493,7 +493,15 @@ class M0609ArmNode(Node):
                 stamp = float(msg.header.stamp.sec) + float(msg.header.stamp.nanosec) * 1e-9
             except (AttributeError, TypeError, ValueError):
                 stamp = float('nan')
-            feedback.observe(actor, values, stamp)
+            velocities = getattr(msg, 'velocity', ())
+            if len(velocities):
+                names = self._joint_names if actor == 'arm' else self._rail_joint_names
+                try:
+                    index = dict(zip(msg.name, velocities, strict=True))
+                    velocities = tuple(index[name] for name in names)
+                except (AttributeError, KeyError, TypeError, ValueError):
+                    velocities = (float('nan'),)  # invalidate this actor's observation
+            feedback.observe(actor, values, stamp, velocities)
 
     def _note_gap(self, topic):
         """레일 모드 수신 간격 기록. `state_gap_warn_s` 보다 길면 WARN 한 줄. 스테이지는 30 Hz(0.033 s)로 낸다."""
