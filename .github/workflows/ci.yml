@@ -103,6 +103,12 @@ jobs:
           colcon test --executor sequential --event-handlers console_direct+
           colcon test-result --verbose
 
+      # colcon test-result 는 skip 을 실패로 보지 않는다. 9/20 #258 은 초록이었지만 navigation 이 "collected 0 items"
+      # 였다. 패키지마다 실행된 시험 수를 한 줄씩 찍고, 시험 파일이 있는데 0 개면 실패한다(tools/ci_test_counts.py).
+      - name: Check that every package with tests ran some
+        shell: bash
+        run: python3 tools/ci_test_counts.py --src src --build build
+
   gate:
     name: CI gate
     needs: [changes, build-and-test]
