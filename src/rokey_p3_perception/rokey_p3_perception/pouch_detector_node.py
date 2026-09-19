@@ -25,6 +25,7 @@ from sensor_msgs.msg import CameraInfo, Image
 
 from rokey_p3_perception import pouch_geometry as geom
 from rokey_p3_perception import qr_payload
+from rokey_p3_perception import yolo_classes
 
 KIND_TO_MSG = {
     qr_payload.KIND_PATIENT: TagRead.KIND_PATIENT,
@@ -56,6 +57,10 @@ class PouchDetectorNode(Node):
         self.declare_parameter('detector', 'color')     # 계약 2.4절: yolo 또는 color(폴백)
         self.declare_parameter('yolo_weights', '')      # 가중치 경로만 받는다. 학습은 밖에서
         self.declare_parameter('yolo_confidence', 0.25)
+        # 봉투로 받을 YOLO class 이름. 비었거나 모델에 없는 이름이 있으면 YOLO 를 쓰지 않는다(fail-closed).
+        self.declare_parameter('yolo_allowed_classes', [''])
+        # YOLO 를 못 쓰면 color 로 넘어갈지. false 면 봉투 상자를 내지 않는다(YOLO 성능 run 에서 폴백이 섞이지 않게).
+        self.declare_parameter('yolo_fallback_to_color', True)
         self.declare_parameter('qr_min_size_px', 0)     # 0 이면 거르지 않는다
         # 봉투 실제 크기와 고정 거리. 둘 다 0 이면 거리를 모른다고 본다.
         self.declare_parameter('pouch_width_m', 0.0)
@@ -72,6 +77,10 @@ class PouchDetectorNode(Node):
         self._detector = self.get_parameter('detector').value
         self._yolo_weights = self.get_parameter('yolo_weights').value
         self._yolo_confidence = float(self.get_parameter('yolo_confidence').value)
+        self._yolo_allowed_names = [name for name in self.get_parameter('yolo_allowed_classes').value if name]
+        self._yolo_allowed_ids = None
+        self._yolo_fallback = bool(self.get_parameter('yolo_fallback_to_color').value)
+        self._yolo_problem = ''
         self._qr_min_size = float(self.get_parameter('qr_min_size_px').value)
         self._pouch_width = float(self.get_parameter('pouch_width_m').value)
         self._pouch_distance = float(self.get_parameter('pouch_distance_m').value)
@@ -88,10 +97,8 @@ class PouchDetectorNode(Node):
         self._intrinsics = None
         self._epoch = 0
         self._announced = set()
-        self._yolo = self._load_yolo() if self._detector == 'yolo' else None
-        if self._detector == 'yolo' and self._yolo is None:
-            self.get_logger().warn('YOLO 를 못 올렸다. color 폴백으로 돈다(계약 2.4절).')
-            self._detector = 'color'
+        self._yolo = None
+        self.effective_detector = self._choose_detector()
 
         namespace = f'/{self._robot_id}'
         self._tag_pub = self.create_publisher(
@@ -112,21 +119,56 @@ class PouchDetectorNode(Node):
                 'pose 를 0 으로 낸다. 봉투 크기나 손 카메라 거리를 마스터에서 확인해 넣는다.')
         self.get_logger().info(f'pouch_detector up. robot={self._robot_id} detector={self._detector}')
 
+    def _choose_detector(self):
+        """실제로 쓸 검출기(`yolo`·`color`·`none`)를 정하고 기동 시 한 줄로 남긴다. 이 노드는 실행 중에 바꾸지 않는다.
+
+        `detector=yolo` 인데 YOLO 를 못 쓰면: `yolo_fallback_to_color` 가 true 면 color(계약 2.4절 폴백),
+        false 면 none(봉투 상자를 내지 않는다). 어느 쪽이든 폴백 검출이 YOLO 검출로 섞이지 않게 로그에 남긴다.
+        """
+        requested = self._detector
+        if requested == 'yolo':
+            self._yolo = self._load_yolo()
+            if self._yolo is None:
+                self._detector = 'color' if self._yolo_fallback else 'none'
+        line = (f'effective_detector={self._detector} (requested={requested}, '
+                f'reason={self._yolo_problem or "-"}, pouch_from_qr={self._pouch_from_qr})')
+        if self._detector == requested:
+            self.get_logger().info(line)
+        elif self._detector == 'none':
+            self.get_logger().error(line + ' — yolo_fallback_to_color=false 라 봉투 상자를 내지 않는다.')
+        else:
+            self.get_logger().warn(line + ' — color 폴백 검출은 YOLO 검출이 아니다(계약 2.4절).')
+        return self._detector
+
     def _load_yolo(self):
-        """가중치 경로를 받아 ultralytics 모델을 올린다. 없으면 None (color 폴백)."""
+        """가중치 경로를 받아 ultralytics 모델을 올린다. 못 쓰면 None 이고 이유는 `_yolo_problem`."""
         if not self._yolo_weights:
-            self.get_logger().warn('detector=yolo 인데 yolo_weights 가 비어 있다.')
-            return None
+            return self._refuse('yolo_weights 가 비어 있다')
         try:
             from ultralytics import YOLO
         except ImportError as error:
-            self.get_logger().warn(f'ultralytics 가 없다: {error}')
-            return None
+            return self._refuse(f'ultralytics 가 없다: {error}')
         try:
-            return YOLO(self._yolo_weights)
+            model = YOLO(self._yolo_weights)
         except (OSError, ValueError, RuntimeError) as error:
-            self.get_logger().error(f'YOLO 가중치를 못 읽었다 ({self._yolo_weights}): {error}')
-            return None
+            return self._refuse(f'YOLO 가중치를 못 읽었다 ({self._yolo_weights}): {error}')
+        return self._accept_model(model)
+
+    def _refuse(self, problem):
+        """YOLO 를 못 쓰는 이유를 남긴다. 반환이 없어 `return self._refuse(...)` 는 None 이다."""
+        self._yolo_problem = problem
+        self.get_logger().error(f'YOLO 를 쓰지 않는다: {problem}')
+
+    def _accept_model(self, model):
+        """허용 class 를 모델 names 에서 찾는다. 못 찾으면 None(fail-closed, color 폴백)."""
+        allowed_ids, problem = yolo_classes.resolve_allowed_ids(
+            getattr(model, 'names', None), self._yolo_allowed_names)
+        if allowed_ids is None:
+            return self._refuse(f'{problem}. 허용 class 를 모르면 검출을 봉투로 보지 않는다(fail-closed)')
+        self._yolo_allowed_ids = allowed_ids
+        self.get_logger().info(
+            f'YOLO 허용 class {self._yolo_allowed_names} → id {sorted(allowed_ids)}')
+        return model
 
     # ---- 수신 ----------------------------------------------------------
 
@@ -198,6 +240,8 @@ class PouchDetectorNode(Node):
 
     def _detect_pouches(self, image):
         """봉투 후보 사각형 [(box, confidence)]."""
+        if self._detector == 'none':
+            return []
         if self._detector == 'yolo' and self._yolo is not None:
             return self._detect_yolo(image)
         return self._detect_color(image)
@@ -208,11 +252,10 @@ class PouchDetectorNode(Node):
         except (RuntimeError, ValueError) as error:
             self.get_logger().error(f'YOLO 추론 실패: {error}', throttle_duration_sec=5.0)
             return []
-        boxes = []
-        for result in results:
-            for box in getattr(result, 'boxes', []):
-                x0, y0, x1, y1 = (float(value) for value in box.xyxy[0].tolist())
-                boxes.append(((x0, y0, x1, y1), float(box.conf[0])))
+        boxes, dropped = yolo_classes.filter_boxes(results, self._yolo_allowed_ids or frozenset())
+        if dropped:
+            self.get_logger().info(f'허용 class 밖의 YOLO 상자 {dropped}개를 버렸다.',
+                                   throttle_duration_sec=5.0)
         return boxes
 
     def _detect_color(self, image):
