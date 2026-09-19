@@ -27,12 +27,12 @@ from rokey_p3_bringup.stubs.stub_arm import StubArm
 from rokey_p3_bringup.stubs.stub_detector import StubDetector
 from rokey_p3_bringup.stubs.stub_fleet import StubFleet
 from rokey_p3_bringup.stubs.stub_sim import StubSim
-from rokey_p3_interfaces.msg import BeltObservation, Event
+from rokey_p3_interfaces.msg import BeltObservation, Event, GripperCommand, GripperState
 from rokey_p3_interfaces.srv import Reset
 from rokey_p3_orchestrator.event_logger_node import EventLoggerNode
 from rokey_p3_orchestrator.order_generator_node import OrderGeneratorNode
 from rokey_p3_orchestrator.orchestrator_node import OrchestratorNode
-from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos
+from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
 
 POOL = """version: 1
 orders:
@@ -70,6 +70,9 @@ class Probe(Node):
         self.create_subscription(Event, '/events', self.events.append, latched_qos(500))
         self.create_subscription(BeltObservation, '/pharmacy/belt/observation', self.observations.append,
                                  heartbeat_qos())
+        self.gripper_states = []
+        self.create_subscription(GripperState, '/amr_1/gripper/state', self.gripper_states.append, heartbeat_qos())
+        self.gripper_command = self.create_publisher(GripperCommand, '/amr_1/gripper/command_seq', reliable_qos(10))
 
     def named(self, name, epoch):
         return [e for e in self.events if e.name == name and e.epoch == epoch]
@@ -91,7 +94,8 @@ def wait_until(condition, timeout_s, message):
 
 
 @contextlib.contextmanager
-def pharmacy_loop(tmp_path, use_adapter, pool_text=POOL, max_requests=1, pick_notice=True, belt_observation=False):
+def pharmacy_loop(tmp_path, use_adapter, pool_text=POOL, max_requests=1, pick_notice=True, belt_observation=False,
+                  gripper_command_seq=False):
     tmp_path.mkdir(parents=True, exist_ok=True)
     pool_path = tmp_path / 'order_pool.yaml'
     pool_path.write_text(pool_text, encoding='utf-8')
@@ -110,8 +114,10 @@ def pharmacy_loop(tmp_path, use_adapter, pool_text=POOL, max_requests=1, pick_no
         nodes['sim'] = StubSim(parameter_overrides=overrides(sim))
         if use_adapter:
             nodes['adapter'] = IsaacAdapter(parameter_overrides=overrides(
-                {'pick_notice': pick_notice, 'belt_observation': belt_observation}))
-            nodes['isaac'] = FakeIsaac(str(pool_path), belt_travel_s=0.3, publish_belt_observation=belt_observation)
+                {'pick_notice': pick_notice, 'belt_observation': belt_observation,
+                 'gripper_command_seq': gripper_command_seq}))
+            nodes['isaac'] = FakeIsaac(str(pool_path), belt_travel_s=0.3, publish_belt_observation=belt_observation,
+                                       gripper_command_seq=gripper_command_seq)
         nodes['fleet'] = StubFleet(parameter_overrides=overrides({'travel_s': 0.3}))
         # home_s 0.5: ARM_HOME 이 LOAD_DONE 뒤에 온다(계약 2.6절). 0.1 s 면 부하에서 도착 순서가 뒤집혔다(9/17).
         nodes['arm'] = StubArm(parameter_overrides=overrides({**pool, 'motion_s': 0.1, 'home_s': 0.5}))
@@ -259,3 +265,36 @@ def test_belt_observation_rides_along_a_lap_when_both_sides_opt_in(tmp_path):
     assert seqs == sorted(seqs), seqs
     assert not any(v for k, v in dropped.items() if k.startswith('observation_')), dropped
     assert [result.success for _, result in generator.results] == [False]    # pharmacy_only: HOLD_RETURN 주장
+
+
+def test_gripper_command_seq_round_trip_through_the_adapter(tmp_path):
+    """arm 자리의 GripperCommand → adapter → fake Isaac(#278 흉내) → adapter → GripperState. 계약 11.6.
+
+    흡착 확인 = HELD 이고 last_applied_command_seq ≥ 닫기 명령 seq. 같은 seq 재전송은 무시된다(멱등).
+    """
+    with pharmacy_loop(tmp_path, True, gripper_command_seq=True) as (nodes, _):
+        probe = nodes['probe']
+
+        def send(seq, close):
+            msg = GripperCommand(epoch=1, command_seq=seq, close=close)
+            msg.header.stamp = probe.get_clock().now().to_msg()
+            probe.gripper_command.publish(msg)
+
+        def latest():
+            return (probe.gripper_states[-1].last_applied_command_seq, probe.gripper_states[-1].state) \
+                if probe.gripper_states else None
+
+        wait_until(lambda: latest() == (0, GripperState.STATE_RELEASED), 5.0, '첫 그리퍼 상태가 없다')
+        send(1, True)
+        wait_until(lambda: latest() == (1, GripperState.STATE_HELD), 5.0, '닫기가 적용되지 않았다')
+        send(1, False)                                               # 같은 seq 재전송: 무시
+        time.sleep(0.5)
+        held = latest()
+        send(2, False)
+        wait_until(lambda: latest() == (2, GripperState.STATE_RELEASED), 5.0, '열기가 적용되지 않았다')
+        states = list(probe.gripper_states)
+        dropped = {k: v for k, v in nodes['adapter'].dropped.items() if k.startswith('gripper_')}
+    assert held == (1, GripperState.STATE_HELD)
+    assert all(s.mode == GripperState.MODE_VIRTUAL and s.epoch == 1 for s in states)
+    assert [s.seq for s in states] == sorted(s.seq for s in states)
+    assert not any(dropped.values()), dropped
