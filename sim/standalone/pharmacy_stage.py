@@ -18,6 +18,7 @@ Stop with SIGINT only. Importing this module does not start Isaac.
 """
 
 import argparse
+import hashlib
 import itertools
 import json
 import os
@@ -434,8 +435,27 @@ def startup_line(args):
     return f"preset={args.preset or '-'} resolved_args={resolved}"
 
 
+def scene_line(args):
+    """Second log line: which base scene file was given, its sha256 and the units its root layer authors.
+
+    Kept off startup_line, whose resolved_args JSON runs to the end of the line. Values that cannot be read are
+    'unknown', never guessed; '-' when there is no --base-usd."""
+    base = getattr(args, "base_usd", None)
+    if not base:
+        return "scene base_usd=- base_usd_sha256=- meters_per_unit=- up_axis=-"
+    path = Path(base).expanduser()
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return f"scene base_usd={path} base_usd_sha256=unknown meters_per_unit=unknown up_axis=unknown"
+    meters, up = base_scene.layer_units(data)
+    return (f"scene base_usd={path} base_usd_sha256={hashlib.sha256(data).hexdigest()} "
+            f"meters_per_unit={meters} up_axis={up}")
+
+
 def run(args):
     log(startup_line(args))
+    log(scene_line(args))
     problems = validate(args)
     if args.order_pool and not Path(args.order_pool).expanduser().is_file():
         problems.append(f"--order-pool does not exist: {args.order_pool}")
