@@ -134,7 +134,7 @@ class StageTests(unittest.TestCase):
 
     def test_wiring(self):
         source = (STANDALONE / "pharmacy_stage.py").read_text()
-        self.assertIn("JsonBridge(extra_publish=(bridge.BELT_OBSERVATION,) if args.belt_observation else ())", source)
+        self.assertIn("extra_publish=((bridge.BELT_OBSERVATION,) if args.belt_observation else ())", source)
         publish = source[source.index("if ros is not None and now >= next_belt:"):]
         publish = publish[:publish.index("next_belt = common.next_publish_time")]
         self.assertLess(publish.index("bridge.BELT, bridge.encode(bridge.BELT"),

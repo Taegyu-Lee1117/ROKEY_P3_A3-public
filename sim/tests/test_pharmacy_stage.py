@@ -123,7 +123,8 @@ class BridgeTests(unittest.TestCase):
 
     def test_every_topic_has_qos_and_schema(self):
         topics = {bridge.DISPENSE_REQUEST, bridge.DISPENSE_RESPONSE, bridge.RESET_REQUEST, bridge.RESET_RESPONSE,
-                  bridge.BELT, bridge.EVENTS, bridge.PICK_NOTICE, bridge.BELT_OBSERVATION}
+                  bridge.BELT, bridge.EVENTS, bridge.PICK_NOTICE, bridge.BELT_OBSERVATION,
+                  bridge.GRIPPER_STATE, bridge.GRIPPER_COMMAND_SEQ}
         self.assertEqual(topics, set(bridge.QOS))
         self.assertEqual(topics, set(bridge.SCHEMAS))
         self.assertEqual(("reliable", "transient_local", 500), bridge.QOS[bridge.EVENTS])
