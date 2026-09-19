@@ -63,3 +63,50 @@ def test_unknown_option_and_position_are_refused():
     belt.step(0.0, {'dispense': {'request_id': 'r001-0001', 'order_id': 'ord-0001'}})
     with pytest.raises(ValueError):
         belt.step(1.0, {'pouch': {'at': 'floor'}})
+
+
+# 피킹·다음 배출 ------------------------------------------------------------------
+
+PICK = cc.load_vectors(VECTORS, 'pick')
+NEXT = cc.load_vectors(VECTORS, 'next_dispense')
+
+
+def test_every_boundary_file_names_its_clause_and_commit():
+    for data, boundary in ((PICK, 'pick'), (NEXT, 'next_dispense')):
+        assert data['boundary'] == boundary
+        assert 'delivery-contract-v1.md' in data['contract'] and 'dc172d1' in data['contract']
+
+
+def test_ids_are_unique_across_all_files():
+    ids = ([v['id'] for v in DISPENSE['vectors']] + [v['id'] for v in PICK['at_end_vectors']]
+           + [c['id'] for c in PICK['permit_cases']] + [c['id'] for c in NEXT['cases']])
+    assert len(ids) == len(set(ids))
+
+
+@pytest.mark.parametrize('vector', PICK['at_end_vectors'], ids=lambda v: v['id'])
+def test_reference_settles_at_end_as_the_vector_says(vector):
+    test_vector_format(vector)
+    assert cc.run_belt_vector(PICK['params'], vector) == []
+
+
+@pytest.mark.parametrize('case', PICK['permit_cases'], ids=lambda c: c['id'])
+def test_reference_pick_permit(case):
+    assert set(case['input']) == {'base_stopped', 'belt', 'goal_order_id'}
+    assert cc.pick_allowed(case['input']) is case['expect']['allowed']
+
+
+@pytest.mark.parametrize('case', NEXT['cases'], ids=lambda c: c['id'])
+def test_reference_next_dispense_permit(case):
+    given = case['input']
+    assert set(given) == {'belt_occupied', 'pick', 'placement', 'arm_clear'}
+    assert given['pick'] in cc.PICK_RESULTS
+    assert given['placement'] in (*cc.PLACEMENT, None) and given['arm_clear'] in (*cc.ARM_CLEAR, None)
+    assert set(case.get('options', {})) <= {'next_dispense_guard'}
+    assert cc.next_dispense_allowed(given, **case.get('options', {})) is case['expect']['allowed']
+
+
+def test_the_guard_never_allows_what_the_current_rule_forbids():
+    """guard 는 조건을 더하기만 한다. 같은 입력에서 현재 규칙이 막는 것을 guard 가 허가하면 안 된다."""
+    for case in NEXT['cases']:
+        if cc.next_dispense_allowed(case['input'], next_dispense_guard=True):
+            assert cc.next_dispense_allowed(case['input']), case['id']

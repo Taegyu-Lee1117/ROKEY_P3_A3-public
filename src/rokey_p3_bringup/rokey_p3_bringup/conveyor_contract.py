@@ -123,6 +123,32 @@ class BeltReference:
         self._clear()
 
 
+PICK_RESULTS = ('ok', 'failed', 'pending')
+ARM_CLEAR = ('CLEAR', 'INTRUDING', 'UNKNOWN')
+PLACEMENT = ('confirmed', 'unconfirmed')
+
+
+def pick_allowed(case):
+    """계약 5절 `source=BELT` 피킹 허가(11.1 의 `at_end` 뜻). None 은 unknown·stale 이고 허가가 아니다."""
+    belt = case['belt']
+    if case['base_stopped'] is not True or belt is None:
+        return False
+    return belt['at_end'] is True and bool(case['goal_order_id']) and belt['order_id'] == case['goal_order_id']
+
+
+def next_dispense_allowed(case, next_dispense_guard=False):
+    """계약 11.3 다음 배출 허가. None 은 unknown·stale·토픽 없음이고 허가가 아니다.
+
+    현재(기본): 벨트가 비었고(신선) 이전 PickPouch 가 종결됐다(ok 든 실패든). 트립 FSM 은 픽 결과 전에 배출하지 않는다.
+    `next_dispense_guard`(11.3 opt-in, 기본 적용 시점 미확정): 픽 `ok` + 칸 안착 확인 + `arm_clear_of_belt=CLEAR` 도 참.
+    """
+    if case['belt_occupied'] is not False:
+        return False
+    if not next_dispense_guard:
+        return case['pick'] in ('ok', 'failed')
+    return case['pick'] == 'ok' and case['placement'] == 'confirmed' and case['arm_clear'] == 'CLEAR'
+
+
 def load_vectors(directory, boundary):
     """허가 경계 하나의 벡터 파일(dispense·pick·next_dispense)을 읽는다.
 
