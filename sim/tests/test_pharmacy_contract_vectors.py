@@ -28,10 +28,7 @@ FRAMES = {"mid": (LENGTH / 2, 0.0, 0.0), "end": (LENGTH - END_ZONE / 2, 0.0, 0.0
           "off": (LENGTH / 2, WIDTH, 0.0), "lost": None}
 
 # id -> reason. Remove the entry in the PR that fixes the defect.
-EXPECTED_FAILURES = {
-    "D03": "Dispense resend is not idempotent: the stage answers belt_occupied to its own tracked pouch (contract 11.2 "
-           "target, card SIM-1f)",
-}
+EXPECTED_FAILURES = {}
 
 
 class StageModel:
@@ -45,6 +42,8 @@ class StageModel:
         self.pouch = False  # a pool pouch is on the belt (state["pouch"] is not None)
 
     def dispense(self, t, request_id, order_id):
+        if self.model.is_resend(request_id, order_id) and self.pouch:
+            return {"accepted": True, "message": "", "dispensed": 0}
         message = self.model.decide_dispense(order_id, True, True, True)
         dispensed = 0
         if message == "":

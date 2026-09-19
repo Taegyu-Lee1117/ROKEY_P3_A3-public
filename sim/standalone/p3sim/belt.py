@@ -109,6 +109,11 @@ class BeltModel:
             return POOL_EXHAUSTED
         return ""
 
+    def is_resend(self, request_id, order_id):
+        """A Dispense resend for the pouch still tracked on the belt (contract 11.2): answer accepted again, without a
+        new spawn or DISPENSED. Not for a lost pouch (fail_closed keeps it occupied) and not after release."""
+        return self.occupied and not self.lost and (request_id, order_id) == (self.request_id, self.order_id)
+
     def accept(self, request_id, order_id, now_s):
         self.occupied = True
         self.at_end = False
