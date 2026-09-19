@@ -741,7 +741,7 @@ isaac: `POUCH_LOST`(추적 소실·벨트 밖 이탈), `BELT_AT_END_TIMEOUT`(종
 - 흡착 확인 = `state=HELD` 이고 `last_applied_command_seq` 가 닫기 명령의 `command_seq` 이상. 명령 전의 HELD 는 파지로 인정하지 않는다. 해제 확인 = `state=RELEASED` 이고 열기 명령의 seq 이상.
 - `GripperCommand.command_seq` 는 `RESET_DONE` 마다 arm·isaac 둘 다 0 에서 다시 센다. isaac 은 같은 epoch 에서 마지막으로 적용한 seq 이하의 명령을 무시한다(재전송 멱등).
 - 물리 경로의 흡착 입력은 `GripperState` 뿐이다. 기존 `gripper/holding`(Bool)으로는 파지·해제를 판정하지 않는다.
-- `ArmClearance` 는 리셋 barrier(`RESET_BEGIN`~`RESET_DONE`) 동안 UNKNOWN 이다. `margin_m` 은 통로 상자까지의 최소 거리(안이면 음수, 모르면 NaN)이고, `detail` 은 사람이 읽는 메모라 판정에 쓰지 않는다.
+- `ArmClearance` 는 리셋 barrier(`RESET_BEGIN` 부터 `RESET_DONE` 까지) 동안 UNKNOWN 이다. `margin_m` 은 통로 상자까지의 최소 거리(안이면 음수, 모르면 NaN)이고, `detail` 은 사람이 읽는 메모라 판정에 쓰지 않는다.
 - `DockingState` 는 zone 공차가 0·미설정이면 DOCKED 를 내지 않는다(UNKNOWN).
 
 토픽별 규칙:
