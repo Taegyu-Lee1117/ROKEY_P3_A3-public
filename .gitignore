@@ -86,3 +86,6 @@ venv/
 *.pt
 *.pth
 *.onnx
+
+# Host-resolved hospital scene; regenerate from the tracked portable template.
+/sim/scenes/hospital_runtime.usda

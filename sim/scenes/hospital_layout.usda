@@ -7,8 +7,8 @@
                 double radius = 5
             }
             dictionary Perspective = {
-                double3 position = (15.980117481145193, 0.7322328703388618, 23.881172590024537)
-                double3 target = (-229.36177983101965, 152.03089108857523, -183.9304427528668)
+                double3 position = (25.406059224798174, -15.991925198604951, 24.96961113252113)
+                double3 target = (-24.142456642891144, 37.89349119382495, -7.975123141176958)
             }
             dictionary Right = {
                 double3 position = (0, -5, 0)
@@ -298,7 +298,7 @@ def Xform "World"
                     custom bool inputs:curved = 0
                     custom float inputs:delta
                     prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_07/ConveyorBeltGraph/OnTick.outputs:deltaSeconds>
-                    custom float3 inputs:direction = (1, 0, 0)
+                    custom float3 inputs:direction = (-1, 0, 0)
                     custom bool inputs:enabled
                     custom uint inputs:onStep (
                         customData = {
@@ -413,7 +413,7 @@ def Xform "World"
                 prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
             )
             {
-                vector3f physxSurfaceVelocity:surfaceVelocity = (0.5, 0, 0)
+                vector3f physxSurfaceVelocity:surfaceVelocity = (-0.5, -0, -0)
                 bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
                 float3 xformOp:rotateXYZ = (0, 0, 0)
                 float3 xformOp:scale = (1, 1, 1)
@@ -1964,7 +1964,7 @@ def Xform "World"
 
                     over "reroute"
                     {
-                        custom bool inputs:value = 0
+                        custom bool inputs:value = 1
                         uniform float2 ui:nodegraph:node:pos = (-736.29126, 105.673775)
                     }
 
@@ -2024,7 +2024,7 @@ def Xform "World"
                     prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
                 )
                 {
-                    vector3f physxSurfaceVelocity:surfaceVelocity = (-1, 0, 0)
+                    vector3f physxSurfaceVelocity:surfaceVelocity = (-2.220446e-16, 1, 0)
                     bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
 
                     over "SM_ConveyorBelt_A47_Band04_01"
@@ -2053,7 +2053,7 @@ def Xform "World"
                 bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
                 quatd xformOp:orient = (0.7071067811865475, 0, 0, -0.7071067811865476)
                 double3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (2.4035251064965557, 1.4434044999999998, 0.76101)
+                double3 xformOp:translate = (2.341348352221709, 1.4434044999999998, 0.76101)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -2085,7 +2085,7 @@ def Xform "World"
             {
                 double3 xformOp:rotateXYZ = (0, 0, 90)
                 double3 xformOp:scale = (0.009999999776482582, 0.009999999776482582, 0.009999999776482582)
-                double3 xformOp:translate = (0.2965636226430166, -0.5014399999999988, 0)
+                double3 xformOp:translate = (0.25283061151390807, -0.5014399999999988, 0)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
             }
         }
@@ -2315,7 +2315,7 @@ def Xform "World"
 
                     over "reroute"
                     {
-                        custom bool inputs:value = 1
+                        custom bool inputs:value = 0
                         uniform float2 ui:nodegraph:node:pos = (-736.29126, 105.673775)
                     }
 
@@ -2357,12 +2357,13 @@ def Xform "World"
 
                     over "Direction"
                     {
+                        custom float inputs:value = 270
                         uniform float2 ui:nodegraph:node:pos = (-381.60693, 27.792976)
                     }
 
                     over "constant_float3_02"
                     {
-                        custom float3 inputs:value = (-1, 0, 0)
+                        custom float3 inputs:value = (1, 0, 0)
                     }
 
                     over "constant_float3_01"
@@ -2375,7 +2376,7 @@ def Xform "World"
                     prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
                 )
                 {
-                    vector3f physxSurfaceVelocity:surfaceVelocity = (-2.220446e-16, 1, 0)
+                    vector3f physxSurfaceVelocity:surfaceVelocity = (1, 0, 0)
                     bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
 
                     over "SM_ConveyorBelt_A47_Band04_01"
@@ -3303,7 +3304,7 @@ def Xform "World"
             }
 
             over "Geo_M2_Ceiling12_92" (
-                active = true
+                active = false
             )
             {
                 token visibility = "inherited"
@@ -5780,7 +5781,9 @@ def Xform "World"
                 token visibility = "invisible"
             }
 
-            over "Geo_W_WallCornerBase2_21"
+            over "Geo_W_WallCornerBase2_21" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (6.556510925904822e-7, 0, 0, 0.9999999999997851)
                 double3 xformOp:scale = (1, 1, 1)
@@ -5789,6 +5792,7 @@ def Xform "World"
             }
 
             def Xform "Geo_W_WallCornerBase2_22" (
+                active = false
                 delete apiSchemas = ["PhysicsCollisionAPI"]
                 prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
                 instanceable = true
@@ -5803,6 +5807,7 @@ def Xform "World"
             }
 
             def Xform "Geo_W_WallCornerBase2_23" (
+                active = false
                 delete apiSchemas = ["PhysicsCollisionAPI"]
                 prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
                 instanceable = true
@@ -5928,7 +5933,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_SideTable_02a_73"
+            over "SM_SideTable_02a_73" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.7071064710617067, 0, 0, 0.7071070913112524)
                 double3 xformOp:scale = (1, 1.754433035850525, 1)
@@ -6487,7 +6494,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "Geo_M_WallHandBase2"
+            over "Geo_M_WallHandBase2" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.7071059942245483, 0, 0, 0.7071075681476708)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6511,7 +6520,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_MedicalCabinet_01a2"
+            over "SM_MedicalCabinet_01a2" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (1, 0, 0, 0)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6519,7 +6530,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_MedicalCabinet_01a_40"
+            over "SM_MedicalCabinet_01a_40" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (1, 0, 0, 0)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6674,7 +6687,9 @@ def Xform "World"
             {
             }
 
-            over "SM_PillBottleSet_01a10"
+            over "SM_PillBottleSet_01a10" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.70710289478302, 0, 0, -0.7071106675687147)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6682,7 +6697,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01a11"
+            over "SM_PillBottleSet_01a11" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.7071031332015991, 0, 0, -0.707110429152676)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6690,7 +6707,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01a12"
+            over "SM_PillBottleSet_01a12" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.7071113586425781, 0, 0, 0.7071022037008846)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6698,7 +6717,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01a13"
+            over "SM_PillBottleSet_01a13" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.7071113586425781, 0, 0, 0.7071022037008846)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6706,7 +6727,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01a2_44"
+            over "SM_PillBottleSet_01a2_44" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.7071061134338378, 0, 0, -0.7071074489386268)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6714,7 +6737,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01a3"
+            over "SM_PillBottleSet_01a3" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.7071090340614318, 0, 0, 0.7071045283044854)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6722,7 +6747,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01a4"
+            over "SM_PillBottleSet_01a4" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.7071088552474979, 0, 0, 0.7071047071195137)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6730,7 +6757,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01a5"
+            over "SM_PillBottleSet_01a5" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.7071036696434021, 0, 0, -0.707109892716001)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6738,7 +6767,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01a6_60"
+            over "SM_PillBottleSet_01a6_60" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.7071036696434021, 0, 0, -0.707109892716001)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6746,7 +6777,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01a7"
+            over "SM_PillBottleSet_01a7" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.7071036696434021, 0, 0, -0.707109892716001)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6754,7 +6787,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01a8"
+            over "SM_PillBottleSet_01a8" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.7071036696434021, 0, 0, -0.707109892716001)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6762,7 +6797,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01a9"
+            over "SM_PillBottleSet_01a9" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.7071088552474979, 0, 0, 0.7071047071195137)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6770,7 +6807,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01e10"
+            over "SM_PillBottleSet_01e10" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.70710289478302, 0, 0, -0.7071106675687147)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6778,7 +6817,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01e11"
+            over "SM_PillBottleSet_01e11" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (8.940696716919726e-7, 0, 0, 0.9999999999996003)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6786,7 +6827,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01e12"
+            over "SM_PillBottleSet_01e12" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.70710289478302, 0, 0, -0.7071106675687147)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6794,7 +6837,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01e2"
+            over "SM_PillBottleSet_01e2" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (1, 0, 0, 0)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6802,7 +6847,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01e3"
+            over "SM_PillBottleSet_01e3" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.08715468645095795, 0, 0, -0.9961947905051678)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6810,7 +6857,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01e4"
+            over "SM_PillBottleSet_01e4" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.7071090340614318, 0, 0, 0.7071045283044854)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6818,7 +6867,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01e5"
+            over "SM_PillBottleSet_01e5" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (1, 0, 0, 0)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6826,7 +6877,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01e6"
+            over "SM_PillBottleSet_01e6" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.7071090340614318, 0, 0, 0.7071045283044854)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6834,7 +6887,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01e7"
+            over "SM_PillBottleSet_01e7" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (8.940696716919726e-7, 0, 0, 0.9999999999996003)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6842,7 +6897,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01e8"
+            over "SM_PillBottleSet_01e8" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (8.940696716919726e-7, 0, 0, 0.9999999999996003)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6850,7 +6907,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01e9"
+            over "SM_PillBottleSet_01e9" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.9961950778961182, 0, 0, 0.08715140145486508)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6858,7 +6917,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_PillBottleSet_01e_52"
+            over "SM_PillBottleSet_01e_52" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (1, 0, 0, 0)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6946,7 +7007,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "Geo_M2_BaseWallCorner6"
+            over "Geo_M2_BaseWallCorner6" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (1, 0, 0, 0)
                 double3 xformOp:scale = (1, 1, 1)
@@ -7156,7 +7219,7 @@ def Xform "World"
             )
             {
                 quatd xformOp:orient = (1, 0, 0, 0)
-                double3 xformOp:scale = (20, 1.600000023841858, 0.5)
+                double3 xformOp:scale = (14.200000211596489, 1.600000023841858, 0.5)
                 double3 xformOp:translate = (2.5721477633906464, 5.351776277743319, 1.5215349255749997)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
@@ -7170,8 +7233,8 @@ def Xform "World"
             )
             {
                 quatd xformOp:orient = (1, 0, 0, 0)
-                double3 xformOp:scale = (1, 1.600000023841858, 1)
-                double3 xformOp:translate = (-9.880300679424629, 5.351776277743319, 0)
+                double3 xformOp:scale = (1.8000000268220901, 1.600000023841858, 1)
+                double3 xformOp:translate = (-9.878117744814542, 5.351776277743319, 0)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -10657,7 +10720,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_ShelfSet_01a2"
+            over "SM_ShelfSet_01a2" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (1, 0, 0, 0)
                 double3 xformOp:scale = (1.8698910474777222, 1, 1.1299970149993896)
@@ -10665,7 +10730,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_Shelf_06f_40"
+            over "SM_Shelf_06f_40" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.7071061134338378, 0, 0, -0.7071074489386268)
                 double3 xformOp:scale = (1, 1, 1)
@@ -10704,203 +10771,1287 @@ def Xform "World"
                 double3 xformOp:translate = (-10.069839701942392, 11.538857060208096, 0.00004052734375000496)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
-        }
-    }
 
-    def Xform "manipulator"
-    {
-        quatd xformOp:orient = (1, 0, 0, 0)
-        double3 xformOp:scale = (1, 1, 1)
-        double3 xformOp:translate = (-7.832490798761094, 9.8394037037302, 0)
-        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-
-        def "m0617" (
-            prepend payload = @__P3_CUSTOM_ASSET_ROOT__/m0617/m0617/m0617.usd@
-        )
-        {
-            quatf xformOp:orient = (1, 0, 0, 0)
-            float3 xformOp:scale = (1, 1, 1)
-            double3 xformOp:translate = (-0.18831286280903559, 0.10621059383323939, 1.0043353812063531)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-
-            over "m0617"
+            over "Geo_Floor_Costum15_8" (
+                active = false
+            )
             {
-                over "m0617"
-                {
-                    string isaac:namespace (
-                        displayName = "Namespace"
-                        doc = "Namespace of the prim in Isaac Sim"
-                    )
-                    quatd xformOp:orient = (1, 0, 0, 0)
-                    double3 xformOp:scale = (1, 1, 1)
-                    double3 xformOp:translate = (-0.15789942927140288, 0.0783046911974754, 0)
-                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
 
-                    over "base_link"
-                    {
-                        string isaac:nameOverride (
-                            displayName = "Name Override"
-                            doc = "Name override for prim lookup in base name search"
-                        )
+            over "Geo_M_StairsPlaneHalf2" (
+                active = false
+            )
+            {
+            }
 
-                        def PhysicsFixedJoint "FixedJoint"
-                        {
-                            rel physics:body0 = </World/Cube>
-                            rel physics:body1 = </World/manipulator/m0617/m0617/m0617/base_link>
-                            float physics:breakForce = 3.4028235e38
-                            float physics:breakTorque = 3.4028235e38
-                            point3f physics:localPos0 = (-0.027662646, 0.031024845, 0.5)
-                            point3f physics:localPos1 = (0, 0, 0)
-                            quatf physics:localRot0 = (1, 0, 0, 0)
-                            quatf physics:localRot1 = (1, 0, 0, 0)
-                        }
-                    }
+            over "Geo_M_StairsPlaneHalf3" (
+                active = false
+            )
+            {
+            }
 
-                    over "link_1"
-                    {
-                    }
+            over "Geo_M_StairsPlaneHalf_165" (
+                active = false
+            )
+            {
+            }
 
-                    over "link_2"
-                    {
-                    }
+            over "Geo_M3_BackWall7" (
+                active = false
+            )
+            {
+            }
 
-                    over "link_3"
-                    {
-                    }
+            over "Geo_M3_Floor8" (
+                active = false
+            )
+            {
+            }
 
-                    over "link_4"
-                    {
-                    }
+            over "Geo_M3_BackWall8" (
+                active = false
+            )
+            {
+            }
 
-                    over "link_5"
-                    {
-                    }
+            over "Geo_M3_DoorWall7" (
+                active = false
+            )
+            {
+            }
 
-                    over "link_6"
-                    {
-                    }
+            over "Geo_M3_DoorWall8" (
+                active = false
+            )
+            {
+            }
 
-                    over "onrobot_rg2ft"
-                    {
-                        over "quick_changer"
-                        {
-                        }
+            over "Geo_M3_Floor7" (
+                active = false
+            )
+            {
+            }
 
-                        over "world"
-                        {
-                        }
+            over "Geo_M3_SideWall14" (
+                active = false
+            )
+            {
+            }
 
-                        over "angle_bracket"
-                        {
-                        }
+            over "Geo_M3_SideWall15" (
+                active = false
+            )
+            {
+            }
 
-                        over "gripper_body"
-                        {
-                        }
+            over "Geo_M3_SideWall16" (
+                active = false
+            )
+            {
+            }
 
-                        over "right_outer_knuckle"
-                        {
-                        }
+            over "Geo_W_TrimStrateBase1_176" (
+                active = false
+            )
+            {
+            }
 
-                        over "right_inner_finger"
-                        {
-                        }
+            over "Geo_M_StairsPlaneHalf9_517" (
+                active = false
+            )
+            {
+            }
 
-                        over "left_inner_knuckle"
-                        {
-                        }
+            over "Geo_Roof_Costum4_31" (
+                active = false
+            )
+            {
+            }
 
-                        over "left_outer_knuckle"
-                        {
-                        }
+            over "SM_HospitalBed_01b_141" (
+                active = false
+            )
+            {
+            }
 
-                        over "left_inner_finger"
-                        {
-                        }
+            over "SM_Chair_01a2_68" (
+                active = false
+            )
+            {
+            }
 
-                        over "right_inner_knuckle"
-                        {
-                        }
+            over "Light_test42" (
+                active = false
+            )
+            {
+            }
 
-                        over "joints"
-                        {
-                            over "finger_joint"
-                            {
-                                float state:angular:physics:position = 0
-                                float state:angular:physics:velocity = 0
-                            }
+            over "Light_test43" (
+                active = false
+            )
+            {
+            }
 
-                            over "left_inner_knuckle_joint"
-                            {
-                                float state:angular:physics:position = 0
-                                float state:angular:physics:velocity = 0
-                            }
+            over "Geo_M2_BaseWallCorner11" (
+                active = false
+            )
+            {
+            }
 
-                            over "left_outer_knuckle_joint"
-                            {
-                                float state:angular:physics:position = 0
-                                float state:angular:physics:velocity = 0
-                            }
+            over "Geo_M3_BackWall3" (
+                active = false
+            )
+            {
+            }
 
-                            over "right_inner_knuckle_joint"
-                            {
-                                float state:angular:physics:position = 0
-                                float state:angular:physics:velocity = 0
-                            }
+            over "Geo_M3_BackWall4" (
+                active = false
+            )
+            {
+            }
 
-                            over "right_inner_finger_joint"
-                            {
-                                float state:angular:physics:position = 0
-                                float state:angular:physics:velocity = 0
-                            }
+            over "Geo_M3_DoorWall3" (
+                active = false
+            )
+            {
+            }
 
-                            over "left_inner_finger_joint"
-                            {
-                                float state:angular:physics:position = 0
-                                float state:angular:physics:velocity = 0
-                            }
-                        }
-                    }
+            over "Geo_M3_DoorWall4" (
+                active = false
+            )
+            {
+            }
 
-                    over "joints"
-                    {
-                        over "joint_1"
-                        {
-                            float state:angular:physics:position = 0
-                            float state:angular:physics:velocity = 0
-                        }
+            over "Geo_M3_SideWall5" (
+                active = false
+            )
+            {
+            }
 
-                        over "joint_2"
-                        {
-                            float state:angular:physics:position = 0
-                            float state:angular:physics:velocity = 0
-                        }
+            over "Geo_M3_SideWall6" (
+                active = false
+            )
+            {
+            }
 
-                        over "joint_3"
-                        {
-                            float state:angular:physics:position = 0
-                            float state:angular:physics:velocity = 0
-                        }
+            over "Geo_M3_SideWall7" (
+                active = false
+            )
+            {
+            }
 
-                        over "joint_4"
-                        {
-                            float state:angular:physics:position = 0
-                            float state:angular:physics:velocity = 0
-                        }
+            over "Geo_M3_SideWall8" (
+                active = false
+            )
+            {
+            }
 
-                        over "joint_5"
-                        {
-                            float state:angular:physics:position = 0
-                            float state:angular:physics:velocity = 0
-                        }
+            over "Geo_M_DoorFloor7_58" (
+                active = false
+            )
+            {
+            }
 
-                        over "joint_6"
-                        {
-                            float state:angular:physics:position = 0
-                            float state:angular:physics:velocity = 0
-                        }
-                    }
-                }
+            over "Geo_M_DoorFrame47" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_DoorFrame48" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M3_TrimStrateDoor3" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M3_TrimStrateDoor4" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M3_TrimStrateDoorInside3" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M3_TrimStrateDoorInside4" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M3_TrimStrateInside4_332" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M3_TrimStrateInside5" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M3_TrimStrateInsideSide5" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M3_TrimStrateInsideSide6" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M3_TrimStrateInsideSide7" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M3_TrimStrateInsideSide8" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M3_TrimStrateSide3_356" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_W_TrimStrateCorner4_362" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_CornerTrim5" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_CornerTrim6" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_CornerTrim7" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_CornerTrim8" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_BaseWall2" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_BaseWall3" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_BaseWall4" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_BaseWallCorner4_614" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_BaseWallCorner5_625" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_BaseWallCorner8" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_BaseWallSide20" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_BaseWallSide9_627" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_BaseWallSide_572" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_BaseWall_617" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_Ceiling8_82" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_DoorWall2Corner_603" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_Floor13" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_Floor14" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_Floor5" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_Floor6" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_Floor7" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_Floor8" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimDoor2_50" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimDoor4" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrate10" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrate3" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrate4_39" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrate5" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrate6_57" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrate7" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrateINside10_234" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrateINside12" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrateINside13_232" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrateINside14_236" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrateINside15_238" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrateINside17" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrateINside32" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrateINside34" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrateINside35" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrateINside36" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrateINside37" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrateINside38" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrateINsideDoor6" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrateINsideDoor8" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimTwoCorner10" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimTwoCorner4_47" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimTwoCorner6_68" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimTwoCorner7" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimTwoCorner8" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_WallDoorCorner3_634" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_CornerTrim4" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_CornerTrim9" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_DoorFloor6" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_DoorFrame55" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_DoorFrame56" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_Light2_low165" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_Light2_low168" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_Light2_low171" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_Light2_low174" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_Light2_low177" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_Light2_low199_652" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_Light2_low200_655" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_Light2_low201_657" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_Light2_low202_653" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_Light2_low203_659" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_Light2_low204_661" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_WallHandBase3_675" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_WallHandBase4" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_WallHandBase5" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_WallHandBase6" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_WallHandBase7" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_WallHandBase8" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_WallHandBaseSmall10" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_WallHandBaseSmall11" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_WallHandBaseSmall12" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_WallHandBaseSmall9" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_W_TrimStrateBase1_3" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_W_TrimStrateBase1_78"
+            {
+            }
+
+            over "Geo_W_TrimStrateBase1_80" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_W_TrimStrateBase4" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_W_TrimStrateBase5" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_W_TrimStrateCorner2" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_W_TrimStrateCorner_92" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_W_WallBase1_17" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_W_WallBase4" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_W_WallBase5" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_W_WallCornerBase_7"
+            {
+            }
+
+            over "Light_test44" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test45" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test46" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test55" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test56" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test57" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test58" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test59" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_Door_01b2" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_Door_01b3" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_Door_01b_2" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_FirstAidKit_01a2" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_Intercom_01a3" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_Intercom_01a4_53"
+            {
+            }
+
+            over "SM_MopSet_01a_50" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_MopSet_01b_47" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_Scale_01a_43" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_SoapDispenser_01a4" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_SupplyCart_02a_28"
+            {
+            }
+
+            def Xform "Geo_W_WallCornerBase_08" (
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Environments/Hospital/Props/Geo_W_WallCornerBase.usd@
+            )
+            {
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (-9.640057373046876, -2.849208984375, 0.00004052734375001421)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "Geo_M2_BaseWallCorner3_04" (
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Environments/Hospital/Props/Geo_M2_BaseWallCorner_5.usd@
+            )
+            {
+                quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (-10.83968017578125, 5.350854797363281, 0.0010009155273437642)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "Geo_M3_BackWall6_03" (
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = false
+                kind = "group"
+                prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Environments/Hospital/Props/Geo_M3_BackWall_40.usd@
+            )
+            {
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (-11.737480209408849, -0.7471266392407947, 0.0010021362304687641)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "Geo_M3_BackWall6_04" (
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = false
+                kind = "group"
+                prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Environments/Hospital/Props/Geo_M3_BackWall_40.usd@
+            )
+            {
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (-11.737480209408849, 2.7538652804830925, 0.0010021362304687641)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            over "Geo_M2_WallDoorCorner4" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_Door_01b10" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_SupplyCart_01e2" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_Chair_01a3" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_Computer_02b3" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_BaseWallCorner9" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_Floor12" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrateINside19" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test47" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_DoorFrame49" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_W_WallBase42" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_StairsPlaneHalf8" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test102" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test103" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test104" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_BaseWallSide16" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_BaseWallSide13" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_Floor10"
+            {
+            }
+
+            over "Geo_M2_TrimStrateINside6" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrateINside7" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test48" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_DoorWall2Corner4" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_Door_01b9" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_DoorFrame50" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrateINsideDoor3" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrateINsideDoor4" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_Washbasin_230" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_Mirror_236" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_Washbasin2" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_Mirror2" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_TrashCan_2" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_TrashCan_1" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M1_WallClose_1032"
+            {
+            }
+
+            over "Geo_M1_TopTrim12" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M1_WallPanel11" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M1_TrimStrateInside30" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M1_TrimStrateInside31" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M1_WallPanel10" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M1_TopTrim11" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_DoorFrame52" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test20" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test21" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test22" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test23" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test24" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test25" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test26" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test27" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test28" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test29" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_Ceiling10"
+            {
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (-6.057660381405455, 15.85887969970703, 3.0010048828125004)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            over "Light_test49" (
+                active = false
+            )
+            {
+            }
+
+            over "Light_test50" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_SupplyCart_01e9" (
+                active = false
+            )
+            {
+                quatd xformOp:orient = (0.7660427093505859, 0, 0, -0.6427896759055902)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (6.386475264941367, 13.580334472656249, 0.0010006103515625142)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            over "Geo_M2_Ceiling9"
+            {
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (0.9626394565095691, 15.85194366455078, 3.0010048828125004)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
         }
     }
@@ -10955,8 +12106,9 @@ def Xform "World"
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
     }
 
-
-    def Xform "machine"
+    def Xform "machine" (
+        active = true
+    )
     {
         token visibility = "inherited"
         quatd xformOp:orient = (1, 0, 0, 0)

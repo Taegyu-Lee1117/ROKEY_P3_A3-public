@@ -1537,7 +1537,7 @@ class BaseSceneTests(unittest.TestCase):
         self.assertEqual([], report["physics_scenes"])
         self.assertEqual(22, len(report["graphs"]))
         robots = {r["prim"] for r in report["robot_references"]}
-        self.assertEqual({"/World/manipulator/m0617", "/World/ridgeback_ur5"}, robots)
+        self.assertEqual({"/World/ridgeback_ur5"}, robots)
         self.assertAlmostEqual(2.7715, report["top_level"]["/World"]["translate"][1], places=3)
         self.assertEqual([0.5, 0.5, 0.5], report["top_level"]["/World/Conveyor"]["scale"])
 
