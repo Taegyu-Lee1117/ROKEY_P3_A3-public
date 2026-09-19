@@ -563,6 +563,8 @@ def run(args):
             log(f"base_scene usd={args.base_usd} pharmacy_origin={args.pharmacy_origin} {json.dumps(info)}")
             if info["missing"]:
                 log(f"WARN base_scene deactivate paths not found: {info['missing']}")
+            if info["articulations"]:
+                log(f"WARN base_scene articulations this stage does not drive: {info['articulations']}")
             for _ in range(10):
                 simulation_app.update()
         layout = room(args)
