@@ -1709,7 +1709,13 @@ def run(args):
                         cell.robot.apply_action(cell._action(joint_positions=np.array(list(targets.values())),
                                                              joint_indices=indices))
                     if closed is not None and closed != cell.holding():
-                        cell.suck(closed, state["pouch"])
+                        if closed:  # the belt pouch or a pouch already on the deck, nearest the TCP (VA-1)
+                            candidates = [pool_objects[index] for index in state["carried"]]
+                            if state["pouch"] is not None and state["pouch"] not in candidates:
+                                candidates.append(state["pouch"])
+                            cell.suck_nearest(candidates)
+                        else:
+                            cell.suck(False, None)
                 if arm is not None and args.ros_refill_selfdemo:
                     arm_tour_update()
                 elif arm_ros is not None and arm is not None:
