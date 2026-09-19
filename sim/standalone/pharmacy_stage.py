@@ -160,6 +160,10 @@ def build_parser():
     parser.add_argument("--belt-fail-closed", action="store_true",
                         help="contract 11.1 proposal, off by default: a missing pouch velocity is not a settle sample, "
                              "and a pouch that leaves the belt keeps it occupied (pouch left in place) until reset")
+    parser.add_argument("--gripper-command-seq", action="store_true",
+                        help="ros mode with --ur5, off by default: apply /isaac/amr_1/gripper/command_seq "
+                             "(contract 11.6 GripperCommand as JSON), ignore the Bool gripper command from the "
+                             "start, and publish /isaac/amr_1/gripper/state (GripperState) at 10 Hz")
     parser.add_argument("--belt-observation", action="store_true",
                         help="ros mode, off by default: also publish /isaac/pharmacy/belt_observation (contract 11.6 "
                              "BeltObservation as JSON) at 5 Hz from the same belt state as /isaac/pharmacy/belt")
@@ -420,6 +424,8 @@ def validate(args):
         # The UR5 has to pick the pouch itself; a timed stand-in would free the belt instead (CPS plan test 6).
         problems.append(f"--ur5 cannot run with --ros-pick-stand-in-s {args.ros_pick_stand_in_s:g} (presets set 5); "
                         "give --ros-pick-stand-in-s 0")
+    if getattr(args, "gripper_command_seq", False) and not (getattr(args, "ur5", False) and args.mode == "ros"):
+        problems.append("--gripper-command-seq needs --ur5 and --mode ros (it drives the UR5 suction)")
     return problems
 
 
@@ -547,7 +553,10 @@ def run(args):
                 arm_ros.add_rail_topics(RAIL_JOINTS_V2 if args.scene == "v2" else RAIL_JOINTS)
                 if args.scene == "v2":
                     arm_ros.add_inventory_topic()
-            ros = JsonBridge(extra_publish=(bridge.BELT_OBSERVATION,) if args.belt_observation else ())
+            ros = JsonBridge(
+                extra_publish=((bridge.BELT_OBSERVATION,) if args.belt_observation else ())
+                + ((bridge.GRIPPER_STATE,) if args.gripper_command_seq else ()),
+                extra_subscribe=(bridge.GRIPPER_COMMAND_SEQ,) if args.gripper_command_seq else ())
 
         from isaacsim.core.api import World
         from isaacsim.core.api.objects import DynamicCuboid, GroundPlane
@@ -816,6 +825,8 @@ def run(args):
                  "pick_notices_ignored_ur5": 0, "obs_mode": obslib.MODE_SIM_SENSOR, "obs_zone": obslib.ZONE_UNKNOWN}
         physics_steps = obslib.StepCounter()  # one counter for every Isaac observation seq (belt now, gripper next)
         pouch_motion = obslib.MotionTracker(args.settle_speed, args.settle_time_s)
+        gripper_gate = obslib.GripperCommandGate()  # --gripper-command-seq
+        state["gripper_bool_ignored"] = 0
 
         log(f"start mode={args.mode} isaac={clock.isaac_version_string()} belt_start={args.belt_start} "
             f"length={args.belt_length} width={args.belt_width} yaw={args.belt_yaw} speed={args.belt_speed} "
@@ -883,6 +894,17 @@ def run(args):
                 f"xyz={common.format_values(position)} "
                 f"yaw={world_yaw:.4f} along={along:.4f} lateral={lateral:.4f} rel_yaw={yaw:.4f} "
                 f"seed={args.seed} epoch={state['epoch']}")
+
+        def apply_suction(close):
+            """UR5 suction on the ROS path: close on the belt pouch or a pouch already on the deck, nearest the TCP
+            (VA-1); a close with nothing in reach is a logged miss."""
+            if close:
+                candidates = [pool_objects[index] for index in state["carried"]]
+                if state["pouch"] is not None and state["pouch"] not in candidates:
+                    candidates.append(state["pouch"])
+                cell.suck_nearest(candidates)
+            else:
+                cell.suck(False, None)
 
         def dispense(request_id, order_id):
             if model.is_resend(request_id, order_id) and state["pouch"] is not None:
@@ -1023,6 +1045,7 @@ def run(args):
             state["epoch"] = epoch
             state["spawned"] = 0
             state["obs_mode"] = obslib.MODE_SIM_SENSOR
+            gripper_gate.reset()  # command_seq starts again at 1 after RESET_DONE
             ok, message = injection.outcome()
             log(f"reset done epoch={epoch} ok={ok} message={message}")
             log_surface(f"after_sim_reset epoch={epoch}")
@@ -1677,6 +1700,7 @@ def run(args):
         next_belt = started
         next_arm_states = started
         next_ur5_states = started
+        next_gripper = started
         updates = 0
         reason = "app_stopped"
         headless = args.headless or args.livestream
@@ -1762,14 +1786,24 @@ def run(args):
                         indices = np.array([cell.robot.get_dof_index(name) for name in targets])
                         cell.robot.apply_action(cell._action(joint_positions=np.array(list(targets.values())),
                                                              joint_indices=indices))
+                    if args.gripper_command_seq:  # only command_seq applies; the Bool is ignored from the start
+                        if closed is not None:
+                            state["gripper_bool_ignored"] += 1
+                        closed = None
+                        for text in ros.take(bridge.GRIPPER_COMMAND_SEQ):
+                            command, errors = bridge.decode(bridge.GRIPPER_COMMAND_SEQ, text)
+                            if errors:
+                                log(f"gripper command_seq dropped errors={errors} data={text!r}")
+                                continue
+                            applies, why = gripper_gate.accept(command, state["epoch"])
+                            if not applies:
+                                log(f"gripper command_seq ignored seq={command['command_seq']} reason={why}")
+                                continue
+                            log(f"gripper command_seq applied seq={command['command_seq']} close={command['close']}")
+                            if command["close"] != cell.holding():
+                                apply_suction(command["close"])
                     if closed is not None and closed != cell.holding():
-                        if closed:  # the belt pouch or a pouch already on the deck, nearest the TCP (VA-1)
-                            candidates = [pool_objects[index] for index in state["carried"]]
-                            if state["pouch"] is not None and state["pouch"] not in candidates:
-                                candidates.append(state["pouch"])
-                            cell.suck_nearest(candidates)
-                        else:
-                            cell.suck(False, None)
+                        apply_suction(closed)
                 if arm is not None and args.ros_refill_selfdemo:
                     arm_tour_update()
                 elif arm_ros is not None and arm is not None:
@@ -1809,6 +1843,12 @@ def run(args):
                     ur5_ros.publish_joint_states(sim_now(), positions[cell.arm_idx], velocities[cell.arm_idx])
                     ur5_ros.publish_holding(cell.holding())
                 next_ur5_states = common.next_publish_time(next_ur5_states, now, refill.JOINT_STATES_HZ)
+            if args.gripper_command_seq and ros is not None and cell is not None and now >= next_gripper:
+                ros.publish(bridge.GRIPPER_STATE, bridge.encode(
+                    bridge.GRIPPER_STATE, stamp=bridge.stamp(sim_now()),
+                    **obslib.gripper_fields(state["epoch"], physics_steps.seq, gripper_gate.last_applied,
+                                            cell.holding())))
+                next_gripper = common.next_publish_time(next_gripper, now, 10.0)
             if ros is not None and now >= next_belt:
                 st = model.state()
                 ros.publish(bridge.BELT, bridge.encode(bridge.BELT, stamp=bridge.stamp(sim_now()), epoch=state["epoch"],
@@ -1842,6 +1882,7 @@ def run(args):
             f"rtf={sim_elapsed / elapsed if elapsed > 0 else 0.0:.3f} dispensed={state['spawned']} "
             f"render_products={cell.render_products if cell is not None else 0} "
             f"ur5={'on' if cell is not None else 'off'} pick_notices_ignored_ur5={state['pick_notices_ignored_ur5']} "
+            f"gripper_bool_ignored={state['gripper_bool_ignored']} "
             f"contact_watch={'on' if contact_watch is not None else 'off'}")
     except Exception as exc:
         import traceback
@@ -1873,7 +1914,7 @@ def run(args):
 class JsonBridge:
     """std_msgs/String publishers and subscribers for the JSON topics, on Isaac's internal rclpy."""
 
-    def __init__(self, extra_publish=()):
+    def __init__(self, extra_publish=(), extra_subscribe=()):
         import rclpy
         from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
         from std_msgs.msg import String
@@ -1894,7 +1935,8 @@ class JsonBridge:
         self._publishers = {topic: self.node.create_publisher(String, topic, profile(topic))
                             for topic in (bridge.DISPENSE_RESPONSE, bridge.RESET_RESPONSE, bridge.BELT, bridge.EVENTS,
                                           *extra_publish)}
-        self._inbox = {bridge.DISPENSE_REQUEST: [], bridge.RESET_REQUEST: [], bridge.PICK_NOTICE: []}
+        self._inbox = {bridge.DISPENSE_REQUEST: [], bridge.RESET_REQUEST: [], bridge.PICK_NOTICE: [],
+                       **{topic: [] for topic in extra_subscribe}}
         for topic in self._inbox:
             self.node.create_subscription(String, topic, lambda msg, t=topic: self._inbox[t].append(msg.data),
                                           profile(topic))

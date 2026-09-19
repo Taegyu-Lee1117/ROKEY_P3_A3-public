@@ -38,10 +38,12 @@ class StageWiringTests(unittest.TestCase):
     def test_ros_ur5_path_offers_belt_and_deck_pouches(self):
         ros_ur5 = self.stage[self.stage.index("if ur5_ros is not None and cell is not None:"):
                              self.stage.index("if arm is not None and args.ros_refill_selfdemo:")]
-        self.assertIn('[pool_objects[index] for index in state["carried"]]', ros_ur5)
-        self.assertIn('candidates.append(state["pouch"])', ros_ur5)
-        self.assertIn("cell.suck_nearest(candidates)", ros_ur5)
-        self.assertIn("cell.suck(False, None)", ros_ur5)
+        self.assertIn("apply_suction(closed)", ros_ur5)
+        suction = self.stage[self.stage.index("def apply_suction(close):"):self.stage.index("def dispense(")]
+        self.assertIn('[pool_objects[index] for index in state["carried"]]', suction)
+        self.assertIn('candidates.append(state["pouch"])', suction)
+        self.assertIn("cell.suck_nearest(candidates)", suction)
+        self.assertIn("cell.suck(False, None)", suction)
 
     def test_selfdemo_path_is_unchanged(self):
         self.assertIn('cell.suck(suction == "on", u["pouch"])', self.stage)

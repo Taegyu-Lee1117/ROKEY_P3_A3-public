@@ -101,3 +101,36 @@ def fields(model, epoch, seq, mode, zone, motion, applied):
             "order_id": model.order_id, "mode": mode, "occupancy": occupancy(model),
             "pouch_zone": zone if tracked else ZONE_UNKNOWN, "pouch_motion": motion if tracked else MOTION_UNKNOWN,
             "belt_motion": MOTION_UNKNOWN, "belt_command_applied": applied}
+
+
+# GripperState.msg (contract 11.6). The stage's suction is attach-by-distance plus teleport: always VIRTUAL.
+STATE_UNKNOWN, STATE_RELEASED, STATE_HELD = 0, 1, 2
+GRIPPER_MODE_UNKNOWN, GRIPPER_MODE_VIRTUAL, GRIPPER_MODE_PHYSICAL = 0, 1, 2
+
+
+class GripperCommandGate:
+    """GripperCommand (command_seq) filter. A command applies once: another epoch or a command_seq not above the last
+    applied one is ignored (resends are idempotent). Applied means processed: a close with nothing in reach counts.
+    reset() on RESET_DONE puts the counter back to 0 until the arm's first command (seq 1)."""
+
+    def __init__(self):
+        self.last_applied = 0
+
+    def reset(self):
+        self.last_applied = 0
+
+    def accept(self, message, epoch):
+        """(apply, reason) for a decoded command message in the stage's current epoch."""
+        if message["epoch"] != epoch:
+            return False, f"epoch {message['epoch']} is not current {epoch}"
+        if message["command_seq"] <= self.last_applied:
+            return False, f"command_seq {message['command_seq']} is not above {self.last_applied}"
+        self.last_applied = message["command_seq"]
+        return True, ""
+
+
+def gripper_fields(epoch, seq, last_applied, holding):
+    """GripperState fields for bridge.encode. holding None = no gripper to read: STATE_UNKNOWN."""
+    state = STATE_UNKNOWN if holding is None else (STATE_HELD if holding else STATE_RELEASED)
+    return {"epoch": epoch, "seq": seq, "last_applied_command_seq": last_applied, "state": state,
+            "mode": GRIPPER_MODE_VIRTUAL if holding is not None else GRIPPER_MODE_UNKNOWN}
