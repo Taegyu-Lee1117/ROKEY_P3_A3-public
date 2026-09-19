@@ -9,7 +9,7 @@
 - test_reset_done_while_waiting_for_the_nav2_server: Nav2 서버가 뜨기 전에 RESET_DONE 이 온다.
   서버가 뜬 뒤에도 Nav2 goal 을 보내지 않고, GoToZone 은 reset 으로 끝난다(F1).
 
-cancel 종결 대기는 계약값 10 s 를 그대로 쓴다. 시험 시간을 줄이려고 값을 바꾸지 않는다(이 파일 전체 약 50 s).
+cancel 종결 대기는 계약값 10 s 를 그대로 쓴다. 시험 시간을 줄이려고 값을 바꾸지 않는다(이 파일 전체 약 70 s).
 CI 는 패키지 시험을 순서대로(--executor sequential) 돌리고 발견 범위를 LOCALHOST 로 좁힌다.
 그 위에서 시험마다 전용 네임스페이스를 써서 다른 시험의 노드·액션과 이름이 겹치지 않게 한다.
 `/events` 는 계약상 전역 이름이라 네임스페이스를 붙이지 않는다.
@@ -121,7 +121,7 @@ class Rig:
     fleet 의 executor 는 `fleet_node.main` 과 같은 기본값(`MultiThreadedExecutor()`)을 쓴다.
     """
 
-    def __init__(self, namespace, tmp_path):
+    def __init__(self, namespace, tmp_path, fleet_threads=None):
         zones = tmp_path / 'zones.yaml'
         zones.write_text(ZONES, encoding='utf-8')
         params = tmp_path / 'fleet.yaml'
@@ -133,7 +133,8 @@ class Rig:
         self.fleet = FleetNode()
         self.driver = Driver(namespace)
         self.nav2 = None
-        self.executors = {'fleet': MultiThreadedExecutor(), 'driver': MultiThreadedExecutor(num_threads=2),
+        self.executors = {'fleet': MultiThreadedExecutor(num_threads=fleet_threads),
+                          'driver': MultiThreadedExecutor(num_threads=2),
                           'nav2': MultiThreadedExecutor(num_threads=4)}
         self.executors['fleet'].add_node(self.fleet)
         self.executors['driver'].add_node(self.driver)
@@ -199,7 +200,27 @@ def rig(request, tmp_path):
     rig.close()
 
 
+#: 코어가 적은 호스트를 흉내 낸다. fleet 의 실행 콜백(결과 대기)이 스레드 하나를 잡으면
+#: tick·액션 서버·구독·Nav2 클라이언트 응답이 남은 하나를 나눠 쓴다.
+TWO_THREADS = 2
+
+
+@pytest.fixture
+def rig_two_threads(request, tmp_path):
+    rig = Rig(f'l2_fleet_{request.node.name.split("[")[0]}', tmp_path, fleet_threads=TWO_THREADS)
+    yield rig
+    rig.close()
+
+
 def test_cancel_while_nav2_is_slow_to_accept(rig):
+    _cancel_while_nav2_is_slow_to_accept(rig)
+
+
+def test_cancel_while_nav2_is_slow_to_accept_on_two_fleet_threads(rig_two_threads):
+    _cancel_while_nav2_is_slow_to_accept(rig_two_threads)
+
+
+def _cancel_while_nav2_is_slow_to_accept(rig):
     nav2 = rig.start_nav2(accept_delay_s=SLOW_ACCEPT_S)
     rig.wait_ready()
     handle = rig.send()
@@ -213,6 +234,14 @@ def test_cancel_while_nav2_is_slow_to_accept(rig):
 
 
 def test_unanswered_cancel_still_ends_the_goal(rig):
+    _unanswered_cancel_still_ends_the_goal(rig)
+
+
+def test_unanswered_cancel_still_ends_the_goal_on_two_fleet_threads(rig_two_threads):
+    _unanswered_cancel_still_ends_the_goal(rig_two_threads)
+
+
+def _unanswered_cancel_still_ends_the_goal(rig):
     nav2 = rig.start_nav2(answer_cancel=False)
     rig.wait_ready()
     handle = rig.send()

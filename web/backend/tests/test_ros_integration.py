@@ -21,24 +21,30 @@ os.environ.setdefault("ROS_DOMAIN_ID", "119")
 
 pytestmark = pytest.mark.ros
 
-rclpy = pytest.importorskip("rclpy", reason="-m ros 로 부르려면 워크스페이스를 source 해야 한다")
+# rclpy 를 모듈 수준에서 import 하지 않는다. importorskip 을 쓰면 rclpy 가 없는 환경에서 이 모듈이
+# 수집 단계에 통째로 skip 되고, 그러면 위 docstring 이 약속한 것과 반대가 된다 — 마커로 뺀 것이 아니라
+# 조용히 넘어간 것이 되고, 같은 시험이 환경에 따라 deselected 와 skipped 사이를 오간다.
+# (9/20 CI 첫 실행에서 실제로 그랬다. 로컬은 deselected 1, 러너는 skipped 1.)
+# 아래 import 는 전부 함수 안에 있다. rclpy 없이도 수집되고 -m 으로만 빠지며, `-m ros` 로 부르면 실패한다.
 
 
 def _imports():
+    import rclpy
+
     from rclpy.node import Node
     from rosgraph_msgs.msg import Clock as ClockMsg
     from std_msgs.msg import Bool
 
     from rokey_p3_interfaces.msg import Event
     from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, sensor_qos
-    return Node, ClockMsg, Bool, Event, heartbeat_qos, latched_qos, sensor_qos
+    return rclpy, Node, ClockMsg, Bool, Event, heartbeat_qos, latched_qos, sensor_qos
 
 
 async def _run_once():
     from app.ros_bridge import RosBridge
     from app.state import WorldState
 
-    Node, ClockMsg, Bool, Event, heartbeat_qos, latched_qos, sensor_qos = _imports()
+    rclpy, Node, ClockMsg, Bool, Event, heartbeat_qos, latched_qos, sensor_qos = _imports()
 
     state = WorldState()
     bridge = RosBridge(state, robot_id="amr_1")

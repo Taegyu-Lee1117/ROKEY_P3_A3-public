@@ -26,7 +26,8 @@ SLOT_PREFIX = 'amr_1/deck_slot_'
 BORROWED = ('_accept_pick', '_execute_pick', '_run_pick', '_interlock', '_wait_for_pouch', '_pouch_pose_in_base',
             '_wait_for_hold', '_stopped_outcome', '_publish_feedback', '_end_goal', 'set_gripper', 'gripper_closed',
             'dropped', 'base_stopped', 'gripper_holding', 'belt_state', 'latest_pouches', 'epoch', 'set_goal_active',
-            'goal_active', 'fenced', 'generation', 'fence_moved', 'stop_homing', 'homing')
+            'goal_active', 'fenced', 'generation', 'fence_moved', 'stop_homing', 'homing', 'feedback_lost',
+            'gripper_command_result', '_wait_for_command', '_wait_for_release')
 
 
 class _Time:
@@ -93,6 +94,8 @@ class Rig:
         node._goal_generation = 0
         node._clock_watch = arm.ClockWatch(0.0)
         node._cabinet_frame = CABINET
+        node._gripper_command_pub = None           # gripper_observation=bool(기본). state 경로는 별도 시험 파일
+        node._placement_enabled = False             # placement_check_enabled=false(기본). 안착 확인은 별도 시험 파일
         node._deck_slot_prefix = SLOT_PREFIX
         node._pick_timeout = 60.0
         node._detection_timeout = 5.0
