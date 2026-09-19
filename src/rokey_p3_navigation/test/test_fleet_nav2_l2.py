@@ -1,0 +1,239 @@
+"""L2. fleet 과 fake Nav2(`NavigateToPose` 서버)로 결함 후보 F1·F2 를 재현한다. 계약 v1 6절·7절.
+
+- test_cancel_while_nav2_is_slow_to_accept: GoToZone 을 취소했는데 Nav2 수락 응답이 늦게 온다.
+  수락되는 즉시 Nav2 goal 에 cancel 이 가고, GoToZone 은 canceled 로 끝난다(F1).
+- test_unanswered_cancel_still_ends_the_goal: Nav2 가 cancel 을 거절하고 goal 도 끝내지 않는다.
+  GoToZone 은 cancel 종결 대기(계약 7절 10 s wall) 뒤에 끝나고, 다음 GoToZone 을 받는다(F2).
+- test_acceptance_after_giving_up_is_canceled: 수락 응답이 cancel 종결 대기보다 늦게 온다.
+  GoToZone 은 먼저 끝나고, 늦게 수락된 Nav2 goal 에도 cancel 이 간다(F1·F2).
+- test_reset_done_while_waiting_for_the_nav2_server: Nav2 서버가 뜨기 전에 RESET_DONE 이 온다.
+  서버가 뜬 뒤에도 Nav2 goal 을 보내지 않고, GoToZone 은 reset 으로 끝난다(F1).
+
+cancel 종결 대기는 계약값 10 s 를 그대로 쓴다. 시험 시간을 줄이려고 값을 바꾸지 않는다(이 파일 전체 약 50 s).
+CI 는 패키지 시험을 순서대로(--executor sequential) 돌리고 발견 범위를 LOCALHOST 로 좁힌다.
+그 위에서 시험마다 전용 네임스페이스를 써서 다른 시험의 노드·액션과 이름이 겹치지 않게 한다.
+`/events` 는 계약상 전역 이름이라 네임스페이스를 붙이지 않는다.
+"""
+
+import threading
+import time
+
+import pytest
+
+pytest.importorskip('nav2_msgs', reason='CI 에 nav2_msgs 미설치 — fleet L2(F1·F2) 미실행')
+
+import rclpy  # noqa: E402
+from action_msgs.msg import GoalStatus  # noqa: E402
+from nav2_msgs.action import NavigateToPose  # noqa: E402
+from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse  # noqa: E402
+from rclpy.callback_groups import ReentrantCallbackGroup  # noqa: E402
+from rclpy.executors import MultiThreadedExecutor  # noqa: E402
+from rclpy.node import Node  # noqa: E402
+from std_msgs.msg import Bool  # noqa: E402
+
+from rokey_p3_interfaces.action import GoToZone  # noqa: E402
+from rokey_p3_interfaces.msg import Event  # noqa: E402
+from rokey_p3_navigation.fleet_node import FleetNode  # noqa: E402
+from rokey_p3_navigation.goal_guard import CANCEL_WAIT_S  # noqa: E402
+from rokey_p3_navigation.qos_profiles import HEARTBEAT, RELIABLE  # noqa: E402
+
+ZONES = """frame: map
+zones:
+  load:   {kind: load, x: 1.0, y: 0.0, yaw: 0.0, tol_xy: 0.05, tol_yaw: 0.05}
+  dock_1: {kind: dock, x: 0.0, y: 0.0, yaw: 0.0, tol_xy: 0.10, tol_yaw: 0.10}
+"""
+
+#: fleet 은 5 Hz(wall) tick 에서 취소를 보고, 결과 대기는 0.1 s 마다 마감을 본다.
+#: 상한은 그 두 주기(0.3 s)에 액션 왕복과 CI 러너의 스케줄 지연을 넉넉히 더한 값이다.
+#: 하한은 두지 않는다. 마감은 닫기 시작한 시각부터 재므로 취소 요청 시각보다 이르게 끝날 수 없다.
+SLACK_S = 5.0
+#: Nav2 수락 응답이 늦게 오는 시간. 취소(1 s)보다 늦고 cancel 종결 대기보다 이르다.
+SLOW_ACCEPT_S = 3.0
+#: 포기한 뒤에 수락되도록, 취소(1 s) + cancel 종결 대기(10 s) 뒤에 수락한다.
+LATE_ACCEPT_S = 1.0 + CANCEL_WAIT_S + 2.0
+CANCEL_AFTER_S = 1.0
+
+
+class FakeNav2(Node):
+    """`<ns>/navigate_to_pose` 서버. 수락 지연·cancel 응답을 시험마다 정한다. 끝까지 가지 않는다."""
+
+    def __init__(self, namespace, accept_delay_s=0.0, answer_cancel=True):
+        super().__init__('fake_nav2', namespace=namespace)
+        self.accept_delay_s = accept_delay_s
+        self.answer_cancel = answer_cancel
+        self.goals = []      # 수락 요청을 받은 wall 시각
+        self.cancels = []    # cancel 요청을 받은 wall 시각
+        self.stop = threading.Event()
+        self.server = ActionServer(
+            self, NavigateToPose, 'navigate_to_pose',
+            execute_callback=self._execute, goal_callback=self._on_goal,
+            cancel_callback=self._on_cancel, callback_group=ReentrantCallbackGroup())
+
+    def _on_goal(self, goal):
+        self.goals.append(time.monotonic())
+        time.sleep(self.accept_delay_s)
+        return GoalResponse.ACCEPT
+
+    def _on_cancel(self, goal_handle):
+        self.cancels.append(time.monotonic())
+        return CancelResponse.ACCEPT if self.answer_cancel else CancelResponse.REJECT
+
+    def _execute(self, goal_handle):
+        while not self.stop.is_set():
+            if goal_handle.is_cancel_requested:
+                goal_handle.canceled()
+                return NavigateToPose.Result()
+            time.sleep(0.05)
+        goal_handle.abort()
+        return NavigateToPose.Result()
+
+
+class Driver(Node):
+    """orchestrator 대역: GoToZone 클라이언트, arm/at_home heartbeat, /events 발행."""
+
+    def __init__(self, namespace):
+        super().__init__('l2_driver', namespace=namespace)
+        self.client = ActionClient(self, GoToZone, f'/{namespace}/go_to_zone',
+                                   callback_group=ReentrantCallbackGroup())
+        self._at_home = self.create_publisher(Bool, f'/{namespace}/arm/at_home', HEARTBEAT)
+        self._events = self.create_publisher(Event, '/events', RELIABLE)
+        self.create_timer(0.2, lambda: self._at_home.publish(Bool(data=True)))
+
+    def reset_done(self, epoch):
+        self._events.publish(Event(name='RESET_DONE', epoch=epoch))
+
+
+class Rig:
+    """노드들을 한 MultiThreadedExecutor 로 돌린다."""
+
+    def __init__(self, namespace, tmp_path):
+        zones = tmp_path / 'zones.yaml'
+        zones.write_text(ZONES, encoding='utf-8')
+        params = tmp_path / 'fleet.yaml'
+        params.write_text(
+            f'fleet:\n  ros__parameters:\n    robot_namespace: {namespace}\n'
+            f'    zones_file: {zones}\n    dock_zone: dock_1\n', encoding='utf-8')
+        rclpy.init(args=['--ros-args', '--params-file', str(params)])
+        self.namespace = namespace
+        self.fleet = FleetNode()
+        self.driver = Driver(namespace)
+        self.nav2 = None
+        self.executor = MultiThreadedExecutor()
+        self.executor.add_node(self.fleet)
+        self.executor.add_node(self.driver)
+        self.thread = threading.Thread(target=self.executor.spin, daemon=True)
+        self.thread.start()
+
+    def start_nav2(self, **kwargs):
+        self.nav2 = FakeNav2(self.namespace, **kwargs)
+        self.executor.add_node(self.nav2)
+        return self.nav2
+
+    def wait_ready(self, timeout_s=10.0):
+        """go_to_zone 서버가 보이고 fleet 이 at_home 을 받았다."""
+        assert self.driver.client.wait_for_server(timeout_sec=timeout_s), 'go_to_zone 서버가 안 보인다'
+        _until(lambda: self.fleet._at_home is True, timeout_s, 'fleet 이 arm/at_home 을 못 받았다')
+
+    def send(self, zone_id='load'):
+        future = self.driver.client.send_goal_async(GoToZone.Goal(zone_id=zone_id))
+        _until(future.done, 5.0, 'GoToZone 수락 응답이 없다')
+        handle = future.result()
+        assert handle.accepted, 'fleet 이 GoToZone 을 거부했다'
+        return handle
+
+    def close(self):
+        if self.nav2 is not None:
+            self.nav2.stop.set()
+        nodes = [node for node in (self.nav2, self.driver, self.fleet) if node is not None]
+        _until(lambda: not self.fleet._accepted, 5.0, 'fleet 의 GoToZone 이 안 끝났다')
+        self.executor.shutdown(timeout_sec=5.0)
+        self.thread.join(timeout=5.0)
+        for node in nodes:
+            for entity in list(node.waitables):
+                if isinstance(entity, (ActionServer, ActionClient)):
+                    entity.destroy()
+            node.destroy_node()
+        rclpy.try_shutdown()
+
+
+def _until(condition, timeout_s, message):
+    deadline = time.monotonic() + timeout_s
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError(message)
+        time.sleep(0.02)
+
+
+def _result(handle, timeout_s):
+    """(status, message, 받은 wall 시각)."""
+    future = handle.get_result_async()
+    _until(future.done, timeout_s, f'{timeout_s:g} s 안에 GoToZone 결과가 오지 않았다')
+    response = future.result()
+    return response.status, response.result.message, time.monotonic()
+
+
+@pytest.fixture
+def rig(request, tmp_path):
+    rig = Rig(f'l2_fleet_{request.node.name.split("[")[0]}', tmp_path)
+    yield rig
+    rig.close()
+
+
+def test_cancel_while_nav2_is_slow_to_accept(rig):
+    nav2 = rig.start_nav2(accept_delay_s=SLOW_ACCEPT_S)
+    rig.wait_ready()
+    handle = rig.send()
+    time.sleep(CANCEL_AFTER_S)
+    handle.cancel_goal_async()
+
+    status, message, _ = _result(handle, SLOW_ACCEPT_S + SLACK_S)
+    assert (status, message) == (GoalStatus.STATUS_CANCELED, 'canceled')
+    assert len(nav2.goals) == 1
+    _until(lambda: nav2.cancels, 2.0, '늦게 수락된 Nav2 goal 에 cancel 이 가지 않았다')
+
+
+def test_unanswered_cancel_still_ends_the_goal(rig):
+    nav2 = rig.start_nav2(answer_cancel=False)
+    rig.wait_ready()
+    handle = rig.send()
+    _until(lambda: nav2.goals, 5.0, 'Nav2 가 goal 을 못 받았다')
+    time.sleep(CANCEL_AFTER_S)
+    canceled_at = time.monotonic()
+    handle.cancel_goal_async()
+
+    status, message, ended_at = _result(handle, CANCEL_WAIT_S + SLACK_S)
+    assert (status, message) == (GoalStatus.STATUS_CANCELED, 'canceled')
+    assert nav2.cancels, 'fleet 이 Nav2 에 cancel 을 보내지 않았다'
+    assert ended_at - canceled_at >= CANCEL_WAIT_S
+
+    nav2.answer_cancel = True
+    rig.send()   # _accepted 가 풀려 다음 goal 을 받는다
+
+
+def test_acceptance_after_giving_up_is_canceled(rig):
+    nav2 = rig.start_nav2(accept_delay_s=LATE_ACCEPT_S)
+    rig.wait_ready()
+    handle = rig.send()
+    time.sleep(CANCEL_AFTER_S)
+    handle.cancel_goal_async()
+
+    status, message, _ = _result(handle, CANCEL_WAIT_S + SLACK_S)
+    assert (status, message) == (GoalStatus.STATUS_CANCELED, 'canceled')
+    assert not nav2.cancels, '수락 전인데 cancel 이 갔다'
+    _until(lambda: nav2.cancels, LATE_ACCEPT_S + SLACK_S,
+           '포기한 뒤 늦게 수락된 Nav2 goal 에 cancel 이 가지 않았다')
+
+
+def test_reset_done_while_waiting_for_the_nav2_server(rig):
+    rig.wait_ready()
+    handle = rig.send()
+    time.sleep(CANCEL_AFTER_S)
+    rig.driver.reset_done(epoch=1)
+    time.sleep(CANCEL_AFTER_S)
+    nav2 = rig.start_nav2()
+
+    status, message, _ = _result(handle, SLACK_S * 2)
+    assert (status, message) == (GoalStatus.STATUS_ABORTED, 'reset')
+    time.sleep(CANCEL_AFTER_S)
+    assert nav2.goals == [], '리셋 뒤에 Nav2 goal 이 나갔다'
+

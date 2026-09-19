@@ -1,6 +1,6 @@
 """fleet 의 결과 대기가 cancel 종결 대기 뒤에 끝나는가(결함 후보 F2).
 
-`fleet_node` 는 rclpy·nav2_msgs·tf2_ros 를 import 한다. 그중 하나라도 없는 환경(Mac, ros-base CI 이미지)에서는 건너뛴다.
+`fleet_node` 는 nav2_msgs 를 import 한다. nav2_msgs 가 없는 환경(Mac, 설치 전 CI 이미지)에서는 건너뛴다.
 """
 
 import threading
@@ -8,9 +8,7 @@ from concurrent.futures import Future
 
 import pytest
 
-pytest.importorskip('rclpy')
-pytest.importorskip('nav2_msgs')
-pytest.importorskip('tf2_ros')
+pytest.importorskip('nav2_msgs', reason='CI 에 nav2_msgs 미설치 — fleet _wait_for 시험 미실행')
 
 from rokey_p3_navigation.fleet_node import _wait_for  # noqa: E402
 
