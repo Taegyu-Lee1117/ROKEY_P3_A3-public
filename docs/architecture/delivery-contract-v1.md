@@ -730,23 +730,72 @@ A1 은 이 절의 보강 묶음 이름이다.
 isaac: `POUCH_LOST`(추적 소실·벨트 밖 이탈), `BELT_AT_END_TIMEOUT`(종단 도착 시한 초과).
 사유별로 이름을 나눈다(`detail` 은 판정에 쓰지 않는다). 확정 뒤 SIM 구현과 adapter 의 Isaac 이벤트 허용 목록을 같은 PR 에서 바꾼다. 그 전에는 내지 않는다.
 
-### 11.6 병행 관측 토픽 (이름 예고)
+### 11.6 병행 관측 토픽
 
-기존 토픽은 스텁·시연 경로용으로 그대로 둔다. 아래는 새 이름 추가(9절상 호환)다. 타입은 추가 PR 에서 정한다.
+기존 토픽은 스텁·시연 경로용으로 그대로 둔다. 아래는 새 이름·타입 추가(9절상 호환)다. 기존 msg·srv·action 은 바꾸지 않는다.
 물리 피킹 경로는 해당 새 토픽이 없으면 시작을 거부한다. 기존 Bool·`BeltState` 로 물리 경로를 허가하지 않는다.
+지금은 아무도 발행하지 않는다.
+생산자·소비자 구현은 이 타입 뒤의 PR 에서 한다.
+Isaac JSON 이름과 adapter 변환도 그 PR 에서 한다.
 
-| 이름 | 생산자 | 뜻 |
-| --- | --- | --- |
-| `/pharmacy/belt/observation` (Isaac 쪽 `/isaac/pharmacy/belt_observation`) | isaac | epoch, seq(물리 step 기준), operation, mode, occupancy·`pouch_motion`(UNKNOWN=0/…), `belt_motion`, `belt_command_applied` |
-| `/amr_1/gripper/state` | isaac | epoch, seq, 마지막으로 적용한 명령 seq, UNKNOWN/RELEASED/HELD, VIRTUAL/PHYSICAL |
-| `/amr_1/arm/clear_of_belt` | arm | UNKNOWN/CLEAR/INTRUDING + stamp·seq·epoch. 실측 관절 FK + 링크·파지물 vs 통로 상자(상자 치수는 simulation 제공) |
-| `/amr_1/base/docked` | navigation | 도킹 공차 충족. `base/stopped` 의 뜻은 바꾸지 않는다 |
+| 이름 | 타입 | 생산자 | QoS | 뜻 |
+| --- | --- | --- | --- | --- |
+| `/pharmacy/belt/observation` (Isaac 쪽 `/isaac/pharmacy/belt_observation`) | `BeltObservation` | isaac | H, 5 Hz | `request_id`·`order_id`(operation), `mode`, `occupancy`, `pouch_zone`(ON_BELT/END/OFF_BELT), `pouch_motion`, `belt_motion`, `belt_command_applied` |
+| `/amr_1/gripper/state` | `GripperState` | isaac | H, 10 Hz | `state`(RELEASED/HELD), `mode`(VIRTUAL/PHYSICAL), `last_applied_command_seq` |
+| `/amr_1/gripper/command_seq` | `GripperCommand` | arm | R | `command_seq`, `close` |
+| `/amr_1/arm/clear_of_belt` | `ArmClearance` | arm | H, 10 Hz | `clearance`(CLEAR/INTRUDING), `region`, `margin_m`, `detail`. 실측 관절 FK + 링크·파지물 vs 통로 상자(상자 치수는 simulation 제공) |
+| `/amr_1/base/docked` | `DockingState` | navigation | H, 5 Hz | `docking`(DOCKED/NOT_DOCKED), `zone_id`, `error_xy`·`error_yaw`. 도킹 공차 충족. `base/stopped` 의 뜻은 바꾸지 않는다 |
 
-- `belt_motion` 은 관측 수단이 생길 때까지 UNKNOWN 이다.
+다섯 타입의 공통 규칙:
+- 상태 enum 은 `uint8` 이고 **0 = UNKNOWN** 이다.
+  - 기본값 메시지는 "모름"이다. "비었다·섰다·쥐었다"가 아니다.
+  - 그래서 상태에 `bool` 을 쓰지 않는다. `GripperCommand.close` 는 명령이라 예외다.
+- `header.stamp` = 관측을 만든 sim time 이다. 발행 시각이 아니다.
+- 수신 쪽은 자기 epoch 와 다르면 버린다.
+  - `epoch` = 발행 노드가 본 **마지막 `RESET_DONE` 의 epoch** 다. 리셋 전은 1 이다. `RESET_BEGIN` 을 받았다고 올리지 않는다.
+  - 생산자가 epoch 를 아직 모르면(기동 뒤 첫 `RESET_DONE` 전) 발행하지 않거나 상태를 UNKNOWN 으로 낸다. orchestrator 의 epoch 값을 추측하지 않는다.
+- `seq` 는 **그 관측의 입력이 sim time 으로 앞으로 갔을 때만** 는다. 벨트·그리퍼는 물리 step, 팔은 `joint_states` stamp, 도킹은 odom stamp 다.
+  - 발행 주기와 무관하다. clock 이 멈추면 늘지 않는다.
+  - 발행 사이에 seq 가 건너뛰는 것은 정상이다. 수신 쪽은 "+1"이 아니라 증가했는지만 본다. 늘지 않으면 신선하지 않은 것으로 본다.
+  - isaac 이 내는 관측(`BeltObservation`·`GripperState`)은 같은 물리 step 카운터를 seq 로 쓴다. 두 관측의 앞뒤를 seq 로 비교할 수 있다.
+
+토픽별 규칙:
+- `BeltObservation`
+  - `belt_motion` 은 관측 수단이 생길 때까지 UNKNOWN 이다.
   - 벨트 속도 속성을 다시 읽은 값은 명령 적용 확인이라 `belt_command_applied` 로 따로 둔다.
-  - 피킹 허가에는 `pouch_motion=STOPPED`(seq 증가) + `belt_command_applied` 를 쓴다.
-- `/amr_1/gripper/state` 도입 직후 시뮬 흡착은 가상 attach 라 전부 VIRTUAL 이다. 물리 흡착이 생기기 전까지 **물리 피킹 집계는 0건**이 정상이다.
-- `arm_clear_of_belt` 의 CLEAR 는 L3 에서 FK 와 실제 TCP 를 대조하기 전에는 믿지 않는다.
+  - `belt_command_applied` 는 쓴 값이 아니라 구동 속성을 다시 읽은 값이다. 운동 관측이 아니다.
+  - `pouch_motion=STOPPED` 는 한 표본이 아니라 정착 시간 동안 끊김 없이 정착했을 때만 낸다(기존 `at_end` 와 같은 기준). 속도 미수신·봉투 없음이면 UNKNOWN 이다.
+  - 피킹 허가 = `pouch_zone=ZONE_END` ∧ `pouch_motion=STOPPED` ∧ `belt_command_applied=APPLIED_STOP` ∧ seq 증가 ∧ epoch·`order_id` 일치.
+    - `pouch_zone` 이 없으면 벨트 중간에 끼여 멈춘 봉투를 피킹 허가로 오판한다.
+  - 래치된 `at_end` 는 없다. 래치 값은 기존 `/pharmacy/belt` 에만 있다. 래치 값은 "지금"을 말하지 못한다.
+  - 추적 소실은 fail-closed 에서 `occupancy=OCCUPANCY_UNKNOWN` 이다.
+  - `mode` 는 기본 `MODE_SIM_SENSOR` 다. 스텁 해제(`pick_notice`·stand-in) 직후부터 다음 배출까지는 `MODE_STUB` 이다.
+- `GripperState`·`GripperCommand`
+  - 물리 경로의 흡착 입력은 `GripperState` 뿐이다. 기존 `gripper/holding`(Bool)으로는 파지·해제를 판정하지 않는다.
+  - 흡착 확인 = `state=HELD` 이고 `last_applied_command_seq` 가 닫기 명령의 `command_seq` 이상이다. 명령 전의 HELD 는 파지로 인정하지 않는다.
+  - 해제 확인 = `state=RELEASED` 이고 `last_applied_command_seq` 가 열기 명령의 `command_seq` 이상이다.
+  - `RESET_DONE` 뒤 arm 의 첫 명령은 `command_seq=1` 이다. isaac 의 `last_applied_command_seq` 는 그 명령을 적용하기 전까지 0 이다.
+  - isaac 은 같은 epoch 에서 마지막으로 적용한 seq 이하의 명령을 무시한다(재전송 멱등).
+  - `last_applied_command_seq` 의 "적용"은 명령을 처리한 것이다. 닿는 대상이 없어 붙지 않은 닫기(miss)도 적용이다.
+  - `/amr_1/gripper/command_seq` 를 내는 arm 은 기존 `gripper/command` 에도 같은 값을 낸다.
+  - isaac 은 command_seq 구성으로 기동하면 처음부터 Bool 명령을 무시한다(두 토픽의 도착 순서에 기대지 않는다).
+  - 도입 직후 시뮬 흡착은 가상 attach 라 전부 VIRTUAL 이다. 물리 흡착이 생기기 전까지 **물리 피킹 집계는 0건**이 정상이다.
+- `ArmClearance`
+  - 리셋 barrier(`RESET_BEGIN` 부터 `RESET_DONE` 까지) 동안 UNKNOWN 이다.
+  - `margin_m` 은 통로 상자까지의 최소 거리다. 상자 안이면 음수, 모르면 NaN 이다.
+  - `detail` 은 사람이 읽는 메모다. 판정에 쓰지 않는다.
+  - CLEAR 는 L3 에서 FK 와 실제 TCP 를 대조하기 전에는 믿지 않는다.
+- `DockingState`
+  - `zone_id` = 마지막으로 수락한 `GoToZone` 의 목표 zone 이다.
+  - 다음 수락이나 `RESET_DONE` 에서 `zone_id` 를 바꾸거나 비운다.
+  - goal 이 활성(주행 중)이면 NOT_DOCKED 다.
+  - UNKNOWN 조건(아래 중 하나):
+    - zone 이 readiness 기준으로 준비되지 않음(공차 0·NaN·미설정). fleet 의 readiness 와 **같은 함수**다.
+    - `map`→`base_link` TF 조회 실패
+    - odom 1.0 s(wall) 무수신
+    - AMCL 이 오래됨(문턱은 L3 측정 뒤)
+    - 첫 `RESET_DONE` 전
+  - `error_xy`·`error_yaw` 는 zone 자세와의 오차다(모르면 NaN). 위치 출처는 `map`→`base_link` TF 하나라 출처 필드는 두지 않는다.
 
 ### 11.7 모드별 증거와 시험 벡터
 
