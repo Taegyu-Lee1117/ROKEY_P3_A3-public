@@ -40,6 +40,7 @@ from rokey_p3_navigation.docking import (
 )
 from rokey_p3_navigation.goal_guard import CANCEL, IGNORED, GoalGuard
 from rokey_p3_navigation.qos_profiles import HEARTBEAT, RELIABLE
+from rokey_p3_navigation.topology import is_terminal
 from rokey_p3_navigation.zones import ZonesError, load_zones
 
 #: 인터페이스 v1.1 이 `Event.RESET_DONE` 상수를 넣기 전까지 문자열로 비교한다(계약 10절).
@@ -187,6 +188,9 @@ class FleetNode(Node):
         zone_id = goal.zone_id
         if self._zones is None or zone_id not in self._zones.zones:
             self.get_logger().warn(f'GoToZone 거부: 모르는 구역 {zone_id}')
+            return GoalResponse.REJECT
+        if not is_terminal(zone_id):
+            self.get_logger().warn(f'GoToZone 거부: {zone_id} 는 경유 전용 구역이다(계약 3절)')
             return GoalResponse.REJECT
         if self._accepted:
             self.get_logger().warn(f'GoToZone 거부: 진행 중인 goal 이 있다 ({zone_id})')
