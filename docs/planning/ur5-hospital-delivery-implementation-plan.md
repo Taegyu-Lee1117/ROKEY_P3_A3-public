@@ -4,7 +4,12 @@
 - 검토 기준: `main` `462b143eb38c0faccd3ede63df7878dfe4371517`. 코드 정적 검토이며 Isaac 실행·실측은 하지 않았다.
 - 입력: 사용자가 제공한 Gemini 「P3 조제실 컨베이어 약포지 피킹 및 병원 계층 자율배송 구현 명세서 v1.0.0」.
 - 우선순위: [확정 시나리오](scenario.md) → [배송 계약 v1](../architecture/delivery-contract-v1.md) → 이 제안.
-- 이 PR은 계획과 문서 색인만 추가한다. 계약 채택, 코드 구현, 배포, L3 합격을 뜻하지 않는다.
+- 개정: 목적지 결합·물품 위치 상태·제어권 전환을 재검토했다. [재검토 보고서와 설계 이미지](../analysis/2026-09-19-ur5-delivery-codex-review.md)의 R1–R9와 T01–T10을 함께 적용한다.
+- 이 PR은 계획·검토 문서와 설계 이미지만 추가한다. 계약 채택, 코드 구현, 배포, L3 합격을 뜻하지 않는다.
+
+![명령·운영 관측·독립 평가 구조](../images/ur5-delivery/architecture.svg)
+
+목표 구조다. 기존 모듈과 추가할 guard를 구분했으며 구현 완료를 나타내지 않는다. 인계·제어권·구현 순서 이미지와 상세 전이는 재검토 보고서에 있다.
 
 ## 1. 결론과 구현 범위
 
@@ -44,10 +49,10 @@ Gazebo Classic은 2025년 1월 지원 종료를 안내한다([공식 공지](htt
 | 영역 / 확인한 코드 | 현재 상태 | 다음 구현에서 메울 공백 |
 | --- | --- | --- |
 | [웹 API](../../web/api.md), [trip_fsm.py](../../src/rokey_p3_orchestrator/rokey_p3_orchestrator/trip_fsm.py) | `/api/requests`, 4가지 배송 모드, 정거장 구성·액션·종료 처리 있음 | 계층 경유점과 기존 인계 정거장 연결, 잘못된 계층·중복 주문 거부 검증 |
-| [arm_node.py](../../src/rokey_p3_manipulation/rokey_p3_manipulation/arm_node.py), [UR5 기구학](../../src/rokey_p3_manipulation/rokey_p3_manipulation/ur5_kinematics.py) | `PickPouch` 양방향, IK와 관절 보간, 파지 heartbeat 수신 있음 | 충돌 검증 경로, 연속 파지 감시, 해제·안착 관측. 현재 해제 후 시간 대기로 `POUCH_LOADED/PLACED` 발행 |
+| [arm_node.py](../../src/rokey_p3_manipulation/rokey_p3_manipulation/arm_node.py), [UR5 기구학](../../src/rokey_p3_manipulation/rokey_p3_manipulation/ur5_kinematics.py) | `PickPouch` 양방향 골격, IK와 관절 보간, 파지 heartbeat 수신 있음 | goal에 목적지 zone이 없어 고정 cabinet_frame 사용. 목적지/원본 칸 결합, 실측 종단·충돌 검증, 연속 파지 감시, 해제·안착 관측. 현재 해제 후 시간 대기로 `POUCH_LOADED/PLACED` 발행 |
 | [ur5_cell.py](../../sim/standalone/p3sim/ur5_cell.py) | 고정 받침 UR5 셀·자체 동작 코드 있음 | 이동 베이스에 종속된 articulation·TCP·센서·상판과 ROS 명령 경로의 통합 검증 |
 | [pouch_detector_node.py](../../src/rokey_p3_perception/rokey_p3_perception/pouch_detector_node.py), [pouch_geometry.py](../../src/rokey_p3_perception/rokey_p3_perception/pouch_geometry.py) | RGB·CameraInfo, QR/검출, 설정 폭·거리 기반 위치 추정 | 실제 깊이 또는 보정한 지지 평면, 가림·반사·잘못된 깊이 거부, 이동 후 재검출 |
-| [fleet_node.py](../../src/rokey_p3_navigation/rokey_p3_navigation/fleet_node.py), [base_driver_node.py](../../src/rokey_p3_navigation/rokey_p3_navigation/base_driver_node.py) | `GoToZone`→Nav2, 도착 후 정착 확인, 주행 watchdog | 실제 장면 map, 계층 경로, 좁은 문·종단 정렬, loaded 속도와 footprint 검증 |
+| [fleet_node.py](../../src/rokey_p3_navigation/rokey_p3_navigation/fleet_node.py), [base_driver_node.py](../../src/rokey_p3_navigation/rokey_p3_navigation/base_driver_node.py) | `GoToZone`→Nav2, 수락 시 홈 확인, 도착 후 정착 확인, base_driver watchdog | 실행 중 permit/홈 소실·RESET_BEGIN guard, 실제 map·계층 경로, 종단 정렬, loaded 속도와 footprint 검증 |
 | [zones.yaml](../../src/rokey_p3_description/config/zones.yaml), [maps](../../src/rokey_p3_navigation/config/maps/README.md) | zones의 위치·공차 모두 미측정 0, map 준비 안내만 있음 | 활성 장면에서 좌표·지도 추출, 공차 측정. 0 공차를 정상 설정으로 실행하면 안 됨 |
 | [nav2_params.yaml](../../src/rokey_p3_navigation/config/nav2_params.yaml) | 원형 반경 0.6 m, inflation 0.7 m, goal checker 0.25 m / 0.25 rad | 적재한 전체 형상 및 작업 도킹 공차와 일치시키기 |
 | [Isaac adapter](../../src/rokey_p3_bringup/rokey_p3_bringup/isaac_adapter.py), [ADR 0002](../adr/0002-isaac-json-topics-and-ros-adapter.md) | Isaac JSON ↔ 시스템 ROS 타입 변환 코드 존재 | 신규 관측의 버전·epoch·명령 상관관계 추가 시 양쪽과 stub 동시 갱신. ADR의 승인 상태는 별도 확인 |
@@ -74,14 +79,17 @@ Gazebo Classic은 2025년 1월 지원 종료를 안내한다([공식 공지](htt
 
 ### PR-A에서 먼저 확정할 계약 차이
 
-기존 Bool heartbeat만으로는 소스 시각·epoch·명령 확인을 표현할 수 없다.
+기존 Bool heartbeat만으로는 소스 시각·epoch·명령 확인을 표현할 수 없고, PickPouch에는 목적지 zone과 원본 상판 칸이 없다.
+[재검토 §3](../analysis/2026-09-19-ur5-delivery-codex-review.md#3-액션관측의-구체적인-변경안)의 선택안을 적용한다. 액션 이름·소유자는 유지하지만 ROS 필드 확장은 wire 호환이 아니므로 모든 client/server/stub을 일괄 빌드·배포한다.
 아래는 **새 인터페이스 제안**이며 현재 메시지에 이미 있는 필드가 아니다.
 
 | 제안 | 최소 데이터 / 규칙 | 호환성 작업 |
 | --- | --- | --- |
-| 흡착 관측 보강 | source stamp, 수신 monotonic 시각, epoch, command sequence, 상태 UNKNOWN/OPEN/HELD/FAULT. 응답은 실제 attachment/센서에서 생성 | 타입 추가 또는 adapter 경계 확장을 비교해 한 방식 채택. 기존 Bool은 변환 출력만 두고 두 상태 소유자를 만들지 않음 |
+| 목적지·인증 결합 | PickPouch에 request/epoch/operation, source_slot, destination_zone_id/cabinet_slot, auth_seq, scene_revision 추가 | 기본값으로 목적지를 추정하지 않음. arm과 orchestrator가 같은 작업 문맥을 확인 |
+| 흡착 command/관측 보강 | 양쪽 epoch/operation/command_seq, 관측 stamp/seq와 last_applied_command_seq, 실제 상태 | command ACK와 HELD 구분. 신규 타입·JSON 버전·adapter·stub 동시 변경; Bool fallback으로 물리 경로 허가 금지 |
+| MotionPermit | orchestrator가 HOLD/ARM/DRIVE와 epoch/generation을 발행; 실행기 수신 TTL·연속 guard | 모드 사이 실제 정지 확인, RESET_BEGIN 즉시 fence. 별도 총괄 FSM을 만들지 않음 |
 | 운영용 상판·안착 관측 | slot, 관측된 주문 식별자, occupied, stamp, confidence. 인지로 확인 불가능하면 unknown | 카메라/슬롯 센서 기반. 평가용 cabinet ground truth 재사용 금지 |
-| 안착 실패·관측 소실 결과 | 기존 `PickPouch` 결과 enum에 매핑 가능한지 확인; 불가능하면 outcome과 주문 terminal 매핑을 함께 개정 | arm·orchestrator·stub·웹 오류 표시·테스트 동시 변경 |
+| 물품 위치·안착 결과 | custody(SOURCE/GRIPPER/TARGET/UNKNOWN), observation_seq와 placement_unconfirmed/feedback_lost/motion_fault 제안 | UNKNOWN은 PAUSED_RECONCILE. 재시도·HOLD_RETURN 자동 변환 금지. arm·FSM·stub·웹 동시 변경 |
 | 계층 경유점 실행 | `GoToZone` 최종 정거장 전에 fleet가 내부 경유 경로를 실행 | 외부 action 유지가 우선. 종단 도착 판정과 중간 경유 통과 판정 분리 |
 
 `DELIVERED`는 운영 상태, 평가 `SUCCESS`는 독립 보관함 관측이다.
@@ -118,12 +126,12 @@ Isaac Surface Gripper는 attachment용 D6 joint를 관리한다([5.1 API](https:
 ### 팔 경로
 
 - 임의 관절 배열을 복사하지 않는다. 자산에 맞는 홈·촬영·접근·회피 자세를 FK/IK·충돌·카메라 시야로 선정한다.
-- 기존 IK+관절 보간 앞에 경로 검증 계층을 둔다. 자기 충돌, 베이스/기둥, 벨트, 상판 칸, 보관함, cup와 파지물의 swept volume을 포함한다.
-- 첫 범위는 정지한 베이스에서 검증된 이송 회랑과 Cartesian 접근/인출이다. 회랑으로 해결되지 않으면 MoveIt 등 충돌 계획기 도입을 별도 ADR로 비교한다. 검증되지 않은 관절 직선 보간을 우회 경로로 쓰지 않는다.
+- B가 보정한 capsule/box geometry를 제공하고 C의 신규 `ur5_path_validator.py`가 FK와 보수적 형상 거리로 기존 IK+관절 경로를 검증한다. 자기 충돌, 베이스/기둥, 벨트, 상판 칸, 보관함, cup와 파지물의 swept volume을 포함한다.
+- 첫 범위는 정지한 베이스에서 검증된 이송 회랑과 Cartesian 접근/인출이다. 회랑으로 해결되지 않으면 MoveIt 등 충돌 계획기 도입을 별도 ADR로 비교한다. 검증되지 않은 관절 직선 보간을 우회 경로로 쓰지 않는다. 샘플 간 최대 링크/파지물 이동과 오차 예산으로 여유를 검사하며 상한을 만들 수 없으면 reject한다.
 - 접근·인출은 TCP 방향과 물품 자세를 제한한다. J4–J6 값을 고정하는 것은 TCP orientation constraint와 동치가 아니다.
 - IK 연속성·관절 한계·특이점 여유와 속도/가속도 제한을 확인한다. 부하 이송 자세와 빈손 수납 자세를 분리하되, AMR 주행은 봉투를 상판에 놓고 팔을 수납한 뒤에만 한다.
 - 중간 경유점은 검증된 연속 궤적으로 연결한다. 접촉·흡착·해제·베이스/팔 제어권 전환에는 정착 확인이 필요하다. 모든 내부 waypoint에 고정 0.2 s 대기를 붙이지 않는다.
-- 놓기 후 후퇴 실패를 무조건 직선 홈 복귀로 덮지 않는다. 물품·팔 위치가 확인된 검증 경로만 복구에 사용한다.
+- 현행 `move_to`의 명령 점 발행 완료를 실측 도달로 보지 않는다. 종단 정착 후 ARM_HOME을 발행하고, `_execute_pick` finally의 무조건 홈 복귀를 custody 기반 허가로 바꾼다. 놓기 후 후퇴 실패를 무조건 직선 홈 복귀로 덮지 않는다. 물품·팔 위치가 확인된 검증 경로만 복구에 사용한다.
 
 ### 피드백·시간·실패
 
@@ -133,8 +141,8 @@ Isaac Surface Gripper는 attachment용 D6 joint를 관리한다([5.1 API](https:
 - 속도 추정은 중복/역행 stamp와 작은 dt를 거부하거나 충분한 관측 구간을 사용한다. 작은 dt를 버렸다는 이유로 정지 상태라고 간주하지 않는다.
 - 통신 소실 시 새 명령을 차단하고 구동부 로컬 정지/홀드를 실행한다. 관절 홀드가 필요하면 freshness 판정과 분리한 마지막 유효 실측을 사용하되, 없으면 드라이버 stop 경로로 간다. 흡착 해제·자동 후진은 하지 않는다.
 - 시작 시에는 fresh 관측을 기다리고, 실행 중 상실하면 작업을 중단한다. 시작 유예를 주행 중 missing feedback 허용으로 재사용하지 않는다.
-- 기존 계약의 `PickPouch` 1회 재시도 소유자는 orchestrator다. arm 내부 재접촉을 추가하려면 PR-A에서 총 시도 수·시한을 함께 개정한다. 각 계층이 독립 retry하여 횟수가 곱해지면 안 된다.
-- 취소는 하위 goal 종료 확인 후 완료한다. RESET_BEGIN으로 명령 차단·캐시 폐기, matching RESET_DONE 후 새 관측 확보. 이전 epoch/cancelled goal의 callback은 상태를 변경하지 못한다.
+- 기존 계약의 `PickPouch` 1회 재시도 소유자는 orchestrator다. 다만 SOURCE가 새 관측으로 확인되고 실행이 안전할 때만 재시도한다. RELEASE_SENT 뒤 응답 유실은 UNKNOWN으로 멈추고 TARGET 확인 시 COMMIT만 한 번 수행한다. arm 내부 재접촉을 추가하려면 PR-A에서 총 시도 수·시한을 함께 개정한다. 각 계층이 독립 retry하여 횟수가 곱해지면 안 된다.
+- 일반 취소는 하위 goal 종료 확인 후 완료한다. reset은 계약상 drain 10 s 초과 후 진행할 수 있으나, 그 상한을 다음 작업 시작 허가로 사용하지 않는다. RESET_BEGIN으로 명령 차단·캐시 폐기, matching RESET_DONE 후 새 관측 확보. 이전 epoch/cancelled goal의 callback은 상태를 변경하지 못한다.
 - 소프트웨어 fault를 하드웨어 비상 정지로 명명하지 않는다. 이 계획은 교육용 시뮬레이션 범위다.
 
 ## 6. 계층 경로와 도킹
@@ -169,9 +177,9 @@ batch_ward는 병동 스테이션 인증과 보관함 적재다. “room”은 r
 이는 지정 그래프 비용의 최단 경로이며, 병실 다중 정거장 순회나 연속 공간의 전역 최적성을 주장하지 않는다.
 첫 batch_room 방문 순서는 기존 FSM의 주문 그룹 순서를 보존한다. 순회 순서 최적화는 별도 측정 후 추가한다.
 
-fleet는 중간 경유를 내부 Nav2 경로로 넘기고 최종 작업 위치에서만 `arrived=true`를 반환한다.
+fleet의 신규 물리 모드는 Dijkstra → `ComputePathThroughPoses` → 허용 구역/footprint 경로 검증 → `FollowPath` 순서로 실행하고 최종 작업 위치에서만 `arrived=true`를 반환한다. 기존 NavigateToPose/BT와 동시에 하위 goal을 소유하지 않는다. 실제 Jazzy 필드와 버전 근거는 [재검토 §6](../analysis/2026-09-19-ur5-delivery-codex-review.md#6-충돌-검증과-경로-실행의-구체화)에 있다.
 문 앞 대기·양보가 필요한 노드는 through가 아닌 필수 정지점으로 표시한다.
-초기에는 기존 GoToZone을 유지하며, 사용하는 Nav2 경유 API와 취소 전파를 Jazzy 설치 버전에서 검증한다.
+외부 GoToZone은 유지한다. 허용 구역은 global/local costmap에도 동일 적용하며 최초 경로뿐 아니라 추종·재계획을 제한한다. 현재 pose→첫 edge 연결, 종단 goal_checker_id 선택, 전체 deadline·취소 전파를 Jazzy 설치 버전에서 검증한다.
 
 ### footprint·도킹·복구
 
@@ -185,20 +193,20 @@ fleet는 중간 경유를 내부 Nav2 경로로 넘기고 최종 작업 위치�
 
 ## 7. 구현 PR 분할과 선행 조건
 
-아래 파일명 중 “신규”는 생성 계획이다. 각 PR은 계약·launch·adapter·stub·테스트의 변경 여부를 본문과 수정 댓글에 함께 기록한다.
+아래 파일명 중 “신규”는 생성 계획이다. 각 PR은 계약·launch·adapter·stub·테스트의 변경 여부를 본문과 수정 댓글에 함께 기록한다. [재검토 §7–§8](../analysis/2026-09-19-ur5-delivery-codex-review.md#7-구현-의존성과-출구-조건)의 추가 작업·T01–T10도 각 완료 gate에 포함한다.
 담당은 기존 패키지 소유 역할이며 실제 사람 배정은 이슈에서 한다.
 
 | PR / 담당 | 선행 조건 | 구체적 변경 | 완료 기준 |
 | --- | --- | --- | --- |
 | A: 계약·준비 검사 / 기록·각 소유자 | 이 계획 검토 | 배송 계약의 관측·outcome·경유 의미 확정; 신규 topology schema 및 readiness validator; 자산/지도/설정 manifest 정의 | L1: 미설정·틀린 참조·중복/오배송 입력 거부. 계약·JSON 버전·stub 변경표 리뷰 |
 | B: 이동 자산·흡착 배선 / Simu·bringup | A | `sim/standalone/p3sim/ur5_cell.py`, `pouch.py`, `bridge.py` 및 필요한 모바일 셀 모듈; Isaac adapter·launch 연결 | L2: sequence/epoch/heartbeat/timeout. L3: 이동 장착 FK, 명령→실제 흡착·해제·파손/소실 관측. 가상 attach와 분리 |
-| C: 고정 베이스 양방향 피킹 / manipulation | A+B | `arm_node.py`, `pick_permission.py`, UR5 전용 경로 검증 모듈 신규, 자세·cup/payload collision 설정 | L1: 도달 불가·충돌·관측 소실 거부. L2: action/cancel/해제 실패. L3: 벨트→칸 및 칸→보관함, 안전 후퇴 |
+| C: 고정 베이스 양방향 피킹 / manipulation | A+B | `arm_node.py`, `pick_permission.py`, UR5 전용 경로 검증 모듈 신규, 자세·cup/payload collision 설정 | L1: 도달 불가·충돌·관측 소실 거부. L2: action/cancel/해제 실패. L3는 D 실제 관측 연동 후 벨트→칸 및 칸→보관함, 안전 후퇴 |
 | D: 실제 인지·인증 / perception | A+B | `pouch_detector_node.py`, `pouch_geometry.py`, `qr_payload.py`, 깊이/평면 calibration 설정 | L1/L2: 잘못된 깊이·QR·stamp·TF 거부. L3: 이동 후 재검출·가림·반사·오인식, ground truth 제어 차단 |
 | E: 지도·계층 주행·도킹 / navigation·description | A+B, 실측 지도 | `hospital_topology.yaml` 신규, `zones.yaml`, map 자산, `topology.py` 신규, `fleet_node.py`, `nav2_params.yaml` | L1: 경로/차단/계층 검증. L2: Nav2 cancel·timeout. L3: 적재 footprint 문 통과·종단 공차·정지·경로 차단 |
-| F: 주문 전 과정 / orchestrator·웹 | C+D+E | `trip_fsm.py`, `orchestrator_node.py`, 상태/오류 변환, `web/api.md`, 기존 launch/stub 확장 | 네 배송 모드 L2; 실제 1개 주문 L3에서 인증·안착·복귀·독립 판정 일치. 중복 접수·재연결 포함 |
+| F: 주문 전 과정 / orchestrator·웹 | C+D+E | `trip_fsm.py`, `orchestrator_node.py`, 신규 custody/motion_mode 로직, 상태/오류 변환, `web/api.md`, 기존 launch/stub 확장 | 네 배송 모드 L2; 실제 1개 주문 L3에서 인증·안착·복귀·독립 판정 일치. 중복 접수·재연결 포함 |
 | G: 평가·확장 / 기록·마스터 | F pilot 통과 | 신규 pilot→acceptance protocol, runbook·집계 보강, N칸·다중 침상 조건 확대 | 사전 frozen protocol 기반 결과·실패·원본 해시. 승인 후 지원 장면의 신규 경로 활성화 |
 
-순서는 **A→B→C/D/E→F→G**다. C/D/E는 계약이 고정된 뒤 독립 작업 가능하지만 F 전에 통합한다.
+순서는 **A→B→C/D/E→F→G**다. C의 물리 완료에는 D 관측 연동이 필수이며 mode permit 최소 배선은 B/C/E에서 함께 준비한다. C/D/E는 계약이 고정된 뒤 독립 작업 가능하지만 F 전에 통합한다.
 첫 코드 PR은 A의 준비 검사부터 시작한다. 원안 숫자로 빈 설정을 채우거나 검증 실패를 기본값으로 우회하지 않는다.
 신규 물리 배송 경로는 pilot 동안 명시적 launch 선택으로 켠다. 기존 지원 장면의 활성 기능·M0609 기본값을 변경하지 않는다.
 G에서 지원 자산·필수 관측·지도 조건을 만족한 경로만 기본 활성화하고, 회귀 시 직전 검증 커밋/프로필로 롤백한다.
