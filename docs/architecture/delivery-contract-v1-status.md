@@ -102,7 +102,7 @@
 
 | 조항 | 구현 PR | 노드에 연결됐나 | L1·L2 | L3 | 근거 |
 | --- | --- | --- | --- | --- | --- |
-| 새 zone id `door_xN`·`cp_x` | `zones.py` 정규식(#273) | 예(zones 로드) | `test_zones.py` | 미실행 | 코드(정규식) |
+| 새 zone id `door_xN`·`cp_x` | `zones.py` 정규식(#273) | 예(zones 로드) | `test_topology.py`(정규식 사례는 여기 있다. `test_zones.py` 에는 없다) | 미실행 | 코드(정규식) |
 | 경유 전용 zone 은 `GoToZone` 목적지가 아니다 | #285 fleet 이 `topology.is_terminal` 로 거부 | 예(실물 fleet). 스텁 fleet 은 구역 ID 모양만 본다 | `test_fleet_nav2_l2.py`, `test_topology.py` | 미실행 | 코드(fleet_node) |
 | 토폴로지 로드 검증과 두 정거장 사이 경로 | #273 `topology.py` | **아니오.** fleet 은 `is_terminal` 만 쓴다 | `test_topology.py` | 미실행 | 코드 |
 | `hospital_topology.yaml` | 없음 | — | — | — | 코드(`rokey_p3_description/config/` 에 `zones.yaml` 만 있다) |
