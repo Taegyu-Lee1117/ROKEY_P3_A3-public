@@ -1,0 +1,121 @@
+"""tools/demo_v2.sh 의 인자 처리와 up 이 칠 명령(cmds). tmux·ROS·Isaac 없이 bash 만으로 본다.
+
+기동·내림 흐름(tmux 세션, 남의 Isaac 멈춤, /clock 멈춤)은 GPU 없는 docker 시험으로 봤다(PR 본문).
+"""
+
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / 'tools/demo_v2.sh'
+REQUIRED = {'P3_DOMAIN': '41', 'P3_M0609': '/assets/M0609', 'P3_DISPENSER_FILE': '/cfg/dispenser_refill.yaml'}
+
+
+def run(*args, env=None, repo=None):
+    full = {k: v for k, v in os.environ.items() if not k.startswith('P3_')}
+    full.update(env or {})
+    if repo is not None:
+        full['P3_REPO'] = str(repo)
+    return subprocess.run(['bash', str(SCRIPT), *args], capture_output=True, text=True, env=full, timeout=30)
+
+
+class DemoV2Tests(unittest.TestCase):
+    def test_syntax(self):
+        subprocess.run(['bash', '-n', str(SCRIPT)], check=True)
+
+    def test_usage_without_a_command(self):
+        result = run()
+        self.assertEqual(2, result.returncode)
+        self.assertIn('tools/demo_v2.sh up', result.stdout)
+
+    def test_required_variables_are_named(self):
+        result = run('cmds', env={'P3_DOMAIN': '41'})
+        self.assertEqual(2, result.returncode)
+        self.assertIn('P3_M0609 P3_DISPENSER_FILE', result.stdout)
+
+    def test_commands_follow_the_practice_runbook(self):
+        with tempfile.TemporaryDirectory() as repo:
+            out = run('cmds', env={**REQUIRED, 'P3_INSTALL': '/ws/install', 'P3_LOG_DIR': '/logs'}, repo=repo)
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        lines = dict(line.split(': ', 1) for line in out.stdout.splitlines() if ': ' in line)
+        self.assertIn('env -i ', lines['stage'])
+        self.assertIn('ROS_DOMAIN_ID=41', lines['stage'])
+        self.assertIn('sim/standalone/pharmacy_stage.py --preset demo-ros-refill-v2', lines['stage'])
+        self.assertIn('--robot-usd /assets/M0609/Collected_m0609_gripper/m0609_gripper.usd', lines['stage'])
+        self.assertNotIn('--window-half', lines['stage'])              # 이 트리의 스테이지가 모르면 넘기지 않는다
+        self.assertIn('창 인자를 넘기지 않는다', out.stderr)
+        self.assertIn('m0609_arm --ros-args -p use_sim_time:=true -p scene_version:=2 -p v2_seed:=7', lines['arm'])
+        self.assertIn('-p v2_guarded_module_path:=false', lines['arm'])
+        for part in ('use_isaac_adapter:=true', 'pharmacy_only:=true', 'publish_clock:=false', 'emulate_m0609:=false',
+                     'use_stub_m0609:=false', 'dispenser_file:=/cfg/dispenser_refill.yaml'):
+            self.assertIn(part, lines['stack'])
+        self.assertIn('--host 127.0.0.1 --port 8000 --allow-commands', lines['web'])
+        for role in ('arm', 'stack', 'web'):
+            self.assertIn('export ROS_DOMAIN_ID=41', lines[role])
+
+    def test_guarded_demo_requires_explicit_selection(self):
+        result = run('cmds', env={**REQUIRED, 'P3_V2_GUARDED_MODULE_PATH': 'true'})
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn('-p v2_guarded_module_path:=true', result.stdout)
+        shown = run('env').stdout
+        self.assertRegex(shown, r'P3_V2_GUARDED_MODULE_PATH +false\n')
+
+    def test_invalid_guarded_selection_is_rejected_before_starting_any_role(self):
+        with tempfile.TemporaryDirectory() as root:
+            logs = Path(root) / 'not-created'
+            for value in ('TRUE', '1', 'typo', ''):
+                for command in ('cmds', 'up'):
+                    with self.subTest(value=value, command=command):
+                        result = run(command, env={**REQUIRED, 'P3_LOG_DIR': str(logs),
+                                                  'P3_V2_GUARDED_MODULE_PATH': value})
+                        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+                        self.assertIn('P3_V2_GUARDED_MODULE_PATH', result.stdout)
+                        self.assertFalse(logs.exists())
+
+    def test_custom_arm_command_remains_authoritative(self):
+        result = run('cmds', env={**REQUIRED, 'P3_ARM_CMD': 'custom-arm --mode fixed',
+                                  'P3_V2_GUARDED_MODULE_PATH': 'ignored'})
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn('arm: custom-arm --mode fixed\n', result.stdout)
+        self.assertNotIn('v2_guarded_module_path:=', result.stdout)
+
+    def test_screen_size_splits_isaac_left_and_browser_right(self):
+        with tempfile.TemporaryDirectory() as repo:
+            stage = Path(repo) / 'sim/standalone/pharmacy_stage.py'
+            stage.parent.mkdir(parents=True)
+            stage.write_text('parser.add_argument("--window-half")\n')
+            out = run('cmds', env={**REQUIRED, 'P3_SCREEN_SIZE': '1920 1080'}, repo=repo)
+            shown = run('env', env={'P3_SCREEN_SIZE': '1920 1080'}, repo=repo).stdout
+            default = run('env', repo=repo).stdout
+        self.assertIn('--window-half left --screen-size 1920 1080', out.stdout)
+        self.assertRegex(shown, r'P3_BROWSER_WIDTH +960\n')
+        self.assertRegex(shown, r'P3_BROWSER_HEIGHT +1080\n')
+        self.assertRegex(default, r'P3_SCREEN_SIZE +2048 1152\n')      # master02 패널(리허설 값)
+        self.assertRegex(default, r'P3_BROWSER_WIDTH +1024\n')
+
+    def test_web_url_opens_the_front_demo_mode_by_default(self):
+        default = run('env').stdout
+        plain = run('env', env={'P3_WEB_QUERY': ''}).stdout
+        self.assertRegex(default, r'P3_WEB_QUERY +\?demo=1\n')         # 프론트 시연 모드(#217)
+        self.assertRegex(plain, r'P3_WEB_QUERY +\(없음\)\n')           # 빈 값을 주면 일반 화면
+
+    def test_status_shows_the_tree_at_launch_and_now(self):
+        """지금 도는 것이 고친 그것인지(작전 공통 규칙 9/18): 띄울 때와 지금의 sha·install 시각을 같이 찍는다."""
+        repo = Path(__file__).resolve().parents[1]
+        head = subprocess.run(['git', '-C', str(repo), 'rev-parse', '--short=12', 'HEAD'],
+                              capture_output=True, text=True, check=True).stdout.strip()
+        with tempfile.TemporaryDirectory() as logs:
+            Path(logs, '.current').write_text('20260918-120000\n')
+            Path(logs, '20260918-120000-tree.txt').write_text('tree 0123456789ab(커밋 …) install 없음\n')
+            Path(logs, '20260918-120000-stage.log').write_text('2026-09-18T12:00:01 $ stage\n[demo_v2] started\n')
+            out = run('status', env={'P3_LOG_DIR': logs, 'P3_SESSION_PREFIX': 'p3v2-test-none'}, repo=repo).stdout
+        self.assertIn('띄울 때 tree 0123456789ab', out)
+        self.assertIn(f'지금    tree {head}', out)
+        self.assertRegex(out, r'stage +없음')
+        self.assertRegex(out, r'시계 동기화 NTPSynchronized=(yes|no|모름)')   # timedatectl 이 없는 러너면 모름
+
+
+if __name__ == '__main__':
+    unittest.main()

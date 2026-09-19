@@ -27,14 +27,16 @@ ROS 도 Isaac 도 colcon 도 필요 없다. `--static` 을 주면 화면과 API 
 
 ## master02 시연 절차
 
-> **전제 1 — Ubuntu 24.04 에서는 `python3.12-venv` 가 있어야 한다.**
-> 없으면 `python3 -m venv` 가 `ensurepip` 오류로 실패한다(시스템 pip 도 없다).
-> `sudo apt install python3.12-venv` 가 필요하고, **이건 시스템 변경이라 재범의 결정이다.**
->
-> **전제 2 — pip 설치 동의.** `requirements.txt` 를 venv 안에
-> 설치하는 것뿐이고 시스템에는 손대지 않지만, **동의 전에는 이 절차를 시작하지 않는다.**
+**master02 에서는 이미 한 번 돌렸다.** 아래는 다시 할 때의 절차다.
+
+> **Ubuntu 24.04 에서는 `python3.12-venv` 가 있어야 한다.** 없으면 `python3 -m venv` 가
+> `ensurepip` 오류로 실패한다(시스템 pip 도 없다). master02 에는 재범이 설치해 두었다.
+> **다른 기계에서 처음 돌릴 때는 `sudo apt install python3.12-venv` 가 필요하고,
+> 시스템 변경이므로 사람의 결정이다.**
 
 master02 관측값: Python 3.12.3 · firefox·google-chrome 있음 · pypi 접속 됨 · 8000-8010 비어 있음.
+설치 결과: `fastapi 0.115.6`·`uvicorn 0.34.0`·`websockets 17.1`·`pydantic 2.13.5` 가 venv 안에만
+들어가고, 시스템 `typing_extensions` 는 "outside environment" 로 건드리지 않았다.
 
 ### 1. 설치 (한 번)
 
@@ -49,6 +51,20 @@ web/backend/.venv/bin/pip install -r web/backend/requirements.txt
 pip 가 실제로 가져오는 것은 `fastapi`·`uvicorn`·`websockets`(+ 개발용 `pytest`·`httpx`)뿐이다.
 `pyyaml` 은 ROS 가 이미 들고 있어 `Requirement already satisfied` 로 넘어간다.
 **시스템에는 아무것도 설치하지 않는다.**
+
+### 1.5 시계 동기화 확인 (시연 전 필수)
+
+```bash
+timedatectl | grep 'System clock synchronized'
+#   System clock synchronized: yes
+```
+
+**`yes` 가 된 뒤에 웹을 띄운다.** 이 서버는 신선도를 시스템 벽시계로 재는데(계약 4절은
+steady clock 이다 — `api.md` §1.1 의 "알려진 차이"), **띄운 뒤에 시계가 뛰면 신호 나이와
+`stale` 이 한 번 틀어진다.** 켜자마자 NTP 가 붙으면서 뛰는 경우가 실제로 있다.
+
+**시연 중에 신호 5개가 한꺼번에 `stale` 이 되거나 `/clock 멈춤` 이 뜨는데 스택은 멀쩡하면,
+시계가 뛴 것일 수 있다. 웹만 재기동하면 된다** — 스택은 건드리지 않는다.
 
 ### 2. ROS 환경
 
@@ -95,6 +111,7 @@ ROS_DOMAIN_ID=<스택과 같은 값> .venv/bin/python -m app.main   --host 127.0
 | `/clock` 이 산다 | snapshot 의 `clock.alive` | `true` |
 | 신호가 신선하다 | snapshot 의 `signals.*.stale` | 전부 `false` |
 | 고장 흉내가 꺼져 있다 | snapshot 의 `mock_faults` | `[]` |
+| **시계가 동기화됐다** | `timedatectl \| grep synchronized` | `yes` (§1.5) |
 | 명령 상태가 뜻대로다 | `curl -X POST .../api/reset` | 열었으면 `202`, 아니면 `403` |
 
 `mock_faults` 가 비어 있지 않으면 **개발용 스위치가 켜진 채 떴다는 뜻이다.** 내리고 다시 띄운다.

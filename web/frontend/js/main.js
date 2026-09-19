@@ -159,14 +159,11 @@ async function handleRequestRejection(r) {
 
   // 실물에서는 goal 거부에 사유가 안 실려 온다. 미리 못 잡은 것은 사유 불명으로 온다(§0.4).
   //
-  // 사유가 비었을 때 화면이 원인을 지어내지 않는다. 오케스트레이터 로그에 흔한 원인이
-  // 셋 있지만, 그중 무엇인지 화면은 모른다. 틀린 사유를 확신 있게 보여주면
-  // 사람이 엉뚱한 곳을 본다. "흔한 원인" 이라고 밝히고 어디를 볼지만 준다.
+  // 사유가 비었을 때는 원인을 추측하지 않고 확인할 로그만 안내한다.
   if (code === 'rejected' && !r.message) {
     showRequestError(
       '거부됨 (사유 없음) — orchestrator 가 사유를 싣지 않았습니다. '
-      + '흔한 원인: 진행 중 트립, 목적지 정거장 생성 실패. '
-      + '에러 로그 탭에서 orchestrator 줄을 확인하세요.'
+      + '에러 로그 탭에서 orchestrator의 "Deliver goal 거부" 줄을 확인하세요.'
     );
   } else {
     const head = code === 'rejected' ? '거부됐습니다 (사유 불명)' : `거부됨 — ${code}`;
