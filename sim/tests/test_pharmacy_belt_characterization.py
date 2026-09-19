@@ -42,6 +42,7 @@ class BeltCharacterizationTests(unittest.TestCase):
     def test_r1_missing_velocity_counts_as_stopped(self):
         # CURRENT-DEFECT (A1-1): a missing velocity is turned into 0.0 by the stage, and the model takes 0.0 as a
         # settle sample, so POUCH_AT_END can go out with no measured speed. A1 draft: None resets the settle timer.
+        # Default only: opt-in --belt-fail-closed (#252) passes None instead, pinned in test_pharmacy_belt_fail_closed.
         self.assertIn("if velocity is not None else 0.0", body("def observe_belt", "def do_reset"))
         model = travelling_model()
         self.assertEqual(["stop_belt"], model.observe(END, 0.15, 2.0)[1])
@@ -51,6 +52,7 @@ class BeltCharacterizationTests(unittest.TestCase):
     def test_r2_one_missing_frame_frees_the_belt(self):
         # CURRENT-DEFECT (A1-2): one tick without a pose is the same as the pouch leaving the belt. The belt is
         # reported free and the order id is dropped. A1 draft: occupied stays true (fail-closed).
+        # Default only: opt-in --belt-fail-closed (#252) keeps it occupied, pinned in test_pharmacy_belt_fail_closed.
         model = travelling_model()
         _events, notes = model.observe(None, 0.0, 1.1)
         self.assertEqual(["pouch_left_belt"], notes)
@@ -61,6 +63,7 @@ class BeltCharacterizationTests(unittest.TestCase):
     def test_r3_pouch_off_the_belt_is_parked_and_next_dispense_accepted(self):
         # CURRENT-DEFECT (A1-2): leaving the belt (a drop) frees the belt, the stage parks the pouch back into the
         # pool and the next Dispense is accepted. No /events message; only a log note.
+        # Default only: opt-in --belt-fail-closed (#252) keeps it occupied, pinned in test_pharmacy_belt_fail_closed.
         model = travelling_model()
         self.assertEqual(["pouch_left_belt"], model.observe((0.6, 0.5, 0.0), 0.3, 1.1)[1])
         self.assertEqual("", model.decide_dispense("ord-0002", ready=True, known_order=True))
@@ -122,15 +125,16 @@ class BeltCharacterizationTests(unittest.TestCase):
         # RESOLVED #251 (contract 11.1 a): on the first tick the UR5 holds the belt pouch the belt stays occupied and
         # state["pouch"] stays set; the model is freed only once the held pouch is outside the belt volume
         # (BeltModel.observe_held, pinned in test_pharmacy_ur5_held.py). The stage runs this only with a UR5 cell.
-        # Still open (VA-1): after release off the belt state["pouch"] is None, and the ROS UR5 suction target is
-        # state["pouch"] only, so a pouch on the deck cannot be sucked again.
+        # After release off the belt state["pouch"] is None; RESOLVED #255 (VA-1): the ROS UR5 suction target is the
+        # pouch nearest the TCP among the belt pouch and the carried deck pouches (test_pharmacy_ur5_suction.py).
         observe = body("def observe_belt", "def do_reset")
         held = observe[observe.index("cell.held is not None and cell.held[0] is obj"):observe.index("was_running")]
         self.assertIn("if cell is not None and cell.held is not None", observe)
         self.assertLess(held.index("model.observe_held(frame)"), held.index("state.update(pouch=None"))
         self.assertIn("return", held[:held.index("state[\"carried\"]")])
         self.assertNotIn("model.reset()", held)
-        self.assertIn('cell.suck(closed, state["pouch"])', STAGE_SOURCE)
+        self.assertNotIn('cell.suck(closed, state["pouch"])', STAGE_SOURCE)
+        self.assertIn("cell.suck_nearest(candidates)", STAGE_SOURCE)
 
 if __name__ == "__main__":
     unittest.main()

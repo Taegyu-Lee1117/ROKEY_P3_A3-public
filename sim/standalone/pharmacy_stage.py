@@ -18,6 +18,7 @@ Stop with SIGINT only. Importing this module does not start Isaac.
 """
 
 import argparse
+import hashlib
 import itertools
 import json
 import os
@@ -155,6 +156,9 @@ def build_parser():
     parser.add_argument("--end-zone", type=common.positive_float, default=0.15, help="end stop zone length, m")
     parser.add_argument("--settle-speed", type=common.positive_float, default=0.01, help="m/s")
     parser.add_argument("--settle-time-s", type=common.non_negative_float, default=0.3)
+    parser.add_argument("--belt-fail-closed", action="store_true",
+                        help="contract 11.1 proposal, off by default: a missing pouch velocity is not a settle sample, "
+                             "and a pouch that leaves the belt keeps it occupied (pouch left in place) until reset")
     parser.add_argument("--pouch-size", type=common.positive_xyz, default=DEFAULT_POUCH_SIZE)
     parser.add_argument("--pouch-mass", type=common.positive_float, default=0.02, help="kg")
     parser.add_argument("--spawn-along", type=common.pair, default=(0.05, 0.15), help="belt-frame x range, m")
@@ -431,8 +435,27 @@ def startup_line(args):
     return f"preset={args.preset or '-'} resolved_args={resolved}"
 
 
+def scene_line(args):
+    """Second log line: which base scene file was given, its sha256 and the units its root layer authors.
+
+    Kept off startup_line, whose resolved_args JSON runs to the end of the line. Values that cannot be read are
+    'unknown', never guessed; '-' when there is no --base-usd."""
+    base = getattr(args, "base_usd", None)
+    if not base:
+        return "scene base_usd=- base_usd_sha256=- meters_per_unit=- up_axis=-"
+    path = Path(base).expanduser()
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return f"scene base_usd={path} base_usd_sha256=unknown meters_per_unit=unknown up_axis=unknown"
+    meters, up = base_scene.layer_units(data)
+    return (f"scene base_usd={path} base_usd_sha256={hashlib.sha256(data).hexdigest()} "
+            f"meters_per_unit={meters} up_axis={up}")
+
+
 def run(args):
     log(startup_line(args))
+    log(scene_line(args))
     problems = validate(args)
     if args.order_pool and not Path(args.order_pool).expanduser().is_file():
         problems.append(f"--order-pool does not exist: {args.order_pool}")
@@ -766,7 +789,7 @@ def run(args):
                 cell = None
 
         model = beltlib.BeltModel(args.belt_length, args.belt_width, args.end_zone, args.settle_speed,
-                                  args.settle_time_s)
+                                  args.settle_time_s, fail_closed=args.belt_fail_closed)
         pool_ids = known_order_ids(args)
         injection = resetlib.ResetInjection(args.reset_fail, args.reset_delay_s)
         state = {"epoch": beltlib.FIRST_EPOCH, "spawned": 0, "pouch": None, "pouch_path": None, "pouch_index": None,
@@ -841,6 +864,9 @@ def run(args):
                 f"seed={args.seed} epoch={state['epoch']}")
 
         def dispense(request_id, order_id):
+            if model.is_resend(request_id, order_id) and state["pouch"] is not None:
+                log(f"dispense request_id={request_id} order_id={order_id} accepted=True message= resend=True")
+                return True, ""  # same answer; no spawn, no belt command, no second DISPENSED (contract 11.2)
             ready = state["reset_due"] is None
             message = model.decide_dispense(order_id, ready, is_known(order_id, pool_ids), bool(pool.free))
             accepted = message == ""
@@ -863,6 +889,8 @@ def run(args):
                 position = tuple(map(float, obj.get_world_pose()[0]))
                 velocity = obj.get_linear_velocity()
                 speed = float(np.linalg.norm(velocity)) if velocity is not None else 0.0
+                if velocity is None and args.belt_fail_closed:
+                    speed = None  # not a settle sample (contract 11.1); the default above counts it as stopped (R1)
                 top = (args.belt_start[0], args.belt_start[1], args.belt_start[2])
                 frame = beltlib.belt_frame(position, top, args.belt_yaw)
                 frame = (frame[0], frame[1], frame[2] - args.pouch_size[2] / 2.0)
@@ -899,7 +927,10 @@ def run(args):
             if was_running and not model.running:
                 set_belt(0.0)
             for note in notes:
-                log(f"belt note={note} order_id={model.order_id or '-'} frame={frame} speed={speed:.4f}")
+                speed_text = "none" if speed is None else f"{speed:.4f}"
+                log(f"belt note={note} order_id={model.order_id or '-'} frame={frame} speed={speed_text}")
+                if note == "pouch_lost":  # --belt-fail-closed: belt stays occupied, pouch stays where it is until reset
+                    set_belt(0.0)
                 if note == "pouch_left_belt":
                     set_belt(0.0)
                     remove_pouch("left_belt")
@@ -1701,7 +1732,13 @@ def run(args):
                         cell.robot.apply_action(cell._action(joint_positions=np.array(list(targets.values())),
                                                              joint_indices=indices))
                     if closed is not None and closed != cell.holding():
-                        cell.suck(closed, state["pouch"])
+                        if closed:  # the belt pouch or a pouch already on the deck, nearest the TCP (VA-1)
+                            candidates = [pool_objects[index] for index in state["carried"]]
+                            if state["pouch"] is not None and state["pouch"] not in candidates:
+                                candidates.append(state["pouch"])
+                            cell.suck_nearest(candidates)
+                        else:
+                            cell.suck(False, None)
                 if arm is not None and args.ros_refill_selfdemo:
                     arm_tour_update()
                 elif arm_ros is not None and arm is not None:

@@ -32,6 +32,28 @@ jobs:
       # Isaac 을 띄우지 않는 인자·배치·루프 조건 검사라 ROS 없이 1초 안에 끝난다.
       - name: Test the Isaac launcher logic (no Isaac, no ROS)
         run: python3 -m unittest discover -s sim/tests -p 'test_*.py'
+      # 위 단계는 usd-core 가 없어 USD 시험 4개를 건너뛴다. 여기서 그 4개까지 돌리고, 건너뛰면 실패로 본다.
+      # Isaac Sim 5.1(Kit 107.3)은 OpenUSD 24.05, 내부 Python 3.11 이다. usd-core 24.5 는 3.12 휠이 없어 3.11 을 따로 쓴다.
+      # update-environment: false — 이 job 의 다른 단계가 쓰는 python3 는 바꾸지 않는다.
+      - name: Set up Python 3.11 for usd-core
+        id: py311
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          update-environment: false
+      - name: Test the USD scene logic with usd-core 24.5 (no Isaac, no ROS)
+        shell: bash
+        env:
+          PY: ${{ steps.py311.outputs.python-path }}
+        run: |
+          set -o pipefail  # explicit: a failing test must fail this step through the tee
+          "$PY" -m pip install --disable-pip-version-check --quiet usd-core==24.5
+          "$PY" -c 'from pxr import Usd; print("usd", Usd.GetVersion())'
+          "$PY" -m unittest discover -s sim/tests -p 'test_*.py' -v 2>&1 | tee "$RUNNER_TEMP/sim-usd.log"
+          if grep -q "skipped 'usd-core not installed'" "$RUNNER_TEMP/sim-usd.log"; then
+            echo "::error::usd-core tests were skipped"
+            exit 1
+          fi
       - name: Validate records and append-only history
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
