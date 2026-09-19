@@ -3,7 +3,8 @@
 # "empty" or "stopped". Receivers drop other epochs and treat a seq that does not increase as stale.
 std_msgs/Header header       # stamp = sim time the observation was made (not the publish time)
 uint32 epoch                 # epoch of the last RESET_DONE seen (1 before any reset), not RESET_BEGIN
-uint32 seq                   # +1 only when the observation input moved forward in sim time (physics step)
+uint32 seq                   # physics-step counter shared with GripperState; grows only when sim time moved
+                             # forward. Gaps between messages are normal: receivers check for an increase
 
 string request_id            # request that dispensed the pouch on the belt; empty when none
 string order_id              # order of that pouch; operation = (epoch, request_id, order_id)
@@ -19,13 +20,21 @@ uint8 OCCUPANCY_UNKNOWN=0    # includes a pouch whose tracking was lost
 uint8 OCCUPANCY_EMPTY=1
 uint8 OCCUPANCY_OCCUPIED=2
 
-uint8 pouch_motion           # MOTION_* below; UNKNOWN when the pouch is not tracked
+uint8 pouch_zone
+uint8 ZONE_UNKNOWN=0
+uint8 ZONE_ON_BELT=1         # on the belt, outside the end zone
+uint8 ZONE_END=2             # inside the end zone
+uint8 ZONE_OFF_BELT=3        # outside the belt volume (dropped, lifted away)
+
+uint8 pouch_motion           # MOTION_* below; STOPPED only after settling for the settle time without a gap;
+                             # UNKNOWN when the speed is missing or the pouch is not tracked
 uint8 belt_motion            # MOTION_* below; UNKNOWN until the belt surface itself is observed
 uint8 MOTION_UNKNOWN=0
 uint8 MOTION_MOVING=1
 uint8 MOTION_STOPPED=2
 
-uint8 belt_command_applied   # drive command applied to the belt; a command state, not observed motion
+uint8 belt_command_applied   # drive command read back from the belt drive attribute (not the value written);
+                             # a command state, not observed motion
 uint8 APPLIED_UNKNOWN=0
 uint8 APPLIED_RUN=1
 uint8 APPLIED_STOP=2

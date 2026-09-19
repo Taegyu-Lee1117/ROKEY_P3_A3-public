@@ -4,8 +4,9 @@
 # The arm drops messages from another epoch. After RESET_DONE the counter is 0 until the first command (seq 1).
 std_msgs/Header header       # stamp = sim time the observation was made
 uint32 epoch                 # epoch of the last RESET_DONE seen (1 before any reset), not RESET_BEGIN
-uint32 seq                   # +1 only when the observation input moved forward in sim time (physics step)
-uint32 last_applied_command_seq  # last GripperCommand.command_seq applied; 0 = none yet in this epoch
+uint32 seq                   # physics-step counter shared with BeltObservation; grows only when sim time moved
+uint32 last_applied_command_seq  # last GripperCommand.command_seq processed, including a close with nothing
+                                 # in reach; 0 = none yet in this epoch
 
 uint8 state
 uint8 STATE_UNKNOWN=0

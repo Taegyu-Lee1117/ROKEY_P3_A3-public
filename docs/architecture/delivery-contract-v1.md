@@ -729,7 +729,7 @@ Isaac JSON 이름과 adapter 변환도 그 PR 에서 한다.
 
 | 이름 | 타입 | 생산자 | QoS | 뜻 |
 | --- | --- | --- | --- | --- |
-| `/pharmacy/belt/observation` (Isaac 쪽 `/isaac/pharmacy/belt_observation`) | `BeltObservation` | isaac | H, 5 Hz | `request_id`·`order_id`(operation), `mode`, `occupancy`, `pouch_motion`, `belt_motion`, `belt_command_applied` |
+| `/pharmacy/belt/observation` (Isaac 쪽 `/isaac/pharmacy/belt_observation`) | `BeltObservation` | isaac | H, 5 Hz | `request_id`·`order_id`(operation), `mode`, `occupancy`, `pouch_zone`(ON_BELT/END/OFF_BELT), `pouch_motion`, `belt_motion`, `belt_command_applied` |
 | `/amr_1/gripper/state` | `GripperState` | isaac | H, 10 Hz | `state`(RELEASED/HELD), `mode`(VIRTUAL/PHYSICAL), `last_applied_command_seq` |
 | `/amr_1/gripper/command_seq` | `GripperCommand` | arm | R | `command_seq`, `close` |
 | `/amr_1/arm/clear_of_belt` | `ArmClearance` | arm | H, 10 Hz | `clearance`(CLEAR/INTRUDING), `region`, `margin_m`, `detail`. 실측 관절 FK + 링크·파지물 vs 통로 상자(상자 치수는 simulation 제공) |
@@ -745,22 +745,29 @@ Isaac JSON 이름과 adapter 변환도 그 PR 에서 한다.
   - 생산자가 epoch 를 아직 모르면(기동 뒤 첫 `RESET_DONE` 전) 발행하지 않거나 상태를 UNKNOWN 으로 낸다. orchestrator 의 epoch 값을 추측하지 않는다.
 - `seq` 는 **그 관측의 입력이 sim time 으로 앞으로 갔을 때만** 는다. 벨트·그리퍼는 물리 step, 팔은 `joint_states` stamp, 도킹은 odom stamp 다.
   - 발행 주기와 무관하다. clock 이 멈추면 늘지 않는다.
-  - 수신 쪽은 seq 가 늘지 않으면 신선하지 않은 것으로 본다.
+  - 발행 사이에 seq 가 건너뛰는 것은 정상이다. 수신 쪽은 "+1"이 아니라 증가했는지만 본다. 늘지 않으면 신선하지 않은 것으로 본다.
+  - isaac 이 내는 관측(`BeltObservation`·`GripperState`)은 같은 물리 step 카운터를 seq 로 쓴다. 두 관측의 앞뒤를 seq 로 비교할 수 있다.
 
 토픽별 규칙:
 - `BeltObservation`
   - `belt_motion` 은 관측 수단이 생길 때까지 UNKNOWN 이다.
   - 벨트 속도 속성을 다시 읽은 값은 명령 적용 확인이라 `belt_command_applied` 로 따로 둔다.
-  - 피킹 허가에는 `pouch_motion=STOPPED`(seq 증가) + `belt_command_applied=APPLIED_STOP` 을 쓴다.
-  - 래치된 `at_end` 는 없다. 래치 값은 기존 `/pharmacy/belt` 에만 있다.
+  - `belt_command_applied` 는 쓴 값이 아니라 구동 속성을 다시 읽은 값이다. 운동 관측이 아니다.
+  - `pouch_motion=STOPPED` 는 한 표본이 아니라 정착 시간 동안 끊김 없이 정착했을 때만 낸다(기존 `at_end` 와 같은 기준). 속도 미수신·봉투 없음이면 UNKNOWN 이다.
+  - 피킹 허가 = `pouch_zone=ZONE_END` ∧ `pouch_motion=STOPPED` ∧ `belt_command_applied=APPLIED_STOP` ∧ seq 증가 ∧ epoch·`order_id` 일치.
+    - `pouch_zone` 이 없으면 벨트 중간에 끼여 멈춘 봉투를 피킹 허가로 오판한다.
+  - 래치된 `at_end` 는 없다. 래치 값은 기존 `/pharmacy/belt` 에만 있다. 래치 값은 "지금"을 말하지 못한다.
+  - 추적 소실은 fail-closed 에서 `occupancy=OCCUPANCY_UNKNOWN` 이다.
+  - `mode` 는 기본 `MODE_SIM_SENSOR` 다. 스텁 해제(`pick_notice`·stand-in) 직후부터 다음 배출까지는 `MODE_STUB` 이다.
 - `GripperState`·`GripperCommand`
   - 물리 경로의 흡착 입력은 `GripperState` 뿐이다. 기존 `gripper/holding`(Bool)으로는 파지·해제를 판정하지 않는다.
   - 흡착 확인 = `state=HELD` 이고 `last_applied_command_seq` 가 닫기 명령의 `command_seq` 이상이다. 명령 전의 HELD 는 파지로 인정하지 않는다.
   - 해제 확인 = `state=RELEASED` 이고 `last_applied_command_seq` 가 열기 명령의 `command_seq` 이상이다.
   - `RESET_DONE` 뒤 arm 의 첫 명령은 `command_seq=1` 이다. isaac 의 `last_applied_command_seq` 는 그 명령을 적용하기 전까지 0 이다.
   - isaac 은 같은 epoch 에서 마지막으로 적용한 seq 이하의 명령을 무시한다(재전송 멱등).
+  - `last_applied_command_seq` 의 "적용"은 명령을 처리한 것이다. 닿는 대상이 없어 붙지 않은 닫기(miss)도 적용이다.
   - `/amr_1/gripper/command_seq` 를 내는 arm 은 기존 `gripper/command` 에도 같은 값을 낸다.
-  - isaac 은 `/amr_1/gripper/command_seq` 가 오면 그것만 적용한다.
+  - isaac 은 command_seq 구성으로 기동하면 처음부터 Bool 명령을 무시한다(두 토픽의 도착 순서에 기대지 않는다).
   - 도입 직후 시뮬 흡착은 가상 attach 라 전부 VIRTUAL 이다. 물리 흡착이 생기기 전까지 **물리 피킹 집계는 0건**이 정상이다.
 - `ArmClearance`
   - 리셋 barrier(`RESET_BEGIN` 부터 `RESET_DONE` 까지) 동안 UNKNOWN 이다.
