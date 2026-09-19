@@ -1,0 +1,59 @@
+{
+  "retrieved_at": "2026-09-19",
+  "repository": "jaebeom/ROKEY_P3_A3",
+  "sources": [
+    {
+      "path": "docs/planning/scenario.md",
+      "blob_sha": "c79331e444fe2ad69072cbd66ac8df1c77d2191b",
+      "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/main/docs/planning/scenario.md"
+    },
+    {
+      "path": "docs/planning/schedule.md",
+      "blob_sha": "5e3e3f5e8824d04deb7137111cf0abcf21c808fd",
+      "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/main/docs/planning/schedule.md"
+    },
+    {
+      "path": "docs/practice/README.md",
+      "blob_sha": "95094d164a0cf670f2f2889301c32bb6cd507260",
+      "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/main/docs/practice/README.md"
+    },
+    {
+      "path": "docs/practice/practice-07.md",
+      "blob_sha": "9748c7f3afb62a1ac002bc49abcc1cbccc329ff1",
+      "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/main/docs/practice/practice-07.md"
+    },
+    {
+      "path": "docs/practice/practice-08.md",
+      "blob_sha": "46f74f2f844169450c0a17579a1ff1e5259950e4",
+      "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/main/docs/practice/practice-08.md"
+    }
+  ],
+  "note": "default branch files fetched separately; not an atomic repository snapshot",
+  "local_revision": {
+    "date": "2026-09-19",
+    "purpose": "강사 요구사항 반영: 기능별 개발·통합 계획과 설계 도표",
+    "sources": [
+      {
+        "path": "docs/planning/schedule.md",
+        "blob_sha": "5e3e3f5e8824d04deb7137111cf0abcf21c808fd",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/main/docs/planning/schedule.md"
+      },
+      {
+        "path": "docs/planning/scenario.md",
+        "blob_sha": "c79331e444fe2ad69072cbd66ac8df1c77d2191b",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/main/docs/planning/scenario.md"
+      },
+      {
+        "path": "docs/architecture/delivery-contract-v1.md",
+        "blob_sha": "501b4b4416e29fd487077e1256f76209f272b7c0",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/main/docs/architecture/delivery-contract-v1.md"
+      }
+    ],
+    "planning_notes": [
+      "기간은 달력일 기준이며 전담 투입 공수가 아님",
+      "3차는 기존 B+ 확장·P5 검증 기간을 묶은 발표 계획안",
+      "전제환의 통합 대기 중 전달·QR 순서 설계는 제안",
+      "원격 최신본 조회 없이 로컬 문서를 확인함"
+    ]
+  }
+}
