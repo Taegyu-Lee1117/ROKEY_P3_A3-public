@@ -884,10 +884,15 @@ def run(args):
                     if mismatch:
                         log(beltlib.speed_mismatch_error(along, args.belt_speed, ratio))
             if cell is not None and cell.held is not None and cell.held[0] is obj:
+                # --ur5 only. Held is not picked: the belt stays occupied and state["pouch"] stays set until the held
+                # pouch is outside the belt volume (contract 11.1 a; geometric check of the virtual attach).
+                order_id = model.order_id
+                if not model.observe_held(frame):
+                    return
                 state["carried"].append(state["pouch_index"])
-                log(f"pouch picked_by=ur5 order_id={model.order_id} pool_slot={state['pouch_index']}")
+                log(f"pouch picked_by=ur5 order_id={order_id} pool_slot={state['pouch_index']} "
+                    f"off_belt frame={common.format_values(frame)}")
                 state.update(pouch=None, pouch_path=None, pouch_index=None, at_end_since=None)
-                model.reset()
                 return
             was_running = model.running
             events, notes = model.observe(frame, speed, sim_now())

@@ -157,5 +157,16 @@ class BeltModel:
             notes.append("at_end_timeout")
         return events, notes
 
+    def observe_held(self, frame_point):
+        """The real arm holds the belt pouch. True (and the belt is freed) only once the pouch is outside the belt
+        volume; while it is still over the belt, or its pose is unknown, the belt stays occupied (contract 11.1 a).
+
+        With the stage's virtual attach the pose follows the TCP by teleport, so this is a geometric check of the
+        attach, not an observed physical lift: mode sim_sensor."""
+        if not self.occupied or frame_point is None or self.on_belt(frame_point):
+            return False
+        self.reset()
+        return True
+
     def state(self):
         return {"occupied": self.occupied, "at_end": self.at_end, "order_id": self.order_id}
