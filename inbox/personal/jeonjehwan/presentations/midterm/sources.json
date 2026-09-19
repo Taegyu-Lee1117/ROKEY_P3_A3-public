@@ -71,5 +71,52 @@
       "2026-09-19 GitHub origin/main 462b143과 v0.2.3 태그를 확인함",
       "v0.2.3은 픽·주행을 스텁으로 명시하고 sim/README.md는 실제 UR5를 시연 제외로 기록함"
     ]
+  },
+  "review_revision": {
+    "date": "2026-09-19",
+    "repository_commit": "52be136ec1042b0a7ef469ae486d5999f71fe065",
+    "purpose": "#235 정정: 공식 목표와 현재 시연 구분, 병렬 흐름과 실습 분모 시각화",
+    "sources": [
+      {
+        "path": "docs/planning/scenario.md",
+        "blob_sha": "c79331e444fe2ad69072cbd66ac8df1c77d2191b",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/52be136ec1042b0a7ef469ae486d5999f71fe065/docs/planning/scenario.md"
+      },
+      {
+        "path": "docs/planning/schedule.md",
+        "blob_sha": "5e3e3f5e8824d04deb7137111cf0abcf21c808fd",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/52be136ec1042b0a7ef469ae486d5999f71fe065/docs/planning/schedule.md"
+      },
+      {
+        "path": "docs/practice/practice-07.md",
+        "blob_sha": "9748c7f3afb62a1ac002bc49abcc1cbccc329ff1",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/52be136ec1042b0a7ef469ae486d5999f71fe065/docs/practice/practice-07.md"
+      },
+      {
+        "path": "docs/practice/practice-08.md",
+        "blob_sha": "46f74f2f844169450c0a17579a1ff1e5259950e4",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/52be136ec1042b0a7ef469ae486d5999f71fe065/docs/practice/practice-08.md"
+      },
+      {
+        "path": "docs/runbooks/demo-0921-v2.md",
+        "blob_sha": "294e29547c15b000bdc7e9fb7877ea5129193a87",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/52be136ec1042b0a7ef469ae486d5999f71fe065/docs/runbooks/demo-0921-v2.md"
+      },
+      {
+        "path": "src/rokey_p3_bringup/README.md",
+        "blob_sha": "60ad18197b3dcc03e73d89b271b9eff7807a4c01",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/52be136ec1042b0a7ef469ae486d5999f71fe065/src/rokey_p3_bringup/README.md"
+      },
+      {
+        "path": "src/rokey_p3_orchestrator/rokey_p3_orchestrator/dispenser_inventory.py",
+        "blob_sha": "fe6190512806e9fc9e8622a11d2cd5584f608c5f",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/52be136ec1042b0a7ef469ae486d5999f71fe065/src/rokey_p3_orchestrator/rokey_p3_orchestrator/dispenser_inventory.py"
+      },
+      {
+        "path": "src/rokey_p3_manipulation/rokey_p3_manipulation/refill_soak.py",
+        "blob_sha": "060437b2b9b0206c46e66cbf217cc56f15489000",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/52be136ec1042b0a7ef469ae486d5999f71fe065/src/rokey_p3_manipulation/rokey_p3_manipulation/refill_soak.py"
+      }
+    ]
   }
 }
