@@ -1441,6 +1441,181 @@ class RoundBinTests(unittest.TestCase):
                     b.center[1] + b.size[1] / 2 for b in ring) - 1e-9, name)
 
 
+class BaseSceneTests(unittest.TestCase):
+    """이식 준비 (9/18): the stage on 세준's hospital USD via --base-usd / --pharmacy-origin / --base-deactivate."""
+
+    SCENE = STANDALONE.parent / "scenes" / "hospital_layout.usda"
+
+    def test_defaults_leave_the_stage_as_it_was(self):
+        args = STAGE.parse_args([])
+        self.assertEqual((None, [0.0, 0.0, 0.0, 0.0], []),
+                         (args.base_usd, args.pharmacy_origin, args.base_deactivate))
+        self.assertEqual([], STAGE.validate(args))
+        v2 = STAGE.parse_args(["--preset", "demo-ros-refill-v2"])
+        self.assertIsNone(v2.base_usd)
+
+    def test_frame_round_trip(self):
+        from p3sim import base_scene
+
+        origin = (0.25, 13.3, 0.1, 90.0)
+        for point in ((0.0, 0.0, 0.0), (1.2, -0.4, 0.8), (-1.6, 1.3, 2.0)):
+            there = base_scene.stage_to_base(point, origin)
+            back = base_scene.base_to_stage(there, origin)
+            for a, b in zip(point, back, strict=True):
+                self.assertAlmostEqual(a, b)
+        self.assertEqual((0.25, 13.3, 0.1), tuple(round(v, 9) for v in base_scene.stage_to_base((0, 0, 0), origin)))
+        x_axis = base_scene.stage_to_base((1, 0, 0), origin)  # yaw 90: our +x is the base scene's +y
+        self.assertAlmostEqual(0.25, x_axis[0])
+        self.assertAlmostEqual(14.3, x_axis[1])
+
+    def test_validate_base_usd(self):
+        import tempfile
+
+        missing = STAGE.parse_args(["--base-usd", "/nonexistent/p3-hospital.usda"])
+        self.assertTrue(any("does not exist" in p for p in STAGE.validate(missing)))
+        raw = STAGE.parse_args(["--base-usd", str(self.SCENE)])  # the committed scene still has placeholders
+        self.assertTrue(any("prepare_hospital_scene.py" in p for p in STAGE.validate(raw)))
+        no_base = STAGE.parse_args(["--pharmacy-origin", "1", "2", "0", "0"])
+        self.assertTrue(any("need --base-usd" in p for p in STAGE.validate(no_base)))
+        with tempfile.TemporaryDirectory() as tmp:
+            ready = Path(tmp) / "scene.usda"
+            ready.write_text("#usda 1.0\n")
+            args = STAGE.parse_args(["--base-usd", str(ready), "--pharmacy-origin", "0.25", "13.3", "0", "0"])
+            self.assertEqual([], STAGE.validate(args))
+
+    def test_add_base_scene_composes_the_inverse_pose(self):
+        try:
+            from pxr import Gf, Usd, UsdGeom
+        except ImportError:
+            self.skipTest("usd-core not installed")
+        import tempfile
+
+        from p3sim import base_scene
+
+        origin = (0.25, 13.3, 0.0, 30.0)
+        marker_base = base_scene.stage_to_base((1.0, 0.5, 0.75), origin)  # where our (1, 0.5, 0.75) is in the base
+        with tempfile.TemporaryDirectory() as tmp:
+            base_path = Path(tmp) / "base.usda"
+            base = Usd.Stage.CreateNew(str(base_path))
+            world = UsdGeom.Xform.Define(base, "/World")
+            world.AddTranslateOp().Set(Gf.Vec3d(0.0, 2.771, 0.0))  # like hospital_layout.usda
+            base.SetDefaultPrim(world.GetPrim())
+            marker = UsdGeom.Xform.Define(base, "/World/Marker")
+            marker.AddTranslateOp().Set(Gf.Vec3d(marker_base[0], marker_base[1] - 2.771, marker_base[2]))
+            for name in ("PillA", "PillB", "Keep"):
+                UsdGeom.Xform.Define(base, f"/World/Shelf/{name}")
+            graph_target = base.DefinePrim("/World/Graph/Node").CreateRelationship("inputs:conveyorPrim")
+            graph_target.SetTargets(["/World/Marker"])
+            base.GetRootLayer().Save()
+
+            stage = Usd.Stage.CreateInMemory()
+            UsdGeom.Xform.Define(stage, "/World")
+            info = base_scene.add_base_scene(stage, str(base_path), origin, ["Shelf/Pill*", "Nope"])
+            placed = UsdGeom.Xformable(stage.GetPrimAtPath("/World/P3Base/Scene/Marker"))
+            at = placed.ComputeLocalToWorldTransform(Usd.TimeCode.Default()).ExtractTranslation()
+            for a, b in zip(at, (1.0, 0.5, 0.75), strict=True):
+                self.assertAlmostEqual(a, b, places=5)
+            self.assertEqual(["Shelf/PillA", "Shelf/PillB"], sorted(info["deactivated"]))
+            self.assertEqual(["Nope"], info["missing"])
+            self.assertTrue(stage.GetPrimAtPath("/World/P3Base/Scene/Shelf/Keep").IsActive())
+            node = stage.GetPrimAtPath("/World/P3Base/Scene/Graph/Node")  # absolute paths inside are remapped
+            self.assertEqual(["/World/P3Base/Scene/Marker"],
+                             [str(t) for t in node.GetRelationship("inputs:conveyorPrim").GetTargets()])
+
+    def test_hospital_scene_layer_report(self):
+        try:
+            import pxr  # noqa: F401
+        except ImportError:
+            self.skipTest("usd-core not installed")
+        spec = importlib.util.spec_from_file_location("hospital_scene_check",
+                                                      STANDALONE / "hospital_scene_check.py")
+        check = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(check)
+        report = check.layer_report(self.SCENE)
+        self.assertEqual(("World", 1.0, "Z"), (report["default_prim"], report["meters_per_unit"], report["up_axis"]))
+        self.assertEqual([], report["ros_or_clock_nodes"])  # no /clock author in the scene (#164)
+        self.assertEqual([], report["physics_scenes"])
+        self.assertEqual(22, len(report["graphs"]))
+        robots = {r["prim"] for r in report["robot_references"]}
+        self.assertEqual({"/World/manipulator/m0617", "/World/ridgeback_ur5"}, robots)
+        self.assertAlmostEqual(2.7715, report["top_level"]["/World"]["translate"][1], places=3)
+        self.assertEqual([0.5, 0.5, 0.5], report["top_level"]["/World/Conveyor"]["scale"])
+
+
+class HospitalPresetTests(unittest.TestCase):
+    """재범 결정 (9/18, #215 코멘트): --preset hospital-v2 = demo-ros-refill-v2 on 세준's hospital, site A."""
+
+    # 세준 pharmacy room in the hospital scene's world frame (hospital_scene_check.py, 9/18): inner wall faces and
+    # the ceiling underside (Geo_M2_Ceiling* at z 3.0).
+    ROOM = ((-10.68, 8.28, 0.0), (3.03, 14.96, 3.0))
+
+    def args(self, *extra):
+        import tempfile
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        scene = Path(self.tmp.name) / "p3-hospital.usda"
+        scene.write_text("#usda 1.0\n")
+        return STAGE.parse_args(["--preset", "hospital-v2", "--base-usd", str(scene), *extra])
+
+    def test_preset_is_v2_on_site_a_with_the_decided_prims_off(self):
+        from p3sim import base_scene
+
+        args = self.args()
+        self.assertEqual([], STAGE.validate(args))
+        self.assertEqual(list(base_scene.HOSPITAL_ORIGIN_A), args.pharmacy_origin)
+        self.assertEqual([0.25, 13.3, 0.0, 0.0], args.pharmacy_origin)
+        self.assertIn("manipulator", args.base_deactivate)  # M0617 off (M0609 기준)
+        self.assertEqual(51, len(args.base_deactivate))
+        self.assertEqual(22, sum(1 for p in args.base_deactivate if p.startswith("Conveyor/")))  # scene belt graphs
+        self.assertEqual(22, len(args.base_rigid_off))  # scene belt bodies
+        v2 = vars(STAGE.parse_args(["--preset", "demo-ros-refill-v2"]))
+        hospital = vars(args)
+        differ = {k for k in v2 if v2[k] != hospital[k]}
+        self.assertEqual({"preset", "base_usd", "pharmacy_origin", "base_deactivate", "base_rigid_off"}, differ)
+
+    def test_preset_needs_the_scene(self):
+        problems = STAGE.validate(STAGE.parse_args(["--preset", "hospital-v2"]))
+        self.assertTrue(any("hospital-v2 needs --base-usd" in p for p in problems))
+
+    def test_layout_and_inventory_do_not_change_with_the_hospital(self):
+        import pharmacy_layout_json
+
+        args = self.args()
+        v2 = STAGE.parse_args(["--preset", "demo-ros-refill-v2"])
+        with_base, without = STAGE.room(args), STAGE.room(v2)
+        self.assertEqual(with_base["boxes"], without["boxes"])
+        self.assertEqual(with_base["v2"], without["v2"])
+        self.assertEqual(STAGE.v2_rail_info(args), STAGE.v2_rail_info(v2))
+        scene = str(Path(self.tmp.name) / "p3-hospital.usda")
+        self.assertEqual(pharmacy_layout_json.build(["--preset", "demo-ros-refill-v2"]),
+                         pharmacy_layout_json.build(["--preset", "hospital-v2", "--base-usd", scene]))
+
+    def test_cameras_stand_in_the_hospital_room(self):
+        from p3sim import base_scene, views
+
+        low, high = self.ROOM
+        for name in views.VIEW_NAMES:
+            eye = base_scene.stage_to_base(views.view("v2", name)[0], base_scene.HOSPITAL_ORIGIN_A)
+            for i in range(3):
+                self.assertTrue(low[i] + 0.3 < eye[i] < high[i] - 0.3, f"{name} eye {eye}")
+
+    def test_lists_name_prims_of_the_committed_scene_layer(self):
+        try:
+            from pxr import Sdf
+        except ImportError:
+            self.skipTest("usd-core not installed")
+        from p3sim import base_scene
+
+        layer = Sdf.Layer.FindOrOpen(str(STANDALONE.parent / "scenes" / "hospital_layout.usda"))
+        in_layer = [p for p in base_scene.HOSPITAL_DEACTIVATE + base_scene.HOSPITAL_RIGID_OFF
+                    if layer.GetPrimAtPath(f"/World/{p}")]
+        # Environment/hospital/* and the sorters live in referenced assets; the layer itself holds M0617 and the
+        # 20 ConveyorBeltGraph* prims (the full list was checked on the prepared scene, README).
+        self.assertIn("manipulator", in_layer)
+        self.assertEqual(20, sum(1 for p in in_layer if "/ConveyorBeltGraph" in p))
+
+
 class WindowHalfTests(unittest.TestCase):
     """재범 9/18 발표 화면: Isaac on the left half, 관제 웹 on the right."""
 

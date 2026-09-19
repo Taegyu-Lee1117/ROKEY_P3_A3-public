@@ -37,6 +37,7 @@ from p3sim import bridge, common, diag, pouch  # noqa: E402
 from p3sim import reset as resetlib  # noqa: E402
 from p3sim import scene  # noqa: E402
 from p3sim import ur5_cell  # noqa: E402
+from p3sim import base_scene  # noqa: E402
 from p3sim import views  # noqa: E402
 
 log = common.Logger("[pharmacy_stage]")
@@ -80,6 +81,13 @@ PRESETS = {
     # arm's 1e8 drives. The 2b846f2 stage default (1e7, 1e5, 1e8) is our choice; no G-1 Isaac comparison ran.
     "demo-ros-refill-v2": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 5.0,
                            "rail_drive": [1e7, 1e5, 1e8], "scene": "v2", "view": "overview"},
+    # 세준 hospital under scene v2 (재범 결정 9/18, #215): demo-ros-refill-v2 on site A with the decided prims off.
+    # --base-usd (the prepared scene path) is a site value and must be given.
+    "hospital-v2": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 5.0,
+                    "rail_drive": [1e7, 1e5, 1e8], "scene": "v2", "view": "overview",
+                    "pharmacy_origin": list(base_scene.HOSPITAL_ORIGIN_A),
+                    "base_deactivate": list(base_scene.HOSPITAL_DEACTIVATE),
+                    "base_rigid_off": list(base_scene.HOSPITAL_RIGID_OFF)},
     # No ROS: belt dispensing and the rail refill loop forever (what 마클2 runs for selfdemo refills).
     "selfdemo-refill": {"mode": "selfdemo", "loop": 0, "refill_loop": 0, "rail_drive": VERIFIED_RAIL_DRIVE},
 }
@@ -165,6 +173,16 @@ def build_parser():
     parser.add_argument("--pick-delay-s", type=common.non_negative_float, default=3.0,
                         help="selfdemo: sim seconds at the end before the pouch is removed")
     parser.add_argument("--no-room", action="store_true", help="belt only: skip shelf, dispenser, rail tracks, wall")
+    parser.add_argument("--base-usd", default=None,
+                        help="base scene under the stage (세준 hospital, prepared by prepare_hospital_scene.py); "
+                             "referenced at /World/P3Base/Scene so our frame stays the world frame")
+    parser.add_argument("--pharmacy-origin", type=float, nargs=4, default=[0.0, 0.0, 0.0, 0.0],
+                        metavar=("X", "Y", "Z", "YAW_DEG"),
+                        help="our origin (rail centre on the floor) and +x heading in the base scene's world frame")
+    parser.add_argument("--base-deactivate", nargs="*", default=[], metavar="PATH",
+                        help="base scene prims to deactivate, relative to its default prim (e.g. Conveyor)")
+    parser.add_argument("--base-rigid-off", nargs="*", default=[], metavar="PATH",
+                        help="base scene rigid bodies to turn off (they stay visible), relative to its default prim")
     parser.add_argument("--view", choices=("none", *views.VIEW_NAMES), default="none",
                         help="viewport camera at start (실습7-a4: the default camera stood behind the corridor wall). "
                              "overview: rail, robot, shelves, dispenser and bins; shelves / bins: close-ups. "
@@ -360,6 +378,19 @@ def room(args):
 
 def validate(args):
     problems = []
+    base = getattr(args, "base_usd", None)
+    if base:
+        base_path = Path(base).expanduser()
+        if not base_path.is_file():
+            problems.append(f"--base-usd does not exist: {base}")
+        elif base_scene.placeholders(base_path):
+            problems.append(f"--base-usd still has {base_scene.placeholders(base_path)}; run "
+                            "sim/standalone/prepare_hospital_scene.py first (sim/README.md 병원 배치 씬)")
+    elif getattr(args, "preset", None) == "hospital-v2":
+        problems.append("--preset hospital-v2 needs --base-usd <scene from prepare_hospital_scene.py>")
+    elif (any(getattr(args, "pharmacy_origin", [0.0] * 4)) or getattr(args, "base_deactivate", [])
+          or getattr(args, "base_rigid_off", [])):
+        problems.append("--pharmacy-origin, --base-deactivate and --base-rigid-off need --base-usd")
     if args.shelf_cols < 1 or args.shelf_rows < 1:
         problems.append("--shelf-cols and --shelf-rows must be at least 1")
     elif getattr(args, "scene", "v1") == "v1" and tuple(args.pick_cell) not in room(args)["cells"]:
@@ -494,6 +525,19 @@ def run(args):
         stage = omni.usd.get_context().get_stage()
         GroundPlane(prim_path=f"{STAGE_ROOT}/GroundPlane")
         refill.ensure_light(stage)
+        if args.base_usd:  # 이식 준비: 세준 hospital under us; our coordinates stay the world frame
+            with common.step(log, "add_base_scene"):
+                info = base_scene.add_base_scene(stage, str(Path(args.base_usd).expanduser()),
+                                                 args.pharmacy_origin, args.base_deactivate, args.base_rigid_off)
+            # Keep the ground plane's collision but not its picture: it lies on the base scene's floor (z-fighting).
+            from pxr import UsdGeom
+
+            UsdGeom.Imageable(stage.GetPrimAtPath(f"{STAGE_ROOT}/GroundPlane")).MakeInvisible()
+            log(f"base_scene usd={args.base_usd} pharmacy_origin={args.pharmacy_origin} {json.dumps(info)}")
+            if info["missing"]:
+                log(f"WARN base_scene deactivate paths not found: {info['missing']}")
+            for _ in range(10):
+                simulation_app.update()
         layout = room(args)
         args.belt_start = layout["belt_start"]
 
