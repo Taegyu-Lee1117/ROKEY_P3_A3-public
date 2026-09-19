@@ -70,6 +70,12 @@ class Ur5Cell:
                                f"missing; {len(names)} prims)")
         self.log(f"ur5 end_link={self.end_link} candidates={S.END_LINK_CANDIDATES} "
                  f"end_to_tool={'known' if self.end_link in S.END_TO_TOOL else 'identity (unconfirmed)'}")
+        # SIM-9 (L3-2 9/20, 13a2dfd pin_check): the UR5 prim's composed USD position stayed at the origin although
+        # SingleArticulation got position=pedestal, so PhysX parsed the fixed-base robot at the origin. Author the
+        # prim translation in USD here, before world.reset parses physics; the world anchor below matches it.
+        placed_ok, placed = place_prim(self.stage, prim_path, cfg["base"])
+        self.log(f"ur5 prim_translate set_ok={placed_ok} composed_world={common.format_values(placed)} "
+                 f"pedestal={common.format_values(cfg['base'])}")
         self._pin_world_joints(prim_path, cfg["base"])
         # Added to the scene only after the reference is known good, so a failed load can be dropped cleanly.
         self.robot = self.world.scene.add(SingleArticulation(prim_path=prim_path, name="ur5_loading",
@@ -354,6 +360,31 @@ class Ur5Cell:
 
     def holding(self):
         return self.held is not None
+
+
+def place_prim(stage, prim_path, world_xyz):
+    """Author prim_path's translation in USD so its composed world position is world_xyz. Pure pxr.
+
+    Returns (ok, composed world translation read back). Uses XformCommonAPI when the prim's op order allows it, else
+    the prim's existing translate op, else a new one. The value is converted into the parent's frame, so a translated
+    parent (e.g. the Loading root) does not shift the robot."""
+    from pxr import Gf, Usd, UsdGeom
+
+    prim = stage.GetPrimAtPath(prim_path)
+    time = Usd.TimeCode.Default()
+    parent = prim.GetParent()
+    parent_world = (UsdGeom.Xformable(parent).ComputeLocalToWorldTransform(time)
+                    if parent and parent.IsA(UsdGeom.Xformable) else Gf.Matrix4d(1.0))
+    local = parent_world.GetInverse().Transform(Gf.Vec3d(*map(float, world_xyz)))
+    xformable = UsdGeom.Xformable(prim)
+    ok = UsdGeom.XformCommonAPI(prim).SetTranslate(local)
+    if not ok:
+        translate = [op for op in xformable.GetOrderedXformOps() if op.GetOpType() == UsdGeom.XformOp.TypeTranslate]
+        op = translate[0] if translate else xformable.AddTranslateOp()
+        value = Gf.Vec3f(local) if op.GetPrecision() == UsdGeom.XformOp.PrecisionFloat else local
+        ok = bool(op.Set(value))
+    placed = tuple(float(v) for v in xformable.ComputeLocalToWorldTransform(time).ExtractTranslation())
+    return bool(ok), placed
 
 
 def pin_report(stage, prim_path, pinned, base_xyz, tolerance=1e-4):

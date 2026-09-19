@@ -729,7 +729,8 @@ def run(args):
 
         log_surface("before_play")
         set_belt(0.0)
-        world.reset()
+        with common.step(log, "world_reset"):
+            world.reset()
         for _ in range(10):
             world.step(render=True)
         log_surface("after_reset")
