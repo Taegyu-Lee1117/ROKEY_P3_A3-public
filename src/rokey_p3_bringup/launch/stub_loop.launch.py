@@ -78,6 +78,10 @@ def generate_launch_description():
         'belt_observation', default_value='false',
         description='isaac_adapter 가 /isaac/pharmacy/belt_observation 을 /pharmacy/belt/observation'
                     '(BeltObservation, 계약 11.6)으로 옮긴다. 스테이지를 --belt-observation 으로 띄울 때 true'))
+    arguments.append(DeclareLaunchArgument(
+        'gripper_command_seq', default_value='false',
+        description='isaac_adapter 가 그리퍼 GripperState·GripperCommand(계약 11.6)를 Isaac JSON 과 옮긴다. '
+                    '스테이지를 --gripper-command-seq 로 띄울 때 true'))
 
     sim_time = [{'use_sim_time': True}]
     use_isaac_adapter = LaunchConfiguration('use_isaac_adapter')
@@ -126,7 +130,9 @@ def generate_launch_description():
         Node(package='rokey_p3_bringup', executable='isaac_adapter', name='isaac_adapter',
              parameters=sim_time + [{
                  'pick_notice': ParameterValue(LaunchConfiguration('pick_notice'), value_type=bool),
-                 'belt_observation': ParameterValue(LaunchConfiguration('belt_observation'), value_type=bool)}],
+                 'belt_observation': ParameterValue(LaunchConfiguration('belt_observation'), value_type=bool),
+                 'gripper_command_seq': ParameterValue(LaunchConfiguration('gripper_command_seq'),
+                                                       value_type=bool)}],
              output='screen', condition=IfCondition(use_isaac_adapter)),
         Node(package='rokey_p3_bringup', executable='stub_fleet', name='stub_fleet',
              parameters=sim_time, output='screen', condition=stub['use_stub_fleet']),

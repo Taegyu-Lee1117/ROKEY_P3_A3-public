@@ -30,6 +30,10 @@ BELT_OBSERVATION_FIELDS = ('v', 'stamp', 'epoch', 'seq', 'request_id', 'order_id
                            'pouch_motion', 'belt_motion', 'belt_command_applied')
 OBSERVATION_ENUMS = {'mode': 3, 'occupancy': 2, 'pouch_zone': 3, 'pouch_motion': 2, 'belt_motion': 2,
                      'belt_command_applied': 2}  # 필드 → 가장 큰 값. 0 = UNKNOWN
+# 계약 11.6 GripperState(Isaac → 어댑터)·GripperCommand(어댑터 → Isaac), opt-in. 시뮬 #278 의 JSON 표와 같다.
+GRIPPER_STATE_FIELDS = ('v', 'stamp', 'epoch', 'seq', 'last_applied_command_seq', 'state', 'mode')
+GRIPPER_ENUMS = {'state': 2, 'mode': 2}
+GRIPPER_COMMAND_FIELDS = ('v', 'stamp', 'epoch', 'command_seq', 'close')
 
 
 class IsaacJsonError(ValueError):
@@ -165,14 +169,37 @@ def parse_belt(text):
 def parse_belt_observation(text):
     """`/isaac/pharmacy/belt_observation`. seq 는 uint32, enum 은 msg 의 범위 안이어야 한다."""
     data = _object(text, BELT_OBSERVATION_FIELDS)
-    out = {'stamp': _stamp(data), 'epoch': _uint32(data, 'epoch'), 'seq': _uint32(data, 'seq'),
-           'request_id': _string(data, 'request_id'), 'order_id': _string(data, 'order_id')}
-    for name, largest in OBSERVATION_ENUMS.items():
+    return {'stamp': _stamp(data), 'epoch': _uint32(data, 'epoch'), 'seq': _uint32(data, 'seq'),
+            'request_id': _string(data, 'request_id'), 'order_id': _string(data, 'order_id'),
+            **_enums(data, OBSERVATION_ENUMS)}
+
+
+def _enums(data, enums):
+    out = {}
+    for name, largest in enums.items():
         value = data[name]
         if type(value) is not int or not 0 <= value <= largest:
             raise IsaacJsonError(f'{name} 이 0..{largest} 정수가 아니다: {value!r}')
         out[name] = value
     return out
+
+
+def parse_gripper_state(text):
+    """`/isaac/amr_1/gripper/state`. seq·last_applied_command_seq 는 uint32, enum 은 msg 의 범위 안."""
+    data = _object(text, GRIPPER_STATE_FIELDS)
+    return {'stamp': _stamp(data), 'epoch': _uint32(data, 'epoch'), 'seq': _uint32(data, 'seq'),
+            'last_applied_command_seq': _uint32(data, 'last_applied_command_seq'), **_enums(data, GRIPPER_ENUMS)}
+
+
+def parse_gripper_command(text):
+    data = _object(text, GRIPPER_COMMAND_FIELDS)
+    return {'stamp': _stamp(data), 'epoch': _uint32(data, 'epoch'), 'command_seq': _uint32(data, 'command_seq'),
+            'close': _bool(data, 'close')}
+
+
+def gripper_command(sec, nanosec, epoch, command_seq, close):
+    return dumps({'v': VERSION, 'stamp': _stamp_fields(sec, nanosec), 'epoch': int(epoch),
+                  'command_seq': int(command_seq), 'close': bool(close)})
 
 
 def parse_event(text):
@@ -214,6 +241,11 @@ def belt_observation(sec, nanosec, epoch, seq, request_id, order_id, mode, occup
                   'request_id': request_id, 'order_id': order_id, 'mode': int(mode), 'occupancy': int(occupancy),
                   'pouch_zone': int(pouch_zone), 'pouch_motion': int(pouch_motion), 'belt_motion': int(belt_motion),
                   'belt_command_applied': int(belt_command_applied)})
+
+
+def gripper_state(sec, nanosec, epoch, seq, last_applied_command_seq, state, mode):
+    return dumps({'v': VERSION, 'stamp': _stamp_fields(sec, nanosec), 'epoch': int(epoch), 'seq': int(seq),
+                  'last_applied_command_seq': int(last_applied_command_seq), 'state': int(state), 'mode': int(mode)})
 
 
 def event(sec, nanosec, name, request_id, order_id, epoch, detail='', robot_id=EVENT_ROBOT_ID):

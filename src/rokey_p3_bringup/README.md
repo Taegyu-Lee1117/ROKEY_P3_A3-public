@@ -35,6 +35,7 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `use_isaac_adapter` | `false` | `true` 면 `stub_sim` 의 `Dispense`·`Reset`·`/pharmacy/belt` 를 끄고 `isaac_adapter` 가 Isaac JSON 토픽으로 맡는다(아래) | Isaac 조제실 스테이지(`pharmacy_stage.py --mode ros`)를 붙일 때 `true`. `publish_clock`·`emulate_m0609` 중 하나라도 true 면 launch 가 경고한다 |
 | `pick_notice` | `true` | `isaac_adapter` 가 적재 픽 `POUCH_PICKED` 를 `/isaac/pharmacy/pick_notice` 로 Isaac 에 알려 벨트 끝 봉투를 치우게 한다 | 진짜 UR5 가 Isaac 에서 봉투를 집는 구성에서 `false` |
 | `belt_observation` | `false` | `isaac_adapter` 가 `/isaac/pharmacy/belt_observation`(JSON)을 `/pharmacy/belt/observation`(`BeltObservation`, 계약 11.6)으로 옮긴다 | 스테이지를 `--belt-observation` 으로 띄울 때 `true`. 기존 `/pharmacy/belt` 는 그대로 |
+| `gripper_command_seq` | `false` | `isaac_adapter` 가 `/isaac/amr_1/gripper/state` → `/amr_1/gripper/state`(`GripperState`), `/amr_1/gripper/command_seq`(`GripperCommand`) → `/isaac/amr_1/gripper/command_seq` 를 옮긴다(계약 11.6) | 스테이지를 `--gripper-command-seq` 로 띄울 때 `true`. 기존 Bool `gripper/command`·`holding` 은 다루지 않는다 |
 
 이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 15개와 이름·기본값이 1:1 이다. `test_skeleton` 이 이름·기본값을 확인한다(#91).
 
@@ -110,6 +111,8 @@ Isaac Sim 5.1 안의 Python(3.11)은 `rokey_p3_interfaces` 를 import 하지 못
 | `/events`(`Event`, L 500) | `/isaac/events`(`DISPENSED`·`POUCH_AT_END`) |
 | `/events` 의 적재 픽 `POUCH_PICKED`(읽기) | `/isaac/pharmacy/pick_notice`(어댑터 → Isaac) |
 | `/pharmacy/belt/observation`(`BeltObservation`, H), `belt_observation` 켤 때만 | `/isaac/pharmacy/belt_observation` |
+| `/amr_1/gripper/state`(`GripperState`, H), `gripper_command_seq` 켤 때만 | `/isaac/amr_1/gripper/state` |
+| `/amr_1/gripper/command_seq`(`GripperCommand`, R, 읽기), `gripper_command_seq` 켤 때만 | `/isaac/amr_1/gripper/command_seq`(어댑터 → Isaac) |
 
 - 응답 시한은 어댑터가 wall 로 잰다(파라미터 `dispense_timeout_s` 2.0, `reset_timeout_s` 30.0, 계약 7절). Isaac 구독자가 안 보이는 시간도 들어간다.
   넘으면 `Dispense` 는 `accepted=false`·`not_ready`, `Reset` 은 `ok=false`(`message` 는 `isaac_adapter: …`)로 답하고 로그 한 줄을 남긴다.
@@ -121,6 +124,8 @@ Isaac Sim 5.1 안의 Python(3.11)은 `rokey_p3_interfaces` 를 import 하지 못
 - `belt_observation`(파라미터·launch 인자, 기본 false): 형식 오류, epoch 0, 지금 epoch 나 이미 옮긴 관측의 epoch 보다 이전 epoch, 같은 epoch 안의 seq 역행은 버리고
   `dropped` 에 센다(`observation_malformed`·`observation_bad_epoch`·`observation_stale_epoch`·`observation_seq_regression`).
   epoch 0 은 기존 belt 처럼 현재 epoch 로 바꾸지 않는다(계약 11.6: epoch 를 추측하지 않는다). 같은 seq 의 반복은 옮긴다.
+- `gripper_command_seq`(파라미터·launch 인자, 기본 false): `GripperState` 는 위와 같은 규칙으로 버리고 센다(`gripper_state_*`).
+  `GripperCommand` 는 epoch 0·지금 epoch 보다 이전 epoch 만 버리고 센다(`gripper_command_*`). seq 멱등은 Isaac 이 한다.
 - `/isaac/events` 는 transient local 이라 다시 뜨면 지난 이벤트가 또 온다. (epoch, name, stamp, order_id, request_id) 가 이미 옮긴 것이면 버린다.
 - `pick_notice`(파라미터·launch 인자, 기본 true): 스텁 팔은 봉투를 실제로 집지 않아 Isaac 벨트에 봉투가 남는다. `/events` 의 `POUCH_PICKED` 중 `robot_id` 가 `amr_*` 이고,
   epoch 가 현재 epoch 이고, 마지막으로 옮긴 belt 가 `at_end` 이며 그 `order_id` 와 같을 때만(적재 픽) 그 stamp·epoch·`order_id` 로 알린다. 같은 (epoch, `order_id`)로는 한 번.
@@ -205,6 +210,7 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 | `isaac_adapter` | `reset_timeout_s` | `30.0` | `/sim/reset` 응답 시한(wall) | 아니오 |
 | `isaac_adapter` | `pick_notice` | `true` | 적재 픽을 `/isaac/pharmacy/pick_notice` 로 알린다 | `pick_notice` |
 | `isaac_adapter` | `belt_observation` | `false` | `BeltObservation` 변환(계약 11.6)을 켠다 | `belt_observation` |
+| `isaac_adapter` | `gripper_command_seq` | `false` | `GripperState`·`GripperCommand` 변환(계약 11.6)을 켠다 | `gripper_command_seq` |
 | `isaac_adapter` | `isaac_missing_after_s` | `5.0` | 요청 토픽 구독자 0 이고 belt 무소식이 이만큼(wall) 넘으면 Isaac 이 안 보인다고 본다 | 아니오 |
 | `isaac_adapter` | `isaac_missing_warn_every_s` | `10.0` | 안 보이는 동안 WARN 간격(wall) | 아니오 |
 
