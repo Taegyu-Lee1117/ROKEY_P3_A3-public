@@ -545,6 +545,142 @@ def test_batch_ward_makes_one_station_stop():
     assert machine.stops() == (fsm.Stop('station_a', 'station', 'st-station_a', (ORDER,)),)
 
 
+# 묶음: 정거장마다 이동·인증 (계약 2.6 "ARRIVED 부터 ORDER_DONE 까지를 침상마다 반복") ----------
+
+def load(machine, body, drop=()):
+    """요청 → 적재. drop 에 든 주문은 벨트 픽에서 떨어뜨려 ABORT 한다. 첫 출발 goal 까지의 명령을 돌려준다."""
+    out = machine.request(body)
+    out += machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    out += machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    for row in body['orders']:
+        order_id = row['order_id']
+        out += machine.result(fsm.DISPENSE, fsm.ACCEPTED)
+        out += machine.state_update(fsm.BELT, belt(True, True, order_id), True)
+        out += machine.result(fsm.PICK_POUCH, fsm.ACCEPTED)
+        out += machine.state_update(fsm.BELT, belt(), True)
+        out += machine.result(fsm.PICK_POUCH, fsm.DROPPED if order_id in drop else fsm.OK)
+    return out
+
+
+def arrive_and_scan(machine, tag_id):
+    """출발 goal 수락 → 도착 → ScanTag 결과. 인증 뒤 첫 명령까지 돌려준다."""
+    out = machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    out += machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    out += machine.result(fsm.SCAN_TAG, fsm.ACCEPTED)
+    out += machine.result(fsm.SCAN_TAG, fsm.OK, {'tag_id': tag_id})
+    return out
+
+
+def deliver(machine, outcome=fsm.OK):
+    out = machine.result(fsm.PICK_POUCH, fsm.ACCEPTED)
+    return out + machine.result(fsm.PICK_POUCH, outcome)
+
+
+def goals(commands, action):
+    return [c.goal for c in commands if isinstance(c, fsm.SendGoal) and c.action == action]
+
+
+def test_batch_room_moves_and_authenticates_at_every_bed():
+    machine = make()
+    run = load(machine, request(mode=fsm.MODE_BATCH_ROOM, orders=BATCH))
+    run += arrive_and_scan(machine, 'pt-1001')
+    run += deliver(machine)
+    run += arrive_and_scan(machine, 'pt-1002')
+    run += deliver(machine)
+    run += machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    run += machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    assert events(run) == [
+        'REQUEST_ACCEPTED', 'AMR_DOCKED_LOAD', 'LOAD_DONE',
+        'DEPARTED', 'ARRIVED', 'AUTH_OK', 'CABINET_LOCKED', 'ORDER_DONE',
+        'DEPARTED', 'ARRIVED', 'AUTH_OK', 'CABINET_LOCKED', 'ORDER_DONE',
+        'RETURNED', 'DOCKED',
+    ]
+    assert goals(run, fsm.GO_TO_ZONE) == [{'zone_id': z} for z in ('load', 'bed_a1', 'bed_a2', 'dock_1')]
+    assert goals(run, fsm.SCAN_TAG) == [{'kind': 'patient', 'zone_id': 'bed_a1'},
+                                        {'kind': 'patient', 'zone_id': 'bed_a2'}]
+    assert machine.order_states() == {ORDER: 'DELIVERED', 'ord-0002': 'DELIVERED'}
+    assert fsm.Finish(True) in run
+
+
+def test_batch_room_first_bed_done_sends_the_next_move_not_the_next_pick():
+    """이전 코드는 여기서 GoToZone·ScanTag 없이 ord-0002 의 PickPouch(DECK) 를 보냈다(ADR 0001 대조 1)."""
+    machine = make()
+    load(machine, request(mode=fsm.MODE_BATCH_ROOM, orders=BATCH))
+    arrive_and_scan(machine, 'pt-1001')
+    commands = deliver(machine)
+    assert commands == [
+        fsm.Emit('CABINET_LOCKED', 'r001-0001', ORDER),
+        fsm.OrderState(ORDER, 'DELIVERED'),
+        fsm.Emit('ORDER_DONE', 'r001-0001', ORDER),
+        fsm.SendGoal(fsm.GO_TO_ZONE, {'zone_id': 'bed_a2'}),
+    ]
+    picks = arrive_and_scan(machine, 'pt-1002')
+    assert goals(picks, fsm.PICK_POUCH) == [{'order_id': 'ord-0002', 'source': 'DECK', 'target_slot': -1}]
+
+
+def test_batch_room_auth_failure_at_first_bed_still_visits_the_second():
+    machine = make()
+    load(machine, request(mode=fsm.MODE_BATCH_ROOM, orders=BATCH))
+    commands = arrive_and_scan(machine, 'pt-9999')
+    assert fsm.OrderState(ORDER, 'HOLD_RETURN', 'auth_mismatch') in commands
+    assert goals(commands, fsm.PICK_POUCH) == []
+    assert goals(commands, fsm.GO_TO_ZONE) == [{'zone_id': 'bed_a2'}]
+    picks = arrive_and_scan(machine, 'pt-1002')
+    assert goals(picks, fsm.PICK_POUCH) == [{'order_id': 'ord-0002', 'source': 'DECK', 'target_slot': -1}]
+
+
+def test_batch_room_dropped_pouch_at_first_bed_still_moves_before_the_next_pick():
+    machine = make()
+    load(machine, request(mode=fsm.MODE_BATCH_ROOM, orders=BATCH))
+    arrive_and_scan(machine, 'pt-1001')
+    commands = deliver(machine, fsm.DROPPED)
+    assert fsm.OrderState(ORDER, 'ABORT', 'dropped') in commands
+    assert goals(commands, fsm.PICK_POUCH) == []
+    assert goals(commands, fsm.GO_TO_ZONE) == [{'zone_id': 'bed_a2'}]
+
+
+def test_batch_room_skips_a_bed_whose_order_was_not_loaded():
+    first_lost = make()
+    departure = load(first_lost, request(mode=fsm.MODE_BATCH_ROOM, orders=BATCH), drop=(ORDER,))
+    assert goals(departure, fsm.GO_TO_ZONE)[-1] == {'zone_id': 'bed_a2'}
+
+    second_lost = make()
+    load(second_lost, request(mode=fsm.MODE_BATCH_ROOM, orders=BATCH), drop=('ord-0002',))
+    arrive_and_scan(second_lost, 'pt-1001')
+    commands = deliver(second_lost)
+    assert goals(commands, fsm.GO_TO_ZONE) == [{'zone_id': 'dock_1'}]
+    assert second_lost.state == fsm.RETURNING
+
+
+def test_batch_room_two_orders_for_one_bed_authenticate_once():
+    machine = make()
+    same_bed = [{'order_id': ORDER, 'patient_id': PATIENT, 'item_id': ITEM},
+                {'order_id': 'ord-0002', 'patient_id': PATIENT, 'item_id': ITEM}]
+    run = load(machine, request(mode=fsm.MODE_BATCH_ROOM, orders=same_bed))
+    run += arrive_and_scan(machine, 'pt-1001')
+    run += deliver(machine)
+    run += deliver(machine)
+    assert goals(run, fsm.SCAN_TAG) == [{'kind': 'patient', 'zone_id': 'bed_a1'}]
+    assert [g['order_id'] for g in goals(run, fsm.PICK_POUCH) if g['source'] == 'DECK'] == [ORDER, 'ord-0002']
+    assert goals(run, fsm.GO_TO_ZONE)[-1] == {'zone_id': 'dock_1'}
+
+
+def test_batch_ward_authenticates_the_station_once_and_places_every_order():
+    machine = make()
+    body = request(mode=fsm.MODE_BATCH_WARD, orders=BATCH)
+    body['destination_id'] = 'station_a'
+    run = load(machine, body)
+    run += arrive_and_scan(machine, 'st-station_a')
+    run += deliver(machine)
+    run += deliver(machine)
+    run += machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    run += machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    assert goals(run, fsm.GO_TO_ZONE) == [{'zone_id': z} for z in ('load', 'station_a', 'dock_1')]
+    assert goals(run, fsm.SCAN_TAG) == [{'kind': 'station', 'zone_id': 'station_a'}]
+    assert events(run).count('AUTH_OK') == 1 and events(run).count('ORDER_DONE') == 2
+    assert fsm.Finish(True) in run
+
+
 def test_empty_dispenser_aborts_the_order_and_asks_for_a_refill():
     inventory = DispenserInventory([
         Slot(ITEM, 0, 'lot-a', '2027-01-01', 0),
