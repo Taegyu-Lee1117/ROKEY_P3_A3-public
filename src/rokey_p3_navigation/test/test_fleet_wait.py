@@ -16,7 +16,7 @@ NAV2_MISSING = importlib.util.find_spec('nav2_msgs') is None
 pytestmark = pytest.mark.skipif(NAV2_MISSING, reason='CI 에 nav2_msgs 미설치 — fleet _wait_for 시험 미실행')
 
 if not NAV2_MISSING:
-    from rokey_p3_navigation.fleet_node import _wait_for
+    from rokey_p3_navigation.fleet_node import _wait_for, executor_threads
 
 
 def test_done_future_returns_its_result():
@@ -44,3 +44,9 @@ def test_gives_up_only_once_the_deadline_passes():
 
     assert _wait_for(Future(), give_up=give_up, poll_s=0.01) is None
     assert len(calls) == 3
+
+
+@pytest.mark.parametrize(('cpus', 'threads'), [(None, 2), (1, 2), (2, 2), (4, 4), (24, 24)])
+def test_executor_threads_follow_cpu_count_with_a_floor_of_two(cpus, threads):
+    # 코어가 많은 호스트(마스터 24 코어)는 전과 같은 CPU 수, 1 코어·모름은 #293 이 시험한 2.
+    assert executor_threads(cpus) == threads

@@ -95,6 +95,7 @@ class Rig:
         node._clock_watch = arm.ClockWatch(0.0)
         node._cabinet_frame = CABINET
         node._gripper_command_pub = None           # gripper_observation=bool(기본). state 경로는 별도 시험 파일
+        node._placement_enabled = False             # placement_check_enabled=false(기본). 안착 확인은 별도 시험 파일
         node._deck_slot_prefix = SLOT_PREFIX
         node._pick_timeout = 60.0
         node._detection_timeout = 5.0
