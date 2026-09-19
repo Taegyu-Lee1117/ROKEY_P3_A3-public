@@ -1,0 +1,145 @@
+# L3 런카드 — 조제실 벨트·UR5·관측 opt-in·병원 씬
+
+- 성격: **실행 계획이다.** 이 문서는 명령과 볼 줄, 판정 기준을 적는다. 관측 결과는 이슈 #240(슬롯·관측) 댓글과 `evidence/runs/` 기록에 남기고, 여기에는 링크만 둔다.
+- 대상: 마스터에서 Isaac 을 돌리는 관측 세션. 시뮬 레인이 9/19–20 에 넣은 변경을 Isaac 에서 확인한다.
+- 대상 변경: #244(`--ur5` 가드), #251(쥔 봉투는 벨트 밖에서만 해제), #252(`--belt-fail-closed`), #255(흡착 대상), #259(scene 로그 줄), #264(Dispense 재전송), #274(병원 끄기 목록), #276(`--belt-observation`), #278(`--gripper-command-seq`), #287(`deck_slot_N` 원점).
+- 작성: 2026-09-20, 시뮬레이션·컨베이어 세션.
+
+| 카드 | 무엇 | 상태 |
+| --- | --- | --- |
+| RC-1 | 시연 경로 회귀(`demo-ros-refill-v2`) | 9/20 tree `419b20b` 에서 2회 관측([1회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5743927668), [2회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744000805)). 아래 확인 줄 두 개는 미확인 |
+| RC-2 | 벨트 끝 UR5 픽(`--ur5`, selfdemo) | 미실행 |
+| RC-3 | 새 관측 opt-in(`--belt-observation`·`--belt-fail-closed`·`--gripper-command-seq`) | 미실행 |
+| RC-4 | 병원 씬 이식 smoke(`hospital-v2`) | 미실행 |
+
+## 0. 공통
+
+- 셸: [sim README](../../sim/README.md) 「0.5단계 절차 0」의 `P3_REPO`·`P3_DOMAIN`·`M0609` 와 `P3_ISAAC_ENV`·`P3_ASSETS` 배열이 정본이다.
+- 기록할 것:
+  - `git -C "$P3_REPO" rev-parse HEAD`
+  - 로그 첫 두 줄: `[pharmacy_stage] preset=… resolved_args={…}` 와 `[pharmacy_stage] scene base_usd=… base_usd_sha256=… meters_per_unit=… up_axis=…`
+  - 종료 줄: `stop reason=… dispensed=… ur5=… pick_notices_ignored_ur5=… gripper_bool_ignored=…`
+- 준비 판단: 단계마다 `step=<이름> ok` 가 찍힌다. `FAILED` 가 하나라도 있으면 그 줄이 결과다.
+- 중지는 `C-c`(SIGINT)만. 한 슬롯에서 여러 카드를 돌려도 Isaac 은 한 번에 하나만 띄운다.
+
+## RC-1 시연 경로 회귀 (`demo-ros-refill-v2`)
+
+목적: 9/19–20 변경이 시연 기본 경로를 바꾸지 않았는지 본다. 새 인자는 모두 기본 꺼짐이다.
+
+띄우는 법은 [9/21 시연 runbook](demo-0921-v2.md) 이 정본이다. 스테이지만 따로 띄울 때는 다음과 같다.
+
+```bash
+"${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --preset demo-ros-refill-v2 \
+  --order-pool "$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml" "${P3_ASSETS[@]}" \
+  2>&1 | tee -i /tmp/p3-rc1.log
+```
+
+볼 줄:
+- `scene base_usd=- base_usd_sha256=- meters_per_unit=- up_axis=-`(병원 씬 없음)
+- `ros json topics pub=[…]` 에 네 개만: `/isaac/events`, `/isaac/pharmacy/belt`, `/isaac/pharmacy/dispense_response`, `/isaac/sim/reset_response`. 다른 토픽이 있으면 opt-in 이 새어 나간 것이다.
+- 배출마다 `dispense … accepted=True`, `event … DISPENSED`, `belt note=stop_belt`, `event … POUCH_AT_END`
+- `belt note=pouch_lost` 가 없어야 한다(`--belt-fail-closed` 기본 꺼짐).
+- `dispense … resend=True` 는 같은 요청을 다시 보냈을 때만 나와야 한다.
+
+판정: 준비 단계가 모두 `ok` 이고, 시연 runbook 의 트립·보충·리셋이 전과 같게 돌고, `ERROR`·`Traceback` 이 0 이면 통과다.
+
+9/20 관측(tree `419b20b`, 요지. 전문은 링크):
+
+| 회차 | 모드 | 트립(REQUEST_ACCEPTED→DOCKED, sim s) | 보충(REQ→DONE, s) | 종료 줄 | WARN/ERROR |
+| --- | --- | --- | --- | --- | --- |
+| 1 | headless | 12.43 / 12.53 / 12.35 → 리셋 → 12.52 | 19.95 / 18.69 / 21.27 | `rtf=0.990 loop_hz=59.42`, exit 0 | stage 0/0, arm WARN 2(joint_states 공백 0.22 s) |
+| 2 | 창 + 녹화 | 12.72 / 12.47 / 12.83 → 리셋 → 12.52 / 13.15 | 19.92 / 18.60 / 21.27 / 29.70 | `rtf=0.993 loop_hz=59.57`, exit 0 | stage 0/0, arm WARN 8(공백 0.20–0.23 s) |
+
+- 벨트 `speed_measured 0.1500 / requested 0.15, mismatch False`(1회차 4회 모두).
+- Isaac RSS 는 1회차 10분 동안 10.06 GiB 로 평탄했다(1분 간격 10개 샘플). 누수 근거는 없다.
+- **미확인**: 위 "볼 줄"의 `scene …` 줄과 `ros json topics pub=` 목록은 관측 기록에 없다. 다음 회차에서 두 줄을 같이 적는다.
+- 관측자가 찾은 runbook 과의 차이(자동 요청 `order_generator` 가 epoch 마다 `ord-0002` 를 먼저 쓴다)는 시연 runbook 쪽 사항이다.
+
+## RC-2 벨트 끝 UR5 픽 (`--ur5`, selfdemo)
+
+목적: 9/17 `ik_failed` 이후 Isaac 에서 돌지 않은 UR5 경로를 본다. 대상은 #251·#255·#287 이다. ROS 없이 UR5 가 스스로 집는다.
+
+```bash
+"${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --ur5 --loop 3 \
+  "${P3_ASSETS[@]}" 2>&1 | tee -i /tmp/p3-rc2.log
+```
+
+- `--mode selfdemo` 라 `--ros-pick-stand-in-s` 기본 0 이다. `--ur5` 가드에 걸리지 않는다.
+- UR5 자산은 자산 서버의 `ur5.usd` 다. 서버에 못 닿으면 `--ur5-usd <로컬 경로>`(경로 미확인).
+
+볼 줄([sim README 「벨트 끝 UR5」](../../sim/README.md)):
+- 준비: `ur5 end_link=…`, `ur5 world_joints count=…`, `ur5 tcp_source fk_tool0=… end_prim=… difference_m=…`. `ur5 base_frame_mismatch` 는 없어야 한다.
+- 바퀴마다: `ur5 pick order_id=…`, `ur5 phase=…`, `ur5 reached phase=… error_m=…`, `ur5 suction on distance=…`
+- #251: `pouch picked_by=ur5 … off_belt frame=(…)` 는 흡착 뒤 봉투가 벨트 부피 밖으로 나간 **뒤에** 나와야 한다. 그 전에는 다음 `dispense` 가 없어야 한다.
+- `ur5 placed deck_slot=N in_slot=True`
+
+판정:
+- 통과: 세 바퀴 모두 `in_slot=True`, `ur5 ik_failed`·`ur5 suction miss`·`TIMEOUT` 이 0.
+- 실패: 첫 실패 줄과 그 앞의 `ur5 phase=`·`tcp=` 를 기록한다. 고치지 않는다.
+- 미확인: `error_m` 허용치. `--tcp-tolerance` 기본값을 기준으로 삼지만 합격선은 아니다.
+
+ROS 가 붙는 경우만(미확인): Isaac 이 selfdemo 에서도 TF 를 내는지 모른다. 낸다면 `ros2 run tf2_ros tf2_echo amr_1/base_link amr_1/deck_slot_1` 로 z 가 칸 바닥 **윗면**인지 본다. #287 뒤 기대값은 판 윗면 + 0.008 m 이고, 이전보다 0.004 m 높다.
+
+## RC-3 새 관측 opt-in
+
+목적: #276·#252·#278 의 발행과 동작을 본다. adapter 변환은 통합 레인 몫이다. 여기서는 Isaac JSON 토픽만 본다.
+
+3a. 벨트 관측과 fail-closed(UR5 없음, 스텁 경로):
+
+```bash
+"${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --preset demo-ros-refill-v2 \
+  --belt-observation --belt-fail-closed \
+  --order-pool "$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml" "${P3_ASSETS[@]}" \
+  2>&1 | tee -i /tmp/p3-rc3a.log
+# 같은 도메인의 다른 셸
+ros2 topic echo /isaac/pharmacy/belt_observation std_msgs/msg/String --once
+ros2 topic hz /isaac/pharmacy/belt_observation
+```
+
+볼 것:
+- `ros json topics pub=` 에 `/isaac/pharmacy/belt_observation` 이 더해진다. hz 는 약 5 다.
+- JSON `seq` 가 메시지마다 증가한다. 같거나 줄면 실패다.
+- 종단에 정착하면 `pouch_zone=2`·`pouch_motion=2`·`belt_command_applied=2`. 이송 중에는 1·1·1.
+- 스텁 회수 뒤 다음 배출 전까지 `mode=1`(STUB)·`occupancy=1`.
+- `belt_command_applied` 가 계속 0 이면 구동 속성을 읽지 못하는 것이다. 결과로 기록한다.
+
+3b. 그리퍼 command_seq(UR5, ros 모드). 팔 노드가 command_seq 를 내야 한다:
+
+```bash
+"${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --preset demo-ros-refill-v2 \
+  --ur5 --ros-pick-stand-in-s 0 --gripper-command-seq \
+  --order-pool "$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml" "${P3_ASSETS[@]}" \
+  2>&1 | tee -i /tmp/p3-rc3b.log
+ros2 topic echo /isaac/amr_1/gripper/state std_msgs/msg/String --once
+```
+
+볼 것:
+- `gripper command_seq applied seq=1 close=True` 다음에 `ur5 suction on …`. 같은 seq 를 다시 보내면 `gripper command_seq ignored … is not above …`.
+- `/isaac/amr_1/gripper/state` 는 약 10 Hz. `last_applied_command_seq` 가 적용한 seq 와 같고, 흡착 중 `state=2`, `mode=1`.
+- 종료 줄 `gripper_bool_ignored=N`. 팔이 Bool 도 같이 내면 N>0 이 정상이다.
+- 선행 조건(미확인): 팔 노드의 command_seq 발행과 adapter 의 command_seq 변환이 main 에 있는지.
+
+## RC-4 병원 씬 이식 smoke (`hospital-v2`)
+
+목적: #259·#274·결정 22(`ridgeback_ur5` 는 살리고 WARN).
+
+```bash
+python3 sim/standalone/prepare_hospital_scene.py --custom-assets <custom-assets> \
+  --isaac-assets-root <Assets/Isaac/5.1> --output /tmp/p3-hospital.usda
+"${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --preset hospital-v2 --base-usd /tmp/p3-hospital.usda \
+  --order-pool "$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml" "${P3_ASSETS[@]}" \
+  2>&1 | tee -i /tmp/p3-rc4.log
+```
+
+- `<custom-assets>` 와 자산 루트는 현장 경로다(미확인). ZIP 해시는 `sim/scenes/hospital_assets.sha256` 과 대조한다.
+
+볼 줄:
+- `scene base_usd=/tmp/p3-hospital.usda base_usd_sha256=<64 hex> meters_per_unit=1 up_axis=Z`
+- `base_scene usd=… {"deactivated": [50개], "missing": [], "rigid_off": 22, "articulations": [...], …}`
+- `WARN base_scene articulations this stage does not drive: [...]` 에 `ridgeback_ur5` 아래 경로가 나오는지
+- `WARN base_scene deactivate paths not found` 가 **없어야** 한다. 레이어가 덮어쓰기만 하는 50개가 자산에 실재한다는 뜻이다.
+
+판정:
+- 통과: 위 네 줄이 기대대로 나오고, 병원 씬 위에서도 준비 단계가 모두 `ok`.
+- 기록: `articulations` 전체, `missing` 경로(고치지 않음), 켜진 벨트 그래프 수(`hospital_scene_check.py`).
+- 미확인: 병원 씬 위 RTF·물리 비용의 기준값, 참조 자산 단위가 겉보기 크기에 맞는지(`machine` 의 `unitsResolve` 등, 눈으로).
