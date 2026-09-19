@@ -3,6 +3,7 @@
 - 상태: **proposed — 구현·배포·합격 선언 아님**. 2026-09-19, 아스트라6 작성.
 - 기준: main `52be136ec1042b0a7ef469ae486d5999f71fe065`, Isaac Sim 5.1 / ROS 2 Jazzy.
 - 입력 검토: [Gemini 원안과 현행 코드의 차이](../analysis/2026-09-19-jaebeom-world-integration-codex-review.md).
+- 후속 보완: [컨베이어 감지·정지·피킹 CPS 계획](conveyor-cps-integration-plan.md). 기존 단일 벨트부터 적용할 관측·피킹 허가·재가동 조건이며 분기 벨트 교체와 별개다.
 - 상위 범위: [시나리오](scenario.md), [공식 일정](schedule.md), [배송 계약](../architecture/delivery-contract-v1.md), [#232 UR5 배송 구현 계획](ur5-hospital-delivery-implementation-plan.md).
 - 이 문서의 새 profile·파일명·스키마·함수는 설계안이다. 현재 실행 가능한 CLI와 구분한다. 공식 P2/P4 범위 및 기한을 변경하지 않는다.
 
@@ -206,6 +207,7 @@ edges: []
 | 4. 병원 이식·부하·통합 pilot | 4.1 같은 셀을 병원에 적용; 4.2 AMCL/경로·종단 보정; 4.3 장애·가림·부하/clock-stall; 4.4 한 주문 전체 실행과 reset 반복 | 임재범 통합, 전원 기능별 지원, 마스터 관측 | 1–3 gate 통과 및 #232 E/F. 태그·profile·protocol·run 원본 | 실제 피킹→주행→인증→재파지→안착→복귀와 독립 평가 일치. 실패 포함 pilot 및 롤백 연습 | 1–2 작업일 + 관측 슬롯 |
 
 2단계 계약 확정은 부족한 정보를 그대로 조기 동결하는 뜻이 아니다. #232의 목적지 결합, operation/epoch, 파지 heartbeat, custody, MotionPermit 합의 후 client/server/adapter/stub/web를 동일 버전으로 배포한다.
+2단계에는 컨베이어 CPS도 포함한다. 도착 감지→실제 벨트/봉투 정착→새 QR/pose→피킹→안착/팔 이탈→다음 배출을 연결하고, STOP 실패·관측 소실·낙하 때는 점유를 자동 해제하지 않는다. 상세 시험은 CPS 보완 계획 6절을 따른다.
 메시지 변경 없이 가능한 1단계 배경 비교를 UR5 전체 구현 완료까지 미룰 필요도 없다.
 1차 시연 전에는 검증하지 못한 병원 구성으로 교체하지 않는다. 기존 검증 태그를 유지하더라도 공식 P2의 미완료 항목은 그대로 보고하며, 일정·시연 범위 조정은 별도 결정한다.
 
@@ -240,7 +242,11 @@ edges: []
 | `/vacuum_gripper/*` | 기존 로봇 namespace 경계와 #232 관측 보강. Surface Gripper attachment를 진공 압력 측정이라 부르지 않음 |
 | 웹/상위 FSM의 NavigateToPose 직접 호출 | 기존 GoToZone → fleet → 선택한 Nav2 실행 경로. goal 작성자 하나 |
 
-## 7. 세준 분기 컨베이어의 후속 통합
+## 7. 공통 컨베이어 CPS와 분기 벨트의 후속 통합
+
+기존 단일 벨트에도 [CPS 보완 계획](conveyor-cps-integration-plan.md)의 정지 관측·주문 결합·팔 작업 공간 예약·재가동 조건을 적용한다.
+현재 `at_end`만으로 벨트와 봉투의 정지를 동시에 증명하지 않으며, 실제 파지 직후 점유 해제를 다음 배출 허가로 연결하지 않는다.
+이 공통 보완은 **I3 / 2단계 필수 범위**다. 다음 항목은 그 위에 세준 분기 벨트를 교체하는 별도 작업이다.
 
 기존 단일 벨트 유지 결정은 먼저 보존한다. 분기 벨트를 배송 장치로 채택하려면 임재범 결정과 박세준·전제환·이태규의 경계 리뷰가 필요하다.
 #233 전체 머지를 배경 이식의 필수 선행 조건으로 묶지 않는다. 반대로 #233이 머지돼 공유 USD가 바뀌면 기존 `hospital-v2`도 새 자산 revision으로 재검사한다.
@@ -284,7 +290,7 @@ edges: []
 | --- | --- | --- |
 | I1 기준과 준비 검사 | scene manifest/binding·profile readiness, 기존 hospital-v2 점검 확장 | A의 자산/설정 검증에 포함 |
 | I2 좌표·지도 산출 | USD extractor·상대 pose solver·generated zones·topology validation | A/E의 topology schema와 동일 파일 사용 |
-| I3 물리 셀 이식 | 이동 UR5·센서·상판·양방향 피킹 관측 연결 및 fixture/hospital 공통 셀 | B/C/D를 재사용, 별도 FSM 없음 |
+| I3 물리 셀 이식 | 공통 벨트 CPS·STOP 관측/피킹 허가/clear 예약, 이동 UR5·센서·상판·양방향 피킹과 fixture/hospital 공통 셀 | A의 벨트 관측 계약 + B/C/D를 재사용, 별도 마스터 FSM 없음 |
 | I4 주행·통합 검증 | profile 선택·GoToZone 내부 경로·도킹·E2E protocol와 runbook | E/F/G와 통합 |
 | I5 분기 벨트 교체 | #233 기반 backend 및 주문/상태/reset adapter | 채택 결정 이후, I1–I4의 첫 이식과 분리 |
 
