@@ -22,13 +22,10 @@ Isaac Collect Asset 이 복사한 NVIDIA 자산은 저장소에 넣지 않는다
 그대로 있고, 우리 스테이지가 씬을 깔 때(`--preset hospital-v2`) M0617 과 씬 벨트 그래프를 끄고 씬 벨트 강체를
 멈춘다. 벨트는 우리 벨트를 쓴다. 현재 씬만으로 ROS 연결 완료를 주장하지 않는다.
 
-팀 자작 자산은 [`outputs/hospital-custom-assets-20260918.zip`](outputs/hospital-custom-assets-20260918.zip)에 포함한다.
-해시는 [`scenes/hospital_assets.sha256`](scenes/hospital_assets.sha256)에 있다. 저장소 루트에서 아래처럼 푼다.
-
-```bash
-sha256sum sim/outputs/hospital-custom-assets-20260918.zip
-unzip sim/outputs/hospital-custom-assets-20260918.zip -d /tmp/p3-hospital-assets
-```
+팀 자작 자산은
+[`hospital-custom-assets-20260918.zip`](https://github.com/jaebeom/ROKEY_P3_A3/releases/download/assets/hospital-20260918/hospital-custom-assets-20260918.zip)에서
+아래 구조로 푼다. ZIP 은 브랜치에 중복으로 넣지 않는다.
+해시는 [`scenes/hospital_assets.sha256`](scenes/hospital_assets.sha256)에 있다.
 
 ```text
 <custom-assets>/
