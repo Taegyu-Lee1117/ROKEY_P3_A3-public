@@ -135,6 +135,21 @@ def placeholders(path):
     return sorted(set(PLACEHOLDER.findall(path.read_text(errors="replace"))))
 
 
+def layer_units(data):
+    """(metersPerUnit, upAxis) authored in the root layer header of a .usda file, as text.
+
+    'unset' when the header does not author the key, 'unknown' when the file is not text USD (a binary .usd needs pxr
+    to read). Only the root layer: referenced assets keep their own units."""
+    if not data.startswith(b"#usda"):
+        return "unknown", "unknown"
+    text = data.decode("utf-8", errors="replace")
+    body = re.search(r"^(def|over|class)\s", text, re.MULTILINE)
+    header = text[:body.start()] if body else text
+    meters = re.search(r"^\s*metersPerUnit\s*=\s*([-+0-9.eE]+)\s*$", header, re.MULTILINE)
+    up = re.search(r'^\s*upAxis\s*=\s*"(\w+)"\s*$', header, re.MULTILINE)
+    return (meters.group(1) if meters else "unset"), (up.group(1) if up else "unset")
+
+
 def expand_paths(stage, base, patterns):
     """Absolute prim paths for patterns relative to `base`; the last component may hold fnmatch wildcards
     (e.g. Environment/hospital/SM_PillBottleSet_*). Returns (paths, patterns that matched nothing)."""
