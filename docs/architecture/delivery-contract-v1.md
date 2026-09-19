@@ -471,9 +471,13 @@ zone id 규칙은 `rokey_p3_navigation/zones.py` 의 정규식이다: `pharm`, `
 | `<zone>/cabinet` | `zones_tf` | 보관함 칸 바닥 윗면의 중심 | z = 위 |
 | `deck_slot_N` | isaac TF 발행기 | 상판 칸 바닥 윗면의 중심 | z = 위 |
 
-- 결정: 재범 9/20(비서 경로). 세 프레임을 같은 기준으로 통일한다.
-- **값은 아직 미측정이다.** `zones.yaml` 의 `pharmacy.belt_end` 와 각 `cabinet` 에 있는 0 은 측정값이 아니라 비워 둔 자리다. 좌표 0 은 유효한 값이라 readiness 가 거르지 못한다. 값은 최종 합성 stage 에서 잰다.
-- 지금 스테이지와 다른 점: `deck_slot_N` 의 TF 원점은 칸 바닥판의 중심(윗면보다 0.004 m 아래)이고, 놓기 목표는 칸 바깥 상자의 중심이라 서로 약 2 cm 어긋난다(시뮬 정적 확인). 이 정의에 맞추는 것은 simulation 과 manipulation 의 구현 PR 에서 한다.
+- 결정: 재범 9/20(사람 지시, 비서 세션이 전달). 세 프레임을 같은 기준으로 통일한다.
+- **값은 아직 미측정이다.** 값은 최종 합성 stage 에서 잰다.
+- `zones.yaml` 의 `pharmacy.belt_end` 와 각 `cabinet` 에 있는 0 은 측정값이 아니다. 비워 둔 자리다.
+- 좌표 0 은 유효한 값이다. readiness 가 거르지 못한다.
+- 이 정의에 맞추는 것은 simulation 과 manipulation 의 구현 PR 에서 한다.
+- 지금 스테이지의 `deck_slot_N` TF 원점은 칸 바닥판의 중심이다. 윗면보다 0.004 m 아래다(시뮬 정적 확인).
+- 지금 놓기 목표는 칸 바깥 상자의 중심이다. TF 원점과 약 2 cm 어긋난다(시뮬 정적 확인).
 
 #### 경유 zone 과 경로 토폴로지 (F3: 병동 주행·인계, 제안)
 
