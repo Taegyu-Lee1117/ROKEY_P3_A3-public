@@ -10,13 +10,13 @@ import os
 import sys
 from pathlib import Path
 
-DEFAULT_CUSTOM_ASSETS = Path(os.environ.get(
-    "P3_HOSPITAL_CUSTOM_ASSETS",
-    "/home/rokey/hospital_custome/hopital_custome/Collected_hopital_custome",
-))
-DEFAULT_ISAAC_ASSETS_ROOT = os.environ.get(
-    "P3_HOSPITAL_ISAAC_ASSETS_ROOT",
-    str(DEFAULT_CUSTOM_ASSETS / "omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1"),
+DEFAULT_CUSTOM_ASSETS = (
+    Path(os.environ["P3_HOSPITAL_CUSTOM_ASSETS"]).expanduser()
+    if os.environ.get("P3_HOSPITAL_CUSTOM_ASSETS") else None
+)
+DEFAULT_ISAAC_ASSETS_ROOT = (
+    os.environ.get("P3_HOSPITAL_ISAAC_ASSETS_ROOT")
+    or os.environ.get("P3_ISAAC_ASSETS_ROOT")
 )
 DEFAULT_SORTER_CONFIG = Path(os.environ.get(
     "P3_HOSPITAL_SORTER_CONFIG",
@@ -27,7 +27,9 @@ DEFAULT_ROUTE_TOPIC = os.environ.get("P3_HOSPITAL_ROUTE_TOPIC", "/isaac/conveyor
 
 def configure_internal_ros():
     """Start with Isaac Sim's bundled ROS libraries when launched via i_py."""
-    isaac_path = Path(os.environ.get("ISAAC_PATH", "/home/rokey/isaacsim"))
+    isaac_path = Path(os.environ.get(
+        "ISAAC_PATH", str(Path(sys.executable).resolve().parents[2])
+    ))
     bridge_root = isaac_path / "exts/isaacsim.ros2.bridge/jazzy"
     library_dir = bridge_root / "lib"
     python_dir = bridge_root / "rclpy"
@@ -113,11 +115,11 @@ def build_parser():
     source.add_argument("--scene", type=Path,
                         help="already prepared/collected hospital USD")
     source.add_argument("--custom-assets", type=Path, default=DEFAULT_CUSTOM_ASSETS,
-                        help="custom asset root (default: P3_HOSPITAL_CUSTOM_ASSETS or the local collected scene)")
+                        help="custom asset root; set P3_HOSPITAL_CUSTOM_ASSETS per host")
     source.add_argument("--custom-assets-zip", type=Path,
                         help="ZIP containing the custom hospital assets")
     parser.add_argument("--isaac-assets-root", default=DEFAULT_ISAAC_ASSETS_ROOT,
-                        help="Assets/Isaac/5.1 root (override with P3_HOSPITAL_ISAAC_ASSETS_ROOT)")
+                        help="Assets/Isaac/5.1 root; set per host or use P3_HOSPITAL_ISAAC_ASSETS_ROOT")
     parser.add_argument("--runtime-dir", type=Path,
                         help="default: sim/scenes")
     parser.add_argument("--headless", action="store_true")
@@ -139,6 +141,16 @@ def build_parser():
 
 def parse_args(argv=None):
     args, _unknown = build_parser().parse_known_args(argv)
+    if args.scene is None and args.custom_assets is None and args.custom_assets_zip is None:
+        build_parser().error(
+            "--custom-assets or --custom-assets-zip is required unless "
+            "--scene is used; set P3_HOSPITAL_CUSTOM_ASSETS per host"
+        )
+    if args.scene is None and not args.isaac_assets_root:
+        build_parser().error(
+            "--isaac-assets-root is required for the portable scene; "
+            "set P3_HOSPITAL_ISAAC_ASSETS_ROOT per host"
+        )
     if args.route is not None and args.sorter_config is None:
         build_parser().error("--route requires --sorter-config")
     if args.route_topic is not None and args.sorter_config is None:

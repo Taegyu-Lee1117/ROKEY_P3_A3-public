@@ -9,7 +9,6 @@ SCENE_TEMPLATE = Path(__file__).resolve().parents[1] / "scenes" / "hospital_layo
 CUSTOM_TOKEN = "__P3_CUSTOM_ASSET_ROOT__"
 ISAAC_TOKEN = "__P3_ISAAC_ASSET_ROOT__"
 REQUIRED_CUSTOM_FILES = (
-    "m0617/m0617/m0617.usd",
     "material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd",
 )
 
@@ -28,7 +27,7 @@ def prepare_scene(custom_assets: Path, isaac_assets_root: str, output: Path) -> 
             raise ValueError("asset paths cannot contain '@' or a newline")
 
     template = SCENE_TEMPLATE.read_text(encoding="utf-8")
-    if template.count(CUSTOM_TOKEN) != 2 or template.count(ISAAC_TOKEN) != 39:
+    if template.count(CUSTOM_TOKEN) != 1 or template.count(ISAAC_TOKEN) != 39:
         raise ValueError("unexpected asset references in hospital scene template")
     scene = template.replace(CUSTOM_TOKEN, custom_assets.as_posix())
     scene = scene.replace(ISAAC_TOKEN, isaac_assets_root)

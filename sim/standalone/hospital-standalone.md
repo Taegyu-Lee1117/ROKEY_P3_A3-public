@@ -9,7 +9,7 @@ are reused and must remain present.
 
 ```bash
 ~/isaacsim/python.sh sim/standalone/hospital_main.py \
-  --scene /home/rokey/hospital_costume/hospital_costume/hospital_costume.usd \
+  --scene /path/to/collected/hospital.usd \
   --inspect-sorters
 ```
 
@@ -34,7 +34,7 @@ The direction is selected by setting that Boolean to `True` or `False`.
 
 ```bash
 ~/isaacsim/python.sh sim/standalone/hospital_main.py \
-  --scene /home/rokey/hospital_costume/hospital_costume/hospital_costume.usd \
+  --scene /path/to/collected/hospital.usd \
   --sorter-config sim/standalone/conveyor_config.json \
   --route 3 --play
 ```
@@ -64,7 +64,7 @@ parcel can be observed physically:
 
 ```bash
 ~/isaacsim/python.sh sim/standalone/test_conveyor_routes.py \
-  --scene /home/rokey/hospital_costume/hospital_costume/hospital_costume.usd \
+  --scene /path/to/collected/hospital.usd \
   --sorter-config sim/standalone/conveyor_config.example.json \
   --routes 1 2 3 4 --hold-seconds 8
 ```
@@ -73,7 +73,7 @@ Test one route for longer:
 
 ```bash
 ~/isaacsim/python.sh sim/standalone/test_conveyor_routes.py \
-  --scene /home/rokey/hospital_costume/hospital_costume/hospital_costume.usd \
+  --scene /path/to/collected/hospital.usd \
   --routes 3 --hold-seconds 20
 ```
 
@@ -98,12 +98,22 @@ Terminal 1 (the conveyor and ROS extensions are enabled automatically):
 i_py sim/standalone/hospital_main.py
 ```
 
-The defaults are this PC's collected scene, its Isaac 5.1 asset directory,
-`conveyor_config.example.json`, `/World/Cube_01`, and `/isaac/conveyor/route`.
-To use another machine's asset collection without adding long flags, set these
-environment variables before the command: `P3_HOSPITAL_CUSTOM_ASSETS`,
-`P3_HOSPITAL_ISAAC_ASSETS_ROOT`, `P3_HOSPITAL_SORTER_CONFIG`, and optionally
-`P3_HOSPITAL_ROUTE_TOPIC`.
+The sorter config, parcel prim, and route topic have repository defaults.
+Custom hospital assets and NVIDIA Isaac assets are host resources, not repository
+files. Each computer must download the custom asset ZIP from the project Release
+and install or cache the same Isaac Sim 5.1 assets locally. Set both roots before
+starting the scene:
+
+```bash
+export P3_HOSPITAL_CUSTOM_ASSETS=/path/to/unpacked/hospital-custom-assets
+export P3_HOSPITAL_ISAAC_ASSETS_ROOT=/path/to/Assets/Isaac/5.1
+i_py sim/standalone/hospital_main.py
+```
+
+`P3_HOSPITAL_ISAAC_ASSETS_ROOT` may also point to a reachable Nucleus asset
+root. The code intentionally has no machine-specific Isaac asset fallback; a
+missing root fails before Isaac starts. `P3_HOSPITAL_SORTER_CONFIG` and
+`P3_HOSPITAL_ROUTE_TOPIC` remain optional overrides.
 
 Terminal 2 must use the same `ROS_DOMAIN_ID` as terminal 1:
 
@@ -116,3 +126,11 @@ ros2 topic pub --once /isaac/conveyor/route std_msgs/msg/Int32 "{data: 1}"
 Replace `1` with `2`, `3`, or `4` for another outlet. A later command
 interrupts the current trip by resetting the same parcel and starting the new
 route.
+
+## Scene ownership
+
+`hospital_layout.usda` keeps the conveyors authored by the hospital map. The
+standalone controller only writes the existing sorter graph inputs; it does not
+create a replacement belt network. The scene template does not contain an
+M0617 prim or a ROS `/clock` graph. `/clock`, when needed by a larger stage, is
+owned by that stage so the scene cannot create a second clock publisher.
