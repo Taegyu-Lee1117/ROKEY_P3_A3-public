@@ -39,7 +39,7 @@ if not NAV2_MISSING:
     from std_msgs.msg import Bool
 
     from rokey_p3_interfaces.action import GoToZone
-    from rokey_p3_interfaces.msg import Event
+    from rokey_p3_interfaces.msg import DockingState, Event
     from rokey_p3_navigation.fleet_node import FleetNode
     from rokey_p3_navigation.qos_profiles import HEARTBEAT, RELIABLE
 else:
@@ -121,13 +121,14 @@ class Rig:
     fleet 의 executor 는 `fleet_node.main` 과 같은 기본값(`MultiThreadedExecutor()`)을 쓴다.
     """
 
-    def __init__(self, namespace, tmp_path, fleet_threads=None):
+    def __init__(self, namespace, tmp_path, fleet_threads=None, fleet_params=None):
         zones = tmp_path / 'zones.yaml'
         zones.write_text(ZONES, encoding='utf-8')
         params = tmp_path / 'fleet.yaml'
         params.write_text(
             f'fleet:\n  ros__parameters:\n    robot_namespace: {namespace}\n'
-            f'    zones_file: {zones}\n    dock_zone: dock_1\n', encoding='utf-8')
+            f'    zones_file: {zones}\n    dock_zone: dock_1\n'
+            + ''.join(f'    {name}: {value}\n' for name, value in (fleet_params or {}).items()), encoding='utf-8')
         rclpy.init(args=['--ros-args', '--params-file', str(params)])
         self.namespace = namespace
         self.fleet = FleetNode()
@@ -203,6 +204,13 @@ def rig(request, tmp_path):
 #: 코어가 적은 호스트를 흉내 낸다. fleet 의 실행 콜백(결과 대기)이 스레드 하나를 잡으면
 #: tick·액션 서버·구독·Nav2 클라이언트 응답이 남은 하나를 나눠 쓴다.
 TWO_THREADS = 2
+
+
+@pytest.fixture
+def rig_docking(request, tmp_path):
+    rig = Rig(f'l2_fleet_{request.node.name.split("[")[0]}', tmp_path, fleet_params={'publish_docking_state': 'true'})
+    yield rig
+    rig.close()
 
 
 @pytest.fixture
@@ -295,3 +303,45 @@ def test_via_only_zone_is_not_a_destination(rig):
     rig.send('load')   # 거부 뒤에도 다음 goal 을 받는다
     _until(lambda: nav2.goals, 5.0, 'Nav2 가 goal 을 못 받았다')
     assert len(nav2.goals) == 1
+
+
+# -- DockingState(계약 11.6, opt-in) --------------------------------------------------
+
+def test_docking_state_is_off_by_default(rig):
+    # 기본값에서는 토픽을 만들지 않는다. 기존 동작은 그대로다.
+    rig.wait_ready()
+    time.sleep(0.5)
+    assert rig.fleet.get_publishers_info_by_topic(f'/{rig.namespace}/base/docked') == []
+
+
+def test_docking_state_follows_goal_and_reset(rig_docking):
+    rig = rig_docking
+    received = []
+    rig.driver.create_subscription(DockingState, f'/{rig.namespace}/base/docked', received.append, HEARTBEAT)
+    rig.wait_ready()
+
+    def latest(check, message):
+        _until(lambda: received and check(received[-1]), 5.0, f'{message}: {received[-1:]}')
+        return received[-1]
+
+    # 첫 RESET_DONE 전: epoch 는 1, UNKNOWN, zone 없음
+    first = latest(lambda m: True, 'DockingState 가 오지 않았다')
+    assert (first.epoch, first.docking, first.zone_id) == (1, DockingState.DOCKING_UNKNOWN, '')
+
+    rig.driver.reset_done(epoch=2)
+    after_reset = latest(lambda m: m.epoch == 2, 'epoch 2 가 오지 않았다')
+    assert (after_reset.docking, after_reset.zone_id) == (DockingState.DOCKING_UNKNOWN, '')
+
+    handle = rig.send('load')   # Nav2 서버가 없어 fleet 은 서버를 기다린다(goal 활성)
+    driving = latest(lambda m: m.zone_id == 'load', '수락한 목표 zone 이 실리지 않았다')
+    assert driving.docking == DockingState.DOCKING_NOT_DOCKED
+
+    rig.driver.reset_done(epoch=3)
+    status, message, _ = _result(handle, SLACK_S * 2)
+    assert (status, message) == (GoalStatus.STATUS_ABORTED, 'reset')
+    # 리셋이 goal 을 닫는 동안은 NOT_DOCKED 가 한두 번 더 올 수 있다. 닫힌 뒤에는 UNKNOWN 이다.
+    cleared = latest(lambda m: m.epoch == 3 and m.docking == DockingState.DOCKING_UNKNOWN,
+                     'epoch 3 의 UNKNOWN 이 오지 않았다')
+    assert cleared.zone_id == ''
+    # odom 이 한 번도 오지 않았으므로 seq 는 늘지 않는다(입력이 앞으로 가야만 +1).
+    assert {m.seq for m in received} == {0}
