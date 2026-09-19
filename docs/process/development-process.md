@@ -45,6 +45,26 @@ self-hosted 러너를 붙이면 러너 등록과 헤드리스 디버깅에 며�
 
 **L3 는 마스터에서 돌리고 결과를 PR 에 붙인다.** 커밋·run ID·성공률을 본문에 적는다.
 
+## CI 가드 — 초록의 뜻
+
+**skip 은 통과가 아니다.** 초록이 "무엇을 몇 개 돌렸다"를 뜻하도록 CI 가 수를 확인한다. 9/19–20 에 "초록인데 시험이 0개"가 세 번 나와서 생긴 규칙이다.
+
+| 규칙 | 어디서 | 계기 |
+| --- | --- | --- |
+| 시험 파일(`test/test_*.py`)이 있는 패키지가 실행한 시험이 0 이면 colcon job 실패. 패키지마다 `tests·skip·xfail·executed` 한 줄을 찍는다 | [`tools/ci_test_counts.py`](../../tools/ci_test_counts.py), `ci.yml` 의 colcon test 다음 단계 | #258 첫 CI: navigation "collected 0 items / 1 skipped" 인데 초록 (#280) |
+| 패키지별 skip 수와 xfail 수는 스크립트의 `ALLOWED` 표와 **정확히 같아야** 한다. 표에 없는 패키지는 둘 다 0. xfail 은 skip 과 따로 센다(junit 은 xfail 도 `skipped` 로 쓴다) | 같은 스크립트 | #289 |
+| **skip·xfail 수를 바꾸는 PR 이 같은 PR 에서 `ALLOWED` 를 고친다.** 늘면 사유를 적고, 줄면(고쳤으면) 표를 내린다 | 같은 스크립트의 실패 메시지 | #289 |
+| 모듈 수준 `pytest.importorskip` 을 쓰지 않는다. 필요하면 `pytestmark = pytest.mark.skipif(...)` 와 조건부 import 로 시험마다 건너뛴다 | 시험 코드 | 모듈 하나의 Skipped 가 파일·패키지 수집 전체를 skip 으로 만들었다(#258 navigation). 같은 패턴을 #267(bringup `test_stub_loop`)·#292(웹 ROS 통합 시험)에서 걷어냈다 |
+| CI 이미지에 없는 선언된 의존성은 CI 가 설치한다. 없어서 시험이 skip·error 가 되게 두지 않는다 | `ci.yml` colcon job(nav2_msgs·opencv·cv_bridge, #260), `harness.yml` usd-core 단계(#265, usd-core 가 없으면 USD 시험이 skip 되던 것) | #260, #265 |
+| 웹 백엔드 job: 수집 0 이면 실패, skip 이 1개라도 있으면 실패(제외는 `-m` 표현식으로만), 실서버(uvicorn) 시험이 한 개도 안 돌면 실패 | `web-backend.yml` 의 "Assert counts" 단계 | #292. TestClient 만으로는 `/ws` 404 를 못 잡았다 |
+| usd-core 단계는 `skipped 'usd-core not installed'` 가 로그에 있으면 실패 | `harness.yml` | #265 |
+
+### 두 PR 이 같은 수를 건드릴 때
+
+- CI 는 PR 을 올린 시점의 main 과 합친 결과로 돈다. 다른 PR 이 먼저 머지되면 그 초록은 **낡은 초록**이다.
+- 예: #289(허용 표 orchestrator skip 6)와 #290(orchestrator 를 skip 1·xfail 1 로)이 둘 다 초록이었다. #290 이 먼저 들어가자 #289 의 표가 main 과 어긋났다. 그대로 머지했다면 머지 직후 main 이 가드에서 빨개졌다.
+- 규칙: **둘째로 머지되는 PR 이 main 을 합치고 표를 맞춘 뒤 새 초록을 받는다.** 그 사이에는 Draft 로 둔다. Ready 로 바꾸기 직전에 main 의 최신 수치를 한 번 더 본다.
+
 ## 한 변경의 순서
 
 1. 이슈에 범위·재현·**완료 조건**·담당을 쓴다. 인터페이스가 바뀌면 [계약](../architecture/README.md)도.

@@ -20,7 +20,8 @@
 | 실습6 | 2026-09-18 14:32-14:42 | `master02` 개발 클론 `main` `6f59377` 에서 장면 v2 스테이지 단독 확인. 재고·3축 레일 토픽 동작, P6 해소. 새 문제 P10 줄무늬·P13 선반이 하나로 보임, P9 는 캡처 탓 | [practice-06.md](practice-06.md) |
 | 실습7 | 2026-09-18 14:52-18:48 | 7-a: 로컬 트리 `affd1ee`(`main` + #177), goal 8/8, 재범 문제 P14 z 축·P15 관통·P16 순서, 로그 P17 레일 밀림. 7-a2: `main` `1828bfe`(#180 포함), goal 4/4, 레일 밀림 0, 새 문제 P18 공중부양. 7-a3: `main` `525a9e8`(#183 승강 기둥), goal 6/6, `rail_overlap` 누적 129줄. 7-a4: 트리 `801ee52`(#186 레일 단계·#188 받침 0.55·#190), goal 4/4, `rail_overlap` 0, 팔 동작 중 레일 명령 0. 7-a5: 시연 카메라 `--view`(#195) overview·shelves·bins, goal 4/4, `rail_overlap` 0, 새 문제 P19 넣기 때 화면 밖·P20 회색 막대. 7-b: 5분 연속 `refill_soak` 7/7(원통 3·모듈 4, 평균 46.37 s), `rail_overlap` 0, 녹화는 재범에게 파일로 | [practice-07.md](practice-07.md) |
 | 실습8 | 2026-09-18 18:16:59-18:48(스택·웹은 18:26) | `master02` 로컬 트리 `a94f06e`(`main` + #197·#198). v2 + 오케스트레이터 + 웹 첫 흐름. 보충 3/3 성공(1건은 리셋으로 취소), 웹 묶음 배송 409 두 번은 요청 `mode` 실수, 웹 UI 세 가지(P21), 캡처에 firefox 가 덮임(P22) | [practice-08.md](practice-08.md) |
-| 실습10 | 2026-09-20 02:17-02:36 | `master01`, `release/20260920-419b20b`(`main` `419b20b`), `demo_v2.sh` 시연 경로 회귀(L3-1). 1회차 headless, 2회차 창 모드 반반 화면. 한 바퀴 12.35-13.15 s 9회, 보충 18.60-29.70 s 7회, `app_stopped` 0. 발행기 자동 요청과 웹 요청이 겹침(P24), 창 배치·첫 실행 팝업(P25) | [practice-10.md](practice-10.md) |
+| 실습9 | 2026-09-18 20:06 부터 | `master02` `main` `10c8e83`, `tools/demo_v2.sh` 첫 실물로 9/21 시연 리허설. 긴급 13.0 s·1인 13.3 s·묶음 23.4 s(sim), 보충 6/6, 보충 중 409 `refill_in_progress` 실물 확인, 묶음 안 같은 품목 초과로 `ABORT out_of_stock`(P23) | [practice-09.md](practice-09.md) |
+| 실습10 | 2026-09-20 02:17-02:36 | `master01` L3-1 시연 경로 회귀(`demo_v2.sh`, headless 1회·창 모드 1회). 새 문제 P24·P25 | [practice-10.md](practice-10.md) |
 
 ## 실습 파일 틀
 
