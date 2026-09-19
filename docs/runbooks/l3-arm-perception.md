@@ -19,9 +19,14 @@
 
 ## 1. 카드
 
-### L3-VA-1 벨트 끝 UR5 픽(selfdemo) — 미실행
+### L3-VA-1 벨트 끝 UR5 픽(selfdemo) — 관측됨: base_frame_mismatch, 픽 0/3
 
-- 상태: 미실행이다. 9/20 02:40 에 L3-2 로 요청했지만 관측 세션(master01)이 끊겨 돌지 않았다. 후보 SHA `2c68b73` 에서 다시 요청했다(#240). 결과가 오면 [2절](#2-ur5-selfdemo-픽-결과-분류표)의 "먼저 볼 세 줄"부터 본다.
+- 상태: **관측됨**(9/20 03:25–03:50, master01 headless, tree `2c68b73` 2회 + `13a2dfd` 진단 1회).
+  - `ur5 base_frame_mismatch` 가 재현됐고 픽은 0/3 이다. 1·2회차는 첫 세 줄, `placed` 3건 `in_slot=False`, 첫 실패 줄이 같다([L3-2 결과](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744451586)).
+  - 원인 칸: **UR5 prim 이 USD 합성 월드에서 원점**이다. 관절 `localPos0` 쓰기는 됐다(`set_ok`, readback 일치). `SingleArticulation(position=…)` 이 prim 변환에 쓰이지 않았다([진단 회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744488538), #322).
+  - Lula 베이스(`ready … base_pose=`)도 `[0,0,0]` 이라, IK 기준과 실제 관절은 같은 원점에서 서로 맞다. 벨트 끝으로 보간하다 도달 범위를 넘는 첫 점부터 `ik_failed` 가 난다.
+  - 수정 대기: 시뮬 SIM-9 2단계(prim 변환을 물리 파싱 전에 USD 에 직접 쓰기).
+  - 수정 뒤 볼 것: `ready … base_pose=` 와 `ur5 pin_check` 의 `base_link` 가 둘 다 받침대 `[3.25, 0.55, 0.45]`, `tool0_from_pedestal_m < 1.2`. 벨트 끝 `pick` `[2.8055, 0.9926, 0.755]` 는 받침대에서 약 0.7 m 다(계산, 실측 아님).
 - 목적: `f796210` 수정이 Isaac 에서 픽을 여는지 본다. 이 커밋은 Isaac 에서 돈 적이 없다([sim README](../../sim/README.md) 알려진 문제).
 - 9/17 에는 집기에서 `ik_failed` 62줄이 났다. 수정 내용은 받침대 월드 고정 관절이다.
 - 구성: [`pharmacy_stage.py`](../../sim/standalone/pharmacy_stage.py) `--mode selfdemo --ur5 --loop 3`. headless 1회, 창 모드 1회.
@@ -99,6 +104,7 @@ VA-1 → VA-4 → VA-2 → VA-3 → VA-6 → VA-5 → VA-7. VA-1 은 다른 카�
 - `3b114c4`: `tool0` FK 와 끝 prim 이 모두 (0.80, 0.21, 0.27) 이었다. 받침대는 (3.25, 0.55, 0.45)였고 `suction miss distance=2.1791` 이 나왔다.
 - 판단: 자산의 월드 고정 관절(body0 비어 있음)이 `localPos0` 에 월드 앵커를 가져서 UR5 가 원점에서 시뮬레이션됐다.
 - `f796210` 의 수정: 그 관절의 `localPos0` 에 받침대 위치를 더하고, `ur5 world_joints` 로그와 `base_frame_mismatch` 검사를 넣었다.
+- **정정(9/20 진단 회차, #322):** `localPos0` 쓰기는 됐는데도 UR5 가 원점이었다. UR5 prim 자체가 USD 에서 원점이었기 때문이다. 위 9/17 판단(월드 앵커)만으로는 원인이 설명되지 않는다. 표의 `ur5 pin_failed` 줄이 이 사례다.
 
 한 봉투의 단계: `above_pouch` → `touch` → `suck` → `lift` → `above_slot` → `lower` → `drop` → `retreat`.
 - tcp 단계는 보간 뒤 오차가 `--tcp-tolerance`(0.01 m)보다 크면 `--phase-timeout-s`(5 s sim) 동안 더 시도한다.
@@ -109,6 +115,7 @@ VA-1 → VA-4 → VA-2 → VA-3 → VA-6 → VA-5 → VA-7. VA-1 은 다른 카�
 | `ur5 disabled reason=…; continuing without --ur5` | 자산 서버에서 `ur5.usd` 를 못 받음, 또는 참조에 `base_link`·끝 링크가 없음 | `reason=` 전문, 자산 루트 경로. 재시도는 `--ur5-usd <로컬 파일>` | 시뮬 |
 | `ur5 world_joints count=0 none (…)` | 자산에 월드 고정 관절이 없어 받침대 보정이 적용되지 않음 | 이어지는 `tcp_source`·`base_frame_mismatch` | 시뮬 |
 | `ur5 world_joints … (instance proxy, not moved …)` | 고정 관절이 instance proxy 라 옮기지 못함(9/17 재발 가능) | 같은 줄의 `local_pos0`, `tcp_source` | 시뮬 |
+| `ur5 pin_failed base_link composed world [0,0,0] …`(`ur5 pin_check … ur5_prim=[0,0,0] … readback=[3.25,…]`) | **9/20 L3-2 의 사례.** 관절 `localPos0` 는 쓰였는데(readback 일치) UR5 prim 자체가 USD 에서 원점이다. `SingleArticulation(position=…)` 이 prim 변환에 쓰이지 않았다. `base_frame_mismatch` 가 같이 나온다 | `ur5 pin_check` 전문(`ur5_prim=`·`base_link=`·`strongest_layer=`·`base_link_resets_xform_stack=`), `ur5 ready … base_pose=` | 시뮬(SIM-9 2단계) |
 | `ur5 base_frame_mismatch` | 판정 조건: `tool0_from_pedestal_m > 1.2` 또는 `base_link` 가 받침대에서 5 cm 넘게 벗어남. 9/17 원인의 재발. **있으면 뒤의 ik_failed·miss 는 결과일 뿐이다** | `ur5 tcp_source` 전문(`base_link=`·`articulation=`·`pedestal=`), `ur5 world_joints` | 시뮬 |
 | `ur5 tcp_source … difference_m=` 가 수 cm 이상 | Lula FK 의 `tool0` 과 끝 prim 이 다른 링크(`end_to_tool=identity (unconfirmed)`) | `ur5 end_link=… end_to_tool=…`, `ur5 ready …` | 시뮬, 비전(L3-VA-4 와 같이 봄) |
 | `ur5 ik_failed phase=above_pouch\|touch\|lift` | 벨트 끝 봉투가 도달 범위 밖이거나 아래를 보는 자세 제약으로 안 풀림(배치 기하) | `ur5 pick … pick=`, 같은 단계의 `ur5 phase=… target=… tcp=… base=…`, `count=` 증가 모양 | 시뮬 |
