@@ -9,7 +9,8 @@ from collections import namedtuple
 
 import yaml
 
-_ZONE = re.compile(r'^(pharm|load|dock_[1-9][0-9]*|ward_[a-z]|station_[a-z]|room_[a-z][0-9]+|bed_[a-z][0-9]+)$')
+_ZONE = re.compile(r'^(pharm|load|dock_[1-9][0-9]*|ward_[a-z]|station_[a-z]|room_[a-z][0-9]+|bed_[a-z][0-9]+'
+                   r'|door_[a-z][0-9]+|cp_[a-z])$')
 
 #: `map` 아래의 자세. 구역 자체는 z 가 없고 보관함·인식표는 z 가 있다.
 Pose = namedtuple('Pose', ('x', 'y', 'z', 'yaw'))
