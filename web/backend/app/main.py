@@ -22,7 +22,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.alarms import REFILL_TIMEOUT_SIM_S, RESET_TIMEOUT_WALL_S, unavailable_items
+from app.alarms import (
+    REFILL_TIMEOUT_SIM_S,
+    RESET_TIMEOUT_WALL_S,
+    available_stock,
+    unavailable_items,
+)
 from app.faults import HELP as FAULT_HELP
 from app.faults import Faults, FaultSpecError, parse_faults
 from app.mock import DEFAULT_ORDER_POOL, MockPlayer, load_fixture
@@ -81,6 +86,7 @@ REJECT_CODES = (
     "bad_destination",        # destination_id 가 구역 ID 모양이 아니다
     "unknown_or_used_order",  # 주문 풀에 없거나 이미 쓰인 order_id
     "refill_in_progress",     # 그 약품이 재고 0·PAUSED 다
+    "insufficient_stock",     # 요청한 개수가 가용 재고보다 많다
     "trip_in_progress",       # 진행 중 트립이 있다
     "barrier_running",        # 리셋 중이다
     "rejected",               # 그 밖 — 실물에서 사유 없이 거부된 경우가 여기로 온다
@@ -167,6 +173,34 @@ def check_request(body: dict[str, Any], state: WorldState, now: datetime,
             if item and item in blocked:
                 return Refusal(409, "refill_in_progress", f"보충 중 — 재개 뒤 다시 ({item})",
                                {"item_id": item, "order_id": order.get("order_id")})
+
+    # 7.6 재고가 요청 수를 못 받친다. refill_in_progress 는 **요청 시점에 이미 0** 인 것만
+    #     막는다 — 묶음 안에서 서로 잡아먹는 것은 못 막는다. 실습9: amox 재고 1 에 묶음으로
+    #     amox 주문 2개가 들어가 앞의 것이 마지막 1개를 쓰고 뒤의 것이 ABORT(out_of_stock)로
+    #     끝났다. 시연 화면에 error 알람이 남는다.
+    stock = available_stock(state.dispenser)
+    wanted: dict[str, int] = {}
+    for order in orders:
+        item = (order or {}).get("item_id")
+        if item:
+            wanted[item] = wanted.get(item, 0) + 1
+    # 슬롯에 없는 품목은 키가 없다 — 모르는 것으로 거부하지 않는다.
+    # **모자란 것을 전부 모은다.** 한 건만 말하면, 두 품목이 모자랄 때 운영자가 하나를 빼고
+    # 다시 보내 두 번째 거부를 받는다. 한 번에 다 말해야 한 번에 고친다.
+    shortages = [{"item_id": item, "requested": need, "available": stock[item]}
+                 for item, need in sorted(wanted.items())
+                 if item in stock and need > stock[item]]
+    if shortages:
+        first = shortages[0]
+        if len(shortages) == 1:
+            message = (f"재고 부족 — {first['item_id']} {first['requested']}개 필요, "
+                       f"{first['available']}개 가능")
+        else:
+            other = ", ".join(f"{s['item_id']} {s['requested']}/{s['available']}"
+                              for s in shortages[1:])
+            message = (f"재고 부족 — {first['item_id']} {first['requested']}개 필요, "
+                       f"{first['available']}개 가능 (그 밖에 {other})")
+        return Refusal(409, "insufficient_stock", message, {**first, "shortages": shortages})
 
     # 8. fsm.accepts — '진행 중 트립이 있거나 정거장을 만들 수 없다'.
     #    둘을 밖에서 구분할 수 없으므로, 트립이 실제로 열려 있을 때만 trip_in_progress 다.

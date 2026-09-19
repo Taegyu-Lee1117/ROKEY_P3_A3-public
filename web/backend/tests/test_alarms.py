@@ -474,3 +474,34 @@ def test_no_dispenser_state_blocks_nothing(dispenser):
     from app.alarms import unavailable_items
 
     assert unavailable_items(dispenser) == set()
+
+
+# ── 품목별 가용 재고 ─────────────────────────────────────────────────────
+
+def test_stock_adds_up_across_slots_of_the_same_item():
+    from app.alarms import available_stock
+
+    dispenser = dispenser_with([slot("drug-amox", count=3, number=0),
+                                slot("drug-amox", count=2, number=1)])
+    assert available_stock(dispenser) == {"drug-amox": 5}
+
+
+def test_an_inactive_slot_contributes_nothing():
+    from app.alarms import available_stock
+
+    dispenser = dispenser_with([slot("drug-amox", count=3, number=0),
+                                slot("drug-amox", count=9, active=False, number=1)])
+    assert available_stock(dispenser) == {"drug-amox": 3}
+
+
+def test_an_item_with_no_slot_has_no_key_at_all():
+    """0 이 아니라 '모른다' 다. 모르는 것으로 거부하지 않는 원칙과 같다."""
+    from app.alarms import available_stock
+
+    assert "drug-ibu" not in available_stock(dispenser_with([slot("drug-amox")]))
+
+
+def test_no_dispenser_means_no_stock_knowledge():
+    from app.alarms import available_stock
+
+    assert available_stock(None) == {}
