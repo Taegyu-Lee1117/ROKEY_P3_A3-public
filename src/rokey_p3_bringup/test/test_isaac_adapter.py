@@ -1,4 +1,4 @@
-"""L2. isaac_adapter 하나와 대본대로 답하는 Isaac 자리(probe). 시한·불일치·형식 오류·stamp·epoch 옮김.
+"""L2. isaac_adapter 하나와 대본대로 답하는 Isaac 자리(probe). 시한·다른 요청의 응답·형식 오류·stamp·epoch 옮김.
 
 probe 가 Isaac 쪽 JSON 토픽을 직접 주고받는다. 표의 예시 문자열(test_isaac_json)을 그대로 보낸다.
 
@@ -183,11 +183,28 @@ def test_dispense_failures_become_a_rejection_within_the_timeout(case):
             probe.answer = lambda topic, r: answers[case](r)
         elapsed, response = probe.call(probe.dispense, dispense_request())
 
+    # other_order 도 기다리는 요청이 없는 응답이라 버리고 시한까지 기다린다. 앞 주문의 늦은 응답일 수 있어서다.
     assert (response.accepted, response.message) == (False, 'not_ready')
-    if case == 'other_order':
-        assert elapsed < DISPENSE_TIMEOUT_S, f'불일치는 바로 거부해야 한다({elapsed:.2f} s)'
-    else:
-        assert DISPENSE_TIMEOUT_S * 0.8 <= elapsed <= DISPENSE_TIMEOUT_S + 1.0, f'{elapsed:.2f} s'
+    assert DISPENSE_TIMEOUT_S * 0.8 <= elapsed <= DISPENSE_TIMEOUT_S + 1.0, f'{elapsed:.2f} s'
+
+
+def test_a_late_answer_for_the_previous_order_does_not_answer_the_next():
+    """request_id 는 트립 ID 라 한 트립의 주문이 같은 값을 쓴다. 앞 주문의 늦은 응답이 다음 주문을 거부로 채우면
+    Isaac 이 실제로 받은 다음 주문의 응답은 버려진다(orchestrator 는 재호출하고 벨트는 이미 점유)."""
+    with adapter() as probe:
+        probe.answer = lambda topic, r: None
+        _, first = probe.call(probe.dispense, dispense_request('r002-0001', 'ord-0001'))
+
+        def late_then_right(topic, r):
+            probe.dispense_response.publish(String(data=isaac_json.dispense_response('r002-0001', 'ord-0001', True)))
+            return isaac_json.dispense_response(r['request_id'], r['order_id'], True)
+
+        probe.answer = late_then_right
+        elapsed, second = probe.call(probe.dispense, dispense_request('r002-0001', 'ord-0002'))
+
+    assert (first.accepted, first.message) == (False, 'not_ready')
+    assert (second.accepted, second.message) == (True, '')
+    assert elapsed < DISPENSE_TIMEOUT_S, f'{elapsed:.2f} s'
 
 
 def test_empty_request_id_is_not_sent():
