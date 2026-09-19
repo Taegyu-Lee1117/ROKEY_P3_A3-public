@@ -30,6 +30,7 @@ class Ur5Cell:
         self.held = None
         self.deck_fill = []
         self.render_products = 0
+        self.pinned = []  # (joint path, localPos0 written) from _pin_world_joints, checked again in ready()
 
     # ---- build (before world.reset) ----
     def build(self):
@@ -98,10 +99,11 @@ class Ur5Cell:
                 found.append(f"{prim.GetPath()}(instance proxy, not moved, local_pos0={tuple(before)})")
                 continue
             after = Gf.Vec3f(*(float(b) + float(o) for b, o in zip(before, base_xyz, strict=True)))
-            joint.GetLocalPos0Attr().Set(after)
+            written = joint.GetLocalPos0Attr().Set(after)
+            self.pinned.append((str(prim.GetPath()), tuple(float(v) for v in after)))
             found.append(f"{prim.GetPath()} body1={[str(t) for t in joint.GetBody1Rel().GetTargets()]} "
                          f"local_pos0={common.format_values(tuple(before))}->{common.format_values(tuple(after))} "
-                         f"articulation_root={prim.HasAPI(UsdPhysics.ArticulationRootAPI)}")
+                         f"set_ok={bool(written)} articulation_root={prim.HasAPI(UsdPhysics.ArticulationRootAPI)}")
         self.log(f"ur5 world_joints count={len(found)} {found or 'none (base not fixed by a joint)'}")
 
     def add_camera_and_tf(self, render_hz):
@@ -255,6 +257,10 @@ class Ur5Cell:
         self.lula.set_robot_base_pose(robot_position=position, robot_orientation=orientation)
         self.solver = ArticulationKinematicsSolver(robot, self.lula, "tool0")
         self._action = ArticulationAction
+        report = pin_report(self.stage, self.prim_path, self.pinned, self.cfg["base"])
+        self.log(f"ur5 pin_check {report['line']}")
+        for problem in report["problems"]:
+            self.log(f"ur5 pin_failed {problem}")
         self.log(f"ur5 ready joints={list(UR5_JOINTS)} end_link={links[end]} ik_frame=tool0(lula) lula={kinematics} "
                  f"base_pose={common.format_values(position)}")
         prim_xyz = tuple(map(float, self.tool.get_world_pose()[0]))
@@ -348,6 +354,51 @@ class Ur5Cell:
 
     def holding(self):
         return self.held is not None
+
+
+def pin_report(stage, prim_path, pinned, base_xyz, tolerance=1e-4):
+    """Read back, after world.reset, what _pin_world_joints meant to set (L3-2 9/20: the log said localPos0 moved to
+    the pedestal but the articulation and base_link stayed at the origin; the old line printed the value written, not
+    one read back). Pure pxr, so a usd-core stage works too.
+
+    Reports each pinned joint's composed localPos0 and the layer holding its strongest opinion, the UR5 prim's and
+    base_link's composed world translation, and whether base_link resets the xform stack. problems lists what does not
+    match: a readback different from the value written, base_link away from the pedestal, a reset xform stack."""
+    from pxr import Usd, UsdGeom, UsdPhysics
+
+    problems, joints = [], []
+    for path, written in pinned:
+        attr = UsdPhysics.Joint(stage.GetPrimAtPath(path)).GetLocalPos0Attr()
+        value = attr.Get()
+        readback = tuple(float(v) for v in value) if value is not None else None
+        stack = attr.GetPropertyStack(Usd.TimeCode.Default())
+        layer = stack[0].layer.identifier if stack else "-"
+        joints.append(f"{path} written={common.format_values(written)} "
+                      f"readback={common.format_values(readback) if readback else None} strongest_layer={layer}")
+        if readback is None or math.dist(readback, written) > tolerance:
+            problems.append(f"joint={path} localPos0 readback {readback} != written {written} (layer {layer})")
+    base_link = next((p for p in Usd.PrimRange(stage.GetPrimAtPath(prim_path), Usd.TraverseInstanceProxies())
+                      if p.GetName() == "base_link"), None)
+    time = Usd.TimeCode.Default()
+    prim_xyz = tuple(UsdGeom.Xformable(stage.GetPrimAtPath(prim_path)).ComputeLocalToWorldTransform(time)
+                     .ExtractTranslation())
+    base_xyz_now, resets = None, None
+    if base_link is not None:
+        xformable = UsdGeom.Xformable(base_link)
+        base_xyz_now = tuple(xformable.ComputeLocalToWorldTransform(time).ExtractTranslation())
+        resets = xformable.GetResetXformStack()
+        if resets:
+            problems.append(f"base_link {base_link.GetPath()} resets the xform stack: "
+                            "it ignores the UR5 prim transform")
+        if math.dist(base_xyz_now, base_xyz) > 0.05:
+            problems.append(f"base_link composed world {common.format_values(base_xyz_now)} is not the pedestal "
+                            f"{common.format_values(base_xyz)}")
+    else:
+        problems.append(f"no base_link under {prim_path}")
+    base_text = common.format_values(base_xyz_now) if base_xyz_now else None
+    line = (f"ur5_prim={common.format_values(prim_xyz)} base_link={base_text} "
+            f"base_link_resets_xform_stack={resets} joints={joints or 'none pinned'}")
+    return {"line": line, "problems": problems}
 
 
 def nearest_within(tcp, placed, limit):
