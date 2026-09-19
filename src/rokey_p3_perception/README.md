@@ -13,6 +13,9 @@
 - 순수 로직: `qr_payload.py` — QR 내용 → (종류, ID). 접두는 `pt-` 환자, `st-` 스테이션, `ord-` 봉투.
   봉투는 QR 내용 전체가 주문 ID 이고 환자·스테이션은 접두 뒤가 ID 다 (계약 7절).
 - 순수 로직: `pouch_geometry.py` — 픽셀·깊이 → optical 프레임 위치와 z 축 회전. REP 103.
+- 순수 로직: `plane_projection.py`(#271) — 픽셀 광선과 지지 평면(벨트 상판·상판 칸 바닥·보관함 바닥)의 교차.
+  입력(내부 파라미터·평면 자세 quaternion xyzw·허용 영역·최소 입사각)은 전부 호출자가 넘기고 기본값이 없다. 거부 이유를 코드로 돌려준다.
+  **노드에 아직 연결하지 않았다.** 지금 검출기의 깊이는 여전히 `pouch_width_m`·`pouch_distance_m` 이다.
 - 내는 메시지: `rokey_p3_interfaces/msg/PouchDetectionArray`, `TagRead`
 
 ## 마스터에서 확인할 것
