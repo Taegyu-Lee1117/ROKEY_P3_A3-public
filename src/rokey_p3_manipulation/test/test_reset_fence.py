@@ -297,6 +297,9 @@ def ur5_harness(nodes, monkeypatch, start):
     node._base_stopped = arm.Freshness(arm.STALE_STATUS_S)
     node._belt = arm.Freshness(arm.STALE_STATUS_S)
     node._gripper_view = arm.clear_state.GripperView(arm.STALE_STATUS_S, 2, 1)
+    node._command_seq = arm.clear_state.CommandSeq()
+    node._last_command = None
+    node._gripper_command_pub = None
     node._pouches = None
     node._tag_read = None
     node._tf_buffer = types.SimpleNamespace(clear=lambda: None)

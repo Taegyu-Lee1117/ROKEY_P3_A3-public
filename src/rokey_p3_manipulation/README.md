@@ -36,6 +36,14 @@ M0609 의 USD·URDF·Lula robot description YAML 은 [sim README 의 9/17 자산
     - epoch = 마지막 `RESET_DONE`(리셋 전 1). 이벤트를 하나도 못 받았으면 내지 않고, barrier 중에는 UNKNOWN. seq 는 joint_states stamp 가 앞으로 갔을 때만 +1.
     - 파지 여부는 `GripperState` 로만 본다(Bool `holding` 은 쓰지 않는다). 모르면 링크·공구가 이미 닿을 때만 INTRUDING, 아니면 UNKNOWN.
     - **L3 에서 FK↔TCP 대조 전에는 CLEAR 를 다음 배출 허가의 근거로 쓰지 않는다.**
+  - 선택(opt-in) 흡착 관측 `gripper_observation`(`bool` 기본 | `state`, 계약 11.6). `state` 면:
+    - 명령을 기존 `gripper/command`(Bool)와 `/<robot>/gripper/command_seq`(`GripperCommand`)에 같은 값으로 낸다.
+      `command_seq` 는 epoch(마지막 `RESET_DONE`, 리셋 전 1)마다 1 부터 명령마다 +1. epoch 를 모르면 내지 않는다.
+    - 흡착 확인 = `GripperState` HELD ∧ `last_applied_command_seq ≥ 닫기 seq`. 명령 전의 HELD 는 파지가 아니다.
+      해제 확인 = RELEASED ∧ `last_applied ≥ 열기 seq` 뒤에만 `POUCH_LOADED/PLACED` 를 낸다.
+    - 닫기 적용 뒤 RELEASED 는 `dropped`(이송 중) 또는 `grasp_failed`(파지 중). 관측이 없거나 오래됐거나 다른 epoch 면
+      **관측 소실**이라 멈추고 `timeout` + detail 로 닫는다(계약 outcome 에 관측 소실 값이 아직 없다).
+    - 기존 Bool `holding` 으로는 판정하지 않는다. `bool`(기본)은 이전과 같다.
 - **종료(`destroy_node`·SIGINT)는 리셋이 아니다**(orchestrator #111 과 같은 규칙). `arm`·`m0609_arm` 둘 다 `destroy_node` 가 먼저 `close()` 를 부른다.
   실행 중 `PickPouch`·`ScanTag`·`Refill` 은 대기·이동이 곧바로 끝나 abort 로 닫고(PickPouch outcome 은 `timeout`), 홈 복귀도 멈춘다.
   그 뒤로는 관절·그리퍼 명령과 이벤트를 내지 않는다. **그리퍼는 그대로 둔다** — M0609 는 캐니스터를 쥔 채 멈출 수 있고 로그 한 줄에 남긴다.
