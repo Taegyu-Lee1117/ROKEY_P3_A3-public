@@ -28,7 +28,7 @@ def prepare_scene(custom_assets: Path, isaac_assets_root: str, output: Path) -> 
             raise ValueError("asset paths cannot contain '@' or a newline")
 
     template = SCENE_TEMPLATE.read_text(encoding="utf-8")
-    if template.count(CUSTOM_TOKEN) != 2 or template.count(ISAAC_TOKEN) != 35:
+    if template.count(CUSTOM_TOKEN) != 2 or template.count(ISAAC_TOKEN) != 39:
         raise ValueError("unexpected asset references in hospital scene template")
     scene = template.replace(CUSTOM_TOKEN, custom_assets.as_posix())
     scene = scene.replace(ISAAC_TOKEN, isaac_assets_root)
