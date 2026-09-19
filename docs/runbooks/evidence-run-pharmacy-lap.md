@@ -11,7 +11,7 @@ B1 이 풀리지 않으면 기록 PR 이 CI(`evidence.py validate`)를 통과하
 
 | # | 막힘 | 근거 | 결정권자 |
 | --- | --- | --- | --- |
-| B1 | **protocol 이 아직 `proposed` 다.** 동결 PR #301 은 Draft 이고 재범이 직접 머지한다(결정 26 = A). 그 전에는 누구도 머지하지 않는다 | `evidence.py`: "recorded run requires a frozen protocol (including pilot)", "run predates protocol freeze" | 재범(`experiments/protocols/` 는 @jaebeom 보호 경로) |
+| B1 | **#301 이 머지되기 전에는 공식 run 을 남기지 못한다.** protocol 은 아직 `proposed` 다. 머지는 재범만 한다(결정 26 = A) | `evidence.py` 의 frozen protocol 검사("recorded run requires a frozen protocol", "run predates protocol freeze") | 재범(`experiments/protocols/` 는 @jaebeom 보호 경로) |
 | B2 | 원본(raw) 보존 위치. **당분간 `master01` 로컬에 두고 sha256 을 기록한다. `verify-artifacts` 는 "미실행"으로 적는다.** 위치는 시연 뒤에 다시 정한다 | 결정 27 = A(9/20, 재범이 위임한 비서 세션이 정함, 작전 전달). [evidence README](../../evidence/README.md) 수집 순서: "외부 저장소와 접근 권한은 아직 정하지 않았다" | 재범 |
 
 - 기록할 수 있는 run 은 run 의 `created_at` 이 protocol 의 `frozen_at` 이후인 것뿐이다.
@@ -32,8 +32,8 @@ protocol 의 정의(purpose 2):
 
 `aggregate_runs.py` 의 판정:
 - `event_logger` 는 epoch 마다 run 디렉토리를 새로 연다. 집계는 그 디렉토리 하나 단위다.
-- 센 트립이 정확히 1개면 `trial` 이다.
-- **2개 이상이면 `ambiguous`(exit 1)** 이고, `REQUEST_ACCEPTED` 가 없으면 `trial_without_start` 다. epoch 1 은 `not_a_trial` 이다.
+- 센 트립이 1개면 `trial` 이다. **2개 이상이면 `ambiguous`(exit 1)** 다.
+- `REQUEST_ACCEPTED` 가 없으면 `trial_without_start` 다. epoch 1 은 `not_a_trial` 이다.
 
 그래서 자동 요청 1건만으로 시행을 만든다.
 
@@ -42,7 +42,7 @@ protocol 의 정의(purpose 2):
 | 0 | 기동. `tools/demo_v2.sh` 의 시연 조합 그대로 띄운다. `P3_DISPENSER_FILE` 은 보충이 나오는 재고다(예: 약품마다 slot a 1, slot b 0) | 스택 로그 `orchestrator up` |
 | 1 | epoch 1: 자동 요청 1건이 돈다. **시행이 아니다.** 웹 요청을 넣지 않는다 | `DOCKED`. 보충이 있었다면 `REFILL_DONE`·`DISPENSER_RESUMED` 도 |
 | 2 | 리셋: `/orchestrator/reset` | 새 epoch 의 `RESET_DONE` |
-| 3 | 자동 요청이 `RESET_DONE` 3.5 s(wall, `reset_settle_s`) 뒤에 1건을 보낸다. 이것이 **시행 1(seed 0)** 이다. 웹 요청을 넣지 않는다 | `DOCKED` + `REFILL_DONE` + `DISPENSER_RESUMED` |
+| 3 | 자동 요청이 `RESET_DONE` 3.5 s(벽시계, `reset_settle_s`) 뒤에 1건을 보낸다. 이것이 **시행 1(seed 0)** 이다. 웹 요청을 넣지 않는다 | `DOCKED` + `REFILL_DONE` + `DISPENSER_RESUMED` |
 | 4 | 2–3 을 두 번 더 한다. **시행 2(seed 1)·시행 3(seed 2)** | 같음 |
 
 - 리셋 방법: 웹의 리셋 버튼(`POST /api/reset`)도 같은 `/orchestrator/reset` 서비스를 부른다(`web/backend/app/ros_bridge.py`). 둘 중 무엇을 썼는지 run notes 에 적는다.

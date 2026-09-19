@@ -23,7 +23,7 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmac
 | `publish_clock` | false | `/clock` 작성자는 Isaac 하나다(계약 4절). true 면 작성자가 둘이 된다. launch 는 경고만 하고 막지 않는다 |
 | `emulate_m0609` | false | `/m0609/joint_states`·`gripper/holding` 을 Isaac 이 낸다. true 면 작성자가 둘이 된다(같은 경고) |
 | `use_stub_m0609` | false | 실물 `m0609_arm` 이 `/m0609/refill` 을 맡는다. true 면 refill 서버가 둘이다 |
-| `pharmacy_only` | true | 1차 시연 범위(조제실 구간). 실은 주문의 마지막 상태는 `HOLD_RETURN` 이 정상이다 |
+| `pharmacy_only` | true | 1차 시연은 조제실 구간만 돈다. 주문은 침상에 가지 않고 복귀한다. 그때 마지막 상태는 `HOLD_RETURN` 이다 |
 | `use_stub_arm`·`use_stub_fleet`·`use_stub_detector` | 기본 true | UR5·주행·검출은 스텁이다. 실물로 바꾸면 그 인자를 false 로 하고 실물 노드를 따로 띄운다 |
 | `pick_notice` | 기본 true | 스텁 팔은 봉투를 실제로 집지 않는다. adapter 가 Isaac 에 알려 봉투를 치우게 한다 |
 
@@ -44,11 +44,12 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmac
 | --- | --- | --- | --- |
 | 스테이지 | `--belt-fail-closed`(#252) | — | 해당 없음. 켜면 속도 미수신·봉투 소실 때 점유를 유지한다(리셋으로 복구) |
 | 스테이지 + launch | `--belt-observation`(#276) + `belt_observation:=true`(#279) | 둘 다 | 한쪽만 켜면 `/pharmacy/belt/observation` 이 비어 있다. 다른 동작은 그대로다 |
-| 스테이지 + launch + 팔 | `--gripper-command-seq`(#278, `--ur5 --mode ros` 필요) + `gripper_command_seq:=true`(#286) + arm_node `gripper_observation:=state`(#291) | 셋 다 | 스테이지만 켜면 Bool 명령을 무시한다. 그러면 Bool 로 흡착을 명령하는 팔(`gripper_observation:=bool`)의 흡착이 적용되지 않는다. 스테이지를 끄고 나머지를 켜면 `GripperState` 가 없어 팔이 파지를 확인하지 못한다 |
+| 스테이지 + launch + 팔 | `--gripper-command-seq` + `gripper_command_seq:=true` + arm_node `gripper_observation:=state`(아래 첫 줄) | 셋 다 | 스테이지만 켜면 Bool 흡착 명령이 무시된다. 스테이지를 끄면 `GripperState` 가 없어 팔이 파지를 확인하지 못한다 |
 | 팔 | arm_node `arm_clearance_enabled:=true`(#282) | 통로 기하 파라미터 전부(`arm_clearance_lane_frame`·`_lane_lower`·`_lane_upper`·`_link_radii`·`_tool_length_m`·`_tool_radius_m`, 파지물 `_payload_*`). **기본값이 없다** | 파라미터가 비면 `ArmClearance` 가 UNKNOWN 이고 `detail` 에 이유를 적는다 |
 | 팔 | arm_node `placement_check_enabled:=true`(#296) | `gripper_observation:=state`(#291). 기하·시한(`placement_view_standoff_m`·`placement_slot_box_m`·`placement_cabinet_box_m`·`placement_timeout_s`)은 **기본값이 없다** | `gripper_observation` 이 `state` 가 아니면 기동을 거부한다. 기하·시한이 비면 오류 로그를 남기고, 모든 픽이 안착 미확인(`dropped`)으로 닫힌다 |
 | launch | `observation_guard:=true`(#290, **시험용**) | 벨트 관측(둘째 줄) + `ArmClearance`(넷째 줄, 기하 채움) | **fail-closed 라 첫 피킹이나 다음 배출에서 트립이 멈춘다.** orchestrator 가 5 s 마다 WARN 으로 이유("벨트 관측 없음", "팔 통로 관측이 CLEAR…")를 남긴다 |
 
+- 그리퍼 짝: 스테이지 `--gripper-command-seq`(#278)는 `--ur5 --mode ros` 가 필요하다. launch 는 #286, 팔은 #291 이다.
 - 시연 스택은 UR5 가 스텁(`use_stub_arm` 기본 true)이다. 그래서 arm_node 파라미터(#282·#291·#296)는 실물 팔을 띄울 때만 의미가 있다.
 - `ArmClearance` 의 CLEAR 는 L3 에서 FK 와 실제 TCP 를 대조하기 전에는 믿지 않는다(계약 11.6). `observation_guard` 를 켠 run 은 시험 run 으로 기록한다.
 - `observation_guard` 는 칸 안착을 보지 않는다. 안착 확인(계약 11.4)은 팔의 `placement_check_enabled` 가 한다.
