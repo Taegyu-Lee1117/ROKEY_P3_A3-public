@@ -36,8 +36,8 @@ from rclpy.time import Time
 from std_msgs.msg import Bool
 
 from rokey_p3_interfaces.action import Deliver, GoToZone, PickPouch, Refill, ScanTag
-from rokey_p3_interfaces.msg import (BeltState, DeliveryRequest, DispenserSlot, DispenserStatus,
-                                     Event, OrderStatus, TagRead)
+from rokey_p3_interfaces.msg import (ArmClearance, BeltObservation, BeltState, DeliveryRequest, DispenserSlot,
+                                     DispenserStatus, Event, OrderStatus, TagRead)
 from rokey_p3_interfaces.srv import Dispense, Reset
 from rokey_p3_navigation.zones import is_zone_id
 from rokey_p3_orchestrator import order_pool, refill_planner, trip_fsm, wait_report
@@ -157,6 +157,10 @@ class OrchestratorNode(Node):
         self.declare_parameter('cancel_wait_s', 10.0)
         # /sim/reset 응답을 기다리는 상한(wall). 넘으면 리셋 실패로 멈춘다(계약 7절).
         self.declare_parameter('reset_timeout_s', 30.0)
+        # 계약 11.3·11.6 관측 guard(시험용, 기본 꺼짐). 켜면 /pharmacy/belt/observation 과 <robot>/arm/clear_of_belt 를
+        # 구독하고, 피킹·다음 배출에 그 관측을 더 요구한다(trip_fsm.TripConfig.observation_guard).
+        # ArmClearance 의 CLEAR 는 L3 에서 FK 와 TCP 를 대조하기 전에는 믿지 않는다(계약 11.6).
+        self.declare_parameter('observation_guard', False)
         self._robot_id = str(self.get_parameter('robot_id').value or DEFAULT_ROBOT_ID)
 
         self._pool_path = self.get_parameter('order_pool_file').value or share_config('order_pool.yaml')
@@ -172,6 +176,7 @@ class OrchestratorNode(Node):
         self._used_orders = set()
         self._states = {}
         self._pushed = {}
+        self._observed = {}              # 관측 이름 → 마지막으로 앞으로 간 (epoch, seq)
         self._goals = {}              # token → GoalEntry. 결과가 오면 그 token 만 지운다
         self._drain_tokens = []       # 진행 중 리셋 drain 이 기다리는 token. drain 이 끝나면 비운다
         self._unsent_cancels = []     # 보내기 전에 cancel 한 goal. 다음 tick 에 종결로 알린다
@@ -191,7 +196,8 @@ class OrchestratorNode(Node):
                 trip_limit_s=float(self.get_parameter('trip_limit_s').value),
                 pharmacy_only=bool(self.get_parameter('pharmacy_only').value),
                 cancel_wait_s=float(self.get_parameter('cancel_wait_s').value),
-                reset_timeout_s=float(self.get_parameter('reset_timeout_s').value)),
+                reset_timeout_s=float(self.get_parameter('reset_timeout_s').value),
+                observation_guard=bool(self.get_parameter('observation_guard').value)),
             inventory=load_inventory(read_yaml(self._dispenser_path)),
             patient_beds={order.patient_id: order.bed for order in self._pool.values()})
 
@@ -240,6 +246,13 @@ class OrchestratorNode(Node):
         self.create_subscription(Bool, f'{namespace}/gripper/holding',
                                  partial(self._on_bool, trip_fsm.HOLDING), heartbeat_qos())
         self.create_subscription(BeltState, '/pharmacy/belt', self._on_belt, heartbeat_qos())
+        if self._fsm.config.observation_guard:
+            self._wait_names[trip_fsm.BELT_OBSERVATION] = '/pharmacy/belt/observation'
+            self._wait_names[trip_fsm.ARM_CLEARANCE] = f'{namespace}/arm/clear_of_belt'
+            self.create_subscription(BeltObservation, '/pharmacy/belt/observation', self._on_belt_observation,
+                                     heartbeat_qos())
+            self.create_subscription(ArmClearance, f'{namespace}/arm/clear_of_belt', self._on_arm_clearance,
+                                     heartbeat_qos())
         self.create_subscription(TagRead, f'{namespace}/hand_camera/tag_reads',
                                  self._on_tag, reliable_qos())
 
@@ -265,6 +278,25 @@ class OrchestratorNode(Node):
         with self._lock:
             self._states[trip_fsm.BELT] = (value, time.monotonic())
             self._push(trip_fsm.BELT)
+
+    def _on_belt_observation(self, msg):
+        self._observe(trip_fsm.BELT_OBSERVATION, msg, {
+            'order_id': msg.order_id, 'occupancy': msg.occupancy, 'pouch_zone': msg.pouch_zone,
+            'pouch_motion': msg.pouch_motion, 'belt_command_applied': msg.belt_command_applied})
+
+    def _on_arm_clearance(self, msg):
+        self._observe(trip_fsm.ARM_CLEARANCE, msg, {'clearance': msg.clearance})
+
+    def _observe(self, name, msg, fields):
+        """계약 11.6: seq 가 앞으로 갔을 때만 신선하다. 같은 표본의 반복은 신선도를 되살리지 않는다."""
+        key = (msg.epoch, msg.seq)
+        with self._lock:
+            last = self._observed.get(name)
+            if last is not None and key <= last:
+                return
+            self._observed[name] = key
+            self._states[name] = ({'epoch': msg.epoch, 'seq': msg.seq, **fields}, time.monotonic())
+            self._push(name)
 
     def _on_tag(self, msg):
         if msg.status != TagRead.STATUS_OK:

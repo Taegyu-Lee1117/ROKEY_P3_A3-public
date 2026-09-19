@@ -7,6 +7,10 @@
 - 받는 것: `/<robot>/joint_states`, `/<robot>/gripper/holding`, `/<robot>/base/stopped`,
   `/<robot>/hand_camera/pouches`, `/pharmacy/belt`, `/events`, TF
 - 서버: `/<robot>/pick_pouch` (`PickPouch`, 60 s sim)
+- 선택(opt-in, 기본 `bool`): `gripper_observation: state` 이면 흡착 판정을 `GripperState`(seq 규칙)로 하고, 명령을
+  기존 `gripper/command`(Bool)와 `gripper/command_seq`(`GripperCommand`)에 같은 값으로 낸다(계약 11.6).
+- 선택(opt-in, 기본 끔): `arm_clearance_enabled` 이면 `/<robot>/arm/clear_of_belt` (`ArmClearance`, 계약 11.6)를
+  내고 `/<robot>/gripper/state` (`GripperState`)를 받는다. 끄면 토픽도 구독도 만들지 않는다.
 - stale 판정은 수신 노드의 steady clock(wall), 이벤트·액션 시한은 sim time (계약 4절).
 - 활성 goal 이 없으면 관절 명령을 내지 않는다 (계약 5절 "정지 보장").
 - `RESET_BEGIN`(새 epoch)부터 같은 epoch 의 `RESET_DONE` 까지 관절·그리퍼 명령을 내지 않는다(계약 6절 0).
@@ -33,11 +37,14 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time as RclTime
 from rokey_p3_interfaces.action import PickPouch, ScanTag
-from rokey_p3_interfaces.msg import BeltState, Event, PouchDetectionArray, TagRead
+from rokey_p3_interfaces.msg import (ArmClearance, BeltState, Event, GripperCommand, GripperState,
+                                     PouchDetectionArray, TagRead)
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool
 from tf2_ros import Buffer, TransformException, TransformListener
 
+from rokey_p3_manipulation import arm_clearance_state as clear_state
+from rokey_p3_manipulation import belt_lane_clearance as lane
 from rokey_p3_manipulation import pick_permission as perm
 from rokey_p3_manipulation import ur5_kinematics as kin
 from rokey_p3_manipulation.reset_fence import ClockWatch, ResetFence
@@ -63,6 +70,22 @@ QOS_LATCHED_EVENTS = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
                                 durability=DurabilityPolicy.TRANSIENT_LOCAL,
                                 history=HistoryPolicy.KEEP_LAST, depth=500)
 
+# 계약 11.6 `arm_clear_of_belt` 파라미터와 기본값. 기본은 끔이고, 기하는 전부 "미설정" 표지다
+# (빈 목록 대신 길이가 틀린 [0.0], 음수 길이). 값을 지어내지 않는다. 측정값만 덮어쓴다.
+CLEARANCE_PARAMETERS = (
+    ('arm_clearance_enabled', False),
+    ('arm_clearance_rate_hz', 10.0),
+    ('arm_clearance_region', ''),
+    ('arm_clearance_lane_frame', ''),          # 통로 프레임(x along, y lateral, z up)
+    ('arm_clearance_lane_lower', [0.0]),       # [along, lateral, up] m. 3개가 아니면 미설정
+    ('arm_clearance_lane_upper', [0.0]),
+    ('arm_clearance_link_radii', [0.0]),       # DH 선분 6개. 6개가 아니면 미설정
+    ('arm_clearance_tool_length_m', -1.0),     # 음수 = 미설정
+    ('arm_clearance_tool_radius_m', -1.0),
+    ('arm_clearance_payload_size', [0.0]),     # TCP 축 [x, y, z] m
+    ('arm_clearance_payload_center', [0.0]),
+)
+
 CANCELLED = None  # outcome 자리의 None 은 "취소됨"이다. 계약의 outcome 목록에는 없다.
 SHUTDOWN = 'shutdown'  # 노드 종료(close)로 멈췄다. 계약 outcome 이 아니다. 결과에는 timeout 으로 싣고 abort 한다.
 
@@ -82,6 +105,12 @@ class Freshness:
     def clear(self):
         self._value = None
         self._received_at = None
+
+    def age(self):
+        """마지막 수신 뒤 경과(wall, s). 받은 적이 없으면 None."""
+        if self._received_at is None:
+            return None
+        return time.monotonic() - self._received_at
 
     def get(self):
         """살아 있으면 값, 한 번도 못 받았거나 오래됐으면 None(unknown)."""
@@ -129,6 +158,11 @@ class ArmNode(Node):
         # 손 카메라가 달린 UR5 링크(공구 프레임). USD 이름은 마스터에서 확인한다.
         self.declare_parameter('tool_frame', '')
         self.declare_parameter('hand_camera_frame', '')
+        # 계약 11.6 `arm_clear_of_belt`. 기본 끔. 통로 상자·링크 반지름·공구·파지물 치수는 **측정값만** 넣는다.
+        for name, default in CLEARANCE_PARAMETERS:
+            self.declare_parameter(name, default)
+        # 흡착 관측: `bool`(기존 gripper/holding, 기본) 또는 `state`(GripperState seq 규칙, 계약 11.6).
+        self.declare_parameter('gripper_observation', 'bool')
 
         self._robot_id = self.get_parameter('robot_id').value
         self._joint_names = list(self.get_parameter('joint_names').value)
@@ -156,6 +190,13 @@ class ArmNode(Node):
         self._tool_frame = self.get_parameter('tool_frame').value
         self._hand_camera_frame = (self.get_parameter('hand_camera_frame').value
                                    or f'{self._robot_id}/hand_camera_optical')
+        self._clearance_enabled = bool(self.get_parameter('arm_clearance_enabled').value)
+        self._gripper_observation = self.get_parameter('gripper_observation').value
+        if self._gripper_observation not in ('bool', 'state'):
+            raise ValueError(f'gripper_observation 은 bool 또는 state 다: {self._gripper_observation!r}')
+        self._clearance_region = self.get_parameter('arm_clearance_region').value
+        self._clearance_lane_frame = self.get_parameter('arm_clearance_lane_frame').value
+        self._clearance_config = self._clearance_config_from_parameters()
 
         if len(self._joint_names) != 6 or len(self._home) != 6 or len(self._limits) != 6:
             raise ValueError('joint_names, home_joint_positions, joint_limits 는 6개여야 한다')
@@ -164,6 +205,7 @@ class ArmNode(Node):
 
         self._lock = threading.Lock()
         self._joints = Freshness(STALE_JOINTS_S)
+        self._joints_stamp = None                     # 마지막 joint_states 의 header.stamp(msg)
         self._holding = Freshness(STALE_STATUS_S)
         self._base_stopped = Freshness(STALE_STATUS_S)
         self._belt = Freshness(STALE_STATUS_S)
@@ -191,6 +233,16 @@ class ArmNode(Node):
             Bool, f'{namespace}/gripper/command', QOS_RELIABLE)
         self._at_home_pub = self.create_publisher(
             Bool, f'{namespace}/arm/at_home', QOS_HEARTBEAT)
+        self._gripper_view = clear_state.GripperView(STALE_STATUS_S, GripperState.STATE_HELD,
+                                                     GripperState.STATE_RELEASED)
+        self._clearance_seq = clear_state.StampSeq()
+        self._clearance_pub = None
+        self._command_seq = clear_state.CommandSeq()
+        self._last_command = None                     # (close, command_seq 또는 None, epoch)
+        self._gripper_command_pub = None
+        self._gripper_state_subscribed = False
+        self._setup_clearance(namespace)
+        self._setup_gripper_observation(namespace)
         self._event_pub = self.create_publisher(Event, '/events', QOS_LATCHED_EVENTS)
 
         self.create_subscription(JointState, f'{namespace}/joint_states',
@@ -248,6 +300,12 @@ class ArmNode(Node):
             return
         with self._lock:
             self._joints.update(values)
+            self._joints_stamp = msg.header.stamp
+
+    def _on_gripper_state(self, msg):
+        with self._lock:
+            self._gripper_view.update(msg.epoch, msg.seq, msg.state, time.monotonic(),
+                                      msg.last_applied_command_seq)
 
     def _on_holding(self, msg):
         with self._lock:
@@ -298,7 +356,11 @@ class ArmNode(Node):
             self._fence.done(epoch)
             self._clock_watch.rebase(self.sim_now())
             self._joints.clear()
+            self._joints_stamp = None
             self._holding.clear()
+            self._gripper_view.clear()
+            self._command_seq.reset()                 # 계약 11.6: RESET_DONE 뒤 첫 명령은 command_seq=1
+            self._last_command = None
             self._base_stopped.clear()
             self._belt.clear()
             self._pouches = None
@@ -426,14 +488,54 @@ class ArmNode(Node):
             return
         self._gripper_closed = bool(closed)
         self._gripper_pub.publish(Bool(data=self._gripper_closed))
+        if self._gripper_command_pub is not None:
+            self._publish_gripper_command(self._gripper_closed)
+
+    def _publish_gripper_command(self, closed):
+        """`GripperCommand`. epoch 는 마지막 RESET_DONE. 모르면 내지 않고 판정은 관측 소실(UNKNOWN)이 된다."""
+        with self._lock:
+            view = clear_state.publish_epoch(self._epoch, self._fence.done_epoch, self._fence.fenced)
+            if view.epoch is None:
+                self._last_command = (closed, None, None)
+                return
+            seq = self._command_seq.next(view.epoch)
+            self._last_command = (closed, seq, view.epoch)
+        message = GripperCommand()
+        message.header.stamp = self.get_clock().now().to_msg()
+        message.epoch = int(view.epoch)
+        message.command_seq = int(seq)
+        message.close = bool(closed)
+        self._gripper_command_pub.publish(message)
+
+    def gripper_command_result(self):
+        """state 모드: 마지막 명령의 (CONFIRMED·CONTRADICTED·PENDING·UNKNOWN, 이유). 명령이 없으면 UNKNOWN."""
+        with self._lock:
+            command = self._last_command
+            if command is None:
+                return clear_state.UNKNOWN, '흡착 명령을 낸 적이 없다'
+            closed, seq, epoch = command
+            return self._gripper_view.command_result(epoch, time.monotonic(), seq, closed)
 
     def gripper_closed(self):
         """arm 이 마지막으로 낸 그리퍼 명령. holding 이 이것과 어긋나면 낙하다."""
         return self._gripper_closed
 
     def dropped(self):
-        """이송 중 `holding` 이 arm 이 열지 않았는데 false 가 됐는가(계약 5절)."""
-        return self.gripper_closed() and self.gripper_holding() is False
+        """이송 중 arm 이 열지 않았는데 놓쳤는가(계약 5절).
+
+        bool: `holding` 이 false. state: 닫기 명령이 적용됐는데 GripperState 가 RELEASED(계약 11.6).
+        state 에서 관측이 끊기거나 오래된 것은 낙하가 아니라 관측 소실이다(`feedback_lost`).
+        """
+        if self._gripper_command_pub is None:
+            return self.gripper_closed() and self.gripper_holding() is False
+        return self.gripper_closed() and self.gripper_command_result()[0] == clear_state.CONTRADICTED
+
+    def feedback_lost(self):
+        """state 모드에서 흡착 중인데 관측이 없거나 오래됐나. (소실인가, 이유). bool 모드는 늘 (False, '')."""
+        if self._gripper_command_pub is None or not self.gripper_closed():
+            return False, ''
+        result, reason = self.gripper_command_result()
+        return result in (clear_state.UNKNOWN, clear_state.PENDING), reason
 
     def publish_event(self, name, request_id='', order_id='', detail=''):
         """`/events`. stamp 는 sim time, epoch 는 필수다(계약 2.5절). 종료 중이면 내지 않는다."""
@@ -575,6 +677,116 @@ class ArmNode(Node):
         """프레임 하나를 팔 베이스 프레임에서 본 4x4. 못 찾으면 None."""
         return self.lookup_pose(self._arm_base_frame, frame_id, stamp)
 
+    # ---- arm_clear_of_belt (계약 11.6, opt-in) ------------------------------
+
+    def _setup_clearance(self, namespace):
+        """켰을 때만 publisher·GripperState 구독·타이머를 만든다. 끄면 아무것도 만들지 않는다(시연·스텁 경로 불변)."""
+        if not self._clearance_enabled:
+            return
+        self._clearance_pub = self.create_publisher(
+            ArmClearance, f'{namespace}/arm/clear_of_belt', QOS_HEARTBEAT)
+        self._subscribe_gripper_state(namespace)
+        rate = float(self.get_parameter('arm_clearance_rate_hz').value)
+        self.create_timer(1.0 / max(rate, 0.1), self._publish_clearance, callback_group=self._callbacks)
+        self.get_logger().info(
+            f'arm_clear_of_belt 켬. region={self._clearance_region!r} lane_frame={self._clearance_lane_frame!r}. '
+            'L3 FK↔TCP 대조 전에는 CLEAR 를 배출 허가 근거로 쓰지 않는다(계약 11.6).')
+
+    def _subscribe_gripper_state(self, namespace):
+        """`GripperState` 구독은 하나만 만든다(ArmClearance 와 흡착 판정이 같이 쓴다)."""
+        if self._gripper_state_subscribed:
+            return
+        self.create_subscription(GripperState, f'{namespace}/gripper/state',
+                                 self._on_gripper_state, QOS_HEARTBEAT,
+                                 callback_group=self._callbacks)
+        self._gripper_state_subscribed = True
+
+    def _setup_gripper_observation(self, namespace):
+        """`gripper_observation: state` 일 때만 GripperCommand 발행·GripperState 구독을 만든다. 기본(bool)은 그대로."""
+        if self._gripper_observation != 'state':
+            return
+        self._gripper_command_pub = self.create_publisher(
+            GripperCommand, f'{namespace}/gripper/command_seq', QOS_RELIABLE)
+        self._subscribe_gripper_state(namespace)
+        self.get_logger().info('gripper_observation=state: 흡착 판정은 GripperState seq 규칙, 명령은 Bool 과 '
+                               'command_seq 에 같은 값(계약 11.6). 기존 Bool holding 으로는 판정하지 않는다.')
+
+    def _clearance_config_from_parameters(self):
+        """파라미터 → LaneConfig. 통로 프레임 자세는 발행할 때 TF 로 채운다. 미설정은 None 으로 둔다."""
+        def vector(name, count):
+            values = list(self.get_parameter(name).value or [])
+            return tuple(float(v) for v in values) if len(values) == count else None
+
+        def length(name):
+            value = float(self.get_parameter(name).value)
+            return value if value >= 0.0 else None
+
+        return lane.LaneConfig(
+            base_from_lane=None,
+            lower=vector('arm_clearance_lane_lower', 3), upper=vector('arm_clearance_lane_upper', 3),
+            link_radii=vector('arm_clearance_link_radii', 6),
+            tool_length=length('arm_clearance_tool_length_m'), tool_radius=length('arm_clearance_tool_radius_m'),
+            payload_size=vector('arm_clearance_payload_size', 3),
+            payload_center=vector('arm_clearance_payload_center', 3))
+
+    def _lane_pose_quiet(self, stamp):
+        """팔 베이스에서 본 통로 프레임(4x4). 없으면 (None, 이유). 10 Hz 라 로그를 남기지 않는다."""
+        if not self._clearance_lane_frame:
+            return None, 'arm_clearance_lane_frame 미설정'
+        try:
+            transform = self._tf_buffer.lookup_transform(
+                self._arm_base_frame, self._clearance_lane_frame, RclTime.from_msg(stamp),
+                timeout=Duration(seconds=0.0))
+        except TransformException as error:
+            return None, f'TF {self._arm_base_frame} <- {self._clearance_lane_frame} 없음: {error}'
+        rotation, translation = transform.transform.rotation, transform.transform.translation
+        return kin.matrix_from_quaternion(rotation.x, rotation.y, rotation.z, rotation.w,
+                                          (translation.x, translation.y, translation.z)), ''
+
+    def clearance_judgement(self):
+        """지금 발행할 (epoch, seq, stamp, Judgement). epoch 를 모르면 None."""
+        with self._lock:
+            view = clear_state.publish_epoch(self._epoch, self._fence.done_epoch, self._fence.fenced)
+            joints, age, stamp = self._joints.get(), self._joints.age(), self._joints_stamp
+            if view.epoch is None:
+                return None
+            holding, holding_reason = self._gripper_view.holding(view.epoch, time.monotonic())
+        stamp_s = RclTime.from_msg(stamp).nanoseconds * 1e-9 if stamp is not None else None
+        seq = self._clearance_seq.next(stamp_s, view.epoch)
+        if view.fenced:
+            return view.epoch, seq, stamp, lane.Judgement(lane.UNKNOWN, view.reason, '', None)
+        if stamp is None:
+            return view.epoch, seq, stamp, lane.Judgement(lane.UNKNOWN, 'joint_states 를 받은 적이 없다', '', None)
+        base_from_lane, tf_reason = self._lane_pose_quiet(stamp)
+        if base_from_lane is None:
+            return view.epoch, seq, stamp, lane.Judgement(lane.UNKNOWN, tf_reason, '', None)
+        config = self._clearance_config._replace(base_from_lane=base_from_lane)
+        judgement = lane.judge(joints, age, STALE_JOINTS_S, self._limits, config, holding)
+        if holding is None and judgement.state == lane.UNKNOWN and judgement.reason.startswith('파지 여부'):
+            judgement = judgement._replace(reason=f'{judgement.reason} ({holding_reason})')
+        return view.epoch, seq, stamp, judgement
+
+    def _publish_clearance(self):
+        """`ArmClearance` 한 번. epoch 를 모르면 내지 않는다. 종료 중이면 내지 않는다."""
+        if self._closing.is_set() or self._clearance_pub is None:
+            return
+        result = self.clearance_judgement()
+        if result is None:
+            return
+        epoch, seq, stamp, judgement = result
+        message = ArmClearance()
+        if stamp is not None:
+            message.header.stamp = stamp
+        message.epoch = int(epoch)
+        message.seq = int(seq)
+        message.clearance = {lane.CLEAR: ArmClearance.CLEARANCE_CLEAR,
+                             lane.INTRUDING: ArmClearance.CLEARANCE_INTRUDING}.get(judgement.state,
+                                                                                   ArmClearance.CLEARANCE_UNKNOWN)
+        message.region = self._clearance_region
+        message.margin_m = float(judgement.distance) if judgement.distance is not None else float('nan')
+        message.detail = judgement.reason
+        self._clearance_pub.publish(message)
+
     # ---- PickPouch ------------------------------------------------------
 
     def _accept_pick(self, goal):
@@ -715,6 +927,9 @@ class ArmNode(Node):
                                          '들어 올리기 IK 실패')
         if self.dropped():
             return perm.OUTCOME_DROPPED, '들어 올리는 중 holding false'
+        lost, reason = self.feedback_lost()
+        if lost:
+            return perm.OUTCOME_TIMEOUT, f'들어 올리는 중 흡착 관측 소실: {reason}'
 
         place = kin.top_down_pose(place_target[:3, 3] + np.array([0.0, 0.0, self._place_z_offset]),
                                   kin.yaw_of(place_target))
@@ -724,6 +939,9 @@ class ArmNode(Node):
                                          '플레이스 접근 IK 실패')
         if self.dropped():
             return perm.OUTCOME_DROPPED, '이송 중 holding false'
+        lost, reason = self.feedback_lost()
+        if lost:
+            return perm.OUTCOME_TIMEOUT, f'이송 중 흡착 관측 소실: {reason}'
 
         # 4. 놓기.
         self._publish_feedback(goal_handle, 'place')
@@ -732,9 +950,16 @@ class ArmNode(Node):
                                          '플레이스 자세 IK 실패')
         if self.dropped():
             return perm.OUTCOME_DROPPED, '놓기 직전 holding false'
+        lost, reason = self.feedback_lost()
+        if lost:
+            return perm.OUTCOME_TIMEOUT, f'놓기 직전 흡착 관측 소실: {reason}'
         self.set_gripper(False)
         if not self.wait(self._release_settle, stop):
             return self._stopped_outcome(goal_handle, deadline, perm.OUTCOME_OK, '놓기 대기 중단')
+        if self._gripper_command_pub is not None:
+            released, outcome, detail = self._wait_for_release(goal_handle, stop, deadline)
+            if not released:
+                return outcome, detail
         self.publish_event(Event.POUCH_LOADED if goal.target_slot >= 0 else Event.POUCH_PLACED,
                            order_id=goal.order_id, detail=place_frame)
 
@@ -806,6 +1031,8 @@ class ArmNode(Node):
 
     def _wait_for_hold(self, goal_handle, stop, deadline):
         """흡착을 기다린다. 반환은 (잡았나, outcome, detail)."""
+        if self._gripper_command_pub is not None:
+            return self._wait_for_command(goal_handle, stop, deadline, close=True)
         self.wait(self._grasp_settle, stop)
         while True:
             holding = self.gripper_holding()
@@ -819,6 +1046,31 @@ class ArmNode(Node):
                                                         perm.OUTCOME_GRASP_FAILED,
                                                         f'holding={holding}')
                 return False, stopped, detail
+            self.wait(0.05, stop)
+
+    def _wait_for_release(self, goal_handle, stop, deadline):
+        """state 모드: 해제 확인(RELEASED ∧ last_applied ≥ 열기 seq)을 기다린다. 반환은 (놓았나, outcome, detail)."""
+        return self._wait_for_command(goal_handle, stop, deadline, close=False)
+
+    def _wait_for_command(self, goal_handle, stop, deadline, close):
+        """state 모드: 마지막 흡착 명령의 결과를 기다린다(계약 11.6).
+
+        CONFIRMED → 성공. 닫기인데 CONTRADICTED(RELEASED) → `grasp_failed`. 열기인데 CONTRADICTED(HELD) → 해제 실패.
+        PENDING·UNKNOWN 은 기다리고, 시한·취소·리셋에서 멈추면 그 이유로 닫는다. 관측 소실은 `timeout` + detail 이다
+        (계약 outcome 에 관측 소실 값이 아직 없다). 명령 전의 HELD 는 PENDING 이라 파지로 인정하지 않는다.
+        """
+        what = '흡착' if close else '해제'
+        while True:
+            result, reason = self.gripper_command_result()
+            if result == clear_state.CONFIRMED:
+                return True, perm.OUTCOME_OK, ''
+            if result == clear_state.CONTRADICTED:
+                if close:
+                    return False, perm.OUTCOME_GRASP_FAILED, f'GripperState {reason}'
+                return False, perm.OUTCOME_TIMEOUT, f'해제 실패: 열기 적용 뒤 GripperState {reason}'
+            if stop():
+                return (False, *self._stopped_outcome(goal_handle, deadline, perm.OUTCOME_TIMEOUT,
+                                                      f'{what} 관측 소실: {reason}'))
             self.wait(0.05, stop)
 
     def _stopped_outcome(self, goal_handle, deadline, otherwise, detail):

@@ -67,8 +67,19 @@ def test_holding_needs_payload_geometry_but_empty_hand_does_not():
         assert judge(cfg=config(**missing), holding=False).state == lane.CLEAR
 
 
-def test_unknown_holding_is_unknown():
-    assert judge(holding=None).state == lane.UNKNOWN
+def test_unknown_holding_is_never_clear():
+    # 파지 여부를 모르면 파지물을 모른다. 링크·공구가 닿지 않아도 CLEAR 를 내지 않는다.
+    result = judge(holding=None)
+    assert result.state == lane.UNKNOWN and result.reason.startswith('파지 여부를 모른다')
+    assert result.distance > 1.0                                      # 링크·공구 여유는 남긴다
+
+
+def test_unknown_holding_with_links_inside_is_intruding():
+    # 링크·공구가 이미 닿으면 파지물을 몰라도 INTRUDING 이다(파지물은 침범만 더한다).
+    _pts, flange, _tcp = points(POSE)
+    center = flange[:3, 3]
+    inside = config(lower=tuple(center - 0.01), upper=tuple(center + 0.01), payload_size=None, payload_center=None)
+    assert judge(joints=POSE, cfg=inside, holding=None).state == lane.INTRUDING
 
 
 @pytest.mark.parametrize('joints, age, max_age', [

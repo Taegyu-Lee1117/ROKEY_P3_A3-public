@@ -313,11 +313,25 @@ def phase_tolerance(phase, kind, rail_tolerance, tcp_tolerance, via_tolerance):
     return via_tolerance if phase in VIA_PHASES else tcp_tolerance
 
 
+DECK_FRAME_CHILD = "Top"  # ur5_cell: deck_slot_N is Deck/DeckSlot{N}Floor/Top
+
+
+def deck_slot_frames(center, count, slot_size, wall):
+    """World origins of deck_slot_1..count (결정 23: centre of the slot floor's top face, where a pouch rests).
+
+    center = (x, y, z_top_of_plate) as for deck_boxes. The place target deck_boxes returns (outer-box centre) is
+    slot_size[2] / 2 - wall above this origin."""
+    x, y, z = center
+    pitch = slot_size[0] + 0.02
+    return [(x - (count - 1) * pitch / 2.0 + i * pitch, y, z + wall) for i in range(count)]
+
+
 def deck_boxes(center, count, slot_size, wall, color=None):
     """Deck plate with `count` open-top slots in a row along x (contract 3: deck_slot_* frames on the AMR deck).
 
     center = (x, y, z_top_of_plate). Returns (boxes, slot_centers) with slot_centers[i] = outer-box centre of
-    deck_slot_i (0-based here, deck_slot_{i+1} in names)."""
+    slot i (0-based here, deck_slot_{i+1} in names), used as the place target. The deck_slot_N frame itself is the
+    floor's top-face centre (deck_slot_frames), slot_size[2] / 2 - wall below it."""
     color = color or COLORS["loading"]
     x, y, z = center
     pitch = slot_size[0] + 0.02

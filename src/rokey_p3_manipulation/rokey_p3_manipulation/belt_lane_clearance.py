@@ -9,7 +9,9 @@ FK 는 `ur5_kinematics.UR5_DH`(UR 공개 표준 DH)다. 시뮬 자산(USD)과 �
 
 판정은 셋 중 하나다.
 - `UNKNOWN`: 판정에 필요한 것이 하나라도 없다. 통로 상자, 링크 반지름, 공구 길이·반지름이 미설정인 경우다.
-  파지 중인데 파지물 크기·위치가 미설정이거나, 파지 여부를 모르는 경우도 여기다.
+  파지 중인데 파지물 크기·위치가 미설정인 경우도 여기다.
+  파지 여부를 모르면 링크·공구만 본다. 거기서 이미 닿으면 INTRUDING(파지물은 침범만 더한다), 아니면 UNKNOWN 이다.
+  파지물을 모르는 채로 CLEAR 를 내지 않는다.
   관절값이 없거나, 오래됐거나(호출자가 넘기는 age), 개수가 틀리거나, 유한하지 않거나, 한계 밖인 경우도 UNKNOWN 이다.
   **기본값을 지어내지 않는다.** 미설정은 None 이다.
 - `INTRUDING`: 어느 부분이든 통로 상자와 겹치거나 경계에 닿는다(경계는 fail-closed).
@@ -108,11 +110,9 @@ def joints_problem(joints, age_s, max_age_s, limits):
 def judge(joints, age_s, max_age_s, limits, config, holding, dh=kin.UR5_DH):
     """관절값 → Judgement(state, reason, part, distance). distance 는 가장 가까운 부분의 여유(m)다.
 
-    holding: True(파지 중) / False(빈손) / None(모름 → UNKNOWN).
+    holding: True(파지 중) / False(빈손) / None(모름 → 링크·공구만 보고, 닿지 않으면 UNKNOWN).
     """
-    if holding is None:
-        return Judgement(UNKNOWN, '파지 여부를 모른다', '', None)
-    problem = config_problem(config, holding) or joints_problem(joints, age_s, max_age_s, limits)
+    problem = config_problem(config, bool(holding)) or joints_problem(joints, age_s, max_age_s, limits)
     if problem:
         return Judgement(UNKNOWN, problem, '', None)
 
@@ -129,6 +129,9 @@ def judge(joints, age_s, max_age_s, limits, config, holding, dh=kin.UR5_DH):
             worst_part, worst = part, margin
     if worst <= CONTACT_EPSILON_M:
         return Judgement(INTRUDING, f'{worst_part} 가 통로 상자에 닿는다', worst_part, worst)
+    if holding is None:
+        return Judgement(UNKNOWN, '파지 여부를 모른다. 링크·공구는 닿지 않지만 파지물을 모르면 CLEAR 가 아니다',
+                         worst_part, worst)
     return Judgement(CLEAR, '', worst_part, worst)
 
 
@@ -142,7 +145,7 @@ def _parts(joints, config, holding, dh):
     tcp = flange.copy()
     tcp[:3, 3] = flange[:3, 3] + flange[:3, 2] * float(config.tool_length)
     parts.append(_segment('tool', flange[:3, 3], tcp[:3, 3], float(config.tool_radius)))
-    if holding:
+    if holding is True:
         center = (tcp @ np.append(np.asarray(config.payload_center, dtype=float), 1.0))[:3]
         axes = [tcp[:3, 0], tcp[:3, 1], tcp[:3, 2]]
         half = np.asarray(config.payload_size, dtype=float) / 2.0

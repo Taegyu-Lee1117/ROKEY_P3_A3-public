@@ -770,3 +770,80 @@ def test_request_accepted_detail_is_a_compact_one_line_json_of_the_request():
     assert '\n' not in fsm.request_summary(batch) and ' ' not in fsm.request_summary(batch)
     modes = (fsm.MODE_SINGLE, fsm.MODE_URGENT, fsm.MODE_BATCH_ROOM, fsm.MODE_BATCH_WARD)
     assert [fsm.MODE_VALUES[m] for m in modes] == [0, 1, 2, 3]            # DeliveryRequest.msg 상수 값
+
+
+# 관측 guard(opt-in, 계약 11.3·11.6) -------------------------------------------------------------
+
+def observed(order_id='', occupancy=1, zone=0, motion=0, applied=2, epoch=1):
+    return {'epoch': epoch, 'seq': 1, 'order_id': order_id, 'occupancy': occupancy, 'pouch_zone': zone,
+            'pouch_motion': motion, 'belt_command_applied': applied}
+
+
+AT_END = {'occupancy': 2, 'zone': fsm.ZONE_END, 'motion': fsm.MOTION_STOPPED, 'applied': fsm.APPLIED_STOP}
+
+
+def guarded():
+    """관측 guard 를 켜고 ord-0001 을 배출해 벨트 끝(기존 at_end)까지 온 FSM. 관측은 아직 빈 벨트다."""
+    machine = make(observation_guard=True)
+    machine.state_update(fsm.BELT_OBSERVATION, observed(), True)
+    machine.state_update(fsm.ARM_CLEARANCE, {'epoch': 1, 'seq': 1, 'clearance': fsm.CLEARANCE_CLEAR}, True)
+    machine.request(request(mode=fsm.MODE_BATCH_ROOM, orders=BATCH))
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    machine.result(fsm.DISPENSE, fsm.ACCEPTED)
+    return machine
+
+
+def pick_goals(commands):
+    return [c for c in commands if isinstance(c, fsm.SendGoal) and c.action == fsm.PICK_POUCH]
+
+
+@pytest.mark.parametrize('seen', [
+    None,                                              # 관측 없음(신선하지 않음)
+    observed('ord-0001', occupancy=2, zone=1, motion=fsm.MOTION_STOPPED),     # 벨트 중간에 끼여 멈춤
+    observed('ord-0001', **{**AT_END, 'motion': 1}),                          # 종단이지만 아직 움직임
+    observed('ord-0001', **{**AT_END, 'applied': 1}),                         # STOP 이 적용되지 않음
+    observed('ord-0009', **AT_END),                                           # 다른 주문의 봉투
+    observed('ord-0001', **AT_END, epoch=0),                                  # 다른 epoch
+])
+def test_guard_withholds_the_belt_pick_until_the_observation_says_settled_at_the_end(seen):
+    machine = guarded()
+    if seen is not None:
+        machine.state_update(fsm.BELT_OBSERVATION, seen, True)
+    else:
+        machine.state_update(fsm.BELT_OBSERVATION, observed('ord-0001', **AT_END), False)
+    assert pick_goals(machine.state_update(fsm.BELT, belt(True, True, ORDER), True)) == []
+    assert machine.state == fsm.PICKING_BELT
+    machine.tick(1.0)
+    assert machine.wait_reason() is not None
+
+
+def test_guard_sends_the_belt_pick_once_the_observation_agrees():
+    machine = guarded()
+    machine.state_update(fsm.BELT, belt(True, True, ORDER), True)
+    goals = pick_goals(machine.state_update(fsm.BELT_OBSERVATION, observed(ORDER, **AT_END), True))
+    assert [g.goal for g in goals] == [{'order_id': ORDER, 'source': 'BELT', 'target_slot': 0}]
+
+
+def test_guard_holds_the_next_dispense_while_the_arm_is_in_the_corridor():
+    machine = guarded()
+    machine.state_update(fsm.BELT_OBSERVATION, observed(ORDER, **AT_END), True)
+    machine.state_update(fsm.BELT, belt(True, True, ORDER), True)
+    machine.state_update(fsm.ARM_CLEARANCE, {'epoch': 1, 'seq': 2, 'clearance': 2}, True)       # INTRUDING
+    machine.state_update(fsm.BELT_OBSERVATION, observed(), True)
+    machine.state_update(fsm.BELT, belt(), True)
+    assert machine.result(fsm.PICK_POUCH, fsm.OK) == [fsm.OrderState(ORDER, 'LOADED')]
+    machine.tick(1.0)
+    assert '팔 통로' in machine.wait_reason()[1]
+    calls = machine.state_update(fsm.ARM_CLEARANCE, {'epoch': 1, 'seq': 3, 'clearance': fsm.CLEARANCE_CLEAR}, True)
+    assert calls == [fsm.Call(fsm.DISPENSE, {'request_id': 'r001-0001', 'order_id': 'ord-0002'})]
+
+
+def test_without_the_guard_observations_change_nothing():
+    """기본(guard 꺼짐)은 관측이 없어도 기존 규칙대로 픽 goal 을 낸다. 시연 경로 불변."""
+    machine = make()
+    machine.request(request(mode=fsm.MODE_BATCH_ROOM, orders=BATCH))
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    machine.result(fsm.DISPENSE, fsm.ACCEPTED)
+    assert pick_goals(machine.state_update(fsm.BELT, belt(True, True, ORDER), True))

@@ -35,9 +35,11 @@ STUB_LOOP_ARGUMENTS = {
     'pharmacy_only': 'false',
     'dispenser_file': '',
     'order_pool_file': '',
+    'observation_guard': 'false',
     'use_isaac_adapter': 'false',
     'pick_notice': 'true',
     'belt_observation': 'false',
+    'gripper_command_seq': 'false',
 }
 
 

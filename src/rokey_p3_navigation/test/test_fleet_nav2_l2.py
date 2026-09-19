@@ -49,6 +49,7 @@ ZONES = """frame: map
 zones:
   load:   {kind: load, x: 1.0, y: 0.0, yaw: 0.0, tol_xy: 0.05, tol_yaw: 0.05}
   dock_1: {kind: dock, x: 0.0, y: 0.0, yaw: 0.0, tol_xy: 0.10, tol_yaw: 0.10}
+  door_a1: {kind: door, x: 2.0, y: 0.0, yaw: 0.0, tol_xy: 0.10, tol_yaw: 0.10}
 """
 
 #: fleet 은 5 Hz(wall) tick 에서 취소를 보고, 결과 대기는 0.1 s 마다 마감을 본다.
@@ -150,11 +151,11 @@ class Rig:
         assert self.driver.client.wait_for_server(timeout_sec=timeout_s), 'go_to_zone 서버가 안 보인다'
         _until(lambda: self.fleet._at_home is True, timeout_s, 'fleet 이 arm/at_home 을 못 받았다')
 
-    def send(self, zone_id='load'):
+    def send(self, zone_id='load', accepted=True):
         future = self.driver.client.send_goal_async(GoToZone.Goal(zone_id=zone_id))
         _until(future.done, 5.0, 'GoToZone 수락 응답이 없다')
         handle = future.result()
-        assert handle.accepted, 'fleet 이 GoToZone 을 거부했다'
+        assert handle.accepted == accepted, f'GoToZone {zone_id} 수락 여부가 {accepted} 가 아니다'
         return handle
 
     def close(self):
@@ -256,3 +257,12 @@ def test_reset_done_while_waiting_for_the_nav2_server(rig):
     time.sleep(CANCEL_AFTER_S)
     assert nav2.goals == [], '리셋 뒤에 Nav2 goal 이 나갔다'
 
+
+def test_via_only_zone_is_not_a_destination(rig):
+    # 계약 3절: door_*·cp_*·room_* 은 경유 전용이다. zones.yaml 에 있어도 GoToZone 목적지로 받지 않는다.
+    nav2 = rig.start_nav2()
+    rig.wait_ready()
+    rig.send('door_a1', accepted=False)
+    rig.send('load')   # 거부 뒤에도 다음 goal 을 받는다
+    _until(lambda: nav2.goals, 5.0, 'Nav2 가 goal 을 못 받았다')
+    assert len(nav2.goals) == 1

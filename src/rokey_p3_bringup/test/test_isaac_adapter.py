@@ -9,6 +9,7 @@ fixture 는 테스트 전에 probe 와 어댑터의 모든 토픽이 양방향�
 """
 
 import contextlib
+import json
 import threading
 import time
 
@@ -22,7 +23,7 @@ from std_msgs.msg import Header, String
 
 from rokey_p3_bringup import isaac_json
 from rokey_p3_bringup.isaac_adapter import IsaacAdapter
-from rokey_p3_interfaces.msg import BeltObservation, BeltState, Event
+from rokey_p3_interfaces.msg import BeltObservation, BeltState, Event, GripperCommand, GripperState
 from rokey_p3_interfaces.srv import Dispense, Reset
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
 from l2_discovery import wait_for_discovery
@@ -36,7 +37,7 @@ RESET_TIMEOUT_S = 0.8
 class IsaacProbe(Node):
     """Isaac 자리. answer(topic, request_dict) 가 돌려준 문자열(또는 None 이면 무응답)을 응답으로 낸다."""
 
-    def __init__(self, listen=True, observation=False):
+    def __init__(self, listen=True, observation=False, gripper=False):
         super().__init__('isaac_probe')
         self.answer = lambda topic, request: None
         self.observations = []
@@ -45,6 +46,16 @@ class IsaacProbe(Node):
             self.observation_pub = self.create_publisher(String, '/isaac/pharmacy/belt_observation', heartbeat_qos())
             self.observation_sub = self.create_subscription(
                 BeltObservation, '/pharmacy/belt/observation', self.observations.append, heartbeat_qos())
+        self.gripper_states, self.gripper_commands = [], []
+        self.gripper_pub = self.gripper_sub = self.command_pub = self.command_sub = None
+        if gripper:
+            self.gripper_pub = self.create_publisher(String, '/isaac/amr_1/gripper/state', heartbeat_qos())
+            self.gripper_sub = self.create_subscription(
+                GripperState, '/amr_1/gripper/state', self.gripper_states.append, heartbeat_qos())
+            self.command_pub = self.create_publisher(GripperCommand, '/amr_1/gripper/command_seq', reliable_qos(10))
+            self.command_sub = self.create_subscription(
+                String, '/isaac/amr_1/gripper/command_seq', lambda m: self.gripper_commands.append(m.data),
+                reliable_qos(10))
         self.requests = []
         self.belts = []
         self.events = []
@@ -124,11 +135,17 @@ def matching_checks(probe, pick_notice):
                         lambda: probe.observation_pub.get_subscription_count() >= 1))
         matched.append(('어댑터 → probe /pharmacy/belt/observation',
                         lambda: probe.observation_sub.get_publisher_count() >= 1))
+    if probe.gripper_pub is not None:
+        matched += [
+            ('probe → 어댑터 /isaac/amr_1/gripper/state', lambda: probe.gripper_pub.get_subscription_count() >= 1),
+            ('어댑터 → probe /amr_1/gripper/state', lambda: probe.gripper_sub.get_publisher_count() >= 1),
+            ('probe → 어댑터 /amr_1/gripper/command_seq', lambda: probe.command_pub.get_subscription_count() >= 1),
+            ('어댑터 → probe /isaac/amr_1/gripper/command_seq', lambda: probe.command_sub.get_publisher_count() >= 1)]
     return matched
 
 
 @contextlib.contextmanager
-def adapter(listen=True, pick_notice=True, extra=(), belt_observation=False):
+def adapter(listen=True, pick_notice=True, extra=(), belt_observation=False, gripper=False):
     assert_no_leftovers()
     rclpy.init()
     executor = MultiThreadedExecutor(num_threads=8)
@@ -139,8 +156,9 @@ def adapter(listen=True, pick_notice=True, extra=(), belt_observation=False):
             Parameter('dispense_timeout_s', value=DISPENSE_TIMEOUT_S),
             Parameter('reset_timeout_s', value=RESET_TIMEOUT_S),
             Parameter('pick_notice', value=pick_notice),
-            Parameter('belt_observation', value=belt_observation), *extra]))
-        probe = IsaacProbe(listen=listen, observation=belt_observation)
+            Parameter('belt_observation', value=belt_observation),
+            Parameter('gripper_command_seq', value=gripper), *extra]))
+        probe = IsaacProbe(listen=listen, observation=belt_observation, gripper=gripper)
         probe.adapter = nodes[0]
         nodes.append(probe)
         for node in nodes:
@@ -485,3 +503,60 @@ def test_belt_observation_drops_are_counted_and_nothing_else_is_passed():
     assert passed == [(1, 10), (1, 10), (2, 1)]
     assert dropped == {'observation_malformed': 2, 'observation_bad_epoch': 1, 'observation_stale_epoch': 1,
                        'observation_seq_regression': 1}
+
+
+
+# 계약 11.6 GripperState·GripperCommand(opt-in) ------------------------------------------------
+
+def test_gripper_relay_is_off_by_default():
+    with adapter() as probe:
+        time.sleep(0.3)
+        counts = (probe.count_subscribers('/isaac/amr_1/gripper/state'), probe.count_publishers('/amr_1/gripper/state'),
+                  probe.count_subscribers('/amr_1/gripper/command_seq'),
+                  probe.count_publishers('/isaac/amr_1/gripper/command_seq'))
+    assert counts == (0, 0, 0, 0)
+
+
+def test_gripper_state_is_converted_and_bad_states_are_dropped():
+    def state(epoch=1, seq=10, last=0, value=2):
+        return String(data=isaac_json.gripper_state(124, 0, epoch, seq, last, state=value, mode=1))
+
+    with adapter(gripper=True) as probe:
+        count = lambda: len(probe.gripper_states) + sum(  # noqa: E731
+            v for k, v in probe.adapter.dropped.items() if k.startswith('gripper_state_'))
+        for message in (state(seq=10, last=3), state(seq=9), state(epoch=0), String(data='{"v":1}'),
+                        state(value=5), state(epoch=2, seq=1), state(epoch=1, seq=50)):
+            before = count()
+            probe.gripper_pub.publish(message)
+            wait_until(lambda b=before: count() > b, 3.0, '그리퍼 상태가 옮겨지거나 버려지지 않았다')
+        passed = [(s.epoch, s.seq, s.last_applied_command_seq, s.state, s.mode) for s in probe.gripper_states]
+        dropped = {k: v for k, v in probe.adapter.dropped.items() if k.startswith('gripper_state_')}
+    assert passed == [(1, 10, 3, GripperState.STATE_HELD, GripperState.MODE_VIRTUAL),
+                      (2, 1, 0, GripperState.STATE_HELD, GripperState.MODE_VIRTUAL)]
+    assert dropped == {'gripper_state_malformed': 2, 'gripper_state_bad_epoch': 1, 'gripper_state_stale_epoch': 1,
+                       'gripper_state_seq_regression': 1}
+
+
+def test_gripper_command_is_passed_to_isaac_unless_its_epoch_is_zero_or_old():
+    def command(epoch, seq, close=True):
+        msg = GripperCommand(epoch=epoch, command_seq=seq, close=close)
+        msg.header.stamp = Time(sec=124, nanosec=0)
+        return msg
+
+    with adapter(gripper=True) as probe:
+        count = lambda: len(probe.gripper_commands) + sum(  # noqa: E731
+            v for k, v in probe.adapter.dropped.items() if k.startswith('gripper_command_'))
+        for message in (command(1, 1), command(1, 1), command(0, 2)):         # 같은 seq 도 옮긴다(멱등은 Isaac)
+            before = count()
+            probe.command_pub.publish(message)
+            wait_until(lambda b=before: count() > b, 3.0, '명령이 옮겨지거나 버려지지 않았다')
+        probe.event_pub.publish(Event(name=Event.RESET_DONE, epoch=2, robot_id='orchestrator'))
+        wait_until(lambda: probe.adapter._epoch == 2, 3.0, '어댑터 epoch 가 2 가 되지 않았다')
+        before = count()
+        probe.command_pub.publish(command(1, 3))                                # 이전 epoch
+        wait_until(lambda: count() > before, 3.0, '이전 epoch 명령이 버려지지 않았다')
+        sent = [json.loads(text) for text in probe.gripper_commands]
+        dropped = {k: v for k, v in probe.adapter.dropped.items() if k.startswith('gripper_command_')}
+    assert [(c['epoch'], c['command_seq'], c['close'], c['stamp']) for c in sent] == [
+        (1, 1, True, {'sec': 124, 'nanosec': 0})] * 2
+    assert dropped == {'gripper_command_bad_epoch': 1, 'gripper_command_stale_epoch': 1}
