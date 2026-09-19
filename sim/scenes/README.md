@@ -45,26 +45,29 @@
 | UR5 받침대 윗면 | (3.25, 0.55, 0.45) | `--ur5-base` | 도킹한 AMR 팔의 대역이다. 도킹 자세가 정해지면 대체 |
 | 상판 중심·칸 | (3.30, 0.05, 0.45), 5칸, 칸 0.14×0.11×0.04 | `--deck-center` 등 | 실제는 AMR 상판 `deck_slot_*`(isaac TF). AMR 상판 기하 필요 |
 | UR5 대기 TCP | (3.05, 0.55, 1.00) | `--ur5-ready` | 이 자세가 통로 밖인지는 4절 상자와 FK 로 판정(미판정) |
-| `pharmacy/belt_end` | 0 | `../../src/rokey_p3_description/config/zones.yaml` | 정의(기준점·높이·축) **결정 대기** |
+| `pharmacy/belt_end` | 0 | `../../src/rokey_p3_description/config/zones.yaml` | 정의는 3.1(결정 23). 값은 최종 합성 stage 에서 잰다(미측정) |
 | `pharmacy/shelf`, `dispenser_slot_a/b` | 0 | 같음 | 정의 결정 뒤 장면 v2 값에서 파생 |
 | `load` 자세·공차 | 0, 공차 0 | 같음 | 주행 레인이 도킹 오차 측정 뒤 채움 |
 | 병동·병실·병상·독 | 0 | 같음 | 병원 씬 합성 뒤 map 추출. 1절의 world 좌표로 |
 
 TF 작성자는 계약 3절 그대로다. `map` 은 map_server, `pharmacy/*`·구역 프레임은 `zones_tf`, 로봇 링크·`deck_slot_*` 는 isaac TF 발행기가 낸다.
 
-### 3.1 프레임 기준점 — 결정 대기
+### 3.1 프레임 기준점 (결정 23, 재범 9/20)
 
-검출 결과를 지지 평면에 투영하려면 프레임 원점이 **어느 면**인지 알아야 한다. 지금 확인되는 것과 정해지지 않은 것을 나눈다.
+물체를 집고 놓는 곳의 프레임 세 개는 **물체가 놓이는 윗면의 중심**을 원점으로 한다. 계약 3절 개정은 통합·정비의 #284 다. **값은 아직 미측정이다.**
 
-| 프레임 | 지금 | 근거 | 결정 대기 |
-| --- | --- | --- | --- |
-| `pharmacy/belt_end` | 미정. `zones.yaml` 값 0 | 계약 3절은 작성자(`zones_tf`)와 이름만 정한다 | 원점이 벨트 끝단 중심인가 종단 구역 중심인가, z 가 상판 표면(봉투가 놓이는 면)인가, x 축이 벨트 진행 방향인가 |
-| `<zone>/cabinet` | 미정. `zones.yaml` 값 0 | 계약 2.3·3절은 "위가 열려 있고 놓기는 −z 접근"까지만 | z 가 보관함 칸의 바닥면인가 입구 높이인가 |
-| `deck_slot_N` | 스테이지(`--ur5` 대역): **칸 바닥판 상자의 중심** | `../standalone/p3sim/ur5_cell.py` 가 `Deck/DeckSlot{N}Floor` prim 에 이 이름을 붙여 TF 로 낸다. 그 prim 은 `../standalone/p3sim/layout.py` `open_box_boxes` 의 Floor 상자이고, `../standalone/p3sim/scene.py` `build_boxes` 가 상자 중심에 둔다 | 계약상 정의(칸 바닥 윗면인가, 칸 중심인가). 실제 AMR 상판 모델은 없다 |
+| 프레임 | 원점 | 스테이지에서 |
+| --- | --- | --- |
+| `pharmacy/belt_end` | 벨트 상판 표면 위, 벨트 중심선의 끝점. x = 벨트 진행 방향, z = 위 | 벨트 좌표 (L, 0, 0)(`../standalone/p3sim/belt.py` `belt_frame`). 기본값이면 world (2.95, 1.0, 0.75). `zones.yaml` 값은 아직 0(비워 둔 자리) |
+| `<zone>/cabinet` | 보관함 칸 바닥 윗면의 중심. z = 위 | 스테이지에 보관함이 없다. `zones.yaml` 값 0 |
+| `deck_slot_N` | 상판 칸 바닥 윗면의 중심. z = 위 | `--ur5` 대역에서 `Deck/DeckSlot{N}Floor/Top` 을 TF 로 낸다(`../standalone/p3sim/ur5_cell.py`, 위치 계산은 `../standalone/p3sim/layout.py` `deck_slot_frames`) |
 
-- 스테이지 값으로 보면 `deck_slot_N` 원점은 칸 바닥 윗면보다 `deck_wall/2` = 0.004 m 아래, 칸 바깥 상자 중심보다 0.016 m 아래다.
-- 같은 스테이지의 놓기 목표(`layout.deck_boxes` 의 `slot_centers`)는 **칸 바깥 상자 중심**이다. TF 원점과 약 2 cm 다르다. 정의가 정해지면 둘 중 하나를 맞춘다.
-- 결정은 `pharmacy/belt_end` 정의(재범 결정 대기)와 한 묶음이다.
+- 스테이지의 놓기 목표(`layout.deck_boxes` 의 `slot_centers`, 칸 바깥 상자 중심)는 `deck_slot_N` 원점보다 `칸 높이/2 − 벽` = 0.012 m 위다. 이 차이는 시험으로 고정했다.
+
+### 3.2 그 밖의 결정과 입력
+
+- **`ridgeback_ur5`(결정 22, 재범 9/20)**: `hospital-v2` 에서 끄지 않고 살려 둔다. 스테이지가 구동하지 않는 articulation 이라 기동 로그에 `WARN base_scene articulations this stage does not drive` 로 드러난다. 끌지 말지는 합성 stage 의 이동 베이스 담당이 정해지면 다시 정한다.
+- **경로 토폴로지(주행 참고)**: 계약 3절은 경로 중간에 종단 zone 을 두지 않는다. 그래서 대기 dock 이 `load` 에만 이어져 있으면 dock 에서 병동으로 갈 수 없다. 실제 토폴로지에는 **dock → 복도 checkpoint edge** 가 있어야 한다. map 추출 때 이 edge 를 넣을 자리를 앵커 입력에 같이 잡는다.
 
 ## 4. 팔 통로 상자
 

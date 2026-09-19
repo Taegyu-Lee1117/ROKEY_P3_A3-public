@@ -143,7 +143,13 @@ class Ur5Cell:
         optical.AddOrientOp().Set(Gf.Quatf(0.0, 1.0, 0.0, 0.0))
         names = {links["base_link"]: S.frame(ns, "base_link"), optical.GetPrim(): S.frame(ns, "hand_camera_optical")}
         names.update({links[name]: S.frame(ns, name) for name in (*S.UR5_LINKS, end)})
-        deck_paths = [f"{self.root}/Deck/DeckSlot{i + 1}Floor" for i in range(cfg["deck_count"])]
+        # 결정 23 (재범 9/20): deck_slot_N = centre of the slot floor's top face, where a pouch rests. The Floor cuboid
+        # is scaled to (sx, sy, wall) around its centre, so a child at local z +0.5 sits wall/2 higher, on that face.
+        deck_paths = []
+        for i in range(cfg["deck_count"]):
+            top = UsdGeom.Xform.Define(stage, f"{self.root}/Deck/DeckSlot{i + 1}Floor/{L.DECK_FRAME_CHILD}")
+            top.AddTranslateOp().Set(Gf.Vec3d(0.0, 0.0, 0.5))
+            deck_paths.append(str(top.GetPath()))
         for path, name in zip(deck_paths, S.deck_frames(ns, cfg["deck_count"]), strict=True):
             names[stage.GetPrimAtPath(path)] = name
         for prim, name in names.items():
