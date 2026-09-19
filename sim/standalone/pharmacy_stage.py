@@ -39,6 +39,7 @@ from p3sim import reset as resetlib  # noqa: E402
 from p3sim import scene  # noqa: E402
 from p3sim import ur5_cell  # noqa: E402
 from p3sim import base_scene  # noqa: E402
+from p3sim import observation as obslib  # noqa: E402
 from p3sim import views  # noqa: E402
 
 log = common.Logger("[pharmacy_stage]")
@@ -159,6 +160,9 @@ def build_parser():
     parser.add_argument("--belt-fail-closed", action="store_true",
                         help="contract 11.1 proposal, off by default: a missing pouch velocity is not a settle sample, "
                              "and a pouch that leaves the belt keeps it occupied (pouch left in place) until reset")
+    parser.add_argument("--belt-observation", action="store_true",
+                        help="ros mode, off by default: also publish /isaac/pharmacy/belt_observation (contract 11.6 "
+                             "BeltObservation as JSON) at 5 Hz from the same belt state as /isaac/pharmacy/belt")
     parser.add_argument("--pouch-size", type=common.positive_xyz, default=DEFAULT_POUCH_SIZE)
     parser.add_argument("--pouch-mass", type=common.positive_float, default=0.02, help="kg")
     parser.add_argument("--spawn-along", type=common.pair, default=(0.05, 0.15), help="belt-frame x range, m")
@@ -543,7 +547,7 @@ def run(args):
                 arm_ros.add_rail_topics(RAIL_JOINTS_V2 if args.scene == "v2" else RAIL_JOINTS)
                 if args.scene == "v2":
                     arm_ros.add_inventory_topic()
-            ros = JsonBridge()
+            ros = JsonBridge(extra_publish=(bridge.BELT_OBSERVATION,) if args.belt_observation else ())
 
         from isaacsim.core.api import World
         from isaacsim.core.api.objects import DynamicCuboid, GroundPlane
@@ -681,6 +685,17 @@ def run(args):
             trace.mark(f"belt.velocity={speed}")
             velocity_attr.Set(float(speed))
 
+        def belt_command_readback():
+            """Belt drive value read back, not the value written: the PhysX surface velocity when the belt prim has one
+            authored (closest to physics; a graph input reaches it a tick later), else the attribute set_belt writes.
+            None when unreadable."""
+            try:
+                surface = stage.GetPrimAtPath(BELT_PRIM).GetAttribute("physxSurfaceVelocity:surfaceVelocity")
+                attr = surface if surface and surface.HasAuthoredValue() else velocity_attr
+                return attr.Get() if attr else None
+            except Exception:  # noqa: BLE001 - an unreadable attribute is APPLIED_UNKNOWN, never a stop
+                return None
+
         contact_watch = None
         if arm is not None and not args.no_contact_log:
             from pxr import Usd, UsdPhysics
@@ -798,7 +813,9 @@ def run(args):
                  "at_end_since": None,
                  "carried": [], "ur5": {"seq": None, "slot": 0},
                  "reset_due": None, "reset_epoch": None, "demo_orders": None, "demo_count": 0,
-                 "pick_notices_ignored_ur5": 0}
+                 "pick_notices_ignored_ur5": 0, "obs_mode": obslib.MODE_SIM_SENSOR, "obs_zone": obslib.ZONE_UNKNOWN}
+        physics_steps = obslib.StepCounter()  # one counter for every Isaac observation seq (belt now, gripper next)
+        pouch_motion = obslib.MotionTracker(args.settle_speed, args.settle_time_s)
 
         log(f"start mode={args.mode} isaac={clock.isaac_version_string()} belt_start={args.belt_start} "
             f"length={args.belt_length} width={args.belt_width} yaw={args.belt_yaw} speed={args.belt_speed} "
@@ -837,6 +854,8 @@ def run(args):
                 pool.release(index)
                 log(f"pouch_parked path={state['pouch_path']} reason={reason}")
             state["pouch"], state["pouch_path"], state["pouch_index"], state["at_end_since"] = None, None, None, None
+            if reason in obslib.STUB_RELEASES:  # freed without a physical pick (contract 11.1 b) until next dispense
+                state["obs_mode"] = obslib.MODE_STUB
 
         def spawn_pouch(order_id):
             index = state["spawned"]
@@ -876,6 +895,8 @@ def run(args):
                 + (f" pool={args.pouch_pool} in_use={sorted(pool.in_use)}"
                    if message == beltlib.POOL_EXHAUSTED else ""))
             if accepted:
+                state["obs_mode"] = obslib.MODE_SIM_SENSOR
+                pouch_motion.reset()
                 model.accept(request_id, order_id, sim_now())
                 spawn_pouch(order_id)
                 set_belt(args.belt_speed)
@@ -884,6 +905,8 @@ def run(args):
 
         def observe_belt():
             if not model.occupied:
+                pouch_motion.reset()
+                state["obs_zone"] = obslib.ZONE_UNKNOWN
                 return
             obj = state["pouch"]
             frame, speed = None, 0.0
@@ -913,6 +936,11 @@ def run(args):
                     log_surface("at_speed_sample")
                     if mismatch:
                         log(beltlib.speed_mismatch_error(along, args.belt_speed, ratio))
+            state["obs_zone"] = obslib.pouch_zone(model, frame)
+            if obj is None or (cell is not None and cell.holding() and cell.held[0] is obj):
+                pouch_motion.reset()  # a held pouch follows the TCP by teleport (velocity zeroed): motion unknown
+            else:
+                pouch_motion.update(float(np.linalg.norm(velocity)) if velocity is not None else None, sim_now())
             if cell is not None and cell.held is not None and cell.held[0] is obj:
                 # --ur5 only. Held is not picked: the belt stays occupied and state["pouch"] stays set until the held
                 # pouch is outside the belt volume (contract 11.1 a; geometric check of the virtual attach).
@@ -994,6 +1022,7 @@ def run(args):
                 f"m0609_rail={'home+zero' if arm is not None else '-'} canisters={len(canisters or {})}")
             state["epoch"] = epoch
             state["spawned"] = 0
+            state["obs_mode"] = obslib.MODE_SIM_SENSOR
             ok, message = injection.outcome()
             log(f"reset done epoch={epoch} ok={ok} message={message}")
             log_surface(f"after_sim_reset epoch={epoch}")
@@ -1761,6 +1790,7 @@ def run(args):
             trace.mark("world.step")
             step_world()
             updates += 1
+            physics_steps.tick(sim_now())
             check_rail_overlap()
             observe_belt()
             now = time.monotonic()
@@ -1783,6 +1813,11 @@ def run(args):
                 st = model.state()
                 ros.publish(bridge.BELT, bridge.encode(bridge.BELT, stamp=bridge.stamp(sim_now()), epoch=state["epoch"],
                                                        **st))
+                if args.belt_observation:
+                    ros.publish(bridge.BELT_OBSERVATION, bridge.encode(
+                        bridge.BELT_OBSERVATION, stamp=bridge.stamp(sim_now()),
+                        **obslib.fields(model, state["epoch"], physics_steps.seq, state["obs_mode"], state["obs_zone"],
+                                        pouch_motion.motion, obslib.command_applied(belt_command_readback()))))
                 next_belt = common.next_publish_time(next_belt, now, 5.0)
             next_tick += period
             delay = next_tick - time.monotonic()
@@ -1838,7 +1873,7 @@ def run(args):
 class JsonBridge:
     """std_msgs/String publishers and subscribers for the JSON topics, on Isaac's internal rclpy."""
 
-    def __init__(self):
+    def __init__(self, extra_publish=()):
         import rclpy
         from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
         from std_msgs.msg import String
@@ -1857,7 +1892,8 @@ class JsonBridge:
                 history=HistoryPolicy.KEEP_LAST, depth=depth)
 
         self._publishers = {topic: self.node.create_publisher(String, topic, profile(topic))
-                            for topic in (bridge.DISPENSE_RESPONSE, bridge.RESET_RESPONSE, bridge.BELT, bridge.EVENTS)}
+                            for topic in (bridge.DISPENSE_RESPONSE, bridge.RESET_RESPONSE, bridge.BELT, bridge.EVENTS,
+                                          *extra_publish)}
         self._inbox = {bridge.DISPENSE_REQUEST: [], bridge.RESET_REQUEST: [], bridge.PICK_NOTICE: []}
         for topic in self._inbox:
             self.node.create_subscription(String, topic, lambda msg, t=topic: self._inbox[t].append(msg.data),
