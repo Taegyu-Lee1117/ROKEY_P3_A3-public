@@ -19,9 +19,9 @@
 
 ## 1. 카드
 
-### L3-VA-1 벨트 끝 UR5 픽(selfdemo) — 요청함, 결과 미확인
+### L3-VA-1 벨트 끝 UR5 픽(selfdemo) — 미실행
 
-- 상태: 9/20 L3-2 로 요청했다. 관측 세션(master01) 연결이 03:08 KST 에 끊겨 시작 여부와 결과를 모른다(#240). 다시 붙으면 [2절](#2-ur5-selfdemo-픽-결과-분류표)의 "먼저 볼 세 줄"부터 받는다.
+- 상태: 미실행이다. 9/20 02:40 에 L3-2 로 요청했지만 관측 세션(master01)이 끊겨 돌지 않았다. 후보 SHA `2c68b73` 에서 다시 요청했다(#240). 결과가 오면 [2절](#2-ur5-selfdemo-픽-결과-분류표)의 "먼저 볼 세 줄"부터 본다.
 - 목적: `f796210` 수정이 Isaac 에서 픽을 여는지 본다. 이 커밋은 Isaac 에서 돈 적이 없다([sim README](../../sim/README.md) 알려진 문제).
 - 9/17 에는 집기에서 `ik_failed` 62줄이 났다. 수정 내용은 받침대 월드 고정 관절이다.
 - 구성: [`pharmacy_stage.py`](../../sim/standalone/pharmacy_stage.py) `--mode selfdemo --ur5 --loop 3`. headless 1회, 창 모드 1회.
