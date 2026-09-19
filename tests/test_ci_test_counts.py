@@ -95,23 +95,30 @@ class CiTestCountsTests(unittest.TestCase):
             self.assertEqual((8, 2, 1, 1, 0), counts.junit_counts(path))  # the suite says skipped=3
 
     def test_skips_and_xfails_must_match_the_allowance(self):
-        allowed = counts.allowance('rokey_p3_orchestrator', 'skip')[0]
+        skip = counts.allowance('rokey_p3_orchestrator', 'skip')[0]
+        xfail = counts.allowance('rokey_p3_orchestrator', 'xfail')[0]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            package(root, 'rokey_p3_orchestrator', ['test_o.py'], xml=cases_xml(passed=10, skip=allowed))
+            package(root, 'rokey_p3_orchestrator', ['test_o.py'], xml=cases_xml(passed=10, skip=skip, xfail=xfail))
             package(root, 'rokey_p3_navigation', ['test_n.py'], xml=cases_xml(passed=10))
             self.assertEqual(0, run(root)[0])
-        cases = (('rokey_p3_navigation', {'skip': 1}, 'skip 1 > allowed 0'),
+        cases = (('rokey_p3_navigation', {'skip': 1}, 'skip 1 > allowed 0: change ALLOWED'),
                  ('rokey_p3_navigation', {'xfail': 1}, 'xfail 1 > allowed 0'),
-                 ('rokey_p3_orchestrator', {'skip': allowed + 1}, f'skip {allowed + 1} > allowed {allowed}'),
-                 ('rokey_p3_orchestrator', {'skip': allowed - 1}, f'skip {allowed - 1} < allowed {allowed}: lower'),
-                 ('rokey_p3_orchestrator', {'skip': allowed, 'xfail': 1}, 'xfail 1 > allowed 0'))
+                 ('rokey_p3_orchestrator', {'skip': skip + 1, 'xfail': xfail}, f'skip {skip + 1} > allowed {skip}'),
+                 ('rokey_p3_orchestrator', {'skip': skip - 1, 'xfail': xfail},
+                  f'skip {skip - 1} < allowed {skip}: lower'),
+                 ('rokey_p3_orchestrator', {'skip': skip, 'xfail': xfail + 1}, f'xfail {xfail + 1} > allowed {xfail}'),
+                 ('rokey_p3_orchestrator', {'skip': skip, 'xfail': xfail - 1}, f'xfail {xfail - 1} < allowed {xfail}'))
         for name, results, text in cases:
             with self.subTest(name=name, results=results), tempfile.TemporaryDirectory() as tmp:
                 package(Path(tmp), name, ['test_x.py'], xml=cases_xml(passed=10, **results))
                 code, out = run(Path(tmp))
                 self.assertEqual(1, code)
                 self.assertIn(text, out)
+
+    def test_orchestrator_allowance_is_main_after_290(self):
+        self.assertEqual((1, 1), (counts.allowance('rokey_p3_orchestrator', 'skip')[0],
+                                  counts.allowance('rokey_p3_orchestrator', 'xfail')[0]))
 
     def test_every_allowance_has_a_reason(self):
         for name, kinds in counts.ALLOWED.items():

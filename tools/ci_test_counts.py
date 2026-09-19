@@ -13,6 +13,7 @@ importorskip 하나가 패키지 수집 전체를 skip 으로 만들었고, colc
   `skipped` 속성에는 둘이 섞인다. 그래서 testcase 마다 본다. xfail 은 실행된 시험이다(실패를 기대하고 돌았다).
 - skip 수와 xfail 수는 아래 `ALLOWED` 표의 수와 **같아야** 한다. 표에 없는 패키지는 둘 다 0 이다.
   더 많으면 새로 생긴 것이고, 더 적으면 고친 PR 이 표를 내리지 않은 것이다(strict xfail 과 같은 뜻).
+- **표와 다르면: skip·xfail 을 바꾼 그 PR 에서 `ALLOWED` 를 같이 바꾼다**(사유 칸 포함).
 - "평소보다 급감"은 보지 않는다. 기준 수를 따로 관리해야 해서 범위 밖이다.
 """
 
@@ -25,8 +26,9 @@ XFAIL = 'pytest.xfail'
 
 # 패키지 -> {'skip': (허용 수, 사유), 'xfail': (허용 수, 사유)}. 고치는 PR 이 같은 PR 에서 수를 내린다.
 ALLOWED = {
-    'rokey_p3_orchestrator': {
-        'skip': (6, 'opt-in guard 미구현 계약 벡터 N06–N10·K07 (통합·정비가 guard 를 구현하는 PR 에서 내린다)'),
+    'rokey_p3_orchestrator': {  # 9/20 #290 CI: 242 passed, 1 skipped, 1 xfailed
+        'skip': (1, 'K07: FSM 에서 만들 수 없는 입력'),
+        'xfail': (1, 'N09: 안착 관측(계약 11.4) 없음, strict'),
     },
 }
 
@@ -39,7 +41,7 @@ def count_problem(name, kind, seen):
     """'' when the package has exactly the allowed number of `kind` ('skip' or 'xfail'), else why not."""
     allowed, reason = allowance(name, kind)
     if seen > allowed:
-        return f'{kind} {seen} > allowed {allowed}'
+        return f'{kind} {seen} > allowed {allowed}: change ALLOWED in the PR that added it, with a reason'
     if seen < allowed:
         return f'{kind} {seen} < allowed {allowed}: lower ALLOWED in the PR that fixed it ({reason})'
     return ''
