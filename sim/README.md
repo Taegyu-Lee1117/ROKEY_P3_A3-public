@@ -85,16 +85,16 @@ Isaac Sim 에서 `/tmp/p3-hospital.usda` 를 열어 병원·컨베이어·machin
 
 | 결정 | 내용 |
 | --- | --- |
-| 로봇 기종 | **M0609 기준**으로 모든 것을 설계한다. 씬 M0617(`manipulator`)은 끈다 |
+| 로봇 기종 | **M0609 기준**으로 모든 것을 설계한다. 씬 M0617(`manipulator`)은 끈다 — 9/19 `b9ba0d6`(#233)에서 씬에서 빠져 씬 쪽에서 충족됐고, 끄기 목록에서도 뺐다 |
 | 조제실 원점 | **후보 A** `0.25 13.3 0 0`. 캐비닛 2·약병 24·동쪽 벽 2 를 끈다 |
 | 벨트 | **우리 벨트**를 쓴다. 씬 벨트 강체 22개는 끄고(모양·정적 충돌은 남음), 씬 벨트 그래프 22개(ConveyorBeltGraph 20·Sorter ActionGraph 2)는 끈다 |
 | /clock | 우리 스테이지 하나 |
 
-`--preset hospital-v2` 가 이 결정을 한 번에 켠다: `demo-ros-refill-v2` + `--pharmacy-origin 0.25 13.3 0 0` + `--base-deactivate`(51)·`--base-rigid-off`(22) 목록. 준비된 씬 경로 `--base-usd` 는 현장 값이라 따로 준다(없으면 기동 전에 거절). 목록은 점검 도구가 경로를 채운 씬에서 낸 prim 경로로 고정했다(`p3sim/base_scene.py` `HOSPITAL_DEACTIVATE`·`HOSPITAL_RIGID_OFF`, 씬 기본 prim `/World` 기준).
+`--preset hospital-v2` 가 이 결정을 한 번에 켠다: `demo-ros-refill-v2` + `--pharmacy-origin 0.25 13.3 0 0` + `--base-deactivate`(50)·`--base-rigid-off`(22) 목록. 준비된 씬 경로 `--base-usd` 는 현장 값이라 따로 준다(없으면 기동 전에 거절). 목록은 점검 도구가 경로를 채운 씬에서 낸 prim 경로로 고정했다(`p3sim/base_scene.py` `HOSPITAL_DEACTIVATE`·`HOSPITAL_RIGID_OFF`, 씬 기본 prim `/World` 기준).
 
 | 묶음 | 수 | 경로 |
 | --- | --- | --- |
-| 끔: M0617 | 1 | `manipulator` |
+| 끔: M0617 | 0 | 씬에서 제거됨(`b9ba0d6`). 목록에서 뺐다 |
 | 끔: 의약품 캐비닛 | 2 | `Environment/hospital/SM_MedicalCabinet_01a2`, `…/SM_MedicalCabinet_01a_40` |
 | 끔: 약병 | 24 | `Environment/hospital/SM_PillBottleSet_01a*`·`…_01e*` 24개(코드 목록) |
 | 끔: 동쪽 벽(우리 벨트 자리) | 2 | `Environment/hospital/Geo_M2_BaseWallSide3_01`, `…/Geo_M2_WallDoorCorner5_01` |
@@ -113,7 +113,7 @@ python3 sim/standalone/prepare_hospital_scene.py --custom-assets <custom-assets>
 python3 sim/standalone/hospital_scene_check.py /tmp/p3-hospital.usda --hospital-v2   # usd-core 있으면: 겹침·시선 0 확인
 "${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --preset hospital-v2 --base-usd /tmp/p3-hospital.usda \
   --order-pool "$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml" "${P3_ASSETS[@]}" 2>&1 | tee -i /tmp/p3-hospital-stage.log
-grep -m1 "base_scene usd=" /tmp/p3-hospital-stage.log   # "missing": [], "rigid_off": 22, deactivated 51개
+grep -m1 "base_scene usd=" /tmp/p3-hospital-stage.log   # "missing": [], "rigid_off": 22, deactivated 50개, "articulations": 스테이지가 구동하지 않는 씬 articulation
 ```
 병원 배치만 비교하는 첫 L3에서는 팔 명령에 `-p v2_guarded_module_path:=false`를 명시한다.
 #230 이후 지원 환경의 팔 노드는 guarded가 기본 true이므로, 기존 실습7·8과 같은 팔 경로를 비교하려면 이 설정이 필요하다.
@@ -1123,7 +1123,7 @@ python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrato
 | `demo-ros-refill` | `--mode ros --ros-pick-stand-in-s 5`, `--ros-refill-selfdemo` **끔**, `--rail-drive 1e5 1e4 5e4` | 오케스트레이터 `/m0609/refill`(팔 노드)이 레일+M0609 를 토픽으로 구동하는 시연. 아래 [ROS 로 레일+M0609 구동](#ros-로-레일m0609-구동---preset-demo-ros-refill) |
 | `selfdemo-refill` | `--mode selfdemo --loop 0 --refill-loop 0`, `--rail-drive 1e5 1e4 5e4` | ROS 없이 배출·벨트·보충 반복 무한 |
 | `demo-ros-refill-v2` | `--mode ros --ros-pick-stand-in-s 5 --scene v2 --view overview`, `--rail-drive 1e7 1e5 1e8`, v2 파생 `--rail-x-stroke 2.8 --carriage-height 0.25` | 장면 v2 시연(9/18 실습6-8). 팔 노드가 구동. 아래 [장면 v2](#조제실-장면-v2---preset-demo-ros-refill-v2-재범-918) |
-| `hospital-v2` | `demo-ros-refill-v2` 전부 + `--pharmacy-origin 0.25 13.3 0 0`, `--base-deactivate`(51)·`--base-rigid-off`(22) 목록. `--base-usd` 는 따로 준다 | 세준 병원 씬 위 장면 v2(재범 결정 9/18). 위 [병원 씬 위에 조제실 얹기](#병원-씬-위에-조제실-얹기-이식-준비-isaac-미실행) |
+| `hospital-v2` | `demo-ros-refill-v2` 전부 + `--pharmacy-origin 0.25 13.3 0 0`, `--base-deactivate`(50)·`--base-rigid-off`(22) 목록. `--base-usd` 는 따로 준다 | 세준 병원 씬 위 장면 v2(재범 결정 9/18). 위 [병원 씬 위에 조제실 얹기](#병원-씬-위에-조제실-얹기-이식-준비-isaac-미실행) |
 
 기하 값(선반·투입구 standoff, 운반 높이, `rail_y` 한계)은 9/17 master02 에서 보충 3/3 을 확인한 `f796210` 의 기본값 그대로다. v1 preset 의 `--rail-drive` 는 `f796210` 값으로 고정했다. `2b846f2` 의 더 강한 값은 v1 에서 비교(G-1)가 돌지 않았다. v2 preset 은 그 강한 값을 쓰고 실습7-a2 부터 레일 밀림이 0 이다. 자산 경로·주문 풀·도메인은 현장 값이라 preset 에 넣지 않는다.
 
