@@ -445,6 +445,10 @@ async function post(path, body) {
     forbidden: res.status === 403,
     code: payload && payload.error ? payload.error.code : null,
     message: payload && payload.error ? payload.error.message : null,
+    // 무엇 때문에 막혔나(api.md §0.4). **대상이 없는 거부에는 키가 아예 없다** —
+    // 빈 객체를 만들면 호출부가 있는 줄 알고 들여다본다. 없으면 null 로 둔다.
+    detail: payload && payload.error && payload.error.detail
+      && typeof payload.error.detail === 'object' ? payload.error.detail : null,
     body: payload,
   };
 }

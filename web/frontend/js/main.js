@@ -115,15 +115,42 @@ function suggestRequestId() {
 
 // 거부 사유는 error.code 로만 갈래를 친다. message 문구는 바뀔 수 있어 표시 전용이다(§0.4).
 // 기다렸다 다시 누르면 되는 것들 — 사람이 입력을 고칠 게 없다.
-const TRANSIENT_CODES = new Set(['trip_in_progress', 'barrier_running']);
+const TRANSIENT_CODES = new Set(['trip_in_progress', 'barrier_running', 'refill_in_progress']);
 
+/** 코드별로 사람이 다음에 할 일. **분기는 `code` 로만 한다**(api.md §0.4 — `message` 로
+ *  분기하지 마라). `detail` 은 "무엇을·언제까지" 를 사람에게 말해 줄 때만 쓰고,
+ *  **없을 수 있다** — 대상이 없는 거부에는 키가 아예 안 온다. 없으면 일반 문장으로 떨어진다. */
 const REJECT_HINT = {
-  trip_in_progress: '진행 중인 트립이 끝나면 다시 눌러 주세요. 고를 것은 그대로 두었습니다.',
-  barrier_running: '리셋이 도는 중입니다. 끝나면 다시 눌러 주세요.',
-  duplicate_request_id: '새 request_id 를 넣어 두었습니다. 그대로 다시 누르시면 됩니다.',
-  empty_orders: '주문을 하나 이상 고르세요.',
-  bad_destination: 'destination_id 모양이 맞지 않습니다.',
-  unknown_or_used_order: '풀에 없거나 이미 쓴 주문입니다. 목록을 다시 받았습니다.',
+  // 기다리면 풀리지만 얼마나 걸릴지 모른다(보충 28-34 sim s, 실패할 수도 있다).
+  refill_in_progress: (d) => d && d.item_id
+    ? `${d.item_id} 보충이 끝나면 다시 눌러 주세요. 조제기 패널에서 진행을 볼 수 있습니다.`
+    : '보충이 끝나면 다시 눌러 주세요. 조제기 패널에서 진행을 볼 수 있습니다.',
+  bad_mode_for_orders: (d) => d && typeof d.order_count === 'number'
+    ? `${d.order_count}건에는 그 모드를 쓸 수 없습니다. 모드를 묶음으로 바꾸거나 주문을 하나만 고르세요.`
+    : '모드를 묶음으로 바꾸거나 주문을 하나만 고르세요.',
+  trip_in_progress: (d) => d && d.request_id
+    ? `${d.request_id} 가 끝나면 다시 눌러 주세요. 고를 것은 그대로 두었습니다.`
+    : '진행 중인 트립이 끝나면 다시 눌러 주세요. 고를 것은 그대로 두었습니다.',
+  // **`accept_in_s` 만 쓴다.** detail 에 `accept_after_wall` 도 오지만 그것은 절대 시각이고,
+  // 여기에는 짝이 될 `server_time` 이 안 온다 — 빼려면 브라우저 시계를 써야 한다.
+  // `RESET_DONE` 전이면 언제 풀릴지 서버도 모르므로 둘 다 null 이다. 그때는 숫자를 안 쓴다.
+  barrier_running: (d) => (d && typeof d.accept_in_s === 'number' && d.accept_in_s > 0)
+    ? `리셋 뒤 대기 중입니다 (약 ${d.accept_in_s.toFixed(1)}초). 끝나면 다시 눌러 주세요.`
+    : '리셋이 도는 중입니다. 끝나면 다시 눌러 주세요.',
+  duplicate_request_id: () => '새 request_id 를 넣어 두었습니다. 그대로 다시 누르시면 됩니다.',
+  empty_orders: () => '주문을 하나 이상 고르세요.',
+  bad_destination: (d) => d && d.destination_id
+    ? `destination_id "${d.destination_id}" 의 모양이 맞지 않습니다.`
+    : 'destination_id 모양이 맞지 않습니다.',
+  unknown_or_used_order: (d) => d && d.order_id
+    ? `${d.order_id} 은 풀에 없거나 이미 쓴 주문입니다. 목록을 다시 받았습니다.`
+    : '풀에 없거나 이미 쓴 주문입니다. 목록을 다시 받았습니다.',
+};
+
+/** 힌트 한 줄. 모르는 code 면 빈 문자열 — 지어내지 않는다. */
+const rejectHint = (code, detail) => {
+  const f = REJECT_HINT[code];
+  return typeof f === 'function' ? f(detail) : '';
 };
 
 /** 409 처리. 코드별로 사람이 다음에 할 일을 정해 준다. */
@@ -131,12 +158,17 @@ async function handleRequestRejection(r) {
   const code = r.code || 'rejected';
 
   // 실물에서는 goal 거부에 사유가 안 실려 온다. 미리 못 잡은 것은 사유 불명으로 온다(§0.4).
-  const head = code === 'rejected'
-    ? '거부됐습니다 (사유 불명)'
-    : `거부됨 — ${code}`;
-
-  const hint = REJECT_HINT[code] || '';
-  showRequestError([head, r.message, hint].filter(Boolean).join(' · '));
+  //
+  // 사유가 비었을 때는 원인을 추측하지 않고 확인할 로그만 안내한다.
+  if (code === 'rejected' && !r.message) {
+    showRequestError(
+      '거부됨 (사유 없음) — orchestrator 가 사유를 싣지 않았습니다. '
+      + '에러 로그 탭에서 orchestrator의 "Deliver goal 거부" 줄을 확인하세요.'
+    );
+  } else {
+    const head = code === 'rejected' ? '거부됐습니다 (사유 불명)' : `거부됨 — ${code}`;
+    showRequestError([head, r.message, rejectHint(code, r.detail)].filter(Boolean).join(' · '));
+  }
 
   if (code === 'duplicate_request_id') $('f-request-id').value = suggestRequestId();
   if (code === 'bad_destination') $('f-destination').focus();
@@ -240,11 +272,16 @@ function updateSubmitState() {
     : snap && snap.trip ? `진행 중 트립(${snap.trip.requestId})이 끝나야 넣을 수 있습니다`
     : null;
 
+  // **보충 중인지는 미리 판정하지 않는다.** 예전에는 슬롯 재고를 세어 "거부됩니다" 를
+  // 미리 띄웠는데, 그건 서버 규칙을 화면에 복사한 것이었다(같은 규칙이 두 곳에 있으면
+  // 어긋난다). 서버가 `refill_in_progress` + `detail.item_id` 로 정확히 말해 주므로
+  // 누른 뒤 그 답을 그대로 보여 주는 쪽이 맞다. 조제기 패널에 PAUSED·보충 중이 이미 떠 있다.
   $('request-submit').disabled = n === 0 || !!blocked;
-  $('request-note').textContent = blocked
-    ? blocked
-    : n === 0 ? '주문을 하나 이상 고르세요'
-    : n === 1 ? '1건 — 단건 요청' : `${n}건 — 묶음 요청`;
+  const note = $('request-note');
+  note.textContent = blocked
+    || (n === 0 ? '주문을 하나 이상 고르세요'
+      : n === 1 ? '1건 — 단건 요청' : `${n}건 — 묶음 요청`);
+  note.className = 'dialog-note';
   updateDestinationHint(mode, n);
 }
 
