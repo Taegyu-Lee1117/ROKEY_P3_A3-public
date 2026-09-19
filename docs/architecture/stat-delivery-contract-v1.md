@@ -1,5 +1,8 @@
 # 계약: STAT S0 승인·접수·custody v1
 
+STAT 는 응급 물품 항공 배송 제안([계획서](../planning/p3-stat-implementation-plan.md))의 이름이다. S0 는 계약과 stub 만 돌리는 첫 단계다.
+custody 는 Pod 가 지금 어디에 있는지다. journal 은 물리 작업을 명령 전·후로 한 줄씩 남기는 원장 기록이다.
+
 - 상태: proposed
 - 담당 / 소비자 / 이슈: STAT S0 구현 세션(orchestration 레인의 신규 파일만) / 합성 입력 CLI·시험. 웹·ROS 소비자는 아직 없다 / #299
 - 버전 / 대체 계약: v1 / 없음. [배송 한 바퀴 v1](delivery-contract-v1.md)을 바꾸지 않는다
@@ -40,8 +43,9 @@ S0 의 장치는 전부 stub 이다. 여기서 "관측"은 stub 세계가 낸 �
 
 - `DELIVERED` 는 Pod 가 목적지 수납부에 있고 기체와 분리된 것이 관측된 상태다. 임무 종료(`CLOSED`)와 따로 기록한다.
   복귀가 실패해도 `DELIVERED` 는 되돌리지 않는다(임무만 `FAULT`).
-- `UNKNOWN` 은 빈 곳·정상·성공이 아니다. Pod 를 움직이는 명령(`DISPENSE·LOAD·RELEASE`)을 보낸 뒤 결과를 확정하지 못하면
-  custody 는 fresh 관측이 있으면 그 위치, 없으면 `UNKNOWN` 이다. 명령 전 위치를 그대로 두지 않는다. 주문은 `PAUSED_RECONCILE` 이다.
+- `UNKNOWN` 은 빈 곳·정상·성공이 아니다. 명령 전 위치를 그대로 두지 않는다.
+- `DISPENSE·LOAD·RELEASE` 뒤 결과를 확정하지 못하면 custody 는 fresh 관측이 있으면 그 위치, 없으면 `UNKNOWN` 이다.
+  주문은 `PAUSED_RECONCILE` 이다.
 - S0 에서 쓰지 않는 값: custody `GRIPPER·RETURN_STATION`(stub 에 팔 파지·회수 장소가 없다), 품질 `QUARANTINED·UNKNOWN`.
 
 ## 3. 승인 대조와 접수
@@ -92,8 +96,8 @@ operation 상태: `INTENT → SENT → COMMITTED`, 또는 `FAILED`, `RECONCILE`.
    장치 결과만으로는 commit 하지 않는다. 결과는 관측을 받을 계기일 뿐이다.
 4. 결과가 시한 안에 오지 않거나 응답이 사라지면 `RECONCILE` 로 간다. 재전송하지 않는다.
 
-**fresh 관측**: 나이가 `obs_max_age_s`(기본 1.0 s) 이하이고, INTENT 때와 같은 source boot 이면 seq 가 하한보다 크다.
-boot 가 바뀐 표본(장치 재부팅)은 하한 대신 나이만 본다. 같은 seq 의 반복, 없는 관측, 오래된 관측은 fresh 가 아니다.
+**fresh 관측**: 나이가 `obs_max_age_s`(기본 1.0 s) 이하다. INTENT 때와 같은 source boot 이면 seq 가 하한보다 커야 한다.
+장치가 재부팅되면(boot 변경) 나이만 본다. 같은 seq 반복·없는 관측·오래된 관측은 fresh 가 아니다.
 stub 은 같은 호스트의 시계로 표본 시각을 찍는다. 호스트가 다른 장치의 시각을 이렇게 빼지 않는다(계획서 §15.1).
 
 **대조(RECONCILE)**: 장치에 op id 로 묻고 관측을 새로 받는다.
@@ -134,6 +138,8 @@ stub 은 같은 호스트의 시계로 표본 시각을 찍는다. 호스트가 
 | 관측 뒤, commit 전 | op `SENT` | 다시 관측 → commit 한 번 |
 
 ## 6. fence
+
+fence 는 낡은 명령과 결과를 막는 칸막이다. 더 큰 generation 이 나온 뒤의 작은 generation 명령은 적용하지 않는다.
 
 - 명령은 `epoch · generation · op id · command seq` 를 싣는다. stub 장치는 본 적 있는 가장 큰 generation 보다 작은 명령을 `stale_generation` 으로 거부한다.
   거부를 받은 실행기는 상태를 바꾸지 않고 `STAT_COMMAND_FENCED` 만 남긴다.
