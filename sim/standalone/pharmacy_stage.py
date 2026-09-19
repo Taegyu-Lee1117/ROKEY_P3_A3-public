@@ -408,6 +408,10 @@ def validate(args):
         problems.append("--spawn-lateral must stay within the belt width")
     if args.end_zone > args.belt_length:
         problems.append("--end-zone is longer than the belt")
+    if getattr(args, "ur5", False) and args.ros_pick_stand_in_s > 0:
+        # The UR5 has to pick the pouch itself; a timed stand-in would free the belt instead (CPS plan test 6).
+        problems.append(f"--ur5 cannot run with --ros-pick-stand-in-s {args.ros_pick_stand_in_s:g} (presets set 5); "
+                        "give --ros-pick-stand-in-s 0")
     return problems
 
 
@@ -768,7 +772,8 @@ def run(args):
         state = {"epoch": beltlib.FIRST_EPOCH, "spawned": 0, "pouch": None, "pouch_path": None, "pouch_index": None,
                  "at_end_since": None,
                  "carried": [], "ur5": {"seq": None, "slot": 0},
-                 "reset_due": None, "reset_epoch": None, "demo_orders": None, "demo_count": 0}
+                 "reset_due": None, "reset_epoch": None, "demo_orders": None, "demo_count": 0,
+                 "pick_notices_ignored_ur5": 0}
 
         log(f"start mode={args.mode} isaac={clock.isaac_version_string()} belt_start={args.belt_start} "
             f"length={args.belt_length} width={args.belt_width} yaw={args.belt_yaw} speed={args.belt_speed} "
@@ -970,6 +975,11 @@ def run(args):
                 message, errors = bridge.decode(bridge.PICK_NOTICE, text)
                 if errors:
                     log(f"pick_notice dropped errors={errors} data={text!r}")
+                    continue
+                if args.ur5:  # the UR5 picks; a notice is not a pick. Counted, never applied (CPS plan test 6)
+                    state["pick_notices_ignored_ur5"] += 1
+                    log(f"ros pick_notice ignored order_id={message['order_id']} epoch={message['epoch']} "
+                        f"reason=ur5_picks count={state['pick_notices_ignored_ur5']}")
                     continue
                 applies, why = bridge.pick_notice_applies(message, state["epoch"], model.order_id,
                                                           model.at_end and state["pouch"] is not None)
@@ -1752,7 +1762,8 @@ def run(args):
             f"loop_hz={updates / elapsed if elapsed > 0 else 0.0:.2f} sim_s={sim_elapsed:.3f} "
             f"rtf={sim_elapsed / elapsed if elapsed > 0 else 0.0:.3f} dispensed={state['spawned']} "
             f"render_products={cell.render_products if cell is not None else 0} "
-            f"ur5={'on' if cell is not None else 'off'} contact_watch={'on' if contact_watch is not None else 'off'}")
+            f"ur5={'on' if cell is not None else 'off'} pick_notices_ignored_ur5={state['pick_notices_ignored_ur5']} "
+            f"contact_watch={'on' if contact_watch is not None else 'off'}")
     except Exception as exc:
         import traceback
 
