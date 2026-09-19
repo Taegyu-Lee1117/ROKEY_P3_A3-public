@@ -10,8 +10,9 @@ Isaac 과 주고받는 것: /isaac/pharmacy/dispense_request·dispense_response,
 
 - 서비스 응답 시한은 이 노드가 wall 로 잰다(계약 7절: Dispense 2 s, Reset 30 s). Isaac 구독자가 안 보이는 시간도
   시한 안에 든다. 넘으면 Dispense 는 accepted=false(message not_ready), Reset 은 ok=false 로 답하고 로그 한 줄.
-- 응답은 Dispense 는 request_id, Reset 은 epoch 로 기다리는 요청에 맞춘다. 기다리는 요청이 없는 응답(늦은 응답 포함)은
-  버리고 로그 한 줄. request_id 는 맞는데 order_id 가 다르면 거부로 돌린다.
+- 응답은 Dispense 는 (request_id, order_id), Reset 은 epoch 로 기다리는 요청에 맞춘다. 기다리는 요청이 없는 응답
+  (늦은 응답 포함)은 버리고 로그 한 줄. request_id 는 트립 ID 라 한 트립의 주문들이 같은 값을 쓴다. 그래서 order_id 까지
+  맞춰야 앞 주문의 늦은 응답이 다음 주문의 요청을 채우지 않는다. order_id 가 다른 응답도 기다리는 요청이 없는 응답이다.
 - JSON 형식 오류는 버리고 로그 한 줄. 응답이면 그 요청은 시한으로 실패한다.
   거부 message 가 계약 2.1 의 세 값 밖(스테이지 전용 pool_exhausted 등)이면 형식 오류로 보지 않고
   그대로 넘기고 warn 한다. orchestrator 는 accepted=false 를 message 와 상관없이 같은 거부로 보고
@@ -96,7 +97,7 @@ class IsaacAdapter(Node):
         self._reset_timeout_s = float(self.get_parameter('reset_timeout_s').value)
 
         self._lock = threading.Lock()
-        self._dispense_waiters = {}      # request_id → [Waiter]
+        self._dispense_waiters = {}      # (request_id, order_id) → [Waiter]
         self._reset_waiters = {}         # epoch → [Waiter]
         self._epoch = 1                  # /events 에서 본 가장 큰 epoch
         self._seen = collections.deque(maxlen=SEEN_EVENTS)
@@ -168,14 +169,10 @@ class IsaacAdapter(Node):
             response.accepted, response.message = False, 'not_ready'
             return response
         answer, reason = self._send_and_wait(
-            self._dispense_pub, text, self._dispense_waiters, request.request_id, self._dispense_timeout_s)
+            self._dispense_pub, text, self._dispense_waiters, (request.request_id, request.order_id),
+            self._dispense_timeout_s)
         if answer is None:
             self.get_logger().warning(f'Dispense {request.request_id} {request.order_id}: 거부로 답한다. {reason}')
-            response.accepted, response.message = False, 'not_ready'
-        elif answer['order_id'] != request.order_id:
-            self.get_logger().warning(
-                f'Dispense {request.request_id}: 응답 order_id {answer["order_id"]} 가 '
-                f'요청 {request.order_id} 와 다르다. 거부로 답한다.')
             response.accepted, response.message = False, 'not_ready'
         else:
             if not answer['contract_message']:
@@ -218,7 +215,8 @@ class IsaacAdapter(Node):
     def _on_dispense_response(self, msg):
         answer = self._parse(isaac_json.parse_dispense_response, msg, DISPENSE_RESPONSE)
         if answer is not None:
-            self._deliver(self._dispense_waiters, answer['request_id'], answer, DISPENSE_RESPONSE)
+            self._deliver(self._dispense_waiters, (answer['request_id'], answer['order_id']), answer,
+                          DISPENSE_RESPONSE)
 
     def _on_reset_response(self, msg):
         answer = self._parse(isaac_json.parse_reset_response, msg, RESET_RESPONSE)
