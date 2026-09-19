@@ -3,7 +3,7 @@
 # "empty" or "stopped". Receivers drop other epochs and treat a seq that does not increase as stale.
 std_msgs/Header header       # stamp = sim time the observation was made (not the publish time)
 uint32 epoch                 # epoch of the last RESET_DONE seen (1 before any reset), not RESET_BEGIN
-uint32 seq                   # physics-step count within the epoch; does not grow while the clock stalls
+uint32 seq                   # +1 only when the observation input moved forward in sim time (physics step)
 
 string request_id            # request that dispensed the pouch on the belt; empty when none
 string order_id              # order of that pouch; operation = (epoch, request_id, order_id)

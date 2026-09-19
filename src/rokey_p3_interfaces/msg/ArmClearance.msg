@@ -4,7 +4,7 @@
 # During the reset barrier (RESET_BEGIN to RESET_DONE) the state is UNKNOWN.
 std_msgs/Header header       # stamp = sim time of the joint_states used
 uint32 epoch                 # epoch of the last RESET_DONE seen (1 before any reset), not RESET_BEGIN
-uint32 seq                   # judgement count within the epoch
+uint32 seq                   # +1 only when the joint_states stamp used has moved forward in sim time
 
 uint8 clearance
 uint8 CLEARANCE_UNKNOWN=0
