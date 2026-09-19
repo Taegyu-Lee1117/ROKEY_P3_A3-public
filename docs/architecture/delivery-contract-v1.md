@@ -486,10 +486,14 @@ zone id 규칙은 `rokey_p3_navigation/zones.py` 의 정규식이다: `pharm`, `
 - 없는 zone 참조·중복 id
 - 계층 순환·역참조 불일치
 - 다른 병실의 침상
-- 종단 zone 을 경유로 쓰는 edge
+- 종단 zone 을 경유 정지점으로 지정한 파일
 - 음수·NaN·Inf 비용·폭
 - 목적지에 닿지 않는 그래프
 - manifest 해시 불일치
+
+경로 계산에서 종단 zone 은 시작과 끝에만 온다. 경로 중간에 종단을 두지 않는다.
+- `load`↔`dock_1` 처럼 종단끼리 잇는 edge 는 정상이다. 그래서 이 규칙은 edge 가 아니라 경로에 건다.
+- `dock_N` 이 `load` 에만 이어져 있으면 병동으로 갈 수 없다(`load` 가 중간에 올 수 없다). `dock_N` 에서 복도의 경유 zone(checkpoint 등)으로 가는 edge 가 필요하다.
 
 ## 4. 시간·epoch·stale
 
@@ -764,9 +768,15 @@ Isaac JSON 이름과 adapter 변환도 그 PR 에서 한다.
   - `belt_motion` 은 관측 수단이 생길 때까지 UNKNOWN 이다.
   - 벨트 속도 속성을 다시 읽은 값은 명령 적용 확인이라 `belt_command_applied` 로 따로 둔다.
   - `belt_command_applied` 는 쓴 값이 아니라 구동 속성을 다시 읽은 값이다. 운동 관측이 아니다.
-  - `pouch_motion=STOPPED` 는 한 표본이 아니라 정착 시간 동안 끊김 없이 정착했을 때만 낸다(기존 `at_end` 와 같은 기준). 속도 미수신·봉투 없음이면 UNKNOWN 이다.
-  - 피킹 허가 = `pouch_zone=ZONE_END` ∧ `pouch_motion=STOPPED` ∧ `belt_command_applied=APPLIED_STOP` ∧ seq 증가 ∧ epoch·`order_id` 일치.
-    - `pouch_zone` 이 없으면 벨트 중간에 끼여 멈춘 봉투를 피킹 허가로 오판한다.
+  - `pouch_motion=STOPPED` 는 한 표본이 아니다. 정착 시간 동안 끊김 없이 정착했을 때만 낸다. 기준은 기존 `at_end` 와 같다.
+  - 속도 미수신이거나 봉투가 없으면 `pouch_motion` 은 UNKNOWN 이다.
+  - 피킹 허가는 아래가 모두 참일 때다.
+    - `pouch_zone=ZONE_END`
+    - `pouch_motion=STOPPED`
+    - `belt_command_applied=APPLIED_STOP`
+    - seq 증가
+    - epoch·`order_id` 일치
+  - `pouch_zone` 이 없으면 벨트 중간에 끼여 멈춘 봉투를 피킹 허가로 오판한다.
   - 래치된 `at_end` 는 없다. 래치 값은 기존 `/pharmacy/belt` 에만 있다. 래치 값은 "지금"을 말하지 못한다.
   - 추적 소실은 fail-closed 에서 `occupancy=OCCUPANCY_UNKNOWN` 이다.
   - `mode` 는 기본 `MODE_SIM_SENSOR` 다. 스텁 해제(`pick_notice`·stand-in) 직후부터 다음 배출까지는 `MODE_STUB` 이다.
@@ -778,7 +788,8 @@ Isaac JSON 이름과 adapter 변환도 그 PR 에서 한다.
   - isaac 은 같은 epoch 에서 마지막으로 적용한 seq 이하의 명령을 무시한다(재전송 멱등).
   - `last_applied_command_seq` 의 "적용"은 명령을 처리한 것이다. 닿는 대상이 없어 붙지 않은 닫기(miss)도 적용이다.
   - `/amr_1/gripper/command_seq` 를 내는 arm 은 기존 `gripper/command` 에도 같은 값을 낸다.
-  - isaac 은 command_seq 구성으로 기동하면 처음부터 Bool 명령을 무시한다(두 토픽의 도착 순서에 기대지 않는다).
+  - isaac 은 command_seq 구성으로 기동하면 처음부터 Bool 명령을 무시한다.
+  - 두 토픽의 도착 순서에 기대지 않는다.
   - 도입 직후 시뮬 흡착은 가상 attach 라 전부 VIRTUAL 이다. 물리 흡착이 생기기 전까지 **물리 피킹 집계는 0건**이 정상이다.
 - `ArmClearance`
   - 리셋 barrier(`RESET_BEGIN` 부터 `RESET_DONE` 까지) 동안 UNKNOWN 이다.
