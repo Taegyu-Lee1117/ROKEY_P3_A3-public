@@ -125,7 +125,7 @@ class BeltCharacterizationTests(unittest.TestCase):
         # RESOLVED #251 (contract 11.1 a): on the first tick the UR5 holds the belt pouch the belt stays occupied and
         # state["pouch"] stays set; the model is freed only once the held pouch is outside the belt volume
         # (BeltModel.observe_held, pinned in test_pharmacy_ur5_held.py). The stage runs this only with a UR5 cell.
-        # After release off the belt state["pouch"] is None; RESOLVED #PR (VA-1): the ROS UR5 suction target is the
+        # After release off the belt state["pouch"] is None; RESOLVED #255 (VA-1): the ROS UR5 suction target is the
         # pouch nearest the TCP among the belt pouch and the carried deck pouches (test_pharmacy_ur5_suction.py).
         observe = body("def observe_belt", "def do_reset")
         held = observe[observe.index("cell.held is not None and cell.held[0] is obj"):observe.index("was_running")]
