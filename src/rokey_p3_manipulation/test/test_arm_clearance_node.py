@@ -18,7 +18,7 @@ from rokey_p3_manipulation.reset_fence import ResetFence
 nodes = rf.nodes
 
 BORROWED = ('clearance_judgement', '_publish_clearance', '_lane_pose_quiet', '_on_gripper_state', '_on_joint_states',
-            '_setup_clearance', '_clearance_config_from_parameters')
+            '_setup_clearance', '_clearance_config_from_parameters', '_subscribe_gripper_state')
 POSE = (0.3, -1.2, 1.4, -1.6, -1.57, 0.2)
 NAMES = ['shoulder_pan_joint', 'shoulder_lift_joint', 'elbow_joint', 'wrist_1_joint', 'wrist_2_joint', 'wrist_3_joint']
 FAR = (100.0, 100.0, 100.0), (101.0, 101.0, 101.0)
@@ -83,6 +83,7 @@ def harness(nodes, monkeypatch, config=None, lane_frame='lane'):
                                                      arm.GripperState.STATE_RELEASED)
     node._clearance_seq = arm.clear_state.StampSeq()
     node._clearance_pub = rf._Pub()
+    node._gripper_state_subscribed = False
     node._clearance_region = 'belt_corridor'
     node._clearance_lane_frame = lane_frame
     node._clearance_config = config if config is not None else geometry(*FAR)
@@ -100,7 +101,7 @@ def joints(node, seconds, values=POSE):
 
 
 def gripper(node, arm, state, seq=1, epoch=1):
-    node._on_gripper_state(types.SimpleNamespace(epoch=epoch, seq=seq, state=state))
+    node._on_gripper_state(types.SimpleNamespace(epoch=epoch, seq=seq, state=state, last_applied_command_seq=0))
 
 
 def published(node):

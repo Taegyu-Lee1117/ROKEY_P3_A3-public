@@ -7,6 +7,8 @@
 - 받는 것: `/<robot>/joint_states`, `/<robot>/gripper/holding`, `/<robot>/base/stopped`,
   `/<robot>/hand_camera/pouches`, `/pharmacy/belt`, `/events`, TF
 - 서버: `/<robot>/pick_pouch` (`PickPouch`, 60 s sim)
+- 선택(opt-in, 기본 `bool`): `gripper_observation: state` 이면 흡착 판정을 `GripperState`(seq 규칙)로 하고, 명령을
+  기존 `gripper/command`(Bool)와 `gripper/command_seq`(`GripperCommand`)에 같은 값으로 낸다(계약 11.6).
 - 선택(opt-in, 기본 끔): `arm_clearance_enabled` 이면 `/<robot>/arm/clear_of_belt` (`ArmClearance`, 계약 11.6)를
   내고 `/<robot>/gripper/state` (`GripperState`)를 받는다. 끄면 토픽도 구독도 만들지 않는다.
 - stale 판정은 수신 노드의 steady clock(wall), 이벤트·액션 시한은 sim time (계약 4절).
@@ -35,7 +37,8 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time as RclTime
 from rokey_p3_interfaces.action import PickPouch, ScanTag
-from rokey_p3_interfaces.msg import ArmClearance, BeltState, Event, GripperState, PouchDetectionArray, TagRead
+from rokey_p3_interfaces.msg import (ArmClearance, BeltState, Event, GripperCommand, GripperState,
+                                     PouchDetectionArray, TagRead)
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool
 from tf2_ros import Buffer, TransformException, TransformListener
@@ -158,6 +161,8 @@ class ArmNode(Node):
         # 계약 11.6 `arm_clear_of_belt`. 기본 끔. 통로 상자·링크 반지름·공구·파지물 치수는 **측정값만** 넣는다.
         for name, default in CLEARANCE_PARAMETERS:
             self.declare_parameter(name, default)
+        # 흡착 관측: `bool`(기존 gripper/holding, 기본) 또는 `state`(GripperState seq 규칙, 계약 11.6).
+        self.declare_parameter('gripper_observation', 'bool')
 
         self._robot_id = self.get_parameter('robot_id').value
         self._joint_names = list(self.get_parameter('joint_names').value)
@@ -186,6 +191,9 @@ class ArmNode(Node):
         self._hand_camera_frame = (self.get_parameter('hand_camera_frame').value
                                    or f'{self._robot_id}/hand_camera_optical')
         self._clearance_enabled = bool(self.get_parameter('arm_clearance_enabled').value)
+        self._gripper_observation = self.get_parameter('gripper_observation').value
+        if self._gripper_observation not in ('bool', 'state'):
+            raise ValueError(f'gripper_observation 은 bool 또는 state 다: {self._gripper_observation!r}')
         self._clearance_region = self.get_parameter('arm_clearance_region').value
         self._clearance_lane_frame = self.get_parameter('arm_clearance_lane_frame').value
         self._clearance_config = self._clearance_config_from_parameters()
@@ -229,7 +237,12 @@ class ArmNode(Node):
                                                      GripperState.STATE_RELEASED)
         self._clearance_seq = clear_state.StampSeq()
         self._clearance_pub = None
+        self._command_seq = clear_state.CommandSeq()
+        self._last_command = None                     # (close, command_seq 또는 None, epoch)
+        self._gripper_command_pub = None
+        self._gripper_state_subscribed = False
         self._setup_clearance(namespace)
+        self._setup_gripper_observation(namespace)
         self._event_pub = self.create_publisher(Event, '/events', QOS_LATCHED_EVENTS)
 
         self.create_subscription(JointState, f'{namespace}/joint_states',
@@ -291,7 +304,8 @@ class ArmNode(Node):
 
     def _on_gripper_state(self, msg):
         with self._lock:
-            self._gripper_view.update(msg.epoch, msg.seq, msg.state, time.monotonic())
+            self._gripper_view.update(msg.epoch, msg.seq, msg.state, time.monotonic(),
+                                      msg.last_applied_command_seq)
 
     def _on_holding(self, msg):
         with self._lock:
@@ -345,6 +359,8 @@ class ArmNode(Node):
             self._joints_stamp = None
             self._holding.clear()
             self._gripper_view.clear()
+            self._command_seq.reset()                 # 계약 11.6: RESET_DONE 뒤 첫 명령은 command_seq=1
+            self._last_command = None
             self._base_stopped.clear()
             self._belt.clear()
             self._pouches = None
@@ -472,14 +488,54 @@ class ArmNode(Node):
             return
         self._gripper_closed = bool(closed)
         self._gripper_pub.publish(Bool(data=self._gripper_closed))
+        if self._gripper_command_pub is not None:
+            self._publish_gripper_command(self._gripper_closed)
+
+    def _publish_gripper_command(self, closed):
+        """`GripperCommand`. epoch 는 마지막 RESET_DONE. 모르면 내지 않고 판정은 관측 소실(UNKNOWN)이 된다."""
+        with self._lock:
+            view = clear_state.publish_epoch(self._epoch, self._fence.done_epoch, self._fence.fenced)
+            if view.epoch is None:
+                self._last_command = (closed, None, None)
+                return
+            seq = self._command_seq.next(view.epoch)
+            self._last_command = (closed, seq, view.epoch)
+        message = GripperCommand()
+        message.header.stamp = self.get_clock().now().to_msg()
+        message.epoch = int(view.epoch)
+        message.command_seq = int(seq)
+        message.close = bool(closed)
+        self._gripper_command_pub.publish(message)
+
+    def gripper_command_result(self):
+        """state 모드: 마지막 명령의 (CONFIRMED·CONTRADICTED·PENDING·UNKNOWN, 이유). 명령이 없으면 UNKNOWN."""
+        with self._lock:
+            command = self._last_command
+            if command is None:
+                return clear_state.UNKNOWN, '흡착 명령을 낸 적이 없다'
+            closed, seq, epoch = command
+            return self._gripper_view.command_result(epoch, time.monotonic(), seq, closed)
 
     def gripper_closed(self):
         """arm 이 마지막으로 낸 그리퍼 명령. holding 이 이것과 어긋나면 낙하다."""
         return self._gripper_closed
 
     def dropped(self):
-        """이송 중 `holding` 이 arm 이 열지 않았는데 false 가 됐는가(계약 5절)."""
-        return self.gripper_closed() and self.gripper_holding() is False
+        """이송 중 arm 이 열지 않았는데 놓쳤는가(계약 5절).
+
+        bool: `holding` 이 false. state: 닫기 명령이 적용됐는데 GripperState 가 RELEASED(계약 11.6).
+        state 에서 관측이 끊기거나 오래된 것은 낙하가 아니라 관측 소실이다(`feedback_lost`).
+        """
+        if self._gripper_command_pub is None:
+            return self.gripper_closed() and self.gripper_holding() is False
+        return self.gripper_closed() and self.gripper_command_result()[0] == clear_state.CONTRADICTED
+
+    def feedback_lost(self):
+        """state 모드에서 흡착 중인데 관측이 없거나 오래됐나. (소실인가, 이유). bool 모드는 늘 (False, '')."""
+        if self._gripper_command_pub is None or not self.gripper_closed():
+            return False, ''
+        result, reason = self.gripper_command_result()
+        return result in (clear_state.UNKNOWN, clear_state.PENDING), reason
 
     def publish_event(self, name, request_id='', order_id='', detail=''):
         """`/events`. stamp 는 sim time, epoch 는 필수다(계약 2.5절). 종료 중이면 내지 않는다."""
@@ -629,14 +685,31 @@ class ArmNode(Node):
             return
         self._clearance_pub = self.create_publisher(
             ArmClearance, f'{namespace}/arm/clear_of_belt', QOS_HEARTBEAT)
-        self.create_subscription(GripperState, f'{namespace}/gripper/state',
-                                 self._on_gripper_state, QOS_HEARTBEAT,
-                                 callback_group=self._callbacks)
+        self._subscribe_gripper_state(namespace)
         rate = float(self.get_parameter('arm_clearance_rate_hz').value)
         self.create_timer(1.0 / max(rate, 0.1), self._publish_clearance, callback_group=self._callbacks)
         self.get_logger().info(
             f'arm_clear_of_belt 켬. region={self._clearance_region!r} lane_frame={self._clearance_lane_frame!r}. '
             'L3 FK↔TCP 대조 전에는 CLEAR 를 배출 허가 근거로 쓰지 않는다(계약 11.6).')
+
+    def _subscribe_gripper_state(self, namespace):
+        """`GripperState` 구독은 하나만 만든다(ArmClearance 와 흡착 판정이 같이 쓴다)."""
+        if self._gripper_state_subscribed:
+            return
+        self.create_subscription(GripperState, f'{namespace}/gripper/state',
+                                 self._on_gripper_state, QOS_HEARTBEAT,
+                                 callback_group=self._callbacks)
+        self._gripper_state_subscribed = True
+
+    def _setup_gripper_observation(self, namespace):
+        """`gripper_observation: state` 일 때만 GripperCommand 발행·GripperState 구독을 만든다. 기본(bool)은 그대로."""
+        if self._gripper_observation != 'state':
+            return
+        self._gripper_command_pub = self.create_publisher(
+            GripperCommand, f'{namespace}/gripper/command_seq', QOS_RELIABLE)
+        self._subscribe_gripper_state(namespace)
+        self.get_logger().info('gripper_observation=state: 흡착 판정은 GripperState seq 규칙, 명령은 Bool 과 '
+                               'command_seq 에 같은 값(계약 11.6). 기존 Bool holding 으로는 판정하지 않는다.')
 
     def _clearance_config_from_parameters(self):
         """파라미터 → LaneConfig. 통로 프레임 자세는 발행할 때 TF 로 채운다. 미설정은 None 으로 둔다."""
@@ -854,6 +927,9 @@ class ArmNode(Node):
                                          '들어 올리기 IK 실패')
         if self.dropped():
             return perm.OUTCOME_DROPPED, '들어 올리는 중 holding false'
+        lost, reason = self.feedback_lost()
+        if lost:
+            return perm.OUTCOME_TIMEOUT, f'들어 올리는 중 흡착 관측 소실: {reason}'
 
         place = kin.top_down_pose(place_target[:3, 3] + np.array([0.0, 0.0, self._place_z_offset]),
                                   kin.yaw_of(place_target))
@@ -863,6 +939,9 @@ class ArmNode(Node):
                                          '플레이스 접근 IK 실패')
         if self.dropped():
             return perm.OUTCOME_DROPPED, '이송 중 holding false'
+        lost, reason = self.feedback_lost()
+        if lost:
+            return perm.OUTCOME_TIMEOUT, f'이송 중 흡착 관측 소실: {reason}'
 
         # 4. 놓기.
         self._publish_feedback(goal_handle, 'place')
@@ -871,9 +950,16 @@ class ArmNode(Node):
                                          '플레이스 자세 IK 실패')
         if self.dropped():
             return perm.OUTCOME_DROPPED, '놓기 직전 holding false'
+        lost, reason = self.feedback_lost()
+        if lost:
+            return perm.OUTCOME_TIMEOUT, f'놓기 직전 흡착 관측 소실: {reason}'
         self.set_gripper(False)
         if not self.wait(self._release_settle, stop):
             return self._stopped_outcome(goal_handle, deadline, perm.OUTCOME_OK, '놓기 대기 중단')
+        if self._gripper_command_pub is not None:
+            released, outcome, detail = self._wait_for_release(goal_handle, stop, deadline)
+            if not released:
+                return outcome, detail
         self.publish_event(Event.POUCH_LOADED if goal.target_slot >= 0 else Event.POUCH_PLACED,
                            order_id=goal.order_id, detail=place_frame)
 
@@ -945,6 +1031,8 @@ class ArmNode(Node):
 
     def _wait_for_hold(self, goal_handle, stop, deadline):
         """흡착을 기다린다. 반환은 (잡았나, outcome, detail)."""
+        if self._gripper_command_pub is not None:
+            return self._wait_for_command(goal_handle, stop, deadline, close=True)
         self.wait(self._grasp_settle, stop)
         while True:
             holding = self.gripper_holding()
@@ -958,6 +1046,31 @@ class ArmNode(Node):
                                                         perm.OUTCOME_GRASP_FAILED,
                                                         f'holding={holding}')
                 return False, stopped, detail
+            self.wait(0.05, stop)
+
+    def _wait_for_release(self, goal_handle, stop, deadline):
+        """state 모드: 해제 확인(RELEASED ∧ last_applied ≥ 열기 seq)을 기다린다. 반환은 (놓았나, outcome, detail)."""
+        return self._wait_for_command(goal_handle, stop, deadline, close=False)
+
+    def _wait_for_command(self, goal_handle, stop, deadline, close):
+        """state 모드: 마지막 흡착 명령의 결과를 기다린다(계약 11.6).
+
+        CONFIRMED → 성공. 닫기인데 CONTRADICTED(RELEASED) → `grasp_failed`. 열기인데 CONTRADICTED(HELD) → 해제 실패.
+        PENDING·UNKNOWN 은 기다리고, 시한·취소·리셋에서 멈추면 그 이유로 닫는다. 관측 소실은 `timeout` + detail 이다
+        (계약 outcome 에 관측 소실 값이 아직 없다). 명령 전의 HELD 는 PENDING 이라 파지로 인정하지 않는다.
+        """
+        what = '흡착' if close else '해제'
+        while True:
+            result, reason = self.gripper_command_result()
+            if result == clear_state.CONFIRMED:
+                return True, perm.OUTCOME_OK, ''
+            if result == clear_state.CONTRADICTED:
+                if close:
+                    return False, perm.OUTCOME_GRASP_FAILED, f'GripperState {reason}'
+                return False, perm.OUTCOME_TIMEOUT, f'해제 실패: 열기 적용 뒤 GripperState {reason}'
+            if stop():
+                return (False, *self._stopped_outcome(goal_handle, deadline, perm.OUTCOME_TIMEOUT,
+                                                      f'{what} 관측 소실: {reason}'))
             self.wait(0.05, stop)
 
     def _stopped_outcome(self, goal_handle, deadline, otherwise, detail):
