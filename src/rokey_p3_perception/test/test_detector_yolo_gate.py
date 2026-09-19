@@ -5,8 +5,9 @@
 - 실제로 쓴 검출기는 기동 시 한 줄(`effective_detector=… (requested=…, reason=…)`)과 속성으로 남는다.
 - `yolo_fallback_to_color=false` 면 YOLO 를 못 쓸 때 color 로 넘어가지 않고 봉투 상자를 내지 않는다.
 ultralytics 는 설치하지 않는다. 필요한 곳은 가짜 모듈·가짜 모델로 대신한다.
-cv2 가 없는 곳(CI 의 colcon 환경)에서는 cv2 도 대역을 넣는다. 검출기 선택 시험은 `_detect_color` 를 기록용 대역으로 바꿔
-cv2 없이 돈다. 실제 색 검출 결과를 보는 시험 하나만 cv2 가 있을 때 돈다.
+cv2·cv_bridge 가 없는 곳에서는 그 이름으로 대역을 넣고, 이 모듈의 시험이 끝나면 뺀다(실제 모듈이 있으면 넣지 않는다).
+검출기 선택 시험은 `_detect_color` 를 표지 대역으로 바꿔 cv2 없이 돈다. 실제 색 검출 결과를 보는 시험 하나는
+실제 cv2 가 필요하다. skip 하지 않는다 — cv2 가 없는 환경에서는 실패로 드러난다.
 """
 
 import importlib
@@ -110,7 +111,6 @@ def harness(module, detector='color', weights='', allowed=(), fallback=True):
     return node
 
 
-HAS_CV2 = importlib.util.find_spec('cv2') is not None
 COLOR = [((1.0, 2.0, 3.0, 4.0), 0.5)]              # color 경로가 불렸다는 표지
 
 
@@ -152,7 +152,6 @@ class _Model:
 
 # 기본 경로 고정 -----------------------------------------------------------------
 
-@pytest.mark.skipif(not HAS_CV2, reason='cv2 가 없다(색 검출 자체는 cv2 가 필요하다)')
 def test_default_color_detector_finds_the_bright_low_saturation_blob(detector_module):
     node = harness(detector_module)
     boxes = node._detect_pouches(white_pouch_image())
