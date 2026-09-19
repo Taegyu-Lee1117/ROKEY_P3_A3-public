@@ -1091,6 +1091,9 @@ python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrato
 - 인코더는 OpenCV `QRCodeEncoder`(오류 정정 M, 여백 4 모듈, 512 px), OpenCV 가 없으면 `qrcode` 패키지. 파일마다 OpenCV 로 다시 읽어 `decode=ok` 와 sha256 을 찍는다. 9/17 dev01 에서 OpenCV 5.0.0(scratch venv)으로 주문 4개 모두 `decode=ok` 를 확인했다(Isaac 아님).
 - 스테이지: `--qr-dir sim/outputs/qr --order-pool …` 이면 기동 때 풀 봉투마다 윗면(+z)용 텍스처 사각형을 만든다. 사각형은 봉투 큐브의 자식이 아니라 `QrFaces/Qr_NN` 형제 prim 이고(UsdGeom 은 gprim 아래 gprim 을 지원하지 않는다) 매 스텝 봉투 자세로 옮긴다. 주문을 차례로 배정해 주문마다 여러 장이 생기고, 배출 때 그 주문 봉투를 먼저 꺼낸다. 맞는 봉투가 없으면 다른 봉투를 쓰고 `qr_mismatch …` 를 찍는다. 텍스처는 실행 전에만 만든다(실행 중 USD 편집 없음).
 - 판독 거리·해상도(`qr_min_size_px`)는 manipulation 레인 실측 대상이다. 봉투 0.10×0.07 에 QR 이 0.8 비율(약 0.056 m)이다.
+- **주문 풀을 바꿀 때**(9/20 정적 확인): 스테이지 `--order-pool` 에는 launch 의 `order_pool_file`(`P3_ORDER_POOL`)과 같은 파일을 준다. 다르면 새 주문이 `unknown_order` 로 거부된다. `--qr-dir` 을 쓰면 새 풀로 PNG 를 다시 만든다(라벨을 붙일 주문의 `<order_id>.png` 가 없으면 기동 때 `missing …; run make_qr_textures.py` 로 실패한다).
+  - 주문 수가 `--pouch-pool`(기본 8) 이하여야 주문마다 라벨 봉투가 한 장 이상 생긴다. 넘으면 명령줄로 `--pouch-pool` 을 올린다(preset 에 없는 인자).
+  - 봉투 수는 주문 수가 아니라 동시에 밖에 나가 있는 봉투 수로 정한다(스텁 경로 1개, `--ur5` 최대 6개).
 
 ### 벨트 끝 UR5 (`--ur5`)
 
