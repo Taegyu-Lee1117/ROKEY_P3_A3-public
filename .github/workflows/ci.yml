@@ -56,7 +56,8 @@ jobs:
     runs-on: ubuntu-24.04
     # ROS 2 Jazzy 가 이미 든 공식 이미지에서 돈다. setup-ros(apt 로 ROS 설치)는 9/17 colcon job 시간의 절반
     # (평균 3.32 분 × 105 job)이었고 설치 단계에서 두 번 실패했다. 정비 docker 검증과 같은 이미지다.
-    # 이미지에는 colcon·colcon-mixin·rosdep·pytest·numpy·git 이 있다. nav2_msgs 는 없어서 아래 step 이 apt 로 넣는다.
+    # 이미지에는 colcon·colcon-mixin·rosdep·pytest·numpy·git 이 있다. package.xml 에 선언됐지만 이미지에 없는
+    # nav2_msgs·python3-opencv·cv_bridge 는 아래 step 이 apt 로 넣는다(rosdep install 은 쓰지 않는다).
     # pytest-cov·pytest-repeat·pytest-rerunfailures 는 없지만 이 저장소 테스트는 쓰지 않는다.
     # 태그를 따라가므로 이미지 갱신으로 거동이 바뀔 수 있다(digest 고정은 하지 않음).
     container:
@@ -65,15 +66,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install nav2_msgs
+      - name: Install declared dependencies missing from the image
         shell: bash
         run: |
-          # navigation 의 fleet 은 nav2_msgs 를 import 한다. 이미지에 없으면 그 시험이 importorskip 으로 조용히 건너뛰어
-          # 통과처럼 보인다. rosdep install 은 nav2 스택 전체(exec_depend)를 깔아 job 이 길어지므로 메시지 패키지만 넣는다.
+          # package.xml 에 선언됐지만 이미지에 없고, 없으면 제품 코드의 시험이 skip·error 가 되는 것만 넣는다.
+          # - nav2_msgs: navigation 의 fleet 이 import 한다. 없으면 importorskip 으로 조용히 건너뛴다.
+          # - python3-opencv, cv_bridge: perception 의 pouch_detector_node 가 import 한다. 없으면 import error 다.
+          # rosdep install 은 nav2 스택 전체(exec_depend)까지 깔아 job 이 길어지므로 쓰지 않는다.
           apt-get update
-          apt-get install -y --no-install-recommends ros-jazzy-nav2-msgs
+          apt-get install -y --no-install-recommends ros-jazzy-nav2-msgs python3-opencv ros-jazzy-cv-bridge
           source /opt/ros/jazzy/setup.bash
-          python3 -c "import nav2_msgs.action; print('nav2_msgs import OK')"
+          python3 -c "import nav2_msgs.action, cv2, cv_bridge; print('import OK: nav2_msgs, cv2', cv2.__version__, 'cv_bridge')"
+
+      - name: "TEMP: declared dependencies still missing (rosdep check, 목록 확인 뒤 지운다)"
+        shell: bash
+        continue-on-error: true
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          rosdep update --rosdistro jazzy > /dev/null
+          rosdep check --from-paths src --ignore-src --rosdistro jazzy || true
 
       - name: colcon build
         shell: bash
