@@ -2,6 +2,8 @@
 
 - 기본값 color 경로와 YOLO 가 없을 때의 color 폴백은 이 PR 전과 같다(고정).
 - detector=yolo 인데 허용 class 를 못 정하면 모델을 쓰지 않는다(fail-closed → color 폴백, 로그).
+- 실제로 쓴 검출기는 기동 시 한 줄(`effective_detector=… (requested=…, reason=…)`)과 속성으로 남는다.
+- `yolo_fallback_to_color=false` 면 YOLO 를 못 쓸 때 color 로 넘어가지 않고 봉투 상자를 내지 않는다.
 ultralytics 는 설치하지 않는다. 필요한 곳은 가짜 모듈·가짜 모델로 대신한다.
 """
 
@@ -13,7 +15,8 @@ import types
 import numpy as np
 import pytest
 
-BORROWED = ('_detect_pouches', '_detect_yolo', '_detect_color', '_load_yolo', '_accept_model')
+BORROWED = ('_detect_pouches', '_detect_yolo', '_detect_color', '_load_yolo', '_accept_model', '_refuse',
+            '_choose_detector')
 
 
 class _StubType(type):
@@ -84,7 +87,7 @@ class _Logger:
         return lambda text, **kwargs: self.lines.append((level, text))
 
 
-def harness(module, detector='color', weights='', allowed=()):
+def harness(module, detector='color', weights='', allowed=(), fallback=True):
     node = type('DetectorHarness', (), {n: getattr(module.PouchDetectorNode, n) for n in BORROWED})()
     node.logger = _Logger()
     node.get_logger = lambda: node.logger
@@ -94,6 +97,9 @@ def harness(module, detector='color', weights='', allowed=()):
     node._yolo_confidence = 0.25
     node._yolo_allowed_names = list(allowed)
     node._yolo_allowed_ids = None
+    node._yolo_fallback = fallback
+    node._yolo_problem = ''
+    node._pouch_from_qr = True
     node._saturation_max = 60
     node._value_min = 120
     node._min_area = 400.0
@@ -185,3 +191,51 @@ def test_yolo_without_resolved_ids_emits_nothing(detector_module):
     node = harness(detector_module, detector='yolo')
     node._yolo = _Model({0: 'pouch'}, [_Box(0, (0, 0, 10, 10), 0.9)])
     assert node._detect_pouches(white_pouch_image()) == []
+
+
+# 실제 검출기 기록과 strict 모드 ---------------------------------------------------
+
+def effective_lines(node):
+    return [(level, text) for level, text in node.logger.lines if text.startswith('effective_detector=')]
+
+
+def test_color_request_reports_color_once(detector_module):
+    node = harness(detector_module)
+    assert node._choose_detector() == 'color'
+    assert effective_lines(node) == [('info', 'effective_detector=color (requested=color, reason=-, '
+                                               'pouch_from_qr=True)')]
+    for _ in range(3):
+        node._detect_pouches(white_pouch_image())
+    assert len(node.logger.lines) == 1                     # 매 프레임 로그 없음
+
+
+def test_yolo_fallback_to_color_is_reported_with_the_reason(detector_module):
+    node = harness(detector_module, detector='yolo', weights='', allowed=['pouch'])
+    assert node._choose_detector() == 'color'
+    (level, text), = effective_lines(node)
+    assert level == 'warn'
+    assert text.startswith('effective_detector=color (requested=yolo, reason=yolo_weights 가 비어 있다')
+    assert node._detect_pouches(white_pouch_image()) == harness(detector_module)._detect_pouches(white_pouch_image())
+
+
+def test_strict_mode_publishes_no_boxes_when_yolo_is_unusable(detector_module, monkeypatch):
+    fake = types.ModuleType('ultralytics')
+    fake.YOLO = lambda path: _Model({0: 'person'})
+    monkeypatch.setitem(sys.modules, 'ultralytics', fake)
+    node = harness(detector_module, detector='yolo', weights='w.pt', allowed=['pouch'], fallback=False)
+    assert node._choose_detector() == 'none'
+    (level, text), = effective_lines(node)
+    assert level == 'error' and text.startswith('effective_detector=none (requested=yolo, reason=모델에 없는 class')
+    assert node._yolo is None
+    assert node._detect_pouches(white_pouch_image()) == []          # color 로 넘어가지 않는다
+
+
+def test_usable_yolo_is_reported_as_yolo(detector_module, monkeypatch):
+    fake = types.ModuleType('ultralytics')
+    fake.YOLO = lambda path: _Model({0: 'pouch'})
+    monkeypatch.setitem(sys.modules, 'ultralytics', fake)
+    for fallback in (True, False):
+        node = harness(detector_module, detector='yolo', weights='w.pt', allowed=['pouch'], fallback=fallback)
+        assert node._choose_detector() == 'yolo'
+        assert effective_lines(node) == [('info', 'effective_detector=yolo (requested=yolo, reason=-, '
+                                                   'pouch_from_qr=True)')]
