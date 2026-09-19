@@ -155,6 +155,9 @@ def build_parser():
     parser.add_argument("--end-zone", type=common.positive_float, default=0.15, help="end stop zone length, m")
     parser.add_argument("--settle-speed", type=common.positive_float, default=0.01, help="m/s")
     parser.add_argument("--settle-time-s", type=common.non_negative_float, default=0.3)
+    parser.add_argument("--belt-fail-closed", action="store_true",
+                        help="contract 11.1 proposal, off by default: a missing pouch velocity is not a settle sample, "
+                             "and a pouch that leaves the belt keeps it occupied (pouch left in place) until reset")
     parser.add_argument("--pouch-size", type=common.positive_xyz, default=DEFAULT_POUCH_SIZE)
     parser.add_argument("--pouch-mass", type=common.positive_float, default=0.02, help="kg")
     parser.add_argument("--spawn-along", type=common.pair, default=(0.05, 0.15), help="belt-frame x range, m")
@@ -766,7 +769,7 @@ def run(args):
                 cell = None
 
         model = beltlib.BeltModel(args.belt_length, args.belt_width, args.end_zone, args.settle_speed,
-                                  args.settle_time_s)
+                                  args.settle_time_s, fail_closed=args.belt_fail_closed)
         pool_ids = known_order_ids(args)
         injection = resetlib.ResetInjection(args.reset_fail, args.reset_delay_s)
         state = {"epoch": beltlib.FIRST_EPOCH, "spawned": 0, "pouch": None, "pouch_path": None, "pouch_index": None,
@@ -863,6 +866,8 @@ def run(args):
                 position = tuple(map(float, obj.get_world_pose()[0]))
                 velocity = obj.get_linear_velocity()
                 speed = float(np.linalg.norm(velocity)) if velocity is not None else 0.0
+                if velocity is None and args.belt_fail_closed:
+                    speed = None  # not a settle sample (contract 11.1); the default above counts it as stopped (R1)
                 top = (args.belt_start[0], args.belt_start[1], args.belt_start[2])
                 frame = beltlib.belt_frame(position, top, args.belt_yaw)
                 frame = (frame[0], frame[1], frame[2] - args.pouch_size[2] / 2.0)
@@ -899,7 +904,10 @@ def run(args):
             if was_running and not model.running:
                 set_belt(0.0)
             for note in notes:
-                log(f"belt note={note} order_id={model.order_id or '-'} frame={frame} speed={speed:.4f}")
+                speed_text = "none" if speed is None else f"{speed:.4f}"
+                log(f"belt note={note} order_id={model.order_id or '-'} frame={frame} speed={speed_text}")
+                if note == "pouch_lost":  # --belt-fail-closed: belt stays occupied, pouch stays where it is until reset
+                    set_belt(0.0)
                 if note == "pouch_left_belt":
                     set_belt(0.0)
                     remove_pouch("left_belt")
