@@ -824,6 +824,7 @@ class TripFsm:
                 out += self._close_order(order_id, HOLD_RETURN, REASON_PHARMACY_ONLY)
             self._goto(RETURNING)
             return out
+        self._skip_empty_stops()
         stop = self._current_stop()
         if stop is None:
             self._goto(RETURNING)
@@ -837,7 +838,7 @@ class TripFsm:
 
     def _enter_authenticating(self):
         stop = self._current_stop()
-        if stop is None:
+        if stop is None or not self._orders_at_stop():
             self._goto(NEXT_STOP)
             return []
         if not self._drained() or not self._guard(BASE_STOPPED):
@@ -870,6 +871,7 @@ class TripFsm:
         self._trip.arriving_emitted = True   # ARRIVING 은 트립마다 한 번이다
         self._scan_attempts = 0
         self._pick_attempts = 0
+        self._skip_empty_stops()
         self._goto(DEPARTING if self._current_stop() is not None else RETURNING)
         return []
 
@@ -1131,14 +1133,21 @@ class TripFsm:
                 if self._trip.orders[oid].state == ORDER_LOADED]
 
     def _current_stop(self):
-        """남은 정거장 중 실은 주문이 있는 첫 곳."""
-        loaded = set(self._loaded())
-        for index in range(self._trip.stop_index, len(self._trip.stops)):
-            stop = self._trip.stops[index]
-            if loaded.intersection(stop.order_ids):
-                self._trip.stop_index = index
-                return stop
+        """지금 정거장. 정거장을 다 돌았으면 None. 조회만 한다(stop_index 를 옮기지 않는다)."""
+        if self._trip.stop_index < len(self._trip.stops):
+            return self._trip.stops[self._trip.stop_index]
         return None
+
+    def _skip_empty_stops(self):
+        """실은 주문이 없는 정거장(적재 실패 등)을 건너뛴다. 출발 직전에만 부른다.
+
+        조회 중에 건너뛰면 한 침상을 끝낸 DELIVERING 이 다음 침상 주문을 이동·인증 없이 집는다(ADR 0001 대조 1).
+        """
+        loaded = set(self._loaded())
+        while self._trip.stop_index < len(self._trip.stops):
+            if loaded.intersection(self._trip.stops[self._trip.stop_index].order_ids):
+                return
+            self._trip.stop_index += 1
 
     def _orders_at_stop(self):
         stop = self._current_stop()
