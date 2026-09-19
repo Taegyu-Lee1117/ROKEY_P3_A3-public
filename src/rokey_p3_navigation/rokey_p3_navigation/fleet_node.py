@@ -38,6 +38,7 @@ from rokey_p3_navigation.docking import (
     pose_error,
     speed_is_quiet,
 )
+from rokey_p3_navigation.goal_guard import CANCEL, IGNORED, GoalGuard
 from rokey_p3_navigation.qos_profiles import HEARTBEAT, RELIABLE
 from rokey_p3_navigation.zones import ZonesError, load_zones
 
@@ -86,7 +87,8 @@ class FleetNode(Node):
         self._settle_event = threading.Event()
         self._settle_message = None
         self._settle_deadline = None
-        self._epoch = None           # RESET_DONE 이 알려 주는 마지막 epoch
+        # Nav2 하위 goal 의 token, 마지막 RESET_DONE epoch, cancel 종결 대기(계약 7절 10 s wall)
+        self._guard = GoalGuard()
 
         self._tf_buffer = Buffer()
         self._tf_listener = TransformListener(self._tf_buffer, self)
@@ -171,9 +173,8 @@ class FleetNode(Node):
         """fleet 는 RESET_DONE 만 본다(계약 2.5절). 늦게 온 이전 epoch 은 버린다."""
         if msg.name != RESET_DONE:
             return
-        if self._epoch is not None and msg.epoch <= self._epoch:
+        if self._guard.on_reset_done(msg.epoch, time.monotonic()) == IGNORED:
             return
-        self._epoch = msg.epoch
         self.get_logger().info(f'RESET_DONE epoch {msg.epoch}. initialpose 를 {self._dock_zone} 로.')
         if self._goal_handle is not None:
             self._close_nav('리셋', 'reset')
@@ -211,32 +212,50 @@ class FleetNode(Node):
         self._settle_event.clear()
         self._deadline = self._sim_now() + goal_timeout_s(
             zone.kind, self._timeout_load_dock, self._timeout_ward)
+        token = self._guard.begin()
         self._goal_handle = goal_handle
         try:
-            return self._navigate(goal_handle, zone)
+            return self._navigate(goal_handle, zone, token)
         finally:
+            self._guard.finish(token)
             self._goal_handle = None
             self._nav_goal_handle = None
             self._deadline = None
             self._accepted = False
 
-    def _navigate(self, goal_handle, zone):
+    def _navigate(self, goal_handle, zone, token):
         if not self._navigator.wait_for_server(timeout_sec=self._nav_server_wait):
-            return self._finish(goal_handle, 'nav2_unavailable')
+            return self._finish(goal_handle, self._closed_outcome() or 'nav2_unavailable')
+        # 서버를 기다리는 동안 취소·제한 시간·리셋으로 닫혔으면 Nav2 에 보내지 않는다.
+        if not self._guard.should_send(token):
+            return self._finish(goal_handle, self._closed_outcome())
 
         nav_goal = NavigateToPose.Goal()
         nav_goal.pose = self._zone_pose(zone)
         send_future = self._navigator.send_goal_async(
             nav_goal, feedback_callback=lambda message: self._on_nav_feedback(goal_handle, message))
-        nav_goal_handle = _wait_for(send_future)
+        give_up = self._cancel_wait_expired
+        nav_goal_handle = _wait_for(send_future, give_up)
+        if nav_goal_handle is None and give_up():
+            # 수락 응답 없이 cancel 종결 대기가 끝났다. 늦게 수락되면 그때 취소한다.
+            send_future.add_done_callback(lambda future: self._cancel_if_late(token, future))
+            return self._finish(goal_handle, self._closed_outcome())
         if nav_goal_handle is None or not nav_goal_handle.accepted:
-            return self._finish(goal_handle, 'nav2_rejected')
+            return self._finish(goal_handle, self._closed_outcome() or 'nav2_rejected')
         self._nav_goal_handle = nav_goal_handle
+        # 보내는 사이에 닫혔으면 _close_nav 가 이 goal 을 못 봤다. 여기서 취소한다.
+        if self._guard.on_accepted(token) == CANCEL:
+            nav_goal_handle.cancel_goal_async()
 
         # 제한 시간·취소·리셋은 tick 과 RESET_DONE 이 Nav2 goal 을 취소해서 이 대기를 끝낸다.
-        status = _wait_for(nav_goal_handle.get_result_async()).status
-        if self._outcome is not None:
-            return self._finish(goal_handle, self._outcome)
+        # Nav2 가 cancel 에 답하지 않아도 cancel 종결 대기(계약 7절 10 s wall) 뒤에는 끝낸다.
+        result = _wait_for(nav_goal_handle.get_result_async(), give_up)
+        if result is None:
+            self.get_logger().warn('Nav2 가 cancel 뒤 종결을 알리지 않았다. 결과 없이 끝낸다.')
+            return self._finish(goal_handle, self._closed_outcome())
+        status = result.status
+        if self._closed_outcome() is not None:
+            return self._finish(goal_handle, self._closed_outcome())
         if status != GoalStatus.STATUS_SUCCEEDED:
             return self._finish(goal_handle, f'nav2_status_{status}')
 
@@ -287,11 +306,28 @@ class FleetNode(Node):
     def _close_nav(self, reason, outcome):
         """진행 중인 Nav2 goal 을 취소해 실행 중인 goal 을 끝낸다."""
         self._outcome = outcome
+        self._guard.close(outcome, time.monotonic())
         self.get_logger().warn(f'Nav2 goal 취소: {reason}')
         if self._nav_goal_handle is not None:
             self._nav_goal_handle.cancel_goal_async()
         self._settle_message = outcome
         self._settle_event.set()
+
+    def _closed_outcome(self):
+        """닫힌 이유. RESET_DONE 은 guard 를 먼저 닫으므로 `_outcome` 이 아직 없을 수 있다."""
+        return self._outcome or self._guard.reason
+
+    def _cancel_wait_expired(self):
+        """닫기 시작한 뒤 cancel 종결 대기(계약 7절 10 s wall)가 지났는가."""
+        return self._guard.expired(time.monotonic())
+
+    def _cancel_if_late(self, token, future):
+        """결과 없이 끝낸 goal 이 늦게 수락되면 취소한다."""
+        nav_goal_handle = future.result()
+        if nav_goal_handle is not None and nav_goal_handle.accepted \
+                and self._guard.on_accepted(token) == CANCEL:
+            self.get_logger().warn('끝낸 GoToZone 의 Nav2 goal 이 늦게 수락됐다. 취소한다.')
+            nav_goal_handle.cancel_goal_async()
 
     def _check_settled(self):
         """Nav2 가 끝난 뒤 허용오차 안에서 멈췄는지 본다."""
@@ -369,11 +405,16 @@ class FleetNode(Node):
         self._initialpose_publisher.publish(message)
 
 
-def _wait_for(future):
-    """executor 를 막지 않고 future 를 기다린다. 결과 콜백은 다른 스레드가 처리한다."""
+def _wait_for(future, give_up=None, poll_s=0.1):
+    """executor 를 막지 않고 future 를 기다린다. 결과 콜백은 다른 스레드가 처리한다.
+
+    `give_up()` 이 참이 되면 기다리기를 그만두고 None 을 돌려준다.
+    """
     done = threading.Event()
     future.add_done_callback(lambda _: done.set())
-    done.wait()
+    while not done.wait(timeout=poll_s):
+        if give_up is not None and give_up():
+            return None
     return future.result()
 
 
