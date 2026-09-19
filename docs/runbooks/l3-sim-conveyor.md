@@ -9,7 +9,7 @@
 | 카드 | 무엇 | 상태 |
 | --- | --- | --- |
 | RC-1 | 시연 경로 회귀(`demo-ros-refill-v2`) | 9/20 tree `419b20b` 에서 2회 관측([1회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5743927668), [2회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744000805)). 아래 확인 줄 두 개는 미확인 |
-| RC-2 | 벨트 끝 UR5 픽(`--ur5`, selfdemo) | 9/20 2회 **실패**(받침대 밖에서 돎, [#240](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744488538)). #324 뒤 재실행 대기 |
+| RC-2 | 벨트 끝 UR5 픽(`--ur5`, selfdemo) | 9/20 2회 실패. #324 뒤 재실행 대기 |
 | RC-3 | 새 관측 opt-in(`--belt-observation`·`--belt-fail-closed`·`--gripper-command-seq`) | 미실행 |
 | RC-4 | 병원 씬 이식 smoke(`hospital-v2`) | 미실행 |
 
@@ -58,10 +58,11 @@
 
 ## RC-2 벨트 끝 UR5 픽 (`--ur5`, selfdemo)
 
-목적: ROS 없이 UR5 가 스스로 집는지 본다. 대상은 #251·#255·#287·#322·#324 다.
-9/17 이후 이 경로는 Isaac 에서 돌지 않았다(그때 `ik_failed`).
+목적: ROS 없이 UR5 가 스스로 집는지 본다.
+9/20 에 두 번 돌렸다. 둘 다 실패다. 대상은 #251·#255·#287·#322·#324 다.
 
-9/20 두 회차(tree `2c68b73`·`13a2dfd`)는 **실패**했다. 로봇이 받침대가 아니라 원점에서 돌아(`ur5 base_frame_mismatch`) `ik_failed` 195줄이 났다. 원인은 UR5 prim 의 USD 위치가 원점이었던 것이고, 수정은 #324 다([진단 회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744488538)). **#324 가 든 커밋으로 돌린다.**
+**#324 가 든 커밋으로 돌린다.** 9/20 두 회차(`2c68b73`·`13a2dfd`)는 실패다.
+로봇이 원점에서 돌아 `ur5 base_frame_mismatch` 와 `ik_failed` 195줄이 났다. 원인은 UR5 prim 의 USD 위치가 원점이다([진단 회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744488538)).
 
 ```bash
 "${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --ur5 --loop 3 \
@@ -79,7 +80,7 @@
 | # | 줄 | 기대 |
 | --- | --- | --- |
 | 1 | `ur5 prim_translate` | `set_ok=True composed_world=[3.2500, 0.5500, 0.4500]` |
-| 2 | `ur5 pin_check` | `ur5_prim=[3.25…] base_link=[3.25…]`, 관절 `readback` 이 쓴 값과 같음. `ur5 pin_failed` 0줄 |
+| 2 | `ur5 pin_check` | prim·base_link 가 받침대. `pin_failed` 0줄 |
 | 3 | `ur5 ready … base_pose=` | `[3.2500, 0.5500, 0.4500]`(로봇 루트이자 Lula 베이스) |
 | 4 | `ur5 tcp_source …` | `tool0_from_pedestal_m` < 1.2, `ur5 base_frame_mismatch` 없음 |
 | 5 | 집기 | 아래 "볼 줄"과 판정 |
@@ -93,12 +94,41 @@
 - `ur5 placed deck_slot=N in_slot=True`
 
 판정:
-- 통과: 위 1–4 가 모두 맞고, 세 바퀴 모두 `in_slot=True`, `ur5 ik_failed`·`ur5 suction miss`·`TIMEOUT` 이 0.
+- 통과: 위 1–4 가 모두 맞는다. 세 바퀴 모두 `in_slot=True` 이고 `ik_failed`·`suction miss`·`TIMEOUT` 이 0 이다.
 - 참고(계산, 실측 아님): 벨트 끝 pick 점은 받침대에서 약 0.70 m 라 UR5 도달 범위 안이다. 9/20 실패 때는 원점 기준이라 0.90 m 로 범위 밖이었다.
 - 실패: 첫 실패 줄과 그 앞의 `ur5 phase=`·`tcp=` 를 기록한다. 고치지 않는다.
 - 미확인: `error_m` 허용치. `--tcp-tolerance` 기본값을 기준으로 삼지만 합격선은 아니다.
 
 ROS 가 붙는 경우만(미확인): Isaac 이 selfdemo 에서도 TF 를 내는지 모른다. 낸다면 `ros2 run tf2_ros tf2_echo amr_1/base_link amr_1/deck_slot_1` 로 z 가 칸 바닥 **윗면**인지 본다. #287 뒤 기대값은 판 윗면 + 0.008 m 이고, 이전보다 0.004 m 높다.
+
+### 1–4 단계가 어긋나면 — 무엇을 더 뽑나
+
+고치지 않는다. 아래를 기록하고 멈춘다.
+
+| 보이는 줄 | 뜻 | 더 뽑을 것 |
+| --- | --- | --- |
+| `ur5 prim_translate set_ok=False` | USD 에 translate 를 못 썼다 | 같은 줄의 `composed_world=`. Kit 로그(`--kit-log-file … --kit-log-verbose`)에서 `incompatible xformable` 와 `/Loading/UR5` 를 grep |
+| `set_ok=True` 인데 `composed_world` 가 받침대가 아님 | 부모나 자산 루트의 다른 op 가 끼어들었다 | `pin_check` 의 `ur5_prim=`·`base_link=`. 둘이 다르면 자산 안쪽이 원인 |
+| `pin_check` 의 `readback` 이 쓴 값과 다름 | 관절 쓰기가 되돌아갔다 | `strongest_layer=` 와 `ur5 world_joints … set_ok=` |
+| `pin_failed` 는 없는데 `ready … base_pose=[0,0,0]` | USD 는 맞는데 PhysX 가 다른 기준을 썼다 | `step=world_reset` 과 `ur5 ready` 의 순서. Kit 로그의 `articulation`·`fixed base`·관절 프레임 경고 |
+
+### 1–4 를 넘긴 뒤 처음 보게 될 실패 (스테이지 쪽)
+
+팔·IK 쪽 분류는 비전·팔 런카드에 있다. 아래는 스테이지가 찍는 줄이다.
+
+| 보이는 줄 | 뜻 | 더 뽑을 것 |
+| --- | --- | --- |
+| `ur5 ik_failed phase=<이름>` 이 특정 단계에서만 | 그 단계의 보간점이 도달 범위·자세 제약 밖이다 | 실패한 `phase=` 과 바로 앞 `ur5 phase=… target=… steps=…`·`tcp=`, `count=` |
+| `ur5 TIMEOUT phase=… error_m=…` | 시한(`--phase-timeout-s` 5 s) 안에 공차(`--tcp-tolerance` 0.01 m)에 못 들어왔다 | 같은 단계에서 `error_m` 이 줄고 있었는지 |
+| `ur5 suction miss distance=… limit=0.04` | 흡착 시점에 TCP–봉투가 4 cm 밖이다 | `distance` 값. 0.04–0.10 이면 접근 깊이(`--clearance` 0.06), 1 m 이상이면 아직 위치 문제 |
+| `ur5 suction on` 은 있는데 `pouch picked_by=ur5 … off_belt` 가 없음 | 쥔 봉투가 아직 벨트 부피 안이다(#251). 벨트 점유가 안 풀려 다음 배출이 없다 | `belt note=` 유무, 종료 줄 `dispensed=`, lift 단계의 `target=` z |
+| `ur5 placed deck_slot=N in_slot=False` | 칸 안에 안 들어갔다 | `pouch=` 좌표와 칸 번호. 칸 크기는 0.14×0.11×0.04 |
+| `dispense … message=pool_exhausted` 또는 `dispensed=1` 로 끝 | 봉투가 상판에 남아 풀이 비었거나 벨트 점유가 안 풀렸다 | `pool=… in_use=[…]`, `ur5 deck full …` |
+| `physics_view lost by timeline STOP` | Kit 내부 STOP. 복구 로직이 돈다 | `count=`, `physics_view recovered updates=…`, 그 앞 tick 의 trace 덤프 |
+
+거리(스테이지 기본값에서 **계산, 실측 아님**): 받침대에서 대기 TCP 0.585 m, 벨트 끝 봉투 0.697 m, 그 위 접근점 0.728 m, 상판 칸 0.569–0.622 m. UR5 도달 범위는 약 0.85 m 다. 9/20 실패 때는 로봇이 원점이라 같은 점이 0.90 m 였다.
+
+**동작을 바꾸는 인자는 슬롯에서 임의로 쓰지 않는다**(`--tcp-tolerance`, `--phase-timeout-s`, `--suck-distance`, `--clearance`, `--ur5-tcp-speed`). 원인을 좁히려고 바꾸려면 작전에 먼저 알리고, 바꾼 값을 run 기록에 남긴다.
 
 ## RC-3 새 관측 opt-in
 
