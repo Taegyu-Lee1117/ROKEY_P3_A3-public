@@ -26,11 +26,11 @@
 | Isaac 판 | 기동 로그 `start … isaac=` | |
 | 원본 병원 씬 | git(`hospital_layout.usda`) | |
 | 자작 자산 ZIP | `hospital_assets.sha256` | `hospital-custom-assets-20260918.zip` |
-| 준비된 씬 해시 (`base_usd_sha256`) | **없음** | 기동 로그에 추가 예정 |
-| USD 단위 (`metersPerUnit`, `upAxis`) | **없음** | 기동 로그에 추가 예정. 읽지 못하면 `unknown` |
+| 준비된 씬 해시 (`base_usd_sha256`) | 둘째 로그 줄 `scene base_usd=… base_usd_sha256=…` | `--base-usd` 가 없으면 `-`, 파일을 못 읽으면 `unknown` |
+| USD 단위 (`metersPerUnit`, `upAxis`) | 둘째 로그 줄 `… meters_per_unit=… up_axis=…` | 준비된 씬의 **루트 레이어 헤더만** 읽는다. 헤더에 없으면 `unset`, 텍스트 USD 가 아니면 `unknown`. 참조 자산의 단위는 알 수 없다(예: `machine` 은 자산 안에서 `scale:unitsResolve` 0.02 로 맞춘다) |
 | Isaac 자산 revision | **없음** | 자산 루트 경로만 인자로 남는다. 같은 이름의 자산이 바뀌면 구분하지 못한다 |
 
-병원 씬 로봇은 M0617 이고 설계 기준은 M0609 다(재범 결정 9/18). `hospital-v2` 는 씬 M0617 을 끈다.
+설계 기준 로봇은 M0609 다(재범 결정 9/18). 씬의 M0617 은 `b9ba0d6`(#233)에서 레이어에서 빠졌다.
 
 ## 3. 앵커 입력 목록
 
@@ -51,6 +51,20 @@
 | 병동·병실·병상·독 | 0 | 같음 | 병원 씬 합성 뒤 map 추출. 1절의 world 좌표로 |
 
 TF 작성자는 계약 3절 그대로다. `map` 은 map_server, `pharmacy/*`·구역 프레임은 `zones_tf`, 로봇 링크·`deck_slot_*` 는 isaac TF 발행기가 낸다.
+
+### 3.1 프레임 기준점 — 결정 대기
+
+검출 결과를 지지 평면에 투영하려면 프레임 원점이 **어느 면**인지 알아야 한다. 지금 확인되는 것과 정해지지 않은 것을 나눈다.
+
+| 프레임 | 지금 | 근거 | 결정 대기 |
+| --- | --- | --- | --- |
+| `pharmacy/belt_end` | 미정. `zones.yaml` 값 0 | 계약 3절은 작성자(`zones_tf`)와 이름만 정한다 | 원점이 벨트 끝단 중심인가 종단 구역 중심인가, z 가 상판 표면(봉투가 놓이는 면)인가, x 축이 벨트 진행 방향인가 |
+| `<zone>/cabinet` | 미정. `zones.yaml` 값 0 | 계약 2.3·3절은 "위가 열려 있고 놓기는 −z 접근"까지만 | z 가 보관함 칸의 바닥면인가 입구 높이인가 |
+| `deck_slot_N` | 스테이지(`--ur5` 대역): **칸 바닥판 상자의 중심** | `../standalone/p3sim/ur5_cell.py` 가 `Deck/DeckSlot{N}Floor` prim 에 이 이름을 붙여 TF 로 낸다. 그 prim 은 `../standalone/p3sim/layout.py` `open_box_boxes` 의 Floor 상자이고, `../standalone/p3sim/scene.py` `build_boxes` 가 상자 중심에 둔다 | 계약상 정의(칸 바닥 윗면인가, 칸 중심인가). 실제 AMR 상판 모델은 없다 |
+
+- 스테이지 값으로 보면 `deck_slot_N` 원점은 칸 바닥 윗면보다 `deck_wall/2` = 0.004 m 아래, 칸 바깥 상자 중심보다 0.016 m 아래다.
+- 같은 스테이지의 놓기 목표(`layout.deck_boxes` 의 `slot_centers`)는 **칸 바깥 상자 중심**이다. TF 원점과 약 2 cm 다르다. 정의가 정해지면 둘 중 하나를 맞춘다.
+- 결정은 `pharmacy/belt_end` 정의(재범 결정 대기)와 한 묶음이다.
 
 ## 4. 팔 통로 상자
 
