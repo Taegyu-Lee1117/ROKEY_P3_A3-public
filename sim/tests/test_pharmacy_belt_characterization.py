@@ -42,6 +42,7 @@ class BeltCharacterizationTests(unittest.TestCase):
     def test_r1_missing_velocity_counts_as_stopped(self):
         # CURRENT-DEFECT (A1-1): a missing velocity is turned into 0.0 by the stage, and the model takes 0.0 as a
         # settle sample, so POUCH_AT_END can go out with no measured speed. A1 draft: None resets the settle timer.
+        # Default only: opt-in --belt-fail-closed (#PR) passes None instead, pinned in test_pharmacy_belt_fail_closed.
         self.assertIn("if velocity is not None else 0.0", body("def observe_belt", "def do_reset"))
         model = travelling_model()
         self.assertEqual(["stop_belt"], model.observe(END, 0.15, 2.0)[1])
@@ -51,6 +52,7 @@ class BeltCharacterizationTests(unittest.TestCase):
     def test_r2_one_missing_frame_frees_the_belt(self):
         # CURRENT-DEFECT (A1-2): one tick without a pose is the same as the pouch leaving the belt. The belt is
         # reported free and the order id is dropped. A1 draft: occupied stays true (fail-closed).
+        # Default only: opt-in --belt-fail-closed (#PR) keeps it occupied, pinned in test_pharmacy_belt_fail_closed.
         model = travelling_model()
         _events, notes = model.observe(None, 0.0, 1.1)
         self.assertEqual(["pouch_left_belt"], notes)
@@ -61,6 +63,7 @@ class BeltCharacterizationTests(unittest.TestCase):
     def test_r3_pouch_off_the_belt_is_parked_and_next_dispense_accepted(self):
         # CURRENT-DEFECT (A1-2): leaving the belt (a drop) frees the belt, the stage parks the pouch back into the
         # pool and the next Dispense is accepted. No /events message; only a log note.
+        # Default only: opt-in --belt-fail-closed (#PR) keeps it occupied, pinned in test_pharmacy_belt_fail_closed.
         model = travelling_model()
         self.assertEqual(["pouch_left_belt"], model.observe((0.6, 0.5, 0.0), 0.3, 1.1)[1])
         self.assertEqual("", model.decide_dispense("ord-0002", ready=True, known_order=True))

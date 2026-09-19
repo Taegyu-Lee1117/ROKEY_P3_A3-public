@@ -71,7 +71,9 @@ class BeltModel:
     at up = 0 (start_xyz is the top-surface point at the start). The end zone is the last end_zone_length."""
 
     def __init__(self, length, width, end_zone_length, settle_speed=0.01, settle_time_s=0.3, at_end_timeout_s=20.0,
-                 on_belt_height=0.05):
+                 on_belt_height=0.05, fail_closed=False):
+        """fail_closed (opt-in, contract 11.1 proposal): a pouch that leaves the belt or loses its pose keeps the belt
+        occupied until reset instead of freeing it."""
         if not (length > 0 and width > 0 and 0 < end_zone_length <= length):
             raise ValueError("need length > 0, width > 0 and 0 < end_zone_length <= length")
         self.length = length
@@ -81,6 +83,7 @@ class BeltModel:
         self.settle_time_s = settle_time_s
         self.at_end_timeout_s = at_end_timeout_s
         self.on_belt_height = on_belt_height
+        self.fail_closed = fail_closed
         self.reset()
 
     def reset(self):
@@ -92,6 +95,7 @@ class BeltModel:
         self.dispensed_at = None
         self.slow_since = None
         self.timeout_reported = False
+        self.lost = False  # fail_closed only: the pouch was lost; hold until reset
 
     def decide_dispense(self, order_id, ready, known_order, pouch_available=True):
         """Message for a Dispense call: '' when accepted, else one of DISPENSE_REJECTIONS or POOL_EXHAUSTED."""
@@ -127,9 +131,19 @@ class BeltModel:
     def observe(self, frame_point, speed, now_s):
         """Update with the pouch position (belt frame) and speed. Returns events and notes as lists of str.
 
-        Events: POUCH_AT_END once per pouch. Notes (log only): 'stop_belt', 'pouch_left_belt', 'at_end_timeout'."""
+        speed None = no sample received: it resets the settle timer instead of counting as stopped (contract 11.1).
+
+        Events: POUCH_AT_END once per pouch. Notes (log only): 'stop_belt', 'pouch_left_belt', 'pouch_lost',
+        'at_end_timeout'."""
         events, notes = [], []
-        if not self.occupied:
+        if not self.occupied or self.lost:
+            return events, notes
+        if (frame_point is None or not self.on_belt(frame_point)) and self.fail_closed:
+            notes.append("pouch_lost")  # occupied and order_id stay; no pick on a pouch that is not there
+            self.lost = True
+            self.at_end = False
+            self.running = False
+            self.slow_since = None
             return events, notes
         if frame_point is None or not self.on_belt(frame_point):
             notes.append("pouch_left_belt")
@@ -143,7 +157,7 @@ class BeltModel:
             self.running = False
             notes.append("stop_belt")
         if not self.running and not self.at_end and self.in_end_zone(frame_point):
-            if speed <= self.settle_speed:
+            if speed is not None and speed <= self.settle_speed:
                 if self.slow_since is None:
                     self.slow_since = now_s
                 if now_s - self.slow_since >= self.settle_time_s:
@@ -163,7 +177,7 @@ class BeltModel:
 
         With the stage's virtual attach the pose follows the TCP by teleport, so this is a geometric check of the
         attach, not an observed physical lift: mode sim_sensor."""
-        if not self.occupied or frame_point is None or self.on_belt(frame_point):
+        if not self.occupied or self.lost or frame_point is None or self.on_belt(frame_point):
             return False
         self.reset()
         return True
