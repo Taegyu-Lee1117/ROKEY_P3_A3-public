@@ -68,6 +68,10 @@ def generate_launch_description():
                     '비우면 share 의 config/order_pool.yaml'))
 
     arguments.append(DeclareLaunchArgument(
+        'observation_guard', default_value='false',
+        description='시험용. orchestrator 가 계약 11.3·11.6 관측(BeltObservation·ArmClearance)을 피킹·다음 배출에 '
+                    '더 요구한다. ArmClearance 는 L3 FK 대조 전에는 믿지 않는다'))
+    arguments.append(DeclareLaunchArgument(
         'use_isaac_adapter', default_value='false',
         description='true 면 stub_sim 의 조제기·리셋·벨트를 끄고 isaac_adapter 가 Isaac JSON 토픽으로 맡는다'))
     arguments.append(DeclareLaunchArgument(
@@ -106,6 +110,7 @@ def generate_launch_description():
              parameters=sim_time + [{
                  **pool,
                  'pharmacy_only': ParameterValue(LaunchConfiguration('pharmacy_only'), value_type=bool),
+                 'observation_guard': ParameterValue(LaunchConfiguration('observation_guard'), value_type=bool),
                  'dispenser_file': ParameterValue(LaunchConfiguration('dispenser_file'), value_type=str),
              }]),
         Node(package='rokey_p3_orchestrator', executable='order_generator',
