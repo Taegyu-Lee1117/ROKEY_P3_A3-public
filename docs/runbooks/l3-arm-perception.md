@@ -1,5 +1,7 @@
 # L3 런카드 — UR5 팔·인식
 
+런카드는 Isaac 에서 한 장씩 돌리는 확인 절차다. 아래는 VA-1 부터 VA-7 이다.
+
 - 대상: 마스터에서 Isaac 으로 UR5(벨트 끝 받침대 셀)와 손 카메라 인식을 확인하는 카드 7장과, UR5 selfdemo 픽 결과 분류표.
 - 작성: 비전·팔 세션(Claude Code, `비전(Opus-Mac)-P3A3/0919`), 9/20. 코드(`main` `e271081`)와 PR 본문을 읽고 썼다. **이 세션은 Isaac 을 돌리지 않았다.**
 - 상태: 카드마다 **미실행 / 관측됨** 을 적는다. 합격선이 정해지지 않은 항목은 "기록만(pilot)"이다. 결과를 보고 기준을 완화하지 않는다.
@@ -10,15 +12,18 @@
 | 규칙 | 내용 |
 | --- | --- |
 | 기록 | 모든 카드에 SHA, 스테이지 인자 전체(`--camera-*`·`--suck-distance`·`--ur5-*`), headless/창 모드, 물리 dt 를 남긴다. 원본 로그는 저장소 밖, 기록은 `evidence/runs/` 다. 실패 run 도 분모에 넣는다 |
-| 시연 스택의 M0609 경로 | [`tools/demo_v2.sh`](../../tools/demo_v2.sh) 는 `v2_guarded_module_path` 를 **명시로 끈다**(`P3_V2_GUARDED_MODULE_PATH` 기본 false → `-p v2_guarded_module_path:=false`, #230). 노드 기본값(v2 에서 true)과 다르다. guarded 경로를 보려면 `P3_V2_GUARDED_MODULE_PATH=true` 를 명시하고 그 값을 run 에 남긴다 |
+| 시연 스택의 M0609 경로 | [`tools/demo_v2.sh`](../../tools/demo_v2.sh) 는 `v2_guarded_module_path` 를 **명시로 끈다**(#230). 노드 기본값(v2 에서 true)과 다르다. `P3_V2_GUARDED_MODULE_PATH` 기본 false 가 `-p v2_guarded_module_path:=false` 로 넘어간다 |
+| guarded 경로를 볼 때 | `P3_V2_GUARDED_MODULE_PATH=true` 를 주고 그 값을 run 에 남긴다 |
 | 실물 `arm` 노드 | 카드 VA-4·5·6·7 은 스텁 팔 대신 실물 `arm` 노드를 띄운다. launch 에 `use_stub_arm:=false pick_notice:=false` 를 준다(스텁 팔·스텁 회수와 섞지 않는다). 시연 스택은 UR5 가 스텁이라 `arm` 파라미터가 의미가 없다 |
 | 새 동작 | 아래 opt-in 은 전부 기본 꺼짐이다. 켜는 법·짝·기본값은 [manipulation README](../../src/rokey_p3_manipulation/README.md)·[perception README](../../src/rokey_p3_perception/README.md) 에 있다 |
 
 ## 1. 카드
 
-### L3-VA-1 벨트 끝 UR5 픽(selfdemo) — 미실행(L3-2 진행 중)
+### L3-VA-1 벨트 끝 UR5 픽(selfdemo) — 요청함, 결과 미확인
 
-- 목적: 9/17 `ik_failed` 62줄 뒤의 수정 `f796210`(받침대 월드 고정 관절)이 Isaac 에서 픽을 여는지 본다. `f796210` 은 Isaac 에서 돈 적이 없다([sim README](../../sim/README.md) 알려진 문제).
+- 상태: 9/20 L3-2 로 요청했다. 관측 세션(master01) 연결이 03:08 KST 에 끊겨 시작 여부와 결과를 모른다(#240). 다시 붙으면 [2절](#2-ur5-selfdemo-픽-결과-분류표)의 "먼저 볼 세 줄"부터 받는다.
+- 목적: `f796210` 수정이 Isaac 에서 픽을 여는지 본다. 이 커밋은 Isaac 에서 돈 적이 없다([sim README](../../sim/README.md) 알려진 문제).
+- 9/17 에는 집기에서 `ik_failed` 62줄이 났다. 수정 내용은 받침대 월드 고정 관절이다.
 - 구성: [`pharmacy_stage.py`](../../sim/standalone/pharmacy_stage.py) `--mode selfdemo --ur5 --loop 3`. headless 1회, 창 모드 1회.
 - **selfdemo 에서는 `arm` 노드가 UR5 를 움직이지 않는다.** 스테이지가 Lula IK(`tool0`)로 직접 움직인다. `ur5 ik_failed` 는 Lula 실패이고 `ur5_kinematics.UR5_DH` 와는 무관하다.
 - 관측: `ur5 world_joints`, `ur5 tcp_source`, `ur5 base_frame_mismatch`, 단계별 `ur5 reached|TIMEOUT` 과 `ur5 ik_failed`, `ur5 suction on|miss`, `ur5 placed … in_slot=`, 손 카메라 Hz. 결과 분류는 [2절](#2-ur5-selfdemo-픽-결과-분류표)이다.
@@ -56,13 +61,14 @@
   - 스테이지 `--ur5 --mode ros --gripper-command-seq`(#278)
   - launch `gripper_command_seq:=true`(#286)
   - `arm` 노드 `gripper_observation:=state`(#291)
-- 짝이 어긋나면 픽 실패로 보인다(구성 오류이지 결함이 아니다). 스테이지만 켜면 Bool 흡착 명령이 무시되고, 스테이지를 끄면 `GripperState` 가 없어 팔이 파지를 확인하지 못한다.
+- 셋이 안 맞으면 픽 실패로 보인다. 구성 오류다. 제품 결함이 아니다.
+- 스테이지만 켜면 Bool 흡착 명령이 무시된다. 스테이지를 끄면 `GripperState` 가 없어 팔이 파지를 확인하지 못한다.
 - 관측: `GripperCommand`(epoch, command_seq 1·2·3…), 스테이지 `applied`/`ignored reason=…`, `GripperState`(seq, last_applied, state, mode), PickPouch 결과·detail, 리셋 뒤 command_seq.
 - 판정:
   - 필수: 명령 전 HELD 가 파지로 집계되지 않는다. 리셋 뒤 command_seq 가 1 부터다. 이전 epoch 명령은 무시된다. mode=VIRTUAL 이면 물리 피킹 집계 0건이다.
   - 기록만: 명령 → 적용 지연, 해제 확인까지 시간.
 
-### L3-VA-6 ArmClearance 발행 smoke — 미실행
+### L3-VA-6 ArmClearance 가 토픽으로 나오는지 — 미실행
 
 - 구성: `arm` 노드 `arm_clearance_enabled:=true`(#282). 통로 기하 파라미터(`arm_clearance_lane_*`·`_link_radii`·`_tool_*`·`_payload_*`)는 값이 없어(미측정) 비운 채 돈다. launch `observation_guard:=true` 는 켜지 않는다(기하가 비어 첫 피킹에서 트립이 멈춘다).
 - 관측: `/amr_1/arm/clear_of_belt` 주기, epoch(리셋 전 1, 리셋 뒤 RESET_DONE 값), 리셋 중 UNKNOWN, seq 가 `joint_states` stamp 와 함께 느는지, `detail` 의 미설정 이유.
