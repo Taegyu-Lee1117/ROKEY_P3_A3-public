@@ -3,14 +3,20 @@
 `fleet_node` 는 nav2_msgs 를 import 한다. nav2_msgs 가 없는 환경(Mac, 설치 전 CI 이미지)에서는 건너뛴다.
 """
 
+import importlib.util
 import threading
 from concurrent.futures import Future
 
 import pytest
 
-pytest.importorskip('nav2_msgs', reason='CI 에 nav2_msgs 미설치 — fleet _wait_for 시험 미실행')
+# 모듈 수준 importorskip 을 쓰지 않는다. #258 첫 CI(pytest 7.4.4 + launch_testing 플러그인)에서
+# navigation 시험이 통째로 빠졌다(collected 0 items / 1 skipped). 로컬 pytest 7.4.4 만으로는 재현되지 않아서
+# 플러그인이 수집 중에 모듈을 import 할 때 난 Skipped 가 디렉터리 전체로 번진 것으로 추정한다.
+NAV2_MISSING = importlib.util.find_spec('nav2_msgs') is None
+pytestmark = pytest.mark.skipif(NAV2_MISSING, reason='CI 에 nav2_msgs 미설치 — fleet _wait_for 시험 미실행')
 
-from rokey_p3_navigation.fleet_node import _wait_for  # noqa: E402
+if not NAV2_MISSING:
+    from rokey_p3_navigation.fleet_node import _wait_for
 
 
 def test_done_future_returns_its_result():

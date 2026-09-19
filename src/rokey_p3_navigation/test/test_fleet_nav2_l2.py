@@ -15,27 +15,34 @@ CI 는 패키지 시험을 순서대로(--executor sequential) 돌리고 발견 
 `/events` 는 계약상 전역 이름이라 네임스페이스를 붙이지 않는다.
 """
 
+import importlib.util
 import threading
 import time
 
 import pytest
 
-pytest.importorskip('nav2_msgs', reason='CI 에 nav2_msgs 미설치 — fleet L2(F1·F2) 미실행')
+from rokey_p3_navigation.goal_guard import CANCEL_WAIT_S
 
-import rclpy  # noqa: E402
-from action_msgs.msg import GoalStatus  # noqa: E402
-from nav2_msgs.action import NavigateToPose  # noqa: E402
-from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse  # noqa: E402
-from rclpy.callback_groups import ReentrantCallbackGroup  # noqa: E402
-from rclpy.executors import MultiThreadedExecutor  # noqa: E402
-from rclpy.node import Node  # noqa: E402
-from std_msgs.msg import Bool  # noqa: E402
+# 모듈 수준 importorskip 을 쓰지 않는다(test_fleet_wait.py 주석 참고). 표시만 하고 import 는 있을 때만 한다.
+NAV2_MISSING = importlib.util.find_spec('nav2_msgs') is None
+pytestmark = pytest.mark.skipif(NAV2_MISSING, reason='CI 에 nav2_msgs 미설치 — fleet L2(F1·F2) 미실행')
 
-from rokey_p3_interfaces.action import GoToZone  # noqa: E402
-from rokey_p3_interfaces.msg import Event  # noqa: E402
-from rokey_p3_navigation.fleet_node import FleetNode  # noqa: E402
-from rokey_p3_navigation.goal_guard import CANCEL_WAIT_S  # noqa: E402
-from rokey_p3_navigation.qos_profiles import HEARTBEAT, RELIABLE  # noqa: E402
+if not NAV2_MISSING:
+    import rclpy
+    from action_msgs.msg import GoalStatus
+    from nav2_msgs.action import NavigateToPose
+    from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
+    from rclpy.callback_groups import ReentrantCallbackGroup
+    from rclpy.executors import MultiThreadedExecutor
+    from rclpy.node import Node
+    from std_msgs.msg import Bool
+
+    from rokey_p3_interfaces.action import GoToZone
+    from rokey_p3_interfaces.msg import Event
+    from rokey_p3_navigation.fleet_node import FleetNode
+    from rokey_p3_navigation.qos_profiles import HEARTBEAT, RELIABLE
+else:
+    Node = object  # 건너뛸 때 아래 클래스 정의만 통과시킨다
 
 ZONES = """frame: map
 zones:
