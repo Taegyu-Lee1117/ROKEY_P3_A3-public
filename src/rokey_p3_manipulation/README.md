@@ -227,10 +227,13 @@ ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true -p rai
 
 ### 레일 보충 v2 (`scene_version:=2`)
 
-**모듈 기본 경로:** `v2_guarded_module_path`는 `scene_version:=2`에서 기본 **true**다.
+**모듈 기본 경로:** `v2_guarded_module_path`는 `scene_version:=2`, `use_sim_time:=true`,
+`open_loop:=false`인 지원 환경에서 기본 **true**다.
 모듈 파지 후 수평 운반, 전체 레일 경로 충돌 검사와 예상 이동시간 비교, LIN 진입/후퇴,
-정지·파지·해제 관측을 사용한다. `use_sim_time:=true`와 `open_loop:=false`가 필요하며,
-조건에 맞지 않으면 노드 기동을 거부한다. `tools/demo_v2.sh`의 기본 팔 실행도 이 경로를 사용한다.
+정지·파지·해제 관측을 사용한다. wall-clock 또는 open-loop의 기존 v2 실행은 기본 false로 유지한다.
+지원 환경 밖에서 guarded true를 명시하면 노드 기동을 거부한다.
+`tools/demo_v2.sh`는 기존 시연 경로를 명시적으로 선택한다(false).
+새 경로를 시연 스크립트로 검증할 때만 `P3_V2_GUARDED_MODULE_PATH=true`로 선택한다.
 `-p v2_guarded_module_path:=false`를 명시하면 기존 v2 경로로 돌아간다.
 v0·v1에서는 기본 false이고 명시적인 true는 기동 오류다. `scene_version` 자체의 기본값은 계속 1이다.
 기본값 변경 범위·복귀 명령은 [기본 활성화 검토](../../docs/analysis/2026-09-18-jaebeom-module-default-codex-review.md)에 있다.
@@ -307,7 +310,7 @@ v0·v1에서는 기본 false이고 명시적인 true는 기동 오류다. `scene
 
 - 파라미터(기본값): `scene_version`(1), `inventory_topic`(`/m0609/shelf/inventory`), `v2_rail_joint_names`(rail_x·rail_y·rail_z), `v2_rail_max_speed`(0.8 ×3), `v2_rail_max_accel`(1.0 ×3),
   `v2_seed`(0), `v2_ik_seeds`(12), `v2_min_clearance`(0.01), `v2_max_skips`(3), `v2_collision_file`(설치된 `config/m0609_collision.yaml`),
-  `v2_guarded_module_path`(v2에서는 true, v0·v1에서는 false).
+  `v2_guarded_module_path`(v2·sim time·closed-loop에서는 true, 그 외 기본 false; 시연 스크립트는 false를 명시).
   팔 관절 속도·가속·TCP 상한·명령 주기·settle 은 v1 레일 표와 같은 파라미터다. 계획 제약(`scene_v2.DEFAULT_PARAMS`)은 파라미터가 아니고 코드 값이다.
 
   | 계획 값 | 기본 | 뜻 |

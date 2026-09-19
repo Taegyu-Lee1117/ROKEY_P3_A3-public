@@ -58,10 +58,20 @@ def test_default_scene_preserves_legacy_startup(rail_enabled):
 
 
 @pytest.mark.parametrize('parameters', [(), ('use_sim_time:=false',),
+                                      ('open_loop:=true',),
                                       ('use_sim_time:=true', 'open_loop:=true')])
-def test_v2_default_rejects_incompatible_clock_or_open_loop(parameters):
+def test_v2_legacy_startup_remains_available_outside_guarded_environment(parameters):
+    with configured_arm('scene_version:=2', *parameters) as arm:
+        assert arm._scene_v2 and arm._rail_teach is not None
+        assert arm._module_feedback is None
+        assert arm.get_parameter('v2_guarded_module_path').value is False
+
+
+@pytest.mark.parametrize('parameters', [(), ('use_sim_time:=false',),
+                                      ('use_sim_time:=true', 'open_loop:=true')])
+def test_explicit_guarded_rejects_incompatible_clock_or_open_loop(parameters):
     with (pytest.raises(ValueError, match='requires closed-loop Isaac simulation'),
-          configured_arm('scene_version:=2', *parameters)):
+          configured_arm('scene_version:=2', 'v2_guarded_module_path:=true', *parameters)):
         pytest.fail('guarded configuration must be refused during startup')
 
 

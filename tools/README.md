@@ -86,6 +86,7 @@ git diff --name-only origin/main...HEAD | python3 tools/ci_changed_paths.py
 
 v2 시연(Isaac v2 스테이지 → 팔 노드 v2 → 어댑터 스택 → 관제 웹)을 tmux 세션 이름으로 띄우고 내린다(9/21 시연용).
 명령은 실습7·8 의 마클2 절차(stage·arm·stack·web 네 줄)를 그대로 옮긴 것이다. `tools/demo_v2.sh cmds` 로 칠 명령을 먼저 볼 수 있다.
+팔 명령은 `v2_guarded_module_path:=false`를 명시해 노드의 기본값이 바뀌어도 기존 시연 경로를 유지한다.
 
 ```bash
 export P3_DOMAIN=117 P3_M0609=/path/to/M0609 P3_DISPENSER_FILE=/path/to/dispenser_refill.yaml   # master02 값은 실습 기록
@@ -97,6 +98,10 @@ tools/demo_v2.sh down      # browser·cap·web·stack·arm 에 C-c → 다 내�
 ```
 
 - **기동 전 확인에서 멈추는 경우**(아무것도 띄우지 않고 exit 3): 같은 이름의 세션이 이미 있다 / 이 기계에 다른 Isaac 이 떠 있다(`pgrep -af` 로 보기만 하고 목록을 출력. 절대 내리지 않는다) / 이 도메인에 `/clock` 발행자가 있다.
+- **새 모듈 경로 검증:** `P3_V2_GUARDED_MODULE_PATH=true tools/demo_v2.sh cmds`로 명령을 확인한 뒤,
+  같은 환경 변수로 `up`을 실행한다. 기본값은 false이며 true/false 이외 값은 어떤 역할도 띄우기 전에 exit 2로 거부한다.
+  `env`와 팔 기동 명령 로그에 선택값이 남는다. `P3_ARM_CMD`가 있으면 그 전체 명령의 설정이 우선한다.
+  guarded 경로의 Isaac L3·완주 검증은 미실행이며, 기존 시연 기록을 새 경로의 증거로 사용하지 않는다.
 - **준비 줄을 시한 안에 못 보면** 거기서 멈추고 로그 끝을 보여 준다(exit 4). 이미 띄운 것은 `down` 으로 내린다.
 - **시계 동기화**: 기동 전 확인에서 `timedatectl show -p NTPSynchronized --value`(읽기만)가 yes 가 아니면 멈추지 않고 경고만 한다. 웹 백엔드가 신선도를 벽시계로 재서(계약 4절과 다름, 백엔드 #219, 9/21 뒤 수정) 시계가 보정될 때 한 번 틀어질 수 있다. 동기화 뒤 web 만 다시 띄운다. `status` 에도 한 줄 나온다.
 - **안 내려가면 보고만 한다.** `P3_DOWN_TIMEOUT_S`(30 s) 안에 `exit=` 가 없으면 그 세션을 그대로 두고 stage 는 내리지 않는다(exit 1). kill·pkill·sudo 는 쓰지 않는다.

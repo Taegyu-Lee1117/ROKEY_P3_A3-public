@@ -183,8 +183,11 @@ class M0609ArmNode(Node):
         self.declare_parameter('v2_min_clearance', 0.01)      # 팔·그리퍼 여유 기준(m). 모자라면 그 칸을 건너뛴다
         self.declare_parameter('v2_max_skips', 3)             # goal 하나에서 건너뛸 수 있는 칸 수
         self.declare_parameter('v2_collision_file', '')       # 빈 값 = 이 패키지 config/m0609_collision.yaml
-        # v2 module은 전체 경로·피드백 검사를 기본으로 쓴다(Isaac 전용). v0·v1과 명시적 false는 유지한다.
-        self.declare_parameter('v2_guarded_module_path', int(self.get_parameter('scene_version').value) == 2)
+        # 지원 환경에서 기본 활성화한다. 기존 wall-clock/open-loop 실행과 명시적 덮어쓰기는 유지한다.
+        self.declare_parameter('v2_guarded_module_path',
+                               int(self.get_parameter('scene_version').value) == 2
+                               and bool(self.get_parameter('use_sim_time').value)
+                               and not bool(self.get_parameter('open_loop').value))
 
         self._robot_id = self.get_parameter('robot_id').value
         self._joint_names = list(self.get_parameter('joint_names').value)
