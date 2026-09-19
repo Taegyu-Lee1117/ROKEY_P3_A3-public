@@ -317,12 +317,40 @@ class Ur5Cell:
                 self.log(f"ur5 suction on distance={math.dist(tcp, pos):.4f}")
             else:
                 self.log(f"ur5 suction miss distance={math.dist(tcp, pos):.4f} limit={self.cfg['suck_distance']}")
+        elif on and self.held is None:
+            self.log(f"ur5 suction miss target=none limit={self.cfg['suck_distance']}")
         elif not on and self.held is not None:
             self.held = None
             self.log("ur5 suction off")
 
+    def suck_nearest(self, candidates):
+        """Close suction on the candidate pouch nearest the TCP within suck_distance, the same distance rule as suck().
+
+        Candidates are the belt pouch and the pouches already carried to the deck, so a deck pouch can be picked
+        again. Still a virtual attach (teleport, see follow): not counted as a physical grasp."""
+        if self.held is not None:
+            return
+        tcp, _ = self.tcp()
+        placed = [(obj, tuple(map(float, obj.get_world_pose()[0]))) for obj in candidates]
+        target, distance = nearest_within(tcp, placed, self.cfg["suck_distance"])
+        if target is None:
+            nearest = "-" if distance is None else f"{distance:.4f}"
+            self.log(f"ur5 suction miss target=none candidates={len(placed)} nearest={nearest} "
+                     f"limit={self.cfg['suck_distance']}")
+            return
+        self.suck(True, target)
+
     def holding(self):
         return self.held is not None
+
+
+def nearest_within(tcp, placed, limit):
+    """(obj, distance) of the (obj, xyz) pair nearest tcp if within limit, else (None, nearest distance or None)."""
+    best = min(placed, key=lambda item: math.dist(tcp, item[1]), default=None)
+    if best is None:
+        return None, None
+    distance = math.dist(tcp, best[1])
+    return (best[0], distance) if distance <= limit else (None, distance)
 
 
 def L_tcp(xyz, quat, offset):

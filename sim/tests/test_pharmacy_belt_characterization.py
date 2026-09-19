@@ -125,15 +125,16 @@ class BeltCharacterizationTests(unittest.TestCase):
         # RESOLVED #251 (contract 11.1 a): on the first tick the UR5 holds the belt pouch the belt stays occupied and
         # state["pouch"] stays set; the model is freed only once the held pouch is outside the belt volume
         # (BeltModel.observe_held, pinned in test_pharmacy_ur5_held.py). The stage runs this only with a UR5 cell.
-        # Still open (VA-1): after release off the belt state["pouch"] is None, and the ROS UR5 suction target is
-        # state["pouch"] only, so a pouch on the deck cannot be sucked again.
+        # After release off the belt state["pouch"] is None; RESOLVED #PR (VA-1): the ROS UR5 suction target is the
+        # pouch nearest the TCP among the belt pouch and the carried deck pouches (test_pharmacy_ur5_suction.py).
         observe = body("def observe_belt", "def do_reset")
         held = observe[observe.index("cell.held is not None and cell.held[0] is obj"):observe.index("was_running")]
         self.assertIn("if cell is not None and cell.held is not None", observe)
         self.assertLess(held.index("model.observe_held(frame)"), held.index("state.update(pouch=None"))
         self.assertIn("return", held[:held.index("state[\"carried\"]")])
         self.assertNotIn("model.reset()", held)
-        self.assertIn('cell.suck(closed, state["pouch"])', STAGE_SOURCE)
+        self.assertNotIn('cell.suck(closed, state["pouch"])', STAGE_SOURCE)
+        self.assertIn("cell.suck_nearest(candidates)", STAGE_SOURCE)
 
 if __name__ == "__main__":
     unittest.main()
