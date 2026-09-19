@@ -72,7 +72,7 @@
 | `/amr_1/gripper/state` (`GripperState`) | #278 stage | #286 adapter | #291 arm | 스테이지 `--gripper-command-seq`(`--ur5 --mode ros`) + launch `gripper_command_seq:=true` + 팔 `gripper_observation:=state` | `test_pharmacy_gripper_seq.py`, `test_isaac_adapter.py`, `test_ur5_pick_gripper_state.py` | 미실행(#240 L3-3 계획) | #286 코드, #278·#291 본문 |
 | `/amr_1/gripper/command_seq` (`GripperCommand`) | #291 arm(기존 Bool 에도 같은 값) | #286 adapter | #278 stage | 위와 같음 | 위와 같음 | 미실행 | #286 코드, #278·#291 본문 |
 | `/amr_1/arm/clear_of_belt` (`ArmClearance`) | #282 arm. 판정 로직 #266, 통로 상자 순수 함수 #281(sim) | — (ROS 직접) | #290 orchestrator | 팔 `arm_clearance_enabled` + 기하 파라미터(기본값 없음) | `test_arm_clearance_node.py`·`test_arm_clearance_state.py`·`test_belt_lane_clearance.py`·`test_clearance.py` | 미실행 | #290 코드, 나머지 본문 |
-| `/amr_1/base/docked` (`DockingState`) | #300(열림, Draft) | — | 없음 | #300 에서 opt-in | #300 | 미실행 | 본문 |
+| `/amr_1/base/docked` (`DockingState`) | #300 fleet(머지됨, `2c68b73` 기준). 판정은 `docking_state.judge` | — (ROS 직접) | 없음 | fleet `publish_docking_state`(기본 false). `amcl_max_age_s` 기본 0(미정)이라 켜도 L3 전에는 늘 UNKNOWN | `test_docking_state.py`, `test_fleet_nav2_l2.py` | 미실행 | 코드(fleet_node·docking_state import), 나머지 본문 |
 
 ### 11.7 모드별 증거와 시험 벡터
 
@@ -107,7 +107,7 @@
 | 토폴로지 로드 검증과 두 정거장 사이 경로 | #273 `topology.py` | **아니오.** fleet 은 `is_terminal` 만 쓴다 | `test_topology.py` | 미실행 | 코드 |
 | `hospital_topology.yaml` | 없음 | — | — | — | 코드(`rokey_p3_description/config/` 에 `zones.yaml` 만 있다) |
 | 문·통로 통과 판정 | #263 `passage.py` | 아니오(새 파일만) | `test_passage.py` | 미실행 | 코드 |
-| zones readiness(공차·유한값·필수 zone) | #242 `readiness.py` | 아니오(새 파일만) | `test_readiness.py` | 미실행 | 코드 |
+| zones readiness(공차·유한값·필수 zone) | #242 `readiness.py` | fleet 에 `publish_docking_state` 를 켤 때만. #300 의 `docking_state` 판정이 `readiness.zone_reasons` 를 쓴다(`2c68b73` 기준). 끄면 어느 노드도 쓰지 않는다 | `test_readiness.py`, `test_docking_state.py` | 미실행 | 코드 |
 | 하위 goal token·epoch·종결 판정 | #250 `goal_guard.py`, #258 이 fleet 에 연결 | 예(실물 fleet) | `test_goal_guard.py` | 미실행 | 코드(fleet_node import) |
 | 병동 주행 계층 경로 연결 | RFC 0001(#304, proposed) | — | — | — | 본문 |
 
