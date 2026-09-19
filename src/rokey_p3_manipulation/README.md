@@ -27,6 +27,15 @@ M0609 의 USD·URDF·Lula robot description YAML 은 [sim README 의 9/17 자산
     - `pick_timeout_s`(`60.0`, 계약 7절), `detection_timeout_s`(`5.0`), `detection_max_age_s`(`1.0`, 계약 2.4절), `approach_height_m`(`0.10`)
     - `grasp_z_offset_m`·`place_z_offset_m`(`0.0`), `grasp_settle_s`(`0.5`), `release_settle_s`(`0.3`)
     - `scan_timeout_s`(`30.0`, 계약 7절), `tag_standoff_m`(`0.0`. 0 이면 `ScanTag` 를 시도하지 않고 `UNREADABLE`)
+  - 선택(opt-in) `arm_clear_of_belt`(계약 11.6): `arm_clearance_enabled`(`false`). 켜면 `/<robot>/arm/clear_of_belt`(`ArmClearance`,
+    `arm_clearance_rate_hz` 10 Hz)를 내고 `/<robot>/gripper/state`(`GripperState`)를 받는다. 끄면 토픽·구독을 만들지 않는다.
+    - 판정은 `belt_lane_clearance.judge`: 실측 `joint_states` FK 의 링크 6 + 공구 + 파지물 vs 통로 상자 → UNKNOWN/CLEAR/INTRUDING.
+    - 기하 파라미터는 **기본값이 없다**(비었거나 음수 = 미설정 → UNKNOWN): `arm_clearance_lane_frame`, `arm_clearance_lane_lower/upper`(3),
+      `arm_clearance_link_radii`(6), `arm_clearance_tool_length_m`, `arm_clearance_tool_radius_m`, `arm_clearance_payload_size/center`(3).
+      `arm_clearance_region` 은 로그용 이름이다.
+    - epoch = 마지막 `RESET_DONE`(리셋 전 1). 이벤트를 하나도 못 받았으면 내지 않고, barrier 중에는 UNKNOWN. seq 는 joint_states stamp 가 앞으로 갔을 때만 +1.
+    - 파지 여부는 `GripperState` 로만 본다(Bool `holding` 은 쓰지 않는다). 모르면 링크·공구가 이미 닿을 때만 INTRUDING, 아니면 UNKNOWN.
+    - **L3 에서 FK↔TCP 대조 전에는 CLEAR 를 다음 배출 허가의 근거로 쓰지 않는다.**
 - **종료(`destroy_node`·SIGINT)는 리셋이 아니다**(orchestrator #111 과 같은 규칙). `arm`·`m0609_arm` 둘 다 `destroy_node` 가 먼저 `close()` 를 부른다.
   실행 중 `PickPouch`·`ScanTag`·`Refill` 은 대기·이동이 곧바로 끝나 abort 로 닫고(PickPouch outcome 은 `timeout`), 홈 복귀도 멈춘다.
   그 뒤로는 관절·그리퍼 명령과 이벤트를 내지 않는다. **그리퍼는 그대로 둔다** — M0609 는 캐니스터를 쥔 채 멈출 수 있고 로그 한 줄에 남긴다.
