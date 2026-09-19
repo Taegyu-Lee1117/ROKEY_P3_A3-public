@@ -2,7 +2,7 @@
 # from the same model state. Every enum is 0 = UNKNOWN: a default message means "not known", never
 # "empty" or "stopped". Receivers drop other epochs and treat a seq that does not increase as stale.
 std_msgs/Header header       # stamp = sim time the observation was made (not the publish time)
-uint32 epoch                 # current orchestrator epoch (last RESET_DONE)
+uint32 epoch                 # epoch of the last RESET_DONE seen (1 before any reset), not RESET_BEGIN
 uint32 seq                   # physics-step count within the epoch; does not grow while the clock stalls
 
 string request_id            # request that dispensed the pouch on the belt; empty when none

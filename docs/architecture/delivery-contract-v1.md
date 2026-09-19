@@ -730,15 +730,18 @@ isaac: `POUCH_LOST`(추적 소실·벨트 밖 이탈), `BELT_AT_END_TIMEOUT`(종
 | `/pharmacy/belt/observation` (Isaac 쪽 `/isaac/pharmacy/belt_observation`) | `BeltObservation` | isaac | H, 5 Hz | `request_id`·`order_id`(operation), `mode`, `occupancy`, `pouch_motion`, `belt_motion`, `belt_command_applied` |
 | `/amr_1/gripper/state` | `GripperState` | isaac | H, 10 Hz | `state`(RELEASED/HELD), `mode`(VIRTUAL/PHYSICAL), `last_applied_command_seq` |
 | `/amr_1/gripper/command_seq` | `GripperCommand` | arm | R | `command_seq`, `close`. arm 은 기존 `gripper/command` 에도 같은 값을 낸다. isaac 은 이 토픽이 오면 이것만 적용한다 |
-| `/amr_1/arm/clear_of_belt` | `ArmClearance` | arm | H, 10 Hz | `clearance`(CLEAR/INTRUDING), `region`. 실측 관절 FK + 링크·파지물 vs 통로 상자(상자 치수는 simulation 제공) |
+| `/amr_1/arm/clear_of_belt` | `ArmClearance` | arm | H, 10 Hz | `clearance`(CLEAR/INTRUDING), `region`, `margin_m`, `detail`. 실측 관절 FK + 링크·파지물 vs 통로 상자(상자 치수는 simulation 제공) |
 | `/amr_1/base/docked` | `DockingState` | navigation | H, 5 Hz | `docking`(DOCKED/NOT_DOCKED), `zone_id`. 도킹 공차 충족. `base/stopped` 의 뜻은 바꾸지 않는다 |
 
 다섯 타입의 공통 규칙:
 - 상태 enum 은 `uint8` 이고 **0 = UNKNOWN** 이다. 기본값 메시지는 "모름"이지 "비었다·섰다·쥐었다"가 아니다. 그래서 상태에 `bool` 을 쓰지 않는다(`GripperCommand.close` 는 명령이라 예외).
 - `header.stamp` = 관측을 만든 sim time(발행 시각이 아니다).
-- `epoch` = orchestrator 의 지금 epoch 다. 다르면 버린다.
+- `epoch` = 발행 노드가 본 **마지막 `RESET_DONE` 의 epoch** 다(리셋 전은 1). `RESET_BEGIN` 을 받았다고 올리지 않는다. 수신 쪽은 자기 epoch 와 다르면 버린다.
 - `seq` = 같은 epoch 안에서 줄지 않는 순번이다. `BeltObservation`·`GripperState` 의 seq 는 물리 step 기준이라 clock 이 멈추면 늘지 않는다. 수신 쪽은 seq 가 늘지 않으면 신선하지 않은 것으로 본다.
-- 흡착 확인 = `state=HELD` 이고 `last_applied_command_seq` 가 닫기 명령의 `command_seq` 이상. 명령 전의 HELD 는 파지로 인정하지 않는다.
+- 흡착 확인 = `state=HELD` 이고 `last_applied_command_seq` 가 닫기 명령의 `command_seq` 이상. 명령 전의 HELD 는 파지로 인정하지 않는다. 해제 확인 = `state=RELEASED` 이고 열기 명령의 seq 이상.
+- `GripperCommand.command_seq` 는 `RESET_DONE` 마다 arm·isaac 둘 다 0 에서 다시 센다. isaac 은 같은 epoch 에서 마지막으로 적용한 seq 이하의 명령을 무시한다(재전송 멱등).
+- 물리 경로의 흡착 입력은 `GripperState` 뿐이다. 기존 `gripper/holding`(Bool)으로는 파지·해제를 판정하지 않는다.
+- `ArmClearance` 는 리셋 barrier(`RESET_BEGIN`~`RESET_DONE`) 동안 UNKNOWN 이다. `margin_m` 은 통로 상자까지의 최소 거리(안이면 음수, 모르면 NaN)이고, `detail` 은 사람이 읽는 메모라 판정에 쓰지 않는다.
 - `DockingState` 는 zone 공차가 0·미설정이면 DOCKED 를 내지 않는다(UNKNOWN).
 
 토픽별 규칙:

@@ -1,7 +1,9 @@
 # Suction gripper observation. Contract v1 section 11.6, published next to <robot>/gripper/holding (Bool).
 # A grasp counts only when state is HELD and last_applied_command_seq has reached the close command.
+# A release counts only when state is RELEASED and last_applied_command_seq has reached the open command.
+# The arm drops messages from another epoch. Both sides restart seq at 0 on RESET_DONE.
 std_msgs/Header header       # stamp = sim time the observation was made
-uint32 epoch                 # current orchestrator epoch (last RESET_DONE)
+uint32 epoch                 # epoch of the last RESET_DONE seen (1 before any reset), not RESET_BEGIN
 uint32 seq                   # physics-step count within the epoch
 uint32 last_applied_command_seq  # last GripperCommand.command_seq applied; 0 = none yet in this epoch
 
