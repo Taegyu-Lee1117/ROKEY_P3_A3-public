@@ -10,6 +10,9 @@
 
 이 문서는 저장소 밖 작업 메모(작전 `_ops` 26·27번)에 있던 F3 설계를 옮긴 것이다. **결정된 것**과 **제안**을 나눠 적는다. 값은 하나도 채우지 않았다.
 
+- 계층 경로는 병동에서 병실 문을 지나 침상으로, 경유 zone 을 차례로 가는 것이다.
+- costmap 은 Nav2 가 장애물을 그리는 지도다. 리셋 뒤 이것을 비우는 것이 계약 6절 4단계다.
+
 ## 1. 질문
 
 병동 구간(최종 시연 9/29)에서 fleet 이 다음 세 가지를 어떻게 하는가.
@@ -22,7 +25,8 @@
 
 | 내용 | 출처 |
 | --- | --- |
-| 경유 전용 zone id: `door_xN`(병실 문 접근점, `room_a1` ↔ `door_a1`), `cp_x`(병동 checkpoint, `ward_a` ↔ `cp_a`). 종단은 `load`·`dock_N`·`bed_xN`·`station_x` 이고, `door_*`·`cp_*`·`room_*` 은 목적지가 되지 않는다 | 계약 3절(#270), 정규식 #273 |
+| 경유 id 는 `door_xN`(병실 문 접근점)·`cp_x`(병동 checkpoint)다. 종단은 `load`·`dock_N`·`bed_xN`·`station_x` 다 | 계약 3절(#270) |
+| `door_*`·`cp_*`·`room_*` 은 목적지가 되지 않는다 | #273·#285 |
 | 토폴로지 파일은 `hospital_topology.yaml` 하나다. 좌표 없이 zone id 만 참조하고, 판본은 manifest 해시로 본다 | 계약 3절 |
 | 미측정 값은 `null`(0 으로 채우지 않음)이고 그 경로는 `ready=false` 다. 좌표 0 은 유효하다 | 계약 3절 |
 | 경로 계산은 차단 edge 집합(기본 빈 집합)을 인자로 받는다. 방문 순서는 트립 FSM 의 정거장 순서이고, 연속한 두 정거장 사이만 계산한다 | 계약 3절, `topology.plan`(#273) |
@@ -31,15 +35,15 @@
 | fleet 은 경유 전용 zone 을 GoToZone 목적지로 받지 않는다 | #285 |
 | 프레임 기준점(`pharmacy/belt_end`·`<zone>/cabinet`·`deck_slot_N`)은 "물체가 놓이는 윗면의 중심"이다 | 재범 결정 23(9/20), #287 |
 
-"종단 zone 을 경유로 쓰는 edge" 는 `load`↔`dock_1` 같은 정상 edge 와 로드 시점에 구분되지 않는다. 그래서 `topology.plan` 은 이것을 **경로 중간에 종단을 두지 않는 규칙**으로 구현했다(#273 본문). 이 해석을 통합·정비가 확인했는지는 이 문서 작성 시점에 기록을 찾지 못했다.
+"종단 zone 을 경유로 쓰는 edge" 는 `load`↔`dock_1` 같은 정상 edge 와 로드 시점에 구분되지 않는다. 그래서 `topology.plan` 은 이것을 **경로 중간에 종단을 두지 않는 규칙**으로 구현했다(#273). 계약 3절도 같은 뜻으로 고쳐졌다(#277): 경로 계산에서 종단은 시작·끝에만 오고, 종단끼리 잇는 edge 는 정상이며, 로드에서 거부하는 것은 "종단 zone 을 경유 정지점으로 지정한 파일"이다.
 
 ## 3. 제안 (결정 아님)
 
 ### 3.1 fleet 이 계층 경로를 쓰는 방법
 
-- 외부 `GoToZone`(zone_id 하나)은 그대로 둔다. fleet 안에서 `topology.plan(현재 zone, 목적지)` 로 경유 zone 목록을 얻어 차례로 간다.
-  - 첫 버전은 경유 zone 마다 `NavigateToPose` 를 보낸다.
-  - `ComputePathThroughPoses → FollowPath` 로 옮기는 것(#232 계획 6절)은 Jazzy 설치본에서 필드를 확인한 뒤에 한다.
+- 외부 `GoToZone` 은 zone_id 하나 그대로다.
+- fleet 안에서는 `topology.plan(현재 zone, 목적지)` 로 경유 목록을 얻어 차례로 간다. 첫 버전은 경유마다 `NavigateToPose` 다.
+- `ComputePathThroughPoses → FollowPath`(#232 계획 6절)는 나중 후보다. Jazzy 설치본에서 필드를 확인한 뒤에 한다.
 - `arrived=true` 는 종단에서만 낸다. 경유 zone 에서는 공차·정지 판정을 하지 않는다. `stops`(문 앞 정지) zone 에서만 멈춘다.
 - 제한 시간은 GoToZone 하나에 하나(계약 7절)를 쓴다. 경유마다 초기화하지 않는다.
 - 현재 zone 을 정하는 방법이 필요하다(마지막 도착 zone). 리셋 뒤에는 `dock_k` 다.
@@ -87,7 +91,7 @@ Nav2 기본 BT 에는 spin·backup 이 있다(`nav2_params.yaml`). 계약 7절�
 
 - **주행 L3 의 대상이 없다.** main 의 Isaac 합성 stage 에는 이동 베이스(dummy x/y/yaw 구동, 라이다, joint_states)가 없다. UR5 는 고정 받침 위의 대역이다.
   - "합성 stage 의 이동 베이스 담당"은 재범의 열린 결정이다(#239).
-  - 장면의 `ridgeback_ur5` articulation 을 끄지 않고 WARN 으로 둔다는 재범 결정 22 는 작전 메모로 전달받았다. 저장소 안의 기록 위치는 확인하지 못했다.
+  - 장면의 `ridgeback_ur5` articulation 은 끄지 않고 WARN 으로 둔다. 끌지 말지는 이동 베이스 담당이 정해지면 다시 정한다(재범 결정 22, [#239 기록](https://github.com/jaebeom/ROKEY_P3_A3/issues/239#issuecomment-5744099836)).
 - 그래서 경로·도킹·문 통과·costmap 초기화는 **전부 L3 미실행**이다. 지금까지의 검증은 L1(순수 로직)과 L2(fake Nav2)뿐이다.
 
 ## 7. 검증 계획
