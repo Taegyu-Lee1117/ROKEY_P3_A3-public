@@ -21,6 +21,11 @@ BELT = "/isaac/pharmacy/belt"
 EVENTS = "/isaac/events"
 PICK_NOTICE = "/isaac/pharmacy/pick_notice"  # adapter -> Isaac: the arm reported POUCH_PICKED (added 9/17, v stays 1)
 PICK_SOURCES = ("POUCH_PICKED",)
+# Isaac -> adapter: contract 11.6 BeltObservation, opt-in (--belt-observation). Field names and enum integers are
+# those of BeltObservation.msg; header.stamp is "stamp" as on the other topics.
+BELT_OBSERVATION = "/isaac/pharmacy/belt_observation"
+OBSERVATION_ENUMS = {"mode": 3, "occupancy": 2, "pouch_zone": 3, "pouch_motion": 2, "belt_motion": 2,
+                     "belt_command_applied": 2}  # field -> largest value
 
 # QoS per topic: (reliability, durability, depth). Belt mirrors contract H, events mirror the latched /events.
 QOS = {
@@ -31,6 +36,7 @@ QOS = {
     BELT: ("reliable", "volatile", 1),
     EVENTS: ("reliable", "transient_local", 500),
     PICK_NOTICE: ("reliable", "volatile", 10),
+    BELT_OBSERVATION: ("reliable", "volatile", 1),
 }
 
 # Field name -> accepted Python types. "v" is the schema version on every message.
@@ -43,6 +49,9 @@ SCHEMAS = {
     EVENTS: {"v": int, "stamp": dict, "name": str, "request_id": str, "order_id": str, "robot_id": str,
              "epoch": int, "detail": str},
     PICK_NOTICE: {"v": int, "stamp": dict, "epoch": int, "order_id": str, "source": str},
+    BELT_OBSERVATION: {"v": int, "stamp": dict, "epoch": int, "seq": int, "request_id": str, "order_id": str,
+                       "mode": int, "occupancy": int, "pouch_zone": int, "pouch_motion": int, "belt_motion": int,
+                       "belt_command_applied": int},
 }
 
 UINT32_MAX = 2**32 - 1
@@ -89,6 +98,12 @@ def validate(topic, message):
                 problems.append("stamp must be {sec: int, nanosec: int}")
             elif not 0 <= st["nanosec"] < 1_000_000_000:
                 problems.append("stamp.nanosec out of range")
+        if topic == BELT_OBSERVATION:
+            if not 0 <= message["seq"] <= UINT32_MAX:
+                problems.append("seq out of uint32 range")
+            for field, largest in OBSERVATION_ENUMS.items():
+                if not 0 <= message[field] <= largest:
+                    problems.append(f"{field} must be 0..{largest}")
         if topic == DISPENSE_REQUEST and not message["request_id"]:
             problems.append("request_id is empty")
         if topic == PICK_NOTICE:
