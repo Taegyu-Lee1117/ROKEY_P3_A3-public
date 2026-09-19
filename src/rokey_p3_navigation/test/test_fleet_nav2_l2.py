@@ -16,6 +16,7 @@ CI 는 패키지 시험을 순서대로(--executor sequential) 돌리고 발견 
 """
 
 import importlib.util
+import os
 import threading
 import time
 
@@ -111,7 +112,13 @@ class Driver(Node):
 
 
 class Rig:
-    """노드들을 한 MultiThreadedExecutor 로 돌린다."""
+    """노드마다 따로 executor 를 돌린다. 실제로는 fleet·Nav2·orchestrator 가 서로 다른 프로세스다.
+
+    한 executor 에 모두 넣으면 fleet 의 실행 콜백(Nav2 결과 대기)과 fake Nav2 의 실행 루프·수락 지연이
+    스레드를 하나씩 붙잡는다. 기본 스레드 수는 CPU 수라서 2 코어 러너에서는 fleet 의 5 Hz tick 이 돌 스레드가 없다.
+    #258 의 첫 CI(run 35454654056)가 그랬다: 취소한 GoToZone 을 fleet 이 teardown 에서 fake 루프가 끝난 뒤에야 봤다.
+    fleet 의 executor 는 `fleet_node.main` 과 같은 기본값(`MultiThreadedExecutor()`)을 쓴다.
+    """
 
     def __init__(self, namespace, tmp_path):
         zones = tmp_path / 'zones.yaml'
@@ -125,15 +132,17 @@ class Rig:
         self.fleet = FleetNode()
         self.driver = Driver(namespace)
         self.nav2 = None
-        self.executor = MultiThreadedExecutor()
-        self.executor.add_node(self.fleet)
-        self.executor.add_node(self.driver)
-        self.thread = threading.Thread(target=self.executor.spin, daemon=True)
-        self.thread.start()
+        self.executors = {'fleet': MultiThreadedExecutor(), 'driver': MultiThreadedExecutor(num_threads=2),
+                          'nav2': MultiThreadedExecutor(num_threads=4)}
+        self.executors['fleet'].add_node(self.fleet)
+        self.executors['driver'].add_node(self.driver)
+        self.threads = [threading.Thread(target=executor.spin, daemon=True) for executor in self.executors.values()]
+        for thread in self.threads:
+            thread.start()
 
     def start_nav2(self, **kwargs):
         self.nav2 = FakeNav2(self.namespace, **kwargs)
-        self.executor.add_node(self.nav2)
+        self.executors['nav2'].add_node(self.nav2)
         return self.nav2
 
     def wait_ready(self, timeout_s=10.0):
@@ -153,8 +162,10 @@ class Rig:
             self.nav2.stop.set()
         nodes = [node for node in (self.nav2, self.driver, self.fleet) if node is not None]
         _until(lambda: not self.fleet._accepted, 5.0, 'fleet 의 GoToZone 이 안 끝났다')
-        self.executor.shutdown(timeout_sec=5.0)
-        self.thread.join(timeout=5.0)
+        for executor in self.executors.values():
+            executor.shutdown(timeout_sec=5.0)
+        for thread in self.threads:
+            thread.join(timeout=5.0)
         for node in nodes:
             for entity in list(node.waitables):
                 if isinstance(entity, (ActionServer, ActionClient)):
@@ -174,7 +185,8 @@ def _until(condition, timeout_s, message):
 def _result(handle, timeout_s):
     """(status, message, 받은 wall 시각)."""
     future = handle.get_result_async()
-    _until(future.done, timeout_s, f'{timeout_s:g} s 안에 GoToZone 결과가 오지 않았다')
+    _until(future.done, timeout_s,
+           f'{timeout_s:g} s 안에 GoToZone 결과가 오지 않았다(os.cpu_count={os.cpu_count()})')
     response = future.result()
     return response.status, response.result.message, time.monotonic()
 
