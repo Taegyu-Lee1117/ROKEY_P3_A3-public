@@ -9,7 +9,7 @@ M0609 캐니스터 보충, UR5 의 벨트 끝 픽과 침상·스테이션 플레
 | --- | --- | --- |
 | UR5 `arm` | 목표 손끝 자세를 `ur5_kinematics.solve_ik()` 로 풀고, 현재 관절값에서 해까지 관절 공간으로 보간 | 수치 IK 안에서 FK 로 예상 손끝 자세와 목표의 오차를 계산한다. FK 로 팔을 제어하는 경로는 아니다 |
 | M0609 ROS `m0609_arm` v0·v1 (`scene_version:=1`) | 파라미터(v0) 또는 레일 teach 파일(v1, `rail_enabled`)의 관절 waypoint 를 순서대로 보간 | 기본값은 `joint_states` 로 각 waypoint 도착을 확인한다. 실행 중 IK·충돌 검사는 없다. v1 은 TCP 최고 속도만 FK 로 본다(#165) |
-| M0609 ROS `m0609_arm` v2 (`scene_version:=2`) | 스테이지 재고 JSON 의 칸·수납 자세를 `m0609_kinematics` IK 로 풀고, 링크 OBB 여유(`clearance`)가 가장 큰 해를 고른다(#177·#186) | 계획은 inventory 를 받으면 16칸을 미리 푼다. 실행은 v1 레일 단계 규칙(접힌 자세에서만 레일, 도착 대기, 낙하 감시)을 그대로 쓴다. master02 실습7-a4·7-a5·7-b·8 에서 돌렸다 |
+| M0609 ROS `m0609_arm` v2 (`scene_version:=2`) | 모듈은 전체 경로 제약을 통과한 유한 후보의 예상 이동시간을 비교한다(#229). 원통은 기존 IK·여유 거리 계획을 쓴다(#177·#186) | 모듈은 수평 운반·충돌 검사·정지와 파지 관측을 기본 적용한다. guarded 경로의 Isaac L3는 미실행이다. master02 실습7-a4·7-a5·7-b·8은 기존 경로의 기록이다 |
 | M0609 Isaac `selfdemo` | Lula IK 로 목표 TCP 자세를 풀고 도달한 관절값을 `teach` 후보로 기록 | 별도 Isaac 실행이다. ROS `m0609_arm` 이 Lula 를 호출하지는 않는다 |
 
 M0609 의 USD·URDF·Lula robot description YAML 은 [sim README 의 9/17 자산 확인](../../sim/README.md#배치--임시-시나리오-자리)에 기록된 현장 파일이다. 이 저장소에는 없다. DH 를 직접 확인하지 않았다는 사실은 **자체 DH 모델의 미확인 상태**이며, Lula IK 에 필요한 모델 파일이 없다는 뜻은 아니다.
@@ -227,12 +227,23 @@ ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true -p rai
 
 ### 레일 보충 v2 (`scene_version:=2`)
 
-**모듈 경로 검토 후보:** `v2_guarded_module_path:=true`는 모듈 파지 후 수평 운반,
-전체 레일 경로 충돌 검사와 예상 이동시간 비교, LIN 진입/후퇴, 정지·파지·해제 관측을 사용하는 별도 모드다.
-기본값은 false이며 아래 기존 v2 실측 결과를 이 모드의 검증으로 사용하면 안 된다.
+**모듈 기본 경로:** `v2_guarded_module_path`는 `scene_version:=2`, `use_sim_time:=true`,
+`open_loop:=false`인 지원 환경에서 기본 **true**다.
+모듈 파지 후 수평 운반, 전체 레일 경로 충돌 검사와 예상 이동시간 비교, LIN 진입/후퇴,
+정지·파지·해제 관측을 사용한다. wall-clock 또는 open-loop의 기존 v2 실행은 기본 false로 유지한다.
+지원 환경 밖에서 guarded true를 명시하면 노드 기동을 거부한다.
+`tools/demo_v2.sh`는 기존 시연 경로를 명시적으로 선택한다(false).
+새 경로를 시연 스크립트로 검증할 때만 `P3_V2_GUARDED_MODULE_PATH=true`로 선택한다.
+`-p v2_guarded_module_path:=false`를 명시하면 기존 v2 경로로 돌아간다.
+v0·v1에서는 기본 false이고 명시적인 true는 기동 오류다. `scene_version` 자체의 기본값은 계속 1이다.
+기본값 변경 범위·복귀 명령은 [기본 활성화 검토](../../docs/analysis/2026-09-18-jaebeom-module-default-codex-review.md)에 있다.
+이 경로의 Isaac L3는 미실행이며 아래 기존 v2 실측 결과를 이 모드의 검증으로 사용하면 안 된다.
 계산 예제·동작 차이·제조사 문서 검토·L3 절차는
 [모듈 경로 검토](../../docs/analysis/2026-09-18-jaebeom-module-path-codex-review.md)에 있다.
 실기 순응 제어나 힘/토크 E-Stop은 구현하지 않았다. 실패하면 hold를 요청하고 RESET_DONE 전 자동 홈 복귀를 막는다.
+
+**아래 기존 계획·단계·실측 설명의 범위:** 원통과 `v2_guarded_module_path:=false`로 실행하는 모듈.
+기본 guarded 모듈의 자세·단계·시간은 위 모듈 경로 검토를 따른다.
 
 재범 9/18: 레일 3축(x·y·z), 약통 2종(원통 `cylinder`·모듈 `module`), 선반 4개 16칸, 수납 2종(원형 수납통·조제기 모듈 구멍),
 5분 연속 투입, 선반 칸 랜덤 파지. 스테이지는 Simu `--preset demo-ros-refill-v2`(#170). **새 파라미터로만 켜진다.** 기본값(`1`)·#165 레일 모드·레일 끔은 그대로다.
@@ -298,7 +309,8 @@ ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true -p rai
   ```
 
 - 파라미터(기본값): `scene_version`(1), `inventory_topic`(`/m0609/shelf/inventory`), `v2_rail_joint_names`(rail_x·rail_y·rail_z), `v2_rail_max_speed`(0.8 ×3), `v2_rail_max_accel`(1.0 ×3),
-  `v2_seed`(0), `v2_ik_seeds`(12), `v2_min_clearance`(0.01), `v2_max_skips`(3), `v2_collision_file`(설치된 `config/m0609_collision.yaml`).
+  `v2_seed`(0), `v2_ik_seeds`(12), `v2_min_clearance`(0.01), `v2_max_skips`(3), `v2_collision_file`(설치된 `config/m0609_collision.yaml`),
+  `v2_guarded_module_path`(v2·sim time·closed-loop에서는 true, 그 외 기본 false; 시연 스크립트는 false를 명시).
   팔 관절 속도·가속·TCP 상한·명령 주기·settle 은 v1 레일 표와 같은 파라미터다. 계획 제약(`scene_v2.DEFAULT_PARAMS`)은 파라미터가 아니고 코드 값이다.
 
   | 계획 값 | 기본 | 뜻 |

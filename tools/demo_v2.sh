@@ -24,6 +24,7 @@
 #   P3_WEB_PY           웹 백엔드 python(기본: $P3_REPO/web/backend/.venv/bin/python)
 #   P3_WEB_HOST/PORT    웹 bind(기본 127.0.0.1 / 8000)
 #   P3_V2_SEED          팔 v2_seed(기본 7)
+#   P3_V2_GUARDED_MODULE_PATH  기본 false(기존 시연 경로). 새 경로 L3 실행은 true 로 명시한다
 #   P3_RUN_HOST         run ID 호스트 칸(기본: hostname)
 #   P3_LOG_DIR          로그 디렉토리(기본: $HOME/p3_demo_logs). 파일 이름에 기동 시각이 붙는다
 #   P3_SESSION_PREFIX   tmux 세션 이름 앞부분(기본 p3v2 → p3v2-stage·-arm·-stack·-web·-cap·-browser)
@@ -54,6 +55,7 @@ P3_WEB_PY=${P3_WEB_PY:-$P3_REPO/web/backend/.venv/bin/python}
 P3_WEB_HOST=${P3_WEB_HOST:-127.0.0.1}
 P3_WEB_PORT=${P3_WEB_PORT:-8000}
 P3_V2_SEED=${P3_V2_SEED:-7}
+P3_V2_GUARDED_MODULE_PATH=${P3_V2_GUARDED_MODULE_PATH-false}
 P3_RUN_HOST=${P3_RUN_HOST:-$(hostname)}
 P3_LOG_DIR=${P3_LOG_DIR:-$HOME/p3_demo_logs}
 P3_SESSION_PREFIX=${P3_SESSION_PREFIX:-p3v2}
@@ -124,10 +126,19 @@ stage_cmd() {
   return 0
 }
 
+validate_arm_mode() {
+  [[ -n ${P3_ARM_CMD:-} ]] && return 0      # 전체 명령 덮어쓰기는 자체 설정을 따른다
+  case "$P3_V2_GUARDED_MODULE_PATH" in
+    true|false) return 0 ;;
+    *) say 'P3_V2_GUARDED_MODULE_PATH 는 true 또는 false 여야 한다'; return 2 ;;
+  esac
+}
+
 arm_cmd() {
   if [[ -n ${P3_ARM_CMD:-} ]]; then printf '%s' "$P3_ARM_CMD"; return; fi
   printf '%s && ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true -p scene_version:=2 -p v2_seed:=%q' \
     "$(ros_env)" "$P3_V2_SEED"
+  printf ' -p v2_guarded_module_path:=%q' "$P3_V2_GUARDED_MODULE_PATH"
 }
 
 stack_cmd() {
@@ -305,6 +316,7 @@ tree_info() {  # 지금 띄우는 것이 고친 그것인지(작전 공통 규�
 
 cmd_up() {
   need P3_DOMAIN P3_M0609 P3_DISPENSER_FILE
+  validate_arm_mode || exit 2
   command -v tmux >/dev/null || { say "tmux 가 없다"; exit 2; }
   mkdir -p "$P3_LOG_DIR"
   preflight || exit 3
@@ -378,7 +390,7 @@ cmd_status() {
 cmd_env() {
   for name in P3_DOMAIN P3_M0609 P3_DISPENSER_FILE P3_REPO P3_INSTALL P3_ORDER_POOL P3_ZONES P3_ISAAC_PY \
       P3_ISAAC_BRIDGE_LIB P3_FASTDDS_PROFILE P3_WEB_PY P3_WEB_HOST P3_WEB_PORT P3_V2_SEED P3_RUN_HOST P3_LOG_DIR \
-      P3_SESSION_PREFIX P3_SCREEN_SIZE P3_STAGE_ARGS P3_BROWSER P3_BROWSER_WIDTH P3_BROWSER_HEIGHT P3_WEB_QUERY \
+      P3_V2_GUARDED_MODULE_PATH P3_SESSION_PREFIX P3_SCREEN_SIZE P3_STAGE_ARGS P3_BROWSER P3_BROWSER_WIDTH P3_BROWSER_HEIGHT P3_WEB_QUERY \
       P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN; do
     printf '%-20s %s\n' "$name" "${!name:-(없음)}"
   done
@@ -386,6 +398,7 @@ cmd_env() {
 
 cmd_cmds() {
   need P3_DOMAIN P3_M0609 P3_DISPENSER_FILE
+  validate_arm_mode || exit 2
   STAMP='<기동시각>'
   for role in "${ROLES[@]}"; do printf '%s: %s\n\n' "$role" "$("${role}_cmd")"; done
 }

@@ -1,4 +1,4 @@
-"""Opt-in module failures must not fall through the node's legacy homing path."""
+"""Guarded module failures must not fall through the node's legacy homing path."""
 
 import json
 import threading

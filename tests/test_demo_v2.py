@@ -47,12 +47,39 @@ class DemoV2Tests(unittest.TestCase):
         self.assertNotIn('--window-half', lines['stage'])              # 이 트리의 스테이지가 모르면 넘기지 않는다
         self.assertIn('창 인자를 넘기지 않는다', out.stderr)
         self.assertIn('m0609_arm --ros-args -p use_sim_time:=true -p scene_version:=2 -p v2_seed:=7', lines['arm'])
+        self.assertIn('-p v2_guarded_module_path:=false', lines['arm'])
         for part in ('use_isaac_adapter:=true', 'pharmacy_only:=true', 'publish_clock:=false', 'emulate_m0609:=false',
                      'use_stub_m0609:=false', 'dispenser_file:=/cfg/dispenser_refill.yaml'):
             self.assertIn(part, lines['stack'])
         self.assertIn('--host 127.0.0.1 --port 8000 --allow-commands', lines['web'])
         for role in ('arm', 'stack', 'web'):
             self.assertIn('export ROS_DOMAIN_ID=41', lines[role])
+
+    def test_guarded_demo_requires_explicit_selection(self):
+        result = run('cmds', env={**REQUIRED, 'P3_V2_GUARDED_MODULE_PATH': 'true'})
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn('-p v2_guarded_module_path:=true', result.stdout)
+        shown = run('env').stdout
+        self.assertRegex(shown, r'P3_V2_GUARDED_MODULE_PATH +false\n')
+
+    def test_invalid_guarded_selection_is_rejected_before_starting_any_role(self):
+        with tempfile.TemporaryDirectory() as root:
+            logs = Path(root) / 'not-created'
+            for value in ('TRUE', '1', 'typo', ''):
+                for command in ('cmds', 'up'):
+                    with self.subTest(value=value, command=command):
+                        result = run(command, env={**REQUIRED, 'P3_LOG_DIR': str(logs),
+                                                  'P3_V2_GUARDED_MODULE_PATH': value})
+                        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+                        self.assertIn('P3_V2_GUARDED_MODULE_PATH', result.stdout)
+                        self.assertFalse(logs.exists())
+
+    def test_custom_arm_command_remains_authoritative(self):
+        result = run('cmds', env={**REQUIRED, 'P3_ARM_CMD': 'custom-arm --mode fixed',
+                                  'P3_V2_GUARDED_MODULE_PATH': 'ignored'})
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn('arm: custom-arm --mode fixed\n', result.stdout)
+        self.assertNotIn('v2_guarded_module_path:=', result.stdout)
 
     def test_screen_size_splits_isaac_left_and_browser_right(self):
         with tempfile.TemporaryDirectory() as repo:
