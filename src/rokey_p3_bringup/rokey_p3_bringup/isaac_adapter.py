@@ -4,9 +4,10 @@ Isaac Sim 5.1 내부 Python(3.11)은 rokey_p3_interfaces 를 import 하지 못�
 이 노드가 계약 타입으로 옮긴다. 켜면 orchestrator 입장에서 stub_sim 의 같은 기능과 구별이 안 돼야 한다.
 형식은 sim/README.md "Isaac ↔ ROS 어댑터 인터페이스 (JSON, v1)" 표를 따른다(isaac_json.py).
 
-내는 것: /pharmacy/dispense(srv Dispense), /sim/reset(srv Reset), /pharmacy/belt(BeltState, H), /events(Event, L 500).
+내는 것: /pharmacy/dispense(srv Dispense), /sim/reset(srv Reset), /pharmacy/belt(BeltState, H), /events(Event, L 500),
+켜면 /pharmacy/belt/observation(BeltObservation, H).
 Isaac 과 주고받는 것: /isaac/pharmacy/dispense_request·dispense_response, /isaac/sim/reset_request·reset_response,
-/isaac/pharmacy/belt, /isaac/events, /isaac/pharmacy/pick_notice.
+/isaac/pharmacy/belt, /isaac/events, /isaac/pharmacy/pick_notice, 켜면 /isaac/pharmacy/belt_observation.
 
 - 서비스 응답 시한은 이 노드가 wall 로 잰다(계약 7절: Dispense 2 s, Reset 30 s). Isaac 구독자가 안 보이는 시간도
   시한 안에 든다. 넘으면 Dispense 는 accepted=false(message not_ready), Reset 은 ok=false 로 답하고 로그 한 줄.
@@ -36,6 +37,11 @@ Isaac 과 주고받는 것: /isaac/pharmacy/dispense_request·dispense_response,
   isaac_missing_warn_every_s(기본 10 s)마다 WARN, 다시 보이면 INFO 한 줄.
   orchestrator 는 벨트 unknown 이면 배출을 조용히 기다리므로(9/17 정비 재현) 원인을 여기서 드러낸다.
   판정 타이머는 steady clock 이라 sim time(/clock)이 멈춰 있어도 돈다.
+- belt_observation(파라미터, 기본 false): 계약 11.6 의 /isaac/pharmacy/belt_observation(JSON)을
+  /pharmacy/belt/observation(BeltObservation, H)으로 옮긴다. 기존 /pharmacy/belt 경로는 그대로다.
+  형식 오류, epoch 0(계약 11.6: epoch 를 추측하지 않는다), 지금 epoch 나 이미 옮긴 관측의 epoch 보다 이전 epoch,
+  같은 epoch 안의 seq 역행은
+  버리고 dropped 에 센다. 같은 seq 의 반복은 그대로 옮긴다(신선도 판정은 수신 쪽이 seq 증가로 한다).
 """
 
 import collections
@@ -52,7 +58,7 @@ from std_msgs.msg import String
 
 from rokey_p3_bringup.shutdown import spin_until_interrupted
 from rokey_p3_bringup import isaac_json
-from rokey_p3_interfaces.msg import BeltState, Event
+from rokey_p3_interfaces.msg import BeltObservation, BeltState, Event
 from rokey_p3_interfaces.srv import Dispense, Reset
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
 
@@ -63,6 +69,7 @@ RESET_RESPONSE = '/isaac/sim/reset_response'
 BELT = '/isaac/pharmacy/belt'
 EVENTS = '/isaac/events'
 PICK_NOTICE = '/isaac/pharmacy/pick_notice'
+BELT_OBSERVATION = '/isaac/pharmacy/belt_observation'
 POLL_S = 0.01
 SEEN_EVENTS = 2000             # 중복 판정에 기억하는 이벤트 수(/isaac/events depth 500 의 네 배)
 LOG_THROTTLE_S = 5.0
@@ -88,11 +95,13 @@ class IsaacAdapter(Node):
         self.declare_parameter('dispense_timeout_s', 2.0)      # 계약 7절
         self.declare_parameter('reset_timeout_s', 30.0)        # 계약 7절
         self.declare_parameter('pick_notice', True)
+        self.declare_parameter('belt_observation', False)
         self.declare_parameter('isaac_missing_after_s', 5.0)
         self.declare_parameter('isaac_missing_warn_every_s', 10.0)
         self._missing_after_s = float(self.get_parameter('isaac_missing_after_s').value)
         self._missing_warn_every_s = float(self.get_parameter('isaac_missing_warn_every_s').value)
         self._pick_notice = bool(self.get_parameter('pick_notice').value)
+        self._belt_observation = bool(self.get_parameter('belt_observation').value)
         self._dispense_timeout_s = float(self.get_parameter('dispense_timeout_s').value)
         self._reset_timeout_s = float(self.get_parameter('reset_timeout_s').value)
 
@@ -102,7 +111,10 @@ class IsaacAdapter(Node):
         self._epoch = 1                  # /events 에서 본 가장 큰 epoch
         self._seen = collections.deque(maxlen=SEEN_EVENTS)
         self._seen_keys = set()
-        self.dropped = {'stale_belt': 0, 'duplicate_event': 0}
+        self.dropped = {'stale_belt': 0, 'duplicate_event': 0, 'observation_malformed': 0,
+                        'observation_bad_epoch': 0, 'observation_stale_epoch': 0, 'observation_seq_regression': 0}
+        self._observation_seq = None     # 마지막으로 옮긴 관측의 (epoch, seq)
+        self.observations = 0
         self._last_belt = None           # 마지막으로 옮긴 belt (at_end, order_id)
         self._noticed = set()            # pick_notice 를 낸 (epoch, order_id)
         self.pick_notices = 0
@@ -120,6 +132,8 @@ class IsaacAdapter(Node):
         self._belt_pub = self.create_publisher(BeltState, '/pharmacy/belt', heartbeat_qos())
         self._event_pub = self.create_publisher(Event, '/events', latched_qos(500))
         self._pick_pub = self.create_publisher(String, PICK_NOTICE, reliable_qos(10)) if self._pick_notice else None
+        self._observation_pub = (self.create_publisher(BeltObservation, '/pharmacy/belt/observation', heartbeat_qos())
+                                 if self._belt_observation else None)
 
         self.create_subscription(String, DISPENSE_RESPONSE, self._on_dispense_response, reliable_qos(10),
                                  callback_group=inbound)
@@ -128,6 +142,9 @@ class IsaacAdapter(Node):
         self.create_subscription(String, BELT, self._on_belt, heartbeat_qos(), callback_group=inbound)
         self.create_subscription(String, EVENTS, self._on_isaac_event, latched_qos(500), callback_group=inbound)
         self.create_subscription(Event, '/events', self._on_event, latched_qos(500), callback_group=inbound)
+        if self._belt_observation:
+            self.create_subscription(String, BELT_OBSERVATION, self._on_belt_observation, heartbeat_qos(),
+                                     callback_group=inbound)
 
         self.create_timer(1.0, self._check_isaac, clock=Clock(clock_type=ClockType.STEADY_TIME), callback_group=inbound)
         self.create_service(Dispense, '/pharmacy/dispense', self._on_dispense, callback_group=services)
@@ -256,6 +273,43 @@ class IsaacAdapter(Node):
         with self._lock:
             self._last_belt = (belt['at_end'], belt['order_id'])
         self._belt_pub.publish(out)
+
+    def _on_belt_observation(self, msg):
+        """계약 11.6. 버리는 조건은 모듈 docstring. 필드와 enum 정수값은 JSON 과 msg 가 같다."""
+        try:
+            obs = isaac_json.parse_belt_observation(msg.data)
+        except isaac_json.IsaacJsonError as error:
+            self._drop('observation_malformed', f'{BELT_OBSERVATION} 형식 오류로 버린다: {error} | {msg.data[:200]}')
+            return
+        with self._lock:
+            current = self._epoch
+            last = self._observation_seq
+        if obs['epoch'] == 0:
+            self._drop('observation_bad_epoch', f'{BELT_OBSERVATION}: epoch 0 을 버린다(epoch 를 추측하지 않는다).')
+            return
+        newest = max(current, last[0] if last is not None else 0)
+        if obs['epoch'] < newest:
+            self._drop('observation_stale_epoch',
+                       f'{BELT_OBSERVATION}: epoch {obs["epoch"]} < {newest}(현재 또는 이미 옮긴 관측). 버린다.')
+            return
+        if last is not None and last[0] == obs['epoch'] and obs['seq'] < last[1]:
+            self._drop('observation_seq_regression',
+                       f'{BELT_OBSERVATION}: epoch {obs["epoch"]} 에서 seq {obs["seq"]} < {last[1]}. 버린다.')
+            return
+        out = BeltObservation()
+        out.header.stamp = Time(sec=obs['stamp'][0], nanosec=obs['stamp'][1])
+        for name in ('epoch', 'seq', 'request_id', 'order_id', *isaac_json.OBSERVATION_ENUMS):
+            setattr(out, name, obs[name])
+        with self._lock:
+            self._observation_seq = (obs['epoch'], obs['seq'])
+            self.observations += 1
+        self._observation_pub.publish(out)
+
+    def _drop(self, key, text):
+        with self._lock:
+            self.dropped[key] += 1
+            count = self.dropped[key]
+        self.get_logger().warning(f'{text} 버린 수 {count}', throttle_duration_sec=LOG_THROTTLE_S)
 
     def _check_isaac(self):
         """Isaac 이 안 보이는지 1 s 마다 판정한다(모듈 docstring). 형식 오류로 버린 belt 도 받은 것으로 친다."""

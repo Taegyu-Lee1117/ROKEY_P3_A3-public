@@ -74,6 +74,10 @@ def generate_launch_description():
         'pick_notice', default_value='true',
         description='isaac_adapter 가 적재 픽 POUCH_PICKED 를 Isaac 에 알려 봉투를 치우게 한다. '
                     '진짜 UR5 가 Isaac 에서 집으면 false'))
+    arguments.append(DeclareLaunchArgument(
+        'belt_observation', default_value='false',
+        description='isaac_adapter 가 /isaac/pharmacy/belt_observation 을 /pharmacy/belt/observation'
+                    '(BeltObservation, 계약 11.6)으로 옮긴다. 스테이지를 --belt-observation 으로 띄울 때 true'))
 
     sim_time = [{'use_sim_time': True}]
     use_isaac_adapter = LaunchConfiguration('use_isaac_adapter')
@@ -121,7 +125,8 @@ def generate_launch_description():
              }], output='screen', condition=stub['use_stub_sim']),
         Node(package='rokey_p3_bringup', executable='isaac_adapter', name='isaac_adapter',
              parameters=sim_time + [{
-                 'pick_notice': ParameterValue(LaunchConfiguration('pick_notice'), value_type=bool)}],
+                 'pick_notice': ParameterValue(LaunchConfiguration('pick_notice'), value_type=bool),
+                 'belt_observation': ParameterValue(LaunchConfiguration('belt_observation'), value_type=bool)}],
              output='screen', condition=IfCondition(use_isaac_adapter)),
         Node(package='rokey_p3_bringup', executable='stub_fleet', name='stub_fleet',
              parameters=sim_time, output='screen', condition=stub['use_stub_fleet']),

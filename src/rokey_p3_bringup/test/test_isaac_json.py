@@ -4,6 +4,7 @@
 """
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -137,3 +138,56 @@ def test_pick_notice_examples():
                  mutate(PICK_NOTICE_OK, extra=1), mutate(PICK_NOTICE_OK, stamp=KeyError)):
         with pytest.raises(isaac_json.IsaacJsonError):
             isaac_json.parse_pick_notice(text)
+
+
+# 계약 11.6 BeltObservation(opt-in). 시뮬 #276 의 JSON 표와 같은 필드·정수값이다.
+BELT_OBSERVATION_AT_END = (
+    '{"belt_command_applied":2,"belt_motion":0,"epoch":3,"mode":2,"occupancy":2,"order_id":"ord-0001",'
+    '"pouch_motion":2,"pouch_zone":2,"request_id":"r003-0001","seq":4120,'
+    '"stamp":{"nanosec":450000000,"sec":123},"v":1}')
+MSG = (Path(__file__).resolve().parents[2] / 'rokey_p3_interfaces' / 'msg' / 'BeltObservation.msg')
+
+
+def msg_fields_and_enums():
+    """BeltObservation.msg 의 필드 이름과, 상수 접두마다 가장 큰 값."""
+    fields, largest = [], {}
+    for line in MSG.read_text().splitlines():
+        code = line.split('#', 1)[0].strip()
+        if not code:
+            continue
+        kind, rest = code.split(None, 1)
+        if '=' in rest:
+            prefix, value = rest.split('=')[0].split('_', 1)[0], int(rest.split('=')[1])
+            largest[prefix] = max(largest.get(prefix, 0), value)
+        else:
+            fields.append(rest)
+    return fields, largest
+
+
+def test_belt_observation_example_round_trips():
+    built = isaac_json.belt_observation(123, 450000000, 3, 4120, 'r003-0001', 'ord-0001', mode=2, occupancy=2,
+                                        pouch_zone=2, pouch_motion=2, belt_command_applied=2)
+    assert built == BELT_OBSERVATION_AT_END
+    assert isaac_json.parse_belt_observation(BELT_OBSERVATION_AT_END) == {
+        'stamp': (123, 450000000), 'epoch': 3, 'seq': 4120, 'request_id': 'r003-0001', 'order_id': 'ord-0001',
+        'mode': 2, 'occupancy': 2, 'pouch_zone': 2, 'pouch_motion': 2, 'belt_motion': 0, 'belt_command_applied': 2}
+
+
+def test_belt_observation_fields_and_enum_ranges_match_the_msg():
+    """JSON 필드 = msg 필드(header.stamp 는 stamp), enum 가장 큰 값 = msg 상수의 가장 큰 값."""
+    fields, largest = msg_fields_and_enums()
+    json_fields = [f for f in isaac_json.BELT_OBSERVATION_FIELDS if f not in ('v', 'stamp')]
+    assert fields == ['header', *json_fields]
+    by_field = {'mode': 'MODE', 'occupancy': 'OCCUPANCY', 'pouch_zone': 'ZONE', 'pouch_motion': 'MOTION',
+                'belt_motion': 'MOTION', 'belt_command_applied': 'APPLIED'}
+    assert {f: largest[p] for f, p in by_field.items()} == isaac_json.OBSERVATION_ENUMS
+
+
+@pytest.mark.parametrize('change', [
+    {'mode': 4}, {'occupancy': -1}, {'pouch_zone': 4}, {'pouch_motion': 3}, {'belt_motion': 3},
+    {'belt_command_applied': 3}, {'mode': True}, {'occupancy': 1.0}, {'seq': 2 ** 32}, {'seq': -1},
+    {'epoch': '3'}, {'request_id': None}, {'pouch_zone': KeyError}, {'extra': 1}, {'v': 2},
+])
+def test_belt_observation_rejects_bad_fields(change):
+    with pytest.raises(isaac_json.IsaacJsonError):
+        isaac_json.parse_belt_observation(mutate(BELT_OBSERVATION_AT_END, **change))
