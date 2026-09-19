@@ -1,8 +1,9 @@
 # L3 런카드 — 조제실 벨트·UR5·관측 opt-in·병원 씬
 
+런카드는 Isaac 에서 한 장씩 돌리는 확인 절차다. RC-1 부터 RC-4 까지다.
+
 - 성격: **실행 계획이다.** 이 문서는 명령과 볼 줄, 판정 기준을 적는다. 관측 결과는 이슈 #240(슬롯·관측) 댓글과 `evidence/runs/` 기록에 남기고, 여기에는 링크만 둔다.
 - 대상: 마스터에서 Isaac 을 돌리는 관측 세션. 시뮬 레인이 9/19–20 에 넣은 변경을 Isaac 에서 확인한다.
-- 대상 변경: #244(`--ur5` 가드), #251(쥔 봉투는 벨트 밖에서만 해제), #252(`--belt-fail-closed`), #255(흡착 대상), #259(scene 로그 줄), #264(Dispense 재전송), #274(병원 끄기 목록), #276(`--belt-observation`), #278(`--gripper-command-seq`), #287(`deck_slot_N` 원점).
 - 작성: 2026-09-20, 시뮬레이션·컨베이어 세션.
 
 | 카드 | 무엇 | 상태 |
@@ -24,7 +25,7 @@
 
 ## RC-1 시연 경로 회귀 (`demo-ros-refill-v2`)
 
-목적: 9/19–20 변경이 시연 기본 경로를 바꾸지 않았는지 본다. 새 인자는 모두 기본 꺼짐이다.
+목적: 9/19–20 변경이 시연 기본 경로를 바꾸지 않았는지 본다. 기본 경로에 닿는 것은 #244(`--ur5` 가드)·#264(Dispense 재전송)다. 나머지 새 인자는 모두 기본 꺼짐이다.
 
 띄우는 법은 [9/21 시연 runbook](demo-0921-v2.md) 이 정본이다. 스테이지만 따로 띄울 때는 다음과 같다.
 
@@ -57,7 +58,8 @@
 
 ## RC-2 벨트 끝 UR5 픽 (`--ur5`, selfdemo)
 
-목적: 9/17 `ik_failed` 이후 Isaac 에서 돌지 않은 UR5 경로를 본다. 대상은 #251·#255·#287 이다. ROS 없이 UR5 가 스스로 집는다.
+목적: ROS 없이 UR5 가 스스로 집는지 본다. 대상은 #251·#255·#287 이다.
+9/17 이후 이 경로는 Isaac 에서 돌지 않았다(그때 `ik_failed`).
 
 ```bash
 "${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --ur5 --loop 3 \
@@ -99,7 +101,7 @@ ros2 topic hz /isaac/pharmacy/belt_observation
 볼 것:
 - `ros json topics pub=` 에 `/isaac/pharmacy/belt_observation` 이 더해진다. hz 는 약 5 다.
 - JSON `seq` 가 메시지마다 증가한다. 같거나 줄면 실패다.
-- 종단에 정착하면 `pouch_zone=2`·`pouch_motion=2`·`belt_command_applied=2`. 이송 중에는 1·1·1.
+- 종단에 정착하면 `pouch_zone=2`(종단 구역)·`pouch_motion=2`(멈춤)·`belt_command_applied=2`(정지 명령). 이송 중에는 1(벨트 위)·1(움직임)·1(구동 명령).
 - 스텁 회수 뒤 다음 배출 전까지 `mode=1`(STUB)·`occupancy=1`.
 - `belt_command_applied` 가 계속 0 이면 구동 속성을 읽지 못하는 것이다. 결과로 기록한다.
 
