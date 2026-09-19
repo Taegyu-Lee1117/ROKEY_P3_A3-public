@@ -7,16 +7,23 @@ launch 대신 한 프로세스 안에서 노드 일곱을 띄운다. 오가는 �
 launch 조합 자체는 test_skeleton.py 가 따로 본다.
 """
 
+import importlib.util
 import json
 import threading
 import time
 
 import pytest
 
-rclpy = pytest.importorskip('rclpy')
+# 모듈 수준 importorskip 을 쓰지 않는다. #258 첫 CI(pytest + launch_testing 플러그인)에서 모듈 수준 Skipped 가
+# 패키지 시험 전체로 번져 "collected 0 items / 1 skipped" 인 초록이 났다(추정, 로컬 재현 안 됨).
+# skipif 는 이 파일의 시험만 하나씩 skip 으로 센다. ROS 가 있는 CI 에서는 둘 다 돈다.
+RCLPY_MISSING = importlib.util.find_spec('rclpy') is None
+pytestmark = pytest.mark.skipif(RCLPY_MISSING, reason='rclpy 없음(ROS 환경 밖) — L2 스텁 한 바퀴 미실행')
 
-from l2_discovery import ReadyWatch, wait_for_discovery  # noqa: E402  (rclpy 가 있을 때만)
-from l2_teardown import assert_no_leftovers, teardown_nodes  # noqa: E402
+if not RCLPY_MISSING:
+    import rclpy
+    from l2_discovery import ReadyWatch, wait_for_discovery
+    from l2_teardown import assert_no_leftovers, teardown_nodes
 
 # 계약 2.6절 1인 배송 SUCCESS 한 바퀴. ARRIVING 은 긴급만이라 여기 없다.
 CONTRACT_ORDER = [
