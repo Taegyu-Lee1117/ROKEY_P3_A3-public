@@ -9,6 +9,8 @@ importorskip 하나가 패키지 수집 전체를 skip 으로 만들었고, colc
 - `test/` 아래(하위 포함) `test_*.py` 가 없으면 볼 것이 없다(`no python tests`).
 - 있으면 `build/<이름>/pytest.xml`(colcon 의 pytest junit 결과)을 읽는다. 없거나, 실행된 시험
   (tests − skipped)이 0 이면 실패다.
+- skip 은 아래 `ALLOWED_SKIPS` 표의 수와 **같아야** 한다. 표에 없는 패키지는 0 이다.
+  더 많으면 새 skip 이 생긴 것이고, 더 적으면 고친 PR 이 표를 내리지 않은 것이다(strict xfail 과 같은 뜻).
 - "평소보다 급감"은 보지 않는다. 기준 수를 따로 관리해야 해서 범위 밖이다.
 """
 
@@ -16,6 +18,23 @@ import argparse
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+
+# 패키지 -> (허용 skip 수, 사유). 고치는 PR 이 같은 PR 에서 수를 내린다.
+ALLOWED_SKIPS = {
+    'rokey_p3_orchestrator': (6, 'opt-in guard 미구현 계약 벡터 N06–N10·K07 '
+                                 '(통합·정비가 guard 를 구현하는 PR 에서 0 으로)'),
+}
+
+
+def skip_problem(name, skipped):
+    """'' when the package skipped exactly the allowed number of tests, else why not."""
+    allowed, reason = ALLOWED_SKIPS.get(name, (0, ''))
+    if skipped > allowed:
+        return f'skipped {skipped} > allowed {allowed}'
+    if skipped < allowed:
+        return f'skipped {skipped} < allowed {allowed}: lower ALLOWED_SKIPS in the PR that fixed it ({reason})'
+    return ''
 
 
 def junit_counts(path):
@@ -44,7 +63,8 @@ def package_report(src, build):
             continue
         counts = junit_counts(result)
         executed = counts[0] - counts[1]
-        rows.append((package.name, len(files), counts, '' if executed > 0 else 'no test executed'))
+        problem = 'no test executed' if executed <= 0 else skip_problem(package.name, counts[1])
+        rows.append((package.name, len(files), counts, problem))
     return rows
 
 
