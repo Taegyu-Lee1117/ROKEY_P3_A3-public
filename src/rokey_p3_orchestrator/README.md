@@ -227,6 +227,7 @@ ROS 를 import 하지 않는다. 시각 인자 `wall` 은 수신 쪽 monotonic �
 | `server_wait_s` | `10.0` | 액션 서버·서비스가 안 보일 때 거부로 보기 전에 기다리는 시간(wall). 넘으면 거부. `/sim/reset` 은 `reset_timeout_s` |
 | `cancel_wait_s` | `10.0` | cancel 한 goal 의 종결을 기다리는 상한(wall). 대체 goal·보충 재시도·리셋 drain 이 같이 쓴다 |
 | `reset_timeout_s` | `30.0` | `/sim/reset` 응답 상한(wall, 서버 탐색 포함). 넘으면 리셋 실패로 멈춘다 |
+| `observation_guard` | `false` | **시험용.** 계약 11.3·11.6 관측 guard. 켜면 `/pharmacy/belt/observation`·`<robot>/arm/clear_of_belt` 를 구독한다. 피킹은 종단 정착(END·STOPPED·STOP, 이 주문)일 때만, 다음 배출은 빈 벨트(EMPTY)·팔 통로 CLEAR·앞 벨트 픽 ok 일 때만 한다. 관측은 seq 가 앞으로 갔을 때만 신선하고, 없거나 다른 epoch 면 허가하지 않는다. `ArmClearance` 의 CLEAR 는 L3 FK↔TCP 대조 전에는 믿지 않는다 |
 | `refill_retry_delay_s` | `5.0` | 보충 실패 뒤 다시 보내기까지(sim) |
 | `refill_max_attempts` | `3` | 이 횟수만큼 실패하면 리셋 전까지 그 약품을 보충하지 않는다 |
 

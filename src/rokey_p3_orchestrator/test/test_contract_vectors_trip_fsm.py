@@ -16,8 +16,11 @@ VECTORS = Path(__file__).resolve().parents[2] / 'rokey_p3_interfaces' / 'contrac
 PICK = json.loads((VECTORS / 'pick.json').read_text(encoding='utf-8'))
 NEXT = json.loads((VECTORS / 'next_dispense.json').read_text(encoding='utf-8'))
 
-SUPPORTED_OPTIONS = set()          # 트립 FSM 에 있는 opt-in. next_dispense_guard 는 아직 없다
-EXPECTED_FAILURES = {}             # 사례 ID → 이유. 지금은 없다
+SUPPORTED_OPTIONS = {'next_dispense_guard'}   # 트립 FSM 의 opt-in. TripConfig.observation_guard 로 켠다
+EXPECTED_FAILURES = {                            # 사례 ID → 이유. 고치는 PR 에서 뺀다
+    'N09': '칸 안착 관측(계약 11.4)이 아직 없어 guard 가 안착 미확인을 막지 못한다',
+}
+CLEARANCE = {'CLEAR': 1, 'INTRUDING': 2, 'UNKNOWN': 0}     # ArmClearance.msg
 ORDERS = [{'order_id': 'ord-0001', 'patient_id': '1001', 'item_id': 'drug-amox'},
           {'order_id': 'ord-0002', 'patient_id': '1002', 'item_id': 'drug-amox'}]
 
@@ -26,13 +29,23 @@ def belt(occupied=False, at_end=False, order_id=''):
     return {'occupied': occupied, 'at_end': at_end, 'order_id': order_id}
 
 
-def machine_waiting_for_the_belt(orders):
+def observation(order_id='', occupancy=1, zone=0, motion=0, applied=2):
+    """BeltObservation 을 노드가 FSM 에 넘기는 dict(epoch 1). 기본은 빈 벨트."""
+    return {'epoch': 1, 'seq': 1, 'order_id': order_id, 'occupancy': occupancy, 'pouch_zone': zone,
+            'pouch_motion': motion, 'belt_command_applied': applied}
+
+
+def machine_waiting_for_the_belt(orders, guard=False):
     """적재 위치에 도착해 ord-0001 을 배출했고 벨트 도착을 기다리는 FSM."""
-    machine = fsm.TripFsm(patient_beds={'1001': 'bed_a1', '1002': 'bed_a2'})
+    machine = fsm.TripFsm(config=fsm.TripConfig(observation_guard=guard),
+                          patient_beds={'1001': 'bed_a1', '1002': 'bed_a2'})
     machine.tick(0.0)
     machine.state_update(fsm.AT_HOME, True, True)
     machine.state_update(fsm.BASE_STOPPED, True, True)
     machine.state_update(fsm.BELT, belt(), True)
+    if guard:
+        machine.state_update(fsm.BELT_OBSERVATION, observation(), True)
+        machine.state_update(fsm.ARM_CLEARANCE, {'epoch': 1, 'seq': 1, 'clearance': CLEARANCE['CLEAR']}, True)
     machine.request({'request_id': 'r001-0001', 'mode': fsm.MODE_BATCH_ROOM, 'destination_id': '', 'orders': orders})
     machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
     machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
@@ -71,14 +84,25 @@ def test_trip_fsm_sends_the_belt_pick_only_when_the_vector_allows(case):
 @pytest.mark.parametrize('case', params(NEXT['cases']))
 def test_trip_fsm_dispenses_the_next_order_only_when_the_vector_allows(case):
     given = case['input']
-    machine = machine_waiting_for_the_belt(ORDERS)
+    guard = bool(case.get('options', {}).get('next_dispense_guard'))
+    machine = machine_waiting_for_the_belt(ORDERS, guard)
+    if guard:                                                                        # 종단 정착 관측(피킹 허가)
+        machine.state_update(fsm.BELT_OBSERVATION, observation('ord-0001', 2, 2, 2, 2), True)
     machine.state_update(fsm.BELT, belt(True, True, 'ord-0001'), True)             # 픽 goal 이 나간다
     machine.result(fsm.PICK_POUCH, fsm.ACCEPTED)
+    out = []
+    if guard:
+        occupied = given['belt_occupied']
+        out += machine.state_update(fsm.BELT_OBSERVATION, observation(occupancy=2 if occupied else 1),
+                                    occupied is not None)
+        clearance = given['arm_clear']
+        out += machine.state_update(fsm.ARM_CLEARANCE, {'epoch': 1, 'seq': 2, 'clearance': CLEARANCE.get(clearance, 0)},
+                                    clearance is not None)
     if given['belt_occupied'] is None:
-        out = machine.state_update(fsm.BELT, belt(), False)
+        out += machine.state_update(fsm.BELT, belt(), False)
     else:
-        out = machine.state_update(fsm.BELT, belt(given['belt_occupied'], False,
-                                                  'ord-0001' if given['belt_occupied'] else ''), True)
+        out += machine.state_update(fsm.BELT, belt(given['belt_occupied'], False,
+                                                   'ord-0001' if given['belt_occupied'] else ''), True)
     if given['pick'] != 'pending':
         out += machine.result(fsm.PICK_POUCH, fsm.OK if given['pick'] == 'ok' else fsm.DROPPED)
     calls = [c for c in out if isinstance(c, fsm.Call) and c.service == fsm.DISPENSE

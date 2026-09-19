@@ -61,6 +61,15 @@ AT_HOME = 'at_home'
 BASE_STOPPED = 'base_stopped'
 BELT = 'belt'
 HOLDING = 'holding'
+# 계약 11.6 관측(opt-in, TripConfig.observation_guard). 값은 dict 이고 신선도는 노드가 seq 증가로 판정한다.
+BELT_OBSERVATION = 'belt_observation'
+ARM_CLEARANCE = 'arm_clearance'
+# 위 관측의 enum 정수값. BeltObservation.msg·ArmClearance.msg 와 같다(FSM 은 ROS 를 import 하지 않는다).
+OCCUPANCY_EMPTY = 1
+ZONE_END = 2
+MOTION_STOPPED = 2
+APPLIED_STOP = 2
+CLEARANCE_CLEAR = 1
 
 # outcome. PickPouch 일곱 개는 계약 2.3절, 나머지는 노드가 붙인다.
 ACCEPTED = 'accepted'
@@ -148,6 +157,11 @@ class TripConfig:
     # 조제실 구간만 돈다(일정 P2, 1차 시연). 적재 뒤 정거장으로 가지 않고 도크로 복귀하고,
     # 실은 주문은 HOLD_RETURN(reason pharmacy_only) 으로 닫는다. 봉투가 상판에 남은 채 복귀한 것이 사실이다.
     pharmacy_only: bool = False
+    # 계약 11.3·11.6 의 관측 guard(opt-in, 시험용). 켜면 기존 조건에 더해
+    # 피킹: /pharmacy/belt/observation 이 이 주문의 봉투를 종단 구역(END)에서 정착(STOPPED)·STOP 적용으로 말할 때만,
+    # 다음 배출: 같은 관측이 빈 벨트(EMPTY)이고 팔 통로 관측이 CLEAR 이고 이 트립의 앞 벨트 픽이 ok 일 때만.
+    # 관측이 없거나 신선하지 않거나 다른 epoch 면 허가하지 않는다(fail-closed). 칸 안착 확인(11.4)은 아직 없다.
+    observation_guard: bool = False
     # cancel 한 goal 이 종결될 때까지 대체 goal 을 보내지 않는 상한(wall). 계약 6절 1 의 cancel 대기와 같은 값이다.
     cancel_wait_s: float = 10.0
     # /sim/reset 응답을 기다리는 상한(wall). 서버 탐색 대기도 이 안이다. 계약 7절 Reset 30 s.
@@ -600,6 +614,7 @@ class TripFsm:
         self._scan_attempts = 0
         self._taken = set()
         self._next_slot = 0
+        self._last_belt_pick_ok = None   # 이 트립의 마지막 벨트 픽. None = 아직 없음
         self._returned_emitted = False
         self._return_rejects = 0
 
@@ -725,6 +740,8 @@ class TripFsm:
                 reason = f'벨트에 봉투가 있다(order_id={belt.get("order_id") or "-"}). 치워지거나 픽될 때까지'
             else:
                 reason = retry or drain
+                if reason is None and self.config.observation_guard:
+                    reason = self._dispense_guard_reason()
         elif self.state == WAIT_BELT:
             reason = signal(BELT)                  # 봉투가 굴러오는 동안은 정상이다. 벨트 소식이 끊겼을 때만
         elif self.state == PICKING_BELT:
@@ -733,6 +750,8 @@ class TripFsm:
             reason = drain or signal(BASE_STOPPED)
             if reason is None and (not belt or not belt.get('at_end') or belt.get('order_id') != self._current_order):
                 reason = signal(BELT) or f'벨트 끝에 {self._current_order} 봉투가 없다'
+            if reason is None and self.config.observation_guard:
+                reason = self._pick_guard_reason()
         else:                                      # AUTHENTICATING, DELIVERING
             reason = drain or signal(BASE_STOPPED)
         return (kind, reason) if reason else None
@@ -742,6 +761,36 @@ class TripFsm:
     def _value(self, name):
         value, fresh = self._states.get(name, (None, False))
         return value if fresh else None
+
+    def _observation(self, name):
+        """계약 11.6 관측. 신선하고(노드가 seq 증가로 판정) 지금 epoch 일 때만 dict, 아니면 None."""
+        value = self._value(name)
+        return value if isinstance(value, dict) and value.get('epoch') == self._epoch else None
+
+    def _pick_guard_reason(self):
+        """observation_guard 의 피킹 조건. 허가면 None, 아니면 사람이 읽을 이유."""
+        obs = self._observation(BELT_OBSERVATION)
+        if obs is None:
+            return '벨트 관측 없음(신선한 seq 증가·지금 epoch 가 아니다)'
+        if obs.get('order_id') != self._current_order:
+            return f'벨트 관측의 주문이 {obs.get("order_id") or "-"} 다({self._current_order} 아님)'
+        if (obs.get('pouch_zone'), obs.get('pouch_motion'), obs.get('belt_command_applied')) != \
+                (ZONE_END, MOTION_STOPPED, APPLIED_STOP):
+            return (f'벨트 관측이 종단 정착이 아니다(zone {obs.get("pouch_zone")}, motion {obs.get("pouch_motion")}, '
+                    f'applied {obs.get("belt_command_applied")})')
+        return None
+
+    def _dispense_guard_reason(self):
+        """observation_guard 의 다음 배출 조건. 허가면 None, 아니면 사람이 읽을 이유."""
+        if self._last_belt_pick_ok is False:
+            return '이 트립의 앞 벨트 픽이 ok 로 끝나지 않았다'
+        obs = self._observation(BELT_OBSERVATION)
+        if obs is None or obs.get('occupancy') != OCCUPANCY_EMPTY:
+            return '벨트 관측이 빈 벨트(EMPTY, 신선한 seq 증가)를 말하지 않는다'
+        arm = self._observation(ARM_CLEARANCE)
+        if arm is None or arm.get('clearance') != CLEARANCE_CLEAR:
+            return '팔 통로 관측이 CLEAR(신선한 seq 증가)를 말하지 않는다'
+        return None
 
     def _guard(self, name):
         """계약 5절: 값이 true 이고 1.0 s 안에 받은 것일 때만 허용. unknown 이면 기다린다."""
@@ -770,6 +819,8 @@ class TripFsm:
             # 기다려도 안 풀린다. 성공한 픽 직후에는 그 주문이 LOADED 라 여기에 걸리지 않는다.
             return self._belt_blocked()
         if belt is None or belt.get('occupied') or self._waiting_retry() or not self._drained():
+            return None
+        if self.config.observation_guard and self._dispense_guard_reason() is not None:
             return None
         out = []
         order = self._trip.orders[order_id]
@@ -800,6 +851,8 @@ class TripFsm:
         if not self._drained() or not self._guard(BASE_STOPPED):
             return None
         if not belt or not belt.get('at_end') or belt.get('order_id') != self._current_order:
+            return None
+        if self.config.observation_guard and self._pick_guard_reason() is not None:
             return None
         order = self._trip.orders[self._current_order]
         if order.slot < 0:
@@ -931,6 +984,7 @@ class TripFsm:
     def _result_picking_belt(self, outcome, detail):
         order_id = self._current_order
         if outcome == OK:
+            self._last_belt_pick_ok = True
             self._pick_attempts = 0
             self._next_slot += 1
             self._trip.orders[order_id].state = ORDER_LOADED
@@ -940,6 +994,7 @@ class TripFsm:
             self._goto(PICKING_BELT)
             return []
         self._pick_attempts = 0
+        self._last_belt_pick_ok = False
         out = self._close_order(order_id, ABORT, outcome)
         self._goto(DOCKED_LOAD)
         return out
