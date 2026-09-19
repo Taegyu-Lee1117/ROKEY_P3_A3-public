@@ -3,10 +3,10 @@
 | 항목 | 값 |
 | --- | --- |
 | 번호 | 실습11 |
-| 날짜·시각 | 2026-09-20 03:10-05:30 슬롯(KST). ② 증거 실행 03:11:05-03:14:45 |
+| 날짜·시각 | 2026-09-20 03:10-05:30 슬롯(KST). ② 증거 실행 03:11:05-03:14:45, ③ 확정 대본 03:16:52-03:23:35, ④ L3-2 03:25 시작 |
 | 장소 | `master01`(IsaacSim14), 도메인 117 |
 | 돌린 사람 | 맥마클1(새 세션, 03:15 에 다시 붙음) |
-| 출처 | 이슈 #240 댓글([보류 해제·슬롯 순서](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744225396), [증거 실행](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744270086), 작전(Fable-Mac) 대리 게시). 수치가 다르면 #240 이 맞다 |
+| 출처 | 이슈 #240 댓글([보류 해제·슬롯 순서](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744225396), [증거 실행](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744270086), [확정 대본](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744328502), 작전(Fable-Mac) 대리 게시). 수치가 다르면 #240 이 맞다 |
 | 원본 | `master01` 로컬(저장소 밖) |
 | 기록 세션 | `master01` 을 직접 보지 않았다 |
 
@@ -57,9 +57,32 @@ runbook 과 다른 점(관측자는 고치지 않았다):
 - (c) Isaac 쪽에 seed 파라미터가 없어 seed 는 시행 번호로만 썼다(시드 미적용). 팔은 `v2_seed=7` 고정이다.
 - (d) aggregate 출력의 `trip_limit_s` 는 600.0 이다. runbook 1절은 protocol timeout 900 s wall 을 말한다.
 
-### ③ 확정 대본 실행 — 창 모드
+### ③ 확정 대본 실행 — 창 모드 (맥마클1, #240)
 
-맥마클1 보고 대기.
+[시연 runbook](../runbooks/demo-0921-v2.md) 3절 대본(결정 25)이다. 트립 4개 모두 `DOCKED`, 409 0건. 1인과 묶음 한 바퀴가 Isaac 에서 끝까지 돈 것은 이 트리에서 처음이다.
+
+| 순서 | 요청 | `REQUEST_ACCEPTED` → `DOCKED`(sim s) | 비고 |
+| --- | --- | --- | --- |
+| 1 | 자동 긴급 `ord-0002`(`r001-0001`) | 70.000 → 82.450 = 12.45 | 웹 입력 없음 |
+| 2 | 웹 1인 `ord-0001`(`mode` 0, dest `bed_a1`) | 128.333 → 140.833 = 12.50 | 200 OK |
+| 3 | 웹 묶음 `ord-0003`+`ord-0004`(`mode` 2, dest `bed_b1`) | 156.700 → 179.700 = 23.00 | 200 OK. `/api/snapshot` 으로 PAUSED 가 비고 `refilling=false` 인 것을 본 뒤 보냄. 묶음 중 보충 없음(앞 보충으로 재고 있음) |
+| 4 | 리셋(`POST /api/reset` 202) 뒤 자동 `ord-0002`(epoch 2) | `RESET_DONE` 344.4, 348.000 → 360.283 = 12.28 | |
+
+- 모두 `HOLD_RETURN`/`pharmacy_only`, pick 1회씩. `orders.jsonl` 의 네 주문 모두 claim `HOLD_RETURN`.
+- 보충(REQ → DONE, sim s): ibu 19.93, amox(원통) 18.70, ibu(epoch 2) 21.35.
+- 기동 03:16:52, PLAY 11 s, 계획 캐시 16/16(64.0 s, 새로 풂). 스테이지 종료 줄 `stop reason=sigint wall_s=389.896 loop_hz=59.63 sim_s=387.467 rtf=0.994`.
+- 자원(5 s 샘플 62개): Isaac python RSS 5.27 → 5.28 GiB(평탄), VRAM 최대 2600 MiB.
+- WARN/ERROR: arm 6/0(`joint_states` 수신 공백 0.21-0.23 s wall 3쌍), stack 1/0(SIGINT 안내), web 0/0, stage 104/0(kit 경고), browser 0/0.
+- down 03:23:27-35: browser exit 130(firefox C-c), web·stack·arm·stage `exit 0`. 남은 프로세스·tmux 없음.
+- run: epoch 1 `20260919T181809Z-master01-6929bed5`(트립 3개라 protocol 집계 대상 아님), epoch 2 `20260919T182250Z-master01-47672df1`. 파일 5개씩.
+- 비교: 실습9(`master02`, `10c8e83`)의 묶음은 23.4 s 였다.
+
+이 실행의 제한(빠진 것):
+
+- **웹 요청은 `curl` 로 `POST /api/requests` 를 보냈다.** 프론트와 같은 엔드포인트지만 화면 버튼을 누르지 않았다. 버튼 → 요청 경로는 **미실행**이다.
+- firefox 가 또 x=116 에 떠서 Isaac 을 가렸고, 관측자가 창 위치만 옮겼다(P25 재현).
+- 녹화·캡처 없음.
+- 묶음 중에 보충이 끼는 경우는 나오지 않았다(미관측).
 
 ### ④ L3-2 UR5 selfdemo 픽
 
@@ -67,18 +90,25 @@ runbook 과 다른 점(관측자는 고치지 않았다):
 
 ## 해석 (작전, #240)
 
-- 합격선은 protocol 에 없다. 일정표의 "3회 연속 성공" 을 "시행 3개가 모두 `lap_success`" 로 읽으면(#239 결정 기록) ② 는 그 조건을 채운다.
-- **공식 기록은 통합&정비의 manifests PR 이 `evidence.py validate` 를 통과하고 머지돼야 확정된다.** manifests 는 보호 경로라 재범 승인 대기다. 이 실습 기록은 evidence 가 아니다.
-- (a)-(d)는 통합&정비가 protocol·schema 와 대조한다. (c) 시드 미적용은 manifests 에 제한으로 적는다. protocol 은 frozen 이라 고치지 않는다.
+- 합격선은 protocol 에 없다. **`lap_success` 3/3 은 protocol 결과이지 일정표의 "3회 연속 성공" 의 정의가 아니다**(커서 지적). v0.3.0 판정에 쓸지는 재범이 정한다.
+- ②·③ 을 합쳐 후보 SHA `2c68b73` 에서 긴급·1인·묶음과 리셋 뒤 재실행이 모두 끝까지 돌았다. 태그를 막는 관측은 지금 없다(작전). 태그 여부는 재범이 정한다.
+- **공식 기록은 통합&정비의 manifests PR 이 `evidence.py validate` 를 통과하고 머지돼야 확정된다.** manifests 는 #321(Draft, 보호 경로라 재범 승인 대기)이다. 이 실습 기록은 evidence 가 아니다.
+- (a)-(d) 에 대한 통합&정비 판단(#321, 작전 전달):
+  - (a) scene: `not_applicable` + 이유(재범 판단 요청).
+  - (b) `cabinet.jsonl` 0 바이트는 `pharmacy_only` 에서 정상이다.
+  - (c) 시드 미적용은 protocol purpose 8 이 허용한다(시행 번호를 seed 로 쓰고 notes 에 적음).
+  - (d) 600 s 와 900 s 는 다른 값이라 runbook 이 맞다.
+  - protocol 은 frozen 이라 고치지 않는다.
 - `2c68b73` 의 기본 동작은 `419b20b`(실습10) 때와 같은 범위다(트립 12.5-12.9 s, 보충 19.9-23.1 s).
 
 ## 문제
 
 | P | 내용 | 출처 | 담당 | PR |
 | --- | --- | --- | --- | --- |
-| P26 | 증거 실행에서 runbook 과 다른 점 넷: scene 해시 없음(a), `cabinet.jsonl` 0 바이트(b), 시드 미적용(c), `trip_limit_s` 600 과 timeout 900 s 불일치(d) | 맥마클1 실습11 ② | 통합&정비(protocol·schema 대조, manifests 에 제한 기록) | manifests PR 대기 |
+| P26 | 증거 실행에서 runbook 과 다른 점 넷: scene 해시 없음(a), `cabinet.jsonl` 0 바이트(b), 시드 미적용(c), `trip_limit_s` 600 과 timeout 900 s 불일치(d) | 맥마클1 실습11 ② | 통합&정비(protocol·schema 대조, manifests 에 제한 기록) | #321(Draft). (a) 은 재범 판단 요청 |
 
 ## 다음 실습에서 확인할 것
 
-- ③·④ 결과(맥마클1 보고 대기).
+- ④ 결과(맥마클1 보고 대기).
+- 화면 버튼으로 같은 대본, 창 배치, 묶음 중 보충이 끼는 경우(9/21 리허설).
 - manifests PR 의 `evidence.py validate` 결과와 머지.
