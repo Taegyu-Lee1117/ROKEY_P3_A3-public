@@ -864,6 +864,9 @@ def run(args):
                 f"seed={args.seed} epoch={state['epoch']}")
 
         def dispense(request_id, order_id):
+            if model.is_resend(request_id, order_id) and state["pouch"] is not None:
+                log(f"dispense request_id={request_id} order_id={order_id} accepted=True message= resend=True")
+                return True, ""  # same answer; no spawn, no belt command, no second DISPENSED (contract 11.2)
             ready = state["reset_due"] is None
             message = model.decide_dispense(order_id, ready, is_known(order_id, pool_ids), bool(pool.free))
             accepted = message == ""
