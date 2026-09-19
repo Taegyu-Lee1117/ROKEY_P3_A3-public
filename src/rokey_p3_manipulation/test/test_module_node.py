@@ -18,6 +18,32 @@ from rokey_p3_manipulation.module_execution import Feedback
 nodes = rf.nodes
 
 
+def test_holding_callback_refreshes_freshness_on_every_heartbeat(nodes, monkeypatch):
+    node, module = rf.m0609_harness(nodes, monkeypatch, start=(0.,) * 6)
+    node.plant.stop()
+    clock = [0.]
+    node._module_feedback = Feedback(wall=lambda: clock[0])
+    for i in range(25):
+        clock[0] = i * .1
+        module.M0609ArmNode._on_holding(node, SimpleNamespace(data=True))
+        assert node._module_feedback.held() is True
+    clock[0] += .6
+    assert node._module_feedback.held() is None
+
+
+def test_joint_state_velocity_is_forwarded_in_joint_name_order(nodes, monkeypatch):
+    node, module = rf.m0609_harness(nodes, monkeypatch, start=(0.,) * 6)
+    node.plant.stop()
+    node._module_feedback = Feedback()
+    message = SimpleNamespace(name=node._joint_names[::-1], velocity=[.6, .5, .4, .3, .2, .1],
+                              header=SimpleNamespace(stamp=SimpleNamespace(sec=1, nanosec=0)))
+    module.M0609ArmNode._observe_module_state(node, 'arm', (0.,) * 6, message)
+    assert node._module_feedback.latest('arm')[3] == (.1, .2, .3, .4, .5, .6)
+    message.velocity.pop()
+    module.M0609ArmNode._observe_module_state(node, 'arm', (0.,) * 6, message)
+    assert node._module_feedback.latest('arm') is None
+
+
 def test_module_fault_blocks_goal_home_and_at_home(nodes, monkeypatch):
     node, module = rf.m0609_harness(nodes, monkeypatch, start=(0.,) * 6)
     try:

@@ -36,6 +36,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import minimal_clock as clock  # noqa: E402  (sibling script: /clock graph, SIGINT flag, env summary)
+from p3sim.bridge import stamp  # noqa: E402
 
 LOG_PREFIX = "[m0609_stage]"
 NAMESPACE = "/m0609"
@@ -928,8 +929,9 @@ class RosBridge:
 
     def publish_rail_states(self, sim_time, positions, velocities):
         msg = self._joint_state_type()
-        msg.header.stamp.sec = int(sim_time)
-        msg.header.stamp.nanosec = int(round((sim_time - int(sim_time)) * 1e9)) % 1000000000
+        timestamp = stamp(sim_time)
+        msg.header.stamp.sec = timestamp["sec"]
+        msg.header.stamp.nanosec = timestamp["nanosec"]
         msg.name = list(self.rail_joint_names)
         msg.position = [float(value) for value in positions]
         msg.velocity = [float(value) for value in velocities]
@@ -940,8 +942,9 @@ class RosBridge:
 
     def publish_joint_states(self, sim_time, positions, velocities):
         msg = self._joint_state_type()
-        msg.header.stamp.sec = int(sim_time)
-        msg.header.stamp.nanosec = int(round((sim_time - int(sim_time)) * 1e9)) % 1000000000
+        timestamp = stamp(sim_time)
+        msg.header.stamp.sec = timestamp["sec"]
+        msg.header.stamp.nanosec = timestamp["nanosec"]
         msg.name = list(self.arm_joint_names)
         msg.position = [float(value) for value in positions]
         msg.velocity = [float(value) for value in velocities]
