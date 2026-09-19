@@ -5,6 +5,8 @@
 - 실제로 쓴 검출기는 기동 시 한 줄(`effective_detector=… (requested=…, reason=…)`)과 속성으로 남는다.
 - `yolo_fallback_to_color=false` 면 YOLO 를 못 쓸 때 color 로 넘어가지 않고 봉투 상자를 내지 않는다.
 ultralytics 는 설치하지 않는다. 필요한 곳은 가짜 모듈·가짜 모델로 대신한다.
+cv2 가 없는 곳(CI 의 colcon 환경)에서는 cv2 도 대역을 넣는다. 검출기 선택 시험은 `_detect_color` 를 기록용 대역으로 바꿔
+cv2 없이 돈다. 실제 색 검출 결과를 보는 시험 하나만 cv2 가 있을 때 돈다.
 """
 
 import importlib
@@ -54,6 +56,8 @@ def _fakes():
         fakes['rclpy'] = types.ModuleType('rclpy')
         fakes['rclpy.node'] = _types('rclpy.node')
         fakes['rclpy.qos'] = _types('rclpy.qos')
+    if missing('cv2'):
+        fakes['cv2'] = _types('cv2')
     if missing('cv_bridge'):
         fakes['cv_bridge'] = _types('cv_bridge')
     if missing('rokey_p3_interfaces'):
@@ -106,6 +110,22 @@ def harness(module, detector='color', weights='', allowed=(), fallback=True):
     return node
 
 
+HAS_CV2 = importlib.util.find_spec('cv2') is not None
+COLOR = [((1.0, 2.0, 3.0, 4.0), 0.5)]              # color 경로가 불렸다는 표지
+
+
+def color_marked(node):
+    """`_detect_color` 를 표지 대역으로. 불린 횟수를 센다."""
+    node.color_calls = 0
+
+    def detect_color(image):
+        node.color_calls += 1
+        return list(COLOR)
+
+    node._detect_color = detect_color
+    return node
+
+
 def white_pouch_image():
     """어두운 바탕에 밝고 채도 낮은 사각형 하나(color 폴백이 찾는 모양)."""
     image = np.zeros((120, 160, 3), dtype=np.uint8)
@@ -132,6 +152,7 @@ class _Model:
 
 # 기본 경로 고정 -----------------------------------------------------------------
 
+@pytest.mark.skipif(not HAS_CV2, reason='cv2 가 없다(색 검출 자체는 cv2 가 필요하다)')
 def test_default_color_detector_finds_the_bright_low_saturation_blob(detector_module):
     node = harness(detector_module)
     boxes = node._detect_pouches(white_pouch_image())
@@ -141,8 +162,8 @@ def test_default_color_detector_finds_the_bright_low_saturation_blob(detector_mo
 
 def test_yolo_selected_without_a_model_uses_color(detector_module):
     # 생성자가 YOLO 를 못 올리면 _yolo 는 None 이다. 그때 _detect_pouches 는 color 로 간다(이 PR 전과 같다).
-    node = harness(detector_module, detector='yolo')
-    assert node._detect_pouches(white_pouch_image()) == harness(detector_module)._detect_pouches(white_pouch_image())
+    node = color_marked(harness(detector_module, detector='yolo'))
+    assert node._detect_pouches(white_pouch_image()) == COLOR and node.color_calls == 1
 
 
 def test_load_yolo_without_weights_returns_none(detector_module):
@@ -200,34 +221,35 @@ def effective_lines(node):
 
 
 def test_color_request_reports_color_once(detector_module):
-    node = harness(detector_module)
+    node = color_marked(harness(detector_module))
     assert node._choose_detector() == 'color'
     assert effective_lines(node) == [('info', 'effective_detector=color (requested=color, reason=-, '
                                                'pouch_from_qr=True)')]
     for _ in range(3):
-        node._detect_pouches(white_pouch_image())
+        assert node._detect_pouches(white_pouch_image()) == COLOR
     assert len(node.logger.lines) == 1                     # 매 프레임 로그 없음
 
 
 def test_yolo_fallback_to_color_is_reported_with_the_reason(detector_module):
-    node = harness(detector_module, detector='yolo', weights='', allowed=['pouch'])
+    node = color_marked(harness(detector_module, detector='yolo', weights='', allowed=['pouch']))
     assert node._choose_detector() == 'color'
     (level, text), = effective_lines(node)
     assert level == 'warn'
     assert text.startswith('effective_detector=color (requested=yolo, reason=yolo_weights 가 비어 있다')
-    assert node._detect_pouches(white_pouch_image()) == harness(detector_module)._detect_pouches(white_pouch_image())
+    assert node._detect_pouches(white_pouch_image()) == COLOR
 
 
 def test_strict_mode_publishes_no_boxes_when_yolo_is_unusable(detector_module, monkeypatch):
     fake = types.ModuleType('ultralytics')
     fake.YOLO = lambda path: _Model({0: 'person'})
     monkeypatch.setitem(sys.modules, 'ultralytics', fake)
-    node = harness(detector_module, detector='yolo', weights='w.pt', allowed=['pouch'], fallback=False)
+    node = color_marked(harness(detector_module, detector='yolo', weights='w.pt', allowed=['pouch'], fallback=False))
     assert node._choose_detector() == 'none'
     (level, text), = effective_lines(node)
     assert level == 'error' and text.startswith('effective_detector=none (requested=yolo, reason=모델에 없는 class')
     assert node._yolo is None
     assert node._detect_pouches(white_pouch_image()) == []          # color 로 넘어가지 않는다
+    assert node.color_calls == 0
 
 
 def test_usable_yolo_is_reported_as_yolo(detector_module, monkeypatch):
