@@ -1,0 +1,187 @@
+"""L1: pouch_detector 의 검출기 선택. ROS 없이 노드 메서드를 빌려 돈다.
+
+- 기본값 color 경로와 YOLO 가 없을 때의 color 폴백은 이 PR 전과 같다(고정).
+- detector=yolo 인데 허용 class 를 못 정하면 모델을 쓰지 않는다(fail-closed → color 폴백, 로그).
+ultralytics 는 설치하지 않는다. 필요한 곳은 가짜 모듈·가짜 모델로 대신한다.
+"""
+
+import importlib
+import importlib.util
+import sys
+import types
+
+import numpy as np
+import pytest
+
+BORROWED = ('_detect_pouches', '_detect_yolo', '_detect_color', '_load_yolo', '_accept_model')
+
+
+class _StubType(type):
+    def __getattr__(cls, name):
+        if name.startswith('__'):
+            raise AttributeError(name)
+        if name.isupper():
+            return f'{cls.__name__}.{name}'
+        nested = _StubType(name, (), {'__init__': lambda self, *a, **k: None})
+        setattr(cls, name, nested)
+        return nested
+
+
+def _types(name):
+    module = types.ModuleType(name)
+
+    def make(attr):
+        if attr.startswith('__'):
+            raise AttributeError(attr)
+        stub = _StubType(attr, (), {'__init__': lambda self, *a, **k: None})
+        setattr(module, attr, stub)
+        return stub
+
+    module.__getattr__ = make
+    return module
+
+
+def _fakes():
+    fakes = {}
+
+    def missing(name):
+        return importlib.util.find_spec(name) is None
+
+    if missing('rclpy'):
+        fakes['rclpy'] = types.ModuleType('rclpy')
+        fakes['rclpy.node'] = _types('rclpy.node')
+        fakes['rclpy.qos'] = _types('rclpy.qos')
+    if missing('cv_bridge'):
+        fakes['cv_bridge'] = _types('cv_bridge')
+    if missing('rokey_p3_interfaces'):
+        fakes['rokey_p3_interfaces'] = types.ModuleType('rokey_p3_interfaces')
+        fakes['rokey_p3_interfaces.msg'] = _types('rokey_p3_interfaces.msg')
+    if missing('sensor_msgs'):
+        fakes['sensor_msgs'] = types.ModuleType('sensor_msgs')
+        fakes['sensor_msgs.msg'] = _types('sensor_msgs.msg')
+    return fakes
+
+
+@pytest.fixture(scope='module')
+def detector_module():
+    fakes = _fakes()
+    added = [name for name in fakes if name not in sys.modules]
+    for name in added:
+        sys.modules[name] = fakes[name]
+    try:
+        yield importlib.import_module('rokey_p3_perception.pouch_detector_node')
+    finally:
+        if added:
+            for name in added + ['rokey_p3_perception.pouch_detector_node']:
+                sys.modules.pop(name, None)
+
+
+class _Logger:
+    def __init__(self):
+        self.lines = []
+
+    def __getattr__(self, level):
+        return lambda text, **kwargs: self.lines.append((level, text))
+
+
+def harness(module, detector='color', weights='', allowed=()):
+    node = type('DetectorHarness', (), {n: getattr(module.PouchDetectorNode, n) for n in BORROWED})()
+    node.logger = _Logger()
+    node.get_logger = lambda: node.logger
+    node._detector = detector
+    node._yolo = None
+    node._yolo_weights = weights
+    node._yolo_confidence = 0.25
+    node._yolo_allowed_names = list(allowed)
+    node._yolo_allowed_ids = None
+    node._saturation_max = 60
+    node._value_min = 120
+    node._min_area = 400.0
+    return node
+
+
+def white_pouch_image():
+    """어두운 바탕에 밝고 채도 낮은 사각형 하나(color 폴백이 찾는 모양)."""
+    image = np.zeros((120, 160, 3), dtype=np.uint8)
+    image[30:70, 40:100] = (230, 230, 230)
+    return image
+
+
+class _Box:
+    def __init__(self, class_id, xyxy, conf):
+        self.cls, self.conf = [class_id], [conf]
+        self.xyxy = [types.SimpleNamespace(tolist=lambda: list(xyxy))]
+
+
+class _Model:
+    def __init__(self, names, boxes=()):
+        self.names = names
+        self._boxes = list(boxes)
+        self.calls = 0
+
+    def predict(self, image, conf, verbose):
+        self.calls += 1
+        return [types.SimpleNamespace(boxes=self._boxes)]
+
+
+# 기본 경로 고정 -----------------------------------------------------------------
+
+def test_default_color_detector_finds_the_bright_low_saturation_blob(detector_module):
+    node = harness(detector_module)
+    boxes = node._detect_pouches(white_pouch_image())
+    assert [box for box, _conf in boxes] == [(40.0, 30.0, 100.0, 70.0)]
+    assert 0.0 < boxes[0][1] <= 1.0
+
+
+def test_yolo_selected_without_a_model_uses_color(detector_module):
+    # 생성자가 YOLO 를 못 올리면 _yolo 는 None 이다. 그때 _detect_pouches 는 color 로 간다(이 PR 전과 같다).
+    node = harness(detector_module, detector='yolo')
+    assert node._detect_pouches(white_pouch_image()) == harness(detector_module)._detect_pouches(white_pouch_image())
+
+
+def test_load_yolo_without_weights_returns_none(detector_module):
+    node = harness(detector_module, detector='yolo', weights='', allowed=['pouch'])
+    assert node._load_yolo() is None
+
+
+# fail-closed -------------------------------------------------------------------
+
+@pytest.mark.parametrize('allowed, names', [
+    ([], {0: 'pouch'}),
+    (['pouch'], {0: 'person', 1: 'bottle'}),
+    (['pouch', 'typo'], {0: 'pouch'}),
+    (['pouch'], None),
+])
+def test_model_without_resolvable_allowed_classes_is_refused_and_logged(detector_module, allowed, names):
+    node = harness(detector_module, detector='yolo', weights='w.pt', allowed=allowed)
+    assert node._accept_model(_Model(names)) is None
+    assert node._yolo_allowed_ids is None
+    assert any(level == 'error' and 'fail-closed' in text for level, text in node.logger.lines)
+
+
+def test_load_yolo_refuses_a_loaded_model_without_allowed_classes(detector_module, monkeypatch):
+    fake = types.ModuleType('ultralytics')
+    fake.YOLO = lambda path: _Model({0: 'person'})
+    monkeypatch.setitem(sys.modules, 'ultralytics', fake)
+    node = harness(detector_module, detector='yolo', weights='w.pt', allowed=[])
+    assert node._load_yolo() is None                        # 생성자는 이때 color 폴백으로 바꾼다
+
+
+def test_yolo_keeps_only_allowed_class_boxes(detector_module, monkeypatch):
+    model = _Model({0: 'person', 1: 'pouch'},
+                   [_Box(0, (0, 0, 10, 10), 0.99), _Box(1, (5, 6, 25, 26), 0.7)])
+    fake = types.ModuleType('ultralytics')
+    fake.YOLO = lambda path: model
+    monkeypatch.setitem(sys.modules, 'ultralytics', fake)
+    node = harness(detector_module, detector='yolo', weights='w.pt', allowed=['pouch'])
+    node._yolo = node._load_yolo()
+    assert node._yolo is model and node._yolo_allowed_ids == frozenset({1})
+    assert node._detect_pouches(white_pouch_image()) == [((5.0, 6.0, 25.0, 26.0), 0.7)]
+    assert model.calls == 1
+
+
+def test_yolo_without_resolved_ids_emits_nothing(detector_module):
+    # 방어선: 어떤 경로로든 허용 id 없이 모델이 붙어 있으면 상자를 하나도 내지 않는다.
+    node = harness(detector_module, detector='yolo')
+    node._yolo = _Model({0: 'pouch'}, [_Box(0, (0, 0, 10, 10), 0.9)])
+    assert node._detect_pouches(white_pouch_image()) == []

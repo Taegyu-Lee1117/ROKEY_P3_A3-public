@@ -7,7 +7,7 @@
   - 받는 것: `/<robot>/hand_camera/image_raw`, `/<robot>/hand_camera/camera_info`, `/events`
   - 내는 것: `/<robot>/hand_camera/tag_reads` (`TagRead`), `/<robot>/hand_camera/pouches`
     (`PouchDetectionArray`, 검출 0건이어도 빈 배열), `/events` 의 `POUCH_DETECTED`
-  - 파라미터: `detector` (`yolo` 또는 `color` 폴백), `yolo_weights`, `yolo_confidence`,
+  - 파라미터: `detector` (`yolo` 또는 `color` 폴백), `yolo_weights`, `yolo_confidence`, `yolo_allowed_classes`,
     `qr_min_size_px`, `pouch_width_m`, `pouch_distance_m`, `color_saturation_max`,
     `color_value_min`, `min_area_px`, `pouch_from_qr`
 - 순수 로직: `qr_payload.py` — QR 내용 → (종류, ID). 접두는 `pt-` 환자, `st-` 스테이션, `ord-` 봉투.
@@ -23,4 +23,7 @@
 - `color` 폴백의 HSV 시작값은 "밝고 채도 낮은 면"이다. 봉투 자산 색에 맞춘다.
 
 `ultralytics` 는 `detector: yolo` 일 때만 import 한다. 없으면 경고를 내고 `color` 로 돈다.
+`yolo_allowed_classes` 는 봉투로 받을 class **이름** 목록이다. ID 는 모델 `names` 에서 찾는다.
+목록이 비었거나 모델에 없는 이름이 하나라도 있으면 그 모델을 쓰지 않는다(fail-closed, 오류 로그 후 `color` 폴백).
+허용 class 밖의 상자는 버린다. 순수 로직은 `yolo_classes.py` 에 있다.
 학습 데이터(Replicator 합성) 생성 스크립트는 `sim/` 에 두고 simulation 담당이 맡는다.
