@@ -9,6 +9,10 @@
   publish_clock=True 면 실물 스테이지처럼 /clock 을 스스로 낸다(60 Hz, 기동 뒤 wall 경과를 sim time 으로).
   그때는 use_sim_time 을 쓰지 않고 자기 시계로 stamp 를 찍는다.
 - 형식 오류인 요청에는 답하지 않는다(표와 같다).
+- publish_belt_observation=True 면 /isaac/pharmacy/belt_observation(계약 11.6, 시뮬 #276 의 JSON v1)도
+  belt 와 같은 주기로 낸다.
+  물리가 없으므로 mode 는 STUB 다. 벨트 끝 봉투는 zone END·STOPPED·APPLIED_STOP, 이동 중은 ON_BELT·MOVING·APPLIED_RUN,
+  빈 벨트는 EMPTY·zone/motion UNKNOWN·APPLIED_STOP 이다. belt_motion 은 항상 UNKNOWN. seq 는 발행마다 +1(리셋에서 0).
 
 가짜 Isaac 은 계약 토픽을 구독하지 않는다. 봉투가 집힌 것은 pick_notice 로만 안다.
 """
@@ -30,7 +34,7 @@ from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_q
 class FakeIsaac(Node):
     """fake_isaac 노드."""
 
-    def __init__(self, pool_path, belt_travel_s=0.3, publish_clock=False):
+    def __init__(self, pool_path, belt_travel_s=0.3, publish_clock=False, publish_belt_observation=False):
         super().__init__('fake_isaac', parameter_overrides=[Parameter('use_sim_time', value=not publish_clock)])
         self._publish_clock = publish_clock
         self._started = time.monotonic()
@@ -43,11 +47,14 @@ class FakeIsaac(Node):
         self._belt = {'occupied': False, 'at_end': False, 'order_id': ''}
         self._request_id = ''
         self._at_end_wall = None
+        self._seq = 0
 
         self._dispense_pub = self.create_publisher(String, '/isaac/pharmacy/dispense_response', reliable_qos(10))
         self._reset_pub = self.create_publisher(String, '/isaac/sim/reset_response', reliable_qos(10))
         self._belt_pub = self.create_publisher(String, '/isaac/pharmacy/belt', heartbeat_qos())
         self._event_pub = self.create_publisher(String, '/isaac/events', latched_qos(500))
+        self._observation_pub = (self.create_publisher(String, '/isaac/pharmacy/belt_observation', heartbeat_qos())
+                                 if publish_belt_observation else None)
         self.create_subscription(String, '/isaac/pharmacy/dispense_request', self._on_dispense, reliable_qos(10))
         self.create_subscription(String, '/isaac/sim/reset_request', self._on_reset, reliable_qos(10))
         self.create_subscription(String, '/isaac/pharmacy/pick_notice', self._on_pick_notice, reliable_qos(10))
@@ -107,6 +114,7 @@ class FakeIsaac(Node):
         self._belt = {'occupied': False, 'at_end': False, 'order_id': ''}
         self._request_id = ''
         self._at_end_wall = None
+        self._seq = 0
         self._reset_pub.publish(String(data=isaac_json.reset_response(request['epoch'], True)))
 
     def _on_pick_notice(self, msg):
@@ -132,3 +140,17 @@ class FakeIsaac(Node):
     def _publish_belt(self):
         self._belt_pub.publish(String(data=isaac_json.belt(
             *self._now(), self._belt['occupied'], self._belt['at_end'], self._belt['order_id'], self.epoch)))
+        if self._observation_pub is not None:
+            self._publish_observation()
+
+    def _publish_observation(self):
+        # 정수값은 BeltObservation.msg 상수와 같다: MODE_STUB=1, OCCUPANCY_EMPTY=1/OCCUPIED=2,
+        # ZONE_ON_BELT=1/END=2, MOTION_MOVING=1/STOPPED=2, APPLIED_RUN=1/STOP=2.
+        self._seq += 1
+        occupied, at_end = self._belt['occupied'], self._belt['at_end']
+        zone, motion = (2, 2) if at_end else ((1, 1) if occupied else (0, 0))
+        applied = 1 if occupied and not at_end else 2
+        self._observation_pub.publish(String(data=isaac_json.belt_observation(
+            *self._now(), self.epoch, self._seq, self._request_id if occupied else '', self._belt['order_id'],
+            mode=1, occupancy=2 if occupied else 1, pouch_zone=zone, pouch_motion=motion,
+            belt_command_applied=applied)))

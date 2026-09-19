@@ -25,6 +25,11 @@ RESET_RESPONSE_FIELDS = ('v', 'epoch', 'ok', 'message')
 BELT_FIELDS = ('v', 'stamp', 'occupied', 'at_end', 'order_id', 'epoch')
 EVENT_FIELDS = ('v', 'stamp', 'name', 'request_id', 'order_id', 'robot_id', 'epoch', 'detail')
 PICK_NOTICE_FIELDS = ('v', 'stamp', 'epoch', 'order_id', 'source')
+# 계약 11.6 BeltObservation(opt-in). 필드 이름과 enum 정수값은 BeltObservation.msg 와 같다. header.stamp 는 stamp 다.
+BELT_OBSERVATION_FIELDS = ('v', 'stamp', 'epoch', 'seq', 'request_id', 'order_id', 'mode', 'occupancy', 'pouch_zone',
+                           'pouch_motion', 'belt_motion', 'belt_command_applied')
+OBSERVATION_ENUMS = {'mode': 3, 'occupancy': 2, 'pouch_zone': 3, 'pouch_motion': 2, 'belt_motion': 2,
+                     'belt_command_applied': 2}  # 필드 → 가장 큰 값. 0 = UNKNOWN
 
 
 class IsaacJsonError(ValueError):
@@ -157,6 +162,19 @@ def parse_belt(text):
             'order_id': _string(data, 'order_id'), 'epoch': _uint32(data, 'epoch')}
 
 
+def parse_belt_observation(text):
+    """`/isaac/pharmacy/belt_observation`. seq 는 uint32, enum 은 msg 의 범위 안이어야 한다."""
+    data = _object(text, BELT_OBSERVATION_FIELDS)
+    out = {'stamp': _stamp(data), 'epoch': _uint32(data, 'epoch'), 'seq': _uint32(data, 'seq'),
+           'request_id': _string(data, 'request_id'), 'order_id': _string(data, 'order_id')}
+    for name, largest in OBSERVATION_ENUMS.items():
+        value = data[name]
+        if type(value) is not int or not 0 <= value <= largest:
+            raise IsaacJsonError(f'{name} 이 0..{largest} 정수가 아니다: {value!r}')
+        out[name] = value
+    return out
+
+
 def parse_event(text):
     data = _object(text, EVENT_FIELDS)
     name = _string(data, 'name')
@@ -188,6 +206,14 @@ def _stamp_fields(sec, nanosec):
 def belt(sec, nanosec, occupied, at_end, order_id, epoch):
     return dumps({'v': VERSION, 'stamp': _stamp_fields(sec, nanosec), 'occupied': bool(occupied),
                   'at_end': bool(at_end), 'order_id': order_id, 'epoch': int(epoch)})
+
+
+def belt_observation(sec, nanosec, epoch, seq, request_id, order_id, mode, occupancy, pouch_zone, pouch_motion,
+                     belt_motion=0, belt_command_applied=0):
+    return dumps({'v': VERSION, 'stamp': _stamp_fields(sec, nanosec), 'epoch': int(epoch), 'seq': int(seq),
+                  'request_id': request_id, 'order_id': order_id, 'mode': int(mode), 'occupancy': int(occupancy),
+                  'pouch_zone': int(pouch_zone), 'pouch_motion': int(pouch_motion), 'belt_motion': int(belt_motion),
+                  'belt_command_applied': int(belt_command_applied)})
 
 
 def event(sec, nanosec, name, request_id, order_id, epoch, detail='', robot_id=EVENT_ROBOT_ID):

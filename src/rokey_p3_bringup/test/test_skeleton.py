@@ -37,6 +37,7 @@ STUB_LOOP_ARGUMENTS = {
     'order_pool_file': '',
     'use_isaac_adapter': 'false',
     'pick_notice': 'true',
+    'belt_observation': 'false',
 }
 
 

@@ -34,6 +34,7 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `order_pool_file` | 빈 값 | 주문 풀 파일. `orchestrator`·`order_generator`·`stub_sim`·`stub_arm`·`stub_detector` 가 같은 파일을 읽는다. 비우면 share 의 `config/order_pool.yaml` | 다른 주문 풀로 돌릴 때 |
 | `use_isaac_adapter` | `false` | `true` 면 `stub_sim` 의 `Dispense`·`Reset`·`/pharmacy/belt` 를 끄고 `isaac_adapter` 가 Isaac JSON 토픽으로 맡는다(아래) | Isaac 조제실 스테이지(`pharmacy_stage.py --mode ros`)를 붙일 때 `true`. `publish_clock`·`emulate_m0609` 중 하나라도 true 면 launch 가 경고한다 |
 | `pick_notice` | `true` | `isaac_adapter` 가 적재 픽 `POUCH_PICKED` 를 `/isaac/pharmacy/pick_notice` 로 Isaac 에 알려 벨트 끝 봉투를 치우게 한다 | 진짜 UR5 가 Isaac 에서 봉투를 집는 구성에서 `false` |
+| `belt_observation` | `false` | `isaac_adapter` 가 `/isaac/pharmacy/belt_observation`(JSON)을 `/pharmacy/belt/observation`(`BeltObservation`, 계약 11.6)으로 옮긴다 | 스테이지를 `--belt-observation` 으로 띄울 때 `true`. 기존 `/pharmacy/belt` 는 그대로 |
 
 이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 15개와 이름·기본값이 1:1 이다. `test_skeleton` 이 이름·기본값을 확인한다(#91).
 
@@ -108,14 +109,18 @@ Isaac Sim 5.1 안의 Python(3.11)은 `rokey_p3_interfaces` 를 import 하지 못
 | `/pharmacy/belt`(`BeltState`, H) | `/isaac/pharmacy/belt` |
 | `/events`(`Event`, L 500) | `/isaac/events`(`DISPENSED`·`POUCH_AT_END`) |
 | `/events` 의 적재 픽 `POUCH_PICKED`(읽기) | `/isaac/pharmacy/pick_notice`(어댑터 → Isaac) |
+| `/pharmacy/belt/observation`(`BeltObservation`, H), `belt_observation` 켤 때만 | `/isaac/pharmacy/belt_observation` |
 
 - 응답 시한은 어댑터가 wall 로 잰다(파라미터 `dispense_timeout_s` 2.0, `reset_timeout_s` 30.0, 계약 7절). Isaac 구독자가 안 보이는 시간도 들어간다.
   넘으면 `Dispense` 는 `accepted=false`·`not_ready`, `Reset` 은 `ok=false`(`message` 는 `isaac_adapter: …`)로 답하고 로그 한 줄을 남긴다.
-- 응답은 `Dispense` 는 `request_id`, `Reset` 은 `epoch` 로 기다리는 요청에 맞춘다. 기다리는 요청이 없는 응답은 버린다. `order_id` 가 다르면 거부.
+- 응답은 `Dispense` 는 (`request_id`, `order_id`), `Reset` 은 `epoch` 로 기다리는 요청에 맞춘다(#247). 기다리는 요청이 없는 응답(`order_id` 가 다른 응답 포함)은 버리고 시한까지 기다린다.
   JSON 형식 오류(필드 빠짐·정의 밖 필드·`v` 가 1 이 아님·타입)는 버리고 로그 한 줄. `request_id` 가 빈 `Dispense` 는 Isaac 에 보내지 않고 거부한다.
   거부 message 가 계약의 세 값 밖(스테이지 전용 `pool_exhausted` 등)이면 그대로 넘기고 warn 한다. orchestrator 는 message 와 상관없이 같은 거부로 본다.
 - `stamp` 는 JSON 의 sim time 을 `header.stamp` 로 옮긴다. epoch 0(Isaac 이 고치기 전 기동값)은 방어로 어댑터가 `/events` 에서 본 epoch(시작 1)로 바꾸고 warn 한다.
 - `/isaac/pharmacy/belt` 의 epoch 가 어댑터의 현재 epoch 보다 작으면 버린다. `BeltState` 에 epoch 칸이 없어 계약 4절 "이전 epoch BeltState 버림"을 어댑터가 대신 지킨다.
+- `belt_observation`(파라미터·launch 인자, 기본 false): 형식 오류, epoch 0, 지금 epoch 나 이미 옮긴 관측의 epoch 보다 이전 epoch, 같은 epoch 안의 seq 역행은 버리고
+  `dropped` 에 센다(`observation_malformed`·`observation_bad_epoch`·`observation_stale_epoch`·`observation_seq_regression`).
+  epoch 0 은 기존 belt 처럼 현재 epoch 로 바꾸지 않는다(계약 11.6: epoch 를 추측하지 않는다). 같은 seq 의 반복은 옮긴다.
 - `/isaac/events` 는 transient local 이라 다시 뜨면 지난 이벤트가 또 온다. (epoch, name, stamp, order_id, request_id) 가 이미 옮긴 것이면 버린다.
 - `pick_notice`(파라미터·launch 인자, 기본 true): 스텁 팔은 봉투를 실제로 집지 않아 Isaac 벨트에 봉투가 남는다. `/events` 의 `POUCH_PICKED` 중 `robot_id` 가 `amr_*` 이고,
   epoch 가 현재 epoch 이고, 마지막으로 옮긴 belt 가 `at_end` 이며 그 `order_id` 와 같을 때만(적재 픽) 그 stamp·epoch·`order_id` 로 알린다. 같은 (epoch, `order_id`)로는 한 번.
@@ -199,6 +204,7 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 | `isaac_adapter` | `dispense_timeout_s` | `2.0` | `Dispense` 응답 시한(wall) | 아니오 |
 | `isaac_adapter` | `reset_timeout_s` | `30.0` | `/sim/reset` 응답 시한(wall) | 아니오 |
 | `isaac_adapter` | `pick_notice` | `true` | 적재 픽을 `/isaac/pharmacy/pick_notice` 로 알린다 | `pick_notice` |
+| `isaac_adapter` | `belt_observation` | `false` | `BeltObservation` 변환(계약 11.6)을 켠다 | `belt_observation` |
 | `isaac_adapter` | `isaac_missing_after_s` | `5.0` | 요청 토픽 구독자 0 이고 belt 무소식이 이만큼(wall) 넘으면 Isaac 이 안 보인다고 본다 | 아니오 |
 | `isaac_adapter` | `isaac_missing_warn_every_s` | `10.0` | 안 보이는 동안 WARN 간격(wall) | 아니오 |
 

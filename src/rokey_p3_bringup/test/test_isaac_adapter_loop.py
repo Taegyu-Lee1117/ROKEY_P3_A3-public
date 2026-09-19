@@ -27,12 +27,12 @@ from rokey_p3_bringup.stubs.stub_arm import StubArm
 from rokey_p3_bringup.stubs.stub_detector import StubDetector
 from rokey_p3_bringup.stubs.stub_fleet import StubFleet
 from rokey_p3_bringup.stubs.stub_sim import StubSim
-from rokey_p3_interfaces.msg import Event
+from rokey_p3_interfaces.msg import BeltObservation, Event
 from rokey_p3_interfaces.srv import Reset
 from rokey_p3_orchestrator.event_logger_node import EventLoggerNode
 from rokey_p3_orchestrator.order_generator_node import OrderGeneratorNode
 from rokey_p3_orchestrator.orchestrator_node import OrchestratorNode
-from rokey_p3_orchestrator.ros_qos import latched_qos
+from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos
 
 POOL = """version: 1
 orders:
@@ -65,8 +65,11 @@ class Probe(Node):
     def __init__(self):
         super().__init__('isaac_loop_probe')
         self.events = []
+        self.observations = []
         self.reset_client = self.create_client(Reset, '/orchestrator/reset')
         self.create_subscription(Event, '/events', self.events.append, latched_qos(500))
+        self.create_subscription(BeltObservation, '/pharmacy/belt/observation', self.observations.append,
+                                 heartbeat_qos())
 
     def named(self, name, epoch):
         return [e for e in self.events if e.name == name and e.epoch == epoch]
@@ -88,7 +91,7 @@ def wait_until(condition, timeout_s, message):
 
 
 @contextlib.contextmanager
-def pharmacy_loop(tmp_path, use_adapter, pool_text=POOL, max_requests=1, pick_notice=True):
+def pharmacy_loop(tmp_path, use_adapter, pool_text=POOL, max_requests=1, pick_notice=True, belt_observation=False):
     tmp_path.mkdir(parents=True, exist_ok=True)
     pool_path = tmp_path / 'order_pool.yaml'
     pool_path.write_text(pool_text, encoding='utf-8')
@@ -106,8 +109,9 @@ def pharmacy_loop(tmp_path, use_adapter, pool_text=POOL, max_requests=1, pick_no
     try:
         nodes['sim'] = StubSim(parameter_overrides=overrides(sim))
         if use_adapter:
-            nodes['adapter'] = IsaacAdapter(parameter_overrides=overrides({'pick_notice': pick_notice}))
-            nodes['isaac'] = FakeIsaac(str(pool_path), belt_travel_s=0.3)
+            nodes['adapter'] = IsaacAdapter(parameter_overrides=overrides(
+                {'pick_notice': pick_notice, 'belt_observation': belt_observation}))
+            nodes['isaac'] = FakeIsaac(str(pool_path), belt_travel_s=0.3, publish_belt_observation=belt_observation)
         nodes['fleet'] = StubFleet(parameter_overrides=overrides({'travel_s': 0.3}))
         # home_s 0.5: ARM_HOME 이 LOAD_DONE 뒤에 온다(계약 2.6절). 0.1 s 면 부하에서 도착 순서가 뒤집혔다(9/17).
         nodes['arm'] = StubArm(parameter_overrides=overrides({**pool, 'motion_s': 0.1, 'home_s': 0.5}))
@@ -230,3 +234,28 @@ def test_second_dispense_in_one_epoch_needs_the_pick_notice(tmp_path, pick_notic
         assert second == [], detail                                               # 두 번째 배출 요청이 없다
         assert notices == [], detail
         assert results == [['ord-0001=11']], detail
+
+
+def test_belt_observation_rides_along_a_lap_when_both_sides_opt_in(tmp_path):
+    """fake Isaac(--belt-observation 흉내) → adapter(belt_observation) → /pharmacy/belt/observation. 계약 11.6.
+
+    한 바퀴 동안 빈 벨트 → 이동 중 → 벨트 끝 정착을 모두 보고, seq 가 epoch 안에서 줄지 않는다.
+    fake 는 물리가 없어 mode 가 STUB 다. 기존 /pharmacy/belt 경로와 한 바퀴 결과는 opt-in 과 무관하다.
+    """
+    with pharmacy_loop(tmp_path, True, belt_observation=True) as (nodes, _):
+        generator, probe = nodes['generator'], nodes['probe']
+        wait_until(lambda: len(generator.results) >= 1, TRIP_TIMEOUT_S, 'Deliver 결과가 없다')
+        observations = list(probe.observations)
+        dropped = dict(nodes['adapter'].dropped)
+    at_end = [o for o in observations if o.pouch_zone == BeltObservation.ZONE_END]
+    moving = [o for o in observations if o.pouch_zone == BeltObservation.ZONE_ON_BELT]
+    empty = [o for o in observations if o.occupancy == BeltObservation.OCCUPANCY_EMPTY]
+    assert at_end and moving and empty, [(o.seq, o.occupancy, o.pouch_zone) for o in observations]
+    assert all(o.mode == BeltObservation.MODE_STUB and o.epoch == 1 for o in observations)
+    assert all(o.belt_motion == BeltObservation.MOTION_UNKNOWN for o in observations)
+    assert {(o.order_id, o.request_id, o.pouch_motion, o.belt_command_applied) for o in at_end} == {
+        ('ord-0001', 'r001-0001', BeltObservation.MOTION_STOPPED, BeltObservation.APPLIED_STOP)}
+    seqs = [o.seq for o in observations]
+    assert seqs == sorted(seqs), seqs
+    assert not any(v for k, v in dropped.items() if k.startswith('observation_')), dropped
+    assert [result.success for _, result in generator.results] == [False]    # pharmacy_only: HOLD_RETURN 주장
