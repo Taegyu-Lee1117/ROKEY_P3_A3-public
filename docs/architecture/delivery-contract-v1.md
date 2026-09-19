@@ -719,21 +719,33 @@ A1 은 이 절의 보강 묶음 이름이다.
 isaac: `POUCH_LOST`(추적 소실·벨트 밖 이탈), `BELT_AT_END_TIMEOUT`(종단 도착 시한 초과).
 사유별로 이름을 나눈다(`detail` 은 판정에 쓰지 않는다). 확정 뒤 SIM 구현과 adapter 의 Isaac 이벤트 허용 목록을 같은 PR 에서 바꾼다. 그 전에는 내지 않는다.
 
-### 11.6 병행 관측 토픽 (이름 예고)
+### 11.6 병행 관측 토픽
 
-기존 토픽은 스텁·시연 경로용으로 그대로 둔다. 아래는 새 이름 추가(9절상 호환)다. 타입은 추가 PR 에서 정한다.
+기존 토픽은 스텁·시연 경로용으로 그대로 둔다. 아래는 새 이름·타입 추가(9절상 호환)다. 기존 msg·srv·action 은 바꾸지 않는다.
 물리 피킹 경로는 해당 새 토픽이 없으면 시작을 거부한다. 기존 Bool·`BeltState` 로 물리 경로를 허가하지 않는다.
+생산자·소비자 구현과 Isaac JSON 이름·adapter 변환은 이 타입 뒤의 PR 에서 한다. 지금은 아무도 발행하지 않는다.
 
-| 이름 | 생산자 | 뜻 |
-| --- | --- | --- |
-| `/pharmacy/belt/observation` (Isaac 쪽 `/isaac/pharmacy/belt_observation`) | isaac | epoch, seq(물리 step 기준), operation, mode, occupancy·`pouch_motion`(UNKNOWN=0/…), `belt_motion`, `belt_command_applied` |
-| `/amr_1/gripper/state` | isaac | epoch, seq, 마지막으로 적용한 명령 seq, UNKNOWN/RELEASED/HELD, VIRTUAL/PHYSICAL |
-| `/amr_1/arm/clear_of_belt` | arm | UNKNOWN/CLEAR/INTRUDING + stamp·seq·epoch. 실측 관절 FK + 링크·파지물 vs 통로 상자(상자 치수는 simulation 제공) |
-| `/amr_1/base/docked` | navigation | 도킹 공차 충족. `base/stopped` 의 뜻은 바꾸지 않는다 |
+| 이름 | 타입 | 생산자 | QoS | 뜻 |
+| --- | --- | --- | --- | --- |
+| `/pharmacy/belt/observation` (Isaac 쪽 `/isaac/pharmacy/belt_observation`) | `BeltObservation` | isaac | H, 5 Hz | `request_id`·`order_id`(operation), `mode`, `occupancy`, `pouch_motion`, `belt_motion`, `belt_command_applied` |
+| `/amr_1/gripper/state` | `GripperState` | isaac | H, 10 Hz | `state`(RELEASED/HELD), `mode`(VIRTUAL/PHYSICAL), `last_applied_command_seq` |
+| `/amr_1/gripper/command_seq` | `GripperCommand` | arm | R | `command_seq`, `close`. arm 은 기존 `gripper/command` 에도 같은 값을 낸다. isaac 은 이 토픽이 오면 이것만 적용한다 |
+| `/amr_1/arm/clear_of_belt` | `ArmClearance` | arm | H, 10 Hz | `clearance`(CLEAR/INTRUDING), `region`. 실측 관절 FK + 링크·파지물 vs 통로 상자(상자 치수는 simulation 제공) |
+| `/amr_1/base/docked` | `DockingState` | navigation | H, 5 Hz | `docking`(DOCKED/NOT_DOCKED), `zone_id`. 도킹 공차 충족. `base/stopped` 의 뜻은 바꾸지 않는다 |
 
+다섯 타입의 공통 규칙:
+- 상태 enum 은 `uint8` 이고 **0 = UNKNOWN** 이다. 기본값 메시지는 "모름"이지 "비었다·섰다·쥐었다"가 아니다. 그래서 상태에 `bool` 을 쓰지 않는다(`GripperCommand.close` 는 명령이라 예외).
+- `header.stamp` = 관측을 만든 sim time(발행 시각이 아니다).
+- `epoch` = orchestrator 의 지금 epoch 다. 다르면 버린다.
+- `seq` = 같은 epoch 안에서 줄지 않는 순번이다. `BeltObservation`·`GripperState` 의 seq 는 물리 step 기준이라 clock 이 멈추면 늘지 않는다. 수신 쪽은 seq 가 늘지 않으면 신선하지 않은 것으로 본다.
+- 흡착 확인 = `state=HELD` 이고 `last_applied_command_seq` 가 닫기 명령의 `command_seq` 이상. 명령 전의 HELD 는 파지로 인정하지 않는다.
+- `DockingState` 는 zone 공차가 0·미설정이면 DOCKED 를 내지 않는다(UNKNOWN).
+
+토픽별 규칙:
 - `belt_motion` 은 관측 수단이 생길 때까지 UNKNOWN 이다.
   - 벨트 속도 속성을 다시 읽은 값은 명령 적용 확인이라 `belt_command_applied` 로 따로 둔다.
-  - 피킹 허가에는 `pouch_motion=STOPPED`(seq 증가) + `belt_command_applied` 를 쓴다.
+  - 피킹 허가에는 `pouch_motion=STOPPED`(seq 증가) + `belt_command_applied=APPLIED_STOP` 을 쓴다.
+  - `BeltObservation` 에는 래치된 `at_end` 가 없다. 래치 값은 기존 `/pharmacy/belt` 에만 있다.
 - `/amr_1/gripper/state` 도입 직후 시뮬 흡착은 가상 attach 라 전부 VIRTUAL 이다. 물리 흡착이 생기기 전까지 **물리 피킹 집계는 0건**이 정상이다.
 - `arm_clear_of_belt` 의 CLEAR 는 L3 에서 FK 와 실제 TCP 를 대조하기 전에는 믿지 않는다.
 
