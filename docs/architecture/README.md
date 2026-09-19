@@ -7,7 +7,7 @@
 | 계약 | 상태 | 범위 |
 | --- | --- | --- |
 | [배송 한 바퀴 v1](delivery-contract-v1.md) | proposed | 노드 배치, 토픽·서비스·액션 이름과 QoS, 프레임, 시간·epoch, 인터락, 리셋 barrier, 타임아웃, 이벤트 순서, 인터페이스 v1.1 변경 목록 |
-| [배송 한 바퀴 v1 구현 현황](delivery-contract-v1-status.md) | 현황 기록 | 11절(컨베이어↔팔)·3절(놓는 곳 프레임, 경유 zone·토폴로지) 조항별 생산자·전달·소비자 PR, 켜는 인자, L1·L2, L3. 계약을 바꾸지 않는다 |
+| [배송 한 바퀴 v1 구현 현황](delivery-contract-v1-status.md) | 현황 기록 | 11절·3절 조항이 어느 PR 에 있는지. 계약을 바꾸지 않는다 |
 | [관제 웹 서비스](web-console.md) | proposed | 웹 백엔드·프론트 구성과 띄우는 단계. 계약 v1 의 GUI 소비자 자리이며 계약을 바꾸지 않는다 |
 | [STAT S0 승인·접수·custody v1](stat-delivery-contract-v1.md) | proposed | STAT S0 의 승인 대조·멱등 접수·물리 작업 journal·관측 대조·crash 복구. 순수 파이썬 L1, 배송 계약 v1 을 바꾸지 않는다(#299) |
 
