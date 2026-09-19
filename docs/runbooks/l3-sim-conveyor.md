@@ -9,7 +9,7 @@
 | 카드 | 무엇 | 상태 |
 | --- | --- | --- |
 | RC-1 | 시연 경로 회귀(`demo-ros-refill-v2`) | 9/20 tree `419b20b` 에서 2회 관측([1회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5743927668), [2회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744000805)). 아래 확인 줄 두 개는 미확인 |
-| RC-2 | 벨트 끝 UR5 픽(`--ur5`, selfdemo) | 미실행 |
+| RC-2 | 벨트 끝 UR5 픽(`--ur5`, selfdemo) | 9/20 2회 **실패**(받침대 밖에서 돎, [#240](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744488538)). #324 뒤 재실행 대기 |
 | RC-3 | 새 관측 opt-in(`--belt-observation`·`--belt-fail-closed`·`--gripper-command-seq`) | 미실행 |
 | RC-4 | 병원 씬 이식 smoke(`hospital-v2`) | 미실행 |
 
@@ -58,16 +58,33 @@
 
 ## RC-2 벨트 끝 UR5 픽 (`--ur5`, selfdemo)
 
-목적: ROS 없이 UR5 가 스스로 집는지 본다. 대상은 #251·#255·#287 이다.
+목적: ROS 없이 UR5 가 스스로 집는지 본다. 대상은 #251·#255·#287·#322·#324 다.
 9/17 이후 이 경로는 Isaac 에서 돌지 않았다(그때 `ik_failed`).
+
+9/20 두 회차(tree `2c68b73`·`13a2dfd`)는 **실패**했다. 로봇이 받침대가 아니라 원점에서 돌아(`ur5 base_frame_mismatch`) `ik_failed` 195줄이 났다. 원인은 UR5 prim 의 USD 위치가 원점이었던 것이고, 수정은 #324 다([진단 회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744488538)). **#324 가 든 커밋으로 돌린다.**
 
 ```bash
 "${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --ur5 --loop 3 \
-  "${P3_ASSETS[@]}" 2>&1 | tee -i /tmp/p3-rc2.log
+  --duration 300 "${P3_ASSETS[@]}" 2>&1 | tee -i /tmp/p3-rc2.log
 ```
 
 - `--mode selfdemo` 라 `--ros-pick-stand-in-s` 기본 0 이다. `--ur5` 가드에 걸리지 않는다.
+- `--loop 3` 은 배출 횟수만 제한한다. 앱은 SIGINT 나 `--duration` 까지 돈다. 그래서 `--duration 300` 을 준다.
 - UR5 자산은 자산 서버의 `ur5.usd` 다. 서버에 못 닿으면 `--ur5-usd <로컬 경로>`(경로 미확인).
+
+### 먼저 볼 것 — 로봇이 받침대에 있는가
+
+9/17 결함이 풀렸는지 보는 구성 확인이다. 합격선이 아니다. 1–4 가 맞은 뒤에야 5(집기)를 본다.
+
+| # | 줄 | 기대 |
+| --- | --- | --- |
+| 1 | `ur5 prim_translate` | `set_ok=True composed_world=[3.2500, 0.5500, 0.4500]` |
+| 2 | `ur5 pin_check` | `ur5_prim=[3.25…] base_link=[3.25…]`, 관절 `readback` 이 쓴 값과 같음. `ur5 pin_failed` 0줄 |
+| 3 | `ur5 ready … base_pose=` | `[3.2500, 0.5500, 0.4500]`(로봇 루트이자 Lula 베이스) |
+| 4 | `ur5 tcp_source …` | `tool0_from_pedestal_m` < 1.2, `ur5 base_frame_mismatch` 없음 |
+| 5 | 집기 | 아래 "볼 줄"과 판정 |
+
+1–4 중 하나라도 어긋나면 그 줄과 `ur5 world_joints`(`set_ok=` 포함), `step=world_reset` 앞뒤 순서를 기록하고 멈춘다. 5 는 의미가 없다.
 
 볼 줄([sim README 「벨트 끝 UR5」](../../sim/README.md)):
 - 준비: `ur5 end_link=…`, `ur5 world_joints count=…`, `ur5 tcp_source fk_tool0=… end_prim=… difference_m=…`. `ur5 base_frame_mismatch` 는 없어야 한다.
@@ -76,7 +93,8 @@
 - `ur5 placed deck_slot=N in_slot=True`
 
 판정:
-- 통과: 세 바퀴 모두 `in_slot=True`, `ur5 ik_failed`·`ur5 suction miss`·`TIMEOUT` 이 0.
+- 통과: 위 1–4 가 모두 맞고, 세 바퀴 모두 `in_slot=True`, `ur5 ik_failed`·`ur5 suction miss`·`TIMEOUT` 이 0.
+- 참고(계산, 실측 아님): 벨트 끝 pick 점은 받침대에서 약 0.70 m 라 UR5 도달 범위 안이다. 9/20 실패 때는 원점 기준이라 0.90 m 로 범위 밖이었다.
 - 실패: 첫 실패 줄과 그 앞의 `ur5 phase=`·`tcp=` 를 기록한다. 고치지 않는다.
 - 미확인: `error_m` 허용치. `--tcp-tolerance` 기본값을 기준으로 삼지만 합격선은 아니다.
 
