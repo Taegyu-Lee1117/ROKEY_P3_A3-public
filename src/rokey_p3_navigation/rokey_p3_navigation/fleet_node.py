@@ -10,6 +10,7 @@
 시계는 둘이다. 액션 제한 시간은 sim time, heartbeat 주기와 stale 판정은 steady clock(wall) 이다(계약 4절).
 """
 
+import os
 import threading
 import time
 
@@ -422,11 +423,21 @@ def _wait_for(future, give_up=None, poll_s=0.1):
     return future.result()
 
 
+#: executor 스레드 하한. 실행 콜백(Nav2 결과 대기)이 스레드 하나를 잡는 동안 tick 이 돌 스레드가 하나 더 있어야 한다.
+#: 2 는 #293 의 L2(스레드 2개에서 취소가 10 s 안에 종결)가 확인한 값이다.
+MIN_EXECUTOR_THREADS = 2
+
+
+def executor_threads(cpu_count):
+    """CPU 수를 따르되 하한 2. 코어가 많은 호스트는 전과 같고, 1 코어 호스트만 2 가 된다."""
+    return max(MIN_EXECUTOR_THREADS, cpu_count or MIN_EXECUTOR_THREADS)
+
+
 def main(args=None):
     """콘솔 진입점. 액션 서버가 액션 클라이언트를 기다리므로 멀티스레드 executor 를 쓴다."""
     rclpy.init(args=args)
     node = FleetNode()
-    executor = MultiThreadedExecutor()
+    executor = MultiThreadedExecutor(num_threads=executor_threads(os.cpu_count()))
     executor.add_node(node)
     try:
         executor.spin()
