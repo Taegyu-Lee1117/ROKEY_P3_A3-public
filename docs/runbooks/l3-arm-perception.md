@@ -11,7 +11,7 @@
 | --- | --- |
 | 기록 | 모든 카드에 SHA, 스테이지 인자 전체(`--camera-*`·`--suck-distance`·`--ur5-*`), headless/창 모드, 물리 dt 를 남긴다. 원본 로그는 저장소 밖, 기록은 `evidence/runs/` 다. 실패 run 도 분모에 넣는다 |
 | 시연 스택의 M0609 경로 | [`tools/demo_v2.sh`](../../tools/demo_v2.sh) 는 `v2_guarded_module_path` 를 **명시로 끈다**(`P3_V2_GUARDED_MODULE_PATH` 기본 false → `-p v2_guarded_module_path:=false`, #230). 노드 기본값(v2 에서 true)과 다르다. guarded 경로를 보려면 `P3_V2_GUARDED_MODULE_PATH=true` 를 명시하고 그 값을 run 에 남긴다 |
-| 실물 `arm` 노드 | 카드 VA-4~7 은 스텁 팔 대신 실물 `arm` 노드를 띄운다. launch 에 `use_stub_arm:=false pick_notice:=false` 를 준다(스텁 팔·스텁 회수와 섞지 않는다). 시연 스택은 UR5 가 스텁이라 `arm` 파라미터가 의미가 없다 |
+| 실물 `arm` 노드 | 카드 VA-4·5·6·7 은 스텁 팔 대신 실물 `arm` 노드를 띄운다. launch 에 `use_stub_arm:=false pick_notice:=false` 를 준다(스텁 팔·스텁 회수와 섞지 않는다). 시연 스택은 UR5 가 스텁이라 `arm` 파라미터가 의미가 없다 |
 | 새 동작 | 아래 opt-in 은 전부 기본 꺼짐이다. 켜는 법·짝·기본값은 [manipulation README](../../src/rokey_p3_manipulation/README.md)·[perception README](../../src/rokey_p3_perception/README.md) 에 있다 |
 
 ## 1. 카드
