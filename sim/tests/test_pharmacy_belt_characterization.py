@@ -118,17 +118,19 @@ class BeltCharacterizationTests(unittest.TestCase):
         self.assertIn("epoch 1 is not current 2", why)
         self.assertFalse(bridge.pick_notice_applies({**notice, "epoch": 2}, 2, "", False)[0])
 
-    def test_r8_first_held_tick_resets_the_model(self):
-        # CURRENT-DEFECT (A1-2 a): on the first tick the UR5 holds the belt pouch (suction by distance, pose
-        # teleported), the stage resets the model, so the belt is reported free while the arm is still over it.
-        # The same lines set state["pouch"] to None, which is the only suction target on the ROS UR5 path (VA-1).
+    def test_r8_held_pouch_frees_the_belt_only_off_the_belt(self):
+        # RESOLVED #PR (contract 11.1 a): on the first tick the UR5 holds the belt pouch the belt stays occupied and
+        # state["pouch"] stays set; the model is freed only once the held pouch is outside the belt volume
+        # (BeltModel.observe_held, pinned in test_pharmacy_ur5_held.py). The stage runs this only with a UR5 cell.
+        # Still open (VA-1): after release off the belt state["pouch"] is None, and the ROS UR5 suction target is
+        # state["pouch"] only, so a pouch on the deck cannot be sucked again.
         observe = body("def observe_belt", "def do_reset")
         held = observe[observe.index("cell.held is not None and cell.held[0] is obj"):observe.index("was_running")]
-        self.assertIn("state.update(pouch=None", held)
-        self.assertIn("model.reset()", held)
-        self.assertNotIn("on_belt", held)
+        self.assertIn("if cell is not None and cell.held is not None", observe)
+        self.assertLess(held.index("model.observe_held(frame)"), held.index("state.update(pouch=None"))
+        self.assertIn("return", held[:held.index("state[\"carried\"]")])
+        self.assertNotIn("model.reset()", held)
         self.assertIn('cell.suck(closed, state["pouch"])', STAGE_SOURCE)
-
 
 if __name__ == "__main__":
     unittest.main()
