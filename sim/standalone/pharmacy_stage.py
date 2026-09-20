@@ -285,6 +285,9 @@ def build_parser():
                         help="UR5 TCP m per update (the rail arm uses --tcp-speed)")
     parser.add_argument("--ur5-tcp-offset", type=common.xyz, default=(0.0, 0.0, 0.0),
                         help="suction face in the tool0 frame, m")
+    parser.add_argument("--ur5-contact-log", action="store_true",
+                        help="--ur5 only, off by default: also watch contacts of the UR5 links (the contact log "
+                             "otherwise covers the M0609 and canisters only, so a UR5 touch is not seen)")
     parser.add_argument("--no-hand-camera", action="store_true",
                         help="--ur5 without the hand camera and TF graph (contract 2.1 hand camera, 3 frames)")
     parser.add_argument("--camera-resolution", type=int, nargs=2, default=[640, 480], metavar=("W", "H"),
@@ -711,6 +714,9 @@ def run(args):
 
             bodies = [str(p.GetPath()) for p in Usd.PrimRange(stage.GetPrimAtPath(arm["root"]))
                       if p.HasAPI(UsdPhysics.RigidBodyAPI)]
+            if cell is not None and args.ur5_contact_log:
+                bodies += [str(p.GetPath()) for p in Usd.PrimRange(stage.GetPrimAtPath(cell.prim_path))
+                           if p.HasAPI(UsdPhysics.RigidBodyAPI)]
             if canisters:
                 if layout["v2"] is None:
                     bodies.append(canisters[tuple(args.pick_cell)][0])
@@ -1644,6 +1650,8 @@ def run(args):
                     return
                 status = "reached" if kind != "tcp" or error <= args.tcp_tolerance else "TIMEOUT"
                 log(f"ur5 {status} phase={phase} error_m={error:.4f} holding={cell.holding()}")
+                if status == "TIMEOUT":  # did the joints not follow the solution, or was the solution itself off?
+                    log(f"ur5 ik_check phase={phase} {cell.ik_report()}")
                 event = seq.phase_done()
                 if event == "finished":
                     finish_ur5_pick()

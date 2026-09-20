@@ -30,6 +30,7 @@ class Ur5Cell:
         self.held = None
         self.deck_fill = []
         self.render_products = 0
+        self.last_ik = None  # (tcp target, solved, {joint: target}) of the last ik_to, for ik_report
         self.pinned = []  # (joint path, localPos0 written) from _pin_world_joints, checked again in ready()
 
     # ---- build (before world.reset) ----
@@ -304,9 +305,32 @@ class Ur5Cell:
         flange = np.array([t - o for t, o in zip(tcp_xyz, offset, strict=True)])
         action, solved = self.solver.compute_inverse_kinematics(target_position=flange,
                                                                 target_orientation=np.array(TOOL_DOWN))
+        targets = {}
+        positions = getattr(action, "joint_positions", None)
+        if positions is not None:
+            indices = getattr(action, "joint_indices", None)
+            names = ([self.robot.dof_names[int(i)] for i in indices] if indices is not None
+                     else list(self.robot.dof_names))
+            targets = {name: float(value) for name, value in zip(names, positions, strict=False)
+                       if value is not None}
+        self.last_ik = (tuple(float(v) for v in tcp_xyz), bool(solved), targets)
         if solved:
             self.robot.apply_action(action)
         return solved
+
+    def ik_report(self):
+        """One line for a TIMEOUT: the last IK solution's joint targets against the joints as they are now.
+
+        L3-2 9/20: every tcp phase stopped about 6.5-7 cm short. A large gap here means the joints did not follow the
+        solution (drives, gravity, a collision, a limit); a small gap with the TCP still off means the solution itself
+        was that far from the target (an approximate solve under the fixed tool orientation)."""
+        if self.last_ik is None:
+            return "no ik call yet"
+        target_xyz, solved, targets = self.last_ik
+        actual = self.robot.get_joint_positions()
+        names = list(self.robot.dof_names)
+        now = {name: float(actual[i]) for i, name in enumerate(names)} if actual is not None else {}
+        return joint_gap_line(target_xyz, solved, targets, now)
 
     def follow(self):
         import numpy as np
@@ -360,6 +384,25 @@ class Ur5Cell:
 
     def holding(self):
         return self.held is not None
+
+
+def joint_gap(targets, actual):
+    """[(joint, target, actual, difference)] sorted by the size of the difference, largest first."""
+    rows = [(name, value, actual[name], value - actual[name]) for name, value in targets.items()
+            if name in actual]
+    return sorted(rows, key=lambda row: abs(row[3]), reverse=True)
+
+
+def joint_gap_line(target_xyz, solved, targets, actual):
+    """ik_report's text: the IK target, whether it solved, and the joints that are furthest from the solution."""
+    rows = joint_gap(targets, actual)
+    if not rows:
+        return (f"tcp_target={common.format_values(target_xyz)} solved={solved} "
+                f"joint_targets={len(targets)} joints_read={len(actual)} (nothing to compare)")
+    worst = ", ".join(f"{name}: want {value:.4f} have {have:.4f} diff {diff:+.4f}"
+                      for name, value, have, diff in rows[:3])
+    return (f"tcp_target={common.format_values(target_xyz)} solved={solved} "
+            f"max_joint_diff_rad={abs(rows[0][3]):.4f} joints={len(rows)} worst[{worst}]")
 
 
 def place_prim(stage, prim_path, world_xyz):
