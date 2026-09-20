@@ -49,12 +49,14 @@
 
 1. **`rtf` 는 `stop reason=` 줄에서만 읽는다.** 첫 `rtf=` 는 시작 줄의 `expected_rtf`(약 1.000)다.
 2. **`DOCKED` 는 `stack.log` 에 없다.** 같은 순간의 줄은 `stub_fleet: dock_1 도착` 이다.
-3. **`web.log` 에는 타임스탬프가 없다.** `POST` 의 벽시계는 sim stamp 를 `stack.log` 앵커로 환산하거나 `/api/logs` 의 5초 타이머 줄을 세어 잡는다.
+3. **`web.log` 에는 타임스탬프가 없다.** `POST` 의 벽시계는 sim stamp 를 `stack.log` 앵커로 환산해 잡는다. `/api/logs` 줄 수로 세려면 **주기를 먼저 실측한다** — 명목은 5 s 인데 9/20 실측은 **4.796 s/틱**이었고(`refreshLogs` 가 타이머 외에도 불리는 것으로 보인다. 미검증), 명목값으로 환산하면 98틱에서 **약 20 s** 빗나간다. 총량 검산(1부 610틱 예상 대 615줄, 오차 0.8 %)은 **총량만 맞을 뿐 구간 오차를 못 잡는다.**
+   - 규율: **고정 주기 타이머를 시계로 쓸 때는 참 시각을 아는 줄로 한 번 더 맞춘다.**
 4. **`web.log` 의 "전수" 는 "API 경로" 가 아니다.** 정적 파일과 `favicon.ico` 404 가 섞여 있다.
 5. **최신 run 을 `ls -t` 로 고르면 안 된다.** 리셋 직후 닫히는 이전 run 의 mtime 이 더 늦다.
 6. **`refill.*fail` 류 패턴은 `resolved_args` 의 `"reset_fail"`·`"refill_loop"` 에 걸린다.** 이벤트 이름(`REFILL_FAILED`·`GOAL_REJECTED`)으로 좁힌다.
 7. **1부의 `HOLD_RETURN` 은 정상이다**(`pharmacy_only=True`).
 8. **`grep rokey_p3_` 는 Isaac 명령줄의 `--order-pool …/rokey_p3_orchestrator/…` 도 잡는다.** 노드 수는 `process started with pid`·`process has died` 로 센다.
+9. **회차 종료 직후의 GPU 전체값으로 기준선을 판단하지 않는다.** 기준선은 `compute-apps` 가 비어 있는지로 본다. 전체값은 창 상태에 따라 수백 MiB 출렁인다 — 9/20 에 종료 직후 574-583 MiB 였던 것이 약 7분 뒤 312 MiB 로 돌아왔다(브라우저·파일 관리자 창은 그대로였다. 반환 원인은 가설이다).
 
 행위자에 대해서는 한 줄 더 있다: **"'자동이 아니다' 는 '그 사람이 했다' 가 아니다. 행위자는 시각·권한·정황으로 따로 가른다."**
 
