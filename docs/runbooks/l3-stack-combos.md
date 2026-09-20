@@ -55,6 +55,48 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmac
 - `observation_guard` 는 칸 안착을 보지 않는다. 안착 확인(계약 11.4)은 팔의 `placement_check_enabled` 가 한다.
   - 관측 자세 이동에 충돌 검증이 없다(#296 본문). L3 에서 촬영 자세를 확인하기 전에는 켜지 않는다.
 
+## 3.1 시연 스크립트로는 opt-in 짝을 못 켠다
+
+- `tools/demo_v2.sh` 에는 launch 인자를 넘기는 통로가 없다. 바꾸려면 `P3_STACK_CMD` 로 스택 명령을 **통째로** 갈아야 한다. 스크립트는 시연 보호로 고치지 않는다.
+- 그래서 opt-in 짝은 **셸을 직접 띄워** 본다. 웹 venv 가 없는 호스트(예: `master02`)에서는 `demo_v2.sh` 자체가 뜨지 않으므로 이 방법뿐이다.
+- 웹이 없어도 트립은 돈다. `order_generator` 가 epoch 마다 자동 요청 1건을 보낸다(웹은 리셋·요청 화면일 뿐이다).
+
+```bash
+# 스테이지는 따로 띄운다(L3 런카드 RC-3a). 아래는 스택만. 스테이지와 같은 워크트리·도메인이어야 한다.
+export P3_REPO=${P3_REPO:?워크트리 절대경로}
+export P3_DOMAIN=${P3_DOMAIN:?스테이지와 같은 값}
+source /opt/ros/jazzy/setup.bash
+source "$P3_REPO/install/setup.bash"
+export ROS_DOMAIN_ID="$P3_DOMAIN"
+export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+
+ros2 launch rokey_p3_bringup stub_loop.launch.py \
+  use_isaac_adapter:=true pharmacy_only:=true \
+  publish_clock:=false emulate_m0609:=false use_stub_m0609:=true \
+  belt_observation:=true \
+  dispenser_file:="$P3_REPO/src/rokey_p3_orchestrator/config/dispenser.yaml" \
+  order_pool_file:="$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml" \
+  run_host:=master02 2>&1 | tee -i /tmp/p3-stack.log
+```
+
+- 재고 파일: 저장소 기본(`config/dispenser.yaml`, 약품마다 5개)이면 한 트립에서 보충이 나오지 않는다. 보충까지 보려면 슬롯 a 1·b 0 파일을 만든다([보충 장면 runbook 5](master02-m0609-refill-stage.md#5-조제기-설정-파일)).
+- 스텁 보충은 **물리 성공으로 세지 않는다.** orchestrator 재고만 되돌리고 Isaac 의 캐니스터는 움직이지 않는다.
+- 팔 노드 없이 돌릴 때만 `use_stub_m0609:=true` 로 둔다. 스텁이 `/m0609/refill` 을 받는다.
+- 볼 것: `ros2 topic hz /pharmacy/belt/observation`(약 5 Hz), `echo` 의 `pouch_zone`·`pouch_motion`·`belt_command_applied` 전이와 `seq` 증가, adapter 종료 로그의 `dropped` 줄.
+- **트립이 한 번뿐이다.** launch 기본 `max_requests` 가 1 이라 스택 기동당 자동 요청 1건이다. **`ros2 topic echo` 를 스택보다 먼저 붙인다.** 늦게 붙이면 전이를 놓치고 스택을 다시 띄워야 한다(실습15b 1차에서 그랬다).
+- 스택 셸에 `set -u` 를 걸지 않는다. `/opt/ros/jazzy/setup.bash` 가 `AMENT_TRACE_SETUP_FILES: unbound variable` 로 죽는다.
+- 상태: **실습15b 회차 A 통과**(`master02`, tree `eba5351`, 도메인 118, 웹 없음).
+  - `/pharmacy/belt/observation` 전이: `pouch_zone=1 pouch_motion=1 belt_command_applied=1` → 종단 `pouch_zone=2`(sim 202.966) → `pouch_motion=2`·`belt_command_applied=2`(203.350) → 스텁 회수 뒤 `mode=1`·`occupancy=1`(203.716). `seq` 11891 → 14744 로 단조 증가.
+  - `REQUEST_ACCEPTED` → `DOCKED` 12.483 s. 주문 마지막 상태 `HOLD_RETURN`. adapter `dropped`·`observation_*` 0건, `pouch_lost` 0건, `belt note=stop_belt` 는 트립당 한 줄.
+  - 시연 조합과 다른 점 둘: `use_stub_m0609:=true`(스텁 보충), 저장소 기본 재고 파일(약품마다 5개라 보충이 안 나온다). 그래서 이 회차는 **벨트 관측 전이**만 확인한 것이다.
+
+## 3.2 녹화·캡처 (재범 규칙, 9/20)
+
+- **창 모드로 돌리면 녹화를 켠다. 대본 단계마다 캡처를 남긴다.** headless 라 불가능하면 그 이유를 실습 문서에 한 줄 적고 대체 증거(로그·토픽 echo·집계 출력)를 남긴다. **"없음"만 적고 닫지 않는다.**
+- 파일마다 이름·크기·sha256 을 실습 문서에 적는다. 원본은 저장소에 넣지 않는다.
+- 녹화: `master01` 은 ffmpeg `x11grab` 이다. GStreamer 에 `h264parse` 가 없어 다시 시도하지 않는다. `master02` 는 `gst-launch-1.0 ximagesrc` 다.
+- 주기 캡처는 `P3_CAPTURE_EVERY`(초)로만 켠다. 기본은 꺼짐이다. 도구가 없거나 `DISPLAY` 가 없으면 `demo_v2.sh` 가 스스로 끈다.
+
 ## 4. 어긋났을 때 보이는 것
 
 - adapter

@@ -146,6 +146,11 @@ def build_parser():
                         help="updates between checks of the robot overlapping its own rail parts (0 = off)")
     parser.add_argument("--no-contact-log", action="store_true",
                         help="do not log contacts of the rail/M0609 bodies and the pick canister (재범 실습1 P2)")
+    parser.add_argument("--contact-log-every-s", type=common.non_negative_float, default=2.0, metavar="SECONDS",
+                        help="diagnosis only: sim seconds between logged lines of the same contact pair (default "
+                             "2.0). P30 (9/20): the 2 s throttle hid the gripper-canister touch that pushed a "
+                             "canister. 0.05-0.1 catches it; 0 logs every event (tens of thousands of lines a "
+                             "minute)")
     parser.add_argument("--kit-log-verbose", action="store_true",
                         help="with --kit-log-file, also write Verbose Kit lines to it (large file)")
     parser.add_argument("--kit-log-file", default="",
@@ -723,6 +728,7 @@ def run(args):
                 else:
                     bodies += [path for path, _obj in canisters.values()]
             contact_watch = diag.watch_contacts(stage, bodies, log, lambda: sim_clock["last"],
+                                                every_s=args.contact_log_every_s,
                                                 ignore_inside=arm["root"] + "/")
         def log_surface(when):
             """Review A4 "확인 실험 2": read-only belt body snapshot (attributes, composed world axes)."""
