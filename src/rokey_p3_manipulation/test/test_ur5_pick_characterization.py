@@ -410,6 +410,29 @@ def test_cancel_is_reported_as_timeout_and_does_not_start_homing(nodes, monkeypa
 
 # goal 수락 -------------------------------------------------------------------
 
+def test_deck_slot_frame_name_uses_the_goal_index_as_is(nodes, monkeypatch):
+    # [결함 후보] 놓을 곳 프레임 이름은 goal 의 칸 번호를 그대로 붙인다(0부터). Isaac 은 deck_slot_1..N 로 낸다
+    # (sim/standalone/p3sim/sensors.py deck_frames, i+1). 계약 3절은 N 의 시작을 적지 않았다.
+    # 그래서 첫 픽(target_slot=0)은 deck_slot_0 을 찾고 TF 가 없어 팔이 움직이기 전에 not_detected 로 닫힌다.
+    # 계약 결정 뒤 기대값을 뒤집는다(+1 로 찾거나, TF 이름을 0부터로 바꾸거나).
+    r, arm = rig(nodes, monkeypatch)
+    r.frames = {name: pose for name, pose in r.frames.items() if not name.startswith(SLOT_PREFIX)}
+    for slot in range(1, 6):                                     # Isaac 이 내는 이름: deck_slot_1..5
+        r.frames[f'{SLOT_PREFIX}{slot}'] = np.eye(4)
+    r.ready_for_belt_pick()
+    handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'not_detected' and handle.state == 'aborted'
+    assert r.poses == [] and r.gripper_commands() == []           # 움직이지 않는다
+    assert r.events == []                                         # PICK_ATTEMPT 도 없다
+    # 같은 봉투를 1번 칸으로 보내면(= goal 번호를 +1 한 것과 같다) 그대로 돈다.
+    r2, _arm = rig(nodes, monkeypatch)
+    r2.frames = dict(r.frames)
+    r2.ready_for_belt_pick()
+    _handle2, result2 = r2.execute(_goal(arm, 'belt', 1))
+    assert result2.outcome == 'ok'
+    assert r2.events[-1] == (arm.Event.POUCH_LOADED, ORDER, f'{SLOT_PREFIX}1')
+
+
 def test_accept_pick_checks_only_the_goal_shape(nodes, monkeypatch):
     # [현행 고정] 수락은 형식만 본다. 인터락은 실행에서 본다(거부하면 outcome 을 못 돌려주기 때문).
     r, arm = rig(nodes, monkeypatch)
