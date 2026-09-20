@@ -9,7 +9,7 @@
 | 카드 | 무엇 | 상태 |
 | --- | --- | --- |
 | RC-1 | 시연 경로 회귀(`demo-ros-refill-v2`) | 9/20 tree `419b20b` 에서 2회 관측([1회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5743927668), [2회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744000805)). 아래 확인 줄 두 개는 미확인 |
-| RC-2 | 벨트 끝 UR5 픽(`--ur5`, selfdemo) | 9/20 2회 실패. #324 뒤 재실행 대기 |
+| RC-2 | 벨트 끝 UR5 픽(`--ur5`, selfdemo) | 1–4 통과. 집기 0/5 |
 | RC-3 | 새 관측 opt-in(`--belt-observation`·`--belt-fail-closed`·`--gripper-command-seq`) | 미실행 |
 | RC-4 | 병원 씬 이식 smoke(`hospital-v2`) | 미실행 |
 
@@ -58,11 +58,14 @@
 
 ## RC-2 벨트 끝 UR5 픽 (`--ur5`, selfdemo)
 
-목적: ROS 없이 UR5 가 스스로 집는지 본다.
-9/20 에 두 번 돌렸다. 둘 다 실패다. 대상은 #251·#255·#287·#322·#324 다.
+목적: ROS 없이 UR5 가 스스로 집는지 본다. 대상은 #251·#255·#287·#322·#324 다.
 
-**#324 가 든 커밋으로 돌린다.** 9/20 두 회차(`2c68b73`·`13a2dfd`)는 실패다.
-로봇이 원점에서 돌아 `ur5 base_frame_mismatch` 와 `ik_failed` 195줄이 났다. 원인은 UR5 prim 의 USD 위치가 원점이다([진단 회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744488538)).
+**#324 가 든 커밋**에서 1–4 단계는 통과했다. 집기는 0/5 다([실습12](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5746325293), 9/20 09:05 master02, tree `644ec0a`).
+그 전 두 회차(`2c68b73`·`13a2dfd`)는 로봇이 원점에서 돌아 실패다([진단 회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744488538)).
+
+1–4 단계: 로봇이 받침대에 섰고 `pin_failed`·`base_frame_mismatch` 는 0줄이다.
+**5 단계(집기)는 0/5 다.** 흡착이 한 번도 켜지지 않았다. 봉투는 움직이지 않았다.
+`suction on` 0줄, `suction miss` 22줄(첫 값 0.0716 > 0.04). `TIMEOUT` 29줄의 `error_m` 은 단계와 무관하게 6.5–7.2 cm 다. `placed … in_slot=False` 5줄이다.
 
 ```bash
 "${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --ur5 --loop 3 \
@@ -210,11 +213,11 @@ print({k: r[k] for k in ('deactivated','deactivate_missing','rigid_off','rigid_o
 print('footprint', r['footprint']); print('views', {k: v['hits'] for k, v in r['views'].items()})"
 ```
 
+**어긋나면 Isaac 을 띄우지 않는다.** 값을 그대로 보고하고 멈춘다.
 기대: `deactivated 50`, `deactivate_missing []`, `rigid_off 22`, `rigid_off_missing []`, `rigid_bodies_enabled 0`, `footprint []`, 세 시점 `hits []`.
 9/20 에 병원 씬 레인이 같은 점검을 돌려 이 값을 봤다(Isaac 아님).
-하나라도 어긋나면 **Isaac 을 띄우지 않고** 그 값을 보고한다.
-- 자산 참조가 일부 안 풀리면 stderr 에 `Could not open asset …` 경고가 여러 줄 나온다. 점검값과 무관하니 위 값만 본다.
-- `usd-core` 가 없으면 점검이 종료 코드 2 로 끝나고 JSON 이 비어 이 단계를 건너뛴다(`pip install usd-core`, Isaac 파이썬이 아니다).
+- `usd-core` 가 없으면 이 단계를 건너뛴다. 점검이 종료 코드 2 로 끝나고 JSON 이 빈다(`pip install usd-core`, Isaac 파이썬이 아니다).
+- 값만 본다. 자산 참조가 일부 안 풀리면 stderr 에 `Could not open asset …` 경고가 여러 줄 나오지만 점검값과 무관하다.
 
 ### 3. 본 실행
 
@@ -231,7 +234,7 @@ print('footprint', r['footprint']); print('views', {k: v['hits'] for k, v in r['
 - `base_scene usd=… {"deactivated": [50개], "missing": [], "rigid_off": 22, "articulations": [...], …}`
 - `WARN base_scene articulations this stage does not drive: […]` 에 **ridgeback 경로가 나와야 한다**(결정 22). 비어 있으면 그 자산이 안 풀린 것으로 본다
 - `WARN base_scene deactivate paths not found` 가 **없어야** 한다
-- 팔 기동 로그의 `v2 계획 캐시: 16/16칸 풀림 …`. 재고 JSON 은 병원 유무와 같아야 하므로 **16/16 그대로**여야 한다. 숫자가 달라지면 좌표가 흔들린 것이다
+- 팔 기동 로그의 `v2 계획 캐시`가 **16/16 그대로**여야 한다(`16/16칸 풀림 …`). 숫자가 달라지면 좌표가 흔들린 것이다
 - `refill_ros released cell=… type=… target=round` 와 `… target=module` 각 1회(`target=none` 0)
 - `rail_overlap part=` 0줄, 팔 로그의 "레일이 밀려" 0줄
 - `contact … /World/P3Base/…` — 우리 로봇·약통이 병원 물체에 닿았는지. 있으면 그 prim 경로를 기록한다
