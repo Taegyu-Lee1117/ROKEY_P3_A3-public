@@ -56,7 +56,14 @@ Params = namedtuple('Params', (
     'rail_limit_margin',  # 레일 목표가 한계에서 이만큼 안쪽이어야 후보가 된다(밖이면 자르지 않고 뺀다)
     'min_reach',       # 어깨(link_2 원점)에서 목표까지 이보다 가까운 레일 자세는 뺀다(자기 충돌 모델이 없다)
     'max_rail_tries',  # 구간마다 여유까지 계산하는 레일 후보 수 상한(IK 가 안 되는 후보는 세지 않는다)
-))
+    # --- 아래 넷은 `rail_select=PREFERRED_FIRST` 에서만 읽는다. 기본 모드와 guarded `module_path.plan_module` 은
+    # 건드리지 않는다(둘 다 위 `rail_pick`·`rail_module` 만 읽는다). 그래서 기본 동작이 글자 그대로 같다.
+    'rail_pick_extra',    # 새 모드에서 더 보는 선반 칸 후보
+    'rail_module_extra',  # 새 모드에서 더 보는 모듈 구멍 후보
+    'rail_round_extra',   # 새 모드에서 더 보는 원형 수납 후보 [(yaw, (back, side, dz))]
+    'min_elbow_sin',   # 작업 자세의 sin|q3| 하한(0 = 끄기). 팔꿈치 조건의 대리값이고 90°에서 1 로 가장 좋다.
+                       # 새 모드에서만 건다(작전 9/21 (b)). 기존 gate 를 낮추는 것이 아니라 **더 거는 것**이다.
+), defaults=((), (), (), 0.0))
 #: cylinder_grip 0.02·round_sink 0.01: 손가락(공구 y 반폭 0.015)이 수납통 테두리보다 1.5 cm 위에 남는다
 #: (9/18 계산: 0.03·0.02 면 손가락이 테두리에 닿았다). module_grip 0.04: 놓을 때 손가락 끝이 앞면 2 cm 밖이다.
 DEFAULT_PARAMS = Params(approach=0.20, lift=0.03, cylinder_grip=0.02, module_grip=0.04, round_sink=0.01,
@@ -67,6 +74,29 @@ DEFAULT_PARAMS = Params(approach=0.20, lift=0.03, cylinder_grip=0.02, module_gri
                         rail_round=((-math.pi / 4, (0.40, 0.0, 0.35)), (-math.pi / 4, (0.45, 0.0, 0.30))),
                         rail_module=((0.35, 0.15, 0.30), (0.35, -0.15, 0.30)),
                         rail_limit_margin=0.05, min_reach=0.40, max_rail_tries=8)
+#: 레일 자세 고르기 방식. `FIRST_FEASIBLE` 이 지금 동작이고 기본값이다(도달이 짧은 후보부터 시험해 처음
+#: 통과한 것). 기존 hard gate 는 어느 모드에서나 같다 — 기준을 하나도 낮추지 않는다.
+FIRST_FEASIBLE = 'first_feasible'
+#: 첫 통과에서 멈추는 것은 그대로 두고 **후보 순서만** 오프라인 결과의 선호 순서로 바꾼다(작전 9/21 안 ⓓ).
+#: 칸당 평가 수가 기본 모드와 같아 기동 캐시가 기준선 근처에 머문다. hard gate 는 기동 때 전부 돈다 —
+#: 오프라인 결과를 믿고 건너뛰는 것이 아니라 **순서만 힌트**다.
+PREFERRED_FIRST = 'preferred_first'
+RAIL_SELECT = (FIRST_FEASIBLE, PREFERRED_FIRST)
+#: 새 모드에서만 더 보는 후보. G1 후보표(#388)에서 지금 선택을 네 축에서 지배한 옆 ±0.30 계열과 그 부호 대칭이다.
+#: 기동 캐시 시간이 1부→2부 전환에 그대로 더해지므로 **작게** 둔다(작전 9/21). 값은 관측에서 나온 것이고
+#: 합격선이 아니다.
+#: 뒤 0.45-0.65 가 들어간 것은 전체 격자에서 **뒤가 길수록** 통과가 늘고(뒤 0.40 은 4개, 0.55-0.60 은 53개씩)
+#: 이긴 후보가 거기 몰려 있었기 때문이다. 옆 부호는 대칭으로 둔다 — 양 끝 칸에서는 바깥쪽이 레일 한계로
+#: 떨어지고(시뮬 G0-3: 바깥 여유 0.25 m) 안쪽만 남는다. 떨어지는 것은 gate 가 하므로 목록은 대칭이어도 된다.
+PREFERRED_PARAMS = DEFAULT_PARAMS._replace(
+    rail_pick_extra=((0.65, -0.15, 0.30), (0.65, 0.15, 0.30),
+                     (0.60, 0.60, 0.40), (0.60, -0.60, 0.40),
+                     (0.50, 0.45, 0.35), (0.50, -0.45, 0.35),
+                     (0.45, 0.45, 0.40), (0.45, -0.45, 0.40)),
+    rail_module_extra=((0.35, 0.30, 0.30), (0.35, -0.30, 0.30),
+                       (0.45, 0.15, 0.30), (0.45, -0.15, 0.30)),
+    rail_round_extra=((-math.pi / 4, (0.50, -0.30, 0.30)), (-math.pi / 4, (0.50, 0.30, 0.30)),
+                      (-math.pi / 4, (0.55, -0.30, 0.30)), (-math.pi / 4, (0.55, 0.30, 0.30))))
 #: 후보는 9/18 오프라인 전수 탐색(Simu 6543ec4 장면: 뒤 0.35-0.90 × 옆 0·±0.15 × 높이 차 −0.2..0.4 를 도달 순으로)에서
 #: 칸 종류·수납마다 **처음 통과한(도달이 가장 짧은)** 자세와 옆 부호만 바꾼 것이다. 실행 중에는 이 후보들을
 #: 다시 도달 순으로 시험해 처음 통과한 것을 쓴다(기동 캐시를 3분 안에 끝내려고 격자를 줄였다).
@@ -221,8 +251,12 @@ def rail_for(point, candidate, yaw, scene, margin):
     return wanted
 
 
-def rail_candidates(point, yaw, scene, params, offsets):
-    """목표 점 하나의 레일 후보 [(도달 m, rail)] — 어깨 → 목표 거리가 짧은 순. 한계 여유·최소 도달을 못 채우면 뺀다."""
+def rail_candidates(point, yaw, scene, params, offsets, by_reach=True):
+    """목표 점 하나의 레일 후보 [(도달 m, rail)]. 한계 여유·최소 도달을 못 채우면 뺀다.
+
+    `by_reach` 가 참이면 어깨 → 목표 거리가 짧은 순이다(지금 동작). 거짓이면 **준 순서 그대로** 둔다 —
+    `PREFERRED_FIRST` 가 오프라인 선호 순서를 그대로 쓰려고 그렇게 부른다. 거르는 조건은 둘이 같다.
+    """
     out, seen = [], set()
     for offset in offsets:
         rail = rail_for(point, offset, yaw, scene, params.rail_limit_margin)
@@ -236,7 +270,7 @@ def rail_candidates(point, yaw, scene, params, offsets):
         reach = math.dist((base[0], base[1], base[2] + SHOULDER_HEIGHT), point)
         if reach >= params.min_reach:
             out.append((reach, rail))
-    return sorted(out)
+    return sorted(out) if by_reach else out
 
 
 def rail_margin(rail, scene):
@@ -280,6 +314,15 @@ def rail_moves(name, start, end, tolerance=1e-3):
     return steps
 
 
+
+def rail_points(start, end):
+    """`rail_moves` 가 나누는 단계를 경유점 목록으로. 예상 시간 계산이 실제 이동 나누기를 따라가게 한다."""
+    points = [tuple(start)]
+    for step in rail_moves('cost', start, end):
+        points.append(tuple(step.rail))
+    return points
+
+
 def to_base(point, rail, scene):
     base = C.base_position(rail, scene.base_origin)
     return tuple(p - b for p, b in zip(point, base, strict=True))
@@ -303,6 +346,16 @@ def quick_ik(model, points, rail, scene, seeds, yaw=0.0):
     orientation = tool_quat(yaw)
     targets = [P.Target(phase, rail, kin.Pose(to_base(p, rail, scene), orientation)) for phase, p in points]
     return any(P.solve_chain(model, targets, seed) is not None for seed in seeds)
+
+
+def elbow_condition(joints):
+    """작업 자세들의 `sin|q3|` 최솟값. 팔꿈치 조건의 **대리값**이다(자코비안 조건수가 아니다).
+
+    팔꿈치 특이점은 완전 신전(q3 → 0)과 완전 접힘(q3 → π) **양쪽**에 있고, 조건은 대략 sin|q3| 에 비례해
+    90°에서 가장 좋다. 그래서 |q3| 자체가 아니라 sin 을 본다 — |q3| 로 보면 "많이 접힌 자세" 가 좋아 보이는데
+    그쪽도 특이점이다(작전 9/21 정정).
+    """
+    return min((abs(math.sin(j[2])) for j in joints), default=float('inf'))
 
 
 def plan_leg(model, points, rail, scene, link_boxes, tcp_offset, seeds, params, carrying, fold, yaw=0.0,
@@ -346,7 +399,7 @@ def plan_leg(model, points, rail, scene, link_boxes, tcp_offset, seeds, params, 
 
 
 def plan_refill(model, scene, cell, link_boxes, tcp_offset, seeds, params, fold, home_rail=(0.0, 0.0, 0.0),
-                place_cache=None):
+                place_cache=None, rail_select=FIRST_FEASIBLE):
     """칸 하나 → (Step 목록, 설명, 최소 여유 m). 못 풀면 (None, 이유, None).
 
     fold 는 레일을 움직여도 되는 접힌 자세(보통 홈)다. 각 구간 끝에 fold 로 돌아와 레일을 옮긴다.
@@ -354,6 +407,9 @@ def plan_refill(model, scene, cell, link_boxes, tcp_offset, seeds, params, fold,
     한 레일 자세 안에서는 IK 시드 해 중 여유가 가장 큰 것을 쓴다.
     넣기 구간은 칸 위치와 무관하다(약통 종류·크기·잡은 점만 본다). place_cache(dict)를 주면 종류마다 한 번만 푼다.
     """
+    if rail_select not in RAIL_SELECT:
+        # 모르는 값을 새 모드로 취급하지 않는다. 오타가 조용히 동작을 바꾸면 안 된다.
+        raise SceneError(f'rail_select 는 {RAIL_SELECT} 중에서다({rail_select!r})')
     target = scene.targets.get(cell.kind)
     if target is None:
         return None, f'{cell.kind} 수납 위치가 없다', None
@@ -363,7 +419,14 @@ def plan_refill(model, scene, cell, link_boxes, tcp_offset, seeds, params, fold,
 
     legs = []
     best = None
-    ordered = rail_candidates(grip, 0.0, scene, params, params.rail_pick)
+    if rail_select == FIRST_FEASIBLE:
+        offsets, by_reach = params.rail_pick, True
+    elif rail_select == PREFERRED_FIRST:
+        # 선호 순서: 오프라인에서 이긴 자리를 먼저 본다. 뒤는 기존 목록이 그대로 받친다(해가 없을 때의 대비).
+        offsets, by_reach = params.rail_pick_extra + params.rail_pick, False
+    else:
+        offsets, by_reach = params.rail_pick + params.rail_pick_extra, True
+    ordered = rail_candidates(grip, 0.0, scene, params, offsets, by_reach)
     tried = 0
     for reach, rail in ordered:
         if tried >= params.max_rail_tries:
@@ -372,6 +435,8 @@ def plan_refill(model, scene, cell, link_boxes, tcp_offset, seeds, params, fold,
             continue
         tried += 1
         selection = plan_leg(model, pick, rail, scene, link_boxes, tcp_offset, seeds, params, False, fold)
+        if selection.candidate and elbow_condition(selection.candidate.joints) < params.min_elbow_sin:
+            continue                      # 팔꿈치 조건이 나쁜 자세는 새 모드에서 뺀다(작전 9/21 (b))
         if selection.candidate:
             best = (rail, selection.candidate, pick, reach)
             break
@@ -382,25 +447,38 @@ def plan_refill(model, scene, cell, link_boxes, tcp_offset, seeds, params, fold,
     legs.append(best)
     best = None
     offset = tuple(round(g - c, 6) for g, c in zip(grip, cell.center, strict=True))
-    key = (target.kind, cell.kind, cell.size, offset)
+    # 캐시 키에 고르기 방식이 들어간다. 방식이 다르면 같은 종류라도 다른 후보를 고르기 때문이다.
+    key = (target.kind, cell.kind, cell.size, offset, rail_select)
     if place_cache is not None and key in place_cache:
         best, why = place_cache[key]
         if best is None:
             return None, f'{cell.cell_id}: {why}', None
     else:
+        # 후보 목록과 순서는 잡기 쪽과 같은 규칙이다: 기본은 지금 목록, 선호 모드는 오프라인에서 이긴 자리를
+        # 먼저 보되 기존 목록이 뒤를 받치고, 전수 모드는 둘을 합쳐 도달 순으로 본다.
+        if rail_select == FIRST_FEASIBLE:
+            round_offsets, module_offsets = params.rail_round, tuple(params.rail_module)
+        elif rail_select == PREFERRED_FIRST:
+            round_offsets = params.rail_round_extra + params.rail_round
+            module_offsets = tuple(params.rail_module_extra) + tuple(params.rail_module)
+        else:
+            round_offsets = params.rail_round + params.rail_round_extra
+            module_offsets = tuple(params.rail_module) + tuple(params.rail_module_extra)
+        by_reach = rail_select != PREFERRED_FIRST
         if target.kind == 'round':
             by_yaw = {}
-            for yaw, candidate in params.rail_round:
+            for yaw, candidate in round_offsets:
                 by_yaw.setdefault(yaw, []).append(candidate)
         else:
-            by_yaw = {0.0: list(params.rail_module)}
+            by_yaw = {0.0: list(module_offsets)}
         options = []
         for yaw, offsets in by_yaw.items():
             place, back = place_points(cell, target, grip, params, yaw)
             points = place + [('retreat', back)]
             options += [(reach, index, yaw, rail, points) for index, (reach, rail) in
-                        enumerate(rail_candidates(place[-1][1], yaw, scene, params, offsets))]
-        options.sort(key=lambda o: (o[0], o[1]))
+                        enumerate(rail_candidates(place[-1][1], yaw, scene, params, offsets, by_reach))]
+        if by_reach:
+            options.sort(key=lambda o: (o[0], o[1]))
         tried = 0
         for reach, _, yaw, rail, points in options:
             if tried >= params.max_rail_tries:
@@ -410,6 +488,8 @@ def plan_refill(model, scene, cell, link_boxes, tcp_offset, seeds, params, fold,
             tried += 1
             selection = plan_leg(model, points, rail, scene, link_boxes, tcp_offset, seeds, params, True, fold, yaw,
                                  own_target=target.kind)
+            if selection.candidate and elbow_condition(selection.candidate.joints) < params.min_elbow_sin:
+                continue
             if selection.candidate:
                 best = (rail, selection.candidate, points, reach)
                 break
@@ -464,18 +544,28 @@ class PlanCache:
     """칸별 계획 캐시. 장면(장애물·수납·레일)이 바뀌면 전부 버리고, 칸의 종류·중심·크기가 바뀌면 그 칸만 다시 푼다.
 
     스레드 잠금은 부르는 쪽이 한다. 못 푼 칸(steps None)도 이유와 함께 넣어 두어 다시 풀지 않는다.
+    레일 고르기 방식(`rail_select`)이 다르면 같은 장면이라도 다른 후보를 고르므로 **캐시가 그 값을 들고 있다.**
+    `scene_signature` 에는 넣지 않는다 — 그 문자열은 guarded 경로와 `steps.scene_signature` 로도 흘러가므로
+    장면만 말해야 한다(작전 9/21).
     """
 
-    def __init__(self):
+    def __init__(self, rail_select=FIRST_FEASIBLE):
         self._signature = None
+        self._select = rail_select
         self._plans = {}
         self.legs = {}          # 넣기 구간 캐시(plan_refill 의 place_cache). 장면이 바뀌면 같이 비운다
 
-    def refresh(self, scene):
-        """장면이 바뀌었으면 비운다. 비웠으면 True."""
+    @property
+    def rail_select(self):
+        return self._select
+
+    def refresh(self, scene, rail_select=None):
+        """장면이나 고르기 방식이 바뀌었으면 비운다. 비웠으면 True."""
         signature = scene_signature(scene)
-        if signature == self._signature:
+        select = self._select if rail_select is None else rail_select
+        if signature == self._signature and select == self._select:
             return False
+        self._select = select
         self._signature = signature
         self._plans = {}
         self.legs = {}

@@ -181,6 +181,12 @@ class M0609ArmNode(Node):
         self.declare_parameter('v2_seed', 0)                  # 칸 랜덤 시드. 같은 시드·재고·요청이면 같은 순서다
         self.declare_parameter('v2_ik_seeds', 12)             # IK 시드 수(첫째는 홈)
         self.declare_parameter('v2_min_clearance', 0.01)      # 팔·그리퍼 여유 기준(m). 모자라면 그 칸을 건너뛴다
+        # 레일 자세 고르기. 기본값은 지금 동작이다(도달이 짧은 후보부터 처음 통과한 것).
+        # 'mission_cost' 는 통과 후보를 다 모아 예상 시간 → 동등 범위 안에서 팔 누적 이동 → 여유 →
+        # 고정 ID 로 고른다(계획 4.2). **합격 기준(여유·한계·IK·손목)은 둘이 같다.**
+        # 값은 `scene_v2.RAIL_SELECT` 다. 여기서는 scene_v2 를 아직 import 하지 않으므로 글자로 두고,
+        # `_setup_v2` 에서 상수와 대조한다(기본값이 `scene_v2.FIRST_FEASIBLE` 과 같은지도 시험이 고정한다).
+        self.declare_parameter('v2_rail_select', 'first_feasible')
         self.declare_parameter('v2_max_skips', 3)             # goal 하나에서 건너뛸 수 있는 칸 수
         self.declare_parameter('v2_collision_file', '')       # 빈 값 = 이 패키지 config/m0609_collision.yaml
         # 지원 환경에서 기본 활성화한다. 기존 wall-clock/open-loop 실행과 명시적 덮어쓰기는 유지한다.
@@ -353,8 +359,14 @@ class M0609ArmNode(Node):
             self._v2_tcp, self._v2_link_boxes = clearance.load_collision(yaml.safe_load(handle))
         self._tcp_model = kin.M0609(kin.ToolTransform(self._v2_tcp, (0.0, 0.0, 0.0, 1.0)))
         self._v2_seeds = pick_plan.default_seeds(home, int(self.get_parameter('v2_ik_seeds').value), seed=1)
-        self._v2_params = scene_v2.DEFAULT_PARAMS._replace(
-            min_clearance=float(self.get_parameter('v2_min_clearance').value))
+        self._v2_rail_select = str(self.get_parameter('v2_rail_select').value)
+        if self._v2_rail_select not in scene_v2.RAIL_SELECT:
+            raise ValueError(f'v2_rail_select 는 {scene_v2.RAIL_SELECT} 중에서다({self._v2_rail_select!r})')
+        base = (scene_v2.DEFAULT_PARAMS if self._v2_rail_select == scene_v2.FIRST_FEASIBLE
+                else scene_v2.PREFERRED_PARAMS)
+        self._v2_params = base._replace(min_clearance=float(self.get_parameter('v2_min_clearance').value))
+        # L3 판정선 1번: 켜진 값이 로그에 있어야 한다(작전 9/21).
+        self.get_logger().info(f'scene v2 레일 고르기: v2_rail_select={self._v2_rail_select}')
         if self.get_parameter('v2_guarded_module_path').value:
             from rokey_p3_manipulation import module_execution, module_path
             if self._open_loop or not self.get_parameter('use_sim_time').value:
@@ -371,7 +383,7 @@ class M0609ArmNode(Node):
         self._module_inventory_valid = False
         # 칸별 계획 캐시. inventory 를 받으면 뒤에서 모든 칸을 미리 푼다(칸당 수 초, 작전 9/18).
         # goal 에서는 고르기만 한다.
-        self._v2_cache = scene_v2.PlanCache()
+        self._v2_cache = scene_v2.PlanCache(self._v2_rail_select)
         self._v2_cache_lock = threading.Lock()
         self._v2_precompute = None
         self._v2_done = None
@@ -430,7 +442,8 @@ class M0609ArmNode(Node):
         else:
             steps, why, clearance = self._v2.plan_refill(
                 self._tcp_model, scene, cell, self._v2_link_boxes, self._v2_tcp,
-                self._v2_seeds, self._v2_params, self._home, place_cache=self._v2_cache.legs)
+                self._v2_seeds, self._v2_params, self._home, place_cache=self._v2_cache.legs,
+                rail_select=self._v2_rail_select)
         entry = self._v2.PlanEntry(steps, why, clearance, time.monotonic() - started)
         with self._v2_cache_lock:
             self._v2_cache.put(scene, cell, entry)
