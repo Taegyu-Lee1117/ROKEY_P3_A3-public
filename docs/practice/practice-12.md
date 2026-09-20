@@ -11,18 +11,22 @@
 
 ## 목적
 
-[실습11](practice-11.md) ④ 에서 드러난 P27(UR5 가 받침대가 아니라 원점에 선다)을 시뮬 수정 #324(SIM-9 2단계) 뒤에 다시 본다. 절차는 [L3 팔·인식 runbook](../runbooks/l3-arm-perception.md) 의 RC-2 이고 "먼저 볼 것" 네 줄은 #326 이 적은 것이다.
+P27 을 수정 #324(SIM-9 2단계) 뒤에 다시 본다. UR5 가 받침대가 아니라 원점에 서는 문제이고, [실습11](practice-11.md) ④ 에서 드러났다.
+
+절차는 [L3 팔·인식 runbook](../runbooks/l3-arm-perception.md) 의 RC-2 다. "먼저 볼 것" 네 줄은 #326 이 적었다.
 
 ## 구성
 
 | 부분 | 값 |
 | --- | --- |
-| 트리 | `/home/rokey/Dev/cobot3_ws/release/20260920-644ec0a`, sha `644ec0aa1e4d1404da05b54e2b15bfd3bc45b73f`. 커밋 안 한 변경 0(porcelain 0줄). #324(`55bae2f`)·#322(`13a2dfd`)·#326 포함. 기록 세션이 `644ec0a` 가 `main` 에 있는 것을 확인했다(#330 머지 커밋, 2026-09-19T23:48:34Z) |
+| 트리 | HEAD `644ec0a`. 커밋 안 한 변경 0. #324 가 들어 있다 |
+| 트리 확인 | 워크트리 `/home/rokey/Dev/cobot3_ws/release/20260920-644ec0a`, sha `644ec0aa1e4d1404da05b54e2b15bfd3bc45b73f`. #322(`13a2dfd`)·#326 도 포함. `644ec0a` 는 `main` 에 있다(#330 머지 커밋, 2026-09-19T23:48:34Z) |
 | 빌드 | exit 0, 7 packages, 12.1 s |
 | 자산 | M0609 `m0609_gripper.usd` sha256 `b4879c8319851a23828c562dc9dc4f5018ddfcbfde9b082c6ce5547eff19ebeb` |
 | 원본 | `master02` `$HOME/markle_tmp/m2-rc2/`: `rc2.log`(1.2 MB), `rc2.typescript`+`rc2.timing`(`scriptreplay` 재생 가능), `build.log`, 관측 기록 `rc2_obs_20260920T0911.md` |
 | 명령 | `pharmacy_stage.py --mode selfdemo --ur5 --loop 3 --duration 300 "${P3_ASSETS[@]}" --headless`. 런카드 원문에서 바꾼 인자는 없다(`--headless` 만 더했다) |
-| 끝 | `[rc2] exit=0`. 종료 줄 `stop reason=duration updates=17690 wall_s=300.007 loop_hz=58.97 sim_s=294.833 rtf=0.983 dispensed=1 render_products=1 ur5=on`. 종료 뒤 프로세스 0개, VRAM 183 MiB(실행 전 182) |
+| 끝 | `exit=0`, `dispensed=1`, `rtf=0.983` |
+| 종료 줄 | `stop reason=duration updates=17690 wall_s=300.007 loop_hz=58.97 sim_s=294.833 rtf=0.983 dispensed=1 render_products=1 ur5=on`. 종료 뒤 프로세스 0개, VRAM 183 MiB(실행 전 182) |
 
 ## 관측 (기록(마2보조), master02)
 
