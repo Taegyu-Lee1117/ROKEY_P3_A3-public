@@ -96,8 +96,10 @@ P27 을 수정 #324(SIM-9 2단계) 뒤에 다시 본다. UR5 가 받침대가 �
 
 - **UR5 링크 접촉이 처음 관측됐다**(`--ur5-contact-log`). touch 183건이다: forearm↔`Belt/Surface` 54(최대 impulse 40.52), upper_arm↔`DeckSlot3WallYPlus` 21, upper_arm↔`DeckSlot4WallYPlus` 18(19.32), upper_arm↔`Room/Wall_belt_before` 15(34.37), forearm↔`Wall_belt_above` 8, upper_arm↔`Pedestal` 3(17.95, sim 11.383 부터 `sep=-0.0000`). UR5↔UR5 는 0건이다.
 
-- **phase 와 접촉이 예외 없이 맞물린다**(기록(마2보조) 대조). `kind=tcp` phase 37개 가운데 `TIMEOUT` 29개는 **전부** UR5 touch 가 있고(phase 당 3-13건), `reached` 8개(ready 6 + 5바퀴 deck 3)는 **전부** touch 0건이다. 예외는 없다.
-- 2-5바퀴 touch phase 의 첫 접촉은 매번 같은 점이다: `at=[2.950, 0.875, 0.714]`, impulse 39.65·39.47·39.46·40.52, 상대는 `Belt/Surface`. 벨트 기하(`belt_start=(1.35, 1.0, 0.75) length=1.6 width=0.25 thickness=0.1`)로 보면 x 2.95 는 벨트 먼 끝, y 0.875 는 UR5 쪽 가장자리, z 는 슬래브 안이다. **forearm_link 가 벨트 끝 모서리에 걸린다.**
+- **`TIMEOUT` 29개는 전부 접촉이 있다. `reached` 8개는 전부 접촉이 없다.** `kind=tcp` phase 37개, 예외는 없다(기록(마2보조) 대조).
+  - 셈: TIMEOUT 쪽은 phase 당 touch 3-13건, reached 8개는 ready 6 + 5바퀴 deck 3 이고 전부 0건이다.
+- **`forearm_link` 가 벨트 끝 모서리에 걸린다.** 2-5바퀴 touch phase 의 첫 접촉이 매번 같은 점이다: `at=[2.950, 0.875, 0.714]`, 상대는 `Belt/Surface`.
+  - 근거: impulse 39.65·39.47·39.46·40.52. 벨트 기하(`belt_start=(1.35, 1.0, 0.75) length=1.6 width=0.25 thickness=0.1`)로 보면 x 2.95 는 벨트 먼 끝, y 0.875 는 UR5 쪽 가장자리, z 는 슬래브 안이다.
 - 1바퀴 deck 쪽은 `Wall_belt_before`(upper_arm·wrist_2·wrist_3, 최대 34.37), 2-4바퀴 deck 쪽은 상판 칸 벽(`DeckSlot2-4 Wall*`), 6바퀴 벨트 쪽은 `Wall_belt_above` 다.
 - 접촉 건수는 2 s 스로틀 때문에 하한이다.
 
