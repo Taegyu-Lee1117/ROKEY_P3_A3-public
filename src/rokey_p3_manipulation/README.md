@@ -22,7 +22,10 @@ M0609 의 USD·URDF·Lula robot description YAML 은 [sim README 의 9/17 자산
     `/<robot>/hand_camera/pouches`, `/<robot>/hand_camera/tag_reads`, `/pharmacy/belt`, `/events`
   - 파라미터(기본값). 프레임 이름·오프셋·거리는 **마스터에서 확인**하고 덮는다.
     - `robot_id`(`amr_1`), `joint_names`(`shoulder_pan_joint` 등 UR5 표준 6개), `home_joint_positions`(0 × 6), `home_tolerance_rad`(`0.05`)
-    - `joint_limits_low/high`(±2π × 6), `command_rate_hz`(`20.0`), `max_joint_speed`(`0.5`)
+    - `joint_limits_low/high`(**Isaac 자산 한계**: elbow 만 ±π, 나머지 ±2π). 파라미터가 자산보다 넓으면 좁힌다
+      (`ur5_kinematics.intersect_limits`, 넓히는 방향으로는 안 덮인다). 자산 한계는 9/20 L3 의 `dof` 줄·`ur5.urdf` 에서 왔다.
+      제원(±2π)만 믿고 푼 해는 PhysX 가 조용히 잘라 관절이 목표에 영영 못 간다. M0609 의 `URDF_LIMITS_RAD` 와 같은 규칙이다.
+    - `command_rate_hz`(`20.0`), `max_joint_speed`(`0.5`)
     - `arm_base_frame`, `deck_slot_frame_prefix`, `cabinet_frame`, `tool_frame`, `hand_camera_frame`(모두 빈 값)
     - `pick_timeout_s`(`60.0`, 계약 7절), `detection_timeout_s`(`5.0`), `detection_max_age_s`(`1.0`, 계약 2.4절), `approach_height_m`(`0.10`)
     - `grasp_z_offset_m`·`place_z_offset_m`(`0.0`), `grasp_settle_s`(`0.5`), `release_settle_s`(`0.3`)
