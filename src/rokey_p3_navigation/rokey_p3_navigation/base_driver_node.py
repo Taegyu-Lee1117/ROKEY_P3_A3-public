@@ -36,9 +36,9 @@ class BaseDriver(Node):
         namespace = self.declare_parameter('robot_namespace', 'amr_1').value
         # USD 조인트 이름은 마스터에서 확인한다. 기본값은 자리표시자다.
         self._joint_names = [
-            self.declare_parameter('joint_x', 'dummy_base_x').value,
-            self.declare_parameter('joint_y', 'dummy_base_y').value,
-            self.declare_parameter('joint_yaw', 'dummy_base_yaw').value,
+            self.declare_parameter('joint_x', 'dummy_base_prismatic_x_joint').value,
+            self.declare_parameter('joint_y', 'dummy_base_prismatic_y_joint').value,
+            self.declare_parameter('joint_yaw', 'dummy_base_revolute_z_joint').value,
         ]
         self._command_period = 1.0 / float(self.declare_parameter('command_rate_hz', 20.0).value)
         self._cmd_vel_timeout = float(self.declare_parameter('cmd_vel_timeout_s', 0.5).value)
