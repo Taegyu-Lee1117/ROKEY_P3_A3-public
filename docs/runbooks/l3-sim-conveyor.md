@@ -310,6 +310,8 @@ print('footprint', r['footprint']); print('views', {k: v['hits'] for k, v in r['
 | 합성 | `articulation_roots []` — dev01 에 `ridgeback_ur5` 자산이 없어 빈 것이다. **master02 에서는 3절의 WARN 에 나와야 한다**(결정 22) |
 
 - **조건**: 이 값은 NVIDIA 공개 서버에서 받은 Isaac 자산 사본 기준이다. master02 는 `Collected_hopital_custome` 안의 사본을 쓴다. 병원 형상이 같으면 결과도 같겠지만 **두 사본이 같다는 것은 확인되지 않았다.**
+- **같은 이름인데 모양이 다르다**: 점검 출력의 `deactivated` 는 **개수**, 3절 스테이지 로그의 `"deactivated"` 는 **경로 목록**이다. 둘 다 50 이면 같은 뜻이다. 목록을 개수와 나란히 놓고 "다르다" 로 읽지 않는다.
+- `prepare_hospital_scene.py` 산출물의 **크기는 기계마다 다르다**(자산 절대 경로가 39곳 박힌다). 크기로 대조하지 않는다.
 - 씬이나 `base_scene.py` 의 목록이 바뀌면 이 표는 무효다. 병원 씬 레인에 다시 돌려 달라고 한다.
 - **`~/isaacsim/python.sh` 는 대체가 안 된다.** master02 에서 `python.sh -c "import pxr"` 가 `ModuleNotFoundError` 다(Isaac Sim 5.1.0-rc.19, 9/20 관측). Kit 앱 없이는 `pxr` 을 안 내놓는 것으로 본다(해석, 미검증). 앞서 런카드에 적어 두었던 대체 줄은 그래서 **지웠다.**
 - **`pxr` 이 어디에도 없으면 2절은 "미실행" 이다.** master02 가 그렇다(시스템 python3 에도 없고 `python3 -m pip` 자체가 없어 `pip install usd-core` 도 안 된다. apt 는 sudo 다). 억지로 넘기지 말고 이렇게 한다.
