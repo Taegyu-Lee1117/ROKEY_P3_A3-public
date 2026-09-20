@@ -12,8 +12,8 @@ from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'tools/demo_window_layout.py'
 spec = importlib.util.spec_from_file_location('demo_window_layout', SCRIPT)
-place = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(place)
+layout = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(layout)
 
 MASTER01 = (0, 32, 1920, 1048)        # 1920x1080, GNOME 위 막대 32(관측 세션 9/20 새벽)
 MASTER02 = (0, 32, 2048, 1120)        # 2048x1152, 같은 막대 가정(마클2 9/18)
@@ -22,7 +22,7 @@ MASTER02 = (0, 32, 2048, 1120)        # 2048x1152, 같은 막대 가정(마클2 
 class HalvesTests(unittest.TestCase):
     def test_left_and_right_fill_the_work_area(self):
         for area in (MASTER01, MASTER02):
-            left, right = place.halves(area)
+            left, right = layout.halves(area)
             self.assertEqual(area[0], left[0])
             self.assertEqual(left[0] + left[2], right[0])              # 사이가 벌어지지 않는다
             self.assertEqual(area[0] + area[2], right[0] + right[2])   # 오른쪽 끝이 화면 끝
@@ -31,13 +31,54 @@ class HalvesTests(unittest.TestCase):
                 self.assertEqual(area[3], rect[3])
 
     def test_master01_and_master02_halves(self):
-        self.assertEqual(((0, 32, 960, 1048), (960, 32, 960, 1048)), place.halves(MASTER01))
-        self.assertEqual(((0, 32, 1024, 1120), (1024, 32, 1024, 1120)), place.halves(MASTER02))
+        self.assertEqual(((0, 32, 960, 1048), (960, 32, 960, 1048)), layout.halves(MASTER01))
+        self.assertEqual(((0, 32, 1024, 1120), (1024, 32, 1024, 1120)), layout.halves(MASTER02))
 
     def test_odd_width_gives_the_extra_pixel_to_the_right(self):
-        left, right = place.halves((0, 0, 1921, 1000))
+        left, right = layout.halves((0, 0, 1921, 1000))
         self.assertEqual(960, left[2])
         self.assertEqual((960, 961), (right[0], right[2]))
+
+
+class VerdictTests(unittest.TestCase):
+    """9/20 master01 실습13b 관측(#240 댓글 5746506532). 작업 영역 (66, 32, 1854, 1048)."""
+
+    LEFT, RIGHT = layout.halves((66, 32, 1854, 1048))          # (66,32,927,1048) · (993,32,927,1048)
+
+    def test_the_observed_failure_is_caught(self):
+        ok, why = layout.verdict(self.RIGHT, (116, 69, 960, 1011))
+        self.assertFalse(ok)
+        self.assertIn('중심 x=596', why)                        # 요청이 통째로 무시돼 반대쪽에 남았다
+        self.assertIn('-877', why)
+
+    def test_the_wnck_placement_passes(self):
+        for rect, actual in ((self.LEFT, (66, 32, 894, 1048)), (self.RIGHT, (1026, 32, 894, 1048))):
+            ok, why = layout.verdict(rect, actual)
+            self.assertTrue(ok, why)
+
+    def test_window_manager_nudges_pass(self):
+        # 관측된 밀림: y +9(master02), y +37·크기 +33 안팎(master01 프레임·CSD 여백)
+        self.assertTrue(layout.verdict(self.LEFT, (66, 41, 927, 1048))[0])
+        self.assertTrue(layout.verdict(self.LEFT, (66, 69, 960, 990))[0])
+
+    def test_tolerance_edges(self):
+        x, y, w, h = self.LEFT
+        self.assertTrue(layout.verdict(self.LEFT, (x + 80, y, w, h))[0])
+        self.assertFalse(layout.verdict(self.LEFT, (x, y + 81, w, h))[0])
+        self.assertTrue(layout.verdict(self.LEFT, (x, y, w - 120, h))[0])
+        self.assertFalse(layout.verdict(self.LEFT, (x, y, w, h - 121))[0])
+
+    def test_center_check_names_the_half_when_the_window_sits_on_the_other_side(self):
+        """반쪽 크기가 같으면 위치가 허용 안인데 중심만 넘어갈 수는 없다. 중심 판정은 크게 어긋난 경우의 이름표다."""
+        ok, why = layout.verdict(self.LEFT, (1026, 32, 894, 1048))     # 왼쪽 몫인데 오른쪽에 있다
+        self.assertFalse(ok)
+        self.assertIn('맡은 반쪽(66..993) 밖', why)
+        self.assertIn('위치 차이 +960', why)
+
+    def test_unreadable_geometry_fails(self):
+        ok, why = layout.verdict(self.LEFT, None)
+        self.assertFalse(ok)
+        self.assertIn('읽지 못함', why)
 
 
 class PickTests(unittest.TestCase):
@@ -50,15 +91,15 @@ class PickTests(unittest.TestCase):
 
     def test_isaac_and_browser_are_found_among_other_windows(self):
         windows = [self.TERMINAL, self.DIALOG, self.ISAAC, self.FIREFOX]
-        self.assertEqual(self.ISAAC[0], place.pick(windows, place.ISAAC_DEFAULT))
-        self.assertEqual(self.FIREFOX[0], place.pick(windows, place.WEB_DEFAULT))
+        self.assertEqual(self.ISAAC[0], layout.pick(windows, layout.ISAAC_DEFAULT))
+        self.assertEqual(self.FIREFOX[0], layout.pick(windows, layout.WEB_DEFAULT))
 
     def test_browser_dialog_alone_is_not_taken(self):
-        self.assertIsNone(place.pick([self.TERMINAL, self.DIALOG], place.WEB_DEFAULT))
+        self.assertIsNone(layout.pick([self.TERMINAL, self.DIALOG], layout.WEB_DEFAULT))
 
     def test_nothing_matches_gives_none(self):
-        self.assertIsNone(place.pick([], place.ISAAC_DEFAULT))
-        self.assertIsNone(place.pick([self.TERMINAL], place.ISAAC_DEFAULT))
+        self.assertIsNone(layout.pick([], layout.ISAAC_DEFAULT))
+        self.assertIsNone(layout.pick([self.TERMINAL], layout.ISAAC_DEFAULT))
 
 
 class WithoutXTests(unittest.TestCase):

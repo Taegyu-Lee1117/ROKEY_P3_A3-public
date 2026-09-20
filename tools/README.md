@@ -123,6 +123,7 @@ tools/demo_v2.sh down      # browser·cap·web·stack·arm 에 C-c → 다 내�
 ```bash
 python3 tools/demo_window_layout.py            # Isaac 창을 왼쪽 반, 웹 창을 오른쪽 반으로 옮기고 올린다
 python3 tools/demo_window_layout.py --list     # 창이 안 잡히면 제목·WM_CLASS 목록부터 본다
+python3 tools/demo_window_layout.py --check-only   # 옮기지 않고 지금 자리가 맞는지만 본다(손·Wnck 배치 뒤 확인)
 ```
 
 - 설치가 필요 없다. python3 표준 라이브러리 `ctypes` 로 `libX11` 을 부른다(master01·master02 에 wmctrl·xdotool 이 없다).
@@ -133,7 +134,11 @@ python3 tools/demo_window_layout.py --list     # 창이 안 잡히면 제목·WM
 - 창 관리자가 요청과 다르게 놓을 수 있다(마클2 9/18 master02: 요청 y 0 → 실제 +9). 고치지 않고 배치 뒤 **실제 좌표를 다시 읽어** 한 줄로 찍는다.
   9/20 새벽 master01(1920x1080)에서 관측 세션이 **손으로** 놓은 값은 Isaac 66,32 894x1048 / firefox 1026,32 894x1048 이었다. 규칙이 아니라 그때 값이다.
 - 창은 제목(`_NET_WM_NAME`·`WM_NAME`)과 `WM_CLASS` 로 고른다. 기본 식은 master02 실측이다: Isaac `isaacsim|isaac ?sim`, 웹 `navigator`(firefox 대화상자 `Firefox` 와 가른다). 다르면 `--isaac`·`--web` 으로 준다.
+- 옮긴 뒤(또는 `--check-only` 면 지금 자리로) 배치가 됐는지 본다. 창 중심이 맡은 반쪽 안에 있고, 위치가 ±80 px·크기가 ±120 px 안이어야 한다.
+  아니면 `배치 실패: … 요청 … → 실제 …(이유)` 를 찍고 **종료 코드 4** 로 끝난다. 9/20 master01 에서는 요청이 통째로 무시됐는데도 0 으로 끝났다(#339 뒤 관측, x 가 877 px 어긋남).
+  허용값은 관측된 창 관리자 밀림(y +9·+37, 크기 ±33 안팎)을 통과시키고 "안 움직임" 을 걸리게 잡은 것이다.
 - 창을 못 찾거나 `libX11`·`DISPLAY` 가 없으면 아무것도 옮기지 않고 이유와 손으로 하는 법(Isaac 창에 Super+←, 웹 창에 Super+→)을 찍고 종료 코드 3 으로 끝난다.
+- 종료 코드가 3 이든 4 든 시연 절차는 같다: 손으로 붙이거나(Super+←/→) 관측 세션의 Wnck 방식으로 옮기고, `--check-only` 로 확인한다.
 
 ## run 디렉토리 집계
 

@@ -13,7 +13,12 @@
 - 옮기는 것은 클라이언트 창이다. 창 관리자가 위 막대·그림자를 맞추느라 몇 픽셀 밀 수 있다
   (마클2 9/18 master02: 요청 y 0 → 실제 +9).
   밀림은 고치지 않고, 배치 뒤 실제 좌표를 다시 읽어 한 줄로 찍는다.
-- 끝나는 값: 0 둘 다 옮김, 3 X 를 못 열었거나(libX11·DISPLAY) 창을 하나라도 못 찾음. 이때 Super+←/→ 안내를 찍는다.
+- 배치 뒤(또는 --check-only 면 배치 없이) 실제 좌표가 맡은 반쪽에 들어왔는지 본다(verdict).
+  조용히 실패하지 않게 하려는 것이다.
+  9/20 master01 첫 실행에서 창 둘 다 안 옮겨졌는데(요청 993,32 → 실제 116,69) 0 으로 끝났다(#339 뒤 관측).
+- 끝나는 값: 0 다 됨, 3 X 를 못 열었거나(libX11·DISPLAY) 창을 하나라도 못 찾음,
+  4 옮겼는데 자리가 아니다.
+  3·4 면 Super+←/→ 안내를 찍는다. 시연 절차는 그때 손 배치(또는 Wnck)로 간다.
 """
 
 import argparse
@@ -29,6 +34,10 @@ import sys
 ISAAC_DEFAULT = r'isaacsim|isaac ?sim'
 WEB_DEFAULT = r'navigator'
 HINT = '손으로: Isaac 창을 누르고 Super+←, 웹 창을 누르고 Super+→'
+#: 창 관리자가 프레임·CSD 여백·크기 단위를 맞추느라 미는 정도는 통과시키고(관측: y +9·+37, 크기 ±33 안팎),
+#: "요청이 통째로 무시됨"(관측: x 가 877 px 어긋남)은 걸리게 잡은 값이다. 실습 관측이 쌓이면 줄인다.
+POSITION_TOLERANCE = 80
+SIZE_TOLERANCE = 120
 
 
 def halves(area):
@@ -36,6 +45,28 @@ def halves(area):
     x, y, w, h = area
     left = w // 2
     return (x, y, left, h), (x + left, y, w - left, h)
+
+
+def verdict(requested, actual, position_tolerance=POSITION_TOLERANCE, size_tolerance=SIZE_TOLERANCE):
+    """배치가 됐는지: (됐나, 이유). requested 는 그 창이 맡은 반쪽 (x, y, w, h) 다.
+
+    창 중심이 맡은 반쪽 안에 있어야 하고, 위치·크기 차이가 허용 범위 안이어야 한다.
+    중심 판정이 가장 굵은 신호다(요청이 무시되면 창이 반대쪽에 그대로 남는다).
+    """
+    if actual is None:
+        return False, '실제 좌표를 읽지 못함'
+    left, top, width, height = requested
+    dx, dy = actual[0] - left, actual[1] - top
+    dw, dh = actual[2] - width, actual[3] - height
+    center = actual[0] + actual[2] // 2
+    why = []
+    if not left <= center < left + width:
+        why.append(f'중심 x={center} 가 맡은 반쪽({left}..{left + width}) 밖')
+    if abs(dx) > position_tolerance or abs(dy) > position_tolerance:
+        why.append(f'위치 차이 {dx:+},{dy:+}(허용 ±{position_tolerance})')
+    if abs(dw) > size_tolerance or abs(dh) > size_tolerance:
+        why.append(f'크기 차이 {dw:+},{dh:+}(허용 ±{size_tolerance})')
+    return not why, ', '.join(why)
 
 
 def pick(windows, pattern):
@@ -192,6 +223,8 @@ def main(argv=None):
     parser.add_argument('--isaac', default=ISAAC_DEFAULT, help=f'Isaac 창 제목·클래스 식(기본 {ISAAC_DEFAULT})')
     parser.add_argument('--web', default=WEB_DEFAULT, help=f'웹 창 제목·클래스 식(기본 {WEB_DEFAULT})')
     parser.add_argument('--list', action='store_true', help='창 목록만 찍고 옮기지 않는다')
+    parser.add_argument('--check-only', action='store_true',
+                        help='옮기지 않고 지금 자리가 맞는지만 본다(리허설, 손·Wnck 배치 뒤 확인)')
     args = parser.parse_args(argv)
     try:
         x11 = X11()
@@ -206,22 +239,32 @@ def main(argv=None):
             return 0
         area = x11.workarea(args.screen)
         left, right = halves(area)
-        missing = []
+        missing, wrong = [], []
         for label, pattern, rect in (('isaac', args.isaac, left), ('web', args.web, right)):
             wid = pick(windows, pattern)
             if wid is None:
                 missing.append(label)
                 continue
-            x11.place(wid, rect)
+            if not args.check_only:
+                x11.place(wid, rect)
             x11.x.XSync(x11.d, 0)
             got = x11.geometry(wid)
             # 창 관리자가 위 막대·그림자를 맞추느라 몇 픽셀 밀 수 있다. 고치려 들지 않고 실제 값을 적는다.
             shown = f'{got[0]},{got[1]} {got[2]}x{got[3]}' if got else '읽지 못함'
-            print(f'[demo_window_layout] {label} 0x{wid:08x} 요청 {rect[0]},{rect[1]} {rect[2]}x{rect[3]} '
+            ok, why = verdict(rect, got)
+            head = '지금' if args.check_only else '요청'
+            print(f'[demo_window_layout] {label} 0x{wid:08x} {head} {rect[0]},{rect[1]} {rect[2]}x{rect[3]} '
                   f'→ 실제 {shown}(작업 영역 {area})')
+            if not ok:
+                wrong.append(label)
+                print(f'[demo_window_layout] 배치 실패: {label} 요청 {rect[0]},{rect[1]} {rect[2]}x{rect[3]} '
+                      f'→ 실제 {shown}({why})')
         if missing:
             print(f'[demo_window_layout] 창을 못 찾음: {missing}(창 {len(windows)}개, --list 로 본다). {HINT}')
             return 3
+        if wrong:
+            print(f'[demo_window_layout] 자리가 아니다: {wrong}. {HINT}')
+            return 4
         return 0
     finally:
         x11.close()
