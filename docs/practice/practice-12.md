@@ -240,7 +240,7 @@ P27 을 수정 #324(SIM-9 2단계) 뒤에 다시 본다. UR5 가 받침대가 �
 | **합계** | **220 / 160.38** | **107 / 52.66** |
 
 - phase 별 reached/TIMEOUT(분모는 그 phase 가 시작된 횟수. 300 s 로 끊겨 바퀴 수가 phase 마다 다르다) A → B: `above_pouch` 0/5 → 1/5, **`touch` 0/5 → 0/6**, `lift` 0/4 → 1/5, `above_slot` 0/4 → **5/1**, `lower` 0/4 → 2/4, `retreat` 0/4 → **6/0**, `ready` 2/2 → **6/0**. 합계 **A 11/28 → B 33/21**. `suck`·`drop` 은 `kind=hold` 라 제자리에서 시한을 채운 것이고 도달로 세지 않는다.
-- 집계 A → B: pick 5 → 7, `ik_failed` 0 → 2, `suction on` **0 → 0**, `suction miss` 18 → 24, `placed` 4 → 6, `in_slot=True` **0 → 0**.
+- 집계 A → B: pick 5 → 7, `ik_failed` **로그 0줄 → 2줄**, `suction on` **0 → 0**, `suction miss` 18 → 24, `placed` 4 → 6, `in_slot=True` **0 → 0**.
 - **벨트 쪽은 그대로 막혀 있다.** `touch` phase 는 A 0/5, B 0/6 으로 둘 다 한 번도 도달하지 못했다. 좋아진 것은 deck 쪽(`above_slot`·`retreat`·`ready`)이다.
 - phase×touch 상관: A 는 예외 0건. **B 에는 예외 2건**이 있다(2·6바퀴 `above_slot` 이 `reached` 0.0004·0.0006 인데 touch 1건씩). 12c-12e 의 "예외 없음" 이 B 에서 깨진다.
 - B 의 `ready` 6회는 **전부 deck 쪽 출발**([2.98-3.62, 0.0500, 0.820], reached 0.0000-0.0003)이다. A 는 벨트 쪽 출발 2회가 TIMEOUT(0.3881·0.3938), deck 쪽 출발 2회가 reached 였다. **"벨트 쪽이 고쳐졌다" 로 읽으면 안 된다** — 출발 자리가 달랐다.
@@ -251,8 +251,14 @@ P27 을 수정 #324(SIM-9 2단계) 뒤에 다시 본다. UR5 가 받침대가 �
 - elbow `have` 가 양수인 경우는 A·B 모두 0건이다(A 범위 -2.0165 에서 -1.0155, B 는 -2.1329 에서 -1.4509).
 - `max_joint_diff_rad` A 0.5052-3.2945(n=28) → B 0.0477-2.1346(n=21). worst 1위 빈도 A shoulder_lift 18·pan 5·elbow 3·wrist_3 2 → B shoulder_lift 20·pan 1.
 - B 의 벨트 쪽 `ik_check` 는 전부 `solved=True` 인데 **`shoulder_lift` 가 0.18 rad 근처에 붙박인다**: 2바퀴 `above_pouch` 0.8045 → 0.1903, `touch` 0.9163 → 0.1863, `lift` 0.8045 → 0.1831, 3-5바퀴 `touch` 0.917-0.920 → 0.186. 1바퀴만 0.9154 → 0.8098 로 따라간다. elbow·pan 의 차이는 0.03 이하다.
+- **붙박이는 구간에 벨트 접촉이 끊기지 않는다**(기록(마1보조), `12f-b.log` 를 phase·`sim_time` 으로 쪼갠 결과). upper_arm↔`Belt/Surface` 48건은 **전부 벨트 쪽 네 phase 에만** 있다(`above_pouch` 12 · `touch` 16 · `suck` 4 · `lift` 16. 2-5바퀴 각 3·4·1·4, `above_slot` 이후 0건). 4바퀴 예: `above_pouch` TIMEOUT 0.3763(sim 157.5-161.6) `count=`3259 → `touch` TIMEOUT 0.4512(163.5-169.6) 3723 → `suck` 3843 → `lift` TIMEOUT 0.3813(173.6-179.6) 4301. impulse 는 11.6-14.7 로 일정하다.
+- **1바퀴에는 upper_arm↔`Belt/Surface` 가 0건**이다(forearm↔`Belt/Surface` 3건만, `touch` 구간, 최대 12.40). 그 바퀴만 `shoulder_lift` 가 0.8098 까지 따라갔고 `touch` 오차도 0.0723 이었다.
+- 나머지 배치: forearm↔`Belt/Surface` 20건은 `above_pouch` 12 · `touch` 8. upper_arm↔`Wall_belt_before` 8건은 `above_slot` 5 · `lower` 2 · 그 외 1(3바퀴 `above_slot` TIMEOUT 0.8523 구간에 4건, 최대 26.99. `lower` 에서 52.66). forearm↔`Pedestal` 16건은 `lower` 12 · `drop` 4 로 벨트 쪽에는 0건. 6바퀴는 forearm↔`Wall_belt_above` 11건.
+- **읽기**: 시뮬의 판정 틀(정체 중에 접촉이 있으면 기하, 이동 구간에만 있으면 드라이브)로는 **기하 쪽**이다. 다만 **상관이지 인과가 아니다** — 1바퀴는 출발 TCP 가 낮아 접촉도 없고 도달도 한 것일 수 있다(12g 가 가른다). 건수는 2 s 스로틀의 하한이고 지속의 근거는 `count=` 다. 캡처의 "B 는 공중에 서 있다" 는 한 프레임(13:05:42)이다. 비전 의견: 벨트 쪽 실패는 전부 `solved=True` 라 IK 가지가 아니라 "관절이 그 값으로 안 간다" 쪽이다.
 - `suction miss` 는 `distance=<값> limit=0.04` 형식이다(`target=` 필드 없음). A 18건 0.3473-1.1160, B 24건 중 1바퀴 세 건만 0.0771·0.0771·0.0669 이고 나머지 21건은 0.34-1.24 다. **0.04-0.07 사이는 A 에 0건**이다.
-- `ik_failed` 2건은 B 의 deck 쪽이다: `phase=above_slot target=[3.1493, 0.5822, 1.0473] count=1`, `… target=[3.2608, 0.4561, 0.9934] count=60`.
+- `ik_failed` **2줄**은 B 의 deck 쪽이다: `phase=above_slot target=[3.1493, 0.5822, 1.0473] count=1`, `… target=[3.2608, 0.4561, 0.9934] count=60`.
+  - **줄 수와 횟수는 다르다.** `count=` 는 ThrottledLog 의 누적 횟수이고 첫 번째와 60의 배수마다 찍는다(`sim/pharmacy_stage.py:1675-1679`, `sim/common.py:71-80`. 작전 코드 확인). 그래서 `count=1`·`count=60` 은 **그 phase 에서 IK 가 60회 이상 잇따라 실패했다**는 뜻이다. 12c 의 `ik_failed` 1 도 같은 읽기(로그 1줄)다.
+  - `target=` 은 phase 의 목표가 아니라 **phase 시작 TCP 에서 목표까지 직선 보간의 중간점**이다. `ready`(y 0.55)에서 deck 칸(y 0.05)으로 가는 직선이 받침대 위를 지나 base 바로 위 좌표가 찍혔다. **코드 결함이 아니다.** 보간도 Lula 도 환경을 모른다는 것이 증상의 배경이다.
 
 ### `deck full` 계수 결함
 
@@ -271,7 +277,7 @@ P27 을 수정 #324(SIM-9 2단계) 뒤에 다시 본다. UR5 가 받침대가 �
 
 - **A 는 굵은 회색 기둥 윗면 모서리에 상완이 걸쳐 있다**(팔꿈치가 기둥 윗면 바로 위). B 는 기둥이 가늘고 팔 전체가 기둥 옆·위 공중에 서 있어 상완이 어디에도 얹히지 않는다.
 - A 는 어깨·상완이 왼쪽 흰 벽면보다 앞(카메라 쪽)이고 팔꿈치가 벽 모서리 근처다. B 는 팔이 벽면보다 오른쪽·뒤라 겹치지 않는다. "앞/뒤" 는 **이 한 각도에서의 상대 위치**다.
-- 두 장 다 deck 의 파란 칸 다섯이 비어 있고 봉투를 들고 있지 않다. A 하단에만 배너 `getSimulationTimeMonotonicAtTime: no data found for time 9048/30, returning current sim time` 가 있다.
+- 두 장 다 deck 의 파란 칸 다섯이 비어 있고 봉투를 들고 있지 않다. A 하단에만 배너 `getSimulationTimeMonotonicAtTime: no data found for time 9048/30, returning current sim time` 가 있다(그 순간 화면 이야기다. 로그로는 **A·B 각 12건**이고 stage·kit 수가 같다. 오늘 `ur5=off` 회차 7개는 0건이라 **UR5 회차에만 난다** 까지가 관측이고, 시연 경로와는 무관해 보인다).
 - 영상 관측(맥마클1): 팔이 내려앉는 것이 아니라 **버티다 못 가는** 쪽이다.
 - **따라서 위 12d·12e 절의 "이 뷰로는 윗면에 닿음과 모서리에 끼임을 가르지 못한다" 는 닫힌다: A 는 윗면 모서리에 걸쳐 있다.**
 
