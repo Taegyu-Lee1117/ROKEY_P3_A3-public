@@ -133,11 +133,14 @@ ValueError: Logger severity cannot be changed between calls.
 | 4(ep5) | 12.70, 13.02, 23.05 | 22.77, 30.63 |
 | 5(ep6) | 12.47, 12.70, 22.23 | 22.67, 31.55 |
 
-- 보충 두 값은 **한 바퀴 안의 서로 다른 두 보충**의 `REFILL_REQUESTED` → `REFILL_DONE` 이다(재개까지 더한 값이 아니다). 긴 쪽에 앞 보충을 기다린 시간이 섞였는지는 확인 중이다(작전 정정, 9/20).
+- 보충 두 값은 **한 바퀴 안의 서로 다른 두 보충**의 `REFILL_REQUESTED` → `REFILL_DONE` 이다(재개까지 더한 값이 아니다).
+- **긴 쪽에는 앞 보충을 기다린 시간이 섞여 있다**(기록(마1보조) 추출). 둘째 보충의 `REFILL_REQUESTED` 는 첫째의 `REFILL_DONE` 보다 늘 먼저 온다(6/6, 7.30-9.12 s). 그 대기를 빼면 둘째는 20.88-22.92 s 로 첫째(19.92-23.15 s)와 겹친다. 보충 goal 은 한 번에 하나이고 `REFILL_REQUESTED` 는 goal 을 보낼 때가 아니라 조제 시점에 나간다.
+- 이 자료에서는 **약통 종류 차이를 가릴 수 없다.** 원통이 예외 없이 둘째 보충이라 종류와 순서가 교란돼 있다(관측 세션이 "종류가 가른다" 는 첫 해석을 철회했다). 가리려면 원통이 첫째로 오는 바퀴가 필요하다. `DONE` → `DISPENSER_RESUMED` 가 3.80-3.83 s 와 2.85-2.88 s 로 갈리는 것도 같은 이유로 못 가린다.
+- 1인 트립 `REQUEST_ACCEPTED` → 그 바퀴의 마지막 `DISPENSER_RESUMED` 는 32.33-35.47 s 다(1인 `DOCKED` 기준으로는 19.25-22.75 s). 팀원용 버튼 리허설 문서(#355)의 "1인을 보내고 약 32-35초 뒤에 PAUSED 가 사라진다" 가 이 값이다.
 - **orchestrator 는 기동 때의 PID 397626 그대로 끝까지 살아 있었다.** 스테이지 `grasp miss` 0건, 팔 "Refill … 실패" 0건이다. 그래서 **#342(P28 수정)의 L3 확인은 "보충 실패가 안 나서 미실행"** 이다. 일부러 실패를 만들지 않았다.
 - epoch1 트립만 길었던 이유(스택 WARN): `[stub_fleet] arm/at_home 이 true 가 아니거나 오래됐다. 출발을 거부한다`(09:34:57) → `[orchestrator] r001-0001: 복귀(도크로) 대기 5 s`(09:35:02) → 정상 진행. 이 WARN 은 드물게 난다(이번 13b 1건, 실습13 1건, 증거 실행 0건, 새벽 회차 0건).
 - WARN/ERROR: 팔 12/0(`joint_states`·`rail/joint_states` 수신 공백 0.21-0.23 s wall 6쌍, stale 기준 1.0 s 미만), 스택 3/0, 웹 0/0, 스테이지 101/0(kit 경고).
-- `DISPENSER_RESUMED` 뒤 snapshot 은 바퀴 5 표본에서 `paused=[] refilling=false stale=false` 다. 실습13 의 8초 지연은 이번 표본에 안 보인다(단계 시점 표본만 저장해 간격이 달라 비교는 조심).
+- 단계 시점 snapshot 78개 가운데 `*-resumed-*` 11개는 모두 `paused_item_ids=[]`·`refilling=false` 이고 `stale=true` 는 0개다. 실습13 의 "`RESUMED` 뒤 paused 가 약 8 s 남음" 은 재현되지 않았다. 다만 `*-single-docked-*` 10건에는 `paused_item_ids` 가 남은 채 `refilling=false` 인 표본이 있다(앞 보충의 `DONE` 과 다음 goal 시작 사이).
 
 **창 배치 도구(#339) 결함을 실물에서 봤다.**
 
