@@ -73,10 +73,12 @@ Ridgeback 베이스는 바퀴 물리가 아니라 **world 축** dummy 조인트 
 | 파라미터 | 기본값 | 비고 |
 | --- | --- | --- |
 | `robot_namespace` | `amr_1` | 토픽 이름 앞부분 |
-| `joint_x`, `joint_y`, `joint_yaw` | `dummy_base_x`, `dummy_base_y`, `dummy_base_yaw` | **자리표시자. USD 조인트 이름은 마스터에서 확인한다** |
+| `joint_x`, `joint_y`, `joint_yaw` | `dummy_base_prismatic_x_joint`, `dummy_base_prismatic_y_joint`, `dummy_base_revolute_z_joint` | master02 `~/test_amr` 의 `hospital_amr_nav.usd` 이름(저장소 밖, 9/20) |
 | `command_rate_hz` | `20.0` | |
 | `cmd_vel_timeout_s` | `0.5` | wall |
 | `joint_states_timeout_s` | `1.0` | wall |
+
+articulation root 는 `/World/hopital_custome/ridgeback_ur5` 다. 철자는 USD 원문이다.
 
 이름이 틀리면 노드가 `joint_states 에 dummy 조인트 ... 가 없다` 를 5 s 마다 찍고 0 만 낸다.
 
@@ -161,18 +163,22 @@ Isaac 은 `map`·`odom` 을 내지 않으며 `amr_1/base_link` 아래만 낸다.
 - Nav2 노드는 `namespace`(기본 `amr_1`) 안에서 돌고 토픽은 그 안의 상대 이름(`scan`, `odom`, `cmd_vel`)이다.
   TF 는 remap 하지 않는다. `/tf` 는 전역이라야 Isaac·`base_driver`·`zones_tf` 와 한 트리가 된다.
 - 레인 세 노드는 전역 네임스페이스에서 돌고 토픽 이름을 `robot_namespace` 로 만든다. 같은 이유다.
-- `nav2_params.yaml` 의 속도·가속도·`robot_radius`·goal tolerance 는 **잠정값**이다.
-  9/19 에 마스터에서 튜닝한다. goal tolerance 는 `zones.yaml` 의 `tol_xy`·`tol_yaw` 와 함께 정한다.
+- **이 저장소에서는 L3 미실행이다.** `nav2_params.yaml` 의 footprint(1.10 × 0.90 m)·inflation 0.65·라이다 거리·`vy_samples`·goal tolerance 0.2 는
+  master02 `~/test_amr`(이태규님 작업, 저장소 밖, 9/20)에서 Isaac 주행이 돌던 값이다.
+  goal tolerance 는 도킹 오차 측정 뒤 `zones.yaml` 의 `tol_xy`·`tol_yaw` 와 함께 다시 정한다.
+  footprint 에는 수납한 팔·상판·적재물이 아직 들어 있지 않다(RFC 0001 4절).
 - 플러그인 타입 표기(`nav2_behaviors::Spin` 같은 `::` 형식)와 `progress_checker_plugins` 복수형은
   **Jazzy 기준으로 적었고 이 저장소에서 확인하지 못했다.** 마스터에서 `ros2 param dump` 로 본다.
 
 ## 마스터에서 확인할 것
 
-- dummy 조인트 3개의 USD 이름. `ros2 topic echo /amr_1/joint_states --once` 의 `name` 배열.
+- (확인됨) dummy 조인트 이름은 `dummy_base_prismatic_x_joint`·`..._y_joint`·`dummy_base_revolute_z_joint` 다(master02 `~/test_amr`).
+  우리 저장소의 합성 stage 에서도 같은 이름인지는 이식 뒤 다시 본다.
 - 리셋 뒤 AMR 이 놓이는 도크(`dock_k`)가 `dock_1` 이 맞는지.
 - (해결됨) `rokey_p3_description` 은 `22d11d1` 부터 `config` 를 설치한다. `zones_file` 을 비우면 share 의 `config/zones.yaml` 을 읽는다.
 - Nav2 costmap clear 서비스의 이름·타입(RFC 0001 3.2). 확인 전에는 리셋 뒤 costmap 초기화를 넣지 않는다.
 - Nav2 Jazzy 의 플러그인 타입 표기와 파라미터 이름(`progress_checker_plugins`,
   `robot_model_type: nav2_amcl::OmniMotionModel`). 틀리면 lifecycle 이 active 로 안 간다.
 - `/amr_1/scan` 이 실제로 오는지, 프레임이 `amr_1/lidar_link` 인지.
+  `~/test_amr` 은 전역 이름(`/scan`, `lidar_link`)이다. 이식할 때 네임스페이스·접두를 넣는다.
 - 9/17 맵 추출 시 yaml `origin` 을 Isaac world 원점·축에 맞췄는지.

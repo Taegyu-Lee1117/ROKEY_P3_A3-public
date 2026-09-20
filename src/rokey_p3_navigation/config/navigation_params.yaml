@@ -3,16 +3,17 @@
 # 세 노드는 전역 네임스페이스에서 돌고 토픽 이름은 robot_namespace 로 만든다.
 # TF(/tf, /tf_static)가 전역이라야 Isaac·AMCL 과 같은 트리를 쓴다.
 #
-# **마스터에서 확인할 것**: joint_x·joint_y·joint_yaw 는 USD 조인트 이름이고,
-# dock_zone 은 리셋 뒤 AMR 이 놓이는 도크다(계약 6절 dock_k).
+# joint_x·joint_y·joint_yaw 는 USD 조인트 이름이다. master02 ~/test_amr(이태규님 작업, 저장소 밖, 9/20)의
+# hospital_amr_nav.usd 에서 확인한 이름을 넣었다. articulation root 는 /World/hopital_custome/ridgeback_ur5 다.
+# **마스터에서 확인할 것**: dock_zone 은 리셋 뒤 AMR 이 놓이는 도크다(계약 6절 dock_k).
 
 base_driver:
   ros__parameters:
     use_sim_time: true
     robot_namespace: amr_1
-    joint_x: dummy_base_x        # 자리표시자. 마스터에서 확인
-    joint_y: dummy_base_y        # 자리표시자. 마스터에서 확인
-    joint_yaw: dummy_base_yaw    # 자리표시자. 마스터에서 확인
+    joint_x: dummy_base_prismatic_x_joint
+    joint_y: dummy_base_prismatic_y_joint
+    joint_yaw: dummy_base_revolute_z_joint
     command_rate_hz: 20.0
     cmd_vel_timeout_s: 0.5       # wall
     joint_states_timeout_s: 1.0  # wall
