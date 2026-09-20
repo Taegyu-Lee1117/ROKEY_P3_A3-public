@@ -43,7 +43,7 @@
 .diagram-slide h2{margin-bottom:10px}
 .engineering-diagram path+text{paint-order:stroke;stroke:#0b1322;stroke-width:3px;stroke-linejoin:round}
 
-.diagram-slide h1{margin-top:14px}
+.diagram-slide h1{margin-top:20px}
 
 /* Review: distinguish observed behavior, stub paths and planned scope. */
 .badge{display:inline-block;padding:3px 10px;border:1px solid #56d6bd;color:#8be5d2;border-radius:5px;font-size:18px}
@@ -71,3 +71,41 @@ button{font-family:inherit}
 .evidence-card .stats{margin:12px 0;padding-top:10px}
 .evidence-card .muted{margin-bottom:0;font-size:17px}
 .evidence-slide h2{margin-bottom:16px}
+
+/* Comparison variant */
+.intro-line{font-size:21px;color:#b2c4dd;margin:18px 0}.cover-people{margin-top:24px}
+.flow-label{color:#56d6bd;font-size:21px;margin:12px 0}.flow-row{display:flex;align-items:stretch;gap:12px}.flow-row>div{flex:1;border-top:2px solid #56d6bd;border-bottom:1px solid #304057;padding:16px 8px;text-align:center;font-size:23px;line-height:1.5}.flow-row>b{align-self:center;color:#56d6bd}.flow-row small{font-size:18px;color:#b2c4dd}.flow-row .pending{border-top:2px dashed #97b8ff}.flow-branch{font-size:22px;margin:18px 0;color:#ffd589}.flow-end{border-top:2px solid #56d6bd;padding-top:14px;font-size:23px;margin-top:14px}.refill>div{padding:12px 8px}.video-slot{height:330px;display:flex;align-items:center;justify-content:center;border:1px dashed #49617d;color:#9cafc8;font-size:27px}
+
+.flow-row>div{padding:10px 8px}.flow-branch{margin:12px 0}.flow-end{margin-top:10px;padding-top:10px}
+
+.flow-row>div{padding:10px 8px}.flow-branch{margin:12px 0}.flow-end{margin-top:10px;padding-top:10px}
+
+.concept-layout{display:grid;grid-template-columns:720px 1fr;gap:28px;align-items:start}
+.concept-layout figure{margin:0}.concept-layout img{display:block;width:100%;height:auto}
+.concept-layout figcaption{font-size:16px;color:#b2c4dd;line-height:1.5;margin-top:10px}
+.goal-summary h3{color:#56d6bd;font-size:23px;margin:0 0 6px}
+.goal-summary p{font-size:21px;line-height:1.55;margin:0 0 19px}
+.goal-summary .goal-boundary{font-size:18px;color:#b2c4dd;border-top:1px solid #49617d;padding-top:12px;margin-top:4px}
+
+.two-flows h3{font-size:23px;margin-bottom:12px}.two-flows p{font-size:20px;line-height:1.48;margin-bottom:22px}
+
+.plain-steps{padding-left:24px;margin:0 0 26px;font-size:20px;line-height:1.5}.plain-steps li{padding-left:4px;margin:0 0 12px}.plain-steps li::marker{color:#56d6bd;font-weight:bold}
+
+/* Architecture diagram grouping, slide 3 only. */
+.architecture-frame{padding:18px 20px 22px;border:1.5px solid #506b86;border-radius:10px;background:#182b40;margin-top:18px}
+
+.architecture-figure{display:block;width:100%;height:auto;margin-top:26px;border-radius:10px}
+
+.flowchart-slide .body{margin-top:28px}
+
+.status-overview{margin-top:28px}.integration-done{display:flex;align-items:center;gap:40px;padding:20px 28px;background:#143b3c;border-left:5px solid #56d6bd}.status-label{font-size:19px;color:#b2c4dd}.integration-done strong{display:block;font-size:34px;color:#56d6bd;line-height:1.25}.integration-done p{margin:0;font-size:27px}.integration-done p span{display:block;font-size:20px;color:#b2c4dd;margin-top:5px}.status-overview .ongoing-title{font-size:22px;margin:24px 0 14px;color:#edf3ff}.ongoing-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}.ongoing-item{padding:20px 24px;background:#17273d;border-top:3px solid #779bbf}.ongoing-item h3{font-size:28px;margin:6px 0 12px;color:#edf3ff}.ongoing-item p{font-size:24px;line-height:1.45;margin:0 0 16px}.progress-label{font-size:18px;color:#ffd589}
+
+.critical-focus h2{margin-bottom:20px}.critical-definition{font-size:19px;line-height:1.5;margin:0 0 20px;color:#c0cde0}.critical-definition strong{color:#ff7b87}.critical-focus .plan-table th:first-child{width:25%}.critical-focus .plan-table td{padding:17px 14px;font-size:20px;line-height:1.5}.critical-focus .plan-table td:first-child{color:#edf3ff;font-weight:600}.critical-success{margin-top:24px;border-top:1px solid #506078;padding-top:16px;font-size:21px}.critical-success strong{color:#56d6bd;margin-right:22px}.critical-success span{color:#edf3ff}
+
+.improvement-slide .plan-table th:first-child{width:21%}.improvement-slide .plan-table th:nth-child(2){width:42%}.improvement-slide .plan-table td{padding:15px 14px;font-size:20px;line-height:1.55}.improvement-slide .plan-table td:first-child{color:#ff9199;font-weight:600}.improvement-sequence{font-size:21px;margin-top:26px}.improvement-sequence strong{color:#56d6bd}.improvement-slide .muted{margin-top:16px}
+
+.improvement-slide .plan-table th:first-child{width:46%}.improvement-slide .plan-table th:nth-child(2){width:54%}.improvement-slide .plan-table td{padding:25px 18px;font-size:22px;line-height:1.55}.improvement-slide .plan-table td:first-child{color:#edf3ff}
+
+.second-dev-detail .plan-table th:first-child{width:26%}.second-dev-detail .plan-table th:nth-child(2){width:13%}.second-dev-detail .plan-table th:last-child{width:61%}.second-dev-detail .plan-table td{padding:12px 16px;font-size:21px;line-height:1.55}.second-dev-detail .plan-table td:first-child{color:#edf3ff;font-weight:600}.second-dev-detail .plan-table th{padding:14px 16px;font-size:18px}
+
+.parallel-plan .plan-table th:first-child{width:20%}.parallel-plan .plan-table th:nth-child(2){width:20%}.parallel-plan .plan-table td{padding:16px 16px;font-size:22px;line-height:1.55;color:#edf3ff}.parallel-plan .plan-table td:first-child{font-weight:600}.parallel-support{margin-top:28px;padding-top:20px;border-top:1px solid #506078;font-size:21px}.parallel-support strong{color:#56d6bd}

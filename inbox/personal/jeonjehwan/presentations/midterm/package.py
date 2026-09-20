@@ -9,6 +9,7 @@ FILES = (
     'index.html', 'style.css', 'app.js', 'start.sh', 'start.bat',
     'README.md', 'requirements.md', 'sources.json', 'package.py',
     'assets/scenario-concept-v0.webp',
+    'assets/system-architecture-navy-clean.png', 'review-checkpoints.md',
 )
 
 
