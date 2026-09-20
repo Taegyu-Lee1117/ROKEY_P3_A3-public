@@ -86,10 +86,14 @@ def test_module_path_never_reads_the_extra_candidates():
 def test_scene_signature_does_not_carry_the_mode():
     """서명은 장면만 말한다. guarded 경로와 steps.scene_signature 로도 흘러가기 때문이다(작전 9/21)."""
     s = scene()
+    signature = V.scene_signature(s)
     for mode in V.RAIL_SELECT:
         cache = V.PlanCache(mode)
         cache.refresh(s)
-        assert V.scene_signature(s) == V.scene_signature(s)
+        entry = V.PlanEntry([], 'sentinel', .02, 0.)
+        cache.put(s, s.cells[0], entry)
+        assert cache.get(s, s.cells[0]) is entry
+        assert V.scene_signature(s) == signature
     assert V.PREFERRED_FIRST not in V.scene_signature(s)
     assert V.FIRST_FEASIBLE not in V.scene_signature(s)
 
@@ -98,8 +102,12 @@ def test_the_cache_is_emptied_when_the_mode_changes():
     s = scene()
     cache = V.PlanCache(V.FIRST_FEASIBLE)
     assert cache.refresh(s) is True                      # 첫 장면
+    cache.put(s, s.cells[0], V.PlanEntry([], 'sentinel', .02, 0.))
+    cache.legs['sentinel'] = object()
     assert cache.refresh(s) is False                     # 그대로면 유지
+    assert cache.entries() and cache.legs
     assert cache.refresh(s, V.PREFERRED_FIRST) is True      # 모드가 바뀌면 버린다
+    assert cache.entries() == {} and cache.legs == {}
     assert cache.rail_select == V.PREFERRED_FIRST
     assert cache.refresh(s, V.PREFERRED_FIRST) is False
 
@@ -115,6 +123,11 @@ def test_the_new_mode_keeps_every_hard_gate(cells):
         assert value >= params.min_clearance, f'{cell.cell_id}: 여유 {value}'
         for step in steps:
             if step.rail is not None:
+                # Preferred plans now include the checked return to the configured
+                # home. Home Z=0 is an axis endpoint, not a work-position candidate.
+                if step.rail == (0., 0., 0.):
+                    assert step.phase.startswith('rail_home')
+                    continue
                 assert V.rail_margin(step.rail, s) >= params.rail_limit_margin - 1e-9, cell.cell_id
 
 

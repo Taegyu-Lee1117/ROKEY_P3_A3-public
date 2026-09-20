@@ -316,15 +316,6 @@ def rail_moves(name, start, end, tolerance=1e-3):
     return steps
 
 
-
-def rail_points(start, end):
-    """`rail_moves` 가 나누는 단계를 경유점 목록으로. 예상 시간 계산이 실제 이동 나누기를 따라가게 한다."""
-    points = [tuple(start)]
-    for step in rail_moves('cost', start, end):
-        points.append(tuple(step.rail))
-    return points
-
-
 def to_base(point, rail, scene):
     base = C.base_position(rail, scene.base_origin)
     return tuple(p - b for p, b in zip(point, base, strict=True))
@@ -361,7 +352,7 @@ def elbow_condition(joints):
 
 
 def plan_leg(model, points, rail, scene, link_boxes, tcp_offset, seeds, params, carrying, fold, yaw=0.0,
-             joint_step=0.03, own_target=None):
+             joint_step=0.03, own_target=None, min_elbow_sin=0.0):
     """한 레일 위치에서 점 목록을 푼다. 관절 경로(접힌 자세 → 점들 → 접힌 자세)의 여유가 가장 큰 해(Selection).
 
     잡은 약통은 기준이 따로다(`canister_min`). 비교를 한 숫자로 하려고 약통 여유에 두 기준의 차를 더한다.
@@ -370,6 +361,10 @@ def plan_leg(model, points, rail, scene, link_boxes, tcp_offset, seeds, params, 
     targets = [P.Target(phase, rail, kin.Pose(to_base(p, rail, scene), orientation)) for phase, p in points]
 
     def clearance_of(path, stop_below=-math.inf):
+        # Filter each IK solution before clearance ranking/pruning. Rejecting only
+        # the winner would discard valid solutions at the same rail position.
+        if min_elbow_sin > 0.0 and elbow_condition(path) < min_elbow_sin:
+            return -math.inf, 'elbow condition'
         # 접힌 자세 → 점들 → 접힌 자세. 구간 끝에 접힌 자세로 돌아가 레일을 옮긴다.
         route = [tuple(fold)] + list(path) + [tuple(fold)]
         full = [route[0]]
@@ -419,112 +414,191 @@ def plan_refill(model, scene, cell, link_boxes, tcp_offset, seeds, params, fold,
         return None, f'{cell.cell_id}: 약통 치수 {cell.size} 가 {target.kind} 수납에 안 들어간다', None
     pick, grip = pick_points(cell, params)
 
-    legs = []
-    best = None
-    if rail_select == FIRST_FEASIBLE:
-        offsets, by_reach = params.rail_pick, True
-    elif rail_select == PREFERRED_FIRST:
-        # 선호 순서: 오프라인에서 이긴 자리를 먼저 본다. 뒤는 기존 목록이 그대로 받친다(해가 없을 때의 대비).
-        offsets, by_reach = params.rail_pick_extra + params.rail_pick, False
-    else:
-        offsets, by_reach = params.rail_pick + params.rail_pick_extra, True
-    ordered = rail_candidates(grip, 0.0, scene, params, offsets, by_reach)
+    preferred = rail_select == PREFERRED_FIRST
+    elbow_min = params.min_elbow_sin if preferred else 0.0
+    offsets = params.rail_pick_extra + params.rail_pick if preferred else params.rail_pick
+    ordered = rail_candidates(grip, 0.0, scene, params, offsets, by_reach=not preferred)
     tried = 0
+    failure = ''
+    legs = None
     for reach, rail in ordered:
         if tried >= params.max_rail_tries:
             break
+        if preferred:
+            outbound_steps, outbound, reason = checked_rail_moves(
+                'rail_to_shelf', home_rail, rail, scene, link_boxes, tcp_offset, params, fold, carrying=False)
+            if outbound < params.min_clearance:
+                failure = f'레일 출발 경로: {reason}'
+                continue
         if not quick_ik(model, pick, rail, scene, seeds[:4]):
             continue
         tried += 1
-        selection = plan_leg(model, pick, rail, scene, link_boxes, tcp_offset, seeds, params, False, fold)
-        if selection.candidate and elbow_condition(selection.candidate.joints) < params.min_elbow_sin:
-            continue                      # 팔꿈치 조건이 나쁜 자세는 새 모드에서 뺀다(작전 9/21 (b))
-        if selection.candidate:
-            best = (rail, selection.candidate, pick, reach)
+        selection = plan_leg(model, pick, rail, scene, link_boxes, tcp_offset, seeds, params, False, fold,
+                             min_elbow_sin=elbow_min)
+        if not selection.candidate:
+            continue
+        picked = (rail, selection.candidate, pick, reach)
+        placed, failure, transfer, transfer_steps, return_steps = _place_leg(
+            model, scene, cell, target, grip, link_boxes, tcp_offset,
+            seeds, params, fold, home_rail, rail, place_cache, rail_select)
+        if placed is not None:
+            legs = (picked, placed)
+            rail_min = min(outbound, transfer) if preferred else math.inf
             break
-    if best is None:
+        if not preferred:
+            return None, f'{cell.cell_id}: {failure}', None
+    if legs is None:
         return None, (f'{cell.cell_id}: 잡기 — 레일 후보 {tried}/{len(ordered)}곳'
                       f'(한계 {params.rail_limit_margin} m 안쪽·도달 {params.min_reach} m 이상)'
-                      '에서 풀리지 않거나 여유 부족'), None
-    legs.append(best)
-    best = None
-    offset = tuple(round(g - c, 6) for g, c in zip(grip, cell.center, strict=True))
-    # 캐시 키에 고르기 방식이 들어간다. 방식이 다르면 같은 종류라도 다른 후보를 고르기 때문이다.
-    key = (target.kind, cell.kind, cell.size, offset, rail_select)
-    if place_cache is not None and key in place_cache:
-        best, why = place_cache[key]
-        if best is None:
-            return None, f'{cell.cell_id}: {why}', None
-    else:
-        # 후보 목록과 순서는 잡기 쪽과 같은 규칙이다: 기본은 지금 목록, 선호 모드는 오프라인에서 이긴 자리를
-        # 먼저 보되 기존 목록이 뒤를 받치고, 전수 모드는 둘을 합쳐 도달 순으로 본다.
-        if rail_select == FIRST_FEASIBLE:
-            round_offsets, module_offsets = params.rail_round, tuple(params.rail_module)
-        elif rail_select == PREFERRED_FIRST:
-            round_offsets = params.rail_round_extra + params.rail_round
-            module_offsets = tuple(params.rail_module_extra) + tuple(params.rail_module)
-        else:
-            round_offsets = params.rail_round + params.rail_round_extra
-            module_offsets = tuple(params.rail_module) + tuple(params.rail_module_extra)
-        by_reach = rail_select != PREFERRED_FIRST
-        if target.kind == 'round':
-            by_yaw = {}
-            for yaw, candidate in round_offsets:
-                by_yaw.setdefault(yaw, []).append(candidate)
-        else:
-            by_yaw = {0.0: list(module_offsets)}
-        options = []
-        for yaw, offsets in by_yaw.items():
-            place, back = place_points(cell, target, grip, params, yaw)
-            points = place + [('retreat', back)]
-            options += [(reach, index, yaw, rail, points) for index, (reach, rail) in
-                        enumerate(rail_candidates(place[-1][1], yaw, scene, params, offsets, by_reach))]
-        if by_reach:
-            options.sort(key=lambda o: (o[0], o[1]))
-        tried = 0
-        for reach, _, yaw, rail, points in options:
-            if tried >= params.max_rail_tries:
-                break
-            if not quick_ik(model, points, rail, scene, seeds[:4], yaw):
-                continue
-            tried += 1
-            selection = plan_leg(model, points, rail, scene, link_boxes, tcp_offset, seeds, params, True, fold, yaw,
-                                 own_target=target.kind)
-            if selection.candidate and elbow_condition(selection.candidate.joints) < params.min_elbow_sin:
-                continue
-            if selection.candidate:
-                best = (rail, selection.candidate, points, reach)
-                break
-        if best is None:
-            why = f'넣기({target.kind}) — 후보 {tried}/{len(options)}곳에서 풀리지 않거나 여유 부족'
-            if place_cache is not None:
-                place_cache[key] = (None, why)
-            return None, f'{cell.cell_id}: {why}', None
-        if place_cache is not None:
-            place_cache[key] = (best, '')
-    legs.append(best)
+                      '에서 풀리지 않거나 여유 부족' + (f'; {failure}' if failure else '')), None
     (pick_rail, pick_sol, pick_pts, pick_reach), (place_rail, place_sol, place_pts, place_reach) = legs
     # 레일은 구간마다 한 번 정한 자세로 간 뒤 그 구간(잡기·넣기)이 끝날 때까지 움직이지 않는다.
-    steps = rail_moves('rail_to_shelf', home_rail, pick_rail)
+    steps = list(outbound_steps) if preferred else rail_moves('rail_to_shelf', home_rail, pick_rail)
     steps += [seq.Step(phase, joints, None) for (phase, _), joints in zip(pick_pts[:2], pick_sol.joints[:2],
                                                                           strict=True)]
     steps.append(seq.Step('grasp', None, seq.GRIP_CLOSE))
     steps += [seq.Step(phase, joints, None) for (phase, _), joints in zip(pick_pts[2:], pick_sol.joints[2:],
                                                                           strict=True)]
     steps.append(seq.Step('fold', tuple(fold), None))
-    steps += rail_moves('rail_to_inlet', pick_rail, place_rail)
+    steps += transfer_steps if preferred else rail_moves('rail_to_inlet', pick_rail, place_rail)
     place_named = place_pts[:-1]
     steps += [seq.Step(phase, joints, None) for (phase, _), joints in zip(place_named, place_sol.joints[:-1],
                                                                           strict=True)]
     steps.append(seq.Step('release', None, seq.GRIP_OPEN))
     steps.append(seq.Step('retreat', place_sol.joints[-1], None))
     steps.append(seq.Step('fold_back', tuple(fold), None))
-    clearance = min(pick_sol.clearance, place_sol.clearance)
+    if preferred:
+        steps += return_steps
+    clearance = min(pick_sol.clearance, place_sol.clearance, rail_min)
     rails = (f'레일 잡기 {tuple(round(v, 3) for v in pick_rail)}(도달 {pick_reach:.3f}, 한계까지 '
              f'{rail_margin(pick_rail, scene):.3f}) 넣기 {tuple(round(v, 3) for v in place_rail)}'
              f'(도달 {place_reach:.3f}, '
              f'한계까지 {rail_margin(place_rail, scene):.3f})')
+    if preferred:
+        rails += f', 레일 이동 여유 {rail_min:.3f} m'
     return steps, f'여유 {clearance:.3f} m (잡기 {pick_sol.worst}, 넣기 {place_sol.worst}), {rails}', clearance
+
+
+def _place_leg(model, scene, cell, target, grip, link_boxes, tcp_offset, seeds, params, fold,
+               home_rail, pick_rail, place_cache, rail_select):
+    """Cache a place leg only for the transfer origin that was checked."""
+    preferred = rail_select == PREFERRED_FIRST
+    offset = tuple(round(g - c, 6) for g, c in zip(grip, cell.center, strict=True))
+    key = (target.kind, cell.kind, cell.size, offset, rail_select)
+    if preferred:
+        key += (tuple(pick_rail), tuple(home_rail))
+    if place_cache is not None and key in place_cache:
+        return place_cache[key]
+    round_offsets = params.rail_round_extra + params.rail_round if preferred else params.rail_round
+    module_offsets = params.rail_module_extra + params.rail_module if preferred else params.rail_module
+    if target.kind == 'round':
+        by_yaw = {}
+        for yaw, candidate in round_offsets:
+            by_yaw.setdefault(yaw, []).append(candidate)
+    else:
+        by_yaw = {0.0: list(module_offsets)}
+    options = []
+    for yaw, offsets in by_yaw.items():
+        place, back = place_points(cell, target, grip, params, yaw)
+        points = place + [('retreat', back)]
+        options += [(reach, index, yaw, rail, points) for index, (reach, rail) in
+                    enumerate(rail_candidates(place[-1][1], yaw, scene, params, offsets, not preferred))]
+    if not preferred:
+        options.sort(key=lambda o: (o[0], o[1]))
+    tried = 0
+    result = None
+    reason = ''
+    for reach, _, yaw, rail, points in options:
+        if tried >= params.max_rail_tries:
+            break
+        transfer = math.inf
+        transfer_steps, return_steps = [], []
+        if preferred:
+            transfer_steps, loaded, reason = checked_rail_moves(
+                'rail_to_inlet', pick_rail, rail, scene, link_boxes, tcp_offset, params, fold, carrying=True)
+            if loaded < params.min_clearance:
+                continue
+            return_steps, unloaded, reason = checked_rail_moves(
+                'rail_home', rail, home_rail, scene, link_boxes, tcp_offset, params, fold, carrying=False)
+            if unloaded < params.min_clearance:
+                continue
+            transfer = min(loaded, unloaded)
+        # The fixed-rail arm solution is independent of the pickup origin. Reuse
+        # that expensive IK result, but never reuse an unchecked transfer route.
+        solution_key = ('place_solution', *key[:5], rail, yaw)
+        selection = place_cache.get(solution_key) if preferred and place_cache is not None else None
+        if selection is None:
+            if not quick_ik(model, points, rail, scene, seeds[:4], yaw):
+                continue
+            selection = plan_leg(model, points, rail, scene, link_boxes, tcp_offset, seeds, params, True, fold, yaw,
+                                 own_target=target.kind, min_elbow_sin=params.min_elbow_sin if preferred else 0.0)
+            if preferred and place_cache is not None:
+                place_cache[solution_key] = selection
+        tried += 1
+        if selection.candidate:
+            result = ((rail, selection.candidate, points, reach), '', transfer, transfer_steps, return_steps)
+            break
+    if result is None:
+        why = f'넣기({target.kind}) — 후보 {tried}/{len(options)}곳에서 풀리지 않거나 여유 부족'
+        if preferred and reason:
+            why += f'; 레일 경로: {reason}'
+        result = (None, why, None, [], [])
+    if place_cache is not None:
+        place_cache[key] = result
+    return result
+
+
+def checked_rail_moves(name, start, end, scene, link_boxes, tcp_offset, params, fold, carrying):
+    """Try the direct route, then bounded raised routes; check every segment."""
+    direct = rail_moves(name, start, end)
+    routes = [direct]
+    height = max(start[2], end[2])
+    ceiling = scene.rail_limits[2][1] - params.rail_limit_margin
+    while height < ceiling - 1e-9:
+        height = min(height + 0.10, ceiling)
+        raised_start, raised_end = (*start[:2], height), (*end[:2], height)
+        routes.append(rail_moves(f'{name}_raise', start, raised_start)
+                      + rail_moves(f'{name}_cross', raised_start, raised_end)
+                      + rail_moves(f'{name}_lower', raised_end, end))
+    for steps in routes:
+        value, reason = rail_clearance(start, end, scene, link_boxes, tcp_offset, params, fold, carrying,
+                                       steps=steps)
+        if value >= params.min_clearance:
+            return steps, value, reason
+    return [], value, reason
+
+
+def rail_clearance(start, end, scene, link_boxes, tcp_offset, params, fold, carrying, rail_step=0.01, steps=None):
+    """Check the folded arm/payload along the executor's Z/XY segments (metres).
+
+    Rail parts move at every sample. Payload contact exemptions used for insertion
+    do not apply in transit: require at least the arm clearance for the payload.
+    This is sampled model clearance, not a physical safety certificate.
+    """
+    points = [tuple(start)]
+    current = tuple(start)
+    for step in rail_moves('transfer', start, end) if steps is None else steps:
+        points.extend(seq.interpolate(current, step.rail, rail_step))
+        current = step.rail
+    arm = [box for box in link_boxes if box.link not in ('canister', 'base_link')]
+    base = [box for box in link_boxes if box.link == 'base_link']
+    payload = [box for box in link_boxes if box.link == 'canister'] if carrying else []
+    worst, reason = math.inf, ''
+    shift = params.min_clearance - max(params.canister_min, params.min_clearance)
+    for rail in points:
+        sample = [('transfer', fold, rail, carrying)]
+        obstacles = obstacles_at(scene, rail)
+        for boxes, environment, adjustment in ((arm, obstacles, 0.0), (base, scene.obstacles, 0.0),
+                                                (payload, obstacles, shift)):
+            hit = C.worst_clearance(sample, boxes, tcp_offset, environment, scene.base_origin,
+                                    params.min_clearance - adjustment)
+            value = hit.distance + adjustment
+            if value < worst:
+                worst = value
+                reason = f'{hit.link}-{hit.box} {hit.distance:.3f} m at {tuple(round(v, 3) for v in rail)}'
+            if worst < params.min_clearance:
+                return worst, reason
+    return worst, reason
 
 
 def scene_signature(scene):
