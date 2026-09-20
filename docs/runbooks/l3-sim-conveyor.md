@@ -9,7 +9,7 @@
 | 카드 | 무엇 | 상태 |
 | --- | --- | --- |
 | RC-1 | 시연 경로 회귀(`demo-ros-refill-v2`) | 9/20 tree `419b20b` 에서 2회 관측([1회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5743927668), [2회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744000805)). 아래 확인 줄 두 개는 미확인 |
-| RC-2 | 벨트 끝 UR5 픽(`--ur5`, selfdemo) | 9/20 09:05 master02: ①–④ 통과(#324 확인). ⑤ 집기 0/5 |
+| RC-2 | 벨트 끝 UR5 픽(`--ur5`, selfdemo) | 1–4 통과. 집기 0/5 |
 | RC-3 | 새 관측 opt-in(`--belt-observation`·`--belt-fail-closed`·`--gripper-command-seq`) | 미실행 |
 | RC-4 | 병원 씬 이식 smoke(`hospital-v2`) | 미실행 |
 
@@ -58,14 +58,14 @@
 
 ## RC-2 벨트 끝 UR5 픽 (`--ur5`, selfdemo)
 
-목적: ROS 없이 UR5 가 스스로 집는지 본다.
-9/20 에 두 번 돌렸다. 둘 다 실패다. 대상은 #251·#255·#287·#322·#324 다.
+목적: ROS 없이 UR5 가 스스로 집는지 본다. 대상은 #251·#255·#287·#322·#324 다.
 
-**#324 가 든 커밋으로 돌린다.** 9/20 두 회차(`2c68b73`·`13a2dfd`)는 실패다.
-로봇이 원점에서 돌아 `ur5 base_frame_mismatch` 와 `ik_failed` 195줄이 났다. 원인은 UR5 prim 의 USD 위치가 원점이다([진단 회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744488538)).
+**#324 가 든 커밋**에서 1–4 단계는 통과했다. 집기는 0/5 다([실습12](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5746325293), 9/20 09:05 master02, tree `644ec0a`).
+그 전 두 회차(`2c68b73`·`13a2dfd`)는 로봇이 원점에서 돌아 실패다([진단 회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744488538)).
 
-9/20 09:05 master02(tree `644ec0a`, #324 포함)에서 **1–4 단계는 통과**했다([실습12](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5746325293)). 로봇이 받침대에 섰고 `pin_failed`·`base_frame_mismatch` 는 0줄이다.
-**5 단계(집기)는 0/5 다.** 흡착이 한 번도 켜지지 않았다(`suction on` 0줄, `suction miss` 22줄, 첫 값 0.0716 > 한계 0.04). `TIMEOUT` 29줄의 `error_m` 은 `above_pouch` 0.0647·`touch` 0.0715·`lift` 0.0648 로 단계가 달라도 6.5–7.2 cm 로 비슷하다. `placed … in_slot=False` 5줄이고 봉투는 움직이지 않았다.
+1–4 단계: 로봇이 받침대에 섰고 `pin_failed`·`base_frame_mismatch` 는 0줄이다.
+**5 단계(집기)는 0/5 다.** 흡착이 한 번도 켜지지 않았다. 봉투는 움직이지 않았다.
+`suction on` 0줄, `suction miss` 22줄(첫 값 0.0716 > 0.04). `TIMEOUT` 29줄의 `error_m` 은 단계와 무관하게 6.5–7.2 cm 다. `placed … in_slot=False` 5줄이다.
 
 ```bash
 "${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --ur5 --loop 3 \
