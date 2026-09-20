@@ -1,11 +1,12 @@
 # P3-STAT 병실 엣지 센싱·응급 물품 항공 배송 구현 계획 및 원안 재검토
 
-- 문서 버전: **v1.1 — proposed / S0·S1 우선 구현용 상세 설계안**
+- 문서 버전: **v1.2 — proposed / S0·S1 우선, Pegasus 기반 S2 검증 계획 보강**
 - 작성일: 2026-09-20
 - 대상: ROKEY P3 A3의 독립 실행 가능한 Future Work. 기본 본선 기능에 대한 변경 승인이 아니다.
 - 입력: 사용자 첨부 「P3-STAT 병실 엣지 센싱 기반 초응급 약물 드론 직배송 서브시스템」 1–8장 전체.
 - 완성도 기준: [UR5 약포지 피킹·병원 배송 구현 계획 및 원안 검토](https://github.com/jaebeom/ROKEY_P3_A3/blob/68d9d10b83b055e1b7f97fe20a83ead9644bf699/docs/planning/ur5-hospital-delivery-implementation-plan.md).
 - 저장소 검토 기준: [`68d9d10b83b055e1b7f97fe20a83ead9644bf699`](https://github.com/jaebeom/ROKEY_P3_A3/commit/68d9d10b83b055e1b7f97fe20a83ead9644bf699). 아래 현재 상태는 이 커밋의 문서와 관련 코드 경계에 대한 정적 검토다. 저장소 전체 감사나 동작 확인이 아니다.
+- v1.2 추가 검토: P3 `0ab13374096b024394e6fb1b5fb0426c7ff6b124`, Pegasus `v5.1.0`의 실제 커밋 `644da37e9d5268e5f9a34e78bdcfd57a8bab82b4`. Gemini 보고서를 1차 출처와 대조했다. 기존 기준의 전면 재감사가 아니며, 추가 근거는 §24.4에 둔다.
 - 실행 상태: **ROS/Isaac/PX4 실행, 기구 실측, 모델 학습, 약제 검증 모두 미실행**. 본 문서의 수치는 출처가 있는 제품 사양, 산술 예시, 원안 목표, 검증 예정값으로 구분한다.
 - 우선순위: 확정 시나리오 → 채택된 계약·ADR → 별도 채택할 STAT 계약 → 이 구현 제안. 기존 배송 계약도 문서상 `proposed`인 부분이 있으므로 존재 자체를 승인으로 해석하지 않는다.
 
@@ -40,6 +41,15 @@
 - 대안인 Isaac 강체 추력 모델은 시각화/제어 배선 또는 모델 범위의 시험에 사용할 수 있다. 실제 힘·센서·제어와 검증이 없으면 L0/L2로 표기하고 PX4 SITL·비행 안전 검증을 대신하지 않는다.
 - 6.41 m 제동거리는 §8.2의 속도·지연·감속도 가정에 따른 계산값이다. 이를 모든 기체에서의 최소거리나 1.2 m 검출 시의 무조건 충돌로 일반화하지 않는다.
 - 발표에서는 완료한 계약 설계·위험 분석과 실제 실행 결과를 앞에 둔다. **44개 항목은 시험 명세·매트릭스이며 실행 가능한 검증 벡터나 통과한 시험 44건이 아니다.** FMEA와 fail-closed 설계도 특정 산업 안전 표준의 적합성 인증을 뜻하지 않는다.
+
+### 0.2 Pegasus 검토의 결론과 적용 범위
+
+**Pegasus는 S2의 기체 동역학·모의 센서·PX4 연결을 재사용하는 우선 후보로 유지한다.** 기존 S0/S1 범위·주문 원장·승인·custody·M0609 소유권은 그대로 둔다. 이번 보강은 설치·비행 착수나 본선 의존성 변경의 승인이 아니다.
+
+- 첫 비행 후보는 **Pegasus v5.1.0 + PX4 SITL + 모의 GPS**다. GPS 없는 실제 병원 항법의 검증 결과와 분리한다(§13.7).
+- `ROS2Backend`는 로터 속도 명령의 통신 경계다. 위치·자세 제어기를 제공하는 경량 autopilot로 취급하지 않는다(§13.6).
+- Pod의 `FixedJoint`는 래치의 제약 모델 후보다. 생성 ACK나 Prim 존재로 탑재·인계를 확정하지 않는다(§17.5).
+- 실행 순서는 **기존 S0/S1 → C0 환경 조사 → C1 빈 기체 → C2 지상 결합 → C3 적재 비행 → C4 수납·복구 → 병원 회랑**이다(§19.2). 각 실패 지점에서 지원 범위를 축소하며 다른 비행 스택으로 자동 전환하지 않는다.
 
 ## 1. 목적, 사용 상황, 범위
 
@@ -120,16 +130,18 @@
 
 읽은 파일 범위에서 항공 배송의 완료를 확인하지 못했다. 이를 근거로 저장소 전체에 관련 파일이 전혀 없다고 단정하지 않는다. PR-A 착수 때 파일·브랜치 중복과 진행 중 작업을 추가 확인한다.
 
+**v1.2 시점 보충:** `0ab1337`에는 [STAT S0 계약](../architecture/stat-delivery-contract-v1.md), `stat_intake.py`, `stat_ledger.py`, `test_stat_intake.py`가 있다. 계약은 `proposed`이며 순수 Python S0와 후속 ROS/물리 범위를 구분한다. 조회 시 [PR #358](https://github.com/jaebeom/ROKEY_P3_A3/pull/358)의 stub·실행기는 OPEN이었다. 따라서 A/D를 처음부터 중복 구현하지 않고 해당 작업을 이어받는다. 파일 존재와 PR 작성자의 시험 보고를 이 검토의 실행 증거로 세지 않는다.
+
 ### 3.2 제안 파일 배치
 
-`[신규]`는 이 문서가 제안하는 경로이며 현재 구현된 파일이 아니다.
+아래는 최초 배치 제안이다. `[신규]`는 v1.2 기준 제안 경로이며, 진행 중 PR의 파일과 실제 API는 착수 시 재대조한다.
 
 ```text
-docs/architecture/stat-delivery-contract-v1.md                 [신규]
+docs/architecture/stat-delivery-contract-v1.md                 [존재, S0 proposed]
 docs/adr/XXXX-stat-order-and-resource-ownership.md              [신규]
 docs/adr/XXXX-stat-flight-stack.md                            [신규]
 src/rokey_p3_interfaces/{msg,srv,action}/Stat*.{msg,srv,action}  [신규 묶음]
-src/rokey_p3_orchestrator/rokey_p3_orchestrator/stat_dispatch.py [신규]
+src/rokey_p3_orchestrator/rokey_p3_orchestrator/stat_dispatch.py [PR #358 진행 중]
 src/rokey_p3_orchestrator/rokey_p3_orchestrator/stat_custody.py  [신규]
 src/rokey_p3_orchestrator/rokey_p3_orchestrator/resource_lease.py[신규]
 src/rokey_p3_manipulation/rokey_p3_manipulation/stat_loader.py  [신규]
@@ -628,7 +640,7 @@ AMR 대체 운송은 Pod 적재·도달성·고정·인계 계약을 별도로 �
 
 후보 기본안은 Pegasus 기반 물리 장면과 PX4 SITL, 외부 Jazzy의 aerial 어댑터다. Pegasus 공식 설치 페이지는 Isaac Sim 5.1.0·Ubuntu 22.04·특정 드라이버·PX4 버전의 시험 조합을 제시한다. 이는 본선 Ubuntu 24.04 환경에서의 동작 증거가 아니므로 PR-C의 호환성 spike를 선행한다. [Pegasus 설치 문서](https://pegasussimulator.github.io/PegasusSimulator/source/setup/installation.html)
 
-spike는 빈 장면 이륙·정지·착륙, 센서 입력, 좌표 변환, clock/pause/reset, 명령 소실을 검증한다. 성공한 정확한 commit·패키지·브리지·펌웨어 해시를 고정한다. 실패하면 본선 환경을 바꾸지 않고 별도 실행 환경을 검토한다. 대안은 Isaac 힘/토크 기반 비행 모델이지만 이 경우 비행 제어기·공력 모델의 검증 부담이 커지며 PX4 검증으로 부르지 않는다.
+환경 조사는 1인일 상한의 C0, 비행·센서·좌표·clock/pause/reset·명령 소실 검증은 후속 C1 이후로 나눈다(§19.2). 성공한 정확한 commit·패키지·브리지·펌웨어 해시를 고정한다. 실패하면 본선 환경을 바꾸지 않고 별도 실행 환경을 검토한다. 대안은 §13.6의 제어기 포함 Pegasus 경로 또는 Isaac 힘/토크 모델이며, 어느 쪽도 검증 없이 PX4 비행과 동등하다고 하지 않는다.
 
 ### 13.2 좌표계와 시간
 
@@ -674,6 +686,52 @@ PX4 Offboard는 지속적인 생존 신호와 모드 상실 대응 설정을 요
 coarse UWB/추정 위치 → 근거리 마커·거리 기반 정렬 → 제한 속도 착륙 → 지지 확인 → 기체 고정 → 모터 정지 → Pod 인계 순으로 분리한다. 마커가 보였다는 것과 실제 도크에 지지되었다는 것은 다르다. 가이드 수용 범위, 접촉 속도, x/y/z/yaw/roll/pitch 공차, 안정 유지 시간을 calibration에서 정한다.
 
 재접근은 검증된 탈출 궤적으로만 수행한다. 목적지가 닫혀 있거나 사람이 수납 구역을 점유하면 자동 투하·저고도 수동 수령을 하지 않는다. 인계에 실패한 Pod는 기체에 유지하고 에너지 예산이 허용하는 목적지/복귀/비상 지점을 선택한다.
+
+### 13.6 Pegasus/PX4/ROS 2의 실제 책임과 스택 선택
+
+다음은 개발 순서 제안이며 자원 사용량의 실측 순위가 아니다. 공통 Isaac 장면·렌더링 비용이 있으므로 PX4를 뺀 것만으로 VRAM/RTF 개선을 확정하지 않는다.
+
+| 경로 | 제공되는 것 / 추가로 만들 것 | P3 선택 |
+| --- | --- | --- |
+| A: Pegasus + PX4 SITL | 동역학·센서 모델 + PX4 추정·제어. P3 aerial은 임무 setpoint·모드·도킹 guard를 구현 | **우선 후보**. 기존 §13.1 유지 |
+| B: Pegasus + 직접 제어기 | `ROS2Backend`가 받는 값은 로터별 `Float64` 각속도(rad/s). 위치·자세·rate 제어, mixer, 포화, watchdog는 별도 필요 | 독립 제어 연구/진단용. 이미 시험한 제어기가 있을 때 비교 |
+| B의 단순 실행형: Python backend | `examples/4_python_single_vehicle.py`와 `utils/nonlinear_controller.py`를 출발점으로 동일 프로세스 제어 가능 | ROS rotor 전송을 생략하는 비교 후보. 예제 제어기를 적재 기체의 검증된 제어기로 간주하지 않음 [PG15] |
+| C: Isaac 강체 힘/토크 | 물리 엔진에 더해 추력·센서·제어·고장 대응을 직접 구현 | 배선/시각화 대안 또는 별도 모델 연구. 구현·시험 범위에 맞춰 L0/L2/L3b 표기 |
+
+**A에는 서로 다른 두 통신 경로가 있다.** Pegasus↔PX4는 모의 센서와 actuator를 교환하는 MAVLink simulator 연결이다. 고정 버전 기본값은 `tcpin`, base port `4560`이며 단순히 MAVLink/UDP라고 고정하지 않는다. P3 aerial↔PX4는 임무 제어 경로다. 첫 후보는 외부 Jazzy 프로세스가 MAVSDK/MAVLink를 감싸는 방식이며, `px4_msgs`+uXRCE-DDS Agent는 대안이다. 후자를 선택할 때만 PX4·메시지 정의·Agent 호환성을 추가로 고정한다. 설치·포트·종료·재연결 검증 전에는 둘 다 실행 준비 완료로 표시하지 않는다. [PG5], [PX1]
+
+- 두 경로의 endpoint, system/component ID, writer와 허용 명령을 분리한다. MAVSDK와 ROS Offboard가 동시에 setpoint를 쓰지 않게 한다. QGroundControl 수동 시험도 writer 전환을 기록한다.
+- `Multirotor.update()`는 첫 backend의 `input_reference()`를 사용한다. backend를 배열에 더해 자동 중재가 되는 것으로 해석하지 않는다. PX4 경로에 관측용 ROS backend를 함께 둘 경우 `sub_control=false`와 순서를 검사한다. [PG4], [PG12]
+- ROS2Backend를 쓰면 #140/#141의 콜백 캡처 결함을 **고정 SHA에 적용할 별도 patch**로 관리한다. `lambda msg, idx=i: ...`처럼 메시지 인자와 인덱스를 모두 받게 하고, 서로 다른 네 입력과 하나씩 바꾸는 입력으로 슬롯 대응을 시험한다. 한 줄 수정이 자세 안정화·명령 신선도·원자적 4로터 갱신까지 해결하지 않는다. [PG4], [PG8], [PG9]
+- 프로세스 재시작·샘플 지연 시 마지막 로터 값을 무기한 유지하지 않도록 제어기 내부 fault 동작을 정한다. 공중에서 무조건 0으로 만들지는 않는다. 직접 제어기에도 §13.4의 위치/통신 상실 시험을 요구한다.
+
+### 13.7 실내 장면과 항법 검증을 분리하는 세 프로파일
+
+| 제안 프로파일 | 위치 입력 | 확인할 수 있는 것 | 확인할 수 없는 것 |
+| --- | --- | --- | --- |
+| `S2-GPS-SIM` | Pegasus의 모의 GPS + IMU/기압/자력계 | PX4 연결·비행·적재·배송·고장 대응의 모델 범위 | 실제 실내 GNSS 수신·GPS-denied 항법 |
+| `S2-EV-SIM` | 별도 모의 odometry adapter의 pose·속도·covariance·지연·결손 | 외부 위치 융합 배선·좌표·지연/단절 반응 | 실제 카메라 VIO 또는 UWB 정확도 |
+| `S2-VIO` | 카메라/IMU에서 실제 estimator가 계산한 odometry | 해당 장면·조명·텍스처·가림 조건의 추정 성능 | 다른 병원·실물 장치의 자동 성능 보장 |
+
+Pegasus의 GPS 모델은 이미 시뮬 위치를 위경도로 재투영하고 위치 노이즈·bias를 더한다. 기본 fix type 3과 위성 수 10은 설정값이며, 병원 USD를 넣는 것만으로 전파 차폐가 반영되지 않는다. 따라서 처음부터 새 Fake GPS 발생기를 만들지 않는다. `PegasusInterface.set_global_coordinates()`로 장면 원점과 지리 원점을 대응시키고, 센서 생성·원점 적용 시점을 확인한다. 보고서의 `setting_global_coordinates`를 API명으로 복사하지 않는다. 완벽한 GPS 또는 즉시 arming을 보장하지도 않는다. [PG3], [PG14]
+
+GPS가 없어도 유효한 local position/velocity 추정과 선택한 모드 조건을 만족하면 Offboard를 구성할 수 있다. PX4 v1.14 계열 외부 비전 설정은 `EKF2_EV_CTRL`, `EKF2_HGT_REF`, `EKF2_EV_DELAY` 등을 사용하므로 `EKF2_AID_SRC` 한 줄을 버전 공통 처방으로 두지 않는다. 실제 firmware의 파라미터 목록·센서 offset·융합 축을 고정한다. Pegasus 카메라 출력만으로 VIO가 생기지 않으며 estimator·변환기·품질 감시가 필요하다. [PX1], [PX2]
+
+`S2-GPS-SIM`과 `S2-EV-SIM`의 정답 접근은 **명시한 모의 센서 어댑터 안으로 제한**한다. aerial이 `/evaluator/*`나 USD pose를 직접 읽어 도착을 확정하면 T37 실패다. ROS2Backend의 `pub_state`는 기본 true이며 시뮬 상태를 발행하므로 필요 없으면 끄고, 사용할 경우 정답 보조 관측으로 식별한다. GPS·EV·VIO 결과는 별도 분모로 보고하고 중간에 자동 fallback하여 성공률을 합치지 않는다. [PG4]
+
+### 13.8 재현 가능한 환경·시계·중지 조건
+
+Pegasus v5.1.0 릴리스는 2025-10-26이며 실제 commit은 `644da37e9d5268e5f9a34e78bdcfd57a8bab82b4`다. 설치 문서의 시험 조합은 Isaac 5.1.0·Ubuntu 22.04·driver 550.163.01·PX4 v1.14.3이다. 본선 Ubuntu 24.04/Jazzy는 별도 검증 대상이다. #144는 조회 시 OPEN이며 대상은 `dev_6.0.1`이다. 이를 main에 6.0 변경이 반영되었다는 근거로 쓰지 않는다. [PG1], [PG2], [PG10]
+
+`isaac_run`은 문서가 정의하는 shell 함수이며 내부에서 기존 `ISAACSIM_PYTHON`을 호출한다. ROS launch를 대체하는 설치된 표준 CLI가 아니다. 비대화형 launch에서 함수가 자동으로 존재한다고 가정하지 말고, 확인한 Isaac 실행 파일과 인자를 명시하는 전용 실행 스크립트를 만든다. [PG2]
+
+고정 manifest에는 P3/페가수스 SHA, patch hash, PX4 tag+SHA+airframe+parameter dump, USD와 종속 자산 hash, 질량·관성·추력/항력 계수, Isaac build·Python·driver·ROS/RMW, MAVSDK 또는 Agent/message revision, 포트·ID·namespace, origin/TF, physics/sensor/control rate, seed, navigation profile을 넣는다. 리소스 지표는 GPU VRAM·CPU/RAM·RTF·최장 step·setpoint gap·센서 나이이며 빈 장면과 병원 장면을 따로 잰다.
+
+- worktree는 소스만 분리한다. Python 설치·extension cache·PX4 프로세스·DDS domain·GPU는 자동 격리되지 않는다. 별도 실행 환경/설정/포트와 GPU 예약을 포함하며 본선 전역 pip·shell 설정을 바꾸지 않는다.
+- P3와 Pegasus를 통합할 때 `SimulationApp`, `World`, physics step, `/clock`의 소유자는 각각 하나다. 예제의 별도 world 생성·scene clear를 본선 실행기에 그대로 호출하지 않는다.
+- PX4 lockstep 대기가 P3 물리 step까지 막는지 측정한다. 동일 step 안의 watchdog도 함께 멈출 수 있으므로 별도 wall-clock 감시에서 정지 사실을 기록한다. timeout 후 센서/물리 정합 없이 계속 진행한 run은 통과시키지 않는다.
+- pause/resume, 낮은 RTF, PX4 종료, bridge 재시작을 각각 시험한다. ROS stamp와 실제 표본 생성 시각·PX4 부트 시간·wall timeout의 대응을 확인하고 `/clock` 발행자를 하나로 둔다. Offboard의 2 Hz 초과 생존 신호 요구와 진입 전 1초 이상 수신 조건은 하한이며, 목표 제어 주기와 손실 동작은 따로 고정한다. [PX1]
+- 첫 비행 reset은 기체·Pod의 지상 지지와 disarmed를 확인한 상태로 제한한다. full restart가 필요하면 미결 원장을 보존하고 새 boot/generation으로 대조한다. 공중 reset으로 물품을 초기 위치에 재생성하지 않는다. S0 계약의 본선 reset 비참여 범위를 바꾸려면 별도 계약 개정이 필요하다.
 
 ## 14. 시간·에너지 예산과 성능 주장
 
@@ -826,6 +884,26 @@ Isaac 기본 기능만으로 실제 UWB 전파·음향 반사·PCM 열역학·�
 
 물리 인계 성공과 주문/품질 적합성을 evaluator에서 결합하되, 각 구성 요소를 별도 필드로 보존한다. 스텁 arm의 완료 이벤트를 독립 물리 정답으로 재발행한 결과는 L2에만 집계한다.
 
+### 17.5 Pegasus와 STAT-Pod의 물리 결합·해제
+
+`UsdPhysics.FixedJoint`는 body0/body1 사이의 자유도를 구속하는 모델이다. 독립 강체의 하중은 constraint를 통해 전달되며, USD 부모의 mass 값이나 제어기의 질량 추정·feed-forward가 자동 수정된다고 가정하지 않는다. 두 강체를 둔 채 기체 질량에도 Pod 질량을 더하면 이중 계산이다. 실제 적용 API와 runtime topology 변경 가능 여부는 Isaac 5.1 시험으로 확정한다. [USD1]
+
+구현 경계는 다음과 같다. **M0609 완료 콜백에서 바로 Joint를 생성하지 않는다.** 콜백은 operation을 전달할 뿐이며 Isaac 실행기가 아래 guard를 확인하고 허용한 physics step 경계에서 변경한다.
+
+1. 기체/Pod의 실제 rigid body 경로, `metersPerUnit`, `kilogramsPerUnit`, 질량·관성·충돌·dynamic 상태를 조회한다. `/World/Drone/base_link`를 모든 asset에 하드코딩하지 않는다. 부모 Xform 아래 배치만으로 물리 결합을 대신하지 않는다.
+2. 착륙 지지·기체 고정·disarmed·Pod ID·삽입 위치/자세·낮은 상대속도·지지 상태가 fresh일 때 결합 intent를 기록한다. 오삽입을 teleport로 정렬하지 않는다.
+3. body0/body1 및 양쪽 local joint frame을 실제 접합점에서 계산한다. joint path를 operation ID와 대응시켜 중복 생성하지 않는다. articulation 구조의 기체와 별도 Pod 연결의 `excludeFromArticulation` 후보, 충돌 필터·solver 설정을 시험으로 결정한다. 방 전체나 기체 전체의 충돌을 끄지 않는다.
+4. Joint 구성 결과와 독립 상대 pose/속도·Pod 존재 관측을 대조한다. 잘못된 body/world 연결, 과한 초기 보정 impulse, 관절 solver 오류가 있으면 LOADED로 가지 않는다. 무한 보유력 FixedJoint의 유지 성공을 실물 래치 강도·삽입 성공으로 보고하지 않는다.
+5. 도크/포크가 지지를 유지한 상태에서 그리퍼 구속을 해제한다. 팔·기체·world에 Pod를 동시에 강체 고정하는 폐루프를 만들지 않는다. 하중 이전·상대 움직임을 관측한 후 팔을 빼고 `arm_clear`를 확인한다. 비행용 기체 고정 해제는 이보다 뒤다.
+6. 목적지에서는 **착륙·고정·모터 정지 → 수납 포크 지지 → 래치 해제 → 수평 인출 → 수납부 전체 안착·ID 확인**을 따른다. Joint 제거는 해제 행위일 뿐 `DELIVERED` 근거가 아니다. 자연 낙하를 정상 인계로 채택하지 않는다.
+7. 적용 뒤 ACK 소실·중복 명령·Isaac 재시작은 실제 Joint/Pod 상태와 journal을 재대조한다. session layer에서 Joint가 사라졌는데 원장만 DRONE이면 `UNKNOWN/PAUSED_RECONCILE`이며, 재생성·재해제·재출고하지 않는다.
+
+적재 효과는 빈 기체 → 중심 적재 → 허용 편심 적재 순서로 같은 조건에서 비교한다. 총중량·무게중심, pose 추종 오차, 각 로터 명령/모델 각속도, 추력 포화 시간, 기울기·Pod 상대 이동·충돌을 기록한다. 로터 애니메이션 속도만으로 힘이나 실제 RPM을 판정하지 않는다. [PG5], [PG6]
+
+예를 들어 **Pod 제외 1.20 kg + 0.38 kg**, 동일한 로터 네 개·수평 정상 호버·`T=kω²`를 가정하면 필요한 총추력은 약 31.7%, 각속도는 `sqrt(1.58/1.20)-1`로 약 **14.7%** 증가한다. 이는 산술 예시이며 PX4가 포화 없이 적응한다는 보장이나 전력 증가율이 아니다. 1.20 kg이 Pod 포함 값이거나 편심이 있으면 이 비교를 그대로 쓸 수 없다.
+
+고정 버전 `QuadraticThrustCurve`는 입력 각속도를 즉시 clipping하여 힘을 계산하며 모터 관성 지연을 구현하지 않는다. `LinearDrag`도 선형 속도에 대한 항력이다. 지연·회전 항력·전력/배터리·덕트·천장 유동이 필요하면 별도 모델/파라미터와 시험을 추가한다. 이 항목의 부재를 PX4 펌웨어 사용만으로 보완했다고 주장하지 않는다. [PG6], [PG13]
+
 ## 18. 검증 protocol과 44개 필수 시험
 
 ### 18.1 판정 원칙
@@ -928,7 +1006,7 @@ run마다 다음을 남긴다.
 | --- | --- | --- | --- |
 | A 범위·계약 | orchestration, 선행 없음 | STAT 계약·소유권 ADR·44시험 vector 목록·주문/품질/위치 enum·준비 검사 스키마 | Q01–Q15 추적 가능, 현재/제안 구분, 중복 API 없음 |
 | B 형상·타당성 | simulation+manipulation, A | Pod·도크·수납 CAD/단면, M0609 공구·레일 manifest, 질량·추력·제동·공간 예산 | 실제 지원 가능 배치 선정. 미해결 파라미터는 null과 blocker |
-| C 비행 스택 spike | navigation+simulation, A | 고정 환경·PX4/Pegasus 버전, 단위 좌표·시계 시험, 빈 장면 이착륙 | 선택 환경에서 재현 가능한 SITL 로그, 아니면 대안 ADR |
+| C 비행 스택 spike | navigation+simulation, A, S2 착수 시 | §19.2 C0 환경 조사와 C1 빈 기체 검증, §13.6–13.8의 스택·센서 profile·시계 고정 | 선택 환경에서 재현 가능한 SITL 로그, 아니면 대안 ADR |
 | D 승인·원장·stub | orchestration+웹, A | 승인 검증·멱등 접수·journal/outbox·STAT stub launch·상태 화면 | T01–T12·T38 L1/L2, 재시작에도 출고 1회 |
 | E 디스펜서·Pod 센서 | simulation+bringup, A+B | 슬롯·푸셔·도어·온도/품질 모의 관측·JSON schema | 토출·걸림·wrong ID·출구 점유 검증 |
 | F M0609 로딩 | manipulation, A+B+D+E | `stat_loader.py`, 경로·충돌·공구·래치/팔 이탈 guard | T17–T20 L3a, 물리/가상 모드 분리 |
@@ -953,6 +1031,35 @@ run마다 다음을 남긴다.
 6. 화면에 `STUB / 미실측`과 현재 위치·실패 원인을 표시한다.
 
 이 흐름이 통과한 뒤 장치 하나씩 물리 구현으로 교체한다. stage pose 이동이나 결과 강제 성공으로 L3 gate를 통과시키지 않는다.
+
+### 19.2 Pegasus 도입 작업의 하위 단계와 중단 기준
+
+C0–C4는 기존 C/F/G/H/K 작업을 더 작게 나눈 **후속 계획**이다. S0/S1 시연의 필수 선행 작업으로 올리지 않는다. S1의 지상 결합 시험은 Pegasus 없이 먼저 진행할 수 있다. 아래 증거는 아직 실행되지 않은 시험 명세다.
+
+| 단계 | 담당·선행 | 산출물·통과에 필요한 증거 | 미달 시 |
+| --- | --- | --- | --- |
+| C0 환경 조사 | navigation+simulation, S2 착수 결정 뒤 | 고정 SHA·설치/실행 방법·자산 확보, 빈 장면 로딩과 PX4 연결 로그. **1인일 상한** | 환경/모델/통신 문제를 분류하고 중단. 본선 의존성 업그레이드 금지, 대안 ADR |
+| C1 빈 기체 | navigation, C0 | 일치하는 Iris USD·추력·PX4 airframe으로 이륙/정지/착륙, 축/단위, Offboard loss, pause/reset·RTF 시험 | 모형·clock·sensor·FC 문제 해결 전 병원 장면 금지 |
+| C2 지상 결합 | simulation+manipulation, C1+B/S1 | §17.5의 로딩/해제, wrong ID·오삽입·구속 중복·ACK 소실, 팔 이탈·모터 인터록 | 지상 셀 유지. 비행으로 결합 실패를 가리지 않음 |
+| C3 적재 비행 | navigation+simulation, C2 | 중심/편심 적재 호버·저속 직선·정지, 추력 여유·제동·swept volume | 낮은 속도/질량·형상 재설계. 본래 목표 미달 기록 |
+| C4 수납·복구 | aerial+station+orchestration, C3+D | 두 스테이션, 포크 인출, 목적지 오류, 해제 결과 유실, 재시작, 빈 기체 복귀 | custody 대조와 지정 회수. `DELIVERED` 강제 설정 금지 |
+| 병원 회랑 통합 | simulation+navigation, C4+항로 조사 | 기존 World에 선택 레이어로 통합, 실제 회랑 치수·자산·RTF, 독립 평가와 반복 run | 단축 회랑/독립 장면으로 범위 축소. C4 성공을 병원 항로 성공으로 확대하지 않음 |
+
+C1 이후 작업량은 C0에서 다시 추정한다. 1인일은 설치 조사 상한이지 위 여섯 단계의 완성 약속이 아니다. 첫 환경은 v5.1.0 예제의 `ROBOTS['Iris']`와 해당 설정을 그대로 대조한다. #146은 고정 예제와 달리 `ROBOTS['Pegasus']`와 Iris용 기본 추력 설정의 불일치를 보고하므로, 고정 예제에 무조건 같은 patch를 적용하지 않는다. 예제 Iris가 날았다는 사실도 220 mm/3인치 후보 기체의 성능 증거가 아니다. [PG7], [PG11]
+
+기존 T01–T44 번호는 유지한다. 아래 `PG-T`는 Pegasus에 필요한 **하위 검증 목록**이며 새로 통과한 시험 건수가 아니다. 반복 수·정착 시간·오차/RTF 합격선은 pilot 전에 제안하고 acceptance 전에 동결한다. 미설정이면 `NOT_READY`다.
+
+| 하위 검증 | 기존 시험 | 관측할 결과 |
+| --- | --- | --- |
+| PG-T01 버전·기체·로터 | T38·T43 | manifest 일치, 제어 명령을 소유한 backend 1개, ROS 경로 선택 시 4로터 각각의 입력 대응·한계/비정상 입력 처리 |
+| PG-T02 축·원점·시각 | T21·T36 | 동/북/상·yaw 및 속도/자세/covariance 변환, 원점 revision, 단일 clock, pause/resume 뒤 stale 차단 |
+| PG-T03 위치 프로파일 | T27·T37 | GPS/EV/VIO 입력 출처, 지연·결손·추정 무효 반응, 평가 정답으로 우회하지 않음 |
+| PG-T04 링크·프로세스 소실 | T25–T28·T36 | 명령 링크, simulator 링크, PX4 process를 각각 끊었을 때 응답·step 정지·timeout. 멈춘 시뮬을 안전 착륙으로 세지 않음 |
+| PG-T05 결합 실패·편심 | T17–T20·T43 | 오삽입/잘못된 body/지지 소실 거부, 상대 pose·하중 전이·팔 이탈, 포화·충돌·이탈 보존 |
+| PG-T06 수납·재대조 | T06·T11–T12·T29–T32 | 포크 지지 이전 해제 0, wrong destination 해제 0, 실제 분리/수납, ACK 유실·재시작 후 중복 물리 적용 0 |
+| PG-T07 장면 부하·반복 | T35–T38·T43–T44 | 빈/병원 장면 RTF·센서 나이·VRAM·제어 gap, 정상→reset→정상 반복, 실패·누락 포함. 본선 공존은 S4에서 별도 시험 |
+
+향후 파일은 `sim/standalone/p3sim/stat/`의 scene/센서/결합 어댑터, `rokey_p3_aerial`의 PX4 임무 어댑터, `config`의 환경 manifest/patch 목록, pilot protocol/runbook으로 나눈다. S0 Python 객체와 ID·generation·custody를 먼저 재사용하고, ROS 타입·interfaces·bringup은 기존 통합 담당과 계약 개정 이후 배선한다. Pegasus 전체 소스를 본선 패키지에 복사하거나 범용 플러그인 계층을 선행 개발하지 않는다.
 
 ## 20. 일정·담당·자원 계획
 
@@ -1147,5 +1254,48 @@ STAT 장애로 기본 배송을 복구할 때는 feature를 끄고 잔여 STAT �
 | 6. FMEA·Fail-Closed | §12–13, §15–16, §18 |
 | 7. Isaac·SITL | §13, §17–19 |
 | 8. 발표·Future Work | §1, §20, §22–23 |
+
+### 24.4 Gemini Pegasus 보고서 대조 및 v1.2 근거
+
+조회일 2026-09-20. 소스 판단은 Pegasus `644da37e9d5268e5f9a34e78bdcfd57a8bab82b4` 기준이다. 논문은 모듈 구조의 근거이며 2025/2026 릴리스·이슈의 증거는 아니다. 이슈 작성자의 재현 보고도 P3에서 재현한 사실과 구분한다. [Pegasus 논문 v2](https://arxiv.org/html/2307.05263v2)
+
+| 보고서 주장 | 대조 결과 | 계획에 반영한 처리 |
+| --- | --- | --- |
+| v5.1.0이 Isaac 5.1 지원 | 설치 문서가 해당 조합을 명시하고 릴리스는 2025-10-26. Ubuntu 24.04/Jazzy 통합 보증은 아님 | release tag뿐 아니라 commit 고정, C0 재현 [PG1], [PG2] |
+| 최신 master에서 6.0 전환 진행 | #144는 조회 시 OPEN, base `dev_6.0.1`. 기본 브랜치 반영으로 해석 불가 | 미병합 PR과 release 소스 분리 [PG10] |
+| `isaac_run`이 기존 실행 방식을 교체 | shell helper이며 `ISAACSIM_PYTHON` 호출을 감쌈 | 실행 파일·환경을 고정하고 launch 배선은 별도 구현 [PG2] |
+| #146은 실내 GPS 차단 때문에 preflight 실패 | 보고 내용은 기체 asset/추력 설정 불일치. v5.1.0 예제 1은 이미 Iris | 실패 로그만 보고 GPS 문제로 단정하거나 health check를 끄지 않음 [PG7], [PG11] |
+| Fake GPS를 새로 주입하면 즉시 비행 | GPS 모듈에 이미 위치 재투영·noise/bias가 있음. fix 설정은 EKF 건강의 보증이 아님 | 기존 센서로 `S2-GPS-SIM`, 원점 API는 `set_global_coordinates` [PG3], [PG14] |
+| ROS2Backend로 추력·자세를 바로 제어 | 실제 제어 입력은 로터별 각속도. 자세/위치 controller 필요 | B를 별도 제어기 경로로 재정의 [PG4], [PG5] |
+| #140은 Jazzy 잠재 결함, 1줄로 해결 | 해당 조합의 보고는 맞지만 원인은 Python closure. #141은 조회 시 OPEN·미병합 | 필요한 경로에서 patch+4로터 대응 시험, OS 고유 결함으로 일반화하지 않음 [PG4], [PG8], [PG9] |
+| 기본 모터 관성 지연·회전 항력 제공 | 기본 thrust 모델은 지연 없는 입력 적용, LinearDrag는 병진 항력 | 모델의 실제 구현 범위와 추가 모델을 분리 [PG6], [PG13] |
+| Joint가 질량/관성을 합쳐 RPM 자동 증가 | 하중 전달과 제어 반응/설정 갱신은 별개. 약 30% 하중 증가는 기준 질량에 의존하고 RPM 변화와도 구분해야 함 | 중심/편심 적재·포화·하중 이전 시험, 산술 예시는 §17.5 [USD1], [PG6] |
+| PX4에는 MicroXRCE-DDS가 필수 | MAVLink Offboard도 지원 | simulator 연결과 임무 연결 분리, transport 하나 선택 [PG5], [PX1] |
+| `EKF2_AID_SRC`로 Vision 전환 | 선택 버전에 따라 파라미터가 다름. v1.14 문서는 `EKF2_EV_CTRL` 등 사용 | 버전별 dump와 융합·시각·센서 offset 검증 [PX2] |
+| 도착 후 Joint 제거·자연 낙하/슬라이드 | 기존 P3 §7.4의 지지·인출·관측 인계 조건을 충족하지 않음 | 지상 수납 포크와 실제 분리 관측을 먼저 구현 |
+
+아래 소스 링크는 commit을 고정했고 이슈·PR 상태는 조회 시점 기준이다. 기본값이 바뀌면 새 manifest와 새로운 pilot으로 다룬다.
+
+[PG1]: https://github.com/PegasusSimulator/PegasusSimulator/releases/tag/v5.1.0
+[PG2]: https://github.com/PegasusSimulator/PegasusSimulator/blob/644da37e9d5268e5f9a34e78bdcfd57a8bab82b4/docs/source/setup/installation.rst
+[PG3]: https://github.com/PegasusSimulator/PegasusSimulator/blob/644da37e9d5268e5f9a34e78bdcfd57a8bab82b4/extensions/pegasus.simulator/pegasus/simulator/logic/sensors/gps.py
+[PG4]: https://github.com/PegasusSimulator/PegasusSimulator/blob/644da37e9d5268e5f9a34e78bdcfd57a8bab82b4/extensions/pegasus.simulator/pegasus/simulator/logic/backends/ros2_backend.py
+[PG5]: https://github.com/PegasusSimulator/PegasusSimulator/blob/644da37e9d5268e5f9a34e78bdcfd57a8bab82b4/extensions/pegasus.simulator/pegasus/simulator/logic/backends/px4_mavlink_backend.py
+[PG6]: https://github.com/PegasusSimulator/PegasusSimulator/blob/644da37e9d5268e5f9a34e78bdcfd57a8bab82b4/extensions/pegasus.simulator/pegasus/simulator/logic/thrusters/quadratic_thrust_curve.py
+[PG7]: https://github.com/PegasusSimulator/PegasusSimulator/blob/644da37e9d5268e5f9a34e78bdcfd57a8bab82b4/examples/1_px4_single_vehicle.py
+[PG8]: https://github.com/PegasusSimulator/PegasusSimulator/issues/140
+[PG9]: https://github.com/PegasusSimulator/PegasusSimulator/pull/141
+[PG10]: https://github.com/PegasusSimulator/PegasusSimulator/pull/144
+[PG11]: https://github.com/PegasusSimulator/PegasusSimulator/issues/146
+[PG12]: https://github.com/PegasusSimulator/PegasusSimulator/blob/644da37e9d5268e5f9a34e78bdcfd57a8bab82b4/extensions/pegasus.simulator/pegasus/simulator/logic/vehicles/multirotor.py
+[PG13]: https://github.com/PegasusSimulator/PegasusSimulator/blob/644da37e9d5268e5f9a34e78bdcfd57a8bab82b4/extensions/pegasus.simulator/pegasus/simulator/logic/dynamics/linear_drag.py
+[PG14]: https://github.com/PegasusSimulator/PegasusSimulator/blob/644da37e9d5268e5f9a34e78bdcfd57a8bab82b4/extensions/pegasus.simulator/pegasus/simulator/logic/interface/pegasus_interface.py
+[PG15]: https://github.com/PegasusSimulator/PegasusSimulator/blob/644da37e9d5268e5f9a34e78bdcfd57a8bab82b4/examples/utils/nonlinear_controller.py
+[PX1]: https://docs.px4.io/v1.14/en/flight_modes/offboard
+[PX2]: https://docs.px4.io/v1.14/en/ros/external_position_estimation
+[USD1]: https://openusd.org/23.05/api/class_usd_physics_fixed_joint.html
+
+
+v1.2는 계획·출처·시험 명세의 보강이다. Pegasus/PX4/ROS/Isaac 실행, 물리 Joint 생성·해제, 하중 변화 측정은 **모두 미실행**이다.
 
 본 문서의 완료는 상세 구현 계획 작성과 근거 검토다. 제품 선정, 계약 채택, 코드 구현, 시뮬 합격, 실장비 안전성, 임상 적용의 완료를 의미하지 않는다.

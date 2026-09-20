@@ -10,6 +10,7 @@ verified는 검토한 범위의 결론이다. 다른 환경 적용은 재검증�
 
 | 문서 | 무엇 |
 | --- | --- |
+| [2026-09-20-jaebeom-pegasus-codex-review.md](2026-09-20-jaebeom-pegasus-codex-review.md) | Pegasus 보고서 대조, STAT 계획 v1.2의 비행 스택·항법 profile·Pod 결합·단계별 검증 보강 |
 | [2026-09-19-jaebeom-world-integration-codex-review.md](2026-09-19-jaebeom-world-integration-codex-review.md) | 빈월드·세준 병원 씬 통합 제안 대조, #215 좌표 결정·#233 분기 벨트·문 통과 기준 검토 |
 | [2026-09-19-ur5-delivery-codex-review.md](2026-09-19-ur5-delivery-codex-review.md) | UR5 배송 계획 재검토 R1–R9, 목적지·물품 위치·제어권 계약, 설계 이미지 4종과 T01–T10. #232 |
 | [2026-09-18-jaebeom-module-path-codex-review.md](2026-09-18-jaebeom-module-path-codex-review.md) | 모듈 운반 지시문 검토, 후보 전체 경로 시간 비교, LIN·파지·외축 정지 인터록. 선택형 Isaac 후보 |
