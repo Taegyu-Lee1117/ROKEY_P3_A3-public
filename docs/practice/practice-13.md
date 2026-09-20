@@ -110,6 +110,8 @@ ValueError: Logger severity cannot be changed between calls.
 - `orchestrator` 보충 줄의 `arm lot_id=-` 는 정상이다. 팔은 로트를 지어내지 않고(`m0609_arm_node.py` 머리 주석) 재고는 orchestrator 선반 값으로 채운다(`refill_planner.py`).
 - 스테이지 `seed` 0 과 팔 `v2_seed` 7 은 서로 다른 손잡이다(봉투 생성 seed / v2 칸 뽑기 seed).
 
+캡처·녹화: 없다. **왜 없는가**: headless 로 돌려 화면이 없고(`"headless":true`, 종료 줄 `render_products=0`), 둘째 기록을 맡은 관측 세션은 읽기 전용이라 뷰포트를 띄우지 않는다. 대신 남은 증거는 stage·arm·stack·web·kit 로그 5개, run 디렉토리 6개(각 파일 5개), 1분 간격 자원 표다(해시 목록은 맥마클1 이 작전에 보냈다).
+
 ## 문제
 
 | P | 내용 | 출처 | 담당 | PR |
