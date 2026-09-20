@@ -103,7 +103,7 @@ P27 을 수정 #324(SIM-9 2단계) 뒤에 다시 본다. UR5 가 받침대가 �
 
 해석(미검증): IK 는 풀리는데 관절이 그 해에 못 간다. 같은 회차에 환경 접촉이 관측됐다. 구동력이 모자란 것인지 기하로 막힌 것인지는 아직 갈리지 않았다. 위 phase×접촉 대조는 물리적 막힘 쪽 그림과 맞는다. 실습12d(`--ur5-base 3.25 0.55 0.80` 한 개만 바꾼다, 시뮬·비전 합의)로 가른다. `--phase-timeout-s`·`--ur5-tcp-speed` 변경은 뒤로 미뤘다. 정상상태 오차와 큰 이동의 시한 초과도 원인이 다를 수 있다.
 
-캡처·녹화: 없다. **왜 없는가**: `--headless` 로 돌아 화면이 없다. `master02` 에 계정 `rokey` 가 쓸 수 있는 X 디스플레이가 없기 때문이다(`:0` 은 gdm 소유 로그인 화면, 03:00 부팅 뒤 데스크톱 로그인 이력 없음, GDM 자동 로그인 미설정, Xvfb·VNC 계열 미설치. 관측 세션 확인). 대체 증거로 `rc2c.log` 와 터미널 녹화 `rc2c.typescript`+`rc2c.timing` 을 남겼다(`scriptreplay -t rc2c.timing rc2c.typescript` 로 재생). 재범이 로그인하면 같은 명령을 창 모드로 한 번 더 돌려 영상을 채우기로 했다(작전·맥마클2).
+캡처·녹화: 없다. **왜 없는가**: `--headless` 로 돌아 화면이 없다. `master02` 에 계정 `rokey` 가 쓸 수 있는 X 디스플레이가 없기 때문이다(`:0` 은 gdm 소유 로그인 화면, 03:00 부팅 뒤 데스크톱 로그인 이력 없음, GDM 자동 로그인 미설정(12c 시점. `master02` 는 10:23 에 적용됐다), Xvfb·VNC 계열 미설치. 관측 세션 확인). 대체 증거로 `rc2c.log` 와 터미널 녹화 `rc2c.typescript`+`rc2c.timing` 을 남겼다(`scriptreplay -t rc2c.timing rc2c.typescript` 로 재생). 재범이 로그인하면 같은 명령을 창 모드로 한 번 더 돌려 영상을 채우기로 했다(작전·맥마클2).
 
 ## 12d·12e — 받침대를 옮기고, ready 까지 올려 본 재실행
 
@@ -115,6 +115,35 @@ P27 을 수정 #324(SIM-9 2단계) 뒤에 다시 본다. UR5 가 받침대가 �
 | 12d | `--ur5-base 3.25 0.55 0.80` | 헤드리스 | 10:26-10:30 |
 | 12d-v | 12d 와 같은 인자 | 창 모드 | 10:34-10:36 |
 | 12e | 12d + `--ur5-ready 3.05 0.55 1.35` | 헤드리스 | 11:06:57-11:12, `--duration 300` |
+
+### 12d 단독 기록 — 받침대만 올렸다
+
+- 트리 `$HOME/Dev/cobot3_ws/release/20260920-eba5351`, sha `eba53519faad997e36cb0c54ea3a725e5a42ea29`(#346). 12c 와 같은 트리, 재빌드 없음. `ROS_DOMAIN_ID=118`, M0609 `$HOME/cobot3_ws/isaacpjt/M0609`.
+- 명령: `--mode selfdemo --ur5 --loop 3 --duration 300 --ur5-contact-log --ur5-base "3.25 0.55 0.80" --headless`
+- **런카드 RC-2 원문에서 바꾼 것 3개**: `--ur5-contact-log`(#346 진단, 작전 승인), `--ur5-base "3.25 0.55 0.80"`(**동작 인자 1개 변경, 작전 승인**. z 0.45 → 0.80), `--headless`. 스크립트 주석에도 같은 문장이 적혀 있다.
+- 10:25:31 시작 - 10:30:42 종료. 종료 줄 `stop reason=duration updates=17930 wall_s=300.012 loop_hz=59.76 sim_s=298.833 rtf=0.996 dispensed=1 render_products=1 ur5=on pick_notices_ignored_ur5=0 gripper_bool_ignored=0 contact_watch=on`
+- 핀 1-4 통과: `prim_translate set_ok=True composed_world=[3.2500, 0.5500, 0.8000]`, `tcp_source difference_m=0.0000 tool0_from_pedestal_m=0.839`, `base_frame_mismatch` 0줄.
+- 개수: `suction on` **0**, `suction miss` 16, `TIMEOUT` 29, `ik_failed` **0**, `placed` 4(`in_slot=True` 0), `off_belt` 0. `ik_check` 29줄 전부 `solved=True`.
+
+**실패 모양이 12c 와 다르다.**
+
+| | 12c | 12d |
+| --- | --- | --- |
+| `ready` phase | 5회 전부 도달 | **4회 전부 TIMEOUT**(0.0676·0.0677·0.1100·0.1006) |
+| `upper_arm`↔`Deck/DeckSlot*` | 80건 | **0건** |
+| `upper_arm`↔`Pedestal` | 3건(최대 17.95) | **65건(최대 161.94)** |
+| `upper_arm`↔`Wall_belt_before` | 15건(34.37) | **65건(150.45)** |
+| touch 합계 / 최대 impulse | 183 / 40.52 | 197 / **161.94**(9배) |
+| elbow 부호 뒤집힘 | 0건 | **4건**(deck 쪽 `lower` 3, `above_slot` 1) |
+| `max_joint_diff_rad` | 0.0848-1.5666 | 0.3327-3.2772 |
+| worst 1위 빈도 | shoulder_lift 23, pan 6 | shoulder_lift 20, pan 6, **elbow 3** |
+
+- `ready` 가 전부 실패한 것은 **인자 교란이다**: `--ur5-ready` 가 월드 절대 좌표라 base 를 올리자 base→ready 거리가 0.585 → 0.283 m 로 같이 줄었다(작전 분석). 12e 가 ready 를 함께 올려 이 교란을 가린다.
+- phase × touch: `kind=tcp` 29개가 전부 TIMEOUT 이고 전부 touch>0 이다. **도달한 tcp phase 가 0개라 상관의 한쪽만 확인된다.**
+
+캡처·녹화: 12d 본 회차는 **없다**(`--headless`). 다만 직후 **12d-v**(10:34-10:36)가 실화면 창 모드로 같은 인자를 돌려 `$HOME/markle_tmp/m2-rc2dv/` 에 `rc2dv.mp4` 와 캡처 2장(`p12dv-live-103604.png`, `p12dv-live-103608.png`, 각 1440×900)을 남겼다. 관측 세션이 UR5 영역을 4배 확대해 본 묘사: 상완이 받침대 윗면에 얹힌 것이 아니라, **어깨가 받침대 위에서 뒤로 꺾여 팔꿈치가 뒤편 벽에 거의 닿은 Z 자 자세**이고 상완-어깨 이음부가 받침대 모서리와 벽 사이 틈에 낀 모양이다. **다만 이 뷰로는 "윗면에 닿음" 과 "모서리에 끼임" 을 가르지 못한다**(뷰가 멀고 위에서 비스듬하다). 받침대 옆·수평 근접 캡처를 다음 창 모드 회차에 지시해 뒀다(작전).
+
+산출물(`$HOME/markle_tmp/m2-rc2d/`, sha256 앞 16자): `rc2d.log` 1,477,788 B `dc2c3b509d8b0fa5`, `rc2d.timing` 69,776 B `c52c4bbdb0620eed`, `rc2d.typescript` 1,484,622 B `0a93c04e3c766c35`, `run_rc2d.sh` 1,189 B `79c8f1444bedae75`. 저장소에는 넣지 않는다(크기).
 
 **ready 를 같이 올려도 elbow 부호 뒤집힘은 그대로다.** `ik_check` 에서 `want` 와 `have` 의 부호가 반대인 항목이 12d·12e 모두 4건이고, **바퀴·phase 까지 같은 자리**에서 난다.
 
@@ -169,7 +198,7 @@ P27 을 수정 #324(SIM-9 2단계) 뒤에 다시 본다. UR5 가 받침대가 �
 | 12e | 11:07-11:11 | 100 %(표본 5개 전부) | 2855 MiB | 4.8 GB | 3.5-4.5 | 0.788 / 47.27 |
 
 - **사람이 띄운 Isaac GUI 와는 겹치지 않는다(확정).** 12e 는 11:06:57 시작(`rc2e.typescript` 첫 줄) - 11:12 종료(`rc2e.log` mtime)이고, 사람의 Isaac 은 12:33:34 에 처음 나타난다(자원 표본에서 `isaac_rss` 0.01 → 5.30 GB). 그 사이 구간은 `isaac_rss 0.01` 로 Isaac 이 하나도 떠 있지 않았다. 두 사건은 1시간 21분 떨어져 있다.
-- 남는 관측: **12e 구간에만 GPU 가 100 % 로 포화**됐다. 또 10:23 에 데스크톱 세션이 올라온 뒤 유휴 GPU 부하가 0 %(09:26, 183 MiB)에서 25-30 %(11:06, 194 MiB)로 상시 올라갔다. 다만 12d 도 그 뒤에 돌았는데 rtf 0.996 이므로 데스크톱만으로는 설명되지 않는다. **원인은 조사 중이고 맥마클2·작전 몫이다.**
+- 남는 관측: **12e 구간에만 GPU 가 100 % 로 포화**됐다. 또 10:23:43 에 자동 로그인으로 `rokey` 데스크톱 세션이 올라온 뒤(적용 경위는 [실습15](practice-15.md)) 유휴 GPU 부하가 0 %(09:26, 183 MiB)에서 25-30 %(11:06, 194 MiB)로 상시 올라갔다. 다만 12d 도 그 뒤에 돌았는데 rtf 0.996 이므로 데스크톱만으로는 설명되지 않는다. **원인은 조사 중이고 맥마클2·작전 몫이다.**
 
 캡처·녹화: **12e 는 없다.** **왜 없는가**: `--headless` 로 돌았고(`"headless": true`, `"view": "none"`, `"livestream": false`) Xvfb 도 걸지 않았다(`run_rc2e.sh` 에 `DISPLAY`·Xvfb 줄 0건). 이 시점에는 실화면 창 모드가 이미 가능했으므로 **기술적 제약이 아니다** — 바로 앞 12d-v(10:34-10:36)가 창 모드로 돌아 `rc2dv.mp4` 와 캡처 2장을 남겼다. 12c·12d 와 `render_products`·`loop_hz`·`rtf` 를 나란히 놓으려고 헤드리스를 유지한 것으로 보이나, 회차 의도는 실행 세션에 확인이 필요하다. 대체 증거는 `rc2e.log` 와 터미널 녹화 `rc2e.typescript`+`rc2e.timing` 이다(`scriptreplay -t rc2e.timing rc2e.typescript`).
 

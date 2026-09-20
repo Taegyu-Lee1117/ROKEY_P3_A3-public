@@ -105,7 +105,9 @@ A 에서 관측 토픽이 실제로 전이한다(`BeltObservation`, Publisher 1,
 
 시점 주의: 9/20 09:3x 에 재범이 `Xvfb` 를 설치했다(`/usr/bin/Xvfb`, 맥마클2 보고). 그 뒤 회차부터는 로그인 없이도 가상 디스플레이로 창 모드 녹화가 된다. 실습12·15·12c 의 "영상 없음" 사유는 설치 전 것이라 그대로 유효하다.
 
-**자동 로그인은 두 마스터 어디에도 설정돼 있지 않다.** `master01`·`master02` 의 `custom.conf` 는 sha256 이 같고(`a497ef00…40a5a`) 둘 다 원본이다(기록(마1보조) 확인). `master01` 이 창 모드를 쓰는 이유는 9/16 21:31 의 콘솔 로그인 세션이 아직 살아 있기 때문이다(`Type=x11`, `/tmp/.X11-unix/X1` 소유자 `rokey`). `master02` 는 매일 재부팅되므로 그 방법이 통하지 않는다.
+**자동 로그인은 두 마스터 어디에도 설정돼 있지 않았다(9/20 10:0x 확인).** 그때 `master01`·`master02` 의 `custom.conf` 는 sha256 이 같고(`a497ef00…40a5a`) 둘 다 원본이었다(기록(마1보조) 확인). `master01` 이 창 모드를 쓰는 이유는 자동 로그인이 아니라 9/16 21:31 의 콘솔 로그인 세션이 아직 살아 있기 때문이다(`Type=x11`, `/tmp/.X11-unix/X1` 소유자 `rokey`). `master02` 는 매일 재부팅되므로 그 방법이 통하지 않는다.
+
+**그 뒤 `master02` 에는 10:23:42 에 자동 로그인이 적용됐다**(기록(마2보조) 13:0x 재확인). `custom.conf` 의 `[daemon]` 절에 `AutomaticLoginEnable=true`·`AutomaticLogin=rokey` 가 들어갔고 sha256 은 `8e1ebbe7…5bda`(600 B)다. 10:23:43 에 gdm 이 재시작되며 세션 66(`rokey`, seat0, tty2, `Type=x11`)이 올라왔고 `/tmp/.X11-unix/X0` 의 소유자가 `rokey` 가 됐다. `master01` 은 여전히 미설정이다. **이 문단 앞쪽의 sha256 과 "설정돼 있지 않다" 는 10:0x 시점 값이다.**
 
 대체 증거: `rc3a.log`, `scriptreplay -t rc3a.timing rc3a.typescript`.
 
