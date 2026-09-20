@@ -53,11 +53,15 @@ epoch 5(`20260920T000116Z-master01-d8e9ce3c`), sim s:
 
 - 스테이지: `refill_ros grasp miss distance=0.0875 limit=0.08 tcp=[-1.1500, 0.8700, 1.2400] nearest=upper_left/r0c0 canister=[-1.1339, 0.9559, 1.2439]`. `attached` 줄은 없다. 부착이 거부됐다.
 - 약통 홈은 `[-1.1500, 0.9100, 1.2400]` 이다. 실패 때 약통은 홈에서 0.0487 m 떨어져 있었다.
-- 약통이 선반 널에 얹힌 접촉점 `at=` 는 403.217-463.217 sim s 동안 `[-1.180, 0.960, 1.170]` 로 소수점 세 자리까지 같았다. 465.217(=`grasp miss` 틱)에 `[-1.170, 1.005, 1.170]` 로 처음 바뀌었다.
+- 약통이 선반 널에 얹힌 접촉점 `at=` 는 401.217-463.217 sim s 의 표본 31개에서 `[-1.180, 0.960, 1.170]` 로 소수점 세 자리까지 같았다. 465.217(=`grasp miss` 틱)에 `[-1.170, 1.005, 1.170]` 로 처음 바뀌었다. 리셋(epoch 6, sim 453.2-454.0 추정) 앞뒤 표본도 같은 값이다.
+- 같은 틱에 약통이 널을 누르는 힘만 달라졌다: 표본 31개 내내 impulse 0.0163-0.0164 였다가 465.217 에 0.0121 이다.
+- 팔↔약통 접촉은 464.700-465.117 에만 있다. 401-463 구간에는 한 줄도 없다.
 - 직전 465.117 에 `right_inner_finger` 가 `sep=0.0086` 까지 붙었다. 성공한 387 회차의 같은 손가락은 `sep=0.0987` 이었다. 다른 부위(0.0998-0.1044)는 성공 회차 범위와 같다.
-- 399-465 sim s 사이에 약통에 `impulse > 0` 인 접촉 줄은 **하나도 없다**(모두 `near`, impulse 0).
+- 이번 접근의 팔↔약통 접촉 7줄은 **전부 `near`, `impulse=0.0000`** 이다. "밀었다" 를 힘으로 보이지는 못했다.
+- 이웃 약통은 아니다. 412.617-422.267 에 `floor_left/r1c1` 을 쥐고 있었지만 r0c0 의 접촉 쌍에 그 칸이 없다. 접촉한 이웃은 `upper_left/r1c0` 뿐이고 33줄 모두 `near`·impulse 0 이다.
+- 같은 칸을 앞서 성공했을 때(`draw=8`)와 실패했을 때(`draw=10`)의 팔 계획 줄은 한 글자도 다르지 않다.
 - 성공 grasp 의 판정 거리는 0.0400 7회, 0.0401 1회, 0.0373 1회다.
-- 팔: 계획 15단계, 여유 0.020 m 로 다른 `upper_*` 회차와 같다. 단계 시간은 `plan 0.00, rail_to_shelf_z 1.67, rail_to_shelf_xy 2.05, shelf_front 2.32, grasp_pose 1.07, grasp 9.60`(합 16.70). **`grasp` 만 평소 0.50 에서 9.60 으로 튀었다.** 그 뒤 WARN `Refill drug-ibu: 실패. grasp: holding 이 2.0 s 안에 true 가 되지 않았다`. arm 로그의 `실패` 는 이 한 줄뿐이다.
+- 팔: 계획 15단계, 여유 0.020 m 로 다른 `upper_*` 회차와 같다(성공 회차와 같은 줄). 단계 시간은 `plan 0.00, rail_to_shelf_z 1.67, rail_to_shelf_xy 2.05, shelf_front 2.32, grasp_pose 1.07, grasp 9.60`(합 16.70). **`grasp` 만 평소 0.50 에서 9.60 으로 튀었다.** 그 뒤 WARN `Refill drug-ibu: 실패. grasp: holding 이 2.0 s 안에 true 가 되지 않았다`. arm 로그의 `실패` 는 이 한 줄뿐이다.
 
 기록 세션이 코드에서 확인한 것(`2c68b73`·`origin/main` 동일):
 
@@ -75,7 +79,8 @@ ValueError: Logger severity cannot be changed between calls.
 ```
 
 - Traceback: `orchestrator_node.py:808 main → executor.spin()` → `:725 _on_result` → `:773 _feed` → `:540 _run` → `rclpy/impl/rcutils_logger.py:313`.
-- 죽은 뒤에도 stage·arm·web·`order_generator` 는 살아 있었고 **웹은 계속 200 을 줬다.**
+- **죽은 것은 orchestrator(pid 385954) 하나뿐이다.** `event_logger`·스텁들·`isaac_adapter`·`order_generator`·stage·arm·web 은 살아 있다가 09:11 `down` 때 SIGINT 로 `process has finished cleanly` 로 끝났다. 관측 세션이 처음 "스택이 반만 죽었다" 고 보고했다가 정정했다(자기 `pgrep … | head -12` 가 목록을 잘랐다). 자원 기록도 이것과 맞는다: 팔을 뺀 `rokey_p3_*` RSS 합이 579 MB → 503 MB 로 76 MB(= orchestrator 한 몫)만 줄었다.
+- 그래서 상태는 "orchestrator 가 없어 트립·보충이 더 진행되지 않고, 나머지 노드와 웹은 살아 있는" 것이다. 웹은 계속 200 을 준다. 마지막 run 은 조제기가 PAUSED 인 채로 끝났다.
 - 기록 세션 확인: `orchestrator_node.py` 540행이 `{'info': log.info, 'error': log.error}.get(command.level, log.warning)(command.text)` 다. `origin/main` 도 같다. rclpy 의 `rcutils_logger` 는 호출 지점마다 severity 를 캐시하므로, 같은 줄에서 수준이 바뀌면 `ValueError` 가 난다. 이 형태는 `7e6f85b`(2026-09-17)에서 들어왔다.
 
 ### run
@@ -99,6 +104,8 @@ ValueError: Logger severity cannot be changed between calls.
 - 종료 줄: `stop reason=sigint updates=59809 wall_s=999.224 loop_hz=59.86 sim_s=996.817 rtf=0.998 dispensed=2 render_products=0 ur5=off`. `down` 의 exit 코드는 맥마클1 보고 대기.
 - 자원(1분 간격): kit RSS 4857-4858 MB, arm 79 MB, stack 579 MB, web 100 MB, GPU 2335-2339 MiB(util 24-30%), RAM 12Gi. 맥마클1 기록과 맞는다(같은 pid, 8분간 RSS 약 2.8 MB 증가). **자원 때문에 죽은 것이 아니다.**
 - 08:56-08:58 의 load1(3.75-8.31)은 관측 세션 샘플러 3개가 겹쳐 돈 구간이라 높게 찍혔을 수 있다. 잘못 계산된 행 4개는 관측 세션이 따로 보관했다.
+- `respawn`·`reset` 줄에는 `sim_time` 이 없다. 앞뒤 줄로 추정한 값이다: r0c0 respawn 약 401.2(`respawn_delay_s` 2.0 과 맞고 널 접촉이 401.217 에 새로 생겼다), epoch 6 리셋 약 453.2-454.0. **추정값이다.**
+- `refill_ros inventory` 줄에도 `sim_time` 이 없다. 줄 안의 `last_release` 에만 있다.
 - `scene base_usd=-` 와 `room scene=v2 source=임시` 는 [실습11](practice-11.md) P26 (a) 재현이다.
 - `orchestrator` 보충 줄의 `arm lot_id=-` 는 정상이다. 팔은 로트를 지어내지 않고(`m0609_arm_node.py` 머리 주석) 재고는 orchestrator 선반 값으로 채운다(`refill_planner.py`).
 - 스테이지 `seed` 0 과 팔 `v2_seed` 7 은 서로 다른 손잡이다(봉투 생성 seed / v2 칸 뽑기 seed).
@@ -108,10 +115,10 @@ ValueError: Logger severity cannot be changed between calls.
 | P | 내용 | 출처 | 담당 | PR |
 | --- | --- | --- | --- | --- |
 | P28 | 보충이 실패하면 orchestrator 가 `ValueError: Logger severity cannot be changed between calls.` 로 죽는다(exit 1). 같은 줄(`orchestrator_node.py:540`)에서 로그 수준이 바뀌기 때문이다. 죽어도 웹은 200 을 주고 화면은 정상으로 보인다 | 기록(마1보조) 실습13, 기록 세션 코드 확인 | 팔·정비(작전 배정 대기) | 아직 없음 |
-| P30 | 잡는 순간 약통이 홈에서 0.0487 m 밀려 부착이 거부됐다(`grasp miss`, 0.0875 > 0.08). 직전 틱에 `right_inner_finger` 가 `sep=0.0086` 까지 붙었다. 그 구간 접촉 줄의 impulse 는 모두 0 이라 무엇이 밀었는지는 확정하지 못했다 | 기록(마1보조) 실습13 | 시뮬·팔 | 아직 없음 |
+| P30 | 잡는 순간 약통이 홈에서 0.0487 m 밀려 부착이 거부됐다(`grasp miss`, 0.0875 > 0.08). 지워진 후보: 리셋·respawn, 서서히 흐름, 이웃 약통, 팔 계획 차이. 남는 후보는 이번 접근에서 그리퍼가 건드린 것이다(직전 틱 `right_inner_finger` `sep=0.0086`, 성공 회차 0.0987). 다만 그 구간 접촉 줄의 impulse 가 모두 0 이라 확정하지 못했다 | 기록(마1보조) 실습13 | 시뮬·팔 | 아직 없음 |
 
 ## 다음 실습에서 확인할 것
 
 - P28 수정 뒤 같은 대본 5바퀴(9/21 전에).
-- P30: 잡는 순간의 약통 이동을 다시 볼 것. 접촉 로그가 impulse 를 못 잡는 경로인지.
+- P30: 잡는 순간의 약통 이동을 다시 볼 것. `contact persist` 는 2초 간격 표본이라 밀린 순간의 힘을 놓쳤을 수 있다(관측 세션 해석). 그 구간만 `found` 줄이나 더 촘촘한 기록으로 본다.
 - `down` exit 코드와 `aggregate_runs.py` 결과(맥마클1 보고 대기).
