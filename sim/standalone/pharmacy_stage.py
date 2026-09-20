@@ -200,9 +200,11 @@ def build_parser():
                         help="base scene prims to deactivate, relative to its default prim (e.g. Conveyor)")
     parser.add_argument("--base-rigid-off", nargs="*", default=[], metavar="PATH",
                         help="base scene rigid bodies to turn off (they stay visible), relative to its default prim")
-    parser.add_argument("--view", choices=("none", *views.VIEW_NAMES), default="none",
+    parser.add_argument("--view", choices=("none", *views.ALL_VIEW_NAMES), default="none",
                         help="viewport camera at start (실습7-a4: the default camera stood behind the corridor wall). "
                              "overview: rail, robot, shelves, dispenser and bins; shelves / bins: close-ups. "
+                             "ur5: the loading cell in the corridor, beside the pedestal at its top height "
+                             "(diagnostic, needs --ur5 to show anything). "
                              "none keeps Kit's default (the default; demo-ros-refill-v2 sets overview)")
     parser.add_argument("--window-half", choices=("left", "right"), default=None,
                         help="put the Isaac window on one half of the screen (재범 9/18: Isaac left, 관제 웹 "
