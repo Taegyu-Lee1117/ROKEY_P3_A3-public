@@ -39,7 +39,7 @@ protocol 의 정의(purpose 2):
 
 | 단계 | 할 일 | 다음으로 넘어가는 조건 |
 | --- | --- | --- |
-| 0 | 기동. `tools/demo_v2.sh` 의 시연 조합 그대로 띄운다. `P3_DISPENSER_FILE` 은 보충이 나오는 재고다(예: 약품마다 slot a 1, slot b 0) | 스택 로그 `orchestrator up` |
+| 0 | 기동. `tools/demo_v2.sh` 의 시연 조합 그대로 띄운다. 창 모드면 **녹화를 켜고** 단계마다 캡처를 남긴다([녹화·캡처](l3-stack-combos.md#32-녹화캡처-재범-규칙-920)). `P3_DISPENSER_FILE` 은 보충이 나오는 재고다(예: 약품마다 slot a 1, slot b 0) | 스택 로그 `orchestrator up` |
 | 1 | epoch 1: 자동 요청 1건이 돈다. **시행이 아니다.** 웹 요청을 넣지 않는다 | `DOCKED`. 보충이 있었다면 `REFILL_DONE`·`DISPENSER_RESUMED` 도 |
 | 2 | 리셋: `/orchestrator/reset` | 새 epoch 의 `RESET_DONE` |
 | 3 | 자동 요청이 `RESET_DONE` 3.5 s(벽시계, `reset_settle_s`) 뒤에 1건을 보낸다. 이것이 **시행 1(seed 0)** 이다. 웹 요청을 넣지 않는다 | `DOCKED` + `REFILL_DONE` + `DISPENSER_RESUMED` |
