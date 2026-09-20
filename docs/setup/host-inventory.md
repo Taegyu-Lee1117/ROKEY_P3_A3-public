@@ -94,7 +94,7 @@ GPU 가 없는 노트북은 `nvidia-smi` 가 실패하는 게 정상이다. 그�
 
 기록 세션은 master01 에서 직접 확인하지 않았다.
 값은 master01 관측 세션(맥마클)이 읽기·조회 명령으로 얻은 결과다.
-출처는 슬롯 이슈 #240 댓글, 작전 세션이 전한 맥마클 보고, 그리고 9/20 08:53 에 master01 관측 세션이 읽기 명령으로 보낸 값이다.
+출처는 슬롯 이슈 #240 댓글과 작전 세션이 전한 맥마클 보고다. 08:53 값은 master01 관측 세션이 읽기 명령으로 보냈다.
 
 | 항목 | 값 |
 | --- | --- |
@@ -105,13 +105,19 @@ GPU 가 없는 노트북은 `nvidia-smi` 가 실패하는 게 정상이다. 그�
 | ROS 2 | Jazzy, `/opt/ros/jazzy` |
 | tmux | **없음**(9/20 02시). 설치는 재범 결정 대기 |
 | `tools/demo_v2.sh up` | tmux 가 없어 지금은 이 스크립트로 띄우지 못한다 |
-| release 워크트리 | 9/20 02시 기준 **없었다**. 그날 처음 만든다([배포 runbook](../runbooks/deployment.md)). 08:53 에는 셋이다: `release/20260920-419b20b`(실습10), `-2c68b73`(실습11 ①-③), `-13a2dfd`(실습11 ④ 진단) |
+| release 워크트리 | 08:53 에 셋이다: `419b20b`, `2c68b73`, `13a2dfd` |
+| 9/20 02시 워크트리 | 없었다. 그날 처음 만들었다([배포 runbook](../runbooks/deployment.md)) |
 | 유선 밖 인터페이스 | `wlp128s20f3` `172.18.0.61/24`, `tailscale0` `100.77.227.62`. Tailscale 1.102.4 |
 | `net.ipv4.ip_local_port_range` | `32768 60999` |
-| `ROS_DISTRO` | 비대화형 셸에서 비어 있다. `/opt/ros/jazzy` 는 있다. runbook 은 명령마다 `source` 하므로 실행에는 영향이 없다고 본다(관측 세션 판단, 미확인) |
+| `ROS_DISTRO` | 비대화형 셸에서 비어 있다. `/opt/ros/jazzy` 는 있다. 실행 영향은 미확인 |
 | ufw | 미확인. `sudo -n ufw status` 가 비밀번호를 요구해 돌리지 않았다(sudo 는 재범). 위 두 대 공통 표의 `ENABLED=no` 는 9/17 값이다 |
-| 개발 클론 | `/home/rokey/Dev/cobot3_ws/ROKEY_P3_A3`, `main` `462b143`(#206 머지 커밋), 08:53 기준 `origin/main` 보다 210 커밋 뒤. fetch 만 하고 merge 하지 않았다. **이 클론에서 빌드·실행하면 옛 코드다** |
-| 저장소에 없는 파일 | 개발 클론 워킹트리에 untracked 로 `sim/Collected_hospital_custome/`, `sim/standalone/hospital_main.py`·`README_hospital.md`·`conveyor_config.example.json`·`test_conveyor_routes.py`, `sim/standalone/p3sim/hospital_assets.py`·`hospital_scene.py`·`sorter.py`, `src/m0609/` 가 있다. 병원 씬 작업의 잔여물로 보인다(관측 세션 가설). 작성자와 처리 방침은 해당 레인(세준·Simu) 결정 |
+| 개발 클론 | **이 클론에서 빌드·실행하면 옛 코드다.** `main` `462b143`, `origin/main` 보다 210 커밋 뒤. fetch 만 했다 |
+| 개발 클론 경로 | `/home/rokey/Dev/cobot3_ws/ROKEY_P3_A3` |
+| 저장소에 없는 파일 | 개발 클론에 untracked 병원 씬 파일과 `src/m0609/` 가 있다(아래 목록). 처리 방침은 해당 레인(세준·Simu) 결정 |
+
+untracked 목록(08:53): `sim/Collected_hospital_custome/`, `sim/standalone/hospital_main.py`·`README_hospital.md`·`conveyor_config.example.json`·`test_conveyor_routes.py`, `sim/standalone/p3sim/hospital_assets.py`·`hospital_scene.py`·`sorter.py`, `src/m0609/`.
+
+가설(관측 세션): 병원 씬 작업의 잔여물이다. 확인하지 않았다.
 
 ## 삼성 PC (웹 세션, 9/17)
 
