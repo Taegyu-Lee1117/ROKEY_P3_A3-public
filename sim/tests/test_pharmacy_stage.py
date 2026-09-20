@@ -933,6 +933,24 @@ class Practice1Test(unittest.TestCase):
         self.assertEqual(3, pairs.count("/Arm/link_6", "/Room/InletA_WallN"))
         self.assertFalse(STAGE.parse_args([]).no_contact_log)
 
+    def test_contact_log_interval_is_an_argument(self):
+        """P30 (9/20): the 2 s throttle hid the gripper-canister touch. Diagnosis runs can tighten it."""
+        from p3sim import diag
+
+        self.assertEqual(2.0, STAGE.parse_args([]).contact_log_every_s)  # demo runs keep the old volume
+        self.assertEqual(2.0, STAGE.parse_args(["--preset", "demo-ros-refill-v2"]).contact_log_every_s)
+        self.assertEqual(0.05, STAGE.parse_args(["--contact-log-every-s", "0.05"]).contact_log_every_s)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            STAGE.parse_args(["--contact-log-every-s", "-1"])
+        dense = diag.ContactPairLog(every_s=0.05)
+        self.assertTrue(dense.add("/Arm/finger", "/Shelf/canister", 1.000))
+        self.assertFalse(dense.add("/Arm/finger", "/Shelf/canister", 1.030))
+        self.assertTrue(dense.add("/Arm/finger", "/Shelf/canister", 1.117))  # the touch 2.0 s would have hidden
+        every_event = diag.ContactPairLog(every_s=0.0)
+        self.assertTrue(all(every_event.add("/Arm/finger", "/Shelf/canister", 1.0 + i / 60) for i in range(3)))
+        source = (Path(__file__).resolve().parents[1] / "standalone" / "pharmacy_stage.py").read_text()
+        self.assertIn("every_s=args.contact_log_every_s", source)  # the argument reaches the watcher
+
     def test_rail_reads_as_two_axes(self):
         from p3sim import layout
 
