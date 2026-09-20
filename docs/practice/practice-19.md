@@ -102,15 +102,37 @@ restart generation 2, [('STAT-0001','DELIVERED')], DISPENSE 1 유지
 
 ## 산출물
 
-`master01`(저장소 밖). 전체 목록과 해시는 [#240](https://github.com/jaebeom/ROKEY_P3_A3/issues/240) 의 결과 댓글(접힌 블록)과 닫는 댓글에 있다. 핵심 셋:
+`master01`(저장소 밖). 크기는 byte 다.
+
+`$HOME/markle_tmp/p19/` — 1부(파일명 접두 `20260920-152554-`)
 
 | 파일 | 크기 | sha256 |
 | --- | --- | --- |
-| `rec-p19.mp4`(전환까지 한 파일) | 6,956,945 B | `f91e0281fb338fedb94042786e10a3a7dd5c8aedc6b31a2c4d0b56123b752267` |
-| `checklist.txt` | 3,862 B | `6f0d9c9d…7687dc` |
-| 대본 캡처 13장 `SHA256SUMS` | | `5a59cbac…55ef92` |
+| `rec-p19.mp4`(15:25:53-15:33:1x, **전환 포함 한 파일**) | 6,956,945 | `f91e0281fb338fedb94042786e10a3a7dd5c8aedc6b31a2c4d0b56123b752267` |
+| `checklist.txt` | 3,862 | `6f0d9c9dee90bf8f045080f816143b651d3d0eda3761e1481abc0287b27687dc` |
+| `…-arm.log` | 5,683 | `3e0bd3435d2a3a643c6c371211a9eb20a61957d464046c2f52b37feb4988190f` |
+| `…-stack.log` | 8,202 | `5166518447b866d873cc511e20f71e110cb30385a85dd0bebe158392f145e97d` |
+| `…-stage.log` | 1,828,419 | `52a641c92653b0e53bf11081bfce43038aba2c518e7de2fd968a257025ff30e3` |
+| `…-kit.log` | 3,826,609 | `40a49c7222b456b6b69a04703af7f4a7200ee957016d7bd1dc979c5d63040168` |
+| `…-web.log` | 6,210 | `a6d7a1f9baba0f1fc0664bfc52db4e9018b9fdbec13ca2f42841a47d3d96a93f` |
+| `…-browser.log` | 436 | `dcbc00af3e9ea027b0c74136e115f37b5b7a5e743f431f6c3f71ad39aaa4ef1f` |
+| `…-cap.log` | 581 | `1309715540a8f0f5c9e088ed0647315295791361d699ab495b6772a90fdf9c99` |
 
-주기 캡처는 1부 25장·2부 13장이고 종료 캡처는 `down` 전에 찍혔다.
+`$HOME/markle_tmp/p19-part2/` — 2부(파일명 접두 `20260920-153028-`)
+
+| 파일 | 크기 | sha256 |
+| --- | --- | --- |
+| `…-arm.log` | 3,166 | `168108d53cdd2f42d8ad5f14ef1d0ee18c37914e95c76de0977787f4833d5458` |
+| `…-stack.log` | 4,744 | `ed85765ff29503d73da951d1c470dfd29d63bd064adaee38a86674abdced734a` |
+| `…-stage.log` | 1,044,234 | `0591abcdd455752d9885596413fa386d47d5b264ac8698ebb9704915515dad35` |
+| `…-kit.log` | 2,771,657 | `d9eed0d8d22629216a11afb913aeecf044aeebe884ce6fef2d86398703482f47` |
+| `…-web.log` | 3,817 | `a9b355a1e3a5af3c1e2b13d452d447a59f0627d2bbc904c67bb58545518b748f` |
+
+2부의 `browser`·`cap` 로그 해시는 **보고되지 않았다**(없다는 뜻이 아니다).
+
+캡처: 대본 13장(`01-ready-screen` - `12-part2-delivered` + `99-end-before-down`)의 `SHA256SUMS` 는 `5a59cbac25672e2dca796d20d97848d596508a66b0b4d96a9ae087972555ef92` 다. 주기 캡처는 1부 25장·2부 13장이고 각 로그 폴더의 `*-shots/` 에 있다(개별 해시는 보고되지 않았다). 종료 캡처는 `down` 전에 찍혔다.
+
+같이 대조된 다른 회차의 영상(작전 확인, #240 기재값과 일치): `p13b/rec-p13b.mp4` 8,486,033 `71bff249…`, `p18/rec.mp4` 3,175,669 `7b1a6dfd…`, `p14p/rec.mp4` 8,288,667 `1e086e10…`.
 
 ## 누가 무엇을 틀렸나
 
