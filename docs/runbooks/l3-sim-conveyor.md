@@ -21,11 +21,16 @@
   - 로그 첫 두 줄: `[pharmacy_stage] preset=… resolved_args={…}` 와 `[pharmacy_stage] scene base_usd=… base_usd_sha256=… meters_per_unit=… up_axis=…`
   - 종료 줄: `stop reason=… dispensed=… ur5=… pick_notices_ignored_ur5=… gripper_bool_ignored=…`
 - 준비 판단: 단계마다 `step=<이름> ok` 가 찍힌다. `FAILED` 가 하나라도 있으면 그 줄이 결과다.
+- **좌표 인자는 따옴표 친 문자열 하나다**: `--ur5-base "3.25 0.55 0.80"`. 토큰 셋으로 주면 `need three numbers 'x y z'` 로 즉시 종료한다(9/20 에 한 번 걸렸다). 같은 형식인 것은 `--belt-start` `--shelf-origin` `--dispenser-origin` `--rail-origin` `--tcp-offset` `--ur5-base` `--deck-center` `--ur5-ready` `--ur5-tcp-offset` `--camera-offset` 열 개다. 반대로 `--pick-cell ROW COL`·`--reach-offset DX DY`·`--screen-size W H` 는 따옴표 없이 띄어 쓴다.
+- **인자 하나를 바꿀 때, 그 인자에 딸려 오는 값을 먼저 적는다.** 예: `--ur5-ready` 는 월드 절대 좌표라 `--ur5-base` 를 올리면 base→ready 거리가 같이 바뀐다. 적어 두지 않으면 자유 변수가 둘인 회차가 되고 결과를 못 읽는다(실습12d).
+- **회차 간 비교는 건수가 아니라 비율·좌표·impulse 로 한다.** 창 모드는 같은 벽시계에 sim 이 덜 간다(12d headless rtf 0.996 ↔ 12d-v 창 모드 0.812, master02 는 3968x1152 듀얼 폭). 겹치는 `placed` 의 좌표·`sim_time` 은 소수 넷째 자리까지 같아 **결정론은 유지된다.**
 - 중지는 `C-c`(SIGINT)만. 한 슬롯에서 여러 카드를 돌려도 Isaac 은 한 번에 하나만 띄운다.
   - 래퍼 셸에 보낸 SIGINT 가 안 먹으면 Kit 파이썬 프로세스에 직접 보낸다(9/20 실습15).
 - **녹화·캡처**(재범 지시 9/20): 창 모드로 돌리면 녹화를 켜고 단계마다 캡처를 남긴다. 파일 이름·크기·sha256 을 기록에 적는다.
   - headless 라 못 하면 그 이유를 한 줄 적고 대체 증거(로그 줄·수치)를 남긴다. "없음"만 적고 닫지 않는다.
   - 도구: master01 은 ffmpeg x11grab, master02 는 gst-launch(ximagesrc). master02 는 rokey 로그인 세션이 있어야 한다.
+  - master02 값: `DISPLAY=:0`, `XAUTHORITY=/run/user/1000/gdm/Xauthority`(master01 의 `:1` 과 다르고 `~/.Xauthority` 는 안 생긴다). 화면이 3968x1152 듀얼 폭이라 Isaac 창 xid 만 잡는다.
+  - **gst 는 `ximagesrc … remote=true` 가 필요하다.** 없으면 `X_ShmGetImage BadMatch(MIT-SHM)` 로 0 바이트 파일이 나온다(12d-v 에서 mp4 와 캡처 4장이 그렇게 실패했다).
 
 ## RC-1 시연 경로 회귀 (`demo-ros-refill-v2`)
 
@@ -79,7 +84,7 @@
 | 2–6 | `ready [3.05, 0.55, 1.00]` | 0.23–0.38 |
 
 - 벨트 쪽 phase 4개는 6바퀴 모두 실패다. y 가 0.18 모자라고 z 가 내려가지 않는다.
-- 2–5바퀴의 `touch` 는 `[2.86, 0.81, 1.04]` 근처에서 멈춘다. 이 좌표는 아래 12c 절에서 쓴다.
+- 2–5바퀴의 `touch` 는 `[2.86, 0.81, 1.04]` 근처에서 멈춘다. 그 **TCP 위치**일 뿐 막는 물체가 거기 있다는 뜻은 아니다(아래 12c).
 - 상판 쪽은 바퀴마다 나아져 5바퀴째(칸 5)는 네 phase 모두 `reached`(0.0001–0.0014)다. `ready` 는 6/6 이다.
 - `steps` 와 성공은 무관하다(359 성공, 30 실패).
 - UR5 관절: stiffness 5.778e+04(0–2)·2.176e+04(3–5), damping 229/231/87, max_effort 150(손목 28), 한계 ±2π(elbow ±π). M0609 팔은 stiffness 5.73e+09·max_effort 1e+08 이다. Kit 의 drive·limit 경고는 0건이다.
@@ -89,8 +94,38 @@
 - `ik_check` 는 **29/29 `solved=True`** 다. IK 는 풀린다. 관절이 해를 못 따라간다(worst 는 shoulder_lift 23건·shoulder_pan 6건, 손목 0건).
 - 같은 회차에 **UR5 링크가 환경에 실제로 닿는다**: forearm↔`Belt/Surface` 54건(max impulse 40.5), upper_arm↔`Wall_belt_before` 15(34.4), upper_arm↔`DeckSlot3/4WallYPlus` 39, upper_arm↔`Pedestal` 3. UR5↔UR5 와 봉투는 0건이다.
 - 기하가 이 접촉과 맞는다(코드 계산, 실측 아님). 벨트는 y 1.00, 윗면 0.75, 끝 x 2.95 다. 봉투는 `(2.806, 0.993, 0.755)` 로 **벨트 끝이 아니라 벨트 위**다. 받침대는 `(3.25, 0.55, 0.45)` 라 팔이 벨트 윗면을 가로질러야 한다. 벽 구멍은 y 0.845–1.155·z 0.67–0.95 뿐이고, 받침대 정면(y 0.55)은 `Wall_belt_before` 통판이다.
-- 2–5바퀴 `touch` 가 멈추는 `[2.86, 0.81, 1.04]` 은 그 통판 모서리(y 0.845)에서 y 0.035 모자란 지점이다.
+- **막는 물체는 벽이 아니라 벨트다.** 2–5바퀴 `touch` 의 첫 접촉은 매번 `at=[2.950, 0.875, 0.714]`·상대 `Belt/Surface`·impulse 39.5–40.5 다. 그 점은 벨트 슬래브(x 1.35–2.95 · y 0.875–1.125 · z 0.65–0.75)의 **먼 끝 × UR5 쪽 모서리**이고 z 는 슬래브 안이다. forearm 이 거기 박혀 있다.
+  - `Wall_belt_before` 는 **1바퀴 deck 쪽**(`above_slot`·`lower`·`retreat`)이다. 2–4바퀴 deck 쪽은 DeckSlot 벽, 6바퀴 벨트 쪽은 `Wall_belt_above` 다. 접촉 상대는 phase 마다 다르니 **한 좌표로 뭉뚱그리지 않는다.**
+  - (초기 판독 정정) 처음에는 `[2.86, 0.81, 1.04]` 이 벽 통판 모서리(y 0.845)에서 0.035 모자란 점이라고 적었으나, 그건 TCP 위치이고 우연이다.
+- **phase × touch 에 예외가 없다**: tcp phase 37개 중 `TIMEOUT` 29개는 **전부** touch>0, `reached` 8개는 **전부** touch=0 이다.
+- 왜 슬래브를 뚫는지도 계산으로 나온다(직선 근사, 실측 아님). 어깨(base z + 0.089)에서 봉투로 직선을 그어 벨트 끝면 x 2.95 를 지나는 높이:
+
+  | base z | x 2.95 에서 z | 벨트 윗면 0.75 대비 |
+  | --- | --- | --- |
+  | **0.45(기본)** | 0.685 | **슬래브 안 −0.065** |
+  | 0.70 | 0.766 | +0.016 |
+  | 0.80 | 0.798 | +0.048 |
+  | 0.90 | 0.831 | +0.081 |
+
+  관측 접촉 z 0.714 와 근사 0.685 의 차 0.029 는 팔이 굽어 직선보다 높이 지나기 때문으로 본다(해석, 미검증).
 - (해석, 미검증) 드라이브가 약한 것만이 아니라 **팔이 기하에 막혀 서 있는** 그림이다. Lula IK 는 환경을 모른다.
+
+### 실습12d–12f — 어깨를 올려 본 회차들
+
+한 번에 **하나만** 바꾸는 줄기다. 값은 아래 "인자에 딸려 오는 값" 규칙을 따른다.
+
+| 회차 | 바꾼 것 | 받침대↔상완 | 벽 통판↔상완 | 벨트↔전완 | 상판 칸벽 | `ready` |
+| --- | --- | --- | --- | --- | --- | --- |
+| 12c | (기준) base z 0.45 | 3건 / 17.9 | 15 / 34.4 | 54 / 40.5 | 88 | 6/6 |
+| 12d | base z 0.80 | **65 / 162** | **65 / 150** | 35 / 22.8 | **0** | 0/4 |
+| 12e | + `ready` 1.35 | 61 / 160 | 38 / 147 | 37 / 19.9 | 0 | 1/4 |
+| 12f | + 받침대 단면 0.10 | (미실행) | | | | |
+
+- 12d 는 **단일 변수 회차가 아니었다.** `--ur5-ready` 가 월드 절대 좌표라 base 만 올리자 base→ready 가 0.585 → **0.283 m** 로 같이 줄었다. 0.283 은 2R 안쪽 경계(0.033)에 가까워 팔을 극단으로 접으라는 해가 나온다. 12d 의 elbow 폭증·`ready` 실패는 그 교란이 섞인 값이다.
+- 12e 에서 오프셋을 되돌려도 `ready` 는 1/4 에 그쳤고, **받침대·벽 접촉은 12d 와 사실상 같다**(162→160, 150→147). 어깨 높이·대기 자세로는 안 풀린다는 뜻이다.
+- 받침대는 `0.30 × 0.30 × (base z)` 라 **base 를 올리면 어깨 밑 기둥이 같이 자란다.** 상완·전완은 베이스 축을 지나는 평면에서 움직이므로(`UR5_DH` 의 j2·j3 은 d=0, 0.1091 은 **손목** 오프셋이다) 기둥은 팔이 지나는 자리 바로 아래에 선다. 그래서 12f 는 `--ur5-pedestal-size`(#360)로 단면만 좁힌다. 받침대는 하중을 받지 않는다(UR5 는 월드 고정).
+- **벽은 목표를 막지 않는다.** 2R 로 팔꿈치 위치를 풀면 올바른 해는 어느 목표에서도 벽면(x 2.75)에서 0.16 m 이상 떨어진다(봉투 +0.226/+0.301, 칸1 +0.298/+0.416). 그런데 벽 접촉이 찍힌다 → 팔이 **유효한 해 근처에 없다.** 그래서 base 를 +x 로 빼는 안은 권하지 않는다. 봉투만 0.70 → 0.78 m 로 멀어진다.
+- elbow 는 한계가 **±π** 다(다른 관절 ±2π). `have ≈ −1.75` 인데 `want ≈ +1.5` 인 가지 뒤집힘이 12d 에 4건 있었는데, 짧은 길(±π 를 넘는 2.98 rad)은 한계에 막혀 **0 을 지나는 3.30 rad 의 긴 길**만 남는다. 그 궤적은 벨트·상판이 있는 공간을 크게 훑는다. **한계 밖 해가 나온 것은 아니다**(`want` 가 한계를 넘은 건 0건).
 
 ```bash
 "${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --ur5 --loop 3 \
@@ -101,6 +136,9 @@
 - `--loop 3` 은 배출 횟수만 제한한다. 앱은 SIGINT 나 `--duration` 까지 돈다. 그래서 `--duration 300` 을 준다.
 - UR5 자산은 자산 서버의 `ur5.usd` 다. 서버에 못 닿으면 `--ur5-usd <로컬 경로>`(경로 미확인).
 - 집기 원인을 가리는 회차(실습12c 이후)에는 `--ur5-contact-log` 를 같이 준다. 동작은 바뀌지 않고 UR5 접촉 줄만 늘어난다.
+- 진단용 opt-in(기본값은 지금 동작 그대로, 시연 경로와 무관):
+  - `--ur5-pedestal-size "0.10 0.10"`(#360) — 받침대 단면만 좁힌다. 높이는 `--ur5-base` 의 z 에서 온다.
+  - `--view ur5`(#363) — 받침대 옆·윗면 높이에서 적재 셀을 본다. 창 모드 회차에서 준다. `overview` 로는 셀이 프레임 밖이다.
 
 ### 먼저 볼 것 — 로봇이 받침대에 있는가
 
@@ -158,11 +196,17 @@ ROS 가 붙는 경우만(미확인): Isaac 이 selfdemo 에서도 TF 를 내는�
 
 `TIMEOUT` 바로 다음 줄의 `ur5 ik_check …`(#346)로 두 경우를 가른다.
 
+줄 모양은 `tcp_target=… solved=… max_joint_diff_rad=… joints=… worst[이름: want A have B diff C, …]` 다(상위 3관절).
+**`want` 는 IK 가 요구한 값, `have` 는 그때 실제 관절값, `diff` 는 둘의 차다.** 셋을 섞어 읽지 않는다 — 9/20 에 `diff` 3.28 을 `want` 로 읽어 "관절 한계를 넘었다" 는 잘못된 갈래가 한 번 섰다.
+`have` 는 **`TIMEOUT` 시점**의 값이다. phase 시작 관절값은 로그에 없다.
+
 | `ik_check` | 뜻 |
 | --- | --- |
 | `max_joint_diff_rad` 가 크다 | 관절이 IK 해를 못 따라간다(드라이브·중력·충돌·한계) |
 | `max_joint_diff_rad` 가 작은데 `error_m` 이 크다 | 해 자체가 목표에서 떨어져 있다(고정 자세 아래 근사해) |
 | `solved=False` 가 이어진다 | 그 구간은 IK 가 아예 안 풀린다 |
+| **`want` 와 `have` 의 부호가 반대** | IK 가 **반대 가지**를 냈다. 관절이 그 가지로 못 넘어간다 |
+| 같은 목표인데 바퀴마다 `want` 가 다르다 | 가지를 고르는 것은 **출발 관절값(시드)** 이다. 자세 제약은 목표마다 상수라 바퀴 간 차이를 못 만든다 |
 
 - **`contact` 줄이 없다고 안 닿은 것이 아니다.** 접촉 감시 대상은 M0609 와 약통뿐이라 UR5 는 보지 않는다. UR5 접촉을 보려면 `--ur5-contact-log`(기본 꺼짐, #346)를 준다.
 - `ur5 deck full slots=5; parking carried pouches []` 는 `placed` 횟수로 센다. 안착에 실패해도(`in_slot=False`) 칸이 찬 것으로 본다. 계수 방식 자체가 결함 후보다(미확정).
@@ -243,7 +287,7 @@ find ~/markle_tmp/custom-assets -maxdepth 4 | head
 - **아래 절들이 쓰는 두 경로를 여기서 셸 변수로 잡는다**: `C=<자작 자산 폴더>`, `I=<Assets/Isaac/5.1>`.
 - Isaac 자산 루트는 `Isaac/`·`NVIDIA/` 를 가진 `Assets/Isaac/5.1` 이다. 로컬 사본이 있으면 그 경로를 쓴다. 없으면 공개 서버 URL 을 `--isaac-assets-root` 에 준다. URL 이면 기동 때 내려받느라 느릴 수 있다(미확인).
 
-### 2. 오프라인 선행 점검 (앱 없이, `pxr` 만)
+### 2. 오프라인 선행 점검 (앱 없이, USD 파이썬(`pxr`)만)
 
 ```bash
 python3 sim/standalone/prepare_hospital_scene.py --custom-assets "$C" \
@@ -260,7 +304,8 @@ print('footprint', r['footprint']); print('views', {k: v['hits'] for k, v in r['
 **어긋나면 Isaac 을 띄우지 않는다.** 값을 그대로 보고하고 멈춘다.
 기대: `deactivated 50`, `deactivate_missing []`, `rigid_off 22`, `rigid_off_missing []`, `rigid_bodies_enabled 0`, `footprint []`, 세 시점 `hits []`.
 9/20 에 병원 씬 레인이 같은 점검을 돌려 이 값을 봤다(Isaac 아님).
-- `usd-core` 가 없으면 점검이 종료 코드 2 로 끝나고 JSON 이 빈다. 그때는 **건너뛰지 말고 위 대체 줄(Isaac 파이썬)로** 돌린다. Isaac 파이썬에는 `pxr` 이 있고 이 점검은 앱을 띄우지 않는다.
+- `usd-core` 가 없으면 점검이 종료 코드 2 로 끝나고 JSON 이 빈다. 그때는 **건너뛰지 말고 위 대체 줄(Isaac 파이썬)로** 돌린다.
+  Isaac 파이썬에는 USD 파이썬 모듈(`pxr`)이 있다. 이 점검은 앱을 띄우지 않는다.
 - 값만 본다. 자산 참조가 일부 안 풀리면 stderr 에 `Could not open asset …` 경고가 여러 줄 나오지만 점검값과 무관하다.
 
 ### 3. 본 실행
