@@ -15,6 +15,8 @@
 | 시연 스택의 M0609 경로 | [`tools/demo_v2.sh`](../../tools/demo_v2.sh) 는 `v2_guarded_module_path` 를 **명시로 끈다**(#230). 노드 기본값(v2 에서 true)과 다르다. `P3_V2_GUARDED_MODULE_PATH` 기본 false 가 `-p v2_guarded_module_path:=false` 로 넘어간다 |
 | guarded 경로를 볼 때 | `P3_V2_GUARDED_MODULE_PATH=true` 를 주고 그 값을 run 에 남긴다 |
 | 실물 `arm` 노드 | 카드 VA-4·5·6·7 은 스텁 팔 대신 실물 `arm` 노드를 띄운다. launch 에 `use_stub_arm:=false pick_notice:=false` 를 준다(스텁 팔·스텁 회수와 섞지 않는다). 시연 스택은 UR5 가 스텁이라 `arm` 파라미터가 의미가 없다 |
+| 녹화·캡처 | **창 모드 실행은 녹화를 기본으로 켜고 단계별 캡처를 남긴다**(재범 지시 9/20). headless 라 못 하면 이유 한 줄과 대체 증거(로그 구간·수치)를 적는다. "없음"만 적고 닫지 않는다 |
+| 증거 파일 | 파일마다 이름·크기·sha256 을 기재한다. 원본은 저장소 밖에 둔다 |
 | 새 동작 | 아래 opt-in 은 전부 기본 꺼짐이다. 켜는 법·짝·기본값은 [manipulation README](../../src/rokey_p3_manipulation/README.md)·[perception README](../../src/rokey_p3_perception/README.md) 에 있다 |
 
 ## 1. 카드
@@ -47,6 +49,10 @@
 - 판정:
   - 기록만: 거리 ↔ 한 변 px ↔ 성공률 표. `qr_min_size_px`·`tag_standoff_m` 제안은 이 표를 보고 PR 로 낸다.
   - 필수: `camera_info` 의 D 가 0 인지 기록한다. `plane_projection`(노드 미연결)의 전제다.
+- **캡처·녹화(이 카드는 영상이 증거의 본체다):**
+  - 거리마다 손 카메라 원본 프레임 1장. 보이는 그대로 저장한다(자르거나 키우지 않는다).
+  - 판독 경계가 되는 두 거리(마지막 성공·첫 실패)는 프레임과 함께 그때의 `TagRead`·detector 경고 줄을 남긴다.
+  - 창 모드면 거리 이동 구간을 이어서 녹화한다. headless 면 프레임만 남기고 그 이유를 적는다.
 
 ### L3-VA-3 손 카메라로 상판 칸 재관측 — 미실행
 
@@ -61,6 +67,10 @@
 - 구성: `--ur5 --mode ros` + `arm` 노드. 관절 자세 여러 개(홈, 벨트 픽 접근, 상판 칸 위, 특이점 밖 임의 자세)에서 정지 뒤 잰다.
 - 관측: 같은 시각의 `joint_states` 와 TF `amr_1/base_link → <공구 링크>`, 같은 관절값의 `forward_kinematics`, 위치·자세 오차. 공구 링크 이름은 미확인이다(`ur5 end_link=…` 로 확인).
 - 판정: 기록만. 허용 오차는 미정이다.
+- **캡처·녹화:**
+  - 자세마다 정지 상태의 화면 1장(창 모드). 같은 시각의 `joint_states`·TF 값을 파일명과 함께 적는다.
+  - 자세 사이 이동은 이어서 녹화한다. 팔이 예상 밖으로 움직이면 그 구간이 증거다.
+  - headless 면 자세마다 수치(관절값·TF·FK 결과)를 남기고 그 이유를 적는다.
 
 ### L3-VA-5 GripperState / command_seq 연동 — 미실행
 
