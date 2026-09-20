@@ -47,9 +47,18 @@
 - 요청은 API 로 보냈다. 웹 "요청 넣기" 창에서 거부 문구가 뜨는 것은 아직 화면으로 보지 않았다(작전 전달).
 - runs(`master02`): `20260918T110748Z-master02-adad1a91`, `20260918T111226Z-master02-423bb237`, `20260918T111454Z-master02-19d7634e`.
 
-캡처: 없다. 마클2 가 `master02` 에 대표 이미지(웹 병실 묶음 카드, 보충 중 PAUSED 화면)를 만들어 두었다고 했으나 기록 세션에 전달되지 않았다. 그 세션이 끝난 뒤 master02 관측을 이어받은 세션에 같은 파일이 남아 있는지 다시 요청했다(9/20). 받으면 뒤 실습 PR 에서 채운다.
+캡처: 네 장이 `master02` `$HOME/markle_tmp/shots/pick9/` 에 남아 있다(9/18 20:19). 9/20 에 master02 관측 세션이 목록과 sha256 을 확인했고, 각 장이 무엇인지도 열어서 확인했다. 이미지는 전달 뒤 `docs/images/practice/` 에 넣는다.
 
-녹화 `p9_full.mp4`(9:50, 102.9 MB)는 `master02` 로컬에만 있다. 저장소에 올리지 않는다(10 MiB 한도, [evidence 규칙](../../evidence/README.md)).
+| 이름 | 크기 | 규격 | sha256 | 무엇 |
+| --- | --- | --- | --- | --- |
+| `p9_a21_web_refilling.webp` | 14,578 B | 520×573 | `fa815b30…` | 웹. 긴급 `p9-001` 벨트 이송 중, 조제기 `PAUSED`·`보충 중`, drug-amox A 0·B 0, 알림 `DISPENSER_PAUSED` |
+| `p9_a60_web_bundle.webp` | 14,618 B | 520×573 | `dd19ec05…` | 웹. 39 s 뒤 병실 묶음 `p9-004`, `ord-0003`·`ord-0004` 접수 |
+| `p9_a21_isaac_refill.webp` | 10,290 B | 670×690 | `4c9ad185…` | Isaac 뷰포트. 레일 위 M0609 가 선반으로 뻗음 |
+| `p9_a60_full_half.webp` | 25,134 B | 1024×576 | `a20c7c8e…` | 데스크톱 전체(왼쪽 Isaac, 오른쪽 웹). 두 화면이 같은 시각이라는 증거 |
+
+**주의**: 이 캡처는 xwd 기반이라 **색은 믿지 않는다**(실습6 P9 와 같은 제약). 배치·자세·UI 글자는 그대로 쓴다.
+
+녹화 `$HOME/markle_tmp/videos/p9_full.mp4`(9분 50초, 102,877,463 B, sha256 `8b04ce31…`)는 `master02` 로컬에만 둔다. 저장소에 올리지 않는다(파일당 10 MiB 한도). 같은 실행의 로그는 `$HOME/markle_tmp/p9_logs/20260918-200631-{stage,arm,stack,web,kit,browser}.log` 와 `p9_snapshot_end.json` 이다.
 
 ## 문제
 
