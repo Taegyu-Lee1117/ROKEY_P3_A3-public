@@ -203,15 +203,18 @@ find ~/markle_tmp/custom-assets -maxdepth 4 | head
 ```bash
 python3 sim/standalone/prepare_hospital_scene.py --custom-assets ~/markle_tmp/custom-assets \
   --isaac-assets-root <Assets/Isaac/5.1> --output /tmp/p3-hospital.usda
-python3 sim/standalone/hospital_scene_check.py /tmp/p3-hospital.usda --hospital-v2 > /tmp/p3-rc4-check.json
-python3 -c "import json; r=json.load(open('/tmp/p3-rc4-check.json'))['composed']; \
+python3 sim/standalone/hospital_scene_check.py /tmp/p3-hospital.usda --hospital-v2 > /tmp/p3-rc4-check.json \
+  || echo "usd-core 없음 — 2절을 건너뛴다"
+[ -s /tmp/p3-rc4-check.json ] && python3 -c "import json; r=json.load(open('/tmp/p3-rc4-check.json'))['composed']; \
 print({k: r[k] for k in ('deactivated','deactivate_missing','rigid_off','rigid_off_missing','rigid_bodies_enabled')}); \
 print('footprint', r['footprint']); print('views', {k: v['hits'] for k, v in r['views'].items()})"
 ```
 
 기대: `deactivated 50`, `deactivate_missing []`, `rigid_off 22`, `rigid_off_missing []`, `rigid_bodies_enabled 0`, `footprint []`, 세 시점 `hits []`.
 9/20 에 병원 씬 레인이 같은 점검을 돌려 이 값을 봤다(Isaac 아님).
-하나라도 어긋나면 **Isaac 을 띄우지 않고** 그 값을 보고한다. `usd-core` 가 없으면 이 단계를 건너뛴다(`pip install usd-core`, Isaac 파이썬이 아니다).
+하나라도 어긋나면 **Isaac 을 띄우지 않고** 그 값을 보고한다.
+- 자산 참조가 일부 안 풀리면 stderr 에 `Could not open asset …` 경고가 여러 줄 나온다. 점검값과 무관하니 위 값만 본다.
+- `usd-core` 가 없으면 점검이 종료 코드 2 로 끝나고 JSON 이 비어 이 단계를 건너뛴다(`pip install usd-core`, Isaac 파이썬이 아니다).
 
 ### 3. 본 실행
 
@@ -228,6 +231,7 @@ print('footprint', r['footprint']); print('views', {k: v['hits'] for k, v in r['
 - `base_scene usd=… {"deactivated": [50개], "missing": [], "rigid_off": 22, "articulations": [...], …}`
 - `WARN base_scene articulations this stage does not drive: […]` 에 **ridgeback 경로가 나와야 한다**(결정 22). 비어 있으면 그 자산이 안 풀린 것으로 본다
 - `WARN base_scene deactivate paths not found` 가 **없어야** 한다
+- 팔 기동 로그의 `v2 계획 캐시: 16/16칸 풀림 …`. 재고 JSON 은 병원 유무와 같아야 하므로 **16/16 그대로**여야 한다. 숫자가 달라지면 좌표가 흔들린 것이다
 - `refill_ros released cell=… type=… target=round` 와 `… target=module` 각 1회(`target=none` 0)
 - `rail_overlap part=` 0줄, 팔 로그의 "레일이 밀려" 0줄
 - `contact … /World/P3Base/…` — 우리 로봇·약통이 병원 물체에 닿았는지. 있으면 그 prim 경로를 기록한다
