@@ -23,6 +23,7 @@
 | 실습9 | 2026-09-18 20:06 부터 | `master02` `main` `10c8e83`, `tools/demo_v2.sh` 첫 실물로 9/21 시연 리허설. 긴급 13.0 s·1인 13.3 s·묶음 23.4 s(sim), 보충 6/6, 보충 중 409 `refill_in_progress` 실물 확인, 묶음 안 같은 품목 초과로 `ABORT out_of_stock`(P23) | [practice-09.md](practice-09.md) |
 | 실습10 | 2026-09-20 02:17-02:36 | `master01` L3-1 시연 경로 회귀(`demo_v2.sh`, headless 1회·창 모드 1회). 새 문제 P24·P25 | [practice-10.md](practice-10.md) |
 | 실습11 | 2026-09-20 03:10-03:50 | `master01` v0.3.0 후보 `2c68b73` 슬롯(증거 실행·확정 대본·L3-2). 새 문제 P26·P27 | [practice-11.md](practice-11.md) |
+| 실습12 | 2026-09-20 09:11 종료 | `master02` RC-2 재실행(`644ec0a`). UR5 받침대 고정 해소(P27), 집기는 0/5 로 실패 모양이 바뀜(P29) | [practice-12.md](practice-12.md) |
 
 ## 실습 파일 틀
 
