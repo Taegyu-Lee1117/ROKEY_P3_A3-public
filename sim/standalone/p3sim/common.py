@@ -129,10 +129,24 @@ def non_negative_float(text):
     return value
 
 
+def xy(text):
+    """Two numbers in one string, 'x y' or 'x,y'. Same shape as xyz, for arguments that take a footprint."""
+    parts = text.replace(",", " ").split()
+    if len(parts) != 2:
+        raise argparse.ArgumentTypeError(f"need two numbers 'x y' in ONE quoted argument, got {text!r}")
+    try:
+        values = tuple(float(part) for part in parts)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"not numbers: {text!r}") from error
+    if not all(math.isfinite(value) and value > 0.0 for value in values):
+        raise argparse.ArgumentTypeError(f"not finite positive numbers: {text!r}")
+    return values
+
+
 def xyz(text):
     parts = text.replace(",", " ").split()
     if len(parts) != 3:
-        raise argparse.ArgumentTypeError(f"need three numbers 'x y z', got {text!r}")
+        raise argparse.ArgumentTypeError(f"need three numbers 'x y z' in ONE quoted argument, got {text!r}")
     try:
         values = tuple(float(part) for part in parts)
     except ValueError as error:

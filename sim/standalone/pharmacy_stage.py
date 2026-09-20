@@ -282,7 +282,14 @@ def build_parser():
     parser.add_argument("--ur5", action="store_true",
                         help="UR5 on a pedestal at the belt end with deck slots (stand-in for the docked AMR arm)")
     parser.add_argument("--ur5-usd", default="", help="UR5 USD; default: assets root + " + ur5_cell.UR5_ASSET)
-    parser.add_argument("--ur5-base", type=common.xyz, default=ROOM["ur5_base"], help="pedestal top centre, m")
+    parser.add_argument("--ur5-base", type=common.xyz, default=ROOM["ur5_base"], metavar='"x y z"',
+                        help='pedestal top centre, m, as ONE quoted string e.g. --ur5-base "3.25 0.55 0.80". '
+                             '--ur5-ready is a world point, so raising this without moving that one leaves '
+                             'the rest pose closer to the shoulder')
+    parser.add_argument("--ur5-pedestal-size", type=common.xy, default=None, metavar='"x y"',
+                        help='diagnostic: the stand\'s footprint, m, as ONE quoted string e.g. '
+                             '--ur5-pedestal-size "0.12 0.12" (default: 0.30 0.30). A narrower stand tells the '
+                             'column under the shoulder apart from the shoulder height (L3-2 12d)')
     parser.add_argument("--deck-center", type=common.xyz, default=ROOM["deck_center"])
     parser.add_argument("--deck-count", type=int, default=ROOM["deck_count"])
     parser.add_argument("--ur5-ready", type=common.xyz, default=ROOM["ur5_ready"], help="TCP rest point, m")
@@ -650,6 +657,7 @@ def run(args):
         if args.ur5:
             cell = ur5_cell.Ur5Cell(stage, world, f"{STAGE_ROOT}/Loading", {
                 "base": args.ur5_base, "usd": args.ur5_usd, "deck_center": args.deck_center,
+                "pedestal_size": args.ur5_pedestal_size,
                 "deck_count": args.deck_count, "deck_slot_size": ROOM["deck_slot_size"], "deck_wall": ROOM["deck_wall"],
                 "ready": args.ur5_ready, "tcp_offset": args.ur5_tcp_offset, "suck_distance": args.suck_distance,
                 "namespace": "/amr_1", "camera_resolution": tuple(args.camera_resolution),
