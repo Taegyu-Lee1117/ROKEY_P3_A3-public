@@ -292,10 +292,8 @@ find ~/markle_tmp/custom-assets -maxdepth 4 | head
 ```bash
 python3 sim/standalone/prepare_hospital_scene.py --custom-assets "$C" \
   --isaac-assets-root "$I" --output /tmp/p3-hospital.usda
-# usd-core 가 있으면 이 줄, 없으면 아랫줄(Isaac 파이썬에는 pxr 이 있고 앱은 안 뜬다)
-python3 sim/standalone/hospital_scene_check.py /tmp/p3-hospital.usda --hospital-v2 > /tmp/p3-rc4-check.json \
-  || ~/isaacsim/python.sh sim/standalone/hospital_scene_check.py /tmp/p3-hospital.usda --hospital-v2 \
-     > /tmp/p3-rc4-check.json
+# pxr 이 있는 파이썬에서만 된다. 어느 쪽도 없으면 2절은 미실행이다(아래)
+python3 sim/standalone/hospital_scene_check.py /tmp/p3-hospital.usda --hospital-v2 > /tmp/p3-rc4-check.json
 [ -s /tmp/p3-rc4-check.json ] && python3 -c "import json; r=json.load(open('/tmp/p3-rc4-check.json'))['composed']; \
 print({k: r[k] for k in ('deactivated','deactivate_missing','rigid_off','rigid_off_missing','rigid_bodies_enabled')}); \
 print('footprint', r['footprint']); print('views', {k: v['hits'] for k, v in r['views'].items()})"
@@ -304,8 +302,11 @@ print('footprint', r['footprint']); print('views', {k: v['hits'] for k, v in r['
 **어긋나면 Isaac 을 띄우지 않는다.** 값을 그대로 보고하고 멈춘다.
 기대: `deactivated 50`, `deactivate_missing []`, `rigid_off 22`, `rigid_off_missing []`, `rigid_bodies_enabled 0`, `footprint []`, 세 시점 `hits []`.
 9/20 에 병원 씬 레인이 같은 점검을 돌려 이 값을 봤다(Isaac 아님).
-- `usd-core` 가 없으면 점검이 종료 코드 2 로 끝나고 JSON 이 빈다. 그때는 **건너뛰지 말고 위 대체 줄(Isaac 파이썬)로** 돌린다.
-  Isaac 파이썬에는 USD 파이썬 모듈(`pxr`)이 있다. 이 점검은 앱을 띄우지 않는다.
+- **`~/isaacsim/python.sh` 는 대체가 안 된다.** master02 에서 `python.sh -c "import pxr"` 가 `ModuleNotFoundError` 다(Isaac Sim 5.1.0-rc.19, 9/20 관측). Kit 앱 없이는 `pxr` 을 안 내놓는 것으로 본다(해석, 미검증). 앞서 런카드에 적어 두었던 대체 줄은 그래서 **지웠다.**
+- **`pxr` 이 어디에도 없으면 2절은 "미실행" 이다.** master02 가 그렇다(시스템 python3 에도 없고 `python3 -m pip` 자체가 없어 `pip install usd-core` 도 안 된다. apt 는 sudo 다). 억지로 넘기지 말고 이렇게 한다.
+  - 2절을 **미실행**으로 적는다. 점검은 종료 코드 1, stdout 34 B, stderr `usd-core (pxr) is needed…` 다. `prepare_hospital_scene.py` 는 `pxr` 을 안 써서 **exit 0 으로 씬은 만들어진다**(9/20: 355,225 B).
+  - 3절 기동 직후의 `base_scene usd=… {"deactivated": …, "missing": …, "rigid_off": …}` 줄로 **앞 세 항목만 대체 확인**한다. 어긋나면 팔 단발 전에 내린다.
+  - `footprint` 와 세 시점 `hits` 는 **미확인**으로 남긴다. 그 회차에는 5절의 "통과" 를 쓰지 않는다.
 - 값만 본다. 자산 참조가 일부 안 풀리면 stderr 에 `Could not open asset …` 경고가 여러 줄 나오지만 점검값과 무관하다.
 
 ### 3. 본 실행
