@@ -204,6 +204,87 @@ P27 을 수정 #324(SIM-9 2단계) 뒤에 다시 본다. UR5 가 받침대가 �
 
 캡처·녹화: **12e 는 없다.** **왜 없는가**: `--headless` 로 돌았고(`"headless": true`, `"view": "none"`, `"livestream": false`) Xvfb 도 걸지 않았다(`run_rc2e.sh` 에 `DISPLAY`·Xvfb 줄 0건). 이 시점에는 실화면 창 모드가 이미 가능했으므로 **기술적 제약이 아니다** — 바로 앞 12d-v(10:34-10:36)가 창 모드로 돌아 `rc2dv.mp4` 와 캡처 2장을 남겼다. 12c·12d 와 `render_products`·`loop_hz`·`rtf` 를 나란히 놓으려고 헤드리스를 유지한 것으로 보이나, 회차 의도는 실행 세션에 확인이 필요하다. 대체 증거는 `rc2e.log` 와 터미널 녹화 `rc2e.typescript`+`rc2e.timing` 이다(`scriptreplay -t rc2e.timing rc2e.typescript`).
 
+## 12f — 받침대 단면을 줄여 본 A/B (master01)
+
+**12 계열이 `master01` 로 옮겨 간 첫 회차다.** `master02` 를 팀원이 콘솔에서 쓰고 있어 기계를 바꿨다. 기계가 다르므로 아래 `rtf`·`loop_hz` 는 12c-12e 표와 나란히 놓지 않는다.
+
+기록(마1보조) 추출(12c-12e 와 같은 스크립트, 로그 sha256 대조 일치) + 맥마클1 보고.
+
+| 항목 | 값 |
+| --- | --- |
+| 기계·도메인 | `master01`, 117 |
+| 트리 | 워크트리 `../release/20260920-1585a91`(tree `1585a91`). `selfdemo` 라 colcon 빌드 없이 `sim/` 직접 실행. `release 45d7fe3` 워크트리는 porcelain 0 유지 |
+| 화면 | 실화면 창 모드 `DISPLAY=:1`, `--headless` 없음. 기동 전 남의 Isaac·GPU 프로세스 0 |
+| A | 12:56:54-13:02:17. `--mode selfdemo --ur5 --loop 3 --duration 300 --ur5-contact-log --ur5-base "3.25 0.55 0.80" --ur5-ready "3.05 0.55 1.35" --view ur5` = **`master02` 12e 의 재현** |
+| B | 13:02:59-13:08:14. A + **`--ur5-pedestal-size "0.10 0.10"`**. B 로그에만 `ur5 pedestal_size=[0.1000, 0.1000] default=[0.3, 0.3] (diagnostic)` |
+| 종료 줄 | A `updates=17832 wall_s=300.006 sim_s=297.200 rtf=0.991`(`loop_hz` 59.44) / B `updates=17781 wall_s=300.017 sim_s=296.350 rtf=0.988`(59.27) |
+
+관문 줄은 A·B 가 같고 **#324 이후 `master01` 첫 통과**다: `prim_translate set_ok=True composed_world=[3.2500, 0.5500, 0.8000] pedestal=[…같음]`, `pin_check … base_link_resets_xform_stack=False … written=readback`, `tcp_source fk_tool0=[4.0672, 0.7415, 0.7939] difference_m=0.0000 tool0_from_pedestal_m=0.839 (tcp uses fk)`, `world_joints count=1 articulation_root=True`, deck_slots `[2.980|3.140|3.300|3.460|3.620, 0.050, 0.470]`. `pin_failed`·`base_frame_mismatch` 0건.
+
+### 기둥은 원인이었다 — 접촉이 사라지고 도달이 는다
+
+| touch 쌍 | A (건수/최대 impulse) | B |
+| --- | --- | --- |
+| upper_arm↔`Pedestal` | **74 / 160.38** | **0** |
+| upper_arm↔`Wall_belt_before` | 38 / 146.90 | 8 / 52.66 |
+| forearm↔`Belt/Surface` | 41 / 19.93 | 20 / 12.40 |
+| upper_arm↔`Belt/Surface` | 25 / 11.85 | 48 / 14.73 |
+| forearm↔`Pedestal` | 0 | 16 / 8.42 |
+| forearm↔`Wall_belt_above` | 0 | 13 / 10.24 |
+| forearm↔`Wall_belt_before` | 0 | 2 / 10.04 |
+| wrist_3↔`Wall_belt_above` | 17 / 6.78 | 0 |
+| wrist_3↔`Wall_belt_before` | 12 / 8.13 | 0 |
+| wrist_2↔`Wall_belt_before` | 5 / 1.54 | 0 |
+| wrist_2↔`Wall_belt_above` | 4 / 4.32 | 0 |
+| wrist_1↔`Wall_belt_before` | 4 / 0.44 | 0 |
+| **합계** | **220 / 160.38** | **107 / 52.66** |
+
+- phase 별 reached/TIMEOUT(분모는 그 phase 가 시작된 횟수. 300 s 로 끊겨 바퀴 수가 phase 마다 다르다) A → B: `above_pouch` 0/5 → 1/5, **`touch` 0/5 → 0/6**, `lift` 0/4 → 1/5, `above_slot` 0/4 → **5/1**, `lower` 0/4 → 2/4, `retreat` 0/4 → **6/0**, `ready` 2/2 → **6/0**. 합계 **A 11/28 → B 33/21**. `suck`·`drop` 은 `kind=hold` 라 제자리에서 시한을 채운 것이고 도달로 세지 않는다.
+- 집계 A → B: pick 5 → 7, `ik_failed` 0 → 2, `suction on` **0 → 0**, `suction miss` 18 → 24, `placed` 4 → 6, `in_slot=True` **0 → 0**.
+- **벨트 쪽은 그대로 막혀 있다.** `touch` phase 는 A 0/5, B 0/6 으로 둘 다 한 번도 도달하지 못했다. 좋아진 것은 deck 쪽(`above_slot`·`retreat`·`ready`)이다.
+- phase×touch 상관: A 는 예외 0건. **B 에는 예외 2건**이 있다(2·6바퀴 `above_slot` 이 `reached` 0.0004·0.0006 인데 touch 1건씩). 12c-12e 의 "예외 없음" 이 B 에서 깨진다.
+- B 의 `ready` 6회는 **전부 deck 쪽 출발**([2.98-3.62, 0.0500, 0.820], reached 0.0000-0.0003)이다. A 는 벨트 쪽 출발 2회가 TIMEOUT(0.3881·0.3938), deck 쪽 출발 2회가 reached 였다. **"벨트 쪽이 고쳐졌다" 로 읽으면 안 된다** — 출발 자리가 달랐다.
+
+### elbow 부호 뒤집힘은 원인이 아니라 결과였다
+
+- A 4건(1바퀴 `lower` +0.9177/-1.7806, 2바퀴 `lower` +1.1676/-1.6138, 3바퀴 `above_slot` +1.5467/-1.7478, 3바퀴 `lower` +1.2046/-1.0155) → **B 0건**(elbow 항목 21개 전부 `want ≈ have`).
+- elbow `have` 가 양수인 경우는 A·B 모두 0건이다(A 범위 -2.0165 에서 -1.0155, B 는 -2.1329 에서 -1.4509).
+- `max_joint_diff_rad` A 0.5052-3.2945(n=28) → B 0.0477-2.1346(n=21). worst 1위 빈도 A shoulder_lift 18·pan 5·elbow 3·wrist_3 2 → B shoulder_lift 20·pan 1.
+- B 의 벨트 쪽 `ik_check` 는 전부 `solved=True` 인데 **`shoulder_lift` 가 0.18 rad 근처에 붙박인다**: 2바퀴 `above_pouch` 0.8045 → 0.1903, `touch` 0.9163 → 0.1863, `lift` 0.8045 → 0.1831, 3-5바퀴 `touch` 0.917-0.920 → 0.186. 1바퀴만 0.9154 → 0.8098 로 따라간다. elbow·pan 의 차이는 0.03 이하다.
+- `suction miss` 는 `distance=<값> limit=0.04` 형식이다(`target=` 필드 없음). A 18건 0.3473-1.1160, B 24건 중 1바퀴 세 건만 0.0771·0.0771·0.0669 이고 나머지 21건은 0.34-1.24 다. **0.04-0.07 사이는 A 에 0건**이다.
+- `ik_failed` 2건은 B 의 deck 쪽이다: `phase=above_slot target=[3.1493, 0.5822, 1.0473] count=1`, `… target=[3.2608, 0.4561, 0.9934] count=60`.
+
+### `deck full` 계수 결함
+
+`placed` 가 B 6건(칸 1·2·3·4·5·1)인데 **봉투는 벨트 끝 자리 그대로**다(A 마지막 `[2.8131, 0.9952, 0.7550]` sim 273.833, B 마지막 `[2.8136, 0.9954, 0.7550]`). `in_slot=False` 인데도 칸이 찬 것으로 세고 있다. **계수 결함으로 확정한다**(시뮬 판정).
+
+### A 는 `master02` 12e 와 값이 같다 — 기계 간 결정론 1회 관측
+
+- elbow 뒤집힘 4건의 `want`·`have` 가 소수 **넷째 자리까지** 같다.
+- `ready` 실패 `error_m` 0.3881·0.3938 이 같다. `max_joint_diff_rad` 범위 0.5052-3.2945 가 같다.
+- touch 쌍별 최대 impulse 160.38·146.90·19.93·6.78·8.13·1.54·4.32·0.44 가 같다(upper_arm↔`Belt/Surface` 만 11.85 대 11.75).
+- 건수는 다르다(12e 는 `rtf` 0.788 로 느렸다). **1회 관측이라 결정론은 미확인이다.**
+
+### 캡처 판독 — 12d-v 의 "가르지 못한다" 를 닫는다
+
+`--view ur5` 로 같은 카메라·화각에서 찍은 `shots/a-loop-125944.png` 와 `shots/b-loop-130542.png` 를 나란히 놓고 읽었다(기록(마2보조)).
+
+- **A 는 굵은 회색 기둥 윗면 모서리에 상완이 걸쳐 있다**(팔꿈치가 기둥 윗면 바로 위). B 는 기둥이 가늘고 팔 전체가 기둥 옆·위 공중에 서 있어 상완이 어디에도 얹히지 않는다.
+- A 는 어깨·상완이 왼쪽 흰 벽면보다 앞(카메라 쪽)이고 팔꿈치가 벽 모서리 근처다. B 는 팔이 벽면보다 오른쪽·뒤라 겹치지 않는다. "앞/뒤" 는 **이 한 각도에서의 상대 위치**다.
+- 두 장 다 deck 의 파란 칸 다섯이 비어 있고 봉투를 들고 있지 않다. A 하단에만 배너 `getSimulationTimeMonotonicAtTime: no data found for time 9048/30, returning current sim time` 가 있다.
+- 영상 관측(맥마클1): 팔이 내려앉는 것이 아니라 **버티다 못 가는** 쪽이다.
+- **따라서 위 12d·12e 절의 "이 뷰로는 윗면에 닿음과 모서리에 끼임을 가르지 못한다" 는 닫힌다: A 는 윗면 모서리에 걸쳐 있다.**
+
+캡처·녹화: **있다.** `master01` `$HOME/markle_tmp/p12f/`(저장소 밖): `rec-a.mp4` 4,532,817 B(`a7c70e3f…`), `rec-b.mp4` 4,416,847 B(`b07f75f6…`), 캡처 45장(`SHA256SUMS` 의 sha256 `63b811b1…`), 로그 `12f-a.log` 1,518,591 B(`3455133b…`)·`12f-b.log` 1,599,538 B(`ce807ed0…`)·`kit-a.log`(`a77e26af…`)·`kit-b.log`(`387d5d5a…`). 경로는 그 디렉토리 기준 상대경로다. 정리 뒤 프로세스 0, tmux 는 이름으로 `kill-session`, VRAM 309 MiB.
+
+### 판정과 남는 것
+
+확정된 것: **기둥은 원인이었다**(upper_arm↔`Pedestal` 74/160.38 → 0, 전체 최대 impulse 160 → 52.7). **elbow 가지 뒤집힘은 원인이 아니라 결과다**(A 4 → B 0, 시드 다중화 후보는 보류). **`deck full` 계수 결함**. **기계 간 결정론은 1회 관측이라 미확인.**
+
+남는 것(해석, 미검증): 기둥을 치워도 **벨트 쪽은 안 풀린다**(`touch` A 0/5·B 0/6, `suction on` 0). 실습12(base 0.45·ready 1.0)에서도 1바퀴만 벨트 쪽 잔차 0.065-0.072 였고 2바퀴부터 0.23-0.38 이었다. 즉 **"`ready` 에서 출발하면 벨트 쪽 접근이 안 풀린다"** 가 남는다. 받침대는 Lula 모델에 없는데 B 에서만 `ik_failed`·`max_joint_diff` 가 달라진 것은 "막히지 않아 다른 관절 상태에 도달해 시드가 바뀌었다" 는 자료로 본다(미검증). `--end-zone` 은 계산으로 후보에서 뺐다(줄이면 벨트 끝면 통과 높이 +0.050 → +0.024).
+
+다음 회차 **12g**: `--ur5-ready "4.0672 0.7415 0.7939"`(기동 자세의 TCP, base 에서 0.839 m), 나머지는 12f B 그대로, C 한 회차(대조군 = 12f B). **풀리면 TCP 위치 문제, 안 풀리면 관절 자세(시드) 문제다.** 비전 합의 뒤 확정·실행.
+
 ## 해석과 그 철회 (관측 세션)
 
 - 받침대 고정(핀) 문제는 해소됐고, 실패 모드가 IK 도달 범위 문제에서 **TCP 수렴 실패**로 바뀌었다. [L3 팔·인식 runbook](../runbooks/l3-arm-perception.md) RC-2 표의 "#324 뒤 재실행 대기" 칸이 채워졌다.
