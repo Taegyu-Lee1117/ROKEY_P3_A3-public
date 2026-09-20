@@ -71,14 +71,15 @@
 **5 단계(집기)는 0/5 다.** 흡착이 한 번도 켜지지 않았다. 봉투는 움직이지 않았다.
 `suction on` 0줄, `suction miss` 22줄(첫 값 0.0716 > 0.04), `placed … in_slot=False` 5줄이다.
 
-`error_m` 은 **단계와 무관하지 않다. 바퀴마다 다르다**(실습12 로그의 phase 줄을 바퀴별로 세어 본 것).
+`error_m` 은 **바퀴마다 다르다.** 1바퀴는 0.065–0.072, 2–6바퀴는 0.23–0.38 이다(실습12 로그를 바퀴별로 셈).
 
 | 바퀴 | 시작 자세 | 벨트 쪽 phase 의 `error_m` |
 | --- | --- | --- |
 | 1 | 기동 자세 `[4.07, 0.74, 0.44]` | 0.065–0.072 |
 | 2–6 | `ready [3.05, 0.55, 1.00]` | 0.23–0.38 |
 
-- 벨트 쪽 phase 4개는 6바퀴 모두 실패다. 2–5바퀴의 `touch` 는 `[2.86, 0.81, 1.04]` 근처에서 멈춘다. 목표(봉투 위)보다 y 가 0.18 모자라고 z 가 내려가지 않는다.
+- 벨트 쪽 phase 4개는 6바퀴 모두 실패다. y 가 0.18 모자라고 z 가 내려가지 않는다.
+- 2–5바퀴의 `touch` 는 `[2.86, 0.81, 1.04]` 근처에서 멈춘다. 이 좌표는 아래 12c 절에서 쓴다.
 - 상판 쪽은 바퀴마다 나아져 5바퀴째(칸 5)는 네 phase 모두 `reached`(0.0001–0.0014)다. `ready` 는 6/6 이다.
 - `steps` 와 성공은 무관하다(359 성공, 30 실패).
 - UR5 관절: stiffness 5.778e+04(0–2)·2.176e+04(3–5), damping 229/231/87, max_effort 150(손목 28), 한계 ±2π(elbow ±π). M0609 팔은 stiffness 5.73e+09·max_effort 1e+08 이다. Kit 의 drive·limit 경고는 0건이다.
@@ -191,7 +192,8 @@ ros2 topic hz /isaac/pharmacy/belt_observation
 - `ros json topics pub=` 에 `/isaac/pharmacy/belt_observation` 이 더해진다. hz 는 약 5 다.
 - JSON `seq` 가 메시지마다 증가한다. 같거나 줄면 실패다.
 - 종단에 정착하면 `pouch_zone=2`(종단 구역)·`pouch_motion=2`(멈춤)·`belt_command_applied=2`(정지 명령). 이송 중에는 1(벨트 위)·1(움직임)·1(구동 명령).
-- `mode` 는 기본이 2(SIM_SENSOR)다. 스텁 회수(`pick_notice`·stand-in) **뒤부터 다음 배출까지만** 1(STUB)이다. 배출이 한 번도 없었으면 유휴 값은 `mode=2`·`occupancy=1` 이다(9/20 실습15 관측과 같다).
+- `mode` 기본은 2(SIM_SENSOR)다. 스텁 회수(`pick_notice`·stand-in) 뒤에만 잠깐 1(STUB)이다.
+- 배출이 한 번도 없었으면 유휴는 `mode=2`·`occupancy=1` 이다(9/20 실습15 관측과 같다).
 - 스택 없이 스테이지만 띄우면 `dispensed=0` 이라 전이(배출 → 이송 → 정착)는 볼 수 없다. 전이까지 보려면 스택을 붙인다. launch 짝은 [통합·정비의 스택 조합 문서](l3-stack-combos.md)를 따른다(`tools/demo_v2.sh` 로는 이 짝을 켤 수 없다).
 - `belt_command_applied` 가 계속 0 이면 구동 속성을 읽지 못하는 것이다. 결과로 기록한다.
 
@@ -236,17 +238,20 @@ find ~/markle_tmp/custom-assets -maxdepth 4 | head
 
 - 토큰이 없으면 재범님이 dev01·master01 사본을 넣어 준다. 관측자가 할 일이 아니다.
 - **지금 필요한 자작 파일은 `material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd` 하나다.** M0617 은 `b9ba0d6` 에서 씬에서 빠져 `prepare_hospital_scene.py` 가 요구하지 않는다(9/20 병원 씬 레인 확인).
-- 그 파일과 Isaac 5.1 자산(`hospital.usd`·`ConveyorBelt_A24.usd`·`ridgeback_ur5.usd`)이 이미 장비에 있으면 위 ZIP 을 받지 않아도 된다. master02 의 `/home/rokey/Downloads/Collected_hopital_custome` 에 넷 다 있다(9/20 확인).
-- 그 경우 ZIP sha256 대조는 해당 없다. **쓴 경로와 파일의 sha256 을 기록**한다.
+- 그 파일과 Isaac 5.1 자산이 장비에 있으면 ZIP 을 받지 않는다. **쓴 경로와 파일의 sha256 을 적는다**(ZIP sha256 대조는 해당 없다).
+- master02 는 `/home/rokey/Downloads/Collected_hopital_custome` 에 넷 다 있다(9/20 확인). 자산은 `hospital.usd`·`ConveyorBelt_A24.usd`·`ridgeback_ur5.usd` 다.
+- **아래 절들이 쓰는 두 경로를 여기서 셸 변수로 잡는다**: `C=<자작 자산 폴더>`, `I=<Assets/Isaac/5.1>`.
 - Isaac 자산 루트는 `Isaac/`·`NVIDIA/` 를 가진 `Assets/Isaac/5.1` 이다. 로컬 사본이 있으면 그 경로를 쓴다. 없으면 공개 서버 URL 을 `--isaac-assets-root` 에 준다. URL 이면 기동 때 내려받느라 느릴 수 있다(미확인).
 
-### 2. 오프라인 선행 점검 (Isaac 아님, usd-core)
+### 2. 오프라인 선행 점검 (앱 없이, `pxr` 만)
 
 ```bash
-python3 sim/standalone/prepare_hospital_scene.py --custom-assets ~/markle_tmp/custom-assets \
-  --isaac-assets-root <Assets/Isaac/5.1> --output /tmp/p3-hospital.usda
+python3 sim/standalone/prepare_hospital_scene.py --custom-assets "$C" \
+  --isaac-assets-root "$I" --output /tmp/p3-hospital.usda
+# usd-core 가 있으면 이 줄, 없으면 아랫줄(Isaac 파이썬에는 pxr 이 있고 앱은 안 뜬다)
 python3 sim/standalone/hospital_scene_check.py /tmp/p3-hospital.usda --hospital-v2 > /tmp/p3-rc4-check.json \
-  || echo "usd-core 없음 — 2절을 건너뛴다"
+  || ~/isaacsim/python.sh sim/standalone/hospital_scene_check.py /tmp/p3-hospital.usda --hospital-v2 \
+     > /tmp/p3-rc4-check.json
 [ -s /tmp/p3-rc4-check.json ] && python3 -c "import json; r=json.load(open('/tmp/p3-rc4-check.json'))['composed']; \
 print({k: r[k] for k in ('deactivated','deactivate_missing','rigid_off','rigid_off_missing','rigid_bodies_enabled')}); \
 print('footprint', r['footprint']); print('views', {k: v['hits'] for k, v in r['views'].items()})"
@@ -255,7 +260,7 @@ print('footprint', r['footprint']); print('views', {k: v['hits'] for k, v in r['
 **어긋나면 Isaac 을 띄우지 않는다.** 값을 그대로 보고하고 멈춘다.
 기대: `deactivated 50`, `deactivate_missing []`, `rigid_off 22`, `rigid_off_missing []`, `rigid_bodies_enabled 0`, `footprint []`, 세 시점 `hits []`.
 9/20 에 병원 씬 레인이 같은 점검을 돌려 이 값을 봤다(Isaac 아님).
-- `usd-core` 가 없으면 이 단계를 건너뛴다. 점검이 종료 코드 2 로 끝나고 JSON 이 빈다(`pip install usd-core`, Isaac 파이썬이 아니다).
+- `usd-core` 가 없으면 점검이 종료 코드 2 로 끝나고 JSON 이 빈다. 그때는 **건너뛰지 말고 위 대체 줄(Isaac 파이썬)로** 돌린다. Isaac 파이썬에는 `pxr` 이 있고 이 점검은 앱을 띄우지 않는다.
 - 값만 본다. 자산 참조가 일부 안 풀리면 stderr 에 `Could not open asset …` 경고가 여러 줄 나오지만 점검값과 무관하다.
 
 ### 3. 본 실행
