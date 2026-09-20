@@ -536,8 +536,22 @@ class OrchestratorNode(Node):
             elif isinstance(command, trip_fsm.ReloadStores):
                 self._reload_stores()
             elif isinstance(command, trip_fsm.Note):
-                log = self.get_logger()
-                {'info': log.info, 'error': log.error}.get(command.level, log.warning)(command.text)
+                self._note(command)
+
+    def _note(self, command):
+        """Note 를 로그로 남긴다. **수준마다 호출 지점이 달라야 한다.**
+
+        rclpy 의 로거는 호출 지점(파일·줄)마다 severity 를 기억하고, 같은 지점에서 다른 수준으로
+        부르면 `ValueError: Logger severity cannot be changed between calls` 를 던진다. 한 줄에서
+        수준을 골라 부르면 두 번째 수준이 나오는 순간 노드가 죽는다(9/20 실습13, #240).
+        """
+        log = self.get_logger()
+        if command.level == 'info':
+            log.info(command.text)
+        elif command.level == 'error':
+            log.error(command.text)
+        else:
+            log.warning(command.text)
 
     def _stamp(self, seconds):
         """명령에 snapshot stamp 가 있으면 그 sim 시각, 없으면 지금."""
