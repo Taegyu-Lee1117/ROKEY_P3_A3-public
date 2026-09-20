@@ -146,7 +146,7 @@ preset 은 **인자 기본값만** 바꾸고, 명령줄에 적은 인자가 이�
 | `selfdemo-refill` | v1 | selfdemo, 배출·보충 무한 | 1e5, 1e4, 5e4 | — |
 | (없음) | v1 | selfdemo, 배출 무한(`--loop 0`), 로봇 인자가 있으면 보충도 무한 | 1e7, 1e5, 1e8(`2b846f2` 기본, v1 비교 G-1 미실행) | — |
 
-모든 preset 공통 기본: 벨트 몸체 `--belt-body xform`, 접촉 기록 켬(`--no-contact-log` 로 끔, 같은 쌍은 `--contact-log-every-s`(기본 2.0 sim s)마다 한 줄 — 진단 때만 0.05–0.1 로 줄인다), `rail_overlap` 기록 12 업데이트마다(`--rail-overlap-every`), 놓은 약통 되돌림 `--respawn-delay-s 2.0`, 잡기 거리 `--hold-distance 0.08`, 물리·렌더 1/60 s. 시연 카메라는 v2 preset 만 켠다(`--view none` 으로 끔). 발표 반반 화면은 `--window-half left`(#212, 창·렌더 해상도를 화면 절반으로, master02 내장 패널은 `--screen-size 2048 1152`).
+모든 preset 공통 기본: 벨트 몸체 `--belt-body xform`, 접촉 기록 켬(`--no-contact-log` 로 끔, 같은 쌍은 `--contact-log-every-s`(기본 2.0 sim s)마다 한 줄 — 진단 때만 0.05–0.1 로 줄인다. 부하 관측 1회(실습13c, 창 모드·녹화 동시, `0.05`): 접촉 줄 약 1,100 줄/s, 로그 합계 분당 약 33 MB, Isaac RSS 분당 약 27 MB(기동 구간 제외). 같은 창 모드·녹화라도 인자 없이 돈 13b 는 평평했다(0.9 MB/분, 7분 표본). 무엇이 메모리를 들고 있는지는 아직 안 갈렸다 — 접촉 기록 쪽 파이썬 코드에는 쌓이는 것이 없다(쌍 수만큼의 dict 둘). 20분 안쪽 진단 회차에서만 쓴다), `rail_overlap` 기록 12 업데이트마다(`--rail-overlap-every`), 놓은 약통 되돌림 `--respawn-delay-s 2.0`, 잡기 거리 `--hold-distance 0.08`, 물리·렌더 1/60 s. 시연 카메라는 v2 preset 만 켠다(`--view none` 으로 끔). 발표 반반 화면은 `--window-half left`(#212, 창·렌더 해상도를 화면 절반으로, master02 내장 패널은 `--screen-size 2048 1152`).
 
 ### 실습별 확인 (Simu 레인 요지)
 
