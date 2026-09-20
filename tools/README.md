@@ -115,6 +115,26 @@ tools/demo_v2.sh down      # browser·cap·web·stack·arm 에 C-c → 다 내�
 - 경로·도메인·자산·재고 파일은 전부 환경 변수다(`tools/demo_v2.sh env` 로 본다, 목록은 스크립트 머리 주석).
 - 검증: GPU 없는 docker(`p3-verify/jazzy-tmux:local`)에서 스테이지·팔을 가짜로 바꿔(`P3_STAGE_CMD`·`P3_ARM_CMD`) up/status/down 과 멈춤 셋을 봤다. 실물(master02)은 마클2 실습9.
 
+## 시연 창 배치 (`demo_window_layout.py`)
+
+발표 화면을 반반으로 쓴다(왼쪽 Isaac, 오른쪽 웹, 재범 9/18). `tools/demo_v2.sh up` 이 끝난 뒤 발표자가 한 번 돌린다.
+`demo_v2.sh` 는 건드리지 않는다(9/21 시연 보호: preset·stub_loop·demo_v2.sh 는 시연 끝까지 그대로다).
+
+```bash
+python3 tools/demo_window_layout.py            # Isaac 창을 왼쪽 반, 웹 창을 오른쪽 반으로 옮기고 올린다
+python3 tools/demo_window_layout.py --list     # 창이 안 잡히면 제목·WM_CLASS 목록부터 본다
+```
+
+- 설치가 필요 없다. python3 표준 라이브러리 `ctypes` 로 `libX11` 을 부른다(master01·master02 에 wmctrl·xdotool 이 없다).
+  실습9 에서 마클2 가 같은 방법으로 firefox 를 옮겼다. `gi` 의 Wnck 로도 되지만(9/20 새벽 master01 관측 세션) 여기서는 쓰지 않는다.
+- **우리 두 창만** 옮기고 올린다. 다른 창은 최소화하지 않는다(남의 창이다).
+- 자리는 `_NET_WORKAREA`(위 막대를 뺀 영역)를 그대로 반으로 나눈 값이다. 그 속성이 없으면 `--screen W H`, 그것도 없으면 화면 크기를 쓴다.
+  `--screen` 에 기본값은 없다(호스트마다 다르다: master01 1920x1080, master02 2048x1152). 준 값이 그대로 쓰인다.
+- 창 관리자가 요청과 다르게 놓을 수 있다(마클2 9/18 master02: 요청 y 0 → 실제 +9). 고치지 않고 배치 뒤 **실제 좌표를 다시 읽어** 한 줄로 찍는다.
+  9/20 새벽 master01(1920x1080)에서 관측 세션이 **손으로** 놓은 값은 Isaac 66,32 894x1048 / firefox 1026,32 894x1048 이었다. 규칙이 아니라 그때 값이다.
+- 창은 제목(`_NET_WM_NAME`·`WM_NAME`)과 `WM_CLASS` 로 고른다. 기본 식은 master02 실측이다: Isaac `isaacsim|isaac ?sim`, 웹 `navigator`(firefox 대화상자 `Firefox` 와 가른다). 다르면 `--isaac`·`--web` 으로 준다.
+- 창을 못 찾거나 `libX11`·`DISPLAY` 가 없으면 아무것도 옮기지 않고 이유와 손으로 하는 법(Isaac 창에 Super+←, 웹 창에 Super+→)을 찍고 종료 코드 3 으로 끝난다.
+
 ## run 디렉토리 집계
 
 `aggregate_runs.py` 는 `event_logger` 의 run 디렉토리 하나를 protocol 의 지표로 모은다.
