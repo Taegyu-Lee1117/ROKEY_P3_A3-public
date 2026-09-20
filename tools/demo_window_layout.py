@@ -26,6 +26,7 @@ import ctypes
 import ctypes.util
 import re
 import sys
+import time
 
 # master02 실측(마클2 9/18 실습9, GNOME 46 X11/mutter):
 #   Isaac  제목 'Isaac Sim Python 5.1.0', WM_CLASS ("IsaacSim" "Isaac Sim Python 5.1.0")
@@ -38,6 +39,17 @@ HINT = '손으로: Isaac 창을 누르고 Super+←, 웹 창을 누르고 Super+
 #: "요청이 통째로 무시됨"(관측: x 가 877 px 어긋남)은 걸리게 잡은 값이다. 실습 관측이 쌓이면 줄인다.
 POSITION_TOLERANCE = 80
 SIZE_TOLERANCE = 120
+#: 옮기기 전에 빼야 하는 창 상태. 최대화·타일·전체화면이면 창 관리자가 옮기기를 무시하거나 되돌린다.
+BLOCKING_STATES = ('_NET_WM_STATE_MAXIMIZED_VERT', '_NET_WM_STATE_MAXIMIZED_HORZ', '_NET_WM_STATE_FULLSCREEN',
+                   '_NET_WM_STATE_TILED_LEFT', '_NET_WM_STATE_TILED_RIGHT',
+                   '_NET_WM_STATE_TILED_TOP', '_NET_WM_STATE_TILED_BOTTOM')
+SOURCE_PAGER = 2            # EWMH 보낸 쪽 표시. 창 관리자는 도구(pager)의 요청을 응용의 요청보다 너그럽게 받는다
+#: 좌표를 클라이언트 창 기준으로 읽으라는 중력. 프레임(장식)을 좌표에 더하지 않는다.
+#: master01 은 _NET_FRAME_EXTENTS 가 0,0,37,0 이라 기본 중력이면 y 가 37 px 내려갔다(9/20 요청 32 → 실제 69).
+#: Wnck 방식이 요청=실제였던 것도 STATIC 으로 보냈기 때문이다(맥마클1 확인).
+GRAVITY_STATIC = 10
+STATE_WAIT_S = 1.0
+SETTLE_WAIT_S = 2.0
 
 
 def halves(area):
@@ -45,6 +57,16 @@ def halves(area):
     x, y, w, h = area
     left = w // 2
     return (x, y, left, h), (x + left, y, w - left, h)
+
+
+def move_flags(gravity=GRAVITY_STATIC, source=SOURCE_PAGER):
+    """_NET_MOVERESIZE_WINDOW 의 data.l[0]: gravity | x·y·w·h 를 준다는 비트 | 보낸 쪽 표시."""
+    return gravity | (1 << 8) | (1 << 9) | (1 << 10) | (1 << 11) | (source << 12)
+
+
+def states_to_clear(names):
+    """지금 창 상태 이름들 중 옮기기를 막는 것만(순서 유지)."""
+    return [name for name in names if name in BLOCKING_STATES]
 
 
 def verdict(requested, actual, position_tolerance=POSITION_TOLERANCE, size_tolerance=SIZE_TOLERANCE):
@@ -111,6 +133,8 @@ class X11:
         x.XDisplayWidth.argtypes = [ctypes.c_void_p, ctypes.c_int]
         x.XDisplayHeight.argtypes = [ctypes.c_void_p, ctypes.c_int]
         x.XSendEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long, ctypes.c_void_p]
+        x.XGetAtomName.restype = ctypes.c_char_p
+        x.XGetAtomName.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
         x.XGetGeometry.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong),
                                    ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int),
                                    ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_uint),
@@ -170,8 +194,17 @@ class X11:
         s = self.x.XDefaultScreen(self.d)
         return (0, 0, self.x.XDisplayWidth(self.d, s), self.x.XDisplayHeight(self.d, s))
 
-    def unmaximize(self, wid):
-        """EWMH: _NET_WM_STATE 에서 최대화 둘을 뺀다(0 = remove). 최대화된 창은 옮기기를 무시한다."""
+    def state_names(self, wid):
+        """_NET_WM_STATE 의 원자 이름들."""
+        names = []
+        for value in self.longs(wid, '_NET_WM_STATE'):
+            raw = self.x.XGetAtomName(self.d, ctypes.c_ulong(value))
+            if raw:
+                names.append(raw.decode('ascii', 'replace'))
+        return names
+
+    def client_message(self, wid, kind, data):
+        """루트로 보내는 EWMH 요청(SubstructureRedirect|SubstructureNotify)."""
         class ClientMessage(ctypes.Structure):
             _fields_ = [('type', ctypes.c_int), ('serial', ctypes.c_ulong), ('send_event', ctypes.c_int),
                         ('display', ctypes.c_void_p), ('window', ctypes.c_ulong), ('message_type', ctypes.c_ulong),
@@ -183,14 +216,36 @@ class X11:
         event = Event()
         event.xclient.type = 33                         # ClientMessage
         event.xclient.window = wid
-        event.xclient.message_type = self.atom('_NET_WM_STATE')
+        event.xclient.message_type = self.atom(kind)
         event.xclient.format = 32
-        event.xclient.l[0] = 0
-        event.xclient.l[1] = self.atom('_NET_WM_STATE_MAXIMIZED_VERT')
-        event.xclient.l[2] = self.atom('_NET_WM_STATE_MAXIMIZED_HORZ')
-        event.xclient.l[3] = 1                          # 보낸 쪽: 일반 응용
+        for index, value in enumerate(data[:5]):
+            event.xclient.l[index] = value
         mask = (1 << 19) | (1 << 20)                    # SubstructureNotify | SubstructureRedirect
         self.x.XSendEvent(self.d, self.root, 0, mask, ctypes.byref(event))
+        self.x.XFlush(self.d)
+
+    def clear_states(self, wid):
+        """옮기기를 막는 상태(최대화·타일·전체화면)를 빼 달라고 하고, 빠질 때까지 기다린다. 남은 것을 돌려준다."""
+        blocking = states_to_clear(self.state_names(wid))
+        for name in blocking:                           # 0 = remove, 한 번에 둘까지라 하나씩 보낸다
+            self.client_message(wid, '_NET_WM_STATE', [0, self.atom(name), 0, SOURCE_PAGER, 0])
+        deadline = time.monotonic() + STATE_WAIT_S
+        while blocking and time.monotonic() < deadline:
+            time.sleep(0.05)
+            blocking = states_to_clear(self.state_names(wid))
+        return blocking
+
+    def settle(self, wid, limit=SETTLE_WAIT_S):
+        """창 관리자가 자리를 잡을 때까지: geometry 가 연속 두 번 같으면 그 값."""
+        deadline = time.monotonic() + limit
+        last = None
+        while time.monotonic() < deadline:
+            now = self.geometry(wid)
+            if now is not None and now == last:
+                return now
+            last = now
+            time.sleep(0.1)
+        return last
 
     def geometry(self, wid):
         """창의 실제 (x, y, w, h). 화면 기준 좌표로 옮겨 읽는다. 창 관리자가 요청과 다르게 놓을 수 있다."""
@@ -206,12 +261,24 @@ class X11:
         return ax.value, ay.value, w.value, h.value
 
     def place(self, wid, rect):
+        """창 관리자에게 옮겨 달라고 요청한다. (남은 막는 상태, 자리 잡은 뒤 geometry).
+
+        관리 중인 창에 XMoveResizeWindow 를 직접 부르면 mutter 는 무시하거나 되돌린다(9/20 master01).
+        그래서 EWMH _NET_MOVERESIZE_WINDOW 로 요청하고, 그래도 안 되면 옛 방식으로 한 번 더 해 본다.
+        """
         x, y, w, h = rect
-        self.unmaximize(wid)
-        self.x.XSync(self.d, 0)
-        self.x.XMoveResizeWindow(self.d, wid, x, y, w, h)
+        left = self.clear_states(wid)      # 이번 실패의 원인은 아니었다(둘 다 최대화 아님). 방어로 둔다
+        self.client_message(wid, '_NET_MOVERESIZE_WINDOW', [move_flags(), x, y, w, h])
+        self.client_message(wid, '_NET_ACTIVE_WINDOW', [SOURCE_PAGER, 0, 0, 0, 0])
         self.x.XRaiseWindow(self.d, wid)
         self.x.XFlush(self.d)
+        got = self.settle(wid)
+        if not verdict(rect, got)[0]:                   # 요청을 안 받는 창 관리자용 폴백
+            self.x.XMoveResizeWindow(self.d, wid, x, y, w, h)
+            self.x.XRaiseWindow(self.d, wid)
+            self.x.XFlush(self.d)
+            got = self.settle(wid)
+        return left, got
 
     def close(self):
         self.x.XCloseDisplay(self.d)
@@ -245,10 +312,14 @@ def main(argv=None):
             if wid is None:
                 missing.append(label)
                 continue
-            if not args.check_only:
-                x11.place(wid, rect)
-            x11.x.XSync(x11.d, 0)
-            got = x11.geometry(wid)
+            stuck = []
+            if args.check_only:
+                got = x11.geometry(wid)
+            else:
+                stuck, got = x11.place(wid, rect)
+                if stuck:
+                    print(f'[demo_window_layout] {label}: 창 상태 {stuck} 가 안 빠졌다'
+                          '(최대화·타일이면 옮기기가 막힌다)')
             # 창 관리자가 위 막대·그림자를 맞추느라 몇 픽셀 밀 수 있다. 고치려 들지 않고 실제 값을 적는다.
             shown = f'{got[0]},{got[1]} {got[2]}x{got[3]}' if got else '읽지 못함'
             ok, why = verdict(rect, got)
