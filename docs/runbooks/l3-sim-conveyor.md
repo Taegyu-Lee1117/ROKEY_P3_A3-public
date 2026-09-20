@@ -121,12 +121,14 @@ ROS 가 붙는 경우만(미확인): Isaac 이 selfdemo 에서도 TF 를 내는�
 | `ur5 ik_failed phase=<이름>` 이 특정 단계에서만 | 그 단계의 보간점이 도달 범위·자세 제약 밖이다 | 실패한 `phase=` 과 바로 앞 `ur5 phase=… target=… steps=…`·`tcp=`, `count=` |
 | `ur5 TIMEOUT phase=… error_m=…` | 시한(`--phase-timeout-s` 5 s) 안에 공차(`--tcp-tolerance` 0.01 m)에 못 들어왔다 | 같은 단계에서 `error_m` 이 줄고 있었는지 |
 | `ur5 suction miss distance=… limit=0.04` | 흡착 시점에 TCP–봉투가 4 cm 밖이다 | `distance` 값. 0.04–0.10 이면 접근 깊이(`--clearance` 0.06), 1 m 이상이면 아직 위치 문제 |
-| `ur5 suction on` 은 있는데 `pouch picked_by=ur5 … off_belt` 가 없음 | 쥔 봉투가 아직 벨트 부피 안이다(#251). 벨트 점유가 안 풀려 다음 배출이 없다 | `belt note=` 유무, 종료 줄 `dispensed=`, lift 단계의 `target=` z |
+| `suction on` 인데 `off_belt` 없음 | 쥔 봉투가 아직 벨트 안이다(#251). 다음 배출이 없다 | `belt note=`, 종료 줄 `dispensed=`, lift 단계 `target=` z |
 | `ur5 placed deck_slot=N in_slot=False` | 칸 안에 안 들어갔다 | `pouch=` 좌표와 칸 번호. 칸 크기는 0.14×0.11×0.04 |
-| `dispense … message=pool_exhausted` 또는 `dispensed=1` 로 끝 | 봉투가 상판에 남아 풀이 비었거나 벨트 점유가 안 풀렸다 | `pool=… in_use=[…]`, `ur5 deck full …` |
+| `dispense … message=pool_exhausted` | 봉투가 상판에 남아 풀이 비었다 | `pool=… in_use=[…]`, `ur5 deck full …` |
+| `dispensed=1` 로 끝남 | 벨트 점유가 안 풀려 배출이 멈췄다 | 위 `off_belt` 줄과 같이 본다 |
 | `physics_view lost by timeline STOP` | Kit 내부 STOP. 복구 로직이 돈다 | `count=`, `physics_view recovered updates=…`, 그 앞 tick 의 trace 덤프 |
 
-거리(스테이지 기본값에서 **계산, 실측 아님**): 받침대에서 대기 TCP 0.585 m, 벨트 끝 봉투 0.697 m, 그 위 접근점 0.728 m, 상판 칸 0.569–0.622 m. UR5 도달 범위는 약 0.85 m 다. 9/20 실패 때는 로봇이 원점이라 같은 점이 0.90 m 였다.
+거리(**계산, 실측 아님**). UR5 도달 범위는 약 0.85 m 다.
+받침대에서 대기 TCP 0.585 m, 벨트 끝 0.697 m, 접근점 0.728 m, 상판 칸 0.569–0.622 m. 9/20 원점 기준이면 같은 점이 0.90 m 였다.
 
 **동작을 바꾸는 인자는 슬롯에서 임의로 쓰지 않는다**(`--tcp-tolerance`, `--phase-timeout-s`, `--suck-distance`, `--clearance`, `--ur5-tcp-speed`). 원인을 좁히려고 바꾸려면 작전에 먼저 알리고, 바꾼 값을 run 기록에 남긴다.
 
@@ -171,25 +173,82 @@ ros2 topic echo /isaac/amr_1/gripper/state std_msgs/msg/String --once
 
 ## RC-4 병원 씬 이식 smoke (`hospital-v2`)
 
-목적: #259·#274·결정 22(`ridgeback_ur5` 는 살리고 WARN).
+목적: 병원 씬 위에서 조제실이 그대로 도는지 본다. 대상은 #259·#274·결정 22(`ridgeback_ur5` 는 살리고 WARN)다.
+아래 준비·오프라인 점검·팔 단발 2회는 병원 씬 레인(Simu 0917)이 준 문장이다.
+
+### 1. 자산 준비 (한 번만)
 
 ```bash
-python3 sim/standalone/prepare_hospital_scene.py --custom-assets <custom-assets> \
+# 이미 있으면 내려받지 않는다
+find "$HOME" -maxdepth 4 \( -name 'hospital-custom-assets-*.zip' -o -name 'm0617.usd' \) 2>/dev/null | head
+# 없으면 릴리스 자산을 받는다(저장소가 private 이라 토큰이 필요하다. master02 에는 gh 가 없다)
+curl -fL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
+  https://api.github.com/repos/jaebeom/ROKEY_P3_A3/releases/assets/571649529 \
+  -o ~/markle_tmp/hospital-custom-assets-20260918.zip
+# 해시를 대조한다. 다르면 멈춘다
+sha256sum ~/markle_tmp/hospital-custom-assets-20260918.zip
+cat "$P3_REPO/sim/scenes/hospital_assets.sha256"
+# 푼다(약 20 MB). <custom-assets> 는 푼 폴더다
+mkdir -p ~/markle_tmp/custom-assets
+unzip -q -o ~/markle_tmp/hospital-custom-assets-20260918.zip -d ~/markle_tmp/custom-assets
+find ~/markle_tmp/custom-assets -maxdepth 4 | head
+```
+
+- 토큰이 없으면 재범님이 dev01·master01 사본을 넣어 준다. 관측자가 할 일이 아니다.
+- 푼 폴더에 `m0617/m0617/m0617.usd`(같은 폴더의 SubUSDs 포함)와 `material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd` 가 있어야 한다. 없으면 `prepare_hospital_scene.py` 가 실패한다. 씬에서 M0617 이 빠졌어도(`b9ba0d6`) ZIP 구조는 그대로다.
+- Isaac 자산 루트는 `Isaac/`·`NVIDIA/` 를 가진 `Assets/Isaac/5.1` 이다. 로컬 사본이 있으면 그 경로를 쓴다. 없으면 공개 서버 URL 을 `--isaac-assets-root` 에 준다. URL 이면 기동 때 내려받느라 느릴 수 있다(미확인).
+
+### 2. 오프라인 선행 점검 (Isaac 아님, usd-core)
+
+```bash
+python3 sim/standalone/prepare_hospital_scene.py --custom-assets ~/markle_tmp/custom-assets \
   --isaac-assets-root <Assets/Isaac/5.1> --output /tmp/p3-hospital.usda
+python3 sim/standalone/hospital_scene_check.py /tmp/p3-hospital.usda --hospital-v2 > /tmp/p3-rc4-check.json
+python3 -c "import json; r=json.load(open('/tmp/p3-rc4-check.json'))['composed']; \
+print({k: r[k] for k in ('deactivated','deactivate_missing','rigid_off','rigid_off_missing','rigid_bodies_enabled')}); \
+print('footprint', r['footprint']); print('views', {k: v['hits'] for k, v in r['views'].items()})"
+```
+
+기대: `deactivated 50`, `deactivate_missing []`, `rigid_off 22`, `rigid_off_missing []`, `rigid_bodies_enabled 0`, `footprint []`, 세 시점 `hits []`.
+9/20 에 병원 씬 레인이 같은 점검을 돌려 이 값을 봤다(Isaac 아님).
+하나라도 어긋나면 **Isaac 을 띄우지 않고** 그 값을 보고한다. `usd-core` 가 없으면 이 단계를 건너뛴다(`pip install usd-core`, Isaac 파이썬이 아니다).
+
+### 3. 본 실행
+
+```bash
 "${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --preset hospital-v2 --base-usd /tmp/p3-hospital.usda \
   --order-pool "$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml" "${P3_ASSETS[@]}" \
   2>&1 | tee -i /tmp/p3-rc4.log
 ```
 
-- `<custom-assets>` 와 자산 루트는 현장 경로다(미확인). ZIP 해시는 `sim/scenes/hospital_assets.sha256` 과 대조한다.
+팔 노드는 실습7-a5·7-b 와 같은 팔 레인 명령으로 띄우고, 첫 L3 이므로 `-p v2_guarded_module_path:=false` 를 명시한다. **팔 v2 단발 2회**(원통 1회, 모듈 1회)를 돌린다. 병원 유무로 팔 경로가 달라지지 않는지가 이 smoke 의 핵심이다.
 
 볼 줄:
 - `scene base_usd=/tmp/p3-hospital.usda base_usd_sha256=<64 hex> meters_per_unit=1 up_axis=Z`
 - `base_scene usd=… {"deactivated": [50개], "missing": [], "rigid_off": 22, "articulations": [...], …}`
-- `WARN base_scene articulations this stage does not drive: [...]` 에 `ridgeback_ur5` 아래 경로가 나오는지
-- `WARN base_scene deactivate paths not found` 가 **없어야** 한다. 레이어가 덮어쓰기만 하는 50개가 자산에 실재한다는 뜻이다.
+- `WARN base_scene articulations this stage does not drive: […]` 에 **ridgeback 경로가 나와야 한다**(결정 22). 비어 있으면 그 자산이 안 풀린 것으로 본다
+- `WARN base_scene deactivate paths not found` 가 **없어야** 한다
+- `refill_ros released cell=… type=… target=round` 와 `… target=module` 각 1회(`target=none` 0)
+- `rail_overlap part=` 0줄, 팔 로그의 "레일이 밀려" 0줄
+- `contact … /World/P3Base/…` — 우리 로봇·약통이 병원 물체에 닿았는지. 있으면 그 prim 경로를 기록한다
+- 다른 셸에서 `ros2 topic info /clock -v` → 발행자 1(우리 스테이지). 2 면 씬 쪽 시계가 살아난 것이다(씬의 `Graph/ROS_Clock` 은 `b9ba0d6` 에서 빠졌다)
 
-판정:
-- 통과: 위 네 줄이 기대대로 나오고, 병원 씬 위에서도 준비 단계가 모두 `ok`.
-- 기록: `articulations` 전체, `missing` 경로(고치지 않음), 켜진 벨트 그래프 수(`hospital_scene_check.py`).
+`base_usd_sha256` 은 기록용이다. 준비된 씬에는 절대 경로가 박혀 기계·경로마다 값이 다르다. 기계 간 비교는 ZIP 해시와 `hospital_layout.usda` 의 git 판으로 한다.
+
+### 4. 화면·캡처
+
+캡처는 Isaac 창만 3 s 간격으로 찍고 원본은 `~/markle_tmp/shots/p16_*` 에 둔다. 문서에는 대표 2–4장만 줄여 올린다. 웹을 같이 띄우면 창이 겹치지 않게 먼저 배치한다.
+
+볼 것:
+1. 조제실(선반 넷·레일·M0609·조제기·수납통)이 병원 방 동쪽 끝에서 바닥에 붙어 서는가. 떠 있거나 파묻히지 않는가
+2. 끈 물건이 안 보이는가 — 의약품 캐비닛 2, 약병 24, 동쪽 벽 두 조각
+3. 우리 벨트가 그 벽 자리를 지나 홀로 나가고, 끝과 적재 자리가 바닥 위에 있는가
+4. 병원 컨베이어가 움직이지 않는가(모양은 남는다)
+5. 기본 카메라(overview)가 병원 벽·천장에 가리지 않는가
+
+### 5. 판정
+
+- 통과: 2절 기대값이 맞고, 3절 볼 줄이 모두 나오고, 병원 씬 위에서도 준비 단계가 전부 `ok` 이며 팔 단발 2회가 `target=round`·`target=module` 로 끝난다.
+- 기록: `articulations` 전체, `missing` 경로(고치지 않는다), `contact` 로 잡힌 병원 prim, `/clock` 발행자 수.
+- 비교 기준: 같은 날 같은 코드의 `demo-ros-refill-v2` 로그로 갈음한다. 없으면 병원 없이 한 번 더 돌린다.
 - 미확인: 병원 씬 위 RTF·물리 비용의 기준값, 참조 자산 단위가 겉보기 크기에 맞는지(`machine` 의 `unitsResolve` 등, 눈으로).
