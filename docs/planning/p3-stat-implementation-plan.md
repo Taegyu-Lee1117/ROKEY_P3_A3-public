@@ -130,7 +130,7 @@
 
 읽은 파일 범위에서 항공 배송의 완료를 확인하지 못했다. 이를 근거로 저장소 전체에 관련 파일이 전혀 없다고 단정하지 않는다. PR-A 착수 때 파일·브랜치 중복과 진행 중 작업을 추가 확인한다.
 
-**v1.2 시점 보충:** `0ab1337`에는 [STAT S0 계약](../architecture/stat-delivery-contract-v1.md), `stat_intake.py`, `stat_ledger.py`, `test_stat_intake.py`가 있다. 계약은 `proposed`이며 순수 Python S0와 후속 ROS/물리 범위를 구분한다. 조회 시 [PR #358](https://github.com/jaebeom/ROKEY_P3_A3/pull/358)의 stub·실행기는 OPEN이었다. 따라서 A/D를 처음부터 중복 구현하지 않고 해당 작업을 이어받는다. 파일 존재와 PR 작성자의 시험 보고를 이 검토의 실행 증거로 세지 않는다.
+**v1.2 시점 보충:** `0ab1337`에는 [STAT S0 계약](../architecture/stat-delivery-contract-v1.md), `stat_intake.py`, `stat_ledger.py`, `test_stat_intake.py`가 있다. 계약은 `proposed`이며 순수 Python S0와 후속 ROS/물리 범위를 구분한다. 조회 시 [PR #358](https://github.com/jaebeom/ROKEY_P3_A3/pull/358)의 stub·실행기는 OPEN이었다. 후속 검토 기준 main `95bb056`에서는 #358이 병합되어 `stat_dispatch.py`·`stat_stub.py`가 존재한다. 따라서 A/D를 처음부터 중복 구현하지 않고 해당 작업을 이어받는다. 파일 존재와 PR 작성자의 시험 보고를 이 검토의 실행 증거로 세지 않는다.
 
 ### 3.2 제안 파일 배치
 
@@ -141,7 +141,7 @@ docs/architecture/stat-delivery-contract-v1.md                 [존재, S0 propo
 docs/adr/XXXX-stat-order-and-resource-ownership.md              [신규]
 docs/adr/XXXX-stat-flight-stack.md                            [신규]
 src/rokey_p3_interfaces/{msg,srv,action}/Stat*.{msg,srv,action}  [신규 묶음]
-src/rokey_p3_orchestrator/rokey_p3_orchestrator/stat_dispatch.py [PR #358 진행 중]
+src/rokey_p3_orchestrator/rokey_p3_orchestrator/stat_dispatch.py [PR #358 병합됨; 후속 검토 기준]
 src/rokey_p3_orchestrator/rokey_p3_orchestrator/stat_custody.py  [신규]
 src/rokey_p3_orchestrator/rokey_p3_orchestrator/resource_lease.py[신규]
 src/rokey_p3_manipulation/rokey_p3_manipulation/stat_loader.py  [신규]
@@ -698,7 +698,12 @@ coarse UWB/추정 위치 → 근거리 마커·거리 기반 정렬 → 제한 �
 | B의 단순 실행형: Python backend | `examples/4_python_single_vehicle.py`와 `utils/nonlinear_controller.py`를 출발점으로 동일 프로세스 제어 가능 | ROS rotor 전송을 생략하는 비교 후보. 예제 제어기를 적재 기체의 검증된 제어기로 간주하지 않음 [PG15] |
 | C: Isaac 강체 힘/토크 | 물리 엔진에 더해 추력·센서·제어·고장 대응을 직접 구현 | 배선/시각화 대안 또는 별도 모델 연구. 구현·시험 범위에 맞춰 L0/L2/L3b 표기 |
 
-**A에는 서로 다른 두 통신 경로가 있다.** Pegasus↔PX4는 모의 센서와 actuator를 교환하는 MAVLink simulator 연결이다. 고정 버전 기본값은 `tcpin`, base port `4560`이며 단순히 MAVLink/UDP라고 고정하지 않는다. P3 aerial↔PX4는 임무 제어 경로다. 첫 후보는 외부 Jazzy 프로세스가 MAVSDK/MAVLink를 감싸는 방식이며, `px4_msgs`+uXRCE-DDS Agent는 대안이다. 후자를 선택할 때만 PX4·메시지 정의·Agent 호환성을 추가로 고정한다. 설치·포트·종료·재연결 검증 전에는 둘 다 실행 준비 완료로 표시하지 않는다. [PG5], [PX1]
+**A에는 simulator 통신과 임무 통신이 있다.**
+
+- Pegasus↔PX4는 모의 센서와 actuator를 교환하는 MAVLink simulator 연결이다. 고정 버전 기본값은 `tcpin`, base port `4560`이며 vehicle ID에 따른 실제 endpoint를 확인한다. 단순히 MAVLink/UDP라고 고정하지 않는다. [PG5]
+- P3 aerial↔PX4는 임무 제어 경로다. 첫 후보는 외부 Jazzy 프로세스가 MAVSDK/MAVLink를 감싸는 방식이다. `px4_msgs`+uXRCE-DDS Agent는 대안이며, 이 경로를 선택할 때 PX4·메시지 정의·Agent 호환성을 추가로 고정한다. [PX1]
+
+두 경로 모두 설치·포트·종료·재연결 검증 전에는 실행 준비 완료로 표시하지 않는다.
 
 - 두 경로의 endpoint, system/component ID, writer와 허용 명령을 분리한다. MAVSDK와 ROS Offboard가 동시에 setpoint를 쓰지 않게 한다. QGroundControl 수동 시험도 writer 전환을 기록한다.
 - `Multirotor.update()`는 첫 backend의 `input_reference()`를 사용한다. backend를 배열에 더해 자동 중재가 되는 것으로 해석하지 않는다. PX4 경로에 관측용 ROS backend를 함께 둘 경우 `sub_control=false`와 순서를 검사한다. [PG4], [PG12]
@@ -713,7 +718,9 @@ coarse UWB/추정 위치 → 근거리 마커·거리 기반 정렬 → 제한 �
 | `S2-EV-SIM` | 별도 모의 odometry adapter의 pose·속도·covariance·지연·결손 | 외부 위치 융합 배선·좌표·지연/단절 반응 | 실제 카메라 VIO 또는 UWB 정확도 |
 | `S2-VIO` | 카메라/IMU에서 실제 estimator가 계산한 odometry | 해당 장면·조명·텍스처·가림 조건의 추정 성능 | 다른 병원·실물 장치의 자동 성능 보장 |
 
-Pegasus의 GPS 모델은 이미 시뮬 위치를 위경도로 재투영하고 위치 노이즈·bias를 더한다. 기본 fix type 3과 위성 수 10은 설정값이며, 병원 USD를 넣는 것만으로 전파 차폐가 반영되지 않는다. 따라서 처음부터 새 Fake GPS 발생기를 만들지 않는다. `PegasusInterface.set_global_coordinates()`로 장면 원점과 지리 원점을 대응시키고, 센서 생성·원점 적용 시점을 확인한다. 보고서의 `setting_global_coordinates`를 API명으로 복사하지 않는다. 완벽한 GPS 또는 즉시 arming을 보장하지도 않는다. [PG3], [PG14]
+**새 Fake GPS 발생기는 만들지 않는다.** Pegasus GPS 모델은 이미 시뮬 위치를 위경도로 재투영하고 위치 노이즈·bias를 더한다. 기본 fix type 3과 위성 수 10은 설정값이며, 병원 USD를 넣는 것만으로 전파 차폐가 반영되지 않는다.
+
+`PegasusInterface.set_global_coordinates()`로 장면 원점과 지리 원점을 대응시키고, 센서 생성·원점 적용 시점을 확인한다. 보고서의 `setting_global_coordinates`를 API명으로 복사하지 않는다. 완벽한 GPS 또는 즉시 arming을 보장하지도 않는다. [PG3], [PG14]
 
 GPS가 없어도 유효한 local position/velocity 추정과 선택한 모드 조건을 만족하면 Offboard를 구성할 수 있다. PX4 v1.14 계열 외부 비전 설정은 `EKF2_EV_CTRL`, `EKF2_HGT_REF`, `EKF2_EV_DELAY` 등을 사용하므로 `EKF2_AID_SRC` 한 줄을 버전 공통 처방으로 두지 않는다. 실제 firmware의 파라미터 목록·센서 offset·융합 축을 고정한다. Pegasus 카메라 출력만으로 VIO가 생기지 않으며 estimator·변환기·품질 감시가 필요하다. [PX1], [PX2]
 
@@ -731,6 +738,15 @@ Pegasus v5.1.0 릴리스는 2025-10-26이며 실제 commit은 `644da37e9d5268e5f
 - P3와 Pegasus를 통합할 때 `SimulationApp`, `World`, physics step, `/clock`의 소유자는 각각 하나다. 예제의 별도 world 생성·scene clear를 본선 실행기에 그대로 호출하지 않는다.
 - PX4 lockstep 대기가 P3 물리 step까지 막는지 측정한다. 동일 step 안의 watchdog도 함께 멈출 수 있으므로 별도 wall-clock 감시에서 정지 사실을 기록한다. timeout 후 센서/물리 정합 없이 계속 진행한 run은 통과시키지 않는다.
 - pause/resume, 낮은 RTF, PX4 종료, bridge 재시작을 각각 시험한다. ROS stamp와 실제 표본 생성 시각·PX4 부트 시간·wall timeout의 대응을 확인하고 `/clock` 발행자를 하나로 둔다. Offboard의 2 Hz 초과 생존 신호 요구와 진입 전 1초 이상 수신 조건은 하한이며, 목표 제어 주기와 손실 동작은 따로 고정한다. [PX1]
+
+**MAVSDK의 링크 생존과 원본 명령의 신선도를 별도로 감시한다.** Offboard의 자동 setpoint 재전송은 상위 명령 생성기가 정상이라는 증거가 아니다. 아래는 S2 어댑터의 구현·검증 요구이며 S0의 ROS 인터페이스를 추가하는 계약이 아니다. [MS1]
+
+- 원본 명령에 `generation`, `sequence`, 생성 시각, 유효기간을 둔다. 같은 명령의 SDK 재전송·중복 수신으로 만료 시각을 갱신하지 않는다. 이전 generation과 역행 sequence는 거부한다.
+- 생성 시각의 clock domain과 어댑터 시각의 대응·허용 오차를 manifest에 고정한다. 서로 다른 프로세스/호스트의 monotonic 값을 직접 빼지 않는다. 원본 생성 나이를 판정할 수 없으면 명령을 수락하지 않는다. 만료 감시는 `/clock` 정지에 함께 멈추지 않는 로컬 monotonic clock으로 수행한다.
+- 명령 생성 루프와 분리된 감시 경로가 만료를 판정한다. 만료 시 임무 진행을 막고, 위치 추정이 유효하면 검증된 정지·유지 동작으로 전환한다. 위치 추정도 무효하면 별도로 검증한 PX4 failsafe 정책을 적용한다. 전환 명령 ACK뿐 아니라 실제 모드·운동 상태를 관측하고, 감시 프로세스 자체 소실도 시험한다.
+- 복구는 새 generation과 명시적 재개 조건을 요구한다. 오래된 명령을 자동 재실행하지 않는다. MAVSDK의 heartbeat watchdog을 사용할 때에도 지원 버전·활성화·PX4 수신 측 반응을 고정하며, heartbeat 중단을 setpoint 만료 대응과 동일시하지 않는다. [MS2]
+- PG-T04에서 SDK/server와 통신·재전송을 유지한 채 명령 생성기만 정지한다. 원본 명령 나이·재전송 시각·만료 판정·실제 대응 전환 시각을 따로 기록한다. 감지/전환 시간과 허용 이동량은 pilot 전에 제안하고 acceptance 전에 동결한다. 미설정이면 `NOT_READY`이며 마지막 이동 명령의 무기한 유지는 실패다.
+
 - 첫 비행 reset은 기체·Pod의 지상 지지와 disarmed를 확인한 상태로 제한한다. full restart가 필요하면 미결 원장을 보존하고 새 boot/generation으로 대조한다. 공중 reset으로 물품을 초기 위치에 재생성하지 않는다. S0 계약의 본선 reset 비참여 범위를 바꾸려면 별도 계약 개정이 필요하다.
 
 ## 14. 시간·에너지 예산과 성능 주장
@@ -892,9 +908,9 @@ Isaac 기본 기능만으로 실제 UWB 전파·음향 반사·PCM 열역학·�
 
 1. 기체/Pod의 실제 rigid body 경로, `metersPerUnit`, `kilogramsPerUnit`, 질량·관성·충돌·dynamic 상태를 조회한다. `/World/Drone/base_link`를 모든 asset에 하드코딩하지 않는다. 부모 Xform 아래 배치만으로 물리 결합을 대신하지 않는다.
 2. 착륙 지지·기체 고정·disarmed·Pod ID·삽입 위치/자세·낮은 상대속도·지지 상태가 fresh일 때 결합 intent를 기록한다. 오삽입을 teleport로 정렬하지 않는다.
-3. body0/body1 및 양쪽 local joint frame을 실제 접합점에서 계산한다. joint path를 operation ID와 대응시켜 중복 생성하지 않는다. articulation 구조의 기체와 별도 Pod 연결의 `excludeFromArticulation` 후보, 충돌 필터·solver 설정을 시험으로 결정한다. 방 전체나 기체 전체의 충돌을 끄지 않는다.
-4. Joint 구성 결과와 독립 상대 pose/속도·Pod 존재 관측을 대조한다. 잘못된 body/world 연결, 과한 초기 보정 impulse, 관절 solver 오류가 있으면 LOADED로 가지 않는다. 무한 보유력 FixedJoint의 유지 성공을 실물 래치 강도·삽입 성공으로 보고하지 않는다.
-5. 도크/포크가 지지를 유지한 상태에서 그리퍼 구속을 해제한다. 팔·기체·world에 Pod를 동시에 강체 고정하는 폐루프를 만들지 않는다. 하중 이전·상대 움직임을 관측한 후 팔을 빼고 `arm_clear`를 확인한다. 비행용 기체 고정 해제는 이보다 뒤다.
+3. 접촉·마찰식 그립과 FixedJoint식 그립을 구분하고 도크/포크의 독립 지지를 확인한다. 접촉식은 드론 Joint 생성·검증 뒤 그리퍼를 개방한다. FixedJoint식은 **포크 지지 확인 → 그리퍼 Joint 제거·확인 → 드론 Joint 생성·검증 → 하중 이전 관측 → 팔 철수** 순서다. 두 FixedJoint가 동시에 활성화된 physics step을 허용하지 않는다. 팔·Pod·기체·world의 폐루프 강체 구속을 만들지 않는다.
+4. body0/body1 및 양쪽 local joint frame을 실제 접합점에서 계산한다. joint path를 operation ID와 대응시켜 중복 생성하지 않는다. articulation 구조의 기체와 별도 Pod 연결의 `excludeFromArticulation` 후보, 충돌 필터·solver 설정을 시험으로 결정한다. 방 전체나 기체 전체의 충돌을 끄지 않는다. Joint 구성 결과와 독립 상대 pose/속도·Pod ID/존재 관측을 대조한다. 잘못된 body/world 연결, 과한 초기 보정 impulse, 관절 solver 오류가 있으면 LOADED로 가지 않는다. 무한 보유력 FixedJoint의 유지 성공을 실물 래치 강도·삽입 성공으로 보고하지 않는다.
+5. 구속 교체 동안 포크는 Pod를 독립 지지하며 기체는 착륙·고정·disarmed를 유지한다. 그리퍼 Joint 제거 실패, 드론 Joint 생성 실패 또는 지지 소실 시 다음 단계·LOADED·이륙을 금지하고 확보된 지지를 유지한다. 지지가 실제로 소실되면 유지 성공으로 기록하지 않는다. 실제 custody를 확인하지 못하면 `UNKNOWN`, 작업 결과가 미확정이면 `PAUSED_RECONCILE`로 대조한다. 자동 재결합으로 실패를 숨기지 않는다. 하중 이전·상대 움직임을 관측한 후 팔을 빼고 `arm_clear`를 확인한다. 비행용 기체 고정 해제는 이보다 뒤다.
 6. 목적지에서는 **착륙·고정·모터 정지 → 수납 포크 지지 → 래치 해제 → 수평 인출 → 수납부 전체 안착·ID 확인**을 따른다. Joint 제거는 해제 행위일 뿐 `DELIVERED` 근거가 아니다. 자연 낙하를 정상 인계로 채택하지 않는다.
 7. 적용 뒤 ACK 소실·중복 명령·Isaac 재시작은 실제 Joint/Pod 상태와 journal을 재대조한다. session layer에서 Joint가 사라졌는데 원장만 DRONE이면 `UNKNOWN/PAUSED_RECONCILE`이며, 재생성·재해제·재출고하지 않는다.
 
@@ -1054,8 +1070,8 @@ C1 이후 작업량은 C0에서 다시 추정한다. 1인일은 설치 조사 �
 | PG-T01 버전·기체·로터 | T38·T43 | manifest 일치, 제어 명령을 소유한 backend 1개, ROS 경로 선택 시 4로터 각각의 입력 대응·한계/비정상 입력 처리 |
 | PG-T02 축·원점·시각 | T21·T36 | 동/북/상·yaw 및 속도/자세/covariance 변환, 원점 revision, 단일 clock, pause/resume 뒤 stale 차단 |
 | PG-T03 위치 프로파일 | T27·T37 | GPS/EV/VIO 입력 출처, 지연·결손·추정 무효 반응, 평가 정답으로 우회하지 않음 |
-| PG-T04 링크·프로세스 소실 | T25–T28·T36 | 명령 링크, simulator 링크, PX4 process를 각각 끊었을 때 응답·step 정지·timeout. 멈춘 시뮬을 안전 착륙으로 세지 않음 |
-| PG-T05 결합 실패·편심 | T17–T20·T43 | 오삽입/잘못된 body/지지 소실 거부, 상대 pose·하중 전이·팔 이탈, 포화·충돌·이탈 보존 |
+| PG-T04 링크·프로세스 소실 | T25–T28·T36 | 명령 링크·simulator 링크·PX4 process·감시 프로세스 소실, SDK 재전송 유지 중 명령 생성기만 정지. 원본 명령 만료·대응 전환 시간/이동량·step 정지·timeout. 멈춘 시뮬을 안전 착륙으로 세지 않음 |
+| PG-T05 결합 실패·편심 | T17–T20·T43 | 오삽입/잘못된 body 거부, 그리퍼 Joint 제거 실패·드론 Joint 생성 실패·전환 중 지지 소실, 동시 FixedJoint step 0, 상대 pose·하중 전이·팔 이탈, 포화·충돌·이탈 보존 |
 | PG-T06 수납·재대조 | T06·T11–T12·T29–T32 | 포크 지지 이전 해제 0, wrong destination 해제 0, 실제 분리/수납, ACK 유실·재시작 후 중복 물리 적용 0 |
 | PG-T07 장면 부하·반복 | T35–T38·T43–T44 | 빈/병원 장면 RTF·센서 나이·VRAM·제어 gap, 정상→reset→정상 반복, 실패·누락 포함. 본선 공존은 S4에서 별도 시험 |
 
@@ -1293,6 +1309,8 @@ STAT 장애로 기본 배송을 복구할 때는 feature를 끄고 잔여 STAT �
 [PG15]: https://github.com/PegasusSimulator/PegasusSimulator/blob/644da37e9d5268e5f9a34e78bdcfd57a8bab82b4/examples/utils/nonlinear_controller.py
 [PX1]: https://docs.px4.io/v1.14/en/flight_modes/offboard
 [PX2]: https://docs.px4.io/v1.14/en/ros/external_position_estimation
+[MS1]: https://mavsdk.mavlink.io/main/en/cpp/guide/offboard.html
+[MS2]: https://mavsdk.mavlink.io/main/en/cpp/guide/heartbeat_watchdog.html
 [USD1]: https://openusd.org/23.05/api/class_usd_physics_fixed_joint.html
 
 

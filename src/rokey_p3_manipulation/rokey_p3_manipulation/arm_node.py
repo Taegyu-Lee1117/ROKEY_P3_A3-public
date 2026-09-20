@@ -146,8 +146,9 @@ class ArmNode(Node):
         # 벨트 끝에 닿는 자세로 마스터에서 측정해 이 파라미터에 넣는다.
         self.declare_parameter('home_joint_positions', [0.0] * 6)
         self.declare_parameter('home_tolerance_rad', 0.05)
-        self.declare_parameter('joint_limits_low', [low for low, _ in kin.UR5_JOINT_LIMITS])
-        self.declare_parameter('joint_limits_high', [high for _, high in kin.UR5_JOINT_LIMITS])
+        # 기본값은 Isaac 자산 한계다(elbow 만 ±π). 제원(±2π)만 믿고 푼 해는 자산에서 잘린다.
+        self.declare_parameter('joint_limits_low', [low for low, _ in kin.UR5_ASSET_LIMITS])
+        self.declare_parameter('joint_limits_high', [high for _, high in kin.UR5_ASSET_LIMITS])
         self.declare_parameter('command_rate_hz', 20.0)
         self.declare_parameter('max_joint_speed', 0.5)
         self.declare_parameter('arm_base_frame', '')
@@ -183,8 +184,10 @@ class ArmNode(Node):
         self._joint_names = list(self.get_parameter('joint_names').value)
         self._home = np.asarray(self.get_parameter('home_joint_positions').value, dtype=float)
         self._home_tolerance = float(self.get_parameter('home_tolerance_rad').value)
-        self._limits = tuple(zip(self.get_parameter('joint_limits_low').value,
-                                 self.get_parameter('joint_limits_high').value, strict=False))
+        # 파라미터가 자산보다 넓으면 좁힌다. 넓히는 방향으로는 덮이지 않는다(계약과 무관한 자산 사실).
+        self._limits = kin.intersect_limits(
+            tuple(zip(self.get_parameter('joint_limits_low').value,
+                      self.get_parameter('joint_limits_high').value, strict=False)))
         self._command_rate_hz = float(self.get_parameter('command_rate_hz').value)
         self._max_joint_speed = float(self.get_parameter('max_joint_speed').value)
         self._arm_base_frame = (self.get_parameter('arm_base_frame').value
