@@ -23,7 +23,7 @@
 - 준비 판단: 단계마다 `step=<이름> ok` 가 찍힌다. `FAILED` 가 하나라도 있으면 그 줄이 결과다.
 - **좌표 인자는 따옴표 친 문자열 하나다**: `--ur5-base "3.25 0.55 0.80"`. 토큰 셋으로 주면 `need three numbers 'x y z'` 로 즉시 종료한다(9/20 에 한 번 걸렸다). 같은 형식인 것은 `--belt-start` `--shelf-origin` `--dispenser-origin` `--rail-origin` `--tcp-offset` `--ur5-base` `--deck-center` `--ur5-ready` `--ur5-tcp-offset` `--camera-offset` 열 개다. 반대로 `--pick-cell ROW COL`·`--reach-offset DX DY`·`--screen-size W H` 는 따옴표 없이 띄어 쓴다.
 - **인자 하나를 바꿀 때, 그 인자에 딸려 오는 값을 먼저 적는다.** 예: `--ur5-ready` 는 월드 절대 좌표라 `--ur5-base` 를 올리면 base→ready 거리가 같이 바뀐다. 적어 두지 않으면 자유 변수가 둘인 회차가 되고 결과를 못 읽는다(실습12d).
-- **회차 간 비교는 건수가 아니라 비율·좌표·impulse 로 한다.** 창 모드는 같은 벽시계에 sim 이 덜 간다(12d headless rtf 0.996 ↔ 12d-v 창 모드 0.812, master02 는 3968x1152 듀얼 폭). 겹치는 `placed` 의 좌표·`sim_time` 은 소수 넷째 자리까지 같아 **결정론은 유지된다.**
+- **회차 간 비교는 건수가 아니라 비율·좌표·impulse 로 한다.** 창 모드는 같은 벽시계에 sim 이 덜 간다(12d headless rtf 0.996 ↔ 12d-v 창 모드 0.812, master02 는 3968x1152 듀얼 폭). 겹치는 `placed` 의 좌표·`sim_time` 은 소수 넷째 자리까지 같다. **창 모드냐 headless 냐는 물리 변수가 아니다** — 같은 인자면 같은 것이 같은 `sim_time` 에 일어나고, 벽시계 안에 도는 양만 줄어 건수가 작게 나온다. 그래서 진단 회차를 창 모드로 돌려도 된다.
 - 중지는 `C-c`(SIGINT)만. 한 슬롯에서 여러 카드를 돌려도 Isaac 은 한 번에 하나만 띄운다.
   - 래퍼 셸에 보낸 SIGINT 가 안 먹으면 Kit 파이썬 프로세스에 직접 보낸다(9/20 실습15).
 - **녹화·캡처**(재범 지시 9/20): 창 모드로 돌리면 녹화를 켜고 단계마다 캡처를 남긴다. 파일 이름·크기·sha256 을 기록에 적는다.
