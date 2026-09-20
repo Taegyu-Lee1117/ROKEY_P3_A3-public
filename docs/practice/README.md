@@ -26,7 +26,7 @@
 | 실습11 | 2026-09-20 03:10-03:50 | `master01` v0.3.0 후보 `2c68b73` 슬롯(증거 실행·확정 대본·L3-2). 새 문제 P26·P27 | [practice-11.md](practice-11.md) |
 | 실습12 | 2026-09-20 09:11 종료 | `master02` RC-2. P27 해소. 집기 0/5(P29). 12c 에서 IK 는 정상이고 관절 추종이 원인으로 좁혀짐 | [practice-12.md](practice-12.md) |
 | 실습13 | 2026-09-20 08:54-09:13 | `master01` 시연 경로 보강(`2c68b73`). 거부 세 가지 재현, 3바퀴째에 orchestrator 크래시(P28)로 중단. 보충 실패 한 건(P30) | [practice-13.md](practice-13.md) |
-| 실습15 | 2026-09-20 09:17-09:20 | `master02` RC-3a(`644ec0a`, headless). 벨트 관측 opt-in 토픽이 런카드 기대대로 광고된다. 배출·스택이 없어 실제 관측 흐름과 fail-closed 는 못 봄 | [practice-15.md](practice-15.md) |
+| 실습15 | 2026-09-20 09:17-09:47 | `master02` RC-3a(`644ec0a`, headless). 벨트 관측 opt-in 토픽이 런카드 기대대로 광고된다. 15b 에서 스택을 붙여 A/B 대조까지 했고 트립은 느려지지 않는다. `--belt-fail-closed` 는 미확인 | [practice-15.md](practice-15.md) |
 
 ## 실습 파일 틀
 
