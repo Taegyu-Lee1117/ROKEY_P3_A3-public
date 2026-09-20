@@ -130,6 +130,25 @@ def unavailable_items(dispenser: Mapping[str, Any] | None) -> set[str]:
     return out
 
 
+def available_stock(dispenser: Mapping[str, Any] | None) -> dict[str, int]:
+    """품목별로 지금 낼 수 있는 개수. **순수 함수** — snapshot 의 `dispenser` 만 본다.
+
+    활성 슬롯(`active`)의 `count` 를 합한다. 한 품목이 여러 슬롯에 있으면 다 더한다.
+    **슬롯에 없는 품목은 키가 없다** — 0 이 아니라 "모른다" 다. 모르는 것으로 거부하지 않는
+    기존 원칙과 같다(`unavailable_items` 참고).
+    """
+    if not dispenser:
+        return {}
+    stock: dict[str, int] = {}
+    for slot in dispenser.get("slots") or []:
+        item = str(slot.get("item_id") or "")
+        if not item:
+            continue
+        count = int(slot.get("count") or 0) if slot.get("active") else 0
+        stock[item] = stock.get(item, 0) + count
+    return stock
+
+
 def outcome_for(state: int, reason: str | None) -> str:
     """주문의 결말 한 낱말. 화면은 이것으로 분기한다."""
     if is_pharmacy_only_close(state, reason):
