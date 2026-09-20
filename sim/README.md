@@ -756,7 +756,7 @@ a6f0bb5bd566f47041938dc2d6020975b51609c5c744e033b87047f899f0364d  rmpflow/m0609_
 export P3_REPO=/absolute/path/to/ROKEY_P3_A3          # 이 브랜치를 체크아웃한 클론
 export P3_WS_INSTALL=/absolute/path/to/install         # rokey_p3_manipulation 이 든 colcon install
 export M0609=/absolute/path/to/isaacpjt/M0609          # 수업 자산
-export P3_DOMAIN=117
+export P3_DOMAIN=117                                   # 호스트별 값: master01=117, master02=118 (결정 33)
 git -C "$P3_REPO" rev-parse HEAD
 sha256sum "$M0609/Collected_m0609_gripper/m0609_gripper.usd" "$M0609/rmpflow/m0609_description.yaml" "$M0609/doosan-robot2/urdf/m0609_isaac_sim.urdf"
 # 위 "자산" 의 기준 값 세 줄과 같아야 한다
@@ -1152,7 +1152,7 @@ grep -m1 'preset=' /tmp/p3-demo-ros.log
 
 ### master02 절차 (마클2)
 
-0.5단계 절차 0 의 `P3_REPO`·`M0609`·`P3_DOMAIN=117`·`P3_ISAAC_ENV` 를 그대로 쓴다.
+0.5단계 절차 0 의 `P3_REPO`·`M0609`·`P3_ISAAC_ENV` 를 그대로 쓴다. **도메인만 이 기계 값인 `export P3_DOMAIN=118` 로 바꾼다**(결정 33: master01=117, master02=118).
 
 ```bash
 # 1. 방만(로봇 없음): 선반·조제기·벨트·벽이 보이고 봉투가 벨트를 타고 끝에 서는지
