@@ -94,7 +94,8 @@ A 에서 관측 토픽이 실제로 전이한다(`BeltObservation`, Publisher 1,
 
 1. `Deliver 결과 success=False [ord-0002=HOLD_RETURN]` 은 결함이 아니다. `pharmacy_only:=true` 의 설계 동작이고 A·B 양쪽에 다 난다([L3 스택 조합 runbook](../runbooks/l3-stack-combos.md) 1절). 증거 실행의 성공 검사에도 `last_status_hold_return_pharmacy_only: true` 가 있다. `master01` 시연 구성에서도 같은 줄이 난다.
 2. `--belt-fail-closed` 는 **미확인**이다. A 에서 켜져 있었지만 `belt note=pouch_lost` 가 0줄이다. 봉투를 잃는 상황이 만들어지지 않았으므로 "정상 동작 확인" 이 아니다. 소실을 강제하는 회차가 따로 필요하다.
-3. orchestrator 로거 크래시(P28)는 **재현 조건이 만들어지지 않았다**. `Logger severity cannot be changed between calls` 0건, `process has died` 0건이지만, 방아쇠인 보충이 한 번도 일어나지 않았다(`dispenser_file` 이 저장소 기본이라 `Refill`·`grasp miss` 0줄). "master02 에서 재현 안 됨" 이 아니다.
+3. orchestrator 로거 크래시(P28)는 **재현 조건이 만들어지지 않았다**. `Logger severity cannot be changed between calls` 0건, `process has died` 0건이다. 다만 이 결함은 [같은 호출 지점](practice-13.md)의 로그 수준이 바뀔 때만 나므로, **한 run 안에 INFO Note(슬롯 장착)와 WARN Note(보충 실패)가 함께 나와야 재현된다**(기록(마1보조) 판정). 보충이 전량 성공하거나 전량 실패하는 회차는 수정 전 트리로도 죽지 않는다. 이번 구성은 `dispenser_file` 이 저장소 기본이라 보충이 한 번도 일어나지 않아 그 조건이 아예 안 만들어졌다(`Refill`·`grasp miss` 0줄).
+   **따라서 "master02 에서 재현 안 됨" 이 아니고, 수정 확인으로도 쓸 수 없다.** #342 의 L3 확인은 master01 에서 났다: 같은 인자·절차로 트리만 바꿔 `45d7fe3` 는 살고 `2c68b73` 는 `rcutils_logger.py:343 in info` 에서 죽었다.
 
 덧: 관측 세션이 먼저 "A 1차에 중간 이벤트가 빠졌다" 고 보고했다가 정정했다. 그가 본 파일이 `topic echo` 의 부분 표본이었고, run 디렉토리 원본에는 세 회차 모두 12단계가 온전하다. 이벤트는 run 디렉토리의 `events.jsonl` 을 정본으로 쓴다.
 
