@@ -300,13 +300,28 @@ print('footprint', r['footprint']); print('views', {k: v['hits'] for k, v in r['
 ```
 
 **어긋나면 Isaac 을 띄우지 않는다.** 값을 그대로 보고하고 멈춘다.
-기대: `deactivated 50`, `deactivate_missing []`, `rigid_off 22`, `rigid_off_missing []`, `rigid_bodies_enabled 0`, `footprint []`, 세 시점 `hits []`.
-9/20 에 병원 씬 레인이 같은 점검을 돌려 이 값을 봤다(Isaac 아님).
+
+기준값(병원 씬 레인이 dev01 에서 main `86afb7d`·지금 씬·같은 자작 자산으로 돌린 값. **Isaac 아님**):
+
+| 어디 | 값 |
+| --- | --- |
+| 레이어 | `/clock`·ROS 노드 0, `PhysicsScene` **0**, 벨트 그래프 22, 로봇 참조는 `ridgeback_ur5` 하나(M0617 은 빠진 뒤라 없다) |
+| 합성 | `deactivated 50`, `deactivate_missing []`, `rigid_off 22`, `rigid_off_missing []`, `rigid_bodies_enabled 0`, `active_graphs 0`, `footprint []`, 세 시점 `hits []` |
+| 합성 | `articulation_roots []` — dev01 에 `ridgeback_ur5` 자산이 없어 빈 것이다. **master02 에서는 3절의 WARN 에 나와야 한다**(결정 22) |
+
+- **조건**: 이 값은 NVIDIA 공개 서버에서 받은 Isaac 자산 사본 기준이다. master02 는 `Collected_hopital_custome` 안의 사본을 쓴다. 병원 형상이 같으면 결과도 같겠지만 **두 사본이 같다는 것은 확인되지 않았다.**
+- 씬이나 `base_scene.py` 의 목록이 바뀌면 이 표는 무효다. 병원 씬 레인에 다시 돌려 달라고 한다.
 - **`~/isaacsim/python.sh` 는 대체가 안 된다.** master02 에서 `python.sh -c "import pxr"` 가 `ModuleNotFoundError` 다(Isaac Sim 5.1.0-rc.19, 9/20 관측). Kit 앱 없이는 `pxr` 을 안 내놓는 것으로 본다(해석, 미검증). 앞서 런카드에 적어 두었던 대체 줄은 그래서 **지웠다.**
 - **`pxr` 이 어디에도 없으면 2절은 "미실행" 이다.** master02 가 그렇다(시스템 python3 에도 없고 `python3 -m pip` 자체가 없어 `pip install usd-core` 도 안 된다. apt 는 sudo 다). 억지로 넘기지 말고 이렇게 한다.
   - 2절을 **미실행**으로 적는다. 점검은 종료 코드 1, stdout 34 B, stderr `usd-core (pxr) is needed…` 다. `prepare_hospital_scene.py` 는 `pxr` 을 안 써서 **exit 0 으로 씬은 만들어진다**(9/20: 355,225 B).
-  - 3절 기동 직후의 `base_scene usd=… {"deactivated": …, "missing": …, "rigid_off": …}` 줄로 **앞 세 항목만 대체 확인**한다. 어긋나면 팔 단발 전에 내린다.
-  - `footprint` 와 세 시점 `hits` 는 **미확인**으로 남긴다. 그 회차에는 5절의 "통과" 를 쓰지 않는다.
+  - 3절 로그로 **대체 확인되는 것**: `base_scene usd=… {"deactivated", "missing", "rigid_off"}` 줄의 세 항목과, `WARN base_scene articulations …` 줄(결정 22 의 ridgeback). `/clock` 작성자는 런타임 `ros2 topic info /clock -v` 로 본다. 어긋나면 팔 단발 전에 내린다.
+  - **대체 확인되지 않는 것은 전부 "미확인" 으로 남긴다**(병원 씬 레인 확인):
+    - `footprint`(우리 상자·로봇 범위·벨트가 씬 prim 과 겹치나), 세 시점 `hits`(시선 가림).
+    - 씬에 **`PhysicsScene` 이 있는지**. 있으면 중력·솔버가 둘이 된다. 지금 씬엔 없지만 씬이 바뀌면 이걸 보는 것은 이 점검뿐이다.
+    - **우리 목록 밖의 벨트 그래프·강체가 남아 도는지.** `rigid_off 22` 는 "우리가 끈 수" 이지 "남은 게 없다" 가 아니다. 그건 `rigid_bodies_enabled`·`active_graphs` 가 0 인지로 본다.
+    - 컨베이어 몸체의 합성 scale·kinematic·surface velocity, 로봇 참조 목록, 최상위 배치.
+  - 가르는 말로: **"우리가 아는 50·22 를 껐다" 는 로그로 되고, "씬에 우리가 모르는 것이 있나·우리 것과 겹치나" 는 안 된다.**
+  - 그 회차에는 5절의 "통과" 를 쓰지 않는다.
 - 값만 본다. 자산 참조가 일부 안 풀리면 stderr 에 `Could not open asset …` 경고가 여러 줄 나오지만 점검값과 무관하다.
 
 ### 3. 본 실행
