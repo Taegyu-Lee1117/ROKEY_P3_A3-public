@@ -136,3 +136,26 @@ untracked 목록(08:53): `sim/Collected_hospital_custome/`, `sim/standalone/hosp
 - 관측(작전 세션 전달, 기록 세션 미확인): 16:11-16:29 에 우리 팀이 띄우지 않은 M0617 Isaac 프로세스가 몇 분 간격으로 다시 떴다.
 - 추정: 같은 PC 를 쓰는 다른 사용자다. 누구인지는 확인하지 않았다.
 - 판단: 우리 스택을 띄우기 전에 다른 Isaac 이 떠 있는지 본다. 떠 있으면 띄우지 않는다([보충 장면 runbook](../runbooks/master02-m0609-refill-stage.md)). 시간 창을 나눌지는 재범 결정 대기다.
+
+## `master02` 9/20 인수인계 (기록(마2보조) 정리)
+
+9/20 에 한 번씩 헛디딘 뒤 확정한 값들이다. 다시 쓰는 사람이 같은 함정을 반복하지 않도록 남긴다. 모두 그날 관측이고, 바뀔 수 있는 값이다.
+
+**전원 일정 — 22:00 종료 / 03:00 기상.** root crontab 한 줄(`/usr/sbin/rtcwake -m off -s 18000`, 매일 22:00:01)이 원인이다. RTC 알람을 5시간 뒤로 걸고 끄므로 **종료와 기상이 같은 한 줄에서 나온다. BIOS wake 가 아니다.** `/etc/crontab`·`/etc/cron.d/*`·사용자 crontab·systemd timer 에는 없다. `/var/spool/cron/crontabs/` 는 권한이 없어 못 읽으니 확인은 `journalctl | grep "CMD (/usr/sbin/rtcwake"` 로 한다. 끄는 것은 sudo 가 필요해 재범 몫이고 9/20 21:30 시점 아직 안 꺼졌다.
+
+**자동 로그인 — 켜져 있고 값이 `master01` 과 다르다.** `/etc/gdm3/custom.conf` 의 **`[daemon]` 절 6·7행**에 있다(sha256 `8e1ebbe7…5bda`, 600 B, 10:23:42).
+
+- `>>` 로 파일 끝에 덧붙이면 마지막 절이 `[debug]` 라 **거기 소속으로 읽혀 무효다.** 9/20 에 이것으로 두 번 실패했다.
+- 창 모드로 Isaac 을 돌릴 때 쓰는 값은 `DISPLAY=:0`, `XAUTHORITY=/run/user/1000/gdm/Xauthority` 다. **`$HOME/.Xauthority` 는 생기지 않는다.**
+- **`master01` 은 `:1` 이고 자동 로그인이 아니라 사람이 로그인한 세션이 남아 있는 것이다.** runbook 값을 기계 간에 돌려 쓰지 않는다.
+- 데스크톱이 올라온 뒤 유휴 GPU 부하가 0 % → 25-30 %(VRAM 약 190 MiB)로 상시 올라간다. **10:23 이전 회차와 이후 회차의 자원 표는 기준선이 다르다.**
+
+**창 모드 녹화 — `ximagesrc` 에 `remote=true` 가 필수다.** 없으면 MIT-SHM(`X_ShmGetImage BadMatch`)으로 실패하고 **0 바이트 mp4 가 만들어진다**(`use-damage=0` 만으로는 안 된다). **파이프라인이 죽어도 파일은 생기므로 파일 존재로 성공을 판단하지 않는다** — 9/20 12d-v 가 이 함정에 빠져 그날 `master02` 회차 영상이 0개가 됐다([실습12](../practice/practice-12.md)). 확인은 녹화 5초 뒤 `[ -s "$OUT" ]`, 종료 뒤 `cv2.CAP_PROP_FRAME_COUNT` 와 `gst.log` 의 `X Error|BadMatch|ERROR` 로 한다. **`ffprobe` 는 없고 `cv2` 4.6.0 은 있다.** 예비로 `simplescreenrecorder` 가 있다(GUI 앱이라 무인 실행에는 설정이 필요하다).
+
+**워크트리·산출물.** 실행은 개발 클론이 아니라 `$HOME/Dev/cobot3_ws/release/<날짜>-<sha>/` 에서 한다(9/20 에 `20260920-644ec0a`·`20260920-eba5351`·`20260920-1585a91` 셋). 회차 산출물은 `$HOME/markle_tmp/m2-*/`, sha256 인벤토리는 `$HOME/markle_tmp/inventory-20260920.txt` 다. **`$HOME/test_amr/` 는 다른 사람의 Nav2 작업이고 저장소 밖이다(9/20 기준 미커밋). 건드리지 않는다.**
+
+**도메인.** `master01`=117 / `master02`=118(**재범 결정 33, 9/20**. [도메인 규칙](ros2-wired-network.md#도메인-규칙)). 기동 전 `ROS_DOMAIN_ID=118 ros2 topic info /clock` 의 발행자가 0 이어야 하고, **`ros2 node list` 로 118 의 남의 노드도 본다** — Isaac 없이 남은 ROS 노드는 `/clock` 확인으로 못 잡는다. **주의**: `$HOME/test_amr/tools/start_isaac_domain118.sh` 도 118 을 쓰고 **네임스페이스가 없어**(`/scan`·`/odom`·`/cmd_vel` 전역) 같이 돌면 토픽이 섞인다. **118 을 함께 쓰는 곳들을 어떻게 가를지는 결정 43(재범) 대기다.**
+
+(기록(마2보조)이 이 값을 "작전 배정" 으로 알고 넘겼고 기록 세션이 그대로 적었다. 작전 지시문들이 결정 번호 없이 "118 로" 라고만 말한 탓이다 — 작전 확인. **같은 저장소의 두 문서가 어긋나면 안 되므로** 결정 번호로 바로잡는다.)
+
+**세션은 자동 복귀하지 않는다.** `$HOME/.config/autostart/markle2.desktop` 이 9/20 에 제거됐다. 부팅해도 Claude 세션이 뜨지 않으므로 **필요하면 사람이 띄운다.** 남은 `screen-off.desktop` 은 `DISPLAY=:1` 을 써서 이미 동작하지 않는다(실제는 `:0`).
