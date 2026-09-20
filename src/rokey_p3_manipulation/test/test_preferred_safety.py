@@ -244,3 +244,22 @@ def test_no_rail_route_is_returned_when_every_corridor_is_blocked(monkeypatch):
     assert len(tested) > 1
     assert max(step.rail[2] for route in tested for step in route) <= (
         scene.rail_limits[2][1] - V.PREFERRED_PARAMS.rail_limit_margin)
+
+
+@pytest.mark.parametrize('actor, bad', [('arm', (float('nan'),) * 6),
+                                      ('rail', (float('inf'), 0.)), ('rail', (0.,))])
+def test_hold_never_republishes_invalid_observations(nodes, monkeypatch, actor, bad):
+    node, teach = rail_test.rail_node(nodes, monkeypatch)
+    try:
+        node._v2_rail_select = V.PREFERRED_FIRST
+        node.set_goal_active(True)
+        states = node._joints if actor == 'arm' else node._rail_states
+        states.get = lambda: bad
+        assert not node.move_rail_to((.5, 0.), (teach.home_joints,))
+        assert node._v2_rail_fault
+        assert (node.joints.sent if actor == 'arm' else node.rails.sent) == []
+        assert all(math.isfinite(value) for pub in (node.joints, node.rails)
+                   for message in pub.sent for value in message.position)
+    finally:
+        node.set_goal_active(False)
+        node.stop_threads()

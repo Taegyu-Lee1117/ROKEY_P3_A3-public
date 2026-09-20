@@ -35,6 +35,7 @@ teach 값은 **마스터에서 확인**한다. Isaac `selfdemo` 의 Lula IK 는 
 """
 
 import contextlib
+import math
 import os
 import threading
 import time
@@ -969,6 +970,15 @@ class M0609ArmNode(Node):
             if preferred and not seq.arm_folded(self.joint_positions(), safe_poses, self._fold_tolerance()):
                 self._hold_preferred('rail transfer lost folded arm feedback', generation)
                 return True
+            rail = self.rail_positions()
+            if preferred and rail is not None:
+                try:
+                    observed = seq.check_joints('rail feedback', rail, len(target))
+                    if not all(math.isfinite(value) for value in observed):
+                        raise seq.RefillPlanError('non-finite rail feedback')
+                except seq.RefillPlanError:
+                    self._hold_preferred('invalid rail feedback', generation)
+                    return True
             return False
 
         if preferred:
@@ -1036,6 +1046,12 @@ class M0609ArmNode(Node):
                     (self._rail_states, self._rail_command_pub, self._rail_joint_names, '_rail_commanded')):
                 position = states.get()
                 if position is None or publisher is None:
+                    continue
+                try:
+                    position = seq.check_joints('hold feedback', position, len(names))
+                except seq.RefillPlanError:
+                    continue
+                if not all(math.isfinite(value) for value in position):
                     continue
                 msg = JointState()
                 msg.header.stamp = self.get_clock().now().to_msg()
