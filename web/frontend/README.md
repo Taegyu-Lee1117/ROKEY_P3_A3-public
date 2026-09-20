@@ -314,7 +314,7 @@ firefox 가 snap 이면 `/tmp` 가 격리되니 프로필·출력 경로를 홈 
 1. **서버가 무엇을 주는가** — `POST /api/requests` 를 직접 찔러 `code` 와 `detail` 을 받아 적는다.
    순서가 있으므로(`api.md` §0.4) 앞 검사에 걸리면 뒤 code 는 안 나온다. 예: 묶음 요청에
    `destination_id: "room_a"` 를 쓰면 모양이 안 맞아 `bad_destination` 이 먼저 난다.
-2. **화면이 뭐라고 쓰는가** — `js/main.js` 에서 `REJECT_HINT`~`rejectHint` 블록만 떼어
+2. **화면이 뭐라고 쓰는가** — `js/main.js` 에서 `REJECT_HINT` 부터 `rejectHint` 까지의 블록만 떼어
    node 로 실행하고, 1에서 받아 둔 **진짜 `detail`** 을 먹인다. `main.js` 는 `document` 를
    건드려 통째로 import 가 안 되지만, 그 블록은 순수하다. **배포되는 그 문구가 도는지**를
    보는 것이 요점이고, 손으로 옮겨 적은 사본을 보면 의미가 없다.
