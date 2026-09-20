@@ -47,7 +47,7 @@
 - 요청은 API 로 보냈다. 웹 "요청 넣기" 창에서 거부 문구가 뜨는 것은 아직 화면으로 보지 않았다(작전 전달).
 - runs(`master02`): `20260918T110748Z-master02-adad1a91`, `20260918T111226Z-master02-423bb237`, `20260918T111454Z-master02-19d7634e`.
 
-캡처: 네 장이 `master02` `$HOME/markle_tmp/shots/pick9/` 에 남아 있다(9/18 20:19). 9/20 에 master02 관측 세션이 목록과 sha256 을 확인했고, 각 장이 무엇인지도 열어서 확인했다. 이미지는 전달 뒤 `docs/images/practice/` 에 넣는다.
+캡처: 네 장이 `master02` `$HOME/markle_tmp/shots/pick9/` 에 있다(9/18 20:19). 목록·sha256 은 아래 표다. 그 가운데 세 장은 아래에 넣었다. 네 번째(데스크톱 전체)는 원본 base64 가 메시지 한 통에 들어가지 않아 넣지 못했다. 전달은 master02 관측 세션이 base64 로 보내고 기록 세션이 크기·sha256 을 대조한 뒤 화면을 확인했다.
 
 | 이름 | 크기 | 규격 | sha256 | 무엇 |
 | --- | --- | --- | --- | --- |
@@ -57,6 +57,18 @@
 | `p9_a60_full_half.webp` | 25,134 B | 1024×576 | `a20c7c8e…` | 데스크톱 전체(왼쪽 Isaac, 오른쪽 웹). 두 화면이 같은 시각이라는 증거 |
 
 **주의**: 이 캡처는 xwd 기반이라 **색은 믿지 않는다**(실습6 P9 와 같은 제약). 배치·자세·UI 글자는 그대로 쓴다.
+
+![실습9 웹 관제 — 긴급 p9-001 벨트 이송 중, 조제기 PAUSED·보충 중, drug-amox 빈 슬롯](../images/practice/p9-web-refilling-202119.webp)
+
+보충 중 화면. 긴급 `p9-001`(`bed_a1`)이 벨트 이송 단계이고, 조제기는 `PAUSED`·`보충 중`이다. drug-amox A·B 가 빈 슬롯이고 알람은 `DISPENSER_PAUSED` 하나다.
+
+![실습9 웹 관제 — 병실 묶음 p9-004, ord-0003·ord-0004 접수](../images/practice/p9-web-bundle-202119.webp)
+
+39 s 뒤. 현재 트립이 `병실 묶음 p9-004` 이고 `ord-0003`·`ord-0004` 가 접수로 쌓였다. 조제기는 그대로 `PAUSED`·`보충 중`이다.
+
+![실습9 Isaac 뷰포트 — 레일 위 M0609 가 선반으로 뻗고 오른쪽에 조제기와 원형 수납통](../images/practice/p9-refill-isaac-202119.webp)
+
+같은 시각 Isaac 뷰포트. 선반 넷(위 모듈, 아래 원통), 레일 위 M0609, 조제기와 원형 수납통, 바닥의 레일 두 줄이 보인다.
 
 녹화 `$HOME/markle_tmp/videos/p9_full.mp4`(9분 50초, 102,877,463 B, sha256 `8b04ce31…`)는 `master02` 로컬에만 둔다. 저장소에 올리지 않는다(파일당 10 MiB 한도). 같은 실행의 로그는 `$HOME/markle_tmp/p9_logs/20260918-200631-{stage,arm,stack,web,kit,browser}.log` 와 `p9_snapshot_end.json` 이다.
 
