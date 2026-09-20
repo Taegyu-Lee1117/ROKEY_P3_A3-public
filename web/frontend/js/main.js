@@ -125,6 +125,26 @@ const REJECT_HINT = {
   refill_in_progress: (d) => d && d.item_id
     ? `${d.item_id} 보충이 끝나면 다시 눌러 주세요. 조제기 패널에서 진행을 볼 수 있습니다.`
     : '보충이 끝나면 다시 눌러 주세요. 조제기 패널에서 진행을 볼 수 있습니다.',
+  // **묶음 안에서 주문끼리 재고를 잡아먹는 경우다**(api.md §0.4). 요청 시점에 이미 0 인
+  // 품목은 refill_in_progress 가 먼저 잡고, 이건 "합쳐 보니 모자라다" 쪽이다.
+  // 둘 다 기다리면 풀리지만 얼마나 걸릴지는 모른다.
+  //
+  // `shortages` 는 모자란 품목을 **전부** 담는다. 하나만 말하면 운영자가 하나를 빼고
+  // 다시 보내 두 번째 거부를 받는다 — 시연 중에 그러면 안 된다.
+  // 옛 서버는 이 키를 안 보내므로, 없으면 대표 한 건으로 떨어진다.
+  insufficient_stock: (d) => {
+    if (!d) return '재고가 모자랍니다. 보충이 끝나면 다시 눌러 주세요.';
+    const list = Array.isArray(d.shortages) && d.shortages.length
+      ? d.shortages
+      : (d.item_id ? [d] : []);
+    if (!list.length) return '재고가 모자랍니다. 보충이 끝나면 다시 눌러 주세요.';
+    const say = list
+      .map((x) => `${x.item_id} ${x.requested}개 필요 / ${x.available}개 있음`)
+      .join(', ');
+    return list.length > 1
+      ? `${list.length}개 품목이 모자랍니다 — ${say}. 그만큼 주문을 빼거나, 보충이 끝나면 다시 눌러 주세요.`
+      : `${say}. 주문을 빼거나, 보충이 끝나면 다시 눌러 주세요.`;
+  },
   bad_mode_for_orders: (d) => d && typeof d.order_count === 'number'
     ? `${d.order_count}건에는 그 모드를 쓸 수 없습니다. 모드를 묶음으로 바꾸거나 주문을 하나만 고르세요.`
     : '모드를 묶음으로 바꾸거나 주문을 하나만 고르세요.',
