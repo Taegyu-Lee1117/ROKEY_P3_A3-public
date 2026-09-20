@@ -3,6 +3,9 @@
 import math
 
 import numpy as np
+import pytest
+
+from rokey_p3_manipulation import ur5_kinematics as kin
 
 from rokey_p3_manipulation.ur5_kinematics import (
     UR5_DH,
@@ -148,3 +151,46 @@ def test_facing_pose_looks_back_at_the_frame():
 def test_invert_is_the_rigid_inverse():
     pose = top_down_pose((0.3, -0.1, 0.5), 0.7)
     assert np.allclose(invert(pose) @ pose, np.eye(4), atol=1e-12)
+
+
+# 자산 한계 (9/20 L3) ------------------------------------------------------------
+
+def test_asset_limits_are_narrower_than_the_spec_at_the_elbow():
+    # Isaac 자산의 elbow 는 ±π 다(ur5.urdf·dof 줄, 9/20 실습12). 나머지는 제원과 같다.
+    assert kin.UR5_ASSET_LIMITS[2] == pytest.approx((-math.pi, math.pi))
+    for index in (0, 1, 3, 4, 5):
+        assert kin.UR5_ASSET_LIMITS[index] == kin.UR5_JOINT_LIMITS[index]
+    assert kin.UR5_ASSET_LIMITS[2][1] < kin.UR5_JOINT_LIMITS[2][1]
+
+
+def test_limits_are_intersected_never_widened():
+    # 호출부가 자산보다 넓은 한계를 줘도 넓어지지 않는다(M0609 와 같은 규칙).
+    wide = tuple((-10.0, 10.0) for _ in range(6))
+    assert kin.intersect_limits(wide) == kin.UR5_ASSET_LIMITS
+    assert kin.intersect_limits(kin.UR5_JOINT_LIMITS) == kin.UR5_ASSET_LIMITS
+    # 더 좁게 주는 것은 막지 않는다.
+    narrow = tuple((-0.5, 0.5) for _ in range(6))
+    assert kin.intersect_limits(narrow) == narrow
+    # 한쪽만 넓은 경우도 그 쪽만 좁힌다.
+    mixed = ((-0.2, 10.0),) + kin.UR5_JOINT_LIMITS[1:]
+    assert kin.intersect_limits(mixed)[0] == pytest.approx((-0.2, 2.0 * math.pi))
+    # 자산 한계를 모르는 관절은 요청을 그대로 쓴다.
+    unknown = (None,) + kin.UR5_ASSET_LIMITS[1:]
+    assert kin.intersect_limits(wide, unknown)[0] == (-10.0, 10.0)
+
+
+def test_elbow_solutions_beyond_the_asset_limit_are_refused():
+    # 제원 표로 풀면 (π, 2π] 의 elbow 해가 "합법" 이 된다. 자산 한계에서는 아니다.
+    beyond = (0.0, -1.0, math.pi + 0.3, 0.0, 0.0, 0.0)
+    assert kin.within_limits(beyond, kin.UR5_JOINT_LIMITS)
+    assert not kin.within_limits(beyond, kin.UR5_ASSET_LIMITS)
+    clamped = kin.clamp_to_limits(beyond, kin.UR5_ASSET_LIMITS)
+    assert clamped[2] == pytest.approx(math.pi)
+
+
+def test_nearest_wrapped_stays_inside_the_asset_limit():
+    # 2π 배수 후보 중 자산 한계 밖은 고르지 않는다. PhysX 가 조용히 자르는 값이라서다.
+    joints = (0.0, 0.0, -math.pi + 0.2, 0.0, 0.0, 0.0)
+    reference = (0.0, 0.0, math.pi - 0.2, 0.0, 0.0, 0.0)
+    wrapped = kin.nearest_wrapped(joints, reference, kin.UR5_ASSET_LIMITS)
+    assert kin.within_limits(wrapped, kin.UR5_ASSET_LIMITS)
