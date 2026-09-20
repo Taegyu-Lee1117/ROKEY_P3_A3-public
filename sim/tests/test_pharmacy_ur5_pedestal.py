@@ -36,14 +36,51 @@ class PedestalFootprint(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 ur5_cell.pedestal_footprint(bad)
 
-    def test_height_still_comes_from_the_base(self):
-        """Only the footprint is separable: the stand's top must stay at the base, or the arm floats.
+    def test_height_is_separable_too(self):
+        """Was "only the footprint is separable, or the arm floats". L3-2 12h showed narrowing has a floor: the arm
+        turns in a plane through the base axis, so a column under the shoulder is in the sweep however thin it is.
+        A short stand does leave the robot standing clear of it, and that is wanted - the robot is fixed to the world.
+        See PedestalHeight for what the height argument does.
+        """
+        self.assertEqual(ur5_cell.pedestal_height(None, 0.90), 0.90)
+        self.assertEqual(ur5_cell.pedestal_height(0.45, 0.90), 0.45)
+
+
+class PedestalHeight(unittest.TestCase):
+    """L3-2 12h: narrowing the footprint has a floor, because the arm turns in a plane through the base axis."""
+
+    def test_default_is_the_base_height(self):
+        """Not giving the argument must keep the stand reaching the robot, as every run so far had it."""
+        self.assertEqual(ur5_cell.pedestal_height(None, 0.90), 0.90)
+        self.assertEqual(ur5_cell.pedestal_height(None, 0.45), 0.45)
+
+    def test_a_shorter_stand_is_allowed(self):
+        """On purpose: the robot is fixed to the world, so a stand that stops short carries nothing."""
+        self.assertEqual(ur5_cell.pedestal_height(0.45, 0.90), 0.45)
+
+    def test_equal_to_the_base_is_allowed(self):
+        self.assertEqual(ur5_cell.pedestal_height(0.90, 0.90), 0.90)
+
+    def test_zero_or_negative_is_refused(self):
+        for bad in (0.0, -0.2):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                ur5_cell.pedestal_height(bad, 0.90)
+
+    def test_taller_than_the_base_is_refused(self):
+        """A stand above the robot base would swallow the robot; that is never what a run wants."""
+        with self.assertRaises(ValueError) as caught:
+            ur5_cell.pedestal_height(1.20, 0.90)
+        self.assertIn("0.9", str(caught.exception))
+
+    def test_the_cuboid_uses_the_height_for_both_centre_and_scale(self):
+        """The stand stands on the floor, so its centre is half its own height, not half the base height.
 
         Read from the source because building the cuboid needs Isaac.
         """
         source = (STANDALONE / "p3sim" / "ur5_cell.py").read_text()
-        self.assertIn("position=np.array((bx, by, bz / 2.0))", source)
-        self.assertIn("scale=np.array((px, py, bz))", source)
+        self.assertIn("position=np.array((bx, by, ph / 2.0))", source)
+        self.assertIn("scale=np.array((px, py, ph))", source)
+        self.assertNotIn("bz / 2.0", source)
 
 
 class QuotedCoordinateArguments(unittest.TestCase):
