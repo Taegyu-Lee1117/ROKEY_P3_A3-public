@@ -264,7 +264,7 @@ P27 을 수정 #324(SIM-9 2단계) 뒤에 다시 본다. UR5 가 받침대가 �
 - `suction miss` 는 `distance=<값> limit=0.04` 형식이다(`target=` 필드 없음). A 18건 0.3473-1.1160, B 24건 중 1바퀴 세 건만 0.0771·0.0771·0.0669 이고 나머지 21건은 0.34-1.24 다. **0.04-0.07 사이는 A 에 0건**이다.
 - `ik_failed` **2줄**은 B 의 deck 쪽이다: `phase=above_slot target=[3.1493, 0.5822, 1.0473] count=1`, `… target=[3.2608, 0.4561, 0.9934] count=60`.
   - **`count=60` 은 그 phase 에서 IK 가 60회 이상 잇따라 실패한 것이다.** 로그는 첫 번째와 60의 배수마다 찍힌다. 줄 수와 횟수는 다르다.
-  - 근거: `sim/standalone/pharmacy_stage.py:1675-1679`, `sim/standalone/p3sim/common.py:71-80`(작전 코드 확인). 12c 의 `ik_failed` 1 도 같은 읽기(로그 1줄)다.
+  - 근거: `sim/standalone/pharmacy_stage.py:1680-1684`(main·tree `07b9771` 기준. 이 회차들이 돈 tree `1585a91` 에서는 1675-1679 였고 #371 이 5줄을 더해 밀렸다. 1680 이 "`target` 은 직선 보간의 중간점" 의 근거이고 1682-1683 이 ThrottledLog 로 걸러 찍는 호출 지점이다), `sim/standalone/p3sim/common.py:71-80`(작전 코드 확인). 12c 의 `ik_failed` 1 도 같은 읽기(로그 1줄)다.
   - `target=` 은 phase 의 목표가 아니라 **phase 시작 TCP 에서 목표까지 직선 보간의 중간점**이다. `ready`(y 0.55)에서 deck 칸(y 0.05)으로 가는 직선이 받침대 위를 지나 base 바로 위 좌표가 찍혔다. **코드 결함이 아니다.** 보간도 Lula 도 환경을 모른다는 것이 증상의 배경이다.
 
 ### `deck full` 계수 결함
