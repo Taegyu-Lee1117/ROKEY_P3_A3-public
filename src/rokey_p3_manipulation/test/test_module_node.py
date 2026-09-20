@@ -240,7 +240,9 @@ def test_guarded_retiming_uses_the_actual_stream_period(nodes, monkeypatch, comm
               'rail_teach_file': str(config / 'm0609_rail_teach.yaml'),
               'v2_collision_file': str(config / 'm0609_collision.yaml'),
               'v2_ik_seeds': 1, 'v2_min_clearance': .01, 'v2_guarded_module_path': True,
-              'use_sim_time': True, 'v2_seed': 1, 'v2_max_skips': 0}
+              'use_sim_time': True, 'v2_seed': 1, 'v2_max_skips': 0,
+              # 기본값이다. guarded 경로는 레일 고르기 방식과 무관하지만 `_setup_v2` 가 읽는다.
+              'v2_rail_select': V.FIRST_FEASIBLE}
     node.get_parameter = lambda key: SimpleNamespace(value=params[key])
     node._rail_command_rate = command_rate
     node._joint_speed_limits, node._joint_accel_limits = (2.,) * 6, (4.,) * 6
