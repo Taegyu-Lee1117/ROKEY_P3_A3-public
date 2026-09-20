@@ -15,20 +15,30 @@
 | 시연 스택의 M0609 경로 | [`tools/demo_v2.sh`](../../tools/demo_v2.sh) 는 `v2_guarded_module_path` 를 **명시로 끈다**(#230). 노드 기본값(v2 에서 true)과 다르다. `P3_V2_GUARDED_MODULE_PATH` 기본 false 가 `-p v2_guarded_module_path:=false` 로 넘어간다 |
 | guarded 경로를 볼 때 | `P3_V2_GUARDED_MODULE_PATH=true` 를 주고 그 값을 run 에 남긴다 |
 | 실물 `arm` 노드 | 카드 VA-4·5·6·7 은 스텁 팔 대신 실물 `arm` 노드를 띄운다. launch 에 `use_stub_arm:=false pick_notice:=false` 를 준다(스텁 팔·스텁 회수와 섞지 않는다). 시연 스택은 UR5 가 스텁이라 `arm` 파라미터가 의미가 없다 |
+| 녹화·캡처 | 창 모드면 녹화와 단계 캡처를 켠다(재범 지시 9/20). headless 면 이유와 대체 증거(로그 구간·수치)를 적는다. "없음"만 적고 닫지 않는다 |
+| 증거 파일 | 파일마다 이름·크기·sha256 을 기재한다. 원본은 저장소 밖에 둔다 |
 | 새 동작 | 아래 opt-in 은 전부 기본 꺼짐이다. 켜는 법·짝·기본값은 [manipulation README](../../src/rokey_p3_manipulation/README.md)·[perception README](../../src/rokey_p3_perception/README.md) 에 있다 |
 
 ## 1. 카드
 
-### L3-VA-1 벨트 끝 UR5 픽(selfdemo) — 관측됨: base_frame_mismatch, 픽 0/3
+### L3-VA-1 벨트 끝 UR5 픽(selfdemo) — 관측됨: 받침대 고정은 통과, 픽 0/5
 
 - 상태: **관측됨**(9/20 03:25–03:50, master01 headless, tree `2c68b73` 2회 + `13a2dfd` 진단 1회).
   - `ur5 base_frame_mismatch` 가 재현됐다. 픽은 0/3 이다([L3-2 결과](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744451586)).
   - 1·2회차의 첫 세 줄과 첫 실패 줄이 같다. `placed` 3건은 `in_slot=False` 다.
   - 원인 칸: **UR5 prim 이 USD 합성 월드에서 원점**이다. 관절 `localPos0` 쓰기는 됐다(`set_ok`, readback 일치). `SingleArticulation(position=…)` 이 prim 변환에 쓰이지 않았다([진단 회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744488538), #322).
   - 이 회차의 `ik_failed` 는 배치 결함이 아니다. Lula `base_pose` 도 `[0,0,0]` 이라 벨트 끝으로 가는 첫 점부터 도달 범위 밖이다.
-  - 수정: 시뮬 SIM-9 2단계(#324, prim 변환을 물리 파싱 전에 USD 에 직접 쓰기)가 main 에 들어갔다. Isaac 확인은 아직이다(RC-2).
-  - 수정 뒤 볼 것: `base_pose` 와 `pin_check` 의 `base_link` 가 받침대 `[3.25, 0.55, 0.45]` 인가.
-  - `tool0_from_pedestal_m < 1.2` 인가. 벨트 끝 `pick` `[2.8055, 0.9926, 0.755]` 까지 약 0.70 m 는 계산이지 실측이 아니다.
+  - 수정: 시뮬 SIM-9 2단계(#324, prim 변환을 물리 파싱 전에 USD 에 직접 쓰기)가 main 에 들어갔다.
+- **받침대 고정은 통과했다**(9/20 09:05 master02 headless, tree `644ec0a`, 실습12).
+  - `ur5 pin_failed`·`base_frame_mismatch` 0줄. prim·`base_link`·Lula `base_pose` 가 모두 받침대 `[3.25, 0.55, 0.45]`, `tool0_from_pedestal_m=0.839`.
+  - 그래도 **픽은 0/5** 다. `placed` 5회 모두 `in_slot=False`, `suction on` 0.
+- **왜 실패했는지**(실습12·12c, tree `eba5351` 재현. 개수·좌표·sim_time 까지 같다):
+  - `ur5 ik_check` 29/29 `solved=True` 인데 **명령 관절값과 측정 관절값이 다르다**(`want ≠ have`). 어긋난 관절은 shoulder_lift 23건·shoulder_pan 6건이고 손목은 0건이다.
+  - 1바퀴 벨트 쪽은 pan 이 0.103–0.114 rad 모자라고, 그 값에 반지름 0.627 m 를 곱하면 `error_m` 과 맞는다.
+  - **UR5 링크가 환경에 닿는다**: `forearm`↔벨트 표면 54건(최대 impulse 40.52), `upper_arm`↔칸 벽 39건, `upper_arm`↔방 벽 15건, `upper_arm`↔받침대 3건. UR5 끼리의 접촉은 0건이다.
+  - 관절 한계는 넉넉하다(±2π, elbow ±π). 드라이브는 stiffness 5.778e4(손목 2.176e4)·max_effort 150(손목 28)·damping 229(손목 87)이고 스테이지가 UR5 이득을 설정하는 코드는 없다(M0609 는 `--rail-drive` 로 설정한다).
+  - 바퀴마다 다르다: 1바퀴(기동 자세 출발) 잔차 0.065–0.072, 2바퀴 이후(대기 자세 출발) 0.23–0.38. 5바퀴째 상판 칸 4단계는 모두 도달(0.1–1.4 mm)했고 대기 자세 복귀는 6/6 도달이다.
+  - **철회된 가설 둘**: flange↔tool0 상수 오프셋(`error_m` 은 Lula 모델 안의 값이라 설명이 안 된다), 보간 스텝 > 시한(스텝 30 짜리 단계도 같은 잔차로 TIMEOUT 이다).
 - 목적: `f796210` 수정이 Isaac 에서 픽을 여는지 본다. `2c68b73` 에서 돌렸다. 픽은 열리지 않았다.
 - 9/17 에는 집기에서 `ik_failed` 62줄이 났다. 수정 내용은 받침대 월드 고정 관절이다.
 - 구성: [`pharmacy_stage.py`](../../sim/standalone/pharmacy_stage.py) `--mode selfdemo --ur5 --loop 3`. headless 1회, 창 모드 1회.
@@ -47,6 +57,10 @@
 - 판정:
   - 기록만: 거리 ↔ 한 변 px ↔ 성공률 표. `qr_min_size_px`·`tag_standoff_m` 제안은 이 표를 보고 PR 로 낸다.
   - 필수: `camera_info` 의 D 가 0 인지 기록한다. `plane_projection`(노드 미연결)의 전제다.
+- **캡처·녹화(이 카드는 영상이 증거의 본체다):**
+  - 거리마다 손 카메라 원본 프레임 1장. 보이는 그대로 저장한다(자르거나 키우지 않는다).
+  - 마지막 성공·첫 실패 거리에는 프레임과 `TagRead`·detector 경고 줄을 같이 남긴다.
+  - 창 모드면 거리 이동을 이어서 녹화한다. headless 면 프레임만 남기고 이유를 적는다.
 
 ### L3-VA-3 손 카메라로 상판 칸 재관측 — 미실행
 
@@ -61,6 +75,10 @@
 - 구성: `--ur5 --mode ros` + `arm` 노드. 관절 자세 여러 개(홈, 벨트 픽 접근, 상판 칸 위, 특이점 밖 임의 자세)에서 정지 뒤 잰다.
 - 관측: 같은 시각의 `joint_states` 와 TF `amr_1/base_link → <공구 링크>`, 같은 관절값의 `forward_kinematics`, 위치·자세 오차. 공구 링크 이름은 미확인이다(`ur5 end_link=…` 로 확인).
 - 판정: 기록만. 허용 오차는 미정이다.
+- **캡처·녹화:**
+  - 자세마다 정지 화면 1장. 그 시각의 관절값·TF 는 표로 같이 남긴다(파일명에는 자세 번호만).
+  - 자세 사이 이동은 이어서 녹화한다. 팔이 예상 밖으로 움직이면 그 구간이 증거다.
+  - headless 면 자세마다 수치(관절값·TF·FK 결과)를 남기고 그 이유를 적는다.
 
 ### L3-VA-5 GripperState / command_seq 연동 — 미실행
 
@@ -144,6 +162,15 @@ selfdemo 가 통과해도 이 경로는 따로 본다. 팔 노드가 자체 DH I
 | `not_detected` 인데 TF 는 있고 `pose` 가 0 | `pouch_width_m`·`pouch_distance_m` 가 둘 다 0 이다 | detector 기동 경고, pouches `pose` | 비전·팔 |
 | 접근·파지 자세에서 `grasp_failed`(IK 실패) | 팔 노드 DH 가 자산과 다르거나(`L3-VA-4` 미확인), 흡착면 오프셋(`grasp_z_offset_m`)이 0 이다 | arm 로그의 IK 실패 줄(위치·회전 오차), `L3-VA-4` 의 FK↔TCP 값 | 비전·팔 |
 | 파지는 됐는데 `POUCH_LOADED` 뒤 봉투가 칸 밖 | 놓기 높이(`place_z_offset_m`)가 0 이거나 칸 프레임 원점 해석이 다르다(윗면 중심, 결정 23번) | `deck_slot_N` TF 와 봉투 월드 위치, `place_z_offset_m` | 비전·팔, 시뮬(프레임) |
+
+### 받침대 고정 뒤: 막힘인가 추종인가 (실습12·12c 기준)
+
+| 보이는 줄 | 뜻 | 다음에 볼 것 |
+| --- | --- | --- |
+| `ur5 ik_check … solved=True` 인데 `want ≠ have` | IK 는 풀렸고 명령도 갔는데 관절이 그 값에 못 간다. `error_m` 은 여기서 생긴다 | 어긋난 관절 이름과 부족한 각도, 같은 시각의 contact 줄 |
+| UR5 링크가 나오는 contact 줄(`forearm`↔벨트, `upper_arm`↔칸 벽·방 벽) | 기하에 막혔다. 막힌 자세에서는 토크를 더 줘도 안 간다 | 그 phase 의 목표·시작 tcp, 어느 링크가 어디에 닿는지 |
+| contact 는 없는데 `want ≠ have` | 드라이브 추종·포화 쪽이다 | `log_dofs` 의 stiffness·damping·max_effort, 같은 목표를 더 느리게 갈 때 잔차가 주는지 |
+| `ik_check` 가 `solved=False` | IK 자체가 안 풀린다(자세 제약·도달) | `ik_failed` 줄, 목표 자세 |
 
 **슬롯 안에서 볼 순서:**
 1. `ur5 disabled` 가 있는지 본다.
