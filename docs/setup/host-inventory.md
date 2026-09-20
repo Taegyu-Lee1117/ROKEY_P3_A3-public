@@ -154,6 +154,8 @@ untracked 목록(08:53): `sim/Collected_hospital_custome/`, `sim/standalone/hosp
 
 **워크트리·산출물.** 실행은 개발 클론이 아니라 `$HOME/Dev/cobot3_ws/release/<날짜>-<sha>/` 에서 한다(9/20 에 `20260920-644ec0a`·`20260920-eba5351`·`20260920-1585a91` 셋). 회차 산출물은 `$HOME/markle_tmp/m2-*/`, sha256 인벤토리는 `$HOME/markle_tmp/inventory-20260920.txt` 다. **`$HOME/test_amr/` 는 다른 사람의 Nav2 작업이고 저장소 밖이다(9/20 기준 미커밋). 건드리지 않는다.**
 
-**도메인.** `master01`=117 / `master02`=118(9/20 작전 배정, 슬롯 단위. 영구 여부는 재범 결정 대기). 기동 전 `ROS_DOMAIN_ID=118 ros2 topic info /clock` 의 발행자가 0 이어야 한다. **주의**: `$HOME/test_amr/tools/start_isaac_domain118.sh` 도 118 을 쓰고 **네임스페이스가 없어**(`/scan`·`/odom`·`/cmd_vel` 전역) 같이 돌면 토픽이 섞인다.
+**도메인.** `master01`=117 / `master02`=118(**재범 결정 33, 9/20**. [도메인 규칙](ros2-wired-network.md#도메인-규칙)). 기동 전 `ROS_DOMAIN_ID=118 ros2 topic info /clock` 의 발행자가 0 이어야 하고, **`ros2 node list` 로 118 의 남의 노드도 본다** — Isaac 없이 남은 ROS 노드는 `/clock` 확인으로 못 잡는다. **주의**: `$HOME/test_amr/tools/start_isaac_domain118.sh` 도 118 을 쓰고 **네임스페이스가 없어**(`/scan`·`/odom`·`/cmd_vel` 전역) 같이 돌면 토픽이 섞인다. **118 을 함께 쓰는 곳들을 어떻게 가를지는 결정 43(재범) 대기다.**
+
+(기록(마2보조)이 이 값을 "작전 배정" 으로 알고 넘겼고 기록 세션이 그대로 적었다. 작전 지시문들이 결정 번호 없이 "118 로" 라고만 말한 탓이다 — 작전 확인. **같은 저장소의 두 문서가 어긋나면 안 되므로** 결정 번호로 바로잡는다.)
 
 **세션은 자동 복귀하지 않는다.** `$HOME/.config/autostart/markle2.desktop` 이 9/20 에 제거됐다. 부팅해도 Claude 세션이 뜨지 않으므로 **필요하면 사람이 띄운다.** 남은 `screen-off.desktop` 은 `DISPLAY=:1` 을 써서 이미 동작하지 않는다(실제는 `:0`).
