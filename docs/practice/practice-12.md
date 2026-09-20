@@ -264,7 +264,7 @@ P27 을 수정 #324(SIM-9 2단계) 뒤에 다시 본다. UR5 가 받침대가 �
 - `suction miss` 는 `distance=<값> limit=0.04` 형식이다(`target=` 필드 없음). A 18건 0.3473-1.1160, B 24건 중 1바퀴 세 건만 0.0771·0.0771·0.0669 이고 나머지 21건은 0.34-1.24 다. **0.04-0.07 사이는 A 에 0건**이다.
 - `ik_failed` **2줄**은 B 의 deck 쪽이다: `phase=above_slot target=[3.1493, 0.5822, 1.0473] count=1`, `… target=[3.2608, 0.4561, 0.9934] count=60`.
   - **`count=60` 은 그 phase 에서 IK 가 60회 이상 잇따라 실패한 것이다.** 로그는 첫 번째와 60의 배수마다 찍힌다. 줄 수와 횟수는 다르다.
-  - 근거: `sim/pharmacy_stage.py:1675-1679`, `sim/common.py:71-80`(작전 코드 확인). 12c 의 `ik_failed` 1 도 같은 읽기(로그 1줄)다.
+  - 근거: `sim/standalone/pharmacy_stage.py:1675-1679`, `sim/standalone/p3sim/common.py:71-80`(작전 코드 확인). 12c 의 `ik_failed` 1 도 같은 읽기(로그 1줄)다.
   - `target=` 은 phase 의 목표가 아니라 **phase 시작 TCP 에서 목표까지 직선 보간의 중간점**이다. `ready`(y 0.55)에서 deck 칸(y 0.05)으로 가는 직선이 받침대 위를 지나 base 바로 위 좌표가 찍혔다. **코드 결함이 아니다.** 보간도 Lula 도 환경을 모른다는 것이 증상의 배경이다.
 
 ### `deck full` 계수 결함
@@ -468,10 +468,10 @@ rtf 0.994, 3바퀴, `ik_failed` 0.
 
 네 가지가 한 카드다.
 
-1. **흡착에 실패해도 놓기를 계속한다.** 12l 6바퀴: `above_pouch` TIMEOUT 0.0929, `touch` TIMEOUT 0.0482, `ur5 suction miss distance=` 0.1399·0.1399·0.1567·1.0345(limit 0.04) → 그런데 `lower` reached 0.0017 · `drop` reached → **`placed deck_slot=1 in_slot=False pouch=[2.7374, 1.0644, 0.7550]`**(봉투는 벨트 위 그대로). 원인은 `sim/ur5_cell.py` 의 `suck()`(371-383)이 **거리를 넘으면 로그만 남기고 순서를 멈추지 않는** 것이다(시뮬 코드 확인).
+1. **흡착에 실패해도 놓기를 계속한다.** 12l 6바퀴: `above_pouch` TIMEOUT 0.0929, `touch` TIMEOUT 0.0482, `ur5 suction miss distance=` 0.1399·0.1399·0.1567·1.0345(limit 0.04) → 그런데 `lower` reached 0.0017 · `drop` reached → **`placed deck_slot=1 in_slot=False pouch=[2.7374, 1.0644, 0.7550]`**(봉투는 벨트 위 그대로). 원인은 `sim/standalone/p3sim/ur5_cell.py` 의 `suck()`(371-383)이 **거리를 넘으면 로그만 남기고 순서를 멈추지 않는** 것이다(시뮬 코드 확인).
 2. **`ur5 placed` 가 시도를 센다.** 12m 은 `placed` 7줄에 `in_slot=True` 4 다.
 3. **`deck full` 뒤에도 멈추지 않는다.** 12k: `ur5 deck full slots=5; parking carried pouches [0, 1, 2, 3, 4]`(**실제로 찬 칸은 4개인데 `slots=5`**) 바로 다음 줄이 `ur5 pick order_id=ord-0002 pick=[2.8039, 1.0009, 0.7550] deck_slot=1` 이고, 6바퀴가 전 phase reached·`suction on distance=0.0171`·`suction off` 를 거쳐 **`placed deck_slot=1 in_slot=True pouch=[2.9810, 0.0481, 0.4630] sim_time=186.983`** 으로 **이미 찬 칸1 에 겹쳐 놓았다**(1바퀴 봉투 `[2.9804, 0.0484, 0.4630]` 과 0.6 mm 차이). 그 뒤 sim 187-596 에는 새 pick 이 없고 종료 직전 `ready reached … holding=False` 다. 12m 도 `deck full slots=5; parking carried pouches [0, 1, 2, 3]` 으로 칸5 가 빈 채 찍힌다.
-4. **집기에 실패한 봉투를 계속 다시 집으러 간다.** `--loop` 는 **배출 횟수만 센다**(`sim/pharmacy_stage.py:1710`). 실패한 봉투가 벨트에 남으면 새 배출 없이 그것을 또 집으러 가서 바퀴가 안 끊긴다 — 12m 은 `dispensed=5` 인데 pick 8회이고 6-8바퀴가 전부 같은 `ord-0001` 이다(pick `[2.8262, 1.0072]`·`[2.8280, 0.9861]`·`[2.7916, 1.0425]`). **설계대로이고 인자 결함이 아니다.** 시뮬이 "5 를 주면 6·7바퀴가 안 생긴다" 던 예측을 스스로 정정했다.
+4. **집기에 실패한 봉투를 계속 다시 집으러 간다.** `--loop` 는 **배출 횟수만 센다**(`sim/standalone/pharmacy_stage.py:1710`). 실패한 봉투가 벨트에 남으면 새 배출 없이 그것을 또 집으러 가서 바퀴가 안 끊긴다 — 12m 은 `dispensed=5` 인데 pick 8회이고 6-8바퀴가 전부 같은 `ord-0001` 이다(pick `[2.8262, 1.0072]`·`[2.8280, 0.9861]`·`[2.7916, 1.0425]`). **설계대로이고 인자 결함이 아니다.** 시뮬이 "5 를 주면 6·7바퀴가 안 생긴다" 던 예측을 스스로 정정했다.
 - 12l 7바퀴는 여기서 더 간다: `above_slot` 1.1552·`lower` 1.2069·`ready` 1.2614 TIMEOUT, `miss` 4건 1.8659, `placed deck_slot=2 in_slot=False pouch=[2.2000, -0.5500, 0.0050]`(**주차 자리 좌표**). 12l·12m 의 6바퀴 이후는 `deck full` 뒤라 1-5바퀴와 나눠 적는다.
 
 ### `rtf` 0.808·0.817 은 접촉 탓이 아니라 GPU 포화다
@@ -528,7 +528,7 @@ rtf 0.994, 3바퀴, `ik_failed` 0.
 | P27 | UR5 가 받침대가 아니라 원점에 선다 | 실습11 ④ | 시뮬 | 진단 #322(머지), 수정 #324(머지). **실습12 에서 해소 확인** |
 | P29 | UR5 가 받침대에 선 뒤에도 벨트 끝 집기가 0/5 다. IK 는 풀리고(`ik_check` 29줄 모두 `solved=True`) 관절이 명령값에 도달하지 못한다(worst 는 shoulder_lift·shoulder_pan). TCP 잔차 0.065-0.072 m 가 관절 부족분과 맞고, 같은 회차에 팔↔환경 접촉 183건이 찍혔다 | 기록(마2보조) 실습12·12c | 시뮬·비전 | 진단 #346(머지). **원인은 기하로 확정**(12g·12i·12j). 12j 에서 집기 3/3 + 안착 3/3. 기본 배치는 재범 결정 대기 |
 | P31 | 도달 한계 근처에서 팔이 무너진다. ① `ready` 미복귀는 **12k 에서 인자로 풀렸다**(`--ur5-ready` 를 `retreat` 자리 옆으로. 6/6 reached, error_m 0.0004) ② 남은 것은 **한계 근처의 붕괴**다 — 어깨 기준 98.9 % 인 칸5 에서 `lower` TIMEOUT 0.7404 뒤 팔이 base 옆 아래로 접히고(`placed … pouch=[3.2362, 0.7321, 0.0050]`), 12m 5바퀴부터는 `Wall_belt` 에 걸려 집기가 안 된다(첫 벽 접촉이 TIMEOUT 보다 10.7 s 앞섬). 같은 출발점인데 바퀴마다 갈리는 이유는 미확인(시드 가설, 미검증) | 기록(마1보조)·맥마클1 12g-12m | 시뮬·비전 | 아직 없음 |
-| P32 | **UR5 집기·놓기가 성사 여부를 확인하지 않는다.** ① 흡착에 실패해도 놓기를 계속한다(`ur5_cell.suck()` `sim/ur5_cell.py:371-383` 이 거리를 넘으면 로그만 남기고 순서를 안 멈춘다) ② `ur5 placed` 가 시도를 센다(12m `placed` 7줄에 `in_slot=True` 4) ③ `deck full` 뒤에도 멈추지 않아 **이미 찬 칸에 겹쳐 놓는다**(12k 6바퀴, `slots=5` 인데 실제로 찬 칸은 4개) ④ 집기에 실패한 봉투를 계속 다시 집는다(`--loop` 는 배출 횟수만 센다. `sim/pharmacy_stage.py:1710`. 설계대로이고 인자 결함은 아니다) | 기록(마1보조)·맥마클1 12k-12m | 시뮬 | 아직 없음 |
+| P32 | **UR5 집기·놓기가 성사 여부를 확인하지 않는다.** ① 흡착에 실패해도 놓기를 계속한다(`ur5_cell.suck()` `sim/standalone/p3sim/ur5_cell.py:371-383` 이 거리를 넘으면 로그만 남기고 순서를 안 멈춘다) ② `ur5 placed` 가 시도를 센다(12m `placed` 7줄에 `in_slot=True` 4) ③ `deck full` 뒤에도 멈추지 않아 **이미 찬 칸에 겹쳐 놓는다**(12k 6바퀴, `slots=5` 인데 실제로 찬 칸은 4개) ④ 집기에 실패한 봉투를 계속 다시 집는다(`--loop` 는 배출 횟수만 센다. `sim/standalone/pharmacy_stage.py:1710`. 설계대로이고 인자 결함은 아니다) | 기록(마1보조)·맥마클1 12k-12m | 시뮬 | 아직 없음 |
 
 ## 다음 실습에서 확인할 것
 
