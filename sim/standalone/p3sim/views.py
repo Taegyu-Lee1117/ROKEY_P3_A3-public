@@ -25,19 +25,32 @@ HALF_SCREEN_ASPECT = 960.0 / 1040.0
 # arm uses (실습7-a5: at the module insert, rail x 1.30, the arm left the frame), round bin and module hole; the
 # floor-level track ends and plinths fall outside.
 # shelves: the shelves the arm picks from. bins: the round bin and the module hole (v1: inlets A/B).
+# ur5: the loading cell, which is in the corridor (x > wall_x), so its eye is the one camera outside the pharmacy.
+# 실습12d-v (9/20): the UR5 run was recorded with --view none because no preset framed the cell - overview puts it
+# 3.2 m off axis, past the 60 deg frame - and the arm came out a thumbnail in one corner. This eye stands beside the
+# pedestal at 0.75 m, just under its 0.80 m top, and looks almost along +y (slope 0.02), so the pedestal's top face is
+# seen edge-on: that is what tells "the upper arm rests on the top" apart from "it is wedged at the edge", and the
+# wall face at x 2.75 separates from the elbow horizontally. Diagnostic; no preset selects it.
+UR5_VIEW = ((3.10, -1.75, 0.75), (3.05, 0.55, 0.70))
 VIEWS = {
     "v1": {
         "overview": ((0.05, -3.0, 2.1), (0.05, 0.75, 0.60)),
         "shelves": ((-0.55, -1.6, 1.30), (-0.55, 0.90, 0.55)),
         "bins": ((0.55, -0.90, 1.55), (1.00, 0.60, 0.90)),
+        "ur5": UR5_VIEW,
     },
     "v2": {
         "overview": ((0.0, -2.53, 2.17), (0.0, 0.75, 1.10)),
         "shelves": ((-0.65, -2.3, 1.55), (-0.65, 0.90, 0.90)),
         "bins": ((0.55, -0.90, 1.60), (1.00, 0.65, 0.95)),
+        "ur5": UR5_VIEW,
     },
 }
+# Views of the pharmacy, whose eyes stand inside the room. The corridor ones are listed apart because the room
+# invariants (eye on the pharmacy side of the wall, clear of the arm's reach) do not apply to them.
 VIEW_NAMES = ("overview", "shelves", "bins")
+CORRIDOR_VIEW_NAMES = ("ur5",)
+ALL_VIEW_NAMES = VIEW_NAMES + CORRIDOR_VIEW_NAMES
 
 
 def view(scene, name):
