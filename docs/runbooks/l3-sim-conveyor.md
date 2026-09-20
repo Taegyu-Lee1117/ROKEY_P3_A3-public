@@ -22,6 +22,10 @@
   - 종료 줄: `stop reason=… dispensed=… ur5=… pick_notices_ignored_ur5=… gripper_bool_ignored=…`
 - 준비 판단: 단계마다 `step=<이름> ok` 가 찍힌다. `FAILED` 가 하나라도 있으면 그 줄이 결과다.
 - 중지는 `C-c`(SIGINT)만. 한 슬롯에서 여러 카드를 돌려도 Isaac 은 한 번에 하나만 띄운다.
+  - 래퍼 셸에 보낸 SIGINT 가 안 먹으면 Kit 파이썬 프로세스에 직접 보낸다(9/20 실습15).
+- **녹화·캡처**(재범 지시 9/20): 창 모드로 돌리면 녹화를 켜고 단계마다 캡처를 남긴다. 파일 이름·크기·sha256 을 기록에 적는다.
+  - headless 라 못 하면 그 이유를 한 줄 적고 대체 증거(로그 줄·수치)를 남긴다. "없음"만 적고 닫지 않는다.
+  - 도구: master01 은 ffmpeg x11grab, master02 는 gst-launch(ximagesrc). master02 는 rokey 로그인 세션이 있어야 한다.
 
 ## RC-1 시연 경로 회귀 (`demo-ros-refill-v2`)
 
@@ -65,7 +69,19 @@
 
 1–4 단계: 로봇이 받침대에 섰고 `pin_failed`·`base_frame_mismatch` 는 0줄이다.
 **5 단계(집기)는 0/5 다.** 흡착이 한 번도 켜지지 않았다. 봉투는 움직이지 않았다.
-`suction on` 0줄, `suction miss` 22줄(첫 값 0.0716 > 0.04). `TIMEOUT` 29줄의 `error_m` 은 단계와 무관하게 6.5–7.2 cm 다. `placed … in_slot=False` 5줄이다.
+`suction on` 0줄, `suction miss` 22줄(첫 값 0.0716 > 0.04), `placed … in_slot=False` 5줄이다.
+
+`error_m` 은 **단계와 무관하지 않다. 바퀴마다 다르다**(실습12 로그의 phase 줄을 바퀴별로 세어 본 것).
+
+| 바퀴 | 시작 자세 | 벨트 쪽 phase 의 `error_m` |
+| --- | --- | --- |
+| 1 | 기동 자세 `[4.07, 0.74, 0.44]` | 0.065–0.072 |
+| 2–6 | `ready [3.05, 0.55, 1.00]` | 0.23–0.38 |
+
+- 벨트 쪽 phase 4개는 6바퀴 모두 실패다. 2–5바퀴의 `touch` 는 `[2.86, 0.81, 1.04]` 근처에서 멈춘다. 목표(봉투 위)보다 y 가 0.18 모자라고 z 가 내려가지 않는다.
+- 상판 쪽은 바퀴마다 나아져 5바퀴째(칸 5)는 네 phase 모두 `reached`(0.0001–0.0014)다. `ready` 는 6/6 이다.
+- `steps` 와 성공은 무관하다(359 성공, 30 실패).
+- UR5 관절: stiffness 5.778e+04(0–2)·2.176e+04(3–5), damping 229/231/87, max_effort 150(손목 28), 한계 ±2π(elbow ±π). M0609 팔은 stiffness 5.73e+09·max_effort 1e+08 이다. Kit 의 drive·limit 경고는 0건이다.
 
 ```bash
 "${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --ur5 --loop 3 \
@@ -75,6 +91,7 @@
 - `--mode selfdemo` 라 `--ros-pick-stand-in-s` 기본 0 이다. `--ur5` 가드에 걸리지 않는다.
 - `--loop 3` 은 배출 횟수만 제한한다. 앱은 SIGINT 나 `--duration` 까지 돈다. 그래서 `--duration 300` 을 준다.
 - UR5 자산은 자산 서버의 `ur5.usd` 다. 서버에 못 닿으면 `--ur5-usd <로컬 경로>`(경로 미확인).
+- 집기 원인을 가리는 회차(실습12c 이후)에는 `--ur5-contact-log` 를 같이 준다. 동작은 바뀌지 않고 UR5 접촉 줄만 늘어난다.
 
 ### 먼저 볼 것 — 로봇이 받침대에 있는가
 
@@ -130,6 +147,17 @@ ROS 가 붙는 경우만(미확인): Isaac 이 selfdemo 에서도 TF 를 내는�
 | `dispensed=1` 로 끝남 | 벨트 점유가 안 풀려 배출이 멈췄다 | 위 `off_belt` 줄과 같이 본다 |
 | `physics_view lost by timeline STOP` | Kit 내부 STOP. 복구 로직이 돈다 | `count=`, `physics_view recovered updates=…`, 그 앞 tick 의 trace 덤프 |
 
+`TIMEOUT` 바로 다음 줄의 `ur5 ik_check …`(#346)로 두 경우를 가른다.
+
+| `ik_check` | 뜻 |
+| --- | --- |
+| `max_joint_diff_rad` 가 크다 | 관절이 IK 해를 못 따라간다(드라이브·중력·충돌·한계) |
+| `max_joint_diff_rad` 가 작은데 `error_m` 이 크다 | 해 자체가 목표에서 떨어져 있다(고정 자세 아래 근사해) |
+| `solved=False` 가 이어진다 | 그 구간은 IK 가 아예 안 풀린다 |
+
+- **`contact` 줄이 없다고 안 닿은 것이 아니다.** 접촉 감시 대상은 M0609 와 약통뿐이라 UR5 는 보지 않는다. UR5 접촉을 보려면 `--ur5-contact-log`(기본 꺼짐, #346)를 준다.
+- `ur5 deck full slots=5; parking carried pouches []` 는 `placed` 횟수로 센다. 안착에 실패해도(`in_slot=False`) 칸이 찬 것으로 본다. 계수 방식 자체가 결함 후보다(미확정).
+
 거리(**계산, 실측 아님**). UR5 도달 범위는 약 0.85 m 다.
 받침대에서 대기 TCP 0.585 m, 벨트 끝 0.697 m, 접근점 0.728 m, 상판 칸 0.569–0.622 m. 9/20 원점 기준이면 같은 점이 0.90 m 였다.
 
@@ -155,7 +183,8 @@ ros2 topic hz /isaac/pharmacy/belt_observation
 - `ros json topics pub=` 에 `/isaac/pharmacy/belt_observation` 이 더해진다. hz 는 약 5 다.
 - JSON `seq` 가 메시지마다 증가한다. 같거나 줄면 실패다.
 - 종단에 정착하면 `pouch_zone=2`(종단 구역)·`pouch_motion=2`(멈춤)·`belt_command_applied=2`(정지 명령). 이송 중에는 1(벨트 위)·1(움직임)·1(구동 명령).
-- 스텁 회수 뒤 다음 배출 전까지 `mode=1`(STUB)·`occupancy=1`.
+- `mode` 는 기본이 2(SIM_SENSOR)다. 스텁 회수(`pick_notice`·stand-in) **뒤부터 다음 배출까지만** 1(STUB)이다. 배출이 한 번도 없었으면 유휴 값은 `mode=2`·`occupancy=1` 이다(9/20 실습15 관측과 같다).
+- 스택 없이 스테이지만 띄우면 `dispensed=0` 이라 전이(배출 → 이송 → 정착)는 볼 수 없다. 전이까지 보려면 스택을 붙인다. launch 짝은 [통합·정비의 스택 조합 문서](l3-stack-combos.md)를 따른다(`tools/demo_v2.sh` 로는 이 짝을 켤 수 없다).
 - `belt_command_applied` 가 계속 0 이면 구동 속성을 읽지 못하는 것이다. 결과로 기록한다.
 
 3b. 그리퍼 command_seq(UR5, ros 모드). 팔 노드가 command_seq 를 내야 한다:
@@ -198,7 +227,9 @@ find ~/markle_tmp/custom-assets -maxdepth 4 | head
 ```
 
 - 토큰이 없으면 재범님이 dev01·master01 사본을 넣어 준다. 관측자가 할 일이 아니다.
-- 푼 폴더에 `m0617/m0617/m0617.usd`(같은 폴더의 SubUSDs 포함)와 `material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd` 가 있어야 한다. 없으면 `prepare_hospital_scene.py` 가 실패한다. 씬에서 M0617 이 빠졌어도(`b9ba0d6`) ZIP 구조는 그대로다.
+- **지금 필요한 자작 파일은 `material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd` 하나다.** M0617 은 `b9ba0d6` 에서 씬에서 빠져 `prepare_hospital_scene.py` 가 요구하지 않는다(9/20 병원 씬 레인 확인).
+- 그 파일과 Isaac 5.1 자산(`hospital.usd`·`ConveyorBelt_A24.usd`·`ridgeback_ur5.usd`)이 이미 장비에 있으면 위 ZIP 을 받지 않아도 된다. master02 의 `/home/rokey/Downloads/Collected_hopital_custome` 에 넷 다 있다(9/20 확인).
+- 그 경우 ZIP sha256 대조는 해당 없다. **쓴 경로와 파일의 sha256 을 기록**한다.
 - Isaac 자산 루트는 `Isaac/`·`NVIDIA/` 를 가진 `Assets/Isaac/5.1` 이다. 로컬 사본이 있으면 그 경로를 쓴다. 없으면 공개 서버 URL 을 `--isaac-assets-root` 에 준다. URL 이면 기동 때 내려받느라 느릴 수 있다(미확인).
 
 ### 2. 오프라인 선행 점검 (Isaac 아님, usd-core)
