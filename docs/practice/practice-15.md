@@ -94,7 +94,7 @@ A 에서 관측 토픽이 실제로 전이한다(`BeltObservation`, Publisher 1,
 
 1. `Deliver 결과 success=False [ord-0002=HOLD_RETURN]` 은 결함이 아니다. `pharmacy_only:=true` 의 설계 동작이고 A·B 양쪽에 다 난다([L3 스택 조합 runbook](../runbooks/l3-stack-combos.md) 1절). 증거 실행의 성공 검사에도 `last_status_hold_return_pharmacy_only: true` 가 있다. `master01` 시연 구성에서도 같은 줄이 난다.
 2. `--belt-fail-closed` 는 **미확인**이다. A 에서 켜져 있었지만 `belt note=pouch_lost` 가 0줄이다. 봉투를 잃는 상황이 만들어지지 않았으므로 "정상 동작 확인" 이 아니다. 소실을 강제하는 회차가 따로 필요하다.
-3. orchestrator 로거 크래시(P28)는 **재현 조건이 만들어지지 않았다**. `Logger severity cannot be changed between calls` 0건, `process has died` 0건이다. 다만 이 결함은 [같은 호출 지점](practice-13.md)의 로그 수준이 바뀔 때만 나므로, **한 run 안에 INFO Note(슬롯 장착)와 WARN Note(보충 실패)가 함께 나와야 재현된다**(기록(마1보조) 판정). 보충이 전량 성공하거나 전량 실패하는 회차는 수정 전 트리로도 죽지 않는다. 이번 구성은 `dispenser_file` 이 저장소 기본이라 보충이 한 번도 일어나지 않아 그 조건이 아예 안 만들어졌다(`Refill`·`grasp miss` 0줄).
+3. orchestrator 로거 크래시(P28)는 **재현 조건이 만들어지지 않았다**. **P28 재현은 한 run 안에 INFO Note(슬롯 장착)와 WARN Note(보충 실패)가 같이 나와야 한다**(같은 호출 지점의 로그 수준이 바뀔 때만 나기 때문이다. 기록(마1보조) 판정). 이번 회차는 그 조건이 없다. 보충이 한 번도 없다(`Refill`·`grasp miss` 0줄, `dispenser_file` 이 저장소 기본). 전량 성공하거나 전량 실패하는 회차도 마찬가지라 수정 전 트리로도 죽지 않는다. `Logger severity cannot be changed between calls` 0건, `process has died` 0건이다.
    **따라서 "master02 에서 재현 안 됨" 이 아니고, 수정 확인으로도 쓸 수 없다.** #342 의 L3 확인은 master01 의 13e 세 회차에서 났다([실습13](practice-13.md)). `--hold-distance 0.0388` 로 한 칸만 성공하게 만들어 INFO Note 와 WARN Note 를 한 run 에 섞었다: 같은 인자·절차로 트리만 바꿔 `45d7fe3` 는 살고 `2c68b73` 는 `rcutils_logger.py:343 in info` 에서 죽었다. 죽은 쪽의 마지막 Note 는 WARN(`Refill drug-ibu: 1/3 번째 실패`)이고, **예외를 일으킨 INFO Note(`슬롯 … 장착`)는 찍히기 전에 터져 로그에 남지 않는다** — 로그만 보면 INFO 가 없어 보이는 것이 정상이다(기록(마1보조)).
 
 덧: 관측 세션이 먼저 "A 1차에 중간 이벤트가 빠졌다" 고 보고했다가 정정했다. 그가 본 파일이 `topic echo` 의 부분 표본이었고, run 디렉토리 원본에는 세 회차 모두 12단계가 온전하다. 이벤트는 run 디렉토리의 `events.jsonl` 을 정본으로 쓴다.
@@ -107,7 +107,7 @@ A 에서 관측 토픽이 실제로 전이한다(`BeltObservation`, Publisher 1,
 
 **자동 로그인은 두 마스터 어디에도 설정돼 있지 않았다(9/20 10:0x 확인).** 그때 `master01`·`master02` 의 `custom.conf` 는 sha256 이 같고(`a497ef00…40a5a`) 둘 다 원본이었다(기록(마1보조) 확인). `master01` 이 창 모드를 쓰는 이유는 자동 로그인이 아니라 9/16 21:31 의 콘솔 로그인 세션이 아직 살아 있기 때문이다(`Type=x11`, `/tmp/.X11-unix/X1` 소유자 `rokey`). `master02` 는 매일 재부팅되므로 그 방법이 통하지 않는다.
 
-**그 뒤 `master02` 에는 10:23:42 에 자동 로그인이 적용됐다**(기록(마2보조) 13:0x 재확인). `custom.conf` 의 `[daemon]` 절에 `AutomaticLoginEnable=true`·`AutomaticLogin=rokey` 가 들어갔고 sha256 은 `8e1ebbe7…5bda`(600 B)다. 10:23:43 에 gdm 이 재시작되며 세션 66(`rokey`, seat0, tty2, `Type=x11`)이 올라왔고 `/tmp/.X11-unix/X0` 의 소유자가 `rokey` 가 됐다. `master01` 은 여전히 미설정이다(기록(마1보조) 13:0x 재확인. mtime 2026-08-28 17:10:06, sha256 `a497ef00…40a5a`, 활성 `AutomaticLogin` 줄 0, gdm 기동 2026-09-16 21:30:53 으로 오전 값과 같다). **이제 두 기계의 `custom.conf` 해시는 갈린다.** **이 문단 앞쪽의 sha256 과 "설정돼 있지 않다" 는 10:0x 시점 값이다.**
+**`master02` 자동 로그인은 10:23:42 에 적용됐다**(기록(마2보조) 13:0x 재확인). `[daemon]` 절이다. **앞 문단의 "설정돼 있지 않다" 는 10:0x 시점이다.** 근거: `custom.conf` 에 `AutomaticLoginEnable=true`·`AutomaticLogin=rokey` 가 들어갔고 sha256 이 `a497ef00…40a5a` 에서 **`8e1ebbe7…5bda`**(600 B)로 바뀌었다. 10:23:43 에 gdm 이 재시작되며 세션 66(`rokey`, seat0, tty2, `Type=x11`)이 올라왔고 `/tmp/.X11-unix/X0` 의 소유자가 `rokey` 가 됐다. `master01` 은 여전히 미설정이다(기록(마1보조) 13:0x 재확인. mtime 2026-08-28 17:10:06, sha256 `a497ef00…40a5a`, 활성 `AutomaticLogin` 줄 0, gdm 기동 2026-09-16 21:30:53 으로 오전 값과 같다). **이제 두 기계의 `custom.conf` 해시는 갈린다.** **이 문단 앞쪽의 sha256 과 "설정돼 있지 않다" 는 10:0x 시점 값이다.**
 
 대체 증거: `rc3a.log`, `scriptreplay -t rc3a.timing rc3a.typescript`.
 
