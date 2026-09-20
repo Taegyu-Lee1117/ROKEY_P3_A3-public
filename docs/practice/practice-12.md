@@ -69,6 +69,8 @@
 - 2바퀴째부터 `above_pouch` 는 시작 tcp 가 `ur5_ready=[3.05, 0.55, 1.0]` 와 같고 `steps=179`, `error_m` 0.2906·0.2923·0.2925·0.2941·0.2307 로 반복한다.
 - `reached` 로 끝난 phase 는 suck·drop·ready 셋인데 suck·drop 은 `kind=hold` 라 제자리에서 시한을 채운 것이고, 진짜 도달은 `ready`(`error_m=0.0005`) 하나다.
 
+캡처·녹화: 없다. **왜 없는가**: headless 로 돌려 화면이 없고, 관측 세션은 읽기 전용이라 뷰포트를 띄우지 않는다. 대신 `rc2.typescript`+`rc2.timing` 이 있어 `scriptreplay` 로 터미널을 재생할 수 있다(`master02` 로컬).
+
 ## 해석 (관측 세션, 미검증)
 
 - 받침대 고정(핀) 문제는 해소됐고, 실패 모드가 IK 도달 범위 문제에서 **TCP 수렴 실패**로 바뀌었다. [L3 팔·인식 runbook](../runbooks/l3-arm-perception.md) RC-2 표의 "#324 뒤 재실행 대기" 칸이 채워졌다.
