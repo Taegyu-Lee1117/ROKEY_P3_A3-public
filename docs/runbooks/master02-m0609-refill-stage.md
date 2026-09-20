@@ -12,10 +12,15 @@
 
 | 규칙 | 내용 |
 | --- | --- |
-| 도메인 | `117`(개발 확인용). `115` 는 통합용이다. 9/17 운영 규칙이고 재범 확정 전이다([도메인 규칙](../setup/ros2-wired-network.md#도메인-규칙-제안-미결정)). `master02` 의 `.bashrc` 는 115 라서 명령마다 `ROS_DOMAIN_ID=117` 을 준다 |
+| 도메인 | **`master02` 는 118**(결정 33, 9/20). `master01` 은 117 이다. 같은 값이면 섞인다([도메인 규칙](../setup/ros2-wired-network.md#도메인-규칙)) |
 | 기동 전 확인 | 다른 Isaac 이 떠 있으면 **띄우지 않는다**(아래 1). 9/17 오후 다른 사용자의 Isaac 이 재기동된 관측이 있다([장비 목록](../setup/host-inventory.md#master02-공유-사용-관측-917)) |
 | teach 값 | 한 실행에서 뽑은 한 세트만 쓴다. 다른 실행의 값과 섞지 않는다. `joint_6` 은 같은 자세라도 실행마다 2π 만큼 다른 값으로 갈릴 수 있다(작전 전달, 기록 미확인). 아래 값은 **예시이고 실행마다 새로 뽑는다** |
 | 내리기 | tmux 세션 이름으로 `C-c`(SIGINT)만 보낸다. PID 로 kill 하지 않는다. `pgrep` 은 멈췄는지 보는 읽기 전용 확인에만 쓴다 |
+
+도메인 칸 보충:
+- 두 마스터가 같은 유선망이라 같은 값이면 섞인다(결정 33 은 재범 결정이다).
+- **명령마다 `ROS_DOMAIN_ID` 를 명시한다.** 셸 기본값에 기대지 않는다(9/17 기준 `master02` 의 `.bashrc` 는 115 였다. 지금 값은 확인하지 않았다).
+- 아래 9/17 원문의 `117`·`115` 는 그때 값 그대로 두었다.
 
 ## 변수 (`master02` 9/17 기준 값)
 
@@ -38,6 +43,8 @@ cd /home/rokey/Dev/cobot3_ws/candidate/5d6a10b && source /opt/ros/jazzy/setup.ba
 ```
 
 ## 1. 기동 전 확인 (Isaac 을 띄우기 직전마다)
+
+**아래 명령의 `ROS_DOMAIN_ID=117` 은 9/17 원문 값이다. `master02` 에서 칠 때는 `118` 로 바꾼다.**
 
 ```bash
 source /opt/ros/jazzy/setup.bash; date +%T; ROS_DOMAIN_ID=117 ros2 topic info /clock --no-daemon --spin-time 2 2>&1 | head -1; P=$(pgrep -af "isaacsim|kit/kit|kit/python" | grep -v -E "rtkit|polkit|pgrep|shell-snapshots"); echo "others:[$P]"; [ -n "$P" ] && exit 3
