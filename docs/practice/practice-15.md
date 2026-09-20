@@ -69,6 +69,17 @@ RC-3a 가 못 본 셋을 메우는 회차다. A 는 opt-in 을 켜고 스택을 
 
 **판정: 통과.** A 에만 `/isaac/pharmacy/belt_observation` 이 더해졌고 나머지 목록은 같다. 새는 토픽은 없다.
 
+A 에서 관측 토픽이 실제로 전이한다(`BeltObservation`, Publisher 1, 240 메시지, `seq` 11891 → 14744 단조, epoch 1):
+
+| sim | mode | occupancy | pouch_zone | pouch_motion | belt_command_applied | 국면 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 198.400 | 2 | 2 | 1 | 1 | 1 | 이송 중 |
+| 202.966 | 2 | 2 | 2 | 1 | 2 | 종단 구역 진입 |
+| 203.350 | 2 | 2 | 2 | 2 | 2 | 멈춤 + 정지 명령 |
+| 203.716 | 1 | 1 | 0 | 0 | 2 | 회수 뒤 |
+
+런카드의 "이송 중 1·1·1 → 종단 정착 2·2·2, 회수 뒤 mode 1·occupancy 1" 과 맞는다. 같은 트립의 이벤트는 193.000 `REQUEST_ACCEPTED` → 194.016 `DISPENSED` → 203.266 `POUCH_AT_END` → 203.616 `POUCH_PICKED` → 203.933 `ORDER_DONE` → 205.483 `DOCKED` 다. 어댑터의 `dropped`·`observation_*` 는 0건이다.
+
 트립(`events.jsonl` 정본, 세 회차 모두 12단계 완주):
 
 | 회차 | 구간(sim s) | 한 바퀴 |
