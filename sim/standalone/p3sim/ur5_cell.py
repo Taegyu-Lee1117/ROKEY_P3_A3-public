@@ -48,12 +48,24 @@ class Ur5Cell:
         # The stand is 0.30 x 0.30 and as tall as the base, so raising the base grows a column under the shoulder.
         # L3-2 12d (9/20, base z 0.80): upper_arm hit its own pedestal 65 times at impulse 162, where z 0.45 had 3 at
         # 17.9. A run can make the footprint narrower to tell that obstacle apart from the shoulder height. The stand
-        # is a stand-in for the AMR deck, not a real device, so its footprint is not a contract value.
+        # is a stand-in for the AMR deck, not a real device, so neither its footprint nor its height is a contract
+        # value.
+        #
+        # Narrowing has a floor, though: the arm's shoulder and elbow turn in a plane that contains the base axis
+        # (UR5_DH joints 2 and 3 have d = 0), so a column under the shoulder is in the sweep whenever the arm reaches
+        # below horizontal, however thin it is. L3-2 12h (base z 0.90, footprint 0.10): while lowering into a deck
+        # slot the forearm rode the column for 240-360 ticks at z 0.58-0.63 and shoulder_lift stuck at 1.33 rad.
+        # A shorter stand takes the column out of that band instead of only moving its side. The robot is fixed to the
+        # world (see _pin_world_joints), so it does not fall when the stand no longer reaches it.
         px, py = pedestal_footprint(cfg.get("pedestal_size"))
-        FixedCuboid(prim_path=f"{self.root}/Pedestal", name="ur5_pedestal", position=np.array((bx, by, bz / 2.0)),
-                    scale=np.array((px, py, bz)), size=1.0, color=np.array(L.COLORS["carriage"]))
+        ph = pedestal_height(cfg.get("pedestal_height"), bz)
+        FixedCuboid(prim_path=f"{self.root}/Pedestal", name="ur5_pedestal", position=np.array((bx, by, ph / 2.0)),
+                    scale=np.array((px, py, ph)), size=1.0, color=np.array(L.COLORS["carriage"]))
         if (px, py) != PEDESTAL_SIZE:
             self.log(f"ur5 pedestal_size=[{px:.4f}, {py:.4f}] default={list(PEDESTAL_SIZE)} (diagnostic)")
+        if abs(ph - bz) > 1e-9:
+            self.log(f"ur5 pedestal_height={ph:.4f} base_z={bz:.4f} gap={bz - ph:.4f} (diagnostic: the stand no "
+                     f"longer reaches the robot, which is fixed to the world)")
         boxes, self.slots = L.deck_boxes(cfg["deck_center"], cfg["deck_count"], cfg["deck_slot_size"], cfg["deck_wall"])
         from . import scene
 
@@ -423,6 +435,22 @@ def pedestal_footprint(requested):
     if px <= 0.0 or py <= 0.0:
         raise ValueError(f"pedestal size must be positive, got {requested}")
     return (px, py)
+
+
+def pedestal_height(requested, base_z):
+    """The stand's height in m: `requested` when given, else `base_z`, which is what every run so far used.
+
+    Lower than the base leaves a gap between the stand's top and the robot. That is on purpose: the robot is fixed to
+    the world, so the stand carries no load and a shorter one takes the column out of the arm's sweep.
+    """
+    if requested is None:
+        return base_z
+    height = float(requested)
+    if height <= 0.0:
+        raise ValueError(f"pedestal height must be positive, got {requested}")
+    if height > base_z:
+        raise ValueError(f"pedestal height {height} is above the robot base {base_z}; the stand would swallow it")
+    return height
 
 
 def place_prim(stage, prim_path, world_xyz):
