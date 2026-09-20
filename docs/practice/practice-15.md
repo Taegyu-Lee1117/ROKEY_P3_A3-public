@@ -2,9 +2,9 @@
 
 | 항목 | 값 |
 | --- | --- |
-| 번호 | 실습15(작전 계획표). 실습14(재범 화면 버튼 리허설)는 아직 하지 않았다 |
-| 날짜·시각 | 2026-09-20 09:17:17-09:20(KST) |
-| 장소 | `master02`(IsaacSim07), 도메인 117, **headless** |
+| 번호 | 실습15(작전 계획표). 아래 15b 는 스택을 붙인 A/B 대조다. 실습14(재범 화면 버튼 리허설)는 아직 하지 않았다 |
+| 날짜·시각 | 2026-09-20. 15a 09:17:17-09:20, 15b 09:37-09:47(KST) |
+| 장소 | `master02`(IsaacSim07), 도메인 117(이 회차 뒤 `master02` 는 118 로 옮겼다), **headless** |
 | 돌린 사람 | 맥마클2(기동·중지), 기록(마2보조)-0920(읽기 전용 관측) |
 | 출처 | 기록(마2보조) 보고(기록 세션이 직접 받음) |
 | 원본 | `master02` `$HOME/markle_tmp/m2-rc3/`: `rc3a.log`(1.1 MB), `rc3a.typescript`+`rc3a.timing`, 스크립트 `run_rc3a.sh` |
@@ -40,25 +40,80 @@ sub=['/isaac/pharmacy/dispense_request', '/isaac/pharmacy/pick_notice', '/isaac/
 
 ### 이 회차로는 못 보는 것
 
-1. **`dispensed=0` 이고 `belt note=` 줄이 하나도 없다.** `mode=ros` 라 스테이지는 ROS 로 오는 `dispense_request` 를 기다리는데, 이 회차는 스테이지만 띄우고 스택을 붙이지 않았다. 그래서 배출이 일어나지 않았고 **`belt_observation` 에 실제 관측이 흐르는지는 확인되지 않았다.** 증명된 것은 "토픽이 광고된다" 까지다. 런카드 3a 가 정한 범위("여기서는 Isaac JSON 토픽만 본다")와는 맞는다.
+1. **`dispensed=0` 이고 `belt note=` 줄이 하나도 없다.** `mode=ros` 라 스테이지는 ROS 로 오는 `dispense_request` 를 기다리는데, 이 회차는 스테이지만 띄우고 스택을 붙이지 않았다. 그래서 배출이 일어나지 않았다. 토픽에는 **유휴 값이 흘렀다**(4.99-5.00 Hz, 연속 표본 6개, seq +12/0.2 s, 작전 확인). 못 본 것은 **트립이 도는 중의 전이**다. 런카드 3a 가 정한 범위("여기서는 Isaac JSON 토픽만 본다")와는 맞는다.
 2. **`--belt-fail-closed` 단독 효과가 분리되지 않는다.** 런카드가 두 인자를 한 명령에 두기 때문이다. `belt note=pouch_lost` 는 0줄인데 배출이 없었으므로 "fail-closed 가 정상" 의 근거가 되지 못한다.
 3. **대조 회차가 없다.** opt-in 을 끈 같은 구성이 없어 비교 기준이 런카드 기대값뿐이다(실습12 는 `--mode selfdemo` 라 preset 이 달라 대조가 안 된다).
 
 셋은 실습15b 의 A/B 회차가 메운다(A = opt-in 켜고 스택 붙임, B = opt-in 빼고 같은 구성). 15b 회차 A 는 09:40 에 트리 `eba5351`, 도메인 118 로 시작했다.
 
+## 15b — 스택을 붙인 A/B 대조 (기록(마2보조))
+
+RC-3a 가 못 본 셋을 메우는 회차다. A 는 opt-in 을 켜고 스택을 붙였고, B 는 opt-in 을 끈 같은 구성(기준값)이다.
+
+| 부분 | 값 |
+| --- | --- |
+| 트리 | `release/20260920-eba5351`([실습12](practice-12.md) 12c 와 같은 트리, 재빌드 없음) |
+| 도메인 | **118**. 작전이 슬롯을 나눴다(`master01` 117 / `master02` 118). 계기: 09:27:59 에 `master01` 의 기동 전 확인이 117 `/clock` 발행자 1 에서 멈췄고 그 발행자가 12c 였다(GID 일치). 기동 전 118 이 빈 것을 확인했다(발행자 0, 노드 0) |
+| 런카드에서 바꾼 것 | 하나(`--headless`) |
+| 시연과 다른 점 | `use_stub_m0609:=true`(팔 노드 없음), `dispenser_file` 이 저장소 기본(약품마다 5개라 보충이 없다). 웹은 띄우지 않았다(release 워크트리에 `web/backend/.venv` 가 없다) |
+| run | A 1차 `20260920T003753Z-master02-97974dc6`, A 2차 `20260920T003933Z-master02-d5ae04f3`, B `20260920T004646Z-master02-2bf87ffb` |
+
+| | A(opt-in 켬) | B(opt-in 끔, 기준값) |
+| --- | --- | --- |
+| `ros json topics pub=` | events, belt, **belt_observation**, dispense_response, reset_response(5) | events, belt, dispense_response, reset_response(**4**) |
+| 종료 줄 | `sigint … loop_hz=59.31 rtf=0.989 dispensed=2 render_products=0 ur5=off` | `sigint … loop_hz=59.61 rtf=0.994 dispensed=1 render_products=0 ur5=off` |
+| `belt note=` | `stop_belt` 2회 | `stop_belt` 1회 |
+| `belt note=pouch_lost` | 0줄 | 0줄 |
+| `ERROR`·`Traceback` | 0·0 | 0·0 |
+| 노드 종료 | 8개 모두 `finished cleanly` | 8개 모두 `finished cleanly` |
+
+**판정: 통과.** A 에만 `/isaac/pharmacy/belt_observation` 이 더해졌고 나머지 목록은 같다. 새는 토픽은 없다.
+
+A 에서 관측 토픽이 실제로 전이한다(`BeltObservation`, Publisher 1, 240 메시지, `seq` 11891 → 14744 단조, epoch 1):
+
+| sim | mode | occupancy | pouch_zone | pouch_motion | belt_command_applied | 국면 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 198.400 | 2 | 2 | 1 | 1 | 1 | 이송 중 |
+| 202.966 | 2 | 2 | 2 | 1 | 2 | 종단 구역 진입 |
+| 203.350 | 2 | 2 | 2 | 2 | 2 | 멈춤 + 정지 명령 |
+| 203.716 | 1 | 1 | 0 | 0 | 2 | 회수 뒤 |
+
+런카드의 "이송 중 1·1·1 → 종단 정착 2·2·2, 회수 뒤 mode 1·occupancy 1" 과 맞는다. 같은 트립의 이벤트는 193.000 `REQUEST_ACCEPTED` → 194.016 `DISPENSED` → 203.266 `POUCH_AT_END` → 203.616 `POUCH_PICKED` → 203.933 `ORDER_DONE` → 205.483 `DOCKED` 다. 어댑터의 `dropped`·`observation_*` 는 0건이다.
+
+트립(`events.jsonl` 정본, 세 회차 모두 12단계 완주):
+
+| 회차 | 구간(sim s) | 한 바퀴 |
+| --- | --- | --- |
+| A 1차 | 94.000 → 106.500 | 12.50 |
+| A 2차 | 193.000 → 205.483 | 12.48 |
+| B | 34.000 → 46.883 | 12.88 |
+
+- 실습12 RC-1 관측(12.35-13.15)과 같은 범위다. **opt-in 을 켠다고 트립이 느려지지 않는다.** 오히려 끈 B 가 0.3-0.45 s 늦고, 그 차이는 `AMR_DOCKED_LOAD` 까지의 초기 구간(1.02 / 1.00 / 1.40)에서 거의 다 생긴다. **표본이 한 번씩이라 구성 차이인지 회차 산포인지는 단정할 수 없다.**
+
+문서에 남길 셋:
+
+1. `Deliver 결과 success=False [ord-0002=HOLD_RETURN]` 은 결함이 아니다. `pharmacy_only:=true` 의 설계 동작이고 A·B 양쪽에 다 난다([L3 스택 조합 runbook](../runbooks/l3-stack-combos.md) 1절). 증거 실행의 성공 검사에도 `last_status_hold_return_pharmacy_only: true` 가 있다. `master01` 시연 구성에서도 같은 줄이 난다.
+2. `--belt-fail-closed` 는 **미확인**이다. A 에서 켜져 있었지만 `belt note=pouch_lost` 가 0줄이다. 봉투를 잃는 상황이 만들어지지 않았으므로 "정상 동작 확인" 이 아니다. 소실을 강제하는 회차가 따로 필요하다.
+3. orchestrator 로거 크래시(P28)는 **재현 조건이 만들어지지 않았다**. `Logger severity cannot be changed between calls` 0건, `process has died` 0건이지만, 방아쇠인 보충이 한 번도 일어나지 않았다(`dispenser_file` 이 저장소 기본이라 `Refill`·`grasp miss` 0줄). "master02 에서 재현 안 됨" 이 아니다.
+
+덧: 관측 세션이 먼저 "A 1차에 중간 이벤트가 빠졌다" 고 보고했다가 정정했다. 그가 본 파일이 `topic echo` 의 부분 표본이었고, run 디렉토리 원본에는 세 회차 모두 12단계가 온전하다. 이벤트는 run 디렉토리의 `events.jsonl` 을 정본으로 쓴다.
+
 ## 캡처·녹화
 
-없다. **왜 없는가**: `--headless` 로 돌았고, 그 시점 `master02` 에는 계정 `rokey` 가 쓸 수 있는 X 디스플레이가 없었다([실습12](practice-12.md) 12c 의 확인 항목과 같다). preset `demo-ros-refill-v2` 가 `view=overview` 를 설정하므로(로그에 `viewport view=overview` 가 찍혔다) **창 모드였다면 이 뷰로 화면이 남았을 회차**다.
+15a·15b 모두 없다. **왜 없는가**: `--headless` 로 돌았고, 그 시점 `master02` 에는 계정 `rokey` 가 쓸 수 있는 X 디스플레이가 없었다([실습12](practice-12.md) 12c 의 확인 항목과 같다). preset `demo-ros-refill-v2` 가 `view=overview` 를 설정하므로(로그에 `viewport view=overview` 가 찍혔다) **창 모드였다면 이 뷰로 화면이 남았을 회차**다.
 
 시점 주의: 9/20 09:3x 에 재범이 `Xvfb` 를 설치했다(`/usr/bin/Xvfb`, 맥마클2 보고). 그 뒤 회차부터는 로그인 없이도 가상 디스플레이로 창 모드 녹화가 된다. 실습12·15·12c 의 "영상 없음" 사유는 설치 전 것이라 그대로 유효하다.
+
+**자동 로그인은 두 마스터 어디에도 설정돼 있지 않다.** `master01`·`master02` 의 `custom.conf` 는 sha256 이 같고(`a497ef00…40a5a`) 둘 다 원본이다(기록(마1보조) 확인). `master01` 이 창 모드를 쓰는 이유는 9/16 21:31 의 콘솔 로그인 세션이 아직 살아 있기 때문이다(`Type=x11`, `/tmp/.X11-unix/X1` 소유자 `rokey`). `master02` 는 매일 재부팅되므로 그 방법이 통하지 않는다.
 
 대체 증거: `rc3a.log`, `scriptreplay -t rc3a.timing rc3a.typescript`.
 
 ## 문제
 
-이 회차에서 새로 생긴 문제는 없다. 위 "못 보는 것" 셋은 실습15b 에서 본다.
+새로 생긴 문제는 없다. 15a 가 못 본 셋 가운데 실제 관측 흐름과 대조 기준은 15b 가 메웠고, `--belt-fail-closed` 는 아직 미확인이다.
 
 ## 다음 실습에서 확인할 것
 
-- 15b A/B: `belt_observation` 에 실제 관측이 흐르는지, `--belt-fail-closed` 단독 효과, opt-in 을 끈 기준값.
-- 도메인 배정(`master01` 117 / `master02` 118)은 임시다. 영구 여부는 재범 결정 대기.
+- `--belt-fail-closed`: 봉투 소실을 강제하는 회차.
+- P28 재현 조건(보충이 나는 재고)으로 한 회차를 돌릴지는 `master01` 실습13c 결과를 보고 작전이 정한다.
+- 도메인 배정(`master01` 117 / `master02` 118): 작전이 슬롯 단위로 나눈 것이고 영구 여부는 재범 결정 대기다. `docs/setup/ros2-wired-network.md` 의 조 배정은 115-121 이다.

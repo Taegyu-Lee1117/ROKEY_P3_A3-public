@@ -82,6 +82,7 @@ P27 을 수정 #324(SIM-9 2단계) 뒤에 다시 본다. UR5 가 받침대가 �
 | 트리 | `release/20260920-eba5351`(sha `eba53519faad997e36cb0c54ea3a725e5a42ea29`, #346 머지). 위 3회차의 `644ec0a` 와 **다른 트리**다. porcelain 0줄, 재빌드 exit 0, 7 packages 11.8 s |
 | 명령 | `--mode selfdemo --ur5 --loop 3 --duration 300 --ur5-contact-log --headless` |
 | 런카드에서 바꾼 것 | 둘. `--ur5-contact-log`(#346 진단 인자, 기본 꺼짐, 작전 승인으로 켬. 로그만 늘고 동작은 그대로), `--headless` |
+| 시각·도메인 | 09:27:12-09:32:23, `ROS_DOMAIN_ID=117` |
 | 끝 | `exit 0`. `stop reason=duration updates=17695 wall_s=300.007 loop_hz=58.98 sim_s=294.917 rtf=0.983 dispensed=1 render_products=1 ur5=on contact_watch=on` |
 
 관측:
@@ -93,7 +94,14 @@ P27 을 수정 #324(SIM-9 2단계) 뒤에 다시 본다. UR5 가 받침대가 �
 - TCP 잔차가 관절 부족분과 맞는다(관측 세션 계산, 받침대에서 목표까지 반지름 0.627 m): `above_pouch` 0.1032 rad × 0.627 = 0.0647 m(보고된 `error_m` 0.0647), `touch` 0.1143 × 0.627 = 0.0717(보고 0.0715), `lift` 0.1034 × 0.627 = 0.0649(보고 0.0648).
 - 부족분은 두 크기로 갈린다. 작은 것 0.085-0.114 rad(5 s 를 다 써도 줄지 않는 정상상태 오차), 큰 것 0.92-1.57 rad(`shoulder_pan want 4.0240 have 2.4580` 처럼 90° 넘게 요구. 관절 한계는 넘지 않는다).
 
-해석(기록(마2보조) 가설, 미검증): 실패 원인은 IK 가 아니라 관절 추종이다. 정상상태 오차와 큰 이동의 시한 초과는 원인이 다를 수 있다.
+- **UR5 링크 접촉이 처음 관측됐다**(`--ur5-contact-log`). touch 183건이다: forearm↔`Belt/Surface` 54(최대 impulse 40.52), upper_arm↔`DeckSlot3WallYPlus` 21, upper_arm↔`DeckSlot4WallYPlus` 18(19.32), upper_arm↔`Room/Wall_belt_before` 15(34.37), forearm↔`Wall_belt_above` 8, upper_arm↔`Pedestal` 3(17.95, sim 11.383 부터 `sep=-0.0000`). UR5↔UR5 는 0건이다.
+
+- **phase 와 접촉이 예외 없이 맞물린다**(기록(마2보조) 대조). `kind=tcp` phase 37개 가운데 `TIMEOUT` 29개는 **전부** UR5 touch 가 있고(phase 당 3-13건), `reached` 8개(ready 6 + 5바퀴 deck 3)는 **전부** touch 0건이다. 예외는 없다.
+- 2-5바퀴 touch phase 의 첫 접촉은 매번 같은 점이다: `at=[2.950, 0.875, 0.714]`, impulse 39.65·39.47·39.46·40.52, 상대는 `Belt/Surface`. 벨트 기하(`belt_start=(1.35, 1.0, 0.75) length=1.6 width=0.25 thickness=0.1`)로 보면 x 2.95 는 벨트 먼 끝, y 0.875 는 UR5 쪽 가장자리, z 는 슬래브 안이다. **forearm_link 가 벨트 끝 모서리에 걸린다.**
+- 1바퀴 deck 쪽은 `Wall_belt_before`(upper_arm·wrist_2·wrist_3, 최대 34.37), 2-4바퀴 deck 쪽은 상판 칸 벽(`DeckSlot2-4 Wall*`), 6바퀴 벨트 쪽은 `Wall_belt_above` 다.
+- 접촉 건수는 2 s 스로틀 때문에 하한이다.
+
+해석(미검증): IK 는 풀리는데 관절이 그 해에 못 간다. 같은 회차에 환경 접촉이 관측됐다. 구동력이 모자란 것인지 기하로 막힌 것인지는 아직 갈리지 않았다. 위 phase×접촉 대조는 물리적 막힘 쪽 그림과 맞는다. 실습12d(`--ur5-base 3.25 0.55 0.80` 한 개만 바꾼다, 시뮬·비전 합의)로 가른다. `--phase-timeout-s`·`--ur5-tcp-speed` 변경은 뒤로 미뤘다. 정상상태 오차와 큰 이동의 시한 초과도 원인이 다를 수 있다.
 
 캡처·녹화: 없다. **왜 없는가**: `--headless` 로 돌아 화면이 없다. `master02` 에 계정 `rokey` 가 쓸 수 있는 X 디스플레이가 없기 때문이다(`:0` 은 gdm 소유 로그인 화면, 03:00 부팅 뒤 데스크톱 로그인 이력 없음, GDM 자동 로그인 미설정, Xvfb·VNC 계열 미설치. 관측 세션 확인). 대체 증거로 `rc2c.log` 와 터미널 녹화 `rc2c.typescript`+`rc2c.timing` 을 남겼다(`scriptreplay -t rc2c.timing rc2c.typescript` 로 재생). 재범이 로그인하면 같은 명령을 창 모드로 한 번 더 돌려 영상을 채우기로 했다(작전·맥마클2).
 
@@ -114,7 +122,7 @@ P27 을 수정 #324(SIM-9 2단계) 뒤에 다시 본다. UR5 가 받침대가 �
 | P | 내용 | 출처 | 담당 | PR |
 | --- | --- | --- | --- | --- |
 | P27 | UR5 가 받침대가 아니라 원점에 선다 | 실습11 ④ | 시뮬 | 진단 #322(머지), 수정 #324(머지). **실습12 에서 해소 확인** |
-| P29 | UR5 가 받침대에 선 뒤에도 벨트 끝 집기가 0/5 다. IK 는 풀리고(`ik_check` 29줄 모두 `solved=True`) 관절이 명령값에 도달하지 못한다(worst 는 shoulder_lift·shoulder_pan). TCP 잔차 0.065-0.072 m 가 관절 부족분과 맞는다 | 기록(마2보조) 실습12·12c | 시뮬·비전 | 진단 #346(머지). 수정 아직 없음 |
+| P29 | UR5 가 받침대에 선 뒤에도 벨트 끝 집기가 0/5 다. IK 는 풀리고(`ik_check` 29줄 모두 `solved=True`) 관절이 명령값에 도달하지 못한다(worst 는 shoulder_lift·shoulder_pan). TCP 잔차 0.065-0.072 m 가 관절 부족분과 맞고, 같은 회차에 팔↔환경 접촉 183건이 찍혔다 | 기록(마2보조) 실습12·12c | 시뮬·비전 | 진단 #346(머지). 수정 아직 없음 |
 
 ## 다음 실습에서 확인할 것
 
