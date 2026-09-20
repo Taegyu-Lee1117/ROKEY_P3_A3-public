@@ -19,6 +19,9 @@ UR5_JOINTS = ("shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint", "wrist
 TOOL_DOWN = (0.0, 1.0, 0.0, 0.0)
 
 
+PEDESTAL_SIZE = (0.30, 0.30)  # the stand's (x, y) footprint, m; --ur5-pedestal-size overrides it for a run
+
+
 class Ur5Cell:
     def __init__(self, stage, world, root, cfg, log):
         """cfg: base (x, y, z top of pedestal), usd ('' = assets root), deck_center, deck_count, deck_slot_size,
@@ -42,8 +45,15 @@ class Ur5Cell:
 
         cfg = self.cfg
         bx, by, bz = cfg["base"]
+        # The stand is 0.30 x 0.30 and as tall as the base, so raising the base grows a column under the shoulder.
+        # L3-2 12d (9/20, base z 0.80): upper_arm hit its own pedestal 65 times at impulse 162, where z 0.45 had 3 at
+        # 17.9. A run can make the footprint narrower to tell that obstacle apart from the shoulder height. The stand
+        # is a stand-in for the AMR deck, not a real device, so its footprint is not a contract value.
+        px, py = pedestal_footprint(cfg.get("pedestal_size"))
         FixedCuboid(prim_path=f"{self.root}/Pedestal", name="ur5_pedestal", position=np.array((bx, by, bz / 2.0)),
-                    scale=np.array((0.30, 0.30, bz)), size=1.0, color=np.array(L.COLORS["carriage"]))
+                    scale=np.array((px, py, bz)), size=1.0, color=np.array(L.COLORS["carriage"]))
+        if (px, py) != PEDESTAL_SIZE:
+            self.log(f"ur5 pedestal_size=[{px:.4f}, {py:.4f}] default={list(PEDESTAL_SIZE)} (diagnostic)")
         boxes, self.slots = L.deck_boxes(cfg["deck_center"], cfg["deck_count"], cfg["deck_slot_size"], cfg["deck_wall"])
         from . import scene
 
@@ -403,6 +413,16 @@ def joint_gap_line(target_xyz, solved, targets, actual):
                       for name, value, have, diff in rows[:3])
     return (f"tcp_target={common.format_values(target_xyz)} solved={solved} "
             f"max_joint_diff_rad={abs(rows[0][3]):.4f} joints={len(rows)} worst[{worst}]")
+
+
+def pedestal_footprint(requested):
+    """The stand's (x, y) footprint in m: `requested` when given, else PEDESTAL_SIZE, what the stage always used."""
+    if requested is None:
+        return PEDESTAL_SIZE
+    px, py = (float(value) for value in requested)
+    if px <= 0.0 or py <= 0.0:
+        raise ValueError(f"pedestal size must be positive, got {requested}")
+    return (px, py)
 
 
 def place_prim(stage, prim_path, world_xyz):
