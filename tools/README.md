@@ -126,6 +126,9 @@ python3 tools/demo_window_layout.py --list     # 창이 안 잡히면 제목·WM
 python3 tools/demo_window_layout.py --check-only   # 옮기지 않고 지금 자리가 맞는지만 본다(손·Wnck 배치 뒤 확인)
 ```
 
+- 옮기기는 창 관리자에게 **요청**한다(EWMH `_NET_MOVERESIZE_WINDOW`, 보낸 쪽 "도구", 중력 STATIC = 좌표를 클라이언트 창 기준으로). 먼저 최대화·타일·전체화면 상태를 빼 달라고 하고 빠질 때까지 최대 1 s 기다린다.
+  그 뒤 창 좌표가 연속 두 번 같게 읽힐 때까지 최대 2 s 기다린다. 요청을 안 받는 창 관리자면 옛 방식(`XMoveResizeWindow`)으로 한 번 더 해 본다.
+  관리 중인 창에 직접 이동을 걸면 mutter 가 무시하거나 되돌린다(9/20 master01: 요청이 통째로 무시됐다).
 - 설치가 필요 없다. python3 표준 라이브러리 `ctypes` 로 `libX11` 을 부른다(master01·master02 에 wmctrl·xdotool 이 없다).
   실습9 에서 마클2 가 같은 방법으로 firefox 를 옮겼다. `gi` 의 Wnck 로도 되지만(9/20 새벽 master01 관측 세션) 여기서는 쓰지 않는다.
 - **우리 두 창만** 옮기고 올린다. 다른 창은 최소화하지 않는다(남의 창이다).

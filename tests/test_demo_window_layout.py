@@ -81,6 +81,28 @@ class VerdictTests(unittest.TestCase):
         self.assertIn('읽지 못함', why)
 
 
+class RequestTests(unittest.TestCase):
+    """창 관리자에게 보내는 EWMH 요청의 순수 부분(실제 전송은 L3)."""
+
+    def test_move_flags_carry_all_four_coordinates_and_the_pager_source(self):
+        flags = layout.move_flags()
+        self.assertEqual(10, flags & 0xFF)                         # STATIC: 좌표를 클라이언트 창 기준으로 읽는다
+        self.assertEqual(0b1111, (flags >> 8) & 0xF)               # x·y·w·h 를 모두 준다
+        self.assertEqual(2, flags >> 12)                           # 보낸 쪽: 도구(pager)
+        self.assertEqual(3, layout.move_flags(source=3) >> 12)
+        self.assertEqual(0, layout.move_flags(gravity=0) & 0xFF)   # 0 이면 창의 기본 중력
+
+    def test_only_blocking_states_are_cleared(self):
+        names = ['_NET_WM_STATE_FOCUSED', '_NET_WM_STATE_MAXIMIZED_VERT', '_NET_WM_STATE_SKIP_TASKBAR',
+                 '_NET_WM_STATE_TILED_LEFT', '_NET_WM_STATE_FULLSCREEN']
+        self.assertEqual(['_NET_WM_STATE_MAXIMIZED_VERT', '_NET_WM_STATE_TILED_LEFT', '_NET_WM_STATE_FULLSCREEN'],
+                         layout.states_to_clear(names))
+
+    def test_a_plain_window_has_nothing_to_clear(self):
+        self.assertEqual([], layout.states_to_clear(['_NET_WM_STATE_FOCUSED']))
+        self.assertEqual([], layout.states_to_clear([]))
+
+
 class PickTests(unittest.TestCase):
     """master02 실측 WM_CLASS·제목(마클2 9/18)."""
 
