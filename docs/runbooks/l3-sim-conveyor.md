@@ -83,6 +83,14 @@
 - `steps` 와 성공은 무관하다(359 성공, 30 실패).
 - UR5 관절: stiffness 5.778e+04(0–2)·2.176e+04(3–5), damping 229/231/87, max_effort 150(손목 28), 한계 ±2π(elbow ±π). M0609 팔은 stiffness 5.73e+09·max_effort 1e+08 이다. Kit 의 drive·limit 경고는 0건이다.
 
+실습12c(tree `eba5351`, `--ur5-contact-log`)에서 원인이 갈렸다. 개수·좌표·`sim_time` 이 실습12 와 같아 **결정론적으로 재현**된다.
+
+- `ik_check` 는 **29/29 `solved=True`** 다. IK 는 풀린다. 관절이 해를 못 따라간다(worst 는 shoulder_lift 23건·shoulder_pan 6건, 손목 0건).
+- 같은 회차에 **UR5 링크가 환경에 실제로 닿는다**: forearm↔`Belt/Surface` 54건(max impulse 40.5), upper_arm↔`Wall_belt_before` 15(34.4), upper_arm↔`DeckSlot3/4WallYPlus` 39, upper_arm↔`Pedestal` 3. UR5↔UR5 와 봉투는 0건이다.
+- 기하가 이 접촉과 맞는다(코드 계산, 실측 아님). 벨트는 y 1.00, 윗면 0.75, 끝 x 2.95 다. 봉투는 `(2.806, 0.993, 0.755)` 로 **벨트 끝이 아니라 벨트 위**다. 받침대는 `(3.25, 0.55, 0.45)` 라 팔이 벨트 윗면을 가로질러야 한다. 벽 구멍은 y 0.845–1.155·z 0.67–0.95 뿐이고, 받침대 정면(y 0.55)은 `Wall_belt_before` 통판이다.
+- 2–5바퀴 `touch` 가 멈추는 `[2.86, 0.81, 1.04]` 은 그 통판 모서리(y 0.845)에서 y 0.035 모자란 지점이다.
+- (해석, 미검증) 드라이브가 약한 것만이 아니라 **팔이 기하에 막혀 서 있는** 그림이다. Lula IK 는 환경을 모른다.
+
 ```bash
 "${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --mode selfdemo --ur5 --loop 3 \
   --duration 300 "${P3_ASSETS[@]}" 2>&1 | tee -i /tmp/p3-rc2.log
