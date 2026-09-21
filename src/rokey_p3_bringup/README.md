@@ -117,6 +117,8 @@ arm:
     # 그 이름은 이동 베이스의 프레임이고 부모가 odom, 작성자가 base_driver 다. 같은 이름을 쓰면
     # 한 child 에 부모가 둘이 된다. 팔의 모든 TF 조회(deck_slot_*·<zone>/cabinet·검출 자세·
     # <zone>/tag)가 이 하나를 쓴다. 시뮬 센서 JSON 의 frame_id 도 같은 값이어야 한다.
+    # 스테이지의 --ur5-base-frame 과 **같은 값이어야 한다.** 지금은 양쪽 기본값이 둘 다 결정 47 을
+    # 보고 있어 같지만, 한쪽만 바꾸면 팔이 없는 프레임을 조회한다(출처가 하나가 아니다).
     arm_base_frame: ''
 
     # v0 에서는 비워 둔다. arm_node 가 이 값을 쓰는 곳은 placement_check 와 tag_standoff
