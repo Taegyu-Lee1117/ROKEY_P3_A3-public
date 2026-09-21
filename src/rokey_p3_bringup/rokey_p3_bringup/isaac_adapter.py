@@ -64,6 +64,12 @@ Isaac 과 주고받는 것: /isaac/pharmacy/dispense_request·dispense_response,
   - kind·status 는 문자열이다. 모르는 값은 버린다(기본값을 조용히 넣지 않는다).
   - 빈 목록(detections: [])도 그대로 옮긴다. 그래야 팔이 시한을 다 기다리지 않고 "검출 0건" 으로 닫는다.
   - epoch 0 과 지난 epoch 는 버린다(다른 아홉과 같다). 센서에는 seq 가 없어 역행 판정은 없다.
+- sim_cabinet(파라미터, 기본 false): K5b 보관함 참값을 옮긴다.
+  /isaac/evaluator/cabinet(JSON) → /evaluator/cabinet(CabinetObservation, L 50).
+  **계약 토픽 그대로 낸다** — 계약 46줄이 이 관측의 작성자를 isaac 으로 둔다(센서 둘과 다른 점이다).
+  QoS 는 stub_sim 이 쓰던 것과 같은 latched 50 이라 늦게 붙은 event_logger 도 지난 값을 받는다.
+  `present` 의 true→false 전이도 그대로 옮긴다. **run 기록의 SUCCESS 는 이 관측만이 근거이고
+  (계약 8절) 어댑터가 만들어 내지 않는다** — 형식 오류·epoch 어긋남은 버리고 채우지 않는다.
   - **QoS: H(reliable·volatile·depth 1)로 구독한다.** 스테이지가 best effort 로 내면 **한 건도 못 받는다**
     (RELIABILITY 불일치, 9/21 실습27 P6). 호환 규칙은 한 줄이다 — 구독이 RELIABLE 이면 발행도
     RELIABLE 이어야 한다(반대는 된다). 스테이지 쪽 표는 `sim/standalone/p3sim/bridge.py` 의 `QOS` 이고,
@@ -84,8 +90,9 @@ from std_msgs.msg import String
 
 from rokey_p3_bringup.shutdown import spin_until_interrupted
 from rokey_p3_bringup import isaac_json
-from rokey_p3_interfaces.msg import (BeltObservation, BeltState, Event, GripperCommand, GripperState,
-                                     PouchDetection, PouchDetectionArray, TagRead)
+from rokey_p3_interfaces.msg import (BeltObservation, BeltState, CabinetObservation, Event,
+                                     GripperCommand, GripperState, PouchDetection,
+                                     PouchDetectionArray, TagRead)
 from rokey_p3_interfaces.srv import Dispense, Reset
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
 
@@ -103,6 +110,7 @@ POUCHES = '/isaac/amr_1/pouches'
 TAG_READS = '/isaac/amr_1/tag_reads'
 SIM_POUCHES = '/amr_1/sim/pouches'
 SIM_TAG_READS = '/amr_1/sim/tag_reads'
+CABINET = '/isaac/evaluator/cabinet'
 POLL_S = 0.01
 SEEN_EVENTS = 2000             # 중복 판정에 기억하는 이벤트 수(/isaac/events depth 500 의 네 배)
 LOG_THROTTLE_S = 5.0
@@ -132,6 +140,7 @@ class IsaacAdapter(Node):
         self.declare_parameter('gripper_command_seq', False)
         self.declare_parameter('sim_pouches', False)
         self.declare_parameter('sim_tag_reads', False)
+        self.declare_parameter('sim_cabinet', False)
         self.declare_parameter('isaac_missing_after_s', 5.0)
         self.declare_parameter('isaac_missing_warn_every_s', 10.0)
         self._missing_after_s = float(self.get_parameter('isaac_missing_after_s').value)
@@ -141,6 +150,7 @@ class IsaacAdapter(Node):
         self._gripper_command_seq = bool(self.get_parameter('gripper_command_seq').value)
         self._sim_pouches = bool(self.get_parameter('sim_pouches').value)
         self._sim_tag_reads = bool(self.get_parameter('sim_tag_reads').value)
+        self._sim_cabinet = bool(self.get_parameter('sim_cabinet').value)
         self._dispense_timeout_s = float(self.get_parameter('dispense_timeout_s').value)
         self._reset_timeout_s = float(self.get_parameter('reset_timeout_s').value)
 
@@ -155,12 +165,12 @@ class IsaacAdapter(Node):
         for prefix in ('observation', 'gripper_state'):
             for reason in ('malformed', 'bad_epoch', 'stale_epoch', 'seq_regression'):
                 self.dropped[f'{prefix}_{reason}'] = 0
-        for prefix in ('pouches', 'tag_read'):      # 센서에는 seq 가 없다
+        for prefix in ('pouches', 'tag_read', 'cabinet'):      # 센서에는 seq 가 없다
             for reason in ('malformed', 'bad_epoch', 'stale_epoch'):
                 self.dropped[f'{prefix}_{reason}'] = 0
         self._relayed_seq = {}           # 관측 종류 → 마지막으로 옮긴 (epoch, seq)
         self.relayed = {'observation': 0, 'gripper_state': 0, 'gripper_command': 0,
-                        'pouches': 0, 'tag_read': 0}
+                        'pouches': 0, 'tag_read': 0, 'cabinet': 0}
         self._last_belt = None           # 마지막으로 옮긴 belt (at_end, order_id)
         self._noticed = set()            # pick_notice 를 낸 (epoch, order_id)
         self.pick_notices = 0
@@ -188,6 +198,10 @@ class IsaacAdapter(Node):
                              if self._sim_pouches else None)
         self._tag_read_pub = (self.create_publisher(TagRead, SIM_TAG_READS, heartbeat_qos())
                               if self._sim_tag_reads else None)
+        # 계약 토픽 그대로 낸다. 보관함 관측은 계약이 isaac 을 작성자로 둔다(계약 46줄).
+        # QoS 는 stub_sim 이 쓰던 것과 같다(latched 50) — 늦게 붙은 event_logger 도 지난 값을 받는다.
+        self._cabinet_pub = (self.create_publisher(CabinetObservation, '/evaluator/cabinet', latched_qos(50))
+                             if self._sim_cabinet else None)
 
         self.create_subscription(String, DISPENSE_RESPONSE, self._on_dispense_response, reliable_qos(10),
                                  callback_group=inbound)
@@ -208,6 +222,8 @@ class IsaacAdapter(Node):
             self.create_subscription(String, POUCHES, self._on_pouches, heartbeat_qos(), callback_group=inbound)
         if self._sim_tag_reads:
             self.create_subscription(String, TAG_READS, self._on_tag_read, heartbeat_qos(), callback_group=inbound)
+        if self._sim_cabinet:
+            self.create_subscription(String, CABINET, self._on_cabinet, latched_qos(50), callback_group=inbound)
 
         self.create_timer(1.0, self._check_isaac, clock=Clock(clock_type=ClockType.STEADY_TIME), callback_group=inbound)
         self.create_service(Dispense, '/pharmacy/dispense', self._on_dispense, callback_group=services)
@@ -216,7 +232,7 @@ class IsaacAdapter(Node):
             f'isaac_adapter up. 시한 Dispense {self._dispense_timeout_s:g} s, Reset {self._reset_timeout_s:g} s(wall). '
             f'pick_notice={self._pick_notice} belt_observation={self._belt_observation} '
             f'gripper_command_seq={self._gripper_command_seq} '
-            f'sim_pouches={self._sim_pouches} sim_tag_reads={self._sim_tag_reads}')
+            f'sim_pouches={self._sim_pouches} sim_tag_reads={self._sim_tag_reads} sim_cabinet={self._sim_cabinet}')
 
     # 서비스 ---------------------------------------------------------------
 
@@ -413,6 +429,28 @@ class IsaacAdapter(Node):
         with self._lock:
             self.relayed['tag_read'] += 1
         self._tag_read_pub.publish(out)
+
+    def _on_cabinet(self, msg):
+        """K5b 보관함 참값. `present` 의 true→false 전이도 그대로 옮긴다(봉투를 꺼낸 것이다).
+
+        run 기록의 SUCCESS 는 이 관측만이 근거다(계약 8절). **어댑터가 만들어 내지 않는다** —
+        형식이 틀리거나 epoch 가 어긋나면 버리고, 채워 넣지 않는다.
+        """
+        try:
+            data = isaac_json.parse_cabinet(msg.data)
+        except isaac_json.IsaacJsonError as error:
+            self._drop('cabinet_malformed', f'{CABINET} 형식 오류로 버린다: {error} | {msg.data[:200]}')
+            return
+        if not self._sensor_epoch_ok('cabinet', CABINET, data['epoch']):
+            return
+        out = CabinetObservation()
+        out.header.stamp = Time(sec=data['stamp'][0], nanosec=data['stamp'][1])
+        out.cabinet_id = data['cabinet_id']
+        out.order_id = data['order_id']
+        out.present = data['present']
+        with self._lock:
+            self.relayed['cabinet'] += 1
+        self._cabinet_pub.publish(out)
 
     def _relay(self, msg, topic, parser, kind, msg_type, fields, publisher):
         """계약 11.6 관측 하나를 옮긴다. 버리는 조건은 모듈 docstring. 필드와 enum 정수값은 JSON 과 msg 가 같다."""

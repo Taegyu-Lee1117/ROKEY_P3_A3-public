@@ -41,6 +41,9 @@ POUCH_DETECTION_FIELDS = ('order_id', 'confidence', 'pose', 'slot_index')
 TAG_READ_FIELDS = ('v', 'stamp', 'epoch', 'frame_id', 'zone_id', 'kind', 'tag_id', 'status')
 #: 문자열 → TagRead 상수. **모르는 값은 버린다**(정수로 받으면 상수가 바뀔 때 조용히 다른 뜻이 된다).
 TAG_KINDS = {'patient': 0, 'station': 1, 'pouch': 2}
+#: K5b 보관함 참값(opt-in). 계약 145-150·341줄의 `/evaluator/cabinet` 로 어댑터가 옮긴다.
+#: run 기록의 SUCCESS 는 이 관측만이 근거다(계약 8절) — 팔의 주장으로 만들지 않는다.
+CABINET_FIELDS = ('v', 'stamp', 'epoch', 'cabinet_id', 'order_id', 'present')
 TAG_STATUSES = {'ok': 0, 'unreadable': 1}
 
 
@@ -262,6 +265,19 @@ def parse_tag_read(text):
             'zone_id': _string(data, 'zone_id'), 'kind': _choice(data, 'kind', TAG_KINDS),
             'tag_id': _string(data, 'tag_id', non_empty=True),
             'status': _choice(data, 'status', TAG_STATUSES)}
+
+
+def parse_cabinet(text):
+    """`/isaac/evaluator/cabinet`. `cabinet_id` 가 비면 어느 보관함인지 모른다 — 형식 오류다."""
+    data = _object(text, CABINET_FIELDS)
+    return {'stamp': _stamp(data), 'epoch': _uint32(data, 'epoch'),
+            'cabinet_id': _string(data, 'cabinet_id', non_empty=True),
+            'order_id': _string(data, 'order_id'), 'present': _bool(data, 'present')}
+
+
+def cabinet(sec, nanosec, epoch, cabinet_id, order_id, present):
+    return dumps({'v': VERSION, 'stamp': _stamp_fields(sec, nanosec), 'epoch': int(epoch),
+                  'cabinet_id': cabinet_id, 'order_id': order_id, 'present': bool(present)})
 
 
 def parse_gripper_state(text):

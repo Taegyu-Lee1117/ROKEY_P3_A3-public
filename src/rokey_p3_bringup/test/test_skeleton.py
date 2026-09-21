@@ -49,6 +49,7 @@ STUB_LOOP_ARGUMENTS = {
     'belt_observation': 'false',
     'sim_pouches': 'false',
     'sim_tag_reads': 'false',
+    'sim_cabinet': 'false',
     'pouch_source': 'camera',
     'scan_tag_source': 'camera',
     'deck_pick_from_frame': 'false',
@@ -158,6 +159,9 @@ SIM_BUNDLE = {'sim_pouches': 'true', 'sim_tag_reads': 'true',
     ({'pouch_source': 'sim'}, True),
     ({**SIM_BUNDLE, 'deck_pick_from_frame': 'true'}, True),        # 둘 중 하나만
     ({'deck_pick_from_frame': 'true'}, False),                     # camera 와는 같이 켤 수 있다
+    # 보관함 관측의 작성자가 둘이면 run 기록의 SUCCESS 근거가 갈린다
+    ({'sim_cabinet': 'true', 'publish_cabinet': 'true'}, True),
+    ({'sim_cabinet': 'true', 'publish_cabinet': 'false'}, False),
 ])
 def test_stub_loop_names_a_broken_sim_sensor_bundle(overrides, broken):
     pytest.importorskip('launch_ros')

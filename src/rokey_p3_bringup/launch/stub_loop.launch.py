@@ -94,6 +94,10 @@ def sim_sensor_problem(values):
     for source, relay in SIM_SOURCE_NEEDS:
         if str(values.get(source) or '').strip() == 'sim' and not _is_true(values.get(relay)):
             wrong.append(f'{source}:=sim 인데 {relay} 가 꺼져 있다(그 토픽을 아무도 내지 않는다)')
+    # 보관함 관측의 작성자도 하나여야 한다. 둘이면 run 기록의 SUCCESS 근거가 갈린다(계약 8절).
+    if _is_true(values.get('sim_cabinet')) and _is_true(values.get('publish_cabinet')):
+        wrong.append('sim_cabinet 과 stub_sim 의 publish_cabinet 이 같이 켜져 있다(작성자 둘). '
+                     'publish_cabinet:=false 로 준다')
     if _is_true(values.get('deck_pick_from_frame')) and str(values.get('pouch_source') or '').strip() == 'sim':
         wrong.append('deck_pick_from_frame 와 pouch_source:=sim 은 둘 중 하나만 켠다'
                      '(검출이 칸과 자세를 주므로 프레임 파지는 그 검출을 조용히 무시한다)')
@@ -182,6 +186,11 @@ def generate_launch_description():
         'sim_tag_reads', default_value='false',
         description='isaac_adapter 가 /isaac/amr_1/tag_reads(JSON)를 /amr_1/sim/tag_reads(TagRead)로 옮긴다'))
     arguments.append(DeclareLaunchArgument(
+        'sim_cabinet', default_value='false',
+        description='isaac_adapter 가 /isaac/evaluator/cabinet(JSON)을 /evaluator/cabinet'
+                    '(CabinetObservation, L)으로 옮긴다(K5b). 계약 토픽 그대로 낸다 — 그 작성자는 isaac 이다. '
+                    'stub_sim 의 publish_cabinet 과 같이 켜면 작성자가 둘이다'))
+    arguments.append(DeclareLaunchArgument(
         'pouch_source', default_value='camera',
         description='UR5 팔이 봉투 검출을 어디서 보나. camera(기본, 계약 토픽) 또는 sim. '
                     'sim 이면 sim_pouches 도 켜야 한다. **이 인자가 params 파일보다 우선한다**'))
@@ -253,7 +262,8 @@ def generate_launch_description():
                  'gripper_command_seq': ParameterValue(LaunchConfiguration('gripper_command_seq'),
                                                        value_type=bool),
                  'sim_pouches': ParameterValue(LaunchConfiguration('sim_pouches'), value_type=bool),
-                 'sim_tag_reads': ParameterValue(LaunchConfiguration('sim_tag_reads'), value_type=bool)}],
+                 'sim_tag_reads': ParameterValue(LaunchConfiguration('sim_tag_reads'), value_type=bool),
+                 'sim_cabinet': ParameterValue(LaunchConfiguration('sim_cabinet'), value_type=bool)}],
              output='screen', condition=IfCondition(use_isaac_adapter)),
         Node(package='rokey_p3_bringup', executable='stub_fleet', name='stub_fleet',
              parameters=sim_time, output='screen', condition=stub['use_stub_fleet']),
