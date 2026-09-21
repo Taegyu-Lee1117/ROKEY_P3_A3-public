@@ -769,6 +769,37 @@ def test_the_stage_publish_qos_is_compatible_with_the_adapter_subscription(topic
         assert publish_durability == 'transient_local', f'{topic}: durability 가 어긋난다'
 
 
+def stage_belt_rules():
+    """스테이지의 거부 문자열·이벤트 이름(`sim/standalone/p3sim/belt.py`). Isaac import 가 없다."""
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[3] / 'sim' / 'standalone' / 'p3sim' / 'belt.py'
+    if not path.exists():
+        pytest.skip(f'스테이지 벨트 규칙이 없다: {path}')
+    spec = importlib.util.spec_from_file_location('p3sim_belt', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_dispense_rejection_strings_are_the_same_on_both_sides():
+    """계약 2.1 의 거부 셋. 9/21 에 사람이 `belt_busy` 로 잘못 말했고 사람이 잡았다 — 기계가 잡게 한다.
+
+    한쪽이 문자열을 바꾸면 어댑터는 그것을 "계약 밖 message" 로 보고 warn 한 뒤 **그대로 넘긴다**.
+    orchestrator 는 거부를 message 와 상관없이 같게 다루므로 회차는 그냥 돌고, 어긋난 것은
+    로그 한 줄로만 남는다.
+    """
+    belt = stage_belt_rules()
+    assert set(isaac_json.DISPENSE_REJECT_MESSAGES) == set(belt.DISPENSE_REJECTIONS)
+
+
+def test_the_isaac_event_names_are_the_same_on_both_sides():
+    """Isaac 이 내는 이벤트는 둘뿐이다(계약 2.6). 한쪽이 이름을 바꾸면 어댑터가 형식 오류로 버린다."""
+    belt = stage_belt_rules()
+    assert set(isaac_json.EVENT_NAMES) == {belt.DISPENSED, belt.POUCH_AT_END}
+    assert isaac_json.EVENT_ROBOT_ID == belt.ROBOT_ID
+
+
 def test_the_sensor_topic_names_are_one_value_on_both_sides():
     """토픽 이름이 두 벌이다(내 상수와 스테이지 상수). 두 벌이면 한쪽만 바뀐다."""
     bridge = stage_qos_table()
