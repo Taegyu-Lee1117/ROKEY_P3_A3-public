@@ -39,9 +39,14 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `observation_guard` | `false` | orchestrator 의 계약 11.3·11.6 관측 guard(**시험용**). 피킹·다음 배출에 `BeltObservation`·`ArmClearance` 를 더 요구한다 | 관측 생산자(시뮬·팔)가 있는 시험 구성에서만. `ArmClearance` 의 CLEAR 는 L3 FK 대조 전에는 믿지 않는다 |
 | `pick_notice` | `true` | `isaac_adapter` 가 적재 픽 `POUCH_PICKED` 를 `/isaac/pharmacy/pick_notice` 로 Isaac 에 알려 벨트 끝 봉투를 치우게 한다 | 진짜 UR5 가 Isaac 에서 봉투를 집는 구성에서 `false` |
 | `belt_observation` | `false` | `isaac_adapter` 가 `/isaac/pharmacy/belt_observation`(JSON)을 `/pharmacy/belt/observation`(`BeltObservation`, 계약 11.6)으로 옮긴다 | 스테이지를 `--belt-observation` 으로 띄울 때 `true`. 기존 `/pharmacy/belt` 는 그대로 |
+| `sim_pouches` | `false` | `isaac_adapter` 가 `/isaac/amr_1/pouches`(JSON)를 `/amr_1/sim/pouches`(`PouchDetectionArray`)로 옮긴다. **계약 토픽 `hand_camera/pouches` 에는 내지 않는다**(작성자는 perception 하나) | 시뮬 봉투 센서를 쓸 때 `true`. `pouch_source:=sim` 과 한 묶음 |
+| `sim_tag_reads` | `false` | 같은 길로 `/isaac/amr_1/tag_reads` → `/amr_1/sim/tag_reads`(`TagRead`) | 시뮬 인식표 센서를 쓸 때 `true`. `scan_tag_source:=sim` 과 한 묶음 |
+| `pouch_source` | `camera` | UR5 팔이 봉투 검출을 어디서 보나(`camera` = 계약 토픽, `sim` = 위 릴레이) | **이 인자가 `ur5_arm_params_file` 보다 우선한다**(묶음을 launch 가 판정하기 위해서다) |
+| `scan_tag_source` | `camera` | UR5 팔이 인식표를 어디서 보나 | 위와 같다 |
+| `deck_pick_from_frame` | `false` | 상판 칸에서 집을 때 검출 대신 칸 TF 로 파지 자세를 만든다(K5) | `pouch_source:=sim` 과 **같이 켜지 않는다**(검출을 조용히 무시한다). 어긋나면 기동 전에 멈춘다 |
 | `gripper_command_seq` | `false` | `isaac_adapter` 가 `/isaac/amr_1/gripper/state` → `/amr_1/gripper/state`(`GripperState`), `/amr_1/gripper/command_seq`(`GripperCommand`) → `/isaac/amr_1/gripper/command_seq` 를 옮긴다(계약 11.6) | 스테이지를 `--gripper-command-seq` 로 띄울 때 `true`. 기존 Bool `gripper/command`·`holding` 은 다루지 않는다 |
 
-이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 21개와 이름·기본값이 1:1 이다. `test_skeleton` 이 이름·기본값을 확인한다(#91).
+이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 26개와 이름·기본값이 1:1 이다. `test_skeleton` 이 이름·기본값을 확인한다(#91).
 
 `/clock` 작성자는 하나다(계약 4절). 기본값에서는 `stub_sim` 이 `/clock` 을 만들고, 그래서 `stub_sim` 만 `use_sim_time` 을 쓰지 않는다.
 브릿지가 `/clock` 을 내는 구성에서는 `publish_clock:=false` 를 준다. `stub_sim` 은 `/clock` 을 내지 않고
@@ -290,6 +295,8 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 | `isaac_adapter` | `pick_notice` | `true` | 적재 픽을 `/isaac/pharmacy/pick_notice` 로 알린다 | `pick_notice` |
 | `isaac_adapter` | `belt_observation` | `false` | `BeltObservation` 변환(계약 11.6)을 켠다 | `belt_observation` |
 | `isaac_adapter` | `gripper_command_seq` | `false` | `GripperState`·`GripperCommand` 변환(계약 11.6)을 켠다 | `gripper_command_seq` |
+| `isaac_adapter` | `sim_pouches` | `false` | 시뮬 봉투 센서를 `/amr_1/sim/pouches` 로 옮긴다 | `sim_pouches` |
+| `isaac_adapter` | `sim_tag_reads` | `false` | 시뮬 인식표 센서를 `/amr_1/sim/tag_reads` 로 옮긴다 | `sim_tag_reads` |
 | `isaac_adapter` | `isaac_missing_after_s` | `5.0` | 요청 토픽 구독자 0 이고 belt 무소식이 이만큼(wall) 넘으면 Isaac 이 안 보인다고 본다 | 아니오 |
 | `isaac_adapter` | `isaac_missing_warn_every_s` | `10.0` | 안 보이는 동안 WARN 간격(wall) | 아니오 |
 

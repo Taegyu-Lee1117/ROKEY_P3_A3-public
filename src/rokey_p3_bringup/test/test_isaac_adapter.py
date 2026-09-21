@@ -23,7 +23,8 @@ from std_msgs.msg import Header, String
 
 from rokey_p3_bringup import isaac_json
 from rokey_p3_bringup.isaac_adapter import IsaacAdapter
-from rokey_p3_interfaces.msg import BeltObservation, BeltState, Event, GripperCommand, GripperState
+from rokey_p3_interfaces.msg import (BeltObservation, BeltState, Event, GripperCommand, GripperState,
+                                     PouchDetectionArray, TagRead)
 from rokey_p3_interfaces.srv import Dispense, Reset
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
 from l2_discovery import wait_for_discovery
@@ -37,7 +38,7 @@ RESET_TIMEOUT_S = 0.8
 class IsaacProbe(Node):
     """Isaac 자리. answer(topic, request_dict) 가 돌려준 문자열(또는 None 이면 무응답)을 응답으로 낸다."""
 
-    def __init__(self, listen=True, observation=False, gripper=False):
+    def __init__(self, listen=True, observation=False, gripper=False, sensors=False):
         super().__init__('isaac_probe')
         self.answer = lambda topic, request: None
         self.observations = []
@@ -56,6 +57,15 @@ class IsaacProbe(Node):
             self.command_sub = self.create_subscription(
                 String, '/isaac/amr_1/gripper/command_seq', lambda m: self.gripper_commands.append(m.data),
                 reliable_qos(10))
+        self.pouch_arrays, self.tag_reads = [], []
+        self.pouches_pub = self.pouches_sub = self.tag_pub = self.tag_sub = None
+        if sensors:
+            self.pouches_pub = self.create_publisher(String, '/isaac/amr_1/pouches', heartbeat_qos())
+            self.pouches_sub = self.create_subscription(
+                PouchDetectionArray, '/amr_1/sim/pouches', self.pouch_arrays.append, heartbeat_qos())
+            self.tag_pub = self.create_publisher(String, '/isaac/amr_1/tag_reads', heartbeat_qos())
+            self.tag_sub = self.create_subscription(
+                TagRead, '/amr_1/sim/tag_reads', self.tag_reads.append, heartbeat_qos())
         self.requests = []
         self.belts = []
         self.events = []
@@ -135,6 +145,12 @@ def matching_checks(probe, pick_notice):
                         lambda: probe.observation_pub.get_subscription_count() >= 1))
         matched.append(('어댑터 → probe /pharmacy/belt/observation',
                         lambda: probe.observation_sub.get_publisher_count() >= 1))
+    if probe.pouches_pub is not None:
+        matched += [
+            ('probe → 어댑터 /isaac/amr_1/pouches', lambda: probe.pouches_pub.get_subscription_count() >= 1),
+            ('어댑터 → probe /amr_1/sim/pouches', lambda: probe.pouches_sub.get_publisher_count() >= 1),
+            ('probe → 어댑터 /isaac/amr_1/tag_reads', lambda: probe.tag_pub.get_subscription_count() >= 1),
+            ('어댑터 → probe /amr_1/sim/tag_reads', lambda: probe.tag_sub.get_publisher_count() >= 1)]
     if probe.gripper_pub is not None:
         matched += [
             ('probe → 어댑터 /isaac/amr_1/gripper/state', lambda: probe.gripper_pub.get_subscription_count() >= 1),
@@ -145,7 +161,7 @@ def matching_checks(probe, pick_notice):
 
 
 @contextlib.contextmanager
-def adapter(listen=True, pick_notice=True, extra=(), belt_observation=False, gripper=False):
+def adapter(listen=True, pick_notice=True, extra=(), belt_observation=False, gripper=False, sensors=False):
     assert_no_leftovers()
     rclpy.init()
     executor = MultiThreadedExecutor(num_threads=8)
@@ -157,8 +173,10 @@ def adapter(listen=True, pick_notice=True, extra=(), belt_observation=False, gri
             Parameter('reset_timeout_s', value=RESET_TIMEOUT_S),
             Parameter('pick_notice', value=pick_notice),
             Parameter('belt_observation', value=belt_observation),
-            Parameter('gripper_command_seq', value=gripper), *extra]))
-        probe = IsaacProbe(listen=listen, observation=belt_observation, gripper=gripper)
+            Parameter('gripper_command_seq', value=gripper),
+            Parameter('sim_pouches', value=sensors),
+            Parameter('sim_tag_reads', value=sensors), *extra]))
+        probe = IsaacProbe(listen=listen, observation=belt_observation, gripper=gripper, sensors=sensors)
         probe.adapter = nodes[0]
         nodes.append(probe)
         for node in nodes:
@@ -560,3 +578,112 @@ def test_gripper_command_is_passed_to_isaac_unless_its_epoch_is_zero_or_old():
     assert [(c['epoch'], c['command_seq'], c['close'], c['stamp']) for c in sent] == [
         (1, 1, True, {'sec': 124, 'nanosec': 0})] * 2
     assert dropped == {'gripper_command_bad_epoch': 1, 'gripper_command_stale_epoch': 1}
+
+
+# -- 시뮬 센서(비전 규격 v2) ------------------------------------------------------------
+
+#: 계약 토픽. 이 노드는 여기에 **절대 내지 않는다** — 작성자는 perception 하나다.
+CAMERA_TOPICS = ('/amr_1/hand_camera/pouches', '/amr_1/hand_camera/tag_reads')
+
+
+def pouches(epoch=1, detections=(), frame_id='amr_1/base_link'):
+    return String(data=isaac_json.pouches(123, 450000000, epoch, frame_id, detections))
+
+
+def one_detection(order_id='ord-0001', confidence=0.91, position=(0.1, 0.2, 0.3)):
+    return isaac_json.detection(order_id, confidence, position)
+
+
+def tag_read(epoch=1, kind='patient', status='ok', tag_id='pt-1001'):
+    return String(data=isaac_json.tag_read(123, 0, epoch, 'amr_1/base_link', 'bed_a1', kind, tag_id, status))
+
+
+def sensor_handled(probe, prefix, received):
+    return len(received) + sum(v for k, v in probe.adapter.dropped.items() if k.startswith(f'{prefix}_'))
+
+
+def send_sensor(probe, publisher, message, counter):
+    before = counter()
+    publisher.publish(message)
+    wait_until(lambda: counter() > before, 3.0, '센서 메시지가 옮겨지거나 버려지지 않았다')
+
+
+def test_sim_sensors_are_off_by_default():
+    with adapter() as probe:
+        time.sleep(0.3)
+        listening = [probe.count_subscribers(t) for t in ('/isaac/amr_1/pouches', '/isaac/amr_1/tag_reads')]
+        publishing = [probe.count_publishers(t) for t in ('/amr_1/sim/pouches', '/amr_1/sim/tag_reads')]
+    assert (listening, publishing) == ([0, 0], [0, 0])
+
+
+def test_the_adapter_never_publishes_on_the_contract_camera_topics():
+    """`hand_camera/*` 의 작성자는 perception 하나다. 센서를 켜도 그 이름에는 내지 않는다."""
+    with adapter(sensors=True) as probe:
+        send_sensor(probe, probe.pouches_pub, pouches(detections=[one_detection()]),
+                    lambda: sensor_handled(probe, 'pouches', probe.pouch_arrays))
+        send_sensor(probe, probe.tag_pub, tag_read(), lambda: sensor_handled(probe, 'tag_read', probe.tag_reads))
+        counts = [probe.count_publishers(topic) for topic in CAMERA_TOPICS]
+    assert counts == [0, 0]
+
+
+def test_pouches_are_converted_field_by_field():
+    with adapter(sensors=True) as probe:
+        send_sensor(probe, probe.pouches_pub, pouches(detections=[one_detection()]),
+                    lambda: sensor_handled(probe, 'pouches', probe.pouch_arrays))
+        [out] = list(probe.pouch_arrays)
+    assert (out.header.stamp.sec, out.header.stamp.nanosec) == (123, 450000000)
+    assert out.header.frame_id == 'amr_1/base_link'
+    [one] = out.detections
+    assert (one.order_id, round(one.confidence, 3), one.slot_index) == ('ord-0001', 0.91, -1)
+    # 원소에는 프레임이 없다. 최상위 값을 그대로 쓴다(팔이 그 stamp 의 TF 로 base 로 옮긴다).
+    assert (one.header.frame_id, one.header.stamp.sec) == ('amr_1/base_link', 123)
+    assert (round(one.pose.position.x, 3), round(one.pose.position.y, 3), round(one.pose.position.z, 3)) == (
+        0.1, 0.2, 0.3)
+    assert round(one.pose.orientation.w, 3) == 1.0
+
+
+def test_an_empty_detection_list_is_relayed_as_is():
+    """빈 목록이 와야 팔이 시한을 다 기다리지 않고 "검출 0건" 으로 닫는다. 어댑터가 삼키지 않는다."""
+    with adapter(sensors=True) as probe:
+        send_sensor(probe, probe.pouches_pub, pouches(),
+                    lambda: sensor_handled(probe, 'pouches', probe.pouch_arrays))
+        [out] = list(probe.pouch_arrays)
+    assert list(out.detections) == []
+
+
+def test_a_zero_pose_is_relayed_not_filled_in():
+    """0 은 값이다. 어댑터가 0 으로 채우지도, 0 이라고 버리지도 않는다 — 판정은 팔이 한다."""
+    with adapter(sensors=True) as probe:
+        send_sensor(probe, probe.pouches_pub, pouches(detections=[one_detection(position=(0.0, 0.0, 0.0))]),
+                    lambda: sensor_handled(probe, 'pouches', probe.pouch_arrays))
+        [out] = list(probe.pouch_arrays)
+    assert (out.detections[0].pose.position.x, out.detections[0].pose.position.y) == (0.0, 0.0)
+
+
+def test_sensor_drops_are_counted_like_the_other_isaac_topics():
+    """형식 오류·epoch 0·지난 epoch 는 버리고 센다. 센서에는 seq 가 없어 역행 판정은 없다."""
+    with adapter(sensors=True) as probe:
+        count = lambda: sensor_handled(probe, 'pouches', probe.pouch_arrays)  # noqa: E731
+        send_sensor(probe, probe.pouches_pub, pouches(epoch=2), count)             # 옮긴다(현재 epoch 1 이상)
+        send_sensor(probe, probe.pouches_pub, pouches(epoch=0), count)             # epoch 를 추측하지 않는다
+        send_sensor(probe, probe.pouches_pub, String(data='{"v":1}'), count)       # 형식 오류
+        send_sensor(probe, probe.pouches_pub,
+                    String(data=isaac_json.dumps({'v': 1, 'stamp': {'sec': 1, 'nanosec': 0}, 'epoch': 1,
+                                                  'frame_id': '', 'detections': []})), count)   # 빈 frame_id
+        dropped = {k: v for k, v in probe.adapter.dropped.items() if k.startswith('pouches_')}
+        relayed = probe.adapter.relayed['pouches']
+    assert relayed == 1
+    assert dropped == {'pouches_malformed': 2, 'pouches_bad_epoch': 1, 'pouches_stale_epoch': 0}
+
+
+def test_tag_reads_are_converted_and_unknown_values_are_dropped():
+    with adapter(sensors=True) as probe:
+        count = lambda: sensor_handled(probe, 'tag_read', probe.tag_reads)  # noqa: E731
+        send_sensor(probe, probe.tag_pub, tag_read(), count)
+        send_sensor(probe, probe.tag_pub, tag_read(kind='doctor'), count)          # 모르는 값은 버린다
+        send_sensor(probe, probe.tag_pub, tag_read(tag_id=''), count)              # 비우면 안 된다
+        [out] = list(probe.tag_reads)
+        dropped = probe.adapter.dropped['tag_read_malformed']
+    assert (out.kind, out.status, out.tag_id) == (TagRead.KIND_PATIENT, TagRead.STATUS_OK, 'pt-1001')
+    assert out.header.frame_id == 'amr_1/base_link'
+    assert dropped == 2
