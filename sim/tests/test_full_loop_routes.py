@@ -25,10 +25,15 @@ def required():
 
 
 def fixed_boxes():
-    corridor, _line = L.corridor_boxes()
-    ward, _frames = L.ward_boxes()
-    dock, _dframes = L.dock_boxes()
-    return corridor + ward + dock
+    """빈월드 장면의 **모든** 고정 상자. 조제실 것까지 넣는다.
+
+    복도·병실·도크만 보면 시험이 거짓으로 통과한다 — 실제로 제일 가까운 것은 조제실의 벨트 벽이었다
+    (9/21: 복도만 볼 때 1.000 m 였던 자리가 전체를 보면 0.550 m 였다).
+    """
+    import pharmacy_stage
+
+    args = pharmacy_stage.parse_args(["--preset", "emptyworld-loop"])
+    return [box for box in pharmacy_stage.room(args)["boxes"] if box.kind == "fixed"]
 
 
 class Schema(unittest.TestCase):
@@ -106,11 +111,19 @@ class Clearance(unittest.TestCase):
 class Footprint(unittest.TestCase):
     """치수의 근거가 바뀌면 여기서 걸린다. 여유를 반폭으로 되돌리는 것이 제일 위험한 되돌림이다."""
 
-    def test_the_footprint_is_the_measured_asset_not_a_placeholder(self):
+    def test_the_bbox_is_the_measured_asset_not_a_placeholder(self):
         """ridgeback_ur5.usd 의 base_link 외형 bbox(박세준 #408 6.5절)."""
-        length, width = L.AMR_FOOTPRINT
+        length, width = L.AMR_BBOX
         self.assertAlmostEqual(length, 0.93251, places=5)
         self.assertAlmostEqual(width, 0.79320, places=5)
+
+    def test_the_planning_footprint_is_never_smaller_than_the_body(self):
+        """여유는 큰 쪽으로 잡는다(주행 9/21). 계획 footprint 가 실측보다 작아지면 Nav2 에서 통로가 모자란다.
+
+        둘이 왜 다른지는 **확인하지 못했다** — 값을 맞추지 말고 이 관계만 지킨다.
+        """
+        for plan, measured in zip(L.AMR_FOOTPRINT, L.AMR_BBOX, strict=True):
+            self.assertGreaterEqual(plan, measured)
 
     def test_the_requirement_uses_the_turn_radius_not_the_half_width(self):
         """접근 자리는 같은 자리에서 yaw 만 ±pi/2 로 돈다. 반폭으로 보면 회전에서 벽을 친다."""
@@ -127,11 +140,36 @@ class Footprint(unittest.TestCase):
         need = 2.0 * L.amr_required_clearance()
         self.assertGreater(L.CORRIDOR["width"], need, f"복도 폭이 {need:.3f} m 보다 넓어야 한다")
 
-    def test_the_stage_body_is_the_same_footprint(self):
-        """장면의 상자와 여유 계산이 다른 치수를 쓰면 시험이 거짓으로 통과한다."""
+    def test_the_stage_body_is_the_measured_bbox(self):
+        """장면의 몸체는 **실제 크기**여야 접촉 관측이 뜻을 갖는다. 여유 쪽 값(계획 footprint)을 쓰면 안 된다."""
         from p3sim import amr_base as A
 
-        self.assertEqual(A.body_size()[:2], tuple(L.AMR_FOOTPRINT))
+        self.assertEqual(A.body_size()[:2], tuple(L.AMR_BBOX))
+
+    def test_the_turn_radius_comes_from_the_planning_footprint(self):
+        """작은 쪽으로 여유를 잡으면 Nav2 로 갈아 끼울 때 통로가 모자란다(주행 9/21)."""
+        self.assertAlmostEqual(L.amr_turn_radius(), L.amr_turn_radius(L.AMR_FOOTPRINT), places=9)
+        self.assertGreater(L.amr_turn_radius(), L.amr_turn_radius(L.AMR_BBOX))
+
+
+class LoadZone(unittest.TestCase):
+    """적재 자리는 두 제약 사이에 있다: 조제실 벽에서 멀어야 하고, UR5 도달 거리 안이어야 한다."""
+
+    def test_it_stays_within_the_ur5_reach(self):
+        """K2b 에서 상판이 AMR 위로 오면 UR5 가 거기에 놓는다. 너무 밀면 그때 못 닿는다.
+
+        2R 로 편 길이 0.817 m 는 어깨 기준이고 여기서는 xy 거리만 본다 — 느슨한 상한이다.
+        """
+        import pharmacy_stage
+
+        args = pharmacy_stage.parse_args(["--preset", "emptyworld-loop"])
+        ux, uy, _uz = args.ur5_base
+        x, y, _z, _yaw = L.full_loop_zones()["load"]
+        self.assertLess(((x - ux) ** 2 + (y - uy) ** 2) ** 0.5, 0.817)
+
+    def test_it_is_east_of_the_belt_end(self):
+        """벨트 끝에서 +x 로 떨어진 자리다. 벨트 위로 올라가면 안 된다."""
+        self.assertGreater(L.LOAD_GAP, 0.0)
 
 
 class RoutesFileMatchesTheCode(unittest.TestCase):

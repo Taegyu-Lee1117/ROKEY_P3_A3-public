@@ -416,7 +416,9 @@ CORRIDOR = {
     # 조제실 벽은 x 2.7 이고 적재 구역(UR5·상판)이 x 3.0-3.7 이다. 복도는 그 동쪽으로 뻗는다.
     "origin_x": 4.10,      # 적재 구역 동쪽 끝에서 복도가 시작한다
     "length": 6.00,        # +x 로 곧게. 빈월드라 곡선을 넣지 않는다(작전: 직선이면 된다)
-    "width": 2.00,         # AMR 폭 여유. 벽 안쪽 치수
+    # 벽 안쪽 치수. AMR 회전 외접 반경(계획 footprint 기준 0.711) + 추종 여유 + 안전 여유를 양쪽에 둔다.
+    # 2.00 → 2.80. 2.00 은 내가 지어낸 "폭 0.60" 위에 서 있던 값이라 실측으로 바꾸니 모자랐다(9/21).
+    "width": 2.80,
     "wall_thickness": 0.10,
     "wall_height": 2.40,
     "centre_y": 0.55,      # UR5 받침대와 같은 y 라 적재 구역에서 복도로 곧게 나간다
@@ -427,12 +429,12 @@ WARD = {
     "bed_size": (2.00, 0.90, 0.55),      # 침대 상판까지
     # 첫 자리. 복도 중심선(y 0.55)보다 북쪽이고 접근은 통로에서 한다. x 는 복도 끝(10.10)에서 충분히 떨어져야
     # 한다 — 복도를 빠져나와 통로로 내려서는 자리가 필요하다(11.60 이면 여유가 0.50 m 라 AMR 이 못 지난다).
-    "bed_centre": (13.20, 1.05, 0.275),
+    "bed_centre": (13.60, 1.05, 0.275),
     "cabinet_size": (0.40, 0.40, 0.80),
     "cabinet_offset": (-0.80, -0.75),    # 침대 중심에서 (dx, dy). 머리맡 남쪽
     "tag_size": (0.02, 0.20, 0.20),      # 병상 표식(QR 텍스처 자리). 얇은 판
     "tag_offset": (-0.80, -0.75, 0.95),  # 보관함 위
-    "approach_gap": 1.30,                # 보관함에서 AMR 접근 자리까지(−y). 회전 외접 반경이 들어가야 한다
+    "approach_gap": 1.50,                # 보관함에서 AMR 접근 자리까지(−y). 회전 외접 반경이 들어가야 한다
     # 주문 풀의 destination 이 넷이라 zone 도 넷이어야 한다(통합&정비 K0-b: 없는 zone 은 fleet 에서만 거부된다).
     # v0 은 상자 모형을 하나만 두고 자리만 나눈다. 넷을 +x 로만 늘어놓으면 마지막 접근 자리가 AMR 이동 한계를
     # 넘으므로(amr_base.DEFAULT_LIMITS x 최대 14.0), **통로를 사이에 두고 양옆 두 줄**로 놓는다.
@@ -525,7 +527,7 @@ def full_loop_zones(corridor=None, ward=None, dock=None, belt_end_xy=None):
     _wboxes, wframes = ward_boxes(ward)
     _dboxes, dframes = dock_boxes(dock)
     belt_end_xy = belt_end_xy or (2.95, 1.00)
-    zones = {"load": (belt_end_xy[0] + 0.35, belt_end_xy[1] - 0.45, 0.0, 0.0)}
+    zones = {"load": (belt_end_xy[0] + LOAD_GAP, belt_end_xy[1] - 0.45, 0.0, 0.0)}
     zones.update(dframes)
     for zone, poses in wframes.items():
         zones[zone] = poses["bed"]
@@ -603,14 +605,24 @@ def zones_yaml_text(doc=None):
     return "\n".join(lines) + "\n"
 
 
-#: AMR 몸체 바닥 치수 (길이 x, 폭 y, m). **임시값이 아니라 실측이다** —
-#: `ridgeback_ur5.usd` 의 `base_link` 외형 bbox(박세준 PR #408 6.5절, 2026-09-21).
-#: 같은 문서의 계획 footprint 는 1.10 × 0.90 으로 여기에 안전 여유를 더한 값이다.
-AMR_FOOTPRINT = (0.93251, 0.79320)
+#: 몸체 실측 치수 (길이 x, 폭 y, m). `ridgeback_ur5.usd` 의 `base_link` 외형 bbox
+#: (박세준 PR #408 6.5절, 2026-09-21). **장면에 놓는 상자가 이 치수다.**
+AMR_BBOX = (0.93251, 0.79320)
+#: 여유 계산에 쓰는 **계획 footprint** (길이 x, 폭 y, m). 실측 bbox 보다 크다.
+#: 태규님 test_amr 에서 실제로 주행이 돌던 Nav2 costmap footprint 이고 주행이 #383 에 반영했다.
+#: bbox 와 다른 이유는 확인하지 못했다(가설: 센서·범퍼·여유 포함, 또는 base_link 밖으로 나온 링크).
+#: **큰 쪽으로 잡는다**(주행 9/21) — 심월드에서 Nav2 로 갈아 끼우면 Nav2 가 이 footprint 로 장애물을
+#: 피하므로, 작은 쪽에 장면을 맞추면 그때 통로가 모자란다.
+#: K2b 로 UR5 를 얹으면 또 커진다 — 두 값 다 **팔이 없는 상태**다.
+AMR_FOOTPRINT = (1.10, 0.90)
 #: v0 추종기가 경로 선분에서 벗어나는 양(m). 주행 9/21: 모서리 자르기(waypoint_tolerance 0.05)
 #: + 한 주기 이동량(max_linear 0.3 / 20 Hz) = 0.05 + 0.015. **v0 추종기 기준**이고 Isaac 미실행이다.
 #: 심월드에서 Nav2 로 갈아 끼우면 다시 재야 한다(Nav2 는 costmap·inflation 으로 다른 여유를 쓴다).
 FOLLOWER_ALLOWANCE = 0.065
+#: 적재 자리가 벨트 끝에서 +x 로 떨어지는 거리(m). 0.35 였다가 늘렸다 — 그 자리는 조제실 벨트 벽에서
+#: 0.55 m 뿐이라 **AMR 이 설 수 없는 자리였다**(9/21, 시험이 조제실 상자를 빼고 계산하고 있어 안 보였다).
+#: 벽에서 필요 여유를 확보하는 최소값보다 조금 크게 잡되, UR5 도달 거리 안에 남긴다(K2b 에서 상판이 그 위로 온다).
+LOAD_GAP = 0.85
 #: 그 위에 더 두는 안전 여유(m). 심월드 문 개구 1.2232 에 footprint 0.90 을 넣어 좌우 0.16 인 것을 따랐다
 #: (박세준 #408). 빈월드가 심월드보다 빡빡할 이유가 없다.
 SAFETY_MARGIN = 0.16

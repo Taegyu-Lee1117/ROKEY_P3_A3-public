@@ -71,12 +71,15 @@ def stale(last_seen_s, now_s, timeout_s=0.5):
 def body_size(height=0.32717):
     """베이스 몸체 상자 치수. **실측 bbox 다**(ridgeback_ur5.usd 의 base_link, 박세준 #408 6.5절).
 
+    여유 계산은 이보다 큰 **계획 footprint**(`layout.AMR_FOOTPRINT`)로 한다. 장면의 몸체는 실제 크기여야
+    접촉 관측이 뜻을 갖고, 여유는 큰 쪽이어야 Nav2 로 갈아 끼울 때 통로가 모자라지 않는다(주행 9/21).
+
     공식 에셋 자체가 아니라 그 치수의 상자다 — 에셋에는 상판 칸·카메라·라이다·ROS 그래프가 없어
     v0 에서 쓸 것이 몸체뿐이고, 상자여야 K2b(그 에셋으로 갈아 끼우기) 전까지 치수를 한 곳에서 바꾼다.
     """
     from . import layout as layoutlib
 
-    length, width = layoutlib.AMR_FOOTPRINT
+    length, width = layoutlib.AMR_BBOX  # 여유 계산의 계획 footprint 가 아니라 실측 bbox 다
     return (length, width, height)
 
 
