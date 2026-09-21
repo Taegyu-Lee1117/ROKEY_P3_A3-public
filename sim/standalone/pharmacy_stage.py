@@ -209,10 +209,10 @@ def build_parser():
                              "selfdemo and every existing preset keep their behaviour; the emptyworld-loop preset "
                              "turns it on. The USD pose is the arm stretched out horizontally and the arm node does "
                              "not home on start, so the first pick would set off from it (비전 9/21)")
-    parser.add_argument("--ur5-spawn-settle-steps", type=int, default=30, metavar="N",
+    parser.add_argument("--ur5-spawn-settle-steps", type=int, default=90, metavar="N",
                         help="with --ur5-spawn-ready, physics steps to settle before reading the joints that the "
-                             "arm node will use as home_joint_positions (default 30). Gravity sag, if any, shows up "
-                             "as spawn_settled max_drift_rad")
+                             "arm node will use as home_joint_positions (default 90, about 1.5 s at 60 Hz). Gravity "
+                             "sag, if any, shows up as spawn_settled sag_rad")
     parser.add_argument("--zones-tf", action="store_true",
                         help="diagnostic: publish the zone frames on /tf_static from this stage. **Off by default** "
                              "— the contract's single writer is navigation's zones_tf (v1 59, 436-442). Only for "
@@ -958,17 +958,31 @@ def run(args):
                         if not solved:
                             log("WARN ur5 spawn_ready IK failed; the arm stays at the USD pose (0 자세)")
                         else:
-                            # **정착한 값**을 읽는다. 중력 처짐이 있으면 쓴 값과 다르고, 비전이 params 에 넣는
-                            # home_joint_positions 는 정착한 쪽이어야 한다(공차 0.05 rad).
+                            # 비전이 params 에 넣을 값을 고를 수 있게 **세 지점**을 찍는다(비전 9/21):
+                            # 쓴 값(IK) · 한 스텝 뒤(직후) · 정착 뒤. 중력 처짐이 있으면 셋이 다르고,
+                            # 직후와 정착이 0.05 rad 넘게 벌어지면 arm/at_home 이 false 가 되어
+                            # 주행이 GoToZone 을 전부 거부한다.
+                            def read_joints():
+                                positions = cell.robot.get_joint_positions()
+                                return {name: float(positions[cell.robot.get_dof_index(name)]) for name in written}
+
+                            def spread(a, b):
+                                return max((abs(a[n] - b[n]) for n in a), default=0.0)
+
+                            world.step(render=False)
+                            immediate = read_joints()
+                            dt = world.get_physics_dt()
                             for _ in range(args.ur5_spawn_settle_steps):
                                 world.step(render=False)
-                            settled = {name: float(cell.robot.get_joint_positions()[cell.robot.get_dof_index(name)])
-                                       for name in written}
-                            drift = max((abs(settled[n] - written[n]) for n in written), default=0.0)
+                            settled = read_joints()
+                            sag = spread(immediate, settled)
+                            log(f"ur5 spawn_immediate joints={ {k: round(v, 6) for k, v in immediate.items()} } "
+                                f"vs_written_rad={spread(written, immediate):.6f}")
                             log(f"ur5 spawn_settled steps={args.ur5_spawn_settle_steps} "
-                                f"settled={ {k: round(v, 6) for k, v in settled.items()} } "
-                                f"max_drift_rad={drift:.6f} at_home_tol=0.05 "
-                                f"{'WARN drift exceeds the at_home tolerance' if drift > 0.05 else 'ok'}")
+                                f"sim_s={args.ur5_spawn_settle_steps * dt:.3f} "
+                                f"joints={ {k: round(v, 6) for k, v in settled.items()} } "
+                                f"sag_rad={sag:.6f} at_home_tol=0.05 "
+                                f"{'WARN sag exceeds the at_home tolerance' if sag > 0.05 else 'ok'}")
                     cell.home_positions = cell.robot.get_joint_positions().copy()
                     log(f"ur5 home_positions={common.format_values(cell.home_positions)} "
                         f"spawn_ready={'on' if args.ur5_spawn_ready else 'off'} "

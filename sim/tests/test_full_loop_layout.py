@@ -292,13 +292,15 @@ class Ur5SpawnReady(unittest.TestCase):
 
         중력 처짐이 있으면 쓴 값과 다르고, 그 차이가 at_home 공차를 넘으면 주행이 GoToZone 을 전부 거부한다.
         """
+        self.assertIn('log(f"ur5 spawn_immediate joints=', self.source)
         self.assertIn('log(f"ur5 spawn_settled steps=', self.source)
-        self.assertIn("max_drift_rad=", self.source)
+        self.assertIn("sag_rad=", self.source)
         self.assertIn("at_home_tol=0.05", self.source)
-        self.assertGreater(self.stage.parse_args([]).ur5_spawn_settle_steps, 0)
+        # 1~2 s 뒤 값을 원한다(비전 9/21). 60 Hz 기준 90 스텝 = 1.5 s.
+        self.assertGreaterEqual(self.stage.parse_args([]).ur5_spawn_settle_steps, 60)
 
     def test_a_drift_past_the_at_home_tolerance_is_called_out(self):
-        self.assertIn("WARN drift exceeds the at_home tolerance", self.source)
+        self.assertIn("WARN sag exceeds the at_home tolerance", self.source)
 
     def test_a_failed_ik_leaves_the_arm_alone_and_says_so(self):
         """반쯤 옮긴 자세가 제일 나쁘다. 못 풀면 아무것도 쓰지 않는다."""
