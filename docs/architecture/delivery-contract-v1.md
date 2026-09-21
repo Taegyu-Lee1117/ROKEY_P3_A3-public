@@ -469,7 +469,7 @@ REQUEST_ACCEPTED → AMR_DOCKED_LOAD → DISPENSED → POUCH_AT_END → PICK_ATT
 
 - 단위는 m, rad, s. yaw 는 z 축 반시계 양수. optical 프레임은 REP 103 (z 앞, x 오른쪽, y 아래).
 - `PouchDetection.pose` 는 optical 프레임이다. `base_link` 로의 변환은 arm 이 `header.stamp` 의 TF 로 한다.
-- 봉투의 QR 면은 봉투 +z. 상판 칸과 보관함은 위가 열려 있어 놓기는 -z 방향 접근이다.
+- 봉투의 QR 면은 봉투 +z. 트레이의 논리 적재 위치와 보관함은 위가 열려 있어 놓기는 -z 방향 접근이다.
 - 한 부모→자식 변환의 작성자는 하나다. 두 노드가 같은 변환을 내면 계약 위반이다.
 
 `zones.yaml` 은 `rokey_p3_description/config/zones.yaml` 하나다(simulation 소유, navigation 이 9/17 맵 추출 뒤 값을 채우는 PR 을 내고 simulation 이 리뷰).
@@ -495,8 +495,10 @@ zone id 규칙은 `rokey_p3_navigation/zones.py` 의 정규식이다: `pharm`, `
 | --- | --- | --- | --- |
 | `pharmacy/belt_end` | `zones_tf` | 벨트 상판 표면(봉투가 놓이는 면) 위, 벨트 중심선의 끝점 | x = 벨트 진행 방향, z = 위 |
 | `<zone>/cabinet` | `zones_tf` | 보관함 칸 바닥 윗면의 중심 | z = 위 |
-| `deck_slot_N` | isaac TF 발행기 | 상판 칸 바닥 윗면의 중심 | z = 위 |
+| `deck_slot_N` | isaac TF 발행기 | 트레이 내부의 논리 적재 위치에 있는 실제 지지면의 중심 | z = 위 |
 
+- `deck_slot_N` 은 물리 칸막이가 아니라 트레이 내부의 고정 논리 적재 위치를 나타낸다. 기존 프레임 이름·부모·번호 대응과 놓기 높이는 유지한다.
+- `target_slot` 은 논리 적재 위치 번호이며 `-1` 은 보관함이다. 트레이의 물리 개수와 논리 적재 위치 개수는 별개이고, 기존 0/1 기반 번호 변환을 유지한다.
 - 결정: 재범 9/20(사람 지시, 비서 세션이 전달). 세 프레임을 같은 기준으로 통일한다.
 - **값은 아직 미측정이다.** 값은 최종 합성 stage 에서 잰다.
 - `zones.yaml` 의 `pharmacy.belt_end` 와 각 `cabinet` 에 있는 0 은 측정값이 아니다. 비워 둔 자리다.
@@ -754,7 +756,7 @@ A1 은 이 절의 보강 묶음 이름이다.
 - 목표 조건: 전부 참이어야 한다. orchestrator 가 조합해서 판정한다. 픽 이벤트·`pick_notice`·소실은 벨트가 비었다는 증거가 아니다.
   - `occupied=false`(신선)
   - 이전 주문 `PickPouch` 가 `ok` 로 종결
-  - 상판 칸 안착 확인(11.4)
+  - 지정 논리 적재 위치 안착 확인(11.4)
   - `arm_clear_of_belt=CLEAR`(신선, 11.6)
 - 현재: `occupied=false`(신선)만 본다. 팔이 홈으로 돌아오기 전에 `ok` 를 돌려주므로, 팔이 벨트 위에 있어도 다음 배출이 나갈 수 있다.
 - `arm/at_home` 은 통로 이탈의 대용이 아니다. UR5 홈은 도킹 자세에서 벨트 끝에 닿는 자세로 정의돼 있다.
@@ -762,12 +764,14 @@ A1 은 이 절의 보강 묶음 이름이다.
 
 ### 11.4 `PickPouch` `ok` 와 새 outcome
 
-- 현재 `ok` 는 "놓기 명령 + 정해진 대기"다. 칸 안착 확인이 아니다.
-- 칸 안착 확인 **(제안)**:
+- 현재 `ok` 는 "놓기 명령 + 정해진 대기"다. 지정 논리 적재 위치 안착 확인이 아니다.
+- 지정 논리 적재 위치 안착 확인 **(제안)**:
   - arm 이 goal 의 `target_slot` 하나만 판정한다. 해제 뒤(11.6 `GripperState=RELEASED`, 해제 명령 이후 seq) 검출만 쓴다.
-  - 검출 pose 를 이미지 stamp 의 TF 로 `deck_slot_<N>` 프레임에 옮겨 칸 상자 안이고 QR 이 goal `order_id` 면 확인이다.
+  - 검출 pose 를 이미지 stamp 의 TF 로 `deck_slot_<N>` 프레임에 옮겨 해당 위치의 허용 영역 안이고 QR 이 goal `order_id` 면 확인이다.
+  - 트레이의 다른 영역에 존재하는 것만으로는 해당 위치의 안착으로 확인하지 않는다.
   - 깊이를 고정값으로 쓰는 검출 모드는 판정에서 뺀다.
   - 평가용 `/evaluator/cabinet` 은 쓰지 않는다.
+- 주행 중 봉투의 위치 이탈은 초기 안착 확인과 별도로 관측한다. 재배정·재파지·종료 정책이 없는 구성에서는 이탈 복구를 지원한다고 보고하지 않는다.
 - 시뮬레이터 칸 센서를 운영 판정에 쓸지 **(제안·미확정)**: 쓰면 sim_sensor 로 표기한 별도 토픽이다. perception 성공으로 세지 않는다.
 - 새 outcome 값(`placement_unconfirmed`, `cancelled`)을 지금 내면 이미 놓은 봉투를 다시 집을 수 있다. 값은 문자열이라 wire 는 호환이다. 지금 orchestrator 는 모르는 값을 재시도로 보낸다.
   - arm 이 새 값을 내는 변경과 orchestrator 의 처리는 **같은 PR 에서** 켠다.
