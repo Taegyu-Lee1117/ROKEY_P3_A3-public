@@ -1175,8 +1175,9 @@ def run(args):
                 if speed is not None and speed > sensorlib.POUCH_STILL_SPEED:
                     # **아직 굴러가는 봉투는 내지 않는다.** 센서 영역이 정지 구역보다 넓어 0.667 s 먼저
                     # 잡히는데, 팔이 그 자세로 풀면 봉투가 실제로 서는 자리와 0.10 m 어긋난다(lap5).
-                    moving_warn.log(f"pouch detection held order_id={order_id} speed={speed:.4f} "
-                                    f"limit={sensorlib.POUCH_STILL_SPEED} (아직 움직인다)")
+                    if moving_warn.hit():
+                        log(f"pouch detection held order_id={order_id} speed={speed:.4f} "
+                            f"limit={sensorlib.POUCH_STILL_SPEED} (아직 움직인다)")
                     continue
                 in_zone = sensorlib.in_belt_end(world, end)
                 if not in_zone:
@@ -1189,12 +1190,12 @@ def run(args):
                     if slots and speed is not None and speed <= sensorlib.POUCH_STILL_SPEED:
                         near = min(slots, key=lambda c: math.dist(world[:2], c[:2]))
                         gap = math.dist(world[:2], near[:2])
-                        if gap <= 0.30:
-                            place_log.log(f"pouch placed order_id={order_id} in_slot={in_zone} "
-                                          f"offset_xy={gap:.4f} d=({world[0] - near[0]:+.4f}, "
-                                          f"{world[1] - near[1]:+.4f}) dz={world[2] - near[2]:+.4f} "
-                                          f"accept_half={accept[0] / 2.0} "
-                                          f"(비전 상한 0.10 대 실측. 넘으면 arrival_tolerance_rad 를 조인다)")
+                        if gap <= 0.30 and place_log.hit():
+                            log(f"pouch placed order_id={order_id} in_slot={in_zone} "
+                                f"offset_xy={gap:.4f} d=({world[0] - near[0]:+.4f}, "
+                                f"{world[1] - near[1]:+.4f}) dz={world[2] - near[2]:+.4f} "
+                                f"accept_half={accept[0] / 2.0} "
+                                f"(비전 상한 0.10 대 실측. 넘으면 arrival_tolerance_rad 를 조인다)")
                 if not in_zone:
                     continue
                 if amr is not None and args.amr_combined:
@@ -2285,8 +2286,9 @@ def run(args):
                     applied, unknown = amr.apply_arm_positions(targets)
                     if unknown:
                         state["arm_unknown_names"] = state.get("arm_unknown_names", 0) + len(unknown)
-                        arm_name_warn.log(f"amr arm_command unknown names={sorted(unknown)} "
-                                          f"applied={applied} (계약 186절: 자기 이름만)")
+                        if arm_name_warn.hit():
+                            log(f"amr arm_command unknown names={sorted(unknown)} "
+                                f"applied={applied} (계약 186절: 자기 이름만)")
             if amr is not None and amr_ros is not None:
                 amr_ros.spin_once()
                 command, last_seen = amr_ros.take_amr()
