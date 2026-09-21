@@ -20,6 +20,12 @@
     python3 tools/judge_run.py --logs ~/p3_demo_logs --stamp 20260921-120631 \\
         --run ~/.ros/rokey_p3/runs/20260921T030746Z-master02-c445420a \\
         --criteria tools/judge_criteria.example.yaml --json /tmp/judge.json
+
+**회차에 run 이 있으면 `--run` 을 준다.** 한 기동의 stage.log 에는 여러 run 이 함께 들어 있어서,
+주지 않으면 보충·낙하가 세션 전체로 세어진다. 스테이지만 돌린 회차(run 없음)는 그대로 세션 전체다.
+
+2026-09-21 에 master02 에서 실습22(run 둘)·23b·24a 로그에 돌려 손 집계와 대조했다(맥마클2).
+그때 나온 두 가지를 고쳤다: run 구간으로 자르기, 같은 줄이 두 로그에 있을 때 한 번만 세기.
 """
 
 import argparse
