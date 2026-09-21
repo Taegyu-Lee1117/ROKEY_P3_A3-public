@@ -164,8 +164,8 @@ class AssetOrBox(unittest.TestCase):
 
     def test_the_box_is_the_default(self):
         """경로가 기계마다 달라 기본값이 없다. 안 주면 지금까지와 같다."""
-        self.assertIsNone(self.stage.parse_args(["--amr"]).amr_usd)
-        self.assertIsNone(self.stage.parse_args(["--preset", "emptyworld-loop"]).amr_usd)
+        self.assertIsNone(self.stage.parse_args(["--amr"]).amr_combined)
+        self.assertIsNone(self.stage.parse_args(["--preset", "emptyworld-loop"]).amr_combined)
 
     def test_both_paths_return_the_same_shape(self):
         """반환이 다르면 부르는 쪽이 갈라진다."""
@@ -482,20 +482,53 @@ class OnlyOneArm(unittest.TestCase):
         self.source = (STANDALONE / "pharmacy_stage.py").read_text()
 
     def test_the_pedestal_arm_is_not_built_with_the_asset(self):
-        self.assertIn("if args.ur5 and not args.amr_usd:", self.source)
+        self.assertIn("if args.ur5 and not args.amr_combined:", self.source)
 
     def test_it_says_why(self):
         """조용히 안 만들면 "왜 받침대가 없나" 를 찾게 된다."""
-        self.assertIn("ur5 pedestal disabled reason=--amr-usd", self.source)
+        self.assertIn("ur5 pedestal disabled reason=--amr-combined", self.source)
 
     def test_the_pedestal_bridge_is_skipped_too(self):
         """브리지만 남으면 아무도 안 받는 토픽이 생긴다."""
-        self.assertIn('if args.ur5 and not args.amr_usd:\n                ur5_ros = refill.RosBridge(', self.source)
+        gate = "if args.ur5 and not args.amr_combined:"
+        self.assertIn(gate + "\n                ur5_ros = refill.RosBridge(", self.source)
 
     def test_the_combined_arm_reports_its_home_joints(self):
         """받침대의 `ur5 spawn_settled`·`home_positions=` 는 그 구성에서 안 나온다 — 대신 이 줄이 나온다."""
         self.assertIn('log(f"amr arm_home steps=', self.source)
         self.assertIn("home_joint_positions 로 쓴다", self.source)
+
+
+class CombinedArgumentName(unittest.TestCase):
+    """이름 통일(재범 9/21): `ridgeback_ur5.usd` 구성을 **"AMR 합본"** 이라 부르고 인자는 `--amr-combined` 다.
+
+    옛 이름(`--amr-usd`)은 **도는 회차를 안 끊으려고** 별칭으로 남긴다. 자산 파일명은 그대로다 —
+    naming.md 가 외부 자산명을 유지해 출처를 추적한다.
+    """
+
+    def setUp(self):
+        import pharmacy_stage
+
+        self.stage = pharmacy_stage
+
+    def test_the_new_name_works(self):
+        self.assertEqual(self.stage.parse_args(["--amr", "--amr-combined", "/x/r.usd"]).amr_combined, "/x/r.usd")
+
+    def test_the_old_name_still_works_and_says_it_is_old(self):
+        """이름을 바꾸는 순간 도는 회차를 끊으면 안 된다."""
+        self.assertEqual(self.stage.parse_args(["--amr", "--amr-usd", "/x/r.usd"]).amr_combined, "/x/r.usd")
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        self.assertIn("--amr-usd is the old name", source)
+
+    def test_the_old_field_is_cleared_so_nothing_reads_it(self):
+        """둘 다 남겨 두면 어느 쪽을 읽는지가 코드마다 갈린다."""
+        args = self.stage.parse_args(["--amr", "--amr-usd", "/x/r.usd"])
+        self.assertIsNone(args.amr_usd)
+
+    def test_the_asset_file_name_is_not_renamed(self):
+        """외부 자산명은 출처 추적을 위해 유지한다(naming.md)."""
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        self.assertIn("ridgeback_ur5.usd", source)
 
 
 class DofIndices(unittest.TestCase):

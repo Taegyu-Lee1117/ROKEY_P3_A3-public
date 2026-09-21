@@ -236,12 +236,17 @@ def build_parser():
                         help="K2: add the AMR mobile base as a dummy 3-axis joint (x, y, yaw) driven by velocity. "
                              "Subscribes /amr_1/base/joint_command, publishes /amr_1/joint_states. No odom, no TF — "
                              "그 작성자는 base_driver 다(계약 3절). Placeholder sizes (source: 임시)")
+    parser.add_argument("--amr-combined", default=None, metavar="PATH",
+                        help="with --amr, use the **AMR 합본** (the official Ridgeback+UR5 asset) instead of the "
+                             "placeholder box (재범 9/21: 상자로 한 시험은 뜻이 없다). The path differs per "
+                             "machine, so there is no default; without it the box is used and behaviour is "
+                             "unchanged. The asset's dummy joints carry the same three names, and this stage "
+                             "re-applies our velocity drive over whatever gains the asset ships. The asset file "
+                             "keeps its own name (ridgeback_ur5.usd) — naming.md keeps external asset names so "
+                             "the source stays traceable")
     parser.add_argument("--amr-usd", default=None, metavar="PATH",
-                        help="with --amr, reference the official Ridgeback+UR5 asset instead of the placeholder "
-                             "box (재범 9/21: 상자로 한 시험은 뜻이 없다). The path differs per machine, so there "
-                             "is no default; without it the box is used and behaviour is unchanged. The asset's "
-                             "dummy joints carry the same three names, and this stage re-applies our velocity "
-                             "drive over whatever gains the asset ships")
+                        help="deprecated alias for --amr-combined (이름 통일 9/21). Kept so a run already in "
+                             "flight is not broken; use --amr-combined")
     parser.add_argument("--amr-start", type=float, nargs=2, default=None, metavar=("X", "Y"),
                         help="AMR 출발 자리(m, map). 기본값은 빈월드의 dock_1 이다")
     parser.add_argument("--no-room", action="store_true", help="belt only: skip shelf, dispenser, rail tracks, wall")
@@ -396,6 +401,11 @@ def parse_args(argv=None):
         parser.error(f"--rail-y-limits: lower must be below upper, got {args.rail_y_limits}")
     if args.rail_origin_y is not None:
         args.rail_origin = (args.rail_origin[0], args.rail_origin_y, args.rail_origin[2])
+    # 이름 통일(재범 9/21): "AMR 합본" = `--amr-combined`. 옛 이름은 **도는 회차를 안 끊으려고** 남긴다.
+    if args.amr_usd and not args.amr_combined:
+        args.amr_combined = args.amr_usd
+        log("WARN --amr-usd is the old name; use --amr-combined (이름 통일 9/21). 값은 그대로 쓴다")
+    args.amr_usd = None
     tokens = sys.argv[1:] if argv is None else list(argv)
     def given(flag):
         return any(t == flag or t.startswith(flag + "=") for t in tokens)
@@ -677,7 +687,7 @@ def run(args):
         ur5_ros = None
         amr_ros = None
         if args.mode == "ros":
-            if args.ur5 and not args.amr_usd:
+            if args.ur5 and not args.amr_combined:
                 ur5_ros = refill.RosBridge(ur5_cell.UR5_JOINTS, namespace="/amr_1", node_name="isaac_amr_1_arm")
             if args.amr:
                 # 팔이 없어도 베이스만 돌 수 있어야 한다(K2 는 주행 단독 회차가 먼저다).
@@ -685,7 +695,7 @@ def run(args):
                 if ur5_ros is not None:
                     amr_ros = ur5_ros
                 else:
-                    arm_names = amrlib.ARM_JOINT_NAMES if args.amr_usd else []
+                    arm_names = amrlib.ARM_JOINT_NAMES if args.amr_combined else []
                     amr_ros = refill.RosBridge(arm_names, namespace="/amr_1", node_name="isaac_amr_1_base")
                 amr_ros.add_amr_topics(amrlib.JOINT_NAMES)
             if args.robot_usd:
@@ -747,12 +757,13 @@ def run(args):
                     # --amr-usd 를 주면 공식 합본(ridgeback_ur5.usd)을 참조한다(재범 지시 9/21 — 상자로 한
                     # 시험은 뜻이 없다). 안 주면 지금까지의 상자 그대로다(기본 동작 불변).
                     start_xy = tuple(args.amr_start) if args.amr_start else roomlib.DOCK["centre"]
-                    if args.amr_usd:
-                        art_path, _base, _joints = amrlib.reference(stage, AMR_ROOT, args.amr_usd, start_xy, log=log)
+                    if args.amr_combined:
+                        art_path, _base, _joints = amrlib.reference(
+                            stage, AMR_ROOT, args.amr_combined, start_xy, log=log)
                     else:
                         amrlib.build(stage, AMR_ROOT, start_xy)
                         art_path = f"{AMR_ROOT}/root_joint"
-                    if args.amr_usd:
+                    if args.amr_combined:
                         # 팔 밑동 프레임은 자산에 링크가 없어 우리가 만든다. **원점은 어깨에서 재고**
                         # 축은 UR URDF base_link 관례를 따른다(비전 9/21) — 몸체 원점에 얹으면
                         # 장착 오프셋만큼 조용히 어긋난다.
@@ -763,7 +774,7 @@ def run(args):
                             args.deck_count, log=log)
                     amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log, articulation_path=art_path)
                     log(f"amr built root={AMR_ROOT} start_xy={start_xy} joints={list(amrlib.JOINT_NAMES)} "
-                        f"source={'usd:' + args.amr_usd if args.amr_usd else 'box'} articulation={art_path}")
+                        f"source={'usd:' + args.amr_combined if args.amr_combined else 'box'} articulation={art_path}")
                 if layout.get("full_loop"):
                     summary = layout["full_loop"]
                     log(f"full_loop corridor_boxes={summary['corridor']} ward_boxes={summary['ward']} "
@@ -814,11 +825,11 @@ def run(args):
             log(f"belt body={args.belt_body} presurface={args.belt_presurface} prim={BELT_PRIM} "
                 f"requested_speed={args.belt_speed}")
         cell = None
-        if args.ur5 and args.amr_usd:
+        if args.ur5 and args.amr_combined:
             # 합본이 자기 팔을 들고 온다. 둘 다 만들면 UR5 가 둘이 되고, `/amr_1/arm/joint_command` 의
             # 작성자·수신자가 갈라진다(받침대 팔은 접두 없는 이름, 합본은 `ur_arm_*`).
-            log("ur5 pedestal disabled reason=--amr-usd (합본이 팔을 들고 온다; 받침대 UR5 는 안 만든다)")
-        if args.ur5 and not args.amr_usd:
+            log("ur5 pedestal disabled reason=--amr-combined (합본이 팔을 들고 온다; 받침대 UR5 는 안 만든다)")
+        if args.ur5 and not args.amr_combined:
             cell = ur5_cell.Ur5Cell(stage, world, f"{STAGE_ROOT}/Loading", {
                 "base": args.ur5_base, "usd": args.ur5_usd, "deck_center": args.deck_center,
                 "pedestal_size": args.ur5_pedestal_size,

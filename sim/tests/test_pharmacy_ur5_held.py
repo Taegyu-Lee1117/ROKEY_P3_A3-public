@@ -69,8 +69,8 @@ class StageScopeTests(unittest.TestCase):
         source = (STANDALONE / "pharmacy_stage.py").read_text()
         # 받침대 UR5 는 `--ur5` 로만 생기고, 합본(`--amr-usd`)이면 안 만든다 — 팔이 둘이 되면
         # `/amr_1/arm/joint_command` 의 수신자가 갈라진다(받침대는 접두 없는 이름, 합본은 `ur_arm_*`).
-        self.assertIn("cell = None\n        if args.ur5 and args.amr_usd:", source)
-        self.assertIn("if args.ur5 and not args.amr_usd:", source)
+        self.assertIn("cell = None\n        if args.ur5 and args.amr_combined:", source)
+        self.assertIn("if args.ur5 and not args.amr_combined:", source)
         self.assertIn("if cell is not None and cell.held is not None and cell.held[0] is obj:", source)
 
 
