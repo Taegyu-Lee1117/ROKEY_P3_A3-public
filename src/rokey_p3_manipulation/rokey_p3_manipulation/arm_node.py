@@ -158,6 +158,14 @@ class ArmNode(Node):
         # Isaac 스테이지는 `deck_slot_1..N` 로 내므로(1 부터, `p3sim/sensors.py`) 그 경로에서는 1 로 켠다.
         # 계약 3절이 기준을 말하지 않아 결정 28 이 열려 있다 — 결정이 나오면 기본값을 바꾼다.
         self.declare_parameter('deck_slot_frame_base', 0)
+        # 상판 칸에서 집을 때 검출 대신 칸 TF 로 파지 자세를 만든다(K5 전달 v0, opt-in).
+        # 기본 false = 지금 동작(종류와 무관하게 `PouchDetection` 을 기다린다).
+        # 켜는 이유: v0 전달은 YOLO·봉투 QR 이 아직 없어 검출을 낼 주체가 없다.
+        # 봉투는 칸 바닥 윗면(= `deck_slot_*` 원점)에 얹혀 있으므로 흡착면 목표는 원점 + 봉투 두께다.
+        self.declare_parameter('deck_pick_from_frame', False)
+        # 봉투 두께 m. `deck_pick_from_frame` 의 파지 높이와 같은 기하를 쓴다
+        # (`place_z_offset_m` = rest_gap + 이 값). 스테이지 `--pouch-size` 의 z 와 같아야 한다.
+        self.declare_parameter('pouch_height_m', 0.01)
         # `<zone>/cabinet` 프레임. `PickPouch` goal 에 zone_id 가 없어서 파라미터로 받는다.
         # 계약 10절 v1.1 에 `string zone_id` 가 들어오면 goal 에서 읽도록 바꾼다.
         self.declare_parameter('cabinet_frame', '')
@@ -200,6 +208,8 @@ class ArmNode(Node):
         self._deck_slot_prefix = (self.get_parameter('deck_slot_frame_prefix').value
                                   or f'{self._robot_id}/deck_slot_')
         self._deck_slot_base = int(self.get_parameter('deck_slot_frame_base').value)
+        self._deck_pick_from_frame = bool(self.get_parameter('deck_pick_from_frame').value)
+        self._pouch_height = float(self.get_parameter('pouch_height_m').value)
         self._cabinet_frame = self.get_parameter('cabinet_frame').value
         self._pick_timeout = float(self.get_parameter('pick_timeout_s').value)
         self._detection_timeout = float(self.get_parameter('detection_timeout_s').value)
@@ -711,6 +721,15 @@ class ArmNode(Node):
             rotation.x, rotation.y, rotation.z, rotation.w,
             (translation.x, translation.y, translation.z))
 
+    def _source_slot(self, goal):
+        """집을 상판 칸 번호. **`PickPouch` 에 그 필드가 아직 없다.**
+
+        `source=SOURCE_DECK` 에서 `target_slot` 은 "놓을 곳"(보관함이면 -1)이라 집을 칸을 담지 못한다.
+        v0 한 바퀴는 1인 주문 한 건이라 적재도 전달도 **칸 0** 이므로 0 을 쓴다.
+        계약에 `source_slot` 을 넣을지는 **결정 44** 가 열려 있다 — 결정이 나면 이 함수 한 줄만 바꾼다.
+        """
+        return 0
+
     def deck_slot_frame(self, target_slot):
         """`PickPouch.target_slot` → 상판 칸 TF 이름. `{prefix}{target_slot + base}` 다.
 
@@ -1110,8 +1129,29 @@ class ArmNode(Node):
         return allowed, (f'base/stopped={base_stopped} belt.at_end={at_end} '
                          f'belt.order_id={belt_order!r} goal={goal.order_id!r}')
 
+    def _deck_grasp_from_frame(self, goal):
+        """칸 TF 로 만든 파지 자세. 못 만들면 (None, outcome, detail).
+
+        봉투가 칸 바닥 윗면(= `deck_slot_*` 원점)에 얹혀 있으므로 흡착면 목표는 **원점 + 봉투 두께**다.
+        놓을 때 쓰는 `place_z_offset_m`(= rest_gap + 봉투 두께)과 같은 기하를 되쓴다 — 두 경로가 맞는다.
+        검출을 쓰지 않으므로 **봉투가 실제로 거기 있는지는 확인하지 않는다.** 그래서 opt-in 이고,
+        검출이 생기면(YOLO·봉투 QR) 끈다.
+        """
+        frame = self.deck_slot_frame(self._source_slot(goal))
+        pose = self.frame_pose_in_base(frame)
+        if pose is None:
+            return None, perm.OUTCOME_NOT_DETECTED, f'집을 칸 TF 없음: {frame}'
+        grasp = kin.top_down_pose(pose[:3, 3] + np.array([0.0, 0.0, self._pouch_height]),
+                                  kin.yaw_of(pose))
+        return grasp, perm.OUTCOME_OK, f'칸 TF {frame} + 봉투 두께 {self._pouch_height:.3f} m'
+
     def _wait_for_pouch(self, goal, goal_handle, stop, deadline):
-        """검출을 기다려 파지 자세를 만든다. 반환은 (4x4 또는 None, outcome, detail)."""
+        """검출을 기다려 파지 자세를 만든다. 반환은 (4x4 또는 None, outcome, detail).
+
+        `deck_pick_from_frame` 이 켜져 있고 상판 칸에서 집는 것이면 검출을 기다리지 않고 칸 TF 를 쓴다.
+        """
+        if self._deck_pick_from_frame and goal.source == PickPouch.Goal.SOURCE_DECK:
+            return self._deck_grasp_from_frame(goal)
         requested_at = self.sim_now()
         limit = min(deadline, requested_at + self._detection_timeout)
         outcome, detail = perm.OUTCOME_NOT_DETECTED, '검출 메시지 없음'
