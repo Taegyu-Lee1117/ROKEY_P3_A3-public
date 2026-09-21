@@ -45,6 +45,11 @@ STUB_LOOP_ARGUMENTS = {
     'use_isaac_adapter': 'false',
     'pick_notice': 'true',
     'belt_observation': 'false',
+    'sim_pouches': 'false',
+    'sim_tag_reads': 'false',
+    'pouch_source': 'camera',
+    'scan_tag_source': 'camera',
+    'deck_pick_from_frame': 'false',
     'gripper_command_seq': 'false',
 }
 
@@ -115,6 +120,28 @@ def test_stub_loop_names_a_broken_ur5_arm_bundle(overrides, broken):
         assert 'use_ur5_arm:=true' in problem
 
 
+#: 시뮬 센서 묶음이 맞는 조합.
+SIM_BUNDLE = {'sim_pouches': 'true', 'sim_tag_reads': 'true',
+              'pouch_source': 'sim', 'scan_tag_source': 'sim'}
+
+
+@pytest.mark.parametrize('overrides,broken', [
+    ({}, False),                                                  # 기본값은 둘 다 camera 다
+    (SIM_BUNDLE, False),
+    ({'sim_pouches': 'true', 'sim_tag_reads': 'true'}, False),     # 어댑터만 켜는 것은 경고 거리다
+    ({**SIM_BUNDLE, 'sim_pouches': 'false'}, True),                # 봉투를 아무도 안 낸다
+    ({**SIM_BUNDLE, 'sim_tag_reads': 'false'}, True),
+    ({'pouch_source': 'sim'}, True),
+    ({**SIM_BUNDLE, 'deck_pick_from_frame': 'true'}, True),        # 둘 중 하나만
+    ({'deck_pick_from_frame': 'true'}, False),                     # camera 와는 같이 켤 수 있다
+])
+def test_stub_loop_names_a_broken_sim_sensor_bundle(overrides, broken):
+    pytest.importorskip('launch_ros')
+    module = load_module('stub_loop.launch.py')
+    problem = module.sim_sensor_problem({**STUB_LOOP_ARGUMENTS, **overrides})
+    assert (problem is not None) is broken
+
+
 def test_stub_loop_stops_before_any_node_when_the_ur5_arm_bundle_is_broken():
     launch_ros = pytest.importorskip('launch_ros')
     launch = pytest.importorskip('launch')
@@ -134,6 +161,11 @@ def test_stub_loop_stops_before_any_node_when_the_ur5_arm_bundle_is_broken():
 
     context.launch_configurations.update(UR5_BUNDLE)
     assert checks[0].execute(context) == []
+
+    # 같은 검사가 시뮬 센서 묶음도 본다.
+    context.launch_configurations.update({**UR5_BUNDLE, 'pouch_source': 'sim'})
+    with pytest.raises(RuntimeError, match='sim_pouches'):
+        checks[0].execute(context)
 
 
 def _enabled_nodes(description, context, launch_ros):

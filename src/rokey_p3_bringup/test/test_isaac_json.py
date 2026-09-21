@@ -229,3 +229,95 @@ def test_gripper_state_rejects_bad_fields(change):
 def test_gripper_command_rejects_bad_fields(change):
     with pytest.raises(isaac_json.IsaacJsonError):
         isaac_json.parse_gripper_command(mutate(GRIPPER_COMMAND_CLOSE, **change))
+
+
+# -- 시뮬 센서(비전 규격 v2, 2026-09-21) ------------------------------------------------
+
+POUCHES_ONE = isaac_json.pouches(12, 500000000, 3, 'amr_1/base_link',
+                                 [isaac_json.detection('ord-0001', 0.91, (0.1, 0.2, 0.3))])
+POUCHES_EMPTY = isaac_json.pouches(12, 500000000, 3, 'amr_1/base_link')
+TAG_READ_OK = isaac_json.tag_read(12, 0, 3, 'amr_1/base_link', 'bed_a1', 'patient', 'pt-1001', 'ok')
+
+
+def test_pouches_round_trip():
+    parsed = isaac_json.parse_pouches(POUCHES_ONE)
+    assert (parsed['stamp'], parsed['epoch'], parsed['frame_id']) == ((12, 500000000), 3, 'amr_1/base_link')
+    [one] = parsed['detections']
+    assert (one['order_id'], one['confidence'], one['slot_index']) == ('ord-0001', 0.91, -1)
+    assert one['pose'] == {'position': (0.1, 0.2, 0.3), 'orientation': (0.0, 0.0, 0.0, 1.0)}
+
+
+def test_an_empty_detection_list_is_normal():
+    """빈 목록이 와야 팔이 시한을 다 기다리지 않고 "검출 0건" 으로 닫는다."""
+    assert isaac_json.parse_pouches(POUCHES_EMPTY)['detections'] == []
+
+
+def test_a_zero_pose_passes_through():
+    """0 은 값이다. 거리를 못 정했다는 판정은 팔이 한다 — 어댑터가 가로채지 않는다."""
+    text = isaac_json.pouches(1, 0, 1, 'f', [isaac_json.detection('', 0.0, (0.0, 0.0, 0.0))])
+    [one] = isaac_json.parse_pouches(text)['detections']
+    assert one['pose']['position'] == (0.0, 0.0, 0.0)
+
+
+@pytest.mark.parametrize('change', [
+    {'frame_id': ''}, {'frame_id': KeyError}, {'epoch': -1}, {'detections': {}}, {'detections': KeyError},
+    {'stamp': KeyError}, {'extra': 1},
+])
+def test_pouches_rejects_bad_top_level_fields(change):
+    with pytest.raises(isaac_json.IsaacJsonError):
+        isaac_json.parse_pouches(mutate(POUCHES_ONE, **change))
+
+
+@pytest.mark.parametrize('change', [
+    {'pose': None},                      # null 은 버린다. 0 으로 채우지 않는다
+    {'pose': {'position': {'x': 0.0, 'y': 0.0, 'z': 0.0}}},            # orientation 이 없다
+    {'pose': {'position': {'x': 0.0, 'y': 0.0}, 'orientation': {'x': 0.0, 'y': 0.0, 'z': 0.0, 'w': 1.0}}},
+    {'confidence': 1.7}, {'confidence': '0.9'}, {'slot_index': 0.5}, {'order_id': 1},
+    {'confidence': KeyError}, {'extra': 1},
+])
+def test_pouches_rejects_bad_detection_fields(change):
+    data = json.loads(POUCHES_ONE)
+    for key, value in change.items():
+        if value is KeyError:
+            data['detections'][0].pop(key)
+        else:
+            data['detections'][0][key] = value
+    with pytest.raises(isaac_json.IsaacJsonError):
+        isaac_json.parse_pouches(json.dumps(data))
+
+
+def msg_constants(name):
+    """msg 파일의 상수 이름 -> 값. ROS 를 import 하지 않는다(이 파일의 규칙)."""
+    out = {}
+    for line in (MSG_DIR / f'{name}.msg').read_text().splitlines():
+        code = line.split('#', 1)[0].strip()
+        if '=' in code:
+            field, value = code.split(None, 1)[1].split('=')
+            out[field.strip()] = int(value)
+    return out
+
+
+def test_tag_read_maps_strings_to_the_msg_constants():
+    constants = msg_constants('TagRead')
+    parsed = isaac_json.parse_tag_read(TAG_READ_OK)
+    assert (parsed['kind'], parsed['status'], parsed['tag_id'], parsed['zone_id']) == (
+        constants['KIND_PATIENT'], constants['STATUS_OK'], 'pt-1001', 'bed_a1')
+
+
+@pytest.mark.parametrize('change', [
+    {'kind': 'doctor'}, {'kind': 0}, {'status': 'OK'}, {'status': KeyError},
+    {'tag_id': ''}, {'frame_id': ''}, {'extra': 1},
+])
+def test_tag_read_rejects_unknown_values(change):
+    """모르는 값에 기본값을 조용히 넣지 않는다. 정수로 받지도 않는다(상수가 바뀌면 뜻이 달라진다)."""
+    with pytest.raises(isaac_json.IsaacJsonError):
+        isaac_json.parse_tag_read(mutate(TAG_READ_OK, **change))
+
+
+def test_sensor_enum_tables_match_the_msg():
+    """표가 msg 와 1:1 이다. msg 에 값이 늘면 여기서 걸린다."""
+    constants = msg_constants('TagRead')
+    assert {'patient': constants['KIND_PATIENT'], 'station': constants['KIND_STATION'],
+            'pouch': constants['KIND_POUCH']} == isaac_json.TAG_KINDS
+    assert {'ok': constants['STATUS_OK'],
+            'unreadable': constants['STATUS_UNREADABLE']} == isaac_json.TAG_STATUSES

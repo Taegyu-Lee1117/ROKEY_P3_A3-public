@@ -29,6 +29,10 @@ stub_sim 의 /pharmacy/dispense·/sim/reset·/pharmacy/belt 를 끄고 isaac_ada
 
     ros2 launch rokey_p3_bringup stub_loop.launch.py use_ur5_arm:=true use_stub_arm:=false \\
         pick_notice:=false ur5_arm_params_file:=/path/ur5_arm.yaml
+
+시뮬 센서(K4·K5)는 sim_pouches·sim_tag_reads 로 켜고, 팔이 그것을 보게 하려면
+pouch_source·scan_tag_source 를 sim 으로 준다. 네 인자는 한 묶음이라 어긋나면 멈춘다
+(아래 sim_sensor_problem). 그 셋은 launch 가 정본이라 ur5_arm_params_file 보다 우선한다.
 """
 
 from launch import LaunchDescription
@@ -45,6 +49,10 @@ STUBS = ('use_stub_arm', 'use_stub_fleet', 'use_stub_sim', 'use_stub_detector')
 #: - `pick_notice`: 켜 두면 실물 팔이 집기 전에 Isaac 이 봉투를 치운다.
 #:   `--ur5` 스테이지는 `pick_notice` 를 받아도 세기만 하고 적용하지 않는다(#244).
 UR5_ARM_MUST_BE_OFF = ('use_stub_arm', 'pick_notice')
+
+#: 시뮬 센서 묶음. 팔이 `sim` 을 보는데 어댑터가 그 센서를 안 옮기면 아무도 그 토픽을 내지 않는다.
+#: 반대(어댑터만 켜짐)는 남는 토픽이라 해롭지 않아 경고로 끝낸다.
+SIM_SOURCE_NEEDS = (('pouch_source', 'sim_pouches'), ('scan_tag_source', 'sim_tag_reads'))
 
 
 def _is_true(value):
@@ -70,11 +78,30 @@ def ur5_arm_problem(values):
             '현장값 params 파일 하나다. 스테이지도 --ur5 와 stand-in 을 같이 받지 않는다(#244).')
 
 
+def sim_sensor_problem(values):
+    """시뮬 센서 묶음이 어긋났으면 사유, 맞으면 None.
+
+    팔의 `pouch_source`·`scan_tag_source`·`deck_pick_from_frame` 은 **launch 가 정본이다.**
+    `ur5_arm_params_file` 에 같은 이름을 적어도 launch 값이 이긴다(묶음을 여기서 판정하기 위해서다).
+    """
+    wrong = []
+    for source, relay in SIM_SOURCE_NEEDS:
+        if str(values.get(source) or '').strip() == 'sim' and not _is_true(values.get(relay)):
+            wrong.append(f'{source}:=sim 인데 {relay} 가 꺼져 있다(그 토픽을 아무도 내지 않는다)')
+    if _is_true(values.get('deck_pick_from_frame')) and str(values.get('pouch_source') or '').strip() == 'sim':
+        wrong.append('deck_pick_from_frame 와 pouch_source:=sim 은 둘 중 하나만 켠다'
+                     '(검출이 칸과 자세를 주므로 프레임 파지는 그 검출을 조용히 무시한다)')
+    if not wrong:
+        return None
+    return '시뮬 센서 묶음이 어긋났다: ' + ', '.join(wrong) + '.'
+
+
 def _refuse_broken_ur5_arm_bundle(context):
     """노드보다 앞에서 돈다. 묶음이 어긋나면 아무것도 띄우지 않고 멈춘다."""
-    problem = ur5_arm_problem(context.launch_configurations)
-    if problem is not None:
-        raise RuntimeError(problem)
+    for problem in (ur5_arm_problem(context.launch_configurations),
+                    sim_sensor_problem(context.launch_configurations)):
+        if problem is not None:
+            raise RuntimeError(problem)
     return []
 
 
@@ -134,6 +161,24 @@ def generate_launch_description():
         description='isaac_adapter 가 /isaac/pharmacy/belt_observation 을 /pharmacy/belt/observation'
                     '(BeltObservation, 계약 11.6)으로 옮긴다. 스테이지를 --belt-observation 으로 띄울 때 true'))
     arguments.append(DeclareLaunchArgument(
+        'sim_pouches', default_value='false',
+        description='isaac_adapter 가 /isaac/amr_1/pouches(JSON)를 /amr_1/sim/pouches(PouchDetectionArray)로 '
+                    '옮긴다. 계약 토픽 hand_camera/pouches 에는 내지 않는다'))
+    arguments.append(DeclareLaunchArgument(
+        'sim_tag_reads', default_value='false',
+        description='isaac_adapter 가 /isaac/amr_1/tag_reads(JSON)를 /amr_1/sim/tag_reads(TagRead)로 옮긴다'))
+    arguments.append(DeclareLaunchArgument(
+        'pouch_source', default_value='camera',
+        description='UR5 팔이 봉투 검출을 어디서 보나. camera(기본, 계약 토픽) 또는 sim. '
+                    'sim 이면 sim_pouches 도 켜야 한다. **이 인자가 params 파일보다 우선한다**'))
+    arguments.append(DeclareLaunchArgument(
+        'scan_tag_source', default_value='camera',
+        description='UR5 팔이 인식표를 어디서 보나. camera(기본) 또는 sim. sim 이면 sim_tag_reads 도 켜야 한다'))
+    arguments.append(DeclareLaunchArgument(
+        'deck_pick_from_frame', default_value='false',
+        description='상판 칸에서 집을 때 검출 대신 칸 TF 로 파지 자세를 만든다(K5). '
+                    'pouch_source:=sim 과 같이 켜지 않는다'))
+    arguments.append(DeclareLaunchArgument(
         'gripper_command_seq', default_value='false',
         description='isaac_adapter 가 그리퍼 GripperState·GripperCommand(계약 11.6)를 Isaac JSON 과 옮긴다. '
                     '스테이지를 --gripper-command-seq 로 띄울 때 true'))
@@ -190,7 +235,9 @@ def generate_launch_description():
                  'pick_notice': ParameterValue(LaunchConfiguration('pick_notice'), value_type=bool),
                  'belt_observation': ParameterValue(LaunchConfiguration('belt_observation'), value_type=bool),
                  'gripper_command_seq': ParameterValue(LaunchConfiguration('gripper_command_seq'),
-                                                       value_type=bool)}],
+                                                       value_type=bool),
+                 'sim_pouches': ParameterValue(LaunchConfiguration('sim_pouches'), value_type=bool),
+                 'sim_tag_reads': ParameterValue(LaunchConfiguration('sim_tag_reads'), value_type=bool)}],
              output='screen', condition=IfCondition(use_isaac_adapter)),
         Node(package='rokey_p3_bringup', executable='stub_fleet', name='stub_fleet',
              parameters=sim_time, output='screen', condition=stub['use_stub_fleet']),
@@ -200,8 +247,12 @@ def generate_launch_description():
              output='screen', condition=stub['use_stub_arm']),
         # 실물 UR5 팔. 프레임 이름·홈 자세·오프셋은 현장값이라 params 파일로만 받는다.
         Node(package='rokey_p3_manipulation', executable='arm', name='arm',
-             parameters=sim_time + [ParameterFile(LaunchConfiguration('ur5_arm_params_file'),
-                                                  allow_substs=True)],
+             # 묶음 인자 셋은 params 파일 **뒤에** 둔다. launch 가 정본이라야 위에서 묶음을 판정할 수 있다.
+             parameters=sim_time + [ParameterFile(LaunchConfiguration('ur5_arm_params_file'), allow_substs=True), {
+                 'pouch_source': ParameterValue(LaunchConfiguration('pouch_source'), value_type=str),
+                 'scan_tag_source': ParameterValue(LaunchConfiguration('scan_tag_source'), value_type=str),
+                 'deck_pick_from_frame': ParameterValue(LaunchConfiguration('deck_pick_from_frame'),
+                                                        value_type=bool)}],
              output='screen', condition=IfCondition(LaunchConfiguration('use_ur5_arm'))),
         Node(package='rokey_p3_bringup', executable='stub_detector', name='stub_detector',
              parameters=sim_time + [pool], output='screen', condition=stub['use_stub_detector']),

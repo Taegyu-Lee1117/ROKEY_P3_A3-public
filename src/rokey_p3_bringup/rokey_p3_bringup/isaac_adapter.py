@@ -48,6 +48,18 @@ Isaac 과 주고받는 것: /isaac/pharmacy/dispense_request·dispense_response,
   /amr_1/gripper/command_seq(GripperCommand, R) → /isaac/amr_1/gripper/command_seq(JSON). epoch 0 과 지금 epoch 보다
   이전 epoch 의 명령은 버리고 센다. seq 멱등(마지막 적용 seq 이하 무시)은 Isaac 이 한다. 여기서는 판정하지 않는다.
   Isaac 스테이지를 --gripper-command-seq 로 띄울 때 켠다. 기존 gripper/command·holding(Bool)은 이 노드가 다루지 않는다.
+- sim_pouches·sim_tag_reads(파라미터, 둘 다 기본 false): 시뮬 센서를 옮긴다(K4·K5, 비전 규격 v2).
+  /isaac/amr_1/pouches(JSON) → /amr_1/sim/pouches(PouchDetectionArray, H),
+  /isaac/amr_1/tag_reads(JSON) → /amr_1/sim/tag_reads(TagRead, H).
+  **계약 토픽 hand_camera/pouches·hand_camera/tag_reads 에는 내지 않는다** — 그 작성자는 perception 하나다.
+  팔은 pouch_source·scan_tag_source 가 sim 일 때만 이 둘을 구독한다.
+  - header.frame_id 와 header.stamp 는 JSON 값 그대로다(팔이 그 stamp 의 TF 로 base 로 옮긴다).
+    stamp 는 sim time 이다. wall 을 실으면 팔이 전부 "오래된 검출" 로 버린다.
+  - pose 를 0 으로 채우지 않는다. 키가 없거나 null 이면 형식 오류로 버리고, 값이 0 이면 그대로 옮긴다
+    (거리를 못 정했다는 판정은 팔이 한다).
+  - kind·status 는 문자열이다. 모르는 값은 버린다(기본값을 조용히 넣지 않는다).
+  - 빈 목록(detections: [])도 그대로 옮긴다. 그래야 팔이 시한을 다 기다리지 않고 "검출 0건" 으로 닫는다.
+  - epoch 0 과 지난 epoch 는 버린다(다른 아홉과 같다). 센서에는 seq 가 없어 역행 판정은 없다.
 """
 
 import collections
@@ -64,7 +76,8 @@ from std_msgs.msg import String
 
 from rokey_p3_bringup.shutdown import spin_until_interrupted
 from rokey_p3_bringup import isaac_json
-from rokey_p3_interfaces.msg import BeltObservation, BeltState, Event, GripperCommand, GripperState
+from rokey_p3_interfaces.msg import (BeltObservation, BeltState, Event, GripperCommand, GripperState,
+                                     PouchDetection, PouchDetectionArray, TagRead)
 from rokey_p3_interfaces.srv import Dispense, Reset
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
 
@@ -78,6 +91,10 @@ PICK_NOTICE = '/isaac/pharmacy/pick_notice'
 BELT_OBSERVATION = '/isaac/pharmacy/belt_observation'
 GRIPPER_STATE = '/isaac/amr_1/gripper/state'
 GRIPPER_COMMAND_SEQ = '/isaac/amr_1/gripper/command_seq'
+POUCHES = '/isaac/amr_1/pouches'
+TAG_READS = '/isaac/amr_1/tag_reads'
+SIM_POUCHES = '/amr_1/sim/pouches'
+SIM_TAG_READS = '/amr_1/sim/tag_reads'
 POLL_S = 0.01
 SEEN_EVENTS = 2000             # 중복 판정에 기억하는 이벤트 수(/isaac/events depth 500 의 네 배)
 LOG_THROTTLE_S = 5.0
@@ -105,6 +122,8 @@ class IsaacAdapter(Node):
         self.declare_parameter('pick_notice', True)
         self.declare_parameter('belt_observation', False)
         self.declare_parameter('gripper_command_seq', False)
+        self.declare_parameter('sim_pouches', False)
+        self.declare_parameter('sim_tag_reads', False)
         self.declare_parameter('isaac_missing_after_s', 5.0)
         self.declare_parameter('isaac_missing_warn_every_s', 10.0)
         self._missing_after_s = float(self.get_parameter('isaac_missing_after_s').value)
@@ -112,6 +131,8 @@ class IsaacAdapter(Node):
         self._pick_notice = bool(self.get_parameter('pick_notice').value)
         self._belt_observation = bool(self.get_parameter('belt_observation').value)
         self._gripper_command_seq = bool(self.get_parameter('gripper_command_seq').value)
+        self._sim_pouches = bool(self.get_parameter('sim_pouches').value)
+        self._sim_tag_reads = bool(self.get_parameter('sim_tag_reads').value)
         self._dispense_timeout_s = float(self.get_parameter('dispense_timeout_s').value)
         self._reset_timeout_s = float(self.get_parameter('reset_timeout_s').value)
 
@@ -126,8 +147,12 @@ class IsaacAdapter(Node):
         for prefix in ('observation', 'gripper_state'):
             for reason in ('malformed', 'bad_epoch', 'stale_epoch', 'seq_regression'):
                 self.dropped[f'{prefix}_{reason}'] = 0
+        for prefix in ('pouches', 'tag_read'):      # 센서에는 seq 가 없다
+            for reason in ('malformed', 'bad_epoch', 'stale_epoch'):
+                self.dropped[f'{prefix}_{reason}'] = 0
         self._relayed_seq = {}           # 관측 종류 → 마지막으로 옮긴 (epoch, seq)
-        self.relayed = {'observation': 0, 'gripper_state': 0, 'gripper_command': 0}
+        self.relayed = {'observation': 0, 'gripper_state': 0, 'gripper_command': 0,
+                        'pouches': 0, 'tag_read': 0}
         self._last_belt = None           # 마지막으로 옮긴 belt (at_end, order_id)
         self._noticed = set()            # pick_notice 를 낸 (epoch, order_id)
         self.pick_notices = 0
@@ -150,6 +175,11 @@ class IsaacAdapter(Node):
         if self._gripper_command_seq:
             self._gripper_state_pub = self.create_publisher(GripperState, '/amr_1/gripper/state', heartbeat_qos())
             self._gripper_command_pub = self.create_publisher(String, GRIPPER_COMMAND_SEQ, reliable_qos(10))
+        # 시뮬 센서. 계약 토픽(hand_camera/*)이 아니라 /{ns}/sim/* 로 낸다.
+        self._pouches_pub = (self.create_publisher(PouchDetectionArray, SIM_POUCHES, heartbeat_qos())
+                             if self._sim_pouches else None)
+        self._tag_read_pub = (self.create_publisher(TagRead, SIM_TAG_READS, heartbeat_qos())
+                              if self._sim_tag_reads else None)
 
         self.create_subscription(String, DISPENSE_RESPONSE, self._on_dispense_response, reliable_qos(10),
                                  callback_group=inbound)
@@ -166,6 +196,10 @@ class IsaacAdapter(Node):
                                      callback_group=inbound)
             self.create_subscription(GripperCommand, '/amr_1/gripper/command_seq', self._on_gripper_command,
                                      reliable_qos(10), callback_group=inbound)
+        if self._sim_pouches:
+            self.create_subscription(String, POUCHES, self._on_pouches, heartbeat_qos(), callback_group=inbound)
+        if self._sim_tag_reads:
+            self.create_subscription(String, TAG_READS, self._on_tag_read, heartbeat_qos(), callback_group=inbound)
 
         self.create_timer(1.0, self._check_isaac, clock=Clock(clock_type=ClockType.STEADY_TIME), callback_group=inbound)
         self.create_service(Dispense, '/pharmacy/dispense', self._on_dispense, callback_group=services)
@@ -302,6 +336,72 @@ class IsaacAdapter(Node):
     def _on_gripper_state(self, msg):
         self._relay(msg, GRIPPER_STATE, isaac_json.parse_gripper_state, 'gripper_state', GripperState,
                     ('epoch', 'seq', 'last_applied_command_seq', *isaac_json.GRIPPER_ENUMS), self._gripper_state_pub)
+
+    def _sensor_epoch_ok(self, kind, topic, epoch):
+        """센서 메시지의 epoch 판정. 다른 아홉과 같다 — 0 과 지난 epoch 는 버리고 다음 메시지에서 회복한다.
+
+        리셋 직후 스테이지가 새 epoch 를 싣기 전까지는 버려진다(그 사이 센서는 끊긴 것처럼 보인다).
+        10 Hz 로 계속 오므로 스테이지가 새 epoch 를 실으면 바로 이어진다.
+        """
+        with self._lock:
+            current = self._epoch
+        if epoch == 0:
+            self._drop(f'{kind}_bad_epoch', f'{topic}: epoch 0 을 버린다(epoch 를 추측하지 않는다).')
+            return False
+        if epoch < current:
+            self._drop(f'{kind}_stale_epoch', f'{topic}: epoch {epoch} < 현재 {current}. 버린다.')
+            return False
+        return True
+
+    def _on_pouches(self, msg):
+        """시뮬 봉투 센서. 빈 목록도 그대로 옮긴다(팔이 "검출 0건" 으로 빨리 닫는다)."""
+        try:
+            data = isaac_json.parse_pouches(msg.data)
+        except isaac_json.IsaacJsonError as error:
+            self._drop('pouches_malformed', f'{POUCHES} 형식 오류로 버린다: {error} | {msg.data[:200]}')
+            return
+        if not self._sensor_epoch_ok('pouches', POUCHES, data['epoch']):
+            return
+        stamp = Time(sec=data['stamp'][0], nanosec=data['stamp'][1])
+        out = PouchDetectionArray()
+        out.header.stamp = stamp
+        out.header.frame_id = data['frame_id']
+        for item in data['detections']:
+            detection = PouchDetection()
+            detection.header.stamp = stamp
+            detection.header.frame_id = data['frame_id']      # 원소에는 프레임이 없다. 최상위 값을 쓴다
+            detection.order_id = item['order_id']
+            detection.confidence = item['confidence']
+            detection.pose.position.x, detection.pose.position.y, detection.pose.position.z = item['pose']['position']
+            (detection.pose.orientation.x, detection.pose.orientation.y,
+             detection.pose.orientation.z, detection.pose.orientation.w) = item['pose']['orientation']
+            detection.slot_index = item['slot_index']
+            out.detections.append(detection)
+        with self._lock:
+            self.relayed['pouches'] += 1
+        self._pouches_pub.publish(out)
+
+    def _on_tag_read(self, msg):
+        """시뮬 인식표 센서. kind·status 가 모르는 값이면 형식 오류로 버린다(기본값을 넣지 않는다).
+
+        `zone_id` 는 `TagRead.msg` 에 자리가 없어 옮기지 않는다. 형식 검사만 한다.
+        """
+        try:
+            data = isaac_json.parse_tag_read(msg.data)
+        except isaac_json.IsaacJsonError as error:
+            self._drop('tag_read_malformed', f'{TAG_READS} 형식 오류로 버린다: {error} | {msg.data[:200]}')
+            return
+        if not self._sensor_epoch_ok('tag_read', TAG_READS, data['epoch']):
+            return
+        out = TagRead()
+        out.header.stamp = Time(sec=data['stamp'][0], nanosec=data['stamp'][1])
+        out.header.frame_id = data['frame_id']
+        out.kind = data['kind']
+        out.tag_id = data['tag_id']
+        out.status = data['status']
+        with self._lock:
+            self.relayed['tag_read'] += 1
+        self._tag_read_pub.publish(out)
 
     def _relay(self, msg, topic, parser, kind, msg_type, fields, publisher):
         """계약 11.6 관측 하나를 옮긴다. 버리는 조건은 모듈 docstring. 필드와 enum 정수값은 JSON 과 msg 가 같다."""
