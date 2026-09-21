@@ -71,6 +71,12 @@ def ur5_arm_problem(values):
     wrong = [f'{name}:={values.get(name)}' for name in UR5_ARM_MUST_BE_OFF if _is_true(values.get(name))]
     if not str(values.get('ur5_arm_params_file') or '').strip():
         wrong.append('ur5_arm_params_file 이 비어 있다')
+    # Isaac 이 /amr_1/gripper/holding 을 내는데 stub_sim 도 조건 없이 10 Hz 로 낸다 — 작성자가 둘이다.
+    # 팔은 grasp_settle 뒤 **마지막 값 하나**를 읽어 판정하므로 스텁의 false 가 마지막이면
+    # 흡착이 실제로 붙어도 grasp_failed 다(반반). 이송 중 dropped() 도 같은 값을 본다.
+    if _is_true(values.get('use_isaac_adapter')) and _is_true(values.get('use_stub_sim')):
+        wrong.append('use_stub_sim:=true 인데 Isaac 이 gripper/holding 을 낸다(작성자 둘). '
+                     'use_stub_sim:=false 로 준다')
     if not wrong:
         return None
     return ('use_ur5_arm:=true 는 실물 UR5 팔 구성이다. 어긋난 것: ' + ', '.join(wrong) + '. '

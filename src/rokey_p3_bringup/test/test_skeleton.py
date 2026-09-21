@@ -129,6 +129,10 @@ def test_the_order_generator_can_be_turned_off():
     ({**UR5_BUNDLE, 'use_stub_arm': '1'}, True),                        # IfCondition 이 참으로 보는 값은 다 본다
     ({**UR5_BUNDLE, 'ur5_arm_params_file': ''}, True),                  # 현장값 없이 띄우지 않는다
     ({**UR5_BUNDLE, 'ur5_arm_params_file': '  '}, True),
+    # Isaac 이 gripper/holding 을 내는데 stub_sim 도 낸다 — 작성자 둘(#444 F02)
+    ({**UR5_BUNDLE, 'use_isaac_adapter': 'true', 'use_stub_sim': 'true'}, True),
+    ({**UR5_BUNDLE, 'use_isaac_adapter': 'true', 'use_stub_sim': 'false'}, False),
+    ({**UR5_BUNDLE, 'use_isaac_adapter': 'false', 'use_stub_sim': 'true'}, False),   # 스텁만 쓰는 구성
 ])
 def test_stub_loop_names_a_broken_ur5_arm_bundle(overrides, broken):
     """어긋난 인자를 사유에 그대로 적는다. 경고가 아니라 거부다."""
