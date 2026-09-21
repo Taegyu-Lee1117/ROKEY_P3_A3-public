@@ -66,6 +66,8 @@ zones:
 #: 상한은 그 두 주기(0.3 s)에 액션 왕복과 CI 러너의 스케줄 지연을 넉넉히 더한 값이다.
 #: 하한은 두지 않는다. 마감은 닫기 시작한 시각부터 재므로 취소 요청 시각보다 이르게 끝날 수 없다.
 SLACK_S = 5.0
+#: 빈월드 대역은 완전 추종이라 빨리 간다. 상한은 거리(약 1 m)와 가속 자른 속도에 여유를 더한 값이다.
+DRIVE_TIMEOUT_S = 25.0
 #: Nav2 수락 응답이 늦게 오는 시간. 취소(1 s)보다 늦고 cancel 종결 대기보다 이르다.
 SLOW_ACCEPT_S = 3.0
 #: 포기한 뒤에 수락되도록, 취소(1 s) + cancel 종결 대기(10 s) 뒤에 수락한다.
@@ -255,7 +257,15 @@ class Rig:
             self.nav2.stop.set()
         nodes = [node for node in (self.nav2, self.world, self.driver, self.fleet)
                  if node is not None]
-        _until(lambda: not self.fleet._accepted, 5.0, 'fleet 의 GoToZone 이 안 끝났다')
+        if self.fleet is not None:
+            try:
+                _until(lambda: not self.fleet._accepted, 5.0, 'fleet 의 GoToZone 이 안 끝났다')
+            except AssertionError:
+                # 싣는 가속으로 yaw 맞춤이 5 s 를 넘기면 teardown 이 먼저 깨진다(CI #453).
+                if self.driver is not None:
+                    self.driver.reset_done(epoch=99)
+                _until(lambda: not self.fleet._accepted, DRIVE_TIMEOUT_S,
+                       'fleet 의 GoToZone 이 리셋 뒤에도 안 끝났다')
         for executor in self.executors.values():
             executor.shutdown(timeout_sec=5.0)
         for thread in self.threads:
@@ -451,10 +461,6 @@ frame: map
 routes:
   - {from: dock_1, to: load, waypoints: [[0.5, 0.8]]}
 """
-#: 빈월드 대역은 완전 추종이라 빨리 간다. 상한은 거리(약 1 m)와 속도(0.3 m/s)에 여유를 더한 값이다.
-DRIVE_TIMEOUT_S = 25.0
-
-
 def shipped_follower_params():
     """실제로 싣는 추종 값. **여기에 숫자를 다시 적지 않는다** — 두 벌이 되면 어긋나도 아무도 안 본다."""
     path = pathlib.Path(__file__).resolve().parents[1] / 'config' / 'navigation_params.yaml'
