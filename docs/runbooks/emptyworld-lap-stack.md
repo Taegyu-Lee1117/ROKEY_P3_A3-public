@@ -36,6 +36,21 @@ Ridgeback 이 0.93 x 0.79 m 라 시뮬이 장면 치수를 고치는 중이다).
 - 2번의 `waypoints` 모드는 `map → <namespace>/odom` 을 항등 static TF 로 띄운다. AMCL 이 없기 때문이다.
   odom 과 `odom → amr_1/base_link` 의 작성자는 `base_driver` 하나다(계약 3절).
 
+### UR5 를 세우는 방식 둘 (용어, 재범 9/21)
+
+| 구성 | 스테이지 | 팔 params |
+| --- | --- | --- |
+| **받침대 UR5** | preset 이 만드는 고정 받침대 위의 UR5 | 받침대용 |
+| **AMR 합본** | `--amr-combined <ridgeback_ur5.usd 절대경로>`. 합본이 **자기 팔을 들고 온다** | `joint_names` 가 `ur_arm_*`, `arm_base_frame_convention: base_link` |
+
+- 같은 노드·같은 액션으로 집는다. 달라지는 것은 **스테이지가 팔을 어디에 세우느냐**와 팔 params 다.
+- 합본을 켜면 받침대 UR5 는 **안 만들어진다**. 스테이지가 `ur5 pedestal disabled reason=--amr-combined` 를
+  찍는다 — **그 줄이 없으면 팔이 둘인 채로 도는 것**이다(시뮬).
+- 합본에서는 `/amr_1/joint_states` 가 **9관절 한 메시지**다(베이스 3 + UR5 6). 상자 구성에서는 따로 나갔다.
+- 프로필은 `P3_AMR_COMBINED` 로 받는다. **경로가 기계마다 다르다.**
+- 자산 파일 이름 `ridgeback_ur5.usd` 는 그대로 둔다(외부 자산명, [naming.md](../process/naming.md)).
+  `amr_1` 은 네임스페이스·프레임 이름이라 자산 이름으로 쓰지 않는다.
+
 ## 2. 구역·경로 파일 — 같은 절대 경로를 세 곳에
 
 | 파일 | 자리 | 읽는 곳 |
