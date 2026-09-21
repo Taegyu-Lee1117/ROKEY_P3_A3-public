@@ -334,13 +334,21 @@ class StageWiring(unittest.TestCase):
         # `start mode=` 줄과 같은 깊이여야 조건 밖이다 — 그 줄은 루프 직전에 언제나 나온다.
         self.assertIn('        log(f"start mode=', self.source)
 
-    def test_the_sensor_topics_are_best_effort(self):
-        """최신 한 건만 쓰인다. 어댑터도 heartbeat 로 받는다."""
+    def test_the_sensor_topics_match_every_other_isaac_publish(self):
+        """실습27(9/21): best_effort 로 냈다가 어댑터(RELIABLE 구독)와 **호환되지 않아 한 건도 못 갔다.**
+
+        best_effort 발행은 RELIABLE 구독자를 **조용히** 끊는다 — WARN 한 줄이고 증상은 "검출이 안 온다" 다.
+        RELIABLE 발행은 양쪽 구독자를 다 받는다. 그래서 **다른 `/isaac/*` 와 같은 값**으로 묶는다.
+        """
         from p3sim import bridge as bridgemod
 
+        others = {reliability for topic, (reliability, _d, _depth) in bridgemod.QOS.items()
+                  if topic not in (bridgemod.POUCHES, bridgemod.TAG_READS)}
+        self.assertEqual(others, {"reliable"}, "기존 /isaac/* 가 전부 reliable 이어야 이 비교가 뜻을 갖는다")
         for topic in (bridgemod.POUCHES, bridgemod.TAG_READS):
             reliability, durability, depth = bridgemod.QOS[topic]
-            self.assertEqual((reliability, durability, depth), ("best_effort", "volatile", 1), topic)
+            self.assertEqual(reliability, "reliable", topic)
+            self.assertEqual((durability, depth), ("volatile", 1), topic)
 
     def test_the_frame_default_is_the_decided_name(self):
         """결정 47. 팔의 `arm_base_frame` 과 같은 이름이어야 팔이 변환 없이 쓴다."""

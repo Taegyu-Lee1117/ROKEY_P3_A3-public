@@ -52,10 +52,12 @@ QOS = {
     BELT_OBSERVATION: ("reliable", "volatile", 1),
     GRIPPER_STATE: ("reliable", "volatile", 1),
     GRIPPER_COMMAND_SEQ: ("reliable", "volatile", 10),
-    # 센서 스트림은 **최신 한 건만** 쓰인다(팔의 detection_max_age_s 1 s). 놓친 것을 되살릴 이유가 없고,
-    # 어댑터도 heartbeat(best effort·depth 1)로 받는다 — 양쪽을 맞춘다(통합&정비 9/21).
-    POUCHES: ("best_effort", "volatile", 1),
-    TAG_READS: ("best_effort", "volatile", 1),
+    # **다른 /isaac/* 발행과 같은 RELIABLE 이다.** 한 번 best_effort 로 바꿨다가 실습27 이 기동 전 확인에서
+    # 멈췄다(9/21): 어댑터의 heartbeat_qos 는 RELIABLE 이라(`ros_qos.py:29`) **호환되지 않아 한 건도 못 받았다.**
+    # 증상은 WARN 한 줄과 "검출이 안 온다" 뿐이다 — best_effort 발행은 RELIABLE 구독자를 조용히 끊는다.
+    # RELIABLE 발행은 양쪽 구독자를 다 받으므로 이 방향이 안전하다. depth 1·volatile 은 그대로(최신 한 건).
+    POUCHES: ("reliable", "volatile", 1),
+    TAG_READS: ("reliable", "volatile", 1),
 }
 
 # Field name -> accepted Python types. "v" is the schema version on every message.
