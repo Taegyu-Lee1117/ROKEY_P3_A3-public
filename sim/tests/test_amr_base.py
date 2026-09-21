@@ -257,6 +257,78 @@ class WorldAnchor(unittest.TestCase):
         self.assertIn("instance proxy", source)
 
 
+class ArmBaseFrameOrigin(unittest.TestCase):
+    """**축은 고르고 원점은 잰다**(비전 9/21). 자산에 `ur_arm_base_link` 링크가 없어 우리가 만드는데,
+
+    AMR 몸체 원점에 그냥 얹으면 장착 오프셋만큼 전부 어긋난다. 증상은 27b(z 180°)처럼 **조용하고**,
+    부호가 뒤집히지도 않아 **더 알아보기 어렵다.** 원점은 어깨에서 `d1` 내린 자리다.
+    """
+
+    def setUp(self):
+        self.source = (STANDALONE / "p3sim/amr_base.py").read_text()
+
+    def test_d1_matches_the_arm_sessions_dh_table(self):
+        """`ur5_kinematics` 의 첫 행과 같아야 한다 — 두 벌이면 한쪽만 고쳐진다."""
+        table = (Path(__file__).resolve().parents[2]
+                 / "src/rokey_p3_manipulation/rokey_p3_manipulation/ur5_kinematics.py")
+        if not table.is_file():
+            self.skipTest("팔 기구학이 없다")
+        import re
+
+        first = re.search(r"\(([0-9.]+), 0\.0, math\.pi / 2\.0\)", table.read_text())
+        self.assertIsNotNone(first, "DH 첫 행을 못 읽었다")
+        self.assertAlmostEqual(A.UR5_D1, float(first.group(1)), places=9)
+
+    def test_the_origin_is_measured_from_the_shoulder_not_the_body(self):
+        self.assertIn("local[2] - UR5_D1", self.source)
+        self.assertIn("SHOULDER_LINK", self.source)
+
+    def test_it_refuses_to_build_when_the_shoulder_cannot_be_found(self):
+        """자리를 모르는 채 만드는 것이 이 함수가 막으려는 실수다."""
+        self.assertIn("arm_base_frame not built", self.source)
+        self.assertIn("return None", self.source)
+
+    def test_the_frame_name_is_the_decided_one(self):
+        self.assertEqual(A.ARM_BASE_FRAME, "ur_arm_base_link")
+        self.assertIn('CreateAttribute("isaac:nameOverride"', self.source)
+
+
+class NineJointsInOneMessage(unittest.TestCase):
+    """계약 97줄: `/amr_1/joint_states` 는 **한 메시지에 dummy 3 + UR5 6**.
+
+    상자 구성에서는 발행자가 둘이었다(베이스 3 과 UR5 6 이 따로). 합본은 한 articulation 이라 한 번에
+    읽혀 그 문제가 사라진다.
+    """
+
+    def setUp(self):
+        self.source = (STANDALONE / "p3sim/amr_base.py").read_text()
+        self.stage_source = (STANDALONE / "pharmacy_stage.py").read_text()
+
+    def test_read_all_returns_base_then_arm(self):
+        self.assertIn("order = list(self.indices) + list(self.arm_indices)", self.source)
+        self.assertIn("names = list(JOINT_NAMES) + (list(ARM_JOINT_NAMES) if self.arm_indices else [])",
+                      self.source)
+
+    def test_the_yaw_is_still_wrapped(self):
+        """base_driver 가 그대로 odom yaw 로 쓴다."""
+        self.assertIn("out_positions[2] = wrap_angle(out_positions[2])", self.source)
+
+    def test_velocity_is_still_never_zero_filled(self):
+        self.assertIn("None if velocities is None else", self.source)
+
+    def test_the_stage_publishes_one_message(self):
+        self.assertIn("names, ordered, vel = amr.read_all()", self.stage_source)
+
+    def test_the_box_setup_reports_only_three(self):
+        """상자에는 팔이 없다. 그때는 세 개짜리 메시지가 맞다."""
+        self.assertIn("if all(n in names for n in ARM_JOINT_NAMES) else []", self.source)
+
+    def test_unknown_arm_names_are_counted_not_dropped_silently(self):
+        """계약 186절: 자기 이름만. 섞여 오면 세어 둔다 — 조용히 버리면 왜 안 움직이는지 모른다."""
+        self.assertIn("return (len(chosen), unknown)", self.source)
+        self.assertIn("amr arm_command unknown names=", self.stage_source)
+
+
 class DofIndices(unittest.TestCase):
     def test_it_finds_them_by_name_in_any_order(self):
         """위치로 집지 않는다 — 자산이나 빌드 순서가 바뀌면 자리는 바뀌어도 이름은 안 바뀐다."""

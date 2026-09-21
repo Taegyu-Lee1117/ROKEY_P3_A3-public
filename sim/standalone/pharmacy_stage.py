@@ -681,7 +681,12 @@ def run(args):
                 ur5_ros = refill.RosBridge(ur5_cell.UR5_JOINTS, namespace="/amr_1", node_name="isaac_amr_1_arm")
             if args.amr:
                 # 팔이 없어도 베이스만 돌 수 있어야 한다(K2 는 주행 단독 회차가 먼저다).
-                amr_ros = ur5_ros if ur5_ros is not None else refill.RosBridge([], node_name="isaac_amr_1_base")
+                # 합본이면 팔 6관절도 이 브리지가 받는다 — 받침대 UR5 는 그 구성에서 안 만든다.
+                if ur5_ros is not None:
+                    amr_ros = ur5_ros
+                else:
+                    arm_names = amrlib.ARM_JOINT_NAMES if args.amr_usd else []
+                    amr_ros = refill.RosBridge(arm_names, namespace="/amr_1", node_name="isaac_amr_1_base")
                 amr_ros.add_amr_topics(amrlib.JOINT_NAMES)
             if args.robot_usd:
                 arm_ros = refill.RosBridge(args.arm_joints)  # calls rclpy.init(); JsonBridge reuses the context
@@ -746,6 +751,11 @@ def run(args):
                     else:
                         amrlib.build(stage, AMR_ROOT, start_xy)
                         art_path = f"{AMR_ROOT}/root_joint"
+                    if args.amr_usd:
+                        # 팔 밑동 프레임은 자산에 링크가 없어 우리가 만든다. **원점은 어깨에서 재고**
+                        # 축은 UR URDF base_link 관례를 따른다(비전 9/21) — 몸체 원점에 얹으면
+                        # 장착 오프셋만큼 조용히 어긋난다.
+                        amrlib.build_arm_base_frame(stage, AMR_ROOT, log)
                     amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log, articulation_path=art_path)
                     log(f"amr built root={AMR_ROOT} start_xy={start_xy} joints={list(amrlib.JOINT_NAMES)} "
                         f"source={'usd:' + args.amr_usd if args.amr_usd else 'box'} articulation={art_path}")
@@ -1900,6 +1910,7 @@ def run(args):
                 f"sim_s={sim_now() - demo['cycle_started']:.3f} next={event}")
 
         not_ready_ik = common.ThrottledLog(60)
+        arm_name_warn = common.ThrottledLog(60)  # 이름이 섞여 오면 5 s 마다가 아니라 가끔만 찍는다
 
         def ur5_update():
             if cell is None:
@@ -2136,6 +2147,15 @@ def run(args):
                     ros_refill_update(closed)
             else:
                 selfdemo_update()
+            if amr is not None and amr_ros is not None and cell is None and amr.arm_indices:
+                # 합본의 팔: /amr_1/arm/joint_command 의 위치 목표를 같은 articulation 에 적용한다.
+                targets, _closed = amr_ros.take()
+                if targets:
+                    applied, unknown = amr.apply_arm_positions(targets)
+                    if unknown:
+                        state["arm_unknown_names"] = state.get("arm_unknown_names", 0) + len(unknown)
+                        arm_name_warn.log(f"amr arm_command unknown names={sorted(unknown)} "
+                                          f"applied={applied} (계약 186절: 자기 이름만)")
             if amr is not None and amr_ros is not None:
                 amr_ros.spin_once()
                 command, last_seen = amr_ros.take_amr()
@@ -2176,10 +2196,10 @@ def run(args):
                     ros.publish(bridge.TAG_READS, bridge.encode(bridge.TAG_READS, **payload))
                 next_tags = common.next_publish_time(next_tags, now, sensorlib.TAG_READS_HZ)
             if amr is not None and amr_ros is not None and now >= next_amr_states:
-                positions, velocities = amr.read()
-                if positions is not None:
-                    # 속도는 **비우지 않고 그대로** 낸다. 0 으로 채우면 base/stopped 가 항상 참이 된다(주행 9/21).
-                    names, ordered, vel = amrlib.state_message(positions, velocities)
+                # 계약 97줄: 한 메시지에 dummy 3 + UR5 6. 합본은 한 articulation 이라 한 번에 읽힌다.
+                # 속도는 **비우지 않고 그대로** 낸다. 0 으로 채우면 base/stopped 가 항상 참이 된다(주행 9/21).
+                names, ordered, vel = amr.read_all()
+                if ordered is not None:
                     amr_ros.publish_amr_states(sim_now(), names, ordered, vel)
                 next_amr_states = common.next_publish_time(next_amr_states, now, amrlib.COMMAND_HZ)
             if args.gripper_command_seq and ros is not None and cell is not None and now >= next_gripper:

@@ -35,6 +35,12 @@ ARM_JOINT_NAMES = ("ur_arm_shoulder_pan_joint", "ur_arm_shoulder_lift_joint", "u
                    "ur_arm_wrist_1_joint", "ur_arm_wrist_2_joint", "ur_arm_wrist_3_joint")
 #: 합본에는 `tool0`·flange 프림이 **없다**(탐침 4번). 흡착 TCP 는 이 링크 기준 오프셋으로 잡는다.
 TCP_PARENT_LINK = "ur_arm_wrist_3_link"
+#: UR5 DH 의 `d1`. 팔 밑동 판에서 어깨까지의 높이다(`ur5_kinematics` 와 같은 값이어야 한다).
+UR5_D1 = 0.089159
+#: 팔 밑동 프레임 이름(네임스페이스 뒤). 결정 47. **자산에 이 이름의 링크가 없을 수 있어** 우리가 만든다.
+ARM_BASE_FRAME = "ur_arm_base_link"
+#: 어깨 링크 — 밑동 프레임의 자리를 여기서 잰다.
+SHOULDER_LINK = "ur_arm_shoulder_link"
 #: 상판을 얹을 링크. 베이스 몸체다(`world`·`dummy_base_*` 는 이동 사슬이라 여기가 아니다).
 DECK_PARENT_LINK = "base_link"
 #: 합본의 전체 DOF(dummy 3 + UR5 6). 그리퍼는 없다(탐침 2번).
@@ -213,6 +219,61 @@ def reference(stage, root, usd_path, origin_xy, limits=None, drive=None, log=pri
     return (roots[0] if roots else root, root, list(JOINT_NAMES))
 
 
+def build_arm_base_frame(stage, root, log=print):
+    """팔 밑동 프레임 프림을 만든다. **원점은 재서 넣고, 축만 우리가 고른다**(비전 9/21).
+
+    자산에 `ur_arm_base_link` 라는 링크가 **없다**(탐침: 어깨 관절의 `body0` 가 `base_link` 다 — 팔이 AMR
+    몸체에 바로 붙어 있다). 그래서 프레임을 우리가 만드는데, 여기에 함정이 있다:
+
+    **AMR 몸체 원점에 그냥 얹고 싶어진다.** 그러면 장착 오프셋만큼 전부 어긋나고, 증상은 27b(z 축 180°)와
+    같이 **조용하다** — 팔은 자기 계산상 목표에 정확히 가고 거기가 봉투에서 그만큼 떨어져 있을 뿐이다.
+    부호가 뒤집히지도 않아 27b 보다 **알아보기 더 어렵다.**
+
+    원점은 자산이 이미 정해 놓았다: **shoulder_pan 축 위, 밑동 판.** 팔의 DH 첫 행이 `d1` 이라
+    "루트에서 z 로 d1 올라가면 어깨" 가 전제다. 그래서 **어깨 원점에서 z 로 `UR5_D1` 내린 자리**다.
+    축은 UR URDF `base_link` 관례를 따른다(팔 노드의 `arm_base_frame_convention` 과 같은 것).
+    지금은 부모(`base_link`)의 축을 그대로 쓴다 — 관례가 다르면 여기서 회전을 준다.
+
+    반환 (프림 경로, 부모 기준 위치). 어깨 링크를 못 찾으면 None 을 돌려주고 **만들지 않는다** —
+    자리를 모르는 채 만드는 것이 이 함수가 막으려는 바로 그 실수다.
+    """
+    from pxr import Gf, Sdf, UsdGeom
+
+    parent = f"{root}/{DECK_PARENT_LINK}"
+    shoulder = f"{root}/{SHOULDER_LINK}"
+    if not stage.GetPrimAtPath(parent).IsValid() or not stage.GetPrimAtPath(shoulder).IsValid():
+        log(f"WARN amr arm_base_frame not built: need {parent} and {shoulder}; "
+            "자리를 모르는 채 만들면 장착 오프셋만큼 조용히 어긋난다")
+        return None
+    local = _local_translation(stage, parent, shoulder)
+    if local is None:
+        log(f"WARN amr arm_base_frame not built: cannot read {shoulder} relative to {parent}")
+        return None
+    origin = (local[0], local[1], local[2] - UR5_D1)
+    path = f"{parent}/{ARM_BASE_FRAME}"
+    xform = UsdGeom.Xform.Define(stage, path)
+    UsdGeom.XformCommonAPI(xform).SetTranslate(Gf.Vec3d(*origin))
+    xform.GetPrim().CreateAttribute("isaac:nameOverride", Sdf.ValueTypeNames.String).Set(ARM_BASE_FRAME)
+    log(f"amr arm_base_frame path={path} parent={DECK_PARENT_LINK} "
+        f"shoulder_local={tuple(round(v, 6) for v in local)} d1={UR5_D1} "
+        f"origin={tuple(round(v, 6) for v in origin)} (원점은 쟀고 축은 부모 관례를 따른다)")
+    return (path, origin)
+
+
+def _local_translation(stage, parent_path, child_path):
+    """`child` 의 원점을 `parent` 기준 좌표로. 못 읽으면 None."""
+    from pxr import UsdGeom
+
+    try:
+        cache = UsdGeom.XformCache()
+        parent_world = cache.GetLocalToWorldTransform(stage.GetPrimAtPath(parent_path))
+        child_world = cache.GetLocalToWorldTransform(stage.GetPrimAtPath(child_path))
+        local = child_world * parent_world.GetInverse()
+        return tuple(float(v) for v in local.ExtractTranslation())
+    except Exception:  # 자산 구조를 모르는 채로 만들지 않는다
+        return None
+
+
 def pin_world_joints(stage, root, offset_xyz, log=print):
     """`body0` 가 빈 관절(월드에 박는 뿌리)의 `localPos0` 를 `offset_xyz` 만큼 옮긴다.
 
@@ -308,9 +369,14 @@ class Runtime:
         self.articulation.initialize()
         self._action = ArticulationAction
         self.indices = dof_indices(self.articulation.dof_names)
+        # 합본이면 팔 6관절도 같은 articulation 에 있다. 없으면 빈 목록(상자 구성).
+        names = list(self.articulation.dof_names)
+        self.arm_indices = ([names.index(n) for n in ARM_JOINT_NAMES]
+                            if all(n in names for n in ARM_JOINT_NAMES) else [])
         self.log(f"amr attached articulation={self.articulation_path} "
                  f"dof_names={list(self.articulation.dof_names)} "
-                 f"indices={self.indices} limits={self.limits} drive={self.drive}")
+                 f"indices={self.indices} arm_indices={self.arm_indices} "
+                 f"limits={self.limits} drive={self.drive}")
         return self
 
     def apply(self, velocities, now_s):
@@ -328,6 +394,46 @@ class Runtime:
         if positions is None or velocities is None:
             return (None, None)
         return ([float(positions[i]) for i in self.indices], [float(velocities[i]) for i in self.indices])
+
+    def read_all(self):
+        """(이름들, 위치들, 속도들) — 베이스 3 + (있으면) 팔 6.
+
+        계약 97줄이 `/amr_1/joint_states` 를 **한 메시지에 dummy 3 + UR5 6** 으로 정한다. 합본은 한
+        articulation 이라 한 번에 읽힌다 — 상자 구성에서 발행자가 둘이던 것이 여기서 하나가 된다.
+        """
+        positions = self.articulation.get_joint_positions()
+        velocities = self.articulation.get_joint_velocities()
+        if positions is None:
+            return (None, None, None)
+        order = list(self.indices) + list(self.arm_indices)
+        names = list(JOINT_NAMES) + (list(ARM_JOINT_NAMES) if self.arm_indices else [])
+        out_positions = [float(positions[i]) for i in order]
+        out_positions[2] = wrap_angle(out_positions[2])  # yaw 는 접어서 낸다(base_driver 가 그대로 쓴다)
+        out_velocities = None if velocities is None else [float(velocities[i]) for i in order]
+        return (names, out_positions, out_velocities)
+
+    def apply_arm_positions(self, targets):
+        """팔 관절 위치 목표를 적용한다. `targets` 는 {이름: 값} 이고 **이름으로** 고른다.
+
+        계약 186줄: "자기 조인트 이름만. 다른 쪽 이름이 섞이면 isaac 이 버린다." 모르는 이름은 조용히
+        버리지 않고 돌려준다 — 부르는 쪽이 셀 수 있어야 한다.
+        """
+        import numpy as np
+
+        if not self.arm_indices:
+            return (0, list(targets))
+        names = list(self.articulation.dof_names)
+        chosen, unknown = [], []
+        for name, value in targets.items():
+            if name in ARM_JOINT_NAMES and name in names:
+                chosen.append((names.index(name), float(value)))
+            else:
+                unknown.append(name)
+        if chosen:
+            self.articulation.apply_action(self._action(
+                joint_positions=np.array([v for _i, v in chosen]),
+                joint_indices=np.array([i for i, _v in chosen])))
+        return (len(chosen), unknown)
 
     def reset(self):
         """3축을 출발 자세로. 속도 드라이브라 위치를 붙잡지 않으니 위치를 직접 쓴다."""
