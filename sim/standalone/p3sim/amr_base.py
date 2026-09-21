@@ -60,11 +60,33 @@ ASSET_BASE_TOP_Z = 0.301         # base_link 윗면. 상판을 여기에 얹는�
 ASSET_BASE_BOTTOM_Z = -0.0262    # 바퀴가 링크 원점보다 아래로 내려간다
 #: 상판을 base_link 기준 어디에 둘지 (x, y, z). z 는 윗면 + 상판 절반 두께.
 #: y 를 한쪽으로 밀어 팔 밑동(로컬 원점) 아래를 비운다 — 받침대 구성에서 기둥에 팔이 걸렸던 것과 같은 이유다.
-DECK_LOCAL_CENTRE = (0.0, -0.25, ASSET_BASE_TOP_Z + 0.02)
+#: y 는 몸체 반폭(0.397) − 상판 반폭(0.085) = 0.312 까지 뺄 수 있다. 0.30 은 그 안에서 **팔 스윕에서
+#: 제일 먼** 값이다 — lap3 에서 위팔이 3번 칸 벽에 sep 0.010 로 막혔다(목표 pan −174°, 먼 쪽으로 돌았다).
+DECK_LOCAL_CENTRE = (0.0, -0.30, ASSET_BASE_TOP_Z + 0.02)
 #: 상판을 얹을 링크. 베이스 몸체다(`world`·`dummy_base_*` 는 이동 사슬이라 여기가 아니다).
 DECK_PARENT_LINK = "base_link"
 #: 합본의 전체 DOF(dummy 3 + UR5 6). 그리퍼는 없다(탐침 2번).
 ASSET_DOF_NAMES = JOINT_NAMES + ARM_JOINT_NAMES
+
+
+def asset_lift():
+    """자산을 지면에서 띄우는 높이(m). `ground_lift()` 가 런타임에 재는 값의 **기대치**다.
+
+    `GROUND_CLEARANCE` 와 **다른 값이다** — 충돌체가 링크 원점보다 아래로 내려가므로 그만큼 더 올려야
+    바닥이 `GROUND_CLEARANCE` 만큼 뜬다. 9/21 에 도달 계산에서 이 둘을 섞어 써서 어깨가 2.6 cm 낮게
+    잡혔다(비전이 잡았다). 높이 예산은 경계에서 자세로 그대로 넘어온다.
+    """
+    return GROUND_CLEARANCE - ASSET_BASE_BOTTOM_Z
+
+
+def shoulder_world_z():
+    """정차 상태에서 어깨의 **월드 z**. 도달 예산의 기준점이다."""
+    return asset_lift() + ASSET_SHOULDER_Z
+
+
+def arm_base_world_z():
+    """정차 상태에서 팔 밑동(`ur_arm_base_link`)의 **월드 z**. 비전 표의 "실제 기준" 이 이것이다."""
+    return asset_lift() + ASSET_SHOULDER_Z - UR5_D1
 
 #: 몸체 바닥과 지면 사이 틈(m). **0 이면 안 된다** — 상자 바닥이 지면에 정확히 닿으면 PhysX 가 지지 접촉을
 #: 만들고 그 마찰이 prismatic 드라이브를 끈다(실습24-pre: 명령 대비 97–99 %, 띄운 뒤 100.7 %).

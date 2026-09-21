@@ -626,6 +626,27 @@ class CombinedTf(unittest.TestCase):
         self.assertIn("WARN amr tf disabled reason=", self.stage_source)
 
 
+class HeightBudget(unittest.TestCase):
+    """높이 예산은 **lift 로 재야 한다**. 9/21 에 `GROUND_CLEARANCE` 를 써서 어깨가 2.6 cm 낮게 잡혔다.
+
+    비전이 잡았다: 밑동 월드 z 가 TF 기준 0.280, 실제 0.3362 인데 내가 쓴 값은 0.399 로 **둘 다 아니었다.**
+    경계에서 6 cm 는 그대로 자세(`sin|q3|`)로 넘어온다 — 거리가 되고 안 되고가 아니라 팔이 펴지고 만다.
+    """
+
+    def test_the_lift_is_not_the_ground_clearance(self):
+        """충돌체가 링크 원점보다 아래로 내려가므로 그만큼 더 올려야 한다."""
+        self.assertNotAlmostEqual(A.asset_lift(), A.GROUND_CLEARANCE, places=4)
+        self.assertAlmostEqual(A.asset_lift() + A.ASSET_BASE_BOTTOM_Z, A.GROUND_CLEARANCE, places=9)
+
+    def test_the_arm_base_matches_what_the_run_measured(self):
+        """회차 lap2 의 `base_pose` 0.0562 + 밑동 로컬 0.28 = 0.3362(비전의 "실제 기준")."""
+        self.assertAlmostEqual(A.arm_base_world_z(), 0.3362, places=4)
+
+    def test_the_belt_pouch_dz_matches_the_observed_detection(self):
+        """lap3 의 검출 z 가 0.4188 이었다 — 계산과 같아야 센서와 예산이 같은 기준을 쓴다."""
+        self.assertAlmostEqual(0.755 - A.arm_base_world_z(), 0.4188, places=4)
+
+
 class CombinedSuction(unittest.TestCase):
     """합본 경로에 흡착이 **없었다.** 받침대 셀에 달려 있는데 합본은 그 셀을 안 만든다(9/21).
 

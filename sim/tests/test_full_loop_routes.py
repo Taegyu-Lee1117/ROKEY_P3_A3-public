@@ -196,7 +196,7 @@ class DockingAtTheLoadPose(unittest.TestCase):
         end_x = 1.35 + args.belt_length
         pouch = (end_x - args.end_zone, belt_start[1], 0.75 + args.pouch_size[2] / 2.0)
         x, y, _z, _yaw = self.zones["load"]
-        shoulder = (x, y, A.GROUND_CLEARANCE + A.ASSET_SHOULDER_Z)
+        shoulder = (x, y, A.shoulder_world_z())
         reach = math.dist(shoulder, pouch)
         self.assertLess(reach, 0.817, f"도달 밖이다: {reach:.3f}")
         self.assertLess(reach / 0.817, 0.92, f"편 길이의 {reach / 0.817:.0%} — 오차가 커지는 구간이다")
