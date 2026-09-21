@@ -32,12 +32,12 @@ import time
 
 import numpy as np
 import rclpy
-from rcl_interfaces.msg import ParameterDescriptor, ParameterType
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.duration import Duration
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time as RclTime
 from rokey_p3_interfaces.action import PickPouch, ScanTag
@@ -257,11 +257,11 @@ class ArmNode(Node):
         # `solve_ik` 는 **현재 자세에 가장 가까운** 해를 고르므로(`ur5_kinematics.solve_ik` 규칙 3·4)
         # 경유 자세가 다음 해의 씨앗이 되어 **어느 가지로 풀릴지**도 바꾼다.
         # 경로 계획기가 아니다. 값은 마스터에서 확인한 것만 넣는다.
-        # 기본값을 그냥 `[]` 로 두면 rclpy 가 **BYTE_ARRAY** 로 추론해, params 파일로 실수를
-        # 넣는 순간 `InvalidParameterTypeException` 으로 노드가 죽는다(lap6). 형을 못 박는다.
-        self.declare_parameter(
-            'via_joint_positions', [],
-            ParameterDescriptor(type=ParameterType.PARAMETER_DOUBLE_ARRAY))
+        # **기본값을 주지 않고 형만 선언한다.** 빈 리스트를 기본값으로 주면 rclpy 가 그것을
+        # BYTE_ARRAY 로 추론하고, `ParameterDescriptor(type=...)` 로도 그 추론을 이기지 못한다
+        # (lap6 에서 노드가 죽었고, 맥마클2 가 Jazzy rclpy 최소 노드로 둘 다 확인했다).
+        # 형만 선언하면 값이 없을 때 "미초기화" 가 되므로, 읽는 쪽에서 그것을 끔으로 받는다.
+        self.declare_parameter('via_joint_positions', Parameter.Type.DOUBLE_ARRAY)
         self.declare_parameter('home_tolerance_rad', 0.05)
         # 기본값은 Isaac 자산 한계다(elbow 만 ±π). 제원(±2π)만 믿고 푼 해는 자산에서 잘린다.
         self.declare_parameter('joint_limits_low', [low for low, _ in kin.UR5_ASSET_LIMITS])
@@ -344,7 +344,9 @@ class ArmNode(Node):
         self._robot_id = self.get_parameter('robot_id').value
         self._joint_names = list(self.get_parameter('joint_names').value)
         self._home = np.asarray(self.get_parameter('home_joint_positions').value, dtype=float)
-        via = list(self.get_parameter('via_joint_positions').value)
+        # 형만 선언했으므로 값이 없으면 "미초기화" 다. `get_parameter` 는 그때 예외를 내므로
+        # `get_parameter_or` 로 받고, 값이 비었으면(미초기화든 빈 배열이든) 끔으로 본다.
+        via = list(self.get_parameter_or('via_joint_positions').value or [])
         if via and len(via) != 6:
             raise ValueError(f'via_joint_positions 는 비우거나 6개다: {len(via)}개')
         self._via = np.asarray(via, dtype=float) if via else None

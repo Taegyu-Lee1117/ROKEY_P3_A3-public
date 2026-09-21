@@ -116,14 +116,14 @@ def _fake_modules():
 
     if missing('rclpy'):
         for name in ('rclpy.action', 'rclpy.callback_groups', 'rclpy.duration', 'rclpy.executors',
-                     'rclpy.node', 'rclpy.qos', 'rclpy.time'):
+                     'rclpy.node', 'rclpy.parameter', 'rclpy.qos', 'rclpy.time'):
             fakes[name] = _types(name, ())
         fakes['rclpy'] = _module('rclpy', ok=lambda: True)
     if missing('rokey_p3_interfaces'):
         fakes['rokey_p3_interfaces'] = _module('rokey_p3_interfaces')
         fakes['rokey_p3_interfaces.action'] = _types('rokey_p3_interfaces.action', ())
         fakes['rokey_p3_interfaces.msg'] = _types('rokey_p3_interfaces.msg', ())
-    for package in ('sensor_msgs', 'std_msgs', 'rcl_interfaces'):
+    for package in ('sensor_msgs', 'std_msgs'):
         if missing(package):
             fakes[package] = _module(package)
             fakes[f'{package}.msg'] = _types(f'{package}.msg', ())
