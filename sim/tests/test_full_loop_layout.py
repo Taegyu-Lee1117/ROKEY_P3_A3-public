@@ -70,10 +70,11 @@ class Ward(unittest.TestCase):
         self.boxes, self.frames = L.ward_boxes()
         self.corridor, _line = L.corridor_boxes()
 
-    def test_one_shared_model_and_four_places(self):
-        """v0 은 상자를 하나만 둔다(작전 9/21). 자리는 주문 풀 수만큼이라 상자 수와 다르다."""
-        self.assertEqual({b.name for b in self.boxes}, {"BedFrame", "BedCabinet", "BedTag"})
+    def test_every_place_has_a_model_and_a_frame(self):
+        """자리마다 상자를 둔다. 없는 상자는 여유 시험이 못 본다 — 통로가 비어 있는 것처럼 계산된다."""
         self.assertEqual(len(self.frames), len(L.WARD["beds"]))
+        self.assertEqual(L.WARD["model_beds"], len(L.WARD["beds"]), "모형 없는 자리는 여유 시험의 사각이다")
+        self.assertEqual(len(self.boxes), 3 * len(L.WARD["beds"]))
 
     def test_it_sits_beyond_the_corridor_so_no_wall_blocks_it(self):
         """병상을 복도 옆에 두면 복도 벽이 접근을 막는다. 끝 너머에 둔다."""
@@ -125,8 +126,8 @@ class Ward(unittest.TestCase):
     def test_the_cabinet_frame_is_its_top_face(self):
         """계약 3절의 `<zone>/cabinet` 은 놓는 면이다. 상자 중심이 아니다."""
         cabinet = next(b for b in self.boxes if b.name == "BedCabinet")
-        modelled = next(zone for zone, _c, _r in [L.WARD["beds"][0]])
-        self.assertAlmostEqual(self.frames[modelled]["cabinet"][2], extent(cabinet, 2)[1], places=6)
+        first = L.WARD["beds"][0][0]
+        self.assertAlmostEqual(self.frames[first]["cabinet"][2], extent(cabinet, 2)[1], places=6)
 
 
 class Dock(unittest.TestCase):
