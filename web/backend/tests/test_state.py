@@ -316,6 +316,44 @@ def test_a_reset_clears_refilling_because_events_are_scoped_to_the_epoch(state):
     assert state.snapshot(T0)["dispenser"]["refilling"] is False
 
 
+def test_one_item_done_does_not_clear_another_items_refilling_flag(state):
+    """A 완료가 B 의 진행 표시를 끄면 안 된다."""
+    ev(state, "REFILL_REQUESTED", 10.0, robot_id="dispenser", detail="drug-amox")
+    ev(state, "REFILL_REQUESTED", 20.0, robot_id="dispenser", detail="drug-ibu")
+    ev(state, "REFILL_DONE", 50.0, robot_id="m0609", detail="drug-amox slot a")
+    dispenser_seen(state, 50.0, paused=["drug-ibu"])
+    snap = state.snapshot(T0)["dispenser"]
+    assert snap["refilling"] is True
+    assert snap["refilling_item_ids"] == ["drug-ibu"]
+
+
+def test_two_dones_clear_two_requests(state):
+    ev(state, "REFILL_REQUESTED", 10.0, robot_id="dispenser")
+    ev(state, "REFILL_REQUESTED", 20.0, robot_id="dispenser")
+    ev(state, "REFILL_DONE", 40.0, robot_id="m0609")
+    ev(state, "REFILL_DONE", 50.0, robot_id="m0609")
+    dispenser_seen(state, 50.0, paused=["drug-ibu"])
+    snap = state.snapshot(T0)["dispenser"]
+    assert snap["refilling"] is False
+    assert snap["refilling_item_ids"] == []
+
+
+def test_snapshot_keeps_the_open_item_timeout_after_the_other_item_is_done(state):
+    """snapshot 경로도 같은 짝짓기를 쓴다. 정렬 키가 도착 순과 달라도 결과는 같다."""
+    from app.alarms import REFILL_TIMEOUT_SIM_S
+
+    ev(state, "REFILL_REQUESTED", 10.0, robot_id="dispenser", order_id="ord-a")
+    ev(state, "REFILL_REQUESTED", 20.0, robot_id="dispenser", order_id="ord-b")
+    ev(state, "REFILL_DONE", 50.0, robot_id="m0609", order_id="ord-a")
+    dispenser_seen(state, 50.0, paused=["drug-ibu"])
+    now_sim = 20.0 + REFILL_TIMEOUT_SIM_S + 0.1
+    state.note_clock(now_sim, T0)
+    snap = state.snapshot(T0)
+    assert snap["dispenser"]["refilling"] is True
+    failed = [a for a in snap["alarms"] if a["kind"] == "REFILL_FAILED"]
+    assert [a["order_id"] for a in failed] == ["ord-b"]
+
+
 # ── 신선도 임계는 토픽 종류마다 다르다 ──────────────────────────────────
 
 def test_dispenser_gets_a_looser_threshold_than_heartbeats(state):

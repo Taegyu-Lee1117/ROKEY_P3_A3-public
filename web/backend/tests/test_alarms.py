@@ -172,6 +172,72 @@ def test_a_stale_done_from_an_earlier_refill_does_not_clear_a_new_request():
     assert "REFILL_FAILED" in kinds(evaluate_alarms(events=events, epoch=3, now_sim_s=now))
 
 
+def test_one_item_done_does_not_clear_another_items_timeout_alarm():
+    """A 완료가 B 의 미완료 실패 알람을 가리면 안 된다.
+
+    마지막 요청·마지막 완료만 보면 A 요청 → B 요청 → A 완료에서 B 가 남아 있는데도
+    알람이 없다. 열린 요청마다 시한을 잰다.
+    """
+    events = [
+        ev("REFILL_REQUESTED", 10.0, order_id="ord-a"),
+        ev("REFILL_REQUESTED", 20.0, order_id="ord-b"),
+        ev("REFILL_DONE", 50.0, order_id="ord-a"),
+    ]
+    now = 20.0 + REFILL_TIMEOUT_SIM_S + 0.1
+    alarms = [a for a in evaluate_alarms(events=events, epoch=3, now_sim_s=now)
+              if a["kind"] == "REFILL_FAILED"]
+    assert len(alarms) == 1
+    assert alarms[0]["order_id"] == "ord-b"
+    assert alarms[0]["stamp"] == 20.0
+
+
+def test_two_open_refills_can_each_raise_their_own_timeout():
+    events = [
+        ev("REFILL_REQUESTED", 10.0, order_id="ord-a"),
+        ev("REFILL_REQUESTED", 20.0, order_id="ord-b"),
+    ]
+    now = 10.0 + REFILL_TIMEOUT_SIM_S + 0.1
+    alarms = [a for a in evaluate_alarms(events=events, epoch=3, now_sim_s=now)
+              if a["kind"] == "REFILL_FAILED"]
+    assert {a["order_id"] for a in alarms} == {"ord-a"}
+    later = [a for a in evaluate_alarms(
+        events=events, epoch=3, now_sim_s=20.0 + REFILL_TIMEOUT_SIM_S + 0.1)
+        if a["kind"] == "REFILL_FAILED"]
+    assert {a["order_id"] for a in later} == {"ord-a", "ord-b"}
+
+
+def test_matching_dones_clear_every_open_request():
+    events = [
+        ev("REFILL_REQUESTED", 10.0, order_id="ord-a"),
+        ev("REFILL_REQUESTED", 20.0, order_id="ord-b"),
+        ev("REFILL_DONE", 40.0, order_id="ord-a"),
+        ev("REFILL_DONE", 50.0, order_id="ord-b"),
+    ]
+    assert "REFILL_FAILED" not in kinds(
+        evaluate_alarms(events=events, epoch=3, now_sim_s=200.0))
+
+
+def test_unmatched_refill_requests_pair_done_to_the_oldest_open_request():
+    from app.alarms import unmatched_refill_requests
+
+    events = [
+        ev("REFILL_REQUESTED", 10.0, order_id="ord-a"),
+        ev("REFILL_REQUESTED", 20.0, order_id="ord-b"),
+        ev("REFILL_DONE", 50.0, order_id="ord-a"),
+    ]
+    pending = unmatched_refill_requests(events)
+    assert [e["order_id"] for e in pending] == ["ord-b"]
+
+
+def test_extra_refill_done_does_not_go_negative():
+    from app.alarms import unmatched_refill_requests
+
+    events = [ev("REFILL_DONE", 5.0), ev("REFILL_DONE", 6.0),
+              ev("REFILL_REQUESTED", 10.0, order_id="ord-a")]
+    pending = unmatched_refill_requests(events)
+    assert [e["order_id"] for e in pending] == ["ord-a"]
+
+
 # ── 신선도 ───────────────────────────────────────────────────────────────
 
 def test_signal_exactly_at_the_threshold_is_not_stale():

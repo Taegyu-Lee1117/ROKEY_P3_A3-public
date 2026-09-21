@@ -206,6 +206,26 @@ def _last_event(events: Sequence[Mapping[str, Any]], *names: str) -> Mapping[str
     return None
 
 
+def unmatched_refill_requests(events: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """아직 닫히지 않은 `REFILL_REQUESTED`. **이벤트 이름만** 본다.
+
+    `REFILL_REQUESTED.detail` 은 사람 메모라 품목 키가 아니다. 그래서 완료를 품목에
+    붙이지 않고, 각 `REFILL_DONE` 이 **아직 열린 요청 중 가장 이른 것**을 닫는다.
+    요청 순서대로 끝나는 한 바퀴에서는 품목과 같고, 한 품목의 완료가 다른 품목의
+    진행·실패 알람을 지우는 일은 없다.
+
+    호출자는 현재 epoch 이벤트를 `event_key` 순으로 넘긴다. 도착 순서가 아니다.
+    """
+    pending: list[Mapping[str, Any]] = []
+    for ev in events:
+        name = ev.get("name")
+        if name == "REFILL_REQUESTED":
+            pending.append(ev)
+        elif name == "REFILL_DONE" and pending:
+            pending.pop(0)
+    return pending
+
+
 # ── 개별 규칙 ───────────────────────────────────────────────────────────
 # 각 규칙은 (입력) -> Iterable[alarm] 이다. 부작용 없음.
 
@@ -275,23 +295,22 @@ def rule_dispenser_paused(dispenser, epoch, now_sim_s) -> Iterable[dict]:
 
 
 def rule_refill_failed(events, epoch, now_sim_s, timeout_sim_s) -> Iterable[dict]:
-    """REFILL_REQUESTED 뒤 timeout_sim_s 안에 REFILL_DONE 이 없으면 실패."""
-    requested = _last_event(events, "REFILL_REQUESTED")
-    if requested is None:
-        return
-    done = _last_event(events, "REFILL_DONE")
-    req_stamp = float(requested.get("stamp", 0.0))
-    if done is not None and float(done.get("stamp", 0.0)) >= req_stamp:
-        return  # 요청 뒤에 완료가 왔다
-    if now_sim_s - req_stamp <= timeout_sim_s:
-        return  # 아직 기다릴 시간이 남았다
-    yield make_alarm(
-        "REFILL_FAILED", "error",
-        f"보충 실패 — {timeout_sim_s:.0f} s 내 REFILL_DONE 없음",
-        epoch=epoch, stamp=req_stamp,
-        request_id=requested.get("request_id") or None,
-        order_id=requested.get("order_id") or None,
-    )
+    """열린 `REFILL_REQUESTED` 가 timeout_sim_s 안에 닫히지 않으면 실패.
+
+    마지막 요청·마지막 완료만 보면, A 요청 → B 요청 → A 완료일 때 B 가 남아 있는데도
+    알람이 사라진다. 닫히지 않은 요청마다 시한을 잰다.
+    """
+    for requested in unmatched_refill_requests(events):
+        req_stamp = float(requested.get("stamp", 0.0))
+        if now_sim_s - req_stamp <= timeout_sim_s:
+            continue
+        yield make_alarm(
+            "REFILL_FAILED", "error",
+            f"보충 실패 — {timeout_sim_s:.0f} s 내 REFILL_DONE 없음",
+            epoch=epoch, stamp=req_stamp,
+            request_id=requested.get("request_id") or None,
+            order_id=requested.get("order_id") or None,
+        )
 
 
 def rule_status_stale(signal_ages, epoch, now_sim_s) -> Iterable[dict]:
