@@ -275,13 +275,13 @@ class EndToEndTests(unittest.TestCase):
             judged, new_warn = judge_run.verdicts(counted, criteria)
 
         self.assertEqual(1, len(counted['trips']))
-        self.assertEqual(1, len(counted['drops']))
-        self.assertEqual(1, counted['refills']['ok'])
+        self.assertEqual(0, len(counted['drops']))          # run 구간(69-101.5 s) 밖이다
+        self.assertEqual(1, counted['refills']['ok'])       # 팔 로그는 세션 전체다
         self.assertEqual([409], [row['code'] for row in counted['http_rejects']])
         self.assertEqual('sigint', counted['stop']['reason'])
         self.assertTrue(all(counted['run_files'].values()))          # 빈 파일도 있음이다
         by_name = {row['name']: row for row in judged}
-        self.assertFalse(by_name['drops']['ok'])                     # 한 건 있으니 미달
+        self.assertTrue(by_name['drops']['ok'])                      # run 구간 안에는 낙하가 없다
         self.assertTrue(by_name['laps']['ok'])
         self.assertFalse(by_name['http_rejects']['ok'])
         self.assertIsNone(by_name['errors']['ok'])                   # 기준이 없으면 판정하지 않는다
@@ -290,6 +290,7 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(1, len(new_warn))
         self.assertIn('ITimeline', new_warn[0]['evidence']['text'])
         self.assertEqual(['kit', 'stage'], sorted(new_warn[0]['roles']))
+        self.assertEqual(1, new_warn[0]['count'])           # 두 로그에 있어도 한 줄이다
 
     def test_the_table_carries_evidence_lines(self):
         with tempfile.TemporaryDirectory() as root:
@@ -298,16 +299,42 @@ class EndToEndTests(unittest.TestCase):
             judged, new_warn = judge_run.verdicts(counted, {})
             table = judge_run.render(counted, judged, new_warn)
         self.assertIn('근거', table)
-        self.assertIn('GroundPlane/geom', table)          # 낙하 판정의 원문
         self.assertIn('contact_watch=on', table)
         self.assertIn('기준 없음', table)                  # 기준 파일이 없으면 판정하지 않는다
+        self.assertIn('세션 전체다', table)                # 팔 로그의 범위를 표에 밝힌다
+
+    def test_the_drop_evidence_is_shown_when_it_is_inside_the_window(self):
+        with tempfile.TemporaryDirectory() as root:
+            logs = self.write_logs(root)
+            counted = judge_run.collect(str(logs), 'p22', '', {})
+            judged, new_warn = judge_run.verdicts(counted, {})
+            table = judge_run.render(counted, judged, new_warn)
+        self.assertIn('GroundPlane/geom', table)          # 낙하 판정의 원문
 
     def test_missing_logs_are_not_an_error(self):
         with tempfile.TemporaryDirectory() as root:
             counted = judge_run.collect(root, 'no-such-stamp', '', {})
+            judged, new_warn = judge_run.verdicts(counted, {})
+            table = judge_run.render(counted, judged, new_warn)
         self.assertEqual([], counted['trips'])
         self.assertIsNone(counted['play_ms'])
-        self.assertFalse(any(counted['run_files'].values()))
+        # --run 을 안 주면 "0/5 없음" 이 아니라 "해당 없음" 이다(스테이지 단독 회차).
+        self.assertIsNone(counted['run_files'])
+        self.assertIn('run 파일 해당 없음', table)
+
+    def test_a_drop_outside_the_run_window_is_not_counted(self):
+        """stage.log 는 두 run 을 한 파일에 담는다. run 을 주면 그 sim 구간만 센다(맥마클2, 실습22 대조)."""
+        with tempfile.TemporaryDirectory() as root:
+            logs, run_dir = self.write_logs(root), self.write_run(root)
+            scoped = judge_run.collect(str(logs), 'p22', str(run_dir), {})
+            whole = judge_run.collect(str(logs), 'p22', '', {})
+        # fixture 의 낙하는 sim 697-698 s 이고 run 구간은 69-101.5 s 다.
+        self.assertEqual((69.000003598, 101.5), scoped['sim_window'])
+        self.assertEqual(0, len(scoped['drops']))
+        self.assertEqual(0, scoped['refills']['released'])
+        self.assertIsNone(whole['sim_window'])
+        self.assertEqual(1, len(whole['drops']))
+        self.assertEqual(1, whole['refills']['released'])
 
 
 class CriteriaFileTests(unittest.TestCase):

@@ -20,6 +20,12 @@
     python3 tools/judge_run.py --logs ~/p3_demo_logs --stamp 20260921-120631 \\
         --run ~/.ros/rokey_p3/runs/20260921T030746Z-master02-c445420a \\
         --criteria tools/judge_criteria.example.yaml --json /tmp/judge.json
+
+**회차에 run 이 있으면 `--run` 을 준다.** 한 기동의 stage.log 에는 여러 run 이 함께 들어 있어서,
+주지 않으면 보충·낙하가 세션 전체로 세어진다. 스테이지만 돌린 회차(run 없음)는 그대로 세션 전체다.
+
+2026-09-21 에 master02 에서 실습22(run 둘)·23b·24a 로그에 돌려 손 집계와 대조했다(맥마클2).
+그때 나온 두 가지를 고쳤다: run 구간으로 자르기, 같은 줄이 두 로그에 있을 때 한 번만 세기.
 """
 
 import argparse
@@ -50,6 +56,8 @@ CONTACT = re.compile(r'contact (?:found|persist) (?P<kind>touch|near) a=(?P<a>\S
 #: 보충 단계 시간 줄. 끝의 `, ok):` / `, failed):` 가 결과를 가른다.
 REFILL_RESULT = re.compile(r'Refill (?P<item>\S+) 단계 시간\([^)]*, (?P<result>ok|failed)\):')
 STOP_LINE = re.compile(r'stop reason=(?P<reason>\S+)')
+#: 스테이지 줄의 sim 시각. run 구간으로 자를 때 쓴다.
+SIM_TIME = re.compile(r'sim_time=(?P<sim>[\d.]+)')
 
 
 def read_lines(path):
@@ -95,6 +103,42 @@ def warn_kind(text):
     text = re.sub(r'/[\w./@:+-]+', 'PATH', text)                # 경로
     text = re.sub(r'\d+(?:[.,]\d+)?', 'N', text)                # 남은 수
     return ' '.join(text.split())[:200]
+
+
+def warn_rows(lines, after_ms=None):
+    """WARN 줄과 그 ms 카운터. `after_ms` 를 주면 그보다 이른 Kit 줄은 뺀다."""
+    for index, line in enumerate(lines):
+        if not WARN_TAG.search(line):
+            continue
+        stamp = kit_ms(line)
+        if after_ms is not None and stamp is not None and stamp < after_ms:
+            continue
+        yield index, line, stamp
+
+
+def merged_warn_kinds(lines_by_role, baseline=(), after_ms=None, cut_roles=('stage', 'kit')):
+    """역할을 가로질러 종류별로 센다. **같은 줄이 두 로그에 있으면 한 번만 센다.**
+
+    스테이지는 stdout 을 stage.log 로 tee 하고 Kit 은 같은 줄을 kit.log 에도 쓴다. 역할별로 세면
+    그 줄이 x2 가 된다(맥마클2, 실습22 대조). 시각이 있는 줄은 (ms, 원문)으로, 없는 줄은
+    (역할, 행 번호)로 하나임을 가린다.
+    """
+    kinds, seen = {}, set()
+    for role, lines in lines_by_role.items():
+        cut = after_ms if role in cut_roles else None
+        for index, line, stamp in warn_rows(lines, cut):
+            text = line.strip()
+            identity = ('stamped', stamp, text) if stamp is not None else (role, index, text)
+            kind = warn_kind(line)
+            row = kinds.setdefault(kind, {'kind': kind, 'count': 0, 'evidence': evidence(index, line),
+                                          'known': kind in baseline, 'roles': []})
+            if role not in row['roles']:
+                row['roles'].append(role)      # 어느 로그에 있었는지는 남긴다(수는 한 번만 센다)
+            if identity in seen:
+                continue
+            seen.add(identity)
+            row['count'] += 1
+    return sorted(kinds.values(), key=lambda row: (-row['count'], row['kind']))
 
 
 def warn_kinds(lines, baseline=(), after_ms=None):
@@ -157,8 +201,32 @@ def drops(stage_lines):
 
 # -- 보충 --------------------------------------------------------------------
 
-def refills(stage_lines, arm_lines):
-    """스테이지의 `released` 수와 팔의 단계 시간 줄(ok/failed)을 따로 센다."""
+def sim_window(events):
+    """이 run 의 sim 구간 (처음, 마지막). 이벤트가 없으면 None — 그러면 자르지 않는다."""
+    stamps = [float(row['stamp']) for row in events if isinstance(row.get('stamp'), (int, float))]
+    return (min(stamps), max(stamps)) if stamps else None
+
+
+def sim_time_of(line):
+    match = SIM_TIME.search(line)
+    return float(match.group('sim')) if match else None
+
+
+def in_window(line, window):
+    """stage 줄이 이 run 의 구간 안인가. 구간이 없거나 줄에 sim_time 이 없으면 참으로 본다."""
+    if window is None:
+        return True
+    value = sim_time_of(line)
+    return value is None or window[0] <= value <= window[1]
+
+
+def refills(stage_lines, arm_lines, window=None):
+    """스테이지의 `released` 수와 팔의 단계 시간 줄(ok/failed)을 따로 센다.
+
+    `window` 를 주면 stage 쪽은 그 run 의 sim 구간으로 자른다. **팔 로그는 자르지 못한다** —
+    그 줄의 시각은 wall 이고 run 경계와 맞출 값이 없다. 그래서 ok/failed 는 **세션 전체**다.
+    """
+    stage_lines = [line for line in stage_lines if in_window(line, window)]
     released = [evidence(i, line) for i, line in enumerate(stage_lines) if RELEASED.search(line)]
     results = {'ok': [], 'failed': []}
     for index, line in enumerate(arm_lines):
@@ -251,11 +319,13 @@ def collect(logs_dir, stamp, run_dir, criteria):
 
     baseline = set(criteria.get('warn_baseline', []))
     cut = play_ms(text['kit'])
+    window = sim_window(events)
     warn = {}
     for role in ('arm', 'stack', 'web', 'nav'):
         warn[role] = warn_kinds(text[role], baseline)
     warn['stage'] = warn_kinds(text['stage'], baseline, after_ms=cut)
     warn['kit'] = warn_kinds(text['kit'], baseline, after_ms=cut)
+    merged = merged_warn_kinds(text, baseline, after_ms=cut)
 
     every_error, every_trace = [], []
     for role in ROLE_LOGS:
@@ -264,37 +334,29 @@ def collect(logs_dir, stamp, run_dir, criteria):
         every_trace += [{'role': role, **row} for row in traces]
 
     return {
-        'stamp': stamp, 'run_dir': run_dir, 'play_ms': cut,
+        'stamp': stamp, 'run_dir': run_dir, 'play_ms': cut, 'sim_window': window,
         'trips': trips(events),
         'event_order': order_mismatch(events, criteria.get('event_order')),
-        'refills': refills(text['stage'], text['arm']),
-        'drops': drops(text['stage']),
+        'refills': {**refills(text['stage'], text['arm'], window),
+                    'done_in_run': sum(1 for row in events if row.get('name') == 'REFILL_DONE')},
+        'drops': drops([line for line in text['stage'] if in_window(line, window)]),
         'http_rejects': http_rejects(text['web']),
         'errors': every_error, 'tracebacks': every_trace,
-        'warn': warn,
+        'warn': warn, 'warn_merged': merged,
         'stop': stop_flags(text['stage']),
         'cabinet_present': len(cabinet_present(cabinet)),
         'orders': [{'order_id': row.get('order_id'), 'state': row.get('state'),
                     'observed': row.get('observed')} for row in orders],
-        'run_files': {name: os.path.exists(os.path.join(run_dir, name)) if run_dir else False
-                      for name in ('events.jsonl', 'order_status.jsonl', 'cabinet.jsonl',
-                                   'orders.jsonl', 'meta.json')},
+        'run_files': ({name: os.path.exists(os.path.join(run_dir, name))
+                       for name in ('events.jsonl', 'order_status.jsonl', 'cabinet.jsonl',
+                                    'orders.jsonl', 'meta.json')} if run_dir else None),
     }
 
 
 def verdicts(counted, criteria):
     """기준 파일과 대조한다. 기준에 없는 항목은 판정하지 않고 "기준 없음" 으로 남긴다."""
     gates = criteria.get('gates', {})
-    # 종류는 **역할을 가로질러** 합친다. Kit 경고는 stage 로그와 kit 로그에 같은 줄로 두 번 있다.
-    merged = {}
-    for role, kinds in counted['warn'].items():
-        for row in kinds:
-            if row['known']:
-                continue
-            seen = merged.setdefault(row['kind'], {**row, 'count': 0, 'roles': []})
-            seen['count'] += row['count']
-            seen['roles'].append(role)
-    new_warn = sorted(merged.values(), key=lambda row: (-row['count'], row['kind']))
+    new_warn = [row for row in counted['warn_merged'] if not row['known']]
     values = {
         'laps': len(counted['trips']),
         'errors': len(counted['errors']),
@@ -334,10 +396,14 @@ def render(counted, judged, new_warn):
         lines.append(f"  이벤트 차례가 기준과 다르다: {counted['event_order']}")
     lines.append('')
     refill = counted['refills']
-    lines.append(f"보충  released {refill['released']}  ok {refill['ok']}  실패 {refill['failed']}")
+    window = counted['sim_window']
+    scope = f"run 구간 sim {window[0]:.1f}-{window[1]:.1f} s" if window else '세션 전체(run 을 안 줬다)'
+    lines.append(f"보충  released {refill['released']}({scope})  run 안 REFILL_DONE {refill['done_in_run']}")
+    lines.append(f"      팔 로그 ok {refill['ok']} 실패 {refill['failed']} — **세션 전체다**(팔 줄의 시각은 wall 이라 "
+                 'run 으로 자르지 못한다)')
     for row in refill['failed_evidence']:
         lines.append(f"    근거 {row['line_no']}: {row['text']}")
-    lines.append(f"낙하  {len(counted['drops'])} 건 (released~respawn 구간마다 1 건)")
+    lines.append(f"낙하  {len(counted['drops'])} 건 (released~respawn 구간마다 1 건, {scope})")
     for span in counted['drops']:
         lines.append(f"    {span['cell']} released {span['released']['line_no']}행 "
                      f"-> touch {span['hits'][0]['line_no']}행")
@@ -348,9 +414,9 @@ def render(counted, judged, new_warn):
     for row in (counted['errors'] + counted['http_rejects'])[:5]:
         lines.append(f"    근거 {row.get('role', 'web')} {row['line_no']}행: {row['text']}")
     lines.append('')
-    lines.append(f"새 종류 WARN {len(new_warn)} (기준 목록에 없는 것)")
+    lines.append(f"새 종류 WARN {len(new_warn)} (기준 목록에 없는 것. 같은 줄이 두 로그에 있어도 한 번만 센다)")
     for row in new_warn[:10]:
-        lines.append(f"    x{row['count']} {row['evidence']['text']}")
+        lines.append(f"    x{row['count']} [{'·'.join(row['roles'])}] {row['evidence']['text']}")
     lines.append('')
     stop = counted['stop']
     if stop:
@@ -359,9 +425,12 @@ def render(counted, judged, new_warn):
         lines.append(f"    근거 {stop['evidence']['line_no']}행: {stop['evidence']['text']}")
     else:
         lines.append('종료 stop reason= 줄이 없다(회차가 안 끝났거나 로그가 잘렸다)')
-    missing = [name for name, ok in counted['run_files'].items() if not ok]
-    note = f' — 없는 것 {missing}' if missing else ' (빈 파일도 있음으로 센다)'
-    lines.append(f"run 파일 {5 - len(missing)}/5{note}")
+    if counted['run_files'] is None:
+        lines.append('run 파일 해당 없음(--run 을 주지 않았다)')
+    else:
+        missing = [name for name, ok in counted['run_files'].items() if not ok]
+        note = f' — 없는 것 {missing}' if missing else ' (빈 파일도 있음으로 센다)'
+        lines.append(f"run 파일 {5 - len(missing)}/5{note}")
     lines.append(f"보관함 관측 present=true {counted['cabinet_present']} 건")
     return '\n'.join(lines)
 
