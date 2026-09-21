@@ -113,6 +113,12 @@ arm:
     # 켜야 하는 것: Isaac 은 deck_slot_1..N, PickPouch.target_slot 은 0 부터다
     deck_slot_frame_base: 1
 
+    # 비우면 {robot_id}/ur_arm_base_link 로 채워진다(결정 47). amr_1/base_link 가 **아니다** —
+    # 그 이름은 이동 베이스의 프레임이고 부모가 odom, 작성자가 base_driver 다. 같은 이름을 쓰면
+    # 한 child 에 부모가 둘이 된다. 팔의 모든 TF 조회(deck_slot_*·<zone>/cabinet·검출 자세·
+    # <zone>/tag)가 이 하나를 쓴다. 시뮬 센서 JSON 의 frame_id 도 같은 값이어야 한다.
+    arm_base_frame: ''
+
     # v0 에서는 비워 둔다. arm_node 가 이 값을 쓰는 곳은 placement_check 와 tag_standoff
     # 뿐이고 v0 는 둘 다 끈다. 집기 경로는 이 프레임을 쓰지 않는다(base 좌표 + 자체 IK).
     # 켤 때 주의: /tf 에 나가는 끝단 프레임은 amr_1/flange 다(Isaac 5.1 ur5.usd 에 tool0
