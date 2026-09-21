@@ -129,3 +129,42 @@ def test_bad_waypoint_stops(waypoints):
 @pytest.mark.parametrize('index', [-1, 1.5, True, None])
 def test_bad_index_stops(index):
     assert 'index' in step((0.0, 0.0, 0.0), index=index).reason
+
+
+def wrap(angle):
+    from rokey_p3_navigation.base_kinematics import wrap_angle
+
+    return wrap_angle(angle)
+
+
+def drive(pose, waypoints=(), goal=GOAL, steps=2000, dt=0.05, **tol):
+    """`follow` 를 반복해 자세를 적분한다. 물리는 없다(완전 추종). 도착하면 걸린 걸음 수를 돌려준다."""
+    from rokey_p3_navigation.base_kinematics import body_to_world_velocity
+
+    pose = list(pose)
+    index = 0
+    for step in range(steps):
+        command = follow(tuple(pose), waypoints, index, goal, **{**TOL, **tol}, config=CONFIG)
+        index = command.index
+        if command.arrived:
+            return step, tuple(pose)
+        dx, dy, dyaw = body_to_world_velocity(command.vx, command.vy, command.wz, pose[2])
+        pose[0] += dx * dt
+        pose[1] += dy * dt
+        pose[2] += dyaw * dt
+    return None, tuple(pose)
+
+
+def test_a_yaw_only_goal_converges():
+    # xy 는 이미 공차 안이고 yaw 만 반대인 목표(예: 같은 자리에서 yaw 만 다른 침상 접근 자세).
+    steps, pose = drive((10.0, 0.0, math.pi / 2), goal=(10.0, 0.0, -math.pi / 2))
+    assert steps is not None
+    assert abs(wrap(pose[2] - (-math.pi / 2))) <= TOL['tol_yaw']
+    assert abs(pose[0] - 10.0) <= TOL['tol_xy']
+
+
+def test_a_route_with_waypoints_converges():
+    steps, pose = drive((0.0, 0.0, 0.0), waypoints=((3.0, 2.0), (7.0, 2.0)))
+    assert steps is not None
+    assert abs(pose[0] - 10.0) <= TOL['tol_xy'] and abs(pose[1]) <= TOL['tol_xy']
+
