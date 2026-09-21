@@ -81,6 +81,8 @@ Ridgeback 베이스는 바퀴 물리가 아니라 **world 축** dummy 조인트 
 | `joint_states_timeout_s` | `1.0` | wall |
 
 articulation root 는 `/World/hopital_custome/ridgeback_ur5` 다. 철자는 USD 원문이다.
+이 구성(베이스 위에 UR5 가 올라간 것)을 문서·PR·로그에서 **AMR 합본**이라 부른다(재범 9/21).
+"받침대 UR5" 는 팔이 따로 선 옛 구성이다. **USD 파일명과 프림 이름은 그대로 둔다.**
 
 이름이 틀리면 노드가 `joint_states 에 dummy 조인트 ... 가 없다` 를 5 s 마다 찍고 0 만 낸다.
 
