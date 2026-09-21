@@ -588,7 +588,7 @@ def test_the_shipped_speeds_ramp_instead_of_stepping(rig_waypoints_shipped):
     rig = rig_waypoints_shipped
     world = rig.start_world()
     rig.wait_ready()
-    rig.send('load')
+    handle = rig.send('load')
 
     first = world.first_moving_command()
     assert first is not None, '움직이는 cmd_vel 이 오지 않았다'
@@ -597,3 +597,6 @@ def test_the_shipped_speeds_ramp_instead_of_stepping(rig_waypoints_shipped):
     # 한 주기 폭이다. 주기가 밀려 두 번째 명령을 먼저 볼 수 있으니 두 주기까지 받아 준다.
     assert math.hypot(first[0], first[1]) <= one_step * 2.0
     assert math.hypot(first[0], first[1]) < params['follower_max_linear']
+    # 보낸 goal 은 여기서 끝내고 나간다. 안 그러면 teardown 이 5 s 만 기다리다 깨진다
+    # (싣는 값으로 1 m 를 가는 데 8 s 쯤 걸린다).
+    assert _result(handle, DRIVE_TIMEOUT_S)[0] == GoalStatus.STATUS_SUCCEEDED
