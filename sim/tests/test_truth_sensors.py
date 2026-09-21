@@ -156,6 +156,60 @@ class ParkedZoneUsesYaw(unittest.TestCase):
                 self.assertNotEqual(T.parked_zone((x, y, yaw), self.zones, 10.0, 10.0), zone_id)
 
 
+class TagReadRadius(unittest.TestCase):
+    """센서의 판정 반경은 **주행의 도착 공차와 다른 값**이다. 같은 숫자로 두면 여유가 mm 단위가 된다.
+
+    실습26(9/21): 추종기가 공차 원에 **들어서는 즉시** 멈춰 여섯 번 모두 목표에서 0.1396–0.1461 m 였다.
+    공차 0.15 를 그대로 쓰면 여유가 4–10 mm 다 — 추종 오차가 조금만 늘면 인식표가 안 나오고 인증이
+    `UNREADABLE` 로 닫힌다. 값이 아니라 **관계**를 잡는다.
+    """
+
+    OBSERVED_STOP_ERROR = 0.1461  # 실습26 여섯 회 중 최대
+
+    def setUp(self):
+        self.zones = L.full_loop_zones()
+        self.beds = {zone: self.zones[zone] for zone, _c, _r in L.WARD["beds"]}
+
+    def test_it_is_wider_than_the_navigation_tolerance(self):
+        self.assertGreater(T.TAG_READ_RADIUS, L.ZONE_TOL["tol_xy"],
+                           "주행 공차와 같거나 좁으면 도착하고도 인식표가 안 나온다")
+
+    def test_it_leaves_room_beyond_the_observed_stop_error(self):
+        """관측 0.1461 에 붙여 두면 다음 회차에서 조금만 늘어도 닫힌다."""
+        self.assertGreater(T.TAG_READ_RADIUS - self.OBSERVED_STOP_ERROR, 0.15)
+
+    def test_it_never_reaches_the_next_bed(self):
+        """자리가 다른 침상 사이 거리의 절반을 넘으면 옆 침상과 헷갈린다."""
+        import itertools
+        import math
+
+        spread = [math.dist(a[:2], b[:2]) for a, b in itertools.combinations(self.beds.values(), 2)]
+        apart = [d for d in spread if d > 1e-9]
+        self.assertTrue(apart)
+        self.assertLess(T.TAG_READ_RADIUS, min(apart) / 2.0)
+
+    def test_a_pose_at_the_observed_stop_error_is_recognised(self):
+        x, y, _z, yaw = self.zones["bed_a1"]
+        at = T.parked_zone((x - self.OBSERVED_STOP_ERROR, y, yaw), self.beds,
+                           T.TAG_READ_RADIUS, L.ZONE_TOL["tol_yaw"])
+        self.assertEqual(at, "bed_a1")
+
+    def test_the_yaw_tolerance_is_not_widened(self):
+        """yaw 를 넓히면 a1 과 b1 이 섞인다. 도착 yaw 오차는 관측 0.019 라 0.2 로 충분하다."""
+        x, y, _z, yaw = self.zones["bed_a1"]
+        import math
+
+        self.assertEqual(T.parked_zone((x, y, yaw + math.pi), self.beds,
+                                       T.TAG_READ_RADIUS, L.ZONE_TOL["tol_yaw"]), "bed_b1")
+        self.assertLess(L.ZONE_TOL["tol_yaw"], math.pi / 4)
+
+    def test_the_stage_passes_only_beds_as_candidates(self):
+        """안 좁히면 가장 가까운 것이 load·dock_1(0.60 m 사이)로 나와 침상 앞인데도 안 낸다."""
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        self.assertIn("if zone in sensor_beds", source)
+        self.assertIn("sensorlib.TAG_READ_RADIUS", source)
+
+
 class TagsComeFromTheOrderPool(unittest.TestCase):
     POOL = Path(__file__).resolve().parents[2] / "src/rokey_p3_orchestrator/config/order_pool.yaml"
 
