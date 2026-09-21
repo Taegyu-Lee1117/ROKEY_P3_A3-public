@@ -86,6 +86,40 @@ class BeltEndAndSlots(unittest.TestCase):
         self.assertFalse(T.in_slot((slot[0] + 0.08, slot[1], slot[2]), slot, size))
 
 
+class MovingPouchesAreHeld(unittest.TestCase):
+    """**아직 굴러가는 봉투는 검출로 내지 않는다.** lap5 의 ⑤ 실패 원인이다.
+
+    센서 영역(0.25)이 벨트 정지 구역(0.15)보다 넓어 봉투가 **정지 0.667 s 전에** 잡힌다. 그 사이에
+    0.10 m 를 더 간다. 팔이 그 자세로 풀면 봉투가 실제로 서는 자리와 어긋나고, lap5 에서 그 값이
+    **0.0988 m**(계산 0.1000)였다 — 앞팔↔벨트 여유가 +0.087 → +0.001 로 깎여 닿았다.
+
+    `PouchDetection` 에는 속도 자리가 없고 팔에는 추종 파지가 없다 — **못 잡을 목표를 주지 않는다.**
+    """
+
+    def test_the_limit_is_near_the_belt_settle_speed(self):
+        """`--settle-speed`(0.01)와 같은 뜻이고 그보다 넉넉하다."""
+        self.assertGreater(T.POUCH_STILL_SPEED, 0.01)
+        self.assertLess(T.POUCH_STILL_SPEED, 0.05)
+
+    def test_the_lead_time_explains_the_observed_gap(self):
+        """검출이 정지보다 앞서는 시간 × 벨트 속도 = lap5 의 어긋남."""
+        import pharmacy_stage
+
+        args = pharmacy_stage.parse_args(["--preset", "emptyworld-loop"])
+        lead = (T.BELT_END_RADIUS - args.end_zone) / args.belt_speed
+        self.assertAlmostEqual(lead * args.belt_speed, 0.100, places=3)
+
+    def test_the_stage_checks_the_speed_and_says_so(self):
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        self.assertIn("speed > sensorlib.POUCH_STILL_SPEED", source)
+        self.assertIn("pouch detection held order_id=", source)
+
+    def test_an_unreadable_speed_does_not_block(self):
+        """진단이 센서를 멈추면 안 된다 — 못 읽으면 막지 않는다."""
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        self.assertIn("if speed is not None and speed > sensorlib.POUCH_STILL_SPEED:", source)
+
+
 class TheSettledPouchStaysInTheZone(unittest.TestCase):
     """봉투는 벨트 **끝**이 아니라 정지 구역 어귀에 선다. 센서 영역이 그보다 좁으면 안 된다.
 

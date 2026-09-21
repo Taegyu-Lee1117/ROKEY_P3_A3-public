@@ -1141,6 +1141,16 @@ def run(args):
             """벨트 끝의 월드 xy. 구역 값과 같은 출처를 쓴다."""
             return (1.35 + args.belt_length, args.belt_start[1])
 
+        def pouch_speed(obj):
+            """봉투의 선속도 크기. 못 읽으면 None(그때는 막지 않는다 — 진단이 센서를 멈추면 안 된다)."""
+            try:
+                velocity = obj.get_linear_velocity()
+                if velocity is None:
+                    return None
+                return float(sum(float(v) * float(v) for v in velocity)) ** 0.5
+            except Exception:
+                return None
+
         def pouch_detections():
             """지금 벨트 끝이나 상판 칸에 **실제로 있는** 봉투만. 들고 있는 것은 어느 쪽도 아니라 빠진다."""
             found = []
@@ -1155,8 +1165,16 @@ def run(args):
             else:
                 slots = []
             for index, order_id in sorted(pool.in_use.items()):
-                position, quat = pool_objects[index].get_world_pose()
+                obj = pool_objects[index]
+                position, quat = obj.get_world_pose()
                 world = tuple(float(v) for v in position)
+                speed = pouch_speed(obj)
+                if speed is not None and speed > sensorlib.POUCH_STILL_SPEED:
+                    # **아직 굴러가는 봉투는 내지 않는다.** 센서 영역이 정지 구역보다 넓어 0.667 s 먼저
+                    # 잡히는데, 팔이 그 자세로 풀면 봉투가 실제로 서는 자리와 0.10 m 어긋난다(lap5).
+                    moving_warn.log(f"pouch detection held order_id={order_id} speed={speed:.4f} "
+                                    f"limit={sensorlib.POUCH_STILL_SPEED} (아직 움직인다)")
+                    continue
                 in_zone = sensorlib.in_belt_end(world, end)
                 if not in_zone:
                     in_zone = any(sensorlib.in_slot(world, slot, ROOM["deck_slot_size"]) for slot in slots)
@@ -1993,7 +2011,8 @@ def run(args):
                 f"sim_s={sim_now() - demo['cycle_started']:.3f} next={event}")
 
         not_ready_ik = common.ThrottledLog(60)
-        arm_name_warn = common.ThrottledLog(60)  # 이름이 섞여 오면 5 s 마다가 아니라 가끔만 찍는다
+        arm_name_warn = common.ThrottledLog(60)
+        moving_warn = common.ThrottledLog(60)   # 굴러가는 봉투를 막은 것은 정상이라 가끔만 찍는다
 
         def ur5_update():
             if cell is None:
