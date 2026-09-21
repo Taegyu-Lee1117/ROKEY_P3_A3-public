@@ -283,6 +283,50 @@ class EmptyIsStillAMessage(unittest.TestCase):
         self.assertEqual(T.tag_message(1.5, 7, "f", "bed_a1", "pt-1")["epoch"], 7)
 
 
+class CabinetTruth(unittest.TestCase):
+    """보관함 참값. **이벤트가 아니라 자세로 본다.**
+
+    지금 `/evaluator/cabinet` 의 작성자는 `stub_sim` 하나이고, 그것은 팔의 `POUCH_PLACED` **주장**을 받아
+    주문 풀의 기대 cabinet 으로 `present=true` 를 지어낸다(#444 F03) — **참값이 아니다.**
+    여기서는 봉투가 실제로 그 부피 안에 있는지만 본다. 상판 칸의 `in_slot` 과 같은 AABB 판정이다.
+    """
+
+    CAB = (12.80, 0.30, 0.70)
+    SIZE = (0.36, 0.36)
+
+    def test_a_pouch_resting_on_top_counts(self):
+        """지금 보관함은 **속이 찬 상자**라 봉투가 윗면에 얹힌다. 열린 칸이 되면 칸 부피로 바뀐다."""
+        self.assertTrue(T.in_cabinet((12.80, 0.30, 0.705), self.CAB, self.SIZE))
+
+    def test_sliding_off_makes_it_false(self):
+        """#444 F04: 한 번 true 가 영구 성공이 되면 안 된다. **true→false 도 낸다.**"""
+        self.assertFalse(T.in_cabinet((13.10, 0.30, 0.705), self.CAB, self.SIZE))
+
+    def test_something_below_the_top_face_is_not_in_it(self):
+        self.assertFalse(T.in_cabinet((12.80, 0.30, 0.60), self.CAB, self.SIZE))
+
+    def test_the_message_validates(self):
+        message = T.cabinet_message(1.5, 1, "bed_a1/cabinet", "ord-0001", True)
+        self.assertEqual(B.validate(B.CABINET, message), [])
+
+    def test_an_empty_cabinet_id_is_rejected(self):
+        message = T.cabinet_message(1.5, 1, "", "", False)
+        self.assertTrue(any("cabinet_id" in p for p in B.validate(B.CABINET, message)))
+
+    def test_an_empty_cabinet_is_a_message_too(self):
+        """안 내면 "아직 안 놨다" 와 "센서가 죽었다" 가 구별되지 않는다."""
+        self.assertEqual(B.validate(B.CABINET, T.cabinet_message(1.5, 1, "bed_a1/cabinet", "", False)), [])
+
+    def test_it_is_latched_so_a_late_subscriber_sees_it(self):
+        """event_logger 가 늦게 붙어도 지난 값을 봐야 한다(stub 이 쓰던 자리와 같다)."""
+        self.assertEqual(B.QOS[B.CABINET][1], "transient_local")
+
+    def test_the_stage_reads_poses_not_events(self):
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        self.assertIn("sensorlib.in_cabinet(", source)
+        self.assertIn("pool_objects[index].get_world_pose()", source)
+
+
 class Rates(unittest.TestCase):
     def test_the_pouch_rate_fits_the_arms_detection_age(self):
         """팔의 detection_max_age_s 는 1 s 다."""

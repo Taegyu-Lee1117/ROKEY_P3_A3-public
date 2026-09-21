@@ -31,6 +31,9 @@ GRIPPER_ENUMS = {"state": 2, "mode": 2}
 # K4·K5 센서(비전 9/21): 스테이지가 **참값**을 JSON 으로 내고 isaac_adapter 가 PouchDetection·TagRead 로 옮긴다.
 # 계약 토픽(hand_camera/*)의 작성자는 그대로 perception 하나다. Isaac 이 내는 JSON 은 예외 없이 /isaac/* 다.
 POUCHES = "/isaac/amr_1/pouches"
+#: K5b: 보관함 참값. 계약 145–150·341줄의 `/evaluator/cabinet`(`CabinetObservation`)로 어댑터가 옮긴다.
+#: **평가 전용**이다 — 운영 노드(orchestrator·arm·fleet)는 구독하지 않고 event_logger 만 본다.
+CABINET = "/isaac/evaluator/cabinet"
 TAG_READS = "/isaac/amr_1/tag_reads"
 #: 정수 대신 문자열을 쓴다 — .msg 상수가 바뀌면 정수는 조용히 다른 뜻이 된다(비전 9/21).
 TAG_KINDS = ("patient", "station", "pouch")
@@ -61,6 +64,8 @@ QOS = {
     # 호환 규칙 한 줄: **구독이 RELIABLE 이면 발행도 RELIABLE 이어야 한다**(반대는 된다).
     # depth 1·volatile 은 그대로(최신 한 건만 쓰인다).
     POUCHES: ("reliable", "volatile", 1),
+    # 늦게 붙은 구독자도 지난 값을 받아야 한다(stub 이 쓰던 latched 와 같은 자리).
+    CABINET: ("reliable", "transient_local", 50),
     TAG_READS: ("reliable", "volatile", 1),
 }
 
@@ -81,6 +86,7 @@ SCHEMAS = {
                     "mode": int},
     GRIPPER_COMMAND_SEQ: {"v": int, "stamp": dict, "epoch": int, "command_seq": int, "close": bool},
     POUCHES: {"v": int, "stamp": dict, "epoch": int, "frame_id": str, "detections": list},
+    CABINET: {"v": int, "stamp": dict, "epoch": int, "cabinet_id": str, "order_id": str, "present": bool},
     TAG_READS: {"v": int, "stamp": dict, "epoch": int, "frame_id": str, "zone_id": str, "kind": str,
                 "tag_id": str, "status": str},
 }
@@ -192,6 +198,8 @@ def validate(topic, message):
             problems += _detection_problems(message["detections"])
             if not message["frame_id"]:
                 problems.append("frame_id is empty")
+        if topic == CABINET and not message["cabinet_id"]:
+            problems.append("cabinet_id is empty")
         if topic == TAG_READS:
             if message["kind"] not in TAG_KINDS:
                 problems.append(f"kind must be one of {list(TAG_KINDS)}")

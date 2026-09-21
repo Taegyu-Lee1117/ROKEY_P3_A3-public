@@ -81,6 +81,34 @@ def pouches_message(sim_time, epoch, frame_id, detections):
             "frame_id": frame_id, "detections": list(detections)}
 
 
+#: 보관함 참값을 볼 부피의 높이(m). 지금 보관함은 **속이 찬 상자**라 봉투는 윗면에 얹힌다 —
+#: "안에 있다" 가 아니라 "윗면 위 이 높이 안에 있다" 다. 열린 칸으로 바꾸면 칸 부피로 바뀐다.
+CABINET_VOLUME_HEIGHT = 0.12
+#: 보관함 참값 주기(Hz).
+CABINET_HZ = 5.0
+
+
+def in_cabinet(world_xyz, cabinet_xyz, cabinet_size, height=CABINET_VOLUME_HEIGHT):
+    """봉투가 그 보관함의 판정 부피 안인가. `cabinet_xyz` 는 **윗면 중심**(계약 471줄의 뜻)이다.
+
+    상판 칸의 `in_slot` 과 **같은 AABB 판정**이다 — 이벤트나 주장에서 만들지 않고 자세로 본다.
+    윗면에서 위로 `height` 까지를 본다: 놓인 직후뿐 아니라 **미끄러져 나가면 false 가 되어야** 하기 때문이다
+    (#444 F04: 한 번 true 가 영구 성공이 되는 구멍).
+    """
+    hx, hy = float(cabinet_size[0]) / 2.0, float(cabinet_size[1]) / 2.0
+    dx = abs(float(world_xyz[0]) - float(cabinet_xyz[0]))
+    dy = abs(float(world_xyz[1]) - float(cabinet_xyz[1]))
+    dz = float(world_xyz[2]) - float(cabinet_xyz[2])
+    return dx <= hx and dy <= hy and 0.0 <= dz <= float(height)
+
+
+def cabinet_message(sim_time, epoch, cabinet_id, order_id, present):
+    """`/isaac/evaluator/cabinet` 본문. **true→false 도 낸다** — 놓은 뒤 미끄러져 나가면 false 가 나가야
+    한다(#444 F04). "해제 뒤 몇 초 유지" 판정은 받는 쪽(run 기록) 일이다."""
+    return {"v": bridge.SCHEMA_VERSION, "stamp": bridge.stamp(sim_time), "epoch": int(epoch),
+            "cabinet_id": cabinet_id, "order_id": order_id or "", "present": bool(present)}
+
+
 def patient_tag(patient_id):
     """계약 7절: 환자 인식표는 `pt-` + patient_id."""
     return f"pt-{patient_id}"

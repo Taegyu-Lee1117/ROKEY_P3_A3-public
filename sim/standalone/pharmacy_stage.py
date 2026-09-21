@@ -706,7 +706,7 @@ def run(args):
             ros = JsonBridge(
                 extra_publish=((bridge.BELT_OBSERVATION,) if args.belt_observation else ())
                 + ((bridge.GRIPPER_STATE,) if args.gripper_command_seq else ())
-                + ((bridge.POUCHES, bridge.TAG_READS) if args.sim_sensors else ()),
+                + ((bridge.POUCHES, bridge.TAG_READS, bridge.CABINET) if args.sim_sensors else ()),
                 extra_subscribe=(bridge.GRIPPER_COMMAND_SEQ,) if args.gripper_command_seq else ())
 
         from isaacsim.core.api import World
@@ -1133,7 +1133,8 @@ def run(args):
         sensor_frame = args.ur5_base_frame or sensorlib_frame_default()
         if sensors_on:
             log(f"sim_sensors on pouches={bridge.POUCHES}@{sensorlib.POUCHES_HZ:g}Hz "
-                f"tag_reads={bridge.TAG_READS}@{sensorlib.TAG_READS_HZ:g}Hz frame={sensor_frame} "
+                f"tag_reads={bridge.TAG_READS}@{sensorlib.TAG_READS_HZ:g}Hz "
+                f"cabinet={bridge.CABINET}@{sensorlib.CABINET_HZ:g}Hz frame={sensor_frame} "
                 f"beds={sensor_beds} amr={'on' if args.amr else 'off (태그를 내지 않는다)'}")
 
         def belt_end_xy():
@@ -1174,6 +1175,28 @@ def run(args):
 
         def pouches_payload():
             return sensorlib.pouches_message(sim_now(), state["epoch"], sensor_frame, pouch_detections())
+
+        def cabinet_payloads():
+            """보관함마다 (참값 메시지). **이벤트가 아니라 자세로 본다** — 계약 145–150줄의 평가 전용 관측이다.
+
+            `stub_sim` 은 팔의 `POUCH_PLACED` **주장**을 받아 지어냈다(#444 F03). 그것과 달리 여기서는
+            봉투가 실제로 그 부피 안에 있는지만 본다. **true→false 도 낸다**(미끄러져 나가면, #444 F04).
+            """
+            out = []
+            size = roomlib.WARD["cabinet_size"]
+            for zone in sensor_beds:
+                pose = (layout["zones"] or {}).get(f"{zone}/cabinet")
+                if pose is None:
+                    continue
+                found = ""
+                for index, order_id in sorted(pool.in_use.items()):
+                    position, _quat = pool_objects[index].get_world_pose()
+                    if sensorlib.in_cabinet(tuple(float(v) for v in position), pose[:3], size):
+                        found = order_id
+                        break
+                out.append(sensorlib.cabinet_message(sim_now(), state["epoch"], f"{zone}/cabinet",
+                                                     found, bool(found)))
+            return out
 
         def tag_payload():
             """AMR 이 **실제로 서 있는** 침상의 인식표. 어디에도 안 서 있거나 풀에 없는 침상이면 None."""
@@ -2086,6 +2109,7 @@ def run(args):
         next_amr_states = started
         next_pouches = started
         next_tags = started
+        next_cabinet = started
         next_gripper = started
         updates = 0
         reason = "app_stopped"
@@ -2260,6 +2284,10 @@ def run(args):
             if sensors_on and now >= next_pouches:
                 ros.publish(bridge.POUCHES, bridge.encode(bridge.POUCHES, **pouches_payload()))
                 next_pouches = common.next_publish_time(next_pouches, now, sensorlib.POUCHES_HZ)
+            if sensors_on and now >= next_cabinet:
+                for payload in cabinet_payloads():
+                    ros.publish(bridge.CABINET, bridge.encode(bridge.CABINET, **payload))
+                next_cabinet = common.next_publish_time(next_cabinet, now, sensorlib.CABINET_HZ)
             if sensors_on and amr is not None and now >= next_tags:
                 payload = tag_payload()
                 if payload is not None:  # 풀에 없는 침상 앞에서는 **아무것도 안 낸다**(fail-closed)
