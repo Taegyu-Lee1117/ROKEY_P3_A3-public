@@ -215,7 +215,11 @@ nav_cmd() {   # emptyworld 만. waypoints 모드는 Nav2 를 띄우지 않고 ma
 stack_cmd() {
   if [[ -n ${P3_STACK_CMD:-} ]]; then printf '%s' "$P3_STACK_CMD"; return; fi
   if [[ $P3_WORLD == emptyworld ]]; then
+    # use_stub_sim:=false — 어댑터 구성에서 stub_sim 에 남는 일은 gripper/holding 과 /evaluator/cabinet
+    # 둘뿐이고, 둘 다 빈월드에서 해롭다. holding 은 Isaac 과 작성자가 겹치고(팔이 마지막 값 하나로
+    # 파지를 판정한다), cabinet 은 팔의 주장을 참값처럼 되돌려 준다(Isaac 쪽 작성자는 K5b 에서 온다).
     printf '%s && ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=false' "$(ros_env)"
+    printf ' use_stub_sim:=false'
     # 실물 주행·실물 UR5 팔. 뒤 네 인자는 한 묶음이라 어긋나면 launch 가 기동 전에 멈춘다.
     printf ' use_stub_fleet:=false use_stub_arm:=false pick_notice:=false use_ur5_arm:=true ur5_arm_params_file:=%q' \
       "$P3_UR5_ARM_PARAMS"
