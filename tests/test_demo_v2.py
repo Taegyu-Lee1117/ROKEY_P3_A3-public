@@ -192,6 +192,48 @@ class EmptyWorldProfileTests(unittest.TestCase):
         demo = run('env', env=REQUIRED).stdout
         self.assertNotIn('stage ready', demo)
 
+    def world_files(self, repo):
+        """emptyworld 가 기동 전에 있는지 보는 파일들을 만든다."""
+        root = Path(repo)
+        (root / 'src/rokey_p3_description/config').mkdir(parents=True)
+        (root / 'src/rokey_p3_orchestrator/config').mkdir(parents=True)
+        for name in ('zones.emptyworld.yaml', 'routes.emptyworld.yaml'):
+            (root / 'src/rokey_p3_description/config' / name).write_text('', encoding='utf-8')
+        (root / 'src/rokey_p3_orchestrator/config/order_pool.yaml').write_text('', encoding='utf-8')
+        return root
+
+    def test_the_amr_combined_usd_goes_to_the_stage(self):
+        """AMR 합본(ridgeback_ur5.usd)과 받침대 UR5 는 다른 구성이다. 인자 이름은 한 곳에서만 만든다."""
+        with tempfile.TemporaryDirectory() as repo:
+            root = self.world_files(repo)
+            usd = root / 'ridgeback_ur5.usd'
+            usd.write_text('', encoding='utf-8')
+            params = root / 'combined.yaml'
+            params.write_text('joint_names: [ur_arm_shoulder_pan_joint]\narm_base_frame_convention: base_link\n',
+                              encoding='utf-8')
+            env = {**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_UR5_ARM_PARAMS': str(params),
+                   'P3_AMR_COMBINED': str(usd)}
+            out = run('cmds', env=env, repo=repo)
+            without = run('cmds', env={k: v for k, v in env.items() if k != 'P3_AMR_COMBINED'}, repo=repo)
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        self.assertIn(f'--amr-combined {usd}', out.stdout)
+        self.assertNotIn('--amr-combined', without.stdout)      # 기본은 받침대 UR5 다
+
+    def test_the_combined_run_refuses_a_pedestal_params_file(self):
+        """합본은 팔 params 가 다르다. 받침대용으로 띄우면 관절 이름과 밑동 기준이 조용히 어긋난다."""
+        with tempfile.TemporaryDirectory() as repo:
+            root = self.world_files(repo)
+            usd = root / 'ridgeback_ur5.usd'
+            usd.write_text('', encoding='utf-8')
+            params = root / 'pedestal.yaml'
+            params.write_text('deck_slot_frame_base: 1\n', encoding='utf-8')
+            logs = root / 'not-created'
+            result = run('up', env={**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_LOG_DIR': str(logs),
+                                    'P3_UR5_ARM_PARAMS': str(params), 'P3_AMR_COMBINED': str(usd)}, repo=repo)
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn('ur_arm_', result.stdout)
+        self.assertIn('arm_base_frame_convention', result.stdout)
+
     def test_headless_drops_the_window_arguments_and_the_browser(self):
         result = run('cmds', env={**REQUIRED, 'P3_HEADLESS': '1', 'P3_BROWSER': 'firefox',
                                   'P3_CAPTURE_EVERY': '5'})

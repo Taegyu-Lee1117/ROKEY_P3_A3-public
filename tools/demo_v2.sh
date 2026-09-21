@@ -25,6 +25,10 @@
 #                       (기본: demo 는 config/zones.yaml, emptyworld 는 config/zones.emptyworld.yaml)
 #   P3_ROUTES           경로 파일(emptyworld 만. 기본: config/routes.emptyworld.yaml)
 #   P3_UR5_ARM_PARAMS   UR5 팔 노드의 현장값 파일. **emptyworld 에서 필수**
+#   P3_AMR_COMBINED     AMR 합본(ridgeback_ur5.usd) 경로. 주면 그 구성으로 띄운다. 비우면 받침대 UR5.
+#                       합본은 팔 params 도 다르다(joint_names 의 ur_arm_*, arm_base_frame_convention).
+#                       기동 전 확인이 그 두 줄이 params 파일에 있는지 본다 — 없으면 조용히 틀린다
+#   P3_AMR_COMBINED_ARG 합본을 켜는 스테이지 인자 이름(기본 --amr-combined). 시뮬이 확정하면 그 값으로
 #   P3_AUTO_ORDER       emptyworld 에서 1 이면 자동 주문 발행기도 띄운다. 기본은 끔 — 자동 트립이 먼저 뜨면
 #                       사람이 넣은 요청이 409 trip_in_progress 가 된다(실습29). demo 월드는 늘 띄운다
 #   P3_SIM_SENSORS      1 이면 스테이지 --sim-sensors 와 스택의 시뮬 센서 묶음(어댑터 둘 + 팔 둘)을 같이 켠다.
@@ -77,6 +81,9 @@ P3_ROUTES=${P3_ROUTES:-$P3_REPO/src/rokey_p3_description/config/routes.emptyworl
 P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-}
 P3_SIM_SENSORS=${P3_SIM_SENSORS:-0}     # emptyworld 만. 스테이지 --sim-sensors + 스택의 어댑터·팔 인자 넷
 P3_AUTO_ORDER=${P3_AUTO_ORDER:-0}       # emptyworld 만. 1 이면 자동 주문 발행기도 띄운다(기본 끔)
+P3_AMR_COMBINED=${P3_AMR_COMBINED:-}    # AMR 합본 USD 경로. 비우면 받침대 UR5(지금 동작)
+#: AMR 합본을 켜는 스테이지 인자 이름. **시뮬이 확정하면 이 한 줄만 고친다.**
+P3_AMR_COMBINED_ARG=${P3_AMR_COMBINED_ARG:---amr-combined}
 P3_HEADLESS=${P3_HEADLESS:-0}
 P3_ISAAC_PY=${P3_ISAAC_PY:-$HOME/isaacsim/python.sh}
 P3_ISAAC_BRIDGE_LIB=${P3_ISAAC_BRIDGE_LIB:-$HOME/isaacsim/exts/isaacsim.ros2.bridge/jazzy/lib}
@@ -163,6 +170,8 @@ stage_cmd() {
     # --sim-sensors 는 K4·K5 참값 센서다(--amr 과 --order-pool 을 요구한다. 시뮬 9/21).
     printf ' --preset emptyworld-loop --amr'
     [[ $P3_SIM_SENSORS == 1 ]] && printf ' --sim-sensors'
+    # AMR 합본(ridgeback_ur5.usd). 받침대 UR5 와 대비되는 구성이다.
+    [[ -n $P3_AMR_COMBINED ]] && printf ' %s %q' "$P3_AMR_COMBINED_ARG" "$P3_AMR_COMBINED"
   else
     printf ' --preset demo-ros-refill-v2'
   fi
@@ -308,6 +317,16 @@ check_world_files() {  # 구역·경로 파일이 주행·웹에 같은 경로�
   [[ -f $P3_ZONES ]] || missing+=("구역 파일 없음: $P3_ZONES")
   [[ -f $P3_ROUTES ]] || missing+=("경로 파일 없음: $P3_ROUTES")
   [[ -n $P3_UR5_ARM_PARAMS && -f $P3_UR5_ARM_PARAMS ]] || missing+=("UR5 팔 현장값 파일 없음: ${P3_UR5_ARM_PARAMS:-(없음)}")
+  if [[ -n $P3_AMR_COMBINED ]]; then
+    [[ -f $P3_AMR_COMBINED ]] || missing+=("AMR 합본 USD 가 없다: $P3_AMR_COMBINED")
+    # 합본은 팔 params 가 다르다. 받침대용 파일로 띄우면 관절 이름과 밑동 기준이 어긋나 **조용히** 틀린다.
+    if [[ -f ${P3_UR5_ARM_PARAMS:-} ]]; then
+      grep -q 'ur_arm_' "$P3_UR5_ARM_PARAMS" \
+        || missing+=("AMR 합본인데 팔 params 에 ur_arm_* 관절 이름이 없다: $P3_UR5_ARM_PARAMS")
+      grep -q 'arm_base_frame_convention' "$P3_UR5_ARM_PARAMS" \
+        || missing+=("AMR 합본인데 팔 params 에 arm_base_frame_convention 이 없다: $P3_UR5_ARM_PARAMS")
+    fi
+  fi
   nav=$(nav_cmd); web=$(web_cmd)
   grep -qF -- "zones_file:=$zones" <<<"$nav" || missing+=("주행 명령의 zones_file 이 $P3_ZONES 가 아니다")
   grep -qF -- "routes_file:=$routes" <<<"$nav" || missing+=("주행 명령의 routes_file 이 $P3_ROUTES 가 아니다")
@@ -443,9 +462,10 @@ cmd_up() {
   need P3_DOMAIN P3_M0609 P3_DISPENSER_FILE
   [[ $P3_WORLD == emptyworld ]] && need P3_UR5_ARM_PARAMS
   validate_arm_mode || exit 2
+  # 설정 오류를 먼저 말한다. tmux 가 없는 기계에서도 이 확인은 돈다(시험이 그렇게 본다).
+  check_world_files || exit 2
   command -v tmux >/dev/null || { say "tmux 가 없다"; exit 2; }
   mkdir -p "$P3_LOG_DIR"
-  check_world_files || exit 2
   preflight || exit 3
   STAMP=$(date +%Y%m%d-%H%M%S)
   echo "$STAMP" > "$STAMP_FILE"
@@ -529,7 +549,7 @@ cmd_status() {
 
 cmd_env() {
   for name in P3_WORLD P3_DOMAIN P3_M0609 P3_DISPENSER_FILE P3_REPO P3_INSTALL P3_ORDER_POOL P3_ZONES \
-      P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_AUTO_ORDER P3_HEADLESS P3_ISAAC_PY \
+      P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_AUTO_ORDER P3_AMR_COMBINED P3_HEADLESS P3_ISAAC_PY \
       P3_ISAAC_BRIDGE_LIB P3_FASTDDS_PROFILE P3_WEB_PY P3_WEB_HOST P3_WEB_PORT P3_V2_SEED P3_RUN_HOST P3_LOG_DIR \
       P3_V2_GUARDED_MODULE_PATH P3_SESSION_PREFIX P3_SCREEN_SIZE P3_STAGE_ARGS P3_BROWSER P3_BROWSER_WIDTH P3_BROWSER_HEIGHT P3_WEB_QUERY \
       P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN P3_STAGE_READY P3_ARM_READY P3_STACK_READY; do
