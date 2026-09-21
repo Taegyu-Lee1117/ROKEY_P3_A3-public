@@ -295,7 +295,7 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 | `isaac_adapter` | `pick_notice` | `true` | 적재 픽을 `/isaac/pharmacy/pick_notice` 로 알린다 | `pick_notice` |
 | `isaac_adapter` | `belt_observation` | `false` | `BeltObservation` 변환(계약 11.6)을 켠다 | `belt_observation` |
 | `isaac_adapter` | `gripper_command_seq` | `false` | `GripperState`·`GripperCommand` 변환(계약 11.6)을 켠다 | `gripper_command_seq` |
-| `isaac_adapter` | `sim_pouches` | `false` | 시뮬 봉투 센서를 `/amr_1/sim/pouches` 로 옮긴다 | `sim_pouches` |
+| `isaac_adapter` | `sim_pouches` | `false` | 시뮬 봉투 센서를 `/amr_1/sim/pouches` 로 옮긴다. **구독 QoS 는 H(reliable·volatile·depth 1)** — 스테이지가 best effort 로 내면 한 건도 못 받는다 | `sim_pouches` |
 | `isaac_adapter` | `sim_tag_reads` | `false` | 시뮬 인식표 센서를 `/amr_1/sim/tag_reads` 로 옮긴다 | `sim_tag_reads` |
 | `isaac_adapter` | `isaac_missing_after_s` | `5.0` | 요청 토픽 구독자 0 이고 belt 무소식이 이만큼(wall) 넘으면 Isaac 이 안 보인다고 본다 | 아니오 |
 | `isaac_adapter` | `isaac_missing_warn_every_s` | `10.0` | 안 보이는 동안 WARN 간격(wall) | 아니오 |
