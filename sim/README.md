@@ -15,35 +15,35 @@ sim/
 
 ## 병원 배치 씬 (별도 자산)
 
-`scenes/hospital_layout.usda` 는 병원·컨베이어·조제기·로봇의 배치와 참조만 담은 텍스트 USD 다.
+`scenes/hospital_layout.usda` 는 병원·기존 컨베이어·조제기 배치와 참조만 담은 텍스트 USD 다.
 Isaac Collect Asset 이 복사한 NVIDIA 자산은 저장소에 넣지 않는다. 이 씬은 기존
 `pharmacy_stage.py` 와 별개이며 ROS 제어·계약 연결은 아직 없다.
-로봇은 M0609 기준으로 설계한다(재범 결정 9/18, #215 코멘트). 씬 파일에는 M0617 과 컨베이어·제어 그래프가
-그대로 있고, 우리 스테이지가 씬을 깔 때(`--preset hospital-v2`) M0617 과 씬 벨트 그래프를 끄고 씬 벨트 강체를
-멈춘다. 벨트는 우리 벨트를 쓴다. 현재 씬만으로 ROS 연결 완료를 주장하지 않는다.
+독립 실행 병원 씬에는 M0617 과 ROS `/clock` 그래프가 없으며, 맵의 기존 컨베이어와
+제어 그래프를 그대로 사용한다. 현재 씬만으로 ROS 전달 계약 연결 완료를 주장하지 않는다.
 
 팀 자작 자산은
 [`hospital-custom-assets-20260918.zip`](https://github.com/jaebeom/ROKEY_P3_A3/releases/download/assets/hospital-20260918/hospital-custom-assets-20260918.zip)에서
-아래 구조로 푼다. ZIP 은 브랜치에 중복으로 넣지 않는다.
+ZIP 을 각 PC의 `sim/outputs/hospital-custom-assets-20260918.zip` 에 둔다.
+`hospital_main.py` 가 무시 대상인 `sim/outputs/hospital_runtime/` 아래에 자동으로 푼다.
+ZIP 은 브랜치에 중복으로 넣지 않는다.
 해시는 [`scenes/hospital_assets.sha256`](scenes/hospital_assets.sha256)에 있다.
 
 ```text
 <custom-assets>/
-├── m0617/m0617/m0617.usd  # 같은 폴더의 SubUSDs 도 필요
 └── material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd
 ```
 
-Isaac 자산 루트는 `Isaac/`·`NVIDIA/` 하위 폴더를 가진 `Assets/Isaac/5.1`
-위치를 지정한다. 설치 환경의 로컬 경로나 접근 가능한 자산 서버 URL 을 쓴다.
-다음 명령은 그 경로를 채운 USD 를 만든다. 자작 모델 두 파일이 없으면 실패한다.
+기본 실행은 NVIDIA의 공식 Isaac Sim 5.1 자산 서버를 사용한다. 첫 실행에서 필요한
+병원·컨베이어 자산을 자동으로 받고 Kit 캐시에 보관하므로 두 PC에 별도 collected USD
+경로를 맞출 필요가 없다.
 
 ```bash
-python3 sim/standalone/prepare_hospital_scene.py --custom-assets /absolute/path/to/custom-assets --isaac-assets-root /absolute/path/to/Assets/Isaac/5.1 --output /tmp/p3-hospital.usda
+i_py sim/standalone/hospital_main.py
 ```
 
-Isaac Sim 에서 `/tmp/p3-hospital.usda` 를 열어 병원·컨베이어·machine·M0617
-자산이 표시되는지 확인한다. 명령과 로그는 새 L3 기록으로 남긴다.
-이 브랜치의 Isaac 실행은 미실행이다.
+인터넷이 없는 PC만 Complete Assets Pack의 `Assets/Isaac/5.1` 경로를
+`P3_HOSPITAL_ISAAC_ASSETS_ROOT`로 지정한다. 준비 과정과 선택 인자는
+[`standalone/hospital-standalone.md`](standalone/hospital-standalone.md)에 있다.
 
 ## 병원 씬 위에 조제실 얹기 (이식 준비, Isaac 미실행)
 

@@ -21,18 +21,27 @@ from p3sim import hospital_assets  # noqa: E402
 
 log = common.Logger("[conveyor_test]")
 
+DEFAULT_CUSTOM_ASSETS_ZIP = (
+    STANDALONE.parent / "outputs" / "hospital-custom-assets-20260918.zip"
+)
+DEFAULT_ISAAC_ASSETS_ROOT = (
+    os.environ.get("P3_HOSPITAL_ISAAC_ASSETS_ROOT")
+    or os.environ.get("P3_ISAAC_ASSETS_ROOT")
+    or "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1"
+)
+
 
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    source = parser.add_mutually_exclusive_group(required=True)
+    source = parser.add_mutually_exclusive_group()
     source.add_argument("--scene", type=Path,
                         help="prepared/collected hospital USD")
     source.add_argument("--custom-assets", type=Path,
                         help="custom asset root used by hospital_layout.usda")
     source.add_argument("--custom-assets-zip", type=Path,
-                        help="ZIP containing the custom hospital assets")
-    parser.add_argument("--isaac-assets-root",
-                        help="Assets/Isaac/5.1 root; needed with custom assets")
+                        help="custom asset ZIP (default: sim/outputs/hospital-custom-assets-20260918.zip)")
+    parser.add_argument("--isaac-assets-root", default=DEFAULT_ISAAC_ASSETS_ROOT,
+                        help="Assets/Isaac/5.1 root; defaults to the official Isaac 5.1 cloud assets")
     parser.add_argument("--runtime-dir", type=Path)
     parser.add_argument(
         "--sorter-config", type=Path,
@@ -71,8 +80,8 @@ def build_parser():
 def parse_args(argv=None):
     parser = build_parser()
     args, _unknown = parser.parse_known_args(argv)
-    if args.scene is None and not args.isaac_assets_root:
-        parser.error("--isaac-assets-root is required with custom assets")
+    if args.scene is None and args.custom_assets is None and args.custom_assets_zip is None:
+        args.custom_assets_zip = DEFAULT_CUSTOM_ASSETS_ZIP
     if args.settle_frames < 0:
         parser.error("--settle-frames must be zero or greater")
     return args
