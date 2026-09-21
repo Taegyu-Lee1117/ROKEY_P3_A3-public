@@ -27,7 +27,7 @@ BORROWED = ('_accept_pick', '_execute_pick', '_run_pick', '_interlock', '_wait_f
             '_wait_for_hold', '_stopped_outcome', '_publish_feedback', '_end_goal', 'set_gripper', 'gripper_closed',
             'dropped', 'base_stopped', 'gripper_holding', 'belt_state', 'latest_pouches', 'epoch', 'set_goal_active',
             'goal_active', 'fenced', 'generation', 'fence_moved', 'stop_homing', 'homing', 'feedback_lost',
-            'gripper_command_result', '_wait_for_command', '_wait_for_release')
+            'gripper_command_result', '_wait_for_command', '_wait_for_release', 'deck_slot_frame')
 
 
 class _Time:
@@ -97,6 +97,7 @@ class Rig:
         node._gripper_command_pub = None           # gripper_observation=bool(기본). state 경로는 별도 시험 파일
         node._placement_enabled = False             # placement_check_enabled=false(기본). 안착 확인은 별도 시험 파일
         node._deck_slot_prefix = SLOT_PREFIX
+        node._deck_slot_base = 0                     # deck_slot_frame_base 기본값(지금 동작)
         node._pick_timeout = 60.0
         node._detection_timeout = 5.0
         node._detection_max_age = 1.0
@@ -445,3 +446,51 @@ def test_accept_pick_checks_only_the_goal_shape(nodes, monkeypatch):
     assert r.node._accept_pick(_goal(arm, 'deck', -1)) == reject     # [계약 대기] 목적지를 goal 로 받으면 바뀐다
     r.node.set_goal_active(True)
     assert r.node._accept_pick(_goal(arm, 'belt', 0)) == reject
+
+
+# 칸 프레임 번호(deck_slot_frame_base) ------------------------------------------------
+
+def test_slot_frame_base_defaults_to_zero_so_the_frame_name_is_unchanged(nodes, monkeypatch):
+    """[현행 고정] 기본값 0 에서는 `target_slot` 을 그대로 쓴다. #332 가 고정한 동작이다."""
+    r, arm = rig(nodes, monkeypatch)
+    assert r.node._deck_slot_base == 0
+    assert r.node.deck_slot_frame(0) == f'{SLOT_PREFIX}0'
+    assert r.node.deck_slot_frame(4) == f'{SLOT_PREFIX}4'
+
+
+def test_slot_frame_base_one_maps_slot_zero_to_the_first_stage_frame(nodes, monkeypatch):
+    """Isaac 스테이지는 `deck_slot_1..N` 를 낸다. base 1 이 0 기반 `target_slot` 을 거기에 맞춘다."""
+    r, arm = rig(nodes, monkeypatch)
+    r.node._deck_slot_base = 1
+    assert r.node.deck_slot_frame(0) == f'{SLOT_PREFIX}1'
+    assert r.node.deck_slot_frame(4) == f'{SLOT_PREFIX}5'
+
+
+def test_slot_frame_base_one_places_into_the_shifted_frame(nodes, monkeypatch):
+    """base 1 에서 `target_slot=0` 픽이 `deck_slot_1` 에 놓고 그 이름으로 POUCH_LOADED 를 낸다."""
+    r, arm = rig(nodes, monkeypatch)
+    r.node._deck_slot_base = 1
+    r.ready_for_belt_pick()
+    handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.success is True and result.outcome == 'ok'
+    assert r.events[-1] == (arm.Event.POUCH_LOADED, ORDER, f'{SLOT_PREFIX}1')
+
+
+def test_slot_frame_base_one_refuses_the_last_slot_when_the_stage_has_no_such_frame(nodes, monkeypatch):
+    """base 1 이면 마지막 칸이 범위를 넘을 수 있다. 조용히 다른 칸에 놓지 않고 TF 없음으로 거부한다."""
+    r, arm = rig(nodes, monkeypatch)
+    r.node._deck_slot_base = 1
+    r.ready_for_belt_pick()
+    _handle, result = r.execute(_goal(arm, 'belt', 4))    # → deck_slot_5, 픽스처에는 0..4 뿐이다
+    assert result.success is False and result.outcome == 'not_detected'
+    assert r.events == [] and r.poses == []               # 조용히 다른 칸에 놓지 않는다
+
+
+def test_slot_frame_base_does_not_touch_the_cabinet_path(nodes, monkeypatch):
+    """target_slot 이 음수면 보관함 프레임이다. base 는 거기 끼어들지 않는다."""
+    r, arm = rig(nodes, monkeypatch)
+    r.node._deck_slot_base = 1
+    r.ready_for_belt_pick()
+    handle, result = r.execute(_goal(arm, 'belt', -1))
+    assert result.success is True
+    assert r.events[-1] == (arm.Event.POUCH_PLACED, ORDER, CABINET)
