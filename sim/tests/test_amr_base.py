@@ -872,20 +872,30 @@ class TrayAndArmMount(unittest.TestCase):
                 self.assertGreaterEqual(slot[axis] - margin, low, f"slot {slot} axis {axis}")
                 self.assertLessEqual(slot[axis] + margin, high, f"slot {slot} axis {axis}")
 
-    def test_the_outer_slot_has_room_for_the_arm_beside_the_lip(self):
-        """**자리1 이 y− 턱에 9 mm 까지 붙었다**(lap8 실측 8–10 mm, 비전 모델 9.3 mm).
+    def test_the_outer_slot_has_room_for_the_pouch_to_slide(self):
+        """바깥 자리에서 안쪽 면까지 **0.14 이상**. 봉투 반폭(0.035) + 낙하 산포(0.04) = 0.075 위의 여유다.
 
-        파지 자세 기하라 경유·접근높이로는 안 넓어진다. 고치는 길은 셋인데 둘은 나쁘다:
-        자리를 당기면 간격이 0.18 → 0.14 로 줄어 `slot_accept` ±0.09 와 겹치고(판정이 흐려진다),
-        판정 경계를 좁히면 정상 놓기가 떨어진다. **턱을 밖으로 미는 것만이 아무것도 안 흐린다.**
-
-        그래서 바깥 자리에서 안쪽 면까지 **0.14 이상**을 요구한다 — 봉투 반폭(0.035) + 낙하
-        산포(0.04) 로는 0.075 면 되지만, 나머지는 **팔이 들어갈 자리**다.
+        **팔이 들어갈 자리가 아니다.** 처음에 그렇게 적었다가 비전이 반증했다(9/21): 자리1 에서
+        제일 가까운 점은 턱 **옆면**이 아니라 **윗면**이고, link2 가 턱 위를 지난다. 그래서 폭을
+        0.56 → 0.64 로 넓혀도 팔 여유는 9 mm 그대로였다. 폭이 사는 것은 **봉투가 밀릴 여지**뿐이다.
+        팔 여유를 사는 것은 `lip` 이다(아래 시험).
         """
         (_lx, _hx), (low_y, high_y), _z = self.L.tray_inner_bounds(A.ASSET_BASE_TOP_Z)
         for slot in self.slots:
             self.assertGreaterEqual(slot[1] - low_y, 0.14, f"slot {slot} 와 y− 턱")
             self.assertGreaterEqual(high_y - slot[1], 0.14, f"slot {slot} 와 y+ 턱")
+
+    def test_the_lip_is_low_enough_for_the_arm_and_high_enough_for_the_pouch(self):
+        """턱 높이는 **자리1 팔 여유의 유일한 레버다** — 1 mm 낮추면 1 mm 늘어난다.
+
+        비전 9/21: 0.05 → 9 mm, 0.04 → 19 mm, 0.03 → 29 mm, 0.02 → 39 mm. link2 가 턱 **위를**
+        지나므로 가로로 넓히는 것은 아무것도 안 산다. 위(0.03)는 lap8 실측 9 mm 에 20 mm 를 더한다.
+        아래로는 봉투 두께의 **세 배**는 되어야 굴러 나가는 것을 막는다 — 봉투는 던지는 것이 아니라
+        놓는 것이고, 낙하 산포는 자리 간격과 `slot_accept` 가 본다.
+        """
+        lip = self.L.TRAY["lip"]
+        self.assertLessEqual(lip, 0.03, "턱이 높으면 자리1 에서 link2 가 그만큼 붙는다")
+        self.assertGreaterEqual(lip, 3 * 0.01, "봉투 두께의 세 배는 되어야 굴러 나가는 것을 막는다")
 
     def test_the_tray_fits_inside_the_measured_body(self):
         """트레이는 **실제 형상**이다. 계획 footprint(0.90)가 아니라 실측 bbox(0.793) 안이어야
