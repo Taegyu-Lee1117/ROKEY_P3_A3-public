@@ -321,14 +321,101 @@ def build_deck_on_base(stage, root, layout_module, slot_size, wall, count, centr
         cube.CreateDisplayColorAttr([tuple(box.color)])
         if box.kind == "fixed":
             UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
+    # 칸마다 프레임 프림. `deck_slot_N` 의 원점은 **칸 바닥 윗면 중심**이다(결정 23) — 바닥 큐브가
+    # 두께 `wall` 로 눌려 있으므로 로컬 z +0.5 가 그 면이다(받침대의 `ur5_cell` 과 같은 방식).
+    from . import layout as _layoutmod  # noqa: F401  (DECK_FRAME_CHILD 를 쓰는 곳을 분명히 한다)
+
+    frames = []
+    for index in range(count):
+        floor = f"{deck_root}/DeckSlot{index + 1}Floor"
+        if not stage.GetPrimAtPath(floor).IsValid():
+            log(f"WARN amr deck frame missing floor {floor}")
+            continue
+        top = UsdGeom.Xform.Define(stage, f"{floor}/{layout_module.DECK_FRAME_CHILD}")
+        top.AddTranslateOp().Set((0.0, 0.0, 0.5))
+        frames.append(str(top.GetPath()))
     # 밑동 축이 Rz(pi) 라 **밑동 기준으로는 x·y 부호가 뒤집힌다** — 칸 번호도 x 축에서 역순으로 보인다
     # (비전 9/21). 팔은 TF 로 받으니 저절로 맞지만 사람이 로그를 읽을 때 헷갈리는 자리라 같이 찍는다.
     shoulder_distance = [round(((s[0]) ** 2 + (s[1]) ** 2 + (s[2] - ASSET_SHOULDER_Z) ** 2) ** 0.5, 4)
                          for s in slots]
     log(f"amr deck parent={parent} local_centre={tuple(round(v, 4) for v in centre)} count={count} "
         f"boxes={len(boxes)} slots_local={[tuple(round(v, 4) for v in s) for s in slots]} "
-        f"shoulder_distance={shoulder_distance} (밑동 기준으로는 x·y 부호가 뒤집힌다)")
-    return (slots, deck_root)
+        f"shoulder_distance={shoulder_distance} frames={len(frames)} "
+        f"(밑동 기준으로는 x·y 부호가 뒤집힌다)")
+    return (slots, deck_root, frames)
+
+
+def publish_tf(stage, root, graph_path, deck_frames, namespace="/amr_1", log=print):
+    """합본의 로봇 링크 TF. **받침대 경로에는 있고 합본에는 없던 것**이다(회차 lap1, 9/21).
+
+    받침대에서는 `ur5_cell.add_camera_and_tf` 가 TF 를 냈는데, 합본은 그 셀을 안 만든다. 그래서
+    `amr_1/ur_arm_base_link` 도 `amr_1/deck_slot_*` 도 TF 트리에 **한 줄도 안 나갔고**, 팔이
+    `놓을 곳 TF 없음` 으로 ⑤에서 닫혔다. 흡착이 없던 것과 **같은 뿌리**다.
+
+    부모는 `amr_1/base_link` 다 — 그 프레임의 작성자는 base_driver 이고(계약 420–434줄), 우리는 그
+    **아래에** 자기 링크를 붙인다(계약 454–458줄). 부모 프레임 이름은 문자열이라 작성자가 겹치지 않는다.
+    """
+    import usdrt
+    import omni.graph.core as og
+    from pxr import Sdf, Usd, UsdGeom
+
+    base = stage.GetPrimAtPath(f"{root}/{DECK_PARENT_LINK}")
+    arm_base = stage.GetPrimAtPath(f"{root}/{DECK_PARENT_LINK}/{ARM_BASE_FRAME}")
+    if not base.IsValid() or not arm_base.IsValid():
+        log(f"WARN amr tf not published: need {base.GetPath()} and {ARM_BASE_FRAME}")
+        return []
+
+    def name_it(prim, frame):
+        prim.CreateAttribute("isaac:nameOverride", Sdf.ValueTypeNames.String).Set(frame)
+
+    ns = namespace.strip("/")
+    name_it(base, f"{ns}/{DECK_PARENT_LINK}")        # 부모 프레임 이름만 맞춘다(작성자는 base_driver)
+    name_it(arm_base, f"{ns}/{ARM_BASE_FRAME}")
+    static = [str(arm_base.GetPath())]
+    for index, path in enumerate(deck_frames):
+        prim = stage.GetPrimAtPath(path)
+        if prim.IsValid():
+            name_it(prim, f"{ns}/deck_slot_{index + 1}")
+            static.append(path)
+    dynamic = []
+    for prim in Usd.PrimRange(stage.GetPrimAtPath(root)):
+        short = prim.GetName()
+        if short.startswith("ur_arm_") and short.endswith("_link") and UsdGeom.Xformable(prim):
+            name_it(prim, f"{ns}/{short}")
+            dynamic.append(str(prim.GetPath()))
+
+    keys = og.Controller.Keys
+    og.Controller.edit(
+        {"graph_path": graph_path, "evaluator_name": "execution"},
+        {
+            keys.CREATE_NODES: [
+                ("Tick", "omni.graph.action.OnPlaybackTick"),
+                ("Time", "isaacsim.core.nodes.IsaacReadSimulationTime"),
+                ("TfStatic", "isaacsim.ros2.bridge.ROS2PublishTransformTree"),
+                ("TfDynamic", "isaacsim.ros2.bridge.ROS2PublishTransformTree"),
+            ],
+            keys.CONNECT: [
+                ("Tick.outputs:tick", "TfStatic.inputs:execIn"),
+                ("Tick.outputs:tick", "TfDynamic.inputs:execIn"),
+                ("Time.outputs:simulationTime", "TfStatic.inputs:timeStamp"),
+                ("Time.outputs:simulationTime", "TfDynamic.inputs:timeStamp"),
+            ],
+            keys.SET_VALUES: [
+                ("Time.inputs:resetOnStop", False),
+                ("TfStatic.inputs:parentPrim", [usdrt.Sdf.Path(str(base.GetPath()))]),
+                ("TfStatic.inputs:targetPrims", [usdrt.Sdf.Path(path) for path in static]),
+                ("TfStatic.inputs:topicName", "tf_static"),
+                ("TfStatic.inputs:staticPublisher", True),
+                ("TfDynamic.inputs:parentPrim", [usdrt.Sdf.Path(str(base.GetPath()))]),
+                ("TfDynamic.inputs:targetPrims", [usdrt.Sdf.Path(path) for path in dynamic]),
+                ("TfDynamic.inputs:topicName", "tf"),
+            ],
+        },
+    )
+    log(f"amr tf parent={ns}/{DECK_PARENT_LINK} static={len(static)} dynamic={len(dynamic)} "
+        f"frames={[f'{ns}/{ARM_BASE_FRAME}'] + [f'{ns}/deck_slot_{i + 1}' for i in range(len(deck_frames))]} "
+        f"(부모 프레임의 작성자는 base_driver 다 — 우리는 그 아래에 붙인다)")
+    return static + dynamic
 
 
 def _local_translation(stage, parent_path, child_path):

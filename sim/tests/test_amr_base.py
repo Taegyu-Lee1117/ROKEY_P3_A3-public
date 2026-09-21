@@ -590,6 +590,42 @@ class CombinedArgumentName(unittest.TestCase):
         self.assertIn("ridgeback_ur5.usd", source)
 
 
+class CombinedTf(unittest.TestCase):
+    """합본 경로에 **로봇 링크 TF 가 하나도 없었다**(회차 lap1, 9/21).
+
+    받침대에서는 `ur5_cell.add_camera_and_tf` 가 냈는데 합본은 그 셀을 안 만든다. 그래서
+    `amr_1/ur_arm_base_link` 도 `amr_1/deck_slot_*` 도 트리에 안 나갔고, 팔이 `놓을 곳 TF 없음` 으로
+    ⑤에서 닫혔다. **흡착이 없던 것과 같은 뿌리다** — 받침대 셀에 달린 것을 합본으로 안 옮겼다.
+    """
+
+    def setUp(self):
+        self.source = (STANDALONE / "p3sim/amr_base.py").read_text()
+        self.stage_source = (STANDALONE / "pharmacy_stage.py").read_text()
+
+    def test_the_parent_is_the_mobile_base_not_map(self):
+        """계약 #423: `map →` 은 **받침대 조합에서만**이다. 합본에서는 `amr_1/base_link` 아래다."""
+        self.assertIn('name_it(base, f"{ns}/{DECK_PARENT_LINK}")', self.source)
+        self.assertNotIn("PARENT_FRAME", self.source)
+
+    def test_the_deck_slots_get_frame_prims(self):
+        """상자만 있고 프레임 프림이 없으면 낼 것이 없다."""
+        self.assertIn("layout_module.DECK_FRAME_CHILD", self.source)
+        self.assertIn('f"{ns}/deck_slot_{index + 1}"', self.source)
+
+    def test_the_arm_links_are_dynamic_and_the_rest_static(self):
+        """팔은 움직이고 상판·밑동은 베이스에 붙박여 있다."""
+        self.assertIn('("TfDynamic.inputs:topicName", "tf")', self.source)
+        self.assertIn('("TfStatic.inputs:staticPublisher", True)', self.source)
+
+    def test_the_stage_calls_it_only_for_the_combined_asset(self):
+        self.assertIn("if args.amr_combined and amr_deck_frames:", self.stage_source)
+        self.assertIn("amrlib.publish_tf(stage, AMR_ROOT,", self.stage_source)
+
+    def test_a_tf_failure_does_not_stop_the_stage(self):
+        """TF 가 없으면 팔이 못 놓지만 장면은 돌아야 원인을 본다."""
+        self.assertIn("WARN amr tf disabled reason=", self.stage_source)
+
+
 class CombinedSuction(unittest.TestCase):
     """합본 경로에 흡착이 **없었다.** 받침대 셀에 달려 있는데 합본은 그 셀을 안 만든다(9/21).
 
@@ -703,10 +739,16 @@ class StageWiring(unittest.TestCase):
         것과 odom 토픽이 없는 것을 본다.
         """
         self.assertNotIn("/odom", self.source)
-        # 산문에 'odom' 이 나오는 것은 설명이다. 내는 쪽(발행자·TF 노드·메시지 타입)이 없는지 본다.
         base_source = (STANDALONE / "p3sim/amr_base.py").read_text()
-        for needle in ("TransformTree", "tf_static", "Odometry", "create_publisher"):
+        # 합본에서는 **로봇 링크** TF 를 낸다(계약 454–458줄: `amr_1/base_link` 아래). 그건 허용이다.
+        # 금지는 `odom`·`map` 을 내는 것과 `amr_1/base_link` **자체**를 child 로 내는 것이다.
+        for needle in ("Odometry", "create_publisher"):
             self.assertNotIn(needle, base_source, needle)
+        for forbidden in ('"odom"', "/odom", "map →", 'nameOverride"), "map"'):
+            self.assertNotIn(forbidden, base_source, forbidden)
+        # base_link 는 **부모로만** 쓴다 — targetPrims 에 들어가면 작성자가 둘이 된다.
+        self.assertIn('("TfStatic.inputs:parentPrim", [usdrt.Sdf.Path(str(base.GetPath()))])', base_source)
+        self.assertNotIn("static = [str(base.GetPath())]", base_source)
 
 
 if __name__ == "__main__":

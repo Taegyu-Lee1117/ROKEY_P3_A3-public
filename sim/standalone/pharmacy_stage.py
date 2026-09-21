@@ -743,7 +743,8 @@ def run(args):
         canisters = None
         amr = None
         amr_suction = None
-        amr_slots = []   # 합본 상판의 칸 중심(base_link 로컬). 세계 좌표는 쓸 때 변환한다
+        amr_slots = []
+        amr_deck_frames = []   # 합본 상판의 칸 중심(base_link 로컬). 세계 좌표는 쓸 때 변환한다
         zones_state = {"paths": []}
         if not args.no_room:
             with common.step(log, "build_room"):
@@ -770,7 +771,7 @@ def run(args):
                         # 장착 오프셋만큼 조용히 어긋난다.
                         amrlib.build_arm_base_frame(stage, AMR_ROOT, log)
                         # 상판은 베이스 링크의 자식 충돌체로 얹는다 — 월드 고정이면 AMR 이 가도 남는다.
-                        amr_slots, _deck_root = amrlib.build_deck_on_base(
+                        amr_slots, _deck_root, amr_deck_frames = amrlib.build_deck_on_base(
                             stage, AMR_ROOT, roomlib, ROOM["deck_slot_size"], ROOM["deck_wall"],
                             args.deck_count, log=log)
                     amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log, articulation_path=art_path)
@@ -862,6 +863,14 @@ def run(args):
                                                world_root=zoneslib.parent_prim(stage, STAGE_ROOT))
                 except common.StepError as error:
                     log(f"ur5 camera_and_tf disabled reason={error}; the UR5 still runs")
+        if args.amr_combined and amr_deck_frames:
+            # 합본의 로봇 링크 TF. 받침대에서는 `ur5_cell` 이 냈는데 그 셀을 안 만드니 여기서 낸다 —
+            # 없으면 팔이 `놓을 곳 TF 없음` 으로 ⑤에서 닫힌다(회차 lap1).
+            try:
+                with common.step(log, "amr_tf"):
+                    amrlib.publish_tf(stage, AMR_ROOT, f"{AMR_ROOT}/TfGraph", amr_deck_frames, log=log)
+            except Exception as error:  # TF 가 없으면 팔이 못 놓지만 장면은 돈다
+                log(f"WARN amr tf disabled reason={type(error).__name__}: {error}")
         if zones_state["paths"] and args.zones_tf:
             # 구역 프레임은 로봇과 무관하게 나간다(계약 3절). 실패해도 스테이지는 계속 돈다.
             try:
