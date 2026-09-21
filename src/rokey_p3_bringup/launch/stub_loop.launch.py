@@ -115,6 +115,10 @@ def generate_launch_description():
         'max_requests', default_value='1',
         description='발행기가 보낼 요청 수. 스텁 한 바퀴는 1건이다. 0 이면 주문 풀 전부'))
     arguments.append(DeclareLaunchArgument(
+        'use_order_generator', default_value='true',
+        description='자동 주문 발행기를 띄운다. false 면 요청은 웹·curl 로만 들어온다. '
+                    '**max_requests:=0 은 "끔" 이 아니라 "주문 풀 전부" 다** — 끄려면 이 인자를 쓴다'))
+    arguments.append(DeclareLaunchArgument(
         'log_dir', default_value='',
         description='run 기록 위치. 비우면 $ROS_HOME/rokey_p3/runs'))
     arguments.append(DeclareLaunchArgument(
@@ -217,6 +221,7 @@ def generate_launch_description():
              }]),
         Node(package='rokey_p3_orchestrator', executable='order_generator',
              name='order_generator', output='screen',
+             condition=IfCondition(LaunchConfiguration('use_order_generator')),
              parameters=sim_time + [{**pool, 'max_requests': ParameterValue(
                  LaunchConfiguration('max_requests'), value_type=int)}]),
         Node(package='rokey_p3_orchestrator', executable='event_logger',
