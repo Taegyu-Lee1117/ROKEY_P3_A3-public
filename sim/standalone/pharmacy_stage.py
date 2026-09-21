@@ -204,6 +204,12 @@ def build_parser():
     parser.add_argument("--full-loop", action="store_true",
                         help="K1: add the corridor, one ward (bed + cabinet + tag) and the AMR docks, and "
                              "publish the contract 3 zone frames. All sizes are placeholders (source: 임시)")
+    parser.add_argument("--zones-tf", action="store_true",
+                        help="diagnostic: publish the zone frames on /tf_static from this stage. **Off by default** "
+                             "— the contract's single writer is navigation's zones_tf (v1 59, 436-442). Only for "
+                             "scene-only runs with no ROS stack. The names differ from the contract "
+                             "(bed_a1_cabinet, not bed_a1/cabinet): Isaac names frames after prims and a prim name "
+                             "cannot contain '/'. Never on in a full-loop run")
     parser.add_argument("--amr", action="store_true",
                         help="K2: add the AMR mobile base as a dummy 3-axis joint (x, y, yaw) driven by velocity. "
                              "Subscribes /amr_1/base/joint_command, publishes /amr_1/joint_states. No odom, no TF — "
@@ -740,11 +746,12 @@ def run(args):
                         cell.add_camera_and_tf(1.0 / args.render_dt)
                 except common.StepError as error:
                     log(f"ur5 camera_and_tf disabled reason={error}; the UR5 still runs")
-        if zones_state["paths"]:
+        if zones_state["paths"] and args.zones_tf:
             # 구역 프레임은 로봇과 무관하게 나간다(계약 3절). 실패해도 스테이지는 계속 돈다.
             try:
                 with common.step(log, "zones_tf"):
-                    zoneslib.publish(stage, f"{STAGE_ROOT}/ZoneGraph", STAGE_ROOT, zones_state["paths"], log)
+                    parent = zoneslib.parent_prim(stage, STAGE_ROOT)  # 이름이 map 인 프림이어야 frame_id 가 map 이다
+                    zoneslib.publish(stage, f"{STAGE_ROOT}/ZoneGraph", parent, zones_state["paths"], log)
             except Exception as error:  # 진단 발행이 스테이지를 끝내면 안 된다
                 log(f"zones tf_static disabled reason={type(error).__name__}: {error}; the stage still runs")
         parking = pouch.parking_positions(args.pouch_pool, args.parking_origin, 0.15, args.pouch_size[2] / 2.0)
@@ -793,22 +800,34 @@ def run(args):
                 return None
 
         contact_watch = None
-        if arm is not None and not args.no_contact_log:
+        if not args.no_contact_log:
+            # K3 판정선이 "접촉 0" 이라 **팔이 없어도** 감시가 돌아야 한다(작전 9/21: emptyworld-loop 에서
+            # 꺼져 있었다). 감시할 몸체가 하나도 없으면 켜지 않는다.
             from pxr import Usd, UsdPhysics
 
-            bodies = [str(p.GetPath()) for p in Usd.PrimRange(stage.GetPrimAtPath(arm["root"]))
-                      if p.HasAPI(UsdPhysics.RigidBodyAPI)]
+            def rigid_bodies_under(root):
+                prim = stage.GetPrimAtPath(root)
+                if not prim.IsValid():
+                    return []
+                return [str(p.GetPath()) for p in Usd.PrimRange(prim) if p.HasAPI(UsdPhysics.RigidBodyAPI)]
+
+            bodies = rigid_bodies_under(arm["root"]) if arm is not None else []
             if cell is not None and args.ur5_contact_log:
-                bodies += [str(p.GetPath()) for p in Usd.PrimRange(stage.GetPrimAtPath(cell.prim_path))
-                           if p.HasAPI(UsdPhysics.RigidBodyAPI)]
+                bodies += rigid_bodies_under(cell.prim_path)
+            if amr is not None:
+                bodies += rigid_bodies_under(AMR_ROOT)  # 베이스 ↔ 고정 상자
             if canisters:
                 if layout["v2"] is None:
                     bodies.append(canisters[tuple(args.pick_cell)][0])
                 else:
                     bodies += [path for path, _obj in canisters.values()]
-            contact_watch = diag.watch_contacts(stage, bodies, log, lambda: sim_clock["last"],
-                                                every_s=args.contact_log_every_s,
-                                                ignore_inside=arm["root"] + "/")
+            if bodies:
+                # 로봇 자기 링크끼리의 접촉은 뺀다. 팔이 없으면 뺄 것도 없다.
+                contact_watch = diag.watch_contacts(stage, bodies, log, lambda: sim_clock["last"],
+                                                    every_s=args.contact_log_every_s,
+                                                    ignore_inside=(arm["root"] + "/") if arm is not None else None)
+            else:
+                log("contact_watch off: no bodies to watch (no --robot-usd, --ur5-contact-log or --amr)")
         def log_surface(when):
             """Review A4 "확인 실험 2": read-only belt body snapshot (attributes, composed world axes)."""
             try:

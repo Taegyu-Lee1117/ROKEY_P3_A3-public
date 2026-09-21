@@ -221,6 +221,59 @@ class ZonesYaml(unittest.TestCase):
         self.assertNotIn("bed_a1/cabinet", self.doc["zones"])
 
 
+class ZoneTfIsDiagnosticOnly(unittest.TestCase):
+    """구역 TF 의 계약 단일 작성자는 주행의 `zones_tf` 다(계약 v1 59·436–442줄).
+
+    스테이지가 같이 내면 한 변환의 작성자가 둘이 된다 — 계약 3절 위반이다. 실습23a 에서 스테이지가
+    `P3Pharmacy` 아래로 내고 있던 것이 드러났다. 그래서 기본을 끄고, 켤 때도 부모를 `map` 으로 둔다.
+    """
+
+    def setUp(self):
+        sys.path.insert(0, str(STANDALONE))
+        import pharmacy_stage
+
+        self.stage = pharmacy_stage
+        self.source = (STANDALONE / "pharmacy_stage.py").read_text()
+
+    def test_it_is_off_by_default_and_in_the_empty_world_preset(self):
+        self.assertFalse(self.stage.parse_args([]).zones_tf)
+        self.assertFalse(self.stage.parse_args(["--preset", "emptyworld-loop"]).zones_tf)
+
+    def test_the_flag_turns_it_on(self):
+        self.assertTrue(self.stage.parse_args(["--zones-tf"]).zones_tf)
+
+    def test_publishing_is_gated_on_the_flag(self):
+        self.assertIn('zones_state["paths"] and args.zones_tf', self.source)
+
+    def test_the_parent_frame_is_map_not_the_stage_root(self):
+        """프림 이름이 곧 프레임 이름이다. 스테이지 루트를 주면 frame_id 가 `P3Pharmacy` 로 나간다."""
+        self.assertEqual(Z.PARENT_FRAME, "map")
+        self.assertIn("zoneslib.parent_prim(stage, STAGE_ROOT)", self.source)
+
+    def test_the_module_says_the_names_differ_from_the_contract(self):
+        """`bed_a1/cabinet`(계약) vs `bed_a1_cabinet`(여기). 프림 이름에 `/` 를 못 쓴다."""
+        source = (STANDALONE / "p3sim/zones.py").read_text()
+        self.assertIn("bed_a1/cabinet", source)
+        self.assertIn("zones_tf", source)
+
+
+class ContactWatch(unittest.TestCase):
+    """K3 판정선이 "접촉 0" 이다. 팔이 없는 빈월드에서도 감시가 돌아야 한다(작전 9/21: 꺼져 있었다)."""
+
+    def setUp(self):
+        self.source = (STANDALONE / "pharmacy_stage.py").read_text()
+
+    def test_it_no_longer_requires_the_m0609_arm(self):
+        self.assertNotIn("if arm is not None and not args.no_contact_log:", self.source)
+
+    def test_the_amr_bodies_are_watched(self):
+        self.assertIn("rigid_bodies_under(AMR_ROOT)", self.source)
+
+    def test_it_says_so_when_there_is_nothing_to_watch(self):
+        """조용히 꺼지면 "접촉 0" 이 "감시가 없었다" 와 구별되지 않는다."""
+        self.assertIn("contact_watch off: no bodies to watch", self.source)
+
+
 class ZoneFrames(unittest.TestCase):
     """스테이지가 tf_static 으로 내는 구역 프레임."""
 
