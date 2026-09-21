@@ -69,10 +69,14 @@ class ScriptTests(unittest.TestCase):
         seen = set()
         for route in (1, 2, 3, 4):
             expected = SCRIPT._expected(config, route, sorter.ROUTES)
-            self.assertEqual(2, len(expected))
-            direction = expected[config["junction_7"]["direction_attribute"]]
-            self.assertIn(direction, ([-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]))
-            seen.add(json.dumps(expected, sort_keys=True))
+            self.assertEqual(3, len(expected))
+            states = tuple(expected[config[name]["reroute_attribute"]]
+                           for name in sorter.JUNCTIONS)
+            self.assertIn(states, ((True, False, False),
+                                   (False, True, False),
+                                   (False, False, True),
+                                   (False, False, False)))
+            seen.add(states)
         self.assertEqual(4, len(seen))  # four outlets, four different settings
 
     def test_plain(self):

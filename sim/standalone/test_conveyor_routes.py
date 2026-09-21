@@ -17,6 +17,7 @@ sys.path.insert(0, str(STANDALONE))
 
 from p3sim import common  # noqa: E402
 from p3sim import hospital_assets  # noqa: E402
+from p3sim import sorter  # noqa: E402
 
 
 log = common.Logger("[conveyor_test]")
@@ -98,12 +99,10 @@ def _plain(value):
 
 
 def _expected(config, route, routes):
-    direction_7, junction_name, branch = routes[route]
+    active_junction = routes[route]
     return {
-        config["junction_7"]["direction_attribute"]:
-            config["junction_7"]["values"][direction_7],
-        config[junction_name]["reroute_attribute"]:
-            bool(config[junction_name]["values"][branch]),
+        config[name]["reroute_attribute"]: name == active_junction
+        for name in sorter.JUNCTIONS
     }
 
 
@@ -145,7 +144,7 @@ def main(argv=None):
     try:
         import numpy as np
         from isaacsim.core.prims import SingleRigidPrim
-        from p3sim import hospital_scene, sorter
+        from p3sim import hospital_scene
 
         world, stage = hospital_scene.load(
             simulation_app,

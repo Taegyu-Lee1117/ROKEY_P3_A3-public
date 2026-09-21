@@ -7,8 +7,8 @@
                 double radius = 5
             }
             dictionary Perspective = {
-                double3 position = (25.406059224798174, -15.991925198604951, 24.96961113252113)
-                double3 target = (-24.142456642891144, 37.89349119382495, -7.975123141176958)
+                double3 position = (-8.458204152857219, 12.901602874726894, 20.796427082266987)
+                double3 target = (7.439418527452622, 7.80762455653071, -50.351657327392275)
             }
             dictionary Right = {
                 double3 position = (0, -5, 0)
@@ -42,7 +42,7 @@
             int version = 1
         }
         dictionary omni_layer = {
-            string authoring_layer = "./hopital_custome.usd"
+            string authoring_layer = "./hospital_customev2.usd"
             dictionary locked = {
             }
             dictionary muteness = {
@@ -244,200 +244,14 @@ def Xform "World"
         double3 xformOp:translate = (-0.4269774779472514, 3.124623573903333, 0)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
 
-        def Xform "ConveyorTrack_07" (
-            prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Props/Conveyors/ConveyorBelt_A24.usd@
-        )
-        {
-            quatd xformOp:orient = (1, 0, 0, 0)
-            double3 xformOp:scale = (1, 1, 1)
-            double3 xformOp:translate = (-8.183930260400931, 9.382969954525407, 0)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-
-            def OmniGraph "ConveyorBeltGraph"
-            {
-                token evaluationMode = "Automatic"
-                token evaluator:type = "execution"
-                token fabricCacheBacking = "StageWithoutHistory"
-                int2 fileFormatVersion = (1, 9)
-                custom float graph:variable:Velocity = 0.5 (
-                    customData = {
-                        token scope = "private"
-                    }
-                    displayName = "Velocity"
-                )
-                token pipelineStage = "pipelineStageSimulation"
-
-                def OmniGraphNode "OnTick"
-                {
-                    token node:type = "omni.graph.action.OnPlaybackTick"
-                    int node:typeVersion = 2
-                    custom double outputs:deltaSeconds
-                    custom double outputs:frame
-                    custom uint outputs:tick (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    custom double outputs:time
-                }
-
-                def OmniGraphNode "ConveyorNode"
-                {
-                    custom float2 inputs:animateDirection = (1, 0)
-                    custom float inputs:animateScale = 0.5
-                    custom bool inputs:animateTexture
-                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_07/Belt> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom bool inputs:curved = 0
-                    custom float inputs:delta
-                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_07/ConveyorBeltGraph/OnTick.outputs:deltaSeconds>
-                    custom float3 inputs:direction = (-1, 0, 0)
-                    custom bool inputs:enabled
-                    custom uint inputs:onStep (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_07/ConveyorBeltGraph/OnTick.outputs:tick>
-                    custom float inputs:velocity
-                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_07/ConveyorBeltGraph/read_speed.outputs:value>
-                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
-                    int node:typeVersion = 1
-                }
-
-                def OmniGraphNode "read_speed"
-                {
-                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_07/ConveyorBeltGraph> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom token inputs:targetPath
-                    custom token inputs:variableName = "Velocity"
-                    token node:type = "omni.graph.core.ReadVariable"
-                    int node:typeVersion = 2
-                    custom token outputs:value
-                }
-            }
-
-            def OmniGraph "ConveyorBeltGraph_01"
-            {
-                token evaluationMode = "Automatic"
-                token evaluator:type = "execution"
-                token fabricCacheBacking = "StageWithoutHistory"
-                int2 fileFormatVersion = (1, 9)
-                custom float graph:variable:Velocity = 0.5 (
-                    customData = {
-                        token scope = "private"
-                    }
-                    displayName = "Velocity"
-                )
-                token pipelineStage = "pipelineStageSimulation"
-
-                def OmniGraphNode "OnTick"
-                {
-                    token node:type = "omni.graph.action.OnPlaybackTick"
-                    int node:typeVersion = 2
-                    custom double outputs:deltaSeconds
-                    custom double outputs:frame
-                    custom uint outputs:tick (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    custom double outputs:time
-                }
-
-                def OmniGraphNode "ConveyorNode"
-                {
-                    custom float2 inputs:animateDirection = (1, 0)
-                    custom float inputs:animateScale = 0.5
-                    custom bool inputs:animateTexture
-                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_07/Belt_01> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom bool inputs:curved = 0
-                    custom float inputs:delta
-                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_07/ConveyorBeltGraph_01/OnTick.outputs:deltaSeconds>
-                    custom float3 inputs:direction = (1, 0, 0)
-                    custom bool inputs:enabled
-                    custom uint inputs:onStep (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_07/ConveyorBeltGraph_01/OnTick.outputs:tick>
-                    custom float inputs:velocity
-                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_07/ConveyorBeltGraph_01/read_speed.outputs:value>
-                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
-                    int node:typeVersion = 1
-                }
-
-                def OmniGraphNode "read_speed"
-                {
-                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_07/ConveyorBeltGraph_01> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom token inputs:targetPath
-                    custom token inputs:variableName = "Velocity"
-                    token node:type = "omni.graph.core.ReadVariable"
-                    int node:typeVersion = 2
-                    custom token outputs:value
-                }
-            }
-
-            over "Belt" (
-                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
-            )
-            {
-                vector3f physxSurfaceVelocity:surfaceVelocity = (-0.5, -0, -0)
-                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
-                float3 xformOp:rotateXYZ = (0, 0, 0)
-                float3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (1.9999983000000001, 0, 1.7610122000000001)
-                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
-            }
-
-            over "Belt_01" (
-                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
-            )
-            {
-                vector3f physxSurfaceVelocity:surfaceVelocity = (0.5, 0, 0)
-                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
-            }
-        }
-
         def Xform "ConveyorTrack_06" (
             prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Props/Conveyors/ConveyorBelt_A09.usd@
         )
         {
-            quatd xformOp:orient = (6.123233995736766e-17, 0, 0, 1)
+            quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
             double3 xformOp:rotateXYZ = (0, 0, 0)
             double3 xformOp:scale = (1, 1, 1)
-            double3 xformOp:translate = (-11.539739999511825, 13.424779723135378, 0)
+            double3 xformOp:translate = (-18.80242779849319, 17.510181664237095, 0)
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
 
             def OmniGraph "ConveyorBeltGraph"
@@ -525,485 +339,13 @@ def Xform "World"
                 vector3f physxSurfaceVelocity:surfaceVelocity = (-0.5, -0, -0)
                 bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
             }
-        }
 
-        def Xform "ConveyorTrack_05" (
-            prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Props/Conveyors/ConveyorBelt_A06.usd@
-        )
-        {
-            quatd xformOp:orient = (6.123233995736766e-17, 0, 0, 1)
-            double3 xformOp:scale = (1, 1, 1)
-            double3 xformOp:translate = (-12.165522648275335, 9.375108151496452, 0)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-
-            def OmniGraph "ConveyorBeltGraph"
+            over "SM_ConveyorBelt_A09_02"
             {
-                token evaluationMode = "Automatic"
-                token evaluator:type = "execution"
-                token fabricCacheBacking = "StageWithoutHistory"
-                int2 fileFormatVersion = (1, 9)
-                custom float graph:variable:Velocity = 0.5 (
-                    customData = {
-                        token scope = "private"
-                    }
-                    displayName = "Velocity"
-                )
-                token pipelineStage = "pipelineStageSimulation"
-
-                def OmniGraphNode "OnTick"
-                {
-                    token node:type = "omni.graph.action.OnPlaybackTick"
-                    int node:typeVersion = 2
-                    custom double outputs:deltaSeconds
-                    custom double outputs:frame
-                    custom uint outputs:tick (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    custom double outputs:time
-                }
-
-                def OmniGraphNode "ConveyorNode"
-                {
-                    custom float2 inputs:animateDirection = (1, 0)
-                    custom float inputs:animateScale = 0.5
-                    custom bool inputs:animateTexture
-                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_05/Belt> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom bool inputs:curved = 0
-                    custom float inputs:delta
-                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_05/ConveyorBeltGraph/OnTick.outputs:deltaSeconds>
-                    custom float3 inputs:direction = (1, 0, 0)
-                    custom bool inputs:enabled
-                    custom uint inputs:onStep (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_05/ConveyorBeltGraph/OnTick.outputs:tick>
-                    custom float inputs:velocity
-                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_05/ConveyorBeltGraph/read_speed.outputs:value>
-                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
-                    int node:typeVersion = 1
-                }
-
-                def OmniGraphNode "read_speed"
-                {
-                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_05/ConveyorBeltGraph> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom token inputs:targetPath
-                    custom token inputs:variableName = "Velocity"
-                    token node:type = "omni.graph.core.ReadVariable"
-                    int node:typeVersion = 2
-                    custom token outputs:value
-                }
-            }
-
-            over "Belt" (
-                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
-            )
-            {
-                vector3f physxSurfaceVelocity:surfaceVelocity = (0.5, 0, 0)
-                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
-            }
-        }
-
-        def Xform "ConveyorTrack" (
-            prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Props/Conveyors/ConveyorBelt_A03.usd@
-        )
-        {
-            quatd xformOp:orient = (6.123233995736766e-17, 0, 0, 1)
-            double3 xformOp:scale = (1, -1, 1)
-            double3 xformOp:translate = (-14.153554330222438, 9.384812150270808, 0)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-
-            def OmniGraph "ConveyorBeltGraph"
-            {
-                token evaluationMode = "Automatic"
-                token evaluator:type = "execution"
-                token fabricCacheBacking = "StageWithoutHistory"
-                int2 fileFormatVersion = (1, 9)
-                custom float graph:variable:Velocity = 0.5 (
-                    customData = {
-                        token scope = "private"
-                    }
-                    displayName = "Velocity"
-                )
-                token pipelineStage = "pipelineStageSimulation"
-
-                def OmniGraphNode "OnTick"
-                {
-                    token node:type = "omni.graph.action.OnPlaybackTick"
-                    int node:typeVersion = 2
-                    custom double outputs:deltaSeconds
-                    custom double outputs:frame
-                    custom uint outputs:tick (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    custom double outputs:time
-                }
-
-                def OmniGraphNode "ConveyorNode"
-                {
-                    custom float2 inputs:animateDirection = (1, 0)
-                    custom float inputs:animateScale = 0.5
-                    custom bool inputs:animateTexture
-                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack/Belt> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom bool inputs:curved = 1
-                    custom float inputs:delta
-                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack/ConveyorBeltGraph/OnTick.outputs:deltaSeconds>
-                    custom float3 inputs:direction = (0, 0, -37)
-                    custom bool inputs:enabled
-                    custom uint inputs:onStep (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack/ConveyorBeltGraph/OnTick.outputs:tick>
-                    custom float inputs:velocity
-                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack/ConveyorBeltGraph/read_speed.outputs:value>
-                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
-                    int node:typeVersion = 1
-                }
-
-                def OmniGraphNode "read_speed"
-                {
-                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack/ConveyorBeltGraph> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom token inputs:targetPath
-                    custom token inputs:variableName = "Velocity"
-                    token node:type = "omni.graph.core.ReadVariable"
-                    int node:typeVersion = 2
-                    custom token outputs:value
-                }
-            }
-
-            over "Belt" (
-                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
-            )
-            {
-                vector3f physxSurfaceVelocity:surfaceAngularVelocity = (0, 0, -18.5)
-                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
-            }
-        }
-
-        def Xform "ConveyorTrack_10" (
-            prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Props/Conveyors/ConveyorBelt_A03.usd@
-        )
-        {
-            quatd xformOp:orient = (1, 0, 0, 0)
-            double3 xformOp:scale = (1, 1, 1)
-            double3 xformOp:translate = (-7.574288719017214, 13.420250015573657, 0.00000125885009765625)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-
-            def OmniGraph "ConveyorBeltGraph"
-            {
-                token evaluationMode = "Automatic"
-                token evaluator:type = "execution"
-                token fabricCacheBacking = "StageWithoutHistory"
-                int2 fileFormatVersion = (1, 9)
-                custom float graph:variable:Velocity = 0.5 (
-                    customData = {
-                        token scope = "private"
-                    }
-                    displayName = "Velocity"
-                )
-                token pipelineStage = "pipelineStageSimulation"
-
-                def OmniGraphNode "OnTick"
-                {
-                    token node:type = "omni.graph.action.OnPlaybackTick"
-                    int node:typeVersion = 2
-                    custom double outputs:deltaSeconds
-                    custom double outputs:frame
-                    custom uint outputs:tick (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    custom double outputs:time
-                }
-
-                def OmniGraphNode "ConveyorNode"
-                {
-                    custom float2 inputs:animateDirection = (1, 0)
-                    custom float inputs:animateScale = 0.5
-                    custom bool inputs:animateTexture
-                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_10/Belt> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom bool inputs:curved = 1
-                    custom float inputs:delta
-                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_10/ConveyorBeltGraph/OnTick.outputs:deltaSeconds>
-                    custom float3 inputs:direction = (0, 0, -37)
-                    custom bool inputs:enabled
-                    custom uint inputs:onStep (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_10/ConveyorBeltGraph/OnTick.outputs:tick>
-                    custom float inputs:velocity
-                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_10/ConveyorBeltGraph/read_speed.outputs:value>
-                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
-                    int node:typeVersion = 1
-                }
-
-                def OmniGraphNode "read_speed"
-                {
-                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_10/ConveyorBeltGraph> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom token inputs:targetPath
-                    custom token inputs:variableName = "Velocity"
-                    token node:type = "omni.graph.core.ReadVariable"
-                    int node:typeVersion = 2
-                    custom token outputs:value
-                }
-            }
-
-            over "Belt" (
-                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
-            )
-            {
-                vector3f physxSurfaceVelocity:surfaceAngularVelocity = (0, 0, -18.5)
-                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
-            }
-        }
-
-        def Xform "ConveyorTrack_11" (
-            prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Props/Conveyors/ConveyorBelt_A03.usd@
-        )
-        {
-            quatd xformOp:orient = (1, 0, 0, 0)
-            double3 xformOp:scale = (1, 1, 1)
-            double3 xformOp:translate = (1.8094773412585585, 9.371650928788807, 0.00000125885009765625)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-
-            def OmniGraph "ConveyorBeltGraph"
-            {
-                token evaluationMode = "Automatic"
-                token evaluator:type = "execution"
-                token fabricCacheBacking = "StageWithoutHistory"
-                int2 fileFormatVersion = (1, 9)
-                custom float graph:variable:Velocity = 0.5 (
-                    customData = {
-                        token scope = "private"
-                    }
-                    displayName = "Velocity"
-                )
-                token pipelineStage = "pipelineStageSimulation"
-
-                def OmniGraphNode "OnTick"
-                {
-                    token node:type = "omni.graph.action.OnPlaybackTick"
-                    int node:typeVersion = 2
-                    custom double outputs:deltaSeconds
-                    custom double outputs:frame
-                    custom uint outputs:tick (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    custom double outputs:time
-                }
-
-                def OmniGraphNode "ConveyorNode"
-                {
-                    custom float2 inputs:animateDirection = (1, 0)
-                    custom float inputs:animateScale = 0.5
-                    custom bool inputs:animateTexture
-                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_11/Belt> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom bool inputs:curved = 1
-                    custom float inputs:delta
-                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_11/ConveyorBeltGraph/OnTick.outputs:deltaSeconds>
-                    custom float3 inputs:direction = (0, 0, -37)
-                    custom bool inputs:enabled
-                    custom uint inputs:onStep (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_11/ConveyorBeltGraph/OnTick.outputs:tick>
-                    custom float inputs:velocity
-                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_11/ConveyorBeltGraph/read_speed.outputs:value>
-                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
-                    int node:typeVersion = 1
-                }
-
-                def OmniGraphNode "read_speed"
-                {
-                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_11/ConveyorBeltGraph> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom token inputs:targetPath
-                    custom token inputs:variableName = "Velocity"
-                    token node:type = "omni.graph.core.ReadVariable"
-                    int node:typeVersion = 2
-                    custom token outputs:value
-                }
-            }
-
-            over "Belt" (
-                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
-            )
-            {
-                vector3f physxSurfaceVelocity:surfaceAngularVelocity = (0, 0, -18.5)
-                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
-            }
-        }
-
-        def Xform "ConveyorTrack_01" (
-            prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Props/Conveyors/ConveyorBelt_A06.usd@
-        )
-        {
-            quatd xformOp:orient = (1, 0, 0, 0)
-            double3 xformOp:scale = (1, 1, 1)
-            double3 xformOp:translate = (-0.1869740676004472, 9.38066396121041, 0)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-
-            def OmniGraph "ConveyorBeltGraph"
-            {
-                token evaluationMode = "Automatic"
-                token evaluator:type = "execution"
-                token fabricCacheBacking = "StageWithoutHistory"
-                int2 fileFormatVersion = (1, 9)
-                custom float graph:variable:Velocity = 0.5 (
-                    customData = {
-                        token scope = "private"
-                    }
-                    displayName = "Velocity"
-                )
-                token pipelineStage = "pipelineStageSimulation"
-
-                def OmniGraphNode "OnTick"
-                {
-                    token node:type = "omni.graph.action.OnPlaybackTick"
-                    int node:typeVersion = 2
-                    custom double outputs:deltaSeconds
-                    custom double outputs:frame
-                    custom uint outputs:tick (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    custom double outputs:time
-                }
-
-                def OmniGraphNode "ConveyorNode"
-                {
-                    custom float2 inputs:animateDirection = (1, 0)
-                    custom float inputs:animateScale = 0.5
-                    custom bool inputs:animateTexture
-                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_01/Belt> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom bool inputs:curved = 0
-                    custom float inputs:delta
-                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_01/ConveyorBeltGraph/OnTick.outputs:deltaSeconds>
-                    custom float3 inputs:direction = (1, 0, 0)
-                    custom bool inputs:enabled
-                    custom uint inputs:onStep (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_01/ConveyorBeltGraph/OnTick.outputs:tick>
-                    custom float inputs:velocity
-                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_01/ConveyorBeltGraph/read_speed.outputs:value>
-                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
-                    int node:typeVersion = 1
-                }
-
-                def OmniGraphNode "read_speed"
-                {
-                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_01/ConveyorBeltGraph> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom token inputs:targetPath
-                    custom token inputs:variableName = "Velocity"
-                    token node:type = "omni.graph.core.ReadVariable"
-                    int node:typeVersion = 2
-                    custom token outputs:value
-                }
-            }
-
-            over "Belt" (
-                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
-            )
-            {
-                vector3f physxSurfaceVelocity:surfaceVelocity = (0.5, 0, 0)
-                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
+                double3 xformOp:rotateXYZ = (0, 0, -90)
+                double3 xformOp:scale = (0.01, 0.01, 0.01)
+                double3 xformOp:translate = (-2.001488037109375, -0.012570830468750458, 1.1554745483398439)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
             }
         }
 
@@ -1013,7 +355,7 @@ def Xform "World"
         {
             quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
             double3 xformOp:scale = (1, 1, 1)
-            double3 xformOp:translate = (-2.564748822346007, 3.0483068380967886, 0)
+            double3 xformOp:translate = (-18.79823360880588, 9.622241929913754, 0)
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
 
             def OmniGraph "ConveyorBeltGraph"
@@ -1187,555 +529,13 @@ def Xform "World"
                 vector3f physxSurfaceVelocity:surfaceVelocity = (-0.5, -0, -0)
                 bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
             }
-        }
 
-        def Xform "ConveyorTrack_13" (
-            prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Props/Conveyors/ConveyorBelt_A37.usd@
-        )
-        {
-            quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
-            double3 xformOp:scale = (1, 1, 1)
-            double3 xformOp:translate = (3.300203609818264, 3.9062737505227965, 0)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-
-            def OmniGraph "ConveyorBeltGraph"
+            over "SM_ConveyorBelt_A37_02"
             {
-                token evaluationMode = "Automatic"
-                token evaluator:type = "execution"
-                token fabricCacheBacking = "StageWithoutHistory"
-                int2 fileFormatVersion = (1, 9)
-                custom float graph:variable:Velocity = 0.25 (
-                    customData = {
-                        token scope = "private"
-                    }
-                    displayName = "Velocity"
-                )
-                token pipelineStage = "pipelineStageSimulation"
-
-                def OmniGraphNode "OnTick"
-                {
-                    token node:type = "omni.graph.action.OnPlaybackTick"
-                    int node:typeVersion = 2
-                    custom double outputs:deltaSeconds
-                    custom double outputs:frame
-                    custom uint outputs:tick (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    custom double outputs:time
-                }
-
-                def OmniGraphNode "ConveyorNode"
-                {
-                    custom float2 inputs:animateDirection = (1, 0)
-                    custom float inputs:animateScale = 0.5
-                    custom bool inputs:animateTexture
-                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_13/Belt> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom bool inputs:curved = 0
-                    custom float inputs:delta
-                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_13/ConveyorBeltGraph/OnTick.outputs:deltaSeconds>
-                    custom float3 inputs:direction = (-1, 0, 0)
-                    custom bool inputs:enabled
-                    custom uint inputs:onStep (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_13/ConveyorBeltGraph/OnTick.outputs:tick>
-                    custom float inputs:velocity
-                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_13/ConveyorBeltGraph/read_speed.outputs:value>
-                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
-                    int node:typeVersion = 1
-                }
-
-                def OmniGraphNode "read_speed"
-                {
-                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_13/ConveyorBeltGraph> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom token inputs:targetPath
-                    custom token inputs:variableName = "Velocity"
-                    token node:type = "omni.graph.core.ReadVariable"
-                    int node:typeVersion = 2
-                    custom token outputs:value
-                }
-            }
-
-            def OmniGraph "ConveyorBeltGraph_01"
-            {
-                token evaluationMode = "Automatic"
-                token evaluator:type = "execution"
-                token fabricCacheBacking = "StageWithoutHistory"
-                int2 fileFormatVersion = (1, 9)
-                custom float graph:variable:Velocity = 0.5 (
-                    customData = {
-                        token scope = "private"
-                    }
-                    displayName = "Velocity"
-                )
-                token pipelineStage = "pipelineStageSimulation"
-
-                def OmniGraphNode "OnTick"
-                {
-                    token node:type = "omni.graph.action.OnPlaybackTick"
-                    int node:typeVersion = 2
-                    custom double outputs:deltaSeconds
-                    custom double outputs:frame
-                    custom uint outputs:tick (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    custom double outputs:time
-                }
-
-                def OmniGraphNode "ConveyorNode"
-                {
-                    custom float2 inputs:animateDirection = (1, 0)
-                    custom float inputs:animateScale = 0.5
-                    custom bool inputs:animateTexture
-                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_13/BeltRamp> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom bool inputs:curved = 0
-                    custom float inputs:delta
-                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_13/ConveyorBeltGraph_01/OnTick.outputs:deltaSeconds>
-                    custom float3 inputs:direction = (-1, 0, 0)
-                    custom bool inputs:enabled
-                    custom uint inputs:onStep (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_13/ConveyorBeltGraph_01/OnTick.outputs:tick>
-                    custom float inputs:velocity
-                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_13/ConveyorBeltGraph_01/read_speed.outputs:value>
-                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
-                    int node:typeVersion = 1
-                }
-
-                def OmniGraphNode "read_speed"
-                {
-                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_13/ConveyorBeltGraph_01> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom token inputs:targetPath
-                    custom token inputs:variableName = "Velocity"
-                    token node:type = "omni.graph.core.ReadVariable"
-                    int node:typeVersion = 2
-                    custom token outputs:value
-                }
-            }
-
-            over "BeltRamp" (
-                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
-            )
-            {
-                vector3f physxSurfaceVelocity:surfaceVelocity = (-0.5, -0, -0)
-                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
-                double3 xformOp:rotateXYZ = (0, -30, 0)
-                double3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (1.9781214481217486, 4.4241553627375917e-16, 1.2733194254481874)
+                double3 xformOp:rotateXYZ = (0, 0, -90)
+                double3 xformOp:scale = (0.01, 0.01, 0.01)
+                double3 xformOp:translate = (1.9924624489257812, 1.8750000450040717e-8, 0)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
-            }
-
-            over "Belt" (
-                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
-            )
-            {
-                vector3f physxSurfaceVelocity:surfaceVelocity = (-0.25, 0, 0)
-                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
-            }
-        }
-
-        def Xform "ConveyorTrack_14" (
-            prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Props/Conveyors/ConveyorBelt_A37.usd@
-        )
-        {
-            quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
-            double3 xformOp:scale = (1, 1, 1)
-            double3 xformOp:translate = (-10.132237345013705, 3.0483068380967886, 0)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-
-            def OmniGraph "ConveyorBeltGraph"
-            {
-                token evaluationMode = "Automatic"
-                token evaluator:type = "execution"
-                token fabricCacheBacking = "StageWithoutHistory"
-                int2 fileFormatVersion = (1, 9)
-                custom float graph:variable:Velocity = 0.25 (
-                    customData = {
-                        token scope = "private"
-                    }
-                    displayName = "Velocity"
-                )
-                token pipelineStage = "pipelineStageSimulation"
-
-                def OmniGraphNode "OnTick"
-                {
-                    token node:type = "omni.graph.action.OnPlaybackTick"
-                    int node:typeVersion = 2
-                    custom double outputs:deltaSeconds
-                    custom double outputs:frame
-                    custom uint outputs:tick (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    custom double outputs:time
-                }
-
-                def OmniGraphNode "ConveyorNode"
-                {
-                    custom float2 inputs:animateDirection = (1, 0)
-                    custom float inputs:animateScale = 0.5
-                    custom bool inputs:animateTexture
-                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_14/Belt> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom bool inputs:curved = 0
-                    custom float inputs:delta
-                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_14/ConveyorBeltGraph/OnTick.outputs:deltaSeconds>
-                    custom float3 inputs:direction = (-1, 0, 0)
-                    custom bool inputs:enabled
-                    custom uint inputs:onStep (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_14/ConveyorBeltGraph/OnTick.outputs:tick>
-                    custom float inputs:velocity
-                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_14/ConveyorBeltGraph/read_speed.outputs:value>
-                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
-                    int node:typeVersion = 1
-                }
-
-                def OmniGraphNode "read_speed"
-                {
-                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_14/ConveyorBeltGraph> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom token inputs:targetPath
-                    custom token inputs:variableName = "Velocity"
-                    token node:type = "omni.graph.core.ReadVariable"
-                    int node:typeVersion = 2
-                    custom token outputs:value
-                }
-            }
-
-            def OmniGraph "ConveyorBeltGraph_01"
-            {
-                token evaluationMode = "Automatic"
-                token evaluator:type = "execution"
-                token fabricCacheBacking = "StageWithoutHistory"
-                int2 fileFormatVersion = (1, 9)
-                custom float graph:variable:Velocity = 0.5 (
-                    customData = {
-                        token scope = "private"
-                    }
-                    displayName = "Velocity"
-                )
-                token pipelineStage = "pipelineStageSimulation"
-
-                def OmniGraphNode "OnTick"
-                {
-                    token node:type = "omni.graph.action.OnPlaybackTick"
-                    int node:typeVersion = 2
-                    custom double outputs:deltaSeconds
-                    custom double outputs:frame
-                    custom uint outputs:tick (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    custom double outputs:time
-                }
-
-                def OmniGraphNode "ConveyorNode"
-                {
-                    custom float2 inputs:animateDirection = (1, 0)
-                    custom float inputs:animateScale = 0.5
-                    custom bool inputs:animateTexture
-                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_14/BeltRamp> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom bool inputs:curved = 0
-                    custom float inputs:delta
-                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_14/ConveyorBeltGraph_01/OnTick.outputs:deltaSeconds>
-                    custom float3 inputs:direction = (-1, 0, 0)
-                    custom bool inputs:enabled
-                    custom uint inputs:onStep (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_14/ConveyorBeltGraph_01/OnTick.outputs:tick>
-                    custom float inputs:velocity
-                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_14/ConveyorBeltGraph_01/read_speed.outputs:value>
-                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
-                    int node:typeVersion = 1
-                }
-
-                def OmniGraphNode "read_speed"
-                {
-                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_14/ConveyorBeltGraph_01> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom token inputs:targetPath
-                    custom token inputs:variableName = "Velocity"
-                    token node:type = "omni.graph.core.ReadVariable"
-                    int node:typeVersion = 2
-                    custom token outputs:value
-                }
-            }
-
-            over "Belt" (
-                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
-            )
-            {
-                vector3f physxSurfaceVelocity:surfaceVelocity = (-0.25, 0, 0)
-                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
-            }
-
-            over "BeltRamp" (
-                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
-            )
-            {
-                vector3f physxSurfaceVelocity:surfaceVelocity = (-0.5, -0, -0)
-                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
-            }
-        }
-
-        def Xform "ConveyorTrack_15" (
-            prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Props/Conveyors/ConveyorBelt_A37.usd@
-        )
-        {
-            quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
-            double3 xformOp:scale = (1, 1, 1)
-            double3 xformOp:translate = (-15.655772495535437, 3.8830064572401675, 0)
-            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-
-            def OmniGraph "ConveyorBeltGraph"
-            {
-                token evaluationMode = "Automatic"
-                token evaluator:type = "execution"
-                token fabricCacheBacking = "StageWithoutHistory"
-                int2 fileFormatVersion = (1, 9)
-                custom float graph:variable:Velocity = 0.25 (
-                    customData = {
-                        token scope = "private"
-                    }
-                    displayName = "Velocity"
-                )
-                token pipelineStage = "pipelineStageSimulation"
-
-                def OmniGraphNode "OnTick"
-                {
-                    token node:type = "omni.graph.action.OnPlaybackTick"
-                    int node:typeVersion = 2
-                    custom double outputs:deltaSeconds
-                    custom double outputs:frame
-                    custom uint outputs:tick (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    custom double outputs:time
-                }
-
-                def OmniGraphNode "ConveyorNode"
-                {
-                    custom float2 inputs:animateDirection = (1, 0)
-                    custom float inputs:animateScale = 0.5
-                    custom bool inputs:animateTexture
-                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_15/Belt> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom bool inputs:curved = 0
-                    custom float inputs:delta
-                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_15/ConveyorBeltGraph/OnTick.outputs:deltaSeconds>
-                    custom float3 inputs:direction = (-1, 0, 0)
-                    custom bool inputs:enabled
-                    custom uint inputs:onStep (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_15/ConveyorBeltGraph/OnTick.outputs:tick>
-                    custom float inputs:velocity
-                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_15/ConveyorBeltGraph/read_speed.outputs:value>
-                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
-                    int node:typeVersion = 1
-                }
-
-                def OmniGraphNode "read_speed"
-                {
-                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_15/ConveyorBeltGraph> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom token inputs:targetPath
-                    custom token inputs:variableName = "Velocity"
-                    token node:type = "omni.graph.core.ReadVariable"
-                    int node:typeVersion = 2
-                    custom token outputs:value
-                }
-            }
-
-            def OmniGraph "ConveyorBeltGraph_01"
-            {
-                token evaluationMode = "Automatic"
-                token evaluator:type = "execution"
-                token fabricCacheBacking = "StageWithoutHistory"
-                int2 fileFormatVersion = (1, 9)
-                custom float graph:variable:Velocity = 0.5 (
-                    customData = {
-                        token scope = "private"
-                    }
-                    displayName = "Velocity"
-                )
-                token pipelineStage = "pipelineStageSimulation"
-
-                def OmniGraphNode "OnTick"
-                {
-                    token node:type = "omni.graph.action.OnPlaybackTick"
-                    int node:typeVersion = 2
-                    custom double outputs:deltaSeconds
-                    custom double outputs:frame
-                    custom uint outputs:tick (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    custom double outputs:time
-                }
-
-                def OmniGraphNode "ConveyorNode"
-                {
-                    custom float2 inputs:animateDirection = (1, 0)
-                    custom float inputs:animateScale = 0.5
-                    custom bool inputs:animateTexture
-                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_15/BeltRamp> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom bool inputs:curved = 0
-                    custom float inputs:delta
-                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_15/ConveyorBeltGraph_01/OnTick.outputs:deltaSeconds>
-                    custom float3 inputs:direction = (-1, 0, 0)
-                    custom bool inputs:enabled
-                    custom uint inputs:onStep (
-                        customData = {
-                            bool isExecution = 1
-                        }
-                    )
-                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_15/ConveyorBeltGraph_01/OnTick.outputs:tick>
-                    custom float inputs:velocity
-                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_15/ConveyorBeltGraph_01/read_speed.outputs:value>
-                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
-                    int node:typeVersion = 1
-                }
-
-                def OmniGraphNode "read_speed"
-                {
-                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_15/ConveyorBeltGraph_01> (
-                        customData = {
-                            dictionary omni = {
-                                dictionary graph = {
-                                    string relType = "target"
-                                }
-                            }
-                        }
-                    )
-                    custom token inputs:targetPath
-                    custom token inputs:variableName = "Velocity"
-                    token node:type = "omni.graph.core.ReadVariable"
-                    int node:typeVersion = 2
-                    custom token outputs:value
-                }
-            }
-
-            over "Belt" (
-                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
-            )
-            {
-                vector3f physxSurfaceVelocity:surfaceVelocity = (-0.25, 0, 0)
-                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
-            }
-
-            over "BeltRamp" (
-                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
-            )
-            {
-                vector3f physxSurfaceVelocity:surfaceVelocity = (-0.5, -0, -0)
-                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
             }
         }
 
@@ -1745,7 +545,7 @@ def Xform "World"
         {
             quatd xformOp:orient = (6.123233995736766e-17, 0, 0, 1)
             double3 xformOp:scale = (1, 1, 1)
-            double3 xformOp:translate = (-0.18066063045981795, 9.372305334986814, 1)
+            double3 xformOp:translate = (-13.192104350992562, 6.1223819774283985, 0)
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
 
             def OmniGraph "ConveyorBeltGraph"
@@ -1964,7 +764,7 @@ def Xform "World"
 
                     over "reroute"
                     {
-                        custom bool inputs:value = 1
+                        custom bool inputs:value = 0
                         uniform float2 ui:nodegraph:node:pos = (-736.29126, 105.673775)
                     }
 
@@ -1998,6 +798,708 @@ def Xform "World"
                         prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_02/Sorter/ActionGraph/on_tick.outputs:tick>
                         custom float inputs:velocity
                         prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_02/Sorter/ActionGraph/SorterSpeed.inputs:value>
+                        token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
+                        int node:typeVersion = 1
+                        uniform token ui:nodegraph:node:expansionState = "open"
+                        uniform float2 ui:nodegraph:node:pos = (980.28204, 89.26297)
+                    }
+
+                    over "Direction"
+                    {
+                        uniform float2 ui:nodegraph:node:pos = (-381.60693, 27.792976)
+                    }
+
+                    over "constant_float3_02"
+                    {
+                        custom float3 inputs:value = (-1, 0, 0)
+                    }
+
+                    over "constant_float3_01"
+                    {
+                        custom float3 inputs:value = (0, 0, -1)
+                    }
+                }
+
+                over "Sorter_physics" (
+                    prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
+                )
+                {
+                    vector3f physxSurfaceVelocity:surfaceVelocity = (-1, 0, 0)
+                    bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
+
+                    over "SM_ConveyorBelt_A47_Band04_01"
+                    {
+                        double3 xformOp:rotateXYZ = (0, 0, 90)
+                        double3 xformOp:scale = (0.009999999776482582, 0.009999999776482582, 0.009999999776482582)
+                        double3 xformOp:translate = (-1.9999983000000001, -0.5014400000000001, -0.7610100762939436)
+                        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+                    }
+                }
+            }
+
+            over "Rollers" (
+                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
+            )
+            {
+                vector3f physxSurfaceVelocity:surfaceVelocity = (-0.5, -0, -0)
+                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
+            }
+
+            over "Rollers_01" (
+                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
+            )
+            {
+                vector3f physxSurfaceVelocity:surfaceVelocity = (-0.5, -0, -0)
+                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
+                quatd xformOp:orient = (0.7071067811865475, 0, 0, -0.7071067811865476)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (2.341348352221709, 1.4434044999999998, 0.76101)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            over "Anchorpoint_01"
+            {
+                quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (2.0838071000000005, 2.3448925999999997, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            over "Rubberbands"
+            {
+                float3 xformOp:rotateXYZ = (0, 0, 90)
+                float3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (-1.1102230246251565e-16, -0.5014400000000001, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+            }
+
+            over "SM_ConveyorBelt_A47_Decal_02"
+            {
+                double3 xformOp:rotateXYZ = (0, 0, 90)
+                double3 xformOp:scale = (0.009999999776482582, 0.009999999776482582, 0.009999999776482582)
+                double3 xformOp:translate = (-1.1102230246251565e-16, -0.5014400000000001, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+            }
+
+            over "SM_ConveyorBelt_A47_02"
+            {
+                double3 xformOp:rotateXYZ = (0, 0, 90)
+                double3 xformOp:scale = (0.009999999776482582, 0.009999999776482582, 0.009999999776482582)
+                double3 xformOp:translate = (0.25283061151390807, -0.5014399999999988, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+            }
+        }
+
+        def Xform "ConveyorTrack_04" (
+            prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Props/Conveyors/ConveyorBelt_A47.usd@
+        )
+        {
+            quatd xformOp:orient = (6.123233995736766e-17, 0, 0, 1)
+            double3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (-7.224953020756436, 6.12238, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+            def OmniGraph "ConveyorBeltGraph"
+            {
+                token evaluationMode = "Automatic"
+                token evaluator:type = "execution"
+                token fabricCacheBacking = "StageWithoutHistory"
+                int2 fileFormatVersion = (1, 9)
+                custom float graph:variable:Velocity = 0.5 (
+                    customData = {
+                        token scope = "private"
+                    }
+                    displayName = "Velocity"
+                )
+                token pipelineStage = "pipelineStageSimulation"
+
+                def OmniGraphNode "OnTick"
+                {
+                    token node:type = "omni.graph.action.OnPlaybackTick"
+                    int node:typeVersion = 2
+                    custom double outputs:deltaSeconds
+                    custom double outputs:frame
+                    custom uint outputs:tick (
+                        customData = {
+                            bool isExecution = 1
+                        }
+                    )
+                    custom double outputs:time
+                }
+
+                def OmniGraphNode "ConveyorNode"
+                {
+                    custom float2 inputs:animateDirection = (0, 1)
+                    custom float inputs:animateScale = 0.01
+                    custom bool inputs:animateTexture
+                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_04/Rollers> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom bool inputs:curved = 0
+                    custom float inputs:delta
+                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_04/ConveyorBeltGraph/OnTick.outputs:deltaSeconds>
+                    custom float3 inputs:direction = (-1, 0, 0)
+                    custom bool inputs:enabled
+                    custom uint inputs:onStep (
+                        customData = {
+                            bool isExecution = 1
+                        }
+                    )
+                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_04/ConveyorBeltGraph/OnTick.outputs:tick>
+                    custom float inputs:velocity
+                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_04/ConveyorBeltGraph/read_speed.outputs:value>
+                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
+                    int node:typeVersion = 1
+                }
+
+                def OmniGraphNode "read_speed"
+                {
+                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_04/ConveyorBeltGraph> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom token inputs:targetPath
+                    custom token inputs:variableName = "Velocity"
+                    token node:type = "omni.graph.core.ReadVariable"
+                    int node:typeVersion = 2
+                    custom token outputs:value
+                }
+            }
+
+            def OmniGraph "ConveyorBeltGraph_01"
+            {
+                token evaluationMode = "Automatic"
+                token evaluator:type = "execution"
+                token fabricCacheBacking = "StageWithoutHistory"
+                int2 fileFormatVersion = (1, 9)
+                custom float graph:variable:Velocity = -0.5 (
+                    customData = {
+                        token scope = "private"
+                    }
+                    displayName = "Velocity"
+                )
+                token pipelineStage = "pipelineStageSimulation"
+
+                def OmniGraphNode "OnTick"
+                {
+                    token node:type = "omni.graph.action.OnPlaybackTick"
+                    int node:typeVersion = 2
+                    custom double outputs:deltaSeconds
+                    custom double outputs:frame
+                    custom uint outputs:tick (
+                        customData = {
+                            bool isExecution = 1
+                        }
+                    )
+                    custom double outputs:time
+                }
+
+                def OmniGraphNode "ConveyorNode"
+                {
+                    custom float2 inputs:animateDirection = (0, 1)
+                    custom float inputs:animateScale = 0.01
+                    custom bool inputs:animateTexture
+                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_04/Rollers_01> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom bool inputs:curved = 0
+                    custom float inputs:delta
+                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_04/ConveyorBeltGraph_01/OnTick.outputs:deltaSeconds>
+                    custom float3 inputs:direction = (1, 0, 0)
+                    custom bool inputs:enabled
+                    custom uint inputs:onStep (
+                        customData = {
+                            bool isExecution = 1
+                        }
+                    )
+                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_04/ConveyorBeltGraph_01/OnTick.outputs:tick>
+                    custom float inputs:velocity
+                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_04/ConveyorBeltGraph_01/read_speed.outputs:value>
+                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
+                    int node:typeVersion = 1
+                }
+
+                def OmniGraphNode "read_speed"
+                {
+                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_04/ConveyorBeltGraph_01> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom token inputs:targetPath
+                    custom token inputs:variableName = "Velocity"
+                    token node:type = "omni.graph.core.ReadVariable"
+                    int node:typeVersion = 2
+                    custom token outputs:value
+                }
+            }
+
+            over "Sorter"
+            {
+                over "ActionGraph"
+                {
+                    int2 fileFormatVersion = (1, 9)
+
+                    over "multiply"
+                    {
+                        custom token inputs:b
+                        prepend token inputs:b.connect = </World/Conveyor/ConveyorTrack_04/Sorter/ActionGraph/multiply_01.outputs:product>
+                        int node:typeVersion = 2
+                        uniform token ui:nodegraph:node:expansionState = "open"
+                    }
+
+                    over "multiply_01"
+                    {
+                        int node:typeVersion = 2
+                        uniform float2 ui:nodegraph:node:pos = (-11.151366, 127.831)
+                    }
+
+                    over "on_tick"
+                    {
+                        int node:typeVersion = 2
+                        custom double state:accumulatedSeconds
+                        custom uint state:frameCount
+                        uniform token ui:nodegraph:node:expansionState = "open"
+                    }
+
+                    over "rotate_vector"
+                    {
+                        custom token inputs:rotationOrder (
+                            allowedTokens = ["XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX"]
+                        )
+                        uniform token ui:nodegraph:node:expansionState = "open"
+                        uniform float2 ui:nodegraph:node:pos = (642.10486, 229.79776)
+                    }
+
+                    over "to_float"
+                    {
+                        custom token inputs:role (
+                            allowedTokens = ["None", "Color", "Normal", "Point", "Quaternion", "TexCoord", "Vector"]
+                        )
+                        uniform float2 ui:nodegraph:node:pos = (-377.62457, 169.67377)
+                    }
+
+                    over "SorterSpeed"
+                    {
+                        custom float inputs:value = 1
+                        uniform token ui:nodegraph:node:expansionState = "open"
+                        uniform float2 ui:nodegraph:node:pos = (640.70886, 395.00397)
+                    }
+
+                    over "conveyor_belt" (
+                        active = false
+                    )
+                    {
+                    }
+
+                    over "reroute"
+                    {
+                        custom bool inputs:value = 0
+                        uniform float2 ui:nodegraph:node:pos = (-736.29126, 105.673775)
+                    }
+
+                    def OmniGraphNode "conveyor_belt_01" (
+                        prepend apiSchemas = ["NodeGraphNodeAPI"]
+                    )
+                    {
+                        custom float2 inputs:animateDirection
+                        custom float inputs:animateScale
+                        custom bool inputs:animateTexture
+                        custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_04/Sorter/Sorter_physics> (
+                            customData = {
+                                dictionary omni = {
+                                    dictionary graph = {
+                                        string relType = "target"
+                                    }
+                                }
+                            }
+                        )
+                        custom bool inputs:curved
+                        custom float inputs:delta
+                        prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_04/Sorter/ActionGraph/on_tick.outputs:deltaSeconds>
+                        custom float3 inputs:direction
+                        prepend float3 inputs:direction.connect = </World/Conveyor/ConveyorTrack_04/Sorter/ActionGraph/rotate_vector.outputs:result>
+                        custom bool inputs:enabled
+                        custom uint inputs:onStep (
+                            customData = {
+                                bool isExecution = 1
+                            }
+                        )
+                        prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_04/Sorter/ActionGraph/on_tick.outputs:tick>
+                        custom float inputs:velocity
+                        prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_04/Sorter/ActionGraph/SorterSpeed.inputs:value>
+                        token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
+                        int node:typeVersion = 1
+                        uniform token ui:nodegraph:node:expansionState = "open"
+                        uniform float2 ui:nodegraph:node:pos = (980.28204, 89.26297)
+                    }
+
+                    over "Direction"
+                    {
+                        uniform float2 ui:nodegraph:node:pos = (-381.60693, 27.792976)
+                    }
+
+                    over "constant_float3_02"
+                    {
+                        custom float3 inputs:value = (-1, 0, 0)
+                    }
+
+                    over "constant_float3_01"
+                    {
+                        custom float3 inputs:value = (0, 0, -1)
+                    }
+                }
+
+                over "Sorter_physics" (
+                    prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
+                )
+                {
+                    vector3f physxSurfaceVelocity:surfaceVelocity = (-1, 0, 0)
+                    bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
+
+                    over "SM_ConveyorBelt_A47_Band04_01"
+                    {
+                        double3 xformOp:rotateXYZ = (0, 0, 90)
+                        double3 xformOp:scale = (0.009999999776482582, 0.009999999776482582, 0.009999999776482582)
+                        double3 xformOp:translate = (-1.9999983000000001, -0.5014400000000001, -0.7610100762939436)
+                        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+                    }
+                }
+            }
+
+            over "Rollers" (
+                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
+            )
+            {
+                vector3f physxSurfaceVelocity:surfaceVelocity = (-0.5, -0, -0)
+                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
+            }
+
+            over "Rollers_01" (
+                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
+            )
+            {
+                vector3f physxSurfaceVelocity:surfaceVelocity = (-0.5, -0, -0)
+                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
+                quatd xformOp:orient = (0.7071067811865475, 0, 0, -0.7071067811865476)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (2.341348352221709, 1.4434044999999998, 0.76101)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            over "Anchorpoint_01"
+            {
+                quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (2.0838071000000005, 2.3448925999999997, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            over "Rubberbands"
+            {
+                float3 xformOp:rotateXYZ = (0, 0, 90)
+                float3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (-1.1102230246251565e-16, -0.5014400000000001, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+            }
+
+            over "SM_ConveyorBelt_A47_Decal_02"
+            {
+                double3 xformOp:rotateXYZ = (0, 0, 90)
+                double3 xformOp:scale = (0.009999999776482582, 0.009999999776482582, 0.009999999776482582)
+                double3 xformOp:translate = (-1.1102230246251565e-16, -0.5014400000000001, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+            }
+
+            over "SM_ConveyorBelt_A47_02"
+            {
+                double3 xformOp:rotateXYZ = (0, 0, 90)
+                double3 xformOp:scale = (0.009999999776482582, 0.009999999776482582, 0.009999999776482582)
+                double3 xformOp:translate = (0.25283061151390807, -0.5014399999999988, 0)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+            }
+        }
+
+        def Xform "ConveyorTrack_09" (
+            prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Props/Conveyors/ConveyorBelt_A47.usd@
+        )
+        {
+            quatd xformOp:orient = (6.123233995736766e-17, 0, 0, 1)
+            double3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (-1.227084696210601, 6.1223800000000015, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+            def OmniGraph "ConveyorBeltGraph"
+            {
+                token evaluationMode = "Automatic"
+                token evaluator:type = "execution"
+                token fabricCacheBacking = "StageWithoutHistory"
+                int2 fileFormatVersion = (1, 9)
+                custom float graph:variable:Velocity = 0.5 (
+                    customData = {
+                        token scope = "private"
+                    }
+                    displayName = "Velocity"
+                )
+                token pipelineStage = "pipelineStageSimulation"
+
+                def OmniGraphNode "OnTick"
+                {
+                    token node:type = "omni.graph.action.OnPlaybackTick"
+                    int node:typeVersion = 2
+                    custom double outputs:deltaSeconds
+                    custom double outputs:frame
+                    custom uint outputs:tick (
+                        customData = {
+                            bool isExecution = 1
+                        }
+                    )
+                    custom double outputs:time
+                }
+
+                def OmniGraphNode "ConveyorNode"
+                {
+                    custom float2 inputs:animateDirection = (0, 1)
+                    custom float inputs:animateScale = 0.01
+                    custom bool inputs:animateTexture
+                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_09/Rollers> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom bool inputs:curved = 0
+                    custom float inputs:delta
+                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_09/ConveyorBeltGraph/OnTick.outputs:deltaSeconds>
+                    custom float3 inputs:direction = (-1, 0, 0)
+                    custom bool inputs:enabled
+                    custom uint inputs:onStep (
+                        customData = {
+                            bool isExecution = 1
+                        }
+                    )
+                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_09/ConveyorBeltGraph/OnTick.outputs:tick>
+                    custom float inputs:velocity
+                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_09/ConveyorBeltGraph/read_speed.outputs:value>
+                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
+                    int node:typeVersion = 1
+                }
+
+                def OmniGraphNode "read_speed"
+                {
+                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_09/ConveyorBeltGraph> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom token inputs:targetPath
+                    custom token inputs:variableName = "Velocity"
+                    token node:type = "omni.graph.core.ReadVariable"
+                    int node:typeVersion = 2
+                    custom token outputs:value
+                }
+            }
+
+            def OmniGraph "ConveyorBeltGraph_01"
+            {
+                token evaluationMode = "Automatic"
+                token evaluator:type = "execution"
+                token fabricCacheBacking = "StageWithoutHistory"
+                int2 fileFormatVersion = (1, 9)
+                custom float graph:variable:Velocity = -0.5 (
+                    customData = {
+                        token scope = "private"
+                    }
+                    displayName = "Velocity"
+                )
+                token pipelineStage = "pipelineStageSimulation"
+
+                def OmniGraphNode "OnTick"
+                {
+                    token node:type = "omni.graph.action.OnPlaybackTick"
+                    int node:typeVersion = 2
+                    custom double outputs:deltaSeconds
+                    custom double outputs:frame
+                    custom uint outputs:tick (
+                        customData = {
+                            bool isExecution = 1
+                        }
+                    )
+                    custom double outputs:time
+                }
+
+                def OmniGraphNode "ConveyorNode"
+                {
+                    custom float2 inputs:animateDirection = (0, 1)
+                    custom float inputs:animateScale = 0.01
+                    custom bool inputs:animateTexture
+                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_09/Rollers_01> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom bool inputs:curved = 0
+                    custom float inputs:delta
+                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_09/ConveyorBeltGraph_01/OnTick.outputs:deltaSeconds>
+                    custom float3 inputs:direction = (1, 0, 0)
+                    custom bool inputs:enabled
+                    custom uint inputs:onStep (
+                        customData = {
+                            bool isExecution = 1
+                        }
+                    )
+                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_09/ConveyorBeltGraph_01/OnTick.outputs:tick>
+                    custom float inputs:velocity
+                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_09/ConveyorBeltGraph_01/read_speed.outputs:value>
+                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
+                    int node:typeVersion = 1
+                }
+
+                def OmniGraphNode "read_speed"
+                {
+                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_09/ConveyorBeltGraph_01> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom token inputs:targetPath
+                    custom token inputs:variableName = "Velocity"
+                    token node:type = "omni.graph.core.ReadVariable"
+                    int node:typeVersion = 2
+                    custom token outputs:value
+                }
+            }
+
+            over "Sorter"
+            {
+                over "ActionGraph"
+                {
+                    int2 fileFormatVersion = (1, 9)
+
+                    over "multiply"
+                    {
+                        custom token inputs:b
+                        prepend token inputs:b.connect = </World/Conveyor/ConveyorTrack_09/Sorter/ActionGraph/multiply_01.outputs:product>
+                        int node:typeVersion = 2
+                        uniform token ui:nodegraph:node:expansionState = "open"
+                    }
+
+                    over "multiply_01"
+                    {
+                        int node:typeVersion = 2
+                        uniform float2 ui:nodegraph:node:pos = (-11.151366, 127.831)
+                    }
+
+                    over "on_tick"
+                    {
+                        int node:typeVersion = 2
+                        custom double state:accumulatedSeconds
+                        custom uint state:frameCount
+                        uniform token ui:nodegraph:node:expansionState = "open"
+                    }
+
+                    over "rotate_vector"
+                    {
+                        custom token inputs:rotationOrder (
+                            allowedTokens = ["XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX"]
+                        )
+                        uniform token ui:nodegraph:node:expansionState = "open"
+                        uniform float2 ui:nodegraph:node:pos = (642.10486, 229.79776)
+                    }
+
+                    over "to_float"
+                    {
+                        custom token inputs:role (
+                            allowedTokens = ["None", "Color", "Normal", "Point", "Quaternion", "TexCoord", "Vector"]
+                        )
+                        uniform float2 ui:nodegraph:node:pos = (-377.62457, 169.67377)
+                    }
+
+                    over "SorterSpeed"
+                    {
+                        custom float inputs:value = 1
+                        uniform token ui:nodegraph:node:expansionState = "open"
+                        uniform float2 ui:nodegraph:node:pos = (640.70886, 395.00397)
+                    }
+
+                    over "conveyor_belt" (
+                        active = false
+                    )
+                    {
+                    }
+
+                    over "reroute"
+                    {
+                        custom bool inputs:value = 1
+                        uniform float2 ui:nodegraph:node:pos = (-736.29126, 105.673775)
+                    }
+
+                    def OmniGraphNode "conveyor_belt_01" (
+                        prepend apiSchemas = ["NodeGraphNodeAPI"]
+                    )
+                    {
+                        custom float2 inputs:animateDirection
+                        custom float inputs:animateScale
+                        custom bool inputs:animateTexture
+                        custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_09/Sorter/Sorter_physics> (
+                            customData = {
+                                dictionary omni = {
+                                    dictionary graph = {
+                                        string relType = "target"
+                                    }
+                                }
+                            }
+                        )
+                        custom bool inputs:curved
+                        custom float inputs:delta
+                        prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_09/Sorter/ActionGraph/on_tick.outputs:deltaSeconds>
+                        custom float3 inputs:direction
+                        prepend float3 inputs:direction.connect = </World/Conveyor/ConveyorTrack_09/Sorter/ActionGraph/rotate_vector.outputs:result>
+                        custom bool inputs:enabled
+                        custom uint inputs:onStep (
+                            customData = {
+                                bool isExecution = 1
+                            }
+                        )
+                        prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_09/Sorter/ActionGraph/on_tick.outputs:tick>
+                        custom float inputs:velocity
+                        prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_09/Sorter/ActionGraph/SorterSpeed.inputs:value>
                         token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
                         int node:typeVersion = 1
                         uniform token ui:nodegraph:node:expansionState = "open"
@@ -2091,12 +1593,12 @@ def Xform "World"
         }
 
         def Xform "ConveyorTrack_03" (
-            prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Props/Conveyors/ConveyorBelt_A47.usd@
+            prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Props/Conveyors/ConveyorBelt_A05.usd@
         )
         {
-            quatd xformOp:orient = (6.123233995736766e-17, 0, 0, 1)
+            quatd xformOp:orient = (0.7071067811865476, 0, 0, -0.7071067811865475)
             double3 xformOp:scale = (1, 1, 1)
-            double3 xformOp:translate = (-8.175793406289813, 9.372305334986814, 1)
+            double3 xformOp:translate = (-18.79722196504298, 9.622920584289465, 0)
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
 
             def OmniGraph "ConveyorBeltGraph"
@@ -2105,7 +1607,7 @@ def Xform "World"
                 token evaluator:type = "execution"
                 token fabricCacheBacking = "StageWithoutHistory"
                 int2 fileFormatVersion = (1, 9)
-                custom float graph:variable:Velocity = -0.5 (
+                custom float graph:variable:Velocity = 0.5 (
                     customData = {
                         token scope = "private"
                     }
@@ -2144,7 +1646,7 @@ def Xform "World"
                     custom bool inputs:curved = 0
                     custom float inputs:delta
                     prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_03/ConveyorBeltGraph/OnTick.outputs:deltaSeconds>
-                    custom float3 inputs:direction = (-1, 0, 0)
+                    custom float3 inputs:direction = (1, 0, 0)
                     custom bool inputs:enabled
                     custom uint inputs:onStep (
                         customData = {
@@ -2177,13 +1679,31 @@ def Xform "World"
                 }
             }
 
-            def OmniGraph "ConveyorBeltGraph_01"
+            over "Rollers" (
+                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
+            )
+            {
+                vector3f physxSurfaceVelocity:surfaceVelocity = (0.5, -0, -0)
+                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
+            }
+        }
+
+        def Xform "ConveyorTrack_07" (
+            prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Props/Conveyors/ConveyorBelt_A02.usd@
+        )
+        {
+            quatd xformOp:orient = (0.7071067811865476, 0, 0, -0.7071067811865475)
+            double3 xformOp:scale = (1, -1, 1)
+            double3 xformOp:translate = (-18.786515707391803, 7.616459721504965, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+            def OmniGraph "ConveyorBeltGraph"
             {
                 token evaluationMode = "Automatic"
                 token evaluator:type = "execution"
                 token fabricCacheBacking = "StageWithoutHistory"
                 int2 fileFormatVersion = (1, 9)
-                custom float graph:variable:Velocity = -0.5 (
+                custom float graph:variable:Velocity = 0.5 (
                     customData = {
                         token scope = "private"
                     }
@@ -2210,7 +1730,7 @@ def Xform "World"
                     custom float2 inputs:animateDirection = (0, 1)
                     custom float inputs:animateScale = 0.01
                     custom bool inputs:animateTexture
-                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_03/Rollers_01> (
+                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_07/Rollers> (
                         customData = {
                             dictionary omni = {
                                 dictionary graph = {
@@ -2219,26 +1739,26 @@ def Xform "World"
                             }
                         }
                     )
-                    custom bool inputs:curved = 0
+                    custom bool inputs:curved = 1
                     custom float inputs:delta
-                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_03/ConveyorBeltGraph_01/OnTick.outputs:deltaSeconds>
-                    custom float3 inputs:direction = (1, 0, 0)
+                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_07/ConveyorBeltGraph/OnTick.outputs:deltaSeconds>
+                    custom float3 inputs:direction = (0, 0, 37)
                     custom bool inputs:enabled
                     custom uint inputs:onStep (
                         customData = {
                             bool isExecution = 1
                         }
                     )
-                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_03/ConveyorBeltGraph_01/OnTick.outputs:tick>
+                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_07/ConveyorBeltGraph/OnTick.outputs:tick>
                     custom float inputs:velocity
-                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_03/ConveyorBeltGraph_01/read_speed.outputs:value>
+                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_07/ConveyorBeltGraph/read_speed.outputs:value>
                     token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
                     int node:typeVersion = 1
                 }
 
                 def OmniGraphNode "read_speed"
                 {
-                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_03/ConveyorBeltGraph_01> (
+                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_07/ConveyorBeltGraph> (
                         customData = {
                             dictionary omni = {
                                 dictionary graph = {
@@ -2255,137 +1775,99 @@ def Xform "World"
                 }
             }
 
-            over "Sorter"
+            over "Rollers" (
+                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
+            )
             {
-                over "ActionGraph"
+                vector3f physxSurfaceVelocity:surfaceAngularVelocity = (0, 0, 18.5)
+                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
+            }
+        }
+
+        def Xform "ConveyorTrack" (
+            prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Props/Conveyors/ConveyorBelt_A05.usd@
+        )
+        {
+            quatd xformOp:orient = (6.123233995736766e-17, 0, 0, 1)
+            double3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (-11.228014410976876, 6.1223800000000015, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+            def OmniGraph "ConveyorBeltGraph"
+            {
+                token evaluationMode = "Automatic"
+                token evaluator:type = "execution"
+                token fabricCacheBacking = "StageWithoutHistory"
+                int2 fileFormatVersion = (1, 9)
+                custom float graph:variable:Velocity = 0.5 (
+                    customData = {
+                        token scope = "private"
+                    }
+                    displayName = "Velocity"
+                )
+                token pipelineStage = "pipelineStageSimulation"
+
+                def OmniGraphNode "OnTick"
                 {
-                    int2 fileFormatVersion = (1, 9)
-
-                    over "multiply"
-                    {
-                        custom token inputs:b
-                        prepend token inputs:b.connect = </World/Conveyor/ConveyorTrack_03/Sorter/ActionGraph/multiply_01.outputs:product>
-                        int node:typeVersion = 2
-                        uniform token ui:nodegraph:node:expansionState = "open"
-                    }
-
-                    over "multiply_01"
-                    {
-                        int node:typeVersion = 2
-                        uniform float2 ui:nodegraph:node:pos = (-11.151366, 127.831)
-                    }
-
-                    over "on_tick"
-                    {
-                        int node:typeVersion = 2
-                        custom double state:accumulatedSeconds
-                        custom uint state:frameCount
-                        uniform token ui:nodegraph:node:expansionState = "open"
-                    }
-
-                    over "rotate_vector"
-                    {
-                        custom token inputs:rotationOrder (
-                            allowedTokens = ["XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX"]
-                        )
-                        uniform token ui:nodegraph:node:expansionState = "open"
-                        uniform float2 ui:nodegraph:node:pos = (642.10486, 229.79776)
-                    }
-
-                    over "to_float"
-                    {
-                        custom token inputs:role (
-                            allowedTokens = ["None", "Color", "Normal", "Point", "Quaternion", "TexCoord", "Vector"]
-                        )
-                        uniform float2 ui:nodegraph:node:pos = (-377.62457, 169.67377)
-                    }
-
-                    over "SorterSpeed"
-                    {
-                        custom float inputs:value = 1
-                        uniform token ui:nodegraph:node:expansionState = "open"
-                        uniform float2 ui:nodegraph:node:pos = (640.70886, 395.00397)
-                    }
-
-                    over "conveyor_belt" (
-                        active = false
+                    token node:type = "omni.graph.action.OnPlaybackTick"
+                    int node:typeVersion = 2
+                    custom double outputs:deltaSeconds
+                    custom double outputs:frame
+                    custom uint outputs:tick (
+                        customData = {
+                            bool isExecution = 1
+                        }
                     )
-                    {
-                    }
-
-                    over "reroute"
-                    {
-                        custom bool inputs:value = 0
-                        uniform float2 ui:nodegraph:node:pos = (-736.29126, 105.673775)
-                    }
-
-                    def OmniGraphNode "conveyor_belt_01" (
-                        prepend apiSchemas = ["NodeGraphNodeAPI"]
-                    )
-                    {
-                        custom float2 inputs:animateDirection
-                        custom float inputs:animateScale
-                        custom bool inputs:animateTexture
-                        custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_03/Sorter/Sorter_physics> (
-                            customData = {
-                                dictionary omni = {
-                                    dictionary graph = {
-                                        string relType = "target"
-                                    }
-                                }
-                            }
-                        )
-                        custom bool inputs:curved
-                        custom float inputs:delta
-                        prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_03/Sorter/ActionGraph/on_tick.outputs:deltaSeconds>
-                        custom float3 inputs:direction
-                        prepend float3 inputs:direction.connect = </World/Conveyor/ConveyorTrack_03/Sorter/ActionGraph/rotate_vector.outputs:result>
-                        custom bool inputs:enabled
-                        custom uint inputs:onStep (
-                            customData = {
-                                bool isExecution = 1
-                            }
-                        )
-                        prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_03/Sorter/ActionGraph/on_tick.outputs:tick>
-                        custom float inputs:velocity
-                        prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_03/Sorter/ActionGraph/SorterSpeed.inputs:value>
-                        token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
-                        int node:typeVersion = 1
-                        uniform token ui:nodegraph:node:expansionState = "open"
-                        uniform float2 ui:nodegraph:node:pos = (980.28204, 89.26297)
-                    }
-
-                    over "Direction"
-                    {
-                        custom float inputs:value = 270
-                        uniform float2 ui:nodegraph:node:pos = (-381.60693, 27.792976)
-                    }
-
-                    over "constant_float3_02"
-                    {
-                        custom float3 inputs:value = (1, 0, 0)
-                    }
-
-                    over "constant_float3_01"
-                    {
-                        custom float3 inputs:value = (0, 0, -1)
-                    }
+                    custom double outputs:time
                 }
 
-                over "Sorter_physics" (
-                    prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
-                )
+                def OmniGraphNode "ConveyorNode"
                 {
-                    vector3f physxSurfaceVelocity:surfaceVelocity = (1, 0, 0)
-                    bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
+                    custom float2 inputs:animateDirection = (0, 1)
+                    custom float inputs:animateScale = 0.01
+                    custom bool inputs:animateTexture
+                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack/Rollers> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom bool inputs:curved = 0
+                    custom float inputs:delta
+                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack/ConveyorBeltGraph/OnTick.outputs:deltaSeconds>
+                    custom float3 inputs:direction = (-1, 0, 0)
+                    custom bool inputs:enabled
+                    custom uint inputs:onStep (
+                        customData = {
+                            bool isExecution = 1
+                        }
+                    )
+                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack/ConveyorBeltGraph/OnTick.outputs:tick>
+                    custom float inputs:velocity
+                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack/ConveyorBeltGraph/read_speed.outputs:value>
+                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
+                    int node:typeVersion = 1
+                }
 
-                    over "SM_ConveyorBelt_A47_Band04_01"
-                    {
-                        double3 xformOp:rotateXYZ = (0, 0, 90)
-                        double3 xformOp:scale = (0.009999999776482582, 0.009999999776482582, 0.009999999776482582)
-                        double3 xformOp:translate = (-1.9999983000000001, -0.5014400000000001, -0.7610100762939436)
-                        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
-                    }
+                def OmniGraphNode "read_speed"
+                {
+                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack/ConveyorBeltGraph> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom token inputs:targetPath
+                    custom token inputs:variableName = "Velocity"
+                    token node:type = "omni.graph.core.ReadVariable"
+                    int node:typeVersion = 2
+                    custom token outputs:value
                 }
             }
 
@@ -2393,52 +1875,392 @@ def Xform "World"
                 prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
             )
             {
-                vector3f physxSurfaceVelocity:surfaceVelocity = (0.5, 0, 0)
+                vector3f physxSurfaceVelocity:surfaceVelocity = (-0.5, 0, 0)
                 bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
             }
+        }
 
-            over "Rollers_01" (
+        def Xform "ConveyorTrack_01" (
+            prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Props/Conveyors/ConveyorBelt_A05.usd@
+        )
+        {
+            quatd xformOp:orient = (6.123233995736766e-17, 0, 0, 1)
+            double3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (-5.2361691503624, 6.1223800000000015, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+            def OmniGraph "ConveyorBeltGraph"
+            {
+                token evaluationMode = "Automatic"
+                token evaluator:type = "execution"
+                token fabricCacheBacking = "StageWithoutHistory"
+                int2 fileFormatVersion = (1, 9)
+                custom float graph:variable:Velocity = 0.5 (
+                    customData = {
+                        token scope = "private"
+                    }
+                    displayName = "Velocity"
+                )
+                token pipelineStage = "pipelineStageSimulation"
+
+                def OmniGraphNode "OnTick"
+                {
+                    token node:type = "omni.graph.action.OnPlaybackTick"
+                    int node:typeVersion = 2
+                    custom double outputs:deltaSeconds
+                    custom double outputs:frame
+                    custom uint outputs:tick (
+                        customData = {
+                            bool isExecution = 1
+                        }
+                    )
+                    custom double outputs:time
+                }
+
+                def OmniGraphNode "ConveyorNode"
+                {
+                    custom float2 inputs:animateDirection = (0, 1)
+                    custom float inputs:animateScale = 0.01
+                    custom bool inputs:animateTexture
+                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_01/Rollers> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom bool inputs:curved = 0
+                    custom float inputs:delta
+                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_01/ConveyorBeltGraph/OnTick.outputs:deltaSeconds>
+                    custom float3 inputs:direction = (-1, 0, 0)
+                    custom bool inputs:enabled
+                    custom uint inputs:onStep (
+                        customData = {
+                            bool isExecution = 1
+                        }
+                    )
+                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_01/ConveyorBeltGraph/OnTick.outputs:tick>
+                    custom float inputs:velocity
+                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_01/ConveyorBeltGraph/read_speed.outputs:value>
+                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
+                    int node:typeVersion = 1
+                }
+
+                def OmniGraphNode "read_speed"
+                {
+                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_01/ConveyorBeltGraph> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom token inputs:targetPath
+                    custom token inputs:variableName = "Velocity"
+                    token node:type = "omni.graph.core.ReadVariable"
+                    int node:typeVersion = 2
+                    custom token outputs:value
+                }
+            }
+
+            over "Rollers" (
                 prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
             )
             {
-                vector3f physxSurfaceVelocity:surfaceVelocity = (-0.5, -0, -0)
+                vector3f physxSurfaceVelocity:surfaceVelocity = (-0.5, 0, 0)
                 bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
-                quatd xformOp:orient = (0.7071067811865475, 0, 0, -0.7071067811865476)
-                double3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (1.94121897726178, 1.4434044999999998, 0.76101)
-                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+        }
+
+        def Xform "ConveyorTrack_05" (
+            prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Props/Conveyors/ConveyorBelt_A02.usd@
+        )
+        {
+            quatd xformOp:orient = (0.7071067811865477, 0, 0, 0.7071067811865474)
+            double3 xformOp:scale = (1, -1, 1)
+            double3 xformOp:translate = (2.327957726165481, 4.634893961819545, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+            def OmniGraph "ConveyorBeltGraph"
+            {
+                token evaluationMode = "Automatic"
+                token evaluator:type = "execution"
+                token fabricCacheBacking = "StageWithoutHistory"
+                int2 fileFormatVersion = (1, 9)
+                custom float graph:variable:Velocity = 0.5 (
+                    customData = {
+                        token scope = "private"
+                    }
+                    displayName = "Velocity"
+                )
+                token pipelineStage = "pipelineStageSimulation"
+
+                def OmniGraphNode "OnTick"
+                {
+                    token node:type = "omni.graph.action.OnPlaybackTick"
+                    int node:typeVersion = 2
+                    custom double outputs:deltaSeconds
+                    custom double outputs:frame
+                    custom uint outputs:tick (
+                        customData = {
+                            bool isExecution = 1
+                        }
+                    )
+                    custom double outputs:time
+                }
+
+                def OmniGraphNode "ConveyorNode"
+                {
+                    custom float2 inputs:animateDirection = (0, 1)
+                    custom float inputs:animateScale = 0.01
+                    custom bool inputs:animateTexture
+                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_05/Rollers> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom bool inputs:curved = 1
+                    custom float inputs:delta
+                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_05/ConveyorBeltGraph/OnTick.outputs:deltaSeconds>
+                    custom float3 inputs:direction = (0, 0, 37)
+                    custom bool inputs:enabled
+                    custom uint inputs:onStep (
+                        customData = {
+                            bool isExecution = 1
+                        }
+                    )
+                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_05/ConveyorBeltGraph/OnTick.outputs:tick>
+                    custom float inputs:velocity
+                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_05/ConveyorBeltGraph/read_speed.outputs:value>
+                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
+                    int node:typeVersion = 1
+                }
+
+                def OmniGraphNode "read_speed"
+                {
+                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_05/ConveyorBeltGraph> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom token inputs:targetPath
+                    custom token inputs:variableName = "Velocity"
+                    token node:type = "omni.graph.core.ReadVariable"
+                    int node:typeVersion = 2
+                    custom token outputs:value
+                }
             }
 
-            over "Anchorpoint_01"
+            over "Rollers" (
+                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
+            )
             {
-                quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
-                double3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (2.0838071000000005, 2.3448925999999997, 0)
-                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                vector3f physxSurfaceVelocity:surfaceAngularVelocity = (-0, -0, 18.5)
+                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
+            }
+        }
+
+        def Xform "ConveyorTrack_08" (
+            prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Props/Conveyors/ConveyorBelt_A05.usd@
+        )
+        {
+            quatd xformOp:orient = (6.123233995736766e-17, 0, 0, 1)
+            double3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (0.7500941956921288, 6.1223800000000015, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+            def OmniGraph "ConveyorBeltGraph"
+            {
+                token evaluationMode = "Automatic"
+                token evaluator:type = "execution"
+                token fabricCacheBacking = "StageWithoutHistory"
+                int2 fileFormatVersion = (1, 9)
+                custom float graph:variable:Velocity = 0.5 (
+                    customData = {
+                        token scope = "private"
+                    }
+                    displayName = "Velocity"
+                )
+                token pipelineStage = "pipelineStageSimulation"
+
+                def OmniGraphNode "OnTick"
+                {
+                    token node:type = "omni.graph.action.OnPlaybackTick"
+                    int node:typeVersion = 2
+                    custom double outputs:deltaSeconds
+                    custom double outputs:frame
+                    custom uint outputs:tick (
+                        customData = {
+                            bool isExecution = 1
+                        }
+                    )
+                    custom double outputs:time
+                }
+
+                def OmniGraphNode "ConveyorNode"
+                {
+                    custom float2 inputs:animateDirection = (0, 1)
+                    custom float inputs:animateScale = 0.01
+                    custom bool inputs:animateTexture
+                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_08/Rollers> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom bool inputs:curved = 0
+                    custom float inputs:delta
+                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_08/ConveyorBeltGraph/OnTick.outputs:deltaSeconds>
+                    custom float3 inputs:direction = (-1, 0, 0)
+                    custom bool inputs:enabled
+                    custom uint inputs:onStep (
+                        customData = {
+                            bool isExecution = 1
+                        }
+                    )
+                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_08/ConveyorBeltGraph/OnTick.outputs:tick>
+                    custom float inputs:velocity
+                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_08/ConveyorBeltGraph/read_speed.outputs:value>
+                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
+                    int node:typeVersion = 1
+                }
+
+                def OmniGraphNode "read_speed"
+                {
+                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_08/ConveyorBeltGraph> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom token inputs:targetPath
+                    custom token inputs:variableName = "Velocity"
+                    token node:type = "omni.graph.core.ReadVariable"
+                    int node:typeVersion = 2
+                    custom token outputs:value
+                }
             }
 
-            over "Rubberbands"
+            over "Rollers" (
+                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
+            )
             {
-                float3 xformOp:rotateXYZ = (0, 0, 90)
-                float3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (-1.1102230246251565e-16, -0.5014400000000001, 0)
-                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+                vector3f physxSurfaceVelocity:surfaceVelocity = (-0.5, 0, 0)
+                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
+            }
+        }
+
+        def Xform "ConveyorTrack_10" (
+            prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Props/Conveyors/ConveyorBelt_A05.usd@
+        )
+        {
+            quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
+            double3 xformOp:scale = (0.5, 1, 1)
+            double3 xformOp:translate = (2.3312191610591695, 3.65073194644539, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+            def OmniGraph "ConveyorBeltGraph"
+            {
+                token evaluationMode = "Automatic"
+                token evaluator:type = "execution"
+                token fabricCacheBacking = "StageWithoutHistory"
+                int2 fileFormatVersion = (1, 9)
+                custom float graph:variable:Velocity = 0.5 (
+                    customData = {
+                        token scope = "private"
+                    }
+                    displayName = "Velocity"
+                )
+                token pipelineStage = "pipelineStageSimulation"
+
+                def OmniGraphNode "OnTick"
+                {
+                    token node:type = "omni.graph.action.OnPlaybackTick"
+                    int node:typeVersion = 2
+                    custom double outputs:deltaSeconds
+                    custom double outputs:frame
+                    custom uint outputs:tick (
+                        customData = {
+                            bool isExecution = 1
+                        }
+                    )
+                    custom double outputs:time
+                }
+
+                def OmniGraphNode "ConveyorNode"
+                {
+                    custom float2 inputs:animateDirection = (0, 1)
+                    custom float inputs:animateScale = 0.01
+                    custom bool inputs:animateTexture
+                    custom rel inputs:conveyorPrim = </World/Conveyor/ConveyorTrack_10/Rollers> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom bool inputs:curved = 0
+                    custom float inputs:delta
+                    prepend float inputs:delta.connect = </World/Conveyor/ConveyorTrack_10/ConveyorBeltGraph/OnTick.outputs:deltaSeconds>
+                    custom float3 inputs:direction = (-1, 0, 0)
+                    custom bool inputs:enabled
+                    custom uint inputs:onStep (
+                        customData = {
+                            bool isExecution = 1
+                        }
+                    )
+                    prepend uint inputs:onStep.connect = </World/Conveyor/ConveyorTrack_10/ConveyorBeltGraph/OnTick.outputs:tick>
+                    custom float inputs:velocity
+                    prepend float inputs:velocity.connect = </World/Conveyor/ConveyorTrack_10/ConveyorBeltGraph/read_speed.outputs:value>
+                    token node:type = "isaacsim.asset.gen.conveyor.IsaacConveyor"
+                    int node:typeVersion = 1
+                }
+
+                def OmniGraphNode "read_speed"
+                {
+                    custom rel inputs:graph = </World/Conveyor/ConveyorTrack_10/ConveyorBeltGraph> (
+                        customData = {
+                            dictionary omni = {
+                                dictionary graph = {
+                                    string relType = "target"
+                                }
+                            }
+                        }
+                    )
+                    custom token inputs:targetPath
+                    custom token inputs:variableName = "Velocity"
+                    token node:type = "omni.graph.core.ReadVariable"
+                    int node:typeVersion = 2
+                    custom token outputs:value
+                }
             }
 
-            over "SM_ConveyorBelt_A47_Decal_02"
+            over "Rollers" (
+                prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
+            )
             {
-                double3 xformOp:rotateXYZ = (0, 0, 90)
-                double3 xformOp:scale = (0.009999999776482582, 0.009999999776482582, 0.009999999776482582)
-                double3 xformOp:translate = (-1.1102230246251565e-16, -0.5014400000000001, 0)
-                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
-            }
-
-            over "SM_ConveyorBelt_A47_02"
-            {
-                double3 xformOp:rotateXYZ = (0, 0, 90)
-                double3 xformOp:scale = (0.009999999776482582, 0.009999999776482582, 0.009999999776482582)
-                double3 xformOp:translate = (-0.14397083221062879, -0.5014399999999988, 0)
-                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+                vector3f physxSurfaceVelocity:surfaceVelocity = (-0.5, 0, 0)
+                bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
             }
         }
     }
@@ -5934,12 +5756,12 @@ def Xform "World"
             }
 
             over "SM_SideTable_02a_73" (
-                active = false
+                active = true
             )
             {
-                quatd xformOp:orient = (0.7071064710617067, 0, 0, 0.7071070913112524)
-                double3 xformOp:scale = (1, 1.754433035850525, 1)
-                double3 xformOp:translate = (-10.843217310171283, -2.0363617018528823, 0.00004098510742188921)
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.5, 1, 0.4)
+                double3 xformOp:translate = (1.2195324749226062, 4.846733882135727, 0.00004098510742188921)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -5948,9 +5770,9 @@ def Xform "World"
             )
             {
                 token visibility = "inherited"
-                quatd xformOp:orient = (0.7071062326431274, 0, 0, 0.707107329729542)
+                quatd xformOp:orient = (1, 0, 0, 0)
                 double3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (-10.069839701942392, 9.732275435196208, 0.00004052734375001078)
+                double3 xformOp:translate = (-4.994185542184382, 11.746113272947575, 0.0000405273437500105)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -7003,7 +6825,7 @@ def Xform "World"
             {
                 quatd xformOp:orient = (1, 0, 0, 0)
                 double3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (-0.4903541796043509, 5.507496337890625, -1)
+                double3 xformOp:translate = (-0.964403773084988, 5.507496337890625, -1)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -7120,7 +6942,7 @@ def Xform "World"
             {
                 quatd xformOp:orient = (1, 0, 0, 0)
                 double3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (-3.326592093063487, 5.349996337890625, -1)
+                double3 xformOp:translate = (-3.939917044417681, 5.349996337890625, -1)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -7128,7 +6950,7 @@ def Xform "World"
             {
                 quatd xformOp:orient = (1, 0, 0, 0)
                 double3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (-7.3297819587233874, 5.507496337890625, -1)
+                double3 xformOp:translate = (-6.971892670959191, 5.507496337890625, -1)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -10750,9 +10572,9 @@ def Xform "World"
             )
             {
                 token visibility = "inherited"
-                quatd xformOp:orient = (0.7071062326431274, 0, 0, 0.707107329729542)
+                quatd xformOp:orient = (1, 0, 0, 0)
                 double3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (-10.069839701942392, 10.642744039142224, 0.000040527343750009306)
+                double3 xformOp:translate = (-4.112901168066065, 11.736308698135039, 0.00004052734375000902)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -10766,9 +10588,9 @@ def Xform "World"
             )
             {
                 token visibility = "inherited"
-                quatd xformOp:orient = (0.7071062326431274, 0, 0, 0.707107329729542)
+                quatd xformOp:orient = (1, 0, 0, 0)
                 double3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (-10.069839701942392, 11.538857060208096, 0.00004052734375000496)
+                double3 xformOp:translate = (-3.216840107457428, 11.726658714469696, 0.00004052734375000468)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -12053,30 +11875,52 @@ def Xform "World"
                 double3 xformOp:translate = (0.9626394565095691, 15.85194366455078, 3.0010048828125004)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
-        }
-    }
 
-    def Mesh "Cube" (
-        prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "PhysxTriangleMeshCollisionAPI", "PhysicsMeshCollisionAPI"]
-    )
-    {
-        float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
-        int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
-        int[] faceVertexIndices = [0, 1, 3, 2, 4, 6, 7, 5, 6, 2, 3, 7, 4, 5, 1, 0, 4, 0, 2, 6, 5, 7, 3, 1]
-        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0)] (
-            interpolation = "faceVarying"
-        )
-        uniform token physics:approximation = "none"
-        bool physics:collisionEnabled = 1
-        point3f[] points = [(-0.5, -0.5, 0.5), (0.5, -0.5, 0.5), (-0.5, 0.5, 0.5), (0.5, 0.5, 0.5), (-0.5, -0.5, -0.5), (0.5, -0.5, -0.5), (-0.5, 0.5, -0.5), (0.5, 0.5, -0.5)]
-        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0), (0, 1), (0, 0), (1, 0), (1, 1), (0, 0), (1, 0), (1, 1), (0, 1), (0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0)] (
-            interpolation = "faceVarying"
-        )
-        uniform token subdivisionScheme = "none"
-        quatd xformOp:orient = (1, 0, 0, 0)
-        double3 xformOp:scale = (1, 1, 1)
-        double3 xformOp:translate = (-8.155072895257316, 10.11255019698239, 0.5)
-        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            def Xform "SM_SideTable_02a_75" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Environments/Hospital/Props/SM_SideTable_02a.usd@
+            )
+            {
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.5, 1, 0.4)
+                double3 xformOp:translate = (-6.68525760481169, 4.406509673263189, 0.00004098510742188921)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_SideTable_02a_74" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Environments/Hospital/Props/SM_SideTable_02a.usd@
+            )
+            {
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.5, 1, 0.4)
+                double3 xformOp:translate = (-1.7160455495348041, 4.4238840926020195, 0.00004098510742188921)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_SideTable_02a_76" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @__P3_ISAAC_ASSET_ROOT__/Isaac/Environments/Hospital/Props/SM_SideTable_02a.usd@
+            )
+            {
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.5, 1, 0.4)
+                double3 xformOp:translate = (-7.156540640960506, 4.846733882135727, 0.00004098510742188921)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+        }
     }
 
     def Mesh "Cube_01" (
@@ -12102,7 +11946,7 @@ def Xform "World"
         uniform token subdivisionScheme = "none"
         quatd xformOp:orient = (1, 0, 0, 0)
         double3 xformOp:scale = (0.2, 0.2, 0.2)
-        double3 xformOp:translate = (-6.03295876189727, 9.867911487175212, 1.1441488821999055)
+        double3 xformOp:translate = (-4.377758462486505, 6.209728423940739, 1.1441488821999055)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
     }
 
@@ -12111,9 +11955,9 @@ def Xform "World"
     )
     {
         token visibility = "inherited"
-        quatd xformOp:orient = (1, 0, 0, 0)
+        quatd xformOp:orient = (0.7071067811865476, 0, 0, -0.7071067811865475)
         double3 xformOp:scale = (1, 1, 1)
-        double3 xformOp:translate = (-0.27641320398035407, 0, 0.38442003081900333)
+        double3 xformOp:translate = (-10.111325554833389, 11.349007848779396, 0.1047579783667989)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
 
         def "machine" (
@@ -12122,23 +11966,34 @@ def Xform "World"
             prepend payload = @__P3_CUSTOM_ASSET_ROOT__/material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd@
         )
         {
-            quatf xformOp:orient = (1, 0, 0, 0)
+            quatf xformOp:orient = (0.70710677, 0, 0, 0.70710677)
             double xformOp:rotateX:unitsResolve = 90
             float3 xformOp:scale = (1, 1, 1)
             double3 xformOp:scale:unitsResolve = (0.02, 0.02, 0.02)
-            double3 xformOp:translate = (-6.436716014090331, 9.465041323846, 0)
+            double3 xformOp:translate = (3.552713678800501e-15, 2.1316282072803006e-14, 0.297333392554811)
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale", "xformOp:rotateX:unitsResolve", "xformOp:scale:unitsResolve"]
         }
-    }
 
-    def Cube "Cube_02"
-    {
-        float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
-        double size = 1
-        quatd xformOp:orient = (1, 0, 0, 0)
-        double3 xformOp:scale = (3, 0.9, 0.5)
-        double3 xformOp:translate = (-5.375253227298024, 9.824976739445072, 0.25)
-        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+        def Cube "Cube_02"
+        {
+            float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
+            double size = 1
+            quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
+            double3 xformOp:scale = (3, 0.8999999761581421, 0.5)
+            double3 xformOp:translate = (-0.3703093736912688, 1.3664940508337668, 0.1452420216332011)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+        }
+
+        def IsaacSurfaceGripper "SurfaceGripper"
+        {
+            rel isaac:attachmentPoints
+            float isaac:coaxialForceLimit
+            rel isaac:grippedObjects
+            float isaac:maxGripDistance
+            float isaac:retryInterval
+            float isaac:shearForceLimit
+            token isaac:status
+        }
     }
 }
 

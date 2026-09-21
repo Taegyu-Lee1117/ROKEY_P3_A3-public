@@ -1582,7 +1582,7 @@ class BaseSceneTests(unittest.TestCase):
         self.assertEqual(("World", 1.0, "Z"), (report["default_prim"], report["meters_per_unit"], report["up_axis"]))
         self.assertEqual([], report["ros_or_clock_nodes"])  # no /clock author in the scene (#164)
         self.assertEqual([], report["physics_scenes"])
-        self.assertEqual(22, len(report["graphs"]))
+        self.assertEqual(19, len(report["graphs"]))
         robots = {r["prim"] for r in report["robot_references"]}
         self.assertEqual({"/World/ridgeback_ur5"}, robots)
         self.assertAlmostEqual(2.7715, report["top_level"]["/World"]["translate"][1], places=3)
@@ -1613,9 +1613,9 @@ class HospitalPresetTests(unittest.TestCase):
         self.assertEqual(list(base_scene.HOSPITAL_ORIGIN_A), args.pharmacy_origin)
         self.assertEqual([0.25, 13.3, 0.0, 0.0], args.pharmacy_origin)
         self.assertNotIn("manipulator", args.base_deactivate)  # M0617 is no longer in the scene (b9ba0d6)
-        self.assertEqual(50, len(args.base_deactivate))
-        self.assertEqual(22, sum(1 for p in args.base_deactivate if p.startswith("Conveyor/")))  # scene belt graphs
-        self.assertEqual(22, len(args.base_rigid_off))  # scene belt bodies
+        self.assertEqual(47, len(args.base_deactivate))
+        self.assertEqual(19, sum(1 for p in args.base_deactivate if p.startswith("Conveyor/")))  # scene belt graphs
+        self.assertEqual(19, len(args.base_rigid_off))  # scene belt bodies
         v2 = vars(STAGE.parse_args(["--preset", "demo-ros-refill-v2"]))
         hospital = vars(args)
         differ = {k for k in v2 if v2[k] != hospital[k]}
@@ -1660,11 +1660,11 @@ class HospitalPresetTests(unittest.TestCase):
         self.assertEqual([], [p for p, spec in specs.items() if not spec])  # every listed path has a spec in the layer
         self.assertFalse(layer.GetPrimAtPath("/World/manipulator"))  # M0617 left the scene in b9ba0d6 (#233)
         defined = [p for p, spec in specs.items() if spec.specifier == Sdf.SpecifierDef]
-        self.assertEqual(20, sum(1 for p in defined if "/ConveyorBeltGraph" in p))
-        self.assertEqual(22, len(defined))  # + the 2 east wall pieces
-        # The other 50 are "over" specs on prims of the referenced hospital/conveyor assets: that the assets still hold
+        self.assertEqual(16, sum(1 for p in defined if "/ConveyorBeltGraph" in p))
+        self.assertEqual(18, len(defined))  # + the 2 east wall pieces
+        # The other 48 are "over" specs on prims of the referenced hospital/conveyor assets: that the assets still hold
         # them needs the assets (prepared scene, hospital_scene_check.py), not this layer.
-        self.assertEqual(50, len(listed) - len(defined))
+        self.assertEqual(48, len(listed) - len(defined))
 
 
 class WindowHalfTests(unittest.TestCase):

@@ -133,7 +133,7 @@ def build_parser():
     parser.add_argument("--physics-dt", type=common.positive_float, default=1.0 / 60.0)
     parser.add_argument("--render-dt", type=common.positive_float, default=1.0 / 60.0)
     parser.add_argument("--sorter-config", type=Path, default=DEFAULT_SORTER_CONFIG,
-                        help="JSON with ConveyorNode direction and Sorter reroute paths")
+                        help="JSON with conveyor 2, 4, and 9 Sorter reroute paths")
     parser.add_argument("--route", type=int, choices=(1, 2, 3, 4),
                         help="initial outlet: 1..4")
     parser.add_argument("--route-topic", default=DEFAULT_ROUTE_TOPIC,
