@@ -128,7 +128,7 @@ articulation root 는 `/World/hopital_custome/ridgeback_ur5` 다. 철자는 USD 
 | `motion_backend` | `nav2` | `waypoints` 면 Nav2 대신 고정 경로 추종 v0 를 쓴다(빈월드). 갈아 끼우는 자리는 여기 하나다 |
 | `routes_file` | 빈 문자열 | `waypoints` 모드의 월드별 경로 파일 |
 | `follower_max_linear`, `follower_max_angular` | `0.3`, `0.5` | m/s, rad/s. **빈월드에서 튜닝할 값이고 실측이 아니다** |
-| `follower_slow_radius`, `follower_waypoint_tolerance`, `follower_rate_hz` | `0.5`, `0.15`, `20.0` | 같음 |
+| `follower_slow_radius`, `follower_waypoint_tolerance`, `follower_rate_hz` | `0.5`, `0.05`, `20.0` | 같음. **빈월드 장면의 통로 여유가 `follower_waypoint_tolerance` 위에 서 있다**(모서리 자르기 상한). 키우면 시뮬 쪽 여유 시험이 깨진다 |
 | `publish_docking_state` | `false` | 켜야 `/amr_1/base/docked` 를 만든다(계약 11.6) |
 | `amcl_max_age_s` | `0.0` | AMCL 신선도 문턱(sim s). **L3 측정 전 미정.** 0 이하이면 DockingState 는 늘 UNKNOWN |
 

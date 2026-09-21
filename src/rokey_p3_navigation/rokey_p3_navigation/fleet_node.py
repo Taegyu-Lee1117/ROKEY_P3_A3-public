@@ -94,7 +94,7 @@ class FleetNode(Node):
             max_angular=float(self.declare_parameter('follower_max_angular', 0.5).value),
             slow_radius=float(self.declare_parameter('follower_slow_radius', 0.5).value),
             waypoint_tolerance=float(
-                self.declare_parameter('follower_waypoint_tolerance', 0.15).value))
+                self.declare_parameter('follower_waypoint_tolerance', 0.05).value))
         self._follower_period = 1.0 / float(self.declare_parameter('follower_rate_hz', 20.0).value)
         # 계약 11.6 `/<ns>/base/docked`(DockingState). opt-in 이다. 끄면 토픽도 만들지 않는다.
         self._docking_enabled = bool(self.declare_parameter('publish_docking_state', False).value)

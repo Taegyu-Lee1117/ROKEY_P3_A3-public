@@ -31,7 +31,8 @@ fleet:
     follower_max_linear: 0.3           # m/s
     follower_max_angular: 0.5          # rad/s
     follower_slow_radius: 0.5          # m, 이 안에서 거리에 비례해 줄인다
-    follower_waypoint_tolerance: 0.15  # m, 이 안이면 그 waypoint 를 지난 것으로 본다
+    follower_waypoint_tolerance: 0.05  # m, 이 안이면 그 waypoint 를 지난 것으로 본다.
+                                       # 빈월드 장면의 통로 여유가 이 값 위에 서 있다(시뮬 #410 주석)
     follower_rate_hz: 20.0
     goal_timeout_load_dock_s: 120.0   # sim, 계약 7절
     goal_timeout_ward_s: 180.0        # sim, 계약 7절
