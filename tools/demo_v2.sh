@@ -56,7 +56,7 @@ SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 P3_REPO=${P3_REPO:-$(cd "$SELF_DIR/.." && pwd)}
 P3_INSTALL=${P3_INSTALL:-$P3_REPO/install}
 P3_ORDER_POOL=${P3_ORDER_POOL:-$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml}
-P3_WORLD=${P3_WORLD:-demo}
+P3_WORLD=${P3_WORLD-demo}          # 빈 값은 기본값으로 보지 않는다(P3_V2_GUARDED_MODULE_PATH 와 같은 규칙)
 case "$P3_WORLD" in
   demo|emptyworld) ;;
   *) printf '[demo_v2] P3_WORLD 는 demo 또는 emptyworld 여야 한다: %s\n' "$P3_WORLD" >&2; exit 2 ;;
