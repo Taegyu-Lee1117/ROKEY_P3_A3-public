@@ -287,6 +287,19 @@ class Ur5SpawnReady(unittest.TestCase):
         self.assertIn('log(f"ur5 spawn_ready solved=', self.source)
         self.assertIn('log(f"ur5 home_positions=', self.source)
 
+    def test_the_settled_joints_are_logged_not_just_the_written_ones(self):
+        """비전이 params 에 넣는 home_joint_positions 는 **정착한** 값이어야 한다(작전 9/21, 공차 0.05 rad).
+
+        중력 처짐이 있으면 쓴 값과 다르고, 그 차이가 at_home 공차를 넘으면 주행이 GoToZone 을 전부 거부한다.
+        """
+        self.assertIn('log(f"ur5 spawn_settled steps=', self.source)
+        self.assertIn("max_drift_rad=", self.source)
+        self.assertIn("at_home_tol=0.05", self.source)
+        self.assertGreater(self.stage.parse_args([]).ur5_spawn_settle_steps, 0)
+
+    def test_a_drift_past_the_at_home_tolerance_is_called_out(self):
+        self.assertIn("WARN drift exceeds the at_home tolerance", self.source)
+
     def test_a_failed_ik_leaves_the_arm_alone_and_says_so(self):
         """반쯤 옮긴 자세가 제일 나쁘다. 못 풀면 아무것도 쓰지 않는다."""
         cell_source = (STANDALONE / "p3sim/ur5_cell.py").read_text()

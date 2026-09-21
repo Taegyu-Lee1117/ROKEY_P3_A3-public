@@ -209,6 +209,10 @@ def build_parser():
                              "selfdemo and every existing preset keep their behaviour; the emptyworld-loop preset "
                              "turns it on. The USD pose is the arm stretched out horizontally and the arm node does "
                              "not home on start, so the first pick would set off from it (비전 9/21)")
+    parser.add_argument("--ur5-spawn-settle-steps", type=int, default=30, metavar="N",
+                        help="with --ur5-spawn-ready, physics steps to settle before reading the joints that the "
+                             "arm node will use as home_joint_positions (default 30). Gravity sag, if any, shows up "
+                             "as spawn_settled max_drift_rad")
     parser.add_argument("--zones-tf", action="store_true",
                         help="diagnostic: publish the zone frames on /tf_static from this stage. **Off by default** "
                              "— the contract's single writer is navigation's zones_tf (v1 59, 436-442). Only for "
@@ -944,16 +948,31 @@ def run(args):
                 with common.step(log, "ur5_ready"):
                     cell.ready(refill.log_dofs)
                     if args.ur5_spawn_ready:
-                        # K4 선행(비전 9/21): --mode ros 에서 아무도 팔을 ready 로 보내지 않아 0 자세로 선다.
-                        solved, joints = cell.spawn_at(args.ur5_ready)
+                        # K4·K6 선행(비전·작전 9/21): --mode ros 에서 아무도 팔을 ready 로 보내지 않아 0 자세로
+                        # 선다. 팔 노드의 arm/at_home 은 관절값과 home_joint_positions 의 차(0.05 rad)로 정해지고,
+                        # 주행은 at_home=true 없이 GoToZone 을 전부 거부한다(계약 5절). 스폰 자세 = ready 자세여야
+                        # 둘이 같이 풀린다.
+                        solved, written = cell.spawn_at(args.ur5_ready)
                         log(f"ur5 spawn_ready solved={solved} tcp={common.format_values(args.ur5_ready)} "
-                            f"joints={ {k: round(v, 6) for k, v in joints.items()} }")
+                            f"written={ {k: round(v, 6) for k, v in written.items()} }")
                         if not solved:
                             log("WARN ur5 spawn_ready IK failed; the arm stays at the USD pose (0 자세)")
-                        world.step(render=False)  # 쓴 자세가 반영된 뒤에 home 을 읽는다
+                        else:
+                            # **정착한 값**을 읽는다. 중력 처짐이 있으면 쓴 값과 다르고, 비전이 params 에 넣는
+                            # home_joint_positions 는 정착한 쪽이어야 한다(공차 0.05 rad).
+                            for _ in range(args.ur5_spawn_settle_steps):
+                                world.step(render=False)
+                            settled = {name: float(cell.robot.get_joint_positions()[cell.robot.get_dof_index(name)])
+                                       for name in written}
+                            drift = max((abs(settled[n] - written[n]) for n in written), default=0.0)
+                            log(f"ur5 spawn_settled steps={args.ur5_spawn_settle_steps} "
+                                f"settled={ {k: round(v, 6) for k, v in settled.items()} } "
+                                f"max_drift_rad={drift:.6f} at_home_tol=0.05 "
+                                f"{'WARN drift exceeds the at_home tolerance' if drift > 0.05 else 'ok'}")
                     cell.home_positions = cell.robot.get_joint_positions().copy()
                     log(f"ur5 home_positions={common.format_values(cell.home_positions)} "
-                        f"spawn_ready={'on' if args.ur5_spawn_ready else 'off'}")
+                        f"spawn_ready={'on' if args.ur5_spawn_ready else 'off'} "
+                        f"(비전: 이 값을 home_joint_positions 로 쓴다)")
             except common.StepError as error:
                 log(f"ur5 disabled after reset reason={error}; continuing without the UR5")
                 cell = None
