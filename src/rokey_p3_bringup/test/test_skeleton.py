@@ -39,6 +39,7 @@ STUB_LOOP_ARGUMENTS = {
     'pharmacy_only': 'false',
     'dispenser_file': '',
     'order_pool_file': '',
+    'publish_cabinet': 'true',
     'use_ur5_arm': 'false',
     'ur5_arm_params_file': '',
     'observation_guard': 'false',

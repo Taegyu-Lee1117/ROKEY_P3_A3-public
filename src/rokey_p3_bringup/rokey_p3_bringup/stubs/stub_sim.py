@@ -29,6 +29,9 @@ Isaac 어댑터(isaac_adapter)가 조제기·리셋을 맡을 때는 기능별�
   새 epoch 의 RESET_DONE 을 보면 /sim/reset 때와 같은 규칙으로 비운다.
   RESET_DONE 은 /sim/reset ok 뒤에만 나온다(계약 6절 3).
 - publish_belt=false: /pharmacy/belt 를 내지 않는다(작성자는 어댑터 하나).
+- publish_cabinet=false: /evaluator/cabinet 을 내지 않는다. Isaac 이 보관함 참값을 낼 때 쓴다(K5).
+  run 기록의 SUCCESS 근거가 이 토픽 하나뿐이라(계약 8절) 끄면 **그 회차는 관측이 없다** —
+  Isaac 쪽 작성자가 실제로 낼 때만 끈다. 스텁은 관측을 만들지 않을 뿐 상태(_cabinet)는 그대로 둔다.
 """
 
 import time
@@ -70,9 +73,11 @@ class StubSim(Node):
         self.declare_parameter('serve_dispense', True)
         self.declare_parameter('serve_reset', True)
         self.declare_parameter('publish_belt', True)
+        self.declare_parameter('publish_cabinet', True)
         self._serve_dispense = bool(self.get_parameter('serve_dispense').value)
         self._serve_reset = bool(self.get_parameter('serve_reset').value)
         self._publishes_belt = bool(self.get_parameter('publish_belt').value)
+        self._publishes_cabinet = bool(self.get_parameter('publish_cabinet').value)
         self._scene_reset_epoch = 1     # serve_reset=false 일 때 RESET_DONE 으로 비운 마지막 epoch
         self._pool = common.load_pool_index(
             self.get_parameter('order_pool_file').value or common.default_pool_path())
@@ -99,8 +104,9 @@ class StubSim(Node):
             self._belt_pub = self.create_publisher(BeltState, '/pharmacy/belt', heartbeat_qos())
         self._holding_pub = self.create_publisher(
             Bool, f'/{common.NAMESPACE}/gripper/holding', heartbeat_qos())
-        self._cabinet_pub = self.create_publisher(
+        self._cabinet_pub = (self.create_publisher(
             CabinetObservation, '/evaluator/cabinet', latched_qos(50))
+            if self._publishes_cabinet else None)
 
         self._events = common.EventIo(self, 'dispenser', self._on_event, self._stamp)
         if self._serve_dispense:
@@ -156,6 +162,8 @@ class StubSim(Node):
             self._emit_cabinet(order_id, cabinet)
 
     def _emit_cabinet(self, order_id, cabinet):
+        if self._cabinet_pub is None:      # 작성자가 Isaac 하나다. 상태는 그대로 두고 내지만 않는다.
+            return
         msg = CabinetObservation()
         msg.header.stamp = self._stamp()
         msg.cabinet_id = cabinet
