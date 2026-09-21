@@ -43,6 +43,7 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `belt_observation` | `false` | `isaac_adapter` 가 `/isaac/pharmacy/belt_observation`(JSON)을 `/pharmacy/belt/observation`(`BeltObservation`, 계약 11.6)으로 옮긴다 | 스테이지를 `--belt-observation` 으로 띄울 때 `true`. 기존 `/pharmacy/belt` 는 그대로 |
 | `sim_pouches` | `false` | `isaac_adapter` 가 `/isaac/amr_1/pouches`(JSON)를 `/amr_1/sim/pouches`(`PouchDetectionArray`)로 옮긴다. **계약 토픽 `hand_camera/pouches` 에는 내지 않는다**(작성자는 perception 하나) | 시뮬 봉투 센서를 쓸 때 `true`. `pouch_source:=sim` 과 한 묶음 |
 | `sim_tag_reads` | `false` | 같은 길로 `/isaac/amr_1/tag_reads` → `/amr_1/sim/tag_reads`(`TagRead`) | 시뮬 인식표 센서를 쓸 때 `true`. `scan_tag_source:=sim` 과 한 묶음 |
+| `sim_cabinet` | `false` | `isaac_adapter` 가 `/isaac/evaluator/cabinet`(JSON)을 `/evaluator/cabinet`(`CabinetObservation`, L 50)으로 옮긴다(K5b). **계약 토픽 그대로 낸다** — 그 작성자는 isaac 이다(계약 46줄) | 스테이지가 보관함 참값을 낼 때 `true`. `stub_sim` 의 `publish_cabinet` 과 **같이 켜지 않는다**(작성자 둘). 어긋나면 기동 전에 멈춘다 |
 | `pouch_source` | `camera` | UR5 팔이 봉투 검출을 어디서 보나(`camera` = 계약 토픽, `sim` = 위 릴레이) | **이 인자가 `ur5_arm_params_file` 보다 우선한다**(묶음을 launch 가 판정하기 위해서다) |
 | `scan_tag_source` | `camera` | UR5 팔이 인식표를 어디서 보나 | 위와 같다 |
 | `deck_pick_from_frame` | `false` | 상판 칸에서 집을 때 검출 대신 칸 TF 로 파지 자세를 만든다(K5) | `pouch_source:=sim` 과 **같이 켜지 않는다**(검출을 조용히 무시한다). 어긋나면 기동 전에 멈춘다 |

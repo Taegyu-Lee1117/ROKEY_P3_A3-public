@@ -228,7 +228,7 @@ stack_cmd() {
     printf ' use_stub_fleet:=false use_stub_arm:=false pick_notice:=false use_ur5_arm:=true ur5_arm_params_file:=%q' \
       "$P3_UR5_ARM_PARAMS"
     # 시뮬 센서를 켜면 어댑터와 팔을 한 묶음으로 준다. 어긋나면 launch 가 기동 전에 멈춘다.
-    [[ $P3_SIM_SENSORS == 1 ]] && printf ' sim_pouches:=true sim_tag_reads:=true pouch_source:=sim scan_tag_source:=sim'
+    [[ $P3_SIM_SENSORS == 1 ]] && printf ' sim_pouches:=true sim_tag_reads:=true pouch_source:=sim scan_tag_source:=sim sim_cabinet:=true'
     # 자동 주문은 기본으로 끈다. 그것이 먼저 뜨면 사람이 넣은 요청이 409 trip_in_progress 이고,
     # 그 주문의 침상(bed_a2)이 팔의 cabinet_frame(한 zone 고정)과 부딪힌다(실습29).
     [[ $P3_AUTO_ORDER == 1 ]] || printf ' use_order_generator:=false'

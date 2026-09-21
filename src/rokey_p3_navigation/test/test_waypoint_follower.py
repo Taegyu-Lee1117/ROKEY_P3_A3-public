@@ -10,13 +10,14 @@ import pytest
 from rokey_p3_navigation.waypoint_follower import FollowerConfig, follow
 
 CONFIG = FollowerConfig(max_linear=0.5, max_angular=1.0, slow_radius=1.0, waypoint_tolerance=0.1,
-                        arrive_xy=0.02, arrive_yaw=0.02)
+                        arrive_xy=0.02, arrive_yaw=0.02, max_accel=1.0, max_angular_accel=2.0)
 GOAL = (10.0, 0.0, 0.0)
 TOL = {'tol_xy': 0.05, 'tol_yaw': 0.05}
 
 
-def step(pose, waypoints=(), index=0, goal=GOAL, config=CONFIG, **tol):
-    return follow(pose, waypoints, index, goal, **{**TOL, **tol}, config=config)
+def step(pose, waypoints=(), index=0, goal=GOAL, config=CONFIG, previous=None, dt=None, **tol):
+    return follow(pose, waypoints, index, goal, **{**TOL, **tol}, config=config,
+                  previous=previous, dt=dt)
 
 
 def test_goes_straight_at_the_speed_limit_when_far():
@@ -101,7 +102,8 @@ def test_arrival_is_still_capped_by_the_zone_tolerance():
 def test_arrive_radius_boundary_is_inside():
     # 도착 반경과 같은 오차는 안이다(<=). 0.015625 는 이진수로 정확하다.
     exact = FollowerConfig(max_linear=0.5, max_angular=1.0, slow_radius=1.0,
-                           waypoint_tolerance=0.1, arrive_xy=0.015625, arrive_yaw=0.015625)
+                           waypoint_tolerance=0.1, arrive_xy=0.015625, arrive_yaw=0.015625,
+                           max_accel=1.0, max_angular_accel=2.0)
     assert step((10.015625, 0.0, 0.015625), config=exact).arrived
 
 
@@ -114,10 +116,14 @@ def test_arrival_needs_every_waypoint_to_be_passed():
 # -- 값이 없거나 이상하면 움직이지 않는다 -------------------------------------------
 
 @pytest.mark.parametrize('bad', [
-    FollowerConfig(0.0, 1.0, 1.0, 0.1, 0.02, 0.02), FollowerConfig(0.5, -1.0, 1.0, 0.1, 0.02, 0.02),
-    FollowerConfig(0.5, 1.0, float('nan'), 0.1, 0.02, 0.02),
-    FollowerConfig(0.5, 1.0, 1.0, float('inf'), 0.02, 0.02),
-    FollowerConfig(0.5, 1.0, 1.0, 0.1, 0.0, 0.02), FollowerConfig(0.5, 1.0, 1.0, 0.1, 0.02, -0.02),
+    FollowerConfig(0.0, 1.0, 1.0, 0.1, 0.02, 0.02, 1.0, 2.0),
+    FollowerConfig(0.5, -1.0, 1.0, 0.1, 0.02, 0.02, 1.0, 2.0),
+    FollowerConfig(0.5, 1.0, float('nan'), 0.1, 0.02, 0.02, 1.0, 2.0),
+    FollowerConfig(0.5, 1.0, 1.0, float('inf'), 0.02, 0.02, 1.0, 2.0),
+    FollowerConfig(0.5, 1.0, 1.0, 0.1, 0.0, 0.02, 1.0, 2.0),
+    FollowerConfig(0.5, 1.0, 1.0, 0.1, 0.02, -0.02, 1.0, 2.0),
+    FollowerConfig(0.5, 1.0, 1.0, 0.1, 0.02, 0.02, 0.0, 2.0),
+    FollowerConfig(0.5, 1.0, 1.0, 0.1, 0.02, 0.02, 1.0, float('nan')),
     None,
 ])
 def test_bad_config_stops(bad):
@@ -191,3 +197,54 @@ def test_a_route_with_waypoints_converges():
     assert steps is not None
     assert abs(pose[0] - 10.0) <= TOL['tol_xy'] and abs(pose[1]) <= TOL['tol_xy']
 
+
+
+# -- 가속 상한 ---------------------------------------------------------------------
+# 상판이 칸막이 없는 한 칸이라 봉투가 미끄러질 수 있다(재범 9/21). 스테이지의 속도 드라이브는
+# damping 이 커서 명령 계단을 거의 그대로 따라가므로, 사슬에서 가속을 자르는 곳은 여기뿐이다.
+
+REST = ((0.0, 0.0), 0.0)
+DT = 0.05
+
+
+def test_from_rest_only_one_step_of_acceleration_is_commanded():
+    # 멀리 있어도 첫 주기에는 max_accel * dt 까지만 나간다(예전에는 곧바로 상한이었다).
+    command = step((0.0, 0.0, 0.0), previous=REST, dt=DT)
+    assert command.vx == pytest.approx(CONFIG.max_accel * DT)
+
+
+def test_the_speed_limit_is_reached_after_enough_steps():
+    previous, speed = REST, 0.0
+    for _ in range(20):
+        command = step((0.0, 0.0, 0.0), previous=previous, dt=DT)
+        previous, speed = (command.world, command.wz), command.vx
+    assert speed == pytest.approx(CONFIG.max_linear)
+
+
+def test_slowing_down_is_limited_too():
+    # 급정거도 봉투를 미끄러뜨린다. 반대로 바뀔 때도 한 주기 폭만큼만 바뀐다.
+    command = step((0.0, 0.0, 0.0), previous=((CONFIG.max_linear, 0.0), 0.0), dt=DT, goal=(-10.0, 0.0, 0.0))
+    assert command.vx == pytest.approx(CONFIG.max_linear - CONFIG.max_accel * DT)
+
+
+def test_angular_acceleration_is_limited():
+    command = step((10.0, 0.0, 1.0), previous=REST, dt=DT)
+    assert command.wz == pytest.approx(-CONFIG.max_angular_accel * DT)
+
+
+def test_the_returned_world_velocity_is_in_map_frame():
+    # 몸이 돌아 있어도 world 속도는 목표 쪽이다. 이 값을 previous 로 돌려줘야
+    # 회전 때문에 없는 가속이 생기지 않는다.
+    command = step((0.0, 0.0, math.pi / 2), previous=REST, dt=DT)
+    assert command.world == pytest.approx((CONFIG.max_accel * DT, 0.0))
+    assert command.vy == pytest.approx(-CONFIG.max_accel * DT)   # body 기준으로는 오른쪽
+
+
+@pytest.mark.parametrize(('previous', 'dt'), [
+    (REST, None), (None, DT), (REST, 0.0), (REST, float('nan')), (((0.0, float('nan')), 0.0), DT),
+])
+def test_bad_acceleration_inputs_stop(previous, dt):
+    # 가속을 적용하는지 아닌지를 추측하지 않는다. 둘이 짝이 아니면 움직이지 않는다.
+    command = step((0.0, 0.0, 0.0), previous=previous, dt=dt)
+    assert (command.vx, command.vy, command.wz) == (0.0, 0.0, 0.0)
+    assert command.reason is not None

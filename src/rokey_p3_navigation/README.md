@@ -42,7 +42,7 @@ ROS 를 import 하지 않는 모듈(L1)과 노드를 한 표로 적는다. "연�
 | `topology.py` | 병동 계층 경로의 로드 검증과 두 정거장 사이 경로(Dijkstra) | `is_terminal` 만 연결(경유 zone 목적지 거부, #285). 경로 계산은 미연결 | — | 폭 `null` 이면 경로 `ready=false`, manifest 없으면 `ready=false` | 경유 zone 거부 1건 |
 | `passage.py` | 문·통로 통과 판정(회전 footprint + 여유 < 문 폭) | 미연결(`topology` 가 씀) | — | 치수 하나라도 없으면 UNKNOWN | — |
 | `waypoint_follower.py` | 고정 경로 추종 v0(빈월드). 전방향 베이스라 돌지 않고 간다. 장애물 회피·재계획 없음 | 연결(opt-in) | `motion_backend: waypoints` | 공차 0·pose 없음·config 이상 → 움직이지 않는다 | 빈월드 대역으로 주행·경로·리셋 3건 |
-| `routes.py` | 월드별 `routes.*.yaml`(zone 쌍 → `map` 기준 waypoint) 읽기·검사 | 연결(opt-in) | `routes_file` | 파일이 없거나 쌍이 없으면 곧장 간다 | 위와 같음 |
+| `routes.py` | 월드별 `routes.*.yaml`(zone 쌍 → `map` 기준 waypoint) 읽기·검사 | 연결(opt-in) | `routes_file` | 파일이 없거나 쌍이 없으면 곧장 간다. **빈 목록(따져 봤다)과 쌍 없음(안 따져 봤다)은 다르다** — 뒤쪽이면 fleet 이 WARN 을 낸다 | 위와 같음 |
 | `docking_state.py` | `/amr_1/base/docked` 판정(계약 11.6) | 연결(#300), opt-in | `publish_docking_state`(false), `amcl_max_age_s`(0.0) | 꺼 두면 토픽 없음. `amcl_max_age_s` 가 0(미정)이면 늘 UNKNOWN | 기본 끔·리셋 전이 2건 |
 
 | 노드 | 스레드 | 비고 |
@@ -81,6 +81,8 @@ Ridgeback 베이스는 바퀴 물리가 아니라 **world 축** dummy 조인트 
 | `joint_states_timeout_s` | `1.0` | wall |
 
 articulation root 는 `/World/hopital_custome/ridgeback_ur5` 다. 철자는 USD 원문이다.
+이 구성(베이스 위에 UR5 가 올라간 것)을 문서·PR·로그에서 **AMR 합본**이라 부른다(재범 9/21).
+"받침대 UR5" 는 팔이 따로 선 옛 구성이다. **USD 파일명과 프림 이름은 그대로 둔다.**
 
 이름이 틀리면 노드가 `joint_states 에 dummy 조인트 ... 가 없다` 를 5 s 마다 찍고 0 만 낸다.
 
@@ -127,8 +129,9 @@ articulation root 는 `/World/hopital_custome/ridgeback_ur5` 다. 철자는 USD 
 | `initialpose_cov_xy`, `initialpose_cov_yaw` | `0.25`, `0.0685` | RViz·AMCL 관례값 |
 | `motion_backend` | `nav2` | `waypoints` 면 Nav2 대신 고정 경로 추종 v0 를 쓴다(빈월드). 갈아 끼우는 자리는 여기 하나다 |
 | `routes_file` | 빈 문자열 | `waypoints` 모드의 월드별 경로 파일 |
-| `follower_max_linear`, `follower_max_angular` | `0.3`, `0.5` | m/s, rad/s. **빈월드에서 튜닝할 값이고 실측이 아니다** |
-| `follower_slow_radius`, `follower_waypoint_tolerance`, `follower_rate_hz` | `0.5`, `0.05`, `20.0` | 같음. **빈월드 장면의 통로 여유가 `follower_waypoint_tolerance` 위에 서 있다**(모서리 자르기 상한). 키우면 시뮬 쪽 여유 시험이 깨진다 |
+| `follower_max_linear`, `follower_max_angular` | `0.4`, `0.8` | m/s, rad/s. **Nav2 상한(`max_vel_x/y` 0.5, `max_vel_theta` 1.0)의 80 %** 다(재범 9/21). 벡터 크기를 자르므로 `max_speed_xy` 0.5 를 넘지 않는다 |
+| `follower_max_accel`, `follower_max_angular_accel` | `0.8`, `1.6` | m/s², rad/s². 같은 출처(`acc_lim_x/y` 1.0, `acc_lim_theta` 2.0)의 80 %. **사슬에서 가속을 자르는 곳은 여기뿐이다** — 스테이지 속도 드라이브는 damping 이 커서 명령 계단을 그대로 따라가고, 상판에는 칸막이가 없다 |
+| `follower_slow_radius`, `follower_waypoint_tolerance`, `follower_rate_hz` | `0.667`, `0.05`, `20.0` | 목표 근처 거동은 `max_linear / slow_radius`(= 0.6 /s)로 정해진다. **속도를 올리면 이 비를 지켜야 도착 정밀도가 그대로다.** 통로 여유는 `follower_waypoint_tolerance` 위에 서 있다(모서리 자르기). 키우면 시뮬 쪽 여유 시험이 깨진다 |
 | `follower_arrive_xy`, `follower_arrive_yaw` | `0.02`, `0.02` | **도착으로 볼 반경.** zone 공차는 판정의 선이고 추종의 목표는 중심이다. 실제 기준은 `min(공차, 이 값)`. K3 L3 에서 공차 원에 들어서자마자 멈춰 목표에서 0.14 m 에 섰다 |
 | `publish_docking_state` | `false` | 켜야 `/amr_1/base/docked` 를 만든다(계약 11.6) |
 | `amcl_max_age_s` | `0.0` | AMCL 신선도 문턱(sim s). **L3 측정 전 미정.** 0 이하이면 DockingState 는 늘 UNKNOWN |

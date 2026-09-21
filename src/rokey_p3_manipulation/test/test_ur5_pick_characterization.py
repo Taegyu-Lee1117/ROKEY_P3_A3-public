@@ -28,7 +28,7 @@ BORROWED = ('_accept_pick', '_execute_pick', '_run_pick', '_interlock', '_wait_f
             'dropped', 'base_stopped', 'gripper_holding', 'belt_state', 'latest_pouches', 'epoch', 'set_goal_active',
             'goal_active', 'fenced', 'generation', 'fence_moved', 'stop_homing', 'homing', 'feedback_lost',
             'gripper_command_result', '_wait_for_command', '_wait_for_release', 'deck_slot_frame',
-            '_source_slot', '_deck_grasp_from_frame', '_move_failed')
+            '_source_slot', '_deck_grasp_from_frame', '_move_failed', 'move_via')
 
 
 class _Time:

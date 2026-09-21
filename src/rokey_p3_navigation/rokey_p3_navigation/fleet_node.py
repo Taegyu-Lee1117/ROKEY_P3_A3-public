@@ -44,7 +44,7 @@ from rokey_p3_navigation.docking import (
 from rokey_p3_navigation.docking_state import EPOCH_BEFORE_RESET, SeqCounter, judge
 from rokey_p3_navigation.goal_guard import CANCEL, IGNORED, GoalGuard
 from rokey_p3_navigation.qos_profiles import HEARTBEAT, RELIABLE
-from rokey_p3_navigation.routes import RoutesError, load_routes, waypoints
+from rokey_p3_navigation.routes import RoutesError, has_pair, load_routes, waypoints
 from rokey_p3_navigation.topology import is_terminal
 from rokey_p3_navigation.waypoint_follower import FollowerConfig, follow
 from rokey_p3_navigation.zones import ZonesError, load_zones
@@ -99,7 +99,12 @@ class FleetNode(Node):
                 self.declare_parameter('follower_waypoint_tolerance', 0.05).value),
             # 도착으로 볼 반경. zone 공차(판정의 선)와 다른 것이고, 실제로는 둘 중 작은 값을 쓴다.
             arrive_xy=float(self.declare_parameter('follower_arrive_xy', 0.02).value),
-            arrive_yaw=float(self.declare_parameter('follower_arrive_yaw', 0.02).value))
+            arrive_yaw=float(self.declare_parameter('follower_arrive_yaw', 0.02).value),
+            # 한 주기에 명령이 바뀔 수 있는 폭. 상판의 봉투가 미끄러지지 않게 하는 값이고,
+            # 사슬 어디에도 다른 가속 상한이 없다(스테이지 드라이브는 damping 이 커서 계단을 그대로 따른다).
+            max_accel=float(self.declare_parameter('follower_max_accel', 0.8).value),
+            max_angular_accel=float(
+                self.declare_parameter('follower_max_angular_accel', 1.6).value))
         self._follower_period = 1.0 / float(self.declare_parameter('follower_rate_hz', 20.0).value)
         # 계약 11.6 `/<ns>/base/docked`(DockingState). opt-in 이다. 끄면 토픽도 만들지 않는다.
         self._docking_enabled = bool(self.declare_parameter('publish_docking_state', False).value)
@@ -334,10 +339,18 @@ class FleetNode(Node):
         tick 이 세운 `_outcome` 으로 끝난다(Nav2 경로와 같다).
         """
         path = waypoints(self._routes, self._here, zone.zone_id)
+        if self._routes is not None and not has_pair(self._routes, self._here, zone.zone_id):
+            # 빈 목록("따져 봤다")과 쌍 없음("아무도 안 따져 봤다")은 가는 방법이 같아 조용히 섞인다.
+            # 여기서 갈라 놓지 않으면 zone 이 하나 늘 때 고정물을 가로지르는 직선이 소리 없이 생긴다.
+            self.get_logger().warn(
+                f'경로표에 {self._here} → {zone.zone_id} 쌍이 없다. 곧장 간다 — '
+                '따져 본 적 없는 직선이다. 빈 목록으로 적어 두면 이 줄은 사라진다.')
         goal = (zone.x, zone.y, zone.yaw)
         index = 0
         settled_at = None
         turning_logged = False
+        #: 가속 상한의 기준이 되는 직전 명령(world (vx, vy), wz). 목표마다 정지에서 시작한다.
+        previous = ((0.0, 0.0), 0.0)
         self.get_logger().info(
             f'{self._here} → {zone.zone_id}: waypoint {len(path)}개를 따라간다(backend={WAYPOINTS}).')
         while True:
@@ -350,8 +363,10 @@ class FleetNode(Node):
                 self._publish_zero_velocity()
                 return self._finish(goal_handle, self._closed_outcome())
             pose = self._current_pose()
-            command = follow(pose, path, index, goal, zone.tol_xy, zone.tol_yaw, self._follower)
+            command = follow(pose, path, index, goal, zone.tol_xy, zone.tol_yaw, self._follower,
+                             previous=previous, dt=self._follower_period)
             index = command.index
+            previous = (command.world, command.wz)
             if command.reason is not None:
                 self.get_logger().warn(f'추종 정지: {command.reason}', throttle_duration_sec=5.0)
             if not self._publish_cmd_vel(
