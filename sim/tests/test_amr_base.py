@@ -148,6 +148,56 @@ class GroundClearance(unittest.TestCase):
         self.assertGreater(A.GROUND_CLEARANCE, 0.0)
 
 
+class AssetOrBox(unittest.TestCase):
+    """`--amr-usd` 로 공식 합본을 쓰고, 없으면 지금까지의 상자를 쓴다(재범 9/21).
+
+    **두 길이 같은 계약을 지켜야 한다**: 같은 관절 이름 셋, 같은 속도 드라이브, 같은 반환 모양.
+    다른 것은 링크·충돌체·팔을 우리가 만드는가 자산이 주는가뿐이다.
+    """
+
+    def setUp(self):
+        sys.path.insert(0, str(STANDALONE))
+        import pharmacy_stage
+
+        self.stage = pharmacy_stage
+        self.source = (STANDALONE / "p3sim/amr_base.py").read_text()
+
+    def test_the_box_is_the_default(self):
+        """경로가 기계마다 달라 기본값이 없다. 안 주면 지금까지와 같다."""
+        self.assertIsNone(self.stage.parse_args(["--amr"]).amr_usd)
+        self.assertIsNone(self.stage.parse_args(["--preset", "emptyworld-loop"]).amr_usd)
+
+    def test_both_paths_return_the_same_shape(self):
+        """반환이 다르면 부르는 쪽이 갈라진다."""
+        for name in ("def build(", "def reference("):
+            self.assertIn(name, self.source)
+        self.assertEqual(self.source.count("return (roots[0] if roots else root, root, list(JOINT_NAMES))"), 1)
+        self.assertIn('return (f"{root}/root_joint", str(body.GetPath()), list(JOINT_NAMES))', self.source)
+
+    def test_the_asset_drive_is_overwritten_with_ours(self):
+        """자산이 들고 온 게인이 다르면 같은 속도 명령에 다른 응답을 낸다.
+
+        주행의 추종 파라미터는 **상자에서 맞춘 값**이고 추종기는 질량·관성을 모른다(주행 9/21).
+        덮기 전 값을 로그에 남겨 무엇이 달랐는지 보이게 한다.
+        """
+        self.assertIn("api.CreateStiffnessAttr(float(drive[0]))", self.source)
+        self.assertIn("asset_was=", self.source)
+
+    def test_a_missing_dummy_joint_stops_the_run(self):
+        """이름이 없으면 주행 규격을 못 지킨다 — 조용히 넘어가면 안 된다."""
+        self.assertIn("not found under", self.source)
+        self.assertIn("raise RuntimeError", self.source)
+
+    def test_the_articulation_path_is_not_hardcoded(self):
+        """상자는 `{root}/root_joint`, 합본은 자산이 정한 자리다."""
+        self.assertIn("articulation_path or f\"{root}/root_joint\"", self.source)
+        self.assertIn("articulation_path=art_path", (STANDALONE / "pharmacy_stage.py").read_text())
+
+    def test_more_than_one_articulation_root_is_called_out(self):
+        """하나여야 베이스와 팔이 한 몸이다. 둘이면 구동 경로 설계가 달라진다."""
+        self.assertIn("WARN amr articulation roots=", self.source)
+
+
 class DofIndices(unittest.TestCase):
     def test_it_finds_them_by_name_in_any_order(self):
         """위치로 집지 않는다 — 자산이나 빌드 순서가 바뀌면 자리는 바뀌어도 이름은 안 바뀐다."""

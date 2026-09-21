@@ -139,6 +139,79 @@ def build(stage, root, origin_xy, limits=None, drive=None, size=None, color=(0.2
     return (f"{root}/root_joint", str(body.GetPath()), list(JOINT_NAMES))
 
 
+def reference(stage, root, usd_path, origin_xy, limits=None, drive=None, log=print):
+    """공식 합본(`ridgeback_ur5.usd`)을 참조해 베이스로 쓴다. 상자 대신이다(재범 지시 9/21).
+
+    상자를 만드는 `build()` 와 **같은 계약**을 지킨다: 같은 관절 이름 셋을 같은 속도 드라이브로 몬다.
+    다른 점은 링크·충돌체·팔을 우리가 만들지 않고 자산이 준다는 것뿐이다.
+
+    반환 `build()` 와 같은 (articulation 경로, base_link 경로, 관절 이름들).
+
+    **드라이브를 다시 건다.** 자산이 들고 온 게인이 우리 상자 때와 다르면 같은 속도 명령에 다른 응답을 낸다 —
+    주행의 추종 파라미터(0.3 m/s·0.5 rad/s·감속 반경 0.5)는 **상자에서 맞춘 값**이고 추종기는 질량·관성을
+    모른다(주행 9/21). 그래서 관절을 이름으로 찾아 우리 값으로 덮는다. 찾은 것과 덮기 전 값을 로그에 남긴다.
+    """
+    from isaacsim.core.utils.stage import add_reference_to_stage
+    from pxr import Gf, UsdGeom, UsdPhysics
+
+    limits = limits or DEFAULT_LIMITS
+    drive = drive or DEFAULT_DRIVE
+    add_reference_to_stage(usd_path, root)
+    prim = stage.GetPrimAtPath(root)
+    if not prim.IsValid():
+        raise RuntimeError(f"--amr-usd did not load: {usd_path} -> {root}")
+    xform = UsdGeom.Xformable(prim)
+    xform.ClearXformOpOrder()
+    xform.AddTranslateOp().Set(Gf.Vec3d(float(origin_xy[0]), float(origin_xy[1]), 0.0))
+
+    found, missing = {}, []
+    for name in JOINT_NAMES:
+        joint = _find_joint(stage, root, name)
+        if joint is None:
+            missing.append(name)
+            continue
+        found[name] = joint
+    if missing:
+        raise RuntimeError(f"--amr-usd {usd_path}: dummy joints {missing} not found under {root}; "
+                           f"found {sorted(found)} (주행 규격은 이 셋을 요구한다)")
+
+    for name, joint in found.items():
+        api_name = "angular" if name.endswith("revolute_z_joint") else "linear"
+        api = UsdPhysics.DriveAPI.Apply(joint.GetPrim(), api_name)
+        before = (api.GetStiffnessAttr().Get(), api.GetDampingAttr().Get(), api.GetMaxForceAttr().Get())
+        api.CreateTypeAttr("force")
+        api.CreateStiffnessAttr(float(drive[0]))
+        api.CreateDampingAttr(float(drive[1]))
+        api.CreateMaxForceAttr(float(drive[2]))
+        api.CreateTargetVelocityAttr(0.0)
+        log(f"amr drive joint={name} kind={api_name} asset_was={before} ours={tuple(drive)}")
+
+    roots = articulation_roots(stage, root)
+    log(f"amr referenced usd={usd_path} root={root} origin_xy={tuple(origin_xy)} "
+        f"articulation_roots={roots} joints={list(JOINT_NAMES)}")
+    if len(roots) != 1:
+        log(f"WARN amr articulation roots={len(roots)} (하나여야 베이스와 팔이 한 몸이다): {roots}")
+    return (roots[0] if roots else root, root, list(JOINT_NAMES))
+
+
+def _find_joint(stage, root, name):
+    """이름이 `name` 인 관절 프림. 자산의 계층은 모르므로 **이름으로** 찾는다."""
+    from pxr import Usd, UsdPhysics
+
+    for prim in Usd.PrimRange(stage.GetPrimAtPath(root), Usd.TraverseInstanceProxies()):
+        if prim.IsA(UsdPhysics.Joint) and prim.GetName() == name:
+            return UsdPhysics.Joint(prim)
+    return None
+
+
+def articulation_roots(stage, root):
+    """`root` 아래의 ArticulationRootAPI 프림 경로들. **하나여야** 베이스와 팔이 한 articulation 이다."""
+    from pxr import Usd, UsdPhysics
+
+    return [str(p.GetPath()) for p in Usd.PrimRange(stage.GetPrimAtPath(root), Usd.TraverseInstanceProxies())
+            if p.HasAPI(UsdPhysics.ArticulationRootAPI)]
+
+
 def dof_indices(dof_names):
     """articulation 의 DOF 이름 목록에서 우리 3축의 자리. 없으면 예외다.
 
@@ -164,9 +237,11 @@ class Runtime:
     판단은 전부 위의 순수 함수에 있다(L1 이 잡는다). 여기서는 Isaac 호출만 한다 — 이 클래스는 L1 미검증이다.
     """
 
-    def __init__(self, world, root, start_xy, limits=None, drive=None, log=print):
+    def __init__(self, world, root, start_xy, limits=None, drive=None, log=print, articulation_path=None):
         self.world = world
         self.root = root
+        #: articulation 뿌리의 경로. 상자는 `{root}/root_joint`, 합본은 자산이 정한 자리다 — **하드코딩하지 않는다.**
+        self.articulation_path = articulation_path or f"{root}/root_joint"
         self.start = (float(start_xy[0]), float(start_xy[1]), 0.0)
         self.limits = limits or DEFAULT_LIMITS
         self.drive = drive or DEFAULT_DRIVE
@@ -182,12 +257,13 @@ class Runtime:
         from isaacsim.core.utils.types import ArticulationAction
 
         if self.articulation is None:
-            self.articulation = self.world.scene.add(SingleArticulation(prim_path=f"{self.root}/root_joint",
+            self.articulation = self.world.scene.add(SingleArticulation(prim_path=self.articulation_path,
                                                                         name="amr_base"))
         self.articulation.initialize()
         self._action = ArticulationAction
         self.indices = dof_indices(self.articulation.dof_names)
-        self.log(f"amr attached root={self.root} dof_names={list(self.articulation.dof_names)} "
+        self.log(f"amr attached articulation={self.articulation_path} "
+                 f"dof_names={list(self.articulation.dof_names)} "
                  f"indices={self.indices} limits={self.limits} drive={self.drive}")
         return self
 

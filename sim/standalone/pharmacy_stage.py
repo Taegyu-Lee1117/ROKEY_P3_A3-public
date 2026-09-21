@@ -236,6 +236,12 @@ def build_parser():
                         help="K2: add the AMR mobile base as a dummy 3-axis joint (x, y, yaw) driven by velocity. "
                              "Subscribes /amr_1/base/joint_command, publishes /amr_1/joint_states. No odom, no TF — "
                              "그 작성자는 base_driver 다(계약 3절). Placeholder sizes (source: 임시)")
+    parser.add_argument("--amr-usd", default=None, metavar="PATH",
+                        help="with --amr, reference the official Ridgeback+UR5 asset instead of the placeholder "
+                             "box (재범 9/21: 상자로 한 시험은 뜻이 없다). The path differs per machine, so there "
+                             "is no default; without it the box is used and behaviour is unchanged. The asset's "
+                             "dummy joints carry the same three names, and this stage re-applies our velocity "
+                             "drive over whatever gains the asset ships")
     parser.add_argument("--amr-start", type=float, nargs=2, default=None, metavar=("X", "Y"),
                         help="AMR 출발 자리(m, map). 기본값은 빈월드의 dock_1 이다")
     parser.add_argument("--no-room", action="store_true", help="belt only: skip shelf, dispenser, rail tracks, wall")
@@ -731,12 +737,18 @@ def run(args):
                 else:
                     canisters = scene.build_canisters_v2(f"{STAGE_ROOT}/Shelf", layout["v2"]["cells"], 0.1)
                 if args.amr:
-                    # K2: dummy 3축 이동 베이스. 자산 ridgeback_ur5.usd 는 저장소에 없어 그래프를 못 고치므로
-                    # 스테이지가 직접 만든다(레일과 같은 방식). 출발 자리 기본값은 빈월드의 dock_1 이다.
+                    # K2: dummy 3축 이동 베이스. 출발 자리 기본값은 빈월드의 dock_1 이다.
+                    # --amr-usd 를 주면 공식 합본(ridgeback_ur5.usd)을 참조한다(재범 지시 9/21 — 상자로 한
+                    # 시험은 뜻이 없다). 안 주면 지금까지의 상자 그대로다(기본 동작 불변).
                     start_xy = tuple(args.amr_start) if args.amr_start else roomlib.DOCK["centre"]
-                    amrlib.build(stage, AMR_ROOT, start_xy)
-                    amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log)
-                    log(f"amr built root={AMR_ROOT} start_xy={start_xy} joints={list(amrlib.JOINT_NAMES)}")
+                    if args.amr_usd:
+                        art_path, _base, _joints = amrlib.reference(stage, AMR_ROOT, args.amr_usd, start_xy, log=log)
+                    else:
+                        amrlib.build(stage, AMR_ROOT, start_xy)
+                        art_path = f"{AMR_ROOT}/root_joint"
+                    amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log, articulation_path=art_path)
+                    log(f"amr built root={AMR_ROOT} start_xy={start_xy} joints={list(amrlib.JOINT_NAMES)} "
+                        f"source={'usd:' + args.amr_usd if args.amr_usd else 'box'} articulation={art_path}")
                 if layout.get("full_loop"):
                     summary = layout["full_loop"]
                     log(f"full_loop corridor_boxes={summary['corridor']} ward_boxes={summary['ward']} "
