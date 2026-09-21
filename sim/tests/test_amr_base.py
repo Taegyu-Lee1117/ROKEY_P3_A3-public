@@ -604,9 +604,10 @@ class CombinedSuction(unittest.TestCase):
     def test_the_tcp_comes_from_the_prim_not_from_a_second_fk(self):
         """비전이 `wrist_3 == tool0` 을 역산했다. FK 를 또 풀면 푸는 쪽이 둘이 되어 어긋날 수 있다."""
         self.assertIn("f\"{self.root}/{TCP_PARENT_LINK}\"", self.source)
+        # 산문에는 "Lula FK 로 구한다(받침대는)" 가 적혀 있다. **코드**가 푸는지를 본다.
         suction = self.source[self.source.index("class Suction:"):self.source.index("class Runtime:")]
-        self.assertNotIn("solver", suction)
-        self.assertNotIn("Lula", suction)
+        for call in ("self.solver", "compute_end_effector_pose", "LulaKinematicsSolver"):
+            self.assertNotIn(call, suction, call)
 
     def test_a_miss_is_logged_not_silently_attached(self):
         """닿지 않았는데 붙이면 P32(흡착 실패해도 놓기를 계속)와 같은 구멍이 합본에서 되풀이된다."""
