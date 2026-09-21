@@ -204,6 +204,16 @@ S1·S3·S5·S6은 위 합성 probe로 해당 판정/표시 분기를 직접 확�
 
 기존 추적 근거: [#392 복구 경로](https://github.com/jaebeom/ROKEY_P3_A3/issues/392), [#397 안착 없는 보충 성공](https://github.com/jaebeom/ROKEY_P3_A3/issues/397), [#391 opt-in 레일 선택](https://github.com/jaebeom/ROKEY_P3_A3/pull/391), [#395 경위 문서](https://github.com/jaebeom/ROKEY_P3_A3/pull/395). INT-3은 저장소의 통합 결함 식별자이며 GitHub 이슈 번호를 임의로 매핑하지 않았다.
 
+## 9. 게시 직전 main 변경 재대조
+
+PR 게시 시 main이 `14dca5a4f0f1e324808c8073e4a10d4d850f34ca`로 전진했다. 위 표의 파일:줄은 최초 감사 SHA `83a2a1f`에 고정한다. 두 SHA 사이의 변경 diff를 확인했으며, 최신 전체 소스를 다시 전수 실행했다는 뜻은 아니다.
+
+- **#439:** 판정기에 도달 단계 표시가 추가됐다. 새 `judge_run.py`로 J1/J2를 다시 실행한 결과 모두 exit=0이다. J1은 이제 **“도달 ① 요청 접수”와 “laps=3 통과”가 동시에 출력**된다. 진단 표시가 늘었지만 F01의 성공 gate 문제는 남는다.
+- **#438:** UR5 기준 프레임 축 보정 파라미터와 stage 이름 대조 시험이 추가됐다. F06의 `move_to` 완료 조건, F07의 bool/해제, F09의 home 기본값을 바꾸는 diff는 아니다. 이 수정의 물리 효과는 이번에 미측정이다.
+- **#440:** fleet 종료 중 publish/goal 처리 방어가 추가됐다. F08의 관측 freshness 기반 도착 판정을 고친 변경은 아니다.
+- **#441:** emptyworld 자동 주문 발행이 기본 꺼짐으로 바뀌었다. 해당 최신 구성에서는 웹/curl 등 명시 요청으로 시행을 시작해야 한다. F02/F03의 stub holding/cabinet 발행 해제는 이 변경에 포함되지 않는다.
+- **#436:** adapter와 stage의 QoS·토픽·필드·이벤트 이름 대조 시험이 추가됐다. 이는 필요한 개선이다. 위의 고정 SHA 시험 범위를 최신 SHA의 시험 부재 주장으로 확대하지 않는다.
+
 <!-- Fixed-SHA source references are generated below; line anchors refer to the audited snapshot. -->
 
 [adapter349]: https://github.com/jaebeom/ROKEY_P3_A3/blob/83a2a1f1f94b65240851218ddf965cabebb5b82d/src/rokey_p3_bringup/rokey_p3_bringup/isaac_adapter.py#L349
