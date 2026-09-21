@@ -187,6 +187,15 @@ class Rig:
             f'    zones_file: {zones}\n    dock_zone: dock_1\n'
             + ''.join(f'    {name}: {value}\n' for name, value in (fleet_params or {}).items()), encoding='utf-8')
         rclpy.init(args=['--ros-args', '--params-file', str(params)])
+        try:
+            self._build(namespace, fleet_threads)
+        except Exception:
+            # 노드 생성이 깨지면 rclpy 를 내려 둔다. 안 그러면 다음 시험의 init 이
+            # "Context.init() must only be called once" 로 같이 깨져 원인이 가려진다.
+            rclpy.try_shutdown()
+            raise
+
+    def _build(self, namespace, fleet_threads):
         self.namespace = namespace
         self.fleet = FleetNode()
         self.driver = Driver(namespace)
@@ -197,7 +206,8 @@ class Rig:
                           'nav2': MultiThreadedExecutor(num_threads=4)}
         self.executors['fleet'].add_node(self.fleet)
         self.executors['driver'].add_node(self.driver)
-        self.threads = [threading.Thread(target=executor.spin, daemon=True) for executor in self.executors.values()]
+        self.threads = [threading.Thread(target=executor.spin, daemon=True)
+                        for executor in self.executors.values()]
         for thread in self.threads:
             thread.start()
 

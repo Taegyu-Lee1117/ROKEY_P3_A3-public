@@ -103,10 +103,10 @@ class FleetNode(Node):
         self._amcl_max_age = float(self.declare_parameter('amcl_max_age_s', 0.0).value)
         self._docking_zone_id = None     # 마지막으로 수락한 GoToZone 의 목표. RESET_DONE 에서 비운다
         self._docking_seq = SeqCounter()
-        self._routes = self._load_routes(routes_file)
         self._here = self._dock_zone     # 마지막으로 도착한 zone. 경로를 고를 때 쓴다
 
         self._zones = self._load_zones(zones_file)
+        self._routes = self._load_routes(routes_file)   # zones 를 참조하므로 그 뒤여야 한다
         self._at_home = None
         self._at_home_at = None      # steady clock
         self._odom_at = None         # steady clock
