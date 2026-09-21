@@ -25,6 +25,7 @@ from app.alarms import (
     STATE_NAMES,
     evaluate_alarms,
     outcome_for,
+    unmatched_refill_requests,
 )
 from app.orchestrator_view import event_key, phase_for
 from app.refill_detail import parse_refill_detail, refill_summary
@@ -291,18 +292,14 @@ class WorldState:
                    paused_item_ids: list[str]) -> tuple[bool, list[str]]:
         """보충이 진행 중인가. **이벤트 이름만으로** 판정한다 — detail 은 읽지 않는다.
 
-        `REFILL_REQUESTED` 뒤 `REFILL_DONE` 이 없으면 진행 중이다.
+        열린 `REFILL_REQUESTED` 가 하나라도 있으면 진행 중이다. 각 `REFILL_DONE` 은
+        가장 이른 열린 요청만 닫는다. 한 품목의 완료가 다른 품목의 진행 표시를 끄지 않는다.
         `epoch_events` 는 현재 epoch 것만 들어오므로, 리셋으로 세대가 바뀌면 자연히 풀린다.
 
         어떤 약품인지는 **그 시점의 `paused_item_ids`** 로 본다. 조제기가 직접 말해 주는 값이라
         detail 을 긁는 것보다 정확하다.
         """
-        refilling = False
-        for e in epoch_events:
-            if e["name"] == "REFILL_REQUESTED":
-                refilling = True
-            elif e["name"] == "REFILL_DONE":
-                refilling = False
+        refilling = bool(unmatched_refill_requests(epoch_events))
         return refilling, (list(paused_item_ids) if refilling else [])
 
     def snapshot_reset_in_progress(self) -> bool:

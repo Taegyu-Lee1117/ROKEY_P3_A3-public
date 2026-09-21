@@ -653,7 +653,7 @@ GET /api/events?epoch=3&since=1000&limit=200
 | `ABORT` | `error` | `OrderStatus.state == 12` | `주문 중단 — ord-12 (사유: ...)` |
 | `TIMEOUT` | `error` | `OrderStatus.state == 13` | `주문 시간초과 — ord-12 (사유: ...)` |
 | `DISPENSER_PAUSED` | `warn` | `DispenserStatus.paused_item_ids` 가 비지 않음 | `조제기 정지 — drug-ibu` |
-| `REFILL_FAILED` | `error` | `REFILL_REQUESTED` 뒤 **`--refill-timeout` sim s**(기본 120) 안에 `REFILL_DONE` 없음 | `보충 실패 — 120 s 내 REFILL_DONE 없음` |
+| `REFILL_FAILED` | `error` | 열린 `REFILL_REQUESTED` 가 **`--refill-timeout` sim s**(기본 120) 안에 닫히지 않음. 각 `REFILL_DONE` 은 가장 이른 열린 요청만 닫는다 | `보충 실패 — 120 s 내 REFILL_DONE 없음` |
 | `STATUS_STALE` | `warn` | `signals` 중 `age_wall_s > 1.0` (§1.1) | `상태 끊김 — m0609_at_home (82.4 s)` |
 | `CLOCK_STOPPED` | `error` | `/clock` `age_wall_s > 2.0` | `/clock 멈춤 (3.1 s)` |
 | `RESET_IN_PROGRESS` | `info` | `RESET_BEGIN` 뒤 `RESET_DONE` 전 | `리셋 중 (epoch 4)` |
@@ -674,6 +674,8 @@ GET /api/events?epoch=3&since=1000&limit=200
 - `REFILL_FAILED` 임계는 설정값(`--refill-timeout`, 기본 **120 sim s**)이다. orchestrator 의 실제
   규칙(refill 액션 시한 90 s, 재시도 5 s 간격 최대 3회)을 클론 뒤 코드로 확인해 맞춘다.
   정상 보충은 현재 약 28 sim s 이고, 팔 #99 가 들어가면 홈 복귀를 포함해 33-34 sim s 로 늘어난다.
+  **한 품목의 `REFILL_DONE` 이 다른 품목의 열린 요청을 닫지 않는다.** 마지막 요청·마지막 완료만
+  보면 A 완료가 B 의 실패 알람을 지운다.
 - 조건이 풀리면 알람은 사라진다(`DISPENSER_PAUSED`, `STATUS_STALE`, `CLOCK_STOPPED`, `RESET_IN_PROGRESS`).
   이벤트성 알람(`AUTH_FAIL`, `ABORT` 등)은 epoch 이 바뀔 때까지 남는다.
 - `id` 는 `(kind, request_id, order_id, epoch)` 해시라 같은 알람이 중복으로 안 쌓인다.
@@ -747,7 +749,7 @@ GET /api/logs?level=warn&limit=100
 | 필드 | 어떻게 |
 |---|---|
 | `dispenser.paused` | `paused_item_ids` 가 비지 않으면 `true` |
-| `dispenser.refilling` | `REFILL_REQUESTED` 뒤 `REFILL_DONE` 이 없으면 `true`. **이벤트 이름만으로 판정** |
+| `dispenser.refilling` | 열린 `REFILL_REQUESTED` 가 있으면 `true`. 각 `REFILL_DONE` 은 가장 이른 열린 요청만 닫는다. **이벤트 이름만으로 판정** |
 | `dispenser.refilling_item_ids` | 보충 중이면 그 시점의 `paused_item_ids`, 아니면 `[]` |
 
 둘 다 **`detail` 을 읽지 않는다.** `detail` 은 자유 문자열이고 구조 파싱 대상이 아니다 —
