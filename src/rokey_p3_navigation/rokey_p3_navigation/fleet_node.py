@@ -11,6 +11,7 @@
 """
 
 import os
+import contextlib
 import threading
 import time
 
@@ -22,6 +23,7 @@ from nav_msgs.msg import Odometry
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
 from rclpy.clock import Clock, ClockType
+from rclpy.exceptions import InvalidHandle
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.time import Time
@@ -339,6 +341,11 @@ class FleetNode(Node):
         self.get_logger().info(
             f'{self._here} → {zone.zone_id}: waypoint {len(path)}개를 따라간다(backend={WAYPOINTS}).')
         while True:
+            if not self.context.ok():
+                # 종료 중이다(SIGINT). 더 내지 않고 조용히 끝낸다. 실습29 down 에서 여기서
+                # publish 하다 InvalidHandle 이 났다 — 종료는 실패가 아니다.
+                self.get_logger().info('종료 중이다. 추종을 멈춘다.')
+                return self._finish(goal_handle, 'canceled')
             if self._closed_outcome() is not None:
                 self._publish_zero_velocity()
                 return self._finish(goal_handle, self._closed_outcome())
@@ -347,8 +354,9 @@ class FleetNode(Node):
             index = command.index
             if command.reason is not None:
                 self.get_logger().warn(f'추종 정지: {command.reason}', throttle_duration_sec=5.0)
-            self._cmd_vel_publisher.publish(
-                Twist(linear=Vector3(x=command.vx, y=command.vy), angular=Vector3(z=command.wz)))
+            if not self._publish_cmd_vel(
+                    Twist(linear=Vector3(x=command.vx, y=command.vy), angular=Vector3(z=command.wz))):
+                return self._finish(goal_handle, 'canceled')
             if (pose is not None and not command.arrived and index >= len(path)
                     and pose_error(pose, goal)[0] <= zone.tol_xy and not turning_logged):
                 # 마지막 구간: 자리는 잡았고 yaw 만 돈다. feedback 의 distance_remaining 이 0 근처에서
@@ -373,19 +381,33 @@ class FleetNode(Node):
 
     def _publish_zero_velocity(self):
         """추종을 끝낼 때 0 을 낸다. 명령이 끊기면 base_driver 도 0 을 내지만(계약 5절) 먼저 세운다."""
-        if self._cmd_vel_publisher is not None:
-            self._cmd_vel_publisher.publish(Twist())
+        self._publish_cmd_vel(Twist())
+
+    def _publish_cmd_vel(self, twist):
+        """cmd_vel 을 낸다. 종료 중이면 False. 내려가는 중의 publish 는 예외를 던진다."""
+        if self._cmd_vel_publisher is None:
+            return False
+        try:
+            self._cmd_vel_publisher.publish(twist)
+        except InvalidHandle:
+            return False
+        return True
 
     def _finish(self, goal_handle, message):
-        """계약 2.2절: 도착이 아니면 abort 이고 arrived=false 다."""
-        if message == 'arrived':
-            goal_handle.succeed()
-            return GoToZone.Result(arrived=True, message='arrived')
-        if message == 'canceled' and goal_handle.is_cancel_requested:
-            goal_handle.canceled()
-            return GoToZone.Result(arrived=False, message='canceled')
-        self.get_logger().warn(f'GoToZone {goal_handle.request.zone_id} 실패: {message}')
-        goal_handle.abort()
+        """계약 2.2절: 도착이 아니면 abort 이고 arrived=false 다.
+
+        종료 중에는 goal 상태를 바꾸는 것도 InvalidHandle 을 던진다. 그때도 결과는 돌려준다
+        (종료는 실패가 아니다. 실습29 down 에서 여기서 예외가 났다).
+        """
+        with contextlib.suppress(InvalidHandle):
+            if message == 'arrived':
+                goal_handle.succeed()
+                return GoToZone.Result(arrived=True, message='arrived')
+            if message == 'canceled' and goal_handle.is_cancel_requested:
+                goal_handle.canceled()
+                return GoToZone.Result(arrived=False, message='canceled')
+            self.get_logger().warn(f'GoToZone {goal_handle.request.zone_id} 실패: {message}')
+            goal_handle.abort()
         return GoToZone.Result(arrived=False, message=message)
 
     def _on_nav_feedback(self, goal_handle, message):

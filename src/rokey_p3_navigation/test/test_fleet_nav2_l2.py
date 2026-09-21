@@ -520,3 +520,13 @@ def test_waypoints_backend_stops_on_reset(rig_waypoints):
     stopped = tuple(world.pose)
     time.sleep(0.5)
     assert abs(world.pose[0] - stopped[0]) <= 0.02   # 리셋 뒤에는 더 가지 않는다
+
+
+def test_publishing_after_the_publisher_is_gone_does_not_raise(rig_waypoints):
+    # 실습29 down: 종료 중에 추종 루프가 publish 해서 InvalidHandle 이 났다.
+    # 종료는 실패가 아니다 — 내려간 뒤의 발행은 조용히 False 다.
+    rig = rig_waypoints
+    rig.wait_ready()
+    rig.fleet._cmd_vel_publisher.destroy()
+    assert rig.fleet._publish_cmd_vel(Twist()) is False
+    rig.fleet._publish_zero_velocity()          # 예외가 나지 않는다
