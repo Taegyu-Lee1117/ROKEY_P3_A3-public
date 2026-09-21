@@ -6,11 +6,13 @@ from pathlib import Path
 from . import common
 
 ROUTES = {
-    1: ("left", "junction_3", "left"),
-    2: ("left", "junction_3", "down"),
-    3: ("right", "junction_2", "down"),
-    4: ("right", "junction_2", "right"),
+    1: "junction_2",
+    2: "junction_4",
+    3: "junction_9",
+    4: None,
 }
+
+JUNCTIONS = ("junction_2", "junction_4", "junction_9")
 
 
 def _usd_value(attribute, value):
@@ -28,7 +30,7 @@ def _usd_value(attribute, value):
 
 
 class SorterRouter:
-    """Write conveyor 7's direction vector and one Sorter reroute bool per route."""
+    """Select one of three reroutes, or the default fourth outlet."""
 
     def __init__(self, stage, config_path, log=None):
         self.stage = stage
@@ -44,10 +46,7 @@ class SorterRouter:
         return attribute
 
     def _validate(self):
-        direction = self._attribute(self.config["junction_7"]["direction_attribute"])
-        if str(direction.GetTypeName()) not in ("float3", "double3"):
-            raise TypeError(f"{direction.GetPath()} must be float3/double3, got {direction.GetTypeName()}")
-        for name in ("junction_2", "junction_3"):
+        for name in JUNCTIONS:
             attribute = self._attribute(self.config[name]["reroute_attribute"])
             if str(attribute.GetTypeName()) != "bool":
                 raise TypeError(f"{attribute.GetPath()} must be bool, got {attribute.GetTypeName()}")
@@ -55,14 +54,10 @@ class SorterRouter:
     def route_to(self, outlet):
         if outlet not in ROUTES:
             raise ValueError("outlet must be 1, 2, 3, or 4")
-        direction_7, junction_name, branch = ROUTES[outlet]
-        junction_7 = self.config["junction_7"]
-        junction = self.config[junction_name]
         writes = [
-            (self._attribute(junction_7["direction_attribute"]),
-             junction_7["values"][direction_7]),
-            (self._attribute(junction["reroute_attribute"]),
-             bool(junction["values"][branch])),
+            (self._attribute(self.config[name]["reroute_attribute"]),
+             name == ROUTES[outlet])
+            for name in JUNCTIONS
         ]
         previous = [(attribute, attribute.Get()) for attribute, _value in writes]
         try:
@@ -73,7 +68,9 @@ class SorterRouter:
             for attribute, old_value in previous:
                 attribute.Set(old_value)
             raise
-        self.log(f"route={outlet} junction_7={direction_7} {junction_name}={branch}")
+        state = " ".join(f"{name}={'active' if name == ROUTES[outlet] else 'inactive'}"
+                         for name in JUNCTIONS)
+        self.log(f"route={outlet} {state}")
 
 
 def print_candidate_attributes(stage, log=print):

@@ -1,23 +1,11 @@
 {
-  "junction_7": {
-    "direction_attribute": "/World/Conveyor/ConveyorTrack_07/ConveyorBeltGraph/ConveyorNode.inputs:direction",
-    "values": {
-      "left": [-1.0, 0.0, 0.0],
-      "right": [1.0, 0.0, 0.0]
-    }
-  },
   "junction_2": {
-    "reroute_attribute": "/World/Conveyor/ConveyorTrack_02/Sorter/ActionGraph/reroute.inputs:value",
-    "values": {
-      "down": true,
-      "right": false
-    }
+    "reroute_attribute": "/World/Conveyor/ConveyorTrack_02/Sorter/ActionGraph/reroute.inputs:value"
   },
-  "junction_3": {
-    "reroute_attribute": "/World/Conveyor/ConveyorTrack_03/Sorter/ActionGraph/reroute.inputs:value",
-    "values": {
-      "left": false,
-      "down": true
-    }
+  "junction_4": {
+    "reroute_attribute": "/World/Conveyor/ConveyorTrack_04/Sorter/ActionGraph/reroute.inputs:value"
+  },
+  "junction_9": {
+    "reroute_attribute": "/World/Conveyor/ConveyorTrack_09/Sorter/ActionGraph/reroute.inputs:value"
   }
 }
