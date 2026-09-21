@@ -1161,8 +1161,15 @@ def run(args):
                     in_zone = any(sensorlib.in_slot(world, slot, ROOM["deck_slot_size"]) for slot in slots)
                 if not in_zone:
                     continue
-                found.append(sensorlib.detection(order_id, sensorlib.to_base(world, args.ur5_base),
-                                                 sensorlib.wxyz_to_xyzw(quat)))
+                if amr is not None and args.amr_combined:
+                    # 합본: 밑동이 **움직이고 축이 Rz(pi)** 다. 뺄셈만 하면 받침대 때와 같은 숫자가 나가고
+                    # 프레임 이름만 합본 것이라 아무도 못 알아챈다(회차 lap2).
+                    in_base = amr.world_to_arm_base(world)
+                    if in_base is None:
+                        continue
+                else:
+                    in_base = sensorlib.to_base(world, args.ur5_base)
+                found.append(sensorlib.detection(order_id, in_base, sensorlib.wxyz_to_xyzw(quat)))
             return found
 
         def pouches_payload():

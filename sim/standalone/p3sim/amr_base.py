@@ -777,6 +777,29 @@ class Runtime:
             self.log(f"amr slots_in_world fell back to local {type(error).__name__}: {error}")
             return list(local_slots)
 
+    def world_to_arm_base(self, world_xyz):
+        """세계 좌표를 **지금의** 팔 밑동 프레임으로. 못 읽으면 None.
+
+        받침대에서는 밑동이 월드 고정이고 축이 월드와 나란해서 뺄셈 하나였다. 합본은 **움직이고 축도
+        `Rz(pi)` 로 돌아 있다.** 뺄셈만 하면 회차 lap2 처럼 **받침대 때와 똑같은 숫자**가 나가고,
+        프레임 이름만 합본 것이라 아무도 못 알아챈다 — 팔은 그 값으로 엉뚱한 데를 짚는다.
+        """
+        try:
+            from isaacsim.core.prims import SingleXFormPrim
+
+            prim = SingleXFormPrim(prim_path=f"{self.root}/{DECK_PARENT_LINK}/{ARM_BASE_FRAME}",
+                                   name="amr_arm_base_read")
+            position, quat = prim.get_world_pose()
+            ox, oy, oz = (float(v) for v in position)
+            w, x, y, z = (float(v) for v in quat)
+            yaw = math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
+            dx, dy, dz = (float(world_xyz[0]) - ox, float(world_xyz[1]) - oy, float(world_xyz[2]) - oz)
+            cos, sin = math.cos(-yaw), math.sin(-yaw)
+            return (dx * cos - dy * sin, dx * sin + dy * cos, dz)
+        except Exception as error:  # 센서가 멈추면 안 된다
+            self.log(f"amr world_to_arm_base unavailable {type(error).__name__}: {error}")
+            return None
+
     def apply_arm_positions(self, targets):
         """팔 관절 위치 목표를 적용한다. `targets` 는 {이름: 값} 이고 **이름으로** 고른다.
 

@@ -374,6 +374,28 @@ class StageWiring(unittest.TestCase):
         self.assertIn("def slot_centres(self):", cell_source)
         self.assertIn("return list(self.slots)", cell_source)  # 못 읽으면 물러난다
 
+    def test_the_combined_arm_base_is_not_a_subtraction(self):
+        """합본의 밑동은 **움직이고 축이 `Rz(pi)`** 다. 받침대처럼 뺄셈만 하면 안 된다.
+
+        회차 lap2(9/21): 검출값이 받침대 회차(27b)와 **소수 셋째 자리까지 같았다.** 프레임 이름만 합본
+        것이라 아무도 못 알아챘고, 팔은 그 값으로 엉뚱한 데를 짚었다. 이름이 맞으면 값도 맞다고 읽힌다.
+        """
+        self.assertIn("amr.world_to_arm_base(world)", self.source)
+        base_source = (STANDALONE / "p3sim/amr_base.py").read_text()
+        self.assertIn("def world_to_arm_base(", base_source)
+        # 회전을 실제로 푼다 — 뺄셈만이면 yaw 가 안 들어간다.
+        body = base_source[base_source.index("def world_to_arm_base("):base_source.index("def apply_arm_positions(")]
+        self.assertIn("math.atan2", body)
+        self.assertIn("math.cos(-yaw)", body)
+
+    def test_the_pedestal_path_still_subtracts(self):
+        """받침대는 월드 고정이고 축이 나란해서 뺄셈이 맞다. 두 길이 갈라진 것이 맞다."""
+        self.assertIn("sensorlib.to_base(world, args.ur5_base)", self.source)
+
+    def test_a_missing_frame_drops_the_detection(self):
+        """못 읽으면 **안 낸다.** 틀린 좌표를 내는 것보다 안 내는 것이 낫다."""
+        self.assertIn("if in_base is None:\n                        continue", self.source)
+
     def test_the_moving_deck_is_transformed_every_time(self):
         """합본에서는 상판이 **실제로 움직인다.** 빌드 때 세계 좌표를 굳히면 AMR 이 간 만큼 조용히 틀린다."""
         self.assertIn("amr.slots_in_world(amr_slots)", self.source)
