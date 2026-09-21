@@ -826,7 +826,10 @@ def routes(zones=None, ward=None, exit_x=None):
     # 복도는 **중심선으로 달린다.** 적재 자리의 y(0.95)로 달리면 북쪽 벽까지 딱 1.000 인데 요구 여유가
     # 1.041 이라 모자란다(주행이 추종 여유를 0.17 로 올린 뒤). 중심선이면 양쪽 1.400 이다.
     corridor_y = CORRIDOR["centre_y"]
-    pairs = {("dock_1", "load"): []}
+    # **21 쌍이 아니라 30 쌍이다.** 빠진 쌍은 주행 로더에서 "빈 목록(따져 봤다)" 과 구별되지 않고
+    # 그냥 직선이 된다(주행 9/21). 한 바퀴 정상 흐름에 안 쓰이는 쌍도 **리셋 직후 첫 목표**나
+    # 연속 배송에서 쓰인다 — `dock_1 -> bed_*` 는 복도를 무시하고 병동까지 대각선이라 고정물을 지난다.
+    pairs = {("dock_1", "load"): [], ("load", "dock_1"): []}   # 0.94 m 직선. 둘 다 접안 반경 안이다
     for bed in beds:
         bed_x = zones[bed][0]
         # 복도 → 차선 → 침상 앞. **마지막은 차선에서 정차점으로 곧장 들어가는 직선 하나**다
@@ -837,6 +840,12 @@ def routes(zones=None, ward=None, exit_x=None):
                                 (exit_x, lane_y), (bed_x, lane_y)]
         # 돌아오는 길의 끝은 dock_1 이고 그것이 이미 중심선 위에 있어 따로 내려설 자리가 없다.
         pairs[(bed, "dock_1")] = [(bed_x, lane_y), (exit_x, lane_y), (exit_x, corridor_y)]
+        # 도크에서 곧장 침상으로. 리셋 직후 첫 목표가 침상이면 이것이 쓰인다.
+        pairs[("dock_1", bed)] = [(exit_x, corridor_y), (exit_x, lane_y), (bed_x, lane_y)]
+        # 침상에서 곧장 적재로(연속 배송). 끝에 **적재 자리로 올라서는 자리**가 붙는다 — 나가는 길에
+        # 내려섰던 그 자리의 거울이다.
+        pairs[(bed, "load")] = [(bed_x, lane_y), (exit_x, lane_y), (exit_x, corridor_y),
+                                (zones["load"][0], corridor_y)]
     # 침상끼리도 **차선으로 빠졌다가** 간다. 정차선으로 곧장 가면 보관함 줄과 나란히 달린다.
     for name in beds:
         for other in beds:

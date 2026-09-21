@@ -318,6 +318,21 @@ class RoutesFileMatchesTheCode(unittest.TestCase):
         self.assertTrue(self.PATH.is_file(), self.PATH)
         self.assertEqual(self.PATH.read_text(), L.routes_yaml_text())
 
+    def test_every_ordered_pair_of_stop_poses_is_in_the_table(self):
+        """**빠진 쌍은 조용히 직선이 된다**(주행 9/21). 빈 목록과 쌍 없음을 로더가 구별하지 못한다.
+
+        한 바퀴 정상 흐름(dock→load→bed→dock)에 안 쓰이는 쌍도 쓰인다: 리셋 직후 첫 목표가 침상이면
+        `dock_1 → bed_*` 가, 연속 배송이면 `bed_* → load` 가 그대로 쓰인다. 둘 다 복도를 무시하고
+        병동까지 대각선이라 고정물을 지난다. 그래서 **정차 자리의 모든 순서쌍**을 적는다.
+        """
+        stops = ["load", "dock_1", *L.bed_zones()]
+        pairs = L.routes()
+        for source in stops:
+            for target in stops:
+                if source != target:
+                    self.assertIn((source, target), pairs, f"{source} -> {target} 가 표에 없다")
+        self.assertEqual(len(pairs), len(stops) * (len(stops) - 1))
+
     def test_every_pair_has_a_line_even_when_it_is_straight(self):
         """빈 쌍도 적는다 — 빼면 '안 따져 봤다' 와 구별되지 않는다(작전 9/21)."""
         text = self.PATH.read_text()

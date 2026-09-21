@@ -1183,6 +1183,18 @@ def run(args):
                     # 합본은 트레이라 받는 상자가 다르다 — 칸 벽이 없어 **자리 간격**이 경계를 정한다.
                     accept = roomlib.TRAY["slot_accept"] if args.amr_combined else ROOM["deck_slot_size"]
                     in_zone = any(sensorlib.in_slot(world, slot, accept) for slot in slots)
+                    # **놓기 오차를 잰다.** 비전의 최악 예산(야코비안 0.060 + 낙하 산포 0.04 = 0.10)이
+                    # 받는 상자 ±0.09 를 넘는데, 그건 상한이지 실측이 아니다. 넓히거나 공차를 조이기 전에
+                    # **회차에서 한 번 재면** 어느 쪽이 맞는지 갈린다. 빗나가서 버려진 봉투도 여기 찍힌다.
+                    if slots and speed is not None and speed <= sensorlib.POUCH_STILL_SPEED:
+                        near = min(slots, key=lambda c: math.dist(world[:2], c[:2]))
+                        gap = math.dist(world[:2], near[:2])
+                        if gap <= 0.30:
+                            place_log.log(f"pouch placed order_id={order_id} in_slot={in_zone} "
+                                          f"offset_xy={gap:.4f} d=({world[0] - near[0]:+.4f}, "
+                                          f"{world[1] - near[1]:+.4f}) dz={world[2] - near[2]:+.4f} "
+                                          f"accept_half={accept[0] / 2.0} "
+                                          f"(비전 상한 0.10 대 실측. 넘으면 arrival_tolerance_rad 를 조인다)")
                 if not in_zone:
                     continue
                 if amr is not None and args.amr_combined:
@@ -2018,6 +2030,7 @@ def run(args):
         not_ready_ik = common.ThrottledLog(60)
         arm_name_warn = common.ThrottledLog(60)
         moving_warn = common.ThrottledLog(60)   # 굴러가는 봉투를 막은 것은 정상이라 가끔만 찍는다
+        place_log = common.ThrottledLog(5)      # 놓기 오차. 판정이 아니라 **재는** 줄이라 자주 찍는다
 
         def ur5_update():
             if cell is None:
