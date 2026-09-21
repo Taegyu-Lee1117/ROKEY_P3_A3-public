@@ -86,3 +86,14 @@ def test_a_message_without_positions_changes_nothing(driver):
     driver._on_joint_states(empty)
 
     assert (driver._pose, driver._joint_state_at) == before
+
+
+def test_stale_warning_is_edge_triggered(driver):
+    # 한 바퀴 조합에서는 UR5 메시지가 계속 온다. 남의 메시지에 5 s 마다 WARN 을 내면
+    # 판정선의 "새 종류 WARN 0" 에 걸리고 진짜 고장과 구별도 안 된다. 그래서 상태 전이에서만 낸다.
+    driver._publish_command()
+    assert driver._joints_were_stale is True      # 아직 자기 관절을 한 번도 못 받았다
+
+    driver._on_joint_states(base_message(1.0, 2.0, 0.5, 1.0))
+    driver._publish_command()
+    assert driver._joints_were_stale is False

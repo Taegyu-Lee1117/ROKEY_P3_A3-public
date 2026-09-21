@@ -50,6 +50,7 @@ class BaseDriver(Node):
         self._command = (0.0, 0.0, 0.0)
         self._cmd_vel_at = None       # steady clock, 마지막 cmd_vel 수신
         self._joint_state_at = None   # steady clock, 마지막 joint_states 수신
+        self._joints_were_stale = False   # stale 로 넘어갈 때만 WARN 한다
         self._pose = (0.0, 0.0, 0.0)  # world 축 dummy 조인트 위치
         self._twist = (0.0, 0.0, 0.0)
         self._sim_stamp = None        # 마지막 joint_states 의 sim time (초)
@@ -81,14 +82,15 @@ class BaseDriver(Node):
         try:
             indices = [msg.name.index(name) for name in self._joint_names]
         except ValueError:
-            self.get_logger().warn(
-                f'joint_states 에 dummy 조인트 {self._joint_names} 가 없다. '
-                f'받은 이름: {list(msg.name)}. 파라미터를 마스터의 USD 이름으로 맞춘다.',
-                throttle_duration_sec=5.0)
+            # 같은 토픽에 발행자가 여럿이다(UR5 6관절 메시지와 베이스 3관절 메시지가 따로 온다).
+            # 남의 메시지는 조용히 건너뛴다. 진짜 고장(자기 관절이 stale 시한 넘게 안 옴)은
+            # _publish_command 가 한 번 WARN 한다. 둘을 같은 줄로 내면 구별이 안 된다.
+            self.get_logger().debug(
+                f'dummy 조인트 {self._joint_names} 가 없는 joint_states 를 건너뛴다: '
+                f'{list(msg.name)}')
             return
         if len(msg.position) <= max(indices):
-            self.get_logger().warn('joint_states 의 position 이 비었다.',
-                                   throttle_duration_sec=5.0)
+            self.get_logger().debug('joint_states 의 position 이 비었다. 건너뛴다.')
             return
 
         self._joint_state_at = time.monotonic()
@@ -149,12 +151,15 @@ class BaseDriver(Node):
         if cmd_vel_stale or joints_stale:
             # 정지는 원격 watchdog 에 맡기지 않는다(계약 5절 "정지 보장").
             velocity = (0.0, 0.0, 0.0)
-            if joints_stale:
+            if joints_stale and not self._joints_were_stale:
                 self.get_logger().warn(
-                    'joint_states 가 없다. yaw 를 모르므로 0 만 낸다.',
-                    throttle_duration_sec=5.0)
+                    f'dummy 조인트 {self._joint_names} 의 joint_states 가 '
+                    f'{self._joint_states_timeout:g} s(wall) 넘게 없다. yaw 를 모르므로 0 만 낸다.')
         else:
+            if self._joints_were_stale:
+                self.get_logger().info('joint_states 가 다시 온다.')
             velocity = body_to_world_velocity(*self._command, self._pose[2])
+        self._joints_were_stale = joints_stale
 
         command = JointState()
         command.header.stamp = self.get_clock().now().to_msg()
