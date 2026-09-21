@@ -38,6 +38,7 @@ from p3sim import motion  # noqa: E402
 from p3sim import bridge, common, diag, pouch  # noqa: E402
 from p3sim import reset as resetlib  # noqa: E402
 from p3sim import scene  # noqa: E402
+from p3sim import truth_sensors as sensorlib  # noqa: E402
 from p3sim import ur5_cell  # noqa: E402
 from p3sim import base_scene
 from p3sim import zones as zoneslib  # noqa: E402
@@ -209,11 +210,18 @@ def build_parser():
                              "selfdemo and every existing preset keep their behaviour; the emptyworld-loop preset "
                              "turns it on. The USD pose is the arm stretched out horizontally and the arm node does "
                              "not home on start, so the first pick would set off from it (비전 9/21)")
+    parser.add_argument("--sim-sensors", action="store_true",
+                        help="K4/K5: publish the truth pouch detections and tag reads as JSON on "
+                             "/isaac/amr_1/pouches and /isaac/amr_1/tag_reads. Off by default. isaac_adapter maps "
+                             "them to PouchDetection/TagRead on /amr_1/sim/*; the arm subscribes only with "
+                             "pouch_source: sim / scan_tag_source: sim. A sensor, not a stub: only what is really "
+                             "in the belt-end zone or a deck slot is reported, and tags need --amr and --order-pool")
     parser.add_argument("--ur5-base-frame", default=None, metavar="FRAME",
-                        help="TF frame name for the pedestal UR5's base_link (default amr_1/base_link). That "
-                             "default collides with base_driver's own amr_1/base_link (contract 420-434): same "
-                             "child, two parents, and fleet's map -> amr_1/base_link lookup breaks. Pending "
-                             "decision 47; the suggested name is amr_1/ur_arm_base_link")
+                        help="TF frame name for the pedestal UR5's base_link. Default amr_1/ur_arm_base_link "
+                             "(decision 47, 재범 9/21): amr_1/base_link is base_driver's name for the mobile base, "
+                             "so publishing it as a child here breaks contract 3 in any combination. The new name "
+                             "matches the official Ridgeback+UR5 asset and URDF link name - not because anything "
+                             "forces it, but because it is less confusing to read")
     parser.add_argument("--ur5-spawn-settle-steps", type=int, default=90, metavar="N",
                         help="with --ur5-spawn-ready, physics steps to settle before reading the joints that the "
                              "arm node will use as home_joint_positions (default 90, about 1.5 s at 60 Hz). Gravity "
@@ -501,7 +509,39 @@ def validate(args):
                         "give --ros-pick-stand-in-s 0")
     if getattr(args, "gripper_command_seq", False) and not (getattr(args, "ur5", False) and args.mode == "ros"):
         problems.append("--gripper-command-seq needs --ur5 and --mode ros (it drives the UR5 suction)")
+    if getattr(args, "sim_sensors", False):
+        if args.mode != "ros":
+            problems.append("--sim-sensors needs --mode ros (the JSON bridge carries them)")
+        problems += bed_patient_problems(args)
     return problems
+
+
+def bed_patients(args):
+    """`{침상: {환자 id}}` from --order-pool, or {} without it. PyYAML 없이 읽는다."""
+    if not getattr(args, "order_pool", None):
+        return {}
+    return sensorlib.bed_patients(Path(args.order_pool).expanduser().read_text())
+
+
+def bed_patient_problems(args):
+    """인식표 센서의 fail-closed 둘 중 하나: **한 침상에 환자가 둘 이상이면 기동을 거부**한다.
+
+    어느 인식표를 낼지 모르는 채로 하나를 고르면 인증이 조용히 틀린다(비전 9/21). 나머지 하나
+    ("풀에 없는 침상 앞에서는 아무것도 안 낸다")는 발행 쪽에 있다.
+    """
+    if not getattr(args, "order_pool", None):
+        return ["--sim-sensors needs --order-pool (tag ids come from it: 'pt-' + patient_id)"]
+    path = Path(args.order_pool).expanduser()
+    if not path.is_file():
+        return []  # --order-pool 자체의 문제는 위에서 이미 잡는다
+    table = bed_patients(args)
+    if not table:
+        return [f"--sim-sensors: no bed/patient_id pairs in {path}"]
+    ambiguous = sensorlib.ambiguous_beds(table)
+    if ambiguous:
+        return [f"--sim-sensors: {ambiguous} have more than one patient in {path}; "
+                "the stage would not know which tag to publish"]
+    return []
 
 
 def known_order_ids(args):
@@ -635,7 +675,8 @@ def run(args):
                     arm_ros.add_inventory_topic()
             ros = JsonBridge(
                 extra_publish=((bridge.BELT_OBSERVATION,) if args.belt_observation else ())
-                + ((bridge.GRIPPER_STATE,) if args.gripper_command_seq else ()),
+                + ((bridge.GRIPPER_STATE,) if args.gripper_command_seq else ())
+                + ((bridge.POUCHES, bridge.TAG_READS) if args.sim_sensors else ()),
                 extra_subscribe=(bridge.GRIPPER_COMMAND_SEQ,) if args.gripper_command_seq else ())
 
         from isaacsim.core.api import World
@@ -758,7 +799,10 @@ def run(args):
             if cell is not None and not args.no_hand_camera:
                 try:
                     with common.step(log, "ur5_camera_and_tf"):
-                        cell.add_camera_and_tf(1.0 / args.render_dt)
+                        # `map` 이름의 프림을 부모로 준다 — 밑동 프레임이 map 에 붙어야 팔이 `<zone>/cabinet`
+                        # (부모 `map`, 작성자 zones_tf)을 조회할 수 있다. 결정 47 로 이름을 가른 결과다.
+                        cell.add_camera_and_tf(1.0 / args.render_dt,
+                                               world_root=zoneslib.parent_prim(stage, STAGE_ROOT))
                 except common.StepError as error:
                     log(f"ur5 camera_and_tf disabled reason={error}; the UR5 still runs")
         if zones_state["paths"] and args.zones_tf:

@@ -310,11 +310,11 @@ class Ur5SpawnReady(unittest.TestCase):
 
 
 class Ur5BaseFrame(unittest.TestCase):
-    """받침대 UR5 의 밑동 프레임 이름. 기본값이 `base_driver` 의 것과 겹친다(계약 420–434줄).
+    """받침대 UR5 의 밑동 프레임 이름 — **결정 47(재범 9/21): `amr_1/ur_arm_base_link`.**
 
-    같은 child 에 부모가 둘이면 tf2 트리가 메시지마다 뒤집히고, fleet 의 `map → amr_1/base_link` 조회
-    (도착 판정의 유일한 위치 출처, 계약 827줄)가 받침대 자리를 읽거나 실패한다. K3 에서 먼저 물린다.
-    결정 47 이 새 이름을 정할 때까지 **인자로** 둔다 — 기본값은 지금 이름이라 동작이 안 바뀐다.
+    `amr_1/base_link` 는 base_driver 가 이동 베이스용으로 내는 이름이다(계약 420–434줄). 스테이지가 그것을
+    child 로 내면 같은 child 에 부모가 둘이 되어 tf2 트리가 메시지마다 뒤집히고, fleet 의
+    `map → amr_1/base_link` 조회(도착 판정의 유일한 위치 출처, 계약 827줄)가 받침대 자리를 읽거나 실패한다.
     """
 
     def setUp(self):
@@ -322,20 +322,34 @@ class Ur5BaseFrame(unittest.TestCase):
         import pharmacy_stage
 
         self.stage = pharmacy_stage
+        self.cell_source = (STANDALONE / "p3sim/ur5_cell.py").read_text()
 
-    def test_the_default_is_unchanged_behaviour(self):
-        self.assertIsNone(self.stage.parse_args([]).ur5_base_frame)
-        self.assertIsNone(self.stage.parse_args(["--preset", "emptyworld-loop"]).ur5_base_frame)
+    def test_the_default_is_the_decided_name(self):
+        from p3sim import sensors as S
+        from p3sim import ur5_cell as U
 
-    def test_the_argument_reaches_the_cell(self):
-        source = (STANDALONE / "p3sim/ur5_cell.py").read_text()
-        self.assertIn('base_frame = cfg.get("base_frame") or S.frame(ns, "base_link")', source)
+        self.assertEqual(S.frame("/amr_1", U.UR5_BASE_LINK), "amr_1/ur_arm_base_link")
+
+    def test_the_stage_never_publishes_the_mobile_base_name(self):
+        """이 이름의 작성자는 base_driver 하나다. 어느 조합에서든 스테이지가 내면 계약 3절 위반이다."""
+        self.assertNotIn('S.frame(ns, "base_link")', self.cell_source)
+
+    def test_the_argument_still_overrides_it(self):
+        self.assertIn('base_frame = cfg.get("base_frame") or S.frame(ns, UR5_BASE_LINK)', self.cell_source)
         self.assertIn('"base_frame": args.ur5_base_frame,', (STANDALONE / "pharmacy_stage.py").read_text())
+        self.assertEqual(self.stage.parse_args(["--ur5-base-frame", "other/name"]).ur5_base_frame, "other/name")
 
-    def test_a_new_name_can_be_given_without_touching_prims(self):
-        """`isaac:nameOverride` 가 프레임 이름을 정하므로 프림을 바꾸지 않아도 된다."""
-        self.assertEqual(self.stage.parse_args(["--ur5-base-frame", "amr_1/ur_arm_base_link"]).ur5_base_frame,
-                         "amr_1/ur_arm_base_link")
+    def test_the_base_frame_is_attached_to_map(self):
+        """밑동은 두 발행기에서 parentPrim 이라 **child 로 안 나간다** — 부모가 없다.
+
+        전에는 이름이 `amr_1/base_link` 라 base_driver 의 `odom → amr_1/base_link` 가 **우연히** 부모를
+        붙여 줬다(값은 AMR 자세라 틀렸다). 이름을 가르면 그 우연도 없어져 팔이 `<zone>/cabinet`(부모 `map`)을
+        조회할 때 끊긴 두 트리 사이가 된다. 그래서 스테이지가 `map → 밑동` 을 낸다.
+        """
+        self.assertIn("BaseFrameGraph", self.cell_source)
+        self.assertIn('("TfBase.inputs:topicName", "tf_static")', self.cell_source)
+        self.assertIn("world_root=zoneslib.parent_prim(stage, STAGE_ROOT)",
+                      (STANDALONE / "pharmacy_stage.py").read_text())
 
 
 class ContactWatch(unittest.TestCase):

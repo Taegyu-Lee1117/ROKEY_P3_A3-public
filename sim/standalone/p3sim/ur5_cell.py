@@ -17,6 +17,11 @@ UR5_ASSET = "/Isaac/Robots/UniversalRobots/ur5/ur5.usd"
 UR5_JOINTS = ("shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint", "wrist_1_joint", "wrist_2_joint",
               "wrist_3_joint")
 TOOL_DOWN = (0.0, 1.0, 0.0, 0.0)
+#: 받침대 UR5 밑동의 TF 프레임 이름(네임스페이스 뒤에 붙는다). **결정 47(재범 9/21)**: `amr_1/base_link` 는
+#: base_driver 가 이동 베이스용으로 내는 이름이라, 스테이지가 그것을 child 로 내면 어느 조합에서든 계약 3절
+#: 위반이다. 새 이름은 공식 Ridgeback+UR5 자산·URDF 의 링크 이름과 같다 — **강제가 아니라 읽는 사람이 덜
+#: 헷갈려서다**(`isaac:nameOverride` 로 다른 이름도 된다).
+UR5_BASE_LINK = "ur_arm_base_link"
 
 
 PEDESTAL_SIZE = (0.30, 0.30)  # the stand's (x, y) footprint, m; --ur5-pedestal-size overrides it for a run
@@ -135,8 +140,11 @@ class Ur5Cell:
                          f"set_ok={bool(written)} articulation_root={prim.HasAPI(UsdPhysics.ArticulationRootAPI)}")
         self.log(f"ur5 world_joints count={len(found)} {found or 'none (base not fixed by a joint)'}")
 
-    def add_camera_and_tf(self, render_hz):
-        """Hand camera on tool0 and TF graph with contract frame names. Call after build(), before world.reset."""
+    def add_camera_and_tf(self, render_hz, world_root=None):
+        """Hand camera on tool0 and TF graph with contract frame names. Call after build(), before world.reset.
+
+        `world_root` 를 주면 `map → <밑동>` 정적 TF 도 낸다(그 프림의 이름이 부모 프레임 이름이 된다).
+        """
         import omni.graph.core as og
         import usdrt.Sdf
         from pxr import Gf, Sdf, Usd, UsdGeom
@@ -176,7 +184,7 @@ class Ur5Cell:
         # (계약 420–434줄: 부모 `amr_1/odom`). 한 바퀴 조합에서 같은 child 에 부모가 둘이면 tf2 트리가
         # 메시지마다 뒤집히고 fleet 의 `map → amr_1/base_link` 조회(도착 판정의 유일한 위치 출처)가 깨진다.
         # 재범 결정 47 이 새 이름을 정할 때까지 인자로 둔다 — 기본값은 지금 이름이라 동작이 안 바뀐다.
-        base_frame = cfg.get("base_frame") or S.frame(ns, "base_link")
+        base_frame = cfg.get("base_frame") or S.frame(ns, UR5_BASE_LINK)
         names = {links["base_link"]: base_frame, optical.GetPrim(): S.frame(ns, "hand_camera_optical")}
         names.update({links[name]: S.frame(ns, name) for name in (*S.UR5_LINKS, end)})
         # 결정 23 (재범 9/20): deck_slot_N = centre of the slot floor's top face, where a pouch rests. The Floor cuboid
@@ -245,13 +253,42 @@ class Ur5Cell:
                 ],
             },
         )
+        if world_root:
+            # 밑동 프레임에는 **부모가 없다** — 위 두 발행기에서 밑동은 parentPrim 이라 child 로 안 나간다.
+            # 전에는 이름이 `amr_1/base_link` 라 base_driver 의 `odom → amr_1/base_link` 가 **우연히** 부모를
+            # 붙여 줬다(그 변환은 AMR 자세라 값은 틀렸다). 이름을 갈랐으니 그 우연도 없어진다 —
+            # 팔이 `<zone>/cabinet`(부모 `map`)을 조회하면 **끊긴 두 트리 사이**라 실패한다(K5 에서 물린다).
+            # 받침대 UR5 는 월드 고정이라 이 변환을 아는 것은 스테이지뿐이다. 그래서 여기서 낸다.
+            og.Controller.edit(
+                {"graph_path": f"{self.root}/BaseFrameGraph", "evaluator_name": "execution"},
+                {
+                    keys.CREATE_NODES: [
+                        ("BaseTick", "omni.graph.action.OnPlaybackTick"),
+                        ("BaseTime", "isaacsim.core.nodes.IsaacReadSimulationTime"),
+                        ("TfBase", "isaacsim.ros2.bridge.ROS2PublishTransformTree"),
+                    ],
+                    keys.CONNECT: [
+                        ("BaseTick.outputs:tick", "TfBase.inputs:execIn"),
+                        ("BaseTime.outputs:simulationTime", "TfBase.inputs:timeStamp"),
+                    ],
+                    keys.SET_VALUES: [
+                        ("BaseTime.inputs:resetOnStop", False),
+                        ("TfBase.inputs:parentPrim", [usdrt.Sdf.Path(world_root)]),
+                        ("TfBase.inputs:targetPrims", [usdrt.Sdf.Path(str(links["base_link"].GetPath()))]),
+                        ("TfBase.inputs:topicName", "tf_static"),
+                        ("TfBase.inputs:staticPublisher", True),
+                    ],
+                },
+            )
+            self.log(f"ur5 base_frame_tf parent={world_root.rsplit('/', 1)[-1]} child={base_frame} "
+                     f"topic=tf_static (받침대 UR5 는 월드 고정이라 이 변환을 아는 것은 스테이지뿐이다)")
         self.render_products = 1
         self.log(f"ur5 sensors camera={camera.GetPath()} resolution={width}x{height} "
                  f"rate={S.published_rate(render_hz, skip):.1f}Hz(skip {skip}) "
                  f"topics=/{ns.strip('/')}/hand_camera/image_raw,camera_info "
                  f"frame={S.frame(ns, 'hand_camera_optical')} "
                  f"tf_parent={base_frame} tf_dynamic={len(dynamic)} tf_static={len(deck_paths)} "
-                 f"(tf_parent 기본값 {S.frame(ns, 'base_link')} 는 base_driver 와 이름이 겹친다 — 결정 47)")
+                 f"world_root={world_root or '-'} (결정 47: 밑동 이름은 {S.frame(ns, UR5_BASE_LINK)})")
 
     # ---- after world.reset ----
     def ready(self, log_dofs):
