@@ -27,7 +27,8 @@ BORROWED = ('_accept_pick', '_execute_pick', '_run_pick', '_interlock', '_wait_f
             '_wait_for_hold', '_stopped_outcome', '_publish_feedback', '_end_goal', 'set_gripper', 'gripper_closed',
             'dropped', 'base_stopped', 'gripper_holding', 'belt_state', 'latest_pouches', 'epoch', 'set_goal_active',
             'goal_active', 'fenced', 'generation', 'fence_moved', 'stop_homing', 'homing', 'feedback_lost',
-            'gripper_command_result', '_wait_for_command', '_wait_for_release', 'deck_slot_frame')
+            'gripper_command_result', '_wait_for_command', '_wait_for_release', 'deck_slot_frame',
+            '_source_slot', '_deck_grasp_from_frame')
 
 
 class _Time:
@@ -98,6 +99,8 @@ class Rig:
         node._placement_enabled = False             # placement_check_enabled=false(기본). 안착 확인은 별도 시험 파일
         node._deck_slot_prefix = SLOT_PREFIX
         node._deck_slot_base = 0                     # deck_slot_frame_base 기본값(지금 동작)
+        node._deck_pick_from_frame = False           # deck_pick_from_frame 기본값(검출을 기다린다)
+        node._pouch_height = 0.01                    # pouch_height_m 기본값
         node._pick_timeout = 60.0
         node._detection_timeout = 5.0
         node._detection_max_age = 1.0
@@ -494,3 +497,77 @@ def test_slot_frame_base_does_not_touch_the_cabinet_path(nodes, monkeypatch):
     handle, result = r.execute(_goal(arm, 'belt', -1))
     assert result.success is True
     assert r.events[-1] == (arm.Event.POUCH_PLACED, ORDER, CABINET)
+
+
+# 칸 TF 로 집기(deck_pick_from_frame) -------------------------------------------------
+
+def test_deck_pick_from_frame_is_off_by_default_so_the_detection_is_still_required(nodes, monkeypatch):
+    """[현행 고정] 기본 꺼짐. 상판에서 집을 때도 검출이 없으면 not_detected 다."""
+    r, arm = rig(nodes, monkeypatch)
+    assert r.node._deck_pick_from_frame is False
+    r.base(True)
+    r.hold(False)                                        # 검출을 주지 않는다
+    _handle, result = r.execute(_goal(arm, 'deck', -1))
+    assert result.success is False and result.outcome == 'not_detected'
+
+
+def test_deck_pick_from_frame_does_not_wait_for_a_detection(nodes, monkeypatch):
+    """켜면 검출 없이도 상판에서 집는다. v0 전달은 YOLO·봉투 QR 이 아직 없어 검출을 낼 주체가 없다."""
+    r, arm = rig(nodes, monkeypatch)
+    r.node._deck_pick_from_frame = True
+    r.base(True)
+    r.hold(False)                                        # 검출을 주지 않는다
+    handle, result = r.execute(_goal(arm, 'deck', -1))
+    assert result.success is True and result.outcome == 'ok'
+    assert r.events[-1] == (arm.Event.POUCH_PLACED, ORDER, CABINET)
+
+
+def test_deck_pick_from_frame_grasps_one_pouch_height_above_the_slot_origin(nodes, monkeypatch):
+    """목표 z = 칸 원점 + `pouch_height_m`. 봉투가 칸 바닥 윗면에 얹혀 있기 때문이다.
+
+    놓을 때 쓰는 `place_z_offset_m`(= rest_gap + 봉투 두께)과 같은 기하를 되쓴다.
+    """
+    r, arm = rig(nodes, monkeypatch)
+    r.node._deck_pick_from_frame = True
+    r.node._pouch_height = 0.01
+    slot = np.eye(4)
+    slot[:3, 3] = [0.30, -0.10, 0.50]                    # 칸 0 원점을 옮겨 둔다
+    r.frames[f'{SLOT_PREFIX}0'] = slot
+    r.base(True)
+    r.hold(False)
+    _handle, result = r.execute(_goal(arm, 'deck', -1))
+    assert result.success is True
+    # 첫 IK 목표는 접근(파지 위 approach_height), 둘째가 파지다.
+    grasp = r.poses[1]
+    assert abs(grasp[0, 3] - 0.30) < 1e-9 and abs(grasp[1, 3] + 0.10) < 1e-9
+    assert abs(grasp[2, 3] - 0.51) < 1e-9                # 0.50 + 봉투 두께 0.01
+
+
+def test_deck_pick_from_frame_leaves_the_belt_path_on_the_detection(nodes, monkeypatch):
+    """벨트에서 집는 것은 그대로 검출을 쓴다. 벨트 끝 봉투는 TF 가 없다."""
+    r, arm = rig(nodes, monkeypatch)
+    r.node._deck_pick_from_frame = True
+    r.base(True)
+    r.belt(True, ORDER)
+    r.hold(False)                                        # 검출을 주지 않는다
+    _handle, result = r.execute(_goal(arm, 'belt', 2))
+    assert result.success is False and result.outcome == 'not_detected'
+
+
+def test_deck_pick_from_frame_refuses_when_the_source_slot_has_no_frame(nodes, monkeypatch):
+    """집을 칸 TF 가 없으면 조용히 엉뚱한 곳을 집지 않고 not_detected 로 닫는다."""
+    r, arm = rig(nodes, monkeypatch)
+    r.node._deck_pick_from_frame = True
+    del r.frames[f'{SLOT_PREFIX}0']
+    r.base(True)
+    r.hold(False)
+    _handle, result = r.execute(_goal(arm, 'deck', -1))
+    assert result.success is False and result.outcome == 'not_detected'
+    assert r.poses == []
+
+
+def test_source_slot_is_zero_until_the_contract_carries_it(nodes, monkeypatch):
+    """[계약 대기] `PickPouch` 에 집을 칸을 담을 필드가 없다(결정 44). v0 한 바퀴는 칸 0 이다."""
+    r, arm = rig(nodes, monkeypatch)
+    assert r.node._source_slot(_goal(arm, 'deck', -1)) == 0
+    assert r.node._source_slot(_goal(arm, 'deck', 3)) == 0      # target_slot 은 놓을 곳이라 쓰지 않는다
