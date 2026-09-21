@@ -425,11 +425,37 @@ REQUEST_ACCEPTED → AMR_DOCKED_LOAD → DISPENSED → POUCH_AT_END → PICK_ATT
 | 작성자 | base_driver (navigation) |
 | 비고 | dummy 조인트 x·y·yaw 값 그대로 |
 
+#### `amr_1/ur_arm_base_link`
+
+| 항목 | 값 |
+| --- | --- |
+| 부모 | 받침대 조합에서는 `map`(월드 고정), 이동 베이스에 얹은 뒤에는 `amr_1/base_link` |
+| 작성자 | isaac TF 발행기 (simulation) |
+| 비고 | UR5 기구학의 기준. 팔 노드 `arm_base_frame` 과 같은 이름이다. **결정 47(재범 9/21)** |
+
+- 이름을 공식 Ridgeback+UR5 자산·URDF 의 링크 이름과 맞춘 것은 **강제가 아니라 읽는 사람이 덜 헷갈려서**다
+  (Isaac 은 `isaac:nameOverride` 로 프레임 이름을 정하므로 다른 이름도 된다).
+- **`amr_1/base_link` 를 이 뜻으로 쓰면 안 된다.** 그 이름의 작성자는 base_driver 이고 부모는 `amr_1/odom` 이다.
+  같은 child 에 부모가 둘이면 tf2 트리가 메시지마다 뒤집히고, fleet 의 `map → amr_1/base_link` 조회
+  (도착 판정의 유일한 위치 출처)가 팔이 선 자리를 읽는다. **실패가 아니라 조용히 틀린 값이 된다.**
+
+#### `map → amr_1/ur_arm_base_link` (받침대 조합에서만)
+
+| 항목 | 값 |
+| --- | --- |
+| 부모 | `map` |
+| 작성자 | isaac TF 발행기 (`/tf_static`, simulation) |
+| 비고 | 받침대 UR5 는 월드에 고정이라 이 변환을 아는 것은 씬뿐이다. **이동 베이스에 얹으면 없어지고** 부모가 `amr_1/base_link` 가 된다 |
+
+- "isaac 은 `map`·`odom` 을 발행하지 않는다" 와 어긋나지 않는다. 그 규칙은 **`map`·`odom` 을 child 로 정의하지
+  않는다**는 뜻이다(`map→odom`·`odom→base_link` 의 작성자가 아니다). `zones_tf` 도 `map` 아래에 자기 프레임을 붙인다.
+- 대안이던 "받침대 위치를 `zones.yaml` 에 적는다" 는 택하지 않았다 — 장면 값이 두 곳에 생긴다.
+
 #### 로봇 링크 (`lidar_link`, 카메라 optical, UR5 6개, `deck_slot_*`)
 
 | 항목 | 값 |
 | --- | --- |
-| 부모 | `amr_1/base_link` 아래 |
+| 부모 | `amr_1/base_link` 아래. UR5 링크와 `deck_slot_*` 는 `amr_1/ur_arm_base_link` 아래다 |
 | 작성자 | isaac TF 발행기 (simulation) |
 | 비고 | UR5 링크는 `joint_states` 로 움직이는 TF, 나머지는 `/tf_static`. **isaac 은 `map`·`odom` 을 발행하지 않는다** |
 
