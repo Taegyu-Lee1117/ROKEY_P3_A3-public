@@ -334,14 +334,12 @@ class ArmNode(Node):
         self.create_subscription(Bool, f'{namespace}/base/stopped',
                                  self._on_base_stopped, QOS_HEARTBEAT,
                                  callback_group=self._callbacks)
-        self.create_subscription(
-            PouchDetectionArray,
-            self._sensor_topic(self._pouch_source, namespace, 'pouches', 'pouches'),
-            self._on_pouches, QOS_DETECTIONS, callback_group=self._callbacks)
-        self.create_subscription(
-            TagRead,
-            self._sensor_topic(self._scan_tag_source, namespace, 'tag_reads', 'tag_reads'),
-            self._on_tag_read, QOS_RELIABLE, callback_group=self._callbacks)
+        self._pouch_topic = self._sensor_topic(self._pouch_source, namespace, 'pouches', 'pouches')
+        self._tag_topic = self._sensor_topic(self._scan_tag_source, namespace, 'tag_reads', 'tag_reads')
+        self.create_subscription(PouchDetectionArray, self._pouch_topic, self._on_pouches,
+                                 QOS_DETECTIONS, callback_group=self._callbacks)
+        self.create_subscription(TagRead, self._tag_topic, self._on_tag_read,
+                                 QOS_RELIABLE, callback_group=self._callbacks)
         self.create_subscription(Event, '/events', self._on_event, QOS_LATCHED_EVENTS,
                                  callback_group=self._callbacks)
         self.create_subscription(BeltState, '/pharmacy/belt', self._on_belt,
@@ -367,6 +365,12 @@ class ArmNode(Node):
         self.get_logger().info(
             f'arm up. robot={self._robot_id} base_frame={self._arm_base_frame} '
             f'joints={self._joint_names}')
+        # L3 판정선: **어느 토픽을 보고 있는지**가 로그에 있어야 한다. 출처가 틀리면 증상이
+        # "검출이 안 온다"(= not_detected)로만 보여서 설정 문제와 센서 문제가 구별되지 않는다.
+        self.get_logger().info(
+            f'arm sensors. pouches={self._pouch_topic} ({self._pouch_source}) '
+            f'tag_reads={self._tag_topic} ({self._scan_tag_source}) '
+            f'deck_pick_from_frame={self._deck_pick_from_frame}')
 
     # ---- 수신 ----------------------------------------------------------
 
