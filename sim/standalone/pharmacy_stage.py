@@ -1190,10 +1190,20 @@ def run(args):
                     # **속도를 못 읽어도 찍는다.** 앞의 `speed is not None` 조건을 그대로 쓰면 속도가
                     # None 인 구성에서 이 줄이 통째로 사라진다 — lap8 에 트레이 줄이 하나도 없었던 것이
                     # 그 모양이었다. 재는 줄은 조용하면 쓸모가 없다. 속도도 같이 찍어 둔다.
-                    if slots and (speed is None or speed <= sensorlib.POUCH_STILL_SPEED):
+                    # **놓인 것만 잰다.** 앞의 조건은 속도와 수평거리만 봐서, 팔이 **들고 지나가는**
+                    # 봉투도 "놓았다" 로 찍혔다(lap15: `in_slot=False offset_xy=0.0701 dz=+0.9263`,
+                    # 같은 시각에 `wrist_3 ↔ Pouch sep=-0.0068` — 흡착된 채 공중이었다).
+                    # 이송 속도가 문턱(0.02) 아래로 내려가는 순간이 있어 속도로는 안 걸러진다.
+                    # 그 숫자가 비전의 `arrival_tolerance_rad` 판단에 **놓기 오차로 섞여 들어간다.**
+                    holder = cell if cell is not None else amr_suction
+                    carried = holder is not None and holder.held is not None and holder.held[0] is obj
+                    if slots and not carried and (speed is None or speed <= sensorlib.POUCH_STILL_SPEED):
                         near = min(slots, key=lambda c: math.dist(world[:2], c[:2]))
                         gap = math.dist(world[:2], near[:2])
-                        if gap <= 0.30 and place_log.hit():
+                        # 높이도 본다 — 떨어지는 중이거나 남의 자리 위를 지나는 것은 놓인 것이 아니다.
+                        # `in_slot` 의 z 판정(±0.02)보다 넉넉히 둔다: 살짝 뜬 채 멈춘 것도 재야 한다.
+                        rested = abs(world[2] - near[2]) <= 0.05
+                        if gap <= 0.30 and rested and place_log.hit():
                             log(f"pouch placed order_id={order_id} in_slot={in_zone} "
                                 f"offset_xy={gap:.4f} d=({world[0] - near[0]:+.4f}, "
                                 f"{world[1] - near[1]:+.4f}) dz={world[2] - near[2]:+.4f} "
