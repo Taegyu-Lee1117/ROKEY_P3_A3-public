@@ -41,8 +41,8 @@ ROS 를 import 하지 않는 모듈(L1)과 노드를 한 표로 적는다. "연�
 | `goal_guard.py` | Nav2 하위 goal 의 token·epoch, 늦은 수락 cancel, cancel 종결 대기 10 s(계약 7절) | 연결(#258) | — | — | `test_fleet_nav2_l2.py` 취소·리셋 4건 |
 | `topology.py` | 병동 계층 경로의 로드 검증과 두 정거장 사이 경로(Dijkstra) | `is_terminal` 만 연결(경유 zone 목적지 거부, #285). 경로 계산은 미연결 | — | 폭 `null` 이면 경로 `ready=false`, manifest 없으면 `ready=false` | 경유 zone 거부 1건 |
 | `passage.py` | 문·통로 통과 판정(회전 footprint + 여유 < 문 폭) | 미연결(`topology` 가 씀) | — | 치수 하나라도 없으면 UNKNOWN | — |
-| `waypoint_follower.py` | 고정 경로 추종 v0(빈월드). 전방향 베이스라 돌지 않고 간다. 장애물 회피·재계획 없음 | 미연결(K3b 에서 fleet 의 backend 로) | — | 공차 0·pose 없음·config 이상 → 움직이지 않는다 | — |
-| `routes.py` | 월드별 `routes.*.yaml`(zone 쌍 → `map` 기준 waypoint) 읽기·검사 | 미연결 | — | 파일이 없으면 빈 경로(곧장 간다) | — |
+| `waypoint_follower.py` | 고정 경로 추종 v0(빈월드). 전방향 베이스라 돌지 않고 간다. 장애물 회피·재계획 없음 | 연결(opt-in) | `motion_backend: waypoints` | 공차 0·pose 없음·config 이상 → 움직이지 않는다 | 빈월드 대역으로 주행·경로·리셋 3건 |
+| `routes.py` | 월드별 `routes.*.yaml`(zone 쌍 → `map` 기준 waypoint) 읽기·검사 | 연결(opt-in) | `routes_file` | 파일이 없거나 쌍이 없으면 곧장 간다 | 위와 같음 |
 | `docking_state.py` | `/amr_1/base/docked` 판정(계약 11.6) | 연결(#300), opt-in | `publish_docking_state`(false), `amcl_max_age_s`(0.0) | 꺼 두면 토픽 없음. `amcl_max_age_s` 가 0(미정)이면 늘 UNKNOWN | 기본 끔·리셋 전이 2건 |
 
 | 노드 | 스레드 | 비고 |
@@ -94,7 +94,8 @@ articulation root 는 `/World/hopital_custome/ridgeback_ur5` 다. 철자는 USD 
 | 받음 | `/events` | `Event` (`RESET_DONE` 만 본다) | R(volatile, 아래) |
 | 냄 | `/amr_1/base/stopped` | `std_msgs/Bool` | H, 5 Hz |
 | 냄 | `/amr_1/initialpose` | `geometry_msgs/PoseWithCovarianceStamped` | R, 리셋 뒤 1회 |
-| 보냄 | `/amr_1/navigate_to_pose` | action `NavigateToPose` (Nav2) | |
+| 보냄 | `/amr_1/navigate_to_pose` | action `NavigateToPose` (Nav2, `motion_backend: nav2`) | |
+| 냄 | `/amr_1/cmd_vel` | `geometry_msgs/Twist` (`motion_backend: waypoints` 일 때만) | R, 20 Hz |
 | 냄 | `/amr_1/base/docked` | `DockingState` — **opt-in**(`publish_docking_state`) | H, 5 Hz |
 
 - **수락 조건**(계약 5절): `zone_id` 가 `zones.yaml` 에 있고, 종단 zone 이고(`door_*`·`cp_*`·`room_*` 은 경유 전용, 계약 3절),
@@ -124,6 +125,10 @@ articulation root 는 `/World/hopital_custome/ridgeback_ur5` 다. 철자는 USD 
 | `stopped_linear_tol`, `stopped_angular_tol`, `stopped_hold_s` | `0.02`, `0.02`, `0.5` | 계약 2.2절 |
 | `at_home_max_age_s`, `odom_timeout_s` | `1.0`, `1.0` | wall |
 | `initialpose_cov_xy`, `initialpose_cov_yaw` | `0.25`, `0.0685` | RViz·AMCL 관례값 |
+| `motion_backend` | `nav2` | `waypoints` 면 Nav2 대신 고정 경로 추종 v0 를 쓴다(빈월드). 갈아 끼우는 자리는 여기 하나다 |
+| `routes_file` | 빈 문자열 | `waypoints` 모드의 월드별 경로 파일 |
+| `follower_max_linear`, `follower_max_angular` | `0.3`, `0.5` | m/s, rad/s. **빈월드에서 튜닝할 값이고 실측이 아니다** |
+| `follower_slow_radius`, `follower_waypoint_tolerance`, `follower_rate_hz` | `0.5`, `0.15`, `20.0` | 같음 |
 | `publish_docking_state` | `false` | 켜야 `/amr_1/base/docked` 를 만든다(계약 11.6) |
 | `amcl_max_age_s` | `0.0` | AMCL 신선도 문턱(sim s). **L3 측정 전 미정.** 0 이하이면 DockingState 는 늘 UNKNOWN |
 
@@ -160,6 +165,8 @@ Isaac 은 `map`·`odom` 을 내지 않으며 `amr_1/base_link` 아래만 낸다.
 | `config/nav2_params.yaml` | Nav2 파라미터 |
 | `config/maps/` | occupancy map 자리. 9/17 마스터에서 뽑는다 |
 
+- `motion_backend:=waypoints` 는 빈월드 v0 다. 이 모드에서는 Nav2 를 띄우지 않고, AMCL 이 없으므로
+  `map` → `<ns>/odom` 항등 static TF 를 launch 가 같이 띄운다. 기본 모드(`nav2`)에는 영향이 없다.
 - 전부 `use_sim_time: true` 다. `/clock` 작성자는 Isaac 하나다(계약 4절).
 - 맵 경로는 `map` 인자다. 기본값은 설치된 `config/maps/hospital.yaml` 이고 **아직 없다.**
 - Nav2 노드는 `namespace`(기본 `amr_1`) 안에서 돌고 토픽은 그 안의 상대 이름(`scan`, `odom`, `cmd_vel`)이다.

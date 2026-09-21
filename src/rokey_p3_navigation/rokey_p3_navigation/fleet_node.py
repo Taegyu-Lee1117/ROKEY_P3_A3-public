@@ -16,7 +16,7 @@ import time
 
 import rclpy
 from action_msgs.msg import GoalStatus
-from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped
+from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist, Vector3
 from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import Odometry
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
@@ -42,11 +42,17 @@ from rokey_p3_navigation.docking import (
 from rokey_p3_navigation.docking_state import EPOCH_BEFORE_RESET, SeqCounter, judge
 from rokey_p3_navigation.goal_guard import CANCEL, IGNORED, GoalGuard
 from rokey_p3_navigation.qos_profiles import HEARTBEAT, RELIABLE
+from rokey_p3_navigation.routes import RoutesError, load_routes, waypoints
 from rokey_p3_navigation.topology import is_terminal
+from rokey_p3_navigation.waypoint_follower import FollowerConfig, follow
 from rokey_p3_navigation.zones import ZonesError, load_zones
 
 #: 인터페이스 v1.1 이 `Event.RESET_DONE` 상수를 넣기 전까지 문자열로 비교한다(계약 10절).
 RESET_DONE = 'RESET_DONE'
+
+#: 이동 backend. 심월드에서 Nav2 로 갈아 끼우는 자리는 여기 하나다.
+NAV2 = 'nav2'
+WAYPOINTS = 'waypoints'
 
 
 class FleetNode(Node):
@@ -76,6 +82,20 @@ class FleetNode(Node):
         self._cov_yaw = float(self.declare_parameter('initialpose_cov_yaw', 0.0685).value)
         self._base_frame = f'{namespace}/base_link'
         self._odom_frame = f'{namespace}/odom'
+        # 이동 backend. 기본은 지금까지의 Nav2 다. waypoints 는 빈월드 v0 의 고정 경로 추종이다.
+        self._backend = self.declare_parameter('motion_backend', NAV2).value
+        if self._backend not in (NAV2, WAYPOINTS):
+            self.get_logger().error(f'모르는 motion_backend {self._backend!r}. {NAV2} 로 둔다.')
+            self._backend = NAV2
+        routes_file = self.declare_parameter('routes_file', '').value
+        # 빈월드에서 튜닝할 값이다. 실측이 아니다.
+        self._follower = FollowerConfig(
+            max_linear=float(self.declare_parameter('follower_max_linear', 0.3).value),
+            max_angular=float(self.declare_parameter('follower_max_angular', 0.5).value),
+            slow_radius=float(self.declare_parameter('follower_slow_radius', 0.5).value),
+            waypoint_tolerance=float(
+                self.declare_parameter('follower_waypoint_tolerance', 0.15).value))
+        self._follower_period = 1.0 / float(self.declare_parameter('follower_rate_hz', 20.0).value)
         # 계약 11.6 `/<ns>/base/docked`(DockingState). opt-in 이다. 끄면 토픽도 만들지 않는다.
         self._docking_enabled = bool(self.declare_parameter('publish_docking_state', False).value)
         # AMCL(map -> odom) 신선도 문턱, sim s. 계약 11.6: 문턱은 L3 측정 뒤 정한다.
@@ -83,6 +103,8 @@ class FleetNode(Node):
         self._amcl_max_age = float(self.declare_parameter('amcl_max_age_s', 0.0).value)
         self._docking_zone_id = None     # 마지막으로 수락한 GoToZone 의 목표. RESET_DONE 에서 비운다
         self._docking_seq = SeqCounter()
+        self._routes = self._load_routes(routes_file)
+        self._here = self._dock_zone     # 마지막으로 도착한 zone. 경로를 고를 때 쓴다
 
         self._zones = self._load_zones(zones_file)
         self._at_home = None
@@ -111,6 +133,10 @@ class FleetNode(Node):
             Bool, f'/{namespace}/base/stopped', HEARTBEAT)
         self._initialpose_publisher = self.create_publisher(
             PoseWithCovarianceStamped, f'/{namespace}/initialpose', RELIABLE)
+        self._cmd_vel_publisher = None
+        if self._backend == WAYPOINTS:
+            self._cmd_vel_publisher = self.create_publisher(
+                Twist, f'/{namespace}/cmd_vel', RELIABLE)
         self._docked_publisher = None
         if self._docking_enabled:
             self._docked_publisher = self.create_publisher(
@@ -165,6 +191,16 @@ class FleetNode(Node):
                     '9/19 도킹 오차 측정 뒤 채운다.')
         return zones
 
+    def _load_routes(self, routes_file):
+        """월드별 routes 파일을 읽는다. 비우면 없는 것이고, 그러면 zone 사이를 곧장 간다."""
+        if not routes_file or self._zones is None:
+            return None
+        try:
+            return load_routes(routes_file, self._zones)
+        except (OSError, RoutesError) as exc:
+            self.get_logger().error(f'routes 파일을 못 읽었다({routes_file}): {exc}')
+            return None
+
     # -- 상태 수신 --------------------------------------------------------
 
     def _on_odom(self, msg):
@@ -191,6 +227,7 @@ class FleetNode(Node):
         if self._guard.on_reset_done(msg.epoch, time.monotonic()) == IGNORED:
             return
         self._docking_zone_id = None
+        self._here = self._dock_zone
         self.get_logger().info(f'RESET_DONE epoch {msg.epoch}. initialpose 를 {self._dock_zone} 로.')
         if self._goal_handle is not None:
             self._close_nav('리셋', 'reset')
@@ -235,6 +272,8 @@ class FleetNode(Node):
         token = self._guard.begin()
         self._goal_handle = goal_handle
         try:
+            if self._backend == WAYPOINTS:
+                return self._follow_waypoints(goal_handle, zone)
             return self._navigate(goal_handle, zone, token)
         finally:
             self._guard.finish(token)
@@ -282,6 +321,49 @@ class FleetNode(Node):
         self._settle_deadline = min(self._deadline, self._sim_now() + self._settle_timeout)
         self._settle_event.wait()
         return self._finish(goal_handle, self._settle_message)
+
+    def _follow_waypoints(self, goal_handle, zone):
+        """빈월드 v0: 고정 waypoint 를 따라 `cmd_vel` 을 낸다. 장애물 회피·재계획은 없다.
+
+        도착은 추종기의 공차 판정 + 기존 정지 판정(`stopped_hold_s`)이다. 취소·리셋·제한 시간은
+        tick 이 세운 `_outcome` 으로 끝난다(Nav2 경로와 같다).
+        """
+        path = waypoints(self._routes, self._here, zone.zone_id)
+        goal = (zone.x, zone.y, zone.yaw)
+        index = 0
+        settled_at = None
+        self.get_logger().info(
+            f'{self._here} → {zone.zone_id}: waypoint {len(path)}개를 따라간다(backend={WAYPOINTS}).')
+        while True:
+            if self._closed_outcome() is not None:
+                self._publish_zero_velocity()
+                return self._finish(goal_handle, self._closed_outcome())
+            pose = self._current_pose()
+            command = follow(pose, path, index, goal, zone.tol_xy, zone.tol_yaw, self._follower)
+            index = command.index
+            if command.reason is not None:
+                self.get_logger().warn(f'추종 정지: {command.reason}', throttle_duration_sec=5.0)
+            self._cmd_vel_publisher.publish(
+                Twist(linear=Vector3(x=command.vx, y=command.vy), angular=Vector3(z=command.wz)))
+            if command.arrived:
+                if settled_at is None:
+                    settled_at = self._sim_now()
+                if self._quiet_for >= self._quiet_hold:
+                    self._here = zone.zone_id
+                    return self._finish(goal_handle, 'arrived')
+                if self._sim_now() - settled_at > self._settle_timeout:
+                    return self._finish(goal_handle, 'not_stopped')
+            else:
+                settled_at = None
+            if pose is not None:
+                distance = pose_error(pose, goal)[0]
+                goal_handle.publish_feedback(GoToZone.Feedback(distance_remaining=float(distance)))
+            time.sleep(self._follower_period)
+
+    def _publish_zero_velocity(self):
+        """추종을 끝낼 때 0 을 낸다. 명령이 끊기면 base_driver 도 0 을 내지만(계약 5절) 먼저 세운다."""
+        if self._cmd_vel_publisher is not None:
+            self._cmd_vel_publisher.publish(Twist())
 
     def _finish(self, goal_handle, message):
         """계약 2.2절: 도착이 아니면 abort 이고 arrived=false 다."""

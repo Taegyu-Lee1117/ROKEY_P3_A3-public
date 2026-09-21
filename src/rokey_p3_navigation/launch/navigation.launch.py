@@ -3,6 +3,10 @@
 세 노드는 전역 네임스페이스에서 돌고 토픽 이름은 `robot_namespace` 파라미터로 만든다.
 `/tf`, `/tf_static` 이 전역이라야 Isaac·AMCL 과 같은 트리를 쓴다.
 Nav2 는 `use_nav2:=false` 로 뺄 수 있다(맵이 없을 때).
+
+`motion_backend:=waypoints` 는 빈월드 v0 다(기본은 `nav2`). 이때는 AMCL 이 없으므로
+`map` → `<ns>/odom` 을 낼 것이 없다. 그래서 이 모드에서만 항등 static TF 를 같이 띄운다.
+기본 모드에는 영향이 없다(AMCL 이 그 변환의 작성자다).
 """
 
 import os
@@ -12,7 +16,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from nav2_common.launch import RewrittenYaml
 
@@ -22,6 +26,8 @@ def generate_launch_description():
     share = get_package_share_directory('rokey_p3_navigation')
     namespace = LaunchConfiguration('namespace')
     use_sim_time = LaunchConfiguration('use_sim_time')
+    backend = LaunchConfiguration('motion_backend')
+    waypoints_mode = PythonExpression(["'", backend, "' == 'waypoints'"])
 
     arguments = [
         DeclareLaunchArgument('namespace', default_value='amr_1',
@@ -40,13 +46,21 @@ def generate_launch_description():
             description='occupancy map yaml. 9/17 마스터에서 추출한다'),
         DeclareLaunchArgument(
             'nav2_params_file', default_value=os.path.join(share, 'config', 'nav2_params.yaml')),
+        DeclareLaunchArgument(
+            'motion_backend', default_value='nav2',
+            description='fleet 의 이동 backend. nav2(기본) 또는 waypoints(빈월드 v0 고정 경로)'),
+        DeclareLaunchArgument(
+            'routes_file', default_value='',
+            description='waypoints 모드의 월드별 경로 파일. 비면 zone 사이를 곧장 간다'),
     ]
 
     # root_key 를 주지 않는다. 세 노드는 전역 네임스페이스라 파일의 키가 곧 노드 이름이다.
     parameters = RewrittenYaml(
         source_file=LaunchConfiguration('params_file'),
         param_rewrites={'use_sim_time': use_sim_time, 'robot_namespace': namespace,
-                        'zones_file': LaunchConfiguration('zones_file')},
+                        'zones_file': LaunchConfiguration('zones_file'),
+                        'motion_backend': backend,
+                        'routes_file': LaunchConfiguration('routes_file')},
         convert_types=True)
 
     def lane_node(executable):
@@ -57,9 +71,16 @@ def generate_launch_description():
         lane_node('base_driver'),
         lane_node('fleet'),
         lane_node('zones_tf'),
+        # 빈월드 v0: AMCL 이 없으니 map -> odom 을 항등으로 둔다. 이 모드에서만 띄운다.
+        Node(package='tf2_ros', executable='static_transform_publisher', name='map_to_odom',
+             output='screen', condition=IfCondition(waypoints_mode),
+             parameters=[{'use_sim_time': use_sim_time}],
+             arguments=['--frame-id', 'map', '--child-frame-id', [namespace, '/odom']]),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(share, 'launch', 'nav2.launch.py')),
-            condition=IfCondition(LaunchConfiguration('use_nav2')),
+            condition=IfCondition(PythonExpression(
+                ["'", LaunchConfiguration('use_nav2'), "' in ('true', 'True', '1') and not ",
+                 waypoints_mode])),
             launch_arguments={'namespace': namespace, 'use_sim_time': use_sim_time,
                               'map': LaunchConfiguration('map'),
                               'params_file': LaunchConfiguration('nav2_params_file')}.items()),
