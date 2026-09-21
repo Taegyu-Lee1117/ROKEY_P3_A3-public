@@ -20,7 +20,7 @@ if not MISSING:
     import rclpy
     from sensor_msgs.msg import JointState
 
-    from rokey_p3_navigation.base_driver_node import BaseDriverNode
+    from rokey_p3_navigation.base_driver_node import BaseDriver
 
 UR5 = ('shoulder_pan_joint', 'shoulder_lift_joint', 'elbow_joint',
        'wrist_1_joint', 'wrist_2_joint', 'wrist_3_joint')
@@ -29,7 +29,7 @@ UR5 = ('shoulder_pan_joint', 'shoulder_lift_joint', 'elbow_joint',
 @pytest.fixture
 def driver():
     rclpy.init(args=['--ros-args', '-p', 'robot_namespace:=l1_base_driver'])
-    node = BaseDriverNode()
+    node = BaseDriver()
     yield node
     node.destroy_node()
     rclpy.try_shutdown()

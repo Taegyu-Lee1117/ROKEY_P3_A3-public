@@ -5,7 +5,8 @@
 Nav2 는 `use_nav2:=false` 로 뺄 수 있다(맵이 없을 때).
 
 `motion_backend:=waypoints` 는 빈월드 v0 다(기본은 `nav2`). 이때는 AMCL 이 없으므로
-`map` → `<ns>/odom` 을 낼 것이 없다. 그래서 이 모드에서만 항등 static TF 를 같이 띄운다.
+`map` → `<ns>/odom` 을 낼 것이 없다. 그래서 이 모드에서만 `dock_origin_tf` 를 같이 띄운다.
+그 변환은 항등이 아니라 **도크 자리만큼 평행이동**이다(스테이지의 조인트 원점이 출발 도크다).
 기본 모드에는 영향이 없다(AMCL 이 그 변환의 작성자다).
 """
 
@@ -71,11 +72,11 @@ def generate_launch_description():
         lane_node('base_driver'),
         lane_node('fleet'),
         lane_node('zones_tf'),
-        # 빈월드 v0: AMCL 이 없으니 map -> odom 을 항등으로 둔다. 이 모드에서만 띄운다.
-        Node(package='tf2_ros', executable='static_transform_publisher', name='map_to_odom',
-             output='screen', condition=IfCondition(waypoints_mode),
-             parameters=[{'use_sim_time': use_sim_time}],
-             arguments=['--frame-id', 'map', '--child-frame-id', [namespace, '/odom']]),
+        # 빈월드 v0: AMCL 이 없으니 map -> odom 을 낼 것이 없다. 이 모드에서만 띄운다.
+        # 항등이 아니라 **도크 자리만큼 평행이동**이다 — 스테이지의 조인트 원점이 출발 도크이기 때문이다
+        # (dock_origin_tf_node 의 docstring 참고). 자세의 출처는 zones.yaml 하나다.
+        Node(package='rokey_p3_navigation', executable='dock_origin_tf', name='dock_origin_tf',
+             output='screen', condition=IfCondition(waypoints_mode), parameters=[parameters]),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(share, 'launch', 'nav2.launch.py')),
             condition=IfCondition(PythonExpression(

@@ -44,6 +44,8 @@ class BaseDriver(Node):
         self._cmd_vel_timeout = float(self.declare_parameter('cmd_vel_timeout_s', 0.5).value)
         self._joint_states_timeout = float(
             self.declare_parameter('joint_states_timeout_s', 1.0).value)
+        # 진단용 문턱이다. 첫 joint_states 의 x·y 가 이보다 크면 한 번 WARN 한다(동작은 안 바뀐다).
+        self._start_tolerance = float(self.declare_parameter('start_position_tolerance_m', 0.5).value)
         self._odom_frame = f'{namespace}/odom'
         self._base_frame = f'{namespace}/base_link'
 
@@ -51,6 +53,7 @@ class BaseDriver(Node):
         self._cmd_vel_at = None       # steady clock, 마지막 cmd_vel 수신
         self._joint_state_at = None   # steady clock, 마지막 joint_states 수신
         self._joints_were_stale = False   # stale 로 넘어갈 때만 WARN 한다
+        self._first_joint_state = True    # 첫 값이 0 근처인지 한 번 본다(아래)
         self._pose = (0.0, 0.0, 0.0)  # world 축 dummy 조인트 위치
         self._twist = (0.0, 0.0, 0.0)
         self._sim_stamp = None        # 마지막 joint_states 의 sim time (초)
@@ -96,6 +99,16 @@ class BaseDriver(Node):
         self._joint_state_at = time.monotonic()
         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
         pose = tuple(float(msg.position[i]) for i in indices)
+        if self._first_joint_state:
+            # 계약 3절: odom 자세는 조인트 값 그대로다. 그래서 조인트 원점 = odom 원점 = 출발 자리다.
+            # 첫 값이 0 근처가 아니면 스테이지가 world 좌표를 넣고 있다는 뜻이고, 그러면
+            # map -> odom 을 도크 자리로 두는 쪽(dock_origin_tf)과 겹쳐 두 배로 어긋난다.
+            self._first_joint_state = False
+            if max(abs(pose[0]), abs(pose[1])) > self._start_tolerance:
+                self.get_logger().warn(
+                    f'첫 joint_states 의 위치가 {pose[:2]} 다. 0 근처가 아니다. '
+                    '스테이지가 조인트 원점을 출발 자리가 아니라 world 로 두고 있는지 확인한다. '
+                    'map -> odom 을 도크 자리로 두면 두 배로 어긋난다.')
         if len(msg.velocity) > max(indices):
             velocity = tuple(float(msg.velocity[i]) for i in indices)
         elif self._sim_stamp is None:

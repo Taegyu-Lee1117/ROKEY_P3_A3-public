@@ -51,3 +51,10 @@ zones_tf:
   ros__parameters:
     use_sim_time: true
     zones_file: ""
+
+dock_origin_tf:
+  ros__parameters:
+    use_sim_time: true
+    robot_namespace: amr_1
+    zones_file: ""               # fleet 과 같은 파일이어야 한다(도크 자세의 단일 출처)
+    dock_zone: dock_1            # 스테이지의 --amr-start 와 같은 자리여야 한다
