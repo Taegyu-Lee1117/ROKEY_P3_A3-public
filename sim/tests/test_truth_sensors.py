@@ -416,6 +416,28 @@ class AgreedWithTheOtherSessions(unittest.TestCase):
         self.assertEqual(T.patient_tag("1001"), pool.patient_tag_id("1001"))
         self.assertEqual(T.station_tag("station_a"), pool.STATION_PREFIX + "station_a")
 
+    def test_the_epoch_the_sensors_carry_is_the_one_reset_advances(self):
+        """어댑터가 **`epoch` 이 어긋나면 버린다.** 그러려면 내가 싣는 값이 리셋마다 실제로 올라야 한다.
+
+        안 오르면 그쪽 필터가 아무것도 못 거르고, 리셋 뒤 옛 검출로 집는 일이 **조용히** 생긴다.
+        여기서는 "센서가 스테이지의 epoch 을 그대로 싣는다" 와 "리셋이 그 값을 올린다" 를 본다.
+        """
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        # 센서 둘 다 state["epoch"] 을 싣는다 — 따로 세는 값이 아니다.
+        self.assertIn('sensorlib.pouches_message(sim_now(), state["epoch"]', source)
+        self.assertIn('sensorlib.tag_message(sim_now(), state["epoch"]', source)
+        # 리셋이 그 값을 요청받은 epoch 으로 옮긴다.
+        self.assertIn('state["epoch"] = epoch', source)
+        # 그리고 메시지는 그 값을 그대로 낸다(따로 가공하지 않는다).
+        self.assertEqual(T.pouches_message(0.0, 7, "f", [])["epoch"], 7)
+        self.assertEqual(T.tag_message(0.0, 7, "f", "bed_a1", "pt-1")["epoch"], 7)
+
+    def test_the_first_epoch_is_never_zero(self):
+        """계약 4절: epoch 은 1 부터다. 0 은 `/events` 에 stale 로 닿는다."""
+        from p3sim import belt as beltlib
+
+        self.assertEqual(beltlib.FIRST_EPOCH, 1)
+
     def test_the_pouch_rate_beats_the_arms_detection_age(self):
         """팔은 `detection_max_age_s` 보다 오래된 검출을 버린다. 주기가 그보다 길면 **늘 버려진다.**"""
         readme = (self.SRC / "rokey_p3_manipulation/README.md")
