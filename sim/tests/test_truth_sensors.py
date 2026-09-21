@@ -114,46 +114,55 @@ class TheSettledPouchStaysInTheZone(unittest.TestCase):
         self.assertFalse(T.in_belt_end((2.95 - (T.BELT_END_RADIUS + 0.01), 1.0, 0.755), (2.95, 1.0)))
 
 
-class ParkedZoneUsesYaw(unittest.TestCase):
-    """`bed_a1` 과 `bed_b1` 은 **같은 (x, y) 에 yaw 만 반대**다(시뮬 배치: 두 줄이 통로 하나를 쓴다).
+class ParkedZoneTellsBedsApart(unittest.TestCase):
+    """침상을 가리는 근거가 **yaw 에서 자리로** 바뀌었다(9/21).
 
-    위치만 보면 못 가른다. 그러면 "다른 침상에서 AUTH_FAIL" 이라는 음성 판정이 통과해 버린다.
+    전에는 두 줄이 통로를 공유해 `bed_a1`·`bed_b1` 이 같은 (x, y) 에 yaw 만 반대였고, 그래서 yaw 판정이
+    음성 사례의 열쇠였다. 그런데 **기하가 정차 yaw 0 을 강제한다**(회전하면 보관함에 닿는다, 주행 9/21).
+    yaw 로 못 가르니 **한 줄로 늘어놓고 자리로 가른다.** 판정은 여전히 위치 + yaw 둘 다이고,
+    yaw 가 안 맞으면(다른 방향으로 서 있으면) **아무것도 안 낸다** — 그 성질은 그대로다.
     """
 
     def setUp(self):
         self.zones = L.full_loop_zones()
-        self.tol_xy, self.tol_yaw = L.ZONE_TOL["tol_xy"], L.ZONE_TOL["tol_yaw"]
+        self.beds = {zone: self.zones[zone] for zone in L.bed_zones()}
+        self.tol_xy, self.tol_yaw = T.TAG_READ_RADIUS, L.ZONE_TOL["tol_yaw"]
 
-    def at(self, zone_id, dyaw=0.0):
+    def at(self, zone_id, dyaw=0.0, dx=0.0):
         x, y, _z, yaw = self.zones[zone_id]
-        return T.parked_zone((x, y, yaw + dyaw), self.zones, self.tol_xy, self.tol_yaw)
+        return T.parked_zone((x + dx, y, yaw + dyaw), self.beds, self.tol_xy, self.tol_yaw)
 
-    def test_two_beds_share_a_pose_and_differ_only_in_yaw(self):
-        a, b = self.zones["bed_a1"], self.zones["bed_b1"]
-        self.assertAlmostEqual(a[0], b[0])
-        self.assertAlmostEqual(a[1], b[1])
-        self.assertNotAlmostEqual(a[3], b[3])
+    def test_every_bed_has_its_own_pose(self):
+        """자리로 가르므로 둘이 겹치면 못 가른다."""
+        poses = [tuple(round(v, 6) for v in self.zones[z][:2]) for z in L.bed_zones()]
+        self.assertEqual(len(set(poses)), len(poses), poses)
 
     def test_each_bed_is_recognised_from_its_own_pose(self):
-        for zone_id, _column, _row in L.WARD["beds"]:
+        for zone_id in L.bed_zones():
             self.assertEqual(self.at(zone_id), zone_id)
 
-    def test_facing_the_wrong_way_is_not_that_bed(self):
-        """yaw 를 빼면 여기서 `bed_a1` 이 나온다 — 그게 거짓 통과다."""
-        self.assertEqual(self.at("bed_a1", dyaw=math.pi), "bed_b1")
+    def test_facing_the_wrong_way_matches_nothing(self):
+        """방향이 틀리면 **아무것도 안 낸다** — 팔이 시한까지 기다려 UNREADABLE 이 된다."""
+        self.assertIsNone(self.at(L.bed_zones()[0], dyaw=math.pi))
 
     def test_a_yaw_outside_the_tolerance_matches_nothing(self):
-        self.assertIsNone(self.at("bed_a1", dyaw=self.tol_yaw + 0.05))
+        self.assertIsNone(self.at(L.bed_zones()[0], dyaw=self.tol_yaw + 0.05))
+
+    def test_standing_between_two_beds_picks_the_nearer_one(self):
+        """자리로 가르므로 중간에 서면 가까운 쪽이다. 침상 간격의 절반보다 반경이 작아야 한다."""
+        first, second = L.bed_zones()[0], L.bed_zones()[1]
+        gap = self.zones[second][0] - self.zones[first][0]
+        self.assertEqual(self.at(first, dx=gap * 0.25), first)
+        self.assertEqual(self.at(second, dx=-gap * 0.25), second)
 
     def test_a_pose_far_from_every_zone_is_none(self):
-        self.assertIsNone(T.parked_zone((0.0, 0.0, 0.0), self.zones, self.tol_xy, self.tol_yaw))
+        self.assertIsNone(T.parked_zone((0.0, 0.0, 0.0), self.beds, self.tol_xy, self.tol_yaw))
 
     def test_sub_frames_are_never_returned(self):
-        """`bed_a1/cabinet` 은 AMR 이 서는 자리가 아니다."""
         for zone_id in self.zones:
             if "/" in zone_id:
                 x, y, _z, yaw = self.zones[zone_id]
-                self.assertNotEqual(T.parked_zone((x, y, yaw), self.zones, 10.0, 10.0), zone_id)
+                self.assertNotEqual(T.parked_zone((x, y, yaw), self.beds, 10.0, 10.0), zone_id)
 
 
 class TagReadRadius(unittest.TestCase):
@@ -168,7 +177,7 @@ class TagReadRadius(unittest.TestCase):
 
     def setUp(self):
         self.zones = L.full_loop_zones()
-        self.beds = {zone: self.zones[zone] for zone, _c, _r in L.WARD["beds"]}
+        self.beds = {zone: self.zones[zone] for zone in L.bed_zones()}
 
     def test_it_is_wider_than_the_navigation_tolerance(self):
         self.assertGreater(T.TAG_READ_RADIUS, L.ZONE_TOL["tol_xy"],
@@ -195,12 +204,15 @@ class TagReadRadius(unittest.TestCase):
         self.assertEqual(at, "bed_a1")
 
     def test_the_yaw_tolerance_is_not_widened(self):
-        """yaw 를 넓히면 a1 과 b1 이 섞인다. 도착 yaw 오차는 관측 0.019 라 0.2 로 충분하다."""
-        x, y, _z, yaw = self.zones["bed_a1"]
+        """자리로 가르게 됐어도 yaw 는 여전히 본다 — 엉뚱한 방향으로 선 것을 통과시키면 안 된다.
+
+        도착 yaw 오차는 관측 0.019 라 0.2 로 충분하다(주행 L3).
+        """
         import math
 
-        self.assertEqual(T.parked_zone((x, y, yaw + math.pi), self.beds,
-                                       T.TAG_READ_RADIUS, L.ZONE_TOL["tol_yaw"]), "bed_b1")
+        x, y, _z, yaw = self.zones["bed_a1"]
+        self.assertIsNone(T.parked_zone((x, y, yaw + math.pi), self.beds,
+                                        T.TAG_READ_RADIUS, L.ZONE_TOL["tol_yaw"]))
         self.assertLess(L.ZONE_TOL["tol_yaw"], math.pi / 4)
 
     def test_the_stage_passes_only_beds_as_candidates(self):
@@ -220,7 +232,7 @@ class TagsComeFromTheOrderPool(unittest.TestCase):
 
     def test_every_order_bed_has_a_patient(self):
         table = self.table()
-        self.assertEqual(set(table), {zone for zone, _c, _r in L.WARD["beds"]})
+        self.assertEqual(set(table), set(L.bed_zones()))
 
     def test_no_bed_is_ambiguous(self):
         """한 침상에 환자가 둘이면 어느 인식표를 낼지 모른다 — 기동을 거부한다."""

@@ -33,14 +33,14 @@ zones:
   bed_a1:
     kind: bed
     x: 12.8
-    y: -1.2
-    yaw: 1.5708
+    y: -0.4
+    yaw: 0.0
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
       x: 12.8
       y: 0.3
-      z: 0.8
+      z: 0.5
       yaw: 0.0
     tag:
       x: 12.8
@@ -49,52 +49,52 @@ zones:
       yaw: 0.0
   bed_a2:
     kind: bed
-    x: 15.2
-    y: -1.2
-    yaw: 1.5708
+    x: 14.0
+    y: -0.4
+    yaw: 0.0
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
-      x: 15.2
+      x: 14.0
       y: 0.3
-      z: 0.8
+      z: 0.5
       yaw: 0.0
     tag:
-      x: 15.2
+      x: 14.0
       y: 0.3
       z: 0.95
       yaw: 0.0
   bed_b1:
     kind: bed
-    x: 12.8
-    y: -1.2
-    yaw: -1.5708
+    x: 15.2
+    y: -0.4
+    yaw: 0.0
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
-      x: 12.8
-      y: -2.7
-      z: 0.8
+      x: 15.2
+      y: 0.3
+      z: 0.5
       yaw: 0.0
     tag:
-      x: 12.8
-      y: -2.7
+      x: 15.2
+      y: 0.3
       z: 0.95
       yaw: 0.0
   bed_b2:
     kind: bed
-    x: 15.2
-    y: -1.2
-    yaw: -1.5708
+    x: 16.4
+    y: -0.4
+    yaw: 0.0
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
-      x: 15.2
-      y: -2.7
-      z: 0.8
+      x: 16.4
+      y: 0.3
+      z: 0.5
       yaw: 0.0
     tag:
-      x: 15.2
-      y: -2.7
+      x: 16.4
+      y: 0.3
       z: 0.95
       yaw: 0.0

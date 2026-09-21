@@ -480,7 +480,7 @@ def room(args):
         zones = roomlib.full_loop_zones(belt_end_xy=(end_x, belt_start[1]))
         # 첫 L3 를 화면 없이 판정하려면 무엇이 얹혔는지 로그에 있어야 한다(작전 9/21).
         full_loop = {"corridor": len(corridor), "ward": len(ward), "dock": len(docks),
-                     "beds": [name for name, _c, _r in roomlib.WARD["beds"]]}
+                     "beds": roomlib.bed_zones()}
     if v2 is not None:
         v2["obstacles"] = [layout_v2.aabb_of(box) for box in shelf + dispenser + rails if box.kind == "fixed"]
     return {"boxes": boxes, "cells": cells, "inlets": inlets, "belt_start": belt_start, "v2": v2,

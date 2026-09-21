@@ -26,9 +26,15 @@ def required():
 
 
 def service_skip():
-    """접안 구간 — 주행 여유 대신 접안 여유로 본다. `dock_clearance` 시험이 그 구간을 맡는다."""
+    """접안 구간 — 주행 여유 대신 접안 여유로 본다. `dock_clearance` 시험이 그 구간을 맡는다.
+
+    적재 자리와 **침상 정차 자리** 둘 다다. 침상은 보관함에서 0.70 m 에 서야 팔이 닿고, 이동 차선에서
+    거기로 들어가는 **마지막 직선**이 접안 구간이다. 차선을 달리는 구간은 그대로 주행 여유로 본다.
+    """
     zones = L.full_loop_zones()
-    return [(zones[name][:2], L.SERVICE_RADIUS) for name in L.SERVICE_POSES if name in zones]
+    skip = [(zones[name][:2], L.SERVICE_RADIUS) for name in L.SERVICE_POSES if name in zones]
+    skip += [(zones[name][:2], L.WARD["travel_offset"] + 0.25) for name in L.bed_zones()]
+    return skip
 
 
 def fixed_boxes():
@@ -81,14 +87,32 @@ class Schema(unittest.TestCase):
 
     def test_the_return_leg_is_the_reverse(self):
         """빈월드는 왕복 경로가 같다. 한쪽만 고치면 돌아오는 길이 벽을 지난다."""
-        for bed in (name for name, _c, _r in L.WARD["beds"]):
+        for bed in L.bed_zones():
             out = self.pairs[("load", bed)]
             back = self.pairs[(bed, "dock_1")]
             self.assertEqual(back, list(reversed(out)), bed)
 
+    def test_every_bed_leg_goes_through_the_travel_lane(self):
+        """정차선으로 곧장 달리면 보관함 줄과 0.12 m 로 나란히 간다(주행 9/21 ②)."""
+        zones = L.full_loop_zones()
+        lane_y = zones[L.bed_zones()[0]][1] - L.WARD["travel_offset"]
+        for (source, target), waypoints in self.pairs.items():
+            if source not in L.bed_zones() and target not in L.bed_zones():
+                continue
+            self.assertTrue(waypoints, f"{source} -> {target}: 직선이면 보관함에 붙어 달린다")
+            self.assertTrue(any(abs(point[1] - lane_y) < 1e-6 for point in waypoints),
+                            f"{source} -> {target}: 차선을 안 지난다")
+
+    def test_the_last_leg_into_a_bed_is_one_straight_line(self):
+        """꺾이는 자리를 틈 안에 두지 않는다 — 경유점 옆 오차가 0.065 다(주행 9/21)."""
+        zones = L.full_loop_zones()
+        for bed in L.bed_zones():
+            last = self.pairs[("load", bed)][-1]
+            self.assertAlmostEqual(last[0], zones[bed][0], places=6, msg=bed)
+
     def test_every_order_destination_can_be_reached_from_load(self):
         """적재 뒤 첫 침상이 트립의 시작이다(주행 15쌍의 2번)."""
-        for bed in (name for name, _c, _r in L.WARD["beds"]):
+        for bed in L.bed_zones():
             self.assertIn(("load", bed), self.pairs)
 
     def test_waypoints_are_xy_only(self):

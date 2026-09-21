@@ -13,15 +13,23 @@ schema_version: 1
 frame: map
 routes:
   - {from: dock_1, to: load, waypoints: []}
-  - {from: load, to: bed_a1, waypoints: [[11.35, 0.95], [11.35, -1.2]]}
-  - {from: bed_a1, to: dock_1, waypoints: [[11.35, -1.2], [11.35, 0.95]]}
-  - {from: load, to: bed_a2, waypoints: [[11.35, 0.95], [11.35, -1.2]]}
-  - {from: bed_a2, to: dock_1, waypoints: [[11.35, -1.2], [11.35, 0.95]]}
-  - {from: load, to: bed_b1, waypoints: [[11.35, 0.95], [11.35, -1.2]]}
-  - {from: bed_b1, to: dock_1, waypoints: [[11.35, -1.2], [11.35, 0.95]]}
-  - {from: load, to: bed_b2, waypoints: [[11.35, 0.95], [11.35, -1.2]]}
-  - {from: bed_b2, to: dock_1, waypoints: [[11.35, -1.2], [11.35, 0.95]]}
-  - {from: bed_a1, to: bed_a2, waypoints: []}
-  - {from: bed_a2, to: bed_a1, waypoints: []}
-  - {from: bed_b1, to: bed_b2, waypoints: []}
-  - {from: bed_b2, to: bed_b1, waypoints: []}
+  - {from: load, to: bed_a1, waypoints: [[11.36, 0.95], [11.36, -0.9], [12.8, -0.9]]}
+  - {from: bed_a1, to: dock_1, waypoints: [[12.8, -0.9], [11.36, -0.9], [11.36, 0.95]]}
+  - {from: load, to: bed_a2, waypoints: [[11.36, 0.95], [11.36, -0.9], [14.0, -0.9]]}
+  - {from: bed_a2, to: dock_1, waypoints: [[14.0, -0.9], [11.36, -0.9], [11.36, 0.95]]}
+  - {from: load, to: bed_b1, waypoints: [[11.36, 0.95], [11.36, -0.9], [15.2, -0.9]]}
+  - {from: bed_b1, to: dock_1, waypoints: [[15.2, -0.9], [11.36, -0.9], [11.36, 0.95]]}
+  - {from: load, to: bed_b2, waypoints: [[11.36, 0.95], [11.36, -0.9], [16.4, -0.9]]}
+  - {from: bed_b2, to: dock_1, waypoints: [[16.4, -0.9], [11.36, -0.9], [11.36, 0.95]]}
+  - {from: bed_a1, to: bed_a2, waypoints: [[12.8, -0.9], [14.0, -0.9]]}
+  - {from: bed_a1, to: bed_b1, waypoints: [[12.8, -0.9], [15.2, -0.9]]}
+  - {from: bed_a1, to: bed_b2, waypoints: [[12.8, -0.9], [16.4, -0.9]]}
+  - {from: bed_a2, to: bed_a1, waypoints: [[14.0, -0.9], [12.8, -0.9]]}
+  - {from: bed_a2, to: bed_b1, waypoints: [[14.0, -0.9], [15.2, -0.9]]}
+  - {from: bed_a2, to: bed_b2, waypoints: [[14.0, -0.9], [16.4, -0.9]]}
+  - {from: bed_b1, to: bed_a1, waypoints: [[15.2, -0.9], [12.8, -0.9]]}
+  - {from: bed_b1, to: bed_a2, waypoints: [[15.2, -0.9], [14.0, -0.9]]}
+  - {from: bed_b1, to: bed_b2, waypoints: [[15.2, -0.9], [16.4, -0.9]]}
+  - {from: bed_b2, to: bed_a1, waypoints: [[16.4, -0.9], [12.8, -0.9]]}
+  - {from: bed_b2, to: bed_a2, waypoints: [[16.4, -0.9], [14.0, -0.9]]}
+  - {from: bed_b2, to: bed_b1, waypoints: [[16.4, -0.9], [15.2, -0.9]]}

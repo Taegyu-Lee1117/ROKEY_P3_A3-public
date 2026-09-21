@@ -25,7 +25,7 @@ JOINT_NAMES = ("dummy_base_prismatic_x_joint",
 DEFAULT_DRIVE = (0.0, 1.0e6, 1.0e7)  # stiffness, damping, max force
 #: 빈월드 v0 의 이동 범위(m). 복도 길이 + 병실 깊이에서 왔고 임시값이다. 가장 먼 접근 자리를 덮어야 한다
 #: (layout.WARD 의 마지막 자리). 좁으면 그 침상까지 못 간다 — sim/tests 가 관계로 잡는다.
-DEFAULT_LIMITS = ((-2.0, 16.0), (-4.0, 4.0))
+DEFAULT_LIMITS = ((-2.0, 17.0), (-4.0, 4.0))
 #: 명령 주기 권장값(Hz, 계약 2.1). joint_states 도 같은 주기로 낸다.
 COMMAND_HZ = 20.0
 #: 합본 자산의 UR5 6관절 이름. **계약 97줄 "USD 조인트 이름 그대로"** 라 번역하지 않는다 —

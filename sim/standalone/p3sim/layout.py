@@ -426,25 +426,46 @@ CORRIDOR = {
 
 WARD = {
     # 복도 **끝 너머**의 병실(벽이 끝난 뒤라 접근을 막는 것이 없다). 침대·보관함·표식을 자리마다 둔다.
-    "bed_size": (2.00, 0.90, 0.55),      # 침대 상판까지
+    "bed_size": (1.10, 0.90, 0.55),      # 침대 상판까지. 칸 간격 1.20 안에 들어가야 겹치지 않는다
     # 첫 자리. 복도 중심선(y 0.55)보다 북쪽이고 접근은 통로에서 한다. x 는 복도 끝(10.10)에서 충분히 떨어져야
     # 한다 — 복도를 빠져나와 통로로 내려서는 자리가 필요하다(11.60 이면 여유가 0.50 m 라 AMR 이 못 지난다).
     "bed_centre": (13.60, 1.05, 0.275),
-    "cabinet_size": (0.40, 0.40, 0.80),
+    # **AMR 합본 기준으로 다시 잡았다**(9/21). 받침대 UR5 는 z 0.90 이었지만 합본 팔은 AMR 위 0.28 이라
+    # 어깨가 0.399 다. 수평 예산은 `sqrt(reach² − dz²)` 라 **보관함을 낮추는 것이 베이스를 옮기는 것보다
+    # 훨씬 크게 번다**(주행 9/21): z 0.80 이면 dz 0.401 로 예산 0.577 인데, 몸체 반폭 0.397 +
+    # 보관함 반폭 + 틈 0.10 을 대면 **틈 0 으로도 모자랐다.**
+    "cabinet_size": (0.36, 0.36, 0.50),
     "cabinet_offset": (-0.80, -0.75),    # 침대 중심에서 (dx, dy). 머리맡 남쪽
     "tag_size": (0.02, 0.20, 0.20),      # 병상 표식(QR 텍스처 자리). 얇은 판
     "tag_offset": (-0.80, -0.75, 0.95),  # 보관함 위
-    "approach_gap": 1.50,                # 보관함에서 AMR 접근 자리까지(−y). 회전 외접 반경이 들어가야 한다
+    # 보관함 중심에서 AMR 중심까지(−y). 최소는 몸체 반폭 0.397 + 보관함 반폭 0.18 + 틈 0.10 = 0.677.
+    # 0.70 에서 도달은 sqrt(0.70² + 0.101²) = 0.707 = 편 길이의 **87 %** 다.
+    "approach_gap": 0.70,
     # 주문 풀의 destination 이 넷이라 zone 도 넷이어야 한다(통합&정비 K0-b: 없는 zone 은 fleet 에서만 거부된다).
     # v0 은 상자 모형을 하나만 두고 자리만 나눈다. 넷을 +x 로만 늘어놓으면 마지막 접근 자리가 AMR 이동 한계를
     # 넘으므로(amr_base.DEFAULT_LIMITS x 최대 14.0), **통로를 사이에 두고 양옆 두 줄**로 놓는다.
     #   (zone 이름, x 칸, 줄) — 줄 +1 은 통로 북쪽, −1 은 남쪽이고 접근 yaw 가 반대다.
-    "beds": (("bed_a1", 0, +1), ("bed_a2", 1, +1), ("bed_b1", 0, -1), ("bed_b2", 1, -1)),
-    "bed_pitch": 2.40,                   # x 칸 간격(침대 길이 2.00 + 여유)
+    # (zone 이름, x 칸, 줄). **정차 yaw 는 전부 0 이다** — 회전하면 모서리가 중심에서 0.612 m 까지 나가는데
+    # 보관함 면까지가 0.52 라 **닿는다**(주행 9/21). 회전을 허용하려면 간격이 0.892 는 되어야 하고 그러면
+    # 도달이 110 % 로 밖이다. **기하가 yaw 0 을 강제한다** — 전방향 베이스라 옆으로 밀어 넣는다.
+    # 그래서 yaw 로 두 줄을 가를 수 없고, 대신 **x 를 반 칸 어긋나게** 해 넷이 전부 다른 자리에 선다.
+    # (zone 이름, x 칸, 줄). **정차 yaw 는 전부 0 이다** — 회전하면 모서리가 중심에서 0.612 m 까지 나가는데
+    # 보관함 면까지가 0.52 라 **닿는다**(주행 9/21). 회전을 허용하려면 간격이 0.892 는 되어야 하고 그러면
+    # 도달이 110 % 로 밖이다. **기하가 yaw 0 을 강제한다** — 전방향 베이스라 옆으로 밀어 넣는다.
+    #
+    # 그래서 yaw 로 두 줄을 가를 수 없고, **한 줄로 늘어놓는다.** 마주 보는 두 줄로 두면 통로 폭이
+    # 1.40 뿐이라 **달리는 내내 보관함에서 0.12 m** 다 — 주행이 "0.10 로 2.4 m 를 나란히 달린다" 로
+    # 경고한 자리다. 한 줄이면 이동 차선을 남쪽으로 따로 뺄 수 있다.
+    "beds": (("bed_a1", 0), ("bed_a2", 1), ("bed_b1", 2), ("bed_b2", 3)),
+    "bed_pitch": 1.20,                   # x 칸 간격. 정차 자리 넷이 들어가야 한다(AMR 길이 0.93)
     # 실제로 상자를 두는 자리 수. 작전 9/21 은 하나여도 된다고 했지만 **넷을 다 둔다** —
     # 여유 시험은 **있는 상자만** 본다. 모형이 없는 자리는 통로가 비어 있는 것처럼 계산되어 시험이 낙관적으로
     # 통과한다(조제실 상자를 빼고 계산하던 것과 같은 종류의 사각이다). 넷을 다 둬도 최소 여유는 그대로였다.
     "model_beds": 4,
+    # 정차선에서 남쪽으로 이 만큼 떨어진 곳이 **이동 차선**이다. 침상을 오갈 때는 여기로 다닌다 —
+    # 정차선으로 달리면 보관함에서 0.12 m 로 나란히 달리게 된다(주행 9/21 ②).
+    # 보관함 면(y 0.12)에서 주행 여유(0.936) 밖이어야 한다.
+    "travel_offset": 0.50,
 }
 
 DOCK = {"centre": (4.60, 0.55), "size": (0.90, 0.70, 0.01), "count": 1}
@@ -466,6 +487,12 @@ def corridor_boxes(spec=None, colors=None):
     return boxes, ((x0, cy), (x0 + length, cy))
 
 
+def bed_zones(spec=None):
+    """침상 zone 이름들. `WARD["beds"]` 의 **모양이 바뀌어도 부르는 쪽이 안 깨지게** 한 겹 둔다 —
+    9/21 에 줄 배치를 바꾸면서 튜플 길이가 달라져 여섯 군데가 한꺼번에 깨졌다."""
+    return [entry[0] for entry in (spec or WARD)["beds"]]
+
+
 def ward_boxes(spec=None, colors=None):
     """병실: 자리마다 접근·보관함·표식 프레임을 두고 상자는 `model_beds` 개만 둔다.
 
@@ -483,15 +510,11 @@ def ward_boxes(spec=None, colors=None):
     # 통로 중심선: 첫 줄의 접근 자리가 놓이는 y. 반대쪽 줄은 이 선을 기준으로 거울이다.
     aisle_y = by + cdy - spec["approach_gap"]
     boxes, frames = [], {}
-    for index, (zone, column, row) in enumerate(spec["beds"]):
+    for index, (zone, column) in enumerate(spec["beds"]):
         ox = bx + column * spec["bed_pitch"]
-        # row +1 은 그대로, −1 은 통로 중심선 기준 거울이라 접근 자리가 통로 하나로 모인다.
-        def mirror(y, row=row):
-            return y if row > 0 else 2.0 * aisle_y - y
-
-        oy = mirror(by)
-        cabinet_xy = (ox + cdx, mirror(by + cdy))
-        tag = (ox + tdx, mirror(by + tdy), tz)
+        oy = by
+        cabinet_xy = (ox + cdx, by + cdy)
+        tag = (ox + tdx, by + tdy, tz)
         if index < spec["model_beds"]:
             suffix = "" if index == 0 else f"_{zone}"
             boxes += [
@@ -501,7 +524,7 @@ def ward_boxes(spec=None, colors=None):
                 Box(f"BedTag{suffix}", tag, spec["tag_size"], colors["inlet_a"], "visual"),
             ]
         # 접근 자리는 보관함 앞(통로 쪽). AMR 이 서는 곳이라 상자를 두지 않는다. yaw 는 침대를 바라본다.
-        frames[zone] = {"bed": (cabinet_xy[0], aisle_y, 0.0, HALF_PI if row > 0 else -HALF_PI),
+        frames[zone] = {"bed": (cabinet_xy[0], aisle_y, 0.0, 0.0),
                         "cabinet": (cabinet_xy[0], cabinet_xy[1], csz, 0.0),
                         "tag": tag + (0.0,)}
     return boxes, frames
@@ -713,19 +736,22 @@ def routes(zones=None, ward=None, exit_x=None):
     zones = zones or full_loop_zones()
     ward = ward or WARD
     exit_x = corridor_exit_x(ward=ward) if exit_x is None else exit_x
-    beds = [name for name, _column, _row in ward["beds"]]
+    beds = [name for name, _column in ward["beds"]]
     aisle_y = zones[beds[0]][1]
+    lane_y = aisle_y - ward["travel_offset"]   # 이동 차선. 정차선으로 달리면 보관함에 붙어 달린다
     corridor_y = zones["load"][1]
-    out_of_corridor = [(exit_x, corridor_y), (exit_x, aisle_y)]
     pairs = {("dock_1", "load"): []}
     for bed in beds:
-        pairs[("load", bed)] = list(out_of_corridor)
-        pairs[(bed, "dock_1")] = list(reversed(out_of_corridor))
-    # 같은 줄 안의 이동은 통로가 일직선이라 곧장 간다. 줄이 다르면 제자리에서 yaw 만 돌면 되므로 쌍이 아니다.
-    for name, _column, row in ward["beds"]:
-        for other, _ocolumn, orow in ward["beds"]:
-            if name != other and row == orow:
-                pairs[(name, other)] = []
+        bed_x = zones[bed][0]
+        # 복도 → 차선 → 침상 앞. **마지막은 차선에서 정차점으로 곧장 들어가는 직선 하나**다
+        # (주행 9/21: 꺾이는 자리를 틈 안에 두지 않는다).
+        pairs[("load", bed)] = [(exit_x, corridor_y), (exit_x, lane_y), (bed_x, lane_y)]
+        pairs[(bed, "dock_1")] = [(bed_x, lane_y), (exit_x, lane_y), (exit_x, corridor_y)]
+    # 침상끼리도 **차선으로 빠졌다가** 간다. 정차선으로 곧장 가면 보관함 줄과 나란히 달린다.
+    for name in beds:
+        for other in beds:
+            if name != other:
+                pairs[(name, other)] = [(zones[name][0], lane_y), (zones[other][0], lane_y)]
     return pairs
 
 
