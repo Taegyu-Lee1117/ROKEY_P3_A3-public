@@ -24,7 +24,7 @@ def build(argv=None):
     parser.add_argument("--scene", choices=("v2",), default="v2")
     known, rest = parser.parse_known_args(argv)
     if known.zones:
-        return {"_zones": stage.roomlib.zones_yaml()}
+        return {"_zones": stage.roomlib.zones_yaml_text()}  # 본문 그대로. PyYAML 을 쓰지 않는다
     args = stage.parse_args(["--scene", known.scene, *rest])
     layout = stage.room(args)["v2"]
     return stage.layout_v2.inventory(layout["cells"], {}, layout["targets"], layout["obstacles"],
@@ -34,9 +34,7 @@ def build(argv=None):
 def main(argv=None):
     built = build(argv)
     if "_zones" in built:
-        import yaml
-
-        print(yaml.safe_dump(built["_zones"], allow_unicode=True, sort_keys=False, default_flow_style=False), end="")
+        print(built["_zones"], end="")
         return
     print(json.dumps(built, indent=1, ensure_ascii=False))
 

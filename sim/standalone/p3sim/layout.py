@@ -423,14 +423,23 @@ CORRIDOR = {
 }
 
 WARD = {
-    # 복도 **끝 너머**의 병상 하나(벽이 끝난 뒤라 접근을 막는 것이 없다). 침대·보관함·표식만 둔다.
+    # 복도 **끝 너머**의 병실(벽이 끝난 뒤라 접근을 막는 것이 없다). 침대·보관함·표식을 자리마다 둔다.
     "bed_size": (2.00, 0.90, 0.55),      # 침대 상판까지
-    "bed_centre": (11.60, 1.05, 0.275),  # 복도 중심선(y 0.55)보다 북쪽. 접근은 남쪽에서 한다
+    # 첫 자리. 복도 중심선(y 0.55)보다 북쪽이고 접근은 통로에서 한다. x 는 복도 끝(10.10)에서 충분히 떨어져야
+    # 한다 — 복도를 빠져나와 통로로 내려서는 자리가 필요하다(11.60 이면 여유가 0.50 m 라 AMR 이 못 지난다).
+    "bed_centre": (12.60, 1.05, 0.275),
     "cabinet_size": (0.40, 0.40, 0.80),
     "cabinet_offset": (-0.80, -0.75),    # 침대 중심에서 (dx, dy). 머리맡 남쪽
     "tag_size": (0.02, 0.20, 0.20),      # 병상 표식(QR 텍스처 자리). 얇은 판
     "tag_offset": (-0.80, -0.75, 0.95),  # 보관함 위
     "approach_gap": 0.90,                # 보관함에서 AMR 접근 자리까지(−y)
+    # 주문 풀의 destination 이 넷이라 zone 도 넷이어야 한다(통합&정비 K0-b: 없는 zone 은 fleet 에서만 거부된다).
+    # v0 은 상자 모형을 하나만 두고 자리만 나눈다. 넷을 +x 로만 늘어놓으면 마지막 접근 자리가 AMR 이동 한계를
+    # 넘으므로(amr_base.DEFAULT_LIMITS x 최대 14.0), **통로를 사이에 두고 양옆 두 줄**로 놓는다.
+    #   (zone 이름, x 칸, 줄) — 줄 +1 은 통로 북쪽, −1 은 남쪽이고 접근 yaw 가 반대다.
+    "beds": (("bed_a1", 0, +1), ("bed_a2", 1, +1), ("bed_b1", 0, -1), ("bed_b2", 1, -1)),
+    "bed_pitch": 2.40,                   # x 칸 간격(침대 길이 2.00 + 여유)
+    "model_beds": 1,                     # 실제로 상자를 두는 자리 수(v0 은 하나. 작전 9/21: 모형은 공유해도 좋다)
 }
 
 DOCK = {"centre": (4.60, 0.55), "size": (0.90, 0.70, 0.01), "count": 1}
@@ -453,25 +462,43 @@ def corridor_boxes(spec=None, colors=None):
 
 
 def ward_boxes(spec=None, colors=None):
-    """병상 하나: 침대·보관함·표식. 반환 (boxes, frames) — frames 는 zone 프레임 자리다."""
+    """병실: 자리마다 접근·보관함·표식 프레임을 두고 상자는 `model_beds` 개만 둔다.
+
+    반환 (boxes, frames). frames 는 {zone 이름: {"bed"|"cabinet"|"tag": 자세}} 다. 주문 풀의 destination 이
+    넷이라 zone 도 넷이어야 한다 — 없는 zone 은 웹·orchestrator 를 통과하고 fleet 에서만 거부된다(통합&정비).
+    v0 은 상자를 하나만 두고 나머지 자리는 프레임만 둔다(작전 9/21: 상자 모형은 공유해도 좋다).
+    """
     spec = spec or WARD
     colors = colors or COLORS
     bx, by, bz = spec["bed_centre"]
     bsx, bsy, bsz = spec["bed_size"]
     csx, csy, csz = spec["cabinet_size"]
     cdx, cdy = spec["cabinet_offset"]
-    cabinet_xy = (bx + cdx, by + cdy)
     tdx, tdy, tz = spec["tag_offset"]
-    tag = (bx + tdx, by + tdy, tz)
-    boxes = [
-        Box("BedFrame", (bx, by, bz), (bsx, bsy, bsz), colors["shelf"], "fixed"),
-        Box("BedCabinet", (cabinet_xy[0], cabinet_xy[1], csz / 2.0), (csx, csy, csz), colors["dispenser"], "fixed"),
-        Box("BedTag", tag, spec["tag_size"], colors["inlet_a"], "visual"),
-    ]
-    # 접근 자리는 보관함 앞(−y 쪽) 1 m. AMR 이 서는 곳이라 상자를 두지 않는다.
-    frames = {"bed": (cabinet_xy[0], cabinet_xy[1] - spec["approach_gap"], 0.0, HALF_PI),
-              "cabinet": (cabinet_xy[0], cabinet_xy[1], csz, 0.0),
-              "tag": tag + (0.0,)}
+    # 통로 중심선: 첫 줄의 접근 자리가 놓이는 y. 반대쪽 줄은 이 선을 기준으로 거울이다.
+    aisle_y = by + cdy - spec["approach_gap"]
+    boxes, frames = [], {}
+    for index, (zone, column, row) in enumerate(spec["beds"]):
+        ox = bx + column * spec["bed_pitch"]
+        # row +1 은 그대로, −1 은 통로 중심선 기준 거울이라 접근 자리가 통로 하나로 모인다.
+        def mirror(y, row=row):
+            return y if row > 0 else 2.0 * aisle_y - y
+
+        oy = mirror(by)
+        cabinet_xy = (ox + cdx, mirror(by + cdy))
+        tag = (ox + tdx, mirror(by + tdy), tz)
+        if index < spec["model_beds"]:
+            suffix = "" if index == 0 else f"_{zone}"
+            boxes += [
+                Box(f"BedFrame{suffix}", (ox, oy, bz), (bsx, bsy, bsz), colors["shelf"], "fixed"),
+                Box(f"BedCabinet{suffix}", (cabinet_xy[0], cabinet_xy[1], csz / 2.0), (csx, csy, csz),
+                    colors["dispenser"], "fixed"),
+                Box(f"BedTag{suffix}", tag, spec["tag_size"], colors["inlet_a"], "visual"),
+            ]
+        # 접근 자리는 보관함 앞(통로 쪽). AMR 이 서는 곳이라 상자를 두지 않는다. yaw 는 침대를 바라본다.
+        frames[zone] = {"bed": (cabinet_xy[0], aisle_y, 0.0, HALF_PI if row > 0 else -HALF_PI),
+                        "cabinet": (cabinet_xy[0], cabinet_xy[1], csz, 0.0),
+                        "tag": tag + (0.0,)}
     return boxes, frames
 
 
@@ -500,9 +527,10 @@ def full_loop_zones(corridor=None, ward=None, dock=None, belt_end_xy=None):
     belt_end_xy = belt_end_xy or (2.95, 1.00)
     zones = {"load": (belt_end_xy[0] + 0.35, belt_end_xy[1] - 0.45, 0.0, 0.0)}
     zones.update(dframes)
-    zones["bed_a1"] = wframes["bed"]
-    zones["bed_a1/cabinet"] = wframes["cabinet"]
-    zones["bed_a1/tag"] = wframes["tag"]
+    for zone, poses in wframes.items():
+        zones[zone] = poses["bed"]
+        zones[f"{zone}/cabinet"] = poses["cabinet"]
+        zones[f"{zone}/tag"] = poses["tag"]
     return zones
 
 
@@ -533,3 +561,43 @@ def zones_yaml(zones=None, tol=None, frame="map"):
                 entry[extra] = {"x": _round(x), "y": _round(y), "z": _round(z), "yaw": _round(yaw)}
         out[name] = entry
     return {"frame": frame, "zones": out}
+
+
+#: zones.emptyworld.yaml 맨 위 주석. 본문과 같이 생성해야 손으로 붙인 헤더가 재생성에서 날아가지 않는다.
+ZONES_HEADER = (
+    "# 빈월드(K1, 전 구간 한 바퀴)의 구역과 고정 프레임. 계약 v1 3절의 형식이다.",
+    "#",
+    "# **이 파일은 자동 생성물이다. 손으로 고치지 않는다.**",
+    "#   단일 출처는 sim/standalone/p3sim/layout.py 의 full_loop_zones·ZONE_TOL 이고,",
+    "#   sim/tests/test_full_loop_layout.py 가 파일과 코드가 어긋나면 잡는다.",
+    "#   다시 만들기: python3 sim/standalone/pharmacy_layout_json.py --zones emptyworld",
+    "#",
+    "# **값은 전부 임시다(출처 \"임시\"). 아무것도 재지 않았다.**",
+    "#   빈월드는 구현을 먼저 돌리려고 만든 장면이다(재범 9/21 \"구현부터\").",
+    "#   세준님 USD 가 오면 심월드는 config/zones.yaml 쪽에서 따로 채운다 — 이 파일과 섞지 않는다.",
+    "#",
+    "# 침상 넷은 주문 풀의 목적지와 같아야 한다(통합&정비: 없는 zone 은 fleet 에서만 거부된다).",
+    "# 공차는 양수여야 한다. 0 이면 fleet 가 arrived 를 영원히 내지 않는다(주행 9/21).",
+    "# 고르는 법: launch 인자나 P3_ZONES 로 이 파일의 절대 경로를 준다.",
+    "#   기본값은 config/zones.yaml 이라 기본 동작은 그대로다.",
+    "",
+)
+
+
+def zones_yaml_text(doc=None):
+    """zones_yaml 을 YAML 본문으로. **PyYAML 을 쓰지 않는다.**
+
+    L1 의 sim 잡에는 usd-core 만 깔려 있어 PyYAML 이 없다(#401 CI, 2026-09-21). 저장된 파일이 코드와 같은지
+    보려면 시험이 본문을 다시 만들 수 있어야 하므로 여기서 직접 찍는다. 값은 수·문자열뿐이라 따옴표가 필요 없다.
+    """
+    doc = doc or zones_yaml()
+    lines = [*ZONES_HEADER, f"frame: {doc['frame']}", "zones:"]
+    for name, entry in doc["zones"].items():
+        lines.append(f"  {name}:")
+        for key, value in entry.items():
+            if isinstance(value, dict):
+                lines.append(f"    {key}:")
+                lines += [f"      {k}: {v}" for k, v in value.items()]
+            else:
+                lines.append(f"    {key}: {value}")
+    return "\n".join(lines) + "\n"

@@ -418,6 +418,7 @@ def room(args):
                         roomlib.COLORS["belt_frame"], "fixed") for i, f in enumerate((0.1, 0.5, 0.9))]
     boxes = shelf + dispenser + wall + rails + loading + legs
     zones = None
+    full_loop = None
     if getattr(args, "full_loop", False):
         # K1: 조제실 밖 한 바퀴. 치수는 전부 임시값이고 zone 자세의 단일 출처는 이 레이아웃이다.
         corridor, _line = roomlib.corridor_boxes()
@@ -425,10 +426,13 @@ def room(args):
         docks, _dframes = roomlib.dock_boxes()
         boxes = boxes + corridor + ward + docks
         zones = roomlib.full_loop_zones(belt_end_xy=(end_x, belt_start[1]))
+        # 첫 L3 를 화면 없이 판정하려면 무엇이 얹혔는지 로그에 있어야 한다(작전 9/21).
+        full_loop = {"corridor": len(corridor), "ward": len(ward), "dock": len(docks),
+                     "beds": [name for name, _c, _r in roomlib.WARD["beds"]]}
     if v2 is not None:
         v2["obstacles"] = [layout_v2.aabb_of(box) for box in shelf + dispenser + rails if box.kind == "fixed"]
     return {"boxes": boxes, "cells": cells, "inlets": inlets, "belt_start": belt_start, "v2": v2,
-            "zones": zones}
+            "zones": zones, "full_loop": full_loop}
 
 
 def validate(args):
@@ -642,6 +646,11 @@ def run(args):
                                                       args.room_canister_size, 0.1, args.pick_cell)
                 else:
                     canisters = scene.build_canisters_v2(f"{STAGE_ROOT}/Shelf", layout["v2"]["cells"], 0.1)
+                if layout.get("full_loop"):
+                    summary = layout["full_loop"]
+                    log(f"full_loop corridor_boxes={summary['corridor']} ward_boxes={summary['ward']} "
+                        f"dock_boxes={summary['dock']} beds={summary['beds']} "
+                        f"total_boxes={len(layout['boxes'])}")
                 if layout.get("zones"):
                     # K1: 구역 고정 프레임(계약 3절). map·odom 은 내지 않는다 — 그 작성자는 base_driver 다.
                     zone_paths = zoneslib.build(stage, f"{STAGE_ROOT}/Zones", layout["zones"], log)

@@ -69,8 +69,10 @@ class Ward(unittest.TestCase):
         self.boxes, self.frames = L.ward_boxes()
         self.corridor, _line = L.corridor_boxes()
 
-    def test_bed_cabinet_and_tag(self):
+    def test_one_shared_model_and_four_places(self):
+        """v0 은 상자를 하나만 둔다(작전 9/21). 자리는 주문 풀 수만큼이라 상자 수와 다르다."""
         self.assertEqual({b.name for b in self.boxes}, {"BedFrame", "BedCabinet", "BedTag"})
+        self.assertEqual(len(self.frames), len(L.WARD["beds"]))
 
     def test_it_sits_beyond_the_corridor_so_no_wall_blocks_it(self):
         """병상을 복도 옆에 두면 복도 벽이 접근을 막는다. 끝 너머에 둔다."""
@@ -78,13 +80,39 @@ class Ward(unittest.TestCase):
         for box in self.boxes:
             self.assertGreaterEqual(extent(box, 0)[0], corridor_end)
 
-    def test_the_approach_pose_is_not_inside_any_box(self):
+    def test_every_approach_pose_is_not_inside_any_box(self):
         """AMR 이 서는 자리다. 상자 안이면 설 수 없다."""
-        approach = self.frames["bed"]
-        for box in self.boxes + self.corridor:
-            if box.kind != "fixed":
-                continue
-            self.assertFalse(inside_xy(approach, box), f"{box.name} 안이다")
+        for zone, poses in self.frames.items():
+            for box in self.boxes + self.corridor:
+                if box.kind != "fixed":
+                    continue
+                self.assertFalse(inside_xy(poses["bed"], box), f"{zone} 가 {box.name} 안이다")
+
+    def test_the_approach_poses_share_one_aisle(self):
+        """두 줄의 접근 자리가 한 통로에 모여야 AMR 이 복도 축에서 벗어나지 않는다."""
+        ys = {round(poses["bed"][1], 6) for poses in self.frames.values()}
+        self.assertEqual(len(ys), 1, f"통로가 갈라졌다: {ys}")
+
+    def test_the_two_rows_face_opposite_ways(self):
+        """같은 자리에 서서 방향만 돌려 마주 본다. 같은 줄끼리는 yaw 가 같다."""
+        yaws = {zone: poses["bed"][3] for zone, poses in self.frames.items()}
+        self.assertEqual(len(set(yaws.values())), 2, yaws)
+        self.assertAlmostEqual(sum(set(yaws.values())), 0.0, places=9)
+
+    def test_no_two_zones_share_the_same_pose(self):
+        """자리와 방향이 모두 같으면 서로 다른 침상으로 갈 수 없다."""
+        poses = [tuple(round(v, 6) for v in f["bed"]) for f in self.frames.values()]
+        self.assertEqual(len(set(poses)), len(poses), poses)
+
+    def test_there_is_room_to_leave_the_corridor_before_the_first_box(self):
+        """복도 끝과 병실 사이에 AMR 이 통로로 내려설 자리가 있어야 한다.
+
+        여기가 좁으면 경로가 복도 벽 모서리와 보관함 사이에 끼어 어떤 waypoint 로도 못 빠져나간다
+        (주행 routes 쌍 검토 9/21: 여유 0.50 m 에서 0.15 m 까지 줄었던 자리다).
+        """
+        corridor_end = max(extent(b, 0)[1] for b in self.corridor)
+        first_box = min(extent(b, 0)[0] for b in self.boxes)
+        self.assertGreaterEqual(first_box - corridor_end, AMR_WIDTH, "복도를 빠져나올 자리가 없다")
 
     def test_the_tag_sits_above_the_cabinet(self):
         cabinet = next(b for b in self.boxes if b.name == "BedCabinet")
@@ -95,7 +123,8 @@ class Ward(unittest.TestCase):
     def test_the_cabinet_frame_is_its_top_face(self):
         """계약 3절의 `<zone>/cabinet` 은 놓는 면이다. 상자 중심이 아니다."""
         cabinet = next(b for b in self.boxes if b.name == "BedCabinet")
-        self.assertAlmostEqual(self.frames["cabinet"][2], extent(cabinet, 2)[1], places=6)
+        modelled = next(zone for zone, _c, _r in [L.WARD["beds"][0]])
+        self.assertAlmostEqual(self.frames[modelled]["cabinet"][2], extent(cabinet, 2)[1], places=6)
 
 
 class Dock(unittest.TestCase):
@@ -144,8 +173,10 @@ class Zones(unittest.TestCase):
     def test_the_scene_parameters_are_the_only_source(self):
         """zones 값은 레이아웃에서 나온다. 두 곳에 손으로 적으면 어긋난다."""
         _boxes, frames = L.ward_boxes()
-        self.assertEqual(self.zones["bed_a1"], frames["bed"])
-        self.assertEqual(self.zones["bed_a1/cabinet"], frames["cabinet"])
+        for zone, poses in frames.items():
+            self.assertEqual(self.zones[zone], poses["bed"])
+            self.assertEqual(self.zones[f"{zone}/cabinet"], poses["cabinet"])
+            self.assertEqual(self.zones[f"{zone}/tag"], poses["tag"])
         _dboxes, dframes = L.dock_boxes()
         self.assertEqual(self.zones["dock_1"], dframes["dock_1"])
 
@@ -225,34 +256,64 @@ class ZoneFrames(unittest.TestCase):
 
 
 class ZonesFileMatchesTheCode(unittest.TestCase):
-    """저장된 zones.emptyworld.yaml 과 코드가 어긋나면 잡는다. 그 파일은 자동 생성물이다."""
+    """저장된 zones.emptyworld.yaml 과 코드가 어긋나면 잡는다. 그 파일은 자동 생성물이다.
+
+    PyYAML 로 읽지 않고 **본문을 다시 찍어 대조**한다 — L1 의 sim 잡에는 usd-core 만 있고 PyYAML 이 없다
+    (#401 CI, 2026-09-21). 파서를 못 쓰니 생성기가 파서 없이 찍을 수 있어야 하고, 그래서 대조도 본문으로 한다.
+    """
 
     PATH = Path(__file__).resolve().parents[2] / "src/rokey_p3_description/config/zones.emptyworld.yaml"
 
-    def test_the_file_exists_and_parses(self):
+    def test_the_file_exists(self):
         self.assertTrue(self.PATH.is_file(), self.PATH)
-        yaml = self._yaml()
-        self.assertEqual(yaml["frame"], "map")
+        text = self.PATH.read_text()
+        self.assertIn("\nframe: map\n", text)
+        self.assertIn("자동 생성물", text, "손으로 고치지 말라는 머리말이 사라졌다")
 
     def test_it_is_what_the_code_produces(self):
         """손으로 고쳤거나 레이아웃을 바꾸고 다시 안 만들었으면 여기서 걸린다."""
-        self.assertEqual(self._yaml(), L.zones_yaml())
+        self.assertEqual(self.PATH.read_text(), L.zones_yaml_text())
+
+    def test_every_zone_appears_in_the_file(self):
+        text = self.PATH.read_text()
+        for name in L.zones_yaml()["zones"]:
+            self.assertIn(f"\n  {name}:\n", text, name)
 
     def test_the_default_zones_file_is_untouched(self):
         """기본 zones.yaml 은 심월드 자리다. 빈월드 값을 거기 쓰면 어느 월드 값인지 섞인다."""
         default = self.PATH.with_name("zones.yaml")
         if not default.is_file():
             self.skipTest("기본 zones.yaml 이 없다")
-        import yaml as pyyaml
+        for value in re.findall(r"^\s*x:\s*(\S+)$", default.read_text(), re.M):
+            self.assertEqual(float(value), 0.0, "심월드 값은 아직 0 이어야 한다")
 
-        doc = pyyaml.safe_load(default.read_text())
-        for name, entry in doc["zones"].items():
-            self.assertEqual(entry["x"], 0.0, f"{name}: 심월드 값은 아직 0 이어야 한다")
 
-    def _yaml(self):
-        import yaml as pyyaml
+class OrderPoolDestinations(unittest.TestCase):
+    """주문 풀이 가리키는 곳이 빈월드에 없으면 배송이 fleet 에서 막힌다(통합&정비 K0-b).
 
-        return pyyaml.safe_load(self.PATH.read_text())
+    없는 zone 은 웹·orchestrator 를 그냥 통과하고 fleet 에서만 거부되므로 화면에서 원인이 안 보인다.
+    그래서 값이 아니라 **주문 풀과 zones 의 관계**를 여기서 잡는다. PyYAML 없이 읽는다(L1 sim 잡에 없다).
+    """
+
+    POOL = Path(__file__).resolve().parents[2] / "src/rokey_p3_orchestrator/config/order_pool.yaml"
+    #: `bed: bed_a1` 과 `destination_id: bed_a1` 둘 다 목적지다(주문 풀 스키마가 아직 둘 다 쓴다).
+    DESTINATION = re.compile(r"\b(?:bed|destination_id):\s*[\"']?([a-z_0-9]+)[\"']?")
+
+    def destinations(self):
+        if not self.POOL.is_file():
+            self.skipTest("주문 풀이 없다")
+        found = set(self.DESTINATION.findall(self.POOL.read_text()))
+        self.assertTrue(found, "주문 풀에서 목적지를 못 읽었다")
+        return found
+
+    def test_every_destination_exists_in_the_empty_world_zones(self):
+        missing = self.destinations() - set(L.zones_yaml()["zones"])
+        self.assertEqual(missing, set(), f"빈월드에 없는 목적지: {sorted(missing)}")
+
+    def test_the_destinations_are_bed_ids(self):
+        """ID 규칙이 바뀌면 zone 이름도 같이 바뀌어야 한다."""
+        for destination in self.destinations():
+            self.assertRegex(destination, ZONE_ID)
 
 
 if __name__ == "__main__":
