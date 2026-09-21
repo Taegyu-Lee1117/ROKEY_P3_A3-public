@@ -8,6 +8,7 @@
   <maintainer email="l.jaebeom@gmail.com">JAEBEOM LIM</maintainer>
   <license>TODO: License declaration</license>
 
+  <depend>rcl_interfaces</depend>
   <depend>rclpy</depend>
   <depend>rokey_p3_interfaces</depend>
   <depend>python3-numpy</depend>

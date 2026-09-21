@@ -123,7 +123,7 @@ def _fake_modules():
         fakes['rokey_p3_interfaces'] = _module('rokey_p3_interfaces')
         fakes['rokey_p3_interfaces.action'] = _types('rokey_p3_interfaces.action', ())
         fakes['rokey_p3_interfaces.msg'] = _types('rokey_p3_interfaces.msg', ())
-    for package in ('sensor_msgs', 'std_msgs'):
+    for package in ('sensor_msgs', 'std_msgs', 'rcl_interfaces'):
         if missing(package):
             fakes[package] = _module(package)
             fakes[f'{package}.msg'] = _types(f'{package}.msg', ())
