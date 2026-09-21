@@ -24,7 +24,8 @@ event_order: []
 
 # 판정선. 여기 없는 항목은 **판정하지 않는다**("기준 없음" 으로 나온다).
 gates:
-  laps: {min: 3}            # K6: 연속 3 바퀴
+  laps: {min: 3}            # K6: 연속 3 바퀴. REQUEST_ACCEPTED→DOCKED 로 끝난 것만
+  # open_trips: {max: 0}    # 끝나지 않은 요청. 켜면 미완료가 laps 와 별도로 미달이 된다
   drops: {max: 0}           # 낙하(#397)
   errors: {max: 0}          # [ERROR]
   tracebacks: {max: 0}

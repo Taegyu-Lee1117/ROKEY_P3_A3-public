@@ -4,11 +4,13 @@
 여기서 잠그는 것은 "그날 사람이 손으로 세다 틀린 자리" 다.
 """
 
+import io
 import json
 import os
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
@@ -225,6 +227,17 @@ class TripTests(unittest.TestCase):
         mismatch = judge_run.order_mismatch(events, ['REQUEST_ACCEPTED', 'AMR_DOCKED_LOAD'])
         self.assertEqual({'at': 1, 'expected': 'AMR_DOCKED_LOAD', 'got': 'DOCKED'}, mismatch)
 
+    def test_laps_count_only_closed_trips(self):
+        # 미완료 요청도 laps 에 넣으면 출발만 세 번이 min:3 을 통과한다(F01 J1).
+        found = judge_run.trips([
+            {**EVENT_ACCEPTED, 'request_id': 'r1', 'stamp': 1.0},
+            {**EVENT_ACCEPTED, 'request_id': 'r2', 'stamp': 2.0},
+            {**EVENT_ACCEPTED, 'request_id': 'r3', 'stamp': 3.0},
+        ])
+        self.assertEqual(3, len(found))
+        self.assertEqual(0, len(judge_run.closed_trips(found)))
+        self.assertEqual(3, len(judge_run.open_trips(found)))
+
 
 class ReachedStageTests(unittest.TestCase):
     """도달 단계는 손으로 세던 것이다(도달표). 이벤트에서 바로 뽑는다."""
@@ -379,6 +392,108 @@ class EndToEndTests(unittest.TestCase):
         self.assertIsNone(whole['sim_window'])
         self.assertEqual(1, len(whole['drops']))
         self.assertEqual(1, whole['refills']['released'])
+
+
+class LapGateTests(unittest.TestCase):
+    """F01 J1/J2. 미완료·순서 불일치가 종료 코드 0 이 되면 안 된다.
+
+    예시 YAML 의 min:3 은 재현용 숫자다. 최종 acceptance 시행 수를 승인한 것이 아니다.
+    """
+
+    def write_probe(self, root, events, criteria):
+        logs = Path(root) / 'logs'
+        logs.mkdir()
+        run_dir = Path(root) / 'run'
+        run_dir.mkdir()
+        with open(run_dir / 'events.jsonl', 'w', encoding='utf-8') as handle:
+            for row in events:
+                handle.write(json.dumps(row) + '\n')
+        path = os.path.join(root, 'c.json')
+        with open(path, 'w', encoding='utf-8') as handle:
+            json.dump(criteria, handle)
+        return logs, run_dir, path
+
+    def run_main(self, logs, stamp, run_dir, criteria_path):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = judge_run.main(['--logs', str(logs), '--stamp', stamp,
+                                   '--run', str(run_dir), '--criteria', criteria_path])
+        return code, buf.getvalue()
+
+    def test_three_unfinished_requests_do_not_satisfy_laps_min(self):
+        # J1: REQUEST_ACCEPTED 세 건, DOCKED 없음, 나머지 로그 없음. 예시와 같은 활성 gate.
+        criteria = {
+            'event_order': [],
+            'gates': {
+                'laps': {'min': 3},
+                'drops': {'max': 0},
+                'errors': {'max': 0},
+                'tracebacks': {'max': 0},
+                'http_rejects': {'max': 0},
+                'new_warn_kinds': {'max': 0},
+                'refill_failed': {'max': 0},
+            },
+        }
+        events = [{**EVENT_ACCEPTED, 'request_id': f'r{i}', 'stamp': float(i)} for i in range(3)]
+        with tempfile.TemporaryDirectory() as root:
+            logs, run_dir, path = self.write_probe(root, events, criteria)
+            counted = judge_run.collect(str(logs), 'missing', str(run_dir), criteria)
+            judged, _ = judge_run.verdicts(counted, criteria)
+            code, table = self.run_main(logs, 'missing', run_dir, path)
+
+        by_name = {row['name']: row for row in judged}
+        self.assertEqual(0, by_name['laps']['value'])
+        self.assertEqual(3, by_name['open_trips']['value'])
+        self.assertFalse(by_name['laps']['ok'])
+        self.assertEqual(1, code)
+        self.assertIn('미완료 3', table)
+
+    def test_event_order_mismatch_fails_even_when_laps_pass(self):
+        # J2: ACCEPTED→DOCKED 한 바퀴는 끝났지만 기준 차례와 다르다. 출력만 하고 넘어가지 않는다.
+        criteria = {
+            'event_order': ['REQUEST_ACCEPTED', 'LOAD_DONE', 'DOCKED'],
+            'gates': {'laps': {'min': 1}},
+        }
+        with tempfile.TemporaryDirectory() as root:
+            logs, run_dir, path = self.write_probe(
+                root, [EVENT_ACCEPTED, EVENT_DOCKED], criteria)
+            counted = judge_run.collect(str(logs), 'j2', str(run_dir), criteria)
+            judged, _ = judge_run.verdicts(counted, criteria)
+            code, table = self.run_main(logs, 'j2', run_dir, path)
+
+        by_name = {row['name']: row for row in judged}
+        self.assertTrue(by_name['laps']['ok'])
+        self.assertEqual(1, by_name['laps']['value'])
+        self.assertFalse(by_name['event_order']['ok'])
+        self.assertEqual(1, by_name['event_order']['value'])
+        self.assertEqual(1, code)
+        self.assertIn('LOAD_DONE', table)
+
+    def test_empty_event_order_does_not_judge_sequence(self):
+        criteria = {'event_order': [], 'gates': {'laps': {'min': 1}}}
+        with tempfile.TemporaryDirectory() as root:
+            logs, run_dir, _path = self.write_probe(
+                root, [EVENT_ACCEPTED, EVENT_DOCKED], criteria)
+            counted = judge_run.collect(str(logs), 'j2', str(run_dir), criteria)
+            judged, _ = judge_run.verdicts(counted, criteria)
+        names = [row['name'] for row in judged]
+        self.assertNotIn('event_order', names)
+
+    def test_matching_event_order_passes(self):
+        criteria = {
+            'event_order': ['REQUEST_ACCEPTED', 'AMR_DOCKED_LOAD', 'DOCKED'],
+            'gates': {'laps': {'min': 1}},
+        }
+        with tempfile.TemporaryDirectory() as root:
+            logs, run_dir, path = self.write_probe(
+                root, [EVENT_ACCEPTED, EVENT_DOCKED_LOAD, EVENT_DOCKED], criteria)
+            judged, _ = judge_run.verdicts(
+                judge_run.collect(str(logs), 'ok', str(run_dir), criteria), criteria)
+            code, _table = self.run_main(logs, 'ok', run_dir, path)
+        by_name = {row['name']: row for row in judged}
+        self.assertTrue(by_name['event_order']['ok'])
+        self.assertEqual(0, by_name['event_order']['value'])
+        self.assertEqual(0, code)
 
 
 class CriteriaFileTests(unittest.TestCase):

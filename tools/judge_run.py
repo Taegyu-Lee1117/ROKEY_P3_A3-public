@@ -286,7 +286,10 @@ def reached(events):
 
 
 def trips(events):
-    """요청마다 `REQUEST_ACCEPTED` -> `DOCKED` 까지. 이름은 **필드로 정확히** 비교한다."""
+    """요청마다 `REQUEST_ACCEPTED` -> `DOCKED` 까지. 이름은 **필드로 정확히** 비교한다.
+
+    끝나지 않은 요청도 목록에 남긴다(`end_stamp` 없음). `laps` 는 끝난 것만 센다.
+    """
     started, out = {}, []
     for row in events:
         name, request = row.get('name'), row.get('request_id') or ''
@@ -301,6 +304,16 @@ def trips(events):
         out.append({'request_id': request, 'order_id': begin.get('order_id'),
                     'start_stamp': begin.get('stamp'), 'end_stamp': None, 'seconds': None})
     return out
+
+
+def closed_trips(rows):
+    """`DOCKED` 로 끝난 트립. `laps` 의 분모다."""
+    return [row for row in rows if row.get('end_stamp') is not None]
+
+
+def open_trips(rows):
+    """`REQUEST_ACCEPTED` 만 있고 아직 `DOCKED` 가 없는 트립."""
+    return [row for row in rows if row.get('end_stamp') is None]
 
 
 def order_mismatch(events, expected):
@@ -400,11 +413,16 @@ def collect(logs_dir, stamp, run_dir, criteria):
 
 
 def verdicts(counted, criteria):
-    """기준 파일과 대조한다. 기준에 없는 항목은 판정하지 않고 "기준 없음" 으로 남긴다."""
+    """기준 파일과 대조한다. 기준에 없는 항목은 판정하지 않고 "기준 없음" 으로 남긴다.
+
+    `event_order` 가 비어 있지 않으면 그 자체가 판정이다. 어긋나면 미달이다(출력만 하고
+    넘어가지 않는다).
+    """
     gates = criteria.get('gates', {})
     new_warn = [row for row in counted['warn_merged'] if not row['known']]
     values = {
-        'laps': len(counted['trips']),
+        'laps': len(closed_trips(counted['trips'])),
+        'open_trips': len(open_trips(counted['trips'])),
         'errors': len(counted['errors']),
         'tracebacks': len(counted['tracebacks']),
         'drops': len(counted['drops']),
@@ -423,6 +441,10 @@ def verdicts(counted, criteria):
         if 'max' in gate:
             ok = ok and value <= gate['max']
         out.append({'name': name, 'value': value, 'gate': gate, 'ok': ok})
+    if criteria.get('event_order'):
+        mismatch = counted['event_order']
+        out.append({'name': 'event_order', 'value': 0 if mismatch is None else 1,
+                    'gate': {'max': 0}, 'ok': mismatch is None})
     return out, new_warn
 
 
@@ -442,7 +464,8 @@ def render(counted, judged, new_warn):
     else:
         lines.append('  한 바퀴의 이벤트 차례를 끝까지 봤다')
     lines.append('')
-    lines.append('트립 (REQUEST_ACCEPTED -> DOCKED, sim s)')
+    n_closed, n_open = len(closed_trips(counted['trips'])), len(open_trips(counted['trips']))
+    lines.append(f'트립 (REQUEST_ACCEPTED -> DOCKED, sim s)  완료 {n_closed}  미완료 {n_open}')
     for trip in counted['trips'] or []:
         lines.append(f"  {trip['request_id'] or '(없음)':<12} {trip['order_id'] or '':<10} "
                      f"{trip['seconds'] if trip['seconds'] is not None else '끝나지 않음'}")
