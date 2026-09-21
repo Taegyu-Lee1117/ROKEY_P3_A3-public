@@ -20,7 +20,7 @@ Ridgeback 이 0.93 x 0.79 m 라 시뮬이 장면 치수를 고치는 중이다).
 
 | # | 프로세스 | 인자 | 어디서 왔나 | 상태 |
 | --- | --- | --- | --- | --- |
-| 1 | Isaac 스테이지 `sim/standalone/pharmacy_stage.py` | `--preset emptyworld-loop --amr` (+ `--amr-start X Y` 는 기본값이 빈월드 `dock_1` 이라 보통 생략) | preset·`--full-loop` #401, `--amr`·`--amr-start` #410 | **둘 다 열린 PR** |
+| 1 | Isaac 스테이지 `sim/standalone/pharmacy_stage.py` | `--preset emptyworld-loop --amr` **+ M0609 자산 인자**(`--robot-usd`·`--urdf`·`--robot-description`. `demo_v2.sh` 의 `stage_cmd` 가 `P3_M0609` 로 주는 것과 같다) (+ `--amr-start X Y` 는 기본값이 빈월드 `dock_1` 이라 보통 생략) | preset·`--full-loop` #401, `--amr`·`--amr-start` #410 | **둘 다 열린 PR** |
 | 2 | 주행 `ros2 launch rokey_p3_navigation navigation.launch.py` | `motion_backend:=waypoints zones_file:=<zones> routes_file:=<routes>` (`use_nav2` 는 건드리지 않는다 — `waypoints` 모드에서는 Nav2 를 안 띄운다) | #407 | **열린 PR** |
 | 3 | 스택 `ros2 launch rokey_p3_bringup stub_loop.launch.py` | `use_isaac_adapter:=true pharmacy_only:=false` · `publish_clock:=false emulate_m0609:=false use_stub_m0609:=false` · **`use_stub_fleet:=false`**(실물 주행) · **`use_stub_arm:=false pick_notice:=false use_ur5_arm:=true ur5_arm_params_file:=<파일>`** · `dispenser_file:=` `order_pool_file:=` `run_host:=master02` | `use_ur5_arm`·`ur5_arm_params_file` #403(머지), 나머지는 기존 | **머지됨** |
 | 4 | 보충 팔 `ros2 run rokey_p3_manipulation m0609_arm` | `-p use_sim_time:=true -p scene_version:=2 -p v2_seed:=7` | 기존(v0.3.0 시연과 같다) | 머지됨 |
@@ -29,6 +29,8 @@ Ridgeback 이 0.93 x 0.79 m 라 시뮬이 장면 치수를 고치는 중이다).
 - **UR5 팔 노드는 3번 안에서 뜬다**(`use_ur5_arm:=true`). 따로 띄우지 않는다.
 - 1번의 preset 이 `ur5=True` 와 `ros_pick_stand_in_s=0.0` 을 같이 켠다. 그래서 `--ur5` 와 stand-in 이
   부딪히는 거부(#244)에 걸리지 않는다. preset 에 `--amr` 은 **들어 있지 않다.** 손으로 준다.
+- **preset 에 M0609 자산 인자도 없다.** preset 만 주면 M0609 가 얹히지 않은 장면이 뜬다(맥마클2, 9/21).
+  그 인자들이 preset 과 겹치거나 부딪히는지는 **실습23b 결과 대기**다.
 - 3번의 네 인자(`use_stub_arm`·`pick_notice`·`use_ur5_arm`·`ur5_arm_params_file`)는 한 묶음이다.
   어긋나면 launch 가 노드를 하나도 띄우지 않고 멈춘다([bringup README](../../src/rokey_p3_bringup/README.md) 조합 ④).
 - 2번의 `waypoints` 모드는 `map → <namespace>/odom` 을 항등 static TF 로 띄운다. AMCL 이 없기 때문이다.
@@ -56,11 +58,23 @@ Ridgeback 이 0.93 x 0.79 m 라 시뮬이 장면 치수를 고치는 중이다).
 | 보충 | Isaac + `m0609_arm` | — |
 | 적재 픽 | **UR5 `arm` 노드로 바뀐다**(#403) | **L3 회차가 0 이다.** `--mode ros` 로 UR5 가 돈 적이 없다 |
 | 주행 | **실물 fleet + `waypoints`** (#407) | 회차 0. `--amr` 베이스(#410)도 회차 0 |
-| 인증 | K5 v0 = 스테이지가 주는 병상 ID 와 요청 대조(orchestrator·시뮬 몫) | **인터페이스 확정 전.** 손 카메라 QR 이 아니다 |
+| 인증 | K5 v0 = 스테이지가 주는 병상 ID 와 요청 대조(orchestrator·시뮬 몫) | **`scan_tag` 가 OK 를 낼 주체가 없다 — 이 표대로 띄우면 한 바퀴가 ⑦ 에서 `AUTH_FAIL` 로 끝난다.** 카드 K5-auth(비전: `arm` 의 `ScanTag` 를 시뮬 센서값으로 채우는 opt-in, 시뮬: 센서값 발행) |
 | 전달·수령 | K5 v0 = 기존 `PickPouch`(`SOURCE_DECK`, `target_slot=-1` → `<zone>/cabinet`), opt-in `deck_pick_from_frame` | **결정 44(`source_slot` 필드) 재범 대기.** v0 은 칸 0 으로 간다 |
 | 검출기 | `use_stub_detector` 기본값(스텁) | v0 에서 실물로 바꿀지 **미정** |
 | 기동 묶음 | 없음 — 사람이 다섯 줄을 손으로 친다 | **`tools/demo_v2.sh` 빈월드 프로필**(K6-prep 2번, 오늘 밤 Draft) |
 | 지도·위상 | 없음 | `waypoints` 모드는 지도를 쓰지 않는다. Nav2 로 돌아갈 때 필요하다 |
+
+### 인증이 왜 막히나 (코드에서 확인)
+
+1. orchestrator 는 트립마다 반드시 `{namespace}/scan_tag` 를 부르고, OK 가 아니면 `UNREADABLE` →
+   `AUTH_FAIL` 이다(`orchestrator_node.py`).
+2. 1절 3번 조합은 `use_stub_arm:=false` 라 **`scan_tag` 서버가 UR5 `arm` 노드 하나뿐**이다.
+3. `arm` 의 `ScanTag` 는 **판독을 읽기 전에** `tag_view_pose` 를 만든다. `tag_standoff_m` 이 0 이거나
+   `tool_frame` 이 비면 거기서 `UNREADABLE` 로 닫는다. 둘 다 v0 의 값이다.
+4. `stub_detector` 는 `use_stub_detector` 로만 갈린다(`use_stub_arm` 과 무관). 그래서 그 조합에서도
+   `/amr_1/hand_camera/tag_reads` 에 `STATUS_OK` 가 계속 나오고 `arm` 도 그 토픽을 **구독한다.**
+   그런데 3번에서 먼저 닫히므로 **그 판독에 닿지 못한다.** 값을 채워 닿게 하더라도 그것은 센서가
+   아니라 스텁이다.
 
 ## 4. Isaac 없이 먼저 보는 것 (Mac·L2)
 
