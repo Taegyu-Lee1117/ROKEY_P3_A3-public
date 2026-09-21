@@ -105,9 +105,12 @@ articulation root 는 `/World/hopital_custome/ridgeback_ur5` 다. 철자는 USD 
 - **취소·리셋**(계약 6·7절): 서버 대기·전송 중에 닫히면 Nav2 에 보내지 않는다. 늦게 수락된 Nav2 goal 은 곧바로 cancel 한다.
   cancel 뒤 Nav2 가 답하지 않아도 10 s(wall) 뒤에 끝내고 다음 goal 을 받는다(`goal_guard`).
 - **`arrived=true`** 는 Nav2 가 성공하고, 그 뒤 `settle_timeout_s` 안에 `map` → `amr_1/base_link` 가
-  `tol_xy`·`tol_yaw` 안에 들어오고 odom 속도가 `stopped_hold_s` 이상 조용할 때만 낸다.
+  `tol_xy`·`tol_yaw` 안에 들어오고, odom 이 `odom_timeout_s`(wall) 안에 있으며 **그 연속 구간**에서
+  속도가 `stopped_hold_s` 이상 조용할 때만 낸다. 끊긴 odom 위에 남은 정지 누적·캐시 자세만으로는
+  도착이 아니다.
   아니면 abort + `arrived=false` 이고 `message` 는 `timeout`, `out_of_tolerance`, `not_stopped`,
-  `no_pose`, `nav2_unavailable`, `nav2_rejected`, `nav2_status_<n>`, `reset`, `canceled` 중 하나다.
+  `stale_odom`, `no_pose`, `nav2_unavailable`, `nav2_rejected`, `nav2_status_<n>`, `reset`,
+  `canceled` 중 하나다.
 - 제한 시간은 계약 7절대로 구역 종류로 고른다. 적재 위치·도크 120 s, 그 밖 180 s, **sim time** 기준.
   재시도는 없다. Nav2 recovery 에 맡긴다.
 - `base/stopped` 는 5 Hz(**wall**)로 낸다. `odom` 이 1.0 s 없으면 발행을 멈춰 받는 쪽에서 unknown 이 된다.

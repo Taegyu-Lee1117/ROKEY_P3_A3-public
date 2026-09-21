@@ -42,6 +42,25 @@ def base_stopped(has_active_goal, quiet_for, quiet_hold):
     return not has_active_goal and quiet_for >= quiet_hold
 
 
+def observation_fresh(age_s, timeout_s):
+    """관측이 heartbeat 문턱 안에 왔는가. 한 번도 없거나 문턱을 넘으면 거짓.
+
+    `timeout_s` 는 호출 쪽이 이미 가진 값이다. 여기서 문턱을 만들지 않는다.
+    """
+    if age_s is None or timeout_s is None:
+        return False
+    return 0.0 <= float(age_s) <= float(timeout_s)
+
+
+def settle_ok(quiet_for, quiet_hold, odom_age_s, odom_timeout_s):
+    """도착에 쓰는 정지. **지금** fresh 한 odom 구간에서 `quiet_hold` 이상 조용했는가.
+
+    과거 누적만 있고 odom 이 끊긴 상태는 도착이 아니다. `base/stopped` 가 발행을 멈추는
+    문턱(`odom_timeout_s`)과 같다.
+    """
+    return observation_fresh(odom_age_s, odom_timeout_s) and quiet_for >= quiet_hold
+
+
 def departure_allowed(at_home, age_s, max_age_s):
     """계약 5절 출발 인터락: `arm/at_home` 이 true 이고 `max_age_s` 이내 수신.
 
