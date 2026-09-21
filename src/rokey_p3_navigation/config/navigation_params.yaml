@@ -34,6 +34,8 @@ fleet:
     follower_waypoint_tolerance: 0.05  # m, 이 안이면 그 waypoint 를 지난 것으로 본다.
                                        # 빈월드 장면의 통로 여유가 이 값 위에 서 있다(시뮬 #410 주석)
     follower_rate_hz: 20.0
+    follower_arrive_xy: 0.02           # m, 도착으로 볼 반경. zone 공차보다 작아야 도착 정밀도가 공차에 묶이지 않는다
+    follower_arrive_yaw: 0.02          # rad, 같은 뜻
     goal_timeout_load_dock_s: 120.0   # sim, 계약 7절
     goal_timeout_ward_s: 180.0        # sim, 계약 7절
     settle_timeout_s: 5.0             # sim

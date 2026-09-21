@@ -9,7 +9,8 @@ import pytest
 
 from rokey_p3_navigation.waypoint_follower import FollowerConfig, follow
 
-CONFIG = FollowerConfig(max_linear=0.5, max_angular=1.0, slow_radius=1.0, waypoint_tolerance=0.1)
+CONFIG = FollowerConfig(max_linear=0.5, max_angular=1.0, slow_radius=1.0, waypoint_tolerance=0.1,
+                        arrive_xy=0.02, arrive_yaw=0.02)
 GOAL = (10.0, 0.0, 0.0)
 TOL = {'tol_xy': 0.05, 'tol_yaw': 0.05}
 
@@ -66,12 +67,20 @@ def test_last_segment_turns_to_the_goal_yaw():
     assert (command.vx, command.vy) == pytest.approx((0.0, 0.0))   # 자리는 잡았으니 yaw 만
 
 
+def test_keeps_going_to_the_centre_inside_the_zone_tolerance():
+    # K3 L3 관측: 공차 원에 들어서자마자 멈추면 도착 정밀도가 곧 공차가 된다(목표에서 0.14 m).
+    # 공차(0.05) 안이지만 중심(arrive_xy 0.02)에는 못 든 자리에서는 계속 들어간다.
+    command = step((10.04, 0.0, 0.0))
+    assert not command.arrived
+    assert command.vx < 0.0
+
+
 def test_turn_is_capped_by_max_angular():
     assert step((10.0, 0.0, -3.0), goal=(10.0, 0.0, 0.0)).wz == pytest.approx(1.0)
 
 
-def test_arrived_inside_both_tolerances():
-    command = step((10.02, 0.0, 0.02))
+def test_arrived_inside_the_arrive_radius():
+    command = step((10.015625, 0.0, 0.015625))   # 이진수로 정확한 값만 쓴다
     assert command.arrived
     assert (command.vx, command.vy, command.wz) == (0.0, 0.0, 0.0)
 
@@ -84,6 +93,18 @@ def test_not_arrived_when_only_yaw_is_inside():
     assert not step((9.0, 0.0, 0.0)).arrived
 
 
+def test_arrival_is_still_capped_by_the_zone_tolerance():
+    # 공차가 도착 반경보다 작으면 공차가 이긴다.
+    assert not step((10.015625, 0.0, 0.0), tol_xy=0.01).arrived
+
+
+def test_arrive_radius_boundary_is_inside():
+    # 도착 반경과 같은 오차는 안이다(<=). 0.015625 는 이진수로 정확하다.
+    exact = FollowerConfig(max_linear=0.5, max_angular=1.0, slow_radius=1.0,
+                           waypoint_tolerance=0.1, arrive_xy=0.015625, arrive_yaw=0.015625)
+    assert step((10.015625, 0.0, 0.015625), config=exact).arrived
+
+
 def test_arrival_needs_every_waypoint_to_be_passed():
     # 목표 위에 있어도 남은 waypoint 가 멀면 그쪽으로 간다.
     command = step((10.0, 0.0, 0.0), waypoints=((3.0, 0.0),))
@@ -93,8 +114,10 @@ def test_arrival_needs_every_waypoint_to_be_passed():
 # -- 값이 없거나 이상하면 움직이지 않는다 -------------------------------------------
 
 @pytest.mark.parametrize('bad', [
-    FollowerConfig(0.0, 1.0, 1.0, 0.1), FollowerConfig(0.5, -1.0, 1.0, 0.1),
-    FollowerConfig(0.5, 1.0, float('nan'), 0.1), FollowerConfig(0.5, 1.0, 1.0, float('inf')),
+    FollowerConfig(0.0, 1.0, 1.0, 0.1, 0.02, 0.02), FollowerConfig(0.5, -1.0, 1.0, 0.1, 0.02, 0.02),
+    FollowerConfig(0.5, 1.0, float('nan'), 0.1, 0.02, 0.02),
+    FollowerConfig(0.5, 1.0, 1.0, float('inf'), 0.02, 0.02),
+    FollowerConfig(0.5, 1.0, 1.0, 0.1, 0.0, 0.02), FollowerConfig(0.5, 1.0, 1.0, 0.1, 0.02, -0.02),
     None,
 ])
 def test_bad_config_stops(bad):

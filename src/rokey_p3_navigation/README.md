@@ -129,6 +129,7 @@ articulation root 는 `/World/hopital_custome/ridgeback_ur5` 다. 철자는 USD 
 | `routes_file` | 빈 문자열 | `waypoints` 모드의 월드별 경로 파일 |
 | `follower_max_linear`, `follower_max_angular` | `0.3`, `0.5` | m/s, rad/s. **빈월드에서 튜닝할 값이고 실측이 아니다** |
 | `follower_slow_radius`, `follower_waypoint_tolerance`, `follower_rate_hz` | `0.5`, `0.05`, `20.0` | 같음. **빈월드 장면의 통로 여유가 `follower_waypoint_tolerance` 위에 서 있다**(모서리 자르기 상한). 키우면 시뮬 쪽 여유 시험이 깨진다 |
+| `follower_arrive_xy`, `follower_arrive_yaw` | `0.02`, `0.02` | **도착으로 볼 반경.** zone 공차는 판정의 선이고 추종의 목표는 중심이다. 실제 기준은 `min(공차, 이 값)`. K3 L3 에서 공차 원에 들어서자마자 멈춰 목표에서 0.14 m 에 섰다 |
 | `publish_docking_state` | `false` | 켜야 `/amr_1/base/docked` 를 만든다(계약 11.6) |
 | `amcl_max_age_s` | `0.0` | AMCL 신선도 문턱(sim s). **L3 측정 전 미정.** 0 이하이면 DockingState 는 늘 UNKNOWN |
 
