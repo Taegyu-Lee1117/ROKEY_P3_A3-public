@@ -167,6 +167,23 @@ class EmptyWorldProfileTests(unittest.TestCase):
         self.assertIn('P3_UR5_ARM_PARAMS', result.stdout)
         self.assertFalse(logs.exists())
 
+    def test_sim_sensors_turn_on_the_stage_flag_and_the_stack_bundle(self):
+        """스테이지 --sim-sensors 와 스택의 넷은 한 묶음이다(어긋나면 launch 가 기동 전에 멈춘다)."""
+        with tempfile.TemporaryDirectory() as repo:
+            out = run('cmds', env={**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_SIM_SENSORS': '1',
+                                   'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'}, repo=repo)
+            off = run('cmds', env={**REQUIRED, 'P3_WORLD': 'emptyworld',
+                                   'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'}, repo=repo)
+            pool = f'{repo}/src/rokey_p3_orchestrator/config/order_pool.yaml'
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        lines = dict(line.split(': ', 1) for line in out.stdout.splitlines() if ': ' in line)
+        self.assertIn('--sim-sensors', lines['stage'])
+        self.assertIn(f'--order-pool {pool}', lines['stage'])      # tag_id 가 이 파일에서 나온다
+        for part in ('sim_pouches:=true', 'sim_tag_reads:=true', 'pouch_source:=sim', 'scan_tag_source:=sim'):
+            self.assertIn(part, lines['stack'])
+        self.assertNotIn('--sim-sensors', off.stdout)               # 기본은 꺼짐
+        self.assertNotIn('pouch_source:=sim', off.stdout)
+
     def test_headless_drops_the_window_arguments_and_the_browser(self):
         result = run('cmds', env={**REQUIRED, 'P3_HEADLESS': '1', 'P3_BROWSER': 'firefox',
                                   'P3_CAPTURE_EVERY': '5'})
