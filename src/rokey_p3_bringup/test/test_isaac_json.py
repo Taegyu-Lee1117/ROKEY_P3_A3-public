@@ -233,10 +233,57 @@ def test_gripper_command_rejects_bad_fields(change):
 
 # -- 시뮬 센서(비전 규격 v2, 2026-09-21) ------------------------------------------------
 
+# 실습25(master02, 84f82ac)에서 `ros2 topic echo /isaac/amr_1/pouches` 로 받은 **원문 그대로**.
+# 규격대로 만든 문자열이 아니라 스테이지가 실제로 낸 줄이다(맥마클2 제공, 2026-09-21).
+STAGE_EMPTY = ('{"detections":[],"epoch":1,"frame_id":"amr_1/ur_arm_base_link",'
+               '"stamp":{"nanosec":500001017,"sec":19},"v":1}')
+STAGE_ONE = ('{"detections":[{"confidence":1.0,"order_id":"ord-0001","pose":{"orientation":'
+             '{"w":0.9989315867424011,"x":-5.6220277322438506e-09,"y":-4.6744816906141295e-09,'
+             '"z":-0.04621347039937973},"position":{"x":-0.44496941566467285,"y":0.44248111248016353,'
+             '"z":-0.14499994516372683}},"slot_index":-1}],"epoch":1,'
+             '"frame_id":"amr_1/ur_arm_base_link","stamp":{"nanosec":66669539,"sec":55},"v":1}')
+
+# 인식표는 실습25 에서 한 건도 안 나왔다 — 그 회차는 `--amr` 이 없어 "서 있는 침상" 이 없다(시뮬).
+# 그래서 이 줄만 **스테이지의 인코더를 통과한 문자열**이고 회차에서 받은 것이 아니다.
+STAGE_TAG = ('{"epoch":1,"frame_id":"amr_1/ur_arm_base_link","kind":"patient",'
+             '"stamp":{"nanosec":340000000,"sec":12},"status":"ok","tag_id":"pt-1001","v":1,'
+             '"zone_id":"bed_a1"}')
+
 POUCHES_ONE = isaac_json.pouches(12, 500000000, 3, 'amr_1/base_link',
                                  [isaac_json.detection('ord-0001', 0.91, (0.1, 0.2, 0.3))])
 POUCHES_EMPTY = isaac_json.pouches(12, 500000000, 3, 'amr_1/base_link')
 TAG_READ_OK = isaac_json.tag_read(12, 0, 3, 'amr_1/base_link', 'bed_a1', 'patient', 'pt-1001', 'ok')
+
+
+def test_the_real_stage_lines_parse():
+    """실습25 의 원문 두 줄. 규격대로 만든 값과 기계가 내는 값이 다를 수 있어서 원문을 박아 둔다.
+
+    **진짜인 것**(바꾸면 안 된다): 키 순서(알파벳), 공백 없는 구분자, 필드 이름·타입,
+    `slot_index: -1`, `v: 1`, `stamp` 가 `{sec, nanosec}` 중첩, 검출 원소에 `v`·`stamp`·`frame_id` 가
+    없다는 것, `frame_id` 값.
+    **예시일 뿐인 것**: `pose` 수치·`stamp`·`epoch`·`order_id`. 실제 자세는 L3 에서 처음 본다.
+    그래서 **값으로 비교하고 문자열로 비교하지 않는다**(`-0.30` 이 `-0.3` 으로 나간다, 시뮬).
+    """
+    empty = isaac_json.parse_pouches(STAGE_EMPTY)
+    assert (empty['detections'], empty['epoch']) == ([], 1)
+    assert empty['frame_id'] == 'amr_1/ur_arm_base_link'      # 결정 47 뒤의 이름이다
+    assert empty['stamp'] == (19, 500001017)
+
+    one = isaac_json.parse_pouches(STAGE_ONE)
+    [detection] = one['detections']
+    assert (detection['order_id'], detection['confidence'], detection['slot_index']) == ('ord-0001', 1.0, -1)
+    # 자세는 지수 표기(-5.6e-09)로 온다. 그대로 실수로 읽는다.
+    assert detection['pose']['orientation'][0] == -5.6220277322438506e-09
+    assert detection['pose']['position'][2] == -0.14499994516372683
+
+
+def test_the_real_stage_tag_line_parses():
+    """키 순서·구분자·필드 이름은 진짜다. 값(zone·환자·stamp)은 예시다 — L3 에서 처음 본다."""
+    parsed = isaac_json.parse_tag_read(STAGE_TAG)
+    constants = msg_constants('TagRead')
+    assert (parsed['kind'], parsed['status']) == (constants['KIND_PATIENT'], constants['STATUS_OK'])
+    assert (parsed['tag_id'], parsed['zone_id']) == ('pt-1001', 'bed_a1')
+    assert parsed['frame_id'] == 'amr_1/ur_arm_base_link'
 
 
 def test_pouches_round_trip():
