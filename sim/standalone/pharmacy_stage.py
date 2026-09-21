@@ -38,7 +38,8 @@ from p3sim import bridge, common, diag, pouch  # noqa: E402
 from p3sim import reset as resetlib  # noqa: E402
 from p3sim import scene  # noqa: E402
 from p3sim import ur5_cell  # noqa: E402
-from p3sim import base_scene  # noqa: E402
+from p3sim import base_scene
+from p3sim import zones as zoneslib  # noqa: E402
 from p3sim import observation as obslib  # noqa: E402
 from p3sim import views  # noqa: E402
 
@@ -83,6 +84,15 @@ PRESETS = {
     # arm's 1e8 drives. The 2b846f2 stage default (1e7, 1e5, 1e8) is our choice; no G-1 Isaac comparison ran.
     "demo-ros-refill-v2": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 5.0,
                            "rail_drive": [1e7, 1e5, 1e8], "scene": "v2", "view": "overview"},
+    # K1 (작전 9/21, 재범 "구현부터"): 빈월드에 전 구간 한 바퀴. demo-ros-refill-v2 위에 복도·병상·도크를 얹고
+    # UR5 는 실습12 에서 실제로 된 값으로 둔다(비전 9/21). 이동 베이스는 K2 에서 이 위에 얹는다 — v0 의 UR5 는
+    # 받침대 그대로다. 기존 preset 은 건드리지 않는다.
+    "emptyworld-loop": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 0.0,
+                        "rail_drive": [1e7, 1e5, 1e8], "scene": "v2", "view": "overview",
+                        "full_loop": True, "ur5": True,
+                        "ur5_base": (3.25, 0.55, 0.90), "ur5_pedestal_size": (0.02, 0.02),
+                        "ur5_pedestal_height": 0.45, "ur5_ready": (3.30, 0.05, 0.85),
+                        "deck_center": (3.25, 0.05, 0.45)},
     # 세준 hospital under scene v2 (재범 결정 9/18, #215): demo-ros-refill-v2 on site A with the decided prims off.
     # --base-usd (the prepared scene path) is a site value and must be given.
     "hospital-v2": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 5.0,
@@ -189,6 +199,9 @@ def build_parser():
     parser.add_argument("--loop", type=int, default=0, help="selfdemo dispenses; 0 = forever")
     parser.add_argument("--pick-delay-s", type=common.non_negative_float, default=3.0,
                         help="selfdemo: sim seconds at the end before the pouch is removed")
+    parser.add_argument("--full-loop", action="store_true",
+                        help="K1: add the corridor, one ward (bed + cabinet + tag) and the AMR docks, and "
+                             "publish the contract 3 zone frames. All sizes are placeholders (source: 임시)")
     parser.add_argument("--no-room", action="store_true", help="belt only: skip shelf, dispenser, rail tracks, wall")
     parser.add_argument("--base-usd", default=None,
                         help="base scene under the stage (세준 hospital, prepared by prepare_hospital_scene.py); "
@@ -404,9 +417,22 @@ def room(args):
                         (0.05, args.belt_width * 0.8, args.belt_top - args.belt_thickness),
                         roomlib.COLORS["belt_frame"], "fixed") for i, f in enumerate((0.1, 0.5, 0.9))]
     boxes = shelf + dispenser + wall + rails + loading + legs
+    zones = None
+    full_loop = None
+    if getattr(args, "full_loop", False):
+        # K1: 조제실 밖 한 바퀴. 치수는 전부 임시값이고 zone 자세의 단일 출처는 이 레이아웃이다.
+        corridor, _line = roomlib.corridor_boxes()
+        ward, _frames = roomlib.ward_boxes()
+        docks, _dframes = roomlib.dock_boxes()
+        boxes = boxes + corridor + ward + docks
+        zones = roomlib.full_loop_zones(belt_end_xy=(end_x, belt_start[1]))
+        # 첫 L3 를 화면 없이 판정하려면 무엇이 얹혔는지 로그에 있어야 한다(작전 9/21).
+        full_loop = {"corridor": len(corridor), "ward": len(ward), "dock": len(docks),
+                     "beds": [name for name, _c, _r in roomlib.WARD["beds"]]}
     if v2 is not None:
         v2["obstacles"] = [layout_v2.aabb_of(box) for box in shelf + dispenser + rails if box.kind == "fixed"]
-    return {"boxes": boxes, "cells": cells, "inlets": inlets, "belt_start": belt_start, "v2": v2}
+    return {"boxes": boxes, "cells": cells, "inlets": inlets, "belt_start": belt_start, "v2": v2,
+            "zones": zones, "full_loop": full_loop}
 
 
 def validate(args):
@@ -611,6 +637,7 @@ def run(args):
             x, y, z = layout["cells"][key]
             return (x, y, z + args.room_canister_size[2] / 2.0)
         canisters = None
+        zones_state = {"paths": []}
         if not args.no_room:
             with common.step(log, "build_room"):
                 scene.build_boxes(f"{STAGE_ROOT}/Room", layout["boxes"])
@@ -619,6 +646,15 @@ def run(args):
                                                       args.room_canister_size, 0.1, args.pick_cell)
                 else:
                     canisters = scene.build_canisters_v2(f"{STAGE_ROOT}/Shelf", layout["v2"]["cells"], 0.1)
+                if layout.get("full_loop"):
+                    summary = layout["full_loop"]
+                    log(f"full_loop corridor_boxes={summary['corridor']} ward_boxes={summary['ward']} "
+                        f"dock_boxes={summary['dock']} beds={summary['beds']} "
+                        f"total_boxes={len(layout['boxes'])}")
+                if layout.get("zones"):
+                    # K1: 구역 고정 프레임(계약 3절). map·odom 은 내지 않는다 — 그 작성자는 base_driver 다.
+                    zone_paths = zoneslib.build(stage, f"{STAGE_ROOT}/Zones", layout["zones"], log)
+                    zones_state["paths"] = zone_paths
             if layout["v2"] is None:
                 log(f"room shelf_cells={len(layout['cells'])} pick_cell={args.pick_cell} "
                     f"pick_xyz={common.format_values(layout['cells'][tuple(args.pick_cell)])} "
@@ -683,6 +719,13 @@ def run(args):
                         cell.add_camera_and_tf(1.0 / args.render_dt)
                 except common.StepError as error:
                     log(f"ur5 camera_and_tf disabled reason={error}; the UR5 still runs")
+        if zones_state["paths"]:
+            # 구역 프레임은 로봇과 무관하게 나간다(계약 3절). 실패해도 스테이지는 계속 돈다.
+            try:
+                with common.step(log, "zones_tf"):
+                    zoneslib.publish(stage, f"{STAGE_ROOT}/ZoneGraph", STAGE_ROOT, zones_state["paths"], log)
+            except Exception as error:  # 진단 발행이 스테이지를 끝내면 안 된다
+                log(f"zones tf_static disabled reason={type(error).__name__}: {error}; the stage still runs")
         parking = pouch.parking_positions(args.pouch_pool, args.parking_origin, 0.15, args.pouch_size[2] / 2.0)
         with common.step(log, "create_pouch_pool"):
             pool_objects = [DynamicCuboid(prim_path=f"{POUCH_ROOT}/Pouch_{i:02d}", name=f"pouch_{i}",
