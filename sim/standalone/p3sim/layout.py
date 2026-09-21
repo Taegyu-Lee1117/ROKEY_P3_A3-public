@@ -17,6 +17,7 @@ from . import geometry as G
 
 # yaw (rad about z) defaults to 0; only the v2 round bin's ring walls use it.
 Box = namedtuple("Box", ("name", "center", "size", "color", "kind", "yaw"), defaults=(0.0,))
+HALF_PI = 1.5707963267948966  # 병상 접근 자리의 yaw(+y 를 바라본다)
 
 COLORS = {
     "shelf": (0.85, 0.85, 0.88), "canister": (0.95, 0.55, 0.15), "canister_pick": (0.90, 0.15, 0.15),
@@ -406,3 +407,129 @@ def default_layout():
         "wall_x": 2.7, "wall_y_range": (-1.5, 1.6), "wall_height": 2.4, "wall_thickness": 0.10,
         "door_y": -0.6, "door_width": 0.9,
     }
+
+
+# --- 전 구간 한 바퀴(빈월드) --------------------------------------------------
+# K1 (작전 9/21, 재범 "구현부터"): 조제실 밖으로 복도·병상·보관함·도크를 상자로 얹는다. 치수는 전부 임시값이고
+# 출처는 "임시"다 — 세준 USD 가 오면 값만 바꾼다. zone 이름은 계약 3절·zones.yaml 의 규칙 그대로 쓴다.
+CORRIDOR = {
+    # 조제실 벽은 x 2.7 이고 적재 구역(UR5·상판)이 x 3.0-3.7 이다. 복도는 그 동쪽으로 뻗는다.
+    "origin_x": 4.10,      # 적재 구역 동쪽 끝에서 복도가 시작한다
+    "length": 6.00,        # +x 로 곧게. 빈월드라 곡선을 넣지 않는다(작전: 직선이면 된다)
+    "width": 2.00,         # AMR 폭 여유. 벽 안쪽 치수
+    "wall_thickness": 0.10,
+    "wall_height": 2.40,
+    "centre_y": 0.55,      # UR5 받침대와 같은 y 라 적재 구역에서 복도로 곧게 나간다
+}
+
+WARD = {
+    # 복도 **끝 너머**의 병상 하나(벽이 끝난 뒤라 접근을 막는 것이 없다). 침대·보관함·표식만 둔다.
+    "bed_size": (2.00, 0.90, 0.55),      # 침대 상판까지
+    "bed_centre": (11.60, 1.05, 0.275),  # 복도 중심선(y 0.55)보다 북쪽. 접근은 남쪽에서 한다
+    "cabinet_size": (0.40, 0.40, 0.80),
+    "cabinet_offset": (-0.80, -0.75),    # 침대 중심에서 (dx, dy). 머리맡 남쪽
+    "tag_size": (0.02, 0.20, 0.20),      # 병상 표식(QR 텍스처 자리). 얇은 판
+    "tag_offset": (-0.80, -0.75, 0.95),  # 보관함 위
+    "approach_gap": 0.90,                # 보관함에서 AMR 접근 자리까지(−y)
+}
+
+DOCK = {"centre": (4.60, 0.55), "size": (0.90, 0.70, 0.01), "count": 1}
+
+#: zone 도착 공차(m, rad). **0 이면 fleet 가 arrived 를 영원히 안 낸다**(주행 9/21). 빈월드 임시값이고 실측 아님.
+ZONE_TOL = {"tol_xy": 0.15, "tol_yaw": 0.20}
+
+
+def corridor_boxes(spec=None, colors=None):
+    """복도 바닥 표식과 양쪽 벽. 바닥은 visual, 벽은 fixed. 반환 (boxes, centre_line)."""
+    spec = spec or CORRIDOR
+    colors = colors or COLORS
+    x0, length, half = spec["origin_x"], spec["length"], spec["width"] / 2.0
+    cy, t, h = spec["centre_y"], spec["wall_thickness"], spec["wall_height"]
+    cx = x0 + length / 2.0
+    boxes = [Box("CorridorFloor", (cx, cy, 0.005), (length, spec["width"], 0.01), colors["loading"], "visual")]
+    for side, dy in (("North", half + t / 2.0), ("South", -half - t / 2.0)):
+        boxes.append(Box(f"CorridorWall{side}", (cx, cy + dy, h / 2.0), (length, t, h), colors["wall"], "fixed"))
+    return boxes, ((x0, cy), (x0 + length, cy))
+
+
+def ward_boxes(spec=None, colors=None):
+    """병상 하나: 침대·보관함·표식. 반환 (boxes, frames) — frames 는 zone 프레임 자리다."""
+    spec = spec or WARD
+    colors = colors or COLORS
+    bx, by, bz = spec["bed_centre"]
+    bsx, bsy, bsz = spec["bed_size"]
+    csx, csy, csz = spec["cabinet_size"]
+    cdx, cdy = spec["cabinet_offset"]
+    cabinet_xy = (bx + cdx, by + cdy)
+    tdx, tdy, tz = spec["tag_offset"]
+    tag = (bx + tdx, by + tdy, tz)
+    boxes = [
+        Box("BedFrame", (bx, by, bz), (bsx, bsy, bsz), colors["shelf"], "fixed"),
+        Box("BedCabinet", (cabinet_xy[0], cabinet_xy[1], csz / 2.0), (csx, csy, csz), colors["dispenser"], "fixed"),
+        Box("BedTag", tag, spec["tag_size"], colors["inlet_a"], "visual"),
+    ]
+    # 접근 자리는 보관함 앞(−y 쪽) 1 m. AMR 이 서는 곳이라 상자를 두지 않는다.
+    frames = {"bed": (cabinet_xy[0], cabinet_xy[1] - spec["approach_gap"], 0.0, HALF_PI),
+              "cabinet": (cabinet_xy[0], cabinet_xy[1], csz, 0.0),
+              "tag": tag + (0.0,)}
+    return boxes, frames
+
+
+def dock_boxes(spec=None, colors=None):
+    """대기 도크 바닥 표식. 반환 (boxes, frames)."""
+    spec = spec or DOCK
+    colors = colors or COLORS
+    dx, dy = spec["centre"]
+    sx, sy, sz = spec["size"]
+    boxes, frames = [], {}
+    for i in range(spec["count"]):
+        x = dx + i * (sx + 0.30)
+        boxes.append(Box(f"Dock{i + 1}", (x, dy, sz / 2.0), (sx, sy, sz), colors["loading"], "visual"))
+        frames[f"dock_{i + 1}"] = (x, dy, 0.0, 0.0)
+    return boxes, frames
+
+
+def full_loop_zones(corridor=None, ward=None, dock=None, belt_end_xy=None):
+    """계약 3절 이름 규칙의 zone 자세 {이름: (x, y, z, yaw)}. 장면 매개변수가 단일 출처다.
+
+    `load` 는 벨트 끝 적재 자리, `bed_a1` 은 병상 접근 자리, `dock_N` 은 대기 자리다. 값은 전부 임시다.
+    공차는 zones_yaml 이 ZONE_TOL 에서 붙인다 — 0 이면 도착 판정이 성립하지 않는다(주행 9/21).
+    """
+    _wboxes, wframes = ward_boxes(ward)
+    _dboxes, dframes = dock_boxes(dock)
+    belt_end_xy = belt_end_xy or (2.95, 1.00)
+    zones = {"load": (belt_end_xy[0] + 0.35, belt_end_xy[1] - 0.45, 0.0, 0.0)}
+    zones.update(dframes)
+    zones["bed_a1"] = wframes["bed"]
+    zones["bed_a1/cabinet"] = wframes["cabinet"]
+    zones["bed_a1/tag"] = wframes["tag"]
+    return zones
+
+
+def _round(value, places=4):
+    """파일로 나갈 값은 자릿수를 자른다 — 부동소수 잡음이 diff 를 더럽힌다."""
+    return round(float(value), places) + 0.0
+
+
+def zones_yaml(zones=None, tol=None, frame="map"):
+    """zones.yaml 과 같은 모양의 사전. 월드별 파일(zones.emptyworld.yaml)로 쓴다.
+
+    값의 단일 출처는 full_loop_zones 다. 기본 zones.yaml 은 건드리지 않는다(심월드 자리).
+    """
+    zones = zones or full_loop_zones()
+    tol = tol or ZONE_TOL
+    kinds = {"load": "load", "dock": "dock", "bed": "bed", "station": "station", "ward": "ward"}
+    out = {}
+    for name, pose in zones.items():
+        if "/" in name:
+            continue
+        head = name.split("_", 1)[0]
+        entry = {"kind": kinds.get(head, head), "x": _round(pose[0]), "y": _round(pose[1]), "yaw": _round(pose[3]),
+                 "tol_xy": tol["tol_xy"], "tol_yaw": tol["tol_yaw"]}
+        for extra in ("cabinet", "tag"):
+            key = f"{name}/{extra}"
+            if key in zones:
+                x, y, z, yaw = zones[key]
+                entry[extra] = {"x": _round(x), "y": _round(y), "z": _round(z), "yaw": _round(yaw)}
+        out[name] = entry
+    return {"frame": frame, "zones": out}

@@ -19,8 +19,12 @@ def build(argv=None):
     import pharmacy_stage as stage  # imports no Isaac module at load time (sim/tests checks it)
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--zones", choices=("emptyworld",),
+                        help="빈월드 zones.yaml(계약 3절)을 대신 낸다. 값의 단일 출처는 layout.full_loop_zones 다")
     parser.add_argument("--scene", choices=("v2",), default="v2")
     known, rest = parser.parse_known_args(argv)
+    if known.zones:
+        return {"_zones": stage.roomlib.zones_yaml()}
     args = stage.parse_args(["--scene", known.scene, *rest])
     layout = stage.room(args)["v2"]
     return stage.layout_v2.inventory(layout["cells"], {}, layout["targets"], layout["obstacles"],
@@ -28,7 +32,13 @@ def build(argv=None):
 
 
 def main(argv=None):
-    print(json.dumps(build(argv), indent=1, ensure_ascii=False))
+    built = build(argv)
+    if "_zones" in built:
+        import yaml
+
+        print(yaml.safe_dump(built["_zones"], allow_unicode=True, sort_keys=False, default_flow_style=False), end="")
+        return
+    print(json.dumps(built, indent=1, ensure_ascii=False))
 
 
 if __name__ == "__main__":
