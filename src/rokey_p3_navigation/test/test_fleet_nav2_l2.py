@@ -208,8 +208,9 @@ TWO_THREADS = 2
 
 @pytest.fixture
 def rig_docking(request, tmp_path):
-    # 이 시험은 fake Nav2 를 띄우지 않는다. 기본값(10 s)이면 fleet 이 서버를 그만큼 기다리다가
-    # 리셋으로 끝나서 결과가 시험의 대기 상한에 닿는다(2 코어 러너에서 실패, run 35554210889).
+    # 이 시험은 fake Nav2 를 띄우지 않는다. 기본값(10 s)이면 fleet 이 서버를 그만큼 기다린 뒤에야
+    # 리셋으로 끝난다. 리셋이 wait_for_server 시작보다 앞서면 결과는 반드시 "리셋 + 10 s" 를 넘고,
+    # 시험의 대기 상한도 10 s 라 구조적으로 실패한다(run 35554210889: 리셋 + 10.028 s, 40 ms 초과).
     # 기다리는 시간만 줄인다. "리셋이 goal 을 끝낸다"는 기대는 그대로다.
     rig = Rig(f'l2_fleet_{request.node.name.split("[")[0]}', tmp_path,
               fleet_params={'publish_docking_state': 'true', 'nav2_server_wait_s': 2.0})
