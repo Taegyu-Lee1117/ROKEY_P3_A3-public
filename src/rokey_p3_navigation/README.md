@@ -41,6 +41,8 @@ ROS 를 import 하지 않는 모듈(L1)과 노드를 한 표로 적는다. "연�
 | `goal_guard.py` | Nav2 하위 goal 의 token·epoch, 늦은 수락 cancel, cancel 종결 대기 10 s(계약 7절) | 연결(#258) | — | — | `test_fleet_nav2_l2.py` 취소·리셋 4건 |
 | `topology.py` | 병동 계층 경로의 로드 검증과 두 정거장 사이 경로(Dijkstra) | `is_terminal` 만 연결(경유 zone 목적지 거부, #285). 경로 계산은 미연결 | — | 폭 `null` 이면 경로 `ready=false`, manifest 없으면 `ready=false` | 경유 zone 거부 1건 |
 | `passage.py` | 문·통로 통과 판정(회전 footprint + 여유 < 문 폭) | 미연결(`topology` 가 씀) | — | 치수 하나라도 없으면 UNKNOWN | — |
+| `waypoint_follower.py` | 고정 경로 추종 v0(빈월드). 전방향 베이스라 돌지 않고 간다. 장애물 회피·재계획 없음 | 미연결(K3b 에서 fleet 의 backend 로) | — | 공차 0·pose 없음·config 이상 → 움직이지 않는다 | — |
+| `routes.py` | 월드별 `routes.*.yaml`(zone 쌍 → `map` 기준 waypoint) 읽기·검사 | 미연결 | — | 파일이 없으면 빈 경로(곧장 간다) | — |
 | `docking_state.py` | `/amr_1/base/docked` 판정(계약 11.6) | 연결(#300), opt-in | `publish_docking_state`(false), `amcl_max_age_s`(0.0) | 꺼 두면 토픽 없음. `amcl_max_age_s` 가 0(미정)이면 늘 UNKNOWN | 기본 끔·리셋 전이 2건 |
 
 | 노드 | 스레드 | 비고 |
