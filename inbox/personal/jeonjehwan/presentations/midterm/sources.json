@@ -1,0 +1,173 @@
+{
+  "retrieved_at": "2026-09-19",
+  "repository": "jaebeom/ROKEY_P3_A3",
+  "sources": [
+    {
+      "path": "docs/planning/scenario.md",
+      "blob_sha": "c79331e444fe2ad69072cbd66ac8df1c77d2191b",
+      "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/main/docs/planning/scenario.md"
+    },
+    {
+      "path": "docs/planning/schedule.md",
+      "blob_sha": "5e3e3f5e8824d04deb7137111cf0abcf21c808fd",
+      "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/main/docs/planning/schedule.md"
+    },
+    {
+      "path": "docs/practice/README.md",
+      "blob_sha": "95094d164a0cf670f2f2889301c32bb6cd507260",
+      "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/main/docs/practice/README.md"
+    },
+    {
+      "path": "docs/practice/practice-07.md",
+      "blob_sha": "9748c7f3afb62a1ac002bc49abcc1cbccc329ff1",
+      "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/main/docs/practice/practice-07.md"
+    },
+    {
+      "path": "docs/practice/practice-08.md",
+      "blob_sha": "46f74f2f844169450c0a17579a1ff1e5259950e4",
+      "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/main/docs/practice/practice-08.md"
+    },
+    {
+      "path": "docs/runbooks/demo-0921-v2.md",
+      "repository_commit": "462b143eb38c0faccd3ede63df7878dfe4371517",
+      "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/main/docs/runbooks/demo-0921-v2.md"
+    },
+    {
+      "path": "sim/README.md",
+      "repository_commit": "462b143eb38c0faccd3ede63df7878dfe4371517",
+      "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/main/sim/README.md"
+    },
+    {
+      "ref": "v0.2.3",
+      "commit": "462b143eb38c0faccd3ede63df7878dfe4371517",
+      "url": "https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v0.2.3"
+    }
+  ],
+  "note": "default branch files fetched separately; not an atomic repository snapshot",
+  "local_revision": {
+    "date": "2026-09-19",
+    "purpose": "강사 요구사항 반영: 기능별 개발·통합 계획과 설계 도표",
+    "sources": [
+      {
+        "path": "docs/planning/schedule.md",
+        "blob_sha": "5e3e3f5e8824d04deb7137111cf0abcf21c808fd",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/main/docs/planning/schedule.md"
+      },
+      {
+        "path": "docs/planning/scenario.md",
+        "blob_sha": "c79331e444fe2ad69072cbd66ac8df1c77d2191b",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/main/docs/planning/scenario.md"
+      },
+      {
+        "path": "docs/architecture/delivery-contract-v1.md",
+        "blob_sha": "501b4b4416e29fd487077e1256f76209f272b7c0",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/main/docs/architecture/delivery-contract-v1.md"
+      }
+    ],
+    "planning_notes": [
+      "기간은 달력일 기준이며 전담 투입 공수가 아님",
+      "3차는 기존 B+ 확장·P5 검증 기간을 묶은 발표 계획안",
+      "전제환의 통합 대기 중 전달·QR 순서 설계는 제안",
+      "2026-09-19 GitHub origin/main 462b143과 v0.2.3 태그를 확인함",
+      "v0.2.3은 픽·주행을 스텁으로 명시하고 sim/README.md는 실제 UR5를 시연 제외로 기록함"
+    ]
+  },
+  "review_revision": {
+    "date": "2026-09-19",
+    "repository_commit": "52be136ec1042b0a7ef469ae486d5999f71fe065",
+    "purpose": "#235 정정: 공식 목표와 현재 시연 구분, 병렬 흐름과 실습 분모 시각화",
+    "sources": [
+      {
+        "path": "docs/planning/scenario.md",
+        "blob_sha": "c79331e444fe2ad69072cbd66ac8df1c77d2191b",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/52be136ec1042b0a7ef469ae486d5999f71fe065/docs/planning/scenario.md"
+      },
+      {
+        "path": "docs/planning/schedule.md",
+        "blob_sha": "5e3e3f5e8824d04deb7137111cf0abcf21c808fd",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/52be136ec1042b0a7ef469ae486d5999f71fe065/docs/planning/schedule.md"
+      },
+      {
+        "path": "docs/practice/practice-07.md",
+        "blob_sha": "9748c7f3afb62a1ac002bc49abcc1cbccc329ff1",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/52be136ec1042b0a7ef469ae486d5999f71fe065/docs/practice/practice-07.md"
+      },
+      {
+        "path": "docs/practice/practice-08.md",
+        "blob_sha": "46f74f2f844169450c0a17579a1ff1e5259950e4",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/52be136ec1042b0a7ef469ae486d5999f71fe065/docs/practice/practice-08.md"
+      },
+      {
+        "path": "docs/runbooks/demo-0921-v2.md",
+        "blob_sha": "294e29547c15b000bdc7e9fb7877ea5129193a87",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/52be136ec1042b0a7ef469ae486d5999f71fe065/docs/runbooks/demo-0921-v2.md"
+      },
+      {
+        "path": "src/rokey_p3_bringup/README.md",
+        "blob_sha": "60ad18197b3dcc03e73d89b271b9eff7807a4c01",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/52be136ec1042b0a7ef469ae486d5999f71fe065/src/rokey_p3_bringup/README.md"
+      },
+      {
+        "path": "src/rokey_p3_orchestrator/rokey_p3_orchestrator/dispenser_inventory.py",
+        "blob_sha": "fe6190512806e9fc9e8622a11d2cd5584f608c5f",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/52be136ec1042b0a7ef469ae486d5999f71fe065/src/rokey_p3_orchestrator/rokey_p3_orchestrator/dispenser_inventory.py"
+      },
+      {
+        "path": "src/rokey_p3_manipulation/rokey_p3_manipulation/refill_soak.py",
+        "blob_sha": "060437b2b9b0206c46e66cbf217cc56f15489000",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/52be136ec1042b0a7ef469ae486d5999f71fe065/src/rokey_p3_manipulation/rokey_p3_manipulation/refill_soak.py"
+      }
+    ]
+  },
+  "windows_planning_revision": {
+    "repository_commit": "6eba6801219c0bdf7b1b63b1b74e979dddc5c9f6",
+    "slides": [
+      3,
+      9,
+      12
+    ],
+    "purpose": "기능별 달력 기간, 통합 전·중·후 분담과 미정 사항 구분",
+    "sources": [
+      {
+        "path": "docs/planning/schedule.md",
+        "url": "https://github.com/jaebeom/ROKEY_P3_A3/blob/6eba6801219c0bdf7b1b63b1b74e979dddc5c9f6/docs/planning/schedule.md",
+        "blob_sha": "5e3e3f5e8824d04deb7137111cf0abcf21c808fd"
+      }
+    ],
+    "rules": [
+      "오전 10시 슬라이드 기재 불필요(사용자 정정)",
+      "통합 중 미확정 업무는 확정 배정으로 작성하지 않음",
+      "개발 일수는 날짜별 배정의 시작·종료일 포함 기간이며 인일이 아님"
+    ],
+    "outstanding": [
+      "T9: 통합 중 별도 2차 개발 확정 배정 없음",
+      "T10: 통합 중 문서 담당·시간 및 추가 개발 동시 수행 미정"
+    ]
+  },
+  "presentation_revision": {
+    "date": "2026-09-21",
+    "repository_commit": "7f7ca762f0a0915044c338b1a097e32ae6afc969",
+    "scope": "12장 발표 구성과 사용자 제공 최신 역할·일정 반영. 기존 revision은 과거 이력. 공식 일정과 실행 증거는 변경하지 않음.",
+    "slide_map": {
+      "1": "소개",
+      "2": "1차 목표와 구상도",
+      "3": "시스템 아키텍처",
+      "4": "정상 흐름과 보충 critical point",
+      "5": "1차 역할·기간",
+      "6": "핵심 기능 선정 이유",
+      "7": "문제점·개선 방향(검증 결과 아님)",
+      "8": "시연 영상 자리(미제공)",
+      "9": "병원 시뮬레이션 환경 통합 진행 중, 9/21 목표",
+      "10": "2차 개발 9/21–22",
+      "11": "9/23 통합·문서·추가 개발 병행",
+      "12": "3차 확장 후보와 최종 일정"
+    },
+    "user_plan": "9/21 통합 목표, 9/23 2차 통합 시작 등은 사용자 제공 발표 계획. 공식 schedule의 9/22 연결·9/23 검증 일정과 구분.",
+    "image": "assets/system-architecture-navy-clean.png: AI 생성 개념 그림, 실제 실행 캡처 아님",
+    "limitations": [
+      "PR #389 반영·개선 효과 검증을 주장하지 않음",
+      "시연 영상 미제공",
+      "ROS/Isaac 재실행 및 병원 환경 통합 성공 재검증 미실행"
+    ]
+  }
+}

@@ -10,6 +10,7 @@
 시계는 둘이다. 액션 제한 시간은 sim time, heartbeat 주기와 stale 판정은 steady clock(wall) 이다(계약 4절).
 """
 
+import os
 import threading
 import time
 
@@ -28,7 +29,7 @@ from std_msgs.msg import Bool
 from tf2_ros import Buffer, TransformException, TransformListener
 
 from rokey_p3_interfaces.action import GoToZone
-from rokey_p3_interfaces.msg import Event
+from rokey_p3_interfaces.msg import DockingState, Event
 from rokey_p3_navigation.base_kinematics import quaternion_to_yaw, yaw_to_quaternion
 from rokey_p3_navigation.docking import (
     base_stopped,
@@ -38,7 +39,10 @@ from rokey_p3_navigation.docking import (
     pose_error,
     speed_is_quiet,
 )
+from rokey_p3_navigation.docking_state import EPOCH_BEFORE_RESET, SeqCounter, judge
+from rokey_p3_navigation.goal_guard import CANCEL, IGNORED, GoalGuard
 from rokey_p3_navigation.qos_profiles import HEARTBEAT, RELIABLE
+from rokey_p3_navigation.topology import is_terminal
 from rokey_p3_navigation.zones import ZonesError, load_zones
 
 #: 인터페이스 v1.1 이 `Event.RESET_DONE` 상수를 넣기 전까지 문자열로 비교한다(계약 10절).
@@ -71,6 +75,14 @@ class FleetNode(Node):
         self._cov_xy = float(self.declare_parameter('initialpose_cov_xy', 0.25).value)
         self._cov_yaw = float(self.declare_parameter('initialpose_cov_yaw', 0.0685).value)
         self._base_frame = f'{namespace}/base_link'
+        self._odom_frame = f'{namespace}/odom'
+        # 계약 11.6 `/<ns>/base/docked`(DockingState). opt-in 이다. 끄면 토픽도 만들지 않는다.
+        self._docking_enabled = bool(self.declare_parameter('publish_docking_state', False).value)
+        # AMCL(map -> odom) 신선도 문턱, sim s. 계약 11.6: 문턱은 L3 측정 뒤 정한다.
+        # 0 이하는 미정이고, 미정이면 DockingState 는 늘 UNKNOWN 이다. 값을 추측해 채우지 않는다.
+        self._amcl_max_age = float(self.declare_parameter('amcl_max_age_s', 0.0).value)
+        self._docking_zone_id = None     # 마지막으로 수락한 GoToZone 의 목표. RESET_DONE 에서 비운다
+        self._docking_seq = SeqCounter()
 
         self._zones = self._load_zones(zones_file)
         self._at_home = None
@@ -86,7 +98,8 @@ class FleetNode(Node):
         self._settle_event = threading.Event()
         self._settle_message = None
         self._settle_deadline = None
-        self._epoch = None           # RESET_DONE 이 알려 주는 마지막 epoch
+        # Nav2 하위 goal 의 token, 마지막 RESET_DONE epoch, cancel 종결 대기(계약 7절 10 s wall)
+        self._guard = GoalGuard()
 
         self._tf_buffer = Buffer()
         self._tf_listener = TransformListener(self._tf_buffer, self)
@@ -98,6 +111,10 @@ class FleetNode(Node):
             Bool, f'/{namespace}/base/stopped', HEARTBEAT)
         self._initialpose_publisher = self.create_publisher(
             PoseWithCovarianceStamped, f'/{namespace}/initialpose', RELIABLE)
+        self._docked_publisher = None
+        if self._docking_enabled:
+            self._docked_publisher = self.create_publisher(
+                DockingState, f'/{namespace}/base/docked', HEARTBEAT)
         self.create_subscription(Odometry, f'/{namespace}/odom', self._on_odom,
                                  RELIABLE, callback_group=watchers)
         self.create_subscription(Bool, f'/{namespace}/arm/at_home', self._on_at_home,
@@ -171,9 +188,9 @@ class FleetNode(Node):
         """fleet 는 RESET_DONE 만 본다(계약 2.5절). 늦게 온 이전 epoch 은 버린다."""
         if msg.name != RESET_DONE:
             return
-        if self._epoch is not None and msg.epoch <= self._epoch:
+        if self._guard.on_reset_done(msg.epoch, time.monotonic()) == IGNORED:
             return
-        self._epoch = msg.epoch
+        self._docking_zone_id = None
         self.get_logger().info(f'RESET_DONE epoch {msg.epoch}. initialpose 를 {self._dock_zone} 로.')
         if self._goal_handle is not None:
             self._close_nav('리셋', 'reset')
@@ -187,6 +204,9 @@ class FleetNode(Node):
         if self._zones is None or zone_id not in self._zones.zones:
             self.get_logger().warn(f'GoToZone 거부: 모르는 구역 {zone_id}')
             return GoalResponse.REJECT
+        if not is_terminal(zone_id):
+            self.get_logger().warn(f'GoToZone 거부: {zone_id} 는 경유 전용 구역이다(계약 3절)')
+            return GoalResponse.REJECT
         if self._accepted:
             self.get_logger().warn(f'GoToZone 거부: 진행 중인 goal 이 있다 ({zone_id})')
             return GoalResponse.REJECT
@@ -195,6 +215,7 @@ class FleetNode(Node):
             self.get_logger().warn(
                 f'GoToZone 거부: arm/at_home 이 {self._at_home} (age {age}). 계약 5절 출발 인터락.')
             return GoalResponse.REJECT
+        self._docking_zone_id = zone_id
         self._accepted = True
         return GoalResponse.ACCEPT
 
@@ -211,32 +232,50 @@ class FleetNode(Node):
         self._settle_event.clear()
         self._deadline = self._sim_now() + goal_timeout_s(
             zone.kind, self._timeout_load_dock, self._timeout_ward)
+        token = self._guard.begin()
         self._goal_handle = goal_handle
         try:
-            return self._navigate(goal_handle, zone)
+            return self._navigate(goal_handle, zone, token)
         finally:
+            self._guard.finish(token)
             self._goal_handle = None
             self._nav_goal_handle = None
             self._deadline = None
             self._accepted = False
 
-    def _navigate(self, goal_handle, zone):
+    def _navigate(self, goal_handle, zone, token):
         if not self._navigator.wait_for_server(timeout_sec=self._nav_server_wait):
-            return self._finish(goal_handle, 'nav2_unavailable')
+            return self._finish(goal_handle, self._closed_outcome() or 'nav2_unavailable')
+        # 서버를 기다리는 동안 취소·제한 시간·리셋으로 닫혔으면 Nav2 에 보내지 않는다.
+        if not self._guard.should_send(token):
+            return self._finish(goal_handle, self._closed_outcome())
 
         nav_goal = NavigateToPose.Goal()
         nav_goal.pose = self._zone_pose(zone)
         send_future = self._navigator.send_goal_async(
             nav_goal, feedback_callback=lambda message: self._on_nav_feedback(goal_handle, message))
-        nav_goal_handle = _wait_for(send_future)
+        give_up = self._cancel_wait_expired
+        nav_goal_handle = _wait_for(send_future, give_up)
+        if nav_goal_handle is None and give_up():
+            # 수락 응답 없이 cancel 종결 대기가 끝났다. 늦게 수락되면 그때 취소한다.
+            send_future.add_done_callback(lambda future: self._cancel_if_late(token, future))
+            return self._finish(goal_handle, self._closed_outcome())
         if nav_goal_handle is None or not nav_goal_handle.accepted:
-            return self._finish(goal_handle, 'nav2_rejected')
+            return self._finish(goal_handle, self._closed_outcome() or 'nav2_rejected')
         self._nav_goal_handle = nav_goal_handle
+        # 보내는 사이에 닫혔으면 _close_nav 가 이 goal 을 못 봤다. 여기서 취소한다.
+        if self._guard.on_accepted(token) == CANCEL:
+            nav_goal_handle.cancel_goal_async()
 
         # 제한 시간·취소·리셋은 tick 과 RESET_DONE 이 Nav2 goal 을 취소해서 이 대기를 끝낸다.
-        status = _wait_for(nav_goal_handle.get_result_async()).status
-        if self._outcome is not None:
-            return self._finish(goal_handle, self._outcome)
+        # Nav2 가 cancel 에 답하지 않아도 cancel 종결 대기(계약 7절 10 s wall) 뒤에는 끝낸다.
+        result = _wait_for(nav_goal_handle.get_result_async(), give_up)
+        if result is None:
+            self.get_logger().warn('Nav2 가 cancel 뒤 종결을 알리지 않았다. 결과 없이 끝낸다.')
+            return self._finish(goal_handle, self._closed_outcome())
+        status = result.status
+        if self._closed_outcome() is not None:
+            return self._finish(goal_handle, self._closed_outcome())
         if status != GoalStatus.STATUS_SUCCEEDED:
             return self._finish(goal_handle, f'nav2_status_{status}')
 
@@ -265,6 +304,7 @@ class FleetNode(Node):
     def _tick(self):
         """5 Hz(wall). base/stopped 발행, 제한 시간, 도착 판정."""
         self._publish_stopped()
+        self._publish_docking_state()
         self._enforce_deadline()
         self._check_settled()
 
@@ -287,11 +327,28 @@ class FleetNode(Node):
     def _close_nav(self, reason, outcome):
         """진행 중인 Nav2 goal 을 취소해 실행 중인 goal 을 끝낸다."""
         self._outcome = outcome
+        self._guard.close(outcome, time.monotonic())
         self.get_logger().warn(f'Nav2 goal 취소: {reason}')
         if self._nav_goal_handle is not None:
             self._nav_goal_handle.cancel_goal_async()
         self._settle_message = outcome
         self._settle_event.set()
+
+    def _closed_outcome(self):
+        """닫힌 이유. RESET_DONE 은 guard 를 먼저 닫으므로 `_outcome` 이 아직 없을 수 있다."""
+        return self._outcome or self._guard.reason
+
+    def _cancel_wait_expired(self):
+        """닫기 시작한 뒤 cancel 종결 대기(계약 7절 10 s wall)가 지났는가."""
+        return self._guard.expired(time.monotonic())
+
+    def _cancel_if_late(self, token, future):
+        """결과 없이 끝낸 goal 이 늦게 수락되면 취소한다."""
+        nav_goal_handle = future.result()
+        if nav_goal_handle is not None and nav_goal_handle.accepted \
+                and self._guard.on_accepted(token) == CANCEL:
+            self.get_logger().warn('끝낸 GoToZone 의 Nav2 goal 이 늦게 수락됐다. 취소한다.')
+            nav_goal_handle.cancel_goal_async()
 
     def _check_settled(self):
         """Nav2 가 끝난 뒤 허용오차 안에서 멈췄는지 본다."""
@@ -335,6 +392,38 @@ class FleetNode(Node):
          pose.pose.orientation.z, pose.pose.orientation.w) = yaw_to_quaternion(zone.yaw)
         return pose
 
+    def _publish_docking_state(self):
+        """계약 11.6. 판정은 `docking_state.judge` 다. `publish_docking_state` 를 켰을 때만 낸다."""
+        if self._docked_publisher is None:
+            return
+        zone = pose = amcl_age = None
+        if self._zones is not None:
+            zone = self._zones.zones.get(self._docking_zone_id)
+            pose = self._current_pose()
+            amcl_age = self._amcl_age()
+        odom_age = None if self._odom_at is None else time.monotonic() - self._odom_at
+        judgement = judge(
+            epoch_known=self._guard.epoch is not None, goal_active=self._accepted, zone=zone, pose=pose,
+            odom_age_s=odom_age, odom_timeout_s=self._odom_timeout,
+            amcl_age_s=amcl_age, amcl_max_age_s=self._amcl_max_age)
+        epoch = self._guard.epoch if self._guard.epoch is not None else EPOCH_BEFORE_RESET
+        message = DockingState(
+            epoch=epoch, seq=self._docking_seq.advance(epoch, self._odom_stamp), docking=judgement.docking,
+            zone_id=self._docking_zone_id or '',
+            error_xy=float(judgement.error_xy), error_yaw=float(judgement.error_yaw))
+        if self._odom_stamp is not None:
+            message.header.stamp = Time(nanoseconds=int(self._odom_stamp * 1e9)).to_msg()
+        self._docked_publisher.publish(message)
+
+    def _amcl_age(self):
+        """map -> odom(AMCL) 변환이 sim time 으로 얼마나 오래됐나(s). 없으면 None."""
+        try:
+            transform = self._tf_buffer.lookup_transform(self._zones.frame, self._odom_frame, Time())
+        except TransformException:
+            return None
+        stamp = transform.header.stamp.sec + transform.header.stamp.nanosec * 1e-9
+        return max(0.0, self._sim_now() - stamp)
+
     def _current_pose(self):
         """map -> base_link 를 TF 로 본다. AMCL 이 없으면 None 이다."""
         try:
@@ -369,19 +458,34 @@ class FleetNode(Node):
         self._initialpose_publisher.publish(message)
 
 
-def _wait_for(future):
-    """executor 를 막지 않고 future 를 기다린다. 결과 콜백은 다른 스레드가 처리한다."""
+def _wait_for(future, give_up=None, poll_s=0.1):
+    """executor 를 막지 않고 future 를 기다린다. 결과 콜백은 다른 스레드가 처리한다.
+
+    `give_up()` 이 참이 되면 기다리기를 그만두고 None 을 돌려준다.
+    """
     done = threading.Event()
     future.add_done_callback(lambda _: done.set())
-    done.wait()
+    while not done.wait(timeout=poll_s):
+        if give_up is not None and give_up():
+            return None
     return future.result()
+
+
+#: executor 스레드 하한. 실행 콜백(Nav2 결과 대기)이 스레드 하나를 잡는 동안 tick 이 돌 스레드가 하나 더 있어야 한다.
+#: 2 는 #293 의 L2(스레드 2개에서 취소가 10 s 안에 종결)가 확인한 값이다.
+MIN_EXECUTOR_THREADS = 2
+
+
+def executor_threads(cpu_count):
+    """CPU 수를 따르되 하한 2. 코어가 많은 호스트는 전과 같고, 1 코어 호스트만 2 가 된다."""
+    return max(MIN_EXECUTOR_THREADS, cpu_count or MIN_EXECUTOR_THREADS)
 
 
 def main(args=None):
     """콘솔 진입점. 액션 서버가 액션 클라이언트를 기다리므로 멀티스레드 executor 를 쓴다."""
     rclpy.init(args=args)
     node = FleetNode()
-    executor = MultiThreadedExecutor()
+    executor = MultiThreadedExecutor(num_threads=executor_threads(os.cpu_count()))
     executor.add_node(node)
     try:
         executor.spin()

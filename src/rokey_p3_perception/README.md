@@ -7,12 +7,15 @@
   - 받는 것: `/<robot>/hand_camera/image_raw`, `/<robot>/hand_camera/camera_info`, `/events`
   - 내는 것: `/<robot>/hand_camera/tag_reads` (`TagRead`), `/<robot>/hand_camera/pouches`
     (`PouchDetectionArray`, 검출 0건이어도 빈 배열), `/events` 의 `POUCH_DETECTED`
-  - 파라미터: `detector` (`yolo` 또는 `color` 폴백), `yolo_weights`, `yolo_confidence`,
+  - 파라미터: `detector` (`yolo` 또는 `color` 폴백), `yolo_weights`, `yolo_confidence`, `yolo_allowed_classes`, `yolo_fallback_to_color`,
     `qr_min_size_px`, `pouch_width_m`, `pouch_distance_m`, `color_saturation_max`,
     `color_value_min`, `min_area_px`, `pouch_from_qr`
 - 순수 로직: `qr_payload.py` — QR 내용 → (종류, ID). 접두는 `pt-` 환자, `st-` 스테이션, `ord-` 봉투.
   봉투는 QR 내용 전체가 주문 ID 이고 환자·스테이션은 접두 뒤가 ID 다 (계약 7절).
 - 순수 로직: `pouch_geometry.py` — 픽셀·깊이 → optical 프레임 위치와 z 축 회전. REP 103.
+- 순수 로직: `plane_projection.py`(#271) — 픽셀 광선과 지지 평면(벨트 상판·상판 칸 바닥·보관함 바닥)의 교차.
+  입력(내부 파라미터·평면 자세 quaternion xyzw·허용 영역·최소 입사각)은 전부 호출자가 넘기고 기본값이 없다. 거부 이유를 코드로 돌려준다.
+  **노드에 아직 연결하지 않았다.** 지금 검출기의 깊이는 여전히 `pouch_width_m`·`pouch_distance_m` 이다.
 - 내는 메시지: `rokey_p3_interfaces/msg/PouchDetectionArray`, `TagRead`
 
 ## 마스터에서 확인할 것
@@ -23,4 +26,10 @@
 - `color` 폴백의 HSV 시작값은 "밝고 채도 낮은 면"이다. 봉투 자산 색에 맞춘다.
 
 `ultralytics` 는 `detector: yolo` 일 때만 import 한다. 없으면 경고를 내고 `color` 로 돈다.
+`yolo_allowed_classes` 는 봉투로 받을 class **이름** 목록이다. ID 는 모델 `names` 에서 찾는다.
+목록이 비었거나 모델에 없는 이름이 하나라도 있으면 그 모델을 쓰지 않는다(fail-closed, 오류 로그 후 `color` 폴백).
+허용 class 밖의 상자는 버린다. 순수 로직은 `yolo_classes.py` 에 있다.
+기동 시 실제로 쓴 검출기를 한 줄로 남긴다: `effective_detector=color (requested=yolo, reason=…, pouch_from_qr=…)`.
+`yolo_fallback_to_color: false` 면 YOLO 를 못 쓸 때 color 로 넘어가지 않고 봉투 상자를 내지 않는다(오류 로그 1회).
+YOLO 단독 성능을 재는 run 은 이 값과 `pouch_from_qr` 를 false 로 띄운다. 그래야 color·QR 폴백 검출이 섞이지 않는다.
 학습 데이터(Replicator 합성) 생성 스크립트는 `sim/` 에 두고 simulation 담당이 맡는다.

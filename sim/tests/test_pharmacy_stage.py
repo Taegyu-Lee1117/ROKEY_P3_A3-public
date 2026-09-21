@@ -123,7 +123,8 @@ class BridgeTests(unittest.TestCase):
 
     def test_every_topic_has_qos_and_schema(self):
         topics = {bridge.DISPENSE_REQUEST, bridge.DISPENSE_RESPONSE, bridge.RESET_REQUEST, bridge.RESET_RESPONSE,
-                  bridge.BELT, bridge.EVENTS, bridge.PICK_NOTICE}
+                  bridge.BELT, bridge.EVENTS, bridge.PICK_NOTICE, bridge.BELT_OBSERVATION,
+                  bridge.GRIPPER_STATE, bridge.GRIPPER_COMMAND_SEQ}
         self.assertEqual(topics, set(bridge.QOS))
         self.assertEqual(topics, set(bridge.SCHEMAS))
         self.assertEqual(("reliable", "transient_local", 500), bridge.QOS[bridge.EVENTS])
@@ -932,6 +933,24 @@ class Practice1Test(unittest.TestCase):
         self.assertEqual(3, pairs.count("/Arm/link_6", "/Room/InletA_WallN"))
         self.assertFalse(STAGE.parse_args([]).no_contact_log)
 
+    def test_contact_log_interval_is_an_argument(self):
+        """P30 (9/20): the 2 s throttle hid the gripper-canister touch. Diagnosis runs can tighten it."""
+        from p3sim import diag
+
+        self.assertEqual(2.0, STAGE.parse_args([]).contact_log_every_s)  # demo runs keep the old volume
+        self.assertEqual(2.0, STAGE.parse_args(["--preset", "demo-ros-refill-v2"]).contact_log_every_s)
+        self.assertEqual(0.05, STAGE.parse_args(["--contact-log-every-s", "0.05"]).contact_log_every_s)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            STAGE.parse_args(["--contact-log-every-s", "-1"])
+        dense = diag.ContactPairLog(every_s=0.05)
+        self.assertTrue(dense.add("/Arm/finger", "/Shelf/canister", 1.000))
+        self.assertFalse(dense.add("/Arm/finger", "/Shelf/canister", 1.030))
+        self.assertTrue(dense.add("/Arm/finger", "/Shelf/canister", 1.117))  # the touch 2.0 s would have hidden
+        every_event = diag.ContactPairLog(every_s=0.0)
+        self.assertTrue(all(every_event.add("/Arm/finger", "/Shelf/canister", 1.0 + i / 60) for i in range(3)))
+        source = (Path(__file__).resolve().parents[1] / "standalone" / "pharmacy_stage.py").read_text()
+        self.assertIn("every_s=args.contact_log_every_s", source)  # the argument reaches the watcher
+
     def test_rail_reads_as_two_axes(self):
         from p3sim import layout
 
@@ -1522,6 +1541,34 @@ class BaseSceneTests(unittest.TestCase):
             self.assertEqual(["/World/P3Base/Scene/Marker"],
                              [str(t) for t in node.GetRelationship("inputs:conveyorPrim").GetTargets()])
 
+    def test_add_base_scene_reports_active_articulation_roots(self):
+        try:
+            from pxr import Usd, UsdGeom, UsdPhysics
+        except ImportError:
+            self.skipTest("usd-core not installed")
+        import tempfile
+
+        from p3sim import base_scene
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base_path = Path(tmp) / "base.usda"
+            base = Usd.Stage.CreateNew(str(base_path))
+            world = UsdGeom.Xform.Define(base, "/World")
+            base.SetDefaultPrim(world.GetPrim())
+            for name in ("ridgeback", "old_arm", "shelf"):
+                UsdGeom.Xform.Define(base, f"/World/{name}")
+            for name in ("ridgeback", "old_arm"):
+                UsdPhysics.ArticulationRootAPI.Apply(base.GetPrimAtPath(f"/World/{name}"))
+            base.GetRootLayer().Save()
+            stage = Usd.Stage.CreateInMemory()
+            UsdGeom.Xform.Define(stage, "/World")
+            info = base_scene.add_base_scene(stage, str(base_path), (0.0, 0.0, 0.0, 0.0), ["old_arm"])
+        self.assertEqual(["ridgeback"], info["articulations"])  # the deactivated one is not reported
+
+    def test_stage_warns_about_scene_articulations(self):
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        self.assertIn('WARN base_scene articulations this stage does not drive: {info[\'articulations\']}', source)
+
     def test_hospital_scene_layer_report(self):
         try:
             import pxr  # noqa: F401
@@ -1565,8 +1612,8 @@ class HospitalPresetTests(unittest.TestCase):
         self.assertEqual([], STAGE.validate(args))
         self.assertEqual(list(base_scene.HOSPITAL_ORIGIN_A), args.pharmacy_origin)
         self.assertEqual([0.25, 13.3, 0.0, 0.0], args.pharmacy_origin)
-        self.assertIn("manipulator", args.base_deactivate)  # M0617 off (M0609 기준)
-        self.assertEqual(51, len(args.base_deactivate))
+        self.assertNotIn("manipulator", args.base_deactivate)  # M0617 is no longer in the scene (b9ba0d6)
+        self.assertEqual(50, len(args.base_deactivate))
         self.assertEqual(22, sum(1 for p in args.base_deactivate if p.startswith("Conveyor/")))  # scene belt graphs
         self.assertEqual(22, len(args.base_rigid_off))  # scene belt bodies
         v2 = vars(STAGE.parse_args(["--preset", "demo-ros-refill-v2"]))
@@ -1608,12 +1655,16 @@ class HospitalPresetTests(unittest.TestCase):
         from p3sim import base_scene
 
         layer = Sdf.Layer.FindOrOpen(str(STANDALONE.parent / "scenes" / "hospital_layout.usda"))
-        in_layer = [p for p in base_scene.HOSPITAL_DEACTIVATE + base_scene.HOSPITAL_RIGID_OFF
-                    if layer.GetPrimAtPath(f"/World/{p}")]
-        # Environment/hospital/* and the sorters live in referenced assets; the layer itself holds M0617 and the
-        # 20 ConveyorBeltGraph* prims (the full list was checked on the prepared scene, README).
-        self.assertIn("manipulator", in_layer)
-        self.assertEqual(20, sum(1 for p in in_layer if "/ConveyorBeltGraph" in p))
+        listed = base_scene.HOSPITAL_DEACTIVATE + base_scene.HOSPITAL_RIGID_OFF
+        specs = {p: layer.GetPrimAtPath(f"/World/{p}") for p in listed}
+        self.assertEqual([], [p for p, spec in specs.items() if not spec])  # every listed path has a spec in the layer
+        self.assertFalse(layer.GetPrimAtPath("/World/manipulator"))  # M0617 left the scene in b9ba0d6 (#233)
+        defined = [p for p, spec in specs.items() if spec.specifier == Sdf.SpecifierDef]
+        self.assertEqual(20, sum(1 for p in defined if "/ConveyorBeltGraph" in p))
+        self.assertEqual(22, len(defined))  # + the 2 east wall pieces
+        # The other 50 are "over" specs on prims of the referenced hospital/conveyor assets: that the assets still hold
+        # them needs the assets (prepared scene, hospital_scene_check.py), not this layer.
+        self.assertEqual(50, len(listed) - len(defined))
 
 
 class WindowHalfTests(unittest.TestCase):

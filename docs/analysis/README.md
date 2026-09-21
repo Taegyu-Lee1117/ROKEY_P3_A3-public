@@ -10,6 +10,10 @@ verified는 검토한 범위의 결론이다. 다른 환경 적용은 재검증�
 
 | 문서 | 무엇 |
 | --- | --- |
+| [2026-09-20-jaebeom-status-bottlenecks-codex-review.md](2026-09-20-jaebeom-status-bottlenecks-codex-review.md) | main·시연 태그·#383 대조, P32·INT-3·주행/관측/증거 병목, 시연 및 최종 통합 진행 순서 |
+| [2026-09-20-jaebeom-pegasus-codex-review.md](2026-09-20-jaebeom-pegasus-codex-review.md) | Pegasus 보고서 검증과 STAT 비행·Pod 인계·단계별 검증 계획 보강 |
+| [2026-09-19-jaebeom-world-integration-codex-review.md](2026-09-19-jaebeom-world-integration-codex-review.md) | 빈월드·세준 병원 씬 통합 제안 대조, #215 좌표 결정·#233 분기 벨트·문 통과 기준 검토 |
+| [2026-09-19-ur5-delivery-codex-review.md](2026-09-19-ur5-delivery-codex-review.md) | UR5 배송 계획 재검토 R1–R9, 목적지·물품 위치·제어권 계약, 설계 이미지 4종과 T01–T10. #232 |
 | [2026-09-18-jaebeom-module-path-codex-review.md](2026-09-18-jaebeom-module-path-codex-review.md) | 모듈 운반 지시문 검토, 후보 전체 경로 시간 비교, LIN·파지·외축 정지 인터록. 선택형 Isaac 후보 |
 | [node-topology-v1.md](node-topology-v1.md) | AMR 1대 v1 의 노드 수 추정, 작성자·제어 소유권 점검(정적) |
 | [communication-state-inventory-v1.md](communication-state-inventory-v1.md) | 토픽·서비스·액션의 노드별 연결과 운영 상태(정적 구현 목록) |

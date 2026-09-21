@@ -1,4 +1,4 @@
-"""L2. isaac_adapter 하나와 대본대로 답하는 Isaac 자리(probe). 시한·불일치·형식 오류·stamp·epoch 옮김.
+"""L2. isaac_adapter 하나와 대본대로 답하는 Isaac 자리(probe). 시한·다른 요청의 응답·형식 오류·stamp·epoch 옮김.
 
 probe 가 Isaac 쪽 JSON 토픽을 직접 주고받는다. 표의 예시 문자열(test_isaac_json)을 그대로 보낸다.
 
@@ -9,6 +9,7 @@ fixture 는 테스트 전에 probe 와 어댑터의 모든 토픽이 양방향�
 """
 
 import contextlib
+import json
 import threading
 import time
 
@@ -22,7 +23,7 @@ from std_msgs.msg import Header, String
 
 from rokey_p3_bringup import isaac_json
 from rokey_p3_bringup.isaac_adapter import IsaacAdapter
-from rokey_p3_interfaces.msg import BeltState, Event
+from rokey_p3_interfaces.msg import BeltObservation, BeltState, Event, GripperCommand, GripperState
 from rokey_p3_interfaces.srv import Dispense, Reset
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
 from l2_discovery import wait_for_discovery
@@ -36,9 +37,25 @@ RESET_TIMEOUT_S = 0.8
 class IsaacProbe(Node):
     """Isaac 자리. answer(topic, request_dict) 가 돌려준 문자열(또는 None 이면 무응답)을 응답으로 낸다."""
 
-    def __init__(self, listen=True):
+    def __init__(self, listen=True, observation=False, gripper=False):
         super().__init__('isaac_probe')
         self.answer = lambda topic, request: None
+        self.observations = []
+        self.observation_pub = self.observation_sub = None
+        if observation:
+            self.observation_pub = self.create_publisher(String, '/isaac/pharmacy/belt_observation', heartbeat_qos())
+            self.observation_sub = self.create_subscription(
+                BeltObservation, '/pharmacy/belt/observation', self.observations.append, heartbeat_qos())
+        self.gripper_states, self.gripper_commands = [], []
+        self.gripper_pub = self.gripper_sub = self.command_pub = self.command_sub = None
+        if gripper:
+            self.gripper_pub = self.create_publisher(String, '/isaac/amr_1/gripper/state', heartbeat_qos())
+            self.gripper_sub = self.create_subscription(
+                GripperState, '/amr_1/gripper/state', self.gripper_states.append, heartbeat_qos())
+            self.command_pub = self.create_publisher(GripperCommand, '/amr_1/gripper/command_seq', reliable_qos(10))
+            self.command_sub = self.create_subscription(
+                String, '/isaac/amr_1/gripper/command_seq', lambda m: self.gripper_commands.append(m.data),
+                reliable_qos(10))
         self.requests = []
         self.belts = []
         self.events = []
@@ -113,11 +130,22 @@ def matching_checks(probe, pick_notice):
     if pick_notice:
         matched.append(('어댑터 → probe /isaac/pharmacy/pick_notice',
                         lambda: probe.notice_sub.get_publisher_count() >= 1))
+    if probe.observation_pub is not None:
+        matched.append(('probe → 어댑터 /isaac/pharmacy/belt_observation',
+                        lambda: probe.observation_pub.get_subscription_count() >= 1))
+        matched.append(('어댑터 → probe /pharmacy/belt/observation',
+                        lambda: probe.observation_sub.get_publisher_count() >= 1))
+    if probe.gripper_pub is not None:
+        matched += [
+            ('probe → 어댑터 /isaac/amr_1/gripper/state', lambda: probe.gripper_pub.get_subscription_count() >= 1),
+            ('어댑터 → probe /amr_1/gripper/state', lambda: probe.gripper_sub.get_publisher_count() >= 1),
+            ('probe → 어댑터 /amr_1/gripper/command_seq', lambda: probe.command_pub.get_subscription_count() >= 1),
+            ('어댑터 → probe /isaac/amr_1/gripper/command_seq', lambda: probe.command_sub.get_publisher_count() >= 1)]
     return matched
 
 
 @contextlib.contextmanager
-def adapter(listen=True, pick_notice=True, extra=()):
+def adapter(listen=True, pick_notice=True, extra=(), belt_observation=False, gripper=False):
     assert_no_leftovers()
     rclpy.init()
     executor = MultiThreadedExecutor(num_threads=8)
@@ -127,8 +155,10 @@ def adapter(listen=True, pick_notice=True, extra=()):
         nodes.append(IsaacAdapter(parameter_overrides=[
             Parameter('dispense_timeout_s', value=DISPENSE_TIMEOUT_S),
             Parameter('reset_timeout_s', value=RESET_TIMEOUT_S),
-            Parameter('pick_notice', value=pick_notice), *extra]))
-        probe = IsaacProbe(listen=listen)
+            Parameter('pick_notice', value=pick_notice),
+            Parameter('belt_observation', value=belt_observation),
+            Parameter('gripper_command_seq', value=gripper), *extra]))
+        probe = IsaacProbe(listen=listen, observation=belt_observation, gripper=gripper)
         probe.adapter = nodes[0]
         nodes.append(probe)
         for node in nodes:
@@ -183,11 +213,28 @@ def test_dispense_failures_become_a_rejection_within_the_timeout(case):
             probe.answer = lambda topic, r: answers[case](r)
         elapsed, response = probe.call(probe.dispense, dispense_request())
 
+    # other_order 도 기다리는 요청이 없는 응답이라 버리고 시한까지 기다린다. 앞 주문의 늦은 응답일 수 있어서다.
     assert (response.accepted, response.message) == (False, 'not_ready')
-    if case == 'other_order':
-        assert elapsed < DISPENSE_TIMEOUT_S, f'불일치는 바로 거부해야 한다({elapsed:.2f} s)'
-    else:
-        assert DISPENSE_TIMEOUT_S * 0.8 <= elapsed <= DISPENSE_TIMEOUT_S + 1.0, f'{elapsed:.2f} s'
+    assert DISPENSE_TIMEOUT_S * 0.8 <= elapsed <= DISPENSE_TIMEOUT_S + 1.0, f'{elapsed:.2f} s'
+
+
+def test_a_late_answer_for_the_previous_order_does_not_answer_the_next():
+    """request_id 는 트립 ID 라 한 트립의 주문이 같은 값을 쓴다. 앞 주문의 늦은 응답이 다음 주문을 거부로 채우면
+    Isaac 이 실제로 받은 다음 주문의 응답은 버려진다(orchestrator 는 재호출하고 벨트는 이미 점유)."""
+    with adapter() as probe:
+        probe.answer = lambda topic, r: None
+        _, first = probe.call(probe.dispense, dispense_request('r002-0001', 'ord-0001'))
+
+        def late_then_right(topic, r):
+            probe.dispense_response.publish(String(data=isaac_json.dispense_response('r002-0001', 'ord-0001', True)))
+            return isaac_json.dispense_response(r['request_id'], r['order_id'], True)
+
+        probe.answer = late_then_right
+        elapsed, second = probe.call(probe.dispense, dispense_request('r002-0001', 'ord-0002'))
+
+    assert (first.accepted, first.message) == (False, 'not_ready')
+    assert (second.accepted, second.message) == (True, '')
+    assert elapsed < DISPENSE_TIMEOUT_S, f'{elapsed:.2f} s'
 
 
 def test_empty_request_id_is_not_sent():
@@ -399,3 +446,117 @@ def test_no_warning_while_isaac_listens():
         seen = (probe.adapter.missing_warnings, probe.adapter.recovered_notices, probe.adapter.isaac_missing)
 
     assert seen == (0, 0, False)
+
+
+# 계약 11.6 BeltObservation(opt-in) ------------------------------------------------------------
+
+def observation(epoch=1, seq=10, **fields):
+    values = {'request_id': 'r001-0001', 'order_id': 'ord-0001', 'mode': 2, 'occupancy': 2, 'pouch_zone': 2,
+              'pouch_motion': 2, 'belt_command_applied': 2, **fields}
+    return String(data=isaac_json.belt_observation(123, 450000000, epoch, seq, **values))
+
+
+def send_observation(probe, message, counter):
+    """하나 보내고 옮겨졌거나 버려질 때까지 기다린다(H 는 depth 1 이라 연달아 보내면 덮인다)."""
+    before = counter()
+    probe.observation_pub.publish(message)
+    wait_until(lambda: counter() > before, 3.0, '관측이 옮겨지거나 버려지지 않았다')
+
+
+def handled(probe):
+    return len(probe.observations) + sum(v for k, v in probe.adapter.dropped.items() if k.startswith('observation_'))
+
+
+def test_belt_observation_is_off_by_default():
+    with adapter() as probe:
+        time.sleep(0.3)
+        subscribers = probe.count_subscribers('/isaac/pharmacy/belt_observation')
+        publishers = probe.count_publishers('/pharmacy/belt/observation')
+    assert (subscribers, publishers) == (0, 0)
+
+
+def test_belt_observation_is_converted_field_by_field():
+    with adapter(belt_observation=True) as probe:
+        send_observation(probe, observation(), lambda: handled(probe))
+        [out] = list(probe.observations)
+    assert (out.header.stamp.sec, out.header.stamp.nanosec) == (123, 450000000)
+    assert (out.epoch, out.seq, out.request_id, out.order_id) == (1, 10, 'r001-0001', 'ord-0001')
+    assert (out.mode, out.occupancy, out.pouch_zone, out.pouch_motion, out.belt_motion, out.belt_command_applied) == (
+        BeltObservation.MODE_SIM_SENSOR, BeltObservation.OCCUPANCY_OCCUPIED, BeltObservation.ZONE_END,
+        BeltObservation.MOTION_STOPPED, BeltObservation.MOTION_UNKNOWN, BeltObservation.APPLIED_STOP)
+
+
+def test_belt_observation_drops_are_counted_and_nothing_else_is_passed():
+    """형식 오류·epoch 0·seq 역행·이전 epoch 는 버리고 센다. 같은 seq 반복과 다음 epoch 는 옮긴다."""
+    with adapter(belt_observation=True) as probe:
+        count = lambda: handled(probe)  # noqa: E731
+        send_observation(probe, observation(seq=10), count)
+        send_observation(probe, observation(seq=9), count)                     # 역행
+        send_observation(probe, observation(seq=10), count)                    # 같은 표본 반복은 옮긴다
+        send_observation(probe, observation(epoch=0, seq=11), count)           # epoch 를 추측하지 않는다
+        send_observation(probe, String(data='{"v":1}'), count)                 # 형식 오류
+        send_observation(probe, observation(mode=7), count)                    # enum 범위 밖
+        send_observation(probe, observation(epoch=2, seq=1), count)            # 새 epoch 는 seq 가 작아도 옮긴다
+        send_observation(probe, observation(epoch=1, seq=99), count)           # 이미 옮긴 epoch 2 보다 이전
+        passed = [(o.epoch, o.seq) for o in probe.observations]
+        dropped = {k: v for k, v in probe.adapter.dropped.items() if k.startswith('observation_')}
+    assert passed == [(1, 10), (1, 10), (2, 1)]
+    assert dropped == {'observation_malformed': 2, 'observation_bad_epoch': 1, 'observation_stale_epoch': 1,
+                       'observation_seq_regression': 1}
+
+
+
+# 계약 11.6 GripperState·GripperCommand(opt-in) ------------------------------------------------
+
+def test_gripper_relay_is_off_by_default():
+    with adapter() as probe:
+        time.sleep(0.3)
+        counts = (probe.count_subscribers('/isaac/amr_1/gripper/state'), probe.count_publishers('/amr_1/gripper/state'),
+                  probe.count_subscribers('/amr_1/gripper/command_seq'),
+                  probe.count_publishers('/isaac/amr_1/gripper/command_seq'))
+    assert counts == (0, 0, 0, 0)
+
+
+def test_gripper_state_is_converted_and_bad_states_are_dropped():
+    def state(epoch=1, seq=10, last=0, value=2):
+        return String(data=isaac_json.gripper_state(124, 0, epoch, seq, last, state=value, mode=1))
+
+    with adapter(gripper=True) as probe:
+        count = lambda: len(probe.gripper_states) + sum(  # noqa: E731
+            v for k, v in probe.adapter.dropped.items() if k.startswith('gripper_state_'))
+        for message in (state(seq=10, last=3), state(seq=9), state(epoch=0), String(data='{"v":1}'),
+                        state(value=5), state(epoch=2, seq=1), state(epoch=1, seq=50)):
+            before = count()
+            probe.gripper_pub.publish(message)
+            wait_until(lambda b=before: count() > b, 3.0, '그리퍼 상태가 옮겨지거나 버려지지 않았다')
+        passed = [(s.epoch, s.seq, s.last_applied_command_seq, s.state, s.mode) for s in probe.gripper_states]
+        dropped = {k: v for k, v in probe.adapter.dropped.items() if k.startswith('gripper_state_')}
+    assert passed == [(1, 10, 3, GripperState.STATE_HELD, GripperState.MODE_VIRTUAL),
+                      (2, 1, 0, GripperState.STATE_HELD, GripperState.MODE_VIRTUAL)]
+    assert dropped == {'gripper_state_malformed': 2, 'gripper_state_bad_epoch': 1, 'gripper_state_stale_epoch': 1,
+                       'gripper_state_seq_regression': 1}
+
+
+def test_gripper_command_is_passed_to_isaac_unless_its_epoch_is_zero_or_old():
+    def command(epoch, seq, close=True):
+        msg = GripperCommand(epoch=epoch, command_seq=seq, close=close)
+        msg.header.stamp = Time(sec=124, nanosec=0)
+        return msg
+
+    with adapter(gripper=True) as probe:
+        count = lambda: len(probe.gripper_commands) + sum(  # noqa: E731
+            v for k, v in probe.adapter.dropped.items() if k.startswith('gripper_command_'))
+        for message in (command(1, 1), command(1, 1), command(0, 2)):         # 같은 seq 도 옮긴다(멱등은 Isaac)
+            before = count()
+            probe.command_pub.publish(message)
+            wait_until(lambda b=before: count() > b, 3.0, '명령이 옮겨지거나 버려지지 않았다')
+        probe.event_pub.publish(Event(name=Event.RESET_DONE, epoch=2, robot_id='orchestrator'))
+        wait_until(lambda: probe.adapter._epoch == 2, 3.0, '어댑터 epoch 가 2 가 되지 않았다')
+        before = count()
+        probe.command_pub.publish(command(1, 3))                                # 이전 epoch
+        wait_until(lambda: count() > before, 3.0, '이전 epoch 명령이 버려지지 않았다')
+        sent = [json.loads(text) for text in probe.gripper_commands]
+        dropped = {k: v for k, v in probe.adapter.dropped.items() if k.startswith('gripper_command_')}
+    assert [(c['epoch'], c['command_seq'], c['close'], c['stamp']) for c in sent] == [
+        (1, 1, True, {'sec': 124, 'nanosec': 0})] * 2
+    assert dropped == {'gripper_command_bad_epoch': 1, 'gripper_command_stale_epoch': 1}

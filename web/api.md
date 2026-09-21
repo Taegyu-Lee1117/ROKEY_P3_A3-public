@@ -75,6 +75,7 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
 | `code` | `detail` |
 |---|---|
 | `refill_in_progress` | `item_id`(무엇이 보충 중인가), `order_id` |
+| `insufficient_stock` | `item_id`·`requested`·`available`(대표 한 건) + **`shortages`**(모자란 것 전부) |
 | `bad_mode_for_orders` | `mode`, `order_count` |
 | `unknown_or_used_order` | `order_id` |
 | `bad_destination` | `destination_id` |
@@ -100,6 +101,7 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
 | 409 | `bad_destination` | `destination_id` 가 구역 ID 모양이 아니다 |
 | 409 | `unknown_or_used_order` | 주문 풀에 없거나 이미 쓰인 `order_id` |
 | 409 | `refill_in_progress` | 그 약품이 재고 0 이거나 PAUSED 다 |
+| 409 | `insufficient_stock` | 요청한 개수가 가용 재고보다 많다 |
 | 409 | `trip_in_progress` | 진행 중 트립이 있다 |
 | 409 | `barrier_running` | 리셋 barrier 중이거나, `RESET_DONE` 뒤 3.5 s 가 안 지났다 (§1.4) |
 | 409 | `rejected` | 그 밖 — **실물에서 사유 없이 거부된 경우가 여기로 온다** |
@@ -111,6 +113,7 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
 | `trip_in_progress` — 곧 끝난다 | `bad_request`, `bad_mode_for_orders` |
 | `barrier_running` — 곧 끝난다 | `empty_orders`, `bad_destination` |
 | `refill_in_progress` — **얼마나 걸릴지 모른다**(아래) | `duplicate_request_id`, `unknown_or_used_order` |
+| `insufficient_stock` — 보충이 끝나면 풀린다 | |
 
 **`refill_in_progress` 는 버튼을 잠그는 데 쓰지 마라.** 보충은 28-34 sim s 이고 **실패할 수
 있다.** 실패하면 잠긴 버튼이 영영 안 풀리고, 사람은 눌러 볼 수단조차 잃는다. 버튼은 열어 두고
@@ -855,6 +858,7 @@ ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset "{epoch: 0}"
 | 6 | 주문 풀에 없다 | `unknown_or_used_order` |
 | 7 | 이미 쓴 주문 | `unknown_or_used_order` |
 | 7.5 | **그 약품이 재고 0·PAUSED** | `refill_in_progress` |
+| 7.6 | **요청 개수 > 가용 재고** | `insufficient_stock` |
 | 8 | 진행 중 트립 | `trip_in_progress` |
 
 예: 트립이 열려 있고 주문도 이미 쓰였다면 **`unknown_or_used_order`** 가 나온다(7이 8보다 앞).
@@ -875,6 +879,46 @@ snapshot 의 `dispenser` 만 본다:
 > **왜 막나**: orchestrator 는 이 요청을 **수락한 뒤** 적재에서 `ABORT`(reason `out_of_stock`)로
 > 끝낸다. 실습8 에서 `web-0002`(`ord-0003` amox)가 201.767 → 202.950, **1.2 s 만에** 그렇게
 > 죽었다. 사람이 보기엔 "넣었는데 갑자기 죽었다" 다. 미리 막으면 그 자리에서 이유를 말할 수 있다.
+
+#### `insufficient_stock` — 묶음 안에서 서로 잡아먹는 것
+
+`refill_in_progress` 는 **요청 시점에 이미 재고 0** 인 품목만 막는다. **묶음 안에서 주문들이
+서로 잡아먹는 것은 못 막는다.**
+
+> 실습9: amox 재고가 **1** 인데 묶음에 amox 주문이 **2개** 들어갔다. 앞의 것이 마지막 1개를 쓰고
+> `REFILL_REQUESTED` 가 나갔고, 뒤의 `ord-0003` 은 `ABORT`(reason `out_of_stock`)로 끝났다.
+> 시연 화면에 `주문 중단 — ord-0003 (사유: out_of_stock)` **error 알람이 남는다.**
+
+요청한 주문들을 **품목별로 세서**, 그 품목의 **활성 슬롯 `count` 합**보다 많으면 거부한다.
+판단 근거는 snapshot 의 `dispenser` 뿐이고, **슬롯에 아예 없는 품목은 막지 않는다**(§7.2 의
+`refill_in_progress` 와 같은 원칙 — 모르는 것으로 거부하지 않는다).
+
+**모자란 것을 전부 싣는다.** 한 건만 말하면, 두 품목이 모자랄 때 운영자가 하나를 빼고 다시
+보내 **두 번째 거부를 받는다.**
+
+```json
+{"error": {"code": "insufficient_stock",
+           "message": "재고 부족 — drug-amox 2개 필요, 1개 가능 (그 밖에 drug-ibu 2/1)",
+           "detail": {"item_id": "drug-amox", "requested": 2, "available": 1,
+                      "shortages": [{"item_id": "drug-amox", "requested": 2, "available": 1},
+                                    {"item_id": "drug-ibu",  "requested": 2, "available": 1}]}}}
+```
+위 세 키는 **`shortages[0]` 과 같다**(대표 한 건). `shortages` 는 **품목 이름 순**이라 같은 요청이
+매번 같은 순서를 낸다.
+
+| | |
+|---|---|
+| `requested` 의 단위 | **주문 수**다. **지금은 1주문 = 1개**다 — `order_pool.yaml` 의 주문에 수량 필드가 없다(§7.3). 수량이 생기면 이 문장을 같이 고쳐야 한다 |
+| `available` 의 시점 | **거부를 만든 그 순간**의 `dispenser` 값. 보충이 돌고 있으면 읽는 사이에 바뀐다 |
+
+> **기본 풀로는 이 거부를 만들 수 없다.** `order_pool.yaml` 은 주문이 4건인데 시작 재고가
+> 그보다 많아서 모자랄 수가 없고, 재고가 0 으로 떨어지면 `refill_in_progress` 가 먼저 잡는다.
+> 실물에서는 **재고가 줄어든 뒤에** 난다(실습9 는 amox 가 1 이었다).
+> **확인하려면 `--order-pool` 로 재고보다 주문이 많은 풀을 넣어라** — 그래야 조건이 만들어진다.
+
+**`out_of_stock`(ABORT)과 같은 현상의 앞뒤다.** `insufficient_stock` 은 **넣기 전에 막은 것**,
+`out_of_stock` 은 **돌다가 죽은 것**이다. 운영자가 할 일이 다르므로 이름을 나눴다 — 앞은
+"주문을 빼거나 보충을 기다린다", 뒤는 "이미 실패했으니 기록을 본다".
 
 #### `bad_mode_for_orders` — 왜 필요한가
 
@@ -910,6 +954,12 @@ snapshot 의 `dispenser` 만 본다:
 > 프론트는 §7.4 의 후보 목록에 없는 목적지를 고를 때 **경고를 보여 주는 편이 좋다.**
 
 #### 1인·긴급은 목적지를 풀에서 자동으로 채운다
+
+> **그래서 1인·긴급에서는 위 정규식 검사가 사실상 걸리지 않는다.** 덮어쓰기가 검사보다
+> 먼저 일어나므로, 모양이 틀린 `destination_id` 를 보내도 풀의 침상으로 바뀌어 **수락된다.**
+> **풀에 그 주문의 침상이 없을 때만** 보낸 값이 그대로 쓰이고 검사에 걸린다.
+> 이것은 **의도가 아니라 알려진 구멍**이다 — 보낸 값이 틀렸는데 아무도 말해 주지 않는다.
+> 고치는 방향은 "보낸 값이 비어 있지 않으면 모양을 검사한다" 이고, 별도 PR 로 다룬다.
 
 **1인(`mode 0`)·긴급(`mode 1`)의 실제 목적 침상은 요청의 `destination_id` 가 아니라
 주문 풀의 환자→`bed` 매핑이 우선한다.** 서버가 자동으로 바꿔 넣는다.

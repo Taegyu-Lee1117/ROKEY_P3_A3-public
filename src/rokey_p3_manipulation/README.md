@@ -22,11 +22,39 @@ M0609 의 USD·URDF·Lula robot description YAML 은 [sim README 의 9/17 자산
     `/<robot>/hand_camera/pouches`, `/<robot>/hand_camera/tag_reads`, `/pharmacy/belt`, `/events`
   - 파라미터(기본값). 프레임 이름·오프셋·거리는 **마스터에서 확인**하고 덮는다.
     - `robot_id`(`amr_1`), `joint_names`(`shoulder_pan_joint` 등 UR5 표준 6개), `home_joint_positions`(0 × 6), `home_tolerance_rad`(`0.05`)
-    - `joint_limits_low/high`(±2π × 6), `command_rate_hz`(`20.0`), `max_joint_speed`(`0.5`)
+    - `joint_limits_low/high`(**Isaac 자산 한계**: elbow 만 ±π, 나머지 ±2π). 파라미터가 자산보다 넓으면 좁힌다
+      (`ur5_kinematics.intersect_limits`, 넓히는 방향으로는 안 덮인다). 자산 한계는 9/20 L3 의 `dof` 줄·`ur5.urdf` 에서 왔다.
+      제원(±2π)만 믿고 푼 해는 PhysX 가 조용히 잘라 관절이 목표에 영영 못 간다. M0609 의 `URDF_LIMITS_RAD` 와 같은 규칙이다.
+    - `command_rate_hz`(`20.0`), `max_joint_speed`(`0.5`)
     - `arm_base_frame`, `deck_slot_frame_prefix`, `cabinet_frame`, `tool_frame`, `hand_camera_frame`(모두 빈 값)
     - `pick_timeout_s`(`60.0`, 계약 7절), `detection_timeout_s`(`5.0`), `detection_max_age_s`(`1.0`, 계약 2.4절), `approach_height_m`(`0.10`)
     - `grasp_z_offset_m`·`place_z_offset_m`(`0.0`), `grasp_settle_s`(`0.5`), `release_settle_s`(`0.3`)
     - `scan_timeout_s`(`30.0`, 계약 7절), `tag_standoff_m`(`0.0`. 0 이면 `ScanTag` 를 시도하지 않고 `UNREADABLE`)
+  - 선택(opt-in) `arm_clear_of_belt`(계약 11.6): `arm_clearance_enabled`(`false`). 켜면 `/<robot>/arm/clear_of_belt`(`ArmClearance`,
+    `arm_clearance_rate_hz` 10 Hz)를 내고 `/<robot>/gripper/state`(`GripperState`)를 받는다. 끄면 토픽·구독을 만들지 않는다.
+    - 판정은 `belt_lane_clearance.judge`: 실측 `joint_states` FK 의 링크 6 + 공구 + 파지물 vs 통로 상자 → UNKNOWN/CLEAR/INTRUDING.
+    - 기하 파라미터는 **기본값이 없다**(비었거나 음수 = 미설정 → UNKNOWN): `arm_clearance_lane_frame`, `arm_clearance_lane_lower/upper`(3),
+      `arm_clearance_link_radii`(6), `arm_clearance_tool_length_m`, `arm_clearance_tool_radius_m`, `arm_clearance_payload_size/center`(3).
+      `arm_clearance_region` 은 로그용 이름이다.
+    - epoch = 마지막 `RESET_DONE`(리셋 전 1). 이벤트를 하나도 못 받았으면 내지 않고, barrier 중에는 UNKNOWN. seq 는 joint_states stamp 가 앞으로 갔을 때만 +1.
+    - 파지 여부는 `GripperState` 로만 본다(Bool `holding` 은 쓰지 않는다). 모르면 링크·공구가 이미 닿을 때만 INTRUDING, 아니면 UNKNOWN.
+    - **L3 에서 FK↔TCP 대조 전에는 CLEAR 를 다음 배출 허가의 근거로 쓰지 않는다.**
+  - 선택(opt-in) 흡착 관측 `gripper_observation`(`bool` 기본 | `state`, 계약 11.6). `state` 면:
+    - 명령을 기존 `gripper/command`(Bool)와 `/<robot>/gripper/command_seq`(`GripperCommand`)에 같은 값으로 낸다.
+      `command_seq` 는 epoch(마지막 `RESET_DONE`, 리셋 전 1)마다 1 부터 명령마다 +1. epoch 를 모르면 내지 않는다.
+    - 흡착 확인 = `GripperState` HELD ∧ `last_applied_command_seq ≥ 닫기 seq`. 명령 전의 HELD 는 파지가 아니다.
+      해제 확인 = RELEASED ∧ `last_applied ≥ 열기 seq` 뒤에만 `POUCH_LOADED/PLACED` 를 낸다.
+    - 닫기 적용 뒤 RELEASED 는 `dropped`(이송 중) 또는 `grasp_failed`(파지 중). 관측이 없거나 오래됐거나 다른 epoch 면
+      **관측 소실**이라 멈추고 `timeout` + detail 로 닫는다(계약 outcome 에 관측 소실 값이 아직 없다).
+    - 기존 Bool `holding` 으로는 판정하지 않는다. `bool`(기본)은 이전과 같다.
+  - 선택(opt-in) 칸 안착 확인 `placement_check_enabled`(`false`, 계약 11.4 제안). `gripper_observation: state` 가 필요하다(아니면 기동 거부).
+    - 해제 확인 뒤 손 카메라를 놓을 곳 프레임(`deck_slot_N` 또는 보관함, 원점 = 물체가 놓이는 윗면의 중심) 위
+      `placement_view_standoff_m` 로 옮겨, `placement_timeout_s`(sim) 동안 "해제 명령 뒤 stamp ∧ QR = goal 주문 ∧ 위치가
+      `placement_slot_box_m`/`placement_cabinet_box_m` 상자 안(가장자리는 밖)"인 검출을 기다린다. 있을 때만 `POUCH_LOADED/PLACED`.
+    - 확인하지 못하면 outcome `dropped`(detail `placement_unconfirmed: …`)로 닫는다. trip_fsm 이 재시도하지 않는 유일한 기존 값이라서다
+      (즉시 ABORT). 결정 16번 전 임시 매핑이고, 이 경로를 켠 run 의 "낙하" 집계에는 안착 미확인이 섞인다(detail 로 나눠 센다).
+    - 치수·거리·시한은 **기본값이 없다**(미설정이면 모든 픽이 안착 미확인). `tool_frame` 도 필요하다.
+    - **관측 자세 이동은 충돌 검증이 없다. L3 에서 촬영 자세를 확인하기 전에는 켜지 않는다.**
 - **종료(`destroy_node`·SIGINT)는 리셋이 아니다**(orchestrator #111 과 같은 규칙). `arm`·`m0609_arm` 둘 다 `destroy_node` 가 먼저 `close()` 를 부른다.
   실행 중 `PickPouch`·`ScanTag`·`Refill` 은 대기·이동이 곧바로 끝나 abort 로 닫고(PickPouch outcome 은 `timeout`), 홈 복귀도 멈춘다.
   그 뒤로는 관절·그리퍼 명령과 이벤트를 내지 않는다. **그리퍼는 그대로 둔다** — M0609 는 캐니스터를 쥔 채 멈출 수 있고 로그 한 줄에 남긴다.
@@ -331,11 +359,17 @@ v0·v1에서는 기본 false이고 명시적인 true는 기동 오류다. `scene
   | 7-a5 | `a39546f`(main `9f7ed04` + #195) | goal 4/4(카메라 세 뷰), `rail_overlap` 0, 로봇↔`Room` touch 0. 원통 넣기 때 원형 수납통 벽 접촉(0.10 시절) → #198 |
   | 7-b | `a94f06e`(main `1f2fabb` + #197 + #198) | `refill_soak` 300 s: 7/7 성공, 평균 46.37 s·최대 50.68 s(wall), 원통 39.3-43.0 s·모듈 49.2-50.7 s. `rail_overlap` 0, "레일이 밀려" 0, 수신 공백 최대 0.32 s |
   | 8 | 7-b 와 같다 | orchestrator 보충 3회 완주. `REFILL_REQUESTED` → `REFILL_DONE` 46.4-52.4 s, → `DISPENSER_RESUMED` 7.5-9.4 s 더(sim). 원통↔`RoundBin` touch 0.0076·0.0046 뿐 |
+  | 9 | `10c8e83`(#228 **전**) | 보충 45.5 s. 위 7-b·8 과 같은 범위다 |
+  | 10 | `419b20b`(#228 **포함**, master01) | `REFILL_REQUESTED` → `REFILL_DONE` 18.60-21.27 s(다른 한 건 29.70 s 는 앞 보충을 기다린 시간이 들어 있다). 단계 시간 합 21.47(원통 16단계)·23.68(모듈 15단계)·25.02 s. 수신 공백 0.20-0.23 s |
+  | 11 | `2c68b73` | 증거 실행 보충 21.33-23.05 s, 확정 대본 18.70-21.35 s |
 
+- 보충 한 번의 시간(#228 앞뒤)
+  - #228 전: 원통 약 40-46 s, 모듈 약 46-52 s(실습7-b·8·9). 원인은 명령 점 간격이 시계 계단에 묶인 것이었다(위 레일 절 "점은 흐른 sim 시간에 맞춰 낸다").
+  - #228 뒤: `REFILL_REQUESTED` → `REFILL_DONE` 18.6-21.4 s(실습10·11). 계획 기준 이론값(계산, 현재 테스트 장면, 80% 속도 사다리꼴)은 이동만 원통 16-18 s, 모듈 19-22 s 에 그리퍼 대기 0.8 s 다.
+  - **단계 시간 로그의 합은 `REFILL_REQUESTED` → `REFILL_DONE` 보다 크다.** `REFILL_DONE` 은 마지막 단계 끝(`_run_refill`)에서 나가고, 결과 전 홈 복귀는 그 뒤에 돈다.
+    복귀가 마지막 단계 값에 들어가 실습10 에서 약 3.7 s 차이였다(예: 꼬리 `insert 0.85, release 0.30, retreat 0.87, fold_back 6.10` 의 `fold_back` 은 fold_back 이동 + 복귀다).
+  - `DISPENSER_RESUMED` 는 `Refill` 결과 뒤에 나오고, 결과는 홈 복귀 뒤에 나온다(위 홈 복귀 규칙).
 - 알려진 문제
-  - 실습7-b·8 에서 보충 한 번이 원통 약 40-46 s, 모듈 약 46-52 s 였다. 계획 기준 이론값(계산, 현재 테스트 장면, 80% 속도 사다리꼴)은 이동만 원통 16-18 s, 모듈 19-22 s 에 그리퍼 대기 0.8 s 와 복귀 2.9-3.8 s 다.
-    차이의 대부분은 명령 점 간격이 시계 계단에 묶인 것이었다(위 레일 절 "점은 흐른 sim 시간에 맞춰 낸다"). 고친 뒤 master02 값은 실습9 에서 잰다.
-    `DISPENSER_RESUMED` 는 `Refill` 결과 뒤에 나오고, 결과는 홈 복귀 뒤에 나온다(위 홈 복귀 규칙).
   - 레일 부품 대부분에 스테이지 collision 이 없다. 그래서 겹침은 계획의 여유와 스테이지의 `rail_overlap` 기록으로만 본다(실습7 P15).
   - 계획 값의 근거는 Simu 장면(받침 0.55, 원형 수납통 0.12)이다. 세준 실제 USD 로 옮기면 후보(`rail_pick` 등)를 다시 찾아야 할 수 있다.
   - 보충 중 리셋이면 goal 을 취소한다(실습8: `Refill drug-amox: 취소됨. grasp_pose: 이동 실패`). 잡은 약통은 스테이지 리셋이 되돌린다.

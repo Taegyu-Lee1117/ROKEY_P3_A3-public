@@ -9,6 +9,7 @@ accepted 로 바꾸는 것은 팀 결정이다.
 이 패키지는 **orchestration 담당이 소유**한다. 필드를 바꾸려면
 [Git 가이드의 공용 파일 절차](../../docs/process/git-start-guide.md#공용-파일을-바꿔야-할-때)를 따른다.
 바꾼 메시지를 쓰는 생산자·소비자를 같은 PR에서 고친다.
+새 관측 타입(계약 11.6)의 상태 enum 은 모두 0 = UNKNOWN 이다. 기본값으로 만든 메시지는 "모름"이다.
 이름 추가는 호환이고 이름 변경·삭제는 v2 다([계약 9절](../../docs/architecture/delivery-contract-v1.md#9-변경롤백)).
 
 인터페이스 파일 안의 주석은 영어다. `rosidl` 이 `.idl` 을 ISO-8859-1 로 쓰기 때문에 한글 주석은 빌드를 깨뜨릴 수 있다.
@@ -27,6 +28,10 @@ accepted 로 바꾸는 것은 팀 결정이다.
 | `msg/DispenserSlot.msg`, `msg/DispenserStatus.msg` | 조제기 슬롯·상태 | 조제기 → 오케스트레이터 |
 | `msg/TagRead.msg` | QR 판독 결과 | perception → manipulation·오케스트레이터 |
 | `msg/PouchDetection.msg`, `msg/PouchDetectionArray.msg` | 봉투 검출 + QR | perception → manipulation |
+| `msg/BeltObservation.msg` | 벨트 관측(점유·봉투 운동·적용된 구동 명령, epoch·seq·mode). `/pharmacy/belt` 와 병행 | isaac → 오케스트레이터·manipulation |
+| `msg/GripperState.msg`, `msg/GripperCommand.msg` | 흡착 관측(HELD/RELEASED, VIRTUAL/PHYSICAL, 적용한 명령 seq)과 seq 붙은 흡착 명령. `gripper/holding`·`gripper/command` 와 병행 | isaac ↔ manipulation |
+| `msg/ArmClearance.msg` | 팔·도구·파지물이 통로 밖인가(CLEAR/INTRUDING) | manipulation → 오케스트레이터 |
+| `msg/DockingState.msg` | 도킹 공차 안인가. `base/stopped` 와 별개 | navigation → 오케스트레이터·manipulation |
 | `srv/Dispense.srv` | 봉투 1개 배출 | 오케스트레이터 → 조제기 |
 | `srv/Reset.srv` | 실행 사이 리셋 | 오케스트레이터 → sim |
 | `action/Deliver.action` | 요청 하나를 끝까지 | 발행기·GUI → 오케스트레이터 |

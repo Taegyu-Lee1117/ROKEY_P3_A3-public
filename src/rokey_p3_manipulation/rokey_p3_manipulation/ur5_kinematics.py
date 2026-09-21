@@ -27,6 +27,15 @@ UR5_DH = (
 # UR5 제원의 관절 범위. 자산이 다르면 노드 파라미터로 덮는다.
 UR5_JOINT_LIMITS = tuple((-2.0 * math.pi, 2.0 * math.pi) for _ in range(6))
 
+# Isaac 자산(`Isaac/Robots/UniversalRobots/ur5/ur5.usd`, 그 `ur5.urdf`)의 관절 한계.
+# **elbow 만 ±π 다.** 9/20 L3(실습12·12d) 의 `dof` 줄과 `ur5.urdf` 대조로 확인했다.
+# 제원(위 표)보다 좁으므로, 제원만 믿고 푼 해는 자산에서 잘린다. 자르는 쪽은 PhysX 라 조용히 일어난다.
+# 같은 일을 M0609 는 `m0609_kinematics.URDF_LIMITS_RAD` 로 이미 한다(그쪽은 J3 이 ±2.618).
+# 다른 자산을 쓰면 노드 파라미터로 덮는다. 넓히는 방향으로는 덮이지 않는다(`intersect_limits`).
+UR5_ASSET_LIMITS = tuple((-bound, bound) for bound in
+                         (2.0 * math.pi, 2.0 * math.pi, math.pi,
+                          2.0 * math.pi, 2.0 * math.pi, 2.0 * math.pi))
+
 # 관절 이름 기본값. `/amr_1/joint_states` 는 USD 조인트 이름 그대로라서
 # 실제 이름은 **마스터에서 확인**하고 노드 파라미터로 덮는다(계약 2.1절).
 UR5_JOINT_NAMES = (
@@ -124,6 +133,22 @@ def pose_error(current, target):
     position = target[:3, 3] - current[:3, 3]
     rotation = rotation_log(target[:3, :3] @ current[:3, :3].T)
     return np.concatenate([position, rotation])
+
+
+def intersect_limits(requested, asset=UR5_ASSET_LIMITS):
+    """요청한 한계와 자산 한계의 교집합. **넓히지 않는다**(M0609 `joint_limits_rad` 와 같은 규칙).
+
+    요청이 자산보다 넓으면 자산 쪽으로 좁힌다. 좁으면 그대로 둔다(운영상 더 좁게 쓰는 것은 막지 않는다).
+    자산 한계를 모르는 관절은 요청을 그대로 쓴다(`asset` 에 None 을 넣는다).
+    """
+    limits = []
+    for (low, high), bounds in zip(requested, asset, strict=True):
+        if bounds is None:
+            limits.append((float(low), float(high)))
+            continue
+        asset_low, asset_high = bounds
+        limits.append((max(float(low), float(asset_low)), min(float(high), float(asset_high))))
+    return tuple(limits)
 
 
 def clamp_to_limits(joints, limits=UR5_JOINT_LIMITS):

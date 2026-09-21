@@ -77,6 +77,8 @@ grep -m1 'preset=' /tmp/p3-demo-ros.log
 ```
 
 - `demo-ros` 가 바꾸는 기본값: `--mode ros --ros-refill-selfdemo --ros-pick-stand-in-s 5 --refill-loop 0`, `--rail-drive 1e5 1e4 5e4`. 명령줄에 적은 인자가 preset 보다 이긴다.
+- `--ur5` 와 preset 을 같이 쓰려면 `--ros-pick-stand-in-s 0` 을 명시한다. 그렇지 않으면 stage 가 기동을 거부한다(종료 코드 2).
+- `--ur5` 에서는 `pick_notice` 를 받아도 봉투를 치우지 않고 세기만 한다.
 - 첫 로그 줄 `[pharmacy_stage] preset=demo-ros resolved_args={…}` 로 띄운 값을 확인한다.
 - 자산 경로·주문 풀·도메인은 preset 에 없다. `P3_ASSETS`·`P3_REPO` 와 도메인 117 은 현장 값으로 준다.
 

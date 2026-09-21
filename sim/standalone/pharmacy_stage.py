@@ -18,6 +18,7 @@ Stop with SIGINT only. Importing this module does not start Isaac.
 """
 
 import argparse
+import hashlib
 import itertools
 import json
 import os
@@ -38,6 +39,7 @@ from p3sim import reset as resetlib  # noqa: E402
 from p3sim import scene  # noqa: E402
 from p3sim import ur5_cell  # noqa: E402
 from p3sim import base_scene  # noqa: E402
+from p3sim import observation as obslib  # noqa: E402
 from p3sim import views  # noqa: E402
 
 log = common.Logger("[pharmacy_stage]")
@@ -144,6 +146,11 @@ def build_parser():
                         help="updates between checks of the robot overlapping its own rail parts (0 = off)")
     parser.add_argument("--no-contact-log", action="store_true",
                         help="do not log contacts of the rail/M0609 bodies and the pick canister (재범 실습1 P2)")
+    parser.add_argument("--contact-log-every-s", type=common.non_negative_float, default=2.0, metavar="SECONDS",
+                        help="diagnosis only: sim seconds between logged lines of the same contact pair (default "
+                             "2.0). P30 (9/20): the 2 s throttle hid the gripper-canister touch that pushed a "
+                             "canister. 0.05-0.1 catches it; 0 logs every event (tens of thousands of lines a "
+                             "minute)")
     parser.add_argument("--kit-log-verbose", action="store_true",
                         help="with --kit-log-file, also write Verbose Kit lines to it (large file)")
     parser.add_argument("--kit-log-file", default="",
@@ -155,6 +162,16 @@ def build_parser():
     parser.add_argument("--end-zone", type=common.positive_float, default=0.15, help="end stop zone length, m")
     parser.add_argument("--settle-speed", type=common.positive_float, default=0.01, help="m/s")
     parser.add_argument("--settle-time-s", type=common.non_negative_float, default=0.3)
+    parser.add_argument("--belt-fail-closed", action="store_true",
+                        help="contract 11.1 proposal, off by default: a missing pouch velocity is not a settle sample, "
+                             "and a pouch that leaves the belt keeps it occupied (pouch left in place) until reset")
+    parser.add_argument("--gripper-command-seq", action="store_true",
+                        help="ros mode with --ur5, off by default: apply /isaac/amr_1/gripper/command_seq "
+                             "(contract 11.6 GripperCommand as JSON), ignore the Bool gripper command from the "
+                             "start, and publish /isaac/amr_1/gripper/state (GripperState) at 10 Hz")
+    parser.add_argument("--belt-observation", action="store_true",
+                        help="ros mode, off by default: also publish /isaac/pharmacy/belt_observation (contract 11.6 "
+                             "BeltObservation as JSON) at 5 Hz from the same belt state as /isaac/pharmacy/belt")
     parser.add_argument("--pouch-size", type=common.positive_xyz, default=DEFAULT_POUCH_SIZE)
     parser.add_argument("--pouch-mass", type=common.positive_float, default=0.02, help="kg")
     parser.add_argument("--spawn-along", type=common.pair, default=(0.05, 0.15), help="belt-frame x range, m")
@@ -183,9 +200,11 @@ def build_parser():
                         help="base scene prims to deactivate, relative to its default prim (e.g. Conveyor)")
     parser.add_argument("--base-rigid-off", nargs="*", default=[], metavar="PATH",
                         help="base scene rigid bodies to turn off (they stay visible), relative to its default prim")
-    parser.add_argument("--view", choices=("none", *views.VIEW_NAMES), default="none",
+    parser.add_argument("--view", choices=("none", *views.ALL_VIEW_NAMES), default="none",
                         help="viewport camera at start (실습7-a4: the default camera stood behind the corridor wall). "
                              "overview: rail, robot, shelves, dispenser and bins; shelves / bins: close-ups. "
+                             "ur5: the loading cell in the corridor, beside the pedestal at its top height "
+                             "(diagnostic, needs --ur5 to show anything). "
                              "none keeps Kit's default (the default; demo-ros-refill-v2 sets overview)")
     parser.add_argument("--window-half", choices=("left", "right"), default=None,
                         help="put the Isaac window on one half of the screen (재범 9/18: Isaac left, 관제 웹 "
@@ -265,7 +284,18 @@ def build_parser():
     parser.add_argument("--ur5", action="store_true",
                         help="UR5 on a pedestal at the belt end with deck slots (stand-in for the docked AMR arm)")
     parser.add_argument("--ur5-usd", default="", help="UR5 USD; default: assets root + " + ur5_cell.UR5_ASSET)
-    parser.add_argument("--ur5-base", type=common.xyz, default=ROOM["ur5_base"], help="pedestal top centre, m")
+    parser.add_argument("--ur5-base", type=common.xyz, default=ROOM["ur5_base"], metavar='"x y z"',
+                        help='pedestal top centre, m, as ONE quoted string e.g. --ur5-base "3.25 0.55 0.80". '
+                             '--ur5-ready is a world point, so raising this without moving that one leaves '
+                             'the rest pose closer to the shoulder')
+    parser.add_argument("--ur5-pedestal-height", type=common.positive_float, default=None, metavar="M",
+                        help="diagnostic: stand height, m (default: the --ur5-base height, i.e. up to the "
+                             "robot). Lower leaves the stand short of the robot, which is fixed to the world "
+                             "anyway; use it to take the column out of the arm's sweep (L3-2 12h)")
+    parser.add_argument("--ur5-pedestal-size", type=common.xy, default=None, metavar='"x y"',
+                        help='diagnostic: the stand\'s footprint, m, as ONE quoted string e.g. '
+                             '--ur5-pedestal-size "0.12 0.12" (default: 0.30 0.30). A narrower stand tells the '
+                             'column under the shoulder apart from the shoulder height (L3-2 12d)')
     parser.add_argument("--deck-center", type=common.xyz, default=ROOM["deck_center"])
     parser.add_argument("--deck-count", type=int, default=ROOM["deck_count"])
     parser.add_argument("--ur5-ready", type=common.xyz, default=ROOM["ur5_ready"], help="TCP rest point, m")
@@ -273,6 +303,9 @@ def build_parser():
                         help="UR5 TCP m per update (the rail arm uses --tcp-speed)")
     parser.add_argument("--ur5-tcp-offset", type=common.xyz, default=(0.0, 0.0, 0.0),
                         help="suction face in the tool0 frame, m")
+    parser.add_argument("--ur5-contact-log", action="store_true",
+                        help="--ur5 only, off by default: also watch contacts of the UR5 links (the contact log "
+                             "otherwise covers the M0609 and canisters only, so a UR5 touch is not seen)")
     parser.add_argument("--no-hand-camera", action="store_true",
                         help="--ur5 without the hand camera and TF graph (contract 2.1 hand camera, 3 frames)")
     parser.add_argument("--camera-resolution", type=int, nargs=2, default=[640, 480], metavar=("W", "H"),
@@ -408,6 +441,12 @@ def validate(args):
         problems.append("--spawn-lateral must stay within the belt width")
     if args.end_zone > args.belt_length:
         problems.append("--end-zone is longer than the belt")
+    if getattr(args, "ur5", False) and args.ros_pick_stand_in_s > 0:
+        # The UR5 has to pick the pouch itself; a timed stand-in would free the belt instead (CPS plan test 6).
+        problems.append(f"--ur5 cannot run with --ros-pick-stand-in-s {args.ros_pick_stand_in_s:g} (presets set 5); "
+                        "give --ros-pick-stand-in-s 0")
+    if getattr(args, "gripper_command_seq", False) and not (getattr(args, "ur5", False) and args.mode == "ros"):
+        problems.append("--gripper-command-seq needs --ur5 and --mode ros (it drives the UR5 suction)")
     return problems
 
 
@@ -427,8 +466,27 @@ def startup_line(args):
     return f"preset={args.preset or '-'} resolved_args={resolved}"
 
 
+def scene_line(args):
+    """Second log line: which base scene file was given, its sha256 and the units its root layer authors.
+
+    Kept off startup_line, whose resolved_args JSON runs to the end of the line. Values that cannot be read are
+    'unknown', never guessed; '-' when there is no --base-usd."""
+    base = getattr(args, "base_usd", None)
+    if not base:
+        return "scene base_usd=- base_usd_sha256=- meters_per_unit=- up_axis=-"
+    path = Path(base).expanduser()
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return f"scene base_usd={path} base_usd_sha256=unknown meters_per_unit=unknown up_axis=unknown"
+    meters, up = base_scene.layer_units(data)
+    return (f"scene base_usd={path} base_usd_sha256={hashlib.sha256(data).hexdigest()} "
+            f"meters_per_unit={meters} up_axis={up}")
+
+
 def run(args):
     log(startup_line(args))
+    log(scene_line(args))
     problems = validate(args)
     if args.order_pool and not Path(args.order_pool).expanduser().is_file():
         problems.append(f"--order-pool does not exist: {args.order_pool}")
@@ -516,7 +574,10 @@ def run(args):
                 arm_ros.add_rail_topics(RAIL_JOINTS_V2 if args.scene == "v2" else RAIL_JOINTS)
                 if args.scene == "v2":
                     arm_ros.add_inventory_topic()
-            ros = JsonBridge()
+            ros = JsonBridge(
+                extra_publish=((bridge.BELT_OBSERVATION,) if args.belt_observation else ())
+                + ((bridge.GRIPPER_STATE,) if args.gripper_command_seq else ()),
+                extra_subscribe=(bridge.GRIPPER_COMMAND_SEQ,) if args.gripper_command_seq else ())
 
         from isaacsim.core.api import World
         from isaacsim.core.api.objects import DynamicCuboid, GroundPlane
@@ -536,6 +597,8 @@ def run(args):
             log(f"base_scene usd={args.base_usd} pharmacy_origin={args.pharmacy_origin} {json.dumps(info)}")
             if info["missing"]:
                 log(f"WARN base_scene deactivate paths not found: {info['missing']}")
+            if info["articulations"]:
+                log(f"WARN base_scene articulations this stage does not drive: {info['articulations']}")
             for _ in range(10):
                 simulation_app.update()
         layout = room(args)
@@ -600,6 +663,8 @@ def run(args):
         if args.ur5:
             cell = ur5_cell.Ur5Cell(stage, world, f"{STAGE_ROOT}/Loading", {
                 "base": args.ur5_base, "usd": args.ur5_usd, "deck_center": args.deck_center,
+                "pedestal_size": args.ur5_pedestal_size,
+                "pedestal_height": args.ur5_pedestal_height,
                 "deck_count": args.deck_count, "deck_slot_size": ROOM["deck_slot_size"], "deck_wall": ROOM["deck_wall"],
                 "ready": args.ur5_ready, "tcp_offset": args.ur5_tcp_offset, "suck_distance": args.suck_distance,
                 "namespace": "/amr_1", "camera_resolution": tuple(args.camera_resolution),
@@ -652,18 +717,33 @@ def run(args):
             trace.mark(f"belt.velocity={speed}")
             velocity_attr.Set(float(speed))
 
+        def belt_command_readback():
+            """Belt drive value read back, not the value written: the PhysX surface velocity when the belt prim has one
+            authored (closest to physics; a graph input reaches it a tick later), else the attribute set_belt writes.
+            None when unreadable."""
+            try:
+                surface = stage.GetPrimAtPath(BELT_PRIM).GetAttribute("physxSurfaceVelocity:surfaceVelocity")
+                attr = surface if surface and surface.HasAuthoredValue() else velocity_attr
+                return attr.Get() if attr else None
+            except Exception:  # noqa: BLE001 - an unreadable attribute is APPLIED_UNKNOWN, never a stop
+                return None
+
         contact_watch = None
         if arm is not None and not args.no_contact_log:
             from pxr import Usd, UsdPhysics
 
             bodies = [str(p.GetPath()) for p in Usd.PrimRange(stage.GetPrimAtPath(arm["root"]))
                       if p.HasAPI(UsdPhysics.RigidBodyAPI)]
+            if cell is not None and args.ur5_contact_log:
+                bodies += [str(p.GetPath()) for p in Usd.PrimRange(stage.GetPrimAtPath(cell.prim_path))
+                           if p.HasAPI(UsdPhysics.RigidBodyAPI)]
             if canisters:
                 if layout["v2"] is None:
                     bodies.append(canisters[tuple(args.pick_cell)][0])
                 else:
                     bodies += [path for path, _obj in canisters.values()]
             contact_watch = diag.watch_contacts(stage, bodies, log, lambda: sim_clock["last"],
+                                                every_s=args.contact_log_every_s,
                                                 ignore_inside=arm["root"] + "/")
         def log_surface(when):
             """Review A4 "확인 실험 2": read-only belt body snapshot (attributes, composed world axes)."""
@@ -676,7 +756,8 @@ def run(args):
 
         log_surface("before_play")
         set_belt(0.0)
-        world.reset()
+        with common.step(log, "world_reset"):
+            world.reset()
         for _ in range(10):
             world.step(render=True)
         log_surface("after_reset")
@@ -762,13 +843,18 @@ def run(args):
                 cell = None
 
         model = beltlib.BeltModel(args.belt_length, args.belt_width, args.end_zone, args.settle_speed,
-                                  args.settle_time_s)
+                                  args.settle_time_s, fail_closed=args.belt_fail_closed)
         pool_ids = known_order_ids(args)
         injection = resetlib.ResetInjection(args.reset_fail, args.reset_delay_s)
         state = {"epoch": beltlib.FIRST_EPOCH, "spawned": 0, "pouch": None, "pouch_path": None, "pouch_index": None,
                  "at_end_since": None,
                  "carried": [], "ur5": {"seq": None, "slot": 0},
-                 "reset_due": None, "reset_epoch": None, "demo_orders": None, "demo_count": 0}
+                 "reset_due": None, "reset_epoch": None, "demo_orders": None, "demo_count": 0,
+                 "pick_notices_ignored_ur5": 0, "obs_mode": obslib.MODE_SIM_SENSOR, "obs_zone": obslib.ZONE_UNKNOWN}
+        physics_steps = obslib.StepCounter()  # one counter for every Isaac observation seq (belt now, gripper next)
+        pouch_motion = obslib.MotionTracker(args.settle_speed, args.settle_time_s)
+        gripper_gate = obslib.GripperCommandGate()  # --gripper-command-seq
+        state["gripper_bool_ignored"] = 0
 
         log(f"start mode={args.mode} isaac={clock.isaac_version_string()} belt_start={args.belt_start} "
             f"length={args.belt_length} width={args.belt_width} yaw={args.belt_yaw} speed={args.belt_speed} "
@@ -807,6 +893,8 @@ def run(args):
                 pool.release(index)
                 log(f"pouch_parked path={state['pouch_path']} reason={reason}")
             state["pouch"], state["pouch_path"], state["pouch_index"], state["at_end_since"] = None, None, None, None
+            if reason in obslib.STUB_RELEASES:  # freed without a physical pick (contract 11.1 b) until next dispense
+                state["obs_mode"] = obslib.MODE_STUB
 
         def spawn_pouch(order_id):
             index = state["spawned"]
@@ -835,7 +923,21 @@ def run(args):
                 f"yaw={world_yaw:.4f} along={along:.4f} lateral={lateral:.4f} rel_yaw={yaw:.4f} "
                 f"seed={args.seed} epoch={state['epoch']}")
 
+        def apply_suction(close):
+            """UR5 suction on the ROS path: close on the belt pouch or a pouch already on the deck, nearest the TCP
+            (VA-1); a close with nothing in reach is a logged miss."""
+            if close:
+                candidates = [pool_objects[index] for index in state["carried"]]
+                if state["pouch"] is not None and state["pouch"] not in candidates:
+                    candidates.append(state["pouch"])
+                cell.suck_nearest(candidates)
+            else:
+                cell.suck(False, None)
+
         def dispense(request_id, order_id):
+            if model.is_resend(request_id, order_id) and state["pouch"] is not None:
+                log(f"dispense request_id={request_id} order_id={order_id} accepted=True message= resend=True")
+                return True, ""  # same answer; no spawn, no belt command, no second DISPENSED (contract 11.2)
             ready = state["reset_due"] is None
             message = model.decide_dispense(order_id, ready, is_known(order_id, pool_ids), bool(pool.free))
             accepted = message == ""
@@ -843,6 +945,8 @@ def run(args):
                 + (f" pool={args.pouch_pool} in_use={sorted(pool.in_use)}"
                    if message == beltlib.POOL_EXHAUSTED else ""))
             if accepted:
+                state["obs_mode"] = obslib.MODE_SIM_SENSOR
+                pouch_motion.reset()
                 model.accept(request_id, order_id, sim_now())
                 spawn_pouch(order_id)
                 set_belt(args.belt_speed)
@@ -851,6 +955,8 @@ def run(args):
 
         def observe_belt():
             if not model.occupied:
+                pouch_motion.reset()
+                state["obs_zone"] = obslib.ZONE_UNKNOWN
                 return
             obj = state["pouch"]
             frame, speed = None, 0.0
@@ -858,6 +964,8 @@ def run(args):
                 position = tuple(map(float, obj.get_world_pose()[0]))
                 velocity = obj.get_linear_velocity()
                 speed = float(np.linalg.norm(velocity)) if velocity is not None else 0.0
+                if velocity is None and args.belt_fail_closed:
+                    speed = None  # not a settle sample (contract 11.1); the default above counts it as stopped (R1)
                 top = (args.belt_start[0], args.belt_start[1], args.belt_start[2])
                 frame = beltlib.belt_frame(position, top, args.belt_yaw)
                 frame = (frame[0], frame[1], frame[2] - args.pouch_size[2] / 2.0)
@@ -878,18 +986,31 @@ def run(args):
                     log_surface("at_speed_sample")
                     if mismatch:
                         log(beltlib.speed_mismatch_error(along, args.belt_speed, ratio))
+            state["obs_zone"] = obslib.pouch_zone(model, frame)
+            if obj is None or (cell is not None and cell.holding() and cell.held[0] is obj):
+                pouch_motion.reset()  # a held pouch follows the TCP by teleport (velocity zeroed): motion unknown
+            else:
+                pouch_motion.update(float(np.linalg.norm(velocity)) if velocity is not None else None, sim_now())
             if cell is not None and cell.held is not None and cell.held[0] is obj:
+                # --ur5 only. Held is not picked: the belt stays occupied and state["pouch"] stays set until the held
+                # pouch is outside the belt volume (contract 11.1 a; geometric check of the virtual attach).
+                order_id = model.order_id
+                if not model.observe_held(frame):
+                    return
                 state["carried"].append(state["pouch_index"])
-                log(f"pouch picked_by=ur5 order_id={model.order_id} pool_slot={state['pouch_index']}")
+                log(f"pouch picked_by=ur5 order_id={order_id} pool_slot={state['pouch_index']} "
+                    f"off_belt frame={common.format_values(frame)}")
                 state.update(pouch=None, pouch_path=None, pouch_index=None, at_end_since=None)
-                model.reset()
                 return
             was_running = model.running
             events, notes = model.observe(frame, speed, sim_now())
             if was_running and not model.running:
                 set_belt(0.0)
             for note in notes:
-                log(f"belt note={note} order_id={model.order_id or '-'} frame={frame} speed={speed:.4f}")
+                speed_text = "none" if speed is None else f"{speed:.4f}"
+                log(f"belt note={note} order_id={model.order_id or '-'} frame={frame} speed={speed_text}")
+                if note == "pouch_lost":  # --belt-fail-closed: belt stays occupied, pouch stays where it is until reset
+                    set_belt(0.0)
                 if note == "pouch_left_belt":
                     set_belt(0.0)
                     remove_pouch("left_belt")
@@ -951,6 +1072,8 @@ def run(args):
                 f"m0609_rail={'home+zero' if arm is not None else '-'} canisters={len(canisters or {})}")
             state["epoch"] = epoch
             state["spawned"] = 0
+            state["obs_mode"] = obslib.MODE_SIM_SENSOR
+            gripper_gate.reset()  # command_seq starts again at 1 after RESET_DONE
             ok, message = injection.outcome()
             log(f"reset done epoch={epoch} ok={ok} message={message}")
             log_surface(f"after_sim_reset epoch={epoch}")
@@ -970,6 +1093,11 @@ def run(args):
                 message, errors = bridge.decode(bridge.PICK_NOTICE, text)
                 if errors:
                     log(f"pick_notice dropped errors={errors} data={text!r}")
+                    continue
+                if args.ur5:  # the UR5 picks; a notice is not a pick. Counted, never applied (CPS plan test 6)
+                    state["pick_notices_ignored_ur5"] += 1
+                    log(f"ros pick_notice ignored order_id={message['order_id']} epoch={message['epoch']} "
+                        f"reason=ur5_picks count={state['pick_notices_ignored_ur5']}")
                     continue
                 applies, why = bridge.pick_notice_applies(message, state["epoch"], model.order_id,
                                                           model.at_end and state["pouch"] is not None)
@@ -1543,6 +1671,8 @@ def run(args):
                     return
                 status = "reached" if kind != "tcp" or error <= args.tcp_tolerance else "TIMEOUT"
                 log(f"ur5 {status} phase={phase} error_m={error:.4f} holding={cell.holding()}")
+                if status == "TIMEOUT":  # did the joints not follow the solution, or was the solution itself off?
+                    log(f"ur5 ik_check phase={phase} {cell.ik_report()}")
                 event = seq.phase_done()
                 if event == "finished":
                     finish_ur5_pick()
@@ -1600,6 +1730,7 @@ def run(args):
         next_belt = started
         next_arm_states = started
         next_ur5_states = started
+        next_gripper = started
         updates = 0
         reason = "app_stopped"
         headless = args.headless or args.livestream
@@ -1685,8 +1816,24 @@ def run(args):
                         indices = np.array([cell.robot.get_dof_index(name) for name in targets])
                         cell.robot.apply_action(cell._action(joint_positions=np.array(list(targets.values())),
                                                              joint_indices=indices))
+                    if args.gripper_command_seq:  # only command_seq applies; the Bool is ignored from the start
+                        if closed is not None:
+                            state["gripper_bool_ignored"] += 1
+                        closed = None
+                        for text in ros.take(bridge.GRIPPER_COMMAND_SEQ):
+                            command, errors = bridge.decode(bridge.GRIPPER_COMMAND_SEQ, text)
+                            if errors:
+                                log(f"gripper command_seq dropped errors={errors} data={text!r}")
+                                continue
+                            applies, why = gripper_gate.accept(command, state["epoch"])
+                            if not applies:
+                                log(f"gripper command_seq ignored seq={command['command_seq']} reason={why}")
+                                continue
+                            log(f"gripper command_seq applied seq={command['command_seq']} close={command['close']}")
+                            if command["close"] != cell.holding():
+                                apply_suction(command["close"])
                     if closed is not None and closed != cell.holding():
-                        cell.suck(closed, state["pouch"])
+                        apply_suction(closed)
                 if arm is not None and args.ros_refill_selfdemo:
                     arm_tour_update()
                 elif arm_ros is not None and arm is not None:
@@ -1707,6 +1854,7 @@ def run(args):
             trace.mark("world.step")
             step_world()
             updates += 1
+            physics_steps.tick(sim_now())
             check_rail_overlap()
             observe_belt()
             now = time.monotonic()
@@ -1725,10 +1873,21 @@ def run(args):
                     ur5_ros.publish_joint_states(sim_now(), positions[cell.arm_idx], velocities[cell.arm_idx])
                     ur5_ros.publish_holding(cell.holding())
                 next_ur5_states = common.next_publish_time(next_ur5_states, now, refill.JOINT_STATES_HZ)
+            if args.gripper_command_seq and ros is not None and cell is not None and now >= next_gripper:
+                ros.publish(bridge.GRIPPER_STATE, bridge.encode(
+                    bridge.GRIPPER_STATE, stamp=bridge.stamp(sim_now()),
+                    **obslib.gripper_fields(state["epoch"], physics_steps.seq, gripper_gate.last_applied,
+                                            cell.holding())))
+                next_gripper = common.next_publish_time(next_gripper, now, 10.0)
             if ros is not None and now >= next_belt:
                 st = model.state()
                 ros.publish(bridge.BELT, bridge.encode(bridge.BELT, stamp=bridge.stamp(sim_now()), epoch=state["epoch"],
                                                        **st))
+                if args.belt_observation:
+                    ros.publish(bridge.BELT_OBSERVATION, bridge.encode(
+                        bridge.BELT_OBSERVATION, stamp=bridge.stamp(sim_now()),
+                        **obslib.fields(model, state["epoch"], physics_steps.seq, state["obs_mode"], state["obs_zone"],
+                                        pouch_motion.motion, obslib.command_applied(belt_command_readback()))))
                 next_belt = common.next_publish_time(next_belt, now, 5.0)
             next_tick += period
             delay = next_tick - time.monotonic()
@@ -1752,7 +1911,9 @@ def run(args):
             f"loop_hz={updates / elapsed if elapsed > 0 else 0.0:.2f} sim_s={sim_elapsed:.3f} "
             f"rtf={sim_elapsed / elapsed if elapsed > 0 else 0.0:.3f} dispensed={state['spawned']} "
             f"render_products={cell.render_products if cell is not None else 0} "
-            f"ur5={'on' if cell is not None else 'off'} contact_watch={'on' if contact_watch is not None else 'off'}")
+            f"ur5={'on' if cell is not None else 'off'} pick_notices_ignored_ur5={state['pick_notices_ignored_ur5']} "
+            f"gripper_bool_ignored={state['gripper_bool_ignored']} "
+            f"contact_watch={'on' if contact_watch is not None else 'off'}")
     except Exception as exc:
         import traceback
 
@@ -1783,7 +1944,7 @@ def run(args):
 class JsonBridge:
     """std_msgs/String publishers and subscribers for the JSON topics, on Isaac's internal rclpy."""
 
-    def __init__(self):
+    def __init__(self, extra_publish=(), extra_subscribe=()):
         import rclpy
         from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
         from std_msgs.msg import String
@@ -1802,8 +1963,10 @@ class JsonBridge:
                 history=HistoryPolicy.KEEP_LAST, depth=depth)
 
         self._publishers = {topic: self.node.create_publisher(String, topic, profile(topic))
-                            for topic in (bridge.DISPENSE_RESPONSE, bridge.RESET_RESPONSE, bridge.BELT, bridge.EVENTS)}
-        self._inbox = {bridge.DISPENSE_REQUEST: [], bridge.RESET_REQUEST: [], bridge.PICK_NOTICE: []}
+                            for topic in (bridge.DISPENSE_RESPONSE, bridge.RESET_RESPONSE, bridge.BELT, bridge.EVENTS,
+                                          *extra_publish)}
+        self._inbox = {bridge.DISPENSE_REQUEST: [], bridge.RESET_REQUEST: [], bridge.PICK_NOTICE: [],
+                       **{topic: [] for topic in extra_subscribe}}
         for topic in self._inbox:
             self.node.create_subscription(String, topic, lambda msg, t=topic: self._inbox[t].append(msg.data),
                                           profile(topic))

@@ -131,7 +131,7 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 | 방향 | isaac → orchestrator, arm |
 | 타입 | `BeltState` (v1.1): `occupied`, `at_end`, `order_id` |
 | QoS | H |
-| 규칙 | unknown 이면 배출도 픽도 금지 |
+| 규칙 | unknown 이면 배출도 픽도 금지. `at_end`·`occupied` 의 뜻과 한계는 [11.1](#111-pharmacybelt-의-뜻과-한계) |
 
 #### `/amr_1/gripper/holding`
 
@@ -158,7 +158,7 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 | 방향 | orchestrator → isaac |
 | 타입 | srv `Dispense` |
 | QoS | 응답 2.0 s wall |
-| 규칙 | `order_id` 의 QR 텍스처를 붙인 봉투를 벨트 시작에 스폰(위치·yaw 는 설정 범위 무작위)하고 벨트를 돌린다. `accepted=false` 의 `message` 는 `belt_occupied`, `unknown_order`, `not_ready` 중 하나 |
+| 규칙 | `order_id` 의 QR 텍스처를 붙인 봉투를 벨트 시작에 스폰(위치·yaw 는 설정 범위 무작위)하고 벨트를 돌린다. `accepted=false` 의 `message` 는 `belt_occupied`, `unknown_order`, `not_ready` 중 하나. `accepted` 는 도착이 아니다. 재전송은 [11.2](#112-pharmacydispense-재전송) |
 
 #### `/sim/reset`
 
@@ -267,7 +267,7 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 | 방향 | orchestrator → arm |
 | 타입 | action `PickPouch` |
 | QoS | 60 s sim |
-| 규칙 | `source=BELT`: 벨트 끝 봉투 QR 이 `order_id` 와 같은지 확인한 뒤 집어 `target_slot` 에 놓는다. `source=DECK`: 상판에서 QR 이 `order_id` 인 봉투를 찾아 `<zone>/cabinet` 에 놓는다. 끝나면 홈. 수락 조건은 [5절](#5-인터락). `outcome` 은 `ok`, `not_detected`, `qr_mismatch`, `grasp_failed`, `dropped`, `timeout`, `rejected_interlock` 중 하나 |
+| 규칙 | `source=BELT`: 벨트 끝 봉투 QR 이 `order_id` 와 같은지 확인한 뒤 집어 `target_slot` 에 놓는다. `source=DECK`: 상판에서 QR 이 `order_id` 인 봉투를 찾아 `<zone>/cabinet` 에 놓는다. 끝나면 홈. 수락 조건은 [5절](#5-인터락). `outcome` 은 `ok`, `not_detected`, `qr_mismatch`, `grasp_failed`, `dropped`, `timeout`, `rejected_interlock` 중 하나. `ok` 의 뜻과 새 값 도입 규칙은 [11.4](#114-pickpouch-ok-와-새-outcome) |
 
 #### `/amr_1/scan_tag`
 
@@ -461,6 +461,58 @@ zones:
 
 zone id 규칙은 `rokey_p3_navigation/zones.py` 의 정규식이다: `pharm`, `load`, `dock_N`, `ward_x`, `station_x`, `room_xN`, `bed_xN`.
 
+#### 놓는 곳 프레임의 기준점
+
+물체를 집고 놓는 곳의 프레임 세 개는 **물체가 놓이는 윗면의 중심**을 원점으로 한다. 지지 평면 투영과 놓기 목표가 같은 기준을 쓰게 하려는 것이다.
+
+| 프레임 | 작성자 | 원점 | 축 |
+| --- | --- | --- | --- |
+| `pharmacy/belt_end` | `zones_tf` | 벨트 상판 표면(봉투가 놓이는 면) 위, 벨트 중심선의 끝점 | x = 벨트 진행 방향, z = 위 |
+| `<zone>/cabinet` | `zones_tf` | 보관함 칸 바닥 윗면의 중심 | z = 위 |
+| `deck_slot_N` | isaac TF 발행기 | 상판 칸 바닥 윗면의 중심 | z = 위 |
+
+- 결정: 재범 9/20(사람 지시, 비서 세션이 전달). 세 프레임을 같은 기준으로 통일한다.
+- **값은 아직 미측정이다.** 값은 최종 합성 stage 에서 잰다.
+- `zones.yaml` 의 `pharmacy.belt_end` 와 각 `cabinet` 에 있는 0 은 측정값이 아니다. 비워 둔 자리다.
+- 좌표 0 은 유효한 값이다. readiness 가 거르지 못한다.
+- 이 정의에 맞추는 것은 simulation 과 manipulation 의 구현 PR 에서 한다.
+- 지금 스테이지의 `deck_slot_N` TF 원점은 칸 바닥판의 중심이다. 윗면보다 0.004 m 아래다(시뮬 정적 확인).
+- 지금 놓기 목표는 칸 바깥 상자의 중심이다. TF 원점과 약 2 cm 어긋난다(시뮬 정적 확인).
+
+#### 경유 zone 과 경로 토폴로지 (F3: 병동 주행·인계, 제안)
+
+값은 아직 없다. 아래 ID 를 지금 `zones.yaml` 에 넣으면 로드가 거부된다.
+정규식 변경과 검증기는 navigation 의 `topology.py` 첫 PR 에서 같이 넣는다.
+병동 주행의 계층 경로(병동 → 병실 → 침상)에 필요한 것만 더한다.
+
+| 항목 | 값 |
+| --- | --- |
+| 새 zone id | `door_xN`(병실 문 접근점, `room_a1` ↔ `door_a1`), `cp_x`(병동 checkpoint, `ward_a` ↔ `cp_a`) |
+| 경유 전용 | `door_*`·`cp_*`·`room_*`. `GoToZone` 목적지·주문 목적지가 되지 않는다 |
+| 종단 | `load`, `dock_N`, `bed_xN`, `station_x` |
+| 영향 | 바뀌는 것은 `zones.py` 정규식과 토폴로지 검증기다. 주문 풀·orchestrator·스텁 태그·perception 은 바뀌지 않는다 |
+| 토폴로지 파일 | `hospital_topology.yaml` 하나. 위치는 `zones.yaml` 옆(`rokey_p3_description/config/`)을 제안한다. 두 번째 토폴로지 파일을 만들지 않는다 |
+| 좌표 | 토폴로지 파일은 좌표를 담지 않고 zone id 만 참조한다. 절대 좌표의 자리는 `zones.yaml` 하나다 |
+| 프레임 이름 | `<zone>/cabinet`·`<zone>/tag` 는 zone id 에서 만든다. 토폴로지 파일에 다시 적지 않는다(진실이 둘이 되지 않게) |
+| 버전 | 토폴로지 파일에는 `schema_version` 만 둔다. map·zones·topology·stage 가 같은 묶음인지는 실행 manifest 의 해시로 본다(파일끼리 revision 을 따로 두지 않는다). manifest 가 없으면 `ready=false` 다 |
+| 미측정 값 | 문·통로 폭 같은 값이 없으면 `null` 로 두고 그 경로는 `ready=false` 다. `null` 을 0 으로 채우지 않는다. 좌표 0 은 유효한 값이다 |
+| 방문 순서 | 묶음(병실)의 침상 순서는 트립 FSM 의 정거장 순서(요청에서 침상이 처음 나온 순서)다. 경로 계산은 연속한 두 정거장 사이만 하고 순회를 바꾸지 않는다 |
+| 차단 | 첫 버전은 파일의 정적 차단만 쓴다. 동적 차단의 발행자·타입은 뒤의 개정에서 정한다. 경로 계산 함수는 처음부터 차단 edge 집합(기본 빈 집합)을 인자로 받는다 |
+
+토폴로지 로드에서 거부할 것:
+
+- 없는 zone 참조·중복 id
+- 계층 순환·역참조 불일치
+- 다른 병실의 침상
+- 종단 zone 을 경유 정지점으로 지정한 파일
+- 음수·NaN·Inf 비용·폭
+- 목적지에 닿지 않는 그래프
+- manifest 해시 불일치
+
+경로 계산에서 종단 zone 은 시작과 끝에만 온다. 경로 중간에 종단을 두지 않는다.
+- `load`↔`dock_1` 처럼 종단끼리 잇는 edge 는 정상이다. 그래서 이 규칙은 edge 가 아니라 경로에 건다.
+- `dock_N` 이 `load` 에만 이어져 있으면 병동으로 갈 수 없다(`load` 가 중간에 올 수 없다). `dock_N` 에서 복도의 경유 zone(checkpoint 등)으로 가는 edge 가 필요하다.
+
 ## 4. 시간·epoch·stale
 
 - 모든 노드는 `use_sim_time: true`. `/clock` 작성자는 isaac 하나다. Nav2·AMCL 도 같다.
@@ -504,7 +556,7 @@ guard 는 **실행하는 쪽이 거부**하고 orchestrator 도 보내기 전에
 
 | 항목 | 값 |
 | --- | --- |
-| 허용 조건 | `belt.occupied` false, `AMR_DOCKED_LOAD` 뒤, 배정 요청에 미배출 주문 있음, 그 약품의 활성 슬롯 `count > 0` |
+| 허용 조건 | `belt.occupied` false, `AMR_DOCKED_LOAD` 뒤, 배정 요청에 미배출 주문 있음, 그 약품의 활성 슬롯 `count > 0`. 다음 배출의 목표 조건은 [11.3](#113-다음-배출-허가) |
 | 확인 | orchestrator |
 | 깨지면 | 호출하지 않는다. 슬롯 둘 다 0 이면 `DISPENSER_PAUSED` 와 `REFILL_REQUESTED` |
 
@@ -638,3 +690,148 @@ N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19]
 | `msg/OrderStatus.msg` | 상수 추가: `STATE_DELIVERED=2` (orchestrator 의 주장. `SUCCESS` 는 평가 경로만 쓴다) |
 | `action/Deliver.action` | 주석: `success` = 모든 주문이 `DELIVERED`. 필드 변경 없음 |
 | `README.md` | "정하지 않은 것" 세 항목을 이 문서 링크로 |
+
+## 11. 컨베이어↔팔 경계 보강 (A1)
+
+A1 은 이 절의 보강 묶음 이름이다.
+
+이 절은 벨트 배출부터 다음 배출까지의 **뜻**을 좁힌다. 메시지 필드·이름·QoS 는 바꾸지 않는다.
+각 항목의 "현재"는 지금 코드의 기본 동작이다. "목표"는 새 관측이나 opt-in 인자로 켜는 동작이다.
+**(제안·미확정)** 표시가 붙은 것은 아직 결정되지 않은 항목이다. 그 표시가 풀리기 전에는 기본값으로 켜지 않는다.
+근거와 코드 위치는 [컨베이어 CPS 계획](../planning/conveyor-cps-integration-plan.md) 3·5절이다.
+
+### 11.1 `/pharmacy/belt` 의 뜻과 한계
+
+- `at_end` = 벨트 backend 가 STOP 명령을 낸 뒤, 종단 구역 안 봉투의 속도 표본이 정착 조건을 연속으로 만족했다.
+  - **래치된다.** 정착 뒤 봉투가 다시 움직여도 false 로 돌아가지 않는다. 피킹 직전의 봉투 정지는 11.6 의 `pouch_motion` 으로 본다.
+  - 지금 모드는 sim_sensor(시뮬레이터 pose·속도)다. **벨트 표면이 섰다는 관측이 아니다.**
+  - 목표: 속도 미수신은 정착 표본이 아니고 정착 타이머를 초기화한다. 현재 stage 는 미수신을 0 으로 센다 **(기본 적용 시점 제안·미확정)**.
+- `occupied` = 벨트 작업 자원의 점유. 스폰부터 아래 중 하나까지 true 다.
+  - (a) 실제 팔: 그리퍼가 그 봉투를 쥐고(`held`) 봉투가 벨트 부피 밖이다. 가상 attach 에서는 기하 판정이라 sim_sensor 다. 파지 첫 순간에는 해제하지 않는다.
+  - (b) 스텁 팔: `pick_notice`·stand-in 회수. 물리 성공이 아니고 물리 피킹 집계에서 뺀다. 구분은 로그·run 기록으로 한다.
+  - (c) 리셋 barrier 의 회수.
+- 해제 조건이 **아닌** 것: frame 누락, 벨트 밖 이탈·낙하(`held` 아님), 종단 도착 시한 초과.
+  - 목표: 이때 `occupied=true` 를 유지해 배출을 막는다(fail-closed: 소실이어도 비었다고 보지 않음). 복구는 리셋이다.
+  - 현재: 소실·이탈이면 `occupied=false` 가 된다 **(fail-closed 기본값 제안·미확정, 그 전에는 opt-in 인자)**.
+- `occupied=false` 는 다음 배출 허가가 아니다(11.3).
+
+### 11.2 `/pharmacy/dispense` 재전송
+
+- `accepted=true` 는 스폰·구동 시작이다. 벨트 도착이나 피킹 성공이 아니다.
+- operation = (epoch, `request_id`, `order_id`).
+- 현재: 응답을 못 받아 같은 요청을 다시 보내면, 먼저 올라간 자기 봉투 때문에 `belt_occupied` 로 거부될 수 있다.
+- 목표: 같은 (`request_id`, `order_id`) 재전송은 그 봉투를 **추적 중인 동안만** `accepted=true` 로 다시 답한다. `DISPENSED` 는 다시 내지 않는다. 소실된 봉투에는 `accepted=true` 로 답하지 않는다.
+- 이 절의 범위 밖: 봉투 해제 뒤의 늦은 재전송. operation 필드가 생기기 전(9/21 뒤 메시지 변경)까지 구별하지 못한다.
+
+### 11.3 다음 배출 허가
+
+- 목표 조건: 전부 참이어야 한다. orchestrator 가 조합해서 판정한다. 픽 이벤트·`pick_notice`·소실은 벨트가 비었다는 증거가 아니다.
+  - `occupied=false`(신선)
+  - 이전 주문 `PickPouch` 가 `ok` 로 종결
+  - 상판 칸 안착 확인(11.4)
+  - `arm_clear_of_belt=CLEAR`(신선, 11.6)
+- 현재: `occupied=false`(신선)만 본다. 팔이 홈으로 돌아오기 전에 `ok` 를 돌려주므로, 팔이 벨트 위에 있어도 다음 배출이 나갈 수 있다.
+- `arm/at_home` 은 통로 이탈의 대용이 아니다. UR5 홈은 도킹 자세에서 벨트 끝에 닿는 자세로 정의돼 있다.
+- 새 guard 는 새 관측이 있는 구성에서 opt-in 으로 켠다 **(기본 적용 시점 제안·미확정)**.
+
+### 11.4 `PickPouch` `ok` 와 새 outcome
+
+- 현재 `ok` 는 "놓기 명령 + 정해진 대기"다. 칸 안착 확인이 아니다.
+- 칸 안착 확인 **(제안)**:
+  - arm 이 goal 의 `target_slot` 하나만 판정한다. 해제 뒤(11.6 `GripperState=RELEASED`, 해제 명령 이후 seq) 검출만 쓴다.
+  - 검출 pose 를 이미지 stamp 의 TF 로 `deck_slot_<N>` 프레임에 옮겨 칸 상자 안이고 QR 이 goal `order_id` 면 확인이다.
+  - 깊이를 고정값으로 쓰는 검출 모드는 판정에서 뺀다.
+  - 평가용 `/evaluator/cabinet` 은 쓰지 않는다.
+- 시뮬레이터 칸 센서를 운영 판정에 쓸지 **(제안·미확정)**: 쓰면 sim_sensor 로 표기한 별도 토픽이다. perception 성공으로 세지 않는다.
+- 새 outcome 값(`placement_unconfirmed`, `cancelled`)을 지금 내면 이미 놓은 봉투를 다시 집을 수 있다. 값은 문자열이라 wire 는 호환이다. 지금 orchestrator 는 모르는 값을 재시도로 보낸다.
+  - arm 이 새 값을 내는 변경과 orchestrator 의 처리는 **같은 PR 에서** 켠다.
+  - `placement_unconfirmed` 의 종료 처리 **(제안·미확정)**.
+
+### 11.5 이벤트 이름 **(제안·미확정)**
+
+isaac: `POUCH_LOST`(추적 소실·벨트 밖 이탈), `BELT_AT_END_TIMEOUT`(종단 도착 시한 초과).
+사유별로 이름을 나눈다(`detail` 은 판정에 쓰지 않는다). 확정 뒤 SIM 구현과 adapter 의 Isaac 이벤트 허용 목록을 같은 PR 에서 바꾼다. 그 전에는 내지 않는다.
+
+### 11.6 병행 관측 토픽
+
+기존 토픽은 스텁·시연 경로용으로 그대로 둔다. 아래는 새 이름·타입 추가(9절상 호환)다. 기존 msg·srv·action 은 바꾸지 않는다.
+물리 피킹 경로는 해당 새 토픽이 없으면 시작을 거부한다. 기존 Bool·`BeltState` 로 물리 경로를 허가하지 않는다.
+지금은 아무도 발행하지 않는다.
+생산자·소비자 구현은 이 타입 뒤의 PR 에서 한다.
+Isaac JSON 이름과 adapter 변환도 그 PR 에서 한다.
+
+| 이름 | 타입 | 생산자 | QoS | 뜻 |
+| --- | --- | --- | --- | --- |
+| `/pharmacy/belt/observation` (Isaac 쪽 `/isaac/pharmacy/belt_observation`) | `BeltObservation` | isaac | H, 5 Hz | `request_id`·`order_id`(operation), `mode`, `occupancy`, `pouch_zone`(ON_BELT/END/OFF_BELT), `pouch_motion`, `belt_motion`, `belt_command_applied` |
+| `/amr_1/gripper/state` | `GripperState` | isaac | H, 10 Hz | `state`(RELEASED/HELD), `mode`(VIRTUAL/PHYSICAL), `last_applied_command_seq` |
+| `/amr_1/gripper/command_seq` | `GripperCommand` | arm | R | `command_seq`, `close` |
+| `/amr_1/arm/clear_of_belt` | `ArmClearance` | arm | H, 10 Hz | `clearance`(CLEAR/INTRUDING), `region`, `margin_m`, `detail`. 실측 관절 FK + 링크·파지물 vs 통로 상자(상자 치수는 simulation 제공) |
+| `/amr_1/base/docked` | `DockingState` | navigation | H, 5 Hz | `docking`(DOCKED/NOT_DOCKED), `zone_id`, `error_xy`·`error_yaw`. 도킹 공차 충족. `base/stopped` 의 뜻은 바꾸지 않는다 |
+
+다섯 타입의 공통 규칙:
+- 상태 enum 은 `uint8` 이고 **0 = UNKNOWN** 이다.
+  - 기본값 메시지는 "모름"이다. "비었다·섰다·쥐었다"가 아니다.
+  - 그래서 상태에 `bool` 을 쓰지 않는다. `GripperCommand.close` 는 명령이라 예외다.
+- `header.stamp` = 관측을 만든 sim time 이다. 발행 시각이 아니다.
+- 수신 쪽은 자기 epoch 와 다르면 버린다.
+  - `epoch` = 발행 노드가 본 **마지막 `RESET_DONE` 의 epoch** 다. 리셋 전은 1 이다. `RESET_BEGIN` 을 받았다고 올리지 않는다.
+  - 생산자가 epoch 를 아직 모르면(기동 뒤 첫 `RESET_DONE` 전) 발행하지 않거나 상태를 UNKNOWN 으로 낸다. orchestrator 의 epoch 값을 추측하지 않는다.
+- `seq` 는 **그 관측의 입력이 sim time 으로 앞으로 갔을 때만** 는다. 벨트·그리퍼는 물리 step, 팔은 `joint_states` stamp, 도킹은 odom stamp 다.
+  - 발행 주기와 무관하다. clock 이 멈추면 늘지 않는다.
+  - 발행 사이에 seq 가 건너뛰는 것은 정상이다. 수신 쪽은 "+1"이 아니라 증가했는지만 본다. 늘지 않으면 신선하지 않은 것으로 본다.
+  - isaac 이 내는 관측(`BeltObservation`·`GripperState`)은 같은 물리 step 카운터를 seq 로 쓴다. 두 관측의 앞뒤를 seq 로 비교할 수 있다.
+
+토픽별 규칙:
+- `BeltObservation`
+  - `belt_motion` 은 관측 수단이 생길 때까지 UNKNOWN 이다.
+  - 벨트 속도 속성을 다시 읽은 값은 명령 적용 확인이라 `belt_command_applied` 로 따로 둔다.
+  - `belt_command_applied` 는 쓴 값이 아니라 구동 속성을 다시 읽은 값이다. 운동 관측이 아니다.
+  - `pouch_motion=STOPPED` 는 한 표본이 아니다. 정착 시간 동안 끊김 없이 정착했을 때만 낸다. 기준은 기존 `at_end` 와 같다.
+  - 속도 미수신이거나 봉투가 없으면 `pouch_motion` 은 UNKNOWN 이다.
+  - 피킹 허가는 아래가 모두 참일 때다.
+    - `pouch_zone=ZONE_END`
+    - `pouch_motion=STOPPED`
+    - `belt_command_applied=APPLIED_STOP`
+    - seq 증가
+    - epoch·`order_id` 일치
+  - `pouch_zone` 이 없으면 벨트 중간에 끼여 멈춘 봉투를 피킹 허가로 오판한다.
+  - 래치된 `at_end` 는 없다. 래치 값은 기존 `/pharmacy/belt` 에만 있다. 래치 값은 "지금"을 말하지 못한다.
+  - 추적 소실은 fail-closed 에서 `occupancy=OCCUPANCY_UNKNOWN` 이다.
+  - `mode` 는 기본 `MODE_SIM_SENSOR` 다. 스텁 해제(`pick_notice`·stand-in) 직후부터 다음 배출까지는 `MODE_STUB` 이다.
+- `GripperState`·`GripperCommand`
+  - 물리 경로의 흡착 입력은 `GripperState` 뿐이다. 기존 `gripper/holding`(Bool)으로는 파지·해제를 판정하지 않는다.
+  - 흡착 확인 = `state=HELD` 이고 `last_applied_command_seq` 가 닫기 명령의 `command_seq` 이상이다. 명령 전의 HELD 는 파지로 인정하지 않는다.
+  - 해제 확인 = `state=RELEASED` 이고 `last_applied_command_seq` 가 열기 명령의 `command_seq` 이상이다.
+  - `RESET_DONE` 뒤 arm 의 첫 명령은 `command_seq=1` 이다. isaac 의 `last_applied_command_seq` 는 그 명령을 적용하기 전까지 0 이다.
+  - isaac 은 같은 epoch 에서 마지막으로 적용한 seq 이하의 명령을 무시한다(재전송 멱등).
+  - `last_applied_command_seq` 의 "적용"은 명령을 처리한 것이다. 닿는 대상이 없어 붙지 않은 닫기(miss)도 적용이다.
+  - `/amr_1/gripper/command_seq` 를 내는 arm 은 기존 `gripper/command` 에도 같은 값을 낸다.
+  - isaac 은 command_seq 구성으로 기동하면 처음부터 Bool 명령을 무시한다.
+  - 두 토픽의 도착 순서에 기대지 않는다.
+  - 도입 직후 시뮬 흡착은 가상 attach 라 전부 VIRTUAL 이다. 물리 흡착이 생기기 전까지 **물리 피킹 집계는 0건**이 정상이다.
+- `ArmClearance`
+  - 리셋 barrier(`RESET_BEGIN` 부터 `RESET_DONE` 까지) 동안 UNKNOWN 이다.
+  - `margin_m` 은 통로 상자까지의 최소 거리다. 상자 안이면 음수, 모르면 NaN 이다.
+  - `detail` 은 사람이 읽는 메모다. 판정에 쓰지 않는다.
+  - CLEAR 는 L3 에서 FK 와 실제 TCP 를 대조하기 전에는 믿지 않는다.
+- `DockingState`
+  - `zone_id` = 마지막으로 수락한 `GoToZone` 의 목표 zone 이다.
+  - 다음 수락이나 `RESET_DONE` 에서 `zone_id` 를 바꾸거나 비운다.
+  - goal 이 활성(주행 중)이면 NOT_DOCKED 다.
+  - UNKNOWN 조건(아래 중 하나):
+    - zone 이 readiness 기준으로 준비되지 않음(공차 0·NaN·미설정). fleet 의 readiness 와 **같은 함수**다.
+    - `map`→`base_link` TF 조회 실패
+    - odom 1.0 s(wall) 무수신
+    - AMCL 이 오래됨(문턱은 L3 측정 뒤)
+    - 첫 `RESET_DONE` 전
+  - `error_xy`·`error_yaw` 는 zone 자세와의 오차다(모르면 NaN). 위치 출처는 `map`→`base_link` TF 하나라 출처 필드는 두지 않는다.
+
+### 11.7 모드별 증거와 시험 벡터
+
+- stub: 계약·FSM 시험용이고 물리 성공 집계에서 뺀다.
+- sim_sensor: 시뮬레이터 pose·속도를 쓴 센서 흉내이고 표기한다.
+- perception: 영상 검출·촬영 시각 TF 로 제어한다. perception 관측이 없을 때 sim_sensor 로 자동 전환하지 않는다.
+- 시험 벡터:
+  - 배출·피킹·다음 배출 허가별로 JSON 파일 하나씩 둔다. 한 벡터는 관측 열과 기대 허가다.
+  - 물리(정지 거리·흡착)를 대신하지 않는다.
+  - 위치 **(제안·미확정)**: `src/rokey_p3_interfaces/contract_vectors/conveyor_arm/`.

@@ -19,6 +19,9 @@ UR5_JOINTS = ("shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint", "wrist
 TOOL_DOWN = (0.0, 1.0, 0.0, 0.0)
 
 
+PEDESTAL_SIZE = (0.30, 0.30)  # the stand's (x, y) footprint, m; --ur5-pedestal-size overrides it for a run
+
+
 class Ur5Cell:
     def __init__(self, stage, world, root, cfg, log):
         """cfg: base (x, y, z top of pedestal), usd ('' = assets root), deck_center, deck_count, deck_slot_size,
@@ -30,6 +33,8 @@ class Ur5Cell:
         self.held = None
         self.deck_fill = []
         self.render_products = 0
+        self.last_ik = None  # (tcp target, solved, {joint: target}) of the last ik_to, for ik_report
+        self.pinned = []  # (joint path, localPos0 written) from _pin_world_joints, checked again in ready()
 
     # ---- build (before world.reset) ----
     def build(self):
@@ -40,8 +45,27 @@ class Ur5Cell:
 
         cfg = self.cfg
         bx, by, bz = cfg["base"]
-        FixedCuboid(prim_path=f"{self.root}/Pedestal", name="ur5_pedestal", position=np.array((bx, by, bz / 2.0)),
-                    scale=np.array((0.30, 0.30, bz)), size=1.0, color=np.array(L.COLORS["carriage"]))
+        # The stand is 0.30 x 0.30 and as tall as the base, so raising the base grows a column under the shoulder.
+        # L3-2 12d (9/20, base z 0.80): upper_arm hit its own pedestal 65 times at impulse 162, where z 0.45 had 3 at
+        # 17.9. A run can make the footprint narrower to tell that obstacle apart from the shoulder height. The stand
+        # is a stand-in for the AMR deck, not a real device, so neither its footprint nor its height is a contract
+        # value.
+        #
+        # Narrowing has a floor, though: the arm's shoulder and elbow turn in a plane that contains the base axis
+        # (UR5_DH joints 2 and 3 have d = 0), so a column under the shoulder is in the sweep whenever the arm reaches
+        # below horizontal, however thin it is. L3-2 12h (base z 0.90, footprint 0.10): while lowering into a deck
+        # slot the forearm rode the column for 240-360 ticks at z 0.58-0.63 and shoulder_lift stuck at 1.33 rad.
+        # A shorter stand takes the column out of that band instead of only moving its side. The robot is fixed to the
+        # world (see _pin_world_joints), so it does not fall when the stand no longer reaches it.
+        px, py = pedestal_footprint(cfg.get("pedestal_size"))
+        ph = pedestal_height(cfg.get("pedestal_height"), bz)
+        FixedCuboid(prim_path=f"{self.root}/Pedestal", name="ur5_pedestal", position=np.array((bx, by, ph / 2.0)),
+                    scale=np.array((px, py, ph)), size=1.0, color=np.array(L.COLORS["carriage"]))
+        if (px, py) != PEDESTAL_SIZE:
+            self.log(f"ur5 pedestal_size=[{px:.4f}, {py:.4f}] default={list(PEDESTAL_SIZE)} (diagnostic)")
+        if abs(ph - bz) > 1e-9:
+            self.log(f"ur5 pedestal_height={ph:.4f} base_z={bz:.4f} gap={bz - ph:.4f} (diagnostic: the stand no "
+                     f"longer reaches the robot, which is fixed to the world)")
         boxes, self.slots = L.deck_boxes(cfg["deck_center"], cfg["deck_count"], cfg["deck_slot_size"], cfg["deck_wall"])
         from . import scene
 
@@ -69,6 +93,12 @@ class Ur5Cell:
                                f"missing; {len(names)} prims)")
         self.log(f"ur5 end_link={self.end_link} candidates={S.END_LINK_CANDIDATES} "
                  f"end_to_tool={'known' if self.end_link in S.END_TO_TOOL else 'identity (unconfirmed)'}")
+        # SIM-9 (L3-2 9/20, 13a2dfd pin_check): the UR5 prim's composed USD position stayed at the origin although
+        # SingleArticulation got position=pedestal, so PhysX parsed the fixed-base robot at the origin. Author the
+        # prim translation in USD here, before world.reset parses physics; the world anchor below matches it.
+        placed_ok, placed = place_prim(self.stage, prim_path, cfg["base"])
+        self.log(f"ur5 prim_translate set_ok={placed_ok} composed_world={common.format_values(placed)} "
+                 f"pedestal={common.format_values(cfg['base'])}")
         self._pin_world_joints(prim_path, cfg["base"])
         # Added to the scene only after the reference is known good, so a failed load can be dropped cleanly.
         self.robot = self.world.scene.add(SingleArticulation(prim_path=prim_path, name="ur5_loading",
@@ -98,10 +128,11 @@ class Ur5Cell:
                 found.append(f"{prim.GetPath()}(instance proxy, not moved, local_pos0={tuple(before)})")
                 continue
             after = Gf.Vec3f(*(float(b) + float(o) for b, o in zip(before, base_xyz, strict=True)))
-            joint.GetLocalPos0Attr().Set(after)
+            written = joint.GetLocalPos0Attr().Set(after)
+            self.pinned.append((str(prim.GetPath()), tuple(float(v) for v in after)))
             found.append(f"{prim.GetPath()} body1={[str(t) for t in joint.GetBody1Rel().GetTargets()]} "
                          f"local_pos0={common.format_values(tuple(before))}->{common.format_values(tuple(after))} "
-                         f"articulation_root={prim.HasAPI(UsdPhysics.ArticulationRootAPI)}")
+                         f"set_ok={bool(written)} articulation_root={prim.HasAPI(UsdPhysics.ArticulationRootAPI)}")
         self.log(f"ur5 world_joints count={len(found)} {found or 'none (base not fixed by a joint)'}")
 
     def add_camera_and_tf(self, render_hz):
@@ -143,7 +174,13 @@ class Ur5Cell:
         optical.AddOrientOp().Set(Gf.Quatf(0.0, 1.0, 0.0, 0.0))
         names = {links["base_link"]: S.frame(ns, "base_link"), optical.GetPrim(): S.frame(ns, "hand_camera_optical")}
         names.update({links[name]: S.frame(ns, name) for name in (*S.UR5_LINKS, end)})
-        deck_paths = [f"{self.root}/Deck/DeckSlot{i + 1}Floor" for i in range(cfg["deck_count"])]
+        # 결정 23 (재범 9/20): deck_slot_N = centre of the slot floor's top face, where a pouch rests. The Floor cuboid
+        # is scaled to (sx, sy, wall) around its centre, so a child at local z +0.5 sits wall/2 higher, on that face.
+        deck_paths = []
+        for i in range(cfg["deck_count"]):
+            top = UsdGeom.Xform.Define(stage, f"{self.root}/Deck/DeckSlot{i + 1}Floor/{L.DECK_FRAME_CHILD}")
+            top.AddTranslateOp().Set(Gf.Vec3d(0.0, 0.0, 0.5))
+            deck_paths.append(str(top.GetPath()))
         for path, name in zip(deck_paths, S.deck_frames(ns, cfg["deck_count"]), strict=True):
             names[stage.GetPrimAtPath(path)] = name
         for prim, name in names.items():
@@ -249,6 +286,10 @@ class Ur5Cell:
         self.lula.set_robot_base_pose(robot_position=position, robot_orientation=orientation)
         self.solver = ArticulationKinematicsSolver(robot, self.lula, "tool0")
         self._action = ArticulationAction
+        report = pin_report(self.stage, self.prim_path, self.pinned, self.cfg["base"])
+        self.log(f"ur5 pin_check {report['line']}")
+        for problem in report["problems"]:
+            self.log(f"ur5 pin_failed {problem}")
         self.log(f"ur5 ready joints={list(UR5_JOINTS)} end_link={links[end]} ik_frame=tool0(lula) lula={kinematics} "
                  f"base_pose={common.format_values(position)}")
         prim_xyz = tuple(map(float, self.tool.get_world_pose()[0]))
@@ -286,9 +327,32 @@ class Ur5Cell:
         flange = np.array([t - o for t, o in zip(tcp_xyz, offset, strict=True)])
         action, solved = self.solver.compute_inverse_kinematics(target_position=flange,
                                                                 target_orientation=np.array(TOOL_DOWN))
+        targets = {}
+        positions = getattr(action, "joint_positions", None)
+        if positions is not None:
+            indices = getattr(action, "joint_indices", None)
+            names = ([self.robot.dof_names[int(i)] for i in indices] if indices is not None
+                     else list(self.robot.dof_names))
+            targets = {name: float(value) for name, value in zip(names, positions, strict=False)
+                       if value is not None}
+        self.last_ik = (tuple(float(v) for v in tcp_xyz), bool(solved), targets)
         if solved:
             self.robot.apply_action(action)
         return solved
+
+    def ik_report(self):
+        """One line for a TIMEOUT: the last IK solution's joint targets against the joints as they are now.
+
+        L3-2 9/20: every tcp phase stopped about 6.5-7 cm short. A large gap here means the joints did not follow the
+        solution (drives, gravity, a collision, a limit); a small gap with the TCP still off means the solution itself
+        was that far from the target (an approximate solve under the fixed tool orientation)."""
+        if self.last_ik is None:
+            return "no ik call yet"
+        target_xyz, solved, targets = self.last_ik
+        actual = self.robot.get_joint_positions()
+        names = list(self.robot.dof_names)
+        now = {name: float(actual[i]) for i, name in enumerate(names)} if actual is not None else {}
+        return joint_gap_line(target_xyz, solved, targets, now)
 
     def follow(self):
         import numpy as np
@@ -317,12 +381,155 @@ class Ur5Cell:
                 self.log(f"ur5 suction on distance={math.dist(tcp, pos):.4f}")
             else:
                 self.log(f"ur5 suction miss distance={math.dist(tcp, pos):.4f} limit={self.cfg['suck_distance']}")
+        elif on and self.held is None:
+            self.log(f"ur5 suction miss target=none limit={self.cfg['suck_distance']}")
         elif not on and self.held is not None:
             self.held = None
             self.log("ur5 suction off")
 
+    def suck_nearest(self, candidates):
+        """Close suction on the candidate pouch nearest the TCP within suck_distance, the same distance rule as suck().
+
+        Candidates are the belt pouch and the pouches already carried to the deck, so a deck pouch can be picked
+        again. Still a virtual attach (teleport, see follow): not counted as a physical grasp."""
+        if self.held is not None:
+            return
+        tcp, _ = self.tcp()
+        placed = [(obj, tuple(map(float, obj.get_world_pose()[0]))) for obj in candidates]
+        target, distance = nearest_within(tcp, placed, self.cfg["suck_distance"])
+        if target is None:
+            nearest = "-" if distance is None else f"{distance:.4f}"
+            self.log(f"ur5 suction miss target=none candidates={len(placed)} nearest={nearest} "
+                     f"limit={self.cfg['suck_distance']}")
+            return
+        self.suck(True, target)
+
     def holding(self):
         return self.held is not None
+
+
+def joint_gap(targets, actual):
+    """[(joint, target, actual, difference)] sorted by the size of the difference, largest first."""
+    rows = [(name, value, actual[name], value - actual[name]) for name, value in targets.items()
+            if name in actual]
+    return sorted(rows, key=lambda row: abs(row[3]), reverse=True)
+
+
+def joint_gap_line(target_xyz, solved, targets, actual):
+    """ik_report's text: the IK target, whether it solved, and the joints that are furthest from the solution."""
+    rows = joint_gap(targets, actual)
+    if not rows:
+        return (f"tcp_target={common.format_values(target_xyz)} solved={solved} "
+                f"joint_targets={len(targets)} joints_read={len(actual)} (nothing to compare)")
+    worst = ", ".join(f"{name}: want {value:.4f} have {have:.4f} diff {diff:+.4f}"
+                      for name, value, have, diff in rows[:3])
+    return (f"tcp_target={common.format_values(target_xyz)} solved={solved} "
+            f"max_joint_diff_rad={abs(rows[0][3]):.4f} joints={len(rows)} worst[{worst}]")
+
+
+def pedestal_footprint(requested):
+    """The stand's (x, y) footprint in m: `requested` when given, else PEDESTAL_SIZE, what the stage always used."""
+    if requested is None:
+        return PEDESTAL_SIZE
+    px, py = (float(value) for value in requested)
+    if px <= 0.0 or py <= 0.0:
+        raise ValueError(f"pedestal size must be positive, got {requested}")
+    return (px, py)
+
+
+def pedestal_height(requested, base_z):
+    """The stand's height in m: `requested` when given, else `base_z`, which is what every run so far used.
+
+    Lower than the base leaves a gap between the stand's top and the robot. That is on purpose: the robot is fixed to
+    the world, so the stand carries no load and a shorter one takes the column out of the arm's sweep.
+    """
+    if requested is None:
+        return base_z
+    height = float(requested)
+    if height <= 0.0:
+        raise ValueError(f"pedestal height must be positive, got {requested}")
+    if height > base_z:
+        raise ValueError(f"pedestal height {height} is above the robot base {base_z}; the stand would swallow it")
+    return height
+
+
+def place_prim(stage, prim_path, world_xyz):
+    """Author prim_path's translation in USD so its composed world position is world_xyz. Pure pxr.
+
+    Returns (ok, composed world translation read back). Uses XformCommonAPI when the prim's op order allows it, else
+    the prim's existing translate op, else a new one. The value is converted into the parent's frame, so a translated
+    parent (e.g. the Loading root) does not shift the robot."""
+    from pxr import Gf, Usd, UsdGeom
+
+    prim = stage.GetPrimAtPath(prim_path)
+    time = Usd.TimeCode.Default()
+    parent = prim.GetParent()
+    parent_world = (UsdGeom.Xformable(parent).ComputeLocalToWorldTransform(time)
+                    if parent and parent.IsA(UsdGeom.Xformable) else Gf.Matrix4d(1.0))
+    local = parent_world.GetInverse().Transform(Gf.Vec3d(*map(float, world_xyz)))
+    xformable = UsdGeom.Xformable(prim)
+    ok = UsdGeom.XformCommonAPI(prim).SetTranslate(local)
+    if not ok:
+        translate = [op for op in xformable.GetOrderedXformOps() if op.GetOpType() == UsdGeom.XformOp.TypeTranslate]
+        op = translate[0] if translate else xformable.AddTranslateOp()
+        value = Gf.Vec3f(local) if op.GetPrecision() == UsdGeom.XformOp.PrecisionFloat else local
+        ok = bool(op.Set(value))
+    placed = tuple(float(v) for v in xformable.ComputeLocalToWorldTransform(time).ExtractTranslation())
+    return bool(ok), placed
+
+
+def pin_report(stage, prim_path, pinned, base_xyz, tolerance=1e-4):
+    """Read back, after world.reset, what _pin_world_joints meant to set (L3-2 9/20: the log said localPos0 moved to
+    the pedestal but the articulation and base_link stayed at the origin; the old line printed the value written, not
+    one read back). Pure pxr, so a usd-core stage works too.
+
+    Reports each pinned joint's composed localPos0 and the layer holding its strongest opinion, the UR5 prim's and
+    base_link's composed world translation, and whether base_link resets the xform stack. problems lists what does not
+    match: a readback different from the value written, base_link away from the pedestal, a reset xform stack."""
+    from pxr import Usd, UsdGeom, UsdPhysics
+
+    problems, joints = [], []
+    for path, written in pinned:
+        attr = UsdPhysics.Joint(stage.GetPrimAtPath(path)).GetLocalPos0Attr()
+        value = attr.Get()
+        readback = tuple(float(v) for v in value) if value is not None else None
+        stack = attr.GetPropertyStack(Usd.TimeCode.Default())
+        layer = stack[0].layer.identifier if stack else "-"
+        joints.append(f"{path} written={common.format_values(written)} "
+                      f"readback={common.format_values(readback) if readback else None} strongest_layer={layer}")
+        if readback is None or math.dist(readback, written) > tolerance:
+            problems.append(f"joint={path} localPos0 readback {readback} != written {written} (layer {layer})")
+    base_link = next((p for p in Usd.PrimRange(stage.GetPrimAtPath(prim_path), Usd.TraverseInstanceProxies())
+                      if p.GetName() == "base_link"), None)
+    time = Usd.TimeCode.Default()
+    prim_xyz = tuple(UsdGeom.Xformable(stage.GetPrimAtPath(prim_path)).ComputeLocalToWorldTransform(time)
+                     .ExtractTranslation())
+    base_xyz_now, resets = None, None
+    if base_link is not None:
+        xformable = UsdGeom.Xformable(base_link)
+        base_xyz_now = tuple(xformable.ComputeLocalToWorldTransform(time).ExtractTranslation())
+        resets = xformable.GetResetXformStack()
+        if resets:
+            problems.append(f"base_link {base_link.GetPath()} resets the xform stack: "
+                            "it ignores the UR5 prim transform")
+        if math.dist(base_xyz_now, base_xyz) > 0.05:
+            problems.append(f"base_link composed world {common.format_values(base_xyz_now)} is not the pedestal "
+                            f"{common.format_values(base_xyz)}")
+    else:
+        problems.append(f"no base_link under {prim_path}")
+    base_text = common.format_values(base_xyz_now) if base_xyz_now else None
+    line = (f"ur5_prim={common.format_values(prim_xyz)} base_link={base_text} "
+            f"base_link_resets_xform_stack={resets} joints={joints or 'none pinned'}")
+    return {"line": line, "problems": problems}
+
+
+def nearest_within(tcp, placed, limit):
+    """(obj, distance) of the (obj, xyz) pair nearest tcp if within limit, else (None, nearest distance or None)."""
+    best = min(placed, key=lambda item: math.dist(tcp, item[1]), default=None)
+    if best is None:
+        return None, None
+    distance = math.dist(tcp, best[1])
+    return (best[0], distance) if distance <= limit else (None, distance)
 
 
 def L_tcp(xyz, quat, offset):

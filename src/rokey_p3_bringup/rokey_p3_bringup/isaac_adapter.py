@@ -4,14 +4,17 @@ Isaac Sim 5.1 내부 Python(3.11)은 rokey_p3_interfaces 를 import 하지 못�
 이 노드가 계약 타입으로 옮긴다. 켜면 orchestrator 입장에서 stub_sim 의 같은 기능과 구별이 안 돼야 한다.
 형식은 sim/README.md "Isaac ↔ ROS 어댑터 인터페이스 (JSON, v1)" 표를 따른다(isaac_json.py).
 
-내는 것: /pharmacy/dispense(srv Dispense), /sim/reset(srv Reset), /pharmacy/belt(BeltState, H), /events(Event, L 500).
+내는 것: /pharmacy/dispense(srv Dispense), /sim/reset(srv Reset), /pharmacy/belt(BeltState, H), /events(Event, L 500),
+켜면 /pharmacy/belt/observation(BeltObservation, H), /amr_1/gripper/state(GripperState, H).
 Isaac 과 주고받는 것: /isaac/pharmacy/dispense_request·dispense_response, /isaac/sim/reset_request·reset_response,
-/isaac/pharmacy/belt, /isaac/events, /isaac/pharmacy/pick_notice.
+/isaac/pharmacy/belt, /isaac/events, /isaac/pharmacy/pick_notice, 켜면 /isaac/pharmacy/belt_observation,
+/isaac/amr_1/gripper/state·command_seq.
 
 - 서비스 응답 시한은 이 노드가 wall 로 잰다(계약 7절: Dispense 2 s, Reset 30 s). Isaac 구독자가 안 보이는 시간도
   시한 안에 든다. 넘으면 Dispense 는 accepted=false(message not_ready), Reset 은 ok=false 로 답하고 로그 한 줄.
-- 응답은 Dispense 는 request_id, Reset 은 epoch 로 기다리는 요청에 맞춘다. 기다리는 요청이 없는 응답(늦은 응답 포함)은
-  버리고 로그 한 줄. request_id 는 맞는데 order_id 가 다르면 거부로 돌린다.
+- 응답은 Dispense 는 (request_id, order_id), Reset 은 epoch 로 기다리는 요청에 맞춘다. 기다리는 요청이 없는 응답
+  (늦은 응답 포함)은 버리고 로그 한 줄. request_id 는 트립 ID 라 한 트립의 주문들이 같은 값을 쓴다. 그래서 order_id 까지
+  맞춰야 앞 주문의 늦은 응답이 다음 주문의 요청을 채우지 않는다. order_id 가 다른 응답도 기다리는 요청이 없는 응답이다.
 - JSON 형식 오류는 버리고 로그 한 줄. 응답이면 그 요청은 시한으로 실패한다.
   거부 message 가 계약 2.1 의 세 값 밖(스테이지 전용 pool_exhausted 등)이면 형식 오류로 보지 않고
   그대로 넘기고 warn 한다. orchestrator 는 accepted=false 를 message 와 상관없이 같은 거부로 보고
@@ -35,6 +38,16 @@ Isaac 과 주고받는 것: /isaac/pharmacy/dispense_request·dispense_response,
   isaac_missing_warn_every_s(기본 10 s)마다 WARN, 다시 보이면 INFO 한 줄.
   orchestrator 는 벨트 unknown 이면 배출을 조용히 기다리므로(9/17 정비 재현) 원인을 여기서 드러낸다.
   판정 타이머는 steady clock 이라 sim time(/clock)이 멈춰 있어도 돈다.
+- belt_observation(파라미터, 기본 false): 계약 11.6 의 /isaac/pharmacy/belt_observation(JSON)을
+  /pharmacy/belt/observation(BeltObservation, H)으로 옮긴다. 기존 /pharmacy/belt 경로는 그대로다.
+  형식 오류, epoch 0(계약 11.6: epoch 를 추측하지 않는다), 지금 epoch 나 이미 옮긴 관측의 epoch 보다 이전 epoch,
+  같은 epoch 안의 seq 역행은
+  버리고 dropped 에 센다. 같은 seq 의 반복은 그대로 옮긴다(신선도 판정은 수신 쪽이 seq 증가로 한다).
+- gripper_command_seq(파라미터, 기본 false): 계약 11.6 의 그리퍼 두 토픽을 옮긴다(시뮬 #278 의 JSON v1).
+  /isaac/amr_1/gripper/state(JSON) → /amr_1/gripper/state(GripperState, H). 버리는 조건은 belt_observation 과 같다.
+  /amr_1/gripper/command_seq(GripperCommand, R) → /isaac/amr_1/gripper/command_seq(JSON). epoch 0 과 지금 epoch 보다
+  이전 epoch 의 명령은 버리고 센다. seq 멱등(마지막 적용 seq 이하 무시)은 Isaac 이 한다. 여기서는 판정하지 않는다.
+  Isaac 스테이지를 --gripper-command-seq 로 띄울 때 켠다. 기존 gripper/command·holding(Bool)은 이 노드가 다루지 않는다.
 """
 
 import collections
@@ -51,7 +64,7 @@ from std_msgs.msg import String
 
 from rokey_p3_bringup.shutdown import spin_until_interrupted
 from rokey_p3_bringup import isaac_json
-from rokey_p3_interfaces.msg import BeltState, Event
+from rokey_p3_interfaces.msg import BeltObservation, BeltState, Event, GripperCommand, GripperState
 from rokey_p3_interfaces.srv import Dispense, Reset
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
 
@@ -62,6 +75,9 @@ RESET_RESPONSE = '/isaac/sim/reset_response'
 BELT = '/isaac/pharmacy/belt'
 EVENTS = '/isaac/events'
 PICK_NOTICE = '/isaac/pharmacy/pick_notice'
+BELT_OBSERVATION = '/isaac/pharmacy/belt_observation'
+GRIPPER_STATE = '/isaac/amr_1/gripper/state'
+GRIPPER_COMMAND_SEQ = '/isaac/amr_1/gripper/command_seq'
 POLL_S = 0.01
 SEEN_EVENTS = 2000             # 중복 판정에 기억하는 이벤트 수(/isaac/events depth 500 의 네 배)
 LOG_THROTTLE_S = 5.0
@@ -87,21 +103,31 @@ class IsaacAdapter(Node):
         self.declare_parameter('dispense_timeout_s', 2.0)      # 계약 7절
         self.declare_parameter('reset_timeout_s', 30.0)        # 계약 7절
         self.declare_parameter('pick_notice', True)
+        self.declare_parameter('belt_observation', False)
+        self.declare_parameter('gripper_command_seq', False)
         self.declare_parameter('isaac_missing_after_s', 5.0)
         self.declare_parameter('isaac_missing_warn_every_s', 10.0)
         self._missing_after_s = float(self.get_parameter('isaac_missing_after_s').value)
         self._missing_warn_every_s = float(self.get_parameter('isaac_missing_warn_every_s').value)
         self._pick_notice = bool(self.get_parameter('pick_notice').value)
+        self._belt_observation = bool(self.get_parameter('belt_observation').value)
+        self._gripper_command_seq = bool(self.get_parameter('gripper_command_seq').value)
         self._dispense_timeout_s = float(self.get_parameter('dispense_timeout_s').value)
         self._reset_timeout_s = float(self.get_parameter('reset_timeout_s').value)
 
         self._lock = threading.Lock()
-        self._dispense_waiters = {}      # request_id → [Waiter]
+        self._dispense_waiters = {}      # (request_id, order_id) → [Waiter]
         self._reset_waiters = {}         # epoch → [Waiter]
         self._epoch = 1                  # /events 에서 본 가장 큰 epoch
         self._seen = collections.deque(maxlen=SEEN_EVENTS)
         self._seen_keys = set()
-        self.dropped = {'stale_belt': 0, 'duplicate_event': 0}
+        self.dropped = {'stale_belt': 0, 'duplicate_event': 0, 'gripper_command_bad_epoch': 0,
+                        'gripper_command_stale_epoch': 0}
+        for prefix in ('observation', 'gripper_state'):
+            for reason in ('malformed', 'bad_epoch', 'stale_epoch', 'seq_regression'):
+                self.dropped[f'{prefix}_{reason}'] = 0
+        self._relayed_seq = {}           # 관측 종류 → 마지막으로 옮긴 (epoch, seq)
+        self.relayed = {'observation': 0, 'gripper_state': 0, 'gripper_command': 0}
         self._last_belt = None           # 마지막으로 옮긴 belt (at_end, order_id)
         self._noticed = set()            # pick_notice 를 낸 (epoch, order_id)
         self.pick_notices = 0
@@ -119,6 +145,11 @@ class IsaacAdapter(Node):
         self._belt_pub = self.create_publisher(BeltState, '/pharmacy/belt', heartbeat_qos())
         self._event_pub = self.create_publisher(Event, '/events', latched_qos(500))
         self._pick_pub = self.create_publisher(String, PICK_NOTICE, reliable_qos(10)) if self._pick_notice else None
+        self._observation_pub = (self.create_publisher(BeltObservation, '/pharmacy/belt/observation', heartbeat_qos())
+                                 if self._belt_observation else None)
+        if self._gripper_command_seq:
+            self._gripper_state_pub = self.create_publisher(GripperState, '/amr_1/gripper/state', heartbeat_qos())
+            self._gripper_command_pub = self.create_publisher(String, GRIPPER_COMMAND_SEQ, reliable_qos(10))
 
         self.create_subscription(String, DISPENSE_RESPONSE, self._on_dispense_response, reliable_qos(10),
                                  callback_group=inbound)
@@ -127,6 +158,14 @@ class IsaacAdapter(Node):
         self.create_subscription(String, BELT, self._on_belt, heartbeat_qos(), callback_group=inbound)
         self.create_subscription(String, EVENTS, self._on_isaac_event, latched_qos(500), callback_group=inbound)
         self.create_subscription(Event, '/events', self._on_event, latched_qos(500), callback_group=inbound)
+        if self._belt_observation:
+            self.create_subscription(String, BELT_OBSERVATION, self._on_belt_observation, heartbeat_qos(),
+                                     callback_group=inbound)
+        if self._gripper_command_seq:
+            self.create_subscription(String, GRIPPER_STATE, self._on_gripper_state, heartbeat_qos(),
+                                     callback_group=inbound)
+            self.create_subscription(GripperCommand, '/amr_1/gripper/command_seq', self._on_gripper_command,
+                                     reliable_qos(10), callback_group=inbound)
 
         self.create_timer(1.0, self._check_isaac, clock=Clock(clock_type=ClockType.STEADY_TIME), callback_group=inbound)
         self.create_service(Dispense, '/pharmacy/dispense', self._on_dispense, callback_group=services)
@@ -168,14 +207,10 @@ class IsaacAdapter(Node):
             response.accepted, response.message = False, 'not_ready'
             return response
         answer, reason = self._send_and_wait(
-            self._dispense_pub, text, self._dispense_waiters, request.request_id, self._dispense_timeout_s)
+            self._dispense_pub, text, self._dispense_waiters, (request.request_id, request.order_id),
+            self._dispense_timeout_s)
         if answer is None:
             self.get_logger().warning(f'Dispense {request.request_id} {request.order_id}: 거부로 답한다. {reason}')
-            response.accepted, response.message = False, 'not_ready'
-        elif answer['order_id'] != request.order_id:
-            self.get_logger().warning(
-                f'Dispense {request.request_id}: 응답 order_id {answer["order_id"]} 가 '
-                f'요청 {request.order_id} 와 다르다. 거부로 답한다.')
             response.accepted, response.message = False, 'not_ready'
         else:
             if not answer['contract_message']:
@@ -218,7 +253,8 @@ class IsaacAdapter(Node):
     def _on_dispense_response(self, msg):
         answer = self._parse(isaac_json.parse_dispense_response, msg, DISPENSE_RESPONSE)
         if answer is not None:
-            self._deliver(self._dispense_waiters, answer['request_id'], answer, DISPENSE_RESPONSE)
+            self._deliver(self._dispense_waiters, (answer['request_id'], answer['order_id']), answer,
+                          DISPENSE_RESPONSE)
 
     def _on_reset_response(self, msg):
         answer = self._parse(isaac_json.parse_reset_response, msg, RESET_RESPONSE)
@@ -258,6 +294,67 @@ class IsaacAdapter(Node):
         with self._lock:
             self._last_belt = (belt['at_end'], belt['order_id'])
         self._belt_pub.publish(out)
+
+    def _on_belt_observation(self, msg):
+        self._relay(msg, BELT_OBSERVATION, isaac_json.parse_belt_observation, 'observation', BeltObservation,
+                    ('epoch', 'seq', 'request_id', 'order_id', *isaac_json.OBSERVATION_ENUMS), self._observation_pub)
+
+    def _on_gripper_state(self, msg):
+        self._relay(msg, GRIPPER_STATE, isaac_json.parse_gripper_state, 'gripper_state', GripperState,
+                    ('epoch', 'seq', 'last_applied_command_seq', *isaac_json.GRIPPER_ENUMS), self._gripper_state_pub)
+
+    def _relay(self, msg, topic, parser, kind, msg_type, fields, publisher):
+        """계약 11.6 관측 하나를 옮긴다. 버리는 조건은 모듈 docstring. 필드와 enum 정수값은 JSON 과 msg 가 같다."""
+        try:
+            obs = parser(msg.data)
+        except isaac_json.IsaacJsonError as error:
+            self._drop(f'{kind}_malformed', f'{topic} 형식 오류로 버린다: {error} | {msg.data[:200]}')
+            return
+        with self._lock:
+            current = self._epoch
+            last = self._relayed_seq.get(kind)
+        if obs['epoch'] == 0:
+            self._drop(f'{kind}_bad_epoch', f'{topic}: epoch 0 을 버린다(epoch 를 추측하지 않는다).')
+            return
+        newest = max(current, last[0] if last is not None else 0)
+        if obs['epoch'] < newest:
+            self._drop(f'{kind}_stale_epoch',
+                       f'{topic}: epoch {obs["epoch"]} < {newest}(현재 또는 이미 옮긴 관측). 버린다.')
+            return
+        if last is not None and last[0] == obs['epoch'] and obs['seq'] < last[1]:
+            self._drop(f'{kind}_seq_regression',
+                       f'{topic}: epoch {obs["epoch"]} 에서 seq {obs["seq"]} < {last[1]}. 버린다.')
+            return
+        out = msg_type()
+        out.header.stamp = Time(sec=obs['stamp'][0], nanosec=obs['stamp'][1])
+        for name in fields:
+            setattr(out, name, obs[name])
+        with self._lock:
+            self._relayed_seq[kind] = (obs['epoch'], obs['seq'])
+            self.relayed[kind] += 1
+        publisher.publish(out)
+
+    def _on_gripper_command(self, msg):
+        """arm 의 GripperCommand 를 Isaac JSON 으로. epoch 만 본다. seq 멱등은 Isaac 이 한다."""
+        with self._lock:
+            current = self._epoch
+        if msg.epoch == 0:
+            self._drop('gripper_command_bad_epoch', '/amr_1/gripper/command_seq: epoch 0 명령을 버린다.')
+            return
+        if msg.epoch < current:
+            self._drop('gripper_command_stale_epoch',
+                       f'/amr_1/gripper/command_seq: epoch {msg.epoch} < 현재 {current}. 버린다.')
+            return
+        self._gripper_command_pub.publish(String(data=isaac_json.gripper_command(
+            msg.header.stamp.sec, msg.header.stamp.nanosec, msg.epoch, msg.command_seq, msg.close)))
+        with self._lock:
+            self.relayed['gripper_command'] += 1
+
+    def _drop(self, key, text):
+        with self._lock:
+            self.dropped[key] += 1
+            count = self.dropped[key]
+        self.get_logger().warning(f'{text} 버린 수 {count}', throttle_duration_sec=LOG_THROTTLE_S)
 
     def _check_isaac(self):
         """Isaac 이 안 보이는지 1 s 마다 판정한다(모듈 docstring). 형식 오류로 버린 belt 도 받은 것으로 친다."""

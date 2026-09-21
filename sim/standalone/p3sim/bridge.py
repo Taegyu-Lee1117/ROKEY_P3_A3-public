@@ -21,6 +21,15 @@ BELT = "/isaac/pharmacy/belt"
 EVENTS = "/isaac/events"
 PICK_NOTICE = "/isaac/pharmacy/pick_notice"  # adapter -> Isaac: the arm reported POUCH_PICKED (added 9/17, v stays 1)
 PICK_SOURCES = ("POUCH_PICKED",)
+# Isaac -> adapter: contract 11.6 BeltObservation, opt-in (--belt-observation). Field names and enum integers are
+# those of BeltObservation.msg; header.stamp is "stamp" as on the other topics.
+BELT_OBSERVATION = "/isaac/pharmacy/belt_observation"
+# contract 11.6 GripperState (Isaac -> adapter) and GripperCommand (adapter -> Isaac), opt-in (--gripper-command-seq).
+GRIPPER_STATE = "/isaac/amr_1/gripper/state"
+GRIPPER_COMMAND_SEQ = "/isaac/amr_1/gripper/command_seq"
+GRIPPER_ENUMS = {"state": 2, "mode": 2}
+OBSERVATION_ENUMS = {"mode": 3, "occupancy": 2, "pouch_zone": 3, "pouch_motion": 2, "belt_motion": 2,
+                     "belt_command_applied": 2}  # field -> largest value
 
 # QoS per topic: (reliability, durability, depth). Belt mirrors contract H, events mirror the latched /events.
 QOS = {
@@ -31,6 +40,9 @@ QOS = {
     BELT: ("reliable", "volatile", 1),
     EVENTS: ("reliable", "transient_local", 500),
     PICK_NOTICE: ("reliable", "volatile", 10),
+    BELT_OBSERVATION: ("reliable", "volatile", 1),
+    GRIPPER_STATE: ("reliable", "volatile", 1),
+    GRIPPER_COMMAND_SEQ: ("reliable", "volatile", 10),
 }
 
 # Field name -> accepted Python types. "v" is the schema version on every message.
@@ -43,6 +55,12 @@ SCHEMAS = {
     EVENTS: {"v": int, "stamp": dict, "name": str, "request_id": str, "order_id": str, "robot_id": str,
              "epoch": int, "detail": str},
     PICK_NOTICE: {"v": int, "stamp": dict, "epoch": int, "order_id": str, "source": str},
+    BELT_OBSERVATION: {"v": int, "stamp": dict, "epoch": int, "seq": int, "request_id": str, "order_id": str,
+                       "mode": int, "occupancy": int, "pouch_zone": int, "pouch_motion": int, "belt_motion": int,
+                       "belt_command_applied": int},
+    GRIPPER_STATE: {"v": int, "stamp": dict, "epoch": int, "seq": int, "last_applied_command_seq": int, "state": int,
+                    "mode": int},
+    GRIPPER_COMMAND_SEQ: {"v": int, "stamp": dict, "epoch": int, "command_seq": int, "close": bool},
 }
 
 UINT32_MAX = 2**32 - 1
@@ -89,6 +107,20 @@ def validate(topic, message):
                 problems.append("stamp must be {sec: int, nanosec: int}")
             elif not 0 <= st["nanosec"] < 1_000_000_000:
                 problems.append("stamp.nanosec out of range")
+        if topic == BELT_OBSERVATION:
+            if not 0 <= message["seq"] <= UINT32_MAX:
+                problems.append("seq out of uint32 range")
+            for field, largest in OBSERVATION_ENUMS.items():
+                if not 0 <= message[field] <= largest:
+                    problems.append(f"{field} must be 0..{largest}")
+        for field in ("seq", "last_applied_command_seq", "command_seq"):
+            if topic in (GRIPPER_STATE, GRIPPER_COMMAND_SEQ) and field in message \
+                    and not 0 <= message[field] <= UINT32_MAX:
+                problems.append(f"{field} out of uint32 range")
+        if topic == GRIPPER_STATE:
+            for field, largest in GRIPPER_ENUMS.items():
+                if not 0 <= message[field] <= largest:
+                    problems.append(f"{field} must be 0..{largest}")
         if topic == DISPENSE_REQUEST and not message["request_id"]:
             problems.append("request_id is empty")
         if topic == PICK_NOTICE:

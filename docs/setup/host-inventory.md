@@ -36,7 +36,7 @@
 
 | 별칭 | OS / 커널 | CPU / RAM | GPU / VRAM / 드라이버 | Isaac | ROS·RMW | 확인일 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `master01` (`IsaacSim14`) | Ubuntu 24.04.4 / 커널 미확인 | 미확인 | RTX 5080 Laptop / 미확인 / 미확인 | Isaac Sim Full 5.1.0 (GUI 창 제목) | Jazzy 미확인 / `rmw_fastrtps_cpp` | 2026-09-17 (마클1) |
+| `master01` (`IsaacSim14`) | Ubuntu 24.04.4 / 6.14.0-27-generic | 24 코어 / 62G | RTX 5080 Laptop / 16303 MiB / 580.173.02 | 5.1.0-rc.19+release.26219.9c81211b | Jazzy(`/opt/ros/jazzy`) / `rmw_fastrtps_cpp` | 2026-09-20 (맥마클) |
 | `master02` (`IsaacSim07`) | Ubuntu 24.04.4 / 6.14.0-27 | 24 코어 / 62G / NVMe 937G | RTX 5080 Laptop / 16303 MiB / 580.173.02 | 5.1.0-rc.19+release.26219 (홈 디렉토리 `isaacsim/VERSION`) | Jazzy / `rmw_fastrtps_cpp` | 2026-09-17 (마클2) |
 | `dev01` (`romanty-LOQ-15AHP10`, Lenovo LOQ 15AHP10) | Ubuntu 26.04.1 LTS / 커널 미확인 | AMD Ryzen 7 250 / 16 GiB / 512 GB | Radeon 780M 내장 (NVIDIA 없음) | 해당 없음 | 미확인 — **26.04 라 Jazzy 설치 가능 여부 확인 필요** | 2026-09-15 |
 | `dev02` | | | | | | |
@@ -59,7 +59,8 @@ GPU 가 없는 노트북은 `nvidia-smi` 가 실패하는 게 정상이다. 그�
 
 ## 마스터 9/17 실측
 
-위 표의 마스터 두 줄은 9/17 에 각 마스터의 관측 세션(마클1 은 `master01`, 마클2 는 `master02`)이 확인한 값이다.
+위 표의 `master02` 줄과, 아래 `master01` 9/17 칸은 그날 각 마스터의 관측 세션(마클1 은 `master01`, 마클2 는 `master02`)이 확인한 값이다.
+`master01` 표 줄의 지금 값은 9/20 재확인이다(아래 「`master01` 9/20 재확인」).
 기록 세션은 마스터에서 직접 확인하지 않았다. "미확인" 칸은 그날 명령을 돌리지 않은 것이다.
 
 두 대 공통:
@@ -76,7 +77,7 @@ GPU 가 없는 노트북은 `nvidia-smi` 가 실패하는 게 정상이다. 그�
 | 항목 | 값 |
 | --- | --- |
 | 유선 | `10.10.0.1`, 인터페이스 `enp131s0` |
-| Isaac | Isaac Sim Full 5.1.0. GUI 창 제목으로 확인, 빌드 번호는 미확인 |
+| Isaac (9/17) | 빌드 번호는 그날 미확인. GUI 창 제목은 Isaac Sim Full 5.1.0 |
 
 `master02`:
 
@@ -88,6 +89,35 @@ GPU 가 없는 노트북은 `nvidia-smi` 가 실패하는 게 정상이다. 그�
 | unattended-upgrades | 활성. `Automatic-Reboot` 줄은 모두 주석이다 |
 
 `dev02`-`dev04` 는 아직 비어 있다.
+
+## `master01` 9/20 재확인
+
+기록 세션은 master01 에서 직접 확인하지 않았다.
+값은 master01 관측 세션(맥마클)이 읽기·조회 명령으로 얻은 결과다.
+출처는 슬롯 이슈 #240 댓글과 작전 세션이 전한 맥마클 보고다. 08:53 값은 master01 관측 세션이 읽기 명령으로 보냈다.
+
+| 항목 | 값 |
+| --- | --- |
+| 커널 | `6.14.0-27-generic` |
+| CPU / RAM | 24 코어 / 62G |
+| GPU / VRAM / 드라이버 | RTX 5080 Laptop / 16303 MiB / 580.173.02 |
+| Isaac | 5.1.0-rc.19+release.26219.9c81211b |
+| ROS 2 | Jazzy, `/opt/ros/jazzy` |
+| tmux | **없음**(9/20 02시). 설치는 재범 결정 대기 |
+| `tools/demo_v2.sh up` | tmux 가 없어 지금은 이 스크립트로 띄우지 못한다 |
+| release 워크트리 | 08:53 에 셋이다: `419b20b`, `2c68b73`, `13a2dfd` |
+| 9/20 02시 워크트리 | 없었다. 그날 처음 만들었다([배포 runbook](../runbooks/deployment.md)) |
+| 유선 밖 인터페이스 | `wlp128s20f3` `172.18.0.61/24`, `tailscale0` `100.77.227.62`. Tailscale 1.102.4 |
+| `net.ipv4.ip_local_port_range` | `32768 60999` |
+| `ROS_DISTRO` | 비대화형 셸에서 비어 있다. `/opt/ros/jazzy` 는 있다. 실행 영향은 미확인 |
+| ufw | 미확인. `sudo -n ufw status` 가 비밀번호를 요구해 돌리지 않았다(sudo 는 재범). 위 두 대 공통 표의 `ENABLED=no` 는 9/17 값이다 |
+| 개발 클론 | **이 클론에서 빌드·실행하면 옛 코드다.** `main` `462b143`, `origin/main` 보다 210 커밋 뒤. fetch 만 했다 |
+| 개발 클론 경로 | `/home/rokey/Dev/cobot3_ws/ROKEY_P3_A3` |
+| 저장소에 없는 파일 | 개발 클론에 untracked 병원 씬 파일과 `src/m0609/` 가 있다(아래 목록). 처리 방침은 해당 레인(세준·Simu) 결정 |
+
+untracked 목록(08:53): `sim/Collected_hospital_custome/`, `sim/standalone/hospital_main.py`·`README_hospital.md`·`conveyor_config.example.json`·`test_conveyor_routes.py`, `sim/standalone/p3sim/hospital_assets.py`·`hospital_scene.py`·`sorter.py`, `src/m0609/`.
+
+가설(관측 세션): 병원 씬 작업의 잔여물이다. 확인하지 않았다.
 
 ## 삼성 PC (웹 세션, 9/17)
 
@@ -106,3 +136,40 @@ GPU 가 없는 노트북은 `nvidia-smi` 가 실패하는 게 정상이다. 그�
 - 관측(작전 세션 전달, 기록 세션 미확인): 16:11-16:29 에 우리 팀이 띄우지 않은 M0617 Isaac 프로세스가 몇 분 간격으로 다시 떴다.
 - 추정: 같은 PC 를 쓰는 다른 사용자다. 누구인지는 확인하지 않았다.
 - 판단: 우리 스택을 띄우기 전에 다른 Isaac 이 떠 있는지 본다. 떠 있으면 띄우지 않는다([보충 장면 runbook](../runbooks/master02-m0609-refill-stage.md)). 시간 창을 나눌지는 재범 결정 대기다.
+
+## `master02` 9/20 인수인계 (기록(마2보조) 정리)
+
+9/20 에 한 번씩 헛디딘 뒤 확정한 값들이다. 다시 쓰는 사람이 같은 함정을 반복하지 않도록 남긴다. 모두 그날 관측이고, 바뀔 수 있는 값이다.
+
+**전원 일정 — 22:00 종료 / 03:00 기상.** root crontab 한 줄(`/usr/sbin/rtcwake -m off -s 18000`, 매일 22:00:01)이 원인이다. RTC 알람을 5시간 뒤로 걸고 끄므로 **종료와 기상이 같은 한 줄에서 나온다. BIOS wake 가 아니다.**
+
+**이미 찾아본 곳**: `/etc/crontab`·`/etc/cron.d/*`·사용자 crontab·systemd timer 에는 **없다**. `/var/spool/cron/crontabs/` 는 권한이 없어 못 읽는다. 그래서 확인은 `journalctl | grep "CMD (/usr/sbin/rtcwake"` 로 한다.
+
+끄는 것은 재범 몫이다(sudo). 9/20 21:30 시점 아직 안 꺼졌다.
+
+**자동 로그인 — 켜져 있고 값이 `master01` 과 다르다.** `/etc/gdm3/custom.conf` 의 **`[daemon]` 절 6·7행**에 있다(sha256 `8e1ebbe7…5bda`, 600 B, 10:23:42).
+
+- `>>` 로 파일 끝에 덧붙이면 마지막 절이 `[debug]` 라 **거기 소속으로 읽혀 무효다.** 9/20 에 이것으로 두 번 실패했다.
+- 창 모드로 Isaac 을 돌릴 때 쓰는 값은 `DISPLAY=:0`, `XAUTHORITY=/run/user/1000/gdm/Xauthority` 다. **`$HOME/.Xauthority` 는 생기지 않는다.**
+- **`master01` 은 `:1` 이고 자동 로그인이 아니라 사람이 로그인한 세션이 남아 있는 것이다.** runbook 값을 기계 간에 돌려 쓰지 않는다.
+- 데스크톱이 올라온 뒤 유휴 GPU 부하가 0 % → 25-30 %(VRAM 약 190 MiB)로 상시 올라간다. **10:23 이전 회차와 이후 회차의 자원 표는 기준선이 다르다.**
+
+**창 모드 녹화 — `ximagesrc` 에 `remote=true` 가 필수다.** 없으면 MIT-SHM(`X_ShmGetImage BadMatch`)으로 실패하고 **0 바이트 mp4 가 만들어진다**(`use-damage=0` 만으로는 안 된다).
+
+**파이프라인이 죽어도 파일은 생기므로 파일 존재로 성공을 판단하지 않는다.** 9/20 12d-v 가 이 함정에 빠져 그날 `master02` 회차 영상이 0개가 됐다([실습12](../practice/practice-12.md)).
+
+확인은 녹화 5초 뒤 `[ -s "$OUT" ]`, 종료 뒤 `cv2.CAP_PROP_FRAME_COUNT` 와 `gst.log` 의 `X Error|BadMatch|ERROR` 로 한다. **`ffprobe` 는 없고 `cv2` 4.6.0 은 있다.** 예비로 `simplescreenrecorder` 가 있다(GUI 앱이라 무인 실행에는 설정이 필요하다).
+
+**워크트리·산출물.** 실행은 개발 클론이 아니라 `$HOME/Dev/cobot3_ws/release/<날짜>-<sha>/` 에서 한다(9/20 에 `20260920-644ec0a`·`20260920-eba5351`·`20260920-1585a91` 셋). 회차 산출물은 `$HOME/markle_tmp/m2-*/`, sha256 인벤토리는 `$HOME/markle_tmp/inventory-20260920.txt` 다. **`$HOME/test_amr/` 는 다른 사람의 Nav2 작업이고 저장소 밖이다(9/20 기준 미커밋). 건드리지 않는다.**
+
+**도메인.** `master01`=117 / `master02`=118 은 **재범 결정 33**이다(9/20. [도메인 규칙](ros2-wired-network.md#도메인-규칙)).
+
+기동 전 `ROS_DOMAIN_ID=118 ros2 topic info /clock` 의 발행자가 0 이어야 한다. Isaac 없이 남은 ROS 노드는 `/clock` 으로 못 잡으니 **`ros2 node list` 로 118 의 남의 노드도 본다.**
+
+**주의**: `$HOME/test_amr/tools/start_isaac_domain118.sh` 도 118 을 쓴다. **네임스페이스가 없어**(`/scan`·`/odom`·`/cmd_vel` 전역) 같이 돌면 토픽이 섞인다.
+
+**118 을 함께 쓰는 곳들을 어떻게 가를지는 결정 43 대기다.**
+
+(**"작전 배정" 이라는 표현은 틀렸다.** 기록(마2보조)이 이 값을 그렇게 **알고** 넘겼고 기록 세션이 그대로 적었다. 작전 지시문들이 결정 번호 없이 "118 로" 라고만 말한 **탓이다** — 작전 확인. **같은 저장소의 두 문서가 어긋나면 안 되므로** 결정 번호로 바로잡는다.)
+
+**세션은 자동 복귀하지 않는다.** `$HOME/.config/autostart/markle2.desktop` 이 9/20 에 제거됐다. 부팅해도 Claude 세션이 뜨지 않으므로 **필요하면 사람이 띄운다.** 남은 `screen-off.desktop` 은 `DISPLAY=:1` 을 써서 이미 동작하지 않는다(실제는 `:0`).

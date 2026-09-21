@@ -68,12 +68,24 @@ def generate_launch_description():
                     '비우면 share 의 config/order_pool.yaml'))
 
     arguments.append(DeclareLaunchArgument(
+        'observation_guard', default_value='false',
+        description='시험용. orchestrator 가 계약 11.3·11.6 관측(BeltObservation·ArmClearance)을 피킹·다음 배출에 '
+                    '더 요구한다. ArmClearance 는 L3 FK 대조 전에는 믿지 않는다'))
+    arguments.append(DeclareLaunchArgument(
         'use_isaac_adapter', default_value='false',
         description='true 면 stub_sim 의 조제기·리셋·벨트를 끄고 isaac_adapter 가 Isaac JSON 토픽으로 맡는다'))
     arguments.append(DeclareLaunchArgument(
         'pick_notice', default_value='true',
         description='isaac_adapter 가 적재 픽 POUCH_PICKED 를 Isaac 에 알려 봉투를 치우게 한다. '
                     '진짜 UR5 가 Isaac 에서 집으면 false'))
+    arguments.append(DeclareLaunchArgument(
+        'belt_observation', default_value='false',
+        description='isaac_adapter 가 /isaac/pharmacy/belt_observation 을 /pharmacy/belt/observation'
+                    '(BeltObservation, 계약 11.6)으로 옮긴다. 스테이지를 --belt-observation 으로 띄울 때 true'))
+    arguments.append(DeclareLaunchArgument(
+        'gripper_command_seq', default_value='false',
+        description='isaac_adapter 가 그리퍼 GripperState·GripperCommand(계약 11.6)를 Isaac JSON 과 옮긴다. '
+                    '스테이지를 --gripper-command-seq 로 띄울 때 true'))
 
     sim_time = [{'use_sim_time': True}]
     use_isaac_adapter = LaunchConfiguration('use_isaac_adapter')
@@ -98,6 +110,7 @@ def generate_launch_description():
              parameters=sim_time + [{
                  **pool,
                  'pharmacy_only': ParameterValue(LaunchConfiguration('pharmacy_only'), value_type=bool),
+                 'observation_guard': ParameterValue(LaunchConfiguration('observation_guard'), value_type=bool),
                  'dispenser_file': ParameterValue(LaunchConfiguration('dispenser_file'), value_type=str),
              }]),
         Node(package='rokey_p3_orchestrator', executable='order_generator',
@@ -121,7 +134,10 @@ def generate_launch_description():
              }], output='screen', condition=stub['use_stub_sim']),
         Node(package='rokey_p3_bringup', executable='isaac_adapter', name='isaac_adapter',
              parameters=sim_time + [{
-                 'pick_notice': ParameterValue(LaunchConfiguration('pick_notice'), value_type=bool)}],
+                 'pick_notice': ParameterValue(LaunchConfiguration('pick_notice'), value_type=bool),
+                 'belt_observation': ParameterValue(LaunchConfiguration('belt_observation'), value_type=bool),
+                 'gripper_command_seq': ParameterValue(LaunchConfiguration('gripper_command_seq'),
+                                                       value_type=bool)}],
              output='screen', condition=IfCondition(use_isaac_adapter)),
         Node(package='rokey_p3_bringup', executable='stub_fleet', name='stub_fleet',
              parameters=sim_time, output='screen', condition=stub['use_stub_fleet']),

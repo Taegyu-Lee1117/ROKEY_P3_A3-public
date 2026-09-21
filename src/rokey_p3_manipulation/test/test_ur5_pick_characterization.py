@@ -1,0 +1,447 @@
+"""UR5 `PickPouch` 실행(`_run_pick`·`_execute_pick`)의 현행 동작 고정 시험. 제품 코드는 바꾸지 않는다.
+
+목적은 리팩터 안전망이다. 옳은 동작을 정의하지 않는다. 시험마다 첫 줄 주석에 셋 중 하나를 붙였다.
+- [현행 고정]: 지금 동작을 그대로 고정한다. 계약이 확정돼도 바뀔 이유가 아직 없다.
+- [계약 대기]: 지금 동작을 고정하지만 계약(#232 PR-A, INT-1)이 확정되면 기대값이 바뀔 항목이다.
+- [결함 후보]: 지금 동작을 고정하지만 정적 검토에서 결함 후보로 본 동작이다. 이 시험이 통과한다고 옳은 동작이라는
+  뜻이 아니다. 고치는 PR 에서 기대값을 뒤집는다.
+
+`test_reset_fence.py` 의 대역 모듈(`nodes`)을 빌려 ROS 없이 돈다. ArmNode 메서드를 빌린 Harness 에서
+IK(`move_to_pose`), TF(`frame_pose_in_base`), sim 시계(`sim_now`·`wait`), 이벤트 발행(`publish_event`),
+홈 복귀 시작(`start_homing`)만 기록용 대역으로 바꾼다. 나머지(인터락, 검출 선택, 흡착 대기, 결과 조립)는 제품 코드다.
+"""
+
+import types
+
+import numpy as np
+import test_reset_fence as rf
+
+nodes = rf.nodes
+
+ORDER = 'ord-0001'
+OTHER = 'ord-0002'
+CABINET = 'bed_a1/cabinet'
+SLOT_PREFIX = 'amr_1/deck_slot_'
+
+BORROWED = ('_accept_pick', '_execute_pick', '_run_pick', '_interlock', '_wait_for_pouch', '_pouch_pose_in_base',
+            '_wait_for_hold', '_stopped_outcome', '_publish_feedback', '_end_goal', 'set_gripper', 'gripper_closed',
+            'dropped', 'base_stopped', 'gripper_holding', 'belt_state', 'latest_pouches', 'epoch', 'set_goal_active',
+            'goal_active', 'fenced', 'generation', 'fence_moved', 'stop_homing', 'homing', 'feedback_lost',
+            'gripper_command_result', '_wait_for_command', '_wait_for_release')
+
+
+class _Time:
+    """RclTime 대역. 시험의 stamp 는 sim 초(float)다."""
+
+    def __init__(self, seconds):
+        self.nanoseconds = int(round(seconds * 1e9))
+
+    @classmethod
+    def from_msg(cls, stamp):
+        return cls(stamp)
+
+
+class _Handle:
+    def __init__(self, goal):
+        self.request = goal
+        self.is_cancel_requested = False
+        self.state = None
+        self.feedback = []
+
+    def publish_feedback(self, feedback):
+        self.feedback.append(feedback.phase)
+
+    def succeed(self):
+        self.state = 'succeeded'
+
+    def abort(self):
+        self.state = 'aborted'
+
+    def canceled(self):
+        self.state = 'canceled'
+
+
+def _goal(arm, source='belt', slot=0, order=ORDER):
+    kind = arm.PickPouch.Goal.SOURCE_BELT if source == 'belt' else arm.PickPouch.Goal.SOURCE_DECK
+    return types.SimpleNamespace(order_id=order, source=kind, target_slot=slot)
+
+
+def _detections(stamp, *orders, position=(0.0, 0.0, 0.3)):
+    x, y, z = position
+    items = [types.SimpleNamespace(order_id=order,
+                                   pose=types.SimpleNamespace(position=types.SimpleNamespace(x=x, y=y, z=z),
+                                                              orientation=types.SimpleNamespace(x=0.0, y=0.0, z=0.0,
+                                                                                                w=1.0)))
+             for order in orders]
+    return types.SimpleNamespace(header=types.SimpleNamespace(stamp=stamp, frame_id='amr_1/hand_camera_optical'),
+                                 detections=items)
+
+
+class Rig:
+    """Harness 하나와 그 주변(가짜 흡착 plant, 스크립트 IK, 기록)."""
+
+    def __init__(self, arm, monkeypatch):
+        self.arm = arm
+        monkeypatch.setattr(arm, 'RclTime', _Time)
+        node = type('PickHarness', (), {n: getattr(arm.ArmNode, n) for n in BORROWED})()
+        rf._common(node, arm, monkeypatch)
+        node._joints = arm.Freshness(arm.STALE_JOINTS_S)
+        node._holding = arm.Freshness(arm.STALE_STATUS_S)
+        node._base_stopped = arm.Freshness(arm.STALE_STATUS_S)
+        node._belt = arm.Freshness(arm.STALE_STATUS_S)
+        node._pouches = None
+        node._tag_read = None
+        node._goal_generation = 0
+        node._clock_watch = arm.ClockWatch(0.0)
+        node._cabinet_frame = CABINET
+        node._gripper_command_pub = None           # gripper_observation=bool(기본). state 경로는 별도 시험 파일
+        node._placement_enabled = False             # placement_check_enabled=false(기본). 안착 확인은 별도 시험 파일
+        node._deck_slot_prefix = SLOT_PREFIX
+        node._pick_timeout = 60.0
+        node._detection_timeout = 5.0
+        node._detection_max_age = 1.0
+        node._approach_height = 0.10
+        node._grasp_z_offset = 0.0
+        node._place_z_offset = 0.0
+        node._grasp_settle = 0.5
+        node._release_settle = 0.3
+
+        self.node = node
+        self.clock = 100.0
+        self.waits = []            # (sim 초, 그 직전까지 낸 그리퍼 명령 수)
+        self.events = []           # (name, order_id, detail)
+        self.homing_started = 0
+        self.frames = {CABINET: np.eye(4)}
+        for slot in range(5):
+            self.frames[f'{SLOT_PREFIX}{slot}'] = np.eye(4)
+        self.frames['amr_1/hand_camera_optical'] = np.eye(4)
+        self.ik = []               # move_to_pose 결과 스크립트. 비면 True
+        self.poses = []            # move_to_pose 에 온 목표
+        self.on_move = {}          # move_to_pose 호출 번호(0부터) → 호출 전에 할 일
+        self.plant_follows = True  # 흡착 plant 가 그리퍼 명령을 따르나
+        self.plant_on_close = True  # 닫으면 holding 이 무엇이 되나
+
+        node.sim_now = lambda: self.clock
+        node.wait = self._wait
+        node.move_to_pose = self._move_to_pose
+        node.frame_pose_in_base = lambda frame_id, stamp=None: self.frames.get(frame_id)
+        node.publish_event = self._publish_event
+        node.start_homing = self._start_homing
+        node.gripper = rf._Pub(self._plant)
+        node._gripper_pub = node.gripper
+
+    # 대역 ---------------------------------------------------------------
+
+    def _wait(self, sim_seconds, cancelled=None):
+        self.waits.append((sim_seconds, len(self.node.gripper.sent)))
+        if cancelled is not None and cancelled():
+            return False
+        self.clock += sim_seconds
+        return not (cancelled is not None and cancelled())
+
+    def _move_to_pose(self, target, cancelled=None):
+        index = len(self.poses)
+        self.poses.append(np.array(target))
+        action = self.on_move.get(index)
+        if action is not None:
+            action()
+        if cancelled is not None and cancelled():
+            return False
+        return self.ik.pop(0) if self.ik else True
+
+    def _publish_event(self, name, request_id='', order_id='', detail=''):
+        self.events.append((name, order_id, detail))
+
+    def _start_homing(self):
+        self.homing_started += 1
+
+    def _plant(self, message):
+        if not self.plant_follows:
+            return
+        self.hold(self.plant_on_close if message.data else False)
+
+    # 입력 ---------------------------------------------------------------
+
+    def hold(self, value):
+        with self.node._lock:
+            self.node._holding.update(value)
+
+    def base(self, value=True):
+        with self.node._lock:
+            self.node._base_stopped.update(value)
+
+    def belt(self, at_end=True, order=ORDER):
+        with self.node._lock:
+            self.node._belt.update(types.SimpleNamespace(at_end=at_end, order_id=order, occupied=True))
+
+    def pouches(self, *orders, stamp=None, position=(0.0, 0.0, 0.3)):
+        self.node._pouches = _detections(self.clock if stamp is None else stamp, *orders, position=position)
+
+    def ready_for_belt_pick(self):
+        self.base(True)
+        self.belt(True, ORDER)
+        self.hold(False)
+        self.pouches(ORDER)
+
+    # 실행 ---------------------------------------------------------------
+
+    def execute(self, goal):
+        handle = _Handle(goal)
+        result = self.node._execute_pick(handle)
+        return handle, result
+
+    def names(self):
+        return [name for name, _order, _detail in self.events]
+
+    def gripper_commands(self):
+        return [bool(message.data) for message in self.node.gripper.sent]
+
+
+def rig(nodes, monkeypatch):
+    arm, _ = nodes
+    return Rig(arm, monkeypatch), arm
+
+
+# 정상 경로 -------------------------------------------------------------------
+
+def test_belt_pick_ok_publishes_attempt_picked_loaded_in_order_then_starts_homing(nodes, monkeypatch):
+    # [현행 고정] 이벤트 순서 PICK_ATTEMPT → POUCH_PICKED → POUCH_LOADED.
+    # 스텁·L2(test_stub_loop, test_lap_order)와 같은 순서다.
+    r, arm = rig(nodes, monkeypatch)
+    r.ready_for_belt_pick()
+    handle, result = r.execute(_goal(arm, 'belt', 2))
+    assert result.success is True and result.outcome == 'ok'
+    assert handle.state == 'succeeded'
+    assert r.names() == [arm.Event.PICK_ATTEMPT, arm.Event.POUCH_PICKED, arm.Event.POUCH_LOADED]
+    assert r.events[0] == (arm.Event.PICK_ATTEMPT, ORDER, 'belt')
+    assert r.events[2] == (arm.Event.POUCH_LOADED, ORDER, f'{SLOT_PREFIX}2')
+    assert handle.feedback == ['detect', 'approach', 'grasp', 'transfer', 'place']
+    assert r.gripper_commands() == [False, True, False]
+    # 접근 → 파지 → 들어 올리기 → 놓을 곳 위 → 놓기 → 후퇴. 여섯 번 IK 목표를 낸다.
+    assert len(r.poses) == 6
+    assert r.homing_started == 1                                 # 결과 뒤 홈 복귀는 _execute_pick finally 가 시작한다
+    assert not r.node.goal_active()
+
+
+def test_deck_pick_places_on_the_fixed_cabinet_frame_parameter(nodes, monkeypatch):
+    # [계약 대기] PickPouch goal 에 목적지 zone 이 없어 보관함은 노드 파라미터 cabinet_frame 하나로 고정이다.
+    # 계약에 destination_zone_id 가 들어오면 goal 에서 읽고, 인증한 zone 과 다르면 거부해야 한다(VA V10, T01).
+    r, arm = rig(nodes, monkeypatch)
+    r.base(True)
+    r.hold(False)
+    r.pouches(OTHER, ORDER)                                     # 상판의 여러 봉투 중 QR 이 같은 것을 고른다
+    handle, result = r.execute(_goal(arm, 'deck', -1))
+    assert result.outcome == 'ok'
+    assert r.events[0] == (arm.Event.PICK_ATTEMPT, ORDER, 'deck')
+    assert r.events[-1] == (arm.Event.POUCH_PLACED, ORDER, CABINET)
+    assert r.homing_started == 1
+
+
+# 결함 후보 -------------------------------------------------------------------
+
+def test_loaded_follows_a_fixed_release_wait_without_observing_the_release(nodes, monkeypatch):
+    # [결함 후보] 해제 명령 뒤 release_settle_s(0.3 s) 를 기다리기만 하고 POUCH_LOADED 와 ok 를 낸다.
+    # holding 이 true 로 남아도(해제 실패), 칸 안착을 보지 않아도 성공이다.
+    # 계약 확정 뒤 기대: 해제 관측 + 칸 안착 관측 없이는 POUCH_LOADED 없음, outcome placement_unconfirmed.
+    r, arm = rig(nodes, monkeypatch)
+    r.ready_for_belt_pick()
+    r.on_move[4] = lambda: setattr(r, 'plant_follows', False)   # 놓기 자세부터 plant 가 해제 명령을 무시한다
+    handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert r.node.gripper_holding() is True                      # 해제는 안 됐다
+    assert result.outcome == 'ok' and handle.state == 'succeeded'
+    assert r.names()[-1] == arm.Event.POUCH_LOADED
+    # 마지막 그리퍼 명령(해제) 직후의 대기가 0.3 s 다. 그 뒤에 LOADED 가 나간다.
+    release_waits = [seconds for seconds, sent in r.waits if sent == 3]
+    assert release_waits == [0.3]
+
+
+def test_retreat_ik_failure_still_returns_ok_and_starts_homing(nodes, monkeypatch):
+    # [결함 후보] 놓은 뒤 후퇴 IK 가 실패해도 ok 로 닫고, finally 가 홈 복귀를 시작한다(검증 안 된 관절 직선 경로).
+    # 계약 확정 뒤 기대: 자동 홈 금지, at_home=false 유지, detail 에 후퇴 실패 기록(opt-in 파라미터로 시작).
+    r, arm = rig(nodes, monkeypatch)
+    r.ready_for_belt_pick()
+    r.ik = [True, True, True, True, True, False]                 # 여섯 번째 = 후퇴
+    handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'ok' and handle.state == 'succeeded'
+    assert r.names()[-1] == arm.Event.POUCH_LOADED
+    assert r.homing_started == 1
+
+
+def test_holding_true_from_before_the_close_command_passes_the_grasp_check(nodes, monkeypatch):
+    # [결함 후보] 흡착 명령 전부터 holding=true 였고 plant 가 명령에 반응하지 않아도 _wait_for_hold 를 통과한다.
+    # Bool 에는 명령 상관(seq)이 없어 이전 값과 이번 파지를 가를 수 없다(T05, VA V05).
+    # 계약 확정 뒤 기대: last_applied_command_seq ≥ 이번 close seq 인 HELD 만 파지로 인정.
+    r, arm = rig(nodes, monkeypatch)
+    r.ready_for_belt_pick()
+    r.hold(True)
+    r.plant_follows = False
+    _handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert arm.Event.POUCH_PICKED in r.names()
+    assert result.outcome == 'ok'
+
+
+def test_holding_going_unknown_mid_transfer_is_not_treated_as_a_drop(nodes, monkeypatch):
+    # [결함 후보] 이송 중 holding heartbeat 가 끊겨 unknown(None)이 되면 dropped() 는 False 라 이송을 계속한다.
+    # 계약 확정 뒤 기대: 이송 중 UNKNOWN 이면 즉시 멈추고 해제·홈 없이 feedback_lost(또는 HOLD) (VA V06).
+    r, arm = rig(nodes, monkeypatch)
+    r.ready_for_belt_pick()
+
+    def lose_heartbeat():
+        r.plant_follows = False
+        with r.node._lock:
+            r.node._holding.clear()
+
+    r.on_move[3] = lose_heartbeat                                # 놓을 곳 위로 가는 중
+    _handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert r.node.gripper_holding() is None
+    assert result.outcome == 'ok'
+    assert r.names()[-1] == arm.Event.POUCH_LOADED
+
+
+def test_drop_is_seen_only_at_segment_boundaries(nodes, monkeypatch):
+    # [현행 고정] holding 이 false 가 되면 다음 구간 경계(들어 올린 뒤·이송 뒤·놓기 직전)에서 dropped 로 닫는다.
+    # 구간 안(move_to 도중)에서는 보지 않는다. 이 시험은 경계 판정만 고정한다.
+    r, arm = rig(nodes, monkeypatch)
+    r.ready_for_belt_pick()
+    r.on_move[3] = lambda: r.hold(False)                         # 놓을 곳 위로 가는 중에 떨어졌다
+    handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'dropped' and handle.state == 'aborted'
+    assert r.names() == [arm.Event.PICK_ATTEMPT, arm.Event.POUCH_PICKED]
+    assert len(r.poses) == 4
+    assert r.homing_started == 1                                 # [계약 대기] custody 불명에서의 홈 복귀는 바뀔 항목
+
+
+# 실패 경로 -------------------------------------------------------------------
+
+def test_holding_false_after_close_is_grasp_failed(nodes, monkeypatch):
+    # [현행 고정] 흡착 뒤 holding=false 면 grasp_failed. POUCH_PICKED 는 없다.
+    r, arm = rig(nodes, monkeypatch)
+    r.ready_for_belt_pick()
+    r.plant_on_close = False
+    handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'grasp_failed' and result.success is False
+    assert handle.state == 'aborted'
+    assert r.names() == [arm.Event.PICK_ATTEMPT]
+    assert r.homing_started == 1                                 # [계약 대기] 실패 뒤 무조건 홈 복귀
+
+
+def test_interlock_rejections_send_no_motion_and_no_event(nodes, monkeypatch):
+    # [현행 고정] 계약 5절 guard. unknown 은 허가가 아니다. at_end 하나가 벨트·봉투 정지를 같이 말한다.
+    # [계약 대기] at_end 를 벨트 운동·봉투 운동으로 나누는 관측이 생기면 사례가 는다(VA V01).
+    cases = {
+        'base unknown': lambda r: (r.belt(True, ORDER),),
+        'base moving': lambda r: (r.base(False), r.belt(True, ORDER)),
+        'belt unknown': lambda r: (r.base(True),),
+        'not at end': lambda r: (r.base(True), r.belt(False, ORDER)),
+        'other order on belt': lambda r: (r.base(True), r.belt(True, OTHER)),
+    }
+    for name, arrange in cases.items():
+        r, arm = rig(nodes, monkeypatch)
+        arrange(r)
+        handle, result = r.execute(_goal(arm, 'belt', 0))
+        assert result.outcome == 'rejected_interlock', name
+        assert handle.state == 'aborted', name
+        assert r.events == [] and r.poses == [] and r.gripper_commands() == [], name
+        assert r.homing_started == 1, name                       # 움직이지 않았어도 finally 는 홈 복귀를 시작한다
+
+
+def test_missing_place_frame_closes_as_not_detected_before_any_event(nodes, monkeypatch):
+    # [현행 고정] 놓을 곳 TF 가 없으면 검출 전에 not_detected. PICK_ATTEMPT 도 없다.
+    r, arm = rig(nodes, monkeypatch)
+    r.ready_for_belt_pick()
+    del r.frames[f'{SLOT_PREFIX}3']
+    _handle, result = r.execute(_goal(arm, 'belt', 3))
+    assert result.outcome == 'not_detected'
+    assert r.events == [] and r.poses == []
+
+
+def test_detection_outcomes(nodes, monkeypatch):
+    # [현행 고정] 검출 선택. 맞는 QR 없음 → qr_mismatch, 검출 없음·오래된 검출·거리 0 → not_detected.
+    # 모두 PICK_ATTEMPT 는 낸 뒤이고 팔은 움직이지 않는다. 대기 상한은 detection_timeout_s(sim).
+    cases = {
+        'qr mismatch': (lambda r: r.pouches(OTHER), 'qr_mismatch'),
+        'no message': (lambda r: None, 'not_detected'),
+        'no qr read': (lambda r: r.pouches(''), 'not_detected'),
+        'stale message': (lambda r: r.pouches(ORDER, stamp=r.clock - 1.5), 'not_detected'),
+        'zero pose': (lambda r: r.pouches(ORDER, position=(0.0, 0.0, 0.0)), 'not_detected'),
+    }
+    for name, (arrange, outcome) in cases.items():
+        r, arm = rig(nodes, monkeypatch)
+        r.base(True)
+        r.belt(True, ORDER)
+        r.hold(False)
+        arrange(r)
+        start = r.clock
+        _handle, result = r.execute(_goal(arm, 'belt', 0))
+        assert result.outcome == outcome, name
+        assert r.names() == [arm.Event.PICK_ATTEMPT], name
+        assert r.poses == [] and r.gripper_commands() == [], name
+        assert 5.0 <= r.clock - start < 5.2, name
+
+
+def test_detection_within_max_age_before_the_request_is_accepted(nodes, monkeypatch):
+    # [현행 고정] 요청 시각보다 detection_max_age_s(1.0 s) 이내로 오래된 검출은 쓴다(계약 2.4절).
+    # [계약 대기] "벨트 정지 뒤 새 QR·pose" 조건이 들어오면 정지 시각 이전 검출은 거부로 바뀐다.
+    r, arm = rig(nodes, monkeypatch)
+    r.base(True)
+    r.belt(True, ORDER)
+    r.hold(False)
+    r.pouches(ORDER, stamp=r.clock - 0.9)
+    _handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'ok'
+
+
+def test_cancel_is_reported_as_timeout_and_does_not_start_homing(nodes, monkeypatch):
+    # [계약 대기] 계약 outcome 목록에 취소가 없어 timeout 으로 싣는다. goal 상태는 canceled.
+    # 계약에 cancelled 가 들어오면 이 값이 바뀐다. orchestrator 는 지금 timeout 을 재시도 경로로 보낸다.
+    r, arm = rig(nodes, monkeypatch)
+    r.base(True)
+    r.belt(True, ORDER)
+    r.hold(False)
+    handle = _Handle(_goal(arm, 'belt', 0))
+    r.on_move[0] = lambda: setattr(handle, 'is_cancel_requested', True)
+    r.pouches(ORDER)
+    result = r.node._execute_pick(handle)
+    assert result.outcome == 'timeout' and result.success is False
+    assert handle.state == 'canceled'
+    assert r.homing_started == 0
+    assert arm.Event.POUCH_PICKED not in r.names()
+
+
+# goal 수락 -------------------------------------------------------------------
+
+def test_deck_slot_frame_name_uses_the_goal_index_as_is(nodes, monkeypatch):
+    # [결함 후보] 놓을 곳 프레임 이름은 goal 의 칸 번호를 그대로 붙인다(0부터). Isaac 은 deck_slot_1..N 로 낸다
+    # (sim/standalone/p3sim/sensors.py deck_frames, i+1). 계약 3절은 N 의 시작을 적지 않았다.
+    # 그래서 첫 픽(target_slot=0)은 deck_slot_0 을 찾고 TF 가 없어 팔이 움직이기 전에 not_detected 로 닫힌다.
+    # 계약 결정 뒤 기대값을 뒤집는다(+1 로 찾거나, TF 이름을 0부터로 바꾸거나).
+    r, arm = rig(nodes, monkeypatch)
+    r.frames = {name: pose for name, pose in r.frames.items() if not name.startswith(SLOT_PREFIX)}
+    for slot in range(1, 6):                                     # Isaac 이 내는 이름: deck_slot_1..5
+        r.frames[f'{SLOT_PREFIX}{slot}'] = np.eye(4)
+    r.ready_for_belt_pick()
+    handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'not_detected' and handle.state == 'aborted'
+    assert r.poses == [] and r.gripper_commands() == []           # 움직이지 않는다
+    assert r.events == []                                         # PICK_ATTEMPT 도 없다
+    # 같은 봉투를 1번 칸으로 보내면(= goal 번호를 +1 한 것과 같다) 그대로 돈다.
+    r2, _arm = rig(nodes, monkeypatch)
+    r2.frames = dict(r.frames)
+    r2.ready_for_belt_pick()
+    _handle2, result2 = r2.execute(_goal(arm, 'belt', 1))
+    assert result2.outcome == 'ok'
+    assert r2.events[-1] == (arm.Event.POUCH_LOADED, ORDER, f'{SLOT_PREFIX}1')
+
+
+def test_accept_pick_checks_only_the_goal_shape(nodes, monkeypatch):
+    # [현행 고정] 수락은 형식만 본다. 인터락은 실행에서 본다(거부하면 outcome 을 못 돌려주기 때문).
+    r, arm = rig(nodes, monkeypatch)
+    accept, reject = arm.GoalResponse.ACCEPT, arm.GoalResponse.REJECT
+    assert r.node._accept_pick(_goal(arm, 'belt', 0)) == accept      # base·belt 가 unknown 이어도 수락
+    assert r.node._accept_pick(_goal(arm, 'belt', 0, order='')) == reject
+    assert r.node._accept_pick(_goal(arm, 'belt', -1)) == reject     # 벨트 픽은 상판 칸 번호가 있어야 한다
+    assert r.node._accept_pick(_goal(arm, 'deck', -1)) == accept
+    r.node._cabinet_frame = ''
+    assert r.node._accept_pick(_goal(arm, 'deck', -1)) == reject     # [계약 대기] 목적지를 goal 로 받으면 바뀐다
+    r.node.set_goal_active(True)
+    assert r.node._accept_pick(_goal(arm, 'belt', 0)) == reject

@@ -22,10 +22,11 @@ PLACEHOLDER = re.compile(r"__P3_[A-Z_]+__")
 # prepared scene (9/18); pharmacy_stage.py --preset hospital-v2 uses them.
 HOSPITAL_ORIGIN_A = (0.25, 13.3, 0.0, 0.0)
 
-# Deactivated: M0617, the 2 medicine cabinets and 24 pill bottle sets on our footprint, the 2 east wall pieces
-# our belt passes, and every scene belt graph (ConveyorBeltGraph* and the sorters' ActionGraph).
+# Deactivated: the 2 medicine cabinets and 24 pill bottle sets on our footprint, the 2 east wall pieces our belt
+# passes, and every scene belt graph (ConveyorBeltGraph* and the sorters' ActionGraph). The scene's M0617
+# ("manipulator") used to be first here; b9ba0d6 (#233) removed it from the scene, so the 9/18 "M0617 off" decision is
+# met by the scene itself.
 HOSPITAL_DEACTIVATE = (
-    "manipulator",
     "Environment/hospital/SM_MedicalCabinet_01a2",
     "Environment/hospital/SM_MedicalCabinet_01a_40",
     "Environment/hospital/SM_PillBottleSet_01a10",
@@ -135,6 +136,21 @@ def placeholders(path):
     return sorted(set(PLACEHOLDER.findall(path.read_text(errors="replace"))))
 
 
+def layer_units(data):
+    """(metersPerUnit, upAxis) authored in the root layer header of a .usda file, as text.
+
+    'unset' when the header does not author the key, 'unknown' when the file is not text USD (a binary .usd needs pxr
+    to read). Only the root layer: referenced assets keep their own units."""
+    if not data.startswith(b"#usda"):
+        return "unknown", "unknown"
+    text = data.decode("utf-8", errors="replace")
+    body = re.search(r"^(def|over|class)\s", text, re.MULTILINE)
+    header = text[:body.start()] if body else text
+    meters = re.search(r"^\s*metersPerUnit\s*=\s*([-+0-9.eE]+)\s*$", header, re.MULTILINE)
+    up = re.search(r'^\s*upAxis\s*=\s*"(\w+)"\s*$', header, re.MULTILINE)
+    return (meters.group(1) if meters else "unset"), (up.group(1) if up else "unset")
+
+
 def expand_paths(stage, base, patterns):
     """Absolute prim paths for patterns relative to `base`; the last component may hold fnmatch wildcards
     (e.g. Environment/hospital/SM_PillBottleSet_*). Returns (paths, patterns that matched nothing)."""
@@ -161,7 +177,7 @@ def add_base_scene(stage, usd_path, pharmacy_origin, deactivate=(), rigid_off=()
     """Reference usd_path (its default prim) at root + "/Scene" under a wrapper Xform; deactivate paths given
     relative to the base scene's default prim. Returns a dict for the log (missing deactivation paths included).
     Works on an Isaac stage and on a usd-core stage (tests)."""
-    from pxr import Gf, Sdf, UsdGeom, UsdPhysics
+    from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics
 
     translate, rotate_z = wrapper_transform(pharmacy_origin)
     wrapper = UsdGeom.Xform.Define(stage, root)
@@ -178,10 +194,15 @@ def add_base_scene(stage, usd_path, pharmacy_origin, deactivate=(), rigid_off=()
     rigid_paths, rigid_missing = expand_paths(stage, f"{root}/Scene", rigid_off)
     for path in rigid_paths:  # keep the mesh and its (now static) collision, stop it being a body
         UsdPhysics.RigidBodyAPI.Apply(stage.GetPrimAtPath(path)).CreateRigidBodyEnabledAttr(False)
+    # Articulation roots still active in the base scene: nothing in this stage drives them (they only fall or stand).
+    prefix = f"{root}/Scene/"
+    articulations = [str(prim.GetPath())[len(prefix):]
+                     for prim in Usd.PrimRange(scene, Usd.TraverseInstanceProxies(Usd.PrimDefaultPredicate))
+                     if prim.HasAPI(UsdPhysics.ArticulationRootAPI)]
     layer = Sdf.Layer.FindOrOpen(str(usd_path))
     meters = layer.pseudoRoot.GetInfo("metersPerUnit") if layer and layer.pseudoRoot.HasInfo("metersPerUnit") else None
     up = layer.pseudoRoot.GetInfo("upAxis") if layer and layer.pseudoRoot.HasInfo("upAxis") else None
     return {"root": root, "scene": f"{root}/Scene", "translate": [round(v, 4) for v in translate],
             "rotate_z_deg": round(rotate_z, 4), "deactivated": done, "missing": missing + rigid_missing,
-            "rigid_off": len(rigid_paths),
+            "rigid_off": len(rigid_paths), "articulations": articulations,
             "meters_per_unit": meters, "up_axis": up, "loaded": bool(scene.GetChildren())}

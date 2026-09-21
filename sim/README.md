@@ -85,16 +85,16 @@ i_py sim/standalone/hospital_main.py
 
 | 결정 | 내용 |
 | --- | --- |
-| 로봇 기종 | **M0609 기준**으로 모든 것을 설계한다. 씬 M0617(`manipulator`)은 끈다 |
+| 로봇 기종 | **M0609 기준**으로 모든 것을 설계한다. 씬 M0617(`manipulator`)은 끈다 — 9/19 `b9ba0d6`(#233)에서 씬에서 빠져 씬 쪽에서 충족됐고, 끄기 목록에서도 뺐다 |
 | 조제실 원점 | **후보 A** `0.25 13.3 0 0`. 캐비닛 2·약병 24·동쪽 벽 2 를 끈다 |
 | 벨트 | **우리 벨트**를 쓴다. 씬 벨트 강체 22개는 끄고(모양·정적 충돌은 남음), 씬 벨트 그래프 22개(ConveyorBeltGraph 20·Sorter ActionGraph 2)는 끈다 |
 | /clock | 우리 스테이지 하나 |
 
-`--preset hospital-v2` 가 이 결정을 한 번에 켠다: `demo-ros-refill-v2` + `--pharmacy-origin 0.25 13.3 0 0` + `--base-deactivate`(51)·`--base-rigid-off`(22) 목록. 준비된 씬 경로 `--base-usd` 는 현장 값이라 따로 준다(없으면 기동 전에 거절). 목록은 점검 도구가 경로를 채운 씬에서 낸 prim 경로로 고정했다(`p3sim/base_scene.py` `HOSPITAL_DEACTIVATE`·`HOSPITAL_RIGID_OFF`, 씬 기본 prim `/World` 기준).
+`--preset hospital-v2` 가 이 결정을 한 번에 켠다: `demo-ros-refill-v2` + `--pharmacy-origin 0.25 13.3 0 0` + `--base-deactivate`(50)·`--base-rigid-off`(22) 목록. 준비된 씬 경로 `--base-usd` 는 현장 값이라 따로 준다(없으면 기동 전에 거절). 목록은 점검 도구가 경로를 채운 씬에서 낸 prim 경로로 고정했다(`p3sim/base_scene.py` `HOSPITAL_DEACTIVATE`·`HOSPITAL_RIGID_OFF`, 씬 기본 prim `/World` 기준).
 
 | 묶음 | 수 | 경로 |
 | --- | --- | --- |
-| 끔: M0617 | 1 | `manipulator` |
+| 끔: M0617 | 0 | 씬에서 제거됨(`b9ba0d6`). 목록에서 뺐다 |
 | 끔: 의약품 캐비닛 | 2 | `Environment/hospital/SM_MedicalCabinet_01a2`, `…/SM_MedicalCabinet_01a_40` |
 | 끔: 약병 | 24 | `Environment/hospital/SM_PillBottleSet_01a*`·`…_01e*` 24개(코드 목록) |
 | 끔: 동쪽 벽(우리 벨트 자리) | 2 | `Environment/hospital/Geo_M2_BaseWallSide3_01`, `…/Geo_M2_WallDoorCorner5_01` |
@@ -113,7 +113,7 @@ python3 sim/standalone/prepare_hospital_scene.py --custom-assets <custom-assets>
 python3 sim/standalone/hospital_scene_check.py /tmp/p3-hospital.usda --hospital-v2   # usd-core 있으면: 겹침·시선 0 확인
 "${P3_ISAAC_ENV[@]}" ~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --preset hospital-v2 --base-usd /tmp/p3-hospital.usda \
   --order-pool "$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml" "${P3_ASSETS[@]}" 2>&1 | tee -i /tmp/p3-hospital-stage.log
-grep -m1 "base_scene usd=" /tmp/p3-hospital-stage.log   # "missing": [], "rigid_off": 22, deactivated 51개
+grep -m1 "base_scene usd=" /tmp/p3-hospital-stage.log   # "missing": [], "rigid_off": 22, deactivated 50개, "articulations": 스테이지가 구동하지 않는 씬 articulation
 ```
 병원 배치만 비교하는 첫 L3에서는 팔 명령에 `-p v2_guarded_module_path:=false`를 명시한다.
 #230 이후 지원 환경의 팔 노드는 guarded가 기본 true이므로, 기존 실습7·8과 같은 팔 경로를 비교하려면 이 설정이 필요하다.
@@ -146,7 +146,7 @@ preset 은 **인자 기본값만** 바꾸고, 명령줄에 적은 인자가 이�
 | `selfdemo-refill` | v1 | selfdemo, 배출·보충 무한 | 1e5, 1e4, 5e4 | — |
 | (없음) | v1 | selfdemo, 배출 무한(`--loop 0`), 로봇 인자가 있으면 보충도 무한 | 1e7, 1e5, 1e8(`2b846f2` 기본, v1 비교 G-1 미실행) | — |
 
-모든 preset 공통 기본: 벨트 몸체 `--belt-body xform`, 접촉 기록 켬(`--no-contact-log` 로 끔), `rail_overlap` 기록 12 업데이트마다(`--rail-overlap-every`), 놓은 약통 되돌림 `--respawn-delay-s 2.0`, 잡기 거리 `--hold-distance 0.08`, 물리·렌더 1/60 s. 시연 카메라는 v2 preset 만 켠다(`--view none` 으로 끔). 발표 반반 화면은 `--window-half left`(#212, 창·렌더 해상도를 화면 절반으로, master02 내장 패널은 `--screen-size 2048 1152`).
+모든 preset 공통 기본: 벨트 몸체 `--belt-body xform`, 접촉 기록 켬(`--no-contact-log` 로 끔, 같은 쌍은 `--contact-log-every-s`(기본 2.0 sim s)마다 한 줄 — 진단 때만 0.05–0.1 로 줄인다. 부하 관측 1회(실습13c, 창 모드·녹화 동시, `0.05`): 접촉 줄 약 1,100 줄/s, 로그 합계 분당 약 33 MB, Isaac RSS 분당 약 27 MB(기동 구간 제외), **rtf 0.902·loop_hz 54.12**. 같은 창 모드·녹화라도 인자 없이 돈 13b 는 평평했고(0.9 MB/분, 7분 표본) rtf 0.991·loop_hz 59.44 였다 — 물리 루프가 약 9% 느려진다. 찍는 줄은 **두 번 남는다**: Kit 이 파이썬 stdout 을 제 로그에도 받아 적는다(13c 에서 `stage.log` 와 Kit 로그의 `contact ` 줄이 1,118,184 로 같고, Kit 쪽에 `[py stdout]` 접두사가 붙는다). 로그량의 절반 이상이 이 중복이다. 메모리를 무엇이 들고 있는지는 아직 안 갈렸다 — 접촉 기록 쪽 파이썬 코드에는 쌓이는 것이 없다(쌍 수만큼의 dict 둘). 진단 회차는 `0.1` 과 20분 안쪽으로 잡는다), `rail_overlap` 기록 12 업데이트마다(`--rail-overlap-every`), 놓은 약통 되돌림 `--respawn-delay-s 2.0`, 잡기 거리 `--hold-distance 0.08`, 물리·렌더 1/60 s. 시연 카메라는 v2 preset 만 켠다(`--view none` 으로 끔). 발표 반반 화면은 `--window-half left`(#212, 창·렌더 해상도를 화면 절반으로, master02 내장 패널은 `--screen-size 2048 1152`).
 
 ### 실습별 확인 (Simu 레인 요지)
 
@@ -756,7 +756,7 @@ a6f0bb5bd566f47041938dc2d6020975b51609c5c744e033b87047f899f0364d  rmpflow/m0609_
 export P3_REPO=/absolute/path/to/ROKEY_P3_A3          # 이 브랜치를 체크아웃한 클론
 export P3_WS_INSTALL=/absolute/path/to/install         # rokey_p3_manipulation 이 든 colcon install
 export M0609=/absolute/path/to/isaacpjt/M0609          # 수업 자산
-export P3_DOMAIN=117
+export P3_DOMAIN=117                                   # 호스트별 값: master01=117, master02=118 (결정 33)
 git -C "$P3_REPO" rev-parse HEAD
 sha256sum "$M0609/Collected_m0609_gripper/m0609_gripper.usd" "$M0609/rmpflow/m0609_description.yaml" "$M0609/doosan-robot2/urdf/m0609_isaac_sim.urdf"
 # 위 "자산" 의 기준 값 세 줄과 같아야 한다
@@ -1091,6 +1091,9 @@ python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrato
 - 인코더는 OpenCV `QRCodeEncoder`(오류 정정 M, 여백 4 모듈, 512 px), OpenCV 가 없으면 `qrcode` 패키지. 파일마다 OpenCV 로 다시 읽어 `decode=ok` 와 sha256 을 찍는다. 9/17 dev01 에서 OpenCV 5.0.0(scratch venv)으로 주문 4개 모두 `decode=ok` 를 확인했다(Isaac 아님).
 - 스테이지: `--qr-dir sim/outputs/qr --order-pool …` 이면 기동 때 풀 봉투마다 윗면(+z)용 텍스처 사각형을 만든다. 사각형은 봉투 큐브의 자식이 아니라 `QrFaces/Qr_NN` 형제 prim 이고(UsdGeom 은 gprim 아래 gprim 을 지원하지 않는다) 매 스텝 봉투 자세로 옮긴다. 주문을 차례로 배정해 주문마다 여러 장이 생기고, 배출 때 그 주문 봉투를 먼저 꺼낸다. 맞는 봉투가 없으면 다른 봉투를 쓰고 `qr_mismatch …` 를 찍는다. 텍스처는 실행 전에만 만든다(실행 중 USD 편집 없음).
 - 판독 거리·해상도(`qr_min_size_px`)는 manipulation 레인 실측 대상이다. 봉투 0.10×0.07 에 QR 이 0.8 비율(약 0.056 m)이다.
+- **주문 풀을 바꿀 때**(9/20 정적 확인): 스테이지 `--order-pool` 에는 launch 의 `order_pool_file`(`P3_ORDER_POOL`)과 같은 파일을 준다. 다르면 새 주문이 `unknown_order` 로 거부된다. `--qr-dir` 을 쓰면 새 풀로 PNG 를 다시 만든다(라벨을 붙일 주문의 `<order_id>.png` 가 없으면 기동 때 `missing …; run make_qr_textures.py` 로 실패한다).
+  - 주문 수가 `--pouch-pool`(기본 8) 이하여야 주문마다 라벨 봉투가 한 장 이상 생긴다. 넘으면 명령줄로 `--pouch-pool` 을 올린다(preset 에 없는 인자).
+  - 봉투 수는 주문 수가 아니라 동시에 밖에 나가 있는 봉투 수로 정한다(스텁 경로 1개, `--ur5` 최대 6개).
 
 ### 벨트 끝 UR5 (`--ur5`)
 
@@ -1123,7 +1126,7 @@ python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrato
 | `demo-ros-refill` | `--mode ros --ros-pick-stand-in-s 5`, `--ros-refill-selfdemo` **끔**, `--rail-drive 1e5 1e4 5e4` | 오케스트레이터 `/m0609/refill`(팔 노드)이 레일+M0609 를 토픽으로 구동하는 시연. 아래 [ROS 로 레일+M0609 구동](#ros-로-레일m0609-구동---preset-demo-ros-refill) |
 | `selfdemo-refill` | `--mode selfdemo --loop 0 --refill-loop 0`, `--rail-drive 1e5 1e4 5e4` | ROS 없이 배출·벨트·보충 반복 무한 |
 | `demo-ros-refill-v2` | `--mode ros --ros-pick-stand-in-s 5 --scene v2 --view overview`, `--rail-drive 1e7 1e5 1e8`, v2 파생 `--rail-x-stroke 2.8 --carriage-height 0.25` | 장면 v2 시연(9/18 실습6-8). 팔 노드가 구동. 아래 [장면 v2](#조제실-장면-v2---preset-demo-ros-refill-v2-재범-918) |
-| `hospital-v2` | `demo-ros-refill-v2` 전부 + `--pharmacy-origin 0.25 13.3 0 0`, `--base-deactivate`(51)·`--base-rigid-off`(22) 목록. `--base-usd` 는 따로 준다 | 세준 병원 씬 위 장면 v2(재범 결정 9/18). 위 [병원 씬 위에 조제실 얹기](#병원-씬-위에-조제실-얹기-이식-준비-isaac-미실행) |
+| `hospital-v2` | `demo-ros-refill-v2` 전부 + `--pharmacy-origin 0.25 13.3 0 0`, `--base-deactivate`(50)·`--base-rigid-off`(22) 목록. `--base-usd` 는 따로 준다 | 세준 병원 씬 위 장면 v2(재범 결정 9/18). 위 [병원 씬 위에 조제실 얹기](#병원-씬-위에-조제실-얹기-이식-준비-isaac-미실행) |
 
 기하 값(선반·투입구 standoff, 운반 높이, `rail_y` 한계)은 9/17 master02 에서 보충 3/3 을 확인한 `f796210` 의 기본값 그대로다. v1 preset 의 `--rail-drive` 는 `f796210` 값으로 고정했다. `2b846f2` 의 더 강한 값은 v1 에서 비교(G-1)가 돌지 않았다. v2 preset 은 그 강한 값을 쓰고 실습7-a2 부터 레일 밀림이 0 이다. 자산 경로·주문 풀·도메인은 현장 값이라 preset 에 넣지 않는다.
 
@@ -1149,7 +1152,7 @@ grep -m1 'preset=' /tmp/p3-demo-ros.log
 
 ### master02 절차 (마클2)
 
-0.5단계 절차 0 의 `P3_REPO`·`M0609`·`P3_DOMAIN=117`·`P3_ISAAC_ENV` 를 그대로 쓴다.
+0.5단계 절차 0 의 `P3_REPO`·`M0609`·`P3_ISAAC_ENV` 를 그대로 쓴다. **도메인만 이 기계 값인 `export P3_DOMAIN=118` 로 바꾼다**(결정 33: master01=117, master02=118).
 
 ```bash
 # 1. 방만(로봇 없음): 선반·조제기·벨트·벽이 보이고 봉투가 벨트를 타고 끝에 서는지

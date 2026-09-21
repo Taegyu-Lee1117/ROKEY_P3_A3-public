@@ -1283,3 +1283,137 @@ def test_the_barrier_refusal_carries_the_remaining_seconds():
         e = refuse(client, mode=2)
         assert e["code"] == "barrier_running"
         assert 0.0 < e["detail"]["accept_in_s"] <= 3.5
+
+
+# ── 묶음 안에서 재고가 서로 잡아먹는 것 (실습9) ─────────────────────────
+
+def stock_of(state, amox=5, ibu=5):
+    state.note_dispenser({"paused_item_ids": [], "queue_length": 0, "belt_occupied": False,
+                          "stamp": 0.0,
+                          "slots": [{"item_id": "drug-amox", "slot": 0, "lot_id": "",
+                                     "expiry": "", "count": amox, "active": True},
+                                    {"item_id": "drug-ibu", "slot": 1, "lot_id": "",
+                                     "expiry": "", "count": ibu, "active": True}]}, T0)
+
+
+BOTH_AMOX = [{"order_id": "ord-0001"}, {"order_id": "ord-0003"}]   # 풀에서 둘 다 drug-amox
+
+
+def test_a_batch_that_outruns_the_stock_is_refused():
+    """실습9: amox 재고 1 에 묶음으로 amox 2개가 들어가 뒤의 것이 ABORT out_of_stock 으로 끝났다.
+
+    `refill_in_progress` 는 **요청 시점에 이미 0** 인 것만 막는다 — 묶음 안에서 서로
+    잡아먹는 것은 못 막는다.
+    """
+    client, state = make_client(allow_commands=True)
+    with client:
+        stock_of(state, amox=1)
+        r = client.post("/api/requests", json=request_body(mode=2, orders=BOTH_AMOX))
+        assert r.status_code == 409
+        e = r.json()["error"]
+        assert e["code"] == "insufficient_stock"
+        assert e["detail"]["item_id"] == "drug-amox"
+        assert e["detail"]["requested"] == 2
+        assert e["detail"]["available"] == 1
+
+
+def test_the_same_batch_passes_when_the_stock_covers_it():
+    client, state = make_client(allow_commands=True)
+    with client:
+        stock_of(state, amox=2)
+        assert client.post("/api/requests",
+                           json=request_body(mode=2, orders=BOTH_AMOX)).status_code == 200
+
+
+def test_items_are_counted_separately():
+    """amox 1개 + ibu 1개는 amox 재고가 1 이어도 통과한다 — 품목별로 센다."""
+    client, state = make_client(allow_commands=True)
+    with client:
+        stock_of(state, amox=1)
+        mixed = [{"order_id": "ord-0001"}, {"order_id": "ord-0002"}]   # amox + ibu
+        assert client.post("/api/requests",
+                           json=request_body(mode=2, orders=mixed)).status_code == 200
+
+
+def test_an_item_the_dispenser_never_mentions_is_not_counted():
+    client, state = make_client(allow_commands=True)
+    with client:
+        state.note_dispenser({"paused_item_ids": [], "queue_length": 0, "belt_occupied": False,
+                              "stamp": 0.0,
+                              "slots": [{"item_id": "drug-ibu", "slot": 0, "lot_id": "",
+                                         "expiry": "", "count": 1, "active": True}]}, T0)
+        assert client.post("/api/requests",
+                           json=request_body(mode=2, orders=BOTH_AMOX)).status_code == 200
+
+
+def test_a_zero_stock_item_reports_refill_not_insufficient():
+    """검사 순서: 이미 0 인 것은 `refill_in_progress` 가 먼저 잡는다."""
+    client, state = make_client(allow_commands=True)
+    with client:
+        stock_of(state, amox=0)
+        e = refuse(client, mode=2, orders=BOTH_AMOX)
+        assert e["code"] == "refill_in_progress"
+
+
+def test_a_single_order_is_unaffected_by_this_check():
+    client, state = make_client(allow_commands=True)
+    with client:
+        stock_of(state, amox=1)
+        assert client.post("/api/requests",
+                           json=request_body(orders=[{"order_id": "ord-0001"}])).status_code == 200
+
+
+def test_every_shortage_is_reported_not_just_the_first():
+    """한 건만 말하면, 두 품목이 모자랄 때 운영자가 하나를 빼고 다시 보내 두 번째 거부를 받는다.
+
+    시연 중에 그게 두 번 뜨면 화면이 운영자를 놀리는 것처럼 보인다.
+    """
+    client, state = make_client(allow_commands=True)
+    with client:
+        stock_of(state, amox=1, ibu=1)
+        e = refuse(client, mode=3, orders=[{"order_id": "ord-0001"}, {"order_id": "ord-0003"},
+                                           {"order_id": "ord-0002"}, {"order_id": "ord-0004"}])
+        assert e["code"] == "insufficient_stock"
+        assert e["detail"]["shortages"] == [
+            {"item_id": "drug-amox", "requested": 2, "available": 1},
+            {"item_id": "drug-ibu", "requested": 2, "available": 1},
+        ]
+        assert "drug-ibu" in e["message"], "문구에도 나머지를 알려야 한다"
+
+
+def test_the_representative_keys_stay_beside_shortages():
+    """옛 클라이언트는 위 세 키만 읽는다. 그대로 둬야 안 깨진다."""
+    client, state = make_client(allow_commands=True)
+    with client:
+        stock_of(state, amox=1)
+        d = refuse(client, mode=2, orders=BOTH_AMOX)["detail"]
+        assert d["item_id"] == d["shortages"][0]["item_id"]
+        assert d["requested"] == d["shortages"][0]["requested"]
+        assert d["available"] == d["shortages"][0]["available"]
+
+
+def test_shortages_are_in_a_stable_order():
+    """품목 이름 순이다. 같은 요청이 매번 다른 순서를 내면 화면이 흔들린다."""
+    client, state = make_client(allow_commands=True)
+    with client:
+        stock_of(state, amox=0, ibu=1)
+        state.note_dispenser({"paused_item_ids": [], "queue_length": 0, "belt_occupied": False,
+                              "stamp": 0.0,
+                              "slots": [{"item_id": "drug-ibu", "slot": 1, "lot_id": "",
+                                         "expiry": "", "count": 1, "active": True},
+                                        {"item_id": "drug-amox", "slot": 0, "lot_id": "",
+                                         "expiry": "", "count": 1, "active": True}]}, T0)
+        d = refuse(client, mode=3, orders=[{"order_id": "ord-0002"}, {"order_id": "ord-0004"},
+                                           {"order_id": "ord-0001"},
+                                           {"order_id": "ord-0003"}])["detail"]
+        names = [s["item_id"] for s in d["shortages"]]
+        assert names == sorted(names)
+
+
+def test_one_shortage_keeps_the_message_simple():
+    client, state = make_client(allow_commands=True)
+    with client:
+        stock_of(state, amox=1)
+        e = refuse(client, mode=2, orders=BOTH_AMOX)
+        assert "그 밖에" not in e["message"]
+        assert len(e["detail"]["shortages"]) == 1
