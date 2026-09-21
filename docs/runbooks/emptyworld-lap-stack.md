@@ -1,128 +1,126 @@
-# 빈월드 한 바퀴 — 기동 조합 한 장
+# 빈월드 한 바퀴 — 현재 기동 조합
 
-작성: Claude Code / 통합·정비 / 통합&정비(Opus-Mac)-P3A3/0919, 2026-09-21. 기준 `2e6e9a1`.
-카드 K6-prep 1번. **아직 한 번도 이 조합으로 띄운 적이 없다(L3 미실행).**
+기준: `main` `fab74be7a4385ca6191121042b922572fb9eedb4`(#469 병합).
+관측 원문과 회차별 변경은 [실습30](../practice/practice-30.md)에 있다.
 
-이 문서가 막으려는 것은 하나다. K1-K5 가 각자 초록인데 **한 바퀴를 띄우는 명령이 없어서**
-K6 날 아침에 인자를 손으로 맞추다 하루가 가는 것이다.
+> **한계 — 통합만 본다(`INTEGRATION_ONLY`).** 봉투·인식표 입력은 스테이지 참값 기반 시뮬 센서이고,
+> 흡착은 그리퍼 형상 없이 거리로 판정해 부착한다. 주문은 1인 1건, 침상은 `bed_a1` 하나,
+> 주행은 고정 경로 추종이다. 실물 Ridgeback+UR5의 장착 자리와 심월드 문 통과 높이는 **미확인**이다.
 
-**값은 여기 베끼지 않는다.** 구역·경로 값은 장면 기하에 묶여 있고 아직 움직인다(박세준 #408 실측으로
-Ridgeback 이 0.93 x 0.79 m 라 시뮬이 장면 치수를 고치는 중이다). 그래서 **파일 경로만** 적는다.
+## 1. lap14에서 돈 조합
 
-전 구간에서 누가 무엇을 하는지는 [단계별 목록](../planning/empty-world-lap-inventory.md),
-작전의 전제와 카드는 [2단계 계획 0절](../planning/integration-resource-two-phase-plan.md)에 있다.
+| 항목 | 값 |
+| --- | --- |
+| 장면 | 빈월드 + AMR 합본 `ridgeback_ur5.usd` |
+| 배치 | 팔 = 상판 한쪽 끝 + 받침 0.15 m, 반대쪽 트레이 3자리, 보관함 높이 0.70 m |
+| 주행 | 현재 상한의 80%: 0.4 m/s, 0.8 rad/s, 0.8 m/s², 1.6 rad/s², `follower_slow_radius=0.667` |
+| 시뮬 스텁 | `use_stub_sim:=false` |
+| 센서·보관함 | `P3_SIM_SENSORS=1`; K5b `isaac_adapter`가 봉투·인식표·보관함 참값을 옮김 |
+| 팔 | 합본용 params v4, #469의 흡착 대기·홈 복귀 경유 |
+| 주문 | 자동 주문 끔, 1인 1건 → `bed_a1`; 완주 뒤 리셋 |
+| 실행 | `master02`, 창 모드, `ROS_DOMAIN_ID=121` |
+| lap14 트리 | `cf95cab = main 3fd21ab + 559a926`(#469 머지 전 head) |
 
----
+lap14는 위 트리에서 ①–⑩ 연속 3바퀴·실패 0으로 관측됐다. #469는 현재 main에 병합됐고, main 단독 재확인은 진행 중이다. 결과는 #240에 남긴다.
 
-## 1. 뜨는 것과 인자
+## 2. 환경과 기동
 
-`<repo>` 는 저장소 절대 경로, `<zones>`·`<routes>` 는 아래 2절의 두 파일이다.
+`<repo>`는 저장소 절대 경로다. 기계마다 다른 두 파일 경로를 먼저 정한다.
 
-| # | 프로세스 | 인자 | 어디서 왔나 | 상태 |
-| --- | --- | --- | --- | --- |
-| 1 | Isaac 스테이지 `sim/standalone/pharmacy_stage.py` | `--preset emptyworld-loop --amr` **+ M0609 자산 인자**(`--robot-usd`·`--urdf`·`--robot-description`. `demo_v2.sh` 의 `stage_cmd` 가 `P3_M0609` 로 주는 것과 같다) (+ `--amr-start X Y` 는 기본값이 빈월드 `dock_1` 이라 보통 생략) | preset·`--full-loop` #401, `--amr`·`--amr-start` #410 | **둘 다 열린 PR** |
-| 2 | 주행 `ros2 launch rokey_p3_navigation navigation.launch.py` | `motion_backend:=waypoints zones_file:=<zones> routes_file:=<routes>` (`use_nav2` 는 건드리지 않는다 — `waypoints` 모드에서는 Nav2 를 안 띄운다) | #407 | **열린 PR** |
-| 3 | 스택 `ros2 launch rokey_p3_bringup stub_loop.launch.py` | `use_isaac_adapter:=true pharmacy_only:=false` · `publish_clock:=false emulate_m0609:=false use_stub_m0609:=false` · **`use_stub_fleet:=false`**(실물 주행) · **`use_stub_arm:=false pick_notice:=false use_ur5_arm:=true ur5_arm_params_file:=<파일>`** · `dispenser_file:=` `order_pool_file:=` `run_host:=master02` | `use_ur5_arm`·`ur5_arm_params_file` #403(머지), 나머지는 기존 | **머지됨** |
-| 4 | 보충 팔 `ros2 run rokey_p3_manipulation m0609_arm` | `-p use_sim_time:=true -p scene_version:=2 -p v2_seed:=7` | 기존(v0.3.0 시연과 같다) | 머지됨 |
-| 5 | 관제 웹 `python -m app.main` | `--allow-commands --order-pool <풀> --zones-file <zones>` | 기존 | 머지됨 |
+```bash
+export P3_WORLD=emptyworld
+export P3_SIM_SENSORS=1
+export P3_AMR_COMBINED=<ridgeback_ur5.usd-절대경로>
+export P3_UR5_ARM_PARAMS=<합본용-arm-params.yaml-절대경로>
+export P3_AUTO_ORDER=0
+export ROS_DOMAIN_ID=<그날-예약한-도메인>
 
-- **UR5 팔 노드는 3번 안에서 뜬다**(`use_ur5_arm:=true`). 따로 띄우지 않는다.
-- 1번의 preset 이 `ur5=True` 와 `ros_pick_stand_in_s=0.0` 을 같이 켠다. 그래서 `--ur5` 와 stand-in 이
-  부딪히는 거부(#244)에 걸리지 않는다. preset 에 `--amr` 은 **들어 있지 않다.** 손으로 준다.
-- **preset 에 M0609 자산 인자도 없다.** preset 만 주면 M0609 가 얹히지 않은 장면이 뜬다(맥마클2, 9/21).
-  그 인자들이 preset 과 겹치거나 부딪히는지는 **실습23b 결과 대기**다.
-- 3번의 네 인자(`use_stub_arm`·`pick_notice`·`use_ur5_arm`·`ur5_arm_params_file`)는 한 묶음이다.
-  어긋나면 launch 가 노드를 하나도 띄우지 않고 멈춘다([bringup README](../../src/rokey_p3_bringup/README.md) 조합 ④).
-- 2번의 `waypoints` 모드는 `map → <namespace>/odom` 을 항등 static TF 로 띄운다. AMCL 이 없기 때문이다.
-  odom 과 `odom → amr_1/base_link` 의 작성자는 `base_driver` 하나다(계약 3절).
+cd <repo>
+tools/demo_v2.sh cmds
+tools/demo_v2.sh up
+```
 
-### UR5 를 세우는 방식 둘 (용어, 재범 9/21)
+`tools/demo_v2.sh cmds`의 출력을 먼저 보며 실제 실행 대상과 경로를 확인한다.
+이 프로필은 다음 묶음을 만든다.
 
-| 구성 | 스테이지 | 팔 params |
+| 프로세스 | 현재 조합 |
+| --- | --- |
+| Isaac 스테이지 | `emptyworld-loop`, `--amr-combined`, 시뮬 센서, M0609 자산 |
+| 주행 | `motion_backend:=waypoints`, 빈월드 zones/routes, 실물 fleet |
+| 스택 | `pharmacy_only:=false`, `use_isaac_adapter:=true`, `use_stub_sim:=false`, `use_stub_fleet:=false`, `use_stub_arm:=false`, `use_ur5_arm:=true` |
+| 시뮬 센서 묶음 | `sim_pouches:=true sim_tag_reads:=true pouch_source:=sim scan_tag_source:=sim sim_cabinet:=true` |
+| 보충 팔 | `m0609_arm`, sim time, scene v2 |
+| 관제 웹 | 명령 허용, 같은 order pool·zones 파일 |
+
+`<zones>`는 `src/rokey_p3_description/config/zones.emptyworld.yaml`,
+`<routes>`는 `src/rokey_p3_description/config/routes.emptyworld.yaml`이다.
+주행과 웹이 같은 zones 절대 경로를 쓰는지 기동 요약에서 확인한다.
+
+## 3. 합본용 팔 params
+
+lap14를 재현하려면 합본용 params에 다음 키를 명시하거나, 표에 적은 기본값이 실제 코드와 같은지
+확인한다. 현장 파일의 전체 값은 저장소에 없으므로 표 밖의 값을 추측해 채우지 않는다.
+
+| 키 | 값·확인 방법 | 이유 |
 | --- | --- | --- |
-| **받침대 UR5** | preset 이 만드는 고정 받침대 위의 UR5 | 받침대용 |
-| **AMR 합본** | `--amr-combined <ridgeback_ur5.usd 절대경로>`. 합본이 **자기 팔을 들고 온다** | `joint_names` 가 `ur_arm_*`, `arm_base_frame_convention: base_link` |
+| `joint_names` | `ur_arm_shoulder_pan_joint`, `ur_arm_shoulder_lift_joint`, `ur_arm_elbow_joint`, `ur_arm_wrist_1_joint`, `ur_arm_wrist_2_joint`, `ur_arm_wrist_3_joint` | 합본 USD 이름을 그대로 사용 |
+| `arm_base_frame_convention` | `base_link` | 합본 TF에 180° 보정을 두 번 적용하지 않음 |
+| `home_joint_positions` | 기동 로그 `amr arm_home steps=90 joints={…}`의 6개 값을 그대로 옮김 | 자산 스폰값. 문서에 값이 없어 **미측정값을 만들지 않음** |
+| `via_joint_positions` | `[0.0, -1.6, 0.3, -0.2708, 1.5708, 0.0]` | v4 경유 자세 |
+| `approach_height_m` | `0.08` | lap14 사용값 |
+| `arrival_check_enabled` | `true` | 이동 실패를 흡착 실패로 보고하지 않음 |
+| `arrival_tolerance_rad` | `0.05` | lap14 코드 기본값 |
+| `grasp_hold_timeout_s` | `2.0` | 첫 `holding=false`로 닫지 않고 부착을 기다림(#469) |
 
-- 같은 노드·같은 액션으로 집는다. 달라지는 것은 **스테이지가 팔을 어디에 세우느냐**와 팔 params 다.
-- 합본을 켜면 받침대 UR5 는 **안 만들어진다**. 스테이지가 `ur5 pedestal disabled reason=--amr-combined` 를
-  찍는다 — **그 줄이 없으면 팔이 둘인 채로 도는 것**이다(시뮬).
-- 합본에서는 `/amr_1/joint_states` 가 **9관절 한 메시지**다(베이스 3 + UR5 6). 상자 구성에서는 따로 나갔다.
-- 프로필은 `P3_AMR_COMBINED` 로 받는다. **경로가 기계마다 다르다.**
-- 자산 파일 이름 `ridgeback_ur5.usd` 는 그대로 둔다(외부 자산명, [naming.md](../process/naming.md)).
-  `amr_1` 은 네임스페이스·프레임 이름이라 자산 이름으로 쓰지 않는다.
+`P3_SIM_SENSORS=1`일 때 `pouch_source`와 `scan_tag_source`는 launch 인자가 `sim`으로
+덮는다. 이 둘을 params 파일과 launch에 서로 다른 값으로 두지 않는다.
 
-## 2. 구역·경로 파일 — 같은 절대 경로를 세 곳에
+## 4. 기동 확인
 
-| 파일 | 자리 | 읽는 곳 |
-| --- | --- | --- |
-| `<zones>` | `src/rokey_p3_description/config/zones.emptyworld.yaml` | 주행 launch `zones_file:=`(fleet·zones_tf 둘을 한 번에), 웹 `--zones-file` |
-| `<routes>` | `src/rokey_p3_description/config/routes.emptyworld.yaml` | 주행 launch `routes_file:=` |
+주문을 넣기 전에 다음을 원문으로 남긴다.
 
-- `orchestrator` 는 구역 파일을 **읽지 않는다.** 구역 ID 형식만 본다.
-- **세 자리에 같은 값이 들어갔는지 기동 요약에서 확인한다.** 다르면 웹 목록과 실물 주행이 갈린다.
-- 빈 쌍도 `waypoints: []` 로 적는다(빠뜨린 것과 비어 있는 것을 구별한다).
-- 두 파일의 값은 장면 생성기가 찍고 시험이 "파일 본문 == 생성기 출력" 으로 묶는다(#401·#410).
+1. 스테이지에 `ur5 pedestal disabled reason=--amr-combined`가 있다.
+   없으면 받침대 팔과 합본 팔이 함께 떠 있다.
+2. `amr arm_base_frame … origin=`이 대략 `(0, 0, 0.28)`, yaw 180°다.
+3. `/amr_1/joint_states`가 베이스 3 + UR5 6의 9관절 한 메시지다.
+4. 팔의 기준 프레임 관례 자가 확인이 통과한다.
+5. `/amr_1/gripper/holding` 발행자는 스테이지 하나다.
+6. `/evaluator/cabinet` 발행자는 K5b 어댑터 하나다. `stub_sim`과 함께 켜지 않는다.
+7. zones/routes와 웹이 같은 빈월드 파일을 읽는다.
+8. `/clock`과 명령 발행자가 하나씩인지 확인한다.
 
-## 3. 아직 스텁이거나 비어 있는 것
+하나라도 다르면 회차를 시작하지 않고 실제 출력과 사용한 파일 SHA를 남긴다.
 
-**이 목록이 K6 까지 남은 일이다.**
+## 5. 한 바퀴와 K6
 
-| 구간 | 지금 | 없는 것 |
-| --- | --- | --- |
-| 조제·벨트·리셋 | Isaac(실물 경로) | — |
-| 보충 | Isaac + `m0609_arm` | — |
-| 적재 픽 | **UR5 `arm` 노드로 바뀐다**(#403) | **⑦ 인증보다 먼저 선다.** 팔이 봉투 검출(`hand_camera/pouches`)을 기다리는데 이 조합에서 줄 주체가 없다 — `not_detected` 3 회 뒤 ABORT(#417). 시뮬 봉투 센서 → `isaac_adapter` → `/{ns}/sim/pouches` 로 푼다. **L3 회차도 0 이다** |
-| 주행 | **실물 fleet + `waypoints`** (#407) | 회차 0. `--amr` 베이스(#410)도 회차 0 |
-| 인증 | K5 v0 | **`scan_tag` 가 OK 를 낼 주체가 없다 — 이 표대로 띄우면 한 바퀴가 ⑦ 에서 `AUTH_FAIL` 로 끝난다.** 시뮬 인식표 센서 → `isaac_adapter` → `/{ns}/sim/tag_reads`, 팔은 `scan_tag_source: sim` 일 때만 구독(카드 K5-auth) |
-| 전달·수령 | K5 v0 = 기존 `PickPouch`(`SOURCE_DECK`, `target_slot=-1` → `<zone>/cabinet`), opt-in `deck_pick_from_frame` | **결정 44(`source_slot` 필드) 재범 대기.** v0 은 칸 0 으로 간다 |
-| 검출기 | `use_stub_detector` 기본값(스텁) | v0 에서 실물로 바꿀지 **미정** |
-| 기동 묶음 | 없음 — 사람이 다섯 줄을 손으로 친다 | **`tools/demo_v2.sh` 빈월드 프로필**(K6-prep 2번, 오늘 밤 Draft) |
-| `arm/at_home` 과 UR5 0 자세 | 스폰 자세 `226fdb3` 으로 정리 중 | #419·#417 후속 |
-| **`amr_1/base_link` 작성자가 둘** | 스테이지의 UR5 밑동 vs `base_driver`(계약 3절) | **결정 47 대기.** K3 는 `--no-hand-camera` 로 피해 간다 |
-| `/evaluator/cabinet` | 지금은 **`stub_sim` 하나**가 낸다. v0.3.0 run 기록의 `SUCCESS` 도 그것이 세웠다 | K5 에서 스테이지가 참값을 내면 **작성자가 둘**이 된다. `stub_sim` 쪽만 끄는 스위치가 필요하다(K5 선행) |
-| 지도·위상 | 없음 | `waypoints` 모드는 지도를 쓰지 않는다. Nav2 로 돌아갈 때 필요하다 |
+1. 1인 요청 하나를 `bed_a1`로 넣는다.
+2. ① 요청 수락 → ② 적재 도킹 → ③④ 조제·벨트 끝 → ⑤ 적재 픽 →
+   ⑥ 침상 도착 → ⑦ 인증 → ⑧ 전달 → ⑨ 복귀 → ⑩ 도킹·리셋 순서로 본다.
+3. 참값은 ⑤ 스테이지 `suction on distance`(≤ 0.01 m), ⑥ 스테이지 `d_xy`(≤ 0.05 m),
+   ⑧ `/evaluator/cabinet present=true`다.
+4. 리셋 뒤 다음 1인 요청을 넣어 연속 3바퀴까지 반복한다.
+5. Python 예외·`[ERROR]`, AMR/UR5 링크 `touch`, 낙하, 같은 자리 3분 무이벤트가 나오면
+   그 원문과 각 노드의 마지막 줄을 남기고 내린다.
 
-### 인증이 왜 막히나 (코드에서 확인)
+## 6. ⑤ 픽 최종 실패 뒤에는 운영자가 리셋한다
 
-1. orchestrator 는 트립마다 반드시 `{namespace}/scan_tag` 를 부르고, OK 가 아니면 `UNREADABLE` →
-   `AUTH_FAIL` 이다(`orchestrator_node.py`).
-2. 1절 3번 조합은 `use_stub_arm:=false` 라 **`scan_tag` 서버가 UR5 `arm` 노드 하나뿐**이다.
-3. `arm` 의 `ScanTag` 는 **판독을 읽기 전에** `tag_view_pose` 를 만든다. `tag_standoff_m` 이 0 이거나
-   `tool_frame` 이 비면 거기서 `UNREADABLE` 로 닫는다. 둘 다 v0 의 값이다.
-4. `stub_detector` 는 `use_stub_detector` 로만 갈린다(`use_stub_arm` 과 무관). 그래서 그 조합에서도
-   `/amr_1/hand_camera/tag_reads` 에 `STATUS_OK` 가 계속 나오고 `arm` 도 그 토픽을 **구독한다.**
-   그런데 3번에서 먼저 닫히므로 **그 판독에 닿지 못한다.** 값을 채워 닿게 하더라도 그것은 센서가
-   아니라 스텁이다.
+재범 결정 50이다. 자동 리셋이나 임계값 완화로 바꾸지 않는다.
 
-## 4. Isaac 없이 먼저 보는 것 (Mac·L2)
+픽이 재시도까지 최종 실패하면 봉투가 벨트 끝에 남아 다음 조제가 `belt_occupied`로 막힌다.
+`pick_notice:=false`인 실물 UR5 조합에서 어댑터가 먼저 치우게 해서는 안 된다.
+배출 대기 줄이 쌓이기 시작하면 기다리지 말고 운영자가 다음을 실행한다.
 
-K2·K4 회차 전에는 **스테이지를 뺀 나머지가 서로 붙는지**까지만 본다.
+```text
+POST /api/reset
+```
 
-- 2·3·5 번만 띄운다. 1번 자리에는 아무것도 넣지 않는다(`/clock` 작성자가 없으므로 `publish_clock` 을
-  기본값 `true` 로 두어 `stub_sim` 이 시계를 내게 한다 — 그 한 줄만 표와 다르다).
-- 볼 것: `go_to_zone` 서버가 뜨는가, `zones_file`·`routes_file` 을 읽었는가, 웹 `/api/destinations` 의
-  `source` 가 `file` 인가, 스택 로그에 `pharmacy_only=False` 가 찍히는가.
-- **이것은 붙는지 보는 것이지 한 바퀴가 도는지 보는 것이 아니다.** 조제·픽은 Isaac 없이는 돌지 않는다.
+리셋은 실려 있던 다른 주문도 지우므로 자동화하지 않는다. 벨트 끝 reject 경로는 v0.4.1의
+계약·시뮬·어댑터·orchestrator 후속 범위다.
 
-## 4.5 ⑤ 픽이 최종 실패하면 — 운영자가 리셋한다 (재범 결정 50)
+## 7. 기록과 미실행
 
-**픽에 실패한 봉투는 아무도 치우지 않는다.** 벨트 끝에 그대로 남고, **다음 조제가 막힌다.**
-
-- orchestrator 가 기다리며 남기는 줄: `<request_id>: 배출 대기 N s: 벨트에 봉투가 있다(order_id=…).
-  치워지거나 픽될 때까지`. 실습29 에서 36 줄(167 s)이 쌓였다.
-- `/pharmacy/belt` 는 `occupied=true at_end=true` 이고 `order_id` 가 그 실패한 주문이다.
-  스테이지가 `Dispense` 를 거부하면 그 message 는 `belt_occupied` 다(계약 2.1절의 세 값 중 하나).
-- **어댑터가 치울 수 없다.** 실물 UR5 구성은 `pick_notice:=false` 다 — 그것을 켜면 팔이 집기 전에
-  Isaac 이 봉투를 치운다(#244). 그래서 그 길은 막혀 있는 것이 맞다.
-- **복구는 리셋 하나다.** `POST /api/reset` 이면 새 epoch 에서 벨트가 비고 다음 트립이 나간다.
-
-**기다리지 않는다.** ⑤ 가 최종 실패(`grasp_failed` 재시도까지)로 닫혔으면 그 회차의 그 트립은 끝난 것이고,
-배출 대기 줄이 쌓이기 시작하면 바로 리셋한다. 실습29 에서 167 s 를 기다린 것은 회차 시간을 버린 것이다.
-
-## 5. 남은 결정·확인
-
-- 결정 44(`source_slot` 필드) — 재범 대기.
-- `use_stub_detector` 를 v0 에서 끌지.
-- `ur5_arm_params_file` 의 `home_joint_positions` — **유일한 미측정 값.** 첫 회차에서 잰다.
-  그 회차는 홈 이동을 시키지 않는다([bringup README](../../src/rokey_p3_bringup/README.md) 조합 ④).
-- 1·2번 PR(#401·#410·#407)이 머지되기 전에는 이 표대로 띄울 수 없다.
+- run ID, 실행 트리 SHA, params 파일 경로·SHA, 기동 시각, 캐시 여부를 첫 줄에 적는다.
+- 영상·캡처는 `master02` 로컬 원본 경로와 전체 sha256을 남기고 둘째 저장 위치를 정한다.
+  실습30 작성 시점에는 **둘째 저장 위치 미정**이다.
+- `tools/judge_run.py --run <run>` 출력을 붙인다. lap14 원문에는 이 출력이 없어 미실행으로 남았다.
+- main `fab74be` 단독 K6 재확인은 진행 중이며 결과는 #240에 남긴다. 실물 장착 자리와 문 통과 높이는 아직 미확인이다.
