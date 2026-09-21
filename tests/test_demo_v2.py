@@ -119,3 +119,154 @@ class DemoV2Tests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class EmptyWorldProfileTests(unittest.TestCase):
+    """P3_WORLD=emptyworld 프로필(카드 K6). 기본값(demo)은 한 글자도 바뀌지 않아야 한다."""
+
+    def test_default_world_has_no_nav_role_and_keeps_the_demo_preset(self):
+        result = run('cmds', env=REQUIRED)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertNotIn('nav:', result.stdout)
+        self.assertIn('--preset demo-ros-refill-v2', result.stdout)
+        self.assertNotIn('--amr', result.stdout)
+        self.assertIn('pharmacy_only:=true', result.stdout)
+
+    def test_empty_world_adds_the_nav_role_and_the_real_arm_bundle(self):
+        with tempfile.TemporaryDirectory() as repo:
+            out = run('cmds', env={**REQUIRED, 'P3_WORLD': 'emptyworld',
+                                   'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'}, repo=repo)
+            zones = f'{repo}/src/rokey_p3_description/config/zones.emptyworld.yaml'
+            routes = f'{repo}/src/rokey_p3_description/config/routes.emptyworld.yaml'
+            pool = f'{repo}/src/rokey_p3_orchestrator/config/order_pool.yaml'
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        lines = dict(line.split(': ', 1) for line in out.stdout.splitlines() if ': ' in line)
+        self.assertIn('--preset emptyworld-loop --amr', lines['stage'])
+        # 스테이지 자산·주문 풀 인자는 월드와 무관하게 그대로다(실습23b: preset 과 충돌 없다).
+        self.assertIn('--robot-usd /assets/M0609/Collected_m0609_gripper/m0609_gripper.usd', lines['stage'])
+        self.assertIn(f'--order-pool {pool}', lines['stage'])
+        self.assertIn('navigation.launch.py motion_backend:=waypoints', lines['nav'])
+        self.assertIn(f'zones_file:={zones}', lines['nav'])
+        self.assertIn(f'routes_file:={routes}', lines['nav'])
+        for part in ('pharmacy_only:=false', 'use_stub_fleet:=false', 'use_stub_arm:=false',
+                     'pick_notice:=false', 'use_ur5_arm:=true', 'ur5_arm_params_file:=/cfg/ur5_arm.yaml'):
+            self.assertIn(part, lines['stack'])
+        self.assertIn(f'--zones-file {zones}', lines['web'])
+
+    def test_unknown_world_is_rejected(self):
+        for value in ('hospital', 'Emptyworld', ''):
+            with self.subTest(value=value):
+                result = run('cmds', env={**REQUIRED, 'P3_WORLD': value})
+                self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+
+    def test_empty_world_up_needs_the_arm_parameter_file(self):
+        with tempfile.TemporaryDirectory() as root:
+            logs = Path(root) / 'not-created'
+            result = run('up', env={**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_LOG_DIR': str(logs)})
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn('P3_UR5_ARM_PARAMS', result.stdout)
+        self.assertFalse(logs.exists())
+
+    def test_sim_sensors_turn_on_the_stage_flag_and_the_stack_bundle(self):
+        """스테이지 --sim-sensors 와 스택의 넷은 한 묶음이다(어긋나면 launch 가 기동 전에 멈춘다)."""
+        with tempfile.TemporaryDirectory() as repo:
+            out = run('cmds', env={**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_SIM_SENSORS': '1',
+                                   'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'}, repo=repo)
+            off = run('cmds', env={**REQUIRED, 'P3_WORLD': 'emptyworld',
+                                   'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'}, repo=repo)
+            pool = f'{repo}/src/rokey_p3_orchestrator/config/order_pool.yaml'
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        lines = dict(line.split(': ', 1) for line in out.stdout.splitlines() if ': ' in line)
+        self.assertIn('--sim-sensors', lines['stage'])
+        self.assertIn(f'--order-pool {pool}', lines['stage'])      # tag_id 가 이 파일에서 나온다
+        for part in ('sim_pouches:=true', 'sim_tag_reads:=true', 'pouch_source:=sim', 'scan_tag_source:=sim'):
+            self.assertIn(part, lines['stack'])
+        self.assertNotIn('--sim-sensors', off.stdout)               # 기본은 꺼짐
+        self.assertNotIn('pouch_source:=sim', off.stdout)
+
+    def test_each_world_waits_for_its_own_ready_line(self):
+        """빈월드는 `stage ready` 를 기다린다. PLAY 는 스폰·센서가 붙기 전에 나온다(시뮬 9/21)."""
+        shown = run('env', env={**REQUIRED, 'P3_WORLD': 'emptyworld',
+                                'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'}).stdout
+        self.assertNotIn('timeline_event', shown)
+        demo = run('env', env=REQUIRED).stdout
+        self.assertNotIn('stage ready', demo)
+
+    def world_files(self, repo):
+        """emptyworld 가 기동 전에 있는지 보는 파일들을 만든다."""
+        root = Path(repo)
+        (root / 'src/rokey_p3_description/config').mkdir(parents=True)
+        (root / 'src/rokey_p3_orchestrator/config').mkdir(parents=True)
+        for name in ('zones.emptyworld.yaml', 'routes.emptyworld.yaml'):
+            (root / 'src/rokey_p3_description/config' / name).write_text('', encoding='utf-8')
+        (root / 'src/rokey_p3_orchestrator/config/order_pool.yaml').write_text('', encoding='utf-8')
+        return root
+
+    def test_the_amr_combined_usd_goes_to_the_stage(self):
+        """AMR 합본(ridgeback_ur5.usd)과 받침대 UR5 는 다른 구성이다. 인자 이름은 한 곳에서만 만든다."""
+        with tempfile.TemporaryDirectory() as repo:
+            root = self.world_files(repo)
+            usd = root / 'ridgeback_ur5.usd'
+            usd.write_text('', encoding='utf-8')
+            params = root / 'combined.yaml'
+            params.write_text('joint_names: [ur_arm_shoulder_pan_joint]\narm_base_frame_convention: base_link\n',
+                              encoding='utf-8')
+            env = {**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_UR5_ARM_PARAMS': str(params),
+                   'P3_AMR_COMBINED': str(usd)}
+            out = run('cmds', env=env, repo=repo)
+            without = run('cmds', env={k: v for k, v in env.items() if k != 'P3_AMR_COMBINED'}, repo=repo)
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        self.assertIn(f'--amr-combined {usd}', out.stdout)
+        self.assertNotIn('--amr-combined', without.stdout)      # 기본은 받침대 UR5 다
+
+    def test_the_combined_run_refuses_a_pedestal_params_file(self):
+        """합본은 팔 params 가 다르다. 받침대용으로 띄우면 관절 이름과 밑동 기준이 조용히 어긋난다."""
+        with tempfile.TemporaryDirectory() as repo:
+            root = self.world_files(repo)
+            usd = root / 'ridgeback_ur5.usd'
+            usd.write_text('', encoding='utf-8')
+            params = root / 'pedestal.yaml'
+            params.write_text('deck_slot_frame_base: 1\n', encoding='utf-8')
+            logs = root / 'not-created'
+            result = run('up', env={**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_LOG_DIR': str(logs),
+                                    'P3_UR5_ARM_PARAMS': str(params), 'P3_AMR_COMBINED': str(usd)}, repo=repo)
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn('ur_arm_', result.stdout)
+        self.assertIn('arm_base_frame_convention', result.stdout)
+
+    def test_deck_slots_matches_the_stage_tray(self):
+        """자리 수의 단일 출처는 `layout.TRAY["slots"]` 다. 프로필이 그 수를 그대로 준다.
+
+        시뮬은 "저장소가 달라 시험으로 못 묶는다" 고 했지만 같은 저장소다 — 그 표를 읽어 맞댄다.
+        9/21: `TripConfig.deck_slots` 가 5 로 박혀 있어 넷째 주문이 없는 `deck_slot_4` 로 갈 뻔했다.
+        """
+        import importlib
+        import sys
+        standalone = Path(__file__).resolve().parents[1] / 'sim' / 'standalone'
+        if not (standalone / 'p3sim' / 'layout.py').exists():
+            self.skipTest(f'스테이지 레이아웃이 없다: {standalone}')
+        sys.path.insert(0, str(standalone))          # layout 이 같은 꾸러미의 geometry 를 쓴다
+        try:
+            layout = importlib.import_module('p3sim.layout')
+        finally:
+            sys.path.remove(str(standalone))
+        slots = getattr(layout, 'TRAY', {}).get('slots')
+        if slots is None:
+            self.skipTest('layout.TRAY["slots"] 가 아직 없다(시뮬 #445 전 트리)')
+
+        with tempfile.TemporaryDirectory() as repo:
+            out = run('cmds', env={**REQUIRED, 'P3_WORLD': 'emptyworld',
+                                   'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'}, repo=repo)
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        self.assertIn(f'deck_slots:={len(slots)}', out.stdout)
+
+    def test_headless_drops_the_window_arguments_and_the_browser(self):
+        result = run('cmds', env={**REQUIRED, 'P3_HEADLESS': '1', 'P3_BROWSER': 'firefox',
+                                  'P3_CAPTURE_EVERY': '5'})
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn('--headless', result.stdout)
+        self.assertNotIn('--window-half', result.stdout)
+        shown = run('env', env={**REQUIRED, 'P3_HEADLESS': '1', 'P3_BROWSER': 'firefox',
+                                'P3_CAPTURE_EVERY': '5'}).stdout
+        self.assertRegex(shown, r'P3_BROWSER +\(없음\)\n')
+        self.assertRegex(shown, r'P3_CAPTURE_EVERY +0\n')

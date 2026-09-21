@@ -26,6 +26,7 @@ setup(
     entry_points={
         'console_scripts': [
             'base_driver = rokey_p3_navigation.base_driver_node:main',
+            'dock_origin_tf = rokey_p3_navigation.dock_origin_tf_node:main',
             'fleet = rokey_p3_navigation.fleet_node:main',
             'zones_tf = rokey_p3_navigation.zones_tf_node:main',
         ],

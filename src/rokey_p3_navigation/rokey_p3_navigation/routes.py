@@ -1,0 +1,100 @@
+"""zone 사이의 고정 waypoint 목록을 읽는다. ROS 를 import 하지 않는다.
+
+좌표를 코드에 박지 않으려고 둔 파일이다. 형식은 `zones.yaml` 과 같은 규칙을 따른다.
+
+- 프레임은 `map` 하나다(계약 3절).
+- zone ID 는 `zones.yaml` 에 있는 것만 쓴다. 없는 ID 는 거부한다.
+- waypoint 는 `map` 기준 `(x, y)` 다. yaw 는 두지 않는다. 중간에서는 yaw 를 바꾸지 않기 때문이다.
+- **월드마다 다른 파일이다.** 빈월드 값은 임시이고 심월드에서는 값만 바뀐다. 파일은 장면 매개변수에서 만든다.
+
+```yaml
+schema_version: 1
+frame: map
+routes:
+  - {from: dock_1, to: load, waypoints: [[1.0, 0.0], [2.5, 0.0]]}
+```
+
+waypoint 가 빈 목록이면 "곧장 간다"는 뜻이고, 그 쌍을 적지 않은 것과 같다.
+없는 쌍은 `waypoints()` 가 빈 튜플을 돌려준다.
+"""
+
+import math
+from collections import namedtuple
+
+import yaml
+
+SCHEMA_VERSION = 1
+REQUIRED_FRAME = 'map'
+
+#: `pairs` 는 {(from, to): ((x, y), ...)}.
+Routes = namedtuple('Routes', ('frame', 'pairs'))
+
+
+class RoutesError(ValueError):
+    """routes 파일을 받아들일 수 없다."""
+
+
+def _point(value, where):
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        raise RoutesError(f'{where}: waypoint 는 [x, y] 여야 한다: {value!r}')
+    for item in value:
+        if isinstance(item, bool) or not isinstance(item, (int, float)) or not math.isfinite(item):
+            raise RoutesError(f'{where}: 좌표가 유한한 숫자가 아니다: {value!r}')
+    return (float(value[0]), float(value[1]))
+
+
+def parse_routes(document, zones):
+    """읽어 들인 매핑을 검사해 `Routes` 로 만든다. `zones` 는 `zones.parse_zones` 결과다."""
+    if not isinstance(document, dict):
+        raise RoutesError('routes 파일이 맵이 아니다')
+    if document.get('schema_version') != SCHEMA_VERSION:
+        raise RoutesError(f'schema_version 이 {SCHEMA_VERSION} 가 아니다: '
+                          f'{document.get("schema_version")!r}')
+    frame = document.get('frame')
+    if frame != REQUIRED_FRAME:
+        raise RoutesError(f'frame 이 {REQUIRED_FRAME} 가 아니다: {frame!r}')
+    rows = document.get('routes') or []
+    if not isinstance(rows, list):
+        raise RoutesError('routes 는 목록이어야 한다')
+
+    pairs = {}
+    for index, row in enumerate(rows):
+        where = f'routes[{index}]'
+        if not isinstance(row, dict):
+            raise RoutesError(f'{where}: 맵이어야 한다')
+        source, target = row.get('from'), row.get('to')
+        for zone_id in (source, target):
+            if zone_id not in zones.zones:
+                raise RoutesError(f'{where}: zones.yaml 에 없는 zone {zone_id!r}')
+        if source == target:
+            raise RoutesError(f'{where}: from 과 to 가 같다 ({source})')
+        if (source, target) in pairs:
+            raise RoutesError(f'{where}: 같은 쌍이 두 번 있다 ({source} → {target})')
+        points = row.get('waypoints')
+        if not isinstance(points, list):
+            raise RoutesError(f'{where}: waypoints 는 목록이어야 한다')
+        pairs[(source, target)] = tuple(_point(point, where) for point in points)
+    return Routes(frame=frame, pairs=pairs)
+
+
+def load_routes(path, zones):
+    """routes 파일을 읽어 `Routes` 로 만든다."""
+    with open(path, encoding='utf-8') as handle:
+        return parse_routes(yaml.safe_load(handle), zones)
+
+
+def waypoints(routes, source, target):
+    """`source` → `target` 의 waypoint. 없으면 빈 튜플(곧장 간다)."""
+    if routes is None:
+        return ()
+    return routes.pairs.get((source, target), ())
+
+
+def has_pair(routes, source, target):
+    """그 쌍이 **표에 적혀 있는가**. 빈 목록과 쌍 없음을 가르는 자리다.
+
+    `waypoints()` 는 둘 다 빈 튜플을 돌려준다 — 가는 방법이 같기 때문이다. 그러나 뜻이 다르다.
+    빈 목록은 "곧장 가도 된다고 따져 봤다" 이고, 쌍 없음은 **"아무도 안 따져 봤다"** 다.
+    부르는 쪽은 뒤쪽을 조용히 넘기면 안 된다(시뮬 9/21: 쌍 9개가 빠져 병동까지 대각선이 될 뻔했다).
+    """
+    return routes is not None and (source, target) in routes.pairs

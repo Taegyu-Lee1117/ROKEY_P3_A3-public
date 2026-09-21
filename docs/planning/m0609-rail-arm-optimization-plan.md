@@ -11,6 +11,8 @@
 - 추적: [P0 구현 과제 #388](https://github.com/jaebeom/ROKEY_P3_A3/issues/388). 계획 PR 병합으로 닫지 않는다.
 - 관련: [장면 v2 계획](pharmacy-scene-v2-plan.md), [배송 계약](../architecture/delivery-contract-v1.md),
   [측정 정책](../policy/metrics.md), [선행 모듈 경로 PR #229](https://github.com/jaebeom/ROKEY_P3_A3/pull/229).
+- 첫 구현 시도의 경위: [레일 자세 고르기 9/20 밤 경위](m0609-rail-select-0921-report.md).
+  오프라인 수치와 **Isaac 실패(원인 미확정)**, 뒤집힌 가설, 남은 과제를 적었다.
 
 ## 1. 요구사항과 해결할 문제
 

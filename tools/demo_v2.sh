@@ -11,13 +11,30 @@
 # (C-c 를 보낸다). PID kill·pkill·sudo 는 쓰지 않는다. 경로·도메인·자산·재고 파일은 환경 변수로 받는다(아래 표).
 #
 # 환경 변수(필수는 *):
-#   P3_DOMAIN*          ROS_DOMAIN_ID. 스테이지·팔·스택·웹이 같은 값을 쓴다
+#   P3_DOMAIN*          ROS_DOMAIN_ID. 스테이지·팔·스택·웹이 같은 값을 쓴다.
+#                       기동 전 확인이 "도메인에 노드가 N 개" 로 걸리면 남의 것이 그 도메인에 있는 것이다.
+#                       임시 도메인으로 피할 수 있다(P3_DOMAIN=121 처럼). **어느 값을 쓸지는 재범 결정이고**
+#                       이 파일의 기본값이나 도메인 규칙 문서를 고치는 것이 아니다(9/21 에 두 번 있었다).
 #   P3_M0609*           M0609 자산 디렉토리(Collected_m0609_gripper/, doosan-robot2/urdf/, rmpflow/ 가 그 아래)
 #   P3_DISPENSER_FILE*  orchestrator 재고 파일(dispenser_file)
 #   P3_REPO             저장소(기본: 이 스크립트의 위 디렉토리)
 #   P3_INSTALL          colcon install(기본: $P3_REPO/install)
 #   P3_ORDER_POOL       주문 풀(기본: $P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml)
-#   P3_ZONES            웹 구역 파일(기본: $P3_REPO/src/rokey_p3_description/config/zones.yaml)
+#   P3_WORLD            demo(기본, v0.3.0 시연 그대로) 또는 emptyworld(빈월드 한 바퀴, 카드 K6)
+#   P3_ZONES            구역 파일. 주행 launch 와 웹이 같은 값을 받는다
+#                       (기본: demo 는 config/zones.yaml, emptyworld 는 config/zones.emptyworld.yaml)
+#   P3_ROUTES           경로 파일(emptyworld 만. 기본: config/routes.emptyworld.yaml)
+#   P3_UR5_ARM_PARAMS   UR5 팔 노드의 현장값 파일. **emptyworld 에서 필수**
+#   P3_AMR_COMBINED     AMR 합본(ridgeback_ur5.usd) 경로. 주면 그 구성으로 띄운다. 비우면 받침대 UR5.
+#                       합본은 팔 params 도 다르다(joint_names 의 ur_arm_*, arm_base_frame_convention).
+#                       기동 전 확인이 그 두 줄이 params 파일에 있는지 본다 — 없으면 조용히 틀린다
+#   P3_AMR_COMBINED_ARG 합본을 켜는 스테이지 인자 이름(기본 --amr-combined). 시뮬이 확정하면 그 값으로
+#   P3_AUTO_ORDER       emptyworld 에서 1 이면 자동 주문 발행기도 띄운다. 기본은 끔 — 자동 트립이 먼저 뜨면
+#                       사람이 넣은 요청이 409 trip_in_progress 가 된다(실습29). demo 월드는 늘 띄운다
+#   P3_SIM_SENSORS      1 이면 스테이지 --sim-sensors 와 스택의 시뮬 센서 묶음(어댑터 둘 + 팔 둘)을 같이 켠다.
+#                       주문 풀 경로가 스택·웹·스테이지에서 같아야 한다(인증의 tag_id 가 그 파일에서 나온다)
+#   P3_HEADLESS         1 이면 화면 없이 띄운다. 스테이지 --headless, 창 인자·브라우저·주기 캡처를 모두 끈다.
+#                       콘솔에 사람이 있거나 콘솔이 잠겨 있을 때 쓴다(headless 는 화면 잠금과 무관하다)
 #   P3_ISAAC_PY         Isaac python.sh(기본: $HOME/isaacsim/python.sh)
 #   P3_ISAAC_BRIDGE_LIB Isaac 내부 Jazzy 라이브러리(기본: $HOME/isaacsim/exts/isaacsim.ros2.bridge/jazzy/lib)
 #   P3_FASTDDS_PROFILE  Isaac 쪽 FASTRTPS_DEFAULT_PROFILES_FILE(기본: $HOME/.ros/fastdds_whitelist.xml, 없으면 안 넘김)
@@ -40,14 +57,34 @@
 #   P3_ISAAC_PATTERN    "남의 Isaac" 을 찾는 pgrep -f 식(기본: isaacsim.exp.full.kit|isaacsim/python.sh|/kit/kit )
 #   P3_STAGE_TIMEOUT_S·P3_ARM_TIMEOUT_S·P3_STACK_TIMEOUT_S·P3_WEB_TIMEOUT_S·P3_DOWN_TIMEOUT_S  기다림 시한(초)
 #   P3_STAGE_READY·P3_ARM_READY·P3_STACK_READY  준비로 보는 로그 줄(grep -E)
-#   P3_STAGE_CMD·P3_ARM_CMD·P3_STACK_CMD·P3_WEB_CMD  명령을 통째로 바꾼다(GPU 없는 시험용). 비우면 아래 기본 명령
+#   P3_STAGE_CMD·P3_ARM_CMD·P3_NAV_CMD·P3_STACK_CMD·P3_WEB_CMD  명령을 통째로 바꾼다(GPU 없는 시험용). 비우면 아래 기본 명령
+#
+# 월드(P3_WORLD)로 달라지는 것은 넷뿐이다: 스테이지 preset(+ --amr), 역할에 nav 가 붙는지,
+# 스택 인자 묶음, 구역·경로 파일. 그 밖의 기동·대기·down·로그 규칙은 한 벌로 같다.
 set -uo pipefail
 
 SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 P3_REPO=${P3_REPO:-$(cd "$SELF_DIR/.." && pwd)}
 P3_INSTALL=${P3_INSTALL:-$P3_REPO/install}
 P3_ORDER_POOL=${P3_ORDER_POOL:-$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml}
-P3_ZONES=${P3_ZONES:-$P3_REPO/src/rokey_p3_description/config/zones.yaml}
+P3_WORLD=${P3_WORLD-demo}          # 빈 값은 기본값으로 보지 않는다(P3_V2_GUARDED_MODULE_PATH 와 같은 규칙)
+case "$P3_WORLD" in
+  demo|emptyworld) ;;
+  *) printf '[demo_v2] P3_WORLD 는 demo 또는 emptyworld 여야 한다: %s\n' "$P3_WORLD" >&2; exit 2 ;;
+esac
+if [[ $P3_WORLD == emptyworld ]]; then
+  P3_ZONES=${P3_ZONES:-$P3_REPO/src/rokey_p3_description/config/zones.emptyworld.yaml}
+else
+  P3_ZONES=${P3_ZONES:-$P3_REPO/src/rokey_p3_description/config/zones.yaml}
+fi
+P3_ROUTES=${P3_ROUTES:-$P3_REPO/src/rokey_p3_description/config/routes.emptyworld.yaml}
+P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-}
+P3_SIM_SENSORS=${P3_SIM_SENSORS:-0}     # emptyworld 만. 스테이지 --sim-sensors + 스택의 어댑터·팔 인자 넷
+P3_AUTO_ORDER=${P3_AUTO_ORDER:-0}       # emptyworld 만. 1 이면 자동 주문 발행기도 띄운다(기본 끔)
+P3_AMR_COMBINED=${P3_AMR_COMBINED:-}    # AMR 합본 USD 경로. 비우면 받침대 UR5(지금 동작)
+#: AMR 합본을 켜는 스테이지 인자 이름. **시뮬이 확정하면 이 한 줄만 고친다.**
+P3_AMR_COMBINED_ARG=${P3_AMR_COMBINED_ARG:---amr-combined}
+P3_HEADLESS=${P3_HEADLESS:-0}
 P3_ISAAC_PY=${P3_ISAAC_PY:-$HOME/isaacsim/python.sh}
 P3_ISAAC_BRIDGE_LIB=${P3_ISAAC_BRIDGE_LIB:-$HOME/isaacsim/exts/isaacsim.ros2.bridge/jazzy/lib}
 P3_FASTDDS_PROFILE=${P3_FASTDDS_PROFILE:-$HOME/.ros/fastdds_whitelist.xml}
@@ -67,6 +104,8 @@ P3_BROWSER_WIDTH=${P3_BROWSER_WIDTH:-$((SCREEN_W / 2))}
 P3_BROWSER_HEIGHT=${P3_BROWSER_HEIGHT:-$SCREEN_H}
 P3_WEB_QUERY=${P3_WEB_QUERY-?demo=1}     # 빈 값을 주면 빈 값 그대로(일반 화면)
 P3_CAPTURE_EVERY=${P3_CAPTURE_EVERY:-0}
+# headless 에서는 볼 화면이 없다. 캡처·브라우저를 켜 두면 DISPLAY 없이 실패만 남는다.
+if [[ $P3_HEADLESS == 1 ]]; then P3_CAPTURE_EVERY=0; P3_BROWSER=''; fi
 P3_CAPTURE_WINDOW=${P3_CAPTURE_WINDOW:-}
 P3_ISAAC_PATTERN=${P3_ISAAC_PATTERN:-isaacsim.exp.full.kit|isaacsim/python.sh|/kit/kit }
 P3_STAGE_TIMEOUT_S=${P3_STAGE_TIMEOUT_S:-180}
@@ -74,11 +113,26 @@ P3_ARM_TIMEOUT_S=${P3_ARM_TIMEOUT_S:-420}
 P3_STACK_TIMEOUT_S=${P3_STACK_TIMEOUT_S:-60}
 P3_WEB_TIMEOUT_S=${P3_WEB_TIMEOUT_S:-60}
 P3_DOWN_TIMEOUT_S=${P3_DOWN_TIMEOUT_S:-30}
-P3_STAGE_READY=${P3_STAGE_READY:-timeline_event type=PLAY}
+# 빈월드는 `stage ready` 를 기다린다. `timeline_event type=PLAY` 는 스폰·센서가 붙기 **전에** 나오고,
+# `ur5 spawn_settled` 는 IK 가 풀렸을 때만 나온다(시뮬 9/21). `stage ready` 는 루프 직전 조건 밖이라
+# 조각이 실패해도 반드시 나온다.
+if [[ $P3_WORLD == emptyworld ]]; then
+  P3_STAGE_READY=${P3_STAGE_READY:-stage ready}
+else
+  P3_STAGE_READY=${P3_STAGE_READY:-timeline_event type=PLAY}
+fi
 P3_ARM_READY=${P3_ARM_READY:-v2 계획 캐시: 16/16칸}
 P3_STACK_READY=${P3_STACK_READY:-orchestrator up}
+P3_NAV_READY=${P3_NAV_READY:-fleet up}
+P3_NAV_TIMEOUT_S=${P3_NAV_TIMEOUT_S:-60}
 
-ROLES=(stage arm stack web)
+if [[ $P3_WORLD == emptyworld ]]; then
+  ROLES=(stage arm nav stack web)     # 빈월드는 실물 주행이 붙는다
+  DOWN_ORDER=(browser cap web stack nav arm)
+else
+  ROLES=(stage arm stack web)
+  DOWN_ORDER=(browser cap web stack arm)
+fi
 STAMP_FILE="$P3_LOG_DIR/.current"
 
 say() { printf '[demo_v2 %s] %s\n' "$(date +%H:%M:%S)" "$*"; }
@@ -110,14 +164,25 @@ stage_cmd() {
   done
   printf ' ROS_DISTRO=jazzy RMW_IMPLEMENTATION=rmw_fastrtps_cpp ROS_DOMAIN_ID=%q' "$P3_DOMAIN"
   ((${#profile[@]})) && printf ' %q' "${profile[@]}"
-  printf ' LD_LIBRARY_PATH=%q %q sim/standalone/pharmacy_stage.py --preset demo-ros-refill-v2' \
-    "$P3_ISAAC_BRIDGE_LIB" "$P3_ISAAC_PY"
+  printf ' LD_LIBRARY_PATH=%q %q sim/standalone/pharmacy_stage.py' "$P3_ISAAC_BRIDGE_LIB" "$P3_ISAAC_PY"
+  if [[ $P3_WORLD == emptyworld ]]; then
+    # preset 이 full_loop·ur5 와 stand-in 0 을 같이 켠다(#244 거부에 안 걸린다). --amr 은 preset 에 없다.
+    # --sim-sensors 는 K4·K5 참값 센서다(--amr 과 --order-pool 을 요구한다. 시뮬 9/21).
+    printf ' --preset emptyworld-loop --amr'
+    [[ $P3_SIM_SENSORS == 1 ]] && printf ' --sim-sensors'
+    # AMR 합본(ridgeback_ur5.usd). 받침대 UR5 와 대비되는 구성이다.
+    [[ -n $P3_AMR_COMBINED ]] && printf ' %s %q' "$P3_AMR_COMBINED_ARG" "$P3_AMR_COMBINED"
+  else
+    printf ' --preset demo-ros-refill-v2'
+  fi
   printf ' --kit-log-file %q --order-pool %q' "$kit_log" "$P3_ORDER_POOL"
   printf ' --robot-usd %q --urdf %q --robot-description %q' \
     "$P3_M0609/Collected_m0609_gripper/m0609_gripper.usd" \
     "$P3_M0609/doosan-robot2/urdf/m0609_isaac_sim.urdf" \
     "$P3_M0609/rmpflow/m0609_description.yaml"
-  if grep -q -- '--window-half' "$P3_REPO/sim/standalone/pharmacy_stage.py" 2>/dev/null; then
+  if [[ $P3_HEADLESS == 1 ]]; then
+    printf ' --headless'
+  elif grep -q -- '--window-half' "$P3_REPO/sim/standalone/pharmacy_stage.py" 2>/dev/null; then
     printf ' --window-half left --screen-size %q %q' "$SCREEN_W" "$SCREEN_H"
   else
     echo "[demo_v2] 이 트리의 pharmacy_stage.py 에 --window-half 가 없어 창 인자를 넘기지 않는다(Isaac 창은 손으로 Super+←)" >&2
@@ -141,9 +206,35 @@ arm_cmd() {
   printf ' -p v2_guarded_module_path:=%q' "$P3_V2_GUARDED_MODULE_PATH"
 }
 
+nav_cmd() {   # emptyworld 만. waypoints 모드는 Nav2 를 띄우지 않고 map -> <ns>/odom 을 항등으로 둔다
+  if [[ -n ${P3_NAV_CMD:-} ]]; then printf '%s' "$P3_NAV_CMD"; return; fi
+  printf '%s && ros2 launch rokey_p3_navigation navigation.launch.py motion_backend:=waypoints' "$(ros_env)"
+  printf ' zones_file:=%q routes_file:=%q' "$P3_ZONES" "$P3_ROUTES"
+}
+
 stack_cmd() {
   if [[ -n ${P3_STACK_CMD:-} ]]; then printf '%s' "$P3_STACK_CMD"; return; fi
-  printf '%s && ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=true' "$(ros_env)"
+  if [[ $P3_WORLD == emptyworld ]]; then
+    # use_stub_sim:=false — 어댑터 구성에서 stub_sim 에 남는 일은 gripper/holding 과 /evaluator/cabinet
+    # 둘뿐이고, 둘 다 빈월드에서 해롭다. holding 은 Isaac 과 작성자가 겹치고(팔이 마지막 값 하나로
+    # 파지를 판정한다), cabinet 은 팔의 주장을 참값처럼 되돌려 준다(Isaac 쪽 작성자는 K5b 에서 온다).
+    printf '%s && ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=false' "$(ros_env)"
+    # publish_cabinet:=false 도 같이 준다. 지금은 stub_sim 이 꺼져 있어 없어도 같지만,
+    # 누가 stub_sim 을 다시 켜도 보관함 참값이 스텁에서 나오지 않게 한다(K5b 전까지).
+    # 빈월드의 AMR 상판은 통짜 트레이라 자리가 셋이다(시뮬 #445). 기본 5 로 두면 넷째 주문이
+    # 없는 칸(deck_slot_4)으로 가고, 그 프레임이 없어 놓는 자리에서 실패한다.
+    printf ' use_stub_sim:=false publish_cabinet:=false deck_slots:=3'
+    # 실물 주행·실물 UR5 팔. 뒤 네 인자는 한 묶음이라 어긋나면 launch 가 기동 전에 멈춘다.
+    printf ' use_stub_fleet:=false use_stub_arm:=false pick_notice:=false use_ur5_arm:=true ur5_arm_params_file:=%q' \
+      "$P3_UR5_ARM_PARAMS"
+    # 시뮬 센서를 켜면 어댑터와 팔을 한 묶음으로 준다. 어긋나면 launch 가 기동 전에 멈춘다.
+    [[ $P3_SIM_SENSORS == 1 ]] && printf ' sim_pouches:=true sim_tag_reads:=true pouch_source:=sim scan_tag_source:=sim sim_cabinet:=true'
+    # 자동 주문은 기본으로 끈다. 그것이 먼저 뜨면 사람이 넣은 요청이 409 trip_in_progress 이고,
+    # 그 주문의 침상(bed_a2)이 팔의 cabinet_frame(한 zone 고정)과 부딪힌다(실습29).
+    [[ $P3_AUTO_ORDER == 1 ]] || printf ' use_order_generator:=false'
+  else
+    printf '%s && ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=true' "$(ros_env)"
+  fi
   printf ' publish_clock:=false emulate_m0609:=false use_stub_m0609:=false dispenser_file:=%q order_pool_file:=%q run_host:=%q' \
     "$P3_DISPENSER_FILE" "$P3_ORDER_POOL" "$P3_RUN_HOST"
 }
@@ -223,6 +314,47 @@ clock_publishers() {  # 이 도메인의 /clock 발행자 수(모르면 ?)
   fi
 }
 
+domain_nodes() {  # 이 도메인에 이미 떠 있는 노드 이름(우리 것이 뜨기 전에만 본다)
+  bash -c "$(ros_env) && timeout 20 ros2 node list --no-daemon" 2>/dev/null | grep '^/' || true
+}
+
+check_world_files() {  # 구역·경로 파일이 주행·웹에 같은 경로로 가는가. 다르면 멈춘다
+  [[ $P3_WORLD == emptyworld ]] || return 0
+  local missing=() nav web zones routes
+  zones=$(printf '%q' "$P3_ZONES"); routes=$(printf '%q' "$P3_ROUTES")
+  [[ -f $P3_ZONES ]] || missing+=("구역 파일 없음: $P3_ZONES")
+  [[ -f $P3_ROUTES ]] || missing+=("경로 파일 없음: $P3_ROUTES")
+  [[ -n $P3_UR5_ARM_PARAMS && -f $P3_UR5_ARM_PARAMS ]] || missing+=("UR5 팔 현장값 파일 없음: ${P3_UR5_ARM_PARAMS:-(없음)}")
+  if [[ -n $P3_AMR_COMBINED ]]; then
+    [[ -f $P3_AMR_COMBINED ]] || missing+=("AMR 합본 USD 가 없다: $P3_AMR_COMBINED")
+    # 합본은 팔 params 가 다르다. 받침대용 파일로 띄우면 관절 이름과 밑동 기준이 어긋나 **조용히** 틀린다.
+    if [[ -f ${P3_UR5_ARM_PARAMS:-} ]]; then
+      grep -q 'ur_arm_' "$P3_UR5_ARM_PARAMS" \
+        || missing+=("AMR 합본인데 팔 params 에 ur_arm_* 관절 이름이 없다: $P3_UR5_ARM_PARAMS")
+      grep -q 'arm_base_frame_convention' "$P3_UR5_ARM_PARAMS" \
+        || missing+=("AMR 합본인데 팔 params 에 arm_base_frame_convention 이 없다: $P3_UR5_ARM_PARAMS")
+    fi
+  fi
+  nav=$(nav_cmd); web=$(web_cmd)
+  grep -qF -- "zones_file:=$zones" <<<"$nav" || missing+=("주행 명령의 zones_file 이 $P3_ZONES 가 아니다")
+  grep -qF -- "routes_file:=$routes" <<<"$nav" || missing+=("주행 명령의 routes_file 이 $P3_ROUTES 가 아니다")
+  grep -qF -- "--zones-file $zones" <<<"$web" || missing+=("웹 명령의 --zones-file 이 $P3_ZONES 가 아니다")
+  # 주문 풀은 셋이 같아야 한다. 인증 v0 에서 스테이지가 이 파일로 bed -> pt-<patient_id> 를 만든다(통보 45).
+  local pool stage
+  # 이 검사는 STAMP(기동 시각)보다 먼저 돈다. stage_cmd 는 kit 로그 이름에만 쓰므로 자리만 채워 준다.
+  pool=$(printf '%q' "$P3_ORDER_POOL"); stage=$(STAMP=${STAMP:-확인} stage_cmd 2>/dev/null)
+  [[ -f $P3_ORDER_POOL ]] || missing+=("주문 풀 파일 없음: $P3_ORDER_POOL")
+  grep -qF -- "order_pool_file:=$pool" <<<"$(stack_cmd)" || missing+=("스택 명령의 order_pool_file 이 $P3_ORDER_POOL 가 아니다")
+  grep -qF -- "--order-pool $pool" <<<"$web" || missing+=("웹 명령의 --order-pool 이 $P3_ORDER_POOL 가 아니다")
+  grep -qF -- "--order-pool $pool" <<<"$stage" || missing+=("스테이지 명령의 --order-pool 이 $P3_ORDER_POOL 가 아니다")
+  if ((${#missing[@]})); then
+    say "월드 파일 확인 실패. 멈춘다(경고로 넘기지 않는다 — 웹 목록과 실물 주행이 갈리면 시연 중에 못 찾는다):"
+    printf '  - %s\n' "${missing[@]}"
+    return 1
+  fi
+  say "월드 파일: zones=$P3_ZONES routes=$P3_ROUTES (주행·웹 같은 경로), 주문 풀=$P3_ORDER_POOL (스택·웹·스테이지 같은 경로), ur5 params=$P3_UR5_ARM_PARAMS"
+}
+
 ntp_state() {  # 읽기만 한다. yes / no / 모름
   local value
   value=$(timedatectl show -p NTPSynchronized --value 2>/dev/null) || value=''
@@ -248,7 +380,16 @@ preflight() {
     say "도메인 $P3_DOMAIN 에 /clock 발행자가 $clock 이다(0 이어야 한다). 다른 스택·Isaac 이 같은 도메인에 있다. 멈춘다."
     return 1
   fi
-  say "기동 전 확인: others:[] /clock 0(도메인 $P3_DOMAIN)"
+  # 우리 스택이 뜨기 전이므로 이 도메인의 노드는 0 이어야 한다. 남의 것이 있으면 이름으로 주인을 찾는다.
+  local nodes count
+  nodes=$(domain_nodes)
+  count=$(grep -c . <<<"$nodes"); [[ -n $nodes ]] || count=0
+  if ((count > 0)); then
+    say "도메인 $P3_DOMAIN 에 노드가 $count 개 있다(0 이어야 한다). 우리 것은 아직 안 떴다. 이름 일부:"
+    head -5 <<<"$nodes" | sed 's/^/  /'
+    return 1
+  fi
+  say "기동 전 확인: others:[] /clock 0 노드 0(도메인 $P3_DOMAIN)"
   # 멈추지 않고 알리기만 한다. 웹 백엔드는 신선도를 벽시계로 잰다(계약 4절과 다름, 백엔드 #219 알려진 차이, 9/21 뒤 수정).
   local ntp; ntp=$(ntp_state)
   if [[ $ntp != yes ]]; then
@@ -314,9 +455,23 @@ tree_info() {  # 지금 띄우는 것이 고친 그것인지(작전 공통 규�
   return 0
 }
 
+stage_flags_line() {  # contact_watch·ur5 를 기동 직후에 알린다(종료 줄에 가서야 알면 늦다)
+  local log kit found
+  log=$(log_of stage); kit="$P3_LOG_DIR/$STAMP-kit.log"
+  found=$(grep -ho 'contact_watch=[a-z]*\|ur5=[a-z]*' "$log" "$kit" 2>/dev/null | sort -u | tr '\n' ' ')
+  if [[ -n $found ]]; then
+    say "스테이지 플래그: $found"
+  else
+    say "스테이지 플래그: 기동 로그에 contact_watch·ur5 가 없다(지금은 종료 줄에서만 나온다). 값을 미리 보려면 시뮬에 기동 줄 추가를 요청한다"
+  fi
+}
+
 cmd_up() {
   need P3_DOMAIN P3_M0609 P3_DISPENSER_FILE
+  [[ $P3_WORLD == emptyworld ]] && need P3_UR5_ARM_PARAMS
   validate_arm_mode || exit 2
+  # 설정 오류를 먼저 말한다. tmux 가 없는 기계에서도 이 확인은 돈다(시험이 그렇게 본다).
+  check_world_files || exit 2
   command -v tmux >/dev/null || { say "tmux 가 없다"; exit 2; }
   mkdir -p "$P3_LOG_DIR"
   preflight || exit 3
@@ -325,10 +480,23 @@ cmd_up() {
   { tree_info; echo; } > "$P3_LOG_DIR/$STAMP-tree.txt"
   say "$(head -1 "$P3_LOG_DIR/$STAMP-tree.txt")"
   start_role stage "$(stage_cmd)"
-  wait_line stage "$P3_STAGE_READY" "$P3_STAGE_TIMEOUT_S" || { say "up 중단(stage). 띄운 것은 down 으로 내린다."; exit 4; }
+  if ! wait_line stage "$P3_STAGE_READY" "$P3_STAGE_TIMEOUT_S"; then
+    # 스테이지가 설정 오류로 거부한 것과 장면 결함을 구별해 준다(시뮬이 접두를 붙여 준다).
+    if grep -q 'sim_sensors config error:' "$(log_of stage)" 2>/dev/null; then
+      say "스테이지가 **설정 오류**로 거부했다(장면 결함이 아니다):"
+      grep -m3 'sim_sensors config error:' "$(log_of stage)" | sed 's/^/  /'
+    fi
+    say "up 중단(stage). 띄운 것은 down 으로 내린다."
+    exit 4
+  fi
+  stage_flags_line
   start_capture
   start_role arm "$(arm_cmd)"
   wait_line arm "$P3_ARM_READY" "$P3_ARM_TIMEOUT_S" || { say "up 중단(arm). 띄운 것은 down 으로 내린다."; exit 4; }
+  if [[ $P3_WORLD == emptyworld ]]; then
+    start_role nav "$(nav_cmd)"
+    wait_line nav "$P3_NAV_READY" "$P3_NAV_TIMEOUT_S" || { say "up 중단(nav). 띄운 것은 down 으로 내린다."; exit 4; }
+  fi
   start_role stack "$(stack_cmd)"
   wait_line stack "$P3_STACK_READY" "$P3_STACK_TIMEOUT_S" || { say "up 중단(stack). 띄운 것은 down 으로 내린다."; exit 4; }
   start_role web "$(web_cmd)"
@@ -358,7 +526,7 @@ stop_role() {  # C-c 를 보내고 exit= 를 기다린다. 끝나면 빈 셸만 
 cmd_down() {
   [[ -f $STAMP_FILE ]] && STAMP=$(<"$STAMP_FILE") || STAMP=unknown
   local failed=0
-  for role in browser cap web stack arm; do stop_role "$role" || failed=1; done
+  for role in "${DOWN_ORDER[@]}"; do stop_role "$role" || failed=1; done
   if ((failed)); then
     say "안 내려간 것이 있어 stage 는 내리지 않는다. status 로 본다."
     exit 1
@@ -380,7 +548,7 @@ cmd_status() {
     else printf '  %-6s 없음\n' "$role"
     fi
     [[ -f $log ]] || continue
-    tail -n +2 "$log" | grep -E -- "$P3_STAGE_READY|$P3_ARM_READY|$P3_STACK_READY|^exit=|stop reason=|error|ERROR|WARN|Traceback|capture grab" \
+    tail -n +2 "$log" | grep -E -- "$P3_STAGE_READY|$P3_ARM_READY|$P3_NAV_READY|$P3_STACK_READY|^exit=|stop reason=|error|ERROR|WARN|Traceback|capture grab" \
       | tail -n 4 | cut -c1-180 | sed 's/^/           /'
   done
   say "시계 동기화 NTPSynchronized=$(ntp_state)(no 면 웹 신선도가 보정 때 틀어질 수 있다)"
@@ -388,10 +556,11 @@ cmd_status() {
 }
 
 cmd_env() {
-  for name in P3_DOMAIN P3_M0609 P3_DISPENSER_FILE P3_REPO P3_INSTALL P3_ORDER_POOL P3_ZONES P3_ISAAC_PY \
+  for name in P3_WORLD P3_DOMAIN P3_M0609 P3_DISPENSER_FILE P3_REPO P3_INSTALL P3_ORDER_POOL P3_ZONES \
+      P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_AUTO_ORDER P3_AMR_COMBINED P3_HEADLESS P3_ISAAC_PY \
       P3_ISAAC_BRIDGE_LIB P3_FASTDDS_PROFILE P3_WEB_PY P3_WEB_HOST P3_WEB_PORT P3_V2_SEED P3_RUN_HOST P3_LOG_DIR \
       P3_V2_GUARDED_MODULE_PATH P3_SESSION_PREFIX P3_SCREEN_SIZE P3_STAGE_ARGS P3_BROWSER P3_BROWSER_WIDTH P3_BROWSER_HEIGHT P3_WEB_QUERY \
-      P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN; do
+      P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN P3_STAGE_READY P3_ARM_READY P3_STACK_READY; do
     printf '%-20s %s\n' "$name" "${!name:-(없음)}"
   done
 }

@@ -1,7 +1,7 @@
 """Pure parts of the hospital conveyor route check (#233). No Isaac.
 
-sim/standalone/test_conveyor_routes.py is an Isaac script (it needs --scene or custom assets and starts Isaac Sim), so
-unittest collects 0 tests from it and it stays where it is. This file tests the logic it relies on: argument checks,
+sim/standalone/test_conveyor_routes.py is an Isaac script (it starts Isaac Sim), so unittest collects 0 tests
+from it and it stays where it is. This file tests the logic it relies on: argument checks,
 the expected attribute values per route, the asset ZIP/scene resolution, and SorterRouter on the committed scene layer
 (usd-core; the Evidence harness runs it). What an outlet does physically is L3.
 
@@ -46,16 +46,23 @@ class ScriptTests(unittest.TestCase):
         self.assertFalse(any(name.split(".")[0] in ("isaacsim", "omni") for name in sys.modules))
 
     def test_arguments(self):
+        defaults = SCRIPT.parse_args([])
+        self.assertEqual(
+            STANDALONE.parent / "outputs" / "hospital-custom-assets-20260918.zip",
+            defaults.custom_assets_zip,
+        )
+        self.assertEqual(
+            "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1",
+            defaults.isaac_assets_root,
+        )
+        self.assertEqual(Path("/x"), SCRIPT.parse_args(["--custom-assets", "/x"]).custom_assets)
         with tempfile.TemporaryDirectory() as tmp:
             scene = Path(tmp) / "s.usda"
-            self.assertEqual(scene, SCRIPT.parse_args(["--scene", str(scene)]).scene)
-        with contextlib.redirect_stderr(io.StringIO()):
-            with self.assertRaises(SystemExit):  # custom assets need the Isaac assets root
-                SCRIPT.parse_args(["--custom-assets", "/x"])
-            with self.assertRaises(SystemExit):
-                SCRIPT.parse_args(["--scene", "/x.usda", "--settle-frames", "-1"])
-            with self.assertRaises(SystemExit):  # one source is required
-                SCRIPT.parse_args([])
+            args = SCRIPT.parse_args(["--scene", str(scene)])
+            self.assertEqual(scene, args.scene)
+            self.assertIsNone(args.custom_assets_zip)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            SCRIPT.parse_args(["--scene", "/x.usda", "--settle-frames", "-1"])
 
     def test_expected_values_for_the_four_routes(self):
         config = json.loads(CONFIG.read_text(encoding="utf-8"))

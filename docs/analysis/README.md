@@ -10,6 +10,7 @@ verified는 검토한 범위의 결론이다. 다른 환경 적용은 재검증�
 
 | 문서 | 무엇 |
 | --- | --- |
+| [2026-09-21-test-amr-intake.md](2026-09-21-test-amr-intake.md) | 이태규님 `test_amr` 인수 — #383 으로 반영한 값과 출처, 반영하지 않은 것, 남은 질문(지도 출처·문 폭), 맵 원점 판정선 |
 | [2026-09-20-jaebeom-status-bottlenecks-codex-review.md](2026-09-20-jaebeom-status-bottlenecks-codex-review.md) | main·시연 태그·#383 대조, P32·INT-3·주행/관측/증거 병목, 시연 및 최종 통합 진행 순서 |
 | [2026-09-20-jaebeom-pegasus-codex-review.md](2026-09-20-jaebeom-pegasus-codex-review.md) | Pegasus 보고서 검증과 STAT 비행·Pod 인계·단계별 검증 계획 보강 |
 | [2026-09-19-jaebeom-world-integration-codex-review.md](2026-09-19-jaebeom-world-integration-codex-review.md) | 빈월드·세준 병원 씬 통합 제안 대조, #215 좌표 결정·#233 분기 벨트·문 통과 기준 검토 |

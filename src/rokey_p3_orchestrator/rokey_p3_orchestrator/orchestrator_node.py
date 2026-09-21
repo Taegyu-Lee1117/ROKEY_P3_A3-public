@@ -161,6 +161,9 @@ class OrchestratorNode(Node):
         # 구독하고, 피킹·다음 배출에 그 관측을 더 요구한다(trip_fsm.TripConfig.observation_guard).
         # ArmClearance 의 CLEAR 는 L3 에서 FK 와 TCP 를 대조하기 전에는 믿지 않는다(계약 11.6).
         self.declare_parameter('observation_guard', False)
+        # AMR 상판에 실을 수 있는 봉투 수. 자리가 없으면 그 주문은 deck_full 로 닫는다.
+        # 기본 5 는 칸막이 다섯이던 상판이고, 통짜 트레이는 셋이다(시뮬 #445). 장면마다 다르다.
+        self.declare_parameter('deck_slots', 5)
         self._robot_id = str(self.get_parameter('robot_id').value or DEFAULT_ROBOT_ID)
 
         self._pool_path = self.get_parameter('order_pool_file').value or share_config('order_pool.yaml')
@@ -197,7 +200,8 @@ class OrchestratorNode(Node):
                 pharmacy_only=bool(self.get_parameter('pharmacy_only').value),
                 cancel_wait_s=float(self.get_parameter('cancel_wait_s').value),
                 reset_timeout_s=float(self.get_parameter('reset_timeout_s').value),
-                observation_guard=bool(self.get_parameter('observation_guard').value)),
+                observation_guard=bool(self.get_parameter('observation_guard').value),
+                deck_slots=int(self.get_parameter('deck_slots').value)),
             inventory=load_inventory(read_yaml(self._dispenser_path)),
             patient_beds={order.patient_id: order.bed for order in self._pool.values()})
 
