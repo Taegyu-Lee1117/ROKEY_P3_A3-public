@@ -43,6 +43,7 @@ class Scan:
         node._scan_timeout = 5.0
         node._detection_max_age = 1.0
         node._scan_tag_source = source
+        node._tag_topic = node._sensor_topic(source, '/amr_1', 'tag_reads', 'tag_reads')
         node._tag_standoff = 0.0          # camera 경로에 필요한 값이 **없다**(빈월드 기본)
         node._tool_frame = ''
         self.clock = 100.0
@@ -188,3 +189,31 @@ def test_arm_base_frame_can_still_be_set_explicitly(nodes):
     given = 'amr_1/whatever_link'
     node._arm_base_frame = given or arm.default_arm_base_frame(node._robot_id)
     assert node._arm_base_frame == given
+
+
+# 시한 초과 때 왜인지 남는가 (lap8: ⑦ 이 60 s 뒤 AUTH_FAIL 인데 팔에 줄이 없었다) ----
+
+def test_scan_timeout_says_nothing_arrived(nodes, monkeypatch):
+    """판독이 하나도 안 오면 그렇게 말한다 — 토픽 이름과 함께."""
+    arm, _ = nodes
+    scan = Scan(arm, monkeypatch, 'sim')
+    lines = []
+    scan.node.get_logger = lambda: types.SimpleNamespace(
+        info=lines.append, warn=lines.append, error=lines.append, debug=lines.append)
+    tag, status = scan.run()
+    assert status == arm.TagRead.STATUS_UNREADABLE and tag == ''
+    assert any('판독이 하나도 안 왔다' in line for line in lines), lines
+    assert any('/amr_1/sim/tag_reads' in line for line in lines), lines
+
+
+def test_scan_timeout_reports_the_last_read_that_did_not_match(nodes, monkeypatch):
+    """왔는데 안 맞은 것과 안 온 것을 가른다 — 그 둘은 원인이 다르다."""
+    arm, _ = nodes
+    scan = Scan(arm, monkeypatch, 'sim')
+    lines = []
+    scan.node.get_logger = lambda: types.SimpleNamespace(
+        info=lines.append, warn=lines.append, error=lines.append, debug=lines.append)
+    scan.publish(kind=arm.TagRead.KIND_STATION)      # 요청한 kind 가 아니다
+    tag, status = scan.run()
+    assert status == arm.TagRead.STATUS_UNREADABLE and tag == ''
+    assert any('마지막 판독' in line for line in lines), lines
