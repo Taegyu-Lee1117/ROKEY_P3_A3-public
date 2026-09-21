@@ -17,6 +17,7 @@ from . import geometry as G
 
 # yaw (rad about z) defaults to 0; only the v2 round bin's ring walls use it.
 Box = namedtuple("Box", ("name", "center", "size", "color", "kind", "yaw"), defaults=(0.0,))
+HALF_PI = 1.5707963267948966  # 병상 접근 자리의 yaw(+y 를 바라본다)
 
 COLORS = {
     "shelf": (0.85, 0.85, 0.88), "canister": (0.95, 0.55, 0.15), "canister_pick": (0.90, 0.15, 0.15),
@@ -406,3 +407,366 @@ def default_layout():
         "wall_x": 2.7, "wall_y_range": (-1.5, 1.6), "wall_height": 2.4, "wall_thickness": 0.10,
         "door_y": -0.6, "door_width": 0.9,
     }
+
+
+# --- 전 구간 한 바퀴(빈월드) --------------------------------------------------
+# K1 (작전 9/21, 재범 "구현부터"): 조제실 밖으로 복도·병상·보관함·도크를 상자로 얹는다. 치수는 전부 임시값이고
+# 출처는 "임시"다 — 세준 USD 가 오면 값만 바꾼다. zone 이름은 계약 3절·zones.yaml 의 규칙 그대로 쓴다.
+CORRIDOR = {
+    # 조제실 벽은 x 2.7 이고 적재 구역(UR5·상판)이 x 3.0-3.7 이다. 복도는 그 동쪽으로 뻗는다.
+    "origin_x": 4.10,      # 적재 구역 동쪽 끝에서 복도가 시작한다
+    "length": 6.00,        # +x 로 곧게. 빈월드라 곡선을 넣지 않는다(작전: 직선이면 된다)
+    # 벽 안쪽 치수. AMR 회전 외접 반경(계획 footprint 기준 0.711) + 추종 여유 + 안전 여유를 양쪽에 둔다.
+    # 2.00 → 2.80. 2.00 은 내가 지어낸 "폭 0.60" 위에 서 있던 값이라 실측으로 바꾸니 모자랐다(9/21).
+    "width": 2.80,
+    "wall_thickness": 0.10,
+    "wall_height": 2.40,
+    "centre_y": 0.55,      # UR5 받침대와 같은 y 라 적재 구역에서 복도로 곧게 나간다
+}
+
+WARD = {
+    # 복도 **끝 너머**의 병실(벽이 끝난 뒤라 접근을 막는 것이 없다). 침대·보관함·표식을 자리마다 둔다.
+    "bed_size": (2.00, 0.90, 0.55),      # 침대 상판까지
+    # 첫 자리. 복도 중심선(y 0.55)보다 북쪽이고 접근은 통로에서 한다. x 는 복도 끝(10.10)에서 충분히 떨어져야
+    # 한다 — 복도를 빠져나와 통로로 내려서는 자리가 필요하다(11.60 이면 여유가 0.50 m 라 AMR 이 못 지난다).
+    "bed_centre": (13.60, 1.05, 0.275),
+    "cabinet_size": (0.40, 0.40, 0.80),
+    "cabinet_offset": (-0.80, -0.75),    # 침대 중심에서 (dx, dy). 머리맡 남쪽
+    "tag_size": (0.02, 0.20, 0.20),      # 병상 표식(QR 텍스처 자리). 얇은 판
+    "tag_offset": (-0.80, -0.75, 0.95),  # 보관함 위
+    "approach_gap": 1.50,                # 보관함에서 AMR 접근 자리까지(−y). 회전 외접 반경이 들어가야 한다
+    # 주문 풀의 destination 이 넷이라 zone 도 넷이어야 한다(통합&정비 K0-b: 없는 zone 은 fleet 에서만 거부된다).
+    # v0 은 상자 모형을 하나만 두고 자리만 나눈다. 넷을 +x 로만 늘어놓으면 마지막 접근 자리가 AMR 이동 한계를
+    # 넘으므로(amr_base.DEFAULT_LIMITS x 최대 14.0), **통로를 사이에 두고 양옆 두 줄**로 놓는다.
+    #   (zone 이름, x 칸, 줄) — 줄 +1 은 통로 북쪽, −1 은 남쪽이고 접근 yaw 가 반대다.
+    "beds": (("bed_a1", 0, +1), ("bed_a2", 1, +1), ("bed_b1", 0, -1), ("bed_b2", 1, -1)),
+    "bed_pitch": 2.40,                   # x 칸 간격(침대 길이 2.00 + 여유)
+    # 실제로 상자를 두는 자리 수. 작전 9/21 은 하나여도 된다고 했지만 **넷을 다 둔다** —
+    # 여유 시험은 **있는 상자만** 본다. 모형이 없는 자리는 통로가 비어 있는 것처럼 계산되어 시험이 낙관적으로
+    # 통과한다(조제실 상자를 빼고 계산하던 것과 같은 종류의 사각이다). 넷을 다 둬도 최소 여유는 그대로였다.
+    "model_beds": 4,
+}
+
+DOCK = {"centre": (4.60, 0.55), "size": (0.90, 0.70, 0.01), "count": 1}
+
+#: zone 도착 공차(m, rad). **0 이면 fleet 가 arrived 를 영원히 안 낸다**(주행 9/21). 빈월드 임시값이고 실측 아님.
+ZONE_TOL = {"tol_xy": 0.15, "tol_yaw": 0.20}
+
+
+def corridor_boxes(spec=None, colors=None):
+    """복도 바닥 표식과 양쪽 벽. 바닥은 visual, 벽은 fixed. 반환 (boxes, centre_line)."""
+    spec = spec or CORRIDOR
+    colors = colors or COLORS
+    x0, length, half = spec["origin_x"], spec["length"], spec["width"] / 2.0
+    cy, t, h = spec["centre_y"], spec["wall_thickness"], spec["wall_height"]
+    cx = x0 + length / 2.0
+    boxes = [Box("CorridorFloor", (cx, cy, 0.005), (length, spec["width"], 0.01), colors["loading"], "visual")]
+    for side, dy in (("North", half + t / 2.0), ("South", -half - t / 2.0)):
+        boxes.append(Box(f"CorridorWall{side}", (cx, cy + dy, h / 2.0), (length, t, h), colors["wall"], "fixed"))
+    return boxes, ((x0, cy), (x0 + length, cy))
+
+
+def ward_boxes(spec=None, colors=None):
+    """병실: 자리마다 접근·보관함·표식 프레임을 두고 상자는 `model_beds` 개만 둔다.
+
+    반환 (boxes, frames). frames 는 {zone 이름: {"bed"|"cabinet"|"tag": 자세}} 다. 주문 풀의 destination 이
+    넷이라 zone 도 넷이어야 한다 — 없는 zone 은 웹·orchestrator 를 통과하고 fleet 에서만 거부된다(통합&정비).
+    v0 은 상자를 하나만 두고 나머지 자리는 프레임만 둔다(작전 9/21: 상자 모형은 공유해도 좋다).
+    """
+    spec = spec or WARD
+    colors = colors or COLORS
+    bx, by, bz = spec["bed_centre"]
+    bsx, bsy, bsz = spec["bed_size"]
+    csx, csy, csz = spec["cabinet_size"]
+    cdx, cdy = spec["cabinet_offset"]
+    tdx, tdy, tz = spec["tag_offset"]
+    # 통로 중심선: 첫 줄의 접근 자리가 놓이는 y. 반대쪽 줄은 이 선을 기준으로 거울이다.
+    aisle_y = by + cdy - spec["approach_gap"]
+    boxes, frames = [], {}
+    for index, (zone, column, row) in enumerate(spec["beds"]):
+        ox = bx + column * spec["bed_pitch"]
+        # row +1 은 그대로, −1 은 통로 중심선 기준 거울이라 접근 자리가 통로 하나로 모인다.
+        def mirror(y, row=row):
+            return y if row > 0 else 2.0 * aisle_y - y
+
+        oy = mirror(by)
+        cabinet_xy = (ox + cdx, mirror(by + cdy))
+        tag = (ox + tdx, mirror(by + tdy), tz)
+        if index < spec["model_beds"]:
+            suffix = "" if index == 0 else f"_{zone}"
+            boxes += [
+                Box(f"BedFrame{suffix}", (ox, oy, bz), (bsx, bsy, bsz), colors["shelf"], "fixed"),
+                Box(f"BedCabinet{suffix}", (cabinet_xy[0], cabinet_xy[1], csz / 2.0), (csx, csy, csz),
+                    colors["dispenser"], "fixed"),
+                Box(f"BedTag{suffix}", tag, spec["tag_size"], colors["inlet_a"], "visual"),
+            ]
+        # 접근 자리는 보관함 앞(통로 쪽). AMR 이 서는 곳이라 상자를 두지 않는다. yaw 는 침대를 바라본다.
+        frames[zone] = {"bed": (cabinet_xy[0], aisle_y, 0.0, HALF_PI if row > 0 else -HALF_PI),
+                        "cabinet": (cabinet_xy[0], cabinet_xy[1], csz, 0.0),
+                        "tag": tag + (0.0,)}
+    return boxes, frames
+
+
+def dock_boxes(spec=None, colors=None):
+    """대기 도크 바닥 표식. 반환 (boxes, frames)."""
+    spec = spec or DOCK
+    colors = colors or COLORS
+    dx, dy = spec["centre"]
+    sx, sy, sz = spec["size"]
+    boxes, frames = [], {}
+    for i in range(spec["count"]):
+        x = dx + i * (sx + 0.30)
+        boxes.append(Box(f"Dock{i + 1}", (x, dy, sz / 2.0), (sx, sy, sz), colors["loading"], "visual"))
+        frames[f"dock_{i + 1}"] = (x, dy, 0.0, 0.0)
+    return boxes, frames
+
+
+def full_loop_zones(corridor=None, ward=None, dock=None, belt_end_xy=None):
+    """계약 3절 이름 규칙의 zone 자세 {이름: (x, y, z, yaw)}. 장면 매개변수가 단일 출처다.
+
+    `load` 는 벨트 끝 적재 자리, `bed_a1` 은 병상 접근 자리, `dock_N` 은 대기 자리다. 값은 전부 임시다.
+    공차는 zones_yaml 이 ZONE_TOL 에서 붙인다 — 0 이면 도착 판정이 성립하지 않는다(주행 9/21).
+    """
+    _wboxes, wframes = ward_boxes(ward)
+    _dboxes, dframes = dock_boxes(dock)
+    belt_end_xy = belt_end_xy or (2.95, 1.00)
+    zones = {"load": (belt_end_xy[0] + LOAD_GAP, belt_end_xy[1] - 0.45, 0.0, 0.0)}
+    zones.update(dframes)
+    for zone, poses in wframes.items():
+        zones[zone] = poses["bed"]
+        zones[f"{zone}/cabinet"] = poses["cabinet"]
+        zones[f"{zone}/tag"] = poses["tag"]
+    return zones
+
+
+def _round(value, places=4):
+    """파일로 나갈 값은 자릿수를 자른다 — 부동소수 잡음이 diff 를 더럽힌다."""
+    return round(float(value), places) + 0.0
+
+
+def zones_yaml(zones=None, tol=None, frame="map"):
+    """zones.yaml 과 같은 모양의 사전. 월드별 파일(zones.emptyworld.yaml)로 쓴다.
+
+    값의 단일 출처는 full_loop_zones 다. 기본 zones.yaml 은 건드리지 않는다(심월드 자리).
+    """
+    zones = zones or full_loop_zones()
+    tol = tol or ZONE_TOL
+    kinds = {"load": "load", "dock": "dock", "bed": "bed", "station": "station", "ward": "ward"}
+    out = {}
+    for name, pose in zones.items():
+        if "/" in name:
+            continue
+        head = name.split("_", 1)[0]
+        entry = {"kind": kinds.get(head, head), "x": _round(pose[0]), "y": _round(pose[1]), "yaw": _round(pose[3]),
+                 "tol_xy": tol["tol_xy"], "tol_yaw": tol["tol_yaw"]}
+        for extra in ("cabinet", "tag"):
+            key = f"{name}/{extra}"
+            if key in zones:
+                x, y, z, yaw = zones[key]
+                entry[extra] = {"x": _round(x), "y": _round(y), "z": _round(z), "yaw": _round(yaw)}
+        out[name] = entry
+    return {"frame": frame, "zones": out}
+
+
+#: zones.emptyworld.yaml 맨 위 주석. 본문과 같이 생성해야 손으로 붙인 헤더가 재생성에서 날아가지 않는다.
+ZONES_HEADER = (
+    "# 빈월드(K1, 전 구간 한 바퀴)의 구역과 고정 프레임. 계약 v1 3절의 형식이다.",
+    "#",
+    "# **이 파일은 자동 생성물이다. 손으로 고치지 않는다.**",
+    "#   단일 출처는 sim/standalone/p3sim/layout.py 의 full_loop_zones·ZONE_TOL 이고,",
+    "#   sim/tests/test_full_loop_layout.py 가 파일과 코드가 어긋나면 잡는다.",
+    "#   다시 만들기: python3 sim/standalone/pharmacy_layout_json.py --zones emptyworld",
+    "#",
+    "# **값은 전부 임시다(출처 \"임시\"). 아무것도 재지 않았다.**",
+    "#   빈월드는 구현을 먼저 돌리려고 만든 장면이다(재범 9/21 \"구현부터\").",
+    "#   세준님 USD 가 오면 심월드는 config/zones.yaml 쪽에서 따로 채운다 — 이 파일과 섞지 않는다.",
+    "#",
+    "# 침상 넷은 주문 풀의 목적지와 같아야 한다(통합&정비: 없는 zone 은 fleet 에서만 거부된다).",
+    "# 공차는 양수여야 한다. 0 이면 fleet 가 arrived 를 영원히 내지 않는다(주행 9/21).",
+    "# 고르는 법: launch 인자나 P3_ZONES 로 이 파일의 절대 경로를 준다.",
+    "#   기본값은 config/zones.yaml 이라 기본 동작은 그대로다.",
+    "",
+)
+
+
+def zones_yaml_text(doc=None):
+    """zones_yaml 을 YAML 본문으로. **PyYAML 을 쓰지 않는다.**
+
+    L1 의 sim 잡에는 usd-core 만 깔려 있어 PyYAML 이 없다(#401 CI, 2026-09-21). 저장된 파일이 코드와 같은지
+    보려면 시험이 본문을 다시 만들 수 있어야 하므로 여기서 직접 찍는다. 값은 수·문자열뿐이라 따옴표가 필요 없다.
+    """
+    doc = doc or zones_yaml()
+    lines = [*ZONES_HEADER, f"frame: {doc['frame']}", "zones:"]
+    for name, entry in doc["zones"].items():
+        lines.append(f"  {name}:")
+        for key, value in entry.items():
+            if isinstance(value, dict):
+                lines.append(f"    {key}:")
+                lines += [f"      {k}: {v}" for k, v in value.items()]
+            else:
+                lines.append(f"    {key}: {value}")
+    return "\n".join(lines) + "\n"
+
+
+#: 몸체 실측 치수 (길이 x, 폭 y, m). `ridgeback_ur5.usd` 의 `base_link` 외형 bbox
+#: (박세준 PR #408 6.5절, 2026-09-21). **장면에 놓는 상자가 이 치수다.**
+AMR_BBOX = (0.93251, 0.79320)
+#: 여유 계산에 쓰는 **계획 footprint** (길이 x, 폭 y, m). 실측 bbox 보다 크다.
+#: 태규님 test_amr 에서 실제로 주행이 돌던 Nav2 costmap footprint 이고 주행이 #383 에 반영했다.
+#: bbox 와 다른 이유는 확인하지 못했다(가설: 센서·범퍼·여유 포함, 또는 base_link 밖으로 나온 링크).
+#: **큰 쪽으로 잡는다**(주행 9/21) — 심월드에서 Nav2 로 갈아 끼우면 Nav2 가 이 footprint 로 장애물을
+#: 피하므로, 작은 쪽에 장면을 맞추면 그때 통로가 모자란다.
+#: K2b 로 UR5 를 얹으면 또 커진다 — 두 값 다 **팔이 없는 상태**다.
+AMR_FOOTPRINT = (1.10, 0.90)
+#: v0 추종기가 경로 선분에서 벗어나는 양(m). 주행 9/21: 모서리 자르기(waypoint_tolerance 0.05)
+#: + 한 주기 이동량(max_linear 0.3 / 20 Hz) = 0.05 + 0.015. **v0 추종기 기준**이고 Isaac 미실행이다.
+#: 심월드에서 Nav2 로 갈아 끼우면 다시 재야 한다(Nav2 는 costmap·inflation 으로 다른 여유를 쓴다).
+FOLLOWER_ALLOWANCE = 0.065
+#: 적재 자리가 벨트 끝에서 +x 로 떨어지는 거리(m). 0.35 였다가 늘렸다 — 그 자리는 조제실 벨트 벽에서
+#: 0.55 m 뿐이라 **AMR 이 설 수 없는 자리였다**(9/21, 시험이 조제실 상자를 빼고 계산하고 있어 안 보였다).
+#: 벽에서 필요 여유를 확보하는 최소값보다 조금 크게 잡되, UR5 도달 거리 안에 남긴다(K2b 에서 상판이 그 위로 온다).
+LOAD_GAP = 1.05
+#: 몸체 높이(m). 실측 bbox 의 z(박세준 #408). 이보다 **위에만** 있는 장애물은 xy 여유 규칙에서 빠진다 —
+#: AMR 이 그 밑으로 지나간다. 대신 머리 위 여유(HEADROOM)로 본다.
+AMR_BODY_HEIGHT = 0.32717
+#: 장애물 아랫면과 몸체 윗면 사이에 남겨야 할 높이(m). 임시값이다.
+HEADROOM = 0.05
+#: **가까이 서야 하는 자리**의 최소 틈(m). 적재 자리가 그렇다 — UR5 가 봉투를 놓으려면 팔 길이 안에
+#: 들어와야 하므로 주행 여유(0.936)를 요구할 수 없다. 받침대가 곧 UR5 의 자리라 둘은 동시에 만족되지 않는다.
+#: 그래서 **그 자리에만** 적용하는 별도 규칙을 둔다. 예외를 두는 것이 아니라 다른 규칙을 적는 것이다.
+SERVICE_CLEARANCE = 0.15
+#: 그 위에 더 두는 안전 여유(m). 심월드 문 개구 1.2232 에 footprint 0.90 을 넣어 좌우 0.16 인 것을 따랐다
+#: (박세준 #408). 빈월드가 심월드보다 빡빡할 이유가 없다.
+SAFETY_MARGIN = 0.16
+
+
+def amr_turn_radius(footprint=None):
+    """제자리 회전까지 덮는 외접 반경(m). 침상 접근 자리는 같은 자리에서 yaw 만 ±pi/2 로 돈다.
+
+    그래서 통로 여유는 **폭의 절반이 아니라 이 값**으로 봐야 한다 — 반폭으로 보면 회전에서 벽을 친다.
+    """
+    length, width = footprint or AMR_FOOTPRINT
+    return (length * length + width * width) ** 0.5 / 2.0
+
+
+def amr_required_clearance(footprint=None):
+    """경로 선분이 고정 상자에서 떨어져 있어야 할 거리(m). 회전 외접 반경 + 추종 여유 + 안전 여유."""
+    return amr_turn_radius(footprint) + FOLLOWER_ALLOWANCE + SAFETY_MARGIN
+
+
+def corridor_exit_x(corridor=None, ward=None):
+    """복도를 빠져나와 통로로 내려서는 자리의 x. 복도 끝과 병실 첫 상자의 **한가운데**다.
+
+    `load ↔ bed_*` 가 복도 남쪽 벽을 피해 도는 유일한 길이고, 병실을 옮기면 같이 움직여야 한다.
+    """
+    corridor = corridor or CORRIDOR
+    boxes, _frames = ward_boxes(ward)
+    end_x = corridor["origin_x"] + corridor["length"]
+    first_x = min(box.center[0] - box.size[0] / 2.0 for box in boxes)
+    return (end_x + first_x) / 2.0
+
+
+def amr_aabb(pose, footprint=None, height=None):
+    """AMR 몸체가 차지하는 상자 ((x0, x1), (y0, y1), (z0, z1)). yaw 는 **무시한다** — 축 정렬 근사다.
+
+    yaw 가 0 이나 ±pi/2 가 아니면 실제보다 작게 잡힌다. 지금 자리는 전부 그 둘 중 하나이고, 회전 중의
+    형상은 `amr_turn_radius` 쪽에서 본다.
+    """
+    length, width = footprint or AMR_BBOX
+    height = AMR_BODY_HEIGHT if height is None else height
+    from . import amr_base as amrlib
+
+    x, y = float(pose[0]), float(pose[1])
+    bottom = amrlib.GROUND_CLEARANCE  # 몸체는 지면에서 떠 있다
+    return ((x - length / 2.0, x + length / 2.0), (y - width / 2.0, y + width / 2.0), (bottom, bottom + height))
+
+
+def box_gap(aabb, box):
+    """상자와 AMR 상자 사이의 축별 틈 (dx, dy, dz). 겹치면 0 이다. 하나라도 양수면 안 닿는다."""
+    gaps = []
+    for axis, (low, high) in enumerate(aabb):
+        b0 = box.center[axis] - box.size[axis] / 2.0
+        b1 = box.center[axis] + box.size[axis] / 2.0
+        gaps.append(max(b0 - high, low - b1, 0.0))
+    return tuple(gaps)
+
+
+def routes(zones=None, ward=None, exit_x=None):
+    """(from, to) -> [(x, y)] 경유점. 주행 routes.py 스키마(#407)의 값이다.
+
+    규칙(주행 9/21): 좌표는 map 기준 [x, y] 뿐이고 yaw 는 없다(목표 yaw 는 zones 에서 온다).
+    **방향이 다르면 다른 쌍**이라 왕복은 두 줄이고 순서를 뒤집는다. 빈 목록이면 곧장 간다 —
+    그 줄을 빼도 같지만 **빼지 않는다**. 빼면 "직선으로 가도 된다고 판정했다" 와 "안 따져 봤다" 가 구별되지 않는다.
+    """
+    zones = zones or full_loop_zones()
+    ward = ward or WARD
+    exit_x = corridor_exit_x(ward=ward) if exit_x is None else exit_x
+    beds = [name for name, _column, _row in ward["beds"]]
+    aisle_y = zones[beds[0]][1]
+    corridor_y = zones["load"][1]
+    out_of_corridor = [(exit_x, corridor_y), (exit_x, aisle_y)]
+    pairs = {("dock_1", "load"): []}
+    for bed in beds:
+        pairs[("load", bed)] = list(out_of_corridor)
+        pairs[(bed, "dock_1")] = list(reversed(out_of_corridor))
+    # 같은 줄 안의 이동은 통로가 일직선이라 곧장 간다. 줄이 다르면 제자리에서 yaw 만 돌면 되므로 쌍이 아니다.
+    for name, _column, row in ward["beds"]:
+        for other, _ocolumn, orow in ward["beds"]:
+            if name != other and row == orow:
+                pairs[(name, other)] = []
+    return pairs
+
+
+def route_clearance(pair_waypoints, start, goal, boxes):
+    """경로 선분과 고정 상자 사이의 최소 거리(m). AMR 반폭을 빼지 않은 값이다.
+
+    정지 기하다 — 추종 오차도 위치 추정 오차도 들어 있지 않다(주행 9/21). 실제 이격은 L3 에서 잰다.
+    """
+    points = [tuple(start), *[tuple(p) for p in pair_waypoints], tuple(goal)]
+    worst = float("inf")
+    for first, second in zip(points, points[1:], strict=False):
+        for box in boxes:
+            if box.kind != "fixed":
+                continue
+            worst = min(worst, _segment_box_distance(first, second, box))
+    return worst
+
+
+def _segment_box_distance(first, second, box, samples=200):
+    """선분 위를 표본으로 훑어 상자(AABB, xy)까지의 최단 거리. 표본이라 실제보다 크게 나올 수 있다."""
+    x0, x1 = box.center[0] - box.size[0] / 2.0, box.center[0] + box.size[0] / 2.0
+    y0, y1 = box.center[1] - box.size[1] / 2.0, box.center[1] + box.size[1] / 2.0
+    worst = float("inf")
+    for index in range(samples + 1):
+        t = index / samples
+        x = first[0] + (second[0] - first[0]) * t
+        y = first[1] + (second[1] - first[1]) * t
+        dx = max(x0 - x, x - x1, 0.0)
+        dy = max(y0 - y, y - y1, 0.0)
+        worst = min(worst, (dx * dx + dy * dy) ** 0.5)
+    return worst
+
+
+ROUTES_HEADER = (
+    "# 빈월드(K1)의 경로 경유점. 주행 routes.py 스키마(#407)다.",
+    "#",
+    "# **이 파일은 자동 생성물이다. 손으로 고치지 않는다.**",
+    "#   단일 출처는 sim/standalone/p3sim/layout.py 의 routes 이고,",
+    "#   sim/tests/test_full_loop_routes.py 가 파일과 코드가 어긋나면 잡는다.",
+    "#   다시 만들기: python3 sim/standalone/pharmacy_layout_json.py --routes emptyworld",
+    "#",
+    "# `waypoints: []` 는 \"직선으로 가도 된다고 따져 봤다\" 는 뜻이다. 줄을 빼면 \"안 따져 봤다\" 와",
+    "#   구별되지 않으므로 빈 쌍도 적는다(작전 9/21).",
+    "# 여유는 정지 기하로만 계산했다 — 추종 오차도 위치 추정 오차도 빠져 있다. 실제 이격은 L3 에서 잰다.",
+    "",
+)
+
+
+def routes_yaml_text(pairs=None, frame="map"):
+    """routes.<world>.yaml 본문. PyYAML 을 쓰지 않는다(L1 의 sim 잡에 없다)."""
+    pairs = routes() if pairs is None else pairs
+    lines = [*ROUTES_HEADER, "schema_version: 1", f"frame: {frame}", "routes:"]
+    for (source, target), waypoints in pairs.items():
+        points = ", ".join(f"[{_round(x)}, {_round(y)}]" for x, y in waypoints)
+        lines.append(f"  - {{from: {source}, to: {target}, waypoints: [{points}]}}")
+    return "\n".join(lines) + "\n"

@@ -577,3 +577,110 @@ print('footprint', r['footprint']); print('views', {k: v['hits'] for k, v in r['
 - 기록: `articulations` 전체, `missing` 경로(고치지 않는다), `contact` 로 잡힌 병원 prim, `/clock` 발행자 수.
 - 비교 기준: 같은 날 같은 코드의 `demo-ros-refill-v2` 로그로 갈음한다. 없으면 병원 없이 한 번 더 돌린다.
 - 미확인: 병원 씬 위 RTF·물리 비용의 기준값, 참조 자산 단위가 겉보기 크기에 맞는지(`machine` 의 `unitsResolve` 등, 눈으로).
+
+## RC-5 빈월드 전 구간 (`emptyworld-loop`)
+
+재범 9/21 "구현부터. 전체 시나리오가 다 돌아가게 한 다음에 상세로 집중한다." 조제실 밖으로 복도·병실·도크를
+상자로 얹고, 이동 베이스와 참값 센서를 붙인 구성이다. **치수는 전부 임시값이다**(실측은 `AMR_BBOX` 하나).
+
+```bash
+~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --preset emptyworld-loop --duration 120        # K1 장면만
+~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --preset emptyworld-loop --amr --duration 300  # K2 베이스
+~/isaacsim/python.sh sim/standalone/pharmacy_stage.py --preset emptyworld-loop --amr \
+    --sim-sensors --order-pool /abs/order_pool.yaml --duration 300                                   # K4·K5 센서
+```
+
+`--zones-tf` 는 **주지 않는다** — 구역 TF 의 계약 단일 작성자는 주행 launch 의 `zones_tf` 다. 한 바퀴 조합에서
+스테이지가 같이 내면 한 변환의 작성자가 둘이 된다(계약 3절). ROS 스택 없이 프레임을 눈으로 볼 때만 준다.
+
+### 기동 직후 읽을 네 줄 — 회차가 끝나기 전에 판정한다
+
+```
+observers contact_watch=on watch_bodies=N roots=[…] ur5=on amr=on m0609=off zones_tf=off hand_camera=on
+full_loop corridor_boxes=3 ward_boxes=12 dock_boxes=1 beds=[bed_a1,bed_a2,bed_b1,bed_b2] total_boxes=N
+amr built root=/World/P3Pharmacy/Amr start_xy=(4.6, 0.55) joints=[…]
+ur5 base_frame_tf parent=map child=amr_1/ur_arm_base_link topic=tf_static
+```
+
+`--ur5-spawn-ready` 가 켜진 구성은 **본 루프 전에 물리 스텝 91 회를 돈다**(정착 90 + 직후 1, 60 Hz 에서 약 1.5 s).
+"PLAY 뒤 N 초" 로 구간을 끊으면 그만큼 밀린다 — `ur5 spawn_settled` 줄 **뒤**를 0 점으로 잡는 편이 깨끗하다.
+
+### 스폰 자세 세 줄 — `at_home` 이 여기에 걸려 있다
+
+```
+ur5 spawn_ready     solved=True tcp=[…] written={…}
+ur5 spawn_immediate joints={…} vs_written_rad=…
+ur5 spawn_settled   steps=90 sim_s=1.500 joints={…} sag_rad=… at_home_tol=0.05 ok|WARN
+ur5 home_positions=[…] spawn_ready=on
+```
+
+팔 노드의 `arm/at_home` 은 **관절값과 `home_joint_positions` 의 차**(관절마다 0.05 rad)로 정해지고, 주행은
+`at_home=true` 없이 `GoToZone` 을 **전부 거부한다**(계약 5절). 그래서 `sag_rad` 이 공차를 넘으면(`WARN`)
+그 자체가 결함 신호다 — 스폰 자세가 중력을 못 버틴다는 뜻이고, 한 바퀴가 ②에서 선다.
+팔 params 의 `home_joint_positions` 에는 **`spawn_settled` 의 값**을 넣는다(직후 값이 아니다).
+
+## RC-5 읽기 함정
+
+실습23·24 와 그 준비에서 값을 잘못 읽었거나 시험이 거짓으로 통과한 자리들이다. 전부 **관측이 아니라 해석**에서
+틀렸다.
+
+### `near` 는 닿은 것이 아니다
+
+접촉 줄에는 `touch` 와 `near` 가 있다. **판정선은 `touch` 로 적는다.** 실습24 에서 `/Amr/` 가 든 줄 138개가
+전부 `near sep=0.0200`·impulse 0 이었는데, 이는 닿은 것이 아니라 **`GROUND_CLEARANCE` 가 PhysX 접촉 보고
+문턱(기본 `contactOffset` 0.02)에 정확히 걸쳐** 매 스텝 근접이 보고된 것이다. 0.03 으로 올려 없앴다.
+→ `351228b` 이후에 `/Amr/` 가 든 `near` 가 나오면 **문턱 밖인데 찍혔다**는 뜻이다. `b=` 원문을 남긴다.
+
+### `contact_watch=off` 는 "안 닿았다" 가 아니라 "안 봤다" 다
+
+실습23a 에서 꺼져 있었다. 감시가 `--robot-usd`(M0609)에 묶여 있어 팔 자산이 없는 빈월드에서는 안 켜졌다.
+지금은 팔과 무관하게 켜지고, 볼 몸체가 하나도 없으면 그 사실을 로그로 남긴다. **`observers …` 줄로 먼저 가른다.**
+
+### 같은 epoch 의 리셋은 무시되지 않는다
+
+`reset note=epoch N is not greater than current N` 을 찍고도 **실행한다.** 의도된 동작이다
+(`reset.epoch_note` docstring: epoch 의 주인은 orchestrator, 스테이지는 받아들인다). 스테이지가 거절하면
+"리셋했는데 안 됐다" 가 생기고 그쪽이 더 나쁘다. 막을 자리는 보내는 쪽이다.
+→ 그 줄의 **수를 관측으로 센다.** 0 이 아니면 누가 중복을 보냈는지 찾는다.
+
+### 프레임 이름이 같으면 트리가 우연히 이어진다 — 실패가 아니라 조용히 틀린 값
+
+스테이지가 UR5 밑동을 `amr_1/base_link` 로 내고 있었다. 그 이름의 작성자는 base_driver 다. 밑동은 TF
+발행기에서 `parentPrim` 이라 **child 로 나간 적이 없었고**, 이름이 같아서 base_driver 의 `odom → base_link` 가
+**우연히** 부모를 붙여 주고 있었다 — 그 변환은 AMR 자세라 **값은 틀린 채로** 트리만 이어져 있었다.
+팔이 `<zone>/cabinet` 을 조회했다면 조회 실패가 아니라 **AMR 위치만큼 어긋난 값**을 받았을 것이다.
+→ 결정 47 로 `amr_1/ur_arm_base_link` 로 갈랐고, `map → 밑동` 을 스테이지가 낸다(계약 #423).
+**판정선에 `view_frames` 로 "뿌리가 `map` 하나" 를 넣는다** — 갈라 놓으면 끊긴 트리가 새 위험이다.
+
+### 프레임 이름은 프림 이름이 아니라 `isaac:nameOverride` 가 정한다
+
+9/21 에 "Isaac 은 프림 이름으로 프레임 이름을 짓고 프림 이름에 `/` 를 못 쓰니 슬래시 이름을 못 만든다" 고
+보고했는데 **틀렸다.** `ur5_cell.add_camera_and_tf` 가 `amr_1/base_link` 를 이미 그 속성으로 내고 있었다.
+`ROS2PublishTransformTree` 의 입력만 보고 판단했고 프림 속성을 안 봤다.
+→ 계약 표기(`bed_a1/cabinet`)를 그대로 낼 수 있다. 안 내는 이유는 **못 해서가 아니라 계약이 단일 작성자를
+`zones_tf` 로 정했기 때문**이다.
+
+### 여유 시험은 **보는 상자 목록**만큼만 본다
+
+하루에 세 번 같은 종류로 걸렸다. 전부 "시험이 거짓으로 통과" 였다.
+
+| 빠져 있던 것 | 드러난 결함 |
+| --- | --- |
+| 조제실 상자 전부 | 적재 자리가 조제실 벽에서 **0.55 m** — AMR 이 설 수 없는 자리 |
+| 모형 없는 병상 세 자리 | 그 자리의 통로가 빈 것으로 계산됨 |
+| UR5 받침대·상판(`ur5_cell` 이 따로 만들어 `room()` 에 없다) | 적재 자리가 받침대에서 **0.074 m** |
+
+→ 여유를 계산할 때는 **장면이 실제로 얹는 상자 전부**를 모은다. 목록을 좁혀야 할 이유가 있으면
+(적재 자리처럼 가까이 서야 하는 곳) **예외가 아니라 다른 규칙**을 적고 그 이유를 시험 본문에 남긴다.
+
+### 여유는 반폭이 아니라 회전 외접 반경으로 본다
+
+침상 접근 자리는 두 줄이 통로 하나를 공유해 **같은 자리에서 yaw 만 ±π/2 로 돈다.** 반폭(0.40)으로 보면
+회전에서 벽을 친다. 외접 반경은 **0.7106**(계획 footprint 1.10 × 0.90 기준)이다.
+그리고 **실측 bbox 와 계획 footprint 는 다르다** — 장면 상자는 실측(`AMR_BBOX`), 여유 계산은 계획값
+(`AMR_FOOTPRINT`, 큰 쪽)을 쓴다. 둘이 왜 다른지는 확인하지 못했으므로 **값을 맞추지 않고 관계만** 잡는다.
+
+### 정지 기하는 추종 오차를 모른다
+
+여유 수치는 전부 선분과 상자 사이의 **정지 거리**다. 추종 오차(모서리 자르기 + 한 주기 이동량)는 주행이 준
+0.065 를 상수로 더했을 뿐이고, 위치 추정 오차는 빈월드라 0 으로 뒀다. **실제 최소 이격은 L3 에서 잰다.**

@@ -28,6 +28,15 @@ BELT_OBSERVATION = "/isaac/pharmacy/belt_observation"
 GRIPPER_STATE = "/isaac/amr_1/gripper/state"
 GRIPPER_COMMAND_SEQ = "/isaac/amr_1/gripper/command_seq"
 GRIPPER_ENUMS = {"state": 2, "mode": 2}
+# K4·K5 센서(비전 9/21): 스테이지가 **참값**을 JSON 으로 내고 isaac_adapter 가 PouchDetection·TagRead 로 옮긴다.
+# 계약 토픽(hand_camera/*)의 작성자는 그대로 perception 하나다. Isaac 이 내는 JSON 은 예외 없이 /isaac/* 다.
+POUCHES = "/isaac/amr_1/pouches"
+TAG_READS = "/isaac/amr_1/tag_reads"
+#: 정수 대신 문자열을 쓴다 — .msg 상수가 바뀌면 정수는 조용히 다른 뜻이 된다(비전 9/21).
+TAG_KINDS = ("patient", "station", "pouch")
+TAG_STATUSES = ("ok", "unreadable")
+#: 계약 319줄: slot_index 는 v1 에서 −1 고정. 칸 번호를 안 쓰면 0/1 기준(미결 결정 28)에 안 걸린다.
+SLOT_INDEX_V1 = -1
 OBSERVATION_ENUMS = {"mode": 3, "occupancy": 2, "pouch_zone": 3, "pouch_motion": 2, "belt_motion": 2,
                      "belt_command_applied": 2}  # field -> largest value
 
@@ -43,6 +52,10 @@ QOS = {
     BELT_OBSERVATION: ("reliable", "volatile", 1),
     GRIPPER_STATE: ("reliable", "volatile", 1),
     GRIPPER_COMMAND_SEQ: ("reliable", "volatile", 10),
+    # 센서 스트림은 **최신 한 건만** 쓰인다(팔의 detection_max_age_s 1 s). 놓친 것을 되살릴 이유가 없고,
+    # 어댑터도 heartbeat(best effort·depth 1)로 받는다 — 양쪽을 맞춘다(통합&정비 9/21).
+    POUCHES: ("best_effort", "volatile", 1),
+    TAG_READS: ("best_effort", "volatile", 1),
 }
 
 # Field name -> accepted Python types. "v" is the schema version on every message.
@@ -61,7 +74,12 @@ SCHEMAS = {
     GRIPPER_STATE: {"v": int, "stamp": dict, "epoch": int, "seq": int, "last_applied_command_seq": int, "state": int,
                     "mode": int},
     GRIPPER_COMMAND_SEQ: {"v": int, "stamp": dict, "epoch": int, "command_seq": int, "close": bool},
+    POUCHES: {"v": int, "stamp": dict, "epoch": int, "frame_id": str, "detections": list},
+    TAG_READS: {"v": int, "stamp": dict, "epoch": int, "frame_id": str, "zone_id": str, "kind": str,
+                "tag_id": str, "status": str},
 }
+#: 검출 원소의 필드. 원소에는 v·stamp·frame_id 가 없다(비전 9/21).
+DETECTION_SCHEMA = {"order_id": str, "confidence": float, "pose": dict, "slot_index": int}
 
 UINT32_MAX = 2**32 - 1
 
@@ -73,6 +91,49 @@ def stamp(sim_time):
     if nanosec >= 1_000_000_000:
         sec, nanosec = sec + 1, nanosec - 1_000_000_000
     return {"sec": sec, "nanosec": nanosec}
+
+
+def _detection_problems(detections):
+    """검출 배열의 문제 목록. 빈 배열은 정상이다 — "검출 0건" 을 내는 것이 안 내는 것보다 낫다(비전 9/21)."""
+    problems = []
+    for index, item in enumerate(detections):
+        if not isinstance(item, dict):
+            problems.append(f"detections[{index}] is not an object")
+            continue
+        for field, kind in DETECTION_SCHEMA.items():
+            if field not in item:
+                problems.append(f"detections[{index}] missing {field}")
+            elif kind is int and (isinstance(item[field], bool) or not isinstance(item[field], int)):
+                problems.append(f"detections[{index}].{field} must be an integer")
+            elif kind is float and not isinstance(item[field], (int, float)):
+                problems.append(f"detections[{index}].{field} must be a number")
+            elif kind not in (int, float) and not isinstance(item[field], kind):
+                problems.append(f"detections[{index}].{field} must be {kind.__name__}")
+        extra = sorted(set(item) - set(DETECTION_SCHEMA))
+        if extra:
+            problems.append(f"detections[{index}] unexpected fields {extra}")
+        if "slot_index" in item and item["slot_index"] != SLOT_INDEX_V1:
+            problems.append(f"detections[{index}].slot_index must be {SLOT_INDEX_V1} (계약 319줄)")
+        pose = item.get("pose")
+        if isinstance(pose, dict):
+            problems += _pose_problems(index, pose)
+    return problems
+
+
+def _pose_problems(index, pose):
+    """자세의 문제 목록. **0 자세는 거부한다** — 팔이 "거리를 못 정했다" 로 닫는 값이다(비전 9/21)."""
+    problems = []
+    position, orientation = pose.get("position"), pose.get("orientation")
+    if set(pose) != {"position", "orientation"} or not isinstance(position, dict) \
+            or not isinstance(orientation, dict):
+        return [f"detections[{index}].pose must be {{position, orientation}}"]
+    if set(position) != {"x", "y", "z"}:
+        problems.append(f"detections[{index}].pose.position must be {{x, y, z}}")
+    elif sum(abs(float(position[k])) for k in "xyz") < 1e-6:
+        problems.append(f"detections[{index}].pose.position is zero (팔이 거부한다)")
+    if set(orientation) != {"x", "y", "z", "w"}:
+        problems.append(f"detections[{index}].pose.orientation must be {{x, y, z, w}}")
+    return problems
 
 
 def validate(topic, message):
@@ -121,6 +182,20 @@ def validate(topic, message):
             for field, largest in GRIPPER_ENUMS.items():
                 if not 0 <= message[field] <= largest:
                     problems.append(f"{field} must be 0..{largest}")
+        if topic == POUCHES:
+            problems += _detection_problems(message["detections"])
+            if not message["frame_id"]:
+                problems.append("frame_id is empty")
+        if topic == TAG_READS:
+            if message["kind"] not in TAG_KINDS:
+                problems.append(f"kind must be one of {list(TAG_KINDS)}")
+            if message["status"] not in TAG_STATUSES:
+                problems.append(f"status must be one of {list(TAG_STATUSES)}")
+            if not message["zone_id"]:
+                problems.append("zone_id is empty")
+            # 비우면 orchestrator 가 스텁 태그로 비교해 인증이 거짓 통과한다(비전 #417 4절).
+            if message["status"] == "ok" and not message["tag_id"]:
+                problems.append("tag_id is empty on an ok read")
         if topic == DISPENSE_REQUEST and not message["request_id"]:
             problems.append("request_id is empty")
         if topic == PICK_NOTICE:

@@ -33,12 +33,20 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `dispenser_file` | 빈 값 | `orchestrator` 재고 파일. 비우면 `rokey_p3_orchestrator` share 의 `config/dispenser.yaml` | 보충을 유도할 때(활성 슬롯 1, 다른 슬롯 0) |
 | `order_pool_file` | 빈 값 | 주문 풀 파일. `orchestrator`·`order_generator`·`stub_sim`·`stub_arm`·`stub_detector` 가 같은 파일을 읽는다. 비우면 share 의 `config/order_pool.yaml` | 다른 주문 풀로 돌릴 때 |
 | `use_isaac_adapter` | `false` | `true` 면 `stub_sim` 의 `Dispense`·`Reset`·`/pharmacy/belt` 를 끄고 `isaac_adapter` 가 Isaac JSON 토픽으로 맡는다(아래) | Isaac 조제실 스테이지(`pharmacy_stage.py --mode ros`)를 붙일 때 `true`. `publish_clock`·`emulate_m0609` 중 하나라도 true 면 launch 가 경고한다 |
+| `publish_cabinet` | `true` | `stub_sim` 이 `/evaluator/cabinet`(`CabinetObservation`)을 낸다 | Isaac 이 보관함 참값을 낼 때 `false`(작성자 하나, 계약 2.1절). **끄면 그 회차는 run 기록의 `SUCCESS` 근거가 없다**(계약 8절) — Isaac 쪽이 실제로 낼 때만 끈다 |
+| `use_ur5_arm` | `false` | 실물 UR5 팔 노드(`rokey_p3_manipulation` 의 `arm`)를 같이 띄운다. 지금 시연 경로에는 이 노드가 없다 | 실물 UR5 가 Isaac 에서 집는 구성에서 `true`. `use_stub_arm:=false` · `pick_notice:=false` · `ur5_arm_params_file` 과 한 묶음이고, 어긋나면 launch 가 노드를 하나도 띄우지 않고 멈춘다 |
+| `ur5_arm_params_file` | 빈 값 | UR5 팔 노드의 현장값 파일(프레임 이름·홈 자세·오프셋). 이 인자로만 준다 | `use_ur5_arm:=true` 면 반드시 준다. 빈 값이면 기동을 거부한다 |
 | `observation_guard` | `false` | orchestrator 의 계약 11.3·11.6 관측 guard(**시험용**). 피킹·다음 배출에 `BeltObservation`·`ArmClearance` 를 더 요구한다 | 관측 생산자(시뮬·팔)가 있는 시험 구성에서만. `ArmClearance` 의 CLEAR 는 L3 FK 대조 전에는 믿지 않는다 |
 | `pick_notice` | `true` | `isaac_adapter` 가 적재 픽 `POUCH_PICKED` 를 `/isaac/pharmacy/pick_notice` 로 Isaac 에 알려 벨트 끝 봉투를 치우게 한다 | 진짜 UR5 가 Isaac 에서 봉투를 집는 구성에서 `false` |
 | `belt_observation` | `false` | `isaac_adapter` 가 `/isaac/pharmacy/belt_observation`(JSON)을 `/pharmacy/belt/observation`(`BeltObservation`, 계약 11.6)으로 옮긴다 | 스테이지를 `--belt-observation` 으로 띄울 때 `true`. 기존 `/pharmacy/belt` 는 그대로 |
+| `sim_pouches` | `false` | `isaac_adapter` 가 `/isaac/amr_1/pouches`(JSON)를 `/amr_1/sim/pouches`(`PouchDetectionArray`)로 옮긴다. **계약 토픽 `hand_camera/pouches` 에는 내지 않는다**(작성자는 perception 하나) | 시뮬 봉투 센서를 쓸 때 `true`. `pouch_source:=sim` 과 한 묶음 |
+| `sim_tag_reads` | `false` | 같은 길로 `/isaac/amr_1/tag_reads` → `/amr_1/sim/tag_reads`(`TagRead`) | 시뮬 인식표 센서를 쓸 때 `true`. `scan_tag_source:=sim` 과 한 묶음 |
+| `pouch_source` | `camera` | UR5 팔이 봉투 검출을 어디서 보나(`camera` = 계약 토픽, `sim` = 위 릴레이) | **이 인자가 `ur5_arm_params_file` 보다 우선한다**(묶음을 launch 가 판정하기 위해서다) |
+| `scan_tag_source` | `camera` | UR5 팔이 인식표를 어디서 보나 | 위와 같다 |
+| `deck_pick_from_frame` | `false` | 상판 칸에서 집을 때 검출 대신 칸 TF 로 파지 자세를 만든다(K5) | `pouch_source:=sim` 과 **같이 켜지 않는다**(검출을 조용히 무시한다). 어긋나면 기동 전에 멈춘다 |
 | `gripper_command_seq` | `false` | `isaac_adapter` 가 `/isaac/amr_1/gripper/state` → `/amr_1/gripper/state`(`GripperState`), `/amr_1/gripper/command_seq`(`GripperCommand`) → `/isaac/amr_1/gripper/command_seq` 를 옮긴다(계약 11.6) | 스테이지를 `--gripper-command-seq` 로 띄울 때 `true`. 기존 Bool `gripper/command`·`holding` 은 다루지 않는다 |
 
-이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 15개와 이름·기본값이 1:1 이다. `test_skeleton` 이 이름·기본값을 확인한다(#91).
+이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 26개와 이름·기본값이 1:1 이다. `test_skeleton` 이 이름·기본값을 확인한다(#91).
 
 `/clock` 작성자는 하나다(계약 4절). 기본값에서는 `stub_sim` 이 `/clock` 을 만들고, 그래서 `stub_sim` 만 `use_sim_time` 을 쓰지 않는다.
 브릿지가 `/clock` 을 내는 구성에서는 `publish_clock:=false` 를 준다. `stub_sim` 은 `/clock` 을 내지 않고
@@ -87,6 +95,81 @@ ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true
 ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=true \
   publish_clock:=false emulate_m0609:=false order_pool_file:=/abs/order_pool.yaml run_host:=master02
 ```
+
+④ 실물 UR5 팔이 Isaac 에서 봉투를 집는 조합(카드 K4). **아직 한 번도 돌지 않았다(L3 미실행).**
+스테이지는 `--ur5` 와 함께 `--ros-pick-stand-in-s 0` 을 같이 줘야 뜬다(#244).
+
+```bash
+ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true \
+  use_ur5_arm:=true use_stub_arm:=false pick_notice:=false \
+  ur5_arm_params_file:=/abs/ur5_arm.yaml publish_clock:=false emulate_m0609:=false
+```
+
+네 인자는 한 묶음이다. 하나라도 어긋나면 launch 가 노드를 하나도 띄우지 않고 멈춘다.
+스텁 팔이 같이 살면 `PickPouch`·`ScanTag` 서버가 둘이 되고, `pick_notice` 가 켜져 있으면
+실물 팔이 집기 전에 Isaac 이 봉투를 치운다(`--ur5` 스테이지는 `pick_notice` 를 세기만 한다).
+
+`ur5_arm_params_file` 뼈대(비전·팔 제공, 2026-09-21). **채워진 값은 코드·계약에서 나온 것이고,
+빈 값은 아직 재지 않은 것이다. 지어낸 값은 없다.**
+
+```yaml
+arm:
+  ros__parameters:
+    # 켜야 하는 것: Isaac 은 deck_slot_1..N, PickPouch.target_slot 은 0 부터다
+    deck_slot_frame_base: 1
+
+    # 비우면 {robot_id}/ur_arm_base_link 로 채워진다(결정 47). amr_1/base_link 가 **아니다** —
+    # 그 이름은 이동 베이스의 프레임이고 부모가 odom, 작성자가 base_driver 다. 같은 이름을 쓰면
+    # 한 child 에 부모가 둘이 된다. 팔의 모든 TF 조회(deck_slot_*·<zone>/cabinet·검출 자세·
+    # <zone>/tag)가 이 하나를 쓴다. 시뮬 센서 JSON 의 frame_id 도 같은 값이어야 한다.
+    # 스테이지의 --ur5-base-frame 과 **같은 값이어야 한다.** 지금은 양쪽 기본값이 둘 다 결정 47 을
+    # 보고 있어 같지만, 한쪽만 바꾸면 팔이 없는 프레임을 조회한다(출처가 하나가 아니다).
+    arm_base_frame: ''
+
+    # v0 에서는 비워 둔다. arm_node 가 이 값을 쓰는 곳은 placement_check 와 tag_standoff
+    # 뿐이고 v0 는 둘 다 끈다. 집기 경로는 이 프레임을 쓰지 않는다(base 좌표 + 자체 IK).
+    # 켤 때 주의: /tf 에 나가는 끝단 프레임은 amr_1/flange 다(Isaac 5.1 ur5.usd 에 tool0
+    # prim 이 없다). flange 는 tool0 과 원점은 같고 회전이 다르다. arm_node 는 tool0 규약을
+    # 가정하므로 그 회전을 넣지 않으면 조용히 돌아간 자세로 간다.
+    # 기동 로그의 `ur5 end_link=… end_to_tool=…` 줄을 먼저 본다.
+    tool_frame: ''
+
+    # 0 이 맞다(미측정이 아니다). tool0 아래에 툴·컵 prim 이 없고 --ur5-tcp-offset 기본이
+    # 0 이라, 방송되는 프레임의 원점이 곧 스테이지가 보는 흡착면이다. 오프셋을 더하면
+    # 스테이지와 어긋난다. 흡착 툴을 장면에 넣기로 하면 이 값도 바뀐다(재범 결정).
+    grasp_z_offset_m: 0.0
+
+    # 0.015 확정(시뮬 확인 2026-09-21, 미측정 아님). 놓을 곳 프레임 원점에 z 로 더해
+    # TCP 목표를 만든다(arm_node 의 _run_pick, kin.top_down_pose(place_target + [0,0,offset])).
+    # deck_slot_* 프레임 원점은 칸 바닥의 윗면
+    # (봉투가 얹히는 면)이다 — 결정 23, p3sim/layout.py 의 deck_slot_frames.
+    # selfdemo 의 놓기 높이 = slot_floor + rest_gap(0.005) + pouch_height(0.010) 이고
+    # slot_floor 가 프레임 원점과 같은 값이라 오프셋이 0.015 다. 이 값이면 ROS 경로가
+    # selfdemo(실습12 안착 5/5)와 같은 높이에 놓는다.
+    # 단서: pouch_height 는 --pouch-size 의 z 다. 봉투 두께를 바꾸면 이 값도 바뀐다.
+    #       rest_gap 0.005 는 우리가 고른 여유이고 계약 값이 아니다.
+    place_z_offset_m: 0.015
+
+    # 여기만 미측정이다. 첫 회차에서 잰다.
+    # 빈 목록이면 노드가 기동을 거부한다(의도된 것). 길이가 6 이 아니면 ValueError 다.
+    # 값을 채우거나 이 키를 지운다. 키를 지우면 기본값 [0.0]*6 으로 뜨는데, 기동 때는
+    # 팔이 움직이지 않지만 첫 픽이 끝난 뒤 홈으로 가며 팔을 수평으로 다 편다
+    # (start_homing 은 PickPouch goal 이 끝난 뒤에 불린다).
+    home_joint_positions: []
+```
+
+- K4 의 L3 에서 `in_slot=True` 가 안 나오면 **`place_z_offset_m` 부터 본다.** selfdemo 와 ROS 경로의
+  놓는 높이를 맞추는 값이다.
+- **위험한 자리는 기동이 아니라 첫 픽 뒤다.** 기본값 `[0.0]*6` 으로 띄우면 기동 때는 팔이 움직이지
+  않는다. `start_homing` 은 `PickPouch` goal 이 끝난 뒤에 불리고, 그때 팔을 수평으로 다 편 자세로
+  가며 조제기·벽에 닿을 수 있다. **값을 채우기 전에는 픽을 한 번도 끝내지 않는다.**
+  - 재는 법: **팔 노드 없이 스테이지만 띄워** `/amr_1/joint_states` 를 한 번 받는다(30 Hz, `--mode ros`
+    면 UR5 6축 포함). 스테이지가 내는 토픽이라 팔 노드와 무관하다. `ready` 에 선 순간의 값을 적는다.
+  - 시뮬이 계산한 값은 쓰지 않는다. DH 와 Lula 가 다른 가지를 고르는 것이 관측됐다.
+    계산값은 "시뮬이 간 자세" 가 아니라 "우리 모형이 고른 자세" 다(비전·팔 판단).
+- `robot_id`(기본 `amr_1`)에서 파생되는 프레임 이름들은 기본값이 이미 맞아 적지 않아도 된다.
+- `cabinet_frame` 은 보관함 전달(K5) 값이라 이 조합에는 필요 없다.
+- `placement_check_enabled`·`arm_clearance_enabled` 는 기본 꺼짐으로 둔다(L3 미실행).
 
 M0609 를 누가 움직이느냐에 따라 `use_stub_m0609` 가 갈린다. 9/17 마클2 관측: 기본값이면 `/m0609/arm/at_home` 은 `stub_arm`, 관절·파지는 Isaac 이 내서 둘이 섞인다.
 - Isaac 이 보충을 혼자 돌리는 시연(`pharmacy_stage.py --ros-refill-selfdemo`): `use_stub_m0609` 기본값(`true`). 오케스트레이터가 M0609 를 구동하지 않아 섞여도 무해하다.
@@ -212,6 +295,8 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 | `isaac_adapter` | `pick_notice` | `true` | 적재 픽을 `/isaac/pharmacy/pick_notice` 로 알린다 | `pick_notice` |
 | `isaac_adapter` | `belt_observation` | `false` | `BeltObservation` 변환(계약 11.6)을 켠다 | `belt_observation` |
 | `isaac_adapter` | `gripper_command_seq` | `false` | `GripperState`·`GripperCommand` 변환(계약 11.6)을 켠다 | `gripper_command_seq` |
+| `isaac_adapter` | `sim_pouches` | `false` | 시뮬 봉투 센서를 `/amr_1/sim/pouches` 로 옮긴다 | `sim_pouches` |
+| `isaac_adapter` | `sim_tag_reads` | `false` | 시뮬 인식표 센서를 `/amr_1/sim/tag_reads` 로 옮긴다 | `sim_tag_reads` |
 | `isaac_adapter` | `isaac_missing_after_s` | `5.0` | 요청 토픽 구독자 0 이고 belt 무소식이 이만큼(wall) 넘으면 Isaac 이 안 보인다고 본다 | 아니오 |
 | `isaac_adapter` | `isaac_missing_warn_every_s` | `10.0` | 안 보이는 동안 WARN 간격(wall) | 아니오 |
 

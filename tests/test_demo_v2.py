@@ -119,3 +119,86 @@ class DemoV2Tests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class EmptyWorldProfileTests(unittest.TestCase):
+    """P3_WORLD=emptyworld 프로필(카드 K6). 기본값(demo)은 한 글자도 바뀌지 않아야 한다."""
+
+    def test_default_world_has_no_nav_role_and_keeps_the_demo_preset(self):
+        result = run('cmds', env=REQUIRED)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertNotIn('nav:', result.stdout)
+        self.assertIn('--preset demo-ros-refill-v2', result.stdout)
+        self.assertNotIn('--amr', result.stdout)
+        self.assertIn('pharmacy_only:=true', result.stdout)
+
+    def test_empty_world_adds_the_nav_role_and_the_real_arm_bundle(self):
+        with tempfile.TemporaryDirectory() as repo:
+            out = run('cmds', env={**REQUIRED, 'P3_WORLD': 'emptyworld',
+                                   'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'}, repo=repo)
+            zones = f'{repo}/src/rokey_p3_description/config/zones.emptyworld.yaml'
+            routes = f'{repo}/src/rokey_p3_description/config/routes.emptyworld.yaml'
+            pool = f'{repo}/src/rokey_p3_orchestrator/config/order_pool.yaml'
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        lines = dict(line.split(': ', 1) for line in out.stdout.splitlines() if ': ' in line)
+        self.assertIn('--preset emptyworld-loop --amr', lines['stage'])
+        # 스테이지 자산·주문 풀 인자는 월드와 무관하게 그대로다(실습23b: preset 과 충돌 없다).
+        self.assertIn('--robot-usd /assets/M0609/Collected_m0609_gripper/m0609_gripper.usd', lines['stage'])
+        self.assertIn(f'--order-pool {pool}', lines['stage'])
+        self.assertIn('navigation.launch.py motion_backend:=waypoints', lines['nav'])
+        self.assertIn(f'zones_file:={zones}', lines['nav'])
+        self.assertIn(f'routes_file:={routes}', lines['nav'])
+        for part in ('pharmacy_only:=false', 'use_stub_fleet:=false', 'use_stub_arm:=false',
+                     'pick_notice:=false', 'use_ur5_arm:=true', 'ur5_arm_params_file:=/cfg/ur5_arm.yaml'):
+            self.assertIn(part, lines['stack'])
+        self.assertIn(f'--zones-file {zones}', lines['web'])
+
+    def test_unknown_world_is_rejected(self):
+        for value in ('hospital', 'Emptyworld', ''):
+            with self.subTest(value=value):
+                result = run('cmds', env={**REQUIRED, 'P3_WORLD': value})
+                self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+
+    def test_empty_world_up_needs_the_arm_parameter_file(self):
+        with tempfile.TemporaryDirectory() as root:
+            logs = Path(root) / 'not-created'
+            result = run('up', env={**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_LOG_DIR': str(logs)})
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn('P3_UR5_ARM_PARAMS', result.stdout)
+        self.assertFalse(logs.exists())
+
+    def test_sim_sensors_turn_on_the_stage_flag_and_the_stack_bundle(self):
+        """스테이지 --sim-sensors 와 스택의 넷은 한 묶음이다(어긋나면 launch 가 기동 전에 멈춘다)."""
+        with tempfile.TemporaryDirectory() as repo:
+            out = run('cmds', env={**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_SIM_SENSORS': '1',
+                                   'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'}, repo=repo)
+            off = run('cmds', env={**REQUIRED, 'P3_WORLD': 'emptyworld',
+                                   'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'}, repo=repo)
+            pool = f'{repo}/src/rokey_p3_orchestrator/config/order_pool.yaml'
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        lines = dict(line.split(': ', 1) for line in out.stdout.splitlines() if ': ' in line)
+        self.assertIn('--sim-sensors', lines['stage'])
+        self.assertIn(f'--order-pool {pool}', lines['stage'])      # tag_id 가 이 파일에서 나온다
+        for part in ('sim_pouches:=true', 'sim_tag_reads:=true', 'pouch_source:=sim', 'scan_tag_source:=sim'):
+            self.assertIn(part, lines['stack'])
+        self.assertNotIn('--sim-sensors', off.stdout)               # 기본은 꺼짐
+        self.assertNotIn('pouch_source:=sim', off.stdout)
+
+    def test_each_world_waits_for_its_own_ready_line(self):
+        """빈월드는 `stage ready` 를 기다린다. PLAY 는 스폰·센서가 붙기 전에 나온다(시뮬 9/21)."""
+        shown = run('env', env={**REQUIRED, 'P3_WORLD': 'emptyworld',
+                                'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'}).stdout
+        self.assertNotIn('timeline_event', shown)
+        demo = run('env', env=REQUIRED).stdout
+        self.assertNotIn('stage ready', demo)
+
+    def test_headless_drops_the_window_arguments_and_the_browser(self):
+        result = run('cmds', env={**REQUIRED, 'P3_HEADLESS': '1', 'P3_BROWSER': 'firefox',
+                                  'P3_CAPTURE_EVERY': '5'})
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn('--headless', result.stdout)
+        self.assertNotIn('--window-half', result.stdout)
+        shown = run('env', env={**REQUIRED, 'P3_HEADLESS': '1', 'P3_BROWSER': 'firefox',
+                                'P3_CAPTURE_EVERY': '5'}).stdout
+        self.assertRegex(shown, r'P3_BROWSER +\(없음\)\n')
+        self.assertRegex(shown, r'P3_CAPTURE_EVERY +0\n')
