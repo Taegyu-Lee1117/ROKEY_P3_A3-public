@@ -41,6 +41,18 @@ UR5_D1 = 0.089159
 ARM_BASE_FRAME = "ur_arm_base_link"
 #: 어깨 링크 — 밑동 프레임의 자리를 여기서 잰다.
 SHOULDER_LINK = "ur_arm_shoulder_link"
+#: 밑동 프레임의 축. **UR URDF `base_link` 관례는 DH `base` 에서 z 로 180° 돌아 있다**(비전 27b).
+#: 탐침 3(맥마클2 9/21)에서 확인했다: 어깨 프레임 = Rz(pi + pan) 이고 세 자세 모두 1e-5 안에서 맞는다.
+#: 그래서 pan = 0 일 때 밑동은 Rz(pi) 다. **이 회전을 빼면 팔이 x·y 가 뒤집힌 자리로 간다** — 27b 와 같은 사고다.
+ARM_BASE_YAW = math.pi
+#: 탐침 3 에서 읽은 자산 치수(참조 직후 world, base_link 원점 기준). 런타임에서 다시 재지만,
+#: 재지 못했을 때의 근거이자 "자산이 바뀌었다" 를 알아채는 기준이다.
+ASSET_SHOULDER_Z = 0.369159      # 어깨 원점 높이 → 밑동은 여기서 d1 내린 0.28
+ASSET_BASE_TOP_Z = 0.301         # base_link 윗면. 상판을 여기에 얹는다
+ASSET_BASE_BOTTOM_Z = -0.0262    # 바퀴가 링크 원점보다 아래로 내려간다
+#: 상판을 base_link 기준 어디에 둘지 (x, y, z). z 는 윗면 + 상판 절반 두께.
+#: y 를 한쪽으로 밀어 팔 밑동(로컬 원점) 아래를 비운다 — 받침대 구성에서 기둥에 팔이 걸렸던 것과 같은 이유다.
+DECK_LOCAL_CENTRE = (0.0, -0.25, ASSET_BASE_TOP_Z + 0.02)
 #: 상판을 얹을 링크. 베이스 몸체다(`world`·`dummy_base_*` 는 이동 사슬이라 여기가 아니다).
 DECK_PARENT_LINK = "base_link"
 #: 합본의 전체 DOF(dummy 3 + UR5 6). 그리퍼는 없다(탐침 2번).
@@ -252,12 +264,49 @@ def build_arm_base_frame(stage, root, log=print):
     origin = (local[0], local[1], local[2] - UR5_D1)
     path = f"{parent}/{ARM_BASE_FRAME}"
     xform = UsdGeom.Xform.Define(stage, path)
-    UsdGeom.XformCommonAPI(xform).SetTranslate(Gf.Vec3d(*origin))
+    api = UsdGeom.XformCommonAPI(xform)
+    api.SetTranslate(Gf.Vec3d(*origin))
+    api.SetRotate(Gf.Vec3f(0.0, 0.0, math.degrees(ARM_BASE_YAW)))
     xform.GetPrim().CreateAttribute("isaac:nameOverride", Sdf.ValueTypeNames.String).Set(ARM_BASE_FRAME)
     log(f"amr arm_base_frame path={path} parent={DECK_PARENT_LINK} "
         f"shoulder_local={tuple(round(v, 6) for v in local)} d1={UR5_D1} "
-        f"origin={tuple(round(v, 6) for v in origin)} (원점은 쟀고 축은 부모 관례를 따른다)")
+        f"origin={tuple(round(v, 6) for v in origin)} yaw_deg={math.degrees(ARM_BASE_YAW):.1f} "
+        f"(원점은 쟀고 축은 UR URDF base_link 관례다)")
     return (path, origin)
+
+
+def build_deck_on_base(stage, root, layout_module, slot_size, wall, count, centre=None, log=print):
+    """상판 칸을 **베이스 링크의 자식 충돌체**로 얹는다. 반환 (칸 중심들, 프림 경로).
+
+    `scene.build_boxes` 의 `FixedCuboid` 는 **월드에 고정**이라 쓸 수 없다 — AMR 이 움직여도 그 자리에
+    남는다. 그래서 여기서는 강체를 새로 만들지 않고 `base_link` 아래에 충돌 큐브만 붙인다.
+    그러면 상판이 베이스와 한 몸이 되고 질량·관성도 거기 더해진다(주행이 경고한 그것).
+
+    칸 중심은 **base_link 로컬 좌표**로 돌려준다. 세계 좌표가 필요하면 부르는 쪽이 변환한다 —
+    빌드 때 세계 좌표를 굳히면 AMR 이 움직인 뒤 판정이 틀린다(`ur5_cell.slot_centres` 와 같은 이유).
+    """
+    from pxr import UsdGeom, UsdPhysics
+
+    centre = centre or DECK_LOCAL_CENTRE
+    parent = f"{root}/{DECK_PARENT_LINK}"
+    if not stage.GetPrimAtPath(parent).IsValid():
+        log(f"WARN amr deck not built: {parent} is missing")
+        return ([], None)
+    boxes, slots = layout_module.deck_boxes(centre, count, slot_size, wall)
+    deck_root = f"{parent}/Deck"
+    UsdGeom.Xform.Define(stage, deck_root)
+    for box in boxes:
+        cube = UsdGeom.Cube.Define(stage, f"{deck_root}/{box.name}")
+        cube.CreateSizeAttr(1.0)
+        xform = UsdGeom.Xformable(cube)
+        xform.AddTranslateOp().Set(tuple(float(v) for v in box.center))
+        xform.AddScaleOp().Set(tuple(float(v) for v in box.size))
+        cube.CreateDisplayColorAttr([tuple(box.color)])
+        if box.kind == "fixed":
+            UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
+    log(f"amr deck parent={parent} local_centre={tuple(round(v, 4) for v in centre)} count={count} "
+        f"boxes={len(boxes)} slots_local={[tuple(round(v, 4) for v in s) for s in slots]}")
+    return (slots, deck_root)
 
 
 def _local_translation(stage, parent_path, child_path):
@@ -411,6 +460,29 @@ class Runtime:
         out_positions[2] = wrap_angle(out_positions[2])  # yaw 는 접어서 낸다(base_driver 가 그대로 쓴다)
         out_velocities = None if velocities is None else [float(velocities[i]) for i in order]
         return (names, out_positions, out_velocities)
+
+    def slots_in_world(self, local_slots):
+        """base_link 로컬 칸 중심을 **지금 자세의** 세계 좌표로. 못 읽으면 로컬 값을 그대로 돌려준다.
+
+        빌드 때 세계 좌표를 굳히면 AMR 이 움직인 뒤 "상판 칸 안인가" 판정이 그만큼 틀린다 — 조용히.
+        `ur5_cell.slot_centres` 와 같은 이유이고, 합본에서는 **실제로** 움직인다.
+        """
+        try:
+            from isaacsim.core.prims import SingleXFormPrim
+
+            prim = SingleXFormPrim(prim_path=f"{self.root}/{DECK_PARENT_LINK}", name="amr_base_link_read")
+            position, quat = prim.get_world_pose()
+            origin = tuple(float(v) for v in position)
+            w, x, y, z = (float(v) for v in quat)
+            yaw = math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
+            cos, sin = math.cos(yaw), math.sin(yaw)
+            out = []
+            for sx, sy, sz in local_slots:
+                out.append((origin[0] + sx * cos - sy * sin, origin[1] + sx * sin + sy * cos, origin[2] + sz))
+            return out
+        except Exception as error:  # 센서가 멈추면 안 된다
+            self.log(f"amr slots_in_world fell back to local {type(error).__name__}: {error}")
+            return list(local_slots)
 
     def apply_arm_positions(self, targets):
         """팔 관절 위치 목표를 적용한다. `targets` 는 {이름: 값} 이고 **이름으로** 고른다.

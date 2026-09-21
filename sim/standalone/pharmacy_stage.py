@@ -732,6 +732,7 @@ def run(args):
             return (x, y, z + args.room_canister_size[2] / 2.0)
         canisters = None
         amr = None
+        amr_slots = []   # 합본 상판의 칸 중심(base_link 로컬). 세계 좌표는 쓸 때 변환한다
         zones_state = {"paths": []}
         if not args.no_room:
             with common.step(log, "build_room"):
@@ -756,6 +757,10 @@ def run(args):
                         # 축은 UR URDF base_link 관례를 따른다(비전 9/21) — 몸체 원점에 얹으면
                         # 장착 오프셋만큼 조용히 어긋난다.
                         amrlib.build_arm_base_frame(stage, AMR_ROOT, log)
+                        # 상판은 베이스 링크의 자식 충돌체로 얹는다 — 월드 고정이면 AMR 이 가도 남는다.
+                        amr_slots, _deck_root = amrlib.build_deck_on_base(
+                            stage, AMR_ROOT, roomlib, ROOM["deck_slot_size"], ROOM["deck_wall"],
+                            args.deck_count, log=log)
                     amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log, articulation_path=art_path)
                     log(f"amr built root={AMR_ROOT} start_xy={start_xy} joints={list(amrlib.JOINT_NAMES)} "
                         f"source={'usd:' + args.amr_usd if args.amr_usd else 'box'} articulation={art_path}")
@@ -1101,7 +1106,14 @@ def run(args):
             found = []
             end = belt_end_xy()
             # **빌드 값이 아니라 지금 자리**를 읽는다 — K2b 로 상판이 베이스 위로 가면 둘이 갈린다.
-            slots = cell.slot_centres() if cell is not None else []
+            if cell is not None:
+                slots = cell.slot_centres()
+            elif amr is not None and amr_slots:
+                # 합본 상판: 칸이 베이스와 함께 움직인다. **지금 자세**로 세계 좌표를 만든다 —
+                # 빌드 때 굳히면 AMR 이 움직인 뒤 "칸 안인가" 판정이 그만큼 틀린다(조용히).
+                slots = amr.slots_in_world(amr_slots)
+            else:
+                slots = []
             for index, order_id in sorted(pool.in_use.items()):
                 position, quat = pool_objects[index].get_world_pose()
                 world = tuple(float(v) for v in position)

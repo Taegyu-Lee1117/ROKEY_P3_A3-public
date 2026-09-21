@@ -293,6 +293,92 @@ class ArmBaseFrameOrigin(unittest.TestCase):
         self.assertIn('CreateAttribute("isaac:nameOverride"', self.source)
 
 
+class ArmBaseAxis(unittest.TestCase):
+    """밑동 프레임의 **축**. 원점과 달리 이것은 관례를 고르는 것이고, 고른 관례가 틀리면 27b 가 되풀이된다.
+
+    탐침 3(맥마클2 9/21): 어깨 프레임 = `Rz(pi + pan)` 이고 세 자세(pan −0.0001·0.2999·−0.5001) 모두
+    **1e-5 안에서** 맞았다. 그래서 pan = 0 일 때 밑동은 `Rz(pi)` 다 — UR URDF `base_link` 관례다.
+    """
+
+    def test_the_yaw_is_a_half_turn(self):
+        self.assertAlmostEqual(A.ARM_BASE_YAW, math.pi, places=12)
+
+    def test_the_shoulder_convention_holds_at_the_measured_poses(self):
+        """관측 쿼터니언(w, z)이 `Rz(pi + pan)` 과 맞는지 다시 계산한다. 자산이 바뀌면 여기가 걸린다."""
+        measured = ((-0.000137, 7.5e-05, 1.0), (0.299935, -0.149422, 0.988774), (-0.50011, 0.247469, 0.968896))
+        for pan, w, z in measured:
+            angle = A.ARM_BASE_YAW + pan
+            self.assertAlmostEqual(math.cos(angle / 2.0), w, places=4, msg=f"pan={pan}")
+            self.assertAlmostEqual(math.sin(angle / 2.0), z, places=4, msg=f"pan={pan}")
+
+    def test_the_stage_actually_applies_it(self):
+        source = (STANDALONE / "p3sim/amr_base.py").read_text()
+        self.assertIn("api.SetRotate(Gf.Vec3f(0.0, 0.0, math.degrees(ARM_BASE_YAW)))", source)
+
+
+class DeckRidesTheBase(unittest.TestCase):
+    """상판은 **베이스 링크의 자식 충돌체**여야 한다. `FixedCuboid` 는 월드 고정이라 AMR 이 가도 남는다."""
+
+    def setUp(self):
+        import pharmacy_stage
+
+        from p3sim import layout as L
+
+        self.room = pharmacy_stage.ROOM
+        self.boxes, self.slots = L.deck_boxes(A.DECK_LOCAL_CENTRE, 5,
+                                              self.room["deck_slot_size"], self.room["deck_wall"])
+
+    def extent(self, axis):
+        lows = [b.center[axis] - b.size[axis] / 2.0 for b in self.boxes]
+        highs = [b.center[axis] + b.size[axis] / 2.0 for b in self.boxes]
+        return (min(lows), max(highs))
+
+    def test_it_sits_on_the_body_top_not_floating_or_sunk(self):
+        self.assertAlmostEqual(self.extent(2)[0], A.ASSET_BASE_TOP_Z, places=6)
+
+    def test_it_stays_inside_the_body_footprint(self):
+        """밖으로 나가면 통로 여유 계산이 틀리고 문틀에 걸린다."""
+        from p3sim import layout as L
+
+        length, width = L.AMR_BBOX
+        for axis, size in ((0, length), (1, width)):
+            low, high = self.extent(axis)
+            self.assertGreaterEqual(low, -size / 2.0 - 1e-6, f"axis {axis}")
+            self.assertLessEqual(high, size / 2.0 + 1e-6, f"axis {axis}")
+
+    def test_the_bbox_matches_what_the_probe_measured(self):
+        """`AMR_BBOX` 는 실측 표에서 왔고 탐침 3 의 런타임 bbox 와 같아야 한다."""
+        from p3sim import layout as L
+
+        self.assertAlmostEqual(L.AMR_BBOX[0], 0.4618 - (-0.4707), places=4)
+        self.assertAlmostEqual(L.AMR_BBOX[1], 0.3964 - (-0.3968), places=4)
+        self.assertAlmostEqual(A.ASSET_BASE_TOP_Z - A.ASSET_BASE_BOTTOM_Z, 0.32717, places=4)
+
+    def test_every_slot_is_within_the_arm_reach(self):
+        """어깨에서 2R 로 편 길이 0.817. 넘으면 팔이 자기 상판에 못 닿는다."""
+        shoulder = (0.0, 0.0, A.ASSET_SHOULDER_Z)
+        for slot in self.slots:
+            reach = math.dist(shoulder, slot)
+            self.assertLess(reach, 0.817, f"slot {slot} at {reach:.3f}")
+
+    def test_the_deck_does_not_sit_under_the_arm_column(self):
+        """팔 밑동 바로 아래에 두면 아래로 접을 때 반드시 닿는다(받침대 기둥에서 겪었다)."""
+        for slot in self.slots:
+            self.assertGreater(math.hypot(slot[0], slot[1]), 0.15, f"slot {slot}")
+
+    def test_it_is_not_a_world_fixed_cuboid(self):
+        source = (STANDALONE / "p3sim/amr_base.py").read_text()
+        self.assertIn("UsdPhysics.CollisionAPI.Apply(cube.GetPrim())", source)
+        # 상판을 만드는 함수 안에서는 FixedCuboid 를 쓰지 않는다(주석에는 왜 못 쓰는지가 적혀 있다).
+        body = source[source.index("def build_deck_on_base("):source.index("def _local_translation(")]
+        self.assertNotIn("FixedCuboid(", body)
+
+    def test_the_slots_come_back_in_local_coordinates(self):
+        """빌드 때 세계 좌표를 굳히면 AMR 이 움직인 뒤 판정이 틀린다."""
+        source = (STANDALONE / "p3sim/amr_base.py").read_text()
+        self.assertIn("base_link 로컬 좌표", source)
+
+
 class NineJointsInOneMessage(unittest.TestCase):
     """계약 97줄: `/amr_1/joint_states` 는 **한 메시지에 dummy 3 + UR5 6**.
 

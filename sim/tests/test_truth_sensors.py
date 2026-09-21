@@ -374,6 +374,13 @@ class StageWiring(unittest.TestCase):
         self.assertIn("def slot_centres(self):", cell_source)
         self.assertIn("return list(self.slots)", cell_source)  # 못 읽으면 물러난다
 
+    def test_the_moving_deck_is_transformed_every_time(self):
+        """합본에서는 상판이 **실제로 움직인다.** 빌드 때 세계 좌표를 굳히면 AMR 이 간 만큼 조용히 틀린다."""
+        self.assertIn("amr.slots_in_world(amr_slots)", self.source)
+        base_source = (STANDALONE / "p3sim/amr_base.py").read_text()
+        self.assertIn("def slots_in_world(", base_source)
+        self.assertIn("return list(local_slots)", base_source)  # 못 읽으면 로컬로 물러난다
+
     def test_only_what_is_really_in_a_zone_is_reported(self):
         self.assertIn("sensorlib.in_belt_end(", self.source)
         self.assertIn("sensorlib.in_slot(", self.source)
