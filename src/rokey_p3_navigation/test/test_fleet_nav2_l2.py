@@ -20,6 +20,7 @@ import math
 import os
 import threading
 import time
+from itertools import pairwise
 
 import pytest
 
@@ -480,8 +481,8 @@ def _deviation(track, polyline):
         t = max(0.0, min(1.0, ((point[0] - first[0]) * dx + (point[1] - first[1]) * dy) / length))
         return math.hypot(point[0] - (first[0] + t * dx), point[1] - (first[1] + t * dy))
 
-    return max(min(distance((x, y), a, b) for a, b in zip(polyline, polyline[1:], strict=True))
-               for x, y, _ in track)
+    segments = list(pairwise(polyline))
+    return max(min(distance((x, y), a, b) for a, b in segments) for x, y, _ in track)
 
 
 def test_waypoints_backend_follows_the_routes_file(rig_waypoints_routes):
