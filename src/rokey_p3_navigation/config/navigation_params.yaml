@@ -25,6 +25,17 @@ fleet:
     zones_file: ""               # 비면 rokey_p3_description share 의 config/zones.yaml
     dock_zone: dock_1            # 마스터에서 확인
     navigate_action: /amr_1/navigate_to_pose
+    motion_backend: nav2               # nav2(기본) 또는 waypoints(빈월드 v0 고정 경로)
+    routes_file: ""                    # waypoints 모드의 월드별 경로 파일. 비면 곧장 간다
+    # 아래 넷은 빈월드에서 튜닝할 값이다. 실측이 아니다.
+    follower_max_linear: 0.3           # m/s
+    follower_max_angular: 0.5          # rad/s
+    follower_slow_radius: 0.5          # m, 이 안에서 거리에 비례해 줄인다
+    follower_waypoint_tolerance: 0.05  # m, 이 안이면 그 waypoint 를 지난 것으로 본다.
+                                       # 빈월드 장면의 통로 여유가 이 값 위에 서 있다(시뮬 #410 주석)
+    follower_rate_hz: 20.0
+    follower_arrive_xy: 0.02           # m, 도착으로 볼 반경. zone 공차보다 작아야 도착 정밀도가 공차에 묶이지 않는다
+    follower_arrive_yaw: 0.02          # rad, 같은 뜻
     goal_timeout_load_dock_s: 120.0   # sim, 계약 7절
     goal_timeout_ward_s: 180.0        # sim, 계약 7절
     settle_timeout_s: 5.0             # sim
@@ -42,3 +53,10 @@ zones_tf:
   ros__parameters:
     use_sim_time: true
     zones_file: ""
+
+dock_origin_tf:
+  ros__parameters:
+    use_sim_time: true
+    robot_namespace: amr_1
+    zones_file: ""               # fleet 과 같은 파일이어야 한다(도크 자세의 단일 출처)
+    dock_zone: dock_1            # 스테이지의 --amr-start 와 같은 자리여야 한다

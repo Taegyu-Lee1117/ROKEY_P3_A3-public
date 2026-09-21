@@ -6,7 +6,9 @@
 - 베이스는 전방향이다(world 축 prismatic x·y + revolute z). 그래서 **목표를 향해 돌지 않고 그대로 간다.**
 - 중간 waypoint 에서는 yaw 를 바꾸지 않는다. 마지막 구간에서만 목표 yaw 로 맞춘다.
 - 내는 속도는 `amr_1/base_link` 기준이다(`cmd_vel` 규약). 그래서 world 속도를 현재 yaw 로 되돌린다.
-- 도착 판정은 zone 공차(`tol_xy`·`tol_yaw`)다. `docking.docked` 와 같은 기준이며, 정지 확인은 `fleet` 이 한다.
+- 도착은 **중심 가까이**(`arrive_xy`·`arrive_yaw`)까지 들어간 뒤에 낸다. zone 공차는 그보다 느슨한 **판정**의 선이라
+  공차 원에 들어서자마자 멈추면 도착 정밀도가 곧 공차가 된다(K3 L3 관측: 목표에서 0.14 m 에 섰다).
+  실제 기준은 `min(zone 공차, arrive_*)` 이고, 정지 확인은 `fleet` 이 한다.
 
 값이 없거나 이상하면 **움직이지 않는다**(0 속도 + `reason`). 추측해서 가지 않는다.
 """
@@ -16,9 +18,12 @@ from collections import namedtuple
 
 from rokey_p3_navigation.base_kinematics import wrap_angle, world_to_body_velocity
 
-#: 속도 상한과 감속 반경. 전부 부르는 쪽이 넣는다. 기본값을 두지 않는다(빈월드에서 튜닝할 값이다).
+#: 속도 상한·감속 반경과 **도착으로 볼 반경**. 전부 부르는 쪽이 넣는다(빈월드에서 튜닝할 값이다).
+#: `arrive_xy`·`arrive_yaw` 는 zone 공차와 다른 것이다 — 공차는 **판정**의 선이고, 추종의 **목표는 중심**이다.
+#: 실제로 쓰는 값은 `min(zone 공차, arrive_*)` 라 공차보다 느슨해지지 않는다.
 FollowerConfig = namedtuple(
-    'FollowerConfig', ('max_linear', 'max_angular', 'slow_radius', 'waypoint_tolerance'))
+    'FollowerConfig', ('max_linear', 'max_angular', 'slow_radius', 'waypoint_tolerance',
+                       'arrive_xy', 'arrive_yaw'))
 
 #: `vx`·`vy`·`wz` 는 base_link 기준. `index` 는 다음에 향할 waypoint, `arrived` 는 목표 도착.
 #: `reason` 은 움직이지 않는 까닭(움직이면 None).
@@ -94,9 +99,12 @@ def follow(pose, waypoints, index, goal, tol_xy, tol_yaw, config):
 
     world, distance = _towards(pose, goal, config)
     turn, angle = _turn(pose[2], goal[2], config)
-    if distance <= tol_xy and angle <= tol_yaw:
+    # 공차는 판정의 선이고 목표는 중심이다. 공차보다 느슨해지지는 않는다.
+    arrive_xy = min(tol_xy, config.arrive_xy)
+    arrive_yaw = min(tol_yaw, config.arrive_yaw)
+    if distance <= arrive_xy and angle <= arrive_yaw:
         return Command(*STOP, index, True, None)
-    if distance <= tol_xy:
+    if distance <= arrive_xy:
         world = (0.0, 0.0)   # 자리를 잡았으면 yaw 만 맞춘다
     vx, vy, wz = world_to_body_velocity(world[0], world[1], turn, pose[2])
     return Command(vx, vy, wz, index, False, None)

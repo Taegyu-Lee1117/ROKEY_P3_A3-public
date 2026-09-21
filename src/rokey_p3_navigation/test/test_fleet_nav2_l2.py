@@ -16,9 +16,11 @@ CI 는 패키지 시험을 순서대로(--executor sequential) 돌리고 발견 
 """
 
 import importlib.util
+import math
 import os
 import threading
 import time
+from itertools import pairwise
 
 import pytest
 
@@ -36,10 +38,16 @@ if not NAV2_MISSING:
     from rclpy.callback_groups import ReentrantCallbackGroup
     from rclpy.executors import MultiThreadedExecutor
     from rclpy.node import Node
+    from rclpy.time import Time
     from std_msgs.msg import Bool
 
     from rokey_p3_interfaces.action import GoToZone
+    from geometry_msgs.msg import TransformStamped, Twist
+    from nav_msgs.msg import Odometry
+    from tf2_ros import TransformBroadcaster
+
     from rokey_p3_interfaces.msg import DockingState, Event
+    from rokey_p3_navigation.base_kinematics import body_to_world_velocity, yaw_to_quaternion
     from rokey_p3_navigation.fleet_node import FleetNode
     from rokey_p3_navigation.qos_profiles import HEARTBEAT, RELIABLE
 else:
@@ -112,6 +120,56 @@ class Driver(Node):
         self._events.publish(Event(name='RESET_DONE', epoch=epoch))
 
 
+class FakeWorld(Node):
+    """빈월드 대역: `cmd_vel` 을 받아 자세를 적분하고 `odom` 과 TF `map`→`base_link` 를 낸다.
+
+    Isaac 과 `base_driver` 가 할 일을 시험 안에서 대신한다. 물리는 없다(완전 추종).
+    """
+
+    PERIOD = 0.05
+
+    def __init__(self, namespace, start=(0.0, 0.0, 0.0)):
+        super().__init__('fake_world', namespace=namespace)
+        self.pose = list(start)
+        self.track = [tuple(self.pose)]
+        self._command = (0.0, 0.0, 0.0)
+        self._stamp = 0.0
+        self.create_subscription(Twist, f'/{namespace}/cmd_vel', self._on_cmd_vel, RELIABLE)
+        self._odom = self.create_publisher(Odometry, f'/{namespace}/odom', RELIABLE)
+        self._tf = TransformBroadcaster(self)
+        self._frame = f'{namespace}/base_link'
+        self.create_timer(self.PERIOD, self._step)
+
+    def _on_cmd_vel(self, msg):
+        self._command = (msg.linear.x, msg.linear.y, msg.angular.z)
+
+    def _step(self):
+        dx, dy, dyaw = body_to_world_velocity(*self._command, self.pose[2])
+        self.pose[0] += dx * self.PERIOD
+        self.pose[1] += dy * self.PERIOD
+        self.pose[2] += dyaw * self.PERIOD
+        self.track.append(tuple(self.pose))
+        self._stamp += self.PERIOD
+        stamp = Time(nanoseconds=int(self._stamp * 1e9)).to_msg()
+
+        odom = Odometry()
+        odom.header.stamp = stamp
+        odom.twist.twist.linear.x, odom.twist.twist.linear.y = self._command[0], self._command[1]
+        odom.twist.twist.angular.z = self._command[2]
+        self._odom.publish(odom)
+
+        transform = TransformStamped()
+        transform.header.stamp = stamp
+        transform.header.frame_id = 'map'
+        transform.child_frame_id = self._frame
+        transform.transform.translation.x = self.pose[0]
+        transform.transform.translation.y = self.pose[1]
+        (transform.transform.rotation.x, transform.transform.rotation.y,
+         transform.transform.rotation.z,
+         transform.transform.rotation.w) = yaw_to_quaternion(self.pose[2])
+        self._tf.sendTransform(transform)
+
+
 class Rig:
     """노드마다 따로 executor 를 돌린다. 실제로는 fleet·Nav2·orchestrator 가 서로 다른 프로세스다.
 
@@ -130,18 +188,35 @@ class Rig:
             f'    zones_file: {zones}\n    dock_zone: dock_1\n'
             + ''.join(f'    {name}: {value}\n' for name, value in (fleet_params or {}).items()), encoding='utf-8')
         rclpy.init(args=['--ros-args', '--params-file', str(params)])
+        try:
+            self._build(namespace, fleet_threads)
+        except Exception:
+            # 노드 생성이 깨지면 rclpy 를 내려 둔다. 안 그러면 다음 시험의 init 이
+            # "Context.init() must only be called once" 로 같이 깨져 원인이 가려진다.
+            rclpy.try_shutdown()
+            raise
+
+    def _build(self, namespace, fleet_threads):
         self.namespace = namespace
         self.fleet = FleetNode()
         self.driver = Driver(namespace)
         self.nav2 = None
+        self.world = None
         self.executors = {'fleet': MultiThreadedExecutor(num_threads=fleet_threads),
                           'driver': MultiThreadedExecutor(num_threads=2),
                           'nav2': MultiThreadedExecutor(num_threads=4)}
         self.executors['fleet'].add_node(self.fleet)
         self.executors['driver'].add_node(self.driver)
-        self.threads = [threading.Thread(target=executor.spin, daemon=True) for executor in self.executors.values()]
+        self.threads = [threading.Thread(target=executor.spin, daemon=True)
+                        for executor in self.executors.values()]
         for thread in self.threads:
             thread.start()
+
+    def start_world(self, **kwargs):
+        """빈월드 대역을 띄운다. waypoints backend 시험에서만 쓴다."""
+        self.world = FakeWorld(self.namespace, **kwargs)
+        self.executors['nav2'].add_node(self.world)
+        return self.world
 
     def start_nav2(self, **kwargs):
         self.nav2 = FakeNav2(self.namespace, **kwargs)
@@ -163,7 +238,8 @@ class Rig:
     def close(self):
         if self.nav2 is not None:
             self.nav2.stop.set()
-        nodes = [node for node in (self.nav2, self.driver, self.fleet) if node is not None]
+        nodes = [node for node in (self.nav2, self.world, self.driver, self.fleet)
+                 if node is not None]
         _until(lambda: not self.fleet._accepted, 5.0, 'fleet 의 GoToZone 이 안 끝났다')
         for executor in self.executors.values():
             executor.shutdown(timeout_sec=5.0)
@@ -350,3 +426,97 @@ def test_docking_state_follows_goal_and_reset(rig_docking):
     assert cleared.zone_id == ''
     # odom 이 한 번도 오지 않았으므로 seq 는 늘지 않는다(입력이 앞으로 가야만 +1).
     assert {m.seq for m in received} == {0}
+
+
+# -- waypoints backend(빈월드 v0) -------------------------------------------------
+
+ROUTES = """
+schema_version: 1
+frame: map
+routes:
+  - {from: dock_1, to: load, waypoints: [[0.5, 0.8]]}
+"""
+#: 빈월드 대역은 완전 추종이라 빨리 간다. 상한은 거리(약 1 m)와 속도(0.3 m/s)에 여유를 더한 값이다.
+DRIVE_TIMEOUT_S = 25.0
+
+
+def waypoint_rig(request, tmp_path, routes=None):
+    params = {'motion_backend': 'waypoints', 'follower_max_linear': 0.5,
+              'follower_slow_radius': 0.3, 'follower_waypoint_tolerance': 0.15}
+    if routes is not None:
+        path = tmp_path / 'routes.emptyworld.yaml'
+        path.write_text(routes, encoding='utf-8')
+        params['routes_file'] = str(path)
+    return Rig(f'l2_fleet_{request.node.name.split("[")[0]}', tmp_path, fleet_params=params)
+
+
+@pytest.fixture
+def rig_waypoints(request, tmp_path):
+    rig = waypoint_rig(request, tmp_path)
+    yield rig
+    rig.close()
+
+
+@pytest.fixture
+def rig_waypoints_routes(request, tmp_path):
+    rig = waypoint_rig(request, tmp_path, routes=ROUTES)
+    yield rig
+    rig.close()
+
+
+def test_waypoints_backend_drives_to_the_goal(rig_waypoints):
+    rig = rig_waypoints
+    world = rig.start_world()          # (0, 0, 0) 에서 시작한다. load 는 (1.0, 0.0, 0.0)
+    rig.wait_ready()
+    handle = rig.send('load')
+
+    status, message, _ = _result(handle, DRIVE_TIMEOUT_S)
+    assert (status, message) == (GoalStatus.STATUS_SUCCEEDED, 'arrived')
+    assert abs(world.pose[0] - 1.0) <= 0.05 and abs(world.pose[1]) <= 0.05
+    assert max(abs(y) for _, y, _ in world.track) <= 0.05   # routes 가 없으면 곧장 간다
+
+
+def _deviation(track, polyline):
+    """지나간 자취가 경로 선분에서 얼마나 벗어났나(m). 시뮬의 필요 여유 중 추종 항과 비교할 값이다."""
+    def distance(point, first, second):
+        dx, dy = second[0] - first[0], second[1] - first[1]
+        length = dx * dx + dy * dy
+        if length <= 0.0:
+            return math.hypot(point[0] - first[0], point[1] - first[1])
+        t = max(0.0, min(1.0, ((point[0] - first[0]) * dx + (point[1] - first[1]) * dy) / length))
+        return math.hypot(point[0] - (first[0] + t * dx), point[1] - (first[1] + t * dy))
+
+    segments = list(pairwise(polyline))
+    return max(min(distance((x, y), a, b) for a, b in segments) for x, y, _ in track)
+
+
+def test_waypoints_backend_follows_the_routes_file(rig_waypoints_routes):
+    rig = rig_waypoints_routes
+    world = rig.start_world()
+    rig.wait_ready()
+    handle = rig.send('load')
+
+    status, message, _ = _result(handle, DRIVE_TIMEOUT_S)
+    assert (status, message) == (GoalStatus.STATUS_SUCCEEDED, 'arrived')
+    # dock_1 → load 사이에 (0.5, 0.8) 을 거쳐 간다. 곧장 갔다면 y 가 이만큼 커지지 않는다.
+    assert max(y for _, y, _ in world.track) >= 0.6
+    assert abs(world.pose[0] - 1.0) <= 0.05 and abs(world.pose[1]) <= 0.05
+    # 경로 선분에서 벗어난 최대 거리. 시뮬(#410)이 장면 여유에 넣은 추종 항 0.065 m 의 상대값이다
+    # (모서리 자르기 follower_waypoint_tolerance + 한 주기 이동량). 상한은 그 두 배로 둔다.
+    deviation = _deviation(world.track, ((0.0, 0.0), (0.5, 0.8), (1.0, 0.0)))
+    assert deviation <= 0.13, f'경로에서 {deviation:.3f} m 벗어났다(추종 항 0.065 의 두 배를 넘었다)'
+
+
+def test_waypoints_backend_stops_on_reset(rig_waypoints):
+    rig = rig_waypoints
+    world = rig.start_world(start=(-3.0, 0.0, 0.0))   # 멀리서 시작해 주행 중에 리셋한다
+    rig.wait_ready()
+    handle = rig.send('load')
+    _until(lambda: world.pose[0] > -2.8, 5.0, '추종이 시작되지 않았다')
+
+    rig.driver.reset_done(epoch=2)
+    status, message, _ = _result(handle, SLACK_S)
+    assert (status, message) == (GoalStatus.STATUS_ABORTED, 'reset')
+    stopped = tuple(world.pose)
+    time.sleep(0.5)
+    assert abs(world.pose[0] - stopped[0]) <= 0.02   # 리셋 뒤에는 더 가지 않는다
