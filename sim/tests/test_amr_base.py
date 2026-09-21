@@ -379,6 +379,62 @@ class DeckRidesTheBase(unittest.TestCase):
         self.assertIn("base_link 로컬 좌표", source)
 
 
+class SuctionTcpFrame(unittest.TestCase):
+    """`wrist_3_link` → 팔 기구학 끝점(`tool0`)이 **항등**이다 — 비전이 자세 세 벌로 역산했다(9/21).
+
+    표준 URDF 라면 `d6 = 0.0823` 만큼 떨어져 있어야 한다. **추측했으면 8.2 cm 를 틀렸다.**
+    이것은 이 자산·이 탐침의 값이다 — 자산이 바뀌면 다시 재야 한다.
+    """
+
+    def test_the_offset_is_identity(self):
+        self.assertEqual(A.TCP_LOCAL_OFFSET, (0.0, 0.0, 0.0))
+
+    def test_it_is_not_the_standard_urdf_d6(self):
+        """0.0823 이 들어 있으면 누가 '표준이니까' 로 되돌린 것이다."""
+        self.assertNotAlmostEqual(A.TCP_LOCAL_OFFSET[2], 0.0823, places=4)
+
+    def test_the_reason_is_recorded_not_just_the_value(self):
+        """'항등' 만 적혀 있으면 다음 사람이 자산이 바뀌어도 그대로 믿는다."""
+        source = (STANDALONE / "p3sim/amr_base.py").read_text()
+        for needle in ("재서 확인했다", "세 벌", "자산이 바뀌면 다시 재야 한다"):
+            self.assertIn(needle, source, needle)
+
+
+class DeckIsCloseNotFar(unittest.TestCase):
+    """합본에서는 걱정이 **"너무 멀다" 에서 "너무 가깝다" 로 뒤집혔다**(비전 9/21).
+
+    받침대에서는 바깥 칸이 어깨에서 0.740 m(편 길이의 87 %)라 **뻗은 자세**가 문제였다(실습23).
+    합본에서는 전부 0.26–0.41 m 다. IK 는 다 풀리고 `sin|q3|` 도 0.73 이상이라 특이점은 아니지만,
+    **자기 충돌(밑동·어깨 ↔ 팔꿈치)은 아무도 오프라인으로 확인할 수 없다** — 합본 충돌 모델이 없다.
+    L3 에서 볼 항목이다. 여기서는 그 구간에 있다는 것만 잡는다.
+    """
+
+    def setUp(self):
+        import pharmacy_stage
+
+        from p3sim import layout as L
+
+        _boxes, self.slots = L.deck_boxes(A.DECK_LOCAL_CENTRE, 5, pharmacy_stage.ROOM["deck_slot_size"],
+                                          pharmacy_stage.ROOM["deck_wall"])
+        self.shoulder = (0.0, 0.0, A.ASSET_SHOULDER_Z)
+
+    def distances(self):
+        return [math.dist(self.shoulder, slot) for slot in self.slots]
+
+    def test_nothing_is_near_the_reach_limit(self):
+        """받침대에서 팔이 무너진 구간(편 길이의 98.9 %)과는 반대쪽이다."""
+        self.assertLess(max(self.distances()), 0.5)
+
+    def test_nothing_is_so_close_that_the_arm_folds_into_itself(self):
+        """너무 가까우면 팔꿈치가 몸통으로 접힌다. 여유를 관계로 잡는다."""
+        self.assertGreater(min(self.distances()), 0.2)
+
+    def test_the_log_carries_the_distances(self):
+        """L3 에서 자기 충돌을 볼 때 이 수치가 기준이 된다."""
+        source = (STANDALONE / "p3sim/amr_base.py").read_text()
+        self.assertIn("shoulder_distance=", source)
+
+
 class NineJointsInOneMessage(unittest.TestCase):
     """계약 97줄: `/amr_1/joint_states` 는 **한 메시지에 dummy 3 + UR5 6**.
 

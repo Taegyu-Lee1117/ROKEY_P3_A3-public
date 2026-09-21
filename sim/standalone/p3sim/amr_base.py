@@ -33,8 +33,16 @@ COMMAND_HZ = 20.0
 #: 탐침(맥마클2 9/21)에서 읽은 런타임 DOF 이름이고 #408 의 USD 읽기와 같다.
 ARM_JOINT_NAMES = ("ur_arm_shoulder_pan_joint", "ur_arm_shoulder_lift_joint", "ur_arm_elbow_joint",
                    "ur_arm_wrist_1_joint", "ur_arm_wrist_2_joint", "ur_arm_wrist_3_joint")
-#: 합본에는 `tool0`·flange 프림이 **없다**(탐침 4번). 흡착 TCP 는 이 링크 기준 오프셋으로 잡는다.
+#: 합본에는 `tool0`·flange 프림이 **없다**(탐침 4번). 흡착 TCP 는 이 링크 기준으로 잡는다.
 TCP_PARENT_LINK = "ur_arm_wrist_3_link"
+#: `wrist_3_link` → 팔 기구학의 끝점(`tool0`) 고정 변환. **항등이다 — 재서 확인했다.**
+#:
+#: 표준 URDF 라면 둘이 `d6 = 0.0823` 만큼 떨어져 있고 회전도 있어야 한다(비전의 예상이 그랬다).
+#: 그런데 탐침 3 의 자세 **세 벌**로 역산하니 평행이동 0·회전 항등이었고, 세 벌이 서로 0.6 mm·0.015° 안에서
+#: 같았다(한 벌이면 우연일 수 있어 세 벌을 받았다). 자산이 `wrist_3_link` 를 DH 끝점에 맞춰 정의해 둔 것이다.
+#: **추측했으면 8.2 cm 를 틀렸다.**
+#: 이것은 **이 자산·이 탐침의 값**이다. 자산이 바뀌면 다시 재야 한다.
+TCP_LOCAL_OFFSET = (0.0, 0.0, 0.0)
 #: UR5 DH 의 `d1`. 팔 밑동 판에서 어깨까지의 높이다(`ur5_kinematics` 와 같은 값이어야 한다).
 UR5_D1 = 0.089159
 #: 팔 밑동 프레임 이름(네임스페이스 뒤). 결정 47. **자산에 이 이름의 링크가 없을 수 있어** 우리가 만든다.
@@ -304,8 +312,13 @@ def build_deck_on_base(stage, root, layout_module, slot_size, wall, count, centr
         cube.CreateDisplayColorAttr([tuple(box.color)])
         if box.kind == "fixed":
             UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
+    # 밑동 축이 Rz(pi) 라 **밑동 기준으로는 x·y 부호가 뒤집힌다** — 칸 번호도 x 축에서 역순으로 보인다
+    # (비전 9/21). 팔은 TF 로 받으니 저절로 맞지만 사람이 로그를 읽을 때 헷갈리는 자리라 같이 찍는다.
+    shoulder_distance = [round(((s[0]) ** 2 + (s[1]) ** 2 + (s[2] - ASSET_SHOULDER_Z) ** 2) ** 0.5, 4)
+                         for s in slots]
     log(f"amr deck parent={parent} local_centre={tuple(round(v, 4) for v in centre)} count={count} "
-        f"boxes={len(boxes)} slots_local={[tuple(round(v, 4) for v in s) for s in slots]}")
+        f"boxes={len(boxes)} slots_local={[tuple(round(v, 4) for v in s) for s in slots]} "
+        f"shoulder_distance={shoulder_distance} (밑동 기준으로는 x·y 부호가 뒤집힌다)")
     return (slots, deck_root)
 
 
