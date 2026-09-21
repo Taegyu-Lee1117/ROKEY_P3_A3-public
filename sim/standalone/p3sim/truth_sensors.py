@@ -1,0 +1,125 @@
+"""K4·K5 의 참값 센서: 봉투 검출과 인식표 판독. Isaac 임포트는 늦게 한다.
+
+**스텁이 아니라 센서다.** 판정 영역 안에 실제로 있는 것만 낸다 — 없으면 빈 목록이고, 그래서 음성 사례
+(`not_detected`·`UNREADABLE`)가 선다. 스텁을 고치는 대신 센서를 두는 이유가 이것이다(비전 9/21).
+
+길: 스테이지가 JSON(`std_msgs/String`)으로 내고 → `isaac_adapter`(통합&정비)가 `PouchDetection`·`TagRead` 로
+옮겨 `/{ns}/sim/*` 에 낸다. 팔은 opt-in(`pouch_source: sim`·`scan_tag_source: sim`)일 때만 구독한다.
+계약 토픽 `hand_camera/*` 의 작성자는 그대로 perception 하나다.
+
+자세 기준 프레임은 **팔 노드의 기준 프레임**이다(`arm_base_frame`, 지금 `amr_1/base_link` = 받침대 UR5 의 밑동).
+v0 에서 UR5 는 AMR 위가 아니라 받침대에 월드 고정이고 벨트·상판도 고정이라, 그 변환은 항등이 아니라
+**상수**다 — AMR 이 어디 있든 안 변한다. 그래서 여기서 월드 좌표를 그 프레임으로 옮기는 것은 뺄셈 하나다.
+
+여기 함수는 전부 순수 함수다. Isaac 에서 읽은 참값을 넣으면 낼 메시지를 돌려준다.
+"""
+
+from . import bridge
+
+#: 벨트 끝 판정 영역의 반경(m, xy). 이 안에 있는 봉투만 "벨트 끝에 있다" 로 본다. 임시값이고 실측 아님.
+BELT_END_RADIUS = 0.25
+#: 검출 신뢰도. 참값이라 1.0 이다 — 이 값이 1.0 이 아니면 참값이 아니라는 뜻이다.
+TRUTH_CONFIDENCE = 1.0
+#: 봉투 센서 주기(Hz). 팔의 detection_max_age_s(1 s)에 넉넉하다.
+POUCHES_HZ = 10.0
+#: 인식표 센서 주기(Hz). 서 있는 동안 계속 낸다 — 변할 때만 내면 놓쳤을 때 못 살아난다.
+TAG_READS_HZ = 5.0
+
+
+def to_base(world_xyz, base_xyz):
+    """월드 좌표를 팔 기준 프레임으로. v0 은 회전이 없어 뺄셈이다(UR5 가 월드 축과 정렬돼 있다)."""
+    return tuple(float(w) - float(b) for w, b in zip(world_xyz, base_xyz, strict=True))
+
+
+def in_belt_end(world_xyz, belt_end_xy, radius=BELT_END_RADIUS):
+    """벨트 끝 판정 영역 안인가. xy 만 본다 — 봉투 두께로 z 가 갈리면 안 된다."""
+    dx = float(world_xyz[0]) - float(belt_end_xy[0])
+    dy = float(world_xyz[1]) - float(belt_end_xy[1])
+    return (dx * dx + dy * dy) ** 0.5 <= radius
+
+
+def in_slot(world_xyz, slot_xyz, slot_size):
+    """상판 칸 AABB 안인가. `in_slot` 참값과 **같은 판정**이다(refill.point_in_aabb 와 같은 뜻)."""
+    return all(abs(float(world_xyz[i]) - float(slot_xyz[i])) <= float(slot_size[i]) / 2.0 for i in range(3))
+
+
+def detection(order_id, base_xyz_pose, orientation_xyzw):
+    """검출 원소 하나. `slot_index` 는 계약 319줄대로 **항상 −1** 이다."""
+    x, y, z = (float(v) for v in base_xyz_pose)
+    ox, oy, oz, ow = (float(v) for v in orientation_xyzw)
+    return {"order_id": order_id or "",
+            "confidence": TRUTH_CONFIDENCE,
+            "pose": {"position": {"x": x, "y": y, "z": z},
+                     "orientation": {"x": ox, "y": oy, "z": oz, "w": ow}},
+            "slot_index": bridge.SLOT_INDEX_V1}
+
+
+def pouches_message(sim_time, epoch, frame_id, detections):
+    """`/isaac/amr_1/pouches` 본문. 검출이 없으면 **빈 목록으로 낸다**(안 내지 않는다)."""
+    return {"v": bridge.SCHEMA_VERSION, "stamp": bridge.stamp(sim_time), "epoch": int(epoch),
+            "frame_id": frame_id, "detections": list(detections)}
+
+
+def patient_tag(patient_id):
+    """계약 7절: 환자 인식표는 `pt-` + patient_id."""
+    return f"pt-{patient_id}"
+
+
+def station_tag(zone_id):
+    """계약 7절: 스테이션 인식표는 `st-` + zone id."""
+    return f"st-{zone_id}"
+
+
+def tag_message(sim_time, epoch, frame_id, zone_id, tag_id, kind="patient", status="ok"):
+    """`/isaac/amr_1/tag_reads` 본문. `tag_id` 를 비우면 안 된다 — 비면 orchestrator 가 스텁 태그로 비교해
+    인증이 거짓 통과한다(비전 #417 4절). 그래서 부를 곳에서 없으면 **아예 안 내는** 쪽을 고른다."""
+    return {"v": bridge.SCHEMA_VERSION, "stamp": bridge.stamp(sim_time), "epoch": int(epoch),
+            "frame_id": frame_id, "zone_id": zone_id, "kind": kind, "tag_id": tag_id, "status": status}
+
+
+def parked_zone(base_pose, zones, tol_xy, tol_yaw):
+    """AMR 이 지금 서 있는 구역 id. 어디에도 안 맞으면 None.
+
+    **yaw 를 같이 본다.** `bed_a1` 과 `bed_b1` 은 같은 (x, y) 에 yaw 만 반대라 위치만 보면 못 가른다
+    (시뮬 배치: 두 줄이 통로 하나를 공유한다). 이것이 빠지면 "다른 침상에서 AUTH_FAIL" 이라는
+    음성 판정이 통과해 버린다(비전 9/21).
+    """
+    import math
+
+    x, y, yaw = (float(v) for v in base_pose)
+    best = None
+    for zone_id, pose in zones.items():
+        if "/" in zone_id:
+            continue
+        dx, dy = x - float(pose[0]), y - float(pose[1])
+        distance = (dx * dx + dy * dy) ** 0.5
+        if distance > tol_xy:
+            continue
+        error = abs((yaw - float(pose[3]) + math.pi) % (2.0 * math.pi) - math.pi)
+        if error > tol_yaw:
+            continue
+        if best is None or distance < best[1]:
+            best = (zone_id, distance)
+    return best[0] if best else None
+
+
+def bed_patients(order_pool_text):
+    """주문 풀 본문에서 `{침상: {환자 id}}`. PyYAML 없이 읽는다(Isaac 의 python 에 없다).
+
+    집합으로 모으는 이유는 **한 침상에 환자가 둘 이상이면 기동을 거부**하기 때문이다 — 어느 인식표를
+    낼지 모르는 채로 하나를 고르면 인증이 조용히 틀린다(fail-closed, 비전 9/21).
+    """
+    import re
+
+    out = {}
+    for line in order_pool_text.splitlines():
+        bed = re.search(r"\bbed:\s*[\"']?([a-z_0-9]+)", line)
+        patient = re.search(r"\bpatient_id:\s*[\"']?([A-Za-z0-9_-]+)", line)
+        if bed and patient:
+            out.setdefault(bed.group(1), set()).add(patient.group(1))
+    return out
+
+
+def ambiguous_beds(table):
+    """환자가 둘 이상인 침상. 비어 있지 않으면 기동을 거부한다."""
+    return sorted(bed for bed, patients in table.items() if len(patients) > 1)
