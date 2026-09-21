@@ -800,6 +800,7 @@ def run(args):
                 return None
 
         contact_watch = None
+        contact_watch_bodies = []
         if not args.no_contact_log:
             # K3 판정선이 "접촉 0" 이라 **팔이 없어도** 감시가 돌아야 한다(작전 9/21: emptyworld-loop 에서
             # 꺼져 있었다). 감시할 몸체가 하나도 없으면 켜지 않는다.
@@ -821,6 +822,7 @@ def run(args):
                     bodies.append(canisters[tuple(args.pick_cell)][0])
                 else:
                     bodies += [path for path, _obj in canisters.values()]
+            contact_watch_bodies = list(bodies)
             if bodies:
                 # 로봇 자기 링크끼리의 접촉은 뺀다. 팔이 없으면 뺄 것도 없다.
                 contact_watch = diag.watch_contacts(stage, bodies, log, lambda: sim_clock["last"],
@@ -828,6 +830,14 @@ def run(args):
                                                     ignore_inside=(arm["root"] + "/") if arm is not None else None)
             else:
                 log("contact_watch off: no bodies to watch (no --robot-usd, --ur5-contact-log or --amr)")
+        # 기동 직후 한 줄. 회차가 끝나야 아는 `stop reason=` 줄과 달리 시작에서 바로 읽힌다(작전 9/21,
+        # 통합&정비 빈월드 프로필 #415 가 이 줄을 찾는다). 감시가 조용히 꺼진 회차를 여기서 가른다.
+        watched = contact_watch_bodies if contact_watch is not None else []
+        log(f"observers contact_watch={'on' if contact_watch is not None else 'off'} "
+            f"watch_bodies={len(watched)} roots={sorted({b.rsplit('/', 2)[0] for b in watched})} "
+            f"ur5={'on' if cell is not None else 'off'} amr={'on' if amr is not None else 'off'} "
+            f"m0609={'on' if arm is not None else 'off'} zones_tf={'on' if args.zones_tf else 'off'} "
+            f"hand_camera={'off' if args.no_hand_camera else 'on'}")
         def log_surface(when):
             """Review A4 "확인 실험 2": read-only belt body snapshot (attributes, composed world axes)."""
             try:

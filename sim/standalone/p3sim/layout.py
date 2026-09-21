@@ -674,8 +674,11 @@ def amr_aabb(pose, footprint=None, height=None):
     """
     length, width = footprint or AMR_BBOX
     height = AMR_BODY_HEIGHT if height is None else height
+    from . import amr_base as amrlib
+
     x, y = float(pose[0]), float(pose[1])
-    return ((x - length / 2.0, x + length / 2.0), (y - width / 2.0, y + width / 2.0), (0.0, height))
+    bottom = amrlib.GROUND_CLEARANCE  # 몸체는 지면에서 떠 있다
+    return ((x - length / 2.0, x + length / 2.0), (y - width / 2.0, y + width / 2.0), (bottom, bottom + height))
 
 
 def box_gap(aabb, box):

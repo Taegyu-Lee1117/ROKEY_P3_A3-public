@@ -28,6 +28,10 @@ DEFAULT_DRIVE = (0.0, 1.0e6, 1.0e7)  # stiffness, damping, max force
 DEFAULT_LIMITS = ((-2.0, 16.0), (-4.0, 4.0))
 #: 명령 주기 권장값(Hz, 계약 2.1). joint_states 도 같은 주기로 낸다.
 COMMAND_HZ = 20.0
+#: 몸체 바닥과 지면 사이 틈(m). **0 이면 안 된다** — 상자 바닥이 지면에 정확히 닿으면 PhysX 가 지지 접촉을
+#: 만들고 그 마찰이 prismatic 드라이브를 끈다(명령보다 느리게 가거나 안 간다). 접촉 로그도 지면 줄로 찬다.
+#: 실물은 바퀴가 몸체를 띄운다. 임시값이고 실측 아님.
+GROUND_CLEARANCE = 0.02
 
 
 def wrap_angle(yaw):
@@ -98,8 +102,8 @@ def build(stage, root, origin_xy, limits=None, drive=None, size=None, color=(0.2
     size = size or body_size()
     ox, oy = origin_xy
     UsdGeom.Xform.Define(stage, root)
-    height = size[2] / 2.0
-    ground = (ox, oy, height)
+    # 바닥이 지면에 닿지 않도록 띄운다(GROUND_CLEARANCE 주석 참고).
+    ground = (ox, oy, GROUND_CLEARANCE + size[2] / 2.0)
 
     def link(name, parts=()):
         return scenelib._link(stage, f"{root}/{name}", ground, 20.0, parts)

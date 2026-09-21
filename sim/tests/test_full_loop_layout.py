@@ -269,6 +269,12 @@ class ContactWatch(unittest.TestCase):
     def test_the_amr_bodies_are_watched(self):
         self.assertIn("rigid_bodies_under(AMR_ROOT)", self.source)
 
+    def test_the_startup_line_says_what_is_watched(self):
+        """회차가 끝나야 아는 `stop reason=` 줄로는 기동 직후 판정을 못 한다(작전 9/21, #415)."""
+        self.assertIn('log(f"observers contact_watch=', self.source)
+        for field in ("watch_bodies=", "ur5=", "amr=", "m0609=", "zones_tf=", "hand_camera="):
+            self.assertIn(field, self.source, field)
+
     def test_it_says_so_when_there_is_nothing_to_watch(self):
         """조용히 꺼지면 "접촉 0" 이 "감시가 없었다" 와 구별되지 않는다."""
         self.assertIn("contact_watch off: no bodies to watch", self.source)
