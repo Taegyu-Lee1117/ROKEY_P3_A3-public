@@ -449,8 +449,24 @@ class StageWiring(unittest.TestCase):
         self.assertIn("if sensors_on and amr is not None and now >= next_tags:", self.source)
 
     def test_a_zone_without_a_patient_publishes_nothing(self):
-        """풀에 없는 침상 앞에서는 아무것도 안 낸다 → 팔이 시한까지 기다려 UNREADABLE 이 된다."""
-        self.assertIn("if zone_id is None or patient is None:\n                return None", self.source)
+        """풀에 없는 침상 앞에서는 아무것도 안 낸다 → 팔이 시한까지 기다려 UNREADABLE 이 된다.
+
+        빈 `tag_id` 를 내면 orchestrator 가 스텁 태그로 비교해 인증이 **거짓 통과**한다(비전 #417 4절).
+        그래서 이 줄 뒤에는 메시지를 만드는 코드가 오면 안 된다.
+        """
+        guard = self.source.index("if zone_id is None or patient is None:")
+        end = self.source.index("return None", guard)
+        # 판정 줄과 `return None` **사이**만 본다. 그 뒤는 성공 경로라 `tag_message` 가 있는 것이 맞다.
+        self.assertNotIn("sensorlib.tag_message(", self.source[guard:end],
+                         "안 내기로 한 자리에서 메시지를 만들고 있다")
+
+    def test_the_silence_says_why(self):
+        """**안 내는 것은 맞지만 조용하면 안 된다.** lap8 이 ⑥ 도착 뒤 ⑦ AUTH_FAIL 로 닫혔는데
+        스캔 줄이 없어 거리인지 yaw 인지 환자 표인지 로그로 갈리지 않았다 — 슬롯 한 번이 그렇게 갔다.
+        """
+        self.assertIn("tag_reads none base=", self.source)
+        self.assertIn("sensorlib.nearest_zone_diagnosis(", self.source)
+
 
     def test_the_slot_centres_are_read_live_not_from_the_build(self):
         """K2b 로 상판이 베이스 위로 가면 빌드 값과 지금 자리가 갈린다.
