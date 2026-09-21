@@ -108,6 +108,7 @@ class Rig:
         node._grasp_z_offset = 0.0
         node._place_z_offset = 0.0
         node._grasp_settle = 0.5
+        node._grasp_hold_timeout = 2.0     # grasp_hold_timeout_s 기본값
         node._release_settle = 0.3
 
         self.node = node
@@ -608,3 +609,43 @@ def test_source_slot_is_zero_until_the_contract_carries_it(nodes, monkeypatch):
     r, arm = rig(nodes, monkeypatch)
     assert r.node._source_slot(_goal(arm, 'deck', -1)) == 0
     assert r.node._source_slot(_goal(arm, 'deck', 3)) == 0      # target_slot 은 놓을 곳이라 쓰지 않는다
+
+
+def test_late_suction_is_not_a_failed_grasp(nodes, monkeypatch):
+    # [실습13] 팔이 430.133 에 흡착을 켰는데 스테이지는 430.683 에야 붙였다. 그 사이
+    # grasp_settle 0.5 s 가 먼저 끝나 holding=false 한 번을 보고 닫혔다 — 0.05 s 모자랐다.
+    # `holding=false` 는 "못 붙였다" 가 아니라 "아직 안 붙었다" 일 수 있다.
+    r, arm = rig(nodes, monkeypatch)
+    r.base(True)
+    r.belt(True, ORDER)
+    r.pouches(ORDER)
+    r.plant_follows = False                 # 그리퍼 명령으로는 안 붙는다
+    r.hold(False)
+    grasp_at = [None]
+    plain_wait = r._wait
+
+    def attach_late(seconds, stop=None):
+        """흡착 명령 뒤 sim 으로 0.55 s 가 지나면 그때서야 붙는다(lap13 의 지연)."""
+        out = plain_wait(seconds, stop)
+        if grasp_at[0] is None and True in [m.data for m in r.node.gripper.sent]:
+            grasp_at[0] = r.clock
+        if grasp_at[0] is not None and r.clock >= grasp_at[0] + 0.55:
+            r.hold(True)
+        return out
+
+    r.node.wait = attach_late
+    _handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'ok', result.outcome
+    assert arm.Event.POUCH_PICKED in r.names()
+
+
+def test_grasp_failure_still_closes_after_the_hold_timeout(nodes, monkeypatch):
+    # 끝내 안 붙으면 여전히 grasp_failed 다 — 기다리는 시간이 늘 뿐 판정이 약해지지 않는다.
+    r, arm = rig(nodes, monkeypatch)
+    r.base(True)
+    r.belt(True, ORDER)
+    r.pouches(ORDER)
+    r.plant_on_close = False                # 켜도 안 붙는다
+    _handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'grasp_failed'
+    assert [msg.data for msg in r.node.gripper.sent][-1] is False
