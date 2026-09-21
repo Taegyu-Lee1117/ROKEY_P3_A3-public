@@ -55,6 +55,10 @@ Isaac 과 주고받는 것: /isaac/pharmacy/dispense_request·dispense_response,
   팔은 pouch_source·scan_tag_source 가 sim 일 때만 이 둘을 구독한다.
   - header.frame_id 와 header.stamp 는 JSON 값 그대로다(팔이 그 stamp 의 TF 로 base 로 옮긴다).
     stamp 는 sim time 이다. wall 을 실으면 팔이 전부 "오래된 검출" 로 버린다.
+    **frame_id 를 검사하지 않는다.** 시뮬의 말: "검사하면 어댑터가 옳다고 믿는 이름이 하나 더 생긴다.
+    지금은 스테이지 하나가 틀리면 틀리는 구조이고, 그게 추적하기 쉽다."
+    그 대가는 **스테이지가 틀린 이름을 내면 아무도 안 막는다**는 것이다. 그래서 기동 줄
+    (`sim_sensors on … frame=…`)과 팔의 arm_base_frame 을 대조하는 것이 선택이 아니라 이 구조의 짝이다.
   - pose 를 0 으로 채우지 않는다. 키가 없거나 null 이면 형식 오류로 버리고, 값이 0 이면 그대로 옮긴다
     (거리를 못 정했다는 판정은 팔이 한다).
   - kind·status 는 문자열이다. 모르는 값은 버린다(기본값을 조용히 넣지 않는다).
