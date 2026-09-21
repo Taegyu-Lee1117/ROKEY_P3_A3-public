@@ -164,6 +164,10 @@ def generate_launch_description():
         description='UR5 팔 노드의 현장값 파일(프레임 이름·홈 자세·오프셋). use_ur5_arm:=true 면 반드시 준다'))
 
     arguments.append(DeclareLaunchArgument(
+        'deck_slots', default_value='5',
+        description='AMR 상판에 실을 수 있는 봉투 수. 자리가 없으면 그 주문은 deck_full 로 닫는다. '
+                    '칸막이 다섯이던 상판은 5, 통짜 트레이는 3 이다(시뮬 #445)'))
+    arguments.append(DeclareLaunchArgument(
         'observation_guard', default_value='false',
         description='시험용. orchestrator 가 계약 11.3·11.6 관측(BeltObservation·ArmClearance)을 피킹·다음 배출에 '
                     '더 요구한다. ArmClearance 는 L3 FK 대조 전에는 믿지 않는다'))
@@ -232,6 +236,7 @@ def generate_launch_description():
                  **pool,
                  'pharmacy_only': ParameterValue(LaunchConfiguration('pharmacy_only'), value_type=bool),
                  'observation_guard': ParameterValue(LaunchConfiguration('observation_guard'), value_type=bool),
+                 'deck_slots': ParameterValue(LaunchConfiguration('deck_slots'), value_type=int),
                  'dispenser_file': ParameterValue(LaunchConfiguration('dispenser_file'), value_type=str),
              }]),
         Node(package='rokey_p3_orchestrator', executable='order_generator',

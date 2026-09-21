@@ -221,7 +221,9 @@ stack_cmd() {
     printf '%s && ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=false' "$(ros_env)"
     # publish_cabinet:=false 도 같이 준다. 지금은 stub_sim 이 꺼져 있어 없어도 같지만,
     # 누가 stub_sim 을 다시 켜도 보관함 참값이 스텁에서 나오지 않게 한다(K5b 전까지).
-    printf ' use_stub_sim:=false publish_cabinet:=false'
+    # 빈월드의 AMR 상판은 통짜 트레이라 자리가 셋이다(시뮬 #445). 기본 5 로 두면 넷째 주문이
+    # 없는 칸(deck_slot_4)으로 가고, 그 프레임이 없어 놓는 자리에서 실패한다.
+    printf ' use_stub_sim:=false publish_cabinet:=false deck_slots:=3'
     # 실물 주행·실물 UR5 팔. 뒤 네 인자는 한 묶음이라 어긋나면 launch 가 기동 전에 멈춘다.
     printf ' use_stub_fleet:=false use_stub_arm:=false pick_notice:=false use_ur5_arm:=true ur5_arm_params_file:=%q' \
       "$P3_UR5_ARM_PARAMS"

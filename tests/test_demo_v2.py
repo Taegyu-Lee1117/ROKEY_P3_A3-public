@@ -234,6 +234,32 @@ class EmptyWorldProfileTests(unittest.TestCase):
         self.assertIn('ur_arm_', result.stdout)
         self.assertIn('arm_base_frame_convention', result.stdout)
 
+    def test_deck_slots_matches_the_stage_tray(self):
+        """자리 수의 단일 출처는 `layout.TRAY["slots"]` 다. 프로필이 그 수를 그대로 준다.
+
+        시뮬은 "저장소가 달라 시험으로 못 묶는다" 고 했지만 같은 저장소다 — 그 표를 읽어 맞댄다.
+        9/21: `TripConfig.deck_slots` 가 5 로 박혀 있어 넷째 주문이 없는 `deck_slot_4` 로 갈 뻔했다.
+        """
+        import importlib
+        import sys
+        standalone = Path(__file__).resolve().parents[1] / 'sim' / 'standalone'
+        if not (standalone / 'p3sim' / 'layout.py').exists():
+            self.skipTest(f'스테이지 레이아웃이 없다: {standalone}')
+        sys.path.insert(0, str(standalone))          # layout 이 같은 꾸러미의 geometry 를 쓴다
+        try:
+            layout = importlib.import_module('p3sim.layout')
+        finally:
+            sys.path.remove(str(standalone))
+        slots = getattr(layout, 'TRAY', {}).get('slots')
+        if slots is None:
+            self.skipTest('layout.TRAY["slots"] 가 아직 없다(시뮬 #445 전 트리)')
+
+        with tempfile.TemporaryDirectory() as repo:
+            out = run('cmds', env={**REQUIRED, 'P3_WORLD': 'emptyworld',
+                                   'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'}, repo=repo)
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        self.assertIn(f'deck_slots:={len(slots)}', out.stdout)
+
     def test_headless_drops_the_window_arguments_and_the_browser(self):
         result = run('cmds', env={**REQUIRED, 'P3_HEADLESS': '1', 'P3_BROWSER': 'firefox',
                                   'P3_CAPTURE_EVERY': '5'})

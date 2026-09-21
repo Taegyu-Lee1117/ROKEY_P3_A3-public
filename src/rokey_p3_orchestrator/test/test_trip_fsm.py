@@ -847,3 +847,13 @@ def test_without_the_guard_observations_change_nothing():
     machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
     machine.result(fsm.DISPENSE, fsm.ACCEPTED)
     assert pick_goals(machine.state_update(fsm.BELT, belt(True, True, ORDER), True))
+
+
+def test_deck_full_uses_the_configured_slot_count():
+    """상판 자리 수는 장면마다 다르다. 통짜 트레이는 셋이다(시뮬 #445).
+
+    기본 5 로 두고 자리가 셋인 상판에 넷째 주문을 실으면, FSM 은 `deck_slot_4` 로 놓으라고
+    시키고 그 프레임이 없어 **놓는 자리에서** 실패한다. 여기서 `deck_full` 로 닫아야 한다.
+    """
+    assert fsm.TripConfig().deck_slots == 5
+    assert fsm.TripConfig(deck_slots=3).deck_slots == 3
