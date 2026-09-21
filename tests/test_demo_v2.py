@@ -184,6 +184,14 @@ class EmptyWorldProfileTests(unittest.TestCase):
         self.assertNotIn('--sim-sensors', off.stdout)               # 기본은 꺼짐
         self.assertNotIn('pouch_source:=sim', off.stdout)
 
+    def test_each_world_waits_for_its_own_ready_line(self):
+        """빈월드는 `stage ready` 를 기다린다. PLAY 는 스폰·센서가 붙기 전에 나온다(시뮬 9/21)."""
+        shown = run('env', env={**REQUIRED, 'P3_WORLD': 'emptyworld',
+                                'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'}).stdout
+        self.assertNotIn('timeline_event', shown)
+        demo = run('env', env=REQUIRED).stdout
+        self.assertNotIn('stage ready', demo)
+
     def test_headless_drops_the_window_arguments_and_the_browser(self):
         result = run('cmds', env={**REQUIRED, 'P3_HEADLESS': '1', 'P3_BROWSER': 'firefox',
                                   'P3_CAPTURE_EVERY': '5'})

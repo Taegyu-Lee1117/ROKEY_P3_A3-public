@@ -100,7 +100,14 @@ P3_ARM_TIMEOUT_S=${P3_ARM_TIMEOUT_S:-420}
 P3_STACK_TIMEOUT_S=${P3_STACK_TIMEOUT_S:-60}
 P3_WEB_TIMEOUT_S=${P3_WEB_TIMEOUT_S:-60}
 P3_DOWN_TIMEOUT_S=${P3_DOWN_TIMEOUT_S:-30}
-P3_STAGE_READY=${P3_STAGE_READY:-timeline_event type=PLAY}
+# 빈월드는 `stage ready` 를 기다린다. `timeline_event type=PLAY` 는 스폰·센서가 붙기 **전에** 나오고,
+# `ur5 spawn_settled` 는 IK 가 풀렸을 때만 나온다(시뮬 9/21). `stage ready` 는 루프 직전 조건 밖이라
+# 조각이 실패해도 반드시 나온다.
+if [[ $P3_WORLD == emptyworld ]]; then
+  P3_STAGE_READY=${P3_STAGE_READY:-stage ready}
+else
+  P3_STAGE_READY=${P3_STAGE_READY:-timeline_event type=PLAY}
+fi
 P3_ARM_READY=${P3_ARM_READY:-v2 계획 캐시: 16/16칸}
 P3_STACK_READY=${P3_STACK_READY:-orchestrator up}
 P3_NAV_READY=${P3_NAV_READY:-fleet up}
@@ -436,7 +443,15 @@ cmd_up() {
   { tree_info; echo; } > "$P3_LOG_DIR/$STAMP-tree.txt"
   say "$(head -1 "$P3_LOG_DIR/$STAMP-tree.txt")"
   start_role stage "$(stage_cmd)"
-  wait_line stage "$P3_STAGE_READY" "$P3_STAGE_TIMEOUT_S" || { say "up 중단(stage). 띄운 것은 down 으로 내린다."; exit 4; }
+  if ! wait_line stage "$P3_STAGE_READY" "$P3_STAGE_TIMEOUT_S"; then
+    # 스테이지가 설정 오류로 거부한 것과 장면 결함을 구별해 준다(시뮬이 접두를 붙여 준다).
+    if grep -q 'sim_sensors config error:' "$(log_of stage)" 2>/dev/null; then
+      say "스테이지가 **설정 오류**로 거부했다(장면 결함이 아니다):"
+      grep -m3 'sim_sensors config error:' "$(log_of stage)" | sed 's/^/  /'
+    fi
+    say "up 중단(stage). 띄운 것은 down 으로 내린다."
+    exit 4
+  fi
   stage_flags_line
   start_capture
   start_role arm "$(arm_cmd)"
@@ -508,7 +523,7 @@ cmd_env() {
       P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_HEADLESS P3_ISAAC_PY \
       P3_ISAAC_BRIDGE_LIB P3_FASTDDS_PROFILE P3_WEB_PY P3_WEB_HOST P3_WEB_PORT P3_V2_SEED P3_RUN_HOST P3_LOG_DIR \
       P3_V2_GUARDED_MODULE_PATH P3_SESSION_PREFIX P3_SCREEN_SIZE P3_STAGE_ARGS P3_BROWSER P3_BROWSER_WIDTH P3_BROWSER_HEIGHT P3_WEB_QUERY \
-      P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN; do
+      P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN P3_STAGE_READY P3_ARM_READY P3_STACK_READY; do
     printf '%-20s %s\n' "$name" "${!name:-(없음)}"
   done
 }
