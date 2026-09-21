@@ -45,8 +45,8 @@
 | **X3 카메라 없는 인증** | 영상 가림·판독 실패인데 sim tag/expected ID로 AUTH_OK. | 원본 frame·capture TF·실제 decoded ID와 인과. 가림/다른 태그에서 인증 거부·전달 금지. |
 | **X4 이동 없는 완료** | 고정 팔·주행 스텁·teleport가 완료 이벤트와 마지막 위치만 만듦. | 연속 pose/custody·실제 정차·motion/command 대조. 허용 spawn/reset 밖 shortcut 금지. |
 | **X5 사라진 시행·침상** | 거부·logger crash 삭제, 묶음 첫 침상만 분모로 100%. | 사전 슬롯·기대 주문 전수 대조. 후속 침상 누락 실패; B 표본으로 B+ 합격 주장 금지. |
-| **X6 이중·잘못된 작성자** | 참값이 마지막 도착값으로 갈리거나 잘못된 source 하나를 신뢰. | 토픽별 기대 node/GID·배포 출처와 단일 작성자를 시작·active 구간 확인. JSON source와 typed relay는 별도 토픽으로 검사. |
-| **X7 광고만 하는 작성자** | writer 1이지만 실제 표본 없음, 오래된 latched 값을 새 성공으로 사용. | 현재 epoch·source stamp/seq 진행·수신 간격·wall 무수신 확인. 수치와 유예는 동결 전 확정. |
+| **X6 이중·잘못된 작성자** | 참값이 마지막 도착값으로 갈리거나 잘못된 source 하나를 신뢰. | 토픽별 기대 노드·발행자 식별값(GID)·배포 출처와 단일 작성자를 시작·실행 중에 확인한다. JSON 원본 발행과 ROS 메시지 중계(typed relay)는 별도 토픽으로 검사한다. |
+| **X7 광고만 하는 작성자** | 발행자가 하나지만 실제 표본이 없다. 보존된 옛 표본(latched)을 새 성공으로 사용한다. | 현재 epoch와 원본 시각·순번(source stamp/seq)의 진행, 수신 간격, 실제 시간(wall) 기준 무수신을 확인한다. 수치와 유예는 동결 전 확정한다. |
 | **X8 이름만 맞는 프레임** | 올바른 frame_id에 다른 기준 좌표를 실어 포함으로 오판. | detector 보고값 대신 실제 월드 객체와 보관함 기하·회전·크기 대조, 실제 배치와 manifest 독립 대조. |
 
 **검증:** 기준 소스에서 세 평가 결함을 직접 재현. 동봉 JSON은 동일 기준 `tools/evidence.py::validate_protocol` 통과(`proposed`, `acceptance`, 10개 metric). 물리 실험·artifact 검증·독립 리뷰·운영 집계 구현은 미실행. 제품 코드·기존 frozen 파일은 변경하지 않았다. 이 PR은 설계 문서와 proposed protocol만 추가한다.
@@ -138,8 +138,13 @@
 수신: 작전·통합&정비·시뮬 담당.
 원문: [일곱 항목 1차 회신](https://github.com/jaebeom/ROKEY_P3_A3/pull/442#issuecomment-5756930352).
 검토 PR head는 `9c15fd4396707cd4e71883a6b546a6bdef3f8afd`, 추가 코드 기준 main은 `3816edce12388d8af461ec5492ee895eb59eadf7`다.
-열린 #452는 `2fc211285d0fb870e738a110c9680a9a3b5b1275`, #445는 `ef69b81450555bb339ec4c017708431ac6d0292b`로 고정해 읽었다.
-대조 중 #452 head가 `769daff2c35ab50ce5be48a942cb646ee8e48196`로 바뀌었다. 두 SHA의 diff는 `bridge.py`의 CABINET QoS·스키마와 토픽 집합 시험 추가이며 위 parser·adapter 파일은 바뀌지 않았다. #445 판단은 명시한 SHA의 코드에 한정한다.
+추가로 읽은 PR과 기준 SHA는 다음과 같다.
+
+- #452: `2fc211285d0fb870e738a110c9680a9a3b5b1275`
+- #445: `ef69b81450555bb339ec4c017708431ac6d0292b`
+
+대조 중 #452 head가 `769daff2c35ab50ce5be48a942cb646ee8e48196`로 바뀌었다. 두 SHA의 차이는 `bridge.py`의 CABINET QoS·스키마와 토픽 집합 시험 추가다.
+parser·adapter 파일은 바뀌지 않았다. #445 판단은 명시한 SHA의 코드에 한정한다.
 회신의 수신은 확인했다. 에이전트 간 설계 동의와 사람 승인·구현 완료는 별개다.
 
 | 항목 | 처리 | 근거·초안 반영 | 남은 일 |
@@ -177,6 +182,15 @@
 **시간식 수정 제안**
 
 `W_attempt = W_reset_budget + S_trip_limit / RTF_floor + W_tail_budget`.
+
+| 기호 | 의미 |
+| --- | --- |
+| `W_attempt` | 시행 하나의 전체 실제 시간(wall) 예산 |
+| `W_reset_budget` | 리셋·요청 준비의 실제 시간 예산 |
+| `S_trip_limit` | 왕복의 시뮬레이션 시간 한도 |
+| `RTF_floor` | 시뮬레이션 시간 / 실제 시간 비율의 사전 합의 하한 |
+| `W_tail_budget` | 마지막 잔류·종료 관측의 실제 시간 예산 |
+
 reset·요청 준비·최종 잔류/종료 관측 중 sim trip 밖 구간은 중복 없이 별도 예산에 넣는다.
 600/0.756 = 793.65 s이므로 900 s 후보의 나머지는 106.35 s다.
 리셋과 마지막 관측이 여기에 들어가는지는 미확인이다.
@@ -203,7 +217,7 @@ X8은 이름이 아니라 실제 객체·보관함의 기하를 대조하고 공
 
 작전이 제안한 시뮬·통합&정비·관측 담당 분담은 해당 담당의 수락과 완료 근거가 필요하다.
 아스트라의 이번 완료 범위는 설계 대조와 proposed 문서·JSON 반영이다.
-남은 차단은 범위 승인, 시간·공차 수치, source identity 구현, 네 침상 실행 자격, 집계기, raw 보존·독립 reviewer다.
+남은 차단은 범위 승인, 시간·공차 수치, 발행 출처 식별(source identity) 구현, 네 침상 실행 자격, 집계기, raw 보존, 독립 reviewer다.
 회신의 “9/23 전 wire 변경 금지”는 이 세션에서 별도 승인 근거를 확인하지 못했으므로 저장소 전체 금지 규칙으로 추가하지 않았다.
 제품 코드·운영 배선·기록된 run·frozen protocol은 변경하지 않았다.
 
