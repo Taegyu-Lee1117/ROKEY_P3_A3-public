@@ -10,6 +10,10 @@ zone ID 규칙을 `zones.py` 의 정규식과 "같은 뜻" 으로 다시 적어 
 곧장 가서 고정물을 스친다. 둘 다 L3 에 가서야 보인다.
 
 그래서 값이 아니라 **우리 쪽 계약**만 본다. 좌표가 맞는지는 시뮬 시험이 본다.
+
+**건너뛰지 않는다.** 여기서 읽는 파일은 `sim/` 처럼 저장소 밖에 있을 수 있는 것이 아니라
+같은 저장소의 `rokey_p3_description/config/` 에 늘 있는 것이다. 없으면 그 자체가 고장이다
+(건너뛴 시험은 통과가 아니라 미실행이다).
 """
 
 import pathlib
@@ -22,78 +26,68 @@ from rokey_p3_navigation.zones import ZonesError, load_zones
 
 CONFIG = pathlib.Path(__file__).resolve().parents[2] / 'rokey_p3_description' / 'config'
 
-#: (zones 파일, routes 파일). routes 가 없는 월드는 `None` — 그때는 곧장 간다.
-WORLDS = (
-    pytest.param('zones.yaml', None, id='simworld'),
-    pytest.param('zones.emptyworld.yaml', 'routes.emptyworld.yaml', id='emptyworld'),
-)
+EMPTYWORLD_ZONES = 'zones.emptyworld.yaml'
+EMPTYWORLD_ROUTES = 'routes.emptyworld.yaml'
+#: 심월드 쪽 기본 파일. 값은 아직 자리표(좌표 미측정)라 읽히는지까지만 본다.
+SIMWORLD_ZONES = 'zones.yaml'
+
+
+def _path(name):
+    path = CONFIG / name
+    assert path.is_file(), f'{path} 가 없다. 주행 노드가 기본값으로 이 파일을 읽는다'
+    return path
 
 
 def _zones(name):
-    path = CONFIG / name
-    if not path.is_file():
-        pytest.skip(f'{path} 가 없다')
     try:
-        return load_zones(path)
+        return load_zones(_path(name))
     except (OSError, ZonesError) as exc:
         pytest.fail(f'{name} 을 주행 로더가 못 읽는다 — fleet 이 모든 GoToZone 을 거부한다: {exc}')
 
 
-@pytest.mark.parametrize(('zones_name', 'routes_name'), WORLDS)
-def test_the_shipped_zones_load(zones_name, routes_name):
-    zones = _zones(zones_name)
-    assert zones.zones, f'{zones_name} 에 zone 이 하나도 없다'
+def _emptyworld_routes():
+    zones = _zones(EMPTYWORLD_ZONES)
+    try:
+        return load_routes(_path(EMPTYWORLD_ROUTES), zones)
+    except (OSError, RoutesError) as exc:
+        pytest.fail(f'{EMPTYWORLD_ROUTES} 를 주행 로더가 못 읽는다 — 경유점 없이 곧장 간다: {exc}')
+
+
+@pytest.mark.parametrize('zones_name', (SIMWORLD_ZONES, EMPTYWORLD_ZONES))
+def test_the_shipped_zones_load(zones_name):
+    assert _zones(zones_name).zones, f'{zones_name} 에 zone 이 하나도 없다'
 
 
 def test_emptyworld_tolerances_are_positive():
     """공차 0 이면 fleet 이 arrived 를 영원히 내지 않는다. 로더는 WARN 만 내고 통과시킨다.
 
-    **심월드 `zones.yaml` 은 여기서 빼 둔다.** 그 파일은 아직 전부 0 인 자리표이고(좌표 미측정),
+    **심월드 `zones.yaml` 은 여기서 뺀다.** 그 파일은 아직 전부 0 인 자리표이고(좌표 미측정),
     그 상태를 보는 것은 `readiness` 노드의 일이다. 한 바퀴를 실제로 도는 것은 빈월드 쪽이다.
     """
-    for zone in _zones('zones.emptyworld.yaml').zones.values():
+    for zone in _zones(EMPTYWORLD_ZONES).zones.values():
         assert zone.tol_xy > 0.0, f'{zone.zone_id} 의 tol_xy 가 0 이다'
         assert zone.tol_yaw > 0.0, f'{zone.zone_id} 의 tol_yaw 가 0 이다'
 
 
 def test_emptyworld_has_the_dock_zone():
     # `dock_origin_tf` 가 이 zone 하나로 map -> odom 을 낸다. 없으면 TF 가 아예 안 나온다.
-    assert 'dock_1' in _zones('zones.emptyworld.yaml').zones
+    assert 'dock_1' in _zones(EMPTYWORLD_ZONES).zones
 
 
-@pytest.mark.parametrize(('zones_name', 'routes_name'), WORLDS)
-def test_the_shipped_routes_load_against_the_same_zones(zones_name, routes_name):
-    if routes_name is None:
-        pytest.skip(f'{zones_name} 에는 routes 파일이 없다 — 곧장 간다')
-    zones = _zones(zones_name)
-    path = CONFIG / routes_name
-    if not path.is_file():
-        pytest.skip(f'{path} 가 없다')
-    try:
-        routes = load_routes(path, zones)
-    except (OSError, RoutesError) as exc:
-        pytest.fail(f'{routes_name} 을 주행 로더가 못 읽는다 — 경유점 없이 곧장 간다: {exc}')
-    assert routes.pairs, f'{routes_name} 에 쌍이 하나도 없다'
+def test_the_shipped_emptyworld_routes_load_against_the_same_zones():
+    assert _emptyworld_routes().pairs, f'{EMPTYWORLD_ROUTES} 에 쌍이 하나도 없다'
 
 
 def test_emptyworld_route_ends_are_terminal_zones():
     # fleet 은 경유 전용 zone(door_xN·cp_x)을 목표로 받지 않는다(#285). 경로의 양 끝은 종단이어야 한다.
-    zones = _zones('zones.emptyworld.yaml')
-    path = CONFIG / 'routes.emptyworld.yaml'
-    if not path.is_file():
-        pytest.skip(f'{path} 가 없다')
-    for source, target in load_routes(path, zones).pairs:
+    for source, target in _emptyworld_routes().pairs:
         assert is_terminal(source), f'{source} 는 경유 전용이라 목표가 될 수 없다'
         assert is_terminal(target), f'{target} 는 경유 전용이라 목표가 될 수 없다'
 
 
 def test_emptyworld_has_a_route_out_of_the_dock():
     # 리셋 뒤 fleet 의 `_here` 는 도크다. 그 쌍이 없으면 첫 이동이 곧장 직선이 된다.
-    zones = _zones('zones.emptyworld.yaml')
-    path = CONFIG / 'routes.emptyworld.yaml'
-    if not path.is_file():
-        pytest.skip(f'{path} 가 없다')
-    routes = load_routes(path, zones)
+    routes = _emptyworld_routes()
     assert ('dock_1', 'load') in routes.pairs, 'dock_1 → load 쌍이 없다'
     # 빈 목록은 "곧장 가도 된다고 따져 봤다" 는 뜻이다. 그것까지 막지는 않는다.
     assert waypoints(routes, 'dock_1', 'load') is not None
