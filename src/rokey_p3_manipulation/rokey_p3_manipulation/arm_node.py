@@ -325,6 +325,10 @@ class ArmNode(Node):
         self.declare_parameter('grasp_z_offset_m', 0.0)
         self.declare_parameter('place_z_offset_m', 0.0)
         self.declare_parameter('grasp_settle_s', 0.5)
+        # 흡착을 켠 뒤 `holding=true` 를 기다리는 시간. 첫 `false` 로 닫지 않는다 —
+        # 스테이지가 붙이는 데 걸리는 지연(lap13 에서 0.55 s)이 `grasp_settle` 보다 길 수 있다.
+        # 기본 2.0 s 는 그 관측의 네 배다. 액션 시한이 위를 덮으므로 여기서 늘려도 무한정은 아니다.
+        self.declare_parameter('grasp_hold_timeout_s', 2.0)
         self.declare_parameter('release_settle_s', 0.3)
         self.declare_parameter('scan_timeout_s', 30.0)          # 계약 7절
         # 손 카메라를 인식표에서 얼마나 띄울지. QR 판독 거리는 **마스터에서 확인**한다.
@@ -392,6 +396,7 @@ class ArmNode(Node):
         self._grasp_z_offset = float(self.get_parameter('grasp_z_offset_m').value)
         self._place_z_offset = float(self.get_parameter('place_z_offset_m').value)
         self._grasp_settle = float(self.get_parameter('grasp_settle_s').value)
+        self._grasp_hold_timeout = float(self.get_parameter('grasp_hold_timeout_s').value)
         self._release_settle = float(self.get_parameter('release_settle_s').value)
         self._scan_timeout = float(self.get_parameter('scan_timeout_s').value)
         self._tag_standoff = float(self.get_parameter('tag_standoff_m').value)
@@ -916,7 +921,15 @@ class ArmNode(Node):
                 return MoveResult(False)
 
     def move_home(self, cancelled=None):
-        """홈으로. 도착하면 ARM_HOME 이벤트를 낸다."""
+        """홈으로. **경유 자세를 거쳐서** 간다. 도착하면 ARM_HOME 이벤트를 낸다.
+
+        lap13 셋째 바퀴: 작업 자세에서 홈으로 가는 직선이 막혀 `at_home` 이 계속 false 였고,
+        orchestrator 가 복귀를 46 s 기다리다 **트립 전체가 멈췄다.** 갈 길이 하나뿐이라
+        그 하나가 막히면 회복이 없다. 경유를 거치면 "작업 자세→경유" 와 "경유→홈" 두 구간이
+        되는데, 둘 다 이미 확인한 구간이다(경유를 안 켰으면 지금 동작 그대로다).
+        """
+        if not self.move_via(cancelled):
+            self.get_logger().warn('경유 자세로 못 갔다. 홈으로 곧바로 시도한다.')
         if not self.move_to(self.home_joints(), cancelled):
             return False
         self.publish_event(Event.ARM_HOME)
@@ -1512,12 +1525,19 @@ class ArmNode(Node):
         if self._gripper_command_pub is not None:
             return self._wait_for_command(goal_handle, stop, deadline, close=True)
         self.wait(self._grasp_settle, stop)
+        # `holding=false` 는 "못 붙였다" 가 아니라 **"아직 안 붙었다"** 일 수 있다.
+        # lap13: 팔이 430.133 에 흡착을 켰는데 스테이지는 0.55 s 뒤(430.683)에야 붙였고,
+        # 그 사이 `grasp_settle` 0.5 s 가 먼저 끝나 false 한 번을 보고 닫았다 — **0.05 s 모자랐다.**
+        # 도달 확인이 통과해도 공차 0.05 rad 안에서 공구가 흡착 거리 밖일 수 있어 지연은 정상이다.
+        # 그래서 첫 false 로 닫지 않고 이 시간까지 기다린다. 시한(`deadline`)은 그대로 위를 덮는다.
+        hold_limit = self.sim_now() + self._grasp_hold_timeout
         while True:
             holding = self.gripper_holding()
             if holding is True:
                 return True, perm.OUTCOME_OK, ''
-            if holding is False:
-                return False, perm.OUTCOME_GRASP_FAILED, 'holding=false'
+            if holding is False and self.sim_now() >= hold_limit:
+                return False, perm.OUTCOME_GRASP_FAILED, (
+                    f'holding=false ({self._grasp_hold_timeout:.1f}s 기다렸다)')
             if stop():
                 # unknown 으로 기다리다 시한을 넘기면 timeout 이다(계약 5절).
                 stopped, detail = self._stopped_outcome(goal_handle, deadline,
