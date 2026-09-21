@@ -130,6 +130,24 @@ class Drive(unittest.TestCase):
             self.assertTrue(ymin <= y <= ymax, f"{zone}: y {y} 가 {ymin}..{ymax} 밖이다")
 
 
+class GroundClearance(unittest.TestCase):
+    """바닥이 지면에 닿으면 마찰이 구동을 끌고, 접촉 문턱과 같으면 로그가 `near` 줄로 찬다."""
+
+    def test_it_is_above_the_physx_contact_offset(self):
+        """PhysX 기본 contactOffset 0.02. 같으면 매 스텝 `near sep=0.0200` 이 찍힌다(실습24)."""
+        self.assertGreater(A.GROUND_CLEARANCE, 0.02)
+
+    def test_the_deck_headroom_survives_it(self):
+        """위로 올릴수록 상판 밑을 지날 여유가 줄어든다. 둘 다 임시값이라 관계만 잡는다."""
+        from p3sim import layout as L
+
+        aabb = L.amr_aabb(L.full_loop_zones()["load"])
+        self.assertAlmostEqual(aabb[2][0], A.GROUND_CLEARANCE, places=9)
+
+    def test_the_body_never_starts_in_the_floor(self):
+        self.assertGreater(A.GROUND_CLEARANCE, 0.0)
+
+
 class DofIndices(unittest.TestCase):
     def test_it_finds_them_by_name_in_any_order(self):
         """위치로 집지 않는다 — 자산이나 빌드 순서가 바뀌면 자리는 바뀌어도 이름은 안 바뀐다."""
