@@ -22,6 +22,8 @@
 #                       (기본: demo 는 config/zones.yaml, emptyworld 는 config/zones.emptyworld.yaml)
 #   P3_ROUTES           경로 파일(emptyworld 만. 기본: config/routes.emptyworld.yaml)
 #   P3_UR5_ARM_PARAMS   UR5 팔 노드의 현장값 파일. **emptyworld 에서 필수**
+#   P3_SIM_SENSORS      1 이면 스테이지 --sim-sensors 와 스택의 시뮬 센서 묶음(어댑터 둘 + 팔 둘)을 같이 켠다.
+#                       주문 풀 경로가 스택·웹·스테이지에서 같아야 한다(인증의 tag_id 가 그 파일에서 나온다)
 #   P3_HEADLESS         1 이면 화면 없이 띄운다. 스테이지 --headless, 창 인자·브라우저·주기 캡처를 모두 끈다.
 #                       콘솔에 사람이 있거나 콘솔이 잠겨 있을 때 쓴다(headless 는 화면 잠금과 무관하다)
 #   P3_ISAAC_PY         Isaac python.sh(기본: $HOME/isaacsim/python.sh)
@@ -68,6 +70,7 @@ else
 fi
 P3_ROUTES=${P3_ROUTES:-$P3_REPO/src/rokey_p3_description/config/routes.emptyworld.yaml}
 P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-}
+P3_SIM_SENSORS=${P3_SIM_SENSORS:-0}     # emptyworld 만. 스테이지 --sim-sensors + 스택의 어댑터·팔 인자 넷
 P3_HEADLESS=${P3_HEADLESS:-0}
 P3_ISAAC_PY=${P3_ISAAC_PY:-$HOME/isaacsim/python.sh}
 P3_ISAAC_BRIDGE_LIB=${P3_ISAAC_BRIDGE_LIB:-$HOME/isaacsim/exts/isaacsim.ros2.bridge/jazzy/lib}
@@ -97,7 +100,14 @@ P3_ARM_TIMEOUT_S=${P3_ARM_TIMEOUT_S:-420}
 P3_STACK_TIMEOUT_S=${P3_STACK_TIMEOUT_S:-60}
 P3_WEB_TIMEOUT_S=${P3_WEB_TIMEOUT_S:-60}
 P3_DOWN_TIMEOUT_S=${P3_DOWN_TIMEOUT_S:-30}
-P3_STAGE_READY=${P3_STAGE_READY:-timeline_event type=PLAY}
+# 빈월드는 `stage ready` 를 기다린다. `timeline_event type=PLAY` 는 스폰·센서가 붙기 **전에** 나오고,
+# `ur5 spawn_settled` 는 IK 가 풀렸을 때만 나온다(시뮬 9/21). `stage ready` 는 루프 직전 조건 밖이라
+# 조각이 실패해도 반드시 나온다.
+if [[ $P3_WORLD == emptyworld ]]; then
+  P3_STAGE_READY=${P3_STAGE_READY:-stage ready}
+else
+  P3_STAGE_READY=${P3_STAGE_READY:-timeline_event type=PLAY}
+fi
 P3_ARM_READY=${P3_ARM_READY:-v2 계획 캐시: 16/16칸}
 P3_STACK_READY=${P3_STACK_READY:-orchestrator up}
 P3_NAV_READY=${P3_NAV_READY:-fleet up}
@@ -144,7 +154,9 @@ stage_cmd() {
   printf ' LD_LIBRARY_PATH=%q %q sim/standalone/pharmacy_stage.py' "$P3_ISAAC_BRIDGE_LIB" "$P3_ISAAC_PY"
   if [[ $P3_WORLD == emptyworld ]]; then
     # preset 이 full_loop·ur5 와 stand-in 0 을 같이 켠다(#244 거부에 안 걸린다). --amr 은 preset 에 없다.
+    # --sim-sensors 는 K4·K5 참값 센서다(--amr 과 --order-pool 을 요구한다. 시뮬 9/21).
     printf ' --preset emptyworld-loop --amr'
+    [[ $P3_SIM_SENSORS == 1 ]] && printf ' --sim-sensors'
   else
     printf ' --preset demo-ros-refill-v2'
   fi
@@ -192,6 +204,8 @@ stack_cmd() {
     # 실물 주행·실물 UR5 팔. 뒤 네 인자는 한 묶음이라 어긋나면 launch 가 기동 전에 멈춘다.
     printf ' use_stub_fleet:=false use_stub_arm:=false pick_notice:=false use_ur5_arm:=true ur5_arm_params_file:=%q' \
       "$P3_UR5_ARM_PARAMS"
+    # 시뮬 센서를 켜면 어댑터와 팔을 한 묶음으로 준다. 어긋나면 launch 가 기동 전에 멈춘다.
+    [[ $P3_SIM_SENSORS == 1 ]] && printf ' sim_pouches:=true sim_tag_reads:=true pouch_source:=sim scan_tag_source:=sim'
   else
     printf '%s && ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=true' "$(ros_env)"
   fi
@@ -429,7 +443,15 @@ cmd_up() {
   { tree_info; echo; } > "$P3_LOG_DIR/$STAMP-tree.txt"
   say "$(head -1 "$P3_LOG_DIR/$STAMP-tree.txt")"
   start_role stage "$(stage_cmd)"
-  wait_line stage "$P3_STAGE_READY" "$P3_STAGE_TIMEOUT_S" || { say "up 중단(stage). 띄운 것은 down 으로 내린다."; exit 4; }
+  if ! wait_line stage "$P3_STAGE_READY" "$P3_STAGE_TIMEOUT_S"; then
+    # 스테이지가 설정 오류로 거부한 것과 장면 결함을 구별해 준다(시뮬이 접두를 붙여 준다).
+    if grep -q 'sim_sensors config error:' "$(log_of stage)" 2>/dev/null; then
+      say "스테이지가 **설정 오류**로 거부했다(장면 결함이 아니다):"
+      grep -m3 'sim_sensors config error:' "$(log_of stage)" | sed 's/^/  /'
+    fi
+    say "up 중단(stage). 띄운 것은 down 으로 내린다."
+    exit 4
+  fi
   stage_flags_line
   start_capture
   start_role arm "$(arm_cmd)"
@@ -498,10 +520,10 @@ cmd_status() {
 
 cmd_env() {
   for name in P3_WORLD P3_DOMAIN P3_M0609 P3_DISPENSER_FILE P3_REPO P3_INSTALL P3_ORDER_POOL P3_ZONES \
-      P3_ROUTES P3_UR5_ARM_PARAMS P3_HEADLESS P3_ISAAC_PY \
+      P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_HEADLESS P3_ISAAC_PY \
       P3_ISAAC_BRIDGE_LIB P3_FASTDDS_PROFILE P3_WEB_PY P3_WEB_HOST P3_WEB_PORT P3_V2_SEED P3_RUN_HOST P3_LOG_DIR \
       P3_V2_GUARDED_MODULE_PATH P3_SESSION_PREFIX P3_SCREEN_SIZE P3_STAGE_ARGS P3_BROWSER P3_BROWSER_WIDTH P3_BROWSER_HEIGHT P3_WEB_QUERY \
-      P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN; do
+      P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN P3_STAGE_READY P3_ARM_READY P3_STACK_READY; do
     printf '%-20s %s\n' "$name" "${!name:-(없음)}"
   done
 }
