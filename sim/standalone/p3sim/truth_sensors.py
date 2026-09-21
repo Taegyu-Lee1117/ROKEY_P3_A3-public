@@ -164,6 +164,40 @@ def parked_zone(base_pose, zones, tol_xy, tol_yaw):
     return best[0] if best else None
 
 
+def nearest_zone_diagnosis(base_pose, zones, tol_xy, tol_yaw):
+    """제일 가까운 구역과 **왜 안 맞았는지**. `(zone_id, distance, yaw_error, reason)` 또는 None.
+
+    `parked_zone` 이 None 을 돌려주면 `tag_reads` 는 **아무것도 안 나간다** — 빈 `tag_id` 를 내면
+    orchestrator 가 스텁 태그로 비교해 인증이 거짓 통과하기 때문이다(비전 #417 4절). 그 선택은 맞다.
+    **그런데 조용하다.** lap8 이 ⑥ 도착까지 가고 ⑦ `AUTH_FAIL` 로 닫혔는데 스택에 스캔 줄이 없었고,
+    거리가 먼 것인지 yaw 가 어긋난 것인지 환자 표가 빈 것인지 **로그만으로는 갈리지 않았다.**
+
+    이 함수는 메시지를 만들지 않는다 — **부르는 쪽이 진단 줄을 찍는 데만** 쓴다. 참값의 뜻은 그대로다.
+    """
+    import math
+
+    x, y, yaw = (float(v) for v in base_pose)
+    best = None
+    for zone_id, pose in zones.items():
+        if "/" in zone_id:
+            continue
+        dx, dy = x - float(pose[0]), y - float(pose[1])
+        distance = (dx * dx + dy * dy) ** 0.5
+        error = abs((yaw - float(pose[3]) + math.pi) % (2.0 * math.pi) - math.pi)
+        if best is None or distance < best[1]:
+            best = (zone_id, distance, error)
+    if best is None:
+        return None
+    zone_id, distance, error = best
+    if distance > tol_xy:
+        reason = f"거리 {distance:.4f} > {tol_xy}"
+    elif error > tol_yaw:
+        reason = f"yaw 오차 {error:.4f} > {tol_yaw}"
+    else:
+        reason = "구역은 맞는다 — 환자 표에 그 침상이 없다"
+    return (zone_id, distance, error, reason)
+
+
 def bed_patients(order_pool_text):
     """주문 풀 본문에서 `{침상: {환자 id}}`. PyYAML 없이 읽는다(Isaac 의 python 에 없다).
 

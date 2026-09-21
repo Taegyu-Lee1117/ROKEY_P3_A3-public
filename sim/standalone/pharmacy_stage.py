@@ -1187,14 +1187,17 @@ def run(args):
                     # **놓기 오차를 잰다.** 비전의 최악 예산(야코비안 0.060 + 낙하 산포 0.04 = 0.10)이
                     # 받는 상자 ±0.09 를 넘는데, 그건 상한이지 실측이 아니다. 넓히거나 공차를 조이기 전에
                     # **회차에서 한 번 재면** 어느 쪽이 맞는지 갈린다. 빗나가서 버려진 봉투도 여기 찍힌다.
-                    if slots and speed is not None and speed <= sensorlib.POUCH_STILL_SPEED:
+                    # **속도를 못 읽어도 찍는다.** 앞의 `speed is not None` 조건을 그대로 쓰면 속도가
+                    # None 인 구성에서 이 줄이 통째로 사라진다 — lap8 에 트레이 줄이 하나도 없었던 것이
+                    # 그 모양이었다. 재는 줄은 조용하면 쓸모가 없다. 속도도 같이 찍어 둔다.
+                    if slots and (speed is None or speed <= sensorlib.POUCH_STILL_SPEED):
                         near = min(slots, key=lambda c: math.dist(world[:2], c[:2]))
                         gap = math.dist(world[:2], near[:2])
                         if gap <= 0.30 and place_log.hit():
                             log(f"pouch placed order_id={order_id} in_slot={in_zone} "
                                 f"offset_xy={gap:.4f} d=({world[0] - near[0]:+.4f}, "
                                 f"{world[1] - near[1]:+.4f}) dz={world[2] - near[2]:+.4f} "
-                                f"accept_half={accept[0] / 2.0} "
+                                f"accept_half={accept[0] / 2.0} speed={speed} "
                                 f"(비전 상한 0.10 대 실측. 넘으면 arrival_tolerance_rad 를 조인다)")
                 if not in_zone:
                     continue
@@ -1246,6 +1249,16 @@ def run(args):
                                             sensorlib.TAG_READ_RADIUS, roomlib.ZONE_TOL["tol_yaw"])
             patient = sensor_beds.get(zone_id)
             if zone_id is None or patient is None:
+                # **안 내는 것은 맞다** — 빈 `tag_id` 를 내면 인증이 거짓 통과한다(비전 #417 4절).
+                # 그런데 조용하면 lap8 처럼 ⑦ `AUTH_FAIL` 의 원인이 거리인지 yaw 인지 환자 표인지
+                # 갈리지 않는다. 메시지는 그대로 안 내고 **진단 줄만** 찍는다.
+                if tag_miss.hit():
+                    near = sensorlib.nearest_zone_diagnosis(positions, candidates,
+                                                            sensorlib.TAG_READ_RADIUS,
+                                                            roomlib.ZONE_TOL["tol_yaw"])
+                    log(f"tag_reads none base=({positions[0]:.4f}, {positions[1]:.4f}, {positions[2]:.4f}) "
+                        f"zone_id={zone_id} patient={patient} beds={sorted(sensor_beds)} "
+                        f"nearest={near} (안 내는 것이 맞다 — 빈 tag_id 는 인증을 거짓 통과시킨다)")
                 return None
             return sensorlib.tag_message(sim_now(), state["epoch"], sensor_frame, zone_id,
                                          sensorlib.patient_tag(patient))
@@ -2032,6 +2045,7 @@ def run(args):
         arm_name_warn = common.ThrottledLog(60)
         moving_warn = common.ThrottledLog(60)   # 굴러가는 봉투를 막은 것은 정상이라 가끔만 찍는다
         place_log = common.ThrottledLog(5)      # 놓기 오차. 판정이 아니라 **재는** 줄이라 자주 찍는다
+        tag_miss = common.ThrottledLog(60)      # 인식표가 안 나가는 이유. 안 내는 것 자체는 정상이다
 
         def ur5_update():
             if cell is None:
