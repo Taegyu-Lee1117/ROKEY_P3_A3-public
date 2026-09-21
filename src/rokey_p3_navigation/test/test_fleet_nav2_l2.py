@@ -18,11 +18,13 @@ CI 는 패키지 시험을 순서대로(--executor sequential) 돌리고 발견 
 import importlib.util
 import math
 import os
+import pathlib
 import threading
 import time
 from itertools import pairwise
 
 import pytest
+import yaml
 
 from rokey_p3_navigation.goal_guard import CANCEL_WAIT_S
 
@@ -133,6 +135,8 @@ class FakeWorld(Node):
         self.pose = list(start)
         self.track = [tuple(self.pose)]
         self._command = (0.0, 0.0, 0.0)
+        #: 받은 cmd_vel 전부. 가속 상한을 보려면 자세가 아니라 **명령**을 봐야 한다.
+        self.commands = []
         self._stamp = 0.0
         self.create_subscription(Twist, f'/{namespace}/cmd_vel', self._on_cmd_vel, RELIABLE)
         self._odom = self.create_publisher(Odometry, f'/{namespace}/odom', RELIABLE)
@@ -142,6 +146,17 @@ class FakeWorld(Node):
 
     def _on_cmd_vel(self, msg):
         self._command = (msg.linear.x, msg.linear.y, msg.angular.z)
+        self.commands.append(self._command)
+
+    def first_moving_command(self, timeout_s=5.0):
+        """0 이 아닌 첫 명령. 없으면 None."""
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            for command in list(self.commands):
+                if math.hypot(command[0], command[1]) > 0.0:
+                    return command
+            time.sleep(0.02)
+        return None
 
     def _step(self):
         dx, dy, dyaw = body_to_world_velocity(*self._command, self.pose[2])
@@ -440,9 +455,16 @@ routes:
 DRIVE_TIMEOUT_S = 25.0
 
 
-def waypoint_rig(request, tmp_path, routes=None):
-    params = {'motion_backend': 'waypoints', 'follower_max_linear': 0.5,
-              'follower_slow_radius': 0.3, 'follower_waypoint_tolerance': 0.15}
+def shipped_follower_params():
+    """실제로 싣는 추종 값. **여기에 숫자를 다시 적지 않는다** — 두 벌이 되면 어긋나도 아무도 안 본다."""
+    path = pathlib.Path(__file__).resolve().parents[1] / 'config' / 'navigation_params.yaml'
+    fleet = yaml.safe_load(path.read_text(encoding='utf-8'))['fleet']['ros__parameters']
+    return {name: value for name, value in fleet.items() if name.startswith('follower_')}
+
+
+def waypoint_rig(request, tmp_path, routes=None, params=None):
+    params = dict(params or {'motion_backend': 'waypoints', 'follower_max_linear': 0.5,
+                             'follower_slow_radius': 0.3, 'follower_waypoint_tolerance': 0.15})
     if routes is not None:
         path = tmp_path / 'routes.emptyworld.yaml'
         path.write_text(routes, encoding='utf-8')
@@ -530,3 +552,48 @@ def test_publishing_after_the_publisher_is_gone_does_not_raise(rig_waypoints):
     rig.fleet._cmd_vel_publisher.destroy()
     assert rig.fleet._publish_cmd_vel(Twist()) is False
     rig.fleet._publish_zero_velocity()          # 예외가 나지 않는다
+
+
+@pytest.fixture
+def rig_waypoints_shipped(request, tmp_path):
+    # 저장소에 싣는 속도·가속 값 그대로 돈다(80 % 규칙, 재범 9/21).
+    rig = waypoint_rig(request, tmp_path,
+                       params={'motion_backend': 'waypoints', **shipped_follower_params()})
+    yield rig
+    rig.close()
+
+
+def test_the_shipped_speeds_still_stop_within_two_centimetres(rig_waypoints_shipped):
+    """속도를 올려도 도착 참값이 0.02 m 안에 남는가. ⑤ 집기 여유가 이 정확도에 달려 있다(lap5).
+
+    목표 근처의 거동은 `max_linear / slow_radius` 로 정해진다. 속도를 올릴 때 감속 반경을 같이
+    올린 근거가 이 시험이다 — 비를 유지하지 않으면 도착이 공차에 묶인다(K3 L3: 0.14 m).
+    """
+    rig = rig_waypoints_shipped
+    world = rig.start_world()          # (0, 0, 0) 에서 시작한다. load 는 (1.0, 0.0, 0.0)
+    rig.wait_ready()
+    handle = rig.send('load')
+
+    status, message, _ = _result(handle, DRIVE_TIMEOUT_S)
+    assert (status, message) == (GoalStatus.STATUS_SUCCEEDED, 'arrived')
+    assert math.hypot(world.pose[0] - 1.0, world.pose[1]) <= 0.02
+
+
+def test_the_shipped_speeds_ramp_instead_of_stepping(rig_waypoints_shipped):
+    """첫 명령이 상한으로 튀지 않는가. 상판에 칸막이가 없어 봉투가 미끄러진다(재범 9/21).
+
+    스테이지의 속도 드라이브는 damping 이 커서 명령 계단을 거의 그대로 따라간다. 사슬에서
+    가속을 자르는 곳은 추종기뿐이라, 여기서 안 자르면 아무도 안 자른다.
+    """
+    rig = rig_waypoints_shipped
+    world = rig.start_world()
+    rig.wait_ready()
+    rig.send('load')
+
+    first = world.first_moving_command()
+    assert first is not None, '움직이는 cmd_vel 이 오지 않았다'
+    params = shipped_follower_params()
+    one_step = params['follower_max_accel'] / params['follower_rate_hz']
+    # 한 주기 폭이다. 주기가 밀려 두 번째 명령을 먼저 볼 수 있으니 두 주기까지 받아 준다.
+    assert math.hypot(first[0], first[1]) <= one_step * 2.0
+    assert math.hypot(first[0], first[1]) < params['follower_max_linear']
