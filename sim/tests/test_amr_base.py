@@ -325,8 +325,7 @@ class DeckRidesTheBase(unittest.TestCase):
         from p3sim import layout as L
 
         self.room = pharmacy_stage.ROOM
-        self.boxes, self.slots = L.deck_boxes(A.DECK_LOCAL_CENTRE, 5,
-                                              self.room["deck_slot_size"], self.room["deck_wall"])
+        self.boxes, self.slots = L.tray_boxes(A.ASSET_BASE_TOP_Z)
 
     def extent(self, axis):
         lows = [b.center[axis] - b.size[axis] / 2.0 for b in self.boxes]
@@ -362,15 +361,19 @@ class DeckRidesTheBase(unittest.TestCase):
             self.assertLess(reach, 0.817, f"slot {slot} at {reach:.3f}")
 
     def test_the_deck_does_not_sit_under_the_arm_column(self):
-        """팔 밑동 바로 아래에 두면 아래로 접을 때 반드시 닿는다(받침대 기둥에서 겪었다)."""
+        """팔 밑동 바로 아래에 두면 아래로 접을 때 반드시 닿는다(받침대 기둥에서 겪었다).
+
+        밑동은 이제 원점이 아니라 `ARM_MOUNT_LOCAL` 이다 — 원점에서 재면 옮기기 전 자리를 보게 된다.
+        """
         for slot in self.slots:
-            self.assertGreater(math.hypot(slot[0], slot[1]), 0.15, f"slot {slot}")
+            away = math.hypot(slot[0] - A.ARM_MOUNT_LOCAL[0], slot[1] - A.ARM_MOUNT_LOCAL[1])
+            self.assertGreater(away, 0.15, f"slot {slot}")
 
     def test_it_is_not_a_world_fixed_cuboid(self):
         source = (STANDALONE / "p3sim/amr_base.py").read_text()
         self.assertIn("UsdPhysics.CollisionAPI.Apply(cube.GetPrim())", source)
         # 상판을 만드는 함수 안에서는 FixedCuboid 를 쓰지 않는다(주석에는 왜 못 쓰는지가 적혀 있다).
-        body = source[source.index("def build_deck_on_base("):source.index("def _local_translation(")]
+        body = source[source.index("def build_tray_on_base("):source.index("def publish_tf(")]
         self.assertNotIn("FixedCuboid(", body)
 
     def test_the_slots_come_back_in_local_coordinates(self):
@@ -609,7 +612,7 @@ class CombinedTf(unittest.TestCase):
 
     def test_the_deck_slots_get_frame_prims(self):
         """상자만 있고 프레임 프림이 없으면 낼 것이 없다."""
-        self.assertIn("layout_module.DECK_FRAME_CHILD", self.source)
+        self.assertIn('UsdGeom.Xform.Define(stage, f"{tray_root}/DeckSlot{index + 1}")', self.source)
         self.assertIn('f"{ns}/deck_slot_{index + 1}"', self.source)
 
     def test_the_arm_links_are_dynamic_and_the_rest_static(self):
@@ -638,13 +641,37 @@ class HeightBudget(unittest.TestCase):
         self.assertNotAlmostEqual(A.asset_lift(), A.GROUND_CLEARANCE, places=4)
         self.assertAlmostEqual(A.asset_lift() + A.ASSET_BASE_BOTTOM_Z, A.GROUND_CLEARANCE, places=9)
 
-    def test_the_arm_base_matches_what_the_run_measured(self):
-        """회차 lap2 의 `base_pose` 0.0562 + 밑동 로컬 0.28 = 0.3362(비전의 "실제 기준")."""
-        self.assertAlmostEqual(A.arm_base_world_z(), 0.3362, places=4)
+    #: 받침을 달기 **전에 실제로 잰** 값들. 9/21 확정안으로 팔이 `ARM_MOUNT_LOCAL[2]` 만큼 올라갔지만
+    #: 실측은 실측이라 그대로 두고, 계산이 **실측 + 올림량**인지를 본다. 실측을 덮어쓰면 다음에
+    #: 높이 항이 하나 더 늘 때 어디서 틀렸는지 되짚을 근거가 사라진다.
+    MEASURED_ARM_BASE_Z = 0.3362   # lap2 `base_pose` 0.0562 + 밑동 로컬 0.28 (비전의 "실제 기준")
+    MEASURED_BELT_DZ = 0.4188      # lap3 검출 z. 봉투 월드 z 0.755 기준
 
-    def test_the_belt_pouch_dz_matches_the_observed_detection(self):
-        """lap3 의 검출 z 가 0.4188 이었다 — 계산과 같아야 센서와 예산이 같은 기준을 쓴다."""
-        self.assertAlmostEqual(0.755 - A.arm_base_world_z(), 0.4188, places=4)
+    def test_the_arm_base_is_the_measured_one_plus_the_riser(self):
+        """실측(0.3362)에 받침 올림량을 더한 값이어야 한다. 받침을 빼먹으면 0.15 가 조용히 남는다."""
+        self.assertAlmostEqual(A.arm_base_world_z(), self.MEASURED_ARM_BASE_Z + A.ARM_MOUNT_LOCAL[2], places=4)
+
+    def test_the_belt_pouch_dz_shrinks_by_exactly_the_riser(self):
+        """받침이 하는 일이 이것이다 — dz 가 줄어 팔이 덜 뻗는다(비전 9/21: 뻗은비율 86 → 78 %).
+
+        센서와 예산이 같은 기준을 쓰는지도 같이 본다: 봉투 월드 z 는 안 움직였다.
+        """
+        self.assertAlmostEqual(0.755 - A.arm_base_world_z(),
+                               self.MEASURED_BELT_DZ - A.ARM_MOUNT_LOCAL[2], places=4)
+
+    def test_the_riser_is_shorter_than_the_lift_it_gives(self):
+        """밑동(0.28)이 몸체 윗면(0.301)보다 아래라 판은 올림량보다 **짧다**. 같다고 쓰면 밑동을 뚫는다."""
+        self.assertAlmostEqual(A.riser_height(), 0.129, places=4)
+        self.assertLess(A.riser_height(), A.ARM_MOUNT_LOCAL[2])
+
+    def test_the_stop_poses_move_by_the_same_amount_the_arm_did(self):
+        """팔을 −x 로 옮긴 만큼 정차 자리를 +x 로 밀어야 **팔 밑동의 월드 자리가 그대로**다.
+
+        한쪽만 바꾸면 도달이 0.69 → 0.774 로 늘어도 아무 줄도 안 뜨고 자세만 나빠진다.
+        """
+        from p3sim import layout as L
+
+        self.assertAlmostEqual(L.ARM_MOUNT_SHIFT_X, -A.ARM_MOUNT_LOCAL[0], places=9)
 
 
 class CombinedSuction(unittest.TestCase):
@@ -774,3 +801,99 @@ class StageWiring(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TrayAndArmMount(unittest.TestCase):
+    """9/21 재범 확정안: 팔은 몸체 뒤끝 + 낮은 받침, 반대쪽 끝은 칸막이 없는 통짜 트레이.
+
+    `deck_slot_N` 은 **그 안의 고정된 놓을 자리**로 남는다 — 계약·`target_slot`·결정 28/44·zones·
+    팔 매개변수는 하나도 안 바뀐다. 바뀐 것은 형상과 정차 자리뿐이다.
+    """
+
+    def setUp(self):
+        from p3sim import layout as L
+
+        self.L = L
+        self.boxes, self.slots = L.tray_boxes(A.ASSET_BASE_TOP_Z)
+        self.source = (STANDALONE / "p3sim/amr_base.py").read_text()
+        self.stage_source = (STANDALONE / "pharmacy_stage.py").read_text()
+
+    def extent(self, axis):
+        lows = [b.center[axis] - b.size[axis] / 2.0 for b in self.boxes]
+        highs = [b.center[axis] + b.size[axis] / 2.0 for b in self.boxes]
+        return (min(lows), max(highs))
+
+    def test_the_tray_sits_on_the_body_top(self):
+        self.assertAlmostEqual(self.extent(2)[0], A.ASSET_BASE_TOP_Z, places=9)
+
+    def test_the_tray_and_the_riser_stay_inside_the_planning_footprint(self):
+        """계획 footprint 밖으로 나가면 통로 여유 계산이 틀리고 문틀에 걸린다.
+
+        **실측 bbox 가 아니라 계획 footprint 로 본다** — 받침은 몸체 뒤끝에서 0.034 넘어가지만
+        여유 규칙이 쓰는 것은 footprint 쪽이라 거기 들어 있으면 계산은 그대로 맞다.
+        """
+        half_x, half_y = (v / 2.0 for v in self.L.AMR_FOOTPRINT)
+        low_x, high_x = self.extent(0)
+        low_y, high_y = self.extent(1)
+        riser_low = A.ARM_MOUNT_LOCAL[0] - A.RISER_SIZE[0] / 2.0
+        for value in (low_x, high_x, riser_low, A.ARM_MOUNT_LOCAL[0] + A.RISER_SIZE[0] / 2.0):
+            self.assertLessEqual(abs(value), half_x, f"x {value}")
+        for value in (low_y, high_y, A.RISER_SIZE[1] / 2.0):
+            self.assertLessEqual(abs(value), half_y, f"y {value}")
+
+    def test_the_tray_does_not_overlap_the_riser(self):
+        """둘이 겹치면 PhysX 가 첫 스텝에서 밀어낸다 — 조용히 자산이 튄다."""
+        self.assertGreater(self.extent(0)[0], A.ARM_MOUNT_LOCAL[0] + A.RISER_SIZE[0] / 2.0)
+
+    def test_every_slot_is_inside_the_tray_walls(self):
+        """자리가 턱 위에 있으면 봉투가 벽에 얹힌다. 봉투 반 크기 + 낙하 산포까지 들어가야 한다."""
+        bounds = self.L.tray_inner_bounds(A.ASSET_BASE_TOP_Z)
+        margin = 0.05 + 0.04   # 봉투 긴 변의 절반 + 낙하 산포
+        for slot in self.slots:
+            for axis in (0, 1):
+                low, high = bounds[axis]
+                self.assertGreaterEqual(slot[axis] - margin, low, f"slot {slot} axis {axis}")
+                self.assertLessEqual(slot[axis] + margin, high, f"slot {slot} axis {axis}")
+
+    def test_the_slots_are_far_enough_apart_that_pouches_do_not_overlap(self):
+        """간격은 봉투 긴 변(0.10) + 낙하 산포 양쪽(±0.04) 이상이어야 한다."""
+        need = 0.10 + 2 * 0.04
+        for i, a in enumerate(self.slots):
+            for b in self.slots[i + 1:]:
+                self.assertGreaterEqual(max(abs(a[0] - b[0]), abs(a[1] - b[1])), need - 1e-9, f"{a} {b}")
+
+    def test_the_acceptance_box_is_the_spacing_not_a_wall(self):
+        """트레이에는 칸을 가르는 벽이 없다 — 받는 상자를 정하는 것은 **자리 간격**이다.
+
+        그래도 낙하 산포(±0.04)보다는 넓고, 간격보다는 좁아야 이웃 자리와 겹치지 않는다.
+        """
+        accept = self.L.TRAY["slot_accept"]
+        spacing = min(abs(a[1] - b[1]) for a in self.slots for b in self.slots if a[1] != b[1])
+        self.assertGreater(accept[1] / 2.0, 0.04)
+        self.assertLessEqual(accept[1], spacing + 1e-9)
+
+    def test_there_are_no_slot_dividers_left(self):
+        """칸 벽이 남아 있으면 lap3 의 형상 그대로다 — 위팔이 3번 칸 벽에 sep 0.010 으로 막혔다."""
+        self.assertEqual([b.name for b in self.boxes if "Slot" in b.name], [])
+
+    def test_the_stage_moves_the_arm_before_it_measures_the_shoulder(self):
+        """밑동 프레임은 어깨 프림의 자리를 **재서** 만든다. 옮기기 전에 재면 옛 자리에 박힌다."""
+        moved = self.stage_source.index("amrlib.move_arm_mount(")
+        measured = self.stage_source.index("amrlib.build_arm_base_frame(")
+        self.assertLess(moved, measured)
+
+    def test_the_mount_moves_both_the_joint_anchor_and_the_prims(self):
+        """하나만 옮기면 조용히 어긋난다 — 1 만이면 프레임이 옛 자리, 2 만이면 물리가 되돌린다."""
+        body = self.source[self.source.index("def move_arm_mount("):self.source.index("def build_arm_base_frame(")]
+        self.assertIn("GetLocalPos0Attr().Set(", body)
+        self.assertIn('name.startswith("ur_arm_")', body)
+
+    def test_the_mount_only_moves_top_level_links(self):
+        """부모와 자식을 둘 다 옮기면 두 번 밀린다."""
+        body = self.source[self.source.index("def move_arm_mount("):self.source.index("def build_arm_base_frame(")]
+        self.assertIn("GetPrimAtPath(root).GetChildren()", body)
+
+    def test_the_combined_sensor_uses_the_tray_acceptance_box(self):
+        """상판 칸 크기를 그대로 쓰면 트레이에서 맞게 놓은 봉투가 false 로 나온다."""
+        self.assertIn('roomlib.TRAY["slot_accept"] if args.amr_combined else ROOM["deck_slot_size"]',
+                      self.stage_source)

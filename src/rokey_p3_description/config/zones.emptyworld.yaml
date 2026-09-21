@@ -18,7 +18,7 @@ frame: map
 zones:
   load:
     kind: load
-    x: 3.4
+    x: 3.75
     y: 0.95
     yaw: 0.0
     tol_xy: 0.15
@@ -32,7 +32,7 @@ zones:
     tol_yaw: 0.2
   bed_a1:
     kind: bed
-    x: 12.8
+    x: 13.15
     y: -0.39
     yaw: 0.0
     tol_xy: 0.15
@@ -49,7 +49,7 @@ zones:
       yaw: 0.0
   bed_a2:
     kind: bed
-    x: 14.0
+    x: 14.35
     y: -0.39
     yaw: 0.0
     tol_xy: 0.15
@@ -66,7 +66,7 @@ zones:
       yaw: 0.0
   bed_b1:
     kind: bed
-    x: 15.2
+    x: 15.55
     y: -0.39
     yaw: 0.0
     tol_xy: 0.15
@@ -83,7 +83,7 @@ zones:
       yaw: 0.0
   bed_b2:
     kind: bed
-    x: 16.4
+    x: 16.75
     y: -0.39
     yaw: 0.0
     tol_xy: 0.15

@@ -85,12 +85,21 @@ class Schema(unittest.TestCase):
         """방향이 다르면 다른 쌍이다. 같은 쌍이 두 번 나오면 안 된다."""
         self.assertEqual(len(set(self.pairs)), len(self.pairs))
 
-    def test_the_return_leg_is_the_reverse(self):
-        """빈월드는 왕복 경로가 같다. 한쪽만 고치면 돌아오는 길이 벽을 지난다."""
+    def test_the_return_leg_is_the_reverse_of_the_shared_part(self):
+        """빈월드는 **복도·차선 구간이** 왕복 같다. 한쪽만 고치면 돌아오는 길이 벽을 지난다.
+
+        9/21 전까지는 통째로 뒤집은 것과 같았는데, 나가는 길에 **복도 중심선으로 내려서는 경유점**이
+        하나 붙으면서 갈렸다. 돌아오는 길의 끝은 `dock_1` 이고 그것이 이미 중심선 위에 있어 내려설
+        자리가 필요 없다 — 양끝이 달라진 것이지 가운데가 달라진 것이 아니다. 그래서 **가운데만** 묶는다.
+        (양끝을 포함한 여유는 `Clearance` 가 모든 쌍에 대해 따로 본다.)
+        """
+        corridor_y = L.CORRIDOR["centre_y"]
+        load_x = L.full_loop_zones()["load"][0]
         for bed in L.bed_zones():
             out = self.pairs[("load", bed)]
             back = self.pairs[(bed, "dock_1")]
-            self.assertEqual(back, list(reversed(out)), bed)
+            self.assertEqual(out[0], (load_x, corridor_y), f"{bed}: 내려서는 경유점이 첫 자리여야 한다")
+            self.assertEqual(back, list(reversed(out[1:])), bed)
 
     def test_every_bed_leg_goes_through_the_travel_lane(self):
         """정차선으로 곧장 달리면 보관함 줄과 0.12 m 로 나란히 간다(주행 9/21 ②)."""
@@ -195,8 +204,12 @@ class DockingAtTheLoadPose(unittest.TestCase):
         belt_start = pharmacy_stage.room(args)["belt_start"]
         end_x = 1.35 + args.belt_length
         pouch = (end_x - args.end_zone, belt_start[1], 0.75 + args.pouch_size[2] / 2.0)
-        x, y, _z, _yaw = self.zones["load"]
-        shoulder = (x, y, A.shoulder_world_z())
+        # **AMR 중심이 아니라 어깨의 자리**로 잰다. 9/21 확정안에서 팔이 몸체 뒤끝으로 갔고(로컬 −0.35)
+        # 정차 자리는 그만큼 앞으로 밀렸다 — 둘 중 하나만 반영하면 0.35 가 조용히 틀린다.
+        # 정차 yaw 는 0 이라 로컬 x 가 월드 x 다.
+        x, y, _z, yaw = self.zones["load"]
+        self.assertAlmostEqual(yaw, 0.0, places=9, msg="yaw 가 0 이 아니면 아래 덧셈이 성립하지 않는다")
+        shoulder = (x + A.ARM_MOUNT_LOCAL[0], y + A.ARM_MOUNT_LOCAL[1], A.shoulder_world_z())
         reach = math.dist(shoulder, pouch)
         self.assertLess(reach, 0.817, f"도달 밖이다: {reach:.3f}")
         self.assertLess(reach / 0.817, 0.92, f"편 길이의 {reach / 0.817:.0%} — 오차가 커지는 구간이다")
@@ -240,8 +253,12 @@ class Footprint(unittest.TestCase):
         self.assertGreater(L.amr_required_clearance(), L.amr_turn_radius())
 
     def test_the_follower_allowance_is_the_drive_sessions_number(self):
-        """주행 9/21: 모서리 자르기 0.05 + 한 주기 이동량 0.015. v0 추종기 기준이다."""
-        self.assertAlmostEqual(L.FOLLOWER_ALLOWANCE, 0.065, places=6)
+        """주행 9/21 오후(PR #453 `400f706e`): 공차 0.05 + `v^2/2a` 0.10 + 한 주기 0.02 = 0.17.
+
+        80 % 속도 지시로 가속 상한이 생기면서 0.065 에서 올랐다. **이 값은 주행이 정한다** —
+        여기서 내가 줄이면 여유가 있는 것처럼 보이고 실제로는 꺾임에서 바깥으로 나간다.
+        """
+        self.assertAlmostEqual(L.FOLLOWER_ALLOWANCE, 0.17, places=6)
 
     def test_the_corridor_is_wide_enough_for_the_base_to_turn(self):
         need = 2.0 * L.amr_required_clearance()

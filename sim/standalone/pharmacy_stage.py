@@ -766,14 +766,17 @@ def run(args):
                         amrlib.build(stage, AMR_ROOT, start_xy)
                         art_path = f"{AMR_ROOT}/root_joint"
                     if args.amr_combined:
+                        # 9/21 재범 확정안: 팔은 몸체 뒤끝 + 낮은 받침, 반대쪽 끝은 통짜 트레이.
+                        # **밑동 프레임보다 먼저** 옮긴다 — 프레임은 어깨 프림의 자리를 재서 만들기 때문에
+                        # 옮기기 전에 재면 옛 자리에 박힌다.
+                        amrlib.move_arm_mount(stage, AMR_ROOT, log=log)
                         # 팔 밑동 프레임은 자산에 링크가 없어 우리가 만든다. **원점은 어깨에서 재고**
                         # 축은 UR URDF base_link 관례를 따른다(비전 9/21) — 몸체 원점에 얹으면
                         # 장착 오프셋만큼 조용히 어긋난다.
                         amrlib.build_arm_base_frame(stage, AMR_ROOT, log)
-                        # 상판은 베이스 링크의 자식 충돌체로 얹는다 — 월드 고정이면 AMR 이 가도 남는다.
-                        amr_slots, _deck_root, amr_deck_frames = amrlib.build_deck_on_base(
-                            stage, AMR_ROOT, roomlib, ROOM["deck_slot_size"], ROOM["deck_wall"],
-                            args.deck_count, log=log)
+                        # 트레이도 베이스 링크의 자식 충돌체로 얹는다 — 월드 고정이면 AMR 이 가도 남는다.
+                        amr_slots, _tray_root, amr_deck_frames = amrlib.build_tray_on_base(
+                            stage, AMR_ROOT, roomlib, log=log)
                     amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log, articulation_path=art_path)
                     if args.amr_combined:
                         # 합본 팔의 흡착. 받침대 셀이 없으므로 `/amr_1/gripper/*` 의 작성자·수신자가 여기다.
@@ -1177,7 +1180,9 @@ def run(args):
                     continue
                 in_zone = sensorlib.in_belt_end(world, end)
                 if not in_zone:
-                    in_zone = any(sensorlib.in_slot(world, slot, ROOM["deck_slot_size"]) for slot in slots)
+                    # 합본은 트레이라 받는 상자가 다르다 — 칸 벽이 없어 **자리 간격**이 경계를 정한다.
+                    accept = roomlib.TRAY["slot_accept"] if args.amr_combined else ROOM["deck_slot_size"]
+                    in_zone = any(sensorlib.in_slot(world, slot, accept) for slot in slots)
                 if not in_zone:
                     continue
                 if amr is not None and args.amr_combined:

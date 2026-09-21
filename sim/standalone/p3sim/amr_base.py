@@ -58,6 +58,23 @@ ARM_BASE_YAW = math.pi
 ASSET_SHOULDER_Z = 0.369159      # 어깨 원점 높이 → 밑동은 여기서 d1 내린 0.28
 ASSET_BASE_TOP_Z = 0.301         # base_link 윗면. 상판을 여기에 얹는다
 ASSET_BASE_BOTTOM_Z = -0.0262    # 바퀴가 링크 원점보다 아래로 내려간다
+#: 팔을 `base_link` 로컬에서 이만큼 옮긴다 (dx, dy, dz). 9/21 재범 확정안.
+#:
+#: **x** — 팔을 몸체 뒤끝으로 보내 반대쪽 끝을 통짜 트레이에 내준다. 어느 끝인지는 기하가 정했다:
+#: 적재 자리에서 벨트는 로컬 −x 쪽(−0.60)이라 팔이 +x 끝이면 봉투까지 0.95 로 사거리 밖이다.
+#: 그래서 −x 다. 정차 자리는 `layout.ARM_MOUNT_SHIFT_X` 로 **같은 만큼 앞으로 민다** — 그러면
+#: 팔 밑동의 월드 자리가 옮기기 전과 같아 도달·자세 계산이 전부 그대로 유지된다.
+#: **z** — 재범이 그린 "낮고 넓은 받침" 0.15. 밑동이 0.28 → 0.43, 어깨가 0.369 → 0.519 다.
+#: dz 가 줄어 팔이 덜 뻗는다(비전 9/21: 벨트 sin|q3| 0.967→0.999·뻗은비율 86→78 %,
+#: 보관함 0.912→0.988·92→85 %). 받침을 뺀 채 x 만 옮기면 이 이득이 사라진다.
+ARM_MOUNT_LOCAL = (-0.35, 0.0, 0.15)
+#: 받침 판의 (가로, 세로). 높이는 몸체 윗면에서 새 밑동 높이까지라 계산해서 쓴다 —
+#: 밑동이 몸체 윗면보다 **아래**(0.28 < 0.301)에 있어서 판 높이(0.129)와 올림량(0.15)이 다르다.
+#: 0.30 x 0.30 은 몸체 뒤끝에서 0.034 넘어가지만 계획 footprint(1.10) 안이라 여유 규칙은 그대로다.
+#: 비전이 이 치수로 네 동작을 다 확인했다(9/21) — 받침대 UR5 의 기둥과 달리 팔이 이 높이로 안 내려간다.
+RISER_SIZE = (0.30, 0.30)
+#: 트레이를 얹는 링크와, 트레이 안에 남는 놓을 자리 수. 프레임 이름은 `deck_slot_1..N` 그대로다.
+TRAY_SLOT_COUNT = 3
 #: 상판을 base_link 기준 어디에 둘지 (x, y, z). z 는 윗면 + 상판 절반 두께.
 #: y 를 한쪽으로 밀어 팔 밑동(로컬 원점) 아래를 비운다 — 받침대 구성에서 기둥에 팔이 걸렸던 것과 같은 이유다.
 #: y 는 몸체 반폭(0.397) − 상판 반폭(0.085) = 0.312 까지 뺄 수 있다. 0.30 은 그 안에서 **팔 스윕에서
@@ -85,13 +102,27 @@ def asset_lift():
 
 
 def shoulder_world_z():
-    """정차 상태에서 어깨의 **월드 z**. 도달 예산의 기준점이다."""
-    return asset_lift() + ASSET_SHOULDER_Z
+    """정차 상태에서 어깨의 **월드 z**. 도달 예산의 기준점이다.
+
+    받침(`ARM_MOUNT_LOCAL[2]`)을 **포함한다** — 자산 그대로의 0.369 가 아니라 0.519 다. 9/21 에
+    `GROUND_CLEARANCE` 와 `asset_lift()` 를 섞어 써서 어깨가 2.6 cm 낮게 잡혔던 것과 같은 자리라,
+    높이를 더하는 항이 늘 때마다 여기 하나로 모은다.
+    """
+    return asset_lift() + ASSET_SHOULDER_Z + ARM_MOUNT_LOCAL[2]
 
 
 def arm_base_world_z():
     """정차 상태에서 팔 밑동(`ur_arm_base_link`)의 **월드 z**. 비전 표의 "실제 기준" 이 이것이다."""
-    return asset_lift() + ASSET_SHOULDER_Z - UR5_D1
+    return shoulder_world_z() - UR5_D1
+
+
+def riser_height():
+    """받침 판의 높이(m). 몸체 윗면에서 **새 밑동 높이**까지다.
+
+    올림량(0.15)과 **다른 값이다** — 자산의 밑동(0.28)이 몸체 윗면(0.301)보다 0.021 아래에 있어서
+    그만큼 짧다. 둘을 같다고 쓰면 판이 밑동을 2.1 cm 뚫고 올라온다.
+    """
+    return ASSET_SHOULDER_Z - UR5_D1 + ARM_MOUNT_LOCAL[2] - ASSET_BASE_TOP_Z
 
 #: 몸체 바닥과 지면 사이 틈(m). **0 이면 안 된다** — 상자 바닥이 지면에 정확히 닿으면 PhysX 가 지지 접촉을
 #: 만들고 그 마찰이 prismatic 드라이브를 끈다(실습24-pre: 명령 대비 97–99 %, 띄운 뒤 100.7 %).
@@ -275,6 +306,110 @@ def reference(stage, root, usd_path, origin_xy, limits=None, drive=None, log=pri
     return (roots[0] if roots else root, root, list(JOINT_NAMES))
 
 
+def _shift_prim(stage, path, offset):
+    """프림의 로컬 평행이동에 `offset` 을 더한다. 반환 (before, after) 또는 None.
+
+    자산이 어떤 xform op 를 쓰는지 모르므로 **있는 translate op 를 찾아 더하고**, 없으면 만든다.
+    통째로 다시 쓰지 않는 이유는 op 순서를 모른 채 덮으면 회전이 날아가기 때문이다.
+    """
+    from pxr import Gf, UsdGeom
+
+    prim = stage.GetPrimAtPath(path)
+    if not prim.IsValid():
+        return None
+    xformable = UsdGeom.Xformable(prim)
+    for op in xformable.GetOrderedXformOps():
+        if op.GetOpType() == UsdGeom.XformOp.TypeTranslate:
+            before = op.Get()
+            before = (0.0, 0.0, 0.0) if before is None else tuple(float(v) for v in before)
+            after = tuple(b + o for b, o in zip(before, offset, strict=True))
+            op.Set(Gf.Vec3d(*after) if op.GetPrecision() == UsdGeom.XformOp.PrecisionDouble
+                   else Gf.Vec3f(*after))
+            return (before, after)
+    UsdGeom.XformCommonAPI(xformable).SetTranslate(Gf.Vec3d(*offset))
+    return ((0.0, 0.0, 0.0), tuple(float(v) for v in offset))
+
+
+def _joint_for_child(stage, root, link_name):
+    """`body1` 이 `link_name` 링크인 관절. 관절 **이름**을 모를 때 자식 링크로 찾는다."""
+    from pxr import Usd, UsdPhysics
+
+    for prim in Usd.PrimRange(stage.GetPrimAtPath(root), Usd.TraverseInstanceProxies()):
+        if not prim.IsA(UsdPhysics.Joint):
+            continue
+        joint = UsdPhysics.Joint(prim)
+        targets = [str(t) for t in joint.GetBody1Rel().GetTargets()]
+        if any(t.rsplit("/", 1)[-1] == link_name for t in targets):
+            return joint
+    return None
+
+
+def move_arm_mount(stage, root, offset=None, log=print):
+    """팔을 `base_link` 안에서 `offset` 만큼 통째로 옮기고, 그 밑에 받침 판을 세운다.
+
+    9/21 재범 확정안이다 — 팔은 뒤끝, 반대쪽 끝은 통짜 트레이. **`build_arm_base_frame` 보다 먼저**
+    불러야 한다. 밑동 프레임은 어깨 프림의 자리를 **재서** 만드는데, 옮기기 전에 재면 옛 자리에 박힌다.
+
+    **두 군데를 같은 값으로 옮긴다**(자산 참조 때와 같은 이유):
+      1. 어깨 관절의 `localPos0` — PhysX 가 실제로 푸는 값
+      2. `ur_arm_*` 링크 프림 전부 — 물리가 돌기 전의 자세와, 우리가 재서 쓰는 값
+    하나만 옮기면 **조용히 어긋난다**: 1 만 옮기면 밑동 프레임이 옛 자리에 서고, 2 만 옮기면 물리가
+    첫 스텝에서 팔을 원점으로 되돌린다. 실제로 맞았는지는 맥마클2 의 어깨 월드 자세 탐침이 본다.
+
+    반환 (옮긴 링크 수, 관절 경로 또는 None).
+    """
+    from pxr import Gf, UsdGeom, UsdPhysics
+
+    offset = tuple(float(v) for v in (offset or ARM_MOUNT_LOCAL))
+    parent = f"{root}/{DECK_PARENT_LINK}"
+    if not stage.GetPrimAtPath(parent).IsValid():
+        log(f"WARN amr arm_mount not moved: {parent} is missing")
+        return (0, None)
+
+    joint = _joint_for_child(stage, root, SHOULDER_LINK)
+    joint_path = None
+    if joint is None:
+        log(f"WARN amr arm_mount joint not found for child={SHOULDER_LINK}; "
+            "프림만 옮기면 물리가 첫 스텝에서 되돌린다")
+    else:
+        joint_path = str(joint.GetPrim().GetPath())
+        before = joint.GetLocalPos0Attr().Get()
+        before = (0.0, 0.0, 0.0) if before is None else tuple(float(v) for v in before)
+        after = tuple(b + o for b, o in zip(before, offset, strict=True))
+        joint.GetLocalPos0Attr().Set(Gf.Vec3f(*after))   # pin_world_joints 와 같은 정밀도로 쓴다
+        log(f"amr arm_mount joint={joint_path} local_pos0={tuple(round(v, 6) for v in before)}"
+            f"->{tuple(round(v, 6) for v in after)}")
+
+    # 링크 프림 전부. **root 바로 아래 것만** 옮긴다 — 부모와 자식을 둘 다 옮기면 두 번 밀린다.
+    moved = []
+    for prim in stage.GetPrimAtPath(root).GetChildren():
+        name = prim.GetName()
+        if not name.startswith("ur_arm_"):
+            continue
+        shifted = _shift_prim(stage, str(prim.GetPath()), offset)
+        if shifted is not None:
+            moved.append((name, shifted[1]))
+    if not moved:
+        log(f"WARN amr arm_mount moved 0 links under {root} (이름이 ur_arm_* 가 아니거나 계층이 다르다)")
+
+    # 받침 판. 몸체 윗면에서 새 밑동 높이까지다(riser_height: 올림량과 다른 값이다).
+    height = riser_height()
+    cube = UsdGeom.Cube.Define(stage, f"{parent}/ArmRiser")
+    cube.CreateSizeAttr(1.0)
+    xform = UsdGeom.Xformable(cube)
+    xform.AddTranslateOp().Set((offset[0], offset[1], ASSET_BASE_TOP_Z + height / 2.0))
+    xform.AddScaleOp().Set((float(RISER_SIZE[0]), float(RISER_SIZE[1]), float(height)))
+    cube.CreateDisplayColorAttr([(0.45, 0.45, 0.50)])
+    UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
+
+    log(f"amr arm_mount offset={tuple(round(v, 4) for v in offset)} links={len(moved)} "
+        f"names={[m[0] for m in moved]} riser={RISER_SIZE}x{round(height, 4)} "
+        f"shoulder_local_z={round(ASSET_SHOULDER_Z + offset[2], 6)} "
+        f"arm_base_local_z={round(ASSET_SHOULDER_Z + offset[2] - UR5_D1, 6)} "
+        f"(정차 자리는 layout.ARM_MOUNT_SHIFT_X 로 같은 만큼 앞으로 밀려 있다)")
+    return (len(moved), joint_path)
+
+
 def build_arm_base_frame(stage, root, log=print):
     """팔 밑동 프레임 프림을 만든다. **원점은 재서 넣고, 축만 우리가 고른다**(비전 9/21).
 
@@ -319,28 +454,31 @@ def build_arm_base_frame(stage, root, log=print):
     return (path, origin)
 
 
-def build_deck_on_base(stage, root, layout_module, slot_size, wall, count, centre=None, log=print):
-    """상판 칸을 **베이스 링크의 자식 충돌체**로 얹는다. 반환 (칸 중심들, 프림 경로).
+def build_tray_on_base(stage, root, layout_module, log=print):
+    """상판 다섯 칸 대신 **통짜 트레이 하나**를 `base_link` 의 자식 충돌체로 얹는다.
+    반환 (칸 중심들, 트레이 프림 경로, 프레임 경로들).
+
+    9/21 재범 확정안. 칸막이가 없어져 상판 자기 충돌 쌍이 사라진다 — lap3 에서 위팔이 3번 칸 벽에
+    sep 0.010 로 막혔던 그 형상이다. `deck_slot_N` 프레임은 트레이 **안의 고정된 놓을 자리**로 남으므로
+    계약·`target_slot`·결정 28/44·zones·팔 매개변수는 하나도 안 바뀐다.
 
     `scene.build_boxes` 의 `FixedCuboid` 는 **월드에 고정**이라 쓸 수 없다 — AMR 이 움직여도 그 자리에
-    남는다. 그래서 여기서는 강체를 새로 만들지 않고 `base_link` 아래에 충돌 큐브만 붙인다.
-    그러면 상판이 베이스와 한 몸이 되고 질량·관성도 거기 더해진다(주행이 경고한 그것).
+    남는다. 그래서 강체를 새로 만들지 않고 `base_link` 아래에 충돌 큐브만 붙인다.
 
     칸 중심은 **base_link 로컬 좌표**로 돌려준다. 세계 좌표가 필요하면 부르는 쪽이 변환한다 —
     빌드 때 세계 좌표를 굳히면 AMR 이 움직인 뒤 판정이 틀린다(`ur5_cell.slot_centres` 와 같은 이유).
     """
     from pxr import UsdGeom, UsdPhysics
 
-    centre = centre or DECK_LOCAL_CENTRE
     parent = f"{root}/{DECK_PARENT_LINK}"
     if not stage.GetPrimAtPath(parent).IsValid():
-        log(f"WARN amr deck not built: {parent} is missing")
-        return ([], None)
-    boxes, slots = layout_module.deck_boxes(centre, count, slot_size, wall)
-    deck_root = f"{parent}/Deck"
-    UsdGeom.Xform.Define(stage, deck_root)
+        log(f"WARN amr tray not built: {parent} is missing")
+        return ([], None, [])
+    boxes, slots = layout_module.tray_boxes(ASSET_BASE_TOP_Z)
+    tray_root = f"{parent}/Tray"
+    UsdGeom.Xform.Define(stage, tray_root)
     for box in boxes:
-        cube = UsdGeom.Cube.Define(stage, f"{deck_root}/{box.name}")
+        cube = UsdGeom.Cube.Define(stage, f"{tray_root}/{box.name}")
         cube.CreateSizeAttr(1.0)
         xform = UsdGeom.Xformable(cube)
         xform.AddTranslateOp().Set(tuple(float(v) for v in box.center))
@@ -348,28 +486,22 @@ def build_deck_on_base(stage, root, layout_module, slot_size, wall, count, centr
         cube.CreateDisplayColorAttr([tuple(box.color)])
         if box.kind == "fixed":
             UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
-    # 칸마다 프레임 프림. `deck_slot_N` 의 원점은 **칸 바닥 윗면 중심**이다(결정 23) — 바닥 큐브가
-    # 두께 `wall` 로 눌려 있으므로 로컬 z +0.5 가 그 면이다(받침대의 `ur5_cell` 과 같은 방식).
-    from . import layout as _layoutmod  # noqa: F401  (DECK_FRAME_CHILD 를 쓰는 곳을 분명히 한다)
-
+    # 자리마다 프레임 프림. 이름은 `deck_slot_N` 그대로다 — 트레이로 바뀐 것은 **형상**이지 계약이 아니다.
+    # 원점은 결정 23 그대로 "봉투가 놓이는 면" = 트레이 **바닥 윗면**의 그 자리 중심이다.
     frames = []
-    for index in range(count):
-        floor = f"{deck_root}/DeckSlot{index + 1}Floor"
-        if not stage.GetPrimAtPath(floor).IsValid():
-            log(f"WARN amr deck frame missing floor {floor}")
-            continue
-        top = UsdGeom.Xform.Define(stage, f"{floor}/{layout_module.DECK_FRAME_CHILD}")
-        top.AddTranslateOp().Set((0.0, 0.0, 0.5))
-        frames.append(str(top.GetPath()))
-    # 밑동 축이 Rz(pi) 라 **밑동 기준으로는 x·y 부호가 뒤집힌다** — 칸 번호도 x 축에서 역순으로 보인다
+    for index, slot in enumerate(slots):
+        xform = UsdGeom.Xform.Define(stage, f"{tray_root}/DeckSlot{index + 1}")
+        xform.AddTranslateOp().Set(tuple(float(v) for v in slot))
+        frames.append(str(xform.GetPath()))
+    # 밑동 축이 Rz(pi) 라 **밑동 기준으로는 x·y 부호가 뒤집힌다** — 자리 번호도 x 축에서 역순으로 보인다
     # (비전 9/21). 팔은 TF 로 받으니 저절로 맞지만 사람이 로그를 읽을 때 헷갈리는 자리라 같이 찍는다.
-    shoulder_distance = [round(((s[0]) ** 2 + (s[1]) ** 2 + (s[2] - ASSET_SHOULDER_Z) ** 2) ** 0.5, 4)
-                         for s in slots]
-    log(f"amr deck parent={parent} local_centre={tuple(round(v, 4) for v in centre)} count={count} "
-        f"boxes={len(boxes)} slots_local={[tuple(round(v, 4) for v in s) for s in slots]} "
-        f"shoulder_distance={shoulder_distance} frames={len(frames)} "
-        f"(밑동 기준으로는 x·y 부호가 뒤집힌다)")
-    return (slots, deck_root, frames)
+    shoulder_z = ASSET_SHOULDER_Z + ARM_MOUNT_LOCAL[2]
+    distance = [round(((s[0] - ARM_MOUNT_LOCAL[0]) ** 2 + (s[1] - ARM_MOUNT_LOCAL[1]) ** 2
+                       + (s[2] - shoulder_z) ** 2) ** 0.5, 4) for s in slots]
+    log(f"amr tray parent={parent} boxes={len(boxes)} slots_local={[tuple(round(v, 4) for v in s) for s in slots]} "
+        f"shoulder_distance={distance} frames={len(frames)} inner={layout_module.TRAY['inner']} "
+        f"lip={layout_module.TRAY['lip']} (밑동 기준으로는 x·y 부호가 뒤집힌다)")
+    return (slots, tray_root, frames)
 
 
 def publish_tf(stage, root, graph_path, deck_frames, namespace="/amr_1", log=print):
