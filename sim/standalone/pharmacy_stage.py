@@ -742,6 +742,7 @@ def run(args):
             return (x, y, z + args.room_canister_size[2] / 2.0)
         canisters = None
         amr = None
+        amr_suction = None
         amr_slots = []   # 합본 상판의 칸 중심(base_link 로컬). 세계 좌표는 쓸 때 변환한다
         zones_state = {"paths": []}
         if not args.no_room:
@@ -773,6 +774,11 @@ def run(args):
                             stage, AMR_ROOT, roomlib, ROOM["deck_slot_size"], ROOM["deck_wall"],
                             args.deck_count, log=log)
                     amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log, articulation_path=art_path)
+                    if args.amr_combined:
+                        # 합본 팔의 흡착. 받침대 셀이 없으므로 `/amr_1/gripper/*` 의 작성자·수신자가 여기다.
+                        amr_suction = amrlib.Suction(stage, AMR_ROOT, args.ur5_tcp_offset, args.suck_distance, log)
+                        log(f"amr suction tcp_link={amrlib.TCP_PARENT_LINK} offset={tuple(args.ur5_tcp_offset)} "
+                            f"limit={args.suck_distance} (wrist_3 == tool0 이라 프림 자세를 그대로 쓴다)")
                     log(f"amr built root={AMR_ROOT} start_xy={start_xy} joints={list(amrlib.JOINT_NAMES)} "
                         f"source={'usd:' + args.amr_combined if args.amr_combined else 'box'} articulation={art_path}")
                 if layout.get("full_loop"):
@@ -1368,6 +1374,8 @@ def run(args):
                 if getattr(cell, "home_positions", None) is not None:
                     trace.mark("ur5.set_joint_positions")
                     cell.robot.set_joint_positions(cell.home_positions)
+            if amr_suction is not None:
+                amr_suction.suck(False, None)
             if amr is not None:  # K2: 3축을 출발 자세로. 속도 드라이브라 위치를 직접 쓴다
                 trace.mark("amr.reset")
                 amr.reset()
@@ -2183,9 +2191,19 @@ def run(args):
                     ros_refill_update(closed)
             else:
                 selfdemo_update()
+            if amr_suction is not None:
+                amr_suction.follow()   # 붙잡은 봉투를 TCP 에 붙여 옮긴다(텔레포트 추종)
             if amr is not None and amr_ros is not None and cell is None and amr.arm_indices:
                 # 합본의 팔: /amr_1/arm/joint_command 의 위치 목표를 같은 articulation 에 적용한다.
-                targets, _closed = amr_ros.take()
+                targets, closed_amr = amr_ros.take()
+                if amr_suction is not None and closed_amr is not None and closed_amr != amr_suction.holding():
+                    if closed_amr:
+                        candidates = [pool_objects[index] for index in state["carried"]]
+                        if state["pouch"] is not None and state["pouch"] not in candidates:
+                            candidates.append(state["pouch"])
+                        amr_suction.suck_nearest(candidates)
+                    else:
+                        amr_suction.suck(False, None)
                 if targets:
                     applied, unknown = amr.apply_arm_positions(targets)
                     if unknown:
@@ -2237,6 +2255,9 @@ def run(args):
                 names, ordered, vel = amr.read_all()
                 if ordered is not None:
                     amr_ros.publish_amr_states(sim_now(), names, ordered, vel)
+                if amr_suction is not None:
+                    # 작성자가 0 이면 팔이 unknown 으로 시한까지 기다린다(작전 9/21, #444 F02).
+                    amr_ros.publish_holding(amr_suction.holding())
                 next_amr_states = common.next_publish_time(next_amr_states, now, amrlib.COMMAND_HZ)
             if args.gripper_command_seq and ros is not None and cell is not None and now >= next_gripper:
                 ros.publish(bridge.GRIPPER_STATE, bridge.encode(

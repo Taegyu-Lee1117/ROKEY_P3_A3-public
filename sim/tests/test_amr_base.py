@@ -590,6 +590,49 @@ class CombinedArgumentName(unittest.TestCase):
         self.assertIn("ridgeback_ur5.usd", source)
 
 
+class CombinedSuction(unittest.TestCase):
+    """합본 경로에 흡착이 **없었다.** 받침대 셀에 달려 있는데 합본은 그 셀을 안 만든다(9/21).
+
+    그대로 뒀으면: 팔은 봉투까지 가고, 집히지 않고, `/amr_1/gripper/holding` 의 **작성자가 0** 이라
+    팔이 unknown 으로 시한까지 기다린다(#444 F02). ③ 적재가 거기서 선다.
+    """
+
+    def setUp(self):
+        self.source = (STANDALONE / "p3sim/amr_base.py").read_text()
+        self.stage_source = (STANDALONE / "pharmacy_stage.py").read_text()
+
+    def test_the_tcp_comes_from_the_prim_not_from_a_second_fk(self):
+        """비전이 `wrist_3 == tool0` 을 역산했다. FK 를 또 풀면 푸는 쪽이 둘이 되어 어긋날 수 있다."""
+        self.assertIn("f\"{self.root}/{TCP_PARENT_LINK}\"", self.source)
+        suction = self.source[self.source.index("class Suction:"):self.source.index("class Runtime:")]
+        self.assertNotIn("solver", suction)
+        self.assertNotIn("Lula", suction)
+
+    def test_a_miss_is_logged_not_silently_attached(self):
+        """닿지 않았는데 붙이면 P32(흡착 실패해도 놓기를 계속)와 같은 구멍이 합본에서 되풀이된다."""
+        self.assertIn("amr suction miss distance=", self.source)
+        self.assertIn("amr suction miss target=none", self.source)
+
+    def test_holding_is_published(self):
+        """작성자가 0 이면 팔이 unknown 으로 시한까지 기다린다."""
+        self.assertIn("amr_ros.publish_holding(amr_suction.holding())", self.stage_source)
+
+    def test_the_held_pouch_follows_the_tcp(self):
+        self.assertIn("amr_suction.follow()", self.stage_source)
+
+    def test_reset_releases_it(self):
+        """리셋 뒤에도 붙어 있으면 다음 바퀴가 봉투를 들고 시작한다."""
+        self.assertIn("amr_suction.suck(False, None)", self.stage_source)
+
+    def test_it_is_only_built_for_the_combined_asset(self):
+        """받침대 구성은 자기 흡착이 있다. 둘 다 만들면 작성자가 둘이 된다."""
+        self.assertIn("if args.amr_combined:\n                        # 합본 팔의 흡착", self.stage_source)
+
+    def test_the_attach_is_recorded_as_virtual(self):
+        """물리적 파지가 아니다. 그렇게 적어 두지 않으면 나중에 파지 성능으로 읽힌다."""
+        self.assertIn("가상 부착(텔레포트 추종)", self.source)
+
+
 class DofIndices(unittest.TestCase):
     def test_it_finds_them_by_name_in_any_order(self):
         """위치로 집지 않는다 — 자산이나 빌드 순서가 바뀌면 자리는 바뀌어도 이름은 안 바뀐다."""

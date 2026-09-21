@@ -434,6 +434,113 @@ def clamp_to_limits(positions, limits=None):
     return (min(max(x, xmin), xmax), min(max(y, ymin), ymax), wrap_angle(yaw))
 
 
+class Suction:
+    """합본 팔의 흡착. 받침대 셀(`ur5_cell`)의 것과 **같은 규칙**이고, TCP 를 얻는 방법만 다르다.
+
+    받침대는 Lula FK 로 TCP 를 구한다(IK 가 푸는 프레임과 같아야 하므로). 합본에서는 스테이지가 IK 를
+    풀지 않고 **팔 노드가 푼다.** 그리고 비전이 자세 세 벌로 `wrist_3_link` 와 팔 기구학 끝점(`tool0`)이
+    **항등**임을 역산했다(9/21). 그래서 **프림 자세를 그대로 TCP 기준으로 쓴다** — FK 를 다시 풀 이유가 없고,
+    푸는 쪽이 둘이면 그 둘이 어긋날 수 있다.
+
+    붙이는 것은 받침대와 같이 **가상 부착(텔레포트 추종)** 이다. 물리적 파지가 아니고, 그렇게 기록한다.
+    """
+
+    def __init__(self, stage, root, tcp_offset, suck_distance, log=print):
+        self.stage = stage
+        self.root = root
+        self.tcp_offset = tuple(float(v) for v in tcp_offset)
+        self.suck_distance = float(suck_distance)
+        self.log = log
+        self.held = None
+        self._prim = None
+
+    def tcp(self):
+        """(TCP xyz, (wrist xyz, wrist quat)) — 세계 좌표. 못 읽으면 (None, None)."""
+        from . import geometry as G
+
+        try:
+            from isaacsim.core.prims import SingleXFormPrim
+
+            if self._prim is None:
+                self._prim = SingleXFormPrim(prim_path=f"{self.root}/{TCP_PARENT_LINK}", name="amr_tcp")
+            position, quat = self._prim.get_world_pose()
+            xyz = tuple(float(v) for v in position)
+            rot = tuple(float(v) for v in quat)
+            return (G.tcp_world(xyz, rot, self.tcp_offset), (xyz, rot))
+        except Exception as error:
+            self.log(f"amr suction tcp unavailable {type(error).__name__}: {error}")
+            return (None, None)
+
+    def holding(self):
+        return self.held is not None
+
+    def suck(self, on, pouch_obj):
+        """받침대와 같은 거리 규칙. **닿지 않으면 놓치고 그 사실을 로그에 남긴다** — 조용히 붙이지 않는다."""
+        import math
+
+        from . import geometry as G
+
+        if on and self.held is None and pouch_obj is not None:
+            tcp, frame = self.tcp()
+            if tcp is None:
+                return
+            xyz, quat = frame
+            position, rotation = pouch_obj.get_world_pose()
+            position = tuple(float(v) for v in position)
+            rotation = tuple(float(v) for v in rotation)
+            distance = math.dist(tcp, position)
+            if distance <= self.suck_distance:
+                local_xyz, local_quat = G.relative_pose(xyz, quat, position, rotation)
+                self.held = (pouch_obj, local_xyz, local_quat)
+                self.log(f"amr suction on distance={distance:.4f}")
+            else:
+                self.log(f"amr suction miss distance={distance:.4f} limit={self.suck_distance}")
+        elif on and self.held is None:
+            self.log(f"amr suction miss target=none limit={self.suck_distance}")
+        elif not on and self.held is not None:
+            self.held = None
+            self.log("amr suction off")
+
+    def suck_nearest(self, candidates):
+        """TCP 에 가장 가까운 후보 하나. 벨트 봉투와 이미 상판에 있는 것이 함께 후보다."""
+        import math
+
+        if self.held is not None:
+            return
+        tcp, _frame = self.tcp()
+        if tcp is None:
+            return
+        placed = [(obj, tuple(float(v) for v in obj.get_world_pose()[0])) for obj in candidates]
+        best = min(placed, key=lambda item: math.dist(tcp, item[1]), default=None)
+        if best is None:
+            self.log(f"amr suction miss target=none candidates=0 limit={self.suck_distance}")
+            return
+        distance = math.dist(tcp, best[1])
+        if distance > self.suck_distance:
+            self.log(f"amr suction miss target=none candidates={len(placed)} nearest={distance:.4f} "
+                     f"limit={self.suck_distance}")
+            return
+        self.suck(True, best[0])
+
+    def follow(self):
+        """붙잡은 봉투를 TCP 에 따라 옮긴다. 속도는 0 으로 둔다 — 텔레포트라 관성이 남으면 안 된다."""
+        import numpy as np
+
+        from . import geometry as G
+
+        if self.held is None:
+            return
+        obj, local_xyz, local_quat = self.held
+        _tcp, frame = self.tcp()
+        if frame is None:
+            return
+        xyz, quat = frame
+        obj.set_world_pose(position=np.array(G.tcp_world(xyz, quat, local_xyz)),
+                           orientation=np.array(G.quat_multiply(quat, local_quat)))
+        obj.set_linear_velocity(np.zeros(3))
+        obj.set_angular_velocity(np.zeros(3))
+
+
 class Runtime:
     """스테이지가 쓰는 얇은 껍데기: articulation 을 잡고, 속도를 적용하고, 상태를 읽는다.
 
