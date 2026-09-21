@@ -332,6 +332,7 @@ class FleetNode(Node):
         goal = (zone.x, zone.y, zone.yaw)
         index = 0
         settled_at = None
+        turning_logged = False
         self.get_logger().info(
             f'{self._here} → {zone.zone_id}: waypoint {len(path)}개를 따라간다(backend={WAYPOINTS}).')
         while True:
@@ -345,6 +346,13 @@ class FleetNode(Node):
                 self.get_logger().warn(f'추종 정지: {command.reason}', throttle_duration_sec=5.0)
             self._cmd_vel_publisher.publish(
                 Twist(linear=Vector3(x=command.vx, y=command.vy), angular=Vector3(z=command.wz)))
+            if (pose is not None and not command.arrived and index >= len(path)
+                    and pose_error(pose, goal)[0] <= zone.tol_xy and not turning_logged):
+                # 마지막 구간: 자리는 잡았고 yaw 만 돈다. feedback 의 distance_remaining 이 0 근처에서
+                # 멈추는 구간이라, 이 줄이 없으면 "회전 중" 과 "멈춤" 을 로그로 가를 수 없다. goal 당 한 번.
+                turning_logged = True
+                self.get_logger().info(
+                    f'{zone.zone_id} 자리 도착. yaw 만 맞춘다(목표 {zone.yaw:.3f} rad).')
             if command.arrived:
                 if settled_at is None:
                     settled_at = self._sim_now()
