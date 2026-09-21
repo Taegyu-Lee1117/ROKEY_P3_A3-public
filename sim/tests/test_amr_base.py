@@ -538,6 +538,19 @@ class AssetSitsAboveTheGround(unittest.TestCase):
         self.assertIn("pinned = pin_world_joints(stage, root, (float(origin_xy[0]), float(origin_xy[1]), lift)",
                       self.source)
 
+    def test_there_is_a_third_placement_as_a_last_resort(self):
+        """1(프림)·2(앵커) 는 물리가 파싱하기 **전**에 거는 방식이다. 둘 다 무시하는 자산이면 뒤에 옮겨야 한다.
+
+        되도록 안 쓴다 — 물리가 상태를 잡은 뒤에 건드리는 것이라 조용한 부작용이 생기기 쉽다.
+        그래서 **필요할 때만** 쓰고 썼다는 것을 WARN 으로 남긴다.
+        """
+        self.assertIn("def ensure_height(", self.source)
+        self.assertIn("WARN amr height_fixed_after_init", self.source)
+
+    def test_it_does_nothing_when_the_body_is_already_high_enough(self):
+        """조건 없이 쓰면 올바른 자산에서도 파싱 뒤 건드리기가 된다."""
+        self.assertIn("if current >= wanted_z - 1e-6:\n                return False", self.source)
+
     def test_the_real_pose_is_logged_so_the_lift_can_be_checked(self):
         """807102d 에서 앵커를 올렸는데 몸체가 안 올라갔다. 그때 이 줄이 있었으면 로그만 보고 알았다."""
         self.assertIn("def log_base_pose(", self.source)

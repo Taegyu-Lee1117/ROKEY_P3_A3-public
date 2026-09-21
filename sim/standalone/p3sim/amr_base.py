@@ -469,6 +469,8 @@ class Runtime:
         names = list(self.articulation.dof_names)
         self.arm_indices = ([names.index(n) for n in ARM_JOINT_NAMES]
                             if all(n in names for n in ARM_JOINT_NAMES) else [])
+        # 놓는 방법 1·2 가 안 먹었으면 여기서 마지막으로 올린다. 안 쓰면 아무 일도 안 한다.
+        self.ensure_height(GROUND_CLEARANCE)
         self.log_base_pose()
         self.log(f"amr attached articulation={self.articulation_path} "
                  f"dof_names={list(self.articulation.dof_names)} "
@@ -491,6 +493,38 @@ class Runtime:
         if positions is None or velocities is None:
             return (None, None)
         return ([float(positions[i]) for i in self.indices], [float(velocities[i]) for i in self.indices])
+
+    def ensure_height(self, wanted_z, log=None):
+        """몸체가 안 올라갔으면 **초기화 뒤에** 직접 올린다. 올렸으면 True.
+
+        놓는 방법이 셋이고 자산마다 먹는 것이 다르다:
+        1. 프림 이동 — 합본이 먹는 쪽(회차 682fb30·807102d 로 가렸다)
+        2. 앵커(`localPos0`) — 받침대 UR5 자산이 먹는 쪽
+        3. **초기화 뒤 world pose 쓰기** — 여기. 1·2 는 물리가 파싱하기 **전**에 거는 방식이라,
+           자산이 둘 다 무시하면 파싱 **뒤**에 옮기는 수밖에 없다.
+
+        3번은 되도록 안 쓴다 — 물리가 이미 상태를 잡은 뒤에 건드리는 것이라 조용한 부작용이 생기기 쉽다.
+        그래서 **필요할 때만** 쓰고, 썼다는 것을 로그에 남긴다.
+        """
+        log = log or self.log
+        try:
+            from isaacsim.core.prims import SingleXFormPrim
+
+            prim = SingleXFormPrim(prim_path=f"{self.root}/{DECK_PARENT_LINK}", name="amr_height_check")
+            position, _quat = prim.get_world_pose()
+            current = float(position[2])
+            if current >= wanted_z - 1e-6:
+                return False
+            import numpy as np
+
+            self.articulation.set_world_pose(position=np.array([float(position[0]), float(position[1]),
+                                                                float(position[2]) + (wanted_z - current)]))
+            log(f"WARN amr height_fixed_after_init from_z={current:.4f} to_z={wanted_z:.4f} "
+                "(프림 이동도 앵커도 안 먹었다 — 파싱 뒤에 직접 올렸다)")
+            return True
+        except Exception as error:
+            log(f"WARN amr ensure_height failed {type(error).__name__}: {error}; 몸체가 지면에 박힌 채로 돈다")
+            return False
 
     def log_base_pose(self):
         """몸체의 **실제** 세계 자세를 찍는다. 들어올림이 먹었는지 이 한 줄로 갈린다.
