@@ -91,7 +91,7 @@ PRESETS = {
     # 받침대 그대로다. 기존 preset 은 건드리지 않는다.
     "emptyworld-loop": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 0.0,
                         "rail_drive": [1e7, 1e5, 1e8], "scene": "v2", "view": "overview",
-                        "full_loop": True, "ur5": True,
+                        "full_loop": True, "ur5": True, "ur5_spawn_ready": True,
                         "ur5_base": (3.25, 0.55, 0.90), "ur5_pedestal_size": (0.02, 0.02),
                         "ur5_pedestal_height": 0.45, "ur5_ready": (3.30, 0.05, 0.85),
                         "deck_center": (3.25, 0.05, 0.45)},
@@ -204,6 +204,11 @@ def build_parser():
     parser.add_argument("--full-loop", action="store_true",
                         help="K1: add the corridor, one ward (bed + cabinet + tag) and the AMR docks, and "
                              "publish the contract 3 zone frames. All sizes are placeholders (source: 임시)")
+    parser.add_argument("--ur5-spawn-ready", action="store_true",
+                        help="spawn the UR5 at the --ur5-ready TCP instead of the USD pose. Off by default so "
+                             "selfdemo and every existing preset keep their behaviour; the emptyworld-loop preset "
+                             "turns it on. The USD pose is the arm stretched out horizontally and the arm node does "
+                             "not home on start, so the first pick would set off from it (비전 9/21)")
     parser.add_argument("--zones-tf", action="store_true",
                         help="diagnostic: publish the zone frames on /tf_static from this stage. **Off by default** "
                              "— the contract's single writer is navigation's zones_tf (v1 59, 436-442). Only for "
@@ -938,7 +943,17 @@ def run(args):
             try:
                 with common.step(log, "ur5_ready"):
                     cell.ready(refill.log_dofs)
+                    if args.ur5_spawn_ready:
+                        # K4 선행(비전 9/21): --mode ros 에서 아무도 팔을 ready 로 보내지 않아 0 자세로 선다.
+                        solved, joints = cell.spawn_at(args.ur5_ready)
+                        log(f"ur5 spawn_ready solved={solved} tcp={common.format_values(args.ur5_ready)} "
+                            f"joints={ {k: round(v, 6) for k, v in joints.items()} }")
+                        if not solved:
+                            log("WARN ur5 spawn_ready IK failed; the arm stays at the USD pose (0 자세)")
+                        world.step(render=False)  # 쓴 자세가 반영된 뒤에 home 을 읽는다
                     cell.home_positions = cell.robot.get_joint_positions().copy()
+                    log(f"ur5 home_positions={common.format_values(cell.home_positions)} "
+                        f"spawn_ready={'on' if args.ur5_spawn_ready else 'off'}")
             except common.StepError as error:
                 log(f"ur5 disabled after reset reason={error}; continuing without the UR5")
                 cell = None

@@ -257,6 +257,43 @@ class ZoneTfIsDiagnosticOnly(unittest.TestCase):
         self.assertIn("zones_tf", source)
 
 
+class Ur5SpawnReady(unittest.TestCase):
+    """`--mode ros` 에서 팔이 USD 의 0 자세(수평으로 다 편 자세)로 서 있던 것(비전 9/21, 실습23a).
+
+    팔 노드는 기동 때 홈으로 가지 않으므로 **첫 픽이 그 자세에서 출발**하고, `move_to_pose` 는 관절 공간
+    직선이라 중간 충돌 검사가 없다. selfdemo 만 돌던 실습12 는 이 구간을 본 적이 없다.
+    """
+
+    def setUp(self):
+        sys.path.insert(0, str(STANDALONE))
+        import pharmacy_stage
+
+        self.stage = pharmacy_stage
+        self.source = (STANDALONE / "pharmacy_stage.py").read_text()
+
+    def test_selfdemo_and_every_existing_preset_keep_their_behaviour(self):
+        """작전 조건 ①. 기본이 꺼져 있어야 기존 회차가 안 바뀐다."""
+        self.assertFalse(self.stage.parse_args([]).ur5_spawn_ready)
+        self.assertFalse(self.stage.parse_args(["--mode", "selfdemo"]).ur5_spawn_ready)
+        for name in self.stage.PRESETS:
+            expected = name == "emptyworld-loop"
+            self.assertEqual(self.stage.parse_args(["--preset", name]).ur5_spawn_ready, expected, name)
+
+    def test_the_empty_world_preset_turns_it_on(self):
+        self.assertTrue(self.stage.parse_args(["--preset", "emptyworld-loop"]).ur5_spawn_ready)
+
+    def test_the_spawn_joints_are_logged(self):
+        """작전 조건 ②. 이 줄이 K4 L3 의 판정 근거가 된다."""
+        self.assertIn('log(f"ur5 spawn_ready solved=', self.source)
+        self.assertIn('log(f"ur5 home_positions=', self.source)
+
+    def test_a_failed_ik_leaves_the_arm_alone_and_says_so(self):
+        """반쯤 옮긴 자세가 제일 나쁘다. 못 풀면 아무것도 쓰지 않는다."""
+        cell_source = (STANDALONE / "p3sim/ur5_cell.py").read_text()
+        self.assertIn("if not solved or not targets:\n            return (False, targets)", cell_source)
+        self.assertIn("WARN ur5 spawn_ready IK failed", self.source)
+
+
 class ContactWatch(unittest.TestCase):
     """K3 판정선이 "접촉 0" 이다. 팔이 없는 빈월드에서도 감시가 돌아야 한다(작전 9/21: 꺼져 있었다)."""
 

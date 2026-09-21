@@ -340,6 +340,29 @@ class Ur5Cell:
             self.robot.apply_action(action)
         return solved
 
+    def spawn_at(self, tcp_xyz):
+        """관절을 ready 자세로 **직접 써서** 스폰한다. 드라이브 목표만 주는 `ik_to` 와 다르다.
+
+        왜 필요한가(비전 9/21, 실습23a): `--mode ros` 에서는 아무도 팔을 ready 로 보내지 않아 USD 의 0 자세로
+        서 있다. 0 자세는 팔을 수평으로 다 편 자세이고, 팔 노드는 기동 때 홈으로 가지 않으므로 **첫 픽이
+        그 자세에서 출발한다.** `move_to_pose` 는 관절 공간 직선이고 중간 충돌 검사가 없다 — selfdemo 만
+        돌던 실습12 는 이 구간을 본 적이 없다.
+
+        반환 (풀렸나, 관절 이름→값). 못 풀면 아무것도 쓰지 않는다 — 반쯤 옮긴 자세가 제일 나쁘다.
+        """
+        import numpy as np
+
+        solved = self.ik_to(tcp_xyz)
+        _tcp, _ok, targets = self.last_ik
+        if not solved or not targets:
+            return (False, targets)
+        names = [name for name in UR5_JOINTS if name in targets]
+        indices = np.array([self.robot.get_dof_index(name) for name in names])
+        values = np.array([targets[name] for name in names])
+        self.robot.set_joint_positions(values, joint_indices=indices)
+        self.robot.set_joint_velocities(np.zeros(len(names)), joint_indices=indices)
+        return (True, {name: targets[name] for name in names})
+
     def ik_report(self):
         """One line for a TIMEOUT: the last IK solution's joint targets against the joints as they are now.
 
