@@ -16,6 +16,7 @@ CI 는 패키지 시험을 순서대로(--executor sequential) 돌리고 발견 
 """
 
 import importlib.util
+import math
 import os
 import threading
 import time
@@ -459,6 +460,20 @@ def test_waypoints_backend_drives_to_the_goal(rig_waypoints):
     assert max(abs(y) for _, y, _ in world.track) <= 0.05   # routes 가 없으면 곧장 간다
 
 
+def _deviation(track, polyline):
+    """지나간 자취가 경로 선분에서 얼마나 벗어났나(m). 시뮬의 필요 여유 중 추종 항과 비교할 값이다."""
+    def distance(point, first, second):
+        dx, dy = second[0] - first[0], second[1] - first[1]
+        length = dx * dx + dy * dy
+        if length <= 0.0:
+            return math.hypot(point[0] - first[0], point[1] - first[1])
+        t = max(0.0, min(1.0, ((point[0] - first[0]) * dx + (point[1] - first[1]) * dy) / length))
+        return math.hypot(point[0] - (first[0] + t * dx), point[1] - (first[1] + t * dy))
+
+    return max(min(distance((x, y), a, b) for a, b in zip(polyline, polyline[1:], strict=True))
+               for x, y, _ in track)
+
+
 def test_waypoints_backend_follows_the_routes_file(rig_waypoints_routes):
     rig = rig_waypoints_routes
     world = rig.start_world()
@@ -470,6 +485,10 @@ def test_waypoints_backend_follows_the_routes_file(rig_waypoints_routes):
     # dock_1 → load 사이에 (0.5, 0.8) 을 거쳐 간다. 곧장 갔다면 y 가 이만큼 커지지 않는다.
     assert max(y for _, y, _ in world.track) >= 0.6
     assert abs(world.pose[0] - 1.0) <= 0.05 and abs(world.pose[1]) <= 0.05
+    # 경로 선분에서 벗어난 최대 거리. 시뮬(#410)이 장면 여유에 넣은 추종 항 0.065 m 의 상대값이다
+    # (모서리 자르기 follower_waypoint_tolerance + 한 주기 이동량). 상한은 그 두 배로 둔다.
+    deviation = _deviation(world.track, ((0.0, 0.0), (0.5, 0.8), (1.0, 0.0)))
+    assert deviation <= 0.13, f'경로에서 {deviation:.3f} m 벗어났다(추종 항 0.065 의 두 배를 넘었다)'
 
 
 def test_waypoints_backend_stops_on_reset(rig_waypoints):
