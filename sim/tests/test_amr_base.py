@@ -1049,3 +1049,39 @@ class HeldPouchStaysInThePool(unittest.TestCase):
         self.assertLess(block.index('amr_suction.suck(False, None, reason="reset"'),
                         block.index('remove_pouch("reset")'))
         self.assertLess(block.index("cell.suck(False, None)"), block.index('remove_pouch("reset")'))
+
+
+class PlacedMeansResting(unittest.TestCase):
+    """`pouch placed … offset_xy=` 는 **놓기 오차를 재는 줄**이다. 그러니 놓인 것만 재야 한다.
+
+    lap15 (9/21, master02): 이송 중인 봉투가 `in_slot=False offset_xy=0.0701 dz=+0.9263` 으로
+    찍혔다. 같은 시각 `wrist_3 ↔ Pouch sep=-0.0068` — **흡착된 채 공중에 있었다.** 이송 속도가
+    문턱(0.02) 아래로 내려가는 순간이 있어 속도만으로는 안 걸러진다. 실제 적재는 그 뒤에
+    `in_slot=True offset_xy=0.0060` 으로 따로 찍혔다.
+
+    **판정에는 영향이 없지만 숫자에는 있다.** 비전이 `offset_xy` 최댓값으로
+    `arrival_tolerance_rad` 를 조일지 정하기로 되어 있어서, 이송값이 섞이면 **있지도 않은 놓기
+    오차를 보고 공차를 조이게 된다.** 재는 줄은 뜻이 틀리면 조용히 남을 속인다.
+    """
+
+    def setUp(self):
+        self.source = (STANDALONE / "pharmacy_stage.py").read_text()
+        start = self.source.index("def pouch_detections():")
+        self.body = self.source[start:self.source.index("return found", start)]
+
+    def test_a_carried_pouch_is_not_placed(self):
+        self.assertIn("carried = holder is not None and holder.held is not None and holder.held[0] is obj",
+                      self.body)
+        self.assertIn("and not carried and", self.body)
+
+    def test_height_is_checked_too(self):
+        """흡착을 놓친 채 떨어지는 봉투도 "놓았다" 가 아니다 — 속도·수평거리만으로는 못 가른다."""
+        self.assertIn("rested = abs(world[2] - near[2]) <= 0.05", self.body)
+        self.assertIn("and rested and", self.body)
+
+    def test_the_guard_is_looser_than_the_in_slot_z_test(self):
+        """살짝 뜬 채 멈춘 것도 **재야** 한다 — 재는 줄의 문턱이 판정 문턱과 같으면
+        `in_slot=False` 인 경우가 통째로 안 찍힌다. 그때가 제일 알고 싶은 때다."""
+        from p3sim import layout as L
+
+        self.assertGreater(0.05, L.TRAY["slot_accept"][2] / 2.0)
