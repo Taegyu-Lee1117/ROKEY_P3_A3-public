@@ -90,6 +90,38 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmac
   publish_clock:=false emulate_m0609:=false order_pool_file:=/abs/order_pool.yaml run_host:=master02
 ```
 
+④ 실물 UR5 팔이 Isaac 에서 봉투를 집는 조합(카드 K4). **아직 한 번도 돌지 않았다(L3 미실행).**
+스테이지는 `--ur5` 와 함께 `--ros-pick-stand-in-s 0` 을 같이 줘야 뜬다(#244).
+
+```bash
+ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true \
+  use_ur5_arm:=true use_stub_arm:=false pick_notice:=false \
+  ur5_arm_params_file:=/abs/ur5_arm.yaml publish_clock:=false emulate_m0609:=false
+```
+
+네 인자는 한 묶음이다. 하나라도 어긋나면 launch 가 노드를 하나도 띄우지 않고 멈춘다.
+스텁 팔이 같이 살면 `PickPouch`·`ScanTag` 서버가 둘이 되고, `pick_notice` 가 켜져 있으면
+실물 팔이 집기 전에 Isaac 이 봉투를 치운다(`--ur5` 스테이지는 `pick_notice` 를 세기만 한다).
+
+`ur5_arm_params_file` 뼈대(비전·팔 제공, 2026-09-21). **채워진 값은 코드·계약에서 나온 것이고,
+빈 값은 아직 재지 않은 것이다. 지어낸 값은 없다.**
+
+```yaml
+arm:
+  ros__parameters:
+    deck_slot_frame_base: 1        # Isaac 은 deck_slot_1..N, PickPouch.target_slot 은 0 부터
+    home_joint_positions: []       # UR5 대기 자세 6 관절값(rad). 미측정
+    tool_frame: ''                 # 비면 TCP 변환을 쓰지 않는다. Isaac 5.1 ur5.usd 의 프레임 이름 확인 필요
+    grasp_z_offset_m: 0.0          # 미측정. 흡착면과 봉투 윗면의 차
+    place_z_offset_m: 0.0          # 미측정. 칸 바닥과 놓는 높이의 차
+```
+
+- **`home_joint_positions` 는 반드시 채운다.** 기본값 `[0.0]*6` 은 팔을 수평으로 다 편 자세라,
+  그대로 띄우면 홈으로 가다 무언가에 닿을 수 있다. 값은 시뮬이나 L3 에서 잰다.
+- `robot_id`(기본 `amr_1`)에서 파생되는 프레임 이름들은 기본값이 이미 맞아 적지 않아도 된다.
+- `cabinet_frame` 은 보관함 전달(K5) 값이라 이 조합에는 필요 없다.
+- `placement_check_enabled`·`arm_clearance_enabled` 는 기본 꺼짐으로 둔다(L3 미실행).
+
 M0609 를 누가 움직이느냐에 따라 `use_stub_m0609` 가 갈린다. 9/17 마클2 관측: 기본값이면 `/m0609/arm/at_home` 은 `stub_arm`, 관절·파지는 Isaac 이 내서 둘이 섞인다.
 - Isaac 이 보충을 혼자 돌리는 시연(`pharmacy_stage.py --ros-refill-selfdemo`): `use_stub_m0609` 기본값(`true`). 오케스트레이터가 M0609 를 구동하지 않아 섞여도 무해하다.
 - 오케스트레이터가 Isaac M0609 를 구동: `use_stub_m0609:=false emulate_m0609:=false` 에 실물 `m0609_arm` 을 같이 띄운다. 스테이지에 맞는 모드로 띄운다.
