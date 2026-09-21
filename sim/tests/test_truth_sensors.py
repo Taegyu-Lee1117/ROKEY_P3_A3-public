@@ -385,5 +385,51 @@ class StageWiring(unittest.TestCase):
         self.assertIn("sensorlib.wxyz_to_xyzw(quat)", self.source)
 
 
+class AgreedWithTheOtherSessions(unittest.TestCase):
+    """세션 사이에 **말로** 정한 값을 상대 코드에서 읽어 대조한다(#435).
+
+    9/21 에 같은 모양으로 세 번 틀렸다 — 두 쪽이 각자 맞다고 믿는 값이 달랐고 증상은 전부 "조용히 안 된다"
+    였다(QoS 는 실습27 을 기동 전 확인에서 멈춰 세웠다). 두 벌을 각자 지키는 것으로는 **두 벌이 어긋나는 것**을
+    아무도 못 본다. `test_clearance.py` 가 이미 쓰는 방식(상대 정의를 직접 임포트)을 따른다.
+
+    상대 패키지가 없으면 건너뛴다 — 이 저장소 밖에서도 sim/tests 는 돌아야 한다.
+    """
+
+    SRC = Path(__file__).resolve().parents[2] / "src"
+
+    def load(self, package, module):
+        path = self.SRC / package
+        if not path.is_dir():
+            self.skipTest(f"{package} 가 없다")
+        sys.path.insert(0, str(path))
+        try:
+            return __import__(f"{package}.{module}", fromlist=[module])
+        except ImportError as error:
+            self.skipTest(f"{package}.{module} 를 못 읽는다: {error}")
+        finally:
+            sys.path.remove(str(path))
+
+    def test_the_tag_id_matches_the_orchestrators_own_builder(self):
+        """`pt-` 접두를 양쪽이 각자 붙인다 — 두 벌이다. 어긋나면 인증이 전부 AUTH_FAIL 이고,
+        **양쪽 다 유효한 문자열이라 값만 보는 시험으로는 안 잡힌다.**"""
+        pool = self.load("rokey_p3_orchestrator", "order_pool")
+        self.assertEqual(T.patient_tag("1001"), pool.patient_tag_id("1001"))
+        self.assertEqual(T.station_tag("station_a"), pool.STATION_PREFIX + "station_a")
+
+    def test_the_pouch_rate_beats_the_arms_detection_age(self):
+        """팔은 `detection_max_age_s` 보다 오래된 검출을 버린다. 주기가 그보다 길면 **늘 버려진다.**"""
+        readme = (self.SRC / "rokey_p3_manipulation/README.md")
+        if not readme.is_file():
+            self.skipTest("팔 README 가 없다")
+        import re
+
+        found = re.search(r"detection_max_age_s`\(`([0-9.]+)`", readme.read_text())
+        self.assertIsNotNone(found, "팔 README 에서 detection_max_age_s 를 못 읽었다")
+        max_age = float(found.group(1))
+        period = 1.0 / T.POUCHES_HZ
+        self.assertLess(period, max_age / 2.0,
+                        f"주기 {period:.3f} s 가 팔의 검출 유효기간 {max_age} s 의 절반보다 길다")
+
+
 if __name__ == "__main__":
     unittest.main()
