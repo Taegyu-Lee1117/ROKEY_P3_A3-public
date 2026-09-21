@@ -100,6 +100,38 @@ def base_to_kinematic(convention):
     matrix[:3, :3] = kin.rotation_z(BASE_FRAME_CONVENTIONS[convention])
     return matrix
 
+
+class MoveResult:
+    """이동의 결과. 거짓이면 실패고, `outcome`·`detail` 이 **왜인지**를 말한다.
+
+    거짓/참으로만 쓰던 기존 호출부는 그대로 둬도 된다(`__bool__`). `outcome` 이 비어 있으면
+    "호출부가 알아서 정하라"는 뜻이고(지금까지의 IK 실패·취소가 그렇다), 채워져 있으면
+    그 값으로 닫아야 한다.
+    """
+
+    __slots__ = ('ok', 'outcome', 'detail')
+
+    def __init__(self, ok, outcome=None, detail=''):
+        self.ok, self.outcome, self.detail = bool(ok), outcome, detail
+
+    def __bool__(self):
+        return self.ok
+
+
+def arrival_problem(joint_names, target, actual, tolerance):
+    """도달 못 한 관절 중 제일 많이 남은 것을 한 줄로. 다 들어왔으면 None.
+
+    한 줄로 갈리는 것이 목적이다 — 실습29b 에서 팔이 벽에 막혀 절반만 갔는데 노드가
+    "이동 성공" 으로 넘어가 흡착을 켰고, 결과가 `grasp_failed` 로 닫혔다. **움직임 실패가
+    흡착 실패로 보고되어** 원인 규명이 엉뚱한 곳을 봤다.
+    """
+    gaps = [(abs(float(a) - float(t)), name, float(t), float(a))
+            for name, t, a in zip(joint_names, target, actual, strict=False)]
+    gap, name, want, got = max(gaps)
+    if gap <= tolerance:
+        return None
+    return f'이동 미도달: {name} 목표 {want:+.4f} 실제 {got:+.4f} (남음 {gap:.4f} rad)'
+
 QOS_SENSOR = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT,
                         durability=DurabilityPolicy.VOLATILE,
                         history=HistoryPolicy.KEEP_LAST, depth=5)
@@ -188,6 +220,17 @@ class ArmNode(Node):
         self.declare_parameter('joint_limits_high', [high for _, high in kin.UR5_ASSET_LIMITS])
         self.declare_parameter('command_rate_hz', 20.0)
         self.declare_parameter('max_joint_speed', 0.5)
+        # 보낸 궤적점이 실제로 도달했는지 본다. **기본 켬**(작전 결정 9/21).
+        # 끄면 예전 동작(개루프: 점을 다 내보내면 성공)이다. 실습29b 에서 팔이 벽에 막혀
+        # 절반만 갔는데 노드가 성공으로 넘어가 흡착을 켰고 결과가 `grasp_failed` 로 닫혔다.
+        # 그 값은 **틀린 정보**였고, 없는 것보다 나빴다.
+        self.declare_parameter('arrival_check_enabled', True)
+        # 도달로 볼 관절 공차. `home_tolerance_rad` 와 같은 급으로 둔다(같은 종류의 판정이다).
+        self.declare_parameter('arrival_tolerance_rad', 0.05)
+        # 마지막 궤적점을 낸 뒤 도달을 기다리는 시간. 명령 자체가 `max_joint_speed` 로 이미
+        # 속도를 맞춰 나가므로 남는 것은 드라이브 지연뿐이다. 2.0 s = 20 Hz 에서 40 주기다.
+        # 막혀 있으면 이 시간이 지나야 알 수 있으니, 길게 잡으면 그만큼 늦게 안다.
+        self.declare_parameter('arrival_timeout_s', 2.0)
         # 팔 기구학의 기준 프레임. 비면 `{robot_id}/ur_arm_base_link`(결정 47) 로 채운다.
         # 모든 TF 조회(`deck_slot_*`·`<zone>/cabinet`·검출 자세·`<zone>/tag`)가 이 하나를 쓴다.
         # 이름이 `base_link` 가 아닌 이유: 계약 420-434 절에서 `{robot_id}/base_link` 는
@@ -253,6 +296,9 @@ class ArmNode(Node):
                       self.get_parameter('joint_limits_high').value, strict=False)))
         self._command_rate_hz = float(self.get_parameter('command_rate_hz').value)
         self._max_joint_speed = float(self.get_parameter('max_joint_speed').value)
+        self._arrival_check = bool(self.get_parameter('arrival_check_enabled').value)
+        self._arrival_tolerance = float(self.get_parameter('arrival_tolerance_rad').value)
+        self._arrival_timeout = float(self.get_parameter('arrival_timeout_s').value)
         self._arm_base_frame = (self.get_parameter('arm_base_frame').value
                                 or default_arm_base_frame(self._robot_id))
         self._base_convention = self.get_parameter('arm_base_frame_convention').value
@@ -713,20 +759,48 @@ class ArmNode(Node):
         return False
 
     def move_to(self, target_joints, cancelled=None):
-        """관절 공간 직선 경로를 궤적 점마다 낸다. 계약 2.1절 "궤적 점마다"."""
+        """관절 공간 직선 경로를 궤적 점마다 낸다. 계약 2.1절 "궤적 점마다".
+
+        **경로가 충돌을 피하지 않는다.** 양 끝이 비어 있어도 사이가 막혀 있을 수 있다
+        (실습29b: 홈도 목표도 벽 밖인데 그 사이가 조제실 벽을 지났다). 그래서 보낸 뒤에
+        도달을 확인한다 — 막힌 것을 여기서 잡지 못하면 다음 단계가 그 실패를 제 이름으로
+        보고한다.
+        """
         current = self.joint_positions()
         if current is None:
-            return False
+            return MoveResult(False, detail='관절값이 없다')
         step = max(1e-3, self._max_joint_speed / max(1.0, self._command_rate_hz))
         period = 1.0 / max(1.0, self._command_rate_hz)
         for point in kin.interpolate_joint_path(current, target_joints, step):
             if cancelled is not None and cancelled():
-                return False
+                return MoveResult(False)
             if not self.send_joint_command(point):
-                return False
+                return MoveResult(False)
             if not self.wait(period, cancelled):
-                return False
-        return True
+                return MoveResult(False)
+        return self._wait_for_arrival(target_joints, cancelled)
+
+    def _wait_for_arrival(self, target_joints, cancelled):
+        """마지막 궤적점을 낸 뒤 실제로 도달했는지 본다. 끄면 예전 동작(항상 성공)이다."""
+        if not self._arrival_check:
+            return MoveResult(True)
+        limit = self.sim_now() + self._arrival_timeout
+        problem = '관절값이 없다'
+        while True:
+            current = self.joint_positions()
+            if current is not None:
+                problem = arrival_problem(self._joint_names, target_joints, current,
+                                          self._arrival_tolerance)
+                if problem is None:
+                    return MoveResult(True)
+            if cancelled is not None and cancelled():
+                return MoveResult(False)
+            if self.sim_now() >= limit:
+                self.get_logger().warn(f'{problem} — {self._arrival_timeout:.1f} s 기다렸다. '
+                                       '경로가 막혔는지 본다(계약 7절 timeout).')
+                return MoveResult(False, perm.OUTCOME_TIMEOUT, problem)
+            if not self.wait(0.05, cancelled):
+                return MoveResult(False)
 
     def move_home(self, cancelled=None):
         """홈으로. 도착하면 ARM_HOME 이벤트를 낸다."""
@@ -779,15 +853,19 @@ class ArmNode(Node):
             time.sleep(0.01)
 
     def move_to_pose(self, target, cancelled=None):
-        """목표 자세를 IK 로 풀어서 간다. 못 풀면 False."""
+        """목표 자세를 IK 로 풀어서 간다. 반환은 `MoveResult` 다(실패면 거짓).
+
+        IK 가 못 푼 것과 풀었는데 못 간 것은 다른 실패다. 앞은 `outcome` 을 비워 호출부가
+        정하게 두고(예전 그대로), 뒤는 `move_to` 가 `timeout` 으로 채워 준다.
+        """
         seed = self.joint_positions()
         if seed is None:
-            return False
+            return MoveResult(False, detail='관절값이 없다')
         result = kin.solve_ik(target, seed, home=self._home, limits=self._limits)
         if not result.ok:
             self.get_logger().warn(
                 f'IK 실패. 위치오차 {result.position_error:.4f} m, 회전오차 {result.rotation_error:.4f} rad')
-            return False
+            return MoveResult(False)
         return self.move_to(result.joints, cancelled)
 
     def lookup_pose(self, parent_frame, child_frame, stamp=None):
@@ -1027,6 +1105,17 @@ class ArmNode(Node):
         feedback.phase = phase
         goal_handle.publish_feedback(feedback)
 
+    def _move_failed(self, goal_handle, deadline, moved, ik_detail):
+        """이동 실패를 닫는다. 도달 실패면 그렇게 말하고, 아니면 예전대로 IK 실패로 닫는다.
+
+        `timeout` 을 쓰는 이유: 계약 2.3절의 일곱 개 밖으로 나가지 않으면서 "제 시간에 못 갔다"에
+        제일 가깝다. `grasp_failed` 는 **틀린 말**이다(집은 것이 없다). orchestrator 는
+        `dropped` 만 즉시 ABORT 하고 나머지는 똑같이 재시도하므로(`trip_fsm._result_*`),
+        `timeout` 을 골라도 새로 생기는 동작이 없다.
+        """
+        outcome = moved.outcome or perm.OUTCOME_GRASP_FAILED
+        return self._stopped_outcome(goal_handle, deadline, outcome, moved.detail or ik_detail)
+
     def _run_pick(self, goal_handle, generation=None):
         """한 번의 픽·플레이스. 반환은 (outcome, detail). outcome 이 None 이면 취소다."""
         goal = goal_handle.request
@@ -1068,24 +1157,29 @@ class ArmNode(Node):
         pre_grasp = kin.translate(grasp_pose, (0.0, 0.0, self._approach_height))
         self._publish_feedback(goal_handle, 'approach')
         self.set_gripper(False)
-        if not self.move_to_pose(pre_grasp, stop):
-            return self._stopped_outcome(goal_handle, deadline, perm.OUTCOME_GRASP_FAILED,
-                                         '접근 자세 IK 실패')
+        moved = self.move_to_pose(pre_grasp, stop)
+        if not moved:
+            return self._move_failed(goal_handle, deadline, moved, '접근 자세 IK 실패')
         self._publish_feedback(goal_handle, 'grasp')
-        if not self.move_to_pose(grasp_pose, stop):
-            return self._stopped_outcome(goal_handle, deadline, perm.OUTCOME_GRASP_FAILED,
-                                         '파지 자세 IK 실패')
+        moved = self.move_to_pose(grasp_pose, stop)
+        if not moved:
+            return self._move_failed(goal_handle, deadline, moved, '파지 자세 IK 실패')
         self.set_gripper(True)
         held, outcome, detail = self._wait_for_hold(goal_handle, stop, deadline)
         if not held:
+            # 못 잡았으면 흡착 명령을 되돌린다. 안 그러면 켠 채 남아 스테이지가 계속 시도한다
+            # (실습27b·29b 에서 실패 뒤 `suction miss` 가 60 s·1,666줄 찍혔다).
+            # **잡은 뒤의 실패 경로에서는 놓지 않는다** — 들고 있는 봉투를 그 자리에 떨어뜨리는
+            # 것보다 들고 복귀하는 편이 낫다. 여기는 "잡은 것이 없다" 가 확인된 자리다.
+            self.set_gripper(False)
             return outcome, detail
         self.publish_event(Event.POUCH_PICKED, order_id=goal.order_id)
 
         # 3. 들어 올리기 → 놓을 곳으로.
         self._publish_feedback(goal_handle, 'transfer')
-        if not self.move_to_pose(pre_grasp, stop):
-            return self._stopped_outcome(goal_handle, deadline, perm.OUTCOME_GRASP_FAILED,
-                                         '들어 올리기 IK 실패')
+        moved = self.move_to_pose(pre_grasp, stop)
+        if not moved:
+            return self._move_failed(goal_handle, deadline, moved, '들어 올리기 IK 실패')
         if self.dropped():
             return perm.OUTCOME_DROPPED, '들어 올리는 중 holding false'
         lost, reason = self.feedback_lost()
@@ -1095,9 +1189,9 @@ class ArmNode(Node):
         place = kin.top_down_pose(place_target[:3, 3] + np.array([0.0, 0.0, self._place_z_offset]),
                                   kin.yaw_of(place_target))
         pre_place = kin.translate(place, (0.0, 0.0, self._approach_height))
-        if not self.move_to_pose(pre_place, stop):
-            return self._stopped_outcome(goal_handle, deadline, perm.OUTCOME_GRASP_FAILED,
-                                         '플레이스 접근 IK 실패')
+        moved = self.move_to_pose(pre_place, stop)
+        if not moved:
+            return self._move_failed(goal_handle, deadline, moved, '플레이스 접근 IK 실패')
         if self.dropped():
             return perm.OUTCOME_DROPPED, '이송 중 holding false'
         lost, reason = self.feedback_lost()
@@ -1106,9 +1200,9 @@ class ArmNode(Node):
 
         # 4. 놓기.
         self._publish_feedback(goal_handle, 'place')
-        if not self.move_to_pose(place, stop):
-            return self._stopped_outcome(goal_handle, deadline, perm.OUTCOME_GRASP_FAILED,
-                                         '플레이스 자세 IK 실패')
+        moved = self.move_to_pose(place, stop)
+        if not moved:
+            return self._move_failed(goal_handle, deadline, moved, '플레이스 자세 IK 실패')
         if self.dropped():
             return perm.OUTCOME_DROPPED, '놓기 직전 holding false'
         lost, reason = self.feedback_lost()

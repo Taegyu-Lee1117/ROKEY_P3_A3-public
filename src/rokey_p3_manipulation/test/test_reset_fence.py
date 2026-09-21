@@ -288,8 +288,8 @@ def ur5_harness(nodes, monkeypatch, start):
     names = ('on_reset_begin', 'on_reset', 'fenced', 'generation', 'fence_moved', '_wait_goal_idle',
              'joint_positions', 'epoch', 'set_goal_active', 'goal_active', 'homing', 'moving', 'send_joint_command',
              'set_gripper', 'gripper_closed', 'publish_event', 'home_joints', 'sim_now', 'wait', 'move_to',
-             'move_home', 'start_homing', '_homing_stopped', 'stop_homing', '_accept_pick', '_execute_pick', 'close',
-             '_stopped_outcome', '_end_goal')
+             'move_home', 'start_homing', '_homing_stopped', 'stop_homing', '_wait_for_arrival',
+             '_accept_pick', '_execute_pick', 'close', '_stopped_outcome', '_end_goal')
     node = type('ArmHarness', (), {n: getattr(arm.ArmNode, n) for n in names})()
     _common(node, arm, monkeypatch)
     node._joints = arm.Freshness(arm.STALE_JOINTS_S)
