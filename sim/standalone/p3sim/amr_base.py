@@ -28,6 +28,18 @@ DEFAULT_DRIVE = (0.0, 1.0e6, 1.0e7)  # stiffness, damping, max force
 DEFAULT_LIMITS = ((-2.0, 16.0), (-4.0, 4.0))
 #: 명령 주기 권장값(Hz, 계약 2.1). joint_states 도 같은 주기로 낸다.
 COMMAND_HZ = 20.0
+#: 합본 자산의 UR5 6관절 이름. **계약 97줄 "USD 조인트 이름 그대로"** 라 번역하지 않는다 —
+#: 번역하면 실물로 갈 때 또 번역해야 한다. 받침대 UR5(`ur5_cell.UR5_JOINTS`)는 접두가 없다.
+#: 탐침(맥마클2 9/21)에서 읽은 런타임 DOF 이름이고 #408 의 USD 읽기와 같다.
+ARM_JOINT_NAMES = ("ur_arm_shoulder_pan_joint", "ur_arm_shoulder_lift_joint", "ur_arm_elbow_joint",
+                   "ur_arm_wrist_1_joint", "ur_arm_wrist_2_joint", "ur_arm_wrist_3_joint")
+#: 합본에는 `tool0`·flange 프림이 **없다**(탐침 4번). 흡착 TCP 는 이 링크 기준 오프셋으로 잡는다.
+TCP_PARENT_LINK = "ur_arm_wrist_3_link"
+#: 상판을 얹을 링크. 베이스 몸체다(`world`·`dummy_base_*` 는 이동 사슬이라 여기가 아니다).
+DECK_PARENT_LINK = "base_link"
+#: 합본의 전체 DOF(dummy 3 + UR5 6). 그리퍼는 없다(탐침 2번).
+ASSET_DOF_NAMES = JOINT_NAMES + ARM_JOINT_NAMES
+
 #: 몸체 바닥과 지면 사이 틈(m). **0 이면 안 된다** — 상자 바닥이 지면에 정확히 닿으면 PhysX 가 지지 접촉을
 #: 만들고 그 마찰이 prismatic 드라이브를 끈다(실습24-pre: 명령 대비 97–99 %, 띄운 뒤 100.7 %).
 #: **PhysX 접촉 보고 문턱(기본 contactOffset 0.02)보다 커야 한다** — 같으면 매 스텝 `near sep=0.0200` 이
@@ -163,6 +175,13 @@ def reference(stage, root, usd_path, origin_xy, limits=None, drive=None, log=pri
     xform = UsdGeom.Xformable(prim)
     xform.ClearXformOpOrder()
     xform.AddTranslateOp().Set(Gf.Vec3d(float(origin_xy[0]), float(origin_xy[1]), 0.0))
+    # **프림을 옮기는 것만으로는 로봇이 안 따라온다.** 탐침(맥마클2, 9/21): 이 자산에는 `body0` 가 빈
+    # FixedJoint 가 있어 `world` 링크를 월드에 박는다(`/World/Amr/world/FixedJoint`). body0 가 비면
+    # `localPos0` 가 **월드 좌표**라, 그 값을 안 옮기면 PhysX 는 프림 이동과 무관하게 원점에서 푼다.
+    # 받침대 UR5 에서 겪은 것과 같은 모양이다(`ur5_cell._pin_world_joints`).
+    pinned = pin_world_joints(stage, root, (float(origin_xy[0]), float(origin_xy[1]), 0.0), log)
+    if not pinned:
+        log("amr note: no world-anchored joint found; the prim translation alone places it")
 
     found, missing = {}, []
     for name in JOINT_NAMES:
@@ -192,6 +211,33 @@ def reference(stage, root, usd_path, origin_xy, limits=None, drive=None, log=pri
     if len(roots) != 1:
         log(f"WARN amr articulation roots={len(roots)} (하나여야 베이스와 팔이 한 몸이다): {roots}")
     return (roots[0] if roots else root, root, list(JOINT_NAMES))
+
+
+def pin_world_joints(stage, root, offset_xyz, log=print):
+    """`body0` 가 빈 관절(월드에 박는 뿌리)의 `localPos0` 를 `offset_xyz` 만큼 옮긴다.
+
+    반환 옮긴 것들의 [(경로, 옮긴 뒤 값)]. 하나도 없으면 빈 목록이다 — 그 자산은 프림 이동만으로 놓인다.
+    인스턴스 프록시는 못 고치므로 로그에 남기고 건너뛴다(고칠 수 있는 것과 아닌 것을 갈라 보여야 한다).
+    """
+    from pxr import Gf, Usd, UsdPhysics
+
+    moved = []
+    for prim in Usd.PrimRange(stage.GetPrimAtPath(root), Usd.TraverseInstanceProxies()):
+        if not prim.IsA(UsdPhysics.Joint):
+            continue
+        joint = UsdPhysics.Joint(prim)
+        if joint.GetBody0Rel().GetTargets():
+            continue
+        before = joint.GetLocalPos0Attr().Get() or Gf.Vec3f(0.0, 0.0, 0.0)
+        if prim.IsInstanceProxy():
+            log(f"amr pin skipped {prim.GetPath()} (instance proxy, local_pos0={tuple(before)})")
+            continue
+        after = Gf.Vec3f(*(float(b) + float(o) for b, o in zip(before, offset_xyz, strict=True)))
+        written = joint.GetLocalPos0Attr().Set(after)
+        moved.append((str(prim.GetPath()), tuple(float(v) for v in after)))
+        log(f"amr pin {prim.GetPath()} local_pos0={tuple(before)}->{tuple(after)} set_ok={bool(written)} "
+            f"body1={[str(t) for t in joint.GetBody1Rel().GetTargets()]}")
+    return moved
 
 
 def _find_joint(stage, root, name):

@@ -198,6 +198,65 @@ class AssetOrBox(unittest.TestCase):
         self.assertIn("WARN amr articulation roots=", self.source)
 
 
+class AssetFacts(unittest.TestCase):
+    """합본 자산에서 **런타임으로 읽은** 사실(맥마클2 탐침 9/21). #408 은 USD 를 읽은 값이고 이것은 런타임 값이다.
+
+    여기 적힌 것이 틀리면 내 코드가 통째로 틀린다 — 그래서 값으로 박아 둔다. 자산이 바뀌면 여기가 먼저 걸린다.
+    """
+
+    def test_the_arm_joint_names_carry_the_asset_prefix(self):
+        """계약 97줄 "USD 조인트 이름 그대로". 번역하지 않는다 — 실물로 갈 때 또 번역해야 한다."""
+        self.assertEqual(A.ARM_JOINT_NAMES,
+                         ("ur_arm_shoulder_pan_joint", "ur_arm_shoulder_lift_joint", "ur_arm_elbow_joint",
+                          "ur_arm_wrist_1_joint", "ur_arm_wrist_2_joint", "ur_arm_wrist_3_joint"))
+
+    def test_the_pedestal_ur5_names_are_different(self):
+        """받침대 UR5 는 접두가 없다. 두 구성이 **다른 이름**을 쓰는 것이 맞다."""
+        from p3sim import ur5_cell as U
+
+        self.assertEqual(len(A.ARM_JOINT_NAMES), len(U.UR5_JOINTS))
+        self.assertEqual(set(A.ARM_JOINT_NAMES) & set(U.UR5_JOINTS), set())
+        for asset, plain in zip(A.ARM_JOINT_NAMES, U.UR5_JOINTS, strict=True):
+            self.assertEqual(asset, "ur_arm_" + plain)
+
+    def test_the_asset_has_nine_dofs_and_no_gripper(self):
+        self.assertEqual(len(A.ASSET_DOF_NAMES), 9)
+        self.assertEqual(A.ASSET_DOF_NAMES[:3], A.JOINT_NAMES)
+        self.assertFalse([n for n in A.ASSET_DOF_NAMES if "grip" in n or "finger" in n])
+
+    def test_there_is_no_tool0_prim_so_the_tcp_hangs_off_the_wrist(self):
+        """탐침 4번: `tool0`·flange·ee 프림이 없다. 받침대 UR5 는 `tool0` 을 IK 프레임으로 쓴다."""
+        self.assertEqual(A.TCP_PARENT_LINK, "ur_arm_wrist_3_link")
+        self.assertNotIn("tool0", A.TCP_PARENT_LINK)
+
+    def test_the_deck_goes_on_the_base_body_not_the_travel_chain(self):
+        """`world`·`dummy_base_*` 는 이동 사슬이다. 상판은 그 위의 몸체에 얹는다."""
+        self.assertEqual(A.DECK_PARENT_LINK, "base_link")
+        self.assertNotIn(A.DECK_PARENT_LINK, A.JOINT_NAMES)
+
+
+class WorldAnchor(unittest.TestCase):
+    """합본은 `body0` 가 빈 FixedJoint 로 월드에 박혀 있다(탐침 3번) — 받침대 UR5 와 같은 모양이다.
+
+    **프림을 옮기는 것만으로는 로봇이 안 따라온다.** `localPos0` 가 월드 좌표라 그 값을 같이 옮겨야 한다.
+    이것을 안 하면 AMR 이 늘 원점에서 시작하고, 그 실패는 "왜 도크에 없나" 로 나타난다.
+    """
+
+    def test_the_reference_path_moves_the_anchor(self):
+        source = (STANDALONE / "p3sim/amr_base.py").read_text()
+        self.assertIn("def pin_world_joints(", source)
+        self.assertIn("pinned = pin_world_joints(stage, root,", source)
+
+    def test_it_says_so_when_there_is_no_anchor(self):
+        """없는 자산도 있을 수 있다. 조용히 넘어가면 어느 쪽인지 모른다."""
+        source = (STANDALONE / "p3sim/amr_base.py").read_text()
+        self.assertIn("no world-anchored joint found", source)
+
+    def test_instance_proxies_are_reported_not_skipped_silently(self):
+        source = (STANDALONE / "p3sim/amr_base.py").read_text()
+        self.assertIn("instance proxy", source)
+
+
 class DofIndices(unittest.TestCase):
     def test_it_finds_them_by_name_in_any_order(self):
         """위치로 집지 않는다 — 자산이나 빌드 순서가 바뀌면 자리는 바뀌어도 이름은 안 바뀐다."""
