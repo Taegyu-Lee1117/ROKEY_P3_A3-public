@@ -471,6 +471,33 @@ class NineJointsInOneMessage(unittest.TestCase):
         self.assertIn("amr arm_command unknown names=", self.stage_source)
 
 
+class OnlyOneArm(unittest.TestCase):
+    """합본은 자기 팔을 들고 온다. 받침대 UR5 를 같이 만들면 **팔이 둘**이 된다.
+
+    그러면 `/amr_1/arm/joint_command` 의 수신자가 갈라진다 — 받침대는 접두 없는 이름, 합본은 `ur_arm_*` 다.
+    이름이 다르니 한쪽은 늘 "다른 쪽 이름" 으로 버려지고, **어느 팔이 안 움직이는지는 로그를 봐야만** 안다.
+    """
+
+    def setUp(self):
+        self.source = (STANDALONE / "pharmacy_stage.py").read_text()
+
+    def test_the_pedestal_arm_is_not_built_with_the_asset(self):
+        self.assertIn("if args.ur5 and not args.amr_usd:", self.source)
+
+    def test_it_says_why(self):
+        """조용히 안 만들면 "왜 받침대가 없나" 를 찾게 된다."""
+        self.assertIn("ur5 pedestal disabled reason=--amr-usd", self.source)
+
+    def test_the_pedestal_bridge_is_skipped_too(self):
+        """브리지만 남으면 아무도 안 받는 토픽이 생긴다."""
+        self.assertIn('if args.ur5 and not args.amr_usd:\n                ur5_ros = refill.RosBridge(', self.source)
+
+    def test_the_combined_arm_reports_its_home_joints(self):
+        """받침대의 `ur5 spawn_settled`·`home_positions=` 는 그 구성에서 안 나온다 — 대신 이 줄이 나온다."""
+        self.assertIn('log(f"amr arm_home steps=', self.source)
+        self.assertIn("home_joint_positions 로 쓴다", self.source)
+
+
 class DofIndices(unittest.TestCase):
     def test_it_finds_them_by_name_in_any_order(self):
         """위치로 집지 않는다 — 자산이나 빌드 순서가 바뀌면 자리는 바뀌어도 이름은 안 바뀐다."""

@@ -677,7 +677,7 @@ def run(args):
         ur5_ros = None
         amr_ros = None
         if args.mode == "ros":
-            if args.ur5:
+            if args.ur5 and not args.amr_usd:
                 ur5_ros = refill.RosBridge(ur5_cell.UR5_JOINTS, namespace="/amr_1", node_name="isaac_amr_1_arm")
             if args.amr:
                 # 팔이 없어도 베이스만 돌 수 있어야 한다(K2 는 주행 단독 회차가 먼저다).
@@ -814,7 +814,11 @@ def run(args):
             log(f"belt body={args.belt_body} presurface={args.belt_presurface} prim={BELT_PRIM} "
                 f"requested_speed={args.belt_speed}")
         cell = None
-        if args.ur5:
+        if args.ur5 and args.amr_usd:
+            # 합본이 자기 팔을 들고 온다. 둘 다 만들면 UR5 가 둘이 되고, `/amr_1/arm/joint_command` 의
+            # 작성자·수신자가 갈라진다(받침대 팔은 접두 없는 이름, 합본은 `ur_arm_*`).
+            log("ur5 pedestal disabled reason=--amr-usd (합본이 팔을 들고 온다; 받침대 UR5 는 안 만든다)")
+        if args.ur5 and not args.amr_usd:
             cell = ur5_cell.Ur5Cell(stage, world, f"{STAGE_ROOT}/Loading", {
                 "base": args.ur5_base, "usd": args.ur5_usd, "deck_center": args.deck_center,
                 "pedestal_size": args.ur5_pedestal_size,
@@ -1026,6 +1030,15 @@ def run(args):
                 with common.step(log, "amr_ready"):
                     amr.attach()
                     amr.reset()
+                    if amr.arm_indices:
+                        # 합본 팔의 홈 관절값. 받침대의 `ur5 spawn_settled`·`home_positions=` 에 해당하는 줄이다
+                        # — 그 구성에서는 안 나오므로 여기서 낸다(비전이 params 에 넣는 값).
+                        for _ in range(args.ur5_spawn_settle_steps):
+                            world.step(render=False)
+                        names, positions, _velocities = amr.read_all()
+                        arm_home = dict(zip(names[3:], (round(v, 6) for v in positions[3:]), strict=True))
+                        log(f"amr arm_home steps={args.ur5_spawn_settle_steps} joints={arm_home} "
+                            f"(비전: 이 값을 home_joint_positions 로 쓴다. 정착 뒤 값이다)")
             except Exception as error:  # 베이스가 안 붙어도 나머지 장면은 돈다
                 log(f"amr disabled after reset reason={type(error).__name__}: {error}; the stage still runs")
                 amr = None
