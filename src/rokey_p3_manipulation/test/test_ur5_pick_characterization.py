@@ -28,7 +28,7 @@ BORROWED = ('_accept_pick', '_execute_pick', '_run_pick', '_interlock', '_wait_f
             'dropped', 'base_stopped', 'gripper_holding', 'belt_state', 'latest_pouches', 'epoch', 'set_goal_active',
             'goal_active', 'fenced', 'generation', 'fence_moved', 'stop_homing', 'homing', 'feedback_lost',
             'gripper_command_result', '_wait_for_command', '_wait_for_release', 'deck_slot_frame',
-            '_source_slot', '_deck_grasp_from_frame')
+            '_source_slot', '_deck_grasp_from_frame', '_move_failed')
 
 
 class _Time:
@@ -150,8 +150,10 @@ class Rig:
         if action is not None:
             action()
         if cancelled is not None and cancelled():
-            return False
-        return self.ik.pop(0) if self.ik else True
+            return self.arm.MoveResult(False)
+        scripted = self.ik.pop(0) if self.ik else True
+        # `ik` 스크립트에 `MoveResult` 를 넣으면 도달 실패(timeout)를 실제 노드처럼 흉내 낸다.
+        return scripted if isinstance(scripted, self.arm.MoveResult) else self.arm.MoveResult(scripted)
 
     def _publish_event(self, name, request_id='', order_id='', detail=''):
         self.events.append((name, order_id, detail))
@@ -410,6 +412,41 @@ def test_cancel_is_reported_as_timeout_and_does_not_start_homing(nodes, monkeypa
     assert handle.state == 'canceled'
     assert r.homing_started == 0
     assert arm.Event.POUCH_PICKED not in r.names()
+
+
+def test_blocked_move_closes_as_timeout_not_grasp_failed(nodes, monkeypatch):
+    # [실습29b] 경로가 벽에 막혀 팔이 절반만 갔다. 예전에는 개루프라 "이동 성공" 으로 넘어가
+    # 흡착을 켜고 grasp_failed 로 닫혔다 — 움직임 실패가 흡착 실패로 보고된 것이다.
+    # 이제는 도달 실패를 제 이름(timeout)으로 닫고, detail 이 어느 관절이 얼마나 남았는지 말한다.
+    r, arm = rig(nodes, monkeypatch)
+    r.base(True)
+    r.belt(True, ORDER)
+    r.pouches(ORDER)
+    stuck = '이동 미도달: shoulder_pan_joint 목표 -4.0725 실제 -2.7577 (남음 1.3148 rad)'
+    r.ik = [arm.MoveResult(False, arm.perm.OUTCOME_TIMEOUT, stuck)]
+    lines = []
+    r.node.get_logger = lambda: types.SimpleNamespace(
+        info=lines.append, warn=lines.append, error=lines.append, debug=lines.append)
+    _handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'timeout'
+    # 결과에는 detail 칸이 없다(계약 액션). 사람이 읽는 줄에 남아야 한 줄로 갈린다.
+    assert any(stuck in line for line in lines), lines
+    # 도달하지 못했으면 흡착을 켜지 않는다.
+    assert True not in [msg.data for msg in r.node.gripper.sent]
+    assert arm.Event.POUCH_PICKED not in r.names()
+
+
+def test_failed_grasp_turns_the_suction_command_back_off(nodes, monkeypatch):
+    # [실습27b·29b] 못 잡았는데 흡착 명령이 on 으로 남아 스테이지가 60 s·1,666줄 계속 시도했다.
+    # 잡은 뒤의 실패 경로에서는 놓지 않는다(들고 복귀가 낫다) — 여기는 잡은 것이 없는 자리다.
+    r, arm = rig(nodes, monkeypatch)
+    r.base(True)
+    r.belt(True, ORDER)
+    r.pouches(ORDER)
+    r.plant_on_close = False            # 흡착을 켜도 붙지 않는다(29b 의 suction miss)
+    _handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'grasp_failed'
+    assert [msg.data for msg in r.node.gripper.sent][-1] is False
 
 
 # goal 수락 -------------------------------------------------------------------
