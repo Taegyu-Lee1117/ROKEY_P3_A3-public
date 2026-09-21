@@ -209,7 +209,10 @@ class IsaacAdapter(Node):
         self.create_service(Dispense, '/pharmacy/dispense', self._on_dispense, callback_group=services)
         self.create_service(Reset, '/sim/reset', self._on_reset, callback_group=services)
         self.get_logger().info(
-            f'isaac_adapter up. 시한 Dispense {self._dispense_timeout_s:g} s, Reset {self._reset_timeout_s:g} s(wall).')
+            f'isaac_adapter up. 시한 Dispense {self._dispense_timeout_s:g} s, Reset {self._reset_timeout_s:g} s(wall). '
+            f'pick_notice={self._pick_notice} belt_observation={self._belt_observation} '
+            f'gripper_command_seq={self._gripper_command_seq} '
+            f'sim_pouches={self._sim_pouches} sim_tag_reads={self._sim_tag_reads}')
 
     # 서비스 ---------------------------------------------------------------
 

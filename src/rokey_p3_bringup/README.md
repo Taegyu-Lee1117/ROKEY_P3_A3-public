@@ -33,6 +33,7 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `dispenser_file` | 빈 값 | `orchestrator` 재고 파일. 비우면 `rokey_p3_orchestrator` share 의 `config/dispenser.yaml` | 보충을 유도할 때(활성 슬롯 1, 다른 슬롯 0) |
 | `order_pool_file` | 빈 값 | 주문 풀 파일. `orchestrator`·`order_generator`·`stub_sim`·`stub_arm`·`stub_detector` 가 같은 파일을 읽는다. 비우면 share 의 `config/order_pool.yaml` | 다른 주문 풀로 돌릴 때 |
 | `use_isaac_adapter` | `false` | `true` 면 `stub_sim` 의 `Dispense`·`Reset`·`/pharmacy/belt` 를 끄고 `isaac_adapter` 가 Isaac JSON 토픽으로 맡는다(아래) | Isaac 조제실 스테이지(`pharmacy_stage.py --mode ros`)를 붙일 때 `true`. `publish_clock`·`emulate_m0609` 중 하나라도 true 면 launch 가 경고한다 |
+| `publish_cabinet` | `true` | `stub_sim` 이 `/evaluator/cabinet`(`CabinetObservation`)을 낸다 | Isaac 이 보관함 참값을 낼 때 `false`(작성자 하나, 계약 2.1절). **끄면 그 회차는 run 기록의 `SUCCESS` 근거가 없다**(계약 8절) — Isaac 쪽이 실제로 낼 때만 끈다 |
 | `use_ur5_arm` | `false` | 실물 UR5 팔 노드(`rokey_p3_manipulation` 의 `arm`)를 같이 띄운다. 지금 시연 경로에는 이 노드가 없다 | 실물 UR5 가 Isaac 에서 집는 구성에서 `true`. `use_stub_arm:=false` · `pick_notice:=false` · `ur5_arm_params_file` 과 한 묶음이고, 어긋나면 launch 가 노드를 하나도 띄우지 않고 멈춘다 |
 | `ur5_arm_params_file` | 빈 값 | UR5 팔 노드의 현장값 파일(프레임 이름·홈 자세·오프셋). 이 인자로만 준다 | `use_ur5_arm:=true` 면 반드시 준다. 빈 값이면 기동을 거부한다 |
 | `observation_guard` | `false` | orchestrator 의 계약 11.3·11.6 관측 guard(**시험용**). 피킹·다음 배출에 `BeltObservation`·`ArmClearance` 를 더 요구한다 | 관측 생산자(시뮬·팔)가 있는 시험 구성에서만. `ArmClearance` 의 CLEAR 는 L3 FK 대조 전에는 믿지 않는다 |
@@ -45,7 +46,7 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `deck_pick_from_frame` | `false` | 상판 칸에서 집을 때 검출 대신 칸 TF 로 파지 자세를 만든다(K5) | `pouch_source:=sim` 과 **같이 켜지 않는다**(검출을 조용히 무시한다). 어긋나면 기동 전에 멈춘다 |
 | `gripper_command_seq` | `false` | `isaac_adapter` 가 `/isaac/amr_1/gripper/state` → `/amr_1/gripper/state`(`GripperState`), `/amr_1/gripper/command_seq`(`GripperCommand`) → `/isaac/amr_1/gripper/command_seq` 를 옮긴다(계약 11.6) | 스테이지를 `--gripper-command-seq` 로 띄울 때 `true`. 기존 Bool `gripper/command`·`holding` 은 다루지 않는다 |
 
-이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 25개와 이름·기본값이 1:1 이다. `test_skeleton` 이 이름·기본값을 확인한다(#91).
+이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 26개와 이름·기본값이 1:1 이다. `test_skeleton` 이 이름·기본값을 확인한다(#91).
 
 `/clock` 작성자는 하나다(계약 4절). 기본값에서는 `stub_sim` 이 `/clock` 을 만들고, 그래서 `stub_sim` 만 `use_sim_time` 을 쓰지 않는다.
 브릿지가 `/clock` 을 내는 구성에서는 `publish_clock:=false` 를 준다. `stub_sim` 은 `/clock` 을 내지 않고
@@ -116,6 +117,14 @@ arm:
   ros__parameters:
     # 켜야 하는 것: Isaac 은 deck_slot_1..N, PickPouch.target_slot 은 0 부터다
     deck_slot_frame_base: 1
+
+    # 비우면 {robot_id}/ur_arm_base_link 로 채워진다(결정 47). amr_1/base_link 가 **아니다** —
+    # 그 이름은 이동 베이스의 프레임이고 부모가 odom, 작성자가 base_driver 다. 같은 이름을 쓰면
+    # 한 child 에 부모가 둘이 된다. 팔의 모든 TF 조회(deck_slot_*·<zone>/cabinet·검출 자세·
+    # <zone>/tag)가 이 하나를 쓴다. 시뮬 센서 JSON 의 frame_id 도 같은 값이어야 한다.
+    # 스테이지의 --ur5-base-frame 과 **같은 값이어야 한다.** 지금은 양쪽 기본값이 둘 다 결정 47 을
+    # 보고 있어 같지만, 한쪽만 바꾸면 팔이 없는 프레임을 조회한다(출처가 하나가 아니다).
+    arm_base_frame: ''
 
     # v0 에서는 비워 둔다. arm_node 가 이 값을 쓰는 곳은 placement_check 와 tag_standoff
     # 뿐이고 v0 는 둘 다 끈다. 집기 경로는 이 프레임을 쓰지 않는다(base 좌표 + 자체 IK).

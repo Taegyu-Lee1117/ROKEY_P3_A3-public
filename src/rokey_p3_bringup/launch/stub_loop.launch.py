@@ -138,6 +138,10 @@ def generate_launch_description():
                     '비우면 share 의 config/order_pool.yaml'))
 
     arguments.append(DeclareLaunchArgument(
+        'publish_cabinet', default_value='true',
+        description='stub_sim 이 /evaluator/cabinet 을 낸다. Isaac 이 보관함 참값을 낼 때 false '
+                    '(작성자 하나). 끄면 그 회차는 run 기록의 SUCCESS 근거가 없다'))
+    arguments.append(DeclareLaunchArgument(
         'use_ur5_arm', default_value='false',
         description='실물 UR5 팔 노드(rokey_p3_manipulation 의 arm)를 같이 띄운다. 기본은 꺼짐. '
                     'use_stub_arm:=false · pick_notice:=false · ur5_arm_params_file 과 한 묶음이다'))
@@ -226,6 +230,7 @@ def generate_launch_description():
                  'publish_clock': ParameterValue(publish_clock, value_type=bool),
                  'use_sim_time': ParameterValue(NotSubstitution(publish_clock), value_type=bool),
                  'emulate_m0609': ParameterValue(LaunchConfiguration('emulate_m0609'), value_type=bool),
+                 'publish_cabinet': ParameterValue(LaunchConfiguration('publish_cabinet'), value_type=bool),
                  'serve_dispense': stub_sim_serves,
                  'serve_reset': stub_sim_serves,
                  'publish_belt': stub_sim_serves,
