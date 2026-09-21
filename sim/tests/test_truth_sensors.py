@@ -237,6 +237,28 @@ class StageWiring(unittest.TestCase):
         args = self.stage.parse_args(["--sim-sensors", "--mode", "ros", "--order-pool", str(pool)])
         self.assertEqual(self.stage.bed_patient_problems(args), [])
 
+    def test_the_refusals_carry_a_marker_word(self):
+        """프로필이 "설정 오류" 와 "장면 결함" 을 가를 수 있어야 한다(통합&정비 9/21)."""
+        for problem in self.stage.validate(self.stage.parse_args(["--sim-sensors"])):
+            self.assertTrue(problem.startswith("sim_sensors config error:"), problem)
+
+    def test_the_ready_line_always_prints(self):
+        """`timeline_event type=PLAY` 는 스폰·센서 전에 나오고 `ur5 spawn_settled` 는 IK 가 풀려야 나온다.
+
+        둘 다 준비 줄로 못 쓴다. `stage ready` 는 조각이 실패해도 나온다 — 루프 직전, 조건 밖이다.
+        """
+        self.assertIn('log(f"stage ready ur5=', self.source)
+        body = self.source[self.source.index('log(f"stage ready ur5='):]
+        self.assertNotIn("if ", body[:body.index("mode={args.mode}")])
+
+    def test_the_sensor_topics_are_best_effort(self):
+        """최신 한 건만 쓰인다. 어댑터도 heartbeat 로 받는다."""
+        from p3sim import bridge as bridgemod
+
+        for topic in (bridgemod.POUCHES, bridgemod.TAG_READS):
+            reliability, durability, depth = bridgemod.QOS[topic]
+            self.assertEqual((reliability, durability, depth), ("best_effort", "volatile", 1), topic)
+
     def test_the_frame_default_is_the_decided_name(self):
         """결정 47. 팔의 `arm_base_frame` 과 같은 이름이어야 팔이 변환 없이 쓴다."""
         self.assertEqual(self.stage.sensorlib_frame_default(), "amr_1/ur_arm_base_link")

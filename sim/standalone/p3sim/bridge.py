@@ -52,8 +52,10 @@ QOS = {
     BELT_OBSERVATION: ("reliable", "volatile", 1),
     GRIPPER_STATE: ("reliable", "volatile", 1),
     GRIPPER_COMMAND_SEQ: ("reliable", "volatile", 10),
-    POUCHES: ("reliable", "volatile", 10),
-    TAG_READS: ("reliable", "volatile", 10),
+    # 센서 스트림은 **최신 한 건만** 쓰인다(팔의 detection_max_age_s 1 s). 놓친 것을 되살릴 이유가 없고,
+    # 어댑터도 heartbeat(best effort·depth 1)로 받는다 — 양쪽을 맞춘다(통합&정비 9/21).
+    POUCHES: ("best_effort", "volatile", 1),
+    TAG_READS: ("best_effort", "volatile", 1),
 }
 
 # Field name -> accepted Python types. "v" is the schema version on every message.

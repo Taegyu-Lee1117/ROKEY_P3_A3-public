@@ -511,7 +511,8 @@ def validate(args):
         problems.append("--gripper-command-seq needs --ur5 and --mode ros (it drives the UR5 suction)")
     if getattr(args, "sim_sensors", False):
         if args.mode != "ros":
-            problems.append("--sim-sensors needs --mode ros (the JSON bridge carries them)")
+            problems.append("sim_sensors config error: --sim-sensors needs --mode ros "
+                            "(the JSON bridge carries them)")
         problems += bed_patient_problems(args)
     return problems
 
@@ -537,16 +538,17 @@ def bed_patient_problems(args):
     ("풀에 없는 침상 앞에서는 아무것도 안 낸다")는 발행 쪽에 있다.
     """
     if not getattr(args, "order_pool", None):
-        return ["--sim-sensors needs --order-pool (tag ids come from it: 'pt-' + patient_id)"]
+        return ["sim_sensors config error: --sim-sensors needs --order-pool "
+                "(tag ids come from it: 'pt-' + patient_id)"]
     path = Path(args.order_pool).expanduser()
     if not path.is_file():
         return []  # --order-pool 자체의 문제는 위에서 이미 잡는다
     table = bed_patients(args)
     if not table:
-        return [f"--sim-sensors: no bed/patient_id pairs in {path}"]
+        return [f"sim_sensors config error: no bed/patient_id pairs in {path}"]
     ambiguous = sensorlib.ambiguous_beds(table)
     if ambiguous:
-        return [f"--sim-sensors: {ambiguous} have more than one patient in {path}; "
+        return [f"sim_sensors config error: {ambiguous} have more than one patient in {path}; "
                 "the stage would not know which tag to publish"]
     return []
 
@@ -1108,6 +1110,13 @@ def run(args):
         gripper_gate = obslib.GripperCommandGate()  # --gripper-command-seq
         state["gripper_bool_ignored"] = 0
 
+        # 준비 줄. **어떤 구성에서도, 실패한 조각이 있어도 반드시 나온다** — 프로필이 이 줄을 기다린다
+        # (통합&정비 9/21). `timeline_event type=PLAY` 는 스폰·센서가 붙기 전에 나오고,
+        # `ur5 spawn_settled` 는 IK 가 풀렸을 때만 나온다. 그래서 둘 다 준비 줄로 못 쓴다.
+        log(f"stage ready ur5={'on' if cell is not None else 'off'} amr={'on' if amr is not None else 'off'} "
+            f"m0609={'on' if arm is not None else 'off'} sim_sensors={'on' if sensors_on else 'off'} "
+            f"zones_tf={'on' if args.zones_tf else 'off'} "
+            f"spawn_ready={'on' if args.ur5_spawn_ready else 'off'} mode={args.mode}")
         log(f"start mode={args.mode} isaac={clock.isaac_version_string()} belt_start={args.belt_start} "
             f"length={args.belt_length} width={args.belt_width} yaw={args.belt_yaw} speed={args.belt_speed} "
             f"end_zone={args.end_zone} seed={args.seed} spawn_along={args.spawn_along} "
