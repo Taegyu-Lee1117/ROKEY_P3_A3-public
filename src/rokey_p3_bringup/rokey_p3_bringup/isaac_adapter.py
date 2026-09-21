@@ -64,6 +64,10 @@ Isaac 과 주고받는 것: /isaac/pharmacy/dispense_request·dispense_response,
   - kind·status 는 문자열이다. 모르는 값은 버린다(기본값을 조용히 넣지 않는다).
   - 빈 목록(detections: [])도 그대로 옮긴다. 그래야 팔이 시한을 다 기다리지 않고 "검출 0건" 으로 닫는다.
   - epoch 0 과 지난 epoch 는 버린다(다른 아홉과 같다). 센서에는 seq 가 없어 역행 판정은 없다.
+  - **QoS: H(reliable·volatile·depth 1)로 구독한다.** 스테이지가 best effort 로 내면 **한 건도 못 받는다**
+    (RELIABILITY 불일치, 9/21 실습27 P6). 호환 규칙은 한 줄이다 — 구독이 RELIABLE 이면 발행도
+    RELIABLE 이어야 한다(반대는 된다). 스테이지 쪽 표는 `sim/standalone/p3sim/bridge.py` 의 `QOS` 이고,
+    그 표와 이 노드의 구독을 맞대는 시험이 `test_isaac_adapter.py` 에 있다.
 """
 
 import collections

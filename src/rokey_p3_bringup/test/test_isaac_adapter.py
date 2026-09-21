@@ -16,6 +16,7 @@ import time
 import pytest
 import rclpy
 from rclpy.executors import MultiThreadedExecutor
+from rclpy.qos import DurabilityPolicy, ReliabilityPolicy
 from rclpy.node import Node
 from builtin_interfaces.msg import Time
 from rclpy.parameter import Parameter
@@ -26,7 +27,7 @@ from rokey_p3_bringup.isaac_adapter import IsaacAdapter
 from rokey_p3_interfaces.msg import (BeltObservation, BeltState, Event, GripperCommand, GripperState,
                                      PouchDetectionArray, TagRead)
 from rokey_p3_interfaces.srv import Dispense, Reset
-from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
+from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos, sensor_qos
 from l2_discovery import wait_for_discovery
 from l2_teardown import assert_no_leftovers, teardown_nodes
 from test_isaac_json import BELT_AT_END, EVENT_DISPENSED, EVENT_POUCH_AT_END, PICK_NOTICE_OK, RESET_RESPONSE_FAILED
@@ -38,7 +39,8 @@ RESET_TIMEOUT_S = 0.8
 class IsaacProbe(Node):
     """Isaac 자리. answer(topic, request_dict) 가 돌려준 문자열(또는 None 이면 무응답)을 응답으로 낸다."""
 
-    def __init__(self, listen=True, observation=False, gripper=False, sensors=False):
+    def __init__(self, listen=True, observation=False, gripper=False, sensors=False,
+                 sensor_reliability=heartbeat_qos):
         super().__init__('isaac_probe')
         self.answer = lambda topic, request: None
         self.observations = []
@@ -60,10 +62,12 @@ class IsaacProbe(Node):
         self.pouch_arrays, self.tag_reads = [], []
         self.pouches_pub = self.pouches_sub = self.tag_pub = self.tag_sub = None
         if sensors:
-            self.pouches_pub = self.create_publisher(String, '/isaac/amr_1/pouches', heartbeat_qos())
+            # 스테이지가 실제로 쓰는 QoS 로 낸다. 어댑터와 같은 값으로 두면 **불일치를 못 본다** —
+            # 9/21 실습27 P6 에서 스테이지가 best effort 로 내 한 건도 안 왔는데 이 시험은 초록이었다.
+            self.pouches_pub = self.create_publisher(String, '/isaac/amr_1/pouches', sensor_reliability())
             self.pouches_sub = self.create_subscription(
                 PouchDetectionArray, '/amr_1/sim/pouches', self.pouch_arrays.append, heartbeat_qos())
-            self.tag_pub = self.create_publisher(String, '/isaac/amr_1/tag_reads', heartbeat_qos())
+            self.tag_pub = self.create_publisher(String, '/isaac/amr_1/tag_reads', sensor_reliability())
             self.tag_sub = self.create_subscription(
                 TagRead, '/amr_1/sim/tag_reads', self.tag_reads.append, heartbeat_qos())
         self.requests = []
@@ -161,7 +165,8 @@ def matching_checks(probe, pick_notice):
 
 
 @contextlib.contextmanager
-def adapter(listen=True, pick_notice=True, extra=(), belt_observation=False, gripper=False, sensors=False):
+def adapter(listen=True, pick_notice=True, extra=(), belt_observation=False, gripper=False, sensors=False,
+            sensor_reliability=heartbeat_qos, match=True):
     assert_no_leftovers()
     rclpy.init()
     executor = MultiThreadedExecutor(num_threads=8)
@@ -176,14 +181,19 @@ def adapter(listen=True, pick_notice=True, extra=(), belt_observation=False, gri
             Parameter('gripper_command_seq', value=gripper),
             Parameter('sim_pouches', value=sensors),
             Parameter('sim_tag_reads', value=sensors), *extra]))
-        probe = IsaacProbe(listen=listen, observation=belt_observation, gripper=gripper, sensors=sensors)
+        probe = IsaacProbe(listen=listen, observation=belt_observation, gripper=gripper, sensors=sensors,
+                           sensor_reliability=sensor_reliability)
         probe.adapter = nodes[0]
         nodes.append(probe)
         for node in nodes:
             executor.add_node(node)
         thread = threading.Thread(target=executor.spin, daemon=True)
         thread.start()
-        wait_for_discovery({'probe': probe}, checks=matching_checks(probe, pick_notice))
+        # QoS 가 안 맞는 회차는 매칭이 안 되는 것이 정상이라 그 확인을 건너뛴다.
+        if match:
+            wait_for_discovery({'probe': probe}, checks=matching_checks(probe, pick_notice))
+        else:
+            time.sleep(1.0)
         yield probe
     finally:
         teardown_nodes(executor, thread, nodes)
@@ -687,3 +697,132 @@ def test_tag_reads_are_converted_and_unknown_values_are_dropped():
     assert (out.kind, out.status, out.tag_id) == (TagRead.KIND_PATIENT, TagRead.STATUS_OK, 'pt-1001')
     assert out.header.frame_id == 'amr_1/base_link'
     assert dropped == 2
+
+
+def test_the_adapter_subscribes_to_the_sensors_with_H():
+    """구독 QoS 가 H(reliable·volatile·depth 1)다. **스테이지가 맞춰야 하는 값이 이것이다.**
+
+    9/21 실습27 P6 에서 스테이지가 best effort 로 내 한 건도 안 왔다(RELIABILITY 불일치).
+    말로 "둘 다 heartbeat 다" 라고 맞췄는데 `heartbeat_qos()` 는 best effort 가 아니었다.
+    그래서 값을 시험에 박는다.
+    """
+    with adapter(sensors=True) as probe:
+        profiles = {}
+        for info in (probe.adapter.get_subscriptions_info_by_topic('/isaac/amr_1/pouches')
+                     + probe.adapter.get_subscriptions_info_by_topic('/isaac/amr_1/tag_reads')):
+            if info.node_name == 'isaac_adapter':
+                profiles[info.topic_type] = info.qos_profile
+        assert profiles, '어댑터의 구독을 못 찾았다'
+        for profile in profiles.values():
+            assert profile.reliability == ReliabilityPolicy.RELIABLE
+            assert profile.durability == DurabilityPolicy.VOLATILE
+            # depth 는 보지 않는다. 그래프의 endpoint 정보에는 history·depth 가 실려 오지 않아
+            # 0 으로 읽힌다(CI 에서 확인). 호환을 가르는 것은 reliability·durability 다.
+
+
+def test_a_best_effort_stage_publisher_does_not_reach_the_adapter():
+    """규격을 지켜도 QoS 가 어긋나면 한 건도 안 온다. 실습27 P6 을 그대로 재현한다."""
+    with adapter(sensors=True, sensor_reliability=sensor_qos, match=False) as probe:
+        probe.pouches_pub.publish(pouches(detections=[one_detection()]))
+        time.sleep(1.5)
+        relayed = probe.adapter.relayed['pouches']
+        dropped = sum(v for k, v in probe.adapter.dropped.items() if k.startswith('pouches_'))
+        matched = probe.pouches_pub.get_subscription_count()
+    # 어댑터가 버린 것도 아니다. **애초에 오지 않는다** — 그래서 로그에도 안 남는다.
+    assert (relayed, dropped, matched) == (0, 0, 0)
+
+
+def stage_qos_table():
+    """스테이지의 토픽별 QoS 표(`sim/standalone/p3sim/bridge.py` 의 `QOS`).
+
+    말이 아니라 **코드끼리** 맞추려고 그 파일을 직접 읽는다(Isaac import 가 없어 그냥 읽힌다).
+    설치본으로 돌 때처럼 파일이 없으면 시험을 건너뛴다.
+    """
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[3] / 'sim' / 'standalone' / 'p3sim' / 'bridge.py'
+    if not path.exists():
+        pytest.skip(f'스테이지 QoS 표가 없다: {path}')
+    spec = importlib.util.spec_from_file_location('p3sim_bridge', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize('topic', ['/isaac/amr_1/pouches', '/isaac/amr_1/tag_reads'])
+def test_the_stage_publish_qos_is_compatible_with_the_adapter_subscription(topic):
+    """호환 규칙 한 줄: **구독이 RELIABLE 이면 발행도 RELIABLE 이어야 한다**(반대는 된다).
+
+    9/21 실습27 P6: 스테이지가 best_effort 로 내고 어댑터가 RELIABLE 로 받아 **한 건도 안 왔다**.
+    양쪽이 각자 자기 값만 시험해서 호환성은 아무도 안 봤다. 여기서 두 표를 맞댄다.
+    """
+    bridge = stage_qos_table()
+    publish_reliability, publish_durability, _depth = bridge.QOS[topic]
+    with adapter(sensors=True) as probe:
+        [info] = [row for row in probe.adapter.get_subscriptions_info_by_topic(topic)
+                  if row.node_name == 'isaac_adapter']
+        profile = info.qos_profile
+    if profile.reliability == ReliabilityPolicy.RELIABLE:
+        assert publish_reliability == 'reliable', (
+            f'{topic}: 어댑터가 RELIABLE 로 받는데 스테이지가 {publish_reliability} 로 낸다. '
+            '한 건도 오지 않는다(실습27 P6).')
+    if profile.durability == DurabilityPolicy.TRANSIENT_LOCAL:
+        assert publish_durability == 'transient_local', f'{topic}: durability 가 어긋난다'
+
+
+def stage_belt_rules():
+    """스테이지의 거부 문자열·이벤트 이름(`sim/standalone/p3sim/belt.py`). Isaac import 가 없다."""
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[3] / 'sim' / 'standalone' / 'p3sim' / 'belt.py'
+    if not path.exists():
+        pytest.skip(f'스테이지 벨트 규칙이 없다: {path}')
+    spec = importlib.util.spec_from_file_location('p3sim_belt', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_dispense_rejection_strings_are_the_same_on_both_sides():
+    """계약 2.1 의 거부 셋. 9/21 에 사람이 `belt_busy` 로 잘못 말했고 사람이 잡았다 — 기계가 잡게 한다.
+
+    한쪽이 문자열을 바꾸면 어댑터는 그것을 "계약 밖 message" 로 보고 warn 한 뒤 **그대로 넘긴다**.
+    orchestrator 는 거부를 message 와 상관없이 같게 다루므로 회차는 그냥 돌고, 어긋난 것은
+    로그 한 줄로만 남는다.
+    """
+    belt = stage_belt_rules()
+    assert set(isaac_json.DISPENSE_REJECT_MESSAGES) == set(belt.DISPENSE_REJECTIONS)
+
+
+def test_the_isaac_event_names_are_the_same_on_both_sides():
+    """Isaac 이 내는 이벤트는 둘뿐이다(계약 2.6). 한쪽이 이름을 바꾸면 어댑터가 형식 오류로 버린다."""
+    belt = stage_belt_rules()
+    assert set(isaac_json.EVENT_NAMES) == {belt.DISPENSED, belt.POUCH_AT_END}
+    assert isaac_json.EVENT_ROBOT_ID == belt.ROBOT_ID
+
+
+def test_the_sensor_topic_names_are_one_value_on_both_sides():
+    """토픽 이름이 두 벌이다(내 상수와 스테이지 상수). 두 벌이면 한쪽만 바뀐다."""
+    bridge = stage_qos_table()
+    from rokey_p3_bringup.isaac_adapter import POUCHES, TAG_READS
+    assert (POUCHES, TAG_READS) == (bridge.POUCHES, bridge.TAG_READS)
+
+
+@pytest.mark.parametrize('mine,theirs', [
+    ('POUCHES_FIELDS', 'POUCHES'),
+    ('TAG_READ_FIELDS', 'TAG_READS'),
+])
+def test_the_json_field_lists_are_the_same_on_both_sides(mine, theirs):
+    """`isaac_json` 의 필드 목록과 스테이지 `SCHEMAS` 가 같은 집합이어야 한다.
+
+    어댑터는 정의에 없는 필드도, 빠진 필드도 형식 오류로 버린다. 그래서 한쪽이 필드를
+    더하면 그 순간부터 **모든 메시지가 버려진다** — 그때 로그에는 형식 오류만 보이고
+    "누가 표를 바꿨나" 는 안 보인다.
+    """
+    bridge = stage_qos_table()
+    assert set(getattr(isaac_json, mine)) == set(bridge.SCHEMAS[getattr(bridge, theirs)])
+
+
+def test_the_detection_element_fields_are_the_same_on_both_sides():
+    bridge = stage_qos_table()
+    assert set(isaac_json.POUCH_DETECTION_FIELDS) == set(bridge.DETECTION_SCHEMA)
