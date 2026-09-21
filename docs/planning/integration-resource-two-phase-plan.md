@@ -22,20 +22,42 @@
 
 ### 카드
 
-작전이 K0-K6 으로 배정한다. **내가 내용을 확인한 것만 적는다.** 빈 줄은 지어내지 않는다.
+작전이 K0-K6 으로 배정한다. 아래는 2026-09-21 11:5x-12:1x 에 확정된 문구다.
 
-| 카드 | 무엇 | 지금 |
-| --- | --- | --- |
-| K0 | 전제와 단계별 목록 | 이 절 + [목록 문서](empty-world-lap-inventory.md) |
-| K4 | UR5 팔 노드를 시연 스택과 같이 띄운다 | launch 몫 PR #403, `arm_node` 몫 PR #402. **L3 미실행** |
-| K5 | 보관함 전달 | 비전·팔이 맡는다(`cabinet_frame`). 착수 전 |
-| K1·K2·K3·K6 | 작전 배정 중 | **미확정.** 정해지면 이 표를 채운다 |
+| 카드 | 담당 | 내용 | 뼈대 판정선 | 상태 |
+| --- | --- | --- | --- | --- |
+| K0 | 통합·정비 | 전제(이 절)와 [단계별 목록](empty-world-lap-inventory.md) | 단계마다 "누가 하나" 가 한 표에 있다 | 이 PR |
+| K1 | 시뮬(+세준) | 조제실 v2 위에 복도·병상·보관함·도크를 **상자 모형**으로 얹고(`layout.py` 의 `corridor_boxes`·`ward_boxes`, 전부 매개변수·출처 "임시"), zone 프레임(`load`·`dock_N`·`bed_xN`·`station_x` + `cabinet`·`tag`)을 스테이지가 TF 로 낸다. zone 값은 `zones.yaml` 을 덮어쓰지 않고 **월드별 파일**(단일 출처 = 장면 매개변수, 공차 양수). 모듈 투입구 받침 충돌체(#397) 포함 | `up` 한 번에 전부 보인다 · 손 카메라·라이다 끈 채 rtf ≥ 0.95 · VRAM 기록 · 기존 preset 회귀 | Draft #401 |
+| K2 | 시뮬 + 주행 | 스테이지가 파이썬으로 dummy 3축(prismatic x·y + revolute z)을 만들어 직접 구동한다(자산 그래프는 고치지 않는다, v0 키네마틱 허용). **Isaac 은 `/amr_1/base/joint_command` 수신·`/amr_1/joint_states` 발행만** 한다. odom 과 TF `odom→amr_1/base_link` 의 작성자는 `base_driver` 하나다 | 직진·회전·정지가 명령대로 보인다 · 리셋 뒤 원위치 · `joint_states` 20 Hz·sim stamp 단조 | 9/22 오전 Draft 예정 |
+| K3 | 주행(+태규) | fleet 에 `motion_backend: nav2 \| waypoints`(기본 `nav2` = 지금 동작) 한 곳. 순수 모듈 `waypoint_follower.py` + 월드별 `routes.*.yaml`(from_zone, to_zone → waypoint). 명령 경로는 `cmd_vel → base_driver → joint_command` 이고 도착·정지·취소·리셋은 기존 그대로다. 빈월드 `map→odom` 은 `waypoints` launch 의 항등 static TF. **빈월드에서 Nav2 를 맞추지 않는다** | 트립에서 AMR 이 적재 위치 → 병상 앞 → 복귀로 가는 것이 보이고 계약대로 도착·`DOCKED` 가 난다 | K3a Draft #400, K3b 이어서 |
+| K4 | 비전 + 통합·정비 | `deck_slot_frame_base`(기본 0, #402) + `stub_loop.launch.py` 의 `use_ur5_arm`(기본 false, #403) + 스테이지 `--ur5`(실습12 기하). **`--mode ros` 로 UR5 가 도는 첫 회차다** | 연속 3트립: 스테이지 `suction on distance ≤ 0.01` + **명령한 칸의 `in_slot=True`** + `PickPouch ok → POUCH_LOADED` + ERROR 0·새 WARN 0·바닥 접촉 0. **팔의 `ok` 가 아니라 스테이지 참값으로 센다** | #402·#403 |
+| K5 | 비전 + orchestrator(재범) | 인증 v0 = 스테이지가 주는 병상 ID 와 요청 대조(손 카메라 QR 이 아니다). 전달 v0 = 고정 자세로 상판 칸 → 보관함 + 잠금 이벤트. **`Deliver` 상태 머신은 재범 소유** — 인터페이스 한 장 먼저 | 웹의 인증·전달 단계가 실제 동작과 맞물린다 | 인터페이스 초안 작성 중 |
+| K6 | 맥마클2 + 마2보조 | `master02`(도메인 118)에서 요청 → 복귀·리셋 **연속 3바퀴**. 로봇이 움직일 때만 클립 | 아래 | K1-K5 뒤 |
 
-### 합격선
+### 한 바퀴의 판정선
 
-**아직 없다.** 한 바퀴의 합격선(완주 판정, 반복 횟수, 허용 실패)은 재범 결정과 protocol 에 들어간 뒤에
-이 절에 적는다. 그 전에는 "돌았다" 를 합격으로 쓰지 않는다. 원문 4절의 비교·완료 조건은 2차 O 의 것이고
-이 작전의 합격선이 아니다.
+두 가지를 구별한다.
+
+- **acceptance protocol** (`experiments/protocols/`, frozen)은 **재범 결정이고 아직 없다.** 그것이 생기기
+  전에는 "돌았다" 를 합격으로 쓰지 않는다.
+- **뼈대 판정선**은 작전이 결과를 보기 전에 고정한 것이다. K6 의 연속 3바퀴 **각각**에 대해:
+
+1. 요청에서 `ORDER_DONE`·복귀 `DOCKED` 까지 이벤트 순서가 계약대로다.
+2. 조제·보충·픽·이송·인증·전달·복귀가 **스텁이 아닌 경로로** 돌았다는 것이 로그로 보인다
+   (단계마다 "누가 했나" 를 [목록 문서](empty-world-lap-inventory.md)의 열로 대조한다).
+3. 픽은 K4 의 참값 기준으로 센다.
+4. 의도하지 않은 거부 0 · `[ERROR]` 0 · 기준선에 없던 WARN 0.
+5. 리셋이 전 구간에서 먹는다(바퀴 사이 리셋 뒤 다음 바퀴가 정상이다).
+6. rtf·VRAM·단계별 시간표·낙하 확인(#397)은 **기록이지 합격선이 아니다.**
+7. 산출물 sha256 을 남긴다.
+
+### 남은 것
+
+- **빈월드 zones 파일에는 주문 풀의 침상 넷(`bed_a1`·`bed_a2`·`bed_b1`·`bed_b2`)이 전부 있어야 한다.**
+  시연 대본이 `bed_a1`·`bed_a2`·`bed_b1` 을 쓴다. 없으면 실물 `fleet` 에서만 거부된다. K1 의 조건이다.
+- 기존 `zones.yaml`(심월드 자리)에 침상 셋이 빠진 것은 **시연 뒤 카드**로 남긴다.
+- **`hospital-v2` preset 은 한 번도 안 돌았다**(`docs/runbooks/l3-sim-conveyor.md:14`). 통합 단계의 위험으로 든다.
+- 도메인 119·120 을 [유선망 문서](../setup/ros2-wired-network.md)에 넣는 후속 PR.
 
 ## 1. 검토 결론과 역할
 
