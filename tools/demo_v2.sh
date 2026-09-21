@@ -25,6 +25,8 @@
 #                       (기본: demo 는 config/zones.yaml, emptyworld 는 config/zones.emptyworld.yaml)
 #   P3_ROUTES           경로 파일(emptyworld 만. 기본: config/routes.emptyworld.yaml)
 #   P3_UR5_ARM_PARAMS   UR5 팔 노드의 현장값 파일. **emptyworld 에서 필수**
+#   P3_AUTO_ORDER       emptyworld 에서 1 이면 자동 주문 발행기도 띄운다. 기본은 끔 — 자동 트립이 먼저 뜨면
+#                       사람이 넣은 요청이 409 trip_in_progress 가 된다(실습29). demo 월드는 늘 띄운다
 #   P3_SIM_SENSORS      1 이면 스테이지 --sim-sensors 와 스택의 시뮬 센서 묶음(어댑터 둘 + 팔 둘)을 같이 켠다.
 #                       주문 풀 경로가 스택·웹·스테이지에서 같아야 한다(인증의 tag_id 가 그 파일에서 나온다)
 #   P3_HEADLESS         1 이면 화면 없이 띄운다. 스테이지 --headless, 창 인자·브라우저·주기 캡처를 모두 끈다.
@@ -74,6 +76,7 @@ fi
 P3_ROUTES=${P3_ROUTES:-$P3_REPO/src/rokey_p3_description/config/routes.emptyworld.yaml}
 P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-}
 P3_SIM_SENSORS=${P3_SIM_SENSORS:-0}     # emptyworld 만. 스테이지 --sim-sensors + 스택의 어댑터·팔 인자 넷
+P3_AUTO_ORDER=${P3_AUTO_ORDER:-0}       # emptyworld 만. 1 이면 자동 주문 발행기도 띄운다(기본 끔)
 P3_HEADLESS=${P3_HEADLESS:-0}
 P3_ISAAC_PY=${P3_ISAAC_PY:-$HOME/isaacsim/python.sh}
 P3_ISAAC_BRIDGE_LIB=${P3_ISAAC_BRIDGE_LIB:-$HOME/isaacsim/exts/isaacsim.ros2.bridge/jazzy/lib}
@@ -209,6 +212,9 @@ stack_cmd() {
       "$P3_UR5_ARM_PARAMS"
     # 시뮬 센서를 켜면 어댑터와 팔을 한 묶음으로 준다. 어긋나면 launch 가 기동 전에 멈춘다.
     [[ $P3_SIM_SENSORS == 1 ]] && printf ' sim_pouches:=true sim_tag_reads:=true pouch_source:=sim scan_tag_source:=sim'
+    # 자동 주문은 기본으로 끈다. 그것이 먼저 뜨면 사람이 넣은 요청이 409 trip_in_progress 이고,
+    # 그 주문의 침상(bed_a2)이 팔의 cabinet_frame(한 zone 고정)과 부딪힌다(실습29).
+    [[ $P3_AUTO_ORDER == 1 ]] || printf ' use_order_generator:=false'
   else
     printf '%s && ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=true' "$(ros_env)"
   fi
@@ -523,7 +529,7 @@ cmd_status() {
 
 cmd_env() {
   for name in P3_WORLD P3_DOMAIN P3_M0609 P3_DISPENSER_FILE P3_REPO P3_INSTALL P3_ORDER_POOL P3_ZONES \
-      P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_HEADLESS P3_ISAAC_PY \
+      P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_AUTO_ORDER P3_HEADLESS P3_ISAAC_PY \
       P3_ISAAC_BRIDGE_LIB P3_FASTDDS_PROFILE P3_WEB_PY P3_WEB_HOST P3_WEB_PORT P3_V2_SEED P3_RUN_HOST P3_LOG_DIR \
       P3_V2_GUARDED_MODULE_PATH P3_SESSION_PREFIX P3_SCREEN_SIZE P3_STAGE_ARGS P3_BROWSER P3_BROWSER_WIDTH P3_BROWSER_HEIGHT P3_WEB_QUERY \
       P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN P3_STAGE_READY P3_ARM_READY P3_STACK_READY; do

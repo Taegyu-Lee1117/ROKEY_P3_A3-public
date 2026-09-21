@@ -32,6 +32,7 @@ STUB_LOOP_ARGUMENTS = {
     'use_stub_detector': 'true',
     'use_stub_m0609': 'true',
     'max_requests': '1',
+    'use_order_generator': 'true',
     'log_dir': '',
     'publish_clock': 'true',
     'run_host': '',
@@ -99,6 +100,24 @@ def test_stub_loop_warns_when_the_isaac_adapter_runs_with_stub_clock_or_m0609(ov
 #: 어긋남이 없는 묶음. 셋 중 하나만 빠져도 기동 전에 멈춘다.
 UR5_BUNDLE = {'use_ur5_arm': 'true', 'use_stub_arm': 'false', 'pick_notice': 'false',
               'ur5_arm_params_file': '/m/ur5_arm.yaml'}
+
+
+def test_the_order_generator_can_be_turned_off():
+    """`max_requests:=0` 은 "끔" 이 아니라 "주문 풀 전부" 다. 끄는 인자가 따로 있어야 한다.
+
+    9/21 실습29: 빈월드 회차에서 자동 트립이 먼저 떠 사람이 넣은 요청이 409 `trip_in_progress` 였다.
+    그 자동 주문은 `bed_a2` 로 가는데 팔의 `cabinet_frame` 은 `bed_a1` 하나로 고정이라 서로 부딪힌다.
+    """
+    launch_ros = pytest.importorskip('launch_ros')
+    launch = pytest.importorskip('launch')
+    description = load('stub_loop.launch.py')
+    nodes = [e for e in description.entities if isinstance(e, launch_ros.actions.Node)]
+    context = launch.LaunchContext()
+    context.launch_configurations.update(STUB_LOOP_ARGUMENTS)
+    on = sum(1 for node in nodes if node.condition is None or node.condition.evaluate(context))
+    context.launch_configurations.update({'use_order_generator': 'false'})
+    off = sum(1 for node in nodes if node.condition is None or node.condition.evaluate(context))
+    assert off == on - 1
 
 
 @pytest.mark.parametrize('overrides,broken', [

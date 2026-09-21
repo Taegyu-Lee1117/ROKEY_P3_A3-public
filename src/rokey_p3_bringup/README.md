@@ -25,6 +25,7 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `use_stub_detector` | `true` | `tag_reads`, `pouches` | 실물 perception 을 띄울 때 `false` |
 | `use_stub_m0609` | `true` | stub_arm 의 `/m0609/refill` 서버와 `/m0609/arm/at_home` | 실물 `m0609_arm` 을 `ros2 run rokey_p3_manipulation m0609_arm` 으로 따로 띄울 때 `false` |
 | `max_requests` | `1` | 발행기가 보낼 요청 수. 0 이면 주문 풀 전부 | 한 바퀴보다 많이 돌릴 때 |
+| `use_order_generator` | `true` | 자동 주문 발행기를 띄운다 | 요청을 웹·curl 로만 넣을 때 `false`. **`max_requests:=0` 은 끔이 아니라 주문 풀 전부다** |
 | `log_dir` | 빈 값 | run 기록 위치. 비우면 `$ROS_HOME/rokey_p3/runs` | run 을 모을 곳을 정할 때 |
 | `publish_clock` | `true` | `stub_sim` 이 `/clock` 을 낸다 | Isaac 이 `/clock` 을 낼 때 `false`(작성자 하나, 계약 4절) |
 | `run_host` | 빈 값 | `event_logger` 의 run ID 호스트 칸. 비우면 hostname | 마스터에서 `master01`·`master02` |
@@ -46,7 +47,7 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `deck_pick_from_frame` | `false` | 상판 칸에서 집을 때 검출 대신 칸 TF 로 파지 자세를 만든다(K5) | `pouch_source:=sim` 과 **같이 켜지 않는다**(검출을 조용히 무시한다). 어긋나면 기동 전에 멈춘다 |
 | `gripper_command_seq` | `false` | `isaac_adapter` 가 `/isaac/amr_1/gripper/state` → `/amr_1/gripper/state`(`GripperState`), `/amr_1/gripper/command_seq`(`GripperCommand`) → `/isaac/amr_1/gripper/command_seq` 를 옮긴다(계약 11.6) | 스테이지를 `--gripper-command-seq` 로 띄울 때 `true`. 기존 Bool `gripper/command`·`holding` 은 다루지 않는다 |
 
-이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 26개와 이름·기본값이 1:1 이다. `test_skeleton` 이 이름·기본값을 확인한다(#91).
+이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 27개와 이름·기본값이 1:1 이다. `test_skeleton` 이 이름·기본값을 확인한다(#91).
 
 `/clock` 작성자는 하나다(계약 4절). 기본값에서는 `stub_sim` 이 `/clock` 을 만들고, 그래서 `stub_sim` 만 `use_sim_time` 을 쓰지 않는다.
 브릿지가 `/clock` 을 내는 구성에서는 `publish_clock:=false` 를 준다. `stub_sim` 은 `/clock` 을 내지 않고
