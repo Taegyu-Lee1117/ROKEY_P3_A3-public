@@ -1,0 +1,102 @@
+"""고정 경로 추종 v0. ROS 를 import 하지 않는다. 계약 v1 2.2절.
+
+빈월드에서 "AMR 이 가는 것이 보이는" 것까지만 한다. **장애물 회피도 재계획도 없다.**
+심월드에서는 이 추종기를 Nav2 로 갈아 끼운다. 갈아 끼우는 자리는 `fleet` 의 backend 파라미터 한 곳이다.
+
+- 베이스는 전방향이다(world 축 prismatic x·y + revolute z). 그래서 **목표를 향해 돌지 않고 그대로 간다.**
+- 중간 waypoint 에서는 yaw 를 바꾸지 않는다. 마지막 구간에서만 목표 yaw 로 맞춘다.
+- 내는 속도는 `amr_1/base_link` 기준이다(`cmd_vel` 규약). 그래서 world 속도를 현재 yaw 로 되돌린다.
+- 도착 판정은 zone 공차(`tol_xy`·`tol_yaw`)다. `docking.docked` 와 같은 기준이며, 정지 확인은 `fleet` 이 한다.
+
+값이 없거나 이상하면 **움직이지 않는다**(0 속도 + `reason`). 추측해서 가지 않는다.
+"""
+
+import math
+from collections import namedtuple
+
+from rokey_p3_navigation.base_kinematics import wrap_angle, world_to_body_velocity
+
+#: 속도 상한과 감속 반경. 전부 부르는 쪽이 넣는다. 기본값을 두지 않는다(빈월드에서 튜닝할 값이다).
+FollowerConfig = namedtuple(
+    'FollowerConfig', ('max_linear', 'max_angular', 'slow_radius', 'waypoint_tolerance'))
+
+#: `vx`·`vy`·`wz` 는 base_link 기준. `index` 는 다음에 향할 waypoint, `arrived` 는 목표 도착.
+#: `reason` 은 움직이지 않는 까닭(움직이면 None).
+Command = namedtuple('Command', ('vx', 'vy', 'wz', 'index', 'arrived', 'reason'))
+
+STOP = (0.0, 0.0, 0.0)
+
+
+def _finite(*values):
+    return all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+               for v in values)
+
+
+def _config_reason(config):
+    if not isinstance(config, FollowerConfig):
+        return f'config 가 FollowerConfig 가 아니다: {config!r}'
+    for name, value in config._asdict().items():
+        if not _finite(value) or value <= 0.0:
+            return f'config.{name} 이 양의 유한값이 아니다: {value!r}'
+    return None
+
+
+def _towards(pose, target, config):
+    """목표를 향한 world 속도. 감속 반경 안에서는 거리에 비례해 줄인다."""
+    dx, dy = target[0] - pose[0], target[1] - pose[1]
+    distance = math.hypot(dx, dy)
+    if distance <= 0.0:
+        return (0.0, 0.0), 0.0
+    speed = config.max_linear * min(1.0, distance / config.slow_radius)
+    return (speed * dx / distance, speed * dy / distance), distance
+
+
+def _turn(pose_yaw, target_yaw, config):
+    """목표 yaw 로 도는 각속도(world = base_link, z 축은 같다)."""
+    error = wrap_angle(target_yaw - pose_yaw)
+    return max(-config.max_angular, min(config.max_angular, error)), abs(error)
+
+
+def follow(pose, waypoints, index, goal, tol_xy, tol_yaw, config):
+    """다음 `Command` 를 만든다.
+
+    `pose` 는 `map` 기준 `(x, y, yaw)`, `waypoints` 는 `map` 기준 `(x, y)` 목록,
+    `index` 는 다음에 향할 waypoint 번호, `goal` 은 목표 zone 의 `(x, y, yaw)` 다.
+    `index` 가 waypoint 를 다 지나면 목표로 간다.
+    """
+    reason = _config_reason(config)
+    if reason is None and not (isinstance(index, int) and not isinstance(index, bool) and index >= 0):
+        reason = f'index 가 0 이상의 정수가 아니다: {index!r}'
+    if reason is None and not (pose is not None and len(pose) == 3 and _finite(*pose)):
+        reason = f'pose 가 유한한 (x, y, yaw) 가 아니다: {pose!r}'
+    if reason is None and not (goal is not None and len(goal) == 3 and _finite(*goal)):
+        reason = f'goal 이 유한한 (x, y, yaw) 가 아니다: {goal!r}'
+    if reason is None and not (_finite(tol_xy, tol_yaw) and tol_xy > 0.0 and tol_yaw > 0.0):
+        reason = f'공차가 양의 유한값이 아니다: tol_xy={tol_xy!r}, tol_yaw={tol_yaw!r}'
+    if reason is None and any(not (len(point) == 2 and _finite(*point)) for point in waypoints):
+        reason = f'waypoint 가 유한한 (x, y) 가 아니다: {list(waypoints)!r}'
+    if reason is not None:
+        return Command(*STOP, index, False, reason)
+
+    # 지나간 waypoint 는 건너뛴다. 가까이 스친 것도 지난 것으로 본다.
+    while index < len(waypoints):
+        dx = waypoints[index][0] - pose[0]
+        dy = waypoints[index][1] - pose[1]
+        if math.hypot(dx, dy) > config.waypoint_tolerance:
+            break
+        index += 1
+
+    if index < len(waypoints):
+        # 중간 구간: yaw 는 그대로 두고 그대로 간다(전방향 베이스).
+        world, _ = _towards(pose, waypoints[index], config)
+        vx, vy, wz = world_to_body_velocity(world[0], world[1], 0.0, pose[2])
+        return Command(vx, vy, wz, index, False, None)
+
+    world, distance = _towards(pose, goal, config)
+    turn, angle = _turn(pose[2], goal[2], config)
+    if distance <= tol_xy and angle <= tol_yaw:
+        return Command(*STOP, index, True, None)
+    if distance <= tol_xy:
+        world = (0.0, 0.0)   # 자리를 잡았으면 yaw 만 맞춘다
+    vx, vy, wz = world_to_body_velocity(world[0], world[1], turn, pose[2])
+    return Command(vx, vy, wz, index, False, None)
