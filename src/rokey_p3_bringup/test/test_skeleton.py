@@ -43,6 +43,7 @@ STUB_LOOP_ARGUMENTS = {
     'publish_cabinet': 'true',
     'use_ur5_arm': 'false',
     'ur5_arm_params_file': '',
+    'deck_slots': '5',
     'observation_guard': 'false',
     'use_isaac_adapter': 'false',
     'pick_notice': 'true',
