@@ -153,6 +153,11 @@ class ArmNode(Node):
         self.declare_parameter('max_joint_speed', 0.5)
         self.declare_parameter('arm_base_frame', '')
         self.declare_parameter('deck_slot_frame_prefix', '')
+        # 칸 프레임 번호의 시작. 프레임 이름은 `{prefix}{target_slot + base}` 다.
+        # 기본 0 은 지금 동작(`PickPouch.target_slot` 을 그대로 쓴다)이다.
+        # Isaac 스테이지는 `deck_slot_1..N` 로 내므로(1 부터, `p3sim/sensors.py`) 그 경로에서는 1 로 켠다.
+        # 계약 3절이 기준을 말하지 않아 결정 28 이 열려 있다 — 결정이 나오면 기본값을 바꾼다.
+        self.declare_parameter('deck_slot_frame_base', 0)
         # `<zone>/cabinet` 프레임. `PickPouch` goal 에 zone_id 가 없어서 파라미터로 받는다.
         # 계약 10절 v1.1 에 `string zone_id` 가 들어오면 goal 에서 읽도록 바꾼다.
         self.declare_parameter('cabinet_frame', '')
@@ -194,6 +199,7 @@ class ArmNode(Node):
                                 or f'{self._robot_id}/base_link')
         self._deck_slot_prefix = (self.get_parameter('deck_slot_frame_prefix').value
                                   or f'{self._robot_id}/deck_slot_')
+        self._deck_slot_base = int(self.get_parameter('deck_slot_frame_base').value)
         self._cabinet_frame = self.get_parameter('cabinet_frame').value
         self._pick_timeout = float(self.get_parameter('pick_timeout_s').value)
         self._detection_timeout = float(self.get_parameter('detection_timeout_s').value)
@@ -705,6 +711,15 @@ class ArmNode(Node):
             rotation.x, rotation.y, rotation.z, rotation.w,
             (translation.x, translation.y, translation.z))
 
+    def deck_slot_frame(self, target_slot):
+        """`PickPouch.target_slot` → 상판 칸 TF 이름. `{prefix}{target_slot + base}` 다.
+
+        `target_slot` 은 **0 부터**인데 Isaac 스테이지는 프레임을 **1 부터** 낸다(`deck_slot_1..N`).
+        그 어긋남을 `deck_slot_frame_base` 로 덮는다. 기본 0 은 지금 동작 그대로라 계약 결정(28)을
+        기다리지 않아도 된다. 번호를 여기 한 곳에서만 만든다 — 부르는 쪽이 문자열을 짜지 않는다.
+        """
+        return f'{self._deck_slot_prefix}{target_slot + self._deck_slot_base}'
+
     def frame_pose_in_base(self, frame_id, stamp=None):
         """프레임 하나를 팔 베이스 프레임에서 본 4x4. 못 찾으면 None."""
         return self.lookup_pose(self._arm_base_frame, frame_id, stamp)
@@ -925,7 +940,7 @@ class ArmNode(Node):
         if not allowed:
             return perm.OUTCOME_REJECTED_INTERLOCK, reason
 
-        place_frame = (f'{self._deck_slot_prefix}{goal.target_slot}'
+        place_frame = (self.deck_slot_frame(goal.target_slot)
                        if goal.target_slot >= 0 else self._cabinet_frame)
         place_target = self.frame_pose_in_base(place_frame)
         if place_target is None:

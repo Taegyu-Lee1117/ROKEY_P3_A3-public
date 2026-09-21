@@ -35,6 +35,7 @@ teach 값은 **마스터에서 확인**한다. Isaac `selfdemo` 의 Lula IK 는 
 """
 
 import contextlib
+import math
 import os
 import threading
 import time
@@ -181,6 +182,11 @@ class M0609ArmNode(Node):
         self.declare_parameter('v2_seed', 0)                  # 칸 랜덤 시드. 같은 시드·재고·요청이면 같은 순서다
         self.declare_parameter('v2_ik_seeds', 12)             # IK 시드 수(첫째는 홈)
         self.declare_parameter('v2_min_clearance', 0.01)      # 팔·그리퍼 여유 기준(m). 모자라면 그 칸을 건너뛴다
+        # 레일 자세 고르기. 기본값은 지금 동작이다(도달이 짧은 후보부터 처음 통과한 것).
+        # 'preferred_first' 는 오프라인 선호 후보부터 검사한다. 레일 이동 경로와 팔꿈치 조건도 검사한다.
+        # 값은 `scene_v2.RAIL_SELECT` 다. 여기서는 scene_v2 를 아직 import 하지 않으므로 글자로 두고,
+        # `_setup_v2` 에서 상수와 대조한다(기본값이 `scene_v2.FIRST_FEASIBLE` 과 같은지도 시험이 고정한다).
+        self.declare_parameter('v2_rail_select', 'first_feasible')
         self.declare_parameter('v2_max_skips', 3)             # goal 하나에서 건너뛸 수 있는 칸 수
         self.declare_parameter('v2_collision_file', '')       # 빈 값 = 이 패키지 config/m0609_collision.yaml
         # 지원 환경에서 기본 활성화한다. 기존 wall-clock/open-loop 실행과 명시적 덮어쓰기는 유지한다.
@@ -353,8 +359,17 @@ class M0609ArmNode(Node):
             self._v2_tcp, self._v2_link_boxes = clearance.load_collision(yaml.safe_load(handle))
         self._tcp_model = kin.M0609(kin.ToolTransform(self._v2_tcp, (0.0, 0.0, 0.0, 1.0)))
         self._v2_seeds = pick_plan.default_seeds(home, int(self.get_parameter('v2_ik_seeds').value), seed=1)
-        self._v2_params = scene_v2.DEFAULT_PARAMS._replace(
-            min_clearance=float(self.get_parameter('v2_min_clearance').value))
+        self._v2_rail_select = str(self.get_parameter('v2_rail_select').value)
+        if self._v2_rail_select not in scene_v2.RAIL_SELECT:
+            raise ValueError(f'v2_rail_select 는 {scene_v2.RAIL_SELECT} 중에서다({self._v2_rail_select!r})')
+        if self._v2_rail_select == scene_v2.PREFERRED_FIRST and self._open_loop:
+            raise ValueError('preferred_first requires closed-loop joint and rail feedback')
+        self._v2_rail_fault = ''
+        base = (scene_v2.DEFAULT_PARAMS if self._v2_rail_select == scene_v2.FIRST_FEASIBLE
+                else scene_v2.PREFERRED_PARAMS)
+        self._v2_params = base._replace(min_clearance=float(self.get_parameter('v2_min_clearance').value))
+        # L3 판정선 1번: 켜진 값이 로그에 있어야 한다(작전 9/21).
+        self.get_logger().info(f'scene v2 레일 고르기: v2_rail_select={self._v2_rail_select}')
         if self.get_parameter('v2_guarded_module_path').value:
             from rokey_p3_manipulation import module_execution, module_path
             if self._open_loop or not self.get_parameter('use_sim_time').value:
@@ -371,7 +386,7 @@ class M0609ArmNode(Node):
         self._module_inventory_valid = False
         # 칸별 계획 캐시. inventory 를 받으면 뒤에서 모든 칸을 미리 푼다(칸당 수 초, 작전 9/18).
         # goal 에서는 고르기만 한다.
-        self._v2_cache = scene_v2.PlanCache()
+        self._v2_cache = scene_v2.PlanCache(self._v2_rail_select)
         self._v2_cache_lock = threading.Lock()
         self._v2_precompute = None
         self._v2_done = None
@@ -430,7 +445,8 @@ class M0609ArmNode(Node):
         else:
             steps, why, clearance = self._v2.plan_refill(
                 self._tcp_model, scene, cell, self._v2_link_boxes, self._v2_tcp,
-                self._v2_seeds, self._v2_params, self._home, place_cache=self._v2_cache.legs)
+                self._v2_seeds, self._v2_params, self._home, place_cache=self._v2_cache.legs,
+                rail_select=self._v2_rail_select)
         entry = self._v2.PlanEntry(steps, why, clearance, time.monotonic() - started)
         with self._v2_cache_lock:
             self._v2_cache.put(scene, cell, entry)
@@ -559,6 +575,7 @@ class M0609ArmNode(Node):
                            and (bool(self._module_feedback.fault) or getattr(self, '_module_request', False)))
         with self._lock:
             self._fence.done(epoch)
+            self._v2_rail_fault = ''
             if getattr(self, '_module_feedback', None) is not None:
                 self._module_feedback.reset()
             self._joints.clear()
@@ -634,6 +651,8 @@ class M0609ArmNode(Node):
 
     def at_home(self):
         """홈 자세 이내 + 움직이는 중이 아님. 관절값이 unknown 이면 None."""
+        if getattr(self, '_v2_rail_fault', ''):
+            return False
         feedback = getattr(self, '_module_feedback', None)
         if feedback is not None:
             if feedback.fault or self.moving():
@@ -646,6 +665,12 @@ class M0609ArmNode(Node):
         joints = self.joint_positions()
         if joints is None:
             return None
+        if getattr(self, '_v2_rail_select', '') == 'preferred_first':
+            rail, held = self.rail_positions(), self.gripper_holding()
+            if rail is None or held is None:
+                return None
+            if held or not seq.at_pose(rail, self._rail_teach.home_rail, self._rail_tolerance):
+                return False
         return seq.at_pose(joints, self._home, self._home_tolerance) and not self.moving()
 
     def _publish_at_home(self):
@@ -935,6 +960,31 @@ class M0609ArmNode(Node):
         점을 촘촘히 낸다.
         닫힌 루프면 rail/joint_states 가 `rail_tolerance_m` 안에 들 때까지 `rail_timeout_s`(sim) 기다린다.
         """
+        generation = self.generation()
+        preferred = getattr(self, '_v2_rail_select', '') == 'preferred_first'
+        original_cancelled = cancelled
+
+        def interrupted():
+            if self.fence_moved(generation) or (original_cancelled is not None and original_cancelled()):
+                return True
+            if preferred and not seq.arm_folded(self.joint_positions(), safe_poses, self._fold_tolerance()):
+                self._hold_preferred('rail transfer lost folded arm feedback', generation)
+                return True
+            rail = self.rail_positions()
+            if preferred and rail is not None:
+                try:
+                    observed = seq.check_joints('rail feedback', rail, len(target))
+                    if not all(math.isfinite(value) for value in observed):
+                        raise seq.RefillPlanError('non-finite rail feedback')
+                except seq.RefillPlanError:
+                    self._hold_preferred('invalid rail feedback', generation)
+                    return True
+            return False
+
+        if preferred:
+            if getattr(self, '_v2_rail_fault', '') or interrupted():
+                return False
+            cancelled = interrupted
         arm = self.joint_positions()
         if not seq.arm_folded(arm, safe_poses, self._fold_tolerance()):
             self.get_logger().error(f'팔이 접힌 자세(홈·{list(self._rail_teach.safe_phases)})가 아니라 '
@@ -945,6 +995,8 @@ class M0609ArmNode(Node):
             current = self.rail_positions()
         if current is None:
             self.get_logger().warn('rail/joint_states 가 없어 레일을 움직이지 않는다.')
+            if preferred:
+                self._hold_preferred('rail feedback unavailable', generation)
             return False
         if self._rail_commanded is not None and seq.at_pose(current, self._rail_commanded, self._rail_tolerance):
             # 앞 레일 단계가 허용오차 안에 들었으면 그 목표에서 시작한다. 실제 값에서 시작하면 남은 오차(≤ 1 cm)가
@@ -952,20 +1004,61 @@ class M0609ArmNode(Node):
             current = self._rail_commanded
         points = self._rail_points(current, target, self._period())
         if not self._stream(points, self.send_rail_command, self.rail_positions, 'rail/joint_states', cancelled):
+            if preferred:
+                self._hold_preferred('rail transfer interrupted', generation)
             return False
         if self._open_loop:
             return True
         deadline = self.sim_now() + self._rail_timeout
         while self.sim_now() < deadline:
             if cancelled is not None and cancelled():
+                if preferred:
+                    self._hold_preferred('rail arrival interrupted', generation)
                 return False
             if seq.at_pose(self.rail_positions(), target, self._rail_tolerance):
                 return True
             if not self._poll(cancelled):
+                if preferred:
+                    self._hold_preferred('rail arrival feedback interrupted', generation)
                 return False
         self.get_logger().warn(f'레일 도착 못 함 ({self._rail_timeout} s sim). 목표 {list(target)} '
-                               f'현재 {self.rail_positions()}')
+                                f'현재 {self.rail_positions()}')
+        if preferred:
+            self._hold_preferred('rail arrival timeout', generation)
         return False
+
+    def _hold_preferred(self, reason, generation):
+        """Latch an opt-in transfer fault; keep the gripper and require a reset.
+
+        Observed positions replace outstanding drive targets when fresh. Publishing
+        and generation checks share the reset lock so old goals cannot hold after reset.
+        This is a commanded hold, not proof that a physical drive has stopped.
+        """
+        if not rclpy.ok():
+            return
+        with self._lock:
+            if (self._fence.generation != generation or self._fence.fenced or self._closing.is_set()
+                    or getattr(self, '_v2_rail_fault', '')):
+                return
+            self._v2_rail_fault = reason
+            for states, publisher, names, attr in (
+                    (self._joints, self._joint_command_pub, self._joint_names, '_commanded'),
+                    (self._rail_states, self._rail_command_pub, self._rail_joint_names, '_rail_commanded')):
+                position = states.get()
+                if position is None or publisher is None:
+                    continue
+                try:
+                    position = seq.check_joints('hold feedback', position, len(names))
+                except seq.RefillPlanError:
+                    continue
+                if not all(math.isfinite(value) for value in position):
+                    continue
+                msg = JointState()
+                msg.header.stamp = self.get_clock().now().to_msg()
+                msg.name, msg.position = list(names), list(position)
+                publisher.publish(msg)
+                setattr(self, attr, tuple(position))
+        self.get_logger().error(f'preferred_first HOLD: {reason}; reset required (gripper unchanged)')
 
     def _rail_home(self, stopped):
         rail = self.rail_positions()
@@ -993,7 +1086,7 @@ class M0609ArmNode(Node):
         (Simu 9/18: 홈 자세로 레일이 선반 쪽에 가다 베이스 y 0.48 에서 막혔다, 판단). 온 길은 한 번 지나간 길이다.
         그 뒤 레일 홈(스테이지 selfdemo 순서: retreat 자세로 레일 홈), 마지막에 팔 홈이다.
         """
-        if (getattr(self, '_module_request', False)
+        if (getattr(self, '_v2_rail_fault', '') or getattr(self, '_module_request', False)
                 or (getattr(self, '_module_feedback', None) is not None and self._module_feedback.fault)):
             return False
         if self._rail_teach is None:
@@ -1017,6 +1110,8 @@ class M0609ArmNode(Node):
 
     def start_homing(self):
         """결과를 돌려준 뒤에 홈으로 간다. 그동안 at_home 은 false 다."""
+        if getattr(self, '_v2_rail_fault', ''):
+            return
         if getattr(self, '_module_feedback', None) is not None and self._module_feedback.fault:
             return
         self.stop_homing()
@@ -1071,6 +1166,9 @@ class M0609ArmNode(Node):
 
     def _accept_refill(self, goal):
         """goal 형식 검사. 슬롯 값과 item_id 만 본다."""
+        if getattr(self, '_v2_rail_fault', ''):
+            self.get_logger().warn(f'preferred_first HOLD: {self._v2_rail_fault}; reset required')
+            return GoalResponse.REJECT
         if getattr(self, '_module_feedback', None) is not None and self._module_feedback.fault:
             self.get_logger().warn(f'guarded module HOLD: {self._module_feedback.fault}')
             return GoalResponse.REJECT
@@ -1097,6 +1195,7 @@ class M0609ArmNode(Node):
     def _execute_refill(self, goal_handle):
         """`Refill` 실행. 성공·실패는 홈에 돌아온 뒤 결과를 내고, 취소는 결과를 낸 뒤 홈으로 간다."""
         self.stop_homing()
+        self._preferred_executing = False
         self._module_request = False  # set only when the guarded executor is entered
         self._module_preflight = getattr(self, '_module_feedback', None) is not None and self._scene_v2
         self.set_goal_active(True)
@@ -1108,6 +1207,8 @@ class M0609ArmNode(Node):
         result = Refill.Result()
         try:
             status, detail, lot_id = self._run_refill(goal_handle, generation)
+            if status != STATUS_OK and self._preferred_executing:
+                self._hold_preferred(f'refill {status}: {detail}', generation)
             self._chained = False
             # Guarded preflight has sent no commands; guarded execution owns its
             # checked return/hold. Legacy requests retain their original recovery.
@@ -1163,6 +1264,8 @@ class M0609ArmNode(Node):
                 self._left_home = False
             return True
         if not stopped():
+            if getattr(self, '_preferred_executing', False):
+                self._hold_preferred('return home failed', generation)
             self.get_logger().warn('결과 전 홈 복귀를 못 했다. 결과를 낸 뒤 다시 복귀한다.')
         return False
 
@@ -1339,6 +1442,12 @@ class M0609ArmNode(Node):
         같이 `success=false` 다. 그리퍼가 닫혀 있는 동안(잡기 뒤, 놓기 전)은 매 단계 뒤 낙하를 본다.
         """
         teach = self._rail_teach
+        self._preferred_executing = getattr(self, '_v2_rail_select', '') == 'preferred_first'
+        if self._preferred_executing and (
+                not seq.at_pose(self.joint_positions(), teach.home_joints, self._home_tolerance)
+                or not seq.at_pose(self.rail_positions(), teach.home_rail, self._rail_tolerance)
+                or self.gripper_holding() is not False):
+            return STATUS_FAILED, 'preferred_first requires fresh unloaded arm and rail home', ''
         item = goal_handle.request.item_id
         for name, joints in seq.rail_arm_targets(teach, letter):
             violation = seq.limit_violation(joints, self._limits)
