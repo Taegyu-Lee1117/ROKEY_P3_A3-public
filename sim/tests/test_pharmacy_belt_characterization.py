@@ -124,12 +124,15 @@ class BeltCharacterizationTests(unittest.TestCase):
     def test_r8_held_pouch_frees_the_belt_only_off_the_belt(self):
         # RESOLVED #251 (contract 11.1 a): on the first tick the UR5 holds the belt pouch the belt stays occupied and
         # state["pouch"] stays set; the model is freed only once the held pouch is outside the belt volume
-        # (BeltModel.observe_held, pinned in test_pharmacy_ur5_held.py). The stage runs this only with a UR5 cell.
+        # (BeltModel.observe_held, pinned in test_pharmacy_ur5_held.py). 9/21: the stage runs this for **whichever
+        # suction holds the pouch** — the pedestal cell or the combined asset's. It used to look at `cell` only, so a
+        # pouch held by the combined arm left the belt, hit remove_pouch, and dropped out of pool.in_use; it then sat
+        # in the tray invisible to the pouch sensor for the rest of the lap (lap12 ⑧).
         # After release off the belt state["pouch"] is None; RESOLVED #255 (VA-1): the ROS UR5 suction target is the
         # pouch nearest the TCP among the belt pouch and the carried deck pouches (test_pharmacy_ur5_suction.py).
         observe = body("def observe_belt", "def do_reset")
-        held = observe[observe.index("cell.held is not None and cell.held[0] is obj"):observe.index("was_running")]
-        self.assertIn("if cell is not None and cell.held is not None", observe)
+        held = observe[observe.index("holder.held is not None and holder.held[0] is obj"):observe.index("was_running")]
+        self.assertIn("holder = cell if cell is not None else amr_suction", observe)
         self.assertLess(held.index("model.observe_held(frame)"), held.index("state.update(pouch=None"))
         self.assertIn("return", held[:held.index("state[\"carried\"]")])
         self.assertNotIn("model.reset()", held)

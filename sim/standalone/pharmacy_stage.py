@@ -1306,8 +1306,20 @@ def run(args):
             obj.set_angular_velocity(np.zeros(3))
 
         def remove_pouch(reason):
-            """Teleport the active pouch back to its parking spot. Never deletes the prim (see PouchPool)."""
+            """Teleport the active pouch back to its parking spot. Never deletes the prim (see PouchPool).
+
+            **붙잡고 있는 봉투를 여기로 보내면 안 된다.** 흡착이 매 스텝 TCP 로 다시 끌어오므로 화면은
+            멀쩡한데 `pool.in_use` 에서 빠져 **봉투 센서가 영원히 못 본다**(lap12 ⑧: 검출 1268 건 전부
+            빈 배열). 막는 것은 `observe_belt` 의 holder 분기이고, 여기서는 **뚫렸을 때 소리를 낸다** —
+            조용히 사라지는 것이 이 버그를 한 회차 통째로 쓰게 만든 이유다.
+            """
             index = state.get("pouch_index")
+            holder = cell if cell is not None else amr_suction
+            if (index is not None and holder is not None and holder.held is not None
+                    and holder.held[0] is pool_objects[index]):
+                log(f"WARN pouch_parked SKIPPED reason={reason} pool_slot={index} "
+                    "흡착이 들고 있는 봉투다 — 주차하면 풀에서 빠져 센서가 못 본다(lap12 ⑧)")
+                return
             if index is not None:
                 park(index)
                 pool.release(index)
@@ -1407,19 +1419,27 @@ def run(args):
                     if mismatch:
                         log(beltlib.speed_mismatch_error(along, args.belt_speed, ratio))
             state["obs_zone"] = obslib.pouch_zone(model, frame)
-            if obj is None or (cell is not None and cell.holding() and cell.held[0] is obj):
+            # **붙잡고 있는 쪽은 받침대 셀일 수도 합본 흡착일 수도 있다.** 여기가 `cell` 만 보고 있어서
+            # 합본에서는 아래 분기가 통째로 안 돌았고, 팔이 든 봉투가 벨트를 벗어나는 순간
+            # `pouch_left_belt` -> `remove_pouch` 로 **주차장으로 보내지고 풀에서 빠졌다.**
+            # 흡착이 매 스텝 TCP 로 다시 끌어와서 화면상으로는 멀쩡했고, 트레이에 놓이기까지 했다 —
+            # 다만 `pool.in_use` 에 없으니 **봉투 센서가 영원히 못 본다.** lap12 ⑧ 이 그것이다
+            # (`/amr_1/sim/pouches` 1268 건 전부 빈 배열, `pouch placed` 줄도 0).
+            holder = cell if cell is not None else amr_suction
+            if obj is None or (holder is not None and holder.holding() and holder.held[0] is obj):
                 pouch_motion.reset()  # a held pouch follows the TCP by teleport (velocity zeroed): motion unknown
             else:
                 pouch_motion.update(float(np.linalg.norm(velocity)) if velocity is not None else None, sim_now())
-            if cell is not None and cell.held is not None and cell.held[0] is obj:
-                # --ur5 only. Held is not picked: the belt stays occupied and state["pouch"] stays set until the held
+            if holder is not None and holder.held is not None and holder.held[0] is obj:
+                # Held is not picked: the belt stays occupied and state["pouch"] stays set until the held
                 # pouch is outside the belt volume (contract 11.1 a; geometric check of the virtual attach).
                 order_id = model.order_id
                 if not model.observe_held(frame):
                     return
                 state["carried"].append(state["pouch_index"])
-                log(f"pouch picked_by=ur5 order_id={order_id} pool_slot={state['pouch_index']} "
-                    f"off_belt frame={common.format_values(frame)}")
+                log(f"pouch picked_by={'ur5' if cell is not None else 'amr'} order_id={order_id} "
+                    f"pool_slot={state['pouch_index']} off_belt frame={common.format_values(frame)} "
+                    f"(풀에 남는다 — 빼면 트레이에 놓인 뒤로 센서가 못 본다)")
                 state.update(pouch=None, pouch_path=None, pouch_index=None, at_end_since=None)
                 return
             was_running = model.running
@@ -1456,16 +1476,19 @@ def run(args):
                 log(f"reset note={note}")
             log(f"reset begin epoch={epoch} steps={list(resetlib.STEPS)}")
             set_belt(0.0)
-            remove_pouch("reset")
+            # **떼는 것이 주차보다 먼저다.** 붙잡은 채로 주차하면 흡착이 매 스텝 다시 끌어와
+            # 주차가 무효가 되고, `remove_pouch` 의 안전장치가 주차 자체를 건너뛴다. 그러면 다음
+            # 바퀴가 봉투를 든 채로 시작한다 — 리셋이 리셋이 아니게 된다.
             if cell is not None:  # UR5: suction off, back to its start joints
                 cell.suck(False, None)
-                state["carried"] = []
                 state["ur5"] = {"seq": None, "slot": 0}
                 if getattr(cell, "home_positions", None) is not None:
                     trace.mark("ur5.set_joint_positions")
                     cell.robot.set_joint_positions(cell.home_positions)
             if amr_suction is not None:
                 amr_suction.suck(False, None, reason="reset", now=sim_now())
+            remove_pouch("reset")
+            state["carried"] = []
             if amr is not None:  # K2: 3축을 출발 자세로. 속도 드라이브라 위치를 직접 쓴다
                 trace.mark("amr.reset")
                 amr.reset()

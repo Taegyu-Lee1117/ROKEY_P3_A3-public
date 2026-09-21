@@ -71,7 +71,11 @@ class StageScopeTests(unittest.TestCase):
         # `/amr_1/arm/joint_command` 의 수신자가 갈라진다(받침대는 접두 없는 이름, 합본은 `ur_arm_*`).
         self.assertIn("cell = None\n        if args.ur5 and args.amr_combined:", source)
         self.assertIn("if args.ur5 and not args.amr_combined:", source)
-        self.assertIn("if cell is not None and cell.held is not None and cell.held[0] is obj:", source)
+        # **붙잡은 경로는 받침대 전용이 아니다.** 위 두 줄이 막는 것은 "팔이 둘이 되는 것" 이고,
+        # 봉투를 든 쪽이 누구냐는 별개다. lap12 에서 이 분기가 `cell` 만 보는 바람에 합본이 든 봉투가
+        # 벨트를 벗어나며 `remove_pouch` 로 풀에서 빠졌고, 트레이에 놓인 뒤로 센서가 못 봤다.
+        self.assertIn("holder = cell if cell is not None else amr_suction", source)
+        self.assertIn("if holder is not None and holder.held is not None and holder.held[0] is obj:", source)
 
 
 if __name__ == "__main__":

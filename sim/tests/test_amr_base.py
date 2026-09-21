@@ -1014,3 +1014,38 @@ class TagSensorUsesTheWorldPose(unittest.TestCase):
     def test_joint_states_still_publish_the_joint_values(self):
         """반대로 `/amr_1/joint_states` 는 **관절값이 맞다**(계약 97줄). 둘을 섞으면 주행이 틀린다."""
         self.assertIn("names, ordered, vel = amr.read_all()", self.stage_source)
+
+
+class HeldPouchStaysInThePool(unittest.TestCase):
+    """**팔이 든 봉투를 주차하면 풀에서 빠지고, 그러면 센서가 영원히 못 본다.**
+
+    lap12 ⑧: 팔이 ⑤에서 봉투를 트레이에 제대로 놓았는데(`POUCH_LOADED amr_1/deck_slot_1`),
+    `/amr_1/sim/pouches` 1268 건이 전부 빈 배열이었고 `pouch placed` 줄도 0 이었다. 팔은
+    `not_detected (검출 0건)` 으로 닫혔다.
+
+    원인: 벨트를 벗어나는 순간 `pouch_left_belt` → `remove_pouch("left_belt")`. 받침대 경로는
+    그 앞의 holder 분기가 막아 주는데 **그 분기가 `cell` 만 보고 있었다.** 합본은 `cell` 이 None 이라
+    통째로 안 돌았다. 흡착이 매 스텝 TCP 로 다시 끌어와서 **화면은 멀쩡했다** — 그래서 조용했다.
+    """
+
+    def setUp(self):
+        self.source = (STANDALONE / "pharmacy_stage.py").read_text()
+
+    def test_the_holder_is_whichever_suction_holds_it(self):
+        self.assertIn("holder = cell if cell is not None else amr_suction", self.source)
+        self.assertIn("if holder is not None and holder.held is not None and holder.held[0] is obj:", self.source)
+
+    def test_parking_a_held_pouch_is_refused_and_logged(self):
+        """분기가 또 뚫리면 **소리가 나야** 한다. 조용히 사라지는 것이 회차 하나를 통째로 썼다."""
+        body = self.source[self.source.index("def remove_pouch(reason):"):self.source.index("def spawn_pouch(")]
+        self.assertIn("WARN pouch_parked SKIPPED", body)
+        self.assertLess(body.index("holder.held[0] is pool_objects[index]"), body.index("pool.release(index)"))
+
+    def test_reset_releases_before_it_parks(self):
+        """붙잡은 채로 주차하면 안전장치가 주차를 건너뛰고 **다음 바퀴가 봉투를 든 채로 시작한다.**"""
+        begin = self.source.index('log(f"reset begin epoch=')
+        end = self.source.index('trace.mark("amr.reset")', begin)
+        block = self.source[begin:end]
+        self.assertLess(block.index('amr_suction.suck(False, None, reason="reset"'),
+                        block.index('remove_pouch("reset")'))
+        self.assertLess(block.index("cell.suck(False, None)"), block.index('remove_pouch("reset")'))
