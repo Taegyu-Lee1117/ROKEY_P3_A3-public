@@ -52,10 +52,14 @@ QOS = {
     BELT_OBSERVATION: ("reliable", "volatile", 1),
     GRIPPER_STATE: ("reliable", "volatile", 1),
     GRIPPER_COMMAND_SEQ: ("reliable", "volatile", 10),
-    # **다른 /isaac/* 발행과 같은 RELIABLE 이다.** 한 번 best_effort 로 바꿨다가 실습27 이 기동 전 확인에서
-    # 멈췄다(9/21): 어댑터의 heartbeat_qos 는 RELIABLE 이라(`ros_qos.py:29`) **호환되지 않아 한 건도 못 받았다.**
-    # 증상은 WARN 한 줄과 "검출이 안 온다" 뿐이다 — best_effort 발행은 RELIABLE 구독자를 조용히 끊는다.
-    # RELIABLE 발행은 양쪽 구독자를 다 받으므로 이 방향이 안전하다. depth 1·volatile 은 그대로(최신 한 건).
+    # **다른 /isaac/* 발행과 같은 RELIABLE 이다.**
+    # 근거는 **코드다**: 어댑터가 이 둘을 구독할 때 쓰는 프로필이
+    # `rokey_p3_orchestrator/ros_qos.py` 의 `heartbeat_qos()` 이고 그 함수가 RELIABLE·volatile·1 을 낸다
+    # (계약의 H). 고칠 일이 생기면 **사람 말이 아니라 그 함수를 열어 보라.**
+    # 한 번 best_effort 로 바꿨다가 실습27 이 기동 전 확인에서 멈췄다(9/21) — **호환되지 않아 한 건도 못 갔다.**
+    # 증상은 WARN 한 줄과 "검출이 안 온다" 뿐이다. 버려지는 것도 아니라 `dropped` 에도 안 남는다.
+    # 호환 규칙 한 줄: **구독이 RELIABLE 이면 발행도 RELIABLE 이어야 한다**(반대는 된다).
+    # depth 1·volatile 은 그대로(최신 한 건만 쓰인다).
     POUCHES: ("reliable", "volatile", 1),
     TAG_READS: ("reliable", "volatile", 1),
 }
