@@ -383,6 +383,27 @@ class Ur5Cell:
             self.robot.apply_action(action)
         return solved
 
+    def slot_centres(self):
+        """상판 칸의 **지금** 세계 좌표. 빌드 때 계산한 `self.slots` 를 그대로 쓰지 않는다.
+
+        지금은 상판이 월드 고정이라 두 값이 같다. **K2b 로 상판이 베이스 위로 가면 달라진다** —
+        그때 `self.slots` 를 쓰면 봉투 센서의 "상판 칸 안인가" 판정이 **AMR 이 움직인 만큼 틀린다.**
+        조회 실패가 아니라 조용히 틀린 값이라, 그때 가서 고치면 이미 늦다(9/21 에 TF 에서 같은 것을 봤다).
+        프림을 못 읽으면 빌드 값으로 물러난다 — 진단 경로가 센서를 멈추면 안 된다.
+        """
+        try:
+            from isaacsim.core.prims import SingleXFormPrim
+
+            centres = []
+            for index in range(self.cfg["deck_count"]):
+                path = f"{self.root}/Deck/DeckSlot{index + 1}Floor"
+                prim = SingleXFormPrim(prim_path=path, name=f"ur5_deck_slot_{index + 1}")
+                centres.append(tuple(float(v) for v in prim.get_world_pose()[0]))
+            return centres
+        except Exception as error:  # 진단 경로가 센서를 멈추면 안 된다
+            self.log(f"ur5 slot_centres fell back to build values {type(error).__name__}: {error}")
+            return list(self.slots)
+
     def spawn_at(self, tcp_xyz):
         """관절을 ready 자세로 **직접 써서** 스폰한다. 드라이브 목표만 주는 `ik_to` 와 다르다.
 

@@ -272,6 +272,18 @@ class StageWiring(unittest.TestCase):
         """풀에 없는 침상 앞에서는 아무것도 안 낸다 → 팔이 시한까지 기다려 UNREADABLE 이 된다."""
         self.assertIn("if zone_id is None or patient is None:\n                return None", self.source)
 
+    def test_the_slot_centres_are_read_live_not_from_the_build(self):
+        """K2b 로 상판이 베이스 위로 가면 빌드 값과 지금 자리가 갈린다.
+
+        지금은 상판이 월드 고정이라 두 값이 같아 **거동이 안 바뀐다.** 그때 가서 고치면 이미
+        "AMR 이 움직인 만큼 틀린" 검출이 나간 뒤다 — 조회 실패가 아니라 조용히 틀린 값이다.
+        """
+        self.assertIn("cell.slot_centres()", self.source)
+        self.assertNotIn("cell.slots if cell is not None", self.source)
+        cell_source = (STANDALONE / "p3sim/ur5_cell.py").read_text()
+        self.assertIn("def slot_centres(self):", cell_source)
+        self.assertIn("return list(self.slots)", cell_source)  # 못 읽으면 물러난다
+
     def test_only_what_is_really_in_a_zone_is_reported(self):
         self.assertIn("sensorlib.in_belt_end(", self.source)
         self.assertIn("sensorlib.in_slot(", self.source)

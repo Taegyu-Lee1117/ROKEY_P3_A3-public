@@ -1078,7 +1078,8 @@ def run(args):
             """지금 벨트 끝이나 상판 칸에 **실제로 있는** 봉투만. 들고 있는 것은 어느 쪽도 아니라 빠진다."""
             found = []
             end = belt_end_xy()
-            slots = cell.slots if cell is not None else []
+            # **빌드 값이 아니라 지금 자리**를 읽는다 — K2b 로 상판이 베이스 위로 가면 둘이 갈린다.
+            slots = cell.slot_centres() if cell is not None else []
             for index, order_id in sorted(pool.in_use.items()):
                 position, quat = pool_objects[index].get_world_pose()
                 world = tuple(float(v) for v in position)
