@@ -872,6 +872,28 @@ class TrayAndArmMount(unittest.TestCase):
                 self.assertGreaterEqual(slot[axis] - margin, low, f"slot {slot} axis {axis}")
                 self.assertLessEqual(slot[axis] + margin, high, f"slot {slot} axis {axis}")
 
+    def test_the_outer_slot_has_room_for_the_arm_beside_the_lip(self):
+        """**자리1 이 y− 턱에 9 mm 까지 붙었다**(lap8 실측 8–10 mm, 비전 모델 9.3 mm).
+
+        파지 자세 기하라 경유·접근높이로는 안 넓어진다. 고치는 길은 셋인데 둘은 나쁘다:
+        자리를 당기면 간격이 0.18 → 0.14 로 줄어 `slot_accept` ±0.09 와 겹치고(판정이 흐려진다),
+        판정 경계를 좁히면 정상 놓기가 떨어진다. **턱을 밖으로 미는 것만이 아무것도 안 흐린다.**
+
+        그래서 바깥 자리에서 안쪽 면까지 **0.14 이상**을 요구한다 — 봉투 반폭(0.035) + 낙하
+        산포(0.04) 로는 0.075 면 되지만, 나머지는 **팔이 들어갈 자리**다.
+        """
+        (_lx, _hx), (low_y, high_y), _z = self.L.tray_inner_bounds(A.ASSET_BASE_TOP_Z)
+        for slot in self.slots:
+            self.assertGreaterEqual(slot[1] - low_y, 0.14, f"slot {slot} 와 y− 턱")
+            self.assertGreaterEqual(high_y - slot[1], 0.14, f"slot {slot} 와 y+ 턱")
+
+    def test_the_tray_fits_inside_the_measured_body(self):
+        """트레이는 **실제 형상**이다. 계획 footprint(0.90)가 아니라 실측 bbox(0.793) 안이어야
+        문틀·보관함 옆을 지날 때 계산과 실제가 갈리지 않는다."""
+        half = self.L.AMR_BBOX[1] / 2.0
+        low_y, high_y = self.extent(1)
+        self.assertLessEqual(max(abs(low_y), abs(high_y)), half, f"y {low_y}..{high_y} vs 반폭 {half}")
+
     def test_the_slots_are_far_enough_apart_that_pouches_do_not_overlap(self):
         """간격은 봉투 긴 변(0.10) + 낙하 산포 양쪽(±0.04) 이상이어야 한다."""
         need = 0.10 + 2 * 0.04
