@@ -270,6 +270,7 @@ def v2_node(nodes, monkeypatch, plans):
     node._v2_picker = P.CellPicker(5)
     node._v2_max_skips = 2
     node._tcp_model = node._v2_link_boxes = node._v2_tcp = node._v2_seeds = node._v2_params = None
+    node._v2_rail_select = V.FIRST_FEASIBLE
     node.feedback = []
     node.ran = []
     node._run_rail_steps = lambda handle, letter, deadline, cancelled: node.ran.append(
