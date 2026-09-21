@@ -56,12 +56,15 @@ Ridgeback 이 0.93 x 0.79 m 라 시뮬이 장면 치수를 고치는 중이다).
 | --- | --- | --- |
 | 조제·벨트·리셋 | Isaac(실물 경로) | — |
 | 보충 | Isaac + `m0609_arm` | — |
-| 적재 픽 | **UR5 `arm` 노드로 바뀐다**(#403) | **L3 회차가 0 이다.** `--mode ros` 로 UR5 가 돈 적이 없다 |
+| 적재 픽 | **UR5 `arm` 노드로 바뀐다**(#403) | **⑦ 인증보다 먼저 선다.** 팔이 봉투 검출(`hand_camera/pouches`)을 기다리는데 이 조합에서 줄 주체가 없다 — `not_detected` 3 회 뒤 ABORT(#417). 시뮬 봉투 센서 → `isaac_adapter` → `/{ns}/sim/pouches` 로 푼다. **L3 회차도 0 이다** |
 | 주행 | **실물 fleet + `waypoints`** (#407) | 회차 0. `--amr` 베이스(#410)도 회차 0 |
-| 인증 | K5 v0 = 스테이지가 주는 병상 ID 와 요청 대조(orchestrator·시뮬 몫) | **`scan_tag` 가 OK 를 낼 주체가 없다 — 이 표대로 띄우면 한 바퀴가 ⑦ 에서 `AUTH_FAIL` 로 끝난다.** 카드 K5-auth(비전: `arm` 의 `ScanTag` 를 시뮬 센서값으로 채우는 opt-in, 시뮬: 센서값 발행) |
+| 인증 | K5 v0 | **`scan_tag` 가 OK 를 낼 주체가 없다 — 이 표대로 띄우면 한 바퀴가 ⑦ 에서 `AUTH_FAIL` 로 끝난다.** 시뮬 인식표 센서 → `isaac_adapter` → `/{ns}/sim/tag_reads`, 팔은 `scan_tag_source: sim` 일 때만 구독(카드 K5-auth) |
 | 전달·수령 | K5 v0 = 기존 `PickPouch`(`SOURCE_DECK`, `target_slot=-1` → `<zone>/cabinet`), opt-in `deck_pick_from_frame` | **결정 44(`source_slot` 필드) 재범 대기.** v0 은 칸 0 으로 간다 |
 | 검출기 | `use_stub_detector` 기본값(스텁) | v0 에서 실물로 바꿀지 **미정** |
 | 기동 묶음 | 없음 — 사람이 다섯 줄을 손으로 친다 | **`tools/demo_v2.sh` 빈월드 프로필**(K6-prep 2번, 오늘 밤 Draft) |
+| `arm/at_home` 과 UR5 0 자세 | 스폰 자세 `226fdb3` 으로 정리 중 | #419·#417 후속 |
+| **`amr_1/base_link` 작성자가 둘** | 스테이지의 UR5 밑동 vs `base_driver`(계약 3절) | **결정 47 대기.** K3 는 `--no-hand-camera` 로 피해 간다 |
+| `/evaluator/cabinet` | 지금은 **`stub_sim` 하나**가 낸다. v0.3.0 run 기록의 `SUCCESS` 도 그것이 세웠다 | K5 에서 스테이지가 참값을 내면 **작성자가 둘**이 된다. `stub_sim` 쪽만 끄는 스위치가 필요하다(K5 선행) |
 | 지도·위상 | 없음 | `waypoints` 모드는 지도를 쓰지 않는다. Nav2 로 돌아갈 때 필요하다 |
 
 ### 인증이 왜 막히나 (코드에서 확인)
