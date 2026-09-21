@@ -156,6 +156,60 @@ class ParkedZoneUsesYaw(unittest.TestCase):
                 self.assertNotEqual(T.parked_zone((x, y, yaw), self.zones, 10.0, 10.0), zone_id)
 
 
+class TagReadRadius(unittest.TestCase):
+    """센서의 판정 반경은 **주행의 도착 공차와 다른 값**이다. 같은 숫자로 두면 여유가 mm 단위가 된다.
+
+    실습26(9/21): 추종기가 공차 원에 **들어서는 즉시** 멈춰 여섯 번 모두 목표에서 0.1396–0.1461 m 였다.
+    공차 0.15 를 그대로 쓰면 여유가 4–10 mm 다 — 추종 오차가 조금만 늘면 인식표가 안 나오고 인증이
+    `UNREADABLE` 로 닫힌다. 값이 아니라 **관계**를 잡는다.
+    """
+
+    OBSERVED_STOP_ERROR = 0.1461  # 실습26 여섯 회 중 최대
+
+    def setUp(self):
+        self.zones = L.full_loop_zones()
+        self.beds = {zone: self.zones[zone] for zone, _c, _r in L.WARD["beds"]}
+
+    def test_it_is_wider_than_the_navigation_tolerance(self):
+        self.assertGreater(T.TAG_READ_RADIUS, L.ZONE_TOL["tol_xy"],
+                           "주행 공차와 같거나 좁으면 도착하고도 인식표가 안 나온다")
+
+    def test_it_leaves_room_beyond_the_observed_stop_error(self):
+        """관측 0.1461 에 붙여 두면 다음 회차에서 조금만 늘어도 닫힌다."""
+        self.assertGreater(T.TAG_READ_RADIUS - self.OBSERVED_STOP_ERROR, 0.15)
+
+    def test_it_never_reaches_the_next_bed(self):
+        """자리가 다른 침상 사이 거리의 절반을 넘으면 옆 침상과 헷갈린다."""
+        import itertools
+        import math
+
+        spread = [math.dist(a[:2], b[:2]) for a, b in itertools.combinations(self.beds.values(), 2)]
+        apart = [d for d in spread if d > 1e-9]
+        self.assertTrue(apart)
+        self.assertLess(T.TAG_READ_RADIUS, min(apart) / 2.0)
+
+    def test_a_pose_at_the_observed_stop_error_is_recognised(self):
+        x, y, _z, yaw = self.zones["bed_a1"]
+        at = T.parked_zone((x - self.OBSERVED_STOP_ERROR, y, yaw), self.beds,
+                           T.TAG_READ_RADIUS, L.ZONE_TOL["tol_yaw"])
+        self.assertEqual(at, "bed_a1")
+
+    def test_the_yaw_tolerance_is_not_widened(self):
+        """yaw 를 넓히면 a1 과 b1 이 섞인다. 도착 yaw 오차는 관측 0.019 라 0.2 로 충분하다."""
+        x, y, _z, yaw = self.zones["bed_a1"]
+        import math
+
+        self.assertEqual(T.parked_zone((x, y, yaw + math.pi), self.beds,
+                                       T.TAG_READ_RADIUS, L.ZONE_TOL["tol_yaw"]), "bed_b1")
+        self.assertLess(L.ZONE_TOL["tol_yaw"], math.pi / 4)
+
+    def test_the_stage_passes_only_beds_as_candidates(self):
+        """안 좁히면 가장 가까운 것이 load·dock_1(0.60 m 사이)로 나와 침상 앞인데도 안 낸다."""
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        self.assertIn("if zone in sensor_beds", source)
+        self.assertIn("sensorlib.TAG_READ_RADIUS", source)
+
+
 class TagsComeFromTheOrderPool(unittest.TestCase):
     POOL = Path(__file__).resolve().parents[2] / "src/rokey_p3_orchestrator/config/order_pool.yaml"
 
@@ -280,13 +334,21 @@ class StageWiring(unittest.TestCase):
         # `start mode=` 줄과 같은 깊이여야 조건 밖이다 — 그 줄은 루프 직전에 언제나 나온다.
         self.assertIn('        log(f"start mode=', self.source)
 
-    def test_the_sensor_topics_are_best_effort(self):
-        """최신 한 건만 쓰인다. 어댑터도 heartbeat 로 받는다."""
+    def test_the_sensor_topics_match_every_other_isaac_publish(self):
+        """실습27(9/21): best_effort 로 냈다가 어댑터(RELIABLE 구독)와 **호환되지 않아 한 건도 못 갔다.**
+
+        best_effort 발행은 RELIABLE 구독자를 **조용히** 끊는다 — WARN 한 줄이고 증상은 "검출이 안 온다" 다.
+        RELIABLE 발행은 양쪽 구독자를 다 받는다. 그래서 **다른 `/isaac/*` 와 같은 값**으로 묶는다.
+        """
         from p3sim import bridge as bridgemod
 
+        others = {reliability for topic, (reliability, _d, _depth) in bridgemod.QOS.items()
+                  if topic not in (bridgemod.POUCHES, bridgemod.TAG_READS)}
+        self.assertEqual(others, {"reliable"}, "기존 /isaac/* 가 전부 reliable 이어야 이 비교가 뜻을 갖는다")
         for topic in (bridgemod.POUCHES, bridgemod.TAG_READS):
             reliability, durability, depth = bridgemod.QOS[topic]
-            self.assertEqual((reliability, durability, depth), ("best_effort", "volatile", 1), topic)
+            self.assertEqual(reliability, "reliable", topic)
+            self.assertEqual((durability, depth), ("volatile", 1), topic)
 
     def test_the_frame_default_is_the_decided_name(self):
         """결정 47. 팔의 `arm_base_frame` 과 같은 이름이어야 팔이 변환 없이 쓴다."""
@@ -321,6 +383,52 @@ class StageWiring(unittest.TestCase):
         self.assertEqual(T.wxyz_to_xyzw((1.0, 0.0, 0.0, 0.0)), (0.0, 0.0, 0.0, 1.0))
         self.assertEqual(T.wxyz_to_xyzw((0.0, 0.0, 0.0, 1.0)), (0.0, 0.0, 1.0, 0.0))
         self.assertIn("sensorlib.wxyz_to_xyzw(quat)", self.source)
+
+
+class AgreedWithTheOtherSessions(unittest.TestCase):
+    """세션 사이에 **말로** 정한 값을 상대 코드에서 읽어 대조한다(#435).
+
+    9/21 에 같은 모양으로 세 번 틀렸다 — 두 쪽이 각자 맞다고 믿는 값이 달랐고 증상은 전부 "조용히 안 된다"
+    였다(QoS 는 실습27 을 기동 전 확인에서 멈춰 세웠다). 두 벌을 각자 지키는 것으로는 **두 벌이 어긋나는 것**을
+    아무도 못 본다. `test_clearance.py` 가 이미 쓰는 방식(상대 정의를 직접 임포트)을 따른다.
+
+    상대 패키지가 없으면 건너뛴다 — 이 저장소 밖에서도 sim/tests 는 돌아야 한다.
+    """
+
+    SRC = Path(__file__).resolve().parents[2] / "src"
+
+    def load(self, package, module):
+        path = self.SRC / package
+        if not path.is_dir():
+            self.skipTest(f"{package} 가 없다")
+        sys.path.insert(0, str(path))
+        try:
+            return __import__(f"{package}.{module}", fromlist=[module])
+        except ImportError as error:
+            self.skipTest(f"{package}.{module} 를 못 읽는다: {error}")
+        finally:
+            sys.path.remove(str(path))
+
+    def test_the_tag_id_matches_the_orchestrators_own_builder(self):
+        """`pt-` 접두를 양쪽이 각자 붙인다 — 두 벌이다. 어긋나면 인증이 전부 AUTH_FAIL 이고,
+        **양쪽 다 유효한 문자열이라 값만 보는 시험으로는 안 잡힌다.**"""
+        pool = self.load("rokey_p3_orchestrator", "order_pool")
+        self.assertEqual(T.patient_tag("1001"), pool.patient_tag_id("1001"))
+        self.assertEqual(T.station_tag("station_a"), pool.STATION_PREFIX + "station_a")
+
+    def test_the_pouch_rate_beats_the_arms_detection_age(self):
+        """팔은 `detection_max_age_s` 보다 오래된 검출을 버린다. 주기가 그보다 길면 **늘 버려진다.**"""
+        readme = (self.SRC / "rokey_p3_manipulation/README.md")
+        if not readme.is_file():
+            self.skipTest("팔 README 가 없다")
+        import re
+
+        found = re.search(r"detection_max_age_s`\(`([0-9.]+)`", readme.read_text())
+        self.assertIsNotNone(found, "팔 README 에서 detection_max_age_s 를 못 읽었다")
+        max_age = float(found.group(1))
+        period = 1.0 / T.POUCHES_HZ
+        self.assertLess(period, max_age / 2.0,
+                        f"주기 {period:.3f} s 가 팔의 검출 유효기간 {max_age} s 의 절반보다 길다")
 
 
 if __name__ == "__main__":

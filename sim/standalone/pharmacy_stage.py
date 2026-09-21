@@ -1100,8 +1100,11 @@ def run(args):
             positions, _velocities = amr.read()
             if positions is None:
                 return None
-            zone_id = sensorlib.parked_zone(positions, layout["zones"] or {},
-                                            roomlib.ZONE_TOL["tol_xy"], roomlib.ZONE_TOL["tol_yaw"])
+            # 후보를 **침상으로 좁힌다.** 안 좁히면 가장 가까운 것이 `load`·`dock_1` 로 나와 침상 앞인데도
+            # 아무것도 안 내는 경우가 생긴다(둘은 0.60 m 밖에 안 떨어져 있다).
+            candidates = {zone: pose for zone, pose in (layout["zones"] or {}).items() if zone in sensor_beds}
+            zone_id = sensorlib.parked_zone(positions, candidates,
+                                            sensorlib.TAG_READ_RADIUS, roomlib.ZONE_TOL["tol_yaw"])
             patient = sensor_beds.get(zone_id)
             if zone_id is None or patient is None:
                 return None
