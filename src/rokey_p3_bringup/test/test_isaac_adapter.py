@@ -767,3 +767,30 @@ def test_the_stage_publish_qos_is_compatible_with_the_adapter_subscription(topic
             '한 건도 오지 않는다(실습27 P6).')
     if profile.durability == DurabilityPolicy.TRANSIENT_LOCAL:
         assert publish_durability == 'transient_local', f'{topic}: durability 가 어긋난다'
+
+
+def test_the_sensor_topic_names_are_one_value_on_both_sides():
+    """토픽 이름이 두 벌이다(내 상수와 스테이지 상수). 두 벌이면 한쪽만 바뀐다."""
+    bridge = stage_qos_table()
+    from rokey_p3_bringup.isaac_adapter import POUCHES, TAG_READS
+    assert (POUCHES, TAG_READS) == (bridge.POUCHES, bridge.TAG_READS)
+
+
+@pytest.mark.parametrize('mine,theirs', [
+    ('POUCHES_FIELDS', 'POUCHES'),
+    ('TAG_READ_FIELDS', 'TAG_READS'),
+])
+def test_the_json_field_lists_are_the_same_on_both_sides(mine, theirs):
+    """`isaac_json` 의 필드 목록과 스테이지 `SCHEMAS` 가 같은 집합이어야 한다.
+
+    어댑터는 정의에 없는 필드도, 빠진 필드도 형식 오류로 버린다. 그래서 한쪽이 필드를
+    더하면 그 순간부터 **모든 메시지가 버려진다** — 그때 로그에는 형식 오류만 보이고
+    "누가 표를 바꿨나" 는 안 보인다.
+    """
+    bridge = stage_qos_table()
+    assert set(getattr(isaac_json, mine)) == set(bridge.SCHEMAS[getattr(bridge, theirs)])
+
+
+def test_the_detection_element_fields_are_the_same_on_both_sides():
+    bridge = stage_qos_table()
+    assert set(isaac_json.POUCH_DETECTION_FIELDS) == set(bridge.DETECTION_SCHEMA)
