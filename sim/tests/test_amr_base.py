@@ -706,8 +706,25 @@ class CombinedSuction(unittest.TestCase):
         self.assertIn("amr_suction.follow()", self.stage_source)
 
     def test_reset_releases_it(self):
-        """리셋 뒤에도 붙어 있으면 다음 바퀴가 봉투를 들고 시작한다."""
-        self.assertIn("amr_suction.suck(False, None)", self.stage_source)
+        """리셋 뒤에도 붙어 있으면 다음 바퀴가 봉투를 들고 시작한다.
+
+        **글자 모양이 아니라 리셋 경로 안에 해제가 있는지**를 본다. 전에는 호출 한 줄을 통째로
+        박아 놔서 인자를 하나 더하자 깨졌다 — 지키려던 것은 인자 목록이 아니다.
+        """
+        begin = self.stage_source.index('log(f"reset begin epoch=')
+        end = self.stage_source.index('trace.mark("amr.reset")', begin)
+        self.assertIn("amr_suction.suck(False, None", self.stage_source[begin:end])
+
+    def test_every_release_says_why(self):
+        """lap9: `suction on` 바로 다음 줄이 `suction off` 였는데 **팔이 떼라고 한 것인지 우리가 뗀
+        것인지** 로그로 안 갈렸다. 한 일만 찍고 왜는 안 찍은 것이다.
+
+        그래서 `suck(False, ...)` 를 부르는 곳은 전부 `reason=` 을 넘겨야 한다. 안 넘기면
+        `reason=unknown` 으로 찍히지만, 그건 **다음 회차를 한 번 더 쓰고 나서야** 보인다.
+        """
+        for index, line in enumerate(self.stage_source.splitlines(), start=1):
+            if "suck(False, None" in line and "amr_suction" in line:
+                self.assertIn("reason=", line, f"{index}줄: 뗀 이유를 안 넘긴다")
 
     def test_it_is_only_built_for_the_combined_asset(self):
         """받침대 구성은 자기 흡착이 있다. 둘 다 만들면 작성자가 둘이 된다."""

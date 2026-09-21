@@ -1463,7 +1463,7 @@ def run(args):
                     trace.mark("ur5.set_joint_positions")
                     cell.robot.set_joint_positions(cell.home_positions)
             if amr_suction is not None:
-                amr_suction.suck(False, None)
+                amr_suction.suck(False, None, reason="reset", now=sim_now())
             if amr is not None:  # K2: 3축을 출발 자세로. 속도 드라이브라 위치를 직접 쓴다
                 trace.mark("amr.reset")
                 amr.reset()
@@ -2289,13 +2289,19 @@ def run(args):
                 # 합본의 팔: /amr_1/arm/joint_command 의 위치 목표를 같은 articulation 에 적용한다.
                 targets, closed_amr = amr_ros.take()
                 if amr_suction is not None and closed_amr is not None and closed_amr != amr_suction.holding():
+                    # **명령이 바뀐 것을 먼저 찍는다.** lap9 에서 `on` 다음 줄이 곧장 `off` 였는데
+                    # 팔이 떼라고 한 것인지 우리가 뗀 것인지 로그로 안 갈렸다. 이 줄이 있으면
+                    # `/amr_1/gripper/command` 를 따로 기록하지 않아도 스테이지 로그만으로 갈린다.
+                    log(f"amr gripper_command close={closed_amr} holding={amr_suction.holding()} "
+                        f"t={sim_now():.3f} (참값이 명령을 따라간다 — 다르면 여기서 바뀐다)")
                     if closed_amr:
                         candidates = [pool_objects[index] for index in state["carried"]]
                         if state["pouch"] is not None and state["pouch"] not in candidates:
                             candidates.append(state["pouch"])
-                        amr_suction.suck_nearest(candidates)
+                        amr_suction.suck_nearest(candidates, reason="gripper_command close=true",
+                                                 now=sim_now())
                     else:
-                        amr_suction.suck(False, None)
+                        amr_suction.suck(False, None, reason="gripper_command close=false", now=sim_now())
                 if targets:
                     applied, unknown = amr.apply_arm_positions(targets)
                     if unknown:

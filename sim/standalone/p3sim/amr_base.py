@@ -696,6 +696,7 @@ class Suction:
         self.suck_distance = float(suck_distance)
         self.log = log
         self.held = None
+        self.held_since = None   # 붙잡은 시각. off 줄에 홀드 길이를 찍는다
         self._prim = None
 
     def tcp(self):
@@ -718,8 +719,13 @@ class Suction:
     def holding(self):
         return self.held is not None
 
-    def suck(self, on, pouch_obj):
-        """받침대와 같은 거리 규칙. **닿지 않으면 놓치고 그 사실을 로그에 남긴다** — 조용히 붙이지 않는다."""
+    def suck(self, on, pouch_obj, reason="", now=None):
+        """받침대와 같은 거리 규칙. **닿지 않으면 놓치고 그 사실을 로그에 남긴다** — 조용히 붙이지 않는다.
+
+        `reason` 은 **뗀 이유**다. lap9 에서 `suction on` 바로 다음 줄이 `suction off` 였는데(홀드
+        0.3 s) 로그만 보고는 **팔이 떼라고 한 것인지 우리가 뗀 것인지 갈리지 않았다.** 한 일만 찍고
+        왜는 안 찍은 것이다 — 그 자리를 이 인자가 메운다. `now` 를 주면 붙잡고 있던 시간도 찍는다.
+        """
         import math
 
         from . import geometry as G
@@ -736,16 +742,22 @@ class Suction:
             if distance <= self.suck_distance:
                 local_xyz, local_quat = G.relative_pose(xyz, quat, position, rotation)
                 self.held = (pouch_obj, local_xyz, local_quat)
-                self.log(f"amr suction on distance={distance:.4f}")
+                self.held_since = now
+                self.log(f"amr suction on distance={distance:.4f} reason={reason or 'none'} "
+                         f"t={'?' if now is None else f'{now:.3f}'}")
             else:
                 self.log(f"amr suction miss distance={distance:.4f} limit={self.suck_distance}")
         elif on and self.held is None:
             self.log(f"amr suction miss target=none limit={self.suck_distance}")
         elif not on and self.held is not None:
+            held_s = None if (now is None or self.held_since is None) else now - self.held_since
             self.held = None
-            self.log("amr suction off")
+            self.held_since = None
+            self.log(f"amr suction off reason={reason or 'unknown'} "
+                     f"held_s={'?' if held_s is None else f'{held_s:.3f}'} "
+                     f"(reason=unknown 이면 이유를 안 넘긴 호출 경로가 남아 있다는 뜻이다)")
 
-    def suck_nearest(self, candidates):
+    def suck_nearest(self, candidates, reason="", now=None):
         """TCP 에 가장 가까운 후보 하나. 벨트 봉투와 이미 상판에 있는 것이 함께 후보다."""
         import math
 
@@ -764,7 +776,7 @@ class Suction:
             self.log(f"amr suction miss target=none candidates={len(placed)} nearest={distance:.4f} "
                      f"limit={self.suck_distance}")
             return
-        self.suck(True, best[0])
+        self.suck(True, best[0], reason=reason, now=now)
 
     def follow(self):
         """붙잡은 봉투를 TCP 에 따라 옮긴다. 속도는 0 으로 둔다 — 텔레포트라 관성이 남으면 안 된다."""
