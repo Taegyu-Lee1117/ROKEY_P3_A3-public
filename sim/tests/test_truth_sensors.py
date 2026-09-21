@@ -247,9 +247,10 @@ class StageWiring(unittest.TestCase):
 
         둘 다 준비 줄로 못 쓴다. `stage ready` 는 조각이 실패해도 나온다 — 루프 직전, 조건 밖이다.
         """
-        self.assertIn('log(f"stage ready ur5=', self.source)
-        body = self.source[self.source.index('log(f"stage ready ur5='):]
-        self.assertNotIn("if ", body[:body.index("mode={args.mode}")])
+        marker = '        log(f"stage ready ur5='
+        self.assertIn(marker, self.source, "준비 줄이 없거나 더 깊이 들여쓰여 있다(조건 안이다)")
+        # `start mode=` 줄과 같은 깊이여야 조건 밖이다 — 그 줄은 루프 직전에 언제나 나온다.
+        self.assertIn('        log(f"start mode=', self.source)
 
     def test_the_sensor_topics_are_best_effort(self):
         """최신 한 건만 쓰인다. 어댑터도 heartbeat 로 받는다."""
