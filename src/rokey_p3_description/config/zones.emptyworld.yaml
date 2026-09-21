@@ -18,7 +18,7 @@ frame: map
 zones:
   load:
     kind: load
-    x: 3.3
+    x: 4.0
     y: 0.55
     yaw: 0.0
     tol_xy: 0.15
@@ -32,69 +32,69 @@ zones:
     tol_yaw: 0.2
   bed_a1:
     kind: bed
-    x: 11.8
-    y: -0.6
+    x: 12.8
+    y: -1.2
     yaw: 1.5708
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
-      x: 11.8
+      x: 12.8
       y: 0.3
       z: 0.8
       yaw: 0.0
     tag:
-      x: 11.8
+      x: 12.8
       y: 0.3
       z: 0.95
       yaw: 0.0
   bed_a2:
     kind: bed
-    x: 14.2
-    y: -0.6
+    x: 15.2
+    y: -1.2
     yaw: 1.5708
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
-      x: 14.2
+      x: 15.2
       y: 0.3
       z: 0.8
       yaw: 0.0
     tag:
-      x: 14.2
+      x: 15.2
       y: 0.3
       z: 0.95
       yaw: 0.0
   bed_b1:
     kind: bed
-    x: 11.8
-    y: -0.6
+    x: 12.8
+    y: -1.2
     yaw: -1.5708
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
-      x: 11.8
-      y: -1.5
+      x: 12.8
+      y: -2.7
       z: 0.8
       yaw: 0.0
     tag:
-      x: 11.8
-      y: -1.5
+      x: 12.8
+      y: -2.7
       z: 0.95
       yaw: 0.0
   bed_b2:
     kind: bed
-    x: 14.2
-    y: -0.6
+    x: 15.2
+    y: -1.2
     yaw: -1.5708
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
-      x: 14.2
-      y: -1.5
+      x: 15.2
+      y: -2.7
       z: 0.8
       yaw: 0.0
     tag:
-      x: 14.2
-      y: -1.5
+      x: 15.2
+      y: -2.7
       z: 0.95
       yaw: 0.0

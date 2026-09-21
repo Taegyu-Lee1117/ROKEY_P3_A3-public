@@ -21,8 +21,12 @@ def build(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--zones", choices=("emptyworld",),
                         help="빈월드 zones.yaml(계약 3절)을 대신 낸다. 값의 단일 출처는 layout.full_loop_zones 다")
+    parser.add_argument("--routes", choices=("emptyworld",),
+                        help="빈월드 routes.yaml(주행 routes.py 스키마)을 대신 낸다. 단일 출처는 layout.routes 다")
     parser.add_argument("--scene", choices=("v2",), default="v2")
     known, rest = parser.parse_known_args(argv)
+    if known.routes:
+        return {"_zones": stage.roomlib.routes_yaml_text()}  # 본문 그대로. PyYAML 을 쓰지 않는다
     if known.zones:
         return {"_zones": stage.roomlib.zones_yaml_text()}  # 본문 그대로. PyYAML 을 쓰지 않는다
     args = stage.parse_args(["--scene", known.scene, *rest])

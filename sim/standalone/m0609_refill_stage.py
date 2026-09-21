@@ -636,7 +636,30 @@ def file_sha256(path):
 
 
 def log(text):
-    print(f"{LOG_PREFIX} {text}", flush=True)
+    write_line(f"{LOG_PREFIX} {text}")
+
+
+def write_line(text, stream=None):
+    """한 줄 찍는다. **stdout 이 닫혀 있어도 예외로 끝나지 않는다.**
+
+    실습25(9/21): 관측 세션이 종료할 때 바깥 `tee` 가 먼저 죽어 stdout 파이프가 끊겼고, `stop reason=` 뒤의
+    print 둘이 `BrokenPipeError` 로 터졌다. 그 줄은 rtf 와 종료 사유를 나르는 **판정의 출처**인데 stage.log 에
+    안 남았다. 종료 구간의 줄이 파이프 사정으로 사라지면 안 된다.
+    끊겼으면 stderr 로 물러나고, 그마저 닫혔으면 조용히 버린다 — 로그를 못 찍는 것이 회차를 끝낼 이유는 아니다.
+    """
+    stream = stream or sys.stdout
+    try:
+        print(text, file=stream, flush=True)
+        return True
+    except (BrokenPipeError, ValueError, OSError):
+        pass
+    if stream is not sys.stderr:
+        try:
+            print(text, file=sys.stderr, flush=True)
+            return True
+        except (BrokenPipeError, ValueError, OSError):
+            pass
+    return False
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -921,6 +944,50 @@ class RosBridge:
         msg = self._string_type()
         msg.data = text
         self.inventory_pub.publish(msg)
+
+    def add_amr_topics(self, joint_names, namespace="/amr_1"):
+        """K2: 이동 베이스의 dummy 3축. `<ns>/base/joint_command` 를 받고 `<ns>/joint_states` 를 낸다.
+
+        **명령은 속도다**(팔의 `arm/joint_command` 는 위치다). 이름으로 골라 우리 축 순서로 바꾼다 —
+        위치로 집으면 주행이 순서를 바꿔 보낼 때 조용히 틀린다. **odom 과 TF 는 내지 않는다**(계약 3절).
+        """
+        from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+        from sensor_msgs.msg import JointState
+
+        self.amr_joint_names = list(joint_names)
+        self.amr_command = None
+        self.amr_command_wall_s = None
+        sensor = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, durability=DurabilityPolicy.VOLATILE,
+                            history=HistoryPolicy.KEEP_LAST, depth=5)
+        reliable = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE,
+                              history=HistoryPolicy.KEEP_LAST, depth=COMMAND_QOS_DEPTH)
+        self.amr_states_pub = self.node.create_publisher(JointState, f"{namespace}/joint_states", sensor)
+
+        def on_base(msg):
+            with self._lock:
+                self.amr_command = (list(msg.name), list(msg.velocity))
+                self.amr_command_wall_s = time.monotonic()
+
+        self.node.create_subscription(JointState, f"{namespace}/base/joint_command", on_base, reliable)
+        log(f"ros amr topics pub={namespace}/joint_states sub={namespace}/base/joint_command "
+            f"joints={self.amr_joint_names} (velocity command; no odom, no TF)")
+
+    def take_amr(self):
+        """((이름들, 속도들), 마지막 수신 시각) — 소비하지 않는다. 명령이 끊겼는지는 부르는 쪽이 본다."""
+        with self._lock:
+            return (getattr(self, "amr_command", None), getattr(self, "amr_command_wall_s", None))
+
+    def publish_amr_states(self, sim_time, names, positions, velocities):
+        """velocities 가 None 이면 **비운 채로** 낸다. 0 으로 채우면 base/stopped 가 항상 참이 된다(주행 9/21)."""
+        msg = self._joint_state_type()
+        timestamp = stamp(sim_time)
+        msg.header.stamp.sec = timestamp["sec"]
+        msg.header.stamp.nanosec = timestamp["nanosec"]
+        msg.name = list(names)
+        msg.position = [float(value) for value in positions]
+        if velocities is not None:
+            msg.velocity = [float(value) for value in velocities]
+        self.amr_states_pub.publish(msg)
 
     def take_rail(self):
         with self._lock:
