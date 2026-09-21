@@ -32,6 +32,8 @@ GRIPPER_ENUMS = {"state": 2, "mode": 2}
 # 계약 토픽(hand_camera/*)의 작성자는 그대로 perception 하나다. Isaac 이 내는 JSON 은 예외 없이 /isaac/* 다.
 POUCHES = "/isaac/amr_1/pouches"
 TAG_READS = "/isaac/amr_1/tag_reads"
+#: K5b: 보관함 참값. 계약 145–150·341줄의 `/evaluator/cabinet`(`CabinetObservation`)로 어댑터가 옮긴다.
+CABINET = "/isaac/evaluator/cabinet"
 #: 정수 대신 문자열을 쓴다 — .msg 상수가 바뀌면 정수는 조용히 다른 뜻이 된다(비전 9/21).
 TAG_KINDS = ("patient", "station", "pouch")
 TAG_STATUSES = ("ok", "unreadable")
@@ -62,6 +64,7 @@ QOS = {
     # depth 1·volatile 은 그대로(최신 한 건만 쓰인다).
     POUCHES: ("reliable", "volatile", 1),
     TAG_READS: ("reliable", "volatile", 1),
+    CABINET: ("reliable", "transient_local", 50),
 }
 
 # Field name -> accepted Python types. "v" is the schema version on every message.
@@ -83,6 +86,7 @@ SCHEMAS = {
     POUCHES: {"v": int, "stamp": dict, "epoch": int, "frame_id": str, "detections": list},
     TAG_READS: {"v": int, "stamp": dict, "epoch": int, "frame_id": str, "zone_id": str, "kind": str,
                 "tag_id": str, "status": str},
+    CABINET: {"v": int, "stamp": dict, "epoch": int, "cabinet_id": str, "order_id": str, "present": bool},
 }
 #: 검출 원소의 필드. 원소에는 v·stamp·frame_id 가 없다(비전 9/21).
 DETECTION_SCHEMA = {"order_id": str, "confidence": float, "pose": dict, "slot_index": int}
