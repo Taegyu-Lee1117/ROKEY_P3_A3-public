@@ -26,6 +26,7 @@
 """
 
 import contextlib
+import math
 import threading
 import time
 
@@ -63,8 +64,6 @@ QOS_RELIABLE = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
 QOS_HEARTBEAT = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
                            durability=DurabilityPolicy.VOLATILE,
                            history=HistoryPolicy.KEEP_LAST, depth=1)
-#: 봉투 검출·태그 판독의 출처. `camera` 는 계약 토픽(`hand_camera/*`, perception 이 쓴다),
-#: `sim` 은 스테이지 시뮬 센서(`{ns}/sim/*`, isaac_adapter 가 옮긴다). 기본은 `camera` 다.
 def default_arm_base_frame(robot_id):
     """`arm_base_frame` 이 비었을 때 쓰는 이름(결정 47).
 
@@ -75,9 +74,31 @@ def default_arm_base_frame(robot_id):
     return f'{robot_id}/ur_arm_base_link'
 
 
+#: 봉투 검출·태그 판독의 출처. `camera` 는 계약 토픽(`hand_camera/*`, perception 이 쓴다),
+#: `sim` 은 스테이지 시뮬 센서(`{ns}/sim/*`, isaac_adapter 가 옮긴다). 기본은 `camera` 다.
 SOURCE_CAMERA = 'camera'
 SOURCE_SIM = 'sim'
 SENSOR_SOURCES = (SOURCE_CAMERA, SOURCE_SIM)
+
+#: `arm_base_frame` 의 축이 팔 기구학(DH 표)의 기준축에 대해 어떻게 놓여 있나. 값은 그 사이의 z 축 회전이다.
+#:
+#: - `base`: 같다. **기본값이고 지금까지의 동작이다.**
+#: - `base_link`: UR URDF 의 루트 링크. `ur_description` 에서 `base_link` 는 DH 표의 기준인
+#:   `base` 에서 z 축으로 180° 돌아 있다. 표준 UR5 DH 표(`ur5_kinematics.UR5_DH`)는 `base` 기준이다.
+#:
+#: **왜 파라미터인가**: 프레임 *이름*은 축 방향을 말해 주지 않는다. Isaac 자산은 링크를 `base_link`
+#: 로 내고(결정 47 로 그 TF 이름이 `amr_1/ur_arm_base_link` 가 되었다) 그 축은 UR 관례를 따르는데,
+#: 팔은 자기 DH 가 `base` 기준이라는 것만 안다. 둘의 관계는 **어디에도 적혀 있지 않았다**.
+#: 실습27b 에서 팔이 봉투에서 1.25 m 떨어진 곳(x·y 부호가 뒤집힌 자리)으로 간 원인이 이것이다.
+#: 맞을 때까지 값을 흔드는 knob 이 **아니다** — 자산이 어느 관례를 쓰는지 고르는 두 갈래다.
+BASE_FRAME_CONVENTIONS = {'base': 0.0, 'base_link': math.pi}
+
+
+def base_to_kinematic(convention):
+    """`arm_base_frame` 에서 본 자세 → 기구학 기준에서 본 자세로 옮기는 4x4."""
+    matrix = np.eye(4)
+    matrix[:3, :3] = kin.rotation_z(BASE_FRAME_CONVENTIONS[convention])
+    return matrix
 
 QOS_SENSOR = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT,
                         durability=DurabilityPolicy.VOLATILE,
@@ -172,6 +193,9 @@ class ArmNode(Node):
         # 이름이 `base_link` 가 아닌 이유: 계약 420-434 절에서 `{robot_id}/base_link` 는
         # **이동 베이스**의 프레임(부모 `odom`, 작성자 `base_driver`)이다. UR5 밑동은 그 아래의 다른 링크다.
         self.declare_parameter('arm_base_frame', '')
+        # 그 프레임의 축이 DH 기준축과 어떻게 놓였나. `BASE_FRAME_CONVENTIONS` 주석을 읽고 고른다.
+        # 기본 `base` 는 지금 동작이다. Isaac UR5 자산은 `base_link` 다(실습27b 에서 확인).
+        self.declare_parameter('arm_base_frame_convention', 'base')
         self.declare_parameter('deck_slot_frame_prefix', '')
         # 칸 프레임 번호의 시작. 프레임 이름은 `{prefix}{target_slot + base}` 다.
         # 기본 0 은 지금 동작(`PickPouch.target_slot` 을 그대로 쓴다)이다.
@@ -231,6 +255,11 @@ class ArmNode(Node):
         self._max_joint_speed = float(self.get_parameter('max_joint_speed').value)
         self._arm_base_frame = (self.get_parameter('arm_base_frame').value
                                 or default_arm_base_frame(self._robot_id))
+        self._base_convention = self.get_parameter('arm_base_frame_convention').value
+        if self._base_convention not in BASE_FRAME_CONVENTIONS:
+            raise ValueError(f'arm_base_frame_convention 은 '
+                             f'{sorted(BASE_FRAME_CONVENTIONS)} 중 하나다: {self._base_convention!r}')
+        self._base_to_kinematic = base_to_kinematic(self._base_convention)
         self._deck_slot_prefix = (self.get_parameter('deck_slot_frame_prefix').value
                                   or f'{self._robot_id}/deck_slot_')
         self._deck_slot_base = int(self.get_parameter('deck_slot_frame_base').value)
@@ -364,7 +393,7 @@ class ArmNode(Node):
 
         self.get_logger().info(
             f'arm up. robot={self._robot_id} base_frame={self._arm_base_frame} '
-            f'joints={self._joint_names}')
+            f'convention={self._base_convention} joints={self._joint_names}')
         # L3 판정선: **어느 토픽을 보고 있는지**가 로그에 있어야 한다. 출처가 틀리면 증상이
         # "검출이 안 온다"(= not_detected)로만 보여서 설정 문제와 센서 문제가 구별되지 않는다.
         self.get_logger().info(
@@ -796,8 +825,14 @@ class ArmNode(Node):
         return f'{self._deck_slot_prefix}{target_slot + self._deck_slot_base}'
 
     def frame_pose_in_base(self, frame_id, stamp=None):
-        """프레임 하나를 팔 베이스 프레임에서 본 4x4. 못 찾으면 None."""
-        return self.lookup_pose(self._arm_base_frame, frame_id, stamp)
+        """프레임 하나를 **기구학 기준**에서 본 4x4. 못 찾으면 None.
+
+        팔이 쓰는 데카르트 자세는 전부 이 함수를 지난다(놓을 곳·상판 칸·보관함·인식표,
+        그리고 `_pouch_pose_in_base` 를 거치는 검출 자세까지). 그래서 축 보정도 여기 한 곳에서 한다.
+        `arm_base_frame_convention` 이 기본 `base` 면 보정은 항등이라 동작이 그대로다.
+        """
+        pose = self.lookup_pose(self._arm_base_frame, frame_id, stamp)
+        return None if pose is None else self._base_to_kinematic @ pose
 
     # ---- arm_clear_of_belt (계약 11.6, opt-in) ------------------------------
 
