@@ -289,12 +289,20 @@ check_world_files() {  # 구역·경로 파일이 주행·웹에 같은 경로�
   grep -qF -- "zones_file:=$zones" <<<"$nav" || missing+=("주행 명령의 zones_file 이 $P3_ZONES 가 아니다")
   grep -qF -- "routes_file:=$routes" <<<"$nav" || missing+=("주행 명령의 routes_file 이 $P3_ROUTES 가 아니다")
   grep -qF -- "--zones-file $zones" <<<"$web" || missing+=("웹 명령의 --zones-file 이 $P3_ZONES 가 아니다")
+  # 주문 풀은 셋이 같아야 한다. 인증 v0 에서 스테이지가 이 파일로 bed -> pt-<patient_id> 를 만든다(통보 45).
+  local pool stage
+  # 이 검사는 STAMP(기동 시각)보다 먼저 돈다. stage_cmd 는 kit 로그 이름에만 쓰므로 자리만 채워 준다.
+  pool=$(printf '%q' "$P3_ORDER_POOL"); stage=$(STAMP=${STAMP:-확인} stage_cmd 2>/dev/null)
+  [[ -f $P3_ORDER_POOL ]] || missing+=("주문 풀 파일 없음: $P3_ORDER_POOL")
+  grep -qF -- "order_pool_file:=$pool" <<<"$(stack_cmd)" || missing+=("스택 명령의 order_pool_file 이 $P3_ORDER_POOL 가 아니다")
+  grep -qF -- "--order-pool $pool" <<<"$web" || missing+=("웹 명령의 --order-pool 이 $P3_ORDER_POOL 가 아니다")
+  grep -qF -- "--order-pool $pool" <<<"$stage" || missing+=("스테이지 명령의 --order-pool 이 $P3_ORDER_POOL 가 아니다")
   if ((${#missing[@]})); then
     say "월드 파일 확인 실패. 멈춘다(경고로 넘기지 않는다 — 웹 목록과 실물 주행이 갈리면 시연 중에 못 찾는다):"
     printf '  - %s\n' "${missing[@]}"
     return 1
   fi
-  say "월드 파일: zones=$P3_ZONES routes=$P3_ROUTES (주행·웹 같은 경로), ur5 params=$P3_UR5_ARM_PARAMS"
+  say "월드 파일: zones=$P3_ZONES routes=$P3_ROUTES (주행·웹 같은 경로), 주문 풀=$P3_ORDER_POOL (스택·웹·스테이지 같은 경로), ur5 params=$P3_UR5_ARM_PARAMS"
 }
 
 ntp_state() {  # 읽기만 한다. yes / no / 모름
@@ -397,6 +405,17 @@ tree_info() {  # 지금 띄우는 것이 고친 그것인지(작전 공통 규�
   return 0
 }
 
+stage_flags_line() {  # contact_watch·ur5 를 기동 직후에 알린다(종료 줄에 가서야 알면 늦다)
+  local log kit found
+  log=$(log_of stage); kit="$P3_LOG_DIR/$STAMP-kit.log"
+  found=$(grep -ho 'contact_watch=[a-z]*\|ur5=[a-z]*' "$log" "$kit" 2>/dev/null | sort -u | tr '\n' ' ')
+  if [[ -n $found ]]; then
+    say "스테이지 플래그: $found"
+  else
+    say "스테이지 플래그: 기동 로그에 contact_watch·ur5 가 없다(지금은 종료 줄에서만 나온다). 값을 미리 보려면 시뮬에 기동 줄 추가를 요청한다"
+  fi
+}
+
 cmd_up() {
   need P3_DOMAIN P3_M0609 P3_DISPENSER_FILE
   [[ $P3_WORLD == emptyworld ]] && need P3_UR5_ARM_PARAMS
@@ -411,6 +430,7 @@ cmd_up() {
   say "$(head -1 "$P3_LOG_DIR/$STAMP-tree.txt")"
   start_role stage "$(stage_cmd)"
   wait_line stage "$P3_STAGE_READY" "$P3_STAGE_TIMEOUT_S" || { say "up 중단(stage). 띄운 것은 down 으로 내린다."; exit 4; }
+  stage_flags_line
   start_capture
   start_role arm "$(arm_cmd)"
   wait_line arm "$P3_ARM_READY" "$P3_ARM_TIMEOUT_S" || { say "up 중단(arm). 띄운 것은 down 으로 내린다."; exit 4; }
