@@ -98,3 +98,35 @@ def test_straight_joint_path_from_home_to_goal_leaves_the_endpoints_clear(nodes)
     assert min_x(GOAL) > wall_inner_x
     midpoint = [(a + b) / 2.0 for a, b in zip(HOME, GOAL, strict=True)]
     assert min_x(midpoint) < wall_inner_x            # 사이가 벽 안이다
+
+
+# 경유 자세 (lap3: 위팔이 제 상판 3번 칸 벽까지 0.010 m) ------------------------
+
+LAP3_HOME = (-0.000353, -1.288208, 1.319242, -0.000031, 1.570801, 0.0)
+LAP3_VIA = (0.0, -2.0, 0.6, -1.7, 1.5708, 0.0)
+LAP3_POUCH = (0.7030, -0.0485, 0.4188)     # 검출, ur_arm_base_link 기준
+
+
+def test_via_is_off_by_default(nodes):
+    """기본은 끔 = 지금 동작(직선 한 구간). 켜지 않은 경로는 한 톨도 안 바뀐다."""
+    arm, _ = nodes
+    node = type('Via', (), {'move_via': arm.ArmNode.move_via})()
+    node._via = None
+    assert node.move_via() .ok is True
+
+
+def test_via_steers_ik_to_the_branch_whose_path_is_clear(nodes):
+    """lap3 은 가지가 문제였다 — 경유 자세가 씨앗이 되어 어느 가지로 풀릴지를 바꾼다.
+
+    `solve_ik` 는 **현재 자세에 가장 가까운** 해를 고른다(규칙 3·4). 노드는 pan −3.04 가지로
+    풀어 위팔이 상판을 쓸었고, 홈/경유에서 풀면 pan +0.09 가지가 나온다.
+    """
+    arm, _ = nodes
+    kin = arm.kin
+    limits = kin.intersect_limits(kin.UR5_JOINT_LIMITS)
+    target = kin.top_down_pose(np.array(LAP3_POUCH), 0.0)
+    from_via = kin.solve_ik(target, np.array(LAP3_VIA), home=np.array(LAP3_HOME), limits=limits)
+    assert from_via.ok
+    assert abs(from_via.joints[0] - 0.0866) < 0.01          # 경로가 비는 가지
+    # 실제로 lap3 에서 나온 가지(pan ≈ −3.04)는 이것과 π 만큼 다르다.
+    assert abs(abs(from_via.joints[0] - (-3.0421)) - np.pi) < 0.02

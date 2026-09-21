@@ -101,6 +101,41 @@ def base_to_kinematic(convention):
     return matrix
 
 
+#: 관례 자가 확인의 판정선. 맞는 관례면 FK 와 TF 가 손목↔DH끝 고정 오프셋(≤0.1 m 급)만큼만
+#: 남고, 틀린 관례면 팔 길이의 두 배 급으로 벌어진다. 그 사이가 이만큼 갈려야 판정한다.
+CONVENTION_NEAR_M = 0.15
+CONVENTION_FAR_M = 0.50
+
+
+def matching_convention(fk_position, tf_position):
+    """FK 와 TF 를 대조해 어느 관례가 맞는지 고른다. 못 가르면 `(None, 설명)`.
+
+    **위치만 본다.** 손목 링크 프레임과 DH 끝점 사이의 고정 변환은 자산마다 다르고
+    미리 알 수 없는데(AMR 합본에서는 항등이었지만 그것도 재서 안 값이다), 그 크기가
+    관례를 틀렸을 때의 어긋남보다 한참 작아서 가르는 데는 지장이 없다.
+    """
+    distances = {}
+    for name in BASE_FRAME_CONVENTIONS:
+        rotated = base_to_kinematic(name)[:3, :3] @ np.asarray(fk_position, dtype=float)
+        distances[name] = float(np.linalg.norm(rotated - np.asarray(tf_position, dtype=float)))
+    text = ' '.join(f'{name}={distances[name]:.3f}m' for name in sorted(distances))
+    best = min(distances, key=distances.get)
+    worst = max(distances, key=distances.get)
+    if distances[best] > CONVENTION_NEAR_M or distances[worst] < CONVENTION_FAR_M:
+        return None, text
+    return best, text
+
+
+def wrist_link_frame(robot_id, joint_names):
+    """마지막 관절 이름에서 손목 링크 TF 이름을 만든다(`*_joint` → `*_link`).
+
+    자산마다 접두가 다르다(받침대 `wrist_3_joint`, AMR 합본 `ur_arm_wrist_3_joint`).
+    `joint_names` 는 이미 자산에 맞춰 넣는 값이라 여기서 파생하면 따로 맞출 값이 안 는다.
+    """
+    name = joint_names[-1]
+    return f'{robot_id}/{name[:-len("_joint")] if name.endswith("_joint") else name}_link'
+
+
 class MoveResult:
     """이동의 결과. 거짓이면 실패고, `outcome`·`detail` 이 **왜인지**를 말한다.
 
@@ -214,6 +249,14 @@ class ArmNode(Node):
         # 홈 자세: USD 영점을 기본값으로 둔다. 실제 홈 자세는 도킹 자세에서
         # 벨트 끝에 닿는 자세로 마스터에서 측정해 이 파라미터에 넣는다.
         self.declare_parameter('home_joint_positions', [0.0] * 6)
+        # 홈↔작업 사이에 끼우는 경유 자세(관절 여섯). 비면 끔 = 지금 동작(직선 한 구간).
+        # `move_to` 의 경로는 충돌을 모른다. 양 끝이 비어도 사이가 막힐 수 있다 — 실습29b 는
+        # 조제실 벽, lap3 은 위팔이 **제 상판 3번 칸 벽**까지 0.010 m 였다.
+        # 한 점을 끼우면 그 구간을 비껴간다. 부수 효과가 하나 더 있는데 lap3 에서는 그쪽이 본질이다:
+        # `solve_ik` 는 **현재 자세에 가장 가까운** 해를 고르므로(`ur5_kinematics.solve_ik` 규칙 3·4)
+        # 경유 자세가 다음 해의 씨앗이 되어 **어느 가지로 풀릴지**도 바꾼다.
+        # 경로 계획기가 아니다. 값은 마스터에서 확인한 것만 넣는다.
+        self.declare_parameter('via_joint_positions', [])
         self.declare_parameter('home_tolerance_rad', 0.05)
         # 기본값은 Isaac 자산 한계다(elbow 만 ±π). 제원(±2π)만 믿고 푼 해는 자산에서 잘린다.
         self.declare_parameter('joint_limits_low', [low for low, _ in kin.UR5_ASSET_LIMITS])
@@ -239,6 +282,13 @@ class ArmNode(Node):
         # 그 프레임의 축이 DH 기준축과 어떻게 놓였나. `BASE_FRAME_CONVENTIONS` 주석을 읽고 고른다.
         # 기본 `base` 는 지금 동작이다. Isaac UR5 자산은 `base_link` 다(실습27b 에서 확인).
         self.declare_parameter('arm_base_frame_convention', 'base')
+        # 기동 때 자기 FK 와 손목 링크 TF 로 위 값을 **스스로 확인**한다(작전 지시 9/21).
+        # 받침대(27b)·AMR 합본(lap4) 둘 다 ⑤ 가 프레임 180° 로 끊겼고, 값을 말로 맞추는 한
+        # 또 난다. 파라미터와 다르면 기동을 거부한다. TF·관절값이 안 오면 판정하지 않는다.
+        self.declare_parameter('arm_base_frame_check', True)
+        self.declare_parameter('arm_base_frame_check_tries', 40)   # 0.5 s × 40 = 20 s
+        # 대조에 쓸 손목 링크 TF. 비우면 `joint_names` 의 마지막 관절에서 만든다.
+        self.declare_parameter('wrist_link_frame', '')
         self.declare_parameter('deck_slot_frame_prefix', '')
         # 칸 프레임 번호의 시작. 프레임 이름은 `{prefix}{target_slot + base}` 다.
         # 기본 0 은 지금 동작(`PickPouch.target_slot` 을 그대로 쓴다)이다.
@@ -289,6 +339,10 @@ class ArmNode(Node):
         self._robot_id = self.get_parameter('robot_id').value
         self._joint_names = list(self.get_parameter('joint_names').value)
         self._home = np.asarray(self.get_parameter('home_joint_positions').value, dtype=float)
+        via = list(self.get_parameter('via_joint_positions').value)
+        if via and len(via) != 6:
+            raise ValueError(f'via_joint_positions 는 비우거나 6개다: {len(via)}개')
+        self._via = np.asarray(via, dtype=float) if via else None
         self._home_tolerance = float(self.get_parameter('home_tolerance_rad').value)
         # 파라미터가 자산보다 넓으면 좁힌다. 넓히는 방향으로는 덮이지 않는다(계약과 무관한 자산 사실).
         self._limits = kin.intersect_limits(
@@ -306,6 +360,12 @@ class ArmNode(Node):
             raise ValueError(f'arm_base_frame_convention 은 '
                              f'{sorted(BASE_FRAME_CONVENTIONS)} 중 하나다: {self._base_convention!r}')
         self._base_to_kinematic = base_to_kinematic(self._base_convention)
+        self._convention_check = bool(self.get_parameter('arm_base_frame_check').value)
+        self._convention_max_tries = int(self.get_parameter('arm_base_frame_check_tries').value)
+        self._convention_tries = 0
+        self._convention_timer = None
+        self._wrist_frame = (self.get_parameter('wrist_link_frame').value
+                             or wrist_link_frame(self._robot_id, self._joint_names))
         self._deck_slot_prefix = (self.get_parameter('deck_slot_frame_prefix').value
                                   or f'{self._robot_id}/deck_slot_')
         self._deck_slot_base = int(self.get_parameter('deck_slot_frame_base').value)
@@ -446,6 +506,46 @@ class ArmNode(Node):
             f'arm sensors. pouches={self._pouch_topic} ({self._pouch_source}) '
             f'tag_reads={self._tag_topic} ({self._scan_tag_source}) '
             f'deck_pick_from_frame={self._deck_pick_from_frame}')
+        if self._convention_check:
+            self._convention_timer = self.create_timer(
+                0.5, self._check_convention_once, callback_group=self._callbacks)
+
+    def _check_convention_once(self):
+        """기동 때 한 번, 자기 FK 와 TF 로 `arm_base_frame_convention` 을 **스스로 확인**한다.
+
+        받침대(실습27b)와 AMR 합본(lap4) 둘 다 ⑤ 가 프레임 180° 로 끊겼다. 값을 말로 맞추는
+        한 같은 회차를 또 쓴다. 관절값과 손목 링크 TF 가 둘 다 들어오면 그 자리에서 갈린다.
+
+        파라미터와 다르면 **기동을 거부한다**(작전 지시). 재료가 아직 없으면 판정하지 않고
+        다음 주기에 다시 본다 — 못 본 것은 틀린 것과 다르다.
+        """
+        joints = self.joint_positions()
+        pose = self.lookup_pose(self._arm_base_frame, self._wrist_frame)
+        if joints is None or pose is None:
+            self._convention_tries += 1
+            if self._convention_tries == self._convention_max_tries:
+                self.get_logger().warn(
+                    f'관례 자가 확인을 못 했다(관절값={joints is not None} '
+                    f'TF {self._arm_base_frame}→{self._wrist_frame}={pose is not None}). '
+                    f'파라미터 {self._base_convention!r} 를 그대로 믿고 간다 — 확인된 값이 아니다.')
+                self._convention_timer_done()
+            return
+        self._convention_timer_done()
+        got, detail = matching_convention(kin.forward_kinematics(joints)[:3, 3], pose[:3, 3])
+        if got is None:
+            raise ValueError(f'arm_base_frame_convention 을 가릴 수 없다({detail}). '
+                             f'FK 도 TF 도 맞지 않는다 — joint_names·arm_base_frame·DH·자산을 본다')
+        if got != self._base_convention:
+            raise ValueError(f'arm_base_frame_convention 이 {self._base_convention!r} 인데 '
+                             f'자산은 {got!r} 다({detail}). 그대로 돌면 팔이 반대편을 집는다')
+        self.get_logger().info(f'관례 확인. arm_base_frame_convention={got} ({detail})')
+
+    def _convention_timer_done(self):
+        """한 번 판정했으면 타이머를 멈춘다."""
+        self._convention_check = False
+        if self._convention_timer is not None:
+            self._convention_timer.cancel()
+            self._convention_timer = None
 
     # ---- 수신 ----------------------------------------------------------
 
@@ -1105,6 +1205,12 @@ class ArmNode(Node):
         feedback.phase = phase
         goal_handle.publish_feedback(feedback)
 
+    def move_via(self, cancelled=None):
+        """경유 자세를 거친다. 안 켰으면 아무것도 안 하고 성공이다."""
+        if self._via is None:
+            return MoveResult(True)
+        return self.move_to(self._via, cancelled)
+
     def _move_failed(self, goal_handle, deadline, moved, ik_detail):
         """이동 실패를 닫는다. 도달 실패면 그렇게 말하고, 아니면 예전대로 IK 실패로 닫는다.
 
@@ -1157,6 +1263,9 @@ class ArmNode(Node):
         pre_grasp = kin.translate(grasp_pose, (0.0, 0.0, self._approach_height))
         self._publish_feedback(goal_handle, 'approach')
         self.set_gripper(False)
+        moved = self.move_via(stop)
+        if not moved:
+            return self._move_failed(goal_handle, deadline, moved, '경유 자세 IK 실패')
         moved = self.move_to_pose(pre_grasp, stop)
         if not moved:
             return self._move_failed(goal_handle, deadline, moved, '접근 자세 IK 실패')
@@ -1189,6 +1298,9 @@ class ArmNode(Node):
         place = kin.top_down_pose(place_target[:3, 3] + np.array([0.0, 0.0, self._place_z_offset]),
                                   kin.yaw_of(place_target))
         pre_place = kin.translate(place, (0.0, 0.0, self._approach_height))
+        moved = self.move_via(stop)
+        if not moved:
+            return self._move_failed(goal_handle, deadline, moved, '경유 자세 IK 실패(플레이스 전)')
         moved = self.move_to_pose(pre_place, stop)
         if not moved:
             return self._move_failed(goal_handle, deadline, moved, '플레이스 접근 IK 실패')
