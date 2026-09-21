@@ -226,6 +226,49 @@ class TripTests(unittest.TestCase):
         self.assertEqual({'at': 1, 'expected': 'AMR_DOCKED_LOAD', 'got': 'DOCKED'}, mismatch)
 
 
+class ReachedStageTests(unittest.TestCase):
+    """도달 단계는 손으로 세던 것이다(도달표). 이벤트에서 바로 뽑는다."""
+
+    def lap(self, count):
+        return [{'name': name, 'stale': False, 'stamp': float(index)}
+                for index, name in enumerate(judge_run.LAP_ORDER[:count])]
+
+    def test_no_events_means_the_run_did_not_start(self):
+        got = judge_run.reached([])
+        self.assertEqual('기동(이벤트 0)', got['stage'])
+        self.assertEqual('REQUEST_ACCEPTED', got['expected_next'])
+
+    def test_a_full_lap_reaches_the_last_stage(self):
+        got = judge_run.reached(self.lap(len(judge_run.LAP_ORDER)))
+        self.assertEqual('⑩ 도킹', got['stage'])
+        self.assertIsNone(got['expected_next'])
+
+    def test_the_stage_is_the_last_completed_one(self):
+        """⑧ 의 첫 이벤트만 왔으면 아직 ⑦ 이다. 반쯤 간 단계를 도달로 세지 않는다."""
+        upto_auth = judge_run.LAP_ORDER.index('AUTH_OK') + 1
+        self.assertEqual('⑦ 환자 인증', judge_run.reached(self.lap(upto_auth))['stage'])
+        got = judge_run.reached(self.lap(upto_auth + 1))          # + POUCH_DETECTED
+        self.assertEqual('⑦ 환자 인증', got['stage'])
+        self.assertEqual('PICK_ATTEMPT', got['expected_next'])
+
+    def test_a_repeated_event_name_is_followed_by_position(self):
+        """PICK_ATTEMPT·ARM_HOME 은 두 번 나온다. 이름으로 찾으면 ⑧ 의 픽을 ⑤ 로 센다."""
+        got = judge_run.reached(self.lap(judge_run.LAP_ORDER.index('PICK_ATTEMPT') + 1))
+        self.assertEqual('④ 벨트 끝', got['stage'])               # ⑤ 는 ARM_HOME 까지 가야 끝난다
+        self.assertEqual('POUCH_PICKED', got['expected_next'])
+
+    def test_what_actually_came_instead_is_reported(self):
+        rows = self.lap(judge_run.LAP_ORDER.index('AUTH_OK') + 1)
+        rows.append({'name': 'AUTH_FAIL', 'stale': False, 'stamp': 99.0})
+        got = judge_run.reached(rows)
+        self.assertEqual('⑦ 환자 인증', got['stage'])
+        self.assertEqual(['AUTH_FAIL'], got['seen_after'])
+
+    def test_stale_events_do_not_advance_the_stage(self):
+        rows = self.lap(1) + [{'name': 'AMR_DOCKED_LOAD', 'stale': True, 'stamp': 2.0}]
+        self.assertEqual('① 요청 접수', judge_run.reached(rows)['stage'])
+
+
 class StopLineTests(unittest.TestCase):
     def test_flags_come_from_the_stop_line(self):
         flags = judge_run.stop_flags(['[pharmacy_stage] ...', STOP_22])
@@ -302,6 +345,7 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn('contact_watch=on', table)
         self.assertIn('기준 없음', table)                  # 기준 파일이 없으면 판정하지 않는다
         self.assertIn('세션 전체다', table)                # 팔 로그의 범위를 표에 밝힌다
+        self.assertIn('도달', table)                      # 도달 단계가 표 앞에 나온다
 
     def test_the_drop_evidence_is_shown_when_it_is_inside_the_window(self):
         with tempfile.TemporaryDirectory() as root:

@@ -240,6 +240,51 @@ def refills(stage_lines, arm_lines, window=None):
 
 # -- 트립과 이벤트 순서 --------------------------------------------------------
 
+#: 계약 2.6절 한 바퀴(1인 주문)의 이벤트 차례와 ①-⑩ 단계. 값은 `test_stub_loop.py` 의 `CONTRACT_ORDER` 와 같다.
+#: 단계는 "그 단계의 **마지막** 이벤트까지 봤으면 도달" 로 센다. PICK_ATTEMPT·ARM_HOME 처럼 두 번 나오는
+#: 이름이 있어서 **자리로** 따라간다(이름만 찾으면 ⑧ 의 픽을 ⑤ 로 센다).
+LAP_STAGES = (
+    ('①', '요청 접수', ('REQUEST_ACCEPTED',)),
+    ('②', '적재 위치 도킹', ('AMR_DOCKED_LOAD',)),
+    ('③', '조제', ('DISPENSED',)),
+    ('④', '벨트 끝', ('POUCH_AT_END',)),
+    ('⑤', '적재 픽', ('PICK_ATTEMPT', 'POUCH_PICKED', 'POUCH_LOADED', 'LOAD_DONE', 'ARM_HOME')),
+    ('⑥', '병동 주행', ('DEPARTED', 'ARRIVED')),
+    ('⑦', '환자 인증', ('AUTH_OK',)),
+    ('⑧', '수령·전달', ('POUCH_DETECTED', 'PICK_ATTEMPT', 'POUCH_PICKED', 'POUCH_PLACED',
+                      'CABINET_LOCKED', 'ORDER_DONE')),
+    ('⑨', '복귀', ('ARM_HOME', 'RETURNED')),
+    ('⑩', '도킹', ('DOCKED',)),
+)
+LAP_ORDER = tuple(name for _no, _label, names in LAP_STAGES for name in names)
+
+
+def reached(events):
+    """기동 → ①-⑩ 중 어디까지 갔나. 첫 끊김도 같이 낸다.
+
+    한 바퀴(1인 주문) 기준이다. 묶음이나 여러 바퀴는 이 표로 세지 않는다 — 그때는 `trips` 를 본다.
+    `stale` 이벤트는 빼고 본다(이전 epoch 의 늦은 것).
+    """
+    names = [row.get('name') for row in events if not row.get('stale')]
+    matched = 0
+    for name in names:
+        if matched < len(LAP_ORDER) and name == LAP_ORDER[matched]:
+            matched += 1
+    done, index = [], 0
+    for number, label, stage_names in LAP_STAGES:
+        index += len(stage_names)
+        if matched >= index:
+            done.append((number, label))
+    stage = f'{done[-1][0]} {done[-1][1]}' if done else '기동(이벤트 0)'
+    expected = LAP_ORDER[matched] if matched < len(LAP_ORDER) else None
+    for number, label, stage_names in LAP_STAGES:
+        if expected in stage_names and (not done or (number, label) != done[-1]):
+            break
+    return {'stage': stage, 'stages_done': len(done), 'matched_events': matched,
+            'expected_next': expected,
+            'seen_after': names[matched:matched + 3] if matched < len(names) else []}
+
+
 def trips(events):
     """요청마다 `REQUEST_ACCEPTED` -> `DOCKED` 까지. 이름은 **필드로 정확히** 비교한다."""
     started, out = {}, []
@@ -336,6 +381,7 @@ def collect(logs_dir, stamp, run_dir, criteria):
     return {
         'stamp': stamp, 'run_dir': run_dir, 'play_ms': cut, 'sim_window': window,
         'trips': trips(events),
+        'reached': reached(events),
         'event_order': order_mismatch(events, criteria.get('event_order')),
         'refills': {**refills(text['stage'], text['arm'], window),
                     'done_in_run': sum(1 for row in events if row.get('name') == 'REFILL_DONE')},
@@ -387,6 +433,14 @@ def render(counted, judged, new_warn):
     for row in judged:
         mark = '기준 없음' if row['ok'] is None else ('통과' if row['ok'] else '**미달**')
         lines.append(f"  {row['name']:<16} {row['value']:>6}   {mark}   기준 {row['gate'] or '-'}")
+    lines.append('')
+    got = counted['reached']
+    lines.append(f"도달 **{got['stage']}** (계약 차례 {got['matched_events']}/{len(LAP_ORDER)} 이벤트)")
+    if got['expected_next']:
+        lines.append(f"  다음에 와야 할 것: {got['expected_next']}"
+                     + (f"  실제로 온 것: {got['seen_after']}" if got['seen_after'] else '  (그 뒤 이벤트 없음)'))
+    else:
+        lines.append('  한 바퀴의 이벤트 차례를 끝까지 봤다')
     lines.append('')
     lines.append('트립 (REQUEST_ACCEPTED -> DOCKED, sim s)')
     for trip in counted['trips'] or []:
