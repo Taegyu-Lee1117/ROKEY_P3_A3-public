@@ -1,0 +1,209 @@
+"""이동 베이스의 dummy 3축 규약. Isaac 없음.
+
+K2 (작전 9/21, 재범 결정 (나)): Isaac 이 `/amr_1/base/joint_command` 를 받고 `/amr_1/joint_states` 를 낸다.
+**odom 과 TF 는 내지 않는다** — `odom -> amr_1/base_link` 의 작성자는 base_driver 하나다(계약 3절).
+
+여기서 잡는 것은 주행이 준 규격(9/21, base_driver_node·base_kinematics 기준)이다. 이름이 다르면 base_driver 가
+경고만 내고 0 을 내며, 속도를 0 으로 채워 보내면 `base/stopped` 가 항상 참이 되어 팔 인터록이 무너진다.
+
+    python3 -m unittest discover -s sim/tests -p 'test_[amp]*.py'
+"""
+
+import math
+import sys
+import unittest
+from pathlib import Path
+
+STANDALONE = Path(__file__).resolve().parents[1] / "standalone"
+sys.path.insert(0, str(STANDALONE))
+
+from p3sim import amr_base as A  # noqa: E402
+
+
+class JointNames(unittest.TestCase):
+    def test_exactly_the_three_the_driver_looks_for(self):
+        """다르면 base_driver 가 5 s 마다 경고만 내고 0 을 낸다(주행 9/21)."""
+        self.assertEqual(A.JOINT_NAMES, ("dummy_base_prismatic_x_joint",
+                                         "dummy_base_prismatic_y_joint",
+                                         "dummy_base_revolute_z_joint"))
+
+    def test_the_order_is_x_y_yaw(self):
+        """position·velocity 가 같은 순서여야 한다."""
+        self.assertTrue(A.JOINT_NAMES[0].endswith("x_joint"))
+        self.assertTrue(A.JOINT_NAMES[1].endswith("y_joint"))
+        self.assertTrue(A.JOINT_NAMES[2].endswith("z_joint"))
+
+
+class WrapAngle(unittest.TestCase):
+    def test_it_folds_into_minus_pi_to_pi(self):
+        for yaw in (0.0, 0.5, -0.5, 3.0, 3.5, -3.5, 7.0, -7.0, 100.0):
+            self.assertGreaterEqual(A.wrap_angle(yaw), -math.pi)
+            self.assertLess(A.wrap_angle(yaw), math.pi)
+
+    def test_it_keeps_the_same_direction(self):
+        for yaw in (0.0, 0.5, -0.5, 3.0, 7.0, -7.0):
+            turns = round((yaw - A.wrap_angle(yaw)) / (2.0 * math.pi))
+            self.assertAlmostEqual(A.wrap_angle(yaw) + turns * 2.0 * math.pi, yaw, places=9)
+
+    def test_pi_folds_to_minus_pi(self):
+        """반 열린 구간이라 +pi 는 -pi 로 간다. 경계에서 두 값이 나오면 안 된다."""
+        self.assertAlmostEqual(A.wrap_angle(math.pi), -math.pi)
+        self.assertAlmostEqual(A.wrap_angle(-math.pi), -math.pi)
+
+
+class OrderCommand(unittest.TestCase):
+    def test_it_picks_by_name_not_position(self):
+        """주행이 순서를 바꿔 보낼 수 있다. 이름으로 고른다."""
+        out = A.order_command(["dummy_base_revolute_z_joint", "dummy_base_prismatic_x_joint"], [0.3, 1.2])
+        self.assertEqual(out, (1.2, 0.0, 0.3))
+
+    def test_a_missing_joint_is_zero(self):
+        self.assertEqual(A.order_command(["dummy_base_prismatic_x_joint"], [0.5]), (0.5, 0.0, 0.0))
+
+    def test_no_velocities_means_stop(self):
+        self.assertEqual(A.order_command(A.JOINT_NAMES, None), (0.0, 0.0, 0.0))
+
+    def test_unknown_names_are_ignored(self):
+        out = A.order_command(["shoulder_pan_joint", "dummy_base_prismatic_y_joint"], [9.9, 0.4])
+        self.assertEqual(out, (0.0, 0.4, 0.0))
+
+
+class StateMessage(unittest.TestCase):
+    def test_names_and_order(self):
+        names, positions, _velocities = A.state_message((1.0, 2.0, 0.0), (0.0, 0.0, 0.0))
+        self.assertEqual(names, list(A.JOINT_NAMES))
+        self.assertEqual(positions[:2], [1.0, 2.0])
+
+    def test_yaw_is_wrapped(self):
+        _names, positions, _velocities = A.state_message((0.0, 0.0, 7.0), None)
+        self.assertAlmostEqual(positions[2], A.wrap_angle(7.0))
+
+    def test_missing_velocity_stays_empty_and_is_never_zero_filled(self):
+        """0 으로 채우면 base/stopped 가 항상 참이 되어 팔 인터록이 무너진다(주행 9/21)."""
+        _names, _positions, velocities = A.state_message((0.0, 0.0, 0.0), None)
+        self.assertIsNone(velocities)
+
+    def test_given_velocities_pass_through(self):
+        _names, _positions, velocities = A.state_message((0.0, 0.0, 0.0), (0.1, -0.2, 0.3))
+        self.assertEqual(velocities, [0.1, -0.2, 0.3])
+
+
+class Stale(unittest.TestCase):
+    def test_no_command_yet_is_stale(self):
+        self.assertTrue(A.stale(None, 10.0))
+
+    def test_the_window_is_half_a_second(self):
+        self.assertFalse(A.stale(9.6, 10.0))
+        self.assertTrue(A.stale(9.4, 10.0))
+
+    def test_the_boundary_is_not_stale(self):
+        self.assertFalse(A.stale(9.5, 10.0))
+
+
+class Drive(unittest.TestCase):
+    def test_it_is_a_velocity_drive(self):
+        """stiffness 0 이라 위치를 붙잡지 않는다. 목표 속도만 따라간다."""
+        stiffness, damping, max_force = A.DEFAULT_DRIVE
+        self.assertEqual(stiffness, 0.0)
+        self.assertGreater(damping, 0.0)
+        self.assertGreater(max_force, 0.0)
+
+    def test_the_limits_cover_the_corridor(self):
+        from p3sim import layout as L
+
+        end = L.CORRIDOR["origin_x"] + L.CORRIDOR["length"]
+        self.assertGreater(A.DEFAULT_LIMITS[0][1], end)
+        self.assertLess(A.DEFAULT_LIMITS[0][0], L.default_layout()["ur5_base"][0])
+
+    def test_the_command_rate_matches_the_contract(self):
+        self.assertEqual(A.COMMAND_HZ, 20.0)
+
+    def test_every_bed_approach_pose_is_reachable(self):
+        """한계 밖이면 그 침상까지 못 간다. 병실을 옮기면 여기서 걸린다(9/21 실제로 걸렸다)."""
+        from p3sim import layout as L
+
+        (xmin, xmax), (ymin, ymax) = A.DEFAULT_LIMITS
+        _boxes, frames = L.ward_boxes()
+        for zone, poses in frames.items():
+            x, y = poses["bed"][0], poses["bed"][1]
+            self.assertTrue(xmin <= x <= xmax, f"{zone}: x {x} 가 {xmin}..{xmax} 밖이다")
+            self.assertTrue(ymin <= y <= ymax, f"{zone}: y {y} 가 {ymin}..{ymax} 밖이다")
+
+
+class DofIndices(unittest.TestCase):
+    def test_it_finds_them_by_name_in_any_order(self):
+        """위치로 집지 않는다 — 자산이나 빌드 순서가 바뀌면 자리는 바뀌어도 이름은 안 바뀐다."""
+        names = ["shoulder_pan_joint", *reversed(A.JOINT_NAMES)]
+        self.assertEqual(A.dof_indices(names), [3, 2, 1])
+
+    def test_a_missing_axis_raises_instead_of_guessing(self):
+        with self.assertRaises(KeyError):
+            A.dof_indices(["dummy_base_prismatic_x_joint", "dummy_base_prismatic_y_joint"])
+
+
+class ClampToLimits(unittest.TestCase):
+    def test_x_and_y_are_clamped(self):
+        (xmin, xmax), (ymin, ymax) = A.DEFAULT_LIMITS
+        x, y, _yaw = A.clamp_to_limits((xmax + 10.0, ymin - 10.0, 0.0))
+        self.assertEqual((x, y), (xmax, ymin))
+
+    def test_yaw_is_only_wrapped_never_clamped(self):
+        """revolute 에는 한계를 두지 않았다. 제자리 회전이 여러 바퀴여도 된다."""
+        _x, _y, yaw = A.clamp_to_limits((0.0, 0.0, 7.0))
+        self.assertAlmostEqual(yaw, A.wrap_angle(7.0))
+
+
+class StageWiring(unittest.TestCase):
+    """스테이지가 --amr 로 켜지고 기본값은 그대로인지. Isaac 을 띄우지 않는다(인자와 소스만 본다)."""
+
+    def setUp(self):
+        sys.path.insert(0, str(STANDALONE))
+        import pharmacy_stage
+
+        self.stage = pharmacy_stage
+        self.source = (STANDALONE / "pharmacy_stage.py").read_text()
+
+    def test_it_is_off_unless_asked(self):
+        """시연 preset 의 기본 동작이 바뀌면 안 된다."""
+        self.assertFalse(self.stage.parse_args([]).amr)
+        self.assertFalse(self.stage.parse_args(["--preset", "emptyworld-loop"]).amr)
+
+    def test_the_flag_turns_it_on(self):
+        self.assertTrue(self.stage.parse_args(["--amr"]).amr)
+
+    def test_the_start_pose_defaults_to_the_dock(self):
+        from p3sim import layout as L
+
+        self.assertIsNone(self.stage.parse_args(["--amr"]).amr_start)
+        self.assertIn("DOCK[\"centre\"]", self.source, "기본 출발 자리가 dock_1 이어야 한다")
+        self.assertEqual(len(L.DOCK["centre"]), 2)
+
+    def test_it_subscribes_the_command_and_publishes_the_states(self):
+        for needle in ("add_amr_topics", "take_amr", "publish_amr_states"):
+            self.assertIn(needle, self.source, needle)
+
+    def test_the_states_go_out_at_the_command_rate(self):
+        self.assertIn("amrlib.COMMAND_HZ", self.source)
+
+    def test_a_stale_command_stops_the_base(self):
+        """계약 5절. 끊기면 0 이다."""
+        self.assertIn("amrlib.stale(", self.source)
+
+    def test_reset_returns_the_three_axes(self):
+        self.assertIn("amr.reset()", self.source)
+
+    def test_the_stage_publishes_no_odom_and_no_tf_for_the_base(self):
+        """`odom -> amr_1/base_link` 의 작성자는 base_driver 하나다(계약 3절).
+
+        스테이지에 `base_link` 라는 글자는 UR5 링크 이름으로도 나오므로, 베이스 모듈이 TF 를 내지 않는
+        것과 odom 토픽이 없는 것을 본다.
+        """
+        self.assertNotIn("/odom", self.source)
+        # 산문에 'odom' 이 나오는 것은 설명이다. 내는 쪽(발행자·TF 노드·메시지 타입)이 없는지 본다.
+        base_source = (STANDALONE / "p3sim/amr_base.py").read_text()
+        for needle in ("TransformTree", "tf_static", "Odometry", "create_publisher"):
+            self.assertNotIn(needle, base_source, needle)
+
+
+if __name__ == "__main__":
+    unittest.main()

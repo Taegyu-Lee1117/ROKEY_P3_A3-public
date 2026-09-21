@@ -30,6 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import minimal_clock as clock  # noqa: E402  (/clock graph, SIGINT flag, env summary)
 import m0609_refill_stage as refill  # noqa: E402  (app config, light, livestream default, app_state log)
+from p3sim import amr_base as amrlib  # noqa: E402
 from p3sim import belt as beltlib  # noqa: E402
 from p3sim import layout as roomlib  # noqa: E402
 from p3sim import layout_v2  # noqa: E402
@@ -55,6 +56,7 @@ STAGE_ROOT = "/World/P3Pharmacy"
 M0609_LINKS = ("link_1", "link_2", "link_3", "link_4", "link_5", "link_6")
 BELT_PRIM = f"{STAGE_ROOT}/Belt"
 POUCH_ROOT = f"{STAGE_ROOT}/Pouches"
+AMR_ROOT = f"{STAGE_ROOT}/Amr"  # K2: dummy 3축 이동 베이스
 
 # Room layout: p3sim/layout.py default_layout() (scenario.md 1 and the concept image). The belt starts at the
 # dispenser outlet on its +x face and runs +x through the wall opening to the loading spot in the corridor.
@@ -202,6 +204,12 @@ def build_parser():
     parser.add_argument("--full-loop", action="store_true",
                         help="K1: add the corridor, one ward (bed + cabinet + tag) and the AMR docks, and "
                              "publish the contract 3 zone frames. All sizes are placeholders (source: 임시)")
+    parser.add_argument("--amr", action="store_true",
+                        help="K2: add the AMR mobile base as a dummy 3-axis joint (x, y, yaw) driven by velocity. "
+                             "Subscribes /amr_1/base/joint_command, publishes /amr_1/joint_states. No odom, no TF — "
+                             "그 작성자는 base_driver 다(계약 3절). Placeholder sizes (source: 임시)")
+    parser.add_argument("--amr-start", type=float, nargs=2, default=None, metavar=("X", "Y"),
+                        help="AMR 출발 자리(m, map). 기본값은 빈월드의 dock_1 이다")
     parser.add_argument("--no-room", action="store_true", help="belt only: skip shelf, dispenser, rail tracks, wall")
     parser.add_argument("--base-usd", default=None,
                         help="base scene under the stage (세준 hospital, prepared by prepare_hospital_scene.py); "
@@ -592,9 +600,14 @@ def run(args):
 
         arm_ros = None
         ur5_ros = None
+        amr_ros = None
         if args.mode == "ros":
             if args.ur5:
                 ur5_ros = refill.RosBridge(ur5_cell.UR5_JOINTS, namespace="/amr_1", node_name="isaac_amr_1_arm")
+            if args.amr:
+                # 팔이 없어도 베이스만 돌 수 있어야 한다(K2 는 주행 단독 회차가 먼저다).
+                amr_ros = ur5_ros if ur5_ros is not None else refill.RosBridge([], node_name="isaac_amr_1_base")
+                amr_ros.add_amr_topics(amrlib.JOINT_NAMES)
             if args.robot_usd:
                 arm_ros = refill.RosBridge(args.arm_joints)  # calls rclpy.init(); JsonBridge reuses the context
                 arm_ros.add_rail_topics(RAIL_JOINTS_V2 if args.scene == "v2" else RAIL_JOINTS)
@@ -637,6 +650,7 @@ def run(args):
             x, y, z = layout["cells"][key]
             return (x, y, z + args.room_canister_size[2] / 2.0)
         canisters = None
+        amr = None
         zones_state = {"paths": []}
         if not args.no_room:
             with common.step(log, "build_room"):
@@ -646,6 +660,13 @@ def run(args):
                                                       args.room_canister_size, 0.1, args.pick_cell)
                 else:
                     canisters = scene.build_canisters_v2(f"{STAGE_ROOT}/Shelf", layout["v2"]["cells"], 0.1)
+                if args.amr:
+                    # K2: dummy 3축 이동 베이스. 자산 ridgeback_ur5.usd 는 저장소에 없어 그래프를 못 고치므로
+                    # 스테이지가 직접 만든다(레일과 같은 방식). 출발 자리 기본값은 빈월드의 dock_1 이다.
+                    start_xy = tuple(args.amr_start) if args.amr_start else roomlib.DOCK["centre"]
+                    amrlib.build(stage, AMR_ROOT, start_xy)
+                    amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log)
+                    log(f"amr built root={AMR_ROOT} start_xy={start_xy} joints={list(amrlib.JOINT_NAMES)}")
                 if layout.get("full_loop"):
                     summary = layout["full_loop"]
                     log(f"full_loop corridor_boxes={summary['corridor']} ward_boxes={summary['ward']} "
@@ -876,6 +897,14 @@ def run(args):
             arm["home_positions"] = robot.get_joint_positions().copy()
             log(f"arm ready rail_dofs={list(arm['rail'])} mode={args.mode} "
                 f"home={common.format_values(arm['home_positions'])}")
+        if amr is not None:
+            try:
+                with common.step(log, "amr_ready"):
+                    amr.attach()
+                    amr.reset()
+            except Exception as error:  # 베이스가 안 붙어도 나머지 장면은 돈다
+                log(f"amr disabled after reset reason={type(error).__name__}: {error}; the stage still runs")
+                amr = None
         if cell is not None:
             try:
                 with common.step(log, "ur5_ready"):
@@ -1087,6 +1116,9 @@ def run(args):
                 if getattr(cell, "home_positions", None) is not None:
                     trace.mark("ur5.set_joint_positions")
                     cell.robot.set_joint_positions(cell.home_positions)
+            if amr is not None:  # K2: 3축을 출발 자세로. 속도 드라이브라 위치를 직접 쓴다
+                trace.mark("amr.reset")
+                amr.reset()
             for index in range(args.pouch_pool):  # teleport, never delete (PouchPool)
                 park(index)
             pool.release_all()
@@ -1112,7 +1144,8 @@ def run(args):
                     obj.set_linear_velocity(np.zeros(3))
                     obj.set_angular_velocity(np.zeros(3))
             log(f"reset scope belt=stopped pouches=parked ur5={'home' if cell is not None else '-'} "
-                f"m0609_rail={'home+zero' if arm is not None else '-'} canisters={len(canisters or {})}")
+                f"m0609_rail={'home+zero' if arm is not None else '-'} canisters={len(canisters or {})} "
+                f"amr={'start' if amr is not None else '-'}")
             state["epoch"] = epoch
             state["spawned"] = 0
             state["obs_mode"] = obslib.MODE_SIM_SENSOR
@@ -1773,6 +1806,7 @@ def run(args):
         next_belt = started
         next_arm_states = started
         next_ur5_states = started
+        next_amr_states = started
         next_gripper = started
         updates = 0
         reason = "app_stopped"
@@ -1894,6 +1928,15 @@ def run(args):
                     ros_refill_update(closed)
             else:
                 selfdemo_update()
+            if amr is not None and amr_ros is not None:
+                amr_ros.spin_once()
+                command, last_seen = amr_ros.take_amr()
+                wall_now = time.monotonic()
+                if command is None or amrlib.stale(last_seen, wall_now):
+                    # 계약 5절: 명령이 끊기면 0 이다. 속도 드라이브라 목표 0 이 곧 정지다.
+                    amr.apply((0.0, 0.0, 0.0), wall_now)
+                else:
+                    amr.apply(amrlib.order_command(command[0], command[1]), wall_now)
             trace.mark("world.step")
             step_world()
             updates += 1
@@ -1916,6 +1959,13 @@ def run(args):
                     ur5_ros.publish_joint_states(sim_now(), positions[cell.arm_idx], velocities[cell.arm_idx])
                     ur5_ros.publish_holding(cell.holding())
                 next_ur5_states = common.next_publish_time(next_ur5_states, now, refill.JOINT_STATES_HZ)
+            if amr is not None and amr_ros is not None and now >= next_amr_states:
+                positions, velocities = amr.read()
+                if positions is not None:
+                    # 속도는 **비우지 않고 그대로** 낸다. 0 으로 채우면 base/stopped 가 항상 참이 된다(주행 9/21).
+                    names, ordered, vel = amrlib.state_message(positions, velocities)
+                    amr_ros.publish_amr_states(sim_now(), names, ordered, vel)
+                next_amr_states = common.next_publish_time(next_amr_states, now, amrlib.COMMAND_HZ)
             if args.gripper_command_seq and ros is not None and cell is not None and now >= next_gripper:
                 ros.publish(bridge.GRIPPER_STATE, bridge.encode(
                     bridge.GRIPPER_STATE, stamp=bridge.stamp(sim_now()),

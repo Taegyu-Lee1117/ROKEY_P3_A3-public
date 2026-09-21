@@ -601,3 +601,90 @@ def zones_yaml_text(doc=None):
             else:
                 lines.append(f"    {key}: {value}")
     return "\n".join(lines) + "\n"
+
+
+#: 복도를 빠져나와 통로로 내려서는 자리. `load ↔ bed_*` 가 복도 남쪽 벽을 피해 도는 유일한 길이다.
+CORRIDOR_EXIT_X = 10.60
+#: AMR 몸체 반폭(m). 경로 여유를 볼 때 쓴다. 임시값이고 실측 아님.
+AMR_HALF_WIDTH = 0.30
+
+
+def routes(zones=None, ward=None, exit_x=None):
+    """(from, to) -> [(x, y)] 경유점. 주행 routes.py 스키마(#407)의 값이다.
+
+    규칙(주행 9/21): 좌표는 map 기준 [x, y] 뿐이고 yaw 는 없다(목표 yaw 는 zones 에서 온다).
+    **방향이 다르면 다른 쌍**이라 왕복은 두 줄이고 순서를 뒤집는다. 빈 목록이면 곧장 간다 —
+    그 줄을 빼도 같지만 **빼지 않는다**. 빼면 "직선으로 가도 된다고 판정했다" 와 "안 따져 봤다" 가 구별되지 않는다.
+    """
+    zones = zones or full_loop_zones()
+    ward = ward or WARD
+    exit_x = CORRIDOR_EXIT_X if exit_x is None else exit_x
+    beds = [name for name, _column, _row in ward["beds"]]
+    aisle_y = zones[beds[0]][1]
+    corridor_y = zones["load"][1]
+    out_of_corridor = [(exit_x, corridor_y), (exit_x, aisle_y)]
+    pairs = {("dock_1", "load"): []}
+    for bed in beds:
+        pairs[("load", bed)] = list(out_of_corridor)
+        pairs[(bed, "dock_1")] = list(reversed(out_of_corridor))
+    # 같은 줄 안의 이동은 통로가 일직선이라 곧장 간다. 줄이 다르면 제자리에서 yaw 만 돌면 되므로 쌍이 아니다.
+    for name, _column, row in ward["beds"]:
+        for other, _ocolumn, orow in ward["beds"]:
+            if name != other and row == orow:
+                pairs[(name, other)] = []
+    return pairs
+
+
+def route_clearance(pair_waypoints, start, goal, boxes):
+    """경로 선분과 고정 상자 사이의 최소 거리(m). AMR 반폭을 빼지 않은 값이다.
+
+    정지 기하다 — 추종 오차도 위치 추정 오차도 들어 있지 않다(주행 9/21). 실제 이격은 L3 에서 잰다.
+    """
+    points = [tuple(start), *[tuple(p) for p in pair_waypoints], tuple(goal)]
+    worst = float("inf")
+    for first, second in zip(points, points[1:], strict=False):
+        for box in boxes:
+            if box.kind != "fixed":
+                continue
+            worst = min(worst, _segment_box_distance(first, second, box))
+    return worst
+
+
+def _segment_box_distance(first, second, box, samples=200):
+    """선분 위를 표본으로 훑어 상자(AABB, xy)까지의 최단 거리. 표본이라 실제보다 크게 나올 수 있다."""
+    x0, x1 = box.center[0] - box.size[0] / 2.0, box.center[0] + box.size[0] / 2.0
+    y0, y1 = box.center[1] - box.size[1] / 2.0, box.center[1] + box.size[1] / 2.0
+    worst = float("inf")
+    for index in range(samples + 1):
+        t = index / samples
+        x = first[0] + (second[0] - first[0]) * t
+        y = first[1] + (second[1] - first[1]) * t
+        dx = max(x0 - x, x - x1, 0.0)
+        dy = max(y0 - y, y - y1, 0.0)
+        worst = min(worst, (dx * dx + dy * dy) ** 0.5)
+    return worst
+
+
+ROUTES_HEADER = (
+    "# 빈월드(K1)의 경로 경유점. 주행 routes.py 스키마(#407)다.",
+    "#",
+    "# **이 파일은 자동 생성물이다. 손으로 고치지 않는다.**",
+    "#   단일 출처는 sim/standalone/p3sim/layout.py 의 routes 이고,",
+    "#   sim/tests/test_full_loop_routes.py 가 파일과 코드가 어긋나면 잡는다.",
+    "#   다시 만들기: python3 sim/standalone/pharmacy_layout_json.py --routes emptyworld",
+    "#",
+    "# `waypoints: []` 는 \"직선으로 가도 된다고 따져 봤다\" 는 뜻이다. 줄을 빼면 \"안 따져 봤다\" 와",
+    "#   구별되지 않으므로 빈 쌍도 적는다(작전 9/21).",
+    "# 여유는 정지 기하로만 계산했다 — 추종 오차도 위치 추정 오차도 빠져 있다. 실제 이격은 L3 에서 잰다.",
+    "",
+)
+
+
+def routes_yaml_text(pairs=None, frame="map"):
+    """routes.<world>.yaml 본문. PyYAML 을 쓰지 않는다(L1 의 sim 잡에 없다)."""
+    pairs = routes() if pairs is None else pairs
+    lines = [*ROUTES_HEADER, "schema_version: 1", f"frame: {frame}", "routes:"]
+    for (source, target), waypoints in pairs.items():
+        points = ", ".join(f"[{_round(x)}, {_round(y)}]" for x, y in waypoints)
+        lines.append(f"  - {{from: {source}, to: {target}, waypoints: [{points}]}}")
+    return "\n".join(lines) + "\n"
