@@ -18,8 +18,8 @@ frame: map
 zones:
   load:
     kind: load
-    x: 4.0
-    y: 0.55
+    x: 3.4
+    y: 0.95
     yaw: 0.0
     tol_xy: 0.15
     tol_yaw: 0.2

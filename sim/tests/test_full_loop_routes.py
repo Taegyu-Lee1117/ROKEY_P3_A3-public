@@ -9,6 +9,7 @@
     python3 -m unittest discover -s sim/tests -p 'test_full_loop_routes.py'
 """
 
+import math
 import sys
 import unittest
 from pathlib import Path
@@ -22,6 +23,12 @@ from p3sim import layout as L  # noqa: E402
 #: 여기서 더 더하지 않는다 — 두 곳에 여유를 적으면 어느 쪽이 근거인지 알 수 없게 된다.
 def required():
     return L.amr_required_clearance()
+
+
+def service_skip():
+    """접안 구간 — 주행 여유 대신 접안 여유로 본다. `dock_clearance` 시험이 그 구간을 맡는다."""
+    zones = L.full_loop_zones()
+    return [(zones[name][:2], L.SERVICE_RADIUS) for name in L.SERVICE_POSES if name in zones]
 
 
 def fixed_boxes():
@@ -101,7 +108,8 @@ class Clearance(unittest.TestCase):
 
     def clearance(self, source, target):
         waypoints = self.pairs[(source, target)]
-        return L.route_clearance(waypoints, self.zones[source][:2], self.zones[target][:2], self.boxes)
+        return L.route_clearance(waypoints, self.zones[source][:2], self.zones[target][:2], self.boxes,
+                                 skip_near=service_skip())
 
     def test_every_route_clears_the_amr_half_width(self):
         need = required()
@@ -116,7 +124,8 @@ class Clearance(unittest.TestCase):
         """
         need = required()
         bed = L.WARD["beds"][0][0]
-        straight = L.route_clearance([], self.zones["load"][:2], self.zones[bed][:2], self.boxes)
+        straight = L.route_clearance([], self.zones["load"][:2], self.zones[bed][:2], self.boxes,
+                                     skip_near=service_skip())
         self.assertLess(straight, need, f"직선 여유가 {straight:.3f} m 다 — 경유점을 다시 보라")
 
     def test_an_empty_pair_really_is_straight(self):
@@ -127,6 +136,59 @@ class Clearance(unittest.TestCase):
                 continue
             gap = self.clearance(source, target)
             self.assertGreater(gap, need, f"{source} -> {target}: 직선인데 여유가 {gap:.3f} m 다")
+
+
+class DockingAtTheLoadPose(unittest.TestCase):
+    """적재 자리는 **벨트 끝에 붙어야 팔이 닿는다.** 주행 여유(0.936)를 요구할 수 없다.
+
+    받침대 셀에 쓴 접안 규칙과 같은 모양이지만 **값도 이유도 다르다**: 저쪽은 팔이 기둥에 걸리는 문제고
+    이쪽은 AMR 몸체가 고정물에 닿는 문제다. 틈 0.10 은 주행 도착 오차 0.02 + 여유다(작전 9/21).
+
+    ⚠️ 이 틈이 성립하는 것은 **빈월드 추측항법에 드리프트가 없기 때문**이다. 심월드에서 Nav2·AMCL 로
+    갈아 끼우면 위치추정 오차만으로 0.10 이 사라진다(주행 9/21) — 심월드 배치에 그대로 옮기지 않는다.
+    """
+
+    def setUp(self):
+        self.zones = L.full_loop_zones()
+        # 받침대 셀은 합본 구성에서 **안 만들어진다**(위 클래스 참조). 그래서 여기 상자에 없다.
+        self.boxes = fixed_boxes()
+        self.aabb = L.amr_aabb(self.zones["load"])
+
+    def test_the_parked_body_clears_everything(self):
+        for box in self.boxes:
+            dx, dy, dz = L.box_gap(self.aabb, box)
+            if dz > 0.0:
+                continue   # 몸체보다 위다 — 밑으로 지나간다
+            self.assertGreaterEqual(max(dx, dy), L.DOCK_CLEARANCE,
+                                    f"{box.name}: 틈 {max(dx, dy):.4f} < {L.DOCK_CLEARANCE}")
+
+    def test_the_belt_end_pouch_is_within_reach(self):
+        """합본 팔은 AMR 위 z 0.28 이다 — 받침대(0.90)보다 62 cm 낮아 도달 예산이 완전히 다르다."""
+        import pharmacy_stage
+        from p3sim import amr_base as A
+
+        args = pharmacy_stage.parse_args(["--preset", "emptyworld-loop"])
+        belt_start = pharmacy_stage.room(args)["belt_start"]
+        end_x = 1.35 + args.belt_length
+        pouch = (end_x - args.end_zone, belt_start[1], 0.75 + args.pouch_size[2] / 2.0)
+        x, y, _z, _yaw = self.zones["load"]
+        shoulder = (x, y, A.GROUND_CLEARANCE + A.ASSET_SHOULDER_Z)
+        reach = math.dist(shoulder, pouch)
+        self.assertLess(reach, 0.817, f"도달 밖이다: {reach:.3f}")
+        self.assertLess(reach / 0.817, 0.92, f"편 길이의 {reach / 0.817:.0%} — 오차가 커지는 구간이다")
+
+    def test_the_stop_yaw_matches_the_corridor_so_nothing_rotates_into_the_gap(self):
+        """주행 9/21: 제자리 회전은 모서리를 0.622 m 까지 내민다 — 0.10 틈이면 닿는다.
+
+        적재 자리의 yaw 가 통로와 같으면 **돌지 않고 옆으로 밀어 넣는다**(베이스가 전방향이다).
+        """
+        self.assertAlmostEqual(self.zones["load"][3], 0.0, places=9)
+        self.assertAlmostEqual(self.zones["dock_1"][3], 0.0, places=9)
+
+    def test_the_service_radius_covers_the_parked_body(self):
+        """경로 시험이 빼는 구간이 몸체보다 작으면 접안 자리가 주행 규칙에 걸린다."""
+        length, _width = L.AMR_FOOTPRINT
+        self.assertGreater(L.SERVICE_RADIUS, length / 2.0)
 
 
 class Footprint(unittest.TestCase):
@@ -173,59 +235,37 @@ class Footprint(unittest.TestCase):
         self.assertGreater(L.amr_turn_radius(), L.amr_turn_radius(L.AMR_BBOX))
 
 
-class LoadingCell(unittest.TestCase):
-    """적재 자리에 선 AMR 상자와 UR5 셀(받침대·상판) 사이. 주행 여유가 아니라 **접안 규칙**으로 본다.
+class ThePedestalCellAndTheAmrDoNotCoexist(unittest.TestCase):
+    """적재 자리를 **AMR 합본 기준**으로 옮긴 뒤(작전 승인 9/21), 받침대 셀과는 같이 설 수 없다.
 
-    규칙 둘:
-    - 몸체보다 **위에만** 있는 것(상판 판)은 밑으로 지나가므로 머리 위 여유(`HEADROOM`)로 본다.
-    - 몸체 높이와 겹치는 것(받침대는 바닥까지 내려온다)은 수평 틈이 `SERVICE_CLEARANCE` 이상이어야 한다.
+    옛 자리 (4.00, 0.55)는 받침대 UR5(조제실 옆 z 0.90)가 팔을 뻗는 자리였다. 합본 팔은 AMR 위 z 0.28 라
+    **62 cm 낮아** 벨트 끝에 못 닿았고(회차 lap2: 1.24 m), 자리를 (3.40, 0.95)로 당겼다.
+    그 자리는 받침대 기둥·상판과 겹친다 — 그래서 **두 구성은 배타적**이고, 스테이지가 그것을 강제한다.
 
-    9/21 에 이 시험이 없어서 `load` 가 받침대에서 **0.074 m** 인 채로 지나갔다. 받침대·상판이 여유 시험의
-    상자 목록에 아예 없었다(조제실 누락·모형 없는 병상과 같은 종류의 세 번째 사각이다).
+    옛 시험(`LoadingCell`)은 "AMR 이 받침대 셀 옆에 선다" 를 보던 것인데, 그 조합이 이제 없다.
+    지우는 대신 **왜 없는지**를 남긴다 — 값만 지우면 다음 사람이 되살린다.
     """
 
-    def setUp(self):
-        self.aabb = L.amr_aabb(L.full_loop_zones()["load"])
+    def test_the_stage_refuses_to_build_both_arms(self):
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        self.assertIn("if args.ur5 and not args.amr_combined:", source)
+        self.assertIn("ur5 pedestal disabled reason=--amr-combined", source)
 
-    def test_nothing_in_the_cell_touches_the_parked_base(self):
-        for box in ur5_cell_boxes():
-            dx, dy, dz = L.box_gap(self.aabb, box)
-            self.assertGreater(max(dx, dy, dz), 0.0, f"{box.name} 가 주차한 AMR 과 겹친다")
-
-    def test_what_overlaps_the_body_height_keeps_the_service_clearance(self):
-        for box in ur5_cell_boxes():
-            dx, dy, dz = L.box_gap(self.aabb, box)
-            if dz > 0.0:
-                continue  # 몸체보다 위다 — 아래 시험이 본다
-            self.assertGreaterEqual(max(dx, dy), L.SERVICE_CLEARANCE,
-                                    f"{box.name}: 수평 틈 {max(dx, dy):.4f} < {L.SERVICE_CLEARANCE}")
-
-    def test_what_sits_above_the_body_keeps_the_headroom(self):
-        """상판은 AMR 몸체(0.327 m)보다 위에 있어 밑으로 지나간다. K2b 에서 상판이 그 위로 오면 이 관계가 바뀐다."""
-        above = [box for box in ur5_cell_boxes() if L.box_gap(self.aabb, box)[2] > 0.0]
-        self.assertTrue(above, "몸체 위에 있는 것이 하나는 있어야 한다(상판)")
-        for box in above:
-            self.assertGreaterEqual(L.box_gap(self.aabb, box)[2], L.HEADROOM, box.name)
+    def test_the_load_pose_is_now_inside_the_pedestal_cell(self):
+        """겹친다는 것 자체를 기록한다 — 받침대 구성에서 이 자리를 쓰면 안 된다는 뜻이다."""
+        aabb = L.amr_aabb(L.full_loop_zones()["load"])
+        overlapping = [box.name for box in ur5_cell_boxes()
+                       if max(L.box_gap(aabb, box)) < L.DOCK_CLEARANCE]
+        self.assertTrue(overlapping, "안 겹치면 두 구성이 공존할 수 있다는 뜻이라 이 시험을 지워야 한다")
 
 
 class LoadZone(unittest.TestCase):
     """적재 자리는 두 제약 사이에 있다: 조제실 벽에서 멀어야 하고, UR5 도달 거리 안이어야 한다."""
 
-    def test_it_stays_within_the_ur5_reach(self):
-        """K2b 에서 상판이 AMR 위로 오면 UR5 가 거기에 놓는다. 너무 밀면 그때 못 닿는다.
-
-        2R 로 편 길이 0.817 m 는 어깨 기준이고 여기서는 xy 거리만 본다 — 느슨한 상한이다.
-        """
-        import pharmacy_stage
-
-        args = pharmacy_stage.parse_args(["--preset", "emptyworld-loop"])
-        ux, uy, _uz = args.ur5_base
-        x, y, _z, _yaw = L.full_loop_zones()["load"]
-        self.assertLess(((x - ux) ** 2 + (y - uy) ** 2) ** 0.5, 0.817)
 
     def test_it_is_east_of_the_belt_end(self):
         """벨트 끝에서 +x 로 떨어진 자리다. 벨트 위로 올라가면 안 된다."""
-        self.assertGreater(L.LOAD_GAP, 0.0)
+        self.assertGreater(L.LOAD_OFFSET[0], 0.0)
 
 
 class RoutesFileMatchesTheCode(unittest.TestCase):

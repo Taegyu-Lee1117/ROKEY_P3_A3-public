@@ -530,7 +530,7 @@ def full_loop_zones(corridor=None, ward=None, dock=None, belt_end_xy=None):
     _wboxes, wframes = ward_boxes(ward)
     _dboxes, dframes = dock_boxes(dock)
     belt_end_xy = belt_end_xy or (2.95, 1.00)
-    zones = {"load": (belt_end_xy[0] + LOAD_GAP, belt_end_xy[1] - 0.45, 0.0, 0.0)}
+    zones = {"load": (belt_end_xy[0] + LOAD_OFFSET[0], belt_end_xy[1] + LOAD_OFFSET[1], 0.0, 0.0)}
     zones.update(dframes)
     for zone, poses in wframes.items():
         zones[zone] = poses["bed"]
@@ -622,10 +622,22 @@ AMR_FOOTPRINT = (1.10, 0.90)
 #: + 한 주기 이동량(max_linear 0.3 / 20 Hz) = 0.05 + 0.015. **v0 추종기 기준**이고 Isaac 미실행이다.
 #: 심월드에서 Nav2 로 갈아 끼우면 다시 재야 한다(Nav2 는 costmap·inflation 으로 다른 여유를 쓴다).
 FOLLOWER_ALLOWANCE = 0.065
-#: 적재 자리가 벨트 끝에서 +x 로 떨어지는 거리(m). 0.35 였다가 늘렸다 — 그 자리는 조제실 벨트 벽에서
-#: 0.55 m 뿐이라 **AMR 이 설 수 없는 자리였다**(9/21, 시험이 조제실 상자를 빼고 계산하고 있어 안 보였다).
-#: 벽에서 필요 여유를 확보하는 최소값보다 조금 크게 잡되, UR5 도달 거리 안에 남긴다(K2b 에서 상판이 그 위로 온다).
-LOAD_GAP = 1.05
+#: 적재 자리가 벨트 끝에서 떨어지는 (dx, dy). **AMR 합본 기준으로 다시 잡았다**(작전 승인 9/21).
+#:
+#: 받침대 UR5 는 조제실 옆 z 0.90 에 서 있었고, 합본 팔은 AMR 위 z 0.28 이다 — **팔이 62 cm 내려왔다.**
+#: 그래서 옛 자리 (4.00, 0.55)에서는 벨트 끝 봉투까지 1.24 m 라 **도달 밖**이었다(회차 lap2).
+#: 봉투 정착 자리 (2.806, 0.993, 0.755), 어깨 z 0.369 → dz 0.386, 2R 편 길이 0.817 에서 쓸 수 있는
+#: 수평은 0.720 뿐이다. 새 자리 (3.40, 0.95)에서 3D 0.710 = **편 길이의 87 %** 다
+#: (실습12m: 96.3 % 는 오차가 2–3배, 85.8 % 는 0.1 mm 대 — 87 % 는 그 좋은 구간에 가깝다).
+LOAD_OFFSET = (0.45, -0.05)
+#: **접안 자리**의 몸체↔고정물 최소 틈(m). 주행 도착 오차 0.02 + 여유(작전 9/21).
+#: 받침대 셀의 `SERVICE_CLEARANCE`(0.15)와 **다른 값이고 다른 이유**다 — 저쪽은 팔이 기둥에 걸리는 문제이고
+#: 이쪽은 AMR 몸체가 고정물에 닿는 문제다. 한 값으로 묶으면 둘 중 하나의 근거가 사라진다.
+DOCK_CLEARANCE = 0.10
+#: 접안 규칙이 적용되는 구역과, 그 자리 둘레로 주행 여유 대신 접안 여유를 보는 반경(m).
+#: 적재 자리는 벨트 끝에 **붙어야** 팔이 닿으므로 주행 여유(0.936)를 요구할 수 없다.
+SERVICE_POSES = ("load",)
+SERVICE_RADIUS = 1.0
 #: 몸체 높이(m). 실측 bbox 의 z(박세준 #408). 이보다 **위에만** 있는 장애물은 xy 여유 규칙에서 빠진다 —
 #: AMR 이 그 밑으로 지나간다. 대신 머리 위 여유(HEADROOM)로 본다.
 AMR_BODY_HEIGHT = 0.32717
@@ -717,10 +729,13 @@ def routes(zones=None, ward=None, exit_x=None):
     return pairs
 
 
-def route_clearance(pair_waypoints, start, goal, boxes):
+def route_clearance(pair_waypoints, start, goal, boxes, skip_near=()):
     """경로 선분과 고정 상자 사이의 최소 거리(m). AMR 반폭을 빼지 않은 값이다.
 
     정지 기하다 — 추종 오차도 위치 추정 오차도 들어 있지 않다(주행 9/21). 실제 이격은 L3 에서 잰다.
+
+    `skip_near` 는 [(xy, 반경)] 이고, 그 안의 표본은 건너뛴다 — **접안 구간**이다. 적재 자리는 벨트 끝에
+    붙어야 팔이 닿으므로 주행 여유를 요구할 수 없다. 뺀 구간은 `dock_clearance_at` 이 따로 본다.
     """
     points = [tuple(start), *[tuple(p) for p in pair_waypoints], tuple(goal)]
     worst = float("inf")
@@ -728,11 +743,11 @@ def route_clearance(pair_waypoints, start, goal, boxes):
         for box in boxes:
             if box.kind != "fixed":
                 continue
-            worst = min(worst, _segment_box_distance(first, second, box))
+            worst = min(worst, _segment_box_distance(first, second, box, skip_near=skip_near))
     return worst
 
 
-def _segment_box_distance(first, second, box, samples=200):
+def _segment_box_distance(first, second, box, samples=200, skip_near=()):
     """선분 위를 표본으로 훑어 상자(AABB, xy)까지의 최단 거리. 표본이라 실제보다 크게 나올 수 있다."""
     x0, x1 = box.center[0] - box.size[0] / 2.0, box.center[0] + box.size[0] / 2.0
     y0, y1 = box.center[1] - box.size[1] / 2.0, box.center[1] + box.size[1] / 2.0
@@ -741,6 +756,8 @@ def _segment_box_distance(first, second, box, samples=200):
         t = index / samples
         x = first[0] + (second[0] - first[0]) * t
         y = first[1] + (second[1] - first[1]) * t
+        if any(((x - cx) ** 2 + (y - cy) ** 2) ** 0.5 <= radius for (cx, cy), radius in skip_near):
+            continue
         dx = max(x0 - x, x - x1, 0.0)
         dy = max(y0 - y, y - y1, 0.0)
         worst = min(worst, (dx * dx + dy * dy) ** 0.5)
