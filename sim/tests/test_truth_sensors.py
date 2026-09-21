@@ -86,6 +86,34 @@ class BeltEndAndSlots(unittest.TestCase):
         self.assertFalse(T.in_slot((slot[0] + 0.08, slot[1], slot[2]), slot, size))
 
 
+class TheSettledPouchStaysInTheZone(unittest.TestCase):
+    """봉투는 벨트 **끝**이 아니라 정지 구역 어귀에 선다. 센서 영역이 그보다 좁으면 안 된다.
+
+    실습25 에서 내가 자세를 예상하며 "봉투가 벨트 끝(x 2.95)에 선다" 고 했는데 틀렸다 — 관측은 2.805 였고,
+    계산하면 `끝 − end_zone` = 2.800 에 정착 밀림 0.005 다. 벨트는 봉투가 정지 구역에 **들어서는 순간**
+    서기 때문이다. y·z 는 맞았고 x 만 0.145 어긋났는데, 그 값이 정확히 `end_zone` 이다.
+    """
+
+    def setUp(self):
+        import pharmacy_stage
+
+        self.args = pharmacy_stage.parse_args(["--preset", "emptyworld-loop"])
+
+    def test_the_sensor_zone_is_wider_than_the_stop_zone(self):
+        """좁으면 **벨트가 선 바로 그 순간 검출이 끊긴다** — 팔이 집으러 오는 그때다."""
+        self.assertGreater(T.BELT_END_RADIUS, self.args.end_zone,
+                           "정착한 봉투가 판정 영역 밖에 선다")
+
+    def test_the_settled_pouch_is_inside_by_a_margin(self):
+        end_x = 1.35 + self.args.belt_length
+        settled = (end_x - self.args.end_zone, self.args.belt_start[1] if self.args.belt_start else 1.0, 0.755)
+        self.assertTrue(T.in_belt_end(settled, (end_x, settled[1])))
+
+    def test_moving_the_stop_zone_past_the_sensor_would_be_caught(self):
+        """관계를 잡는 것이지 값을 잡는 것이 아니다 — `--end-zone` 을 키우면 여기서 걸린다."""
+        self.assertFalse(T.in_belt_end((2.95 - (T.BELT_END_RADIUS + 0.01), 1.0, 0.755), (2.95, 1.0)))
+
+
 class ParkedZoneUsesYaw(unittest.TestCase):
     """`bed_a1` 과 `bed_b1` 은 **같은 (x, y) 에 yaw 만 반대**다(시뮬 배치: 두 줄이 통로 하나를 쓴다).
 

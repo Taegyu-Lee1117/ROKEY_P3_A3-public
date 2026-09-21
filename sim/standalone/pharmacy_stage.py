@@ -595,7 +595,7 @@ def run(args):
         problems.append(f"--order-pool does not exist: {args.order_pool}")
     if problems:
         for problem in problems:
-            print(f"[pharmacy_stage] error layout: {problem}", file=sys.stderr, flush=True)
+            refill.write_line(f"[pharmacy_stage] error layout: {problem}", sys.stderr)
         return 2
 
     from isaacsim import SimulationApp
@@ -1124,8 +1124,9 @@ def run(args):
             f"spawn_lateral={args.spawn_lateral} spawn_yaw={args.spawn_yaw} pouch_size={args.pouch_size} "
             f"order_pool={args.order_pool or 'any ord-NNNN'} room={not args.no_room} "
             f"reset_fail={args.reset_fail} reset_delay_s={args.reset_delay_s}")
-        print(clock.format_start_line(clock.isaac_version_string(), clock.environment_summary(os.environ),
-                                      world.get_physics_dt(), world.get_rendering_dt(), args.rate), flush=True)
+        refill.write_line(clock.format_start_line(clock.isaac_version_string(),
+                                                  clock.environment_summary(os.environ), world.get_physics_dt(),
+                                                  world.get_rendering_dt(), args.rate))
 
         def sim_now():
             value = clock.read_graph_sim_time()
@@ -2210,7 +2211,7 @@ def run(args):
     except Exception as exc:
         import traceback
 
-        print(f"[pharmacy_stage] error {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        refill.write_line(f"[pharmacy_stage] error {type(exc).__name__}: {exc}", sys.stderr)
         traceback.print_exc()
         exit_code = common.exit_code_for(True)
     finally:
@@ -2225,10 +2226,10 @@ def run(args):
                 if rclpy.ok():
                     rclpy.shutdown()
             except Exception as exc:  # shutdown must continue
-                print(f"[pharmacy_stage] ros close error {exc}", file=sys.stderr, flush=True)
+                refill.write_line(f"[pharmacy_stage] ros close error {exc}", sys.stderr)
         if exit_code:
-            print(f"[pharmacy_stage] exit code={exit_code} (skipping simulation_app.close(), which exits 0)",
-                  file=sys.stderr, flush=True)
+            refill.write_line(f"[pharmacy_stage] exit code={exit_code} "
+                              "(skipping simulation_app.close(), which exits 0)", sys.stderr)
             os._exit(exit_code)
         simulation_app.close()
     return exit_code

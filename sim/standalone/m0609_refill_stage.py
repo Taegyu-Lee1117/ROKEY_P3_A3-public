@@ -636,7 +636,30 @@ def file_sha256(path):
 
 
 def log(text):
-    print(f"{LOG_PREFIX} {text}", flush=True)
+    write_line(f"{LOG_PREFIX} {text}")
+
+
+def write_line(text, stream=None):
+    """한 줄 찍는다. **stdout 이 닫혀 있어도 예외로 끝나지 않는다.**
+
+    실습25(9/21): 관측 세션이 종료할 때 바깥 `tee` 가 먼저 죽어 stdout 파이프가 끊겼고, `stop reason=` 뒤의
+    print 둘이 `BrokenPipeError` 로 터졌다. 그 줄은 rtf 와 종료 사유를 나르는 **판정의 출처**인데 stage.log 에
+    안 남았다. 종료 구간의 줄이 파이프 사정으로 사라지면 안 된다.
+    끊겼으면 stderr 로 물러나고, 그마저 닫혔으면 조용히 버린다 — 로그를 못 찍는 것이 회차를 끝낼 이유는 아니다.
+    """
+    stream = stream or sys.stdout
+    try:
+        print(text, file=stream, flush=True)
+        return True
+    except (BrokenPipeError, ValueError, OSError):
+        pass
+    if stream is not sys.stderr:
+        try:
+            print(text, file=sys.stderr, flush=True)
+            return True
+        except (BrokenPipeError, ValueError, OSError):
+            pass
+    return False
 
 
 # ---------------------------------------------------------------------------------------------------------------
