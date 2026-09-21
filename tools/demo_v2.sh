@@ -11,7 +11,10 @@
 # (C-c 를 보낸다). PID kill·pkill·sudo 는 쓰지 않는다. 경로·도메인·자산·재고 파일은 환경 변수로 받는다(아래 표).
 #
 # 환경 변수(필수는 *):
-#   P3_DOMAIN*          ROS_DOMAIN_ID. 스테이지·팔·스택·웹이 같은 값을 쓴다
+#   P3_DOMAIN*          ROS_DOMAIN_ID. 스테이지·팔·스택·웹이 같은 값을 쓴다.
+#                       기동 전 확인이 "도메인에 노드가 N 개" 로 걸리면 남의 것이 그 도메인에 있는 것이다.
+#                       임시 도메인으로 피할 수 있다(P3_DOMAIN=121 처럼). **어느 값을 쓸지는 재범 결정이고**
+#                       이 파일의 기본값이나 도메인 규칙 문서를 고치는 것이 아니다(9/21 에 두 번 있었다).
 #   P3_M0609*           M0609 자산 디렉토리(Collected_m0609_gripper/, doosan-robot2/urdf/, rmpflow/ 가 그 아래)
 #   P3_DISPENSER_FILE*  orchestrator 재고 파일(dispenser_file)
 #   P3_REPO             저장소(기본: 이 스크립트의 위 디렉토리)
