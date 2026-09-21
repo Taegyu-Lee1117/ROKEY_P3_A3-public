@@ -23,6 +23,15 @@ from . import bridge
 #: 반경이 `end_zone` 보다 작으면 **벨트가 선 바로 그 순간 검출이 끊긴다** — 팔이 집으러 오는 그때다.
 #: 지금 여유는 0.25 − 0.15 = 0.10 m 다.
 BELT_END_RADIUS = 0.25
+#: 이 속도(m/s)보다 빠른 봉투는 **검출로 내지 않는다.**
+#:
+#: 센서 영역(0.25)이 벨트 정지 구역(0.15)보다 넓어서, 봉투가 **아직 굴러가는 동안** 0.667 s 먼저 검출된다
+#: — 그 사이에 0.10 m 를 더 간다. lap5 에서 팔이 그 자세로 풀었고, 봉투가 실제로 선 자리와 **0.0988 m**
+#: 어긋났다(계산 0.1000 과 같다). 그 0.1 이 앞팔↔벨트 여유를 +0.087 에서 +0.001 로 깎아 ⑤를 닫았다.
+#:
+#: `PouchDetection` 에는 속도 자리가 없고 팔에는 추종 파지가 없다 — **못 잡을 목표를 주지 않는다.**
+#: `--settle-speed`(0.01)와 같은 뜻이고 그보다 넉넉하게 둔다.
+POUCH_STILL_SPEED = 0.02
 #: 검출 신뢰도. 참값이라 1.0 이다 — 이 값이 1.0 이 아니면 참값이 아니라는 뜻이다.
 TRUTH_CONFIDENCE = 1.0
 #: 봉투 센서 주기(Hz). 팔의 detection_max_age_s(1 s)에 넉넉하다.
@@ -79,6 +88,34 @@ def pouches_message(sim_time, epoch, frame_id, detections):
     """`/isaac/amr_1/pouches` 본문. 검출이 없으면 **빈 목록으로 낸다**(안 내지 않는다)."""
     return {"v": bridge.SCHEMA_VERSION, "stamp": bridge.stamp(sim_time), "epoch": int(epoch),
             "frame_id": frame_id, "detections": list(detections)}
+
+
+#: 보관함 참값을 볼 부피의 높이(m). 지금 보관함은 **속이 찬 상자**라 봉투는 윗면에 얹힌다 —
+#: "안에 있다" 가 아니라 "윗면 위 이 높이 안에 있다" 다. 열린 칸으로 바꾸면 칸 부피로 바뀐다.
+CABINET_VOLUME_HEIGHT = 0.12
+#: 보관함 참값 주기(Hz).
+CABINET_HZ = 5.0
+
+
+def in_cabinet(world_xyz, cabinet_xyz, cabinet_size, height=CABINET_VOLUME_HEIGHT):
+    """봉투가 그 보관함의 판정 부피 안인가. `cabinet_xyz` 는 **윗면 중심**(계약 471줄의 뜻)이다.
+
+    상판 칸의 `in_slot` 과 **같은 AABB 판정**이다 — 이벤트나 주장에서 만들지 않고 자세로 본다.
+    윗면에서 위로 `height` 까지를 본다: 놓인 직후뿐 아니라 **미끄러져 나가면 false 가 되어야** 하기 때문이다
+    (#444 F04: 한 번 true 가 영구 성공이 되는 구멍).
+    """
+    hx, hy = float(cabinet_size[0]) / 2.0, float(cabinet_size[1]) / 2.0
+    dx = abs(float(world_xyz[0]) - float(cabinet_xyz[0]))
+    dy = abs(float(world_xyz[1]) - float(cabinet_xyz[1]))
+    dz = float(world_xyz[2]) - float(cabinet_xyz[2])
+    return dx <= hx and dy <= hy and 0.0 <= dz <= float(height)
+
+
+def cabinet_message(sim_time, epoch, cabinet_id, order_id, present):
+    """`/isaac/evaluator/cabinet` 본문. **true→false 도 낸다** — 놓은 뒤 미끄러져 나가면 false 가 나가야
+    한다(#444 F04). "해제 뒤 몇 초 유지" 판정은 받는 쪽(run 기록) 일이다."""
+    return {"v": bridge.SCHEMA_VERSION, "stamp": bridge.stamp(sim_time), "epoch": int(epoch),
+            "cabinet_id": cabinet_id, "order_id": order_id or "", "present": bool(present)}
 
 
 def patient_tag(patient_id):

@@ -347,6 +347,71 @@ def deck_boxes(center, count, slot_size, wall, color=None):
     return boxes, centers
 
 
+#: 트레이(상판 대신 얹는 통짜 상자 하나). 값은 `base_link` **로컬** 기준이다.
+#: 9/21 재범 확정안: 칸막이 다섯을 없애고 큰 트레이 하나로 바꾼다. `deck_slot_N` 프레임은 **그 안의
+#: 고정된 놓을 자리**로 남는다 — 계약·`target_slot`·결정 28/44·zones·팔 매개변수가 하나도 안 바뀐다.
+TRAY = {
+    "centre_x": 0.13,        # base_link 로컬. 바깥 x -0.18..0.44 (몸체 앞끝 0.466 안)
+    "inner": (0.60, 0.56),   # 안치수 (x, y). 바깥 y ±0.29 (몸체 반폭 0.397 안)
+    "wall": 0.01,            # 옆 턱 두께. 비전이 이 두께의 얇은 벽 넷으로 모델링해 검증했다
+    "floor": 0.028,          # 바닥판 두께. 몸체 윗면 0.301 에 얹으므로 바닥 윗면이 0.329 다
+    "lip": 0.05,             # 바닥 윗면 위로 선 턱 높이. 봉투(두께 0.01)가 넘어 나가지 않을 만큼
+    # 놓을 자리 (x, y), base_link 로컬. 간격 0.18 = 봉투 긴 변 0.10 + 낙하 산포 ±0.04.
+    # **셋이다**(작전 권고, 비전이 IK·경로·충돌까지 닫았다 9/21). 상판 다섯 칸에서 줄었다.
+    # **이 목록이 자리 수의 단일 출처다.** 다른 데 개수를 또 적지 않는다 — orchestrator 의
+    # `TripConfig.deck_slots` 가 5 로 박혀 있어 넷째 주문이 없는 `deck_slot_4` 로 갈 뻔했다
+    # (통합&정비 9/21, PR #455). **`tests/test_demo_v2.py` 가 이 개수와 빈월드 프로필의
+    # `deck_slots:=N` 을 맞댄다** — 한쪽만 고치면 거기서 걸린다.
+    # (내가 "저장소가 달라 못 묶는다" 고 적었던 것은 틀렸다. 같은 저장소다.)
+    "slots": ((0.05, -0.18), (0.05, 0.00), (0.05, 0.18)),
+    # `in_slot` 참값이 "그 자리에 놓였다" 로 볼 상자 (x, y, z). 자리 중심 기준 대칭이다.
+    # **상판 칸(0.14 x 0.11)보다 넓다** — 트레이에는 칸을 가르는 벽이 없어서 봉투를 그 안에 가두는 것이
+    # 없기 때문이다. 그래서 받는 상자는 벽이 아니라 **자리 간격**(0.18)이 정한다: 간격의 절반 안이면
+    # 그 자리다. 낙하 산포 ±0.04 는 넉넉히 통과하고, 0.20 미끄러지면 떨어진다.
+    # z 는 상판 칸과 같은 0.04 로 둔다 — 바뀐 것은 형상이지 높이가 아니다.
+    "slot_accept": (0.18, 0.18, 0.04),
+}
+
+
+def tray_boxes(base_top_z, spec=None, color=None, plate_color=None):
+    """상판 다섯 칸 대신 얹는 **통짜 트레이** 하나. 반환 (boxes, slot_frames).
+
+    `base_top_z` 는 `base_link` 로컬에서 몸체 윗면 높이다. 트레이는 그 위에 바로 앉는다.
+    `slot_frames[i]` 는 `deck_slot_{i+1}` 의 원점 = **바닥 윗면의 놓을 자리 중심**이다(결정 23 그대로).
+
+    칸막이가 없어져 상판 자기 충돌 쌍이 사라진다 — lap3 에서 위팔이 3번 칸 벽에 sep 0.010 로 막혔던
+    그 형상이다. 대신 봉투가 트레이 안에서 미끄러질 수 있고, 그것은 돌려 봐야 안다.
+    """
+    spec = spec or TRAY
+    color = color or COLORS["loading"]
+    plate_color = plate_color or COLORS["carriage"]
+    cx, (ix, iy) = spec["centre_x"], spec["inner"]
+    wall, floor, lip = spec["wall"], spec["floor"], spec["lip"]
+    ox, oy = ix + 2 * wall, iy + 2 * wall
+    floor_top = base_top_z + floor
+    wall_cz = floor_top + lip / 2.0
+    boxes = [Box("TrayFloor", (cx, 0.0, base_top_z + floor / 2.0), (ox, oy, floor), plate_color, "fixed")]
+    for name, dx, dy, sx, sy in (("WallXMinus", -(ix + wall) / 2.0, 0.0, wall, oy),
+                                 ("WallXPlus", (ix + wall) / 2.0, 0.0, wall, oy),
+                                 ("WallYMinus", 0.0, -(iy + wall) / 2.0, ox, wall),
+                                 ("WallYPlus", 0.0, (iy + wall) / 2.0, ox, wall)):
+        boxes.append(Box(f"Tray{name}", (cx + dx, dy, wall_cz), (sx, sy, lip), color, "fixed"))
+    frames = [(float(sx), float(sy), floor_top) for sx, sy in spec["slots"]]
+    return boxes, frames
+
+
+def tray_inner_bounds(base_top_z, spec=None):
+    """트레이 **안쪽** 부피 ((x0, x1), (y0, y1), (z0, z1)), `base_link` 로컬.
+
+    `truth_sensors.in_slot` 이 "트레이 안 + 제일 가까운 자리" 로 판정할 때의 그 안이다.
+    위는 턱 높이까지만 본다 — 팔이 봉투를 들고 트레이 **위를** 지날 때를 담으면 안 된다.
+    """
+    spec = spec or TRAY
+    cx, (ix, iy) = spec["centre_x"], spec["inner"]
+    floor_top = base_top_z + spec["floor"]
+    return ((cx - ix / 2.0, cx + ix / 2.0), (-iy / 2.0, iy / 2.0), (floor_top, floor_top + spec["lip"]))
+
+
 def plan_suction_pick_place(pick_xyz, pouch_height, place_center, slot_size, slot_wall, clearance, ready_xyz,
                             rest_gap=0.005):
     """UR5 with a suction tool: take the pouch lying at pick_xyz (its centre) and drop it into a deck slot.
@@ -426,25 +491,50 @@ CORRIDOR = {
 
 WARD = {
     # 복도 **끝 너머**의 병실(벽이 끝난 뒤라 접근을 막는 것이 없다). 침대·보관함·표식을 자리마다 둔다.
-    "bed_size": (2.00, 0.90, 0.55),      # 침대 상판까지
+    "bed_size": (1.10, 0.90, 0.55),      # 침대 상판까지. 칸 간격 1.20 안에 들어가야 겹치지 않는다
     # 첫 자리. 복도 중심선(y 0.55)보다 북쪽이고 접근은 통로에서 한다. x 는 복도 끝(10.10)에서 충분히 떨어져야
     # 한다 — 복도를 빠져나와 통로로 내려서는 자리가 필요하다(11.60 이면 여유가 0.50 m 라 AMR 이 못 지난다).
     "bed_centre": (13.60, 1.05, 0.275),
-    "cabinet_size": (0.40, 0.40, 0.80),
+    # **AMR 합본 기준으로 다시 잡았다**(9/21). 받침대 UR5 는 z 0.90 이었지만 합본 팔은 AMR 위 0.28 이라
+    # 어깨가 0.399 다. 수평 예산은 `sqrt(reach² − dz²)` 라 **보관함을 낮추는 것이 베이스를 옮기는 것보다
+    # 훨씬 크게 번다**(주행 9/21): z 0.80 이면 dz 0.401 로 예산 0.577 인데, 몸체 반폭 0.397 +
+    # 보관함 반폭 + 틈 0.10 을 대면 **틈 0 으로도 모자랐다.**
+    "cabinet_size": (0.36, 0.36, 0.70),
     "cabinet_offset": (-0.80, -0.75),    # 침대 중심에서 (dx, dy). 머리맡 남쪽
     "tag_size": (0.02, 0.20, 0.20),      # 병상 표식(QR 텍스처 자리). 얇은 판
     "tag_offset": (-0.80, -0.75, 0.95),  # 보관함 위
-    "approach_gap": 1.50,                # 보관함에서 AMR 접근 자리까지(−y). 회전 외접 반경이 들어가야 한다
+    # 보관함 중심에서 AMR 중심까지(−y). 최소는 몸체 반폭 0.397 + 보관함 반폭 0.18 + 틈 0.10 = 0.677.
+    # **0.69 는 거리가 아니라 자세로 고른 값이다**(비전 9/21): 보관함을 낮출수록 거리는 편해지지만
+    # 팔이 수평으로 뻗어 팔꿈치가 펴진다(실습3 에서 뻗은 채 3 cm 못 미친 그 영역).
+    # 윗면 0.70 · 수평 0.68 에서 `sin|q3|` 0.931 로 제일 좋고, 0.50 · 0.70 은 0.382 로 통과선(0.35)에 붙는다.
+    "approach_gap": 0.69,
     # 주문 풀의 destination 이 넷이라 zone 도 넷이어야 한다(통합&정비 K0-b: 없는 zone 은 fleet 에서만 거부된다).
     # v0 은 상자 모형을 하나만 두고 자리만 나눈다. 넷을 +x 로만 늘어놓으면 마지막 접근 자리가 AMR 이동 한계를
     # 넘으므로(amr_base.DEFAULT_LIMITS x 최대 14.0), **통로를 사이에 두고 양옆 두 줄**로 놓는다.
     #   (zone 이름, x 칸, 줄) — 줄 +1 은 통로 북쪽, −1 은 남쪽이고 접근 yaw 가 반대다.
-    "beds": (("bed_a1", 0, +1), ("bed_a2", 1, +1), ("bed_b1", 0, -1), ("bed_b2", 1, -1)),
-    "bed_pitch": 2.40,                   # x 칸 간격(침대 길이 2.00 + 여유)
+    # (zone 이름, x 칸, 줄). **정차 yaw 는 전부 0 이다** — 회전하면 모서리가 중심에서 0.612 m 까지 나가는데
+    # 보관함 면까지가 0.52 라 **닿는다**(주행 9/21). 회전을 허용하려면 간격이 0.892 는 되어야 하고 그러면
+    # 도달이 110 % 로 밖이다. **기하가 yaw 0 을 강제한다** — 전방향 베이스라 옆으로 밀어 넣는다.
+    # 그래서 yaw 로 두 줄을 가를 수 없고, 대신 **x 를 반 칸 어긋나게** 해 넷이 전부 다른 자리에 선다.
+    # (zone 이름, x 칸, 줄). **정차 yaw 는 전부 0 이다** — 회전하면 모서리가 중심에서 0.612 m 까지 나가는데
+    # 보관함 면까지가 0.52 라 **닿는다**(주행 9/21). 회전을 허용하려면 간격이 0.892 는 되어야 하고 그러면
+    # 도달이 110 % 로 밖이다. **기하가 yaw 0 을 강제한다** — 전방향 베이스라 옆으로 밀어 넣는다.
+    #
+    # 그래서 yaw 로 두 줄을 가를 수 없고, **한 줄로 늘어놓는다.** 마주 보는 두 줄로 두면 통로 폭이
+    # 1.40 뿐이라 **달리는 내내 보관함에서 0.12 m** 다 — 주행이 "0.10 로 2.4 m 를 나란히 달린다" 로
+    # 경고한 자리다. 한 줄이면 이동 차선을 남쪽으로 따로 뺄 수 있다.
+    "beds": (("bed_a1", 0), ("bed_a2", 1), ("bed_b1", 2), ("bed_b2", 3)),
+    "bed_pitch": 1.20,                   # x 칸 간격. 정차 자리 넷이 들어가야 한다(AMR 길이 0.93)
     # 실제로 상자를 두는 자리 수. 작전 9/21 은 하나여도 된다고 했지만 **넷을 다 둔다** —
     # 여유 시험은 **있는 상자만** 본다. 모형이 없는 자리는 통로가 비어 있는 것처럼 계산되어 시험이 낙관적으로
     # 통과한다(조제실 상자를 빼고 계산하던 것과 같은 종류의 사각이다). 넷을 다 둬도 최소 여유는 그대로였다.
     "model_beds": 4,
+    # 정차선에서 남쪽으로 이 만큼 떨어진 곳이 **이동 차선**이다. 침상을 오갈 때는 여기로 다닌다 —
+    # 정차선으로 달리면 보관함에서 0.12 m 로 나란히 달리게 된다(주행 9/21 ②).
+    # 보관함 면(y 0.12)에서 주행 여유(0.936) 밖이어야 한다.
+    # 0.50 → 0.54 (9/21 오후). 주행이 추종 여유를 0.065 → 0.17 로 올려(80 % 속도 지시) 요구 여유가
+    # 0.936 → 1.041 이 됐고, 0.50 이면 보관함 면까지 1.010 으로 **모자란다.**
+    "travel_offset": 0.54,
 }
 
 DOCK = {"centre": (4.60, 0.55), "size": (0.90, 0.70, 0.01), "count": 1}
@@ -466,6 +556,12 @@ def corridor_boxes(spec=None, colors=None):
     return boxes, ((x0, cy), (x0 + length, cy))
 
 
+def bed_zones(spec=None):
+    """침상 zone 이름들. `WARD["beds"]` 의 **모양이 바뀌어도 부르는 쪽이 안 깨지게** 한 겹 둔다 —
+    9/21 에 줄 배치를 바꾸면서 튜플 길이가 달라져 여섯 군데가 한꺼번에 깨졌다."""
+    return [entry[0] for entry in (spec or WARD)["beds"]]
+
+
 def ward_boxes(spec=None, colors=None):
     """병실: 자리마다 접근·보관함·표식 프레임을 두고 상자는 `model_beds` 개만 둔다.
 
@@ -483,15 +579,11 @@ def ward_boxes(spec=None, colors=None):
     # 통로 중심선: 첫 줄의 접근 자리가 놓이는 y. 반대쪽 줄은 이 선을 기준으로 거울이다.
     aisle_y = by + cdy - spec["approach_gap"]
     boxes, frames = [], {}
-    for index, (zone, column, row) in enumerate(spec["beds"]):
+    for index, (zone, column) in enumerate(spec["beds"]):
         ox = bx + column * spec["bed_pitch"]
-        # row +1 은 그대로, −1 은 통로 중심선 기준 거울이라 접근 자리가 통로 하나로 모인다.
-        def mirror(y, row=row):
-            return y if row > 0 else 2.0 * aisle_y - y
-
-        oy = mirror(by)
-        cabinet_xy = (ox + cdx, mirror(by + cdy))
-        tag = (ox + tdx, mirror(by + tdy), tz)
+        oy = by
+        cabinet_xy = (ox + cdx, by + cdy)
+        tag = (ox + tdx, by + tdy, tz)
         if index < spec["model_beds"]:
             suffix = "" if index == 0 else f"_{zone}"
             boxes += [
@@ -501,7 +593,10 @@ def ward_boxes(spec=None, colors=None):
                 Box(f"BedTag{suffix}", tag, spec["tag_size"], colors["inlet_a"], "visual"),
             ]
         # 접근 자리는 보관함 앞(통로 쪽). AMR 이 서는 곳이라 상자를 두지 않는다. yaw 는 침대를 바라본다.
-        frames[zone] = {"bed": (cabinet_xy[0], aisle_y, 0.0, HALF_PI if row > 0 else -HALF_PI),
+        # 정차 x 는 보관함 x 에서 `ARM_MOUNT_SHIFT_X` 만큼 앞(+x)이다 — 팔이 몸체 뒤끝(−x)에 달려 있어서
+        # 그만큼 밀어야 **팔 밑동이 보관함 바로 앞**에 온다. 안 밀면 밑동 기준 수평이 0.69 → 0.774 로
+        # 늘어 보관함 윗면 도달이 예산 밖으로 나간다(비전 표의 0.68 은 밑동 기준 값이다).
+        frames[zone] = {"bed": (cabinet_xy[0] + ARM_MOUNT_SHIFT_X, aisle_y, 0.0, 0.0),
                         "cabinet": (cabinet_xy[0], cabinet_xy[1], csz, 0.0),
                         "tag": tag + (0.0,)}
     return boxes, frames
@@ -530,7 +625,7 @@ def full_loop_zones(corridor=None, ward=None, dock=None, belt_end_xy=None):
     _wboxes, wframes = ward_boxes(ward)
     _dboxes, dframes = dock_boxes(dock)
     belt_end_xy = belt_end_xy or (2.95, 1.00)
-    zones = {"load": (belt_end_xy[0] + LOAD_GAP, belt_end_xy[1] - 0.45, 0.0, 0.0)}
+    zones = {"load": (belt_end_xy[0] + LOAD_OFFSET[0], belt_end_xy[1] + LOAD_OFFSET[1], 0.0, 0.0)}
     zones.update(dframes)
     for zone, poses in wframes.items():
         zones[zone] = poses["bed"]
@@ -621,11 +716,40 @@ AMR_FOOTPRINT = (1.10, 0.90)
 #: v0 추종기가 경로 선분에서 벗어나는 양(m). 주행 9/21: 모서리 자르기(waypoint_tolerance 0.05)
 #: + 한 주기 이동량(max_linear 0.3 / 20 Hz) = 0.05 + 0.015. **v0 추종기 기준**이고 Isaac 미실행이다.
 #: 심월드에서 Nav2 로 갈아 끼우면 다시 재야 한다(Nav2 는 costmap·inflation 으로 다른 여유를 쓴다).
-FOLLOWER_ALLOWANCE = 0.065
-#: 적재 자리가 벨트 끝에서 +x 로 떨어지는 거리(m). 0.35 였다가 늘렸다 — 그 자리는 조제실 벨트 벽에서
-#: 0.55 m 뿐이라 **AMR 이 설 수 없는 자리였다**(9/21, 시험이 조제실 상자를 빼고 계산하고 있어 안 보였다).
-#: 벽에서 필요 여유를 확보하는 최소값보다 조금 크게 잡되, UR5 도달 거리 안에 남긴다(K2b 에서 상판이 그 위로 온다).
-LOAD_GAP = 1.05
+#:
+#: 9/21 오후 **0.065 → 0.17** (주행, PR #453 `400f706e`). 80 % 속도 지시로 가속 상한이 생겨 꺾일 때
+#: 바깥으로 더 나간다: 공차 0.05 + `v^2/2a` 0.10 + 한 주기 0.02. 여유 요구가 0.936 → 1.041 로 오른다.
+FOLLOWER_ALLOWANCE = 0.17
+#: 팔이 몸체 **뒤끝**(−x)으로 옮겨 간 만큼(m), 모든 정차 자리를 +x 로 민다.
+#:
+#: 9/21 재범 확정안: 팔은 상판 한쪽 끝 + 낮은 받침, 반대쪽 끝은 통짜 트레이. **어느 끝인지는 기하가
+#: 정한다** — 적재 자리에서 벨트는 AMR 로컬 −x 쪽(−0.60)이다. 팔을 +x 끝에 달면 봉투까지 0.95 로
+#: 사거리(0.85) 밖이고, −x 끝에 달면 0.25 로 너무 가깝다. 그래서 **팔은 −x 끝이고, 정차 자리를
+#: 그만큼 앞으로 민다.** 그러면 팔 밑동의 월드 자리가 옮기기 전과 **같아져** 도달·자세 계산이 전부
+#: 그대로 유지된다(비전 검증 9/21: 벨트 sin|q3| 0.967→0.999, 보관함 0.912→0.988 로 오히려 좋아진다).
+#:
+#: `amr_base.ARM_MOUNT_LOCAL[0]` 의 **부호 반대 값**이어야 한다 — 시험이 둘을 묶는다.
+ARM_MOUNT_SHIFT_X = 0.35
+
+#: 적재 자리가 벨트 끝에서 떨어지는 (dx, dy). **AMR 합본 기준으로 다시 잡았다**(작전 승인 9/21).
+#:
+#: 받침대 UR5 는 조제실 옆 z 0.90 에 서 있었고, 합본 팔은 AMR 위 z 0.28 이다 — **팔이 62 cm 내려왔다.**
+#: 그래서 옛 자리 (4.00, 0.55)에서는 벨트 끝 봉투까지 1.24 m 라 **도달 밖**이었다(회차 lap2).
+#: 봉투 정착 자리 (2.806, 0.993, 0.755), 어깨 z 0.369 → dz 0.386, 2R 편 길이 0.817 에서 쓸 수 있는
+#: 수평은 0.720 뿐이다. 자리 (3.40, 0.95)에서 3D 0.710 = **편 길이의 87 %** 다
+#: (실습12m: 96.3 % 는 오차가 2–3배, 85.8 % 는 0.1 mm 대 — 87 % 는 그 좋은 구간에 가깝다).
+#:
+#: 9/21 재범 확정안에서 팔이 몸체 뒤끝으로 가면서 **`ARM_MOUNT_SHIFT_X` 가 붙었다.** 그 값은
+#: 팔 밑동의 **월드 자리를 그대로 두려는** 보정이라, 위 87 % 계산은 손대지 않아도 그대로 성립한다.
+LOAD_OFFSET = (0.45 + ARM_MOUNT_SHIFT_X, -0.05)
+#: **접안 자리**의 몸체↔고정물 최소 틈(m). 주행 도착 오차 0.02 + 여유(작전 9/21).
+#: 받침대 셀의 `SERVICE_CLEARANCE`(0.15)와 **다른 값이고 다른 이유**다 — 저쪽은 팔이 기둥에 걸리는 문제이고
+#: 이쪽은 AMR 몸체가 고정물에 닿는 문제다. 한 값으로 묶으면 둘 중 하나의 근거가 사라진다.
+DOCK_CLEARANCE = 0.10
+#: 접안 규칙이 적용되는 구역과, 그 자리 둘레로 주행 여유 대신 접안 여유를 보는 반경(m).
+#: 적재 자리는 벨트 끝에 **붙어야** 팔이 닿으므로 주행 여유(0.936)를 요구할 수 없다.
+SERVICE_POSES = ("load",)
+SERVICE_RADIUS = 1.0
 #: 몸체 높이(m). 실측 bbox 의 z(박세준 #408). 이보다 **위에만** 있는 장애물은 xy 여유 규칙에서 빠진다 —
 #: AMR 이 그 밑으로 지나간다. 대신 머리 위 여유(HEADROOM)로 본다.
 AMR_BODY_HEIGHT = 0.32717
@@ -701,26 +825,47 @@ def routes(zones=None, ward=None, exit_x=None):
     zones = zones or full_loop_zones()
     ward = ward or WARD
     exit_x = corridor_exit_x(ward=ward) if exit_x is None else exit_x
-    beds = [name for name, _column, _row in ward["beds"]]
+    beds = [name for name, _column in ward["beds"]]
     aisle_y = zones[beds[0]][1]
-    corridor_y = zones["load"][1]
-    out_of_corridor = [(exit_x, corridor_y), (exit_x, aisle_y)]
-    pairs = {("dock_1", "load"): []}
+    lane_y = aisle_y - ward["travel_offset"]   # 이동 차선. 정차선으로 달리면 보관함에 붙어 달린다
+    # 복도는 **중심선으로 달린다.** 적재 자리의 y(0.95)로 달리면 북쪽 벽까지 딱 1.000 인데 요구 여유가
+    # 1.041 이라 모자란다(주행이 추종 여유를 0.17 로 올린 뒤). 중심선이면 양쪽 1.400 이다.
+    corridor_y = CORRIDOR["centre_y"]
+    # **21 쌍이 아니라 30 쌍이다.** 빠진 쌍은 주행 로더에서 "빈 목록(따져 봤다)" 과 구별되지 않고
+    # 그냥 직선이 된다(주행 9/21). 한 바퀴 정상 흐름에 안 쓰이는 쌍도 **리셋 직후 첫 목표**나
+    # 연속 배송에서 쓰인다 — `dock_1 -> bed_*` 는 복도를 무시하고 병동까지 대각선이라 고정물을 지난다.
+    pairs = {("dock_1", "load"): [], ("load", "dock_1"): []}   # 0.94 m 직선. 둘 다 접안 반경 안이다
     for bed in beds:
-        pairs[("load", bed)] = list(out_of_corridor)
-        pairs[(bed, "dock_1")] = list(reversed(out_of_corridor))
-    # 같은 줄 안의 이동은 통로가 일직선이라 곧장 간다. 줄이 다르면 제자리에서 yaw 만 돌면 되므로 쌍이 아니다.
-    for name, _column, row in ward["beds"]:
-        for other, _ocolumn, orow in ward["beds"]:
-            if name != other and row == orow:
-                pairs[(name, other)] = []
+        bed_x = zones[bed][0]
+        # 복도 → 차선 → 침상 앞. **마지막은 차선에서 정차점으로 곧장 들어가는 직선 하나**다
+        # (주행 9/21: 꺾이는 자리를 틈 안에 두지 않는다).
+        # 첫 경유점은 **복도에 들어가기 전에** 중심선으로 내려서는 자리다. 복도 안에서 비스듬히
+        # 내려가면 입구 근처가 아직 북쪽에 치우쳐 있어 벽까지 1.019 밖에 안 남는다.
+        pairs[("load", bed)] = [(zones["load"][0], corridor_y), (exit_x, corridor_y),
+                                (exit_x, lane_y), (bed_x, lane_y)]
+        # 돌아오는 길의 끝은 dock_1 이고 그것이 이미 중심선 위에 있어 따로 내려설 자리가 없다.
+        pairs[(bed, "dock_1")] = [(bed_x, lane_y), (exit_x, lane_y), (exit_x, corridor_y)]
+        # 도크에서 곧장 침상으로. 리셋 직후 첫 목표가 침상이면 이것이 쓰인다.
+        pairs[("dock_1", bed)] = [(exit_x, corridor_y), (exit_x, lane_y), (bed_x, lane_y)]
+        # 침상에서 곧장 적재로(연속 배송). 끝에 **적재 자리로 올라서는 자리**가 붙는다 — 나가는 길에
+        # 내려섰던 그 자리의 거울이다.
+        pairs[(bed, "load")] = [(bed_x, lane_y), (exit_x, lane_y), (exit_x, corridor_y),
+                                (zones["load"][0], corridor_y)]
+    # 침상끼리도 **차선으로 빠졌다가** 간다. 정차선으로 곧장 가면 보관함 줄과 나란히 달린다.
+    for name in beds:
+        for other in beds:
+            if name != other:
+                pairs[(name, other)] = [(zones[name][0], lane_y), (zones[other][0], lane_y)]
     return pairs
 
 
-def route_clearance(pair_waypoints, start, goal, boxes):
+def route_clearance(pair_waypoints, start, goal, boxes, skip_near=()):
     """경로 선분과 고정 상자 사이의 최소 거리(m). AMR 반폭을 빼지 않은 값이다.
 
     정지 기하다 — 추종 오차도 위치 추정 오차도 들어 있지 않다(주행 9/21). 실제 이격은 L3 에서 잰다.
+
+    `skip_near` 는 [(xy, 반경)] 이고, 그 안의 표본은 건너뛴다 — **접안 구간**이다. 적재 자리는 벨트 끝에
+    붙어야 팔이 닿으므로 주행 여유를 요구할 수 없다. 뺀 구간은 `dock_clearance_at` 이 따로 본다.
     """
     points = [tuple(start), *[tuple(p) for p in pair_waypoints], tuple(goal)]
     worst = float("inf")
@@ -728,11 +873,11 @@ def route_clearance(pair_waypoints, start, goal, boxes):
         for box in boxes:
             if box.kind != "fixed":
                 continue
-            worst = min(worst, _segment_box_distance(first, second, box))
+            worst = min(worst, _segment_box_distance(first, second, box, skip_near=skip_near))
     return worst
 
 
-def _segment_box_distance(first, second, box, samples=200):
+def _segment_box_distance(first, second, box, samples=200, skip_near=()):
     """선분 위를 표본으로 훑어 상자(AABB, xy)까지의 최단 거리. 표본이라 실제보다 크게 나올 수 있다."""
     x0, x1 = box.center[0] - box.size[0] / 2.0, box.center[0] + box.size[0] / 2.0
     y0, y1 = box.center[1] - box.size[1] / 2.0, box.center[1] + box.size[1] / 2.0
@@ -741,6 +886,8 @@ def _segment_box_distance(first, second, box, samples=200):
         t = index / samples
         x = first[0] + (second[0] - first[0]) * t
         y = first[1] + (second[1] - first[1]) * t
+        if any(((x - cx) ** 2 + (y - cy) ** 2) ** 0.5 <= radius for (cx, cy), radius in skip_near):
+            continue
         dx = max(x0 - x, x - x1, 0.0)
         dy = max(y0 - y, y - y1, 0.0)
         worst = min(worst, (dx * dx + dy * dy) ** 0.5)
