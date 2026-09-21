@@ -625,7 +625,16 @@ FOLLOWER_ALLOWANCE = 0.065
 #: 적재 자리가 벨트 끝에서 +x 로 떨어지는 거리(m). 0.35 였다가 늘렸다 — 그 자리는 조제실 벨트 벽에서
 #: 0.55 m 뿐이라 **AMR 이 설 수 없는 자리였다**(9/21, 시험이 조제실 상자를 빼고 계산하고 있어 안 보였다).
 #: 벽에서 필요 여유를 확보하는 최소값보다 조금 크게 잡되, UR5 도달 거리 안에 남긴다(K2b 에서 상판이 그 위로 온다).
-LOAD_GAP = 0.85
+LOAD_GAP = 1.05
+#: 몸체 높이(m). 실측 bbox 의 z(박세준 #408). 이보다 **위에만** 있는 장애물은 xy 여유 규칙에서 빠진다 —
+#: AMR 이 그 밑으로 지나간다. 대신 머리 위 여유(HEADROOM)로 본다.
+AMR_BODY_HEIGHT = 0.32717
+#: 장애물 아랫면과 몸체 윗면 사이에 남겨야 할 높이(m). 임시값이다.
+HEADROOM = 0.05
+#: **가까이 서야 하는 자리**의 최소 틈(m). 적재 자리가 그렇다 — UR5 가 봉투를 놓으려면 팔 길이 안에
+#: 들어와야 하므로 주행 여유(0.936)를 요구할 수 없다. 받침대가 곧 UR5 의 자리라 둘은 동시에 만족되지 않는다.
+#: 그래서 **그 자리에만** 적용하는 별도 규칙을 둔다. 예외를 두는 것이 아니라 다른 규칙을 적는 것이다.
+SERVICE_CLEARANCE = 0.15
 #: 그 위에 더 두는 안전 여유(m). 심월드 문 개구 1.2232 에 footprint 0.90 을 넣어 좌우 0.16 인 것을 따랐다
 #: (박세준 #408). 빈월드가 심월드보다 빡빡할 이유가 없다.
 SAFETY_MARGIN = 0.16
@@ -655,6 +664,28 @@ def corridor_exit_x(corridor=None, ward=None):
     end_x = corridor["origin_x"] + corridor["length"]
     first_x = min(box.center[0] - box.size[0] / 2.0 for box in boxes)
     return (end_x + first_x) / 2.0
+
+
+def amr_aabb(pose, footprint=None, height=None):
+    """AMR 몸체가 차지하는 상자 ((x0, x1), (y0, y1), (z0, z1)). yaw 는 **무시한다** — 축 정렬 근사다.
+
+    yaw 가 0 이나 ±pi/2 가 아니면 실제보다 작게 잡힌다. 지금 자리는 전부 그 둘 중 하나이고, 회전 중의
+    형상은 `amr_turn_radius` 쪽에서 본다.
+    """
+    length, width = footprint or AMR_BBOX
+    height = AMR_BODY_HEIGHT if height is None else height
+    x, y = float(pose[0]), float(pose[1])
+    return ((x - length / 2.0, x + length / 2.0), (y - width / 2.0, y + width / 2.0), (0.0, height))
+
+
+def box_gap(aabb, box):
+    """상자와 AMR 상자 사이의 축별 틈 (dx, dy, dz). 겹치면 0 이다. 하나라도 양수면 안 닿는다."""
+    gaps = []
+    for axis, (low, high) in enumerate(aabb):
+        b0 = box.center[axis] - box.size[axis] / 2.0
+        b1 = box.center[axis] + box.size[axis] / 2.0
+        gaps.append(max(b0 - high, low - b1, 0.0))
+    return tuple(gaps)
 
 
 def routes(zones=None, ward=None, exit_x=None):

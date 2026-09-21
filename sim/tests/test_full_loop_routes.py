@@ -36,6 +36,27 @@ def fixed_boxes():
     return [box for box in pharmacy_stage.room(args)["boxes"] if box.kind == "fixed"]
 
 
+def ur5_cell_boxes():
+    """UR5 적재 셀의 상자(받침대·상판). `room()` 의 상자 목록에 **없다** — ur5_cell 이 따로 만든다.
+
+    **이것들은 주행 여유 규칙(`amr_required_clearance`)에서 뺀다.** 예외이고, 이유는 이렇다:
+    적재 자리는 UR5 가 봉투를 놓는 자리라 **팔 길이 안에 들어와야** 한다. 그런데 받침대가 곧 UR5 의 자리다.
+    "받침대에서 0.936 m 떨어져라" 와 "UR5 기준 0.817 m 안에 있어라" 는 동시에 만족될 수 없다.
+    그래서 이 상자들에는 다른 규칙을 적용한다 — 아래 `LoadingCell` 이 그것이다. 뺀 것을 안 보는 것이 아니다.
+    """
+    from p3sim import ur5_cell as U
+    import pharmacy_stage
+
+    args = pharmacy_stage.parse_args(["--preset", "emptyworld-loop"])
+    bx, by, _bz = args.ur5_base
+    px, py = U.pedestal_footprint(tuple(args.ur5_pedestal_size))
+    ph = U.pedestal_height(args.ur5_pedestal_height, args.ur5_base[2])
+    pedestal = L.Box("Pedestal", (bx, by, ph / 2.0), (px, py, ph), L.COLORS["carriage"], "fixed")
+    deck, _slots = L.deck_boxes(tuple(args.deck_center), args.deck_count,
+                               pharmacy_stage.ROOM["deck_slot_size"], pharmacy_stage.ROOM["deck_wall"])
+    return [pedestal, *deck]
+
+
 class Schema(unittest.TestCase):
     def setUp(self):
         self.pairs = L.routes()
@@ -150,6 +171,41 @@ class Footprint(unittest.TestCase):
         """작은 쪽으로 여유를 잡으면 Nav2 로 갈아 끼울 때 통로가 모자란다(주행 9/21)."""
         self.assertAlmostEqual(L.amr_turn_radius(), L.amr_turn_radius(L.AMR_FOOTPRINT), places=9)
         self.assertGreater(L.amr_turn_radius(), L.amr_turn_radius(L.AMR_BBOX))
+
+
+class LoadingCell(unittest.TestCase):
+    """적재 자리에 선 AMR 상자와 UR5 셀(받침대·상판) 사이. 주행 여유가 아니라 **접안 규칙**으로 본다.
+
+    규칙 둘:
+    - 몸체보다 **위에만** 있는 것(상판 판)은 밑으로 지나가므로 머리 위 여유(`HEADROOM`)로 본다.
+    - 몸체 높이와 겹치는 것(받침대는 바닥까지 내려온다)은 수평 틈이 `SERVICE_CLEARANCE` 이상이어야 한다.
+
+    9/21 에 이 시험이 없어서 `load` 가 받침대에서 **0.074 m** 인 채로 지나갔다. 받침대·상판이 여유 시험의
+    상자 목록에 아예 없었다(조제실 누락·모형 없는 병상과 같은 종류의 세 번째 사각이다).
+    """
+
+    def setUp(self):
+        self.aabb = L.amr_aabb(L.full_loop_zones()["load"])
+
+    def test_nothing_in_the_cell_touches_the_parked_base(self):
+        for box in ur5_cell_boxes():
+            dx, dy, dz = L.box_gap(self.aabb, box)
+            self.assertGreater(max(dx, dy, dz), 0.0, f"{box.name} 가 주차한 AMR 과 겹친다")
+
+    def test_what_overlaps_the_body_height_keeps_the_service_clearance(self):
+        for box in ur5_cell_boxes():
+            dx, dy, dz = L.box_gap(self.aabb, box)
+            if dz > 0.0:
+                continue  # 몸체보다 위다 — 아래 시험이 본다
+            self.assertGreaterEqual(max(dx, dy), L.SERVICE_CLEARANCE,
+                                    f"{box.name}: 수평 틈 {max(dx, dy):.4f} < {L.SERVICE_CLEARANCE}")
+
+    def test_what_sits_above_the_body_keeps_the_headroom(self):
+        """상판은 AMR 몸체(0.327 m)보다 위에 있어 밑으로 지나간다. K2b 에서 상판이 그 위로 오면 이 관계가 바뀐다."""
+        above = [box for box in ur5_cell_boxes() if L.box_gap(self.aabb, box)[2] > 0.0]
+        self.assertTrue(above, "몸체 위에 있는 것이 하나는 있어야 한다(상판)")
+        for box in above:
+            self.assertGreaterEqual(L.box_gap(self.aabb, box)[2], L.HEADROOM, box.name)
 
 
 class LoadZone(unittest.TestCase):
