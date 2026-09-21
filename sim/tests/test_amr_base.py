@@ -914,3 +914,71 @@ class TrayAndArmMount(unittest.TestCase):
         """상판 칸 크기를 그대로 쓰면 트레이에서 맞게 놓은 봉투가 false 로 나온다."""
         self.assertIn('roomlib.TRAY["slot_accept"] if args.amr_combined else ROOM["deck_slot_size"]',
                       self.stage_source)
+
+
+class BaseWorldPose(unittest.TestCase):
+    """**관절값과 세계 좌표는 다르다.** dummy 관절의 원점은 출발 도크다.
+
+    lap10 (9/21): 인식표 센서가 `read()` 를 세계로 썼다. 참값이 `bed_a1`(13.15, −0.39) 인데
+    센서는 (8.55, −0.96) = **참값 − 출발 도크(4.60, 0.55)** 를 봤고 `거리 4.6363 > 0.35` 로
+    어느 구역도 못 맞혀 ⑦ `AUTH_FAIL` 이 났다. 실습24 에서 같은 모양을 한 번 겪고도 또 했다.
+
+    **아무 시험도 이것을 못 잡았다.** 원문 대조로 `amr.read()` 가 거기 있는 것만 봤기 때문이다 —
+    있는 것은 맞고, **그 값의 기준이 틀렸다.** 그래서 여기서는 값을 실제로 계산해 본다.
+    """
+
+    class FakeRuntime:
+        """`read()` 와 `start` 만 있는 껍데기. Isaac 없이 `base_world_pose` 의 산수를 본다."""
+
+        def __init__(self, joints, start):
+            self.joints = joints
+            self.start = (float(start[0]), float(start[1]), 0.0)
+
+        def read(self):
+            return (list(self.joints), [0.0, 0.0, 0.0])
+
+    def world(self, joints, start):
+        return A.Runtime.base_world_pose(self.FakeRuntime(joints, start))
+
+    def test_it_adds_the_spawn_origin(self):
+        """lap10 의 실제 숫자. 센서가 본 (8.5487, −0.9590) + 도크 (4.60, 0.55) = 참값 (13.15, −0.41)."""
+        x, y, yaw = self.world((8.5487, -0.9590, -0.0002), (4.60, 0.55))
+        self.assertAlmostEqual(x, 13.1487, places=4)
+        self.assertAlmostEqual(y, -0.4090, places=4)
+        self.assertAlmostEqual(yaw, -0.0002, places=6)
+
+    def test_it_is_not_the_joint_read(self):
+        """출발 자리가 원점이 아니면 두 값이 **달라야** 한다. 같으면 보정이 빠진 것이다."""
+        joints = (8.5487, -0.9590, 0.0)
+        self.assertNotEqual(self.world(joints, (4.60, 0.55))[:2], joints[:2])
+
+    def test_at_the_dock_the_two_agree(self):
+        """출발 자리에서는 관절이 0 이고 세계 자세가 곧 도크다 — **여기서만 둘이 같다.**
+
+        lap9 까지 조용했던 이유가 이것이다: 도크 근처에서는 틀린 값도 맞아 보인다.
+        """
+        self.assertEqual(self.world((0.0, 0.0, 0.0), (4.60, 0.55))[:2], (4.60, 0.55))
+
+    def test_yaw_has_no_origin_offset(self):
+        """회전 관절은 도크에서 0 이고 세계에서도 0 이다. yaw 에 보정을 넣으면 a1 과 b1 이 섞인다."""
+        self.assertAlmostEqual(self.world((0.0, 0.0, 1.2), (4.60, 0.55))[2], 1.2, places=9)
+
+
+class TagSensorUsesTheWorldPose(unittest.TestCase):
+    """센서가 **어느 기준의 값을 쓰는지**를 본다. 이름이 거기 있는지가 아니다."""
+
+    def setUp(self):
+        self.stage_source = (STANDALONE / "pharmacy_stage.py").read_text()
+
+    def test_the_tag_payload_does_not_read_joints_as_world(self):
+        start = self.stage_source.index("def tag_payload():")
+        body = self.stage_source[start:self.stage_source.index("\n        pouch_motion", start)]
+        # **주석은 빼고 코드만 본다.** 안 그러면 "`amr.read()` 를 쓰면 안 된다" 고 적은 주석이
+        # 그대로 걸린다 — 시험이 산문을 읽으면 맞는 코드를 막는다(이번 주에 세 번 겪었다).
+        code = "\n".join(line for line in body.splitlines() if not line.lstrip().startswith("#"))
+        self.assertIn("amr.base_world_pose()", code)
+        self.assertNotIn("amr.read()", code, "관절값을 세계 좌표로 쓰고 있다 — lap10 이 그래서 닫혔다")
+
+    def test_joint_states_still_publish_the_joint_values(self):
+        """반대로 `/amr_1/joint_states` 는 **관절값이 맞다**(계약 97줄). 둘을 섞으면 주행이 틀린다."""
+        self.assertIn("names, ordered, vel = amr.read_all()", self.stage_source)

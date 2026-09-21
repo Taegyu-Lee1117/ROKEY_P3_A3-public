@@ -857,6 +857,24 @@ class Runtime:
             return (None, None)
         return ([float(positions[i]) for i in self.indices], [float(velocities[i]) for i in self.indices])
 
+    def base_world_pose(self):
+        """몸체의 **세계** (x, y, yaw). 못 읽으면 None.
+
+        **`read()` 와 다르다.** `read()` 가 돌려주는 것은 dummy 관절값이고 그 원점은 **출발 도크**다
+        (실습24 에서 같은 모양을 한 번 겪었다). 세계 좌표로 쓰려면 출발 자리를 더해야 한다.
+
+        lap10 (9/21) 에서 인식표 센서가 관절값을 그대로 세계로 썼다: 참값이 `bed_a1`(13.15, −0.39)
+        인데 센서는 (8.55, −0.96) = **참값 − 출발 도크(4.60, 0.55)** 를 봤고, 그래서 `거리 4.6363 > 0.35`
+        로 어느 구역도 못 맞혔다. ⑦ `AUTH_FAIL` 이 거기서 났다. **숫자가 그럴듯해서 조용했다** —
+        자리를 못 찾은 것이지 형식이 틀린 것이 아니었다.
+
+        yaw 는 회전 관절이라 원점 보정이 없다(도크에서 0 이고 세계에서도 0 이다).
+        """
+        positions, _velocities = self.read()
+        if positions is None:
+            return None
+        return (positions[0] + self.start[0], positions[1] + self.start[1], positions[2])
+
     def ensure_height(self, wanted_z, log=None):
         """몸체가 안 올라갔으면 **초기화 뒤에** 직접 올린다. 올렸으면 True.
 

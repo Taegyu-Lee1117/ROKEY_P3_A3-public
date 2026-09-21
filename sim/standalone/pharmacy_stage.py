@@ -1239,7 +1239,9 @@ def run(args):
 
         def tag_payload():
             """AMR 이 **실제로 서 있는** 침상의 인식표. 어디에도 안 서 있거나 풀에 없는 침상이면 None."""
-            positions, _velocities = amr.read()
+            # **관절값이 아니라 세계 자세다.** `amr.read()` 의 원점은 출발 도크라, 그대로 쓰면
+            # 구역 자세(map 기준)와 출발 자리만큼 어긋난다 — lap10 이 그래서 ⑦ 에서 닫혔다.
+            positions = amr.base_world_pose()
             if positions is None:
                 return None
             # 후보를 **침상으로 좁힌다.** 안 좁히면 가장 가까운 것이 `load`·`dock_1` 로 나와 침상 앞인데도
