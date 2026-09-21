@@ -499,6 +499,38 @@ class OnlyOneArm(unittest.TestCase):
         self.assertIn("home_joint_positions 로 쓴다", self.source)
 
 
+class AssetSitsAboveTheGround(unittest.TestCase):
+    """합본의 충돌 메시가 링크 원점보다 **아래로** 내려간다(탐침 3: bbox 바닥 −0.0262).
+
+    z 를 0 으로 두고 놓으면 바퀴가 지면에 박힌다. 실습(9/21)에서 `sep=-0.0259 impulse=2.19e6` 으로
+    붙잡혀 **주행 명령에 전혀 안 움직였다** — dummy x 가 2963 표본 내내 0.0000 이었다.
+    상자에서 `GROUND_CLEARANCE` 를 둔 것과 **같은 이유이고, 자산에서는 내가 그것을 빼먹었다.**
+    """
+
+    def setUp(self):
+        self.source = (STANDALONE / "p3sim/amr_base.py").read_text()
+
+    def test_the_lift_clears_the_probed_bottom(self):
+        lift = A.GROUND_CLEARANCE - A.ASSET_BASE_BOTTOM_Z
+        self.assertGreater(lift + A.ASSET_BASE_BOTTOM_Z, 0.02, "PhysX 접촉 문턱 위여야 한다")
+        self.assertAlmostEqual(lift + A.ASSET_BASE_BOTTOM_Z, A.GROUND_CLEARANCE, places=9)
+
+    def test_the_probed_bottom_matches_the_observed_penetration(self):
+        """회차의 `sep=-0.0259` 와 탐침의 bbox 바닥이 같은 값이다 — 그래서 원인이 이것이다."""
+        self.assertAlmostEqual(A.ASSET_BASE_BOTTOM_Z, -0.0262, places=4)
+
+    def test_it_measures_first_and_falls_back_second(self):
+        """자산이 바뀌면 박아 둔 값이 틀린다. 런타임 bbox 가 먼저다."""
+        self.assertIn("def ground_lift(", self.source)
+        self.assertIn("cache.ComputeWorldBound", self.source)
+        self.assertIn("fell back to the probed bottom", self.source)
+
+    def test_the_pin_carries_the_lift(self):
+        """프림이 아니라 **앵커**를 올려야 한다 — 프림만 옮기면 PhysX 가 안 따라온다(탐침 1)."""
+        self.assertIn("pinned = pin_world_joints(stage, root, (float(origin_xy[0]), float(origin_xy[1]), lift)",
+                      self.source)
+
+
 class CombinedArgumentName(unittest.TestCase):
     """이름 통일(재범 9/21): `ridgeback_ur5.usd` 구성을 **"AMR 합본"** 이라 부르고 인자는 `--amr-combined` 다.
 

@@ -205,7 +205,11 @@ def reference(stage, root, usd_path, origin_xy, limits=None, drive=None, log=pri
     # FixedJoint 가 있어 `world` 링크를 월드에 박는다(`/World/Amr/world/FixedJoint`). body0 가 비면
     # `localPos0` 가 **월드 좌표**라, 그 값을 안 옮기면 PhysX 는 프림 이동과 무관하게 원점에서 푼다.
     # 받침대 UR5 에서 겪은 것과 같은 모양이다(`ur5_cell._pin_world_joints`).
-    pinned = pin_world_joints(stage, root, (float(origin_xy[0]), float(origin_xy[1]), 0.0), log)
+    # **z 도 같이 올린다.** 자산의 충돌 메시가 링크 원점보다 **아래로** 내려간다(탐침 3: bbox 바닥 −0.0262).
+    # z 를 0 으로 두면 바퀴가 지면에 박히고, 실습(9/21)에서 `sep=-0.0259 impulse=2.19e6` 로 붙잡혀
+    # **주행 명령에 전혀 안 움직였다.** 상자에서 `GROUND_CLEARANCE` 를 둔 것과 같은 이유다.
+    lift = ground_lift(stage, root, log)
+    pinned = pin_world_joints(stage, root, (float(origin_xy[0]), float(origin_xy[1]), lift), log)
     if not pinned:
         log("amr note: no world-anchored joint found; the prim translation alone places it")
 
@@ -334,6 +338,31 @@ def _local_translation(stage, parent_path, child_path):
         return tuple(float(v) for v in local.ExtractTranslation())
     except Exception:  # 자산 구조를 모르는 채로 만들지 않는다
         return None
+
+
+def ground_lift(stage, root, log=print):
+    """자산을 지면에서 띄울 높이(m). 충돌체 맨 아래가 `GROUND_CLEARANCE` 만큼 뜨도록 한다.
+
+    **런타임 bbox 로 잰다.** 못 재면 탐침 3 에서 읽은 `ASSET_BASE_BOTTOM_Z` 로 물러난다 — 그 값이
+    이 자산의 것이라 자산이 바뀌면 틀릴 수 있고, 그래서 재는 쪽이 먼저다.
+    """
+    bottom = None
+    try:
+        from pxr import Usd, UsdGeom
+
+        cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ["default"])
+        box = cache.ComputeWorldBound(stage.GetPrimAtPath(root)).ComputeAlignedRange()
+        if not box.IsEmpty():
+            bottom = float(box.GetMin()[2])
+    except Exception as error:  # 재지 못해도 기동은 계속한다
+        log(f"amr ground_lift bbox unavailable {type(error).__name__}: {error}")
+    if bottom is None:
+        bottom = ASSET_BASE_BOTTOM_Z
+        log(f"amr ground_lift fell back to the probed bottom {bottom}")
+    lift = GROUND_CLEARANCE - bottom
+    log(f"amr ground_lift bottom={bottom:.4f} clearance={GROUND_CLEARANCE} lift={lift:.4f} "
+        f"(충돌체가 링크 원점보다 아래로 내려가면 지면에 박혀 구동이 붙잡힌다)")
+    return lift
 
 
 def pin_world_joints(stage, root, offset_xyz, log=print):
