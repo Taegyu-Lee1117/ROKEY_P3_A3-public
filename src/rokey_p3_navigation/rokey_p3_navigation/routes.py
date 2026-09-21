@@ -88,3 +88,13 @@ def waypoints(routes, source, target):
     if routes is None:
         return ()
     return routes.pairs.get((source, target), ())
+
+
+def has_pair(routes, source, target):
+    """그 쌍이 **표에 적혀 있는가**. 빈 목록과 쌍 없음을 가르는 자리다.
+
+    `waypoints()` 는 둘 다 빈 튜플을 돌려준다 — 가는 방법이 같기 때문이다. 그러나 뜻이 다르다.
+    빈 목록은 "곧장 가도 된다고 따져 봤다" 이고, 쌍 없음은 **"아무도 안 따져 봤다"** 다.
+    부르는 쪽은 뒤쪽을 조용히 넘기면 안 된다(시뮬 9/21: 쌍 9개가 빠져 병동까지 대각선이 될 뻔했다).
+    """
+    return routes is not None and (source, target) in routes.pairs

@@ -3,7 +3,7 @@
 import pytest
 import yaml
 
-from rokey_p3_navigation.routes import RoutesError, parse_routes, waypoints
+from rokey_p3_navigation.routes import RoutesError, has_pair, parse_routes, waypoints
 from rokey_p3_navigation.zones import parse_zones
 
 ZONES = parse_zones(yaml.safe_load("""
@@ -93,3 +93,23 @@ def test_reject_wrong_frame():
 
 def test_reject_waypoints_that_are_not_a_list():
     rejects(ROUTES.replace('waypoints: []', 'waypoints: 3'), 'waypoints 는 목록')
+
+
+# -- 빈 목록과 쌍 없음은 다르다 -----------------------------------------------------
+# 가는 방법은 둘 다 "곧장" 이라 조용히 섞인다. 뜻은 반대다 — 따져 봤다 / 아무도 안 따져 봤다.
+# 시뮬 9/21: 쌍 9개가 빠져 병동까지 대각선이 될 뻔했다. fleet 이 이 차이로 WARN 을 낸다.
+
+def test_an_empty_list_is_recorded_as_a_pair():
+    routes = parse()
+    assert has_pair(routes, 'bed_a1', 'dock_1')          # 표에 `waypoints: []` 로 적혀 있다
+    assert waypoints(routes, 'bed_a1', 'dock_1') == ()
+
+
+def test_a_missing_pair_is_not_the_same_as_an_empty_list():
+    routes = parse()
+    assert not has_pair(routes, 'dock_1', 'bed_a1')      # 표에 없다
+    assert waypoints(routes, 'dock_1', 'bed_a1') == ()   # 가는 방법은 같다
+
+
+def test_without_a_routes_file_no_pair_is_recorded():
+    assert not has_pair(None, 'dock_1', 'load')
