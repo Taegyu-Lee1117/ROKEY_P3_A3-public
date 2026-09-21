@@ -209,6 +209,11 @@ def build_parser():
                              "selfdemo and every existing preset keep their behaviour; the emptyworld-loop preset "
                              "turns it on. The USD pose is the arm stretched out horizontally and the arm node does "
                              "not home on start, so the first pick would set off from it (비전 9/21)")
+    parser.add_argument("--ur5-base-frame", default=None, metavar="FRAME",
+                        help="TF frame name for the pedestal UR5's base_link (default amr_1/base_link). That "
+                             "default collides with base_driver's own amr_1/base_link (contract 420-434): same "
+                             "child, two parents, and fleet's map -> amr_1/base_link lookup breaks. Pending "
+                             "decision 47; the suggested name is amr_1/ur_arm_base_link")
     parser.add_argument("--ur5-spawn-settle-steps", type=int, default=90, metavar="N",
                         help="with --ur5-spawn-ready, physics steps to settle before reading the joints that the "
                              "arm node will use as home_joint_positions (default 90, about 1.5 s at 60 Hz). Gravity "
@@ -739,6 +744,7 @@ def run(args):
                 "pedestal_height": args.ur5_pedestal_height,
                 "deck_count": args.deck_count, "deck_slot_size": ROOM["deck_slot_size"], "deck_wall": ROOM["deck_wall"],
                 "ready": args.ur5_ready, "tcp_offset": args.ur5_tcp_offset, "suck_distance": args.suck_distance,
+                "base_frame": args.ur5_base_frame,
                 "namespace": "/amr_1", "camera_resolution": tuple(args.camera_resolution),
                 "camera_max_hz": args.camera_max_hz, "camera_offset": args.camera_offset,
                 "camera_focal_mm": args.camera_focal_mm}, log)

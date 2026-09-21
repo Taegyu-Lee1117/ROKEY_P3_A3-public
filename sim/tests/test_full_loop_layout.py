@@ -309,6 +309,35 @@ class Ur5SpawnReady(unittest.TestCase):
         self.assertIn("WARN ur5 spawn_ready IK failed", self.source)
 
 
+class Ur5BaseFrame(unittest.TestCase):
+    """받침대 UR5 의 밑동 프레임 이름. 기본값이 `base_driver` 의 것과 겹친다(계약 420–434줄).
+
+    같은 child 에 부모가 둘이면 tf2 트리가 메시지마다 뒤집히고, fleet 의 `map → amr_1/base_link` 조회
+    (도착 판정의 유일한 위치 출처, 계약 827줄)가 받침대 자리를 읽거나 실패한다. K3 에서 먼저 물린다.
+    결정 47 이 새 이름을 정할 때까지 **인자로** 둔다 — 기본값은 지금 이름이라 동작이 안 바뀐다.
+    """
+
+    def setUp(self):
+        sys.path.insert(0, str(STANDALONE))
+        import pharmacy_stage
+
+        self.stage = pharmacy_stage
+
+    def test_the_default_is_unchanged_behaviour(self):
+        self.assertIsNone(self.stage.parse_args([]).ur5_base_frame)
+        self.assertIsNone(self.stage.parse_args(["--preset", "emptyworld-loop"]).ur5_base_frame)
+
+    def test_the_argument_reaches_the_cell(self):
+        source = (STANDALONE / "p3sim/ur5_cell.py").read_text()
+        self.assertIn('base_frame = cfg.get("base_frame") or S.frame(ns, "base_link")', source)
+        self.assertIn('"base_frame": args.ur5_base_frame,', (STANDALONE / "pharmacy_stage.py").read_text())
+
+    def test_a_new_name_can_be_given_without_touching_prims(self):
+        """`isaac:nameOverride` 가 프레임 이름을 정하므로 프림을 바꾸지 않아도 된다."""
+        self.assertEqual(self.stage.parse_args(["--ur5-base-frame", "amr_1/ur_arm_base_link"]).ur5_base_frame,
+                         "amr_1/ur_arm_base_link")
+
+
 class ContactWatch(unittest.TestCase):
     """K3 판정선이 "접촉 0" 이다. 팔이 없는 빈월드에서도 감시가 돌아야 한다(작전 9/21: 꺼져 있었다)."""
 
@@ -338,19 +367,30 @@ class ZoneFrames(unittest.TestCase):
     def setUp(self):
         self.prims = Z.zone_prims(L.full_loop_zones())
 
-    def test_slash_becomes_underscore(self):
-        """TF 프레임 이름에 `/` 를 쓰지 않는다."""
-        names = [n for n, _xyz, _q in self.prims]
-        self.assertIn("bed_a1_cabinet", names)
-        for name in names:
+    def test_the_prim_name_loses_the_slash_but_the_frame_keeps_it(self):
+        """프림 경로에는 `/` 를 못 쓴다. **프레임 이름은 `isaac:nameOverride` 가 정한다.**
+
+        9/21 에 내가 "이름을 바꿀 입력이 없다" 고 잘못 보고했다. `ur5_cell` 이 `amr_1/base_link` 같은 이름을
+        이미 그 속성으로 내고 있었다. 계약 표기는 `bed_a1/cabinet`(슬래시)이다.
+        """
+        prims = [p for p, _f, _xyz, _q in self.prims]
+        frames = [f for _p, f, _xyz, _q in self.prims]
+        self.assertIn("bed_a1_cabinet", prims)
+        self.assertIn("bed_a1/cabinet", frames)
+        for name in prims:
             self.assertNotIn("/", name)
+
+    def test_the_stage_sets_the_name_override(self):
+        """이 속성이 없으면 프레임 이름이 프림 이름(밑줄)으로 떨어진다."""
+        source = (STANDALONE / "p3sim/zones.py").read_text()
+        self.assertIn('CreateAttribute("isaac:nameOverride"', source)
 
     def test_parent_is_map_and_never_odom(self):
         """`odom→amr_1/base_link` 의 작성자는 base_driver 하나다(재범 결정 (나))."""
         self.assertEqual(Z.PARENT_FRAME, "map")
-        for name, _xyz, _q in self.prims:
-            self.assertNotIn("odom", name)
-            self.assertNotIn("base_link", name)
+        for _prim, frame, _xyz, _q in self.prims:
+            self.assertNotIn("odom", frame)
+            self.assertNotIn("base_link", frame)
 
     def test_yaw_round_trips_through_the_quaternion(self):
         for yaw in (0.0, 1.5707963267948966, -0.7853981633974483, 3.0):
@@ -364,8 +404,8 @@ class ZoneFrames(unittest.TestCase):
 
     def test_heights_match_the_layout(self):
         """`cabinet` 은 놓는 면이라 바닥이 아니다."""
-        by_name = {n: xyz for n, xyz, _q in self.prims}
-        self.assertGreater(by_name["bed_a1_cabinet"][2], 0.0)
+        by_name = {f: xyz for _p, f, xyz, _q in self.prims}
+        self.assertGreater(by_name["bed_a1/cabinet"][2], 0.0)
         self.assertAlmostEqual(by_name["bed_a1"][2], 0.0)
 
 

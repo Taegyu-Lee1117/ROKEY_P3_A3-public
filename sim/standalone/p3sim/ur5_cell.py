@@ -172,7 +172,12 @@ class Ur5Cell:
         # REP 103 optical frame (x right, y down, z forward) = camera frame turned 180 deg about x again.
         optical = UsdGeom.Xform.Define(stage, camera.GetPath().AppendChild("optical"))
         optical.AddOrientOp().Set(Gf.Quatf(0.0, 1.0, 0.0, 0.0))
-        names = {links["base_link"]: S.frame(ns, "base_link"), optical.GetPrim(): S.frame(ns, "hand_camera_optical")}
+        # 받침대 UR5 의 밑동 프레임 이름. 기본은 `amr_1/base_link` 인데 **그 이름의 작성자는 base_driver 다**
+        # (계약 420–434줄: 부모 `amr_1/odom`). 한 바퀴 조합에서 같은 child 에 부모가 둘이면 tf2 트리가
+        # 메시지마다 뒤집히고 fleet 의 `map → amr_1/base_link` 조회(도착 판정의 유일한 위치 출처)가 깨진다.
+        # 재범 결정 47 이 새 이름을 정할 때까지 인자로 둔다 — 기본값은 지금 이름이라 동작이 안 바뀐다.
+        base_frame = cfg.get("base_frame") or S.frame(ns, "base_link")
+        names = {links["base_link"]: base_frame, optical.GetPrim(): S.frame(ns, "hand_camera_optical")}
         names.update({links[name]: S.frame(ns, name) for name in (*S.UR5_LINKS, end)})
         # 결정 23 (재범 9/20): deck_slot_N = centre of the slot floor's top face, where a pouch rests. The Floor cuboid
         # is scaled to (sx, sy, wall) around its centre, so a child at local z +0.5 sits wall/2 higher, on that face.
@@ -245,7 +250,8 @@ class Ur5Cell:
                  f"rate={S.published_rate(render_hz, skip):.1f}Hz(skip {skip}) "
                  f"topics=/{ns.strip('/')}/hand_camera/image_raw,camera_info "
                  f"frame={S.frame(ns, 'hand_camera_optical')} "
-                 f"tf_parent={S.frame(ns, 'base_link')} tf_dynamic={len(dynamic)} tf_static={len(deck_paths)}")
+                 f"tf_parent={base_frame} tf_dynamic={len(dynamic)} tf_static={len(deck_paths)} "
+                 f"(tf_parent 기본값 {S.frame(ns, 'base_link')} 는 base_driver 와 이름이 겹친다 — 결정 47)")
 
     # ---- after world.reset ----
     def ready(self, log_dofs):

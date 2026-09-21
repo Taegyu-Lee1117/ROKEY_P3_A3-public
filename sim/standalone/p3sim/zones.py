@@ -7,10 +7,10 @@
 그래서 여기 `publish` 는 **기본으로 돌지 않는다**(`--zones-tf` 로만 켠다). 켜는 곳은 ROS 스택 없이 장면만
 띄우는 회차다 — 그때는 `zones_tf` 가 없어 구역 프레임을 눈으로 볼 방법이 없다.
 
-**켜도 계약 프레임이 아니다.** 이름이 다르다: 계약 표기는 `bed_a1/cabinet`(슬래시)인데, Isaac 5.1 의
-ROS2PublishTransformTree 는 **프림 이름으로 프레임 이름을 짓고 프림 이름에는 `/` 를 쓸 수 없다.**
-그래서 이쪽은 `bed_a1_cabinet`(밑줄)로 나간다. 이름을 바꿀 입력이 그 노드에 없다 — 확인한 사실이다.
-→ 한 바퀴 조합에서는 **끈다.** 켜는 회차에서는 진단용이라는 것을 로그가 말한다.
+이름은 계약 표기 그대로 `bed_a1/cabinet`(슬래시)로 나간다. 프림 이름에는 `/` 를 못 쓰지만
+**`isaac:nameOverride` 속성이 프레임 이름을 정한다** — `ur5_cell.add_camera_and_tf` 가 `amr_1/base_link`
+같은 이름을 이미 그렇게 낸다. (9/21 에 내가 "이름을 바꿀 입력이 없다" 고 잘못 보고했다. 정정한다.)
+→ 그래도 한 바퀴 조합에서는 **끈다.** 작성자가 둘이 되는 것은 이름과 무관한 문제다.
 
 값의 단일 출처는 layout.full_loop_zones 이고 같은 값이 zones.emptyworld.yaml 로도 나간다 — 둘이 어긋나면 L1 이 잡는다.
 프림 자체는 언제나 만든다(장면 배치의 근거이고 TF 와 무관하다).
@@ -25,9 +25,17 @@ PARENT_FRAME = "map"
 SEPARATOR = "_"
 
 
-def frame_name(zone_name):
-    """`bed_a1/cabinet` -> `bed_a1_cabinet`. TF 프레임 이름에 `/` 를 쓰지 않는다."""
+def prim_name(zone_name):
+    """`bed_a1/cabinet` -> `bed_a1_cabinet`. **프림 이름**이다 — 프림 경로에는 `/` 를 못 쓴다.
+
+    TF 프레임 이름은 이것이 아니라 `isaac:nameOverride` 가 정한다(`frame_name` 참고).
+    """
     return zone_name.replace("/", SEPARATOR)
+
+
+def frame_name(zone_name):
+    """TF 프레임 이름. 계약 표기 그대로다 — `bed_a1/cabinet`(슬래시)."""
+    return zone_name
 
 
 def yaw_quat(yaw):
@@ -37,11 +45,11 @@ def yaw_quat(yaw):
 
 
 def zone_prims(zones):
-    """[(프레임 이름, (x, y, z), (w, x, y, z))] — 프림으로 만들 자리와 자세."""
+    """[(프림 이름, 프레임 이름, (x, y, z), (w, x, y, z))] — 프림으로 만들 자리와 자세."""
     out = []
     for name in sorted(zones):
         x, y, z, yaw = zones[name]
-        out.append((frame_name(name), (float(x), float(y), float(z)), yaw_quat(float(yaw))))
+        out.append((prim_name(name), frame_name(name), (float(x), float(y), float(z)), yaw_quat(float(yaw))))
     return out
 
 
@@ -50,17 +58,20 @@ def build(stage, root, zones, log=print):
 
     Isaac 5.1 의 ROS2PublishTransformTree 는 prim 이름으로 프레임을 짓는다(sensors.py 의 주석과 같다).
     """
-    from pxr import Gf, UsdGeom
+    from pxr import Gf, Sdf, UsdGeom
 
-    paths = []
-    for name, xyz, quat in zone_prims(zones):
+    paths, frames = [], []
+    for name, frame, xyz, quat in zone_prims(zones):
         path = f"{root}/{name}"
         xform = UsdGeom.Xform.Define(stage, path)
         api = UsdGeom.XformCommonAPI(xform)
         api.SetTranslate(Gf.Vec3d(*xyz))
         api.SetRotate(Gf.Vec3f(0.0, 0.0, math.degrees(2.0 * math.atan2(quat[3], quat[0]))))
+        # 프레임 이름은 프림 이름이 아니라 이 속성이 정한다 — 그래서 계약의 슬래시 표기를 그대로 낼 수 있다.
+        xform.GetPrim().CreateAttribute("isaac:nameOverride", Sdf.ValueTypeNames.String).Set(frame)
         paths.append(path)
-    log(f"zones built count={len(paths)} parent={PARENT_FRAME} names={[p.rsplit('/', 1)[-1] for p in paths]}")
+        frames.append(frame)
+    log(f"zones built count={len(paths)} parent={PARENT_FRAME} frames={frames}")
     return paths
 
 
@@ -109,4 +120,4 @@ def publish(stage, graph_path, parent_path, zone_paths, log=print):
     )
     log(f"zones tf_static parent={parent_path} parent_frame={parent_path.rsplit('/', 1)[-1]} "
         f"count={len(zone_paths)} topic=tf_static DIAGNOSTIC: 계약 단일 작성자는 주행의 zones_tf 다. "
-        f"이름이 밑줄(bed_a1_cabinet)이라 계약 표기(bed_a1/cabinet)와 다르다. 한 바퀴 조합에서는 끈다")
+        f"이름은 계약 표기(bed_a1/cabinet) 그대로지만, 그래서 더더욱 한 바퀴 조합에서는 끈다")
