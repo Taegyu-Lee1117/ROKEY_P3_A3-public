@@ -33,12 +33,14 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `dispenser_file` | 빈 값 | `orchestrator` 재고 파일. 비우면 `rokey_p3_orchestrator` share 의 `config/dispenser.yaml` | 보충을 유도할 때(활성 슬롯 1, 다른 슬롯 0) |
 | `order_pool_file` | 빈 값 | 주문 풀 파일. `orchestrator`·`order_generator`·`stub_sim`·`stub_arm`·`stub_detector` 가 같은 파일을 읽는다. 비우면 share 의 `config/order_pool.yaml` | 다른 주문 풀로 돌릴 때 |
 | `use_isaac_adapter` | `false` | `true` 면 `stub_sim` 의 `Dispense`·`Reset`·`/pharmacy/belt` 를 끄고 `isaac_adapter` 가 Isaac JSON 토픽으로 맡는다(아래) | Isaac 조제실 스테이지(`pharmacy_stage.py --mode ros`)를 붙일 때 `true`. `publish_clock`·`emulate_m0609` 중 하나라도 true 면 launch 가 경고한다 |
+| `use_ur5_arm` | `false` | 실물 UR5 팔 노드(`rokey_p3_manipulation` 의 `arm`)를 같이 띄운다. 지금 시연 경로에는 이 노드가 없다 | 실물 UR5 가 Isaac 에서 집는 구성에서 `true`. `use_stub_arm:=false` · `pick_notice:=false` · `ur5_arm_params_file` 과 한 묶음이고, 어긋나면 launch 가 노드를 하나도 띄우지 않고 멈춘다 |
+| `ur5_arm_params_file` | 빈 값 | UR5 팔 노드의 현장값 파일(프레임 이름·홈 자세·오프셋). 이 인자로만 준다 | `use_ur5_arm:=true` 면 반드시 준다. 빈 값이면 기동을 거부한다 |
 | `observation_guard` | `false` | orchestrator 의 계약 11.3·11.6 관측 guard(**시험용**). 피킹·다음 배출에 `BeltObservation`·`ArmClearance` 를 더 요구한다 | 관측 생산자(시뮬·팔)가 있는 시험 구성에서만. `ArmClearance` 의 CLEAR 는 L3 FK 대조 전에는 믿지 않는다 |
 | `pick_notice` | `true` | `isaac_adapter` 가 적재 픽 `POUCH_PICKED` 를 `/isaac/pharmacy/pick_notice` 로 Isaac 에 알려 벨트 끝 봉투를 치우게 한다 | 진짜 UR5 가 Isaac 에서 봉투를 집는 구성에서 `false` |
 | `belt_observation` | `false` | `isaac_adapter` 가 `/isaac/pharmacy/belt_observation`(JSON)을 `/pharmacy/belt/observation`(`BeltObservation`, 계약 11.6)으로 옮긴다 | 스테이지를 `--belt-observation` 으로 띄울 때 `true`. 기존 `/pharmacy/belt` 는 그대로 |
 | `gripper_command_seq` | `false` | `isaac_adapter` 가 `/isaac/amr_1/gripper/state` → `/amr_1/gripper/state`(`GripperState`), `/amr_1/gripper/command_seq`(`GripperCommand`) → `/isaac/amr_1/gripper/command_seq` 를 옮긴다(계약 11.6) | 스테이지를 `--gripper-command-seq` 로 띄울 때 `true`. 기존 Bool `gripper/command`·`holding` 은 다루지 않는다 |
 
-이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 15개와 이름·기본값이 1:1 이다. `test_skeleton` 이 이름·기본값을 확인한다(#91).
+이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 20개와 이름·기본값이 1:1 이다. `test_skeleton` 이 이름·기본값을 확인한다(#91).
 
 `/clock` 작성자는 하나다(계약 4절). 기본값에서는 `stub_sim` 이 `/clock` 을 만들고, 그래서 `stub_sim` 만 `use_sim_time` 을 쓰지 않는다.
 브릿지가 `/clock` 을 내는 구성에서는 `publish_clock:=false` 를 준다. `stub_sim` 은 `/clock` 을 내지 않고

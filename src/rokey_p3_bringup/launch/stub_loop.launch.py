@@ -23,16 +23,59 @@ Isaac 조제실 스테이지가 JSON 토픽으로 조제기·벨트·리셋을 �
 stub_sim 의 /pharmacy/dispense·/sim/reset·/pharmacy/belt 를 끄고 isaac_adapter 를 켠다. 나머지 stub_sim 기능은 그대로다.
 
     ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true
+
+실물 UR5 팔 노드는 `use_ur5_arm` 으로 켠다. 기본은 꺼짐(지금 동작)이다. 스텁 팔·`pick_notice` 와
+한 묶음이라 어긋나면 노드를 하나도 띄우지 않고 멈춘다(아래 `ur5_arm_problem`).
+
+    ros2 launch rokey_p3_bringup stub_loop.launch.py use_ur5_arm:=true use_stub_arm:=false \\
+        pick_notice:=false ur5_arm_params_file:=/path/ur5_arm.yaml
 """
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, LogInfo
+from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration, NotSubstitution, PythonExpression
 from launch_ros.actions import Node
-from launch_ros.parameter_descriptions import ParameterValue
+from launch_ros.parameter_descriptions import ParameterFile, ParameterValue
 
 STUBS = ('use_stub_arm', 'use_stub_fleet', 'use_stub_sim', 'use_stub_detector')
+
+#: `use_ur5_arm:=true` 일 때 반드시 꺼져 있어야 하는 인자.
+#: - `use_stub_arm`: 스텁 팔이 같이 살면 `PickPouch`·`ScanTag` 서버가 둘이다.
+#: - `pick_notice`: 켜 두면 실물 팔이 집기 전에 Isaac 이 봉투를 치운다.
+#:   `--ur5` 스테이지는 `pick_notice` 를 받아도 세기만 하고 적용하지 않는다(#244).
+UR5_ARM_MUST_BE_OFF = ('use_stub_arm', 'pick_notice')
+
+
+def _is_true(value):
+    """launch 인자는 문자열로 온다. 참으로 보는 값은 IfCondition 과 같다('true', '1')."""
+    return str(value).strip().lower() in ('true', '1')
+
+
+def ur5_arm_problem(values):
+    """실물 UR5 팔 구성의 인자 묶음이 어긋났으면 사람이 읽을 사유, 맞으면 None.
+
+    `publish_clock`·`emulate_m0609` 처럼 경고로 끝내지 않는다. 어긋난 채로 뜨면 증상이
+    "봉투가 두 번 사라진다"·"안 사라진다" 로 한참 뒤에야 나타난다(비전·작전 판단, 카드 K4).
+    """
+    if not _is_true(values.get('use_ur5_arm')):
+        return None
+    wrong = [f'{name}:={values.get(name)}' for name in UR5_ARM_MUST_BE_OFF if _is_true(values.get(name))]
+    if not str(values.get('ur5_arm_params_file') or '').strip():
+        wrong.append('ur5_arm_params_file 이 비어 있다')
+    if not wrong:
+        return None
+    return ('use_ur5_arm:=true 는 실물 UR5 팔 구성이다. 어긋난 것: ' + ', '.join(wrong) + '. '
+            '묶음은 use_ur5_arm:=true · use_stub_arm:=false · pick_notice:=false 에 '
+            '현장값 params 파일 하나다. 스테이지도 --ur5 와 stand-in 을 같이 받지 않는다(#244).')
+
+
+def _refuse_broken_ur5_arm_bundle(context):
+    """노드보다 앞에서 돈다. 묶음이 어긋나면 아무것도 띄우지 않고 멈춘다."""
+    problem = ur5_arm_problem(context.launch_configurations)
+    if problem is not None:
+        raise RuntimeError(problem)
+    return []
 
 
 def generate_launch_description():
@@ -68,6 +111,14 @@ def generate_launch_description():
                     '비우면 share 의 config/order_pool.yaml'))
 
     arguments.append(DeclareLaunchArgument(
+        'use_ur5_arm', default_value='false',
+        description='실물 UR5 팔 노드(rokey_p3_manipulation 의 arm)를 같이 띄운다. 기본은 꺼짐. '
+                    'use_stub_arm:=false · pick_notice:=false · ur5_arm_params_file 과 한 묶음이다'))
+    arguments.append(DeclareLaunchArgument(
+        'ur5_arm_params_file', default_value='',
+        description='UR5 팔 노드의 현장값 파일(프레임 이름·홈 자세·오프셋). use_ur5_arm:=true 면 반드시 준다'))
+
+    arguments.append(DeclareLaunchArgument(
         'observation_guard', default_value='false',
         description='시험용. orchestrator 가 계약 11.3·11.6 관측(BeltObservation·ArmClearance)을 피킹·다음 배출에 '
                     '더 요구한다. ArmClearance 는 L3 FK 대조 전에는 믿지 않는다'))
@@ -101,6 +152,8 @@ def generate_launch_description():
     pool = {'order_pool_file': ParameterValue(LaunchConfiguration('order_pool_file'), value_type=str)}
 
     return LaunchDescription(arguments + [
+        # 노드보다 먼저 돈다. 묶음이 어긋나면 여기서 멈춘다.
+        OpaqueFunction(function=_refuse_broken_ur5_arm_bundle),
         LogInfo(msg=['경고: use_isaac_adapter:=true 인데 publish_clock:=', LaunchConfiguration('publish_clock'),
                      ' emulate_m0609:=', LaunchConfiguration('emulate_m0609'),
                      '. Isaac 이 /clock·/m0609/* 를 내면 작성자가 둘이 된다. 그 경우 둘 다 false 로 준다.'],
@@ -145,6 +198,11 @@ def generate_launch_description():
              parameters=sim_time + [{**pool, 'serve_refill': ParameterValue(
                  LaunchConfiguration('use_stub_m0609'), value_type=bool)}],
              output='screen', condition=stub['use_stub_arm']),
+        # 실물 UR5 팔. 프레임 이름·홈 자세·오프셋은 현장값이라 params 파일로만 받는다.
+        Node(package='rokey_p3_manipulation', executable='arm', name='arm',
+             parameters=sim_time + [ParameterFile(LaunchConfiguration('ur5_arm_params_file'),
+                                                  allow_substs=True)],
+             output='screen', condition=IfCondition(LaunchConfiguration('use_ur5_arm'))),
         Node(package='rokey_p3_bringup', executable='stub_detector', name='stub_detector',
              parameters=sim_time + [pool], output='screen', condition=stub['use_stub_detector']),
     ])
