@@ -126,7 +126,8 @@ arm:
     grasp_z_offset_m: 0.0
 
     # 0.015 확정(시뮬 확인 2026-09-21, 미측정 아님). 놓을 곳 프레임 원점에 z 로 더해
-    # TCP 목표를 만든다(arm_node.py:970). deck_slot_* 프레임 원점은 칸 바닥의 윗면
+    # TCP 목표를 만든다(arm_node 의 _run_pick, kin.top_down_pose(place_target + [0,0,offset])).
+    # deck_slot_* 프레임 원점은 칸 바닥의 윗면
     # (봉투가 얹히는 면)이다 — 결정 23, p3sim/layout.py 의 deck_slot_frames.
     # selfdemo 의 놓기 높이 = slot_floor + rest_gap(0.005) + pouch_height(0.010) 이고
     # slot_floor 가 프레임 원점과 같은 값이라 오프셋이 0.015 다. 이 값이면 ROS 경로가
