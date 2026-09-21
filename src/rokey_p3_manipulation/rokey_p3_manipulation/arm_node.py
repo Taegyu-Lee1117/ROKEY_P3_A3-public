@@ -772,6 +772,12 @@ class ArmNode(Node):
         """Surface Gripper 명령. true = 닫기(흡착). Isaac 쪽 구현은 simulation 레인이다. barrier·종료 중이면 안 낸다."""
         if self._closing.is_set() or self.fenced():
             return
+        # L3 판정선: **누가 언제 흡착을 껐나.** lap9 에서 스테이지의 `suction on` 바로 뒤에
+        # `suction off` 가 찍혔는데, 팔이 보낸 것인지 스테이지가 스스로 놓은 것인지 갈리지
+        # 않았다. 값이 바뀔 때만 찍어 20 Hz 로 로그를 덮지 않는다.
+        if bool(closed) != self._gripper_closed:
+            self.get_logger().info(
+                f'gripper {"on" if closed else "off"} sim={self.sim_now():.3f}')
         self._gripper_closed = bool(closed)
         self._gripper_pub.publish(Bool(data=self._gripper_closed))
         if self._gripper_command_pub is not None:
