@@ -129,8 +129,9 @@ articulation root 는 `/World/hopital_custome/ridgeback_ur5` 다. 철자는 USD 
 | `initialpose_cov_xy`, `initialpose_cov_yaw` | `0.25`, `0.0685` | RViz·AMCL 관례값 |
 | `motion_backend` | `nav2` | `waypoints` 면 Nav2 대신 고정 경로 추종 v0 를 쓴다(빈월드). 갈아 끼우는 자리는 여기 하나다 |
 | `routes_file` | 빈 문자열 | `waypoints` 모드의 월드별 경로 파일 |
-| `follower_max_linear`, `follower_max_angular` | `0.3`, `0.5` | m/s, rad/s. **빈월드에서 튜닝할 값이고 실측이 아니다** |
-| `follower_slow_radius`, `follower_waypoint_tolerance`, `follower_rate_hz` | `0.5`, `0.05`, `20.0` | 같음. **빈월드 장면의 통로 여유가 `follower_waypoint_tolerance` 위에 서 있다**(모서리 자르기 상한). 키우면 시뮬 쪽 여유 시험이 깨진다 |
+| `follower_max_linear`, `follower_max_angular` | `0.4`, `0.8` | m/s, rad/s. **Nav2 상한(`max_vel_x/y` 0.5, `max_vel_theta` 1.0)의 80 %** 다(재범 9/21). 벡터 크기를 자르므로 `max_speed_xy` 0.5 를 넘지 않는다 |
+| `follower_max_accel`, `follower_max_angular_accel` | `0.8`, `1.6` | m/s², rad/s². 같은 출처(`acc_lim_x/y` 1.0, `acc_lim_theta` 2.0)의 80 %. **사슬에서 가속을 자르는 곳은 여기뿐이다** — 스테이지 속도 드라이브는 damping 이 커서 명령 계단을 그대로 따라가고, 상판에는 칸막이가 없다 |
+| `follower_slow_radius`, `follower_waypoint_tolerance`, `follower_rate_hz` | `0.667`, `0.05`, `20.0` | 목표 근처 거동은 `max_linear / slow_radius`(= 0.6 /s)로 정해진다. **속도를 올리면 이 비를 지켜야 도착 정밀도가 그대로다.** 통로 여유는 `follower_waypoint_tolerance` 위에 서 있다(모서리 자르기). 키우면 시뮬 쪽 여유 시험이 깨진다 |
 | `follower_arrive_xy`, `follower_arrive_yaw` | `0.02`, `0.02` | **도착으로 볼 반경.** zone 공차는 판정의 선이고 추종의 목표는 중심이다. 실제 기준은 `min(공차, 이 값)`. K3 L3 에서 공차 원에 들어서자마자 멈춰 목표에서 0.14 m 에 섰다 |
 | `publish_docking_state` | `false` | 켜야 `/amr_1/base/docked` 를 만든다(계약 11.6) |
 | `amcl_max_age_s` | `0.0` | AMCL 신선도 문턱(sim s). **L3 측정 전 미정.** 0 이하이면 DockingState 는 늘 UNKNOWN |
