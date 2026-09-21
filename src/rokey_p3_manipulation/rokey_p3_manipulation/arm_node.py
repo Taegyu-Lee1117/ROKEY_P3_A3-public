@@ -772,6 +772,12 @@ class ArmNode(Node):
         """Surface Gripper 명령. true = 닫기(흡착). Isaac 쪽 구현은 simulation 레인이다. barrier·종료 중이면 안 낸다."""
         if self._closing.is_set() or self.fenced():
             return
+        # L3 판정선: **누가 언제 흡착을 껐나.** lap9 에서 스테이지의 `suction on` 바로 뒤에
+        # `suction off` 가 찍혔는데, 팔이 보낸 것인지 스테이지가 스스로 놓은 것인지 갈리지
+        # 않았다. 값이 바뀔 때만 찍어 20 Hz 로 로그를 덮지 않는다.
+        if bool(closed) != self._gripper_closed:
+            self.get_logger().info(
+                f'gripper {"on" if closed else "off"} sim={self.sim_now():.3f}')
         self._gripper_closed = bool(closed)
         self._gripper_pub.publish(Bool(data=self._gripper_closed))
         if self._gripper_command_pub is not None:
@@ -1656,12 +1662,28 @@ class ArmNode(Node):
         # `sim` 은 **팔을 움직이지 않는다.** 스테이지가 AMR 위치·yaw 로 판정해 내는 값을 기다릴 뿐이다.
         # 그래서 `tag_standoff_m`·`tool_frame` 이 필요 없고, flange≠tool0 회전 문제도 지나간다.
 
+        # L3 판정선: 시한을 넘겼을 때 **왜** 인지가 로그에 있어야 한다. lap8 에서 ⑦ 이 60 s 뒤
+        # `AUTH_FAIL` 로 닫혔는데 팔에 줄이 하나도 없어, "안 왔다" 와 "왔는데 안 맞았다" 가
+        # 갈리지 않았다. 봉투 쪽에는 이 줄을 넣어 두고 태그 쪽을 빠뜨렸다.
+        self.get_logger().info(
+            f'ScanTag 시작. zone={zone_id} kind={kind} source={self._scan_tag_source} '
+            f'topic={self._tag_topic} 시한={deadline - requested_at:.1f}s')
+        last = None
         while not stop():
             message = self.latest_tag_read(requested_at - self._detection_max_age)
-            if (message is not None and message.kind == kind
-                    and message.status == TagRead.STATUS_OK and message.tag_id):
-                return message.tag_id, TagRead.STATUS_OK
+            if message is not None:
+                last = message
+                if (message.kind == kind and message.status == TagRead.STATUS_OK
+                        and message.tag_id):
+                    self.get_logger().info(f'ScanTag 읽음. zone={zone_id} tag_id={message.tag_id}')
+                    return message.tag_id, TagRead.STATUS_OK
             self.wait(0.05, stop)
+        if last is None:
+            detail = f'{self._tag_topic} 에 판독이 하나도 안 왔다(또는 전부 낡았다)'
+        else:
+            detail = (f'마지막 판독 kind={last.kind}(기대 {kind}) '
+                      f'status={last.status} tag_id={last.tag_id!r}')
+        self.get_logger().warn(f'ScanTag 시한 초과. zone={zone_id}: {detail}')
         return '', TagRead.STATUS_UNREADABLE
 
     def tag_view_pose(self, zone_id):
