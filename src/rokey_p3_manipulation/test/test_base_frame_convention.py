@@ -81,3 +81,49 @@ def test_corrected_target_reaches_the_pouch(nodes):
     assert kin.within_limits(result.joints, kin.intersect_limits(kin.UR5_JOINT_LIMITS))
     actual = correction[:3, :3] @ kin.forward_kinematics(result.joints)[:3, 3]
     assert float(np.linalg.norm(actual - np.array(POUCH))) < 0.04
+
+
+# 기동 자가 확인 (작전 지시: 값을 말로 맞추지 않는다) --------------------------
+# 27b(받침대)·lap4(AMR 합본) 둘 다 ⑤ 가 프레임 180° 로 끊겼다. 세 번째를 안 쓰려고
+# 팔이 기동 때 자기 FK 와 TF 를 대조해 스스로 고른다.
+
+LAP4_FK = (0.7081, -0.0486, 0.4188)        # 보정 없이 푼 FK 위치
+LAP4_TF_SAME = (0.7081, -0.0486, 0.4188)   # TF 가 같은 쪽 → convention=base
+LAP4_TF_FLIPPED = (-0.7081, 0.0486, 0.4188)
+
+
+def test_check_picks_base_when_tf_agrees_with_raw_fk(nodes):
+    """AMR 합본: 스테이지가 내는 프레임에 Rz(pi) 가 이미 들어 있다 → 보정하지 않는다."""
+    arm, _ = nodes
+    got, text = arm.matching_convention(LAP4_FK, LAP4_TF_SAME)
+    assert got == 'base', text
+
+
+def test_check_picks_base_link_when_tf_is_flipped(nodes):
+    """받침대 UR5: 프레임이 회전 0 이라 DH 기준으로 가려면 pi 를 돌려야 한다."""
+    arm, _ = nodes
+    got, text = arm.matching_convention(LAP4_FK, LAP4_TF_FLIPPED)
+    assert got == 'base_link', text
+
+
+def test_check_refuses_when_neither_fits(nodes):
+    """둘 다 안 맞으면 고르지 않는다 — 프레임 이름·DH·자산이 틀린 것이라 거부해야 한다."""
+    arm, _ = nodes
+    got, _text = arm.matching_convention(LAP4_FK, (0.1, 0.2, 1.9))
+    assert got is None
+
+
+def test_check_refuses_when_both_look_close(nodes):
+    """목표가 회전축 근처면 두 관례가 안 갈린다 — 그때도 고르지 않는다."""
+    arm, _ = nodes
+    got, _text = arm.matching_convention((0.01, 0.0, 0.4), (0.01, 0.0, 0.4))
+    assert got is None
+
+
+def test_wrist_link_frame_follows_the_asset_joint_names(nodes):
+    """자산마다 접두가 다르다. `joint_names` 에서 파생해 따로 맞출 값을 늘리지 않는다."""
+    arm, _ = nodes
+    assert arm.wrist_link_frame('amr_1', list(arm.kin.UR5_JOINT_NAMES)) == 'amr_1/wrist_3_link'
+    combined = ['ur_arm_shoulder_pan_joint', 'ur_arm_shoulder_lift_joint', 'ur_arm_elbow_joint',
+                'ur_arm_wrist_1_joint', 'ur_arm_wrist_2_joint', 'ur_arm_wrist_3_joint']
+    assert arm.wrist_link_frame('amr_1', combined) == 'amr_1/ur_arm_wrist_3_link'

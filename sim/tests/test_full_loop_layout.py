@@ -72,9 +72,9 @@ class Ward(unittest.TestCase):
 
     def test_every_place_has_a_model_and_a_frame(self):
         """자리마다 상자를 둔다. 없는 상자는 여유 시험이 못 본다 — 통로가 비어 있는 것처럼 계산된다."""
-        self.assertEqual(len(self.frames), len(L.WARD["beds"]))
-        self.assertEqual(L.WARD["model_beds"], len(L.WARD["beds"]), "모형 없는 자리는 여유 시험의 사각이다")
-        self.assertEqual(len(self.boxes), 3 * len(L.WARD["beds"]))
+        self.assertEqual(len(self.frames), len(L.bed_zones()))
+        self.assertEqual(L.WARD["model_beds"], len(L.bed_zones()), "모형 없는 자리는 여유 시험의 사각이다")
+        self.assertEqual(len(self.boxes), 3 * len(L.bed_zones()))
 
     def test_it_sits_beyond_the_corridor_so_no_wall_blocks_it(self):
         """병상을 복도 옆에 두면 복도 벽이 접근을 막는다. 끝 너머에 둔다."""
@@ -95,11 +95,12 @@ class Ward(unittest.TestCase):
         ys = {round(poses["bed"][1], 6) for poses in self.frames.values()}
         self.assertEqual(len(ys), 1, f"통로가 갈라졌다: {ys}")
 
-    def test_the_two_rows_face_opposite_ways(self):
-        """같은 자리에 서서 방향만 돌려 마주 본다. 같은 줄끼리는 yaw 가 같다."""
-        yaws = {zone: poses["bed"][3] for zone, poses in self.frames.items()}
-        self.assertEqual(len(set(yaws.values())), 2, yaws)
-        self.assertAlmostEqual(sum(set(yaws.values())), 0.0, places=9)
+    def test_every_stop_yaw_is_the_corridor_yaw(self):
+        """**기하가 yaw 0 을 강제한다**(주행 9/21): 회전하면 모서리가 중심에서 0.612 m 까지 나가는데
+        보관함 면까지가 0.52 라 닿는다. 회전을 허용하려면 간격이 0.892 여야 하고 그러면 도달 밖이다.
+        전방향 베이스라 돌지 않고 옆으로 밀어 넣는다."""
+        for zone, poses in self.frames.items():
+            self.assertAlmostEqual(poses["bed"][3], 0.0, places=9, msg=zone)
 
     def test_no_two_zones_share_the_same_pose(self):
         """자리와 방향이 모두 같으면 서로 다른 침상으로 갈 수 없다."""
@@ -126,7 +127,7 @@ class Ward(unittest.TestCase):
     def test_the_cabinet_frame_is_its_top_face(self):
         """계약 3절의 `<zone>/cabinet` 은 놓는 면이다. 상자 중심이 아니다."""
         cabinet = next(b for b in self.boxes if b.name == "BedCabinet")
-        first = L.WARD["beds"][0][0]
+        first = L.bed_zones()[0]
         self.assertAlmostEqual(self.frames[first]["cabinet"][2], extent(cabinet, 2)[1], places=6)
 
 

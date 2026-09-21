@@ -44,7 +44,7 @@ from rokey_p3_navigation.docking import (
 from rokey_p3_navigation.docking_state import EPOCH_BEFORE_RESET, SeqCounter, judge
 from rokey_p3_navigation.goal_guard import CANCEL, IGNORED, GoalGuard
 from rokey_p3_navigation.qos_profiles import HEARTBEAT, RELIABLE
-from rokey_p3_navigation.routes import RoutesError, load_routes, waypoints
+from rokey_p3_navigation.routes import RoutesError, has_pair, load_routes, waypoints
 from rokey_p3_navigation.topology import is_terminal
 from rokey_p3_navigation.waypoint_follower import FollowerConfig, follow
 from rokey_p3_navigation.zones import ZonesError, load_zones
@@ -334,6 +334,12 @@ class FleetNode(Node):
         tick 이 세운 `_outcome` 으로 끝난다(Nav2 경로와 같다).
         """
         path = waypoints(self._routes, self._here, zone.zone_id)
+        if self._routes is not None and not has_pair(self._routes, self._here, zone.zone_id):
+            # 빈 목록("따져 봤다")과 쌍 없음("아무도 안 따져 봤다")은 가는 방법이 같아 조용히 섞인다.
+            # 여기서 갈라 놓지 않으면 zone 이 하나 늘 때 고정물을 가로지르는 직선이 소리 없이 생긴다.
+            self.get_logger().warn(
+                f'경로표에 {self._here} → {zone.zone_id} 쌍이 없다. 곧장 간다 — '
+                '따져 본 적 없는 직선이다. 빈 목록으로 적어 두면 이 줄은 사라진다.')
         goal = (zone.x, zone.y, zone.yaw)
         index = 0
         settled_at = None

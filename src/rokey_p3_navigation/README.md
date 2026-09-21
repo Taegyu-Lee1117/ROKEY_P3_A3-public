@@ -42,7 +42,7 @@ ROS 를 import 하지 않는 모듈(L1)과 노드를 한 표로 적는다. "연�
 | `topology.py` | 병동 계층 경로의 로드 검증과 두 정거장 사이 경로(Dijkstra) | `is_terminal` 만 연결(경유 zone 목적지 거부, #285). 경로 계산은 미연결 | — | 폭 `null` 이면 경로 `ready=false`, manifest 없으면 `ready=false` | 경유 zone 거부 1건 |
 | `passage.py` | 문·통로 통과 판정(회전 footprint + 여유 < 문 폭) | 미연결(`topology` 가 씀) | — | 치수 하나라도 없으면 UNKNOWN | — |
 | `waypoint_follower.py` | 고정 경로 추종 v0(빈월드). 전방향 베이스라 돌지 않고 간다. 장애물 회피·재계획 없음 | 연결(opt-in) | `motion_backend: waypoints` | 공차 0·pose 없음·config 이상 → 움직이지 않는다 | 빈월드 대역으로 주행·경로·리셋 3건 |
-| `routes.py` | 월드별 `routes.*.yaml`(zone 쌍 → `map` 기준 waypoint) 읽기·검사 | 연결(opt-in) | `routes_file` | 파일이 없거나 쌍이 없으면 곧장 간다 | 위와 같음 |
+| `routes.py` | 월드별 `routes.*.yaml`(zone 쌍 → `map` 기준 waypoint) 읽기·검사 | 연결(opt-in) | `routes_file` | 파일이 없거나 쌍이 없으면 곧장 간다. **빈 목록(따져 봤다)과 쌍 없음(안 따져 봤다)은 다르다** — 뒤쪽이면 fleet 이 WARN 을 낸다 | 위와 같음 |
 | `docking_state.py` | `/amr_1/base/docked` 판정(계약 11.6) | 연결(#300), opt-in | `publish_docking_state`(false), `amcl_max_age_s`(0.0) | 꺼 두면 토픽 없음. `amcl_max_age_s` 가 0(미정)이면 늘 UNKNOWN | 기본 끔·리셋 전이 2건 |
 
 | 노드 | 스레드 | 비고 |
@@ -81,6 +81,8 @@ Ridgeback 베이스는 바퀴 물리가 아니라 **world 축** dummy 조인트 
 | `joint_states_timeout_s` | `1.0` | wall |
 
 articulation root 는 `/World/hopital_custome/ridgeback_ur5` 다. 철자는 USD 원문이다.
+이 구성(베이스 위에 UR5 가 올라간 것)을 문서·PR·로그에서 **AMR 합본**이라 부른다(재범 9/21).
+"받침대 UR5" 는 팔이 따로 선 옛 구성이다. **USD 파일명과 프림 이름은 그대로 둔다.**
 
 이름이 틀리면 노드가 `joint_states 에 dummy 조인트 ... 가 없다` 를 5 s 마다 찍고 0 만 낸다.
 

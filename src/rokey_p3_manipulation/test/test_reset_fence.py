@@ -116,7 +116,7 @@ def _fake_modules():
 
     if missing('rclpy'):
         for name in ('rclpy.action', 'rclpy.callback_groups', 'rclpy.duration', 'rclpy.executors',
-                     'rclpy.node', 'rclpy.qos', 'rclpy.time'):
+                     'rclpy.node', 'rclpy.parameter', 'rclpy.qos', 'rclpy.time'):
             fakes[name] = _types(name, ())
         fakes['rclpy'] = _module('rclpy', ok=lambda: True)
     if missing('rokey_p3_interfaces'):
@@ -215,6 +215,7 @@ def _common(node, module, monkeypatch):
     node._holding_seen = False
     node._joint_names = [f'joint_{i}' for i in range(1, 7)]
     node._home_tolerance = 0.05
+    node._via = None                     # via_joint_positions 기본값(끔)
     node._command_rate_hz = 50.0
     node._max_joint_speed = 1.0
     node._robot_id = 'test'

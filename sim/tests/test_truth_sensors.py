@@ -86,6 +86,40 @@ class BeltEndAndSlots(unittest.TestCase):
         self.assertFalse(T.in_slot((slot[0] + 0.08, slot[1], slot[2]), slot, size))
 
 
+class MovingPouchesAreHeld(unittest.TestCase):
+    """**아직 굴러가는 봉투는 검출로 내지 않는다.** lap5 의 ⑤ 실패 원인이다.
+
+    센서 영역(0.25)이 벨트 정지 구역(0.15)보다 넓어 봉투가 **정지 0.667 s 전에** 잡힌다. 그 사이에
+    0.10 m 를 더 간다. 팔이 그 자세로 풀면 봉투가 실제로 서는 자리와 어긋나고, lap5 에서 그 값이
+    **0.0988 m**(계산 0.1000)였다 — 앞팔↔벨트 여유가 +0.087 → +0.001 로 깎여 닿았다.
+
+    `PouchDetection` 에는 속도 자리가 없고 팔에는 추종 파지가 없다 — **못 잡을 목표를 주지 않는다.**
+    """
+
+    def test_the_limit_is_near_the_belt_settle_speed(self):
+        """`--settle-speed`(0.01)와 같은 뜻이고 그보다 넉넉하다."""
+        self.assertGreater(T.POUCH_STILL_SPEED, 0.01)
+        self.assertLess(T.POUCH_STILL_SPEED, 0.05)
+
+    def test_the_lead_time_explains_the_observed_gap(self):
+        """검출이 정지보다 앞서는 시간 × 벨트 속도 = lap5 의 어긋남."""
+        import pharmacy_stage
+
+        args = pharmacy_stage.parse_args(["--preset", "emptyworld-loop"])
+        lead = (T.BELT_END_RADIUS - args.end_zone) / args.belt_speed
+        self.assertAlmostEqual(lead * args.belt_speed, 0.100, places=3)
+
+    def test_the_stage_checks_the_speed_and_says_so(self):
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        self.assertIn("speed > sensorlib.POUCH_STILL_SPEED", source)
+        self.assertIn("pouch detection held order_id=", source)
+
+    def test_an_unreadable_speed_does_not_block(self):
+        """진단이 센서를 멈추면 안 된다 — 못 읽으면 막지 않는다."""
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        self.assertIn("if speed is not None and speed > sensorlib.POUCH_STILL_SPEED:", source)
+
+
 class TheSettledPouchStaysInTheZone(unittest.TestCase):
     """봉투는 벨트 **끝**이 아니라 정지 구역 어귀에 선다. 센서 영역이 그보다 좁으면 안 된다.
 
@@ -114,46 +148,55 @@ class TheSettledPouchStaysInTheZone(unittest.TestCase):
         self.assertFalse(T.in_belt_end((2.95 - (T.BELT_END_RADIUS + 0.01), 1.0, 0.755), (2.95, 1.0)))
 
 
-class ParkedZoneUsesYaw(unittest.TestCase):
-    """`bed_a1` 과 `bed_b1` 은 **같은 (x, y) 에 yaw 만 반대**다(시뮬 배치: 두 줄이 통로 하나를 쓴다).
+class ParkedZoneTellsBedsApart(unittest.TestCase):
+    """침상을 가리는 근거가 **yaw 에서 자리로** 바뀌었다(9/21).
 
-    위치만 보면 못 가른다. 그러면 "다른 침상에서 AUTH_FAIL" 이라는 음성 판정이 통과해 버린다.
+    전에는 두 줄이 통로를 공유해 `bed_a1`·`bed_b1` 이 같은 (x, y) 에 yaw 만 반대였고, 그래서 yaw 판정이
+    음성 사례의 열쇠였다. 그런데 **기하가 정차 yaw 0 을 강제한다**(회전하면 보관함에 닿는다, 주행 9/21).
+    yaw 로 못 가르니 **한 줄로 늘어놓고 자리로 가른다.** 판정은 여전히 위치 + yaw 둘 다이고,
+    yaw 가 안 맞으면(다른 방향으로 서 있으면) **아무것도 안 낸다** — 그 성질은 그대로다.
     """
 
     def setUp(self):
         self.zones = L.full_loop_zones()
-        self.tol_xy, self.tol_yaw = L.ZONE_TOL["tol_xy"], L.ZONE_TOL["tol_yaw"]
+        self.beds = {zone: self.zones[zone] for zone in L.bed_zones()}
+        self.tol_xy, self.tol_yaw = T.TAG_READ_RADIUS, L.ZONE_TOL["tol_yaw"]
 
-    def at(self, zone_id, dyaw=0.0):
+    def at(self, zone_id, dyaw=0.0, dx=0.0):
         x, y, _z, yaw = self.zones[zone_id]
-        return T.parked_zone((x, y, yaw + dyaw), self.zones, self.tol_xy, self.tol_yaw)
+        return T.parked_zone((x + dx, y, yaw + dyaw), self.beds, self.tol_xy, self.tol_yaw)
 
-    def test_two_beds_share_a_pose_and_differ_only_in_yaw(self):
-        a, b = self.zones["bed_a1"], self.zones["bed_b1"]
-        self.assertAlmostEqual(a[0], b[0])
-        self.assertAlmostEqual(a[1], b[1])
-        self.assertNotAlmostEqual(a[3], b[3])
+    def test_every_bed_has_its_own_pose(self):
+        """자리로 가르므로 둘이 겹치면 못 가른다."""
+        poses = [tuple(round(v, 6) for v in self.zones[z][:2]) for z in L.bed_zones()]
+        self.assertEqual(len(set(poses)), len(poses), poses)
 
     def test_each_bed_is_recognised_from_its_own_pose(self):
-        for zone_id, _column, _row in L.WARD["beds"]:
+        for zone_id in L.bed_zones():
             self.assertEqual(self.at(zone_id), zone_id)
 
-    def test_facing_the_wrong_way_is_not_that_bed(self):
-        """yaw 를 빼면 여기서 `bed_a1` 이 나온다 — 그게 거짓 통과다."""
-        self.assertEqual(self.at("bed_a1", dyaw=math.pi), "bed_b1")
+    def test_facing_the_wrong_way_matches_nothing(self):
+        """방향이 틀리면 **아무것도 안 낸다** — 팔이 시한까지 기다려 UNREADABLE 이 된다."""
+        self.assertIsNone(self.at(L.bed_zones()[0], dyaw=math.pi))
 
     def test_a_yaw_outside_the_tolerance_matches_nothing(self):
-        self.assertIsNone(self.at("bed_a1", dyaw=self.tol_yaw + 0.05))
+        self.assertIsNone(self.at(L.bed_zones()[0], dyaw=self.tol_yaw + 0.05))
+
+    def test_standing_between_two_beds_picks_the_nearer_one(self):
+        """자리로 가르므로 중간에 서면 가까운 쪽이다. 침상 간격의 절반보다 반경이 작아야 한다."""
+        first, second = L.bed_zones()[0], L.bed_zones()[1]
+        gap = self.zones[second][0] - self.zones[first][0]
+        self.assertEqual(self.at(first, dx=gap * 0.25), first)
+        self.assertEqual(self.at(second, dx=-gap * 0.25), second)
 
     def test_a_pose_far_from_every_zone_is_none(self):
-        self.assertIsNone(T.parked_zone((0.0, 0.0, 0.0), self.zones, self.tol_xy, self.tol_yaw))
+        self.assertIsNone(T.parked_zone((0.0, 0.0, 0.0), self.beds, self.tol_xy, self.tol_yaw))
 
     def test_sub_frames_are_never_returned(self):
-        """`bed_a1/cabinet` 은 AMR 이 서는 자리가 아니다."""
         for zone_id in self.zones:
             if "/" in zone_id:
                 x, y, _z, yaw = self.zones[zone_id]
-                self.assertNotEqual(T.parked_zone((x, y, yaw), self.zones, 10.0, 10.0), zone_id)
+                self.assertNotEqual(T.parked_zone((x, y, yaw), self.beds, 10.0, 10.0), zone_id)
 
 
 class TagReadRadius(unittest.TestCase):
@@ -168,7 +211,7 @@ class TagReadRadius(unittest.TestCase):
 
     def setUp(self):
         self.zones = L.full_loop_zones()
-        self.beds = {zone: self.zones[zone] for zone, _c, _r in L.WARD["beds"]}
+        self.beds = {zone: self.zones[zone] for zone in L.bed_zones()}
 
     def test_it_is_wider_than_the_navigation_tolerance(self):
         self.assertGreater(T.TAG_READ_RADIUS, L.ZONE_TOL["tol_xy"],
@@ -195,12 +238,15 @@ class TagReadRadius(unittest.TestCase):
         self.assertEqual(at, "bed_a1")
 
     def test_the_yaw_tolerance_is_not_widened(self):
-        """yaw 를 넓히면 a1 과 b1 이 섞인다. 도착 yaw 오차는 관측 0.019 라 0.2 로 충분하다."""
-        x, y, _z, yaw = self.zones["bed_a1"]
+        """자리로 가르게 됐어도 yaw 는 여전히 본다 — 엉뚱한 방향으로 선 것을 통과시키면 안 된다.
+
+        도착 yaw 오차는 관측 0.019 라 0.2 로 충분하다(주행 L3).
+        """
         import math
 
-        self.assertEqual(T.parked_zone((x, y, yaw + math.pi), self.beds,
-                                       T.TAG_READ_RADIUS, L.ZONE_TOL["tol_yaw"]), "bed_b1")
+        x, y, _z, yaw = self.zones["bed_a1"]
+        self.assertIsNone(T.parked_zone((x, y, yaw + math.pi), self.beds,
+                                        T.TAG_READ_RADIUS, L.ZONE_TOL["tol_yaw"]))
         self.assertLess(L.ZONE_TOL["tol_yaw"], math.pi / 4)
 
     def test_the_stage_passes_only_beds_as_candidates(self):
@@ -220,7 +266,7 @@ class TagsComeFromTheOrderPool(unittest.TestCase):
 
     def test_every_order_bed_has_a_patient(self):
         table = self.table()
-        self.assertEqual(set(table), {zone for zone, _c, _r in L.WARD["beds"]})
+        self.assertEqual(set(table), set(L.bed_zones()))
 
     def test_no_bed_is_ambiguous(self):
         """한 침상에 환자가 둘이면 어느 인식표를 낼지 모른다 — 기동을 거부한다."""
@@ -269,6 +315,50 @@ class EmptyIsStillAMessage(unittest.TestCase):
         """리셋 뒤 옛 검출로 집으면 안 된다. PouchDetection 에 epoch 자리가 없어 어댑터가 건다."""
         self.assertEqual(T.pouches_message(1.5, 7, "f", [])["epoch"], 7)
         self.assertEqual(T.tag_message(1.5, 7, "f", "bed_a1", "pt-1")["epoch"], 7)
+
+
+class CabinetTruth(unittest.TestCase):
+    """보관함 참값. **이벤트가 아니라 자세로 본다.**
+
+    지금 `/evaluator/cabinet` 의 작성자는 `stub_sim` 하나이고, 그것은 팔의 `POUCH_PLACED` **주장**을 받아
+    주문 풀의 기대 cabinet 으로 `present=true` 를 지어낸다(#444 F03) — **참값이 아니다.**
+    여기서는 봉투가 실제로 그 부피 안에 있는지만 본다. 상판 칸의 `in_slot` 과 같은 AABB 판정이다.
+    """
+
+    CAB = (12.80, 0.30, 0.70)
+    SIZE = (0.36, 0.36)
+
+    def test_a_pouch_resting_on_top_counts(self):
+        """지금 보관함은 **속이 찬 상자**라 봉투가 윗면에 얹힌다. 열린 칸이 되면 칸 부피로 바뀐다."""
+        self.assertTrue(T.in_cabinet((12.80, 0.30, 0.705), self.CAB, self.SIZE))
+
+    def test_sliding_off_makes_it_false(self):
+        """#444 F04: 한 번 true 가 영구 성공이 되면 안 된다. **true→false 도 낸다.**"""
+        self.assertFalse(T.in_cabinet((13.10, 0.30, 0.705), self.CAB, self.SIZE))
+
+    def test_something_below_the_top_face_is_not_in_it(self):
+        self.assertFalse(T.in_cabinet((12.80, 0.30, 0.60), self.CAB, self.SIZE))
+
+    def test_the_message_validates(self):
+        message = T.cabinet_message(1.5, 1, "bed_a1/cabinet", "ord-0001", True)
+        self.assertEqual(B.validate(B.CABINET, message), [])
+
+    def test_an_empty_cabinet_id_is_rejected(self):
+        message = T.cabinet_message(1.5, 1, "", "", False)
+        self.assertTrue(any("cabinet_id" in p for p in B.validate(B.CABINET, message)))
+
+    def test_an_empty_cabinet_is_a_message_too(self):
+        """안 내면 "아직 안 놨다" 와 "센서가 죽었다" 가 구별되지 않는다."""
+        self.assertEqual(B.validate(B.CABINET, T.cabinet_message(1.5, 1, "bed_a1/cabinet", "", False)), [])
+
+    def test_it_is_latched_so_a_late_subscriber_sees_it(self):
+        """event_logger 가 늦게 붙어도 지난 값을 봐야 한다(stub 이 쓰던 자리와 같다)."""
+        self.assertEqual(B.QOS[B.CABINET][1], "transient_local")
+
+    def test_the_stage_reads_poses_not_events(self):
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        self.assertIn("sensorlib.in_cabinet(", source)
+        self.assertIn("pool_objects[index].get_world_pose()", source)
 
 
 class Rates(unittest.TestCase):
@@ -373,6 +463,35 @@ class StageWiring(unittest.TestCase):
         cell_source = (STANDALONE / "p3sim/ur5_cell.py").read_text()
         self.assertIn("def slot_centres(self):", cell_source)
         self.assertIn("return list(self.slots)", cell_source)  # 못 읽으면 물러난다
+
+    def test_the_combined_arm_base_is_not_a_subtraction(self):
+        """합본의 밑동은 **움직이고 축이 `Rz(pi)`** 다. 받침대처럼 뺄셈만 하면 안 된다.
+
+        회차 lap2(9/21): 검출값이 받침대 회차(27b)와 **소수 셋째 자리까지 같았다.** 프레임 이름만 합본
+        것이라 아무도 못 알아챘고, 팔은 그 값으로 엉뚱한 데를 짚었다. 이름이 맞으면 값도 맞다고 읽힌다.
+        """
+        self.assertIn("amr.world_to_arm_base(world)", self.source)
+        base_source = (STANDALONE / "p3sim/amr_base.py").read_text()
+        self.assertIn("def world_to_arm_base(", base_source)
+        # 회전을 실제로 푼다 — 뺄셈만이면 yaw 가 안 들어간다.
+        body = base_source[base_source.index("def world_to_arm_base("):base_source.index("def apply_arm_positions(")]
+        self.assertIn("math.atan2", body)
+        self.assertIn("math.cos(-yaw)", body)
+
+    def test_the_pedestal_path_still_subtracts(self):
+        """받침대는 월드 고정이고 축이 나란해서 뺄셈이 맞다. 두 길이 갈라진 것이 맞다."""
+        self.assertIn("sensorlib.to_base(world, args.ur5_base)", self.source)
+
+    def test_a_missing_frame_drops_the_detection(self):
+        """못 읽으면 **안 낸다.** 틀린 좌표를 내는 것보다 안 내는 것이 낫다."""
+        self.assertIn("if in_base is None:\n                        continue", self.source)
+
+    def test_the_moving_deck_is_transformed_every_time(self):
+        """합본에서는 상판이 **실제로 움직인다.** 빌드 때 세계 좌표를 굳히면 AMR 이 간 만큼 조용히 틀린다."""
+        self.assertIn("amr.slots_in_world(amr_slots)", self.source)
+        base_source = (STANDALONE / "p3sim/amr_base.py").read_text()
+        self.assertIn("def slots_in_world(", base_source)
+        self.assertIn("return list(local_slots)", base_source)  # 못 읽으면 로컬로 물러난다
 
     def test_only_what_is_really_in_a_zone_is_reported(self):
         self.assertIn("sensorlib.in_belt_end(", self.source)
