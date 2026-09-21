@@ -198,17 +198,22 @@ def reference(stage, root, usd_path, origin_xy, limits=None, drive=None, log=pri
     prim = stage.GetPrimAtPath(root)
     if not prim.IsValid():
         raise RuntimeError(f"--amr-usd did not load: {usd_path} -> {root}")
+    # **이 자산은 프림 이동이 놓는 쪽이다.** 앵커(`localPos0`)도 같이 옮기지만 실제로 먹는 것은 이쪽이다 —
+    # 회차 둘이 그것을 말한다(9/21): 682fb30 은 프림·앵커에 같은 (x, y) 를 줬는데 결과가 두 배가 아니라
+    # 한 번만 적용됐고, 807102d 는 **앵커 z 만** 올렸더니 몸체 높이가 1 mm 도 안 변했다.
+    # 받침대 UR5 자산은 반대였다(앵커가 먹었다) — **자산마다 다르므로 둘 다 같은 값으로 준다.**
+    lift = ground_lift(stage, root, log)
     xform = UsdGeom.Xformable(prim)
     xform.ClearXformOpOrder()
-    xform.AddTranslateOp().Set(Gf.Vec3d(float(origin_xy[0]), float(origin_xy[1]), 0.0))
+    xform.AddTranslateOp().Set(Gf.Vec3d(float(origin_xy[0]), float(origin_xy[1]), lift))
     # **프림을 옮기는 것만으로는 로봇이 안 따라온다.** 탐침(맥마클2, 9/21): 이 자산에는 `body0` 가 빈
     # FixedJoint 가 있어 `world` 링크를 월드에 박는다(`/World/Amr/world/FixedJoint`). body0 가 비면
     # `localPos0` 가 **월드 좌표**라, 그 값을 안 옮기면 PhysX 는 프림 이동과 무관하게 원점에서 푼다.
     # 받침대 UR5 에서 겪은 것과 같은 모양이다(`ur5_cell._pin_world_joints`).
-    # **z 도 같이 올린다.** 자산의 충돌 메시가 링크 원점보다 **아래로** 내려간다(탐침 3: bbox 바닥 −0.0262).
-    # z 를 0 으로 두면 바퀴가 지면에 박히고, 실습(9/21)에서 `sep=-0.0259 impulse=2.19e6` 로 붙잡혀
-    # **주행 명령에 전혀 안 움직였다.** 상자에서 `GROUND_CLEARANCE` 를 둔 것과 같은 이유다.
-    lift = ground_lift(stage, root, log)
+    # 앵커도 같은 값으로 옮긴다. 이 자산에서는 안 먹는 것으로 보이지만(위 주석), 받침대 UR5 자산에서는
+    # 이쪽이 먹었다. **둘을 같은 값으로 두면 어느 쪽이 먹든 결과가 같다** — 다른 값을 주면 두 배가 되거나
+    # 어긋난다. 자산의 충돌 메시가 링크 원점보다 아래로 내려가(탐침 3: −0.0262) z 를 0 으로 두면
+    # 바퀴가 지면에 박히고, 그 마찰이 prismatic 구동을 붙잡는다(회차 682fb30: sep=-0.0259 impulse=2.19e6).
     pinned = pin_world_joints(stage, root, (float(origin_xy[0]), float(origin_xy[1]), lift), log)
     if not pinned:
         log("amr note: no world-anchored joint found; the prim translation alone places it")
@@ -464,6 +469,7 @@ class Runtime:
         names = list(self.articulation.dof_names)
         self.arm_indices = ([names.index(n) for n in ARM_JOINT_NAMES]
                             if all(n in names for n in ARM_JOINT_NAMES) else [])
+        self.log_base_pose()
         self.log(f"amr attached articulation={self.articulation_path} "
                  f"dof_names={list(self.articulation.dof_names)} "
                  f"indices={self.indices} arm_indices={self.arm_indices} "
@@ -485,6 +491,23 @@ class Runtime:
         if positions is None or velocities is None:
             return (None, None)
         return ([float(positions[i]) for i in self.indices], [float(velocities[i]) for i in self.indices])
+
+    def log_base_pose(self):
+        """몸체의 **실제** 세계 자세를 찍는다. 들어올림이 먹었는지 이 한 줄로 갈린다.
+
+        회차 807102d 에서 앵커 z 를 올렸는데 몸체가 안 올라갔다 — 그때 이 줄이 있었으면 로그만 보고
+        알았을 것이다. 놓는 방식이 자산마다 다르므로 **결과를 재서 남긴다.**
+        """
+        try:
+            from isaacsim.core.prims import SingleXFormPrim
+
+            prim = SingleXFormPrim(prim_path=f"{self.root}/{DECK_PARENT_LINK}", name="amr_base_pose_log")
+            position, quat = prim.get_world_pose()
+            self.log(f"amr base_pose pos={tuple(round(float(v), 4) for v in position)} "
+                     f"quat_wxyz={tuple(round(float(v), 4) for v in quat)} "
+                     f"expected_z_at_least={GROUND_CLEARANCE} (충돌체 바닥이 지면 위여야 구동이 안 붙잡힌다)")
+        except Exception as error:  # 진단이 기동을 막으면 안 된다
+            self.log(f"amr base_pose unavailable {type(error).__name__}: {error}")
 
     def read_all(self):
         """(이름들, 위치들, 속도들) — 베이스 3 + (있으면) 팔 6.

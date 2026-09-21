@@ -525,10 +525,24 @@ class AssetSitsAboveTheGround(unittest.TestCase):
         self.assertIn("cache.ComputeWorldBound", self.source)
         self.assertIn("fell back to the probed bottom", self.source)
 
-    def test_the_pin_carries_the_lift(self):
-        """프림이 아니라 **앵커**를 올려야 한다 — 프림만 옮기면 PhysX 가 안 따라온다(탐침 1)."""
+    def test_both_placements_get_the_same_lift(self):
+        """어느 쪽이 먹는지는 **자산마다 다르다.** 같은 값을 주면 어느 쪽이 먹든 결과가 같다.
+
+        회차 둘이 이것을 가르쳤다(9/21): `682fb30` 은 프림·앵커에 같은 (x, y) 를 줬는데 결과가 두 배가
+        아니라 **한 번만** 적용됐고, `807102d` 는 **앵커 z 만** 올렸더니 몸체가 1 mm 도 안 올라갔다.
+        → 이 자산은 **프림 이동**이 먹고, 받침대 UR5 자산은 **앵커**가 먹었다.
+        다른 값을 주면 두 배가 되거나 어긋난다.
+        """
+        self.assertIn("xform.AddTranslateOp().Set(Gf.Vec3d(float(origin_xy[0]), float(origin_xy[1]), lift))",
+                      self.source)
         self.assertIn("pinned = pin_world_joints(stage, root, (float(origin_xy[0]), float(origin_xy[1]), lift)",
                       self.source)
+
+    def test_the_real_pose_is_logged_so_the_lift_can_be_checked(self):
+        """807102d 에서 앵커를 올렸는데 몸체가 안 올라갔다. 그때 이 줄이 있었으면 로그만 보고 알았다."""
+        self.assertIn("def log_base_pose(", self.source)
+        self.assertIn("amr base_pose pos=", self.source)
+        self.assertIn("expected_z_at_least=", self.source)
 
 
 class CombinedArgumentName(unittest.TestCase):
