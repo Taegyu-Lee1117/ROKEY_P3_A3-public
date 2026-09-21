@@ -109,15 +109,31 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true \
 ```yaml
 arm:
   ros__parameters:
-    deck_slot_frame_base: 1        # Isaac 은 deck_slot_1..N, PickPouch.target_slot 은 0 부터
-    home_joint_positions: []       # UR5 대기 자세 6 관절값(rad). 미측정
-    tool_frame: ''                 # 비면 TCP 변환을 쓰지 않는다. Isaac 5.1 ur5.usd 의 프레임 이름 확인 필요
-    grasp_z_offset_m: 0.0          # 미측정. 흡착면과 봉투 윗면의 차
-    place_z_offset_m: 0.0          # 미측정. 칸 바닥과 놓는 높이의 차
+    # 켜야 하는 것: Isaac 은 deck_slot_1..N, PickPouch.target_slot 은 0 부터다
+    deck_slot_frame_base: 1
+
+    # v0 에서는 비워 둔다. arm_node 가 이 값을 쓰는 곳은 placement_check 와 tag_standoff
+    # 뿐이고 v0 는 둘 다 끈다. 집기 경로는 이 프레임을 쓰지 않는다(base 좌표 + 자체 IK).
+    # 켤 때 주의: /tf 에 나가는 끝단 프레임은 amr_1/flange 다(Isaac 5.1 ur5.usd 에 tool0
+    # prim 이 없다). flange 는 tool0 과 원점은 같고 회전이 다르다. arm_node 는 tool0 규약을
+    # 가정하므로 그 회전을 넣지 않으면 조용히 돌아간 자세로 간다.
+    # 기동 로그의 `ur5 end_link=… end_to_tool=…` 줄을 먼저 본다.
+    tool_frame: ''
+
+    # 0 이 맞다(미측정이 아니다). tool0 아래에 툴·컵 prim 이 없고 --ur5-tcp-offset 기본이
+    # 0 이라, 방송되는 프레임의 원점이 곧 스테이지가 보는 흡착면이다. 오프셋을 더하면
+    # 스테이지와 어긋난다. 흡착 툴을 장면에 넣기로 하면 이 값도 바뀐다(재범 결정).
+    grasp_z_offset_m: 0.0
+
+    # 여기만 미측정이다. 첫 회차에서 잰다.
+    home_joint_positions: []
 ```
 
-- **`home_joint_positions` 는 반드시 채운다.** 기본값 `[0.0]*6` 은 팔을 수평으로 다 편 자세라,
-  그대로 띄우면 홈으로 가다 무언가에 닿을 수 있다. 값은 시뮬이나 L3 에서 잰다.
+- **첫 회차는 홈 이동을 시키지 않는다.** UR5 의 0 자세는 팔을 수평으로 다 편 자세라 조제기·벽에
+  닿을 수 있다. 스테이지가 `/amr_1/joint_states` 를 30 Hz 로 내므로(`--mode ros` 면 UR5 6축 포함)
+  `ready` 에 선 순간의 관절값을 받아 적고, **두 번째 회차부터 홈을 시킨다.**
+  - 시뮬이 계산한 값은 쓰지 않는다. DH 와 Lula 가 다른 가지를 고르는 것이 관측됐다.
+    계산값은 "시뮬이 간 자세" 가 아니라 "우리 모형이 고른 자세" 다(비전·팔 판단).
 - `robot_id`(기본 `amr_1`)에서 파생되는 프레임 이름들은 기본값이 이미 맞아 적지 않아도 된다.
 - `cabinet_frame` 은 보관함 전달(K5) 값이라 이 조합에는 필요 없다.
 - `placement_check_enabled`·`arm_clearance_enabled` 는 기본 꺼짐으로 둔다(L3 미실행).
