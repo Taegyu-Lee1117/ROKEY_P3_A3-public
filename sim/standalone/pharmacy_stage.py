@@ -30,6 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import minimal_clock as clock  # noqa: E402  (/clock graph, SIGINT flag, env summary)
 import m0609_refill_stage as refill  # noqa: E402  (app config, light, livestream default, app_state log)
+from p3sim import amr_base as amrlib  # noqa: E402
 from p3sim import belt as beltlib  # noqa: E402
 from p3sim import layout as roomlib  # noqa: E402
 from p3sim import layout_v2  # noqa: E402
@@ -37,8 +38,10 @@ from p3sim import motion  # noqa: E402
 from p3sim import bridge, common, diag, pouch  # noqa: E402
 from p3sim import reset as resetlib  # noqa: E402
 from p3sim import scene  # noqa: E402
+from p3sim import truth_sensors as sensorlib  # noqa: E402
 from p3sim import ur5_cell  # noqa: E402
-from p3sim import base_scene  # noqa: E402
+from p3sim import base_scene
+from p3sim import zones as zoneslib  # noqa: E402
 from p3sim import observation as obslib  # noqa: E402
 from p3sim import views  # noqa: E402
 
@@ -54,6 +57,7 @@ STAGE_ROOT = "/World/P3Pharmacy"
 M0609_LINKS = ("link_1", "link_2", "link_3", "link_4", "link_5", "link_6")
 BELT_PRIM = f"{STAGE_ROOT}/Belt"
 POUCH_ROOT = f"{STAGE_ROOT}/Pouches"
+AMR_ROOT = f"{STAGE_ROOT}/Amr"  # K2: dummy 3축 이동 베이스
 
 # Room layout: p3sim/layout.py default_layout() (scenario.md 1 and the concept image). The belt starts at the
 # dispenser outlet on its +x face and runs +x through the wall opening to the loading spot in the corridor.
@@ -83,6 +87,15 @@ PRESETS = {
     # arm's 1e8 drives. The 2b846f2 stage default (1e7, 1e5, 1e8) is our choice; no G-1 Isaac comparison ran.
     "demo-ros-refill-v2": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 5.0,
                            "rail_drive": [1e7, 1e5, 1e8], "scene": "v2", "view": "overview"},
+    # K1 (작전 9/21, 재범 "구현부터"): 빈월드에 전 구간 한 바퀴. demo-ros-refill-v2 위에 복도·병상·도크를 얹고
+    # UR5 는 실습12 에서 실제로 된 값으로 둔다(비전 9/21). 이동 베이스는 K2 에서 이 위에 얹는다 — v0 의 UR5 는
+    # 받침대 그대로다. 기존 preset 은 건드리지 않는다.
+    "emptyworld-loop": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 0.0,
+                        "rail_drive": [1e7, 1e5, 1e8], "scene": "v2", "view": "overview",
+                        "full_loop": True, "ur5": True, "ur5_spawn_ready": True,
+                        "ur5_base": (3.25, 0.55, 0.90), "ur5_pedestal_size": (0.02, 0.02),
+                        "ur5_pedestal_height": 0.45, "ur5_ready": (3.30, 0.05, 0.85),
+                        "deck_center": (3.25, 0.05, 0.45)},
     # 세준 hospital under scene v2 (재범 결정 9/18, #215): demo-ros-refill-v2 on site A with the decided prims off.
     # --base-usd (the prepared scene path) is a site value and must be given.
     "hospital-v2": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 5.0,
@@ -189,6 +202,53 @@ def build_parser():
     parser.add_argument("--loop", type=int, default=0, help="selfdemo dispenses; 0 = forever")
     parser.add_argument("--pick-delay-s", type=common.non_negative_float, default=3.0,
                         help="selfdemo: sim seconds at the end before the pouch is removed")
+    parser.add_argument("--full-loop", action="store_true",
+                        help="K1: add the corridor, one ward (bed + cabinet + tag) and the AMR docks, and "
+                             "publish the contract 3 zone frames. All sizes are placeholders (source: 임시)")
+    parser.add_argument("--ur5-spawn-ready", action="store_true",
+                        help="spawn the UR5 at the --ur5-ready TCP instead of the USD pose. Off by default so "
+                             "selfdemo and every existing preset keep their behaviour; the emptyworld-loop preset "
+                             "turns it on. The USD pose is the arm stretched out horizontally and the arm node does "
+                             "not home on start, so the first pick would set off from it (비전 9/21)")
+    parser.add_argument("--sim-sensors", action="store_true",
+                        help="K4/K5: publish the truth pouch detections and tag reads as JSON on "
+                             "/isaac/amr_1/pouches and /isaac/amr_1/tag_reads. Off by default. isaac_adapter maps "
+                             "them to PouchDetection/TagRead on /amr_1/sim/*; the arm subscribes only with "
+                             "pouch_source: sim / scan_tag_source: sim. A sensor, not a stub: only what is really "
+                             "in the belt-end zone or a deck slot is reported, and tags need --amr and --order-pool")
+    parser.add_argument("--ur5-base-frame", default=None, metavar="FRAME",
+                        help="TF frame name for the pedestal UR5's base_link. Default amr_1/ur_arm_base_link "
+                             "(decision 47, 재범 9/21): amr_1/base_link is base_driver's name for the mobile base, "
+                             "so publishing it as a child here breaks contract 3 in any combination. The new name "
+                             "matches the official Ridgeback+UR5 asset and URDF link name - not because anything "
+                             "forces it, but because it is less confusing to read")
+    parser.add_argument("--ur5-spawn-settle-steps", type=int, default=90, metavar="N",
+                        help="with --ur5-spawn-ready, physics steps to settle before reading the joints that the "
+                             "arm node will use as home_joint_positions (default 90, about 1.5 s at 60 Hz). Gravity "
+                             "sag, if any, shows up as spawn_settled sag_rad")
+    parser.add_argument("--zones-tf", action="store_true",
+                        help="diagnostic: publish the zone frames on /tf_static from this stage. **Off by default** "
+                             "— the contract's single writer is navigation's zones_tf (v1 59, 436-442). Only for "
+                             "scene-only runs with no ROS stack. The names differ from the contract "
+                             "(bed_a1_cabinet, not bed_a1/cabinet): Isaac names frames after prims and a prim name "
+                             "cannot contain '/'. Never on in a full-loop run")
+    parser.add_argument("--amr", action="store_true",
+                        help="K2: add the AMR mobile base as a dummy 3-axis joint (x, y, yaw) driven by velocity. "
+                             "Subscribes /amr_1/base/joint_command, publishes /amr_1/joint_states. No odom, no TF — "
+                             "그 작성자는 base_driver 다(계약 3절). Placeholder sizes (source: 임시)")
+    parser.add_argument("--amr-combined", default=None, metavar="PATH",
+                        help="with --amr, use the **AMR 합본** (the official Ridgeback+UR5 asset) instead of the "
+                             "placeholder box (재범 9/21: 상자로 한 시험은 뜻이 없다). The path differs per "
+                             "machine, so there is no default; without it the box is used and behaviour is "
+                             "unchanged. The asset's dummy joints carry the same three names, and this stage "
+                             "re-applies our velocity drive over whatever gains the asset ships. The asset file "
+                             "keeps its own name (ridgeback_ur5.usd) — naming.md keeps external asset names so "
+                             "the source stays traceable")
+    parser.add_argument("--amr-usd", default=None, metavar="PATH",
+                        help="deprecated alias for --amr-combined (이름 통일 9/21). Kept so a run already in "
+                             "flight is not broken; use --amr-combined")
+    parser.add_argument("--amr-start", type=float, nargs=2, default=None, metavar=("X", "Y"),
+                        help="AMR 출발 자리(m, map). 기본값은 빈월드의 dock_1 이다")
     parser.add_argument("--no-room", action="store_true", help="belt only: skip shelf, dispenser, rail tracks, wall")
     parser.add_argument("--base-usd", default=None,
                         help="base scene under the stage (세준 hospital, prepared by prepare_hospital_scene.py); "
@@ -341,6 +401,11 @@ def parse_args(argv=None):
         parser.error(f"--rail-y-limits: lower must be below upper, got {args.rail_y_limits}")
     if args.rail_origin_y is not None:
         args.rail_origin = (args.rail_origin[0], args.rail_origin_y, args.rail_origin[2])
+    # 이름 통일(재범 9/21): "AMR 합본" = `--amr-combined`. 옛 이름은 **도는 회차를 안 끊으려고** 남긴다.
+    if args.amr_usd and not args.amr_combined:
+        args.amr_combined = args.amr_usd
+        log("WARN --amr-usd is the old name; use --amr-combined (이름 통일 9/21). 값은 그대로 쓴다")
+    args.amr_usd = None
     tokens = sys.argv[1:] if argv is None else list(argv)
     def given(flag):
         return any(t == flag or t.startswith(flag + "=") for t in tokens)
@@ -404,9 +469,22 @@ def room(args):
                         (0.05, args.belt_width * 0.8, args.belt_top - args.belt_thickness),
                         roomlib.COLORS["belt_frame"], "fixed") for i, f in enumerate((0.1, 0.5, 0.9))]
     boxes = shelf + dispenser + wall + rails + loading + legs
+    zones = None
+    full_loop = None
+    if getattr(args, "full_loop", False):
+        # K1: 조제실 밖 한 바퀴. 치수는 전부 임시값이고 zone 자세의 단일 출처는 이 레이아웃이다.
+        corridor, _line = roomlib.corridor_boxes()
+        ward, _frames = roomlib.ward_boxes()
+        docks, _dframes = roomlib.dock_boxes()
+        boxes = boxes + corridor + ward + docks
+        zones = roomlib.full_loop_zones(belt_end_xy=(end_x, belt_start[1]))
+        # 첫 L3 를 화면 없이 판정하려면 무엇이 얹혔는지 로그에 있어야 한다(작전 9/21).
+        full_loop = {"corridor": len(corridor), "ward": len(ward), "dock": len(docks),
+                     "beds": roomlib.bed_zones()}
     if v2 is not None:
         v2["obstacles"] = [layout_v2.aabb_of(box) for box in shelf + dispenser + rails if box.kind == "fixed"]
-    return {"boxes": boxes, "cells": cells, "inlets": inlets, "belt_start": belt_start, "v2": v2}
+    return {"boxes": boxes, "cells": cells, "inlets": inlets, "belt_start": belt_start, "v2": v2,
+            "zones": zones, "full_loop": full_loop}
 
 
 def validate(args):
@@ -447,7 +525,48 @@ def validate(args):
                         "give --ros-pick-stand-in-s 0")
     if getattr(args, "gripper_command_seq", False) and not (getattr(args, "ur5", False) and args.mode == "ros"):
         problems.append("--gripper-command-seq needs --ur5 and --mode ros (it drives the UR5 suction)")
+    if getattr(args, "sim_sensors", False):
+        if args.mode != "ros":
+            problems.append("sim_sensors config error: --sim-sensors needs --mode ros "
+                            "(the JSON bridge carries them)")
+        problems += bed_patient_problems(args)
     return problems
+
+
+def sensorlib_frame_default(namespace="/amr_1"):
+    """센서 자세의 기준 프레임 기본값 = 받침대 UR5 밑동(결정 47). 팔의 `arm_base_frame` 과 같은 이름이다."""
+    from p3sim import sensors as sensorsmod
+
+    return sensorsmod.frame(namespace, ur5_cell.UR5_BASE_LINK)
+
+
+def bed_patients(args):
+    """`{침상: {환자 id}}` from --order-pool, or {} without it. PyYAML 없이 읽는다."""
+    if not getattr(args, "order_pool", None):
+        return {}
+    return sensorlib.bed_patients(Path(args.order_pool).expanduser().read_text())
+
+
+def bed_patient_problems(args):
+    """인식표 센서의 fail-closed 둘 중 하나: **한 침상에 환자가 둘 이상이면 기동을 거부**한다.
+
+    어느 인식표를 낼지 모르는 채로 하나를 고르면 인증이 조용히 틀린다(비전 9/21). 나머지 하나
+    ("풀에 없는 침상 앞에서는 아무것도 안 낸다")는 발행 쪽에 있다.
+    """
+    if not getattr(args, "order_pool", None):
+        return ["sim_sensors config error: --sim-sensors needs --order-pool "
+                "(tag ids come from it: 'pt-' + patient_id)"]
+    path = Path(args.order_pool).expanduser()
+    if not path.is_file():
+        return []  # --order-pool 자체의 문제는 위에서 이미 잡는다
+    table = bed_patients(args)
+    if not table:
+        return [f"sim_sensors config error: no bed/patient_id pairs in {path}"]
+    ambiguous = sensorlib.ambiguous_beds(table)
+    if ambiguous:
+        return [f"sim_sensors config error: {ambiguous} have more than one patient in {path}; "
+                "the stage would not know which tag to publish"]
+    return []
 
 
 def known_order_ids(args):
@@ -492,7 +611,7 @@ def run(args):
         problems.append(f"--order-pool does not exist: {args.order_pool}")
     if problems:
         for problem in problems:
-            print(f"[pharmacy_stage] error layout: {problem}", file=sys.stderr, flush=True)
+            refill.write_line(f"[pharmacy_stage] error layout: {problem}", sys.stderr)
         return 2
 
     from isaacsim import SimulationApp
@@ -566,9 +685,19 @@ def run(args):
 
         arm_ros = None
         ur5_ros = None
+        amr_ros = None
         if args.mode == "ros":
-            if args.ur5:
+            if args.ur5 and not args.amr_combined:
                 ur5_ros = refill.RosBridge(ur5_cell.UR5_JOINTS, namespace="/amr_1", node_name="isaac_amr_1_arm")
+            if args.amr:
+                # 팔이 없어도 베이스만 돌 수 있어야 한다(K2 는 주행 단독 회차가 먼저다).
+                # 합본이면 팔 6관절도 이 브리지가 받는다 — 받침대 UR5 는 그 구성에서 안 만든다.
+                if ur5_ros is not None:
+                    amr_ros = ur5_ros
+                else:
+                    arm_names = amrlib.ARM_JOINT_NAMES if args.amr_combined else []
+                    amr_ros = refill.RosBridge(arm_names, namespace="/amr_1", node_name="isaac_amr_1_base")
+                amr_ros.add_amr_topics(amrlib.JOINT_NAMES)
             if args.robot_usd:
                 arm_ros = refill.RosBridge(args.arm_joints)  # calls rclpy.init(); JsonBridge reuses the context
                 arm_ros.add_rail_topics(RAIL_JOINTS_V2 if args.scene == "v2" else RAIL_JOINTS)
@@ -576,7 +705,8 @@ def run(args):
                     arm_ros.add_inventory_topic()
             ros = JsonBridge(
                 extra_publish=((bridge.BELT_OBSERVATION,) if args.belt_observation else ())
-                + ((bridge.GRIPPER_STATE,) if args.gripper_command_seq else ()),
+                + ((bridge.GRIPPER_STATE,) if args.gripper_command_seq else ())
+                + ((bridge.POUCHES, bridge.TAG_READS, bridge.CABINET) if args.sim_sensors else ()),
                 extra_subscribe=(bridge.GRIPPER_COMMAND_SEQ,) if args.gripper_command_seq else ())
 
         from isaacsim.core.api import World
@@ -611,6 +741,11 @@ def run(args):
             x, y, z = layout["cells"][key]
             return (x, y, z + args.room_canister_size[2] / 2.0)
         canisters = None
+        amr = None
+        amr_suction = None
+        amr_slots = []
+        amr_deck_frames = []   # 합본 상판의 칸 중심(base_link 로컬). 세계 좌표는 쓸 때 변환한다
+        zones_state = {"paths": []}
         if not args.no_room:
             with common.step(log, "build_room"):
                 scene.build_boxes(f"{STAGE_ROOT}/Room", layout["boxes"])
@@ -619,6 +754,46 @@ def run(args):
                                                       args.room_canister_size, 0.1, args.pick_cell)
                 else:
                     canisters = scene.build_canisters_v2(f"{STAGE_ROOT}/Shelf", layout["v2"]["cells"], 0.1)
+                if args.amr:
+                    # K2: dummy 3축 이동 베이스. 출발 자리 기본값은 빈월드의 dock_1 이다.
+                    # --amr-usd 를 주면 공식 합본(ridgeback_ur5.usd)을 참조한다(재범 지시 9/21 — 상자로 한
+                    # 시험은 뜻이 없다). 안 주면 지금까지의 상자 그대로다(기본 동작 불변).
+                    start_xy = tuple(args.amr_start) if args.amr_start else roomlib.DOCK["centre"]
+                    if args.amr_combined:
+                        art_path, _base, _joints = amrlib.reference(
+                            stage, AMR_ROOT, args.amr_combined, start_xy, log=log)
+                    else:
+                        amrlib.build(stage, AMR_ROOT, start_xy)
+                        art_path = f"{AMR_ROOT}/root_joint"
+                    if args.amr_combined:
+                        # 9/21 재범 확정안: 팔은 몸체 뒤끝 + 낮은 받침, 반대쪽 끝은 통짜 트레이.
+                        # **밑동 프레임보다 먼저** 옮긴다 — 프레임은 어깨 프림의 자리를 재서 만들기 때문에
+                        # 옮기기 전에 재면 옛 자리에 박힌다.
+                        amrlib.move_arm_mount(stage, AMR_ROOT, log=log)
+                        # 팔 밑동 프레임은 자산에 링크가 없어 우리가 만든다. **원점은 어깨에서 재고**
+                        # 축은 UR URDF base_link 관례를 따른다(비전 9/21) — 몸체 원점에 얹으면
+                        # 장착 오프셋만큼 조용히 어긋난다.
+                        amrlib.build_arm_base_frame(stage, AMR_ROOT, log)
+                        # 트레이도 베이스 링크의 자식 충돌체로 얹는다 — 월드 고정이면 AMR 이 가도 남는다.
+                        amr_slots, _tray_root, amr_deck_frames = amrlib.build_tray_on_base(
+                            stage, AMR_ROOT, roomlib, log=log)
+                    amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log, articulation_path=art_path)
+                    if args.amr_combined:
+                        # 합본 팔의 흡착. 받침대 셀이 없으므로 `/amr_1/gripper/*` 의 작성자·수신자가 여기다.
+                        amr_suction = amrlib.Suction(stage, AMR_ROOT, args.ur5_tcp_offset, args.suck_distance, log)
+                        log(f"amr suction tcp_link={amrlib.TCP_PARENT_LINK} offset={tuple(args.ur5_tcp_offset)} "
+                            f"limit={args.suck_distance} (wrist_3 == tool0 이라 프림 자세를 그대로 쓴다)")
+                    log(f"amr built root={AMR_ROOT} start_xy={start_xy} joints={list(amrlib.JOINT_NAMES)} "
+                        f"source={'usd:' + args.amr_combined if args.amr_combined else 'box'} articulation={art_path}")
+                if layout.get("full_loop"):
+                    summary = layout["full_loop"]
+                    log(f"full_loop corridor_boxes={summary['corridor']} ward_boxes={summary['ward']} "
+                        f"dock_boxes={summary['dock']} beds={summary['beds']} "
+                        f"total_boxes={len(layout['boxes'])}")
+                if layout.get("zones"):
+                    # K1: 구역 고정 프레임(계약 3절). map·odom 은 내지 않는다 — 그 작성자는 base_driver 다.
+                    zone_paths = zoneslib.build(stage, f"{STAGE_ROOT}/Zones", layout["zones"], log)
+                    zones_state["paths"] = zone_paths
             if layout["v2"] is None:
                 log(f"room shelf_cells={len(layout['cells'])} pick_cell={args.pick_cell} "
                     f"pick_xyz={common.format_values(layout['cells'][tuple(args.pick_cell)])} "
@@ -660,13 +835,18 @@ def run(args):
             log(f"belt body={args.belt_body} presurface={args.belt_presurface} prim={BELT_PRIM} "
                 f"requested_speed={args.belt_speed}")
         cell = None
-        if args.ur5:
+        if args.ur5 and args.amr_combined:
+            # 합본이 자기 팔을 들고 온다. 둘 다 만들면 UR5 가 둘이 되고, `/amr_1/arm/joint_command` 의
+            # 작성자·수신자가 갈라진다(받침대 팔은 접두 없는 이름, 합본은 `ur_arm_*`).
+            log("ur5 pedestal disabled reason=--amr-combined (합본이 팔을 들고 온다; 받침대 UR5 는 안 만든다)")
+        if args.ur5 and not args.amr_combined:
             cell = ur5_cell.Ur5Cell(stage, world, f"{STAGE_ROOT}/Loading", {
                 "base": args.ur5_base, "usd": args.ur5_usd, "deck_center": args.deck_center,
                 "pedestal_size": args.ur5_pedestal_size,
                 "pedestal_height": args.ur5_pedestal_height,
                 "deck_count": args.deck_count, "deck_slot_size": ROOM["deck_slot_size"], "deck_wall": ROOM["deck_wall"],
                 "ready": args.ur5_ready, "tcp_offset": args.ur5_tcp_offset, "suck_distance": args.suck_distance,
+                "base_frame": args.ur5_base_frame,
                 "namespace": "/amr_1", "camera_resolution": tuple(args.camera_resolution),
                 "camera_max_hz": args.camera_max_hz, "camera_offset": args.camera_offset,
                 "camera_focal_mm": args.camera_focal_mm}, log)
@@ -680,9 +860,28 @@ def run(args):
             if cell is not None and not args.no_hand_camera:
                 try:
                     with common.step(log, "ur5_camera_and_tf"):
-                        cell.add_camera_and_tf(1.0 / args.render_dt)
+                        # `map` 이름의 프림을 부모로 준다 — 밑동 프레임이 map 에 붙어야 팔이 `<zone>/cabinet`
+                        # (부모 `map`, 작성자 zones_tf)을 조회할 수 있다. 결정 47 로 이름을 가른 결과다.
+                        cell.add_camera_and_tf(1.0 / args.render_dt,
+                                               world_root=zoneslib.parent_prim(stage, STAGE_ROOT))
                 except common.StepError as error:
                     log(f"ur5 camera_and_tf disabled reason={error}; the UR5 still runs")
+        if args.amr_combined and amr_deck_frames:
+            # 합본의 로봇 링크 TF. 받침대에서는 `ur5_cell` 이 냈는데 그 셀을 안 만드니 여기서 낸다 —
+            # 없으면 팔이 `놓을 곳 TF 없음` 으로 ⑤에서 닫힌다(회차 lap1).
+            try:
+                with common.step(log, "amr_tf"):
+                    amrlib.publish_tf(stage, AMR_ROOT, f"{AMR_ROOT}/TfGraph", amr_deck_frames, log=log)
+            except Exception as error:  # TF 가 없으면 팔이 못 놓지만 장면은 돈다
+                log(f"WARN amr tf disabled reason={type(error).__name__}: {error}")
+        if zones_state["paths"] and args.zones_tf:
+            # 구역 프레임은 로봇과 무관하게 나간다(계약 3절). 실패해도 스테이지는 계속 돈다.
+            try:
+                with common.step(log, "zones_tf"):
+                    parent = zoneslib.parent_prim(stage, STAGE_ROOT)  # 이름이 map 인 프림이어야 frame_id 가 map 이다
+                    zoneslib.publish(stage, f"{STAGE_ROOT}/ZoneGraph", parent, zones_state["paths"], log)
+            except Exception as error:  # 진단 발행이 스테이지를 끝내면 안 된다
+                log(f"zones tf_static disabled reason={type(error).__name__}: {error}; the stage still runs")
         parking = pouch.parking_positions(args.pouch_pool, args.parking_origin, 0.15, args.pouch_size[2] / 2.0)
         with common.step(log, "create_pouch_pool"):
             pool_objects = [DynamicCuboid(prim_path=f"{POUCH_ROOT}/Pouch_{i:02d}", name=f"pouch_{i}",
@@ -729,22 +928,44 @@ def run(args):
                 return None
 
         contact_watch = None
-        if arm is not None and not args.no_contact_log:
+        contact_watch_bodies = []
+        if not args.no_contact_log:
+            # K3 판정선이 "접촉 0" 이라 **팔이 없어도** 감시가 돌아야 한다(작전 9/21: emptyworld-loop 에서
+            # 꺼져 있었다). 감시할 몸체가 하나도 없으면 켜지 않는다.
             from pxr import Usd, UsdPhysics
 
-            bodies = [str(p.GetPath()) for p in Usd.PrimRange(stage.GetPrimAtPath(arm["root"]))
-                      if p.HasAPI(UsdPhysics.RigidBodyAPI)]
+            def rigid_bodies_under(root):
+                prim = stage.GetPrimAtPath(root)
+                if not prim.IsValid():
+                    return []
+                return [str(p.GetPath()) for p in Usd.PrimRange(prim) if p.HasAPI(UsdPhysics.RigidBodyAPI)]
+
+            bodies = rigid_bodies_under(arm["root"]) if arm is not None else []
             if cell is not None and args.ur5_contact_log:
-                bodies += [str(p.GetPath()) for p in Usd.PrimRange(stage.GetPrimAtPath(cell.prim_path))
-                           if p.HasAPI(UsdPhysics.RigidBodyAPI)]
+                bodies += rigid_bodies_under(cell.prim_path)
+            if amr is not None:
+                bodies += rigid_bodies_under(AMR_ROOT)  # 베이스 ↔ 고정 상자
             if canisters:
                 if layout["v2"] is None:
                     bodies.append(canisters[tuple(args.pick_cell)][0])
                 else:
                     bodies += [path for path, _obj in canisters.values()]
-            contact_watch = diag.watch_contacts(stage, bodies, log, lambda: sim_clock["last"],
-                                                every_s=args.contact_log_every_s,
-                                                ignore_inside=arm["root"] + "/")
+            contact_watch_bodies = list(bodies)
+            if bodies:
+                # 로봇 자기 링크끼리의 접촉은 뺀다. 팔이 없으면 뺄 것도 없다.
+                contact_watch = diag.watch_contacts(stage, bodies, log, lambda: sim_clock["last"],
+                                                    every_s=args.contact_log_every_s,
+                                                    ignore_inside=(arm["root"] + "/") if arm is not None else None)
+            else:
+                log("contact_watch off: no bodies to watch (no --robot-usd, --ur5-contact-log or --amr)")
+        # 기동 직후 한 줄. 회차가 끝나야 아는 `stop reason=` 줄과 달리 시작에서 바로 읽힌다(작전 9/21,
+        # 통합&정비 빈월드 프로필 #415 가 이 줄을 찾는다). 감시가 조용히 꺼진 회차를 여기서 가른다.
+        watched = contact_watch_bodies if contact_watch is not None else []
+        log(f"observers contact_watch={'on' if contact_watch is not None else 'off'} "
+            f"watch_bodies={len(watched)} roots={sorted({b.rsplit('/', 2)[0] for b in watched})} "
+            f"ur5={'on' if cell is not None else 'off'} amr={'on' if amr is not None else 'off'} "
+            f"m0609={'on' if arm is not None else 'off'} zones_tf={'on' if args.zones_tf else 'off'} "
+            f"hand_camera={'off' if args.no_hand_camera else 'on'}")
         def log_surface(when):
             """Review A4 "확인 실험 2": read-only belt body snapshot (attributes, composed world axes)."""
             try:
@@ -833,11 +1054,67 @@ def run(args):
             arm["home_positions"] = robot.get_joint_positions().copy()
             log(f"arm ready rail_dofs={list(arm['rail'])} mode={args.mode} "
                 f"home={common.format_values(arm['home_positions'])}")
+        if amr is not None:
+            try:
+                with common.step(log, "amr_ready"):
+                    amr.attach()
+                    amr.reset()
+                    if amr.arm_indices:
+                        # 합본 팔의 홈 관절값. 받침대의 `ur5 spawn_settled`·`home_positions=` 에 해당하는 줄이다
+                        # — 그 구성에서는 안 나오므로 여기서 낸다(비전이 params 에 넣는 값).
+                        for _ in range(args.ur5_spawn_settle_steps):
+                            world.step(render=False)
+                        names, positions, _velocities = amr.read_all()
+                        arm_home = dict(zip(names[3:], (round(v, 6) for v in positions[3:]), strict=True))
+                        log(f"amr arm_home steps={args.ur5_spawn_settle_steps} joints={arm_home} "
+                            f"(비전: 이 값을 home_joint_positions 로 쓴다. 정착 뒤 값이다)")
+            except Exception as error:  # 베이스가 안 붙어도 나머지 장면은 돈다
+                log(f"amr disabled after reset reason={type(error).__name__}: {error}; the stage still runs")
+                amr = None
         if cell is not None:
             try:
                 with common.step(log, "ur5_ready"):
                     cell.ready(refill.log_dofs)
+                    if args.ur5_spawn_ready:
+                        # K4·K6 선행(비전·작전 9/21): --mode ros 에서 아무도 팔을 ready 로 보내지 않아 0 자세로
+                        # 선다. 팔 노드의 arm/at_home 은 관절값과 home_joint_positions 의 차(0.05 rad)로 정해지고,
+                        # 주행은 at_home=true 없이 GoToZone 을 전부 거부한다(계약 5절). 스폰 자세 = ready 자세여야
+                        # 둘이 같이 풀린다.
+                        solved, written = cell.spawn_at(args.ur5_ready)
+                        log(f"ur5 spawn_ready solved={solved} tcp={common.format_values(args.ur5_ready)} "
+                            f"written={ {k: round(v, 6) for k, v in written.items()} }")
+                        if not solved:
+                            log("WARN ur5 spawn_ready IK failed; the arm stays at the USD pose (0 자세)")
+                        else:
+                            # 비전이 params 에 넣을 값을 고를 수 있게 **세 지점**을 찍는다(비전 9/21):
+                            # 쓴 값(IK) · 한 스텝 뒤(직후) · 정착 뒤. 중력 처짐이 있으면 셋이 다르고,
+                            # 직후와 정착이 0.05 rad 넘게 벌어지면 arm/at_home 이 false 가 되어
+                            # 주행이 GoToZone 을 전부 거부한다.
+                            def read_joints():
+                                positions = cell.robot.get_joint_positions()
+                                return {name: float(positions[cell.robot.get_dof_index(name)]) for name in written}
+
+                            def spread(a, b):
+                                return max((abs(a[n] - b[n]) for n in a), default=0.0)
+
+                            world.step(render=False)
+                            immediate = read_joints()
+                            dt = world.get_physics_dt()
+                            for _ in range(args.ur5_spawn_settle_steps):
+                                world.step(render=False)
+                            settled = read_joints()
+                            sag = spread(immediate, settled)
+                            log(f"ur5 spawn_immediate joints={ {k: round(v, 6) for k, v in immediate.items()} } "
+                                f"vs_written_rad={spread(written, immediate):.6f}")
+                            log(f"ur5 spawn_settled steps={args.ur5_spawn_settle_steps} "
+                                f"sim_s={args.ur5_spawn_settle_steps * dt:.3f} "
+                                f"joints={ {k: round(v, 6) for k, v in settled.items()} } "
+                                f"sag_rad={sag:.6f} at_home_tol=0.05 "
+                                f"{'WARN sag exceeds the at_home tolerance' if sag > 0.05 else 'ok'}")
                     cell.home_positions = cell.robot.get_joint_positions().copy()
+                    log(f"ur5 home_positions={common.format_values(cell.home_positions)} "
+                        f"spawn_ready={'on' if args.ur5_spawn_ready else 'off'} "
+                        f"(비전: 이 값을 home_joint_positions 로 쓴다)")
             except common.StepError as error:
                 log(f"ur5 disabled after reset reason={error}; continuing without the UR5")
                 cell = None
@@ -852,18 +1129,145 @@ def run(args):
                  "reset_due": None, "reset_epoch": None, "demo_orders": None, "demo_count": 0,
                  "pick_notices_ignored_ur5": 0, "obs_mode": obslib.MODE_SIM_SENSOR, "obs_zone": obslib.ZONE_UNKNOWN}
         physics_steps = obslib.StepCounter()  # one counter for every Isaac observation seq (belt now, gripper next)
+
+        # ---- K4·K5 참값 센서 (--sim-sensors). 스텁이 아니라 센서다: 판정 영역 안에 실제로 있는 것만 낸다.
+        sensors_on = args.sim_sensors and ros is not None
+        sensor_beds = {bed: sorted(patients)[0] for bed, patients in bed_patients(args).items()}
+        sensor_frame = args.ur5_base_frame or sensorlib_frame_default()
+        if sensors_on:
+            log(f"sim_sensors on pouches={bridge.POUCHES}@{sensorlib.POUCHES_HZ:g}Hz "
+                f"tag_reads={bridge.TAG_READS}@{sensorlib.TAG_READS_HZ:g}Hz "
+                f"cabinet={bridge.CABINET}@{sensorlib.CABINET_HZ:g}Hz frame={sensor_frame} "
+                f"beds={sensor_beds} amr={'on' if args.amr else 'off (태그를 내지 않는다)'}")
+
+        def belt_end_xy():
+            """벨트 끝의 월드 xy. 구역 값과 같은 출처를 쓴다."""
+            return (1.35 + args.belt_length, args.belt_start[1])
+
+        def pouch_speed(obj):
+            """봉투의 선속도 크기. 못 읽으면 None(그때는 막지 않는다 — 진단이 센서를 멈추면 안 된다)."""
+            try:
+                velocity = obj.get_linear_velocity()
+                if velocity is None:
+                    return None
+                return float(sum(float(v) * float(v) for v in velocity)) ** 0.5
+            except Exception:
+                return None
+
+        def pouch_detections():
+            """지금 벨트 끝이나 상판 칸에 **실제로 있는** 봉투만. 들고 있는 것은 어느 쪽도 아니라 빠진다."""
+            found = []
+            end = belt_end_xy()
+            # **빌드 값이 아니라 지금 자리**를 읽는다 — K2b 로 상판이 베이스 위로 가면 둘이 갈린다.
+            if cell is not None:
+                slots = cell.slot_centres()
+            elif amr is not None and amr_slots:
+                # 합본 상판: 칸이 베이스와 함께 움직인다. **지금 자세**로 세계 좌표를 만든다 —
+                # 빌드 때 굳히면 AMR 이 움직인 뒤 "칸 안인가" 판정이 그만큼 틀린다(조용히).
+                slots = amr.slots_in_world(amr_slots)
+            else:
+                slots = []
+            for index, order_id in sorted(pool.in_use.items()):
+                obj = pool_objects[index]
+                position, quat = obj.get_world_pose()
+                world = tuple(float(v) for v in position)
+                speed = pouch_speed(obj)
+                if speed is not None and speed > sensorlib.POUCH_STILL_SPEED:
+                    # **아직 굴러가는 봉투는 내지 않는다.** 센서 영역이 정지 구역보다 넓어 0.667 s 먼저
+                    # 잡히는데, 팔이 그 자세로 풀면 봉투가 실제로 서는 자리와 0.10 m 어긋난다(lap5).
+                    moving_warn.log(f"pouch detection held order_id={order_id} speed={speed:.4f} "
+                                    f"limit={sensorlib.POUCH_STILL_SPEED} (아직 움직인다)")
+                    continue
+                in_zone = sensorlib.in_belt_end(world, end)
+                if not in_zone:
+                    # 합본은 트레이라 받는 상자가 다르다 — 칸 벽이 없어 **자리 간격**이 경계를 정한다.
+                    accept = roomlib.TRAY["slot_accept"] if args.amr_combined else ROOM["deck_slot_size"]
+                    in_zone = any(sensorlib.in_slot(world, slot, accept) for slot in slots)
+                    # **놓기 오차를 잰다.** 비전의 최악 예산(야코비안 0.060 + 낙하 산포 0.04 = 0.10)이
+                    # 받는 상자 ±0.09 를 넘는데, 그건 상한이지 실측이 아니다. 넓히거나 공차를 조이기 전에
+                    # **회차에서 한 번 재면** 어느 쪽이 맞는지 갈린다. 빗나가서 버려진 봉투도 여기 찍힌다.
+                    if slots and speed is not None and speed <= sensorlib.POUCH_STILL_SPEED:
+                        near = min(slots, key=lambda c: math.dist(world[:2], c[:2]))
+                        gap = math.dist(world[:2], near[:2])
+                        if gap <= 0.30:
+                            place_log.log(f"pouch placed order_id={order_id} in_slot={in_zone} "
+                                          f"offset_xy={gap:.4f} d=({world[0] - near[0]:+.4f}, "
+                                          f"{world[1] - near[1]:+.4f}) dz={world[2] - near[2]:+.4f} "
+                                          f"accept_half={accept[0] / 2.0} "
+                                          f"(비전 상한 0.10 대 실측. 넘으면 arrival_tolerance_rad 를 조인다)")
+                if not in_zone:
+                    continue
+                if amr is not None and args.amr_combined:
+                    # 합본: 밑동이 **움직이고 축이 Rz(pi)** 다. 뺄셈만 하면 받침대 때와 같은 숫자가 나가고
+                    # 프레임 이름만 합본 것이라 아무도 못 알아챈다(회차 lap2).
+                    in_base = amr.world_to_arm_base(world)
+                    if in_base is None:
+                        continue
+                else:
+                    in_base = sensorlib.to_base(world, args.ur5_base)
+                found.append(sensorlib.detection(order_id, in_base, sensorlib.wxyz_to_xyzw(quat)))
+            return found
+
+        def pouches_payload():
+            return sensorlib.pouches_message(sim_now(), state["epoch"], sensor_frame, pouch_detections())
+
+        def cabinet_payloads():
+            """보관함마다 (참값 메시지). **이벤트가 아니라 자세로 본다** — 계약 145–150줄의 평가 전용 관측이다.
+
+            `stub_sim` 은 팔의 `POUCH_PLACED` **주장**을 받아 지어냈다(#444 F03). 그것과 달리 여기서는
+            봉투가 실제로 그 부피 안에 있는지만 본다. **true→false 도 낸다**(미끄러져 나가면, #444 F04).
+            """
+            out = []
+            size = roomlib.WARD["cabinet_size"]
+            for zone in sensor_beds:
+                pose = (layout["zones"] or {}).get(f"{zone}/cabinet")
+                if pose is None:
+                    continue
+                found = ""
+                for index, order_id in sorted(pool.in_use.items()):
+                    position, _quat = pool_objects[index].get_world_pose()
+                    if sensorlib.in_cabinet(tuple(float(v) for v in position), pose[:3], size):
+                        found = order_id
+                        break
+                out.append(sensorlib.cabinet_message(sim_now(), state["epoch"], f"{zone}/cabinet",
+                                                     found, bool(found)))
+            return out
+
+        def tag_payload():
+            """AMR 이 **실제로 서 있는** 침상의 인식표. 어디에도 안 서 있거나 풀에 없는 침상이면 None."""
+            positions, _velocities = amr.read()
+            if positions is None:
+                return None
+            # 후보를 **침상으로 좁힌다.** 안 좁히면 가장 가까운 것이 `load`·`dock_1` 로 나와 침상 앞인데도
+            # 아무것도 안 내는 경우가 생긴다(둘은 0.60 m 밖에 안 떨어져 있다).
+            candidates = {zone: pose for zone, pose in (layout["zones"] or {}).items() if zone in sensor_beds}
+            zone_id = sensorlib.parked_zone(positions, candidates,
+                                            sensorlib.TAG_READ_RADIUS, roomlib.ZONE_TOL["tol_yaw"])
+            patient = sensor_beds.get(zone_id)
+            if zone_id is None or patient is None:
+                return None
+            return sensorlib.tag_message(sim_now(), state["epoch"], sensor_frame, zone_id,
+                                         sensorlib.patient_tag(patient))
         pouch_motion = obslib.MotionTracker(args.settle_speed, args.settle_time_s)
         gripper_gate = obslib.GripperCommandGate()  # --gripper-command-seq
         state["gripper_bool_ignored"] = 0
 
+        # 준비 줄. **어떤 구성에서도, 실패한 조각이 있어도 반드시 나온다** — 프로필이 이 줄을 기다린다
+        # (통합&정비 9/21). `timeline_event type=PLAY` 는 스폰·센서가 붙기 전에 나오고,
+        # `ur5 spawn_settled` 는 IK 가 풀렸을 때만 나온다. 그래서 둘 다 준비 줄로 못 쓴다.
+        log(f"stage ready ur5={'on' if cell is not None else 'off'} amr={'on' if amr is not None else 'off'} "
+            f"m0609={'on' if arm is not None else 'off'} sim_sensors={'on' if sensors_on else 'off'} "
+            f"zones_tf={'on' if args.zones_tf else 'off'} "
+            f"spawn_ready={'on' if args.ur5_spawn_ready else 'off'} mode={args.mode}")
         log(f"start mode={args.mode} isaac={clock.isaac_version_string()} belt_start={args.belt_start} "
             f"length={args.belt_length} width={args.belt_width} yaw={args.belt_yaw} speed={args.belt_speed} "
             f"end_zone={args.end_zone} seed={args.seed} spawn_along={args.spawn_along} "
             f"spawn_lateral={args.spawn_lateral} spawn_yaw={args.spawn_yaw} pouch_size={args.pouch_size} "
             f"order_pool={args.order_pool or 'any ord-NNNN'} room={not args.no_room} "
             f"reset_fail={args.reset_fail} reset_delay_s={args.reset_delay_s}")
-        print(clock.format_start_line(clock.isaac_version_string(), clock.environment_summary(os.environ),
-                                      world.get_physics_dt(), world.get_rendering_dt(), args.rate), flush=True)
+        refill.write_line(clock.format_start_line(clock.isaac_version_string(),
+                                                  clock.environment_summary(os.environ), world.get_physics_dt(),
+                                                  world.get_rendering_dt(), args.rate))
 
         def sim_now():
             value = clock.read_graph_sim_time()
@@ -1044,6 +1448,11 @@ def run(args):
                 if getattr(cell, "home_positions", None) is not None:
                     trace.mark("ur5.set_joint_positions")
                     cell.robot.set_joint_positions(cell.home_positions)
+            if amr_suction is not None:
+                amr_suction.suck(False, None)
+            if amr is not None:  # K2: 3축을 출발 자세로. 속도 드라이브라 위치를 직접 쓴다
+                trace.mark("amr.reset")
+                amr.reset()
             for index in range(args.pouch_pool):  # teleport, never delete (PouchPool)
                 park(index)
             pool.release_all()
@@ -1069,7 +1478,8 @@ def run(args):
                     obj.set_linear_velocity(np.zeros(3))
                     obj.set_angular_velocity(np.zeros(3))
             log(f"reset scope belt=stopped pouches=parked ur5={'home' if cell is not None else '-'} "
-                f"m0609_rail={'home+zero' if arm is not None else '-'} canisters={len(canisters or {})}")
+                f"m0609_rail={'home+zero' if arm is not None else '-'} canisters={len(canisters or {})} "
+                f"amr={'start' if amr is not None else '-'}")
             state["epoch"] = epoch
             state["spawned"] = 0
             state["obs_mode"] = obslib.MODE_SIM_SENSOR
@@ -1618,6 +2028,9 @@ def run(args):
                 f"sim_s={sim_now() - demo['cycle_started']:.3f} next={event}")
 
         not_ready_ik = common.ThrottledLog(60)
+        arm_name_warn = common.ThrottledLog(60)
+        moving_warn = common.ThrottledLog(60)   # 굴러가는 봉투를 막은 것은 정상이라 가끔만 찍는다
+        place_log = common.ThrottledLog(5)      # 놓기 오차. 판정이 아니라 **재는** 줄이라 자주 찍는다
 
         def ur5_update():
             if cell is None:
@@ -1730,6 +2143,10 @@ def run(args):
         next_belt = started
         next_arm_states = started
         next_ur5_states = started
+        next_amr_states = started
+        next_pouches = started
+        next_tags = started
+        next_cabinet = started
         next_gripper = started
         updates = 0
         reason = "app_stopped"
@@ -1851,6 +2268,34 @@ def run(args):
                     ros_refill_update(closed)
             else:
                 selfdemo_update()
+            if amr_suction is not None:
+                amr_suction.follow()   # 붙잡은 봉투를 TCP 에 붙여 옮긴다(텔레포트 추종)
+            if amr is not None and amr_ros is not None and cell is None and amr.arm_indices:
+                # 합본의 팔: /amr_1/arm/joint_command 의 위치 목표를 같은 articulation 에 적용한다.
+                targets, closed_amr = amr_ros.take()
+                if amr_suction is not None and closed_amr is not None and closed_amr != amr_suction.holding():
+                    if closed_amr:
+                        candidates = [pool_objects[index] for index in state["carried"]]
+                        if state["pouch"] is not None and state["pouch"] not in candidates:
+                            candidates.append(state["pouch"])
+                        amr_suction.suck_nearest(candidates)
+                    else:
+                        amr_suction.suck(False, None)
+                if targets:
+                    applied, unknown = amr.apply_arm_positions(targets)
+                    if unknown:
+                        state["arm_unknown_names"] = state.get("arm_unknown_names", 0) + len(unknown)
+                        arm_name_warn.log(f"amr arm_command unknown names={sorted(unknown)} "
+                                          f"applied={applied} (계약 186절: 자기 이름만)")
+            if amr is not None and amr_ros is not None:
+                amr_ros.spin_once()
+                command, last_seen = amr_ros.take_amr()
+                wall_now = time.monotonic()
+                if command is None or amrlib.stale(last_seen, wall_now):
+                    # 계약 5절: 명령이 끊기면 0 이다. 속도 드라이브라 목표 0 이 곧 정지다.
+                    amr.apply((0.0, 0.0, 0.0), wall_now)
+                else:
+                    amr.apply(amrlib.order_command(command[0], command[1]), wall_now)
             trace.mark("world.step")
             step_world()
             updates += 1
@@ -1873,6 +2318,28 @@ def run(args):
                     ur5_ros.publish_joint_states(sim_now(), positions[cell.arm_idx], velocities[cell.arm_idx])
                     ur5_ros.publish_holding(cell.holding())
                 next_ur5_states = common.next_publish_time(next_ur5_states, now, refill.JOINT_STATES_HZ)
+            if sensors_on and now >= next_pouches:
+                ros.publish(bridge.POUCHES, bridge.encode(bridge.POUCHES, **pouches_payload()))
+                next_pouches = common.next_publish_time(next_pouches, now, sensorlib.POUCHES_HZ)
+            if sensors_on and now >= next_cabinet:
+                for payload in cabinet_payloads():
+                    ros.publish(bridge.CABINET, bridge.encode(bridge.CABINET, **payload))
+                next_cabinet = common.next_publish_time(next_cabinet, now, sensorlib.CABINET_HZ)
+            if sensors_on and amr is not None and now >= next_tags:
+                payload = tag_payload()
+                if payload is not None:  # 풀에 없는 침상 앞에서는 **아무것도 안 낸다**(fail-closed)
+                    ros.publish(bridge.TAG_READS, bridge.encode(bridge.TAG_READS, **payload))
+                next_tags = common.next_publish_time(next_tags, now, sensorlib.TAG_READS_HZ)
+            if amr is not None and amr_ros is not None and now >= next_amr_states:
+                # 계약 97줄: 한 메시지에 dummy 3 + UR5 6. 합본은 한 articulation 이라 한 번에 읽힌다.
+                # 속도는 **비우지 않고 그대로** 낸다. 0 으로 채우면 base/stopped 가 항상 참이 된다(주행 9/21).
+                names, ordered, vel = amr.read_all()
+                if ordered is not None:
+                    amr_ros.publish_amr_states(sim_now(), names, ordered, vel)
+                if amr_suction is not None:
+                    # 작성자가 0 이면 팔이 unknown 으로 시한까지 기다린다(작전 9/21, #444 F02).
+                    amr_ros.publish_holding(amr_suction.holding())
+                next_amr_states = common.next_publish_time(next_amr_states, now, amrlib.COMMAND_HZ)
             if args.gripper_command_seq and ros is not None and cell is not None and now >= next_gripper:
                 ros.publish(bridge.GRIPPER_STATE, bridge.encode(
                     bridge.GRIPPER_STATE, stamp=bridge.stamp(sim_now()),
@@ -1917,7 +2384,7 @@ def run(args):
     except Exception as exc:
         import traceback
 
-        print(f"[pharmacy_stage] error {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        refill.write_line(f"[pharmacy_stage] error {type(exc).__name__}: {exc}", sys.stderr)
         traceback.print_exc()
         exit_code = common.exit_code_for(True)
     finally:
@@ -1932,10 +2399,10 @@ def run(args):
                 if rclpy.ok():
                     rclpy.shutdown()
             except Exception as exc:  # shutdown must continue
-                print(f"[pharmacy_stage] ros close error {exc}", file=sys.stderr, flush=True)
+                refill.write_line(f"[pharmacy_stage] ros close error {exc}", sys.stderr)
         if exit_code:
-            print(f"[pharmacy_stage] exit code={exit_code} (skipping simulation_app.close(), which exits 0)",
-                  file=sys.stderr, flush=True)
+            refill.write_line(f"[pharmacy_stage] exit code={exit_code} "
+                              "(skipping simulation_app.close(), which exits 0)", sys.stderr)
             os._exit(exit_code)
         simulation_app.close()
     return exit_code

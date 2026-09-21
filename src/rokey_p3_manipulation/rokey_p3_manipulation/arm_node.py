@@ -26,6 +26,7 @@
 """
 
 import contextlib
+import math
 import threading
 import time
 
@@ -36,6 +37,7 @@ from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.duration import Duration
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time as RclTime
 from rokey_p3_interfaces.action import PickPouch, ScanTag
@@ -63,6 +65,109 @@ QOS_RELIABLE = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
 QOS_HEARTBEAT = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
                            durability=DurabilityPolicy.VOLATILE,
                            history=HistoryPolicy.KEEP_LAST, depth=1)
+def default_arm_base_frame(robot_id):
+    """`arm_base_frame` 이 비었을 때 쓰는 이름(결정 47).
+
+    `{robot_id}/base_link` 가 아니다 — 계약 420-434 절에서 그 이름은 **이동 베이스**의 프레임이고
+    (부모 `odom`, 작성자 `base_driver`), UR5 밑동은 그 아래의 다른 링크다. 같은 이름을 쓰면
+    한 child 에 부모가 둘이 된다.
+    """
+    return f'{robot_id}/ur_arm_base_link'
+
+
+#: 봉투 검출·태그 판독의 출처. `camera` 는 계약 토픽(`hand_camera/*`, perception 이 쓴다),
+#: `sim` 은 스테이지 시뮬 센서(`{ns}/sim/*`, isaac_adapter 가 옮긴다). 기본은 `camera` 다.
+SOURCE_CAMERA = 'camera'
+SOURCE_SIM = 'sim'
+SENSOR_SOURCES = (SOURCE_CAMERA, SOURCE_SIM)
+
+#: `arm_base_frame` 의 축이 팔 기구학(DH 표)의 기준축에 대해 어떻게 놓여 있나. 값은 그 사이의 z 축 회전이다.
+#:
+#: - `base`: 같다. **기본값이고 지금까지의 동작이다.**
+#: - `base_link`: UR URDF 의 루트 링크. `ur_description` 에서 `base_link` 는 DH 표의 기준인
+#:   `base` 에서 z 축으로 180° 돌아 있다. 표준 UR5 DH 표(`ur5_kinematics.UR5_DH`)는 `base` 기준이다.
+#:
+#: **왜 파라미터인가**: 프레임 *이름*은 축 방향을 말해 주지 않는다. Isaac 자산은 링크를 `base_link`
+#: 로 내고(결정 47 로 그 TF 이름이 `amr_1/ur_arm_base_link` 가 되었다) 그 축은 UR 관례를 따르는데,
+#: 팔은 자기 DH 가 `base` 기준이라는 것만 안다. 둘의 관계는 **어디에도 적혀 있지 않았다**.
+#: 실습27b 에서 팔이 봉투에서 1.25 m 떨어진 곳(x·y 부호가 뒤집힌 자리)으로 간 원인이 이것이다.
+#: 맞을 때까지 값을 흔드는 knob 이 **아니다** — 자산이 어느 관례를 쓰는지 고르는 두 갈래다.
+BASE_FRAME_CONVENTIONS = {'base': 0.0, 'base_link': math.pi}
+
+
+def base_to_kinematic(convention):
+    """`arm_base_frame` 에서 본 자세 → 기구학 기준에서 본 자세로 옮기는 4x4."""
+    matrix = np.eye(4)
+    matrix[:3, :3] = kin.rotation_z(BASE_FRAME_CONVENTIONS[convention])
+    return matrix
+
+
+#: 관례 자가 확인의 판정선. 맞는 관례면 FK 와 TF 가 손목↔DH끝 고정 오프셋(≤0.1 m 급)만큼만
+#: 남고, 틀린 관례면 팔 길이의 두 배 급으로 벌어진다. 그 사이가 이만큼 갈려야 판정한다.
+CONVENTION_NEAR_M = 0.15
+CONVENTION_FAR_M = 0.50
+
+
+def matching_convention(fk_position, tf_position):
+    """FK 와 TF 를 대조해 어느 관례가 맞는지 고른다. 못 가르면 `(None, 설명)`.
+
+    **위치만 본다.** 손목 링크 프레임과 DH 끝점 사이의 고정 변환은 자산마다 다르고
+    미리 알 수 없는데(AMR 합본에서는 항등이었지만 그것도 재서 안 값이다), 그 크기가
+    관례를 틀렸을 때의 어긋남보다 한참 작아서 가르는 데는 지장이 없다.
+    """
+    distances = {}
+    for name in BASE_FRAME_CONVENTIONS:
+        rotated = base_to_kinematic(name)[:3, :3] @ np.asarray(fk_position, dtype=float)
+        distances[name] = float(np.linalg.norm(rotated - np.asarray(tf_position, dtype=float)))
+    text = ' '.join(f'{name}={distances[name]:.3f}m' for name in sorted(distances))
+    best = min(distances, key=distances.get)
+    worst = max(distances, key=distances.get)
+    if distances[best] > CONVENTION_NEAR_M or distances[worst] < CONVENTION_FAR_M:
+        return None, text
+    return best, text
+
+
+def wrist_link_frame(robot_id, joint_names):
+    """마지막 관절 이름에서 손목 링크 TF 이름을 만든다(`*_joint` → `*_link`).
+
+    자산마다 접두가 다르다(받침대 `wrist_3_joint`, AMR 합본 `ur_arm_wrist_3_joint`).
+    `joint_names` 는 이미 자산에 맞춰 넣는 값이라 여기서 파생하면 따로 맞출 값이 안 는다.
+    """
+    name = joint_names[-1]
+    return f'{robot_id}/{name[:-len("_joint")] if name.endswith("_joint") else name}_link'
+
+
+class MoveResult:
+    """이동의 결과. 거짓이면 실패고, `outcome`·`detail` 이 **왜인지**를 말한다.
+
+    거짓/참으로만 쓰던 기존 호출부는 그대로 둬도 된다(`__bool__`). `outcome` 이 비어 있으면
+    "호출부가 알아서 정하라"는 뜻이고(지금까지의 IK 실패·취소가 그렇다), 채워져 있으면
+    그 값으로 닫아야 한다.
+    """
+
+    __slots__ = ('ok', 'outcome', 'detail')
+
+    def __init__(self, ok, outcome=None, detail=''):
+        self.ok, self.outcome, self.detail = bool(ok), outcome, detail
+
+    def __bool__(self):
+        return self.ok
+
+
+def arrival_problem(joint_names, target, actual, tolerance):
+    """도달 못 한 관절 중 제일 많이 남은 것을 한 줄로. 다 들어왔으면 None.
+
+    한 줄로 갈리는 것이 목적이다 — 실습29b 에서 팔이 벽에 막혀 절반만 갔는데 노드가
+    "이동 성공" 으로 넘어가 흡착을 켰고, 결과가 `grasp_failed` 로 닫혔다. **움직임 실패가
+    흡착 실패로 보고되어** 원인 규명이 엉뚱한 곳을 봤다.
+    """
+    gaps = [(abs(float(a) - float(t)), name, float(t), float(a))
+            for name, t, a in zip(joint_names, target, actual, strict=False)]
+    gap, name, want, got = max(gaps)
+    if gap <= tolerance:
+        return None
+    return f'이동 미도달: {name} 목표 {want:+.4f} 실제 {got:+.4f} (남음 {gap:.4f} rad)'
+
 QOS_SENSOR = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT,
                         durability=DurabilityPolicy.VOLATILE,
                         history=HistoryPolicy.KEEP_LAST, depth=5)
@@ -145,14 +250,70 @@ class ArmNode(Node):
         # 홈 자세: USD 영점을 기본값으로 둔다. 실제 홈 자세는 도킹 자세에서
         # 벨트 끝에 닿는 자세로 마스터에서 측정해 이 파라미터에 넣는다.
         self.declare_parameter('home_joint_positions', [0.0] * 6)
+        # 홈↔작업 사이에 끼우는 경유 자세(관절 여섯). 비면 끔 = 지금 동작(직선 한 구간).
+        # `move_to` 의 경로는 충돌을 모른다. 양 끝이 비어도 사이가 막힐 수 있다 — 실습29b 는
+        # 조제실 벽, lap3 은 위팔이 **제 상판 3번 칸 벽**까지 0.010 m 였다.
+        # 한 점을 끼우면 그 구간을 비껴간다. 부수 효과가 하나 더 있는데 lap3 에서는 그쪽이 본질이다:
+        # `solve_ik` 는 **현재 자세에 가장 가까운** 해를 고르므로(`ur5_kinematics.solve_ik` 규칙 3·4)
+        # 경유 자세가 다음 해의 씨앗이 되어 **어느 가지로 풀릴지**도 바꾼다.
+        # 경로 계획기가 아니다. 값은 마스터에서 확인한 것만 넣는다.
+        # **기본값을 주지 않고 형만 선언한다.** 빈 리스트를 기본값으로 주면 rclpy 가 그것을
+        # BYTE_ARRAY 로 추론하고, `ParameterDescriptor(type=...)` 로도 그 추론을 이기지 못한다
+        # (lap6 에서 노드가 죽었고, 맥마클2 가 Jazzy rclpy 최소 노드로 둘 다 확인했다).
+        # 형만 선언하면 값이 없을 때 "미초기화" 가 되므로, 읽는 쪽에서 그것을 끔으로 받는다.
+        self.declare_parameter('via_joint_positions', Parameter.Type.DOUBLE_ARRAY)
         self.declare_parameter('home_tolerance_rad', 0.05)
         # 기본값은 Isaac 자산 한계다(elbow 만 ±π). 제원(±2π)만 믿고 푼 해는 자산에서 잘린다.
         self.declare_parameter('joint_limits_low', [low for low, _ in kin.UR5_ASSET_LIMITS])
         self.declare_parameter('joint_limits_high', [high for _, high in kin.UR5_ASSET_LIMITS])
         self.declare_parameter('command_rate_hz', 20.0)
         self.declare_parameter('max_joint_speed', 0.5)
+        # 보낸 궤적점이 실제로 도달했는지 본다. **기본 켬**(작전 결정 9/21).
+        # 끄면 예전 동작(개루프: 점을 다 내보내면 성공)이다. 실습29b 에서 팔이 벽에 막혀
+        # 절반만 갔는데 노드가 성공으로 넘어가 흡착을 켰고 결과가 `grasp_failed` 로 닫혔다.
+        # 그 값은 **틀린 정보**였고, 없는 것보다 나빴다.
+        self.declare_parameter('arrival_check_enabled', True)
+        # 도달로 볼 관절 공차. `home_tolerance_rad` 와 같은 급으로 둔다(같은 종류의 판정이다).
+        self.declare_parameter('arrival_tolerance_rad', 0.05)
+        # 마지막 궤적점을 낸 뒤 도달을 기다리는 시간. 명령 자체가 `max_joint_speed` 로 이미
+        # 속도를 맞춰 나가므로 남는 것은 드라이브 지연뿐이다. 2.0 s = 20 Hz 에서 40 주기다.
+        # 막혀 있으면 이 시간이 지나야 알 수 있으니, 길게 잡으면 그만큼 늦게 안다.
+        self.declare_parameter('arrival_timeout_s', 2.0)
+        # 팔 기구학의 기준 프레임. 비면 `{robot_id}/ur_arm_base_link`(결정 47) 로 채운다.
+        # 모든 TF 조회(`deck_slot_*`·`<zone>/cabinet`·검출 자세·`<zone>/tag`)가 이 하나를 쓴다.
+        # 이름이 `base_link` 가 아닌 이유: 계약 420-434 절에서 `{robot_id}/base_link` 는
+        # **이동 베이스**의 프레임(부모 `odom`, 작성자 `base_driver`)이다. UR5 밑동은 그 아래의 다른 링크다.
         self.declare_parameter('arm_base_frame', '')
+        # 그 프레임의 축이 DH 기준축과 어떻게 놓였나. `BASE_FRAME_CONVENTIONS` 주석을 읽고 고른다.
+        # 기본 `base` 는 지금 동작이다. Isaac UR5 자산은 `base_link` 다(실습27b 에서 확인).
+        self.declare_parameter('arm_base_frame_convention', 'base')
+        # 기동 때 자기 FK 와 손목 링크 TF 로 위 값을 **스스로 확인**한다(작전 지시 9/21).
+        # 받침대(27b)·AMR 합본(lap4) 둘 다 ⑤ 가 프레임 180° 로 끊겼고, 값을 말로 맞추는 한
+        # 또 난다. 파라미터와 다르면 기동을 거부한다. TF·관절값이 안 오면 판정하지 않는다.
+        self.declare_parameter('arm_base_frame_check', True)
+        self.declare_parameter('arm_base_frame_check_tries', 40)   # 0.5 s × 40 = 20 s
+        # 대조에 쓸 손목 링크 TF. 비우면 `joint_names` 의 마지막 관절에서 만든다.
+        self.declare_parameter('wrist_link_frame', '')
         self.declare_parameter('deck_slot_frame_prefix', '')
+        # 칸 프레임 번호의 시작. 프레임 이름은 `{prefix}{target_slot + base}` 다.
+        # 기본 0 은 지금 동작(`PickPouch.target_slot` 을 그대로 쓴다)이다.
+        # Isaac 스테이지는 `deck_slot_1..N` 로 내므로(1 부터, `p3sim/sensors.py`) 그 경로에서는 1 로 켠다.
+        # 계약 3절이 기준을 말하지 않아 결정 28 이 열려 있다 — 결정이 나오면 기본값을 바꾼다.
+        self.declare_parameter('deck_slot_frame_base', 0)
+        # 상판 칸에서 집을 때 검출 대신 칸 TF 로 파지 자세를 만든다(K5 전달 v0, opt-in).
+        # 기본 false = 지금 동작(종류와 무관하게 `PouchDetection` 을 기다린다).
+        # 켜는 이유: v0 전달은 YOLO·봉투 QR 이 아직 없어 검출을 낼 주체가 없다.
+        # 봉투는 칸 바닥 윗면(= `deck_slot_*` 원점)에 얹혀 있으므로 흡착면 목표는 원점 + 봉투 두께다.
+        self.declare_parameter('deck_pick_from_frame', False)
+        # 봉투 두께 m. `deck_pick_from_frame` 의 파지 높이와 같은 기하를 쓴다
+        # (`place_z_offset_m` = rest_gap + 이 값). 스테이지 `--pouch-size` 의 z 와 같아야 한다.
+        self.declare_parameter('pouch_height_m', 0.01)
+        # 봉투 검출·태그 판독을 어디서 받나. 기본 `camera` 는 지금 동작(계약 토픽 `hand_camera/*`).
+        # `sim` 은 스테이지의 시뮬 센서(`{ns}/sim/*`)를 쓴다. 계약 토픽의 작성자를 둘로 만들지 않으려고
+        # 토픽을 나눈다. `scan_tag_source=sim` 이면 팔을 움직이지 않으므로 `tag_standoff_m`·`tool_frame`
+        # 이 필요 없다.
+        self.declare_parameter('pouch_source', SOURCE_CAMERA)
+        self.declare_parameter('scan_tag_source', SOURCE_CAMERA)
         # `<zone>/cabinet` 프레임. `PickPouch` goal 에 zone_id 가 없어서 파라미터로 받는다.
         # 계약 10절 v1.1 에 `string zone_id` 가 들어오면 goal 에서 읽도록 바꾼다.
         self.declare_parameter('cabinet_frame', '')
@@ -183,6 +344,12 @@ class ArmNode(Node):
         self._robot_id = self.get_parameter('robot_id').value
         self._joint_names = list(self.get_parameter('joint_names').value)
         self._home = np.asarray(self.get_parameter('home_joint_positions').value, dtype=float)
+        # 형만 선언했으므로 값이 없으면 "미초기화" 다. `get_parameter` 는 그때 예외를 내므로
+        # `get_parameter_or` 로 받고, 값이 비었으면(미초기화든 빈 배열이든) 끔으로 본다.
+        via = list(self.get_parameter_or('via_joint_positions').value or [])
+        if via and len(via) != 6:
+            raise ValueError(f'via_joint_positions 는 비우거나 6개다: {len(via)}개')
+        self._via = np.asarray(via, dtype=float) if via else None
         self._home_tolerance = float(self.get_parameter('home_tolerance_rad').value)
         # 파라미터가 자산보다 넓으면 좁힌다. 넓히는 방향으로는 덮이지 않는다(계약과 무관한 자산 사실).
         self._limits = kin.intersect_limits(
@@ -190,10 +357,33 @@ class ArmNode(Node):
                       self.get_parameter('joint_limits_high').value, strict=False)))
         self._command_rate_hz = float(self.get_parameter('command_rate_hz').value)
         self._max_joint_speed = float(self.get_parameter('max_joint_speed').value)
+        self._arrival_check = bool(self.get_parameter('arrival_check_enabled').value)
+        self._arrival_tolerance = float(self.get_parameter('arrival_tolerance_rad').value)
+        self._arrival_timeout = float(self.get_parameter('arrival_timeout_s').value)
         self._arm_base_frame = (self.get_parameter('arm_base_frame').value
-                                or f'{self._robot_id}/base_link')
+                                or default_arm_base_frame(self._robot_id))
+        self._base_convention = self.get_parameter('arm_base_frame_convention').value
+        if self._base_convention not in BASE_FRAME_CONVENTIONS:
+            raise ValueError(f'arm_base_frame_convention 은 '
+                             f'{sorted(BASE_FRAME_CONVENTIONS)} 중 하나다: {self._base_convention!r}')
+        self._base_to_kinematic = base_to_kinematic(self._base_convention)
+        self._convention_check = bool(self.get_parameter('arm_base_frame_check').value)
+        self._convention_max_tries = int(self.get_parameter('arm_base_frame_check_tries').value)
+        self._convention_tries = 0
+        self._convention_timer = None
+        self._wrist_frame = (self.get_parameter('wrist_link_frame').value
+                             or wrist_link_frame(self._robot_id, self._joint_names))
         self._deck_slot_prefix = (self.get_parameter('deck_slot_frame_prefix').value
                                   or f'{self._robot_id}/deck_slot_')
+        self._deck_slot_base = int(self.get_parameter('deck_slot_frame_base').value)
+        self._deck_pick_from_frame = bool(self.get_parameter('deck_pick_from_frame').value)
+        self._pouch_source = self._sensor_source('pouch_source')
+        self._scan_tag_source = self._sensor_source('scan_tag_source')
+        if self._deck_pick_from_frame and self._pouch_source == SOURCE_SIM:
+            # 둘 다 켜면 `deck_pick_from_frame` 이 먼저 걸려 **센서를 조용히 무시한다**. 그쪽이 더 나쁘다.
+            raise ValueError('deck_pick_from_frame 과 pouch_source=sim 은 둘 중 하나만 켠다. '
+                             'sim 센서가 칸과 자세를 주므로 칸 TF 우회가 필요 없다')
+        self._pouch_height = float(self.get_parameter('pouch_height_m').value)
         self._cabinet_frame = self.get_parameter('cabinet_frame').value
         self._pick_timeout = float(self.get_parameter('pick_timeout_s').value)
         self._detection_timeout = float(self.get_parameter('detection_timeout_s').value)
@@ -286,12 +476,12 @@ class ArmNode(Node):
         self.create_subscription(Bool, f'{namespace}/base/stopped',
                                  self._on_base_stopped, QOS_HEARTBEAT,
                                  callback_group=self._callbacks)
-        self.create_subscription(PouchDetectionArray, f'{namespace}/hand_camera/pouches',
-                                 self._on_pouches, QOS_DETECTIONS,
-                                 callback_group=self._callbacks)
-        self.create_subscription(TagRead, f'{namespace}/hand_camera/tag_reads',
-                                 self._on_tag_read, QOS_RELIABLE,
-                                 callback_group=self._callbacks)
+        self._pouch_topic = self._sensor_topic(self._pouch_source, namespace, 'pouches', 'pouches')
+        self._tag_topic = self._sensor_topic(self._scan_tag_source, namespace, 'tag_reads', 'tag_reads')
+        self.create_subscription(PouchDetectionArray, self._pouch_topic, self._on_pouches,
+                                 QOS_DETECTIONS, callback_group=self._callbacks)
+        self.create_subscription(TagRead, self._tag_topic, self._on_tag_read,
+                                 QOS_RELIABLE, callback_group=self._callbacks)
         self.create_subscription(Event, '/events', self._on_event, QOS_LATCHED_EVENTS,
                                  callback_group=self._callbacks)
         self.create_subscription(BeltState, '/pharmacy/belt', self._on_belt,
@@ -316,9 +506,67 @@ class ArmNode(Node):
 
         self.get_logger().info(
             f'arm up. robot={self._robot_id} base_frame={self._arm_base_frame} '
-            f'joints={self._joint_names}')
+            f'convention={self._base_convention} joints={self._joint_names}')
+        # L3 판정선: **어느 토픽을 보고 있는지**가 로그에 있어야 한다. 출처가 틀리면 증상이
+        # "검출이 안 온다"(= not_detected)로만 보여서 설정 문제와 센서 문제가 구별되지 않는다.
+        self.get_logger().info(
+            f'arm sensors. pouches={self._pouch_topic} ({self._pouch_source}) '
+            f'tag_reads={self._tag_topic} ({self._scan_tag_source}) '
+            f'deck_pick_from_frame={self._deck_pick_from_frame}')
+        if self._convention_check:
+            self._convention_timer = self.create_timer(
+                0.5, self._check_convention_once, callback_group=self._callbacks)
+
+    def _check_convention_once(self):
+        """기동 때 한 번, 자기 FK 와 TF 로 `arm_base_frame_convention` 을 **스스로 확인**한다.
+
+        받침대(실습27b)와 AMR 합본(lap4) 둘 다 ⑤ 가 프레임 180° 로 끊겼다. 값을 말로 맞추는
+        한 같은 회차를 또 쓴다. 관절값과 손목 링크 TF 가 둘 다 들어오면 그 자리에서 갈린다.
+
+        파라미터와 다르면 **기동을 거부한다**(작전 지시). 재료가 아직 없으면 판정하지 않고
+        다음 주기에 다시 본다 — 못 본 것은 틀린 것과 다르다.
+        """
+        joints = self.joint_positions()
+        pose = self.lookup_pose(self._arm_base_frame, self._wrist_frame)
+        if joints is None or pose is None:
+            self._convention_tries += 1
+            if self._convention_tries == self._convention_max_tries:
+                self.get_logger().warn(
+                    f'관례 자가 확인을 못 했다(관절값={joints is not None} '
+                    f'TF {self._arm_base_frame}→{self._wrist_frame}={pose is not None}). '
+                    f'파라미터 {self._base_convention!r} 를 그대로 믿고 간다 — 확인된 값이 아니다.')
+                self._convention_timer_done()
+            return
+        self._convention_timer_done()
+        got, detail = matching_convention(kin.forward_kinematics(joints)[:3, 3], pose[:3, 3])
+        if got is None:
+            raise ValueError(f'arm_base_frame_convention 을 가릴 수 없다({detail}). '
+                             f'FK 도 TF 도 맞지 않는다 — joint_names·arm_base_frame·DH·자산을 본다')
+        if got != self._base_convention:
+            raise ValueError(f'arm_base_frame_convention 이 {self._base_convention!r} 인데 '
+                             f'자산은 {got!r} 다({detail}). 그대로 돌면 팔이 반대편을 집는다')
+        self.get_logger().info(f'관례 확인. arm_base_frame_convention={got} ({detail})')
+
+    def _convention_timer_done(self):
+        """한 번 판정했으면 타이머를 멈춘다."""
+        self._convention_check = False
+        if self._convention_timer is not None:
+            self._convention_timer.cancel()
+            self._convention_timer = None
 
     # ---- 수신 ----------------------------------------------------------
+
+    def _sensor_source(self, name):
+        """`pouch_source`·`scan_tag_source` 를 읽고 검사한다. 모르는 값은 거부한다."""
+        value = str(self.get_parameter(name).value)
+        if value not in SENSOR_SOURCES:
+            raise ValueError(f'{name} 은 {SENSOR_SOURCES} 중에서다: {value!r}')
+        return value
+
+    def _sensor_topic(self, source, namespace, camera_name, sim_name):
+        """출처에 맞는 토픽 이름. `sim` 은 계약 토픽을 쓰지 않는다(작성자가 둘이 되면 안 된다)."""
+        return (f'{namespace}/hand_camera/{camera_name}' if source == SOURCE_CAMERA
+                else f'{namespace}/sim/{sim_name}')
 
     def _on_joint_states(self, msg):
         """UR5 6개만 뽑는다. 이름이 없으면 무시한다(dummy 조인트가 섞여 온다)."""
@@ -326,9 +574,15 @@ class ArmNode(Node):
         try:
             values = np.array([index[name] for name in self._joint_names], dtype=float)
         except KeyError:
-            self.get_logger().warn(
-                f'joint_states 에 UR5 관절이 없다. 기대: {self._joint_names}, 받음: {list(msg.name)}',
-                throttle_duration_sec=5.0)
+            # 같은 토픽에 다른 발행자가 섞인다(베이스 3관절 20 Hz 등). 남의 메시지를 건너뛰는 것은
+            # 정상이라 **조용히** 넘긴다 — WARN 으로 찍으면 한 바퀴 내내 로그를 덮어 **진짜 고장을 가린다**.
+            # 진짜 문제(UR5 값이 stale)일 때만 아래에서 한 번 경고한다.
+            self.get_logger().debug(
+                f'joint_states 에 UR5 관절이 없어 건너뛴다. 받음: {list(msg.name)}')
+            if self.joint_positions() is None:
+                self.get_logger().warn(
+                    f'UR5 관절값이 stale 이다(기대: {self._joint_names}, 마지막 메시지: {list(msg.name)}).',
+                    throttle_duration_sec=5.0)
             return
         with self._lock:
             self._joints.update(values)
@@ -612,20 +866,48 @@ class ArmNode(Node):
         return False
 
     def move_to(self, target_joints, cancelled=None):
-        """관절 공간 직선 경로를 궤적 점마다 낸다. 계약 2.1절 "궤적 점마다"."""
+        """관절 공간 직선 경로를 궤적 점마다 낸다. 계약 2.1절 "궤적 점마다".
+
+        **경로가 충돌을 피하지 않는다.** 양 끝이 비어 있어도 사이가 막혀 있을 수 있다
+        (실습29b: 홈도 목표도 벽 밖인데 그 사이가 조제실 벽을 지났다). 그래서 보낸 뒤에
+        도달을 확인한다 — 막힌 것을 여기서 잡지 못하면 다음 단계가 그 실패를 제 이름으로
+        보고한다.
+        """
         current = self.joint_positions()
         if current is None:
-            return False
+            return MoveResult(False, detail='관절값이 없다')
         step = max(1e-3, self._max_joint_speed / max(1.0, self._command_rate_hz))
         period = 1.0 / max(1.0, self._command_rate_hz)
         for point in kin.interpolate_joint_path(current, target_joints, step):
             if cancelled is not None and cancelled():
-                return False
+                return MoveResult(False)
             if not self.send_joint_command(point):
-                return False
+                return MoveResult(False)
             if not self.wait(period, cancelled):
-                return False
-        return True
+                return MoveResult(False)
+        return self._wait_for_arrival(target_joints, cancelled)
+
+    def _wait_for_arrival(self, target_joints, cancelled):
+        """마지막 궤적점을 낸 뒤 실제로 도달했는지 본다. 끄면 예전 동작(항상 성공)이다."""
+        if not self._arrival_check:
+            return MoveResult(True)
+        limit = self.sim_now() + self._arrival_timeout
+        problem = '관절값이 없다'
+        while True:
+            current = self.joint_positions()
+            if current is not None:
+                problem = arrival_problem(self._joint_names, target_joints, current,
+                                          self._arrival_tolerance)
+                if problem is None:
+                    return MoveResult(True)
+            if cancelled is not None and cancelled():
+                return MoveResult(False)
+            if self.sim_now() >= limit:
+                self.get_logger().warn(f'{problem} — {self._arrival_timeout:.1f} s 기다렸다. '
+                                       '경로가 막혔는지 본다(계약 7절 timeout).')
+                return MoveResult(False, perm.OUTCOME_TIMEOUT, problem)
+            if not self.wait(0.05, cancelled):
+                return MoveResult(False)
 
     def move_home(self, cancelled=None):
         """홈으로. 도착하면 ARM_HOME 이벤트를 낸다."""
@@ -678,15 +960,19 @@ class ArmNode(Node):
             time.sleep(0.01)
 
     def move_to_pose(self, target, cancelled=None):
-        """목표 자세를 IK 로 풀어서 간다. 못 풀면 False."""
+        """목표 자세를 IK 로 풀어서 간다. 반환은 `MoveResult` 다(실패면 거짓).
+
+        IK 가 못 푼 것과 풀었는데 못 간 것은 다른 실패다. 앞은 `outcome` 을 비워 호출부가
+        정하게 두고(예전 그대로), 뒤는 `move_to` 가 `timeout` 으로 채워 준다.
+        """
         seed = self.joint_positions()
         if seed is None:
-            return False
+            return MoveResult(False, detail='관절값이 없다')
         result = kin.solve_ik(target, seed, home=self._home, limits=self._limits)
         if not result.ok:
             self.get_logger().warn(
                 f'IK 실패. 위치오차 {result.position_error:.4f} m, 회전오차 {result.rotation_error:.4f} rad')
-            return False
+            return MoveResult(False)
         return self.move_to(result.joints, cancelled)
 
     def lookup_pose(self, parent_frame, child_frame, stamp=None):
@@ -705,9 +991,33 @@ class ArmNode(Node):
             rotation.x, rotation.y, rotation.z, rotation.w,
             (translation.x, translation.y, translation.z))
 
+    def _source_slot(self, goal):
+        """집을 상판 칸 번호. **`PickPouch` 에 그 필드가 아직 없다.**
+
+        `source=SOURCE_DECK` 에서 `target_slot` 은 "놓을 곳"(보관함이면 -1)이라 집을 칸을 담지 못한다.
+        v0 한 바퀴는 1인 주문 한 건이라 적재도 전달도 **칸 0** 이므로 0 을 쓴다.
+        계약에 `source_slot` 을 넣을지는 **결정 44** 가 열려 있다 — 결정이 나면 이 함수 한 줄만 바꾼다.
+        """
+        return 0
+
+    def deck_slot_frame(self, target_slot):
+        """`PickPouch.target_slot` → 상판 칸 TF 이름. `{prefix}{target_slot + base}` 다.
+
+        `target_slot` 은 **0 부터**인데 Isaac 스테이지는 프레임을 **1 부터** 낸다(`deck_slot_1..N`).
+        그 어긋남을 `deck_slot_frame_base` 로 덮는다. 기본 0 은 지금 동작 그대로라 계약 결정(28)을
+        기다리지 않아도 된다. 번호를 여기 한 곳에서만 만든다 — 부르는 쪽이 문자열을 짜지 않는다.
+        """
+        return f'{self._deck_slot_prefix}{target_slot + self._deck_slot_base}'
+
     def frame_pose_in_base(self, frame_id, stamp=None):
-        """프레임 하나를 팔 베이스 프레임에서 본 4x4. 못 찾으면 None."""
-        return self.lookup_pose(self._arm_base_frame, frame_id, stamp)
+        """프레임 하나를 **기구학 기준**에서 본 4x4. 못 찾으면 None.
+
+        팔이 쓰는 데카르트 자세는 전부 이 함수를 지난다(놓을 곳·상판 칸·보관함·인식표,
+        그리고 `_pouch_pose_in_base` 를 거치는 검출 자세까지). 그래서 축 보정도 여기 한 곳에서 한다.
+        `arm_base_frame_convention` 이 기본 `base` 면 보정은 항등이라 동작이 그대로다.
+        """
+        pose = self.lookup_pose(self._arm_base_frame, frame_id, stamp)
+        return None if pose is None else self._base_to_kinematic @ pose
 
     # ---- arm_clear_of_belt (계약 11.6, opt-in) ------------------------------
 
@@ -902,6 +1212,23 @@ class ArmNode(Node):
         feedback.phase = phase
         goal_handle.publish_feedback(feedback)
 
+    def move_via(self, cancelled=None):
+        """경유 자세를 거친다. 안 켰으면 아무것도 안 하고 성공이다."""
+        if self._via is None:
+            return MoveResult(True)
+        return self.move_to(self._via, cancelled)
+
+    def _move_failed(self, goal_handle, deadline, moved, ik_detail):
+        """이동 실패를 닫는다. 도달 실패면 그렇게 말하고, 아니면 예전대로 IK 실패로 닫는다.
+
+        `timeout` 을 쓰는 이유: 계약 2.3절의 일곱 개 밖으로 나가지 않으면서 "제 시간에 못 갔다"에
+        제일 가깝다. `grasp_failed` 는 **틀린 말**이다(집은 것이 없다). orchestrator 는
+        `dropped` 만 즉시 ABORT 하고 나머지는 똑같이 재시도하므로(`trip_fsm._result_*`),
+        `timeout` 을 골라도 새로 생기는 동작이 없다.
+        """
+        outcome = moved.outcome or perm.OUTCOME_GRASP_FAILED
+        return self._stopped_outcome(goal_handle, deadline, outcome, moved.detail or ik_detail)
+
     def _run_pick(self, goal_handle, generation=None):
         """한 번의 픽·플레이스. 반환은 (outcome, detail). outcome 이 None 이면 취소다."""
         goal = goal_handle.request
@@ -925,7 +1252,7 @@ class ArmNode(Node):
         if not allowed:
             return perm.OUTCOME_REJECTED_INTERLOCK, reason
 
-        place_frame = (f'{self._deck_slot_prefix}{goal.target_slot}'
+        place_frame = (self.deck_slot_frame(goal.target_slot)
                        if goal.target_slot >= 0 else self._cabinet_frame)
         place_target = self.frame_pose_in_base(place_frame)
         if place_target is None:
@@ -943,24 +1270,32 @@ class ArmNode(Node):
         pre_grasp = kin.translate(grasp_pose, (0.0, 0.0, self._approach_height))
         self._publish_feedback(goal_handle, 'approach')
         self.set_gripper(False)
-        if not self.move_to_pose(pre_grasp, stop):
-            return self._stopped_outcome(goal_handle, deadline, perm.OUTCOME_GRASP_FAILED,
-                                         '접근 자세 IK 실패')
+        moved = self.move_via(stop)
+        if not moved:
+            return self._move_failed(goal_handle, deadline, moved, '경유 자세 IK 실패')
+        moved = self.move_to_pose(pre_grasp, stop)
+        if not moved:
+            return self._move_failed(goal_handle, deadline, moved, '접근 자세 IK 실패')
         self._publish_feedback(goal_handle, 'grasp')
-        if not self.move_to_pose(grasp_pose, stop):
-            return self._stopped_outcome(goal_handle, deadline, perm.OUTCOME_GRASP_FAILED,
-                                         '파지 자세 IK 실패')
+        moved = self.move_to_pose(grasp_pose, stop)
+        if not moved:
+            return self._move_failed(goal_handle, deadline, moved, '파지 자세 IK 실패')
         self.set_gripper(True)
         held, outcome, detail = self._wait_for_hold(goal_handle, stop, deadline)
         if not held:
+            # 못 잡았으면 흡착 명령을 되돌린다. 안 그러면 켠 채 남아 스테이지가 계속 시도한다
+            # (실습27b·29b 에서 실패 뒤 `suction miss` 가 60 s·1,666줄 찍혔다).
+            # **잡은 뒤의 실패 경로에서는 놓지 않는다** — 들고 있는 봉투를 그 자리에 떨어뜨리는
+            # 것보다 들고 복귀하는 편이 낫다. 여기는 "잡은 것이 없다" 가 확인된 자리다.
+            self.set_gripper(False)
             return outcome, detail
         self.publish_event(Event.POUCH_PICKED, order_id=goal.order_id)
 
         # 3. 들어 올리기 → 놓을 곳으로.
         self._publish_feedback(goal_handle, 'transfer')
-        if not self.move_to_pose(pre_grasp, stop):
-            return self._stopped_outcome(goal_handle, deadline, perm.OUTCOME_GRASP_FAILED,
-                                         '들어 올리기 IK 실패')
+        moved = self.move_to_pose(pre_grasp, stop)
+        if not moved:
+            return self._move_failed(goal_handle, deadline, moved, '들어 올리기 IK 실패')
         if self.dropped():
             return perm.OUTCOME_DROPPED, '들어 올리는 중 holding false'
         lost, reason = self.feedback_lost()
@@ -970,9 +1305,12 @@ class ArmNode(Node):
         place = kin.top_down_pose(place_target[:3, 3] + np.array([0.0, 0.0, self._place_z_offset]),
                                   kin.yaw_of(place_target))
         pre_place = kin.translate(place, (0.0, 0.0, self._approach_height))
-        if not self.move_to_pose(pre_place, stop):
-            return self._stopped_outcome(goal_handle, deadline, perm.OUTCOME_GRASP_FAILED,
-                                         '플레이스 접근 IK 실패')
+        moved = self.move_via(stop)
+        if not moved:
+            return self._move_failed(goal_handle, deadline, moved, '경유 자세 IK 실패(플레이스 전)')
+        moved = self.move_to_pose(pre_place, stop)
+        if not moved:
+            return self._move_failed(goal_handle, deadline, moved, '플레이스 접근 IK 실패')
         if self.dropped():
             return perm.OUTCOME_DROPPED, '이송 중 holding false'
         lost, reason = self.feedback_lost()
@@ -981,9 +1319,9 @@ class ArmNode(Node):
 
         # 4. 놓기.
         self._publish_feedback(goal_handle, 'place')
-        if not self.move_to_pose(place, stop):
-            return self._stopped_outcome(goal_handle, deadline, perm.OUTCOME_GRASP_FAILED,
-                                         '플레이스 자세 IK 실패')
+        moved = self.move_to_pose(place, stop)
+        if not moved:
+            return self._move_failed(goal_handle, deadline, moved, '플레이스 자세 IK 실패')
         if self.dropped():
             return perm.OUTCOME_DROPPED, '놓기 직전 holding false'
         lost, reason = self.feedback_lost()
@@ -1095,8 +1433,29 @@ class ArmNode(Node):
         return allowed, (f'base/stopped={base_stopped} belt.at_end={at_end} '
                          f'belt.order_id={belt_order!r} goal={goal.order_id!r}')
 
+    def _deck_grasp_from_frame(self, goal):
+        """칸 TF 로 만든 파지 자세. 못 만들면 (None, outcome, detail).
+
+        봉투가 칸 바닥 윗면(= `deck_slot_*` 원점)에 얹혀 있으므로 흡착면 목표는 **원점 + 봉투 두께**다.
+        놓을 때 쓰는 `place_z_offset_m`(= rest_gap + 봉투 두께)과 같은 기하를 되쓴다 — 두 경로가 맞는다.
+        검출을 쓰지 않으므로 **봉투가 실제로 거기 있는지는 확인하지 않는다.** 그래서 opt-in 이고,
+        검출이 생기면(YOLO·봉투 QR) 끈다.
+        """
+        frame = self.deck_slot_frame(self._source_slot(goal))
+        pose = self.frame_pose_in_base(frame)
+        if pose is None:
+            return None, perm.OUTCOME_NOT_DETECTED, f'집을 칸 TF 없음: {frame}'
+        grasp = kin.top_down_pose(pose[:3, 3] + np.array([0.0, 0.0, self._pouch_height]),
+                                  kin.yaw_of(pose))
+        return grasp, perm.OUTCOME_OK, f'칸 TF {frame} + 봉투 두께 {self._pouch_height:.3f} m'
+
     def _wait_for_pouch(self, goal, goal_handle, stop, deadline):
-        """검출을 기다려 파지 자세를 만든다. 반환은 (4x4 또는 None, outcome, detail)."""
+        """검출을 기다려 파지 자세를 만든다. 반환은 (4x4 또는 None, outcome, detail).
+
+        `deck_pick_from_frame` 이 켜져 있고 상판 칸에서 집는 것이면 검출을 기다리지 않고 칸 TF 를 쓴다.
+        """
+        if self._deck_pick_from_frame and goal.source == PickPouch.Goal.SOURCE_DECK:
+            return self._deck_grasp_from_frame(goal)
         requested_at = self.sim_now()
         limit = min(deadline, requested_at + self._detection_timeout)
         outcome, detail = perm.OUTCOME_NOT_DETECTED, '검출 메시지 없음'
@@ -1255,7 +1614,14 @@ class ArmNode(Node):
             self.set_goal_active(False)
 
     def run_scan_tag(self, kind, zone_id, timeout_s=None, cancelled=None):
-        """손 카메라를 `<zone>/tag` 에 대고 태그 하나를 읽는다.
+        """태그 하나를 읽는다. `scan_tag_source` 에 따라 길이 둘이다.
+
+        - `camera`(기본): 손 카메라를 `<zone>/tag` 에 대고 읽는다. 지금 동작이다.
+        - `sim`: **팔을 움직이지 않고** 스테이지 시뮬 센서를 기다린다. 스테이지가 AMR 의 위치·yaw 로
+          판정해 그 침상의 태그를 내므로, 다른 침상에 서 있으면 다른 태그가 와 orchestrator 가
+          `AUTH_FAIL` 로 닫는다(판정은 팔이 아니라 orchestrator 다 — 팔이 거르면 음성 사례가 묻힌다).
+
+        base/stopped 인터락은 둘 다 본다. `sim` 에서도 "그 자리에 서 있어야" 인증이다.
 
         반환은 `(tag_id, status)`. status 는 `TagRead.STATUS_OK` 또는 `STATUS_UNREADABLE`
         (계약 10절 v1.1 의 `ScanTag` result 가 `TagRead` 상수를 쓴다).
@@ -1277,13 +1643,18 @@ class ArmNode(Node):
             self.get_logger().warn('ScanTag 인터락: base/stopped 가 true 가 아니다.')
             return '', TagRead.STATUS_UNREADABLE
 
-        view_pose = self.tag_view_pose(zone_id)
-        if view_pose is None:
-            return '', TagRead.STATUS_UNREADABLE
         requested_at = self.sim_now()
-        if not self.move_to_pose(view_pose, stop):
-            self.get_logger().warn(f'{zone_id}/tag 를 보는 자세로 못 갔다.')
-            return '', TagRead.STATUS_UNREADABLE
+        if self._scan_tag_source == SOURCE_CAMERA:
+            # 손 카메라로 읽는다: 태그를 마주보는 자세로 가서 기다린다.
+            view_pose = self.tag_view_pose(zone_id)
+            if view_pose is None:
+                return '', TagRead.STATUS_UNREADABLE
+            requested_at = self.sim_now()
+            if not self.move_to_pose(view_pose, stop):
+                self.get_logger().warn(f'{zone_id}/tag 를 보는 자세로 못 갔다.')
+                return '', TagRead.STATUS_UNREADABLE
+        # `sim` 은 **팔을 움직이지 않는다.** 스테이지가 AMR 위치·yaw 로 판정해 내는 값을 기다릴 뿐이다.
+        # 그래서 `tag_standoff_m`·`tool_frame` 이 필요 없고, flange≠tool0 회전 문제도 지나간다.
 
         while not stop():
             message = self.latest_tag_read(requested_at - self._detection_max_age)

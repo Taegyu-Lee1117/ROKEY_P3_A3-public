@@ -1,0 +1,115 @@
+"""routes L1. 월드별 고정 경로 파일의 형식 검사. 값은 형식을 확인하려는 예다."""
+
+import pytest
+import yaml
+
+from rokey_p3_navigation.routes import RoutesError, has_pair, parse_routes, waypoints
+from rokey_p3_navigation.zones import parse_zones
+
+ZONES = parse_zones(yaml.safe_load("""
+frame: map
+zones:
+  load:   {kind: load, x: 0.0, y: 0.0, yaw: 0.0, tol_xy: 0.05, tol_yaw: 0.05}
+  dock_1: {kind: dock, x: -1.0, y: 0.0, yaw: 0.0, tol_xy: 0.1, tol_yaw: 0.1}
+  bed_a1: {kind: bed, x: 5.0, y: 2.0, yaw: 1.57, tol_xy: 0.05, tol_yaw: 0.05,
+           cabinet: {x: 5.0, y: 2.5, z: 0.8, yaw: 0.0},
+           tag: {x: 5.0, y: 2.5, z: 1.0, yaw: 0.0}}
+"""))
+
+ROUTES = """
+schema_version: 1
+frame: map
+routes:
+  - {from: dock_1, to: load, waypoints: [[-0.5, 0.0], [0.0, 0.0]]}
+  - {from: load, to: bed_a1, waypoints: [[2.0, 0.0], [4.0, 1.0]]}
+  - {from: bed_a1, to: dock_1, waypoints: []}
+"""
+
+
+def parse(text=ROUTES):
+    return parse_routes(yaml.safe_load(text), ZONES)
+
+
+def rejects(text, fragment):
+    with pytest.raises(RoutesError) as error:
+        parse(text)
+    assert fragment in str(error.value)
+
+
+def test_parses_pairs_and_points():
+    routes = parse()
+    assert routes.frame == 'map'
+    assert waypoints(routes, 'load', 'bed_a1') == ((2.0, 0.0), (4.0, 1.0))
+
+
+def test_empty_waypoints_means_straight_there():
+    assert waypoints(parse(), 'bed_a1', 'dock_1') == ()
+
+
+def test_unknown_pair_is_empty_not_an_error():
+    assert waypoints(parse(), 'load', 'dock_1') == ()
+
+
+def test_no_routes_file_is_empty():
+    assert waypoints(None, 'load', 'bed_a1') == ()
+
+
+def test_integers_become_floats():
+    routes = parse(ROUTES.replace('[[2.0, 0.0]', '[[2, 0]'))
+    assert waypoints(routes, 'load', 'bed_a1')[0] == (2.0, 0.0)
+
+
+def test_direction_matters():
+    routes = parse()
+    assert waypoints(routes, 'dock_1', 'load') and not waypoints(routes, 'load', 'dock_1')
+
+
+def test_reject_unknown_zone():
+    rejects(ROUTES.replace('to: bed_a1', 'to: bed_a9'), '없는 zone')
+
+
+def test_reject_same_from_and_to():
+    rejects(ROUTES.replace('from: load, to: bed_a1', 'from: load, to: load'), 'from 과 to 가 같다')
+
+
+def test_reject_duplicate_pair():
+    rejects(ROUTES + '  - {from: load, to: bed_a1, waypoints: []}\n', '같은 쌍이 두 번')
+
+
+@pytest.mark.parametrize('point', ['[2.0]', '[2.0, 0.0, 1.0]', '[2.0, .nan]', '[2.0, "x"]',
+                                   '[.inf, 0.0]'])
+def test_reject_bad_point(point):
+    with pytest.raises(RoutesError):
+        parse(ROUTES.replace('[2.0, 0.0]', point))
+
+
+def test_reject_wrong_schema_version():
+    rejects(ROUTES.replace('schema_version: 1', 'schema_version: 2'), 'schema_version')
+
+
+def test_reject_wrong_frame():
+    rejects(ROUTES.replace('frame: map', 'frame: odom'), 'frame')
+
+
+def test_reject_waypoints_that_are_not_a_list():
+    rejects(ROUTES.replace('waypoints: []', 'waypoints: 3'), 'waypoints 는 목록')
+
+
+# -- 빈 목록과 쌍 없음은 다르다 -----------------------------------------------------
+# 가는 방법은 둘 다 "곧장" 이라 조용히 섞인다. 뜻은 반대다 — 따져 봤다 / 아무도 안 따져 봤다.
+# 시뮬 9/21: 쌍 9개가 빠져 병동까지 대각선이 될 뻔했다. fleet 이 이 차이로 WARN 을 낸다.
+
+def test_an_empty_list_is_recorded_as_a_pair():
+    routes = parse()
+    assert has_pair(routes, 'bed_a1', 'dock_1')          # 표에 `waypoints: []` 로 적혀 있다
+    assert waypoints(routes, 'bed_a1', 'dock_1') == ()
+
+
+def test_a_missing_pair_is_not_the_same_as_an_empty_list():
+    routes = parse()
+    assert not has_pair(routes, 'dock_1', 'bed_a1')      # 표에 없다
+    assert waypoints(routes, 'dock_1', 'bed_a1') == ()   # 가는 방법은 같다
+
+
+def test_without_a_routes_file_no_pair_is_recorded():
+    assert not has_pair(None, 'dock_1', 'load')

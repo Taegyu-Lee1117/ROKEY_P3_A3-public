@@ -34,6 +34,17 @@ OBSERVATION_ENUMS = {'mode': 3, 'occupancy': 2, 'pouch_zone': 3, 'pouch_motion':
 GRIPPER_STATE_FIELDS = ('v', 'stamp', 'epoch', 'seq', 'last_applied_command_seq', 'state', 'mode')
 GRIPPER_ENUMS = {'state': 2, 'mode': 2}
 GRIPPER_COMMAND_FIELDS = ('v', 'stamp', 'epoch', 'command_seq', 'close')
+# 시뮬 센서(opt-in, K4·K5). 스테이지는 계약 타입을 만들 수 없어서(계약 67줄) JSON 으로 낸다.
+# 어댑터가 /{ns}/sim/* 로 옮긴다. 계약 토픽(hand_camera/*)에는 내지 않는다 — 그 작성자는 perception 하나다.
+POUCHES_FIELDS = ('v', 'stamp', 'epoch', 'frame_id', 'detections')
+POUCH_DETECTION_FIELDS = ('order_id', 'confidence', 'pose', 'slot_index')
+TAG_READ_FIELDS = ('v', 'stamp', 'epoch', 'frame_id', 'zone_id', 'kind', 'tag_id', 'status')
+#: 문자열 → TagRead 상수. **모르는 값은 버린다**(정수로 받으면 상수가 바뀔 때 조용히 다른 뜻이 된다).
+TAG_KINDS = {'patient': 0, 'station': 1, 'pouch': 2}
+#: K5b 보관함 참값(opt-in). 계약 145-150·341줄의 `/evaluator/cabinet` 로 어댑터가 옮긴다.
+#: run 기록의 SUCCESS 는 이 관측만이 근거다(계약 8절) — 팔의 주장으로 만들지 않는다.
+CABINET_FIELDS = ('v', 'stamp', 'epoch', 'cabinet_id', 'order_id', 'present')
+TAG_STATUSES = {'ok': 0, 'unreadable': 1}
 
 
 class IsaacJsonError(ValueError):
@@ -81,6 +92,45 @@ def _uint32(data, name):
     if type(value) is not int or not 0 <= value <= UINT32_MAX:
         raise IsaacJsonError(f'{name} 이 uint32 가 아니다: {value!r}')
     return value
+
+
+def _float(data, name, low=None, high=None):
+    value = data[name]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise IsaacJsonError(f'{name} 이 수가 아니다: {value!r}')
+    if (low is not None and value < low) or (high is not None and value > high):
+        raise IsaacJsonError(f'{name} 이 범위 밖이다: {value!r}')
+    return float(value)
+
+
+def _int(data, name):
+    value = data[name]
+    if type(value) is not int or isinstance(value, bool):
+        raise IsaacJsonError(f'{name} 이 정수가 아니다: {value!r}')
+    return value
+
+
+def _vector(data, name, axes):
+    """좌표 묶음. 키가 없거나 null 이면 형식 오류다. **0 으로 채우지 않는다**(비전 규격 v2)."""
+    value = data[name]
+    if not isinstance(value, dict) or sorted(value) != sorted(axes):
+        raise IsaacJsonError(f'{name} 이 {sorted(axes)} 가 아니다: {value!r}')
+    return tuple(_float(value, axis) for axis in axes)
+
+
+def _pose(data, name):
+    value = data[name]
+    if not isinstance(value, dict) or sorted(value) != ['orientation', 'position']:
+        raise IsaacJsonError(f'{name} 이 position·orientation 이 아니다: {value!r}')
+    return {'position': _vector(value, 'position', ('x', 'y', 'z')),
+            'orientation': _vector(value, 'orientation', ('x', 'y', 'z', 'w'))}
+
+
+def _choice(data, name, table):
+    value = data[name]
+    if not isinstance(value, str) or value not in table:
+        raise IsaacJsonError(f'{name} 이 {sorted(table)} 중 하나가 아니다: {value!r}')
+    return table[value]
 
 
 def _stamp(data):
@@ -184,6 +234,52 @@ def _enums(data, enums):
     return out
 
 
+def _detection(item, index):
+    """검출 하나. 원소에는 v·stamp·frame_id 가 없다(최상위 하나를 쓴다)."""
+    if not isinstance(item, dict):
+        raise IsaacJsonError(f'detections[{index}] 가 객체가 아니다: {item!r}')
+    missing = [name for name in POUCH_DETECTION_FIELDS if name not in item]
+    extra = sorted(name for name in item if name not in POUCH_DETECTION_FIELDS)
+    if missing or extra:
+        raise IsaacJsonError(f'detections[{index}] 필드가 표와 다르다. 빠짐 {missing}, 정의 밖 {extra}')
+    return {'order_id': _string(item, 'order_id'), 'confidence': _float(item, 'confidence', 0.0, 1.0),
+            'pose': _pose(item, 'pose'), 'slot_index': _int(item, 'slot_index')}
+
+
+def parse_pouches(text):
+    """`/isaac/amr_1/pouches`. 빈 목록도 정상이다 — 팔이 "검출 0건" 으로 빨리 닫는다."""
+    data = _object(text, POUCHES_FIELDS)
+    detections = data['detections']
+    if not isinstance(detections, list):
+        raise IsaacJsonError(f'detections 가 배열이 아니다: {detections!r}')
+    return {'stamp': _stamp(data), 'epoch': _uint32(data, 'epoch'),
+            'frame_id': _string(data, 'frame_id', non_empty=True),
+            'detections': [_detection(item, index) for index, item in enumerate(detections)]}
+
+
+def parse_tag_read(text):
+    """`/isaac/amr_1/tag_reads`. kind·status 는 문자열이고 모르는 값은 형식 오류다."""
+    data = _object(text, TAG_READ_FIELDS)
+    return {'stamp': _stamp(data), 'epoch': _uint32(data, 'epoch'),
+            'frame_id': _string(data, 'frame_id', non_empty=True),
+            'zone_id': _string(data, 'zone_id'), 'kind': _choice(data, 'kind', TAG_KINDS),
+            'tag_id': _string(data, 'tag_id', non_empty=True),
+            'status': _choice(data, 'status', TAG_STATUSES)}
+
+
+def parse_cabinet(text):
+    """`/isaac/evaluator/cabinet`. `cabinet_id` 가 비면 어느 보관함인지 모른다 — 형식 오류다."""
+    data = _object(text, CABINET_FIELDS)
+    return {'stamp': _stamp(data), 'epoch': _uint32(data, 'epoch'),
+            'cabinet_id': _string(data, 'cabinet_id', non_empty=True),
+            'order_id': _string(data, 'order_id'), 'present': _bool(data, 'present')}
+
+
+def cabinet(sec, nanosec, epoch, cabinet_id, order_id, present):
+    return dumps({'v': VERSION, 'stamp': _stamp_fields(sec, nanosec), 'epoch': int(epoch),
+                  'cabinet_id': cabinet_id, 'order_id': order_id, 'present': bool(present)})
+
+
 def parse_gripper_state(text):
     """`/isaac/amr_1/gripper/state`. seq·last_applied_command_seq 는 uint32, enum 은 msg 의 범위 안."""
     data = _object(text, GRIPPER_STATE_FIELDS)
@@ -241,6 +337,23 @@ def belt_observation(sec, nanosec, epoch, seq, request_id, order_id, mode, occup
                   'request_id': request_id, 'order_id': order_id, 'mode': int(mode), 'occupancy': int(occupancy),
                   'pouch_zone': int(pouch_zone), 'pouch_motion': int(pouch_motion), 'belt_motion': int(belt_motion),
                   'belt_command_applied': int(belt_command_applied)})
+
+
+def detection(order_id, confidence, position, orientation=(0.0, 0.0, 0.0, 1.0), slot_index=-1):
+    """검출 하나. 시험과 시뮬 쪽 예시를 같은 코드로 만든다."""
+    return {'order_id': order_id, 'confidence': float(confidence), 'slot_index': int(slot_index),
+            'pose': {'position': dict(zip(('x', 'y', 'z'), (float(v) for v in position), strict=True)),
+                     'orientation': dict(zip(('x', 'y', 'z', 'w'), (float(v) for v in orientation), strict=True))}}
+
+
+def pouches(sec, nanosec, epoch, frame_id, detections=()):
+    return dumps({'v': VERSION, 'stamp': _stamp_fields(sec, nanosec), 'epoch': int(epoch),
+                  'frame_id': frame_id, 'detections': list(detections)})
+
+
+def tag_read(sec, nanosec, epoch, frame_id, zone_id, kind, tag_id, status):
+    return dumps({'v': VERSION, 'stamp': _stamp_fields(sec, nanosec), 'epoch': int(epoch), 'frame_id': frame_id,
+                  'zone_id': zone_id, 'kind': kind, 'tag_id': tag_id, 'status': status})
 
 
 def gripper_state(sec, nanosec, epoch, seq, last_applied_command_seq, state, mode):

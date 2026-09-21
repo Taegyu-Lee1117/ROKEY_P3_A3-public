@@ -1,10 +1,10 @@
-# scenes — 장면 식별·앵커·팔 통로 상자
+# scenes — 장면 식별·앵커·hospital_main 실측
 
 이 폴더의 병원 씬 파일(`hospital_layout.usda`, `hospital_assets.sha256`)의 사용법은 [sim README 병원 배치 씬](../README.md#병원-배치-씬-별도-자산)에 있다. 이 문서는 씬 파일을 고치지 않는다.
 
 이 문서는 합성 장면을 **무엇으로 식별하고, 어떤 앵커를 누가 재야 하는지** 정리한다.
-- 상태: 2026-09-20, `origin/main` `69ea802` 기준.
-- **실측 값은 하나도 없다.** 표의 값은 스테이지 기본 인자이거나 0 이다. 정해지지 않은 값은 "결정 대기"로 두고 추측해서 채우지 않는다.
+- 상태: 2026-09-21. 1-5절은 pharmacy_stage 합성 설계, 6절은 hospital_main 실행 씬 실측이다.
+- 6절은 2026-09-21 현재 기준 자산에서 읽은 실측이다. 실측과 코드 기본값, 이식 전 테스트 값, 미확인을 구분한다.
 
 ## 1. 좌표계
 
@@ -89,3 +89,100 @@ up      : [0,  h_clear]
 - `hospital-v2` 합성 기동. 병원 씬·자작 자산의 단위, 준비된 씬 해시, `WARN base_scene … not found` 유무를 봐야 한다(마스터 슬롯, 미실행).
 - 씬 안 OmniGraph 가 경로 이동 뒤에도 도는지(미실행).
 - UR5 대기 자세가 통로 밖인지(4절 값과 FK 필요, 미판정).
+
+
+## 6. hospital_main 기준 실측 (2026-09-21)
+
+### 6.1 기준본과 측정 방법
+
+- 실행 기준은 ../standalone/hospital_main.py 가 해석하는 sim/scenes/hospital_layout.usda 이다. World0.usd 는 조제실 이식 전 테스트 환경이며 SSOT가 아니다.
+- 전달 입력은 hospital_layout.usda, sim/outputs/hospital-custom-assets-20260918.zip, hospital_assets.sha256 세 가지다. 공식 병원·컨베이어·Ridgeback 자산은 Isaac Sim 5.1 Assets root에서 자동 해석한다. hospital_runtime.usda 는 이 입력에서 생성되는 호스트별 산출물이므로 전달 기준본이 아니다.
+- hospital_layout.usda: Git b9ba0d65e074d8ddd967a2eff96fbd2ea21238cf, 2026-09-19T17:13:27+09:00, sha256 ab411d141388a83d81c8e1617722f8554c57a7637fc3a605fcfbf3c371d87d14.
+- 자작 ZIP: sha256 f519fb2c3f0e386f99b27e7ce707db7a14c2f2730c0959ec6f472293d2410144. 정본 값은 hospital_assets.sha256에 둔다.
+- 측정은 Isaac Sim 5.1에 포함된 USD 라이브러리로 로컬 Assets root를 합성한 stage의 world bound, authored physics 속성, mesh 꼭짓점을 읽었다. 같은 입력의 hospital_main 무인 L3 기동은 scene load와 route topic 대기까지 통과했다. 이번 좌표 측정의 별도 SimulationApp 재실행은 이미 열린 GUI와 충돌해 미실행이다.
+
+### 6.2 블로커: 조제기 투입구와 통행 폭
+
+조제기 본체 /World/machine 은 visual 전용이며 collision이 없다. world bound는 min (-6.9012, 11.8114, 0.3824), max (-3.4575, 13.0730, 2.2779), 크기 3.4437 x 1.2616 x 1.8955 m다. 모듈 슬롯과 원형 수납통은 본체 옆에 별도 collision prim으로 이식한다.
+
+현재 hospital_main 씬에는 그 슬롯과 수납통이 아직 없다. 테스트 World0의 의도값은 다음과 같지만 map 좌표가 아니므로 그대로 zone 값으로 쓰면 안 된다.
+
+| 항목 | World0 테스트 좌표/치수 | collision 상태 |
+| --- | --- | --- |
+| 모듈 슬롯 | 입구 중심 (1.15, 0.70, 1.02), 개구 0.08 x 0.16, 깊이 0.15 m, +y 삽입 | 좌·우·상·하 및 뒤 body collision으로 둘러싼 구조 |
+| 원형 수납통 | 중심 xy (0.90, 0.56), 내경 0.12, 벽 0.01, 깊이 0.12, 내부 바닥 z 0.86 m | 바닥과 16개 벽 collision |
+
+World0로 저장된 Cube들은 extent와 xformOp:scale이 중복 적용된 상태다. 예를 들어 임시 모듈 약통의 실제 bbox는 0.0036 x 0.0100 x 0.0196 m이고 원형통 바닥도 0.0196 x 0.0196 x 0.0001 m다. 의도값 0.06 x 0.10 x 0.14 m 및 외경 0.14 m와 다르므로 #397 검증에 현재 World0 collision을 사용하면 안 된다. hospital_main 이식 시 단위 Cube 또는 한 번만 적용한 extent/scale로 다시 저작해야 한다.
+
+북측 문틀 두 곳의 내부 collision 경계 간 개구 폭은 각각 1.2232 m다.
+
+- Geo_M_DoorFrame51: x -1.3969 .. -0.1737
+- Geo_M_DoorFrame53: x -2.7189 .. -1.4957
+- 문짝 SM_Door_01b6/7 collision이 닫힌 상태로 개구를 차지하므로 현재 물리 유효 폭은 0 m다.
+- 문짝을 열거나 collision을 제외한 뒤에는 보수 footprint 폭 0.90 m 대비 총 0.3232 m, 좌우 각 0.1616 m가 남는다.
+- 동측 주 복도는 서측 벽 face x=3.1605, 동측 벽 face x=11.1600 사이 7.9995 m다. 이 값은 주 복도 한 구간이며 전체 주행 경로의 최소 폭을 뜻하지 않는다.
+
+따라서 0.90 m 통과의 현재 블로커는 문틀 폭이 아니라 닫힌 문짝 collision이다. 실제 주행 경로가 정해진 뒤 해당 문만 열림 자세로 저장하거나 collision 정책을 바꾼다.
+
+### 6.3 좌표계와 ROS 프레임
+
+합성 stage는 metersPerUnit=1.0, Z-up, defaultPrim=/World다. stage map 원점은 (0, 0, 0)이고 /World 자체에는 translate (0, 2.7714578982, 0)가 저작되어 있다. 모든 zone 값은 prim local 좌표가 아니라 stage world 좌표로 변환해 기록한다.
+
+| ROS 프레임 | USD 기준 |
+| --- | --- |
+| map | 합성 stage world 좌표 |
+| zone | zones_tf가 zones.yaml의 stage world pose를 발행. 현재 0 값은 미측정 자리이며 실제 prim 자동 매핑이 아니다 |
+| pharmacy/belt_end | 최종 이동 표면의 진행방향 끝단 상판 중심. 현재 zones.yaml에는 아직 반영되지 않음 |
+| cabinet | 보관함 칸 바닥 윗면 중심. 현재 hospital_main 씬에 계약용 cabinet prim/매핑 없음 |
+| 로봇 링크 | 추후 Isaac TF 발행기가 담당. map 또는 zone을 Isaac이 중복 발행하지 않음 |
+
+### 6.4 조제실 자산
+
+hospital_main 씬에는 아직 16칸 자작 선반이 없다. 현재 존재하는 후보는 병원 기본 SM_MedShelf_01d_67/68/69 세 개뿐이다. 따라서 16칸 중심, 내부 치수, 판 두께, 전면 y는 이식 후 측정 항목이다. World0의 16개 테스트 중심은 조제실 로컬 좌표일 뿐 map 좌표가 아니다: x={-1.15,-0.85,-0.45,-0.15}, y=0.91, z={0.61,0.91,1.24,1.54}의 조합이다.
+
+약통 기준은 /home/rokey/hospital_custome/assets의 centered USD다. 치수는 외형 world bbox이며 질량은 전 파일에서 명시되지 않았다.
+
+| 자산 | 외형 치수 m | collision |
+| --- | --- | --- |
+| medbot_1_centered | 0.07757 x 0.07757 x 0.22018 | Mesh convexHull |
+| medbot_2_centered | 0.11037 x 0.11037 x 0.16786 | body convexDecomposition + lid convexHull |
+| medbot_3_centered | 0.14157 x 0.14157 x 0.15769 | 없음 |
+| medbot_4_centered | 0.10211 x 5.17828 x 0.22004 | 없음, 비정상 y bbox |
+| medbox_1_centered | 0.12584 x 0.13768 x 0.17643 | Mesh convexHull |
+| medbox_2_centered | 0.12748 x 0.08261 x 0.13132 | Mesh convexHull |
+| medbox_3_centered | 0.11979 x 0.09833 x 0.11979 | Mesh convexHull |
+| medbox_4_centered | 0.11629 x 0.09833 x 0.11979 | Mesh convexHull |
+
+medbot_3/4는 physics 기준본으로 사용할 수 없고 medbot_4는 bbox도 비정상이다. 파지 가능 면은 USD에 의미 정보로 저작되어 있지 않다. 원통형은 몸통 대향 접선면, 박스형은 가장 좁은 수평축의 대향 평면을 후보로 삼되 실제 그리퍼 clearance 시험으로 확정한다. 질량은 명시적으로 저작해야 한다.
+
+World0 레일 관절은 rail_x X축 -1.40..1.40 m, rail_y Y축 -0.10..0.33 m, rail_z Z축 0..1.10 m다. 고정 Track은 3.20 x 0.10 x 0.05 m이며 collision=true다. YBeam 0.14 x 0.65 x 0.06, Truck 0.24 x 0.12 x 0.06 두 개, Pedestal 0.22 x 0.22 x 0.16, YCarriage 0.30 x 0.26 x 0.05, LiftPlate 0.28 x 0.28 x 0.04, LiftColumn 0.16 x 0.16 x 1.12 m는 모두 collision=false다.
+
+hospital_main 맵의 컨베이어 이동면은 다음 규격이다.
+
+| 형식 | 이동면 치수/높이 |
+| --- | --- |
+| 직선 A06 | 0.9997 x 0.4500 x 0.0195 m, top z=0.8903 |
+| 직선 A09 | 1.9835 x 0.4500 x 0.0195 m, top z=0.8903 |
+| 분기 A24 | 1.9988 x 0.4500 및 0.4500 x 1.0057 m, top z=0.8903 |
+| 곡선 A03 | 0.9720 x 1.0228 x 0.0200 m, top z=0.8907 |
+| 경사 A37 | 0.4500 x 1.9534 m, top z=0.8903에서 끝단 top z=0.3846까지 하강 |
+| sorter A47 | 주 rollers 1.9913 x 0.4516 x 0.0290 m, top z=0.8847 |
+
+최종 네 경사 벨트는 map에서 -y 방향이다. 진행방향 끝단 상판 중심은 Track_12 (-1.7093, 7.4203, 0.3846), Track_13 (1.2231, 7.8493, 0.3846), Track_14 (-5.4931, 7.4203, 0.3846), Track_15 (-8.2549, 7.8376, 0.3846) m다. 정지 센서/허용구역은 아직 없으므로 이 좌표를 곧바로 제어 정지점으로 쓰지 않는다.
+
+### 6.5 Isaac Sim 5.1 Ridgeback + UR5
+
+기준 자산은 Isaac/Robots/Clearpath/RidgebackUr/ridgeback_ur5.usd다. 단위 1 m, Z-up, defaultPrim=/ridgeback이다.
+
+관절은 dummy_base_prismatic_x_joint, FixedJoint, dummy_base_prismatic_y_joint, dummy_base_revolute_z_joint, ur_arm_shoulder_pan_joint, ur_arm_shoulder_lift_joint, ur_arm_elbow_joint, ur_arm_wrist_1_joint, ur_arm_wrist_2_joint, ur_arm_wrist_3_joint다. 베이스는 휠 관절이 아니라 x/y prismatic + yaw revolute의 planar dummy joint 방식이다.
+
+base_link 외형 bbox는 0.93251 x 0.79320 x 0.32717 m다. 이전 Isaac 런타임 collision union은 약 0.93256 x 0.79006 m다. 따라서 1.10 x 0.90 m는 실제 메시 치수가 아니라 안전 여유를 둔 계획 footprint다.
+
+공식 에셋에는 다음 항목이 없다.
+
+- 상판 5칸 prim 및 좌표
+- 손목 카메라와 intrinsics
+- 라이다
+- OmniGraph/ROS graph 및 joint_command 토픽
+
+그러므로 없는 값을 공식 에셋 측정값처럼 채우지 않는다. 5칸 상판, 손목 카메라, 라이다, ROS graph는 별도 합성 레이어에서 추가하고 그 레이어의 경로·파라미터·토픽을 다시 측정해야 한다.

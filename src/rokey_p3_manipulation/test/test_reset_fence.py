@@ -116,7 +116,7 @@ def _fake_modules():
 
     if missing('rclpy'):
         for name in ('rclpy.action', 'rclpy.callback_groups', 'rclpy.duration', 'rclpy.executors',
-                     'rclpy.node', 'rclpy.qos', 'rclpy.time'):
+                     'rclpy.node', 'rclpy.parameter', 'rclpy.qos', 'rclpy.time'):
             fakes[name] = _types(name, ())
         fakes['rclpy'] = _module('rclpy', ok=lambda: True)
     if missing('rokey_p3_interfaces'):
@@ -215,6 +215,7 @@ def _common(node, module, monkeypatch):
     node._holding_seen = False
     node._joint_names = [f'joint_{i}' for i in range(1, 7)]
     node._home_tolerance = 0.05
+    node._via = None                     # via_joint_positions 기본값(끔)
     node._command_rate_hz = 50.0
     node._max_joint_speed = 1.0
     node._robot_id = 'test'
@@ -288,8 +289,8 @@ def ur5_harness(nodes, monkeypatch, start):
     names = ('on_reset_begin', 'on_reset', 'fenced', 'generation', 'fence_moved', '_wait_goal_idle',
              'joint_positions', 'epoch', 'set_goal_active', 'goal_active', 'homing', 'moving', 'send_joint_command',
              'set_gripper', 'gripper_closed', 'publish_event', 'home_joints', 'sim_now', 'wait', 'move_to',
-             'move_home', 'start_homing', '_homing_stopped', 'stop_homing', '_accept_pick', '_execute_pick', 'close',
-             '_stopped_outcome', '_end_goal')
+             'move_home', 'start_homing', '_homing_stopped', 'stop_homing', '_wait_for_arrival',
+             '_accept_pick', '_execute_pick', 'close', '_stopped_outcome', '_end_goal')
     node = type('ArmHarness', (), {n: getattr(arm.ArmNode, n) for n in names})()
     _common(node, arm, monkeypatch)
     node._joints = arm.Freshness(arm.STALE_JOINTS_S)

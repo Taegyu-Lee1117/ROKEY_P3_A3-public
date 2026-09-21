@@ -41,13 +41,23 @@ The direction is selected by setting that Boolean to `True` or `False`.
 
 ## Repository template run
 
-```bash
-~/isaacsim/python.sh sim/standalone/hospital_main.py \
-  --custom-assets-zip /absolute/path/to/hospital-assets.zip \
-  --isaac-assets-root /absolute/path/to/Assets/Isaac/5.1 \
-  --sorter-config sim/standalone/conveyor_config.json \
-  --route 3 --play
+Download the project custom-asset archive to the ignored local path below. Do
+not extract or commit it:
+
+```text
+sim/outputs/hospital-custom-assets-20260918.zip
 ```
+
+Then start the scene without host-specific asset arguments:
+
+```bash
+i_py sim/standalone/hospital_main.py
+```
+
+The launcher extracts that ZIP under ignored `sim/outputs/hospital_runtime/`,
+generates ignored `sim/scenes/hospital_runtime.usda`, and resolves NVIDIA Isaac
+assets from the official Isaac Sim 5.1 cloud root. Kit downloads and caches
+those base assets automatically on first use.
 
 Routes are fixed as follows:
 
@@ -64,8 +74,6 @@ parcel can be observed physically:
 
 ```bash
 ~/isaacsim/python.sh sim/standalone/test_conveyor_routes.py \
-  --scene /path/to/collected/hospital.usd \
-  --sorter-config sim/standalone/conveyor_config.example.json \
   --routes 1 2 3 4 --hold-seconds 8
 ```
 
@@ -73,7 +81,6 @@ Test one route for longer:
 
 ```bash
 ~/isaacsim/python.sh sim/standalone/test_conveyor_routes.py \
-  --scene /path/to/collected/hospital.usd \
   --routes 3 --hold-seconds 20
 ```
 
@@ -98,22 +105,24 @@ Terminal 1 (the conveyor and ROS extensions are enabled automatically):
 i_py sim/standalone/hospital_main.py
 ```
 
-The sorter config, parcel prim, and route topic have repository defaults.
-Custom hospital assets and NVIDIA Isaac assets are host resources, not repository
-files. Each computer must download the custom asset ZIP from the project Release
-and install or cache the same Isaac Sim 5.1 assets locally. Set both roots before
-starting the scene:
+The sorter config, parcel prim, route topic, custom ZIP location, and NVIDIA
+Isaac 5.1 cloud root have repository defaults. Each computer only needs the
+project ZIP at `sim/outputs/hospital-custom-assets-20260918.zip`.
+
+For an offline PC with the Isaac Sim Complete Assets Pack, override only the
+Isaac root. An already-extracted custom ZIP can also be selected explicitly:
 
 ```bash
-export P3_HOSPITAL_CUSTOM_ASSETS=/path/to/unpacked/hospital-custom-assets
 export P3_HOSPITAL_ISAAC_ASSETS_ROOT=/path/to/Assets/Isaac/5.1
+export P3_HOSPITAL_CUSTOM_ASSETS=/path/to/unpacked/hospital-custom-assets
 i_py sim/standalone/hospital_main.py
 ```
 
 `P3_HOSPITAL_ISAAC_ASSETS_ROOT` may also point to a reachable Nucleus asset
-root. The code intentionally has no machine-specific Isaac asset fallback; a
-missing root fails before Isaac starts. `P3_HOSPITAL_SORTER_CONFIG` and
-`P3_HOSPITAL_ROUTE_TOPIC` remain optional overrides.
+root. `--custom-assets-zip`, `--isaac-assets-root`,
+`P3_HOSPITAL_SORTER_CONFIG`, and `P3_HOSPITAL_ROUTE_TOPIC` remain optional
+overrides. `--scene` is only for opening an already prepared USD and is not
+part of the normal startup command.
 
 Terminal 2 must use the same `ROS_DOMAIN_ID` as terminal 1:
 

@@ -16,6 +16,7 @@ import time
 import pytest
 import rclpy
 from rclpy.executors import MultiThreadedExecutor
+from rclpy.qos import DurabilityPolicy, ReliabilityPolicy
 from rclpy.node import Node
 from builtin_interfaces.msg import Time
 from rclpy.parameter import Parameter
@@ -23,9 +24,10 @@ from std_msgs.msg import Header, String
 
 from rokey_p3_bringup import isaac_json
 from rokey_p3_bringup.isaac_adapter import IsaacAdapter
-from rokey_p3_interfaces.msg import BeltObservation, BeltState, Event, GripperCommand, GripperState
+from rokey_p3_interfaces.msg import (BeltObservation, BeltState, CabinetObservation, Event,
+                                     GripperCommand, GripperState, PouchDetectionArray, TagRead)
 from rokey_p3_interfaces.srv import Dispense, Reset
-from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
+from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos, sensor_qos
 from l2_discovery import wait_for_discovery
 from l2_teardown import assert_no_leftovers, teardown_nodes
 from test_isaac_json import BELT_AT_END, EVENT_DISPENSED, EVENT_POUCH_AT_END, PICK_NOTICE_OK, RESET_RESPONSE_FAILED
@@ -37,7 +39,8 @@ RESET_TIMEOUT_S = 0.8
 class IsaacProbe(Node):
     """Isaac 자리. answer(topic, request_dict) 가 돌려준 문자열(또는 None 이면 무응답)을 응답으로 낸다."""
 
-    def __init__(self, listen=True, observation=False, gripper=False):
+    def __init__(self, listen=True, observation=False, gripper=False, sensors=False,
+                 sensor_reliability=heartbeat_qos, cabinet=False):
         super().__init__('isaac_probe')
         self.answer = lambda topic, request: None
         self.observations = []
@@ -56,6 +59,23 @@ class IsaacProbe(Node):
             self.command_sub = self.create_subscription(
                 String, '/isaac/amr_1/gripper/command_seq', lambda m: self.gripper_commands.append(m.data),
                 reliable_qos(10))
+        self.pouch_arrays, self.tag_reads = [], []
+        self.pouches_pub = self.pouches_sub = self.tag_pub = self.tag_sub = None
+        if sensors:
+            # 스테이지가 실제로 쓰는 QoS 로 낸다. 어댑터와 같은 값으로 두면 **불일치를 못 본다** —
+            # 9/21 실습27 P6 에서 스테이지가 best effort 로 내 한 건도 안 왔는데 이 시험은 초록이었다.
+            self.pouches_pub = self.create_publisher(String, '/isaac/amr_1/pouches', sensor_reliability())
+            self.pouches_sub = self.create_subscription(
+                PouchDetectionArray, '/amr_1/sim/pouches', self.pouch_arrays.append, heartbeat_qos())
+            self.tag_pub = self.create_publisher(String, '/isaac/amr_1/tag_reads', sensor_reliability())
+            self.tag_sub = self.create_subscription(
+                TagRead, '/amr_1/sim/tag_reads', self.tag_reads.append, heartbeat_qos())
+        self.cabinets = []
+        self.cabinet_pub = self.cabinet_sub = None
+        if cabinet:
+            self.cabinet_pub = self.create_publisher(String, '/isaac/evaluator/cabinet', latched_qos(50))
+            self.cabinet_sub = self.create_subscription(
+                CabinetObservation, '/evaluator/cabinet', self.cabinets.append, latched_qos(50))
         self.requests = []
         self.belts = []
         self.events = []
@@ -135,6 +155,16 @@ def matching_checks(probe, pick_notice):
                         lambda: probe.observation_pub.get_subscription_count() >= 1))
         matched.append(('어댑터 → probe /pharmacy/belt/observation',
                         lambda: probe.observation_sub.get_publisher_count() >= 1))
+    if probe.cabinet_pub is not None:
+        matched += [
+            ('probe → 어댑터 /isaac/evaluator/cabinet', lambda: probe.cabinet_pub.get_subscription_count() >= 1),
+            ('어댑터 → probe /evaluator/cabinet', lambda: probe.cabinet_sub.get_publisher_count() >= 1)]
+    if probe.pouches_pub is not None:
+        matched += [
+            ('probe → 어댑터 /isaac/amr_1/pouches', lambda: probe.pouches_pub.get_subscription_count() >= 1),
+            ('어댑터 → probe /amr_1/sim/pouches', lambda: probe.pouches_sub.get_publisher_count() >= 1),
+            ('probe → 어댑터 /isaac/amr_1/tag_reads', lambda: probe.tag_pub.get_subscription_count() >= 1),
+            ('어댑터 → probe /amr_1/sim/tag_reads', lambda: probe.tag_sub.get_publisher_count() >= 1)]
     if probe.gripper_pub is not None:
         matched += [
             ('probe → 어댑터 /isaac/amr_1/gripper/state', lambda: probe.gripper_pub.get_subscription_count() >= 1),
@@ -145,7 +175,8 @@ def matching_checks(probe, pick_notice):
 
 
 @contextlib.contextmanager
-def adapter(listen=True, pick_notice=True, extra=(), belt_observation=False, gripper=False):
+def adapter(listen=True, pick_notice=True, extra=(), belt_observation=False, gripper=False, sensors=False,
+            sensor_reliability=heartbeat_qos, match=True, cabinet=False):
     assert_no_leftovers()
     rclpy.init()
     executor = MultiThreadedExecutor(num_threads=8)
@@ -157,15 +188,23 @@ def adapter(listen=True, pick_notice=True, extra=(), belt_observation=False, gri
             Parameter('reset_timeout_s', value=RESET_TIMEOUT_S),
             Parameter('pick_notice', value=pick_notice),
             Parameter('belt_observation', value=belt_observation),
-            Parameter('gripper_command_seq', value=gripper), *extra]))
-        probe = IsaacProbe(listen=listen, observation=belt_observation, gripper=gripper)
+            Parameter('gripper_command_seq', value=gripper),
+            Parameter('sim_pouches', value=sensors),
+            Parameter('sim_tag_reads', value=sensors),
+            Parameter('sim_cabinet', value=cabinet), *extra]))
+        probe = IsaacProbe(listen=listen, observation=belt_observation, gripper=gripper, sensors=sensors,
+                           sensor_reliability=sensor_reliability, cabinet=cabinet)
         probe.adapter = nodes[0]
         nodes.append(probe)
         for node in nodes:
             executor.add_node(node)
         thread = threading.Thread(target=executor.spin, daemon=True)
         thread.start()
-        wait_for_discovery({'probe': probe}, checks=matching_checks(probe, pick_notice))
+        # QoS 가 안 맞는 회차는 매칭이 안 되는 것이 정상이라 그 확인을 건너뛴다.
+        if match:
+            wait_for_discovery({'probe': probe}, checks=matching_checks(probe, pick_notice))
+        else:
+            time.sleep(1.0)
         yield probe
     finally:
         teardown_nodes(executor, thread, nodes)
@@ -560,3 +599,290 @@ def test_gripper_command_is_passed_to_isaac_unless_its_epoch_is_zero_or_old():
     assert [(c['epoch'], c['command_seq'], c['close'], c['stamp']) for c in sent] == [
         (1, 1, True, {'sec': 124, 'nanosec': 0})] * 2
     assert dropped == {'gripper_command_bad_epoch': 1, 'gripper_command_stale_epoch': 1}
+
+
+# -- 시뮬 센서(비전 규격 v2) ------------------------------------------------------------
+
+#: 계약 토픽. 이 노드는 여기에 **절대 내지 않는다** — 작성자는 perception 하나다.
+CAMERA_TOPICS = ('/amr_1/hand_camera/pouches', '/amr_1/hand_camera/tag_reads')
+
+
+def pouches(epoch=1, detections=(), frame_id='amr_1/base_link'):
+    return String(data=isaac_json.pouches(123, 450000000, epoch, frame_id, detections))
+
+
+def one_detection(order_id='ord-0001', confidence=0.91, position=(0.1, 0.2, 0.3)):
+    return isaac_json.detection(order_id, confidence, position)
+
+
+def tag_read(epoch=1, kind='patient', status='ok', tag_id='pt-1001'):
+    return String(data=isaac_json.tag_read(123, 0, epoch, 'amr_1/base_link', 'bed_a1', kind, tag_id, status))
+
+
+def sensor_handled(probe, prefix, received):
+    return len(received) + sum(v for k, v in probe.adapter.dropped.items() if k.startswith(f'{prefix}_'))
+
+
+def send_sensor(probe, publisher, message, counter):
+    before = counter()
+    publisher.publish(message)
+    wait_until(lambda: counter() > before, 3.0, '센서 메시지가 옮겨지거나 버려지지 않았다')
+
+
+def test_sim_sensors_are_off_by_default():
+    with adapter() as probe:
+        time.sleep(0.3)
+        listening = [probe.count_subscribers(t) for t in ('/isaac/amr_1/pouches', '/isaac/amr_1/tag_reads')]
+        publishing = [probe.count_publishers(t) for t in ('/amr_1/sim/pouches', '/amr_1/sim/tag_reads')]
+    assert (listening, publishing) == ([0, 0], [0, 0])
+
+
+def test_the_adapter_never_publishes_on_the_contract_camera_topics():
+    """`hand_camera/*` 의 작성자는 perception 하나다. 센서를 켜도 그 이름에는 내지 않는다."""
+    with adapter(sensors=True) as probe:
+        send_sensor(probe, probe.pouches_pub, pouches(detections=[one_detection()]),
+                    lambda: sensor_handled(probe, 'pouches', probe.pouch_arrays))
+        send_sensor(probe, probe.tag_pub, tag_read(), lambda: sensor_handled(probe, 'tag_read', probe.tag_reads))
+        counts = [probe.count_publishers(topic) for topic in CAMERA_TOPICS]
+    assert counts == [0, 0]
+
+
+def test_pouches_are_converted_field_by_field():
+    with adapter(sensors=True) as probe:
+        send_sensor(probe, probe.pouches_pub, pouches(detections=[one_detection()]),
+                    lambda: sensor_handled(probe, 'pouches', probe.pouch_arrays))
+        [out] = list(probe.pouch_arrays)
+    assert (out.header.stamp.sec, out.header.stamp.nanosec) == (123, 450000000)
+    assert out.header.frame_id == 'amr_1/base_link'
+    [one] = out.detections
+    assert (one.order_id, round(one.confidence, 3), one.slot_index) == ('ord-0001', 0.91, -1)
+    # 원소에는 프레임이 없다. 최상위 값을 그대로 쓴다(팔이 그 stamp 의 TF 로 base 로 옮긴다).
+    assert (one.header.frame_id, one.header.stamp.sec) == ('amr_1/base_link', 123)
+    assert (round(one.pose.position.x, 3), round(one.pose.position.y, 3), round(one.pose.position.z, 3)) == (
+        0.1, 0.2, 0.3)
+    assert round(one.pose.orientation.w, 3) == 1.0
+
+
+def test_an_empty_detection_list_is_relayed_as_is():
+    """빈 목록이 와야 팔이 시한을 다 기다리지 않고 "검출 0건" 으로 닫는다. 어댑터가 삼키지 않는다."""
+    with adapter(sensors=True) as probe:
+        send_sensor(probe, probe.pouches_pub, pouches(),
+                    lambda: sensor_handled(probe, 'pouches', probe.pouch_arrays))
+        [out] = list(probe.pouch_arrays)
+    assert list(out.detections) == []
+
+
+def test_a_zero_pose_is_relayed_not_filled_in():
+    """0 은 값이다. 어댑터가 0 으로 채우지도, 0 이라고 버리지도 않는다 — 판정은 팔이 한다."""
+    with adapter(sensors=True) as probe:
+        send_sensor(probe, probe.pouches_pub, pouches(detections=[one_detection(position=(0.0, 0.0, 0.0))]),
+                    lambda: sensor_handled(probe, 'pouches', probe.pouch_arrays))
+        [out] = list(probe.pouch_arrays)
+    assert (out.detections[0].pose.position.x, out.detections[0].pose.position.y) == (0.0, 0.0)
+
+
+def test_sensor_drops_are_counted_like_the_other_isaac_topics():
+    """형식 오류·epoch 0·지난 epoch 는 버리고 센다. 센서에는 seq 가 없어 역행 판정은 없다."""
+    with adapter(sensors=True) as probe:
+        count = lambda: sensor_handled(probe, 'pouches', probe.pouch_arrays)  # noqa: E731
+        send_sensor(probe, probe.pouches_pub, pouches(epoch=2), count)             # 옮긴다(현재 epoch 1 이상)
+        send_sensor(probe, probe.pouches_pub, pouches(epoch=0), count)             # epoch 를 추측하지 않는다
+        send_sensor(probe, probe.pouches_pub, String(data='{"v":1}'), count)       # 형식 오류
+        send_sensor(probe, probe.pouches_pub,
+                    String(data=isaac_json.dumps({'v': 1, 'stamp': {'sec': 1, 'nanosec': 0}, 'epoch': 1,
+                                                  'frame_id': '', 'detections': []})), count)   # 빈 frame_id
+        dropped = {k: v for k, v in probe.adapter.dropped.items() if k.startswith('pouches_')}
+        relayed = probe.adapter.relayed['pouches']
+    assert relayed == 1
+    assert dropped == {'pouches_malformed': 2, 'pouches_bad_epoch': 1, 'pouches_stale_epoch': 0}
+
+
+def test_tag_reads_are_converted_and_unknown_values_are_dropped():
+    with adapter(sensors=True) as probe:
+        count = lambda: sensor_handled(probe, 'tag_read', probe.tag_reads)  # noqa: E731
+        send_sensor(probe, probe.tag_pub, tag_read(), count)
+        send_sensor(probe, probe.tag_pub, tag_read(kind='doctor'), count)          # 모르는 값은 버린다
+        send_sensor(probe, probe.tag_pub, tag_read(tag_id=''), count)              # 비우면 안 된다
+        [out] = list(probe.tag_reads)
+        dropped = probe.adapter.dropped['tag_read_malformed']
+    assert (out.kind, out.status, out.tag_id) == (TagRead.KIND_PATIENT, TagRead.STATUS_OK, 'pt-1001')
+    assert out.header.frame_id == 'amr_1/base_link'
+    assert dropped == 2
+
+
+def test_the_adapter_subscribes_to_the_sensors_with_H():
+    """구독 QoS 가 H(reliable·volatile·depth 1)다. **스테이지가 맞춰야 하는 값이 이것이다.**
+
+    9/21 실습27 P6 에서 스테이지가 best effort 로 내 한 건도 안 왔다(RELIABILITY 불일치).
+    말로 "둘 다 heartbeat 다" 라고 맞췄는데 `heartbeat_qos()` 는 best effort 가 아니었다.
+    그래서 값을 시험에 박는다.
+    """
+    with adapter(sensors=True) as probe:
+        profiles = {}
+        for info in (probe.adapter.get_subscriptions_info_by_topic('/isaac/amr_1/pouches')
+                     + probe.adapter.get_subscriptions_info_by_topic('/isaac/amr_1/tag_reads')):
+            if info.node_name == 'isaac_adapter':
+                profiles[info.topic_type] = info.qos_profile
+        assert profiles, '어댑터의 구독을 못 찾았다'
+        for profile in profiles.values():
+            assert profile.reliability == ReliabilityPolicy.RELIABLE
+            assert profile.durability == DurabilityPolicy.VOLATILE
+            # depth 는 보지 않는다. 그래프의 endpoint 정보에는 history·depth 가 실려 오지 않아
+            # 0 으로 읽힌다(CI 에서 확인). 호환을 가르는 것은 reliability·durability 다.
+
+
+def test_a_best_effort_stage_publisher_does_not_reach_the_adapter():
+    """규격을 지켜도 QoS 가 어긋나면 한 건도 안 온다. 실습27 P6 을 그대로 재현한다."""
+    with adapter(sensors=True, sensor_reliability=sensor_qos, match=False) as probe:
+        probe.pouches_pub.publish(pouches(detections=[one_detection()]))
+        time.sleep(1.5)
+        relayed = probe.adapter.relayed['pouches']
+        dropped = sum(v for k, v in probe.adapter.dropped.items() if k.startswith('pouches_'))
+        matched = probe.pouches_pub.get_subscription_count()
+    # 어댑터가 버린 것도 아니다. **애초에 오지 않는다** — 그래서 로그에도 안 남는다.
+    assert (relayed, dropped, matched) == (0, 0, 0)
+
+
+def stage_qos_table():
+    """스테이지의 토픽별 QoS 표(`sim/standalone/p3sim/bridge.py` 의 `QOS`).
+
+    말이 아니라 **코드끼리** 맞추려고 그 파일을 직접 읽는다(Isaac import 가 없어 그냥 읽힌다).
+    설치본으로 돌 때처럼 파일이 없으면 시험을 건너뛴다.
+    """
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[3] / 'sim' / 'standalone' / 'p3sim' / 'bridge.py'
+    if not path.exists():
+        pytest.skip(f'스테이지 QoS 표가 없다: {path}')
+    spec = importlib.util.spec_from_file_location('p3sim_bridge', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize('topic', ['/isaac/amr_1/pouches', '/isaac/amr_1/tag_reads'])
+def test_the_stage_publish_qos_is_compatible_with_the_adapter_subscription(topic):
+    """호환 규칙 한 줄: **구독이 RELIABLE 이면 발행도 RELIABLE 이어야 한다**(반대는 된다).
+
+    9/21 실습27 P6: 스테이지가 best_effort 로 내고 어댑터가 RELIABLE 로 받아 **한 건도 안 왔다**.
+    양쪽이 각자 자기 값만 시험해서 호환성은 아무도 안 봤다. 여기서 두 표를 맞댄다.
+    """
+    bridge = stage_qos_table()
+    publish_reliability, publish_durability, _depth = bridge.QOS[topic]
+    with adapter(sensors=True) as probe:
+        [info] = [row for row in probe.adapter.get_subscriptions_info_by_topic(topic)
+                  if row.node_name == 'isaac_adapter']
+        profile = info.qos_profile
+    if profile.reliability == ReliabilityPolicy.RELIABLE:
+        assert publish_reliability == 'reliable', (
+            f'{topic}: 어댑터가 RELIABLE 로 받는데 스테이지가 {publish_reliability} 로 낸다. '
+            '한 건도 오지 않는다(실습27 P6).')
+    if profile.durability == DurabilityPolicy.TRANSIENT_LOCAL:
+        assert publish_durability == 'transient_local', f'{topic}: durability 가 어긋난다'
+
+
+def stage_belt_rules():
+    """스테이지의 거부 문자열·이벤트 이름(`sim/standalone/p3sim/belt.py`). Isaac import 가 없다."""
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[3] / 'sim' / 'standalone' / 'p3sim' / 'belt.py'
+    if not path.exists():
+        pytest.skip(f'스테이지 벨트 규칙이 없다: {path}')
+    spec = importlib.util.spec_from_file_location('p3sim_belt', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_dispense_rejection_strings_are_the_same_on_both_sides():
+    """계약 2.1 의 거부 셋. 9/21 에 사람이 `belt_busy` 로 잘못 말했고 사람이 잡았다 — 기계가 잡게 한다.
+
+    한쪽이 문자열을 바꾸면 어댑터는 그것을 "계약 밖 message" 로 보고 warn 한 뒤 **그대로 넘긴다**.
+    orchestrator 는 거부를 message 와 상관없이 같게 다루므로 회차는 그냥 돌고, 어긋난 것은
+    로그 한 줄로만 남는다.
+    """
+    belt = stage_belt_rules()
+    assert set(isaac_json.DISPENSE_REJECT_MESSAGES) == set(belt.DISPENSE_REJECTIONS)
+
+
+def test_the_isaac_event_names_are_the_same_on_both_sides():
+    """Isaac 이 내는 이벤트는 둘뿐이다(계약 2.6). 한쪽이 이름을 바꾸면 어댑터가 형식 오류로 버린다."""
+    belt = stage_belt_rules()
+    assert set(isaac_json.EVENT_NAMES) == {belt.DISPENSED, belt.POUCH_AT_END}
+    assert isaac_json.EVENT_ROBOT_ID == belt.ROBOT_ID
+
+
+def test_the_sensor_topic_names_are_one_value_on_both_sides():
+    """토픽 이름이 두 벌이다(내 상수와 스테이지 상수). 두 벌이면 한쪽만 바뀐다."""
+    bridge = stage_qos_table()
+    from rokey_p3_bringup.isaac_adapter import POUCHES, TAG_READS
+    assert (POUCHES, TAG_READS) == (bridge.POUCHES, bridge.TAG_READS)
+
+
+@pytest.mark.parametrize('mine,theirs', [
+    ('POUCHES_FIELDS', 'POUCHES'),
+    ('TAG_READ_FIELDS', 'TAG_READS'),
+])
+def test_the_json_field_lists_are_the_same_on_both_sides(mine, theirs):
+    """`isaac_json` 의 필드 목록과 스테이지 `SCHEMAS` 가 같은 집합이어야 한다.
+
+    어댑터는 정의에 없는 필드도, 빠진 필드도 형식 오류로 버린다. 그래서 한쪽이 필드를
+    더하면 그 순간부터 **모든 메시지가 버려진다** — 그때 로그에는 형식 오류만 보이고
+    "누가 표를 바꿨나" 는 안 보인다.
+    """
+    bridge = stage_qos_table()
+    assert set(getattr(isaac_json, mine)) == set(bridge.SCHEMAS[getattr(bridge, theirs)])
+
+
+def test_the_detection_element_fields_are_the_same_on_both_sides():
+    bridge = stage_qos_table()
+    assert set(isaac_json.POUCH_DETECTION_FIELDS) == set(bridge.DETECTION_SCHEMA)
+
+
+def cabinet_json(epoch=1, cabinet_id='bed_a1/cabinet', order_id='ord-0001', present=True):
+    return String(data=isaac_json.cabinet(123, 450000000, epoch, cabinet_id, order_id, present))
+
+
+def test_sim_cabinet_is_off_by_default():
+    with adapter() as probe:
+        time.sleep(0.3)
+        assert (probe.count_subscribers('/isaac/evaluator/cabinet'),
+                probe.count_publishers('/evaluator/cabinet')) == (0, 0)
+
+
+def test_the_cabinet_observation_is_relayed_including_the_false_transition():
+    """`present` 의 true→false 도 그대로 옮긴다(봉투를 꺼낸 것이다). 어댑터가 판정하지 않는다."""
+    with adapter(sensors=True, cabinet=True) as probe:
+        count = lambda: sensor_handled(probe, 'cabinet', probe.cabinets)  # noqa: E731
+        send_sensor(probe, probe.cabinet_pub, cabinet_json(present=True), count)
+        send_sensor(probe, probe.cabinet_pub, cabinet_json(present=False), count)
+        seen = [(row.cabinet_id, row.order_id, row.present) for row in probe.cabinets]
+    assert seen == [('bed_a1/cabinet', 'ord-0001', True), ('bed_a1/cabinet', 'ord-0001', False)]
+
+
+def test_a_cabinet_observation_without_a_cabinet_id_is_dropped():
+    """어느 보관함인지 모르는 관측은 버린다. run 기록의 SUCCESS 근거라 채워 넣지 않는다(계약 8절)."""
+    with adapter(sensors=True, cabinet=True) as probe:
+        count = lambda: sensor_handled(probe, 'cabinet', probe.cabinets)  # noqa: E731
+        send_sensor(probe, probe.cabinet_pub, cabinet_json(cabinet_id=''), count)
+        relayed, dropped = probe.adapter.relayed['cabinet'], probe.adapter.dropped['cabinet_malformed']
+    assert (relayed, dropped) == (0, 1)
+
+
+def test_the_stage_cabinet_qos_is_compatible_with_the_adapter_subscription():
+    bridge = stage_qos_table()
+    publish_reliability, publish_durability, _depth = bridge.QOS['/isaac/evaluator/cabinet']
+    with adapter(sensors=True, cabinet=True) as probe:
+        [info] = [row for row in probe.adapter.get_subscriptions_info_by_topic('/isaac/evaluator/cabinet')
+                  if row.node_name == 'isaac_adapter']
+        profile = info.qos_profile
+    if profile.reliability == ReliabilityPolicy.RELIABLE:
+        assert publish_reliability == 'reliable'
+    if profile.durability == DurabilityPolicy.TRANSIENT_LOCAL:
+        assert publish_durability == 'transient_local', (
+            '어댑터가 latched 로 받는데 스테이지가 volatile 로 낸다 — 늦게 붙으면 지난 값을 못 받는다')
+
+
+def test_the_cabinet_fields_are_the_same_on_both_sides():
+    bridge = stage_qos_table()
+    assert set(isaac_json.CABINET_FIELDS) == set(bridge.SCHEMAS['/isaac/evaluator/cabinet'])
