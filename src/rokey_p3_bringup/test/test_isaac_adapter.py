@@ -716,7 +716,8 @@ def test_the_adapter_subscribes_to_the_sensors_with_H():
         for profile in profiles.values():
             assert profile.reliability == ReliabilityPolicy.RELIABLE
             assert profile.durability == DurabilityPolicy.VOLATILE
-            assert profile.depth == 1
+            # depth 는 보지 않는다. 그래프의 endpoint 정보에는 history·depth 가 실려 오지 않아
+            # 0 으로 읽힌다(CI 에서 확인). 호환을 가르는 것은 reliability·durability 다.
 
 
 def test_a_best_effort_stage_publisher_does_not_reach_the_adapter():
