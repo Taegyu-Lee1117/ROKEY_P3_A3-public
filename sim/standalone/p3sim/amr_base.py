@@ -68,7 +68,19 @@ def stale(last_seen_s, now_s, timeout_s=0.5):
     return last_seen_s is None or (now_s - last_seen_s) > timeout_s
 
 
-def build(stage, root, origin_xy, limits=None, drive=None, size=(0.70, 0.60, 0.30), color=(0.25, 0.45, 0.75)):
+def body_size(height=0.32717):
+    """베이스 몸체 상자 치수. **실측 bbox 다**(ridgeback_ur5.usd 의 base_link, 박세준 #408 6.5절).
+
+    공식 에셋 자체가 아니라 그 치수의 상자다 — 에셋에는 상판 칸·카메라·라이다·ROS 그래프가 없어
+    v0 에서 쓸 것이 몸체뿐이고, 상자여야 K2b(그 에셋으로 갈아 끼우기) 전까지 치수를 한 곳에서 바꾼다.
+    """
+    from . import layout as layoutlib
+
+    length, width = layoutlib.AMR_FOOTPRINT
+    return (length, width, height)
+
+
+def build(stage, root, origin_xy, limits=None, drive=None, size=None, color=(0.25, 0.45, 0.75)):
     """dummy 3축(prismatic x -> prismatic y -> revolute z)과 그 위의 베이스 몸체를 만든다.
 
     반환 (articulation 경로, base_link 경로, 관절 이름들). 레일과 같은 모양이라 PhysX 가 한 articulation 으로 푼다.
@@ -80,6 +92,7 @@ def build(stage, root, origin_xy, limits=None, drive=None, size=(0.70, 0.60, 0.3
 
     limits = limits or DEFAULT_LIMITS
     drive = drive or DEFAULT_DRIVE
+    size = size or body_size()
     ox, oy = origin_xy
     UsdGeom.Xform.Define(stage, root)
     height = size[2] / 2.0

@@ -427,12 +427,12 @@ WARD = {
     "bed_size": (2.00, 0.90, 0.55),      # 침대 상판까지
     # 첫 자리. 복도 중심선(y 0.55)보다 북쪽이고 접근은 통로에서 한다. x 는 복도 끝(10.10)에서 충분히 떨어져야
     # 한다 — 복도를 빠져나와 통로로 내려서는 자리가 필요하다(11.60 이면 여유가 0.50 m 라 AMR 이 못 지난다).
-    "bed_centre": (12.60, 1.05, 0.275),
+    "bed_centre": (13.20, 1.05, 0.275),
     "cabinet_size": (0.40, 0.40, 0.80),
     "cabinet_offset": (-0.80, -0.75),    # 침대 중심에서 (dx, dy). 머리맡 남쪽
     "tag_size": (0.02, 0.20, 0.20),      # 병상 표식(QR 텍스처 자리). 얇은 판
     "tag_offset": (-0.80, -0.75, 0.95),  # 보관함 위
-    "approach_gap": 0.90,                # 보관함에서 AMR 접근 자리까지(−y)
+    "approach_gap": 1.30,                # 보관함에서 AMR 접근 자리까지(−y). 회전 외접 반경이 들어가야 한다
     # 주문 풀의 destination 이 넷이라 zone 도 넷이어야 한다(통합&정비 K0-b: 없는 zone 은 fleet 에서만 거부된다).
     # v0 은 상자 모형을 하나만 두고 자리만 나눈다. 넷을 +x 로만 늘어놓으면 마지막 접근 자리가 AMR 이동 한계를
     # 넘으므로(amr_base.DEFAULT_LIMITS x 최대 14.0), **통로를 사이에 두고 양옆 두 줄**로 놓는다.
@@ -603,10 +603,43 @@ def zones_yaml_text(doc=None):
     return "\n".join(lines) + "\n"
 
 
-#: 복도를 빠져나와 통로로 내려서는 자리. `load ↔ bed_*` 가 복도 남쪽 벽을 피해 도는 유일한 길이다.
-CORRIDOR_EXIT_X = 10.60
-#: AMR 몸체 반폭(m). 경로 여유를 볼 때 쓴다. 임시값이고 실측 아님.
-AMR_HALF_WIDTH = 0.30
+#: AMR 몸체 바닥 치수 (길이 x, 폭 y, m). **임시값이 아니라 실측이다** —
+#: `ridgeback_ur5.usd` 의 `base_link` 외형 bbox(박세준 PR #408 6.5절, 2026-09-21).
+#: 같은 문서의 계획 footprint 는 1.10 × 0.90 으로 여기에 안전 여유를 더한 값이다.
+AMR_FOOTPRINT = (0.93251, 0.79320)
+#: v0 추종기가 경로 선분에서 벗어나는 양(m). 주행 9/21: 모서리 자르기(waypoint_tolerance 0.05)
+#: + 한 주기 이동량(max_linear 0.3 / 20 Hz) = 0.05 + 0.015. **v0 추종기 기준**이고 Isaac 미실행이다.
+#: 심월드에서 Nav2 로 갈아 끼우면 다시 재야 한다(Nav2 는 costmap·inflation 으로 다른 여유를 쓴다).
+FOLLOWER_ALLOWANCE = 0.065
+#: 그 위에 더 두는 안전 여유(m). 심월드 문 개구 1.2232 에 footprint 0.90 을 넣어 좌우 0.16 인 것을 따랐다
+#: (박세준 #408). 빈월드가 심월드보다 빡빡할 이유가 없다.
+SAFETY_MARGIN = 0.16
+
+
+def amr_turn_radius(footprint=None):
+    """제자리 회전까지 덮는 외접 반경(m). 침상 접근 자리는 같은 자리에서 yaw 만 ±pi/2 로 돈다.
+
+    그래서 통로 여유는 **폭의 절반이 아니라 이 값**으로 봐야 한다 — 반폭으로 보면 회전에서 벽을 친다.
+    """
+    length, width = footprint or AMR_FOOTPRINT
+    return (length * length + width * width) ** 0.5 / 2.0
+
+
+def amr_required_clearance(footprint=None):
+    """경로 선분이 고정 상자에서 떨어져 있어야 할 거리(m). 회전 외접 반경 + 추종 여유 + 안전 여유."""
+    return amr_turn_radius(footprint) + FOLLOWER_ALLOWANCE + SAFETY_MARGIN
+
+
+def corridor_exit_x(corridor=None, ward=None):
+    """복도를 빠져나와 통로로 내려서는 자리의 x. 복도 끝과 병실 첫 상자의 **한가운데**다.
+
+    `load ↔ bed_*` 가 복도 남쪽 벽을 피해 도는 유일한 길이고, 병실을 옮기면 같이 움직여야 한다.
+    """
+    corridor = corridor or CORRIDOR
+    boxes, _frames = ward_boxes(ward)
+    end_x = corridor["origin_x"] + corridor["length"]
+    first_x = min(box.center[0] - box.size[0] / 2.0 for box in boxes)
+    return (end_x + first_x) / 2.0
 
 
 def routes(zones=None, ward=None, exit_x=None):
@@ -618,7 +651,7 @@ def routes(zones=None, ward=None, exit_x=None):
     """
     zones = zones or full_loop_zones()
     ward = ward or WARD
-    exit_x = CORRIDOR_EXIT_X if exit_x is None else exit_x
+    exit_x = corridor_exit_x(ward=ward) if exit_x is None else exit_x
     beds = [name for name, _column, _row in ward["beds"]]
     aisle_y = zones[beds[0]][1]
     corridor_y = zones["load"][1]

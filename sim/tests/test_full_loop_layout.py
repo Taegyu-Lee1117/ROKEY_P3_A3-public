@@ -21,8 +21,9 @@ from p3sim import zones as Z  # noqa: E402
 
 #: 계약 3절·zones.yaml 의 구역 ID 규칙(rokey_p3_navigation/zones.py 의 정규식과 같은 뜻).
 ZONE_ID = re.compile(r"^(pharm|load|dock_\d+|ward_[a-z]|station_[a-z]|room_[a-z]\d+|bed_[a-z]\d+)$")
-#: AMR 이 지나려면 필요한 폭(임시값, 실측 아님).
-AMR_WIDTH = 0.80
+#: AMR 이 지나려면 필요한 폭. 회전 외접 반경(실측 footprint, 박세준 #408) + 여유의 두 배다 —
+#: 침상 접근 자리는 같은 자리에서 yaw 만 돌기 때문에 반폭이 아니라 회전 반경으로 봐야 한다.
+AMR_WIDTH = 2.0 * L.amr_required_clearance()
 
 
 def extent(box, axis):
@@ -108,7 +109,8 @@ class Ward(unittest.TestCase):
         """복도 끝과 병실 사이에 AMR 이 통로로 내려설 자리가 있어야 한다.
 
         여기가 좁으면 경로가 복도 벽 모서리와 보관함 사이에 끼어 어떤 waypoint 로도 못 빠져나간다
-        (주행 routes 쌍 검토 9/21: 여유 0.50 m 에서 0.15 m 까지 줄었던 자리다).
+        (주행 routes 쌍 검토 9/21: 여유 0.50 m 에서 0.15 m 까지 줄었던 자리다. 실측 footprint 로 바꾸니
+        그 0.50 m 도 모자랐다 — 회전 외접 반경이 0.612 다.)
         """
         corridor_end = max(extent(b, 0)[1] for b in self.corridor)
         first_box = min(extent(b, 0)[0] for b in self.boxes)

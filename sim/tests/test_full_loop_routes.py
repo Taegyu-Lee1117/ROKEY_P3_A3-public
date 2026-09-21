@@ -18,8 +18,10 @@ sys.path.insert(0, str(STANDALONE))
 
 from p3sim import layout as L  # noqa: E402
 
-#: 반폭 위에 더 두는 여유(m). 임시값이다 — L3 가 실제 이격을 주면 그 값으로 바꾼다.
-MARGIN = 0.05
+#: 필요 여유는 layout 이 계산한다: 회전 외접 반경(실측 footprint) + 추종 여유(주행) + 안전 여유.
+#: 여기서 더 더하지 않는다 — 두 곳에 여유를 적으면 어느 쪽이 근거인지 알 수 없게 된다.
+def required():
+    return L.amr_required_clearance()
 
 
 def fixed_boxes():
@@ -76,29 +78,60 @@ class Clearance(unittest.TestCase):
         return L.route_clearance(waypoints, self.zones[source][:2], self.zones[target][:2], self.boxes)
 
     def test_every_route_clears_the_amr_half_width(self):
-        need = L.AMR_HALF_WIDTH + MARGIN
+        need = required()
         for source, target in self.pairs:
             gap = self.clearance(source, target)
             self.assertGreater(gap, need, f"{source} -> {target}: 여유 {gap:.3f} m < {need:.3f} m")
 
     def test_the_straight_line_to_a_bed_does_not_clear_the_corridor_wall(self):
-        """경유점이 왜 필요한지. 직선은 복도 남쪽 벽 모서리를 0.08 m 까지 스친다(반폭 0.30 에 못 미친다).
+        """경유점이 왜 필요한지. 직선은 복도 남쪽 벽 모서리를 필요 여유보다 가깝게 지난다.
 
-        이 여유가 반폭 + 여유를 넘게 되면 경유점을 지워도 된다는 뜻이다 — 그때 이 시험이 알려준다.
+        이 여유가 필요값을 넘게 되면 경유점을 지워도 된다는 뜻이다 — 그때 이 시험이 알려준다.
         """
-        need = L.AMR_HALF_WIDTH + MARGIN
+        need = required()
         bed = L.WARD["beds"][0][0]
         straight = L.route_clearance([], self.zones["load"][:2], self.zones[bed][:2], self.boxes)
         self.assertLess(straight, need, f"직선 여유가 {straight:.3f} m 다 — 경유점을 다시 보라")
 
     def test_an_empty_pair_really_is_straight(self):
         """`waypoints: []` 는 따져 본 결과여야 한다. 안 따져 본 것과 구별되게."""
-        need = L.AMR_HALF_WIDTH + MARGIN
+        need = required()
         for (source, target), waypoints in self.pairs.items():
             if waypoints:
                 continue
             gap = self.clearance(source, target)
             self.assertGreater(gap, need, f"{source} -> {target}: 직선인데 여유가 {gap:.3f} m 다")
+
+
+class Footprint(unittest.TestCase):
+    """치수의 근거가 바뀌면 여기서 걸린다. 여유를 반폭으로 되돌리는 것이 제일 위험한 되돌림이다."""
+
+    def test_the_footprint_is_the_measured_asset_not_a_placeholder(self):
+        """ridgeback_ur5.usd 의 base_link 외형 bbox(박세준 #408 6.5절)."""
+        length, width = L.AMR_FOOTPRINT
+        self.assertAlmostEqual(length, 0.93251, places=5)
+        self.assertAlmostEqual(width, 0.79320, places=5)
+
+    def test_the_requirement_uses_the_turn_radius_not_the_half_width(self):
+        """접근 자리는 같은 자리에서 yaw 만 ±pi/2 로 돈다. 반폭으로 보면 회전에서 벽을 친다."""
+        length, width = L.AMR_FOOTPRINT
+        self.assertGreater(L.amr_turn_radius(), width / 2.0)
+        self.assertGreater(L.amr_turn_radius(), length / 2.0)
+        self.assertGreater(L.amr_required_clearance(), L.amr_turn_radius())
+
+    def test_the_follower_allowance_is_the_drive_sessions_number(self):
+        """주행 9/21: 모서리 자르기 0.05 + 한 주기 이동량 0.015. v0 추종기 기준이다."""
+        self.assertAlmostEqual(L.FOLLOWER_ALLOWANCE, 0.065, places=6)
+
+    def test_the_corridor_is_wide_enough_for_the_base_to_turn(self):
+        need = 2.0 * L.amr_required_clearance()
+        self.assertGreater(L.CORRIDOR["width"], need, f"복도 폭이 {need:.3f} m 보다 넓어야 한다")
+
+    def test_the_stage_body_is_the_same_footprint(self):
+        """장면의 상자와 여유 계산이 다른 치수를 쓰면 시험이 거짓으로 통과한다."""
+        from p3sim import amr_base as A
+
+        self.assertEqual(A.body_size()[:2], tuple(L.AMR_FOOTPRINT))
 
 
 class RoutesFileMatchesTheCode(unittest.TestCase):
