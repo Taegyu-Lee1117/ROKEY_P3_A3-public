@@ -516,6 +516,13 @@ def validate(args):
     return problems
 
 
+def sensorlib_frame_default(namespace="/amr_1"):
+    """센서 자세의 기준 프레임 기본값 = 받침대 UR5 밑동(결정 47). 팔의 `arm_base_frame` 과 같은 이름이다."""
+    from p3sim import sensors as sensorsmod
+
+    return sensorsmod.frame(namespace, ur5_cell.UR5_BASE_LINK)
+
+
 def bed_patients(args):
     """`{침상: {환자 id}}` from --order-pool, or {} without it. PyYAML 없이 읽는다."""
     if not getattr(args, "order_pool", None):
@@ -1051,6 +1058,52 @@ def run(args):
                  "reset_due": None, "reset_epoch": None, "demo_orders": None, "demo_count": 0,
                  "pick_notices_ignored_ur5": 0, "obs_mode": obslib.MODE_SIM_SENSOR, "obs_zone": obslib.ZONE_UNKNOWN}
         physics_steps = obslib.StepCounter()  # one counter for every Isaac observation seq (belt now, gripper next)
+
+        # ---- K4·K5 참값 센서 (--sim-sensors). 스텁이 아니라 센서다: 판정 영역 안에 실제로 있는 것만 낸다.
+        sensors_on = args.sim_sensors and ros is not None
+        sensor_beds = {bed: sorted(patients)[0] for bed, patients in bed_patients(args).items()}
+        sensor_frame = args.ur5_base_frame or sensorlib_frame_default()
+        if sensors_on:
+            log(f"sim_sensors on pouches={bridge.POUCHES}@{sensorlib.POUCHES_HZ:g}Hz "
+                f"tag_reads={bridge.TAG_READS}@{sensorlib.TAG_READS_HZ:g}Hz frame={sensor_frame} "
+                f"beds={sensor_beds} amr={'on' if args.amr else 'off (태그를 내지 않는다)'}")
+
+        def belt_end_xy():
+            """벨트 끝의 월드 xy. 구역 값과 같은 출처를 쓴다."""
+            return (1.35 + args.belt_length, args.belt_start[1])
+
+        def pouch_detections():
+            """지금 벨트 끝이나 상판 칸에 **실제로 있는** 봉투만. 들고 있는 것은 어느 쪽도 아니라 빠진다."""
+            found = []
+            end = belt_end_xy()
+            slots = cell.slots if cell is not None else []
+            for index, order_id in sorted(pool.in_use.items()):
+                position, quat = pool_objects[index].get_world_pose()
+                world = tuple(float(v) for v in position)
+                in_zone = sensorlib.in_belt_end(world, end)
+                if not in_zone:
+                    in_zone = any(sensorlib.in_slot(world, slot, ROOM["deck_slot_size"]) for slot in slots)
+                if not in_zone:
+                    continue
+                found.append(sensorlib.detection(order_id, sensorlib.to_base(world, args.ur5_base),
+                                                 sensorlib.wxyz_to_xyzw(quat)))
+            return found
+
+        def pouches_payload():
+            return sensorlib.pouches_message(sim_now(), state["epoch"], sensor_frame, pouch_detections())
+
+        def tag_payload():
+            """AMR 이 **실제로 서 있는** 침상의 인식표. 어디에도 안 서 있거나 풀에 없는 침상이면 None."""
+            positions, _velocities = amr.read()
+            if positions is None:
+                return None
+            zone_id = sensorlib.parked_zone(positions, layout["zones"] or {},
+                                            roomlib.ZONE_TOL["tol_xy"], roomlib.ZONE_TOL["tol_yaw"])
+            patient = sensor_beds.get(zone_id)
+            if zone_id is None or patient is None:
+                return None
+            return sensorlib.tag_message(sim_now(), state["epoch"], sensor_frame, zone_id,
+                                         sensorlib.patient_tag(patient))
         pouch_motion = obslib.MotionTracker(args.settle_speed, args.settle_time_s)
         gripper_gate = obslib.GripperCommandGate()  # --gripper-command-seq
         state["gripper_bool_ignored"] = 0
@@ -1934,6 +1987,8 @@ def run(args):
         next_arm_states = started
         next_ur5_states = started
         next_amr_states = started
+        next_pouches = started
+        next_tags = started
         next_gripper = started
         updates = 0
         reason = "app_stopped"
@@ -2086,6 +2141,14 @@ def run(args):
                     ur5_ros.publish_joint_states(sim_now(), positions[cell.arm_idx], velocities[cell.arm_idx])
                     ur5_ros.publish_holding(cell.holding())
                 next_ur5_states = common.next_publish_time(next_ur5_states, now, refill.JOINT_STATES_HZ)
+            if sensors_on and now >= next_pouches:
+                ros.publish(bridge.POUCHES, bridge.encode(bridge.POUCHES, **pouches_payload()))
+                next_pouches = common.next_publish_time(next_pouches, now, sensorlib.POUCHES_HZ)
+            if sensors_on and amr is not None and now >= next_tags:
+                payload = tag_payload()
+                if payload is not None:  # 풀에 없는 침상 앞에서는 **아무것도 안 낸다**(fail-closed)
+                    ros.publish(bridge.TAG_READS, bridge.encode(bridge.TAG_READS, **payload))
+                next_tags = common.next_publish_time(next_tags, now, sensorlib.TAG_READS_HZ)
             if amr is not None and amr_ros is not None and now >= next_amr_states:
                 positions, velocities = amr.read()
                 if positions is not None:

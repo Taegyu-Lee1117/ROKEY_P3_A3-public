@@ -199,5 +199,66 @@ class Rates(unittest.TestCase):
         self.assertGreater(T.TAG_READS_HZ, 0.0)
 
 
+class StageWiring(unittest.TestCase):
+    """스테이지 배선. Isaac 을 띄우지 않는다(인자·검증·소스만 본다)."""
+
+    def setUp(self):
+        import pharmacy_stage
+
+        self.stage = pharmacy_stage
+        self.source = (STANDALONE / "pharmacy_stage.py").read_text()
+
+    def test_it_is_off_unless_asked(self):
+        self.assertFalse(self.stage.parse_args([]).sim_sensors)
+        self.assertFalse(self.stage.parse_args(["--preset", "emptyworld-loop"]).sim_sensors)
+
+    def test_it_needs_the_json_bridge_and_the_order_pool(self):
+        problems = self.stage.validate(self.stage.parse_args(["--sim-sensors"]))
+        self.assertTrue(any("--mode ros" in p for p in problems), problems)
+        self.assertTrue(any("--order-pool" in p for p in problems), problems)
+
+    def test_two_patients_in_one_bed_refuse_startup(self):
+        """fail-closed: 어느 인식표를 낼지 모르는 채로 하나를 고르면 인증이 조용히 틀린다."""
+        import tempfile
+
+        text = ("- {order_id: ord-0001, patient_id: \"1001\", item_id: drug-amox, bed: bed_a1}\n"
+                "- {order_id: ord-0002, patient_id: \"1002\", item_id: drug-ibu, bed: bed_a1}\n")
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as handle:
+            handle.write(text)
+            path = handle.name
+        args = self.stage.parse_args(["--sim-sensors", "--mode", "ros", "--order-pool", path])
+        problems = self.stage.bed_patient_problems(args)
+        self.assertTrue(any("more than one patient" in p for p in problems), problems)
+
+    def test_the_real_pool_is_accepted(self):
+        pool = Path(__file__).resolve().parents[2] / "src/rokey_p3_orchestrator/config/order_pool.yaml"
+        if not pool.is_file():
+            self.skipTest("주문 풀이 없다")
+        args = self.stage.parse_args(["--sim-sensors", "--mode", "ros", "--order-pool", str(pool)])
+        self.assertEqual(self.stage.bed_patient_problems(args), [])
+
+    def test_the_frame_default_is_the_decided_name(self):
+        """결정 47. 팔의 `arm_base_frame` 과 같은 이름이어야 팔이 변환 없이 쓴다."""
+        self.assertEqual(self.stage.sensorlib_frame_default(), "amr_1/ur_arm_base_link")
+
+    def test_tags_need_the_amr(self):
+        """AMR 이 없으면 "서 있는 침상" 이 없다. 아무것도 안 내는 편이 낫다."""
+        self.assertIn("if sensors_on and amr is not None and now >= next_tags:", self.source)
+
+    def test_a_zone_without_a_patient_publishes_nothing(self):
+        """풀에 없는 침상 앞에서는 아무것도 안 낸다 → 팔이 시한까지 기다려 UNREADABLE 이 된다."""
+        self.assertIn("if zone_id is None or patient is None:\n                return None", self.source)
+
+    def test_only_what_is_really_in_a_zone_is_reported(self):
+        self.assertIn("sensorlib.in_belt_end(", self.source)
+        self.assertIn("sensorlib.in_slot(", self.source)
+
+    def test_the_quaternion_order_is_converted(self):
+        """Isaac 은 (w, x, y, z), 메시지는 (x, y, z, w) 다. 섞으면 자세가 조용히 틀린다."""
+        self.assertEqual(T.wxyz_to_xyzw((1.0, 0.0, 0.0, 0.0)), (0.0, 0.0, 0.0, 1.0))
+        self.assertEqual(T.wxyz_to_xyzw((0.0, 0.0, 0.0, 1.0)), (0.0, 0.0, 1.0, 0.0))
+        self.assertIn("sensorlib.wxyz_to_xyzw(quat)", self.source)
+
+
 if __name__ == "__main__":
     unittest.main()

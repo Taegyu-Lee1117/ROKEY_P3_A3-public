@@ -54,6 +54,12 @@ def detection(order_id, base_xyz_pose, orientation_xyzw):
             "slot_index": bridge.SLOT_INDEX_V1}
 
 
+def wxyz_to_xyzw(quat):
+    """Isaac 의 (w, x, y, z) -> 메시지의 (x, y, z, w). 순서를 섞으면 자세가 조용히 틀린다."""
+    w, x, y, z = (float(v) for v in quat)
+    return (x, y, z, w)
+
+
 def pouches_message(sim_time, epoch, frame_id, detections):
     """`/isaac/amr_1/pouches` 본문. 검출이 없으면 **빈 목록으로 낸다**(안 내지 않는다)."""
     return {"v": bridge.SCHEMA_VERSION, "stamp": bridge.stamp(sim_time), "epoch": int(epoch),
