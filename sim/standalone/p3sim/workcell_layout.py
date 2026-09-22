@@ -1,0 +1,111 @@
+"""Measured hospital geometry adapter for the EXISTING pharmacy ROS runtime.
+
+No IK, joint streaming, attachment, inventory protocol, or speed implementation.
+"""
+import json
+import math
+from pathlib import Path
+
+from . import layout, layout_v2
+
+
+def compact_body_obstacles(obstacles):
+    """Remove only fully contained dispenser-body AABBs; their union is identical.
+
+    Inlet exemptions and all shelves/rail geometry remain untouched. No tolerance
+    inflation or collision gate change. Return the covering-box proof as well.
+    """
+    retained, covered = [], {}
+    for i, box in enumerate(obstacles):
+        covering = None
+        if box['name'].startswith('Dispenser_'):
+            for j, other in enumerate(obstacles):
+                if i == j or not other['name'].startswith('Dispenser_'):
+                    continue
+                contains = all(abs(a-b)+size/2 <= outer/2 for a, b, size, outer in zip(
+                    box['center'], other['center'], box['size'], other['size'], strict=True))
+                if contains and (box['size'] != other['size'] or j < i):
+                    covering = other['name']
+                    break
+        if covering:
+            covered[box['name']] = covering
+        else:
+            retained.append(box)
+    return retained, covered
+
+
+def load(path):
+    data = json.loads(Path(path).read_text())
+    if data.get('version') != 1 or data.get('frame') != 'hospital_world_m_z_up':
+        raise ValueError('workcell layout requires version 1 and hospital world frame')
+    cells = data['cells']
+    if len(cells) != 18 or len({c['shelf'] for c in cells.values()}) != 9:
+        raise ValueError('workcell requires 9 shelves, each with cylinder and module')
+    for shelf in {c['shelf'] for c in cells.values()}:
+        if sorted(c['type'] for c in cells.values() if c['shelf'] == shelf) != ['cylinder', 'module']:
+            raise ValueError('each shelf requires one cylinder and one module')
+    for cell in cells.values():
+        if cell['type'] not in ('cylinder', 'module') or cell['access'] != 'front':
+            raise ValueError('unsupported workcell cell')
+        if len(cell['surface']) != 3 or not all(math.isfinite(v) for v in cell['surface']):
+            raise ValueError('nonfinite cell surface')
+    for name in ('round', 'module'):
+        if name not in data['targets']:
+            raise ValueError('missing inlet '+name)
+    for box in data['obstacles']:
+        if len(box['center']) != 3 or len(box['size']) != 3 or not all(
+                math.isfinite(v) for v in box['center']+box['size']) or min(box['size']) <= 0:
+            raise ValueError('invalid obstacle '+box['name'])
+    rail = data['rail']
+    if (len(rail['origin']) != 3 or not all(math.isfinite(v) for v in rail['origin'])
+            or not math.isfinite(rail['x_stroke']) or rail['x_stroke'] <= 0
+            or not math.isfinite(rail['carriage_height']) or rail['carriage_height'] <= 0):
+        raise ValueError('invalid rail origin, stroke or carriage height')
+    for axis in ('y_limits', 'z_limits'):
+        limits = rail[axis]
+        if len(limits) != 2 or not all(math.isfinite(v) for v in limits) or not limits[0] < limits[1]:
+            raise ValueError('invalid rail '+axis)
+    return data
+
+
+def configure(args, data):
+    """Geometry only. Motion remains owned by m0609_arm_node and its defaults."""
+    args.scene = 'v2'
+    args.amr = True
+    args.mode = 'ros'
+    args.ros_refill_selfdemo = False
+    args.rail_origin = tuple(data['rail']['origin'])
+    args.rail_x_stroke = data['rail']['x_stroke']
+    args.rail_y_limits = data['rail']['y_limits']
+    args.rail_z_limits = data['rail']['z_limits']
+    args.carriage_height = data['rail']['carriage_height']
+    args.belt_start = tuple(data['belt']['start'])
+    args.belt_length = data['belt']['length']
+    args.belt_yaw = data['belt']['yaw']
+    args.belt_top = args.belt_start[2]
+    args.amr_start = data['amr_start']
+    args.full_loop = False  # Hospital navigation routes must be measured separately.
+    args.ros_pick_stand_in_s = 0.
+    return args
+
+
+def room(args, data):
+    rails = layout.rail_boxes(args.rail_origin, args.rail_x_stroke, args.rail_y_limits,
+                              .05, args.carriage_height)
+    # All real hospital geometry/colliders are in the prepared base USD.
+    return {'boxes': rails, 'cells': {}, 'inlets': {}, 'belt_start': args.belt_start,
+            'v2': {'cells': data['cells'], 'targets': data['targets'], 'obstacles': data['obstacles']},
+            'zones': None, 'full_loop': None}
+
+
+def inventory_for_planning(data):
+    """Same wire representation the normal runtime publishes; useful for preflight."""
+    rail = data['rail']
+    message = layout_v2.inventory(data['cells'], dict.fromkeys(data['cells'], True), data['targets'],
+        data['obstacles'], rail={'names': ['rail_x', 'rail_y', 'rail_z'],
+            'limits': [[-rail['x_stroke']/2, rail['x_stroke']/2], rail['y_limits'], rail['z_limits']],
+            'origin': [*rail['origin'][:2], rail['origin'][2]+rail['carriage_height']],
+            'parts': layout_v2.rail_parts(rail['origin'], rail['x_stroke'], rail['y_limits'], .05,
+                                         rail['carriage_height'], lift_travel=rail['z_limits'][1])})
+    message['source'] = 'hospital_workcell:'+data['source_sha256']
+    return message

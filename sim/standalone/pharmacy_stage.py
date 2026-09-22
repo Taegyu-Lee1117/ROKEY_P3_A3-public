@@ -250,6 +250,7 @@ def build_parser():
     parser.add_argument("--amr-start", type=float, nargs=2, default=None, metavar=("X", "Y"),
                         help="AMR 출발 자리(m, map). 기본값은 빈월드의 dock_1 이다")
     parser.add_argument("--no-room", action="store_true", help="belt only: skip shelf, dispenser, rail tracks, wall")
+    parser.add_argument("--workcell-layout", help="Measured hospital geometry JSON; uses existing ROS controllers")
     parser.add_argument("--base-usd", default=None,
                         help="base scene under the stage (세준 hospital, prepared by prepare_hospital_scene.py); "
                              "referenced at /World/P3Base/Scene so our frame stays the world frame")
@@ -415,6 +416,17 @@ def parse_args(argv=None):
             args.rail_x_stroke = V2["rail_x_stroke"]
         if not given("--carriage-height"):
             args.carriage_height = V2["carriage_height"]
+    if args.workcell_layout:
+        from p3sim import workcell_layout
+        if not args.base_usd or not args.amr_combined:
+            parser.error('--workcell-layout requires --base-usd and --amr-combined')
+        if any(args.pharmacy_origin):
+            parser.error('--workcell-layout uses the hospital world frame; pharmacy-origin must be zero')
+        try:
+            data = workcell_layout.load(args.workcell_layout)
+            workcell_layout.configure(args, data)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            parser.error(str(error))
     return args
 
 
@@ -431,6 +443,9 @@ def v2_rail_info(args):
 
 def room(args):
     """All static boxes, shelf cell centres, inlet centres, and the belt start, from the arguments."""
+    if getattr(args, "workcell_layout", None):
+        from p3sim import workcell_layout
+        return workcell_layout.room(args, workcell_layout.load(args.workcell_layout))
     v2 = None
     if getattr(args, "scene", "v1") == "v2":
         shelf, v2_cells = layout_v2.shelves(V2)
@@ -509,7 +524,8 @@ def validate(args):
     if args.room_canister_size[0] >= args.shelf_cell[0] or args.room_canister_size[2] >= args.shelf_cell[1]:
         problems.append("--room-canister-size does not fit a shelf cell")
     belt_start = room(args)["belt_start"]
-    if not belt_start[0] < args.wall_x < belt_start[0] + args.belt_length:
+    if (not getattr(args, "workcell_layout", None)
+            and not belt_start[0] < args.wall_x < belt_start[0] + args.belt_length):
         problems.append("the belt must pass through the wall: belt start < --wall-x < belt end")
     low, high = args.spawn_along
     if low < 0.0 or high > args.belt_length - args.end_zone:
@@ -984,6 +1000,10 @@ def run(args):
         log_surface("after_reset")
         if args.view != "none":  # after reset so nothing moves the camera back; the user can orbit freely after
             eye, target = views.view(args.scene, args.view)
+            if args.workcell_layout:
+                from p3sim import workcell_layout
+                camera = workcell_layout.load(args.workcell_layout)['camera']
+                eye, target = camera['eye'], camera['target']
             try:
                 from isaacsim.core.utils.viewports import set_camera_view
 
@@ -996,6 +1016,14 @@ def run(args):
 
                     viewport = get_active_viewport()
                     cam = UsdGeom.Camera(stage.GetPrimAtPath("/OmniverseKit_Persp"))
+                    if args.workcell_layout:
+                        from pxr import Gf
+                        cam = UsdGeom.Camera.Define(stage, '/HospitalPracticeCamera')
+                        cam.CreateFocalLengthAttr(camera['focal_mm'])
+                        cam.CreateHorizontalApertureAttr(24.)
+                        matrix = Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye), Gf.Vec3d(*target), Gf.Vec3d(0, 0, 1))
+                        UsdGeom.Xformable(cam).MakeMatrixXform().Set(matrix.GetInverse())
+                        viewport.camera_path = '/HospitalPracticeCamera'
                     log(f"viewport camera resolution={getattr(viewport, 'resolution', None)} "
                         f"fill_frame={getattr(viewport, 'fill_frame', None)} "
                         f"focal={cam.GetFocalLengthAttr().Get()} h_aperture={cam.GetHorizontalApertureAttr().Get()} "
@@ -1804,6 +1832,9 @@ def run(args):
                                           layout["v2"]["obstacles"], ros_refill.get("last_release"),
                                           bridge.stamp(sim_clock["last"]),
                                           rail=v2_rail_info(args))
+            if args.workcell_layout:
+                message['source'] = 'hospital_workcell:'+hashlib.sha256(
+                    Path(args.workcell_layout).read_bytes()).hexdigest()
             arm_ros.publish_inventory(json.dumps(message, separators=(",", ":")))
             log(f"refill_ros inventory present={sum(present.values())}/{len(present)} "
                 f"last_release={ros_refill.get('last_release')}")

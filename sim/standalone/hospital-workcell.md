@@ -33,3 +33,7 @@
 ```bash
 python3 -m unittest discover -s sim/tests -p test_inlet_capture.py
 ```
+
+## 기존 ROS 연결 검토
+
+공용 연결 코드와 현장 설정의 구분, 담당별 검토 범위는 [병원 월드 연결 로직](workcell-integration-review.md)에 있다. Draft 후보이며 기존 시각 데모의 완료를 실제 파지·이송 검증으로 확대하지 않는다.
