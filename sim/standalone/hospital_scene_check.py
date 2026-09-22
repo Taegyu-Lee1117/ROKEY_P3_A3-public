@@ -3,7 +3,7 @@
 
     python3 sim/standalone/hospital_scene_check.py sim/scenes/hospital_layout.usda            # the scene layer only
     python3 sim/standalone/hospital_scene_check.py /tmp/p3-hospital.usda \
-        --hospital-v2       # 재범 결정 9/18: origin A (0.25, 13.3, 0, 0) and the prim lists of --preset hospital-v2
+        --hospital-v2       # zero-root origin A and the prim lists of --preset hospital-v2
 
 Reports (a) /clock or ROS 2 graph nodes and physics scenes, (b) conveyor graphs, their belt bodies and composed
 scale, (c) robots and articulation roots, (d) top-level placements. With a prepared scene (assets resolvable) and

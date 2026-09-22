@@ -5,8 +5,8 @@ call in pharmacy_stage.py (teleports, IK targets, overlap queries, cameras, the 
 scene is referenced under a wrapper prim whose transform is the inverse of the pharmacy's pose in the base scene, so
 the base scene point where the pharmacy origin should sit lands on our origin.
 
-pharmacy_origin = (x, y, z, yaw_deg): our origin and +x direction expressed in the base scene's world frame (the frame
-its own /World xform, e.g. hospital_layout.usda's translate (0, 2.771, 0), is already part of).
+pharmacy_origin = (x, y, z, yaw_deg): our origin and +x direction expressed in the base scene's world frame. The
+committed hospital_layout.usda keeps /World at (0, 0, 0), so this is also its map frame.
 """
 
 import fnmatch
@@ -20,7 +20,9 @@ PLACEHOLDER = re.compile(r"__P3_[A-Z_]+__")
 # 재범 결정 (9/18, #215 코멘트): M0609 기준(씬 M0617 끔), 원점 A, 우리 벨트(씬 벨트 강체·그래프 끔), /clock 은 우리
 # 스테이지 하나. Paths are relative to the hospital scene's default prim and come from hospital_scene_check.py on the
 # prepared scene (9/18); pharmacy_stage.py --preset hospital-v2 uses them.
-HOSPITAL_ORIGIN_A = (0.25, 13.3, 0.0, 0.0)
+# The old site-A Y (13.3) included hospital_layout.usda's former /World Y offset
+# 2.7714578982004503. Keep the physical placement while using the zero-root map frame.
+HOSPITAL_ORIGIN_A = (0.25, 10.52854210179955, 0.0, 0.0)
 
 # Deactivated: the 2 medicine cabinets and 24 pill bottle sets on our footprint, the 2 east wall pieces our belt
 # passes, and every scene belt graph (ConveyorBeltGraph* and the sorters' ActionGraph). The scene's M0617

@@ -54,7 +54,7 @@ i_py sim/standalone/hospital_main.py
   - 경로를 채우지 않은 씬(`__P3_…__` 남음)은 기동 전에 거절한다. 먼저 위 `prepare_hospital_scene.py` 를 돌린다.
 - **방식**: 씬을 `/World/P3Base/Scene` 에 참조하고, 감싼 prim `/World/P3Base` 에 조제실 자세의 역변환을 건다(`p3sim/base_scene.py`).
   - 그래서 우리 좌표가 그대로 월드 좌표다. 텔레포트·IK 목표·겹침 질의·카메라·재고 JSON 을 고치지 않는다.
-  - `--pharmacy-origin` 은 우리 원점(레일 중심 바닥)과 +x 방향을 **씬의 월드 좌표**로 준 것이다. 씬 `/World` 의 translate (0, 2.771, 0) 이 이미 들어간 좌표다.
+  - `--pharmacy-origin` 은 우리 원점(레일 중심 바닥)과 +x 방향을 **씬의 월드 좌표**로 준 것이다. 현재 병원 씬은 `/World` translate가 `(0, 0, 0)`이므로 map 좌표와 같다.
   - 씬 안의 절대 경로 relationship(예: 벨트 그래프의 `inputs:conveyorPrim`)은 USD 합성이 새 경로로 옮긴다(usd-core 테스트). OmniGraph 가 Isaac 에서 그대로 도는지는 미실행이다.
 - **바닥**: 우리 GroundPlane 은 충돌만 남기고 숨긴다. 씬 바닥(z 0)과 같은 평면이라 겹쳐 그려지기 때문이다.
 - **끌 prim**: `--base-deactivate`(prim 비활성)·`--base-rigid-off`(강체만 끔, 모양·정적 충돌은 남김)는 씬 기본 prim 기준 상대 경로다. 마지막 이름에 `*` 패턴을 쓸 수 있다(예: `Environment/hospital/SM_PillBottleSet_*`). 없는 경로는 `WARN base_scene deactivate paths not found` 로 알린다.
@@ -78,19 +78,19 @@ i_py sim/standalone/hospital_main.py
 
 | 후보 | `--pharmacy-origin` | 끌 것 | 겹침 | 특징 |
 | --- | --- | --- | --- | --- |
-| **A 동쪽 끝(추천, 판단)** | `0.25 13.3 0 0` | 의약품 캐비닛 2(`Environment/hospital/SM_MedicalCabinet_01a*`), 약병 24(`…/SM_PillBottleSet_*`), 동쪽 벽 2(`…/Geo_M2_BaseWallSide3_01`, `…/Geo_M2_WallDoorCorner5_01`) | 0 | 선반 뒤가 북쪽 벽 앞(y 14.64), 우리 복도 벽이 x 2.95. 벨트가 병원 동쪽 벽 자리를 지나 홀(복도)로 나간다(시나리오 1절과 같음). 세준 배치는 그대로 둘 수 있다. overview 카메라는 (0.25, 10.77, 2.17)로 방 안 |
-| B 세준 배치 자리 | `-7.2 13.3 0 0` | 세준 M0617(`manipulator`)·받침(`Cube`)·조제기(`machine`)·테이블(`Cube_02`)·벨트(`Conveyor`) | 5(위 다섯) | 세준 배치를 우리 것으로 바꾼다. 벨트가 방 안에서 끝난다(복도 없음) |
+| **A 동쪽 끝(추천, 판단)** | `0.25 10.5285421018 0 0` | 의약품 캐비닛 2(`Environment/hospital/SM_MedicalCabinet_01a*`), 약병 24(`…/SM_PillBottleSet_*`), 동쪽 벽 2(`…/Geo_M2_BaseWallSide3_01`, `…/Geo_M2_WallDoorCorner5_01`) | 0 | 선반 뒤가 북쪽 벽 앞(y 11.87), 우리 복도 벽이 x 2.95. 벨트가 병원 동쪽 벽 자리를 지나 홀(복도)로 나간다(시나리오 1절과 같음). 세준 배치는 그대로 둘 수 있다. overview 카메라는 (0.25, 8.00, 2.17)로 방 안 |
+| B 세준 배치 자리 | `-7.2 10.5285421018 0 0` | 세준 M0617(`manipulator`)·받침(`Cube`)·조제기(`machine`)·테이블(`Cube_02`)·벨트(`Conveyor`) | 5(위 다섯) | 세준 배치를 우리 것으로 바꾼다. 벨트가 방 안에서 끝난다(복도 없음) |
 
 ### 재범 결정(9/18, #215 코멘트)과 `--preset hospital-v2`
 
 | 결정 | 내용 |
 | --- | --- |
 | 로봇 기종 | **M0609 기준**으로 모든 것을 설계한다. 씬 M0617(`manipulator`)은 끈다 — 9/19 `b9ba0d6`(#233)에서 씬에서 빠져 씬 쪽에서 충족됐고, 끄기 목록에서도 뺐다 |
-| 조제실 원점 | **후보 A** `0.25 13.3 0 0`. 캐비닛 2·약병 24·동쪽 벽 2 를 끈다 |
+| 조제실 원점 | **후보 A** `0.25 10.5285421018 0 0`. 캐비닛 2·약병 24·동쪽 벽 2 를 끈다 |
 | 벨트 | **우리 벨트**를 쓴다. 씬 벨트 강체 22개는 끄고(모양·정적 충돌은 남음), 씬 벨트 그래프 22개(ConveyorBeltGraph 20·Sorter ActionGraph 2)는 끈다 |
 | /clock | 우리 스테이지 하나 |
 
-`--preset hospital-v2` 가 이 결정을 한 번에 켠다: `demo-ros-refill-v2` + `--pharmacy-origin 0.25 13.3 0 0` + `--base-deactivate`(50)·`--base-rigid-off`(22) 목록. 준비된 씬 경로 `--base-usd` 는 현장 값이라 따로 준다(없으면 기동 전에 거절). 목록은 점검 도구가 경로를 채운 씬에서 낸 prim 경로로 고정했다(`p3sim/base_scene.py` `HOSPITAL_DEACTIVATE`·`HOSPITAL_RIGID_OFF`, 씬 기본 prim `/World` 기준).
+`--preset hospital-v2` 가 이 결정을 한 번에 켠다: `demo-ros-refill-v2` + `--pharmacy-origin 0.25 10.5285421018 0 0` + `--base-deactivate`(50)·`--base-rigid-off`(22) 목록. 준비된 씬 경로 `--base-usd` 는 현장 값이라 따로 준다(없으면 기동 전에 거절). 목록은 점검 도구가 경로를 채운 씬에서 낸 prim 경로로 고정했다(`p3sim/base_scene.py` `HOSPITAL_DEACTIVATE`·`HOSPITAL_RIGID_OFF`, 씬 기본 prim `/World` 기준).
 
 | 묶음 | 수 | 경로 |
 | --- | --- | --- |
@@ -1126,7 +1126,7 @@ python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrato
 | `demo-ros-refill` | `--mode ros --ros-pick-stand-in-s 5`, `--ros-refill-selfdemo` **끔**, `--rail-drive 1e5 1e4 5e4` | 오케스트레이터 `/m0609/refill`(팔 노드)이 레일+M0609 를 토픽으로 구동하는 시연. 아래 [ROS 로 레일+M0609 구동](#ros-로-레일m0609-구동---preset-demo-ros-refill) |
 | `selfdemo-refill` | `--mode selfdemo --loop 0 --refill-loop 0`, `--rail-drive 1e5 1e4 5e4` | ROS 없이 배출·벨트·보충 반복 무한 |
 | `demo-ros-refill-v2` | `--mode ros --ros-pick-stand-in-s 5 --scene v2 --view overview`, `--rail-drive 1e7 1e5 1e8`, v2 파생 `--rail-x-stroke 2.8 --carriage-height 0.25` | 장면 v2 시연(9/18 실습6-8). 팔 노드가 구동. 아래 [장면 v2](#조제실-장면-v2---preset-demo-ros-refill-v2-재범-918) |
-| `hospital-v2` | `demo-ros-refill-v2` 전부 + `--pharmacy-origin 0.25 13.3 0 0`, `--base-deactivate`(50)·`--base-rigid-off`(22) 목록. `--base-usd` 는 따로 준다 | 세준 병원 씬 위 장면 v2(재범 결정 9/18). 위 [병원 씬 위에 조제실 얹기](#병원-씬-위에-조제실-얹기-이식-준비-isaac-미실행) |
+| `hospital-v2` | `demo-ros-refill-v2` 전부 + `--pharmacy-origin 0.25 10.5285421018 0 0`, `--base-deactivate`(50)·`--base-rigid-off`(22) 목록. `--base-usd` 는 따로 준다 | 세준 병원 씬 위 장면 v2(재범 결정 9/18). 위 [병원 씬 위에 조제실 얹기](#병원-씬-위에-조제실-얹기-이식-준비-isaac-미실행) |
 
 기하 값(선반·투입구 standoff, 운반 높이, `rail_y` 한계)은 9/17 master02 에서 보충 3/3 을 확인한 `f796210` 의 기본값 그대로다. v1 preset 의 `--rail-drive` 는 `f796210` 값으로 고정했다. `2b846f2` 의 더 강한 값은 v1 에서 비교(G-1)가 돌지 않았다. v2 preset 은 그 강한 값을 쓰고 실습7-a2 부터 레일 밀림이 0 이다. 자산 경로·주문 풀·도메인은 현장 값이라 preset 에 넣지 않는다.
 

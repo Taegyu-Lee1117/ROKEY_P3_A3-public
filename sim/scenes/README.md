@@ -13,7 +13,7 @@
   - 합성 기동은 **Isaac 미실행**이다.
 - **world = 조제실 스테이지 좌표 = 계약 `map`**([계약 3절](../../docs/architecture/delivery-contract-v1.md#3-프레임과-단위)). 원점은 레일 중심 바닥이고 +x 는 벨트 진행 방향이다.
 - 병원 씬은 조제실 자세의 역변환으로 아래에 깔린다(`../standalone/p3sim/base_scene.py`). 그래서 **병원 USD 안의 좌표는 world 좌표가 아니다.** 병원 USD 에서 읽은 값을 `zones.yaml` 에 그대로 옮기면 틀린다.
-- 원점 A: `HOSPITAL_ORIGIN_A = (0.25, 13.3, 0.0, 0°)`. 조제실 원점과 +x 방향을 병원 씬 world 좌표로 적은 값이다(씬 `/World` 의 translate (0, 2.771, 0) 포함).
+- 원점 A: `HOSPITAL_ORIGIN_A = (0.25, 10.5285421018, 0.0, 0°)`. 조제실 원점과 +x 방향을 zero-root 병원 씬의 map 좌표로 적은 값이다. 이전 값 `y=13.3`에서 옛 `/World` Y offset `2.7714578982 m`를 뺀 값이다.
 
 ## 2. 장면 식별 (기동 로그)
 
