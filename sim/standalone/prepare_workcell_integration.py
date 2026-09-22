@@ -7,14 +7,22 @@ import argparse
 from collections import defaultdict
 import hashlib
 import json
+import math
 from pathlib import Path
 
 
 def prepare(source, dispenser, output, pill_offset=(0., 0., 0.)):
     from pxr import Gf, Usd, UsdGeom, UsdPhysics
     from p3sim.workcell_preview import DISPENSER_ORIGIN, shelf_surface
+    source_stage = Usd.Stage.Open(str(source.resolve()))
+    if UsdGeom.GetStageUpAxis(source_stage) != 'Z' or UsdGeom.GetStageMetersPerUnit(source_stage) != 1.:
+        raise ValueError('source hospital must use metres and Z-up')
+    if len(pill_offset) != 3 or not all(math.isfinite(v) for v in pill_offset):
+        raise ValueError('pill offset requires three finite values')
     output.mkdir(parents=True, exist_ok=False)
     stage = Usd.Stage.CreateNew(str(output/'base.usda'))
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    UsdGeom.SetStageMetersPerUnit(stage, 1.)
     stage.GetRootLayer().subLayerPaths = [str(source.resolve())]
     stage.SetDefaultPrim(stage.GetPrimAtPath('/World'))
     for path in ('/World/machine', '/World/ridgeback_ur5'):

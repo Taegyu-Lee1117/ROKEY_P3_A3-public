@@ -30,6 +30,7 @@ def main():
     stream = (args.output/'events.jsonl').open('x')
     inventory = {}
     clock_samples = []
+    home_samples = []
 
     def record(topic, message):
         payload = message_to_ordereddict(message)
@@ -40,6 +41,8 @@ def main():
             inventory.update(json.loads(message.data))
         if topic == '/clock':
             clock_samples.append(message.clock.sec+message.clock.nanosec/1e9)
+        if topic == '/m0609/arm/at_home':
+            home_samples.append((time.monotonic(), message.data))
 
     qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                      durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -49,6 +52,7 @@ def main():
     for topic, msg_type in [('/m0609/rail/joint_states', JointState),
                             ('/m0609/rail/joint_command', JointState),
                             ('/m0609/joint_states', JointState),
+                            ('/m0609/arm/at_home', Bool),
                             ('/m0609/gripper/holding', Bool)]:
         sensor_qos = QoSProfile(depth=100, reliability=ReliabilityPolicy.BEST_EFFORT)
         subscriptions.append(node.create_subscription(msg_type, topic, lambda msg, t=topic: record(t, msg), sensor_qos))
@@ -89,14 +93,20 @@ def main():
             except TimeoutError:
                 wait(handle.cancel_goal_async(), 10.)
                 raise
+            result_time = time.monotonic()
+            while time.monotonic()-result_time < 5.:
+                rclpy.spin_once(node, timeout_sec=.1)
+                if home_samples and home_samples[-1][0] >= result_time and home_samples[-1][1]:
+                    break
+            home = bool(home_samples and home_samples[-1][0] >= result_time and home_samples[-1][1])
             row = {'attempt': attempt, 'status': response.status,
                    'result': message_to_ordereddict(response.result),
-                   'last_release': inventory.get('last_release')}
+                   'last_release': inventory.get('last_release'), 'home_observed': home}
             results.append(row)
             print(json.dumps(row), flush=True)
             (args.output/'results.json').write_text(json.dumps(results, indent=2)+'\n')
             # Do not hide a failed motion by issuing another goal before inspection.
-            if not response.result.success:
+            if not response.result.success or not home:
                 break
     finally:
         stream.close()
