@@ -20,7 +20,7 @@
 - `version=1`, `frame=hospital_world_m_z_up`: m, Z-up, 현재 연결은 평행한 XYZ 축만 지원한다. 회전된 레일을 지원한다고 주장하지 않는다.
 - `cells`: 9개 선반 각각 원통 칸 하나와 모듈 칸 하나(총 18칸). ID별 `shelf`, `row`, `col`, `type`, `access=front`, `surface`, `size`, `height`.
 - `targets`: `round`의 `center`, `axis`, `inner_diameter`, `floor_z`, `depth`; `module`의 `entry_center`, `axis`, `opening`, `depth`.
-- `obstacles`: `name`, `center`, `size`의 월드 축에 정렬된 장애물 상자(AABB) 목록. 팔과 레일의 중간 이동 구간까지 충돌 모델이 포괄하는지 별도 검토한다.
+- `obstacles`: `name`, `center`, `size`의 월드 축에 정렬된 장애물 상자(AABB) 목록. 다른 상자에 완전히 들어가는 상자는 이름과 관계없이 빼고, 가장 작은 covering box와 같은 크기의 중복 중 앞 항목만 남긴다. 일부만 겹치는 투입구는 남는다. 팔과 레일의 중간 이동 구간까지 충돌 모델이 포괄하는지는 별도 검토한다.
 - `rail`: `origin`은 바닥의 레일 원점. `x_stroke`, `y_limits`, `z_limits`, `carriage_height`. ROS 베이스 원점은 `origin.z + carriage_height`, 각 레일 관절값은 해당 원점 기준 변위다.
 - `belt`: `start`, `length`, `yaw`; `amr_start`; `camera`: `eye`, `target`, `focal_mm`; `source_sha256`: 입력 자산 식별용 필드. 런타임 inventory와 오프라인 `inventory_for_planning`의 `source`는 파일 바이트 sha256(`hospital_workcell:<hex>`)이며, 필드 값과 파일 해시를 같다고 요구하지 않는다.
 

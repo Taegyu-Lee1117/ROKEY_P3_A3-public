@@ -40,15 +40,20 @@ class WorkcellTests(unittest.TestCase):
         duplicate = dict(outer, name='Dispenser_duplicate')
         panel = box('NestedPanel', [0., 0., 0.], [.2, .2, .2])
         retained, covered = W.compact_body_obstacles([inner, outer, edge, inlet, duplicate, panel])
-        self.assertEqual(retained, [outer, edge, inlet])
+        self.assertEqual(retained, [outer, edge])
         self.assertEqual(covered, {'Dispenser_inner': 'Dispenser_outer',
                                    'Dispenser_duplicate': 'Dispenser_outer',
-                                   'NestedPanel': 'Dispenser_inner'})
+                                   'NestedPanel': 'Dispenser_inner',
+                                   'RoundBinFloor': 'NestedPanel'})
         self.assertEqual(W.compact_body_obstacles(retained), (retained, {}))
         only_inlet, covered_inlet = W.compact_body_obstacles(
             [inlet, box('SmallBody', [0., 0., 0.], [.05, .05, .05])])
-        self.assertEqual([b['name'] for b in only_inlet], ['RoundBinFloor', 'SmallBody'])
-        self.assertEqual(covered_inlet, {})
+        self.assertEqual([b['name'] for b in only_inlet], ['RoundBinFloor'])
+        self.assertEqual(covered_inlet, {'SmallBody': 'RoundBinFloor'})
+        sticking_out = box('RoundBinFloor', [2., 0., 0.], [1., 1., 1.])
+        partial, partial_covered = W.compact_body_obstacles([outer, sticking_out])
+        self.assertEqual([b['name'] for b in partial], ['Dispenser_outer', 'RoundBinFloor'])
+        self.assertEqual(partial_covered, {})
         tighter, covered_tight = W.compact_body_obstacles(
             [outer, box('MidBody', [0., 0., 0.], [1.5, 1.5, 1.5]), panel])
         self.assertEqual([b['name'] for b in tighter], ['Dispenser_outer'])

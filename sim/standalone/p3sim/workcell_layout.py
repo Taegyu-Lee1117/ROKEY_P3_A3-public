@@ -9,18 +9,13 @@ from pathlib import Path
 
 from . import layout, layout_v2
 
-# Inlet, shelf, rail and belt AABBs stay even when another box fully contains them.
-KEEP_OBSTACLE_PREFIXES = (
-    'RoundBin', 'ModuleHole', 'ModuleInlet', 'Inlet', 'Shelf', 'Rail', 'Track', 'Belt', 'Conveyor')
-
-
 def layout_source(data):
-    """Canonical inventory source: file-byte sha256 of the layout JSON snapshot."""
+    """Canonical inventory source: file-byte sha256 of the layout JSON snapshot.
+
+    Both the runtime publisher and inventory_for_planning use this string.
+    The JSON field source_sha256 is an asset note and is not a second id.
+    """
     return 'hospital_workcell:'+data['_layout_sha256']
-
-
-def keep_obstacle(name):
-    return name.startswith(KEEP_OBSTACLE_PREFIXES)
 
 
 def _aabb_contains(outer, inner):
@@ -29,20 +24,19 @@ def _aabb_contains(outer, inner):
 
 
 def compact_body_obstacles(obstacles):
-    """Drop fully contained AABBs whose union is unchanged; keep inlet/shelf/rail boxes.
+    """Drop every fully contained AABB. The union is unchanged.
 
-    Covering boxes cannot themselves be exempt inlets. Equal-size duplicates keep the
-    lower index. Nested non-exempt panels inside a body are removed. No tolerance
-    inflation or collision gate change.
+    Name prefixes are not an exemption: RoundBinFloor and other non-Dispenser_
+    boxes are removed when a covering box contains them. The covering box is the
+    tightest container. Equal-size duplicates keep the lower index, so one copy
+    of a pair remains. A box that is not fully inside another stays, including an
+    inlet that only overlaps a body. No tolerance inflation or collision gate change.
     """
     retained, covered = [], {}
     for i, box in enumerate(obstacles):
-        if keep_obstacle(box['name']):
-            retained.append(box)
-            continue
         candidates = []
         for j, other in enumerate(obstacles):
-            if i == j or keep_obstacle(other['name']):
+            if i == j:
                 continue
             if _aabb_contains(other, box) and (box['size'] != other['size'] or j < i):
                 volume = other['size'][0]*other['size'][1]*other['size'][2]
