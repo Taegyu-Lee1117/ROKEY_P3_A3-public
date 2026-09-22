@@ -35,7 +35,9 @@ pytestmark = pytest.mark.skipif(NAV2_MISSING, reason='CI 에 nav2_msgs 미설치
 if not NAV2_MISSING:
     import rclpy
     from action_msgs.msg import GoalStatus
+    from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped, Twist
     from nav2_msgs.action import NavigateToPose
+    from nav2_msgs.srv import ClearEntireCostmap
     from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
     from rclpy.callback_groups import ReentrantCallbackGroup
     from rclpy.executors import MultiThreadedExecutor
@@ -44,7 +46,6 @@ if not NAV2_MISSING:
     from std_msgs.msg import Bool
 
     from rokey_p3_interfaces.action import GoToZone
-    from geometry_msgs.msg import TransformStamped, Twist
     from nav_msgs.msg import Odometry
     from tf2_ros import TransformBroadcaster
 
@@ -118,10 +119,36 @@ class Driver(Node):
                                    callback_group=ReentrantCallbackGroup())
         self._at_home = self.create_publisher(Bool, f'/{namespace}/arm/at_home', HEARTBEAT)
         self._events = self.create_publisher(Event, '/events', RELIABLE)
+        self.initialposes = []
+        self.stopped = []
+        self.create_subscription(
+            PoseWithCovarianceStamped, f'/{namespace}/initialpose', self.initialposes.append, RELIABLE)
+        self.create_subscription(Bool, f'/{namespace}/base/stopped', self.stopped.append, HEARTBEAT)
         self.create_timer(0.2, lambda: self._at_home.publish(Bool(data=True)))
 
     def reset_done(self, epoch):
         self._events.publish(Event(name='RESET_DONE', epoch=epoch))
+
+
+class FakeCostmaps(Node):
+    """Nav2 global/local costmap clear 서비스 대역. 호출 시각과 선택적 응답 지연을 기록한다."""
+
+    def __init__(self, namespace, delay_s=0.0):
+        super().__init__('fake_costmaps', namespace=namespace)
+        self.delay_s = delay_s
+        self.calls = []
+        callbacks = ReentrantCallbackGroup()
+        self.create_service(
+            ClearEntireCostmap, 'global_costmap/clear_entirely_global_costmap',
+            lambda request, response: self._clear('global', response), callback_group=callbacks)
+        self.create_service(
+            ClearEntireCostmap, 'local_costmap/clear_entirely_local_costmap',
+            lambda request, response: self._clear('local', response), callback_group=callbacks)
+
+    def _clear(self, name, response):
+        self.calls.append((name, time.monotonic()))
+        time.sleep(self.delay_s)
+        return response
 
 
 class FakeWorld(Node):
@@ -219,6 +246,7 @@ class Rig:
         self.driver = Driver(namespace)
         self.nav2 = None
         self.world = None
+        self.costmaps = None
         self.executors = {'fleet': MultiThreadedExecutor(num_threads=fleet_threads),
                           'driver': MultiThreadedExecutor(num_threads=2),
                           'nav2': MultiThreadedExecutor(num_threads=4)}
@@ -240,6 +268,11 @@ class Rig:
         self.executors['nav2'].add_node(self.nav2)
         return self.nav2
 
+    def start_costmaps(self, **kwargs):
+        self.costmaps = FakeCostmaps(self.namespace, **kwargs)
+        self.executors['nav2'].add_node(self.costmaps)
+        return self.costmaps
+
     def wait_ready(self, timeout_s=10.0):
         """go_to_zone 서버가 보이고 fleet 이 at_home 을 받았다."""
         assert self.driver.client.wait_for_server(timeout_sec=timeout_s), 'go_to_zone 서버가 안 보인다'
@@ -255,7 +288,7 @@ class Rig:
     def close(self):
         if self.nav2 is not None:
             self.nav2.stop.set()
-        nodes = [node for node in (self.nav2, self.world, self.driver, self.fleet)
+        nodes = [node for node in (self.nav2, self.world, self.costmaps, self.driver, self.fleet)
                  if node is not None]
         if self.fleet is not None:
             try:
@@ -399,6 +432,60 @@ def test_reset_done_while_waiting_for_the_nav2_server(rig):
     assert (status, message) == (GoalStatus.STATUS_ABORTED, 'reset')
     time.sleep(CANCEL_AFTER_S)
     assert nav2.goals == [], '리셋 뒤에 Nav2 goal 이 나갔다'
+
+
+def test_reset_done_publishes_initialpose_and_clears_each_costmap_once(rig):
+    costmaps = rig.start_costmaps()
+    rig.wait_ready()
+    rig.driver.reset_done(epoch=1)
+    _until(lambda: rig.driver.initialposes, 5.0, 'RESET_DONE 뒤 initialpose가 오지 않았다')
+    _until(lambda: len(costmaps.calls) == 2, 5.0, 'global/local costmap clear가 모두 호출되지 않았다')
+    assert sorted(name for name, _ in costmaps.calls) == ['global', 'local']
+
+    rig.driver.reset_done(epoch=1)
+    time.sleep(0.5)
+    assert len(costmaps.calls) == 2, '같은 epoch가 costmap을 다시 비웠다'
+
+    rig.driver.reset_done(epoch=0)
+    time.sleep(0.5)
+    assert len(costmaps.calls) == 2, '이전 epoch가 costmap을 다시 비웠다'
+
+
+def test_slow_costmap_clear_does_not_stop_the_wall_tick(rig):
+    rig.start_world()
+    costmaps = rig.start_costmaps(delay_s=2.0)
+    rig.wait_ready()
+    _until(lambda: rig.driver.stopped, 5.0, 'reset 전 base/stopped heartbeat가 오지 않았다')
+    before = len(rig.driver.stopped)
+
+    rig.driver.reset_done(epoch=1)
+    _until(lambda: len(costmaps.calls) == 2, 5.0, '느린 costmap 서비스가 호출되지 않았다')
+    time.sleep(0.8)
+    assert len(rig.driver.stopped) > before, 'costmap 응답 대기가 5 Hz wall tick을 막았다'
+    _until(lambda: rig.fleet._costmap_clear_epoch is None, 5.0,
+           '느린 costmap 응답이 끝난 뒤 clear 상태가 닫히지 않았다')
+
+
+def test_missing_costmap_services_do_not_stop_the_wall_tick(request, tmp_path):
+    test_rig = Rig(
+        f'l2_fleet_{request.node.name}', tmp_path,
+        fleet_params={'costmap_clear_wait_s': 0.4},
+    )
+    try:
+        test_rig.start_world()
+        test_rig.wait_ready()
+        _until(lambda: test_rig.driver.stopped, 5.0,
+               'reset 전 base/stopped heartbeat가 오지 않았다')
+        before = len(test_rig.driver.stopped)
+
+        test_rig.driver.reset_done(epoch=1)
+        _until(lambda: test_rig.driver.initialposes, 5.0,
+               'RESET_DONE 뒤 initialpose가 오지 않았다')
+        _until(lambda: test_rig.fleet._costmap_clear_epoch is None, 2.0,
+               '없는 costmap 서비스 대기가 wall 시한 뒤 닫히지 않았다')
+        assert len(test_rig.driver.stopped) > before, '서비스 탐색이 5 Hz wall tick을 막았다'
+    finally:
+        test_rig.close()
 
 
 def test_via_only_zone_is_not_a_destination(rig):

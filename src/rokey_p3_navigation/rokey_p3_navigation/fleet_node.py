@@ -4,7 +4,7 @@
 - `arrived=true` 는 허용오차 안에서 **정지한 뒤에만** 낸다
 - 출발 인터락: `/amr_1/arm/at_home` 이 1.0 s 이내에 true 로 오지 않으면 goal 을 거부한다
 - `/amr_1/base/stopped` 5 Hz
-- `/events` 의 `RESET_DONE` 을 보면 `/amr_1/initialpose` 를 도크 자세로 낸다
+- `/events` 의 `RESET_DONE` 을 보면 `/amr_1/initialpose` 를 도크 자세로 내고 Nav2 costmap 둘을 비운다
 
 판정(도킹·정지·출발·제한 시간)은 `docking` 의 순수 함수다. fleet 는 이벤트를 내지 않는다(계약 2.6절).
 시계는 둘이다. 액션 제한 시간은 sim time, heartbeat 주기와 stale 판정은 steady clock(wall) 이다(계약 4절).
@@ -19,6 +19,7 @@ import rclpy
 from action_msgs.msg import GoalStatus
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist, Vector3
 from nav2_msgs.action import NavigateToPose
+from nav2_msgs.srv import ClearEntireCostmap
 from nav_msgs.msg import Odometry
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
@@ -81,6 +82,14 @@ class FleetNode(Node):
         stopped_rate = float(self.declare_parameter('stopped_rate_hz', 5.0).value)
         navigate_action = self.declare_parameter(
             'navigate_action', f'/{namespace}/navigate_to_pose').value
+        self._costmap_clear_wait = max(
+            0.0, float(self.declare_parameter('costmap_clear_wait_s', 10.0).value))
+        global_clear_service = self.declare_parameter(
+            'global_costmap_clear_service',
+            f'/{namespace}/global_costmap/clear_entirely_global_costmap').value
+        local_clear_service = self.declare_parameter(
+            'local_costmap_clear_service',
+            f'/{namespace}/local_costmap/clear_entirely_local_costmap').value
         # RViz·AMCL 관례값이다. 맵과 도킹 오차를 잰 뒤 조정한다.
         self._cov_xy = float(self.declare_parameter('initialpose_cov_xy', 0.25).value)
         self._cov_yaw = float(self.declare_parameter('initialpose_cov_yaw', 0.0685).value)
@@ -140,6 +149,18 @@ class FleetNode(Node):
 
         watchers = MutuallyExclusiveCallbackGroup()
         actions = ReentrantCallbackGroup()
+
+        self._costmap_clear_clients = {}
+        if self._backend == NAV2:
+            self._costmap_clear_clients = {
+                'global': self.create_client(
+                    ClearEntireCostmap, global_clear_service, callback_group=actions),
+                'local': self.create_client(
+                    ClearEntireCostmap, local_clear_service, callback_group=actions),
+            }
+        self._costmap_clear_epoch = None
+        self._costmap_clear_deadline = None
+        self._costmap_clear_pending = {}
 
         self._stopped_publisher = self.create_publisher(
             Bool, f'/{namespace}/base/stopped', HEARTBEAT)
@@ -250,7 +271,8 @@ class FleetNode(Node):
         self.get_logger().info(f'RESET_DONE epoch {msg.epoch}. initialpose 를 {self._dock_zone} 로.')
         if self._goal_handle is not None:
             self._close_nav('리셋', 'reset')
-        self._publish_initialpose()
+        if self._publish_initialpose():
+            self._start_costmap_clear(msg.epoch)
 
     # -- 액션 -------------------------------------------------------------
 
@@ -447,6 +469,7 @@ class FleetNode(Node):
         """5 Hz(wall). base/stopped 발행, 제한 시간, 도착 판정."""
         if not observation_fresh(self._odom_age_s(), self._odom_timeout):
             self._quiet_for = 0.0
+        self._poll_costmap_clear()
         self._publish_stopped()
         self._publish_docking_state()
         self._enforce_deadline()
@@ -598,7 +621,7 @@ class FleetNode(Node):
         if self._zones is None or self._dock_zone not in self._zones.zones:
             self.get_logger().error(
                 f'도크 구역 {self._dock_zone} 이 zones.yaml 에 없다. initialpose 생략.')
-            return
+            return False
         zone = self._zones.zones[self._dock_zone]
         message = PoseWithCovarianceStamped()
         message.header.frame_id = self._zones.frame
@@ -612,6 +635,52 @@ class FleetNode(Node):
         message.pose.covariance[7] = self._cov_xy
         message.pose.covariance[35] = self._cov_yaw
         self._initialpose_publisher.publish(message)
+        return True
+
+    def _start_costmap_clear(self, epoch):
+        """`initialpose` 뒤 global/local costmap clear를 예약한다. 서비스 대기로 tick을 막지 않는다."""
+        if not self._costmap_clear_clients:
+            return
+        for future in self._costmap_clear_pending.values():
+            if future is not None and not future.done():
+                future.cancel()
+        self._costmap_clear_epoch = epoch
+        self._costmap_clear_deadline = time.monotonic() + self._costmap_clear_wait
+        self._costmap_clear_pending = dict.fromkeys(self._costmap_clear_clients)
+        self._poll_costmap_clear()
+
+    def _poll_costmap_clear(self):
+        """준비된 clear 서비스는 한 번 호출하고, 부재·무응답은 wall 시한 뒤 WARN으로 닫는다."""
+        if self._costmap_clear_epoch is None:
+            return
+        now = time.monotonic()
+        for name, future in list(self._costmap_clear_pending.items()):
+            client = self._costmap_clear_clients[name]
+            if future is None and client.service_is_ready():
+                self._costmap_clear_pending[name] = client.call_async(ClearEntireCostmap.Request())
+                continue
+            if future is not None and future.done():
+                try:
+                    future.result()
+                    self.get_logger().info(
+                        f'RESET_DONE epoch {self._costmap_clear_epoch}: {name} costmap clear 완료.')
+                except Exception as exc:  # rclpy future가 서비스 예외를 전달한다
+                    self.get_logger().warn(
+                        f'RESET_DONE epoch {self._costmap_clear_epoch}: '
+                        f'{name} costmap clear 실패: {exc}')
+                del self._costmap_clear_pending[name]
+                continue
+            if now >= self._costmap_clear_deadline:
+                state = '서비스 없음' if future is None else '응답 없음'
+                self.get_logger().warn(
+                    f'RESET_DONE epoch {self._costmap_clear_epoch}: '
+                    f'{name} costmap clear {state} ({self._costmap_clear_wait:g} s wall).')
+                if future is not None:
+                    future.cancel()
+                del self._costmap_clear_pending[name]
+        if not self._costmap_clear_pending:
+            self._costmap_clear_epoch = None
+            self._costmap_clear_deadline = None
 
 
 def _wait_for(future, give_up=None, poll_s=0.1):

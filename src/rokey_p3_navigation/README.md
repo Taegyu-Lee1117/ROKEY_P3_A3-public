@@ -11,7 +11,7 @@ occupancy map, AMCL, Nav2, 복도 keepout 마스크, 적재 위치·도크 도�
 | 노드 | 하는 것 |
 | --- | --- |
 | `base_driver` | `cmd_vel` → dummy 조인트 속도, `joint_states` → `odom` 과 TF |
-| `fleet` | `GoToZone` 서버. Nav2 를 감싼다. 도킹 판정, `base/stopped`, 리셋 뒤 `initialpose` |
+| `fleet` | `GoToZone` 서버. Nav2 를 감싼다. 도킹 판정, `base/stopped`, 리셋 뒤 `initialpose`와 costmap 초기화 |
 | `zones_tf` | `zones.yaml` 의 고정 프레임을 `/tf_static` 으로 1회 |
 
 ```bash
@@ -119,6 +119,9 @@ articulation root 는 `/World/hopital_custome/ridgeback_ur5` 다. 철자는 USD 
 - `Event.RESET_DONE` 상수는 인터페이스 v1.1 에 들어온다(계약 10절). 그때까지 문자열로 비교한다.
 - `RESET_DONE` 의 `epoch` 이 마지막으로 본 것보다 크지 않으면 버린다. 늦게 온 중복으로
   `initialpose` 를 두 번 내지 않는다. 리셋 때 진행 중인 goal 이 있으면 abort 하고 `message` 는 `reset` 이다.
+- `initialpose`를 발행한 뒤 `/<ns>/global_costmap/clear_entirely_global_costmap`과
+  `/<ns>/local_costmap/clear_entirely_local_costmap`을 비동기로 한 번씩 호출한다. 서비스 탐색·응답은
+  `costmap_clear_wait_s` wall 시한 안에서 5 Hz tick으로 확인하며, 부재·무응답은 WARN으로 남기고 fleet을 막지 않는다.
 
 | 파라미터 | 기본값 | 비고 |
 | --- | --- | --- |
@@ -129,6 +132,8 @@ articulation root 는 `/World/hopital_custome/ridgeback_ur5` 다. 철자는 USD 
 | `settle_timeout_s` | `5.0` | Nav2 성공 뒤 정지·허용오차를 기다리는 시간(sim) |
 | `stopped_linear_tol`, `stopped_angular_tol`, `stopped_hold_s` | `0.02`, `0.02`, `0.5` | 계약 2.2절 |
 | `at_home_max_age_s`, `odom_timeout_s` | `1.0`, `1.0` | wall |
+| `costmap_clear_wait_s` | `10.0` | RESET_DONE 뒤 global/local costmap clear 서비스 탐색·응답 시한(wall) |
+| `global_costmap_clear_service`, `local_costmap_clear_service` | `/<ns>/global_costmap/clear_entirely_global_costmap`, `/<ns>/local_costmap/clear_entirely_local_costmap` | Jazzy `nav2_msgs/srv/ClearEntireCostmap`; namespace에 맞춘 기본값 |
 | `initialpose_cov_xy`, `initialpose_cov_yaw` | `0.25`, `0.0685` | RViz·AMCL 관례값 |
 | `motion_backend` | `nav2` | `waypoints` 면 Nav2 대신 고정 경로 추종 v0 를 쓴다(빈월드). 갈아 끼우는 자리는 여기 하나다 |
 | `routes_file` | 빈 문자열 | `waypoints` 모드의 월드별 경로 파일 |
@@ -192,7 +197,8 @@ Isaac 은 `map`·`odom` 을 내지 않으며 `amr_1/base_link` 아래만 낸다.
   우리 저장소의 합성 stage 에서도 같은 이름인지는 이식 뒤 다시 본다.
 - 리셋 뒤 AMR 이 놓이는 도크(`dock_k`)가 `dock_1` 이 맞는지.
 - (해결됨) `rokey_p3_description` 은 `22d11d1` 부터 `config` 를 설치한다. `zones_file` 을 비우면 share 의 `config/zones.yaml` 을 읽는다.
-- Nav2 costmap clear 서비스의 이름·타입(RFC 0001 3.2). 확인 전에는 리셋 뒤 costmap 초기화를 넣지 않는다.
+- Nav2 costmap clear의 이름·타입은 이 호스트의 Jazzy 설치본에서 확인했고, fake 서비스 L2로 fleet의
+  두 호출을 확인했다. 실제 Nav2가 같은 이름을 제공하고 reset 뒤 장애물이 비워지는지는 L3에서 확인한다.
 - Nav2 Jazzy 의 플러그인 타입 표기와 파라미터 이름(`progress_checker_plugins`,
   `robot_model_type: nav2_amcl::OmniMotionModel`). 틀리면 lifecycle 이 active 로 안 간다.
 - `/amr_1/scan` 이 실제로 오는지, 프레임이 `amr_1/lidar_link` 인지.
