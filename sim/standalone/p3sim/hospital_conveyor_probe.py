@@ -121,6 +121,17 @@ class HospitalConveyorProbe:
         if event != 'sample':
             print('CONVEYOR_PROBE '+json.dumps(row), flush=True)
 
+    def abort(self):
+        """Preserve a non-success result if the application closes before the trial ends."""
+        if self.finished:
+            return
+        result = {'reason': 'application_closed_before_terminal_result', 'success': False,
+                  'elapsed_sim_s': self.world.current_time, 'robot_motion': False,
+                  'production_arrival': False}
+        self.emit('finished', **result)
+        (self.output/'conveyor-result.json').write_text(json.dumps(result, indent=2)+'\n')
+        self.finished = True
+
     def step(self):
         self.world.step(render=True)
         if self.finished:

@@ -77,3 +77,13 @@ class ConveyorProbeTest(unittest.TestCase):
         self.step(2, (1., 1., -.1))
         self.assertEqual(self.result()['reason'], 'fell')
         self.assertFalse(self.result()['success'])
+
+    def test_application_close_records_incomplete_trial(self):
+        self.probe.abort()
+        self.assertFalse(self.result()['success'])
+        self.assertEqual(self.result()['reason'], 'application_closed_before_terminal_result')
+
+    def test_abort_does_not_overwrite_completed_result(self):
+        self.step(90.1, (1., 1., .4))
+        self.probe.abort()
+        self.assertEqual(self.result()['reason'], 'timeout')

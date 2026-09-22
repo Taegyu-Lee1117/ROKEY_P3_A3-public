@@ -130,6 +130,9 @@ def main():
             if demo:
                 demo.tick()
     finally:
+        if probe:
+            probe.abort()
+            probe.log.close()
         app.close()
 
 
