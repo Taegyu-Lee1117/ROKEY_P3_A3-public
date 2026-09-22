@@ -100,14 +100,14 @@ pxr 는 usd-core 또는 Isaac python 이다. 씬이 바뀌면 위를 다시 돌�
 
 | 항목 | 값 |
 | --- | --- |
-| 라이다 | 스테이지 `--amr-lidar`. RTX 2D(`Example_Rotary_2D`), 합본 `base_link` 로컬 (0.48, 0, 0.20) = 앞 범퍼. `/amr_1/scan`, 프레임 `amr_1/lidar_link`(TF 는 로봇 링크와 같이 나간다). LaserScan 은 한 바퀴를 다 돌아야 한 번 나온다 |
+| 라이다 | 스테이지 `--amr-lidar`. RTX 2D(`Example_Rotary_2D`). 합본 `base_link` 로컬 (0.48, 0, 0.20) = 앞 범퍼. 토픽 `/amr_1/scan`, 프레임 `amr_1/lidar_link`. TF는 로봇 링크와 같이 나간다. LaserScan은 한 바퀴를 다 돌아야 한 번 나온다 |
 | 지도 | `maps/hospital.yaml`(navigation.launch 의 `map` 기본값) |
-| 위치 | AMCL 이 `map → amr_1/odom` 을 낸다. **`dock_origin_tf` 는 뜨지 않는다**(waypoints 모드에서만) |
+| 위치 | AMCL이 `map → amr_1/odom`을 낸다. **`dock_origin_tf`는 뜨지 않는다.** waypoints 모드에서만 뜬다 |
 | footprint | `nav2_params.yaml` 1.10 × 0.90(계획치). 내접 0.45 · 외접 0.71 · inflation 0.65 |
 
-문 통과(작전이 지도로 계산): C1 북쪽 문·C2 문은 문 가운데 여유 0.60 m 라 Navfn 이 막지 않는다(내접 0.45 보다 크다).
-몸체가 문과 나란히 지나면 양옆 0.145–0.168 m, 옆걸음으로 지나면 0.045–0.068 m 다.
-**C1 남쪽 문은 지도에서 막혀 있다**(가운데 여유 0 — 문 자리에 벽 패널이 걸친 것으로 보인다). 경로는 북쪽 문으로 간다.
+문 통과는 작전 세션이 지도로 계산한 값이다. C1 북쪽 문과 C2 문은 가운데 여유 0.60 m다. Navfn이 막지 않는다. 내접 0.45보다 크다.
+몸체가 문과 나란히 지나면 양옆 0.145–0.168 m다. 옆걸음으로 지나면 0.045–0.068 m다.
+**C1 남쪽 문은 지도에서 막혀 있다.** 가운데 여유는 0이다. 문 자리에 벽 패널이 걸친 것으로 보인다. 경로는 북쪽 문으로 간다.
 
 ```bash
 # 1) 스테이지: 2절 명령에 --amr-lidar 를 더한다
@@ -121,7 +121,7 @@ ros2 topic pub --once /amr_1/initialpose geometry_msgs/msg/PoseWithCovarianceSta
 ```
 
 추가 판정선(결과 전에 고정):
-- 라이다가 조용히 빠진다 → 스테이지 `amr lidar prim=… topic=/amr_1/scan` 줄, `WARN amr lidar disabled` **0**,
-  `ros2 topic hz /amr_1/scan` 이 0 보다 크다(값은 기록), `tf2_echo amr_1/base_link amr_1/lidar_link` = (0.48, 0, 0.20).
+- 라이다가 조용히 빠진다 → 스테이지 `amr lidar prim=… topic=/amr_1/scan` 줄. `WARN amr lidar disabled` **0**.
+  `ros2 topic hz /amr_1/scan`이 0보다 크다(값은 기록). `tf2_echo amr_1/base_link amr_1/lidar_link` = (0.48, 0, 0.20).
 - 위치 추정이 어긋난다 → 도착마다 AMCL 자세(`tf2_echo map amr_1/base_link`)와 스테이지 참값의 차를 적는다(관측).
 - 자기 몸체 반사 → 스캔의 뒤쪽 반은 몸체에 가린다. 로컬 costmap 에 자기 발자국 안 장애물이 남는지 RViz 캡처 1장.
