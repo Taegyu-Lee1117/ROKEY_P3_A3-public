@@ -446,6 +446,10 @@ def test_reset_done_publishes_initialpose_and_clears_each_costmap_once(rig):
     time.sleep(0.5)
     assert len(costmaps.calls) == 2, '같은 epoch가 costmap을 다시 비웠다'
 
+    rig.driver.reset_done(epoch=0)
+    time.sleep(0.5)
+    assert len(costmaps.calls) == 2, '이전 epoch가 costmap을 다시 비웠다'
+
 
 def test_slow_costmap_clear_does_not_stop_the_wall_tick(rig):
     rig.start_world()
@@ -460,6 +464,28 @@ def test_slow_costmap_clear_does_not_stop_the_wall_tick(rig):
     assert len(rig.driver.stopped) > before, 'costmap 응답 대기가 5 Hz wall tick을 막았다'
     _until(lambda: rig.fleet._costmap_clear_epoch is None, 5.0,
            '느린 costmap 응답이 끝난 뒤 clear 상태가 닫히지 않았다')
+
+
+def test_missing_costmap_services_do_not_stop_the_wall_tick(request, tmp_path):
+    test_rig = Rig(
+        f'l2_fleet_{request.node.name}', tmp_path,
+        fleet_params={'costmap_clear_wait_s': 0.4},
+    )
+    try:
+        test_rig.start_world()
+        test_rig.wait_ready()
+        _until(lambda: test_rig.driver.stopped, 5.0,
+               'reset 전 base/stopped heartbeat가 오지 않았다')
+        before = len(test_rig.driver.stopped)
+
+        test_rig.driver.reset_done(epoch=1)
+        _until(lambda: test_rig.driver.initialposes, 5.0,
+               'RESET_DONE 뒤 initialpose가 오지 않았다')
+        _until(lambda: test_rig.fleet._costmap_clear_epoch is None, 2.0,
+               '없는 costmap 서비스 대기가 wall 시한 뒤 닫히지 않았다')
+        assert len(test_rig.driver.stopped) > before, '서비스 탐색이 5 Hz wall tick을 막았다'
+    finally:
+        test_rig.close()
 
 
 def test_via_only_zone_is_not_a_destination(rig):
