@@ -28,6 +28,17 @@ class OutletChuteTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.geometry(table)
 
+    def test_entry_recess_removes_upward_lip_without_changing_receiver_height(self):
+        chute = chute_geometry(self.roller, self.table, '-y', entry_overlap=.01,
+                               landing_overlap=.15, width_margin=.01, thickness=.01, entry_recess=.002)
+        self.assertAlmostEqual(chute['start'][2], .378)
+        self.assertAlmostEqual(chute['end'][2], .32)
+
+    def test_excessive_recess_is_rejected(self):
+        with self.assertRaises(ValueError):
+            chute_geometry(self.roller, self.table, '-y', entry_overlap=.01, landing_overlap=.15,
+                           width_margin=.01, thickness=.01, entry_recess=.02)
+
     def test_receiver_is_required_not_just_flat_roller_end(self):
         state = receiver_status((0., 1.055, .385), (1, 0, 0, 0), (.1, .07, .01), self.table, .004)
         self.assertFalse(state['reached'])

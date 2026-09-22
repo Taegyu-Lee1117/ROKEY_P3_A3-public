@@ -3,12 +3,14 @@ import math
 
 
 def chute_geometry(source, receiver, direction, *, entry_overlap, landing_overlap,
-                   width_margin, thickness):
+                   width_margin, thickness, entry_recess=0.):
     if direction not in ('+x', '-x', '+y', '-y'):
         raise ValueError('chute direction must be horizontal and axis-aligned')
     if not all(math.isfinite(v) and v > 0 for v in
                (entry_overlap, landing_overlap, width_margin, thickness)):
         raise ValueError('chute dimensions must be positive and finite')
+    if not math.isfinite(entry_recess) or not 0 <= entry_recess < thickness:
+        raise ValueError('entry recess must be nonnegative and less than plate thickness')
     axis = 0 if direction[1] == 'x' else 1
     cross = 1-axis
     sign = 1 if direction[0] == '+' else -1
@@ -18,7 +20,7 @@ def chute_geometry(source, receiver, direction, *, entry_overlap, landing_overla
         raise ValueError('roller and receiver have insufficient shared width')
     exit_edge = source['max' if sign > 0 else 'min'][axis]
     table_entry = receiver['min' if sign > 0 else 'max'][axis]
-    start = [0., 0., source['max'][2]]
+    start = [0., 0., source['max'][2]-entry_recess]
     end = [0., 0., receiver['max'][2]]
     start[cross] = end[cross] = (lo+hi)/2
     start[axis] = exit_edge-sign*entry_overlap
@@ -36,7 +38,8 @@ def chute_geometry(source, receiver, direction, *, entry_overlap, landing_overla
            for p, side in ((start, -1), (start, 1), (end, 1), (end, -1))]
     points = top+[[p[0], p[1], p[2]-thickness] for p in top]
     return {'points': points, 'start': start, 'end': end, 'width': hi-lo,
-            'run': run, 'drop': drop, 'slope_degrees': math.degrees(math.atan2(drop, run))}
+            'run': run, 'drop': drop, 'entry_recess': entry_recess,
+            'slope_degrees': math.degrees(math.atan2(drop, run))}
 
 
 def build_chute(stage, source, config, direction):
@@ -52,7 +55,7 @@ def build_chute(stage, source, config, direction):
         raise ValueError('receiving surface has invalid bounds')
     geometry = chute_geometry(source, surface, direction, entry_overlap=config['entry_overlap_m'],
                               landing_overlap=config['landing_overlap_m'], width_margin=config['width_margin_m'],
-                              thickness=config['thickness_m'])
+                              thickness=config['thickness_m'], entry_recess=config.get('entry_recess_m', 0.))
     static, dynamic = config['static_friction'], config['dynamic_friction']
     if not 0 <= dynamic <= static <= 1:
         raise ValueError('chute friction must satisfy 0 <= dynamic <= static <= 1')
