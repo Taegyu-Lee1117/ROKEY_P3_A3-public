@@ -1,0 +1,104 @@
+"""병원 씬 zones·routes 가 앵커·지도에서 만든 것과 같고, 몸체가 고정물에 닿지 않는가. Isaac·ROS·PyYAML 없이 돈다.
+
+지키는 것:
+- 저장된 `zones.hospital.yaml`·`routes.hospital.yaml` 이 `hospital_nav.py` 가 지금 만드는 것과 같다
+  (손으로 고치면 걸린다).
+- 앵커 JSON·지도 yaml 이 저장소의 `hospital_navigationv1.usda` 에서 나왔다(sha256).
+- 주문 풀의 병상이 zones 에 있다(없는 zone 은 fleet 에서만 거부된다 — 한 바퀴가 ② 에서 끊긴다).
+- 정차 자세 몸체가 지도의 막힌 칸과 겹치지 않고, 경로 위 몸체 중심이 장애물에서 반폭 이상 떨어져 있다.
+- PDF(P3_Map, 9/22)의 기대 경로 셋이 있다: A4 → D4, A3 → C2 병실, A1 → B.
+
+지키지 않는 것(미실행): 병원 높이에서 팔 IK, Isaac 의 PhysX 충돌 기반 지도와의 대조, 주행 중 회전 스윕.
+"""
+import hashlib
+import math
+import os
+import re
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "standalone"))
+from p3sim import hospital_nav as hn  # noqa: E402
+
+REPO = hn.REPO
+CONFIG = os.path.join(REPO, "src", "rokey_p3_description", "config")
+USDA = os.path.join(REPO, "sim", "scenes", "hospital_navigationv1.usda")
+ORDER_POOL = os.path.join(REPO, "src", "rokey_p3_orchestrator", "config", "order_pool.yaml")
+
+
+def _read(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+class HospitalNavFiles(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.grid = hn.load_map()
+        cls.anchors = hn.load_anchors()
+        cls.poses = hn.zone_poses(cls.grid, cls.anchors)
+        cls.doc = hn.zones_doc(cls.poses)
+        cls.pairs, cls.clear, cls.missing = hn.routes(cls.grid, cls.poses)
+
+    def test_sources_are_the_committed_scene(self):
+        with open(USDA, "rb") as fh:
+            sha = hashlib.sha256(fh.read()).hexdigest()
+        self.assertEqual(self.anchors["source"]["sha256"], sha, "앵커 JSON 이 저장소의 씬에서 나온 것이 아니다")
+        self.assertIn(sha, _read(hn.MAP_YAML_PATH), "지도가 저장소의 씬에서 나온 것이 아니다")
+
+    def test_zones_file_matches_the_generator(self):
+        self.assertEqual(_read(os.path.join(CONFIG, "zones.hospital.yaml")), hn.zones_yaml_text(self.doc))
+
+    def test_routes_file_matches_the_generator(self):
+        self.assertEqual(self.missing, [], "경로를 못 이은 쌍이 있다")
+        self.assertEqual(_read(os.path.join(CONFIG, "routes.hospital.yaml")), hn.routes_yaml_text(self.pairs))
+
+    def test_order_pool_beds_are_zones(self):
+        beds = set(re.findall(r"bed:\s*(bed_[a-z][0-9]+)", _read(ORDER_POOL)))
+        self.assertTrue(beds)
+        self.assertLessEqual(beds, set(self.doc["zones"]), "주문 풀의 병상이 zones 에 없다")
+
+    def test_tolerances_are_positive(self):
+        for name, z in self.doc["zones"].items():
+            self.assertGreater(z["tol_xy"], 0, name)
+            self.assertGreater(z["tol_yaw"], 0, name)
+
+    def test_beds_have_cabinet_and_tag(self):
+        for name, z in self.doc["zones"].items():
+            if name.startswith("bed_"):
+                self.assertIn("cabinet", z, name)
+                self.assertGreater(z["tag"]["z"], z["cabinet"]["z"], name)
+
+    def test_stop_footprints_are_free(self):
+        for name, e in self.poses.items():
+            if e["pose"] is not None:
+                self.assertTrue(hn.footprint_free(self.grid, *e["pose"]), name)
+
+    def test_route_legs_keep_half_width(self):
+        for (a, b), wps in self.pairs.items():
+            pts = [self.poses[a]["pose"][:2], *wps, self.poses[b]["pose"][:2]]
+            for p, q in zip(pts[:-1], pts[1:], strict=True):
+                self.assertGreaterEqual(hn.segment_min_clearance(self.grid, p, q), hn.BODY_WIDTH / 2,
+                                        f"{a}→{b} 구간 {p}→{q} 가 몸체 반폭보다 가깝다")
+
+    def test_pdf_expected_navigations(self):
+        doors = self.anchors["doors"]
+
+        def passes(a, b, door):
+            d = doors[door]["center"]
+            pts = [self.poses[a]["pose"][:2], *self.pairs[(a, b)], self.poses[b]["pose"][:2]]
+            for p, q in zip(pts[:-1], pts[1:], strict=True):
+                n = max(1, int(math.hypot(q[0] - p[0], q[1] - p[1]) / 0.05))
+                if any(math.hypot(p[0] + (q[0] - p[0]) * k / n - d[0], p[1] + (q[1] - p[1]) * k / n - d[1]) < 0.8
+                       for k in range(n + 1)):
+                    return True
+            return False
+
+        self.assertTrue(passes("dock_4", "bed_a4", "C1_north") or passes("dock_4", "bed_a4", "C1_south"),
+                        "A4→D4 가 C1 문을 안 지난다")
+        self.assertTrue(passes("dock_3", "bed_b1", "C2"), "A3→C2 병실(D5)이 C2 문을 안 지난다")
+        self.assertIn(("dock_1", "station_a"), self.pairs)
+
+
+if __name__ == "__main__":
+    unittest.main()

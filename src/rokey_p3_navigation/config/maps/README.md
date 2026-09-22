@@ -3,7 +3,11 @@
 `map_server` 가 읽는 occupancy map 이 여기 들어간다. 기본 이름은 `hospital.yaml` 과 `hospital.pgm` 이고
 `nav2.launch.py` 의 `map` 인자로 다른 경로를 줄 수 있다.
 
-**아직 없다.** 9/17 마스터(master01)에서 Isaac occupancy map 생성기로 씬에서 뽑는다
+**9/23: `hospital.{pgm,yaml}` 이 들어왔다 — 병원 주행 씬(`sim/scenes/hospital_navigationv1.usda`)의 USD 렌더 기하에서
+`sim/standalone/usd_occupancy_map.py` 로 만든 것이다(Isaac 없이, 0.05 m, z 0.10–1.80 m 띠).** 원본 sha256 은 yaml 머리에 있다.
+Isaac occupancy map 생성기(PhysX 충돌 기반)와는 **대조하지 않았다** — 충돌이 꺼진 visual 도 막힌 칸이고,
+문짝은 USD 에 저작된 자세 그대로다. 다시 만드는 법은 [병원 주행 런북](../../../../docs/runbooks/hospital-nav-l3.md) 5절.
+waypoints 백엔드의 경로(`routes.hospital.yaml`)도 이 지도 위에서 계산했다
 ([일정 9/17](../../../../docs/planning/schedule.md), [시나리오 단계 2](../../../../docs/planning/scenario.md#단계-2-자율-이송-조제실--병동)).
 
 뽑을 때 확인할 것:
