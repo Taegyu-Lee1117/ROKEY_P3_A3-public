@@ -73,3 +73,7 @@ Isaac Sim 에서 자산을 끌어다 놓으면 참조가 `/home/<내계정>/Dev/
 
 - 런치 파일·노드 — `get_package_share_directory("rokey_p3_description")`
 - [Isaac Sim standalone 스크립트](../../sim/README.md) — `AMENT_PREFIX_PATH` 로 share 를 찾는다
+
+## 개별 자산
+
+- [조제기와 정면 투입구](models/dispenser/README.md): 외부 참조 없는 시각 에셋. 물리·보충 동작 검증 전.
