@@ -60,6 +60,7 @@ fleet:
     at_home_max_age_s: 1.0       # wall
     odom_timeout_s: 1.0          # wall
     nav2_server_wait_s: 10.0     # wall
+    costmap_clear_wait_s: 10.0   # wall, RESET_DONE 뒤 global/local clear 서비스 탐색·응답 시한
     initialpose_cov_xy: 0.25
     initialpose_cov_yaw: 0.0685
 
