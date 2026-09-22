@@ -195,10 +195,17 @@ def add_base_scene(stage, usd_path, pharmacy_origin, deactivate=(), rigid_off=()
     articulations = [str(prim.GetPath())[len(prefix):]
                      for prim in Usd.PrimRange(scene, Usd.TraverseInstanceProxies(Usd.PrimDefaultPredicate))
                      if prim.HasAPI(UsdPhysics.ArticulationRootAPI)]
+    # Hospital integration must preserve the reviewed asset before physics starts.
+    # Inspect all children so an inactive known dispenser cannot silently bypass this check.
+    from .dispenser_reference import check_hospital_dispenser
+    dispenser_checks = [check_hospital_dispenser(stage, str(child.GetPath()))
+                        for child in scene.GetAllChildren()
+                        if child.GetName() in ('IntegratedDispenser', 'ReviewedDispenser')]
     layer = Sdf.Layer.FindOrOpen(str(usd_path))
     meters = layer.pseudoRoot.GetInfo("metersPerUnit") if layer and layer.pseudoRoot.HasInfo("metersPerUnit") else None
     up = layer.pseudoRoot.GetInfo("upAxis") if layer and layer.pseudoRoot.HasInfo("upAxis") else None
     return {"root": root, "scene": f"{root}/Scene", "translate": [round(v, 4) for v in translate],
             "rotate_z_deg": round(rotate_z, 4), "deactivated": done, "missing": missing + rigid_missing,
             "rigid_off": len(rigid_paths), "articulations": articulations,
-            "meters_per_unit": meters, "up_axis": up, "loaded": bool(scene.GetChildren())}
+            "meters_per_unit": meters, "up_axis": up, "loaded": bool(scene.GetChildren()),
+            "dispenser_checks": dispenser_checks}

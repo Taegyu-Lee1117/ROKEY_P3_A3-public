@@ -27,6 +27,8 @@ def build_layout(stage, dispenser_asset, robot_asset):
     dispenser = UsdGeom.Xform.Define(stage, '/World/ReviewedDispenser')
     dispenser.GetPrim().GetReferences().AddReference(str(dispenser_asset))
     dispenser.AddTranslateOp().Set(Gf.Vec3d(*DISPENSER_ORIGIN))
+    from .dispenser_reference import check_live_scene
+    check_live_scene(Path(dispenser_asset), stage, '/World/ReviewedDispenser')
     armroot, robot, _ = scene.build_xy_rail_with_robot(
         stage, '/World/ReviewRailM0609', str(robot_asset), RAIL_ORIGIN, RAIL_STROKE,
         Y_LIMITS, .05, .25, [1e7, 1e5, 1e8], z_limits=Z_LIMITS)
@@ -91,9 +93,14 @@ class IntakeDemo:
         self.subscription = None
         self.items = {}
         self.results = []
+        from .dispenser_reference import check_hospital_dispenser
+        anchors = check_hospital_dispenser(stage, '/World/ReviewedDispenser')['anchors_world']
+        pill, module = anchors['PillOpening'], anchors['ModuleEntry']
+        # Fixture centres stand half an item's height/depth outside the actual openings.
         self.models = {
-            'pill': Intake(Port('pill', (-8.05, 11.115, 1.04), (0, 0, -1), (.023, .023, .03))),
-            'module': Intake(Port('module', (-7.70, 11.06546546, 1.02), (0, 1, 0), (.008, .035, .008))),
+            'pill': Intake(Port('pill', (pill[0], pill[1], pill[2]+.06), (0, 0, -1), (.023, .023, .03))),
+            'module': Intake(Port('module', (module[0], module[1]-.05, module[2]),
+                                 (0, 1, 0), (.008, .035, .008))),
         }
         for number in range(67, 76):
             shelf = stage.GetPrimAtPath('/World/Environment/hospital/SM_MedShelf_01d_'+str(number))
