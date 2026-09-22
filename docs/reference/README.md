@@ -23,7 +23,7 @@ PDF·슬라이드로 받았고 팀이 같이 봐야 한다면 필요한 부분�
 
 | 폴더 | 내용 |
 | --- | --- |
-| [`tutor/`](tutor/README.md) | 강사가 배포한 자료 — [평가 기준](tutor/evaluation.md), [디지털 트윈과 Isaac Sim](tutor/digital-twin-and-isaac-sim.md) |
+| [`tutor/`](tutor/README.md) | 강사가 배포한 자료 — [최종 발표 평가 기준·PPT 체크리스트](tutor/final-presentation-evaluation.md), [9/14 평가 자료](tutor/evaluation.md), [디지털 트윈과 Isaac Sim](tutor/digital-twin-and-isaac-sim.md) |
 
 새 폴더를 만들면 그 안에 README 를 두고 **출처·받은 날짜·원본 위치**를 적는다.
 자료 자체가 추적되지 않으므로, 이게 어디서 온 무엇인지는 README 에만 남는다.
