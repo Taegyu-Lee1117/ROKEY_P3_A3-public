@@ -18,25 +18,37 @@ def layout_source(data):
     return 'hospital_workcell:'+data['_layout_sha256']
 
 
+# Same skip classes as scene_v2.OWN_TARGET_PREFIXES. Copied so Isaac load does not
+# import the arm package. Compact only inside one class so a RoundBin skip cannot
+# drop a remaining body box from the carried-item check.
+COLLISION_SKIP_CLASSES = (('round', ('RoundBin',)), ('module', ('DispenserFront',)))
+
+
+def obstacle_class(name):
+    for kind, prefixes in COLLISION_SKIP_CLASSES:
+        if name.startswith(prefixes):
+            return kind
+    return 'body'
+
+
 def _aabb_contains(outer, inner):
     return all(abs(a-b)+size/2 <= span/2 for a, b, size, span in zip(
         inner['center'], outer['center'], inner['size'], outer['size'], strict=True))
 
 
 def compact_body_obstacles(obstacles):
-    """Drop every fully contained AABB. The union is unchanged.
+    """Drop fully contained AABBs only when the covering box shares the skip class.
 
-    Name prefixes are not an exemption: RoundBinFloor and other non-Dispenser_
-    boxes are removed when a covering box contains them. The covering box is the
-    tightest container. Equal-size duplicates keep the lower index, so one copy
-    of a pair remains. A box that is not fully inside another stays, including an
-    inlet that only overlaps a body. No tolerance inflation or collision gate change.
+    Union of the remaining boxes is unchanged inside each class. A RoundBin box
+    cannot cover a Dispenser body, and the reverse is also rejected. Equal-size
+    duplicates keep the lower index. No tolerance inflation or collision gate change.
     """
     retained, covered = [], {}
     for i, box in enumerate(obstacles):
+        kind = obstacle_class(box['name'])
         candidates = []
         for j, other in enumerate(obstacles):
-            if i == j:
+            if i == j or obstacle_class(other['name']) != kind:
                 continue
             if _aabb_contains(other, box) and (box['size'] != other['size'] or j < i):
                 volume = other['size'][0]*other['size'][1]*other['size'][2]

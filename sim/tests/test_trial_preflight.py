@@ -7,7 +7,8 @@ from pathlib import Path
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'standalone'))
-from p3sim.trial_preflight import cache_ready, clock_problem, geometry_key, home_confirmed  # noqa: E402
+from p3sim.trial_preflight import (  # noqa: E402
+    cache_ready, clock_problem, geometry_key, home_confirmed, plan_cache_invalidate, plan_cache_payload)
 
 
 def inventory():
@@ -70,6 +71,24 @@ class TrialPreflightTests(unittest.TestCase):
         self.assertFalse(home_confirmed([(0.1, True)], 1.05, 1.30))
         self.assertTrue(home_confirmed([(1.0, True), (1.10, True)], 1.05, 1.10))
         self.assertFalse(home_confirmed([(1.10, False)], 1.05, 1.20))
+        self.assertFalse(home_confirmed([(1.0, True)], 1.05, 6.05))
+
+    def test_stale_latched_cache_is_not_ready_for_new_source(self):
+        from types import SimpleNamespace
+        old = plan_cache_payload(
+            {'0': SimpleNamespace(steps=object(), why=''),
+             '1': SimpleNamespace(steps=object(), why=''),
+             '2': SimpleNamespace(steps=object(), why='')},
+            'A', 1, 1)
+        data = inventory()
+        data['source'] = 'B'
+        self.assertIsNone(plan_cache_payload(
+            {'0': SimpleNamespace(steps=object(), why=''),
+             '1': SimpleNamespace(steps=object(), why=''),
+             '2': SimpleNamespace(steps=object(), why='')},
+            'B', 1, 2))
+        self.assertFalse(cache_ready(plan_cache_invalidate('B', 2), data))
+        self.assertFalse(cache_ready(old, data))
 
 
 if __name__ == '__main__':

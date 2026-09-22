@@ -4,6 +4,7 @@ import math
 
 
 HEARTBEAT_S = 0.2
+HOME_SAMPLE_MAX_AGE_S = 1.0
 
 
 def geometry_key(inventory):
@@ -14,12 +15,28 @@ def geometry_key(inventory):
     return json.dumps(data, sort_keys=True, allow_nan=False)
 
 
+def plan_cache_payload(entries, source, computed_generation, live_generation):
+    """Producer snapshot. None if inventory moved on before publish."""
+    if computed_generation != live_generation:
+        return None
+    ok = [cid for cid, entry in entries.items() if getattr(entry, 'steps', None) is not None]
+    failed = {cid: entry.why for cid, entry in entries.items() if getattr(entry, 'steps', None) is None}
+    return {'solved': len(ok), 'total': len(entries), 'failed': failed, 'source': source,
+            'generation': computed_generation, 'ready': True}
+
+
+def plan_cache_invalidate(source, generation):
+    """Latched not-ready after the cache is cleared for a new inventory source."""
+    return {'solved': 0, 'total': 0, 'failed': {}, 'source': source, 'generation': generation, 'ready': False}
+
+
 def cache_ready(cache, inventory):
     """Require a complete /m0609/arm/plan_cache for this inventory source.
 
     Inventory may republish after the cache; do not compare receipt times.
+    An invalidate payload (ready false) is never treated as ready.
     """
-    if not cache or not inventory:
+    if not cache or not inventory or cache.get('ready') is False:
         return False
     if cache.get('source') != inventory.get('source'):
         return False
@@ -35,21 +52,25 @@ def cache_ready(cache, inventory):
     return len({c['shelf'] for c in eligible}) >= 3
 
 
-def home_confirmed(samples, result_time, now, heartbeat_s=HEARTBEAT_S):
-    """Use a post-result at_home sample when one exists; otherwise the last heartbeat.
+def home_confirmed(samples, result_time, now, heartbeat_s=HEARTBEAT_S, max_age_s=HOME_SAMPLE_MAX_AGE_S):
+    """Use a fresh at_home sample. Stale true is not a return-home proof.
 
     samples are (monotonic_wall, value). A true sample from the same spin as the
-    result is accepted after one heartbeat. A stale true from earlier is not.
+    result is accepted after one heartbeat if that sample is still within max_age_s.
     """
     if not samples or not math.isfinite(result_time) or not math.isfinite(now):
         return False
+
+    def usable(sample):
+        return bool(sample[1]) and 0 <= now-sample[0] <= max_age_s
+
     after = [sample for sample in samples if sample[0] >= result_time]
     if after:
-        return bool(after[-1][1])
+        return usable(after[-1])
     if now-result_time < heartbeat_s:
         return False
     before = [sample for sample in samples if result_time-heartbeat_s <= sample[0] < result_time]
-    return bool(before) and bool(before[-1][1])
+    return bool(before) and usable(before[-1])
 
 
 def clock_problem(samples, publishers, now, last_advance_wall):

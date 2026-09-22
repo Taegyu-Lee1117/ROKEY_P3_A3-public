@@ -40,16 +40,15 @@ class WorkcellTests(unittest.TestCase):
         duplicate = dict(outer, name='Dispenser_duplicate')
         panel = box('NestedPanel', [0., 0., 0.], [.2, .2, .2])
         retained, covered = W.compact_body_obstacles([inner, outer, edge, inlet, duplicate, panel])
-        self.assertEqual(retained, [outer, edge])
+        self.assertEqual(retained, [outer, edge, inlet])
         self.assertEqual(covered, {'Dispenser_inner': 'Dispenser_outer',
                                    'Dispenser_duplicate': 'Dispenser_outer',
-                                   'NestedPanel': 'Dispenser_inner',
-                                   'RoundBinFloor': 'NestedPanel'})
+                                   'NestedPanel': 'Dispenser_inner'})
         self.assertEqual(W.compact_body_obstacles(retained), (retained, {}))
         only_inlet, covered_inlet = W.compact_body_obstacles(
             [inlet, box('SmallBody', [0., 0., 0.], [.05, .05, .05])])
-        self.assertEqual([b['name'] for b in only_inlet], ['RoundBinFloor'])
-        self.assertEqual(covered_inlet, {'SmallBody': 'RoundBinFloor'})
+        self.assertEqual([b['name'] for b in only_inlet], ['RoundBinFloor', 'SmallBody'])
+        self.assertEqual(covered_inlet, {})
         sticking_out = box('RoundBinFloor', [2., 0., 0.], [1., 1., 1.])
         partial, partial_covered = W.compact_body_obstacles([outer, sticking_out])
         self.assertEqual([b['name'] for b in partial], ['Dispenser_outer', 'RoundBinFloor'])
@@ -59,6 +58,28 @@ class WorkcellTests(unittest.TestCase):
         self.assertEqual([b['name'] for b in tighter], ['Dispenser_outer'])
         self.assertEqual(covered_tight['NestedPanel'], 'MidBody')
         self.assertEqual(covered_tight['MidBody'], 'Dispenser_outer')
+        nested_inlet = box('RoundBinOuter', [0., 0., 0.], [2., 2., 2.])
+        same_class, same_covered = W.compact_body_obstacles([nested_inlet, inlet])
+        self.assertEqual([b['name'] for b in same_class], ['RoundBinOuter'])
+        self.assertEqual(same_covered, {'RoundBinFloor': 'RoundBinOuter'})
+
+    def test_compaction_keeps_payload_filter_union(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]/'src/rokey_p3_manipulation'))
+        from rokey_p3_manipulation.scene_v2 import OWN_TARGET_PREFIXES
+        self.assertEqual(W.COLLISION_SKIP_CLASSES, tuple(OWN_TARGET_PREFIXES.items()))
+        boxes = [{'name': 'RoundBinOuter', 'center': [0., 0., 0.], 'size': [2., 2., 2.]},
+                 {'name': 'Dispenser_Blocker', 'center': [0., 0., 0.], 'size': [1., 1., 1.]}]
+
+        def filtered(items):
+            return [b['name'] for b in items if not b['name'].startswith(OWN_TARGET_PREFIXES['round'])]
+        self.assertEqual(filtered(boxes), filtered(W.compact_body_obstacles(boxes)[0]))
+        self.assertEqual(filtered(W.compact_body_obstacles(boxes)[0]), ['Dispenser_Blocker'])
+        front = [{'name': 'DispenserFront', 'center': [0., 0., 0.], 'size': [2., 2., 2.]},
+                 {'name': 'BodyPanel', 'center': [0., 0., 0.], 'size': [1., 1., 1.]}]
+
+        def module_filtered(items):
+            return [b['name'] for b in items if not b['name'].startswith(OWN_TARGET_PREFIXES['module'])]
+        self.assertEqual(module_filtered(front), module_filtered(W.compact_body_obstacles(front)[0]))
 
     def load(self, data):
         with tempfile.TemporaryDirectory() as directory:
