@@ -131,6 +131,12 @@ class CiTestCountsTests(unittest.TestCase):
         job = ci[ci.index('name: colcon test'):ci.index('  gate:')]
         self.assertLess(job.index('colcon test-result --verbose'), job.index('python3 tools/ci_test_counts.py'))
 
+    def test_draft_skips_colcon_until_ready(self):
+        ci = (Path(__file__).resolve().parents[1] / '.github/workflows/ci.yml').read_text()
+        self.assertIn('ready_for_review', ci)
+        self.assertIn('github.event.pull_request.draft != true', ci)
+        self.assertIn('Draft 라 colcon 을 생략했다', ci)
+
 
 if __name__ == '__main__':
     unittest.main()

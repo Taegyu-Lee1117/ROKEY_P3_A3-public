@@ -20,9 +20,10 @@
 4. required check 셋: `Repository and evidence checks`, `Python lint (ruff)`, `CI gate`.
 5. `CI gate` 는 항상 끝나는 job 이다. colcon 이 보지 않는 경로(문서, `inbox/`, `sim/`)만 바뀐 PR 에서는
    colcon 을 건너뛰고 통과하고, `src/`·`config/`·workflow 가 바뀌면 colcon L1·L2 가 성공해야 통과한다.
-   그래서 문서 PR 이 pending 에 머물지 않는다. `sim/` 은 `COLCON_IGNORE` 라 colcon 이 패키지로 보지 않는다.
-   `sim/tests/` 는 `Repository and evidence checks` 가 Isaac·ROS 없이 돌린다.
-   #118(머지됨, `4f6d111`)부터 `web/`·`tests/` 만 바뀐 PR 도 colcon 을 생략한다. `tools/`·`experiments/`·`schemas/` 는 계속 태운다(bringup L2 가 집계기·protocol·schema 를 읽는다). 판정은 `tools/ci_changed_paths.py` 이고 `ci.yml` 의 `changes` job 이 부른다.
+   **Draft에서는 colcon을 돌리지 않는다.** Ready(`ready_for_review`)와 main push에서만 태운다. 문서·Draft가 pending에 머물지 않는다.
+   `sim/tests/`는 `sim/` 또는 `harness.yml`이 바뀐 때만 돈다. Ready·main은 usd-core 한 패스, Draft는 일반 python3 한 패스다(USD 4개는 skip).
+   `tools/`·`experiments/`·`schemas/`는 Ready에서 colcon을 태운다. 판정은 `tools/ci_changed_paths.py`다.
+   실습 글·스크린샷만 바뀐 PR은 `tests/` unittest와 ruff도 생략한다. `check_repository.py`는 링크·물결표·이미지 형식을 본다.
 6. force push/삭제 방지와 bypass 범위를 확인한다. 실제 설정은 팀 합의와 권한에 맞춰 적용한다.
 7. 검사기·schema·정책·agent 규칙 자체의 변경도 사람의 리뷰 대상이다.
 

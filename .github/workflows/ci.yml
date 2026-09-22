@@ -2,11 +2,13 @@ name: CI
 
 # 항상 돈다. 대신 colcon 이 보지 않는 경로(문서, sim/, web/, tests/)만 바뀐 변경에서는
 # colcon(ROS 2 이미지 컨테이너에서 빌드·테스트)을 건너뛴다.
-# `CI gate` 가 항상 끝나는 job 이라 required check 로 걸어도 문서 PR 이 pending 에 머물지 않는다.
+# Draft PR 에서도 colcon 을 건너뛴다. Ready 로 바꾸는 순간(ready_for_review) 다시 돈다.
+# `CI gate` 가 항상 끝나는 job 이라 required check 로 걸어도 문서·Draft PR 이 pending 에 머물지 않는다.
 # docs/process/github-governance.md 의 "봇 머지 조건" 1번.
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -39,8 +41,12 @@ jobs:
           BASE=$(python3 tools/ci_changed_paths.py --base "$EVENT" "$HEAD" "$PR_BASE" "$PUSH_BEFORE")
           echo "기준 $BASE"
           if [[ -z "$BASE" ]]; then
-            echo "기준 커밋이 없다. colcon 을 돈다."
+            echo "기준 커밋이 없다. 무거운 시험을 돈다."
             echo "ros=true" >> "$GITHUB_OUTPUT"
+            echo "sim=true" >> "$GITHUB_OUTPUT"
+            echo "usd=true" >> "$GITHUB_OUTPUT"
+            echo "unit=true" >> "$GITHUB_OUTPUT"
+            echo "lint=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           changed=$(git diff --name-only "$BASE" "$HEAD")
@@ -52,7 +58,9 @@ jobs:
   build-and-test:
     name: L1 · L2 (colcon build + test)
     needs: changes
-    if: needs.changes.outputs.ros == 'true'
+    # Draft 는 반복 push 가 많다. 컨테이너+apt+sequential colcon 을 Ready 때까지 미룬다.
+    # push 이벤트에는 pull_request 가 없어 draft 가 null 이고, null != true 라 main 은 그대로 돈다.
+    if: needs.changes.outputs.ros == 'true' && github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     # ROS 2 Jazzy 가 이미 든 공식 이미지에서 돈다. setup-ros(apt 로 ROS 설치)는 9/17 colcon job 시간의 절반
     # (평균 3.32 분 × 105 job)이었고 설치 단계에서 두 번 실패했다. 정비 docker 검증과 같은 이미지다.
@@ -65,6 +73,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install declared dependencies missing from the image
         shell: bash
@@ -113,7 +123,7 @@ jobs:
     name: CI gate
     needs: [changes, build-and-test]
     # always() 가 아니라 !cancelled() 다. 새 push 가 이전 run 을 취소하면(concurrency) gate 도 같이
-    # 취소돼 대체된 커밋에 가짜 빨간불이 남지 않는다. 문서 PR 의 build-and-test 는 skipped 라
+    # 취소돼 대체된 커밋에 가짜 빨간불이 남지 않는다. 문서·Draft PR 의 build-and-test 는 skipped 라
     # cancelled 가 아니므로 gate 가 돌아 ros=false 로 통과한다. 진짜 빌드 실패는 그대로 빨갛다.
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
@@ -123,9 +133,11 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           ROS: ${{ needs.changes.outputs.ros }}
           BUILD: ${{ needs.build-and-test.result }}
+          DRAFT: ${{ github.event.pull_request.draft }}
         run: |
-          echo "changes=$CHANGES ros=$ROS build=$BUILD"
+          echo "changes=$CHANGES ros=$ROS build=$BUILD draft=$DRAFT"
           if [[ "$CHANGES" != "success" ]]; then echo "경로 판정 job 이 실패했다."; exit 1; fi
+          if [[ "$DRAFT" == "true" ]]; then echo "통과. Draft 라 colcon 을 생략했다. Ready 에서 돈다."; exit 0; fi
           if [[ "$ROS" == "true" && "$BUILD" != "success" ]]; then echo "colcon L1·L2 가 성공하지 않았다."; exit 1; fi
           echo "통과. ros=$ROS 이면 colcon 결과가 포함된 것이다."
 
