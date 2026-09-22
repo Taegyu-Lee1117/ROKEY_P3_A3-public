@@ -136,7 +136,7 @@ def prepare(source, dispenser, output, pill_offset=(0., 0., 0.)):
                      'z_limits': [0., 1.1], 'carriage_height': .25},
             'belt': {'start': [-9.82, 10.9, .82], 'length': 1.6, 'yaw': -1.5707963267948966},
             'amr_start': [1.995591579, 1.999799265],
-            'camera': {'eye': [-3.3, 3.5, 3.0], 'target': [-3.3, 11.2, 1.]},
+            'camera': {'eye': [-3.8, 8.1, 4.5], 'target': [-3.8, 11.2, .9], 'focal_mm': 7.},
             'limits': 'Shelf plane and side/back box envelopes; full hospital navigation not validated.'}
     stage.GetRootLayer().Save()
     (output/'workcell.json').write_text(json.dumps(data, indent=2)+'\n')

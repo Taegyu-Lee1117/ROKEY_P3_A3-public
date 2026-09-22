@@ -1016,6 +1016,14 @@ def run(args):
 
                     viewport = get_active_viewport()
                     cam = UsdGeom.Camera(stage.GetPrimAtPath("/OmniverseKit_Persp"))
+                    if args.workcell_layout:
+                        from pxr import Gf
+                        cam = UsdGeom.Camera.Define(stage, '/HospitalPracticeCamera')
+                        cam.CreateFocalLengthAttr(camera['focal_mm'])
+                        cam.CreateHorizontalApertureAttr(24.)
+                        matrix = Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye), Gf.Vec3d(*target), Gf.Vec3d(0, 0, 1))
+                        UsdGeom.Xformable(cam).MakeMatrixXform().Set(matrix.GetInverse())
+                        viewport.camera_path = '/HospitalPracticeCamera'
                     log(f"viewport camera resolution={getattr(viewport, 'resolution', None)} "
                         f"fill_frame={getattr(viewport, 'fill_frame', None)} "
                         f"focal={cam.GetFocalLengthAttr().Get()} h_aperture={cam.GetHorizontalApertureAttr().Get()} "
