@@ -14,6 +14,7 @@ def main():
     parser.add_argument('--layout', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--seed', type=int, required=True)
+    parser.add_argument('--rail-select', choices=('first_feasible', 'preferred_first'), default='preferred_first')
     args = parser.parse_args()
     import yaml
     from p3sim import workcell_layout
@@ -29,13 +30,15 @@ def main():
     picker = pick_plan.CellPicker(args.seed)
     seeds = pick_plan.default_seeds(home, 12, seed=1)
     excluded, cache = [], {}
+    params = scene_v2.PREFERRED_PARAMS if args.rail_select == 'preferred_first' else scene_v2.DEFAULT_PARAMS
     with args.output.open('x') as stream:
         for attempt in range(1, 4):
             cell, choice = picker.choose(scene.cells, 'cylinder', 'drug-amox', exclude=excluded)
             excluded.append(cell.cell_id)
             started = time.monotonic()
             steps, reason, minimum = scene_v2.plan_refill(
-                model, scene, cell, boxes, tcp, seeds, scene_v2.DEFAULT_PARAMS, home, place_cache=cache)
+                model, scene, cell, boxes, tcp, seeds, params, home, place_cache=cache,
+                rail_select=args.rail_select)
             result = {'mode': 'OFFLINE_PLAN_ONLY', 'attempt': attempt, 'choice': choice._asdict(),
                       'ok': steps is not None, 'reason': reason, 'clearance_m': minimum,
                       'elapsed_s': time.monotonic()-started,
