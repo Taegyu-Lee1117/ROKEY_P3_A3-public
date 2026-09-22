@@ -41,13 +41,14 @@ ros2 run rokey_p3_manipulation m0609_arm --ros-args \
 
 `preferred_first`는 저장소에 있는 기존 경로 검사 모드다. 팔을 접은 상태의 레일 이송 경로도 검사하고 필요하면 먼저 올려서 이동한다. `first_feasible`의 고정 레일 팔 경로 검사만으로는 조제기까지 이동하는 중간 간섭을 검출하지 못했던 실패 기록을 보존한다. 관절별 80% 속도, TCP 0.8 m/s, 레일 3축 0.8 m/s 및 가속도 1.0 m/s²는 노드 설정을 사용한다. 레일의 1.0 m/s 기준은 기존 실습의 제안값이며 실물 레일 제조사 사양이 아니다. 값을 확인하려면 `ros2 param dump /m0609_arm`을 저장한다.
 
-캐시 준비 후 같은 ROS 셸에서:
+현재 실행의 arm 로그를 지정해 캐시 완료까지 기다린 뒤 같은 ROS 셸에서:
 
 ```bash
-python3 sim/standalone/run_workcell_refill_trials.py --output /absolute/path/to/new-trials
+python3 sim/standalone/run_workcell_refill_trials.py \
+  --arm-log /absolute/path/to/current-arm.log --output /absolute/path/to/new-trials
 ```
 
-기존 노드가 난수로 고른 셀에 `Refill` goal을 최대 3회 순차 요청한다. 첫 실패에서는 후속 goal을 보내지 않는다. `/clock` 단일 발행자 확인, action 결과·feedback·inventory·실제/명령 레일 값·팔 관절·holding을 기록한다. `--observe-only-seconds 60`은 goal 없이 관측만 한다. 원본 `events.jsonl`, `results.json`은 외부 폴더에 유지하고 run manifest에서 해시로 연결한다.
+캐시 대기는 최대 1200 wall s이며 실제 goal을 보낸 뒤의 240 wall s 제한과 구분한다. 기존 노드가 난수로 고른 셀에 `Refill` goal을 최대 3회 순차 요청한다. 첫 실패에서는 후속 goal을 보내지 않는다. `/clock` 단일 발행자 확인, action 결과·feedback·inventory·실제/명령 레일 값·팔 관절·holding을 기록한다. `--observe-only-seconds 60`은 goal 없이 관측만 한다. 원본 `events.jsonl`, `results.json`은 외부 폴더에 유지하고 run manifest에서 해시로 연결한다.
 
 사전 계획만 확인하려면(Isaac/ROS 실행 아님):
 
