@@ -45,6 +45,8 @@ jobs:
             echo "ros=true" >> "$GITHUB_OUTPUT"
             echo "sim=true" >> "$GITHUB_OUTPUT"
             echo "usd=true" >> "$GITHUB_OUTPUT"
+            echo "unit=true" >> "$GITHUB_OUTPUT"
+            echo "lint=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           changed=$(git diff --name-only "$BASE" "$HEAD")

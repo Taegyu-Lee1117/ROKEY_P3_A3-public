@@ -38,9 +38,11 @@ jobs:
           BASE=$(python3 tools/ci_changed_paths.py --base "$EVENT" "$HEAD" "$PR_BASE" "$PUSH_BEFORE")
           echo "기준 $BASE"
           if [[ -z "$BASE" ]]; then
-            echo "기준 커밋이 없다. sim 과 usd-core 를 돈다."
+            echo "기준 커밋이 없다. 무거운 시험을 돈다."
             echo "sim=true" >> "$GITHUB_OUTPUT"
             echo "usd=true" >> "$GITHUB_OUTPUT"
+            echo "unit=true" >> "$GITHUB_OUTPUT"
+            echo "lint=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           changed=$(git diff --name-only "$BASE" "$HEAD")
@@ -49,6 +51,7 @@ jobs:
       - name: Check repository boundaries and links
         run: python3 tools/check_repository.py
       - name: Test the validators with synthetic failures
+        if: steps.filter.outputs.unit == 'true'
         run: python3 -m unittest discover -s tests -p 'test_*.py' -v
       # sim/ 은 COLCON_IGNORE 라 colcon 이 보지 않는다. 여기서 안 돌리면 어디서도 안 돈다.
       # Isaac 을 띄우지 않는 인자·배치·루프 조건 검사라 ROS 없이 끝난다.
@@ -99,8 +102,34 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Classify changed paths
+        id: filter
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          BASE=$(python3 tools/ci_changed_paths.py --base "$EVENT" "$HEAD" "$PR_BASE" "$PUSH_BEFORE")
+          echo "기준 $BASE"
+          if [[ -z "$BASE" ]]; then
+            echo "lint=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only "$BASE" "$HEAD")
+          echo "$changed"
+          echo "$changed" | python3 tools/ci_changed_paths.py | tee -a "$GITHUB_OUTPUT"
       # 버전을 고정한다. 새 규칙이 늘어나 어제 통과한 PR 이 오늘 빨개지지 않게 한다.
-      - run: pipx install ruff==0.15.8
+      - name: Install ruff
+        if: steps.filter.outputs.lint == 'true'
+        run: pipx install ruff==0.15.8
       # 설정은 저장소 루트 ruff.toml. 포맷 강제는 하지 않는다.
-      - run: ruff check --output-format github .
+      - name: ruff check
+        if: steps.filter.outputs.lint == 'true'
+        run: ruff check --output-format github .
+      - name: Skip ruff (no Python in this change)
+        if: steps.filter.outputs.lint != 'true'
+        run: echo "Python 이 안 바뀌어 ruff 를 생략한다."

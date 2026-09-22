@@ -24,7 +24,7 @@ pilot/acceptance 혼합, NaN/Infinity, 누락값 은폐, 분모·단위·clock �
 | `test_node_attributes.py` | 3 | ROS 노드 파일이 rclpy `Node` 의 내부 속성 이름(`self._clients` 등)을 덮어쓰지 않는지. `ast` 로만 본다 |
 | `test_demo_window_layout.py` | 16 | `tools/demo_window_layout.py`(시연 창 배치)의 작업 영역 반분(master01·master02 값, 홀수 폭), 제목·WM_CLASS 로 Isaac·웹 창 고르기(브라우저 대화상자 제외), X 가 없을 때 이유와 Super+←/→ 안내를 내고 3 으로 끝나는지. 배치 판정(`verdict`: 중심이 맡은 반쪽 안, 위치 ±80 px·크기 ±120 px)이 9/20 master01 관측(요청 993,32 → 실제 116,69 = 실패)과 Wnck 배치(통과)·창 관리자 밀림(통과)을 가르는지. 창 관리자에게 보내는 요청의 순수 부분(좌표 비트·보낸 쪽 표시, 빼야 할 창 상태 고르기). 창을 실제로 옮기는 것은 L3 이라 여기 없다 |
 | `test_demo_v2.py` | 7 | `tools/demo_v2.sh`(시연 한 명령)의 문법, 사용법·필수 환경 변수 안내, `cmds` 가 보여 주는 네 명령이 실습 절차와 같은지(stage `env -i`·preset·자산, arm `scene_version:=2 v2_seed:=7`, stack 인자, web `--allow-commands`), 화면 크기로 Isaac 왼쪽 반·브라우저 오른쪽 반 크기가 정해지는지, 웹 주소 기본이 시연 모드(`?demo=1`)인지, `status` 가 띄울 때와 지금의 트리 sha 를 찍는지. tmux·ROS 없이 bash 만 |
-| `test_ci_changed_paths.py` | 14 | `tools/ci_changed_paths.py` 가 `web/`·`tests/` 만 바뀐 변경에서 colcon 을 건너뛰고, `sim/` 이 아니면 sim·usd 도 건너뛰며, `tools/`·`experiments/`·`schemas/` 는 여전히 colcon 을 태우는지. 비교 기준(`--base`)이 PR 에서 merge ref 의 첫 부모라 옛 base 뒤의 main 변경이 섞이지 않는지(#128, #148). required check 이름과 Draft·경로 게이트가 워크플로에 있는지 |
+| `test_ci_changed_paths.py` | 15 | `tools/ci_changed_paths.py` 가 `web/`·`tests/` 만 바뀐 변경에서 colcon 을 건너뛰고, 실습 글·사진은 sim·usd·unit·lint 도 건너뛰며, `tools/`·`experiments/`·`schemas/` 는 여전히 colcon 을 태우는지. 비교 기준(`--base`)이 PR 에서 merge ref 의 첫 부모라 옛 base 뒤의 main 변경이 섞이지 않는지(#128, #148). required check 이름과 Draft·경로 게이트가 워크플로에 있는지 |
 
 케이스 수는 main edde51f 에서 위 명령을 돌린 값이다(`Ran 87 tests`, OK). `test_demo_v2.py` 는 `feat/tools-demo-v2`, `test_demo_window_layout.py` 는 `feat/tools-demo-window-layout` 에서 더했다(`Ran 94 tests`, OK).
 

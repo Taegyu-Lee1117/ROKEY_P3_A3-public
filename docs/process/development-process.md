@@ -34,7 +34,7 @@
 | **L2 통합** | 노드 간 인터페이스 — 액션/서비스가 규격대로 응답하는지 | `colcon test` (`launch_testing`) | Ready·main, 코드 변경 시. Draft 는 생략 |
 | **L3 시스템** | Isaac Sim 시나리오 — 실제로 집어서 옮기는지 | `python.sh` ([`sim/tests/`](../../sim/tests/README.md)) | **안 돈다** |
 
-ROS CI(colcon L1·L2)는 **colcon 이 읽지 않는 경로만 바뀐 PR, 그리고 Draft PR 에서는 건너뛴다.** 그 경로는 `*.md`·`docs/`·`inbox/`·`sim/`·`web/`·`tests/` 등이고, 판정 규칙은 [`tools/ci_changed_paths.py`](../../tools/ci_changed_paths.py)다. colcon job 은 `ros:jazzy-ros-base-noble` 컨테이너에서 돈다(`a689cde`). Ready 로 바꾸면 `ready_for_review` 로 다시 돈다. 저장소 검사와 ruff 는 문서·Draft PR 에서도 돈다. `sim/tests/` 는 `sim/` 이 바뀐 변경에서만 한 패스 돈다(Ready·main 은 usd-core 포함).
+ROS CI(colcon L1·L2)는 **colcon 이 읽지 않는 경로만 바뀐 PR, 그리고 Draft PR 에서는 건너뛴다.** 그 경로는 `*.md`·`docs/`·`inbox/`·`sim/`·`web/`·`tests/` 등이고, 판정 규칙은 [`tools/ci_changed_paths.py`](../../tools/ci_changed_paths.py)다. colcon job 은 `ros:jazzy-ros-base-noble` 컨테이너에서 돈다(`a689cde`). Ready 로 바꾸면 `ready_for_review` 로 다시 돈다. 저장소 검사와 ruff job 은 문서·Draft PR 에서도 돈다. 실습 글·사진만 바뀐 변경은 ruff 단계와 `tests/` unittest 를 생략하고 `check_repository.py` 만 돌린다. `sim/tests/` 는 `sim/` 이 바뀐 변경에서만 한 패스 돈다(Ready·main 은 usd-core 포함).
 현재 `sim/tests/` 의 씬 로드 smoke 는 "USD 가 열린다"만 확인한다. 피킹·배송·물리 검증이 아니다.
 
 ### L3 를 CI 에서 돌리지 않는 이유

@@ -61,7 +61,7 @@ GitHub hosted CI는 GPU나 마스터 PC에 접속하지 않으며 artifact 원�
 ```bash
 # 1) 비교 기준 커밋을 고른다(ci.yml 이 부르는 형태)
 python3 tools/ci_changed_paths.py --base "$EVENT" "$HEAD" "$PR_BASE" "$PUSH_BEFORE"
-# 2) 바뀐 경로를 한 줄에 하나씩 받아 ros=·sim=·usd= 를 낸다
+# 2) 바뀐 경로를 한 줄에 하나씩 받아 ros=·sim=·usd=·unit=·lint= 를 낸다
 git diff --name-only "$BASE" "$HEAD" | python3 tools/ci_changed_paths.py
 ```
 
@@ -74,6 +74,7 @@ git diff --name-only "$BASE" "$HEAD" | python3 tools/ci_changed_paths.py
 - 판정
   - 바뀐 파일이 전부 colcon 이 읽지 않는 경로(어디든 `*.md`, `docs/`, `inbox/`, `sim/`, `web/`, `tests/`, 이슈·PR 틀, `CODEOWNERS`)면 `ros=false` 다.
   - `sim/` 또는 `.github/workflows/harness.yml` 이 있으면 `sim=true` 와 `usd=true`. 그 밖(문서·src·web)은 둘 다 false.
+  - 문서·실습 사진(`docs/`·`inbox/`·`*.md`·이미지)만이면 `unit=false`·`lint=false`. `check_repository.py` 는 그대로 돈다.
   - `tools/`·`experiments/`·`schemas/` 는 COLCON_IGNORE 여도 bringup L2 가 읽어서 Ready 에서 colcon 을 태운다.
   - Draft PR 의 colcon 과 usd-core 설치는 워크플로가 생략한다. 경로 판정 값은 그대로 둔다.
 - 근거는 파일 docstring, 테스트는 `tests/test_ci_changed_paths.py`(#128 모양의 임시 git 저장소로 기준 고르기를 본다).

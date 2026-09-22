@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """CI 가 어떤 무거운 시험을 돌릴지 정한다. 바뀐 경로를 한 줄에 하나씩 stdin 으로 받아
-`ros=`·`sim=`·`usd=` 를 true|false 로 낸다.
+`ros=`·`sim=`·`usd=`·`unit=`·`lint=` 를 true|false 로 낸다.
 
-.github/workflows/ci.yml 의 changes job 과 harness.yml 의 validate 가
+.github/workflows/ci.yml 의 changes job 과 harness.yml 이
 `git diff --name-only BASE HEAD | python3 tools/ci_changed_paths.py` 로 부른다.
 
 - ros: colcon L1·L2. 바뀐 파일이 전부 colcon 이 읽지 않는 경로면 false.
 - sim: Isaac 없는 `sim/tests/` unittest. `sim/` 또는 harness 워크플로가 바뀌면 true.
 - usd: 같은 시험에 usd-core 24.5 를 깔고 USD 4개를 포함. sim 과 같다. 워크플로가
   Draft 에서는 설치를 건너뛰고 일반 python3 한 번만 돌린다.
+- unit: `tests/` 하네스 unittest. 문서·실습 사진만이면 false. 링크·물결표는
+  `check_repository.py` 가 저장소를 직접 본다.
+- lint: ruff. Python·도구·sim·web 이 없으면 false. job 이름은 유지하고 단계만 생략한다.
 
-바뀐 파일이 없으면 셋 다 false. BASE 는 같은 스크립트
+바뀐 파일이 없으면 전부 false. BASE 는 같은 스크립트
 `python3 tools/ci_changed_paths.py --base EVENT HEAD PR_BASE PUSH_BEFORE` 로 고른다.
 - pull_request: HEAD(GitHub 의 merge ref)가 merge 커밋이면 첫 부모(merge ref 를 만든 시점의 base 브랜치 끝)다.
   `github.event.pull_request.base.sha` 는 PR 을 열거나 push 한 시점의 값이라 그 뒤 main 이 움직이면 옛 커밋이다.
@@ -38,6 +41,7 @@ import subprocess
 import sys
 
 NO_COMMIT = {'', '0' * 40}
+OUTPUT_KEYS = ('ros', 'sim', 'usd', 'unit', 'lint')
 
 NOT_COLCON = re.compile(
     r'(^|/)[^/]*\.md$'
@@ -45,8 +49,17 @@ NOT_COLCON = re.compile(
     r'|^\.github/ISSUE_TEMPLATE/|^\.github/pull_request_template\.md$|^\.github/CODEOWNERS$')
 
 # sim/tests/ 와 usd-core 단계는 sim 코드나 그 단계를 정의한 워크플로가 바뀔 때만 돈다.
-# 문서·src·web 만 바뀐 PR 에서 666개를 두 번 돌리던 비용을 끊는다.
 SIM_OR_USD = re.compile(r'^sim/|^\.github/workflows/harness\.yml$')
+
+# 실습 글·스크린샷만 바뀐 PR(#495 모양). 코드 시험이 검증하는 대상이 없다.
+DOCS_ONLY = re.compile(
+    r'(^|/)[^/]*\.(md|png|jpe?g|webp|gif)$'
+    r'|^docs/|^inbox/'
+    r'|^\.github/ISSUE_TEMPLATE/|^\.github/pull_request_template\.md$')
+
+LINT_PATH = re.compile(
+    r'\.(py|pyi)$|^ruff\.toml$'
+    r'|^src/|^sim/|^web/|^tests/|^tools/')
 
 
 def needs_colcon(paths):
@@ -64,15 +77,31 @@ def needs_usd(paths):
     return needs_sim(paths)
 
 
+def needs_unit(paths):
+    """tests/ 하네스 unittest. 문서·사진만이면 False."""
+    return any(not DOCS_ONLY.search(path) for path in (p.strip() for p in paths) if path)
+
+
+def needs_lint(paths):
+    """ruff 가 볼 Python·패키지 트리가 바뀌었는지."""
+    return any(LINT_PATH.search(path) for path in (p.strip() for p in paths) if path)
+
+
 def classify(paths):
     """워크플로 GITHUB_OUTPUT 에 넣을 판정."""
     cleaned = [p.strip() for p in paths]
     sim = needs_sim(cleaned)
-    return {'ros': needs_colcon(cleaned), 'sim': sim, 'usd': sim}
+    return {
+        'ros': needs_colcon(cleaned),
+        'sim': sim,
+        'usd': sim,
+        'unit': needs_unit(cleaned),
+        'lint': needs_lint(cleaned),
+    }
 
 
 def format_outputs(flags):
-    return ''.join(f'{key}={"true" if flags[key] else "false"}\n' for key in ('ros', 'sim', 'usd'))
+    return ''.join(f'{key}={"true" if flags[key] else "false"}\n' for key in OUTPUT_KEYS)
 
 
 def parents(commit, cwd=None):

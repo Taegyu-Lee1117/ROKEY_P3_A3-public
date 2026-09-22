@@ -62,23 +62,38 @@ class CiChangedPathsTests(unittest.TestCase):
     def test_command_line(self):
         run = subprocess.run([sys.executable, str(SCRIPT)], input='web/a.js\ntests/b.py\n', capture_output=True,
                              text=True, check=True)
-        self.assertEqual('ros=false\nsim=false\nusd=false\n', run.stdout)
+        self.assertEqual('ros=false\nsim=false\nusd=false\nunit=true\nlint=true\n', run.stdout)
         run = subprocess.run([sys.executable, str(SCRIPT)], input='web/a.js\nsrc/b.py\n', capture_output=True,
                              text=True, check=True)
-        self.assertEqual('ros=true\nsim=false\nusd=false\n', run.stdout)
+        self.assertEqual('ros=true\nsim=false\nusd=false\nunit=true\nlint=true\n', run.stdout)
         run = subprocess.run([sys.executable, str(SCRIPT)], input='sim/tests/t.py\n', capture_output=True,
                              text=True, check=True)
-        self.assertEqual('ros=false\nsim=true\nusd=true\n', run.stdout)
+        self.assertEqual('ros=false\nsim=true\nusd=true\nunit=true\nlint=true\n', run.stdout)
+        run = subprocess.run(
+            [sys.executable, str(SCRIPT)],
+            input='docs/practice/simworld/practice-37.md\ndocs/images/practice/a.png\n',
+            capture_output=True, text=True, check=True)
+        self.assertEqual('ros=false\nsim=false\nusd=false\nunit=false\nlint=false\n', run.stdout)
 
     def test_sim_and_usd_follow_sim_tree_not_src_or_docs(self):
         self.assertFalse(paths.needs_sim(['src/rokey_p3_bringup/x.py', 'docs/a.md', 'web/a.js']))
         self.assertFalse(paths.needs_usd(['src/a.py']))
         self.assertTrue(paths.needs_sim(['sim/standalone/pharmacy_stage.py']))
         self.assertTrue(paths.needs_usd(['.github/workflows/harness.yml']))
-        self.assertEqual({'ros': False, 'sim': True, 'usd': True},
+        self.assertEqual({'ros': False, 'sim': True, 'usd': True, 'unit': True, 'lint': True},
                          paths.classify(['sim/tests/t.py', 'docs/a.md']))
-        self.assertEqual({'ros': True, 'sim': False, 'usd': False},
+        self.assertEqual({'ros': True, 'sim': False, 'usd': False, 'unit': True, 'lint': True},
                          paths.classify(['src/a.py']))
+
+    def test_practice_photo_skips_unit_and_lint(self):
+        photo = [
+            'docs/practice/simworld/practice-37.md',
+            'docs/images/practice/practice-37-cylinder-inlet-trial-01.png',
+        ]
+        self.assertFalse(paths.needs_unit(photo))
+        self.assertFalse(paths.needs_lint(photo))
+        self.assertFalse(paths.needs_colcon(photo))
+        self.assertFalse(paths.needs_sim(photo))
 
 
 class ChooseBaseTests(unittest.TestCase):
@@ -165,4 +180,6 @@ class WorkflowCostGatesTests(unittest.TestCase):
         self.assertIn("steps.filter.outputs.sim == 'true'", harness)
         self.assertIn("steps.filter.outputs.usd == 'true'", harness)
         self.assertIn('github.event.pull_request.draft != true', harness)
+        self.assertIn("steps.filter.outputs.unit == 'true'", harness)
+        self.assertIn("steps.filter.outputs.lint == 'true'", harness)
         self.assertEqual(2, harness.count('unittest discover -s sim/tests'))
