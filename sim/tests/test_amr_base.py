@@ -728,7 +728,8 @@ class CombinedSuction(unittest.TestCase):
 
     def test_it_is_only_built_for_the_combined_asset(self):
         """받침대 구성은 자기 흡착이 있다. 둘 다 만들면 작성자가 둘이 된다."""
-        self.assertIn("if args.amr_combined:\n                        # 합본 팔의 흡착", self.stage_source)
+        # 9/23: AMR 블록이 방 블록 밖(`if args.amr:` + `build_amr` 단계)으로 나와 들여쓰기가 한 단 얕아졌다.
+        self.assertIn("if args.amr_combined:\n                    # 합본 팔의 흡착", self.stage_source)
 
     def test_the_attach_is_recorded_as_virtual(self):
         """물리적 파지가 아니다. 그렇게 적어 두지 않으면 나중에 파지 성능으로 읽힌다."""

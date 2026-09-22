@@ -169,10 +169,35 @@ def expand_paths(stage, base, patterns):
     return found, missing
 
 
-def add_base_scene(stage, usd_path, pharmacy_origin, deactivate=(), rigid_off=(), root=BASE_ROOT):
+#: 루트 프림 가운데 장면 물체가 아닌 것(렌더 설정·측정 도구). 함께 싣지 않는다.
+ROOT_PRIMS_NOT_SCENE = ("Render", "OmniverseKit_Persp", "OmniverseKit_Front", "OmniverseKit_Top",
+                        "OmniverseKit_Right", "Viewport_Measure")
+
+
+def root_prims_outside_default(usd_path):
+    """기본 프림 **밖** 루트에 `def` 로 정의된 프림 이름. reference 는 기본 프림만 가져오므로 이것들은 빠진다.
+
+    9/23: `hospital_navigationv1.usda` 의 병상 여섯(D5–D10)이 루트에 있어, GUI 로 열면 보이고 스테이지로는
+    사라졌다. 빠지는 것을 알리려고 이름을 돌려준다(`over` 는 정의가 아니라 빼고, 렌더 설정도 뺀다).
+    """
+    from pxr import Sdf
+
+    layer = Sdf.Layer.FindOrOpen(str(usd_path))
+    if layer is None:
+        return []
+    default = layer.defaultPrim
+    return [spec.name for spec in layer.rootPrims
+            if spec.name != default and spec.specifier == Sdf.SpecifierDef and spec.name not in ROOT_PRIMS_NOT_SCENE]
+
+
+def add_base_scene(stage, usd_path, pharmacy_origin, deactivate=(), rigid_off=(), root=BASE_ROOT,
+                   root_prims=False):
     """Reference usd_path (its default prim) at root + "/Scene" under a wrapper Xform; deactivate paths given
     relative to the base scene's default prim. Returns a dict for the log (missing deactivation paths included).
-    Works on an Isaac stage and on a usd-core stage (tests)."""
+    Works on an Isaac stage and on a usd-core stage (tests).
+
+    `root_prims`: 기본 프림 밖 루트 프림도 root + "/SceneRoot/<이름>" 에 하나씩 reference 한다(같은 wrapper 아래라
+    좌표는 기본 프림과 같이 움직인다). 끄면 싣지 않고 이름만 `root_prims_skipped` 에 적는다."""
     from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics
 
     translate, rotate_z = wrapper_transform(pharmacy_origin)
@@ -183,6 +208,14 @@ def add_base_scene(stage, usd_path, pharmacy_origin, deactivate=(), rigid_off=()
     scene = stage.DefinePrim(f"{root}/Scene")
     scene.GetReferences().ClearReferences()
     scene.GetReferences().AddReference(str(usd_path))
+    outside = root_prims_outside_default(usd_path)
+    loaded_roots = []
+    if root_prims:
+        for name in outside:
+            holder = stage.DefinePrim(f"{root}/SceneRoot/{name}")
+            holder.GetReferences().ClearReferences()
+            holder.GetReferences().AddReference(str(usd_path), Sdf.Path(f"/{name}"))
+            loaded_roots.append(name)
     paths, missing = expand_paths(stage, f"{root}/Scene", deactivate)
     for path in paths:
         stage.GetPrimAtPath(path).SetActive(False)
@@ -208,4 +241,5 @@ def add_base_scene(stage, usd_path, pharmacy_origin, deactivate=(), rigid_off=()
             "rotate_z_deg": round(rotate_z, 4), "deactivated": done, "missing": missing + rigid_missing,
             "rigid_off": len(rigid_paths), "articulations": articulations,
             "meters_per_unit": meters, "up_axis": up, "loaded": bool(scene.GetChildren()),
+            "root_prims_loaded": loaded_roots, "root_prims_skipped": [] if root_prims else outside,
             "dispenser_checks": dispenser_checks}
