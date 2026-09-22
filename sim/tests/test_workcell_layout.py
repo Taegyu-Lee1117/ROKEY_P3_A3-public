@@ -49,9 +49,11 @@ class WorkcellTests(unittest.TestCase):
             [inlet, box('SmallBody', [0., 0., 0.], [.05, .05, .05])])
         self.assertEqual([b['name'] for b in only_inlet], ['RoundBinFloor', 'SmallBody'])
         self.assertEqual(covered_inlet, {})
-        tighter, _covered = W.compact_body_obstacles(
+        tighter, covered_tight = W.compact_body_obstacles(
             [outer, box('MidBody', [0., 0., 0.], [1.5, 1.5, 1.5]), panel])
-        self.assertEqual([b['name'] for b in tighter], ['Dispenser_outer', 'MidBody'])
+        self.assertEqual([b['name'] for b in tighter], ['Dispenser_outer'])
+        self.assertEqual(covered_tight['NestedPanel'], 'MidBody')
+        self.assertEqual(covered_tight['MidBody'], 'Dispenser_outer')
 
     def load(self, data):
         with tempfile.TemporaryDirectory() as directory:
