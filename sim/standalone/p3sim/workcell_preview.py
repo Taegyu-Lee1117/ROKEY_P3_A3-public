@@ -78,7 +78,7 @@ def shelf_surface(stage, prim):
 class IntakeDemo:
     """Deterministic fixture schedule, real rendered USD poses, explicit synthetic inputs."""
 
-    def __init__(self, stage, output):
+    def __init__(self, stage, output, schedule_fixture=True):
         from pxr import Gf, UsdGeom
         self.stage = stage
         self.output = Path(output)
@@ -125,8 +125,11 @@ class IntakeDemo:
         self.cases = [('held', 'shelf_67_module'), ('misaligned', 'shelf_67_module'),
                       ('outside', 'shelf_67_pill'), ('wrong_kind', 'shelf_67_pill')]
         self.cases += [('normal', name) for name in self.items]
+        if not schedule_fixture:
+            self.cases = []
         self.emit('trial_ready', items=18, shelves=9, cases=len(self.cases),
-                  mode='KINEMATIC_INTAKE_FIXTURE', robot_transport=False, physics=False)
+                  mode='KINEMATIC_INTAKE_FIXTURE' if schedule_fixture else 'SHELF_DISPLAY',
+                  robot_transport=False, physics=False)
         (self.output/'items.json').write_text(json.dumps(
             {n: {'kind': i['kind'], 'home': i['home']} for n, i in self.items.items()}, indent=2))
 
@@ -209,3 +212,34 @@ class IntakeDemo:
         import omni.kit.app
         self.subscription = omni.kit.app.get_app().get_update_event_stream().create_subscription_to_pop(self.tick)
         return self
+
+
+def build_practice_amr(stage, asset, origin_xy=None, log=print):
+    """Reuse practice30/31's actual combined-asset assembly, including riser/tray.
+
+    Keep the hospital base's XY placement; navigation and TF are not started.
+    """
+    from pxr import UsdGeom
+    from . import amr_base, layout
+    old = stage.GetPrimAtPath('/World/ridgeback_ur5')
+    if origin_xy is None:
+        base = stage.GetPrimAtPath('/World/ridgeback_ur5/base_link')
+        if not base:
+            raise ValueError('hospital AMR base missing; provide origin_xy explicitly')
+        position = UsdGeom.XformCache().GetLocalToWorldTransform(base).ExtractTranslation()
+        origin_xy = tuple(position[:2])
+    root = '/World/PracticeAmr'
+    if stage.GetPrimAtPath(root):
+        raise ValueError('practice AMR already exists')
+    result = amr_base.reference(stage, root, str(asset), origin_xy, log=log)
+    moved, joint = amr_base.move_arm_mount(stage, root, log=log)
+    if moved != 6 or joint is None:
+        raise ValueError('combined asset does not match the practice arm hierarchy')
+    amr_base.build_arm_base_frame(stage, root, log=log)
+    slots, _tray, frames = amr_base.build_tray_on_base(stage, root, layout, log=log)
+    if len(frames) != 3:
+        raise ValueError('practice AMR requires three tray positions')
+    if old:
+        old.SetActive(False)
+    return {'root': root, 'articulation': result[0], 'origin_xy': origin_xy,
+            'arm_mount': amr_base.ARM_MOUNT_LOCAL, 'tray_slots': slots, 'frames': frames}
