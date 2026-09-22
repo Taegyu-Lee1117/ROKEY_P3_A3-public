@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Open prepared #484 + #485 workcell; --intake-demo runs synthetic intake cases.
 
-The intake fixture is kinematic; --pick-trials 3 runs physical shelf grasps.
-Neither mode starts ROS or publishes REFILL_DONE / production inventory.
+The intake fixture is kinematic. Robot practice uses pharmacy_stage --workcell-layout
+with the existing m0609_arm ROS node; this viewer never publishes production inventory.
 """
 import argparse
 from pathlib import Path
@@ -16,16 +16,8 @@ def main():
     parser.add_argument('--amr-combined', type=Path, required=True, help='Practice30/31 Ridgeback+UR5 asset')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--intake-demo', action='store_true')
-    mode.add_argument('--pick-trials', type=int, choices=[3])
-    parser.add_argument('--seed', type=int, help='Logged random seed; omitted = OS-generated seed')
-    parser.add_argument('--urdf', type=Path)
-    parser.add_argument('--robot-description', type=Path)
     args = parser.parse_args()
-    if args.pick_trials and not (args.urdf and args.robot_description):
-        parser.error('--pick-trials requires --urdf and --robot-description')
     files = [args.base_usd, args.robot_usd, args.amr_combined]
-    if args.pick_trials:
-        files += [args.urdf, args.robot_description]
     for file in files:
         if not file.is_file():
             parser.error(f'missing asset: {file}')
@@ -60,13 +52,6 @@ def main():
     review.Save()
     demo = IntakeDemo(stage, args.output) if args.intake_demo else None
     print('WORKCELL_READY practice_amr=True', flush=True)
-    if args.pick_trials:
-        from p3sim.shelf_pick_trial import ShelfPickTrial
-        display = IntakeDemo(stage, args.output/'shelf-display', schedule_fixture=False)
-        display.log.close()
-        trial = ShelfPickTrial(stage, args.output/'pick-trial', args.urdf.resolve(),
-                               args.robot_description.resolve(), args.seed)
-        trial.run()
     try:
         while app.is_running():
             app.update()
