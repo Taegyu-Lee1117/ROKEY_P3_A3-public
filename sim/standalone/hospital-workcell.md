@@ -2,6 +2,20 @@
 
 #484 병원 배치와 #485 조제기 에셋을 사용한다. 기존 `pharmacy_stage.py`·ROS·재고·REFILL_DONE 경로에는 연결하지 않은 **opt-in 정지/키네마틱 데모**다. 색상·데코는 후속 작업이다.
 
+`--conveyor-probe`는 별도 **물리 벨트 진단** 모드다. 아래의 키네마틱 수납과 동시에 실행하지 않는다. 팔·AMR 동작을 포함한 전체 실습 완료를 뜻하지 않는다.
+
+## 기존 실습 합본 1대와 병원 벨트 진단
+
+`--amr-combined /absolute/path/to/ridgeback_ur5.usd --amr-start X Y`를 함께 주면 이전 실습의 `amr_base.reference`, 팔 받침 이동, 밑동 프레임, 통짜 트레이 생성 경로로 합본 1대를 배치한다. 원본 병원의 `ridgeback_ur5`는 이 세션에서 비활성화한다. `--view loading`은 합본과 출구 쪽을 보여준다. 위치는 로컬 인자이며 공용 기본값으로 넣지 않는다.
+
+`--conveyor-probe /absolute/path/to/probe.local.json`은 병원에 이미 있는 `IsaacConveyor` 그래프를 사용한다. 별도 직선 벨트나 물품 위치 애니메이션으로 대체하지 않는다. `spawn`과 `end`는 실측한 시작·종점 XYZ, `reroute`는 켤 분기 Boolean 속성 경로 목록, `inventory`는 측정한 전체 진열 JSON(`cells`) 경로다. `end`는 카메라 조준에만 쓰며 도착 판정에는 쓰지 않는다.
+
+물리 시작 전에 팔·AMR 관절과 강체를 고정하고, 기존 벨트 표면만 kinematic rigid body로 활성화한다. 선반 물품은 준비 상태 표시이며 이 진단에서 움직이지 않는다. `shelf_stock.measure_stock`은 실제 판을 측정해 지붕 아래 모든 층에 격자를 만들고 약 1/4을 보라색 모듈로 배치한다. 원형과 모듈의 크기·층간 여유를 검사한다. 앞열만 `front_accessible=true`이며 후열 접근은 검증하지 않았다. 시험 봉투 하나를 시작점에 생성한 뒤 물리 이동을 관측한다. `terminal_prim`의 얇고 수평인 마지막 롤러 표면을 USD에서 측정한다. `terminal_direction`(+x/-x/+y/-y) 방향의 물품 앞면이 끝단에서 `edge_margin_m` 이내이고, 회전을 반영한 물품 전체 AABB가 표면 XY 안에 있으며 밑면이 `height_tolerance_m` 이내일 때 벨트를 멈춘다. 같은 조건에서 1초 후 속도 0.03 m/s 미만인지 확인한다. 이 여유는 명시적 진단 입력이며 생산 합격선이나 AMR 적재 가능 판정이 아니다. 이전의 18 cm 원형 도착 영역은 조기 정지를 만들었으므로 제거했다. 낙하 또는 90 sim s 초과는 실패다. 이것은 ROS 주문 처리·로봇 파지·AMR 적재/주행 검증이 아니다.
+
+`graph_velocities`로 기존 벨트 graph의 속도 속성에만 로컬 진단 후보를 적용할 수 있다. 원본 USD를 수정하지 않으며 후보의 채택은 별도 검토 사항이다.
+
+출력 `amr-placement.json`에 에셋 해시·시작 좌표·구성이 있다. `conveyor-observations.jsonl`은 준비 상태와 10 Hz 봉투 위치·속도·벨트 표면 속도 관측, `conveyor-result.json`은 종료 원인과 성공 여부다. 기록 시작 전 구간은 소급해 녹화했다고 표시하지 않는다. 런타임 입력과 원본 영상·로그는 저장소 밖에 보존한다.
+
 ```bash
 ~/isaacsim/python.sh sim/standalone/hospital_workcell_demo.py \
   --base-usd /absolute/path/to/prepared-hospital-navigationv1.usda \
@@ -39,3 +53,15 @@
 ```bash
 python3 -m unittest discover -s sim/tests -p test_inlet_capture.py
 ```
+
+## 혼합 진열 파지 사전 진단
+
+`check_stock_refill.py`는 기존 `scene_v2` 계획기를 그대로 호출한다. 입력은 v2 inventory 메시지이며 각 cell에 `front_accessible`과 `shelf` 메타데이터를 명시한다. 서로 다른 선반의 앞열 원통 3개를 기존 CellPicker로 선택하고, 매 대상 외의 모든 present 물품을 장애물에 추가한다. ROS/Isaac 명령과 운영 캐시는 건드리지 않는다. 실패도 JSONL에 남긴다.
+
+```bash
+PYTHONPATH=sim/standalone:src/rokey_p3_manipulation python3 sim/standalone/check_stock_refill.py \
+  --inventory /absolute/path/to/measured-stock-inventory.local.json \
+  --output /absolute/path/to/new-plan-results.jsonl --seed 835258728 --rail-select first_feasible
+```
+
+이 도구는 #490 런타임의 18칸 제한을 해제하거나 동작 검증을 대체하지 않는다. 실제 결과와 미완료 항목은 [실습38](../../docs/practice/simworld/practice-38.md)에 있다.
