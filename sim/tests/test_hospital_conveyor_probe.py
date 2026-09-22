@@ -30,6 +30,7 @@ class ConveyorProbeTest(unittest.TestCase):
         self.probe.stop_time = None
         self.probe.end = (2., 3., .4)
         self.probe.surface = {'min': [1.5, 2.94, .37], 'max': [2.5, 4., .395]}
+        self.probe.receiver_surface = None
         self.probe.direction = '-y'
         self.probe.edge_margin = .03
         self.probe.height_tolerance = .02
@@ -87,3 +88,12 @@ class ConveyorProbeTest(unittest.TestCase):
         self.step(90.1, (1., 1., .4))
         self.probe.abort()
         self.assertEqual(self.result()['reason'], 'timeout')
+
+    def test_chute_mode_does_not_stop_at_old_roller_endpoint(self):
+        self.probe.receiver_surface = {'min': [1.5, 2.2, 0], 'max': [2.5, 2.9, .32]}
+        self.step(2, self.probe.end)
+        self.assertIsNone(self.probe.stop_time)
+        self.probe.velocities[0][0].Set.assert_not_called()
+        self.step(3, (2., 2.7, .325))
+        self.step(4.1, (2., 2.7, .325))
+        self.assertEqual(self.result()['reason'], 'receiver_settled')

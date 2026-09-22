@@ -34,3 +34,14 @@ def terminal_status(position, orientation, size, surface, direction, edge_margin
     reached = supported_xy and 0 <= gap <= edge_margin and abs(bottom_gap) <= height_tolerance
     return {'reached': reached, 'supported_xy': supported_xy, 'edge_gap_m': gap,
             'bottom_gap_m': bottom_gap, 'item_min': lo, 'item_max': hi}
+
+
+def receiver_status(position, orientation, size, surface, height_tolerance):
+    """The whole pouch must reach and lie flat on the receiving table, beyond the chute."""
+    lo, hi = item_bounds(position, orientation, size)
+    supported = all(surface['min'][i] <= lo[i] and hi[i] <= surface['max'][i] for i in (0, 1))
+    bottom_gap = lo[2]-surface['max'][2]
+    flat = hi[2]-lo[2] <= size[2]+height_tolerance
+    return {'reached': supported and flat and abs(bottom_gap) <= height_tolerance,
+            'supported_xy': supported, 'flat': flat, 'bottom_gap_m': bottom_gap,
+            'item_min': lo, 'item_max': hi}

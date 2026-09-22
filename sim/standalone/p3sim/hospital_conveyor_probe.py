@@ -3,7 +3,7 @@ import json
 import math
 from pathlib import Path
 
-from .conveyor_end import terminal_status
+from .conveyor_end import receiver_status, terminal_status
 
 
 class HospitalConveyorProbe:
@@ -38,6 +38,7 @@ class HospitalConveyorProbe:
         self.edge_margin = self.config['edge_margin_m']
         self.height_tolerance = self.config['height_tolerance_m']
         self.pouch_size = (.10, .07, .01)
+        self.receiver_surface = None
         # Validate before changing the stage. The terminal must be a thin horizontal surface.
         if (not all(math.isfinite(v) for v in self.surface['min']+self.surface['max'])
                 or not 0 < self.surface['max'][2]-self.surface['min'][2] < .05):
@@ -100,6 +101,12 @@ class HospitalConveyorProbe:
                 self.velocities.append((attr, attr.Get()))
         if not self.targets:
             raise ValueError('no hospital conveyor bodies discovered')
+        chute = None
+        if self.config.get('outlet_chute'):
+            from .outlet_chute import build_chute
+            self.receiver_surface, chute = build_chute(stage, self.surface, self.config['outlet_chute'],
+                                                      self.direction)
+            (self.output/'outlet-chute.json').write_text(json.dumps(chute, indent=2)+'\n')
         self.world = World(stage_units_in_meters=1., physics_dt=1/60, rendering_dt=1/60)
         inventory = json.loads(Path(self.config['inventory']).read_text())
         items = scene.build_canisters_v2('/World/Stock', inventory['cells'], .1)
@@ -112,7 +119,7 @@ class HospitalConveyorProbe:
         self.world.reset()
         self.emit('ready', stock_count=len(items), conveyor_bodies=len(self.targets),
                   robot_motion=False, physics=True, mode='PHYSICAL_CONVEYOR_PROBE', config=self.config,
-                  terminal_surface=self.surface)
+                  terminal_surface=self.surface, receiver_surface=self.receiver_surface, chute=chute)
 
     def emit(self, event, **values):
         row = dict(event=event, sim_s=self.world.current_time, **values)
@@ -141,30 +148,36 @@ class HospitalConveyorProbe:
         velocity = self.pouch.get_linear_velocity()
         terminal = terminal_status(position, orientation, self.pouch_size, self.surface,
                                    self.direction, self.edge_margin, self.height_tolerance)
+        receiver = (receiver_status(position, orientation, self.pouch_size, self.receiver_surface,
+                                    self.height_tolerance) if self.receiver_surface else None)
         if now >= self.next_sample:
             self.emit('sample', position=position.tolist(), velocity=velocity.tolist(), terminal=terminal,
+                      receiver=receiver,
                       surfaces={str(p.GetPath()): list(p.GetAttribute(
                           'physxSurfaceVelocity:surfaceVelocity').Get() or (0, 0, 0)) for p in self.targets},
                       angular_surfaces={str(p.GetPath()): list(p.GetAttribute(
                           'physxSurfaceVelocity:surfaceAngularVelocity').Get() or (0, 0, 0))
                           for p in self.targets})
             self.next_sample = now+.1
-        reached = terminal['reached']
+        reached = receiver['reached'] if receiver is not None else terminal['reached']
         if reached and self.stop_time is None:
             for attr, _value in self.velocities:
                 attr.Set(0.)
             self.stop_time = now
-            self.emit('terminal_edge', position=position.tolist(), terminal=terminal)
+            self.emit('receiver_surface' if receiver is not None else 'terminal_edge',
+                      position=position.tolist(), terminal=terminal, receiver=receiver)
+        completed_reason = 'receiver_settled' if receiver is not None else 'terminal_edge_settled'
         reason = ('fell' if position[2] < -.05 else
                   'timeout' if now > 90 else
-                  'terminal_edge_settled' if reached and self.stop_time is not None and now-self.stop_time >= 1
+                  completed_reason if reached and self.stop_time is not None and now-self.stop_time >= 1
                   and math.sqrt(sum(v*v for v in velocity)) < .03 else None)
         if reason:
             for attr, _value in self.velocities:
                 attr.Set(0.)
-            result = {'reason': reason, 'success': reason == 'terminal_edge_settled',
+            result = {'reason': reason, 'success': reason == completed_reason,
                       'position': position.tolist(), 'elapsed_sim_s': now, 'robot_motion': False,
-                      'terminal': terminal, 'terminal_surface': self.surface, 'production_arrival': False}
+                      'terminal': terminal, 'terminal_surface': self.surface, 'receiver': receiver,
+                      'receiver_surface': self.receiver_surface, 'production_arrival': False}
             self.emit('finished', **result)
             (self.output/'conveyor-result.json').write_text(json.dumps(result, indent=2)+'\n')
             self.finished = True
