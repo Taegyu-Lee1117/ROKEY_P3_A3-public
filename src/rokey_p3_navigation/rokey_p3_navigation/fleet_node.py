@@ -646,7 +646,7 @@ class FleetNode(Node):
                 future.cancel()
         self._costmap_clear_epoch = epoch
         self._costmap_clear_deadline = time.monotonic() + self._costmap_clear_wait
-        self._costmap_clear_pending = {name: None for name in self._costmap_clear_clients}
+        self._costmap_clear_pending = dict.fromkeys(self._costmap_clear_clients)
         self._poll_costmap_clear()
 
     def _poll_costmap_clear(self):
