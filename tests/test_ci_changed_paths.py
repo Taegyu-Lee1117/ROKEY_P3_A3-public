@@ -62,10 +62,23 @@ class CiChangedPathsTests(unittest.TestCase):
     def test_command_line(self):
         run = subprocess.run([sys.executable, str(SCRIPT)], input='web/a.js\ntests/b.py\n', capture_output=True,
                              text=True, check=True)
-        self.assertEqual('ros=false\n', run.stdout)
+        self.assertEqual('ros=false\nsim=false\nusd=false\n', run.stdout)
         run = subprocess.run([sys.executable, str(SCRIPT)], input='web/a.js\nsrc/b.py\n', capture_output=True,
                              text=True, check=True)
-        self.assertEqual('ros=true\n', run.stdout)
+        self.assertEqual('ros=true\nsim=false\nusd=false\n', run.stdout)
+        run = subprocess.run([sys.executable, str(SCRIPT)], input='sim/tests/t.py\n', capture_output=True,
+                             text=True, check=True)
+        self.assertEqual('ros=false\nsim=true\nusd=true\n', run.stdout)
+
+    def test_sim_and_usd_follow_sim_tree_not_src_or_docs(self):
+        self.assertFalse(paths.needs_sim(['src/rokey_p3_bringup/x.py', 'docs/a.md', 'web/a.js']))
+        self.assertFalse(paths.needs_usd(['src/a.py']))
+        self.assertTrue(paths.needs_sim(['sim/standalone/pharmacy_stage.py']))
+        self.assertTrue(paths.needs_usd(['.github/workflows/harness.yml']))
+        self.assertEqual({'ros': False, 'sim': True, 'usd': True},
+                         paths.classify(['sim/tests/t.py', 'docs/a.md']))
+        self.assertEqual({'ros': True, 'sim': False, 'usd': False},
+                         paths.classify(['src/a.py']))
 
 
 class ChooseBaseTests(unittest.TestCase):
@@ -132,3 +145,24 @@ class ChooseBaseTests(unittest.TestCase):
         self.assertEqual(self.m + '\n', run.stdout)
         run = subprocess.run([sys.executable, str(SCRIPT), '--base', 'push'], capture_output=True, text=True)
         self.assertEqual(2, run.returncode)
+
+
+class WorkflowCostGatesTests(unittest.TestCase):
+    """필수 job 이름은 유지하고, 같은 시험을 두 번 돌리거나 Draft 에 colcon 을 태우지 않는다."""
+
+    ROOT = Path(__file__).resolve().parents[1]
+
+    def test_required_check_names_unchanged(self):
+        harness = (self.ROOT / '.github/workflows/harness.yml').read_text()
+        ci = (self.ROOT / '.github/workflows/ci.yml').read_text()
+        self.assertIn('name: Repository and evidence checks', harness)
+        self.assertIn('name: Python lint (ruff)', harness)
+        self.assertIn('name: CI gate', ci)
+
+    def test_harness_gates_sim_and_usd_and_skips_usd_on_draft(self):
+        harness = (self.ROOT / '.github/workflows/harness.yml').read_text()
+        self.assertIn('ready_for_review', harness)
+        self.assertIn("steps.filter.outputs.sim == 'true'", harness)
+        self.assertIn("steps.filter.outputs.usd == 'true'", harness)
+        self.assertIn('github.event.pull_request.draft != true', harness)
+        self.assertEqual(2, harness.count('unittest discover -s sim/tests'))

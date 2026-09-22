@@ -30,11 +30,11 @@
 | --- | --- | --- | --- |
 | **저장소 검사** | 링크, 파일 경계, 기록 형식, 옛 기록 변조 | `tools/`·`tests/` (일반 Python) | **모든 PR** 에서 돈다. 몇 초 |
 | **Python 정적 검사** | 문법 오류, 미사용 이름, 흔한 잔버그, 줄 길이 | `ruff check .` ([설정](../../ruff.toml)) | **모든 PR** 에서 돈다. 몇 초 |
-| **L1 단위** | 물리 엔진 없는 순수 로직 — 좌표 변환, 파라미터 검증, 상태 전이 | `colcon test` | 돈다 (코드 변경 시) |
-| **L2 통합** | 노드 간 인터페이스 — 액션/서비스가 규격대로 응답하는지 | `colcon test` (`launch_testing`) | 돈다 (코드 변경 시) |
+| **L1 단위** | 물리 엔진 없는 순수 로직 — 좌표 변환, 파라미터 검증, 상태 전이 | `colcon test` | Ready·main, 코드 변경 시. Draft 는 생략 |
+| **L2 통합** | 노드 간 인터페이스 — 액션/서비스가 규격대로 응답하는지 | `colcon test` (`launch_testing`) | Ready·main, 코드 변경 시. Draft 는 생략 |
 | **L3 시스템** | Isaac Sim 시나리오 — 실제로 집어서 옮기는지 | `python.sh` ([`sim/tests/`](../../sim/tests/README.md)) | **안 돈다** |
 
-ROS CI(colcon L1·L2)는 **colcon 이 읽지 않는 경로만 바뀐 PR 에서는 건너뛴다.** 그 경로는 `*.md`·`docs/`·`inbox/`·`sim/`·`web/`·`tests/` 등이고, 판정 규칙은 [`tools/ci_changed_paths.py`](../../tools/ci_changed_paths.py)다. colcon job 은 `ros:jazzy-ros-base-noble` 컨테이너에서 돈다(`a689cde`). 저장소 검사는 문서 PR 에서도 돈다.
+ROS CI(colcon L1·L2)는 **colcon 이 읽지 않는 경로만 바뀐 PR, 그리고 Draft PR 에서는 건너뛴다.** 그 경로는 `*.md`·`docs/`·`inbox/`·`sim/`·`web/`·`tests/` 등이고, 판정 규칙은 [`tools/ci_changed_paths.py`](../../tools/ci_changed_paths.py)다. colcon job 은 `ros:jazzy-ros-base-noble` 컨테이너에서 돈다(`a689cde`). Ready 로 바꾸면 `ready_for_review` 로 다시 돈다. 저장소 검사와 ruff 는 문서·Draft PR 에서도 돈다. `sim/tests/` 는 `sim/` 이 바뀐 변경에서만 한 패스 돈다(Ready·main 은 usd-core 포함).
 현재 `sim/tests/` 의 씬 로드 smoke 는 "USD 가 열린다"만 확인한다. 피킹·배송·물리 검증이 아니다.
 
 ### L3 를 CI 에서 돌리지 않는 이유
@@ -57,7 +57,7 @@ self-hosted 러너를 붙이면 러너 등록과 헤드리스 디버깅에 며�
 | 모듈 수준 `pytest.importorskip` 을 쓰지 않는다. 필요하면 `pytestmark = pytest.mark.skipif(...)` 와 조건부 import 로 시험마다 건너뛴다 | 시험 코드 | 모듈 하나의 Skipped 가 파일·패키지 수집 전체를 skip 으로 만들었다(#258 navigation). 같은 패턴을 #267(bringup `test_stub_loop`)·#292(웹 ROS 통합 시험)에서 걷어냈다 |
 | CI 이미지에 없는 선언된 의존성은 CI 가 설치한다. 없어서 시험이 skip·error 가 되게 두지 않는다 | `ci.yml` colcon job(nav2_msgs·opencv·cv_bridge, #260), `harness.yml` usd-core 단계(#265, usd-core 가 없으면 USD 시험이 skip 되던 것) | #260, #265 |
 | 웹 백엔드 job: 수집 0 이면 실패, skip 이 1개라도 있으면 실패(제외는 `-m` 표현식으로만), 실서버(uvicorn) 시험이 한 개도 안 돌면 실패 | `web-backend.yml` 의 "Assert counts" 단계 | #292. TestClient 만으로는 `/ws` 404 를 못 잡았다 |
-| usd-core 단계는 `skipped 'usd-core not installed'` 가 로그에 있으면 실패 | `harness.yml` | #265 |
+| usd-core 단계는 Ready·main 에서 `sim/` 이 바뀐 때만 돌고, `skipped 'usd-core not installed'` 가 로그에 있으면 실패 | `harness.yml` | #265. 문서 PR 과 Draft 에서는 설치하지 않는다 |
 
 ### 두 PR 이 같은 수를 건드릴 때
 
