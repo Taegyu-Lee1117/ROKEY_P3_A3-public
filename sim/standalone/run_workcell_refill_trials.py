@@ -76,7 +76,7 @@ def main():
             rclpy.spin_once(node, timeout_sec=.1)
         if node.count_publishers('/clock') != 1 or len(clock_samples) < 2:
             raise RuntimeError('Practice requires exactly one live /clock publisher')
-        if any(b < a for a, b in zip(clock_samples, clock_samples[1:])):
+        if any(b < a for a, b in zip(clock_samples, clock_samples[1:], strict=False)):
             raise RuntimeError('Simulation clock moved backwards before the trial')
         for attempt in range(1, 4):
             goal = Refill.Goal(item_id='drug-amox', slot=0)
