@@ -9,6 +9,31 @@ from pathlib import Path
 from . import layout, layout_v2
 
 
+def compact_body_obstacles(obstacles):
+    """Remove only fully contained dispenser-body AABBs; their union is identical.
+
+    Inlet exemptions and all shelves/rail geometry remain untouched. No tolerance
+    inflation or collision gate change. Return the covering-box proof as well.
+    """
+    retained, covered = [], {}
+    for i, box in enumerate(obstacles):
+        covering = None
+        if box['name'].startswith('Dispenser_'):
+            for j, other in enumerate(obstacles):
+                if i == j or not other['name'].startswith('Dispenser_'):
+                    continue
+                contains = all(abs(a-b)+size/2 <= outer/2 for a, b, size, outer in zip(
+                    box['center'], other['center'], box['size'], other['size'], strict=True))
+                if contains and (box['size'] != other['size'] or j < i):
+                    covering = other['name']
+                    break
+        if covering:
+            covered[box['name']] = covering
+        else:
+            retained.append(box)
+    return retained, covered
+
+
 def load(path):
     data = json.loads(Path(path).read_text())
     if data.get('version') != 1 or data.get('frame') != 'hospital_world_m_z_up':

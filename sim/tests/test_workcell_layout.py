@@ -27,6 +27,20 @@ def fixture():
 
 
 class WorkcellTests(unittest.TestCase):
+    def test_compaction_preserves_union_and_inlet_semantics(self):
+        def box(name, center, size):
+            return {'name': name, 'center': center, 'size': size}
+        outer = box('Dispenser_outer', [0., 0., 0.], [2., 2., 2.])
+        inner = box('Dispenser_inner', [0., 0., 0.], [1., 1., 1.])
+        edge = box('Dispenser_edge', [1., 0., 0.], [1., 1., 1.])
+        inlet = box('RoundBinFloor', [0., 0., 0.], [.1, .1, .1])
+        duplicate = dict(outer, name='Dispenser_duplicate')
+        retained, covered = W.compact_body_obstacles([inner, outer, edge, inlet, duplicate])
+        self.assertEqual(retained, [outer, edge, inlet])
+        self.assertEqual(covered, {'Dispenser_inner': 'Dispenser_outer',
+                                   'Dispenser_duplicate': 'Dispenser_outer'})
+        self.assertEqual(W.compact_body_obstacles(retained), (retained, {}))
+
     def load(self, data):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)/'workcell.json'

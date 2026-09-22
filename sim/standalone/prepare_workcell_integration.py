@@ -135,11 +135,14 @@ def prepare(source, dispenser, output, pill_offset=(0., 0., 0.)):
                'module': {'entry_center': [-7.70, 11.11546546, 1.02], 'axis': [0, 1, 0],
                           'opening': {'x': .08, 'z': .16}, 'depth': .15}}
     targets['round']['center'] = [a+b for a, b in zip(targets['round']['center'], pill_offset, strict=True)]
+    from p3sim.workcell_layout import compact_body_obstacles
+    obstacles, covered = compact_body_obstacles(obstacles)
     data = {'version': 1, 'frame': 'hospital_world_m_z_up',
             'source_sha256': hashlib.sha256(source.read_bytes()).hexdigest(),
             'dispenser_sha256': hashlib.sha256(dispenser.read_bytes()).hexdigest(),
             'pill_offset': list(pill_offset),
             'cells': cells, 'targets': targets, 'obstacles': obstacles,
+            'contained_body_obstacles': covered,
             'rail': {'origin': [-3.3, 10.75, 0.], 'x_stroke': 11.4, 'y_limits': [-.1, .33],
                      'z_limits': [0., 1.1], 'carriage_height': .25},
             'belt': {'start': [-9.82, 10.9, .82], 'length': 1.6, 'yaw': -1.5707963267948966},
