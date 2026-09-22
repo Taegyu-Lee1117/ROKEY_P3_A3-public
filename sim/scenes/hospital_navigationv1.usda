@@ -7,8 +7,8 @@
                 double radius = 5
             }
             dictionary Perspective = {
-                double3 position = (1.5440069819216804, -1.8575641719717466, 14.846634143399793)
-                double3 target = (9.972108738157871, 39.871175450352396, -82.86235781978621)
+                double3 position = (2.053115890997388, 4.4621589083794735, 20.37576043954757)
+                double3 target = (84.03287985439465, -12.368245264543868, -102.25981797956837)
             }
             dictionary Right = {
                 double3 position = (0, -5, 0)
@@ -5656,7 +5656,7 @@ def Xform "World"
 
             over "SM_ReceptionDesk_01a2_52"
             {
-                quatd xformOp:orient = (6.123233995736766e-17, 0.9999950925567054, -0.0031328680959048583, -1.9183096149090617e-19)
+                quatd xformOp:orient = (6.123233995736766e-17, 0.9999950925567054, -0.0031328680959048583, -1.918300201052001e-19)
                 double3 xformOp:scale = (-1, -1, -1)
                 double3 xformOp:translate = (10.30041821122694, 3.0797672680956767, 0.00004083251966435775)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
@@ -6248,7 +6248,7 @@ def Xform "World"
             {
                 quatd xformOp:orient = (0.0000010132789607986104, 0, 0, -0.9999999999994866)
                 double3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (3.1592840576171874, 5.349995727539063, 0.0010006103515625144)
+                double3 xformOp:translate = (3.1592840576171874, 8.88348422558229, 0.0010006103515625565)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -6280,7 +6280,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "Geo_M2_WallDoorCorner5"
+            over "Geo_M2_WallDoorCorner5" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (1, 0, 0, 0)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6304,7 +6306,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "SM_Door_01b6"
+            over "SM_Door_01b6" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (1, 0, 0, 0)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6312,7 +6316,9 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            over "Geo_M_DoorFrame53"
+            over "Geo_M_DoorFrame53" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (0.000006258487701214347, 0, 0, 0.9999999999804157)
                 double3 xformOp:scale = (1, 1.365746021270752, 1)
@@ -6803,7 +6809,9 @@ def Xform "World"
             {
             }
 
-            over "trashcan_5"
+            over "trashcan_5" (
+                active = false
+            )
             {
                 quatd xformOp:orient = (1, 0, 0, 0)
                 double3 xformOp:scale = (1, 1, 1)
@@ -6821,7 +6829,7 @@ def Xform "World"
             {
                 quatd xformOp:orient = (0.7071067811865476, 0, 0, -0.7071067811865475)
                 double3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (3.16052001953125, 12.350855407714844, 0.00004018402099610796)
+                double3 xformOp:translate = (3.16052001953125, 8.958449324372928, 0.00004018402099610796)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -9615,13 +9623,13 @@ def Xform "World"
             }
 
             over "SM_BooksSet_26" (
-                active = true
+                active = false
             )
             {
             }
 
             over "SM_BottleF_45" (
-                active = true
+                active = false
             )
             {
             }
@@ -10212,6 +10220,10 @@ def Xform "World"
                 active = true
             )
             {
+                quatd xformOp:orient = (0.7071067811865476, 0, 0, -0.7071067811865475)
+                double3 xformOp:scale = (1.1849030256271362, 1.9497179985046387, 0.7)
+                double3 xformOp:translate = (20.141428075782308, 6.871261247319292, 0.0000350341796875142)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
             over "SM_SupplyCabinet_01c_167" (
@@ -12187,7 +12199,7 @@ def Xform "World"
             )
             {
                 quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
-                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:scale = (1, 1, 0.7)
                 double3 xformOp:translate = (22.814057731940604, 9.688600683645442, 0.0010007629394531393)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
@@ -12202,7 +12214,7 @@ def Xform "World"
             )
             {
                 quatd xformOp:orient = (0.7071067811865475, 0, 0, -0.7071067811865476)
-                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:scale = (1, 1, 0.7)
                 double3 xformOp:translate = (25.021680944235516, 3.608069717831975, 0.0010007629394531393)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
@@ -12217,7 +12229,7 @@ def Xform "World"
             )
             {
                 quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
-                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:scale = (1, 1, 0.7)
                 double3 xformOp:translate = (22.58452820653565, 1.976381327865241, 0.0010007629394531393)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
@@ -12232,7 +12244,7 @@ def Xform "World"
             )
             {
                 quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
-                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:scale = (1, 1, 0.7)
                 double3 xformOp:translate = (27.610340373613177, 1.976381327865241, 0.0010007629394531393)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
@@ -12247,7 +12259,7 @@ def Xform "World"
             )
             {
                 quatd xformOp:orient = (0.7071067811865475, 0, 0, -0.7071067811865476)
-                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:scale = (1, 1, 0.7)
                 double3 xformOp:translate = (25.0680322265625, -3.7049532259391547, 0.0010007629394531393)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
@@ -12262,8 +12274,210 @@ def Xform "World"
             )
             {
                 quatd xformOp:orient = (0.7071067811865475, 0, 0, -0.7071067811865476)
-                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:scale = (1, 1, 0.7)
                 double3 xformOp:translate = (27.781635119467982, -3.7049532259391547, 0.0010007629394531393)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            over "Geo_M2_DoorWall2Corner3" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_Door_01b7" (
+                active = false
+            )
+            {
+            }
+
+            over "SM_Door_01b8" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_DoorFrame51" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M_WallHandBaseSmall3" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimStrateINsideDoor2" (
+                active = false
+            )
+            {
+            }
+
+            def Xform "Geo_M2_BaseWallCorner3_05" (
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/Geo_M2_BaseWallCorner_5.usd@
+            )
+            {
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (-3.831605191022705, 12.350854797363281, 0.0010009155273437642)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            over "SM_Chart_Rack_01c_88"
+            {
+                quatd xformOp:orient = (0.7071062326431274, 0, 0, 0.707107329729542)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (3.4298046875, 10.112428293245795, 0.0010019836425781414)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            over "Geo_M2_TrimStrateINside23" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimTwoCorner2" (
+                active = false
+            )
+            {
+            }
+
+            over "Geo_M2_TrimTwoCorner9" (
+                active = false
+            )
+            {
+            }
+
+            def Xform "SM_MedShelf_01d_70" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_MedShelf_01d.usd@
+            )
+            {
+                token visibility = "inherited"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (-2.324264196727538, 11.736308698135039, 0.00004052734375000902)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_MedShelf_01d_71" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_MedShelf_01d.usd@
+            )
+            {
+                token visibility = "inherited"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (-1.428203136118903, 11.726658714469696, 0.00004052734375000468)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_MedShelf_01d_72" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_MedShelf_01d.usd@
+            )
+            {
+                token visibility = "inherited"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (-0.5976893752992987, 11.736308698135039, 0.00004052734375000902)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_MedShelf_01d_73" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_MedShelf_01d.usd@
+            )
+            {
+                token visibility = "inherited"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (0.29837168530933655, 11.726658714469696, 0.00004052734375000468)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_MedShelf_01d_74" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_MedShelf_01d.usd@
+            )
+            {
+                token visibility = "inherited"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (1.1679911913986316, 11.736308698135039, 0.00004052734375000902)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_MedShelf_01d_75" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_MedShelf_01d.usd@
+            )
+            {
+                token visibility = "inherited"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (2.064052252007267, 11.726658714469696, 0.00004052734375000468)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_SideTable_02a4_01" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_SideTable_02a.usd@
+            )
+            {
+                quatd xformOp:orient = (6.556510925904822e-7, 0, 0, -0.9999999999997851)
+                double3 xformOp:scale = (1.1849030256271362, 1.9497179985046387, 0.7)
+                double3 xformOp:translate = (9.934175080107504, 3.7475591093433147, 0.019098396434844973)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_SideTable_02a4_02" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_SideTable_02a.usd@
+            )
+            {
+                quatd xformOp:orient = (0.7071067811865476, 0, 0, -0.7071067811865475)
+                double3 xformOp:scale = (1.1849030256271362, 1.9497179985046387, 0.7)
+                double3 xformOp:translate = (20.150828682380293, -2.061100689320967, 0.0000350341796875142)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
         }
@@ -12298,76 +12512,6 @@ def Xform "World"
 
     def "Graph"
     {
-        def OmniGraph "ROS_Clock"
-        {
-            token evaluationMode = "Automatic"
-            token evaluator:type = "execution"
-            token fabricCacheBacking = "StageWithoutHistory"
-            int2 fileFormatVersion = (1, 9)
-            token pipelineStage = "pipelineStageSimulation"
-
-            def OmniGraphNode "OnPlaybackTick" (
-                prepend apiSchemas = ["NodeGraphNodeAPI"]
-            )
-            {
-                token node:type = "omni.graph.action.OnPlaybackTick"
-                int node:typeVersion = 2
-                custom double outputs:deltaSeconds
-                custom double outputs:frame
-                custom uint outputs:tick (
-                    customData = {
-                        bool isExecution = 1
-                    }
-                )
-                custom double outputs:time
-                uniform float2 ui:nodegraph:node:pos = (-437.14453, -209.78476)
-            }
-
-            def OmniGraphNode "ReadSimTime" (
-                prepend apiSchemas = ["NodeGraphNodeAPI"]
-            )
-            {
-                custom uint64 inputs:referenceTimeDenominator
-                custom int64 inputs:referenceTimeNumerator
-                custom bool inputs:resetOnStop = 0
-                token node:type = "isaacsim.core.nodes.IsaacReadSimulationTime"
-                int node:typeVersion = 1
-                custom double outputs:simulationTime
-                uniform float2 ui:nodegraph:node:pos = (-511.67828, 114.013176)
-            }
-
-            def OmniGraphNode "PublishClock"
-            {
-                custom uint64 inputs:context
-                prepend uint64 inputs:context.connect = </World/Graph/ROS_Clock/Context.outputs:context>
-                custom uint inputs:execIn (
-                    customData = {
-                        bool isExecution = 1
-                    }
-                )
-                prepend uint inputs:execIn.connect = </World/Graph/ROS_Clock/OnPlaybackTick.outputs:tick>
-                custom string inputs:nodeNamespace
-                custom string inputs:qosProfile
-                custom uint64 inputs:queueSize
-                custom double inputs:timeStamp
-                prepend double inputs:timeStamp.connect = </World/Graph/ROS_Clock/ReadSimTime.outputs:simulationTime>
-                custom string inputs:topicName
-                token node:type = "isaacsim.ros2.bridge.ROS2PublishClock"
-                int node:typeVersion = 1
-            }
-
-            def OmniGraphNode "Context" (
-                prepend apiSchemas = ["NodeGraphNodeAPI"]
-            )
-            {
-                custom uchar inputs:domain_id
-                custom bool inputs:useDomainIDEnvVar
-                token node:type = "isaacsim.ros2.bridge.ROS2Context"
-                int node:typeVersion = 2
-                custom uint64 outputs:context
-                uniform float2 ui:nodegraph:node:pos = (-514.08264, -48.678234)
-            }
-        }
     }
 
     def Xform "machine" (
@@ -12390,6 +12534,7 @@ def Xform "World"
             prepend payload = @../material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd@
         )
         {
+            token visibility = "inherited"
             quatf xformOp:orient = (0.70710677, 0, 0, 0.70710677)
             double xformOp:rotateX:unitsResolve = 90
             float3 xformOp:scale = (1, 1, 1)
@@ -12733,6 +12878,26 @@ over "SM_BedSideTable_01b2" (
     quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
     double3 xformOp:scale = (1, 1, 1)
     double3 xformOp:translate = (25.005567710991702, 1.976381327865241, 0.0010007629394531393)
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+}
+
+over "SM_SideTable_02a4" (
+    active = true
+)
+{
+    quatd xformOp:orient = (0.7071067811865476, 0, 0, -0.7071067811865475)
+    double3 xformOp:scale = (1.1849030256271362, 1.9497179985046387, 1)
+    double3 xformOp:translate = (19.935941173154834, 6.871261247319292, 0.0000350341796875142)
+    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+}
+
+over "SM_SideTable_02a4_01" (
+    active = true
+)
+{
+    quatd xformOp:orient = (0.7071067811865476, 0, 0, -0.7071067811865475)
+    double3 xformOp:scale = (1.1849030256271362, 1.9497179985046387, 1)
+    double3 xformOp:translate = (19.935941173154834, 6.871261247319292, 0.0000350341796875142)
     uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
 }
 
