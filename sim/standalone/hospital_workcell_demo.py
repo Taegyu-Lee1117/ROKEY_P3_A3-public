@@ -125,6 +125,14 @@ def main():
     lighting = omni.kit.actions.core.get_action_registry().execute_action(
         'omni.kit.viewport.menubar.lighting', 'set_lighting_mode_rig', lighting_mode=-1)
     print('REVIEW_LIGHTING '+str(lighting), flush=True)
+    if probe:
+        # Preserve the prepared stock/chute, which do not exist in the earlier layout-only export.
+        prepared = args.output/'probe-overrides.usda'
+        stage.GetSessionLayer().Export(str(prepared.resolve()))
+        prepared_review = Sdf.Layer.CreateNew(str((args.output/'probe-review.usda').resolve()))
+        prepared_review.defaultPrim = 'World'
+        prepared_review.subLayerPaths = [str(prepared.resolve()), str(args.base_usd.resolve())]
+        prepared_review.Save()
     print('WORKCELL_READY mode='+('PHYSICAL_CONVEYOR_PROBE' if probe else 'KINEMATIC_FIXTURE'), flush=True)
     try:
         while app.is_running():
