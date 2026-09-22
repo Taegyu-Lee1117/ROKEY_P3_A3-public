@@ -122,3 +122,36 @@ Isaac 5.1 설치 원본 `isaacsim.core.api/objects/cuboid.py`에서 기본 시�
 ![경사판은 생겼으나 비스듬히 멈춘 probe10 실패](images/practice-38-chute-stall.png)
 
 재개용 산출물도 보강했다. `review.usda`는 초기 배치만 담으므로, 진열·경사판 생성 후 `probe-review.usda`/`probe-overrides.usda`를 별도로 보존한다. 이는 시험 시작 장면이며 마지막 물리 상태나 전체 ROS 통합 장면으로 간주하지 않는다.
+
+## 최종 체크포인트 — PR #500 교차검토 상태
+
+probe11 실행 SHA `79a2fbe0d245e20c4e84dcd9faf0bcd5d0cae6c0`. 경사 34.49도 후보도 **90.000 sim s timeout**이었다. 봉투 앞면은 받침대 높이에 닿았지만 뒤쪽은 경사에 걸친 상태다. `receiver.supported_xy=false`, `receiver.flat=false`, `success=false`. 경사 연결부 추가는 완료했으나 **받침대 배출 문제 해결은 미완료**다. 같은 입력의 반복 신뢰성·다른 봉투·나머지 세 출구도 검증하지 못했다.
+
+| 단계 | 최종 상태 |
+| --- | --- |
+| 원형 조제기/입구 위치 | 340개 검사 PASS, 위치 유지 |
+| 전 층 혼합 진열 | 338 모듈 + 1,012 원형 배치, 재개 USD 재개방에서도 수량 확인 |
+| 기존 합본 한 대 | 배치 완료, 이번 물리 진단에서는 로봇 고정 |
+| 평평한 롤러까지 이송 | probe06에서 확인, 받침대 배출과 구분 |
+| 경사 연결부 | 실제 두 표면 기준 형상·충돌 추가, 후보별 실패 보존 |
+| 받침대 배출 | probe08–11 모두 timeout. 미해결 |
+| 랜덤 원통 3회 파지 | 사전 계획 3개 실패, 실제 goal 0회 |
+| 조제·적재·Nav2 배송·복귀 | 전체 루프 미실행 |
+| 웹 관제 | localhost:8000 ROS 모드 서버만 실행, 심월드 /clock·상태 미연결 |
+
+![최종 후보도 받침대 경계에서 비스듬히 정지](images/practice-38-final-receiver-failure.png)
+
+### 다음 수정의 재현·검증 계획
+
+1. PhysX 접촉쌍·법선·분리거리와 충돌 메시를 표시해 경사판/받침대 경계의 실제 접촉을 확인한다. 전시 메시 AABB만으로 접촉 원인을 확정하지 않는다.
+2. 봉투·경사판·받침대의 바인딩된 재질과 마찰 결합 규칙을 기록한다. 후보 물성을 실측값으로 승인하지 않는다. 현재의 기본 봉투 동 마찰 1.0 영향을 별도 대조하되 대조 실험을 정상 배출 성공으로 바꾸지 않는다.
+3. 접속부 형상과 수동/구동 배출 설계를 시뮬 담당과 교차검토한 후 최소 수정 PR을 낸다. 원본 받침대·실제 속도·물성·봉투 크기를 함께 포함해 반복 안착 및 실패 복구를 확인한다.
+4. #490의 다층 재고/레일 도달 검토, Nav2 map·scan·TF·zones 연결은 별도 통합 PR로 진행한다. 전체 루프의 선행 단계가 실패한 현재 상태를 전체 성공으로 표시하지 않는다.
+
+### 검증과 원본 인계
+
+- root unittest 193 OK, sim unittest 692 OK(23 skipped), repository/evidence 구조/Ruff/diff 검사 PASS. ROS 소스 변경 없음, 이번 colcon 미실행.
+- 실행 코드 `79a2fbe`의 [CI](https://github.com/jaebeom/ROKEY_P3_A3/actions/runs/35720716909), [Evidence harness](https://github.com/jaebeom/ROKEY_P3_A3/actions/runs/35720716817) 성공. 앞서 확인한 Draft skip 조건은 유지된다. 별도 GPU L3 전체 합격이나 CD 배포 완료가 아니다.
+- 재개 파일: master02 외부 `markle_tmp/m2-hospital-conveyor-probe-11/probe-review.usda`. 재개방 검사: Cube 338, Cylinder 1012, 경사판 존재. 준비 장면이며 마지막 물리 상태 파일은 아니다.
+- 원본/입력 56개 해시 색인: `markle_tmp/m2-original-intakes-practice-01/artifact-manifest.json`, SHA-256 `5041bb5414388206265463647472c4fd8ca3559ffce5b2cc312fc74da63620c3`. 실패·중단 회차는 삭제/덮어쓰지 않았다.
+- 녹화: `markle_tmp/m2-hospital-single-amr-01/screen-from-user-request.mkv`, 1725414806 bytes, SHA-256 `5ff6412686444d9b7d194b3fa5b3b327b5584c342a70f33d77a4b80a8be9b26b`. 요청 이후부터 probe11 결과 확인까지 녹화 후 정상 EOS로 파일을 종료했다. 요청 이전 영상은 없다. 시작 메타데이터를 수정하지 않고 `recording-final.json`과 `recording-media-check.json`에 종료·컨테이너 확인을 별도로 남겼다.
