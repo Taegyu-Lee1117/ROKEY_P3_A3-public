@@ -14,6 +14,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--observe-only-seconds', type=float, default=0., help='Record only; send no goals')
+    parser.add_argument('--arm-log', type=Path, required=False,
+                        help='Current launch log: wait for the existing node to finish its plan cache')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     import rclpy
@@ -75,6 +77,13 @@ def main():
             return
         if not client.wait_for_server(timeout_sec=20.):
             raise TimeoutError('Refill action server unavailable')
+        if args.arm_log:
+            deadline = time.monotonic()+1200.
+            while 'v2 계획 캐시:' not in args.arm_log.read_text():
+                if time.monotonic() >= deadline:
+                    raise TimeoutError('Arm plan cache did not finish within 1200 wall seconds')
+                rclpy.spin_once(node, timeout_sec=.1)
+            print('PLAN_CACHE_READY', flush=True)
         deadline = time.monotonic()+3.
         while time.monotonic() < deadline:
             rclpy.spin_once(node, timeout_sec=.1)
