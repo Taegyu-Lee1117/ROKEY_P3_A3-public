@@ -84,8 +84,8 @@ def main():
         matrix = Gf.Matrix4d().SetLookAt(eye, target, Gf.Vec3d(0, 0, 1))
     if args.view == 'loading':
         x, y = args.amr_start
-        matrix = Gf.Matrix4d().SetLookAt(Gf.Vec3d(x+2, y-5, 3.8),
-                                        Gf.Vec3d(x-.6, y+1, .7), Gf.Vec3d(0, 0, 1))
+        matrix = Gf.Matrix4d().SetLookAt(Gf.Vec3d(x+1, y-2.5, 2.0),
+                                        Gf.Vec3d(x-.8, y+.5, .45), Gf.Vec3d(0, 0, 1))
     if args.view == 'conveyor':
         probe_config = json.loads(args.conveyor_probe.read_text())
         start, end = probe_config['spawn'], probe_config['end']
@@ -120,6 +120,11 @@ def main():
         except Exception:
             app.close()
             raise
+    # Reproducible inspection lighting; the hospital stage lights overexpose this review camera.
+    import omni.kit.actions.core
+    lighting = omni.kit.actions.core.get_action_registry().execute_action(
+        'omni.kit.viewport.menubar.lighting', 'set_lighting_mode_rig', lighting_mode=-1)
+    print('REVIEW_LIGHTING '+str(lighting), flush=True)
     print('WORKCELL_READY mode='+('PHYSICAL_CONVEYOR_PROBE' if probe else 'KINEMATIC_FIXTURE'), flush=True)
     try:
         while app.is_running():

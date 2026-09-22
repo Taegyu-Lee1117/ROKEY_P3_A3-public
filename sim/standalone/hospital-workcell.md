@@ -68,6 +68,6 @@ PYTHONPATH=sim/standalone:src/rokey_p3_manipulation python3 sim/standalone/check
 
 ## 출구 경사 연결부와 받침대 배출 진단
 
-선택 입력 `outlet_chute`는 마지막 롤러와 실제 받침대 mesh의 월드 범위를 측정해 수동 경사판을 만든다. 원본 USD는 그대로 두고 세션에 충돌 가능한 solid mesh를 추가한다. `receiver_prim`, `entry_overlap_m`, `landing_overlap_m`, `width_margin_m`, `thickness_m`, `static_friction`, `dynamic_friction`을 로컬 입력으로 명시한다. 높이·좌표를 공용 코드에 고정하지 않는다. 표면은 수평이고 축 정렬되어 있다는 전제이며, 이 조건이 아닌 자산에는 사용하지 않는다. 마찰과 겹침 길이는 시험 후보이고 실측 재질값이 아니다.
+선택 입력 `outlet_chute`는 마지막 롤러와 실제 받침대 mesh의 월드 범위를 측정해 수동 경사판을 만든다. 원본 USD는 그대로 두고 세션에 충돌 가능한 solid mesh를 추가한다. `receiver_prim`, `entry_overlap_m`, `landing_overlap_m`, `width_margin_m`, `thickness_m`, `static_friction`, `dynamic_friction`을 로컬 입력으로 명시한다. 선택 `entry_recess_m`은 실제 롤러 지지 높이보다 높은 입구 모서리를 낮추는 진단 후보이며 판 두께보다 작아야 한다. 높이·좌표를 공용 코드에 고정하지 않는다. 표면은 수평이고 축 정렬되어 있다는 전제이며, 이 조건이 아닌 자산에는 사용하지 않는다. 마찰과 겹침 길이는 시험 후보이고 실측 재질값이 아니다.
 
 이 모드에서는 마지막 롤러 도달 시 벨트를 멈추지 않는다. 물품이 경사판을 넘어 받침대 XY 범위 안으로 완전히 들어오고, 받침대 높이에서 평평하게 놓인 뒤 정지해야 `receiver_settled`를 기록한다. 떨어지거나 제한 시간을 넘기거나 앱을 먼저 닫으면 실패/미완료 결과를 남긴다. 순간 이동이나 경사면 구간의 강제 위치 이동은 없다. 받침대 배출은 AMR 그리퍼 파지·트레이 적재 완료와 다르며 ROS 생산 이벤트를 발행하지 않는다.
