@@ -38,7 +38,9 @@ from rokey_p3_navigation.docking import (
     departure_allowed,
     docked,
     goal_timeout_s,
+    observation_fresh,
     pose_error,
+    settle_ok,
     speed_is_quiet,
 )
 from rokey_p3_navigation.docking_state import EPOCH_BEFORE_RESET, SeqCounter, judge
@@ -214,16 +216,23 @@ class FleetNode(Node):
     # -- 상태 수신 --------------------------------------------------------
 
     def _on_odom(self, msg):
-        """정지 판정용 속도만 본다. 자세는 TF(map -> base_link)로 본다."""
+        """정지 판정용 속도만 본다. 자세는 TF(map -> base_link)로 본다.
+
+        수신이 `odom_timeout_s` 넘게 끊겼으면 그 전의 정지 누적은 버린다. 빈 구간을 조용한
+        시간으로 이어 붙이면 관측이 없어도 arrived 가 된다.
+        """
         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        now = time.monotonic()
+        gap = not observation_fresh(
+            None if self._odom_at is None else now - self._odom_at, self._odom_timeout)
         linear = (msg.twist.twist.linear.x ** 2 + msg.twist.twist.linear.y ** 2) ** 0.5
-        if speed_is_quiet(linear, msg.twist.twist.angular.z, self._linear_tol, self._angular_tol):
-            if self._odom_stamp is not None and stamp > self._odom_stamp:
-                self._quiet_for += stamp - self._odom_stamp
-        else:
+        if gap or not speed_is_quiet(
+                linear, msg.twist.twist.angular.z, self._linear_tol, self._angular_tol):
             self._quiet_for = 0.0
+        elif self._odom_stamp is not None and stamp > self._odom_stamp:
+            self._quiet_for += stamp - self._odom_stamp
         self._odom_stamp = stamp
-        self._odom_at = time.monotonic()
+        self._odom_at = now
 
     def _on_at_home(self, msg):
         """출발 인터락 입력. 계약 5절."""
@@ -382,11 +391,14 @@ class FleetNode(Node):
             if command.arrived:
                 if settled_at is None:
                     settled_at = self._sim_now()
-                if self._quiet_for >= self._quiet_hold:
+                if settle_ok(self._quiet_for, self._quiet_hold,
+                             self._odom_age_s(), self._odom_timeout):
                     self._here = zone.zone_id
                     return self._finish(goal_handle, 'arrived')
                 if self._sim_now() - settled_at > self._settle_timeout:
-                    return self._finish(goal_handle, 'not_stopped')
+                    reason = ('stale_odom' if not observation_fresh(
+                        self._odom_age_s(), self._odom_timeout) else 'not_stopped')
+                    return self._finish(goal_handle, reason)
             else:
                 settled_at = None
             if pose is not None:
@@ -433,14 +445,20 @@ class FleetNode(Node):
 
     def _tick(self):
         """5 Hz(wall). base/stopped 발행, 제한 시간, 도착 판정."""
+        if not observation_fresh(self._odom_age_s(), self._odom_timeout):
+            self._quiet_for = 0.0
         self._publish_stopped()
         self._publish_docking_state()
         self._enforce_deadline()
         self._check_settled()
 
+    def _odom_age_s(self):
+        """마지막 odom 수신 뒤 wall 경과(s). 한 번도 없으면 None."""
+        return None if self._odom_at is None else time.monotonic() - self._odom_at
+
     def _publish_stopped(self):
         """odom 이 1.0 s 없으면 아무것도 내지 않는다. 받는 쪽에서 unknown 이 된다(계약 2절 H)."""
-        if self._odom_at is None or time.monotonic() - self._odom_at > self._odom_timeout:
+        if not observation_fresh(self._odom_age_s(), self._odom_timeout):
             return
         self._stopped_publisher.publish(
             Bool(data=base_stopped(self._accepted, self._quiet_for, self._quiet_hold)))
@@ -481,15 +499,21 @@ class FleetNode(Node):
             nav_goal_handle.cancel_goal_async()
 
     def _check_settled(self):
-        """Nav2 가 끝난 뒤 허용오차 안에서 멈췄는지 본다."""
+        """Nav2 가 끝난 뒤 허용오차 안에서 멈췄는지 본다.
+
+        캐시된 목표 자세와 과거 정지 누적만으로는 arrived 가 아니다. odom 이
+        `odom_timeout_s` 안에 있어야 하고, 그 연속 구간에서만 정지를 센다.
+        """
         goal_handle = self._goal_handle
         if self._settle_deadline is None or goal_handle is None or self._settle_event.is_set():
             return
         zone = self._zones.zones[goal_handle.request.zone_id]
         current = self._current_pose()
         target = (zone.x, zone.y, zone.yaw)
-        if current is not None and self._quiet_for >= self._quiet_hold and docked(
-                current, target, zone.tol_xy, zone.tol_yaw):
+        odom_age = self._odom_age_s()
+        if (current is not None
+                and settle_ok(self._quiet_for, self._quiet_hold, odom_age, self._odom_timeout)
+                and docked(current, target, zone.tol_xy, zone.tol_yaw)):
             self._settle_message = 'arrived'
             self._settle_event.set()
             return
@@ -497,6 +521,8 @@ class FleetNode(Node):
             return
         if current is None:
             self._settle_message = 'no_pose'
+        elif not observation_fresh(odom_age, self._odom_timeout):
+            self._settle_message = 'stale_odom'
         else:
             distance, angle = pose_error(current, target)
             self.get_logger().warn(

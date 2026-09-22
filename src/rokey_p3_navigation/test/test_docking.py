@@ -5,7 +5,9 @@ from rokey_p3_navigation.docking import (
     departure_allowed,
     docked,
     goal_timeout_s,
+    observation_fresh,
     pose_error,
+    settle_ok,
     speed_is_quiet,
 )
 
@@ -52,6 +54,22 @@ def test_stopped_needs_no_goal_and_the_full_hold():
     assert base_stopped(False, 1.2, 0.5)
     assert not base_stopped(False, 0.49, 0.5)
     assert not base_stopped(True, 10.0, 0.5)
+
+
+def test_stale_odom_cannot_settle_even_when_quiet_and_on_target():
+    # N1: 캐시 자세가 목표이고 quiet 누적이 있어도 odom age 100 s 는 도착이 아니다.
+    # 100 은 합성값이다. 문턱은 기존 odom_timeout_s(1.0)를 그대로 쓴다.
+    assert not settle_ok(quiet_for=10.0, quiet_hold=0.5, odom_age_s=100.0, odom_timeout_s=1.0)
+    assert not settle_ok(quiet_for=10.0, quiet_hold=0.5, odom_age_s=None, odom_timeout_s=1.0)
+    assert settle_ok(quiet_for=0.5, quiet_hold=0.5, odom_age_s=0.1, odom_timeout_s=1.0)
+
+
+def test_observation_fresh_matches_the_stopped_heartbeat_window():
+    assert observation_fresh(0.0, 1.0)
+    assert observation_fresh(1.0, 1.0)
+    assert not observation_fresh(1.0001, 1.0)
+    assert not observation_fresh(None, 1.0)
+    assert not observation_fresh(-0.1, 1.0)
 
 
 def test_departure_needs_a_fresh_true():
