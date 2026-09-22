@@ -9,6 +9,10 @@
 | --- | --- | --- | --- |
 | 2026-09-14 | [`evaluation.md`](evaluation.md) | 과제 평가 기준 (100점 만점) | 강사 배포 |
 | 2026-09-14 | [`digital-twin-and-isaac-sim.md`](digital-twin-and-isaac-sim.md) | 디지털 트윈 개념, Isaac Sim 을 쓰는 이유 | 강사 배포 (이미지 미포함) |
+| 2026-09-22 | [`final-presentation-evaluation.md`](final-presentation-evaluation.md) | 최종 발표 팀 평가 기준 (110점)과 PPT·영상 제작 체크리스트. 1-3절은 평가 기준, 4-8절은 작성 가이드·제안 | 사용자 제공 평가표 이미지 2장 (대화 첨부, 배포일 미확인) |
+
+최종 PPT·발표 영상 제작 시 [최종 발표 평가 기준](final-presentation-evaluation.md)을 적용한다.
+9/14 자료는 과거 자료로 보존하며, 당시 개인별 조직 역량 점수를 이번 팀 평가 110점에 합산하지 않는다.
 
 ## 쓰는 법
 
