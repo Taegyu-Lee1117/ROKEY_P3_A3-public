@@ -13,7 +13,7 @@
   - 합성 기동은 **Isaac 미실행**이다.
 - **world = 조제실 스테이지 좌표 = 계약 `map`**([계약 3절](../../docs/architecture/delivery-contract-v1.md#3-프레임과-단위)). 원점은 레일 중심 바닥이고 +x 는 벨트 진행 방향이다.
 - 병원 씬은 조제실 자세의 역변환으로 아래에 깔린다(`../standalone/p3sim/base_scene.py`). 그래서 **병원 USD 안의 좌표는 world 좌표가 아니다.** 병원 USD 에서 읽은 값을 `zones.yaml` 에 그대로 옮기면 틀린다.
-- 원점 A: `HOSPITAL_ORIGIN_A = (0.25, 13.3, 0.0, 0°)`. 조제실 원점과 +x 방향을 병원 씬 world 좌표로 적은 값이다(씬 `/World` 의 translate (0, 2.771, 0) 포함).
+- 원점 A: `HOSPITAL_ORIGIN_A = (0.25, 10.5285421018, 0.0, 0°)`. 조제실 원점과 +x 방향을 zero-root 병원 씬의 map 좌표로 적은 값이다. 이전 값 `y=13.3`에서 옛 `/World` Y offset `2.7714578982 m`를 뺀 값이다.
 
 ## 2. 장면 식별 (기동 로그)
 
@@ -97,13 +97,23 @@ up      : [0,  h_clear]
 
 - 실행 기준은 ../standalone/hospital_main.py 가 해석하는 sim/scenes/hospital_layout.usda 이다. World0.usd 는 조제실 이식 전 테스트 환경이며 SSOT가 아니다.
 - 전달 입력은 hospital_layout.usda, sim/outputs/hospital-custom-assets-20260918.zip, hospital_assets.sha256 세 가지다. 공식 병원·컨베이어·Ridgeback 자산은 Isaac Sim 5.1 Assets root에서 자동 해석한다. hospital_runtime.usda 는 이 입력에서 생성되는 호스트별 산출물이므로 전달 기준본이 아니다.
-- hospital_layout.usda: Git b9ba0d65e074d8ddd967a2eff96fbd2ea21238cf, 2026-09-19T17:13:27+09:00, sha256 ab411d141388a83d81c8e1617722f8554c57a7637fc3a605fcfbf3c371d87d14.
+- hospital_layout.usda의 `/World` 원점은 2026-09-22부터 translate `(0, 0, 0)`을 사용한다. 아래 좌표는 이 원점 기준이다.
 - 자작 ZIP: sha256 f519fb2c3f0e386f99b27e7ce707db7a14c2f2730c0959ec6f472293d2410144. 정본 값은 hospital_assets.sha256에 둔다.
 - 측정은 Isaac Sim 5.1에 포함된 USD 라이브러리로 로컬 Assets root를 합성한 stage의 world bound, authored physics 속성, mesh 꼭짓점을 읽었다. 같은 입력의 hospital_main 무인 L3 기동은 scene load와 route topic 대기까지 통과했다. 이번 좌표 측정의 별도 SimulationApp 재실행은 이미 열린 GUI와 충돌해 미실행이다.
 
 ### 6.2 블로커: 조제기 투입구와 통행 폭
 
-조제기 본체 /World/machine 은 visual 전용이며 collision이 없다. world bound는 min (-6.9012, 11.8114, 0.3824), max (-3.4575, 13.0730, 2.2779), 크기 3.4437 x 1.2616 x 1.8955 m다. 모듈 슬롯과 원형 수납통은 본체 옆에 별도 collision prim으로 이식한다.
+조제기 본체 `/World/machine`은 visual 전용이며 collision이 없다. prim 원점은 `(-10.1113256, 11.3490078, 0.1047580)`이다. 2026-09-21 실측 bound에서 이전 `/World`의 Y translate `2.7714578982 m`를 뺀 새 원점 기준 bound는 min `(-6.9012, 9.0399, 0.3824)`, max `(-3.4575, 10.3015, 2.2779)`, 크기 `3.4437 x 1.2616 x 1.8955 m`다. 이 bound 좌표는 원점 이동에 따른 산술 환산값이며, 새 씬을 다시 연 별도 bbox 실측은 미실행이다. 모듈 슬롯과 원형 수납통은 본체 옆에 별도 collision prim으로 이식한다.
+
+World0 조제실을 붙일 때 사용하는 배치 기준은 다음과 같다.
+
+| 대상 | hospital v2 map 기준 | 배치 규칙 |
+| --- | --- | --- |
+| 조제기 prim 원점 | `(-10.1113256, 11.3490078, 0.1047580)` | `/World/machine`의 authored translate |
+| 보충구 1차 결합 앵커 | `(-3.4575, 9.6707, 1.3302)` | 조제기 bound의 `+X` 면 중앙. World0 보충구 중심을 이 점에 맞춘다 |
+| 레일 배치 측 | `y < 9.0399` | 조제기 bound의 `-Y` 측에 두고, World0 `rail_x`를 map X축과 평행하게 둔다 |
+
+보충구 앵커는 전체 visual bound 면의 중앙을 사용한 1차 조립 좌표다. 조제기 메시에는 투입구 의미 prim과 collision이 없으므로 최종 간격과 높이는 합성 후 viewport 및 collision 검증으로 확정한다. 레일과 조제기 사이 clearance도 아직 결정하지 않았으므로 `y=9.0399`를 레일 중심 좌표로 사용하지 않는다.
 
 현재 hospital_main 씬에는 그 슬롯과 수납통이 아직 없다. 테스트 World0의 의도값은 다음과 같지만 map 좌표가 아니므로 그대로 zone 값으로 쓰면 안 된다.
 
@@ -126,7 +136,7 @@ World0로 저장된 Cube들은 extent와 xformOp:scale이 중복 적용된 상�
 
 ### 6.3 좌표계와 ROS 프레임
 
-합성 stage는 metersPerUnit=1.0, Z-up, defaultPrim=/World다. stage map 원점은 (0, 0, 0)이고 /World 자체에는 translate (0, 2.7714578982, 0)가 저작되어 있다. 모든 zone 값은 prim local 좌표가 아니라 stage world 좌표로 변환해 기록한다.
+합성 stage는 metersPerUnit=1.0, Z-up, defaultPrim=/World다. stage map 원점은 `(0, 0, 0)`이고 `/World`의 translate도 `(0, 0, 0)`이다. 모든 zone 값은 prim local 좌표가 아니라 stage world 좌표로 변환해 기록한다.
 
 | ROS 프레임 | USD 기준 |
 | --- | --- |
@@ -138,7 +148,15 @@ World0로 저장된 Cube들은 extent와 xformOp:scale이 중복 적용된 상�
 
 ### 6.4 조제실 자산
 
-hospital_main 씬에는 아직 16칸 자작 선반이 없다. 현재 존재하는 후보는 병원 기본 SM_MedShelf_01d_67/68/69 세 개뿐이다. 따라서 16칸 중심, 내부 치수, 판 두께, 전면 y는 이식 후 측정 항목이다. World0의 16개 테스트 중심은 조제실 로컬 좌표일 뿐 map 좌표가 아니다: x={-1.15,-0.85,-0.45,-0.15}, y=0.91, z={0.61,0.91,1.24,1.54}의 조합이다.
+hospital_main 씬에는 아직 16칸 자작 선반이 없다. 병원 기본 선반 3개는 `/World/Environment/hospital` 아래에 있으며, `/World` 원점을 0으로 바꾼 뒤의 map 좌표는 다음과 같다. World0 선반을 병원 선반 위치에 맞출 때는 `SM_MedShelf_01d_67`을 행의 기준 앵커로 삼고, 필요한 경우 나머지 두 좌표를 복제 간격 검증에 사용한다.
+
+| prim | map translate (x, y, z) m |
+| --- | --- |
+| `/World/Environment/hospital/SM_MedShelf_01d_67` | `(-4.9941855, 11.7461133, 0.0000405)` |
+| `/World/Environment/hospital/SM_MedShelf_01d_68` | `(-4.1129012, 11.7363087, 0.0000405)` |
+| `/World/Environment/hospital/SM_MedShelf_01d_69` | `(-3.2168401, 11.7266587, 0.0000405)` |
+
+16칸 중심, 내부 치수, 판 두께, 전면 y는 이식 후 측정 항목이다. World0의 16개 테스트 중심은 조제실 로컬 좌표일 뿐 map 좌표가 아니다: x={-1.15,-0.85,-0.45,-0.15}, y=0.91, z={0.61,0.91,1.24,1.54}의 조합이다.
 
 약통 기준은 /home/rokey/hospital_custome/assets의 centered USD다. 치수는 외형 world bbox이며 질량은 전 파일에서 명시되지 않았다.
 
@@ -168,7 +186,7 @@ hospital_main 맵의 컨베이어 이동면은 다음 규격이다.
 | 경사 A37 | 0.4500 x 1.9534 m, top z=0.8903에서 끝단 top z=0.3846까지 하강 |
 | sorter A47 | 주 rollers 1.9913 x 0.4516 x 0.0290 m, top z=0.8847 |
 
-최종 네 경사 벨트는 map에서 -y 방향이다. 진행방향 끝단 상판 중심은 Track_12 (-1.7093, 7.4203, 0.3846), Track_13 (1.2231, 7.8493, 0.3846), Track_14 (-5.4931, 7.4203, 0.3846), Track_15 (-8.2549, 7.8376, 0.3846) m다. 정지 센서/허용구역은 아직 없으므로 이 좌표를 곧바로 제어 정지점으로 쓰지 않는다.
+최종 네 경사 벨트는 map에서 -y 방향이다. `/World` 원점을 0으로 바꾼 뒤 진행방향 끝단 상판 중심은 Track_12 `(-1.7093, 4.6488, 0.3846)`, Track_13 `(1.2231, 5.0778, 0.3846)`, Track_14 `(-5.4931, 4.6488, 0.3846)`, Track_15 `(-8.2549, 5.0661, 0.3846)` m다. 이 값은 이전 실측 Y에서 `2.7714578982 m`를 뺀 산술 환산값이다. 정지 센서/허용구역은 아직 없으므로 이 좌표를 곧바로 제어 정지점으로 쓰지 않는다.
 
 ### 6.5 Isaac Sim 5.1 Ridgeback + UR5
 

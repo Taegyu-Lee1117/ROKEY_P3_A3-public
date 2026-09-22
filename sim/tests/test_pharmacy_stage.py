@@ -1511,16 +1511,16 @@ class BaseSceneTests(unittest.TestCase):
 
         from p3sim import base_scene
 
-        origin = (0.25, 13.3, 0.0, 30.0)
+        origin = (0.25, 10.52854210179955, 0.0, 30.0)
         marker_base = base_scene.stage_to_base((1.0, 0.5, 0.75), origin)  # where our (1, 0.5, 0.75) is in the base
         with tempfile.TemporaryDirectory() as tmp:
             base_path = Path(tmp) / "base.usda"
             base = Usd.Stage.CreateNew(str(base_path))
             world = UsdGeom.Xform.Define(base, "/World")
-            world.AddTranslateOp().Set(Gf.Vec3d(0.0, 2.771, 0.0))  # like hospital_layout.usda
+            world.AddTranslateOp().Set(Gf.Vec3d(0.0, 0.0, 0.0))  # like hospital_layout.usda
             base.SetDefaultPrim(world.GetPrim())
             marker = UsdGeom.Xform.Define(base, "/World/Marker")
-            marker.AddTranslateOp().Set(Gf.Vec3d(marker_base[0], marker_base[1] - 2.771, marker_base[2]))
+            marker.AddTranslateOp().Set(Gf.Vec3d(*marker_base))
             for name in ("PillA", "PillB", "Keep"):
                 UsdGeom.Xform.Define(base, f"/World/Shelf/{name}")
             graph_target = base.DefinePrim("/World/Graph/Node").CreateRelationship("inputs:conveyorPrim")
@@ -1585,7 +1585,7 @@ class BaseSceneTests(unittest.TestCase):
         self.assertEqual(19, len(report["graphs"]))
         robots = {r["prim"] for r in report["robot_references"]}
         self.assertEqual({"/World/ridgeback_ur5"}, robots)
-        self.assertAlmostEqual(2.7715, report["top_level"]["/World"]["translate"][1], places=3)
+        self.assertEqual([0.0, 0.0, 0.0], report["top_level"]["/World"]["translate"])
         self.assertEqual([0.5, 0.5, 0.5], report["top_level"]["/World/Conveyor"]["scale"])
 
 
@@ -1594,7 +1594,7 @@ class HospitalPresetTests(unittest.TestCase):
 
     # 세준 pharmacy room in the hospital scene's world frame (hospital_scene_check.py, 9/18): inner wall faces and
     # the ceiling underside (Geo_M2_Ceiling* at z 3.0).
-    ROOM = ((-10.68, 8.28, 0.0), (3.03, 14.96, 3.0))
+    ROOM = ((-10.68, 5.51, 0.0), (3.03, 12.19, 3.0))
 
     def args(self, *extra):
         import tempfile
@@ -1611,7 +1611,7 @@ class HospitalPresetTests(unittest.TestCase):
         args = self.args()
         self.assertEqual([], STAGE.validate(args))
         self.assertEqual(list(base_scene.HOSPITAL_ORIGIN_A), args.pharmacy_origin)
-        self.assertEqual([0.25, 13.3, 0.0, 0.0], args.pharmacy_origin)
+        self.assertEqual([0.25, 10.52854210179955, 0.0, 0.0], args.pharmacy_origin)
         self.assertNotIn("manipulator", args.base_deactivate)  # M0617 is no longer in the scene (b9ba0d6)
         self.assertEqual(47, len(args.base_deactivate))
         self.assertEqual(19, sum(1 for p in args.base_deactivate if p.startswith("Conveyor/")))  # scene belt graphs
