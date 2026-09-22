@@ -427,6 +427,10 @@ def parse_args(argv=None):
             workcell_layout.configure(args, data)
         except (OSError, ValueError, KeyError, TypeError) as error:
             parser.error(str(error))
+        if not given('--base-deactivate'):
+            args.base_deactivate = list(base_scene.HOSPITAL_DEACTIVATE)
+        if not given('--base-rigid-off'):
+            args.base_rigid_off = list(base_scene.HOSPITAL_RIGID_OFF)
     return args
 
 
@@ -1832,7 +1836,8 @@ def run(args):
                                           bridge.stamp(sim_clock["last"]),
                                           rail=v2_rail_info(args))
             if args.workcell_layout:
-                message['source'] = 'hospital_workcell:'+args.workcell_data['_layout_sha256']
+                from p3sim import workcell_layout
+                message['source'] = workcell_layout.layout_source(args.workcell_data)
             arm_ros.publish_inventory(json.dumps(message, separators=(",", ":")))
             log(f"refill_ros inventory present={sum(present.values())}/{len(present)} "
                 f"last_release={ros_refill.get('last_release')}")

@@ -10,7 +10,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'standalone'))
@@ -39,15 +38,13 @@ class TrialRosTests(unittest.TestCase):
         self.count, self.tick = 0, 0
         self.frozen = False
         self.wrong_release = False
-        self.started = time.time()
-        self.log = self.root/'arm.log'
-        self.log.write_text(f'[INFO] [{self.started:.6f}] [m0609_arm]: v2 계획 캐시: '
-                            '18/18칸 풀림, 전체 1 s, 못 푼 칸 {}\n')
         qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                          durability=DurabilityPolicy.TRANSIENT_LOCAL)
         inventory = self.node.create_publisher(String, '/m0609/shelf/inventory', qos)
+        cache = self.node.create_publisher(String, '/m0609/arm/plan_cache', qos)
         clock = self.node.create_publisher(Clock, '/clock', 10)
         home = self.node.create_publisher(Bool, '/m0609/arm/at_home', 10)
+        plan = json.dumps({'solved': 18, 'total': 18, 'failed': {}, 'source': self.data['source']})
 
         def publish():
             if not self.frozen:
@@ -56,6 +53,7 @@ class TrialRosTests(unittest.TestCase):
             msg.clock.sec, msg.clock.nanosec = divmod(self.tick*50_000_000, 1_000_000_000)
             clock.publish(msg)
             inventory.publish(String(data=json.dumps(self.data)))
+            cache.publish(String(data=plan))
             home.publish(Bool(data=True))
 
         def execute(handle):
@@ -86,7 +84,6 @@ class TrialRosTests(unittest.TestCase):
         output = self.root/'trial'
         script = Path(__file__).resolve().parents[1]/'standalone/run_workcell_refill_trials.py'
         result = subprocess.run([sys.executable, str(script), '--layout', str(self.layout),
-                                 '--arm-log', str(self.log), '--arm-start-wall', str(self.started-1),
                                  '--output', str(output)], capture_output=True, text=True, timeout=35, check=False)
         return result, output
 

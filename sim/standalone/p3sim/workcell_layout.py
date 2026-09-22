@@ -9,27 +9,46 @@ from pathlib import Path
 
 from . import layout, layout_v2
 
+# Inlet, shelf, rail and belt AABBs stay even when another box fully contains them.
+KEEP_OBSTACLE_PREFIXES = (
+    'RoundBin', 'ModuleHole', 'ModuleInlet', 'Inlet', 'Shelf', 'Rail', 'Track', 'Belt', 'Conveyor')
+
+
+def layout_source(data):
+    """Canonical inventory source: file-byte sha256 of the layout JSON snapshot."""
+    return 'hospital_workcell:'+data['_layout_sha256']
+
+
+def keep_obstacle(name):
+    return name.startswith(KEEP_OBSTACLE_PREFIXES)
+
+
+def _aabb_contains(outer, inner):
+    return all(abs(a-b)+size/2 <= span/2 for a, b, size, span in zip(
+        inner['center'], outer['center'], inner['size'], outer['size'], strict=True))
+
 
 def compact_body_obstacles(obstacles):
-    """Remove only fully contained dispenser-body AABBs; their union is identical.
+    """Drop fully contained AABBs whose union is unchanged; keep inlet/shelf/rail boxes.
 
-    Inlet exemptions and all shelves/rail geometry remain untouched. No tolerance
-    inflation or collision gate change. Return the covering-box proof as well.
+    Covering boxes cannot themselves be exempt inlets. Equal-size duplicates keep the
+    lower index. Nested non-exempt panels inside a body are removed. No tolerance
+    inflation or collision gate change.
     """
     retained, covered = [], {}
     for i, box in enumerate(obstacles):
-        covering = None
-        if box['name'].startswith('Dispenser_'):
-            for j, other in enumerate(obstacles):
-                if i == j or not other['name'].startswith('Dispenser_'):
-                    continue
-                contains = all(abs(a-b)+size/2 <= outer/2 for a, b, size, outer in zip(
-                    box['center'], other['center'], box['size'], other['size'], strict=True))
-                if contains and (box['size'] != other['size'] or j < i):
-                    covering = other['name']
-                    break
-        if covering:
-            covered[box['name']] = covering
+        if keep_obstacle(box['name']):
+            retained.append(box)
+            continue
+        candidates = []
+        for j, other in enumerate(obstacles):
+            if i == j or keep_obstacle(other['name']):
+                continue
+            if _aabb_contains(other, box) and (box['size'] != other['size'] or j < i):
+                volume = other['size'][0]*other['size'][1]*other['size'][2]
+                candidates.append((volume, j, other['name']))
+        if candidates:
+            covered[box['name']] = min(candidates)[2]
         else:
             retained.append(box)
     return retained, covered
@@ -103,6 +122,7 @@ def load(path):
     vector([camera['focal_mm']], 1, 'camera focal length', positive=True)
     if math.dist(camera['eye'][:2], camera['target'][:2]) < 1e-9:
         raise ValueError('camera view is parallel to Z-up')
+    data['obstacles'] = compact_body_obstacles(data['obstacles'])[0]
     return data
 
 
@@ -146,5 +166,5 @@ def inventory_for_planning(data):
             'origin': [*rail['origin'][:2], rail['origin'][2]+rail['carriage_height']],
             'parts': layout_v2.rail_parts(rail['origin'], rail['x_stroke'], rail['y_limits'], .05,
                                          rail['carriage_height'], lift_travel=rail['z_limits'][1])})
-    message['source'] = 'hospital_workcell:'+data['_layout_sha256']
+    message['source'] = layout_source(data)
     return message

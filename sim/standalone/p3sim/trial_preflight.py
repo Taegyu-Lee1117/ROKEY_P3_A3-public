@@ -1,11 +1,9 @@
 """Read-only preflight checks for one isolated, unchanged workcell trial batch."""
-import ast
 import json
 import math
-import re
 
 
-CACHE = re.compile(r'\[(\d+\.\d+)\] \[m0609_arm\]: v2 계획 캐시: (\d+)/(\d+)칸 풀림,.*못 푼 칸 (\{.*\})')
+HEARTBEAT_S = 0.2
 
 
 def geometry_key(inventory):
@@ -16,33 +14,42 @@ def geometry_key(inventory):
     return json.dumps(data, sort_keys=True, allow_nan=False)
 
 
-def cache_ready(text, started_wall, inventory):
-    """Require a complete summary from this launch, with three usable cylinders.
+def cache_ready(cache, inventory):
+    """Require a complete /m0609/arm/plan_cache for this inventory source.
 
-    The caller supplies the recorded node launch time, never a prior run's time.
-    This is a launch-log guard, not a new ROS readiness/approval protocol.
+    Inventory may republish after the cache; do not compare receipt times.
     """
-    if not math.isfinite(started_wall) or started_wall <= 0:
-        raise ValueError('arm launch time must be a positive finite wall timestamp')
-    matches = list(CACHE.finditer(text))
-    if not matches:
+    if not cache or not inventory:
         return False
-    match = matches[-1]
-    stamp, solved, total, failures = match.groups()
-    if float(stamp) < started_wall or int(total) != len(inventory['cells']):
+    if cache.get('source') != inventory.get('source'):
         return False
-    # A later invalidation or node restart invalidates the old ready marker.
-    tail = text[match.end():]
-    if '계획 캐시를 비우고' in tail or 'scene v2 레일 고르기:' in tail:
+    solved, total, failed = cache.get('solved'), cache.get('total'), cache.get('failed')
+    if (not isinstance(solved, int) or not isinstance(total, int) or not isinstance(failed, dict)
+            or total != len(inventory['cells']) or solved+len(failed) != total):
         return False
-    failed = ast.literal_eval(failures)
     ids = {cell['cell'] for cell in inventory['cells']}
-    if (not isinstance(failed, dict) or not set(failed).issubset(ids)
-            or int(solved)+len(failed) != int(total)):
+    if not set(failed).issubset(ids):
         return False
     eligible = [c for c in inventory['cells'] if c['type'] == 'cylinder' and c['item'] == 'drug-amox'
                 and c['present'] and c['cell'] not in failed]
     return len({c['shelf'] for c in eligible}) >= 3
+
+
+def home_confirmed(samples, result_time, now, heartbeat_s=HEARTBEAT_S):
+    """Use a post-result at_home sample when one exists; otherwise the last heartbeat.
+
+    samples are (monotonic_wall, value). A true sample from the same spin as the
+    result is accepted after one heartbeat. A stale true from earlier is not.
+    """
+    if not samples or not math.isfinite(result_time) or not math.isfinite(now):
+        return False
+    after = [sample for sample in samples if sample[0] >= result_time]
+    if after:
+        return bool(after[-1][1])
+    if now-result_time < heartbeat_s:
+        return False
+    before = [sample for sample in samples if result_time-heartbeat_s <= sample[0] < result_time]
+    return bool(before) and bool(before[-1][1])
 
 
 def clock_problem(samples, publishers, now, last_advance_wall):

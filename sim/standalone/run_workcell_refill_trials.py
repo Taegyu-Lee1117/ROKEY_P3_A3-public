@@ -15,22 +15,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--observe-only-seconds', type=float, default=0., help='Record only; send no goals')
-    parser.add_argument('--arm-log', type=Path, required=False,
-                        help='Current launch log: wait for the existing node to finish its plan cache')
-    parser.add_argument('--arm-start-wall', type=float, help='Recorded UNIX wall time immediately before node launch')
     parser.add_argument('--layout', type=Path, help='Exact local layout JSON used by this stage')
     args = parser.parse_args()
     if args.observe_only_seconds < 0:
         parser.error('--observe-only-seconds must be nonnegative')
-    if not args.observe_only_seconds and not all((args.arm_log, args.arm_start_wall, args.layout)):
-        parser.error('motion trials require --arm-log, --arm-start-wall and --layout')
+    if not args.observe_only_seconds and not args.layout:
+        parser.error('motion trials require --layout')
     from p3sim import trial_preflight, workcell_layout
     expected = (trial_preflight.geometry_key(workcell_layout.inventory_for_planning(workcell_layout.load(args.layout)))
                 if args.layout else None)
     args.output.mkdir(parents=True, exist_ok=False)
     import rclpy
     from rclpy.action import ActionClient
-    from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
+    from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
     from rosidl_runtime_py.convert import message_to_ordereddict
     from rokey_p3_interfaces.action import Refill
     from rosgraph_msgs.msg import Clock
@@ -48,6 +45,7 @@ def main():
     last_advance_wall = None
     running_trial = False
     home_samples = []
+    plan_cache = {}
 
     def record(topic, message):
         nonlocal last_advance_wall, inventory_wall, selected_cell
@@ -58,6 +56,9 @@ def main():
             inventory_wall = time.monotonic()
             inventory.clear()
             inventory.update(json.loads(message.data))
+        if topic == '/m0609/arm/plan_cache':
+            plan_cache.clear()
+            plan_cache.update(json.loads(message.data))
         if topic == 'feedback':
             match = re.search(r'\bplan cell=(\S+)', message.feedback.phase)
             if match:
@@ -70,15 +71,20 @@ def main():
         if topic == '/m0609/arm/at_home':
             home_samples.append((time.monotonic(), message.data))
 
-    qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
-                     durability=DurabilityPolicy.TRANSIENT_LOCAL)
+    latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                         durability=DurabilityPolicy.TRANSIENT_LOCAL, history=HistoryPolicy.KEEP_LAST)
+    heartbeat = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                           durability=DurabilityPolicy.VOLATILE, history=HistoryPolicy.KEEP_LAST)
     subscriptions = [node.create_subscription(String, '/m0609/shelf/inventory',
-                     lambda msg: record('/m0609/shelf/inventory', msg), qos)]
+                     lambda msg: record('/m0609/shelf/inventory', msg), latched)]
+    subscriptions.append(node.create_subscription(String, '/m0609/arm/plan_cache',
+                         lambda msg: record('/m0609/arm/plan_cache', msg), latched))
     subscriptions.append(node.create_subscription(Clock, '/clock', lambda msg: record('/clock', msg), 100))
+    subscriptions.append(node.create_subscription(Bool, '/m0609/arm/at_home',
+                         lambda msg: record('/m0609/arm/at_home', msg), heartbeat))
     for topic, msg_type in [('/m0609/rail/joint_states', JointState),
                             ('/m0609/rail/joint_command', JointState),
                             ('/m0609/joint_states', JointState),
-                            ('/m0609/arm/at_home', Bool),
                             ('/m0609/gripper/holding', Bool)]:
         sensor_qos = QoSProfile(depth=100, reliability=ReliabilityPolicy.BEST_EFFORT)
         subscriptions.append(node.create_subscription(msg_type, topic, lambda msg, t=topic: record(t, msg), sensor_qos))
@@ -113,15 +119,14 @@ def main():
         if not client.wait_for_server(timeout_sec=20.):
             raise TimeoutError('Refill action server unavailable')
         deadline = time.monotonic()+1200.
-        while (not inventory or not trial_preflight.cache_ready(
-                args.arm_log.read_text(), args.arm_start_wall, inventory)):
+        while not inventory or not trial_preflight.cache_ready(plan_cache, inventory):
             if time.monotonic() >= deadline:
                 raise TimeoutError('Current arm plan cache did not finish within 1200 wall seconds')
             rclpy.spin_once(node, timeout_sec=.1)
         (args.output/'preflight.json').write_text(json.dumps({
-            'arm_start_wall': args.arm_start_wall, 'ready_wall': time.time(),
-            'layout_source': inventory['source'], 'cells': len(inventory['cells']),
-            'mode': 'cache checked; live clock and geometry checked before each goal'}, indent=2)+'\n')
+            'ready_wall': time.time(), 'layout_source': inventory['source'],
+            'cells': len(inventory['cells']), 'plan_cache': plan_cache,
+            'mode': 'plan_cache topic checked; live clock and geometry checked before each goal'}, indent=2)+'\n')
         print('PLAN_CACHE_READY', flush=True)
         deadline = time.monotonic()+3.
         while time.monotonic() < deadline:
@@ -151,12 +156,12 @@ def main():
             while time.monotonic()-result_time < 5.:
                 rclpy.spin_once(node, timeout_sec=.1)
                 release = inventory.get('last_release') or {}
-                if (home_samples and home_samples[-1][0] >= result_time and home_samples[-1][1]
+                if (trial_preflight.home_confirmed(home_samples, result_time, time.monotonic())
                         and inventory_wall is not None and inventory_wall >= goal_started
                         and selected_cell is not None and release.get('cell') == selected_cell
                         and release.get('target') == 'round'):
                     break
-            home = bool(home_samples and home_samples[-1][0] >= result_time and home_samples[-1][1])
+            home = trial_preflight.home_confirmed(home_samples, result_time, time.monotonic())
             release = inventory.get('last_release') or {}
             release_matched = bool(selected_cell and release.get('cell') == selected_cell
                                    and release.get('target') == 'round'

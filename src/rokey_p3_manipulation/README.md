@@ -87,7 +87,7 @@ M0609 의 USD·URDF·Lula robot description YAML 은 [sim README 의 9/17 자산
 
 M0609 보충 팔. `ros2 run rokey_p3_manipulation m0609_arm`. 계약 2.1절 M0609 항목과 2.3절 `/m0609/refill`.
 
-- 내는 것: `/m0609/arm/joint_command` (6개 position), `/m0609/gripper/command`, `/m0609/arm/at_home` (5 Hz), `/events` (`REFILL_DONE`)
+- 내는 것: `/m0609/arm/joint_command` (6개 position), `/m0609/gripper/command`, `/m0609/arm/at_home` (5 Hz), `/m0609/arm/plan_cache` (장면 v2 latched JSON), `/events` (`REFILL_DONE`)
 - 받는 것: `/m0609/joint_states`, `/m0609/gripper/holding`, `/events` (`RESET_BEGIN` 이면 울타리를 닫고, `RESET_DONE` 이면 캐시를 버리고 goal 로 홈을 떠났으면 다시 복귀한다)
 - 리셋 barrier 울타리는 UR5 와 같다(`RESET_BEGIN` 부터 같은 epoch 의 `RESET_DONE` 까지 명령 0건). 다른 점: barrier 를 지난 goal 은 finally 에서
   복귀하지 않고, `RESET_DONE` 뒤 새 `joint_states` 로 홈 밖이면 기존대로 스스로 복귀한다.

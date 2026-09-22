@@ -38,11 +38,20 @@ class WorkcellTests(unittest.TestCase):
         edge = box('Dispenser_edge', [1., 0., 0.], [1., 1., 1.])
         inlet = box('RoundBinFloor', [0., 0., 0.], [.1, .1, .1])
         duplicate = dict(outer, name='Dispenser_duplicate')
-        retained, covered = W.compact_body_obstacles([inner, outer, edge, inlet, duplicate])
+        panel = box('NestedPanel', [0., 0., 0.], [.2, .2, .2])
+        retained, covered = W.compact_body_obstacles([inner, outer, edge, inlet, duplicate, panel])
         self.assertEqual(retained, [outer, edge, inlet])
         self.assertEqual(covered, {'Dispenser_inner': 'Dispenser_outer',
-                                   'Dispenser_duplicate': 'Dispenser_outer'})
+                                   'Dispenser_duplicate': 'Dispenser_outer',
+                                   'NestedPanel': 'Dispenser_inner'})
         self.assertEqual(W.compact_body_obstacles(retained), (retained, {}))
+        only_inlet, covered_inlet = W.compact_body_obstacles(
+            [inlet, box('SmallBody', [0., 0., 0.], [.05, .05, .05])])
+        self.assertEqual([b['name'] for b in only_inlet], ['RoundBinFloor', 'SmallBody'])
+        self.assertEqual(covered_inlet, {})
+        tighter, _covered = W.compact_body_obstacles(
+            [outer, box('MidBody', [0., 0., 0.], [1.5, 1.5, 1.5]), panel])
+        self.assertEqual([b['name'] for b in tighter], ['Dispenser_outer', 'MidBody'])
 
     def load(self, data):
         with tempfile.TemporaryDirectory() as directory:
@@ -87,7 +96,9 @@ class WorkcellTests(unittest.TestCase):
             source = W.inventory_for_planning(args.workcell_data)['source']
             path.write_text('{}')
             self.assertEqual(pharmacy_stage.room(args), before)
+            self.assertEqual(source, W.layout_source(args.workcell_data))
             self.assertEqual(source, 'hospital_workcell:'+args.workcell_data['_layout_sha256'])
+            self.assertNotEqual(args.workcell_data.get('source_sha256'), args.workcell_data['_layout_sha256'])
 
     def test_rejects_duplicate_kind_and_nonfinite_geometry(self):
         data = fixture()
@@ -102,6 +113,44 @@ class WorkcellTests(unittest.TestCase):
         data['cells']['shelf_0/r0c0']['surface'][0] = float('inf')
         with self.assertRaisesRegex(ValueError, 'nonfinite'):
             self.load(data)
+
+    def test_workcell_applies_hospital_scene_flags_unless_given(self):
+        import pharmacy_stage
+        from p3sim import base_scene
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'layout.json'
+            path.write_text(json.dumps(fixture()))
+            args = pharmacy_stage.parse_args(['--workcell-layout', str(path), '--base-usd', 'base.usda',
+                                              '--amr-combined', 'amr.usd'])
+            self.assertEqual(args.base_deactivate, list(base_scene.HOSPITAL_DEACTIVATE))
+            self.assertEqual(args.base_rigid_off, list(base_scene.HOSPITAL_RIGID_OFF))
+            self.assertEqual(list(args.pharmacy_origin), [0., 0., 0., 0.])
+            args = pharmacy_stage.parse_args(['--workcell-layout', str(path), '--base-usd', 'base.usda',
+                                              '--amr-combined', 'amr.usd', '--base-deactivate', 'only_this',
+                                              '--base-rigid-off'])
+            self.assertEqual(args.base_deactivate, ['only_this'])
+            self.assertEqual(args.base_rigid_off, [])
+
+    def test_hospital_usd_world_translate_is_zero(self):
+        import re
+        root = Path(__file__).resolve().parents[1]/'scenes'
+        world = re.compile(r'def Xform "World"\s*\{.*?xformOp:translate = \(([^)]+)\)', re.S)
+        for name in ('hospital_layout.usda', 'hospital_navigationv1.usda'):
+            with self.subTest(name=name):
+                match = world.search((root/name).read_text())
+                self.assertIsNotNone(match)
+                values = [float(part.strip()) for part in match.group(1).split(',')]
+                self.assertEqual(values, [0.0, 0.0, 0.0])
+
+    def test_layout_obstacles_reach_scene_v2_collision_query(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]/'src/rokey_p3_manipulation'))
+        from rokey_p3_manipulation import scene_v2
+        data = fixture()
+        data['obstacles'] = [{'name': 'TransferBlock', 'center': [0.5, 0.5, 0.5], 'size': [1., 1., 1.]}]
+        message = W.inventory_for_planning(self.load(data))
+        scene = scene_v2.parse_inventory(json.dumps(message))
+        names = {box.name for box in scene_v2.obstacles_at(scene, (0., 0., 0.))}
+        self.assertIn('TransferBlock', names)
 
 
 if __name__ == '__main__':

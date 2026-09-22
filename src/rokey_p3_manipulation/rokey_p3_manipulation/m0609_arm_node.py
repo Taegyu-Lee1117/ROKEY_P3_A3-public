@@ -4,7 +4,8 @@
 토픽 이름은 amr_1 팔과 같은 꼴이고 네임스페이스만 `m0609` 다.
 
 - 내는 것: `/m0609/arm/joint_command` (6개, position), `/m0609/gripper/command`,
-  `/m0609/arm/at_home` (5 Hz), `/events` (`REFILL_DONE`)
+  `/m0609/arm/at_home` (5 Hz), `/m0609/arm/plan_cache` (장면 v2, inventory와 같은 latched JSON),
+  `/events` (`REFILL_DONE`)
 - 받는 것: `/m0609/joint_states`, `/m0609/gripper/holding`, `/events`
 - 서버: `/m0609/refill` (`Refill`, 90 s sim)
 - 인터락은 없다. M0609 는 조제실 고정이라 베이스가 없다(계약 5절은 amr_1 팔 것).
@@ -35,6 +36,7 @@ teach 값은 **마스터에서 확인**한다. Isaac `selfdemo` 의 Lula IK 는 
 """
 
 import contextlib
+import json
 import math
 import os
 import threading
@@ -284,6 +286,9 @@ class M0609ArmNode(Node):
             JointState, f'{namespace}/arm/joint_command', QOS_RELIABLE)
         self._gripper_pub = self.create_publisher(Bool, f'{namespace}/gripper/command', QOS_RELIABLE)
         self._at_home_pub = self.create_publisher(Bool, f'{namespace}/arm/at_home', QOS_HEARTBEAT)
+        self._plan_cache_pub = None
+        if self._scene_v2:
+            self._plan_cache_pub = self.create_publisher(String, f'{namespace}/arm/plan_cache', QOS_INVENTORY)
         self._event_pub = self.create_publisher(Event, '/events', QOS_LATCHED_EVENTS)
 
         # 레일 모드는 상태 구독(joint_states·rail/joint_states·gripper/holding)을 별도 노드에 두고 그 노드만
@@ -390,12 +395,14 @@ class M0609ArmNode(Node):
         self._v2_cache_lock = threading.Lock()
         self._v2_precompute = None
         self._v2_done = None
+        self._inventory_source = ''
 
     def _on_inventory(self, msg):
         """장면 v2 재고. 틀리면 이전 것을 그대로 두고 경고한다."""
         try:
             scene = self._v2.parse_inventory(msg.data)
-        except (self._v2.SceneError, KeyError, TypeError, ValueError) as error:
+            source = str(json.loads(msg.data).get('source') or '')
+        except (self._v2.SceneError, KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
             if getattr(self, '_module_feedback', None) is not None:
                 self._module_inventory_valid = False
                 if getattr(self, '_module_request', False) and self.goal_active():
@@ -405,6 +412,7 @@ class M0609ArmNode(Node):
         with self._lock:
             first = self._scene is None
             self._scene = scene
+            self._inventory_source = source
             self._module_inventory_valid = True
         with self._v2_cache_lock:
             if self._v2_cache.refresh(scene) and not first:
@@ -471,6 +479,16 @@ class M0609ArmNode(Node):
         self.get_logger().info(
             f'v2 계획 캐시: {len(ok)}/{len(entries)}칸 풀림, 전체 {time.monotonic() - started:.1f} s, '
             f'칸당 {min(seconds, default=0):.1f}-{max(seconds, default=0):.1f} s. 못 푼 칸 {skipped}')
+        self._publish_plan_cache(len(ok), len(entries), skipped)
+
+    def _publish_plan_cache(self, solved, total, failed):
+        """Latched JSON for trial clients. Does not change plan_refill or timeouts."""
+        if self._plan_cache_pub is None:
+            return
+        with self._lock:
+            source = self._inventory_source
+        self._plan_cache_pub.publish(String(data=json.dumps(
+            {'solved': solved, 'total': total, 'failed': failed, 'source': source}, separators=(',', ':'))))
 
     # ---- 수신 ----------------------------------------------------------
 
