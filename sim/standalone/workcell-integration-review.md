@@ -1,6 +1,8 @@
 # 병원 월드 연결 로직 — 교차검토 후보
 
-상태: Draft, 현장 배치 미확정. #488의 정지/수납 시각 데모와 별개로 기존 `pharmacy_stage`와 `m0609_arm` 사이에 측정 배치를 전달하는 연결 코드다. 기존 IK, 레일 후보 탐색, 속도 프로파일, 파지 알고리즘은 수정하지 않는다.
+상태: Draft. 원통 3회 L3 미검증으로 병합 보류다.
+
+측정 배치를 기존 `pharmacy_stage`와 `m0609_arm`에 전달한다. #488의 시각 데모와 구분하며 기존 IK·레일 탐색·속도·파지 알고리즘은 유지한다.
 
 ## 공용 코드와 로컬 입력
 
@@ -16,13 +18,13 @@
 `workcell_layout.load` 입력 필드는 다음과 같다. 실행 전에 현장 준비기와 검토자가 USD와 JSON이 같은 배치를 가리키는지 대조해야 한다.
 
 - `version=1`, `frame=hospital_world_m_z_up`: m, Z-up, 현재 연결은 평행한 XYZ 축만 지원한다. 회전된 레일을 지원한다고 주장하지 않는다.
-- `cells`: 9개 선반 각각 원통·모듈 하나. ID별 `shelf`, `row`, `col`, `type`, `access=front`, `surface`, `size`, `height`.
+- `cells`: 9개 선반 각각 원통 칸 하나와 모듈 칸 하나(총 18칸). ID별 `shelf`, `row`, `col`, `type`, `access=front`, `surface`, `size`, `height`.
 - `targets`: `round`의 `center`, `axis`, `inner_diameter`, `floor_z`, `depth`; `module`의 `entry_center`, `axis`, `opening`, `depth`.
-- `obstacles`: `name`, `center`, `size`의 월드 AABB 목록. 팔과 레일의 중간 이동 구간까지 충돌 모델이 포괄하는지 별도 검토한다.
+- `obstacles`: `name`, `center`, `size`의 월드 축에 정렬된 장애물 상자(AABB) 목록. 팔과 레일의 중간 이동 구간까지 충돌 모델이 포괄하는지 별도 검토한다.
 - `rail`: `origin`은 바닥의 레일 원점. `x_stroke`, `y_limits`, `z_limits`, `carriage_height`. ROS 베이스 원점은 `origin.z + carriage_height`, 각 레일 관절값은 해당 원점 기준 변위다.
 - `belt`: `start`, `length`, `yaw`; `amr_start`; `camera`: `eye`, `target`, `focal_mm`; `source_sha256`: 입력 자산 식별용 해시.
 
-현장 배치 입력만으로 팔/레일 도달·충돌·제동이 검증되는 것은 아니다. 입력 검사도 JSON 전체 스키마의 완전한 검증은 아니다. 현재 adapter는 병원 주행을 켜지 않는다.
+현장 배치 입력만으로 팔/레일 도달·충돌·제동이 검증되는 것은 아니다. 입력 단계에서 투입구·물품 크기·벨트·카메라의 유한값과 지원 축을 검사한다. 실제 USD와의 정합성이나 도달 가능성까지 보증하는 검사는 아니다. 현재 adapter는 병원 주행을 켜지 않는다.
 
 ## 검토 순서와 담당
 
@@ -33,7 +35,20 @@
 
 계획 호출은 `check_workcell_plans.py --layout <local-json> --seed <recorded-seed> --output <external-jsonl>`이다. 기본 `preferred_first`는 기존 planner의 선택지이며 새 알고리즘이 아니다. 실행에는 `PYTHONPATH=sim/standalone:src/rokey_p3_manipulation`과 PyYAML이 필요하다. 이 도구의 기본 범위는 원통 3개이고 전체 선반·모듈 검증을 대신하지 않는다.
 
-현장 배포 때 `pharmacy_stage.py --workcell-layout <local-json>`는 `--base-usd`, `--amr-combined`도 요구한다. 나머지 자산·ROS 환경은 기존 runbook을 따른다. 실제 ROS 노드가 난수 선택과 움직임을 소유한다. `run_workcell_refill_trials.py --arm-log <current-launch-log> --output <external-directory>`는 현재 노드의 계획 캐시 완료를 기다리고, 단일/단조 증가 clock을 확인한 후 goal을 순차 요청한다. 첫 실패나 홈 복귀 미확인에서 후속 goal을 중단한다. 재사용한 과거 로그를 `--arm-log`에 넣으면 안 된다.
+현장 배포 때 `pharmacy_stage.py --workcell-layout <local-json>`에는 `--base-usd`, `--amr-combined`도 필요하다. 나머지 자산·ROS 환경은 기존 runbook을 따른다. 입력 파일은 시작 때 한 번 읽는다. 런타임의 방·카메라·inventory source와 오프라인 계획은 같은 스냅샷 해시를 사용한다. 실행 중 파일을 고쳐도 이미 구성된 씬의 식별자가 바뀌지 않는다.
+
+실제 ROS 노드가 난수 선택과 움직임을 소유한다. 실행 명령은 다음과 같다. `<node-launch-unix-seconds>`는 노드 기동 직전에 기록한 UNIX 벽시계 초이며 이전 회차의 값을 쓰면 안 된다.
+
+```text
+run_workcell_refill_trials.py --arm-log <current-launch-log> \
+  --arm-start-wall <node-launch-unix-seconds> --layout <same-local-json> \
+  --output <new-external-directory>
+```
+
+기록기는 이번 기동 이후의 완료 로그, inventory 전체 칸 수, 계획 가능한 서로 다른 원통 선반 3개를 확인한다. 과거/부분 캐시나 로그의 후속 무효화·재시작 표시에서는 시작하지 않는다. 단일 clock 발행자, 최근 시각 증가, 실제 inventory와 입력 기하의 일치도 확인한다. goal 실행 중 clock 정지·역행이나 기하 변경을 발견하면 취소를 요청하고 후속 goal을 보내지 않는다. 취소 요청이 성공했다는 것만으로 로봇 정지를 보증하지 않는다.
+
+`--observe-only-seconds`는 goal 없이 기록한다. 오류/중단도 외부 `error.json`과 `results.json`에 남긴다. cache 완료 대기 1200 wall s와 goal 240 wall s는 분리하며, 노드의 기존 실행 timeout은 변경하지 않는다.
+
 
 ## 검증 상태와 한계
 
@@ -57,4 +72,4 @@
 
 `scene_v2.py`의 `plan_refill`, `_place_leg`, `checked_rail_moves`가 검토 시작점이다. 이 PR은 이 함수나 IK·속도·timeout을 수정하지 않는다. 빈월드의 상대 배치를 기준으로 원점·행정 후보를 정하고, 선반 파지부터 조제기 투입 및 빈손 복귀까지 다시 계산해야 한다. 특히 정적 목표 도달과 이송 중 충돌을 구분한다.
 
-검토자가 확인할 미완료 항목: 현재 캐시 준비 판단은 로그 문자열에 의존한다. inventory 변경 뒤 재계산 준비 상태까지 보장하지 않는다. 모듈을 포함한 모든 셀 계획, 충돌 모델 완전성, 실제 속도 상한, 재시작/복구 L3는 미완료다. 본문에 실패가 적혀 있다는 이유로 해결 완료·머지 가능으로 해석하지 않는다.
+검토자가 확인할 미완료 항목: 준비 판단은 현재 기동 시각·전체 칸 수를 대조한 로그에 의존하며 정식 ROS readiness 인터페이스는 아니다. 이후 기하가 바뀌면 진행을 중단하므로 새 기동과 재계산이 필요하다. 모듈을 포함한 모든 셀 계획, 충돌 모델 완전성, 실제 속도 상한, 재시작/복구 L3는 미완료다. 본문에 실패가 적혀 있다는 이유로 해결 완료·머지 가능으로 해석하지 않는다.

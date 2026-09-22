@@ -2,6 +2,7 @@
 
 No IK, joint streaming, attachment, inventory protocol, or speed implementation.
 """
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -35,7 +36,9 @@ def compact_body_obstacles(obstacles):
 
 
 def load(path):
-    data = json.loads(Path(path).read_text())
+    raw = Path(path).read_bytes()
+    data = json.loads(raw)
+    data['_layout_sha256'] = hashlib.sha256(raw).hexdigest()
     if data.get('version') != 1 or data.get('frame') != 'hospital_world_m_z_up':
         raise ValueError('workcell layout requires version 1 and hospital world frame')
     cells = data['cells']
@@ -65,11 +68,47 @@ def load(path):
         limits = rail[axis]
         if len(limits) != 2 or not all(math.isfinite(v) for v in limits) or not limits[0] < limits[1]:
             raise ValueError('invalid rail '+axis)
+    def vector(value, count, name, positive=False):
+        if (not isinstance(value, (list, tuple)) or len(value) != count
+                or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+                       or (positive and v <= 0) for v in value)):
+            raise ValueError('invalid '+name)
+
+    for cell in cells.values():
+        vector([cell['height']], 1, 'cell height', positive=True)
+        keys = ('diameter', 'height') if cell['type'] == 'cylinder' else ('x', 'y', 'z')
+        vector([cell['size'][key] for key in keys], len(keys), 'cell size', positive=True)
+        if cell['height'] != cell['size']['height' if cell['type'] == 'cylinder' else 'z']:
+            raise ValueError('cell height differs from size')
+    for name, point, axis in [('round', 'center', [0, 0, -1]), ('module', 'entry_center', [0, 1, 0])]:
+        target = data['targets'][name]
+        vector(target.get(point), 3, name+' target')
+        if target.get('axis') != axis:
+            raise ValueError('unsupported '+name+' target axis')
+        vector([target['depth']], 1, name+' depth', positive=True)
+    target = data['targets']['round']
+    vector([target['inner_diameter']], 1, 'round diameter', positive=True)
+    vector([target['floor_z']], 1, 'round floor')
+    if target['floor_z'] >= target['center'][2]:
+        raise ValueError('round floor must be below rim')
+    opening = data['targets']['module']['opening']
+    vector([opening['x'], opening['z']], 2, 'module opening', positive=True)
+    vector(data['belt']['start'], 3, 'belt start')
+    vector([data['belt']['length']], 1, 'belt length', positive=True)
+    vector([data['belt']['yaw']], 1, 'belt yaw')
+    vector(data['amr_start'], 2, 'AMR start')
+    camera = data['camera']
+    vector(camera['eye'], 3, 'camera eye')
+    vector(camera['target'], 3, 'camera target')
+    vector([camera['focal_mm']], 1, 'camera focal length', positive=True)
+    if math.dist(camera['eye'][:2], camera['target'][:2]) < 1e-9:
+        raise ValueError('camera view is parallel to Z-up')
     return data
 
 
 def configure(args, data):
     """Geometry only. Motion remains owned by m0609_arm_node and its defaults."""
+    args.workcell_data = data  # Immutable input snapshot for this launch; never reload during motion.
     args.scene = 'v2'
     args.amr = True
     args.mode = 'ros'
@@ -107,5 +146,5 @@ def inventory_for_planning(data):
             'origin': [*rail['origin'][:2], rail['origin'][2]+rail['carriage_height']],
             'parts': layout_v2.rail_parts(rail['origin'], rail['x_stroke'], rail['y_limits'], .05,
                                          rail['carriage_height'], lift_travel=rail['z_limits'][1])})
-    message['source'] = 'hospital_workcell:'+data['source_sha256']
+    message['source'] = 'hospital_workcell:'+data['_layout_sha256']
     return message

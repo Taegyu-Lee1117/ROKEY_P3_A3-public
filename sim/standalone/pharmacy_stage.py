@@ -445,7 +445,7 @@ def room(args):
     """All static boxes, shelf cell centres, inlet centres, and the belt start, from the arguments."""
     if getattr(args, "workcell_layout", None):
         from p3sim import workcell_layout
-        return workcell_layout.room(args, workcell_layout.load(args.workcell_layout))
+        return workcell_layout.room(args, args.workcell_data)
     v2 = None
     if getattr(args, "scene", "v1") == "v2":
         shelf, v2_cells = layout_v2.shelves(V2)
@@ -1001,8 +1001,7 @@ def run(args):
         if args.view != "none":  # after reset so nothing moves the camera back; the user can orbit freely after
             eye, target = views.view(args.scene, args.view)
             if args.workcell_layout:
-                from p3sim import workcell_layout
-                camera = workcell_layout.load(args.workcell_layout)['camera']
+                camera = args.workcell_data['camera']
                 eye, target = camera['eye'], camera['target']
             try:
                 from isaacsim.core.utils.viewports import set_camera_view
@@ -1833,8 +1832,7 @@ def run(args):
                                           bridge.stamp(sim_clock["last"]),
                                           rail=v2_rail_info(args))
             if args.workcell_layout:
-                message['source'] = 'hospital_workcell:'+hashlib.sha256(
-                    Path(args.workcell_layout).read_bytes()).hexdigest()
+                message['source'] = 'hospital_workcell:'+args.workcell_data['_layout_sha256']
             arm_ros.publish_inventory(json.dumps(message, separators=(",", ":")))
             log(f"refill_ros inventory present={sum(present.values())}/{len(present)} "
                 f"last_release={ros_refill.get('last_release')}")

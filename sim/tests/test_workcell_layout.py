@@ -19,11 +19,14 @@ def fixture():
                 'surface': [float(i), 1., .5], 'height': .12 if col == 0 else .14,
                 'size': {'diameter': .07, 'height': .12} if col == 0 else {'x': .06, 'y': .10, 'z': .14}}
     return {'version': 1, 'frame': 'hospital_world_m_z_up', 'cells': cells,
-            'source_sha256': 'test', 'targets': {'round': {}, 'module': {}}, 'obstacles': [],
+            'source_sha256': 'test', 'targets': {'round': {'center': [0., 1., 1.], 'axis': [0, 0, -1],
+                        'depth': .2, 'floor_z': .8, 'inner_diameter': .2},
+                        'module': {'entry_center': [1., 1., 1.], 'axis': [0, 1, 0],
+                                   'depth': .2, 'opening': {'x': .2, 'z': .2}}}, 'obstacles': [],
             'rail': {'origin': [0., 0., 0.], 'x_stroke': 20., 'y_limits': [-.1, .33],
                      'z_limits': [0., 1.1], 'carriage_height': .25},
             'belt': {'start': [-1., 0., .5], 'length': 1.6, 'yaw': -1.57},
-            'amr_start': [2., 2.]}
+            'amr_start': [2., 2.], 'camera': {'eye': [0., -2., 2.], 'target': [0., 0., 0.], 'focal_mm': 20.}}
 
 
 class WorkcellTests(unittest.TestCase):
@@ -61,6 +64,30 @@ class WorkcellTests(unittest.TestCase):
         self.assertTrue(all(c['present'] for c in message['cells']))
         self.assertEqual(message['cells'][0]['pose']['xyz'][2], .56)
         self.assertEqual(W.room(args, data)['v2']['cells'], data['cells'])
+
+    def test_rejects_inlets_dimensions_and_camera_before_isaac(self):
+        for change in [lambda d: d['targets'].update(round={}),
+                       lambda d: d['cells']['shelf_0/r0c0'].update(height=-1),
+                       lambda d: d['targets']['module'].update(axis=[1, 0, 0]),
+                       lambda d: d['camera'].update(focal_mm=float('nan'))]:
+            with self.subTest(change=change):
+                data = fixture()
+                change(data)
+                with self.assertRaises((ValueError, KeyError)):
+                    self.load(data)
+
+    def test_launch_snapshot_survives_file_change_and_matches_offline_source(self):
+        import pharmacy_stage
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'layout.json'
+            path.write_text(json.dumps(fixture()))
+            args = pharmacy_stage.parse_args(['--workcell-layout', str(path), '--base-usd', 'base.usda',
+                                              '--amr-combined', 'amr.usd'])
+            before = pharmacy_stage.room(args)
+            source = W.inventory_for_planning(args.workcell_data)['source']
+            path.write_text('{}')
+            self.assertEqual(pharmacy_stage.room(args), before)
+            self.assertEqual(source, 'hospital_workcell:'+args.workcell_data['_layout_sha256'])
 
     def test_rejects_duplicate_kind_and_nonfinite_geometry(self):
         data = fixture()

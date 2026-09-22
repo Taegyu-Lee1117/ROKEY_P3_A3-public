@@ -6,6 +6,7 @@ The arm node owns random selection, planning and all motion. This is a client on
 """
 import argparse
 import json
+import re
 from pathlib import Path
 import time
 
@@ -16,7 +17,16 @@ def main():
     parser.add_argument('--observe-only-seconds', type=float, default=0., help='Record only; send no goals')
     parser.add_argument('--arm-log', type=Path, required=False,
                         help='Current launch log: wait for the existing node to finish its plan cache')
+    parser.add_argument('--arm-start-wall', type=float, help='Recorded UNIX wall time immediately before node launch')
+    parser.add_argument('--layout', type=Path, help='Exact local layout JSON used by this stage')
     args = parser.parse_args()
+    if args.observe_only_seconds < 0:
+        parser.error('--observe-only-seconds must be nonnegative')
+    if not args.observe_only_seconds and not all((args.arm_log, args.arm_start_wall, args.layout)):
+        parser.error('motion trials require --arm-log, --arm-start-wall and --layout')
+    from p3sim import trial_preflight, workcell_layout
+    expected = (trial_preflight.geometry_key(workcell_layout.inventory_for_planning(workcell_layout.load(args.layout)))
+                if args.layout else None)
     args.output.mkdir(parents=True, exist_ok=False)
     import rclpy
     from rclpy.action import ActionClient
@@ -31,18 +41,32 @@ def main():
     node = rclpy.create_node('hospital_practice_recorder')
     stream = (args.output/'events.jsonl').open('x')
     inventory = {}
+    inventory_wall = None
+    selected_cell = None
+    used_cells = set()
     clock_samples = []
+    last_advance_wall = None
+    running_trial = False
     home_samples = []
 
     def record(topic, message):
+        nonlocal last_advance_wall, inventory_wall, selected_cell
         payload = message_to_ordereddict(message)
         stream.write(json.dumps({'wall': time.time(), 'topic': topic, 'message': payload})+'\n')
         stream.flush()
         if topic == '/m0609/shelf/inventory':
+            inventory_wall = time.monotonic()
             inventory.clear()
             inventory.update(json.loads(message.data))
+        if topic == 'feedback':
+            match = re.search(r'\bplan cell=(\S+)', message.feedback.phase)
+            if match:
+                selected_cell = match.group(1)
         if topic == '/clock':
-            clock_samples.append(message.clock.sec+message.clock.nanosec/1e9)
+            stamp = message.clock.sec+message.clock.nanosec/1e9
+            if not clock_samples or stamp > clock_samples[-1]:
+                last_advance_wall = time.monotonic()
+            clock_samples.append(stamp)
         if topic == '/m0609/arm/at_home':
             home_samples.append((time.monotonic(), message.data))
 
@@ -60,15 +84,26 @@ def main():
         subscriptions.append(node.create_subscription(msg_type, topic, lambda msg, t=topic: record(t, msg), sensor_qos))
     client = ActionClient(node, Refill, '/m0609/refill')
 
-    def wait(future, seconds):
+    def check_live():
+        if not inventory or trial_preflight.geometry_key(inventory) != expected:
+            raise RuntimeError('live inventory differs from the captured layout; restart and replan')
+        problem = trial_preflight.clock_problem(clock_samples, node.count_publishers('/clock'),
+                                                time.monotonic(), last_advance_wall)
+        if problem:
+            raise RuntimeError(problem)
+
+    def wait(future, seconds, monitor=True):
         deadline = time.monotonic()+seconds
         while not future.done() and time.monotonic() < deadline:
             rclpy.spin_once(node, timeout_sec=.1)
+            if running_trial and monitor:
+                check_live()
         if not future.done():
             raise TimeoutError(f'ROS operation timed out after {seconds} wall seconds')
         return future.result()
 
     results = []
+    (args.output/'results.json').write_text('[]\n')
     try:
         if args.observe_only_seconds:
             deadline = time.monotonic()+args.observe_only_seconds
@@ -77,21 +112,28 @@ def main():
             return
         if not client.wait_for_server(timeout_sec=20.):
             raise TimeoutError('Refill action server unavailable')
-        if args.arm_log:
-            deadline = time.monotonic()+1200.
-            while 'v2 계획 캐시:' not in args.arm_log.read_text():
-                if time.monotonic() >= deadline:
-                    raise TimeoutError('Arm plan cache did not finish within 1200 wall seconds')
-                rclpy.spin_once(node, timeout_sec=.1)
-            print('PLAN_CACHE_READY', flush=True)
+        deadline = time.monotonic()+1200.
+        while (not inventory or not trial_preflight.cache_ready(
+                args.arm_log.read_text(), args.arm_start_wall, inventory)):
+            if time.monotonic() >= deadline:
+                raise TimeoutError('Current arm plan cache did not finish within 1200 wall seconds')
+            rclpy.spin_once(node, timeout_sec=.1)
+        (args.output/'preflight.json').write_text(json.dumps({
+            'arm_start_wall': args.arm_start_wall, 'ready_wall': time.time(),
+            'layout_source': inventory['source'], 'cells': len(inventory['cells']),
+            'mode': 'cache checked; live clock and geometry checked before each goal'}, indent=2)+'\n')
+        print('PLAN_CACHE_READY', flush=True)
         deadline = time.monotonic()+3.
         while time.monotonic() < deadline:
             rclpy.spin_once(node, timeout_sec=.1)
-        if node.count_publishers('/clock') != 1 or len(clock_samples) < 2:
-            raise RuntimeError('Practice requires exactly one live /clock publisher')
-        if any(b < a for a, b in zip(clock_samples, clock_samples[1:], strict=False)):
-            raise RuntimeError('Simulation clock moved backwards before the trial')
+        check_live()
+        running_trial = True
         for attempt in range(1, 4):
+            check_live()
+            if not home_samples or not home_samples[-1][1] or time.monotonic()-home_samples[-1][0] > 1.:
+                raise RuntimeError('fresh home observation required before a goal')
+            selected_cell = None
+            goal_started = time.monotonic()
             goal = Refill.Goal(item_id='drug-amox', slot=0)
             print(f'TRIAL_BEGIN {attempt}', flush=True)
             handle = wait(client.send_goal_async(goal, feedback_callback=lambda msg: record('feedback', msg)), 15.)
@@ -99,24 +141,43 @@ def main():
                 raise RuntimeError('Refill goal rejected')
             try:
                 response = wait(handle.get_result_async(), 240.)
-            except TimeoutError:
-                wait(handle.cancel_goal_async(), 10.)
+            except (TimeoutError, RuntimeError):
+                try:
+                    wait(handle.cancel_goal_async(), 10., monitor=False)
+                except (TimeoutError, RuntimeError) as cancel_error:
+                    (args.output/'cancel-error.txt').write_text(str(cancel_error)+'\n')
                 raise
             result_time = time.monotonic()
             while time.monotonic()-result_time < 5.:
                 rclpy.spin_once(node, timeout_sec=.1)
-                if home_samples and home_samples[-1][0] >= result_time and home_samples[-1][1]:
+                release = inventory.get('last_release') or {}
+                if (home_samples and home_samples[-1][0] >= result_time and home_samples[-1][1]
+                        and inventory_wall is not None and inventory_wall >= goal_started
+                        and selected_cell is not None and release.get('cell') == selected_cell
+                        and release.get('target') == 'round'):
                     break
             home = bool(home_samples and home_samples[-1][0] >= result_time and home_samples[-1][1])
+            release = inventory.get('last_release') or {}
+            release_matched = bool(selected_cell and release.get('cell') == selected_cell
+                                   and release.get('target') == 'round'
+                                   and inventory_wall is not None and inventory_wall >= goal_started)
+            repeated = selected_cell in used_cells
+            used_cells.add(selected_cell)
             row = {'attempt': attempt, 'status': response.status,
                    'result': message_to_ordereddict(response.result),
-                   'last_release': inventory.get('last_release'), 'home_observed': home}
+                   'last_release': inventory.get('last_release'), 'home_observed': home,
+                   'selected_cell': selected_cell, 'release_matched': release_matched, 'repeated_cell': repeated}
             results.append(row)
             print(json.dumps(row), flush=True)
             (args.output/'results.json').write_text(json.dumps(results, indent=2)+'\n')
             # Do not hide a failed motion by issuing another goal before inspection.
-            if not response.result.success or not home:
+            if not response.result.success or not home or not release_matched or repeated:
                 break
+    except BaseException as error:
+        (args.output/'error.json').write_text(json.dumps({
+            'error': type(error).__name__, 'message': str(error), 'completed_results': len(results),
+            'wall': time.time()}, indent=2)+'\n')
+        raise
     finally:
         stream.close()
         client.destroy()
