@@ -12,7 +12,8 @@ def item_bounds(position, orientation, size):
                 (2*(x*y+z*w), 1-2*(x*x+z*z), 2*(y*z-x*w)),
                 (2*(x*z-y*w), 2*(y*z+x*w), 1-2*(x*x+y*y)))
     half = [sum(abs(rotation[i][j])*size[j]/2 for j in range(3)) for i in range(3)]
-    return [p-h for p, h in zip(position, half, strict=True)], [p+h for p, h in zip(position, half, strict=True)]
+    return ([float(p-h) for p, h in zip(position, half, strict=True)],
+            [float(p+h) for p, h in zip(position, half, strict=True)])
 
 
 def terminal_status(position, orientation, size, surface, direction, edge_margin, height_tolerance):

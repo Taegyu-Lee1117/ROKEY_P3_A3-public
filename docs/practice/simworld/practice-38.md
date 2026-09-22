@@ -7,7 +7,7 @@
 | 환경 | #484 병원 + #485 원형 조제기(#496 반영) |
 | 실행 코드 | `4f6e049005e4ada12f361960a53db09192c7fa79` 위 `feat/hospital-single-amr` 미커밋 변경으로 probe01–04 실행. 최종 SHA L3로 간주하지 않음 |
 | 상태 | 진행 중. 전체 루프 미실행, 벨트 끝단 도달 판정 정정 필요 |
-| 원본 | master02 외부 `markle_tmp/m2-hospital-conveyor-probe-01` ~ `-04`, `m2-original-intakes-practice-01` |
+| 원본 | master02 외부 `markle_tmp/m2-hospital-conveyor-probe-01`부터 `-04`까지, `m2-original-intakes-practice-01` |
 
 이 문서는 실습 관찰·중간 인계 기록이다. frozen protocol의 합격 evidence가 아니다. 기존 실습37과 원본 결과 파일은 수정하지 않는다.
 
