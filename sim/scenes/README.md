@@ -113,7 +113,7 @@ World0 조제실을 붙일 때 사용하는 배치 기준은 다음과 같다.
 | 보충구 1차 결합 앵커 | `(-3.4575, 9.6707, 1.3302)` | 조제기 bound의 `+X` 면 중앙. World0 보충구 중심을 이 점에 맞춘다 |
 | 레일 배치 측 | `y < 9.0399` | 조제기 bound의 `-Y` 측에 두고, World0 `rail_x`를 map X축과 평행하게 둔다 |
 
-보충구 앵커는 전체 visual bound 면의 중앙을 사용한 1차 조립 좌표다. 조제기 메시에는 투입구 의미 prim과 collision이 없으므로 최종 간격과 높이는 합성 후 viewport 및 collision 검증으로 확정한다. 레일과 조제기 사이 clearance도 아직 결정하지 않았으므로 `y=9.0399`를 레일 중심 좌표로 사용하지 않는다. 이 표는 실행 설정이 아니다. `hospital-v2`는 여기로 조제실을 옮기지 않는다. 간격을 재는 절차는 [조제기 앵커 측정](../../docs/runbooks/hospital-dispenser-anchor-measure.md)이다. 재기 전에 원점이나 `zones.yaml`을 이 숫자로 고치지 않는다.
+보충구 앵커는 전체 visual bound 면의 중앙을 사용한 1차 조립 좌표다. 조제기 메시에는 투입구 의미 prim과 collision이 없으므로 최종 간격과 높이는 합성 후 viewport 및 collision 검증으로 확정한다. 레일과 조제기 사이 clearance도 아직 결정하지 않았으므로 `y=9.0399`를 레일 중심 좌표로 사용하지 않는다.
 
 현재 hospital_main 씬에는 그 슬롯과 수납통이 아직 없다. 테스트 World0의 의도값은 다음과 같지만 map 좌표가 아니므로 그대로 zone 값으로 쓰면 안 된다.
 
