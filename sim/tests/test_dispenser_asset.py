@@ -82,7 +82,7 @@ class DispenserAssetTest(unittest.TestCase):
             op.Set(Gf.Vec3d(.3, -.1, 0))
             xf.SetXformOpOrder([op, *[x for x in xf.GetOrderedXformOps() if x != op]])
             stage.GetRootLayer().Save()
-            with self.assertRaisesRegex(AssertionError, 'geometry/anchor transform override'):
+            with self.assertRaisesRegex(ValueError, 'geometry/anchor transform override'):
                 check_scene(ASSET, path, '/Placed')
 
     def test_scene_scaling_is_rejected(self):
@@ -91,8 +91,56 @@ class DispenserAssetTest(unittest.TestCase):
             stage, path = self.scene(directory)
             UsdGeom.Xformable(stage.GetPrimAtPath('/Placed')).AddScaleOp().Set(Gf.Vec3f(2, 2, 2))
             stage.GetRootLayer().Save()
-            with self.assertRaisesRegex(AssertionError, 'must not scale/shear'):
+            with self.assertRaisesRegex(ValueError, 'must not scale/shear'):
                 check_scene(ASSET, path, '/Placed')
+
+    def test_live_session_override_is_rejected_without_saving(self):
+        from pxr import Gf, UsdGeom
+        from sim.standalone.p3sim.dispenser_reference import check_live_scene
+        with tempfile.TemporaryDirectory() as directory:
+            stage, path = self.scene(directory)
+            stage.SetEditTarget(stage.GetSessionLayer())
+            xf = UsdGeom.Xformable(stage.GetPrimAtPath('/Placed/Inlets/PillSupport'))
+            xf.AddTranslateOp(opSuffix='local').Set(Gf.Vec3d(.3, -.1, 0))
+            with self.assertRaisesRegex(ValueError, 'geometry/anchor transform override'):
+                check_live_scene(ASSET, stage, '/Placed')
+
+    def test_hospital_loader_checks_before_returning_to_physics_caller(self):
+        from pxr import Gf, Usd, UsdGeom
+        from sim.standalone.p3sim.base_scene import add_base_scene
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'hospital.usda'
+            source = Usd.Stage.CreateNew(str(path))
+            world = UsdGeom.Xform.Define(source, '/World')
+            source.SetDefaultPrim(world.GetPrim())
+            dispenser = UsdGeom.Xform.Define(source, '/World/IntegratedDispenser')
+            dispenser.GetPrim().GetReferences().AddReference(str(ASSET))
+            dispenser.AddTranslateOp().Set(Gf.Vec3d(3, 5, 0))
+            source.GetRootLayer().Save()
+            good = Usd.Stage.CreateInMemory()
+            report = add_base_scene(good, str(path), (0, 0, 0, 0))
+            self.assertEqual(len(report['dispenser_checks']), 1)
+            self.assertEqual(report['dispenser_checks'][0]['scene_geometry'], 'PASS')
+            xf = UsdGeom.Xformable(source.GetPrimAtPath('/World/IntegratedDispenser/Inlets/PillSupport'))
+            xf.AddTranslateOp(opSuffix='local').Set(Gf.Vec3d(.3, -.1, 0))
+            source.GetRootLayer().Save()
+            with self.assertRaisesRegex(ValueError, 'geometry/anchor transform override'):
+                add_base_scene(Usd.Stage.CreateInMemory(), str(path), (0, 0, 0, 0))
+
+    def test_hospital_deactivation_cannot_bypass_reference_check(self):
+        from pxr import Usd, UsdGeom
+        from sim.standalone.p3sim.base_scene import add_base_scene
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'hospital.usda'
+            source = Usd.Stage.CreateNew(str(path))
+            world = UsdGeom.Xform.Define(source, '/World')
+            source.SetDefaultPrim(world.GetPrim())
+            dispenser = UsdGeom.Xform.Define(source, '/World/IntegratedDispenser')
+            dispenser.GetPrim().GetReferences().AddReference(str(ASSET))
+            source.GetRootLayer().Save()
+            with self.assertRaisesRegex(ValueError, 'missing/inactive'):
+                add_base_scene(Usd.Stage.CreateInMemory(), str(path), (0, 0, 0, 0),
+                               deactivate=['IntegratedDispenser'])
 
 
 if __name__ == '__main__':

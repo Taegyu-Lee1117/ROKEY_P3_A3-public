@@ -63,47 +63,18 @@ def check(asset, metadata):
 
 
 def check_scene(asset, scene_file, prim_path):
-    """Compare a saved scene's composed geometry to the reference, allowing rigid root placement only."""
-    from pxr import Usd, UsdGeom
-    reference = Usd.Stage.Open(str(asset.resolve()))
+    from pxr import Usd
+    # Direct CLI execution has tools/ on sys.path, rather than the repository root.
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from sim.standalone.p3sim.dispenser_reference import check_live_scene
     scene = Usd.Stage.Open(str(scene_file.resolve()))
-    root = scene.GetPrimAtPath(prim_path)
-    assert root and root.IsActive(), 'scene dispenser missing/inactive'
-    source_root = reference.GetDefaultPrim()
-    source_cache, scene_cache = UsdGeom.XformCache(), UsdGeom.XformCache()
-    root_matrix = scene_cache.GetLocalToWorldTransform(root)
-    for i in range(3):
-        for j in range(3):
-            dot = sum(root_matrix[i, k]*root_matrix[j, k] for k in range(3))
-            assert math.isclose(dot, float(i == j), abs_tol=1e-7), 'root placement must not scale/shear the asset'
-    assert math.isclose(root_matrix.GetDeterminant(), 1., abs_tol=1e-7), 'root reflection is not allowed'
-    inverse = root_matrix.GetInverse()
-    geometry_count = 0
-    for prim in Usd.PrimRange(source_root):
-        relative = prim.GetPath().MakeRelativePath(source_root.GetPath())
-        actual = scene.GetPrimAtPath(root.GetPath().AppendPath(relative))
-        assert actual and actual.IsActive() and actual.GetTypeName() == prim.GetTypeName(), (
-            str(relative)+' missing/type')
-        if not (prim.IsA(UsdGeom.Gprim) or '/Anchors/' in str(prim.GetPath())):
-            continue
-        expected = source_cache.GetLocalToWorldTransform(prim)
-        measured = scene_cache.GetLocalToWorldTransform(actual)*inverse
-        assert all(abs(expected[i, j]-measured[i, j]) < 1e-7 for i in range(4) for j in range(4)), (
-            str(relative)+' geometry/anchor transform override')
-        for name in ('points', 'faceVertexCounts', 'faceVertexIndices', 'size', 'radius', 'height', 'axis'):
-            attribute = prim.GetAttribute(name)
-            if attribute:
-                other = actual.GetAttribute(name)
-                assert other and attribute.Get() == other.Get(), str(relative)+' shape override: '+name
-        if prim.IsA(UsdGeom.Imageable):
-            assert UsdGeom.Imageable(prim).ComputeVisibility() == UsdGeom.Imageable(actual).ComputeVisibility(), (
-                str(relative)+' visibility override')
-        geometry_count += 1
-    expected_paths = {str(p.GetPath().MakeRelativePath(source_root.GetPath())) for p in Usd.PrimRange(source_root)}
-    actual_paths = {str(p.GetPath().MakeRelativePath(root.GetPath())) for p in Usd.PrimRange(root)}
-    assert expected_paths == actual_paths, 'extra/missing prims below scene dispenser'
-    return {'saved_scene_geometry': 'PASS', 'checked_prims': geometry_count,
-            'live_unsaved_session': 'NOT_CHECKED'}
+    if scene is None:
+        raise ValueError('scene could not be opened')
+    result = check_live_scene(asset, scene, prim_path)
+    result['saved_scene_geometry'] = result.pop('scene_geometry')
+    result['live_unsaved_session'] = 'NOT_CHECKED'
+    return result
 
 
 def main():
