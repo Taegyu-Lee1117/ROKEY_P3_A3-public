@@ -44,7 +44,7 @@ GitHub hosted CI는 GPU나 마스터 PC에 접속하지 않으며 artifact 원�
 
 | 워크플로 | job | 무엇 |
 | --- | --- | --- |
-| `harness.yml`(Evidence harness) | Repository and evidence checks | `check_repository.py`, `tests/` unittest, `sim/` 가 바뀌면 `sim/tests/` unittest(Isaac·ROS 없이). Ready·main 은 usd-core 한 패스, Draft 는 일반 python3 한 패스. `evidence.py validate --base` |
+| `harness.yml`(Evidence harness) | Repository and evidence checks | `check_repository.py`, `tests/` unittest. `sim/`이 바뀌면 `sim/tests/`(Isaac·ROS 없이). Ready·main은 usd-core 한 패스, Draft는 일반 python3 한 패스. `evidence.py validate --base` |
 | | Python lint (ruff) | `ruff check .`(설정 `ruff.toml`) |
 | `ci.yml`(CI) | Changed paths | 아래 `ci_changed_paths.py` 로 colcon 을 돌릴지 정한다 |
 | | L1 · L2 (colcon build + test) | `ros:jazzy-ros-base-noble` 컨테이너에서 `colcon build`·`colcon test`(#129, setup-ros 대신). `ros=false` 이거나 Draft 면 건너뛴다 |
@@ -73,10 +73,9 @@ git diff --name-only "$BASE" "$HEAD" | python3 tools/ci_changed_paths.py
     예: #128(sim/ 7개만 바꿈)이 colcon 을 탔다. #118 뒤 PR run 가운데 이 구멍으로 헛돈 것이 적어도 2 PR·8 run·37.8 분이었다.
 - 판정
   - 바뀐 파일이 전부 colcon 이 읽지 않는 경로(어디든 `*.md`, `docs/`, `inbox/`, `sim/`, `web/`, `tests/`, 이슈·PR 틀, `CODEOWNERS`)면 `ros=false` 다.
-  - `sim/` 또는 `.github/workflows/harness.yml` 이 있으면 `sim=true` 와 `usd=true`. 그 밖(문서·src·web)은 둘 다 false.
-  - 문서·실습 사진(`docs/`·`inbox/`·`*.md`·이미지)만이면 `unit=false`·`lint=false`. `check_repository.py` 는 그대로 돈다.
-  - `tools/`·`experiments/`·`schemas/` 는 COLCON_IGNORE 여도 bringup L2 가 읽어서 Ready 에서 colcon 을 태운다.
-  - Draft PR 의 colcon 과 usd-core 설치는 워크플로가 생략한다. 경로 판정 값은 그대로 둔다.
+  - `sim/` 또는 `.github/workflows/harness.yml`이 있으면 `sim=true`와 `usd=true`. 문서·src·web만이면 둘 다 false.
+  - 문서·실습 사진만이면 `unit=false`·`lint=false`. `check_repository.py`는 그대로 돈다.
+  - `tools/`·`experiments/`·`schemas/`는 Ready에서 colcon을 태운다. Draft의 colcon과 usd-core 설치는 워크플로가 생략한다. 경로 판정 값은 그대로다.
 - 근거는 파일 docstring, 테스트는 `tests/test_ci_changed_paths.py`(#128 모양의 임시 git 저장소로 기준 고르기를 본다).
 
 로컬에서 PR 의 판정을 미리 볼 때는 PR 자신의 변경만 넣는다.
