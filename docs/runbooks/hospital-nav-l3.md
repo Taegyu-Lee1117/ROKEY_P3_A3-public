@@ -1,11 +1,12 @@
 # 병원 씬 주행 v0 — PDF 기대 경로 셋 (L3 런북)
 
 기준: 브랜치 `feat/sim-hospital-nav-anchors`(이 문서와 같은 PR). 장면: `sim/scenes/hospital_navigationv1.usda`.
-지도·앵커·구역·경로는 이 PR 에서 USD 로 만든 것이고 **Isaac 에서 돈 적이 없다**(L3 미실행).
+**Isaac 에서 돈 적이 없다**(L3 미실행). 지도·앵커·구역·경로는 이 PR에서 USD로 만든 것이다.
 
-> **한계.** 지도는 USD **렌더 기하**로 만든 것이다(Isaac PhysX 충돌 기반 생성기와 대조 미실행).
-> 정차 자세의 팔 도달은 표준 UR5 DH 로 IK 만 풀었다(경로 충돌 미확인). 주행은 고정 경로 추종(waypoints)이고
-> Nav2·AMCL·라이다는 쓰지 않는다. 합본 자산에는 라이다·손목 카메라가 없다(#408 6.5절).
+> **한계.** 지도는 USD **렌더 기하**로 만든 것이다. Isaac PhysX 충돌 기반 생성기와는 대조하지 않았다.
+> 정차 자세의 팔 도달은 표준 UR5 DH로 IK만 풀었다. 경로 충돌은 안 봤다.
+> 주행은 고정 경로 추종(waypoints)이다. Nav2·AMCL·라이다는 쓰지 않는다.
+> 합본 자산에는 라이다·손목 카메라가 없다(#408 6.5절).
 
 ## 1. 무엇을 보나
 
@@ -18,9 +19,10 @@
 | 1: A4 → D4 | `dock_4` → `bed_a4`(D4) | C1 병실 북쪽 문 |
 | 복귀 | `dock_1` | |
 
-PDF 표시와 zone 이름: A1–A4 = `dock_1`–`dock_4`(적재 `load` = A1 자리), B = `station_a`,
-D1–D4 = `bed_a1`–`bed_a4`, D5–D10 = `bed_b1`–`bed_b6`. C1·C2 는 zone 이 아니라 경로의 경유점이다.
-**D3(`bed_a3`)는 없다** — 협탁이 없고 그 자리에 보급 카트·의자가 있다(씬 수정 필요).
+**D3(`bed_a3`)는 없다.** 협탁이 없고 그 자리에 보급 카트·의자가 있다. 씬 수정이 필요하다.
+PDF와 zone 이름은 이렇게 맞춘다. A1–A4 = `dock_1`–`dock_4`. 적재 `load`는 A1 자리다.
+B = `station_a`. D1–D4 = `bed_a1`–`bed_a4`. D5–D10 = `bed_b1`–`bed_b6`.
+C1·C2는 zone이 아니라 경로의 경유점이다.
 
 ## 2. 기동
 
@@ -44,10 +46,11 @@ for z in station_a dock_3 bed_b1 dock_4 bed_a4 dock_1; do
 done
 ```
 
-`--amr-start` 는 `zones.hospital.yaml` 의 `dock_1` (x, y) 다(`dock_origin_tf` 가 그 자리로 `map → amr_1/odom` 을 낸다).
-AMR 은 yaw 0 으로 서고, `dock_1` 의 yaw(−90°)는 첫 복귀 때 맞춘다.
-`--no-room` 이어도 스테이지의 벨트(빈월드 자리, x 1.35–2.95·y 1.0·z 0.75)는 만들어진다 — 로비에 남지만
-경로에서 가장 가까운 곳이 2.0 m 떨어져 있다(작전이 계산). 병원 컨베이어와의 통합은 다음 단계다.
+`--amr-start`는 `zones.hospital.yaml`의 `dock_1` (x, y)다. `dock_origin_tf`는 그 자리에 `map → amr_1/odom`을 내는 TF다.
+AMR은 yaw 0으로 선다. `dock_1`의 yaw(−90°)는 첫 복귀 때 맞춘다.
+병원 컨베이어와의 통합은 다음 단계다. `--no-room`이어도 스테이지 벨트는 만들어진다.
+빈월드 자리, x 1.35–2.95·y 1.0·z 0.75다. 로비에 남는다. 경로에서 가장 가까운 곳은 2.0 m다.
+이 숫자는 작전 세션이 계산한 값이다.
 
 ## 3. 판정선 (결과를 보기 전에 고정)
 
