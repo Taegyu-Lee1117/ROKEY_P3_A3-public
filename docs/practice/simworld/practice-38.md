@@ -155,3 +155,16 @@ probe11 실행 SHA `79a2fbe0d245e20c4e84dcd9faf0bcd5d0cae6c0`. 경사 34.49도 �
 - 재개 파일: master02 외부 `markle_tmp/m2-hospital-conveyor-probe-11/probe-review.usda`. 재개방 검사: Cube 338, Cylinder 1012, 경사판 존재. 준비 장면이며 마지막 물리 상태 파일은 아니다.
 - 원본/입력 56개 해시 색인: `markle_tmp/m2-original-intakes-practice-01/artifact-manifest.json`, SHA-256 `5041bb5414388206265463647472c4fd8ca3559ffce5b2cc312fc74da63620c3`. 실패·중단 회차는 삭제/덮어쓰지 않았다.
 - 녹화: `markle_tmp/m2-hospital-single-amr-01/screen-from-user-request.mkv`, 1725414806 bytes, SHA-256 `5ff6412686444d9b7d194b3fa5b3b327b5584c342a70f33d77a4b80a8be9b26b`. 요청 이후부터 probe11 결과 확인까지 녹화 후 정상 EOS로 파일을 종료했다. 요청 이전 영상은 없다. 시작 메타데이터를 수정하지 않고 `recording-final.json`과 `recording-media-check.json`에 종료·컨테이너 확인을 별도로 남겼다.
+
+## 녹화 보완과 마지막 재현 — probe12/13
+
+전체 데스크톱 원본에는 다른 앱이 덮은 구간이 있다. 별도 Isaac 창 녹화를 시도한 probe12는 실습 자체에서 동일한 90 sim s timeout을 재현했지만, 창 초기화 중 MIT-SHM BadMatch로 녹화기가 종료돼 영상은 0 bytes였다. **이 파일을 녹화 증거로 사용하지 않는다.** 실패 로그도 보존했다.
+
+probe13은 같은 코드 `b6af054`·같은 입력으로 창이 완전히 열린 뒤 0.05 sim s에서 프로세스를 잠시 멈추고, 녹화 파일에 실제 인코딩 프레임이 생긴 것을 확인한 후 재개했다. 물리 코드/입력 변경 없이 같은 위치에서 90.000 sim s timeout을 다시 확인했다. 준비 단계의 잠깐 정지와 물리 시간/벽시계를 구분한다.
+
+- 검토 영상: `markle_tmp/m2-hospital-conveyor-probe-13/20260922-practice38-outlet-stall.mp4`
+- 길이 53.129초, 1440×900, 15 fps. 이는 벽시계 영상 길이이며 90 sim s와 같은 단위가 아니다. 실시간 속도와 동일한 실행이라고 주장하지 않는다.
+- 16311901 bytes, SHA-256 `7c60ae330ae8a5c93c523e8c9b6cbf997585e3329ca20134c033af649d74e5f3`. 원본 MKV도 보존하고 MP4는 재인코딩 없이 remux했다. 최종 프레임을 실제 디코딩해 Isaac 출구 화면임을 확인했다.
+- 추가 원본 8개 색인: `markle_tmp/m2-hospital-conveyor-probe-13/artifact-manifest.json`, SHA-256 `3f96aedcf9a79344b5e7706506c4a0d4d47e2d850ca8dd2c9077b192fa800ca8`. 앞선 56개 색인은 수정하지 않았다.
+
+**최종 인계:** 배출 문제 미해결, 전체 루프 미실행. PR #500 Draft에서 접촉·충돌/재질 원인 검토와 최소 수정이 다음 작업이다. 현재 마지막 실패 장면은 Isaac에 남아 있고, 녹화 두 건은 정상 종료해 저장했다. 추가 실습을 시작할 때 새 영상/새 run 폴더를 만든다.
