@@ -168,6 +168,7 @@ PRESETS = {
     # 합본이 팔을 들고 오므로 받침대 UR5 는 안 생긴다(검사가 --amr-combined 를 요구한다).
     "hospital-full": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 0.0,
                       "rail_drive": VERIFIED_RAIL_DRIVE, "scene": "v2", "view": "overview",
+                      "hospital_decor": True,
                       "render_every": 2,
                       "hospital_full": True, "ur5": True, "amr": True,
                       "pharmacy_origin": [0.0, 0.0, 0.0, 0.0],
@@ -181,6 +182,7 @@ PRESETS = {
     # 그대로 통과했다. 부드러운 드라이브가 레일을 얼마나 밀리게 하는지는 아래 `rail_follow` 줄이 잰다.
     "hospital": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 0.0,
                  "rail_drive": VERIFIED_RAIL_DRIVE, "scene": "v2", "view": "overview",
+                 "hospital_decor": True,
                  "render_every": 2,
                  "hospital_full": True, "ur5": True, "amr": True,
                  "pharmacy_origin": [0.0, 0.0, 0.0, 0.0],
@@ -450,6 +452,10 @@ def build_parser():
     parser.add_argument("--patient-plates", action="store_true",
                         help="hospital: a visual-only plate with the pt-<patient> QR on each bedside table "
                              "(needs --zones-file, --order-pool, --qr-dir). Authentication stays on the truth sensor")
+    parser.add_argument("--hospital-decor", action=argparse.BooleanOptionalAction, default=False,
+                        help="hospital: floor guide lines, stop bays and name plates (visual only, on the floor so "
+                             "the RTX lidar never sees them). On in the hospital presets; --no-hospital-decor "
+                             "turns it off")
     parser.add_argument("--m0609-hand-camera", action="store_true",
                         help="colour camera that follows M0609 link_6 (mount from #520, not checked on the M0609) "
                              "and publishes /m0609/hand_camera/image_raw,camera_info (frame m0609/hand_camera_optical, "
@@ -542,6 +548,32 @@ def build_parser():
     parser.add_argument("--render-every", type=common.positive_int, default=1, metavar="N",
                         help="N 틱마다 한 번만 그린다(기본 1 = 매 틱). 물리는 --physics-dt 그대로.")
     return parser
+
+
+DECOR_ATLAS = Path(__file__).resolve().parents[1] / "assets" / "decor" / "labels.json"
+
+
+def decor_routes_path(zones_file):
+    """zones 파일 옆의 같은 월드 routes 파일(`zones.hospital.yaml` → `routes.hospital.yaml`)."""
+    zones = Path(zones_file)
+    return zones.with_name(zones.name.replace("zones", "routes", 1))
+
+
+def build_hospital_decor(stage, args, layout, log):
+    """병원 바닥 표시를 세운다(`p3sim/hospital_decor.py`). 반환 (띠 수, 글자 수)."""
+    import yaml
+
+    from p3sim import hospital_decor, hospital_nav
+
+    routes_path = decor_routes_path(args.zones_file)
+    routes = yaml.safe_load(routes_path.read_text(encoding="utf-8"))["routes"] if routes_path.is_file() else []
+    if not routes:
+        log(f"WARN hospital_decor no routes at {routes_path}: guide lines skipped, bays and plates only")
+    atlas = json.loads(DECOR_ATLAS.read_text(encoding="utf-8"))
+    decor = hospital_decor.plan(routes, layout["zones"], hospital_nav.load_map(),
+                                hospital_nav.BODY_LENGTH, hospital_nav.BODY_WIDTH, atlas["uv"])
+    return hospital_decor.build(stage, f"{STAGE_ROOT}/HospitalDecor", decor,
+                                DECOR_ATLAS.with_name(atlas["image"]), log)
 
 
 def render_hz(args):
@@ -1153,6 +1185,13 @@ def run(args):
                                              Path(args.qr_dir).expanduser(), log)
                     except Exception as error:
                         log(f"WARN patient_plates disabled reason={type(error).__name__}: {error}")
+                if getattr(args, "hospital_decor", False) and layout.get("hospital") and layout.get("zones"):
+                    # 바닥 표시(재범 9/24 "병원 데코", 최적화 예산). 시각 소품만이고 바닥 1.5 mm 안이라
+                    # 라이다가 못 본다. 실패해도 한 바퀴는 돈다.
+                    try:
+                        build_hospital_decor(stage, args, layout, log)
+                    except Exception as error:
+                        log(f"WARN hospital_decor disabled reason={type(error).__name__}: {error}")
             if layout["v2"] is None:
                 log(f"room shelf_cells={len(layout['cells'])} pick_cell={args.pick_cell} "
                     f"pick_xyz={common.format_values(layout['cells'][tuple(args.pick_cell)])} "
