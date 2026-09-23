@@ -25,6 +25,11 @@
   --n-idle:    #56637a;
   --n-idle-bg: #eef2f6;
 
+  --map-free: #ffffff; --map-wall: #4a5566; --map-unknown: #e6ebf1;
+  --map-bed: #1d5fd1; --map-dock: #6b778c; --map-load: #9a5b00;
+  --map-robot: #1a7f45; --map-stale: #8d99ab; --map-target: #c4291c;
+  --map-text: #18212c; --map-halo: #ffffff;
+
   --n-radius: 12px;
   --n-base: 16px;
   --n-mono: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
@@ -52,6 +57,10 @@
   --n-urgent:  #ff7a6e;
   --n-idle:    #a4b0c2;
   --n-idle-bg: #1d2530;
+  --map-free: #1d2530; --map-wall: #a4b0c2; --map-unknown: #121820;
+  --map-bed: #6aa8ff; --map-dock: #8d99ab; --map-load: #e8b04d;
+  --map-robot: #4cc27a; --map-stale: #8d99ab; --map-target: #ff7a6e;
+  --map-text: #e6ebf2; --map-halo: #0f141b;
   color-scheme: dark;
 }
 
@@ -128,14 +137,21 @@ body.is-disconnected .n-main { opacity: .5; filter: saturate(.3); }
 .n-main {
   display: grid; gap: 16px; padding: 16px 20px 32px;
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-  grid-template-areas: "now alerts" "patients patients";
+  grid-template-areas: "now alerts" "map map" "patients patients";
   max-width: 1500px; margin: 0 auto;
 }
 .n-now { grid-area: now; }
 .n-alerts { grid-area: alerts; }
 .n-patients { grid-area: patients; }
+.n-map { grid-area: map; }
+.fmap { position: relative; height: 360px; display: grid; place-items: center; overflow: hidden; }
+.fmap-canvas { display: block; }
+.fmap-note { position: absolute; left: 8px; bottom: 6px; font-size: .85rem; color: var(--n-warn); }
+.fmap-note:empty { display: none; }
+.fmap-meta-warn { color: var(--n-warn); }
+.fmap-meta-target { color: var(--n-bad); font-weight: 700; margin-left: 8px; }
 @media (max-width: 900px) {
-  .n-main { grid-template-columns: minmax(0, 1fr); grid-template-areas: "now" "alerts" "patients"; padding: 12px 16px 24px; }
+  .n-main { grid-template-columns: minmax(0, 1fr); grid-template-areas: "now" "alerts" "map" "patients"; padding: 12px 16px 24px; }
   .n-top { padding: 8px 16px; gap: 10px; }
 }
 

@@ -158,6 +158,24 @@ function mapCabinet(c) {
   };
 }
 
+/** AMR 한 대의 위치. 좌표가 숫자가 아니면 버린다 — 엉뚱한 곳에 그리느니 안 그린다. */
+function mapRobot(r) {
+  if (!r || typeof r !== 'object') return null;
+  const x = num(r.x); const y = num(r.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return {
+    robotId: str(r.robot_id),
+    x, y,
+    yaw: num(r.yaw),                 // 없으면 NaN — 방향 화살표를 안 그린다
+    frame: str(r.frame, 'map'),
+    ageWallS: age(r.age_wall_s),
+    stale: bool(r.stale) || !Number.isFinite(age(r.age_wall_s)),
+    // Nav 목표 구역. 서버가 모르면 null — 화면은 단계로 추측하지 않는다.
+    goalZone: typeof r.goal_zone === 'string' && r.goal_zone ? r.goal_zone : null,
+    source: str(r.source),
+  };
+}
+
 /** signals 는 객체(고정 5키) -> 표시 순서가 정해진 배열로. */
 function mapSignals(s) {
   const src = s && typeof s === 'object' ? s : {};
@@ -267,6 +285,8 @@ export function normalizeSnapshot(raw) {
     belt: mapBelt(d.belt),
     cabinet: mapCabinet(d.cabinet),
     signals: mapSignals(d.signals),
+    // AMR 위치(평면도). 서버가 모르면 빈 배열. 옛 서버는 키가 없다.
+    robots: arr(d.robots).map(mapRobot).filter(Boolean),
     recentEvents: arr(d.recent_events).map(mapEvent),
     alarms: arr(d.alarms).map(mapAlarm),
     receivedAt: performance.now(),
@@ -504,5 +524,49 @@ export async function postRequest(req) {
     appliedDestinationId: typeof b.destination_id === 'string' ? b.destination_id : null,
     destinationSource: typeof b.destination_source === 'string' ? b.destination_source : null,
     modeSource: typeof b.mode_source === 'string' ? b.mode_source : null,
+  };
+}
+
+// ---------------------------------------------------------------- 평면도
+
+/** 지도 메타(maps/*.yaml 을 서버가 JSON 으로). 지도가 없으면 404 → 호출한 쪽이 지도를 감춘다. */
+export async function fetchMap() {
+  const d = await getJson('/api/map');
+  const origin = arr(d.origin);
+  return {
+    source: str(d.source, 'none'),
+    frame: str(d.frame, 'map'),
+    imageUrl: str(d.image_url, '/api/map/image'),
+    width: num(d.width, 0),
+    height: num(d.height, 0),
+    resolution: num(d.resolution, 0),
+    originX: num(origin[0], 0),
+    originY: num(origin[1], 0),
+    originYaw: num(origin[2], 0),
+    negate: num(d.negate, 0) === 1,
+    occupiedThresh: num(d.occupied_thresh, 0.65),
+    freeThresh: num(d.free_thresh, 0.196),
+  };
+}
+
+/** 지도 그림(PGM 원본 바이트). 캔버스로 그리는 것은 floormap.js 가 한다. */
+export async function fetchMapImage(url) {
+  const res = await fetch(apiUrl(url), { cache: 'force-cache' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.arrayBuffer();
+}
+
+/** 전 구역 좌표 — 배송 목적지만이 아니라 dock·load(창구)까지. */
+export async function fetchZones() {
+  const d = await getJson('/api/zones');
+  return {
+    frame: str(d.frame, 'map'),
+    zones: arr(d.zones).map((z) => ({
+      zoneId: str(z.zone_id),
+      kind: str(z.kind),
+      x: num(z.x), y: num(z.y), yaw: num(z.yaw),
+      group: typeof z.group === 'string' && z.group ? z.group : null,
+      label: typeof z.label === 'string' && z.label ? z.label : null,
+    })).filter((z) => z.zoneId && Number.isFinite(z.x) && Number.isFinite(z.y)),
   };
 }

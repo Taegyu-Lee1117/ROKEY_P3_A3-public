@@ -11,6 +11,7 @@ import { startLive } from './live.js';
 import { renderNav } from './nav.js';
 import { applyPrefs } from './prefs.js';
 import { el, replace } from './dom.js';
+import { createFloorMap } from './panels/floormap.js';
 import {
   modeInfo, orderState, isBadOrder, isPharmacySegmentDone,
   PHASE_TRACK, RESET_PHASES, trackIndex, phaseText, acceptWaitSuffix, groupDestinations, roomsOf, bedName,
@@ -19,6 +20,7 @@ import {
 const $ = (id) => document.getElementById(id);
 const store = createStore();
 let live = null;
+let floorMap = null;
 
 // ---------------------------------------------------------------- 말 바꾸기
 
@@ -141,6 +143,7 @@ function render() {
 
   renderBanner(snap, up);
   renderNow(snap);
+  if (floorMap) floorMap.update(snap, live.fresh());
   renderAlerts(s.alarms || []);
   renderPatients(snap);
   // 250 ms 마다 목록을 다시 그리면 누르던 체크박스의 초점을 뺏는다. 여기서는 보내기 가능 여부만.
@@ -545,6 +548,10 @@ function start() {
   $('request-cancel').addEventListener('click', () => $('request-dialog').close());
   $('request-form').addEventListener('submit', submitRequest);
 
+  // 지도는 AMR 이 어디쯤 가는지 한눈에 보려는 것이다. 서버가 지도를 모르면 칸째 감춘다.
+  floorMap = createFloorMap($('map'), $('map-meta'), {
+    onAvailable: (ok) => { $('map-card').hidden = !ok; },
+  });
   live = startLive(store, { render });
   loadPool().then(render);
   // 병상 이름(C2 병실 D5)을 창 밖에서도 쓰려고 시작할 때 한 번 받는다. 못 받으면 ID 로 적는다.
