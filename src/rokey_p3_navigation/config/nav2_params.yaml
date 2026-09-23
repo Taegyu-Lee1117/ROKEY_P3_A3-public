@@ -136,7 +136,13 @@ local_costmap:
       resolution: 0.05
       # Ridgeback 베이스 1.10 x 0.90 m. 수납한 팔·상판·적재물은 아직 넣지 않았다(RFC 0001 4절).
       footprint: "[[0.55, 0.45], [0.55, -0.45], [-0.55, -0.45], [-0.55, 0.45]]"
-      plugins: ["obstacle_layer", "inflation_layer"]
+      # static_layer 를 더한다(병원 L3 4·5회차 9/23). 라이다는 앞 범퍼에 있고 스캔 뒤쪽 반은 몸체에 가려,
+      # 로컬 costmap 이 스캔만 쓰면 옆·뒤의 문짝·몰딩이 없다. controller·recovery 가 그 빈칸으로 몸체와
+      # 트레이를 밀어 넣었다(4회차 몰딩 z 0.157, 5회차 C2 문짝 끝 — 둘 다 지도에는 있었다).
+      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+      static_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_subscribe_transient_local: true
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: true

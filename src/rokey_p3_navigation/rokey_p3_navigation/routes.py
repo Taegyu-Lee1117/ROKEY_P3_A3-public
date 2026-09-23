@@ -90,6 +90,18 @@ def waypoints(routes, source, target):
     return routes.pairs.get((source, target), ())
 
 
+def staging_point(routes, source, target):
+    """Nav2 로 먼저 보낼 **접근점** = `source` → `target` 경로의 마지막 waypoint. 없으면 None.
+
+    병원 경로표(`routes.hospital.yaml`)는 마지막 waypoint 를 정차 자리 앞 **제자리 회전이 되는 트인 점**으로
+    만든다(sim `hospital_nav.approach_point`). `nav2_final_approach` 가 켜지면 fleet 는 Nav2 로 그 점까지 가서
+    yaw 를 맞추고, 고정물 옆 0.05 m 에 서는 정차 자리까지의 마지막 구간은 waypoint 추종기로 붙는다
+    (9/23 병원 L3: Nav2 footprint 1.10 × 0.90 로는 그 정차 자리에 들어갈 궤적이 없어 0.56 m 앞에서 섰다).
+    """
+    path = waypoints(routes, source, target)
+    return path[-1] if path else None
+
+
 def has_pair(routes, source, target):
     """그 쌍이 **표에 적혀 있는가**. 빈 목록과 쌍 없음을 가르는 자리다.
 

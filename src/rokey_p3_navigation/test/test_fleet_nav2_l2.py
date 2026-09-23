@@ -50,7 +50,7 @@ if not NAV2_MISSING:
     from tf2_ros import TransformBroadcaster
 
     from rokey_p3_interfaces.msg import DockingState, Event
-    from rokey_p3_navigation.base_kinematics import body_to_world_velocity, yaw_to_quaternion
+    from rokey_p3_navigation.base_kinematics import body_to_world_velocity, quaternion_to_yaw, yaw_to_quaternion
     from rokey_p3_navigation.fleet_node import FleetNode
     from rokey_p3_navigation.qos_profiles import HEARTBEAT, RELIABLE
 else:
@@ -693,3 +693,147 @@ def test_the_shipped_speeds_ramp_instead_of_stepping(rig_waypoints_shipped):
     # 보낸 goal 은 여기서 끝내고 나간다. 안 그러면 teardown 이 5 s 만 기다리다 깨진다
     # (싣는 값으로 1 m 를 가는 데 8 s 쯤 걸린다).
     assert _result(handle, DRIVE_TIMEOUT_S)[0] == GoalStatus.STATUS_SUCCEEDED
+
+
+# -- nav2 + final approach(병원 9/23) ----------------------------------------------
+
+class FakeNav2Teleport(FakeNav2):
+    """Nav2 대역: 받은 목표 자세로 `world` 를 옮겨 놓고 성공한다(경로는 보지 않는다). 받은 목표를 기록한다."""
+
+    def __init__(self, namespace, world):
+        super().__init__(namespace)
+        self.world = world
+        self.poses = []
+
+    def _execute(self, goal_handle):
+        pose = goal_handle.request.pose.pose
+        yaw = quaternion_to_yaw(pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w)
+        self.poses.append((pose.position.x, pose.position.y, yaw))
+        self.world.pose[:] = [pose.position.x, pose.position.y, yaw]
+        time.sleep(0.3)
+        goal_handle.succeed()
+        return NavigateToPose.Result()
+
+
+@pytest.fixture
+def rig_final_approach(request, tmp_path):
+    params = {'motion_backend': 'nav2', 'nav2_final_approach': 'true', **shipped_follower_params()}
+    rig = waypoint_rig(request, tmp_path, routes=ROUTES, params=params)
+    yield rig
+    rig.close()
+
+
+def test_nav2_goes_to_the_staging_point_and_the_follower_finishes(rig_final_approach):
+    """9/23 병원 L3: Nav2 footprint 로는 고정물 옆 정차 자리에 못 들어가 0.56 m 앞에서 섰다.
+
+    `nav2_final_approach` 면 Nav2 에는 경로의 마지막 waypoint(접근점)를 zone 의 yaw 로 보내고,
+    정차 자리까지는 추종기가 곧장 간다.
+    """
+    rig = rig_final_approach
+    world = rig.start_world()                  # (0, 0, 0). load 는 (1.0, 0.0, 0.0), 경로 dock_1 → load 는 (0.5, 0.8)
+    nav2 = FakeNav2Teleport(rig.namespace, world)
+    rig.nav2 = nav2
+    rig.executors['nav2'].add_node(nav2)
+    rig.wait_ready()
+    handle = rig.send('load')
+
+    status, message, _ = _result(handle, DRIVE_TIMEOUT_S)
+    assert (status, message) == (GoalStatus.STATUS_SUCCEEDED, 'arrived')
+    assert len(nav2.poses) == 1
+    x, y, yaw = nav2.poses[0]
+    assert (round(x, 3), round(y, 3)) == (0.5, 0.8), 'Nav2 목표가 접근점이 아니다'
+    assert abs(yaw) <= 1e-6, 'Nav2 목표 yaw 가 zone yaw 가 아니다'
+    assert abs(world.pose[0] - 1.0) <= 0.05 and abs(world.pose[1]) <= 0.05, '추종기가 정차 자리에 안 붙었다'
+    assert rig.fleet._here == 'load'
+
+
+class FakeNav2StopsShort(FakeNav2):
+    """Nav2 대역: 목표 `short_m` 앞(출발 쪽)에 `world` 를 세워 두고, 피드백을 낸 뒤 `abort` 한다.
+
+    `cancel` 이 오면 `canceled` 로 끝낸다. 병원 L3 3회차의 `Failed to make progress` 흉내다.
+    """
+
+    def __init__(self, namespace, world, short_m):
+        super().__init__(namespace)
+        self.world = world
+        self.short_m = short_m
+        self.statuses = []
+
+    def _execute(self, goal_handle):
+        pose = goal_handle.request.pose.pose
+        start = tuple(self.world.pose[:2])
+        gap = math.hypot(pose.position.x - start[0], pose.position.y - start[1])
+        k = max(0.0, (gap - self.short_m) / gap) if gap > 0.0 else 0.0
+        stop = (start[0] + k * (pose.position.x - start[0]), start[1] + k * (pose.position.y - start[1]))
+        self.world.pose[:2] = list(stop)
+        feedback = NavigateToPose.Feedback()
+        feedback.current_pose.pose.position.x, feedback.current_pose.pose.position.y = stop
+        feedback.distance_remaining = float(self.short_m)
+        deadline = time.monotonic() + 1.0
+        while time.monotonic() < deadline:
+            goal_handle.publish_feedback(feedback)
+            if goal_handle.is_cancel_requested:
+                goal_handle.canceled()
+                self.statuses.append('canceled')
+                return NavigateToPose.Result()
+            time.sleep(0.05)
+        goal_handle.abort()
+        self.statuses.append('aborted')
+        return NavigateToPose.Result()
+
+
+def _run_stops_short(rig, short_m):
+    world = rig.start_world()                  # (0, 0, 0). 경로 dock_1 → load 의 접근점은 (0.5, 0.8)
+    nav2 = FakeNav2StopsShort(rig.namespace, world, short_m)
+    rig.nav2 = nav2
+    rig.executors['nav2'].add_node(nav2)
+    rig.wait_ready()
+    return nav2, world, _result(rig.send('load'), DRIVE_TIMEOUT_S)
+
+
+def test_nav2_stopping_just_short_of_the_staging_point_hands_over(rig_final_approach):
+    """병원 L3 3회차(9/23): Nav2 가 접근점 0.25 m 앞(goal 공차 0.2 밖)에서 진행을 못 해 180 s 를 넘겼다.
+
+    넘김 반경(0.5 m) 안이면 Nav2 goal 을 거두고, 추종기가 접근점을 거쳐 정차 자리로 간다.
+    """
+    nav2, world, (status, message, _) = _run_stops_short(rig_final_approach, short_m=0.25)
+    assert (status, message) == (GoalStatus.STATUS_SUCCEEDED, 'arrived')
+    assert nav2.statuses == ['canceled'], '넘김 반경 안인데 Nav2 goal 을 거두지 않았다'
+    assert abs(world.pose[0] - 1.0) <= 0.05 and abs(world.pose[1]) <= 0.05, '추종기가 정차 자리에 안 붙었다'
+    assert min(math.hypot(x - 0.5, y - 0.8) for x, y, _ in world.track) <= 0.1, '접근점을 거치지 않았다'
+    assert rig_final_approach.fleet._here == 'load'
+
+
+def test_nav2_failing_far_from_the_staging_point_is_still_a_failure(rig_final_approach):
+    """넘김 반경 밖에서 Nav2 가 멈추면 추종기로 덮지 않는다 — 경로 밖 직선을 따져 본 적이 없다."""
+    nav2, _, (status, message, _) = _run_stops_short(rig_final_approach, short_m=0.8)
+    assert nav2.statuses == ['aborted']
+    assert status == GoalStatus.STATUS_ABORTED and message.startswith('nav2_status_'), (status, message)
+
+
+def test_shutdown_while_nav2_never_answers_ends_the_goal(rig):
+    """병원 L3 2회차(9/23): Nav2 goal 이 걸린 채 SIGINT 를 받은 fleet 가 안 내려가 SIGKILL 됐다.
+
+    컨텍스트가 내려가면 Nav2 결과를 기다리지 않고 goal 을 끝내야 한다(실행 스레드가 남으면 executor 가 못 내려간다).
+    """
+    rig.start_nav2()                    # 끝까지 결과를 내지 않는 대역
+    rig.wait_ready()
+    rig.send('load')
+    _until(lambda: rig.nav2.goals, 5.0, 'Nav2 가 goal 을 못 받았다')
+    rig.fleet.context.shutdown()
+    _until(lambda: not rig.fleet._accepted, 3.0, '종료 중인데 fleet 의 GoToZone 이 안 끝났다')
+
+
+def test_finish_never_returns_a_none_message(rig):
+    """병원 L3 5회차(9/23) down: 결과 message 에 None 이 들어가 rosidl 변환 assert 로 fleet 가 exit -6 으로 죽었다."""
+
+    class Handle:
+        request = GoToZone.Goal(zone_id='load')
+        is_cancel_requested = False
+
+        def abort(self):
+            pass
+
+    assert rig.fleet._finish(Handle(), None).message == 'nav2_no_result'
+    rig.fleet.context.shutdown()
+    assert rig.fleet._finish(Handle(), None).message == 'canceled'
