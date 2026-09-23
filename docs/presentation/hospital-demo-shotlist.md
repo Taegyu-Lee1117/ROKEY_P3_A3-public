@@ -64,16 +64,20 @@
 
 캡처 파일 이름·sha256 을 #240 에 남긴다. 통과한 좌표는 `p3sim/views.py` 에 남기고, 그 SHA 로 여섯 회차를 돈다.
 
-검토표(캡처가 오면 채운다):
+검토표다. 캡처가 오면 채운다.
+촬영 SHA 는 `f736213` 이다. 세 바퀴다. 회차21 이다. 회차22 다. 회차23 이다.
+모두 boot_check OK 다. DELIVERED 다. touch 는 0 이다.
+rtf 는 0.663 이다. 0.672 다. 0.677 이다.
+촬영 뷰가 동작을 바꾸지 않는다는 증거다. 작전이다.
 
 | 카메라 | 찍는 마스터 | 캡처 파일 · sha256 | #240 | 구도 확인(재범 09:00) | 고칠 것 |
 | --- | --- | --- | --- | --- | --- |
 | `m0609_shelf` | master02 | 대기 | 대기 | 대기 | |
 | `m0609_dispenser` | master02 | 대기 | 대기 | 대기 | |
 | `a1_pick` | master02 | 대기 | 대기 | 대기 | |
-| `amr_chase` | master01 | 대기 | 대기 | 대기 | |
-| `bed_a1` | master01 | 대기 | 대기 | 대기 | |
-| `floor_top` | master01 | 대기 | 대기 | 대기 | |
+| `amr_chase` | master01 | 회차21 `m1-film-f736213-21-amr_chase/still-isaac.png` `60b11373…f5c4`(full `d68098c5…7fb1`), DEPARTED+25 s | 5798534812 | 대기 | |
+| `bed_a1` | master01 | 회차22 `m1-film-f736213-22-bed_a1/still-isaac.png` `1f725ab3…c334`(full `024489d8…06a6`), POUCH_PLACED | 5798534812 | 대기 | |
+| `floor_top` | master01 | 회차23 `m1-film-f736213-23-floor_top/still-isaac.png` `8c25e7a4…ea1d`(full `c84e4cd2…eb3`), DEPARTED+40 s | 5798534812 | 대기 | 원문: AMR 이 작게 나온다 |
 
 ## 4. 카메라 여섯
 
