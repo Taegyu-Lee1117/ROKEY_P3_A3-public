@@ -13,7 +13,7 @@ import { applyPrefs } from './prefs.js';
 import { el, replace } from './dom.js';
 import {
   modeInfo, orderState, isBadOrder, isPharmacySegmentDone,
-  PHASE_TRACK, RESET_PHASES, trackIndex, phaseText, acceptWaitSuffix, groupDestinations,
+  PHASE_TRACK, RESET_PHASES, trackIndex, phaseText, acceptWaitSuffix, groupDestinations, roomsOf, bedName,
 } from './format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -88,6 +88,7 @@ const NURSE_REJECT = {
   bad_mode_for_orders: () => '보내는 방법이 고른 환자 수와 맞지 않아요. 2번을 다시 골라 주세요.',
   bad_destination: () => '목적지가 올바르지 않아요. 3번에서 병상을 다시 골라 주세요.',
   empty_orders: () => '환자를 한 명 이상 골라 주세요.',
+  mixed_rooms: () => '"같은 병실로 한 번에" 는 한 병실만 돕니다. 2번에서 "병동을 돌며 차례로" 를 고르거나 한 병실 환자만 고르세요.',
 };
 
 // ---------------------------------------------------------------- 주문 기억
@@ -192,7 +193,7 @@ function renderNow(snap) {
   replace(root, [
     el('div', { class: 'n-now-head' }, [
       el('span', { class: `n-mode n-mode-${t.mode === null ? 'x' : t.mode}`, text: m.unknown ? '방식 모름' : m.short }),
-      el('span', { class: 'n-dest', text: t.destinationId ? `→ ${t.destinationId}` : '→ 목적지 모름' }),
+      el('span', { class: 'n-dest', title: t.destinationId || '', text: t.destinationId ? `→ ${bedText(t.destinationId)}` : '→ 목적지 모름' }),
     ]),
     el('ol', { class: 'n-steps', 'aria-label': '배송 단계' }, NURSE_STEPS.map((label, i) => el('li', {
       class: `n-step-item ${step < 0 ? 'is-future' : i < step ? 'is-done' : i === step ? (bad ? 'is-bad' : 'is-current') : 'is-future'}`,
@@ -215,6 +216,9 @@ function renderNow(snap) {
       : [el('li', { class: 'n-empty', text: '실린 약 정보를 아직 받지 못했습니다.' })]),
   ]);
 }
+
+/** 병상 이름. 병원 zones 면 "C2 병실 D5", 이름표가 없으면 ID 그대로. */
+const bedText = (bed) => (bed ? bedName(bed, destinations ? destinations.destinations : []) : '병상 모름');
 
 function patientText(patientId, orderId) {
   if (patientId) return `환자 ${patientId}`;
@@ -280,7 +284,7 @@ function renderPatients(snap) {
           urgent ? el('span', { class: 'n-urgent-dot', title: '긴급', text: '긴급' }) : null,
         ]),
         el('td', { class: 'n-mono', text: o.itemId || '—' }),
-        el('td', { class: 'n-mono', text: o.bed || '—' }),
+        el('td', { title: o.bed || '', text: o.bed ? bedText(o.bed) : '—' }),
         el('td', {}, el('span', { class: `n-tag is-${word.tone}`, text: word.ko })),
       ]);
     })),
@@ -318,6 +322,12 @@ function pickedOrders() {
 function pickedBeds() {
   return [...new Set(pickedOrders().map((o) => o.bed).filter(Boolean))];
 }
+/** 고른 환자들의 병상이 걸친 병실. 모르면 null(format.js roomsOf). */
+function pickedRooms() {
+  return destinations ? roomsOf(pickedBeds(), destinations.destinations) : null;
+}
+/** "같은 병실로 한 번에"(2) 를 골랐는데 병실이 섞였다 — 서버가 mixed_rooms 로 거부한다. */
+const mixedForRoom = () => how === 2 && (pickedRooms() || []).length > 1;
 
 function renderPick() {
   const root = $('pick');
@@ -340,7 +350,7 @@ function renderPick() {
       box,
       el('span', { class: 'n-pick-who', text: o.patientId ? `환자 ${o.patientId}` : '환자 모름' }),
       el('span', { class: 'n-pick-what', text: o.itemId || '약 모름' }),
-      el('span', { class: 'n-pick-bed', text: o.bed || '병상 모름' }),
+      el('span', { class: 'n-pick-bed', title: o.bed || '', text: bedText(o.bed) }),
       o.mode === 'urgent' ? el('span', { class: 'n-urgent-dot', text: '긴급 권장' }) : null,
     ]);
   }));
@@ -351,8 +361,10 @@ function onPickChanged() {
   const choices = n > 1 ? HOW_BATCH : HOW_SINGLE;
   if (!choices.some((c) => c.v === how)) {
     // 1명이면 풀이 권하는 방식(긴급 권장이면 긴급), 여러 명이면 병실 묶음.
+    // 여러 명인데 병실이 섞였으면 처음부터 "병동을 돌며"(3).
     const only = n === 1 ? pickedOrders()[0] : null;
-    how = n > 1 ? 2 : (only && only.mode === 'urgent' ? 1 : 0);
+    const rooms = pickedRooms();
+    how = n > 1 ? (rooms && rooms.length > 1 ? 3 : 2) : (only && only.mode === 'urgent' ? 1 : 0);
   }
   if (!destTouched) dest = pickedBeds()[0] || '';
   updateRequestState();
@@ -378,16 +390,19 @@ function renderWhere() {
 
   // 1명(일반·긴급)은 서버가 주문 풀의 환자 침상으로 보낸다(§7.2). 고를 것이 없다.
   if (!batch) {
-    $('where-note').textContent = n ? `환자 침상(${beds[0] || '모름'})으로 갑니다.` : '먼저 1번에서 환자를 고르세요.';
+    $('where-note').textContent = n ? `환자 침상(${bedText(beds[0])})으로 갑니다.` : '먼저 1번에서 환자를 고르세요.';
     $('where-note').className = 'n-where-note';
     return replace($('beds'), []);
   }
 
   const split = beds.length > 1;
-  $('where-note').textContent = split && !destTouched
-    ? `고른 환자들의 병상이 다릅니다(${beds.join(', ')}). 첫 환자의 병상 ${beds[0]} 으로 정해 두었습니다 — 다른 곳이면 아래에서 고르세요.`
-    : '로봇이 멈출 곳을 고르세요.';
-  $('where-note').className = `n-where-note${split && !destTouched ? ' is-warn' : ''}`;
+  const mixed = mixedForRoom();
+  $('where-note').textContent = mixed
+    ? `고른 환자들이 여러 병실(${pickedRooms().join(', ')})에 있어 "같은 병실로 한 번에" 는 보낼 수 없습니다. 2번에서 "병동을 돌며 차례로" 를 고르세요.`
+    : split && !destTouched
+      ? `고른 환자들의 병상이 다릅니다(${beds.map(bedText).join(', ')}). 첫 환자의 병상 ${bedText(beds[0])} 으로 정해 두었습니다 — 다른 곳이면 아래에서 고르세요.`
+      : '로봇이 멈출 곳을 고르세요.';
+  $('where-note').className = `n-where-note${mixed || (split && !destTouched) ? ' is-warn' : ''}`;
 
   const list = destinations ? destinations.destinations : [];
   if (!list.length) {
@@ -400,7 +415,7 @@ function renderWhere() {
       type: 'button',
       class: `n-bed${d.destinationId === dest ? ' is-on' : ''}${mine.has(d.destinationId) ? ' is-mine' : ''}`,
       'aria-pressed': d.destinationId === dest ? 'true' : 'false',
-      title: mine.has(d.destinationId) ? `${d.destinationId} — 고른 환자의 병상` : d.destinationId,
+      title: `${bedName(d.destinationId, list)} (${d.destinationId})${mine.has(d.destinationId) ? ' — 고른 환자의 병상' : ''}`,
       text: d.label || d.destinationId,
       onclick: () => { dest = d.destinationId; destTouched = true; updateRequestState(); },
     }))),
@@ -433,12 +448,14 @@ function updateSummary() {
   const n = picked.size;
   const blocked = blockedReason();
   const target = targetOf();
-  $('request-submit').disabled = n === 0 || how === null || !target || !!blocked;
+  const mixed = mixedForRoom();
+  $('request-submit').disabled = n === 0 || how === null || !target || !!blocked || mixed;
   const howText = [...HOW_SINGLE, ...HOW_BATCH].find((c) => c.v === how);
   $('summary').textContent = blocked
     || (n === 0 ? '환자를 골라 주세요'
-      : `${n}명 · ${howText ? howText.t : ''} · ${target || '목적지 없음'}`);
-  $('summary').className = `n-summary${blocked ? ' is-warn' : ''}`;
+      : mixed ? '병실이 섞였습니다 — 2번을 바꿔 주세요'
+      : `${n}명 · ${howText ? howText.t : ''} · ${target ? bedText(target) : '목적지 없음'}`);
+  $('summary').className = `n-summary${blocked || mixed ? ' is-warn' : ''}`;
 }
 
 function showRequestError(text) {
@@ -459,7 +476,7 @@ async function openRequest() {
   renderPick();
   updateRequestState();
   const [, d] = await Promise.allSettled([loadPool(), fetchDestinations()]);
-  destinations = d.status === 'fulfilled' ? d.value : null;
+  if (d.status === 'fulfilled') destinations = d.value; // 못 받으면 앞서 받은 것을 그대로 쓴다
   renderPick();
   onPickChanged();
 }
@@ -481,7 +498,7 @@ async function submitRequest(ev) {
 
   const howText = [...HOW_SINGLE, ...HOW_BATCH].find((c) => c.v === how).t;
   const who = pickedOrders().map((o) => (o.patientId ? `환자 ${o.patientId}` : o.orderId)).join(', ');
-  if (!confirm(`${who} 에게 약을 보냅니다 (${howText}, ${target}).\n보낼까요?`)) return;
+  if (!confirm(`${who} 에게 약을 보냅니다 (${howText}, ${bedText(target)}).\n보낼까요?`)) return;
 
   let r;
   try {
@@ -530,6 +547,8 @@ function start() {
 
   live = startLive(store, { render });
   loadPool().then(render);
+  // 병상 이름(C2 병실 D5)을 창 밖에서도 쓰려고 시작할 때 한 번 받는다. 못 받으면 ID 로 적는다.
+  fetchDestinations().then((d) => { destinations = d; render(); }).catch(() => {});
   // 환자 목록의 "요청 전/요청됨" 은 풀의 used 가 말한다. push 가 없으니 5초마다 다시 받는다.
   setInterval(() => { if (!$('request-dialog').open) loadPool().then(render); }, 5000);
   render();

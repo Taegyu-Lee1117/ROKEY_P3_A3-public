@@ -270,3 +270,23 @@ export function groupDestinations(list) {
   }
   return [...groups.values()];
 }
+
+/** 병상들이 걸친 병실(서버 `group`) 이름들. 두 개 이상이면 병실 묶음(2)이 서버에서 400 `mixed_rooms` 다.
+ *  **병실을 모르는 병상이 하나라도 있으면 null** — 판정하지 않고 서버에 맡긴다. */
+export function roomsOf(beds, list) {
+  const byId = new Map((list || []).map((d) => [d.destinationId, d]));
+  const rooms = new Set();
+  for (const bed of beds) {
+    const d = byId.get(bed);
+    if (!d || d.group === null || d.group === undefined) return null;
+    rooms.add(d.groupLabel || d.group);
+  }
+  return [...rooms];
+}
+
+/** 병상 ID → 사람이 부르는 이름("C2 병실 D5"). 서버가 이름표를 안 주면 ID 그대로. */
+export function bedName(bed, list) {
+  const d = (list || []).find((x) => x.destinationId === bed);
+  if (!d || !d.label) return bed;
+  return d.groupLabel ? `${d.groupLabel} ${d.label}` : d.label;
+}

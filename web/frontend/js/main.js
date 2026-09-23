@@ -11,7 +11,7 @@ import { renderAlarms } from './panels/alarms.js';
 import { renderTimeline } from './panels/timeline.js';
 import { renderLogs, renderLogFilters } from './panels/logs.js';
 import { el, replace, emptyNote } from './dom.js';
-import { acceptWaitSuffix, groupDestinations } from './format.js';
+import { acceptWaitSuffix, groupDestinations, roomsOf } from './format.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -277,18 +277,12 @@ function selectedBeds() {
   return [...new Set(orders.filter((o) => selected.has(o.orderId) && o.bed).map((o) => o.bed))];
 }
 
-/** 병실 묶음(2)인데 고른 주문들의 병상이 두 병실 이상인가. 병실은 서버가 준 `group` 으로만 안다.
+/** 병실 묶음(2)인데 고른 주문들의 병상이 두 병실 이상인가. 규칙은 format.js roomsOf(간호사 화면과 같다).
  *  한 병상이라도 병실을 모르면 판정하지 않는다(null) — 서버가 mixed_rooms 로 말해 준다. */
 function mixedRooms() {
   if (!destinations) return null;
-  const byId = new Map(destinations.destinations.map((d) => [d.destinationId, d]));
-  const groups = new Set();
-  for (const bed of selectedBeds()) {
-    const d = byId.get(bed);
-    if (!d || d.group === null) return null;
-    groups.add(d.groupLabel || d.group);
-  }
-  return groups.size > 1 ? [...groups] : null;
+  const rooms = roomsOf(selectedBeds(), destinations.destinations);
+  return rooms && rooms.length > 1 ? rooms : null;
 }
 
 /** 고른 주문의 침상을 목적지에 채워 둔다. 사람이 직접 고친 뒤에는 건드리지 않는다.
