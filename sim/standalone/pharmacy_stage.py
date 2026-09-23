@@ -403,6 +403,10 @@ def build_parser():
     parser.add_argument("--urdf", help="selfdemo refill: M0609 URDF for Lula IK (class asset doosan-robot2/urdf)")
     parser.add_argument("--robot-description", help="selfdemo refill: Lula description yaml (class asset rmpflow/)")
     parser.add_argument("--grip-link", default=refill.DEFAULT_GRIP_LINK)
+    parser.add_argument("--canister-contact-threshold-n", type=float, default=5.0,
+                        help="선반 약통의 접촉 보고 문턱(N). 0 이면 선반에 얹힌 쌍이 매 스텝 보고돼 PhysX "
+                             "재질 경고가 수십만 줄 난다(9/23 병원 한 바퀴). 기본 5 N 은 약통 무게 위, 밀린 "
+                             "접촉 아래로 고른 **추정값**이다 — 잰 값이 아니다")
     parser.add_argument("--catalog", help="pharmacy_catalog.yaml: shelf cell -> canister id (cn-NNNN) for the QR faces")
     parser.add_argument("--canister-qr-dir",
                         help="scene v2: directory of <cn-id>.png from make_qr_textures.py --catalog; every shelf "
@@ -1276,23 +1280,31 @@ def run(args):
                 bodies += rigid_bodies_under(cell.prim_path)
             if amr is not None:
                 bodies += rigid_bodies_under(AMR_ROOT)  # 베이스 ↔ 고정 상자
+            thresholds = {}
             if canisters:
                 if layout["v2"] is None:
                     bodies.append(canisters[tuple(args.pick_cell)][0])
                 else:
-                    bodies += [path for path, _obj in canisters.values()]
+                    shelf_canisters = [path for path, _obj in canisters.values()]
+                    bodies += shelf_canisters
+                    # 약통은 늘 선반 판에 얹혀 있다. threshold 0 이면 그 쌍이 매 스텝 보고되고, 선반이
+                    # 삼각 메시라 보고마다 PhysX 가 면 인덱스로 재질을 찾다 경고를 낸다(9/23: 419,292 줄,
+                    # rtf 0.34). 자기 무게 위로 문턱을 두면 쉬는 접촉은 빠지고 밀린 접촉은 남는다.
+                    thresholds = dict.fromkeys(shelf_canisters, args.canister_contact_threshold_n)
             contact_watch_bodies = list(bodies)
             if bodies:
                 # 로봇 자기 링크끼리의 접촉은 뺀다. 팔이 없으면 뺄 것도 없다.
                 contact_watch = diag.watch_contacts(stage, bodies, log, lambda: sim_clock["last"],
                                                     every_s=args.contact_log_every_s,
-                                                    ignore_inside=(arm["root"] + "/") if arm is not None else None)
+                                                    ignore_inside=(arm["root"] + "/") if arm is not None else None,
+                                                    thresholds=thresholds)
             else:
                 log("contact_watch off: no bodies to watch (no --robot-usd, --ur5-contact-log or --amr)")
         # 기동 직후 한 줄. 회차가 끝나야 아는 `stop reason=` 줄과 달리 시작에서 바로 읽힌다(작전 9/21,
         # 통합&정비 빈월드 프로필 #415 가 이 줄을 찾는다). 감시가 조용히 꺼진 회차를 여기서 가른다.
         watched = contact_watch_bodies if contact_watch is not None else []
         log(f"observers contact_watch={'on' if contact_watch is not None else 'off'} "
+            f"canister_threshold_n={args.canister_contact_threshold_n:g} "
             f"watch_bodies={len(watched)} roots={sorted({b.rsplit('/', 2)[0] for b in watched})} "
             f"ur5={'on' if cell is not None else 'off'} amr={'on' if amr is not None else 'off'} "
             f"m0609={'on' if arm is not None else 'off'} zones_tf={'on' if args.zones_tf else 'off'} "

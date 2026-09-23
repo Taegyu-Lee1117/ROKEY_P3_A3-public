@@ -46,6 +46,12 @@ class ImportAndArgumentTests(unittest.TestCase):
         self.assertEqual(15, len(layout["cells"]))  # 3 rows x 5 columns of canisters
         self.assertEqual(ROOM_OUTLET, layout["belt_start"])  # belt starts at the dispenser outlet
 
+    def test_shelf_canisters_report_contacts_above_their_own_weight(self):
+        """약통은 늘 선반에 얹혀 있다. 문턱 0 이면 그 쌍이 매 스텝 보고된다(9/23 경고 419,292 줄)."""
+        self.assertEqual(5.0, STAGE.parse_args([]).canister_contact_threshold_n)
+        self.assertEqual(0.0, STAGE.parse_args(
+            ["--canister-contact-threshold-n", "0"]).canister_contact_threshold_n)
+
     def test_bad_spawn_ranges_are_reported(self):
         problems = STAGE.validate(STAGE.parse_args(["--spawn-along", "0.0 1.6", "--spawn-lateral", "-0.2 0.2"]))
         self.assertEqual(2, len(problems))

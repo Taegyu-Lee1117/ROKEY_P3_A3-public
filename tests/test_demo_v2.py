@@ -406,6 +406,10 @@ class HospitalProfileTests(unittest.TestCase):
         self.assertIn(f'--order-pool {pool}', lines['web'])
         self.assertIn(f'--map-file {nav_map}', lines['web'])
 
+    def test_hospital_waits_longer_for_the_stage(self):
+        # 병원은 충돌체를 굽느라 기동이 길다. 빈월드 기본 180 s 로는 기다리다 멈춘다(9/23).
+        self.assertRegex(run('env', env=self.ENV).stdout, r'P3_STAGE_TIMEOUT_S +900\n')
+
     def test_site_values_can_be_given(self):
         out = run('cmds', env={**self.ENV, 'P3_AMR_START': '-8.0 4.2', 'P3_BELT_TIMEOUT_S': '75',
                                'P3_HOSPITAL_SCENE': '/site/scene.usda', 'P3_HOSPITAL_MAP': '/site/map.yaml'})

@@ -17,8 +17,23 @@ import json
 from pathlib import Path
 import traceback
 
+#: 선반 충돌체의 근사. **삼각 메시(`none`)로 두지 않는다.**
+#: 9/23 병원 한 바퀴에서 `PxShape::getMaterialFromInternalFaceIndex ... 0xFFFFffff ... returning NULL` 이
+#: 419,292 줄 났고 rtf 0.32 로 떨어져 `stage ready` 가 600 s 안에 안 나왔다(맥마클2, m2-hf-full-39d1ce5).
+#: 그 경고는 **삼각 메시 충돌체에만** 있는 호출이다 — 약통 18개가 선반 판 위에 늘 닿아 있으니 매 스텝 난다.
+#: 실습37 에서도 같은 경고가 났고 그때는 원인 미확정으로 남겼다(practice-37 5항).
+#: convexDecomposition 은 판·상자 모양에서 윗면을 그대로 살린다. 재는 값(obstacles)은 렌더 기하에서 나오므로
+#: 이 값과 무관하다.
+SHELF_APPROXIMATION = 'convexDecomposition'
+#: 조제기 몸통(투입구 밖) 충돌체의 근사. 부품 메시가 288 개라 분해는 굽는 값이 비싸다. 정적 기계라
+#: 부품마다 볼록 껍질이면 막이로 충분하다. 투입구(`/Inlets/`)만 오목해서 삼각 메시 그대로 둔다.
+BODY_APPROXIMATION = 'convexHull'
+#: 근사 이름은 UsdPhysics 값이다. 회차에서 다른 값을 시험할 수 있게 CLI 로 연다.
+APPROXIMATIONS = ('none', 'convexHull', 'convexDecomposition', 'boundingCube', 'boundingSphere', 'meshSimplification')
 
-def prepare(source, dispenser, output):
+
+def prepare(source, dispenser, output, shelf_approximation=SHELF_APPROXIMATION,
+            body_approximation=BODY_APPROXIMATION):
     from pxr import Gf, Usd, UsdGeom, UsdPhysics
     from p3sim.workcell_preview import DISPENSER_ORIGIN, shelf_surface
     source_stage = Usd.Stage.Open(str(source.resolve()))
@@ -61,7 +76,7 @@ def prepare(source, dispenser, output):
                 continue
             mesh = UsdGeom.Mesh(prim)
             UsdPhysics.CollisionAPI.Apply(prim)
-            UsdPhysics.MeshCollisionAPI.Apply(prim).CreateApproximationAttr('none')
+            UsdPhysics.MeshCollisionAPI.Apply(prim).CreateApproximationAttr(shelf_approximation)
             matrix = cache.GetLocalToWorldTransform(prim)
             points = [matrix.Transform(Gf.Vec3d(p)) for p in mesh.GetPointsAttr().Get()]
             indices = mesh.GetFaceVertexIndicesAttr().Get()
@@ -115,7 +130,10 @@ def prepare(source, dispenser, output):
         if path.startswith('/World/IntegratedDispenser/') and prim.IsA(UsdGeom.Gprim):
             UsdPhysics.CollisionAPI.Apply(prim)
             if prim.IsA(UsdGeom.Mesh):
-                UsdPhysics.MeshCollisionAPI.Apply(prim).CreateApproximationAttr('none')
+                # 투입구만 삼각 메시 그대로다 — 원통 컵과 모듈 구멍은 오목해서 볼록체로 덮으면 입구가 막힌다.
+                # 나머지 몸통은 볼록 껍질이다(SHELF_APPROXIMATION 주석의 경고가 여기서도 난다).
+                approximation = 'none' if '/Inlets/' in path else body_approximation
+                UsdPhysics.MeshCollisionAPI.Apply(prim).CreateApproximationAttr(approximation)
             bb = bounds.ComputeWorldBound(prim).ComputeAlignedRange()
             name = prim.GetName()
             if '/Inlets/' in path:
@@ -142,6 +160,8 @@ def prepare(source, dispenser, output):
             'belt': {'start': [-9.82, 10.9, .82], 'length': 1.6, 'yaw': -1.5707963267948966},
             'amr_start': [1.995591579, 1.999799265],
             'camera': {'eye': [-3.8, 8.1, 4.5], 'target': [-3.8, 11.2, .9], 'focal_mm': 7.},
+            'collision': {'shelf': shelf_approximation, 'dispenser_body': body_approximation,
+                          'dispenser_inlets': 'none'},
             'limits': 'Shelf plane and side/back box envelopes; full hospital navigation not validated.'}
     stage.GetRootLayer().Save()
     (output/'workcell.json').write_text(json.dumps(data, indent=2)+'\n')
@@ -173,13 +193,17 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--show-window', action='store_true',
                         help='Kit 앱을 띄워야 할 때 창을 보인다(기본은 headless)')
+    parser.add_argument('--shelf-approximation', choices=APPROXIMATIONS, default=SHELF_APPROXIMATION)
+    parser.add_argument('--dispenser-body-approximation', choices=APPROXIMATIONS, default=BODY_APPROXIMATION)
     args = parser.parse_args()
     app = start_app(not args.show_window)
     error = None
     try:
-        data = prepare(args.base_usd, args.dispenser_usd, args.output)
+        data = prepare(args.base_usd, args.dispenser_usd, args.output,
+                       args.shelf_approximation, args.dispenser_body_approximation)
         print(json.dumps({'cells': len(data['cells']), 'obstacles': len(data['obstacles']),
-                          'round_center': data['targets']['round']['center']}))
+                          'round_center': data['targets']['round']['center'],
+                          'collision': data['collision']}))
     except Exception as failure:       # noqa: BLE001 — 앱을 닫기 전에 종료 코드를 정해야 한다
         traceback.print_exc()
         error = failure
