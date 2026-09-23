@@ -251,3 +251,22 @@ export function acceptWaitSuffix(snap) {
   const left = (new Date(snap.acceptAfterWall).getTime() - new Date(snap.serverTime).getTime()) / 1000;
   return Number.isFinite(left) && left > 0 ? ` (약 ${left.toFixed(1)}초)` : '';
 }
+
+// ---- 목적지 후보 묶기 -------------------------------------------------
+
+export const KIND_LABEL = { bed: '병상', room: '병실', ward: '병동', station: '스테이션' };
+
+/** 목적지 후보(§7.4)를 병동·병실별로 묶는다. 묶음 키·이름표는 서버의 `group`·`group_label` 을 쓰고,
+ *  없으면 `kind` 로 묶는다. **ID 모양(bed_a1 → A)을 해석하지 않는다** — 규칙은 서버 한 곳에만 둔다.
+ *  서버가 준 순서를 지킨다. 결과: [{label, items: [destination]}] */
+export function groupDestinations(list) {
+  const groups = new Map();
+  for (const d of list || []) {
+    const key = d.group !== null && d.group !== undefined ? `g:${d.group}` : `k:${d.kind}`;
+    if (!groups.has(key)) {
+      groups.set(key, { label: d.groupLabel || KIND_LABEL[d.kind] || d.kind || '기타', items: [] });
+    }
+    groups.get(key).items.push(d);
+  }
+  return [...groups.values()];
+}

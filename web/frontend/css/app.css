@@ -90,6 +90,13 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
 .dot.warn { background: var(--warn); }
 .dot.error { background: var(--error); animation: pulse 1.1s ease-in-out infinite; }
 
+/* 화면 사이 내비게이션(간호사·개발자·설정). 시연 모드에서는 감춘다 — 발표 배치를 바꾸지 않는다. */
+.nav { display: flex; gap: 2px; padding: 3px; background: var(--sunken); border: 1px solid var(--line); border-radius: var(--radius); }
+.nav-link { font-size: 12px; font-weight: 600; color: var(--fg-dim); text-decoration: none; padding: 4px 10px; border-radius: 4px; white-space: nowrap; }
+.nav-link:hover { color: var(--fg); background: var(--panel-2); }
+.nav-link.is-active { color: #0d1117; background: var(--info); }
+body.is-demo .nav { display: none; }
+
 .topbar-spacer { flex: 1; }
 .source-tag { font-size: 11px; color: var(--fg-faint); white-space: nowrap; }
 
