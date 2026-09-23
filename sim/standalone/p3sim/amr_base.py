@@ -541,6 +541,31 @@ def hide_lidar_occluding_visual(stage, root, log=print):
     log(f"amr lidar self-occlusion mask={visual_path} collider_preserved={collision_path}")
 
 
+#: 부하 측정용 여벌 AMR 이 설 자리(zones 이름). `--amr-count N` 이면 첫 대가 `--amr-start`(도크 1)에 서고
+#: 2..N 번째가 아래 순서대로 선다. 배송은 첫 대만 한다 — 나머지는 센서만 켜고 서 있는다(재범 9/23).
+EXTRA_DOCK_NAMES = ("dock_2", "dock_3", "dock_4")
+
+
+def extra_amr_plan(count, zones, docks=EXTRA_DOCK_NAMES):
+    """2..N 번째 AMR 의 [(번호, 네임스페이스, (x, y))]. `count` 가 1 이면 빈 목록이다.
+
+    `zones` 는 스테이지의 `layout["zones"]`(이름 → (x, y, z, yaw))다. 자리가 없으면 ValueError —
+    **조용히 겹쳐 세우지 않는다.** 겹치면 두 대가 서로 밀어 부하 측정이 아니라 사고가 된다.
+    """
+    count = int(count)
+    if count < 1:
+        raise ValueError(f"--amr-count 는 1 이상이다: {count}")
+    if count - 1 > len(docks):
+        raise ValueError(f"--amr-count 는 최대 {len(docks) + 1} 이다(설 자리 {docks}): {count}")
+    out = []
+    for index, name in enumerate(docks[:count - 1], start=2):
+        pose = (zones or {}).get(name)
+        if pose is None:
+            raise ValueError(f"--amr-count {count} 인데 zones 에 {name} 이 없다")
+        out.append((index, f"/amr_{index}", (float(pose[0]), float(pose[1]))))
+    return out
+
+
 def add_lidar(stage, root, graph_path, mount=LIDAR_MOUNT_LOCAL, config=LIDAR_CONFIG, namespace="/amr_1",
               log=print):
     """합본 `base_link` 아래에 RTX 2D 라이다를 달고 `/<ns>/scan`(LaserScan, frame `<ns>/lidar_link`)을 낸다.
