@@ -101,11 +101,11 @@ pxr 는 usd-core 또는 Isaac python 이다. 씬이 바뀌면 위를 다시 돌�
 
 | 항목 | 값 |
 | --- | --- |
-| 라이다 | 스테이지 `--amr-lidar`. RTX 2D(`Example_Rotary_2D`). 합본 `base_link` 로컬 (0.48, 0, 0.20) = 앞 범퍼. 토픽 `/amr_1/scan`, 프레임 `amr_1/lidar_link`. TF는 로봇 링크와 같이 나간다. LaserScan은 한 바퀴를 다 돌아야 한 번 나온다 |
+| 라이다 | 스테이지 `--amr-lidar`. RTX 2D(`Example_Rotary_2D`). 합본 `base_link` 로컬 (0.43, 0, 0.25) = 하판·상판 사이. 토픽 `/amr_1/scan`, 프레임 `amr_1/lidar_link`. TF는 로봇 링크와 같이 나간다. LaserScan은 한 바퀴를 다 돌아야 한 번 나온다 |
 | 지도 | `maps/hospital.yaml`(navigation.launch 의 `map` 기본값) |
 | 위치 | AMCL이 `map → amr_1/odom`을 낸다. **`dock_origin_tf`는 뜨지 않는다.** waypoints 모드에서만 뜬다 |
 | footprint | `nav2_params.yaml` 1.10 × 0.90(계획치). 내접 0.45 · 외접 0.71 · inflation 0.65 |
-| 지도(Nav2) | 5회차부터 전 높이 `hospital.yaml` + `localization:=odom`(아래 '3회차 뒤'). 띠 지도 `hospital_scan.yaml`(z 0.18–0.32, 라이다 월드 높이 0.256)은 AMCL 을 쓸 때만 쓴다 — 2회차에 전 높이 지도로 AMCL 이 0.31 m 어긋났다 |
+| 지도(Nav2) | 5회차부터 전 높이 `hospital.yaml` + `localization:=odom`(아래 '3회차 뒤'). 띠 지도 `hospital_scan.yaml`(z 0.18–0.32, 새 라이다 월드 높이 약 0.306; 기존 회차는 0.256)은 AMCL 을 쓸 때만 쓴다 — 2회차에 전 높이 지도로 AMCL 이 0.31 m 어긋났다 |
 | 마지막 구간 | `nav2_final_approach:=true`. Nav2 는 마지막 waypoint(회전이 되는 접근점)까지 zone yaw 로 간다. 고정물 옆 0.05 m 정차 자리는 추종기가 곧장 간다. 2회차는 Nav2 footprint 로 정차 자리에 들어갈 궤적이 없어 0.56 m 앞에서 섰다 |
 
 문 통과 숫자는 #523 씬 기준으로만 쓴다. 옛 씬(C1 두 문·C2 문, 가운데 여유 0.60 m, C1 남쪽 막힘)의 값은 쓰지 않는다.
@@ -129,9 +129,9 @@ ros2 topic pub --once /amr_1/initialpose geometry_msgs/msg/PoseWithCovarianceSta
 
 추가 판정선(결과 전에 고정):
 - 라이다가 조용히 빠진다 → 스테이지 `amr lidar prim=… topic=/amr_1/scan` 줄. `WARN amr lidar disabled` **0**.
-  `ros2 topic hz /amr_1/scan`이 0보다 크다(값은 기록). `tf2_echo amr_1/base_link amr_1/lidar_link` = (0.48, 0, 0.20).
+  `ros2 topic hz /amr_1/scan`이 0보다 크다(값은 기록). `tf2_echo amr_1/base_link amr_1/lidar_link` = (0.43, 0, 0.25).
 - 위치 추정이 어긋난다 → 도착마다 AMCL 자세(`tf2_echo map amr_1/base_link`)와 스테이지 참값의 차를 적는다(관측).
-- 자기 몸체 반사 → 스캔의 뒤쪽 반은 몸체에 가린다. 로컬 costmap 에 자기 발자국 안 장애물이 남는지 RViz 캡처 1장.
+- 자기 몸체 반사 → 라이다 뒤쪽을 포함해 `/scan` 에 차체 근거리 반환·장시간 빈 각도가 없는지 확인한다. 로컬 costmap 의 자기 발자국 안 장애물과 옆·뒤 사각을 RViz 캡처로 남긴다.
 
 **3회차 뒤(9/23)**: 3회차는 `d0d9e20` 에서 0/6 이었다. station_a 접근점 0.25 m 앞(goal 공차 0.2 밖)에서 `Failed to make progress` 가 여섯 번 났다. 180 s 를 넘겼다. AMCL 은 참값과 0.18 m 어긋났다. 4회차부터 아래 두 가지를 더한다.
 
@@ -153,3 +153,11 @@ ros2 topic pub --once /amr_1/initialpose geometry_msgs/msg/PoseWithCovarianceSta
 6회차 판정선(결과 전에 고정): 2절 판정 그대로다. 도착 6/6, touch 0, 정차 d_xy ≤ zone 공차. 더 적는 것은 C2 문 통과 때 `Failed to make progress` 횟수다(관측).
 
 **6회차 결과(9/23, `3d8e376`)**: 3/6 이다. C2 문으로 들어갈 때 touch 0, 무진전 0 이다. bed_b1 에서 나갈 때 트레이가 같은 문짝 끝(22.04, −0.18)에 닿았다. 그 문짝은 #523 씬에서 없다. **다음 회차는 7회차다.** #524 의 지도·zones·routes 로 돈다. 판정선은 도착 6/6, touch 0 이다. L3는 미실행이다.
+
+## 7. 라이다 차체 가림과 local costmap 변경 후보
+
+`main`의 local costmap에는 이미 2D `obstacle_layer`가 있으며 `voxel_layer`는 없다. 이 후보에서는 local `static_layer`만 빼고 `obstacle_layer + inflation_layer`를 사용한다. 전역 costmap의 `static_layer`는 유지한다. 지도 파일은 별도 수정 중이므로 이 변경에 포함하지 않는다.
+
+Isaac 5.1 원본 `ridgeback_ur5.usd`를 읽어 `base_link/visuals/mesh_0`가 시각 전용이고 `base_link/collisions/mesh_0`는 `PhysicsCollisionAPI`가 있는 별도 프림임을 확인했다. `--amr-lidar`의 기본 장착점은 `(0.43, 0, 0.25)`이고, 기본 장착점일 때 시각 mesh만 스테이지에서 `invisible`로 오버라이드한다. 원본 USD나 충돌체는 삭제하지 않는다. 이 조치는 RTX 라이다의 렌더 메시 가림에 대한 제안이며 Isaac 실측 완료는 아니다. 충돌체를 끄면 로봇-환경 접촉 판정이 달라지므로 금지한다.
+
+**L3 확인 전에는 완료로 보지 않는다.** 같은 지도·속도·경로로 6목표 도착 6/6, `/Amr/` touch 0을 확인한다. `/amr_1/scan`의 전·측·후방 각도와 유효 거리, RViz local costmap의 자기 반사·사각, C2 출입 및 낮은 몰딩/높은 장애물의 감지 여부를 비교한다. 단일 2D 높이 평면에 들지 않는 장애물이 보이지 않으면 local static 제거를 되돌리거나 추가 센서를 검토한다. custom `--amr-lidar-mount`는 이 기본 장착점의 가림 오버라이드를 적용하지 않으므로 별도 검증한다.

@@ -236,6 +236,13 @@ def generate_launch_description():
         'detector_pouch_width_m', default_value='0.0',
         description='pouch_detector 의 봉투 실제 폭, m. 현장값(0 = 안 씀)'))
     arguments.append(DeclareLaunchArgument(
+        'use_m0609_detector', default_value='false',
+        description='M0609 손 카메라의 QR 판독(pouch_detector, robot_id=m0609, detector=none). '
+                    '/m0609/hand_camera/tag_reads 를 낸다(보충 전 약통 확인, QR·DB·카메라 계약 2.3)'))
+    arguments.append(DeclareLaunchArgument(
+        'pharmacy_db', default_value='false',
+        description='orchestrator 가 약 DB 를 열고 /orchestrator/check_container 를 낸다(계약 2.3)'))
+    arguments.append(DeclareLaunchArgument(
         'belt_view_frame', default_value='pharmacy/belt_end',
         description='UR5 팔이 벨트 픽 전에 손 카메라로 내려다볼 프레임(+z 위). belt_view_standoff_m 이 0 이면 안 쓴다'))
     arguments.append(DeclareLaunchArgument(
@@ -277,6 +284,7 @@ def generate_launch_description():
                  'observation_guard': ParameterValue(LaunchConfiguration('observation_guard'), value_type=bool),
                  'deck_slots': ParameterValue(LaunchConfiguration('deck_slots'), value_type=int),
                  'belt_timeout_s': ParameterValue(LaunchConfiguration('belt_timeout_s'), value_type=float),
+                 'pharmacy_db': ParameterValue(LaunchConfiguration('pharmacy_db'), value_type=bool),
                  'dispenser_file': ParameterValue(LaunchConfiguration('dispenser_file'), value_type=str),
              }]),
         Node(package='rokey_p3_orchestrator', executable='order_generator',
@@ -339,4 +347,7 @@ def generate_launch_description():
                  'pouch_distance_m': ParameterValue(LaunchConfiguration('detector_pouch_distance_m'),
                                                     value_type=float)}],
              output='screen', condition=IfCondition(LaunchConfiguration('use_pouch_detector'))),
+        Node(package='rokey_p3_perception', executable='pouch_detector', name='m0609_detector',
+             parameters=sim_time + [{'robot_id': 'm0609', 'detector': 'none', 'pouch_from_qr': False}],
+             output='screen', condition=IfCondition(LaunchConfiguration('use_m0609_detector'))),
     ])

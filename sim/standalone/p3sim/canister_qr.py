@@ -1,0 +1,226 @@
+"""약통 QR 면과 M0609 손 카메라(카드 Q1, 9/23). Isaac 임포트는 늦게 한다.
+
+QR·DB·카메라 계약 1·2절: 약통 QR 에는 ID(`cn-NNNN`)만 있다. 선반 16칸 ↔ ID 는 orchestrator 카탈로그
+(`pharmacy_catalog.yaml` 의 `location: "shelf:<칸>"`)가 정본이고, 스테이지는 그 파일을 읽어 텍스처를 고른다.
+
+- **QR 면은 약통의 자식이 아니다.** 약통은 DynamicCylinder·DynamicCuboid(gprim)라 그 아래에 Mesh 를 둘 수 없다
+  (`scene.add_top_texture` 와 같은 이유). 면은 따로 된 Mesh 이고 점이 약통 로컬 좌표다. 약통이 움직일 때
+  (잡혀 따라감·놓인 뒤 떨어짐·되돌려짐) 스테이지가 `CanisterFaces.follow` 로 면을 약통 자세에 맞춘다.
+- 면은 둘이다: 앞면(-y, 선반 앞에서 다가오는 팔이 본다)과 윗면(+z, 위가 열린 칸은 위에서 다가온다).
+- **M0609 손 카메라도 링크의 자식이 아니다.** 로봇 USD 링크가 인스턴스 프림일 수 있어 자식을 못 단다.
+  카메라는 따로 두고 `link_6` 의 월드 자세 × 장착값으로 매 스텝 옮긴다.
+  장착값은 #520 의 값(M0617 조립에서 추출, **M0609 에서는 미확인**)이다.
+
+Isaac 이 있어야 도는 부분은 L3 미실행이다. 순수 함수(칸 매핑·면 기하·장착 자세)는 sim/tests 가 본다.
+"""
+
+import re
+
+#: 카탈로그 한 줄에서 (cn-ID, 칸). `[^}]` 로 다음 줄로 넘어가지 않는다.
+SHELF_ROW = re.compile(r'container_id:\s*(cn-[0-9]{4})[^}]*?location:\s*"shelf:([a-z_]+/r[0-9]c[0-9])"')
+#: QR 면은 약통 앞면 폭(원통 지름·모듈 x)의 이 비율, 정사각형이다.
+FACE_FRACTION = 0.72
+#: 면을 약통 표면에서 띄우는 거리(m). z-fighting 을 피한다.
+FACE_LIFT = 0.0005
+
+#: M0609 손 카메라 장착값(link_6 기준, #520·#134). 컬러 카메라 q(wxyz) 는 USD 카메라(-Z 시선)를 공구 +Z 로 돌린다.
+M0609_CAMERA_T = (0.0, 0.0483, 0.0185)
+M0609_CAMERA_Q = (0.0, 0.0, 1.0, 0.0)
+#: D455 컬러 카메라 내부값(흡착 그리퍼 자산과 같은 값, 수평 화각 90.5°).
+M0609_CAMERA_FOCAL_MM = 1.93
+M0609_CAMERA_H_APERTURE_MM = 3.896
+M0609_CAMERA_V_APERTURE_MM = 2.453
+
+
+def shelf_containers(catalog_text):
+    """카탈로그 본문 → {칸: cn-ID}. PyYAML 없이 읽는다(Isaac python 에 없을 수 있다)."""
+    return {cell: cid for cid, cell in SHELF_ROW.findall(catalog_text)}
+
+
+def face_width(cell):
+    """앞면 폭(m). 원통은 지름, 모듈은 x."""
+    size = cell["size"]
+    return float(size["diameter"] if cell["type"] == "cylinder" else size["x"])
+
+
+def face_points(cell, face):
+    """약통 로컬 좌표의 QR 면 네 점과 법선.
+
+    점 순서는 텍스처 st (0,0),(1,0),(1,1),(0,1) 에 맞고, 밖에서 보면 거울상이 아니다.
+
+    - `front`: 평면 y = -(앞 반폭), 법선 -y. -y 에서 +y 를 보면 오른쪽이 +x, 위가 +z 다.
+    - `top`: 평면 z = +(높이/2), 법선 +z. 위에서 보면 오른쪽 +x, 위쪽 +y 다.
+    """
+    side = FACE_FRACTION * face_width(cell)
+    half = side / 2.0
+    size = cell["size"]
+    if face == "front":
+        depth = float(size["diameter"]) / 2.0 if cell["type"] == "cylinder" else float(size["y"]) / 2.0
+        y = -depth - FACE_LIFT
+        return ((-half, y, -half), (half, y, -half), (half, y, half), (-half, y, half)), (0.0, -1.0, 0.0)
+    if face == "top":
+        z = float(cell["height"]) / 2.0 + FACE_LIFT
+        return ((-half, -half, z), (half, -half, z), (half, half, z), (-half, half, z)), (0.0, 0.0, 1.0)
+    raise ValueError(f"face is front or top: {face!r}")
+
+
+def _quat_multiply(a, b):
+    aw, ax, ay, az = a
+    bw, bx, by, bz = b
+    return (aw * bw - ax * bx - ay * by - az * bz,
+            aw * bx + ax * bw + ay * bz - az * by,
+            aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw)
+
+
+def _quat_rotate(q, v):
+    w, x, y, z = q
+    _w, rx, ry, rz = _quat_multiply(_quat_multiply(q, (0.0, *v)), (w, -x, -y, -z))
+    return rx, ry, rz
+
+
+def camera_world_pose(link_xyz, link_quat_wxyz):
+    """link_6 월드 자세 → 손 카메라 월드 자세 (xyz, wxyz)."""
+    offset = _quat_rotate(link_quat_wxyz, M0609_CAMERA_T)
+    position = tuple(float(p) + o for p, o in zip(link_xyz, offset, strict=True))
+    return position, _quat_multiply(link_quat_wxyz, M0609_CAMERA_Q)
+
+
+def _textured_quad(stage, path, image_path, points, normal):
+    """네 점·법선의 텍스처 Mesh. 재질은 `scene.add_top_texture` 와 같다(UsdPreviewSurface + UsdUVTexture)."""
+    from pxr import Gf, Sdf, UsdGeom, UsdShade, Vt
+
+    mesh = UsdGeom.Mesh.Define(stage, path)
+    mesh.CreatePointsAttr(Vt.Vec3fArray([Gf.Vec3f(*p) for p in points]))
+    mesh.CreateFaceVertexCountsAttr([4])
+    mesh.CreateFaceVertexIndicesAttr([0, 1, 2, 3])
+    mesh.CreateNormalsAttr(Vt.Vec3fArray([Gf.Vec3f(*normal)] * 4))
+    st = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.varying)
+    st.Set(Vt.Vec2fArray([Gf.Vec2f(0, 0), Gf.Vec2f(1, 0), Gf.Vec2f(1, 1), Gf.Vec2f(0, 1)]))
+    root = f"{path}_Looks"
+    material = UsdShade.Material.Define(stage, f"{root}/QrMaterial")
+    shader = UsdShade.Shader.Define(stage, f"{root}/QrMaterial/Surface")
+    shader.CreateIdAttr("UsdPreviewSurface")
+    shader.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.8)
+    reader = UsdShade.Shader.Define(stage, f"{root}/QrMaterial/StReader")
+    reader.CreateIdAttr("UsdPrimvarReader_float2")
+    reader.CreateInput("varname", Sdf.ValueTypeNames.Token).Set("st")
+    texture = UsdShade.Shader.Define(stage, f"{root}/QrMaterial/Texture")
+    texture.CreateIdAttr("UsdUVTexture")
+    texture.CreateInput("file", Sdf.ValueTypeNames.Asset).Set(str(image_path))
+    texture.CreateInput("st", Sdf.ValueTypeNames.Float2).ConnectToSource(reader.ConnectableAPI(), "result")
+    texture.CreateOutput("rgb", Sdf.ValueTypeNames.Float3)
+    shader.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).ConnectToSource(texture.ConnectableAPI(), "rgb")
+    material.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), "surface")
+    UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(material)
+    return mesh
+
+
+class CanisterFaces:
+    """선반 약통의 QR 면. 만들 때 약통 자리에 놓고, 약통이 움직이면 `follow` 로 맞춘다."""
+
+    def __init__(self, stage, root, cells, containers, qr_dir, log=print):
+        from pathlib import Path
+
+        from isaacsim.core.prims import SingleXFormPrim
+
+        self._faces = {}
+        missing = []
+        for cell_id, cell in sorted(cells.items()):
+            cid = containers.get(cell_id)
+            image = Path(qr_dir) / f"{cid}.png" if cid else None
+            if image is None or not image.is_file():
+                missing.append(f"{cell_id}:{cid or '-'}")
+                continue
+            prims = []
+            for face in ("front", "top"):
+                path = f"{root}/{cell_id.replace('/', '_')}_{face}"
+                points, normal = face_points(cell, face)
+                _textured_quad(stage, path, image, points, normal)
+                prims.append(SingleXFormPrim(prim_path=path, name=f"canister_qr_{cell_id.replace('/', '_')}_{face}"))
+            self._faces[cell_id] = prims
+        if missing:
+            raise RuntimeError(f"canister QR images missing for {missing}; run make_qr_textures.py --catalog")
+        log(f"canister_qr faces={len(self._faces) * 2} cells={len(self._faces)} dir={qr_dir} "
+            f"ids={sorted(containers[c] for c in self._faces)}")
+
+    def follow(self, cell_id, position, orientation_wxyz):
+        """그 칸 약통의 두 면을 약통 자세로. 모르는 칸이면 아무것도 안 한다."""
+        import numpy as np
+
+        for prim in self._faces.get(cell_id, ()):
+            prim.set_world_pose(position=np.array(position), orientation=np.array(orientation_wxyz))
+
+
+class M0609HandCamera:
+    """M0609 손 카메라. `link_6` 을 따라 매 스텝 옮기고 `/m0609/hand_camera/image_raw`·`camera_info` 를 낸다."""
+
+    def __init__(self, stage, robot_prim, path, graph_path, render_hz, resolution, max_hz, log=print):
+        import omni.graph.core as og
+        import usdrt
+        from isaacsim.core.prims import SingleXFormPrim
+        from pxr import Gf, Usd, UsdGeom
+
+        from . import sensors as S
+
+        link = next((p for p in Usd.PrimRange(stage.GetPrimAtPath(robot_prim), Usd.TraverseInstanceProxies())
+                     if p.GetName() == "link_6"), None)
+        if link is None:
+            raise RuntimeError(f"link_6 not found under {robot_prim}")
+        self._link = SingleXFormPrim(prim_path=str(link.GetPath()), name="m0609_camera_link")
+        camera = UsdGeom.Camera.Define(stage, path)
+        camera.CreateFocalLengthAttr(M0609_CAMERA_FOCAL_MM)
+        camera.CreateHorizontalApertureAttr(M0609_CAMERA_H_APERTURE_MM)
+        camera.CreateVerticalApertureAttr(M0609_CAMERA_V_APERTURE_MM)
+        camera.CreateClippingRangeAttr(Gf.Vec2f(0.01, 10.0))
+        self._camera = SingleXFormPrim(prim_path=path, name="m0609_hand_camera")
+        frame = "m0609/hand_camera_optical"
+        skip = S.frame_skip(render_hz, max_hz)
+        width, height = resolution
+        keys = og.Controller.Keys
+        og.Controller.edit(
+            {"graph_path": graph_path, "evaluator_name": "execution"},
+            {
+                keys.CREATE_NODES: [
+                    ("OnTick", "omni.graph.action.OnPlaybackTick"),
+                    ("RenderProduct", "isaacsim.core.nodes.IsaacCreateRenderProduct"),
+                    ("CameraRgb", "isaacsim.ros2.bridge.ROS2CameraHelper"),
+                    ("CameraInfo", "isaacsim.ros2.bridge.ROS2CameraInfoHelper"),
+                ],
+                keys.CONNECT: [
+                    ("OnTick.outputs:tick", "RenderProduct.inputs:execIn"),
+                    ("RenderProduct.outputs:execOut", "CameraRgb.inputs:execIn"),
+                    ("RenderProduct.outputs:execOut", "CameraInfo.inputs:execIn"),
+                    ("RenderProduct.outputs:renderProductPath", "CameraRgb.inputs:renderProductPath"),
+                    ("RenderProduct.outputs:renderProductPath", "CameraInfo.inputs:renderProductPath"),
+                ],
+                keys.SET_VALUES: [
+                    ("RenderProduct.inputs:cameraPrim", [usdrt.Sdf.Path(path)]),
+                    ("RenderProduct.inputs:width", int(width)),
+                    ("RenderProduct.inputs:height", int(height)),
+                    ("CameraRgb.inputs:type", "rgb"),
+                    ("CameraRgb.inputs:nodeNamespace", "m0609/hand_camera"),
+                    ("CameraRgb.inputs:topicName", "image_raw"),
+                    ("CameraRgb.inputs:frameId", frame),
+                    ("CameraRgb.inputs:qosProfile", S.SENSOR_QOS_DEPTH2),
+                    ("CameraRgb.inputs:frameSkipCount", skip),
+                    ("CameraInfo.inputs:nodeNamespace", "m0609/hand_camera"),
+                    ("CameraInfo.inputs:topicName", "camera_info"),
+                    ("CameraInfo.inputs:frameId", frame),
+                    ("CameraInfo.inputs:qosProfile", S.SENSOR_QOS_DEPTH2),
+                    ("CameraInfo.inputs:frameSkipCount", skip),
+                ],
+            },
+        )
+        log(f"m0609 hand_camera prim={path} follows={link.GetPath()} mount_t={M0609_CAMERA_T} "
+            f"mount_q={M0609_CAMERA_Q} (M0617 에서 추출, M0609 미확인) resolution={width}x{height} "
+            f"rate={S.published_rate(render_hz, skip):.1f}Hz(skip {skip}) "
+            f"topics=/m0609/hand_camera/image_raw,camera_info frame={frame} tf=none")
+
+    def follow(self):
+        """link_6 의 지금 자세로 카메라를 옮긴다. 매 물리 스텝 부른다."""
+        import numpy as np
+
+        xyz, quat = self._link.get_world_pose()
+        position, orientation = camera_world_pose(tuple(map(float, xyz)), tuple(map(float, quat)))
+        self._camera.set_world_pose(position=np.array(position), orientation=np.array(orientation))

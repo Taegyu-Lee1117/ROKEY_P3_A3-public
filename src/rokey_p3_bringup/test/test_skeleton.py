@@ -57,6 +57,8 @@ STUB_LOOP_ARGUMENTS = {
     'deck_pick_from_frame': 'false',
     'gripper_command_seq': 'false',
     'use_pouch_detector': 'false',
+    'use_m0609_detector': 'false',
+    'pharmacy_db': 'false',
     'belt_view_frame': 'pharmacy/belt_end',
     'belt_view_standoff_m': '0.0',
     'belt_view_offset_m': '0.0',
@@ -81,8 +83,9 @@ def test_stub_loop_launch_runs_the_three_orchestration_nodes_four_stubs_and_the_
     description = load('stub_loop.launch.py')
     nodes = [e for e in description.entities if isinstance(e, launch_ros.actions.Node)]
     # 오케스트레이션 셋, 스텁 넷, use_isaac_adapter 로 켜는 isaac_adapter 하나,
-    # use_ur5_arm 으로 켜는 실물 UR5 팔 하나, use_pouch_detector 로 켜는 실물 pouch_detector 하나
-    assert len(nodes) == 10
+    # use_ur5_arm 으로 켜는 실물 UR5 팔 하나, use_pouch_detector 로 켜는 실물 pouch_detector 하나,
+    # use_m0609_detector 로 켜는 M0609 손 카메라 QR 판독 하나
+    assert len(nodes) == 11
 
 
 @pytest.mark.parametrize('overrides,warns', [

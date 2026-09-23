@@ -39,33 +39,34 @@ QR 이미지는 **DB 시드**의 ID 로 만든다. 봉투는 지금처럼 `order
 
 | 항목 | 규칙 |
 | --- | --- |
-| 저장 | sqlite 파일 하나. 경로는 파라미터(`db_path`). run 마다 새로 만든다 |
+| 저장 | sqlite 파일 하나. 경로는 orchestrator 파라미터 `pharmacy_db_path`(비우면 메모리). 열 때 모든 표를 비우고 다시 채운다(run 마다 새로) |
 | 쓰는 쪽 | **orchestrator 프로세스 하나.** 다른 노드는 파일을 열지 않는다. 필요한 값은 토픽·액션 결과로 받는다 |
 | 시드 | 기존 `dispenser.yaml`·`order_pool.yaml` 은 그대로 시드로 남는다(#520 결정 5). 약 마스터·약통·모듈은 새 시드 yaml 에 둔다 |
-| 기동 | 시작할 때 시드를 읽어 표를 채운다. 시드 검증 실패면 기동을 거부한다 |
+| 기동 | orchestrator 파라미터 `pharmacy_db`(기본 false)가 켜졌을 때만 연다. 시드 세 파일을 읽어 표를 채운다. `pharmacy_catalog_file` 을 비우면 share 의 `pharmacy_catalog.yaml` 이다. 시드 검증 실패면 기동을 거부한다. 예외는 `CatalogError` 다 |
+| 현장 재고 파일 | 노드는 재고 파일과 카탈로그의 로트가 어긋나도 기동한다(현장 `dispenser_refill.yaml` 등). 재고 파일의 로트에 cn- ID 가 없으면 그 로트는 약통 표에 없다. 카탈로그가 재고 파일에 없는 로트를 **이름만** 가리키는 줄은 건너뛴다. 둘 다 경고 한 줄로 남는다. 선반 약통(제 값을 다 적은 줄)은 그대로 들어간다 |
 | 리셋 | 약통·모듈·봉투 표는 시드로 되돌린다. **스캔 기록은 지우지 않는다**(epoch 열로 구분한다). 배송 계약 6절 3 의 "파일 값으로 되돌림"은 이 표들에 해당한다. 스캔 표는 그 되돌림 밖이다 |
-| 오늘 날짜 | 만료 판정의 기준일은 run 설정값(`today`)이다. 벽시계를 쓰지 않는다. 같은 시드·같은 `today` 면 같은 판정이 나와야 한다 |
+| 오늘 날짜 | 만료 판정의 기준일은 run 설정값이다(orchestrator 파라미터 `pharmacy_today`, 비우면 카탈로그의 `today`). 벽시계를 쓰지 않는다. 같은 시드·같은 `today` 면 같은 판정이 나와야 한다 |
 | 재고 모듈 | `dispenser_inventory.py`(2슬롯·FEFO·임계값)와 그 시험은 **바꾸지 않는다**(#520 결정 5). DB 는 조회·기록을 더하고 FEFO 판단은 기존 모듈이 한다 |
 
 ### 2.2 표
 
-열 이름은 2단계 PR 의 스키마가 원본이다. 여기서는 무엇이 들어가는지와 키만 정한다.
+열 이름은 `rokey_p3_orchestrator/pharmacy_db.py` 의 `SCHEMA` 가 원본이다. 여기서는 무엇이 들어가는지와 키만 정한다.
 
 | 표 | 키 | 담는 것 |
 | --- | --- | --- |
 | `drug` (약 마스터) | `item_id` (기존 `drug-amox` 형식) | 이름, 성분·함량, 제형, 보관 조건, 고위험 여부 |
 | `container` (약통 `cn-`) | `container_id` | `item_id`, 유통기한, 로트, 잔량, 위치(선반·슬롯 a/b), 상태, 입고일 |
-| `module` (모듈 `md-`) | `module_id` | 사각 알약통. 든 약(약·수량), 약통·로트 출처, 위치, 상태 **(제안·미확정: 모듈이 어느 흐름에서 쓰이는지는 2단계에서 정한다)** |
+| `module` (모듈 `md-`) | `module_id` | 사각 알약통. 든 약(약·수량), 출처 약통(`source_container`, 로트는 그 약통에서 찾는다), 위치, 상태 **(제안·미확정: 모듈이 어느 흐름에서 쓰이는지는 아직 정하지 않았다)** |
 | `pouch` (봉투 `ord-`) | `order_id` | 든 약(약·수량·약통·로트), 집는 로봇, 수령 확인, 목적지(환자·병상), 발행 시각, 처방 ID, 긴급, 복용 시점, 전달 기한 |
 | `pouch_status` | (`order_id`, 순번) | 봉투 상태 이력. 시각은 sim time, epoch 포함 |
-| `scan` (스캔 기록) | 순번 | 누가(로봇·노드), 어디서(zone), 언제(이미지 stamp, epoch), 무엇(QR 내용), 결과(아래) |
+| `scan` (스캔 기록) | 순번 | 누가(로봇·노드), 어디서(zone, 약통 확인이면 선반 칸), 언제(stamp, epoch), 무엇(QR 내용), 결과(아래) |
 
 약통 상태: `in_use`(슬롯 장착), `standby`(선반 대기), `expired`, `recalled`.
 
 선반 약통은 스테이지 scene v2 의 16칸과 1:1 이다(`cn-0101..0116`, 위치 `shelf:<칸>`, 작전 결정 9/23). 카탈로그 시험이 스테이지 칸과 대조한다.
 
 스캔 결과 값: `ok`(DB 에 있음), `unknown_id`(형식은 맞지만 DB 에 없음), `bad_format`(접두·형식 틀림), `expired`(약통이 만료),
-`recalled`(약통이 회수), `mismatch`(기대한 ID 와 다름). 기록은 판정을 바꾸지 않는다. 판정은 기존 규칙(배송 계약 2.3 `qr_mismatch` 등)이 한다.
+`recalled`(약통이 회수), `mismatch`(기대한 ID 와 다름), `stale_epoch`(약통 확인 요청이 다른 epoch). 기록은 판정을 바꾸지 않는다. 판정은 기존 규칙(배송 계약 2.3 `qr_mismatch` 등)이 한다.
 
 ### 2.3 장착 거부
 
@@ -91,8 +92,16 @@ string reason            # ok, expired, recalled, unknown_id, bad_format, stale_
 - 서비스는 자기 콜백 그룹에서 돈다. orchestrator 는 Refill 결과를 콜백으로 받으므로 Refill 도중의 질문에 막히지 않는다(L2 로 고정).
 - 거부면 팔은 **잡기 전에** Refill 을 `success=false` 로 닫고, 그 칸은 같은 epoch 에서 다시 고르지 않는다. orchestrator 의 보충 재시도(최대 3회)는 그대로이므로 다음 시도는 다른 칸이다.
 - `Refill` 액션 필드와 `REFILL_*` 이벤트는 바꾸지 않는다. 결과의 `lot_id` 에 읽은 약통 ID 를 싣는다(기록용, 계약 2.1 끝과 같은 뜻).
+- 팔 쪽(m0609/arm, 파라미터 `container_check`, 기본 false):
+  - 판독은 `/m0609/hand_camera/tag_reads` 의 약통 판독 중 `grasp_pose` 도착 뒤 stamp 인 것만 쓴다. `container_read_timeout_s`(2 s sim) 동안 기다린다.
+  - 서비스 시한은 `container_check_timeout_s`(2 s wall)다.
+  - DB 가 아닌 팔 쪽 거부 이유: `unreadable`(판독 없음, 서비스를 부르지 않는다), `check_timeout`(서비스 없음·무응답). 거부 detail 은 `container_refused <ID> cell=<칸> reason=<이유>` 다.
+  - 가드 모듈 경로(`v2_guarded_module_path` 의 module 칸)는 아직 이 확인을 거치지 않는다.
 
 ## 3. 카메라 한 장 찍기
+
+**구현 현황(9/23)**: 이 절의 `capture`·`CaptureFrame`·`camera_mode` 는 **미구현**이다. 지금 손 카메라는 연속 발행(`--camera-max-hz`, 기본 10 Hz)이다.
+카메라를 하나 켜면 빈월드 rtf 가 약 0.2 떨어졌다([실습41](../practice/emptyworld/practice-41.md)). 이 절을 구현하는 근거로 남긴다.
 
 QR 을 읽어야 할 때 **로봇이 선 것을 확인한 뒤 한 장만** 찍는다(#520 결정 1). 카메라는 평소 끈다. 컬러만 쓰고 깊이는 끈다.
 
@@ -111,7 +120,7 @@ QR 을 읽어야 할 때 **로봇이 선 것을 확인한 뒤 한 장만** 찍�
 | --- | --- |
 | 이름 | `m0609/hand_camera_optical` |
 | 부모 | `link_6`(M0609) |
-| 작성자 | isaac TF 발행기 (simulation) |
+| 작성자 | isaac TF 발행기 (simulation). **지금은 내지 않는다**(9/23, #550): 부모 `link_6` 을 포함한 M0609 링크 TF 가 아직 없어서, 내면 트리에서 끊긴 프레임이 된다. 약통 QR 판독은 이미지만 쓰고 TF 를 조회하지 않는다. M0609 링크 TF 를 내는 PR 에서 같이 낸다 |
 | 비고 | `/m0609/hand_camera/*` 의 `image_raw`·`camera_info`·`tag_reads` header 프레임. 장착값은 5절 자산 표(M0617 에서 추출, **M0609 미확인**). optical 축 규약은 `amr_1/hand_camera_optical` 과 같다 |
 
 `CaptureFrame` (4단계 PR 에서 생산자·소비자와 같이 넣는다)
@@ -174,14 +183,30 @@ isaac 쪽에 `camera_mode` 파라미터(`continuous` 기본, `on_request`)를 �
 
 | 로봇 | 자산 | 장착값 | 상태 |
 | --- | --- | --- | --- |
-| AMR | #506 `gripper-only.usd`(흡착 그리퍼+D455). `AssemblerFixedJoint` 의 `body0` 를 합본 손목으로 재설정 | 자산에 들어 있다 | **승격 대기.** `inbox/` 는 검토 대상이라 런타임이 참조하지 않는다. 승격은 simulation 담당 PR |
-| M0609 | Isaac 공개 D455 를 reference. USD 는 저장소에 넣지 않는다 | `link_6` 기준 t=(0, 0.0483, 0.0185) m, 컬러 q(wxyz)=(0, 0, 1, 0), HFOV 90.5° | **M0617 에서 추출, M0609 미확인**(#134 조립에서 뽑음). 대조는 master02 오프라인 프림 목록으로 한다 |
+| AMR | #506 `gripper-only.usd`(흡착 그리퍼+D455) → `sim/assets/amr_gripper/short_gripper.usd` 로 승격(#538) | 자산에 들어 있다. 흡착점 손목 +Z 0.1555 m, 컬러 카메라 (−0.0115, 0.07, 0.0355) m(오프라인 측정) | `--amr-hand-camera` 가 합본 손목에 reference 한다. 강체·조인트·흡착 프림·충돌은 끈다. `AssemblerFixedJoint` 는 다시 잇지 않고 끈다 |
+| M0609 | 자산을 쓰지 않는다. D455 컬러 내부값의 USD Camera 를 따로 두고 매 스텝 `link_6` 을 따라가게 한다(링크가 인스턴스 프림일 수 있어 자식으로 못 단다). #550(Draft) | `link_6` 기준 t=(0, 0.0483, 0.0185) m, 컬러 q(wxyz)=(0, 0, 1, 0), HFOV 90.5° | **M0617 에서 추출, M0609 미확인**(#134 조립에서 뽑음) |
 
-## 6. 검증
+## 6. 구현 현황 (2026-09-23)
+
+| 항목 | PR | 상태 |
+| --- | --- | --- |
+| 1절 접두 `cn-`·`md-`, `TagRead` 상수 | #545 | main. L1 |
+| 2절 약 DB·시드·선반 16칸 | #522·#545·#546 | main. L1 |
+| 2.3 `CheckContainer`·orchestrator 서비스 | #546 | main. L1·L2(Refill 도중 거부 뒤 허용 응답) |
+| 2.3 M0609 잡기 직전 판독·거부·칸 제외 | #548 | main. L1 |
+| 약통 QR 면·M0609 손 카메라·`P3_CONTAINER_QR` | #550 | **Draft.** L3 `957347a` 불통과(첫 거부까지), 재회차 미실행 |
+| AMR 흡착 그리퍼+D455, 카메라 재관측·평면 투영 | #538·#539 | main. 카메라 인식 L3 `311b1fc` 불통과 뒤 재회차 미실행 |
+| 3절 한 장 찍기 | — | 미구현 |
+| 4절 흡착 압력 | — | 미구현 |
+| 6단계 판독률 실측 | — | 미실행 |
+
+L3 기록은 [실습41](../practice/emptyworld/practice-41.md)이다.
+
+## 7. 검증
 
 이 PR 시점의 검증: 문서 검사만 한다. **L1·L2·L3 는 전부 미실행**이다(코드 변경 없음).
 
-## 7. 변경·롤백
+## 8. 변경·롤백
 
 - 모든 항목이 이름 추가다. 되돌리면 이 문서와 가리킴만 지운다.
 - `camera_mode=continuous` 가 기본인 동안은 기존 연속 이미지 경로가 그대로 돈다.
