@@ -6,8 +6,12 @@ from pathlib import Path
 from .conveyor_end import receiver_status, terminal_status
 
 
+#: 씬을 루트 스테이지로 열 때 컨베이어 루트. 참조로 불러오면(pharmacy_stage 의 /World/P3Base/Scene) 다른 경로다.
+SCENE_CONVEYOR_ROOT = '/World/Conveyor'
+
+
 class HospitalConveyorProbe:
-    def __init__(self, stage, config_path, output):
+    def __init__(self, stage, config_path, output, conveyor_root=SCENE_CONVEYOR_ROOT):
         import numpy as np
         from isaacsim.core.api import World
         from isaacsim.core.api.objects import DynamicCuboid
@@ -15,6 +19,16 @@ class HospitalConveyorProbe:
         from . import scene
 
         self.config = json.loads(Path(config_path).read_text())
+        # 설정의 경로는 씬을 루트로 연 기준(/World/Conveyor/...)이다. 참조 아래면 앞부분만 바꾼다.
+        self.conveyor_root = conveyor_root.rstrip('/')
+        prefix = SCENE_CONVEYOR_ROOT + '/'
+
+        def moved(path):
+            return self.conveyor_root + '/' + path[len(prefix):] if path.startswith(prefix) else path
+        self.config['terminal_prim'] = moved(self.config['terminal_prim'])
+        self.config['reroute'] = [moved(p) for p in self.config['reroute']]
+        self.config['graph_velocities'] = {moved(k): v for k, v in self.config.get('graph_velocities', {}).items()}
+        root_prefix = self.conveyor_root + '/'
         self.output = Path(output)
         self.log = (self.output/'conveyor-observations.jsonl').open('x')
         self.stage = stage
@@ -29,7 +43,7 @@ class HospitalConveyorProbe:
                            for x in (*self.start, *self.end))):
             raise ValueError('probe coordinates must be finite XYZ triples')
         terminal = stage.GetPrimAtPath(self.config['terminal_prim'])
-        if not terminal or not str(terminal.GetPath()).startswith('/World/Conveyor/'):
+        if not terminal or not str(terminal.GetPath()).startswith(root_prefix):
             raise ValueError('terminal must be a measured hospital conveyor surface')
         bounds = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_, UsdGeom.Tokens.render,
                                                           UsdGeom.Tokens.proxy]).ComputeWorldBound(terminal)
@@ -57,11 +71,11 @@ class HospitalConveyorProbe:
                 UsdPhysics.RigidBodyAPI(prim).CreateRigidBodyEnabledAttr(False)
         self.velocities = []
         self.targets = []
-        root = stage.GetPrimAtPath('/World/Conveyor')
+        root = stage.GetPrimAtPath(self.conveyor_root)
         if not root:
             raise ValueError('missing hospital Conveyor root')
         for path, value in self.config.get('graph_velocities', {}).items():
-            if not path.startswith('/World/Conveyor/') or not path.endswith('.graph:variable:Velocity'):
+            if not path.startswith(root_prefix) or not path.endswith('.graph:variable:Velocity'):
                 raise ValueError('probe override must address a hospital conveyor velocity')
             if isinstance(value, bool) or not isinstance(value, (float, int)) or not math.isfinite(value):
                 raise ValueError('probe conveyor velocity must be finite')
@@ -89,7 +103,7 @@ class HospitalConveyorProbe:
             surface.CreateSurfaceVelocityAttr(Gf.Vec3f(0))
             self.targets.append(target)
         for path in self.config['reroute']:
-            if not path.startswith('/World/Conveyor/'):
+            if not path.startswith(root_prefix):
                 raise ValueError('probe route must address a hospital conveyor attribute')
             attr = stage.GetAttributeAtPath(path)
             if not attr or not isinstance(attr.Get(), bool):
@@ -109,16 +123,18 @@ class HospitalConveyorProbe:
                                                       self.direction)
             (self.output/'outlet-chute.json').write_text(json.dumps(chute, indent=2)+'\n')
         self.world = World(stage_units_in_meters=1., physics_dt=1/60, rendering_dt=1/60)
-        inventory = json.loads(Path(self.config['inventory']).read_text())
-        items = scene.build_canisters_v2('/World/Stock', inventory['cells'], .1)
-        for path, _obj in items.values():
-            UsdPhysics.RigidBodyAPI(stage.GetPrimAtPath(path)).CreateRigidBodyEnabledAttr(False)
+        items = {}
+        if self.config.get('inventory'):   # 진열 재현은 선택이다(참조 탐침은 컨베이어만 본다)
+            inventory = json.loads(Path(self.config['inventory']).read_text())
+            items = scene.build_canisters_v2('/World/Stock', inventory['cells'], .1)
+            for path, _obj in items.values():
+                UsdPhysics.RigidBodyAPI(stage.GetPrimAtPath(path)).CreateRigidBodyEnabledAttr(False)
         self.pouch = self.world.scene.add(DynamicCuboid(
             prim_path='/World/ConveyorProbe/Pouch', name='hospital_probe_pouch',
             position=np.array(self.start), scale=np.array(self.pouch_size), size=1.,
             mass=.02, color=np.array([.95, .3, .05])))
         self.world.reset()
-        self.emit('ready', stock_count=len(items), conveyor_bodies=len(self.targets),
+        self.emit('ready', stock_count=len(items), conveyor_bodies=len(self.targets), conveyor_root=self.conveyor_root,
                   robot_motion=False, physics=True, mode='PHYSICAL_CONVEYOR_PROBE', config=self.config,
                   terminal_surface=self.surface, receiver_surface=self.receiver_surface, chute=chute)
 
