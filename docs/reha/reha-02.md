@@ -1,4 +1,4 @@
-# 리하02 — 병원 전 구간 v0, `232931c` · `35fb28a` · `5cb6542` · `94f19fb` · `05339c9`
+# 리하02 — 병원 전 구간 v0, `232931c` … `f8eac1c`(다섯 장면 5/5 첫 완주)
 
 > 원문은 아직 #240 에 없다. 이 기록은 작전 세션의 요약(2026-09-23 21:04 KST 수신)만 옮겼다. 원문이 올라오면 그 줄로 채우고 댓글 ID 를 적는다.
 > 요약에 없는 칸은 **보고되지 않았다**. 칸 규칙은 [README](README.md)에 있다.
@@ -137,6 +137,31 @@
 
 - `speed_governor` 줄 1개 — 코스트맵 미수신 의심(시뮬통합 확인 중, 게시자).
 
+## H — `f8eac1c` + `--rail-drive 1e5 1e4 5e4` master02: **다섯 장면 5/5 첫 완주** — v0 통과 후보
+
+원문: #240 [5795627672](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5795627672)(2026-09-23 22:22 KST). 폴더 `~/markle_tmp/m2-hf-full-f8eac1c/`, SHA256SUMS `04ec90cb9072`. **본편 클립 `clip-2.mkv`**(크기·sha256 은 SHA256SUMS 안, 앞자리 보고되지 않았다).
+`f8eac1c` 는 모듈을 잡는 높이를 +0.03 m 올린 커밋이다(가로보 가림, 아래 절).
+
+| 장면 | 도달 | 원문(sim s) |
+| --- | --- | --- |
+| ② 보충·약통 QR | **예**(모듈·원통 둘 다) | 모듈 `약통 확인: cn-0204 cell=shelf_68/r0c1 장착 허용` · released target=module 69.17 · `REFILL_DONE` 71.58. 원통 `cn-0208` shelf_70/r0c1 허용 · released 100.25 · `REFILL_DONE` 103.43 |
+| ③ A1 적재 | **예** | `POUCH_PICKED` 104.32 |
+| ④ 이동 | **예** | `DEPARTED`→`ARRIVED` 42.0 s |
+| ⑤ 내려놓기 | **예** | `AUTH_OK` · `POUCH_PLACED` 179.73 · `CABINET_LOCKED` |
+| ⑥ 복귀 | **예** | `DOCKED` 235.05 |
+
+| 항목 | 값 |
+| --- | --- |
+| M0609 touch | 34줄 — 전부 그리퍼 손가락·너클 ↔ 잡은 약통(shelf_68/70), 최대 impulse 1.05 |
+| `/Amr/` touch(봉투 외) | 보고되지 않았다 |
+| `/orders/status` 종료 상태 | 보고되지 않았다(`CABINET_LOCKED`·`DOCKED` 는 있다) |
+| rtf · loop_hz · stall | 0.389 · 23.13 · 1 |
+| `speed_governor` | 1줄 |
+
+- **판정: v0 통과 후보.** 재현 1회 뒤 확정한다(작전). v0 조건 셋 가운데 창 모드 녹화는 있고, DELIVERED 와 AMR touch 0 은 원문에 없어 재현 회차에서 같이 본다.
+- **촬영 대표 회차 후보**(발표 영상 ②–⑥ 한 바퀴). 촬영 계획 [#567](../presentation/hospital-demo-shotlist.md) 기준으로는 `floor_top` 한 회차가 본편이다 — 이 클립의 뷰는 보고되지 않았다.
+- 게시자: 병원에서 전 구간(웹 요청 → M0609 모듈·원통 보충(약통 QR 확인) → 컨베이어 A1 → 합본 UR5 집기 → Nav2 → bed_a1 인증·내려놓기·보관함 잠금 → dock 복귀)이 한 회차에 이어진 첫 기록이다. 다음은 `e9b9498`(rail-drive 만) 기동, 그다음 재현.
+
 ## 합본 AMR N대 부하 측정 — `d379042` master01(#589 규약)
 
 원문: #240 [5795435831](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5795435831)(N=2·3, 22:09 KST), [5795512558](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5795512558)(N=4·시리즈 종료, 22:14 KST). 폴더 `~/markle_tmp/m1-hospital-n{1,2,3,4}-d379042-0{5,6,7,8}/`(tally.txt·screen.mp4·SHA256SUMS). 표 원본은 #589/#601(최적화).
@@ -160,7 +185,7 @@
 | --- | --- |
 | 증상 | 모듈 보충 `container_refused … reason=unreadable` — C·D·E·F·G 다섯 회차 모두. G 의 확대 재판독은 효과 없음 |
 | 원인 | 손 카메라가 선반 **가로보에 가려** 모듈 QR 을 못 본다. 비전이 G 의 손 카메라 이미지로 확정(#240 5795355277 게시자) |
-| 결정 | 모듈을 잡는 높이 **+0.03 m**(작전 결정, 9/23) — `f8eac1c`. 다섯 장면 후보 회차, 결과 대기 |
+| 결정 | 모듈을 잡는 높이 **+0.03 m**(작전 결정, 9/23) — `f8eac1c`. H 회차에서 모듈 `cn-0204` 판독·장착 허용으로 **해결 확인**(1회) |
 
 ## 같은 밤 확정 원인(작전)
 
