@@ -144,7 +144,9 @@ body.is-disconnected .n-main { opacity: .5; filter: saturate(.3); }
 .n-alerts { grid-area: alerts; }
 .n-patients { grid-area: patients; }
 .n-map { grid-area: map; }
-.fmap { position: relative; height: 360px; display: grid; place-items: center; overflow: hidden; }
+/* 1280 폭에서 병상 이름표(D1…)가 보이는 크기(1 m ≥ 14 px)가 되도록 높이를 잡는다. */
+.fmap { position: relative; height: 440px; display: grid; place-items: center; overflow: hidden; }
+@media (max-width: 900px) { .fmap { height: 300px; } }
 .fmap-canvas { display: block; }
 .fmap-note { position: absolute; left: 8px; bottom: 6px; font-size: .85rem; color: var(--n-warn); }
 .fmap-note:empty { display: none; }
