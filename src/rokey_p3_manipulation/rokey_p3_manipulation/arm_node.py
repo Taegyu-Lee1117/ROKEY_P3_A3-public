@@ -65,6 +65,11 @@ QOS_RELIABLE = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
 QOS_HEARTBEAT = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
                            durability=DurabilityPolicy.VOLATILE,
                            history=HistoryPolicy.KEEP_LAST, depth=1)
+def _xyz(pose):
+    """4x4 의 위치를 로그용 (x, y, z) 문자열로."""
+    return '({:.3f}, {:.3f}, {:.3f})'.format(*(float(v) for v in pose[:3, 3]))
+
+
 def default_arm_base_frame(robot_id):
     """`arm_base_frame` 이 비었을 때 쓰는 이름(결정 47).
 
@@ -1334,14 +1339,17 @@ class ArmNode(Node):
             if view is None:
                 return perm.OUTCOME_NOT_DETECTED, f'관측 자세 없음: {reason}'
             self._publish_feedback(goal_handle, 'view')
+            self.get_logger().info(
+                f'관측 {goal.order_id}: {frame} + x {offset:.3f} → 목표 {_xyz(target)}, 거리 {standoff:.2f} m')
             moved = self.move_to_pose(view, stop, tool=True)
             if not moved:
                 return self._move_failed(goal_handle, deadline, moved, '관측 자세 IK 실패')
             if self._refine_standoff > 0.0:
-                refined, reason = self._refine_view_pose(target, plane_z, stop, deadline)
+                refined, reason = self._refine_view_pose(target, plane_z, stop, deadline, goal.order_id)
                 if refined is None:
                     self.get_logger().info(f'재관측 없이 간다: {reason}')
                 else:
+                    self.get_logger().info(f'재관측 {goal.order_id}: {reason}')
                     self._publish_feedback(goal_handle, 'refine')
                     moved = self.move_to_pose(refined, stop, tool=True)
                     if not moved:
@@ -1473,10 +1481,11 @@ class ArmNode(Node):
         camera_pose = kin.facing_pose(target, standoff)
         return camera_pose @ kin.invert(tool_from_camera), ''
 
-    def _refine_view_pose(self, target, plane_z, stop, deadline):
-        """첫 관측의 검출로 봉투 바로 위·봉투 방향의 재관측 자세를 만든다. 못 만들면 (None, 이유).
+    def _refine_view_pose(self, target, plane_z, stop, deadline, order_id=''):
+        """첫 관측의 검출로 봉투 바로 위·봉투 방향의 재관측 자세를 만든다. (자세, 고른 근거) 또는 (None, 이유).
 
-        QR 을 못 읽은 검출(order_id 빈 값)도 쓴다 — 여기서는 자리만 잡는다. 여럿이면 관측점에 가장 가까운 것.
+        이 주문의 QR 을 읽은 검출이 있으면 그것을 쓴다. 없으면 QR 을 못 읽은 검출(order_id 빈 값) 중
+        관측점에 가장 가까운 것 — 여기서는 자리만 잡는다. 다른 주문의 QR 을 읽은 검출은 쓰지 않는다.
         """
         arrived = self.sim_now()
         limit = min(deadline, arrived + self._detection_timeout)
@@ -1485,20 +1494,27 @@ class ArmNode(Node):
             if message is not None and message.detections:
                 best = None
                 for detection in message.detections:
+                    if detection.order_id and order_id and detection.order_id != order_id:
+                        continue
                     pose, _detail = self._pouch_pose_in_base(message, detection, plane_z)
                     if pose is None:
                         continue
                     gap = float(np.hypot(*(pose[:2, 3] - target[:2, 3])))
-                    if best is None or gap < best[0]:
-                        best = (gap, pose, detection.order_id)
+                    key = (not detection.order_id, gap)      # QR 을 읽은 것 먼저, 그다음 가까운 것
+                    if best is None or key < best[0]:
+                        best = (key, pose, detection.order_id)
                 if best is not None:
-                    _gap, pose, order_id = best
+                    (_unread, gap), pose, read = best
                     # 봉투 방향: QR 을 읽었으면 그 네 점의 각, 아니면 관측 프레임의 각을 쓴다.
-                    yaw = kin.yaw_of(pose) if order_id else kin.yaw_of(target)
+                    yaw = kin.yaw_of(pose) if read else kin.yaw_of(target)
                     spot = np.eye(4)
                     spot[:3, :3] = kin.rotation_z(yaw)
                     spot[:3, 3] = (pose[0, 3], pose[1, 3], plane_z)
-                    return self._camera_view_pose(spot, self._refine_standoff)
+                    view, reason = self._camera_view_pose(spot, self._refine_standoff)
+                    if view is None:
+                        return None, reason
+                    return view, (f'검출 {len(message.detections)}건 중 {read or "QR 미판독"} '
+                                  f'자리 {_xyz(spot)}, 관측점과 {gap:.3f} m')
             if stop() or self.sim_now() >= limit:
                 return None, '첫 관측에서 자리를 잡을 검출이 없다'
             self.wait(0.05, stop)
