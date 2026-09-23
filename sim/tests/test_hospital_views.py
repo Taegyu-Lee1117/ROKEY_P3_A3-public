@@ -11,6 +11,7 @@ the first capture on master02.
     python3 -m unittest discover -s sim/tests -p 'test_hospital_views.py'
 """
 
+import json
 import math
 import sys
 import unittest
@@ -19,11 +20,15 @@ from pathlib import Path
 STANDALONE = Path(__file__).resolve().parents[1] / "standalone"
 sys.path.insert(0, str(STANDALONE))
 
-from p3sim import base_scene, hospital_zones, layout_v2, patient_plates, truth_sensors  # noqa: E402
+from p3sim import base_scene, hospital_zones, patient_plates, truth_sensors  # noqa: E402
 from p3sim import hospital_nav as hn  # noqa: E402
 from p3sim import views  # noqa: E402
 
 REPO = STANDALONE.parents[1]
+#: 병원 워크셀(선반 9개·레일·투입구). 조제실 뷰의 대상은 여기서 온다.
+WORKCELL = json.loads((REPO / "experiments" / "fixtures" / "hospital-integrated-09" / "workcell.json").read_text())
+#: M0609 팔 위 끝(홈 자세, 레일 받침 포함) 어림.
+M0609_TOP = 1.45
 
 
 def pharmacy_to_hospital(x, y, z):
@@ -70,24 +75,23 @@ class HospitalViews(unittest.TestCase):
 
     @classmethod
     def shelf_points(cls):
-        """선반 16칸의 바닥과 약통 윗면. 팔이 집는 자리가 다 들어와야 한다."""
-        _boxes, cells = layout_v2.shelves(layout_v2.default_v2())
-        points = []
-        for cell in cells.values():
-            x, y, z = cell["surface"]
-            points.append(pharmacy_to_hospital(x, y, z))
-            points.append(pharmacy_to_hospital(x, y, z + cell["height"]))
+        """홈의 M0609(바닥·팔 위), 가까운 선반 셋(68–70)의 칸 앞면 바닥·윗면, 선반 앞 작업점. 병원 워크셀 기준."""
+        home = WORKCELL["rail"]["origin"]
+        points = [(home[0], home[1], 0.0), (home[0], home[1], M0609_TOP), (home[0], 11.35, 0.95)]
+        for cell_id, cell in WORKCELL["cells"].items():
+            if cell_id.split("/")[0] in ("shelf_68", "shelf_69", "shelf_70"):
+                x, y, z = cell["surface"]
+                points += [(x, y - 0.05, z), (x, y - 0.05, z + cell["height"])]
         return points
 
     @classmethod
     def dispenser_points(cls):
-        """원통 투입구 입구와 모듈 구멍, 그리고 그 위 0.25 m(넣기 직전 손 높이)."""
-        v2 = layout_v2.default_v2()
-        bin_xy = v2["round_bin"]["center_xy"]
-        round_top = pharmacy_to_hospital(bin_xy[0], bin_xy[1],
-                                         v2["round_bin"]["floor_z"] + v2["round_bin"]["height"])
-        hole = pharmacy_to_hospital(*v2["module_hole"]["center"])
-        return [round_top, hole, (hole[0], hole[1], hole[2] + 0.25)]
+        """원통 투입구·모듈 구멍과 그 위 0.25 m(넣기 직전 손 높이), 넣는 자리의 M0609(바닥·팔 위)."""
+        targets = WORKCELL["targets"]
+        hole = tuple(targets["module"]["entry_center"])
+        base = (-7.75, 10.62)       # 원형 넣기 레일 후보 뒤 0.40(scene_v2.DEFAULT_PARAMS.rail_round)
+        return [tuple(targets["round"]["center"]), hole, (hole[0], hole[1], hole[2] + 0.25),
+                (base[0], base[1], 0.0), (base[0], base[1], M0609_TOP)]
 
     def test_names_are_apart_from_the_pharmacy_views(self):
         """Not --view choices of the pharmacy scenes: views.view(scene, name) would not know them."""
