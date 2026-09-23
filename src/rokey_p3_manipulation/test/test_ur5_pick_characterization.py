@@ -496,7 +496,7 @@ def test_accept_pick_checks_only_the_goal_shape(nodes, monkeypatch):
     assert r.node._accept_pick(_goal(arm, 'belt', -1)) == reject     # 벨트 픽은 상판 칸 번호가 있어야 한다
     assert r.node._accept_pick(_goal(arm, 'deck', -1)) == accept
     r.node._cabinet_frame = ''
-    assert r.node._accept_pick(_goal(arm, 'deck', -1)) == reject     # [계약 대기] 목적지를 goal 로 받으면 바뀐다
+    assert r.node._accept_pick(_goal(arm, 'deck', -1)) == reject     # zone_id 와 cabinet_frame 이 둘 다 비면 거부(계약 10.1)
     r.node.set_goal_active(True)
     assert r.node._accept_pick(_goal(arm, 'belt', 0)) == reject
 
