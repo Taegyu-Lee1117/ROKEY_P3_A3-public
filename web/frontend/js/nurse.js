@@ -5,7 +5,7 @@
 // 판정은 새로 만들지 않는다. 주문 결말은 format.js 의 orderState·isBadOrder 를,
 // 단계는 서버의 phase·phase_label 을, 보충은 서버의 paused·refilling 을 그대로 쓴다.
 // 여기서 하는 것은 **말을 바꾸는 것**뿐이다.
-import { fetchOrderPool, fetchDestinations, postRequest } from './api.js';
+import { fetchOrderPool, fetchDestinations, fetchQueue, postRequest } from './api.js';
 import { createStore } from './store.js';
 import { startLive } from './live.js';
 import { renderNav } from './nav.js';
@@ -50,6 +50,21 @@ function filmStep(trip) {
   const i = trackIndex(trip);
   const phase = i >= 0 ? PHASE_TRACK[i].phase : trip.phase;
   return phase in FILM_OF_PHASE ? FILM_OF_PHASE[phase] : -1;
+}
+
+/** 촬영 배너가 쓸 단계. **서버의 snapshot.stage(§1.7)를 먼저 쓴다** — 보충을 "이 트립의 약품" 으로
+ *  가리는 규칙은 서버에만 있다. 옛 서버(stage 없음)면 trip.phase 묶음과 조제기 PAUSED 로 떨어진다. */
+const sawRefill = new Set();   // 보충 단계를 거친 request_id — 지나간 보충 칸을 "완료" 로 칠할 근거
+function stageInfo(t, snap) {
+  const g = snap.stage;
+  if (g) {
+    const refillNow = g.key === 'refill';
+    if (refillNow && t) sawRefill.add(t.requestId);
+    return { step: g.index === null ? -1 : g.index, refillNow, refillIds: g.refillItemIds, server: true };
+  }
+  const d = snap.dispenser;
+  const refillNow = !!(d && (d.paused || d.refilling));
+  return { step: t ? filmStep(t) : -1, refillNow, refillIds: d ? (d.refilling ? d.refillingItemIds : d.pausedItemIds) : [], server: false };
 }
 
 function nurseStep(trip) {
@@ -263,17 +278,21 @@ const bedText = (bed) => (bed ? bedName(bed, destinations ? destinations.destina
 /** 촬영 화면의 큰 배너: 지금 단계 한 마디를 크게, 그 아래 목적지·환자, 맨 아래 7 단계 막대.
  *  트립이 없으면 방금 끝난 결과(전달 완료 등)나 대기, 보충 중이면 보충을 크게 적는다. */
 function filmBanner(snap) {
-  const t = snap.trip && !RESET_PHASES.has(snap.trip.phase) ? snap.trip : null;
+  const t = snap.trip && !RESET_PHASES.has(snap.trip.phase) && !(snap.stage && snap.stage.index === null) ? snap.trip : null;
+  const info = stageInfo(t, snap);
   const d = snap.dispenser;
-  const refilling = !!(d && (d.paused || d.refilling));
-  const refillIds = d ? (d.refilling ? d.refillingItemIds : d.pausedItemIds) : [];
+  // 트립 밖의 보충은 서버 stage 가 말하지 않는다(idle). 조제기가 멈춰 있으면 그것을 크게 적는다.
+  const refilling = t ? info.refillNow : !!(d && (d.paused || d.refilling));
+  const refillIds = t ? info.refillIds : d ? (d.refilling ? d.refillingItemIds : d.pausedItemIds) : [];
 
   if (!t) {
     let big; let tone; let sub;
     if (finishedTrip) {
       const card = finishedSummary(finishedTrip);
       big = card.head; tone = card.tone; sub = card.sub;
-    } else if (snap.resetInProgress || !snap.acceptingRequests) {
+    } else if (snap.resetInProgress || (snap.stage && snap.stage.key === 'reset')) {
+      big = '리셋 중'; tone = 'idle'; sub = '시스템을 다시 준비합니다';
+    } else if (!snap.acceptingRequests) {
       big = '준비 중'; tone = 'idle'; sub = `곧 요청을 받습니다${acceptWaitSuffix(snap)}`;
     } else {
       big = '대기'; tone = 'idle'; sub = '새 요청을 기다립니다';
@@ -286,15 +305,15 @@ function filmBanner(snap) {
     ]);
   }
 
-  const step = filmStep(t);
+  const step = info.step;
   const known = t.orders.filter((o) => o.orderId);
   const bad = known.some(isBadOrder);
   const m = modeInfo(t.mode);
   const who = known.map((o) => `${patientText(o.patientId, o.orderId)} ${o.itemId || ''}`.trim()).join(' · ');
   return el('div', { class: `f-banner ${bad ? 'is-bad' : 'is-live'}${t.mode === 1 ? ' is-urgent' : ''}` }, [
     el('div', { class: 'f-big-row' }, [
-      el('span', { class: 'f-big', text: step >= 0 ? FILM_BIG[step] : phaseText(t) }),
-      refilling && step < 3 ? el('span', { class: 'f-chip is-refill', text: `보충 중 ${refillIds.join(', ')}`.trim() }) : null,
+      el('span', { class: 'f-big', text: step >= 0 && step < FILM_BIG.length ? FILM_BIG[step] : phaseText(t) }),
+      refilling ? el('span', { class: 'f-chip is-refill', text: `보충 중 ${refillIds.join(', ')}`.trim() }) : null,
     ]),
     el('div', { class: 'f-sub' }, [
       el('span', { class: `n-mode n-mode-${t.mode === null ? 'x' : t.mode}`, text: m.unknown ? '방식 모름' : m.short }),
@@ -309,12 +328,14 @@ function filmBanner(snap) {
 /** 촬영용 7 구간 막대. ② 보충은 트립 단계와 따로 돈다(조제기가 멈추면 켜진다). */
 function filmSteps(t, snap, bad) {
   // 트립이 없으면 막대는 모두 꺼 둔다. 방금 끝났으면 전부 지나간 것으로 칠한다.
-  const step = t ? filmStep(t) : (finishedTrip ? FILM_STEPS.length : -1);
-  const refilling = !!(snap.dispenser && (snap.dispenser.paused || snap.dispenser.refilling));
+  const info = t ? stageInfo(t, snap) : null;
+  const step = t ? info.step : (finishedTrip ? FILM_STEPS.length : -1);
+  const refilling = t ? info.refillNow : false;
+  const refilled = t ? sawRefill.has(t.requestId) : (finishedTrip && sawRefill.has(finishedTrip.trip.requestId));
   return el('ol', { class: 'n-steps n-steps-film', 'aria-label': '구간' }, FILM_STEPS.map((label, i) => {
     let cls = step < 0 ? 'is-future' : i < step ? 'is-done' : i === step ? (bad ? 'is-bad' : 'is-current') : 'is-future';
-    // ② 는 보충 중일 때만 켠다. 지나갔다고 "완료" 로 칠하지 않는다 — 이번 트립에 보충이 없었을 수 있다.
-    if (i === 1) cls = refilling ? 'is-current is-refill' : 'is-skip';
+    // 보충은 이 트립이 실제로 거쳤을 때만 "완료" 로 칠한다. 안 거쳤으면 흐리게(건너뜀).
+    if (i === 1) cls = refilling ? 'is-current is-refill' : refilled && step > 1 ? 'is-done' : 'is-skip';
     return el('li', { class: `n-step-item ${cls}`, 'aria-current': i === step ? 'step' : null, text: label });
   }));
 }
@@ -407,7 +428,7 @@ function renderPatients(snap) {
   $('patients-sub').textContent = `${pool.orders.filter((o) => !o.used).length}명 요청 가능`;
   const tripIds = new Set(snap && snap.trip ? snap.trip.orders.map((o) => o.orderId) : []);
   const done = doneOrderIds();
-  if (FILM) return replace(root, filmQueue(tripIds, done));
+  if (FILM) return replace(root, queue ? serverQueue(tripIds) : filmQueue(tripIds, done));
 
   replace(root, el('table', { class: 'n-table' }, [
     el('thead', {}, el('tr', {}, ['환자', '약', '병상', '상태'].map((h) => el('th', { scope: 'col', text: h })))),
@@ -440,7 +461,26 @@ function poolWord(o, done) {
   return { ko: '요청됨', tone: 'info', rank: 1 };
 }
 
-/** 촬영 화면의 주문 큐: 지금 도는 것 → 요청됨 → 요청 전 → 끝난 것 순. 두 칸, 한 줄에 환자·병상·상태. */
+/** 서버 큐(§7.7) — 진행 → 대기 → 완료. 완료는 outcome 으로 가른다(held·aborted 도 "완료" 칸에 있다). */
+let queue = null;
+function serverQueue(tripIds) {
+  const bedOf = (o) => (o.group && o.label ? `${o.group} ${o.label}` : o.bed ? bedText(o.bed).replace(/ 병실 /, ' ') : '—');
+  const item = (o, tag) => el('li', { class: tripIds.has(o.orderId) ? 'is-live' : '' }, [
+    el('span', { class: 'f-q-who', text: o.patientId ? `환자 ${o.patientId}` : o.orderId }),
+    el('span', { class: 'f-q-bed', text: bedOf(o) }),
+    tag,
+  ]);
+  const word = (o) => (o.outcome && OUTCOME_WORD[o.outcome] ? OUTCOME_WORD[o.outcome] : { ko: '요청됨', tone: 'info' });
+  return el('ol', { class: 'f-queue' }, [
+    ...queue.inProgress.map((o) => item(o, tripIds.has(o.orderId)
+      ? el('span', { class: 'n-tag is-info', text: '지금' })
+      : el('span', { class: `n-tag is-${word(o).tone}`, text: word(o).ko }))),
+    ...queue.waiting.map((o) => item(o, el('span', { class: 'n-tag is-idle', text: '요청 전' }))),
+    ...queue.done.map((o) => item(o, el('span', { class: `n-tag is-${word(o).tone}`, text: word(o).ko }))),
+  ]);
+}
+
+/** 옛 서버(/api/queue 없음)용 — 주문 풀과 이 화면이 본 상태로 만든다. 지금 도는 것 → 요청됨 → 요청 전 → 끝난 것 순. 두 칸, 한 줄에 환자·병상·상태. */
 function filmQueue(tripIds, done) {
   const rows = pool.orders.map((o, i) => {
     const w = poolWord(o, done);
@@ -716,6 +756,12 @@ function start() {
   loadPool().then(render);
   // 병상 이름(C2 병실 D5)을 창 밖에서도 쓰려고 시작할 때 한 번 받는다. 못 받으면 ID 로 적는다.
   fetchDestinations().then((d) => { destinations = d; render(); }).catch(() => {});
+  // 촬영 화면의 주문 큐는 서버가 가른다(§7.7). WS 로 안 오니 1초마다 받는다. 없으면(404) 풀로 만든다.
+  if (FILM) {
+    const pull = () => fetchQueue().then((q) => { queue = q; render(); }).catch(() => { queue = null; });
+    pull();
+    setInterval(pull, 1000);
+  }
   // 환자 목록의 "요청 전/요청됨" 은 풀의 used 가 말한다. push 가 없으니 5초마다 다시 받는다.
   setInterval(() => { if (!$('request-dialog').open) loadPool().then(render); }, 5000);
   render();
