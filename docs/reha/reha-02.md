@@ -1,4 +1,4 @@
-# 리하02 — 병원 전 구간 v0, `232931c` … `f8eac1c`(다섯 장면 5/5 첫 완주)
+# 리하02 — 병원 전 구간 v0, `232931c` … `f8eac1c` — **v0 통과(두 장비)**
 
 > 원문은 아직 #240 에 없다. 이 기록은 작전 세션의 요약(2026-09-23 21:04 KST 수신)만 옮겼다. 원문이 올라오면 그 줄로 채우고 댓글 ID 를 적는다.
 > 요약에 없는 칸은 **보고되지 않았다**. 칸 규칙은 [README](README.md)에 있다.
@@ -137,7 +137,7 @@
 
 - `speed_governor` 줄 1개 — 코스트맵 미수신 의심(시뮬통합 확인 중, 게시자).
 
-## H — `f8eac1c` + `--rail-drive 1e5 1e4 5e4` master02: **다섯 장면 5/5 첫 완주** — v0 통과 후보
+## H — `f8eac1c` + `--rail-drive 1e5 1e4 5e4` master02: **다섯 장면 5/5 첫 완주**
 
 원문: #240 [5795627672](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5795627672)(2026-09-23 22:22 KST). 폴더 `~/markle_tmp/m2-hf-full-f8eac1c/`, SHA256SUMS `04ec90cb9072`. **본편 클립 `clip-2.mkv`**(크기·sha256 은 SHA256SUMS 안, 앞자리 보고되지 않았다).
 `f8eac1c` 는 모듈을 잡는 높이를 +0.03 m 올린 커밋이다(가로보 가림, 아래 절).
@@ -158,9 +158,38 @@
 | rtf · loop_hz · stall | 0.389 · 23.13 · 1 |
 | `speed_governor` | 1줄 |
 
-- **판정: v0 통과 후보.** 재현 1회 뒤 확정한다(작전). v0 조건 셋 가운데 창 모드 녹화는 있고, DELIVERED 와 AMR touch 0 은 원문에 없어 재현 회차에서 같이 본다.
-- **촬영 대표 회차 후보**(발표 영상 ②–⑥ 한 바퀴). 촬영 계획 [#567](../presentation/hospital-demo-shotlist.md) 기준으로는 `floor_top` 한 회차가 본편이다 — 이 클립의 뷰는 보고되지 않았다.
+- 판정은 아래 I 절(두 번째 장비 재현) 뒤 **v0 통과**로 확정했다.
+- **촬영 대표 회차(우선)** — 이 회차의 `clip-2.mkv`(작전 9/23). 촬영 계획 [#567](../presentation/hospital-demo-shotlist.md) 기준으로는 `floor_top` 한 회차가 본편이다 — 이 클립의 뷰는 보고되지 않았다.
 - 게시자: 병원에서 전 구간(웹 요청 → M0609 모듈·원통 보충(약통 QR 확인) → 컨베이어 A1 → 합본 UR5 집기 → Nav2 → bed_a1 인증·내려놓기·보관함 잠금 → dock 복귀)이 한 회차에 이어진 첫 기록이다. 다음은 `e9b9498`(rail-drive 만) 기동, 그다음 재현.
+
+## I — `f8eac1c` master01(마클1 회차9): 다섯 장면 5/5 재현 → **v0 통과 확정**
+
+원문: #240 [5795682106](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5795682106)(2026-09-23 22:26 KST). 폴더 `~/markle_tmp/m1-hospital-v0-f8eac1c-09/`(SHA256SUMS 보고되지 않았다). N=1.
+
+| 장면 | 도달 | 원문(벽시계 KST) |
+| --- | --- | --- |
+| ② 보충·약통 QR | **예**(모듈·원통 둘 다, master01 에서 처음) | 모듈 `REFILL_DONE`(drug-ibu 슬롯 A, shelf_68/r0c1, 여유 0.012). 원통 성공(drug-amox B, shelf_70/r0c1) |
+| ③ A1 적재 | **예** | 벨트 집기 22:19:48 → 적재 |
+| ④ 이동 | **예** | `DEPARTED`→`ARRIVED` 105 s, AMR 최고 1.00 m/s |
+| ⑤ 내려놓기 | **예** | 도착·`AUTH_OK` 22:22:09 → `POUCH_PLACED` |
+| ⑥ 복귀 | **예** | `DOCKED` 22:24:52 |
+
+- 한 바퀴: 수락 22:17:46 → `ORDER_DONE` 22:22:49 → `DOCKED` 22:24:52(**7분 6초, 벽시계**). rtf 0.444, loop_hz 26.37.
+- **AMR 본체 touch 0.** `/orders/status` 종료 상태는 보고되지 않았다.
+- 기동: 캐시가 새 key 라 계획을 새로 풀어 up 까지 76 s.
+- `speed_governor` 3줄 — 감속 변화 0, 코스트맵 수신 흔적 없음(`5a10c79` QoS 수정 회차에서 본다, 게시자).
+- 복도 105 s(master02 42 s)는 장비 rtf·경로 차이로 보인다(게시자, `5a10c79` 대조에서 같이 본다).
+
+### v0 판정 — **통과(두 장비)**
+
+같은 SHA `f8eac1c` 가 master02(H)와 master01(I)에서 다섯 장면 5/5 로 완주했다(작전 확정, #576).
+v0 조건과 대조한다.
+
+| v0 조건(#576) | H master02 | I master01 |
+| --- | --- | --- |
+| `ORDER_DONE`=DELIVERED | `CABINET_LOCKED`·`DOCKED` 있음. 종료 상태 줄은 보고되지 않았다 | `ORDER_DONE` 22:22:49 · `POUCH_PLACED`. 종료 상태 줄은 보고되지 않았다 |
+| touch 0 | AMR 쪽 보고되지 않았다(M0609 는 잡은 약통뿐) | **AMR 본체 touch 0** |
+| 창 모드 녹화 | `clip-2.mkv` | 보고되지 않았다 |
 
 ## 합본 AMR N대 부하 측정 — `d379042` master01(#589 규약)
 
