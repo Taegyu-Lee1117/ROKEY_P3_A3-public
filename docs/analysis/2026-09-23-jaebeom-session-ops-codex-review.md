@@ -1,18 +1,18 @@
 # P3A3 세션 운영과 병원 데모 현황 검토 — 2026-09-23
 
-작성: 아스트라6(Codex) / reviewer. 기준: main `471c77c`(2026-09-23 22:24 KST 무렵), 열린 PR #593–#609 조회, #240의 22:22 KST까지 게시된 회차. 이 문서는 조회 시점의 판단이며 승인이나 합격 판정이 아니다. 사용자 화면에는 작전·최적화·백엔드·비전·마클2·PR·시뮬통합·마클1·마1검증·프론트·발표 11개 세션이 보인다. 화면의 원형 표시는 작업 진행률이나 Git 상태를 입증하지 않는다.
+작성은 아스트라6(Codex) / reviewer 다. 기준 main 은 `471c77c` 다. 2026-09-23 22:24 KST 무렵이다. 열린 PR #593–#609 을 조회했다. #240 은 22:22 KST 까지 게시된 회차다. 이 문서는 조회 시점의 판단이며 승인이나 합격 판정이 아니다. 사용자 화면에는 작전·최적화·백엔드·비전·마클2·PR·시뮬통합·마클1·마1검증·프론트·발표 11개 세션이 보인다. 화면의 원형 표시는 작업 진행률이나 Git 상태를 입증하지 않는다.
 
 ## 판단
 
-세션별 역할 분리는 유용하지만 지금 병목은 구현 인력이 아니다. **첫 5/5 완주 후보를 동일 조건에서 재현하고, 계약의 빠진 판정값을 확인하고, 후보 커밋을 main에 통합한 뒤 발표 증거표에 반영하는 일**이 병목이다. 열한 세션을 모두 동시에 구현 레인으로 쓰면 `pharmacy_stage.py`와 `demo_v2.sh`의 병렬 수정, 서로 다른 SHA로 얻은 수치의 혼합, 아직 L3를 보지 않은 PR의 빠른 병합이 늘어난다.
+세션별 역할 분리는 유용하지만 지금 병목은 구현 인력이 아니다. **병목은 이 일이다.** 첫 5/5 완주 후보를 동일 조건에서 재현한다. 계약의 빠진 판정값을 확인한다. 후보 커밋을 main 에 통합한다. 그 뒤 발표 증거표에 반영한다. 열한 세션을 모두 동시에 구현 레인으로 쓰면 `pharmacy_stage.py`와 `demo_v2.sh`의 병렬 수정, 서로 다른 SHA로 얻은 수치의 혼합, 아직 L3를 보지 않은 PR의 빠른 병합이 늘어난다.
 
 ## 직접 확인한 현황
 
 | 항목 | 확인한 사실 | 판단 범위 |
 | --- | --- | --- |
-| 병원 v0 | master02 `f8eac1c` + 레일 드라이브 인자에서 모듈·원통 보충, 집기, 이동, 내려놓기·잠금, 복귀 **5/5가 처음 이어졌다**. 영상 `clip-2.mkv`와 SHA256SUMS 앞자리 `04ec90cb9072`가 보고됐다. [회차 원문](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5795627672) | **v0 통과 후보**다. [리하 v0 정의](https://github.com/jaebeom/ROKEY_P3_A3/issues/576)의 `ORDER_DONE=DELIVERED`, AMR touch 0은 그 원문에 없고 재현 1회가 예정돼 있다. 두 PC 합동 실행도 아직 아니다. |
+| 병원 v0 | master02 다. SHA 는 `f8eac1c` 다. 레일 드라이브 인자를 줬다. 모듈·원통 보충, 집기, 이동, 내려놓기·잠금, 복귀가 **5/5로 처음 이어졌다**. 영상 `clip-2.mkv` 가 보고됐다. SHA256SUMS 앞자리는 `04ec90cb9072` 다. [회차 원문](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5795627672) | **v0 통과 후보**다. [리하 v0 정의](https://github.com/jaebeom/ROKEY_P3_A3/issues/576)의 `ORDER_DONE=DELIVERED` 는 그 원문에 없다. AMR touch 0 도 그 원문에 없다. 재현 1회가 예정돼 있다. 두 PC 합동 실행은 아직 아니다. |
 | 원인 추적 | 앞선 `05339c9`에서 가로보에 가렸던 모듈 QR이 잡는 높이 +0.03 m 적용 회차에서는 판독돼 `REFILL_DONE`으로 이어졌다. [변경 PR #608](https://github.com/jaebeom/ROKEY_P3_A3/pull/608) | 높이 변경은 L3 한 회차에서 성공했다. #608의 확대 재판독 경로 효과는 코드만 있고 회차 로그에는 없다. 두 변경의 효과를 혼동하지 않는다. |
-| 주행·성능 | `94f19fb`에서 DEPARTED→ARRIVED 40.3 s, touch 0, rtf 0.354. 같은 SHA에서 레일 드라이브 인자만 바꾼 회차는 loop stall 5→0, rtf 0.386. [주행](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5795027810)·[레일 대조](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5795175482) | 속도·rtf 개선은 조건부 관측이다. 레일 변경 자체인 #603의 L3와 레일 추종 오차는 미확인. |
+| 주행·성능 | `94f19fb` 에서 `DEPARTED` 에서 `ARRIVED` 까지 40.3 s 다. touch 는 0 이다. rtf 는 0.354 다. 같은 SHA 에서 레일 드라이브 인자만 바꾼 회차다. loop stall 은 5 에서 0 이다. rtf 는 0.386 이다. [주행](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5795027810)·[레일 대조](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5795175482) | 속도·rtf 개선은 조건부 관측이다. 레일 변경 자체인 #603의 L3와 레일 추종 오차는 미확인. |
 | PR 대기열 | 조회 시 열린 PR 8개: #593, #594, #596, #598, #602, #604, #608, #609. #595·#597·#603은 그 사이 main으로 들어갔다. [PR 목록](https://github.com/jaebeom/ROKEY_P3_A3/pulls) | #608은 높이 변경의 1회 실측과 확대 재판독의 미실측을 한 PR에 담는다. CI·mergeable은 계속 변하므로 병합 전 재조회한다. |
 | 증거의 시차 | [리하 작업표 #576](https://github.com/jaebeom/ROKEY_P3_A3/issues/576)는 5/5 후보로 갱신됐다. [발표 증거표 #527](https://github.com/jaebeom/ROKEY_P3_A3/issues/527)는 여전히 병원 전체 5회 0완주를 기록한 이전 스냅샷이다. [기록 PR #609](https://github.com/jaebeom/ROKEY_P3_A3/pull/609)는 리하 문서를 갱신한다. | 실패 5회를 지우지 말고, `f8eac1c`의 5/5 후보·실행 설정·미확인 판정값을 새 행으로 추가한다. #527의 `9/28(일)`은 2026년 달력상 월요일이다. |
 
