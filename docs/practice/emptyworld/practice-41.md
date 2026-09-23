@@ -6,7 +6,7 @@
 | 실행자 | 맥마클2(Opus)-P3A3/0920+23. 게시·판정: 작전(Opus5.5)-P3A3/0919+23. 요청·이 기록: 데이터비전(Opus)-P3A3/0923 |
 | 환경 | 빈월드(`P3_WORLD=emptyworld`), AMR 합본 lap16 조합, 창 모드 |
 | 회차 | A: 카메라 인식 `311b1fc`. B: 약통 QR `957347a` |
-| 상태 | **A 불통과**(ord-0004 거부는 동작). **B 불통과**(첫 거부까지 동작) |
+| 상태 | 회차 A 는 불통과다. ord-0004 거부는 동작했다. 회차 B 는 불통과다. 첫 거부까지는 동작했다 |
 | 원본 | master02 외부 `~/markle_tmp/m2-camera-l3-311b1fc/{c0,c1}/`, `~/markle_tmp/m2-container-qr-957347a/` |
 | 출처 | #240 [5789183670](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5789183670)(A 판정선)·[5789606141](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5789606141)(A 결과)·[5790574350](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5790574350)(B 판정선)·[5790698806](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5790698806)(B 결과) |
 

@@ -42,7 +42,7 @@ QR 이미지는 **DB 시드**의 ID 로 만든다. 봉투는 지금처럼 `order
 | 저장 | sqlite 파일 하나. 경로는 orchestrator 파라미터 `pharmacy_db_path`(비우면 메모리). 열 때 모든 표를 비우고 다시 채운다(run 마다 새로) |
 | 쓰는 쪽 | **orchestrator 프로세스 하나.** 다른 노드는 파일을 열지 않는다. 필요한 값은 토픽·액션 결과로 받는다 |
 | 시드 | 기존 `dispenser.yaml`·`order_pool.yaml` 은 그대로 시드로 남는다(#520 결정 5). 약 마스터·약통·모듈은 새 시드 yaml 에 둔다 |
-| 기동 | orchestrator 파라미터 `pharmacy_db`(기본 false)가 켜졌을 때만 연다. 시드 세 파일(`pharmacy_catalog_file`, 비우면 share 의 `pharmacy_catalog.yaml`)을 읽어 표를 채운다. 시드 검증 실패면 기동을 거부한다(`CatalogError`) |
+| 기동 | orchestrator 파라미터 `pharmacy_db`(기본 false)가 켜졌을 때만 연다. 시드 세 파일을 읽어 표를 채운다. `pharmacy_catalog_file` 을 비우면 share 의 `pharmacy_catalog.yaml` 이다. 시드 검증 실패면 기동을 거부한다. 예외는 `CatalogError` 다 |
 | 현장 재고 파일 | 노드는 재고 파일과 카탈로그의 로트가 어긋나도 기동한다(현장 `dispenser_refill.yaml` 등). 재고 파일의 로트에 cn- ID 가 없으면 그 로트는 약통 표에 없다. 카탈로그가 재고 파일에 없는 로트를 **이름만** 가리키는 줄은 건너뛴다. 둘 다 경고 한 줄로 남는다. 선반 약통(제 값을 다 적은 줄)은 그대로 들어간다 |
 | 리셋 | 약통·모듈·봉투 표는 시드로 되돌린다. **스캔 기록은 지우지 않는다**(epoch 열로 구분한다). 배송 계약 6절 3 의 "파일 값으로 되돌림"은 이 표들에 해당한다. 스캔 표는 그 되돌림 밖이다 |
 | 오늘 날짜 | 만료 판정의 기준일은 run 설정값이다(orchestrator 파라미터 `pharmacy_today`, 비우면 카탈로그의 `today`). 벽시계를 쓰지 않는다. 같은 시드·같은 `today` 면 같은 판정이 나와야 한다 |
