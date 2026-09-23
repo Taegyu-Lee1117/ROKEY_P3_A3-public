@@ -5,6 +5,9 @@ from Dispense to at_end), scenario 4 step 1 (one pouch on the belt at a time).
 """
 
 import math
+from collections import namedtuple
+
+from .conveyor_end import item_bounds, terminal_status
 
 BELT_OCCUPIED = "belt_occupied"
 UNKNOWN_ORDER = "unknown_order"
@@ -69,6 +72,9 @@ class BeltModel:
 
     Geometry is in the belt frame: the belt top surface spans along 0..length, lateral +-width/2, and its top is
     at up = 0 (start_xyz is the top-surface point at the start). The end zone is the last end_zone_length."""
+
+    #: The stage samples the belt speed mid-belt (speed_sample_due on frame[0]); RouteBeltModel has no such axis.
+    speed_sampling = True
 
     def __init__(self, length, width, end_zone_length, settle_speed=0.01, settle_time_s=0.3, at_end_timeout_s=20.0,
                  on_belt_height=0.05, fail_closed=False):
@@ -189,3 +195,94 @@ class BeltModel:
 
     def state(self):
         return {"occupied": self.occupied, "at_end": self.at_end, "order_id": self.order_id}
+
+
+# --- 여러 트랙 경로 벨트(병원 전체 preset, #527 H1) --------------------------------
+# 병원 씬은 자체 컨베이어(트랙 여럿)로 봉투를 창구 A1 끝 롤러까지 보낸다. 직선 하나가 아니라서 belt_frame 의
+# (along, lateral, up) 이 없다. 그래서 봉투의 **월드 자세**를 그대로 받는다. 관측 규칙(observe·observe_held·
+# 점유·fail_closed)은 BeltModel 것을 그대로 쓰고, on_belt 와 in_end_zone 만 바꾼다.
+
+#: RouteBeltModel 이 받는 봉투 자세. 위치(x, y, z)는 봉투 중심, 자세는 Isaac 순서 (w, x, y, z) 다.
+#: 숫자만 담은 튜플이라 스테이지 로그(`frame=...`, common.format_values)가 그대로 찍힌다.
+RoutePoint = namedtuple("RoutePoint", ("x", "y", "z", "qw", "qx", "qy", "qz"))
+
+
+def route_point(position, orientation=(1.0, 0.0, 0.0, 0.0)):
+    """봉투 월드 자세 -> RoutePoint. 자세를 모르면 똑바로 놓인 것으로 본다."""
+    return RoutePoint(*(float(v) for v in position), *(float(q) for q in orientation))
+
+
+def _check_box(box, what):
+    lo, hi = box["min"], box["max"]
+    if len(lo) != 3 or len(hi) != 3 or not all(math.isfinite(v) for v in (*lo, *hi)):
+        raise ValueError(f"{what}: min·max 가 유한한 xyz 가 아니다")
+    if not all(a < b for a, b in zip(lo, hi, strict=True)):
+        raise ValueError(f"{what}: min < max 가 아니다")
+
+
+class RouteBeltModel(BeltModel):
+    """여러 트랙으로 된 컨베이어 경로의 봉투 상태. BeltModel 과 같은 필드·메서드를 낸다.
+
+    tracks: 트랙 윗면 AABB 목록 [{"min": xyz, "max": xyz}]. terminal: 끝 롤러 윗면 AABB(같은 모양).
+    on_belt  = 봉투 중심 xy 가 트랙(또는 끝 롤러) 하나의 xy 안(xy_margin 여유)이고,
+               봉투 바닥이 그 트랙 윗면에서 -0.02 ~ on_belt_height 사이다(BeltModel 과 같은 높이 띠).
+    in_end_zone = conveyor_end.terminal_status(...)['reached'] — 봉투 전체가 끝 롤러 위이고 앞 끝이 출구에서
+               edge_margin 안이다. 값은 전부 회차 입력이다(계약 합격선이 아니다).
+    속도 표본(speed_sample_due)은 없다: speed_sampling = False. 스테이지가 이것을 보고 건너뛴다.
+    """
+
+    speed_sampling = False
+
+    def __init__(self, tracks, terminal, direction, pouch_size, edge_margin=0.03, height_tolerance=0.02,
+                 settle_speed=0.01, settle_time_s=0.3, at_end_timeout_s=20.0, on_belt_height=0.05,
+                 fail_closed=False, xy_margin=0.02):
+        tracks = [{"min": list(t["min"]), "max": list(t["max"])} for t in tracks]
+        if not tracks:
+            raise ValueError("트랙이 하나 이상 있어야 한다")
+        for i, track in enumerate(tracks):
+            _check_box(track, f"tracks[{i}]")
+        terminal = {"min": list(terminal["min"]), "max": list(terminal["max"])}
+        _check_box(terminal, "terminal")
+        if len(pouch_size) != 3 or not all(math.isfinite(v) and v > 0 for v in pouch_size):
+            raise ValueError("pouch_size 는 양수 xyz 다")
+        # 방향·공차 검사는 terminal_status 에 맡긴다. 잘못된 값은 여기서 바로 ValueError 로 멈춘다.
+        terminal_status(((terminal["min"][0] + terminal["max"][0]) / 2.0,
+                         (terminal["min"][1] + terminal["max"][1]) / 2.0, terminal["max"][2] + pouch_size[2] / 2.0),
+                        (1.0, 0.0, 0.0, 0.0), pouch_size, terminal, direction, edge_margin, height_tolerance)
+        self.tracks = tracks
+        self.terminal = terminal
+        self.direction = direction
+        self.pouch_size = tuple(float(v) for v in pouch_size)
+        self.edge_margin = edge_margin
+        self.height_tolerance = height_tolerance
+        self.xy_margin = xy_margin
+        self.settle_speed = settle_speed
+        self.settle_time_s = settle_time_s
+        self.at_end_timeout_s = at_end_timeout_s
+        self.on_belt_height = on_belt_height
+        self.fail_closed = fail_closed
+        self.reset()
+
+    def _split(self, frame_point):
+        point = RoutePoint(*frame_point) if not isinstance(frame_point, RoutePoint) else frame_point
+        return (point.x, point.y, point.z), (point.qw, point.qx, point.qy, point.qz)
+
+    def on_belt(self, frame_point):
+        position, orientation = self._split(frame_point)
+        bottom = item_bounds(position, orientation, self.pouch_size)[0][2]
+        m = self.xy_margin
+        for box in (*self.tracks, self.terminal):
+            lo, hi = box["min"], box["max"]
+            if (lo[0] - m <= position[0] <= hi[0] + m and lo[1] - m <= position[1] <= hi[1] + m
+                    and -0.02 <= bottom - hi[2] <= self.on_belt_height):
+                return True
+        return False
+
+    def end_status(self, frame_point):
+        """terminal_status 전체(로그용): reached·supported_xy·edge_gap_m·bottom_gap_m."""
+        position, orientation = self._split(frame_point)
+        return terminal_status(position, orientation, self.pouch_size, self.terminal, self.direction,
+                               self.edge_margin, self.height_tolerance)
+
+    def in_end_zone(self, frame_point):
+        return self.end_status(frame_point)["reached"]
