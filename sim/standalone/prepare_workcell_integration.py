@@ -101,8 +101,13 @@ def prepare(source, dispenser, output):
                 'size': size, 'height': .12 if col == 0 else .14}
     for prim in stage.Traverse():
         path = str(prim.GetPath())
-        if 'ConveyorBeltGraph' in path or (path.startswith('/World/Conveyor/') and prim.GetName() == 'ActionGraph'):
-            prim.SetActive(False)
+        # 씬 컨베이어는 건드리지 않는다. `p3sim.hospital_conveyor.HospitalConveyor` 가 기동 때 이 subtree 를
+        # 읽어서 쓴다: OmniGraph 노드의 `inputs:conveyorPrim` 으로 19 몸체를 확인하고, 그래프 변수
+        # Velocity·SorterSpeed 를 0 으로 두고, Sorter 의 reroute 를 켜고, 트랙을 운동학 강체 + 표면 속도로
+        # 바꾼다. 그래프를 끄면 노드가 안 보여 `컨베이어 노드가 가리키지 않는 몸체다` 로 멈춘다(9/23 회차).
+        # 표면 속도로 봉투를 A1 끝까지 보낸 참조 탐침 02(#240)도 이 subtree 를 그대로 둔 장면이었다.
+        if path == '/World/Conveyor' or path.startswith('/World/Conveyor/'):
+            continue
         if prim.HasAPI(UsdPhysics.RigidBodyAPI):
             UsdPhysics.RigidBodyAPI(prim).GetRigidBodyEnabledAttr().Set(False)
         if prim.IsA(UsdPhysics.Joint):
