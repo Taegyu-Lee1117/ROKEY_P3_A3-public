@@ -7,7 +7,7 @@
 
 ## 0. 새 PC 에서 처음 (한 번만)
 
-README 와 이 문서만 보고 새 clone 에서 한 바퀴를 돈 첫 시도가 주문 전에 멈췄다(마클1 회차32, 5a51804, #240).
+README 와 이 문서만 보고 새 clone 에서 한 바퀴를 돌았다. 첫 시도가 주문 전에 멈췄다. 마클1 이다. 회차32 다. 5a51804 다. #240 이다.
 그때 막힌 줄을 여기 순서대로 푼다. 이미 도는 PC 는 건너뛴다.
 
 1. **빌드.** 저장소 루트에서 `colcon build`. `P3_INSTALL` 기본이 `$REPO/install` 이다.
@@ -28,14 +28,14 @@ README 와 이 문서만 보고 새 clone 에서 한 바퀴를 돈 첫 시도가
    `doosan-robot2/urdf/`·`rmpflow/`) 는 저장소에 없다. master01 에서 쓴 것(마클1 관측, 9/24)은 이렇다.
    - `ridgeback_ur5.usd`: Isaac Sim 5.1 **공식 자산** `Isaac/Robots/Clearpath/RidgebackUr/ridgeback_ur5.usd` 를 Isaac
      Collect Asset 으로 모은 사본이다(경로에 `omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/…`
-     가 그대로 남아 있다). 7,522,862 B, sha256 앞 `908061d3`(master02 와 같다). 스테이지가 팔 받침·트레이를 자기
+     가 그대로 남아 있다). 7,522,862 B 다. sha256 앞은 `908061d3` 다. master02 와 같다. 스테이지가 팔 받침·트레이를 자기
      레이어에 덧대므로 자산 파일은 손대지 않은 원본이다. 모은 사본 대신 공식 자산 서버 주소를 그대로 줘도 되는지는
      **미확인**이다.
    - `P3_M0609`: P2 저장소 `jaebeom/cobot3_ws` 의 `isaacpjt/M0609/` 다(`Collected_m0609_gripper`·`doosan-robot2`·`rmpflow`).
      그 저장소를 받을 권한이 있어야 한다.
    - 누가 언제 모았는지는 기록이 없다. 새 PC 에서는 두 경로를 위처럼 맞추고 `sha256sum` 을 회차 보고에 적는다(3.2 절).
 5. **화면·브라우저.** `P3_SCREEN_SIZE` 기본은 `"2048 1152"`(master02 패널)다. 다른 모니터면 그 값을 준다(master01 은
-   `"1920 1080"`). `P3_BROWSER` 기본은 비어 있어 **웹 창이 안 뜬다** — 기동 점검(boot_check)이 웹 창을 못 찾아 주문 전에
+   `"1920 1080"`). `P3_BROWSER` 기본은 비어 있다. **웹 창이 안 뜬다.** boot_check 가 웹 창을 못 찾는다. 주문 전에
    멈춘 자리다. 2절 명령처럼 `P3_BROWSER=firefox` 를 준다.
 6. **계획 캐시.** M0609 계획은 `~/.cache/rokey_p3/plan_cache/<키>.pkl` 에 남는다. 키가 씬·조제기·코드의 해시라 입력이
    같으면 다시 써도 같은 계획이다 — 지우지 않아도 된다. **캐시 없이 처음부터** 도는지 보고 싶을 때만 그 폴더를 옆으로
@@ -99,8 +99,8 @@ python3 tools/boot_check.py --stage-log ~/p3_demo_logs/<기동시각>-stage.log 
   (`stage_cmd`). 두 PC 모드면 모든 역할에 그 프로필과 `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` 이 붙는다. 위 블록이 그
   셋을 맞춘다. `P3_ROS_SETUP`·`P3_INSTALL`·`P3_FASTDDS_PROFILE` 을 바꿨으면 같은 값을 쓴다.
 
-- `boot_check` 가 끝나는 값: **0 통과, 5 하나라도 걸림**, 2 인자 잘못. 걸리면 마지막 줄이
-  `[boot_check] FAIL <점검> — 회차 중단` 이다. **5 면 주문을 넣지 않는다** — 내리고 원인부터 본다.
+- `boot_check` 가 끝나는 값이다. **0 은 통과다. 5 는 하나라도 걸린 것이다.** 2 는 인자가 잘못이다. 걸리면 마지막 줄이
+  `[boot_check] FAIL <점검> — 회차 중단` 이다. **5 면 주문을 넣지 않는다.** 내린다. 원인부터 본다.
 - 스테이지 로그는 `$P3_LOG_DIR/<기동시각>-stage.log` 다(기본 `~/p3_demo_logs`, `up` 끝 줄에 경로가 나온다).
 - 녹화는 `demo_v2.sh` 가 하지 않는다. `up` **전에** 따로 켠 녹화 파일을 준다(`record` 점검이 그 크기가 느는지 본다).
 - 창은 늦게 뜰 수 있다. 회차33 은 창이 늦게 떠 `window` 가 걸렸다. `boot_check` 는 창을 `--window-wait-s`(기본 20 s)
