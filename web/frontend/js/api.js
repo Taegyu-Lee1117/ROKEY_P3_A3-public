@@ -158,6 +158,18 @@ function mapCabinet(c) {
   };
 }
 
+/** 일곱 단계. index 는 0–6, 트립 밖(idle·reset)은 null. */
+function mapStage(g) {
+  if (!g || typeof g !== 'object' || typeof g.key !== 'string') return null;
+  return {
+    key: g.key,
+    label: str(g.label),
+    index: typeof g.index === 'number' ? g.index : null,
+    phase: typeof g.phase === 'string' ? g.phase : null,
+    refillItemIds: arr(g.refill_item_ids).map(String),
+  };
+}
+
 /** AMR 한 대의 위치. 좌표가 숫자가 아니면 버린다 — 엉뚱한 곳에 그리느니 안 그린다. */
 function mapRobot(r) {
   if (!r || typeof r !== 'object') return null;
@@ -287,6 +299,8 @@ export function normalizeSnapshot(raw) {
     signals: mapSignals(d.signals),
     // AMR 위치(평면도). 서버가 모르면 빈 배열. 옛 서버는 키가 없다.
     robots: arr(d.robots).map(mapRobot).filter(Boolean),
+    // 촬영 화면의 일곱 단계(§1.7). 옛 서버는 키가 없다 — null 이면 화면이 trip.phase 로 떨어진다.
+    stage: mapStage(d.stage),
     recentEvents: arr(d.recent_events).map(mapEvent),
     alarms: arr(d.alarms).map(mapAlarm),
     receivedAt: performance.now(),
@@ -568,5 +582,27 @@ export async function fetchZones() {
       group: typeof z.group === 'string' && z.group ? z.group : null,
       label: typeof z.label === 'string' && z.label ? z.label : null,
     })).filter((z) => z.zoneId && Number.isFinite(z.x) && Number.isFinite(z.y)),
+  };
+}
+
+/** 촬영 화면 주문 큐(§7.7): 풀 순서로 대기·진행·완료. WS 로는 안 오니 1 Hz 정도로 부른다. */
+export async function fetchQueue() {
+  const d = await getJson('/api/queue');
+  const row = (o) => ({
+    orderId: str(o.order_id),
+    patientId: typeof o.patient_id === 'string' ? o.patient_id : null,
+    itemId: typeof o.item_id === 'string' ? o.item_id : null,
+    bed: typeof o.bed === 'string' ? o.bed : null,
+    group: typeof o.group === 'string' && o.group ? o.group : null,
+    label: typeof o.label === 'string' && o.label ? o.label : null,
+    mode: str(o.mode),
+    requestId: typeof o.request_id === 'string' ? o.request_id : null,
+    outcome: typeof o.outcome === 'string' ? o.outcome : null,
+  });
+  return {
+    epoch: typeof d.epoch === 'number' ? d.epoch : null,
+    waiting: arr(d.waiting).map(row),
+    inProgress: arr(d.in_progress).map(row),
+    done: arr(d.done).map(row),
   };
 }

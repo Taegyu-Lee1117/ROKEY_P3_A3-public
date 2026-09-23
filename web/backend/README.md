@@ -25,7 +25,7 @@ pip install -r requirements.txt
 
 ---
 
-## 2. 띄우기 — 3단계
+## 2. 띄우기
 
 ### 2.1 개발 (프론트·백엔드 공용) — ROS 없음
 
@@ -34,13 +34,14 @@ python -m app.main --mock --allow-commands --loop \
   --static ../frontend --port 8001
 ```
 
-- 녹화 fixture(조제실 한 바퀴 + 보충 + 리셋 + 리셋 뒤 새 요청, 85 sim s)를 재생해
+- 합성 fixture(`make_pharmacy_loop.py` — 조제실 한 바퀴 + 보충 + 리셋 + 리셋 뒤 새 요청, 85 sim s)를 재생해
   **실물과 똑같은 API** 를 낸다. ROS 도 Isaac 도 colcon 도 필요 없다.
 - `--static` 을 주면 화면과 API 가 **같은 출처**가 되어 CORS 가 필요 없다.
 - `--allow-commands` 가 있어야 `POST /api/reset`·`/api/requests` 가 열린다(기본 403).
 - `--speed 20` 으로 빨리 감고, `--loop` 로 계속 돌린다.
-- 주문 풀 기본값은 `fixtures/order_pool.yaml`(저장소 원문 사본, 4건).
+- 주문 풀 기본값은 저장소 원문 `src/rokey_p3_orchestrator/config/order_pool.yaml`(4건, orchestrator 가 읽는 그 파일).
   더 많은 주문으로 묶음 UI 를 시험하려면 `--order-pool fixtures/order_pool.dev.yaml`.
+- 병원 화면은 §2.4.
 
 ### 2.2 ROS 실물 연결 확인 — 이 기계에서
 
@@ -88,6 +89,29 @@ python -m app.main --host 10.10.0.2 --port 8000 \
 
 ---
 
+### 2.4 병원 월드 — mock (ROS 없음)
+
+병실·병동 목적지, 평면도, 촬영 화면(단계·큐)을 ROS 없이 본다. 이 디렉터리(`web/backend`)에서:
+
+```bash
+python -m app.main --mock --loop --allow-commands --static ../frontend --port 8001 \
+  --fixture fixtures/hospital_trip.json \
+  --order-pool fixtures/order_pool.hospital.dev.yaml \
+  --zones-file ../../src/rokey_p3_description/config/zones.hospital.yaml \
+  --map-file ../../src/rokey_p3_navigation/config/maps/hospital.yaml
+```
+
+- `hospital_trip.json` 은 스텁 스택을 녹화한 것이다. 합성이 아니다. 순서는 긴급, 병실 묶음 C1(병상 셋), 병동 묶음(스테이션), 리셋, 리셋 뒤 긴급이다. sim 46 s 다. 이벤트 이름, 순서, detail 이 실물 오케스트레이터 그대로다.
+- `--map-file` 을 주면 `/api/map` 이 켜지고 AMR 이 `dock_1` 에 선다(`source: "mock"`). fixture 에 자세는 없다.
+- `--loop` 를 빼면 재생이 끝난 뒤 `CLOCK_STOPPED`·`STATUS_STALE` 알람이 뜬다(끝난 fixture 라서).
+- `order_pool.hospital.dev.yaml` 은 #553 원문의 사본이다. #553 이 main 에 들어오면
+  `--order-pool ../../src/rokey_p3_orchestrator/config/order_pool.hospital.yaml` 로 바꾸고 사본은 지운다.
+- 확인: `curl localhost:8001/api/destinations`(C1·C2 병실 묶음), `/api/map`, `/api/queue`, `/api/snapshot` 의 `stage`.
+
+실물(ROS)은 `tools/demo_v2.sh` 의 `P3_WORLD=hospital` 이 같은 파일을 넘긴다. 스텁 스택으로 시험할 때
+스텁이 무엇을 흉내 내지 **않는지**(TF 없음 → 평면도 AMR 없음 등)는 api.md §10.7.
+
+
 ## 3. 안전 기본값
 
 - bind 기본은 `127.0.0.1`. 외부 노출은 `--host` 를 **명시해야만** 된다.
@@ -113,7 +137,8 @@ python -m app.main --host 10.10.0.2 --port 8000 \
 | `--mock-fault` | 없음 | **개발 전용**: 고장 흉내 (api.md §11). `--mock` 없이는 기동 거부 |
 | `--robot-id` | `amr_1` | 구독할 AMR 이름 |
 | `--order-pool` | mock 은 저장소 원문 | `order_pool.yaml` 경로 |
-| `--zones-file` | 없음 | `zones.yaml` 경로 (**후보 표시용**, 검증 아님) |
+| `--zones-file` | 없음 | `zones.yaml` 경로 (**후보 표시용**, 검증 아님). 병원이면 병실·병동 묶음과 `mixed_rooms` 가 켜진다 |
+| `--map-file` | 없음 | Nav2 지도 yaml. 주면 `/api/map`·`snapshot.robots` 가 켜진다(api.md §7.6·§1.6) |
 | `--show-evaluator` | 꺼짐 | `/evaluator/cabinet` 을 snapshot 에 싣는다 |
 | `--speed` | `1.0` | mock 재생 배속 |
 | `--loop` | 꺼짐 | mock fixture 반복 |
@@ -127,18 +152,22 @@ python -m app.main --host 10.10.0.2 --port 8000 \
 | `app/alarms.py` | 알람 규칙표 | **없음 (순수)** |
 | `app/request_detail.py` | `REQUEST_ACCEPTED.detail` 파서 | **없음 (순수)** |
 | `app/order_pool.py` | `order_pool.yaml` | **없음 (순수)** |
-| `app/zones.py` | 구역 ID 검사·후보 목록 | **없음 (순수)** |
+| `app/zones.py` | 구역 ID 검사·후보 목록·병실 이름표 | **없음 (순수)** |
+| `app/floorplan.py` | 평면도 지도(yaml + PGM 머리) | **없음 (순수)** |
+| `app/film.py` | 촬영 화면의 일곱 단계·주문 큐 | **없음 (순수)** |
 | `app/ros_convert.py` | ROS 메시지 → dict | **없음 (duck typing)** |
 | `app/state.py` | snapshot 조립 | 없음 |
 | `app/mock.py` | fixture 재생 | 없음 |
 | `app/main.py` | FastAPI 앱 + 실행 인자 + 요청 선검사 | 없음 |
-| `fixtures/` | 녹화 JSON + **생성 스크립트** | — |
+| `fixtures/` | fixture JSON + **만드는 스크립트**(합성 `make_pharmacy_loop.py`, 녹화 `record_fixture.py`) | — |
 | `tests/` | pytest | 없음 |
 
-**fixture JSON 을 손으로 고치지 마라.** `fixtures/make_pharmacy_loop.py` 를 고치고 다시 돌린다.
+**fixture JSON 을 손으로 고치지 마라.** 합성본은 `fixtures/make_pharmacy_loop.py` 를 고치고 다시 돌리고,
+녹화본(`hospital_trip.json`)은 스텁 스택을 띄워 다시 녹화한다(`record_fixture.py` 머리에 절차).
 
 ```bash
 python fixtures/make_pharmacy_loop.py
+python fixtures/record_fixture.py --out fixtures/hospital_trip.json --duration 75 --name hospital_trip   # ROS source 뒤
 ```
 
 `rokey_p3_orchestrator/status_view.py` 의 `StatusModel`·`event_key` 는 ROS 를 import 하지 않으므로

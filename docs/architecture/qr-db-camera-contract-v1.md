@@ -2,6 +2,7 @@
 
 - 상태: proposed. **(제안·미확정)** 표시가 붙은 줄은 아직 정하지 않은 것이다.
 - 작성: Claude Code / 데이터비전(Opus)-P3A3/0923. 2026-09-23. 기준 main `09d349c`.
+- 갱신: 비전(MAC)-P3A3/0923. 2026-09-23 이다. 기준은 `feat/hospital-full-2` `ae8b0b9` 다. 고친 곳은 2.3 판독 절차, 5절 자산 표, 6절 현황이다. QR 이 어디에 붙고 카메라가 어떻게 달렸는지는 [QR 배치와 카메라 구성](qr-camera-layout.md)에 있다.
 - 담당 / 소비자 / 이슈: QR·DB·카메라 레인 / orchestration·manipulation·perception·simulation / 결정 [#520](https://github.com/jaebeom/ROKEY_P3_A3/issues/520)
 - 버전 / 대체 계약: v1 / 없음. [배송 계약 v1](delivery-contract-v1.md)에 **이름을 더한다**(그 문서 9절상 호환). 기존 이름·타입·QoS 는 바꾸지 않는다.
 - 요구사항 / 완료 조건: #520 결정 1–5. 이 PR 은 문서만 바꾼다. 메시지·코드는 아래 "단계"의 PR 에서 생산자·소비자를 같이 바꾼다.
@@ -64,6 +65,7 @@ QR 이미지는 **DB 시드**의 ID 로 만든다. 봉투는 지금처럼 `order
 약통 상태: `in_use`(슬롯 장착), `standby`(선반 대기), `expired`, `recalled`.
 
 선반 약통은 스테이지 scene v2 의 16칸과 1:1 이다(`cn-0101..0116`, 위치 `shelf:<칸>`, 작전 결정 9/23). 카탈로그 시험이 스테이지 칸과 대조한다.
+병원 M0609 워크셀 18칸도 1:1 이다(`cn-0201..0218`, 위치 `shelf:<칸>`). 만료 칸은 빈월드 `floor_right/r0c1`(cn-0106), 병원 `shelf_72/r0c0`(cn-0211)이다.
 
 스캔 결과 값: `ok`(DB 에 있음), `unknown_id`(형식은 맞지만 DB 에 없음), `bad_format`(접두·형식 틀림), `expired`(약통이 만료),
 `recalled`(약통이 회수), `mismatch`(기대한 ID 와 다름), `stale_epoch`(약통 확인 요청이 다른 epoch). 기록은 판정을 바꾸지 않는다. 판정은 기존 규칙(배송 계약 2.3 `qr_mismatch` 등)이 한다.
@@ -94,6 +96,9 @@ string reason            # ok, expired, recalled, unknown_id, bad_format, stale_
 - `Refill` 액션 필드와 `REFILL_*` 이벤트는 바꾸지 않는다. 결과의 `lot_id` 에 읽은 약통 ID 를 싣는다(기록용, 계약 2.1 끝과 같은 뜻).
 - 팔 쪽(m0609/arm, 파라미터 `container_check`, 기본 false):
   - 판독은 `/m0609/hand_camera/tag_reads` 의 약통 판독 중 `grasp_pose` 도착 뒤 stamp 인 것만 쓴다. `container_read_timeout_s`(2 s sim) 동안 기다린다.
+  - `tag_reads` 는 `pouch_detector` 인스턴스 `m0609_detector` 가 `/m0609/hand_camera/image_raw` 에서 읽어 낸다. 자리만 찾고 못 읽은 QR 은 네 점으로 펴서 한 번 더 읽는다([QR 배치와 카메라 구성](qr-camera-layout.md) 3절).
+  - 약통 QR 은 몸통 앞(통로 쪽) 스티커이고, 높이는 `grasp_pose` 에서 손 카메라 축에 맞춘다(재범 9/23). 그래서 이 자세에서 스티커를 정면으로 본다.
+  - `demo_v2.sh` 는 `P3_CONTAINER_QR=1` 일 때 `container_check:=true` 를 준다. 병원 기본은 1, 그 밖은 0 이다.
   - 서비스 시한은 `container_check_timeout_s`(2 s wall)다.
   - DB 가 아닌 팔 쪽 거부 이유: `unreadable`(판독 없음, 서비스를 부르지 않는다), `check_timeout`(서비스 없음·무응답). 거부 detail 은 `container_refused <ID> cell=<칸> reason=<이유>` 다.
   - 가드 모듈 경로(`v2_guarded_module_path` 의 module 칸)는 아직 이 확인을 거치지 않는다.
@@ -183,10 +188,10 @@ isaac 쪽에 `camera_mode` 파라미터(`continuous` 기본, `on_request`)를 �
 
 | 로봇 | 자산 | 장착값 | 상태 |
 | --- | --- | --- | --- |
-| AMR | #506 `gripper-only.usd`(흡착 그리퍼+D455) → `sim/assets/amr_gripper/short_gripper.usd` 로 승격(#538) | 자산에 들어 있다. 흡착점 손목 +Z 0.1555 m, 컬러 카메라 (−0.0115, 0.07, 0.0355) m(오프라인 측정) | `--amr-hand-camera` 가 합본 손목에 reference 한다. 강체·조인트·흡착 프림·충돌은 끈다. `AssemblerFixedJoint` 는 다시 잇지 않고 끈다 |
-| M0609 | 자산을 쓰지 않는다. D455 컬러 내부값의 USD Camera 를 따로 두고 매 스텝 `link_6` 을 따라가게 한다(링크가 인스턴스 프림일 수 있어 자식으로 못 단다). #550(Draft) | `link_6` 기준 t=(0, 0.0483, 0.0185) m, 컬러 q(wxyz)=(0, 0, 1, 0), HFOV 90.5° | **M0617 에서 추출, M0609 미확인**(#134 조립에서 뽑음) |
+| AMR | #506 `gripper-only.usd`(흡착 그리퍼+D455) → `sim/assets/amr_gripper/short_gripper.usd` 로 승격(#538) | 자산에 들어 있다. 흡착점 손목 +Z 0.1555 m, 컬러 카메라 (−0.0115, 0.07, 0.0355) m(오프라인 측정) | `--amr-hand-camera` 가 합본 손목에 reference 한다. 강체·조인트·흡착 프림·충돌은 끈다. `AssemblerFixedJoint` 는 다시 잇지 않고 끈다. D455 의 좌·우 IR·가짜 깊이 카메라와 렌더 프로덕트 틀도 끈다(컬러만) |
+| M0609 | D455 컬러 내부값의 USD Camera 를 따로 두고 매 스텝 `link_6` 을 따라가게 한다(링크가 인스턴스 프림일 수 있어 자식으로 못 단다). 보이는 몸체로 AMR 자산의 D455 서브트리를 그 카메라 아래에 reference 하고, 그 안의 카메라 넷은 끈다. #550 | `link_6` 기준 t=(0, 0.0483, 0.0185) m, 컬러 q(wxyz)=(0, 0, 1, 0), HFOV 90.5° | **M0617 에서 추출, M0609 미확인**(#134 조립에서 뽑음) |
 
-## 6. 구현 현황 (2026-09-23)
+## 6. 구현 현황 (2026-09-23, `ae8b0b9` 기준)
 
 | 항목 | PR | 상태 |
 | --- | --- | --- |
@@ -194,8 +199,14 @@ isaac 쪽에 `camera_mode` 파라미터(`continuous` 기본, `on_request`)를 �
 | 2절 약 DB·시드·선반 16칸 | #522·#545·#546 | main. L1 |
 | 2.3 `CheckContainer`·orchestrator 서비스 | #546 | main. L1·L2(Refill 도중 거부 뒤 허용 응답) |
 | 2.3 M0609 잡기 직전 판독·거부·칸 제외 | #548 | main. L1 |
-| 약통 QR 면·M0609 손 카메라·`P3_CONTAINER_QR` | #550 | **Draft.** L3 `957347a` 불통과(첫 거부까지), 재회차 미실행 |
-| AMR 흡착 그리퍼+D455, 카메라 재관측·평면 투영 | #538·#539 | main. 카메라 인식 L3 `311b1fc` 불통과 뒤 재회차 미실행 |
+| 약통 QR 면·M0609 손 카메라·`P3_CONTAINER_QR` | #550 | main. L3 `957347a` 불통과(첫 거부까지) |
+| 약통 QR 을 몸통 앞 스티커로, D455 컬러만 | `2276027`(#553 브랜치) | L1. L3 미실행 |
+| QR 펴서 다시 읽기(`qr_rectify`) | `429ac27`(#553 브랜치) | L1(오프라인 합성 영상). L3 미실행 |
+| 병원 v0 약통 확인 | — | L3 `232931c` 는 마클1 이다. `container_refused … reason=unreadable` 이 두 칸이다. shelf_68/r0c1 과 shelf_69/r0c1 이다. 스티커와 다시 읽기 전 SHA 다. L3 `35fb28a` 는 마클2 다. `ae8b0b9` 는 마클1 이다. 원통 `cn-0208` 은 판독되어 장착이 허용됐다. 모듈 칸은 3/3 `unreadable` 이다. 원인은 미확인이다 |
+| 거울상 QR 뒤집어 다시 읽기 | `87394bb`(#553 브랜치) | L1. master colcon 재확인 미실행 |
+| 병원 AMR 팔 params 두 판(`pouch_source` sim·camera) | `ae8b0b9` | 기본 params 를 `P3_CAMERA_POUCHES` 로 고른다. [QR 배치와 카메라 구성](qr-camera-layout.md) 4절 |
+| AMR 흡착 그리퍼+D455, 카메라 재관측·평면 투영 | #538·#539 | main. 카메라 인식 L3 `311b1fc` 불통과 |
+| 병원 카메라 봉투 집기 | `289a384`(#553 브랜치) | L3 `289a384`(마클1, 1280×800) 불통과: `QR 을 못 읽었다. 한 변 83 px`, `PickPouch ord-0001: not_detected` ×2. 다시 읽기 뒤 재회차 미실행 |
 | 3절 한 장 찍기 | — | 미구현 |
 | 4절 흡착 압력 | — | 미구현 |
 | 6단계 판독률 실측 | — | 미실행 |
