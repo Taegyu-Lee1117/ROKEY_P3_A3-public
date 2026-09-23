@@ -12,13 +12,13 @@
 | 결과 | **5/10 DELIVERED** |
 | 배송된 주문 | `ord-0001` · `ord-0002`(긴급) · `ord-0004` · `ord-0005` · `ord-0006` — 배송 sim 162.9 / 164.7 / 179.5 / 266.1 / 316.0 s |
 | 못 간 주문 | `ord-0003` held `transit_timeout` · `ord-0007` in_progress 에서 v2-05-room 900 s 초과로 멈춤 · `ord-0008`–`0010` 미실행 |
-| 막힌 곳 | `GoToZone bed_a2 실패: nav2_status_6`(D3 쪽). **/Amr/ touch 57줄 모두 `Amr/base_link/ArmRiser ↔ SM_BedSideTable_01b3_03`**(D3 협탁), at=[23.247, 5.692, 0.419], 최대 impulse 784, sim 1020.85 부터 |
+| 막힌 곳 | `GoToZone bed_a2` 가 실패했다. `nav2_status_6` 이다. D3 쪽이다. `/Amr/` touch 는 57줄이다. 모두 `Amr/base_link/ArmRiser ↔ SM_BedSideTable_01b3_03` 이다. D3 협탁이다. at 는 [23.247, 5.692, 0.419] 다. 최대 impulse 는 784 다. sim 1020.85 부터다 |
 | rtf | 0.413 |
 | 요약 · 녹화 · SHA256SUMS | `~/markle_tmp/m2-hf-ten-138cbac/orders/summary.md` · `clip-1.mkv` 562,152,520 B `c189e6c65ef3ecb3…` · `d9c3f72cf671` |
 | 판정 단계 | **L3 관측(불통과)** |
 
 - **"작업 완료 후 재실행" 증거**(평가표 통합 35): 한 스테이지에서 **연속 배송 5건**이 끝났다. 긴급 주문(`ord-0002`) 하나가 끼어 있다.
-- **실패 원인(원문·작전)**: bed_a2(D3) 로 다가갈 때 합본의 ArmRiser 가 D3 협탁에 닿고 Nav2 가 실패했다. 그 뒤 큐가 막혀 남은 주문이 돌지 못했다.
+- **실패 원인(원문·작전)**: bed_a2(D3) 로 다가갈 때다. 합본의 ArmRiser 가 D3 협탁에 닿았다. Nav2 가 실패했다. 그 뒤 큐가 막혔다. 남은 주문이 돌지 못했다.
 - **한계**: 침상별 정차 자세를 기하로 검증하지 않았다. 주행이 실패한 뒤 큐를 되살리는 경로가 없다. 다음 카드는 침상 열 곳 정차 자세 오프라인 검증 + 주행 실패 뒤 큐 회복이다(작전).
 
 ## B — 골든-3 `5a51804` 합본 2대(N=2) master02 — 대기
