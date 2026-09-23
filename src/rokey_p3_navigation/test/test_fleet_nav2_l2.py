@@ -745,3 +745,16 @@ def test_nav2_goes_to_the_staging_point_and_the_follower_finishes(rig_final_appr
     assert abs(yaw) <= 1e-6, 'Nav2 목표 yaw 가 zone yaw 가 아니다'
     assert abs(world.pose[0] - 1.0) <= 0.05 and abs(world.pose[1]) <= 0.05, '추종기가 정차 자리에 안 붙었다'
     assert rig.fleet._here == 'load'
+
+
+def test_shutdown_while_nav2_never_answers_ends_the_goal(rig):
+    """병원 L3 2회차(9/23): Nav2 goal 이 걸린 채 SIGINT 를 받은 fleet 가 안 내려가 SIGKILL 됐다.
+
+    컨텍스트가 내려가면 Nav2 결과를 기다리지 않고 goal 을 끝내야 한다(실행 스레드가 남으면 executor 가 못 내려간다).
+    """
+    rig.start_nav2()                    # 끝까지 결과를 내지 않는 대역
+    rig.wait_ready()
+    rig.send('load')
+    _until(lambda: rig.nav2.goals, 5.0, 'Nav2 가 goal 을 못 받았다')
+    rig.fleet.context.shutdown()
+    _until(lambda: not rig.fleet._accepted, 3.0, '종료 중인데 fleet 의 GoToZone 이 안 끝났다')
