@@ -1,0 +1,457 @@
+"""병원 전체 preset hospital-full(#527 H1·H2): 인자·방·씬 컨베이어·belt_end·보관함. Isaac 없음.
+
+usd-core(pxr)가 있으면 HospitalConveyor 를 작은 가짜 스테이지에서 돌려 본다. 없으면 그 부분만 건너뛴다.
+
+    python3 -m unittest sim.tests.test_hospital_full
+"""
+
+import importlib.util
+import math
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+STANDALONE = ROOT / "sim" / "standalone"
+sys.path.insert(0, str(STANDALONE))
+
+from p3sim import belt, hospital_nav, hospital_zones, layout_v2, truth_sensors, views  # noqa: E402
+from p3sim import hospital_conveyor as hconv  # noqa: E402
+
+SCENE = ROOT / "sim" / "scenes" / "hospital_navigationv1.usda"
+ZONES = ROOT / "src" / "rokey_p3_description" / "config" / "zones.hospital.yaml"
+POOL = ROOT / "src" / "rokey_p3_orchestrator" / "config" / "order_pool.hospital.yaml"
+T = (-7.85, 9.50)
+TOL = 1e-9
+#: 우리가 병원에서 만들지 않는 상자(재범 결정 9/23): 벽·벨트 다리·적재 자리·배출구.
+NOT_IN_HOSPITAL = re.compile(r"^(Wall_.*|BeltLeg\d+|LoadingSpot|DispenserOutlet)$")
+#: 잰 정착점(#240 5790540704) — 봉투가 Rollers_01 끝에서 실제로 선 자리.
+SETTLED = (-8.295, 5.036, 0.389)
+
+
+def load_stage():
+    spec = importlib.util.spec_from_file_location("pharmacy_stage_hospital_full", STANDALONE / "pharmacy_stage.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+STAGE = load_stage()
+SITE = ["--base-usd", str(SCENE), "--amr-start", "-8.238", "4.169", "--amr-combined", "/assets/ridgeback_ur5.usd"]
+
+
+def aabb(box):
+    lo = [box.center[i] - box.size[i] / 2.0 for i in range(3)]
+    return lo, [box.center[i] + box.size[i] / 2.0 for i in range(3)]
+
+
+class PresetArgumentTests(unittest.TestCase):
+    def test_preset_turns_on_the_hospital_run(self):
+        args = STAGE.parse_args(["--preset", "hospital-full"])
+        self.assertTrue(STAGE.hospital_full(args))
+        self.assertEqual(("ros", "v2", 0.0), (args.mode, args.scene, args.ros_pick_stand_in_s))
+        self.assertTrue(args.amr and args.ur5 and args.base_root_prims)
+        self.assertFalse(args.no_room)
+        self.assertFalse(args.ur5_spawn_ready)       # 받침대 UR5 용 — 합본이면 뜻이 없다
+        self.assertEqual(["ridgeback_ur5", "Graph", "gripper"], args.base_deactivate)
+        self.assertEqual([0.0, 0.0, 0.0, 0.0], list(args.pharmacy_origin))
+        self.assertEqual(list(T), list(args.v2_offset))
+        self.assertEqual(list(STAGE.HOSPITAL_PARKING), list(args.parking_origin))
+        self.assertEqual(str(ZONES), args.zones_file)
+        self.assertEqual(str(hconv.SURFACES_JSON), args.conveyor_surfaces)
+
+    def test_other_presets_do_not_turn_it_on(self):
+        for name in STAGE.PRESETS:
+            if name == "hospital-full":
+                continue
+            args = STAGE.parse_args(["--preset", name])
+            self.assertFalse(STAGE.hospital_full(args), name)
+            self.assertIsNone(args.v2_offset, name)
+            self.assertIsNone(args.zones_file, name)
+        self.assertFalse(STAGE.hospital_full(STAGE.parse_args([])))
+
+    def test_offset_moves_the_stage_origins_once(self):
+        plain = STAGE.parse_args(["--preset", "demo-ros-refill-v2"])
+        moved = STAGE.parse_args(["--preset", "hospital-full"])
+        for name in ("rail_origin", "dispenser_origin", "shelf_origin"):
+            before, after = getattr(plain, name), getattr(moved, name)
+            self.assertAlmostEqual(after[0] - before[0], T[0], delta=TOL, msg=name)
+            self.assertAlmostEqual(after[1] - before[1], T[1], delta=TOL, msg=name)
+            self.assertEqual(before[2], after[2], name)
+        # 설계안 값(재지 않았다): 레일 원점 ≈ (-7.85, 9.80), 조제기 상자 중심 ≈ (-6.85, 10.50).
+        self.assertEqual((-7.85, 9.8), tuple(round(v, 6) for v in moved.rail_origin[:2]))
+        self.assertEqual((-6.85, 10.5), tuple(round(v, 6) for v in moved.dispenser_origin[:2]))
+        # 준 좌표도 모듈 기준으로 보고 같이 옮긴다.
+        given = STAGE.parse_args(["--preset", "hospital-full", "--rail-origin", "0 0.3 0"])
+        self.assertEqual((-7.85, 9.8), tuple(round(v, 6) for v in given.rail_origin[:2]))
+
+    def test_rail_joint_ranges_do_not_move(self):
+        plain = STAGE.parse_args(["--preset", "demo-ros-refill-v2"])
+        moved = STAGE.parse_args(["--preset", "hospital-full"])
+        a, b = STAGE.v2_rail_info(plain), STAGE.v2_rail_info(moved)
+        self.assertEqual(a["limits"], b["limits"])
+        self.assertEqual(a["names"], b["names"])
+        self.assertAlmostEqual(b["origin"][0] - a["origin"][0], T[0], delta=TOL)
+        self.assertAlmostEqual(b["origin"][1] - a["origin"][1], T[1], delta=TOL)
+
+    def test_validate_names_every_site_value(self):
+        problems = " ".join(STAGE.validate(STAGE.parse_args(["--preset", "hospital-full"])))
+        self.assertIn("--preset hospital-full needs --base-usd", problems)
+        self.assertIn("--preset hospital-full needs --amr-start", problems)
+        self.assertIn("--preset hospital-full needs --amr --amr-combined", problems)
+        self.assertNotIn("need --base-usd", problems)          # 일반 문구를 두 번 하지 않는다
+
+    def test_validate_passes_with_the_site_values_and_sensors(self):
+        args = STAGE.parse_args(["--preset", "hospital-full", *SITE, "--sim-sensors", "--order-pool", str(POOL)])
+        self.assertEqual([], STAGE.validate(args))
+
+    def test_our_belt_checks_do_not_apply(self):
+        # 우리 벨트가 없다: 벽·출발 구간 검사가 병원 회차를 막으면 안 된다.
+        args = STAGE.parse_args(["--preset", "hospital-full", *SITE, "--wall-x", "50", "--spawn-along", "0 9"])
+        self.assertEqual([], STAGE.validate(args))
+
+    def test_zones_file_needs_the_belt_end(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "zones.yaml"
+            text = ZONES.read_text(encoding="utf-8").split("pharmacy:", 1)[0]
+            path.write_text(text, encoding="utf-8")
+            args = STAGE.parse_args(["--preset", "hospital-full", *SITE, "--zones-file", str(path)])
+            self.assertTrue(any("pharmacy.belt_end" in p for p in STAGE.validate(args)))
+        args = STAGE.parse_args(["--preset", "hospital-full", *SITE, "--zones-file", "/nope/zones.yaml"])
+        self.assertTrue(any("--zones-file" in p for p in STAGE.validate(args)))
+
+    def test_room_and_scene_mistakes_are_named(self):
+        args = STAGE.parse_args(["--preset", "hospital-full", *SITE, "--no-room"])
+        self.assertTrue(any("--no-room" in p for p in STAGE.validate(args)))
+        args = STAGE.parse_args(["--preset", "hospital-full", *SITE, "--scene", "v1"])
+        self.assertTrue(any("--scene v2" in p for p in STAGE.validate(args)))
+
+
+class HospitalRoomTests(unittest.TestCase):
+    def setUp(self):
+        self.base = STAGE.room(STAGE.parse_args(["--preset", "demo-ros-refill-v2"]))
+        self.args = STAGE.parse_args(["--preset", "hospital-full"])
+        self.room = STAGE.room(self.args)
+
+    def test_no_walls_belt_loading_spot_or_outlet(self):
+        names = {box.name for box in self.room["boxes"]}
+        self.assertFalse([name for name in names if NOT_IN_HOSPITAL.match(name)])
+        expected = {box.name for box in self.base["boxes"] if not NOT_IN_HOSPITAL.match(box.name)}
+        self.assertEqual(expected, names)
+        self.assertTrue(any(NOT_IN_HOSPITAL.match(box.name) for box in self.base["boxes"]))  # 시험이 헛돌지 않게
+
+    def test_every_module_box_is_the_v2_box_shifted_by_t(self):
+        before = {box.name: box for box in self.base["boxes"]}
+        for box in self.room["boxes"]:
+            old = before[box.name]
+            self.assertAlmostEqual(box.center[0] - old.center[0], T[0], delta=TOL, msg=box.name)
+            self.assertAlmostEqual(box.center[1] - old.center[1], T[1], delta=TOL, msg=box.name)
+            self.assertAlmostEqual(box.center[2], old.center[2], delta=TOL, msg=box.name)
+            for a, b in zip(old.size, box.size, strict=True):  # 폭 = 오른쪽 − 왼쪽이라 부동소수 잡음만 있다
+                self.assertAlmostEqual(a, b, delta=1e-9, msg=box.name)
+            self.assertEqual((old.yaw, old.kind), (box.yaw, box.kind), box.name)
+
+    def test_cells_targets_and_obstacles_shift(self):
+        v2, base = self.room["v2"], self.base["v2"]
+        self.assertEqual(set(base["cells"]), set(v2["cells"]))
+        for key, cell in base["cells"].items():
+            home, moved = layout_v2.canister_home(cell), layout_v2.canister_home(v2["cells"][key])
+            self.assertAlmostEqual(moved[0] - home[0], T[0], delta=TOL)
+            self.assertAlmostEqual(moved[1] - home[1], T[1], delta=TOL)
+        self.assertAlmostEqual(v2["targets"]["round"]["center"][0] - base["targets"]["round"]["center"][0], T[0],
+                               delta=TOL)
+        self.assertAlmostEqual(v2["targets"]["module"]["entry_center"][1]
+                               - base["targets"]["module"]["entry_center"][1], T[1], delta=TOL)
+        self.assertEqual(len([o for o in base["obstacles"] if o["name"] != "DispenserOutlet"]), len(v2["obstacles"]))
+
+    def test_zones_belt_end_and_cabinets_come_from_the_zones_file(self):
+        self.assertEqual(hospital_zones.zones_from_yaml(ZONES), self.room["zones"])
+        hospital = self.room["hospital"]
+        self.assertEqual((-8.1937, 4.9644, 0.3847, -1.5708), hospital["belt_end"])
+        self.assertEqual(hconv.SPAWN, self.room["belt_start"])
+        beds = {name for name in self.room["zones"] if name.startswith("bed_") and "/" not in name}
+        self.assertEqual({f"{bed}/cabinet" for bed in beds}, set(hospital["cabinet_sizes"]))
+        for name, (sx, sy) in hospital["cabinet_sizes"].items():  # 협탁 bbox ≈ 0.50 × 0.53(앵커 JSON)
+            self.assertAlmostEqual(0.50, sx, places=3, msg=name)
+            self.assertAlmostEqual(0.5295, sy, places=3, msg=name)
+
+    def test_the_module_stands_on_free_map_cells(self):
+        """모듈 상자·쉬는 봉투·전경 카메라가 병원 지도(전 높이)의 막힌 칸에 안 걸린다. 지도는 렌더 기하에서 뽑았다."""
+        grid = hospital_nav.load_map()
+        step = grid.res / 2.0
+
+        def blocked_points(lo, hi):
+            hits = []
+            nx, ny = int(math.ceil((hi[0] - lo[0]) / step)), int(math.ceil((hi[1] - lo[1]) / step))
+            for i in range(nx + 1):
+                for j in range(ny + 1):
+                    x, y = lo[0] + (hi[0] - lo[0]) * i / max(nx, 1), lo[1] + (hi[1] - lo[1]) * j / max(ny, 1)
+                    if grid.is_blocked(x, y):
+                        hits.append((round(x, 3), round(y, 3)))
+            return hits
+
+        for box in self.room["boxes"]:
+            lo, hi = aabb(box)
+            self.assertEqual([], blocked_points(lo, hi), box.name)
+        parking = [(self.args.parking_origin[0], self.args.parking_origin[1] + 0.15 * i)
+                   for i in range(self.args.pouch_pool)]
+        for x, y in parking:
+            self.assertFalse(grid.is_blocked(x, y), (x, y))
+            for box in self.room["boxes"]:
+                lo, hi = aabb(box)
+                inside = lo[0] - 0.1 <= x <= hi[0] + 0.1 and lo[1] - 0.1 <= y <= hi[1] + 0.1
+                self.assertFalse(inside, f"쉬는 봉투 {(x, y)} 가 {box.name} 옆 0.1 m 안이다")
+        eye, target = STAGE.shifted_view(self.args, *views.view("v2", "overview"))
+        self.assertFalse(grid.is_blocked(eye[0], eye[1]), eye)
+        self.assertEqual((T[0], T[1]), (round(target[0] - 0.0, 6), round(target[1] - 0.75, 6)))
+
+    def test_module_footprint(self):
+        """설계안 기록: 모듈은 x -9.45..-6.25, y 9.62..10.80 이다(Track_06 막힌 띠 x ≤ -9.55 의 동쪽)."""
+        los, his = zip(*(aabb(box) for box in self.room["boxes"]), strict=True)
+        x_lo, y_lo = min(lo[0] for lo in los), min(lo[1] for lo in los)
+        x_hi, y_hi = max(hi[0] for hi in his), max(hi[1] for hi in his)
+        self.assertEqual((-9.45, -6.25, 9.62, 10.8), tuple(round(v, 2) for v in (x_lo, x_hi, y_lo, y_hi)))
+
+
+class BeltEndTests(unittest.TestCase):
+    def test_belt_end_is_the_exit_edge_centre_of_rollers_01(self):
+        x, y, z, yaw = hospital_nav.pharmacy_frames()["belt_end"]
+        surface = hospital_nav.A1_TERMINAL_SURFACE
+        self.assertAlmostEqual(-8.1937, x, places=6)      # x 중심
+        self.assertEqual(surface["min"][1], y)              # −y 로 나가므로 min y
+        self.assertEqual(surface["max"][2], z)              # 윗면
+        self.assertAlmostEqual(-math.pi / 2, yaw)
+
+    def test_measured_settle_point_is_inside_the_truth_sensor_zone(self):
+        x, y, _z, _yaw = hospital_nav.pharmacy_frames()["belt_end"]
+        gap = math.dist(SETTLED[:2], (x, y))
+        self.assertAlmostEqual(0.124, gap, places=3)
+        self.assertLess(gap, truth_sensors.BELT_END_RADIUS)
+        self.assertTrue(truth_sensors.in_belt_end(SETTLED, (x, y)))
+
+    def test_surface_matches_the_conveyor_module_terminal(self):
+        self.assertTrue(hconv.TERMINAL.endswith("/ConveyorTrack_02/Rollers_01"))
+        self.assertEqual("-y", hconv.TERMINAL_DIRECTION)
+
+
+class ConveyorTableTests(unittest.TestCase):
+    def test_measured_table_has_19_bodies_under_the_scene_root(self):
+        table = hconv.load_surfaces()
+        self.assertEqual(19, len(table))
+        self.assertIn(hconv.TERMINAL, table)
+        self.assertTrue(all(path.startswith(hconv.SCENE_CONVEYOR_ROOT + "/") for path in table))
+
+    def test_table_bodies_are_exactly_the_scene_node_targets(self):
+        """json 의 몸체 = 씬 IsaacConveyor 노드의 inputs:conveyorPrim 대상(글자로 본다, pxr 없이)."""
+        text = SCENE.read_text(encoding="utf-8")
+        targets = set(re.findall(r"inputs:conveyorPrim = <([^>]+)>", text))
+        self.assertEqual(set(hconv.load_surfaces()), targets)
+
+    def test_scene_turns_the_a1_reroute_on(self):
+        # 씬이 이미 Track_02 분기를 켜 둔다(`over "reroute"` inputs:value = 1). 스테이지도 탐침처럼 true 로 쓴다.
+        text = SCENE.read_text(encoding="utf-8")
+        track = text.index('def Xform "ConveyorTrack_02"')
+        nxt = text.index('def Xform "ConveyorTrack_03"')
+        section = text[track:nxt] if nxt > track else text[track:]
+        self.assertRegex(section, r'over "reroute"\s*\{\s*custom bool inputs:value = 1')
+
+    def test_paths_move_under_the_reference(self):
+        self.assertEqual("/World/P3Base/Scene/Conveyor/ConveyorTrack_02/Rollers_01",
+                         hconv.moved(hconv.TERMINAL, hconv.REFERENCED_CONVEYOR_ROOT))
+        self.assertEqual("/Other/Path", hconv.moved("/Other/Path", hconv.REFERENCED_CONVEYOR_ROOT))
+        self.assertEqual("/X/Conveyor", hconv.moved(hconv.SCENE_CONVEYOR_ROOT, "/X/Conveyor/"))
+
+    def test_bad_tables_are_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "s.json"
+            for text in ('{"surface_velocities": {}}', '{"surface_velocities": {"/Elsewhere/A": {}}}',
+                         '{"surface_velocities": {"/World/Conveyor/A": {"linear": [1, 2]}}}',
+                         '{"surface_velocities": {"/World/Conveyor/A": {"linear": [1, 2, NaN]}}}'):
+                path.write_text(text, encoding="utf-8")
+                with self.assertRaises(ValueError, msg=text):
+                    hconv.load_surfaces(path)
+
+    def test_spawn_pose_is_seeded_and_small(self):
+        first = hconv.spawn_pose(0, 1, 0)
+        self.assertEqual(first, hconv.spawn_pose(0, 1, 0))
+        self.assertNotEqual(first, hconv.spawn_pose(0, 1, 1))
+        for index in range(50):
+            (x, y, z), yaw = hconv.spawn_pose(3, 2, index)
+            self.assertLessEqual(abs(x - hconv.SPAWN[0]), hconv.SPAWN_JITTER_XY)
+            self.assertLessEqual(abs(y - hconv.SPAWN[1]), hconv.SPAWN_JITTER_XY)
+            self.assertEqual(hconv.SPAWN[2], z)
+            self.assertLessEqual(abs(yaw), hconv.SPAWN_JITTER_YAW)
+
+
+class RouteSpanTests(unittest.TestCase):
+    """경사로처럼 높이로 긴 트랙 상자: z_band "span" 은 상자 높이 안을 벨트 위로 본다. 기본 "top" 은 그대로다."""
+
+    RAMP = {"min": [0.0, 0.0, 0.40], "max": [2.0, 0.5, 0.90]}
+    TERMINAL = {"min": [2.0, 0.0, 0.3557], "max": [2.5, 0.5, 0.3847]}
+
+    def model(self, **kw):
+        return belt.RouteBeltModel([self.RAMP], self.TERMINAL, "+x", (0.10, 0.07, 0.01), **kw)
+
+    def test_mid_ramp_pouch(self):
+        mid = belt.route_point((1.0, 0.25, 0.65))
+        self.assertFalse(self.model().on_belt(mid))
+        self.assertTrue(self.model(z_band="span").on_belt(mid))
+        self.assertTrue(self.model(z_band="span", on_belt_height=0.10).on_belt(belt.route_point((1.0, 0.25, 0.99))))
+        self.assertFalse(self.model(z_band="span", on_belt_height=0.10).on_belt(belt.route_point((1.0, 0.25, 1.1))))
+        self.assertFalse(self.model(z_band="span").on_belt(belt.route_point((1.0, 0.25, 0.30))))
+
+    def test_end_zone_is_the_same_in_both_bands(self):
+        end = belt.route_point((2.45, 0.25, 0.3847 + 0.005))
+        self.assertTrue(self.model().in_end_zone(end))
+        self.assertTrue(self.model(z_band="span").in_end_zone(end))
+
+    def test_unknown_band_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.model(z_band="middle")
+
+
+class StageWiringTests(unittest.TestCase):
+    """Isaac 없이 볼 수 있는 배선(글자). 실제 동작은 마스터 L3(I1–I3)에서 본다."""
+
+    def setUp(self):
+        self.source = (STANDALONE / "pharmacy_stage.py").read_text(encoding="utf-8")
+
+    def test_belt_commands_go_to_the_scene_conveyor(self):
+        body = self.source.split("        def set_belt(speed):", 1)[1].split("\n        def ", 1)[0]
+        self.assertLess(body.index("conveyor.run()"), body.index("velocity_attr.Set"))
+        self.assertIn("conveyor.stop()", body)
+        self.assertIn('log("belt ours=off reason=hospital_full', self.source)
+
+    def test_pouch_is_a_pool_pouch_at_the_measured_spawn(self):
+        body = self.source.split("        def spawn_pouch(order_id):", 1)[1].split("\n        def ", 1)[0]
+        self.assertIn("hconv.spawn_pose(args.seed, state[\"epoch\"], index)", body)
+        self.assertIn("pool.acquire(order_id)", body)
+        self.assertNotIn("CopySpec", self.source)
+
+    def test_route_model_and_no_speed_sample(self):
+        self.assertIn("beltlib.RouteBeltModel(route_tracks, terminal, hconv.TERMINAL_DIRECTION", self.source)
+        self.assertIn('z_band="span"', self.source)
+        self.assertIn("if (model.speed_sampling and model.running", self.source)
+        self.assertIn("frame = beltlib.route_point(position, tuple(map(float, pose[1])))", self.source)
+
+    def test_sensors_read_the_zones_file(self):
+        self.assertIn('return tuple(layout["hospital"]["belt_end"][:2])', self.source)
+        self.assertIn('layout["hospital"]["cabinet_sizes"].get(f"{zone}/cabinet"', self.source)
+
+    def test_conveyor_is_set_up_after_the_scene_and_before_physics(self):
+        base = self.source.index('with common.step(log, "add_base_scene"):')
+        conveyor = self.source.index('with common.step(log, "hospital_conveyor"):')
+        reset = self.source.index('with common.step(log, "world_reset"):')
+        self.assertLess(base, conveyor)
+        self.assertLess(conveyor, reset)
+
+
+@unittest.skipUnless(importlib.util.find_spec("pxr"), "usd-core not installed")
+class ConveyorUsdTests(unittest.TestCase):
+    ROOT = "/World/P3Base/Scene/Conveyor"
+    TABLE = {"/World/Conveyor/ConveyorTrack_06/Belt": ((-0.5, 0.0, 0.0), (0.0, 0.0, 0.0)),
+             "/World/Conveyor/ConveyorTrack_02/Rollers_01": ((-0.5, 0.0, 0.0), (0.0, 0.0, 1.5))}
+
+    @staticmethod
+    def api_schemas(prim):
+        """apiSchemas 메타데이터 그대로. usd-core 는 PhysX 스키마를 몰라 GetAppliedSchemas 가 그 이름을 거른다."""
+        listop = prim.GetMetadata("apiSchemas")
+        return list(listop.GetAddedOrExplicitItems()) if listop else []
+
+    def build(self, terminal_height=0.029, target_all=True):
+        from pxr import Gf, Sdf, Usd, UsdGeom
+
+        stage = Usd.Stage.CreateInMemory()
+        UsdGeom.Xform.Define(stage, "/World")
+
+        def cube(path, center, size):
+            prim = UsdGeom.Cube.Define(stage, path)
+            prim.CreateSizeAttr(1.0)
+            xform = UsdGeom.Xformable(prim)
+            xform.AddTranslateOp().Set(Gf.Vec3d(*center))
+            xform.AddScaleOp().Set(Gf.Vec3f(*size))
+            return prim
+
+        cube(f"{self.ROOT}/ConveyorTrack_06/Belt", (-9.8, 9.0, 0.90), (0.5, 4.0, 0.05))
+        cube(f"{self.ROOT}/ConveyorTrack_02/Rollers_01", (-8.19, 5.45, 0.37), (0.45, 0.96, terminal_height))
+        bodies = [f"{self.ROOT}/ConveyorTrack_06/Belt", f"{self.ROOT}/ConveyorTrack_02/Rollers_01"]
+        for i, body in enumerate(bodies if target_all else bodies[:1]):
+            graph = stage.DefinePrim(f"{self.ROOT}/Graph_{i}", "OmniGraph")
+            graph.CreateAttribute("graph:variable:Velocity", Sdf.ValueTypeNames.Float).Set(1.0)
+            node = stage.DefinePrim(f"{self.ROOT}/Graph_{i}/ConveyorNode", "OmniGraphNode")
+            node.CreateAttribute("node:type", Sdf.ValueTypeNames.Token).Set(hconv.CONVEYOR_NODE_TYPE)
+            node.CreateRelationship("inputs:conveyorPrim").SetTargets([Sdf.Path(body)])
+        action = f"{self.ROOT}/ConveyorTrack_02/Sorter/ActionGraph"
+        stage.DefinePrim(f"{action}/reroute").CreateAttribute("inputs:value", Sdf.ValueTypeNames.Bool).Set(False)
+        stage.DefinePrim(f"{action}/SorterSpeed").CreateAttribute("inputs:value", Sdf.ValueTypeNames.Float).Set(1.0)
+        return stage
+
+    def test_discover_sets_up_only_the_conveyor_bodies(self):
+        from pxr import UsdPhysics
+
+        stage = self.build()
+        conveyor = hconv.HospitalConveyor(stage, self.ROOT, self.TABLE)
+        info = conveyor.discover()
+        self.assertEqual(2, info["bodies"])
+        self.assertEqual(f"{self.ROOT}/ConveyorTrack_02/Rollers_01", info["terminal"])
+        self.assertTrue(stage.GetAttributeAtPath(
+            f"{self.ROOT}/ConveyorTrack_02/Sorter/ActionGraph/reroute.inputs:value").Get())
+        for path in conveyor.bodies:
+            prim = stage.GetPrimAtPath(path)
+            self.assertTrue(UsdPhysics.RigidBodyAPI(prim).GetKinematicEnabledAttr().Get())
+            self.assertIn(hconv.SURFACE_API, self.api_schemas(prim))
+            self.assertTrue(prim.GetAttribute(hconv.ATTR_ENABLED).Get())
+            self.assertEqual((0.0, 0.0, 0.0), tuple(prim.GetAttribute(hconv.ATTR_LINEAR).Get()))
+        for attr, _value in conveyor.graph_velocities:
+            self.assertEqual(0.0, attr.Get())
+        self.assertEqual(3, len(conveyor.graph_velocities))   # 그래프 변수 둘 + SorterSpeed
+
+    def test_run_writes_the_table_and_stop_zeroes_it(self):
+        stage = self.build()
+        conveyor = hconv.HospitalConveyor(stage, self.ROOT, self.TABLE)
+        conveyor.discover()
+        conveyor.run()
+        terminal = stage.GetPrimAtPath(f"{self.ROOT}/ConveyorTrack_02/Rollers_01")
+        self.assertEqual((-0.5, 0.0, 0.0), tuple(terminal.GetAttribute(hconv.ATTR_LINEAR).Get()))
+        self.assertEqual((0.0, 0.0, 1.5), tuple(terminal.GetAttribute(hconv.ATTR_ANGULAR).Get()))
+        self.assertEqual((-0.5, 0.0, 0.0), conveyor.readback())
+        self.assertTrue(conveyor.running)
+        conveyor.stop()
+        self.assertEqual((0.0, 0.0, 0.0), conveyor.readback())
+        self.assertEqual((0.0, 0.0, 0.0), tuple(terminal.GetAttribute(hconv.ATTR_ANGULAR).Get()))
+        self.assertFalse(conveyor.running)
+
+    def test_tracks_and_terminal_are_world_boxes(self):
+        stage = self.build()
+        conveyor = hconv.HospitalConveyor(stage, self.ROOT, self.TABLE)
+        conveyor.discover()
+        terminal = conveyor.terminal_surface()
+        self.assertAlmostEqual(0.37 + 0.029 / 2, terminal["max"][2], places=5)
+        self.assertEqual(2, len(conveyor.tracks()))
+        model = belt.RouteBeltModel(conveyor.tracks(), terminal, hconv.TERMINAL_DIRECTION, (0.10, 0.07, 0.01),
+                                    z_band="span", on_belt_height=0.10)
+        self.assertTrue(model.on_belt(belt.route_point((-9.8, 9.0, 0.93))))
+
+    def test_untargeted_body_is_refused_before_any_change(self):
+        stage = self.build(target_all=False)
+        conveyor = hconv.HospitalConveyor(stage, self.ROOT, self.TABLE)
+        with self.assertRaisesRegex(ValueError, "가리키지 않는"):
+            conveyor.discover()
+        prim = stage.GetPrimAtPath(f"{self.ROOT}/ConveyorTrack_06/Belt")
+        self.assertNotIn(hconv.SURFACE_API, self.api_schemas(prim))
+        self.assertFalse(stage.GetAttributeAtPath(
+            f"{self.ROOT}/ConveyorTrack_02/Sorter/ActionGraph/reroute.inputs:value").Get())
+
+    def test_thick_or_missing_terminal_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "얇은 수평면"):
+            hconv.HospitalConveyor(self.build(terminal_height=0.2), self.ROOT, self.TABLE).discover()
+        with self.assertRaisesRegex(ValueError, "루트가 없다"):
+            hconv.HospitalConveyor(self.build(), "/World/Nope", self.TABLE).discover()
+        with self.assertRaises(RuntimeError):
+            hconv.HospitalConveyor(self.build(), self.ROOT, self.TABLE).run()
+
+
+if __name__ == "__main__":
+    unittest.main()
