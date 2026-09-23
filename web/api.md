@@ -301,13 +301,12 @@ Deliver goal 거부 {request_id or "-"}: {reason}
 
 ### 1.7 stage — 촬영 화면의 일곱 단계
 
-트립을 **요청 → 보충 → 조제 → 집기 → 배송 → 도착 → 복귀** 로 묶은 것이다. 새 이벤트를 만들지 않는다 —
-계약 이벤트에서 나온 `trip.phase`(§1.2)를 묶고, 두 곳만 더 본다.
+트립을 요청, 보충, 조제, 집기, 배송, 도착, 복귀로 묶은 것이다. 새 이벤트를 만들지 않는다. 계약 이벤트에서 나온 `trip.phase`(§1.2)를 묶는다. 두 곳만 더 본다.
 
 | `key` | `label` | `index` | 언제 (`trip.phase`) |
 |---|---|---|---|
 | `request` | 요청 | 0 | `accepted` — 수락, 적재 위치로 이동 |
-| `refill` | 보충 | 1 | 출발 전(`request`·`dispense`)인데 **이 트립의 아직 조제 안 된 약품**이 보충 중이거나 PAUSED |
+| `refill` | 보충 | 1 | 출발 전이다. `request` 또는 `dispense` 다. 이 트립에서 아직 조제 안 된 약품이 보충 중이거나 PAUSED 다 |
 | `dispense` | 조제 | 2 | `docked_load`, `dispensing` |
 | `pick` | 집기 | 3 | `loading`, `load_done`, 출발 전의 `arm_home` |
 | `deliver` | 배송 | 4 | `moving`, `arriving` |
@@ -317,9 +316,7 @@ Deliver goal 거부 {request_id or "-"}: {reason}
 | `reset` | 리셋 | null | 리셋 barrier 중 |
 
 - `arm_home` 은 적재 뒤에도 배달 뒤에도 나온다. 그 트립에 `DEPARTED` 가 있었으면 `arrive` 다.
-- `refill_item_ids` 는 `key` 가 `refill` 일 때만 채운다(그 약품들). 트립의 약품은 `REQUEST_ACCEPTED.detail` 에서 읽는다 —
-  모르면 보충으로 짐작하지 않는다. **마지막 재고를 조제하는 순간 약품이 PAUSED 가 되지만 이 트립의 봉투는 이미
-  나왔으므로**, `DISPENSED` 가 난 주문의 약품은 보지 않는다.
+- `refill_item_ids` 는 `key` 가 `refill` 일 때만 채운다. 그 약품들이다. 트립의 약품은 `REQUEST_ACCEPTED.detail` 에서 읽는다. 모르면 보충으로 짐작하지 않는다. 마지막 재고를 조제하는 순간 약품이 PAUSED 가 된다. 이 트립의 봉투는 이미 나왔다. `DISPENSED` 가 난 주문의 약품은 보지 않는다.
 - 병실 묶음(mode 2)은 정거장마다 `deliver → arrive` 를 되풀이한다. 화면은 `index` 가 줄어드는 것을 막지 않는다.
 - `phase` 는 원문 `trip.phase` 그대로다(트립이 없으면 null).
 
@@ -1189,9 +1186,7 @@ C1 = D1–D4(`bed_a1`–`a4`), C2 = D5–D10(`bed_b1`–`b6`), 병동은 W1 하�
 
 `demo_v2.sh` 의 `P3_WORLD=hospital` 이 `--map-file "$P3_HOSPITAL_MAP"` 을 넘기면 켜진다.
 
-**AMR 위치 주기(실측 9/23, 스텁 한 바퀴 + 10 Hz TF, WS 40·70 s)**: snapshot 4.86–4.89 Hz, 그중 자세가 바뀐 것
-4.85–4.86 Hz, 간격 최대 0.42 s. 서버가 TF 를 5 Hz 로 조회하고 WS 가 0.2 s 로 합치므로 **5 Hz 가 상한**이다.
-화면은 두 자세 사이를 보간하면 부드럽다.
+**AMR 위치 주기.** 실측은 9/23 이다. 스텁 한 바퀴다. TF 는 10 Hz 다. WS 는 40 s 와 70 s 다. snapshot 은 4.86–4.89 Hz 다. 그중 자세가 바뀐 것은 4.85–4.86 Hz 다. 간격 최대는 0.42 s 다. 서버가 TF 를 5 Hz 로 조회한다. WS 가 0.2 s 로 합친다. 그래서 5 Hz 가 상한이다. 화면은 두 자세 사이를 보간하면 부드럽다.
 
 ### 7.7 GET /api/queue
 
@@ -1211,7 +1206,7 @@ C1 = D1–D4(`bed_a1`–`a4`), C2 = D5–D10(`bed_b1`–`b6`), 병동은 W1 하�
 | 칸 | 뜻 |
 |---|---|
 | `done` | `outcome`(§1.5)이 `delivered`·`pharmacy_done`·`held`·`aborted`·`timeout` |
-| `in_progress` | 상태가 왔는데 안 끝났거나, 요청에 실려 쓰였는데 아직 상태가 없다 |
+| `in_progress` | 상태가 왔는데 안 끝났다. 또는 요청에 실려 쓰였는데 아직 상태가 없다 |
 | `waiting` | 풀에 있고 아직 어느 요청에도 안 실렸다 |
 
 - `done` 에는 `held`·`aborted` 도 있다 — 끝났다는 뜻이지 성공이 아니다. 화면은 `outcome` 으로 갈라 그린다.
