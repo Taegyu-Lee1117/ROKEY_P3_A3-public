@@ -66,5 +66,6 @@
 | `templates/` | 문서 작성 틀 |
 | `reference/` | 강사·외부 자료. Markdown 만 추적 |
 | [`presentation/`](presentation/README.md) | 9/30 최종 발표 자료 — 점수표 대응표, 챌린지 리포트. 결정이 아니다 |
+| [`reha/`](reha/README.md) | 리하(리얼 하스피탈) 회차 기록 — 병원 운영을 실제처럼 돌린 회차 하나에 파일 하나(#576). evidence 가 아니다 |
 
 문서를 추가하면 이 표에 같이 추가한다.

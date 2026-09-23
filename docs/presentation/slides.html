@@ -310,8 +310,8 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
     </div>
     <div class="col">
       <div class="phbox" style="height:250px">병원 씬 캡처 — 측정 중(#527 환경: 배치도)</div>
-      <h3 style="margin-top:14px">병원 <span class="chip s-isaac">Isaac 확인 · 주행만</span></h3>
-      <p>병원 USD 위 AMR 합본 + RTX 2D 라이다. 지도·zones·routes 는 USD 에서 뽑는다. 컨베이어→픽→전달 전 구간은 <span class="ph">재범 결정(#527 가/나)</span></p>
+      <h3 style="margin-top:14px">병원 <span class="chip s-isaac">Isaac 확인 · 주행·컨베이어 단독</span></h3>
+      <p>병원 USD 위에 <b>병원 M0609 워크셀</b>(실측 JSON) · <b>씬 컨베이어</b>(표면 속도를 직접 써서 A1 롤러 끝까지) · <b>A1 옆 load 에서 합본 집기</b> · <b>Nav2</b>. 지도·zones·routes 는 USD 에서 뽑는다. 전 구간 한 바퀴는 리하 v0(14장) — <span class="chip s-unv">미통과</span></p>
     </div>
   </div>
   <div class="src">근거: sim/standalone/pharmacy_stage.py · sim/scenes/hospital_navigationv1.usda · docs/runbooks/hospital-nav-l3.md · docs/practice/practice-30.md</div>
@@ -426,8 +426,8 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
       <h3 style="margin-top:14px">결과</h3>
       <ul>
         <li>빈월드 waypoints 6/6, 정차 0.018–0.019 m <span class="chip s-isaac">Isaac</span></li>
-        <li>병원 Nav2 6/6 · touch 0 (7회차, 1회) <span class="chip s-unv">미검증</span></li>
-        <li>반복·참값: <span class="ph">측정 중(#527 개별 제어: 병원 8회차)</span></li>
+        <li>병원 Nav2 반복: 새 기동 3바퀴 3/3, 참값 d_xy ≤ 0.0198 m(8회차) · main 판정 바퀴 2/2 <span class="chip s-isaac">Isaac</span></li>
+        <li>최종 수치: <span class="ph">측정 중(#527 N — 동결 뒤)</span></li>
       </ul>
     </div>
     <div class="col">
@@ -439,7 +439,8 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
         <tr><td>경로 반경 0.56</td><td>반길이+받침 → 문 여유 0 이었다 (#504)</td></tr>
         <tr><td>넘김 0.5 m</td><td>정차 자리에 Nav2 궤적 없음 (#508·#514)</td></tr>
         <tr><td>로컬 static layer</td><td>라이다 옆·뒤 사각</td></tr>
-        <tr><td>footprint · inflation</td><td><span class="chip s-none">근거 문서 없음</span></td></tr>
+        <tr><td>속도 두 배 → 되돌림</td><td>두 배 7바퀴 touch 6 · 원래 속도 7바퀴 touch 0 (#526→#547)</td></tr>
+        <tr><td>inflation 1.5 · footprint</td><td>복도 가운데로(#542) · footprint <span class="chip s-none">근거 문서 없음</span></td></tr>
       </table>
     </div>
   </div>
@@ -455,9 +456,9 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
   <div class="body">
     <div class="col">
       <div class="card" style="background:#fff;border:1.5px dashed #6b7478">
-        <h3>A. 카메라 비전 <span class="chip s-l12">L1L2</span></h3>
+        <h3>A. 카메라 비전 <span class="chip s-l12">L1L2</span> <span class="chip s-unv">Isaac 1회 불통과</span></h3>
         <p style="font-size:15px">손 카메라 → pouch_detector: OpenCV QR 다중 판독 → 접두 ord-/pt-/st- 분류 · YOLO(fail-closed) 또는 HSV → 픽셀+폭 깊이 → 봉투 자세</p>
-        <p style="font-size:14px;color:var(--muted)">YOLO 가중치 없음 · Isaac 에서 돈 기록 0 · 윗면 QR GUI 캡처 해독 1장(실습39)</p>
+        <p style="font-size:14px;color:var(--muted)">YOLO 가중치 없음 · 빈월드 카메라 L3 1회 불통과(QR 한 변 58–61 px 판독 실패), 잘못된 봉투 거부 <code>qr_mismatch</code> 는 동작(실습41) · 윗면 QR GUI 캡처 해독 1장(실습39)</p>
       </div>
       <div class="card" style="margin-top:14px">
         <h3>B. 참값 센서 <span class="chip s-isaac">Isaac 확인</span></h3>
@@ -513,9 +514,51 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
   <aside class="notes">lap14 는 머지 전 #469 포함 트리, lap15·16 은 main 단독. 세 SHA·창 모드/headless 에서 같은 값이 재현됐다. 빈월드 lap run manifest 는 evidence/runs 에 없다(master02 로컬).</aside>
 </section></div>
 
+<!-- 13b 리하 단계 (블록 7) -->
+<div class="frame"><section class="slide" data-block="7 리하">
+  <div class="pg">14</div>
+  <div class="kicker">7 · 리하(리얼 하스피탈)</div>
+  <h2>병원을 실제처럼 돌린다 — v0 → v1 → v2</h2>
+  <div class="body" style="flex-direction:column;gap:14px">
+    <svg viewBox="0 0 1152 110" width="1152" height="110" role="img" aria-label="병원 전 구간 구조">
+      <defs><marker id="ar3" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#0f4c5c"/></marker></defs>
+      <g font-size="14" text-anchor="middle">
+        <g fill="#eef5f4" stroke="#0f4c5c" stroke-width="1.5">
+          <rect x="0" y="10" width="150" height="70" rx="10"/><rect x="167" y="10" width="150" height="70" rx="10"/>
+          <rect x="334" y="10" width="150" height="70" rx="10"/><rect x="501" y="10" width="150" height="70" rx="10"/>
+          <rect x="668" y="10" width="150" height="70" rx="10"/><rect x="835" y="10" width="150" height="70" rx="10"/>
+          <rect x="1002" y="10" width="150" height="70" rx="10"/>
+        </g>
+        <g fill="#0f4c5c" font-weight="700">
+          <text x="75" y="40">웹 요청</text><text x="242" y="40">M0609 워크셀</text><text x="409" y="40">씬 컨베이어</text>
+          <text x="576" y="40">합본 옆 집기</text><text x="743" y="40">Nav2</text><text x="910" y="40">bed_a1 보관함</text>
+          <text x="1077" y="40">도크 복귀</text>
+        </g>
+        <g fill="#5b6b70" font-size="12">
+          <text x="75" y="62">간호사 화면</text><text x="242" y="62">실측 JSON · 약통 QR</text><text x="409" y="62">표면 속도 → A1 끝</text>
+          <text x="576" y="62">load · 봉투 QR</text><text x="743" y="62">odom · 접근점 넘김</text><text x="910" y="62">인식표 확인</text>
+          <text x="1077" y="62">DOCKED</text>
+        </g>
+        <g stroke="#0f4c5c" stroke-width="2" marker-end="url(#ar3)">
+          <path d="M150 45 H165"/><path d="M317 45 H332"/><path d="M484 45 H499"/><path d="M651 45 H666"/><path d="M818 45 H833"/><path d="M985 45 H1000"/>
+        </g>
+      </g>
+    </svg>
+    <table>
+      <tr><th style="white-space:nowrap">단계</th><th>무엇을 도나</th><th>통과</th><th>상태(9/23 20:30)</th></tr>
+      <tr><td><b>v0</b></td><td>참값 센서로 전 구간 한 바퀴</td><td>DELIVERED, touch 0, 창 모드 녹화</td><td><span class="chip s-unv">미통과</span> 전체 한 바퀴 5회 완주 0 — 기동 2 · 팔 계획 캐시 9/18 · 컨베이어 끝 시한 2</td></tr>
+      <tr><td><b>v1</b></td><td>카메라 인식(봉투·약통 QR) · 침상 열 곳 · 1350개 진열 · 시드 배치</td><td>v0 + 카메라로 집기·확인, 침상 임의 3곳</td><td><span class="chip s-none">미실행</span></td></tr>
+      <tr><td><b>v2</b></td><td>주문 10건 연속(긴급 끼어듦·재보충) · 간호사 화면 · 평면도 · 촬영</td><td>10건 DELIVERED, 영상</td><td><span class="chip s-none">미실행</span></td></tr>
+    </table>
+    <p style="margin:0">회차 기록: <code>docs/reha/reha-NN.md</code> — 다섯 장면(② 보충·약통 QR · ③ A1 적재 · ④ 이동 · ⑤ 내려놓기 · ⑥ 복귀) 도달표. 통과 회차: <span class="ph">측정 중(#527 리하 v0)</span></p>
+  </div>
+  <div class="src">근거: #576 · #553 댓글 5792443127·5793008260·5793109014·5793227436 · docs/practice/simworld/practice-43.md·practice-44.md · docs/reha/</div>
+  <aside class="notes">구조는 9/23 확정: 빈월드 조제실을 옮기지 않고 병원 M0609 워크셀(실측 JSON), 씬 컨베이어는 참조 아래서 그래프가 안 돌아 표면 속도를 직접 쓴다(실습43, 34.58 s), 집기는 dock_1 이 아니라 A1 옆 load(yaw 0), 주행은 Nav2 + localization odom. v0 통과 전에는 "병원 전 구간이 돈다"고 말하지 않는다.</aside>
+</section></div>
+
 <!-- 14 동적 대응 (블록 7) -->
 <div class="frame"><section class="slide" data-block="7 동적 대응">
-  <div class="pg">14</div>
+  <div class="pg">15</div>
   <div class="kicker">7 · 동적 대응</div>
   <h2>위치가 바뀌고, 주문이 끼어들고, 재고가 떨어진다</h2>
   <div class="body">
@@ -541,7 +584,7 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
 
 <!-- 15 검증 지표 (블록 8) -->
 <div class="frame"><section class="slide" data-block="8 지표">
-  <div class="pg">15</div>
+  <div class="pg">16</div>
   <div class="kicker">8 · 검증 — 사전 정의 지표</div>
   <h2>판정선을 먼저 적고, 그다음에 돌렸다</h2>
   <div class="body">
@@ -577,7 +620,7 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
 
 <!-- 16 실패 분석 (블록 8) -->
 <div class="frame"><section class="slide" data-block="8 실패·한계">
-  <div class="pg">16</div>
+  <div class="pg">17</div>
   <div class="kicker">8 · 실패 원인과 한계</div>
   <h2>lap1–12 는 한 번도 ⑩에 닿지 못했다</h2>
   <div class="body">
@@ -626,7 +669,7 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
 
 <!-- 17 챌린지 (블록 9) -->
 <div class="frame"><section class="slide" data-block="9 챌린지">
-  <div class="pg">17</div>
+  <div class="pg">18</div>
   <div class="kicker">9 · 챌린지 — 병원 Nav2 주행</div>
   <h2>0/6 에서 6/6 까지, 한 층씩 잘랐다</h2>
   <div class="body">
@@ -679,7 +722,7 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
 
 <!-- 18 재현 방법 (블록 10) -->
 <div class="frame"><section class="slide" data-block="10 재현">
-  <div class="pg">18</div>
+  <div class="pg">19</div>
   <div class="kicker">10 · 저장소에서 재현하기</div>
   <h2>git clone 부터 한 바퀴까지</h2>
   <div class="body">
@@ -712,7 +755,7 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
 
 <!-- 19 정리 (블록 10) -->
 <div class="frame"><section class="slide dark" data-block="10 정리">
-  <div class="pg">19</div>
+  <div class="pg">20</div>
   <div class="kicker">정리</div>
   <h2 style="font-size:40px">확인한 것과 남은 것</h2>
   <div class="body">
