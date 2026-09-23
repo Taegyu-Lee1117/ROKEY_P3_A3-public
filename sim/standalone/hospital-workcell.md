@@ -10,7 +10,7 @@
 
 `--conveyor-probe /absolute/path/to/probe.local.json`은 병원에 이미 있는 `IsaacConveyor` 그래프를 사용한다. 별도 직선 벨트나 물품 위치 애니메이션으로 대체하지 않는다. `spawn`과 `end`는 실측한 시작·종점 XYZ, `reroute`는 켤 분기 Boolean 속성 경로 목록, `inventory`는 측정한 전체 진열 JSON(`cells`) 경로다. `end`는 카메라 조준에만 쓰며 도착 판정에는 쓰지 않는다.
 
-물리 시작 전에 팔·AMR 관절과 강체를 고정하고, 기존 벨트 표면만 kinematic rigid body로 활성화한다. 선반 물품은 준비 상태 표시이며 이 진단에서 움직이지 않는다. `shelf_stock.measure_stock`은 실제 판을 측정해 지붕 아래 모든 층에 격자를 만들고 약 1/4을 보라색 모듈로 배치한다. 원형과 모듈의 크기·층간 여유를 검사한다. 앞열만 `front_accessible=true`이며 후열 접근은 검증하지 않았다. 시험 봉투 하나를 시작점에 생성한 뒤 물리 이동을 관측한다. 이 여유는 진단 입력이다. 생산 합격선이 아니고 AMR 적재 가능 판정도 아니다. `terminal_prim`에서 마지막 롤러 표면을 잰다. 표면은 얇고 수평이다. 멈춤은 세 조건을 같이 볼 때다. `terminal_direction`(+x/-x/+y/-y) 쪽 앞면이 끝단에서 `edge_margin_m` 이내. 회전을 반영한 물품 전체 AABB가 표면 XY 안. 밑면이 `height_tolerance_m` 이내. 도착 조건과 속도 0.03 m/s 미만을 연속 1초 만족해야 정착으로 기록한다. 영역을 벗어나거나 속도가 커지면 정착 대기를 처음부터 센다. 이전의 18 cm 원형 도착 영역은 조기 정지를 만들었으므로 제거했다. 낙하 또는 90 sim s 초과는 실패다. 이것은 ROS 주문 처리·로봇 파지·AMR 적재/주행 검증이 아니다.
+물리 시작 전에 팔·AMR 관절과 강체를 고정하고, 기존 벨트 표면만 kinematic rigid body로 활성화한다. 선반 물품은 준비 상태 표시이며 이 진단에서 움직이지 않는다. `shelf_stock.measure_stock`은 실제 판을 측정해 지붕 아래 모든 층에 격자를 만들고 약 1/4을 보라색 모듈로 배치한다. 원형과 모듈의 크기·층간 여유를 검사한다. 앞열만 `front_accessible=true`이며 후열 접근은 검증하지 않았다. 시험 봉투 하나를 시작점에 생성한 뒤 물리 이동을 관측한다. 이 여유는 진단 입력이다. 생산 합격선이 아니고 AMR 적재 가능 판정도 아니다. `terminal_prim`에서 마지막 롤러 표면을 잰다. 표면은 얇고 수평이다. 멈춤은 세 조건을 같이 볼 때다. `terminal_direction`(+x/-x/+y/-y) 쪽 앞면이 끝단에서 `edge_margin_m` 이내. 회전을 반영한 물품 전체 AABB가 표면 XY 안. 밑면이 `height_tolerance_m` 이내. 정착으로 기록하려면 도착 조건과 속도 0.03 m/s 미만을 연속 1초 만족해야 한다. 영역을 벗어나거나 속도가 커지면 정착 대기를 처음부터 센다. 이전의 18 cm 원형 도착 영역은 조기 정지를 만들었으므로 제거했다. 낙하 또는 90 sim s 초과는 실패다. 이것은 ROS 주문 처리·로봇 파지·AMR 적재/주행 검증이 아니다.
 
 `graph_velocities`로 기존 벨트 graph의 속도 속성에만 로컬 진단 후보를 적용할 수 있다. 원본 USD를 수정하지 않으며 후보의 채택은 별도 검토 사항이다.
 
@@ -75,3 +75,9 @@ PYTHONPATH=sim/standalone:src/rokey_p3_manipulation python3 sim/standalone/check
 ## 기존 ROS 연결 검토
 
 공용 연결 코드와 현장 설정의 구분, 담당별 검토 범위는 [병원 월드 연결 로직](workcell-integration-review.md)에 있다. Draft 후보이며 기존 시각 데모의 완료를 실제 파지·이송 검증으로 확대하지 않는다.
+
+## 중도 종료
+
+실행 중 SIGINT(Ctrl+C)는 종료 플래그를 세운다. probe 미완료 결과와 로그를 저장한 뒤 Kit를 닫는다.
+Isaac 기본 SIGINT 처리로 먼저 plugin이 해제되면 결과가 누락될 수 있어 `minimal_clock`의 기존 핸들러를 재사용한다.
+SIGKILL은 이 정리 경로를 거치지 않는다. 창 닫기 버튼·SIGTERM 경로는 이번 물리 회차에서 검증하지 않았다.
