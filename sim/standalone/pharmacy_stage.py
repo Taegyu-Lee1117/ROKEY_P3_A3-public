@@ -270,6 +270,11 @@ def build_parser():
                         help="also reference the base scene's root prims outside its default prim (the hospital "
                              "navigation v1 scene keeps six beds there). "
                              "Off: they are not loaded and a WARN names them")
+    parser.add_argument("--amr-hand-camera", action="store_true",
+                        help="with --amr --amr-combined, add a colour camera under ur_arm_wrist_3_link and publish "
+                             "/amr_1/hand_camera/image_raw,camera_info (frame amr_1/hand_camera_optical) plus its TF. "
+                             "Uses --camera-offset/--camera-focal-mm/--camera-resolution/--camera-max-hz. "
+                             "Off by default")
     parser.add_argument("--amr-lidar", action="store_true",
                         help="with --amr --amr-combined, add an RTX 2D lidar on the front bumper and publish "
                              "/amr_1/scan (LaserScan, frame amr_1/lidar_link) for AMCL and the Nav2 costmaps. "
@@ -540,6 +545,9 @@ def validate(args):
     elif (any(getattr(args, "pharmacy_origin", [0.0] * 4)) or getattr(args, "base_deactivate", [])
           or getattr(args, "base_rigid_off", [])):
         problems.append("--pharmacy-origin, --base-deactivate and --base-rigid-off need --base-usd")
+    if getattr(args, "amr_hand_camera", False) and not (args.amr and args.amr_combined):
+        problems.append("--amr-hand-camera needs --amr --amr-combined <ridgeback_ur5.usd> (the pedestal UR5 has "
+                        "its own camera)")
     if getattr(args, "amr_lidar", False) and not (args.amr and args.amr_combined):
         problems.append("--amr-lidar needs --amr --amr-combined <ridgeback_ur5.usd> (the lidar sits on the "
                         "combined base)")
@@ -927,13 +935,24 @@ def run(args):
                                                world_root=zoneslib.parent_prim(stage, STAGE_ROOT))
                 except common.StepError as error:
                     log(f"ur5 camera_and_tf disabled reason={error}; the UR5 still runs")
+        amr_camera_optical = None
+        if args.amr_combined and args.amr_hand_camera:
+            # 합본 손 카메라. 받침대 UR5 의 카메라는 ur5_cell 이 달고, 합본에는 없었다(9/23).
+            try:
+                with common.step(log, "amr_hand_camera"):
+                    amr_camera_optical = amrlib.add_hand_camera(
+                        stage, AMR_ROOT, f"{AMR_ROOT}/HandCameraGraph", 1.0 / args.render_dt, args.camera_offset,
+                        args.camera_focal_mm, tuple(args.camera_resolution), args.camera_max_hz, log=log)
+            except Exception as error:  # 카메라가 없어도 장면은 돈다(팔은 not_detected 로 닫는다)
+                log(f"WARN amr hand_camera disabled reason={type(error).__name__}: {error}")
         if args.amr_combined and amr_deck_frames:
             # 합본의 로봇 링크 TF. 받침대에서는 `ur5_cell` 이 냈는데 그 셀을 안 만드니 여기서 낸다 —
             # 없으면 팔이 `놓을 곳 TF 없음` 으로 ⑤에서 닫힌다(회차 lap1).
             try:
                 with common.step(log, "amr_tf"):
                     amrlib.publish_tf(stage, AMR_ROOT, f"{AMR_ROOT}/TfGraph", amr_deck_frames, log=log,
-                                      extra_static=(amr_lidar_path,) if amr_lidar_path else ())
+                                      extra_static=(amr_lidar_path,) if amr_lidar_path else (),
+                                      extra_dynamic=(amr_camera_optical,) if amr_camera_optical else ())
             except Exception as error:  # TF 가 없으면 팔이 못 놓지만 장면은 돈다
                 log(f"WARN amr tf disabled reason={type(error).__name__}: {error}")
         if zones_state["paths"] and args.zones_tf:

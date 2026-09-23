@@ -191,6 +191,8 @@ stage_cmd() {
     printf ' --preset emptyworld-loop --amr'
     [[ $P3_SIM_SENSORS == 1 ]] && printf ' --sim-sensors'
     camera_pouches && printf ' --qr-dir %q' "$P3_QR_DIR"
+    # 합본에는 손 카메라가 없다(받침대 UR5 만 달았다). 카메라 모드면 손목 카메라를 단다.
+    camera_pouches && [[ -n $P3_AMR_COMBINED ]] && printf ' --amr-hand-camera'
     # AMR 합본(ridgeback_ur5.usd). 받침대 UR5 와 대비되는 구성이다.
     [[ -n $P3_AMR_COMBINED ]] && printf ' %s %q' "$P3_AMR_COMBINED_ARG" "$P3_AMR_COMBINED"
   else

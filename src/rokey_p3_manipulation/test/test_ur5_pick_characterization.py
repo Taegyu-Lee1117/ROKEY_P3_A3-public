@@ -748,3 +748,30 @@ def test_belt_view_ik_failure_closes_without_waiting_for_a_detection(nodes, monk
     handle, result = r.execute(_goal(arm, 'belt', 0))
     assert result.outcome == 'grasp_failed'
     assert len(r.poses) == 1
+
+
+def _belt_pick_poses(nodes, monkeypatch, tool_frame='', standoff=0.0):
+    r, arm = _belt_view_rig(nodes, monkeypatch, standoff=standoff)
+    r.node._tool_frame = tool_frame
+    r.base(True)
+    r.belt(True, ORDER)
+    r.hold(False)
+    if standoff > 0.0:
+        r.on_move[0] = lambda: r.pouches(ORDER)
+    else:
+        r.pouches(ORDER)
+    _handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'ok'
+    return r.poses
+
+
+def test_tool_frame_only_moves_the_view_and_never_the_grasp_tcp(nodes, monkeypatch):
+    """tool_frame(합본 손목)은 관측 자세 계산에만 쓴다. 접근·파지·놓기 IK 목표는 그대로다(작전 9/23 확인 요청)."""
+    plain = _belt_pick_poses(nodes, monkeypatch)
+    with_tool = _belt_pick_poses(nodes, monkeypatch, tool_frame='amr_1/ur_arm_wrist_3_link')
+    viewed = _belt_pick_poses(nodes, monkeypatch, tool_frame='amr_1/ur_arm_wrist_3_link', standoff=0.3)
+    assert len(plain) == len(with_tool) == len(viewed) - 1
+    for before, after in zip(plain, with_tool, strict=True):
+        np.testing.assert_allclose(before, after)
+    for before, after in zip(plain, viewed[1:], strict=True):
+        np.testing.assert_allclose(before, after)

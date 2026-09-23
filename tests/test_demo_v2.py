@@ -209,6 +209,16 @@ class EmptyWorldProfileTests(unittest.TestCase):
         self.assertNotIn('use_pouch_detector', demo.stdout)         # demo 월드는 영향 없음
         self.assertNotIn('--qr-dir', demo.stdout)
 
+    def test_camera_pouches_on_the_combined_amr_add_the_wrist_camera(self):
+        env = {**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_CAMERA_POUCHES': '1',
+               'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml', 'P3_AMR_COMBINED': '/assets/ridgeback_ur5.usd'}
+        combined = run('cmds', env=env)
+        pedestal = run('cmds', env={**env, 'P3_AMR_COMBINED': ''})
+        without = run('cmds', env={**env, 'P3_CAMERA_POUCHES': '0'})
+        self.assertIn('--amr-hand-camera', combined.stdout)
+        self.assertNotIn('--amr-hand-camera', pedestal.stdout)    # 받침대 UR5 는 자기 카메라가 있다
+        self.assertNotIn('--amr-hand-camera', without.stdout)
+
     def test_each_world_waits_for_its_own_ready_line(self):
         """빈월드는 `stage ready` 를 기다린다. PLAY 는 스폰·센서가 붙기 전에 나온다(시뮬 9/21)."""
         shown = run('env', env={**REQUIRED, 'P3_WORLD': 'emptyworld',
