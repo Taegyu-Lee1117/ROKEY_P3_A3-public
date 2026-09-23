@@ -60,9 +60,11 @@ ALL_VIEW_NAMES = VIEW_NAMES + CORRIDOR_VIEW_NAMES
 # test_hospital_views checks every subject is in frame, low eyes stand in free map cells, and no sight line crosses a
 # blocked cell 1.0-1.8 m up. The map covers z 0.10-1.80 only, so ceilings and anything higher are not checked.
 HOSPITAL_VIEWS = {
-    "conveyor_a1": ((-9.25, 2.5, 2.2), (-8.8, 5.4, 0.5)),  # last conveyor stretch, A1 roller end, AMR at load
-    # from the -x side: the body lies along x at load (yaw 0) and would hide the roller end from +x
-    "a1_pick": ((-9.25, 3.0, 2.0), (-8.0, 4.6, 0.7)),  # UR5 picking at the A1 roller end from load
+    # load 정차가 잰 정착 자리 기준으로 옮겨져(−8.995, 4.686, yaw −90도) 이 둘도 다시 골랐다.
+    # 조건은 시험이 보는 것과 같다: 대상이 16:9·반쪽 둘 다에서 프레임 안, 눈이 빈 바닥 위(0.3 m 둘레),
+    # 시선이 1.0–1.8 m 띠의 막힌 칸을 지나지 않음, 차체에서 1.5 m 밖. 그 중 **가장 가까운** 자리다.
+    "conveyor_a1": ((-9.89, 3.44, 1.8), (-8.795, 5.436, 0.5)),  # 마지막 컨베이어 구간·A1 끝·적재 중인 AMR
+    "a1_pick": ((-8.49, 2.44, 1.6), (-7.996, 4.636, 0.7)),  # 적재 자리에서 A1 끝을 집는 UR5
     # 병원 기본 뷰포트(재범 9/23: 회차 내내 Perspective 가 이 자세다). 손으로 고른 값이 아니라
     # **한 바퀴가 실제로 도는 자리**(load, dock_1-4, station_a, bed_a1 과 그 협탁, A1 끝 롤러)의 bbox 에서
     # 계산했다: 중심을 보고, 그 대각(31.7 m)의 절반 거리에서 66도 올려본 자리. 16:9 와 반쪽 화면 둘 다에서

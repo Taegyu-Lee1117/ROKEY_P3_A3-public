@@ -874,7 +874,10 @@ class TimelineStopContextTest(unittest.TestCase):
         self.assertIn("timeline_stop_context timeline=", callback)
         self.assertIn("trace.dump()", callback)
         loop = source.split("        while a1_poll() and not stop_event.is_set()", 1)[1]
-        self.assertLess(loop.index("trace.next_tick("), loop.index("step_world()\n            updates += 1"))
+        self.assertLess(loop.index("trace.next_tick("), loop.index("step_world()"))
+        # 긴 틱은 그 틱의 호출과 함께 남긴다(최적화 9/23: joint_states 공백 추적).
+        self.assertLess(loop.index("step_world()"), loop.index("loop stall wall_s="))
+        self.assertIn("recent_calls={trace.dump()}", loop)
 
 
 class RosRefillTest(unittest.TestCase):

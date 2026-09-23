@@ -221,6 +221,7 @@ def test_front_approach_keeps_the_tool_horizontal_and_the_module_grip_behind():
     module = next(c for c in s.cells if c.kind == 'module')
     pick, grip = V.pick_points(module, V.DEFAULT_PARAMS)
     assert grip[1] < module.center[1] and pick[0][1][1] < grip[1]            # 앞(−y)에서 들어가 뒤쪽 절반을 잡는다
+    assert grip[2] == pytest.approx(module.center[2] + 0.03)                 # 가운데보다 0.03 위(QR, 작전 9/23)
     for yaw in (0.0, math.pi / 4):
         direction = V.tool_direction(yaw)
         assert abs(direction[2]) < 1e-12                                     # 공구는 수평이다

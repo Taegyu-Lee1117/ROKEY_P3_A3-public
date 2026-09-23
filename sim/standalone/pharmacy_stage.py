@@ -106,6 +106,8 @@ VERIFIED_RAIL_DRIVE = [1e5, 1e4, 5e4]
 POUCH_AT_END_BACKOFF = 0.02
 HOSPITAL_CORRIDOR_CART = "Environment/hospital/SM_SupplyCart_02a_28"
 #: 병원 뷰포트의 기본. 건물 전체 조망이고, 회차 내내 Perspective 가 이 자세다(재범 9/23).
+#: 루프 한 틱이 이보다 오래 걸리면 그 틱의 호출을 남긴다(초, wall). 최적화 9/23 요청.
+LOOP_STALL_WALL_S = 0.25
 HOSPITAL_DEFAULT_VIEW = "floor_top"
 #: 병원에서 카메라 프림을 쓸 일이 있으면 이 이름 하나만 쓴다. 한 바퀴 회차는 쓰지 않는다.
 HOSPITAL_CAMERA_PRIM = "/HospitalPracticeCamera"
@@ -1598,6 +1600,7 @@ def run(args):
                  "reset_due": None, "reset_epoch": None, "demo_orders": None, "demo_count": 0,
                  "pick_notices_ignored_ur5": 0, "obs_mode": obslib.MODE_SIM_SENSOR, "obs_zone": obslib.ZONE_UNKNOWN}
         physics_steps = obslib.StepCounter()  # one counter for every Isaac observation seq (belt now, gripper next)
+        stall_log = common.ThrottledLog(20)   # 긴 틱은 몰려 온다. 첫 줄과 20번째마다만 남긴다
         belt_rewrite_log = common.ThrottledLog(600)   # 표면 속도를 다시 쓴 줄은 10 s(60 Hz)에 한 번만 남긴다
 
         # ---- K4·K5 참값 센서 (--sim-sensors). 스텁이 아니라 센서다: 판정 영역 안에 실제로 있는 것만 낸다.
@@ -1644,18 +1647,23 @@ def run(args):
                 position, quat = obj.get_world_pose()
                 world = tuple(float(v) for v in position)
                 speed = pouch_speed(obj)
-                if speed is not None and speed > sensorlib.POUCH_STILL_SPEED:
+                # 합본은 트레이라 받는 상자가 다르다 — 칸 벽이 없어 **자리 간격**이 경계를 정한다.
+                accept = roomlib.TRAY["slot_accept"] if args.amr_combined else ROOM["deck_slot_size"]
+                on_deck = bool(slots) and any(sensorlib.in_slot(world, slot, accept) for slot in slots)
+                if not on_deck and speed is not None and speed > sensorlib.POUCH_STILL_SPEED:
                     # **아직 굴러가는 봉투는 내지 않는다.** 센서 영역이 정지 구역보다 넓어 0.667 s 먼저
                     # 잡히는데, 팔이 그 자세로 풀면 봉투가 실제로 서는 자리와 0.10 m 어긋난다(lap5).
+                    # **상판 칸에 든 봉투는 이 조건을 보지 않는다.** 봉투가 차체와 같이 움직이므로 세계 속도가
+                    # 0 이 아니고, AMR 이 정차·yaw 정렬 중이면 검출이 통째로 막혔다(9/23 bed_a1:
+                    # `speed=0.1056 limit=0.02` 뒤 `PickPouch ord-0001: not_detected (검출 0건)`).
+                    # 칸 안이라는 것 자체가 놓였다는 증거다 — 벨트 끝에서 구르는 것과 다르다.
                     if moving_warn.hit():
                         log(f"pouch detection held order_id={order_id} speed={speed:.4f} "
                             f"limit={sensorlib.POUCH_STILL_SPEED} (아직 움직인다)")
                     continue
                 in_zone = sensorlib.in_belt_end(world, end)
                 if not in_zone:
-                    # 합본은 트레이라 받는 상자가 다르다 — 칸 벽이 없어 **자리 간격**이 경계를 정한다.
-                    accept = roomlib.TRAY["slot_accept"] if args.amr_combined else ROOM["deck_slot_size"]
-                    in_zone = any(sensorlib.in_slot(world, slot, accept) for slot in slots)
+                    in_zone = on_deck
                     # **놓기 오차를 잰다.** 비전의 최악 예산(야코비안 0.060 + 낙하 산포 0.04 = 0.10)이
                     # 받는 상자 ±0.09 를 넘는데, 그건 상한이지 실측이 아니다. 넓히거나 공차를 조이기 전에
                     # **회차에서 한 번 재면** 어느 쪽이 맞는지 갈린다. 빗나가서 버려진 봉투도 여기 찍힌다.
@@ -2956,7 +2964,13 @@ def run(args):
                 else:
                     amr.apply(amrlib.order_command(command[0], command[1]), wall_now)
             trace.mark("world.step")
+            tick_started = time.monotonic()
             step_world()
+            tick_wall = time.monotonic() - tick_started
+            if tick_wall > LOOP_STALL_WALL_S and stall_log.hit():
+                # 틱이 길면 joint_states·dispense 응답이 그만큼 늦는다(9/23: 공백 0.67-1.13 s,
+                # `waypoint 도착 못 함`·`Dispense 2 s 안에 응답이 없다`). 그 틱에 무엇을 불렀는지 남긴다.
+                log(f"loop stall wall_s={tick_wall:.3f} sim={sim_now():.3f} recent_calls={trace.dump()}")
             updates += 1
             physics_steps.tick(sim_now())
             check_rail_overlap()

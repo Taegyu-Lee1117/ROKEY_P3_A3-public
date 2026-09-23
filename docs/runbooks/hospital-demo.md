@@ -35,11 +35,11 @@
 | `P3_CONTAINER_QR` | **병원 기본 1** | #553. M0609 손 카메라(`--m0609-hand-camera`) + 약통 QR 판독 + 약 DB. 끄려면 0 |
 | 합본 손 카메라 | **늘 켜짐** | #553. 스테이지에 `--amr-hand-camera --camera-resolution 1280 800`(흡착 그리퍼 + D455) |
 | `P3_CAMERA_POUCHES` | 기본 0 | #553. 1 이면 봉투 검출을 카메라(QR)로 한다. 데모에서 켤지: **미확정** |
-| `P3_CAMERA_VIEW` | 기본 0 | #553. 1 이면 손 카메라 이미지를 작은 창(`rqt_image_view`)으로 띄운다(발표 영상용) |
+| `P3_CAMERA_VIEW` | 기본 0 | #553. 1 이면 손 카메라 이미지를 작은 창(`rqt_image_view`)으로 띄운다(발표 영상용). **촬영 회차는 1**(손 카메라 PiP, [촬영 계획](../presentation/hospital-demo-shotlist.md)) |
 | `P3_AUTO_ORDER` | 기본 0 | #553. 자동 주문이 먼저 뜨면 사람 요청이 409 `trip_in_progress` |
 | `P3_WEB_PORT` | 기본 8000 | 다른 웹이 떠 있으면 `up` 이 exit 4 로 멈춘다(#536). 그때는 비어 있는 포트를 준다 |
 | `P3_SCREEN_SIZE`·`P3_BROWSER` | 기본 `2048 1152`·비움 | 화면 반반(Isaac 왼쪽, 웹 오른쪽) |
-| `P3_RENDER_MAX` | 최종 촬영 회차는 빈 값이다. `P3_RENDER_MAX=` 다. 렌더 상한이 없다 | 변수는 #577(열림)이 넣는다. 촬영·편집은 리하 작전 #576 v2 다 |
+| `P3_RENDER_MAX` | 최종 촬영 회차는 빈 값이다. `P3_RENDER_MAX=` 다. 렌더 상한이 없다 | 변수는 #577(열림)이 넣는다. 촬영·편집은 리하 작전 #576 v2 다. 촬영은 카메라 여섯이다. 같은 SHA 로 여섯 회차다. 웹은 `?film=1` 이다. 오른쪽 절반에 따로 녹화한다. 촬영 계획이다. |
 
 **"카메라 기본 켜짐"의 뜻:** 병원에서 기본으로 붙는 것은 합본 손 카메라와 M0609 손 카메라(약통 QR)다. 봉투 인식을 카메라로 하는 것(`P3_CAMERA_POUCHES`)은 기본 꺼짐이다.
 
@@ -154,3 +154,66 @@ tools/demo_v2.sh status   # 남은 세션 0 인지 본다
 
 - 지연의 기준: 자세는 snapshot 으로 온다. 최대 5 Hz 다. 간격은 최대 0.42 s 다(api.md §1.6). 화면은 그 사이를 보간한다. 큐는 1 s 마다 받는다. 그래서 2 s 를 넘으면 빨강으로 본다.
 - mock 에서는 AMR 이 `dock_1` 에 서 있다. 9 번은 실물에서만 볼 수 있다.
+
+## 10. 두 마스터로 나눠 띄우기
+
+스테이지(Isaac)는 master01 에서 띄운다. 팔, 주행, 스택, 웹은 master02 에서 띄운다. 재범 9/23 이다. `tools/demo_v2.sh` 의
+`P3_ROLES`(이 PC 의 역할)와 `P3_PEER`(상대 주소)로 나눈다. 둘 다 비우면 한 PC 로 전부 띄운다(지금 동작).
+L3 는 미실행이다. 첫 회차는 마클1 이다. master01 에서 스테이지다. 마클2 는 master02 다. 나머지다. 작전이 잡는다.
+
+### 10.1 두 PC 에 먼저 맞출 것
+
+| 무엇 | 값 | 확인 |
+| --- | --- | --- |
+| 저장소·빌드 | 같은 커밋, 각자 `colcon build` | `tools/demo_v2.sh status` 의 `tree` 줄이 두 PC 에서 같다 |
+| `P3_DOMAIN` | 두 PC 같은 값 | 어느 값인지는 재범 결정(2절) |
+| DDS 프로필 | 같은 `~/.ros/fastdds_whitelist.xml` — `127.0.0.1`·`10.10.0.1`·`10.10.0.2` 가 다 있어야 한다 | [유선망 5절](../setup/ros2-wired-network.md). `up` 이 이 PC 주소·상대 주소·`127.0.0.1` 을 찾고 없으면 exit 2 |
+| 포트 범위 | `net.ipv4.ip_local_port_range = 40000 60999` | [유선망 4절](../setup/ros2-wired-network.md) |
+| 탐색 범위 | 셸에 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`·`ROS_LOCALHOST_ONLY=1` 이 없다 | 있으면 `up` 이 exit 2. 두 PC 모드에서는 모든 역할에 `SUBNET` 을 명시해 넘긴다 |
+| 스테이지 PC 파일 | 병원 씬·`P3_WORKCELL_LAYOUT`·AMR 합본 | 나머지 PC 는 워크셀·씬이 없어도 된다(스테이지만 읽는다) |
+| 나머지 PC 파일 | 구역·경로·주문 풀·지도·팔 params | 경로는 두 PC 에서 같게(주문 풀은 스테이지·스택·웹이 같은 내용을 읽어야 인증이 맞는다) |
+
+방화벽(ufw)이 마스터에서 켜져 있는지는 미확인이다. 켜져 있으면 DDS 포트가 막힌다. UDP 다. `7400 + 250 × 도메인` 부터다. 도메인 121 이면 37650 부근이다. [유선망 4절](../setup/ros2-wired-network.md). 그러면 `/clock` 이 0 으로 보인다.
+
+### 10.2 순서
+
+```bash
+# master01 — 스테이지. 먼저 띄운다. "준비 완료(이 PC 역할: stage)" 가 나올 때까지.
+P3_WORLD=hospital P3_ROLES=stage P3_PEER=10.10.0.2 P3_DOMAIN=… P3_M0609=… P3_DISPENSER_FILE=… \
+  P3_AMR_COMBINED=… P3_WORKCELL_LAYOUT=… tools/demo_v2.sh up
+
+# master02 — 나머지. 스테이지 PC 가 준비된 뒤.
+P3_WORLD=hospital P3_ROLES="arm nav stack web" P3_PEER=10.10.0.1 P3_DOMAIN=… P3_M0609=… P3_DISPENSER_FILE=… \
+  P3_AMR_COMBINED=… tools/demo_v2.sh up
+```
+
+- master01 의 기동 전 확인은 지금과 같다 — 도메인에 `/clock` 0, 노드 0.
+- master02 의 기동 전 확인은 `/clock` 발행자가 정확히 1 이어야 통과한다. 그 1 은 master01 의 Isaac 이다. 0 이면 둘 중 하나다. 스테이지가 아직 안 떴다. 또는 DDS 가 서로 못 본다. 2 이상이면 다른 스택이 같은 도메인에 섞인 것이다. 어느 쪽이든 아무것도 띄우지 않는다.
+- 그다음 **`/clock` 이 흐르는지**(2 s 사이 sim 시각이 늘었는지)를 기다린다. master02 는 master01 의 스테이지 로그를
+  못 보므로 이것으로 PLAY 를 본다. 로그에 `/clock 공유 확인: 발행자 1(상대 PC 의 스테이지), sim A → B s — 흐른다` 가 찍힌다.
+- master02 는 팔, 주행, 스택, 웹 순서로 지금처럼 기다린다. 팔은 master01 의 PhysX 를 쓴다. 그래서 팔 계획 캐시 대기가 한 PC 때보다 길어질 수 있다. 미확인이다. 첫 회차에서 잰다.
+
+### 10.3 확인
+
+| 어디서 | 명령 | 기대 |
+| --- | --- | --- |
+| master02 | `ros2 topic info /clock` | `Publisher count: 1` |
+| master02 | `ros2 topic hz /clock` | 스테이지의 발행 주기(값은 첫 회차에서 적는다) |
+| master01 | `ros2 node list` | master02 의 `orchestrator`·`fleet`·`web_gateway` 가 보인다 |
+| 웹(master02) | `/api/snapshot` 의 `clock.alive` | `true` — 웹이 master01 의 `/clock` 을 받는다 |
+
+### 10.4 내리기
+
+master02 에서 먼저 `tools/demo_v2.sh down`(웹·스택·주행·팔), 그다음 master01 에서 `down`(스테이지).
+나머지 PC 의 `down` 은 스테이지를 건드리지 않는다. 순서가 바뀌면 master02 의 노드가 `/clock` 을 잃는다 — 웹에는
+`CLOCK_STOPPED` 가 뜬다.
+
+### 10.5 막혔을 때
+
+| 증상 | 원인 | 할 것 |
+| --- | --- | --- |
+| master02 `up` exit 2 `상대 … 에 ping 이 안 닿는다` | 유선·스위치 포트 | [host-inventory](../setup/host-inventory.md) 의 포트 배정을 본다 |
+| exit 2 `DDS 프로필에 … 가 없다` | 두 PC 의 프로필이 다르다 | 10.1 의 파일을 두 PC 에 똑같이 둔다 |
+| exit 3 `/clock 발행자가 0` | 스테이지가 안 떴거나 서로 못 본다 | master01 `status`, 도메인·프로필·방화벽 |
+| exit 3 `/clock 발행자가 2` | 다른 스택이 같은 도메인에 있다 | 임시 도메인. 어느 값인지는 재범 결정 |
+| exit 4 `/clock 이 … 흐르지 않는다` | 스테이지가 멈춰 있다(PLAY 전·정지) | master01 에서 PLAY 인지 본다 |

@@ -42,3 +42,30 @@ def reread(image, quad, decoder=None):
         if payload:
             return payload
     return ''
+
+
+#: `read_enlarged` 가 영상을 키우는 배율.
+ENLARGE = 2.0
+
+
+def read_enlarged(image, decoder=None, scale=ENLARGE):
+    """여러 개 읽기가 자리조차 못 찾았을 때: 영상을 키워 한 장짜리로 읽는다. (내용, 네 점) 또는 ('', None).
+
+    `detectAndDecodeMulti` 는 코드 한 변 80 px 근처 아래에서 네 점도 못 찾는다(병원 모듈 약통, 35fb28a·94f19fb:
+    거부 앞에 `QR 을 못 읽었다` 줄이 없었다). 2 배로 키운 영상의 `detectAndDecode` 는 오프라인에서 70 px 까지 읽었다.
+    네 점만 찾고 못 읽으면 `reread` 로 편다. 네 점은 원래 영상 px 로 돌려준다.
+    """
+    decoder = decoder or cv2.QRCodeDetector()
+    large = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    try:
+        payload, points, _straight = decoder.detectAndDecode(large)
+    except cv2.error:
+        return '', None
+    if points is None:
+        return '', None
+    quad = np.reshape(points, (4, 2)).astype(np.float32)
+    if not payload:
+        payload = reread(large, quad, decoder)
+    if not payload:
+        return '', None
+    return payload, quad / float(scale)

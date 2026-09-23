@@ -49,7 +49,13 @@ TURN_RADIUS = math.hypot(BODY_LENGTH / 2 + RISER_OVERHANG, BODY_WIDTH / 2)
 ARM_X = amr_base.ARM_MOUNT_LOCAL[0]
 #: 적재: 목표가 팔 밑동 기준 로컬 (-0.45, +0.05) — 빈월드 LOAD_OFFSET(0.45 + 0.35, -0.05) 의 뜻을 뒤집은 것.
 LOAD_TARGET_LOCAL = (-0.45, 0.05)
-#: 병원 적재(`load`): 봉투(A1 끝 롤러, pharmacy.belt_end)가 팔 밑동 기준 **왼쪽(+y)** 0.45 에 오게 선다(재범 9/23:
+#: 봉투가 **실제로 서는 자리**. 참조 탐침 02(#240, `terminal_edge_settled`)에서 잰 정착 위치다.
+#: `pharmacy.belt_end`(끝 롤러 윗면의 출구 쪽 끝 중심)보다 팔에서 0.12 m 멀다 — 봉투는 가장자리까지 가지 않고
+#: 그 안쪽에 선다. 참값 센서든 카메라든 팔은 **검출된 봉투**를 노리므로, 적재 정차는 이 점을 기준으로 잡는다.
+#: 9/23 회차에서 `belt_end` 기준으로 잡았다가 수평이 0.779 가 되어 정차 오차가 여유를 먹으면
+#: `IK 실패. 위치오차 0.0018 m` 로 깨졌다(깨지는 경계는 수평 0.88–0.93, 오프라인 측정).
+A1_SETTLED_XY = (-8.295, 5.036)
+#: 병원 적재(`load`): 봉투(A1_SETTLED_XY)가 팔 밑동 기준 **왼쪽(+y)** 0.45 에 오게 선다(재범 9/23:
 #: 집기·내려놓기는 차체 좌우가 1순위, 앞뒤는 후순위). 0.45 는 빈월드 벨트 픽의 밑동↔목표 수평 거리(LOAD_OFFSET 의
 #: 0.45, 아래 REACH_MAX_LOAD 주석)를 그대로 옆으로 돌린 것이다. 오른쪽(−y)은 트레이라 쓰지 않는다.
 #: `dock_1` 은 출발·대기 자리라 그대로 둔다(demo_v2 P3_AMR_START·런북이 그 자리를 쓴다).
@@ -303,11 +309,11 @@ def zone_poses(grid, anchors):
         found = choose_pose(grid, target, LOAD_TARGET_LOCAL, (-math.pi / 2,), push_axis=0, reach_max=REACH_MAX_LOAD)
         out[zone] = {"pose": found and found[:3], "reach": found and found[3], "cabinet": None,
                      "note": f"PDF {label}, 창구 받침 {shelf['prim'].rsplit('/', 1)[-1]}"}
-    belt_end = pharmacy_frames()["belt_end"]
-    found = choose_pose(grid, belt_end[:2], LOAD_SIDE_TARGET_LOCAL, (0.0, math.pi, math.pi / 2, -math.pi / 2),
+    # **잰 정착 자리**에서 잡는다(작전 결정 9/23). `belt_end` 는 계약 프레임이고 봉투는 그보다 0.12 m 안쪽에 선다.
+    found = choose_pose(grid, A1_SETTLED_XY, LOAD_SIDE_TARGET_LOCAL, (0.0, math.pi, math.pi / 2, -math.pi / 2),
                         push_axis=1, reach_max=REACH_MAX_LOAD)
     out["load"] = {"pose": found and found[:3], "reach": found and found[3], "cabinet": None,
-                   "note": f"창구 1(PDF {LOAD_OUTLET}) 끝 롤러 — 봉투가 팔 밑동 왼쪽(차체 옆)에 온다"}
+                   "note": f"창구 1(PDF {LOAD_OUTLET}) 끝 롤러 — 잰 정착 자리가 팔 밑동 왼쪽(차체 옆)에 온다"}
     for label, zone in BED_ZONE.items():
         table = anchors["bedside_tables"][label] or virtual_table(anchors, label)
         target = (table["center"][0], table["center"][1])
