@@ -120,6 +120,7 @@ tools/demo_v2.sh down      # browser·cap·web·stack·arm 에 C-c → 다 내�
 ## 기동 직후 점검 (`boot_check.py`)
 
 주문을 넣기 **전에** 화면·시계·녹화를 본다(마클1 제안, 작전 카드 9/24). 하나라도 걸리면 끝난 값 5 이고, 그때는 주문을 넣지 않는다.
+걸리면 마지막 줄이 `[boot_check] FAIL <점검> — 회차 중단` 이다(막대 두 줄 사이, stderr 에도). 결과 한 줄은 stage 로그 옆 `SUMMARY.txt`(또는 `--summary`)에 덧붙는다.
 
 ```bash
 source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=<도메인>

@@ -17,7 +17,8 @@
 - clock    `/clock` 발행자가 정확히 1 이고, `--clock-wait-s` 사이에 sim 시각이 흐르는가.
 - record   녹화 파일이 있고, `--record-wait-s` 사이에 크기가 늘었는가.
 
-끝나는 값: 0 다 통과, 5 하나라도 걸림, 2 인자 잘못.
+끝나는 값: 0 다 통과, 5 하나라도 걸림, 2 인자 잘못. 걸리면 마지막 줄이 `[boot_check] FAIL <점검> — 회차 중단` 이고
+(stderr 에도 낸다), 결과 한 줄을 `--summary`(기본: stage 로그 옆 SUMMARY.txt)에 덧붙인다.
 설치는 하지 않는다(표준 라이브러리, ros2·loginctl·gdbus 는 있으면 쓴다).
 """
 
@@ -193,6 +194,7 @@ def main(argv=None):
     # x264 mp4 는 화면이 거의 멈춰 있으면 5 s 동안 크기가 그대로였다(마클1 9/24, 524336 B). 그래서 15 s 다.
     parser.add_argument('--record-wait-s', type=float, default=15.0)
     parser.add_argument('--lock-unknown-ok', action='store_true', help='잠금 상태를 못 읽어도 통과로 친다')
+    parser.add_argument('--summary', help='결과 한 줄을 덧붙일 파일(기본: --stage-log 옆 SUMMARY.txt, 없으면 안 쓴다)')
     args = parser.parse_args(argv)
     failed = []
     for name in CHECKS:
@@ -207,10 +209,38 @@ def main(argv=None):
         if not passed:
             failed.append(name)
     if failed:
-        print(f'{TAG} FAIL {",".join(failed)} — 주문을 넣지 않는다')
+        # 회차27(마클1 9/24): FAIL 줄이 다른 줄에 묻혀 35 분 동안 아무도 몰랐다. 마지막 줄을 눈에 띄게 하고
+        # stderr 에도 내고, 회차 폴더의 SUMMARY.txt 에 남긴다.
+        final = f'{TAG} FAIL {",".join(failed)} — 회차 중단'
+        bar = '#' * 72
+        print(f'{bar}\n{final}\n{bar}', flush=True)
+        print(final, file=sys.stderr, flush=True)
+        write_summary(args, final)
         return 5
     print(f'{TAG} OK')
+    write_summary(args, f'{TAG} OK')
     return 0
+
+
+def summary_path(args):
+    """--summary, 없으면 --stage-log 옆 SUMMARY.txt, 둘 다 없으면 None."""
+    if args.summary:
+        return Path(args.summary).expanduser()
+    if args.stage_log:
+        return Path(args.stage_log).expanduser().parent / 'SUMMARY.txt'
+    return None
+
+
+def write_summary(args, line):
+    """한 줄을 덧붙인다. 못 쓰면 그 사실만 찍는다 — 점검 결과(끝나는 값)는 바꾸지 않는다."""
+    path = summary_path(args)
+    if path is None:
+        return
+    try:
+        with path.open('a', encoding='utf-8') as handle:
+            handle.write(f'{time.strftime("%Y-%m-%dT%H:%M:%S%z")} {line}\n')
+    except OSError as error:
+        print(f'{TAG} SUMMARY 를 못 씀 {path}: {error}', flush=True)
 
 
 if __name__ == '__main__':

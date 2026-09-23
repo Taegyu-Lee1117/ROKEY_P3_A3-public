@@ -144,7 +144,7 @@ class Main(unittest.TestCase):
             for name in B.CHECKS:
                 B.RUNNERS[name] = (lambda r: (lambda args: r))(results.get(name, (True, 'ok')))
             out = io.StringIO()
-            with contextlib.redirect_stdout(out):
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
                 code = B.main(list(argv))
             return code, out.getvalue()
         finally:
@@ -160,7 +160,24 @@ class Main(unittest.TestCase):
         self.assertEqual(5, code)
         self.assertIn('lock FAIL', out)
         self.assertIn('record PASS', out)  # 걸린 뒤에도 나머지를 본다
-        self.assertIn('FAIL lock', out)
+        self.assertIn('[boot_check] FAIL lock — 회차 중단', out.splitlines()[-2])  # 막대 두 줄 사이
+        self.assertTrue(out.splitlines()[-1].startswith('#'))
+
+    def test_summary_gets_one_line_next_to_the_stage_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'stage.log'
+            code, _ = self.run_main({'record': (False, 'x')}, ['--stage-log', str(log)])
+            self.assertEqual(5, code)
+            self.run_main({}, ['--stage-log', str(log)])
+            lines = (Path(tmp) / 'SUMMARY.txt').read_text(encoding='utf-8').splitlines()
+        self.assertEqual(2, len(lines))
+        self.assertTrue(lines[0].endswith('[boot_check] FAIL record — 회차 중단'))
+        self.assertTrue(lines[1].endswith('[boot_check] OK'))
+
+    def test_summary_that_cannot_be_written_does_not_change_the_code(self):
+        code, out = self.run_main({}, ['--summary', '/no/such/dir/SUMMARY.txt'])
+        self.assertEqual(0, code)
+        self.assertIn('SUMMARY 를 못 씀', out)
 
     def test_skip(self):
         code, out = self.run_main({'record': (False, 'x')}, ['--skip', 'record'])
