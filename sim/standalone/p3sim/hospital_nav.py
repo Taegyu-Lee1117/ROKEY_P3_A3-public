@@ -15,6 +15,9 @@
 - ① 병상 이름: PDF D1–D4 → bed_a1–a4, D5–D10 → bed_b1–b6
 - ② 적재(load)는 창구 1(A1) 자리와 같다 — 도크 A1–A4 = dock_1–dock_4
 - ③ 병실 입구 C1·C2 는 zone 이 아니라 경로의 경유점이다
+
+작전이 정한 것(9/23): 병상마다 병실(room: C1·C2, PDF P3_Map 의 병실)·병동(ward: W1 하나)·PDF 번호(label: D1–D10)를
+zones 에 싣는다. 웹이 이것으로 병상을 병실별로 묶고, 병실 묶음(mode 2)에 다른 병실이 섞이면 미리 거부한다.
 """
 import heapq
 import json
@@ -55,8 +58,25 @@ ZONE_TOL = {"tol_xy": 0.15, "tol_yaw": 0.2}
 
 BED_ZONE = {"D1": "bed_a1", "D2": "bed_a2", "D3": "bed_a3", "D4": "bed_a4",
             "D5": "bed_b1", "D6": "bed_b2", "D7": "bed_b3", "D8": "bed_b4", "D9": "bed_b5", "D10": "bed_b6"}
+#: 병실 → PDF 병상 번호(작전 9/23 확정. PDF P3_Map 의 C1·C2 = 병실). 문 앵커의 이름과 같다.
+ROOM_BEDS = {"C1": ("D1", "D2", "D3", "D4"), "C2": ("D5", "D6", "D7", "D8", "D9", "D10")}
+#: 병동은 하나다(작전 9/23 확정. 화면 이름은 "1병동").
+WARD = "W1"
 DOCK_ZONE = {"A1": "dock_1", "A2": "dock_2", "A3": "dock_3", "A4": "dock_4"}
 LOAD_OUTLET = "A1"
+
+
+def bed_places():
+    """{bed zone: {"room", "ward", "label"}} — ROOM_BEDS·WARD·BED_ZONE 에서. 병실이 없는 병상이 있으면 멈춘다."""
+    out = {BED_ZONE[label]: {"room": room, "ward": WARD, "label": label}
+           for room, labels in ROOM_BEDS.items() for label in labels}
+    missing = sorted(set(BED_ZONE.values()) - set(out))
+    if missing:
+        raise ValueError(f"병실이 정해지지 않은 병상: {missing}")
+    return out
+
+
+BED_PLACE = bed_places()
 
 
 def _rot(yaw, x, y):
@@ -506,6 +526,9 @@ ZONES_HEADER = (
     "# **정차 자세는 빈월드에서 검증한 팔 밑동↔목표 상대 기하를 옮긴 것이다. 병원 높이로 IK 를 다시 풀지 않았다.**",
     "#   몸체가 지도의 막힌 칸과 겹치지 않는 것만 확인했다. L3 미실행.",
     "#",
+    "# bed 의 room·ward·label(작전 9/23 확정): room C1 = D1–D4, C2 = D5–D10(PDF P3_Map 의 병실),",
+    "#   ward 는 W1 하나(1병동), label = PDF 병상 번호. 웹 /api/destinations 가 이것으로 병실별로 묶는다.",
+    "#",
     "# 사람 결정 전 기본값: ① D1–D4 → bed_a1–a4, D5–D10 → bed_b1–b6 ② load = 창구 1(A1) 자리",
     "#   ③ 병실 입구 C1·C2 는 zone 이 아니라 경로 경유점. bed_a3(D3)은 협탁이 없어 가상 보관함이다.",
     "# 고르는 법: launch 인자나 P3_ZONES 로 이 파일의 절대 경로를 준다. 기본 zones.yaml 은 그대로다.",
@@ -535,6 +558,8 @@ def zones_doc(poses):
         x, y, yaw = entry["pose"]
         kind = name.split("_", 1)[0]
         e = {"kind": kind, "x": _round(x), "y": _round(y), "yaw": _round(yaw), **ZONE_TOL}
+        if name in BED_PLACE:
+            e.update(BED_PLACE[name])
         if entry["cabinet"]:
             cx, cy, cz = entry["cabinet"]
             e["cabinet"] = {"x": _round(cx), "y": _round(cy), "z": _round(cz), "yaw": 0.0}

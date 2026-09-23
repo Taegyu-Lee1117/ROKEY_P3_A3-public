@@ -12,7 +12,10 @@
 구역 ID 규칙: `pharm`, `load`, `dock_N`, `ward_x`, `station_x`, `room_xN`, `bed_xN`.
 **배송 목적지가 될 수 있는 것은 `kind` 가 bed·room·station 인 것뿐이다** — load·dock 은 아니다.
 
-지금 main 에 있는 구역은 load·dock_1·bed_a1·station_a 넷뿐이고 좌표는 전부 0(미측정)이다.
+bed 에 `room`·`ward`·`label` 이 있으면 목적지 후보에 병실 묶음과 이름표로 싣는다. 병원 월드
+(`zones.hospital.yaml`)는 생성기(`sim/standalone/p3sim/hospital_nav.py`)가 이 셋을 낸다 — 작전이 정한 값
+(room C1·C2 = PDF P3_Map 의 병실, ward W1 = 1병동, label = PDF 병상 번호 D1–D10). 없으면 null 이다.
+**웹은 값을 지어내지 않는다** — ID 글자(bed_a·bed_b)로 병실을 짐작하지 않는다.
 """
 
 from __future__ import annotations
@@ -34,7 +37,10 @@ ZONE_ID_RE = re.compile(
 
 # zones.yaml 을 못 찾았을 때만 쓰는 후보 목록. 검증용이 아니다 —
 # 여기 없어도 정규식을 통과하면 수락된다.
-MOCK_ZONES: dict[str, str] = {"bed_a1": "bed", "station_a": "station"}
+MOCK_ZONES: dict[str, dict[str, str]] = {"bed_a1": {"kind": "bed"}, "station_a": {"kind": "station"}}
+
+#: 구역에서 목적지 후보로 옮겨 싣는 자리 필드. 값은 문자열이고 없으면 싣지 않는다.
+PLACE_KEYS = ("room", "ward", "label")
 
 #: 기본은 저장소 원문. simulation 소유 파일이라 **읽기만 한다.**
 _ZONES_RELATIVE = Path("src/rokey_p3_description/config/zones.yaml")
@@ -57,23 +63,31 @@ def is_zone_id(destination_id: str | None) -> bool:
     return bool(destination_id) and ZONE_ID_RE.match(destination_id) is not None
 
 
-def parse_zones(doc: Any) -> dict[str, str]:
-    """`{frame: ..., zones: {id: {kind: ...}}}` → `{구역 ID: kind}`. 모르면 빈 맵."""
+def parse_zones(doc: Any) -> dict[str, dict[str, str]]:
+    """`{frame: ..., zones: {id: {kind: ..., room: ...}}}` → `{구역 ID: {"kind", [room, ward, label]}}`.
+
+    모르면 빈 맵. 자리 필드(PLACE_KEYS)는 있는 것만 싣는다.
+    """
     if not isinstance(doc, dict):
         return {}
     zones = doc.get("zones")
     if not isinstance(zones, dict):
         return {}
-    out: dict[str, str] = {}
+    out: dict[str, dict[str, str]] = {}
     for zone_id, value in zones.items():
         if not isinstance(zone_id, str) or not zone_id.strip():
             continue
-        kind = value.get("kind") if isinstance(value, dict) else None
-        out[zone_id.strip()] = str(kind).strip().lower() if kind else ""
+        value = value if isinstance(value, dict) else {}
+        kind = value.get("kind")
+        entry = {"kind": str(kind).strip().lower() if kind else ""}
+        for key in PLACE_KEYS:
+            if value.get(key) not in (None, ""):
+                entry[key] = str(value[key]).strip()
+        out[zone_id.strip()] = entry
     return out
 
 
-def load_zones(path: str | Path | None) -> dict[str, str]:
+def load_zones(path: str | Path | None) -> dict[str, dict[str, str]]:
     if not path:
         return {}
     p = Path(path)
@@ -86,8 +100,48 @@ def load_zones(path: str | Path | None) -> dict[str, str]:
         return {}
 
 
-def destinations(zones: dict[str, str]) -> list[dict[str, str]]:
-    """배송 목적지로 고를 수 있는 구역만 골라 낸다."""
-    return [{"destination_id": zone_id, "kind": kind}
-            for zone_id, kind in sorted(zones.items())
-            if kind in DESTINATION_KINDS]
+def natural_key(zone_id: str) -> tuple[Any, ...]:
+    """번호를 수로 비교한다 — `bed_a2` 가 `bed_a10` 보다 앞이다(문자열 정렬이면 뒤다)."""
+    return tuple(int(part) if part.isdigit() else part for part in re.split(r"(\d+)", zone_id))
+
+
+def room_label(room: str | None) -> str | None:
+    """`C1` → `"C1 병실"`. 화면이 규칙을 복사하지 않게 서버가 이름을 정한다."""
+    return f"{room} 병실" if room else None
+
+
+def ward_label(ward: str | None) -> str | None:
+    """`W1` → `"1병동"`. `W<번호>` 모양이 아니면 ID 를 그대로 쓴다."""
+    if not ward:
+        return None
+    match = re.fullmatch(r"W([0-9]+)", ward)
+    return f"{match.group(1)}병동" if match else ward
+
+
+def destinations(zones: dict[str, dict[str, str]]) -> list[dict[str, str | None]]:
+    """배송 목적지로 고를 수 있는 구역만 번호 순으로 골라 낸다.
+
+    `group` 은 병실(room)이다 — 화면은 이 키로 칸을 나눈다. 자리 필드가 없는 구역(station,
+    빈월드 zones)은 `group`·`label` 등이 null 이다.
+    """
+    out: list[dict[str, str | None]] = []
+    for zone_id in sorted(zones, key=natural_key):
+        entry = zones[zone_id]
+        if entry.get("kind") not in DESTINATION_KINDS:
+            continue
+        room, ward = entry.get("room"), entry.get("ward")
+        out.append({"destination_id": zone_id, "kind": entry["kind"],
+                    "group": room, "group_label": room_label(room),
+                    "ward": ward, "ward_label": ward_label(ward),
+                    "label": entry.get("label")})
+    return out
+
+
+def rooms_of_orders(orders: list[dict[str, Any]], zones: dict[str, dict[str, str]]) -> dict[str, str]:
+    """주문 풀 행(`order_id`·`bed`) → `{order_id: room}`. 병실을 모르는 주문은 빠진다."""
+    out: dict[str, str] = {}
+    for order in orders:
+        room = zones.get(order.get("bed") or "", {}).get("room")
+        if room and order.get("order_id"):
+            out[order["order_id"]] = room
+    return out
