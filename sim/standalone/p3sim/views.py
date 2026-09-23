@@ -52,10 +52,29 @@ VIEW_NAMES = ("overview", "shelves", "bins")
 CORRIDOR_VIEW_NAMES = ("ur5",)
 ALL_VIEW_NAMES = VIEW_NAMES + CORRIDOR_VIEW_NAMES
 
+# Hospital demo cameras (docs/presentation/hospital-demo-shotlist.md, #567; 작전 9/23 결정 (가)): the full-lap video
+# is one floor_top take plus close-ups from other runs at the same SHA. Hospital world frame as in zones.hospital.yaml
+# (hospital_navigationv1), so unlike the pharmacy views they belong to no scene name and --v2-offset does not move
+# them. They are not --view choices yet: the hospital-full preset (#553) wires them in once it is on main.
+# test_hospital_views checks every subject is in frame, low eyes stand in free map cells, and no sight line crosses a
+# blocked cell 1.0-1.8 m up. The map covers z 0.10-1.80 only, so ceilings and anything higher are not checked.
+HOSPITAL_VIEWS = {
+    "conveyor_a1": ((-9.25, 2.5, 2.2), (-8.8, 5.4, 0.5)),  # last conveyor stretch, A1 roller end, AMR at dock_1
+    "a1_pick": ((-6.4, 2.9, 1.7), (-8.26, 4.6, 0.7)),  # UR5 picking at the A1 roller end
+    "floor_top": ((7.8, -1.5, 34.0), (7.8, 3.5, 0.0)),  # the whole floor, dock_1 to bed_a1; tilted ~8 deg, not plumb
+    "bed_a1": ((25.0, 6.0, 2.0), (23.5, 7.45, 0.6)),  # bed_a1 (PDF D1) stop and its cabinet
+}
+HOSPITAL_VIEW_NAMES = tuple(HOSPITAL_VIEWS)
+
 
 def view(scene, name):
     """(eye, target) for a named view of scene 'v1' or 'v2'."""
     return VIEWS[scene][name]
+
+
+def hospital_view(name):
+    """(eye, target) for a named hospital demo camera, hospital world frame."""
+    return HOSPITAL_VIEWS[name]
 
 
 def frame_coords(eye, target, point):
