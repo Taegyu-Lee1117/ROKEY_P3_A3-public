@@ -105,6 +105,10 @@ VERIFIED_RAIL_DRIVE = [1e5, 1e4, 5e4]
 #: 맞춘다. 끝 구역 판정(edge_margin, 지금 HOSPITAL_TERMINAL_EDGE_MARGIN 0.15) 안이어야 POUCH_AT_END 가 난다.
 POUCH_AT_END_BACKOFF = 0.02
 HOSPITAL_CORRIDOR_CART = "Environment/hospital/SM_SupplyCart_02a_28"
+#: 병원 뷰포트의 기본. 건물 전체 조망이고, 회차 내내 Perspective 가 이 자세다(재범 9/23).
+HOSPITAL_DEFAULT_VIEW = "floor_top"
+#: 병원에서 카메라 프림을 쓸 일이 있으면 이 이름 하나만 쓴다. 한 바퀴 회차는 쓰지 않는다.
+HOSPITAL_CAMERA_PRIM = "/HospitalPracticeCamera"
 
 PRESETS = {
     # Adapter demo: JSON topics for the adapter, refills on the same screen, stand-in pick as a fallback for
@@ -363,7 +367,8 @@ def build_parser():
                         help="lidar position in the combined base_link frame (default amr_base.LIDAR_MOUNT_LOCAL)")
     parser.add_argument("--base-rigid-off", nargs="*", default=[], metavar="PATH",
                         help="base scene rigid bodies to turn off (they stay visible), relative to its default prim")
-    parser.add_argument("--view", choices=("none", *views.ALL_VIEW_NAMES), default="none",
+    parser.add_argument("--view", choices=("none", *views.ALL_VIEW_NAMES, *views.HOSPITAL_VIEW_NAMES),
+                        default="none",
                         help="viewport camera at start (실습7-a4: the default camera stood behind the corridor wall). "
                              "overview: rail, robot, shelves, dispenser and bins; shelves / bins: close-ups. "
                              "ur5: the loading cell in the corridor, beside the pedestal at its top height "
@@ -1378,30 +1383,40 @@ def run(args):
             world.step(render=True)
         log_surface("after_reset")
         if args.view != "none":  # after reset so nothing moves the camera back; the user can orbit freely after
-            eye, target = shifted_view(args, *views.view(args.scene, args.view))
-            if args.workcell_layout:
-                camera = args.workcell_data['camera']
-                eye, target = camera['eye'], camera['target']
+            hospital_viewport = hospital_full(args)
+            if hospital_viewport:
+                # 병원은 Perspective 하나만 쓴다. 기본은 건물 전체 조망(floor_top)이고, 근접 뷰는 --view 로
+                # 짚은 촬영 회차에서만이다(재범 9/23: 뷰포트가 카메라 프림으로 자꾸 바뀌어 지저분하다).
+                # 회차 중에 카메라 프림으로 바꾸지 않는다 — 실습37 워크셀 7 mm 카메라도 여기서 쓰지 않는다.
+                name = args.view if args.view in views.HOSPITAL_VIEW_NAMES else HOSPITAL_DEFAULT_VIEW
+                eye, target = views.hospital_view(name)
+            else:
+                name = args.view
+                eye, target = shifted_view(args, *views.view(args.scene, args.view))
+                if args.workcell_layout:
+                    camera = args.workcell_data['camera']
+                    eye, target = camera['eye'], camera['target']
             try:
                 from isaacsim.core.utils.viewports import set_camera_view
 
                 set_camera_view(eye=list(eye), target=list(target), camera_prim_path="/OmniverseKit_Persp")
-                log(f"viewport view={args.view} scene={args.scene} eye={common.format_values(eye)} "
-                    f"target={common.format_values(target)}")
+                log(f"viewport view={name} scene={args.scene} eye={common.format_values(eye)} "
+                    f"target={common.format_values(target)} "
+                    f"camera=/OmniverseKit_Persp{' (hospital)' if hospital_viewport else ''}")
                 try:  # 재범 9/18 half screen: the real image size and apertures decide what the view shows
                     from omni.kit.viewport.utility import get_active_viewport
                     from pxr import UsdGeom
 
                     viewport = get_active_viewport()
                     cam = UsdGeom.Camera(stage.GetPrimAtPath("/OmniverseKit_Persp"))
-                    if args.workcell_layout:
+                    if args.workcell_layout and not hospital_viewport:
                         from pxr import Gf
-                        cam = UsdGeom.Camera.Define(stage, '/HospitalPracticeCamera')
+                        cam = UsdGeom.Camera.Define(stage, HOSPITAL_CAMERA_PRIM)
                         cam.CreateFocalLengthAttr(camera['focal_mm'])
                         cam.CreateHorizontalApertureAttr(24.)
                         matrix = Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye), Gf.Vec3d(*target), Gf.Vec3d(0, 0, 1))
                         UsdGeom.Xformable(cam).MakeMatrixXform().Set(matrix.GetInverse())
-                        viewport.camera_path = '/HospitalPracticeCamera'
+                        viewport.camera_path = HOSPITAL_CAMERA_PRIM
                     log(f"viewport camera resolution={getattr(viewport, 'resolution', None)} "
                         f"fill_frame={getattr(viewport, 'fill_frame', None)} "
                         f"focal={cam.GetFocalLengthAttr().Get()} h_aperture={cam.GetHorizontalApertureAttr().Get()} "

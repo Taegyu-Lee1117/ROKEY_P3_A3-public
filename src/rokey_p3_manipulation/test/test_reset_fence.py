@@ -450,7 +450,10 @@ def test_m0609_precompute_keeps_going_when_the_inventory_moves(nodes):
     남은 칸을 아무도 미리 풀지 않는다(#490 이 그랬다).
     """
     _, m0609 = nodes
-    node = type('Precompute', (), {'_precompute_plans': m0609.M0609ArmNode._precompute_plans})()
+    node = type('Precompute', (), {name: getattr(m0609.M0609ArmNode, name) for name in
+                                   ('_precompute_plans', '_plan_cache_key', '_read_plan_cache_file',
+                                    '_write_plan_cache_file')})()
+    node._plan_cache_dir = ''          # 파일 계획 캐시 끔. 이 시험은 미리 푸는 순서만 본다
     node._lock = threading.Lock()
     node._v2_cache_lock = threading.Lock()
     node._closing = threading.Event()

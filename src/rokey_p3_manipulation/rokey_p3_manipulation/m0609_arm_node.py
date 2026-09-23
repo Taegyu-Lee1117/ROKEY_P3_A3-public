@@ -166,6 +166,9 @@ class M0609ArmNode(Node):
         self.declare_parameter('home_tolerance_rad', 0.05)
         self.declare_parameter('waypoint_tolerance_rad', 0.05)
         self.declare_parameter('waypoint_timeout_s', 10.0)
+        # 상태 수신 공백이 이보다 크면 그만큼 waypoint 시한을 뒤로 민다(sim s). 시뮬레이터가 느린 것을
+        # 팔 실패로 적지 않는다. 0 이면 예전처럼 공백도 시한에 센다.
+        self.declare_parameter('state_gap_grace_s', 0.2)
         # 기본값은 M0609 자산 한계(joint_3 ±150°, 나머지 ±360°). 다른 자산이면 파라미터로 덮는다.
         self.declare_parameter('joint_limits_low', [low for low, _ in seq.M0609_JOINT_LIMITS])
         self.declare_parameter('joint_limits_high', [high for _, high in seq.M0609_JOINT_LIMITS])
@@ -247,6 +250,7 @@ class M0609ArmNode(Node):
         self._home_tolerance = float(self.get_parameter('home_tolerance_rad').value)
         self._waypoint_tolerance = float(self.get_parameter('waypoint_tolerance_rad').value)
         self._waypoint_timeout = float(self.get_parameter('waypoint_timeout_s').value)
+        self._state_gap_grace = float(self.get_parameter('state_gap_grace_s').value)
         self._limits = tuple(zip(self.get_parameter('joint_limits_low').value,
                                  self.get_parameter('joint_limits_high').value, strict=True))
         self._command_rate_hz = float(self.get_parameter('command_rate_hz').value)
@@ -1128,17 +1132,49 @@ class M0609ArmNode(Node):
         return False
 
     def _wait_until_reached(self, target, cancelled, tolerance=None):
-        deadline = self.sim_now() + self._waypoint_timeout
+        """목표 자세에 닿을 때까지 기다린다. 시한은 **상태가 오는 동안의** sim 시간만 센다.
+
+        9/23 병원 회차(마클1·2): `joint_states 수신 공백 0.67–1.13 s(wall)` 이 이어진 뒤
+        `waypoint 도착 못 함 (10.0 s sim)` → `grasp_pose: 이동 실패` 가 모듈·원통 양쪽에서 났다.
+        스테이지 틱이 길어 상태가 드문드문 오면 `_stream` 도 그 틱에만 다음 점을 내므로 동작 자체가
+        늘어난다. 그 공백까지 로봇의 시한으로 세면 **시뮬레이터가 느린 것을 팔 실패로 적는 것**이다.
+        그래서 공백이 `state_gap_grace_s`(sim) 를 넘으면 그만큼 시한을 뒤로 민다. 수렴을 보는 눈은
+        그대로다 — 상태가 정상으로 오는 동안 못 닿으면 예전처럼 실패다.
+
+        못 닿고 끝나면 관절별 남은 차를 큰 것부터 남긴다. 값이 작으면 허용오차·정착 문제이고,
+        크면 애초에 그 자세로 가지 못한 것이다.
+        """
+        tolerance = self._waypoint_tolerance if tolerance is None else tolerance
+        start = self.sim_now()
+        deadline = start + self._waypoint_timeout
+        last, stalled = start, 0.0
         while self.sim_now() < deadline:
             if cancelled is not None and cancelled():
                 return False
-            if seq.at_pose(self.joint_positions(), target,
-                           self._waypoint_tolerance if tolerance is None else tolerance):
+            if seq.at_pose(self.joint_positions(), target, tolerance):
                 return True
             if not self._poll(cancelled):
                 return False
-        self.get_logger().warn(f'waypoint 도착 못 함 ({self._waypoint_timeout} s sim).')
+            now = self.sim_now()
+            gap = now - last
+            if gap > self._state_gap_grace:
+                deadline += gap
+                stalled += gap
+            last = now
+        self.get_logger().warn(
+            f'waypoint 도착 못 함 ({self._waypoint_timeout} s sim, 상태 공백 {stalled:.2f} s 는 빼고 셌다). '
+            f'남은 차 {self._joint_gap(target, tolerance)}')
         return False
+
+    def _joint_gap(self, target, tolerance):
+        """목표와 지금 관절값의 차, 큰 것부터. 허용오차를 넘은 것에는 표를 단다."""
+        joints = self.joint_positions()
+        if joints is None or target is None or len(joints) != len(target):
+            return '관절값 없음'
+        names = self._joint_names if len(self._joint_names) == len(target) else range(len(target))
+        rows = sorted(((abs(float(a) - float(b)), str(n), float(a) - float(b))
+                       for n, a, b in zip(names, joints, target, strict=True)), reverse=True)
+        return ', '.join(f'{name} {diff:+.4f}{"*" if size > tolerance else ""}' for size, name, diff in rows)
 
     def _fold_tolerance(self):
         return max(self._waypoint_tolerance, self._home_tolerance)

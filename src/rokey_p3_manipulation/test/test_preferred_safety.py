@@ -220,6 +220,7 @@ def test_preferred_mode_refuses_open_loop_before_planning(nodes, monkeypatch):
                   'v2_rail_max_speed': [.8] * 3, 'v2_rail_max_accel': [1.] * 3,
                   'rail_teach_file': str(config / 'm0609_rail_teach.yaml'),
                   'v2_collision_file': str(config / 'm0609_collision.yaml'),
+                  'plan_cache_dir': '',      # 파일 계획 캐시 끔(이 시험은 메모리 캐시만 본다)
                   'v2_ik_seeds': 1, 'v2_rail_select': V.PREFERRED_FIRST}
         node.get_parameter = lambda key: SimpleNamespace(value=values[key])
         node._open_loop = True
