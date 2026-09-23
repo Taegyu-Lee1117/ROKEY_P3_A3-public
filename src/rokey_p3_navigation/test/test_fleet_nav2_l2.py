@@ -50,7 +50,7 @@ if not NAV2_MISSING:
     from tf2_ros import TransformBroadcaster
 
     from rokey_p3_interfaces.msg import DockingState, Event
-    from rokey_p3_navigation.base_kinematics import body_to_world_velocity, yaw_to_quaternion
+    from rokey_p3_navigation.base_kinematics import body_to_world_velocity, quaternion_to_yaw, yaw_to_quaternion
     from rokey_p3_navigation.fleet_node import FleetNode
     from rokey_p3_navigation.qos_profiles import HEARTBEAT, RELIABLE
 else:
@@ -693,3 +693,55 @@ def test_the_shipped_speeds_ramp_instead_of_stepping(rig_waypoints_shipped):
     # 보낸 goal 은 여기서 끝내고 나간다. 안 그러면 teardown 이 5 s 만 기다리다 깨진다
     # (싣는 값으로 1 m 를 가는 데 8 s 쯤 걸린다).
     assert _result(handle, DRIVE_TIMEOUT_S)[0] == GoalStatus.STATUS_SUCCEEDED
+
+
+# -- nav2 + final approach(병원 9/23) ----------------------------------------------
+
+class FakeNav2Teleport(FakeNav2):
+    """Nav2 대역: 받은 목표 자세로 `world` 를 옮겨 놓고 성공한다(경로는 보지 않는다). 받은 목표를 기록한다."""
+
+    def __init__(self, namespace, world):
+        super().__init__(namespace)
+        self.world = world
+        self.poses = []
+
+    def _execute(self, goal_handle):
+        pose = goal_handle.request.pose.pose
+        yaw = quaternion_to_yaw(pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w)
+        self.poses.append((pose.position.x, pose.position.y, yaw))
+        self.world.pose[:] = [pose.position.x, pose.position.y, yaw]
+        time.sleep(0.3)
+        goal_handle.succeed()
+        return NavigateToPose.Result()
+
+
+@pytest.fixture
+def rig_final_approach(request, tmp_path):
+    params = {'motion_backend': 'nav2', 'nav2_final_approach': 'true', **shipped_follower_params()}
+    rig = waypoint_rig(request, tmp_path, routes=ROUTES, params=params)
+    yield rig
+    rig.close()
+
+
+def test_nav2_goes_to_the_staging_point_and_the_follower_finishes(rig_final_approach):
+    """9/23 병원 L3: Nav2 footprint 로는 고정물 옆 정차 자리에 못 들어가 0.56 m 앞에서 섰다.
+
+    `nav2_final_approach` 면 Nav2 에는 경로의 마지막 waypoint(접근점)를 zone 의 yaw 로 보내고,
+    정차 자리까지는 추종기가 곧장 간다.
+    """
+    rig = rig_final_approach
+    world = rig.start_world()                  # (0, 0, 0). load 는 (1.0, 0.0, 0.0), 경로 dock_1 → load 는 (0.5, 0.8)
+    nav2 = FakeNav2Teleport(rig.namespace, world)
+    rig.nav2 = nav2
+    rig.executors['nav2'].add_node(nav2)
+    rig.wait_ready()
+    handle = rig.send('load')
+
+    status, message, _ = _result(handle, DRIVE_TIMEOUT_S)
+    assert (status, message) == (GoalStatus.STATUS_SUCCEEDED, 'arrived')
+    assert len(nav2.poses) == 1
+    x, y, yaw = nav2.poses[0]
+    assert (round(x, 3), round(y, 3)) == (0.5, 0.8), 'Nav2 목표가 접근점이 아니다'
+    assert abs(yaw) <= 1e-6, 'Nav2 목표 yaw 가 zone yaw 가 아니다'
+    assert abs(world.pose[0] - 1.0) <= 0.05 and abs(world.pose[1]) <= 0.05, '추종기가 정차 자리에 안 붙었다'
+    assert rig.fleet._here == 'load'

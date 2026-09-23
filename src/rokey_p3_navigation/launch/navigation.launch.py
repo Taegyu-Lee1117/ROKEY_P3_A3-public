@@ -51,6 +51,10 @@ def generate_launch_description():
             'motion_backend', default_value='nav2',
             description='fleet 의 이동 backend. nav2(기본) 또는 waypoints(빈월드 v0 고정 경로)'),
         DeclareLaunchArgument(
+            'nav2_final_approach', default_value='false',
+            description='nav2 모드: Nav2 는 경로의 마지막 waypoint(접근점)까지, '
+                        '정차 자리까지는 추종기로(routes_file 필요)'),
+        DeclareLaunchArgument(
             'routes_file', default_value='',
             description='waypoints 모드의 월드별 경로 파일. 비면 zone 사이를 곧장 간다'),
     ]
@@ -61,7 +65,8 @@ def generate_launch_description():
         param_rewrites={'use_sim_time': use_sim_time, 'robot_namespace': namespace,
                         'zones_file': LaunchConfiguration('zones_file'),
                         'motion_backend': backend,
-                        'routes_file': LaunchConfiguration('routes_file')},
+                        'routes_file': LaunchConfiguration('routes_file'),
+                        'nav2_final_approach': LaunchConfiguration('nav2_final_approach')},
         convert_types=True)
 
     def lane_node(executable):
