@@ -95,6 +95,14 @@ class DemoV2Tests(unittest.TestCase):
         self.assertRegex(default, r'P3_SCREEN_SIZE +2048 1152\n')      # master02 패널(리허설 값)
         self.assertRegex(default, r'P3_BROWSER_WIDTH +1024\n')
 
+    def test_web_port_already_answering_stops_up_before_starting_web(self):
+        """9/23 master02: 어제 뜬 다른 웹이 포트에 남아 있어 우리 웹이 bind 에 실패했는데 "web 준비"로 읽었다."""
+        text = SCRIPT.read_text(encoding='utf-8')
+        guard = text.index('이미 다른 서버가 응답한다')
+        self.assertLess(guard, text.index('start_role web "$(web_cmd)"'))
+        body = text[text.index('wait_http() {'):text.index('clock_publishers() {')]
+        self.assertLess(body.index("grep -q '^exit='"), body.index('urllib.request.urlopen'))
+
     def test_web_url_opens_the_front_demo_mode_by_default(self):
         default = run('env').stdout
         plain = run('env', env={'P3_WEB_QUERY': ''}).stdout
