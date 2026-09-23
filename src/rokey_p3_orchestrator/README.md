@@ -25,7 +25,7 @@
 | `run_log.py` | run 기록 한 줄 JSON, 주문별 종료 상태 판정, run 경계(`RunBook`: drain·라우팅) |
 | `trip_fsm.py` | 트립 상태·전이·guard·이벤트. ADR 0001 의 표 |
 | `dispenser_inventory.py` | 슬롯 2개, FEFO, 임계값, 정지·재개, 보충 요청 목록, 보충 선반 |
-| `pharmacy_db.py` | sqlite 약 DB. 시드 세 파일(`pharmacy_catalog.yaml`·`dispenser.yaml`·`order_pool.yaml`)이 약 마스터·약통(`cn-`)·모듈(`md-`)·봉투 표를 채운다. 스캔 기록 표는 시드가 아니라 `record_scan` 이 채운다. QR 조회와 장착 거부(만료·회수)를 한다. 기동은 모든 표(스캔 포함)를 비우고 시드로 채우고, `reseed`(리셋)는 스캔만 남기고 나머지를 시드로 되돌린다(봉투 상태 이력도 지운다). 이름은 [QR·DB·카메라 계약](../../docs/architecture/qr-db-camera-contract-v1.md) 2절. **노드 배선은 아직 없다** |
+| `pharmacy_db.py` | sqlite 약 DB. 시드 세 파일(`pharmacy_catalog.yaml`·`dispenser.yaml`·`order_pool.yaml`)이 약 마스터·약통(`cn-`)·모듈(`md-`)·봉투 표를 채운다. 스캔 기록 표는 시드가 아니라 `record_scan` 이 채운다. QR 조회와 장착 거부(만료·회수)를 한다. 기동은 모든 표(스캔 포함)를 비우고 시드로 채우고, `reseed`(리셋)는 스캔만 남기고 나머지를 시드로 되돌린다(봉투 상태 이력도 지운다). 이름은 [QR·DB·카메라 계약](../../docs/architecture/qr-db-camera-contract-v1.md) 2절. `pharmacy_db` 파라미터로 켠다(보충 전 약통 확인 서비스) |
 | `refill_planner.py` | 보충 goal 을 언제·어느 슬롯으로 보내고 결과를 재고에 넣을지. 재시도·시한·리셋 |
 | `status_view.py` | status_monitor 화면 조립. 받은 메시지 모으기(`StatusModel`)와 텍스트 한 장(`render`) |
 | `wait_report.py` | 트립이 guard 로 멈춰 있을 때 5 s 마다 WARN, 풀리면 INFO 를 낼지 정한다 |
@@ -220,6 +220,10 @@ ROS 를 import 하지 않는다. 시각 인자 `wall` 은 수신 쪽 monotonic �
 | --- | --- | --- |
 | `robot_id` | `amr_1` | 액션·상태 토픽의 네임스페이스 |
 | `order_pool_file` | 빈 값 | 비우면 share 의 `config/order_pool.yaml` |
+| `pharmacy_db` | `false` | 켜면 약 DB 를 열고 `/orchestrator/check_container`(`CheckContainer`)를 낸다. 시드가 틀리면 기동 거부 |
+| `pharmacy_catalog_file` | 빈 값 | 비우면 share 의 `config/pharmacy_catalog.yaml` |
+| `pharmacy_db_path` | 빈 값 | sqlite 파일. 비우면 메모리 |
+| `pharmacy_today` | 빈 값 | 만료 기준일. 비우면 카탈로그의 `today` |
 | `dispenser_file` | 빈 값 | 비우면 share 의 `config/dispenser.yaml` |
 | `load_zone` | `load` | 적재 위치 zone |
 | `dock_zone` | `dock_1` | 복귀할 도크 zone |

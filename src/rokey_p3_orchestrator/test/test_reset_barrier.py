@@ -38,6 +38,7 @@ def notes(commands, level):
 def harness(orch, machine=None):
     """test_goal_tokens 의 Harness 에 리셋 경로 메서드를 더 빌려 붙인다."""
     node = gt.harness(orch, machine)
+    node._db = None                          # pharmacy_db 기본 꺼짐
     for name in ('_on_reset', '_drain_for_reset', '_reload_stores', '_stamp'):
         setattr(node, name, getattr(orch.OrchestratorNode, name).__get__(node))
     node.get_clock = lambda: types.SimpleNamespace(

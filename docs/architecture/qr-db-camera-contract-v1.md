@@ -62,6 +62,8 @@ QR 이미지는 **DB 시드**의 ID 로 만든다. 봉투는 지금처럼 `order
 
 약통 상태: `in_use`(슬롯 장착), `standby`(선반 대기), `expired`, `recalled`.
 
+선반 약통은 스테이지 scene v2 의 16칸과 1:1 이다(`cn-0101..0116`, 위치 `shelf:<칸>`, 작전 결정 9/23). 카탈로그 시험이 스테이지 칸과 대조한다.
+
 스캔 결과 값: `ok`(DB 에 있음), `unknown_id`(형식은 맞지만 DB 에 없음), `bad_format`(접두·형식 틀림), `expired`(약통이 만료),
 `recalled`(약통이 회수), `mismatch`(기대한 ID 와 다름). 기록은 판정을 바꾸지 않는다. 판정은 기존 규칙(배송 계약 2.3 `qr_mismatch` 등)이 한다.
 
@@ -69,8 +71,26 @@ QR 이미지는 **DB 시드**의 ID 로 만든다. 봉투는 지금처럼 `order
 
 - 보충 때 장착할 약통이 **만료(`유통기한 < today`)거나 `recalled`** 면 장착하지 않는다.
 - 판정은 DB 모듈의 순수 함수다. ROS 를 import 하지 않고 L1 로 시험한다.
-- 이 판정을 Refill 흐름의 어디서 부르는지(보내기 전인지, M0609 가 약통 QR 을 읽은 뒤인지)는 **(제안·미확정)** 이다.
-  2단계 PR 에서 manipulation(M0609) 담당과 같이 정한다. 그 전에는 `Refill` 액션과 `REFILL_*` 이벤트를 바꾸지 않는다.
+- 부르는 자리(작전 결정 9/23, 재범 전결): **M0609 가 잡기 직전에 약통 QR 을 읽고 orchestrator 에 묻는다.**
+
+| 인터페이스 | 생산자 → 소비자 | 타입 | 시한 | 실패 |
+| --- | --- | --- | --- | --- |
+| `/orchestrator/check_container` | m0609/arm → orchestrator | srv `CheckContainer` (신설) | 2 s wall(팔 쪽) | 시한 초과·서버 없음 = 거부 |
+
+```
+string container_id      # QR 내용 cn-NNNN
+string robot_id          # m0609
+string cell_id           # 스테이지 선반 칸(기록용)
+uint32 epoch             # 팔이 본 마지막 RESET_DONE 의 epoch
+---
+bool allowed
+string reason            # ok, expired, recalled, unknown_id, bad_format, stale_epoch
+```
+
+- orchestrator 는 `pharmacy_db` 파라미터가 켜졌을 때만 이 서비스를 낸다. 스캔 한 줄을 결과와 함께 남긴다.
+- 서비스는 자기 콜백 그룹에서 돈다. orchestrator 는 Refill 결과를 콜백으로 받으므로 Refill 도중의 질문에 막히지 않는다(L2 로 고정).
+- 거부면 팔은 **잡기 전에** Refill 을 `success=false` 로 닫고, 그 칸은 같은 epoch 에서 다시 고르지 않는다. orchestrator 의 보충 재시도(최대 3회)는 그대로이므로 다음 시도는 다른 칸이다.
+- `Refill` 액션 필드와 `REFILL_*` 이벤트는 바꾸지 않는다. 결과의 `lot_id` 에 읽은 약통 ID 를 싣는다(기록용, 계약 2.1 끝과 같은 뜻).
 
 ## 3. 카메라 한 장 찍기
 

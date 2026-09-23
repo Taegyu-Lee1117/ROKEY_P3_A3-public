@@ -195,3 +195,56 @@ def test_shelf_canisters_carry_their_stage_cell_and_one_is_expired(db):
     assert db.can_mount('cn-0105') == (True, 'ok')
     assert db.can_mount('cn-0106') == (False, 'expired')          # floor_right/r0c1
     assert db.container('cn-0116')['item_id'] == 'drug-ibu'
+
+
+def test_check_container_answers_and_records_one_scan(db):
+    assert db.check_container('cn-0105', robot='m0609', epoch=1, current_epoch=1, cell_id='floor_right/r0c0') == (
+        True, 'ok')
+    assert db.check_container('cn-0106', robot='m0609', epoch=1, current_epoch=1) == (False, 'expired')
+    assert db.check_container('cn-9999', robot='m0609', epoch=1, current_epoch=1) == (False, 'unknown_id')
+    assert db.check_container('ord-0001', robot='m0609', epoch=1, current_epoch=1) == (False, 'bad_format')
+    assert db.check_container('cn-0105', robot='m0609', epoch=1, current_epoch=2) == (False, 'stale_epoch')
+    rows = db.scans()
+    assert [row['result'] for row in rows] == ['ok', 'expired', 'unknown_id', 'bad_format', 'stale_epoch']
+    assert rows[0]['zone_id'] == 'floor_right/r0c0'
+
+
+def test_db_can_be_used_from_another_thread(db):
+    """노드는 MultiThreadedExecutor 라 서비스가 DB 를 만든 스레드가 아닌 곳에서 온다."""
+    import threading
+
+    answers = []
+    worker = threading.Thread(target=lambda: answers.append(
+        db.check_container('cn-0105', robot='m0609', epoch=1, current_epoch=1)))
+    worker.start()
+    worker.join(5.0)
+    assert answers == [(True, 'ok')]
+
+
+def test_site_dispenser_lots_without_ids_can_be_allowed():
+    docs = shipped()
+    docs['dispenser']['shelf']['drug-amox'].append({'lot_id': 'lot-site-99', 'expiry': '2029-01-31', 'count': 5})
+    with pytest.raises(CatalogError):
+        build_seed(docs['catalog'], docs['dispenser'], docs['pool'])
+    seed = build_seed(docs['catalog'], docs['dispenser'], docs['pool'], require_dispenser_lots=False)
+    assert seed['missing_lots'] == ['lot-site-99']
+
+
+
+def test_site_dispenser_file_with_other_lots_still_opens_the_shelf_canisters():
+    """#546 L2 에서 드러났다: 현장 재고 파일은 카탈로그의 cn-0001..0008 로트를 안 쓴다. 기동은 되고 선반 약통은 있다."""
+    docs = shipped()
+    site = {'version': 1, 'refill_threshold': 1, 'items': {
+        'drug-amox': [{'slot': 'a', 'lot_id': 'lot-l2-a', 'expiry': '2027-03-31', 'count': 0},
+                      {'slot': 'b', 'lot_id': 'lot-l2-b', 'expiry': '2027-09-30', 'count': 0}],
+        'drug-ibu': [{'slot': 'a', 'lot_id': 'lot-ibu-01', 'expiry': '2027-05-31', 'count': 5},
+                     {'slot': 'b', 'lot_id': 'lot-ibu-02', 'expiry': '2027-11-30', 'count': 5}]},
+        'shelf': {'drug-amox': [{'lot_id': 'lot-l2-s', 'expiry': '2028-03-31', 'count': 5}]}}
+    with pytest.raises(CatalogError):
+        build_seed(docs['catalog'], site, docs['pool'])
+    seed = build_seed(docs['catalog'], site, docs['pool'], require_dispenser_lots=False)
+    assert seed['missing_lots'] == ['lot-l2-a', 'lot-l2-b', 'lot-l2-s']
+    assert 'cn-0001' in seed['unmatched_catalog'] and 'cn-0003' not in seed['unmatched_catalog']
+    database = PharmacyDb(':memory:', seed)
+    assert database.check_container('cn-0106', robot='m0609', epoch=1, current_epoch=1) == (False, 'expired')
+    assert database.container('cn-0003')['lot_id'] == 'lot-ibu-01'
