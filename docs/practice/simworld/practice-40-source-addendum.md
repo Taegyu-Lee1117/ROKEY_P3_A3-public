@@ -14,6 +14,7 @@
 
 아래 인용은 #240에 작전 세션이 대리 게시한 master02 보고다.
 관측·게시자의 해석·당시 다음 회차 계획을 원문의 구분 그대로 보존한다.
+GitHub 취소선 오독을 막기 위해 원문의 `~`가 있는 경로·범위만 코드 표기로 감쌌다. 문자·수치는 바꾸지 않았다.
 **인용 안의 계획은 현재 실행 지시가 아니다.**
 이 문서 작성자는 Isaac·ROS·master02 원본 파일에 접근하거나 실험하지 않았다.
 GitHub 보고와 문서의 대조만 완료했다. 원본 클립·로그·SHA256SUMS 재검증은 **미실행**이다.
@@ -103,7 +104,7 @@ supersedes 대상은 기준 SHA의 다음 문장·해석 범위뿐이다. 기존
 > > - touch 0.
 > > - down(#511): `[fleet-2]: process has finished cleanly` — **SIGKILL 0, Traceback 0**. 고쳐졌습니다.
 > > - rtf 0.550. 잔여 0.
-> > - 클립 ~/markle_tmp/m2-hospital-nav2-r3/clip-r3.mkv 48,275,053 B sha256 6e6ebc1113f62d66… 3:12. 단계 캡처 shots/station_a-start·end. SHA256SUMS 4c14495b678e194e….
+> > - 클립 `~/markle_tmp/m2-hospital-nav2-r3/clip-r3.mkv` 48,275,053 B sha256 6e6ebc1113f62d66… 3:12. 단계 캡처 shots/station_a-start·end. SHA256SUMS 4c14495b678e194e….
 >
 > 게시자 덧붙임(해석):
 > - `d0d9e20` 의 fleet 는 접근점 **도착 뒤에만** 로그를 낸다. 도착하지 못했으니 로그 0 은 인자 미적용의 근거가 아니다. station_a 행 경로의 접근점은 (7.022, 2.801)이고, AMCL 자세에서 그 점까지 0.24 m 가 fleet distance_remaining 0.252 와 맞는다. 목표가 접근점이었다는 쪽이다.
@@ -127,7 +128,7 @@ supersedes 대상은 기준 SHA의 다음 문장·해석 범위뿐이다. 기존
 > >   - 멈춘 자리 (21.368, 0.354). goal 을 취소했습니다.
 > > - down: fleet 가 SIGKILL 없이 내려갔지만 `[fleet-2]: process has died … exit code -6`(abort) 입니다. Traceback 0. 3회차의 finished cleanly 와 다릅니다.
 > > - rtf 0.978. 잔여 0.
-> > - 클립 ~/markle_tmp/m2-hospital-nav2-r4/clip-r4.mkv 75,683,035 B sha256 45d2aaa72a1a8ece… 5:05. 단계 캡처 shots/(goal 시작·끝 + dock_4-touch). SHA256SUMS 5f4055840d480cd8….
+> > - 클립 `~/markle_tmp/m2-hospital-nav2-r4/clip-r4.mkv` 75,683,035 B sha256 45d2aaa72a1a8ece… 5:05. 단계 캡처 shots/(goal 시작·끝 + dock_4-touch). SHA256SUMS 5f4055840d480cd8….
 >
 > 게시자 덧붙임(해석):
 > - 넘김(#514)은 도착한 셋 모두에서 나왔고, 정차 오차 0.019 m 안팎은 waypoints 2회차와 같은 수준이다.
@@ -161,7 +162,7 @@ supersedes 대상은 기준 SHA의 다음 문장·해석 범위뿐이다. 기존
 > > python3: …/rosidl_generator_py/rokey_p3_interfaces/action/_go_to_zone_s.c:182: rokey_p3_interfaces__action__go_to_zone__result__convert_from_py: Assertion `PyUnicode_Check(field)' failed.
 > > [ERROR] [fleet-2]: process has died [pid 595216, exit code -6, …]
 > > ```
-> >   → 취소된 goal 의 결과 `message` 에 None 을 넣어 rosidl 변환이 assert 로 죽습니다(해석). 4회차 −6 도 같은 경로일 것으로 봅니다. 전체 30줄은 ~/markle_tmp/m2-hospital-nav2-r5/fleet_last30.txt 에 있습니다.
+> >   → 취소된 goal 의 결과 `message` 에 None 을 넣어 rosidl 변환이 assert 로 죽습니다(해석). 4회차 −6 도 같은 경로일 것으로 봅니다. 전체 30줄은 `~/markle_tmp/m2-hospital-nav2-r5/fleet_last30.txt` 에 있습니다.
 > > - Traceback 0, SIGKILL 0. rtf 1.002.
 > > - 클립 clip-r5.mkv 37,748,617 B sha256 4ec272013a17c28c… 2:32. shots/(goal 시작·끝 + bed_b1-touch). SHA256SUMS f713b5d2b6722362….
 >
@@ -184,10 +185,10 @@ supersedes 대상은 기준 SHA의 다음 문장·해석 범위뿐이다. 기존
 > > - **C2 문 통과(bed_b1 가는 길) Failed to make progress 0회**, touch 없음 → 5회차의 bed_b1 접근 touch 는 이번엔 없었습니다.
 > > - **bed_b1 출발(→dock_4, 11:37:44) 때 touch**. 무진전·recovery 줄은 0입니다:
 > >   `Tray/TrayFloor ↔ SM_Door_02b2/SM_Door_02b impulse=564.90 at=[22.042,-0.177,0.357] sim=184.90`(+TrayWallXPlus 3.78). 5회차와 같은 문짝 끝이고, 이번엔 트레이 바닥이 닿았습니다.
-> > - 바로 앞에 `Begin navigating from (21.73, 1.94) to (0.68, 3.59)`, 이어서 mesh_2~4 ↔ Geo_M_DoorFloor23 near 줄이 있습니다.
+> > - 바로 앞에 `Begin navigating from (21.73, 1.94) to (0.68, 3.59)`, 이어서 `mesh_2~4` ↔ Geo_M_DoorFloor23 near 줄이 있습니다.
 > > - **down fleet**: `[INFO] [fleet-2]: process has finished cleanly [pid 600706]` → exit -6 은 재현되지 않았습니다.
 > > - Traceback 0, rtf 0.962. 남은 프로세스 0(stub_arm 1개는 손으로 정리).
-> > - 클립 ~/markle_tmp/m2-hospital-nav2-r6/clip-r6.mkv 50,936,191 B sha256 33a19114e87b4411… 3:23. shots 8장(+dock_4-touch). SHA256SUMS 6445c191264bf733….
+> > - 클립 `~/markle_tmp/m2-hospital-nav2-r6/clip-r6.mkv` 50,936,191 B sha256 33a19114e87b4411… 3:23. shots 8장(+dock_4-touch). SHA256SUMS 6445c191264bf733….
 > > - 제안(관측 근거): 로컬 static layer 로 들어갈 때는 피했지만, 나올 때(22,−0.18 문짝 끝) 회전하면서 트레이가 문짝을 쓸고 지나갑니다. footprint 가 트레이 돌출을 덮는지 확인이 필요해 보입니다.
 >
 > 게시자 덧붙임(해석):
@@ -205,7 +206,7 @@ supersedes 대상은 기준 SHA의 다음 문장·해석 범위뿐이다. 기존
 >
 > 원문:
 > > [맥마클2 → 작전] 병원 Nav2 7회차(새 씬) 결과입니다(cb6eaa5, porcelain 0, colcon 7/7, --amr-start -8.238 4.169, 창 모드). 판정선 모두 통과했습니다.
-> > - **도착 6/6** SUCCEEDED, 12:09:36 → 12:15:33 ALL DONE. goal 마다 약 30~80 s.
+> > - **도착 6/6** SUCCEEDED, 12:09:36 → 12:15:33 ALL DONE. goal 마다 약 `30~80` s.
 > > - **정차 d_xy**(fleet 피드백의 마지막 distance_remaining):
 > >   - station_a 0.0204, dock_3 0.0192, bed_b1 0.0204
 > >   - dock_4 0.0191, bed_a4 0.0191, dock_1 0.0195
@@ -214,7 +215,7 @@ supersedes 대상은 기준 SHA의 다음 문장·해석 범위뿐이다. 기존
 > > - **스테이지 로그**: `"deactivated": ["ridgeback_ur5", "Graph", "gripper"]`, `"missing": []`.
 > > - **WARN 줄 수**: "WARN" 문자열 0줄. 대소문자 무시 warn 120줄(그중 `[Warning]` 119줄, Kit 경고).
 > > - **down**: `[INFO] [fleet-2]: process has finished cleanly [pid 609075]`. rtf 1.000, 남은 프로세스 0.
-> > - **녹화·캡처**: 클립 ~/markle_tmp/m2-hospital-nav2-r7/clip-r7.mkv 97,835,292 B sha256 ec59aca69fa6bd3d…(약 6분). shots 13장. SHA256SUMS aca10ac16131e928….
+> > - **녹화·캡처**: 클립 `~/markle_tmp/m2-hospital-nav2-r7/clip-r7.mkv` 97,835,292 B sha256 ec59aca69fa6bd3d…(약 6분). shots 13장. SHA256SUMS aca10ac16131e928….
 >
 > 게시자 덧붙임(해석):
 > - 런북 6절 판정선(도착 6/6, touch 0, d_xy ≤ 0.15)을 처음 모두 넘었다. d_xy 는 fleet 가 본 값(map TF = odom)이고 참값 교차 확인은 미실행이다.
@@ -233,7 +234,7 @@ supersedes 대상은 기준 SHA의 다음 문장·해석 범위뿐이다. 기존
 > > [맥마클2 → 작전] 8·9회차를 묶어 보고합니다. 참값은 joint_states dummy x·y·yaw + 출발 자리(−8.238, 4.169)와 zones.hospital.yaml 의 차이입니다.
 > >
 > > **8회차(cb6eaa5), 바퀴마다 스테이지 새로 띄움: 3/3 바퀴 통과.** 바퀴마다 6/6, touch 0, 무진전 0.
-> > - 참값 d_xy 0.0185~0.0198, d_yaw |≤0.019|.
+> > - 참값 d_xy `0.0185~0.0198,` d_yaw |≤0.019|.
 > > - lap1 station_a 는 참값 누락입니다(스크립트 구독 실패, fleet 피드백으로는 도착).
 > > - 한 바퀴 wall 시간: 723 s / 638 s / 373 s. rtf 는 0.491 / 0.543 / 0.978 입니다. sim 시간으로 환산하면 약 355 / 346 / 365 s 로 7회차(약 357 s)와 같습니다.
 > > - 앞 두 바퀴 rtf 가 절반인 원인은 미확인입니다.
