@@ -91,7 +91,8 @@ def test_one_lap_command_sequence():
         fsm.Emit('ARRIVED', 'r001-0001'),
         fsm.SendGoal(fsm.SCAN_TAG, {'kind': 'patient', 'zone_id': BED}),
         fsm.Emit('AUTH_OK', 'r001-0001'),
-        fsm.SendGoal(fsm.PICK_POUCH, {'order_id': ORDER, 'source': 'DECK', 'target_slot': -1}),
+        fsm.SendGoal(fsm.PICK_POUCH, {'order_id': ORDER, 'source': 'DECK', 'target_slot': -1,
+                                      'zone_id': BED}),
         fsm.Emit('CABINET_LOCKED', 'r001-0001', ORDER),
         fsm.OrderState(ORDER, 'DELIVERED'),
         fsm.Emit('ORDER_DONE', 'r001-0001', ORDER),
@@ -615,7 +616,8 @@ def test_batch_room_first_bed_done_sends_the_next_move_not_the_next_pick():
         fsm.SendGoal(fsm.GO_TO_ZONE, {'zone_id': 'bed_a2'}),
     ]
     picks = arrive_and_scan(machine, 'pt-1002')
-    assert goals(picks, fsm.PICK_POUCH) == [{'order_id': 'ord-0002', 'source': 'DECK', 'target_slot': -1}]
+    assert goals(picks, fsm.PICK_POUCH) == [{'order_id': 'ord-0002', 'source': 'DECK',
+                                            'target_slot': -1, 'zone_id': 'bed_a2'}]
 
 
 def test_batch_room_auth_failure_at_first_bed_still_visits_the_second():
@@ -626,7 +628,8 @@ def test_batch_room_auth_failure_at_first_bed_still_visits_the_second():
     assert goals(commands, fsm.PICK_POUCH) == []
     assert goals(commands, fsm.GO_TO_ZONE) == [{'zone_id': 'bed_a2'}]
     picks = arrive_and_scan(machine, 'pt-1002')
-    assert goals(picks, fsm.PICK_POUCH) == [{'order_id': 'ord-0002', 'source': 'DECK', 'target_slot': -1}]
+    assert goals(picks, fsm.PICK_POUCH) == [{'order_id': 'ord-0002', 'source': 'DECK',
+                                            'target_slot': -1, 'zone_id': 'bed_a2'}]
 
 
 def test_batch_room_dropped_pouch_at_first_bed_still_moves_before_the_next_pick():
