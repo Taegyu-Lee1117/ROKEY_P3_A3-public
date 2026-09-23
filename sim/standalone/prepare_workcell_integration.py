@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""#484 선반 + #485 조제기를 재어 pharmacy_stage 의 병원 base 와 workcell.json 을 만든다.
+
+전재환이 실습37 에서 쓴 도구(`67be4c5`)를 저장소로 옮긴 것이다. 옮기면서 뺀 것은 `--pill-offset` 하나다.
+원통 투입구를 +X 0.30 m, −Y 0.10 m 옮긴 실습37 합성 레이어는 재범 9/22 결정(#496,
+`src/rokey_p3_description/models/dispenser/README.md`)으로 **쓰지 않는다**. 조제기는 루트 평행이동만 하고
+투입구·받침·앵커는 기준 에셋 그대로 둔다. `base_scene.add_base_scene()` 의 조제기 검사도 같은 것을 본다 —
+투입구를 옮긴 base 는 physics 시작 전에 예외로 멈춘다.
+
+pxr(Isaac python 또는 usd-core)이 필요하다. 팔 계획은 절대 실행하지 않는다.
+"""
+import argparse
+from collections import defaultdict
+import hashlib
+import json
+from pathlib import Path
+
+
+def prepare(source, dispenser, output):
+    from pxr import Gf, Usd, UsdGeom, UsdPhysics
+    from p3sim.workcell_preview import DISPENSER_ORIGIN, shelf_surface
+    source_stage = Usd.Stage.Open(str(source.resolve()))
+    if UsdGeom.GetStageUpAxis(source_stage) != 'Z' or UsdGeom.GetStageMetersPerUnit(source_stage) != 1.:
+        raise ValueError('source hospital must use metres and Z-up')
+    output.mkdir(parents=True, exist_ok=False)
+    stage = Usd.Stage.CreateNew(str(output/'base.usda'))
+    UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
+    UsdGeom.SetStageMetersPerUnit(stage, 1.)
+    stage.GetRootLayer().subLayerPaths = [str(source.resolve())]
+    stage.SetDefaultPrim(stage.GetPrimAtPath('/World'))
+    # 씬마다 박힌 것이 다르다(hospital_navigationv1 에는 ridgeback_ur5 가 없다). 없는 것은 적고 넘어간다.
+    absent = []
+    for path in ('/World/machine', '/World/ridgeback_ur5'):
+        prim = stage.GetPrimAtPath(path)
+        if prim:
+            prim.SetActive(False)
+        else:
+            absent.append(path)
+    asset = UsdGeom.Xform.Define(stage, '/World/IntegratedDispenser')
+    asset.GetPrim().GetReferences().AddReference(str(dispenser.resolve()))
+    asset.AddTranslateOp().Set(Gf.Vec3d(*DISPENSER_ORIGIN))
+    obstacles, cells, measurements = [], {}, []
+    cache = UsdGeom.XformCache()
+    bounds = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ['default', 'render'])
+
+    def obstacle(name, lo, hi):
+        size = [float(b-a) for a, b in zip(lo, hi, strict=True)]
+        if min(size) > 1e-5:
+            obstacles.append({'name': name, 'center': [float((a+b)/2) for a, b in zip(lo, hi, strict=True)],
+                              'size': size})
+
+    for number in range(67, 76):
+        shelf = stage.GetPrimAtPath('/World/Environment/hospital/SM_MedShelf_01d_'+str(number))
+        x, y, top = shelf_surface(stage, shelf)
+        shelf.SetInstanceable(False)
+        planes = defaultdict(list)
+        for prim in Usd.PrimRange(shelf):
+            if not prim.IsA(UsdGeom.Mesh):
+                continue
+            mesh = UsdGeom.Mesh(prim)
+            UsdPhysics.CollisionAPI.Apply(prim)
+            UsdPhysics.MeshCollisionAPI.Apply(prim).CreateApproximationAttr('none')
+            matrix = cache.GetLocalToWorldTransform(prim)
+            points = [matrix.Transform(Gf.Vec3d(p)) for p in mesh.GetPointsAttr().Get()]
+            indices = mesh.GetFaceVertexIndicesAttr().Get()
+            offset = 0
+            for n in mesh.GetFaceVertexCountsAttr().Get():
+                face = [points[i] for i in indices[offset:offset+n]]
+                offset += n
+                if n >= 3 and max(p[2] for p in face)-min(p[2] for p in face) < .001:
+                    area = sum(abs(Gf.Cross(face[j]-face[0], face[j+1]-face[0])[2])/2 for j in range(1, n-1))
+                    if area > 1e-6:
+                        planes[round(sum(p[2] for p in face)/n, 3)].append((area, face))
+        board_levels = sorted(z for z, faces in planes.items() if sum(a for a, _ in faces) > .08)
+        if len(board_levels) % 2:
+            raise ValueError(f'Shelf {number}: unpaired horizontal board faces')
+        for i in range(0, len(board_levels), 2):
+            lower, upper = board_levels[i:i+2]
+            if upper-lower > .10:
+                raise ValueError(f'Shelf {number}: board thickness exceeds 10 cm')
+            verts = [v for z in (lower, upper) for _, face in planes[z] for v in face]
+            lo = [min(p[j] for p in verts) for j in range(3)]
+            hi = [max(p[j] for p in verts) for j in range(3)]
+            lo[2], hi[2] = lower-.001, upper+.001
+            obstacle(f'Shelf{number}Board{i//2}', lo, hi)
+        bb = bounds.ComputeWorldBound(shelf).ComputeAlignedRange()
+        lo, hi = list(bb.GetMin()), list(bb.GetMax())
+        # Conservative side/back envelopes from the measured total shelf bounds (3 cm thick).
+        for suffix, low, high in [('Left', lo, [lo[0]+.03, hi[1], hi[2]]),
+                                  ('Right', [hi[0]-.03, lo[1], lo[2]], hi),
+                                  ('Back', [lo[0], hi[1]-.03, lo[2]], hi)]:
+            obstacle(f'Shelf{number}{suffix}', low, high)
+        measurements.append({'shelf': number, 'surface': [x, y, top], 'planes_z': board_levels,
+                             'bounds_min': lo, 'bounds_max': hi})
+        for col, kind in enumerate(('cylinder', 'module')):
+            size = {'diameter': .07, 'height': .12} if kind == 'cylinder' else {'x': .06, 'y': .10, 'z': .14}
+            cells[f'shelf_{number}/r0c{col}'] = {'shelf': f'shelf_{number}', 'row': 0, 'col': col,
+                'type': kind, 'access': 'front', 'surface': [x+(-.17 if col == 0 else .17), y, top],
+                'size': size, 'height': .12 if col == 0 else .14}
+    for prim in stage.Traverse():
+        path = str(prim.GetPath())
+        if 'ConveyorBeltGraph' in path or (path.startswith('/World/Conveyor/') and prim.GetName() == 'ActionGraph'):
+            prim.SetActive(False)
+        if prim.HasAPI(UsdPhysics.RigidBodyAPI):
+            UsdPhysics.RigidBodyAPI(prim).GetRigidBodyEnabledAttr().Set(False)
+        if prim.IsA(UsdPhysics.Joint):
+            UsdPhysics.Joint(prim).GetJointEnabledAttr().Set(False)
+        if path.startswith('/World/IntegratedDispenser/') and prim.IsA(UsdGeom.Gprim):
+            UsdPhysics.CollisionAPI.Apply(prim)
+            if prim.IsA(UsdGeom.Mesh):
+                UsdPhysics.MeshCollisionAPI.Apply(prim).CreateApproximationAttr('none')
+            bb = bounds.ComputeWorldBound(prim).ComputeAlignedRange()
+            name = prim.GetName()
+            if '/Inlets/' in path:
+                name = name.replace('Pill', 'RoundBin').replace('Module', 'DispenserFront')
+            else:
+                name = 'Dispenser_'+path.split('/IntegratedDispenser/', 1)[1].replace('/', '_')
+            obstacle(name, bb.GetMin(), bb.GetMax())
+    # 기준 에셋 앵커의 월드 좌표다(#485 asset.json anchors_local + DISPENSER_ORIGIN). 옮기지 않는다.
+    targets = {'round': {'center': [-8.05, 11.115, .98], 'axis': [0, 0, -1],
+                         'inner_diameter': .12, 'floor_z': .86, 'depth': .12},
+               'module': {'entry_center': [-7.70, 11.11546546, 1.02], 'axis': [0, 1, 0],
+                          'opening': {'x': .08, 'z': .16}, 'depth': .15}}
+    from p3sim.dispenser_reference import check_hospital_dispenser
+    placement = check_hospital_dispenser(stage, '/World/IntegratedDispenser')
+    from p3sim.workcell_layout import compact_body_obstacles
+    obstacles, covered = compact_body_obstacles(obstacles)
+    data = {'version': 1, 'frame': 'hospital_world_m_z_up',
+            'source_sha256': hashlib.sha256(source.read_bytes()).hexdigest(),
+            'dispenser_sha256': hashlib.sha256(dispenser.read_bytes()).hexdigest(),
+            'cells': cells, 'targets': targets, 'obstacles': obstacles,
+            'contained_body_obstacles': covered,
+            'rail': {'origin': [-3.3, 10.75, 0.], 'x_stroke': 11.4, 'y_limits': [-.1, .33],
+                     'z_limits': [0., 1.1], 'carriage_height': .25},
+            'belt': {'start': [-9.82, 10.9, .82], 'length': 1.6, 'yaw': -1.5707963267948966},
+            'amr_start': [1.995591579, 1.999799265],
+            'camera': {'eye': [-3.8, 8.1, 4.5], 'target': [-3.8, 11.2, .9], 'focal_mm': 7.},
+            'limits': 'Shelf plane and side/back box envelopes; full hospital navigation not validated.'}
+    stage.GetRootLayer().Save()
+    (output/'workcell.json').write_text(json.dumps(data, indent=2)+'\n')
+    (output/'measurements.json').write_text(json.dumps(measurements, indent=2)+'\n')
+    (output/'dispenser-placement.json').write_text(json.dumps(
+        {'absent_in_source': absent, **placement}, indent=2)+'\n')
+    return data
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--base-usd', type=Path, required=True)
+    parser.add_argument('--dispenser-usd', type=Path, required=True)
+    parser.add_argument('--output', type=Path, required=True)
+    args = parser.parse_args()
+    data = prepare(args.base_usd, args.dispenser_usd, args.output)
+    print(json.dumps({'cells': len(data['cells']), 'obstacles': len(data['obstacles']),
+                      'round_center': data['targets']['round']['center']}))
+
+
+if __name__ == '__main__':
+    main()

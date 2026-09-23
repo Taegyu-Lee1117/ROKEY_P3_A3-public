@@ -22,13 +22,14 @@
 #   P3_ORDER_POOL       주문 풀(기본: $P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml,
 #                       hospital 은 order_pool.hospital.yaml)
 #   P3_WORLD            demo(기본, v0.3.0 시연 그대로), emptyworld(빈월드 한 바퀴, 카드 K6) 또는
-#                       hospital(병원 씬 전 구간, #527 — 스테이지 --preset hospital-full, 주행 Nav2)
+#                       hospital(병원 씬 전 구간, #527 — 스테이지 --preset hospital, 주행 Nav2)
 #   P3_ZONES            구역 파일. 주행 launch 와 웹이 같은 값을 받는다(hospital 은 스테이지도)
 #                       (기본: demo 는 config/zones.yaml, emptyworld 는 config/zones.emptyworld.yaml,
 #                       hospital 은 config/zones.hospital.yaml)
 #   P3_ROUTES           경로 파일(emptyworld·hospital 만. 기본: config/routes.<월드>.yaml)
 #   P3_UR5_ARM_PARAMS   UR5 팔 노드의 현장값 파일. **emptyworld·hospital 에서 필수**
-#   P3_WORKCELL_LAYOUT  hospital 만. 병원 M0609 워크셀 실측 JSON(--workcell-layout, 사이트 값). 비우면 preset hospital-full
+#   P3_WORKCELL_LAYOUT  **hospital 에서 필수**. 병원 M0609 워크셀 실측 JSON(--workcell-layout, 사이트 값).
+#                       sim/standalone/prepare_workcell_integration.py 가 병원 씬 + 기준 조제기에서 만든다
 #   P3_POUCH_AT_END     hospital 만. 1 이면 봉투를 A1 끝 롤러 위에 바로 놓는다(S3·S4 단독 회차, --pouch-at-end)
 #   P3_HOSPITAL_SCENE   hospital 만. 병원 씬(기본: $P3_REPO/sim/scenes/hospital_navigationv1.usda)
 #   P3_HOSPITAL_MAP     hospital 만. Nav2 지도(기본: $P3_REPO/src/rokey_p3_navigation/config/maps/hospital.yaml)
@@ -229,13 +230,9 @@ stage_cmd() {
     # 병원 전 구간(#527). preset 이 조제실 모듈 평행이동·씬 컨베이어·AMR 을 켠다. 씬·출발 자리·합본은 사이트 값이라
     # 여기서 준다(preset 검사가 없으면 멈춘다). 주행이 Nav2 라 라이다를 단다(hospital-nav-l3 6절).
     # --zones-file 은 주행·웹과 같은 파일이다(belt_end·보관함·인식표가 여기서 나온다).
-    # 조제실: P3_WORKCELL_LAYOUT 이 있으면 병원 M0609 워크셀(실측 JSON, preset hospital), 없으면 preset hospital-full
-    # (I1 bbedd65 에서 기동 확인). S3·S4 단독 회차(P3_POUCH_AT_END=1)는 조제실을 쓰지 않으니 후자로 빨리 뜬다.
-    if [[ -n $P3_WORKCELL_LAYOUT ]]; then
-      printf ' --preset hospital --workcell-layout %q' "$P3_WORKCELL_LAYOUT"
-    else
-      printf ' --preset hospital-full'
-    fi
+    # 조제실은 늘 병원 M0609 워크셀(실측 JSON)이다. 빈월드 조제실을 병원으로 옮겨 오지 않는다(재범 9/23) —
+    # 그래서 preset hospital-full 로 되돌아가는 길은 없다. P3_WORKCELL_LAYOUT 은 병원에서 필수다.
+    printf ' --preset hospital --workcell-layout %q' "$P3_WORKCELL_LAYOUT"
     printf ' --base-usd %q --amr-start %s --amr %s %q --amr-lidar --zones-file %q' \
       "$P3_HOSPITAL_SCENE" "$P3_AMR_START" "$P3_AMR_COMBINED_ARG" "$P3_AMR_COMBINED" "$P3_ZONES"
     [[ $P3_POUCH_AT_END == 1 ]] && printf ' --pouch-at-end'
@@ -446,6 +443,7 @@ check_world_files() {  # 구역·경로 파일이 주행·웹에 같은 경로�
   fi
   if [[ $P3_WORLD == hospital ]]; then
     [[ -n $P3_AMR_COMBINED ]] || missing+=("hospital 은 AMR 합본이 필요하다: P3_AMR_COMBINED 가 비었다")
+    [[ -f $P3_WORKCELL_LAYOUT ]] || missing+=("병원 M0609 워크셀 JSON 이 없다: ${P3_WORKCELL_LAYOUT:-(비었다)}")
     [[ -f $P3_HOSPITAL_SCENE ]] || missing+=("병원 씬이 없다: $P3_HOSPITAL_SCENE")
     [[ -f $P3_HOSPITAL_MAP ]] || missing+=("병원 지도가 없다: $P3_HOSPITAL_MAP")
   fi
@@ -598,7 +596,7 @@ stage_flags_line() {  # contact_watch·ur5 를 기동 직후에 알린다(종료
 cmd_up() {
   need P3_DOMAIN P3_M0609 P3_DISPENSER_FILE
   full_loop_world && need P3_UR5_ARM_PARAMS
-  [[ $P3_WORLD == hospital ]] && need P3_AMR_COMBINED
+  [[ $P3_WORLD == hospital ]] && need P3_AMR_COMBINED P3_WORKCELL_LAYOUT
   validate_arm_mode || exit 2
   # 설정 오류를 먼저 말한다. tmux 가 없는 기계에서도 이 확인은 돈다(시험이 그렇게 본다).
   check_world_files || exit 2
@@ -710,7 +708,7 @@ cmd_env() {
 
 cmd_cmds() {
   need P3_DOMAIN P3_M0609 P3_DISPENSER_FILE
-  [[ $P3_WORLD == hospital ]] && need P3_AMR_COMBINED
+  [[ $P3_WORLD == hospital ]] && need P3_AMR_COMBINED P3_WORKCELL_LAYOUT
   validate_arm_mode || exit 2
   STAMP='<기동시각>'
   for role in "${ROLES[@]}"; do printf '%s: %s\n\n' "$role" "$("${role}_cmd")"; done

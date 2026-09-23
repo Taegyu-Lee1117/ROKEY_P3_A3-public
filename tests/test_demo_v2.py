@@ -413,14 +413,13 @@ class HospitalProfileTests(unittest.TestCase):
         self.assertIn('map:=/site/map.yaml', lines['nav'])
         self.assertIn('belt_timeout_s:=75', lines['stack'])
 
-    def test_without_a_workcell_layout_the_stage_is_hospital_full(self):
+    def test_hospital_needs_the_measured_workcell(self):
+        # 빈월드 조제실(preset hospital-full)로 되돌아가지 않는다(재범 9/23). 워크셀 JSON 없이는 멈춘다.
         env = {k: v for k, v in self.ENV.items() if k != 'P3_WORKCELL_LAYOUT'}
         out = run('cmds', env=env)
-        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
-        stage = self.lines(out)['stage']
-        self.assertIn('pharmacy_stage.py --preset hospital-full --base-usd ', stage)
-        self.assertNotIn('--workcell-layout', stage)
-        self.assertNotIn('--pouch-at-end', stage)
+        self.assertEqual(2, out.returncode, out.stdout + out.stderr)
+        self.assertIn('P3_WORKCELL_LAYOUT', out.stdout)
+        self.assertNotIn('hospital-full', run('cmds', env=self.ENV).stdout)
 
     def test_pouch_at_end_is_passed_to_the_stage(self):
         out = run('cmds', env={**self.ENV, 'P3_POUCH_AT_END': '1'})

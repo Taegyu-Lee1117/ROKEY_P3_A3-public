@@ -181,5 +181,42 @@ class WorkcellTests(unittest.TestCase):
         self.assertIn('TransferBlock', names)
 
 
+class PrepareIntegrationTest(unittest.TestCase):
+    """준비기가 내놓는 투입구 좌표는 기준 에셋 앵커다(재범 9/22 #496, dispenser README)."""
+
+    def setUp(self):
+        import ast
+        root = Path(__file__).resolve().parents[2]
+        self.tree = ast.parse((root/'sim/standalone/prepare_workcell_integration.py').read_text())
+        self.asset = json.loads((root/'src/rokey_p3_description/models/dispenser/asset.json').read_text())
+
+    def targets(self):
+        import ast
+        prepare = next(n for n in self.tree.body
+                       if isinstance(n, ast.FunctionDef) and n.name == 'prepare')
+        for node in ast.walk(prepare):
+            if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                    and getattr(node.targets[0], 'id', None) == 'targets'):
+                return ast.literal_eval(node.value)
+        raise AssertionError('preparer has no targets literal')
+
+    def test_inlet_targets_are_the_reviewed_anchors(self):
+        origin = self.asset['origin_in_hospital']
+        targets = self.targets()
+        for anchor, key, point in [('PillOpening', 'round', 'center'),
+                                   ('ModuleEntry', 'module', 'entry_center')]:
+            want = [a+b for a, b in zip(origin, self.asset['anchors_local'][anchor], strict=True)]
+            for got, expected in zip(targets[key][point], want, strict=True):
+                self.assertAlmostEqual(got, expected, places=6)
+
+    def test_preparer_authors_no_inlet_offset(self):
+        import ast
+        body = [n for n in self.tree.body if not (isinstance(n, ast.Expr)
+                                                  and isinstance(n.value, ast.Constant))]
+        code = '\n'.join(ast.dump(n) for n in body)
+        for banned in ('pill_offset', 'pill-offset', 'PillIntegrationBracket', 'integration'):
+            self.assertNotIn(banned, code)
+
+
 if __name__ == '__main__':
     unittest.main()
