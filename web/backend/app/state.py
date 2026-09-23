@@ -497,6 +497,7 @@ class WorldState:
                 epoch=self.epoch,
                 now_sim_s=self.clock_sim_s or 0.0,
                 destination_id=(trip or {}).get("destination_id"),
+                trip_request_id=(trip or {}).get("request_id") if trip else "",
                 refill_timeout_sim_s=self.refill_timeout_sim_s,
                 reset_age_wall_s=(self._age(self.reset_begin_wall, now)
                                   if self._reset_in_progress() else None),

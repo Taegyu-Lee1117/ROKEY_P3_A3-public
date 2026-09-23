@@ -671,8 +671,8 @@ GET /api/events?epoch=3&since=1000&limit=200
 
 | kind | level | 조건 | message 예 |
 |---|---|---|---|
-| `URGENT_ARRIVING` | `warn` | `ARRIVING` 이벤트 (긴급 모드만 나온다) | `긴급 배송 접근 중 — bed_a1` |
-| `AUTH_FAIL` | `error` | `AUTH_FAIL` 이벤트 | `bed_a1 인증 실패 — ord-12` |
+| `URGENT_ARRIVING` | `warn` | `ARRIVING` 이벤트. **그 요청이 긴급(mode 1)일 때만** — 모드를 알고 긴급이 아니면 안 낸다 | `긴급 배송 접근 중 — bed_a1` |
+| `AUTH_FAIL` | `error` | `AUTH_FAIL` 이벤트. 묶음 정거장처럼 `order_id` 가 없으면 `request_id` 를 적는다 | `bed_a1 인증 실패 — ord-12` |
 | `HOLD_RETURN` | `warn` | `state == 11` **이고 reason 이 `pharmacy_only` 가 아닐 때** | `주문 회수 — ord-12 (사유: auth_mismatch)` |
 | `ABORT` | `error` | `OrderStatus.state == 12` | `주문 중단 — ord-12 (사유: ...)` |
 | `TIMEOUT` | `error` | `OrderStatus.state == 13` | `주문 시간초과 — ord-12 (사유: ...)` |
@@ -702,6 +702,9 @@ GET /api/events?epoch=3&since=1000&limit=200
   보면 A 완료가 B 의 실패 알람을 지운다.
 - 조건이 풀리면 알람은 사라진다(`DISPENSER_PAUSED`, `STATUS_STALE`, `CLOCK_STOPPED`, `RESET_IN_PROGRESS`).
   이벤트성 알람(`AUTH_FAIL`, `ABORT` 등)은 epoch 이 바뀔 때까지 남는다.
+  **문구의 목적지는 그 이벤트가 속한 요청의 것**이다(`REQUEST_ACCEPTED.detail` 의 `destination_id`).
+  다음 트립이 열려도 지난 알람의 목적지는 바뀌지 않는다. detail 이 빈 옛 빌드면 지금 트립의 이벤트만
+  `trip.destination_id` 를 쓰고, 지난 트립의 것은 `목적지` 로 적는다.
 - `id` 는 `(kind, request_id, order_id, epoch)` 해시라 같은 알람이 중복으로 안 쌓인다.
 
 ---
