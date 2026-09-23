@@ -247,7 +247,7 @@ class EmptyWorldProfileTests(unittest.TestCase):
         self.assertEqual(0, on.returncode, on.stdout + on.stderr)
         lines = dict(line.split(': ', 1) for line in on.stdout.splitlines() if ': ' in line)
         self.assertIn(f'--catalog {catalog} --canister-qr-dir {qr} --m0609-hand-camera', lines['stage'])
-        self.assertIn(f'make_qr_textures.py --order-pool', lines['stage'])
+        self.assertIn('make_qr_textures.py --order-pool', lines['stage'])
         self.assertIn(f'--catalog {catalog} --out {qr}', lines['stage'])
         self.assertIn('use_m0609_detector:=true pharmacy_db:=true', lines['stack'])
         self.assertIn('-p container_check:=true', lines['arm'])
