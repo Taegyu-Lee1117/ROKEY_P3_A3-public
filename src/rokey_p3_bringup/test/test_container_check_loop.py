@@ -3,7 +3,8 @@
 실물 orchestrator(pharmacy_db 켬) + 가짜 M0609 Refill 서버 한 프로세스, MultiThreadedExecutor.
 - 재고 파일에서 drug-amox 두 슬롯을 0 으로 두면 orchestrator 가 기동하자마자 Refill 을 보낸다.
 - 가짜 서버는 execute 콜백 안에서(= orchestrator 가 그 Refill 결과를 기다리는 중에) 만료 약통 cn-0106 을 묻는다.
-- 응답이 2 s(팔의 시한, #521 과 같은 값) 안에 `expired` 로 와야 한다. 그다음 Refill 을 success=false 로 닫는다.
+- 응답이 2 s(팔의 시한, #521 과 같은 값) 안에 `expired` 로 와야 한다. 이어서 허용 약통 cn-0105 를 물어 `ok` 가 와야 한다
+  (9/23 L3: 거부 뒤 허용에서 로그 등급 예외로 서비스가 죽었다). 그다음 Refill 을 success=false 로 닫는다.
 """
 
 import threading
@@ -52,19 +53,24 @@ class FakeM0609(Node):
         self.check = self.create_client(CheckContainer, '/orchestrator/check_container', callback_group=group)
         ActionServer(self, Refill, '/m0609/refill', execute_callback=self._execute, callback_group=group)
 
-    def _execute(self, goal_handle):
-        request = CheckContainer.Request(container_id='cn-0106', robot_id='m0609', cell_id='floor_right/r0c1',
-                                         epoch=1)
+    def _ask(self, container_id, cell_id):
+        request = CheckContainer.Request(container_id=container_id, robot_id='m0609', cell_id=cell_id, epoch=1)
         started = time.monotonic()
-        if self.check.wait_for_service(timeout_sec=5.0):
-            future = self.check.call_async(request)
-            done = threading.Event()
-            future.add_done_callback(lambda _f: done.set())
-            if done.wait(CHECK_LIMIT_S):
-                answer = future.result()
-                self.answers.append((answer.allowed, answer.reason, time.monotonic() - started))
-        if not self.answers:
+        future = self.check.call_async(request)
+        done = threading.Event()
+        future.add_done_callback(lambda _f: done.set())
+        if done.wait(CHECK_LIMIT_S):
+            answer = future.result()
+            self.answers.append((answer.allowed, answer.reason, time.monotonic() - started))
+        else:
             self.answers.append((None, 'timeout', time.monotonic() - started))
+
+    def _execute(self, goal_handle):
+        if self.check.wait_for_service(timeout_sec=5.0):
+            self._ask('cn-0106', 'floor_right/r0c1')
+            self._ask('cn-0105', 'floor_right/r0c0')
+        else:
+            self.answers.append((None, 'no_service', 0.0))
         goal_handle.abort()
         return Refill.Result(success=False, lot_id='cn-0106')
 
@@ -91,11 +97,11 @@ def test_check_container_answers_while_the_refill_goal_is_running(tmp_path):
         thread = threading.Thread(target=executor.spin, daemon=True)
         thread.start()
         deadline = time.monotonic() + 30.0
-        while not fake.answers and time.monotonic() < deadline:
+        while len(fake.answers) < 2 and time.monotonic() < deadline:
             time.sleep(0.05)
         assert fake.answers, 'Refill 이 오지 않았다(보충 요청이 안 섰거나 서버를 못 찾았다)'
-        allowed, reason, elapsed = fake.answers[0]
-        assert (allowed, reason) == (False, 'expired'), fake.answers
-        assert elapsed < CHECK_LIMIT_S
+        assert [(allowed, reason) for allowed, reason, _ in fake.answers[:2]] == [
+            (False, 'expired'), (True, 'ok')], fake.answers
+        assert all(elapsed < CHECK_LIMIT_S for _, _, elapsed in fake.answers[:2])
     finally:
         teardown_nodes(executor, thread, nodes)
