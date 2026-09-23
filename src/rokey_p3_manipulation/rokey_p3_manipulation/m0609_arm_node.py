@@ -153,6 +153,9 @@ def _optional_limits(values, size, name):
 
 class M0609ArmNode(Node):
     """m0609_arm 노드."""
+    # 시험 fixture 가 __init__ 를 다 거치지 않고 만든 노드도 waypoint 시한 계산이 되게 기본을 둔다(35fb28a 회귀).
+    _state_gap_grace = 0.2
+
 
     def __init__(self):
         super().__init__('m0609_arm')
