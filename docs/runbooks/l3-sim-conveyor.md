@@ -750,15 +750,15 @@ ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true -p sce
   -p v2_guarded_module_path:=false          # 'v2 계획 캐시: 16/16칸' 을 기다린다
 timeout 150 ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill "{item_id: drug-amox, slot: 0}"
 
-# I3 전 구간(참값 센서) — 창 모드 한 바퀴. 마스터에서 도는 병원 회차는 이것 하나다(재범 9/23).
-#   먼저 조제실 입력을 만든다. 한 번만 하면 되고, 씬이나 조제기 에셋이 바뀌면 다시 한다.
-#   pxr 이 없으면 준비기가 스스로 Kit 을 headless 로 띄운다(회차가 아니라 입력 만들기다).
+# I3 전 구간(참값 센서)이다. 창 모드 한 바퀴다. 마스터에서 도는 병원 회차는 이것 하나다(재범 9/23).
+#   먼저 조제실 입력을 만든다. 한 번만 하면 된다. 씬이나 조제기 에셋이 바뀌면 다시 한다.
+#   pxr 이 없으면 준비기가 스스로 Kit 을 headless 로 띄운다. 회차가 아니다. 입력 만들기다.
 ~/isaacsim/python.sh $REPO/sim/standalone/prepare_workcell_integration.py \
   --base-usd $REPO/sim/scenes/hospital_navigationv1.usda \
   --dispenser-usd $REPO/src/rokey_p3_description/models/dispenser/dispenser.usdc \
   --output ~/markle_tmp/m2-hospital-base-<SHA>
 #   stdout 한 줄: {"cells": 18, "obstacles": …, "round_center": [-8.05, 11.115, 0.98]}
-#   같은 폴더의 dispenser-placement.json 이 조제기 검사 결과다(scene_geometry=PASS).
+#   같은 폴더의 dispenser-placement.json 이 조제기 검사 결과다. scene_geometry=PASS 다.
 P3_WORLD=hospital P3_SIM_SENSORS=1 P3_AMR_COMBINED=$COMBINED P3_UR5_ARM_PARAMS=<합본 팔 params> \
   P3_HOSPITAL_SCENE=~/markle_tmp/m2-hospital-base-<SHA>/base.usda \
   P3_WORKCELL_LAYOUT=~/markle_tmp/m2-hospital-base-<SHA>/workcell.json \
@@ -766,9 +766,7 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 P3_AMR_COMBINED=$COMBINED P3_UR5_ARM_PARAMS=<
 #   웹에서 ord-0001(bed_a1) 한 건. 끝나면 tools/demo_v2.sh down
 ```
 
-`P3_WORKCELL_LAYOUT` 은 병원에서 **필수**다. 비우면 기동이 멈춘다 — 빈월드 조제실(`--preset hospital-full`)로
-되돌아가는 길은 없다(재범 9/23). 위 준비기가 만든 `base.usda` 를 쓴다. 실습37 의 `integrated-09/base.usda` 는
-원통 투입구를 (+0.30, −0.10, 0) 옮겨 저작한 것이라 조제기 검사에서 멈춘다(#496 결정, 9/23 `3cf412c`).
+`P3_WORKCELL_LAYOUT` 은 병원에서 필수다. 비우면 기동이 멈춘다. 빈월드 조제실(`--preset hospital-full`)로 되돌아가는 길은 없다(재범 9/23). 위 준비기가 만든 `base.usda` 를 쓴다. 실습37 의 `integrated-09/base.usda` 는 원통 투입구를 (+0.30, −0.10, 0) 옮긴 저작이다. 조제기 검사에서 멈춘다(#496 결정, 9/23 `3cf412c`).
 
 판정선(결과 전에 고정. 막으려는 위험 → 재는 값 → 기준):
 
