@@ -184,6 +184,9 @@ def generate_launch_description():
         description='AMR 상판에 실을 수 있는 봉투 수. 자리가 없으면 그 주문은 deck_full 로 닫는다. '
                     '칸막이 다섯이던 상판은 5, 통짜 트레이는 3 이다(시뮬 #445)'))
     arguments.append(DeclareLaunchArgument(
+        'belt_timeout_s', default_value='20.0',
+        description='조제 뒤 봉투가 벨트 끝에 닿기를 기다리는 시한(sim s). 병원 씬 컨베이어는 약 35 s 라 60 을 준다'))
+    arguments.append(DeclareLaunchArgument(
         'observation_guard', default_value='false',
         description='시험용. orchestrator 가 계약 11.3·11.6 관측(BeltObservation·ArmClearance)을 피킹·다음 배출에 '
                     '더 요구한다. ArmClearance 는 L3 FK 대조 전에는 믿지 않는다'))
@@ -273,6 +276,7 @@ def generate_launch_description():
                  'pharmacy_only': ParameterValue(LaunchConfiguration('pharmacy_only'), value_type=bool),
                  'observation_guard': ParameterValue(LaunchConfiguration('observation_guard'), value_type=bool),
                  'deck_slots': ParameterValue(LaunchConfiguration('deck_slots'), value_type=int),
+                 'belt_timeout_s': ParameterValue(LaunchConfiguration('belt_timeout_s'), value_type=float),
                  'dispenser_file': ParameterValue(LaunchConfiguration('dispenser_file'), value_type=str),
              }]),
         Node(package='rokey_p3_orchestrator', executable='order_generator',
