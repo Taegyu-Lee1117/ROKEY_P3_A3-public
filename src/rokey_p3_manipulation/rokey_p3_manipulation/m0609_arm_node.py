@@ -78,14 +78,28 @@ QOS_INVENTORY = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=Du
                            history=HistoryPolicy.KEEP_LAST, depth=1)
 
 
-def plan_cache_payload(entries, source, computed_generation, live_generation):
-    """Latched ready JSON. None if inventory moved on before publish."""
+def plan_cache_payload(entries, source, computed_generation, live_generation, kinds=None):
+    """Latched ready JSON. None if inventory moved on before publish.
+
+    `kinds` 는 칸 → 종류다. 주면 종류별 집계(`by_kind`)와 **전부 풀린 종류**(`kinds_ready`)를 같이 낸다.
+    병원 데모는 원통만 쓰므로 준비 조건을 종류로 본다(작전 9/23) — 모듈이 안 풀려도 원통이 다 풀리면 간다.
+    """
     if computed_generation != live_generation:
         return None
     ok = [cid for cid, entry in entries.items() if entry.steps is not None]
     failed = {cid: entry.why for cid, entry in entries.items() if entry.steps is None}
+    by_kind = {}
+    for cid, entry in entries.items():
+        kind = (kinds or {}).get(cid)
+        if kind is None:
+            continue
+        counts = by_kind.setdefault(kind, {'solved': 0, 'total': 0})
+        counts['total'] += 1
+        counts['solved'] += entry.steps is not None
+    ready = sorted(k for k, c in by_kind.items() if c['total'] and c['solved'] == c['total'])
     return {'solved': len(ok), 'total': len(entries), 'failed': failed, 'source': source,
-            'generation': computed_generation, 'ready': True}
+            'generation': computed_generation, 'ready': True,
+            'by_kind': by_kind, 'kinds_ready': ready}
 
 
 def plan_cache_invalidate(source, generation):
@@ -522,13 +536,20 @@ class M0609ArmNode(Node):
             entries = dict(self._v2_cache.entries())
             source = self._inventory_source
             live_generation = self._inventory_generation
-        payload = plan_cache_payload(entries, source, generation, live_generation)
+        kinds = {cell.cell_id: cell.kind for cell in getattr(scene, 'cells', ())}
+        payload = plan_cache_payload(entries, source, generation, live_generation, kinds)
         if payload is None:
             return
         seconds = [e.seconds for e in entries.values()]
         self.get_logger().info(
             f'v2 계획 캐시: {payload["solved"]}/{payload["total"]}칸 풀림, 전체 {time.monotonic() - started:.1f} s, '
             f'칸당 {min(seconds, default=0):.1f}-{max(seconds, default=0):.1f} s. 못 푼 칸 {payload["failed"]}')
+        # 준비 조건을 종류로 본다(작전 9/23). 집계를 먼저 찍고 **완료 종류**를 끝에 둔다 —
+        # 하나도 완료가 아니면 `(없음)` 이라, 기다리는 쪽이 집계의 종류 이름에 걸리지 않는다.
+        counts = ' '.join(f'{k}={c["solved"]}/{c["total"]}' for k, c in sorted(payload['by_kind'].items()))
+        self.get_logger().info(
+            f'v2 계획 캐시 종류별: {counts or "(없음)"}. 완료 종류: '
+            f'{", ".join(payload["kinds_ready"]) or "(없음)"}')
         self._publish_plan_cache_payload(payload)
 
     def _publish_plan_cache_payload(self, payload):

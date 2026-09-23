@@ -406,6 +406,12 @@ class HospitalProfileTests(unittest.TestCase):
         self.assertIn(f'--order-pool {pool}', lines['web'])
         self.assertIn(f'--map-file {nav_map}', lines['web'])
 
+    def test_hospital_waits_for_the_cylinder_cells_only(self):
+        # 18칸이고 모듈 칸은 안 풀린다. 원통이 다 풀리면 간다(작전 9/23).
+        out = run('env', env=self.ENV).stdout
+        self.assertRegex(out, r'P3_ARM_READY +완료 종류: \.\*cylinder\n')
+        self.assertNotIn('16/16', out)
+
     def test_hospital_waits_longer_for_the_stage(self):
         # 병원은 충돌체를 굽느라 기동이 길다. 빈월드 기본 180 s 로는 기다리다 멈춘다(9/23).
         self.assertRegex(run('env', env=self.ENV).stdout, r'P3_STAGE_TIMEOUT_S +900\n')

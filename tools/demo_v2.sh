@@ -177,7 +177,14 @@ if full_loop_world; then
 else
   P3_STAGE_READY=${P3_STAGE_READY:-timeline_event type=PLAY}
 fi
-P3_ARM_READY=${P3_ARM_READY:-v2 계획 캐시: 16/16칸}
+# 병원은 워크셀이 18칸이고 모듈 칸 계획은 실습37부터 안 풀린다. 데모는 원통(drug-amox)만 쓰므로
+# 준비 조건을 **종류**로 본다(작전 9/23). 팔이 집계 뒤에 찍는 `완료 종류:` 줄을 기다린다 —
+# 하나도 완료가 아니면 그 자리가 `(없음)` 이라 집계의 종류 이름에 걸리지 않는다. 모듈은 별도 카드다.
+if [[ $P3_WORLD == hospital ]]; then
+  P3_ARM_READY=${P3_ARM_READY:-완료 종류: .*cylinder}
+else
+  P3_ARM_READY=${P3_ARM_READY:-v2 계획 캐시: 16/16칸}
+fi
 P3_STACK_READY=${P3_STACK_READY:-orchestrator up}
 P3_NAV_READY=${P3_NAV_READY:-fleet up}
 P3_NAV_TIMEOUT_S=${P3_NAV_TIMEOUT_S:-60}
