@@ -119,7 +119,9 @@ def check(root):
             errors.append(f'{relative}: exceeds 10 MiB; use external artifacts or review asset storage policy')
         if path.suffix.lower() in RAW_SUFFIXES:
             errors.append(f'{relative}: raw data/model/log/archive belongs outside Git')
-        if path.name == 'package.xml' and parts[0] != 'src':
+        # inbox/**/reference/ 는 참고 코드다(#543). colcon 은 inbox/COLCON_IGNORE 로 빠진다.
+        reference = parts[0] == 'inbox' and 'reference' in parts[1:-1]
+        if path.name == 'package.xml' and parts[0] != 'src' and not reference:
             errors.append(f'{relative}: ROS packages must live under src/')
         if path.suffix.lower() not in BINARY_SUFFIXES and path.suffix.lower() not in RAW_SUFFIXES:
             errors.extend(nul_errors(relative, path.read_bytes()))
