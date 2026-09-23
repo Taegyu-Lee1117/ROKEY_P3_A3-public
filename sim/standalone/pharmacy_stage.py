@@ -76,6 +76,11 @@ HOSPITAL_ANCHORS = REPO / "sim" / "scenes" / "hospital_navigationv1.anchors.json
 HOSPITAL_V2_OFFSET = (-7.85, 9.50)
 #: 쉬는 봉투 자리(첫 봉투, 나머지는 +y 로 0.15 m 간격). 같은 닫힌 방 안, 모듈 남쪽. 우리가 고른 값이다.
 HOSPITAL_PARKING = (-8.5, 7.0)
+#: 병원 봉투 풀 크기. 배달한 봉투는 보관함에 남아 풀로 돌아오지 않는다. 그리고 QR 라벨은 풀 크기만큼만
+#: 주문 풀 id 를 돌려 붙인다(`pouch.pool_labels`). 9/24 50b658a 10건: 기본 8 이라 ord-0009·0010 은 QR 붙은
+#: 봉투가 없었고, 9·10번째 배출이 `pool_exhausted` 로 거부됐다. 주문 풀 10건 + 여벌 2. 주차 줄은 y 7.0–8.65 로
+#: 지도상 비어 있다(시험이 본다).
+HOSPITAL_POUCH_POOL = 12
 #: 병원 경로의 "벨트 위" 높이 띠(m). 출발점 바로 밑 트랙 높이를 재지 않아 BeltModel 의 0.05 보다 넉넉히 둔다(추정).
 HOSPITAL_ON_BELT_HEIGHT = 0.10
 #: at_end 시한 메모(로그만). 잰 운반 시간 34.58 s, 오케스트레이터 belt_timeout_s 60 과 같게 둔다.
@@ -179,7 +184,7 @@ PRESETS = {
                  "pharmacy_origin": [0.0, 0.0, 0.0, 0.0],
                  "base_deactivate": ["ridgeback_ur5", "Graph", "gripper", HOSPITAL_CORRIDOR_CART],
                  "base_root_prims": True, "parking_origin": list(HOSPITAL_PARKING),
-                 "zones_file": str(HOSPITAL_ZONES)},
+                 "pouch_pool": HOSPITAL_POUCH_POOL, "zones_file": str(HOSPITAL_ZONES)},
     # No ROS: belt dispensing and the rail refill loop forever (what 마클2 runs for selfdemo refills).
     "selfdemo-refill": {"mode": "selfdemo", "loop": 0, "refill_loop": 0, "rail_drive": VERIFIED_RAIL_DRIVE},
 }
