@@ -55,6 +55,12 @@ STUB_LOOP_ARGUMENTS = {
     'scan_tag_source': 'camera',
     'deck_pick_from_frame': 'false',
     'gripper_command_seq': 'false',
+    'use_pouch_detector': 'false',
+    'belt_view_frame': 'pharmacy/belt_end',
+    'belt_view_standoff_m': '0.0',
+    'belt_view_offset_m': '0.0',
+    'detector_pouch_width_m': '0.0',
+    'detector_pouch_distance_m': '0.0',
 }
 
 
@@ -218,3 +224,16 @@ def test_stub_loop_ur5_arm_replaces_the_stub_arm_and_is_off_by_default():
     bundle = _enabled_nodes(description, bundle_context, launch_ros)
     assert len(bundle - default) == 1, 'UR5 팔 노드 하나가 더 떠야 한다'
     assert len(default - bundle) == 1, '스텁 팔 하나가 빠져야 한다'
+
+
+@pytest.mark.parametrize(('overrides', 'broken'), [
+    ({}, False),
+    ({'use_pouch_detector': 'true'}, True),                                   # 스텁도 기본으로 켜져 있다
+    ({'use_pouch_detector': 'true', 'use_stub_detector': 'false'}, False),
+    ({'use_stub_detector': 'false'}, False),
+])
+def test_stub_loop_refuses_two_hand_camera_writers(overrides, broken):
+    pytest.importorskip('launch_ros')
+    module = load_module('stub_loop.launch.py')
+    problem = module.detector_problem({**STUB_LOOP_ARGUMENTS, **overrides})
+    assert (problem is not None) is broken

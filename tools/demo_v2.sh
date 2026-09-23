@@ -33,6 +33,12 @@
 #                       사람이 넣은 요청이 409 trip_in_progress 가 된다(실습29). demo 월드는 늘 띄운다
 #   P3_SIM_SENSORS      1 이면 스테이지 --sim-sensors 와 스택의 시뮬 센서 묶음(어댑터 둘 + 팔 둘)을 같이 켠다.
 #                       주문 풀 경로가 스택·웹·스테이지에서 같아야 한다(인증의 tag_id 가 그 파일에서 나온다)
+#   P3_CAMERA_POUCHES   emptyworld 에서 1 이면 봉투 검출을 **카메라**로 한다(opt-in, 기본 0). 스택: stub_detector 끔 +
+#                       pouch_detector(color + QR) + pouch_source:=camera + 벨트 관측 자세. 스테이지: 봉투에 QR 텍스처
+#                       (--qr-dir, 기동 때 주문 풀로 만든다). P3_SIM_SENSORS=1 과 같이 주면 인식표·보관함만 sim 이다
+#   P3_BELT_VIEW_STANDOFF  카메라 모드의 벨트 관측 거리 m(기본 0.30, 제안값·L3 미확인). 검출 고정 거리는 이 값 - 봉투 두께
+#   P3_BELT_VIEW_OFFSET    관측점을 벨트 끝에서 진행 방향으로 옮기는 양 m(기본 -0.075 = 끝 구역 0.15 의 가운데)
+#   P3_QR_DIR           카메라 모드의 QR 텍스처 디렉토리(기본 $P3_REPO/sim/outputs/qr, Git 밖)
 #   P3_HEADLESS         1 이면 화면 없이 띄운다. 스테이지 --headless, 창 인자·브라우저·주기 캡처를 모두 끈다.
 #                       콘솔에 사람이 있거나 콘솔이 잠겨 있을 때 쓴다(headless 는 화면 잠금과 무관하다)
 #   P3_ISAAC_PY         Isaac python.sh(기본: $HOME/isaacsim/python.sh)
@@ -80,6 +86,11 @@ fi
 P3_ROUTES=${P3_ROUTES:-$P3_REPO/src/rokey_p3_description/config/routes.emptyworld.yaml}
 P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-}
 P3_SIM_SENSORS=${P3_SIM_SENSORS:-0}     # emptyworld 만. 스테이지 --sim-sensors + 스택의 어댑터·팔 인자 넷
+P3_CAMERA_POUCHES=${P3_CAMERA_POUCHES:-0}   # emptyworld 만. 1 이면 봉투 검출을 카메라로(pouch_detector)
+P3_BELT_VIEW_STANDOFF=${P3_BELT_VIEW_STANDOFF:-0.30}
+P3_BELT_VIEW_OFFSET=${P3_BELT_VIEW_OFFSET:--0.075}
+P3_POUCH_HEIGHT=${P3_POUCH_HEIGHT:-0.01}   # 스테이지 DEFAULT_POUCH_SIZE 의 z 와 같아야 한다
+P3_QR_DIR=${P3_QR_DIR:-$P3_REPO/sim/outputs/qr}
 P3_AUTO_ORDER=${P3_AUTO_ORDER:-0}       # emptyworld 만. 1 이면 자동 주문 발행기도 띄운다(기본 끔)
 P3_AMR_COMBINED=${P3_AMR_COMBINED:-}    # AMR 합본 USD 경로. 비우면 받침대 UR5(지금 동작)
 #: AMR 합본을 켜는 스테이지 인자 이름. **시뮬이 확정하면 이 한 줄만 고친다.**
@@ -151,14 +162,23 @@ need() {
   fi
 }
 
+camera_pouches() {  # 봉투 검출을 카메라로 하는 구성인가(emptyworld 만)
+  [[ $P3_WORLD == emptyworld && $P3_CAMERA_POUCHES == 1 ]]
+}
+
 stage_cmd() {
   if [[ -n ${P3_STAGE_CMD:-} ]]; then printf '%s' "$P3_STAGE_CMD"; return; fi
   local profile=() kit_log
   [[ -f $P3_FASTDDS_PROFILE ]] && profile=("FASTRTPS_DEFAULT_PROFILES_FILE=$P3_FASTDDS_PROFILE")
   kit_log="$P3_LOG_DIR/$STAMP-kit.log"
   # Isaac 셸은 시스템 ROS 를 source 하지 않는다(sim/README 0.5단계 절차 0 의 env -i 배열이 정본). 화면 변수는 넘긴다.
-  printf 'cd %q && env -i HOME=%q USER=%q TERM=%q PATH=/usr/local/bin:/usr/bin:/bin' \
-    "$P3_REPO" "$HOME" "${USER:-}" "${TERM:-xterm}"
+  printf 'cd %q && ' "$P3_REPO"
+  if camera_pouches; then
+    # 봉투 QR 텍스처. 시스템 python3(OpenCV 또는 qrcode)로 주문 풀에서 만든다. 스테이지가 --qr-dir 로 붙인다.
+    printf '/usr/bin/python3 sim/standalone/make_qr_textures.py --order-pool %q --out %q && ' "$P3_ORDER_POOL" "$P3_QR_DIR"
+  fi
+  printf 'env -i HOME=%q USER=%q TERM=%q PATH=/usr/local/bin:/usr/bin:/bin' \
+    "$HOME" "${USER:-}" "${TERM:-xterm}"
   for var in DISPLAY XAUTHORITY XDG_RUNTIME_DIR; do
     [[ -n ${!var:-} ]] && printf ' %s=%q' "$var" "${!var}"
   done
@@ -170,6 +190,7 @@ stage_cmd() {
     # --sim-sensors 는 K4·K5 참값 센서다(--amr 과 --order-pool 을 요구한다. 시뮬 9/21).
     printf ' --preset emptyworld-loop --amr'
     [[ $P3_SIM_SENSORS == 1 ]] && printf ' --sim-sensors'
+    camera_pouches && printf ' --qr-dir %q' "$P3_QR_DIR"
     # AMR 합본(ridgeback_ur5.usd). 받침대 UR5 와 대비되는 구성이다.
     [[ -n $P3_AMR_COMBINED ]] && printf ' %s %q' "$P3_AMR_COMBINED_ARG" "$P3_AMR_COMBINED"
   else
@@ -228,7 +249,16 @@ stack_cmd() {
     printf ' use_stub_fleet:=false use_stub_arm:=false pick_notice:=false use_ur5_arm:=true ur5_arm_params_file:=%q' \
       "$P3_UR5_ARM_PARAMS"
     # 시뮬 센서를 켜면 어댑터와 팔을 한 묶음으로 준다. 어긋나면 launch 가 기동 전에 멈춘다.
-    [[ $P3_SIM_SENSORS == 1 ]] && printf ' sim_pouches:=true sim_tag_reads:=true pouch_source:=sim scan_tag_source:=sim sim_cabinet:=true'
+    # 카메라 모드면 봉투만 카메라이고 인식표·보관함은 시뮬 센서 그대로다.
+    if camera_pouches; then
+      [[ $P3_SIM_SENSORS == 1 ]] && printf ' sim_tag_reads:=true scan_tag_source:=sim sim_cabinet:=true'
+      printf ' use_stub_detector:=false use_pouch_detector:=true pouch_source:=camera'
+      printf ' belt_view_standoff_m:=%q belt_view_offset_m:=%q detector_pouch_distance_m:=%q' \
+        "$P3_BELT_VIEW_STANDOFF" "$P3_BELT_VIEW_OFFSET" \
+        "$(awk -v s="$P3_BELT_VIEW_STANDOFF" -v h="$P3_POUCH_HEIGHT" 'BEGIN { printf "%.3f", s - h }')"
+    elif [[ $P3_SIM_SENSORS == 1 ]]; then
+      printf ' sim_pouches:=true sim_tag_reads:=true pouch_source:=sim scan_tag_source:=sim sim_cabinet:=true'
+    fi
     # 자동 주문은 기본으로 끈다. 그것이 먼저 뜨면 사람이 넣은 요청이 409 trip_in_progress 이고,
     # 그 주문의 침상(bed_a2)이 팔의 cabinet_frame(한 zone 고정)과 부딪힌다(실습29).
     [[ $P3_AUTO_ORDER == 1 ]] || printf ' use_order_generator:=false'
@@ -557,7 +587,7 @@ cmd_status() {
 
 cmd_env() {
   for name in P3_WORLD P3_DOMAIN P3_M0609 P3_DISPENSER_FILE P3_REPO P3_INSTALL P3_ORDER_POOL P3_ZONES \
-      P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_AUTO_ORDER P3_AMR_COMBINED P3_HEADLESS P3_ISAAC_PY \
+      P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_CAMERA_POUCHES P3_BELT_VIEW_STANDOFF P3_BELT_VIEW_OFFSET P3_QR_DIR P3_AUTO_ORDER P3_AMR_COMBINED P3_HEADLESS P3_ISAAC_PY \
       P3_ISAAC_BRIDGE_LIB P3_FASTDDS_PROFILE P3_WEB_PY P3_WEB_HOST P3_WEB_PORT P3_V2_SEED P3_RUN_HOST P3_LOG_DIR \
       P3_V2_GUARDED_MODULE_PATH P3_SESSION_PREFIX P3_SCREEN_SIZE P3_STAGE_ARGS P3_BROWSER P3_BROWSER_WIDTH P3_BROWSER_HEIGHT P3_WEB_QUERY \
       P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN P3_STAGE_READY P3_ARM_READY P3_STACK_READY; do

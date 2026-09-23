@@ -28,7 +28,8 @@ BORROWED = ('_accept_pick', '_execute_pick', '_run_pick', '_interlock', '_wait_f
             'dropped', 'base_stopped', 'gripper_holding', 'belt_state', 'latest_pouches', 'epoch', 'set_goal_active',
             'goal_active', 'fenced', 'generation', 'fence_moved', 'stop_homing', 'homing', 'feedback_lost',
             'gripper_command_result', '_wait_for_command', '_wait_for_release', 'deck_slot_frame',
-            '_source_slot', '_deck_grasp_from_frame', '_move_failed', 'move_via')
+            '_source_slot', '_deck_grasp_from_frame', '_move_failed', 'move_via', '_belt_view_enabled',
+            '_belt_view_pose')
 
 
 class _Time:
@@ -101,6 +102,12 @@ class Rig:
         node._deck_slot_base = 0                     # deck_slot_frame_base 기본값(지금 동작)
         node._deck_pick_from_frame = False           # deck_pick_from_frame 기본값(검출을 기다린다)
         node._pouch_height = 0.01                    # pouch_height_m 기본값
+        node._pouch_source = arm.SOURCE_CAMERA       # pouch_source 기본값
+        node._belt_view_frame = ''                   # belt_view_frame 기본값(관측 자세 끔)
+        node._belt_view_standoff = 0.0
+        node._belt_view_offset = 0.0
+        node._tool_frame = ''
+        node._hand_camera_frame = 'amr_1/hand_camera_optical'
         node._pick_timeout = 60.0
         node._detection_timeout = 5.0
         node._detection_max_age = 1.0
@@ -649,3 +656,95 @@ def test_grasp_failure_still_closes_after_the_hold_timeout(nodes, monkeypatch):
     _handle, result = r.execute(_goal(arm, 'belt', 0))
     assert result.outcome == 'grasp_failed'
     assert [msg.data for msg in r.node.gripper.sent][-1] is False
+
+
+# ---- 벨트 관측 자세(opt-in) ------------------------------------------------
+
+BELT_END = 'pharmacy/belt_end'
+
+
+def _belt_view_rig(nodes, monkeypatch, standoff=0.25):
+    r, arm = rig(nodes, monkeypatch)
+    r.node._belt_view_frame = BELT_END
+    r.node._belt_view_standoff = standoff
+    r.node._tool_frame = 'amr_1/tool0'
+    r.node.lookup_pose = lambda parent, child, stamp=None: np.eye(4)
+    belt_end = np.eye(4)
+    belt_end[:3, 3] = (0.5, 0.0, 0.1)
+    r.frames[BELT_END] = belt_end
+    return r, arm
+
+
+def test_belt_view_is_off_by_default_so_the_first_move_is_the_approach(nodes, monkeypatch):
+    r, arm = rig(nodes, monkeypatch)
+    r.ready_for_belt_pick()
+    handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'ok'
+    assert handle.feedback[0] == 'detect' and 'view' not in handle.feedback
+    assert len(r.poses) == 6
+
+
+def test_belt_view_moves_the_camera_above_the_belt_end_before_waiting_for_a_detection(nodes, monkeypatch):
+    r, arm = _belt_view_rig(nodes, monkeypatch)
+    r.base(True)
+    r.belt(True, ORDER)
+    r.hold(False)
+    # 검출은 관측 자세에 간 **뒤에** 온다. 그 전 검출이면 max_age 로 버려진다.
+    r.on_move[0] = lambda: r.pouches(ORDER)
+    handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'ok'
+    assert handle.feedback[:2] == ['detect', 'view']
+    assert len(r.poses) == 7
+    view = r.poses[0]
+    np.testing.assert_allclose(view[:3, 3], (0.5, 0.0, 0.35))       # 벨트 끝 +z 로 standoff
+    np.testing.assert_allclose(view[:3, 2], (0.0, 0.0, -1.0))       # 카메라 +z 가 아래를 본다
+
+
+def test_belt_view_offset_moves_the_view_point_along_the_belt(nodes, monkeypatch):
+    r, arm = _belt_view_rig(nodes, monkeypatch)
+    r.node._belt_view_offset = -0.075
+    r.base(True)
+    r.belt(True, ORDER)
+    r.hold(False)
+    r.on_move[0] = lambda: r.pouches(ORDER)
+    _handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'ok'
+    np.testing.assert_allclose(r.poses[0][:3, 3], (0.425, 0.0, 0.35))
+    np.testing.assert_allclose(r.frames[BELT_END][:3, 3], (0.5, 0.0, 0.1))   # TF 원본은 건드리지 않는다
+
+
+def test_belt_view_is_not_used_for_a_deck_pick(nodes, monkeypatch):
+    r, arm = _belt_view_rig(nodes, monkeypatch)
+    r.base(True)
+    r.hold(False)
+    r.pouches(ORDER)
+    handle, result = r.execute(_goal(arm, 'deck', 0))
+    assert result.outcome == 'ok'
+    assert 'view' not in handle.feedback
+
+
+def test_belt_view_is_not_used_with_the_sim_sensor(nodes, monkeypatch):
+    r, arm = _belt_view_rig(nodes, monkeypatch)
+    r.node._pouch_source = arm.SOURCE_SIM
+    r.ready_for_belt_pick()
+    handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'ok'
+    assert 'view' not in handle.feedback
+
+
+def test_belt_view_without_the_frame_closes_as_not_detected_without_moving(nodes, monkeypatch):
+    r, arm = _belt_view_rig(nodes, monkeypatch)
+    del r.frames[BELT_END]
+    r.ready_for_belt_pick()
+    handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'not_detected'
+    assert r.poses == []
+
+
+def test_belt_view_ik_failure_closes_without_waiting_for_a_detection(nodes, monkeypatch):
+    r, arm = _belt_view_rig(nodes, monkeypatch)
+    r.ready_for_belt_pick()
+    r.ik = [False]
+    handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'grasp_failed'
+    assert len(r.poses) == 1

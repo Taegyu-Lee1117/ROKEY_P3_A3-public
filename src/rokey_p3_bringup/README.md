@@ -48,8 +48,14 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `scan_tag_source` | `camera` | UR5 팔이 인식표를 어디서 보나 | 위와 같다 |
 | `deck_pick_from_frame` | `false` | 상판 칸에서 집을 때 검출 대신 칸 TF 로 파지 자세를 만든다(K5) | `pouch_source:=sim` 과 **같이 켜지 않는다**(검출을 조용히 무시한다). 어긋나면 기동 전에 멈춘다 |
 | `gripper_command_seq` | `false` | `isaac_adapter` 가 `/isaac/amr_1/gripper/state` → `/amr_1/gripper/state`(`GripperState`), `/amr_1/gripper/command_seq`(`GripperCommand`) → `/isaac/amr_1/gripper/command_seq` 를 옮긴다(계약 11.6) | 스테이지를 `--gripper-command-seq` 로 띄울 때 `true`. 기존 Bool `gripper/command`·`holding` 은 다루지 않는다 |
+| `use_pouch_detector` | `false` | 실물 `pouch_detector`(color 검출 + QR)를 띄운다. `hand_camera/tag_reads`·`pouches` 를 카메라 이미지에서 낸다 | `use_stub_detector` 와 **같이 켜지 않는다**(작성자 둘). 어긋나면 기동 전에 멈춘다 |
+| `belt_view_frame` | `pharmacy/belt_end` | UR5 팔이 벨트 픽 전에 손 카메라로 내려다볼 프레임(+z 위) | `belt_view_standoff_m` 이 0 이면 안 쓴다 |
+| `belt_view_standoff_m` | `0.0` | 벨트 관측 자세의 카메라-프레임 거리(m). 0 = 끔(지금 동작) | `pouch_source:=camera` 일 때만 쓴다. **이 인자가 params 파일보다 우선한다** |
+| `belt_view_offset_m` | `0.0` | 벨트 관측점을 `belt_view_frame` 의 x(진행 방향)로 옮긴다(m). 음수 = 상류 | 봉투는 끝 구역에 멈추므로 끝 구역 가운데를 볼 때 쓴다 |
+| `detector_pouch_width_m` | `0.0` | `pouch_detector` 의 봉투 실제 폭(m). 거리 추정에 쓴다 | 현장값. 0 이면 안 쓴다 |
+| `detector_pouch_distance_m` | `0.0` | `pouch_detector` 의 카메라-봉투 고정 거리(m) | 현장값. 폭·거리가 둘 다 0 이면 검출 자세가 0 이라 팔이 그 검출로 집지 않는다 |
 
-이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 28개와 이름·기본값이 1:1 이다. `test_skeleton` 이 이름·기본값을 확인한다(#91).
+이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 35개와 이름·기본값이 1:1 이다. `test_skeleton` 이 이름·기본값을 확인한다(#91).
 
 `/clock` 작성자는 하나다(계약 4절). 기본값에서는 `stub_sim` 이 `/clock` 을 만들고, 그래서 `stub_sim` 만 `use_sim_time` 을 쓰지 않는다.
 브릿지가 `/clock` 을 내는 구성에서는 `publish_clock:=false` 를 준다. `stub_sim` 은 `/clock` 을 내지 않고
