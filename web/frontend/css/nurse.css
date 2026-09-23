@@ -334,36 +334,68 @@ body.is-disconnected .n-main { opacity: .5; filter: saturate(.3); }
 @media (max-width: 600px) { .s-row { grid-template-columns: 1fr; gap: 4px; } }
 
 /* ---------- 촬영 화면 (?film=1) ----------
-   1920 녹화의 오른쪽 반(960×1040). 한 장에 다 들어가고 바깥 스크롤이 없다.
-   순서: 상황 띠 · 지금 배송(7 구간) · 병원 지도(남는 높이 전부) · 알림(있을 때만). */
+   1920 녹화의 오른쪽 반(960×1040). 한 장에 다 들어가고 바깥 스크롤이 없다. 글자는 크게.
+   순서: 상황 띠 · 큰 단계 배너 · 병원 지도(남는 높이 전부) · 주문 큐 · 알림(있을 때만). */
 body.is-film { height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
-:root:has(body.is-film) { --n-base: 18px; }
+:root:has(body.is-film) { --n-base: 20px; }
 body.is-film .n-top { position: static; min-height: 52px; padding: 6px 14px; }
 body.is-film .n-nav { display: none; }
 body.is-film .n-brand-name::after { content: " · 병원 약제 물류"; font-weight: 600; color: var(--n-dim); }
-body.is-film .n-banner { padding: 8px 14px; }
+body.is-film .n-banner { padding: 6px 14px; font-size: .9rem; }
 body.is-film .n-main {
-  flex: 1; min-height: 0; max-width: none; width: 100%; padding: 10px 12px; gap: 10px;
+  flex: 1; min-height: 0; max-width: none; width: 100%; padding: 8px 10px; gap: 8px;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  grid-template-areas: "now" "map" "alerts";
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "now" "map" "patients" "alerts";
 }
-body.is-film .n-patients { display: none; }
+body.is-film .n-card { padding: 8px 12px; }
+body.is-film .n-card h2 { margin: 0 0 6px; font-size: .85rem; color: var(--n-dim); }
+body.is-film .n-now { padding: 0; border: 0; background: transparent; }
+body.is-film .n-now h2 { display: none; }
 body.is-film .n-alerts.is-empty { display: none; }
-body.is-film .n-card { padding: 12px 14px; }
-body.is-film .n-card h2 { margin-bottom: 8px; }
+body.is-film .n-alerts { max-height: 120px; overflow: hidden; }
+body.is-film .n-alert { padding: 6px 10px; }
+body.is-film .n-alert-act { display: none; }
+body.is-film .n-alert-tech { display: none; }
 body.is-film .n-map { display: flex; flex-direction: column; min-height: 0; }
-body.is-film .n-map[hidden] { display: none; }
 body.is-film .fmap { flex: 1; min-height: 0; height: auto; }
-body.is-film .n-alerts { max-height: 190px; overflow: hidden; }
+body.is-film .n-patients .n-sub { display: none; }
 
-.n-steps-film { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
-.n-steps-film .n-step-item { font-size: .78rem; padding: 10px 2px; line-height: 1.25; }
-.n-steps-film .n-step-item.is-current { font-size: .85rem; }
+/* 큰 단계 배너 */
+.f-banner { border-radius: 12px; padding: 12px 16px 10px; border: 2px solid transparent; background: var(--n-card); }
+.f-banner.is-live   { background: var(--n-info-bg); border-color: var(--n-accent); }
+.f-banner.is-urgent { border-color: var(--n-urgent); }
+.f-banner.is-ok     { background: var(--n-ok-bg);   border-color: var(--n-ok); }
+.f-banner.is-bad    { background: var(--n-bad-bg);  border-color: var(--n-bad); }
+.f-banner.is-warn   { background: var(--n-warn-bg); border-color: var(--n-warn); }
+.f-banner.is-refill { background: var(--n-warn-bg); border-color: var(--n-warn); }
+.f-banner.is-idle   { background: var(--n-card);    border-color: var(--n-line); }
+.f-big-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.f-big { font-size: 2.7rem; font-weight: 900; line-height: 1.1; letter-spacing: -.01em; }
+.f-banner.is-live .f-big   { color: var(--n-accent); }
+.f-banner.is-urgent .f-big { color: var(--n-urgent); }
+.f-banner.is-ok .f-big     { color: var(--n-ok); }
+.f-banner.is-bad .f-big    { color: var(--n-bad); }
+.f-banner.is-warn .f-big, .f-banner.is-refill .f-big { color: var(--n-warn); }
+.f-banner.is-idle .f-big   { color: var(--n-dim); }
+.f-sub { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 6px 0 10px; font-size: 1.05rem; }
+.f-dest { font-family: var(--n-mono); font-weight: 800; font-size: 1.25rem; }
+.f-who { color: var(--n-dim); }
+.f-chip { font-size: .95rem; font-weight: 800; padding: 4px 12px; border-radius: 999px; }
+.f-chip.is-refill { color: var(--n-accent-fg); background: var(--n-warn); }
+.f-phase { margin-top: 6px; font-size: .85rem; color: var(--n-dim); }
+
+.n-steps-film { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin: 0; }
+.n-steps-film .n-step-item { font-size: .9rem; padding: 8px 2px; line-height: 1.2; }
 .n-step-item.is-skip { color: var(--n-faint); background: var(--n-sunken); opacity: .6; }
+/* 배너가 초록·주황이면 지나간 칸이 바탕에 묻힌다 — 흰 칸으로 띄운다. */
+.f-banner:not(.is-live):not(.is-idle) .n-step-item.is-done { background: var(--n-card); }
 .n-step-item.is-refill { color: var(--n-accent-fg); background: var(--n-warn); }
-body.is-film .n-phase { font-size: 1.15rem; margin-bottom: 8px; }
-body.is-film .n-phase span:last-child { font-weight: 800; color: var(--n-accent); }
-body.is-film .n-done-title { font-size: 1.8rem; }
-body.is-film .n-idle { padding: 6px 0 2px; }
-body.is-film .n-idle-title { font-size: 1.5rem; }
+
+/* 주문 큐 — 두 칸 */
+.f-queue { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; }
+.f-queue li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 8px; background: var(--n-sunken); font-size: .95rem; }
+.f-queue li.is-live { background: var(--n-info-bg); outline: 2px solid var(--n-accent); }
+.f-q-who { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.f-q-bed { font-family: var(--n-mono); color: var(--n-dim); }
+.f-queue .n-tag { font-size: .8rem; }
