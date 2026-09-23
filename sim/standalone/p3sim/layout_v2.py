@@ -239,3 +239,67 @@ def inventory(cells, present, targets, obstacles, last_release=None, stamp=None,
 
 def quat_yaw(yaw):
     return G.yaw_quat(yaw)
+
+
+# --- 평행이동(병원 전체 preset, #527 H1) ------------------------------------------
+# 조제실 모듈을 다른 월드(병원 씬)에 통째로 옮길 때 쓴다. 회전은 없다 — yaw·z·치수·레일 관절값은 그대로다.
+# 어느 키가 월드 자리인지 여기에 적어 둔다. 새 키를 넣으면 시험이 어느 쪽인지 적으라고 깨진다.
+
+#: default_v2 에서 월드 xy 를 가진 키. 나머지(V2_RELATIVE_KEYS)는 치수·관절 한계·항목이다.
+V2_WORLD_KEYS = ("shelves", "shelf_front_y", "round_bin", "ledge", "module_hole")
+V2_RELATIVE_KEYS = ("rail_x_stroke", "carriage_height", "rail_z_limits", "shelf_depth", "board", "cell", "items",
+                    "cylinder", "module")
+
+#: layout.default_layout() 에서 월드 자리를 가진 키. 점(x, y, z)·x 하나·y 하나·y 구간으로 나눈다.
+ROOM_WORLD_POINTS = ("rail_origin", "shelf_origin", "dispenser_origin", "ur5_base", "deck_center", "ur5_ready")
+ROOM_WORLD_X = ("wall_x",)
+ROOM_WORLD_Y = ("door_y",)
+ROOM_WORLD_Y_RANGES = ("wall_y_range",)
+#: 레일 원점 기준 값(rail_y_limits·reach_offset·inlet_offset)과 치수. 평행이동에 안 바뀐다.
+ROOM_RELATIVE_KEYS = ("rail_x_stroke", "rail_y_limits", "rail_base_height", "carriage_height", "shelf_cols",
+                      "shelf_rows", "shelf_cell", "shelf_depth", "shelf_plinth", "canister_size", "pick_cell",
+                      "reach_offset", "inlet_offset", "inlet_gap", "clearance", "grip_depth", "dispenser_size",
+                      "inlet_size", "inlet_height", "inlet_wall", "outlet_height", "outlet_size", "belt_length",
+                      "belt_width", "belt_top", "deck_count", "deck_slot_size", "deck_wall", "wall_height",
+                      "wall_thickness", "door_width", "belt_opening_above")
+
+
+def _shift(point, dx, dy):
+    return (point[0] + dx, point[1] + dy, *point[2:])
+
+
+def translated(params, dx, dy):
+    """default_v2 모양의 매개변수를 (dx, dy) 만큼 평행이동한 사본. 원본은 안 바뀐다.
+
+    옮기는 것은 V2_WORLD_KEYS 뿐이다: 선반 x0·앞면 y, 둥근 통 중심, 선반턱 x 구간, 모듈 구멍 중심.
+    레일 원점·조제기 원점은 이 사전에 없다(스테이지 인자) — translated_room 으로 같이 옮겨야 한다.
+    조제기만 옮기고 모듈 구멍을 안 옮기면 dispenser_with_hole 이 ValueError 로 멈춘다(앞면 y 불일치).
+    """
+    out = dict(params)
+    out["shelves"] = tuple(dict(spec, x0=spec["x0"] + dx) for spec in params["shelves"])
+    out["shelf_front_y"] = params["shelf_front_y"] + dy
+    out["round_bin"] = dict(params["round_bin"], center_xy=_shift(params["round_bin"]["center_xy"], dx, dy))
+    x_lo, x_hi = params["ledge"]["x_range"]
+    out["ledge"] = dict(params["ledge"], x_range=(x_lo + dx, x_hi + dx))
+    out["module_hole"] = dict(params["module_hole"], center=_shift(params["module_hole"]["center"], dx, dy))
+    for key in V2_RELATIVE_KEYS:
+        if key in params and isinstance(params[key], dict):
+            out[key] = dict(params[key])
+    return out
+
+
+def translated_room(room, dx, dy):
+    """layout.default_layout() 모양의 사전을 (dx, dy) 만큼 평행이동한 사본. 옮기는 키는 ROOM_WORLD_* 다.
+
+    레일 원점이 옮겨 가므로 레일 관절 목표(원점 기준)는 그대로 나온다. 벨트 시작점은 조제기 배출구에서 나온다.
+    """
+    out = dict(room)
+    for key in ROOM_WORLD_POINTS:
+        out[key] = _shift(room[key], dx, dy)
+    for key in ROOM_WORLD_X:
+        out[key] = room[key] + dx
+    for key in ROOM_WORLD_Y:
+        out[key] = room[key] + dy
+    for key in ROOM_WORLD_Y_RANGES:
+        out[key] = (room[key][0] + dy, room[key][1] + dy)
+    return out
