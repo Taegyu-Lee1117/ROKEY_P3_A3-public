@@ -2,7 +2,7 @@
  "schema_version": 1,
  "source": {
   "usd": "sim/scenes/hospital_navigationv1.usda",
-  "sha256": "70b3861347c3e6a6b5db954f4bb47fece3e79683d9ac5678874bebe32cdba05e",
+  "sha256": "8c144b9b85b1967ee946eb827a117a96be8b8270e026463f1910f1e79744bba0",
   "default_prim": "/World",
   "note": "bbox 는 렌더 기하의 world 축 정렬 상자다. 단위 m, map = USD world(계약 3절)."
  },
@@ -645,24 +645,5 @@
    }
   }
  },
- "embedded_robot": {
-  "prim": "/World/ridgeback_ur5",
-  "min": [
-   -2.6614,
-   3.5994,
-   0.0018
-  ],
-  "max": [
-   -1.6074,
-   4.3926,
-   0.8798
-  ],
-  "center": [
-   -2.1344,
-   3.996,
-   0.4408
-  ],
-  "yaw_deg": 0.0,
-  "outside_default_prim": false
- }
+ "embedded_robot": null
 }

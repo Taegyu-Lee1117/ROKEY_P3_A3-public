@@ -1,5 +1,5 @@
 # 자동 생성물 — 손으로 고치지 않는다. sim/standalone/usd_occupancy_map.py
-# source_usd: sim/scenes/hospital_navigationv1.usda sha256 70b3861347c3e6a6b5db954f4bb47fece3e79683d9ac5678874bebe32cdba05e
+# source_usd: sim/scenes/hospital_navigationv1.usda sha256 8c144b9b85b1967ee946eb827a117a96be8b8270e026463f1910f1e79744bba0
 # z_band: [0.1, 1.8] m, render geometry (not PhysX collision), pgm sha256 d777978d66fc46d2a70095c180ecc14df32d710275d15e3b4274f72593648243
 # skip: ['/World/ridgeback_ur5', '/World/PouchTemplate', '/World/gripper', '/World/PouchPool']
 image: hospital.pgm
