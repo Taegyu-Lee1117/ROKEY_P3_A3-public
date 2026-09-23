@@ -323,12 +323,13 @@ wait_http() {  # 웹이 응답하면 0
   local url="http://$P3_WEB_HOST:$P3_WEB_PORT/" start log
   log=$(log_of web); start=$(date +%s)
   while :; do
+    # 끝난 것을 먼저 본다. 응답이 있어도 우리 웹이 이미 죽었으면 남의 서버다.
+    if grep -q '^exit=' "$log" 2>/dev/null; then
+      say "web 이 준비 전에 끝났다. 로그 끝:"; tail -n 15 "$log"; return 1
+    fi
     if python3 -c "import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=2)" "$url" 2>/dev/null; then
       say "web 준비: $url 응답"
       return 0
-    fi
-    if grep -q '^exit=' "$log" 2>/dev/null; then
-      say "web 이 준비 전에 끝났다. 로그 끝:"; tail -n 15 "$log"; return 1
     fi
     if (($(date +%s) - start >= P3_WEB_TIMEOUT_S)); then
       say "web 이 ${P3_WEB_TIMEOUT_S} s 안에 $url 에 응답하지 않는다. 로그 끝:"; tail -n 15 "$log"; return 1
@@ -531,6 +532,13 @@ cmd_up() {
   fi
   start_role stack "$(stack_cmd)"
   wait_line stack "$P3_STACK_READY" "$P3_STACK_TIMEOUT_S" || { say "up 중단(stack). 띄운 것은 down 으로 내린다."; exit 4; }
+  # 이미 누가 그 포트에 응답하면 우리 웹이 bind 에 실패해도 "준비"로 읽는다(9/23 master02: 어제 뜬
+  # 다른 웹이 8000 에 남아 있었고 첫 요청이 그쪽으로 갔다). 띄우기 전에 막는다.
+  if python3 -c "import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=2)" \
+      "http://$P3_WEB_HOST:$P3_WEB_PORT/" 2>/dev/null; then
+    say "up 중단(web): $P3_WEB_HOST:$P3_WEB_PORT 에 이미 다른 서버가 응답한다. 그것을 내리거나 P3_WEB_PORT 를 바꾼다."
+    exit 4
+  fi
   start_role web "$(web_cmd)"
   wait_http || { say "up 중단(web). 띄운 것은 down 으로 내린다."; exit 4; }
   start_browser
