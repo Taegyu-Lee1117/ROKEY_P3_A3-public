@@ -252,6 +252,10 @@ class BeltEndTests(unittest.TestCase):
         self.assertLessEqual(y + half_long, surface["max"][1])
         self.assertAlmostEqual(surface["max"][2] + size[2] / 2, z)
         self.assertTrue(truth_sensors.in_belt_end((x, y, z), belt_end[:2]))
+        # 끝 구역 판정(RouteBeltModel edge_margin 0.03) 안이어야 POUCH_AT_END 가 난다(S3·S4 1회차 bb3ac33 은 0.05 였다)
+        edge_gap = (y - half_long) - belt_end[1]
+        self.assertGreaterEqual(edge_gap, 0.0)
+        self.assertLessEqual(edge_gap, 0.03)
 
     def test_surface_matches_the_conveyor_module_terminal(self):
         self.assertTrue(hconv.TERMINAL.endswith("/ConveyorTrack_02/Rollers_01"))

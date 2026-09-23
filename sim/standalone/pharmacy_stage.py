@@ -93,8 +93,9 @@ DEFAULT_POUCH_SIZE = (0.10, 0.07, 0.01)
 # rail_drive is pinned to the f796210 value because the stronger default of 2b846f2 has not run in Isaac yet.
 VERIFIED_RAIL_DRIVE = [1e5, 1e4, 5e4]
 #: 병원 주행에서 끄는 복도 카트(씬 기준 상대 경로). 지도 생성의 --skip 과 같은 프림이다.
-#: --pouch-at-end: 봉투 반 길이 너머 안쪽 여유(m). 추정값이다 — 끝 롤러 위에 온전히 올라가게만 잡았다.
-POUCH_AT_END_BACKOFF = 0.05
+#: --pouch-at-end: 봉투 앞 가장자리와 출구 사이(m). 탐침 02 에서 봉투가 선 자리(edge_gap 0.023, #240 5790540704)에
+#: 맞춘다. 끝 구역 판정(edge_margin 0.03) 안이어야 POUCH_AT_END 가 난다 — 0.05 였던 S3·S4 1회차(bb3ac33)는 안 났다.
+POUCH_AT_END_BACKOFF = 0.02
 HOSPITAL_CORRIDOR_CART = "Environment/hospital/SM_SupplyCart_02a_28"
 
 PRESETS = {
