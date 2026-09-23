@@ -104,8 +104,8 @@ pxr 는 usd-core 또는 Isaac python 이다. 씬이 바뀌면 위를 다시 돌�
 | 지도 | `maps/hospital.yaml`(navigation.launch 의 `map` 기본값) |
 | 위치 | AMCL이 `map → amr_1/odom`을 낸다. **`dock_origin_tf`는 뜨지 않는다.** waypoints 모드에서만 뜬다 |
 | footprint | `nav2_params.yaml` 1.10 × 0.90(계획치). 내접 0.45 · 외접 0.71 · inflation 0.65 |
-| 지도(2회차 뒤) | `hospital_scan.yaml` — z 0.18–0.32 띠(라이다 월드 높이 0.256). 2회차에 전 높이 지도(z 0.10–1.80)로 AMCL 이 0.31 m 어긋났다 — 탁자·데스크 윗면은 지도에 있고 스캔에는 없다 |
-| 마지막 구간(2회차 뒤) | `nav2_final_approach:=true`: Nav2 는 경로의 마지막 waypoint(회전이 되는 접근점)까지 zone yaw 로 가고, 고정물 옆 0.05 m 정차 자리까지는 추종기가 곧장 간다. 2회차에 Nav2 footprint 로는 정차 자리에 들어갈 궤적이 없어 0.56 m 앞에서 섰다 |
+| 지도(Nav2) | `hospital_scan.yaml`. 라이다 높이 띠 z 0.18–0.32(월드 높이 0.256). 2회차는 전 높이 지도(z 0.10–1.80)로 AMCL 이 0.31 m 어긋났다. 탁자·데스크 윗면은 그 지도에 있고 스캔에는 없다 |
+| 마지막 구간 | `nav2_final_approach:=true`. Nav2 는 마지막 waypoint(회전이 되는 접근점)까지 zone yaw 로 간다. 고정물 옆 0.05 m 정차 자리는 추종기가 곧장 간다. 2회차는 Nav2 footprint 로 정차 자리에 들어갈 궤적이 없어 0.56 m 앞에서 섰다 |
 
 문 통과는 작전 세션이 지도로 계산한 값이다. C1 북쪽 문과 C2 문은 가운데 여유 0.60 m다. Navfn이 막지 않는다. 내접 0.45보다 크다.
 몸체가 문과 나란히 지나면 양옆 0.145–0.168 m다. 옆걸음으로 지나면 0.045–0.068 m다.
@@ -113,7 +113,7 @@ pxr 는 usd-core 또는 Isaac python 이다. 씬이 바뀌면 위를 다시 돌�
 
 ```bash
 # 1) 스테이지: 2절 명령에 --amr-lidar 를 더한다
-# 2) 주행: Nav2 백엔드(기본값). 지도는 **라이다 높이 띠** hospital_scan.yaml, 마지막 구간은 추종기
+# 2) 주행: Nav2 백엔드(기본값). 지도는 라이다 높이 띠 hospital_scan.yaml 이다. 마지막 구간은 추종기다.
 ros2 launch rokey_p3_navigation navigation.launch.py \
   zones_file:=$REPO/src/rokey_p3_description/config/zones.hospital.yaml \
   routes_file:=$REPO/src/rokey_p3_description/config/routes.hospital.yaml \
