@@ -1,0 +1,106 @@
+# 합본 AMR 대수별 부하 — 측정 규약과 비교표 (N = 1, 2, 3, 4)
+
+## 결론
+
+(회차 뒤에 채운다. 대당 비용, 무너지는 N, 권고 대수.)
+
+발신: 최적화(LOQ)-P3A3/0923 / Claude Code. 수신: 작전, 시뮬통합, 마클1.
+상태: 규약 확정 전(draft). 표는 비어 있다. **결과를 보기 전에** 규약과 판정선을 여기 고정한다.
+카드: 재범, 합본 1→2→3→4대 과부하 측정(작전 9/23). `--amr-count N` 은 시뮬통합이 만든다.
+회차: 마클1이 v0 완주 뒤 N=2·3·4 순으로 돈다. N=1 은 같은 SHA 의 v0 완주 회차를 기준으로 쓴다.
+앞 문서: `hospital-perf-0923.md`(#587).
+
+## 1. 조건 (N 사이에 바꾸지 않는다)
+
+- 같은 트리 SHA, 같은 장비(master02 또는 마클1이 적는 장비 하나), 창 모드 `--window-half left`, 렌더 상한 기본(`P3_RENDER_MAX` 를 두지 않는다).
+- 카메라 설정(`P3_CAMERA_POUCHES`)과 라이다는 N=1 과 같게 둔다. 대수가 늘면 라이다도 N 개가 된다 — 그것도 대당 비용에 들어간다.
+- 다른 GPU 프로세스가 없을 때 띄운다(`nvidia-smi --query-compute-apps=pid,process_name --format=csv` 를 기동 전 한 번 적는다).
+- 회차마다 새로 띄운다. 이전 회차의 Isaac 이 남아 있지 않은지 본다.
+- 표본 구간: stage ready 뒤 **600 s**, 또는 한 바퀴가 끝날 때까지 중 짧은 쪽. 주행이 없는 N(대기만)도 같은 600 s 로 잰다.
+
+## 2. 재는 것과 방법
+
+회차 폴더 `<회차>/` 아래에 둔다. 파일 이름은 고정이다.
+
+| 항목 | 파일 | 방법 |
+| --- | --- | --- |
+| rtf, loop_hz | `stage.log` | `stop reason=` 줄의 `rtf=`·`loop_hz=`·`sim_s=`·`wall_s=` |
+| GPU W·util·VRAM·클럭·스로틀 | `gpu.csv` | 아래 명령 A, 1 Hz |
+| CPU | `top.txt` | 아래 명령 B, 5 s |
+| joint_states 공백 | `gaps.csv` | 아래 스크립트 C. `/m0609/joint_states` 와 `/amr_1/joint_states`-`/amr_N/joint_states` |
+| 기동 시간 | `stage.log`, `demo_v2` 출력 | stage 시작 → `stage ready` 벽시계, `up` 완료 벽시계, 팔 `v2 계획 캐시 파일: 읽음 N/M` 줄 |
+| py-spy(N=1·4 만) | `pyspy.txt` | ready 뒤 `py-spy record --native -r 50 -d 60 -f raw -o pyspy.txt -p <pid>` |
+
+A. GPU
+
+```bash
+nvidia-smi --query-gpu=timestamp,power.draw,utilization.gpu,memory.used,clocks.sm,temperature.gpu,clocks_throttle_reasons.active \
+  --format=csv -l 1 > <회차>/gpu.csv
+```
+
+B. CPU
+
+```bash
+top -b -d 5 > <회차>/top.txt
+```
+
+C. joint_states 공백. 받은 벽시계 시각과 헤더 stamp 를 적는다. 주제 이름은 인자로 준다.
+
+```bash
+python3 - /m0609/joint_states /amr_1/joint_states /amr_2/joint_states > <회차>/gaps.csv <<'EOF'
+import sys, time, rclpy
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import JointState
+rclpy.init(); node = rclpy.create_node("gap_probe")
+print("topic,wall,stamp", flush=True)
+for topic in sys.argv[1:]:
+    node.create_subscription(JointState, topic, lambda m, t=topic: print(
+        f"{t},{time.monotonic():.4f},{m.header.stamp.sec + m.header.stamp.nanosec * 1e-9:.4f}", flush=True),
+        qos_profile_sensor_data)
+rclpy.spin(node)
+EOF
+```
+
+`ROS_DOMAIN_ID` 와 `use_sim_time` 은 그 회차 스택과 같게 둔다. 이 스크립트는 기록만 하고 아무것도 내지 않는다.
+
+## 3. 집계와 판정선 (결과 전에 고정)
+
+집계는 회차마다 같은 명령으로 한다.
+
+- rtf·loop_hz: `stop reason=` 줄 그대로.
+- GPU: 표본 구간의 `power.draw` 중앙·최대, `utilization.gpu` 중앙, `memory.used` 최대, 스로틀 `0x4` 초수 / 표본 초수.
+- CPU: Isaac python 의 `%CPU` 중앙·최대.
+- 공백: 주제별로 연속 두 `wall` 의 차. 최대, 99 백분위, 0.2 s 초과 횟수. stamp 차도 같이 본다(sim 시간 공백).
+- 기동: stage ready 까지 초, `up` 완료까지 초.
+
+**무너짐**은 아래 가운데 하나라도 맞는 첫 N 이다.
+
+| 판정 | 선 | 이유 |
+| --- | --- | --- |
+| rtf | < 0.5 | 주행·집기 시한이 sim 시간이라 두 배 넘게 늘어진다 |
+| joint_states 공백 | 최대 > 1.0 s 또는 0.2 s 초과가 분당 1회 넘음 | 35fb28a 전에는 팔 waypoint 시한이 새었다 |
+| VRAM | 최대 > 15 GB(16 GB 중) | 넘으면 렌더 실패·강제 종료 위험 |
+| 기동 | stage ready > 120 s | 회차 운영이 안 된다 |
+
+대당 비용은 N=1 대비 차이를 (N−1)로 나눈다: Δloop_hz, ΔW, Δutil, ΔVRAM, Δ%CPU, Δ기동 s.
+N 이 늘며 비용이 늘지 않으면(선형이 아니면) 그대로 적고 이유를 따로 본다.
+
+## 4. 비교표
+
+| N | SHA·회차 | rtf | loop_hz | GPU W 중앙/최대 | util 중앙 | VRAM 최대 GB | 0x4 비율 | Isaac %CPU 중앙/최대 | js 공백 최대 s | 0.2 s 초과/분 | stage ready s | up s | 판정 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | | | | | | | | | | | | | |
+| 2 | | | | | | | | | | | | | |
+| 3 | | | | | | | | | | | | | |
+| 4 | | | | | | | | | | | | | |
+
+대당 비용(N=1 대비, 대당):
+
+| Δloop_hz | ΔW | Δutil | ΔVRAM GB | Δ%CPU | Δ기동 s |
+| --- | --- | --- | --- | --- | --- |
+| | | | | | |
+
+## 5. 한계
+
+- GPU 는 80 W 에 묶여 있다(`hospital-perf-0923.md`(#587)). 전력이 이미 상한이면 W 는 대수와 무관하게 평평하고, 비용은 loop_hz 와 util 로만 보인다.
+- 한 N 에 한 회차다. 같은 N 의 회차 사이 변동(실습40 에서 rtf 0.5 와 1.0 이 섞였다)은 이 표로 가를 수 없다. 판정 경계에 걸린 N 은 한 번 더 돈다.
