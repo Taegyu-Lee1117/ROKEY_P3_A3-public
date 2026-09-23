@@ -88,3 +88,22 @@
 | 해석(작전) | ① `ord-0003` 실패는 **옮긴 접근점**(골든-4 의 접근점 회전) 자리에서 Nav2 가 못 간 것이다 ② 봉투 풀 소진은 스테이지 봉투 풀이 10건을 못 채운 것이고, `pool_exhausted` 는 **계약 2.1 거부 사유 목록 밖**이다 ③ 큐 막힘은 이번엔 `pool_exhausted` 2건뿐이다. 원문이다. A 의 `AT_HOME` 막힘이 안 보였다. 도크 복귀 우선 덕으로 보인다. 기록자 해석이다. 확인하지 않았다 |
 | 남은 것 | bed_a3 접근점 · D5 협탁 접촉 · 봉투 풀 크기 / 계약 사유 — 카드 배정(작전) |
 
+## E — 주문 10건 연속, rc2 `b40e133` master02 — **10/10 DELIVERED**(도구 판정선 통과)
+
+원문: #240 [5804528593](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5804528593)(마클2 08:1x). 요약: #576 [5804528792](https://github.com/jaebeom/ROKEY_P3_A3/issues/576#issuecomment-5804528792).
+`b40e133`(rc2, 마1검증 초록) = 골든-4 `aca8840` + #640 도크 복귀 우선 + #636 epoch 0 허용 + #643 봉투 풀 12 + #644 bt 200 ms. 도구 #616 `b1f018b`. 06:04 기동.
+
+| 항목 | 값 |
+| --- | --- |
+| 도구 판정 | **`# 병원 주문 판정 — PASS (10/10 delivered)`** |
+| 배송 시간(sim) | 1인 148.5–167.8 s · 병실 묶음 255.4 / 308.5 / 362.1 s · 긴급 152.2 s |
+| 앞 회차 실패 줄 | `nav2_status_6` 0 · `Timed out while waiting for action server` 0 · `pool_exhausted` 0 · ArmRiser 0 |
+| touch | /Amr/ **1** = `base_link/collisions/mesh_5 ↔ SM_BedSideTable_01b2_04`(bed_b1 = D5 협탁), impulse 310.53 |
+| rtf | 0.367(90분 연속) |
+| 요약 · 녹화 · SHA256SUMS | `~/markle_tmp/m2-hf-ten-b40e133/orders/summary.md` · `clip-1.mkv` 552,474,957 B `6ef91db2bd66de6a…` · `076158c086c3` |
+| 판정 단계 | **도구 판정선(배송 10/10) 통과 · L3 관측.** v0 계약 판정선의 "touch 0" 은 1건으로 **미달**이라 계약 합격은 아니다 |
+
+- **계보**(같은 10건 도구): 5/10(`138cbac`, A) → 7/10(`50b658a`, D) → **10/10(`b40e133`, E)**.
+- 남은 관측: bed_b1 협탁 base 접촉 1. rc3 `953ff5c`(#645 "떠날 때 옆걸음")가 겨냥하고, 그 10건 회차가 진행 중이다(`ord-0004` 까지).
+- RC 조합(작전, #576): 위 다섯 + #639 + #641 Play/Stop + #642 스테이지 seed + #620 계열(main).
+
