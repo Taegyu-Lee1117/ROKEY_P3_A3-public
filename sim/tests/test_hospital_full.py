@@ -436,6 +436,22 @@ class ConveyorUsdTests(unittest.TestCase):
         self.assertEqual((-0.5, 0.0, 0.0), tuple(conveyor.readback()))
         self.assertEqual([], conveyor.graph_velocities)
 
+    def test_reassert_rewrites_only_what_went_to_zero(self):
+        """Play 뒤 첫 스텝에서 표면 속도가 0 이 됐다(9/23 cc55ca7). 매 틱 맞춰 두는 길을 둔다."""
+        from pxr import Gf
+
+        stage = self.build()
+        conveyor = hconv.HospitalConveyor(stage, self.ROOT, self.TABLE)
+        conveyor.discover()
+        conveyor.run()
+        self.assertEqual(0, conveyor.reassert())           # 이미 맞으면 아무것도 안 쓴다
+        stage.GetPrimAtPath(conveyor.terminal_path).GetAttribute(
+            hconv.ATTR_LINEAR).Set(Gf.Vec3f(0.0, 0.0, 0.0))
+        self.assertEqual(1, conveyor.reassert())
+        self.assertEqual((-0.5, 0.0, 0.0), tuple(conveyor.readback()))
+        conveyor.stop()
+        self.assertEqual(0, conveyor.reassert())           # 세워 둔 벨트는 맞추지 않는다
+
     def test_silence_graphs_needs_discovery_first(self):
         # 비활성 프림은 PrimRange 기본 술어가 건너뛴다. 먼저 끄면 19 몸체 확인이 무너진다.
         conveyor = hconv.HospitalConveyor(self.build(), self.ROOT, self.TABLE)

@@ -1568,6 +1568,7 @@ def run(args):
                  "reset_due": None, "reset_epoch": None, "demo_orders": None, "demo_count": 0,
                  "pick_notices_ignored_ur5": 0, "obs_mode": obslib.MODE_SIM_SENSOR, "obs_zone": obslib.ZONE_UNKNOWN}
         physics_steps = obslib.StepCounter()  # one counter for every Isaac observation seq (belt now, gripper next)
+        belt_rewrite_log = common.ThrottledLog(600)   # 표면 속도를 다시 쓴 줄은 10 s(60 Hz)에 한 번만 남긴다
 
         # ---- K4·K5 참값 센서 (--sim-sensors). 스텁이 아니라 센서다: 판정 영역 안에 실제로 있는 것만 낸다.
         sensors_on = args.sim_sensors and ros is not None
@@ -2748,6 +2749,17 @@ def run(args):
                 if seq_now.index < len(demo_now["plan"]):
                     refill_label = f"{demo_now['plan'][seq_now.index][0]}/{seq_now.mode}"
             trace.next_tick(f"sim={sim_clock['last']:.2f} refill={refill_label} belt_occupied={model.occupied}")
+            if conveyor is not None:
+                # Play 뒤 첫 스텝에서 잰 표면 속도가 0 으로 돌아갔다(9/23 cc55ca7). 무엇이 쓰는지 모르니
+                # 매 틱 맞춰 둔다. 다시 쓴 수를 세어 앞 세 번과 주기마다 남긴다 — 계속 다시 쓰는데도
+                # 봉투가 안 가면 USD 쓰기가 PhysX 에 안 닿는다는 뜻이다(그때는 다른 길을 본다).
+                rewritten = conveyor.reassert()
+                if rewritten:
+                    state["belt_rewrites"] = state.get("belt_rewrites", 0) + 1
+                    if state["belt_rewrites"] <= 3 or belt_rewrite_log.hit():
+                        log(f"hospital_conveyor reassert bodies={rewritten} "
+                            f"times={state['belt_rewrites']} terminal={conveyor.readback()} "
+                            f"sim_s={sim_now():.2f}")
             if qr_faces:
                 # QR 면은 봉투를 따라간다(Cube gprim 아래에 넣지 않는다). 주차된 봉투는 안 움직이므로
                 # **쓰는 중인 봉투 + 방금 빠진 봉투**만, 그 중에서도 자세가 바뀐 것만 쓴다.

@@ -259,6 +259,35 @@ class HospitalConveyor:
             self._write(zero=True)
         self.running = False
 
+    def reassert(self):
+        """돌고 있어야 하는데 표면 속도가 0 이 된 몸체를 다시 쓴다. 다시 쓴 몸체 수를 돌려준다.
+
+        9/23 회차(cc55ca7): 그래프를 다 꺼도 `world.reset()` 뒤 첫 `world.step()` 에서 잰 표면 속도가
+        0 으로 돌아갔다(`after_reset_rewrite` (-0.5,0,0) → `after_first_step` (0,0,0)). 무엇이 0 을 쓰는지
+        아직 모른다. Play 뒤 USD 쓰기가 PhysX 에 닿는지도 모른다(I1 bbedd65 는 그래프가 켜진 회차였다).
+        그래서 **매 틱 맞춰 둔다** — 닿으면 벨트가 돌고, 안 닿으면 로그에 다시 쓴 수가 계속 남아 갈린다.
+        """
+        from pxr import Gf
+
+        if not (self.running and self.discovered):
+            return 0
+        written = 0
+        for path in self.bodies:
+            prim = self.stage.GetPrimAtPath(path)
+            if not (prim and prim.IsValid()):
+                continue
+            linear, angular = self.surfaces[path]
+            for attribute, want in ((ATTR_LINEAR, linear), (ATTR_ANGULAR, angular)):
+                attr = prim.GetAttribute(attribute)
+                if not attr:
+                    continue
+                value = attr.Get()
+                if value is None or any(abs(float(a) - float(b)) > 1e-6
+                                        for a, b in zip(value, want, strict=True)):
+                    attr.Set(Gf.Vec3f(*(float(v) for v in want)))
+                    written += 1
+        return written
+
     def readback(self):
         """끝 롤러의 표면 선속도(쓴 값이 아니라 읽은 값). 못 읽으면 None."""
         try:
