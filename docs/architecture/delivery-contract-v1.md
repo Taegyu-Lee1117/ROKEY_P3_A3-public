@@ -729,8 +729,7 @@ N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19]
 
 **왜.** 지금 `PickPouch` 는 보관함에 놓을 때 `target_slot = -1` 만 말한다. 어느 침상인지는 메시지에 없고,
 팔이 파라미터 `cabinet_frame` 한 값으로 정한다. 그래서 **한 회차에서 한 침상만** 내려놓을 수 있다.
-병원 주문 풀은 침상 열 곳이다(`order_pool.hospital.yaml`) — `ord-0002` 는 `bed_a2` 인데 팔은 `bed_a1/cabinet`
-에 놓는다. 9/23 데모는 `ord-0001`(bed_a1) 한 건으로 피했다(작전 결정 D1).
+병원 주문 풀은 침상 열 곳이다. 파일은 `order_pool.hospital.yaml` 이다. `ord-0002` 는 `bed_a2` 다. 팔은 `bed_a1/cabinet` 에 놓는다. 9/23 데모는 `ord-0001` 한 건으로 피했다. 침상은 bed_a1 이다. 작전 결정 D1 이다.
 
 **안.**
 

@@ -111,10 +111,7 @@ M0609 의 USD·URDF·Lula robot description YAML 은 [sim README 의 9/17 자산
 기동 1분 52초 중). 장면·계획 입력·계획 코드가 같으면 답이 같으므로, 다 푼 뒤 파일 하나로 저장하고 다음
 기동에서 읽는다. 순수 로직은 `plan_cache_file.py` 다(ROS 를 import 하지 않는다).
 
-- **키**(sha256 하나). 답을 바꾸는 것만 넣는다: `scene_signature(scene)` + `rail_select` + 칸마다 `cell_key`
-  + 계획 입력(seeds·params·tcp·link_boxes·home·home_rail·module_limits·관절 한계) + 계획 코드 네 파일
-  (`scene_v2`·`module_path`·`m0609_kinematics`·`pick_plan`)의 sha. 워크셀·씬 sha 는 inventory 를 거쳐
-  `scene_signature` 에 이미 들어 있다. 칸 고르기 `v2_seed` 는 **넣지 않는다** — 어느 칸을 고를지만 정하고
+- **키**는 sha256 하나다. 답을 바꾸는 것만 넣는다. `scene_signature(scene)` 이다. `rail_select` 다. 칸마다 `cell_key` 다. 계획 입력도 넣는다. seeds, params, tcp, link_boxes, home, home_rail, module_limits, 관절 한계다. 계획 코드 네 파일의 sha 도 넣는다. 파일은 `scene_v2`, `module_path`, `m0609_kinematics`, `pick_plan` 이다. 워크셀 sha 와 씬 sha 는 inventory 를 거쳐 `scene_signature` 에 이미 들어 있다. 칸 고르기 `v2_seed` 는 넣지 않는다. 어느 칸을 고를지만 정한다.
   칸의 계획은 바꾸지 않는다.
 - **자리**: `~/.cache/rokey_p3/plan_cache/<key>.pkl`. 파라미터 `plan_cache_dir` 이고 **빈 값이면 끈다**
   (그때 동작은 이 기능이 없던 때와 글자 그대로 같다). 저장소 밖이다 — 기계마다 다시 만들 수 있는 값이다.
