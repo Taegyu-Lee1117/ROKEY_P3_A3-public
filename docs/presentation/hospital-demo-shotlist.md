@@ -43,7 +43,7 @@
 
 | 결정 | 규칙 |
 | --- | --- |
-| 촬영 SHA | 후보 `f736213`(feat/demo-cameras = `626d69f` + 뷰 보정). 마1검증 초록 뒤. 골든-2 가 승격되면 그 위로 옮긴다 |
+| 촬영 SHA | **촬영 SHA-2 = `45223b7`**(골든-4 `aca8840` + 뷰 3파일, 데코 없음). 회차42 5/5 · touch 0 · rtf 0.698(#240 5802983288). 옛 후보 `f736213` 은 골든-1 기준이라 대체 |
 | 최고 속도 | **1.5 m/s 금지**(촬영 전). 1.0 m/s 로 찍는다 — `5a10c79` 에서 1.5 m/s 가 사이드테이블 touch 2 를 냈다 |
 | 단일 / 다중 PC | **단일 PC 로 찍는다.** 다중 PC 회차19 rtf 0.711 이 단일 골든 0.686 보다 0.025 좋았다 — 기준 0.1 미만(재범 결정 ⑤, [리하05](../reha/reha-05.md) B) |
 | 카메라 집기 | 영상은 **D455 QR 판독만** 보인다. 집기는 참값(재범 결정 ④) |
@@ -65,7 +65,7 @@
 캡처 파일 이름·sha256 을 #240 에 남긴다. 통과한 좌표는 `p3sim/views.py` 에 남기고, 그 SHA 로 여섯 회차를 돈다.
 
 검토표다. 캡처가 오면 채운다.
-촬영 SHA 는 `f736213` 이다. 세 바퀴다. 회차21 이다. 회차22 다. 회차23 이다.
+촬영 SHA 는 `f736213` 이다. 세 바퀴다. 회차21 이다. 회차22 다. 회차23 이다. **v3.1: 촬영 SHA 가 `45223b7`(SHA-2)로 바뀌었다.** 골든-4 에서 정차 자리가 옮겨져 `amr_chase` · `bed_a1` · `a1_pick` 셋은 `45223b7` 로 다시 찍는다(대기). `floor_top` 은 회차42 로 다시 찍었다.
 모두 boot_check OK 다. DELIVERED 다. touch 는 0 이다.
 rtf 는 0.663 이다. 0.672 다. 0.677 이다.
 촬영 뷰가 동작을 바꾸지 않는다는 증거다. 작전이다.
@@ -74,10 +74,10 @@ rtf 는 0.663 이다. 0.672 다. 0.677 이다.
 | --- | --- | --- | --- | --- | --- |
 | `m0609_shelf` | master02 | 캡처 회차(기동 00:5x) DELIVERED·touch 0·rtf 0.457. 캡처 파일·sha 보고되지 않았다 | 5798769352 | 대기 | |
 | `m0609_dispenser` | master02 | 캡처 회차(01:06:23) DELIVERED·touch 0·rtf 0.451. 캡처 파일·sha 보고되지 않았다 | 5798769352 | 대기 | |
-| `a1_pick` | master02 | 캡처 회차(01:17:42) DELIVERED·touch 0·rtf 0.451. 캡처 파일·sha 보고되지 않았다 | 5798769352 | 대기 | |
-| `amr_chase` | master01 | 회차21 `m1-film-f736213-21-amr_chase/still-isaac.png` `60b11373…f5c4`(full `d68098c5…7fb1`), DEPARTED+25 s | 5798534812 | 대기 | |
-| `bed_a1` | master01 | 회차22 `m1-film-f736213-22-bed_a1/still-isaac.png` `1f725ab3…c334`(full `024489d8…06a6`), POUCH_PLACED | 5798534812 | 대기 | |
-| `floor_top` | master01 | 회차23 `m1-film-f736213-23-floor_top/still-isaac.png` `8c25e7a4…ea1d`(full `c84e4cd2…eb3`), DEPARTED+40 s | 5798534812 | 대기 | 원문: AMR 이 작게 나온다 |
+| `a1_pick` | master02 | 캡처 회차(01:17:42) DELIVERED·touch 0·rtf 0.451. 캡처 파일·sha 보고되지 않았다 | 5798769352 | 대기 | **SHA-2 재캡처 대기**(골든-4 정차 자리 이동) |
+| `amr_chase` | master01 | 회차21 `m1-film-f736213-21-amr_chase/still-isaac.png` `60b11373…f5c4`(full `d68098c5…7fb1`), DEPARTED+25 s | 5798534812 | 대기 | **SHA-2 재캡처 대기**(골든-4 정차 자리 이동) |
+| `bed_a1` | master01 | 회차22 `m1-film-f736213-22-bed_a1/still-isaac.png` `1f725ab3…c334`(full `024489d8…06a6`), POUCH_PLACED | 5798534812 | 대기 | **SHA-2 재캡처 대기**(골든-4 정차 자리 이동) |
+| `floor_top` | master01 | **SHA-2 회차42** `m1-film-45223b7-42-floor_top/still-isaac.png` `731846f18eb3b14f…`(full `5081a87304f23140…`), DEPARTED+40 s. 녹화 `screen.mp4` `3f8f7fbe05a11c66…` | 5802983288 | 대기 | 원문: 건물 전체가 보이고 AMR 은 작다(회차23 과 같은 구도) |
 
 ## 4. 카메라 여섯
 
