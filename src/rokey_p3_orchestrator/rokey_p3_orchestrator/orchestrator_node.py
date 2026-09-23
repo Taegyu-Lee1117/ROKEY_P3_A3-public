@@ -535,6 +535,8 @@ class OrchestratorNode(Node):
         if seed['missing_lots']:
             # 현장 재고 파일이 카탈로그와 다른 로트를 쓴다. 그 로트는 약통 표에 없고, 확인은 선반 약통(cn-)으로 한다.
             self.get_logger().warning(f'재고 파일의 로트 중 카탈로그에 cn- ID 가 없는 것: {seed["missing_lots"]}')
+        if seed['unmatched_catalog']:
+            self.get_logger().warning(f'카탈로그 약통 중 재고 파일에 로트가 없어 뺀 것: {seed["unmatched_catalog"]}')
         path = self.get_parameter('pharmacy_db_path').value or ':memory:'
         db = pharmacy_db.PharmacyDb(path, seed)
         self.get_logger().info(f'약 DB 열림: {path} today={db.today} catalog={catalog_path}')
