@@ -252,6 +252,7 @@ def m0609_harness(nodes, monkeypatch, start):
     node._limits = tuple((-6.3, 6.3) for _ in range(6))
     node._waypoint_tolerance = 0.05
     node._waypoint_timeout = 5.0
+    node._state_gap_grace = 0.2      # 35fb28a: 상태 공백은 시한에서 뺀다(노드 기본값과 같다)
     node._refill_timeout = 30.0
     node._grasp_settle = 0.01
     node._release_settle = 0.01
