@@ -65,5 +65,6 @@
 | `adr/`, `rfc/` | 결정 이력, 제안 |
 | `templates/` | 문서 작성 틀 |
 | `reference/` | 강사·외부 자료. Markdown 만 추적 |
+| [`presentation/`](presentation/README.md) | 9/30 최종 발표 자료 — 점수표 대응표, 챌린지 리포트. 결정이 아니다 |
 
 문서를 추가하면 이 표에 같이 추가한다.
