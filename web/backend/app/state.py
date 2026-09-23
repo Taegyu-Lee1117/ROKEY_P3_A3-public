@@ -82,6 +82,8 @@ class WorldState:
         self.belt: dict[str, Any] | None = None
         self.cabinet: dict[str, Any] | None = None
         self.signals: dict[str, dict[str, Any]] = {}
+        # 로봇 자세(map 프레임). 실물은 TF map → <robot>/base_link, mock 은 dock 고정(`static`).
+        self.robots: dict[str, dict[str, Any]] = {}
         self.clock_sim_s: float | None = None
         self.clock_wall: datetime | None = None
         # request_id -> REQUEST_ACCEPTED.detail 파싱 결과 (없으면 None).
@@ -193,6 +195,33 @@ class WorldState:
 
     def note_signal(self, key: str, value: bool, wall: datetime) -> None:
         self.signals[key] = {"value": bool(value), "wall": wall}
+
+    def note_robot_pose(self, robot_id: str, pose: dict[str, float], wall: datetime, *,
+                        source: str = "tf", static: bool = False) -> None:
+        """`pose` = {x, y, yaw, [stamp]}(map, m·rad). `static` 이면 신선도를 따지지 않는다(mock 의 고정 자리).
+
+        **stamp 가 지난번과 같으면 새 정보가 아니다** — 받은 시각을 갱신하지 않는다. TF 버퍼는 마지막
+        변환을 계속 내주므로, 이걸 안 보면 TF 가 끊겨도(base_driver 가 죽어도) 자세가 늘 신선하게 보인다.
+        """
+        prev = self.robots.get(robot_id)
+        stamp = pose.get("stamp")
+        if stamp is not None and prev is not None and prev.get("stamp") == stamp:
+            return
+        self.robots[robot_id] = {"x": float(pose["x"]), "y": float(pose["y"]), "yaw": float(pose["yaw"]),
+                                 "stamp": stamp, "wall": wall, "source": source, "static": static}
+
+    def _robots(self, now: datetime) -> list[dict[str, Any]]:
+        out = []
+        for robot_id in sorted(self.robots):
+            r = self.robots[robot_id]
+            age = 0.0 if r["static"] else self._age(r["wall"], now)
+            out.append({"robot_id": robot_id, "x": r["x"], "y": r["y"], "yaw": r["yaw"], "frame": "map",
+                        "age_wall_s": age, "stale": age is not None and age > STALE_WALL_S,
+                        "source": r["source"],
+                        # 지금 향하는 구역. GoToZone goal 은 밖에서 안 보이고 이벤트에도 안 실린다 — 늘 null.
+                        # 목적지는 trip.destination_id 를 쓴다.
+                        "goal_zone": None})
+        return out
 
     def note_clock(self, sim_s: float, wall: datetime) -> None:
         self.clock_sim_s = float(sim_s)
@@ -450,6 +479,7 @@ class WorldState:
                 }
                 for key in SIGNAL_KEYS if key in self.signals
             },
+            "robots": self._robots(now),
             "cabinet": (None if (self.cabinet is None or not self.show_evaluator) else {
                 **{k: self.cabinet[k] for k in ("order_id", "cabinet_id", "present")},
                 "wall": iso(self.cabinet["wall"]),

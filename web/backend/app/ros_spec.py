@@ -51,6 +51,17 @@ SUBSCRIPTIONS: tuple[Sub, ...] = (
 )
 
 
+#: 로봇 자세는 구독이 아니라 TF 조회다(`ros_bridge` 의 타이머). map → <robot>/base_link, 이 주기로.
+#: 신선도 1.0 s(signals 와 같다) 안에 여러 번 오도록 5 Hz.
+ROBOT_POSE_PERIOD_S = 0.2
+MAP_FRAME = "map"
+
+
+def robot_base_frame(robot_id: str) -> str:
+    """계약 3절: `<robot>/base_link`(부모 `<robot>/odom`). fleet_node 와 같은 이름이다."""
+    return f"{robot_id}/base_link"
+
+
 def subscriptions(robot_id: str, *, show_evaluator: bool = False) -> list[Sub]:
     """이 실행에서 실제로 걸 구독 목록. `{robot}` 을 채우고 평가 토픽을 걸러 낸다."""
     return [sub._replace(topic=sub.topic.format(robot=robot_id))
@@ -75,6 +86,8 @@ def apply_update(state: Any, kind: str, payload: Any, wall: datetime) -> None:
         state.note_belt(payload, wall)
     elif kind == "signal":
         state.note_signal(payload["key"], payload["value"], wall)
+    elif kind == "robot_pose":
+        state.note_robot_pose(payload["robot_id"], payload["pose"], wall)
     elif kind == "cabinet":
         state.note_cabinet(payload["order_id"], payload["cabinet_id"],
                            payload["present"], wall)

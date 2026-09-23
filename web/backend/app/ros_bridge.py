@@ -41,6 +41,7 @@ from rokey_p3_interfaces.srv import Reset
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, sensor_qos
 
 from app.ros_convert import (
+    transform_to_pose,
     LOG_WARN,
     belt_state_to_dict,
     bool_value,
@@ -51,7 +52,7 @@ from app.ros_convert import (
     log_to_dict,
     order_status_to_dict,
 )
-from app.ros_spec import apply_update, subscriptions
+from app.ros_spec import MAP_FRAME, ROBOT_POSE_PERIOD_S, apply_update, robot_base_frame, subscriptions
 from app.state import WorldState
 
 SERVICE_WAIT_S = 5.0
@@ -84,7 +85,7 @@ class BridgeNode(Node):
 
     def __init__(self, submit: Callable[[str, Any], None], *,
                  robot_id: str = "amr_1", show_evaluator: bool = False,
-                 allow_commands: bool = False, context=None) -> None:
+                 allow_commands: bool = False, track_pose: bool = False, context=None) -> None:
         # **context 를 반드시 넘긴다.** 안 넘기면 전역 기본 컨텍스트를 쓰는데, 우리는
         # 전용 컨텍스트를 init 했으므로 "rclpy.init() has not been called" 로 죽는다.
         super().__init__("web_gateway", context=context)
@@ -96,6 +97,9 @@ class BridgeNode(Node):
             self.create_subscription(MSG_TYPES[sub.msg], sub.topic,
                                      self._callback(sub), profile)
 
+        if track_pose:
+            self._track_pose(robot_id)
+
         # 명령을 안 열었으면 클라이언트를 **만들지도 않는다.**
         self.reset_client = self.create_client(Reset, "/orchestrator/reset") \
             if allow_commands else None
@@ -103,6 +107,25 @@ class BridgeNode(Node):
         if allow_commands:
             from rclpy.action import ActionClient
             self.deliver_client = ActionClient(self, Deliver, "/deliver")
+
+    def _track_pose(self, robot_id: str) -> None:
+        """로봇 자세 — TF map → <robot>/base_link 를 주기적으로 조회한다(fleet_node 와 같은 방식).
+
+        `--map-file` 을 준 실행에서만 건다. 아직 TF 가 없으면(기동 직후) 조용히 건너뛴다 —
+        snapshot.robots 가 비거나 stale 이 된다.
+        """
+        from rclpy.time import Time
+        from tf2_ros import Buffer, TransformException, TransformListener
+        self._tf_buffer = Buffer()
+        self._tf_listener = TransformListener(self._tf_buffer, self)
+
+        def on_pose_timer():
+            try:
+                t = self._tf_buffer.lookup_transform(MAP_FRAME, robot_base_frame(robot_id), Time())
+            except TransformException:
+                return
+            self._submit("robot_pose", {"robot_id": robot_id, "pose": transform_to_pose(t)})
+        self.create_timer(ROBOT_POSE_PERIOD_S, on_pose_timer)
 
     def _callback(self, sub):
         """표 한 줄에 대한 콜백. 변환만 하고 넘긴다."""
@@ -129,11 +152,12 @@ class RosBridge:
 
     def __init__(self, state: WorldState, *, robot_id: str = "amr_1",
                  show_evaluator: bool = False, allow_commands: bool = False,
-                 on_change: Callable[[], None] | None = None) -> None:
+                 on_change: Callable[[], None] | None = None, track_pose: bool = False) -> None:
         self.state = state
         self.robot_id = robot_id
         self.show_evaluator = show_evaluator
         self.allow_commands = allow_commands
+        self.track_pose = track_pose
         self.on_change = on_change or (lambda: None)
         self.node: BridgeNode | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -150,7 +174,7 @@ class RosBridge:
         self.node = BridgeNode(self._submit, robot_id=self.robot_id,
                                show_evaluator=self.show_evaluator,
                                allow_commands=self.allow_commands,
-                               context=self._context)
+                               track_pose=self.track_pose, context=self._context)
         self._executor = SingleThreadedExecutor(context=self._context)
         self._executor.add_node(self.node)
         self._thread = threading.Thread(target=self._spin, name="ros-bridge", daemon=True)
