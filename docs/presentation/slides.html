@@ -311,7 +311,7 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
     <div class="col">
       <div class="phbox" style="height:250px">병원 씬 캡처 — 측정 중(#527 환경: 배치도)</div>
       <h3 style="margin-top:14px">병원 <span class="chip s-isaac">Isaac 확인 · 주행·컨베이어 단독</span></h3>
-      <p>병원 USD 위에 <b>병원 M0609 워크셀</b>(실측 JSON) · <b>씬 컨베이어</b>(표면 속도를 직접 써서 A1 롤러 끝까지) · <b>A1 옆 load 에서 합본 집기</b> · <b>Nav2</b>. 지도·zones·routes 는 USD 에서 뽑는다. 전 구간 한 바퀴는 리하 v0(14장) — <span class="chip s-unv">미통과</span></p>
+      <p>병원 USD 위에 <b>병원 M0609 워크셀</b>(실측 JSON) · <b>씬 컨베이어</b>(표면 속도를 직접 써서 A1 롤러 끝까지) · <b>A1 옆 load 에서 합본 집기</b> · <b>Nav2</b>. 지도·zones·routes 는 USD 에서 뽑는다. 전 구간 한 바퀴는 리하 v0(14장) — <span class="chip s-isaac">통과(두 장비)</span></p>
     </div>
   </div>
   <div class="src">근거: sim/standalone/pharmacy_stage.py · sim/scenes/hospital_navigationv1.usda · docs/runbooks/hospital-nav-l3.md · docs/practice/practice-30.md</div>
@@ -545,13 +545,13 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
       </g>
     </svg>
     <table>
-      <tr><th style="white-space:nowrap">단계</th><th>무엇을 도나</th><th>통과</th><th>상태(9/23 22:10)</th></tr>
-      <tr><td><b>v0</b></td><td>참값 센서로 전 구간 한 바퀴</td><td>DELIVERED, touch 0, 창 모드 녹화</td><td><span class="chip s-unv">미통과</span> 완주 0. 리하01(<code>3b76030</code>): 집기·주행·인증·복귀까지, 보충·내려놓기 끊김. 리하02(<code>232931c</code>): 조제 시한 초과. <b>넷 통과 다섯 회차</b>(<code>35fb28a</code>·<code>5cb6542</code> master01·<code>94f19fb</code>·+rail·<code>05339c9</code>) — 모듈 보충만 QR 판독 불가(가로보 가림 → 잡는 높이 +0.03, <code>f8eac1c</code> 대기)</td></tr>
+      <tr><th style="white-space:nowrap">단계</th><th>무엇을 도나</th><th>통과</th><th>상태(9/23 22:30)</th></tr>
+      <tr><td><b>v0</b></td><td>참값 센서로 전 구간 한 바퀴</td><td>DELIVERED, touch 0, 창 모드 녹화</td><td><span class="chip s-isaac">통과(두 장비)</span> 리하01(<code>3b76030</code>): 집기·주행·인증·복귀까지, 보충·내려놓기 끊김. 리하02(<code>232931c</code>): 조제 시한 초과. 넷 통과 다섯 회차(모듈 QR 가로보 가림) → <b><code>f8eac1c</code> 다섯 장면 5/5 — master02·master01 두 장비</b></td></tr>
       <tr><td><b>v1</b></td><td>카메라 인식(봉투·약통 QR) · 침상 열 곳 · 1350개 진열 · 시드 배치</td><td>v0 + 카메라로 집기·확인, 침상 임의 3곳</td><td><span class="chip s-none">미실행</span></td></tr>
       <tr><td><b>v2</b></td><td>주문 10건 연속(긴급 끼어듦·재보충) · 간호사 화면 · 평면도 · 촬영</td><td>10건 DELIVERED, 영상</td><td><span class="chip s-none">미실행</span></td></tr>
     </table>
     <p style="margin:0"><b>오늘 밤 확정 원인</b> — ① GPU 전력 80 W 상한(최대 78.5 W) ② <code>joint_states</code> 수신 공백 0.67–1.13 s 를 팔 시한으로 셌다(<code>35fb28a</code>) ③ 참값 센서가 세계 속도로 정지를 본다 — 병상에서 <code>speed=0.1056 &gt; 0.02</code> 로 보류 <span class="chip s-unv">수정 SHA 대기</span></p>
-    <p style="margin:0">회차 기록: <code>docs/reha/reha-NN.md</code> — 다섯 장면(② 보충·약통 QR · ③ A1 적재 · ④ 이동 · ⑤ 내려놓기 · ⑥ 복귀) 도달표. 통과 회차: <span class="ph">측정 중(#527 리하 v0)</span></p>
+    <p style="margin:0">회차 기록: <code>docs/reha/reha-NN.md</code> — 다섯 장면(② 보충·약통 QR · ③ A1 적재 · ④ 이동 · ⑤ 내려놓기 · ⑥ 복귀) 도달표. 통과 회차: <code>f8eac1c</code>(reha-02 H·I), 촬영 대표 master02 <code>clip-2.mkv</code></p>
   </div>
   <div class="src">근거: #576 · docs/reha/reha-01.md·reha-02.md · #240/5794286395·5794286637 · #553 커밋 35fb28a·232931c · docs/practice/simworld/practice-43.md·practice-44.md</div>
   <aside class="notes">구조는 9/23 확정: 빈월드 조제실을 옮기지 않고 병원 M0609 워크셀(실측 JSON), 씬 컨베이어는 참조 아래서 그래프가 안 돌아 표면 속도를 직접 쓴다(실습43, 34.58 s), 집기는 dock_1 이 아니라 A1 옆 load(yaw 0), 주행은 Nav2 + localization odom. v0 통과 전에는 "병원 전 구간이 돈다"고 말하지 않는다.</aside>
