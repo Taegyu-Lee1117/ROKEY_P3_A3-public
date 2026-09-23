@@ -388,6 +388,21 @@ class HospitalProfileTests(unittest.TestCase):
         self.assertIn('map:=/site/map.yaml', lines['nav'])
         self.assertIn('belt_timeout_s:=75', lines['stack'])
 
+    def test_without_a_workcell_layout_the_stage_is_hospital_full(self):
+        env = {k: v for k, v in self.ENV.items() if k != 'P3_WORKCELL_LAYOUT'}
+        out = run('cmds', env=env)
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        stage = self.lines(out)['stage']
+        self.assertIn('pharmacy_stage.py --preset hospital-full --base-usd ', stage)
+        self.assertNotIn('--workcell-layout', stage)
+        self.assertNotIn('--pouch-at-end', stage)
+
+    def test_pouch_at_end_is_passed_to_the_stage(self):
+        out = run('cmds', env={**self.ENV, 'P3_POUCH_AT_END': '1'})
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        self.assertIn(' --pouch-at-end', self.lines(out)['stage'])
+        self.assertRegex(run('env', env={**self.ENV, 'P3_POUCH_AT_END': '1'}).stdout, r'P3_POUCH_AT_END +1\n')
+
     def test_hospital_needs_the_combined_amr(self):
         out = run('cmds', env={k: v for k, v in self.ENV.items() if k != 'P3_AMR_COMBINED'})
         self.assertEqual(2, out.returncode, out.stdout + out.stderr)

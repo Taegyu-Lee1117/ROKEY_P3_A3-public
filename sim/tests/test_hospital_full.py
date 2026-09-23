@@ -107,6 +107,13 @@ class PresetArgumentTests(unittest.TestCase):
         args = STAGE.parse_args(["--preset", "hospital-full", *SITE, "--sim-sensors", "--order-pool", str(POOL)])
         self.assertEqual([], STAGE.validate(args))
 
+    def test_pouch_at_end_needs_the_hospital_run(self):
+        problems = " ".join(STAGE.validate(STAGE.parse_args(["--pouch-at-end"])))
+        self.assertIn("--pouch-at-end needs --hospital-full", problems)
+        args = STAGE.parse_args(["--preset", "hospital-full", *SITE, "--pouch-at-end"])
+        self.assertTrue(args.pouch_at_end)
+        self.assertEqual([], STAGE.validate(args))
+
     def test_our_belt_checks_do_not_apply(self):
         # 우리 벨트가 없다: 벽·출발 구간 검사가 병원 회차를 막으면 안 된다.
         args = STAGE.parse_args(["--preset", "hospital-full", *SITE, "--wall-x", "50", "--spawn-along", "0 9"])
@@ -230,6 +237,21 @@ class BeltEndTests(unittest.TestCase):
         self.assertAlmostEqual(0.124, gap, places=3)
         self.assertLess(gap, truth_sensors.BELT_END_RADIUS)
         self.assertTrue(truth_sensors.in_belt_end(SETTLED, (x, y)))
+
+    def test_pouch_at_end_lies_on_the_terminal_roller_inside_the_truth_zone(self):
+        # S3·S4 단독(--pouch-at-end): 봉투 발자국이 끝 롤러 윗면 안이고, 참값 센서가 보는 끝 구역 안이다.
+        belt_end = hospital_nav.pharmacy_frames()["belt_end"]
+        size = STAGE.DEFAULT_POUCH_SIZE
+        (x, y, z), yaw = STAGE.pouch_at_end_pose(belt_end, size, 0.0)
+        surface = hospital_nav.A1_TERMINAL_SURFACE
+        half_long, half_short = max(size[:2]) / 2, min(size[:2]) / 2
+        self.assertAlmostEqual(belt_end[3], yaw)                       # 긴 변이 나가는 방향(−y)
+        self.assertGreaterEqual(x - half_short, surface["min"][0])
+        self.assertLessEqual(x + half_short, surface["max"][0])
+        self.assertGreaterEqual(y - half_long, surface["min"][1])      # 가장자리에서 안쪽
+        self.assertLessEqual(y + half_long, surface["max"][1])
+        self.assertAlmostEqual(surface["max"][2] + size[2] / 2, z)
+        self.assertTrue(truth_sensors.in_belt_end((x, y, z), belt_end[:2]))
 
     def test_surface_matches_the_conveyor_module_terminal(self):
         self.assertTrue(hconv.TERMINAL.endswith("/ConveyorTrack_02/Rollers_01"))

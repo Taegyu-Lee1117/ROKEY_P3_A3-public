@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import itertools
 import json
+import math
 import os
 import sys
 import threading
@@ -92,6 +93,8 @@ DEFAULT_POUCH_SIZE = (0.10, 0.07, 0.01)
 # rail_drive is pinned to the f796210 value because the stronger default of 2b846f2 has not run in Isaac yet.
 VERIFIED_RAIL_DRIVE = [1e5, 1e4, 5e4]
 #: 병원 주행에서 끄는 복도 카트(씬 기준 상대 경로). 지도 생성의 --skip 과 같은 프림이다.
+#: --pouch-at-end: 봉투 반 길이 너머 안쪽 여유(m). 추정값이다 — 끝 롤러 위에 온전히 올라가게만 잡았다.
+POUCH_AT_END_BACKOFF = 0.05
 HOSPITAL_CORRIDOR_CART = "Environment/hospital/SM_SupplyCart_02a_28"
 
 PRESETS = {
@@ -306,6 +309,11 @@ def build_parser():
     parser.add_argument("--amr-start", type=float, nargs=2, default=None, metavar=("X", "Y"),
                         help="AMR 출발 자리(m, map). 기본값은 빈월드의 dock_1 이다")
     parser.add_argument("--no-room", action="store_true", help="belt only: skip shelf, dispenser, rail tracks, wall")
+    parser.add_argument("--pouch-at-end", action="store_true",
+                        help="병원(--hospital-full) S3·S4 단독 회차: 조제가 받아들여지면 봉투를 씬 컨베이어 "
+                             "출발점이 아니라 A1 끝 롤러 위(zones 의 pharmacy.belt_end 에서 봉투 반 길이 + 여유만큼 "
+                             "안쪽)에 놓는다. "
+                             "DISPENSED·POUCH_AT_END 는 그대로 흐른다. 놓는 자리는 임시값이다(재범 9/23)")
     parser.add_argument("--hospital-full", action="store_true",
                         help="병원 전체(#527): 우리 벽·벨트·적재 자리·배출구 상자를 만들지 않고, 봉투를 병원 씬 "
                              "컨베이어(표면 속도 직접 쓰기)로 창구 A1 끝 롤러까지 보낸다. zones·belt_end·보관함은 "
@@ -539,6 +547,16 @@ def parse_args(argv=None):
     return args
 
 
+def pouch_at_end_pose(belt_end, pouch_size, drop):
+    """--pouch-at-end 봉투 자세 ((x, y, z), yaw). belt_end = (x, y, z, yaw): 출구 가장자리 가운데·롤러 윗면·나가는 방향.
+
+    가장자리에서 봉투 반 길이 + POUCH_AT_END_BACKOFF 만큼 안쪽, 윗면 + 반높이 + drop. 긴 변을 나가는 방향에 맞춘다.
+    """
+    x, y, z, yaw = (float(v) for v in belt_end)
+    back = max(pouch_size[0], pouch_size[1]) / 2.0 + POUCH_AT_END_BACKOFF
+    return (x - math.cos(yaw) * back, y - math.sin(yaw) * back, z + pouch_size[2] / 2.0 + drop), yaw
+
+
 def hospital_full(args):
     """병원 전체 구성인가(--hospital-full, --preset hospital-full)."""
     return bool(getattr(args, "hospital_full", False))
@@ -688,6 +706,9 @@ def validate(args):
                         "the default is the empty world's dock")
     if hospital_full(args):
         problems += hospital_full_problems(args)
+    elif getattr(args, "pouch_at_end", False):
+        problems.append("--pouch-at-end needs --hospital-full (--preset hospital or hospital-full): "
+                        "it places the pouch at the hospital A1 roller end")
     if args.shelf_cols < 1 or args.shelf_rows < 1:
         problems.append("--shelf-cols and --shelf-rows must be at least 1")
     elif getattr(args, "scene", "v1") == "v1" and tuple(args.pick_cell) not in room(args)["cells"]:
@@ -1688,7 +1709,14 @@ def run(args):
 
         def spawn_pouch(order_id):
             index = state["spawned"]
-            if conveyor is not None:
+            if conveyor is not None and args.pouch_at_end:
+                # S3·S4 단독(재범 9/23): A1 끝 롤러 위에 바로 놓는다. belt_end 는 출구 가장자리·롤러 윗면이다
+                # (zones.hospital.yaml). 봉투 반 길이 + 여유만큼 안쪽에 놓고, 돌고 있는 롤러가 가장자리로 민다
+                # (탐침 02 가 그렇게 섰다). 봉투 긴 변을 나가는 방향에 맞춘다. 자리는 임시값이다.
+                position, world_yaw = pouch_at_end_pose(layout["hospital"]["belt_end"], args.pouch_size,
+                                                        args.spawn_drop)
+                along = lateral = yaw = 0.0
+            elif conveyor is not None:
                 # 병원: 잰 출발점(봉투 중심) + 작은 흔들기(추정값, hospital_conveyor.SPAWN_JITTER_*).
                 # 난수는 pouch.spawn_rng 와 같은 (seed, epoch, index) 규칙이다.
                 position, world_yaw = hconv.spawn_pose(args.seed, state["epoch"], index)
