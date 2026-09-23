@@ -88,15 +88,14 @@ python3 tools/hospital_orders.py --web http://127.0.0.1:8000 --dry-run          
 python3 tools/hospital_orders.py --web http://127.0.0.1:8000 --out $HOME/p3_demo_logs/orders-$(date +%H%M%S)
 ```
 
-- 계획(기본): 1인 `ord-0001` → **긴급 `ord-0002` 끼어듦** → 1인 0003·0004 → **병실 묶음 C2(0005·0006·0007)** → 1인 0008·0009·0010.
+- 계획(기본)이다. 1인은 `ord-0001` 이다. 그다음 **긴급 `ord-0002` 가 끼어든다.** 1인은 0003 과 0004 다. **병실 묶음 C2** 는 0005, 0006, 0007 이다. 1인은 0008, 0009, 0010 이다.
   `--urgent-after N`(긴급 자리), `--batch`(묶음 주문, 빈 값이면 묶음 없음)로 바꾼다.
-- 보내기 전에 막는 것: 풀에 없거나 **이미 쓴 주문**(리셋하고 다시), 한 병실이 아닌 묶음, 10건이 아닌 계획 → exit 2.
+- 보내기 전에 막는다. 풀에 없는 주문이다. **이미 쓴 주문**이다. 리셋하고 다시 넣는다. 한 병실이 아닌 묶음이다. 10건이 아닌 계획이다. 그러면 exit 2 다.
 - 트립이 끝날 때마다 다음을 보낸다. `refill_in_progress`·`trip_in_progress`·`barrier_running`·`insufficient_stock` 은 기다렸다 다시 보낸다.
-- 판정: 10건 모두 `delivered` 면 PASS(exit 0). `--out` 에 `orders.jsonl`·`requests.jsonl`·`summary.md`(주문별 대기 wall s·배송 sim s,
-  요청별 재시도·트립 sim s).
-- 9/23 스텁 스택(main `471c77c` 빌드, 발행기 끔)에서 **PASS 10/10**, 1인 트립 6.7 sim s, 병실 묶음 15.0 sim s.
+- 판정이다. 10건 모두 `delivered` 면 PASS 다. exit 0 이다. `--out` 에 `orders.jsonl`, `requests.jsonl`, `summary.md` 가 있다. 주문별 대기 wall s 와 배송 sim s 다. 요청별 재시도와 트립 sim s 다.
+- 9/23 스텁 스택이다. main `471c77c` 빌드다. 발행기는 꺼져 있다. **PASS 10/10** 이다. 1인 트립은 6.7 sim s 다. 병실 묶음은 15.0 sim s 다.
 - **Isaac 실물에서는 아직 `bed_a1` 밖 침상이 막힐 공산이 크다.** 병원 팔 params 의 `cabinet_frame` 이 `bed_a1/cabinet` 하나로
-  고정이고 보관함 놓기(`PickPouch`, `target_slot -1`) goal 에 구역이 없다(`arm_node.py`). 위 "다른 침상은 미확정" 과 같은 문제다.
+  고정이다. 보관함 놓기 goal 에 구역이 없다. `PickPouch` 다. `target_slot` 은 -1 이다. `arm_node.py` 다. 위 "다른 침상은 미확정" 과 같은 문제다.
   작전 결정(9/23): `PickPouch` goal 에 `zone_id` 를 넣고(계약 10.1) 오케스트레이터가 정거장 구역을 채운다 — 시뮬통합
   `79c9934`(feat/place-zone-id). **v2 는 그 커밋이 들어간 트리에서 돌린다.** 그 트리의 스텁 스택에서도 **PASS 10/10**(9/23).
   이 도구는 웹만 부르므로 그 변경에 맞춰 고칠 것이 없다.
