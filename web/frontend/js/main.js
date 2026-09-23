@@ -162,6 +162,11 @@ const REJECT_HINT = {
   bad_destination: (d) => d && d.destination_id
     ? `destination_id "${d.destination_id}" 의 모양이 맞지 않습니다.`
     : 'destination_id 모양이 맞지 않습니다.',
+  // 병실 묶음(2)은 한 병실 침상만 돈다. 기다려서는 안 풀리고 입력을 고쳐야 한다.
+  mixed_rooms: (d) => {
+    const rooms = d && Array.isArray(d.rooms) ? d.rooms.map((r) => `${r.room} ${(r.order_ids || []).join('·')}`) : [];
+    return `병실 묶음은 한 병실만 돕니다${rooms.length ? ` (${rooms.join(' / ')})` : ''}. 모드를 3 · 병동 묶음으로 바꾸거나 한 병실 주문만 고르세요.`;
+  },
   unknown_or_used_order: (d) => d && d.order_id
     ? `${d.order_id} 은 풀에 없거나 이미 쓴 주문입니다. 목록을 다시 받았습니다.`
     : '풀에 없거나 이미 쓴 주문입니다. 목록을 다시 받았습니다.',
@@ -265,18 +270,73 @@ function renderPool() {
   }));
 }
 
+/** 고른 주문들의 침상. **풀 순서**로 늘어놓는다 — 체크한 순서가 아니다.
+ *  같은 주문을 고르면 누가 어떤 순서로 눌렀든 같은 목적지가 채워지게 하려는 것이다. */
+function selectedBeds() {
+  const orders = pool ? pool.orders : [];
+  return [...new Set(orders.filter((o) => selected.has(o.orderId) && o.bed).map((o) => o.bed))];
+}
+
+/** 병실 묶음(2)인데 고른 주문들의 병상이 두 병실 이상인가. 병실은 서버가 준 `group` 으로만 안다.
+ *  한 병상이라도 병실을 모르면 판정하지 않는다(null) — 서버가 mixed_rooms 로 말해 준다. */
+function mixedRooms() {
+  if (!destinations) return null;
+  const byId = new Map(destinations.destinations.map((d) => [d.destinationId, d]));
+  const groups = new Set();
+  for (const bed of selectedBeds()) {
+    const d = byId.get(bed);
+    if (!d || d.group === null) return null;
+    groups.add(d.groupLabel || d.group);
+  }
+  return groups.size > 1 ? [...groups] : null;
+}
+
 /** 고른 주문의 침상을 목적지에 채워 둔다. 사람이 직접 고친 뒤에는 건드리지 않는다.
- *  1인·긴급은 어차피 서버가 풀의 침상으로 덮어쓰지만, 묶음은 이 값이 그대로 쓰인다. */
+ *  1인·긴급은 어차피 서버가 풀의 침상으로 덮어쓰지만, 묶음은 이 값이 그대로 쓰인다.
+ *  침상이 갈리면 **첫 주문의 침상**을 채우고 안내 줄이 그 사실을 말한다. 예전에는 빈 칸으로
+ *  두었는데, 그러면 보내기가 "destination_id 을(를) 채워야 합니다" 로 막혀 확정 대본의 묶음
+ *  (ord-0003 bed_b1 + ord-0004 bed_b2)이 화면에서 안 나갔다(9/19 WEB-3). */
 function autofillDestination() {
   if (destTouched) return;
-  const field = $('f-destination');
-  if (!selected.size) { field.value = ''; return; }
+  const beds = selectedBeds();
+  $('f-destination').value = beds.length ? beds[0] : '';
+}
 
-  const byId = new Map((pool ? pool.orders : []).map((o) => [o.orderId, o]));
-  const beds = [...selected].map((id) => (byId.get(id) || {}).bed).filter(Boolean);
-  // 고른 것들의 침상이 하나로 모이면 그걸 쓴다. 갈리면 사람이 정해야 한다(묶음 목적지).
-  const uniq = [...new Set(beds)];
-  field.value = uniq.length === 1 ? uniq[0] : '';
+/** 목적지 후보를 병동·병실별로 묶어 버튼으로 늘어놓는다. 누르면 목적지 칸에 들어간다.
+ *  묶음 키·이름표는 서버가 준다(`group`·`group_label`·`label`). 안 주면 kind 로 묶고
+ *  ID 를 그대로 쓴다. 칸 자체는 그대로 두어 후보에 없는 값도 칠 수 있다(§7.4 — 검증이 아니다). */
+const KIND_LABEL = { bed: '병상', room: '병실', ward: '병동', station: '스테이션' };
+
+function renderDestPicker() {
+  const root = $('dest-picker');
+  if (!destinations || !destinations.destinations.length) return replace(root, []);
+
+  const value = $('f-destination').value.trim();
+  const beds = new Set(selectedBeds());
+  const groups = new Map(); // 서버가 준 순서를 지킨다
+  for (const d of destinations.destinations) {
+    const key = d.group !== null ? `g:${d.group}` : `k:${d.kind}`;
+    if (!groups.has(key)) groups.set(key, { label: d.groupLabel || KIND_LABEL[d.kind] || d.kind || '기타', items: [] });
+    groups.get(key).items.push(d);
+  }
+
+  replace(root, [...groups.values()].map((g) => el('div', { class: 'dest-group' }, [
+    el('span', { class: 'dest-group-label', text: g.label }),
+    el('div', { class: 'dest-chips' }, g.items.map((d) => el('button', {
+      type: 'button',
+      class: 'dest-chip'
+        + (d.destinationId === value ? ' is-selected' : '')
+        + (beds.has(d.destinationId) ? ' is-order-bed' : ''),
+      title: d.label ? `${d.label} (${d.destinationId})` : d.destinationId,
+      'aria-pressed': d.destinationId === value ? 'true' : 'false',
+      text: d.label || d.destinationId,
+      onclick: () => {
+        $('f-destination').value = d.destinationId;
+        destTouched = true;
+        updateSubmitState();
+      },
+    }))),
+  ])));
 }
 
 function updateSubmitState() {
@@ -296,19 +356,21 @@ function updateSubmitState() {
   // 미리 띄웠는데, 그건 서버 규칙을 화면에 복사한 것이었다(같은 규칙이 두 곳에 있으면
   // 어긋난다). 서버가 `refill_in_progress` + `detail.item_id` 로 정확히 말해 주므로
   // 누른 뒤 그 답을 그대로 보여 주는 쪽이 맞다. 조제기 패널에 PAUSED·보충 중이 이미 떠 있다.
-  $('request-submit').disabled = n === 0 || !!blocked;
+  // 병실이 섞인 병실 묶음은 서버가 400 mixed_rooms 로 거부한다. 입력을 고쳐야 풀리므로 미리 막는다.
+  const mixed = mode === 2 ? mixedRooms() : null;
+  $('request-submit').disabled = n === 0 || !!blocked || !!mixed;
   const note = $('request-note');
   note.textContent = blocked
     || (n === 0 ? '주문을 하나 이상 고르세요'
       : n === 1 ? '1건 — 단건 요청' : `${n}건 — 묶음 요청`);
   note.className = 'dialog-note';
-  updateDestinationHint(mode, n);
+  updateDestinationHint(mode, n, mixed);
 }
 
 /** 목적지 칸 아래 안내.
  *  - 1인(0)·긴급(1) 은 서버가 풀의 환자→침상 매핑으로 덮어쓴다. 보낸 값과 다를 수 있다.
  *  - 후보 목록(GET /api/destinations)에 없는 값도 **수락된다**. 검증이 아니라 경고만 한다. */
-function updateDestinationHint(mode, count) {
+function updateDestinationHint(mode, count, mixed = null) {
   const hint = $('dest-hint');
   const value = $('f-destination').value.trim();
   const overridden = count > 0 && (mode === 0 || mode === 1);
@@ -317,14 +379,22 @@ function updateDestinationHint(mode, count) {
     ? destinations.destinations.some((d) => d.destinationId === value)
     : true; // 목록을 못 받았으면 경고하지 않는다
 
+  // 묶음인데 침상이 갈리고 사람이 아직 안 골랐다 — 채워 둔 값은 첫 주문의 침상이다.
+  const beds = selectedBeds();
+  const split = count > 1 && beds.length > 1 && !destTouched;
+
   const parts = [];
-  if (!value && count > 1) parts.push('고른 주문들의 침상이 갈립니다 — 묶음 목적지를 직접 정하세요');
+  // 트립 중 잠김 문구에 가려지지 않게 이 줄에 적는다. 보내기는 updateSubmitState 가 막는다.
+  if (mixed) parts.push(`병실 묶음은 한 병실만 돕니다 — 고른 주문이 ${mixed.join(', ')} 에 걸쳐 있습니다. 3 · 병동 묶음으로 바꾸거나 한 병실 주문만 고르세요`);
+  if (split) parts.push(`고른 주문들의 침상이 갈립니다(${beds.join(', ')}) — 첫 주문의 침상 ${beds[0]} 을 채웠습니다. 다른 곳이면 아래에서 고르세요`);
+  else if (!value && count > 1) parts.push('묶음 목적지를 아래에서 고르세요');
   if (overridden) parts.push('1인·긴급은 서버가 주문 풀의 침상으로 덮어씁니다');
   if (value && !known) parts.push(`후보 목록에 없는 목적지입니다 — 수락은 되지만 실물에서 GoToZone 이 거부해 HOLD_RETURN 으로 끝날 수 있습니다`);
 
   hint.hidden = !parts.length;
-  hint.className = 'dialog-hint' + ((value && !known) || (!value && count > 1) ? ' is-warn' : '');
+  hint.className = 'dialog-hint' + (mixed || (value && !known) || split || (!value && count > 1) ? ' is-warn' : '');
   hint.textContent = parts.join(' · ');
+  renderDestPicker();
 }
 
 function showRequestError(text) {
@@ -333,12 +403,19 @@ function showRequestError(text) {
   box.hidden = !text;
 }
 
-async function openRequestDialog() {
+/** 요청 창 입력을 처음으로 되돌린다. **보내기가 수락됐을 때만** 부른다 —
+ *  취소·Esc 로 닫았다 다시 열면 고른 주문·모드·목적지·request_id 가 그대로 남는다.
+ *  예전에는 열 때마다 지워서, 주문을 잘못 골라 닫았다 열면 목적지를 다시 쳐야 했다. */
+function resetRequestForm() {
   selected.clear();
   destTouched = false;
   $('f-destination').value = '';
+  $('f-request-id').value = '';
+}
+
+async function openRequestDialog() {
   showRequestError('');
-  $('f-request-id').value = suggestRequestId();
+  if (!$('f-request-id').value.trim()) $('f-request-id').value = suggestRequestId();
   renderModeSelect();
   updateSubmitState();
   renderPool();
@@ -354,8 +431,15 @@ async function openRequestDialog() {
   destinations = destRes.status === 'fulfilled' ? destRes.value : null;
   if (destinations) {
     replace($('dest-list'), destinations.destinations.map((d) =>
-      el('option', { value: d.destinationId, label: d.kind })));
+      el('option', { value: d.destinationId, label: d.label || d.kind })));
   }
+
+  // 남겨 둔 선택 가운데 그사이 쓰였거나 풀에서 사라진 주문은 뺀다.
+  // 빠진 게 있으면 모드 선택지(1건/여러 건)와 채워 둔 목적지도 다시 맞춘다.
+  const live = new Set(pool.orders.filter((o) => !o.used).map((o) => o.orderId));
+  const before = selected.size;
+  for (const id of [...selected]) if (!live.has(id)) selected.delete(id);
+  if (selected.size !== before) { renderModeSelect(); autofillDestination(); }
 
   renderPool();
   updateSubmitState();
@@ -412,6 +496,7 @@ function wireCommands() {
     }
 
     if (r.ok) {
+      resetRequestForm();
       $('request-dialog').close();
       // 서버가 목적지를 덮어썼으면 그 사실을 알린다 — 보낸 값과 다를 수 있다.
       const changed = r.appliedDestinationId && r.appliedDestinationId !== req.destination_id;

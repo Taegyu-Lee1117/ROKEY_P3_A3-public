@@ -484,6 +484,13 @@ export async function fetchDestinations() {
     destinations: arr(d.destinations).map((x) => ({
       destinationId: str(x.destination_id),
       kind: str(x.kind),
+      // 병동·병실 묶음과 이름표. 서버가 안 주면 null — 화면은 kind 로 묶고 ID 를 그대로 쓴다.
+      // ID 모양(bed_a1 → A)을 화면이 해석하지 않는다. 규칙은 서버 한 곳에만 둔다.
+      group: typeof x.group === 'string' && x.group ? x.group : null,
+      groupLabel: typeof x.group_label === 'string' && x.group_label ? x.group_label : null,
+      label: typeof x.label === 'string' && x.label ? x.label : null,
+      ward: typeof x.ward === 'string' && x.ward ? x.ward : null,
+      wardLabel: typeof x.ward_label === 'string' && x.ward_label ? x.ward_label : null,
     })),
   };
 }
