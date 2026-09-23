@@ -39,7 +39,7 @@
 | `terminal_states.py` / `OrderStatus.msg` | 주문 종료 상태의 문자열 이름과 ROS 메시지의 숫자 코드를 정의한다. `terminal_states.py` 에는 `is_terminal()`·`trip_succeeded()` 보조 함수도 있다 | 아니요 |
 | `trip_fsm.py` / `orchestrator_node.py` | AMR별 트립 상태(`IDLE`, `DISPATCHING`, `TRANSIT` 등), epoch, 진행 중인 명령·주문을 실행 중 메모리에서 관리하고 ROS 액션·토픽으로 진행한다 | 아니요 |
 | `config/order_pool.yaml` / `config/dispenser.yaml` | 합성 주문 목록과 조제기 초기 재고·보충 선반을 입력한다. 종료 상태 코드나 실행 중 주문별 상태를 저장하지 않는다 | 아니요 |
-| `config/pharmacy_catalog.yaml` | 약 DB 시드(약 마스터, 약통 `cn-` ID·입고일, 모듈 `md-`, 만료 기준일 `today`). 약통의 약품·유통기한·수량·위치는 `dispenser.yaml` 이 원본이고, 거기 있는 약통에는 회수 표시(`status: recalled`)만 더할 수 있다. `dispenser.yaml` 에 없는 약통만 `item_id`·`expiry`·`count`·`location`·`status` 를 적는다. 틀린 시드(형식·중복·빈 로트·모르는 약품·출처 약통과 약품 불일치 등)는 `CatalogError` 로 기동을 거부한다 | 아니요 |
+| `config/pharmacy_catalog.yaml` | 약 DB 시드(약 마스터, 약통 `cn-` ID·입고일, 모듈 `md-`, 만료 기준일 `today`). 약통의 약품·유통기한·수량·위치는 `dispenser.yaml` 이 원본이고, 거기 있는 약통에는 회수 표시(`status: recalled`)만 더할 수 있다. `dispenser.yaml` 에 없는 약통만 `item_id`·`expiry`·`count`·`location`·`status` 를 적는다. 틀린 시드(형식·중복·빈 로트·모르는 약품·출처 약통과 약품 불일치 등)는 `CatalogError` 로 기동을 거부한다. 선반 16칸 약통은 `cn-0101..0116`(위치 `shelf:<칸>`, `floor_right/r0c1` 만료)이다 | 아니요 |
 | `status_view.py` / `status_monitor` | 수신한 토픽으로 화면용 상태를 메모리에 모은다. 트립 단계는 이벤트로 추정하며 FSM 내부 상태를 읽지 않는다 | 아니요 |
 | `event_logger` 의 run별 `*.jsonl`·`meta.json` | 받은 이벤트·주문 상태·보관함 관측, 주문별 평가 판정, run 요약을 남긴다. 사람이 실행을 확인하고 지표·증거를 검토할 때 쓴다 | 아니요 |
 | Isaac ↔ ROS 어댑터의 JSON | `std_msgs/String` 토픽에 싣는 메시지 형식이다. 파일 저장 방식이 아니다 | 해당 없음 |
@@ -220,7 +220,7 @@ ROS 를 import 하지 않는다. 시각 인자 `wall` 은 수신 쪽 monotonic �
 | --- | --- | --- |
 | `robot_id` | `amr_1` | 액션·상태 토픽의 네임스페이스 |
 | `order_pool_file` | 빈 값 | 비우면 share 의 `config/order_pool.yaml` |
-| `pharmacy_db` | `false` | 켜면 약 DB 를 열고 `/orchestrator/check_container`(`CheckContainer`)를 낸다. 시드가 틀리면 기동 거부 |
+| `pharmacy_db` | `false` | 켜면 약 DB 를 열고 `/orchestrator/check_container`(`CheckContainer`)를 낸다. 시드가 틀리면 기동 거부. 재고 파일(`dispenser_file`)과 카탈로그의 로트가 어긋나면 거부하지 않고 경고한다(현장 재고 파일, 계약 2.1) |
 | `pharmacy_catalog_file` | 빈 값 | 비우면 share 의 `config/pharmacy_catalog.yaml` |
 | `pharmacy_db_path` | 빈 값 | sqlite 파일. 비우면 메모리 |
 | `pharmacy_today` | 빈 값 | 만료 기준일. 비우면 카탈로그의 `today` |
