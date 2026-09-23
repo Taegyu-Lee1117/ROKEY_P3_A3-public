@@ -287,7 +287,7 @@ def build_parser():
                              "The suction TCP moves to the asset tip unless --ur5-tcp-offset is given. "
                              "Uses --camera-resolution/--camera-max-hz. Off by default")
     parser.add_argument("--amr-lidar", action="store_true",
-                        help="with --amr --amr-combined, add an RTX 2D lidar on the front bumper and publish "
+                        help="with --amr --amr-combined, add an RTX 2D lidar between the base panels and publish "
                              "/amr_1/scan (LaserScan, frame amr_1/lidar_link) for AMCL and the Nav2 costmaps. "
                              "Off by default (the waypoints backend does not need it)")
     parser.add_argument("--amr-lidar-mount", type=float, nargs=3, default=None, metavar=("X", "Y", "Z"),

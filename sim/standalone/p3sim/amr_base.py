@@ -503,10 +503,13 @@ def build_tray_on_base(stage, root, layout_module, log=print):
 
 
 #: 2D 라이다(Nav2 트랙, 9/23). 합본 자산에는 라이다가 없다(#408 6.5절) — 우리가 붙인다.
-#: 자리: `base_link` 로컬. 앞 범퍼(몸체 앞끝 0.466 바로 앞) 높이 0.20 — 윗면(0.301)에는 트레이(x −0.18…0.44)와
-#: 팔 받침이 있어 달 자리가 없고, 실물 Ridgeback 도 앞 범퍼 안에 라이다가 있다. 뒤쪽 반은 자기 몸체에 가린다.
-#: 스캔 높이(월드)는 0.20 + 지면 띄움 ≈ 0.25 m — 지도(usd_occupancy_map, z 0.10–1.80 띠)가 그 높이를 포함한다.
-LIDAR_MOUNT_LOCAL = (0.48, 0.0, 0.20)
+#: 자리: `base_link` 로컬. 하판과 상판 사이 (0.43, 0, 0.25). 원본 자산의
+#: `/base_link/visuals/mesh_0` 가 이 높이의 자기 몸체 반사를 만들므로 라이다 사용 시 그 시각 메시만 숨긴다.
+#: `/base_link/collisions/mesh_0` 는 별도 프림이며 PhysX 접촉을 위해 그대로 둔다.
+#: 월드 스캔 높이는 약 0.306 m. 단일 2D 평면 밖 장애물은 별도 검증이 필요하다.
+LIDAR_MOUNT_LOCAL = (0.43, 0.0, 0.25)
+LIDAR_OCCLUDING_VISUAL = "base_link/visuals/mesh_0"
+LIDAR_CHASSIS_COLLISION = "base_link/collisions/mesh_0"
 #: Isaac 5.1 RTX 라이다 2D 설정(공식 튜토리얼 tutorial_ros2_rtx_lidar — LaserScan 은 2D 설정에서만,
 #: **한 바퀴를 다 돌아야** 한 번 나온다). 태규님 ~/test_amr 도 RTX 2D 였다(#459).
 LIDAR_CONFIG = "Example_Rotary_2D"
@@ -517,6 +520,25 @@ LIDAR_TOPIC = "scan"
 
 def lidar_prim_path(root):
     return f"{root}/{DECK_PARENT_LINK}/{LIDAR_FRAME}"
+
+
+def hide_lidar_occluding_visual(stage, root, log=print):
+    """RTX 2D 광선을 가리는 차체 시각 mesh_0만 숨긴다. 별도 PhysX 충돌체는 유지한다.
+
+    기대한 Isaac 5.1 Ridgeback 구조가 아니면 조용히 진행하지 않는다. 외부 USD 파일은 수정하지 않는다.
+    """
+    from pxr import UsdGeom, UsdPhysics
+
+    visual_path = f"{root}/{LIDAR_OCCLUDING_VISUAL}"
+    collision_path = f"{root}/{LIDAR_CHASSIS_COLLISION}"
+    visual = stage.GetPrimAtPath(visual_path)
+    collision = stage.GetPrimAtPath(collision_path)
+    if not visual.IsValid() or not visual.IsA(UsdGeom.Mesh) or visual.HasAPI(UsdPhysics.CollisionAPI):
+        raise RuntimeError(f"lidar visual mesh mismatch: {visual_path} (must be a visual-only Mesh)")
+    if not collision.IsValid() or not collision.HasAPI(UsdPhysics.CollisionAPI):
+        raise RuntimeError(f"lidar chassis collider missing: {collision_path}")
+    UsdGeom.Imageable(visual).MakeInvisible()
+    log(f"amr lidar self-occlusion mask={visual_path} collider_preserved={collision_path}")
 
 
 def add_lidar(stage, root, graph_path, mount=LIDAR_MOUNT_LOCAL, config=LIDAR_CONFIG, namespace="/amr_1",
@@ -534,6 +556,8 @@ def add_lidar(stage, root, graph_path, mount=LIDAR_MOUNT_LOCAL, config=LIDAR_CON
     path = lidar_prim_path(root)
     if not stage.GetPrimAtPath(f"{root}/{DECK_PARENT_LINK}").IsValid():
         raise RuntimeError(f"lidar parent {root}/{DECK_PARENT_LINK} is not valid")
+    if tuple(mount) == LIDAR_MOUNT_LOCAL:
+        hide_lidar_occluding_visual(stage, root, log)
     _ok, sensor = omni.kit.commands.execute(
         "IsaacSensorCreateRtxLidar", path=path, parent=None, config=config,
         translation=Gf.Vec3d(*mount), orientation=Gf.Quatd(1.0, 0.0, 0.0, 0.0))
