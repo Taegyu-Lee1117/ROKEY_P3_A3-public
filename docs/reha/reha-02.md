@@ -1,4 +1,4 @@
-# 리하02 — 병원 전 구간 v0, `232931c` · `35fb28a` · `5cb6542` · `94f19fb`
+# 리하02 — 병원 전 구간 v0, `232931c` · `35fb28a` · `5cb6542` · `94f19fb` · `05339c9`
 
 > 원문은 아직 #240 에 없다. 이 기록은 작전 세션의 요약(2026-09-23 21:04 KST 수신)만 옮겼다. 원문이 올라오면 그 줄로 채우고 댓글 ID 를 적는다.
 > 요약에 없는 칸은 **보고되지 않았다**. 칸 규칙은 [README](README.md)에 있다.
@@ -102,13 +102,48 @@
 - rtf 0.354 · loop_hz 20.96 · loop stall 5.
 - 녹화·`/orders/status` 보고되지 않았다.
 
+## F — `94f19fb` + `--rail-drive 1e5 1e4 5e4` master02: 레일 드라이브 대조
+
+원문: #240 [5795175482](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5795175482)(2026-09-23 21:51 KST). 폴더 `~/markle_tmp/m2-hf-full-94f19fb-rail/`, SHA256SUMS `1a7a54ea57c7`. E 와 같은 SHA 에 M0609 레일 드라이브 값만 바꿨다(`rail drive joint=rail_x stiffness=1e+05 damping=1e+04 max_force=5e+04`).
+
+| 장면 | 도달 | 원문(sim s) |
+| --- | --- | --- |
+| ② 보충·약통 QR | **부분** | 원통 `REFILL_DONE` 42.07. 모듈 unreadable 그대로 |
+| ③ A1 적재 | **예** | `POUCH_PICKED` 58.45 |
+| ④ 이동 | **예** | 원문에 도착 시각 없음 |
+| ⑤ 내려놓기 | **예** | `AUTH_OK` · `POUCH_PLACED` 134.42 · `CABINET_LOCKED` |
+| ⑥ 복귀 | **예** | `DOCKED` 184.77 |
+
+| 지표 | E(`94f19fb`) | F(+ rail-drive) |
+| --- | ---: | ---: |
+| loop stall | 5 | **0** |
+| rtf | 0.354 | 0.386 |
+| loop_hz | 20.96 | 22.84 |
+
+- rail 목표 대비 위치·`rail_overlap` 줄은 로그에 없다(**미측정**).
+- 게시자: M0609 레일 드라이브 강성이 물리 스텝을 멈추게 한다는 최적화 단서가 맞았다. 9/17 검증 값으로 stall 0. 병원 preset 기본으로 바꾼다(시뮬통합 카드 PR, SHA 대기).
+
+## G — `05339c9` master02(feat/hospital-full-2): 넷 통과, 모듈 QR 확대 재판독은 효과 없음
+
+원문: #240 [5795355277](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5795355277)(2026-09-23 22:04 KST). 폴더 `~/markle_tmp/m2-hf-full-05339c9/`, SHA256SUMS `58a5f2b60994`(모듈 때 손 카메라 캡처 포함).
+
+| 장면 | 도달 | 원문(sim s) |
+| --- | --- | --- |
+| ② 보충·약통 QR | **부분** | 원통 `cn-0208` 장착 허용 · `REFILL_DONE` 41.40. 모듈 `container_refused - cell=shelf_68/r0c1 reason=unreadable`, shelf_70/r0c0 도 같음. `'키워서 읽었다'` 줄 없음. 모듈 `REFILL_DONE` 없음, M0609 touch 0 |
+| ③ A1 적재 | **예** | `POUCH_PICKED` 56.87, suction 0.0152(참값 기준 0.01 을 넘는다 — "붙었지만 걸림" 구간) |
+| ④ 이동 | **예** | 원문에 도착 시각 없음 |
+| ⑤ 내려놓기 | **예** | `AUTH_OK` · `POUCH_PLACED` 164.92 · `CABINET_LOCKED` |
+| ⑥ 복귀 | **예** | `DOCKED` 245.73 |
+
+- `speed_governor` 줄 1개 — 코스트맵 미수신 의심(시뮬통합 확인 중, 게시자).
+
 ## 모듈 약통 QR 판독 불가 — 원인과 결정
 
 | 항목 | 값 |
 | --- | --- |
-| 증상 | 모듈 보충 `container_refused … reason=unreadable` — C(35fb28a)·D(5cb6542)·E(94f19fb) 세 회차 모두 |
-| 원인 | 선반 **가로보가 모듈 QR 면을 가린다**(작전 요약). 근거 원문·캡처는 보고되지 않았다 |
-| 결정 | 모듈을 잡는 높이를 **+0.03 m**(작전 결정, 9/23). 수정 SHA 대기 |
+| 증상 | 모듈 보충 `container_refused … reason=unreadable` — C·D·E·F·G 다섯 회차 모두. G 의 확대 재판독은 효과 없음 |
+| 원인 | 손 카메라가 선반 **가로보에 가려** 모듈 QR 을 못 본다. 비전이 G 의 손 카메라 이미지로 확정(#240 5795355277 게시자) |
+| 결정 | 모듈을 잡는 높이 **+0.03 m**(작전 결정, 9/23) — `f8eac1c`. 다섯 장면 후보 회차, 결과 대기 |
 
 ## 같은 밤 확정 원인(작전)
 
