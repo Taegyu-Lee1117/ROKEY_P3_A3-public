@@ -454,6 +454,9 @@ class M0609ArmNode(Node):
         self._v2_cache = scene_v2.PlanCache(self._v2_rail_select)
         self._v2_cache_lock = threading.Lock()
         self._v2_precompute = None
+        # 요약(`v2 계획 캐시 …`·`완료 종류 …`)과 plan_cache payload 를 아직 안 낸 장면이 있는가.
+        # 파일 캐시가 모든 칸을 채우면 **풀 것이 없어도** 그 줄들이 나가야 한다(demo_v2 가 기다린다).
+        self._v2_summary_pending = False
         self._v2_done = None
         self._inventory_source = ''
         self._inventory_generation = 0
@@ -478,13 +481,19 @@ class M0609ArmNode(Node):
             generation = self._inventory_generation
             self._module_inventory_valid = True
         with self._v2_cache_lock:
-            if self._v2_cache.refresh(scene) and not first:
+            changed = self._v2_cache.refresh(scene)
+            if changed and not first:
                 self.get_logger().info('inventory 장면(장애물·수납·레일)이 바뀌었다. 계획 캐시를 비우고 다시 푼다.')
                 self._publish_plan_cache_payload(plan_cache_invalidate(source, generation))
+            if changed:
+                self._v2_summary_pending = True
             busy = self._v2_precompute is not None and self._v2_precompute.is_alive()
             if not busy and self._v2_cache.missing(scene):
                 self._read_plan_cache_file(scene)
-            if not busy and self._v2_cache.missing(scene):
+            # 풀 것이 없어도 **요약이 밀려 있으면** 돌린다. 파일에서 전부 읽은 기동이 그 경우다 —
+            # 그때 안 돌리면 `완료 종류:` 줄과 payload 가 영영 안 나가고 up 이 시한까지 기다린다(최적화 9/23).
+            if not busy and (self._v2_cache.missing(scene) or self._v2_summary_pending):
+                self._v2_summary_pending = False
                 self._v2_precompute = threading.Thread(target=self._precompute_plans, daemon=True)
                 self._v2_precompute.start()
         if first:

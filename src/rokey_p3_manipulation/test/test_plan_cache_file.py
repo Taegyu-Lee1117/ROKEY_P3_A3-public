@@ -4,7 +4,9 @@
 """
 import os
 import tempfile
+import types
 
+import test_reset_fence as rf
 import yaml
 
 from rokey_p3_manipulation import clearance as C
@@ -13,6 +15,7 @@ from rokey_p3_manipulation import pick_plan as P
 from rokey_p3_manipulation import plan_cache_file as F
 from rokey_p3_manipulation import scene_v2 as V
 
+nodes = rf.nodes                 # pytest 픽스처(test_scene_v2 와 같은 대역 rclpy)
 HERE = os.path.dirname(__file__)
 HOME = (0.0, 0.0, 1.5883, 0.0, 1.5778, 0.0)
 
@@ -147,3 +150,56 @@ def test_the_cache_loads_only_cells_whose_key_still_matches():
     cache.refresh(built)
     assert cache.load_plans(built, stale) == (0, len(built.cells))
     assert cache.get(built, cell) is None
+
+
+# ---- 전부 적중한 기동 -------------------------------------------------------------------------
+
+def summary_node(nodes, monkeypatch):
+    """요약을 낼 수 있을 만큼만 갖춘 대역 노드. 모든 칸이 이미 캐시에 있다."""
+    import threading
+
+    import test_scene_v2 as S
+
+    node = S.v2_node(nodes, monkeypatch, [])
+    node._closing = threading.Event()
+    node._inventory_generation = 1
+    node._inventory_source = 'test'
+    node._plan_cache_dir = ''                      # 빈 값 = 파일 캐시 끔. 저장은 여기서 일어나지 않는다
+    node._plan_cache = F
+    node.logged = []
+    node.payloads = []
+    node.get_logger = lambda: types.SimpleNamespace(
+        info=lambda text, **options: node.logged.append(text),
+        warn=lambda text, **options: node.logged.append(text))
+    node._publish_plan_cache_payload = node.payloads.append
+    for cell in node._scene.cells:
+        node._v2_cache.put(node._scene, cell, V.PlanEntry(('step',), '여유 0.03', 0.03, 6.0))
+    return node
+
+
+def test_a_full_cache_hit_still_reports_the_summary_and_the_payload(nodes, monkeypatch):
+    """파일에서 칸을 전부 읽어 **풀 것이 없어도** 요약 두 줄과 payload 가 나가야 한다(최적화 9/23).
+
+    안 나가면 demo_v2 의 `P3_ARM_READY`(`완료 종류: .*cylinder`)가 시한까지 기다리다 up 이 멈춘다.
+    """
+    node = summary_node(nodes, monkeypatch)
+    assert node._v2_cache.missing(node._scene) == []        # 풀 것이 없다
+    node._precompute_plans()
+    assert node.planned == []                               # 아무것도 새로 풀지 않았다
+    assert any(text.startswith('v2 계획 캐시: ') for text in node.logged), node.logged
+    kinds = [text for text in node.logged if '완료 종류: ' in text]
+    assert len(kinds) == 1, node.logged
+    assert 'cylinder' in kinds[0] and 'module' in kinds[0]
+    [payload] = node.payloads
+    assert payload['ready'] is True and payload['solved'] == payload['total'] == len(node._scene.cells)
+    assert sorted(payload['kinds_ready']) == ['cylinder', 'module']
+
+
+def test_an_unchanged_inventory_does_not_report_again(nodes, monkeypatch):
+    """같은 장면이 다시 오면 요약을 또 내지 않는다 — 재고는 보충마다 다시 발행된다."""
+    node = summary_node(nodes, monkeypatch)
+    node._precompute_plans()
+    before = len(node.logged)
+    assert node._v2_cache.refresh(node._scene) is False     # 같은 장면: 비우지 않는다
+    assert node._v2_cache.missing(node._scene) == []        # 그래서 돌릴 일도 없다
+    assert len(node.logged) == before
