@@ -545,12 +545,15 @@ class HospitalProfileTests(unittest.TestCase):
         self.assertIn('make_qr_textures.py', self.lines(off)['stage'])
         self.assertNotIn('use_pouch_detector', self.lines(off)['stack'])
 
-    def test_hospital_defaults_to_the_camera_arm_params(self):
-        """병원은 그리퍼+D455 가 늘 붙는다. 팔 params 를 안 주면 저장소의 카메라 판(흡착점·관측)을 쓴다."""
+    def test_hospital_arm_params_follow_the_pouch_source(self):
+        """병원은 그리퍼+D455 가 늘 붙는다. 팔 params 를 안 주면 저장소 파일을 쓰되, 봉투를 카메라로 찾을 때만
+        camera 판이고 참값 센서(기본, v0)면 gripper 판(흡착점 같고 pouch_source 만 sim)이다 — 마클1 회차2 검출 0건."""
         env = {key: value for key, value in self.ENV.items() if key != 'P3_UR5_ARM_PARAMS'}
         shown = run('env', env=env).stdout
-        self.assertIn('config/ur5_arm.amr-combined.camera.yaml', shown)
+        self.assertIn('config/ur5_arm.amr-combined.gripper.yaml', shown)
         self.assertIn('P3_CAMERA_POUCHES    0', shown)          # v0: 참값 센서 집기가 기본
+        shown = run('env', env={**env, 'P3_CAMERA_POUCHES': '1'}).stdout
+        self.assertIn('config/ur5_arm.amr-combined.camera.yaml', shown)
 
     def test_commands_for_the_hospital_run(self):
         with tempfile.TemporaryDirectory() as repo:

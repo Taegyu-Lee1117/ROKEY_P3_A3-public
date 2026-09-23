@@ -130,9 +130,15 @@ else
   P3_ZONES=${P3_ZONES:-$P3_REPO/src/rokey_p3_description/config/zones.yaml}
 fi
 P3_ROUTES=${P3_ROUTES:-$P3_REPO/src/rokey_p3_description/config/routes.emptyworld.yaml}
-# 병원은 흡착 그리퍼+D455 가 늘 붙는다. 팔 params 를 안 주면 그 구성의 저장소 파일(흡착점·카메라 관측)을 쓴다.
+# 병원은 흡착 그리퍼+D455 가 늘 붙는다. 팔 params 를 안 주면 그 구성의 저장소 파일을 쓴다 — 봉투를 카메라로 찾으면
+# camera 파일, 참값 센서면 gripper 파일(흡착점 0.1555 는 같고 pouch_source 만 sim). 마클1 회차2(232931c)에서
+# P3_CAMERA_POUCHES=0 인데 camera 파일이 잡혀 A1 검출 0건이었다.
 if [[ $P3_WORLD == hospital ]]; then
-  P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-$P3_REPO/src/rokey_p3_manipulation/config/ur5_arm.amr-combined.camera.yaml}
+  if [[ ${P3_CAMERA_POUCHES:-0} == 1 ]]; then
+    P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-$P3_REPO/src/rokey_p3_manipulation/config/ur5_arm.amr-combined.camera.yaml}
+  else
+    P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-$P3_REPO/src/rokey_p3_manipulation/config/ur5_arm.amr-combined.gripper.yaml}
+  fi
 else
   P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-}
 fi
