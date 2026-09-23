@@ -34,6 +34,7 @@ accepted 로 바꾸는 것은 팀 결정이다.
 | `msg/DockingState.msg` | 도킹 공차 안인가. `base/stopped` 와 별개 | navigation → 오케스트레이터·manipulation |
 | `srv/Dispense.srv` | 봉투 1개 배출 | 오케스트레이터 → 조제기 |
 | `srv/Reset.srv` | 실행 사이 리셋 | 오케스트레이터 → sim |
+| `srv/CheckContainer.srv` | 보충 전 약통 QR 로 장착 여부 묻기(QR·DB·카메라 계약 2.3) | m0609/arm → 오케스트레이터 |
 | `action/Deliver.action` | 요청 하나를 끝까지 | 발행기·GUI → 오케스트레이터 |
 | `action/PickPouch.action` | 봉투 픽·플레이스 | 오케스트레이터 → manipulation |
 | `action/ScanTag.action` | 인식표 QR 스캔 | 오케스트레이터 → manipulation |
