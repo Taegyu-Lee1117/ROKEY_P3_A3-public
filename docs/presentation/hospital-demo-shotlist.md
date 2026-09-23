@@ -72,9 +72,9 @@ rtf 는 0.663 이다. 0.672 다. 0.677 이다.
 
 | 카메라 | 찍는 마스터 | 캡처 파일 · sha256 | #240 | 구도 확인(재범 09:00) | 고칠 것 |
 | --- | --- | --- | --- | --- | --- |
-| `m0609_shelf` | master02 | 대기 | 대기 | 대기 | |
-| `m0609_dispenser` | master02 | 대기 | 대기 | 대기 | |
-| `a1_pick` | master02 | 대기 | 대기 | 대기 | |
+| `m0609_shelf` | master02 | 캡처 회차(기동 00:5x) DELIVERED·touch 0·rtf 0.457. 캡처 파일·sha 보고되지 않았다 | 5798769352 | 대기 | |
+| `m0609_dispenser` | master02 | 캡처 회차(01:06:23) DELIVERED·touch 0·rtf 0.451. 캡처 파일·sha 보고되지 않았다 | 5798769352 | 대기 | |
+| `a1_pick` | master02 | 캡처 회차(01:17:42) DELIVERED·touch 0·rtf 0.451. 캡처 파일·sha 보고되지 않았다 | 5798769352 | 대기 | |
 | `amr_chase` | master01 | 회차21 `m1-film-f736213-21-amr_chase/still-isaac.png` `60b11373…f5c4`(full `d68098c5…7fb1`), DEPARTED+25 s | 5798534812 | 대기 | |
 | `bed_a1` | master01 | 회차22 `m1-film-f736213-22-bed_a1/still-isaac.png` `1f725ab3…c334`(full `024489d8…06a6`), POUCH_PLACED | 5798534812 | 대기 | |
 | `floor_top` | master01 | 회차23 `m1-film-f736213-23-floor_top/still-isaac.png` `8c25e7a4…ea1d`(full `c84e4cd2…eb3`), DEPARTED+40 s | 5798534812 | 대기 | 원문: AMR 이 작게 나온다 |
