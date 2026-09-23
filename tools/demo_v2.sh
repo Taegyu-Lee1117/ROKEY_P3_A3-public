@@ -117,11 +117,17 @@ else
   P3_ZONES=${P3_ZONES:-$P3_REPO/src/rokey_p3_description/config/zones.yaml}
 fi
 P3_ROUTES=${P3_ROUTES:-$P3_REPO/src/rokey_p3_description/config/routes.emptyworld.yaml}
-P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-}
+# 병원은 흡착 그리퍼+D455 가 늘 붙는다. 팔 params 를 안 주면 그 구성의 저장소 파일(흡착점·카메라 관측)을 쓴다.
+if [[ $P3_WORLD == hospital ]]; then
+  P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-$P3_REPO/src/rokey_p3_manipulation/config/ur5_arm.amr-combined.camera.yaml}
+else
+  P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-}
+fi
 P3_WORKCELL_LAYOUT=${P3_WORKCELL_LAYOUT:-}
 P3_POUCH_AT_END=${P3_POUCH_AT_END:-0}
 P3_SIM_SENSORS=${P3_SIM_SENSORS:-0}     # emptyworld 만. 스테이지 --sim-sensors + 스택의 어댑터·팔 인자 넷
-P3_CAMERA_POUCHES=${P3_CAMERA_POUCHES:-0}   # 한 바퀴 월드(emptyworld·hospital). 1 이면 봉투 검출을 카메라로(pouch_detector)
+# 한 바퀴 월드(emptyworld·hospital). 1 이면 봉투 검출을 카메라로(pouch_detector). 병원은 기본 1(리하 v1, #576: 참값 센서 대신 카메라)
+if [[ $P3_WORLD == hospital ]]; then P3_CAMERA_POUCHES=${P3_CAMERA_POUCHES:-1}; else P3_CAMERA_POUCHES=${P3_CAMERA_POUCHES:-0}; fi
 P3_BELT_VIEW_STANDOFF=${P3_BELT_VIEW_STANDOFF:-0.30}
 P3_BELT_VIEW_OFFSET=${P3_BELT_VIEW_OFFSET:--0.075}
 P3_POUCH_HEIGHT=${P3_POUCH_HEIGHT:-0.01}   # 스테이지 DEFAULT_POUCH_SIZE 의 z 와 같아야 한다
@@ -453,6 +459,14 @@ check_world_files() {  # 구역·경로 파일이 주행·웹에 같은 경로�
       grep -q 'arm_base_frame_convention' "$P3_UR5_ARM_PARAMS" \
         || missing+=("AMR 합본인데 팔 params 에 arm_base_frame_convention 이 없다: $P3_UR5_ARM_PARAMS")
     fi
+  fi
+  if camera_pouches && [[ -f ${P3_UR5_ARM_PARAMS:-} ]]; then
+    # 카메라 집기는 손목 기준 카메라 변환(tool_frame)과 흡착점(tcp_offset_m)이 있어야 관측·파지 자세를 만든다.
+    # 없으면 팔이 "관측 자세 없음"으로 not_detected 를 내거나 흡착점이 0.1555 m 빗나간다(조용히 틀린다).
+    for key in tool_frame tcp_offset_m refine_view_standoff_m; do
+      grep -q "^ *$key:" "$P3_UR5_ARM_PARAMS" \
+        || missing+=("카메라 집기(P3_CAMERA_POUCHES=1)인데 팔 params 에 $key 가 없다: $P3_UR5_ARM_PARAMS")
+    done
   fi
   if [[ $P3_WORLD == hospital ]]; then
     [[ -n $P3_AMR_COMBINED ]] || missing+=("hospital 은 AMR 합본이 필요하다: P3_AMR_COMBINED 가 비었다")

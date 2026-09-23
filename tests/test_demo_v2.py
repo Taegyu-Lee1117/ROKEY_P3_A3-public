@@ -289,6 +289,23 @@ class EmptyWorldProfileTests(unittest.TestCase):
         self.assertIn(f'--amr-combined {usd}', out.stdout)
         self.assertNotIn('--amr-combined', without.stdout)      # 기본은 받침대 UR5 다
 
+    def test_camera_pick_refuses_params_without_the_camera_keys(self):
+        """카메라 집기는 tool_frame·tcp_offset_m·refine_view_standoff_m 이 있어야 한다. 없으면 기동 전에 멈춘다."""
+        with tempfile.TemporaryDirectory() as repo:
+            root = self.world_files(repo)
+            usd = root / 'ridgeback_ur5.usd'
+            usd.write_text('', encoding='utf-8')
+            params = root / 'lap16.yaml'
+            params.write_text('joint_names: [ur_arm_shoulder_pan_joint]\narm_base_frame_convention: base\n',
+                              encoding='utf-8')
+            logs = root / 'not-created'
+            env = {**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_LOG_DIR': str(logs), 'P3_CAMERA_POUCHES': '1',
+                   'P3_UR5_ARM_PARAMS': str(params), 'P3_AMR_COMBINED': str(usd)}
+            result = run('up', env=env, repo=repo)
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        for key in ('tool_frame', 'tcp_offset_m', 'refine_view_standoff_m'):
+            self.assertIn(key, result.stdout)
+
     def test_the_combined_run_refuses_a_pedestal_params_file(self):
         """합본은 팔 params 가 다르다. 받침대용으로 띄우면 관절 이름과 밑동 기준이 조용히 어긋난다."""
         with tempfile.TemporaryDirectory() as repo:
@@ -363,10 +380,13 @@ class HospitalProfileTests(unittest.TestCase):
         self.assertNotIn('--m0609-hand-camera', self.lines(off)['stage'])
 
     def test_hospital_pouch_camera_reads_the_ord_qr_at_a1(self):
-        """시나리오 3단계(A1 에서 봉투 QR 스캔 → 집기): 봉투에 QR, 스택은 카메라 검출·관측 자세. 기본은 그대로다."""
+        """시나리오 3단계(A1 에서 봉투 QR 스캔 → 집기): 봉투에 QR, 스택은 카메라 검출·관측 자세.
+
+        병원 기본이다(리하 v1, #576).
+        """
         with tempfile.TemporaryDirectory() as repo:
-            on = run('cmds', env={**self.ENV, 'P3_CAMERA_POUCHES': '1'}, repo=repo)
-            off = run('cmds', env=self.ENV, repo=repo)
+            on = run('cmds', env=self.ENV, repo=repo)
+            off = run('cmds', env={**self.ENV, 'P3_CAMERA_POUCHES': '0'}, repo=repo)
             qr = f'{repo}/sim/outputs/qr'
         self.assertEqual(0, on.returncode, on.stdout + on.stderr)
         lines = self.lines(on)
@@ -377,9 +397,17 @@ class HospitalProfileTests(unittest.TestCase):
         self.assertIn('make_qr_textures.py', self.lines(off)['stage'])
         self.assertNotIn('use_pouch_detector', self.lines(off)['stack'])
 
+    def test_hospital_defaults_to_the_camera_arm_params(self):
+        """병원은 그리퍼+D455 가 늘 붙는다. 팔 params 를 안 주면 저장소의 카메라 판(흡착점·관측)을 쓴다."""
+        env = {key: value for key, value in self.ENV.items() if key != 'P3_UR5_ARM_PARAMS'}
+        shown = run('env', env=env).stdout
+        self.assertIn('config/ur5_arm.amr-combined.camera.yaml', shown)
+        self.assertIn('P3_CAMERA_POUCHES    1', shown)
+
     def test_commands_for_the_hospital_run(self):
         with tempfile.TemporaryDirectory() as repo:
-            out = run('cmds', env={**self.ENV, 'P3_SIM_SENSORS': '1'}, repo=repo)
+            # 참값 센서 묶음을 본다. 병원은 카메라 봉투가 기본이라(리하 v1) 끄고 본다.
+            out = run('cmds', env={**self.ENV, 'P3_SIM_SENSORS': '1', 'P3_CAMERA_POUCHES': '0'}, repo=repo)
             config = f'{repo}/src/rokey_p3_description/config'
             zones, routes = f'{config}/zones.hospital.yaml', f'{config}/routes.hospital.yaml'
             pool = f'{repo}/src/rokey_p3_orchestrator/config/order_pool.hospital.yaml'
