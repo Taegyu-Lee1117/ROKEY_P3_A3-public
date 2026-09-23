@@ -87,8 +87,8 @@
 
 ### 0.6 병원 mock 띄우는 법
 
-백엔드 venv 는 8절과 같다. 병원 지도·구역·주문 풀과 병원 fixture 를 주면 위 화면이 모두 병원으로 뜬다.
-fixture·풀 사본은 백엔드 `web/backend/fixtures/` 에 있다(백엔드 README 에도 같은 절차가 있다).
+백엔드 venv 는 8절과 같다. 병원 지도, 구역, 주문 풀, 병원 fixture 를 준다. 그러면 위 화면이 모두 병원으로 뜬다.
+fixture 사본은 백엔드 `web/backend/fixtures/` 에 있다. 주문 풀 사본도 거기 있다. 백엔드 README 에도 같은 절차가 있다.
 
 ```bash
 cd web/backend
@@ -103,11 +103,11 @@ cd web/backend
 # http://127.0.0.1:8000/nurse.html?film=1   촬영
 ```
 
-- `hospital_trip.json` 은 스텁 스택을 녹화한 것이다: 긴급 → C1 병실 묶음 → 병동 묶음 → 리셋.
+- `hospital_trip.json` 은 스텁 스택을 녹화한 것이다. 순서는 긴급, C1 병실 묶음, 병동 묶음, 리셋이다.
 - `--loop` 를 빼면 재생이 끝난 뒤 `CLOCK_STOPPED`·`STATUS_STALE` 이 뜬다. 끝난 배송 카드처럼 트립 뒤의 대기 화면을 볼 때만 뺀다.
 - `--map-file` 이 없으면 평면도와 `robots` 가 꺼진다. `--zones-file` 이 없으면 병상 버튼이 빈월드 목록(`bed_a1`·`station_a`)이다.
 - mock AMR 은 `dock_1` 에 서 있다(api.md §1.6). 지도 위 이동은 실물(TF)에서만 보인다.
-- 위 스크린샷은 이 fixture 가 들어오기 전에 1인 한 바퀴(ord-0001 → bed_a1 → 도크) 합성 fixture 로 찍었다. 화면은 같다.
+- 위 스크린샷은 이 fixture 가 들어오기 전에 찍었다. 1인 한 바퀴다. 경로는 ord-0001, bed_a1, 도크다. 합성 fixture 로 찍었다. 화면은 같다.
 
 ### 0.7 스크린샷 다시 찍기
 
