@@ -34,7 +34,8 @@ class Faces(unittest.TestCase):
 
     def test_every_stage_cell_gets_its_catalog_id(self):
         containers = canister_qr.shelf_containers(CATALOG)
-        self.assertEqual(set(containers), set(self.cells))
+        self.assertTrue(set(self.cells) <= set(containers))          # 병원 워크셀 칸도 함께 있다
+        self.assertEqual(containers["shelf_72/r0c0"], "cn-0211")     # 병원 만료 칸(칸 이름에 숫자)
         self.assertEqual(containers["floor_right/r0c1"], "cn-0106")      # 만료 칸
 
     def test_faces_sit_on_the_surface_facing_out_and_not_mirrored(self):

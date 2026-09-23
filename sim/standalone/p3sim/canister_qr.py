@@ -17,7 +17,7 @@ Isaac 이 있어야 도는 부분은 L3 미실행이다. 순수 함수(칸 매�
 import re
 
 #: 카탈로그 한 줄에서 (cn-ID, 칸). `[^}]` 로 다음 줄로 넘어가지 않는다.
-SHELF_ROW = re.compile(r'container_id:\s*(cn-[0-9]{4})[^}]*?location:\s*"shelf:([a-z_]+/r[0-9]c[0-9])"')
+SHELF_ROW = re.compile(r'container_id:\s*(cn-[0-9]{4})[^}]*?location:\s*"shelf:([a-z0-9_]+/r[0-9]c[0-9])"')
 #: QR 면은 약통 앞면 폭(원통 지름·모듈 x)의 이 비율, 정사각형이다.
 FACE_FRACTION = 0.72
 #: 면을 약통 표면에서 띄우는 거리(m). z-fighting 을 피한다.

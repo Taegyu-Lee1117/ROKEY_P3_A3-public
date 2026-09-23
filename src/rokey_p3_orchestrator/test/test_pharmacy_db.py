@@ -248,3 +248,10 @@ def test_site_dispenser_file_with_other_lots_still_opens_the_shelf_canisters():
     database = PharmacyDb(':memory:', seed)
     assert database.check_container('cn-0106', robot='m0609', epoch=1, current_epoch=1) == (False, 'expired')
     assert database.container('cn-0003')['lot_id'] == 'lot-ibu-01'
+
+
+def test_hospital_workcell_canisters_are_in_the_db(db):
+    # 재범 9/23: 병원 워크셀 18칸(cn-0201..0218)에도 약통 QR. shelf_72/r0c0 은 만료.
+    assert db.container('cn-0211')['location'] == 'shelf:shelf_72/r0c0'
+    assert db.can_mount('cn-0211') == (False, 'expired')
+    assert db.can_mount('cn-0201') == (True, 'ok')

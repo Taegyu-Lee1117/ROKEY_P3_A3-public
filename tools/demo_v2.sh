@@ -213,7 +213,7 @@ stage_cmd() {
   kit_log="$P3_LOG_DIR/$STAMP-kit.log"
   # Isaac 셸은 시스템 ROS 를 source 하지 않는다(sim/README 0.5단계 절차 0 의 env -i 배열이 정본). 화면 변수는 넘긴다.
   printf 'cd %q && ' "$P3_REPO"
-  if camera_pouches || [[ $P3_CONTAINER_QR == 1 ]]; then
+  if camera_pouches || [[ $P3_CONTAINER_QR == 1 || $P3_WORLD == hospital ]]; then
     # QR 텍스처. 시스템 python3(OpenCV 또는 qrcode)로 주문 풀(봉투 ord-)과 카탈로그(약통 cn-)에서 만든다.
     printf '/usr/bin/python3 sim/standalone/make_qr_textures.py --order-pool %q --catalog %q --out %q && ' \
       "$P3_ORDER_POOL" "$P3_CATALOG" "$P3_QR_DIR"
@@ -239,8 +239,8 @@ stage_cmd() {
     [[ $P3_SIM_SENSORS == 1 ]] && printf ' --sim-sensors'
     # 합본 손목에 흡착 그리퍼+D455 를 늘 붙인다(재범 9/23). 흡착점이 자산 값(0.1555 m)이 된다.
     printf ' --amr-hand-camera --camera-resolution %s' "$P3_CAMERA_RESOLUTION"
-    # 봉투 QR 카메라(시나리오 3단계 "A1 에서 봉투 QR 스캔 → 집기"): 봉투에 ord- QR 을 붙인다.
-    camera_pouches && printf ' --qr-dir %q' "$P3_QR_DIR"
+    # 봉투 ord- QR 은 병원 기본이다(재범 9/23: 화면에 봉투 QR 이 없었다). 카메라 모드와 무관하게 붙인다.
+    printf ' --qr-dir %q' "$P3_QR_DIR"
   elif [[ $P3_WORLD == emptyworld ]]; then
     # preset 이 full_loop·ur5 와 stand-in 0 을 같이 켠다(#244 거부에 안 걸린다). --amr 은 preset 에 없다.
     # --sim-sensors 는 K4·K5 참값 센서다(--amr 과 --order-pool 을 요구한다. 시뮬 9/21).

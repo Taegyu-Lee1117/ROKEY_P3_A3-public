@@ -373,7 +373,8 @@ class HospitalProfileTests(unittest.TestCase):
         self.assertIn(f'--qr-dir {qr}', lines['stage'])
         for part in ('use_pouch_detector:=true', 'pouch_source:=camera', 'belt_view_standoff_m:=0.30'):
             self.assertIn(part, lines['stack'])
-        self.assertNotIn('--qr-dir', self.lines(off)['stage'])
+        self.assertIn(f'--qr-dir {qr}', self.lines(off)['stage'])        # 봉투 QR 은 병원 기본(재범 9/23)
+        self.assertIn('make_qr_textures.py', self.lines(off)['stage'])
         self.assertNotIn('use_pouch_detector', self.lines(off)['stack'])
 
     def test_commands_for_the_hospital_run(self):
