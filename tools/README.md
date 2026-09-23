@@ -117,6 +117,19 @@ tools/demo_v2.sh down      # browser·cap·web·stack·arm 에 C-c → 다 내�
 - 경로·도메인·자산·재고 파일은 전부 환경 변수다(`tools/demo_v2.sh env` 로 본다, 목록은 스크립트 머리 주석).
 - 검증: GPU 없는 docker(`p3-verify/jazzy-tmux:local`)에서 스테이지·팔을 가짜로 바꿔(`P3_STAGE_CMD`·`P3_ARM_CMD`) up/status/down 과 멈춤 셋을 봤다. 실물(master02)은 마클2 실습9.
 
+## 기동 직후 점검 (`boot_check.py`)
+
+주문을 넣기 **전에** 화면·시계·녹화를 본다(마클1 제안, 작전 카드 9/24). 하나라도 걸리면 끝난 값 5 이고, 그때는 주문을 넣지 않는다.
+
+```bash
+source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=<도메인>
+python3 tools/boot_check.py --stage-log <stage 로그> --record <녹화 파일>
+```
+
+점검은 다섯이다: `window`(`demo_window_layout.py --check-only`), `lock`(화면 잠금, 못 읽으면 걸림),
+`viewport`(stage 로그의 `viewport camera resolution=` 이 0 보다 큼), `clock`(`/clock` 발행자 1, 시각이 흐름),
+`record`(녹화 파일 크기가 5 s 사이에 늚). 녹화 없이 도는 회차는 `--skip record` 다.
+
 ## 시연 창 배치 (`demo_window_layout.py`)
 
 발표 화면을 반반으로 쓴다(왼쪽 Isaac, 오른쪽 웹, 재범 9/18). `tools/demo_v2.sh up` 이 끝난 뒤 발표자가 한 번 돌린다.
