@@ -113,6 +113,7 @@ class HospitalConveyor:
         self.reroute_paths = [moved(path, self.root) for path in reroute]
         self.bodies = []          # 표면 속도를 쓰는 몸체 경로(json 순서)
         self.graph_velocities = []  # (attr, 원래 값): 그래프 변수 Velocity 와 SorterSpeed
+        self.graph_prims = []     # 씬 컨베이어의 OmniGraph 프림 경로(발견 때 모은다)
         self.running = False
         self.discovered = False
 
@@ -163,6 +164,8 @@ class HospitalConveyor:
                 speed = prim.GetAttribute("inputs:value")
                 if speed and speed.Get() is not None:
                     self.graph_velocities.append((speed, speed.Get()))
+            if prim.GetTypeName() == "OmniGraph":
+                self.graph_prims.append(str(prim.GetPath()))
         for attr in reroutes:
             attr.Set(True)
         for path in self.surfaces:
@@ -171,7 +174,8 @@ class HospitalConveyor:
         self.discovered = True
         self.stop()
         return {"root": self.root, "bodies": len(self.bodies), "node_targets": len(targets),
-                "graph_velocities": len(self.graph_velocities), "reroute": self.reroute_paths,
+                "graph_velocities": len(self.graph_velocities), "graphs": len(self.graph_prims),
+                "reroute": self.reroute_paths,
                 "terminal": self.terminal_path, "terminal_surface": terminal,
                 "direction": TERMINAL_DIRECTION}
 
@@ -195,6 +199,29 @@ class HospitalConveyor:
             prim.CreateAttribute(ATTR_ENABLED, Sdf.ValueTypeNames.Bool).Set(True)
             prim.CreateAttribute(ATTR_LINEAR, Sdf.ValueTypeNames.Vector3f).Set(Gf.Vec3f(0))
             prim.CreateAttribute(ATTR_ANGULAR, Sdf.ValueTypeNames.Vector3f).Set(Gf.Vec3f(0))
+
+    def silence_graphs(self):
+        """발견이 끝난 뒤 씬 컨베이어의 OmniGraph 를 끈다. 끈 프림 수를 돌려준다.
+
+        **발견 뒤에만 부른다.** `discover()` 는 그래프 노드의 `inputs:conveyorPrim` 으로 19 몸체를 확인하고
+        그래프 변수 자리를 모으는데, 비활성 프림은 `Usd.PrimRange` 기본 술어가 건너뛴다.
+
+        왜 끄는가: 9/23 병원 한 바퀴에서 `belt_surface before_play … (-0.5, 0, 0)` 이었던 끝 롤러 표면 속도가
+        `after_reset` 에 `(0, 0, 0)` 이 됐고 봉투가 출발점에 그대로 섰다(맥마클2, m2-hf-full-5a59776).
+        그래프가 돌면 `ConveyorNode` 가 매 틱 자기 `Velocity` 변수(우리가 0 으로 둔 값)를 몸체에 쓴다 —
+        우리가 Play 전에 써 둔 잰 값을 덮는다. Play 뒤 USD 쓰기는 PhysX 에 닿지 않으므로(I1 bbedd65)
+        덮이면 되돌릴 길이 없다. 그래서 쓰는 손을 하나만 남긴다.
+
+        참조 탐침 02(#240)는 그래프가 몸체를 움직이지 못한 장면이었다(탐침 01: 선속도 19개 모두 0).
+        끄는 것은 그 조건을 스테이지에서도 확실히 하는 것이지, 새로 만드는 동작이 아니다.
+        """
+        if not self.discovered:
+            raise RuntimeError("discover() 를 먼저 부른다")
+        for path in self.graph_prims:
+            prim = self.stage.GetPrimAtPath(path)
+            if prim and prim.IsValid():
+                prim.SetActive(False)
+        return len(self.graph_prims)
 
     # -- 돌리기·세우기 ------------------------------------------------------------------------------------------
     def _write(self, zero):

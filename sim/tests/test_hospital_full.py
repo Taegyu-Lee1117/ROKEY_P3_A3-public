@@ -417,6 +417,25 @@ class ConveyorUsdTests(unittest.TestCase):
         stage.DefinePrim(f"{action}/SorterSpeed").CreateAttribute("inputs:value", Sdf.ValueTypeNames.Float).Set(1.0)
         return stage
 
+    def test_graphs_are_counted_and_can_be_silenced_after_discovery(self):
+        """그래프를 켜 두면 ConveyorNode 가 우리가 쓴 잰 속도를 덮는다(9/23 회차). 발견 뒤에 끈다."""
+        stage = self.build()
+        conveyor = hconv.HospitalConveyor(stage, self.ROOT, self.TABLE)
+        info = conveyor.discover()
+        self.assertEqual(2, info["graphs"])
+        self.assertEqual(2, conveyor.silence_graphs())
+        for path in conveyor.graph_prims:
+            self.assertFalse(stage.GetPrimAtPath(path).IsActive(), path)
+        # 끄는 것은 몸체와 표면 속도를 건드리지 않는다.
+        conveyor.run()
+        self.assertEqual((-0.5, 0.0, 0.0), tuple(conveyor.readback()))
+
+    def test_silence_graphs_needs_discovery_first(self):
+        # 비활성 프림은 PrimRange 기본 술어가 건너뛴다. 먼저 끄면 19 몸체 확인이 무너진다.
+        conveyor = hconv.HospitalConveyor(self.build(), self.ROOT, self.TABLE)
+        with self.assertRaises(RuntimeError):
+            conveyor.silence_graphs()
+
     def test_discover_sets_up_only_the_conveyor_bodies(self):
         from pxr import UsdPhysics
 

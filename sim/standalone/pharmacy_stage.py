@@ -995,6 +995,10 @@ def run(args):
                 conveyor = hconv.HospitalConveyor(stage, hconv.REFERENCED_CONVEYOR_ROOT, args.conveyor_surfaces)
                 conveyor_info = conveyor.discover()
                 route_tracks = conveyor.tracks()
+                # 발견이 끝나면 씬 그래프를 끈다. 켜 두면 ConveyorNode 가 매 틱 자기 Velocity(우리가 0 으로
+                # 둔 값)를 몸체에 써서 우리가 쓴 잰 값을 덮는다 — 9/23 회차에서 before_play (-0.5,0,0) 이
+                # after_reset (0,0,0) 이 되고 봉투가 출발점에 섰다(m2-hf-full-5a59776).
+                conveyor_info["graphs_off"] = conveyor.silence_graphs()
                 # 잰 탐침 02 처럼 Play 전에 써 두고 끝까지 둔다. Play 뒤 USD 속성 쓰기는 PhysX 에 닿지 않았다
                 # (I1 bbedd65: DISPENSED 뒤 running=False·표면 속도 0, 봉투가 제자리). 끝 롤러에서도 탐침은 켠 채 섰다.
                 conveyor.run()
@@ -1346,6 +1350,13 @@ def run(args):
         set_belt(0.0)
         with common.step(log, "world_reset"):
             world.reset()
+        if conveyor is not None:
+            # 리셋이 초기 상태를 되돌려 놓을 수 있다. 아직 스텝 전(=Play 전 창)이라 여기서 다시 쓴다.
+            # 어느 창에서 값이 사라지는지 갈리게 세 지점을 찍는다(9/23: before_play −0.5 → after_reset 0).
+            conveyor.run()
+            log_surface("after_reset_rewrite")
+            world.step(render=True)
+            log_surface("after_first_step")
         for _ in range(10):
             world.step(render=True)
         log_surface("after_reset")
