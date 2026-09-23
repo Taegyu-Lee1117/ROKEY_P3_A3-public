@@ -47,7 +47,7 @@ from rokey_p3_navigation.docking import (
 from rokey_p3_navigation.docking_state import EPOCH_BEFORE_RESET, SeqCounter, judge
 from rokey_p3_navigation.goal_guard import CANCEL, IGNORED, GoalGuard
 from rokey_p3_navigation.qos_profiles import HEARTBEAT, RELIABLE
-from rokey_p3_navigation.routes import RoutesError, has_pair, load_routes, waypoints
+from rokey_p3_navigation.routes import RoutesError, has_pair, load_routes, staging_point, waypoints
 from rokey_p3_navigation.topology import is_terminal
 from rokey_p3_navigation.waypoint_follower import FollowerConfig, follow
 from rokey_p3_navigation.zones import ZonesError, load_zones
@@ -101,6 +101,9 @@ class FleetNode(Node):
             self.get_logger().error(f'모르는 motion_backend {self._backend!r}. {NAV2} 로 둔다.')
             self._backend = NAV2
         routes_file = self.declare_parameter('routes_file', '').value
+        # nav2 모드에서 Nav2 는 경로의 마지막 waypoint(접근점)까지만 보내고, 정차 자리까지의 마지막 구간은
+        # waypoint 추종기로 붙는다(`routes.staging_point`). 기본 꺼짐 — 끄면 지금까지처럼 Nav2 가 끝까지 간다.
+        self._final_approach = bool(self.declare_parameter('nav2_final_approach', False).value)
         # 빈월드에서 튜닝할 값이다. 실측이 아니다.
         self._follower = FollowerConfig(
             max_linear=float(self.declare_parameter('follower_max_linear', 0.3).value),
@@ -167,7 +170,9 @@ class FleetNode(Node):
         self._initialpose_publisher = self.create_publisher(
             PoseWithCovarianceStamped, f'/{namespace}/initialpose', RELIABLE)
         self._cmd_vel_publisher = None
-        if self._backend == WAYPOINTS:
+        # nav2 모드에서도 `nav2_final_approach` 면 마지막 구간은 추종기가 cmd_vel 을 낸다. Nav2 controller 와
+        # 같은 토픽이지만 동시에 내지 않는다 — 추종기는 Nav2 goal 이 SUCCEEDED 로 끝난 뒤에만 돈다.
+        if self._backend == WAYPOINTS or self._final_approach:
             self._cmd_vel_publisher = self.create_publisher(
                 Twist, f'/{namespace}/cmd_vel', RELIABLE)
         self._docked_publisher = None
@@ -330,8 +335,10 @@ class FleetNode(Node):
         if not self._guard.should_send(token):
             return self._finish(goal_handle, self._closed_outcome())
 
+        staging = (staging_point(self._routes, self._here, zone.zone_id)
+                   if self._final_approach else None)
         nav_goal = NavigateToPose.Goal()
-        nav_goal.pose = self._zone_pose(zone)
+        nav_goal.pose = self._zone_pose(zone, at=staging)
         send_future = self._navigator.send_goal_async(
             nav_goal, feedback_callback=lambda message: self._on_nav_feedback(goal_handle, message))
         give_up = self._cancel_wait_expired
@@ -358,19 +365,32 @@ class FleetNode(Node):
             return self._finish(goal_handle, self._closed_outcome())
         if status != GoalStatus.STATUS_SUCCEEDED:
             return self._finish(goal_handle, f'nav2_status_{status}')
+        if staging is not None:
+            # 접근점에서 yaw 는 이미 맞췄다. 정차 자리까지는 곧장(waypoint 0개) 추종기로 붙는다.
+            self.get_logger().info(
+                f'{self._here} → {zone.zone_id}: Nav2 로 접근점 ({staging[0]:.3f}, {staging[1]:.3f}) 도착. '
+                '마지막 구간은 추종기로 간다.')
+            return self._follow_waypoints(goal_handle, zone, path=())
 
         self._settle_deadline = min(self._deadline, self._sim_now() + self._settle_timeout)
-        self._settle_event.wait()
+        # tick 이 판정을 끝낸다. 종료 중이면 tick 이 더 돌지 않으므로 기다리지 않는다(무한 대기 금지).
+        while not self._settle_event.wait(timeout=0.2):
+            if self._shutting_down():
+                return self._finish(goal_handle, 'canceled')
+        if self._settle_message == 'arrived':
+            self._here = zone.zone_id
         return self._finish(goal_handle, self._settle_message)
 
-    def _follow_waypoints(self, goal_handle, zone):
+    def _follow_waypoints(self, goal_handle, zone, path=None):
         """빈월드 v0: 고정 waypoint 를 따라 `cmd_vel` 을 낸다. 장애물 회피·재계획은 없다.
 
         도착은 추종기의 공차 판정 + 기존 정지 판정(`stopped_hold_s`)이다. 취소·리셋·제한 시간은
         tick 이 세운 `_outcome` 으로 끝난다(Nav2 경로와 같다).
         """
-        path = waypoints(self._routes, self._here, zone.zone_id)
-        if self._routes is not None and not has_pair(self._routes, self._here, zone.zone_id):
+        explicit = path is not None
+        if not explicit:
+            path = waypoints(self._routes, self._here, zone.zone_id)
+        if not explicit and self._routes is not None and not has_pair(self._routes, self._here, zone.zone_id):
             # 빈 목록("따져 봤다")과 쌍 없음("아무도 안 따져 봤다")은 가는 방법이 같아 조용히 섞인다.
             # 여기서 갈라 놓지 않으면 zone 이 하나 늘 때 고정물을 가로지르는 직선이 소리 없이 생긴다.
             self.get_logger().warn(
@@ -383,7 +403,8 @@ class FleetNode(Node):
         #: 가속 상한의 기준이 되는 직전 명령(world (vx, vy), wz). 목표마다 정지에서 시작한다.
         previous = ((0.0, 0.0), 0.0)
         self.get_logger().info(
-            f'{self._here} → {zone.zone_id}: waypoint {len(path)}개를 따라간다(backend={WAYPOINTS}).')
+            f'{self._here} → {zone.zone_id}: waypoint {len(path)}개를 따라간다'
+            f'(backend={WAYPOINTS if not explicit else "nav2+final_approach"}).')
         while True:
             if not self.context.ok():
                 # 종료 중이다(SIGINT). 더 내지 않고 조용히 끝낸다. 실습29 down 에서 여기서
@@ -448,7 +469,13 @@ class FleetNode(Node):
         종료 중에는 goal 상태를 바꾸는 것도 InvalidHandle 을 던진다. 그때도 결과는 돌려준다
         (종료는 실패가 아니다. 실습29 down 에서 여기서 예외가 났다).
         """
-        with contextlib.suppress(InvalidHandle):
+        if message is None:
+            # 종료 중(SIGINT)에는 guard 가 닫히지 않은 채 결과 대기를 끝낸다 — 닫힌 이유가 없다. 결과의 message 는
+            # string 이라 None 을 넣으면 rosidl 변환이 assert 로 프로세스를 죽인다(병원 L3 5회차 down, exit -6).
+            message = 'canceled' if self._shutting_down() else 'nav2_no_result'
+        # 종료 중에는 goal 상태를 바꾸는 것도 InvalidHandle 이나 rcl 오류("feedback publisher is invalid")를 던진다
+        # (병원 L3 1회차 down 의 Traceback). 결과는 그대로 돌려준다.
+        with contextlib.suppress(InvalidHandle, _RCL_ERROR):
             if message == 'arrived':
                 goal_handle.succeed()
                 return GoToZone.Result(arrived=True, message='arrived')
@@ -460,8 +487,9 @@ class FleetNode(Node):
         return GoToZone.Result(arrived=False, message=message)
 
     def _on_nav_feedback(self, goal_handle, message):
-        goal_handle.publish_feedback(
-            GoToZone.Feedback(distance_remaining=float(message.feedback.distance_remaining)))
+        with contextlib.suppress(InvalidHandle, _RCL_ERROR):
+            goal_handle.publish_feedback(
+                GoToZone.Feedback(distance_remaining=float(message.feedback.distance_remaining)))
 
     # -- 주기 동작 --------------------------------------------------------
 
@@ -510,8 +538,15 @@ class FleetNode(Node):
         return self._outcome or self._guard.reason
 
     def _cancel_wait_expired(self):
-        """닫기 시작한 뒤 cancel 종결 대기(계약 7절 10 s wall)가 지났는가."""
-        return self._guard.expired(time.monotonic())
+        """닫기 시작한 뒤 cancel 종결 대기(계약 7절 10 s wall)가 지났는가. **종료 중이면 곧바로 참이다.**
+
+        SIGINT 로 컨텍스트가 내려가면 Nav2 도 같이 내려가 결과가 오지 않는다. 그때 계속 기다리면 실행 스레드가
+        안 끝나 executor 가 내려가지 못하고 SIGTERM 에도 버티다 SIGKILL 된다(병원 L3 2회차 9/23).
+        """
+        return self._shutting_down() or self._guard.expired(time.monotonic())
+
+    def _shutting_down(self):
+        return not self.context.ok()
 
     def _cancel_if_late(self, token, future):
         """결과 없이 끝낸 goal 이 늦게 수락되면 취소한다."""
@@ -561,12 +596,13 @@ class FleetNode(Node):
         """sim time 초. 액션 제한 시간은 sim time 이다(계약 4절)."""
         return self.get_clock().now().nanoseconds * 1e-9
 
-    def _zone_pose(self, zone):
+    def _zone_pose(self, zone, at=None):
+        """zone 자세. `at` 을 주면 자리만 그 (x, y) 로 바꾸고 yaw 는 zone 것을 쓴다(접근점)."""
         pose = PoseStamped()
         pose.header.frame_id = self._zones.frame
         pose.header.stamp = self.get_clock().now().to_msg()
-        pose.pose.position.x = zone.x
-        pose.pose.position.y = zone.y
+        pose.pose.position.x = zone.x if at is None else float(at[0])
+        pose.pose.position.y = zone.y if at is None else float(at[1])
         (pose.pose.orientation.x, pose.pose.orientation.y,
          pose.pose.orientation.z, pose.pose.orientation.w) = yaw_to_quaternion(zone.yaw)
         return pose
@@ -681,6 +717,13 @@ class FleetNode(Node):
         if not self._costmap_clear_pending:
             self._costmap_clear_epoch = None
             self._costmap_clear_deadline = None
+
+
+try:  # rcl 이 내는 예외 타입. rclpy 가 공개 이름으로 내보내지 않아 구현 모듈에서 가져온다.
+    from rclpy.impl.implementation_singleton import rclpy_implementation as _rclpy_impl
+    _RCL_ERROR = getattr(_rclpy_impl, 'RCLError', RuntimeError)
+except ImportError:  # pragma: no cover - rclpy 가 없으면 이 노드 자체가 안 뜬다
+    _RCL_ERROR = RuntimeError
 
 
 def _wait_for(future, give_up=None, poll_s=0.1):

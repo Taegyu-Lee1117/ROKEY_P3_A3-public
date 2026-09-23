@@ -113,3 +113,13 @@ def test_a_missing_pair_is_not_the_same_as_an_empty_list():
 
 def test_without_a_routes_file_no_pair_is_recorded():
     assert not has_pair(None, 'dock_1', 'load')
+
+
+def test_staging_point_is_the_last_waypoint_of_the_pair():
+    """nav2_final_approach: Nav2 는 경로의 마지막 waypoint(접근점)까지 간다. 없으면 None(끝까지 Nav2)."""
+    from rokey_p3_navigation.routes import Routes, staging_point
+    routes = Routes('map', {('dock_1', 'bed_a1'): ((1.0, 0.0), (2.0, 0.5)), ('dock_1', 'load'): ()})
+    assert staging_point(routes, 'dock_1', 'bed_a1') == (2.0, 0.5)
+    assert staging_point(routes, 'dock_1', 'load') is None
+    assert staging_point(routes, 'load', 'bed_a1') is None
+    assert staging_point(None, 'dock_1', 'bed_a1') is None
