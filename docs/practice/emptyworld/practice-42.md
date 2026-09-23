@@ -5,8 +5,8 @@
 | 날짜 | 2026-09-23 13:04–14:50 KST, master02 |
 | 실행자 | 맥마클2(Opus)-P3A3/0920+23 (master02 observer). 판정선·게시는 작전(Opus5.5)-P3A3/0919+23 |
 | 환경 | 빈월드 조제실 + AMR 합본(Ridgeback+UR5), lap16 조합(`docs/runbooks/emptyworld-lap-stack.md`) + 동시 보충 재고 `dispenser.concurrent-refill.yaml`(#529) |
-| 실행 코드 | 1회차 `c1aff64`(main + #529 + #526), 2회차·시드 12·13 `f56278d`(main + #526 + #535 + #536), 녹화 회차 main `9186933` 단독 |
-| 상태 | 1회차 불통과. 2회차 통과. 시드 11–13 9바퀴 집계 끝. 녹화 회차 A(빈월드) 통과, B(병원) 불통과 |
+| 실행 코드 | 1회차는 `c1aff64` 다. 2회차·시드 12·13 은 `f56278d` 다. 녹화 회차는 main `9186933` 단독이다 |
+| 상태 | 1회차는 불통과다. 2회차는 통과다. 시드 11–13 9바퀴 집계는 끝났다. 녹화 A(빈월드) 는 통과다. 녹화 B(병원) 는 불통과다 |
 | 원본 | master02 외부 `~/markle_tmp/m2-emptyworld-refill-c1aff64/`, `-f56278d/`, `-f56278d-s12/`, `-f56278d-s13/`, `m2-demo-ew-9186933/`, `m2-demo-hosp-9186933/` |
 
 이 문서는 실습 기록이다. frozen protocol 의 합격 evidence 가 아니다. 수치는 #240 회차 댓글의 맥마클2 원문을 옮겼고, 이 문서에서 새로 잰 값은 없다.
@@ -19,7 +19,7 @@
 
 | 회차 | 판정선 댓글 | 더한 조건 |
 | --- | --- | --- |
-| 1회차 | [5788814683](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5788814683) | **R**: 한 바퀴 안 `REFILL_REQUESTED`→`REFILL_DONE` 사이에 AMR 이동 이벤트가 있다. **S**: 3바퀴 스폰 줄이 서로 다르고 바퀴마다 ⑤ 성공 |
+| 1회차 | [5788814683](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5788814683) | **R**: 한 바퀴 안 `REFILL_REQUESTED`→`REFILL_DONE` 사이에 AMR 이동 이벤트가 있다. **S**: 3바퀴 스폰 줄이 서로 다르다. 바퀴마다 ⑤ 가 성공이다 |
 | 2회차·시드 12·13 | [5789012372](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5789012372) | **R′**: 보충 구간이 UR5 적재 픽(`PICK_ATTEMPT` 부터 `POUCH_PICKED` 까지)과 겹치고, 그 사이 두 로봇의 touch·거부·재시도 초과가 0. S 그대로 |
 | 녹화 회차 | [5789610148](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5789610148) | A: 5789012372 그대로 + `/orders/status` 종료 상태. B: 병원 런북 6절, 6/6·touch 0·참값 d_xy ≤ 0.15 |
 
