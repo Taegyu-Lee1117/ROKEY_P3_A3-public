@@ -173,7 +173,9 @@ def check_record(args):
         return False, f'{path} 없음: {error}'
     time.sleep(args.record_wait_s)
     second = path.stat().st_size
-    return second > first, f'{path.name} {first} → {second} B({args.record_wait_s:g} s)'
+    hint = '' if second > first else (' — 멈춘 화면이면 녹화기가 버퍼를 안 비웠을 수 있다. '
+                                      'ffmpeg 는 -flush_packets 1 을 준다(256 KiB 단위로 쓴다, 마클1 9/24)')
+    return second > first, f'{path.name} {first} → {second} B({args.record_wait_s:g} s){hint}'
 
 
 RUNNERS = {'window': check_window, 'lock': check_lock, 'viewport': check_viewport, 'clock': check_clock,

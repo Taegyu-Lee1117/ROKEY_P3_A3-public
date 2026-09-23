@@ -119,6 +119,12 @@ class PickTests(unittest.TestCase):
     def test_browser_dialog_alone_is_not_taken(self):
         self.assertIsNone(layout.pick([self.TERMINAL, self.DIALOG], layout.WEB_DEFAULT))
 
+    def test_a_terminal_on_a_host_named_isaacsim_is_not_isaac(self):
+        """master01 은 호스트 이름이 IsaacSim14 다. 그 터미널 창을 Isaac 으로 고르면 안 된다(마클1 9/24)."""
+        host_terminal = (0x1600007, 'rokey@IsaacSim14: ~', 'gnome-terminal-server Gnome-terminal')
+        self.assertIsNone(layout.pick([host_terminal], layout.ISAAC_DEFAULT))
+        self.assertEqual(self.ISAAC[0], layout.pick([host_terminal, self.ISAAC], layout.ISAAC_DEFAULT))
+
     def test_nothing_matches_gives_none(self):
         self.assertIsNone(layout.pick([], layout.ISAAC_DEFAULT))
         self.assertIsNone(layout.pick([self.TERMINAL], layout.ISAAC_DEFAULT))
