@@ -11,6 +11,9 @@ line-length = 120
 # 셋 중 가장 낮은 3.10 에 맞춘다. 올리려면 README 의 최소 버전을 먼저 바꾼다.
 target-version = "py310"
 
+# inbox 의 참고 코드는 검사하지 않는다(docs/process/inbox.md "참고 코드"). 남의 코드를 원본 그대로 둔다.
+extend-exclude = ["inbox/**/reference/**"]
+
 [lint]
 # E,W 스타일 · F 미사용/오타 · B 흔한 버그 · UP 낡은 문법
 # SIM 불필요한 분기 · C4 컴프리헨션 · RET 반환 경로
