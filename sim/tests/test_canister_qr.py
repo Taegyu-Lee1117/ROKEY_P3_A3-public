@@ -40,7 +40,7 @@ def _grip_z(cell):
     from rokey_p3_manipulation import scene_v2
 
     params = scene_v2.DEFAULT_PARAMS
-    return cell["height"] / 2.0 - params.cylinder_grip if cell["type"] == "cylinder" else 0.0
+    return cell["height"] / 2.0 - params.cylinder_grip if cell["type"] == "cylinder" else params.module_grip_up
 
 
 def _all_cells():
@@ -117,6 +117,22 @@ class Faces(unittest.TestCase):
             self.assertLessEqual(abs(centre - axis), half, cell_id)       # 카메라 축이 스티커를 지난다
         cylinder = next(c for c in self.hospital.values() if c["type"] == "cylinder")
         self.assertAlmostEqual(canister_qr.sticker_center_z(cylinder), 0.06 - 0.02 - 0.0483)
+        module = next(c for c in self.hospital.values() if c["type"] == "module")
+        self.assertAlmostEqual(canister_qr.sticker_center_z(module), 0.03 - 0.0483)
+
+    def test_stage_grip_heights_match_the_planner(self):
+        from rokey_p3_manipulation import scene_v2
+
+        self.assertEqual(canister_qr.CYLINDER_GRIP_BELOW_TOP, scene_v2.DEFAULT_PARAMS.cylinder_grip)
+        self.assertEqual(canister_qr.MODULE_GRIP_ABOVE_CENTRE, scene_v2.DEFAULT_PARAMS.module_grip_up)
+
+    def test_hand_camera_sits_as_high_above_the_shelf_for_both_kinds(self):
+        """94f19fb: 모듈 가운데를 잡으면 카메라가 선반면 2.2 cm 위라 가로보에 가렸다. 두 종류 모두 5 cm 위여야 한다."""
+        for cell_id, cell in self.hospital.items():
+            camera_above_shelf = cell["height"] / 2.0 + _grip_z(cell) - canister_qr.M0609_CAMERA_T[1]
+            self.assertGreater(camera_above_shelf, 0.05, cell_id)
+            bottom = cell["height"] / 2.0 + canister_qr.sticker_center_z(cell) - canister_qr.sticker_side(cell) / 2.0
+            self.assertGreater(bottom, 0.03, cell_id)                     # 스티커 아래 끝도 선반면 3 cm 위
 
     def test_cylinder_sticker_wraps_at_most_70_degrees(self):
         for cell in _all_cells().values():

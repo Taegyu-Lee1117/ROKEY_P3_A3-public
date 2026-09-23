@@ -30,6 +30,8 @@ CYLINDER_STICKER_SIDE = 0.04
 CYLINDER_STICKER_SEGMENTS = 12
 #: M0609 이 원통을 잡는 점: 윗면에서 이만큼 아래(scene_v2.DEFAULT_PARAMS.cylinder_grip).
 CYLINDER_GRIP_BELOW_TOP = 0.02
+#: M0609 이 모듈을 잡는 점: 중심에서 이만큼 위(scene_v2.DEFAULT_PARAMS.module_grip_up, 작전 결정 9/23).
+MODULE_GRIP_ABOVE_CENTRE = 0.03
 #: 스티커 가장자리와 몸통 끝 사이 최소 여유(m).
 STICKER_EDGE_MARGIN = 0.003
 
@@ -57,11 +59,11 @@ def sticker_center_z(cell):
     """앞면 스티커 중심 높이(약통 로컬 z). 잡기 직전(grasp_pose) M0609 손 카메라 축의 높이에 둔다.
 
     앞 접근에서 공구 +z 는 월드 +y, link_6 +y 는 월드 -z 다(scene_v2.FRONT). 그래서 카메라 축은 잡는 점보다
-    `M0609_CAMERA_T[1]` 아래에 있다. 잡는 점: 원통은 윗면 - `CYLINDER_GRIP_BELOW_TOP`, 모듈은 중심
-    (scene_v2.DEFAULT_PARAMS). 스티커가 몸통을 벗어나면 가장자리 `STICKER_EDGE_MARGIN` 안으로 당긴다.
+    `M0609_CAMERA_T[1]` 아래에 있다. 잡는 점: 원통은 윗면 - `CYLINDER_GRIP_BELOW_TOP`, 모듈은 중심 +
+    `MODULE_GRIP_ABOVE_CENTRE`(scene_v2.DEFAULT_PARAMS). 스티커가 몸통을 벗어나면 가장자리 `STICKER_EDGE_MARGIN` 안으로 당긴다.
     """
     height = float(cell["height"])
-    grip = height / 2.0 - CYLINDER_GRIP_BELOW_TOP if cell["type"] == "cylinder" else 0.0
+    grip = height / 2.0 - CYLINDER_GRIP_BELOW_TOP if cell["type"] == "cylinder" else MODULE_GRIP_ABOVE_CENTRE
     axis = grip - M0609_CAMERA_T[1]
     limit = height / 2.0 - sticker_side(cell) / 2.0 - STICKER_EDGE_MARGIN
     return max(-limit, min(limit, axis))
