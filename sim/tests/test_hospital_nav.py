@@ -110,7 +110,7 @@ class HospitalNavFiles(unittest.TestCase):
                     return True
             return False
 
-        self.assertTrue(passes("dock_4", "bed_a4", "C1_north") or passes("dock_4", "bed_a4", "C1_south"),
+        self.assertTrue(passes("dock_4", "bed_a4", "C1"),
                         "A4→D4 가 C1 문을 안 지난다")
         self.assertTrue(passes("dock_3", "bed_b1", "C2"), "A3→C2 병실(D5)이 C2 문을 안 지난다")
         self.assertIn(("dock_1", "station_a"), self.pairs)

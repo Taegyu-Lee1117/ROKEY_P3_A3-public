@@ -16,48 +16,50 @@ import json
 import math
 import sys
 
-#: PDF 표시 → 프림. 병상 D5–D10 은 defaultPrim(/World) **밖** 루트에 있다 — reference 로 불러오면 빠진다.
+#: PDF 표시 → 프림. #523(9/23) 씬에서 병상은 x 23·26·29 격자로 다시 놓였고 D5–D10 도 `/World` 안으로 들어왔다.
+#: 대응은 좌표로 정했다 — 옛 앵커의 PDF 표시별 자리(행·열)와 같은 칸의 프림이다.
 BEDS = {
-    "D1": "/World/Environment/hospital/SM_HospitalBed_02d4_01",
-    "D2": "/World/Environment/hospital/SM_HospitalBed_02d4",
-    "D3": "/World/Environment/hospital/SM_HospitalBed_02d4_03",
-    "D4": "/World/Environment/hospital/SM_HospitalBed_02d4_02",
-    "D5": "/SM_HospitalBed_02d4_05",
-    "D6": "/SM_HospitalBed_02d4_07",
-    "D7": "/SM_HospitalBed_02d4_06",
-    "D8": "/SM_HospitalBed_02d4_03",
-    "D9": "/SM_HospitalBed_02d4_02",
-    "D10": "/SM_HospitalBed_02d4_04",
+    "D1": "/World/Environment/hospital/SM_HospitalBed_02d4_01",   # (23, 9.0)
+    "D2": "/World/Environment/hospital/SM_HospitalBed_02d4",      # (26, 9.0)
+    "D3": "/World/Environment/hospital/SM_HospitalBed_02d4_03",   # (23, 4.1)
+    "D4": "/World/Environment/hospital/SM_HospitalBed_02d4_02",   # (26, 4.1)
+    "D5": "/World/Environment/hospital/SM_HospitalBed_02d4_08",   # (23, 1.6)
+    "D6": "/World/Environment/hospital/SM_HospitalBed_02d4_07",   # (26, 1.6)
+    "D7": "/World/Environment/hospital/SM_HospitalBed_02d4_06",   # (29, 1.6)
+    "D8": "/World/Environment/hospital/SM_HospitalBed_02d4_09",   # (23, −3.1)
+    "D9": "/World/Environment/hospital/SM_HospitalBed_02d4_05",   # (26, −3.1)
+    "D10": "/World/Environment/hospital/SM_HospitalBed_02d4_04",  # (29, −3.1)
 }
-#: 병상 옆 협탁(보관함 후보). D3 에는 협탁이 없다 — None 으로 두고 소비자가 결정한다.
+#: 병상 발치의 협탁(보관함 후보). #523 씬에서 D3 에도 협탁이 생겼다.
 TABLES = {
     "D1": "/World/Environment/hospital/SM_BedSideTable_01b3_01",
     "D2": "/World/Environment/hospital/SM_BedSideTable_01b3",
-    "D3": None,
+    "D3": "/World/Environment/hospital/SM_BedSideTable_01b3_03",
     "D4": "/World/Environment/hospital/SM_BedSideTable_01b3_02",
-    "D5": "/World/Environment/hospital/SM_BedSideTable_01b2_01",
-    "D6": "/World/Environment/hospital/SM_BedSideTable_01b2",
+    "D5": "/World/Environment/hospital/SM_BedSideTable_01b2_04",
+    "D6": "/World/Environment/hospital/SM_BedSideTable_01b2_03",
     "D7": "/World/Environment/hospital/SM_BedSideTable_01b2_02",
-    "D8": "/World/Environment/hospital/SM_BedSideTable_01b_132",
-    "D9": "/World/Environment/hospital/SM_BedSideTable_01b_133",
+    "D8": "/World/Environment/hospital/SM_BedSideTable_01b_136",
+    "D9": "/World/Environment/hospital/SM_BedSideTable_01b_135",
     "D10": "/World/Environment/hospital/SM_BedSideTable_01b_134",
 }
 #: B = 간호스테이션 데스크(두 조각을 합친 bbox).
 DESK = ("/World/Environment/hospital/SM_ReceptionDesk_01a_46",
         "/World/Environment/hospital/SM_ReceptionDesk_01a2_52")
-#: 병실 문(바닥 문턱 프림 = 통과 폭). C1 은 문이 둘, C2 는 하나.
+#: 병실 출입구. #523 씬은 문짝과 문턱을 없애고 벽 개구부를 넓혔다(C1 은 북쪽 하나만 남았다).
+#: 개구부는 문 벽 메시를 z `DOOR_SLICE_Z` 에서 잘라 가장 긴 빈 구간으로 잰다.
 DOORS = {
-    "C1_north": "/World/Environment/hospital/Geo_M_DoorFloor11",
-    "C1_south": "/World/Environment/hospital/Geo_M_DoorFloor22",
-    "C2": "/World/Environment/hospital/Geo_M_DoorFloor23",
+    "C1": "/World/Environment/hospital/Geo_M1_DoorWall24",
+    "C2": "/World/Environment/hospital/Geo_O_DoorWall_918",
 }
+DOOR_SLICE_Z = 1.0
 #: 컨베이어 창구 1–4(#476: 1번 창구 = 트랙 02 … 4번 창구 = 모두 꺼짐 → 끝 트랙 10) 와 그 앞 받침(작은 탁자).
-#: PDF A1–A4 는 이 네 창구 앞이다.
+#: PDF A1–A4 는 이 네 창구 앞이다. #523 씬에서 받침 프림 이름이 바뀌었다(x 가 같은 것끼리 짝지었다).
 OUTLETS = {
-    "A1": ("/World/Conveyor/ConveyorTrack_02", "/World/Environment/hospital/SM_SideTable_02a_76"),
-    "A2": ("/World/Conveyor/ConveyorTrack_04", "/World/Environment/hospital/SM_SideTable_02a_75"),
-    "A3": ("/World/Conveyor/ConveyorTrack_09", "/World/Environment/hospital/SM_SideTable_02a_74"),
-    "A4": ("/World/Conveyor/ConveyorTrack_10", "/World/Environment/hospital/SM_SideTable_02a_73"),
+    "A1": ("/World/Conveyor/ConveyorTrack_02", "/World/Environment/hospital/SM_SideTable_02a_74"),
+    "A2": ("/World/Conveyor/ConveyorTrack_04", "/World/Environment/hospital/SM_SideTable_02a_77"),
+    "A3": ("/World/Conveyor/ConveyorTrack_09", "/World/Environment/hospital/SM_SideTable_02a_79"),
+    "A4": ("/World/Conveyor/ConveyorTrack_10", "/World/Environment/hospital/SM_SideTable_02a_78"),
 }
 #: 씬에 박혀 있는 합본 로봇(주행 스테이지는 이것을 끄고 자기 AMR 합본을 만든다).
 EMBEDDED_ROBOT = "/World/ridgeback_ur5"
@@ -100,10 +102,44 @@ def main(argv=None):
                 "center": [_r((lo[i] + hi[i]) / 2) for i in range(3)], "yaw_deg": _r(yaw),
                 "outside_default_prim": not (path == default_prim or path.startswith(default_prim + "/"))}
 
+    def door(path):
+        """문 벽을 z 에서 잘라 가장 긴 빈 y 구간. 벽이 x 축에 나란하다(두 문 벽 모두 그렇다)."""
+        wall = box(path)
+        if wall is None:
+            return None
+        spans = []
+        for p in Usd.PrimRange(stage.GetPrimAtPath(path), Usd.TraverseInstanceProxies(Usd.PrimAllPrimsPredicate)):
+            if not p.IsA(UsdGeom.Mesh):
+                continue
+            mesh = UsdGeom.Mesh(p)
+            m = xc.GetLocalToWorldTransform(p)
+            pts = [m.Transform(v) for v in mesh.GetPointsAttr().Get()]
+            idx = mesh.GetFaceVertexIndicesAttr().Get()
+            k = 0
+            for c in mesh.GetFaceVertexCountsAttr().Get():
+                face = [pts[i] for i in idx[k:k + c]]
+                k += c
+                if min(v[2] for v in face) <= DOOR_SLICE_Z <= max(v[2] for v in face):
+                    spans.append((min(v[1] for v in face), max(v[1] for v in face)))
+        spans.sort()
+        gaps, end = [], spans[0][1]
+        for a, b in spans[1:]:
+            if a > end:
+                gaps.append((end, a))
+            end = max(end, b)
+        if not gaps:
+            problems.append(f"no opening at z {DOOR_SLICE_Z}: {path}")
+            return None
+        lo, hi = max(gaps, key=lambda g: g[1] - g[0])
+        mn = [wall["min"][0], _r(lo), 0.0]
+        mx = [wall["max"][0], _r(hi), 0.0]
+        return {"prim": path, "min": mn, "max": mx, "center": [_r((mn[i] + mx[i]) / 2) for i in range(3)],
+                "width": _r(hi - lo), "slice_z": DOOR_SLICE_Z, "outside_default_prim": False}
+
     beds = {k: box(v) for k, v in BEDS.items()}
     tables = {k: (box(v) if v else None) for k, v in TABLES.items()}
     desk_parts = [box(v) for v in DESK]
-    doors = {k: box(v) for k, v in DOORS.items()}
+    doors = {k: door(v) for k, v in DOORS.items()}
     outlets = {k: {"track": box(t), "shelf": box(s)} for k, (t, s) in OUTLETS.items()}
     robot = box(EMBEDDED_ROBOT)
     if problems:
