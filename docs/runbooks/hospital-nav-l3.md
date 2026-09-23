@@ -68,7 +68,8 @@ AMR은 yaw 0으로 선다. `dock_1`의 yaw(−90°)는 첫 복귀 때 맞춘다.
 - 몸체가 무언가를 친다 → `a=`·`b=` 에 `/Amr/` 가 든 **`touch` 0**. `near` 는 쌍·최소 `sep` 을 적는다(관측).
   특히 **도착 직전 회전 구간**(마지막 경유점 → 정차 자세)을 본다 — 정차 자세는 고정물 옆 0.05 m 에 서고
   제자리 회전 반경(0.64 m)이 나오지 않는다. 경로는 회전이 되는 접근점을 마지막 경유점으로 두었다.
-- 문을 못 지난다 → C1·C2 개구부 통과(#523 씬: 폭 약 1.97 m, 전 높이 지도 가운데 여유 0.90–0.95 m).
+- 문을 못 지난다 → #523 씬의 C1·C2 개구부를 지난다.
+  벽 메시 폭은 약 1.97 m 다. 전 높이 지도에서 가운데 여유는 0.90–0.95 m 다.
 
 **회차 전체**
 - Traceback 0 · `[ERROR]` 0 · rtf(관측, 병원 씬 + AMR 합본의 첫 값) · 창 모드면 클립 파일명·크기·sha256.
@@ -104,20 +105,22 @@ pxr 는 usd-core 또는 Isaac python 이다. 씬이 바뀌면 위를 다시 돌�
 | 지도 | `maps/hospital.yaml`(navigation.launch 의 `map` 기본값) |
 | 위치 | AMCL이 `map → amr_1/odom`을 낸다. **`dock_origin_tf`는 뜨지 않는다.** waypoints 모드에서만 뜬다 |
 | footprint | `nav2_params.yaml` 1.10 × 0.90(계획치). 내접 0.45 · 외접 0.71 · inflation 0.65 |
-| 지도(Nav2) | `hospital_scan.yaml`. 라이다 높이 띠 z 0.18–0.32(월드 높이 0.256). 2회차는 전 높이 지도(z 0.10–1.80)로 AMCL 이 0.31 m 어긋났다. 탁자·데스크 윗면은 그 지도에 있고 스캔에는 없다 |
+| 지도(Nav2) | 5회차부터 전 높이 `hospital.yaml` + `localization:=odom`(아래 '3회차 뒤'). 띠 지도 `hospital_scan.yaml`(z 0.18–0.32, 라이다 월드 높이 0.256)은 AMCL 을 쓸 때만 쓴다 — 2회차에 전 높이 지도로 AMCL 이 0.31 m 어긋났다 |
 | 마지막 구간 | `nav2_final_approach:=true`. Nav2 는 마지막 waypoint(회전이 되는 접근점)까지 zone yaw 로 간다. 고정물 옆 0.05 m 정차 자리는 추종기가 곧장 간다. 2회차는 Nav2 footprint 로 정차 자리에 들어갈 궤적이 없어 0.56 m 앞에서 섰다 |
 
-문 통과는 작전 세션이 지도로 계산한 값이다. **#523 씬(9/23)은 문짝·문턱을 없애고 개구부를 넓혔다.** 병실 입구는 C1 하나(옛 북쪽 자리)와 C2 하나다.
-벽 메시 개구부 폭은 C1 1.976 m, C2 1.973 m다(z 1.0 단면, 앵커 JSON `doors`). 전 높이 지도에서 개구부 가운데 여유는 C1 0.95 m, C2 0.90 m다.
-내접 0.45 와 경로 반경 0.56 보다 크다. 옛 씬(C1 두 문·C2 문, 가운데 여유 0.60 m, C1 남쪽은 막힘)의 값은 쓰지 않는다.
+문 통과 숫자는 #523 씬 기준으로만 쓴다. 옛 씬(C1 두 문·C2 문, 가운데 여유 0.60 m, C1 남쪽 막힘)의 값은 쓰지 않는다.
+#523 씬(9/23)은 문짝·문턱을 없애고 개구부를 넓혔다. 병실 입구는 C1 하나(옛 북쪽 자리)와 C2 하나다.
+벽 메시를 z 1.0 에서 자른 폭은 C1 1.976 m, C2 1.973 m 다. 출처는 앵커 JSON `doors` 다.
+전 높이 지도에서 개구부 가운데 여유는 C1 0.95 m, C2 0.90 m 다. 내접 0.45 와 경로 반경 0.56 보다 크다.
 
 ```bash
 # 1) 스테이지: 2절 명령에 --amr-lidar 를 더한다
-# 2) 주행: Nav2 백엔드(기본값). 지도는 라이다 높이 띠 hospital_scan.yaml 이다. 마지막 구간은 추종기다.
+# 2) 주행: Nav2 백엔드(기본값). 지도는 전 높이 hospital.yaml, 위치는 odom(AMCL 없음)이다. 마지막 구간은 추종기다.
 ros2 launch rokey_p3_navigation navigation.launch.py \
   zones_file:=$REPO/src/rokey_p3_description/config/zones.hospital.yaml \
   routes_file:=$REPO/src/rokey_p3_description/config/routes.hospital.yaml \
-  map:=$REPO/src/rokey_p3_navigation/config/maps/hospital_scan.yaml nav2_final_approach:=true
+  map:=$REPO/src/rokey_p3_navigation/config/maps/hospital.yaml \
+  nav2_final_approach:=true localization:=odom
 # 3) 첫 초기 자세(리셋 전에는 fleet 가 안 낸다). AMR 은 dock_1 에 yaw 0 으로 선다
 ros2 topic pub --once /amr_1/initialpose geometry_msgs/msg/PoseWithCovarianceStamped \
   "{header: {frame_id: map}, pose: {pose: {position: {x: -8.238, y: 4.169}, orientation: {w: 1.0}}}}"
@@ -149,4 +152,4 @@ ros2 topic pub --once /amr_1/initialpose geometry_msgs/msg/PoseWithCovarianceSta
 
 6회차 판정선(결과 전에 고정): 2절 판정 그대로다. 도착 6/6, touch 0, 정차 d_xy ≤ zone 공차. 더 적는 것은 C2 문 통과 때 `Failed to make progress` 횟수다(관측).
 
-**6회차 결과(9/23, `3d8e376`)**: 3/6 이다. C2 문으로 들어갈 때 touch 0, 무진전 0 이다. bed_b1 에서 나갈 때 트레이가 같은 문짝 끝(22.04, −0.18)에 닿았다. 이 문짝은 새 씬(#517, 문 제거·틈 확대)에서 사라진다. 다음 회차는 새 씬과 다시 만든 지도·zones·routes 로 돈다.
+**6회차 결과(9/23, `3d8e376`)**: 3/6 이다. C2 문으로 들어갈 때 touch 0, 무진전 0 이다. bed_b1 에서 나갈 때 트레이가 같은 문짝 끝(22.04, −0.18)에 닿았다. 그 문짝은 #523 씬에서 없다. **다음 회차는 7회차다.** #524 의 지도·zones·routes 로 돈다. 판정선은 도착 6/6, touch 0 이다. L3는 미실행이다.
