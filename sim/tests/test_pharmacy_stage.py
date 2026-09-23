@@ -46,6 +46,14 @@ class ImportAndArgumentTests(unittest.TestCase):
         self.assertEqual(15, len(layout["cells"]))  # 3 rows x 5 columns of canisters
         self.assertEqual(ROOM_OUTLET, layout["belt_start"])  # belt starts at the dispenser outlet
 
+    def test_same_pose_decides_whether_a_qr_face_is_rewritten(self):
+        """주차된 봉투는 자세가 그대로다. 같은 자세면 USD 를 다시 쓰지 않는다(최적화 9/23)."""
+        pose = ((1.0, 2.0, 3.0), (1.0, 0.0, 0.0, 0.0))
+        self.assertTrue(STAGE._same_pose(pose, ((1.0, 2.0, 3.0), (1.0, 0.0, 0.0, 0.0))))
+        self.assertTrue(STAGE._same_pose(pose, ((1.0, 2.0, 3.000001), (1.0, 0.0, 0.0, 0.0))))
+        self.assertFalse(STAGE._same_pose(pose, ((1.0, 2.0, 3.001), (1.0, 0.0, 0.0, 0.0))))
+        self.assertFalse(STAGE._same_pose(pose, ((1.0, 2.0, 3.0), (0.9, 0.1, 0.0, 0.0))))
+
     def test_shelf_canisters_report_contacts_above_their_own_weight(self):
         """약통은 늘 선반에 얹혀 있다. 문턱 0 이면 그 쌍이 매 스텝 보고된다(9/23 경고 419,292 줄)."""
         self.assertEqual(5.0, STAGE.parse_args([]).canister_contact_threshold_n)

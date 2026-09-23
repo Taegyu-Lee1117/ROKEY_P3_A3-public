@@ -565,6 +565,13 @@ def pouch_at_end_pose(belt_end, pouch_size, drop):
     return (x - math.cos(yaw) * back, y - math.sin(yaw) * back, z + pouch_size[2] / 2.0 + drop), yaw
 
 
+def _same_pose(first, second, tolerance=1e-5):
+    """두 (위치, 방향) 이 같은가. QR 면을 다시 쓸 필요가 있는지만 본다(정밀도 판정이 아니다)."""
+    return all(abs(float(a) - float(b)) <= tolerance
+               for left, right in zip(first, second, strict=True)
+               for a, b in zip(left, right, strict=True))
+
+
 def hospital_full(args):
     """병원 전체 구성인가(--hospital-full, --preset hospital-full)."""
     return bool(getattr(args, "hospital_full", False))
@@ -1245,6 +1252,8 @@ def run(args):
                             for i, spot in enumerate(parking)]
         labels = [None] * args.pouch_pool
         qr_faces = []
+        qr_written = {}     # 면 index -> 마지막으로 쓴 (position, orientation). 같은 자세는 다시 쓰지 않는다
+        qr_following = set()  # 지난 틱에 쓰는 중이던 봉투. 주차로 돌아간 자세를 한 틱 더 따라간다
         if args.qr_dir:
             with common.step(log, "qr_textures"):
                 texture_ids = known_order_ids(args)
@@ -2740,10 +2749,30 @@ def run(args):
                     refill_label = f"{demo_now['plan'][seq_now.index][0]}/{seq_now.mode}"
             trace.next_tick(f"sim={sim_clock['last']:.2f} refill={refill_label} belt_occupied={model.occupied}")
             if qr_faces:
-                trace.mark(f"qr_faces.set_world_pose(n={len(qr_faces)})")
-            for index, face in enumerate(qr_faces):  # QR quads follow their pouches (no nesting under the Cube gprim)
-                position, orientation = pool_objects[index].get_world_pose()
-                face.set_world_pose(position=position, orientation=orientation)
+                # QR 면은 봉투를 따라간다(Cube gprim 아래에 넣지 않는다). 주차된 봉투는 안 움직이므로
+                # **쓰는 중인 봉투 + 방금 빠진 봉투**만, 그 중에서도 자세가 바뀐 것만 쓴다.
+                # 최적화 9/23: 이 루프가 60 s py-spy 표본의 16 %(485/2950)였다. set_world_pose 가 USD 를
+                # 쓸 때마다 Property 창 `_on_usd_changed` 도 같이 돈다. 쓰기를 한 블록으로 묶어 알림도 한 번이다.
+                # 방금 빠진 봉투를 한 틱 더 보는 것은 주차 자리로 텔레포트한 자세를 면이 따라가야 해서다 —
+                # 안 그러면 면이 옛 자리에 남는다.
+                live = {index for index in pool.in_use if index < len(qr_faces)}
+                moving = []
+                for index in sorted(live | qr_following):
+                    position, orientation = pool_objects[index].get_world_pose()
+                    last = qr_written.get(index)
+                    if last is not None and _same_pose(last, (position, orientation)):
+                        continue
+                    moving.append((index, position, orientation))
+                trace.mark(f"qr_faces.set_world_pose(n={len(moving)}/{len(live | qr_following)})")
+                if moving:
+                    from pxr import Sdf
+
+                    with Sdf.ChangeBlock():
+                        for index, position, orientation in moving:
+                            qr_faces[index].set_world_pose(position=position, orientation=orientation)
+                    for index, position, orientation in moving:
+                        qr_written[index] = (position, orientation)
+                qr_following = live
             if ros is not None:
                 ros.spin_once()
                 handle_ros()
