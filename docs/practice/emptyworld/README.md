@@ -31,6 +31,7 @@
 | 20 | [실습20 — M0609 레일 선택 모드 `preferred_first` 첫 Isaac 회차 (A·B·C)](../practice-20.md) | 원본의 회차별 상태 참조 |
 | 22 | [실습22 — `master02` v0.3.0 기준선 (headless)](../practice-22.md) | 원본의 회차별 상태 참조 |
 | 30 | [실습30 — AMR 합본 한 바퀴에서 K6 연속 3바퀴까지](../practice-30.md) | 원본의 회차별 상태 참조 |
+| 39 | [실습39 — pouch 윗면 QR 단독 시각 확인](practice-39.md) | 독립 빈 장면; dummy QR 표시·캡처 해독 확인, ROS·이송 미실행 |
 
 ## 새 일지 작성
 
