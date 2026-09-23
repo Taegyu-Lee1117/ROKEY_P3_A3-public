@@ -60,7 +60,8 @@ def sticker_center_z(cell):
 
     앞 접근에서 공구 +z 는 월드 +y, link_6 +y 는 월드 -z 다(scene_v2.FRONT). 그래서 카메라 축은 잡는 점보다
     `M0609_CAMERA_T[1]` 아래에 있다. 잡는 점: 원통은 윗면 - `CYLINDER_GRIP_BELOW_TOP`, 모듈은 중심 +
-    `MODULE_GRIP_ABOVE_CENTRE`(scene_v2.DEFAULT_PARAMS). 스티커가 몸통을 벗어나면 가장자리 `STICKER_EDGE_MARGIN` 안으로 당긴다.
+    `MODULE_GRIP_ABOVE_CENTRE`(scene_v2.DEFAULT_PARAMS). 스티커가 몸통을 벗어나면 가장자리
+    `STICKER_EDGE_MARGIN` 안으로 당긴다.
     """
     height = float(cell["height"])
     grip = height / 2.0 - CYLINDER_GRIP_BELOW_TOP if cell["type"] == "cylinder" else MODULE_GRIP_ABOVE_CENTRE
