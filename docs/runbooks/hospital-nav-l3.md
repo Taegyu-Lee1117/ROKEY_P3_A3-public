@@ -130,19 +130,21 @@ ros2 topic pub --once /amr_1/initialpose geometry_msgs/msg/PoseWithCovarianceSta
 - 위치 추정이 어긋난다 → 도착마다 AMCL 자세(`tf2_echo map amr_1/base_link`)와 스테이지 참값의 차를 적는다(관측).
 - 자기 몸체 반사 → 스캔의 뒤쪽 반은 몸체에 가린다. 로컬 costmap 에 자기 발자국 안 장애물이 남는지 RViz 캡처 1장.
 
-**3회차 뒤(9/23)**: 3회차는 `d0d9e20` 에서 0/6 이었다. station_a 접근점 0.25 m 앞(goal 공차 0.2 밖)에서
-`Failed to make progress` 가 여섯 번 나 180 s 를 넘겼다. AMCL 은 참값과 0.18 m 어긋났다. 4회차부터 두 가지를 더한다.
+**3회차 뒤(9/23)**: 3회차는 `d0d9e20` 에서 0/6 이었다. station_a 접근점 0.25 m 앞(goal 공차 0.2 밖)에서 `Failed to make progress` 가 여섯 번 났다. 180 s 를 넘겼다. AMCL 은 참값과 0.18 m 어긋났다. 4회차부터 아래 두 가지를 더한다.
 
 | 항목 | 값 |
 | --- | --- |
-| 넘김 반경 | `nav2_handoff_radius` 0.5(기본). 접근점까지 이만큼 남으면 fleet 가 Nav2 goal 을 거둔다. 추종기가 접근점을 거쳐 정차 자리로 간다. 반경 밖에서 Nav2 가 실패하면 그대로 실패다 |
-| 위치 | `localization:=odom`(시뮬 전용). AMCL 을 띄우지 않는다. `dock_origin_tf` 가 `map → amr_1/odom` 을 낸다(waypoints 모드와 같다). 3절 initialpose 는 내도 받는 노드가 없다 |
+| 넘김 반경 | `nav2_handoff_radius` 0.5(기본). 접근점까지 이만큼 남으면 fleet 가 Nav2 goal 을 거둔다 |
+| 넘긴 뒤 | 추종기가 접근점을 거쳐 정차 자리로 간다. 반경 밖에서 Nav2 가 실패하면 그대로 실패다 |
+| 위치 | `localization:=odom`(시뮬 전용). AMCL 을 띄우지 않는다. `dock_origin_tf` 가 `map → amr_1/odom` 을 낸다. waypoints 모드와 같다. 위 Nav2 기동의 initialpose 는 내도 받는 노드가 없다 |
 
 ```bash
-# 2) 주행(4회차): 위 명령에 두 인자를 더한다
-  … nav2_final_approach:=true localization:=odom
+# 2) 주행(4회차): 위 Nav2 launch 에 두 인자를 더한다
+#   nav2_final_approach:=true localization:=odom
 ```
 
-4회차 판정선(결과 전에 고정): 기존 2절 판정(도착 6/6, touch 0, 정차 d_xy ≤ zone 공차)을 그대로 쓴다. 더 적는 것은
-목표마다 fleet 의 `Nav2 goal 을 거둔다` 줄이 나왔는지다(관측). `localization:=odom` 은 AMCL 판정이 아니다.
-AMCL 오차의 원인(렌더 기하 지도, 라이다 장착 위치)은 따로 본다.
+4회차 판정선(결과 전에 고정): `localization:=odom` 은 AMCL 판정이 아니다. 기존 2절 판정(도착 6/6, touch 0, 정차 d_xy ≤ zone 공차)을 그대로 쓴다. 더 적는 것은 목표마다 fleet 의 `Nav2 goal 을 거둔다` 줄이 나왔는지다(관측). AMCL 오차의 원인(렌더 기하 지도, 라이다 장착 위치)은 따로 본다.
+
+**5회차 뒤(9/23)**: 4회차(`5c31405`, 띠 지도)는 3/6 이었다. bed_b1 → dock_4 에서 C2 문 몰딩(z 0.157)에 닿았다. 5회차(같은 SHA, 전 높이 지도 `hospital.yaml`)도 3/6 이었다. bed_b1 로 가며 트레이 벽이 C2 문짝 끝(22.02, −0.19)에 닿았다. 두 물체 모두 전 높이 지도에는 있다. 로컬 costmap 이 스캔만 쓰고 있었다(라이다 사각인 옆·뒤가 비었다). 6회차부터 로컬 costmap 에 static layer 를 더하고, 지도는 `localization:=odom` 과 함께 전 높이 `hospital.yaml` 을 쓴다.
+
+6회차 판정선(결과 전에 고정): 2절 판정 그대로(도착 6/6, touch 0, 정차 d_xy ≤ zone 공차). 더 적는 것은 C2 문 통과 때 `Failed to make progress` 횟수(관측)다.
