@@ -1134,7 +1134,8 @@ def run(args):
                     with common.step(log, "m0609_hand_camera"):
                         m0609_camera = canister_qr.M0609HandCamera(
                             stage, robot_prim, f"{STAGE_ROOT}/M0609HandCamera", f"{STAGE_ROOT}/M0609CameraGraph",
-                            1.0 / args.render_dt, tuple(args.m0609_camera_resolution), args.camera_max_hz, log)
+                            1.0 / args.render_dt, tuple(args.m0609_camera_resolution), args.camera_max_hz, log,
+                            body_asset=amrlib.gripper_usd_path())   # 화면에 보이는 D455 몸체(시각만)
                 except Exception as error:  # 카메라가 없어도 장면은 돈다
                     log(f"WARN m0609 hand_camera disabled reason={type(error).__name__}: {error}")
                     m0609_camera = None

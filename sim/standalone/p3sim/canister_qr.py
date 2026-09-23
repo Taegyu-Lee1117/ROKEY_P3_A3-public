@@ -86,6 +86,35 @@ def camera_world_pose(link_xyz, link_quat_wxyz):
     return position, _quat_multiply(link_quat_wxyz, M0609_CAMERA_Q)
 
 
+#: 화면에 보이는 RealSense 몸체(재범 9/23: 카메라 프림은 형체가 없어 확인할 수 없다). 흡착 그리퍼 자산(#538)의
+#: D455 서브트리를 쓴다. 물리(충돌·강체)가 없는 서브트리다(usd-core 로 확인, sim/tests).
+D455_ASSET_PRIM = "/World/short_gripper_01/suction_cup/realsense_d455"
+#: 그 서브트리 안 컬러 카메라(모델 루트 기준 상대 경로). 이 카메라가 우리 카메라와 겹치게 모델을 놓는다.
+D455_COLOR_CAMERA = "RSD455/Camera_OmniVision_OV9782_Color"
+#: 카메라 근접 클립(m). 렌즈 유리 메시가 카메라 프림보다 조금 앞에 있을 수 있어 몸체가 제 이미지를 가리지 않게 둔다.
+M0609_CAMERA_NEAR_CLIP = 0.03
+
+
+def attach_d455_model(stage, camera_path, asset_path, name="d455"):
+    """카메라 프림 아래에 D455 모델을 reference 한다. 모델의 컬러 카메라가 이 카메라와 겹친다. 반환은 모델 경로.
+
+    카메라가 움직이면 자식이라 같이 움직인다. 시각만이다 — 서브트리에 물리가 없다.
+    """
+    from pxr import Sdf, UsdGeom
+
+    model = stage.DefinePrim(Sdf.Path(camera_path).AppendChild(name), "Xform")
+    model.GetReferences().AddReference(str(asset_path), Sdf.Path(D455_ASSET_PRIM))
+    color = model.GetPrimAtPath(D455_COLOR_CAMERA)
+    if not color.IsValid():
+        raise RuntimeError(f"{asset_path}: {D455_ASSET_PRIM}/{D455_COLOR_CAMERA} not found")
+    cache = UsdGeom.XformCache()
+    color_in_model = cache.GetLocalToWorldTransform(color) * cache.GetLocalToWorldTransform(model).GetInverse()
+    xform = UsdGeom.Xformable(model)
+    xform.ClearXformOpOrder()
+    xform.AddTransformOp().Set(color_in_model.GetInverse())
+    return str(model.GetPath())
+
+
 def _textured_quad(stage, path, image_path, points, normal):
     """네 점·법선의 텍스처 Mesh. 재질은 `scene.add_top_texture` 와 같다(UsdPreviewSurface + UsdUVTexture)."""
     from pxr import Gf, Sdf, UsdGeom, UsdShade, Vt
@@ -155,7 +184,8 @@ class CanisterFaces:
 class M0609HandCamera:
     """M0609 손 카메라. `link_6` 을 따라 매 스텝 옮기고 `/m0609/hand_camera/image_raw`·`camera_info` 를 낸다."""
 
-    def __init__(self, stage, robot_prim, path, graph_path, render_hz, resolution, max_hz, log=print):
+    def __init__(self, stage, robot_prim, path, graph_path, render_hz, resolution, max_hz, log=print,
+                 body_asset=None):
         import omni.graph.core as og
         import usdrt
         from isaacsim.core.prims import SingleXFormPrim
@@ -172,7 +202,13 @@ class M0609HandCamera:
         camera.CreateFocalLengthAttr(M0609_CAMERA_FOCAL_MM)
         camera.CreateHorizontalApertureAttr(M0609_CAMERA_H_APERTURE_MM)
         camera.CreateVerticalApertureAttr(M0609_CAMERA_V_APERTURE_MM)
-        camera.CreateClippingRangeAttr(Gf.Vec2f(0.01, 10.0))
+        camera.CreateClippingRangeAttr(Gf.Vec2f(M0609_CAMERA_NEAR_CLIP, 10.0))
+        body = None
+        if body_asset is not None:
+            try:
+                body = attach_d455_model(stage, path, body_asset)
+            except Exception as error:  # 몸체는 보이기용이다. 없어도 카메라는 낸다
+                log(f"WARN m0609 hand_camera body disabled reason={type(error).__name__}: {error}")
         self._camera = SingleXFormPrim(prim_path=path, name="m0609_hand_camera")
         frame = "m0609/hand_camera_optical"
         skip = S.frame_skip(render_hz, max_hz)
@@ -215,7 +251,8 @@ class M0609HandCamera:
         log(f"m0609 hand_camera prim={path} follows={link.GetPath()} mount_t={M0609_CAMERA_T} "
             f"mount_q={M0609_CAMERA_Q} (M0617 에서 추출, M0609 미확인) resolution={width}x{height} "
             f"rate={S.published_rate(render_hz, skip):.1f}Hz(skip {skip}) "
-            f"topics=/m0609/hand_camera/image_raw,camera_info frame={frame} tf=none")
+            f"topics=/m0609/hand_camera/image_raw,camera_info frame={frame} tf=none "
+            f"body={body or 'none'} near_clip={M0609_CAMERA_NEAR_CLIP}")
 
     def follow(self):
         """link_6 의 지금 자세로 카메라를 옮긴다. 매 물리 스텝 부른다."""

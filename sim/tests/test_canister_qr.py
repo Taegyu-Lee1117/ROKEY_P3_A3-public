@@ -118,3 +118,43 @@ class StageFlags(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(importlib.util.find_spec("pxr"), "requires USD Python (Isaac or usd-core)")
+class D455Body(unittest.TestCase):
+    """M0609 손 카메라의 보이는 몸체(재범 9/23). 모델의 컬러 카메라가 우리 카메라와 겹치고, 물리가 없어야 한다."""
+
+    @classmethod
+    def setUpClass(cls):
+        from pxr import Gf, Usd, UsdGeom
+
+        cls.Gf, cls.Usd, cls.UsdGeom = Gf, Usd, UsdGeom
+        stage = Usd.Stage.CreateInMemory()
+        camera = UsdGeom.Camera.Define(stage, "/Stage/M0609HandCamera")
+        # 아무 자세에나 둔다(스테이지는 link_6 × 장착값으로 매 스텝 옮긴다).
+        camera.AddTranslateOp().Set(Gf.Vec3d(0.3, -1.2, 0.9))
+        camera.AddOrientOp().Set(Gf.Quatf(0.2705981, 0.6532815, -0.2705981, 0.6532815))
+        cls.stage = stage
+        cls.model = canister_qr.attach_d455_model(stage, "/Stage/M0609HandCamera", amr_base.gripper_usd_path())
+
+    def test_model_colour_camera_coincides_with_ours(self):
+        cache = self.UsdGeom.XformCache()
+        ours = cache.GetLocalToWorldTransform(self.stage.GetPrimAtPath("/Stage/M0609HandCamera"))
+        theirs = cache.GetLocalToWorldTransform(
+            self.stage.GetPrimAtPath(f"{self.model}/{canister_qr.D455_COLOR_CAMERA}"))
+        delta = theirs * ours.GetInverse()
+        for value in delta.ExtractTranslation():
+            self.assertAlmostEqual(value, 0.0, places=5)
+        self.assertAlmostEqual(abs(delta.ExtractRotationQuat().GetReal()), 1.0, places=5)
+
+    def test_model_is_a_child_so_it_follows_and_has_no_physics(self):
+        self.assertTrue(self.model.startswith("/Stage/M0609HandCamera/"))
+        for prim in self.Usd.PrimRange(self.stage.GetPrimAtPath(self.model)):
+            applied = " ".join(prim.GetAppliedSchemas())
+            self.assertNotIn("Collision", applied, prim.GetPath())
+            self.assertNotIn("RigidBody", applied, prim.GetPath())
+
+    def test_body_is_d455_sized(self):
+        box = self.UsdGeom.BBoxCache(self.Usd.TimeCode.Default(), ["default", "render"]).ComputeLocalBound(
+            self.stage.GetPrimAtPath(self.model)).ComputeAlignedRange()
+        self.assertEqual(sorted(round(v, 3) for v in box.GetSize())[-1], 0.124)
