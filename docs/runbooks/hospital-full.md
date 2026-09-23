@@ -69,6 +69,58 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 \
 | --- | --- | --- | --- | --- |
 | 9/23 23:23 | `4d01333` · master02 · 합본 **N=2**(`amr_2` dock 대기) | 5/5 | **state 는 2 다. DELIVERED 다.** /Amr/ touch 는 0 이다. rtf 는 0.429 다. stall 은 1 이다 | #240 5796814149 다. [리하04](../reha/reha-04.md) 다. 촬영 2대 판정을 충족한다. 감속기는 `여유 모름` 이다. 50 % 로 고정이다. #620 이다 |
 
+### 3.2 골든 구성
+
+골든은 팀이 합의한 한 점이다. 이 구성이면 판정선을 넘는다. 회차 보고는 이 절을 가리킨다.
+바꾸고 싶은 것은 실험 SHA 로 돌린다. 회차마다 변수는 하나다(작전 규칙 ③).
+새 골든은 마1검증 초록과 판정선 한 바퀴 통과가 둘 다 있어야 선다(규칙 ④).
+
+**지금 골든은 `4d01333` 이다.** SHA 는 바뀐다. 바뀌면 이 줄만 고친다.
+
+명령은 이렇다. 1절 준비기로 `base.usda`·`workcell.json` 을 먼저 만든다.
+
+```bash
+P3_WORLD=hospital P3_SIM_SENSORS=1 P3_CONTAINER_QR=1 \
+  P3_AMR_COMBINED=<ridgeback_ur5.usd> P3_M0609=<M0609 자산 루트> \
+  P3_HOSPITAL_SCENE=~/markle_tmp/m2-hospital-base-<SHA>/base.usda \
+  P3_WORKCELL_LAYOUT=~/markle_tmp/m2-hospital-base-<SHA>/workcell.json \
+  P3_DISPENSER_FILE=$REPO/src/rokey_p3_orchestrator/config/dispenser.hospital-v0.yaml \
+  P3_DOMAIN=<도메인> tools/demo_v2.sh up
+```
+
+`P3_STAGE_ARGS` 는 비운다. 인자를 더 주면 골든이 아니다. 촬영 뷰(`--view <이름>`)만 예외다.
+
+| 값 | 골든 | 비고 |
+| --- | --- | --- |
+| `P3_AMR_COUNT` | `1` | 촬영은 `2` 다. 골든 N=2 도 5/5·DELIVERED·touch 0 이다(3.1 표, 리하04) |
+| `P3_SIM_SENSORS` | `1` | 봉투는 참값 센서로 집는다 |
+| `P3_CONTAINER_QR` | `1` | 약통 QR 면과 M0609 손 카메라 |
+| `P3_DISPENSE_TIMEOUT_S` | `10` | 계약 기본 2 s 는 병원 틱에 짧다 |
+| `P3_STAGE_TIMEOUT_S` | `900` | 충돌체를 굽느라 기동이 길다 |
+| `P3_ARM_READY` | `완료 종류: .*cylinder` | 18칸이다. 빈월드의 `16/16칸` 을 기다리지 않는다 |
+
+스테이지 기본값은 preset `hospital` 이 준다. 인자로 주지 않는다.
+
+| 항목 | 골든 | 근거 |
+| --- | --- | --- |
+| `--rail-drive` | `1e5 1e4 5e4` | 마클2 94f19fb. loop stall 5 → 0 |
+| `--render-every` | `2` | 마클1 5a10c79 회차11·12. rtf 0.418 → 0.690, 둘 다 5/5 |
+| 최고 속도 | `1.0 m/s` | 1.5 는 되돌렸다. 적재 자리 touch 가 났다(4절) |
+| 근접 속도 | `0.5 m/s` | #240 의 잰 값이다 |
+
+씬은 `sim/scenes/hospital_navigationv1.usda` 이고 sha256 앞 16자는 `8c144b9b85b1967e` 다.
+`ridgeback_ur5.usd`·M0609 자산은 사이트 값이다. 여기서 못 잰다. 회차 보고가 경로와 sha256 을 적는다.
+
+판정선은 다섯이다. 하나라도 못 넘으면 골든이 아니다.
+
+| # | 보는 것 | 기준 |
+| --- | --- | --- |
+| ① | 3절 다섯 장면 | 5/5 |
+| ② | 주문 | `ORDER_DONE`, 상태 `DELIVERED` |
+| ③ | AMR 본체 접촉 | `contact found touch a=…/Amr/base_link…` 0줄 |
+| ④ | 속도 | rtf ≥ 0.6(N=1). 촬영 N=2 는 ≥ 0.35 |
+| ⑤ | 모듈 투입 뒤 낙하 | 0 (#397) |
+
 ## 4. 알려진 실패와 원인 (2026-09-23)
 
 같은 자리를 두 번 밟지 않게 남긴다. "고침" 은 그 SHA 부터 안 난다는 뜻이다.
@@ -86,8 +138,16 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 \
 | `PickPouch … not_detected (검출 0건)` | 트레이 칸에 든 봉투를 **세계 속도**로 막았다. 차체와 같이 움직이니 0 이 아니다 | 칸 안 봉투는 정지 조건을 보지 않는다 (`5cb6542`) |
 | `Dispense …: 거부로 답한다. 2 s 안에 응답이 없다` | 계약 기본 2 s(wall)가 병원 틱(0.67–1.13 s) 두세 개다 | 병원만 10 s (`5cb6542`) |
 | `up 중단(arm)`, `완료 종류:` 줄이 안 나온다 | 파일 계획 캐시가 모든 칸을 채우면 precompute 가 안 돌아 요약이 안 나갔다 | 요약이 밀려 있으면 풀 것이 없어도 돌린다 (`fe12f5d`) |
+| 적재 자리에서 `Amr/base_link` ↔ 컨베이어·사이드테이블 touch(impulse 3.6–4.1k) | 최고 속도 1.5 m/s 의 오버슈트다. 정차 자리 차체 가장자리에서 사이드테이블까지 0.1 m 남짓이다 | 최고 속도 1.0 으로 되돌렸다 (`42d73f8`) |
+| N=2 에서만 병상 `PickPouch … not_detected` | N=2 버그가 아니다. 적재 때 `in_slot=True` 였다. 가는 길 touch(impulse 3808)로 봉투가 칸을 벗어났다 | 속도 되돌림으로 덮였다. 골든 N=2 5/5(리하04) |
+| `speed limit 50% (여유 모름)` 한 줄, odom 은 1.00 m/s | `controller_server` 구독이 VOLATILE 이다. 감속기가 먼저 낸 한 장을 못 받았다 | 1 s 마다 다시 낸다 (#620) |
+| 코스트맵은 오는데 `여유 모름` 만 | 두 코스트맵 장애물 층이 `/amr_1/local_costmap/scan` 을 들었다. 아무도 안 내는 토픽이다 | `<robot_namespace>/scan` (#620, `hospital-nav-l3.md` 8절) |
 
-아직 안 고친 것: **틱이 긴 것 자체**(rtf 0.375, `joint_states` 공백). 틱이 0.25 s 를 넘으면
+조용한 실패를 먼저 의심한다. 위 표 끝의 셋은 오류도 경고도 없이 났다. 구독은 붙고 메시지도 왔다.
+내용이 비어 있었다. `ros2 node info <노드>` 로 무엇을 실제로 구독하는지 먼저 본다.
+
+아직 안 고친 것: **틱이 긴 것 자체**(rtf 0.375, `joint_states` 공백). `--render-every 2` 는 rtf 를 올렸다.
+틱 길이 자체는 그대로다. 틱이 0.25 s 를 넘으면
 `loop stall wall_s=… recent_calls=…` 가 그 틱의 호출을 남긴다 — 그 줄로 원인을 가린다.
 약통 QR `container_refused … reason=unreadable` 은 QR·카메라 담당 몫이다.
 
