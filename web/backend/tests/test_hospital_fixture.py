@@ -67,7 +67,7 @@ def test_each_trip_moves_forward_through_the_stages():
         assert keys[0] == "request" and keys[-1] == "return", (rid, keys)
         order = [STAGE_INDEX[k] for k in keys]
         allowed_back = {(STAGE_INDEX["arrive"], STAGE_INDEX["deliver"])}
-        assert all(b >= a or (a, b) in allowed_back for a, b in zip(order, order[1:])), (rid, keys)
+        assert all(b >= a or (a, b) in allowed_back for a, b in zip(order, order[1:], strict=False)), (rid, keys)
     assert [key for r, key in seen if r == "web-c1"].count("deliver") == 3
 
 
