@@ -21,9 +21,9 @@ frame: map
 zones:
   load:
     kind: load
-    x: -8.238
-    y: 4.169
-    yaw: -1.571
+    x: -7.844
+    y: 4.264
+    yaw: 0.0
     tol_xy: 0.15
     tol_yaw: 0.2
   dock_1:
@@ -63,9 +63,9 @@ zones:
     tol_yaw: 0.2
   bed_a1:
     kind: bed
-    x: 23.805
-    y: 7.375
-    yaw: 0.0
+    x: 22.298
+    y: 7.275
+    yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
@@ -80,9 +80,9 @@ zones:
       yaw: 0.0
   bed_a2:
     kind: bed
-    x: 25.195
-    y: 7.383
-    yaw: 3.142
+    x: 25.298
+    y: 7.283
+    yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
@@ -97,9 +97,9 @@ zones:
       yaw: 0.0
   bed_a3:
     kind: bed
-    x: 23.805
-    y: 5.71
-    yaw: 0.0
+    x: 23.702
+    y: 5.81
+    yaw: 1.571
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
@@ -114,8 +114,8 @@ zones:
       yaw: 0.0
   bed_a4:
     kind: bed
-    x: 25.195
-    y: 5.71
+    x: 25.65
+    y: 6.226
     yaw: 3.142
     tol_xy: 0.15
     tol_yaw: 0.2
@@ -131,9 +131,9 @@ zones:
       yaw: 0.0
   bed_b1:
     kind: bed
-    x: 23.805
-    y: -0.006
-    yaw: 0.0
+    x: 22.298
+    y: -0.106
+    yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
@@ -148,9 +148,9 @@ zones:
       yaw: 0.0
   bed_b2:
     kind: bed
-    x: 26.805
-    y: -0.006
-    yaw: 0.0
+    x: 25.298
+    y: -0.106
+    yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
@@ -165,9 +165,9 @@ zones:
       yaw: 0.0
   bed_b3:
     kind: bed
-    x: 28.195
-    y: -0.006
-    yaw: 3.142
+    x: 28.298
+    y: -0.106
+    yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
@@ -182,9 +182,9 @@ zones:
       yaw: 0.0
   bed_b4:
     kind: bed
-    x: 23.805
-    y: -1.485
-    yaw: 0.0
+    x: 23.702
+    y: -1.385
+    yaw: 1.571
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
@@ -199,9 +199,9 @@ zones:
       yaw: 0.0
   bed_b5:
     kind: bed
-    x: 26.805
-    y: -1.485
-    yaw: 0.0
+    x: 26.702
+    y: -1.385
+    yaw: 1.571
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
@@ -216,8 +216,8 @@ zones:
       yaw: 0.0
   bed_b6:
     kind: bed
-    x: 28.195
-    y: -1.485
+    x: 28.65
+    y: -0.969
     yaw: 3.142
     tol_xy: 0.15
     tol_yaw: 0.2

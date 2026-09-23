@@ -46,6 +46,11 @@ TURN_RADIUS = math.hypot(BODY_LENGTH / 2 + RISER_OVERHANG, BODY_WIDTH / 2)
 ARM_X = amr_base.ARM_MOUNT_LOCAL[0]
 #: 적재: 목표가 팔 밑동 기준 로컬 (-0.45, +0.05) — 빈월드 LOAD_OFFSET(0.45 + 0.35, -0.05) 의 뜻을 뒤집은 것.
 LOAD_TARGET_LOCAL = (-0.45, 0.05)
+#: 병원 적재(`load`): 봉투(A1 끝 롤러, pharmacy.belt_end)가 팔 밑동 기준 **왼쪽(+y)** 0.45 에 오게 선다(재범 9/23:
+#: 집기·내려놓기는 차체 좌우가 1순위, 앞뒤는 후순위). 0.45 는 빈월드 벨트 픽의 밑동↔목표 수평 거리(LOAD_OFFSET 의
+#: 0.45, 아래 REACH_MAX_LOAD 주석)를 그대로 옆으로 돌린 것이다. 오른쪽(−y)은 트레이라 쓰지 않는다.
+#: `dock_1` 은 출발·대기 자리라 그대로 둔다(demo_v2 P3_AMR_START·런북이 그 자리를 쓴다).
+LOAD_SIDE_TARGET_LOCAL = (0.0, 0.45)
 #: 보관함: 목표가 팔 밑동 기준 로컬 왼쪽(+y) 0.65 — 빈월드 병상 자세(팔 밑동이 보관함 x 에, 보관함은 옆)와 같은 뜻.
 #: 오른쪽(−y)은 트레이(DECK_LOCAL_CENTRE y −0.30)라 쓰지 않는다.
 CABINET_TARGET_LOCAL = (0.0, 0.65)
@@ -278,16 +283,25 @@ def zone_poses(grid, anchors):
         found = choose_pose(grid, target, LOAD_TARGET_LOCAL, (-math.pi / 2,), push_axis=0, reach_max=REACH_MAX_LOAD)
         out[zone] = {"pose": found and found[:3], "reach": found and found[3], "cabinet": None,
                      "note": f"PDF {label}, 창구 받침 {shelf['prim'].rsplit('/', 1)[-1]}"}
-    out["load"] = dict(out[DOCK_ZONE[LOAD_OUTLET]], note=f"결정 ② 기본값: 창구 1(PDF {LOAD_OUTLET})과 같은 자리")
+    belt_end = pharmacy_frames()["belt_end"]
+    found = choose_pose(grid, belt_end[:2], LOAD_SIDE_TARGET_LOCAL, (0.0, math.pi, math.pi / 2, -math.pi / 2),
+                        push_axis=1, reach_max=REACH_MAX_LOAD)
+    out["load"] = {"pose": found and found[:3], "reach": found and found[3], "cabinet": None,
+                   "note": f"창구 1(PDF {LOAD_OUTLET}) 끝 롤러 — 봉투가 팔 밑동 왼쪽(차체 옆)에 온다"}
     for label, zone in BED_ZONE.items():
         table = anchors["bedside_tables"][label] or virtual_table(anchors, label)
         target = (table["center"][0], table["center"][1])
         found = None
+        side = None   # (가) 옆 후보가 하나라도 있으면 (나) 뒤 후보는 쓰지 않는다(재범 9/23: 좌우 1순위, 앞뒤 후순위)
         for yaw in all_yaws:
             # (가) 협탁을 몸체 왼쪽(+y 로컬)에 둔다 — 빈월드 병상 자세와 같은 뜻.
             half = _table_half_extent(table, yaw, lateral=True)
             lateral = half + STOP_CLEARANCE + BODY_WIDTH / 2 + 0.005
             cands = [choose_pose(grid, target, (0.0, lateral), (yaw,), push_axis=1, reach_max=REACH_MAX_CABINET)]
+            if cands[0]:
+                key = (approach_point(grid, cands[0][:3]) is None, cands[0][3])
+                if side is None or key < side[0]:
+                    side = (key, cands[0])
             # (나) 협탁을 몸체 뒤(−x 로컬, 팔 쪽)에 둔다 — 빈월드 적재 자세와 같은 뜻.
             #     병상 사이 좁은 틈에 뒤로 들어간다.
             half = _table_half_extent(table, yaw, lateral=False)
@@ -300,7 +314,7 @@ def zone_poses(grid, anchors):
                 key = (approach_point(grid, cand[:3]) is None, cand[3])
                 if found is None or key < found[0]:
                     found = (key, cand)
-        found = found and found[1]
+        found = side[1] if side else (found and found[1])
         note = f"PDF {label}"
         if "virtual_of" in table:
             note += (f", 협탁 없음 → {table['virtual_of']} 와 같은 상대 자리의 가상 보관함"

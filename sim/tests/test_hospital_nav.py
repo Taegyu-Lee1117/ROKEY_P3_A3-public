@@ -84,6 +84,16 @@ class HospitalNavFiles(unittest.TestCase):
             if e["pose"] is not None:
                 self.assertTrue(hn.footprint_free(self.grid, *e["pose"]), name)
 
+    def test_pick_and_place_targets_sit_beside_the_body(self):
+        """재범 9/23: 집기(load: A1 끝)·내려놓기(bed_*: 협탁)는 대상이 팔 밑동 왼쪽(차체 긴 변)에 온다."""
+        targets = {"load": hn.pharmacy_frames()["belt_end"][:2]}
+        targets.update({n: e["cabinet"][:2] for n, e in self.poses.items() if n.startswith("bed_") and e["pose"]})
+        for name, (tx, ty) in targets.items():
+            x, y, yaw = self.poses[name]["pose"]
+            ax, ay = hn._rot(yaw, hn.ARM_X, 0.0)
+            lx, ly = hn._rot(-yaw, tx - (x + ax), ty - (y + ay))
+            self.assertGreater(ly, abs(lx), f"{name}: 대상이 옆이 아니다 (밑동 로컬 {lx:.2f}, {ly:.2f})")
+
     def test_route_legs_keep_half_width(self):
         for (a, b), wps in self.pairs.items():
             pts = [self.poses[a]["pose"][:2], *wps, self.poses[b]["pose"][:2]]
