@@ -351,6 +351,17 @@ class HospitalProfileTests(unittest.TestCase):
     def lines(self, out):
         return dict(line.split(': ', 1) for line in out.stdout.splitlines() if ': ' in line)
 
+    def test_hospital_attaches_cameras_and_gripper_by_default(self):
+        # 재범 9/23: 병원은 M0609 RealSense·합본 흡착 그리퍼+RealSense 를 기본으로 붙인다(끄려면 P3_CONTAINER_QR=0)
+        with tempfile.TemporaryDirectory() as repo:
+            out = run('cmds', env=self.ENV, repo=repo)
+            off = run('cmds', env={**self.ENV, 'P3_CONTAINER_QR': '0'}, repo=repo)
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        stage = self.lines(out)['stage']
+        self.assertIn('--amr-hand-camera', stage)
+        self.assertIn('--m0609-hand-camera', stage)
+        self.assertNotIn('--m0609-hand-camera', self.lines(off)['stage'])
+
     def test_commands_for_the_hospital_run(self):
         with tempfile.TemporaryDirectory() as repo:
             out = run('cmds', env={**self.ENV, 'P3_SIM_SENSORS': '1'}, repo=repo)

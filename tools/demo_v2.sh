@@ -50,7 +50,7 @@
 #   P3_BELT_VIEW_OFFSET    관측점을 벨트 끝에서 진행 방향으로 옮기는 양 m(기본 -0.075 = 끝 구역 0.15 의 가운데)
 #   P3_CAMERA_RESOLUTION  카메라 모드 + 합본의 손 카메라 해상도 "W H"(기본 "1280 800" = D455 컬러 기본값).
 #                       9/23 L3: 640 폭에서 QR 한 변 58 px 로 판독 실패. 렌더 비용이 늘어 rtf 를 기록한다
-#   P3_CONTAINER_QR     1 이면 약통 QR 로 보충 전 장착 여부를 확인한다(카드 Q1, 기본 0, 두 월드 다).
+#   P3_CONTAINER_QR     1 이면 약통 QR 로 보충 전 장착 여부를 확인한다(카드 Q1). 기본: hospital 1, 그 밖 0
 #                       스테이지: 약통 QR 면(--catalog --canister-qr-dir) + M0609 손 카메라(--m0609-hand-camera).
 #                       스택: M0609 QR 판독(use_m0609_detector) + 약 DB 서비스(pharmacy_db). 팔: container_check
 #   P3_CATALOG          약 DB 카탈로그(기본 $P3_REPO/src/rokey_p3_orchestrator/config/pharmacy_catalog.yaml)
@@ -126,7 +126,8 @@ P3_BELT_VIEW_OFFSET=${P3_BELT_VIEW_OFFSET:--0.075}
 P3_POUCH_HEIGHT=${P3_POUCH_HEIGHT:-0.01}   # 스테이지 DEFAULT_POUCH_SIZE 의 z 와 같아야 한다
 P3_QR_DIR=${P3_QR_DIR:-$P3_REPO/sim/outputs/qr}
 P3_CAMERA_VIEW=${P3_CAMERA_VIEW:-0}
-P3_CONTAINER_QR=${P3_CONTAINER_QR:-0}
+# 병원은 기본으로 켠다(재범 9/23: M0609 RealSense·합본 흡착 그리퍼+RealSense 를 붙여 실습한다). 끄려면 0 을 준다.
+if [[ $P3_WORLD == hospital ]]; then P3_CONTAINER_QR=${P3_CONTAINER_QR:-1}; else P3_CONTAINER_QR=${P3_CONTAINER_QR:-0}; fi
 P3_CATALOG=${P3_CATALOG:-$P3_REPO/src/rokey_p3_orchestrator/config/pharmacy_catalog.yaml}
 P3_CAMERA_RESOLUTION=${P3_CAMERA_RESOLUTION:-1280 800}
 P3_AUTO_ORDER=${P3_AUTO_ORDER:-0}       # emptyworld 만. 1 이면 자동 주문 발행기도 띄운다(기본 끔)
@@ -239,6 +240,8 @@ stage_cmd() {
       "$P3_HOSPITAL_SCENE" "$P3_AMR_START" "$P3_AMR_COMBINED_ARG" "$P3_AMR_COMBINED" "$P3_ZONES"
     [[ $P3_POUCH_AT_END == 1 ]] && printf ' --pouch-at-end'
     [[ $P3_SIM_SENSORS == 1 ]] && printf ' --sim-sensors'
+    # 합본 손목에 흡착 그리퍼+D455 를 늘 붙인다(재범 9/23). 흡착점이 자산 값(0.1555 m)이 된다.
+    printf ' --amr-hand-camera --camera-resolution %s' "$P3_CAMERA_RESOLUTION"
   elif [[ $P3_WORLD == emptyworld ]]; then
     # preset 이 full_loop·ur5 와 stand-in 0 을 같이 켠다(#244 거부에 안 걸린다). --amr 은 preset 에 없다.
     # --sim-sensors 는 K4·K5 참값 센서다(--amr 과 --order-pool 을 요구한다. 시뮬 9/21).
