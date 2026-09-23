@@ -2,6 +2,20 @@
 
 #484 병원 배치와 #485 조제기 에셋을 사용한다. 기존 `pharmacy_stage.py`·ROS·재고·REFILL_DONE 경로에는 연결하지 않은 **opt-in 정지/키네마틱 데모**다. 색상·데코는 후속 작업이다.
 
+`--conveyor-probe`는 별도 **물리 벨트 진단** 모드다. 아래의 키네마틱 수납과 동시에 실행하지 않는다. 팔·AMR 동작을 포함한 전체 실습 완료를 뜻하지 않는다.
+
+## 기존 실습 합본 1대와 병원 벨트 진단
+
+`--amr-combined /absolute/path/to/ridgeback_ur5.usd`와 `--amr-start X Y`를 함께 주면 합본 1대를 둔다. 경로는 이전 실습과 같다. `amr_base.reference`, 팔 받침 이동, 밑동 프레임, 통짜 트레이다. 원본 병원의 `ridgeback_ur5`는 이 세션에서 비활성화한다. `--view loading`은 합본과 출구 쪽을 보여준다. 위치는 로컬 인자이며 공용 기본값으로 넣지 않는다.
+
+`--conveyor-probe /absolute/path/to/probe.local.json`은 병원에 이미 있는 `IsaacConveyor` 그래프를 사용한다. 별도 직선 벨트나 물품 위치 애니메이션으로 대체하지 않는다. `spawn`과 `end`는 실측한 시작·종점 XYZ, `reroute`는 켤 분기 Boolean 속성 경로 목록, `inventory`는 측정한 전체 진열 JSON(`cells`) 경로다. `end`는 카메라 조준에만 쓰며 도착 판정에는 쓰지 않는다.
+
+물리 시작 전에 팔·AMR 관절과 강체를 고정하고, 기존 벨트 표면만 kinematic rigid body로 활성화한다. 선반 물품은 준비 상태 표시이며 이 진단에서 움직이지 않는다. `shelf_stock.measure_stock`은 실제 판을 측정해 지붕 아래 모든 층에 격자를 만들고 약 1/4을 보라색 모듈로 배치한다. 원형과 모듈의 크기·층간 여유를 검사한다. 앞열만 `front_accessible=true`이며 후열 접근은 검증하지 않았다. 시험 봉투 하나를 시작점에 생성한 뒤 물리 이동을 관측한다. 이 여유는 진단 입력이다. 생산 합격선이 아니고 AMR 적재 가능 판정도 아니다. `terminal_prim`에서 마지막 롤러 표면을 잰다. 표면은 얇고 수평이다. 멈춤은 세 조건을 같이 볼 때다. `terminal_direction`(+x/-x/+y/-y) 쪽 앞면이 끝단에서 `edge_margin_m` 이내. 회전을 반영한 물품 전체 AABB가 표면 XY 안. 밑면이 `height_tolerance_m` 이내. 정착으로 기록하려면 도착 조건과 속도 0.03 m/s 미만을 연속 1초 만족해야 한다. 영역을 벗어나거나 속도가 커지면 정착 대기를 처음부터 센다. 이전의 18 cm 원형 도착 영역은 조기 정지를 만들었으므로 제거했다. 낙하 또는 90 sim s 초과는 실패다. 이것은 ROS 주문 처리·로봇 파지·AMR 적재/주행 검증이 아니다.
+
+`graph_velocities`로 기존 벨트 graph의 속도 속성에만 로컬 진단 후보를 적용할 수 있다. 원본 USD를 수정하지 않으며 후보의 채택은 별도 검토 사항이다.
+
+출력 `amr-placement.json`에 에셋 해시·시작 좌표·구성이 있다. `conveyor-observations.jsonl`은 준비 상태와 10 Hz 봉투 위치·속도·벨트 표면 속도 관측, `conveyor-result.json`은 종료 원인과 성공 여부다. 기록 시작 전 구간은 소급해 녹화했다고 표시하지 않는다. 런타임 입력과 원본 영상·로그는 저장소 밖에 보존한다.
+
 ```bash
 ~/isaacsim/python.sh sim/standalone/hospital_workcell_demo.py \
   --base-usd /absolute/path/to/prepared-hospital-navigationv1.usda \
@@ -40,6 +54,30 @@
 python3 -m unittest discover -s sim/tests -p test_inlet_capture.py
 ```
 
+## 혼합 진열 파지 사전 진단
+
+`check_stock_refill.py`는 기존 `scene_v2` 계획기를 그대로 호출한다. 입력은 v2 inventory 메시지이며 각 cell에 `front_accessible`과 `shelf` 메타데이터를 명시한다. 서로 다른 선반의 앞열 원통 3개를 기존 CellPicker로 선택하고, 매 대상 외의 모든 present 물품을 장애물에 추가한다. ROS/Isaac 명령과 운영 캐시는 건드리지 않는다. 실패도 JSONL에 남긴다.
+
+```bash
+PYTHONPATH=sim/standalone:src/rokey_p3_manipulation python3 sim/standalone/check_stock_refill.py \
+  --inventory /absolute/path/to/measured-stock-inventory.local.json \
+  --output /absolute/path/to/new-plan-results.jsonl --seed 835258728 --rail-select first_feasible
+```
+
+이 도구는 #490 런타임의 18칸 제한을 해제하거나 동작 검증을 대체하지 않는다. 실제 결과와 미완료 항목은 [실습38](../../docs/practice/simworld/practice-38.md)에 있다.
+
+## 출구 경사 연결부와 받침대 배출 진단
+
+선택 입력 `outlet_chute`는 마지막 롤러와 실제 받침대 mesh의 월드 범위를 측정해 수동 경사판을 만든다. 원본 USD는 그대로 두고 세션에 충돌 가능한 solid mesh를 추가한다. `receiver_prim`, `entry_overlap_m`, `landing_overlap_m`, `width_margin_m`, `thickness_m`, `static_friction`, `dynamic_friction`을 로컬 입력으로 명시한다. 선택 `entry_recess_m`은 입구 모서리를 낮추는 진단 후보다. 실제 롤러 지지 높이보다 높은 모서리를 겨냥한다. 값은 판 두께보다 작아야 한다. 높이·좌표를 공용 코드에 고정하지 않는다. 표면은 수평이고 축 정렬되어 있다는 전제이며, 이 조건이 아닌 자산에는 사용하지 않는다. 마찰과 겹침 길이는 시험 후보이고 실측 재질값이 아니다.
+
+이 모드에서는 마지막 롤러에 닿아도 벨트를 멈추지 않는다. `receiver_settled`는 받침대에 내려와 멈춘 기록이다. 물품이 경사판을 지난 뒤 받침대 XY 안으로 전부 들어와야 한다. 받침대 높이에서 평평하게 놓이고 속도 0.03 m/s 미만인 상태가 연속 1초 유지돼야 한다. 떨어지거나 제한 시간을 넘기거나 앱을 먼저 닫으면 실패/미완료 결과를 남긴다. 앱 종료 시에도 벨트 속도 입력을 0으로 만든다. 순간 이동이나 경사면 구간의 강제 위치 이동은 없다. 받침대 배출은 AMR 그리퍼 파지·트레이 적재 완료와 다르며 ROS 생산 이벤트를 발행하지 않는다.
+
 ## 기존 ROS 연결 검토
 
 공용 연결 코드와 현장 설정의 구분, 담당별 검토 범위는 [병원 월드 연결 로직](workcell-integration-review.md)에 있다. Draft 후보이며 기존 시각 데모의 완료를 실제 파지·이송 검증으로 확대하지 않는다.
+
+## 중도 종료
+
+실행 중 SIGINT(Ctrl+C)는 종료 플래그를 세운다. probe 미완료 결과와 로그를 저장한 뒤 Kit를 닫는다.
+Isaac 기본 SIGINT 처리로 먼저 plugin이 해제되면 결과가 누락될 수 있어 `minimal_clock`의 기존 핸들러를 재사용한다.
+SIGKILL은 이 정리 경로를 거치지 않는다. 창 닫기 버튼·SIGTERM 경로는 이번 물리 회차에서 검증하지 않았다.

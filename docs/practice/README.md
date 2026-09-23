@@ -38,6 +38,7 @@
 
 | 번호 | 날짜 | 무엇 | 파일 |
 | --- | --- | --- | --- |
+| 실습38 | 2026-09-22 | 혼합 진열·출구 경사 진단. 받침대 배출 미해결, 파지 사전 계획 실패, 전체 루프 미실행 | [simworld/practice-38.md](simworld/practice-38.md) |
 | 실습39 | 2026-09-22부터 23일까지 | 독립 빈 장면. pouch +Z dummy QR `ord-9001` 표시·캡처 해독. 기존 코드 변경 없음. ROS·이송 미실행 | [emptyworld/practice-39.md](emptyworld/practice-39.md) |
 | 실습1 | 2026-09-18 10:05-10:43 | `master02` 창 모드 37분, 조제실 스택 `--preset demo-ros` + 어댑터 + 관제 웹(명령 허용). 보충 28/28, 트립 완주, 웹 `/clock` 멈춤 약 2 s 에 표시. 문제 P1-P5 | [practice-01.md](practice-01.md) |
 | 실습2 | 2026-09-18 | 준비만 함, 실행 안 함(실습3 에 흡수). 목적은 오케스트레이터 레일 보충 첫 실물 시험 | [practice-02.md](practice-02.md) |
