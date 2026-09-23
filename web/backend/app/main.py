@@ -19,7 +19,7 @@ from typing import Any, NamedTuple
 
 from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.alarms import (
@@ -30,10 +30,13 @@ from app.alarms import (
 )
 from app.faults import HELP as FAULT_HELP
 from app.faults import Faults, FaultSpecError, parse_faults
+from app.floorplan import MapError, load_map, map_meta
 from app.mock import DEFAULT_ORDER_POOL, MockPlayer, load_fixture
 from app.order_pool import PoolResult, load_pool, pool_from_fixture, with_used
 from app.reject_reason import find_reject_reason
-from app.zones import MOCK_ZONES, default_zones_path, destinations, is_zone_id, load_zones
+from app.request_detail import MODE_BATCH_ROOM
+from app.zones import (MOCK_ZONES, default_zones_path, destinations, is_zone_id, load_zones,
+                       rooms_of_orders, zone_rows)
 from app.state import WorldState, iso_or_none
 
 # mock 의 리셋이 RESET_BEGIN 에서 RESET_DONE 까지 걸리는 시간 (wall).
@@ -81,6 +84,7 @@ def error(status: int, code: str, message: str,
 # 요청 거부 사유 코드. **화면 분기는 message 가 아니라 이 코드로 한다** — 문구는 다듬을 수 있다.
 REJECT_CODES = (
     "bad_mode_for_orders",    # 1인·긴급인데 주문이 둘 이상이다 (400)
+    "mixed_rooms",            # 병실 묶음(mode 2)인데 주문의 병상이 두 병실 이상이다 (400)
     "duplicate_request_id",   # request_id 가 이미 쓰였다
     "empty_orders",           # orders 가 비었다
     "bad_destination",        # destination_id 가 구역 ID 모양이 아니다
@@ -92,12 +96,16 @@ REJECT_CODES = (
     "rejected",               # 그 밖 — 실물에서 사유 없이 거부된 경우가 여기로 온다
 )
 
+#: mock 에서 평면도가 있을 때 AMR 을 세워 두는 구역.
+MOCK_ROBOT_ZONE = "dock_1"
+
 #: 주문을 하나만 받는 모드. `trip_fsm._build_stops` 가 정거장을 못 만들어 사유 없이 거부한다.
 SINGLE_ORDER_MODES = {0: "1인(mode 0)", 1: "긴급(mode 1)"}
 
 
 def check_request(body: dict[str, Any], state: WorldState, now: datetime,
-                  pool_ids: set[str], used: set[str]) -> Refusal | None:
+                  pool_ids: set[str], used: set[str],
+                  order_rooms: dict[str, str] | None = None) -> Refusal | None:
     """orchestrator 의 수락 조건을 미리 검사한다. 통과하면 None, 아니면 (HTTP, code, 사유).
 
     **검사 순서는 `orchestrator_node._on_deliver_goal`(:303-325) 원문과 같게 맞췄다.**
@@ -124,6 +132,23 @@ def check_request(body: dict[str, Any], state: WorldState, now: datetime,
         return Refusal(400, "bad_mode_for_orders",
                        f"{mode_label}은 주문 1건만 — {len(orders)}건을 보냈다",
                        {"mode": body.get("mode"), "order_count": len(orders)})
+
+    # 0.6 병실 묶음(mode 2)인데 주문의 병상이 두 병실 이상 — 이것도 입력이 스스로 모순이다.
+    #     계약은 "한 병실의 병상을 차례로" 인데 orchestrator(`trip_fsm._build_stops`)는 병실을
+    #     모른다. 병상마다 정거장을 만들어 그대로 돈다 — 두 병실을 한 트립으로 도는 것이 조용히
+    #     통과한다. 병실은 zones 의 `room` 이고(`order_rooms`), 모르는 주문은 판단에서 뺀다.
+    if body.get("mode") == MODE_BATCH_ROOM and order_rooms:
+        by_room: dict[str, list[str]] = {}
+        for order in orders:
+            room = order_rooms.get(order["order_id"])
+            if room:
+                by_room.setdefault(room, []).append(order["order_id"])
+        if len(by_room) > 1:
+            rooms = [{"room": room, "order_ids": ids} for room, ids in sorted(by_room.items())]
+            return Refusal(400, "mixed_rooms",
+                           "병실 묶음은 한 병실만 — "
+                           + ", ".join(f"{r['room']} {len(r['order_ids'])}건" for r in rooms),
+                           {"mode": MODE_BATCH_ROOM, "rooms": rooms})
 
     # 1. fsm.resetting — 리셋 barrier 가 도는 중. 큐에 넣지 않고 바로 거부한다.
     if state.snapshot_reset_in_progress():
@@ -277,7 +302,7 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
                order_pool: str | None = None, static_dir: str | None = None,
                zones_file: str | None = None, show_evaluator: bool = False,
                faults: Faults | None = None, robot_id: str = "amr_1",
-               autostart: bool = True) -> FastAPI:
+               map_file: str | None = None, autostart: bool = True) -> FastAPI:
     state = WorldState(
         refill_timeout_sim_s=refill_timeout,
         reset_timeout_wall_s=reset_timeout,
@@ -288,12 +313,24 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
     faults = faults or Faults()
     state.mock_faults = faults.active
     hub = Hub(state)
+
+    # 평면도 — `--map-file` 을 준 실행(병원 월드)에서만 켠다. 안 주면 /api/map 은 404 이고
+    # snapshot.robots 는 빈 배열이다(지금 동작 그대로). 못 읽으면 이유를 들고 404 다.
+    floor_map: dict[str, Any] | None = None
+    map_problem = "지도를 주지 않았다(--map-file)"
+    if map_file:
+        try:
+            floor_map = load_map(map_file)
+        except MapError as exc:
+            map_problem = str(exc)
+
     bridge = None
     if not mock:
         # rclpy 는 여기서만 들어온다. --mock 경로는 ROS 없이 돌아야 하므로 지연 import 다.
         from app.ros_bridge import RosBridge
         bridge = RosBridge(state, robot_id=robot_id, show_evaluator=show_evaluator,
-                           allow_commands=allow_commands, on_change=hub.mark_dirty)
+                           allow_commands=allow_commands, on_change=hub.mark_dirty,
+                           track_pose=floor_map is not None)
     player: MockPlayer | None = None
     if mock:
         player = MockPlayer(state, load_fixture(fixture_path), speed=speed, loop=loop,
@@ -407,7 +444,7 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
             return pool_from_fixture(player.fixture)
         return PoolResult([], [])
 
-    def current_zones() -> tuple[dict[str, str], str]:
+    def current_zones() -> tuple[dict[str, dict[str, Any]], str]:
         """`--zones-file` → 저장소 원문 → 고정 목록 순으로 찾는다. (구역, 출처)."""
         if zones_file:
             return load_zones(zones_file), "file"
@@ -415,6 +452,13 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
         if found is not None:
             return load_zones(found), "repo_default"
         return dict(MOCK_ZONES), "mock"
+
+    # mock 은 로봇이 움직이지 않는다 — 평면도가 있으면 AMR 을 dock_1 자리에 세워 둔다(source "mock").
+    # 재생 fixture 에 자세가 없어서, 단계로 자리를 지어내지 않는다.
+    if mock and floor_map is not None:
+        dock = current_zones()[0].get(MOCK_ROBOT_ZONE, {})
+        if all(k in dock for k in ("x", "y", "yaw")):
+            state.note_robot_pose(robot_id, dock, datetime.now(timezone.utc), source="mock", static=True)
 
     @app.get("/api/order_pool")
     def get_order_pool() -> dict[str, Any]:
@@ -427,6 +471,25 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
             # 버려진 항목이 있으면 왜 버렸는지 말해 준다. 조용히 고치지 않는다.
             "problems": pool.problems,
         }
+
+    @app.get("/api/zones")
+    def get_zones() -> dict[str, Any]:
+        """평면도용 전 구역(load·dock 포함)과 자세. 목적지 후보는 /api/destinations 다."""
+        zones, source = current_zones()
+        return {"source": source, "frame": "map", "zones": zone_rows(zones)}
+
+    @app.get("/api/map")
+    def get_map() -> Any:
+        if floor_map is None:
+            return error(404, "map_unavailable", map_problem)
+        return map_meta(floor_map, "file")
+
+    @app.get("/api/map/image")
+    def get_map_image() -> Any:
+        """PGM(P5) 원본 바이트. 화면이 캔버스로 직접 푼다 — 서버는 바꾸지 않는다."""
+        if floor_map is None:
+            return error(404, "map_unavailable", map_problem)
+        return FileResponse(floor_map["image_path"], media_type="application/octet-stream")
 
     @app.get("/api/destinations")
     def get_destinations() -> dict[str, Any]:
@@ -507,7 +570,8 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
                 body = {**body, "destination_id": beds[0]}
                 destination_source = "order_pool"
 
-        verdict = check_request(body, state, now(), set(by_id), state.used_order_ids)
+        verdict = check_request(body, state, now(), set(by_id), state.used_order_ids,
+                                order_rooms=rooms_of_orders(pool.orders, current_zones()[0]))
         if verdict is not None:
             return error(verdict.status, verdict.code, verdict.message, verdict.detail)
 
@@ -594,6 +658,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--order-pool", default=None, help="order_pool.yaml 경로")
     p.add_argument("--zones-file", default=None,
                    help="zones.yaml 경로. 목적지 후보를 kind 가 bed·room·station 인 구역으로 낸다")
+    p.add_argument("--map-file", default=None,
+                   help="Nav2 지도 yaml(maps/<월드>.yaml). 주면 평면도 API(/api/map)와 snapshot.robots 가 켜진다")
     p.add_argument("--show-evaluator", action="store_true",
                    help="/evaluator/cabinet 관측을 snapshot 에 싣는다 (표시 전용, 기본 꺼짐)")
     p.add_argument("--static", default=None,
@@ -622,7 +688,7 @@ def main(argv: list[str] | None = None) -> int:
                      refill_timeout=args.refill_timeout, reset_timeout=args.reset_timeout,
                      order_pool=args.order_pool, static_dir=args.static,
                      zones_file=args.zones_file, show_evaluator=args.show_evaluator,
-                     faults=faults, robot_id=args.robot_id)
+                     faults=faults, robot_id=args.robot_id, map_file=args.map_file)
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0
 

@@ -33,6 +33,7 @@ def populated_snapshot() -> dict:
         apply_frame(state, frame, NOW)
         state.note_clock(frame["t"], NOW)
     state.note_cabinet("ord-0001", "bed_a1", True, NOW)
+    state.note_robot_pose("amr_1", {"x": 1.0, "y": 2.0, "yaw": 0.0}, NOW)
     return state.snapshot(NOW)
 
 

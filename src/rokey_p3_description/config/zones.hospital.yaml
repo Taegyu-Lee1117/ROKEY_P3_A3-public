@@ -8,6 +8,9 @@
 # **정차 자세는 빈월드에서 검증한 팔 밑동↔목표 상대 기하를 옮긴 것이다. 병원 높이로 IK 를 다시 풀지 않았다.**
 #   몸체가 지도의 막힌 칸과 겹치지 않는 것만 확인했다. L3 미실행.
 #
+# bed 의 room·ward·label(작전 9/23 확정): room C1 = D1–D4, C2 = D5–D10(PDF P3_Map 의 병실),
+#   ward 는 W1 하나(1병동), label = PDF 병상 번호. 웹 /api/destinations 가 이것으로 병실별로 묶는다.
+#
 # 사람 결정 전 기본값: ① D1–D4 → bed_a1–a4, D5–D10 → bed_b1–b6 ② load = 창구 1(A1) 자리
 #   ③ 병실 입구 C1·C2 는 zone 이 아니라 경로 경유점. bed_a3(D3)은 협탁이 없어 가상 보관함이다.
 #
@@ -68,6 +71,9 @@ zones:
     yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
+    room: C1
+    ward: W1
+    label: D1
     cabinet:
       x: 23.0
       y: 7.625
@@ -85,6 +91,9 @@ zones:
     yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
+    room: C1
+    ward: W1
+    label: D2
     cabinet:
       x: 26.0
       y: 7.633
@@ -102,6 +111,9 @@ zones:
     yaw: 1.571
     tol_xy: 0.15
     tol_yaw: 0.2
+    room: C1
+    ward: W1
+    label: D3
     cabinet:
       x: 23.0
       y: 5.46
@@ -119,6 +131,9 @@ zones:
     yaw: 3.142
     tol_xy: 0.15
     tol_yaw: 0.2
+    room: C1
+    ward: W1
+    label: D4
     cabinet:
       x: 26.0
       y: 5.46
@@ -136,6 +151,9 @@ zones:
     yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
+    room: C2
+    ward: W1
+    label: D5
     cabinet:
       x: 23.0
       y: 0.244
@@ -153,6 +171,9 @@ zones:
     yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
+    room: C2
+    ward: W1
+    label: D6
     cabinet:
       x: 26.0
       y: 0.244
@@ -170,6 +191,9 @@ zones:
     yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
+    room: C2
+    ward: W1
+    label: D7
     cabinet:
       x: 29.0
       y: 0.244
@@ -187,6 +211,9 @@ zones:
     yaw: 1.571
     tol_xy: 0.15
     tol_yaw: 0.2
+    room: C2
+    ward: W1
+    label: D8
     cabinet:
       x: 23.0
       y: -1.735
@@ -204,6 +231,9 @@ zones:
     yaw: 1.571
     tol_xy: 0.15
     tol_yaw: 0.2
+    room: C2
+    ward: W1
+    label: D9
     cabinet:
       x: 26.0
       y: -1.735
@@ -221,6 +251,9 @@ zones:
     yaw: 3.142
     tol_xy: 0.15
     tol_yaw: 0.2
+    room: C2
+    ward: W1
+    label: D10
     cabinet:
       x: 29.0
       y: -1.735

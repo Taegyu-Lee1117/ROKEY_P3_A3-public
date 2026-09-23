@@ -175,3 +175,18 @@ def log_to_dict(msg: Any) -> dict[str, Any]:
         "message": _text(msg, "msg"),
         "stamp": time_to_seconds(_get(msg, "stamp")),
     }
+
+
+def transform_to_pose(transform_stamped: Any) -> dict[str, float]:
+    """`geometry_msgs/TransformStamped`(map → <robot>/base_link) → {x, y, yaw, stamp}.
+
+    yaw 는 쿼터니언의 z 축 회전. `stamp` 는 변환의 시각(sim s)이다 — 같은 값이 다시 오면 새 정보가 아니다.
+    """
+    import math
+
+    t = _get(transform_stamped, "transform")
+    tr, q = _get(t, "translation"), _get(t, "rotation")
+    qx, qy, qz, qw = (float(_get(q, k, 0.0) or 0.0) for k in ("x", "y", "z", "w"))
+    yaw = math.atan2(2.0 * (qw * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz))
+    return {"x": float(_get(tr, "x", 0.0) or 0.0), "y": float(_get(tr, "y", 0.0) or 0.0), "yaw": yaw,
+            "stamp": header_stamp(transform_stamped)}
