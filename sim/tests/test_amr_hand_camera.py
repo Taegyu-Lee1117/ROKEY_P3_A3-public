@@ -33,6 +33,30 @@ class HandCameraNames(unittest.TestCase):
         self.assertNotIn("inbox", path.parts)
 
 
+class QrPixelBudget(unittest.TestCase):
+    """9/23 카메라 L3: 한 변 58 px 에서 판독 실패. 목표는 재관측에서 한 변 ≥ 100 px(작전). 계산이고 L3 미확인이다."""
+
+    def setUp(self):
+        from p3sim import pouch
+
+        self.face = pouch.qr_face_size((0.10, 0.07, 0.01))[0]
+
+    def test_face_is_square_on_the_short_side(self):
+        from p3sim import pouch
+
+        self.assertEqual(pouch.qr_face_size((0.10, 0.07, 0.01)), (self.face, self.face))
+        self.assertAlmostEqual(self.face, 0.056)
+
+    def test_refine_view_reaches_100_px_at_1280_wide(self):
+        # 재관측: 카메라 → 봉투 윗면 0.20 m(refine_view_standoff_m), D455 컬러 1280×800.
+        self.assertGreaterEqual(amr_base.qr_code_pixels(self.face, 0.20, 1280), 100.0)
+
+    def test_640_wide_would_not_reach_100_px_even_at_the_refine_distance(self):
+        """그래서 해상도를 올린다. 거리를 더 줄이면 흡착컵(카메라 앞 0.12 m)이 봉투에 닿는다."""
+        self.assertLess(amr_base.qr_code_pixels(self.face, 0.20, 640), 100.0)
+        self.assertGreater(0.20 - (amr_base.GRIPPER_TCP_OFFSET[2] - 0.0355), 0.05)   # 흡착컵은 봉투 위 5 cm 넘게 뜬다
+
+
 @unittest.skipUnless(importlib.util.find_spec("pxr"), "requires USD Python (Isaac or usd-core)")
 class GripperAssetGeometry(unittest.TestCase):
     """자산에서 잰 값과 코드 상수가 같은가, 그리고 reference 가 attach_frame 을 손목에 겹치는가(usd-core)."""
@@ -78,6 +102,10 @@ class GripperAssetGeometry(unittest.TestCase):
     def test_colour_camera_looks_along_the_tool_z(self):
         prim = self.gripper.GetPrimAtPath(amr_base.GRIPPER_COLOR_CAMERA)
         self.assertTrue(prim.IsA(self.UsdGeom.Camera))
+        camera = self.UsdGeom.Camera(prim)
+        self.assertAlmostEqual(camera.GetFocalLengthAttr().Get(), amr_base.GRIPPER_CAMERA_FOCAL_MM, places=3)
+        self.assertAlmostEqual(camera.GetHorizontalApertureAttr().Get(), amr_base.GRIPPER_CAMERA_H_APERTURE_MM,
+                               places=3)
         m = self.in_wrist(prim)
         self.assertVec(m.ExtractTranslation(), (-0.0115, 0.07, 0.0355))
         look = m.ExtractRotationMatrix().GetRow(2) * -1.0          # USD 카메라 시선 = -Z

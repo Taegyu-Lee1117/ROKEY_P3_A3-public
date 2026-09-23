@@ -223,7 +223,7 @@ class EmptyWorldProfileTests(unittest.TestCase):
         combined = run('cmds', env=env)
         pedestal = run('cmds', env={**env, 'P3_AMR_COMBINED': ''})
         without = run('cmds', env={**env, 'P3_CAMERA_POUCHES': '0'})
-        self.assertIn('--amr-hand-camera', combined.stdout)
+        self.assertIn('--amr-hand-camera --camera-resolution 1280 800', combined.stdout)
         self.assertNotIn('--amr-hand-camera', pedestal.stdout)    # 받침대 UR5 는 자기 카메라가 있다
         self.assertNotIn('--amr-hand-camera', without.stdout)
 

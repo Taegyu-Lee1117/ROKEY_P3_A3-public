@@ -38,6 +38,8 @@
 #                       (--qr-dir, 기동 때 주문 풀로 만든다). P3_SIM_SENSORS=1 과 같이 주면 인식표·보관함만 sim 이다
 #   P3_BELT_VIEW_STANDOFF  카메라 모드의 벨트 관측 거리 m(기본 0.30, 제안값·L3 미확인). 검출 고정 거리는 이 값 - 봉투 두께
 #   P3_BELT_VIEW_OFFSET    관측점을 벨트 끝에서 진행 방향으로 옮기는 양 m(기본 -0.075 = 끝 구역 0.15 의 가운데)
+#   P3_CAMERA_RESOLUTION  카메라 모드 + 합본의 손 카메라 해상도 "W H"(기본 "1280 800" = D455 컬러 기본값).
+#                       9/23 L3: 640 폭에서 QR 한 변 58 px 로 판독 실패. 렌더 비용이 늘어 rtf 를 기록한다
 #   P3_CAMERA_VIEW      1 이면 손 카메라 이미지를 작은 창(rqt_image_view)으로 띄운다(기본 0, 발표 영상용).
 #                       화면이 있어야 하고(headless 면 끈다) 구독이 하나 늘 뿐 렌더는 늘지 않는다. rtf 는 기록한다
 #   P3_QR_DIR           카메라 모드의 QR 텍스처 디렉토리(기본 $P3_REPO/sim/outputs/qr, Git 밖)
@@ -94,6 +96,7 @@ P3_BELT_VIEW_OFFSET=${P3_BELT_VIEW_OFFSET:--0.075}
 P3_POUCH_HEIGHT=${P3_POUCH_HEIGHT:-0.01}   # 스테이지 DEFAULT_POUCH_SIZE 의 z 와 같아야 한다
 P3_QR_DIR=${P3_QR_DIR:-$P3_REPO/sim/outputs/qr}
 P3_CAMERA_VIEW=${P3_CAMERA_VIEW:-0}
+P3_CAMERA_RESOLUTION=${P3_CAMERA_RESOLUTION:-1280 800}
 P3_AUTO_ORDER=${P3_AUTO_ORDER:-0}       # emptyworld 만. 1 이면 자동 주문 발행기도 띄운다(기본 끔)
 P3_AMR_COMBINED=${P3_AMR_COMBINED:-}    # AMR 합본 USD 경로. 비우면 받침대 UR5(지금 동작)
 #: AMR 합본을 켜는 스테이지 인자 이름. **시뮬이 확정하면 이 한 줄만 고친다.**
@@ -195,7 +198,9 @@ stage_cmd() {
     [[ $P3_SIM_SENSORS == 1 ]] && printf ' --sim-sensors'
     camera_pouches && printf ' --qr-dir %q' "$P3_QR_DIR"
     # 합본에는 손 카메라가 없다(받침대 UR5 만 달았다). 카메라 모드면 손목 카메라를 단다.
-    camera_pouches && [[ -n $P3_AMR_COMBINED ]] && printf ' --amr-hand-camera'
+    if camera_pouches && [[ -n $P3_AMR_COMBINED ]]; then
+      printf ' --amr-hand-camera --camera-resolution %s' "$P3_CAMERA_RESOLUTION"
+    fi
     # AMR 합본(ridgeback_ur5.usd). 받침대 UR5 와 대비되는 구성이다.
     [[ -n $P3_AMR_COMBINED ]] && printf ' %s %q' "$P3_AMR_COMBINED_ARG" "$P3_AMR_COMBINED"
   else
@@ -613,7 +618,7 @@ cmd_status() {
 
 cmd_env() {
   for name in P3_WORLD P3_DOMAIN P3_M0609 P3_DISPENSER_FILE P3_REPO P3_INSTALL P3_ORDER_POOL P3_ZONES \
-      P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_CAMERA_POUCHES P3_CAMERA_VIEW P3_BELT_VIEW_STANDOFF P3_BELT_VIEW_OFFSET P3_QR_DIR P3_AUTO_ORDER P3_AMR_COMBINED P3_HEADLESS P3_ISAAC_PY \
+      P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_CAMERA_POUCHES P3_CAMERA_VIEW P3_CAMERA_RESOLUTION P3_BELT_VIEW_STANDOFF P3_BELT_VIEW_OFFSET P3_QR_DIR P3_AUTO_ORDER P3_AMR_COMBINED P3_HEADLESS P3_ISAAC_PY \
       P3_ISAAC_BRIDGE_LIB P3_FASTDDS_PROFILE P3_WEB_PY P3_WEB_HOST P3_WEB_PORT P3_V2_SEED P3_RUN_HOST P3_LOG_DIR \
       P3_V2_GUARDED_MODULE_PATH P3_SESSION_PREFIX P3_SCREEN_SIZE P3_STAGE_ARGS P3_BROWSER P3_BROWSER_WIDTH P3_BROWSER_HEIGHT P3_WEB_QUERY \
       P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN P3_STAGE_READY P3_ARM_READY P3_STACK_READY; do

@@ -992,7 +992,7 @@ def run(args):
                     if not image.is_file():
                         raise RuntimeError(f"missing {image}; run make_qr_textures.py")
                     face = f"{STAGE_ROOT}/QrFaces/Qr_{index:02d}"
-                    scene.add_top_texture(stage, face, image, (args.pouch_size[0] * 0.8, args.pouch_size[1] * 0.8),
+                    scene.add_top_texture(stage, face, image, pouch.qr_face_size(args.pouch_size),
                                           args.pouch_size[2] / 2.0 + 0.0005)
                     qr_faces.append(SingleXFormPrim(prim_path=face, name=f"qr_face_{index}",
                                                     position=np.array(parking[index])))

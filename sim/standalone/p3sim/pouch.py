@@ -93,6 +93,20 @@ class PouchPool:
             self.release(index)
 
 
+#: QR 면이 봉투 윗면에서 차지하는 비율(짧은 변 기준).
+QR_FACE_FRACTION = 0.8
+
+
+def qr_face_size(pouch_size):
+    """봉투 윗면의 QR 텍스처 크기 (x, y) m. **정사각형**이다.
+
+    9/23 카메라 L3 전에는 (0.8·x, 0.8·y) 로 붙여 정사각 QR 이 봉투 비율(0.10×0.07)로 늘어났다. 모듈이 직사각형이 되고
+    짧은 변 기준 판독 픽셀이 줄었다(58 px 판독 실패). 짧은 변의 0.8 로 정사각형을 둔다.
+    """
+    side = QR_FACE_FRACTION * min(float(pouch_size[0]), float(pouch_size[1]))
+    return side, side
+
+
 def pool_labels(order_ids, count):
     """Label pouches with the order ids in turn so each order has count // len(order_ids) or more textured copies."""
     ids = sorted(order_ids)

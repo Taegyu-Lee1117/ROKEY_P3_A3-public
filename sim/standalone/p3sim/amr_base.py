@@ -582,12 +582,25 @@ GRIPPER_ATTACH_FRAME = "attach_frame"
 GRIPPER_TCP_OFFSET = (0.0, 0.0, 0.1555)
 #: 자산 안 컬러 카메라(손목 기준 (-0.0115, 0.07, 0.0355) m, 시선 = 공구 +Z, 수평 화각 90.5°).
 GRIPPER_COLOR_CAMERA = "suction_cup/realsense_d455/RSD455/Camera_OmniVision_OV9782_Color"
+#: 그 카메라의 초점거리·수평 조리개(mm, 자산 값). 판독 픽셀 계산에 쓴다.
+GRIPPER_CAMERA_FOCAL_MM = 1.93
+GRIPPER_CAMERA_H_APERTURE_MM = 3.896
 #: 붙일 때 끄는 조인트(body0 이 이 장면에 없는 경로다)와 흡착 프림(흡착은 기존 가상 흡착이 한다).
 GRIPPER_JOINTS_OFF = ("attach_frame/AssemblerFixedJoint", "suction_cup/Suction_Joint")
 GRIPPER_PRIMS_OFF = ("SurfaceGripper",)
 GRIPPER_NAME = "short_gripper"
 #: optical(REP 103) = USD 카메라를 x 로 180° 돌린 것. 받침대 카메라와 같은 규약이다.
 HAND_CAMERA_OPTICAL_QUAT = (0.0, 1.0, 0.0, 0.0)
+
+
+def qr_code_pixels(face_side_m, distance_m, width_px, modules=21, border=4):
+    """QR **코드 영역**(여백 뺀 것) 한 변이 영상에서 몇 px 인가. 광축이 QR 면에 수직일 때의 값이다.
+
+    `face_side_m` 은 텍스처 한 변(여백 포함). `make_qr_textures.py` 는 여백 4 모듈, `ord-0001` 은 버전 1(21 모듈)이다.
+    """
+    fx = width_px * GRIPPER_CAMERA_FOCAL_MM / GRIPPER_CAMERA_H_APERTURE_MM
+    code_side = face_side_m * modules / (modules + 2 * border)
+    return code_side * fx / distance_m
 
 
 def gripper_usd_path():
