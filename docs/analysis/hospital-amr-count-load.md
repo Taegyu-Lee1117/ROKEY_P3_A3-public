@@ -6,7 +6,9 @@
 
 발신: 최적화(LOQ)-P3A3/0923 / Claude Code. 수신: 작전, 시뮬통합, 마클1.
 상태: 규약·판정선 확정(작전 9/23, 결과 전). 표는 비어 있다. 결과를 본 뒤에는 판정선을 고치지 않는다.
-카드: 재범, 합본 1→2→3→4대 과부하 측정(작전 9/23). `--amr-count N` 은 시뮬통합이 만든다.
+카드: 재범, 합본 1→2→3→4대 과부하 측정(작전 9/23). `--amr-count N`(d379042, `demo_v2` 는 `P3_AMR_COUNT=N`).
+첫 대만 주문·Nav2 를 받는다. 2..N 번째는 `dock_2`-`dock_4` 에 서서 센서(라이다·D455, 준 구성일 때)와 TF 만 낸다.
+여벌 대는 `Runtime` 이 없어 `joint_states` 를 내지 않는다. 그래서 공백은 `/m0609` 와 `/amr_1` 에서만 잰다.
 회차: 마클1이 v0 완주 뒤 N=2·3·4 순으로 돈다. N=1 은 같은 SHA 의 v0 완주 회차를 기준으로 쓴다.
 앞 문서: `hospital-perf-0923.md`(#587).
 
@@ -27,7 +29,7 @@
 | rtf, loop_hz | `stage.log` | `stop reason=` 줄의 `rtf=`·`loop_hz=`·`sim_s=`·`wall_s=` |
 | GPU W·util·VRAM·클럭·스로틀 | `gpu.csv` | 아래 명령 A, 1 Hz |
 | CPU | `top.txt` | 아래 명령 B, 5 s |
-| joint_states 공백 | `gaps.csv` | 아래 스크립트 C. `/m0609/joint_states` 와 `/amr_1/joint_states`-`/amr_N/joint_states` |
+| joint_states 공백 | `gaps.csv` | 아래 스크립트 C. `/m0609/joint_states` 와 `/amr_1/joint_states` |
 | 기동 시간 | `stage.log`, `demo_v2` 출력 | stage 시작 → `stage ready` 벽시계, `up` 완료 벽시계, 팔 `v2 계획 캐시 파일: 읽음 N/M` 줄 |
 | py-spy(N=1·4 만) | `pyspy.txt` | ready 뒤 `py-spy record --native -r 50 -d 60 -f raw -o pyspy.txt -p <pid>` |
 
@@ -47,7 +49,7 @@ top -b -d 5 > <회차>/top.txt
 C. joint_states 공백. 받은 벽시계 시각과 헤더 stamp 를 적는다. 주제 이름은 인자로 준다.
 
 ```bash
-python3 - /m0609/joint_states /amr_1/joint_states /amr_2/joint_states > <회차>/gaps.csv <<'EOF'
+python3 - /m0609/joint_states /amr_1/joint_states > <회차>/gaps.csv <<'EOF'
 import sys, time, rclpy
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import JointState
