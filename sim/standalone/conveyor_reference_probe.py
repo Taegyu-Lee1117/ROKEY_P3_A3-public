@@ -11,6 +11,7 @@ pharmacy_stage 는 병원 씬을 `/World/P3Base/Scene` 에 reference 한다(p3si
 여기서 참조 경로로 옮긴다). 결과는 --output 의 conveyor-result.json 과 CONVEYOR_PROBE 줄이다.
 """
 import argparse
+import json
 import sys
 import threading
 from pathlib import Path
@@ -27,6 +28,8 @@ def main(argv=None):
     parser.add_argument('--config', type=Path, required=True, help='workcell --conveyor-probe 설정 json')
     parser.add_argument('--output', type=Path, required=True, help='새 디렉터리(있으면 거부)')
     parser.add_argument('--headless', action='store_true')
+    parser.add_argument('--surface-velocities', type=Path, default=None,
+                        help='그래프 대신 표면 속도를 직접 쓴다(예: p3sim/hospital_conveyor_surfaces.json)')
     args = parser.parse_args(argv)
     if args.output.exists():
         parser.error('--output must not exist; preserve earlier trials')
@@ -53,7 +56,12 @@ def main(argv=None):
     for _ in range(10):
         app.update()
     args.output.mkdir(parents=True)
-    probe = HospitalConveyorProbe(stage, args.config, args.output, conveyor_root=CONVEYOR_UNDER_REFERENCE)
+    config = json.loads(args.config.read_text())
+    if args.surface_velocities:
+        config['surface_velocities'] = json.loads(args.surface_velocities.read_text())['surface_velocities']
+    used = args.output / 'config-used.json'
+    used.write_text(json.dumps(config, indent=1) + '\n')
+    probe = HospitalConveyorProbe(stage, used, args.output, conveyor_root=CONVEYOR_UNDER_REFERENCE)
     stop = threading.Event()
     install_sigint_handler(stop)
     try:

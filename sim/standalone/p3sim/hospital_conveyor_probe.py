@@ -28,6 +28,10 @@ class HospitalConveyorProbe:
         self.config['terminal_prim'] = moved(self.config['terminal_prim'])
         self.config['reroute'] = [moved(p) for p in self.config['reroute']]
         self.config['graph_velocities'] = {moved(k): v for k, v in self.config.get('graph_velocities', {}).items()}
+        # 선택: 그래프 대신 트랙 대상에 표면 속도를 직접 쓴다({경로: {"linear": xyz, "angular": xyz}}).
+        # 참조 아래에서 씬 그래프가 돌지 않을 때(9/23 참조 탐침 01) 씬을 루트로 연 회차의 관측값을 그대로 쓴다.
+        self.config['surface_velocities'] = {moved(k): v for k, v in self.config.get('surface_velocities', {}).items()}
+        self.direct = []
         root_prefix = self.conveyor_root + '/'
         self.output = Path(output)
         self.log = (self.output/'conveyor-observations.jsonl').open('x')
@@ -116,6 +120,22 @@ class HospitalConveyorProbe:
                 self.velocities.append((attr, attr.Get()))
         if not self.targets:
             raise ValueError('no hospital conveyor bodies discovered')
+        for path, value in self.config['surface_velocities'].items():
+            target = stage.GetPrimAtPath(path)
+            if not target or target not in self.targets:
+                raise ValueError('surface velocity must address a discovered conveyor body: '+path)
+            linear = [float(v) for v in value.get('linear', (0, 0, 0))]
+            angular = [float(v) for v in value.get('angular', (0, 0, 0))]
+            if len(linear) != 3 or len(angular) != 3 or not all(math.isfinite(v) for v in linear+angular):
+                raise ValueError('surface velocity must be finite xyz: '+path)
+            self.direct.append((target, Gf.Vec3f(*linear), Gf.Vec3f(*angular)))
+        if self.direct:
+            # 그래프가 돌더라도 같은 몸체를 두 손이 쓰지 않게 그래프 속도는 0 으로 둔다.
+            self.stop_belts()
+            for target, linear, angular in self.direct:
+                api = PhysxSchema.PhysxSurfaceVelocityAPI(target)
+                api.CreateSurfaceVelocityAttr(linear)
+                api.CreateSurfaceAngularVelocityAttr(angular)
         chute = None
         if self.config.get('outlet_chute'):
             from .outlet_chute import build_chute
@@ -134,9 +154,22 @@ class HospitalConveyorProbe:
             position=np.array(self.start), scale=np.array(self.pouch_size), size=1.,
             mass=.02, color=np.array([.95, .3, .05])))
         self.world.reset()
-        self.emit('ready', stock_count=len(items), conveyor_bodies=len(self.targets), conveyor_root=self.conveyor_root,
+        self.emit('ready', stock_count=len(items), conveyor_bodies=len(self.targets),
+                  conveyor_root=self.conveyor_root, direct_surfaces=len(self.direct),
                   robot_motion=False, physics=True, mode='PHYSICAL_CONVEYOR_PROBE', config=self.config,
                   terminal_surface=self.surface, receiver_surface=self.receiver_surface, chute=chute)
+
+    def stop_belts(self):
+        """그래프 속도와(직접 모드면) 표면 속도를 모두 0 으로."""
+        for attr, _value in self.velocities:
+            attr.Set(0.)
+        if not getattr(self, "direct", ()):   # 시험은 __init__ 없이 만든다
+            return
+        from pxr import Gf, PhysxSchema
+        for target, _linear, _angular in self.direct:
+            api = PhysxSchema.PhysxSurfaceVelocityAPI(target)
+            api.GetSurfaceVelocityAttr().Set(Gf.Vec3f(0))
+            api.GetSurfaceAngularVelocityAttr().Set(Gf.Vec3f(0))
 
     def emit(self, event, **values):
         row = dict(event=event, sim_s=self.world.current_time, **values)
@@ -149,8 +182,7 @@ class HospitalConveyorProbe:
         """Preserve a non-success result if the application closes before the trial ends."""
         if self.finished:
             return
-        for attr, _value in self.velocities:
-            attr.Set(0.)
+        self.stop_belts()
         result = {'reason': 'application_closed_before_terminal_result', 'success': False,
                   'elapsed_sim_s': self.world.current_time, 'robot_motion': False,
                   'production_arrival': False}
@@ -180,8 +212,7 @@ class HospitalConveyorProbe:
             self.next_sample = now+.1
         reached = receiver['reached'] if receiver is not None else terminal['reached']
         if reached and self.stop_time is None:
-            for attr, _value in self.velocities:
-                attr.Set(0.)
+            self.stop_belts()
             self.stop_time = now
             self.emit('receiver_surface' if receiver is not None else 'terminal_edge',
                       position=position.tolist(), terminal=terminal, receiver=receiver)
@@ -198,8 +229,7 @@ class HospitalConveyorProbe:
                   'timeout' if now > 90 else
                   completed_reason if self.settled_since is not None and now-self.settled_since >= 1 else None)
         if reason:
-            for attr, _value in self.velocities:
-                attr.Set(0.)
+            self.stop_belts()
             result = {'reason': reason, 'success': reason == completed_reason,
                       'position': position.tolist(), 'elapsed_sim_s': now, 'robot_motion': False,
                       'terminal': terminal, 'terminal_surface': self.surface, 'receiver': receiver,
