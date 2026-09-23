@@ -144,6 +144,8 @@ const NURSE_REJECT = {
 let seenEpoch = null;
 const seenOrders = new Map();   // order_id -> 마지막으로 본 주문(트립 안)
 const seenMode = new Map();     // order_id -> 그 주문이 실린 트립의 mode
+const seenReq = new Map();      // order_id -> 그 주문이 실린 request_id(인증 이벤트를 맞출 때)
+const seenReqSize = new Map();  // order_id -> 그 요청의 주문 수
 
 // 방금 끝난 트립. 서버는 트립이 끝나면 snapshot.trip 을 비우므로, "지금 배송" 칸이 곧장 대기로
 // 돌아가 간호사가 결과를 못 본다. 마지막으로 본 트립을 붙들어 두고 다음 트립이 올 때까지 보여 준다.
@@ -153,7 +155,7 @@ let finishedTrip = null;   // {trip, at: Date} — 가장 최근에 끝난 트�
 function rememberTrip(snap) {
   if (!snap) return;
   if (snap.epoch !== seenEpoch) {
-    seenEpoch = snap.epoch; seenOrders.clear(); seenMode.clear();
+    seenEpoch = snap.epoch; seenOrders.clear(); seenMode.clear(); seenReq.clear(); seenReqSize.clear();
     liveTrip = null; finishedTrip = null;   // 리셋하면 지난 결과는 새 세대의 것이 아니다
   }
   const t = snap.trip && !RESET_PHASES.has(snap.trip.phase) ? snap.trip : null;
@@ -165,8 +167,29 @@ function rememberTrip(snap) {
   for (const o of t.orders) {
     if (!o.orderId) continue;
     seenOrders.set(o.orderId, o);
+    seenReq.set(o.orderId, t.requestId);
+    seenReqSize.set(o.orderId, t.orders.filter((x) => x.orderId).length);
     if (t.mode !== null) seenMode.set(o.orderId, t.mode);
   }
+}
+
+/** 환자 확인(인식표 인증) 결과 — 이번 epoch 의 AUTH_OK·AUTH_FAIL 중 마지막 것. 주문으로 맞추고,
+ *  주문 칸이 빈 인증(묶음 정거장, api.md §6)은 그 요청의 주문이 하나일 때만 그 주문 것으로 본다. 그 밖은 모른다(칩 없음).
+ *  결과: 'ok' | 'fail' | null */
+function authOf(orderId, requestId, ordersInRequest) {
+  let last = null;
+  for (const e of store.state.events) {
+    if (e.name !== 'AUTH_OK' && e.name !== 'AUTH_FAIL') continue;
+    const mine = e.orderId ? e.orderId === orderId
+      : (requestId && e.requestId === requestId && ordersInRequest === 1);
+    if (mine) last = e.name === 'AUTH_OK' ? 'ok' : 'fail';
+  }
+  return last;
+}
+function authChip(orderId, requestId, ordersInRequest) {
+  const a = authOf(orderId, requestId, ordersInRequest);
+  if (!a) return null;
+  return el('span', { class: `n-auth is-${a}`, title: a === 'ok' ? 'AUTH_OK' : 'AUTH_FAIL', text: a === 'ok' ? '환자 확인됨' : '환자 확인 실패' });
 }
 
 /** 이번 epoch 에 ORDER_DONE 이 지나간 주문. 결말은 모르지만 "끝났다" 는 안다. */
@@ -278,6 +301,7 @@ function renderNow(snap) {
         return el('li', {}, [
           el('span', { class: 'n-who', text: patientText(o.patientId, o.orderId) }),
           el('span', { class: 'n-what', text: o.itemId || '약 모름' }),
+          authChip(o.orderId, t.requestId, known.length),
           el('span', { class: `n-tag is-${w.tone}`, text: w.ko }),
         ]);
       })
@@ -386,6 +410,7 @@ function finishedCard({ trip, at }) {
     el('ul', { class: 'n-now-orders' }, known.map((o, i) => el('li', {}, [
       el('span', { class: 'n-who', text: patientText(o.patientId, o.orderId) }),
       el('span', { class: 'n-what', text: o.itemId || '약 모름' }),
+      authChip(o.orderId, trip.requestId, known.length),
       el('span', { class: `n-tag is-${words[i].tone}`, text: words[i].ko }),
     ]))),
   ]);
@@ -418,6 +443,8 @@ function renderAlerts(alarms) {
   // 촬영 화면에서는 알림이 없으면 칸을 비워 두지 않고 접는다(지도가 그 자리를 받는다).
   // 촬영 화면은 기술 경고 줄도 감추므로, 간호사 알림이 없으면 빈 칸이다.
   root.closest('section').classList.toggle('is-empty', !shown.length && (FILM || !tech));
+  // 반쪽 폭(녹화)에서는 간호사 알림이 없으면 칸을 접는다. 기술 경고 한 줄만 있는 칸은 녹화에 쓸모가 없다.
+  root.closest('section').classList.toggle('no-nurse-alert', !shown.length);
   const rows = shown.map(({ a, say }) => {
     const p = a.orderId && pool ? pool.orders.find((o) => o.orderId === a.orderId) : null;
     const where = [p && p.patientId ? `환자 ${p.patientId}` : null, p && p.bed ? p.bed : null].filter(Boolean).join(' · ');
@@ -459,7 +486,10 @@ function renderPatients(snap) {
         ]),
         el('td', { class: 'n-mono', text: o.itemId || '—' }),
         el('td', { title: o.bed || '', text: o.bed ? bedText(o.bed) : '—' }),
-        el('td', {}, el('span', { class: `n-tag is-${word.tone}`, text: word.ko })),
+        el('td', { class: 'n-state' }, [
+          el('span', { class: `n-tag is-${word.tone}`, text: word.ko }),
+          authChip(o.orderId, seen ? seenReq.get(o.orderId) : null, seen ? seenReqSize.get(o.orderId) : 0),
+        ]),
       ]);
     })),
   ]));
