@@ -181,7 +181,8 @@ Isaac 5.1 원본 `ridgeback_ur5.usd`를 읽어 `base_link/visuals/mesh_0`가 시
 `/<namespace>` 를 넣는다. `/amr_1/scan` 을 박으면 `namespace` 인자가 죽는다. 시험
 `test_nav2_observation_sources.py` 가 치환 **뒤**의 이름을 본다. yaml 과 launch 가 같은 자리표시를 쓰는지 본다.
 
-**확인 한 줄.** 기동 뒤 `ros2 topic info /amr_1/scan` 의 Subscription 이 **3 이상**(amcl·local·global)이다.
+**확인 한 줄.** 기동 뒤 `ros2 topic info /amr_1/scan` 의 Subscription 이 **2 이상**이다(local·global 코스트맵).
+병원 회차는 `localization:=odom` 이라 AMCL 이 없다. AMCL 을 켜면 3 이다. 138cbac master02 실측은 Subscription 2 다(#240).
 
 **같이 볼 것.** 장애물 층이 살아나면 7절의 차체 반사가 처음으로 비용에 들어간다. `여유` 가 자리와 상관없이
 0.5 m 근처에 붙어 있으면 자기 몸이다. 그리고 **라이다는 시각 메시도 본다** — 스캔 높이(0.1–0.6 m)에 세운
