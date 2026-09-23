@@ -170,7 +170,9 @@ class FleetNode(Node):
         self._initialpose_publisher = self.create_publisher(
             PoseWithCovarianceStamped, f'/{namespace}/initialpose', RELIABLE)
         self._cmd_vel_publisher = None
-        if self._backend == WAYPOINTS:
+        # nav2 모드에서도 `nav2_final_approach` 면 마지막 구간은 추종기가 cmd_vel 을 낸다. Nav2 controller 와
+        # 같은 토픽이지만 동시에 내지 않는다 — 추종기는 Nav2 goal 이 SUCCEEDED 로 끝난 뒤에만 돈다.
+        if self._backend == WAYPOINTS or self._final_approach:
             self._cmd_vel_publisher = self.create_publisher(
                 Twist, f'/{namespace}/cmd_vel', RELIABLE)
         self._docked_publisher = None
