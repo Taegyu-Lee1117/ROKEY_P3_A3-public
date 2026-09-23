@@ -63,9 +63,14 @@ Params = namedtuple('Params', (
     'rail_round_extra',   # 새 모드에서 더 보는 원형 수납 후보 [(yaw, (back, side, dz))]
     'min_elbow_sin',   # 작업 자세의 sin|q3| 하한(0 = 끄기). 팔꿈치 조건의 대리값이고 90°에서 1 로 가장 좋다.
                        # 새 모드에서만 건다(작전 9/21 (b)). 기존 gate 를 낮추는 것이 아니라 **더 거는 것**이다.
-), defaults=((), (), (), 0.0))
+    # --- 아래는 모든 모드에서 읽는다.
+    'module_grip_up',  # 모듈: 중심에서 이만큼 위를 잡는다(작전 결정 9/23, 손 카메라가 약통 QR 을 보게)
+), defaults=((), (), (), 0.0, 0.0))
 #: cylinder_grip 0.02·round_sink 0.01: 손가락(공구 y 반폭 0.015)이 수납통 테두리보다 1.5 cm 위에 남는다
 #: (9/18 계산: 0.03·0.02 면 손가락이 테두리에 닿았다). module_grip 0.04: 놓을 때 손가락 끝이 앞면 2 cm 밖이다.
+#: module_grip_up 0.03(작전 결정 9/23): 모듈 가운데를 잡으면 M0609 손 카메라(잡는 점 0.0483 m 아래)가 선반면
+#: 2.2 cm 위까지 내려와 약통 QR 이 선반 앞 가로보에 가렸다(94f19fb 손 카메라 영상, 3/3 unreadable).
+#: 0.03 위를 잡으면 카메라가 선반면 5.2 cm 위로, 읽히던 원통 칸과 같은 높이가 된다.
 DEFAULT_PARAMS = Params(approach=0.20, lift=0.03, cylinder_grip=0.02, module_grip=0.04, round_sink=0.01,
                         module_push=0.02, hover=0.04, retreat=0.12, min_clearance=0.01, canister_min=0.0,
                         rail_pick=((0.50, -0.15, 0.30), (0.50, 0.15, 0.30), (0.45, 0.15, 0.30), (0.45, -0.15, 0.30),
@@ -82,7 +87,7 @@ DEFAULT_PARAMS = Params(approach=0.20, lift=0.03, cylinder_grip=0.02, module_gri
                                     (0.0, (0.40, 0.0, 0.35)), (0.0, (0.45, 0.0, 0.30)),
                                     (0.0, (0.40, 0.0, 0.30)), (0.0, (0.45, 0.0, 0.35))),
                         rail_module=((0.35, 0.15, 0.30), (0.35, -0.15, 0.30)),
-                        rail_limit_margin=0.05, min_reach=0.40, max_rail_tries=8)
+                        rail_limit_margin=0.05, min_reach=0.40, max_rail_tries=8, module_grip_up=0.03)
 #: 레일 자세 고르기 방식. `FIRST_FEASIBLE` 이 지금 동작이고 기본값이다(도달이 짧은 후보부터 시험해 처음
 #: 통과한 것). 기존 hard gate 는 어느 모드에서나 같다 — 기준을 하나도 낮추지 않는다.
 FIRST_FEASIBLE = 'first_feasible'
@@ -217,7 +222,7 @@ def pick_points(cell, params):
     if cell.kind == 'cylinder':
         grip = (x, y, z + cell.size[2] / 2.0 - params.cylinder_grip)
     else:
-        grip = (x, y - params.module_grip, z)
+        grip = (x, y - params.module_grip, z + params.module_grip_up)
     front = (grip[0], grip[1] - params.approach, grip[2])
     lifted = (grip[0], grip[1], grip[2] + params.lift)
     out = (front[0], front[1], lifted[2])

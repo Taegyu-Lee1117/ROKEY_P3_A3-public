@@ -86,3 +86,21 @@ def test_rectified_image_is_code_plus_border():
     side = (qr_rectify.MODULES + 2 * qr_rectify.BORDER) * qr_rectify.MODULE_PX
     assert flat.shape == (side, side)
     assert set(np.unique(flat)) <= {0, 255}
+
+
+@pytest.mark.parametrize('code_px', [77, 83])
+@pytest.mark.parametrize('degrees', [0, 10, 25, 40])
+def test_enlarged_read_finds_codes_multi_misses(code_px, degrees):
+    """병원 모듈 약통: 여러 개 읽기가 네 점도 못 찾은 크기를 키워서 읽는다. 네 점은 원래 영상 px 다."""
+    image, quad = _scene(code_px, degrees)
+    payload, found = qr_rectify.read_enlarged(image)
+    assert payload == ORDER
+    centre = np.mean(found, axis=0)
+    np.testing.assert_allclose(centre, np.mean(quad, axis=0), atol=3.0)
+    sides = [np.linalg.norm(found[i] - found[(i + 1) % 4]) for i in range(4)]
+    assert min(sides) == pytest.approx(code_px, abs=6.0)
+
+
+def test_enlarged_read_of_nothing_is_empty():
+    image = np.full((600, 960, 3), 200, np.uint8)
+    assert qr_rectify.read_enlarged(image) == ('', None)
