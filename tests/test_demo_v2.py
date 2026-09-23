@@ -237,6 +237,23 @@ class EmptyWorldProfileTests(unittest.TestCase):
         default = run('env', env={**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'})
         self.assertIn('P3_CAMERA_VIEW       0', default.stdout)
 
+    def test_container_qr_turns_on_the_stage_stack_and_arm_parts_together(self):
+        """카드 Q1: 약통 QR 면·M0609 카메라(스테이지), QR 판독·DB 서비스(스택), 약통 확인(팔)은 한 묶음이다."""
+        with tempfile.TemporaryDirectory() as repo:
+            on = run('cmds', env={**REQUIRED, 'P3_CONTAINER_QR': '1'}, repo=repo)
+            off = run('cmds', env=REQUIRED, repo=repo)
+            catalog = f'{repo}/src/rokey_p3_orchestrator/config/pharmacy_catalog.yaml'
+            qr = f'{repo}/sim/outputs/qr'
+        self.assertEqual(0, on.returncode, on.stdout + on.stderr)
+        lines = dict(line.split(': ', 1) for line in on.stdout.splitlines() if ': ' in line)
+        self.assertIn(f'--catalog {catalog} --canister-qr-dir {qr} --m0609-hand-camera', lines['stage'])
+        self.assertIn(f'make_qr_textures.py --order-pool', lines['stage'])
+        self.assertIn(f'--catalog {catalog} --out {qr}', lines['stage'])
+        self.assertIn('use_m0609_detector:=true pharmacy_db:=true', lines['stack'])
+        self.assertIn('-p container_check:=true', lines['arm'])
+        for part in ('--canister-qr-dir', 'use_m0609_detector', 'pharmacy_db', 'container_check', 'make_qr_textures'):
+            self.assertNotIn(part, off.stdout)
+
     def test_each_world_waits_for_its_own_ready_line(self):
         """빈월드는 `stage ready` 를 기다린다. PLAY 는 스폰·센서가 붙기 전에 나온다(시뮬 9/21)."""
         shown = run('env', env={**REQUIRED, 'P3_WORLD': 'emptyworld',
