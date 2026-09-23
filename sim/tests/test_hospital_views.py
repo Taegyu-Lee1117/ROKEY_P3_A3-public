@@ -1,0 +1,103 @@
+"""Hospital demo cameras (`p3sim/views.py` HOSPITAL_VIEWS): framing and sight lines, checked offline. No Isaac, no YAML.
+
+#567 촬영 계획, 작전 9/23 결정 (가): one floor_top take of the full lap plus close-ups (conveyor_a1, a1_pick, bed_a1)
+from other runs at the same SHA. The subjects come from the zone generator (`hospital_nav.zone_poses`, the source of
+zones.hospital.yaml) and from the conveyor reference probe 02 path (#240 5790540704).
+
+What it cannot see: the occupancy map is render geometry projected over z 0.10-1.80 (`maps/hospital.yaml`) with no
+heights, so a ceiling, anything above 1.8 m, and a low object under a high sight line are out of reach. Those are for
+the first capture on master02.
+
+    python3 -m unittest discover -s sim/tests -p 'test_hospital_views.py'
+"""
+
+import math
+import sys
+import unittest
+from pathlib import Path
+
+STANDALONE = Path(__file__).resolve().parents[1] / "standalone"
+sys.path.insert(0, str(STANDALONE))
+
+from p3sim import hospital_nav as hn  # noqa: E402
+from p3sim import views  # noqa: E402
+
+# Conveyor reference probe 02 (#240 5790540704): where the pouch settled on the A1 roller end, and the path points on
+# the corridor side before it (22.75 s turn, 25.05 s, 29.35 s). Surface heights are the probe's settled z.
+A1_ROLLER_END = (-8.295, 5.036, 0.39)
+CONVEYOR_LAST_STRETCH = ((-9.763, 6.62, 0.41), (-9.368, 6.23, 0.41), (-8.314, 6.17, 0.41))
+ARM_TOP = 1.4  # the UR5 above the deck, as in test_pharmacy_view_ur5
+BODY_HALF = hn.BODY_LENGTH / 2
+SIGHT_BAND = (1.0, 1.8)  # walls and tall shelves; conveyors, beds and tables stay under 1.0 m
+EYE_MARGIN = 0.3
+
+
+def body_points(pose, low=0.3):
+    x, y, yaw = pose
+    ends = [(x + s * BODY_HALF * math.cos(yaw), y + s * BODY_HALF * math.sin(yaw), low) for s in (-1, 1)]
+    return [(x, y, low), (x, y, ARM_TOP)] + ends
+
+
+class HospitalViews(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.grid = hn.load_map()
+        poses = hn.zone_poses(cls.grid, hn.load_anchors())
+        cls.pose = {name: poses[name]["pose"] for name in ("dock_1", "dock_4", "station_a", "bed_a1")}
+        cabinet = poses["bed_a1"]["cabinet"]
+        cls.subjects = {
+            "conveyor_a1": [A1_ROLLER_END, *CONVEYOR_LAST_STRETCH, *body_points(cls.pose["dock_1"])[:2]],
+            "a1_pick": [A1_ROLLER_END, *body_points(cls.pose["dock_1"])],
+            "floor_top": [(x, y, 0.0) for x, y, _ in cls.pose.values()],  # the route; A1 is the close-ups job
+            "bed_a1": [tuple(cabinet), *body_points(cls.pose["bed_a1"])],
+        }
+
+    def test_names_are_apart_from_the_pharmacy_views(self):
+        """Not --view choices of the pharmacy scenes: views.view(scene, name) would not know them."""
+        self.assertEqual(set(views.HOSPITAL_VIEW_NAMES), set(self.subjects))
+        self.assertFalse(set(views.HOSPITAL_VIEW_NAMES) & set(views.ALL_VIEW_NAMES))
+        for name in views.HOSPITAL_VIEW_NAMES:
+            self.assertEqual(views.hospital_view(name), views.HOSPITAL_VIEWS[name])
+
+    def test_every_subject_is_in_frame_at_both_aspects(self):
+        for name, points in self.subjects.items():
+            eye, target = views.hospital_view(name)
+            for point in points:
+                for aspect in (views.ASPECT, views.HALF_SCREEN_ASPECT):  # full screen 16:9, 재범 half screen
+                    with self.subTest(view=name, point=point, aspect=round(aspect, 2)):
+                        self.assertTrue(views.in_frame(eye, target, point, aspect=aspect))
+
+    def test_close_up_eyes_stand_on_free_floor(self):
+        """An eye inside a bed or a wall shows its inside. A free cell under the eye (and 0.3 m around) keeps the
+        close-ups out of mapped walls and furniture; floor_top stands above the building."""
+        for name in ("conveyor_a1", "a1_pick", "bed_a1"):
+            eye, _ = views.hospital_view(name)
+            self.assertGreater(eye[2], 0.5, name)
+            for dx in (-EYE_MARGIN, 0.0, EYE_MARGIN):
+                for dy in (-EYE_MARGIN, 0.0, EYE_MARGIN):
+                    self.assertFalse(self.grid.is_blocked(eye[0] + dx, eye[1] + dy), f"{name} eye over an obstacle")
+
+    def test_no_sight_line_crosses_a_tall_obstacle(self):
+        low, high = SIGHT_BAND
+        for name, points in self.subjects.items():
+            eye, target = views.hospital_view(name)
+            for point in [*points, target]:
+                for k in range(1, 200):
+                    q = tuple(e + (p - e) * k / 200 for e, p in zip(eye, point, strict=True))
+                    if low < q[2] < high:
+                        self.assertFalse(self.grid.is_blocked(q[0], q[1]), f"{name} sight to {point} at {q}")
+
+    def test_the_bed_camera_stays_off_the_robot(self):
+        eye, _ = views.hospital_view("bed_a1")
+        x, y, _ = self.pose["bed_a1"]
+        self.assertGreater(math.hypot(eye[0] - x, eye[1] - y), 1.5)
+
+    def test_floor_top_is_tilted(self):
+        """Looking straight down leaves the camera's up vector undefined (z up), so the view leans a little."""
+        eye, target = views.hospital_view("floor_top")
+        run = math.hypot(target[0] - eye[0], target[1] - eye[1])
+        self.assertGreater(math.degrees(math.atan2(run, eye[2] - target[2])), 5.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
