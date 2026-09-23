@@ -743,21 +743,31 @@ def test_a_best_effort_stage_publisher_does_not_reach_the_adapter():
     assert (relayed, dropped, matched) == (0, 0, 0)
 
 
+def _stage_module(name, missing):
+    """`sim/standalone/p3sim/<name>.py` 를 패키지 안 모듈로 읽는다.
+
+    belt 가 `from .conveyor_end import` 를 쓴다(#549). 파일 경로로 읽으면 상대 import 가 깨진다.
+    """
+    import importlib
+    import sys
+    from pathlib import Path
+    standalone = Path(__file__).resolve().parents[3] / 'sim' / 'standalone'
+    if not (standalone / 'p3sim' / f'{name}.py').exists():
+        pytest.skip(f'{missing}: {standalone}/p3sim/{name}.py')
+    sys.path.insert(0, str(standalone))
+    try:
+        return importlib.import_module(f'p3sim.{name}')
+    finally:
+        sys.path.remove(str(standalone))
+
+
 def stage_qos_table():
     """스테이지의 토픽별 QoS 표(`sim/standalone/p3sim/bridge.py` 의 `QOS`).
 
     말이 아니라 **코드끼리** 맞추려고 그 파일을 직접 읽는다(Isaac import 가 없어 그냥 읽힌다).
     설치본으로 돌 때처럼 파일이 없으면 시험을 건너뛴다.
     """
-    import importlib.util
-    from pathlib import Path
-    path = Path(__file__).resolve().parents[3] / 'sim' / 'standalone' / 'p3sim' / 'bridge.py'
-    if not path.exists():
-        pytest.skip(f'스테이지 QoS 표가 없다: {path}')
-    spec = importlib.util.spec_from_file_location('p3sim_bridge', path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return _stage_module('bridge', '스테이지 QoS 표가 없다')
 
 
 @pytest.mark.parametrize('topic', ['/isaac/amr_1/pouches', '/isaac/amr_1/tag_reads'])
@@ -783,15 +793,7 @@ def test_the_stage_publish_qos_is_compatible_with_the_adapter_subscription(topic
 
 def stage_belt_rules():
     """스테이지의 거부 문자열·이벤트 이름(`sim/standalone/p3sim/belt.py`). Isaac import 가 없다."""
-    import importlib.util
-    from pathlib import Path
-    path = Path(__file__).resolve().parents[3] / 'sim' / 'standalone' / 'p3sim' / 'belt.py'
-    if not path.exists():
-        pytest.skip(f'스테이지 벨트 규칙이 없다: {path}')
-    spec = importlib.util.spec_from_file_location('p3sim_belt', path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return _stage_module('belt', '스테이지 벨트 규칙이 없다')
 
 
 def test_the_dispense_rejection_strings_are_the_same_on_both_sides():
