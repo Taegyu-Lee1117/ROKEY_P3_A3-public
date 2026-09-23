@@ -403,6 +403,7 @@ class HospitalProfileTests(unittest.TestCase):
             self.assertIn(part, lines['stack'])
         self.assertIn(f'--zones-file {zones}', lines['web'])
         self.assertIn(f'--order-pool {pool}', lines['web'])
+        self.assertIn(f'--map-file {nav_map}', lines['web'])
 
     def test_site_values_can_be_given(self):
         out = run('cmds', env={**self.ENV, 'P3_AMR_START': '-8.0 4.2', 'P3_BELT_TIMEOUT_S': '75',

@@ -349,6 +349,7 @@ web_cmd() {
   printf '%s && cd %q/web/backend && %q -m app.main --host %q --port %q --allow-commands --static %q' \
     "$(ros_env)" "$P3_REPO" "$P3_WEB_PY" "$P3_WEB_HOST" "$P3_WEB_PORT" "$P3_REPO/web/frontend"
   printf ' --order-pool %q --zones-file %q' "$P3_ORDER_POOL" "$P3_ZONES"
+  if [[ $P3_WORLD == hospital ]]; then printf ' --map-file %q' "$P3_HOSPITAL_MAP"; fi   # 평면도(api.md §7.6)
 }
 
 start_role() {  # $1 역할, $2 명령. 끝나면 로그 끝에 exit=N 을 남긴다
