@@ -62,7 +62,7 @@ HOSPITAL_VIEWS = {
     "conveyor_a1": ((-9.25, 2.5, 2.2), (-8.8, 5.4, 0.5)),  # last conveyor stretch, A1 roller end, AMR at dock_1
     "a1_pick": ((-6.4, 2.9, 1.7), (-8.26, 4.6, 0.7)),  # UR5 picking at the A1 roller end
     "floor_top": ((7.8, -1.5, 34.0), (7.8, 3.5, 0.0)),  # the whole floor, dock_1 to bed_a1; tilted ~8 deg, not plumb
-    "bed_a1": ((25.0, 6.0, 2.0), (23.5, 7.45, 0.6)),  # bed_a1 (PDF D1) stop and its cabinet
+    "bed_a1": ((25.0, 5.5, 2.2), (22.9, 7.3, 0.6)),  # bed_a1 (PDF D1) side stop (603dfc1) and its cabinet
 }
 HOSPITAL_VIEW_NAMES = tuple(HOSPITAL_VIEWS)
 
