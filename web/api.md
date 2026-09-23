@@ -77,6 +77,7 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
 | `refill_in_progress` | `item_id`(무엇이 보충 중인가), `order_id` |
 | `insufficient_stock` | `item_id`·`requested`·`available`(대표 한 건) + **`shortages`**(모자란 것 전부) |
 | `bad_mode_for_orders` | `mode`, `order_count` |
+| `mixed_rooms` | `mode`(2), `rooms`(`[{room, order_ids}]`, 병실 순) |
 | `unknown_or_used_order` | `order_id` |
 | `bad_destination` | `destination_id` |
 | `duplicate_request_id` | `request_id` |
@@ -94,6 +95,7 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
 |---|---|---|
 | 400 | `bad_request` | 파라미터·본문 형식 오류 (`request_id` 없음, `order_id` 없음 등) |
 | 400 | `bad_mode_for_orders` | 1인·긴급(mode 0·1)인데 주문이 둘 이상이다 |
+| 400 | `mixed_rooms` | 병실 묶음(mode 2)인데 주문의 병상이 두 병실 이상이다 |
 | 403 | `commands_disabled` | 명령 API 인데 `--allow-commands` 가 없다 |
 | 503 | `no_ros` | 실물 모드인데 ROS 연결이 없다 |
 | 409 | `duplicate_request_id` | `request_id` 가 이미 쓰였다 |
@@ -110,7 +112,7 @@ epoch 이 다른 이벤트를 한 목록에 섞어 보여주지 말 것.
 
 | 기다리면 풀린다 | 입력을 고쳐야 한다 |
 |---|---|
-| `trip_in_progress` — 곧 끝난다 | `bad_request`, `bad_mode_for_orders` |
+| `trip_in_progress` — 곧 끝난다 | `bad_request`, `bad_mode_for_orders`, `mixed_rooms` |
 | `barrier_running` — 곧 끝난다 | `empty_orders`, `bad_destination` |
 | `refill_in_progress` — **얼마나 걸릴지 모른다**(아래) | `duplicate_request_id`, `unknown_or_used_order` |
 | `insufficient_stock` — 보충이 끝나면 풀린다 | |
@@ -852,6 +854,7 @@ ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset "{epoch: 0}"
 |---|---|---|
 | 0 | 본문 형식 (`request_id` 없음, `order_id` 없음) | 400 `bad_request` — 우리 입력 검사다 |
 | 0.5 | **모드와 주문 수** | 400 `bad_mode_for_orders` |
+| 0.6 | **병실 묶음에 두 병실** | 400 `mixed_rooms` — 우리 검사다(orchestrator 는 병실을 모른다) |
 | 1 | 리셋 barrier 중 | `barrier_running` |
 | 2 | `RESET_DONE` 뒤 3.5 s 안 (§1.4) | `barrier_running` |
 | 3 | `orders` 가 비었다 | `empty_orders` |
@@ -921,6 +924,23 @@ snapshot 의 `dispenser` 만 본다:
 **`out_of_stock`(ABORT)과 같은 현상의 앞뒤다.** `insufficient_stock` 은 **넣기 전에 막은 것**,
 `out_of_stock` 은 **돌다가 죽은 것**이다. 운영자가 할 일이 다르므로 이름을 나눴다 — 앞은
 "주문을 빼거나 보충을 기다린다", 뒤는 "이미 실패했으니 기록을 본다".
+
+#### `mixed_rooms` — 왜 필요한가
+
+계약(`DeliveryRequest.msg`)의 mode 2 는 **"한 병실의 병상을 차례로"** 다. 그런데 `trip_fsm._build_stops` 는
+병실을 모른다 — 주문마다 풀의 병상으로 정거장을 만들어 그대로 돈다. 그래서 C1·C2 병상을 섞은 병실
+묶음이 **조용히 수락돼 두 병실을 한 트립으로 돈다.** 웹이 보내기 전에 막는다.
+
+- 병실은 zones 의 bed `room` 이다(병원: 생성기가 낸다, §7.4). 주문 → 병상은 주문 풀의 `bed`.
+- **병실을 모르는 주문은 판단에서 뺀다.** zones 에 `room` 이 없는 월드(빈월드·조제실)는 지금처럼 통과한다.
+- 병동 묶음(mode 3)은 병동 보관함 하나로 가므로 병실이 섞여도 된다.
+- 입력이 스스로 모순이라 0.5 바로 뒤, 서버 상태보다 먼저 답한다 — 기다려도 안 풀린다.
+
+```json
+{"error": {"code": "mixed_rooms", "message": "병실 묶음은 한 병실만 — C1 2건, C2 1건",
+  "detail": {"mode": 2, "rooms": [{"room": "C1", "order_ids": ["ord-0001", "ord-0002"]},
+                                  {"room": "C2", "order_ids": ["ord-0005"]}]}}}
+```
 
 #### `bad_mode_for_orders` — 왜 필요한가
 
@@ -1053,13 +1073,27 @@ orchestrator 는 리셋 때 `_reload_stores` 로 재고·선반을 파일 값으
 {
   "source": "file",
   "destinations": [
-    { "destination_id": "bed_a1", "kind": "bed" },
-    { "destination_id": "station_a", "kind": "station" }
+    { "destination_id": "bed_a1", "kind": "bed", "group": "C1", "group_label": "C1 병실",
+      "ward": "W1", "ward_label": "1병동", "label": "D1" },
+    { "destination_id": "station_a", "kind": "station", "group": null, "group_label": null,
+      "ward": null, "ward_label": null, "label": null }
   ]
 }
 ```
 
 `kind` 가 `bed`·`room`·`station` 인 구역만 나온다 — `load`·`dock` 은 배송 목적지가 아니다.
+**번호 순**이다(`bed_a2` 가 `bed_a10` 앞). 화면은 받은 순서대로 그린다.
+
+| 필드 | 뜻 | 출처 |
+|---|---|---|
+| `group` | 병실 ID. 화면이 칸을 나누는 키 | zones bed 의 `room` |
+| `group_label` | `"C1 병실"` | 서버가 `group` 에서 만든다 |
+| `ward` / `ward_label` | 병동 ID / `"1병동"`(`W<n>` → `<n>병동`) | zones bed 의 `ward` |
+| `label` | 병상 이름표(병원: PDF 번호 `D1`–`D10`) | zones bed 의 `label` |
+
+zones 에 그 필드가 없으면 **null** 이다(station, 빈월드·조제실 zones). 웹은 ID 글자로 짐작하지 않는다.
+병원 값(`zones.hospital.yaml`)은 생성기 `sim/standalone/p3sim/hospital_nav.py` 가 낸다 — 작전 9/23 결정:
+C1 = D1–D4(`bed_a1`–`a4`), C2 = D5–D10(`bed_b1`–`b6`), 병동은 W1 하나.
 `source` 는 `"file"`(`--zones-file`) 또는 `"mock"`(mock 기본: `bed_a1`, `station_a`).
 
 **이 목록에 없는 목적지도 §7.2 는 수락한다.** 후보에 없는 것을 고르면 화면에서 경고하는 편이 좋다 —
