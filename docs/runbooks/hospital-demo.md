@@ -96,9 +96,12 @@ python3 tools/hospital_orders.py --web http://127.0.0.1:8000 --out $HOME/p3_demo
   요청별 재시도·트립 sim s).
 - 9/23 스텁 스택(main `471c77c` 빌드, 발행기 끔)에서 **PASS 10/10**, 1인 트립 6.7 sim s, 병실 묶음 15.0 sim s.
 - **Isaac 실물에서는 아직 `bed_a1` 밖 침상이 막힐 공산이 크다.** 병원 팔 params 의 `cabinet_frame` 이 `bed_a1/cabinet` 하나로
-  고정이고 `PlacePouch` goal 에 구역이 없다(`arm_node.py`). 위 "다른 침상은 미확정" 과 같은 문제다. 작전 결정(9/23):
-  `PlacePouch` 에 `zone_id` 를 넣고(계약 10.1) 오케스트레이터가 정거장 구역을 채운다 — 시뮬통합 구현 중. **v2 는 그 커밋이
-  들어간 트리에서 돌린다.** 이 도구는 웹만 부르므로 그 변경에 맞춰 고칠 것이 없다.
+  고정이고 보관함 놓기(`PickPouch`, `target_slot -1`) goal 에 구역이 없다(`arm_node.py`). 위 "다른 침상은 미확정" 과 같은 문제다.
+  작전 결정(9/23): `PickPouch` goal 에 `zone_id` 를 넣고(계약 10.1) 오케스트레이터가 정거장 구역을 채운다 — 시뮬통합
+  `79c9934`(feat/place-zone-id). **v2 는 그 커밋이 들어간 트리에서 돌린다.** 그 트리의 스텁 스택에서도 **PASS 10/10**(9/23).
+  이 도구는 웹만 부르므로 그 변경에 맞춰 고칠 것이 없다.
+- 병동 묶음(모드 3)은 계획에 넣지 않았다. 병원 zones 의 `station_a` 에는 보관함(`cabinet`)이 없어, `zone_id=station_a` 로
+  Isaac 에서 놓으면 `station_a/cabinet` 을 못 찾는다(스텁은 흉내만 내서 통과한다).
 
 ## 5. 관찰 지점
 
