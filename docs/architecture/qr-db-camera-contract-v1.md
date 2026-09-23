@@ -63,7 +63,7 @@ QR 이미지는 **DB 시드**의 ID 로 만든다. 봉투는 지금처럼 `order
 약통 상태: `in_use`(슬롯 장착), `standby`(선반 대기), `expired`, `recalled`.
 
 스캔 결과 값: `ok`(DB 에 있음), `unknown_id`(형식은 맞지만 DB 에 없음), `bad_format`(접두·형식 틀림), `expired`(약통이 만료),
-`mismatch`(기대한 ID 와 다름). 기록은 판정을 바꾸지 않는다. 판정은 기존 규칙(배송 계약 2.3 `qr_mismatch` 등)이 한다.
+`recalled`(약통이 회수), `mismatch`(기대한 ID 와 다름). 기록은 판정을 바꾸지 않는다. 판정은 기존 규칙(배송 계약 2.3 `qr_mismatch` 등)이 한다.
 
 ### 2.3 장착 거부
 
