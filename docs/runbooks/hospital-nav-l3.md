@@ -164,8 +164,8 @@ Isaac 5.1 원본 `ridgeback_ur5.usd`를 읽어 `base_link/visuals/mesh_0`가 시
 
 ## 8. 장애물 층이 듣는 토픽 (9/23 회차18)
 
-**증상.** `speed_governor` 가 코스트맵을 받는데(장 수가 는다) `여유 모름` 만 찍는다. 주행은 6/6·touch 0 으로
-멀쩡하다. 오류도 경고도 없다.
+**증상.** `speed_governor` 가 코스트맵을 받는다. 장 수가 는다. `여유 모름` 만 찍는다. 주행은 6/6 이다. touch 는 0 이다.
+멀쩡하다. 오류가 없다. 경고도 없다.
 
 **원인.** 두 코스트맵의 장애물 층이 **아무도 안 내는 토픽**을 듣고 있었다.
 
@@ -177,15 +177,15 @@ Isaac 5.1 원본 `ridgeback_ur5.usd`를 읽어 `base_link/visuals/mesh_0`가 시
 그래서 측위는 됐고, 주행이 되던 것은 전역 코스트맵의 **정적 지도** 덕이다. 지도에 없는 것(사람·옮긴 카트·
 다른 AMR)은 그동안 한 번도 비용에 들어간 적이 없다.
 
-**고침(#620).** yaml 에 `<robot_namespace>/scan`, `nav2.launch.py` 가 `nav2_common.ReplaceString` 으로
+**고침(#620).** yaml 에 `<robot_namespace>/scan` 이 있다. `nav2.launch.py` 가 `nav2_common.ReplaceString` 으로
 `/<namespace>` 를 넣는다. `/amr_1/scan` 을 박으면 `namespace` 인자가 죽는다. 시험
-`test_nav2_observation_sources.py` 가 치환 **뒤**의 이름과, yaml·launch 가 같은 자리표시를 쓰는지 본다.
+`test_nav2_observation_sources.py` 가 치환 **뒤**의 이름을 본다. yaml 과 launch 가 같은 자리표시를 쓰는지 본다.
 
 **확인 한 줄.** 기동 뒤 `ros2 topic info /amr_1/scan` 의 Subscription 이 **3 이상**(amcl·local·global)이다.
 
 **같이 볼 것.** 장애물 층이 살아나면 7절의 차체 반사가 처음으로 비용에 들어간다. `여유` 가 자리와 상관없이
 0.5 m 근처에 붙어 있으면 자기 몸이다. 그리고 **라이다는 시각 메시도 본다** — 스캔 높이(0.1–0.6 m)에 세운
-소품은 가짜 장애물이 된다(최적화 9/24). 병원 데코는 벽에 붙여 1.0 m 위, 바닥 띠는 1 mm 이하로 둔다.
+소품은 가짜 장애물이 된다. 최적화 9/24 다. 병원 데코는 벽에 붙인다. 1.0 m 위다. 바닥 띠는 1 mm 이하다.
 
 **교훈.** 코스트맵 미수신·제한 미적용·관측원 미구독 셋 다 **조용히** 났다. 구독은 붙고 메시지도 오는데
 내용이 비었다. 로그를 오래 읽기보다 `ros2 node info <노드>` 로 무엇을 실제로 구독하는지 먼저 본다.

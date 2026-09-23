@@ -154,7 +154,7 @@ articulation root 는 `/World/hopital_custome/ridgeback_ur5` 다. 철자는 USD 
 | --- | --- | --- |
 | `max_speed_mps` | `1.0` | `nav2_params.yaml` FollowPath 의 `max_speed_xy` 와 **같아야 한다**(시험이 묶는다) |
 | `slow_speed_mps` | `0.5` | 근접 속도. **%가 아니라 m/s** — 최고 속도를 올려도 근접 속도가 따라 오르지 않는다(#526 → #547) |
-| `near_m`, `far_m` | `1.0`, `1.8` | 벽까지 이 이하면 근접 속도, 이 이상이면 최고 속도, 사이는 직선. 고른 값이다 — 회차의 `여유` 실측으로 다시 정한다 |
+| `near_m`, `far_m` | `1.0`, `1.8` | 벽까지 `near_m` 이하면 근접 속도다. `far_m` 이상이면 최고 속도다. 사이는 직선이다. 고른 값이다. 회차의 `여유` 실측으로 다시 정한다 |
 | `lethal_cost` | `100` | OccupancyGrid(0–100) 값. 100 = 실제 장애물 칸. **99 는 팽창 띠라 벽 + 내접 반지름을 잰다** |
 | `publish_period_s` | `1.0` | 값이 같아도 다시 낸다. controller_server 구독이 VOLATILE 이라 먼저 낸 한 장은 못 받는다 |
 | `status_period_s` | `10.0` | 현황 한 줄 주기 |
@@ -165,7 +165,7 @@ articulation root 는 `/World/hopital_custome/ridgeback_ur5` 다. 철자는 USD 
     speed limit 50%=0.50 m/s (여유 0.84 m, 받은 코스트맵 690장)
 
 - `받은 코스트맵` 이 0 → 구독이 안 붙었다. 경고 줄이 발행자 수와 QoS 를 말한다.
-- 장 수는 느는데 `여유 모름` 뿐 → 격자가 비었다. 장애물 층의 관측 토픽을 본다(`hospital-nav-l3.md` 8절).
+- 장 수는 는다. `여유 모름` 만 있다. 격자가 비었다. 장애물 층의 관측 토픽을 본다. `hospital-nav-l3.md` 8절이다.
 - 100 % 와 낮은 값이 **번갈아** 나오면 감속기가 실제로 도는 것이다.
 
 ## zones.yaml
