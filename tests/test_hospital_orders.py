@@ -65,8 +65,11 @@ class SummaryTests(unittest.TestCase):
 class FakeWeb:
     """트립을 흉내 내는 웹. 스냅숏을 몇 번 부르면 트립이 도크로 닫힌다. 첫 요청은 한 번 보충 중으로 거부한다."""
 
-    def __init__(self, queue=True, held=None):
+    def __init__(self, queue=True, held=None, lag=0, hide_orders=False):
         self.queue, self.held = queue, held or {}   # held: {order_id: reason} — 그 주문은 회수로 끝난다
+        # lag: 수락 이벤트는 바로 나오는데 스냅숏은 그 스냅숏 수만큼 아직 앞 트립(한가함)을 보인다(실물의 늦은 반영).
+        # hide_orders: 스냅숏이 트립 주문을 안 싣는다(폴링 사이에 트립을 통째로 놓친 경우).
+        self.lag, self.hide_orders, self.lagging = lag, hide_orders, 0
         self.events, self.outcomes, self.trip, self.polls = [], {}, None, 0
         self.stamp, self.refused_once, self.lock = 0.0, False, threading.Lock()
 
@@ -77,6 +80,9 @@ class FakeWeb:
 
     def snapshot(self):
         orders = []
+        if self.lagging > 0:
+            self.lagging -= 1
+            return {'epoch': 1, 'accepting_requests': True, 'trip': None}
         if self.trip is not None:
             self.polls += 1
             rid, ids = self.trip
@@ -93,7 +99,7 @@ class FakeWeb:
                 self.event('DOCKED', rid)
                 self.trip = None
         trip = {'request_id': self.trip[0], 'phase': 'order_done', 'phase_label': '주문 닫힘',
-                'orders': orders} if self.trip else None
+                'orders': [] if self.hide_orders else orders} if self.trip else None
         return {'epoch': 1, 'accepting_requests': True, 'trip': trip}
 
     def request(self, body):
@@ -103,7 +109,7 @@ class FakeWeb:
         if self.trip is not None:
             return 409, {'error': {'code': 'trip_in_progress', 'message': '트립 중'}}
         orders = [o['order_id'] for o in body['orders']]
-        self.trip, self.polls = (body['request_id'], orders), 0
+        self.trip, self.polls, self.lagging = (body['request_id'], orders), 0, self.lag
         self.event('REQUEST_ACCEPTED', body['request_id'])
         return 200, {'ok': True}
 
@@ -196,6 +202,20 @@ class RunTests(unittest.TestCase):
         self.assertEqual(sum(o['outcome'] == 'delivered' for o in orders), 9, '회수 뒤에도 나머지를 계속 넣는다')
         self.assertIn('**FAIL** (9/10 delivered)', summary)
         self.assertIn('| 주문 닫힘 |', summary)
+
+    def test_a_late_snapshot_does_not_end_the_trip_early(self):
+        """커서 검토(#616): 수락 이벤트가 이미 있는데 스냅숏은 아직 한가하면 트립을 끝났다고 읽었다.
+        트립이 끝났다는 것은 그 요청의 DOCKED 로만 본다."""
+        code, orders, summary = self.run_fake(FakeWeb(queue=False, lag=2))
+        self.assertEqual(code, 0, summary)
+        self.assertTrue(all(o['outcome'] == 'delivered' for o in orders), orders)
+
+    def test_without_the_queue_api_a_locked_cabinet_counts_as_delivered(self):
+        """커서 검토(#616): /api/queue 가 없고 스냅숏이 주문을 못 봤으면 결말이 비어 FAIL 이었다.
+        그 주문의 CABINET_LOCKED 가 있으면 delivered 로 보고, 출처를 적는다."""
+        code, orders, summary = self.run_fake(FakeWeb(queue=False, hide_orders=True))
+        self.assertEqual(code, 0, summary)
+        self.assertTrue(all(o['outcome'] == 'delivered' and o['outcome_source'] == 'cabinet_locked' for o in orders))
 
     def test_dry_run_sends_nothing(self):
         fake = FakeWeb()

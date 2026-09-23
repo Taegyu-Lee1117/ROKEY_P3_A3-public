@@ -16,6 +16,9 @@ ROS 를 직접 건드리지 않는다. 실물 경로(오케스트레이터)는 �
 **판정** — 계획의 모든 주문이 `delivered`(api.md §1.5)면 PASS(exit 0), 아니면 FAIL(exit 1).
 결말·사유(`reason`)·트립의 마지막 단계는 돌면서 `/api/snapshot` 의 트립 주문에서 모은다 — `/api/queue`(#586)가
 없는 웹(9/23 골든 4d01333)에서도 판정한다. `/api/queue` 가 있으면 끝에 그것으로 결말을 한 번 더 맞춘다.
+둘 다 결말을 못 줬는데 그 주문의 `CABINET_LOCKED` 가 있으면 `delivered` 로 본다. 출처는 `outcome_source`
+(`snapshot`·`queue`·`cabinet_locked`)에 남는다.
+트립이 끝났다는 것은 스냅숏(그 트립이 닫힘) 또는 그 요청의 `DOCKED` 로만 본다.
 `--out` 에 `orders.jsonl`(주문마다) · `requests.jsonl`(요청마다) · `summary.md`(표 + 판정)를 남긴다.
 
 | 값 | 뜻 | 시계 |
@@ -95,7 +98,7 @@ def check_plan(plan: list[dict], pool: list[dict], rooms: dict[str, str | None])
 
 def summarize(plan: list[dict], events: list[dict], outcomes: dict[str, str | None],
               timing: dict[str, dict], pool: list[dict], labels: dict[str, str | None],
-              reasons: dict[str, str] | None = None) -> dict:
+              reasons: dict[str, str] | None = None, sources: dict[str, str] | None = None) -> dict:
     """주문·요청 행과 판정. events 는 현재 epoch 의 /api/events."""
     beds = {o["order_id"]: o.get("bed") for o in pool}
     first: dict[tuple[str, str], float] = {}
@@ -117,9 +120,14 @@ def summarize(plan: list[dict], events: list[dict], outcomes: dict[str, str | No
                          "trip_sim_s": _r(docked - acc) if acc is not None and docked is not None else None})
         for order_id in step["orders"]:
             lock = locked.get(order_id)
+            outcome, source = outcomes.get(order_id), (sources or {}).get(order_id)
+            if outcome is None and lock is not None:
+                # 결말을 못 봤다(/api/queue 없음 + 스냅숏이 주문을 놓침). 보관함이 잠겼으면 전달로 본다 — 출처를 남긴다.
+                outcome, source = "delivered", "cabinet_locked"
             bed = beds.get(order_id)
             orders.append({"order_id": order_id, "bed": bed, "label": labels.get(bed or ""),
-                           "request_id": rid, "urgent": step["urgent"], "outcome": outcomes.get(order_id),
+                           "request_id": rid, "urgent": step["urgent"], "outcome": outcome,
+                           "outcome_source": source,
                            "reason": (reasons or {}).get(order_id) or None,
                            "wait_s": _r(wait),
                            "deliver_sim_s": _r(lock - acc) if acc is not None and lock is not None else None})
@@ -242,9 +250,10 @@ def run(web: Web, plan: list[dict], trip_timeout_s: float, log,
             if trip.get("request_id") == rid and "accepted_wall" not in timing[rid]:
                 timing[rid]["accepted_wall"] = time.time()
             if idle(snap) and "accepted_wall" not in timing[rid] and any(
-                    e["name"] == "REQUEST_ACCEPTED" and e.get("request_id") == rid for e in web.events()):
-                # 폴링 사이에 트립이 열리고 닫혔다(빠른 스텁). 수락을 지금 본 것으로 적는다
-                # — 대기 시간이 조금 길게 나온다.
+                    e["name"] == "DOCKED" and e.get("request_id") == rid for e in web.events()):
+                # 폴링 사이에 트립이 열리고 **닫혔다**(빠른 스텁). 닫힘은 그 요청의 DOCKED 로만 본다 —
+                # REQUEST_ACCEPTED 로 보면 스냅숏이 아직 앞 트립(한가함)일 때 막 시작한 트립을 끝났다고 읽는다
+                # (커서 검토 #616). 수락을 지금 본 것으로 적으니 대기 시간이 조금 길게 나온다.
                 timing[rid]["accepted_wall"] = time.time()
                 timing[rid]["accepted_late"] = True
             if "accepted_wall" in timing[rid] and idle(snap):
@@ -296,14 +305,16 @@ def main(argv: list[str] | None = None) -> int:
     epoch = web.get("/api/snapshot")["epoch"]
     events = [e for e in web.events() if e.get("epoch") == epoch]
     outcomes = {oid: v["outcome"] for oid, v in seen.items()}
+    sources = dict.fromkeys(seen, "snapshot")
     code, queue = web.call("/api/queue")   # #586 이 없는 웹이면 404 — 스냅숏에서 모은 것으로 판정한다
     if code == 200:
         for bucket in ("waiting", "in_progress", "done"):
             for o in queue.get(bucket, []):
                 if o.get("outcome"):
                     outcomes[o["order_id"]] = o["outcome"]
+                    sources[o["order_id"]] = "queue"
     reasons = {oid: v["reason"] for oid, v in seen.items()}
-    result = summarize(plan, events, outcomes, timing, pool, labels, reasons)
+    result = summarize(plan, events, outcomes, timing, pool, labels, reasons, sources)
     out.mkdir(parents=True, exist_ok=True)
     (out / "orders.jsonl").write_text("".join(json.dumps(o, ensure_ascii=False) + "\n" for o in result["orders"]),
                                       encoding="utf-8")
