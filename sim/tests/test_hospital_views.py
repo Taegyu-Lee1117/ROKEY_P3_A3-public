@@ -43,11 +43,12 @@ class HospitalViews(unittest.TestCase):
     def setUpClass(cls):
         cls.grid = hn.load_map()
         poses = hn.zone_poses(cls.grid, hn.load_anchors())
-        cls.pose = {name: poses[name]["pose"] for name in ("dock_1", "dock_4", "station_a", "bed_a1")}
+        cls.pose = {name: poses[name]["pose"] for name in ("load", "dock_1", "dock_4", "station_a", "bed_a1")}
         cabinet = poses["bed_a1"]["cabinet"]
         cls.subjects = {
-            "conveyor_a1": [A1_ROLLER_END, *CONVEYOR_LAST_STRETCH, *body_points(cls.pose["dock_1"])[:2]],
-            "a1_pick": [A1_ROLLER_END, *body_points(cls.pose["dock_1"])],
+            # the pick happens at load (beside the roller end, yaw 0), not at dock_1
+            "conveyor_a1": [A1_ROLLER_END, *CONVEYOR_LAST_STRETCH, *body_points(cls.pose["load"])[:2]],
+            "a1_pick": [A1_ROLLER_END, *body_points(cls.pose["load"])],
             "floor_top": [(x, y, 0.0) for x, y, _ in cls.pose.values()],  # the route; A1 is the close-ups job
             "bed_a1": [tuple(cabinet), *body_points(cls.pose["bed_a1"])],
         }
@@ -86,6 +87,19 @@ class HospitalViews(unittest.TestCase):
                     q = tuple(e + (p - e) * k / 200 for e, p in zip(eye, point, strict=True))
                     if low < q[2] < high:
                         self.assertFalse(self.grid.is_blocked(q[0], q[1]), f"{name} sight to {point} at {q}")
+
+    def test_the_pick_camera_sees_the_roller_end_past_the_body(self):
+        """The AMR stands between a careless camera and the roller end. The sight line may cross the body only well
+        above its deck (0.8 m), where the arm is, not the tray walls."""
+        eye, _ = views.hospital_view("a1_pick")
+        x, y, yaw = self.pose["load"]
+        half_w = hn.BODY_WIDTH / 2
+        for k in range(1, 400):
+            q = tuple(e + (p - e) * k / 400 for e, p in zip(eye, A1_ROLLER_END, strict=True))
+            along = (q[0] - x) * math.cos(yaw) + (q[1] - y) * math.sin(yaw)
+            across = -(q[0] - x) * math.sin(yaw) + (q[1] - y) * math.cos(yaw)
+            if abs(along) <= BODY_HALF and abs(across) <= half_w:
+                self.assertGreater(q[2], 0.8, f"sight to the roller end crosses the body at {q}")
 
     def test_the_bed_camera_stays_off_the_robot(self):
         eye, _ = views.hospital_view("bed_a1")
