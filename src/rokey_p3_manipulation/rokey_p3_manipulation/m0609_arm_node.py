@@ -78,14 +78,28 @@ QOS_INVENTORY = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=Du
                            history=HistoryPolicy.KEEP_LAST, depth=1)
 
 
-def plan_cache_payload(entries, source, computed_generation, live_generation):
-    """Latched ready JSON. None if inventory moved on before publish."""
+def plan_cache_payload(entries, source, computed_generation, live_generation, kinds=None):
+    """Latched ready JSON. None if inventory moved on before publish.
+
+    `kinds` 는 칸 → 종류다. 주면 종류별 집계(`by_kind`)와 **전부 풀린 종류**(`kinds_ready`)를 같이 낸다.
+    병원 데모는 원통만 쓰므로 준비 조건을 종류로 본다(작전 9/23) — 모듈이 안 풀려도 원통이 다 풀리면 간다.
+    """
     if computed_generation != live_generation:
         return None
     ok = [cid for cid, entry in entries.items() if entry.steps is not None]
     failed = {cid: entry.why for cid, entry in entries.items() if entry.steps is None}
+    by_kind = {}
+    for cid, entry in entries.items():
+        kind = (kinds or {}).get(cid)
+        if kind is None:
+            continue
+        counts = by_kind.setdefault(kind, {'solved': 0, 'total': 0})
+        counts['total'] += 1
+        counts['solved'] += entry.steps is not None
+    ready = sorted(k for k, c in by_kind.items() if c['total'] and c['solved'] == c['total'])
     return {'solved': len(ok), 'total': len(entries), 'failed': failed, 'source': source,
-            'generation': computed_generation, 'ready': True}
+            'generation': computed_generation, 'ready': True,
+            'by_kind': by_kind, 'kinds_ready': ready}
 
 
 def plan_cache_invalidate(source, generation):
@@ -139,6 +153,9 @@ def _optional_limits(values, size, name):
 
 class M0609ArmNode(Node):
     """m0609_arm 노드."""
+    # 시험 fixture 가 __init__ 를 다 거치지 않고 만든 노드도 waypoint 시한 계산이 되게 기본을 둔다(35fb28a 회귀).
+    _state_gap_grace = 0.2
+
 
     def __init__(self):
         super().__init__('m0609_arm')
@@ -152,6 +169,9 @@ class M0609ArmNode(Node):
         self.declare_parameter('home_tolerance_rad', 0.05)
         self.declare_parameter('waypoint_tolerance_rad', 0.05)
         self.declare_parameter('waypoint_timeout_s', 10.0)
+        # 상태 수신 공백이 이보다 크면 그만큼 waypoint 시한을 뒤로 민다(sim s). 시뮬레이터가 느린 것을
+        # 팔 실패로 적지 않는다. 0 이면 예전처럼 공백도 시한에 센다.
+        self.declare_parameter('state_gap_grace_s', 0.2)
         # 기본값은 M0609 자산 한계(joint_3 ±150°, 나머지 ±360°). 다른 자산이면 파라미터로 덮는다.
         self.declare_parameter('joint_limits_low', [low for low, _ in seq.M0609_JOINT_LIMITS])
         self.declare_parameter('joint_limits_high', [high for _, high in seq.M0609_JOINT_LIMITS])
@@ -208,6 +228,9 @@ class M0609ArmNode(Node):
         self.declare_parameter('v2_rail_select', 'first_feasible')
         self.declare_parameter('v2_max_skips', 3)             # goal 하나에서 건너뛸 수 있는 칸 수
         self.declare_parameter('v2_collision_file', '')       # 빈 값 = 이 패키지 config/m0609_collision.yaml
+        # 칸별 계획을 파일로 두고 다시 쓴다(작전 결정 6, 9/23: 기동 1분 52초 중 캐시가 73.6 s 였다).
+        # 저장소 밖이다. **빈 값이면 끈다** — 그때 동작은 이 기능이 없던 때와 글자 그대로 같다.
+        self.declare_parameter('plan_cache_dir', '~/.cache/rokey_p3/plan_cache')
         # 보충 전 약통 확인(QR·DB·카메라 계약 2.3). 기본 끔. 켜면 잡기 직전(grasp_pose 도착 뒤) 손 카메라의 약통 QR 을
         # 읽고 /orchestrator/check_container 에 묻는다. 못 읽음·시한 초과·거부면 닫지 않고 success=false 로 끝낸다.
         # 가드 모듈 경로(v2_guarded_module_path 의 module 칸)는 이 확인을 거치지 않는다(다음 PR).
@@ -230,6 +253,7 @@ class M0609ArmNode(Node):
         self._home_tolerance = float(self.get_parameter('home_tolerance_rad').value)
         self._waypoint_tolerance = float(self.get_parameter('waypoint_tolerance_rad').value)
         self._waypoint_timeout = float(self.get_parameter('waypoint_timeout_s').value)
+        self._state_gap_grace = float(self.get_parameter('state_gap_grace_s').value)
         self._limits = tuple(zip(self.get_parameter('joint_limits_low').value,
                                  self.get_parameter('joint_limits_high').value, strict=True))
         self._command_rate_hz = float(self.get_parameter('command_rate_hz').value)
@@ -384,6 +408,7 @@ class M0609ArmNode(Node):
         from rokey_p3_manipulation import clearance
         from rokey_p3_manipulation import m0609_kinematics as kin
         from rokey_p3_manipulation import pick_plan
+        from rokey_p3_manipulation import plan_cache_file
         from rokey_p3_manipulation import scene_v2
         self._v2 = scene_v2
         self._rail_joint_names = list(self.get_parameter('v2_rail_joint_names').value)
@@ -403,6 +428,9 @@ class M0609ArmNode(Node):
             self._v2_tcp, self._v2_link_boxes = clearance.load_collision(yaml.safe_load(handle))
         self._tcp_model = kin.M0609(kin.ToolTransform(self._v2_tcp, (0.0, 0.0, 0.0, 1.0)))
         self._v2_seeds = pick_plan.default_seeds(home, int(self.get_parameter('v2_ik_seeds').value), seed=1)
+        self._plan_cache = plan_cache_file
+        self._plan_cache_dir = str(self.get_parameter('plan_cache_dir').value or '')
+        self._plan_code_digest = plan_cache_file.code_digest()
         self._v2_rail_select = str(self.get_parameter('v2_rail_select').value)
         if self._v2_rail_select not in scene_v2.RAIL_SELECT:
             raise ValueError(f'v2_rail_select 는 {scene_v2.RAIL_SELECT} 중에서다({self._v2_rail_select!r})')
@@ -433,6 +461,9 @@ class M0609ArmNode(Node):
         self._v2_cache = scene_v2.PlanCache(self._v2_rail_select)
         self._v2_cache_lock = threading.Lock()
         self._v2_precompute = None
+        # 요약(`v2 계획 캐시 …`·`완료 종류 …`)과 plan_cache payload 를 아직 안 낸 장면이 있는가.
+        # 파일 캐시가 모든 칸을 채우면 **풀 것이 없어도** 그 줄들이 나가야 한다(demo_v2 가 기다린다).
+        self._v2_summary_pending = False
         self._v2_done = None
         self._inventory_source = ''
         self._inventory_generation = 0
@@ -457,11 +488,19 @@ class M0609ArmNode(Node):
             generation = self._inventory_generation
             self._module_inventory_valid = True
         with self._v2_cache_lock:
-            if self._v2_cache.refresh(scene) and not first:
+            changed = self._v2_cache.refresh(scene)
+            if changed and not first:
                 self.get_logger().info('inventory 장면(장애물·수납·레일)이 바뀌었다. 계획 캐시를 비우고 다시 푼다.')
                 self._publish_plan_cache_payload(plan_cache_invalidate(source, generation))
+            if changed:
+                self._v2_summary_pending = True
             busy = self._v2_precompute is not None and self._v2_precompute.is_alive()
             if not busy and self._v2_cache.missing(scene):
+                self._read_plan_cache_file(scene)
+            # 풀 것이 없어도 **요약이 밀려 있으면** 돌린다. 파일에서 전부 읽은 기동이 그 경우다 —
+            # 그때 안 돌리면 `완료 종류:` 줄과 payload 가 영영 안 나가고 up 이 시한까지 기다린다(최적화 9/23).
+            if not busy and (self._v2_cache.missing(scene) or self._v2_summary_pending):
+                self._v2_summary_pending = False
                 self._v2_precompute = threading.Thread(target=self._precompute_plans, daemon=True)
                 self._v2_precompute.start()
         if first:
@@ -503,6 +542,46 @@ class M0609ArmNode(Node):
             self._v2_cache.put(scene, cell, entry)
         return entry, False
 
+    def _plan_cache_key(self, scene):
+        """이 장면·이 입력·이 계획 코드의 캐시 키. 계획이 달라지는 값만 넣는다(작전 결정 6 요구 1)."""
+        rail = getattr(self, '_rail_teach', None)
+        return self._plan_cache.plan_key(
+            self._v2.scene_signature(scene), self._v2_rail_select,
+            {cell.cell_id: self._v2.cell_key(cell) for cell in scene.cells},
+            {'seeds': self._v2_seeds, 'params': self._v2_params, 'tcp': self._v2_tcp,
+             'link_boxes': self._v2_link_boxes, 'home': self._home,
+             'home_rail': None if rail is None else rail.home_rail,
+             'module_limits': getattr(self, '_module_limits', None),
+             'joint_limits': self._limits},
+            code=self._plan_code_digest)
+
+    def _read_plan_cache_file(self, scene):
+        """파일 캐시를 메모리 캐시에 넣는다. 꺼져 있거나 키가 다르면 아무것도 하지 않는다.
+
+        부르는 쪽이 `_v2_cache_lock` 을 들고 있어야 한다.
+        """
+        if not getattr(self, '_plan_cache_dir', ''):
+            return
+        key = self._plan_cache_key(scene)
+        plans = self._plan_cache.load(self._plan_cache_dir, key)
+        if not plans:
+            self.get_logger().info(f'v2 계획 캐시 파일: 없음 key={key[:12]}')
+            return
+        loaded, total = self._v2_cache.load_plans(scene, plans)
+        self.get_logger().info(f'v2 계획 캐시 파일: 읽음 {loaded}/{total} key={key[:12]}')
+
+    def _write_plan_cache_file(self, scene):
+        """다 푼 뒤 푼 칸만 저장한다. 못 푼 칸은 넣지 않는다 — 다음 기동에서 다시 푼다."""
+        if not getattr(self, '_plan_cache_dir', ''):
+            return
+        with self._v2_cache_lock:
+            plans = self._v2_cache.plans()
+        key = self._plan_cache_key(scene)
+        kept = len(self._plan_cache.solved_only(plans))
+        path = self._plan_cache.save(self._plan_cache_dir, key, plans)
+        self.get_logger().info(f'v2 계획 캐시 파일: {"저장 " + str(kept) if path else "저장 안 함 " + str(kept)}칸 '
+                               f'key={key[:12]}' + (f' {path}' if path else ''))
+
     def _precompute_plans(self):
         """inventory 를 받은 뒤 못 푼 칸을 차례로 미리 푼다. 끝나면 요약 한 줄."""
         started = time.monotonic()
@@ -522,13 +601,21 @@ class M0609ArmNode(Node):
             entries = dict(self._v2_cache.entries())
             source = self._inventory_source
             live_generation = self._inventory_generation
-        payload = plan_cache_payload(entries, source, generation, live_generation)
+        kinds = {cell.cell_id: cell.kind for cell in getattr(scene, 'cells', ())}
+        payload = plan_cache_payload(entries, source, generation, live_generation, kinds)
         if payload is None:
             return
         seconds = [e.seconds for e in entries.values()]
         self.get_logger().info(
             f'v2 계획 캐시: {payload["solved"]}/{payload["total"]}칸 풀림, 전체 {time.monotonic() - started:.1f} s, '
             f'칸당 {min(seconds, default=0):.1f}-{max(seconds, default=0):.1f} s. 못 푼 칸 {payload["failed"]}')
+        # 준비 조건을 종류로 본다(작전 9/23). 집계를 먼저 찍고 **완료 종류**를 끝에 둔다 —
+        # 하나도 완료가 아니면 `(없음)` 이라, 기다리는 쪽이 집계의 종류 이름에 걸리지 않는다.
+        counts = ' '.join(f'{k}={c["solved"]}/{c["total"]}' for k, c in sorted(payload['by_kind'].items()))
+        self.get_logger().info(
+            f'v2 계획 캐시 종류별: {counts or "(없음)"}. 완료 종류: '
+            f'{", ".join(payload["kinds_ready"]) or "(없음)"}')
+        self._write_plan_cache_file(scene)
         self._publish_plan_cache_payload(payload)
 
     def _publish_plan_cache_payload(self, payload):
@@ -1048,17 +1135,49 @@ class M0609ArmNode(Node):
         return False
 
     def _wait_until_reached(self, target, cancelled, tolerance=None):
-        deadline = self.sim_now() + self._waypoint_timeout
+        """목표 자세에 닿을 때까지 기다린다. 시한은 **상태가 오는 동안의** sim 시간만 센다.
+
+        9/23 병원 회차(마클1·2): `joint_states 수신 공백 0.67–1.13 s(wall)` 이 이어진 뒤
+        `waypoint 도착 못 함 (10.0 s sim)` → `grasp_pose: 이동 실패` 가 모듈·원통 양쪽에서 났다.
+        스테이지 틱이 길어 상태가 드문드문 오면 `_stream` 도 그 틱에만 다음 점을 내므로 동작 자체가
+        늘어난다. 그 공백까지 로봇의 시한으로 세면 **시뮬레이터가 느린 것을 팔 실패로 적는 것**이다.
+        그래서 공백이 `state_gap_grace_s`(sim) 를 넘으면 그만큼 시한을 뒤로 민다. 수렴을 보는 눈은
+        그대로다 — 상태가 정상으로 오는 동안 못 닿으면 예전처럼 실패다.
+
+        못 닿고 끝나면 관절별 남은 차를 큰 것부터 남긴다. 값이 작으면 허용오차·정착 문제이고,
+        크면 애초에 그 자세로 가지 못한 것이다.
+        """
+        tolerance = self._waypoint_tolerance if tolerance is None else tolerance
+        start = self.sim_now()
+        deadline = start + self._waypoint_timeout
+        last, stalled = start, 0.0
         while self.sim_now() < deadline:
             if cancelled is not None and cancelled():
                 return False
-            if seq.at_pose(self.joint_positions(), target,
-                           self._waypoint_tolerance if tolerance is None else tolerance):
+            if seq.at_pose(self.joint_positions(), target, tolerance):
                 return True
             if not self._poll(cancelled):
                 return False
-        self.get_logger().warn(f'waypoint 도착 못 함 ({self._waypoint_timeout} s sim).')
+            now = self.sim_now()
+            gap = now - last
+            if gap > self._state_gap_grace:
+                deadline += gap
+                stalled += gap
+            last = now
+        self.get_logger().warn(
+            f'waypoint 도착 못 함 ({self._waypoint_timeout} s sim, 상태 공백 {stalled:.2f} s 는 빼고 셌다). '
+            f'남은 차 {self._joint_gap(target, tolerance)}')
         return False
+
+    def _joint_gap(self, target, tolerance):
+        """목표와 지금 관절값의 차, 큰 것부터. 허용오차를 넘은 것에는 표를 단다."""
+        joints = self.joint_positions()
+        if joints is None or target is None or len(joints) != len(target):
+            return '관절값 없음'
+        names = self._joint_names if len(self._joint_names) == len(target) else range(len(target))
+        rows = sorted(((abs(float(a) - float(b)), str(n), float(a) - float(b))
+                       for n, a, b in zip(names, joints, target, strict=True)), reverse=True)
+        return ', '.join(f'{name} {diff:+.4f}{"*" if size > tolerance else ""}' for size, name, diff in rows)
 
     def _fold_tolerance(self):
         return max(self._waypoint_tolerance, self._home_tolerance)

@@ -198,6 +198,29 @@ def test_load_inventory_rejects_bad_shelves(shelf):
 
 
 
+def test_hospital_v0_file_asks_for_one_module_and_one_cylinder_refill():
+    """재범 v0(9/23): 한 바퀴에 약통(원통)과 약 모듈을 각각 집어 넣는 것이 보여야 한다.
+
+    모듈(drug-ibu)은 두 슬롯이 비어 기동 때부터 요청이고, 원통(drug-amox)은 첫 봉투를 내면 요청이다.
+    문턱 아래로만 둔 재고는 `take()` 없이는 요청이 안 난다 — 그래서 ibu 는 0/0 이어야 한다.
+    """
+    import os
+
+    import yaml
+
+    from rokey_p3_orchestrator.dispenser_inventory import load_inventory
+
+    path = os.path.join(os.path.dirname(__file__), '..', 'config', 'dispenser.hospital-v0.yaml')
+    with open(path, encoding='utf-8') as fh:
+        stock = load_inventory(yaml.safe_load(fh))
+    assert stock.refill_requests() == ('drug-ibu',)      # 모듈: 주문 없이 기동 직후
+    result = stock.take('drug-amox')                     # ord-0001 한 봉투
+    assert result.ok and result.slot == SLOT_A
+    assert result.events == ('REFILL_REQUESTED',)
+    assert stock.refill_requests() == ('drug-ibu', 'drug-amox')
+    assert not stock.is_paused('drug-amox')              # 조제는 멈추지 않는다
+
+
 def test_concurrent_refill_file_asks_for_a_refill_on_the_first_pouch():
     """발표 평가 '다중 로봇 조율'(#527 R): 첫 amox 봉투를 내는 순간 보충을 요청해야 한 바퀴 안에서
     M0609 보충과 AMR 이송이 겹친다. 조제는 멈추지 않는다(슬롯 a 에 하나가 남는다)."""

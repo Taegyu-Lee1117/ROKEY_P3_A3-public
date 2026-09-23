@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import itertools
 import json
+import math
 import os
 import sys
 import threading
@@ -42,6 +43,8 @@ from p3sim import scene  # noqa: E402
 from p3sim import truth_sensors as sensorlib  # noqa: E402
 from p3sim import ur5_cell  # noqa: E402
 from p3sim import base_scene
+from p3sim import hospital_conveyor as hconv  # noqa: E402
+from p3sim import hospital_nav, hospital_zones  # noqa: E402
 from p3sim import zones as zoneslib  # noqa: E402
 from p3sim import observation as obslib  # noqa: E402
 from p3sim import views  # noqa: E402
@@ -55,10 +58,34 @@ RAIL_JOINTS = ("rail_x", "rail_y")
 RAIL_JOINTS_V2 = ("rail_x", "rail_y", "rail_z")
 V2 = layout_v2.default_v2()
 STAGE_ROOT = "/World/P3Pharmacy"
+#: 선 약통의 QR 스티커를 실제 약통 자세로 다시 맞추는 주기(sim s).
+CANISTER_FACE_SYNC_S = 0.5
 M0609_LINKS = ("link_1", "link_2", "link_3", "link_4", "link_5", "link_6")
 BELT_PRIM = f"{STAGE_ROOT}/Belt"
 POUCH_ROOT = f"{STAGE_ROOT}/Pouches"
 AMR_ROOT = f"{STAGE_ROOT}/Amr"  # K2: dummy 3축 이동 베이스
+
+# 병원 전체 preset(#527 H1·H2, 재범 결정 9/23): 병원 씬 + 조제실 모듈 + 씬 컨베이어로 창구 A1 끝 롤러까지.
+REPO = Path(__file__).resolve().parents[2]
+HOSPITAL_SCENE = REPO / "sim" / "scenes" / "hospital_navigationv1.usda"
+HOSPITAL_ZONES = REPO / "src" / "rokey_p3_description" / "config" / "zones.hospital.yaml"
+HOSPITAL_ANCHORS = REPO / "sim" / "scenes" / "hospital_navigationv1.anchors.json"
+#: 조제실 v2 모듈(레일·선반·조제기·약통)을 병원 씬에 놓는 평행이동 (dx, dy), yaw 0. 설계안 값이다(재지 않았다):
+#: 레일 원점 ≈ (-7.85, 9.80), 조제기 상자 중심 ≈ (-6.85, 10.50), 선반 x -9.18..-7.85. 컨베이어 북쪽의 닫힌 방
+#: (빈 곳 x -9.4..-6.0, y 6.6..10.9) 안이다 — 시험이 모듈 상자가 그 안인지 본다.
+HOSPITAL_V2_OFFSET = (-7.85, 9.50)
+#: 쉬는 봉투 자리(첫 봉투, 나머지는 +y 로 0.15 m 간격). 같은 닫힌 방 안, 모듈 남쪽. 우리가 고른 값이다.
+HOSPITAL_PARKING = (-8.5, 7.0)
+#: 병원 경로의 "벨트 위" 높이 띠(m). 출발점 바로 밑 트랙 높이를 재지 않아 BeltModel 의 0.05 보다 넉넉히 둔다(추정).
+HOSPITAL_ON_BELT_HEIGHT = 0.10
+#: at_end 시한 메모(로그만). 잰 운반 시간 34.58 s, 오케스트레이터 belt_timeout_s 60 과 같게 둔다.
+HOSPITAL_AT_END_TIMEOUT_S = 60.0
+#: 병원 끝 롤러 도착 구역: 봉투 앞 끝이 출구 가장자리에서 이 거리 안(m). 작전 결정 9/23: 끝 롤러 표면 속도를 0 으로
+#: 두어(hospital_conveyor_surfaces.json `_terminal`) 봉투가 롤러 위 조금 안쪽에 선다.
+#: 0.03 이면 그 자리를 도착으로 못 본다.
+HOSPITAL_TERMINAL_EDGE_MARGIN = 0.15
+#: 끝 롤러를 잡는 자리: 봉투 전체가 끝 롤러 위이고 앞 끝이 출구에서 이 거리 안(m). 작전 결정 9/23 (다).
+HOSPITAL_TERMINAL_HOLD_MARGIN = 0.15
 
 # Room layout: p3sim/layout.py default_layout() (scenario.md 1 and the concept image). The belt starts at the
 # dispenser outlet on its +x face and runs +x through the wall opening to the loading spot in the corridor.
@@ -74,7 +101,14 @@ DEFAULT_POUCH_SIZE = (0.10, 0.07, 0.01)
 # rail_drive is pinned to the f796210 value because the stronger default of 2b846f2 has not run in Isaac yet.
 VERIFIED_RAIL_DRIVE = [1e5, 1e4, 5e4]
 #: 병원 주행에서 끄는 복도 카트(씬 기준 상대 경로). 지도 생성의 --skip 과 같은 프림이다.
+#: --pouch-at-end: 봉투 앞 가장자리와 출구 사이(m). 탐침 02 에서 봉투가 선 자리(edge_gap 0.023, #240 5790540704)에
+#: 맞춘다. 끝 구역 판정(edge_margin, 지금 HOSPITAL_TERMINAL_EDGE_MARGIN 0.15) 안이어야 POUCH_AT_END 가 난다.
+POUCH_AT_END_BACKOFF = 0.02
 HOSPITAL_CORRIDOR_CART = "Environment/hospital/SM_SupplyCart_02a_28"
+#: 병원 뷰포트의 기본. 건물 전체 조망이고, 회차 내내 Perspective 가 이 자세다(재범 9/23).
+HOSPITAL_DEFAULT_VIEW = "floor_top"
+#: 병원에서 카메라 프림을 쓸 일이 있으면 이 이름 하나만 쓴다. 한 바퀴 회차는 쓰지 않는다.
+HOSPITAL_CAMERA_PRIM = "/HospitalPracticeCamera"
 
 PRESETS = {
     # Adapter demo: JSON topics for the adapter, refills on the same screen, stand-in pick as a fallback for
@@ -120,6 +154,27 @@ PRESETS = {
                      "pharmacy_origin": [0.0, 0.0, 0.0, 0.0], "base_deactivate": ["ridgeback_ur5", "Graph", "gripper",
                                                                                HOSPITAL_CORRIDOR_CART],
                      "base_root_prims": True},
+    # 병원 전체(재범 결정 9/23, #527): 웹 주문 → (필요하면 M0609 보충) → 조제기 → 봉투가 **씬의 컨베이어**를 타고
+    # 창구 A1 끝 롤러(ConveyorTrack_02/Rollers_01)까지 → dock_1 의 AMR 합본이 롤러 끝에서 집는다 → 병상 → 보관함 →
+    # 도크. hospital-nav 위에 조제실 v2 모듈을 평행이동(--v2-offset)해 얹고 우리 벽·벨트·적재 자리는 만들지 않는다.
+    # --base-usd·--amr-start·--amr-combined 는 준 값만 쓴다(검사가 없으면 멈춘다). ur5 는 빈월드와 같이 켠다 —
+    # 합본이 팔을 들고 오므로 받침대 UR5 는 안 생긴다(검사가 --amr-combined 를 요구한다).
+    "hospital-full": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 0.0,
+                      "rail_drive": [1e7, 1e5, 1e8], "scene": "v2", "view": "overview",
+                      "hospital_full": True, "ur5": True, "amr": True,
+                      "pharmacy_origin": [0.0, 0.0, 0.0, 0.0],
+                      "base_deactivate": ["ridgeback_ur5", "Graph", "gripper"], "base_root_prims": True,
+                      "v2_offset": list(HOSPITAL_V2_OFFSET), "parking_origin": list(HOSPITAL_PARKING),
+                      "zones_file": str(HOSPITAL_ZONES)},
+    # 병원 전 구간(재범 9/23): 조제실은 실습37 의 병원 M0609 워크셀(--workcell-layout, 실측 JSON)을 그대로 쓴다.
+    # 빈월드 조제실을 옮겨 오지 않는다. 봉투는 씬 컨베이어로 A1 끝 롤러까지, 합본 AMR 의 팔이 집고 Nav2 로 간다.
+    "hospital": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 0.0,
+                 "rail_drive": [1e7, 1e5, 1e8], "scene": "v2", "view": "overview",
+                 "hospital_full": True, "ur5": True, "amr": True,
+                 "pharmacy_origin": [0.0, 0.0, 0.0, 0.0],
+                 "base_deactivate": ["ridgeback_ur5", "Graph", "gripper", HOSPITAL_CORRIDOR_CART],
+                 "base_root_prims": True, "parking_origin": list(HOSPITAL_PARKING),
+                 "zones_file": str(HOSPITAL_ZONES)},
     # No ROS: belt dispensing and the rail refill loop forever (what 마클2 runs for selfdemo refills).
     "selfdemo-refill": {"mode": "selfdemo", "loop": 0, "refill_loop": 0, "rail_drive": VERIFIED_RAIL_DRIVE},
 }
@@ -267,6 +322,24 @@ def build_parser():
     parser.add_argument("--amr-start", type=float, nargs=2, default=None, metavar=("X", "Y"),
                         help="AMR 출발 자리(m, map). 기본값은 빈월드의 dock_1 이다")
     parser.add_argument("--no-room", action="store_true", help="belt only: skip shelf, dispenser, rail tracks, wall")
+    parser.add_argument("--pouch-at-end", action="store_true",
+                        help="병원(--hospital-full) S3·S4 단독 회차: 조제가 받아들여지면 봉투를 씬 컨베이어 "
+                             "출발점이 아니라 A1 끝 롤러 위(zones 의 pharmacy.belt_end 에서 봉투 반 길이 + 여유만큼 "
+                             "안쪽)에 놓는다. "
+                             "DISPENSED·POUCH_AT_END 는 그대로 흐른다. 놓는 자리는 임시값이다(재범 9/23)")
+    parser.add_argument("--hospital-full", action="store_true",
+                        help="병원 전체(#527): 우리 벽·벨트·적재 자리·배출구 상자를 만들지 않고, 봉투를 병원 씬 "
+                             "컨베이어(표면 속도 직접 쓰기)로 창구 A1 끝 롤러까지 보낸다. zones·belt_end·보관함은 "
+                             "--zones-file 에서 읽는다. --preset hospital-full 이 켠다")
+    parser.add_argument("--v2-offset", type=float, nargs=2, default=None, metavar=("DX", "DY"),
+                        help="장면 v2 조제실 모듈 전체(선반·조제기·둥근 통·모듈 구멍·레일 원점·조제기 원점)를 "
+                             "(DX, DY) m 평행이동한다. 회전은 없다. 기동 때 한 번 적용하고, --rail-origin 등 준 좌표도 "
+                             "모듈 기준으로 보고 같이 옮긴다. 레일 관절값은 안 바뀐다")
+    parser.add_argument("--zones-file", default=None, metavar="PATH",
+                        help="zones yaml(계약 3절). --hospital-full 에서 zone 자세·pharmacy/belt_end·보관함을 이 "
+                             "파일에서 읽는다(주행·웹과 같은 파일을 준다)")
+    parser.add_argument("--conveyor-surfaces", default=str(hconv.SURFACES_JSON), metavar="PATH",
+                        help="--hospital-full: 씬 컨베이어 몸체의 표면 속도 json(기본: 잰 값, #240)")
     parser.add_argument("--workcell-layout", help="Measured hospital geometry JSON; uses existing ROS controllers")
     parser.add_argument("--base-usd", default=None,
                         help="base scene under the stage (세준 hospital, prepared by prepare_hospital_scene.py); "
@@ -294,7 +367,8 @@ def build_parser():
                         help="lidar position in the combined base_link frame (default amr_base.LIDAR_MOUNT_LOCAL)")
     parser.add_argument("--base-rigid-off", nargs="*", default=[], metavar="PATH",
                         help="base scene rigid bodies to turn off (they stay visible), relative to its default prim")
-    parser.add_argument("--view", choices=("none", *views.ALL_VIEW_NAMES), default="none",
+    parser.add_argument("--view", choices=("none", *views.ALL_VIEW_NAMES, *views.HOSPITAL_VIEW_NAMES),
+                        default="none",
                         help="viewport camera at start (실습7-a4: the default camera stood behind the corridor wall). "
                              "overview: rail, robot, shelves, dispenser and bins; shelves / bins: close-ups. "
                              "ur5: the loading cell in the corridor, beside the pedestal at its top height "
@@ -342,6 +416,13 @@ def build_parser():
     parser.add_argument("--urdf", help="selfdemo refill: M0609 URDF for Lula IK (class asset doosan-robot2/urdf)")
     parser.add_argument("--robot-description", help="selfdemo refill: Lula description yaml (class asset rmpflow/)")
     parser.add_argument("--grip-link", default=refill.DEFAULT_GRIP_LINK)
+    parser.add_argument("--workcell-empty-cells", type=int, default=4,
+                        help="워크셀에서 비워 둘 칸 수(--seed 로 고른다). 종류마다 한 칸은 반드시 남긴다. "
+                             "기본 4/18 은 우리가 고른 값이다 — 잰 값이 아니다")
+    parser.add_argument("--canister-contact-threshold-n", type=float, default=5.0,
+                        help="선반 약통의 접촉 보고 문턱(N). 0 이면 선반에 얹힌 쌍이 매 스텝 보고돼 PhysX "
+                             "재질 경고가 수십만 줄 난다(9/23 병원 한 바퀴). 기본 5 N 은 약통 무게 위, 밀린 "
+                             "접촉 아래로 고른 **추정값**이다 — 잰 값이 아니다")
     parser.add_argument("--catalog", help="pharmacy_catalog.yaml: shelf cell -> canister id (cn-NNNN) for the QR faces")
     parser.add_argument("--canister-qr-dir",
                         help="scene v2: directory of <cn-id>.png from make_qr_textures.py --catalog; every shelf "
@@ -459,22 +540,78 @@ def parse_args(argv=None):
             args.rail_x_stroke = V2["rail_x_stroke"]
         if not given("--carriage-height"):
             args.carriage_height = V2["carriage_height"]
+    if args.v2_offset:
+        # 조제실 모듈 평행이동(#527 H1). V2 의 월드 키는 v2_params(args) 가 옮기고, 스테이지 인자 셋은 여기서 옮긴다.
+        dx, dy = (float(v) for v in args.v2_offset)
+        for name in ("rail_origin", "dispenser_origin", "shelf_origin"):
+            point = tuple(getattr(args, name))
+            setattr(args, name, (point[0] + dx, point[1] + dy, *point[2:]))
     if args.workcell_layout:
         from p3sim import workcell_layout
         if not args.base_usd or not args.amr_combined:
             parser.error('--workcell-layout requires --base-usd and --amr-combined')
         if any(args.pharmacy_origin):
             parser.error('--workcell-layout uses the hospital world frame; pharmacy-origin must be zero')
+        keep_start = args.amr_start if hospital_full(args) else None
         try:
             data = workcell_layout.load(args.workcell_layout)
             workcell_layout.configure(args, data)
         except (OSError, ValueError, KeyError, TypeError) as error:
             parser.error(str(error))
-        if not given('--base-deactivate'):
+        if hospital_full(args):  # 병원 전 구간: AMR 은 워크셀 JSON 자리가 아니라 --amr-start(dock_1)에 선다
+            if keep_start is not None:
+                args.amr_start = keep_start
+        elif not given('--base-deactivate'):
             args.base_deactivate = list(base_scene.HOSPITAL_DEACTIVATE)
         if not given('--base-rigid-off'):
             args.base_rigid_off = list(base_scene.HOSPITAL_RIGID_OFF)
     return args
+
+
+def pouch_at_end_pose(belt_end, pouch_size, drop):
+    """--pouch-at-end 봉투 자세 ((x, y, z), yaw). belt_end = (x, y, z, yaw): 출구 가장자리 가운데·롤러 윗면·나가는 방향.
+
+    가장자리에서 봉투 반 길이 + POUCH_AT_END_BACKOFF 만큼 안쪽, 윗면 + 반높이 + drop. 긴 변을 나가는 방향에 맞춘다.
+    """
+    x, y, z, yaw = (float(v) for v in belt_end)
+    back = max(pouch_size[0], pouch_size[1]) / 2.0 + POUCH_AT_END_BACKOFF
+    return (x - math.cos(yaw) * back, y - math.sin(yaw) * back, z + pouch_size[2] / 2.0 + drop), yaw
+
+
+def _same_pose(first, second, tolerance=1e-5):
+    """두 (위치, 방향) 이 같은가. QR 면을 다시 쓸 필요가 있는지만 본다(정밀도 판정이 아니다)."""
+    return all(abs(float(a) - float(b)) <= tolerance
+               for left, right in zip(first, second, strict=True)
+               for a, b in zip(left, right, strict=True))
+
+
+def hospital_full(args):
+    """병원 전체 구성인가(--hospital-full, --preset hospital-full)."""
+    return bool(getattr(args, "hospital_full", False))
+
+
+def v2_params(args):
+    """장면 v2 매개변수. --v2-offset 이 있으면 평행이동한 사본(layout_v2.translated), 없으면 V2 그대로."""
+    offset = getattr(args, "v2_offset", None)
+    return layout_v2.translated(V2, *offset) if offset else V2
+
+
+def shifted_view(args, eye, target):
+    """--v2-offset 만큼 카메라도 옮긴다. 이름 붙은 뷰는 조제실 모듈을 보게 잡은 값이다."""
+    offset = getattr(args, "v2_offset", None)
+    if not offset:
+        return eye, target
+    dx, dy = offset
+    return ((eye[0] + dx, eye[1] + dy, eye[2]), (target[0] + dx, target[1] + dy, target[2]))
+
+
+def hospital_layout(args):
+    """--hospital-full 의 zones·pharmacy 프레임·보관함 크기. 출처는 --zones-file 과 병원 앵커 JSON 이다."""
+    zones = hospital_zones.zones_from_yaml(args.zones_file)
+    pharmacy = hospital_zones.pharmacy_frames_from_yaml(args.zones_file)
+    sizes = hospital_nav.cabinet_sizes(hospital_nav.load_anchors(HOSPITAL_ANCHORS))
+    return zones, {"pharmacy": pharmacy, "cabinet_sizes": sizes,
+                   "belt_end": pharmacy.get("belt_end")}
 
 
 def v2_rail_info(args):
@@ -492,13 +629,19 @@ def room(args):
     """All static boxes, shelf cell centres, inlet centres, and the belt start, from the arguments."""
     if getattr(args, "workcell_layout", None):
         from p3sim import workcell_layout
-        return workcell_layout.room(args, args.workcell_data)
+        out = workcell_layout.room(args, args.workcell_data)
+        if hospital_full(args):
+            zones, hospital_info = hospital_layout(args)
+            out.update(zones=zones, hospital=hospital_info, belt_start=hconv.SPAWN)
+        return out
     v2 = None
+    hospital = hospital_full(args)
     if getattr(args, "scene", "v1") == "v2":
-        shelf, v2_cells = layout_v2.shelves(V2)
+        params = v2_params(args)
+        shelf, v2_cells = layout_v2.shelves(params)
         cabinet, module_target = layout_v2.dispenser_with_hole(args.dispenser_origin, args.dispenser_size,
-                                                               V2["module_hole"])
-        bin_boxes, round_target = layout_v2.round_bin_boxes(V2["round_bin"])
+                                                               params["module_hole"])
+        bin_boxes, round_target = layout_v2.round_bin_boxes(params["round_bin"])
         face_y = args.dispenser_origin[1] - args.dispenser_size[1] / 2.0
         _unused, _inlets, outlet = roomlib.dispenser_boxes(
             args.dispenser_origin, args.dispenser_size, args.inlet_size, args.inlet_height, ROOM["inlet_wall"],
@@ -506,7 +649,9 @@ def room(args):
         outlet_box = [roomlib.Box("DispenserOutlet", (outlet[0] + ROOM["outlet_size"][0] / 2, outlet[1],
                                                       args.belt_top + ROOM["outlet_size"][2] / 2),
                                   ROOM["outlet_size"], roomlib.COLORS["outlet"], "visual")]
-        dispenser = cabinet + [layout_v2.ledge_box(V2["ledge"], face_y, V2["round_bin"])] + bin_boxes + outlet_box
+        dispenser = cabinet + [layout_v2.ledge_box(params["ledge"], face_y, params["round_bin"])] + bin_boxes
+        if not hospital:  # 병원: 봉투는 씬 컨베이어 출발점에 나온다 — 우리 배출구 상자는 없다
+            dispenser += outlet_box
         cells, inlets = {}, {}
         v2 = {"cells": v2_cells, "targets": {"round": round_target, "module": module_target}}
     else:
@@ -533,6 +678,12 @@ def room(args):
     boxes = shelf + dispenser + wall + rails + loading + legs
     zones = None
     full_loop = None
+    hospital_info = None
+    if hospital:
+        # 병원: 씬에 벽·컨베이어가 있다. 우리 벽·벨트 다리·적재 자리는 만들지 않는다(재범 결정 9/23).
+        boxes = shelf + dispenser + rails
+        belt_start = hconv.SPAWN
+        zones, hospital_info = hospital_layout(args)
     if getattr(args, "full_loop", False):
         # K1: 조제실 밖 한 바퀴. 치수는 전부 임시값이고 zone 자세의 단일 출처는 이 레이아웃이다.
         corridor, _line = roomlib.corridor_boxes()
@@ -546,7 +697,7 @@ def room(args):
     if v2 is not None:
         v2["obstacles"] = [layout_v2.aabb_of(box) for box in shelf + dispenser + rails if box.kind == "fixed"]
     return {"boxes": boxes, "cells": cells, "inlets": inlets, "belt_start": belt_start, "v2": v2,
-            "zones": zones, "full_loop": full_loop}
+            "zones": zones, "full_loop": full_loop, "hospital": hospital_info}
 
 
 def validate(args):
@@ -563,6 +714,8 @@ def validate(args):
         problems.append("--preset hospital-v2 needs --base-usd <scene from prepare_hospital_scene.py>")
     elif getattr(args, "preset", None) == "hospital-nav":
         problems.append("--preset hospital-nav needs --base-usd <hospital_navigationv1.usda>")
+    elif hospital_full(args):
+        pass  # hospital_full_problems 가 --base-usd 를 요구한다(같은 말을 두 번 하지 않는다)
     elif (any(getattr(args, "pharmacy_origin", [0.0] * 4)) or getattr(args, "base_deactivate", [])
           or getattr(args, "base_rigid_off", [])):
         problems.append("--pharmacy-origin, --base-deactivate and --base-rigid-off need --base-usd")
@@ -579,24 +732,30 @@ def validate(args):
     if getattr(args, "preset", None) == "hospital-nav" and args.amr_start is None:
         problems.append("--preset hospital-nav needs --amr-start X Y (dock_1 of config/zones.hospital.yaml); "
                         "the default is the empty world's dock")
+    if hospital_full(args):
+        problems += hospital_full_problems(args)
+    elif getattr(args, "pouch_at_end", False):
+        problems.append("--pouch-at-end needs --hospital-full (--preset hospital or hospital-full): "
+                        "it places the pouch at the hospital A1 roller end")
     if args.shelf_cols < 1 or args.shelf_rows < 1:
         problems.append("--shelf-cols and --shelf-rows must be at least 1")
     elif getattr(args, "scene", "v1") == "v1" and tuple(args.pick_cell) not in room(args)["cells"]:
         problems.append(f"--pick-cell {args.pick_cell} is not a shelf cell")
     if args.room_canister_size[0] >= args.shelf_cell[0] or args.room_canister_size[2] >= args.shelf_cell[1]:
         problems.append("--room-canister-size does not fit a shelf cell")
-    belt_start = room(args)["belt_start"]
-    if (not getattr(args, "workcell_layout", None)
-            and not belt_start[0] < args.wall_x < belt_start[0] + args.belt_length):
-        problems.append("the belt must pass through the wall: belt start < --wall-x < belt end")
-    low, high = args.spawn_along
-    if low < 0.0 or high > args.belt_length - args.end_zone:
-        problems.append("--spawn-along must stay between the belt start and the end zone")
-    half = args.belt_width / 2.0
-    if args.spawn_lateral[0] < -half or args.spawn_lateral[1] > half:
-        problems.append("--spawn-lateral must stay within the belt width")
-    if args.end_zone > args.belt_length:
-        problems.append("--end-zone is longer than the belt")
+    if not hospital_full(args):  # 병원은 우리 벨트가 없다 — 벽·출발 구간·끝 구간 검사는 우리 벨트 것이다
+        belt_start = room(args)["belt_start"]
+        if (not getattr(args, "workcell_layout", None)
+                and not belt_start[0] < args.wall_x < belt_start[0] + args.belt_length):
+            problems.append("the belt must pass through the wall: belt start < --wall-x < belt end")
+        low, high = args.spawn_along
+        if low < 0.0 or high > args.belt_length - args.end_zone:
+            problems.append("--spawn-along must stay between the belt start and the end zone")
+        half = args.belt_width / 2.0
+        if args.spawn_lateral[0] < -half or args.spawn_lateral[1] > half:
+            problems.append("--spawn-lateral must stay within the belt width")
+        if args.end_zone > args.belt_length:
+            problems.append("--end-zone is longer than the belt")
     if getattr(args, "ur5", False) and args.ros_pick_stand_in_s > 0:
         # The UR5 has to pick the pouch itself; a timed stand-in would free the belt instead (CPS plan test 6).
         problems.append(f"--ur5 cannot run with --ros-pick-stand-in-s {args.ros_pick_stand_in_s:g} (presets set 5); "
@@ -608,6 +767,35 @@ def validate(args):
             problems.append("sim_sensors config error: --sim-sensors needs --mode ros "
                             "(the JSON bridge carries them)")
         problems += bed_patient_problems(args)
+    return problems
+
+
+def hospital_full_problems(args):
+    """--hospital-full 이 기동 전에 요구하는 것. 사이트 값(씬·AMR 합본 경로)은 기본값을 두지 않는다."""
+    problems = []
+    if not getattr(args, "base_usd", None):
+        problems.append(f"--preset hospital-full needs --base-usd <{HOSPITAL_SCENE.relative_to(REPO)}>")
+    if getattr(args, "amr_start", None) is None:
+        problems.append("--preset hospital-full needs --amr-start X Y (dock_1 of config/zones.hospital.yaml); "
+                        "the default is the empty world's dock")
+    if not (getattr(args, "amr", False) and getattr(args, "amr_combined", None)):
+        problems.append("--preset hospital-full needs --amr --amr-combined <ridgeback_ur5.usd> (the combined arm "
+                        "picks at the roller end; a pedestal UR5 would stand at the empty world's spot)")
+    if getattr(args, "scene", "v1") != "v2":
+        problems.append("--preset hospital-full needs --scene v2 (the translated v2 pharmacy module)")
+    if getattr(args, "no_room", False):
+        problems.append("--preset hospital-full builds the pharmacy module; drop --no-room")
+    zones_file = getattr(args, "zones_file", None)
+    if not zones_file or not Path(zones_file).expanduser().is_file():
+        problems.append(f"--preset hospital-full needs --zones-file <zones.hospital.yaml>; not found: {zones_file}")
+        return problems
+    try:
+        _zones, info = hospital_layout(args)
+    except (OSError, ValueError, KeyError) as error:
+        problems.append(f"--zones-file {zones_file}: {error}")
+        return problems
+    if info["belt_end"] is None:
+        problems.append(f"--zones-file {zones_file} has no pharmacy.belt_end (the truth pouch sensor centre)")
     return problems
 
 
@@ -813,8 +1001,45 @@ def run(args):
                 log(f"WARN base_scene articulations this stage does not drive: {info['articulations']}")
             for _ in range(10):
                 simulation_app.update()
+        conveyor = None
+        route_tracks = None
+        if hospital_full(args):
+            # #527 H2: 씬 컨베이어를 우리가 돌린다. 참조 아래서 그래프가 안 돌아(#240) 표면 속도를 직접 쓴다.
+            # 끝 롤러의 기하가 실려야 끝 판정이 선다 — 참조 탐침처럼 스테이지 로딩이 끝나기를 먼저 기다린다.
+            with common.step(log, "hospital_conveyor"):
+                context = omni.usd.get_context()
+                waited = 0
+                while waited < 600 and context.get_stage_loading_status()[2] > 0:
+                    simulation_app.update()
+                    waited += 1
+                conveyor = hconv.HospitalConveyor(stage, hconv.REFERENCED_CONVEYOR_ROOT, args.conveyor_surfaces)
+                conveyor_info = conveyor.discover()
+                route_tracks = conveyor.tracks()
+                # 발견이 끝나면 씬 그래프를 끈다. 켜 두면 ConveyorNode 가 매 틱 자기 Velocity(우리가 0 으로
+                # 둔 값)를 몸체에 써서 우리가 쓴 잰 값을 덮는다 — 9/23 회차에서 before_play (-0.5,0,0) 이
+                # after_reset (0,0,0) 이 되고 봉투가 출발점에 섰다(m2-hf-full-5a59776).
+                conveyor_info["graphs_off"] = conveyor.silence_graphs()
+                # 잰 탐침 02 처럼 Play 전에 써 두고 끝까지 둔다. Play 뒤 USD 속성 쓰기는 PhysX 에 닿지 않았다
+                # (I1 bbedd65: DISPENSED 뒤 running=False·표면 속도 0, 봉투가 제자리). 끝 롤러에서도 탐침은 켠 채 섰다.
+                conveyor.run()
+            log(f"hospital_conveyor loading_updates={waited} surfaces={args.conveyor_surfaces} "
+                f"tracks={len(route_tracks)} {json.dumps(conveyor_info, separators=(',', ':'))}")
         layout = room(args)
         args.belt_start = layout["belt_start"]
+        stock_present = None
+        if getattr(args, "workcell_layout", None) and layout["v2"] is not None:
+            # 잰 배치는 선반마다 왼쪽 원통·오른쪽 모듈로 고정이라 약통이 줄 맞춰 선다(재범 9/23).
+            # 시드로 종류와 빈 칸을 섞는다. 약통을 세우는 것·QR 면·팔에 내는 재고가 **이 한 벌**에서 나온다.
+            from p3sim import workcell_layout
+            layout["v2"]["cells"], stock_present = workcell_layout.shuffled_stock(
+                layout["v2"]["cells"], args.seed, args.workcell_empty_cells)
+            kinds = {}
+            for cell_id, cell in sorted(layout["v2"]["cells"].items()):
+                kinds.setdefault(cell["type"], []).append(cell_id)
+            log(f"workcell_stock seed={args.seed} cells={len(stock_present)} "
+                f"present={sum(stock_present.values())} empty="
+                f"{sorted(c for c, ok in stock_present.items() if not ok)} "
+                f"kinds={ {k: len(v) for k, v in sorted(kinds.items())} }")
 
         def canister_home(key):
             """Centre of the canister of shelf cell `key` standing on its cell (v1 keys (row, col), v2 cell ids)."""
@@ -838,16 +1063,19 @@ def run(args):
                     canisters = scene.build_canisters(f"{STAGE_ROOT}/Shelf", layout["cells"],
                                                       args.room_canister_size, 0.1, args.pick_cell)
                 else:
-                    canisters = scene.build_canisters_v2(f"{STAGE_ROOT}/Shelf", layout["v2"]["cells"], 0.1)
+                    # 빈 칸에는 약통을 세우지 않는다. 팔은 재고의 present 로 같은 칸을 건너뛴다.
+                    stocked = {cell_id: cell for cell_id, cell in layout["v2"]["cells"].items()
+                               if stock_present is None or stock_present.get(cell_id, True)}
+                    canisters = scene.build_canisters_v2(f"{STAGE_ROOT}/Shelf", stocked, 0.1)
                     if args.canister_qr_dir:
                         try:
                             with common.step(log, "canister_qr"):
                                 containers = canister_qr.shelf_containers(
                                     Path(args.catalog).expanduser().read_text(encoding="utf-8"))
                                 canister_faces = canister_qr.CanisterFaces(
-                                    stage, f"{STAGE_ROOT}/CanisterQr", layout["v2"]["cells"], containers,
+                                    stage, f"{STAGE_ROOT}/CanisterQr", stocked, containers,
                                     Path(args.canister_qr_dir).expanduser(), log)
-                                for cell_id, cell in layout["v2"]["cells"].items():
+                                for cell_id, cell in stocked.items():
                                     canister_faces.follow(cell_id, layout_v2.canister_home(cell), (1.0, 0.0, 0.0, 0.0))
                         except Exception as error:  # QR 이 없어도 보충은 돈다(팔의 약통 확인이 unreadable 로 거부한다)
                             log(f"WARN canister_qr disabled reason={type(error).__name__}: {error}")
@@ -857,6 +1085,14 @@ def run(args):
                     log(f"full_loop corridor_boxes={summary['corridor']} ward_boxes={summary['ward']} "
                         f"dock_boxes={summary['dock']} beds={summary['beds']} "
                         f"total_boxes={len(layout['boxes'])}")
+                if layout.get("hospital"):
+                    hospital = layout["hospital"]
+                    sizes = {k: tuple(round(v, 4) for v in size) for k, size in hospital["cabinet_sizes"].items()}
+                    log(f"hospital_full zones={len(layout['zones'])} zones_file={args.zones_file} "
+                        f"belt_end={common.format_values(hospital['belt_end'])} cabinet_sizes={sizes} "
+                        f"v2_offset={args.v2_offset} rail_origin={common.format_values(args.rail_origin)} "
+                        f"dispenser_origin={common.format_values(args.dispenser_origin)} "
+                        f"total_boxes={len(layout['boxes'])} (우리 벽·벨트·적재 자리 없음)")
                 if layout.get("zones"):
                     # K1: 구역 고정 프레임(계약 3절). map·odom 은 내지 않는다 — 그 작성자는 base_driver 다.
                     zone_paths = zoneslib.build(stage, f"{STAGE_ROOT}/Zones", layout["zones"], log)
@@ -946,16 +1182,21 @@ def run(args):
                     with common.step(log, "m0609_hand_camera"):
                         m0609_camera = canister_qr.M0609HandCamera(
                             stage, robot_prim, f"{STAGE_ROOT}/M0609HandCamera", f"{STAGE_ROOT}/M0609CameraGraph",
-                            1.0 / args.render_dt, tuple(args.m0609_camera_resolution), args.camera_max_hz, log)
+                            1.0 / args.render_dt, tuple(args.m0609_camera_resolution), args.camera_max_hz, log,
+                            body_asset=amrlib.gripper_usd_path())   # 화면에 보이는 D455 몸체(시각만)
                 except Exception as error:  # 카메라가 없어도 장면은 돈다
                     log(f"WARN m0609 hand_camera disabled reason={type(error).__name__}: {error}")
                     m0609_camera = None
-        with common.step(log, "create_conveyor_belt"):
-            velocity_attr = scene.build_conveyor(stage, BELT_PRIM, args.belt_start, args.belt_length,
-                                                 args.belt_width, args.belt_thickness, args.belt_yaw,
-                                                 body=args.belt_body, presurface=args.belt_presurface)
-            log(f"belt body={args.belt_body} presurface={args.belt_presurface} prim={BELT_PRIM} "
-                f"requested_speed={args.belt_speed}")
+        velocity_attr = None
+        if conveyor is not None:
+            log("belt ours=off reason=hospital_full (봉투는 씬 컨베이어를 탄다; 속도는 --conveyor-surfaces 값)")
+        else:
+            with common.step(log, "create_conveyor_belt"):
+                velocity_attr = scene.build_conveyor(stage, BELT_PRIM, args.belt_start, args.belt_length,
+                                                     args.belt_width, args.belt_thickness, args.belt_yaw,
+                                                     body=args.belt_body, presurface=args.belt_presurface)
+                log(f"belt body={args.belt_body} presurface={args.belt_presurface} prim={BELT_PRIM} "
+                    f"requested_speed={args.belt_speed}")
         cell = None
         if args.ur5 and args.amr_combined:
             # 합본이 자기 팔을 들고 온다. 둘 다 만들면 UR5 가 둘이 되고, `/amr_1/arm/joint_command` 의
@@ -1024,6 +1265,8 @@ def run(args):
                             for i, spot in enumerate(parking)]
         labels = [None] * args.pouch_pool
         qr_faces = []
+        qr_written = {}     # 면 index -> 마지막으로 쓴 (position, orientation). 같은 자세는 다시 쓰지 않는다
+        qr_following = set()  # 지난 틱에 쓰는 중이던 봉투. 주차로 돌아간 자세를 한 틱 더 따라간다
         if args.qr_dir:
             with common.step(log, "qr_textures"):
                 texture_ids = known_order_ids(args)
@@ -1048,12 +1291,16 @@ def run(args):
 
         def set_belt(speed):
             trace.mark(f"belt.velocity={speed}")
+            if conveyor is not None:  # 병원: 컨베이어는 Play 전부터 늘 돈다(위 discover 옆 주석). 여기서는 기록만 한다
+                return
             velocity_attr.Set(float(speed))
 
         def belt_command_readback():
             """Belt drive value read back, not the value written: the PhysX surface velocity when the belt prim has one
             authored (closest to physics; a graph input reaches it a tick later), else the attribute set_belt writes.
             None when unreadable."""
+            if conveyor is not None:
+                return conveyor.readback()
             try:
                 surface = stage.GetPrimAtPath(BELT_PRIM).GetAttribute("physxSurfaceVelocity:surfaceVelocity")
                 attr = surface if surface and surface.HasAuthoredValue() else velocity_attr
@@ -1079,29 +1326,41 @@ def run(args):
                 bodies += rigid_bodies_under(cell.prim_path)
             if amr is not None:
                 bodies += rigid_bodies_under(AMR_ROOT)  # 베이스 ↔ 고정 상자
+            thresholds = {}
             if canisters:
                 if layout["v2"] is None:
                     bodies.append(canisters[tuple(args.pick_cell)][0])
                 else:
-                    bodies += [path for path, _obj in canisters.values()]
+                    shelf_canisters = [path for path, _obj in canisters.values()]
+                    bodies += shelf_canisters
+                    # 약통은 늘 선반 판에 얹혀 있다. threshold 0 이면 그 쌍이 매 스텝 보고되고, 선반이
+                    # 삼각 메시라 보고마다 PhysX 가 면 인덱스로 재질을 찾다 경고를 낸다(9/23: 419,292 줄,
+                    # rtf 0.34). 자기 무게 위로 문턱을 두면 쉬는 접촉은 빠지고 밀린 접촉은 남는다.
+                    thresholds = dict.fromkeys(shelf_canisters, args.canister_contact_threshold_n)
             contact_watch_bodies = list(bodies)
             if bodies:
                 # 로봇 자기 링크끼리의 접촉은 뺀다. 팔이 없으면 뺄 것도 없다.
                 contact_watch = diag.watch_contacts(stage, bodies, log, lambda: sim_clock["last"],
                                                     every_s=args.contact_log_every_s,
-                                                    ignore_inside=(arm["root"] + "/") if arm is not None else None)
+                                                    ignore_inside=(arm["root"] + "/") if arm is not None else None,
+                                                    thresholds=thresholds)
             else:
                 log("contact_watch off: no bodies to watch (no --robot-usd, --ur5-contact-log or --amr)")
         # 기동 직후 한 줄. 회차가 끝나야 아는 `stop reason=` 줄과 달리 시작에서 바로 읽힌다(작전 9/21,
         # 통합&정비 빈월드 프로필 #415 가 이 줄을 찾는다). 감시가 조용히 꺼진 회차를 여기서 가른다.
         watched = contact_watch_bodies if contact_watch is not None else []
         log(f"observers contact_watch={'on' if contact_watch is not None else 'off'} "
+            f"canister_threshold_n={args.canister_contact_threshold_n:g} "
             f"watch_bodies={len(watched)} roots={sorted({b.rsplit('/', 2)[0] for b in watched})} "
             f"ur5={'on' if cell is not None else 'off'} amr={'on' if amr is not None else 'off'} "
             f"m0609={'on' if arm is not None else 'off'} zones_tf={'on' if args.zones_tf else 'off'} "
             f"hand_camera={'off' if args.no_hand_camera else 'on'}")
         def log_surface(when):
             """Review A4 "확인 실험 2": read-only belt body snapshot (attributes, composed world axes)."""
+            if conveyor is not None:
+                log(f"belt_surface {when} hospital_conveyor running={conveyor.running} "
+                    f"terminal_surface_velocity={conveyor.readback()}")
+                return
             try:
                 snap = diag.surface_snapshot(stage, BELT_PRIM)
             except Exception as exc:  # diagnostics must not end the stage
@@ -1113,34 +1372,51 @@ def run(args):
         set_belt(0.0)
         with common.step(log, "world_reset"):
             world.reset()
+        if conveyor is not None:
+            # 리셋이 초기 상태를 되돌려 놓을 수 있다. 아직 스텝 전(=Play 전 창)이라 여기서 다시 쓴다.
+            # 어느 창에서 값이 사라지는지 갈리게 세 지점을 찍는다(9/23: before_play −0.5 → after_reset 0).
+            conveyor.run()
+            log_surface("after_reset_rewrite")
+            world.step(render=True)
+            log_surface("after_first_step")
         for _ in range(10):
             world.step(render=True)
         log_surface("after_reset")
         if args.view != "none":  # after reset so nothing moves the camera back; the user can orbit freely after
-            eye, target = views.view(args.scene, args.view)
-            if args.workcell_layout:
-                camera = args.workcell_data['camera']
-                eye, target = camera['eye'], camera['target']
+            hospital_viewport = hospital_full(args)
+            if hospital_viewport:
+                # 병원은 Perspective 하나만 쓴다. 기본은 건물 전체 조망(floor_top)이고, 근접 뷰는 --view 로
+                # 짚은 촬영 회차에서만이다(재범 9/23: 뷰포트가 카메라 프림으로 자꾸 바뀌어 지저분하다).
+                # 회차 중에 카메라 프림으로 바꾸지 않는다 — 실습37 워크셀 7 mm 카메라도 여기서 쓰지 않는다.
+                name = args.view if args.view in views.HOSPITAL_VIEW_NAMES else HOSPITAL_DEFAULT_VIEW
+                eye, target = views.hospital_view(name)
+            else:
+                name = args.view
+                eye, target = shifted_view(args, *views.view(args.scene, args.view))
+                if args.workcell_layout:
+                    camera = args.workcell_data['camera']
+                    eye, target = camera['eye'], camera['target']
             try:
                 from isaacsim.core.utils.viewports import set_camera_view
 
                 set_camera_view(eye=list(eye), target=list(target), camera_prim_path="/OmniverseKit_Persp")
-                log(f"viewport view={args.view} scene={args.scene} eye={common.format_values(eye)} "
-                    f"target={common.format_values(target)}")
+                log(f"viewport view={name} scene={args.scene} eye={common.format_values(eye)} "
+                    f"target={common.format_values(target)} "
+                    f"camera=/OmniverseKit_Persp{' (hospital)' if hospital_viewport else ''}")
                 try:  # 재범 9/18 half screen: the real image size and apertures decide what the view shows
                     from omni.kit.viewport.utility import get_active_viewport
                     from pxr import UsdGeom
 
                     viewport = get_active_viewport()
                     cam = UsdGeom.Camera(stage.GetPrimAtPath("/OmniverseKit_Persp"))
-                    if args.workcell_layout:
+                    if args.workcell_layout and not hospital_viewport:
                         from pxr import Gf
-                        cam = UsdGeom.Camera.Define(stage, '/HospitalPracticeCamera')
+                        cam = UsdGeom.Camera.Define(stage, HOSPITAL_CAMERA_PRIM)
                         cam.CreateFocalLengthAttr(camera['focal_mm'])
                         cam.CreateHorizontalApertureAttr(24.)
                         matrix = Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye), Gf.Vec3d(*target), Gf.Vec3d(0, 0, 1))
                         UsdGeom.Xformable(cam).MakeMatrixXform().Set(matrix.GetInverse())
-                        viewport.camera_path = '/HospitalPracticeCamera'
+                        viewport.camera_path = HOSPITAL_CAMERA_PRIM
                     log(f"viewport camera resolution={getattr(viewport, 'resolution', None)} "
                         f"fill_frame={getattr(viewport, 'fill_frame', None)} "
                         f"focal={cam.GetFocalLengthAttr().Get()} h_aperture={cam.GetHorizontalApertureAttr().Get()} "
@@ -1151,11 +1427,15 @@ def run(args):
                 log(f"viewport view={args.view} failed {type(exc).__name__}: {exc}")
         # What PhysX parsed for the belt right after the first play (9/17: a run keeps 0.24 or 0.15 m/s for its whole
         # life, so the difference is fixed at start).
-        diag.query_rigid_body(stage, BELT_PRIM, log, "belt_after_reset")
-        belt_prim = stage.GetPrimAtPath(BELT_PRIM)
-        log(f"belt_after_reset applied_schemas={list(belt_prim.GetAppliedSchemas())} "
-            f"surface_velocity_attr={belt_prim.GetAttribute('physxSurfaceVelocity:surfaceVelocity').Get()} "
-            f"surface_velocity_enabled={belt_prim.GetAttribute('physxSurfaceVelocity:surfaceVelocityEnabled').Get()}")
+        if conveyor is None:
+            diag.query_rigid_body(stage, BELT_PRIM, log, "belt_after_reset")
+            belt_prim = stage.GetPrimAtPath(BELT_PRIM)
+            log(f"belt_after_reset applied_schemas={list(belt_prim.GetAppliedSchemas())} "
+                f"surface_velocity_attr={belt_prim.GetAttribute('physxSurfaceVelocity:surfaceVelocity').Get()} "
+                f"surface_velocity_enabled="
+                f"{belt_prim.GetAttribute('physxSurfaceVelocity:surfaceVelocityEnabled').Get()}")
+        else:
+            diag.query_rigid_body(stage, conveyor.terminal_path, log, "hospital_terminal_after_reset")
         if arm is not None:
             from isaacsim.core.utils.types import ArticulationAction
 
@@ -1264,8 +1544,46 @@ def run(args):
                 log(f"ur5 disabled after reset reason={error}; continuing without the UR5")
                 cell = None
 
-        model = beltlib.BeltModel(args.belt_length, args.belt_width, args.end_zone, args.settle_speed,
-                                  args.settle_time_s, fail_closed=args.belt_fail_closed)
+        if canisters and layout["v2"] is not None:
+            # 선반 충돌체를 볼록체로 바꾸면(준비기 SHELF_APPROXIMATION) hull 이 칸의 빈 공간을 채워 약통이
+            # 겹친 채로 시작할 수 있다(최적화 9/23). 그러면 첫 스텝에서 튕겨 나간다. 재서 남긴다 —
+            # 판정이 아니라 관측이다. 큰 값이 나오면 근사를 바꿔 다시 잰다.
+            with common.step(log, "canister_settle"):
+                def canister_xyz():
+                    return {cell_id: tuple(float(v) for v in obj.get_world_pose()[0])
+                            for cell_id, (_path, obj) in canisters.items()}
+
+                start = canister_xyz()
+                dt = world.get_physics_dt()
+                for _ in range(max(1, int(round(1.0 / dt)))):
+                    world.step(render=False)
+                settled = canister_xyz()
+                moved = sorted(((math.dist(start[c], settled[c]), c) for c in start), reverse=True)
+                log(f"canister_settle n={len(moved)} sim_s={max(1, int(round(1.0 / dt))) * dt:.3f} "
+                    f"max_move_m={moved[0][0]:.4f} worst="
+                    f"{[(c, round(d, 4)) for d, c in moved[:3]]} "
+                    f"{'WARN canisters moved more than 5 mm' if moved[0][0] > 0.005 else 'ok'}")
+
+        if conveyor is not None:
+            # 병원 경로: 트랙 여럿의 월드 AABB + 끝 롤러. 끝 판정은 잰 회차와 같은 terminal_status(가장자리 0.03,
+            # 높이 0.02). 경사로가 있어 "벨트 위" 는 상자 높이 전체로 본다(z_band span).
+            terminal = conveyor.terminal_surface()
+            model = beltlib.RouteBeltModel(route_tracks, terminal, hconv.TERMINAL_DIRECTION, args.pouch_size,
+                                           settle_speed=args.settle_speed, settle_time_s=args.settle_time_s,
+                                           at_end_timeout_s=HOSPITAL_AT_END_TIMEOUT_S,
+                                           on_belt_height=HOSPITAL_ON_BELT_HEIGHT,
+                                           edge_margin=HOSPITAL_TERMINAL_EDGE_MARGIN,
+                                           fail_closed=args.belt_fail_closed, z_band="span")
+            spawn_on_belt = model.on_belt(beltlib.route_point(hconv.SPAWN))
+            log(f"hospital belt_model tracks={len(route_tracks)} terminal={terminal} "
+                f"direction={hconv.TERMINAL_DIRECTION} spawn={hconv.SPAWN} spawn_on_belt={spawn_on_belt} "
+                f"on_belt_height={HOSPITAL_ON_BELT_HEIGHT} at_end_timeout_s={HOSPITAL_AT_END_TIMEOUT_S}")
+            if not spawn_on_belt:
+                log("WARN hospital spawn is not on any conveyor track box; the first observe would free the belt "
+                    "(pouch_left_belt). 트랙 상자와 출발점을 로그에서 대조한다")
+        else:
+            model = beltlib.BeltModel(args.belt_length, args.belt_width, args.end_zone, args.settle_speed,
+                                      args.settle_time_s, fail_closed=args.belt_fail_closed)
         pool_ids = known_order_ids(args)
         injection = resetlib.ResetInjection(args.reset_fail, args.reset_delay_s)
         state = {"epoch": beltlib.FIRST_EPOCH, "spawned": 0, "pouch": None, "pouch_path": None, "pouch_index": None,
@@ -1274,6 +1592,7 @@ def run(args):
                  "reset_due": None, "reset_epoch": None, "demo_orders": None, "demo_count": 0,
                  "pick_notices_ignored_ur5": 0, "obs_mode": obslib.MODE_SIM_SENSOR, "obs_zone": obslib.ZONE_UNKNOWN}
         physics_steps = obslib.StepCounter()  # one counter for every Isaac observation seq (belt now, gripper next)
+        belt_rewrite_log = common.ThrottledLog(600)   # 표면 속도를 다시 쓴 줄은 10 s(60 Hz)에 한 번만 남긴다
 
         # ---- K4·K5 참값 센서 (--sim-sensors). 스텁이 아니라 센서다: 판정 영역 안에 실제로 있는 것만 낸다.
         sensors_on = args.sim_sensors and ros is not None
@@ -1286,7 +1605,9 @@ def run(args):
                 f"beds={sensor_beds} amr={'on' if args.amr else 'off (태그를 내지 않는다)'}")
 
         def belt_end_xy():
-            """벨트 끝의 월드 xy. 구역 값과 같은 출처를 쓴다."""
+            """벨트 끝의 월드 xy. 구역 값과 같은 출처를 쓴다(병원: zones 의 pharmacy.belt_end)."""
+            if layout.get("hospital"):
+                return tuple(layout["hospital"]["belt_end"][:2])
             return (1.35 + args.belt_length, args.belt_start[1])
 
         def pouch_speed(obj):
@@ -1382,6 +1703,8 @@ def run(args):
                 pose = (layout["zones"] or {}).get(f"{zone}/cabinet")
                 if pose is None:
                     continue
+                if layout.get("hospital"):  # 병원: 그 침상 협탁의 bbox 크기(앵커 JSON)
+                    size = layout["hospital"]["cabinet_sizes"].get(f"{zone}/cabinet", roomlib.WARD["cabinet_size"])
                 found = ""
                 for index, order_id in sorted(pool.in_use.items()):
                     position, _quat = pool_objects[index].get_world_pose()
@@ -1485,11 +1808,26 @@ def run(args):
 
         def spawn_pouch(order_id):
             index = state["spawned"]
-            rng = pouch.spawn_rng(args.seed, state["epoch"], index)
-            along, lateral, yaw = pouch.sample_spawn(rng, args.spawn_along, args.spawn_lateral, args.spawn_yaw)
-            up = args.pouch_size[2] / 2.0 + args.spawn_drop
-            position = pouch.belt_to_world(args.belt_start, args.belt_yaw, along, lateral, up)
-            world_yaw = args.belt_yaw + yaw
+            if conveyor is not None and args.pouch_at_end:
+                # S3·S4 단독(재범 9/23): A1 끝 롤러 위에 바로 놓는다. belt_end 는 출구 가장자리·롤러 윗면이다
+                # (zones.hospital.yaml). 봉투 반 길이 + 여유만큼 안쪽에 놓고, 돌고 있는 롤러가 가장자리로 민다
+                # (탐침 02 가 그렇게 섰다). 봉투 긴 변을 나가는 방향에 맞춘다. 자리는 임시값이다.
+                position, world_yaw = pouch_at_end_pose(layout["hospital"]["belt_end"], args.pouch_size,
+                                                        args.spawn_drop)
+                along = lateral = yaw = 0.0
+            elif conveyor is not None:
+                # 병원: 잰 출발점(봉투 중심) + 작은 흔들기(추정값, hospital_conveyor.SPAWN_JITTER_*).
+                # 난수는 pouch.spawn_rng 와 같은 (seed, epoch, index) 규칙이다.
+                position, world_yaw = hconv.spawn_pose(args.seed, state["epoch"], index)
+                along = position[0] - hconv.SPAWN[0]
+                lateral = position[1] - hconv.SPAWN[1]
+                yaw = world_yaw
+            else:
+                rng = pouch.spawn_rng(args.seed, state["epoch"], index)
+                along, lateral, yaw = pouch.sample_spawn(rng, args.spawn_along, args.spawn_lateral, args.spawn_yaw)
+                up = args.pouch_size[2] / 2.0 + args.spawn_drop
+                position = pouch.belt_to_world(args.belt_start, args.belt_yaw, along, lateral, up)
+                world_yaw = args.belt_yaw + yaw
             slot = pool.acquire(order_id)  # dispense() checked pool.free first
             state["speed_checked"] = False
             state["belt_speed_check"] = None
@@ -1535,6 +1873,9 @@ def run(args):
                 state["obs_mode"] = obslib.MODE_SIM_SENSOR
                 pouch_motion.reset()
                 model.accept(request_id, order_id, sim_now())
+                if conveyor is not None and conveyor.terminal_held:
+                    conveyor.run()                      # 앞 봉투 때 잡은 끝 롤러를 놓는다
+                    log("hospital_conveyor terminal released (dispense)")
                 spawn_pouch(order_id)
                 set_belt(args.belt_speed)
                 emit(beltlib.DISPENSED)
@@ -1548,15 +1889,28 @@ def run(args):
             obj = state["pouch"]
             frame, speed = None, 0.0
             if obj is not None:
-                position = tuple(map(float, obj.get_world_pose()[0]))
+                pose = obj.get_world_pose()
+                position = tuple(map(float, pose[0]))
                 velocity = obj.get_linear_velocity()
                 speed = float(np.linalg.norm(velocity)) if velocity is not None else 0.0
                 if velocity is None and args.belt_fail_closed:
                     speed = None  # not a settle sample (contract 11.1); the default above counts it as stopped (R1)
-                top = (args.belt_start[0], args.belt_start[1], args.belt_start[2])
-                frame = beltlib.belt_frame(position, top, args.belt_yaw)
-                frame = (frame[0], frame[1], frame[2] - args.pouch_size[2] / 2.0)
-                if (model.running and velocity is not None and not state.get("speed_checked")
+                if conveyor is not None:
+                    # 병원 경로 벨트: belt_frame 이 없다(트랙 여럿). 봉투 월드 자세를 그대로 준다.
+                    frame = beltlib.route_point(position, tuple(map(float, pose[1])))
+                    if not conveyor.terminal_held:
+                        near = beltlib.terminal_status(position, tuple(map(float, pose[1])), args.pouch_size,
+                                                       model.terminal, model.direction,
+                                                       HOSPITAL_TERMINAL_HOLD_MARGIN, model.height_tolerance)
+                        if near["reached"] and conveyor.hold_terminal():
+                            log(f"hospital_conveyor terminal held order_id={model.order_id} frame={frame} "
+                                f"edge_gap_m={near.get('edge_gap_m')} margin={HOSPITAL_TERMINAL_HOLD_MARGIN}")
+                else:
+                    top = (args.belt_start[0], args.belt_start[1], args.belt_start[2])
+                    frame = beltlib.belt_frame(position, top, args.belt_yaw)
+                    frame = (frame[0], frame[1], frame[2] - args.pouch_size[2] / 2.0)
+                if (model.speed_sampling and model.running and velocity is not None
+                        and not state.get("speed_checked")
                         and beltlib.speed_sample_due(frame[0], args.belt_length)):
                     state["speed_checked"] = True
                     along = beltlib.speed_along(tuple(map(float, velocity)), args.belt_yaw)
@@ -1612,6 +1966,17 @@ def run(args):
             for name in events:
                 if name == beltlib.POUCH_AT_END:
                     state["at_end_time"] = sim_now()
+                    if conveyor is not None and frame is not None:
+                        # I1 판정 줄: 봉투가 선 자리와 끝 판정 값. 잰 회차(#240)는 (-8.295, 5.036), 34.58 sim s 였다.
+                        status = model.end_status(frame)
+                        end = belt_end_xy()
+                        log(f"hospital pouch_at_end order_id={model.order_id} "
+                            f"xyz={common.format_values(frame[:3])} edge_gap_m={status['edge_gap_m']:.4f} "
+                            f"bottom_gap_m={status['bottom_gap_m']:.4f} "
+                            f"belt_end_dist_m={math.dist(frame[:2], end):.4f} "
+                            f"in_sensor_zone={sensorlib.in_belt_end(frame[:3], end)} "
+                            f"sim_s_since_dispense={sim_now() - model.dispensed_at:.2f} "
+                            f"measured_ref=(-8.295,5.036)@34.58s")
                     check = state.get("belt_speed_check")
                     emit(name, beltlib.at_end_detail(*check) if check else "")
                 else:
@@ -1863,7 +2228,7 @@ def run(args):
                     candidates = dict(canisters)
                 ros_refill = {"grip": SingleXFormPrim(prim_path=links[args.grip_link], name="ros_grip"),
                               "candidates": candidates, "held": None, "local": None, "closed": False,
-                              "pending": {}, "last_release": None}
+                              "pending": {}, "last_release": None, "faces_synced": None}
                 arm["ros_refill"] = ros_refill
                 log(f"refill_ros on scene={args.scene} canisters={len(candidates)} "
                     f"first={next(iter(candidates.values()))[0]} grip_link={args.grip_link} "
@@ -1918,7 +2283,14 @@ def run(args):
                 ros_refill_follow()
             if canister_faces is not None:
                 # 움직이는 약통의 QR 면: 잡힌 것과 놓여서 되돌아가기를 기다리는 것(떨어지는 중일 수 있다).
-                for key in [ros_refill["held"], *ros_refill["pending"]]:
+                # 선 약통도 CANISTER_FACE_SYNC_S 마다 실제 자세로 맞춘다 — 칸 기준 자리(canister_home)와
+                # 물리로 가라앉은 자리가 다르면 스티커가 몸통에서 어긋난다(재범 9/23 화면).
+                keys = [ros_refill["held"], *ros_refill["pending"]]
+                synced = ros_refill.get("faces_synced")
+                if synced is None or sim_now() - synced >= CANISTER_FACE_SYNC_S:
+                    ros_refill["faces_synced"] = sim_now()
+                    keys = list(ros_refill["candidates"])
+                for key in keys:
                     if key is not None:
                         xyz, quat = ros_refill["candidates"][key][1].get_world_pose()
                         canister_faces.follow(key, tuple(map(float, xyz)), tuple(map(float, quat)))
@@ -1954,7 +2326,8 @@ def run(args):
             absent = set(ros_refill.get("pending", {}))
             if ros_refill.get("held") is not None:
                 absent.add(ros_refill["held"])
-            present = {cell_id: cell_id not in absent for cell_id in layout["v2"]["cells"]}
+            present = {cell_id: (stock_present is None or stock_present.get(cell_id, True))
+                       and cell_id not in absent for cell_id in layout["v2"]["cells"]}
             message = layout_v2.inventory(layout["v2"]["cells"], present, layout["v2"]["targets"],
                                           layout["v2"]["obstacles"], ros_refill.get("last_release"),
                                           bridge.stamp(sim_clock["last"]),
@@ -2417,11 +2790,42 @@ def run(args):
                 if seq_now.index < len(demo_now["plan"]):
                     refill_label = f"{demo_now['plan'][seq_now.index][0]}/{seq_now.mode}"
             trace.next_tick(f"sim={sim_clock['last']:.2f} refill={refill_label} belt_occupied={model.occupied}")
+            if conveyor is not None:
+                # Play 뒤 첫 스텝에서 잰 표면 속도가 0 으로 돌아갔다(9/23 cc55ca7). 무엇이 쓰는지 모르니
+                # 매 틱 맞춰 둔다. 다시 쓴 수를 세어 앞 세 번과 주기마다 남긴다 — 계속 다시 쓰는데도
+                # 봉투가 안 가면 USD 쓰기가 PhysX 에 안 닿는다는 뜻이다(그때는 다른 길을 본다).
+                rewritten = conveyor.reassert()
+                if rewritten:
+                    state["belt_rewrites"] = state.get("belt_rewrites", 0) + 1
+                    if state["belt_rewrites"] <= 3 or belt_rewrite_log.hit():
+                        log(f"hospital_conveyor reassert bodies={rewritten} "
+                            f"times={state['belt_rewrites']} terminal={conveyor.readback()} "
+                            f"sim_s={sim_now():.2f}")
             if qr_faces:
-                trace.mark(f"qr_faces.set_world_pose(n={len(qr_faces)})")
-            for index, face in enumerate(qr_faces):  # QR quads follow their pouches (no nesting under the Cube gprim)
-                position, orientation = pool_objects[index].get_world_pose()
-                face.set_world_pose(position=position, orientation=orientation)
+                # QR 면은 봉투를 따라간다(Cube gprim 아래에 넣지 않는다). 주차된 봉투는 안 움직이므로
+                # **쓰는 중인 봉투 + 방금 빠진 봉투**만, 그 중에서도 자세가 바뀐 것만 쓴다.
+                # 최적화 9/23: 이 루프가 60 s py-spy 표본의 16 %(485/2950)였다. set_world_pose 가 USD 를
+                # 쓸 때마다 Property 창 `_on_usd_changed` 도 같이 돈다. 쓰기를 한 블록으로 묶어 알림도 한 번이다.
+                # 방금 빠진 봉투를 한 틱 더 보는 것은 주차 자리로 텔레포트한 자세를 면이 따라가야 해서다 —
+                # 안 그러면 면이 옛 자리에 남는다.
+                live = {index for index in pool.in_use if index < len(qr_faces)}
+                moving = []
+                for index in sorted(live | qr_following):
+                    position, orientation = pool_objects[index].get_world_pose()
+                    last = qr_written.get(index)
+                    if last is not None and _same_pose(last, (position, orientation)):
+                        continue
+                    moving.append((index, position, orientation))
+                trace.mark(f"qr_faces.set_world_pose(n={len(moving)}/{len(live | qr_following)})")
+                if moving:
+                    from pxr import Sdf
+
+                    with Sdf.ChangeBlock():
+                        for index, position, orientation in moving:
+                            qr_faces[index].set_world_pose(position=position, orientation=orientation)
+                    for index, position, orientation in moving:
+                        qr_written[index] = (position, orientation)
+                qr_following = live
             if ros is not None:
                 ros.spin_once()
                 handle_ros()

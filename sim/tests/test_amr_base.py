@@ -1086,3 +1086,65 @@ class PlacedMeansResting(unittest.TestCase):
         from p3sim import layout as L
 
         self.assertGreater(0.05, L.TRAY["slot_accept"][2] / 2.0)
+
+
+class PoseReaderMadeOnce(unittest.TestCase):
+    """9/23 5a59776 py-spy: `slots_in_world` 가 부를 때마다 `SingleXFormPrim` 을 새로 만들어 루프 샘플의 16% 였다.
+    경로마다 한 번만 만들고, 읽기가 실패하면 버려서 다음에 새로 만든다."""
+
+    def setUp(self):
+        import types
+
+        made = self.made = []
+        poses = self.poses = {}
+
+        class FakeXForm:
+            def __init__(self, prim_path, name):
+                made.append(prim_path)
+                self.path = prim_path
+
+            def get_world_pose(self):
+                pose = poses[self.path]
+                if isinstance(pose, Exception):
+                    raise pose
+                return pose
+
+        prims = types.ModuleType("isaacsim.core.prims")
+        prims.SingleXFormPrim = FakeXForm
+        self._saved = {k: sys.modules.get(k) for k in ("isaacsim", "isaacsim.core", "isaacsim.core.prims")}
+        sys.modules.update({"isaacsim": types.ModuleType("isaacsim"),
+                            "isaacsim.core": types.ModuleType("isaacsim.core"), "isaacsim.core.prims": prims})
+        self.runtime = A.Runtime(None, "/Amr", (0.0, 0.0), log=lambda _text: None)
+        self.base = f"/Amr/{A.DECK_PARENT_LINK}"
+        self.arm = f"{self.base}/{A.ARM_BASE_FRAME}"
+
+    def tearDown(self):
+        for key, value in self._saved.items():
+            if value is None:
+                sys.modules.pop(key, None)
+            else:
+                sys.modules[key] = value
+
+    def test_one_reader_per_path(self):
+        self.poses[self.base] = ((1.0, 2.0, 0.1), (1.0, 0.0, 0.0, 0.0))
+        self.poses[self.arm] = ((1.0, 2.0, 0.5), (1.0, 0.0, 0.0, 0.0))
+        for _ in range(5):
+            self.runtime.slots_in_world([(0.1, 0.0, 0.2)])
+            self.runtime.world_to_arm_base((1.5, 2.0, 0.5))
+        self.assertEqual([self.base, self.arm], self.made)
+
+    def test_reads_the_current_pose_every_call(self):
+        self.poses[self.base] = ((1.0, 2.0, 0.1), (1.0, 0.0, 0.0, 0.0))
+        first = self.runtime.slots_in_world([(0.1, 0.0, 0.2)])
+        yaw = math.pi / 2.0
+        self.poses[self.base] = ((3.0, 4.0, 0.1), (math.cos(yaw / 2.0), 0.0, 0.0, math.sin(yaw / 2.0)))
+        second = self.runtime.slots_in_world([(0.1, 0.0, 0.2)])
+        self.assertEqual((1.1, 2.0), tuple(round(v, 6) for v in first[0][:2]))
+        self.assertEqual((3.0, 4.1), tuple(round(v, 6) for v in second[0][:2]))
+
+    def test_a_failed_read_makes_a_new_reader_next_time(self):
+        self.poses[self.arm] = RuntimeError("prim gone")
+        self.assertIsNone(self.runtime.world_to_arm_base((0.0, 0.0, 0.0)))
+        self.poses[self.arm] = ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0))
+        self.assertEqual((1.0, 0.0, 0.0), self.runtime.world_to_arm_base((1.0, 0.0, 0.0)))
+        self.assertEqual([self.arm, self.arm], self.made)

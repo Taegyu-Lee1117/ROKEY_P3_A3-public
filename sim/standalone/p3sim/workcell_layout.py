@@ -5,6 +5,7 @@ No IK, joint streaming, attachment, inventory protocol, or speed implementation.
 import hashlib
 import json
 import math
+import random
 from pathlib import Path
 
 from . import layout, layout_v2
@@ -161,6 +162,45 @@ def room(args, data):
     return {'boxes': rails, 'cells': {}, 'inlets': {}, 'belt_start': args.belt_start,
             'v2': {'cells': data['cells'], 'targets': data['targets'], 'obstacles': data['obstacles']},
             'zones': None, 'full_loop': None}
+
+
+def shuffled_stock(cells, seed, empty=0):
+    """시드로 섞은 **초기 재고**. 칸의 자리·접근 방향은 그대로 두고 약통 종류와 빈 칸만 정한다.
+
+    잰 배치는 선반마다 왼쪽이 원통, 오른쪽이 모듈로 고정이라 약통이 줄 맞춰 서 있다(재범 9/23). 여기서
+    섞되 **종류의 개수는 그대로 둔다**(원통 아홉·모듈 아홉) — 팔이 두 품목을 다 찾을 수 있어야 한다.
+    빈 칸도 한 종류를 통째로 비우지 않는다. 같은 시드·같은 입력이면 같은 배치다.
+
+    반환은 `(cells, present)` 한 벌이다. 스테이지가 이 한 벌로 약통을 세우고, QR 면을 붙이고,
+    `/m0609/shelf/inventory` 를 낸다 — 팔이 고르는 출처와 화면에 선 약통이 같은 곳에서 나온다.
+    """
+    order = sorted(cells)
+    kinds = sorted(cell['type'] for cell in cells.values())
+    shape = {}
+    for cell in cells.values():
+        shape.setdefault(cell['type'], (cell['size'], cell['height']))
+    rng = random.Random(int(seed))
+    rng.shuffle(kinds)
+    out = {}
+    for cell_id, kind in zip(order, kinds, strict=True):
+        cell = dict(cells[cell_id])
+        size, height = shape[kind]
+        cell.update(type=kind, size=dict(size), height=height)
+        out[cell_id] = cell
+    present = dict.fromkeys(order, True)
+    empty = int(empty)
+    if empty > 0:
+        by_kind = {}
+        for cell_id in order:
+            by_kind.setdefault(out[cell_id]['type'], []).append(cell_id)
+        pool = []
+        for _kind, ids in sorted(by_kind.items()):
+            keep = rng.choice(ids)          # 종류마다 한 칸은 반드시 남긴다
+            pool += [c for c in ids if c != keep]
+        rng.shuffle(pool)
+        for cell_id in pool[:empty]:
+            present[cell_id] = False
+    return out, present
 
 
 def inventory_for_planning(data):

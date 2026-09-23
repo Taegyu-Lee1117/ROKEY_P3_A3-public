@@ -164,6 +164,9 @@ class OrchestratorNode(Node):
         # AMR 상판에 실을 수 있는 봉투 수. 자리가 없으면 그 주문은 deck_full 로 닫는다.
         # 기본 5 는 칸막이 다섯이던 상판이고, 통짜 트레이는 셋이다(시뮬 #445). 장면마다 다르다.
         self.declare_parameter('deck_slots', 5)
+        # 조제 뒤 봉투가 벨트 끝에 닿기를 기다리는 시한(sim s). 빈월드 벨트는 몇 초지만, 병원 씬 컨베이어는
+        # 스폰에서 A1 롤러 끝까지 약 35 s 다(실습38 probe06 34.567 s) — 기본 20 이면 병원에서는 ABORT 가 확정이다.
+        self.declare_parameter('belt_timeout_s', 20.0)
         self._robot_id = str(self.get_parameter('robot_id').value or DEFAULT_ROBOT_ID)
 
         self._pool_path = self.get_parameter('order_pool_file').value or share_config('order_pool.yaml')
@@ -201,7 +204,8 @@ class OrchestratorNode(Node):
                 cancel_wait_s=float(self.get_parameter('cancel_wait_s').value),
                 reset_timeout_s=float(self.get_parameter('reset_timeout_s').value),
                 observation_guard=bool(self.get_parameter('observation_guard').value),
-                deck_slots=int(self.get_parameter('deck_slots').value)),
+                deck_slots=int(self.get_parameter('deck_slots').value),
+                belt_timeout_s=float(self.get_parameter('belt_timeout_s').value)),
             inventory=load_inventory(read_yaml(self._dispenser_path)),
             patient_beds={order.patient_id: order.bed for order in self._pool.values()})
 

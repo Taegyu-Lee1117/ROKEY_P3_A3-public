@@ -49,6 +49,11 @@ TURN_RADIUS = math.hypot(BODY_LENGTH / 2 + RISER_OVERHANG, BODY_WIDTH / 2)
 ARM_X = amr_base.ARM_MOUNT_LOCAL[0]
 #: 적재: 목표가 팔 밑동 기준 로컬 (-0.45, +0.05) — 빈월드 LOAD_OFFSET(0.45 + 0.35, -0.05) 의 뜻을 뒤집은 것.
 LOAD_TARGET_LOCAL = (-0.45, 0.05)
+#: 병원 적재(`load`): 봉투(A1 끝 롤러, pharmacy.belt_end)가 팔 밑동 기준 **왼쪽(+y)** 0.45 에 오게 선다(재범 9/23:
+#: 집기·내려놓기는 차체 좌우가 1순위, 앞뒤는 후순위). 0.45 는 빈월드 벨트 픽의 밑동↔목표 수평 거리(LOAD_OFFSET 의
+#: 0.45, 아래 REACH_MAX_LOAD 주석)를 그대로 옆으로 돌린 것이다. 오른쪽(−y)은 트레이라 쓰지 않는다.
+#: `dock_1` 은 출발·대기 자리라 그대로 둔다(demo_v2 P3_AMR_START·런북이 그 자리를 쓴다).
+LOAD_SIDE_TARGET_LOCAL = (0.0, 0.45)
 #: 보관함: 목표가 팔 밑동 기준 로컬 왼쪽(+y) 0.65 — 빈월드 병상 자세(팔 밑동이 보관함 x 에, 보관함은 옆)와 같은 뜻.
 #: 오른쪽(−y)은 트레이(DECK_LOCAL_CENTRE y −0.30)라 쓰지 않는다.
 CABINET_TARGET_LOCAL = (0.0, 0.65)
@@ -298,16 +303,25 @@ def zone_poses(grid, anchors):
         found = choose_pose(grid, target, LOAD_TARGET_LOCAL, (-math.pi / 2,), push_axis=0, reach_max=REACH_MAX_LOAD)
         out[zone] = {"pose": found and found[:3], "reach": found and found[3], "cabinet": None,
                      "note": f"PDF {label}, 창구 받침 {shelf['prim'].rsplit('/', 1)[-1]}"}
-    out["load"] = dict(out[DOCK_ZONE[LOAD_OUTLET]], note=f"결정 ② 기본값: 창구 1(PDF {LOAD_OUTLET})과 같은 자리")
+    belt_end = pharmacy_frames()["belt_end"]
+    found = choose_pose(grid, belt_end[:2], LOAD_SIDE_TARGET_LOCAL, (0.0, math.pi, math.pi / 2, -math.pi / 2),
+                        push_axis=1, reach_max=REACH_MAX_LOAD)
+    out["load"] = {"pose": found and found[:3], "reach": found and found[3], "cabinet": None,
+                   "note": f"창구 1(PDF {LOAD_OUTLET}) 끝 롤러 — 봉투가 팔 밑동 왼쪽(차체 옆)에 온다"}
     for label, zone in BED_ZONE.items():
         table = anchors["bedside_tables"][label] or virtual_table(anchors, label)
         target = (table["center"][0], table["center"][1])
         found = None
+        side = None   # (가) 옆 후보가 하나라도 있으면 (나) 뒤 후보는 쓰지 않는다(재범 9/23: 좌우 1순위, 앞뒤 후순위)
         for yaw in all_yaws:
             # (가) 협탁을 몸체 왼쪽(+y 로컬)에 둔다 — 빈월드 병상 자세와 같은 뜻.
             half = _table_half_extent(table, yaw, lateral=True)
             lateral = half + STOP_CLEARANCE + BODY_WIDTH / 2 + 0.005
             cands = [choose_pose(grid, target, (0.0, lateral), (yaw,), push_axis=1, reach_max=REACH_MAX_CABINET)]
+            if cands[0]:
+                key = (approach_point(grid, cands[0][:3]) is None, cands[0][3])
+                if side is None or key < side[0]:
+                    side = (key, cands[0])
             # (나) 협탁을 몸체 뒤(−x 로컬, 팔 쪽)에 둔다 — 빈월드 적재 자세와 같은 뜻.
             #     병상 사이 좁은 틈에 뒤로 들어간다.
             half = _table_half_extent(table, yaw, lateral=False)
@@ -320,7 +334,7 @@ def zone_poses(grid, anchors):
                 key = (approach_point(grid, cand[:3]) is None, cand[3])
                 if found is None or key < found[0]:
                     found = (key, cand)
-        found = found and found[1]
+        found = side[1] if side else (found and found[1])
         note = f"PDF {label}"
         if "virtual_of" in table:
             note += (f", 협탁 없음 → {table['virtual_of']} 와 같은 상대 자리의 가상 보관함"
@@ -531,6 +545,11 @@ ZONES_HEADER = (
     "#",
     "# 사람 결정 전 기본값: ① D1–D4 → bed_a1–a4, D5–D10 → bed_b1–b6 ② load = 창구 1(A1) 자리",
     "#   ③ 병실 입구 C1·C2 는 zone 이 아니라 경로 경유점. bed_a3(D3)은 협탁이 없어 가상 보관함이다.",
+    "#",
+    "# pharmacy.belt_end(작전 9/23 확정): 창구 A1 끝 롤러 ConveyorTrack_02/Rollers_01 윗면의 출구 쪽 끝 중심.",
+    "#   x = Rollers_01 bbox x 중심, y = bbox min y(봉투가 −y 로 나간다), z = bbox max z(윗면),",
+    "#   yaw −90°(x = 진행 방향). bbox 는 master02 참조 탐침 결과의 terminal_surface(#240)다.",
+    "#   잰 값이고 hospital_nav.A1_TERMINAL_SURFACE 에 있다.",
     "# 고르는 법: launch 인자나 P3_ZONES 로 이 파일의 절대 경로를 준다. 기본 zones.yaml 은 그대로다.",
     "",
 )
@@ -546,6 +565,40 @@ ROUTES_HEADER = (
     "# `waypoints: []` 는 \"곧장 가도 된다고 따져 봤다\" 는 뜻이다(적재=창구 1 과 dock_1 은 같은 자리).",
     "",
 )
+
+
+#: 창구 A1 끝 롤러(`/World/Conveyor/ConveyorTrack_02/Rollers_01`)의 월드 상자(m). **잰 값이다**: master02 참조 탐침
+#: 결과의 terminal_surface(#240 5790540704, 렌더 기하 AABB). 두께 0.029 m 의 얇은 윗면이다.
+A1_TERMINAL_SURFACE = {"min": (-8.4195, 4.9644, 0.3557), "max": (-7.9679, 5.9293, 0.3847)}
+#: 끝 롤러에서 봉투가 나가는 방향 −y(잰 회차의 terminal_direction). 프레임 x 가 이 방향이라 yaw = −90°.
+A1_TERMINAL_YAW = -math.pi / 2
+#: pharmacy 프레임은 zone 보다 한 자리 더 둔다(0.1 mm). 준 값(작전 9/23)을 그대로 남기려고.
+PHARMACY_PLACES = 4
+
+
+def pharmacy_frames(surface=A1_TERMINAL_SURFACE, yaw=A1_TERMINAL_YAW):
+    """계약 3절 `pharmacy/*` 고정 프레임 {이름: (x, y, z, yaw)}. 병원은 `belt_end` 하나다(작전 9/23 확정).
+
+    belt_end = 벨트 윗면·중심선의 끝점, 프레임 x = 진행 방향. 끝 롤러가 −y 로 나가므로
+    x = 상자 x 중심, y = 상자 **min y**(출구 쪽 끝), z = 상자 **max z**(윗면)다. 봉투가 실제로 선 자리
+    (-8.295, 5.036, 0.389, #240)와는 xy 0.124 m 떨어진다 — 참값 센서 반경(truth_sensors.BELT_END_RADIUS 0.25) 안이다.
+    """
+    lo, hi = surface["min"], surface["max"]
+    return {"belt_end": ((lo[0] + hi[0]) / 2.0, lo[1], hi[2], yaw)}
+
+
+def cabinet_sizes(anchors):
+    """{`<zone>/cabinet`: (x 폭, y 폭)} — 협탁 앵커 bbox(월드 축)의 가로·세로.
+
+    협탁이 없는 병상은 virtual_table 의 크기다.
+
+    스테이지의 보관함 참값(truth_sensors.in_cabinet)이 월드 축 반폭으로 보므로 월드 축 폭을 그대로 준다.
+    """
+    out = {}
+    for label, zone in BED_ZONE.items():
+        table = anchors["bedside_tables"].get(label) or virtual_table(anchors, label)
+        out[f"{zone}/cabinet"] = (table["max"][0] - table["min"][0], table["max"][1] - table["min"][1])
+    return out
 
 
 def zones_doc(poses):
@@ -565,7 +618,10 @@ def zones_doc(poses):
             e["cabinet"] = {"x": _round(cx), "y": _round(cy), "z": _round(cz), "yaw": 0.0}
             e["tag"] = {"x": _round(cx), "y": _round(cy), "z": _round(cz + TAG_ABOVE_CABINET), "yaw": 0.0}
         zones[name] = e
-    return {"frame": "map", "zones": zones}
+    fixed = {name: {"x": round(x, PHARMACY_PLACES) + 0.0, "y": round(y, PHARMACY_PLACES) + 0.0,
+                    "z": round(z, PHARMACY_PLACES) + 0.0, "yaw": round(yaw, PHARMACY_PLACES) + 0.0}
+             for name, (x, y, z, yaw) in pharmacy_frames().items()}
+    return {"frame": "map", "zones": zones, "pharmacy": fixed}
 
 
 def zones_yaml_text(doc):
@@ -578,6 +634,11 @@ def zones_yaml_text(doc):
                 lines += [f"      {k}: {v}" for k, v in value.items()]
             else:
                 lines.append(f"    {key}: {value}")
+    if doc.get("pharmacy"):
+        lines.append("pharmacy:")
+        for name, pose in doc["pharmacy"].items():
+            lines.append(f"  {name}:")
+            lines += [f"    {k}: {v}" for k, v in pose.items()]
     return "\n".join(lines) + "\n"
 
 

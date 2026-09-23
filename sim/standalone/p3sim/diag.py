@@ -166,14 +166,19 @@ class ContactPairLog:
         return self.counts.get(tuple(sorted((a, b))), 0)
 
 
-def watch_contacts(stage, body_paths, log, now_s, ignore_inside=None, every_s=2.0):
+def watch_contacts(stage, body_paths, log, now_s, ignore_inside=None, every_s=2.0, thresholds=None):
     """PhysX contact reports for body_paths (robot links, rail carriages, held canister): log who touched whom.
 
     재범 실습1 P2 ("the robot is pushed by some pillar"): names the prim instead of guessing from coordinates. Uses
     PhysxSchema.PhysxContactReportAPI (threshold 0) applied before the first play, and
     omni.physx get_physx_simulation_interface().subscribe_contact_report_events (as in Isaac's proximity/contact
     sensors). Pairs where both prims are under ignore_inside (the robot's own links) are skipped. Returns the
-    subscription (keep it alive) or None."""
+    subscription (keep it alive) or None.
+
+    `thresholds` maps a body path to its report threshold in newtons; everything else stays at 0 (report every
+    contact). A body that is **always resting on something** needs a threshold above its own weight, or PhysX
+    reports the resting pair every step: 9/23 병원 한 바퀴에서 약통 18개가 선반에 얹혀 있어
+    `getMaterialFromInternalFaceIndex` 경고가 419,292 줄 나고 rtf 가 0.34 로 떨어졌다."""
     try:
         from omni.physx import get_physx_simulation_interface
         from omni.physx.bindings._physx import ContactEventType
@@ -186,7 +191,8 @@ def watch_contacts(stage, body_paths, log, now_s, ignore_inside=None, every_s=2.
         prim = stage.GetPrimAtPath(path)
         if not prim.IsValid() or prim.IsInstanceProxy():
             continue
-        PhysxSchema.PhysxContactReportAPI.Apply(prim).CreateThresholdAttr().Set(0.0)
+        PhysxSchema.PhysxContactReportAPI.Apply(prim).CreateThresholdAttr().Set(
+            float((thresholds or {}).get(path, 0.0)))
         applied += 1
     offsets = {}
     try:

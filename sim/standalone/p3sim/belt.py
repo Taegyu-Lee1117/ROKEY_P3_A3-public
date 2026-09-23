@@ -176,6 +176,8 @@ class BeltModel:
                     events.append(POUCH_AT_END)
             else:
                 self.slow_since = None
+        elif not self.at_end:
+            self.slow_since = None      # 끝 구역을 벗어나면 "끊김 없이" 가 깨진다. 다시 들어오면 새로 잰다
         if (not self.at_end and not self.timeout_reported and self.dispensed_at is not None
                 and now_s - self.dispensed_at > self.at_end_timeout_s):
             self.timeout_reported = True
@@ -225,7 +227,9 @@ class RouteBeltModel(BeltModel):
 
     tracks: 트랙 윗면 AABB 목록 [{"min": xyz, "max": xyz}]. terminal: 끝 롤러 윗면 AABB(같은 모양).
     on_belt  = 봉투 중심 xy 가 트랙(또는 끝 롤러) 하나의 xy 안(xy_margin 여유)이고,
-               봉투 바닥이 그 트랙 윗면에서 -0.02 ~ on_belt_height 사이다(BeltModel 과 같은 높이 띠).
+               z_band "top"(기본): 봉투 바닥이 그 트랙 윗면에서 -0.02 ~ on_belt_height 사이다(BeltModel 과 같은 띠).
+               z_band "span": 봉투 바닥이 그 트랙 상자 아래면 -0.02 ~ 윗면 + on_belt_height 사이다. 경사로처럼
+               상자가 높이로 긴 트랙에서 "윗면" 이 봉투 자리가 아닐 때 쓴다(병원 씬, #527 H2).
     in_end_zone = conveyor_end.terminal_status(...)['reached'] — 봉투 전체가 끝 롤러 위이고 앞 끝이 출구에서
                edge_margin 안이다. 값은 전부 회차 입력이다(계약 합격선이 아니다).
     속도 표본(speed_sample_due)은 없다: speed_sampling = False. 스테이지가 이것을 보고 건너뛴다.
@@ -235,7 +239,7 @@ class RouteBeltModel(BeltModel):
 
     def __init__(self, tracks, terminal, direction, pouch_size, edge_margin=0.03, height_tolerance=0.02,
                  settle_speed=0.01, settle_time_s=0.3, at_end_timeout_s=20.0, on_belt_height=0.05,
-                 fail_closed=False, xy_margin=0.02):
+                 fail_closed=False, xy_margin=0.02, z_band="top"):
         tracks = [{"min": list(t["min"]), "max": list(t["max"])} for t in tracks]
         if not tracks:
             raise ValueError("트랙이 하나 이상 있어야 한다")
@@ -255,7 +259,10 @@ class RouteBeltModel(BeltModel):
         self.pouch_size = tuple(float(v) for v in pouch_size)
         self.edge_margin = edge_margin
         self.height_tolerance = height_tolerance
+        if z_band not in ("top", "span"):
+            raise ValueError("z_band 는 top 또는 span 이다")
         self.xy_margin = xy_margin
+        self.z_band = z_band
         self.settle_speed = settle_speed
         self.settle_time_s = settle_time_s
         self.at_end_timeout_s = at_end_timeout_s
@@ -273,8 +280,12 @@ class RouteBeltModel(BeltModel):
         m = self.xy_margin
         for box in (*self.tracks, self.terminal):
             lo, hi = box["min"], box["max"]
-            if (lo[0] - m <= position[0] <= hi[0] + m and lo[1] - m <= position[1] <= hi[1] + m
-                    and -0.02 <= bottom - hi[2] <= self.on_belt_height):
+            if not (lo[0] - m <= position[0] <= hi[0] + m and lo[1] - m <= position[1] <= hi[1] + m):
+                continue
+            if self.z_band == "span":
+                if lo[2] - 0.02 <= bottom <= hi[2] + self.on_belt_height:
+                    return True
+            elif -0.02 <= bottom - hi[2] <= self.on_belt_height:
                 return True
         return False
 

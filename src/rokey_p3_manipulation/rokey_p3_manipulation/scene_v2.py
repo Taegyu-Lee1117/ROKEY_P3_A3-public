@@ -71,7 +71,16 @@ DEFAULT_PARAMS = Params(approach=0.20, lift=0.03, cylinder_grip=0.02, module_gri
                         rail_pick=((0.50, -0.15, 0.30), (0.50, 0.15, 0.30), (0.45, 0.15, 0.30), (0.45, -0.15, 0.30),
                                    (0.40, 0.15, 0.35), (0.40, -0.15, 0.35)),
                         # 원형은 (공구 yaw, 후보). 세운 원통이라 yaw(월드 z 축, 0 = 공구가 +y)에 무관하다.
-                        rail_round=((-math.pi / 4, (0.40, 0.0, 0.35)), (-math.pi / 4, (0.45, 0.0, 0.30))),
+                        # 앞 둘은 빈월드에서 쓰던 값이고, 뒤 넷(yaw 0)은 병원에서 더한 것이다. 병원 기준
+                        # 투입구는 실습37 자리보다 −x 0.30·+y 0.10 안쪽이라(#496 결정: 투입구를 옮기지 않는다)
+                        # 앞 둘로는 원통 칸 아홉이 전부 `넣기(round)` 에서 떨어졌다(9/23 회차, 9/18칸).
+                        # 오프라인 전수 확인: 기준 자리에서 앞 둘은 불통과, yaw 0 을 더하면 통과한다.
+                        # 뽑히는 것은 `(0.0, (0.40, 0.0, 0.35))` 이고 레일 (-4.75, -0.035, 0.41),
+                        # 여유 0.011 m, 한계까지 0.065 m 다 — 후보 432개 격자의 답과 같다.
+                        # 형상을 건드리지 않는 **경로** 수정이다(재범 9/22: 경로가 실패하면 형상을 유지한 채 고친다).
+                        rail_round=((-math.pi / 4, (0.40, 0.0, 0.35)), (-math.pi / 4, (0.45, 0.0, 0.30)),
+                                    (0.0, (0.40, 0.0, 0.35)), (0.0, (0.45, 0.0, 0.30)),
+                                    (0.0, (0.40, 0.0, 0.30)), (0.0, (0.45, 0.0, 0.35))),
                         rail_module=((0.35, 0.15, 0.30), (0.35, -0.15, 0.30)),
                         rail_limit_margin=0.05, min_reach=0.40, max_rail_tries=8)
 #: 레일 자세 고르기 방식. `FIRST_FEASIBLE` 이 지금 동작이고 기본값이다(도달이 짧은 후보부터 시험해 처음
@@ -656,6 +665,25 @@ class PlanCache:
     def put(self, scene, cell, entry):
         if scene_signature(scene) == self._signature:
             self._plans[cell.cell_id] = (cell_key(cell), entry)
+
+    def load_plans(self, scene, plans):
+        """파일에서 읽은 {칸: (cell_key, PlanEntry)} 를 넣는다. (넣은 수, 칸 수).
+
+        지금 장면의 칸과 `cell_key` 가 같은 것만 넣는다 — 파일 키가 같아도 여기서 한 번 더 본다.
+        이미 들어 있는 칸은 건드리지 않는다.
+        """
+        loaded = 0
+        for cell in scene.cells:
+            found = (plans or {}).get(cell.cell_id)
+            if found is None or cell.cell_id in self._plans or found[0] != cell_key(cell):
+                continue
+            self.put(scene, cell, found[1])
+            loaded += self.get(scene, cell) is not None
+        return loaded, len(scene.cells)
+
+    def plans(self):
+        """저장용 사본 {칸: (cell_key, PlanEntry)}."""
+        return dict(self._plans)
 
     def missing(self, scene):
         return [c for c in scene.cells if self.get(scene, c) is None]

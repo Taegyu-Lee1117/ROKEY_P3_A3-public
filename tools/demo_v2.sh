@@ -19,13 +19,24 @@
 #   P3_DISPENSER_FILE*  orchestrator 재고 파일(dispenser_file)
 #   P3_REPO             저장소(기본: 이 스크립트의 위 디렉토리)
 #   P3_INSTALL          colcon install(기본: $P3_REPO/install)
-#   P3_ORDER_POOL       주문 풀(기본: $P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml)
-#   P3_WORLD            demo(기본, v0.3.0 시연 그대로) 또는 emptyworld(빈월드 한 바퀴, 카드 K6)
-#   P3_ZONES            구역 파일. 주행 launch 와 웹이 같은 값을 받는다
-#                       (기본: demo 는 config/zones.yaml, emptyworld 는 config/zones.emptyworld.yaml)
-#   P3_ROUTES           경로 파일(emptyworld 만. 기본: config/routes.emptyworld.yaml)
-#   P3_UR5_ARM_PARAMS   UR5 팔 노드의 현장값 파일. **emptyworld 에서 필수**
+#   P3_ORDER_POOL       주문 풀(기본: $P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml,
+#                       hospital 은 order_pool.hospital.yaml)
+#   P3_WORLD            demo(기본, v0.3.0 시연 그대로), emptyworld(빈월드 한 바퀴, 카드 K6) 또는
+#                       hospital(병원 씬 전 구간, #527 — 스테이지 --preset hospital, 주행 Nav2)
+#   P3_ZONES            구역 파일. 주행 launch 와 웹이 같은 값을 받는다(hospital 은 스테이지도)
+#                       (기본: demo 는 config/zones.yaml, emptyworld 는 config/zones.emptyworld.yaml,
+#                       hospital 은 config/zones.hospital.yaml)
+#   P3_ROUTES           경로 파일(emptyworld·hospital 만. 기본: config/routes.<월드>.yaml)
+#   P3_UR5_ARM_PARAMS   UR5 팔 노드의 현장값 파일. **emptyworld·hospital 에서 필수**
+#   P3_WORKCELL_LAYOUT  **hospital 에서 필수**. 병원 M0609 워크셀 실측 JSON(--workcell-layout, 사이트 값).
+#                       sim/standalone/prepare_workcell_integration.py 가 병원 씬 + 기준 조제기에서 만든다
+#   P3_POUCH_AT_END     hospital 만. 1 이면 봉투를 A1 끝 롤러 위에 바로 놓는다(S3·S4 단독 회차, --pouch-at-end)
+#   P3_HOSPITAL_SCENE   hospital 만. 병원 씬(기본: $P3_REPO/sim/scenes/hospital_navigationv1.usda)
+#   P3_HOSPITAL_MAP     hospital 만. Nav2 지도(기본: $P3_REPO/src/rokey_p3_navigation/config/maps/hospital.yaml)
+#   P3_AMR_START        hospital 만. AMR 출발 자리 "X Y"(기본 "-8.238 4.169" = zones.hospital.yaml 의 dock_1)
+#   P3_BELT_TIMEOUT_S   hospital 만. 오케스트레이터 belt_timeout_s(기본 60. 병원 컨베이어 운반 34.58 s 를 잼, #240)
 #   P3_AMR_COMBINED     AMR 합본(ridgeback_ur5.usd) 경로. 주면 그 구성으로 띄운다. 비우면 받침대 UR5.
+#                       **hospital 에서 필수**(롤러 끝에서 합본 팔이 집는다)
 #                       합본은 팔 params 도 다르다(joint_names 의 ur_arm_*, arm_base_frame_convention).
 #                       기동 전 확인이 그 두 줄이 params 파일에 있는지 본다 — 없으면 조용히 틀린다
 #   P3_AMR_COMBINED_ARG 합본을 켜는 스테이지 인자 이름(기본 --amr-combined). 시뮬이 확정하면 그 값으로
@@ -33,14 +44,14 @@
 #                       사람이 넣은 요청이 409 trip_in_progress 가 된다(실습29). demo 월드는 늘 띄운다
 #   P3_SIM_SENSORS      1 이면 스테이지 --sim-sensors 와 스택의 시뮬 센서 묶음(어댑터 둘 + 팔 둘)을 같이 켠다.
 #                       주문 풀 경로가 스택·웹·스테이지에서 같아야 한다(인증의 tag_id 가 그 파일에서 나온다)
-#   P3_CAMERA_POUCHES   emptyworld 에서 1 이면 봉투 검출을 **카메라**로 한다(opt-in, 기본 0). 스택: stub_detector 끔 +
+#   P3_CAMERA_POUCHES   한 바퀴 월드(emptyworld·hospital)에서 1 이면 봉투 검출을 **카메라**로 한다(opt-in, 기본 0). 스택: stub_detector 끔 +
 #                       pouch_detector(color + QR) + pouch_source:=camera + 벨트 관측 자세. 스테이지: 봉투에 QR 텍스처
 #                       (--qr-dir, 기동 때 주문 풀로 만든다). P3_SIM_SENSORS=1 과 같이 주면 인식표·보관함만 sim 이다
 #   P3_BELT_VIEW_STANDOFF  카메라 모드의 벨트 관측 거리 m(기본 0.30, 제안값·L3 미확인). 검출 고정 거리는 이 값 - 봉투 두께
 #   P3_BELT_VIEW_OFFSET    관측점을 벨트 끝에서 진행 방향으로 옮기는 양 m(기본 -0.075 = 끝 구역 0.15 의 가운데)
 #   P3_CAMERA_RESOLUTION  카메라 모드 + 합본의 손 카메라 해상도 "W H"(기본 "1280 800" = D455 컬러 기본값).
 #                       9/23 L3: 640 폭에서 QR 한 변 58 px 로 판독 실패. 렌더 비용이 늘어 rtf 를 기록한다
-#   P3_CONTAINER_QR     1 이면 약통 QR 로 보충 전 장착 여부를 확인한다(카드 Q1, 기본 0, 두 월드 다).
+#   P3_CONTAINER_QR     1 이면 약통 QR 로 보충 전 장착 여부를 확인한다(카드 Q1). 기본: hospital 1, 그 밖 0
 #                       스테이지: 약통 QR 면(--catalog --canister-qr-dir) + M0609 손 카메라(--m0609-hand-camera).
 #                       스택: M0609 QR 판독(use_m0609_detector) + 약 DB 서비스(pharmacy_db). 팔: container_check
 #   P3_CATALOG          약 DB 카탈로그(기본 $P3_REPO/src/rokey_p3_orchestrator/config/pharmacy_catalog.yaml)
@@ -75,32 +86,57 @@
 #
 # 월드(P3_WORLD)로 달라지는 것은 넷뿐이다: 스테이지 preset(+ --amr), 역할에 nav 가 붙는지,
 # 스택 인자 묶음, 구역·경로 파일. 그 밖의 기동·대기·down·로그 규칙은 한 벌로 같다.
+# hospital 은 "전 구간 한 바퀴" 라는 점에서 emptyworld 와 같은 쪽이다(full_loop_world). 다른 것은 스테이지 preset·
+# 씬 인자, Nav2 주행 인자, 스택의 belt_timeout_s, 기본 파일(zones·routes·주문 풀)뿐이다.
 set -uo pipefail
 
 SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 P3_REPO=${P3_REPO:-$(cd "$SELF_DIR/.." && pwd)}
 P3_INSTALL=${P3_INSTALL:-$P3_REPO/install}
-P3_ORDER_POOL=${P3_ORDER_POOL:-$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml}
 P3_WORLD=${P3_WORLD-demo}          # 빈 값은 기본값으로 보지 않는다(P3_V2_GUARDED_MODULE_PATH 와 같은 규칙)
 case "$P3_WORLD" in
-  demo|emptyworld) ;;
-  *) printf '[demo_v2] P3_WORLD 는 demo 또는 emptyworld 여야 한다: %s\n' "$P3_WORLD" >&2; exit 2 ;;
+  demo|emptyworld|hospital) ;;
+  *) printf '[demo_v2] P3_WORLD 는 demo, emptyworld 또는 hospital 이어야 한다: %s\n' "$P3_WORLD" >&2; exit 2 ;;
 esac
+full_loop_world() {  # 전 구간 한 바퀴(주행·UR5 팔이 붙는다): emptyworld 와 hospital
+  [[ $P3_WORLD == emptyworld || $P3_WORLD == hospital ]]
+}
+if [[ $P3_WORLD == hospital ]]; then
+  P3_ORDER_POOL=${P3_ORDER_POOL:-$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.hospital.yaml}
+  P3_ZONES=${P3_ZONES:-$P3_REPO/src/rokey_p3_description/config/zones.hospital.yaml}
+  P3_ROUTES=${P3_ROUTES:-$P3_REPO/src/rokey_p3_description/config/routes.hospital.yaml}
+  P3_HOSPITAL_SCENE=${P3_HOSPITAL_SCENE:-$P3_REPO/sim/scenes/hospital_navigationv1.usda}
+  P3_HOSPITAL_MAP=${P3_HOSPITAL_MAP:-$P3_REPO/src/rokey_p3_navigation/config/maps/hospital.yaml}
+  P3_AMR_START=${P3_AMR_START:--8.238 4.169}
+  P3_BELT_TIMEOUT_S=${P3_BELT_TIMEOUT_S:-60}
+fi
+P3_ORDER_POOL=${P3_ORDER_POOL:-$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml}
 if [[ $P3_WORLD == emptyworld ]]; then
   P3_ZONES=${P3_ZONES:-$P3_REPO/src/rokey_p3_description/config/zones.emptyworld.yaml}
 else
   P3_ZONES=${P3_ZONES:-$P3_REPO/src/rokey_p3_description/config/zones.yaml}
 fi
 P3_ROUTES=${P3_ROUTES:-$P3_REPO/src/rokey_p3_description/config/routes.emptyworld.yaml}
-P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-}
+# 병원은 흡착 그리퍼+D455 가 늘 붙는다. 팔 params 를 안 주면 그 구성의 저장소 파일(흡착점·카메라 관측)을 쓴다.
+if [[ $P3_WORLD == hospital ]]; then
+  P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-$P3_REPO/src/rokey_p3_manipulation/config/ur5_arm.amr-combined.camera.yaml}
+else
+  P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-}
+fi
+P3_WORKCELL_LAYOUT=${P3_WORKCELL_LAYOUT:-}
+P3_POUCH_AT_END=${P3_POUCH_AT_END:-0}
 P3_SIM_SENSORS=${P3_SIM_SENSORS:-0}     # emptyworld 만. 스테이지 --sim-sensors + 스택의 어댑터·팔 인자 넷
-P3_CAMERA_POUCHES=${P3_CAMERA_POUCHES:-0}   # emptyworld 만. 1 이면 봉투 검출을 카메라로(pouch_detector)
+# 한 바퀴 월드(emptyworld·hospital). 1 이면 봉투 검출을 카메라로(pouch_detector). 기본 0.
+# 병원도 0 이다(작전 결정 9/23: 리하 v0 는 참값 센서 집기. 41725ff 에서 카메라 QR 57 px 로 not_detected ×2).
+# 판독 크기(관측 자세·해상도·standoff)를 잡으면 v1 에서 병원 기본을 1 로 올린다.
+P3_CAMERA_POUCHES=${P3_CAMERA_POUCHES:-0}
 P3_BELT_VIEW_STANDOFF=${P3_BELT_VIEW_STANDOFF:-0.30}
 P3_BELT_VIEW_OFFSET=${P3_BELT_VIEW_OFFSET:--0.075}
 P3_POUCH_HEIGHT=${P3_POUCH_HEIGHT:-0.01}   # 스테이지 DEFAULT_POUCH_SIZE 의 z 와 같아야 한다
 P3_QR_DIR=${P3_QR_DIR:-$P3_REPO/sim/outputs/qr}
 P3_CAMERA_VIEW=${P3_CAMERA_VIEW:-0}
-P3_CONTAINER_QR=${P3_CONTAINER_QR:-0}
+# 병원은 기본으로 켠다(재범 9/23: M0609 RealSense·합본 흡착 그리퍼+RealSense 를 붙여 실습한다). 끄려면 0 을 준다.
+if [[ $P3_WORLD == hospital ]]; then P3_CONTAINER_QR=${P3_CONTAINER_QR:-1}; else P3_CONTAINER_QR=${P3_CONTAINER_QR:-0}; fi
 P3_CATALOG=${P3_CATALOG:-$P3_REPO/src/rokey_p3_orchestrator/config/pharmacy_catalog.yaml}
 P3_CAMERA_RESOLUTION=${P3_CAMERA_RESOLUTION:-1280 800}
 P3_AUTO_ORDER=${P3_AUTO_ORDER:-0}       # emptyworld 만. 1 이면 자동 주문 발행기도 띄운다(기본 끔)
@@ -131,7 +167,12 @@ P3_CAPTURE_EVERY=${P3_CAPTURE_EVERY:-0}
 if [[ $P3_HEADLESS == 1 ]]; then P3_CAPTURE_EVERY=0; P3_BROWSER=''; P3_CAMERA_VIEW=0; fi
 P3_CAPTURE_WINDOW=${P3_CAPTURE_WINDOW:-}
 P3_ISAAC_PATTERN=${P3_ISAAC_PATTERN:-isaacsim.exp.full.kit|isaacsim/python.sh|/kit/kit }
-P3_STAGE_TIMEOUT_S=${P3_STAGE_TIMEOUT_S:-180}
+# 병원은 씬·조제기·워크셀을 다 싣고 충돌체를 굽느라 기동이 길다(9/23: 빈월드 대비 몇 배). 900 s 로 둔다.
+if [[ $P3_WORLD == hospital ]]; then
+  P3_STAGE_TIMEOUT_S=${P3_STAGE_TIMEOUT_S:-900}
+else
+  P3_STAGE_TIMEOUT_S=${P3_STAGE_TIMEOUT_S:-180}
+fi
 P3_ARM_TIMEOUT_S=${P3_ARM_TIMEOUT_S:-420}
 P3_STACK_TIMEOUT_S=${P3_STACK_TIMEOUT_S:-60}
 P3_WEB_TIMEOUT_S=${P3_WEB_TIMEOUT_S:-60}
@@ -139,18 +180,25 @@ P3_DOWN_TIMEOUT_S=${P3_DOWN_TIMEOUT_S:-30}
 # 빈월드는 `stage ready` 를 기다린다. `timeline_event type=PLAY` 는 스폰·센서가 붙기 **전에** 나오고,
 # `ur5 spawn_settled` 는 IK 가 풀렸을 때만 나온다(시뮬 9/21). `stage ready` 는 루프 직전 조건 밖이라
 # 조각이 실패해도 반드시 나온다.
-if [[ $P3_WORLD == emptyworld ]]; then
+if full_loop_world; then
   P3_STAGE_READY=${P3_STAGE_READY:-stage ready}
 else
   P3_STAGE_READY=${P3_STAGE_READY:-timeline_event type=PLAY}
 fi
-P3_ARM_READY=${P3_ARM_READY:-v2 계획 캐시: 16/16칸}
+# 병원은 워크셀이 18칸이고 모듈 칸 계획은 실습37부터 안 풀린다. 데모는 원통(drug-amox)만 쓰므로
+# 준비 조건을 **종류**로 본다(작전 9/23). 팔이 집계 뒤에 찍는 `완료 종류:` 줄을 기다린다 —
+# 하나도 완료가 아니면 그 자리가 `(없음)` 이라 집계의 종류 이름에 걸리지 않는다. 모듈은 별도 카드다.
+if [[ $P3_WORLD == hospital ]]; then
+  P3_ARM_READY=${P3_ARM_READY:-완료 종류: .*cylinder}
+else
+  P3_ARM_READY=${P3_ARM_READY:-v2 계획 캐시: 16/16칸}
+fi
 P3_STACK_READY=${P3_STACK_READY:-orchestrator up}
 P3_NAV_READY=${P3_NAV_READY:-fleet up}
 P3_NAV_TIMEOUT_S=${P3_NAV_TIMEOUT_S:-60}
 
-if [[ $P3_WORLD == emptyworld ]]; then
-  ROLES=(stage arm nav stack web)     # 빈월드는 실물 주행이 붙는다
+if full_loop_world; then
+  ROLES=(stage arm nav stack web)     # 빈월드·병원은 실물 주행이 붙는다
   DOWN_ORDER=(camview browser cap web stack nav arm)
 else
   ROLES=(stage arm stack web)
@@ -174,8 +222,8 @@ need() {
   fi
 }
 
-camera_pouches() {  # 봉투 검출을 카메라로 하는 구성인가(emptyworld 만)
-  [[ $P3_WORLD == emptyworld && $P3_CAMERA_POUCHES == 1 ]]
+camera_pouches() {  # 봉투 검출을 카메라로 하는 구성인가(한 바퀴 월드: emptyworld·hospital)
+  full_loop_world && [[ $P3_CAMERA_POUCHES == 1 ]]
 }
 
 stage_cmd() {
@@ -185,7 +233,7 @@ stage_cmd() {
   kit_log="$P3_LOG_DIR/$STAMP-kit.log"
   # Isaac 셸은 시스템 ROS 를 source 하지 않는다(sim/README 0.5단계 절차 0 의 env -i 배열이 정본). 화면 변수는 넘긴다.
   printf 'cd %q && ' "$P3_REPO"
-  if camera_pouches || [[ $P3_CONTAINER_QR == 1 ]]; then
+  if camera_pouches || [[ $P3_CONTAINER_QR == 1 || $P3_WORLD == hospital ]]; then
     # QR 텍스처. 시스템 python3(OpenCV 또는 qrcode)로 주문 풀(봉투 ord-)과 카탈로그(약통 cn-)에서 만든다.
     printf '/usr/bin/python3 sim/standalone/make_qr_textures.py --order-pool %q --catalog %q --out %q && ' \
       "$P3_ORDER_POOL" "$P3_CATALOG" "$P3_QR_DIR"
@@ -198,7 +246,22 @@ stage_cmd() {
   printf ' ROS_DISTRO=jazzy RMW_IMPLEMENTATION=rmw_fastrtps_cpp ROS_DOMAIN_ID=%q' "$P3_DOMAIN"
   ((${#profile[@]})) && printf ' %q' "${profile[@]}"
   printf ' LD_LIBRARY_PATH=%q %q sim/standalone/pharmacy_stage.py' "$P3_ISAAC_BRIDGE_LIB" "$P3_ISAAC_PY"
-  if [[ $P3_WORLD == emptyworld ]]; then
+  if [[ $P3_WORLD == hospital ]]; then
+    # 병원 전 구간(#527). preset 이 조제실 모듈 평행이동·씬 컨베이어·AMR 을 켠다. 씬·출발 자리·합본은 사이트 값이라
+    # 여기서 준다(preset 검사가 없으면 멈춘다). 주행이 Nav2 라 라이다를 단다(hospital-nav-l3 6절).
+    # --zones-file 은 주행·웹과 같은 파일이다(belt_end·보관함·인식표가 여기서 나온다).
+    # 조제실은 늘 병원 M0609 워크셀(실측 JSON)이다. 빈월드 조제실을 병원으로 옮겨 오지 않는다(재범 9/23) —
+    # 그래서 preset hospital-full 로 되돌아가는 길은 없다. P3_WORKCELL_LAYOUT 은 병원에서 필수다.
+    printf ' --preset hospital --workcell-layout %q' "$P3_WORKCELL_LAYOUT"
+    printf ' --base-usd %q --amr-start %s --amr %s %q --amr-lidar --zones-file %q' \
+      "$P3_HOSPITAL_SCENE" "$P3_AMR_START" "$P3_AMR_COMBINED_ARG" "$P3_AMR_COMBINED" "$P3_ZONES"
+    [[ $P3_POUCH_AT_END == 1 ]] && printf ' --pouch-at-end'
+    [[ $P3_SIM_SENSORS == 1 ]] && printf ' --sim-sensors'
+    # 합본 손목에 흡착 그리퍼+D455 를 늘 붙인다(재범 9/23). 흡착점이 자산 값(0.1555 m)이 된다.
+    printf ' --amr-hand-camera --camera-resolution %s' "$P3_CAMERA_RESOLUTION"
+    # 봉투 ord- QR 은 병원 기본이다(재범 9/23: 화면에 봉투 QR 이 없었다). 카메라 모드와 무관하게 붙인다.
+    printf ' --qr-dir %q' "$P3_QR_DIR"
+  elif [[ $P3_WORLD == emptyworld ]]; then
     # preset 이 full_loop·ur5 와 stand-in 0 을 같이 켠다(#244 거부에 안 걸린다). --amr 은 preset 에 없다.
     # --sim-sensors 는 K4·K5 참값 센서다(--amr 과 --order-pool 을 요구한다. 시뮬 9/21).
     printf ' --preset emptyworld-loop --amr'
@@ -249,15 +312,22 @@ arm_cmd() {
   return 0
 }
 
-nav_cmd() {   # emptyworld 만. waypoints 모드는 Nav2 를 띄우지 않고 map -> <ns>/odom 을 항등으로 둔다
+nav_cmd() {   # emptyworld·hospital 만. waypoints 모드는 Nav2 를 띄우지 않고 map -> <ns>/odom 을 항등으로 둔다
   if [[ -n ${P3_NAV_CMD:-} ]]; then printf '%s' "$P3_NAV_CMD"; return; fi
+  if [[ $P3_WORLD == hospital ]]; then
+    # 병원: Nav2(기본 백엔드), 전 높이 지도 + localization:=odom, 마지막 구간은 추종기(hospital-nav-l3 6절)
+    printf '%s && ros2 launch rokey_p3_navigation navigation.launch.py' "$(ros_env)"
+    printf ' zones_file:=%q routes_file:=%q map:=%q nav2_final_approach:=true localization:=odom' \
+      "$P3_ZONES" "$P3_ROUTES" "$P3_HOSPITAL_MAP"
+    return
+  fi
   printf '%s && ros2 launch rokey_p3_navigation navigation.launch.py motion_backend:=waypoints' "$(ros_env)"
   printf ' zones_file:=%q routes_file:=%q' "$P3_ZONES" "$P3_ROUTES"
 }
 
 stack_cmd() {
   if [[ -n ${P3_STACK_CMD:-} ]]; then printf '%s' "$P3_STACK_CMD"; return; fi
-  if [[ $P3_WORLD == emptyworld ]]; then
+  if full_loop_world; then
     # use_stub_sim:=false — 어댑터 구성에서 stub_sim 에 남는 일은 gripper/holding 과 /evaluator/cabinet
     # 둘뿐이고, 둘 다 빈월드에서 해롭다. holding 은 Isaac 과 작성자가 겹치고(팔이 마지막 값 하나로
     # 파지를 판정한다), cabinet 은 팔의 주장을 참값처럼 되돌려 준다(Isaac 쪽 작성자는 K5b 에서 온다).
@@ -284,6 +354,8 @@ stack_cmd() {
     # 자동 주문은 기본으로 끈다. 그것이 먼저 뜨면 사람이 넣은 요청이 409 trip_in_progress 이고,
     # 그 주문의 침상(bed_a2)이 팔의 cabinet_frame(한 zone 고정)과 부딪힌다(실습29).
     [[ $P3_AUTO_ORDER == 1 ]] || printf ' use_order_generator:=false'
+    # 병원 컨베이어는 A1 롤러 끝까지 34.58 s 걸렸다(#240). 기본 20 s 면 봉투가 가는 중에 주문이 닫힌다.
+    [[ $P3_WORLD == hospital ]] && printf ' belt_timeout_s:=%q' "$P3_BELT_TIMEOUT_S"
   else
     printf '%s && ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=true' "$(ros_env)"
   fi
@@ -297,6 +369,7 @@ web_cmd() {
   printf '%s && cd %q/web/backend && %q -m app.main --host %q --port %q --allow-commands --static %q' \
     "$(ros_env)" "$P3_REPO" "$P3_WEB_PY" "$P3_WEB_HOST" "$P3_WEB_PORT" "$P3_REPO/web/frontend"
   printf ' --order-pool %q --zones-file %q' "$P3_ORDER_POOL" "$P3_ZONES"
+  if [[ $P3_WORLD == hospital ]]; then printf ' --map-file %q' "$P3_HOSPITAL_MAP"; fi   # 평면도(api.md §7.6)
 }
 
 start_role() {  # $1 역할, $2 명령. 끝나면 로그 끝에 exit=N 을 남긴다
@@ -373,7 +446,7 @@ domain_nodes() {  # 이 도메인에 이미 떠 있는 노드 이름(우리 것�
 }
 
 check_world_files() {  # 구역·경로 파일이 주행·웹에 같은 경로로 가는가. 다르면 멈춘다
-  [[ $P3_WORLD == emptyworld ]] || return 0
+  full_loop_world || return 0
   local missing=() nav web zones routes
   zones=$(printf '%q' "$P3_ZONES"); routes=$(printf '%q' "$P3_ROUTES")
   [[ -f $P3_ZONES ]] || missing+=("구역 파일 없음: $P3_ZONES")
@@ -389,6 +462,20 @@ check_world_files() {  # 구역·경로 파일이 주행·웹에 같은 경로�
         || missing+=("AMR 합본인데 팔 params 에 arm_base_frame_convention 이 없다: $P3_UR5_ARM_PARAMS")
     fi
   fi
+  if camera_pouches && [[ -f ${P3_UR5_ARM_PARAMS:-} ]]; then
+    # 카메라 집기는 손목 기준 카메라 변환(tool_frame)과 흡착점(tcp_offset_m)이 있어야 관측·파지 자세를 만든다.
+    # 없으면 팔이 "관측 자세 없음"으로 not_detected 를 내거나 흡착점이 0.1555 m 빗나간다(조용히 틀린다).
+    for key in tool_frame tcp_offset_m refine_view_standoff_m; do
+      grep -q "^ *$key:" "$P3_UR5_ARM_PARAMS" \
+        || missing+=("카메라 집기(P3_CAMERA_POUCHES=1)인데 팔 params 에 $key 가 없다: $P3_UR5_ARM_PARAMS")
+    done
+  fi
+  if [[ $P3_WORLD == hospital ]]; then
+    [[ -n $P3_AMR_COMBINED ]] || missing+=("hospital 은 AMR 합본이 필요하다: P3_AMR_COMBINED 가 비었다")
+    [[ -f $P3_WORKCELL_LAYOUT ]] || missing+=("병원 M0609 워크셀 JSON 이 없다: ${P3_WORKCELL_LAYOUT:-(비었다)}")
+    [[ -f $P3_HOSPITAL_SCENE ]] || missing+=("병원 씬이 없다: $P3_HOSPITAL_SCENE")
+    [[ -f $P3_HOSPITAL_MAP ]] || missing+=("병원 지도가 없다: $P3_HOSPITAL_MAP")
+  fi
   nav=$(nav_cmd); web=$(web_cmd)
   grep -qF -- "zones_file:=$zones" <<<"$nav" || missing+=("주행 명령의 zones_file 이 $P3_ZONES 가 아니다")
   grep -qF -- "routes_file:=$routes" <<<"$nav" || missing+=("주행 명령의 routes_file 이 $P3_ROUTES 가 아니다")
@@ -401,6 +488,9 @@ check_world_files() {  # 구역·경로 파일이 주행·웹에 같은 경로�
   grep -qF -- "order_pool_file:=$pool" <<<"$(stack_cmd)" || missing+=("스택 명령의 order_pool_file 이 $P3_ORDER_POOL 가 아니다")
   grep -qF -- "--order-pool $pool" <<<"$web" || missing+=("웹 명령의 --order-pool 이 $P3_ORDER_POOL 가 아니다")
   grep -qF -- "--order-pool $pool" <<<"$stage" || missing+=("스테이지 명령의 --order-pool 이 $P3_ORDER_POOL 가 아니다")
+  if [[ $P3_WORLD == hospital ]]; then   # 스테이지의 belt_end·보관함·인식표가 같은 zones 에서 나와야 한다
+    grep -qF -- "--zones-file $zones" <<<"$stage" || missing+=("스테이지 명령의 --zones-file 이 $P3_ZONES 가 아니다")
+  fi
   if ((${#missing[@]})); then
     say "월드 파일 확인 실패. 멈춘다(경고로 넘기지 않는다 — 웹 목록과 실물 주행이 갈리면 시연 중에 못 찾는다):"
     printf '  - %s\n' "${missing[@]}"
@@ -534,7 +624,8 @@ stage_flags_line() {  # contact_watch·ur5 를 기동 직후에 알린다(종료
 
 cmd_up() {
   need P3_DOMAIN P3_M0609 P3_DISPENSER_FILE
-  [[ $P3_WORLD == emptyworld ]] && need P3_UR5_ARM_PARAMS
+  full_loop_world && need P3_UR5_ARM_PARAMS
+  [[ $P3_WORLD == hospital ]] && need P3_AMR_COMBINED P3_WORKCELL_LAYOUT
   validate_arm_mode || exit 2
   # 설정 오류를 먼저 말한다. tmux 가 없는 기계에서도 이 확인은 돈다(시험이 그렇게 본다).
   check_world_files || exit 2
@@ -559,7 +650,7 @@ cmd_up() {
   start_capture
   start_role arm "$(arm_cmd)"
   wait_line arm "$P3_ARM_READY" "$P3_ARM_TIMEOUT_S" || { say "up 중단(arm). 띄운 것은 down 으로 내린다."; exit 4; }
-  if [[ $P3_WORLD == emptyworld ]]; then
+  if full_loop_world; then
     start_role nav "$(nav_cmd)"
     wait_line nav "$P3_NAV_READY" "$P3_NAV_TIMEOUT_S" || { say "up 중단(nav). 띄운 것은 down 으로 내린다."; exit 4; }
   fi
@@ -634,13 +725,19 @@ cmd_env() {
       P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_CAMERA_POUCHES P3_CONTAINER_QR P3_CATALOG P3_CAMERA_VIEW P3_CAMERA_RESOLUTION P3_BELT_VIEW_STANDOFF P3_BELT_VIEW_OFFSET P3_QR_DIR P3_AUTO_ORDER P3_AMR_COMBINED P3_HEADLESS P3_ISAAC_PY \
       P3_ISAAC_BRIDGE_LIB P3_FASTDDS_PROFILE P3_WEB_PY P3_WEB_HOST P3_WEB_PORT P3_V2_SEED P3_RUN_HOST P3_LOG_DIR \
       P3_V2_GUARDED_MODULE_PATH P3_SESSION_PREFIX P3_SCREEN_SIZE P3_STAGE_ARGS P3_BROWSER P3_BROWSER_WIDTH P3_BROWSER_HEIGHT P3_WEB_QUERY \
-      P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN P3_STAGE_READY P3_ARM_READY P3_STACK_READY; do
+      P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN P3_STAGE_READY P3_STAGE_TIMEOUT_S P3_ARM_READY P3_STACK_READY; do
     printf '%-20s %s\n' "$name" "${!name:-(없음)}"
   done
+  if [[ $P3_WORLD == hospital ]]; then   # 다른 월드의 env 출력은 그대로 둔다
+    for name in P3_HOSPITAL_SCENE P3_HOSPITAL_MAP P3_AMR_START P3_BELT_TIMEOUT_S P3_WORKCELL_LAYOUT P3_POUCH_AT_END; do
+      printf '%-20s %s\n' "$name" "${!name:-(없음)}"
+    done
+  fi
 }
 
 cmd_cmds() {
   need P3_DOMAIN P3_M0609 P3_DISPENSER_FILE
+  [[ $P3_WORLD == hospital ]] && need P3_AMR_COMBINED P3_WORKCELL_LAYOUT
   validate_arm_mode || exit 2
   STAMP='<기동시각>'
   for role in "${ROLES[@]}"; do printf '%s: %s\n\n' "$role" "$("${role}_cmd")"; done

@@ -611,7 +611,11 @@ GRIPPER_CAMERA_FOCAL_MM = 1.93
 GRIPPER_CAMERA_H_APERTURE_MM = 3.896
 #: 붙일 때 끄는 조인트(body0 이 이 장면에 없는 경로다)와 흡착 프림(흡착은 기존 가상 흡착이 한다).
 GRIPPER_JOINTS_OFF = ("attach_frame/AssemblerFixedJoint", "suction_cup/Suction_Joint")
-GRIPPER_PRIMS_OFF = ("SurfaceGripper",)
+#: D455 안의 컬러 외 카메라(좌·우 IR, 가짜 깊이)와 그 렌더 프로덕트 틀. 카메라 목록에 컬러만 남긴다(재범 9/23).
+#: 경로는 `realsense_d455` 기준이다. M0609 D455 모델(`canister_qr.attach_d455_model`)도 같은 목록을 쓴다.
+D455_EXTRA_PRIMS = ("RSD455/Camera_OmniVision_OV9782_Left", "RSD455/Camera_OmniVision_OV9782_Right",
+                    "RSD455/Camera_Pseudo_Depth", "RSD455/TemplateRenderProducts")
+GRIPPER_PRIMS_OFF = ("SurfaceGripper", *(f"suction_cup/realsense_d455/{name}" for name in D455_EXTRA_PRIMS))
 GRIPPER_NAME = "short_gripper"
 #: optical(REP 103) = USD 카메라를 x 로 180° 돌린 것. 받침대 카메라와 같은 규약이다.
 HAND_CAMERA_OPTICAL_QUAT = (0.0, 1.0, 0.0, 0.0)
@@ -1059,6 +1063,19 @@ class Runtime:
         self.indices = None
         self._action = None
         self._last_command_s = None
+        self._pose_readers = {}
+
+    def _pose_reader(self, path, name):
+        """경로마다 `SingleXFormPrim` 을 **한 번만** 만든다.
+
+        9/23 5a59776 py-spy: 부를 때마다 새로 만들던 `slots_in_world` 한 줄이 루프 샘플의 16%(467/2950)였다.
+        만들 때마다 stage 를 다시 찾고 xform 속성을 다시 쓴다. 읽는 값은 같다."""
+        reader = self._pose_readers.get(path)
+        if reader is None:
+            from isaacsim.core.prims import SingleXFormPrim
+
+            reader = self._pose_readers[path] = SingleXFormPrim(prim_path=path, name=name)
+        return reader
 
     def attach(self):
         """리셋 뒤에 부른다. DOF 이름이 생기고 나서야 자리를 알 수 있다."""
@@ -1190,11 +1207,9 @@ class Runtime:
         빌드 때 세계 좌표를 굳히면 AMR 이 움직인 뒤 "상판 칸 안인가" 판정이 그만큼 틀린다 — 조용히.
         `ur5_cell.slot_centres` 와 같은 이유이고, 합본에서는 **실제로** 움직인다.
         """
+        path = f"{self.root}/{DECK_PARENT_LINK}"
         try:
-            from isaacsim.core.prims import SingleXFormPrim
-
-            prim = SingleXFormPrim(prim_path=f"{self.root}/{DECK_PARENT_LINK}", name="amr_base_link_read")
-            position, quat = prim.get_world_pose()
+            position, quat = self._pose_reader(path, "amr_base_link_read").get_world_pose()
             origin = tuple(float(v) for v in position)
             w, x, y, z = (float(v) for v in quat)
             yaw = math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
@@ -1204,6 +1219,7 @@ class Runtime:
                 out.append((origin[0] + sx * cos - sy * sin, origin[1] + sx * sin + sy * cos, origin[2] + sz))
             return out
         except Exception as error:  # 센서가 멈추면 안 된다
+            self._pose_readers.pop(path, None)  # 다음 호출에서 새로 만든다
             self.log(f"amr slots_in_world fell back to local {type(error).__name__}: {error}")
             return list(local_slots)
 
@@ -1214,12 +1230,9 @@ class Runtime:
         `Rz(pi)` 로 돌아 있다.** 뺄셈만 하면 회차 lap2 처럼 **받침대 때와 똑같은 숫자**가 나가고,
         프레임 이름만 합본 것이라 아무도 못 알아챈다 — 팔은 그 값으로 엉뚱한 데를 짚는다.
         """
+        path = f"{self.root}/{DECK_PARENT_LINK}/{ARM_BASE_FRAME}"
         try:
-            from isaacsim.core.prims import SingleXFormPrim
-
-            prim = SingleXFormPrim(prim_path=f"{self.root}/{DECK_PARENT_LINK}/{ARM_BASE_FRAME}",
-                                   name="amr_arm_base_read")
-            position, quat = prim.get_world_pose()
+            position, quat = self._pose_reader(path, "amr_arm_base_read").get_world_pose()
             ox, oy, oz = (float(v) for v in position)
             w, x, y, z = (float(v) for v in quat)
             yaw = math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
@@ -1227,6 +1240,7 @@ class Runtime:
             cos, sin = math.cos(-yaw), math.sin(-yaw)
             return (dx * cos - dy * sin, dx * sin + dy * cos, dz)
         except Exception as error:  # 센서가 멈추면 안 된다
+            self._pose_readers.pop(path, None)
             self.log(f"amr world_to_arm_base unavailable {type(error).__name__}: {error}")
             return None
 

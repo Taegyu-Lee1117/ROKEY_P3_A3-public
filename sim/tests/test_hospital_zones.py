@@ -64,10 +64,12 @@ class HospitalFileTests(unittest.TestCase):
         self.assertEqual(len(self.zones), len(prims))
         self.assertIn("bed_a1_cabinet", {prim for prim, _frame, _xyz, _quat in prims})
 
-    def test_tolerances_and_missing_pharmacy(self):
+    def test_tolerances_and_pharmacy_belt_end(self):
         tolerances = hospital_zones.tolerances_from_yaml(HOSPITAL)
         self.assertEqual({"tol_xy": 0.15, "tol_yaw": 0.2}, tolerances["bed_a1"])
-        self.assertEqual({}, hospital_zones.pharmacy_frames_from_yaml(HOSPITAL))
+        # 작전 9/23 확정: Rollers_01 끝 중심 윗면, yaw −90°(#527 H2). 예전에는 병원 파일에 pharmacy 가 없었다.
+        self.assertEqual({"belt_end": (-8.1937, 4.9644, 0.3847, -1.5708)},
+                         hospital_zones.pharmacy_frames_from_yaml(HOSPITAL))
 
 
 class EmptyWorldFileTests(unittest.TestCase):

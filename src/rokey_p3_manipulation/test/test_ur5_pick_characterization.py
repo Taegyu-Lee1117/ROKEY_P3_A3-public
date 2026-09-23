@@ -886,6 +886,38 @@ def test_refine_moves_over_the_first_detection_then_reads_the_qr(nodes, monkeypa
     np.testing.assert_allclose(r.poses[3][:3, 3], (0.6, 0.0, 0.11), atol=1e-9)    # 파지는 재관측 검출 자리
 
 
+def test_refine_prefers_this_orders_qr_over_a_nearer_unread_blob(nodes, monkeypatch):
+    """병원 41725ff 회차: 관측점 가까운 흰 덩어리(QR 미판독)보다 이 주문 QR 을 읽은 검출 위로 간다.
+
+    다른 주문의 QR 은 더 가까워도 쓰지 않는다.
+    """
+    r, arm = _belt_view_rig(nodes, monkeypatch)
+    r.node._refine_standoff = 0.2
+    r.base(True)
+    r.belt(True, ORDER)
+    r.hold(False)
+
+    def first_view():
+        # 카메라 (0.5, 0, 0.4) 아래. 광선 → 봉투 윗면: 빈 값 (0.5, 0, 0.11), OTHER (0.51, 0, 0.11),
+        # ORDER (0.6, 0, 0.11). 관측점(0.5, 0)에서 ORDER 가 가장 멀다.
+        message = _detections(r.clock, '', position=(0.0, 0.0, 0.29))
+        message.detections += _detections(r.clock, OTHER, position=(0.01, 0.0, 0.29)).detections
+        message.detections += _detections(r.clock, ORDER, position=(0.1, 0.0, 0.29)).detections
+        r.node._pouches = message
+
+    r.on_move[0] = first_view
+
+    def second_view():
+        r.frames['amr_1/hand_camera_optical'] = _looking_down((0.6, 0.0, 0.31))
+        r.pouches(ORDER, position=(0.0, 0.0, 0.2))
+
+    r.on_move[1] = second_view
+    handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'ok'
+    assert handle.feedback[:3] == ['detect', 'view', 'refine']
+    np.testing.assert_allclose(r.poses[1][:3, 3], (0.6, 0.0, 0.31), atol=1e-9)
+
+
 def test_refine_without_a_first_detection_still_waits_and_closes_as_not_detected(nodes, monkeypatch):
     r, arm = _belt_view_rig(nodes, monkeypatch)
     r.node._refine_standoff = 0.2

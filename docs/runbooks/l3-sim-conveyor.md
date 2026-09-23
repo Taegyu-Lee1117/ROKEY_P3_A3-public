@@ -719,3 +719,66 @@ lap12 ⑧: 팔이 `POUCH_LOADED amr_1/deck_slot_1` 까지 갔는데 `/amr_1/sim/
 턱을 0.03 으로 낮춘 뒤 남은 `near` 는 전부 이것이다. **공구가 봉투를 집으러 바닥까지 내려간 것**이고
 봉투 두께가 0.01 이라 그 값이 나온다. 없어져야 할 것은 `forearm·wrist_1 ↔ TrayWallYMinus` 쪽이고,
 그것은 lap14 에서 0 줄이 됐다.
+
+## RC-6 병원 전 구간 (`hospital-full`, #527)
+
+재범 결정 9/23: 병원 씬에서 웹 주문 → (필요하면 M0609 보충) → 조제기 → 봉투가 **씬의 컨베이어**로 창구 A1 끝 롤러
+(`ConveyorTrack_02/Rollers_01`)까지 → dock_1 의 AMR 합본이 롤러 끝에서 집는다 → 병상 보관함 → 도크.
+**L3 미실행.** 오프라인(단위 시험·usd-core)만 봤다. 잰 값과 추정값은 PR 본문 표에 있다.
+
+- 컨베이어: 참조 아래서 씬 그래프가 안 돈다(#240). 스테이지가 `hospital_conveyor_surfaces.json` 의 표면 속도를
+  19 몸체에 직접 쓰고, 봉투가 끝 롤러에 닿으면 전부 0 으로 한다(참조 탐침과 같은 방식).
+- 조제실 v2 모듈은 `--v2-offset -7.85 9.50` 평행이동이다. 우리 벽·벨트·적재 자리·배출구 상자는 없다.
+- `pharmacy/belt_end`·보관함·인식표는 `--zones-file`(zones.hospital.yaml)에서 읽는다.
+
+Isaac 셸 환경은 sim/README 0.5단계 절차 0 그대로다. `$REPO`·`$COMBINED`(ridgeback_ur5.usd)·`$M0609` 는 사이트 값이다.
+
+```bash
+# I1 스테이지만: 봉투 하나가 A1 롤러 끝까지 가는가(팔·주행 없음)
+~/isaacsim/python.sh $REPO/sim/standalone/pharmacy_stage.py --preset hospital-full \
+  --base-usd $REPO/sim/scenes/hospital_navigationv1.usda --amr-start -8.238 4.169 --amr-combined $COMBINED \
+  --order-pool $REPO/src/rokey_p3_orchestrator/config/order_pool.hospital.yaml --duration 300 2>&1 | tee /tmp/p3-hf-i1.log
+#   다른 셸(시스템 Jazzy, 같은 도메인), `stage ready` 뒤:
+ros2 topic pub -w 1 --once /isaac/pharmacy/dispense_request std_msgs/msg/String \
+  "{data: '{\"order_id\":\"ord-0001\",\"request_id\":\"r001-0001\",\"v\":1}'}"
+timeout -s INT 120 ros2 topic echo /isaac/events
+
+# I2 M0609 보충 한 번: I1 명령에 M0609 자산을 더하고 팔 노드를 띄운다
+#   --robot-usd $M0609/Collected_m0609_gripper/m0609_gripper.usd \
+#   --urdf $M0609/doosan-robot2/urdf/m0609_isaac_sim.urdf --robot-description $M0609/rmpflow/m0609_description.yaml
+ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true -p scene_version:=2 -p v2_seed:=7 \
+  -p v2_guarded_module_path:=false          # 'v2 계획 캐시: 16/16칸' 을 기다린다
+timeout 150 ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill "{item_id: drug-amox, slot: 0}"
+
+# I3 전 구간(참값 센서)이다. 창 모드 한 바퀴다. 마스터에서 도는 병원 회차는 이것 하나다(재범 9/23).
+#   먼저 조제실 입력을 만든다. 한 번만 하면 된다. 씬이나 조제기 에셋이 바뀌면 다시 한다.
+#   pxr 이 없으면 준비기가 스스로 Kit 을 headless 로 띄운다. 회차가 아니다. 입력 만들기다.
+~/isaacsim/python.sh $REPO/sim/standalone/prepare_workcell_integration.py \
+  --base-usd $REPO/sim/scenes/hospital_navigationv1.usda \
+  --dispenser-usd $REPO/src/rokey_p3_description/models/dispenser/dispenser.usdc \
+  --output ~/markle_tmp/m2-hospital-base-<SHA>
+#   stdout 한 줄: {"cells": 18, "obstacles": …, "round_center": [-8.05, 11.115, 0.98]}
+#   같은 폴더의 dispenser-placement.json 이 조제기 검사 결과다. scene_geometry=PASS 다.
+P3_WORLD=hospital P3_SIM_SENSORS=1 P3_AMR_COMBINED=$COMBINED P3_UR5_ARM_PARAMS=<합본 팔 params> \
+  P3_HOSPITAL_SCENE=~/markle_tmp/m2-hospital-base-<SHA>/base.usda \
+  P3_WORKCELL_LAYOUT=~/markle_tmp/m2-hospital-base-<SHA>/workcell.json \
+  P3_DOMAIN=<도메인> P3_M0609=$M0609 P3_DISPENSER_FILE=<재고 파일> tools/demo_v2.sh up
+#   웹에서 ord-0001(bed_a1) 한 건. 끝나면 tools/demo_v2.sh down
+```
+
+`P3_WORKCELL_LAYOUT` 은 병원에서 필수다. 비우면 기동이 멈춘다. 빈월드 조제실(`--preset hospital-full`)로 되돌아가는 길은 없다(재범 9/23). 위 준비기가 만든 `base.usda` 를 쓴다. 실습37 의 `integrated-09/base.usda` 는 원통 투입구를 (+0.30, −0.10, 0) 옮긴 저작이다. 조제기 검사에서 멈춘다(#496 결정, 9/23 `3cf412c`).
+
+판정선(결과 전에 고정. 막으려는 위험 → 재는 값 → 기준):
+
+| 단계 | 위험 | 재는 값(줄) | 기준 |
+| --- | --- | --- | --- |
+| I1 | 씬 기하가 안 실려 끝 판정이 빈 상자로 선다 | `hospital_conveyor … "bodies":19 … terminal_surface` | 19 몸체, 끝 롤러 두께 0 < t < 0.05 |
+| I1 | 출발점이 트랙 상자 밖이라 첫 관측에서 벨트가 풀린다 | `hospital belt_model … spawn_on_belt=` | `True`, `WARN hospital spawn` 0 줄 |
+| I1 | 스테이지(로봇·풀이 있는 장면)에서 컨베이어가 안 돈다 | `event …DISPENSED…` → `hospital pouch_at_end …` | 한 번씩, `sim_s_since_dispense` ≤ 60 (잰 값 34.58) |
+| I1 | 롤러 끝을 넘어 떨어진다 | `belt note=pouch_left_belt` 수, `pouch_at_end` 의 `in_sensor_zone` | 0 줄, `True` |
+| I2 | 평행이동한 모듈에서 계획이 달라진다 | 팔 노드 `v2 계획 캐시` | 16/16칸 |
+| I2 | 보충이 씬 고정물에 닿는다 | Refill 결과, `refill_ros released … target=`, `contact … touch` | success, `round`, 병원 prim 과의 touch 0 |
+| I3 | 한 바퀴가 어디서 끊기는지 모른다 | 오케스트레이터 트립 끝 줄, `/isaac/evaluator/cabinet` | 주문 1건 완료, `bed_a1/cabinet` present=true, AMR 도크 복귀 |
+
+기록: `hospital_conveyor`·`hospital belt_model`·`hospital pouch_at_end` 줄 원문, `stop reason=… rtf=…`,
+롤러 끝 봉투 캡처 1장. 기준을 못 넘으면 그 단계에서 멈추고 다음 단계로 가지 않는다.

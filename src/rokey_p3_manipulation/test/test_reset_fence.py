@@ -240,7 +240,8 @@ def m0609_harness(nodes, monkeypatch, start):
              '_go_home', '_run_fixed_steps', '_run_rail_steps', '_apply_gripper', 'rail_positions', 'send_rail_command',
              'move_rail_to', '_rail_home', '_all_safe_poses', '_fold_tolerance', '_warn_rail_drift', '_on_rail_states',
              '_arm_points', '_rail_points', '_wait_fresh', '_note_gap', '_period', '_run_v2', '_on_inventory',
-             '_plan_cell', '_precompute_plans', '_stream', '_poll', '_log_phase_times', '_hold_preferred')
+             '_plan_cell', '_precompute_plans', '_stream', '_poll', '_log_phase_times', '_hold_preferred',
+             '_plan_cache_key', '_read_plan_cache_file', '_write_plan_cache_file')
     node = type('M0609Harness', (), {n: getattr(m0609.M0609ArmNode, n) for n in names})()
     _common(node, m0609, monkeypatch)
     node._joints = m0609.Freshness(m0609.STALE_JOINTS_S)
@@ -251,6 +252,7 @@ def m0609_harness(nodes, monkeypatch, start):
     node._limits = tuple((-6.3, 6.3) for _ in range(6))
     node._waypoint_tolerance = 0.05
     node._waypoint_timeout = 5.0
+    node._state_gap_grace = 0.2      # 35fb28a: 상태 공백은 시한에서 뺀다(노드 기본값과 같다)
     node._refill_timeout = 30.0
     node._grasp_settle = 0.01
     node._release_settle = 0.01
@@ -449,7 +451,10 @@ def test_m0609_precompute_keeps_going_when_the_inventory_moves(nodes):
     남은 칸을 아무도 미리 풀지 않는다(#490 이 그랬다).
     """
     _, m0609 = nodes
-    node = type('Precompute', (), {'_precompute_plans': m0609.M0609ArmNode._precompute_plans})()
+    node = type('Precompute', (), {name: getattr(m0609.M0609ArmNode, name) for name in
+                                   ('_precompute_plans', '_plan_cache_key', '_read_plan_cache_file',
+                                    '_write_plan_cache_file')})()
+    node._plan_cache_dir = ''          # 파일 계획 캐시 끔. 이 시험은 미리 푸는 순서만 본다
     node._lock = threading.Lock()
     node._v2_cache_lock = threading.Lock()
     node._closing = threading.Event()

@@ -162,7 +162,7 @@ class EmptyWorldProfileTests(unittest.TestCase):
         self.assertIn(f'--zones-file {zones}', lines['web'])
 
     def test_unknown_world_is_rejected(self):
-        for value in ('hospital', 'Emptyworld', ''):
+        for value in ('Hospital', 'Emptyworld', ''):
             with self.subTest(value=value):
                 result = run('cmds', env={**REQUIRED, 'P3_WORLD': value})
                 self.assertEqual(2, result.returncode, result.stdout + result.stderr)
@@ -289,6 +289,23 @@ class EmptyWorldProfileTests(unittest.TestCase):
         self.assertIn(f'--amr-combined {usd}', out.stdout)
         self.assertNotIn('--amr-combined', without.stdout)      # 기본은 받침대 UR5 다
 
+    def test_camera_pick_refuses_params_without_the_camera_keys(self):
+        """카메라 집기는 tool_frame·tcp_offset_m·refine_view_standoff_m 이 있어야 한다. 없으면 기동 전에 멈춘다."""
+        with tempfile.TemporaryDirectory() as repo:
+            root = self.world_files(repo)
+            usd = root / 'ridgeback_ur5.usd'
+            usd.write_text('', encoding='utf-8')
+            params = root / 'lap16.yaml'
+            params.write_text('joint_names: [ur_arm_shoulder_pan_joint]\narm_base_frame_convention: base\n',
+                              encoding='utf-8')
+            logs = root / 'not-created'
+            env = {**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_LOG_DIR': str(logs), 'P3_CAMERA_POUCHES': '1',
+                   'P3_UR5_ARM_PARAMS': str(params), 'P3_AMR_COMBINED': str(usd)}
+            result = run('up', env=env, repo=repo)
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        for key in ('tool_frame', 'tcp_offset_m', 'refine_view_standoff_m'):
+            self.assertIn(key, result.stdout)
+
     def test_the_combined_run_refuses_a_pedestal_params_file(self):
         """합본은 팔 params 가 다르다. 받침대용으로 띄우면 관절 이름과 밑동 기준이 조용히 어긋난다."""
         with tempfile.TemporaryDirectory() as repo:
@@ -340,3 +357,148 @@ class EmptyWorldProfileTests(unittest.TestCase):
                                 'P3_CAPTURE_EVERY': '5'}).stdout
         self.assertRegex(shown, r'P3_BROWSER +\(없음\)\n')
         self.assertRegex(shown, r'P3_CAPTURE_EVERY +0\n')
+
+
+class HospitalProfileTests(unittest.TestCase):
+    """P3_WORLD=hospital(#527 H3): 병원 씬 전 구간. 빈월드와 같은 "한 바퀴" 쪽이고 다른 것만 따로 본다."""
+
+    ENV = {**REQUIRED, 'P3_WORLD': 'hospital', 'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml',
+           'P3_AMR_COMBINED': '/assets/ridgeback_ur5.usd', 'P3_WORKCELL_LAYOUT': '/site/workcell.json'}
+
+    def lines(self, out):
+        return dict(line.split(': ', 1) for line in out.stdout.splitlines() if ': ' in line)
+
+    def test_hospital_attaches_cameras_and_gripper_by_default(self):
+        # 재범 9/23: 병원은 M0609 RealSense·합본 흡착 그리퍼+RealSense 를 기본으로 붙인다(끄려면 P3_CONTAINER_QR=0)
+        with tempfile.TemporaryDirectory() as repo:
+            out = run('cmds', env=self.ENV, repo=repo)
+            off = run('cmds', env={**self.ENV, 'P3_CONTAINER_QR': '0'}, repo=repo)
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        stage = self.lines(out)['stage']
+        self.assertIn('--amr-hand-camera', stage)
+        self.assertIn('--m0609-hand-camera', stage)
+        self.assertNotIn('--m0609-hand-camera', self.lines(off)['stage'])
+
+    def test_hospital_pouch_camera_reads_the_ord_qr_at_a1(self):
+        """시나리오 3단계(A1 에서 봉투 QR 스캔 → 집기): 봉투에 QR, 스택은 카메라 검출·관측 자세.
+
+        병원도 기본은 끔이다(리하 v0 는 참값 센서 집기, 작전 9/23). 켜면 이렇다.
+        """
+        with tempfile.TemporaryDirectory() as repo:
+            on = run('cmds', env={**self.ENV, 'P3_CAMERA_POUCHES': '1'}, repo=repo)
+            off = run('cmds', env=self.ENV, repo=repo)
+            qr = f'{repo}/sim/outputs/qr'
+        self.assertEqual(0, on.returncode, on.stdout + on.stderr)
+        lines = self.lines(on)
+        self.assertIn(f'--qr-dir {qr}', lines['stage'])
+        for part in ('use_pouch_detector:=true', 'pouch_source:=camera', 'belt_view_standoff_m:=0.30'):
+            self.assertIn(part, lines['stack'])
+        self.assertIn(f'--qr-dir {qr}', self.lines(off)['stage'])        # 봉투 QR 은 병원 기본(재범 9/23)
+        self.assertIn('make_qr_textures.py', self.lines(off)['stage'])
+        self.assertNotIn('use_pouch_detector', self.lines(off)['stack'])
+
+    def test_hospital_defaults_to_the_camera_arm_params(self):
+        """병원은 그리퍼+D455 가 늘 붙는다. 팔 params 를 안 주면 저장소의 카메라 판(흡착점·관측)을 쓴다."""
+        env = {key: value for key, value in self.ENV.items() if key != 'P3_UR5_ARM_PARAMS'}
+        shown = run('env', env=env).stdout
+        self.assertIn('config/ur5_arm.amr-combined.camera.yaml', shown)
+        self.assertIn('P3_CAMERA_POUCHES    0', shown)          # v0: 참값 센서 집기가 기본
+
+    def test_commands_for_the_hospital_run(self):
+        with tempfile.TemporaryDirectory() as repo:
+            out = run('cmds', env={**self.ENV, 'P3_SIM_SENSORS': '1'}, repo=repo)
+            config = f'{repo}/src/rokey_p3_description/config'
+            zones, routes = f'{config}/zones.hospital.yaml', f'{config}/routes.hospital.yaml'
+            pool = f'{repo}/src/rokey_p3_orchestrator/config/order_pool.hospital.yaml'
+            scene = f'{repo}/sim/scenes/hospital_navigationv1.usda'
+            nav_map = f'{repo}/src/rokey_p3_navigation/config/maps/hospital.yaml'
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        lines = self.lines(out)
+        self.assertIn(f'sim/standalone/pharmacy_stage.py --preset hospital --workcell-layout /site/workcell.json '
+                      f'--base-usd {scene} '
+                      f'--amr-start -8.238 4.169 --amr --amr-combined /assets/ridgeback_ur5.usd --amr-lidar '
+                      f'--zones-file {zones} --sim-sensors', lines['stage'])
+        self.assertIn(f'--order-pool {pool}', lines['stage'])
+        self.assertIn('--robot-usd /assets/M0609/Collected_m0609_gripper/m0609_gripper.usd', lines['stage'])
+        self.assertNotIn('emptyworld-loop', lines['stage'])
+        self.assertIn(f'navigation.launch.py zones_file:={zones} routes_file:={routes} map:={nav_map} '
+                      'nav2_final_approach:=true localization:=odom', lines['nav'])
+        self.assertNotIn('motion_backend:=waypoints', lines['nav'])
+        for part in ('pharmacy_only:=false', 'use_stub_fleet:=false', 'use_stub_arm:=false', 'pick_notice:=false',
+                     'use_ur5_arm:=true', 'ur5_arm_params_file:=/cfg/ur5_arm.yaml', 'deck_slots:=3',
+                     'sim_pouches:=true', 'pouch_source:=sim', 'sim_cabinet:=true', 'belt_timeout_s:=60',
+                     f'order_pool_file:={pool}'):
+            self.assertIn(part, lines['stack'])
+        self.assertIn(f'--zones-file {zones}', lines['web'])
+        self.assertIn(f'--order-pool {pool}', lines['web'])
+        self.assertIn(f'--map-file {nav_map}', lines['web'])
+
+    def test_hospital_waits_for_the_cylinder_cells_only(self):
+        # 18칸이고 모듈 칸은 안 풀린다. 원통이 다 풀리면 간다(작전 9/23).
+        out = run('env', env=self.ENV).stdout
+        self.assertRegex(out, r'P3_ARM_READY +완료 종류: \.\*cylinder\n')
+        self.assertNotIn('16/16', out)
+
+    def test_hospital_waits_longer_for_the_stage(self):
+        # 병원은 충돌체를 굽느라 기동이 길다. 빈월드 기본 180 s 로는 기다리다 멈춘다(9/23).
+        self.assertRegex(run('env', env=self.ENV).stdout, r'P3_STAGE_TIMEOUT_S +900\n')
+
+    def test_site_values_can_be_given(self):
+        out = run('cmds', env={**self.ENV, 'P3_AMR_START': '-8.0 4.2', 'P3_BELT_TIMEOUT_S': '75',
+                               'P3_HOSPITAL_SCENE': '/site/scene.usda', 'P3_HOSPITAL_MAP': '/site/map.yaml'})
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        lines = self.lines(out)
+        self.assertIn('--base-usd /site/scene.usda --amr-start -8.0 4.2', lines['stage'])
+        self.assertIn('map:=/site/map.yaml', lines['nav'])
+        self.assertIn('belt_timeout_s:=75', lines['stack'])
+
+    def test_hospital_needs_the_measured_workcell(self):
+        # 빈월드 조제실(preset hospital-full)로 되돌아가지 않는다(재범 9/23). 워크셀 JSON 없이는 멈춘다.
+        env = {k: v for k, v in self.ENV.items() if k != 'P3_WORKCELL_LAYOUT'}
+        out = run('cmds', env=env)
+        self.assertEqual(2, out.returncode, out.stdout + out.stderr)
+        self.assertIn('P3_WORKCELL_LAYOUT', out.stdout)
+        self.assertNotIn('hospital-full', run('cmds', env=self.ENV).stdout)
+
+    def test_pouch_at_end_is_passed_to_the_stage(self):
+        out = run('cmds', env={**self.ENV, 'P3_POUCH_AT_END': '1'})
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        self.assertIn(' --pouch-at-end', self.lines(out)['stage'])
+        self.assertRegex(run('env', env={**self.ENV, 'P3_POUCH_AT_END': '1'}).stdout, r'P3_POUCH_AT_END +1\n')
+
+    def test_hospital_needs_the_combined_amr(self):
+        out = run('cmds', env={k: v for k, v in self.ENV.items() if k != 'P3_AMR_COMBINED'})
+        self.assertEqual(2, out.returncode, out.stdout + out.stderr)
+        self.assertIn('P3_AMR_COMBINED', out.stdout)
+
+    def test_hospital_waits_for_stage_ready_and_shows_its_values(self):
+        shown = run('env', env=self.ENV).stdout
+        self.assertRegex(shown, r'P3_STAGE_READY +stage ready\n')
+        self.assertRegex(shown, r'P3_AMR_START +-8.238 4.169\n')
+        self.assertRegex(shown, r'P3_BELT_TIMEOUT_S +60\n')
+        self.assertNotIn('P3_AMR_START', run('env', env={**REQUIRED, 'P3_WORLD': 'emptyworld'}).stdout)
+
+    def test_empty_world_keeps_its_belt_timeout(self):
+        out = run('cmds', env={**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'})
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        self.assertNotIn('belt_timeout_s', out.stdout)
+        self.assertNotIn('hospital-full', out.stdout)
+        self.assertNotIn('zones.hospital', out.stdout)
+
+    def test_up_stops_before_any_role_when_hospital_files_are_missing(self):
+        with tempfile.TemporaryDirectory() as root:
+            logs = Path(root) / 'not-created'
+            result = run('up', env={**self.ENV, 'P3_LOG_DIR': str(logs)}, repo=root)
+            self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+            self.assertIn('병원 씬이 없다', result.stdout)
+            self.assertIn('병원 지도가 없다', result.stdout)
+            self.assertFalse(logs.exists())
+
+    def test_the_repository_ships_the_hospital_files(self):
+        repo = Path(__file__).resolve().parents[1]
+        for path in ('sim/scenes/hospital_navigationv1.usda',
+                     'src/rokey_p3_description/config/zones.hospital.yaml',
+                     'src/rokey_p3_description/config/routes.hospital.yaml',
+                     'src/rokey_p3_orchestrator/config/order_pool.hospital.yaml',
+                     'src/rokey_p3_navigation/config/maps/hospital.yaml'):
+            self.assertTrue((repo / path).is_file(), path)

@@ -67,6 +67,46 @@ containers:
   - {container_id: cn-0116, lot_id: lot-ibu-s116, received: "2026-09-01", item_id: drug-ibu, expiry: "2028-06-30", count: 5,
      location: "shelf:upper_right/r1c1", status: standby}
 
+# 병원 M0609 워크셀 18칸(--workcell-layout, prepare_workcell_integration.py: 선반 67–75 × 원통 r0c0·모듈 r0c1).
+# 재범 9/23: 병원 약통에도 QR. shelf_72/r0c0 은 만료다: 팔 v2_seed 7 이 원통형에서 처음 고르는 칸이라(계산)
+# 첫 보충에서 거부 → 다른 칸 보충이 나온다. 로트·유통기한은 합성값이다.
+  - {container_id: cn-0201, lot_id: lot-amox-w201, received: "2026-09-01", item_id: drug-amox, expiry: "2028-06-30", count: 5,
+     location: "shelf:shelf_67/r0c0", status: standby}
+  - {container_id: cn-0202, lot_id: lot-ibu-w202, received: "2026-09-01", item_id: drug-ibu, expiry: "2028-06-30", count: 5,
+     location: "shelf:shelf_67/r0c1", status: standby}
+  - {container_id: cn-0203, lot_id: lot-amox-w203, received: "2026-09-01", item_id: drug-amox, expiry: "2028-06-30", count: 5,
+     location: "shelf:shelf_68/r0c0", status: standby}
+  - {container_id: cn-0204, lot_id: lot-ibu-w204, received: "2026-09-01", item_id: drug-ibu, expiry: "2028-06-30", count: 5,
+     location: "shelf:shelf_68/r0c1", status: standby}
+  - {container_id: cn-0205, lot_id: lot-amox-w205, received: "2026-09-01", item_id: drug-amox, expiry: "2028-06-30", count: 5,
+     location: "shelf:shelf_69/r0c0", status: standby}
+  - {container_id: cn-0206, lot_id: lot-ibu-w206, received: "2026-09-01", item_id: drug-ibu, expiry: "2028-06-30", count: 5,
+     location: "shelf:shelf_69/r0c1", status: standby}
+  - {container_id: cn-0207, lot_id: lot-amox-w207, received: "2026-09-01", item_id: drug-amox, expiry: "2028-06-30", count: 5,
+     location: "shelf:shelf_70/r0c0", status: standby}
+  - {container_id: cn-0208, lot_id: lot-ibu-w208, received: "2026-09-01", item_id: drug-ibu, expiry: "2028-06-30", count: 5,
+     location: "shelf:shelf_70/r0c1", status: standby}
+  - {container_id: cn-0209, lot_id: lot-amox-w209, received: "2026-09-01", item_id: drug-amox, expiry: "2028-06-30", count: 5,
+     location: "shelf:shelf_71/r0c0", status: standby}
+  - {container_id: cn-0210, lot_id: lot-ibu-w210, received: "2026-09-01", item_id: drug-ibu, expiry: "2028-06-30", count: 5,
+     location: "shelf:shelf_71/r0c1", status: standby}
+  - {container_id: cn-0211, lot_id: lot-amox-w211, received: "2026-09-01", item_id: drug-amox, expiry: "2026-06-30", count: 5,
+     location: "shelf:shelf_72/r0c0", status: standby}
+  - {container_id: cn-0212, lot_id: lot-ibu-w212, received: "2026-09-01", item_id: drug-ibu, expiry: "2028-06-30", count: 5,
+     location: "shelf:shelf_72/r0c1", status: standby}
+  - {container_id: cn-0213, lot_id: lot-amox-w213, received: "2026-09-01", item_id: drug-amox, expiry: "2028-06-30", count: 5,
+     location: "shelf:shelf_73/r0c0", status: standby}
+  - {container_id: cn-0214, lot_id: lot-ibu-w214, received: "2026-09-01", item_id: drug-ibu, expiry: "2028-06-30", count: 5,
+     location: "shelf:shelf_73/r0c1", status: standby}
+  - {container_id: cn-0215, lot_id: lot-amox-w215, received: "2026-09-01", item_id: drug-amox, expiry: "2028-06-30", count: 5,
+     location: "shelf:shelf_74/r0c0", status: standby}
+  - {container_id: cn-0216, lot_id: lot-ibu-w216, received: "2026-09-01", item_id: drug-ibu, expiry: "2028-06-30", count: 5,
+     location: "shelf:shelf_74/r0c1", status: standby}
+  - {container_id: cn-0217, lot_id: lot-amox-w217, received: "2026-09-01", item_id: drug-amox, expiry: "2028-06-30", count: 5,
+     location: "shelf:shelf_75/r0c0", status: standby}
+  - {container_id: cn-0218, lot_id: lot-ibu-w218, received: "2026-09-01", item_id: drug-ibu, expiry: "2028-06-30", count: 5,
+     location: "shelf:shelf_75/r0c1", status: standby}
+
 # 모듈 = 사각 알약통(계약 1절). 어느 흐름에서 쓰는지는 아직 정하지 않았다.
 modules:
   - {module_id: md-0001, item_id: drug-amox, count: 7, source_container: cn-0001, location: pharmacy}

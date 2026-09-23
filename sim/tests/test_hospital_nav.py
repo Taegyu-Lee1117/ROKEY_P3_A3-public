@@ -24,6 +24,7 @@ REPO = hn.REPO
 CONFIG = os.path.join(REPO, "src", "rokey_p3_description", "config")
 USDA = os.path.join(REPO, "sim", "scenes", "hospital_navigationv1.usda")
 ORDER_POOL = os.path.join(REPO, "src", "rokey_p3_orchestrator", "config", "order_pool.yaml")
+HOSPITAL_ORDER_POOL = os.path.join(REPO, "src", "rokey_p3_orchestrator", "config", "order_pool.hospital.yaml")
 
 
 def _read(path):
@@ -58,6 +59,15 @@ class HospitalNavFiles(unittest.TestCase):
         self.assertTrue(beds)
         self.assertLessEqual(beds, set(self.doc["zones"]), "주문 풀의 병상이 zones 에 없다")
 
+    def test_hospital_order_pool_covers_every_bed_once(self):
+        """병원 전체 시나리오(#527): 병원 주문 풀은 침상 10개에 하나씩이다. 없는 zone 은 fleet 에서만 거부된다."""
+        text = _read(HOSPITAL_ORDER_POOL)
+        beds = re.findall(r"bed:\s*(bed_[a-z][0-9]+)", text)
+        zone_beds = sorted(z for z in self.doc["zones"] if z.startswith("bed_"))
+        self.assertEqual(sorted(beds), zone_beds)
+        ids = re.findall(r"order_id:\s*(ord-[0-9]{4})", text)
+        self.assertEqual(len(ids), len(set(ids)))
+
     def test_tolerances_are_positive(self):
         for name, z in self.doc["zones"].items():
             self.assertGreater(z["tol_xy"], 0, name)
@@ -73,6 +83,16 @@ class HospitalNavFiles(unittest.TestCase):
         for name, e in self.poses.items():
             if e["pose"] is not None:
                 self.assertTrue(hn.footprint_free(self.grid, *e["pose"]), name)
+
+    def test_pick_and_place_targets_sit_beside_the_body(self):
+        """재범 9/23: 집기(load: A1 끝)·내려놓기(bed_*: 협탁)는 대상이 팔 밑동 왼쪽(차체 긴 변)에 온다."""
+        targets = {"load": hn.pharmacy_frames()["belt_end"][:2]}
+        targets.update({n: e["cabinet"][:2] for n, e in self.poses.items() if n.startswith("bed_") and e["pose"]})
+        for name, (tx, ty) in targets.items():
+            x, y, yaw = self.poses[name]["pose"]
+            ax, ay = hn._rot(yaw, hn.ARM_X, 0.0)
+            lx, ly = hn._rot(-yaw, tx - (x + ax), ty - (y + ay))
+            self.assertGreater(ly, abs(lx), f"{name}: 대상이 옆이 아니다 (밑동 로컬 {lx:.2f}, {ly:.2f})")
 
     def test_route_legs_keep_half_width(self):
         for (a, b), wps in self.pairs.items():
