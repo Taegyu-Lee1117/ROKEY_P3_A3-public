@@ -1,4 +1,4 @@
-"""Clone a USD pouch template, label it with a bed QR, and spawn it on the conveyor."""
+"""Clone a USD pouch template, label it with its order QR (order_id), and spawn it on the conveyor."""
 
 from pathlib import Path
 
@@ -79,9 +79,9 @@ def validate_template(stage, template_path, track_path):
     return errors
 
 
-def bind_qr(stage, pouch_path, bed_id, output_dir, pixels=512, border=4):
-    """Generate one bed QR and bind it to the cloned pouch's QR mesh."""
-    return generate_and_bind_qr(stage, [(bed_id, pouch_path)], output_dir, pixels, border)[0]
+def bind_qr(stage, pouch_path, payload, output_dir, pixels=512, border=4):
+    """Generate one QR (`payload` — for a pouch, its order_id) and bind it to the cloned pouch's QR mesh."""
+    return generate_and_bind_qr(stage, [(payload, pouch_path)], output_dir, pixels, border)[0]
 
 
 class TemplateSpawner:
@@ -127,10 +127,17 @@ class TemplateSpawner:
         translate.Set(Gf.Vec3d(0.0, 0.0, 0.0055))
         orient = next((op for op in qr_ops if op.GetOpType() == UsdGeom.XformOp.TypeOrient), None)
         if orient is None:
-            orient = qr_xform.AddOrientOp()
+            # 아래에서 Gf.Quatd 를 넣으므로 double 로 만든다(기본 float 이면 Type mismatch 로 죽는다 —
+            # 템플릿에 orient 가 이미 있으면 안 드러나던 결함, 9/23 시험에서 잡음).
+            orient = qr_xform.AddOrientOp(UsdGeom.XformOp.PrecisionDouble)
         orient.Set(Gf.Quatd(0.0, 1.0, 0.0, 0.0))  # 180 deg about X: QR normal points +Z
         xform = UsdGeom.Xformable(prim)
         xform.ClearXformOpOrder()
         xform.AddTranslateOp().Set(Gf.Vec3d(*map(float, position)))
-        bind_qr(self.stage, path, bed_id, qr_output_dir)
+        # 봉투 QR 내용은 **order_id** 다(계약 161·270·649줄 — 팔이 벨트 끝·상판에서 goal order_id 와 대조한다).
+        # 처음(#501)에는 bed_id 를 넣었다. 같은 침상의 봉투 둘을 가를 수 없고 팔의 대조가 실패한다.
+        # bed_id 는 봉투의 목적지로 프림 속성에만 남긴다.
+        prim.CreateAttribute("p3:bedId", Sdf.ValueTypeNames.String).Set(bed_id)
+        prim.CreateAttribute("p3:orderId", Sdf.ValueTypeNames.String).Set(order_id)
+        bind_qr(self.stage, path, order_id, qr_output_dir)
         return path
