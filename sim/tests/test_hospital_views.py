@@ -19,9 +19,11 @@ from pathlib import Path
 STANDALONE = Path(__file__).resolve().parents[1] / "standalone"
 sys.path.insert(0, str(STANDALONE))
 
-from p3sim import base_scene, layout_v2  # noqa: E402
+from p3sim import base_scene, hospital_zones, layout_v2, patient_plates, truth_sensors  # noqa: E402
 from p3sim import hospital_nav as hn  # noqa: E402
 from p3sim import views  # noqa: E402
+
+REPO = STANDALONE.parents[1]
 
 
 def pharmacy_to_hospital(x, y, z):
@@ -136,6 +138,23 @@ class HospitalViews(unittest.TestCase):
             across = -(q[0] - x) * math.sin(yaw) + (q[1] - y) * math.cos(yaw)
             if abs(along) <= BODY_HALF and abs(across) <= half_w:
                 self.assertGreater(q[2], 0.8, f"sight to the roller end crosses the body at {q}")
+
+    def test_the_bed_camera_shows_the_patient_plate(self):
+        """발표 #611: 협탁 보관함·팔·인식표가 한 화면. 인식표 판(비전 77239a9)이 생겨 이제 잴 수 있다.
+
+        판은 협탁 위 0.1 m 짜리라 손으로 "보일 것" 이라고 두면 협탁 뷰가 조금만 움직여도 조용히 빠진다.
+        bed_a1 뷰를 손대지 않기로 한 결정(발표·작전 9/23)이 맞는지를 이 시험이 지킨다.
+        """
+        zones = hospital_zones.zones_from_yaml(REPO / "src" / "rokey_p3_description" / "config" / "zones.hospital.yaml")
+        sizes = hn.cabinet_sizes(hn.load_anchors())
+        patients = truth_sensors.bed_patients(
+            (REPO / "src" / "rokey_p3_orchestrator" / "config" / "order_pool.hospital.yaml").read_text())
+        plate = next(p for p in patient_plates.plates(zones, sizes, patients) if p["bed"] == "bed_a1")
+        point = (plate["center"][0], plate["center"][1], plate["top"])
+        eye, target = views.hospital_view("bed_a1")
+        for aspect in (views.ASPECT, views.HALF_SCREEN_ASPECT):
+            with self.subTest(aspect=round(aspect, 2)):
+                self.assertTrue(views.in_frame(eye, target, point, aspect=aspect))
 
     def test_the_bed_camera_stays_off_the_robot(self):
         eye, _ = views.hospital_view("bed_a1")
