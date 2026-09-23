@@ -19,8 +19,15 @@ from pathlib import Path
 STANDALONE = Path(__file__).resolve().parents[1] / "standalone"
 sys.path.insert(0, str(STANDALONE))
 
+from p3sim import base_scene, layout_v2  # noqa: E402
 from p3sim import hospital_nav as hn  # noqa: E402
 from p3sim import views  # noqa: E402
+
+
+def pharmacy_to_hospital(x, y, z):
+    """약국(layout_v2) 좌표 → 병원 좌표. 약국 원점은 yaw 0 이라 평행이동뿐이다."""
+    ox, oy, _oz, _yaw = base_scene.HOSPITAL_ORIGIN_A
+    return (x + ox, y + oy, z)
 
 # Conveyor reference probe 02 (#240 5790540704): where the pouch settled on the A1 roller end, and the path points on
 # the corridor side before it (22.75 s turn, 25.05 s, 29.35 s). Surface heights are the probe's settled z.
@@ -54,7 +61,31 @@ class HospitalViews(unittest.TestCase):
             # 한 바퀴가 도는 자리 전부 + A1 끝. 이 목록이 floor_top 자세를 정한 근거다(views.py 주석).
             "floor_top": [(p[0], p[1], 0.0) for p in cls.all_pose.values() if p] + [A1_ROLLER_END],
             "bed_a1": [tuple(cabinet), *body_points(cls.pose["bed_a1"])],
+            # 조제실 안. 대상은 지도가 아니라 워크셀 기하(layout_v2)에서 온다.
+            "m0609_shelf": cls.shelf_points(),
+            "m0609_dispenser": cls.dispenser_points(),
         }
+
+    @classmethod
+    def shelf_points(cls):
+        """선반 16칸의 바닥과 약통 윗면. 팔이 집는 자리가 다 들어와야 한다."""
+        _boxes, cells = layout_v2.shelves(layout_v2.default_v2())
+        points = []
+        for cell in cells.values():
+            x, y, z = cell["surface"]
+            points.append(pharmacy_to_hospital(x, y, z))
+            points.append(pharmacy_to_hospital(x, y, z + cell["height"]))
+        return points
+
+    @classmethod
+    def dispenser_points(cls):
+        """원통 투입구 입구와 모듈 구멍, 그리고 그 위 0.25 m(넣기 직전 손 높이)."""
+        v2 = layout_v2.default_v2()
+        bin_xy = v2["round_bin"]["center_xy"]
+        round_top = pharmacy_to_hospital(bin_xy[0], bin_xy[1],
+                                         v2["round_bin"]["floor_z"] + v2["round_bin"]["height"])
+        hole = pharmacy_to_hospital(*v2["module_hole"]["center"])
+        return [round_top, hole, (hole[0], hole[1], hole[2] + 0.25)]
 
     def test_names_are_apart_from_the_pharmacy_views(self):
         """Not --view choices of the pharmacy scenes: views.view(scene, name) would not know them."""
@@ -84,6 +115,8 @@ class HospitalViews(unittest.TestCase):
     def test_no_sight_line_crosses_a_tall_obstacle(self):
         low, high = SIGHT_BAND
         for name, points in self.subjects.items():
+            if name in views.HOSPITAL_PHARMACY_VIEW_NAMES:
+                continue      # 지도는 우리가 세운 워크셀을 모른다(views.py 주석). 캡처가 본다
             eye, target = views.hospital_view(name)
             for point in [*points, target]:
                 for k in range(1, 200):
@@ -108,6 +141,21 @@ class HospitalViews(unittest.TestCase):
         eye, _ = views.hospital_view("bed_a1")
         x, y, _ = self.pose["bed_a1"]
         self.assertGreater(math.hypot(eye[0] - x, eye[1] - y), 1.5)
+
+    def test_the_pharmacy_cameras_are_named_as_exempt_from_the_map(self):
+        """지도 검사에서 빼는 것은 결정이다. 이름을 적어 두고, 그 이름이 실제 뷰여야 한다."""
+        self.assertEqual(set(views.HOSPITAL_PHARMACY_VIEW_NAMES), {"m0609_shelf", "m0609_dispenser"})
+        for name in views.HOSPITAL_PHARMACY_VIEW_NAMES:
+            self.assertIn(name, views.HOSPITAL_VIEWS)
+        # 빼는 이유가 실재하는지 본다: 지도는 선반 앞을 막힘으로 안다(거기 우리 선반이 서 있다).
+        self.assertTrue(self.grid.is_blocked(*pharmacy_to_hospital(-0.65, 0.91, 0.0)[:2]))
+
+    def test_the_pharmacy_cameras_stand_in_front_of_what_they_watch(self):
+        """선반·투입구는 -y 로 열린다. 눈이 그 뒤에 서면 뒤통수를 찍는다."""
+        for name in views.HOSPITAL_PHARMACY_VIEW_NAMES:
+            eye, _target = views.hospital_view(name)
+            for point in self.subjects[name]:
+                self.assertLess(eye[1], point[1] + 1e-9, f"{name} eye behind {point}")
 
     def test_floor_top_is_tilted(self):
         """Looking straight down leaves the camera's up vector undefined (z up), so the view leans a little."""
