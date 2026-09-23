@@ -204,6 +204,15 @@ class ZonesYaml(unittest.TestCase):
             self.assertGreater(entry["tol_xy"], 0.0, name)
             self.assertGreater(entry["tol_yaw"], 0.0, name)
 
+    def test_belt_end_frame_sits_on_the_belt_top_at_the_stage_belt_end(self):
+        """팔의 벨트 관측 자세(`belt_view_frame`)가 쓰는 프레임. 스테이지 belt_end_xy() 와 같은 자리여야 한다."""
+        room = L.default_layout()
+        end = self.doc["pharmacy"]["belt_end"]
+        self.assertAlmostEqual(end["x"], 1.35 + room["belt_length"], places=4)
+        self.assertAlmostEqual(end["z"], room["belt_top"], places=4)
+        self.assertEqual((end["x"], end["y"]), L.BELT_END_XY)
+        self.assertEqual(end["yaw"], 0.0)
+
     def test_bed_carries_cabinet_and_tag(self):
         bed = self.doc["zones"]["bed_a1"]
         for extra in ("cabinet", "tag"):

@@ -632,6 +632,20 @@ def dock_boxes(spec=None, colors=None):
     return boxes, frames
 
 
+#: 빈월드 벨트 끝의 월드 xy. 스테이지의 `belt_end_xy()`(1.35 + belt_length, belt_start y)와 같은 자리다.
+BELT_END_XY = (2.95, 1.00)
+
+
+def pharmacy_frames(belt_end_xy=None):
+    """계약 3절 `pharmacy/*` 고정 프레임 중 빈월드가 가진 것 {이름: (x, y, z, yaw)}. 값은 전부 임시다.
+
+    지금은 `belt_end` 하나다: 벨트 윗면(봉투가 놓이는 면), 벨트 중심선의 끝점, x = 벨트 진행 방향(+x), z = 위.
+    팔이 손 카메라로 벨트 끝을 내려다보는 관측 자세(`belt_view_frame`)가 이 프레임을 쓴다.
+    """
+    x, y = belt_end_xy or BELT_END_XY
+    return {"belt_end": (x, y, default_layout()["belt_top"], 0.0)}
+
+
 def full_loop_zones(corridor=None, ward=None, dock=None, belt_end_xy=None):
     """계약 3절 이름 규칙의 zone 자세 {이름: (x, y, z, yaw)}. 장면 매개변수가 단일 출처다.
 
@@ -640,7 +654,7 @@ def full_loop_zones(corridor=None, ward=None, dock=None, belt_end_xy=None):
     """
     _wboxes, wframes = ward_boxes(ward)
     _dboxes, dframes = dock_boxes(dock)
-    belt_end_xy = belt_end_xy or (2.95, 1.00)
+    belt_end_xy = belt_end_xy or BELT_END_XY
     zones = {"load": (belt_end_xy[0] + LOAD_OFFSET[0], belt_end_xy[1] + LOAD_OFFSET[1], 0.0, 0.0)}
     zones.update(dframes)
     for zone, poses in wframes.items():
@@ -655,7 +669,7 @@ def _round(value, places=4):
     return round(float(value), places) + 0.0
 
 
-def zones_yaml(zones=None, tol=None, frame="map"):
+def zones_yaml(zones=None, tol=None, frame="map", pharmacy=None):
     """zones.yaml 과 같은 모양의 사전. 월드별 파일(zones.emptyworld.yaml)로 쓴다.
 
     값의 단일 출처는 full_loop_zones 다. 기본 zones.yaml 은 건드리지 않는다(심월드 자리).
@@ -676,7 +690,9 @@ def zones_yaml(zones=None, tol=None, frame="map"):
                 x, y, z, yaw = zones[key]
                 entry[extra] = {"x": _round(x), "y": _round(y), "z": _round(z), "yaw": _round(yaw)}
         out[name] = entry
-    return {"frame": frame, "zones": out}
+    fixed = {name: {"x": _round(x), "y": _round(y), "z": _round(z), "yaw": _round(yaw)}
+             for name, (x, y, z, yaw) in (pharmacy or pharmacy_frames()).items()}
+    return {"frame": frame, "zones": out, "pharmacy": fixed}
 
 
 #: zones.emptyworld.yaml 맨 위 주석. 본문과 같이 생성해야 손으로 붙인 헤더가 재생성에서 날아가지 않는다.
@@ -716,6 +732,10 @@ def zones_yaml_text(doc=None):
                 lines += [f"      {k}: {v}" for k, v in value.items()]
             else:
                 lines.append(f"    {key}: {value}")
+    lines.append("pharmacy:")
+    for name, pose in doc["pharmacy"].items():
+        lines.append(f"  {name}:")
+        lines += [f"    {k}: {v}" for k, v in pose.items()]
     return "\n".join(lines) + "\n"
 
 
