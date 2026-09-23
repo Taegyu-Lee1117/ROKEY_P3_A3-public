@@ -135,3 +135,17 @@ def test_the_first_order_only_asks_when_it_crosses_the_threshold(stock, expected
     machine, _store = machine_with(stock)
     commands = start_batch(machine)
     assert [name for name in events(commands) if name == 'REFILL_REQUESTED'] == expected
+
+
+def test_the_fsm_can_count_the_stops_it_has_not_reached():
+    """`refill_overlap` 로그가 부르는 이름이다. `stops()` 는 **메서드**라 len() 이 안 걸린다.
+
+    #604 CI 가 그 자리였다: 노드가 `len(self._fsm.stops)` 를 걸어 TypeError 가 났고, 그 줄이
+    `_send_goal` 안에 있어서 **보충 goal 이 아예 안 나갔다**. 세는 일을 FSM 한 곳에 둔다.
+    """
+    machine, _store = machine_with(4)
+    assert machine.stops_left() == 0                       # 트립 전
+    start_batch(machine)
+    assert machine.stops_left() == len(machine.stops())    # 아직 한 곳도 안 들렀다
+    assert machine.stops_left() >= 1
+    assert isinstance(machine.stops_left(), int)

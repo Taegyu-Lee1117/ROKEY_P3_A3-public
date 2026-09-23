@@ -204,9 +204,14 @@ class _ServiceClient:
 
 class _Fsm:
     config = fsm.TripConfig()
+    state = fsm.IDLE
 
     def __init__(self):
         self.results = []
+
+    def stops_left(self):
+        """진짜 FSM 과 같은 이름·모양. 이 가짜가 실물보다 적게 가지고 있어서 #604 CI 가 났다."""
+        return 0
 
     def result(self, name, outcome, detail=None, token=None):
         self.results.append((name, outcome, dict(detail or {})))

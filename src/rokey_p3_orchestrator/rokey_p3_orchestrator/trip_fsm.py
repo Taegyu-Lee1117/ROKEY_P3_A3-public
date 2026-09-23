@@ -369,6 +369,14 @@ class TripFsm:
         """이 트립의 정거장 순서."""
         return self._trip.stops
 
+    def stops_left(self):
+        """아직 안 들른 정거장 수. 0 이면 이 트립의 배송이 끝났다는 뜻이다.
+
+        `refill_overlap` 로그가 "보충이 배송 중에 났는지" 를 이 값으로 말한다. 부르는 쪽이
+        `stops()` 와 `stop_index` 를 직접 빼지 않게 여기 한 곳에 둔다.
+        """
+        return max(0, len(self._trip.stops) - self._trip.stop_index)
+
     def accepts(self, request):
         """계약 2.5절 수락 조건 중 FSM 이 아는 것. 나머지(중복 ID·풀·zone)는 노드가 본다."""
         return self.refusal(request) is None

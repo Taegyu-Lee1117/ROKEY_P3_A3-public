@@ -679,11 +679,19 @@ class OrchestratorNode(Node):
         DEPARTED→ARRIVED 줄의 **시각을 사람이 맞춰 봐야** 했다. 그래서 보충 goal 을 보낼 때와 결과가 올 때
         그 순간의 트립 상태를 같이 적는다. `trip=IDLE` 이면 겹치지 않은 것이다.
         """
-        trip = getattr(self._fsm, 'state', '?')
-        stops = getattr(self._fsm, 'stops', None) or []
+        # `stops` 는 **메서드**다. 속성으로 알고 len() 을 걸어 TypeError 가 났고, 이 줄이 `_send_goal`
+        # 안에 있어서 **보충 goal 이 아예 안 나갔다**(#604 CI: `Refill 이 오지 않았다`).
+        # 남은 정거장 수는 FSM 이 센다 — 여기서 내부를 헤아리지 않는다. 그리고 진단 한 줄이 본 경로를
+        # 막지 못하게 감싼다. 관측이 동작을 바꾸면 그것은 관측이 아니다.
+        try:
+            trip = getattr(self._fsm, 'state', '?')
+            stops_left = self._fsm.stops_left()
+        except Exception as error:          # 진단은 어떤 이유로도 goal 전송을 막지 않는다
+            self.get_logger().warn(f'refill_overlap {phase} 를 못 적었다: {type(error).__name__}: {error}')
+            return
         self.get_logger().info(
             f'refill_overlap {phase} item={item_id or "-"} trip={trip} '
-            f'stops_left={len(stops)}' + (f' {detail}' if detail else ''))
+            f'stops_left={stops_left}' + (f' {detail}' if detail else ''))
 
     def _cancel(self, command):
         """그 token 의 goal 만 cancel 한다. token 이 없으면 그 액션의 goal 전부.
