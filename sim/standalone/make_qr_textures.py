@@ -1,7 +1,11 @@
-"""Make one QR texture PNG per order id for the pharmacy stage pouches (system Python, not Isaac).
+"""Make one QR texture PNG per order id (pouches) and per canister/module id (shelf) (system Python, not Isaac).
 
     python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrator/config/order_pool.yaml \
         --out sim/outputs/qr
+    python3 sim/standalone/make_qr_textures.py --catalog src/rokey_p3_orchestrator/config/pharmacy_catalog.yaml \
+        --out sim/outputs/qr
+
+QR/DB/camera contract v1 section 1: a QR holds only the id (cn-NNNN, md-NNNN, ord-NNNN); the rest is in the DB.
 
 Contract v1 7: the order id is the QR content (ord-NNNN); QR images are generated from the order pool by the
 simulation lane. Encoding uses OpenCV's QRCodeEncoder (installed on master02 for perception); if OpenCV is missing it
@@ -11,6 +15,7 @@ decoding it back with OpenCV when OpenCV is available.
 
 import argparse
 import hashlib
+import re
 import sys
 from pathlib import Path
 
@@ -20,11 +25,20 @@ from p3sim import pouch  # noqa: E402
 
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--order-pool", required=True, help="order_pool.yaml")
+    parser.add_argument("--order-pool", help="order_pool.yaml (ord- ids)")
+    parser.add_argument("--catalog", help="pharmacy_catalog.yaml (cn- and md- ids)")
     parser.add_argument("--out", required=True, help="directory for <order_id>.png")
     parser.add_argument("--pixels", type=int, default=512, help="output image side, px")
     parser.add_argument("--border", type=int, default=4, help="quiet zone in modules")
     return parser
+
+
+CATALOG_LINE = re.compile(r"(?:container_id|module_id):\s*['\"]?((?:cn|md)-[0-9]{4})")
+
+
+def catalog_ids(text):
+    """cn-·md- ids from a pharmacy_catalog.yaml body without a YAML dependency (same reason as the order pool)."""
+    return {match.group(1) for match in CATALOG_LINE.finditer(text)}
 
 
 def encode_opencv(text, pixels, border):
@@ -58,9 +72,14 @@ def write_png(path, text, pixels, border):
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
-    ids = sorted(pouch.order_ids_from_pool_text(Path(args.order_pool).read_text()))
+    ids = set()
+    if args.order_pool:
+        ids |= pouch.order_ids_from_pool_text(Path(args.order_pool).read_text())
+    if args.catalog:
+        ids |= catalog_ids(Path(args.catalog).read_text())
+    ids = sorted(ids)
     if not ids:
-        print(f"no order ids found in {args.order_pool}", file=sys.stderr)
+        print(f"no ids found in {args.order_pool or '-'} / {args.catalog or '-'}", file=sys.stderr)
         return 2
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -71,7 +90,7 @@ def main(argv=None):
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         check = "not_checked" if decoded is None else ("ok" if decoded == order_id else f"MISMATCH({decoded!r})")
         failures += check.startswith("MISMATCH")
-        print(f"qr order_id={order_id} file={path} encoder={encoder} decode={check} sha256={digest}")
+        print(f"qr id={order_id} file={path} encoder={encoder} decode={check} sha256={digest}")
     return 1 if failures else 0
 
 
