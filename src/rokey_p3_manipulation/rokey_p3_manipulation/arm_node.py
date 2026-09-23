@@ -314,6 +314,15 @@ class ArmNode(Node):
         # 이 필요 없다.
         self.declare_parameter('pouch_source', SOURCE_CAMERA)
         self.declare_parameter('scan_tag_source', SOURCE_CAMERA)
+        # 벨트 픽 전에 손 카메라로 벨트 끝을 내려다보는 관측 자세(opt-in, 기본 끔). 홈 자세의 카메라가
+        # 벨트 끝을 못 보는 구성에서 카메라 검출(`pouch_source=camera`)을 쓰려고 둔다.
+        # `belt_view_frame`(예 `pharmacy/belt_end`, +z 위)의 +z 로 `belt_view_standoff_m` 떨어져 마주본다.
+        # 0 이면 지금 동작(제자리에서 검출을 기다린다). `tool_frame` 이 있어야 한다. 충돌 검증은 없다.
+        self.declare_parameter('belt_view_frame', '')
+        self.declare_parameter('belt_view_standoff_m', 0.0)
+        # 관측점을 프레임 x(벨트 진행 방향)로 옮긴다. 음수 = 상류. 봉투는 끝점이 아니라 끝 구역에 멈추므로
+        # 끝 구역 가운데(-end_zone/2)를 보면 봉투 전체가 화면에 든다.
+        self.declare_parameter('belt_view_offset_m', 0.0)
         # `<zone>/cabinet` 프레임. `PickPouch` goal 에 zone_id 가 없어서 파라미터로 받는다.
         # 계약 10절 v1.1 에 `string zone_id` 가 들어오면 goal 에서 읽도록 바꾼다.
         self.declare_parameter('cabinet_frame', '')
@@ -387,6 +396,11 @@ class ArmNode(Node):
             # 둘 다 켜면 `deck_pick_from_frame` 이 먼저 걸려 **센서를 조용히 무시한다**. 그쪽이 더 나쁘다.
             raise ValueError('deck_pick_from_frame 과 pouch_source=sim 은 둘 중 하나만 켠다. '
                              'sim 센서가 칸과 자세를 주므로 칸 TF 우회가 필요 없다')
+        self._belt_view_frame = str(self.get_parameter('belt_view_frame').value)
+        self._belt_view_standoff = float(self.get_parameter('belt_view_standoff_m').value)
+        self._belt_view_offset = float(self.get_parameter('belt_view_offset_m').value)
+        if self._belt_view_standoff > 0.0 and not self._belt_view_frame:
+            raise ValueError('belt_view_standoff_m 을 주면 belt_view_frame 도 준다(예: pharmacy/belt_end)')
         self._pouch_height = float(self.get_parameter('pouch_height_m').value)
         self._cabinet_frame = self.get_parameter('cabinet_frame').value
         self._pick_timeout = float(self.get_parameter('pick_timeout_s').value)
@@ -1281,6 +1295,14 @@ class ArmNode(Node):
         self._publish_feedback(goal_handle, 'detect')
         self.publish_event(Event.PICK_ATTEMPT, order_id=goal.order_id,
                            detail='belt' if from_belt else 'deck')
+        if from_belt and self._belt_view_enabled():
+            view, reason = self._belt_view_pose()
+            if view is None:
+                return perm.OUTCOME_NOT_DETECTED, f'벨트 관측 자세 없음: {reason}'
+            self._publish_feedback(goal_handle, 'view')
+            moved = self.move_to_pose(view, stop)
+            if not moved:
+                return self._move_failed(goal_handle, deadline, moved, '벨트 관측 자세 IK 실패')
         grasp_pose, outcome, detail = self._wait_for_pouch(goal, goal_handle, stop, deadline)
         if outcome != perm.OUTCOME_OK:
             return outcome, detail
@@ -1382,6 +1404,25 @@ class ArmNode(Node):
         if not self._tool_frame:
             return 'tool_frame 미설정(손 카메라 → 공구 변환이 필요하다)'
         return ''
+
+    def _belt_view_enabled(self):
+        """벨트 관측 자세를 쓰나. 카메라 검출일 때만 쓴다(시뮬 센서는 팔 자세와 무관하다)."""
+        return self._belt_view_standoff > 0.0 and self._pouch_source == SOURCE_CAMERA
+
+    def _belt_view_pose(self):
+        """벨트 끝 프레임을 손 카메라로 내려다보는 손끝 자세. 못 만들면 (None, 이유). 충돌 검증은 없다."""
+        if not self._tool_frame:
+            return None, 'tool_frame 미설정(손 카메라 → 공구 변환이 필요하다)'
+        target = self.frame_pose_in_base(self._belt_view_frame)
+        if target is None:
+            return None, f'TF 없음: {self._belt_view_frame}'
+        tool_from_camera = self.lookup_pose(self._tool_frame, self._hand_camera_frame)
+        if tool_from_camera is None:
+            return None, f'TF {self._tool_frame} <- {self._hand_camera_frame} 없음'
+        target = np.array(target, dtype=float)
+        target[:3, 3] += target[:3, 0] * self._belt_view_offset
+        camera_pose = kin.facing_pose(target, self._belt_view_standoff)
+        return camera_pose @ kin.invert(tool_from_camera), ''
 
     def _placement_view_pose(self, place_target):
         """놓을 곳 프레임을 손 카메라로 내려다보는 손끝 자세. 못 만들면 (None, 이유). 충돌 검증은 없다."""

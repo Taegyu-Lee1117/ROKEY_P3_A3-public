@@ -570,7 +570,96 @@ def add_lidar(stage, root, graph_path, mount=LIDAR_MOUNT_LOCAL, config=LIDAR_CON
     return str(prim.GetPath())
 
 
-def publish_tf(stage, root, graph_path, deck_frames, namespace="/amr_1", log=print, extra_static=()):
+#: 합본 손 카메라(9/23, 데이터비전). 받침대 UR5 는 `ur5_cell.add_camera_and_tf` 가 달았고 합본에는 카메라가 없었다.
+#: 손목(`TCP_PARENT_LINK`, = tool0) 아래에 단다. 자세 규약은 받침대와 같다: USD 카메라는 -Z 를 보므로
+#: x 축으로 180° 돌려 시선을 공구 +Z 에 맞추고, optical(REP 103) 은 거기서 다시 x 로 180° 다.
+#: D455 자산이 승격되면(#506) 그 카메라로 바꾼다. 지금은 기본 USD Camera 다.
+HAND_CAMERA_NAME = "hand_camera"
+HAND_CAMERA_QUAT = (0.0, 1.0, 0.0, 0.0)       # wxyz, 손목 기준
+HAND_CAMERA_OPTICAL_QUAT = (0.0, 1.0, 0.0, 0.0)
+
+
+def hand_camera_frames(namespace="/amr_1"):
+    """(공구 프레임, optical 프레임) TF 이름. 팔 params 의 tool_frame·hand_camera_frame 과 같아야 한다."""
+    ns = namespace.strip("/")
+    return f"{ns}/{TCP_PARENT_LINK}", f"{ns}/hand_camera_optical"
+
+
+def add_hand_camera(stage, root, graph_path, render_hz, offset, focal_mm, resolution, max_hz, namespace="/amr_1",
+                    log=print):
+    """합본 손목에 컬러 카메라를 달고 `/<ns>/hand_camera/image_raw`·`camera_info` 를 낸다(계약 2.1).
+
+    반환은 optical 프림 경로 — `publish_tf(extra_dynamic=...)` 로 손목과 같이 움직이는 TF 를 낸다.
+    Isaac 이 있어야 돈다. **L3 미실행.** 렌더 비용(rtf)은 L3 에서 켜기 전·후로 잰다.
+    """
+    import omni.graph.core as og
+    import usdrt
+    from pxr import Gf, Sdf, Usd, UsdGeom
+
+    from . import sensors as S
+
+    wrist = next((p for p in Usd.PrimRange(stage.GetPrimAtPath(root)) if p.GetName() == TCP_PARENT_LINK), None)
+    if wrist is None:
+        raise RuntimeError(f"{TCP_PARENT_LINK} not found under {root}")
+    if wrist.IsInstanceProxy():
+        raise RuntimeError(f"{wrist.GetPath()} is an instance proxy; cannot add the hand camera")
+    camera = UsdGeom.Camera.Define(stage, wrist.GetPath().AppendChild(HAND_CAMERA_NAME))
+    xform = UsdGeom.Xformable(camera)
+    xform.AddTranslateOp().Set(Gf.Vec3d(*map(float, offset)))
+    xform.AddOrientOp().Set(Gf.Quatf(*map(float, HAND_CAMERA_QUAT)))
+    camera.CreateFocalLengthAttr(float(focal_mm))
+    camera.CreateClippingRangeAttr(Gf.Vec2f(0.01, 10.0))
+    optical = UsdGeom.Xform.Define(stage, camera.GetPath().AppendChild("optical"))
+    optical.AddOrientOp().Set(Gf.Quatf(*map(float, HAND_CAMERA_OPTICAL_QUAT)))
+    _tool, optical_frame = hand_camera_frames(namespace)
+    optical.GetPrim().CreateAttribute("isaac:nameOverride", Sdf.ValueTypeNames.String).Set(optical_frame)
+
+    ns = namespace.strip("/")
+    skip = S.frame_skip(render_hz, max_hz)
+    width, height = resolution
+    keys = og.Controller.Keys
+    og.Controller.edit(
+        {"graph_path": graph_path, "evaluator_name": "execution"},
+        {
+            keys.CREATE_NODES: [
+                ("OnTick", "omni.graph.action.OnPlaybackTick"),
+                ("RenderProduct", "isaacsim.core.nodes.IsaacCreateRenderProduct"),
+                ("CameraRgb", "isaacsim.ros2.bridge.ROS2CameraHelper"),
+                ("CameraInfo", "isaacsim.ros2.bridge.ROS2CameraInfoHelper"),
+            ],
+            keys.CONNECT: [
+                ("OnTick.outputs:tick", "RenderProduct.inputs:execIn"),
+                ("RenderProduct.outputs:execOut", "CameraRgb.inputs:execIn"),
+                ("RenderProduct.outputs:execOut", "CameraInfo.inputs:execIn"),
+                ("RenderProduct.outputs:renderProductPath", "CameraRgb.inputs:renderProductPath"),
+                ("RenderProduct.outputs:renderProductPath", "CameraInfo.inputs:renderProductPath"),
+            ],
+            keys.SET_VALUES: [
+                ("RenderProduct.inputs:cameraPrim", [usdrt.Sdf.Path(str(camera.GetPath()))]),
+                ("RenderProduct.inputs:width", int(width)),
+                ("RenderProduct.inputs:height", int(height)),
+                ("CameraRgb.inputs:type", "rgb"),
+                ("CameraRgb.inputs:nodeNamespace", f"{ns}/hand_camera"),
+                ("CameraRgb.inputs:topicName", "image_raw"),
+                ("CameraRgb.inputs:frameId", optical_frame),
+                ("CameraRgb.inputs:qosProfile", S.SENSOR_QOS_DEPTH2),
+                ("CameraRgb.inputs:frameSkipCount", skip),
+                ("CameraInfo.inputs:nodeNamespace", f"{ns}/hand_camera"),
+                ("CameraInfo.inputs:topicName", "camera_info"),
+                ("CameraInfo.inputs:frameId", optical_frame),
+                ("CameraInfo.inputs:qosProfile", S.SENSOR_QOS_DEPTH2),
+                ("CameraInfo.inputs:frameSkipCount", skip),
+            ],
+        },
+    )
+    log(f"amr hand_camera prim={camera.GetPath()} offset_tool={tuple(offset)} focal_mm={focal_mm} "
+        f"resolution={width}x{height} rate={S.published_rate(render_hz, skip):.1f}Hz(skip {skip}) "
+        f"topics=/{ns}/hand_camera/image_raw,camera_info frame={optical_frame} parent_link={wrist.GetPath()}")
+    return str(optical.GetPath())
+
+
+def publish_tf(stage, root, graph_path, deck_frames, namespace="/amr_1", log=print, extra_static=(),
+               extra_dynamic=()):
     """합본의 로봇 링크 TF. **받침대 경로에는 있고 합본에는 없던 것**이다(회차 lap1, 9/21).
 
     받침대에서는 `ur5_cell.add_camera_and_tf` 가 TF 를 냈는데, 합본은 그 셀을 안 만든다. 그래서
@@ -608,6 +697,8 @@ def publish_tf(stage, root, graph_path, deck_frames, namespace="/amr_1", log=pri
         if short.startswith("ur_arm_") and short.endswith("_link") and UsdGeom.Xformable(prim):
             name_it(prim, f"{ns}/{short}")
             dynamic.append(str(prim.GetPath()))
+    # 손목과 같이 움직이는 프레임(손 카메라 optical). 이름은 부른 쪽이 이미 붙였다.
+    dynamic += [p for p in extra_dynamic if stage.GetPrimAtPath(p).IsValid()]
 
     keys = og.Controller.Keys
     og.Controller.edit(

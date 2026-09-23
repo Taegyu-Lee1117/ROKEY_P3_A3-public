@@ -55,6 +55,14 @@ M0609 의 USD·URDF·Lula robot description YAML 은 [sim README 의 9/17 자산
       (즉시 ABORT). 결정 16번 전 임시 매핑이고, 이 경로를 켠 run 의 "낙하" 집계에는 안착 미확인이 섞인다(detail 로 나눠 센다).
     - 치수·거리·시한은 **기본값이 없다**(미설정이면 모든 픽이 안착 미확인). `tool_frame` 도 필요하다.
     - **관측 자세 이동은 충돌 검증이 없다. L3 에서 촬영 자세를 확인하기 전에는 켜지 않는다.**
+  - 선택(opt-in) 벨트 관측 자세 `belt_view_standoff_m`(`0.0` = 끔). `pouch_source: camera` 의 벨트 픽에서만 쓴다.
+    - 검출을 기다리기 전에 손을 옮긴다. 기준 프레임은 `belt_view_frame`(`pharmacy/belt_end`, +z 위)이다.
+      x(진행 방향)로 `belt_view_offset_m` 만큼 옮긴 점의 +z `belt_view_standoff_m` 위에 카메라를 두고 내려다본다.
+      그 뒤에 온 검출만 쓴다(기존 max_age 규칙). 피드백 이름은 `view` 다(관측 자세 이동).
+    - 순서: 인터락(계약 5절) → `PICK_ATTEMPT` → 관측 이동(`view`) → 검출 대기. 이벤트 순서는 바뀌지 않는다.
+    - 프레임이 없으면 팔을 안 움직이고 `not_detected` 로 닫는다. QR 이 주문과 다르면 `qr_mismatch` 다(계약 2.3).
+      이동 실패는 기존 이동 실패와 같게 닫는다. `tool_frame` 이 필요하다.
+    - 홈 자세의 손 카메라가 벨트 끝을 못 보는 구성에서 카메라 검출(`pouch_detector`)을 쓰려고 둔다. **충돌 검증은 없다. L3 미확인.**
 - **종료(`destroy_node`·SIGINT)는 리셋이 아니다**(orchestrator #111 과 같은 규칙). `arm`·`m0609_arm` 둘 다 `destroy_node` 가 먼저 `close()` 를 부른다.
   실행 중 `PickPouch`·`ScanTag`·`Refill` 은 대기·이동이 곧바로 끝나 abort 로 닫고(PickPouch outcome 은 `timeout`), 홈 복귀도 멈춘다.
   그 뒤로는 관절·그리퍼 명령과 이벤트를 내지 않는다. **그리퍼는 그대로 둔다** — M0609 는 캐니스터를 쥔 채 멈출 수 있고 로그 한 줄에 남긴다.

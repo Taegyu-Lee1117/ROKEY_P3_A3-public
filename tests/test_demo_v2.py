@@ -184,6 +184,41 @@ class EmptyWorldProfileTests(unittest.TestCase):
         self.assertNotIn('--sim-sensors', off.stdout)               # 기본은 꺼짐
         self.assertNotIn('pouch_source:=sim', off.stdout)
 
+    def test_camera_pouches_swap_only_the_pouch_source(self):
+        """카메라 모드: 봉투는 pouch_detector, 인식표·보관함은 시뮬 센서 그대로. 스테이지는 봉투에 QR 을 붙인다."""
+        with tempfile.TemporaryDirectory() as repo:
+            env = {**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_SIM_SENSORS': '1', 'P3_CAMERA_POUCHES': '1',
+                   'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'}
+            out = run('cmds', env=env, repo=repo)
+            alone = run('cmds', env={**env, 'P3_SIM_SENSORS': '0'}, repo=repo)
+            demo = run('cmds', env={**REQUIRED, 'P3_CAMERA_POUCHES': '1'}, repo=repo)
+            qr = f'{repo}/sim/outputs/qr'
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        lines = dict(line.split(': ', 1) for line in out.stdout.splitlines() if ': ' in line)
+        for part in ('use_stub_detector:=false', 'use_pouch_detector:=true', 'pouch_source:=camera',
+                     'belt_view_standoff_m:=0.30', 'belt_view_offset_m:=-0.075',
+                     'detector_pouch_distance_m:=0.290',
+                     'sim_tag_reads:=true', 'scan_tag_source:=sim', 'sim_cabinet:=true'):
+            self.assertIn(part, lines['stack'])
+        for part in ('sim_pouches:=true', 'pouch_source:=sim'):
+            self.assertNotIn(part, lines['stack'])
+        self.assertIn(f'--qr-dir {qr}', lines['stage'])
+        self.assertIn('make_qr_textures.py', lines['stage'])
+        self.assertNotIn('sim_tag_reads', alone.stdout)             # 시뮬 센서 없이 카메라만
+        self.assertIn('use_pouch_detector:=true', alone.stdout)
+        self.assertNotIn('use_pouch_detector', demo.stdout)         # demo 월드는 영향 없음
+        self.assertNotIn('--qr-dir', demo.stdout)
+
+    def test_camera_pouches_on_the_combined_amr_add_the_wrist_camera(self):
+        env = {**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_CAMERA_POUCHES': '1',
+               'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml', 'P3_AMR_COMBINED': '/assets/ridgeback_ur5.usd'}
+        combined = run('cmds', env=env)
+        pedestal = run('cmds', env={**env, 'P3_AMR_COMBINED': ''})
+        without = run('cmds', env={**env, 'P3_CAMERA_POUCHES': '0'})
+        self.assertIn('--amr-hand-camera', combined.stdout)
+        self.assertNotIn('--amr-hand-camera', pedestal.stdout)    # 받침대 UR5 는 자기 카메라가 있다
+        self.assertNotIn('--amr-hand-camera', without.stdout)
+
     def test_each_world_waits_for_its_own_ready_line(self):
         """빈월드는 `stage ready` 를 기다린다. PLAY 는 스폰·센서가 붙기 전에 나온다(시뮬 9/21)."""
         shown = run('env', env={**REQUIRED, 'P3_WORLD': 'emptyworld',
