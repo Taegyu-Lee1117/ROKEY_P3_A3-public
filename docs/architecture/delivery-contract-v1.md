@@ -751,8 +751,8 @@ zone_id 나 cabinet_frame 중 하나는 있다" 뿐이다), 실행에서 놓을 
 로 닫힌다. v2 범위 밖이라 그대로 둔다(작전 결정 9/23) — 나중에 살릴 때는 `zones.hospital.yaml` 의
 `station_a` 에 cabinet 을 더하는 것 하나이고 코드는 안 바뀐다.
 
-**L3 관측.** 0819f80 master02, `ord-0005`(bed_b1): 다섯 장면 5/5, touch 0, rtf 0.501
-(리하03 — 다침상 첫 L3 관측). 팔 파라미터 `cabinet_frame` 은 bed_a1 그대로였고 goal 의 `zone_id` 가 이겼다.
+**L3 관측.** 0819f80 이다. master02 다. `ord-0005` 다. bed_b1 이다. 다섯 장면 5/5 다. touch 는 0 이다. rtf 는 0.501 이다.
+리하03 이다. 다침상 첫 L3 관측이다. 팔 파라미터 `cabinet_frame` 은 bed_a1 그대로였다. goal 의 `zone_id` 가 이겼다.
 
 ## 11. 컨베이어↔팔 경계 보강 (A1)
 

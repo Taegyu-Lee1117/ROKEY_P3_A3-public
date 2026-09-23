@@ -92,7 +92,7 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 P3_CONTAINER_QR=1 \
 
 | 값 | 골든 | 비고 |
 | --- | --- | --- |
-| `P3_AMR_COUNT` | `1` | 촬영은 `2` 다. 골든 N=2 도 5/5·DELIVERED·touch 0 이다(3.1 표, 리하04) |
+| `P3_AMR_COUNT` | `1` | 촬영은 `2` 다. 골든 N=2 는 5/5 다. DELIVERED 다. touch 는 0 이다. 3.1 표다. 리하04 다 |
 | `P3_SIM_SENSORS` | `1` | 봉투는 참값 센서로 집는다 |
 | `P3_CONTAINER_QR` | `1` | 약통 QR 면과 M0609 손 카메라 |
 | `P3_DISPENSE_TIMEOUT_S` | `10` | 계약 기본 2 s 는 병원 틱에 짧다 |
@@ -104,7 +104,7 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 P3_CONTAINER_QR=1 \
 | 항목 | 골든 | 근거 |
 | --- | --- | --- |
 | `--rail-drive` | `1e5 1e4 5e4` | 마클2 94f19fb. loop stall 5 → 0 |
-| `--render-every` | `2` | 마클1 5a10c79 회차11·12. rtf 0.418 → 0.690, 둘 다 5/5 |
+| `--render-every` | `2` | 마클1 `5a10c79` 다. 회차 11 이다. 회차 12 다. rtf 는 0.418 에서 0.690 이다. 둘 다 5/5 다 |
 | 최고 속도 | `1.0 m/s` | 1.5 는 되돌렸다. 적재 자리 touch 가 났다(4절) |
 | 근접 속도 | `0.5 m/s` | #240 의 잰 값이다 |
 
@@ -118,7 +118,7 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 P3_CONTAINER_QR=1 \
 | ① | 3절 다섯 장면 | 5/5 |
 | ② | 주문 | `ORDER_DONE`, 상태 `DELIVERED` |
 | ③ | AMR 본체 접촉 | `contact found touch a=…/Amr/base_link…` 0줄 |
-| ④ | 속도 | rtf ≥ 0.6(N=1). 촬영 N=2 는 ≥ 0.35 |
+| ④ | 속도 | N=1 의 rtf 는 ≥ 0.6 이다. 촬영 N=2 는 ≥ 0.35 다 |
 | ⑤ | 모듈 투입 뒤 낙하 | 0 (#397) |
 
 ## 4. 알려진 실패와 원인 (2026-09-23)
@@ -143,7 +143,7 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 P3_CONTAINER_QR=1 \
 | `speed limit 50% (여유 모름)` 한 줄, odom 은 1.00 m/s | `controller_server` 구독이 VOLATILE 이다. 감속기가 먼저 낸 한 장을 못 받았다 | 1 s 마다 다시 낸다 (#620) |
 | 코스트맵은 오는데 `여유 모름` 만 | 두 코스트맵 장애물 층이 `/amr_1/local_costmap/scan` 을 들었다. 아무도 안 내는 토픽이다 | `<robot_namespace>/scan` (#620, `hospital-nav-l3.md` 8절) |
 
-조용한 실패를 먼저 의심한다. 위 표 끝의 셋은 오류도 경고도 없이 났다. 구독은 붙고 메시지도 왔다.
+조용한 실패를 먼저 의심한다. 위 표 끝의 셋은 오류가 없다. 경고도 없다. 구독은 붙었다. 메시지도 왔다.
 내용이 비어 있었다. `ros2 node info <노드>` 로 무엇을 실제로 구독하는지 먼저 본다.
 
 아직 안 고친 것: **틱이 긴 것 자체**(rtf 0.375, `joint_states` 공백). `--render-every 2` 는 rtf 를 올렸다.
