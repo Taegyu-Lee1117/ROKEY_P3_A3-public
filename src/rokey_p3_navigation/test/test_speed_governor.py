@@ -3,8 +3,15 @@
 재범 9/23: 넓은 복도에서 0.8–1.0 m/s, 장애물·문 근처에서만 0.5.
 값은 우리가 고른 것이다. 이 시험은 **규칙**이 뜻대로인지만 본다 — 실제 주행은 회차가 본다.
 """
+from pathlib import Path
+
+import pytest
+import yaml
 
 from rokey_p3_navigation import speed_governor as G
+
+PARAMS = yaml.safe_load(
+    (Path(__file__).resolve().parents[1] / "config" / "nav2_params.yaml").read_text(encoding="utf-8"))
 
 
 def grid(width, height, blocked=(), value=G.LETHAL):
@@ -59,7 +66,7 @@ def test_close_is_the_slow_percent_and_open_is_full_speed():
 
 def test_between_the_two_it_is_a_straight_line():
     middle = (G.NEAR_M + G.FAR_M) / 2.0
-    assert G.limit_percent(middle) == (G.SLOW_PERCENT + 100.0) / 2.0
+    assert G.limit_percent(middle) == pytest.approx((G.SLOW_PERCENT + 100.0) / 2.0)
 
 
 def test_not_knowing_means_slow():
@@ -68,8 +75,46 @@ def test_not_knowing_means_slow():
 
 
 def test_the_slow_percent_keeps_todays_speed_where_it_is_tight():
-    """최고 속도 1.0 m/s 의 50 % 는 지금 쓰던 0.5 m/s 다 — 가까운 곳은 안 빨라진다."""
-    assert G.SLOW_PERCENT / 100.0 * 1.0 == 0.5
+    """근접 속도는 최고 속도가 얼마든 잰 값 0.5 m/s 다 — 최고 속도를 올려도 가까운 곳은 안 빨라진다."""
+    assert G.SLOW_SPEED_MPS == 0.5
+    assert pytest.approx(0.5) == G.SLOW_PERCENT / 100.0 * G.MAX_SPEED_MPS
+    # 최고 속도를 올려도 근접 속도는 그대로여야 한다. 9/23 의 #526 이 이것을 어겼다(#547).
+    for maximum in (1.0, 1.5, 2.0):
+        assert G.slow_percent(0.5, maximum) / 100.0 * maximum == pytest.approx(0.5)
+
+
+def test_slow_percent_refuses_values_that_cannot_mean_anything():
+    for slow, maximum in ((0.5, 0.0), (0.0, 1.5), (2.0, 1.5), (-0.1, 1.5)):
+        with pytest.raises(ValueError):
+            G.slow_percent(slow, maximum)
+
+
+def test_the_params_file_and_the_node_agree_on_the_top_speed():
+    """`max_speed_mps` 가 `max_speed_xy` 와 어긋나면 기동 줄의 m/s 가 거짓이 된다 — 두 곳을 묶어 둔다."""
+    governor = PARAMS["speed_governor"]["ros__parameters"]
+    follow = PARAMS["controller_server"]["ros__parameters"]["FollowPath"]
+    assert governor["max_speed_mps"] == follow["max_speed_xy"] == follow["max_vel_x"]
+    assert governor["slow_speed_mps"] == G.SLOW_SPEED_MPS
+    # 최고 속도만 올리고 급가속은 하지 않는다(재범 9/23: 복도 1.5, 가속 1.0).
+    assert follow["acc_lim_x"] == follow["acc_lim_y"] == 1.0
+
+
+def test_the_silence_warning_names_what_is_missing():
+    """9/23 에는 원인을 추측으로 골랐다가 틀렸다. 다음 회차는 로그가 말하게 한다."""
+
+    class Qos:
+        reliability = "RELIABLE"
+        durability = "VOLATILE"
+
+    class Info:
+        node_name = "local_costmap"
+        node_namespace = "/amr_1"
+        qos_profile = Qos()
+
+    assert "발행자가 없다" in G.describe_publishers([])
+    said = G.describe_publishers([Info()])
+    assert "/amr_1/local_costmap" in said
+    assert "RELIABLE/VOLATILE" in said
 
 
 def test_far_must_be_beyond_near():
@@ -87,3 +132,28 @@ def test_the_first_value_is_always_sent_and_small_moves_are_not():
     assert not G.changed(100.0, 98.0)
     assert G.changed(100.0, 94.0)
     assert G.changed(50.0, 100.0)
+
+
+def test_the_threshold_is_an_occupancy_grid_value_not_an_internal_costmap_one():
+    """#610. `OccupancyGrid` 는 0–100 이다 — 253 을 문턱으로 두면 아무 칸도 안 걸려 늘 100 % 였다."""
+    assert G.LETHAL <= 100
+    # nav2 가 내보내는 실제 값들: 100 lethal, 99 inscribed, -1 unknown, 그 사이는 눌린 비용.
+    assert G.clearance(grid(11, 11, [(8, 5)], value=100), 11, 11, 0.05) is not None
+    assert G.clearance(grid(11, 11, [(8, 5)], value=98), 11, 11, 0.05) is None    # 눌린 비용은 안 막는다
+    assert G.clearance(grid(11, 11, [(8, 5)], value=-1), 11, 11, 0.05) is None    # 모르는 칸도 안 막는다
+
+
+def test_a_grid_that_is_not_an_occupancy_grid_is_called_out():
+    assert G.looks_like_internal_costmap([0, 99, 100, -1]) is False
+    assert G.looks_like_internal_costmap([0, 253, 254]) is True
+
+
+def test_the_inflation_band_is_not_the_wall():
+    """99 는 팽창 층의 "여기 오면 닿는다" 띠다. 그것까지 재면 벽 + 로봇 반지름을 재게 된다.
+
+    0819f80 회차가 그 자리였다: 폭 2.5 m 복도 한가운데서도 0.80 m 로 나와 `speed limit 50%` 29줄,
+    100 % 가 한 번도 없었다. 로봇 반지름은 `NEAR_M` 이 이미 품고 있으므로 두 번 세지 않는다.
+    """
+    assert G.LETHAL == 100
+    assert G.clearance(grid(11, 11, [(8, 5)], value=99), 11, 11, 0.05) is None
+    assert G.clearance(grid(11, 11, [(8, 5)], value=100), 11, 11, 0.05) is not None

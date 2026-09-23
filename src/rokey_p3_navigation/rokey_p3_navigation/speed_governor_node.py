@@ -26,7 +26,11 @@ class SpeedGovernor(Node):
         super().__init__('speed_governor')
         self._near = float(self.declare_parameter('near_m', governor.NEAR_M).value)
         self._far = float(self.declare_parameter('far_m', governor.FAR_M).value)
-        self._slow = float(self.declare_parameter('slow_percent', governor.SLOW_PERCENT).value)
+        # 근접 속도는 **m/s 로** 받는다. `nav2_params.yaml` 의 최고 속도를 올려도 근접 속도가 따라
+        # 올라가지 않게 하려는 것이다(9/23 #526 → #547). 비율은 여기서 나온다.
+        self._max_mps = float(self.declare_parameter('max_speed_mps', governor.MAX_SPEED_MPS).value)
+        self._slow_mps = float(self.declare_parameter('slow_speed_mps', governor.SLOW_SPEED_MPS).value)
+        self._slow = governor.slow_percent(self._slow_mps, self._max_mps)
         self._lethal = int(self.declare_parameter('lethal_cost', governor.LETHAL).value)
         self._step = float(self.declare_parameter('report_step_percent', 5.0).value)
         costmap_topic = str(self.declare_parameter('costmap_topic', 'local_costmap/costmap').value)
@@ -35,51 +39,78 @@ class SpeedGovernor(Node):
             raise ValueError(f'far_m({self._far}) 은 near_m({self._near}) 보다 커야 한다')
 
         self._sent = None
-        # 코스트맵은 latched 로 온다(Nav2 기본). 제한은 최신 하나만 의미가 있다.
+        self._percent = governor.limit_percent(None, self._near, self._far, self._slow)
+        # **한 번만 내면 안 받는다.** `controller_server` 의 speed_limit 구독은 RELIABLE·VOLATILE 이라
+        # 자기가 뜨기 전에 나간 래치 값을 못 받는다. 감속기는 nav2 lifecycle 밖이라 늘 먼저 뜬다 —
+        # 9/23 회차(f8eac1c)가 그 자리다. 기동 때 낸 50% 를 controller_server 가 끝까지 못 받아
+        # odom 최고·중앙이 1.00 m/s 였다(마클1 회차10: `--once` 로 읽힌 50 은 **내 발행자의 래치 값**이지
+        # controller_server 가 받은 값이 아니다). TRANSIENT_LOCAL 은 VOLATILE 구독자를 못 구한다.
+        # 그래서 값이 안 바뀌어도 `publish_period_s` 마다 다시 낸다.
         self._limit_pub = self.create_publisher(SpeedLimit, limit_topic, QoSProfile(
             depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL,
             history=HistoryPolicy.KEEP_LAST))
+        # 구독은 **가장 헐한 쪽**으로 건다. 요청 QoS 가 발행 QoS 보다 세면 DDS 가 조용히 안 붙이고
+        # 오류도 안 낸다 — 9/23 에 코스트맵이 한 장도 안 온 자리다(#594 는 원인을 잘못 짚었다).
+        # BEST_EFFORT·VOLATILE 은 RELIABLE·TRANSIENT_LOCAL 발행자에도 붙는다(반대는 안 붙는다).
+        # 2 Hz 권고값이라 한 장 놓쳐도 다음 장이 곧 온다.
         self.create_subscription(OccupancyGrid, costmap_topic, self._on_costmap, QoSProfile(
-            depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+            depth=1, reliability=ReliabilityPolicy.BEST_EFFORT, durability=DurabilityPolicy.VOLATILE,
             history=HistoryPolicy.KEEP_LAST))
         self._seen = 0
         self.get_logger().info(
             f'speed_governor up. {self.resolve_topic_name(costmap_topic)} → '
             f'{self.resolve_topic_name(limit_topic)}. '
-            f'여유 {self._near:g} m 이하 {self._slow:g}%, {self._far:g} m 이상 100%. '
-            f'(고른 값이다. 잰 값이 아니다)')
-        self._publish(None)          # 첫 코스트맵 전에는 느린 쪽으로 둔다
-        # 코스트맵이 안 오면 제한이 `여유 모름`(=느린 쪽)에 붙은 채 회차가 끝난다. 9/23 이 그랬다 —
-        # 조용히 느리게 가는 대신 무엇을 못 받고 있는지 주기적으로 말한다.
+            f'여유 {self._near:g} m 이하 {self._slow:.0f}%={self._slow_mps:.2f} m/s, '
+            f'{self._far:g} m 이상 100%={self._max_mps:.2f} m/s. '
+            f'(거리 문턱은 고른 값이다. 근접 {self._slow_mps:.2f} m/s 는 #240 에서 잰 값이다)')
+        self._free_m = None
         self._warn_topic = self.resolve_topic_name(costmap_topic)
-        self.create_timer(float(self.declare_parameter('warn_period_s', 10.0).value), self._warn_if_silent)
+        self._publish()              # 첫 코스트맵 전에는 느린 쪽으로 둔다
+        self.create_timer(float(self.declare_parameter('publish_period_s', 1.0).value), self._publish)
+        # 값이 안 바뀌면 로그가 조용해서 "잘 돌고 있음"과 "한 장도 못 받음"이 **구별이 안 됐다**(9/23).
+        # 주기마다 한 줄 남긴다. 코스트맵을 못 받고 있으면 그 줄이 발행자와 QoS 까지 말한다.
+        self.create_timer(float(self.declare_parameter('status_period_s', 10.0).value), self._status)
 
-    def _warn_if_silent(self):
+    def _status(self):
+        # 판정은 이 줄로 한다: `받은 코스트맵` 이 늘고 제한이 100% 와 낮은 값을 오가야 감속기가 실제로 도는 것이다.
+        line = (f'speed limit {self._percent:.0f}%={self._percent * self._max_mps / 100.0:.2f} m/s '
+                f'(여유 {"모름" if self._free_m is None else f"{self._free_m:.2f} m"}, '
+                f'받은 코스트맵 {self._seen}장)')
         if self._seen:
+            self.get_logger().info(line)
             return
         self.get_logger().warn(
-            f'{self._warn_topic} 를 아직 한 번도 못 받았다. 속도 제한이 {self._slow:g}% 에 머문다 — '
-            f'local_costmap 의 always_send_full_costmap 과 네임스페이스를 본다')
+            f'{line} — {self._warn_topic} 를 한 장도 못 받았다. '
+            + governor.describe_publishers(self.get_publishers_info_by_topic(self._warn_topic)))
 
     def _on_costmap(self, msg):
         self._seen += 1
-        free = governor.clearance(msg.data, msg.info.width, msg.info.height, msg.info.resolution,
-                                  lethal=self._lethal, radius_m=self._far)
-        self._publish(free)
+        if self._seen == 1 and governor.looks_like_internal_costmap(msg.data):
+            # 값이 0-100 이 아니면 문턱(`lethal_cost`)이 틀린 것이다. 조용히 늘 100 % 를 내지 않는다(#610).
+            self.get_logger().error(
+                f'{self._warn_topic} 값이 100 을 넘는다 — OccupancyGrid(0-100)가 아니다. '
+                f'lethal_cost={self._lethal} 이 안 맞는다. 여유를 못 잰 채 100 % 를 낼 뻔했다')
+        self._free_m = governor.clearance(msg.data, msg.info.width, msg.info.height, msg.info.resolution,
+                                          lethal=self._lethal, radius_m=self._far)
+        self._publish()
 
-    def _publish(self, free_m):
-        percent = governor.limit_percent(free_m, self._near, self._far, self._slow)
-        if not governor.changed(self._sent, percent, self._step):
-            return
+    def _publish(self):
+        """지금 제한을 낸다. **값이 같아도 낸다** — 늦게 뜬 구독자가 받아야 한다(윗 주석).
+
+        바뀐 값만 로그에 남긴다. 주기적인 현황은 `_status` 가 찍는다.
+        """
+        self._percent = governor.limit_percent(self._free_m, self._near, self._far, self._slow)
         message = SpeedLimit()
         message.header.stamp = self.get_clock().now().to_msg()
         message.percentage = True
-        message.speed_limit = percent
+        message.speed_limit = self._percent
         self._limit_pub.publish(message)
-        self.get_logger().info(
-            f'speed limit {percent:.0f}% '
-            f'(여유 {"모름" if free_m is None else f"{free_m:.2f} m"})')
-        self._sent = percent
+        if governor.changed(self._sent, self._percent, self._step):
+            self.get_logger().info(
+                f'speed limit {self._percent:.0f}%={self._percent * self._max_mps / 100.0:.2f} m/s '
+                f'(여유 {"모름" if self._free_m is None else f"{self._free_m:.2f} m"}, '
+                f'받은 코스트맵 {self._seen}장)')
+            self._sent = self._percent
 
 
 def main(args=None):
