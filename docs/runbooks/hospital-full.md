@@ -84,8 +84,20 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 \
 
 ```bash
 python3 tools/demo_window_layout.py --screen <W> <H>        # 창 배치. P3_SCREEN_SIZE 와 같은 값
+
+# boot_check 는 스택과 **같은 ROS 환경**에서 돌린다(아래 설명)
+source /opt/ros/jazzy/setup.bash && source $REPO/install/setup.bash
+export ROS_DOMAIN_ID=<P3_DOMAIN 과 같은 값>
+[ -f ~/.ros/fastdds_whitelist.xml ] && export FASTRTPS_DEFAULT_PROFILES_FILE=~/.ros/fastdds_whitelist.xml
+# 두 PC 모드(P3_PEER 를 줬을 때)면 이것도: export ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
 python3 tools/boot_check.py --stage-log ~/p3_demo_logs/<기동시각>-stage.log --record <녹화 파일>
 ```
+
+- **ROS 환경이 스택과 달라지면 `/clock` 이 안 보여 `clock` 점검이 걸린다**(마클1 회차 관측, 최적화 9/24). `demo_v2.sh` 는
+  역할마다 `source <P3_ROS_SETUP> && source <P3_INSTALL>/setup.bash && export ROS_DOMAIN_ID=<P3_DOMAIN>` 을 준다(`ros_env`).
+  Isaac 은 **한 PC 모드라도** `P3_FASTDDS_PROFILE`(기본 `~/.ros/fastdds_whitelist.xml`) 파일이 있으면 그 프로필로 뜬다
+  (`stage_cmd`). 두 PC 모드면 모든 역할에 그 프로필과 `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` 이 붙는다. 위 블록이 그
+  셋을 맞춘다. `P3_ROS_SETUP`·`P3_INSTALL`·`P3_FASTDDS_PROFILE` 을 바꿨으면 같은 값을 쓴다.
 
 - `boot_check` 가 끝나는 값: **0 통과, 5 하나라도 걸림**, 2 인자 잘못. 걸리면 마지막 줄이
   `[boot_check] FAIL <점검> — 회차 중단` 이다. **5 면 주문을 넣지 않는다** — 내리고 원인부터 본다.
