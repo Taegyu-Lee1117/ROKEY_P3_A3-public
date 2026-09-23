@@ -439,3 +439,36 @@ def test_reset_fences_home_and_finally_publishers_ur5(nodes, monkeypatch):
     finally:
         node.stop_homing()
         node.plant.stop()
+
+
+def test_m0609_precompute_keeps_going_when_the_inventory_moves(nodes):
+    """#490 후속(9/23): 미리 계산 도중 재고가 다시 와도(세대 +1) 남은 칸을 끝까지 풀고 요약을 낸다.
+
+    `_on_inventory` 는 이 스레드가 살아 있으면 새로 띄우지 않는다. 그래서 세대가 바뀌었다고 여기서 그만두면
+    남은 칸을 아무도 미리 풀지 않는다(#490 이 그랬다).
+    """
+    _, m0609 = nodes
+    node = type('Precompute', (), {'_precompute_plans': m0609.M0609ArmNode._precompute_plans})()
+    node._lock = threading.Lock()
+    node._v2_cache_lock = threading.Lock()
+    node._closing = threading.Event()
+    node._scene = 'scene'
+    node._inventory_generation = 1
+    node._inventory_source = 'src'
+    pending = ['c1', 'c2', 'c3']
+    solved = types.SimpleNamespace(steps=object(), why='', seconds=1.0)
+    node._v2_cache = types.SimpleNamespace(missing=lambda scene: list(pending),
+                                           entries=lambda: dict.fromkeys(('c1', 'c2', 'c3'), solved))
+
+    def plan(scene, cell):
+        pending.remove(cell)
+        node._inventory_generation += 1          # 계산하는 사이에 재고가 다시 왔다
+
+    node._plan_cell = plan
+    published = []
+    node._publish_plan_cache_payload = published.append
+    node.get_logger = lambda: types.SimpleNamespace(info=lambda *args, **kwargs: None)
+    node._precompute_plans()
+    assert pending == []
+    assert len(published) == 1
+    assert published[0]['solved'] == 3 and published[0]['generation'] == 4

@@ -482,12 +482,11 @@ class M0609ArmNode(Node):
     def _precompute_plans(self):
         """inventory 를 받은 뒤 못 푼 칸을 차례로 미리 푼다. 끝나면 요약 한 줄."""
         started = time.monotonic()
-        with self._lock:
-            generation = self._inventory_generation
+        # 늘 **최신 재고**를 따라 푼다. 도중에 재고가 바뀌어도 그만두지 않는다 — `_on_inventory` 는 이 스레드가
+        # 살아 있으면 새로 띄우지 않으므로, 여기서 그만두면 남은 칸을 아무도 미리 풀지 않는다(#490 이 그랬다:
+        # 세대가 바뀌면 return 해서, 계산 중 집기·재생성이 한 번 있으면 요약 줄도 캐시 채우기도 멈췄다).
         while not self._closing.is_set():
             with self._lock:
-                if self._inventory_generation != generation:
-                    return
                 scene = self._scene
             with self._v2_cache_lock:
                 missing = self._v2_cache.missing(scene)
@@ -495,8 +494,7 @@ class M0609ArmNode(Node):
                 break
             self._plan_cell(scene, missing[0])
         with self._lock, self._v2_cache_lock:
-            if self._inventory_generation != generation:
-                return
+            generation = self._inventory_generation
             entries = dict(self._v2_cache.entries())
             source = self._inventory_source
             live_generation = self._inventory_generation
