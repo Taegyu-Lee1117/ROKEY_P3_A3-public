@@ -307,7 +307,7 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 | 방향 | pouch_detector → arm, orchestrator |
 | 타입 | `TagRead`. `amr_1/hand_camera_optical`, stamp = 이미지 시각 |
 | QoS | R, 판독마다 |
-| 규칙 | `TagRead.kind` 는 QR 내용 접두: `pt-` 환자, `st-` 스테이션, `ord-` 봉투. 요청 시각보다 1.0 s 이상 오래된 판독은 쓰지 않는다 |
+| 규칙 | `TagRead.kind` 는 QR 내용 접두: `pt-` 환자, `st-` 스테이션, `ord-` 봉투. `cn-` 약통·`md-` 모듈은 [QR·DB·카메라 계약](qr-db-camera-contract-v1.md) 1절. 요청 시각보다 1.0 s 이상 오래된 판독은 쓰지 않는다 |
 
 #### `/amr_1/hand_camera/pouches`
 
@@ -648,6 +648,7 @@ N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19]
 | `request_id` | `r<epoch 3자리>-<seq 4자리>`, 예 `r001-0007`. 같은 ID 재수신은 거부 |
 | `order_id` | 주문 풀 파일의 ID = QR 내용. `ord-0001` 형식. 형식은 `rokey_p3_perception/qr_payload.py` 정규식 |
 | 환자·스테이션 QR | `pt-<환자 ID>`, `st-<스테이션 zone id>`. `TagRead.kind` 는 이 접두로 정한다 |
+| 약통·모듈 QR | `cn-`·`md-`. ID 만 담고 정보는 DB 에서 찾는다. [QR·DB·카메라 계약](qr-db-camera-contract-v1.md) 1·2절 |
 | 주문 풀 | `rokey_p3_orchestrator/config/order_pool.yaml` (orchestration). QR 이미지는 이 파일로 생성해 `rokey_p3_description/models/qr/<id>.png` (simulation 이 생성 스크립트 소유) |
 | 액션 타임아웃(sim) | `GoToZone` 120 s(load·dock), 180 s(병동). `PickPouch` 60 s. `ScanTag` 30 s. `Refill` 90 s |
 | 서비스 시한(wall) | `Dispense` 2 s. `Reset`(`/sim/reset`) 30 s. 서버가 안 보이는 시간도 이 안에 든다. 넘으면 리셋 실패([6절](#6-리셋-barrier)) |
