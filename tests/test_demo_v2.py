@@ -162,7 +162,7 @@ class EmptyWorldProfileTests(unittest.TestCase):
         self.assertIn(f'--zones-file {zones}', lines['web'])
 
     def test_unknown_world_is_rejected(self):
-        for value in ('hospital', 'Emptyworld', ''):
+        for value in ('Hospital', 'Emptyworld', ''):
             with self.subTest(value=value):
                 result = run('cmds', env={**REQUIRED, 'P3_WORLD': value})
                 self.assertEqual(2, result.returncode, result.stdout + result.stderr)
@@ -323,3 +323,86 @@ class EmptyWorldProfileTests(unittest.TestCase):
                                 'P3_CAPTURE_EVERY': '5'}).stdout
         self.assertRegex(shown, r'P3_BROWSER +\(없음\)\n')
         self.assertRegex(shown, r'P3_CAPTURE_EVERY +0\n')
+
+
+class HospitalProfileTests(unittest.TestCase):
+    """P3_WORLD=hospital(#527 H3): 병원 씬 전 구간. 빈월드와 같은 "한 바퀴" 쪽이고 다른 것만 따로 본다."""
+
+    ENV = {**REQUIRED, 'P3_WORLD': 'hospital', 'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml',
+           'P3_AMR_COMBINED': '/assets/ridgeback_ur5.usd'}
+
+    def lines(self, out):
+        return dict(line.split(': ', 1) for line in out.stdout.splitlines() if ': ' in line)
+
+    def test_commands_for_the_hospital_run(self):
+        with tempfile.TemporaryDirectory() as repo:
+            out = run('cmds', env={**self.ENV, 'P3_SIM_SENSORS': '1'}, repo=repo)
+            config = f'{repo}/src/rokey_p3_description/config'
+            zones, routes = f'{config}/zones.hospital.yaml', f'{config}/routes.hospital.yaml'
+            pool = f'{repo}/src/rokey_p3_orchestrator/config/order_pool.hospital.yaml'
+            scene = f'{repo}/sim/scenes/hospital_navigationv1.usda'
+            nav_map = f'{repo}/src/rokey_p3_navigation/config/maps/hospital.yaml'
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        lines = self.lines(out)
+        self.assertIn(f'sim/standalone/pharmacy_stage.py --preset hospital-full --base-usd {scene} '
+                      f'--amr-start -8.238 4.169 --amr --amr-combined /assets/ridgeback_ur5.usd --amr-lidar '
+                      f'--zones-file {zones} --sim-sensors', lines['stage'])
+        self.assertIn(f'--order-pool {pool}', lines['stage'])
+        self.assertIn('--robot-usd /assets/M0609/Collected_m0609_gripper/m0609_gripper.usd', lines['stage'])
+        self.assertNotIn('emptyworld-loop', lines['stage'])
+        self.assertIn(f'navigation.launch.py zones_file:={zones} routes_file:={routes} map:={nav_map} '
+                      'nav2_final_approach:=true localization:=odom', lines['nav'])
+        self.assertNotIn('motion_backend:=waypoints', lines['nav'])
+        for part in ('pharmacy_only:=false', 'use_stub_fleet:=false', 'use_stub_arm:=false', 'pick_notice:=false',
+                     'use_ur5_arm:=true', 'ur5_arm_params_file:=/cfg/ur5_arm.yaml', 'deck_slots:=3',
+                     'sim_pouches:=true', 'pouch_source:=sim', 'sim_cabinet:=true', 'belt_timeout_s:=60',
+                     f'order_pool_file:={pool}'):
+            self.assertIn(part, lines['stack'])
+        self.assertIn(f'--zones-file {zones}', lines['web'])
+        self.assertIn(f'--order-pool {pool}', lines['web'])
+
+    def test_site_values_can_be_given(self):
+        out = run('cmds', env={**self.ENV, 'P3_AMR_START': '-8.0 4.2', 'P3_BELT_TIMEOUT_S': '75',
+                               'P3_HOSPITAL_SCENE': '/site/scene.usda', 'P3_HOSPITAL_MAP': '/site/map.yaml'})
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        lines = self.lines(out)
+        self.assertIn('--base-usd /site/scene.usda --amr-start -8.0 4.2', lines['stage'])
+        self.assertIn('map:=/site/map.yaml', lines['nav'])
+        self.assertIn('belt_timeout_s:=75', lines['stack'])
+
+    def test_hospital_needs_the_combined_amr(self):
+        out = run('cmds', env={k: v for k, v in self.ENV.items() if k != 'P3_AMR_COMBINED'})
+        self.assertEqual(2, out.returncode, out.stdout + out.stderr)
+        self.assertIn('P3_AMR_COMBINED', out.stdout)
+
+    def test_hospital_waits_for_stage_ready_and_shows_its_values(self):
+        shown = run('env', env=self.ENV).stdout
+        self.assertRegex(shown, r'P3_STAGE_READY +stage ready\n')
+        self.assertRegex(shown, r'P3_AMR_START +-8.238 4.169\n')
+        self.assertRegex(shown, r'P3_BELT_TIMEOUT_S +60\n')
+        self.assertNotIn('P3_AMR_START', run('env', env={**REQUIRED, 'P3_WORLD': 'emptyworld'}).stdout)
+
+    def test_empty_world_keeps_its_belt_timeout(self):
+        out = run('cmds', env={**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'})
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        self.assertNotIn('belt_timeout_s', out.stdout)
+        self.assertNotIn('hospital-full', out.stdout)
+        self.assertNotIn('zones.hospital', out.stdout)
+
+    def test_up_stops_before_any_role_when_hospital_files_are_missing(self):
+        with tempfile.TemporaryDirectory() as root:
+            logs = Path(root) / 'not-created'
+            result = run('up', env={**self.ENV, 'P3_LOG_DIR': str(logs)}, repo=root)
+            self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+            self.assertIn('병원 씬이 없다', result.stdout)
+            self.assertIn('병원 지도가 없다', result.stdout)
+            self.assertFalse(logs.exists())
+
+    def test_the_repository_ships_the_hospital_files(self):
+        repo = Path(__file__).resolve().parents[1]
+        for path in ('sim/scenes/hospital_navigationv1.usda',
+                     'src/rokey_p3_description/config/zones.hospital.yaml',
+                     'src/rokey_p3_description/config/routes.hospital.yaml',
+                     'src/rokey_p3_orchestrator/config/order_pool.hospital.yaml',
+                     'src/rokey_p3_navigation/config/maps/hospital.yaml'):
+            self.assertTrue((repo / path).is_file(), path)

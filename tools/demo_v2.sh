@@ -19,13 +19,21 @@
 #   P3_DISPENSER_FILE*  orchestrator 재고 파일(dispenser_file)
 #   P3_REPO             저장소(기본: 이 스크립트의 위 디렉토리)
 #   P3_INSTALL          colcon install(기본: $P3_REPO/install)
-#   P3_ORDER_POOL       주문 풀(기본: $P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml)
-#   P3_WORLD            demo(기본, v0.3.0 시연 그대로) 또는 emptyworld(빈월드 한 바퀴, 카드 K6)
-#   P3_ZONES            구역 파일. 주행 launch 와 웹이 같은 값을 받는다
-#                       (기본: demo 는 config/zones.yaml, emptyworld 는 config/zones.emptyworld.yaml)
-#   P3_ROUTES           경로 파일(emptyworld 만. 기본: config/routes.emptyworld.yaml)
-#   P3_UR5_ARM_PARAMS   UR5 팔 노드의 현장값 파일. **emptyworld 에서 필수**
+#   P3_ORDER_POOL       주문 풀(기본: $P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml,
+#                       hospital 은 order_pool.hospital.yaml)
+#   P3_WORLD            demo(기본, v0.3.0 시연 그대로), emptyworld(빈월드 한 바퀴, 카드 K6) 또는
+#                       hospital(병원 씬 전 구간, #527 — 스테이지 --preset hospital-full, 주행 Nav2)
+#   P3_ZONES            구역 파일. 주행 launch 와 웹이 같은 값을 받는다(hospital 은 스테이지도)
+#                       (기본: demo 는 config/zones.yaml, emptyworld 는 config/zones.emptyworld.yaml,
+#                       hospital 은 config/zones.hospital.yaml)
+#   P3_ROUTES           경로 파일(emptyworld·hospital 만. 기본: config/routes.<월드>.yaml)
+#   P3_UR5_ARM_PARAMS   UR5 팔 노드의 현장값 파일. **emptyworld·hospital 에서 필수**
+#   P3_HOSPITAL_SCENE   hospital 만. 병원 씬(기본: $P3_REPO/sim/scenes/hospital_navigationv1.usda)
+#   P3_HOSPITAL_MAP     hospital 만. Nav2 지도(기본: $P3_REPO/src/rokey_p3_navigation/config/maps/hospital.yaml)
+#   P3_AMR_START        hospital 만. AMR 출발 자리 "X Y"(기본 "-8.238 4.169" = zones.hospital.yaml 의 dock_1)
+#   P3_BELT_TIMEOUT_S   hospital 만. 오케스트레이터 belt_timeout_s(기본 60. 병원 컨베이어 운반 34.58 s 를 잼, #240)
 #   P3_AMR_COMBINED     AMR 합본(ridgeback_ur5.usd) 경로. 주면 그 구성으로 띄운다. 비우면 받침대 UR5.
+#                       **hospital 에서 필수**(롤러 끝에서 합본 팔이 집는다)
 #                       합본은 팔 params 도 다르다(joint_names 의 ur_arm_*, arm_base_frame_convention).
 #                       기동 전 확인이 그 두 줄이 params 파일에 있는지 본다 — 없으면 조용히 틀린다
 #   P3_AMR_COMBINED_ARG 합본을 켜는 스테이지 인자 이름(기본 --amr-combined). 시뮬이 확정하면 그 값으로
@@ -71,17 +79,31 @@
 #
 # 월드(P3_WORLD)로 달라지는 것은 넷뿐이다: 스테이지 preset(+ --amr), 역할에 nav 가 붙는지,
 # 스택 인자 묶음, 구역·경로 파일. 그 밖의 기동·대기·down·로그 규칙은 한 벌로 같다.
+# hospital 은 "전 구간 한 바퀴" 라는 점에서 emptyworld 와 같은 쪽이다(full_loop_world). 다른 것은 스테이지 preset·
+# 씬 인자, Nav2 주행 인자, 스택의 belt_timeout_s, 기본 파일(zones·routes·주문 풀)뿐이다.
 set -uo pipefail
 
 SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 P3_REPO=${P3_REPO:-$(cd "$SELF_DIR/.." && pwd)}
 P3_INSTALL=${P3_INSTALL:-$P3_REPO/install}
-P3_ORDER_POOL=${P3_ORDER_POOL:-$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml}
 P3_WORLD=${P3_WORLD-demo}          # 빈 값은 기본값으로 보지 않는다(P3_V2_GUARDED_MODULE_PATH 와 같은 규칙)
 case "$P3_WORLD" in
-  demo|emptyworld) ;;
-  *) printf '[demo_v2] P3_WORLD 는 demo 또는 emptyworld 여야 한다: %s\n' "$P3_WORLD" >&2; exit 2 ;;
+  demo|emptyworld|hospital) ;;
+  *) printf '[demo_v2] P3_WORLD 는 demo, emptyworld 또는 hospital 이어야 한다: %s\n' "$P3_WORLD" >&2; exit 2 ;;
 esac
+full_loop_world() {  # 전 구간 한 바퀴(주행·UR5 팔이 붙는다): emptyworld 와 hospital
+  [[ $P3_WORLD == emptyworld || $P3_WORLD == hospital ]]
+}
+if [[ $P3_WORLD == hospital ]]; then
+  P3_ORDER_POOL=${P3_ORDER_POOL:-$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.hospital.yaml}
+  P3_ZONES=${P3_ZONES:-$P3_REPO/src/rokey_p3_description/config/zones.hospital.yaml}
+  P3_ROUTES=${P3_ROUTES:-$P3_REPO/src/rokey_p3_description/config/routes.hospital.yaml}
+  P3_HOSPITAL_SCENE=${P3_HOSPITAL_SCENE:-$P3_REPO/sim/scenes/hospital_navigationv1.usda}
+  P3_HOSPITAL_MAP=${P3_HOSPITAL_MAP:-$P3_REPO/src/rokey_p3_navigation/config/maps/hospital.yaml}
+  P3_AMR_START=${P3_AMR_START:--8.238 4.169}
+  P3_BELT_TIMEOUT_S=${P3_BELT_TIMEOUT_S:-60}
+fi
+P3_ORDER_POOL=${P3_ORDER_POOL:-$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml}
 if [[ $P3_WORLD == emptyworld ]]; then
   P3_ZONES=${P3_ZONES:-$P3_REPO/src/rokey_p3_description/config/zones.emptyworld.yaml}
 else
@@ -133,7 +155,7 @@ P3_DOWN_TIMEOUT_S=${P3_DOWN_TIMEOUT_S:-30}
 # 빈월드는 `stage ready` 를 기다린다. `timeline_event type=PLAY` 는 스폰·센서가 붙기 **전에** 나오고,
 # `ur5 spawn_settled` 는 IK 가 풀렸을 때만 나온다(시뮬 9/21). `stage ready` 는 루프 직전 조건 밖이라
 # 조각이 실패해도 반드시 나온다.
-if [[ $P3_WORLD == emptyworld ]]; then
+if full_loop_world; then
   P3_STAGE_READY=${P3_STAGE_READY:-stage ready}
 else
   P3_STAGE_READY=${P3_STAGE_READY:-timeline_event type=PLAY}
@@ -143,8 +165,8 @@ P3_STACK_READY=${P3_STACK_READY:-orchestrator up}
 P3_NAV_READY=${P3_NAV_READY:-fleet up}
 P3_NAV_TIMEOUT_S=${P3_NAV_TIMEOUT_S:-60}
 
-if [[ $P3_WORLD == emptyworld ]]; then
-  ROLES=(stage arm nav stack web)     # 빈월드는 실물 주행이 붙는다
+if full_loop_world; then
+  ROLES=(stage arm nav stack web)     # 빈월드·병원은 실물 주행이 붙는다
   DOWN_ORDER=(camview browser cap web stack nav arm)
 else
   ROLES=(stage arm stack web)
@@ -191,7 +213,14 @@ stage_cmd() {
   printf ' ROS_DISTRO=jazzy RMW_IMPLEMENTATION=rmw_fastrtps_cpp ROS_DOMAIN_ID=%q' "$P3_DOMAIN"
   ((${#profile[@]})) && printf ' %q' "${profile[@]}"
   printf ' LD_LIBRARY_PATH=%q %q sim/standalone/pharmacy_stage.py' "$P3_ISAAC_BRIDGE_LIB" "$P3_ISAAC_PY"
-  if [[ $P3_WORLD == emptyworld ]]; then
+  if [[ $P3_WORLD == hospital ]]; then
+    # 병원 전 구간(#527). preset 이 조제실 모듈 평행이동·씬 컨베이어·AMR 을 켠다. 씬·출발 자리·합본은 사이트 값이라
+    # 여기서 준다(preset 검사가 없으면 멈춘다). 주행이 Nav2 라 라이다를 단다(hospital-nav-l3 6절).
+    # --zones-file 은 주행·웹과 같은 파일이다(belt_end·보관함·인식표가 여기서 나온다).
+    printf ' --preset hospital-full --base-usd %q --amr-start %s --amr %s %q --amr-lidar --zones-file %q' \
+      "$P3_HOSPITAL_SCENE" "$P3_AMR_START" "$P3_AMR_COMBINED_ARG" "$P3_AMR_COMBINED" "$P3_ZONES"
+    [[ $P3_SIM_SENSORS == 1 ]] && printf ' --sim-sensors'
+  elif [[ $P3_WORLD == emptyworld ]]; then
     # preset 이 full_loop·ur5 와 stand-in 0 을 같이 켠다(#244 거부에 안 걸린다). --amr 은 preset 에 없다.
     # --sim-sensors 는 K4·K5 참값 센서다(--amr 과 --order-pool 을 요구한다. 시뮬 9/21).
     printf ' --preset emptyworld-loop --amr'
@@ -237,15 +266,22 @@ arm_cmd() {
   printf ' -p v2_guarded_module_path:=%q' "$P3_V2_GUARDED_MODULE_PATH"
 }
 
-nav_cmd() {   # emptyworld 만. waypoints 모드는 Nav2 를 띄우지 않고 map -> <ns>/odom 을 항등으로 둔다
+nav_cmd() {   # emptyworld·hospital 만. waypoints 모드는 Nav2 를 띄우지 않고 map -> <ns>/odom 을 항등으로 둔다
   if [[ -n ${P3_NAV_CMD:-} ]]; then printf '%s' "$P3_NAV_CMD"; return; fi
+  if [[ $P3_WORLD == hospital ]]; then
+    # 병원: Nav2(기본 백엔드), 전 높이 지도 + localization:=odom, 마지막 구간은 추종기(hospital-nav-l3 6절)
+    printf '%s && ros2 launch rokey_p3_navigation navigation.launch.py' "$(ros_env)"
+    printf ' zones_file:=%q routes_file:=%q map:=%q nav2_final_approach:=true localization:=odom' \
+      "$P3_ZONES" "$P3_ROUTES" "$P3_HOSPITAL_MAP"
+    return
+  fi
   printf '%s && ros2 launch rokey_p3_navigation navigation.launch.py motion_backend:=waypoints' "$(ros_env)"
   printf ' zones_file:=%q routes_file:=%q' "$P3_ZONES" "$P3_ROUTES"
 }
 
 stack_cmd() {
   if [[ -n ${P3_STACK_CMD:-} ]]; then printf '%s' "$P3_STACK_CMD"; return; fi
-  if [[ $P3_WORLD == emptyworld ]]; then
+  if full_loop_world; then
     # use_stub_sim:=false — 어댑터 구성에서 stub_sim 에 남는 일은 gripper/holding 과 /evaluator/cabinet
     # 둘뿐이고, 둘 다 빈월드에서 해롭다. holding 은 Isaac 과 작성자가 겹치고(팔이 마지막 값 하나로
     # 파지를 판정한다), cabinet 은 팔의 주장을 참값처럼 되돌려 준다(Isaac 쪽 작성자는 K5b 에서 온다).
@@ -272,6 +308,8 @@ stack_cmd() {
     # 자동 주문은 기본으로 끈다. 그것이 먼저 뜨면 사람이 넣은 요청이 409 trip_in_progress 이고,
     # 그 주문의 침상(bed_a2)이 팔의 cabinet_frame(한 zone 고정)과 부딪힌다(실습29).
     [[ $P3_AUTO_ORDER == 1 ]] || printf ' use_order_generator:=false'
+    # 병원 컨베이어는 A1 롤러 끝까지 34.58 s 걸렸다(#240). 기본 20 s 면 봉투가 가는 중에 주문이 닫힌다.
+    [[ $P3_WORLD == hospital ]] && printf ' belt_timeout_s:=%q' "$P3_BELT_TIMEOUT_S"
   else
     printf '%s && ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=true' "$(ros_env)"
   fi
@@ -360,7 +398,7 @@ domain_nodes() {  # 이 도메인에 이미 떠 있는 노드 이름(우리 것�
 }
 
 check_world_files() {  # 구역·경로 파일이 주행·웹에 같은 경로로 가는가. 다르면 멈춘다
-  [[ $P3_WORLD == emptyworld ]] || return 0
+  full_loop_world || return 0
   local missing=() nav web zones routes
   zones=$(printf '%q' "$P3_ZONES"); routes=$(printf '%q' "$P3_ROUTES")
   [[ -f $P3_ZONES ]] || missing+=("구역 파일 없음: $P3_ZONES")
@@ -376,6 +414,11 @@ check_world_files() {  # 구역·경로 파일이 주행·웹에 같은 경로�
         || missing+=("AMR 합본인데 팔 params 에 arm_base_frame_convention 이 없다: $P3_UR5_ARM_PARAMS")
     fi
   fi
+  if [[ $P3_WORLD == hospital ]]; then
+    [[ -n $P3_AMR_COMBINED ]] || missing+=("hospital 은 AMR 합본이 필요하다: P3_AMR_COMBINED 가 비었다")
+    [[ -f $P3_HOSPITAL_SCENE ]] || missing+=("병원 씬이 없다: $P3_HOSPITAL_SCENE")
+    [[ -f $P3_HOSPITAL_MAP ]] || missing+=("병원 지도가 없다: $P3_HOSPITAL_MAP")
+  fi
   nav=$(nav_cmd); web=$(web_cmd)
   grep -qF -- "zones_file:=$zones" <<<"$nav" || missing+=("주행 명령의 zones_file 이 $P3_ZONES 가 아니다")
   grep -qF -- "routes_file:=$routes" <<<"$nav" || missing+=("주행 명령의 routes_file 이 $P3_ROUTES 가 아니다")
@@ -388,6 +431,9 @@ check_world_files() {  # 구역·경로 파일이 주행·웹에 같은 경로�
   grep -qF -- "order_pool_file:=$pool" <<<"$(stack_cmd)" || missing+=("스택 명령의 order_pool_file 이 $P3_ORDER_POOL 가 아니다")
   grep -qF -- "--order-pool $pool" <<<"$web" || missing+=("웹 명령의 --order-pool 이 $P3_ORDER_POOL 가 아니다")
   grep -qF -- "--order-pool $pool" <<<"$stage" || missing+=("스테이지 명령의 --order-pool 이 $P3_ORDER_POOL 가 아니다")
+  if [[ $P3_WORLD == hospital ]]; then   # 스테이지의 belt_end·보관함·인식표가 같은 zones 에서 나와야 한다
+    grep -qF -- "--zones-file $zones" <<<"$stage" || missing+=("스테이지 명령의 --zones-file 이 $P3_ZONES 가 아니다")
+  fi
   if ((${#missing[@]})); then
     say "월드 파일 확인 실패. 멈춘다(경고로 넘기지 않는다 — 웹 목록과 실물 주행이 갈리면 시연 중에 못 찾는다):"
     printf '  - %s\n' "${missing[@]}"
@@ -521,7 +567,8 @@ stage_flags_line() {  # contact_watch·ur5 를 기동 직후에 알린다(종료
 
 cmd_up() {
   need P3_DOMAIN P3_M0609 P3_DISPENSER_FILE
-  [[ $P3_WORLD == emptyworld ]] && need P3_UR5_ARM_PARAMS
+  full_loop_world && need P3_UR5_ARM_PARAMS
+  [[ $P3_WORLD == hospital ]] && need P3_AMR_COMBINED
   validate_arm_mode || exit 2
   # 설정 오류를 먼저 말한다. tmux 가 없는 기계에서도 이 확인은 돈다(시험이 그렇게 본다).
   check_world_files || exit 2
@@ -546,7 +593,7 @@ cmd_up() {
   start_capture
   start_role arm "$(arm_cmd)"
   wait_line arm "$P3_ARM_READY" "$P3_ARM_TIMEOUT_S" || { say "up 중단(arm). 띄운 것은 down 으로 내린다."; exit 4; }
-  if [[ $P3_WORLD == emptyworld ]]; then
+  if full_loop_world; then
     start_role nav "$(nav_cmd)"
     wait_line nav "$P3_NAV_READY" "$P3_NAV_TIMEOUT_S" || { say "up 중단(nav). 띄운 것은 down 으로 내린다."; exit 4; }
   fi
@@ -624,10 +671,16 @@ cmd_env() {
       P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN P3_STAGE_READY P3_ARM_READY P3_STACK_READY; do
     printf '%-20s %s\n' "$name" "${!name:-(없음)}"
   done
+  if [[ $P3_WORLD == hospital ]]; then   # 다른 월드의 env 출력은 그대로 둔다
+    for name in P3_HOSPITAL_SCENE P3_HOSPITAL_MAP P3_AMR_START P3_BELT_TIMEOUT_S; do
+      printf '%-20s %s\n' "$name" "${!name:-(없음)}"
+    done
+  fi
 }
 
 cmd_cmds() {
   need P3_DOMAIN P3_M0609 P3_DISPENSER_FILE
+  [[ $P3_WORLD == hospital ]] && need P3_AMR_COMBINED
   validate_arm_mode || exit 2
   STAMP='<기동시각>'
   for role in "${ROLES[@]}"; do printf '%s: %s\n\n' "$role" "$("${role}_cmd")"; done
