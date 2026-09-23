@@ -33,7 +33,9 @@ from app.faults import Faults, FaultSpecError, parse_faults
 from app.mock import DEFAULT_ORDER_POOL, MockPlayer, load_fixture
 from app.order_pool import PoolResult, load_pool, pool_from_fixture, with_used
 from app.reject_reason import find_reject_reason
-from app.zones import MOCK_ZONES, default_zones_path, destinations, is_zone_id, load_zones
+from app.request_detail import MODE_BATCH_ROOM
+from app.zones import (MOCK_ZONES, default_zones_path, destinations, is_zone_id, load_zones,
+                       rooms_of_orders)
 from app.state import WorldState, iso_or_none
 
 # mock 의 리셋이 RESET_BEGIN 에서 RESET_DONE 까지 걸리는 시간 (wall).
@@ -81,6 +83,7 @@ def error(status: int, code: str, message: str,
 # 요청 거부 사유 코드. **화면 분기는 message 가 아니라 이 코드로 한다** — 문구는 다듬을 수 있다.
 REJECT_CODES = (
     "bad_mode_for_orders",    # 1인·긴급인데 주문이 둘 이상이다 (400)
+    "mixed_rooms",            # 병실 묶음(mode 2)인데 주문의 병상이 두 병실 이상이다 (400)
     "duplicate_request_id",   # request_id 가 이미 쓰였다
     "empty_orders",           # orders 가 비었다
     "bad_destination",        # destination_id 가 구역 ID 모양이 아니다
@@ -97,7 +100,8 @@ SINGLE_ORDER_MODES = {0: "1인(mode 0)", 1: "긴급(mode 1)"}
 
 
 def check_request(body: dict[str, Any], state: WorldState, now: datetime,
-                  pool_ids: set[str], used: set[str]) -> Refusal | None:
+                  pool_ids: set[str], used: set[str],
+                  order_rooms: dict[str, str] | None = None) -> Refusal | None:
     """orchestrator 의 수락 조건을 미리 검사한다. 통과하면 None, 아니면 (HTTP, code, 사유).
 
     **검사 순서는 `orchestrator_node._on_deliver_goal`(:303-325) 원문과 같게 맞췄다.**
@@ -124,6 +128,23 @@ def check_request(body: dict[str, Any], state: WorldState, now: datetime,
         return Refusal(400, "bad_mode_for_orders",
                        f"{mode_label}은 주문 1건만 — {len(orders)}건을 보냈다",
                        {"mode": body.get("mode"), "order_count": len(orders)})
+
+    # 0.6 병실 묶음(mode 2)인데 주문의 병상이 두 병실 이상 — 이것도 입력이 스스로 모순이다.
+    #     계약은 "한 병실의 병상을 차례로" 인데 orchestrator(`trip_fsm._build_stops`)는 병실을
+    #     모른다. 병상마다 정거장을 만들어 그대로 돈다 — 두 병실을 한 트립으로 도는 것이 조용히
+    #     통과한다. 병실은 zones 의 `room` 이고(`order_rooms`), 모르는 주문은 판단에서 뺀다.
+    if body.get("mode") == MODE_BATCH_ROOM and order_rooms:
+        by_room: dict[str, list[str]] = {}
+        for order in orders:
+            room = order_rooms.get(order["order_id"])
+            if room:
+                by_room.setdefault(room, []).append(order["order_id"])
+        if len(by_room) > 1:
+            rooms = [{"room": room, "order_ids": ids} for room, ids in sorted(by_room.items())]
+            return Refusal(400, "mixed_rooms",
+                           "병실 묶음은 한 병실만 — "
+                           + ", ".join(f"{r['room']} {len(r['order_ids'])}건" for r in rooms),
+                           {"mode": MODE_BATCH_ROOM, "rooms": rooms})
 
     # 1. fsm.resetting — 리셋 barrier 가 도는 중. 큐에 넣지 않고 바로 거부한다.
     if state.snapshot_reset_in_progress():
@@ -407,7 +428,7 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
             return pool_from_fixture(player.fixture)
         return PoolResult([], [])
 
-    def current_zones() -> tuple[dict[str, str], str]:
+    def current_zones() -> tuple[dict[str, dict[str, str]], str]:
         """`--zones-file` → 저장소 원문 → 고정 목록 순으로 찾는다. (구역, 출처)."""
         if zones_file:
             return load_zones(zones_file), "file"
@@ -507,7 +528,8 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
                 body = {**body, "destination_id": beds[0]}
                 destination_source = "order_pool"
 
-        verdict = check_request(body, state, now(), set(by_id), state.used_order_ids)
+        verdict = check_request(body, state, now(), set(by_id), state.used_order_ids,
+                                order_rooms=rooms_of_orders(pool.orders, current_zones()[0]))
         if verdict is not None:
             return error(verdict.status, verdict.code, verdict.message, verdict.detail)
 
