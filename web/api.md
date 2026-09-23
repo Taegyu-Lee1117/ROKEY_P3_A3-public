@@ -1305,8 +1305,7 @@ mock 에서도 `--allow-commands` 를 주면 §7 의 두 명령이 동작한다.
 풀에서 고른 대로 보내면 §7.2 의 검사는 통과하지만 실물 fleet 의 `GoToZone` 이 거부한다
 → `HOLD_RETURN`(`reason: goto_rejected`). `pharmacy_only` 에서는 드러나지 않는다.
 
-**병원 월드에는 이 불일치가 없다** — `order_pool.hospital.yaml` 의 침상 10개가 `zones.hospital.yaml` 에 다 있다
-(#553 의 생성기 시험 `test_hospital_order_pool_covers_every_bed_once` 가 지킨다 — main 에는 #553 과 함께 들어온다).
+병원 월드에는 이 불일치가 없다. `order_pool.hospital.yaml` 의 침상 10개가 `zones.hospital.yaml` 에 다 있다. #553 의 생성기 시험이 지킨다. 시험 이름은 `test_hospital_order_pool_covers_every_bed_once` 다. main 에는 #553 과 함께 들어온다.
 
 ---
 
@@ -1385,7 +1384,7 @@ python3 -m venv --system-site-packages .venv
 
 ### 10.6 병원 월드로 띄우기
 
-**mock(ROS 없이)** — 녹화 fixture(§8)와 병원 파일 넷을 준다. `web/backend` 에서:
+**mock(ROS 없이).** 녹화 fixture 를 준다(§8). 병원 주문 풀을 준다. 구역 파일을 준다. 지도 파일을 준다. `web/backend` 에서:
 
 ```
 python -m app.main --mock --loop --allow-commands \
@@ -1410,8 +1409,7 @@ python -m app.main --mock --loop --allow-commands \
 
 ### 10.7 스텁 한 바퀴로 확인할 때 — 스텁이 하는 것과 안 하는 것
 
-Isaac 없이 실제 오케스트레이터에 스텁 주행·팔·시뮬을 붙인 조합(`stub_loop.launch.py`)이다. 웹 API 를 실물 경로로
-시험할 때 쓴다(#576 v1·v2 가 이것이다). 격리 도메인으로 띄운다:
+Isaac 은 없다. 오케스트레이터는 실제다. 주행·팔·시뮬은 스텁이다. 그 조합의 런치 파일은 `stub_loop.launch.py` 다. 웹 API 를 실물 경로로 시험할 때 쓴다. #576 v1·v2 가 이것이다. 격리 도메인으로 띄운다:
 
 ```
 export ROS_DOMAIN_ID=118 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
@@ -1421,7 +1419,7 @@ python -m app.main --allow-commands --order-pool <병원 풀> --zones-file <zone
 
 | 무엇 | 스텁에서 | 화면에서 보이는 것 |
 |---|---|---|
-| 발행기 `max_requests` | 한 epoch 에 낼 요청 수. `1`(기본) = 긴급 한 건, **`0` = 풀 전부를 차례로** | `0` 이면 웹 요청이 `trip_in_progress` 로 자주 막힌다 |
+| 발행기 `max_requests` | 한 epoch 에 낼 요청 수다. `1` 이 기본이다. 긴급 한 건이다. `0` 이면 풀 전부를 차례로 낸다 | `0` 이면 웹 요청이 `trip_in_progress` 로 자주 막힌다 |
 | 이동·팔 | 정해진 짧은 시간(트립 한 번 약 7 sim s) | 단계(§1.7)가 빨리 넘어간다 |
 | **TF** | **내지 않는다** | `snapshot.robots` 가 비어 있다 — 평면도 AMR 없음. 자세는 TF 가 있어야 온다(§1.6) |
 | 보충 | 약 0.4 s. 기동 때 빈 슬롯을 먼저 채운다 | 트립 중 **"보충" 단계가 거의 안 보인다**(§12.2) |

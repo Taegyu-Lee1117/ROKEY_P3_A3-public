@@ -101,8 +101,7 @@ python -m app.main --mock --loop --allow-commands --static ../frontend --port 80
   --map-file ../../src/rokey_p3_navigation/config/maps/hospital.yaml
 ```
 
-- `hospital_trip.json` 은 **스텁 스택을 녹화한 것**이다(합성 아님): 긴급 → 병실 묶음 C1(병상 셋) → 병동 묶음
-  (스테이션) → 리셋 → 리셋 뒤 긴급, sim 46 s. 이벤트 이름·순서·detail 이 실물 오케스트레이터 그대로다.
+- `hospital_trip.json` 은 스텁 스택을 녹화한 것이다. 합성이 아니다. 순서는 긴급, 병실 묶음 C1(병상 셋), 병동 묶음(스테이션), 리셋, 리셋 뒤 긴급이다. sim 46 s 다. 이벤트 이름, 순서, detail 이 실물 오케스트레이터 그대로다.
 - `--map-file` 을 주면 `/api/map` 이 켜지고 AMR 이 `dock_1` 에 선다(`source: "mock"`). fixture 에 자세는 없다.
 - `--loop` 를 빼면 재생이 끝난 뒤 `CLOCK_STOPPED`·`STATUS_STALE` 알람이 뜬다(끝난 fixture 라서).
 - `order_pool.hospital.dev.yaml` 은 #553 원문의 사본이다. #553 이 main 에 들어오면
