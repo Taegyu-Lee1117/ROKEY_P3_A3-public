@@ -80,6 +80,21 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 \
 
 `P3_BROWSER` 가 없으면 웹 창이 안 뜨고, `P3_SCREEN_SIZE` 가 모니터와 다르면 화면 반반 배치가 어긋난다(0절 5).
 
+**주문 전 점검 — `up` 이 끝나고 브라우저 창이 뜬 다음, 주문을 넣기 전에 둘을 차례로 돌린다**(작전·최적화 9/24, #625).
+
+```bash
+python3 tools/demo_window_layout.py --screen <W> <H>        # 창 배치. P3_SCREEN_SIZE 와 같은 값
+python3 tools/boot_check.py --stage-log ~/p3_demo_logs/<기동시각>-stage.log --record <녹화 파일>
+```
+
+- `boot_check` 가 끝나는 값: **0 통과, 5 하나라도 걸림**, 2 인자 잘못. 걸리면 마지막 줄이
+  `[boot_check] FAIL <점검> — 회차 중단` 이다. **5 면 주문을 넣지 않는다** — 내리고 원인부터 본다.
+- 스테이지 로그는 `$P3_LOG_DIR/<기동시각>-stage.log` 다(기본 `~/p3_demo_logs`, `up` 끝 줄에 경로가 나온다).
+- 녹화는 `demo_v2.sh` 가 하지 않는다. `up` **전에** 따로 켠 녹화 파일을 준다(`record` 점검이 그 크기가 느는지 본다).
+- 창은 늦게 뜰 수 있다. 회차33 은 창이 늦게 떠 `window` 가 걸렸다. `boot_check` 는 창을 `--window-wait-s`(기본 20 s)
+  까지 기다린다. 그래도 걸리면 창 배치를 한 번 더 돌리고 다시 점검한다.
+- `boot_check.py` 는 #625 로 main 에 들어온다. 그 전 SHA 에는 없다.
+
 | 값 | 기본 | 뜻 |
 | --- | --- | --- |
 | `P3_WORKCELL_LAYOUT` | 없음 (**필수**) | 1절이 만든 `workcell.json`. 비우면 기동이 멈춘다 — 빈월드 조제실로 되돌아가는 길은 없다(재범 9/23) |
