@@ -18,6 +18,7 @@
   token 을 drain 으로 넘기고, 종결(결과·거부)을 epoch 와 상관없이 FSM 에 알린다.
 """
 
+import contextlib
 import os
 import threading
 import time
@@ -135,6 +136,8 @@ class GoalEntry:
     action: str
     handle: object = None
     cancel_requested: bool = False
+    #: 보충 goal 의 품목. `refill_overlap done` 이 **그 goal 의** 품목을 적게 goal 마다 들고 있는다.
+    item_id: str = ''
 
 
 class OrchestratorNode(Node):
@@ -657,8 +660,10 @@ class OrchestratorNode(Node):
         if command.action == refill_planner.REFILL:
             # **보내기 직전**에 적는다. 서버를 기다리며 `_hold` 로 돌아간 횟수만큼 `send` 가 찍히면
             # 한 번 보충한 것이 여러 번으로 읽힌다. 실제로 나간 goal 하나에 `send` 한 줄이다.
-            item_id = command.goal.get('item_id')
-            self._refill_item = item_id          # `done` 줄이 같은 보충인지 말할 수 있게 들고 있는다
+            item_id = command.goal.get('item_id') or ''
+            # 품목은 **그 token 의 goal** 에 단다. 노드 필드 하나에 두면 다음 send 가 덮어써서 앞 goal 의
+            # 결과가 뒤 품목으로 적힌다(커서 #604 재검토 ③).
+            self._goals[token].item_id = item_id
             self._log_refill_overlap('send', item_id, detail=f"slot={command.goal.get('slot')}")
         goal = self._build_goal(command)
         future = client.send_goal_async(
@@ -692,16 +697,18 @@ class OrchestratorNode(Node):
         # 안에 있어서 **보충 goal 이 아예 안 나갔다**(#604 CI: `Refill 이 오지 않았다`).
         # 남은 정거장 수는 FSM 이 센다 — 여기서 내부를 헤아리지 않는다. 그리고 진단 한 줄이 본 경로를
         # 막지 못하게 감싼다. 관측이 동작을 바꾸면 그것은 관측이 아니다.
+        # 판정·글자 만들기·info 까지 **전부** 한 try 안이다. info 가 던져도 `send_goal_async` 와
+        # `_on_result` 의 `_feed` 는 그대로 간다(커서 #604 재검토 ②: 전에는 stops_left 만 감쌌다).
         try:
             trip = getattr(self._fsm, 'state', '?')
             stops_left = self._fsm.stops_left()
-        except Exception as error:          # 진단은 어떤 이유로도 goal 전송을 막지 않는다
-            self.get_logger().warn(f'refill_overlap {phase} 를 못 적었다: {type(error).__name__}: {error}')
-            return
-        overlap = 'yes' if trip in trip_fsm.DELIVERY_STATES else 'no'
-        self.get_logger().info(
-            f'refill_overlap {phase} item={item_id or "-"} overlap={overlap} trip={trip} '
-            f'stops_left={stops_left}' + (f' {detail}' if detail else ''))
+            overlap = 'yes' if trip in trip_fsm.DELIVERY_STATES else 'no'
+            self.get_logger().info(
+                f'refill_overlap {phase} item={item_id or "-"} overlap={overlap} trip={trip} '
+                f'stops_left={stops_left}' + (f' {detail}' if detail else ''))
+        except Exception as error:          # 진단은 어떤 이유로도 goal 전송·결과 전달을 막지 않는다
+            with contextlib.suppress(Exception):   # 로거까지 죽었으면 조용히 넘어간다 — 본 경로가 먼저다
+                self.get_logger().warn(f'refill_overlap {phase} 를 못 적었다: {type(error).__name__}: {error}')
 
     def _cancel(self, command):
         """그 token 의 goal 만 cancel 한다. token 이 없으면 그 액션의 goal 전부.
@@ -824,7 +831,13 @@ class OrchestratorNode(Node):
         response = future.result()
         outcome, detail = self._read_result(action, response.status, response.result)
         with self._lock:
-            self._goals.pop(token, None)          # 그 token 만. 같은 액션의 새 goal 은 그대로 둔다
+            entry = self._goals.pop(token, None)  # 그 token 만. 같은 액션의 새 goal 은 그대로 둔다
+        if action == refill_planner.REFILL:
+            # `done` 은 token 을 아는 여기서 적는다 — 그 goal 의 품목이고, **취소도 남는다**.
+            # `_read_result` 에서 적으면 token 이 없어 품목을 노드 필드에서 빌려야 했고, 취소는 그 전에 return 했다.
+            result = 'canceled' if outcome == trip_fsm.CANCELED else 'ok' if outcome == trip_fsm.OK else 'failed'
+            self._log_refill_overlap('done', entry.item_id if entry is not None else '',
+                                     detail=f'outcome={result}')
         self._feed(token, action, outcome, detail)
 
     def _read_result(self, action, status, result):
@@ -842,8 +855,6 @@ class OrchestratorNode(Node):
             return outcome, {}
         if action == refill_planner.REFILL:
             ok = succeeded and result.success
-            self._log_refill_overlap('done', getattr(self, '_refill_item', None),
-                                     detail=f"outcome={'ok' if ok else 'failed'}")
             return (trip_fsm.OK if ok else refill_planner.FAILED), {'lot_id': result.lot_id}
         ok = succeeded and result.status == TagRead.STATUS_OK
         return (trip_fsm.OK if ok else trip_fsm.UNREADABLE), {'tag_id': result.tag_id}

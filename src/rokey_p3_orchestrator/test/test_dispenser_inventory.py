@@ -245,7 +245,8 @@ def test_hospital_v0_overlaps_the_cylinder_refill_with_the_delivery():
 
     원통 보충 요청이 **첫 봉투를 내는 순간** 나야 AMR 이 그 봉투를 싣고 가는 동안 M0609 가 움직인다.
     조제가 멈추면 안 된다(슬롯 a 에 하나가 남는다) — 멈추면 다음 주문이 거부된다.
-    겹쳤는지는 회차 로그의 `refill_overlap send … trip=<상태>` 로 본다.
+    겹쳤는지는 회차의 오케스트레이터 info 로그 `refill_overlap send … overlap=yes` 로 본다
+    (`trip_fsm.DELIVERY_STATES`, `events.jsonl` 에는 없다).
     """
     import os
 

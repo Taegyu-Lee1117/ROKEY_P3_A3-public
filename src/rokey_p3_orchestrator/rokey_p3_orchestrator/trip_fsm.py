@@ -377,10 +377,10 @@ class TripFsm:
         return self._trip.stops
 
     def stops_left(self):
-        """아직 안 들른 정거장 수. 0 이면 이 트립의 배송이 끝났다는 뜻이다.
+        """아직 안 들른 정거장 수. 트립이 없거나(IDLE) 정거장을 다 돌았으면 0 이다.
 
-        `refill_overlap` 로그가 "보충이 배송 중에 났는지" 를 이 값으로 말한다. 부르는 쪽이
-        `stops()` 와 `stop_index` 를 직접 빼지 않게 여기 한 곳에 둔다.
+        `refill_overlap` 줄에 참고로 찍는 값이다. **겹침 판정은 이 값이 아니라 `DELIVERY_STATES` 다**
+        (`overlap=`). 부르는 쪽이 `stops()` 와 `stop_index` 를 직접 빼지 않게 여기 한 곳에 둔다.
         """
         return max(0, len(self._trip.stops) - self._trip.stop_index)
 
