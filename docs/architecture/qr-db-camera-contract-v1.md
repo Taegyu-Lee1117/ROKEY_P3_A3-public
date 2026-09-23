@@ -78,10 +78,21 @@ QR 을 읽어야 할 때 **로봇이 선 것을 확인한 뒤 한 장만** 찍�
 
 | 인터페이스 | 생산자 → 소비자 | 타입 | 시한 | 실패 |
 | --- | --- | --- | --- | --- |
-| `/<robot>/hand_camera/capture` | 요청자(arm, m0609/arm) → isaac(adapter 경유) | srv `CaptureFrame` (신설) | 2 s wall(`Dispense` 와 같음) | 아래 `message` |
+| `/<robot>/hand_camera/capture` | 요청자(arm, m0609/arm) → isaac(adapter 경유) | srv `CaptureFrame` (신설) | 2 s wall **(제안·미확정)** | 아래 `message` |
 | `/<robot>/hand_camera/image_raw`, `camera_info` | isaac → pouch_detector | 기존 그대로 | 요청마다 **한 장** | — |
 
 `<robot>` 은 `amr_1`, `m0609` 다. `amr_1` 은 배송 계약 2.1 의 손 카메라 이름 그대로이고, `/m0609/hand_camera/*` 는 새 이름이다(같은 타입·QoS).
+
+시한 2 s 는 `Dispense` 에서 빌린 값이다. 꺼 둔 렌더 프로덕트를 켜면 첫 프레임이 늦을 수 있다(Isaac 에서 미측정). 6단계 판독률 실측에서 같이 재고 정한다.
+
+새 프레임(배송 계약 3절 TF 표에 더한다):
+
+| 항목 | 값 |
+| --- | --- |
+| 이름 | `m0609/hand_camera_optical` |
+| 부모 | `link_6`(M0609) |
+| 작성자 | isaac TF 발행기 (simulation) |
+| 비고 | `/m0609/hand_camera/*` 의 `image_raw`·`camera_info`·`tag_reads` header 프레임. 장착값은 5절 자산 표(M0617 에서 추출, **M0609 미확인**). optical 축 규약은 `amr_1/hand_camera_optical` 과 같다 |
 
 `CaptureFrame` (4단계 PR 에서 생산자·소비자와 같이 넣는다)
 
@@ -116,9 +127,11 @@ isaac 쪽에 `camera_mode` 파라미터(`continuous` 기본, `on_request`)를 �
 | `/amr_1/gripper/pressure` | isaac(adapter 경유) → arm, GUI, event_logger | `std_msgs/Float32`, **kPa 게이지압**. 대기 = 0, 진공은 음수 | H, 10 Hz(`GripperState` 와 같다) | 모르면 NaN |
 
 - 범위는 AMR 흡착 그리퍼 하나다. M0609 는 RG2 손가락 그리퍼(`m0609_refill_stage` 의 `finger_joint`)라 압력 토픽이 없다.
-- **압력 값으로 파지를 판정하지 않는다.** 파지 판정은 기존 `GripperState` 하나다(#520 결정 4, 상태 표시를 둘로 나누지 않는다).
-  `GripperState` 필드는 바꾸지 않는다. `Float32` 에는 stamp·epoch·seq 가 없다.
-- 시뮬에서 압력은 **모사값**이다. isaac 은 SurfaceGripper 상태에서 두 값을 같은 step 에 만든다.
+- **파지는 압력으로 안다.** 압력을 추적해 판정하는 것은 **생산자**(isaac, 실물이면 그리퍼 드라이버)다. 판정 결과를 싣는 곳은 기존 `GripperState` 하나다(#520 결정 4, 상태 표시를 둘로 나누지 않는다).
+  - 실물 규칙: 압력이 문턱(파라미터, kPa) 아래로 내려가 정착 시간(파라미터) 동안 유지되면 `state=HELD`, 대기압 쪽으로 올라오면 `RELEASED` 다.
+  - 소비자(arm 등)는 `GripperState` 만 본다. `/amr_1/gripper/pressure` 를 직접 판정에 쓰지 않는다. `Float32` 에는 stamp·epoch·seq 가 없어서다. 압력 토픽은 표시·기록용이다.
+  - `GripperState` 필드는 바꾸지 않는다.
+- 시뮬에서 압력은 **모사값**이다. isaac 은 SurfaceGripper 상태에서 둘(`GripperState`·압력)을 같은 step 에 만든다.
   - `GripperState.state`: 닫힘·붙음 → `HELD`, 열림 → `RELEASED`, 그 밖 → `UNKNOWN`. 이때 `mode=PHYSICAL` 이다.
   - 파지·해제 확인 조건은 배송 계약 11.6 그대로다. `HELD` 라도 `last_applied_command_seq` 가 닫기 명령의 `command_seq` 이상일 때만 파지다. `epoch`·`seq` 규칙도 11.6 공통 규칙을 따른다.
   - 압력: 상태별 설정값. 수치는 시뮬 설정 파일에 두고 "모사"라고 적는다. 현장 수치가 아니다.
