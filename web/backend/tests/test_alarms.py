@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -571,3 +572,47 @@ def test_no_dispenser_means_no_stock_knowledge():
     from app.alarms import available_stock
 
     assert available_stock(None) == {}
+
+
+# ── 알람 문구의 목적지는 그 요청의 것이다 (9/23 스텁 한 바퀴, #576) ─────────
+
+def accepted(request_id, mode, destination_id, stamp):
+    detail = json.dumps({"mode": mode, "destination_id": destination_id, "orders": []})
+    return ev("REQUEST_ACCEPTED", stamp, request_id=request_id, order_id="", detail=detail)
+
+
+def test_an_old_urgent_alarm_keeps_its_own_destination_when_the_next_trip_opens():
+    """긴급(bed_a2) 트립 뒤 병동 묶음(station_a) 트립이 열리자 긴급 알람이 "— station_a" 로 바뀌었다."""
+    events = [accepted("r001-0001", 1, "bed_a2", 3.0), ev("ARRIVING", 6.0, request_id="r001-0001", order_id=""),
+              accepted("v1-ward", 3, "station_a", 94.0)]
+    a = by_kind(evaluate_alarms(events=events, epoch=3, now_sim_s=100.0,
+                                destination_id="station_a", trip_request_id="v1-ward"), "URGENT_ARRIVING")
+    assert "bed_a2" in a["message"] and "station_a" not in a["message"]
+
+
+@pytest.mark.parametrize("mode", [0, 2, 3])
+def test_arriving_of_a_non_urgent_request_is_not_an_urgent_alarm(mode):
+    """api.md 4.1 "긴급 모드만". orchestrator 는 긴급에만 ARRIVING 을 내지만 웹도 지킨다(프론트 재현 9/23)."""
+    events = [accepted("req-1", mode, "bed_a1", 1.0), ev("ARRIVING", 5.0, order_id="")]
+    assert "URGENT_ARRIVING" not in kinds(evaluate_alarms(events=events, epoch=3, now_sim_s=6.0))
+
+
+def test_arriving_without_a_known_mode_still_alarms():
+    """detail 이 빈 옛 빌드 — 모드를 모르면 orchestrator 를 믿는다."""
+    events = [ev("ARRIVING", 5.0)]
+    assert "URGENT_ARRIVING" in kinds(evaluate_alarms(events=events, epoch=3, now_sim_s=6.0))
+
+
+def test_auth_fail_of_a_batch_stop_names_the_request_not_a_question_mark():
+    """묶음 정거장의 AUTH_FAIL 에는 order_id 가 없다 — 9/23 에 "station_a 인증 실패 — ?" 로 떴다."""
+    events = [accepted("v1-ward", 3, "station_a", 94.0), ev("AUTH_FAIL", 112.0, request_id="v1-ward", order_id="")]
+    a = by_kind(evaluate_alarms(events=events, epoch=3, now_sim_s=113.0), "AUTH_FAIL")
+    assert a["message"] == "station_a 인증 실패 — v1-ward"
+
+
+def test_without_detail_only_the_current_trip_borrows_its_destination():
+    """옛 빌드(detail 없음): 지금 트립의 이벤트만 지금 목적지를 쓴다. 지난 트립의 것은 "목적지"."""
+    events = [ev("AUTH_FAIL", 10.0, request_id="old", order_id="ord-1")]
+    a = by_kind(evaluate_alarms(events=events, epoch=3, now_sim_s=11.0,
+                                destination_id="bed_b1", trip_request_id="new"), "AUTH_FAIL")
+    assert a["message"] == "목적지 인증 실패 — ord-1"
