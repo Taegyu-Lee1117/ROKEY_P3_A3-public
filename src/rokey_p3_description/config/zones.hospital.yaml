@@ -16,36 +16,36 @@ frame: map
 zones:
   load:
     kind: load
-    x: -8.234
-    y: 3.86
+    x: -8.238
+    y: 4.169
     yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
   dock_1:
     kind: dock
-    x: -8.234
-    y: 3.86
+    x: -8.238
+    y: 4.169
     yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
   dock_2:
     kind: dock
-    x: -5.298
-    y: 3.934
+    x: -5.258
+    y: 4.169
     yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
   dock_3:
     kind: dock
-    x: -2.256
-    y: 3.902
+    x: -2.261
+    y: 4.169
     yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
   dock_4:
     kind: dock
-    x: 0.682
-    y: 3.892
+    x: 0.68
+    y: 4.169
     yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
@@ -58,154 +58,171 @@ zones:
     tol_yaw: 0.2
   bed_a1:
     kind: bed
-    x: 22.664
-    y: 8.804
-    yaw: -1.571
+    x: 23.805
+    y: 7.375
+    yaw: 0.0
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
-      x: 22.814
-      y: 9.674
+      x: 23.0
+      y: 7.625
       z: 0.631
       yaw: 0.0
     tag:
-      x: 22.814
-      y: 9.674
+      x: 23.0
+      y: 7.625
       z: 0.781
       yaw: 0.0
   bed_a2:
     kind: bed
-    x: 25.022
-    y: 8.605
-    yaw: -1.571
+    x: 25.195
+    y: 7.383
+    yaw: 3.142
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
-      x: 25.022
-      y: 9.475
-      z: 0.901
-      yaw: 0.0
-    tag:
-      x: 25.022
-      y: 9.475
-      z: 1.051
-      yaw: 0.0
-  bed_a4:
-    kind: bed
-    x: 25.022
-    y: 4.493
-    yaw: 1.571
-    tol_xy: 0.15
-    tol_yaw: 0.2
-    cabinet:
-      x: 25.022
-      y: 3.623
+      x: 26.0
+      y: 7.633
       z: 0.631
       yaw: 0.0
     tag:
-      x: 25.022
-      y: 3.623
+      x: 26.0
+      y: 7.633
+      z: 0.781
+      yaw: 0.0
+  bed_a3:
+    kind: bed
+    x: 23.805
+    y: 5.71
+    yaw: 0.0
+    tol_xy: 0.15
+    tol_yaw: 0.2
+    cabinet:
+      x: 23.0
+      y: 5.46
+      z: 0.631
+      yaw: 0.0
+    tag:
+      x: 23.0
+      y: 5.46
+      z: 0.781
+      yaw: 0.0
+  bed_a4:
+    kind: bed
+    x: 25.195
+    y: 5.71
+    yaw: 3.142
+    tol_xy: 0.15
+    tol_yaw: 0.2
+    cabinet:
+      x: 26.0
+      y: 5.46
+      z: 0.631
+      yaw: 0.0
+    tag:
+      x: 26.0
+      y: 5.46
       z: 0.781
       yaw: 0.0
   bed_b1:
     kind: bed
-    x: 21.729
-    y: 1.962
-    yaw: 3.142
+    x: 23.805
+    y: -0.006
+    yaw: 0.0
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
-      x: 22.584
-      y: 1.962
+      x: 23.0
+      y: 0.244
       z: 0.631
       yaw: 0.0
     tag:
-      x: 22.584
-      y: 1.962
+      x: 23.0
+      y: 0.244
       z: 0.781
       yaw: 0.0
   bed_b2:
     kind: bed
-    x: 25.12
-    y: 1.092
-    yaw: -1.571
+    x: 26.805
+    y: -0.006
+    yaw: 0.0
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
-      x: 25.12
-      y: 1.962
-      z: 0.901
-      yaw: 0.0
-    tag:
-      x: 25.12
-      y: 1.962
-      z: 1.051
-      yaw: 0.0
-  bed_b3:
-    kind: bed
-    x: 27.61
-    y: 1.092
-    yaw: -1.571
-    tol_xy: 0.15
-    tol_yaw: 0.2
-    cabinet:
-      x: 27.61
-      y: 1.962
+      x: 26.0
+      y: 0.244
       z: 0.631
       yaw: 0.0
     tag:
-      x: 27.61
-      y: 1.962
+      x: 26.0
+      y: 0.244
       z: 0.781
       yaw: 0.0
-  bed_b4:
+  bed_b3:
     kind: bed
-    x: 21.979
-    y: -3.69
+    x: 28.195
+    y: -0.006
     yaw: 3.142
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
-      x: 22.834
-      y: -3.69
-      z: 0.901
-      yaw: 0.0
-    tag:
-      x: 22.834
-      y: -3.69
-      z: 1.051
-      yaw: 0.0
-  bed_b5:
-    kind: bed
-    x: 25.068
-    y: -2.82
-    yaw: 1.571
-    tol_xy: 0.15
-    tol_yaw: 0.2
-    cabinet:
-      x: 25.068
-      y: -3.69
+      x: 29.0
+      y: 0.244
       z: 0.631
       yaw: 0.0
     tag:
-      x: 25.068
-      y: -3.69
+      x: 29.0
+      y: 0.244
+      z: 0.781
+      yaw: 0.0
+  bed_b4:
+    kind: bed
+    x: 23.805
+    y: -1.485
+    yaw: 0.0
+    tol_xy: 0.15
+    tol_yaw: 0.2
+    cabinet:
+      x: 23.0
+      y: -1.735
+      z: 0.631
+      yaw: 0.0
+    tag:
+      x: 23.0
+      y: -1.735
+      z: 0.781
+      yaw: 0.0
+  bed_b5:
+    kind: bed
+    x: 26.805
+    y: -1.485
+    yaw: 0.0
+    tol_xy: 0.15
+    tol_yaw: 0.2
+    cabinet:
+      x: 26.0
+      y: -1.735
+      z: 0.631
+      yaw: 0.0
+    tag:
+      x: 26.0
+      y: -1.735
       z: 0.781
       yaw: 0.0
   bed_b6:
     kind: bed
-    x: 27.782
-    y: -2.82
-    yaw: 1.571
+    x: 28.195
+    y: -1.485
+    yaw: 3.142
     tol_xy: 0.15
     tol_yaw: 0.2
     cabinet:
-      x: 27.782
-      y: -3.69
+      x: 29.0
+      y: -1.735
       z: 0.631
       yaw: 0.0
     tag:
-      x: 27.782
-      y: -3.69
+      x: 29.0
+      y: -1.735
       z: 0.781
       yaw: 0.0

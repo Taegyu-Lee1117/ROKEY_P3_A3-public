@@ -1,11 +1,11 @@
 # 자동 생성물 — 손으로 고치지 않는다. sim/standalone/usd_occupancy_map.py
-# source_usd: sim/scenes/hospital_navigationv1.usda sha256 e2e2b2cc8bc483570752f36ccf36312336777ee4a5599f44639721d3ca4408fe
-# z_band: [0.18, 0.32] m, render geometry (not PhysX collision), pgm sha256 8cb9a18adfa9943e03345fc863afee7dbee67e8be831eb0fc5cfa440c2a24dcb
-# skip: ['/World/ridgeback_ur5', '/World/PouchTemplate']
+# source_usd: sim/scenes/hospital_navigationv1.usda sha256 70b3861347c3e6a6b5db954f4bb47fece3e79683d9ac5678874bebe32cdba05e
+# z_band: [0.18, 0.32] m, render geometry (not PhysX collision), pgm sha256 c1471f8570d1051c016c5adaf8d14cdc2866d8fbbe09fd62840a379827022ca7
+# skip: ['/World/ridgeback_ur5', '/World/PouchTemplate', '/World/gripper', '/World/PouchPool']
 image: hospital_scan.pgm
 mode: trinary
 resolution: 0.05
-origin: [-12.250, -5.000, 0.0]
+origin: [-12.250, -6.500, 0.0]
 negate: 0
 occupied_thresh: 0.65
 free_thresh: 0.196

@@ -106,9 +106,11 @@ PRESETS = {
     # 병원 주행 v0(9/23 작전): 병원 씬(hospital_navigationv1)을 world 그대로(원점 0) 깔고 우리 방·상자는 만들지
     # 않는다(--no-room). 씬에 박힌 합본 로봇은 끄고 AMR 합본(--amr --amr-combined <경로>)을 --amr-start 에 세운다.
     # 루트의 병상 여섯도 싣는다. zones·routes 는 config/{zones,routes}.hospital.yaml. --base-usd 는 사이트 값이다.
+    # 씬의 `Graph`(박힌 로봇용 ROS 그래프 — 네임스페이스 없는 scan·odom·tf·카메라)와 `gripper`(박힌 로봇 손목에 붙은
+    # 흡착 그리퍼 payload)도 끈다. 로봇을 끄면 둘 다 주인 없이 돈다(#523 검토 9/23). 씬에 없으면 missing 으로 적힌다.
     "hospital-nav": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 0.0,
                      "scene": "v2", "view": "overview", "no_room": True, "amr": True,
-                     "pharmacy_origin": [0.0, 0.0, 0.0, 0.0], "base_deactivate": ["ridgeback_ur5"],
+                     "pharmacy_origin": [0.0, 0.0, 0.0, 0.0], "base_deactivate": ["ridgeback_ur5", "Graph", "gripper"],
                      "base_root_prims": True},
     # No ROS: belt dispensing and the rail refill loop forever (what 마클2 runs for selfdemo refills).
     "selfdemo-refill": {"mode": "selfdemo", "loop": 0, "refill_loop": 0, "rail_drive": VERIFIED_RAIL_DRIVE},

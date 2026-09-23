@@ -7,8 +7,8 @@
                 double radius = 5
             }
             dictionary Perspective = {
-                double3 position = (2.053115890997388, 4.4621589083794735, 20.37576043954757)
-                double3 target = (84.03287985439465, -12.368245264543868, -102.25981797956837)
+                double3 position = (-0.7145969376336363, -8.6545393948526, 28.89549020737146)
+                double3 target = (18.685386254086264, 32.550633615279644, -30.18997930225757)
             }
             dictionary Right = {
                 double3 position = (0, -5, 0)
@@ -42,7 +42,7 @@
             int version = 1
         }
         dictionary omni_layer = {
-            string authoring_layer = "./hospital_navigationv1.usd"
+            string authoring_layer = "./hospital_navigationv1.usda"
             dictionary locked = {
             }
             dictionary muteness = {
@@ -74,9 +74,11 @@ def Xform "World"
             displayName = "Namespace"
             doc = "Namespace of the prim in Isaac Sim"
         )
+        prepend rel isaac:physics:robotJoints = </World/gripper/short_gripper_01>
+        prepend rel isaac:physics:robotLinks = </World/gripper/short_gripper_01>
         quatd xformOp:orient = (1, 0, 0, 0)
         double3 xformOp:scale = (1, 1, 1)
-        double3 xformOp:translate = (2, 2, 0.028)
+        double3 xformOp:translate = (-2.1907388268562946, 3.996200633068363, 0.028)
         uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
 
         over "base_link"
@@ -99,8 +101,31 @@ def Xform "World"
 
             over "ur_arm_shoulder_pan_joint"
             {
-                float state:angular:physics:position = -0.00064227876
-                float state:angular:physics:velocity = -0.94558966
+                custom string isaac:nameOverride (
+                    displayName = "Name Override"
+                    doc = "Name override for prim lookup in base name search"
+                )
+                float state:angular:physics:position = 0
+                float state:angular:physics:velocity = 0
+            }
+
+            def Xform "lidar_link"
+            {
+                float3 xformOp:rotateZYX = (-5.690978e-10, 0.0000017381791, -0.003920415)
+                float3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (2, 2, 0.42200000753749645)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZYX", "xformOp:scale"]
+
+                def OmniLidar "Lidar" (
+                    prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Sensors/NVIDIA/Example_Rotary_2D.usda@
+                )
+                {
+                    bool omni:sensor:Core:skipDroppingInvalidPoints = 1
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:scale = (1, 1, 1)
+                    double3 xformOp:translate = (0, 0, 0)
+                    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+                }
             }
         }
 
@@ -125,8 +150,8 @@ def Xform "World"
                     displayName = "Name Override"
                     doc = "Name override for prim lookup in base name search"
                 )
-                float state:angular:physics:position = -74.42096
-                float state:angular:physics:velocity = -4.413627
+                float state:angular:physics:position = 0
+                float state:angular:physics:velocity = 0
             }
         }
 
@@ -139,8 +164,8 @@ def Xform "World"
 
             over "ur_arm_elbow_joint"
             {
-                float state:angular:physics:position = 75.325584
-                float state:angular:physics:velocity = -5.6765985
+                float state:angular:physics:position = 0
+                float state:angular:physics:velocity = 0
             }
         }
 
@@ -153,8 +178,8 @@ def Xform "World"
 
             over "ur_arm_wrist_1_joint"
             {
-                float state:angular:physics:position = 0.0023828656
-                float state:angular:physics:velocity = -0.23567669
+                float state:angular:physics:position = 0
+                float state:angular:physics:velocity = 0
             }
         }
 
@@ -167,8 +192,8 @@ def Xform "World"
 
             over "ur_arm_wrist_2_joint"
             {
-                float state:angular:physics:position = 89.99982
-                float state:angular:physics:velocity = -0.007369917
+                float state:angular:physics:position = 0
+                float state:angular:physics:velocity = 0
             }
         }
 
@@ -181,8 +206,8 @@ def Xform "World"
 
             over "ur_arm_wrist_3_joint"
             {
-                float state:angular:physics:position = -1.5443279e-8
-                float state:angular:physics:velocity = -0.0000022849083
+                float state:angular:physics:position = 0
+                float state:angular:physics:velocity = 0
             }
         }
 
@@ -203,8 +228,23 @@ def Xform "World"
 
             over "dummy_base_prismatic_x_joint"
             {
+                float drive:linear:physics:damping = 1000
+                float drive:linear:physics:maxForce = 10000
+                float drive:linear:physics:stiffness = 0
+                custom string isaac:nameOverride (
+                    displayName = "Name Override"
+                    doc = "Name override for prim lookup in base name search"
+                )
                 float state:linear:physics:position = -0.0044084215
                 float state:linear:physics:velocity = 0.0021169658
+            }
+
+            over "FixedJoint"
+            {
+                custom string isaac:nameOverride (
+                    displayName = "Name Override"
+                    doc = "Name override for prim lookup in base name search"
+                )
             }
         }
 
@@ -217,6 +257,13 @@ def Xform "World"
 
             over "dummy_base_prismatic_y_joint"
             {
+                float drive:linear:physics:damping = 1000
+                float drive:linear:physics:maxForce = 10000
+                float drive:linear:physics:stiffness = 0
+                custom string isaac:nameOverride (
+                    displayName = "Name Override"
+                    doc = "Name override for prim lookup in base name search"
+                )
                 float state:linear:physics:position = -0.00020073523
                 float state:linear:physics:velocity = 0.00019993554
             }
@@ -231,8 +278,15 @@ def Xform "World"
 
             over "dummy_base_revolute_z_joint"
             {
-                float state:angular:physics:position = 0.003920415
-                float state:angular:physics:velocity = 0.0071505927
+                float drive:angular:physics:damping = 1000
+                float drive:angular:physics:maxForce = 10000
+                float drive:angular:physics:stiffness = 0
+                custom string isaac:nameOverride (
+                    displayName = "Name Override"
+                    doc = "Name override for prim lookup in base name search"
+                )
+                float state:angular:physics:position = 0
+                float state:angular:physics:velocity = 0
             }
         }
     }
@@ -554,7 +608,7 @@ def Xform "World"
                 token evaluator:type = "execution"
                 token fabricCacheBacking = "StageWithoutHistory"
                 int2 fileFormatVersion = (1, 9)
-                custom float graph:variable:Velocity = 0.5 (
+                custom float graph:variable:Velocity = 1 (
                     customData = {
                         token scope = "private"
                     }
@@ -632,7 +686,7 @@ def Xform "World"
                 token evaluator:type = "execution"
                 token fabricCacheBacking = "StageWithoutHistory"
                 int2 fileFormatVersion = (1, 9)
-                custom float graph:variable:Velocity = -0.5 (
+                custom float graph:variable:Velocity = -2 (
                     customData = {
                         token scope = "private"
                     }
@@ -764,7 +818,7 @@ def Xform "World"
 
                     over "reroute"
                     {
-                        custom bool inputs:value = 0
+                        custom bool inputs:value = 1
                         uniform float2 ui:nodegraph:node:pos = (-736.29126, 105.673775)
                     }
 
@@ -824,7 +878,7 @@ def Xform "World"
                     prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
                 )
                 {
-                    vector3f physxSurfaceVelocity:surfaceVelocity = (-1, 0, 0)
+                    vector3f physxSurfaceVelocity:surfaceVelocity = (-2.220446e-16, 1, 0)
                     bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
 
                     over "SM_ConveyorBelt_A47_Band04_01"
@@ -841,7 +895,7 @@ def Xform "World"
                 prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
             )
             {
-                vector3f physxSurfaceVelocity:surfaceVelocity = (-0.5, 0, 0)
+                vector3f physxSurfaceVelocity:surfaceVelocity = (-1, 0, 0)
                 bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
             }
 
@@ -849,7 +903,7 @@ def Xform "World"
                 prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
             )
             {
-                vector3f physxSurfaceVelocity:surfaceVelocity = (-0.5, 0, 0)
+                vector3f physxSurfaceVelocity:surfaceVelocity = (-2, 0, 0)
                 bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
                 quatd xformOp:orient = (0.7071067811865475, 0, 0, -0.7071067811865476)
                 double3 xformOp:scale = (1, 1, 1)
@@ -1703,7 +1757,7 @@ def Xform "World"
                 token evaluator:type = "execution"
                 token fabricCacheBacking = "StageWithoutHistory"
                 int2 fileFormatVersion = (1, 9)
-                custom float graph:variable:Velocity = 0.5 (
+                custom float graph:variable:Velocity = -0.5 (
                     customData = {
                         token scope = "private"
                     }
@@ -1779,7 +1833,7 @@ def Xform "World"
                 prepend apiSchemas = ["PhysxSurfaceVelocityAPI"]
             )
             {
-                vector3f physxSurfaceVelocity:surfaceAngularVelocity = (-0, -0, 18.5)
+                vector3f physxSurfaceVelocity:surfaceAngularVelocity = (-0, -0, -18.5)
                 bool physxSurfaceVelocity:surfaceVelocityEnabled = 1
             }
         }
@@ -5071,7 +5125,7 @@ def Xform "World"
                 token visibility = "inherited"
                 quatd xformOp:orient = (1, 0, 0, 0)
                 double3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (26.06487487851561, 8.913871195062972, 0.0010016784667968692)
+                double3 xformOp:translate = (26, 9, 0.0010016784667968692)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -5760,12 +5814,12 @@ def Xform "World"
             }
 
             over "SM_SideTable_02a_73" (
-                active = true
+                active = false
             )
             {
                 quatd xformOp:orient = (1, 0, 0, 0)
-                double3 xformOp:scale = (0.5, 1, 0.4)
-                double3 xformOp:translate = (0.731955580946659, 4.691554251779902, 0.00004098510742188921)
+                double3 xformOp:scale = (0.5, 1, 0.45)
+                double3 xformOp:translate = (0.731955580946659, 4.8573784228887416, 0.00004098510742188921)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -7285,6 +7339,10 @@ def Xform "World"
                 active = true
             )
             {
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (1, 1.5, 1)
+                double3 xformOp:translate = (20.76, 4.667203706354903, 0.0010000000000000143)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
             over "Geo_M1_DoorWall25" (
@@ -7994,13 +8052,13 @@ def Xform "World"
             }
 
             over "Geo_M1_TrimStrateDoor12_28" (
-                active = true
+                active = false
             )
             {
             }
 
             over "Geo_M1_TrimStrateDoor24" (
-                active = true
+                active = false
             )
             {
             }
@@ -8108,13 +8166,13 @@ def Xform "World"
             }
 
             over "Geo_M1_TrimStrateInsideDoor12" (
-                active = true
+                active = false
             )
             {
             }
 
             over "Geo_M1_TrimStrateInsideDoor24" (
-                active = true
+                active = false
             )
             {
             }
@@ -8240,13 +8298,13 @@ def Xform "World"
             }
 
             over "Geo_M1_WallPanelDoor12" (
-                active = true
+                active = false
             )
             {
             }
 
             over "Geo_M1_WallPanelDoor2" (
-                active = true
+                active = false
             )
             {
             }
@@ -8517,7 +8575,7 @@ def Xform "World"
             }
 
             over "Geo_M_DoorFloor11" (
-                active = true
+                active = false
             )
             {
             }
@@ -8583,19 +8641,19 @@ def Xform "World"
             }
 
             over "Geo_M_DoorFloor22" (
-                active = true
+                active = false
             )
             {
             }
 
             over "Geo_M_DoorFloor23" (
-                active = true
+                active = false
             )
             {
             }
 
             over "Geo_M_DoorFrame26" (
-                active = true
+                active = false
             )
             {
             }
@@ -8607,7 +8665,7 @@ def Xform "World"
             }
 
             over "Geo_M_DoorFrame28_77" (
-                active = true
+                active = false
             )
             {
             }
@@ -8853,7 +8911,7 @@ def Xform "World"
             }
 
             over "Geo_M_WallHandBaseSmall42" (
-                active = true
+                active = false
             )
             {
             }
@@ -8862,6 +8920,10 @@ def Xform "World"
                 active = true
             )
             {
+                quatd xformOp:orient = (0.7071030735969543, 0, 0, -0.7071104887567007)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (20.7599609375, 9.358972834491153, 0.8063306579589843)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
             over "Geo_M_WallHandBaseSmall44" (
@@ -9056,6 +9118,10 @@ def Xform "World"
                 active = true
             )
             {
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (1, 1.5, 1)
+                double3 xformOp:translate = (20.76000244140625, -5.995787788384213, 0.0010000000000000143)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
             over "Geo_O_Roof_955" (
@@ -9121,13 +9187,13 @@ def Xform "World"
             }
 
             over "Geo_W_TrimStrateBase1_18" (
-                active = true
+                active = false
             )
             {
             }
 
             over "Geo_W_TrimStrateBase1_20" (
-                active = true
+                active = false
             )
             {
             }
@@ -9575,7 +9641,7 @@ def Xform "World"
             }
 
             over "SM_BedSideTable_01b2" (
-                active = true
+                active = false
             )
             {
                 quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
@@ -9589,8 +9655,8 @@ def Xform "World"
             )
             {
                 quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
-                double3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (25.021680944235516, 9.490056047203028, 0.0010007629394531393)
+                double3 xformOp:scale = (1, 1, 0.7)
+                double3 xformOp:translate = (26, 7.647337738642664, 0.0010007629394531393)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -9607,7 +9673,7 @@ def Xform "World"
             }
 
             over "SM_BedSideTable_01b_132" (
-                active = true
+                active = false
             )
             {
                 quatd xformOp:orient = (0.7071067811865475, 0, 0, -0.7071067811865476)
@@ -9668,6 +9734,10 @@ def Xform "World"
                 active = true
             )
             {
+                quatd xformOp:orient = (-0.08715574274765824, 0, 0, 0.9961946980917455)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (20.175623922558334, 4.663755928797881, 0.0010061035156250116)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
             over "SM_Chair_04a4" (
@@ -9809,9 +9879,13 @@ def Xform "World"
             }
 
             over "SM_Door_02b2" (
-                active = true
+                active = false
             )
             {
+                quatd xformOp:orient = (0.0000020265579224231262, 0, 0, -0.9999999999979465)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (20.81083984375, 0.3652838474737073, 1.127729278564453)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
             over "SM_Door_02b3" (
@@ -10222,7 +10296,7 @@ def Xform "World"
             {
                 quatd xformOp:orient = (0.7071067811865476, 0, 0, -0.7071067811865475)
                 double3 xformOp:scale = (1.1849030256271362, 1.9497179985046387, 0.7)
-                double3 xformOp:translate = (20.141428075782308, 6.871261247319292, 0.0000350341796875142)
+                double3 xformOp:translate = (20.141428075782308, 5.87218258787765, 0.0000350341796875142)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -10257,7 +10331,7 @@ def Xform "World"
             }
 
             over "SM_SupplyCart_01e15" (
-                active = true
+                active = false
             )
             {
             }
@@ -11930,21 +12004,6 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            def Xform "SM_SideTable_02a_75" (
-                active = true
-                delete apiSchemas = ["PhysicsCollisionAPI"]
-                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
-                instanceable = true
-                kind = "group"
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_SideTable_02a.usd@
-            )
-            {
-                quatd xformOp:orient = (1, 0, 0, 0)
-                double3 xformOp:scale = (0.5, 1, 0.4)
-                double3 xformOp:translate = (-5.247833786491549, 4.7340647957779165, 0.00004098510742188921)
-                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-            }
-
             def Xform "SM_SideTable_02a_74" (
                 active = true
                 delete apiSchemas = ["PhysicsCollisionAPI"]
@@ -11955,23 +12014,8 @@ def Xform "World"
             )
             {
                 quatd xformOp:orient = (1, 0, 0, 0)
-                double3 xformOp:scale = (0.5, 1, 0.4)
-                double3 xformOp:translate = (-2.2057626398129635, 4.752152173810462, 0.00004098510742188921)
-                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-            }
-
-            def Xform "SM_SideTable_02a_76" (
-                active = true
-                delete apiSchemas = ["PhysicsCollisionAPI"]
-                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
-                instanceable = true
-                kind = "group"
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_SideTable_02a.usd@
-            )
-            {
-                quatd xformOp:orient = (1, 0, 0, 0)
-                double3 xformOp:scale = (0.5, 1, 0.4)
-                double3 xformOp:translate = (-8.183740455729328, 4.7097961971011095, 0.00004098510742188921)
+                double3 xformOp:scale = (0.5, 1, 0.45)
+                double3 xformOp:translate = (-8.188362359995049, 4.9685983781692284, 0.00004098510742188923)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -12097,21 +12141,6 @@ def Xform "World"
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
-            def Xform "SM_Door_02b2_01" (
-                active = true
-                delete apiSchemas = ["PhysicsCollisionAPI"]
-                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
-                instanceable = true
-                kind = "group"
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_Door_02b.usd@
-            )
-            {
-                quatd xformOp:orient = (0.0000020265579224231262, 0, 0, -0.9999999999979465)
-                double3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (20.81083984375, 8.95620518574926, 1.127729278564453)
-                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-            }
-
             def Xform "Geo_M1_SideWall24_01" (
                 active = true
                 delete apiSchemas = ["PhysicsCollisionAPI"]
@@ -12139,7 +12168,7 @@ def Xform "World"
                 token visibility = "inherited"
                 quatd xformOp:orient = (1, 0, 0, 0)
                 double3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (23.7255523891903, 8.913871195062972, 0.0010016784667968692)
+                double3 xformOp:translate = (23, 9, 0.0010016784667968692)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -12155,7 +12184,7 @@ def Xform "World"
                 token visibility = "inherited"
                 quatd xformOp:orient = (6.123233995736766e-17, 0, 0, 1)
                 double3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (26.152918698917933, 4.238200523938973, 0.0010016784667968692)
+                double3 xformOp:translate = (26, 4.1032309701326515, 0.0010016784667968692)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -12171,21 +12200,7 @@ def Xform "World"
                 token visibility = "inherited"
                 quatd xformOp:orient = (6.123233995736766e-17, 0, 0, 1)
                 double3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (23.41203374370514, 4.177803432266687, 0.0010016784667968692)
-                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-            }
-
-            def Xform "Geo_M1_WallClose_1033" (
-                delete apiSchemas = ["PhysicsCollisionAPI"]
-                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
-                instanceable = true
-                kind = "group"
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/Geo_M1_WallClose_29.usd@
-            )
-            {
-                quatd xformOp:orient = (0.0000015497207642207682, 0, 0, -0.9999999999987992)
-                double3 xformOp:scale = (1, 1, 1)
-                double3 xformOp:translate = (20.75707949017106, 6.547335562515194, 0.0010003051757812643)
+                double3 xformOp:translate = (23, 4.1, 0.0010016784667968692)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -12200,7 +12215,7 @@ def Xform "World"
             {
                 quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
                 double3 xformOp:scale = (1, 1, 0.7)
-                double3 xformOp:translate = (22.814057731940604, 9.688600683645442, 0.0010007629394531393)
+                double3 xformOp:translate = (23, 7.64, 0.0010007629394531393)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -12215,22 +12230,7 @@ def Xform "World"
             {
                 quatd xformOp:orient = (0.7071067811865475, 0, 0, -0.7071067811865476)
                 double3 xformOp:scale = (1, 1, 0.7)
-                double3 xformOp:translate = (25.021680944235516, 3.608069717831975, 0.0010007629394531393)
-                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-            }
-
-            def Xform "SM_BedSideTable_01b2_01" (
-                active = true
-                delete apiSchemas = ["PhysicsCollisionAPI"]
-                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
-                instanceable = true
-                kind = "group"
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_BedSideTable_01b.usd@
-            )
-            {
-                quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
-                double3 xformOp:scale = (1, 1, 0.7)
-                double3 xformOp:translate = (22.58452820653565, 1.976381327865241, 0.0010007629394531393)
+                double3 xformOp:translate = (26, 5.4448722731483405, 0.001000762939453139)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -12245,22 +12245,7 @@ def Xform "World"
             {
                 quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
                 double3 xformOp:scale = (1, 1, 0.7)
-                double3 xformOp:translate = (27.610340373613177, 1.976381327865241, 0.0010007629394531393)
-                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-            }
-
-            def Xform "SM_BedSideTable_01b_133" (
-                active = true
-                delete apiSchemas = ["PhysicsCollisionAPI"]
-                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
-                instanceable = true
-                kind = "group"
-                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_BedSideTable_01b.usd@
-            )
-            {
-                quatd xformOp:orient = (0.7071067811865475, 0, 0, -0.7071067811865476)
-                double3 xformOp:scale = (1, 1, 0.7)
-                double3 xformOp:translate = (25.0680322265625, -3.7049532259391547, 0.0010007629394531393)
+                double3 xformOp:translate = (29.000000000000004, 0.2583493339779002, 0.001000762939453139)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -12275,7 +12260,7 @@ def Xform "World"
             {
                 quatd xformOp:orient = (0.7071067811865475, 0, 0, -0.7071067811865476)
                 double3 xformOp:scale = (1, 1, 0.7)
-                double3 xformOp:translate = (27.781635119467982, -3.7049532259391547, 0.0010007629394531393)
+                double3 xformOp:translate = (29, -1.75, 0.001000762939453139)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
 
@@ -12480,38 +12465,805 @@ def Xform "World"
                 double3 xformOp:translate = (20.150828682380293, -2.061100689320967, 0.0000350341796875142)
                 uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
             }
-        }
-    }
 
-    def Mesh "Cube_01" (
-        prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysxRigidBodyAPI", "PhysicsCollisionAPI", "PhysxCollisionAPI", "PhysxConvexHullCollisionAPI", "PhysicsMeshCollisionAPI"]
-    )
-    {
-        float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
-        int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
-        int[] faceVertexIndices = [0, 1, 3, 2, 4, 6, 7, 5, 6, 2, 3, 7, 4, 5, 1, 0, 4, 0, 2, 6, 5, 7, 3, 1]
-        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0)] (
-            interpolation = "faceVarying"
-        )
-        uniform token physics:approximation = "convexHull"
-        bool physics:collisionEnabled = 1
-        bool physics:kinematicEnabled = 0
-        bool physics:rigidBodyEnabled = 1
-        float physxRigidBody:angularDamping = 0.1
-        float physxRigidBody:linearDamping = 0
-        point3f[] points = [(-0.5, -0.5, 0.5), (0.5, -0.5, 0.5), (-0.5, 0.5, 0.5), (0.5, 0.5, 0.5), (-0.5, -0.5, -0.5), (0.5, -0.5, -0.5), (-0.5, 0.5, -0.5), (0.5, 0.5, -0.5)]
-        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0), (0, 1), (0, 0), (1, 0), (1, 1), (0, 0), (1, 0), (1, 1), (0, 1), (0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0)] (
-            interpolation = "faceVarying"
-        )
-        uniform token subdivisionScheme = "none"
-        quatd xformOp:orient = (1, 0, 0, 0)
-        double3 xformOp:scale = (0.2, 0.2, 0.2)
-        double3 xformOp:translate = (-4.377758462486505, 6.209728423940739, 1.1441488821999055)
-        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            def Xform "SM_BedSideTable_01b3_03" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_BedSideTable_01b.usd@
+            )
+            {
+                quatd xformOp:orient = (0.7071067811865475, 0, 0, -0.7071067811865476)
+                double3 xformOp:scale = (1, 1, 0.7)
+                double3 xformOp:translate = (23, 5.4448722731483405, 0.001000762939453139)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_BedSideTable_01b2_03" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_BedSideTable_01b.usd@
+            )
+            {
+                quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
+                double3 xformOp:scale = (1, 1, 0.7)
+                double3 xformOp:translate = (26, 0.2583493339779002, 0.001000762939453139)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_BedSideTable_01b2_04" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_BedSideTable_01b.usd@
+            )
+            {
+                quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
+                double3 xformOp:scale = (1, 1, 0.7)
+                double3 xformOp:translate = (23, 0.2583493339779002, 0.001000762939453139)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_BedSideTable_01b_135" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_BedSideTable_01b.usd@
+            )
+            {
+                quatd xformOp:orient = (0.7071067811865475, 0, 0, -0.7071067811865476)
+                double3 xformOp:scale = (1, 1, 0.7)
+                double3 xformOp:translate = (26, -1.75, 0.001000762939453139)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_BedSideTable_01b_136" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_BedSideTable_01b.usd@
+            )
+            {
+                quatd xformOp:orient = (0.7071067811865475, 0, 0, -0.7071067811865476)
+                double3 xformOp:scale = (1, 1, 0.7)
+                double3 xformOp:translate = (23, -1.75, 0.001000762939453139)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_SideTable_02a_77" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_SideTable_02a.usd@
+            )
+            {
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.5, 1, 0.45)
+                double3 xformOp:translate = (-5.208561521356888, 4.9685983781692284, 0.00004098510742188923)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_SideTable_02a_78" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_SideTable_02a.usd@
+            )
+            {
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.5, 1, 0.45)
+                double3 xformOp:translate = (0.7301754355572774, 4.9685983781692284, 0.00004098510742188923)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_SideTable_02a_79" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_SideTable_02a.usd@
+            )
+            {
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.5, 1, 0.45)
+                double3 xformOp:translate = (-2.2116640292178293, 4.9685983781692284, 0.00004098510742188923)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_HospitalBed_02d4_04" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_HospitalBed_02d.usd@
+            )
+            {
+                token visibility = "inherited"
+                quatd xformOp:orient = (6.123233995736766e-17, 0, 0, 1)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (29, -3.1000000461935997, 0.0010016784667968692)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_HospitalBed_02d4_06" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_HospitalBed_02d.usd@
+            )
+            {
+                token visibility = "inherited"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (29, 1.6, 0.0010016784667968692)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_HospitalBed_02d4_07" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_HospitalBed_02d.usd@
+            )
+            {
+                token visibility = "inherited"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (26, 1.6, 0.0010016784667968692)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_HospitalBed_02d4_08" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_HospitalBed_02d.usd@
+            )
+            {
+                token visibility = "inherited"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (23, 1.6, 0.0010016784667968692)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_HospitalBed_02d4_05" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_HospitalBed_02d.usd@
+            )
+            {
+                token visibility = "inherited"
+                quatd xformOp:orient = (6.123233995736766e-17, 0, 0, 1)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (26, -3.1000000461935997, 0.0010016784667968692)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Xform "SM_HospitalBed_02d4_09" (
+                active = true
+                delete apiSchemas = ["PhysicsCollisionAPI"]
+                prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
+                instanceable = true
+                kind = "group"
+                prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_HospitalBed_02d.usd@
+            )
+            {
+                token visibility = "inherited"
+                quatd xformOp:orient = (6.123233995736766e-17, 0, 0, 1)
+                double3 xformOp:scale = (1, 1, 1)
+                double3 xformOp:translate = (23, -3.1000000461935997, 0.0010016784667968692)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+        }
     }
 
     def "Graph"
     {
+        def OmniGraph "Ridgeback_Scan"
+        {
+            token evaluationMode = "Automatic"
+            token evaluator:type = "execution"
+            token fabricCacheBacking = "StageWithoutHistory"
+            int2 fileFormatVersion = (1, 9)
+            token pipelineStage = "pipelineStageSimulation"
+
+            def OmniGraphNode "OnPlaybackTick"
+            {
+                token node:type = "omni.graph.action.OnPlaybackTick"
+                int node:typeVersion = 2
+                custom double outputs:deltaSeconds
+                custom double outputs:frame
+                custom uint outputs:tick (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                custom double outputs:time
+            }
+
+            def OmniGraphNode "RunOnce"
+            {
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </World/Graph/Ridgeback_Scan/OnPlaybackTick.outputs:tick>
+                token node:type = "isaacsim.core.nodes.OgnIsaacRunOneSimulationFrame"
+                int node:typeVersion = 1
+                custom uint outputs:step (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+            }
+
+            def OmniGraphNode "RenderProduct"
+            {
+                custom rel inputs:cameraPrim = </World/ridgeback_ur5/base_link/lidar_link/Lidar> (
+                    customData = {
+                        dictionary omni = {
+                            dictionary graph = {
+                                string relType = "target"
+                            }
+                        }
+                    }
+                )
+                custom bool inputs:enabled
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </World/Graph/Ridgeback_Scan/RunOnce.outputs:step>
+                custom uint inputs:height
+                custom uint inputs:width
+                token node:type = "isaacsim.core.nodes.IsaacCreateRenderProduct"
+                int node:typeVersion = 2
+                custom uint outputs:execOut (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                custom token outputs:renderProductPath
+            }
+
+            def OmniGraphNode "Context"
+            {
+                custom uchar inputs:domain_id
+                custom bool inputs:useDomainIDEnvVar = 1
+                token node:type = "isaacsim.ros2.bridge.ROS2Context"
+                int node:typeVersion = 2
+                custom uint64 outputs:context
+            }
+
+            def OmniGraphNode "LaserScanPublish"
+            {
+                custom uint64 inputs:context
+                prepend uint64 inputs:context.connect = </World/Graph/Ridgeback_Scan/Context.outputs:context>
+                custom bool inputs:enabled
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </World/Graph/Ridgeback_Scan/RenderProduct.outputs:execOut>
+                custom string inputs:frameId = "lidar_link"
+                custom uint inputs:frameSkipCount
+                custom bool inputs:fullScan
+                custom string inputs:nodeNamespace
+                custom string inputs:qosProfile
+                custom uint64 inputs:queueSize
+                custom token inputs:renderProductPath
+                prepend token inputs:renderProductPath.connect = </World/Graph/Ridgeback_Scan/RenderProduct.outputs:renderProductPath>
+                custom bool inputs:resetSimulationTimeOnStop
+                custom bool inputs:showDebugView
+                custom string inputs:topicName = "scan"
+                custom token inputs:type = "laser_scan" (
+                    allowedTokens = ["laser_scan", "point_cloud"]
+                )
+                custom bool inputs:useSystemTime
+                token node:type = "isaacsim.ros2.bridge.ROS2RtxLidarHelper"
+                int node:typeVersion = 1
+            }
+        }
+
+        def OmniGraph "Ridgeback_TF_Odom"
+        {
+            token evaluationMode = "Automatic"
+            token evaluator:type = "execution"
+            token fabricCacheBacking = "StageWithoutHistory"
+            int2 fileFormatVersion = (1, 9)
+            token pipelineStage = "pipelineStageSimulation"
+
+            def OmniGraphNode "OnPlaybackTick"
+            {
+                token node:type = "omni.graph.action.OnPlaybackTick"
+                int node:typeVersion = 2
+                custom double outputs:deltaSeconds
+                custom double outputs:frame
+                custom uint outputs:tick (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                custom double outputs:time
+            }
+
+            def OmniGraphNode "ReadSimTime"
+            {
+                custom uint64 inputs:referenceTimeDenominator
+                custom int64 inputs:referenceTimeNumerator
+                custom bool inputs:resetOnStop
+                token node:type = "isaacsim.core.nodes.IsaacReadSimulationTime"
+                int node:typeVersion = 1
+                custom double outputs:simulationTime
+            }
+
+            def OmniGraphNode "Context"
+            {
+                custom uchar inputs:domain_id
+                custom bool inputs:useDomainIDEnvVar = 1
+                token node:type = "isaacsim.ros2.bridge.ROS2Context"
+                int node:typeVersion = 2
+                custom uint64 outputs:context
+            }
+
+            def OmniGraphNode "ComputeOdometry"
+            {
+                custom rel inputs:chassisPrim = </World/ridgeback_ur5/base_link> (
+                    customData = {
+                        dictionary omni = {
+                            dictionary graph = {
+                                string relType = "target"
+                            }
+                        }
+                    }
+                )
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </World/Graph/Ridgeback_TF_Odom/OnPlaybackTick.outputs:tick>
+                token node:type = "isaacsim.core.nodes.IsaacComputeOdometry"
+                int node:typeVersion = 1
+                custom vector3d outputs:angularAcceleration
+                custom vector3d outputs:angularVelocity
+                custom uint outputs:execOut (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                custom vector3d outputs:globalLinearAcceleration
+                custom vector3d outputs:globalLinearVelocity
+                custom vector3d outputs:linearAcceleration
+                custom vector3d outputs:linearVelocity
+                custom quatd outputs:orientation
+                custom vector3d outputs:position
+            }
+
+            def OmniGraphNode "PublishOdometry"
+            {
+                custom vector3d inputs:angularVelocity
+                prepend vector3d inputs:angularVelocity.connect = </World/Graph/Ridgeback_TF_Odom/ComputeOdometry.outputs:angularVelocity>
+                custom string inputs:chassisFrameId = "base_link"
+                custom uint64 inputs:context
+                prepend uint64 inputs:context.connect = </World/Graph/Ridgeback_TF_Odom/Context.outputs:context>
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </World/Graph/Ridgeback_TF_Odom/ComputeOdometry.outputs:execOut>
+                custom vector3d inputs:linearVelocity
+                prepend vector3d inputs:linearVelocity.connect = </World/Graph/Ridgeback_TF_Odom/ComputeOdometry.outputs:linearVelocity>
+                custom string inputs:nodeNamespace
+                custom string inputs:odomFrameId = "odom"
+                custom quatd inputs:orientation
+                prepend quatd inputs:orientation.connect = </World/Graph/Ridgeback_TF_Odom/ComputeOdometry.outputs:orientation>
+                custom vector3d inputs:position
+                prepend vector3d inputs:position.connect = </World/Graph/Ridgeback_TF_Odom/ComputeOdometry.outputs:position>
+                custom bool inputs:publishRawVelocities
+                custom string inputs:qosProfile
+                custom uint64 inputs:queueSize
+                custom vector3d inputs:robotFront
+                custom double inputs:timeStamp
+                prepend double inputs:timeStamp.connect = </World/Graph/Ridgeback_TF_Odom/ReadSimTime.outputs:simulationTime>
+                custom string inputs:topicName = "odom"
+                token node:type = "isaacsim.ros2.bridge.ROS2PublishOdometry"
+                int node:typeVersion = 1
+            }
+
+            def OmniGraphNode "PublishOdomTF"
+            {
+                custom string inputs:childFrameId = "base_link"
+                custom uint64 inputs:context
+                prepend uint64 inputs:context.connect = </World/Graph/Ridgeback_TF_Odom/Context.outputs:context>
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </World/Graph/Ridgeback_TF_Odom/OnPlaybackTick.outputs:tick>
+                custom string inputs:nodeNamespace
+                custom string inputs:parentFrameId = "odom"
+                custom string inputs:qosProfile
+                custom uint64 inputs:queueSize
+                custom quatd inputs:rotation
+                prepend quatd inputs:rotation.connect = </World/Graph/Ridgeback_TF_Odom/ComputeOdometry.outputs:orientation>
+                custom bool inputs:staticPublisher
+                custom double inputs:timeStamp
+                prepend double inputs:timeStamp.connect = </World/Graph/Ridgeback_TF_Odom/ReadSimTime.outputs:simulationTime>
+                custom string inputs:topicName
+                custom vector3d inputs:translation
+                prepend vector3d inputs:translation.connect = </World/Graph/Ridgeback_TF_Odom/ComputeOdometry.outputs:position>
+                token node:type = "isaacsim.ros2.bridge.ROS2PublishRawTransformTree"
+                int node:typeVersion = 1
+            }
+
+            def OmniGraphNode "PublishSensorTF"
+            {
+                custom uint64 inputs:context
+                prepend uint64 inputs:context.connect = </World/Graph/Ridgeback_TF_Odom/Context.outputs:context>
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </World/Graph/Ridgeback_TF_Odom/OnPlaybackTick.outputs:tick>
+                custom string inputs:nodeNamespace
+                custom rel inputs:parentPrim = </World/ridgeback_ur5/base_link> (
+                    customData = {
+                        dictionary omni = {
+                            dictionary graph = {
+                                string relType = "target"
+                            }
+                        }
+                    }
+                )
+                custom string inputs:qosProfile
+                custom uint64 inputs:queueSize
+                custom bool inputs:staticPublisher
+                custom rel inputs:targetPrims = </World/ridgeback_ur5/base_link/lidar_link> (
+                    customData = {
+                        dictionary omni = {
+                            dictionary graph = {
+                                string relType = "target"
+                            }
+                        }
+                    }
+                )
+                custom double inputs:timeStamp
+                prepend double inputs:timeStamp.connect = </World/Graph/Ridgeback_TF_Odom/ReadSimTime.outputs:simulationTime>
+                custom string inputs:topicName
+                token node:type = "isaacsim.ros2.bridge.ROS2PublishTransformTree"
+                int node:typeVersion = 1
+            }
+        }
+
+        def OmniGraph "Velocity_Controller"
+        {
+            token evaluationMode = "Automatic"
+            token evaluator:type = "execution"
+            token fabricCacheBacking = "StageWithoutHistory"
+            int2 fileFormatVersion = (1, 9)
+            token pipelineStage = "pipelineStageSimulation"
+
+            def OmniGraphNode "OnPlaybackTick"
+            {
+                token node:type = "omni.graph.action.OnPlaybackTick"
+                int node:typeVersion = 2
+                custom double outputs:deltaSeconds
+                custom double outputs:frame
+                custom uint outputs:tick (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                custom double outputs:time
+            }
+
+            def OmniGraphNode "Context"
+            {
+                custom uchar inputs:domain_id
+                custom bool inputs:useDomainIDEnvVar = 1
+                token node:type = "isaacsim.ros2.bridge.ROS2Context"
+                int node:typeVersion = 2
+                custom uint64 outputs:context
+            }
+
+            def OmniGraphNode "SubscribeTwist"
+            {
+                custom uint64 inputs:context
+                prepend uint64 inputs:context.connect = </World/Graph/Velocity_Controller/Context.outputs:context>
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </World/Graph/Velocity_Controller/OnPlaybackTick.outputs:tick>
+                custom string inputs:nodeNamespace
+                custom string inputs:qosProfile
+                custom uint64 inputs:queueSize
+                custom string inputs:topicName = "cmd_vel_world"
+                token node:type = "isaacsim.ros2.bridge.ROS2SubscribeTwist"
+                int node:typeVersion = 1
+                custom vector3d outputs:angularVelocity
+                custom uint outputs:execOut (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                custom vector3d outputs:linearVelocity
+            }
+
+            def OmniGraphNode "BreakLinear"
+            {
+                custom token inputs:tuple
+                prepend token inputs:tuple.connect = </World/Graph/Velocity_Controller/SubscribeTwist.outputs:linearVelocity>
+                token node:type = "omni.graph.nodes.BreakVector3"
+                int node:typeVersion = 1
+                custom token outputs:x
+                custom token outputs:y
+                custom token outputs:z
+            }
+
+            def OmniGraphNode "BreakAngular"
+            {
+                custom token inputs:tuple
+                prepend token inputs:tuple.connect = </World/Graph/Velocity_Controller/SubscribeTwist.outputs:angularVelocity>
+                token node:type = "omni.graph.nodes.BreakVector3"
+                int node:typeVersion = 1
+                custom token outputs:x
+                custom token outputs:y
+                custom token outputs:z
+            }
+
+            def OmniGraphNode "VelocityArray"
+            {
+                custom int inputs:arraySize = 3
+                custom token inputs:arrayType = "double[]" (
+                    allowedTokens = ["auto", "bool[]", "double[]", "float[]", "half[]", "int[]", "int64[]", "token[]", "uchar[]", "uint[]", "uint64[]", "double[2][]", "double[3][]", "double[4][]", "matrixd[2][]", "matrixd[3][]", "matrixd[4][]", "float[2][]", "float[3][]", "float[4][]", "half[2][]", "half[3][]", "half[4][]", "int[2][]", "int[3][]", "int[4][]", "timecode[]", "frame[4][]", "colord[3][]", "colorf[3][]", "colorh[3][]", "colord[4][]", "colorf[4][]", "colorh[4][]", "normald[3][]", "normalf[3][]", "normalh[3][]", "pointd[3][]", "pointf[3][]", "pointh[3][]", "quatd[4][]", "quatf[4][]", "quath[4][]", "texcoordd[2][]", "texcoordf[2][]", "texcoordh[2][]", "texcoordd[3][]", "texcoordf[3][]", "texcoordh[3][]", "vectord[3][]", "vectorf[3][]", "vectorh[3][]"]
+                )
+                custom token inputs:input0
+                delete token inputs:input0.connect = </World/Graph/Velocity_Controller/BreakLinear.outputs:x>
+                prepend token inputs:input0.connect = </World/Graph/Velocity_Controller/BreakLinear.outputs:x>
+                custom double inputs:input1
+                prepend double inputs:input1.connect = </World/Graph/Velocity_Controller/BreakLinear.outputs:y>
+                custom double inputs:input2
+                prepend double inputs:input2.connect = </World/Graph/Velocity_Controller/BreakAngular.outputs:z>
+                token node:type = "omni.graph.nodes.ConstructArray"
+                int node:typeVersion = 1
+                custom token outputs:array
+            }
+
+            def OmniGraphNode "ArticulationController"
+            {
+                custom double[] inputs:effortCommand
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </World/Graph/Velocity_Controller/OnPlaybackTick.outputs:tick>
+                custom int[] inputs:jointIndices
+                custom token[] inputs:jointNames = ["dummy_base_prismatic_x_joint", "dummy_base_prismatic_y_joint", "dummy_base_revolute_z_joint"]
+                custom double[] inputs:positionCommand
+                custom string inputs:robotPath = "/World/ridgeback_ur5"
+                custom rel inputs:targetPrim (
+                    customData = {
+                        dictionary omni = {
+                            dictionary graph = {
+                                string relType = "target"
+                            }
+                        }
+                    }
+                )
+                custom double[] inputs:velocityCommand
+                prepend double[] inputs:velocityCommand.connect = </World/Graph/Velocity_Controller/VelocityArray.outputs:array>
+                token node:type = "isaacsim.core.nodes.IsaacArticulationController"
+                int node:typeVersion = 1
+            }
+        }
+
+        def OmniGraph "ROS_Camera"
+        {
+            token evaluationMode = "Automatic"
+            token evaluator:type = "execution"
+            token fabricCacheBacking = "StageWithoutHistory"
+            int2 fileFormatVersion = (1, 9)
+            token pipelineStage = "pipelineStageSimulation"
+
+            def OmniGraphNode "OnPlaybackTick"
+            {
+                token node:type = "omni.graph.action.OnPlaybackTick"
+                int node:typeVersion = 2
+                custom double outputs:deltaSeconds
+                custom double outputs:frame
+                custom uint outputs:tick (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                custom double outputs:time
+            }
+
+            def OmniGraphNode "CameraInfoPublish"
+            {
+                custom uint64 inputs:context
+                prepend uint64 inputs:context.connect = </World/Graph/ROS_Camera/Context.outputs:context>
+                custom bool inputs:enabled
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </World/Graph/ROS_Camera/RenderProduct.outputs:execOut>
+                custom string inputs:frameId = "sim_camera"
+                custom string inputs:frameIdRight
+                custom uint inputs:frameSkipCount
+                custom string inputs:nodeNamespace = ""
+                custom string inputs:qosProfile
+                custom uint64 inputs:queueSize
+                custom token inputs:renderProductPath
+                prepend token inputs:renderProductPath.connect = </World/Graph/ROS_Camera/RenderProduct.outputs:renderProductPath>
+                custom token inputs:renderProductPathRight
+                custom bool inputs:resetSimulationTimeOnStop = 1
+                custom string inputs:topicName = "camera_info"
+                custom string inputs:topicNameRight
+                custom bool inputs:useSystemTime
+                token node:type = "isaacsim.ros2.bridge.ROS2CameraInfoHelper"
+                int node:typeVersion = 1
+            }
+
+            def OmniGraphNode "RenderProduct"
+            {
+                custom rel inputs:cameraPrim = </World/gripper/short_gripper_01/suction_cup/realsense_d455/RSD455/Camera_OmniVision_OV9782_Color> (
+                    customData = {
+                        dictionary omni = {
+                            dictionary graph = {
+                                string relType = "target"
+                            }
+                        }
+                    }
+                )
+                custom bool inputs:enabled
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </World/Graph/ROS_Camera/RunOnce.outputs:step>
+                custom uint inputs:height
+                custom uint inputs:width
+                token node:type = "isaacsim.core.nodes.IsaacCreateRenderProduct"
+                int node:typeVersion = 2
+                custom uint outputs:execOut (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                custom token outputs:renderProductPath
+            }
+
+            def OmniGraphNode "RunOnce"
+            {
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </World/Graph/ROS_Camera/OnPlaybackTick.outputs:tick>
+                token node:type = "isaacsim.core.nodes.OgnIsaacRunOneSimulationFrame"
+                int node:typeVersion = 1
+                custom uint outputs:step (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+            }
+
+            def OmniGraphNode "Context"
+            {
+                custom uchar inputs:domain_id
+                custom bool inputs:useDomainIDEnvVar
+                token node:type = "isaacsim.ros2.bridge.ROS2Context"
+                int node:typeVersion = 2
+                custom uint64 outputs:context
+            }
+
+            def OmniGraphNode "RGBPublish"
+            {
+                custom uint64 inputs:context
+                prepend uint64 inputs:context.connect = </World/Graph/ROS_Camera/Context.outputs:context>
+                custom bool inputs:enabled
+                custom bool inputs:enableSemanticLabels
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </World/Graph/ROS_Camera/RenderProduct.outputs:execOut>
+                custom string inputs:frameId = "sim_camera"
+                custom uint inputs:frameSkipCount
+                custom string inputs:nodeNamespace = ""
+                custom string inputs:qosProfile
+                custom uint64 inputs:queueSize
+                custom token inputs:renderProductPath
+                prepend token inputs:renderProductPath.connect = </World/Graph/ROS_Camera/RenderProduct.outputs:renderProductPath>
+                custom bool inputs:resetSimulationTimeOnStop = 1
+                custom string inputs:semanticLabelsTopicName
+                custom float2 inputs:stereoOffset
+                custom string inputs:topicName = "/rgb"
+                custom token inputs:type = "rgb" (
+                    allowedTokens = ["rgb", "depth", "depth_pcl", "instance_segmentation", "semantic_segmentation", "bbox_2d_tight", "bbox_2d_loose", "bbox_3d"]
+                )
+                custom bool inputs:useSystemTime
+                custom token inputs:viewport
+                token node:type = "isaacsim.ros2.bridge.ROS2CameraHelper"
+                int node:typeVersion = 2
+            }
+
+            def OmniGraphNode "DepthPublish"
+            {
+                custom uint64 inputs:context
+                prepend uint64 inputs:context.connect = </World/Graph/ROS_Camera/Context.outputs:context>
+                custom bool inputs:enabled
+                custom bool inputs:enableSemanticLabels
+                custom uint inputs:execIn (
+                    customData = {
+                        bool isExecution = 1
+                    }
+                )
+                prepend uint inputs:execIn.connect = </World/Graph/ROS_Camera/RenderProduct.outputs:execOut>
+                custom string inputs:frameId = "sim_camera"
+                custom uint inputs:frameSkipCount
+                custom string inputs:nodeNamespace = ""
+                custom string inputs:qosProfile
+                custom uint64 inputs:queueSize
+                custom token inputs:renderProductPath
+                prepend token inputs:renderProductPath.connect = </World/Graph/ROS_Camera/RenderProduct.outputs:renderProductPath>
+                custom bool inputs:resetSimulationTimeOnStop = 1
+                custom string inputs:semanticLabelsTopicName
+                custom float2 inputs:stereoOffset
+                custom string inputs:topicName = "/depth"
+                custom token inputs:type = "depth" (
+                    allowedTokens = ["rgb", "depth", "depth_pcl", "instance_segmentation", "semantic_segmentation", "bbox_2d_tight", "bbox_2d_loose", "bbox_3d"]
+                )
+                custom bool inputs:useSystemTime
+                custom token inputs:viewport
+                token node:type = "isaacsim.ros2.bridge.ROS2CameraHelper"
+                int node:typeVersion = 2
+            }
+        }
     }
 
     def Xform "machine" (
@@ -12547,21 +13299,493 @@ def Xform "World"
         {
             float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
             double size = 1
+            token visibility = "inherited"
             quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865475)
             double3 xformOp:scale = (3, 0.8999999761581421, 0.5)
             double3 xformOp:translate = (-0.3703093736912688, 1.3664940508337668, 0.1452420216332011)
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
         }
+    }
 
-        def IsaacSurfaceGripper "SurfaceGripper"
+    def Xform "PouchPool" (
+        active = false
+    )
+    {
+        quatd xformOp:orient = (1, 0, 0, 0)
+        double3 xformOp:scale = (1, 1, 1)
+        double3 xformOp:translate = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+        def Xform "Pouch_bed_a1" (
+            delete apiSchemas = ["PhysxArticulationAPI", "PhysicsArticulationRootAPI"]
+            prepend apiSchemas = ["PhysicsRigidBodyAPI", "PhysxRigidBodyAPI"]
+        )
         {
-            rel isaac:attachmentPoints
-            float isaac:coaxialForceLimit
-            rel isaac:grippedObjects
-            float isaac:maxGripDistance
-            float isaac:retryInterval
-            float isaac:shearForceLimit
-            token isaac:status
+            bool physics:kinematicEnabled = 0
+            bool physics:rigidBodyEnabled = 1
+            quatd xformOp:orient = (1, 0, 0, 0)
+            double3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (-9.8, 11.5, 0.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+        }
+
+        def Xform "Pouch_bed_a2"
+        {
+            quatd xformOp:orient = (1, 0, 0, 0)
+            double3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (-9.8, 11.5, 0.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+            def Mesh "Body" (
+                delete apiSchemas = ["PhysicsRigidBodyAPI", "PhysxRigidBodyAPI"]
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "PhysxConvexHullCollisionAPI", "PhysicsMeshCollisionAPI"]
+            )
+            {
+                float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
+                int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+                int[] faceVertexIndices = [0, 1, 3, 2, 4, 6, 7, 5, 6, 2, 3, 7, 4, 5, 1, 0, 4, 0, 2, 6, 5, 7, 3, 1]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token physics:approximation = "convexHull"
+                bool physics:collisionEnabled = 1
+                point3f[] points = [(-0.5, -0.5, 0.5), (0.5, -0.5, 0.5), (-0.5, 0.5, 0.5), (0.5, 0.5, 0.5), (-0.5, -0.5, -0.5), (0.5, -0.5, -0.5), (-0.5, 0.5, -0.5), (0.5, 0.5, -0.5)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0), (0, 1), (0, 0), (1, 0), (1, 1), (0, 0), (1, 0), (1, 1), (0, 1), (0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token subdivisionScheme = "none"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.10000000149011612, 0.07000000029802322, 0.009999999776482582)
+                double3 xformOp:translate = (9.8, -11.5, -0.9)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Mesh "QR"
+            {
+                float3[] extent = [(-0.5, -0.5, 0), (0.5, 0.5, 0)]
+                int[] faceVertexCounts = [4]
+                int[] faceVertexIndices = [0, 1, 3, 2]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+                    interpolation = "faceVarying"
+                )
+                point3f[] points = [(-0.5, -0.5, 0), (0.5, -0.5, 0), (-0.5, 0.5, 0), (0.5, 0.5, 0)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token subdivisionScheme = "none"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.0560000017285347, 0.0560000017285347, 1)
+                double3 xformOp:translate = (9.8, -11.5, -0.8995000000000001)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+        }
+
+        def Xform "Pouch_bed_a3"
+        {
+            quatd xformOp:orient = (1, 0, 0, 0)
+            double3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (-9.8, 11.5, 0.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+            def Mesh "Body" (
+                delete apiSchemas = ["PhysicsRigidBodyAPI", "PhysxRigidBodyAPI"]
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "PhysxConvexHullCollisionAPI", "PhysicsMeshCollisionAPI"]
+            )
+            {
+                float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
+                int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+                int[] faceVertexIndices = [0, 1, 3, 2, 4, 6, 7, 5, 6, 2, 3, 7, 4, 5, 1, 0, 4, 0, 2, 6, 5, 7, 3, 1]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token physics:approximation = "convexHull"
+                bool physics:collisionEnabled = 1
+                point3f[] points = [(-0.5, -0.5, 0.5), (0.5, -0.5, 0.5), (-0.5, 0.5, 0.5), (0.5, 0.5, 0.5), (-0.5, -0.5, -0.5), (0.5, -0.5, -0.5), (-0.5, 0.5, -0.5), (0.5, 0.5, -0.5)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0), (0, 1), (0, 0), (1, 0), (1, 1), (0, 0), (1, 0), (1, 1), (0, 1), (0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token subdivisionScheme = "none"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.10000000149011612, 0.07000000029802322, 0.009999999776482582)
+                double3 xformOp:translate = (9.8, -11.5, -0.9)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Mesh "QR"
+            {
+                float3[] extent = [(-0.5, -0.5, 0), (0.5, 0.5, 0)]
+                int[] faceVertexCounts = [4]
+                int[] faceVertexIndices = [0, 1, 3, 2]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+                    interpolation = "faceVarying"
+                )
+                point3f[] points = [(-0.5, -0.5, 0), (0.5, -0.5, 0), (-0.5, 0.5, 0), (0.5, 0.5, 0)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token subdivisionScheme = "none"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.0560000017285347, 0.0560000017285347, 1)
+                double3 xformOp:translate = (9.8, -11.5, -0.8995000000000001)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+        }
+
+        def Xform "Pouch_bed_a4"
+        {
+            quatd xformOp:orient = (1, 0, 0, 0)
+            double3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (-9.8, 11.5, 0.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+            def Mesh "Body" (
+                delete apiSchemas = ["PhysicsRigidBodyAPI", "PhysxRigidBodyAPI"]
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "PhysxConvexHullCollisionAPI", "PhysicsMeshCollisionAPI"]
+            )
+            {
+                float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
+                int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+                int[] faceVertexIndices = [0, 1, 3, 2, 4, 6, 7, 5, 6, 2, 3, 7, 4, 5, 1, 0, 4, 0, 2, 6, 5, 7, 3, 1]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token physics:approximation = "convexHull"
+                bool physics:collisionEnabled = 1
+                point3f[] points = [(-0.5, -0.5, 0.5), (0.5, -0.5, 0.5), (-0.5, 0.5, 0.5), (0.5, 0.5, 0.5), (-0.5, -0.5, -0.5), (0.5, -0.5, -0.5), (-0.5, 0.5, -0.5), (0.5, 0.5, -0.5)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0), (0, 1), (0, 0), (1, 0), (1, 1), (0, 0), (1, 0), (1, 1), (0, 1), (0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token subdivisionScheme = "none"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.10000000149011612, 0.07000000029802322, 0.009999999776482582)
+                double3 xformOp:translate = (9.8, -11.5, -0.9)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Mesh "QR"
+            {
+                float3[] extent = [(-0.5, -0.5, 0), (0.5, 0.5, 0)]
+                int[] faceVertexCounts = [4]
+                int[] faceVertexIndices = [0, 1, 3, 2]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+                    interpolation = "faceVarying"
+                )
+                point3f[] points = [(-0.5, -0.5, 0), (0.5, -0.5, 0), (-0.5, 0.5, 0), (0.5, 0.5, 0)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token subdivisionScheme = "none"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.0560000017285347, 0.0560000017285347, 1)
+                double3 xformOp:translate = (9.8, -11.5, -0.8995000000000001)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+        }
+
+        def Xform "Pouch_bed_b1"
+        {
+            quatd xformOp:orient = (1, 0, 0, 0)
+            double3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (-9.8, 11.5, 0.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+            def Mesh "Body" (
+                delete apiSchemas = ["PhysicsRigidBodyAPI", "PhysxRigidBodyAPI"]
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "PhysxConvexHullCollisionAPI", "PhysicsMeshCollisionAPI"]
+            )
+            {
+                float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
+                int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+                int[] faceVertexIndices = [0, 1, 3, 2, 4, 6, 7, 5, 6, 2, 3, 7, 4, 5, 1, 0, 4, 0, 2, 6, 5, 7, 3, 1]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token physics:approximation = "convexHull"
+                bool physics:collisionEnabled = 1
+                point3f[] points = [(-0.5, -0.5, 0.5), (0.5, -0.5, 0.5), (-0.5, 0.5, 0.5), (0.5, 0.5, 0.5), (-0.5, -0.5, -0.5), (0.5, -0.5, -0.5), (-0.5, 0.5, -0.5), (0.5, 0.5, -0.5)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0), (0, 1), (0, 0), (1, 0), (1, 1), (0, 0), (1, 0), (1, 1), (0, 1), (0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token subdivisionScheme = "none"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.10000000149011612, 0.07000000029802322, 0.009999999776482582)
+                double3 xformOp:translate = (9.8, -11.5, -0.9)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Mesh "QR"
+            {
+                float3[] extent = [(-0.5, -0.5, 0), (0.5, 0.5, 0)]
+                int[] faceVertexCounts = [4]
+                int[] faceVertexIndices = [0, 1, 3, 2]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+                    interpolation = "faceVarying"
+                )
+                point3f[] points = [(-0.5, -0.5, 0), (0.5, -0.5, 0), (-0.5, 0.5, 0), (0.5, 0.5, 0)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token subdivisionScheme = "none"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.0560000017285347, 0.0560000017285347, 1)
+                double3 xformOp:translate = (9.8, -11.5, -0.8995000000000001)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+        }
+
+        def Xform "Pouch_bed_b2"
+        {
+            quatd xformOp:orient = (1, 0, 0, 0)
+            double3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (-9.8, 11.5, 0.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+            def Mesh "Body" (
+                delete apiSchemas = ["PhysicsRigidBodyAPI", "PhysxRigidBodyAPI"]
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "PhysxConvexHullCollisionAPI", "PhysicsMeshCollisionAPI"]
+            )
+            {
+                float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
+                int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+                int[] faceVertexIndices = [0, 1, 3, 2, 4, 6, 7, 5, 6, 2, 3, 7, 4, 5, 1, 0, 4, 0, 2, 6, 5, 7, 3, 1]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token physics:approximation = "convexHull"
+                bool physics:collisionEnabled = 1
+                point3f[] points = [(-0.5, -0.5, 0.5), (0.5, -0.5, 0.5), (-0.5, 0.5, 0.5), (0.5, 0.5, 0.5), (-0.5, -0.5, -0.5), (0.5, -0.5, -0.5), (-0.5, 0.5, -0.5), (0.5, 0.5, -0.5)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0), (0, 1), (0, 0), (1, 0), (1, 1), (0, 0), (1, 0), (1, 1), (0, 1), (0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token subdivisionScheme = "none"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.10000000149011612, 0.07000000029802322, 0.009999999776482582)
+                double3 xformOp:translate = (9.8, -11.5, -0.9)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Mesh "QR"
+            {
+                float3[] extent = [(-0.5, -0.5, 0), (0.5, 0.5, 0)]
+                int[] faceVertexCounts = [4]
+                int[] faceVertexIndices = [0, 1, 3, 2]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+                    interpolation = "faceVarying"
+                )
+                point3f[] points = [(-0.5, -0.5, 0), (0.5, -0.5, 0), (-0.5, 0.5, 0), (0.5, 0.5, 0)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token subdivisionScheme = "none"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.0560000017285347, 0.0560000017285347, 1)
+                double3 xformOp:translate = (9.8, -11.5, -0.8995000000000001)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+        }
+
+        def Xform "Pouch_bed_b3"
+        {
+            quatd xformOp:orient = (1, 0, 0, 0)
+            double3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (-9.8, 11.5, 0.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+            def Mesh "Body" (
+                delete apiSchemas = ["PhysicsRigidBodyAPI", "PhysxRigidBodyAPI"]
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "PhysxConvexHullCollisionAPI", "PhysicsMeshCollisionAPI"]
+            )
+            {
+                float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
+                int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+                int[] faceVertexIndices = [0, 1, 3, 2, 4, 6, 7, 5, 6, 2, 3, 7, 4, 5, 1, 0, 4, 0, 2, 6, 5, 7, 3, 1]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token physics:approximation = "convexHull"
+                bool physics:collisionEnabled = 1
+                point3f[] points = [(-0.5, -0.5, 0.5), (0.5, -0.5, 0.5), (-0.5, 0.5, 0.5), (0.5, 0.5, 0.5), (-0.5, -0.5, -0.5), (0.5, -0.5, -0.5), (-0.5, 0.5, -0.5), (0.5, 0.5, -0.5)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0), (0, 1), (0, 0), (1, 0), (1, 1), (0, 0), (1, 0), (1, 1), (0, 1), (0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token subdivisionScheme = "none"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.10000000149011612, 0.07000000029802322, 0.009999999776482582)
+                double3 xformOp:translate = (9.8, -11.5, -0.9)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Mesh "QR"
+            {
+                float3[] extent = [(-0.5, -0.5, 0), (0.5, 0.5, 0)]
+                int[] faceVertexCounts = [4]
+                int[] faceVertexIndices = [0, 1, 3, 2]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+                    interpolation = "faceVarying"
+                )
+                point3f[] points = [(-0.5, -0.5, 0), (0.5, -0.5, 0), (-0.5, 0.5, 0), (0.5, 0.5, 0)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token subdivisionScheme = "none"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.0560000017285347, 0.0560000017285347, 1)
+                double3 xformOp:translate = (9.8, -11.5, -0.8995000000000001)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+        }
+
+        def Xform "Pouch_bed_b4"
+        {
+            quatd xformOp:orient = (1, 0, 0, 0)
+            double3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (-9.8, 11.5, 0.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+            def Mesh "Body" (
+                delete apiSchemas = ["PhysicsRigidBodyAPI", "PhysxRigidBodyAPI"]
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "PhysxConvexHullCollisionAPI", "PhysicsMeshCollisionAPI"]
+            )
+            {
+                float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
+                int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+                int[] faceVertexIndices = [0, 1, 3, 2, 4, 6, 7, 5, 6, 2, 3, 7, 4, 5, 1, 0, 4, 0, 2, 6, 5, 7, 3, 1]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token physics:approximation = "convexHull"
+                bool physics:collisionEnabled = 1
+                point3f[] points = [(-0.5, -0.5, 0.5), (0.5, -0.5, 0.5), (-0.5, 0.5, 0.5), (0.5, 0.5, 0.5), (-0.5, -0.5, -0.5), (0.5, -0.5, -0.5), (-0.5, 0.5, -0.5), (0.5, 0.5, -0.5)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0), (0, 1), (0, 0), (1, 0), (1, 1), (0, 0), (1, 0), (1, 1), (0, 1), (0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token subdivisionScheme = "none"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.10000000149011612, 0.07000000029802322, 0.009999999776482582)
+                double3 xformOp:translate = (9.8, -11.5, -0.9)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Mesh "QR"
+            {
+                float3[] extent = [(-0.5, -0.5, 0), (0.5, 0.5, 0)]
+                int[] faceVertexCounts = [4]
+                int[] faceVertexIndices = [0, 1, 3, 2]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+                    interpolation = "faceVarying"
+                )
+                point3f[] points = [(-0.5, -0.5, 0), (0.5, -0.5, 0), (-0.5, 0.5, 0), (0.5, 0.5, 0)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token subdivisionScheme = "none"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.0560000017285347, 0.0560000017285347, 1)
+                double3 xformOp:translate = (9.8, -11.5, -0.8995000000000001)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+        }
+
+        def Xform "Pouch_bed_b5"
+        {
+            quatd xformOp:orient = (1, 0, 0, 0)
+            double3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (-9.8, 11.5, 0.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+            def Mesh "Body" (
+                delete apiSchemas = ["PhysicsRigidBodyAPI", "PhysxRigidBodyAPI"]
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "PhysxConvexHullCollisionAPI", "PhysicsMeshCollisionAPI"]
+            )
+            {
+                float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
+                int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+                int[] faceVertexIndices = [0, 1, 3, 2, 4, 6, 7, 5, 6, 2, 3, 7, 4, 5, 1, 0, 4, 0, 2, 6, 5, 7, 3, 1]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token physics:approximation = "convexHull"
+                bool physics:collisionEnabled = 1
+                point3f[] points = [(-0.5, -0.5, 0.5), (0.5, -0.5, 0.5), (-0.5, 0.5, 0.5), (0.5, 0.5, 0.5), (-0.5, -0.5, -0.5), (0.5, -0.5, -0.5), (-0.5, 0.5, -0.5), (0.5, 0.5, -0.5)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0), (0, 1), (0, 0), (1, 0), (1, 1), (0, 0), (1, 0), (1, 1), (0, 1), (0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token subdivisionScheme = "none"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.10000000149011612, 0.07000000029802322, 0.009999999776482582)
+                double3 xformOp:translate = (9.8, -11.5, -0.9)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Mesh "QR"
+            {
+                float3[] extent = [(-0.5, -0.5, 0), (0.5, 0.5, 0)]
+                int[] faceVertexCounts = [4]
+                int[] faceVertexIndices = [0, 1, 3, 2]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+                    interpolation = "faceVarying"
+                )
+                point3f[] points = [(-0.5, -0.5, 0), (0.5, -0.5, 0), (-0.5, 0.5, 0), (0.5, 0.5, 0)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token subdivisionScheme = "none"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.0560000017285347, 0.0560000017285347, 1)
+                double3 xformOp:translate = (9.8, -11.5, -0.8995000000000001)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+        }
+
+        def Xform "Pouch_bed_b6"
+        {
+            quatd xformOp:orient = (1, 0, 0, 0)
+            double3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (-9.8, 11.5, 0.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+            def Mesh "Body" (
+                delete apiSchemas = ["PhysicsRigidBodyAPI", "PhysxRigidBodyAPI"]
+                prepend apiSchemas = ["PhysicsCollisionAPI", "PhysxCollisionAPI", "PhysxConvexHullCollisionAPI", "PhysicsMeshCollisionAPI"]
+            )
+            {
+                float3[] extent = [(-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)]
+                int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+                int[] faceVertexIndices = [0, 1, 3, 2, 4, 6, 7, 5, 6, 2, 3, 7, 4, 5, 1, 0, 4, 0, 2, 6, 5, 7, 3, 1]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (0, -1, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token physics:approximation = "convexHull"
+                bool physics:collisionEnabled = 1
+                point3f[] points = [(-0.5, -0.5, 0.5), (0.5, -0.5, 0.5), (-0.5, 0.5, 0.5), (0.5, 0.5, 0.5), (-0.5, -0.5, -0.5), (0.5, -0.5, -0.5), (-0.5, 0.5, -0.5), (0.5, 0.5, -0.5)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0), (0, 1), (0, 0), (1, 0), (1, 1), (0, 0), (1, 0), (1, 1), (0, 1), (0, 0), (1, 0), (1, 1), (0, 1), (1, 0), (1, 1), (0, 1), (0, 0)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token subdivisionScheme = "none"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.10000000149011612, 0.07000000029802322, 0.009999999776482582)
+                double3 xformOp:translate = (9.8, -11.5, -0.9)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
+
+            def Mesh "QR"
+            {
+                float3[] extent = [(-0.5, -0.5, 0), (0.5, 0.5, 0)]
+                int[] faceVertexCounts = [4]
+                int[] faceVertexIndices = [0, 1, 3, 2]
+                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+                    interpolation = "faceVarying"
+                )
+                point3f[] points = [(-0.5, -0.5, 0), (0.5, -0.5, 0), (-0.5, 0.5, 0), (0.5, 0.5, 0)]
+                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+                    interpolation = "faceVarying"
+                )
+                uniform token subdivisionScheme = "none"
+                quatd xformOp:orient = (1, 0, 0, 0)
+                double3 xformOp:scale = (0.0560000017285347, 0.0560000017285347, 1)
+                double3 xformOp:translate = (9.8, -11.5, -0.8995000000000001)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+            }
         }
     }
 
@@ -12619,6 +13843,52 @@ def Xform "World"
             double3 xformOp:scale = (0.055, 0.055, 1)
             double3 xformOp:translate = (0, 0, 0.0055)
             uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+        }
+    }
+
+    def "gripper" (
+        prepend payload = @../Collected_gripper/gripper.usd@
+    )
+    {
+        over "short_gripper_01" (
+            delete apiSchemas = ["PhysicsArticulationRootAPI"]
+        )
+        {
+            string isaac:nameOverride (
+                displayName = "Name Override"
+                doc = "Name override for prim lookup in base name search"
+            )
+            string isaac:namespace (
+                displayName = "Namespace"
+                doc = "Namespace of the prim in Isaac Sim"
+            )
+            bool physics:kinematicEnabled = 0
+            quatf xformOp:orient = (-0.7070845, 0.7070848, -0.00557548, -0.0056182616)
+            double3 xformOp:scale = (1, 1, 1)
+            double3 xformOp:translate = (-2.251447326579712, 4.105183580839767, 0.7044585222138349)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
+
+            over "suction_cup"
+            {
+                over "Suction_Joint" (
+                    active = false
+                )
+                {
+                }
+            }
+
+            over "attach_frame"
+            {
+                def PhysicsFixedJoint "AssemblerFixedJoint_1"
+                {
+                    rel physics:body0 = </World/ridgeback_ur5/ur_arm_wrist_3_link>
+                    rel physics:body1 = </World/gripper/short_gripper_01/attach_frame>
+                    point3f physics:localPos0 = (-1.3322676e-13, 7.376322e-13, -1.110223e-15)
+                    point3f physics:localPos1 = (0, 2.553513e-15, -8.881784e-16)
+                    quatf physics:localRot0 = (1, -1.7853247e-10, -3.2271366e-11, -1.4900056e-8)
+                    quatf physics:localRot1 = (1, 1.7853329e-10, 3.227179e-11, 1.4900056e-8)
+                }
+            }
         }
     }
 }
@@ -12745,6 +14015,78 @@ def "Render" (
                 custom bool overrideClipRange = 0
                 uniform int2 resolution = (640, 640)
             }
+
+            def RenderProduct "Replicator_03" (
+                prepend apiSchemas = ["OmniRtxSettingsCommonAdvancedAPI_1", "OmniRtxSettingsRtAdvancedAPI_1", "OmniRtxSettingsPtAdvancedAPI_1", "OmniRtxPostColorGradingAPI_1", "OmniRtxPostChromaticAberrationAPI_1", "OmniRtxPostBloomPhysicalAPI_1", "OmniRtxPostMatteObjectAPI_1", "OmniRtxPostCompositingAPI_1", "OmniRtxPostDofAPI_1", "OmniRtxPostMotionBlurAPI_1", "OmniRtxPostTvNoiseAPI_1", "OmniRtxPostTonemapIrayReinhardAPI_1", "OmniRtxPostDebugSettingsAPI_1", "OmniRtxDebugSettingsAPI_1"]
+                hide_in_stage_window = true
+                no_delete = true
+            )
+            {
+                rel camera = </World/ridgeback_ur5/base_link/lidar_link/Lidar>
+                custom string ogPostProcessPath = "/Render/OmniverseKit/HydraTextures/Replicator_03/PostRender"
+                bool omni:rtx:material:db:syncLoads = 1
+                bool omni:rtx:rt:ecoMode:enabled = 0
+                bool omni:rtx:scene:hydra:materialSyncLoads = 1
+                rel orderedVars = [
+                    </Render/Vars/GenericModelOutput>,
+                    </Render/Vars/RtxSensorMetadata>,
+                ]
+                custom bool overrideClipRange = 0
+                uniform int2 resolution = (1280, 720)
+            }
+
+            def RenderProduct "Replicator_04" (
+                prepend apiSchemas = ["OmniRtxSettingsCommonAdvancedAPI_1", "OmniRtxSettingsRtAdvancedAPI_1", "OmniRtxSettingsPtAdvancedAPI_1", "OmniRtxPostColorGradingAPI_1", "OmniRtxPostChromaticAberrationAPI_1", "OmniRtxPostBloomPhysicalAPI_1", "OmniRtxPostMatteObjectAPI_1", "OmniRtxPostCompositingAPI_1", "OmniRtxPostDofAPI_1", "OmniRtxPostMotionBlurAPI_1", "OmniRtxPostTvNoiseAPI_1", "OmniRtxPostTonemapIrayReinhardAPI_1", "OmniRtxPostDebugSettingsAPI_1", "OmniRtxDebugSettingsAPI_1"]
+                hide_in_stage_window = true
+                no_delete = true
+            )
+            {
+                rel camera = </World/ridgeback_ur5/base_link/lidar_link/Lidar>
+                custom string ogPostProcessPath = "/Render/OmniverseKit/HydraTextures/Replicator_04/PostRender"
+                bool omni:rtx:material:db:syncLoads = 1
+                bool omni:rtx:rt:ecoMode:enabled = 0
+                bool omni:rtx:scene:hydra:materialSyncLoads = 1
+                rel orderedVars = [
+                    </Render/Vars/GenericModelOutput>,
+                    </Render/Vars/RtxSensorMetadata>,
+                ]
+                custom bool overrideClipRange = 0
+                uniform int2 resolution = (1280, 720)
+            }
+
+            def RenderProduct "Replicator_05" (
+                prepend apiSchemas = ["OmniRtxSettingsCommonAdvancedAPI_1", "OmniRtxSettingsRtAdvancedAPI_1", "OmniRtxSettingsPtAdvancedAPI_1", "OmniRtxPostColorGradingAPI_1", "OmniRtxPostChromaticAberrationAPI_1", "OmniRtxPostBloomPhysicalAPI_1", "OmniRtxPostMatteObjectAPI_1", "OmniRtxPostCompositingAPI_1", "OmniRtxPostDofAPI_1", "OmniRtxPostMotionBlurAPI_1", "OmniRtxPostTvNoiseAPI_1", "OmniRtxPostTonemapIrayReinhardAPI_1", "OmniRtxPostDebugSettingsAPI_1", "OmniRtxDebugSettingsAPI_1"]
+                hide_in_stage_window = true
+                no_delete = true
+            )
+            {
+                rel camera = </World/ridgeback_ur5/base_link/lidar_link/Lidar>
+                bool omni:rtx:material:db:syncLoads = 1
+                bool omni:rtx:rt:ecoMode:enabled = 0
+                bool omni:rtx:scene:hydra:materialSyncLoads = 1
+                rel orderedVars = </Render/Vars/LdrColor>
+                custom bool overrideClipRange = 0
+                uniform int2 resolution = (1280, 720)
+            }
+
+            def RenderProduct "Replicator_06" (
+                prepend apiSchemas = ["OmniRtxSettingsCommonAdvancedAPI_1", "OmniRtxSettingsRtAdvancedAPI_1", "OmniRtxSettingsPtAdvancedAPI_1", "OmniRtxPostColorGradingAPI_1", "OmniRtxPostChromaticAberrationAPI_1", "OmniRtxPostBloomPhysicalAPI_1", "OmniRtxPostMatteObjectAPI_1", "OmniRtxPostCompositingAPI_1", "OmniRtxPostDofAPI_1", "OmniRtxPostMotionBlurAPI_1", "OmniRtxPostTvNoiseAPI_1", "OmniRtxPostTonemapIrayReinhardAPI_1", "OmniRtxPostDebugSettingsAPI_1", "OmniRtxDebugSettingsAPI_1"]
+                hide_in_stage_window = true
+                no_delete = true
+            )
+            {
+                rel camera = </World/ridgeback_ur5/base_link/lidar_link/Lidar>
+                custom string ogPostProcessPath = "/Render/OmniverseKit/HydraTextures/Replicator_06/PostRender"
+                bool omni:rtx:material:db:syncLoads = 1
+                bool omni:rtx:rt:ecoMode:enabled = 0
+                bool omni:rtx:scene:hydra:materialSyncLoads = 1
+                rel orderedVars = [
+                    </Render/Vars/GenericModelOutput>,
+                    </Render/Vars/RtxSensorMetadata>,
+                ]
+                custom bool overrideClipRange = 0
+                uniform int2 resolution = (1280, 720)
+            }
         }
     }
 
@@ -12758,6 +14100,10 @@ def "Render" (
             </Render/OmniverseKit/HydraTextures/Replicator>,
             </Render/OmniverseKit/HydraTextures/Replicator_01>,
             </Render/OmniverseKit/HydraTextures/Replicator_02>,
+            </Render/OmniverseKit/HydraTextures/Replicator_03>,
+            </Render/OmniverseKit/HydraTextures/Replicator_04>,
+            </Render/OmniverseKit/HydraTextures/Replicator_05>,
+            </Render/OmniverseKit/HydraTextures/Replicator_06>,
         ]
     }
 
@@ -12810,102 +14156,6 @@ def "Viewport_Measure" (
 
 over "Section1"
 {
-}
-
-def Xform "SM_HospitalBed_02d4_02" (
-    active = true
-    delete apiSchemas = ["PhysicsCollisionAPI"]
-    prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
-    instanceable = true
-    kind = "group"
-    prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_HospitalBed_02d.usd@
-)
-{
-    token visibility = "inherited"
-    quatd xformOp:orient = (6.123233995736766e-17, 0, 0, 1)
-    double3 xformOp:scale = (1, 1, 1)
-    double3 xformOp:translate = (26.24712819432841, -3.01492106483143, 0.0010016784667968692)
-    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-}
-
-def Xform "SM_HospitalBed_02d4_03" (
-    active = true
-    delete apiSchemas = ["PhysicsCollisionAPI"]
-    prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
-    instanceable = true
-    kind = "group"
-    prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_HospitalBed_02d.usd@
-)
-{
-    token visibility = "inherited"
-    quatd xformOp:orient = (6.123233995736766e-17, 0, 0, 1)
-    double3 xformOp:scale = (1, 1, 1)
-    double3 xformOp:translate = (23.945648606627326, -3.052700928320209, 0.0010016784667968692)
-    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-}
-
-def Xform "SM_HospitalBed_02d4_04" (
-    active = true
-    delete apiSchemas = ["PhysicsCollisionAPI"]
-    prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
-    instanceable = true
-    kind = "group"
-    prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_HospitalBed_02d.usd@
-)
-{
-    token visibility = "inherited"
-    quatd xformOp:orient = (6.123233995736766e-17, 0, 0, 1)
-    double3 xformOp:scale = (1, 1, 1)
-    double3 xformOp:translate = (28.818034371086043, -2.9170498409534233, 0.0010016784667968692)
-    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-}
-
-def Xform "SM_HospitalBed_02d4_05" (
-    active = true
-    delete apiSchemas = ["PhysicsCollisionAPI"]
-    prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
-    instanceable = true
-    kind = "group"
-    prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_HospitalBed_02d.usd@
-)
-{
-    token visibility = "inherited"
-    quatd xformOp:orient = (1, 0, 0, 0)
-    double3 xformOp:scale = (1, 1, 1)
-    double3 xformOp:translate = (23.72381499519063, 1.4295818085859249, 0.1491385596109379)
-    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-}
-
-def Xform "SM_HospitalBed_02d4_06" (
-    active = true
-    delete apiSchemas = ["PhysicsCollisionAPI"]
-    prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
-    instanceable = true
-    kind = "group"
-    prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_HospitalBed_02d.usd@
-)
-{
-    token visibility = "inherited"
-    quatd xformOp:orient = (1, 0, 0, 0)
-    double3 xformOp:scale = (1, 1, 1)
-    double3 xformOp:translate = (28.842237565652415, 1.4584098892603485, 0.0010016784667968692)
-    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
-}
-
-def Xform "SM_HospitalBed_02d4_07" (
-    active = true
-    delete apiSchemas = ["PhysicsCollisionAPI"]
-    prepend apiSchemas = ["PhysicsMeshCollisionAPI"]
-    instanceable = true
-    kind = "group"
-    prepend references = @https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/Environments/Hospital/Props/SM_HospitalBed_02d.usd@
-)
-{
-    token visibility = "inherited"
-    quatd xformOp:orient = (1, 0, 0, 0)
-    double3 xformOp:scale = (1, 1, 1)
-    double3 xformOp:translate = (26.24712819432841, 1.4313753098078603, 0.0010016784667968692)
-    uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:orient", "xformOp:scale"]
 }
 
 over "SM_BedSideTable_01b3" (
