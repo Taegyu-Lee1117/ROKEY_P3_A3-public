@@ -88,6 +88,11 @@ def free_space(cells, width, height, resolution, lethal=LETHAL, far=FAR_M):
     그래서 가른다: far 안엔 없어도 **창 어딘가에 장애물 칸이 있으면** 라이다가 보고 있다는 증거이므로 넓다(far),
     **창 전체가 비었으면** 모른다(None → 느린 쪽). 복도에서는 창(5 × 5 m) 안에 늘 벽이 있다.
     """
+    # 깨진 격자(크기·해상도가 0 이하, data 가 선언보다 짧음)는 **먼저** 모름으로 둔다. `clearance` 도 None 을
+    # 돌려주지만, 그 None 을 "far 안엔 없다" 로 읽고 창을 훑으면 깨진 데이터 속 장애물 값 하나로 OPEN(100 %)이
+    # 된다 — 깨진 입력이 빠른 쪽으로 읽히는 것이다(커서 #631).
+    if width <= 0 or height <= 0 or resolution <= 0 or len(cells) < width * height:
+        return None, BLIND
     near = clearance(cells, width, height, resolution, lethal=lethal, radius_m=far)
     if near is not None:
         return near, MEASURED

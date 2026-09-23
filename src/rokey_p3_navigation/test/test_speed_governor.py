@@ -209,3 +209,12 @@ def test_unknown_cells_are_not_evidence_of_sight():
     """-1(모르는 칸)만 있는 창도 눈을 감은 것이다. 모르는 칸은 벽이 아니다."""
     cells = [G.UNKNOWN] * (100 * 100)
     assert G.free_space(cells, 100, 100, 0.05, far=G.FAR_M) == (None, G.BLIND)
+
+
+def test_a_broken_grid_is_never_read_as_open():
+    """깨진 격자는 모름이다. 전에는 data 가 짧아도·해상도가 0 이어도 장애물 값 하나로 OPEN(100 %)이 됐다(커서 #631)."""
+    short = [0] * 50 + [100] * 50                              # 100 × 100 이라면서 100 칸뿐
+    assert G.free_space(short, 100, 100, 0.05) == (None, G.BLIND)
+    assert G.free_space([100] * 10000, 100, 100, 0.0) == (None, G.BLIND)
+    assert G.free_space([100] * 10000, 0, 100, 0.05) == (None, G.BLIND)
+    assert G.limit_percent(G.free_space(short, 100, 100, 0.05)[0]) == G.SLOW_PERCENT
