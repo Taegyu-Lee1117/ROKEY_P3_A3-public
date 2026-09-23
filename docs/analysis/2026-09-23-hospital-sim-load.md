@@ -1,7 +1,7 @@
 # 병원 시뮬 부하 — rtf·기동·PhysX 경고 (2026-09-23)
 
 발신: 최적화(Opus5.5)-P3A3/0923 / Claude Code / 부하 분석. 수신: 작전, 시뮬통합, 맥마클2.
-상태: unreviewed. master02 회차 로그를 맥마클2(master observer)가 잘라 보낸 발췌로 쓴 해석이다. 원본은 읽지 않았다.
+상태: unreviewed다. 해석은 master02 회차 로그를 맥마클2(master observer)가 잘라 보낸 발췌로 썼다. 원본은 읽지 않았다.
 원본: master02 `~/markle_tmp/` 의 `perf-extract-0923.txt`(sha256 `1a44f300bbbc54e0…`), `perf-extract-0923-b.txt`(`b51b11153faca95d…`),
 `perf-39d1ce5.txt`(`d7634da12b6f682c…`), `perf-39d1ce5-c.txt`. 전체 해시는 master02 에 있다.
 환경: master02(IsaacSim07), RTX 5080 Laptop 16 GB, 드라이버 580.173.02, Isaac Sim 5.1.0, 창 모드.
@@ -13,7 +13,9 @@ acceptance run 이 아니다. 판정선은 바꾸지 않는다.
 
 | 회차 | 경고 줄 | rtf(바퀴별) |
 | --- | --- | --- |
-| nav-l3 / l3b / show | 935 / 3644·0 / 3648 | 0.818 / 1.002·0.523 / 0.818 |
+| nav-l3 | 935 | 0.818 |
+| l3b | 3644, 0 | 1.002, 0.523 |
+| show | 3648 | 0.818 |
 | r3 / r4 / r5 / r6 | 0 / 272 / 261 / 575 | 0.55 / 0.978 / 1.002 / 0.962 |
 | r7 / r8 / r9 | 0 / 0 / 0 | 1.0 / 0.491·0.543·0.978 / 0.507 |
 | demo 9186933 / 694ac9b | 0 / 0 | 0.537 / 0.988·0.517·0.961 |
@@ -30,7 +32,7 @@ acceptance run 이 아니다. 판정선은 바꾸지 않는다.
   그다음 `articulation at /World/P3Pharmacy/Amr with more than 4 velocity iterations … TGS`.
 - stage 로그의 contact 줄 1,764개가 **모두 선반 약통 `shelf_N_rNcN` ↔ 병원 `SM_MedShelf_01d`** 이다. 18쌍 × 98회이고 AMR·팔 쌍은 없다.
 - `contact_watch on bodies=50`, `stop reason=sigint updates=11545 wall_s=569.796 loop_hz=20.26 sim_s=193.917 rtf=0.340`.
-- `tag_reads` 줄이 루프 안에서 찍혔다 — **스테이지 루프는 돌았다**(ready 미도달이 아니라 느린 것이다).
+- `tag_reads` 줄이 루프 안에서 찍혔다. 스테이지 루프는 돌았다. ready 에 못 간 것이 아니다. 느린 것이다.
 - gpu.csv 609행: util 0/44/87 %, SM 300/2032/2827 MHz, 전력 10.5/76.8/80.0 W(최소/중앙/최대).
   **throttle ≠ 0 이 566행이고 전부 0x4(SW power cap)** 다. 기본·현재 전력 상한 80 W(최대 175 W), 플랫폼 프로필 balanced.
 - top: Isaac python %CPU 중앙 553, 최대 772.
@@ -44,9 +46,9 @@ acceptance run 이 아니다. 판정선은 바꾸지 않는다.
    근거: 11,545 updates × 36 = 419,620 ≈ 419,292. 36 = 18쌍 × 접촉점 2 로 맞는다.
    경고를 내는 PhysX 조건(면 번호 `0xFFFFFFFF`)은 소스 대조로 한 추정이다. **미확인.**
 2. **조제기 cooking 실패는 2줄뿐이다.** 매 프레임 경고와는 별개다.
-3. **39d1ce5 의 느림은 경고만으로 설명되지 않는다.** 경고는 스텝당 36줄로, kit.log 를 줄마다 flush 하는 비용이다.
-   같은 회차에 GPU 는 93%의 시간을 80 W 상한에 걸려 있었고 util 중앙은 44% 였다. CPU 는 5.5코어였다.
-   셋 중 어느 것이 20 Hz 를 만드는지는 **미확인**이다.
+3. 39d1ce5 의 느림은 경고만으로 설명되지 않는다. 경고는 스텝당 36줄이다. 그 비용은 kit.log 를 줄마다 flush 하는 것이다.
+   같은 회차에 GPU 는 93%의 시간을 80 W 상한에 걸려 있었다. util 중앙은 44% 였다. CPU 는 5.5코어였다.
+   셋 중 어느 것이 20 Hz 를 만드는지는 미확인이다.
 4. **주행 회차의 rtf 두 무리(0.5 / 1.0)는 프레임이 반으로 떨어지는 모양이다.** 루프는 한 번에 physics 1/60 s + 렌더 1회를 하고 60 Hz 로 맞추므로
    rtf = loop_hz / 60 이다. 한 프레임이 16.7 ms 를 넘으면 30 Hz 로 붙는 제약(vsync 류)이 있거나, 전력 상한에 따른 클럭 변동이 후보다.
    kit.log 에 vsync·rateLimit 줄이 없어 **미확인**이다. f5f7657 lap1 kit.log 는 덮어써져 없다.
