@@ -12,7 +12,7 @@
 | 결과 | **5/10 DELIVERED** |
 | 배송된 주문 | `ord-0001` · `ord-0002`(긴급) · `ord-0004` · `ord-0005` · `ord-0006` — 배송 sim 162.9 / 164.7 / 179.5 / 266.1 / 316.0 s |
 | 못 간 주문 | `ord-0003` held `transit_timeout` · `ord-0007` in_progress 에서 v2-05-room 900 s 초과로 멈춤 · `ord-0008`–`0010` 미실행 |
-| 막힌 곳 | `GoToZone bed_a2` 가 실패했다. `nav2_status_6` 이다. D3 쪽이다. `/Amr/` touch 는 57줄이다. 모두 `Amr/base_link/ArmRiser ↔ SM_BedSideTable_01b3_03` 이다. D3 협탁이다. at 는 [23.247, 5.692, 0.419] 다. 최대 impulse 는 784 다. sim 1020.85 부터다 |
+| 막힌 곳 | **`ord-0003`**: `bed_a3`(D3) 자리 도착 뒤 `yaw 만 맞춘다(목표 1.571 rad)` 가 4분 넘게 끝나지 않아 취소 → `transit_timeout`(#240 [5800823142](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5800823142) 정정). 같은 구간에서 /Amr/ touch 57줄 모두 `Amr/base_link/ArmRiser ↔ SM_BedSideTable_01b3_03`(D3 협탁), at=[23.247, 5.692, 0.419], 최대 impulse 784, sim 1020.85 부터. 첫 원문의 `GoToZone bed_a2 실패: nav2_status_6` 은 **교체 전 도구 `09c6f37` 의 `ord-0002` 줄**이다(정정) |
 | rtf | 0.413 |
 | 요약 · 녹화 · SHA256SUMS | `~/markle_tmp/m2-hf-ten-138cbac/orders/summary.md` · `clip-1.mkv` 562,152,520 B `c189e6c65ef3ecb3…` · `d9c3f72cf671` |
 | 판정 단계 | **L3 관측(불통과)** |
@@ -22,7 +22,8 @@
 
   | 구분 | 내용 |
   | --- | --- |
-  | 관측(원문) | `GoToZone bed_a2 실패: nav2_status_6`. /Amr/ touch 57줄 모두 `ArmRiser ↔ SM_BedSideTable_01b3_03`(D3 협탁), at=[23.247, 5.692, 0.419], 최대 impulse 784. 그 뒤 `ord-0007` 이 900 s 넘게 in_progress, `0008`–`0010` 미실행 |
+  | 관측(원문) | `ord-0003`: `bed_a3`(D3) 도착 뒤 제자리 yaw 정렬(목표 1.571 rad)이 4분 넘게 안 끝남 → 취소 → `transit_timeout`. 같은 구간 /Amr/ touch 57줄 모두 `ArmRiser ↔ SM_BedSideTable_01b3_03`(D3 협탁), 최대 impulse 784. 그 뒤 `ord-0007` 이 900 s 넘게 in_progress, `0008`–`0010` 미실행 |
+  | 관측(원문, 별개) | `GoToZone bed_a2 실패: nav2_status_6` 은 교체 전 도구 `09c6f37` 의 `ord-0002` 줄이다 — `ord-0003` 원인이 아니다(마클2 정정 #240 5800823142). `ord-0002` 는 교체 뒤 도구에서 배송됐다 |
   | 해석(작전) — 접촉 | "협탁 여유 부족"이 아니다. 접근점 0.5 m 안에서 Nav2 goal 을 거두고 넘긴 **직접 추종기가 충돌을 모른 채 제자리에서 113° 돈다** → 팔 받침이 D3 협탁을 쓸었다. 정차 자리의 **제자리 회전 여유가 −0.10–−0.15 m**이고 **침상 10곳 공통**이다(주장 범위 ①: 마지막 0.5 m 는 회피·감속기 미적용) |
   | 해석(작전) — 큐 막힘 | 다음 트립을 여는 조건 `AT_HOME` 이 **팔 홈만 보고 AMR 도크 여부를 보지 않는다** → 주행이 실패한 AMR 로 다음 주문이 걸려 큐가 막혔다 |
   | 남은 것 | 두 해석의 코드·기하 확인과 수정 `exp/` 회차는 **아침 회차 뒤**(작전). 그 전에는 원인을 "해석"으로만 쓴다 |
