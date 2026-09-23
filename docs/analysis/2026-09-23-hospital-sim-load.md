@@ -38,6 +38,32 @@ acceptance run 이 아니다. 판정선은 바꾸지 않는다.
 - top: Isaac python %CPU 중앙 553, 최대 772.
 - 창은 `--window-half left`, 렌더 해상도 2048×1152(창과 같다, `p3sim/views.py window_half`).
 
+### 5a59776 py-spy
+
+stage ready 뒤 60 s 다. 50 Hz 다. `--native` 다. 샘플은 2950 이다.
+
+원본: master02 `m2-hf-full-5a59776/pyspy.txt`(sha256 `7e53faef5bccbfe2…`). 스택에 이름이 **포함된** 샘플 수다.
+
+| 무엇 | 샘플 | 몫 |
+| --- | --- | --- |
+| `world.step(render=True)`(pharmacy_stage.py:2350) | 1628 | 55% |
+| 그 안의 render | 430 | 15% |
+| 그 안의 physx | 358 | 12% |
+| QR 면 추종 `get_world_pose`+`set_world_pose`(2734-2735) | 485 | 16% |
+| `amr.slots_in_world`(1588) | 467 | 16% |
+| Property 창 `_on_usd_changed` | 140 | 5% |
+| `spin_once` | 95 | 3% |
+| `publish` | 75 | 3% |
+| `time.sleep` | 0 | 0% |
+
+부를 때마다 `SingleXFormPrim` 을 만든다.
+
+sleep 은 0 이다. 루프는 쉬지 않는다. 물리·렌더 밖의 Python 은 약 3분의 1이다.
+
+### 전력 상한
+
+재범이 master02 에서 `sudo nvidia-smi -pl 175` 를 실행했다. 시각은 19:17 이다. 원문은 `Changing power management limit is not supported for GPU: 00000000:01:00.0.` 이다. 대상은 노트북 GPU 다. 80 W 를 못 올린다. `nvidia-powerd` 유닛은 없다. GPU 는 80 W 를 전제로 한다.
+
 ## 2. 해석
 
 1. **경고 출처는 선반 약통의 접촉 보고다.** 준비기 `sim/standalone/prepare_workcell_integration.py`(9818b73 기준 60–64행)는
@@ -60,15 +86,17 @@ acceptance run 이 아니다. 판정선은 바꾸지 않는다.
 | --- | --- | --- | --- |
 | 1 | 약통 접촉 보고 문턱 5 N(`--canister-contact-threshold-n`), 선반 `convexDecomposition`·조제기 몸통 `convexHull` | 시뮬통합 | 396958e(feat/hospital-full) |
 | 2 | 플랫폼 프로필 performance(결정 4, 재범 승인) | 맥마클2 | **실패**: `powerprofilesctl` AccessDenied, `/sys/firmware/acpi/platform_profile` 없음. 396958e 는 balanced 로 돈다 |
-| 3 | 다음 한 바퀴: gpu.csv·top.txt·py-spy 1분(`--native`) | 맥마클2 | gpu·top 기록 중. py-spy 는 미설치, `ptrace_scope=1` 로 **미실행** |
+| 3 | 다음 한 바퀴: gpu.csv·top.txt·py-spy 1분(`--native`) | 맥마클2 | gpu·top 기록. py-spy 는 5a59776 에서 실행(위 표) |
 | 4 | 같은 SHA 바퀴마다 kit.log 를 따로 남긴다(f5f7657 lap1 유실) | 맥마클2 | 요청 |
+| 5 | `slots_in_world`·`world_to_arm_base` 자세 읽기를 경로마다 한 번 만든다 | 최적화 | #574(L3 미실행) |
+| 6 | QR 면 추종은 쓰는 봉투만 한다. 바뀐 자세만 쓴다. `Sdf.ChangeBlock` 으로 묶는다 | 시뮬통합 | 요청 |
+| 7 | 전력 상한 `-pl 175` | 재범 | not supported, 미적용 |
 
 다음 회차에서 볼 것:
 - 경고 줄 수가 0 에 가까운지. 남으면 보고된 쌍의 힘 분포를 본다.
 - 약통 18개의 기동 직후와 1 s 뒤 자세 차이. convexDecomposition 이 칸을 메우면 약통이 튄다.
 - cooking 줄의 첫 시각과 끝 시각(기동 시간 몫).
 - loop_hz·rtf 와 전력 상한에 걸린 초수(39d1ce5 와 대조).
-- py-spy 상위 함수(주 스레드가 world.step 안인지, Python 루프인지).
 
 ## 4. 한계
 
