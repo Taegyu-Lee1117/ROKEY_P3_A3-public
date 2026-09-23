@@ -51,7 +51,7 @@ class Parsers(unittest.TestCase):
 class Checks(unittest.TestCase):
     def args(self, **kw):
         base = {'stage_log': None, 'record': None, 'skip': [], 'clock_wait_s': 0.0, 'record_wait_s': 0.3,
-                'lock_unknown_ok': False}
+                'window_wait_s': 0.0, 'lock_unknown_ok': False}
         base.update(kw)
         return type('Args', (), base)()
 
@@ -135,6 +135,61 @@ class Lock(unittest.TestCase):
                 B.os.environ['XDG_SESSION_ID'] = saved_env
         self.assertTrue(state)
         self.assertIn('session 2', source)
+
+
+class Retries(unittest.TestCase):
+    """마클1 9/24 회차33 오탐 둘: 창이 아직 없음, discovery 전 /clock 발행자 0."""
+
+    def setUp(self):
+        self.saved = (B.run, B.time.sleep, B.clock_now)
+        B.time.sleep = lambda s: None
+
+    def tearDown(self):
+        B.run, B.time.sleep, B.clock_now = self.saved
+
+    def args(self, **kw):
+        return Checks.args(self, **kw)
+
+    def test_clock_zero_then_one_passes(self):
+        counts = iter(['Publisher count: 0', 'Publisher count: 1', 'Publisher count: 1'])
+        B.run = lambda cmd, timeout: (True, 0, next(counts))
+        times = iter([36.2, 38.4])
+        B.clock_now = lambda: next(times)
+        passed, detail = B.check_clock(self.args())
+        self.assertTrue(passed, detail)
+        self.assertIn('[0, 1, 1]', detail)
+
+    def test_clock_zero_but_moving_passes(self):
+        B.run = lambda cmd, timeout: (True, 0, 'Publisher count: 0')
+        times = iter([1.0, 2.0])
+        B.clock_now = lambda: next(times)
+        self.assertTrue(B.check_clock(self.args())[0])
+
+    def test_two_publishers_fail_even_if_moving(self):
+        B.run = lambda cmd, timeout: (True, 0, 'Publisher count: 2')
+        times = iter([1.0, 2.0])
+        B.clock_now = lambda: next(times)
+        passed, detail = B.check_clock(self.args())
+        self.assertFalse(passed)
+        self.assertIn('둘 이상', detail)
+
+    def test_clock_not_moving_fails(self):
+        B.run = lambda cmd, timeout: (True, 0, 'Publisher count: 1')
+        B.clock_now = lambda: 5.0
+        self.assertFalse(B.check_clock(self.args())[0])
+
+    def test_window_retries_until_the_browser_appears(self):
+        codes = iter([3, 3, 0])
+        B.run = lambda cmd, timeout: (True, next(codes), '[demo_window_layout] ok')
+        passed, detail = B.check_window(self.args(window_wait_s=60.0))
+        self.assertTrue(passed, detail)
+        self.assertIn('시도 3', detail)
+
+    def test_window_gives_up_with_a_hint(self):
+        B.run = lambda cmd, timeout: (True, 3, '[demo_window_layout] 창을 못 찾음')
+        passed, detail = B.check_window(self.args(window_wait_s=0.0))
+        self.assertFalse(passed)
+        self.assertIn('demo_window_layout.py 를 한 번 돌리고', detail)
 
 
 class Main(unittest.TestCase):

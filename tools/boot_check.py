@@ -10,11 +10,13 @@
 점검 다섯(순서대로, 하나가 걸려도 나머지는 본다):
 
 - window   `tools/demo_window_layout.py --check-only` 가 0 인가(Isaac 왼쪽 반·웹 오른쪽 반).
+           `--window-wait-s`(20) 동안 다시 본다.
 - lock     화면이 잠겨 있지 않은가. `loginctl` 의 LockedHint(seat0 세션, 없으면 `XDG_SESSION_ID`), 그다음 GNOME
            ScreenSaver GetActive.
            둘 다 못 읽으면 **걸린 것으로 친다**(잠금을 못 본 채 녹화를 시작하지 않는다). `--lock-unknown-ok` 로 푼다.
 - viewport stage 로그에 `viewport camera resolution=(W, H)` 가 있고 W·H 가 0 보다 큰가.
-- clock    `/clock` 발행자가 정확히 1 이고, `--clock-wait-s` 사이에 sim 시각이 흐르는가.
+- clock    `--clock-wait-s` 사이에 sim 시각이 흐르고, 발행자가 둘 이상이 아닌가(2 s 간격 세 번 중 최대).
+           discovery 가 덜 돼 발행자가 0 으로 읽혀도 시각이 흐르면 통과다.
 - record   녹화 파일이 있고, `--record-wait-s` 사이에 크기가 늘었는가.
 
 끝나는 값: 0 다 통과, 5 하나라도 걸림, 2 인자 잘못. 걸리면 마지막 줄이 `[boot_check] FAIL <점검> — 회차 중단` 이고
@@ -33,6 +35,7 @@ from pathlib import Path
 TAG = '[boot_check]'
 CHECKS = ('window', 'lock', 'viewport', 'clock', 'record')
 WINDOW_TOOL = Path(__file__).resolve().with_name('demo_window_layout.py')
+WINDOW_RETRY_S = 3.0
 VIEWPORT_RE = re.compile(r'viewport camera resolution=\((\d+),\s*(\d+)\)')
 
 
@@ -93,14 +96,24 @@ def parse_clock_csv(text):
 
 
 def check_window(args):
+    """창 배치. up 직후에는 브라우저 창이 아직 없을 수 있어(마클1 9/24 회차33)
+    `--window-wait-s` 동안 3 s 마다 다시 본다."""
     if not WINDOW_TOOL.is_file():
         return False, (f'{WINDOW_TOOL.name} 가 {WINDOW_TOOL.parent} 에 없다 — '
                        'boot_check.py 만 떼어 쓰지 말고 tools/ 째 쓴다')
-    ok, code, out = run([sys.executable, str(WINDOW_TOOL), '--check-only'], timeout=30)
-    tail = (out.strip().splitlines() or ['-'])[-1]
-    if not ok:
-        return False, out
-    return code == 0, f'demo_window_layout --check-only 끝난 값 {code}: {tail}'
+    deadline = time.monotonic() + args.window_wait_s
+    tries = 0
+    while True:
+        tries += 1
+        ok, code, out = run([sys.executable, str(WINDOW_TOOL), '--check-only'], timeout=30)
+        tail = (out.strip().splitlines() or ['-'])[-1]
+        if ok and code == 0:
+            return True, f'demo_window_layout --check-only 끝난 값 0(시도 {tries}): {tail}'
+        if time.monotonic() >= deadline:
+            detail = out if not ok else f'demo_window_layout --check-only 끝난 값 {code}: {tail}'
+            return False, (f'{detail}(시도 {tries}, {args.window_wait_s:g} s) — 창을 옮기려면 '
+                           'python3 tools/demo_window_layout.py 를 한 번 돌리고 다시 본다')
+        time.sleep(WINDOW_RETRY_S)
 
 
 def locked_state():
@@ -153,17 +166,37 @@ def clock_now():
     return parse_clock_csv(out) if ok and code == 0 else None
 
 
+def clock_publishers(tries=3, gap_s=2.0):
+    """`/clock` 발행자 수를 `tries` 번 읽어 가장 큰 값. discovery 가 덜 되면 0 이 먼저 나온다
+    (마클1 9/24 회차33: 같은 환경에서 세 번이 0·1·1). 하나도 못 읽으면 (None, 이유)."""
+    counts, reason = [], ''
+    for index in range(tries):
+        ok, code, out = run(['ros2', 'topic', 'info', '/clock', '--no-daemon'], timeout=20)
+        if ok:
+            count = parse_publisher_count(out)
+            if count is not None:
+                counts.append(count)
+        else:
+            reason = out
+        if index + 1 < tries:
+            time.sleep(gap_s)
+    return (max(counts) if counts else None), (counts or reason)
+
+
 def check_clock(args):
-    ok, code, out = run(['ros2', 'topic', 'info', '/clock', '--no-daemon'], timeout=20)
-    if not ok:
-        return False, out
-    count = parse_publisher_count(out)
+    """발행자가 둘 이상이면 걸린다(다른 Isaac 이 같은 도메인에 있다). 하나이거나, discovery 가 덜 돼 0·못 읽음이어도
+    sim 시각이 흐르면 통과다(작전 9/24: 오탐이 회차를 세웠다)."""
+    count, seen = clock_publishers()
     first = clock_now()
     time.sleep(args.clock_wait_s)
     second = clock_now()
     moving = first is not None and second is not None and second > first
-    shown = f'발행자 {count if count is not None else "?"}, sim {first} → {second}'
-    return count == 1 and moving, shown + ('' if moving else ' — 흐르지 않는다')
+    shown = f'발행자 {count if count is not None else "?"}(읽은 값 {seen}), sim {first} → {second}'
+    if count is not None and count > 1:
+        return False, shown + ' — /clock 발행자가 둘 이상이다'
+    if not moving:
+        return False, shown + ' — 흐르지 않는다'
+    return True, shown + ('' if count == 1 else ' — 발행자는 못 셌지만 시각이 흐른다')
 
 
 def check_record(args):
@@ -191,6 +224,7 @@ def main(argv=None):
     parser.add_argument('--record', help='녹화 파일(크기가 느는지 본다)')
     parser.add_argument('--skip', action='append', default=[], choices=CHECKS, help='건너뛸 점검(여러 번 줄 수 있다)')
     parser.add_argument('--clock-wait-s', type=float, default=2.0)
+    parser.add_argument('--window-wait-s', type=float, default=20.0, help='창이 자리에 올 때까지 기다리는 최대 s')
     # x264 mp4 는 화면이 거의 멈춰 있으면 5 s 동안 크기가 그대로였다(마클1 9/24, 524336 B). 그래서 15 s 다.
     parser.add_argument('--record-wait-s', type=float, default=15.0)
     parser.add_argument('--lock-unknown-ok', action='store_true', help='잠금 상태를 못 읽어도 통과로 친다')
