@@ -33,7 +33,8 @@ import time
 #   firefox 제목 'ROKEY P3 관제 — Mozilla Firefox', WM_CLASS ("Navigator" "firefox_firefox")
 #           대화상자도 같은 res_class 를 쓰므로(("Firefox" "firefox_firefox")) Navigator 로 고른다.
 # 'IsaacSim' 만으로 고르면 호스트 이름에 그 글자가 든 PC(master01 `IsaacSim14`)의 터미널 창 'rokey@IsaacSim14' 가
-# 먼저 잡힌다(마클1 9/24, 터미널이 왼쪽 반으로 가서 --check-only 가 거짓 통과). 창 제목·클래스의 'Isaac Sim Python' 으로 고른다.
+# 먼저 잡힌다(마클1 9/24, 터미널이 왼쪽 반으로 가서 --check-only 가 거짓 통과).
+# 창 제목·클래스의 'Isaac Sim Python' 으로 고른다.
 ISAAC_DEFAULT = r'isaac sim python'
 WEB_DEFAULT = r'navigator'
 HINT = '손으로: Isaac 창을 누르고 Super+←, 웹 창을 누르고 Super+→'

@@ -17,7 +17,8 @@
 - clock    `/clock` 발행자가 정확히 1 이고, `--clock-wait-s` 사이에 sim 시각이 흐르는가.
 - record   녹화 파일이 있고, `--record-wait-s` 사이에 크기가 늘었는가.
 
-끝나는 값: 0 다 통과, 5 하나라도 걸림, 2 인자 잘못. 설치는 하지 않는다(표준 라이브러리, ros2·loginctl·gdbus 는 있으면 쓴다).
+끝나는 값: 0 다 통과, 5 하나라도 걸림, 2 인자 잘못.
+설치는 하지 않는다(표준 라이브러리, ros2·loginctl·gdbus 는 있으면 쓴다).
 """
 
 import argparse
@@ -92,7 +93,8 @@ def parse_clock_csv(text):
 
 def check_window(args):
     if not WINDOW_TOOL.is_file():
-        return False, f'{WINDOW_TOOL.name} 가 {WINDOW_TOOL.parent} 에 없다 — boot_check.py 만 떼어 쓰지 말고 tools/ 째 쓴다'
+        return False, (f'{WINDOW_TOOL.name} 가 {WINDOW_TOOL.parent} 에 없다 — '
+                       'boot_check.py 만 떼어 쓰지 말고 tools/ 째 쓴다')
     ok, code, out = run([sys.executable, str(WINDOW_TOOL), '--check-only'], timeout=30)
     tail = (out.strip().splitlines() or ['-'])[-1]
     if not ok:

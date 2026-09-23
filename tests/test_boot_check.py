@@ -116,7 +116,8 @@ class Lock(unittest.TestCase):
         def fake_run(cmd, timeout):
             calls.append(cmd)
             if cmd[:2] == ['loginctl', 'list-sessions']:
-                return True, 0, '      2 1000 rokey seat0 1 user tty2 no -\n     11 1000 rokey - 2 user pts/3 no -\n'
+                uid = B.os.getuid()  # CI 러너의 uid 는 1000 이 아니다
+                return True, 0, f'      2 {uid} rokey seat0 1 user tty2 no -\n     11 {uid} rokey - 2 user pts/3 no -\n'
             if cmd[:2] == ['loginctl', 'show-session']:
                 return True, 0, 'LockedHint=yes\n' if cmd[2] == '2' else 'LockedHint=no\n'
             return False, None, 'no'
