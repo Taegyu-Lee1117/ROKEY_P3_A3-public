@@ -67,7 +67,6 @@ def test_the_key_changes_with_anything_that_changes_the_answer():
 
 def test_the_picker_seed_is_not_part_of_the_key():
     """`v2_seed` 는 어느 칸을 고를지만 정한다. 칸의 계획은 바꾸지 않는다(요구 1)."""
-    built = scene()
     tcp, link_boxes = collision()
     seeds = P.default_seeds(HOME, 4, seed=1)
     material = inputs(tcp, link_boxes, seeds)
