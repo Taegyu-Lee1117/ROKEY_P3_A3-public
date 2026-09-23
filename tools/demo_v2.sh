@@ -40,6 +40,10 @@
 #   P3_BELT_VIEW_OFFSET    관측점을 벨트 끝에서 진행 방향으로 옮기는 양 m(기본 -0.075 = 끝 구역 0.15 의 가운데)
 #   P3_CAMERA_RESOLUTION  카메라 모드 + 합본의 손 카메라 해상도 "W H"(기본 "1280 800" = D455 컬러 기본값).
 #                       9/23 L3: 640 폭에서 QR 한 변 58 px 로 판독 실패. 렌더 비용이 늘어 rtf 를 기록한다
+#   P3_CONTAINER_QR     1 이면 약통 QR 로 보충 전 장착 여부를 확인한다(카드 Q1, 기본 0, 두 월드 다).
+#                       스테이지: 약통 QR 면(--catalog --canister-qr-dir) + M0609 손 카메라(--m0609-hand-camera).
+#                       스택: M0609 QR 판독(use_m0609_detector) + 약 DB 서비스(pharmacy_db). 팔: container_check
+#   P3_CATALOG          약 DB 카탈로그(기본 $P3_REPO/src/rokey_p3_orchestrator/config/pharmacy_catalog.yaml)
 #   P3_CAMERA_VIEW      1 이면 손 카메라 이미지를 작은 창(rqt_image_view)으로 띄운다(기본 0, 발표 영상용).
 #                       화면이 있어야 하고(headless 면 끈다) 구독이 하나 늘 뿐 렌더는 늘지 않는다. rtf 는 기록한다
 #   P3_QR_DIR           카메라 모드의 QR 텍스처 디렉토리(기본 $P3_REPO/sim/outputs/qr, Git 밖)
@@ -96,6 +100,8 @@ P3_BELT_VIEW_OFFSET=${P3_BELT_VIEW_OFFSET:--0.075}
 P3_POUCH_HEIGHT=${P3_POUCH_HEIGHT:-0.01}   # 스테이지 DEFAULT_POUCH_SIZE 의 z 와 같아야 한다
 P3_QR_DIR=${P3_QR_DIR:-$P3_REPO/sim/outputs/qr}
 P3_CAMERA_VIEW=${P3_CAMERA_VIEW:-0}
+P3_CONTAINER_QR=${P3_CONTAINER_QR:-0}
+P3_CATALOG=${P3_CATALOG:-$P3_REPO/src/rokey_p3_orchestrator/config/pharmacy_catalog.yaml}
 P3_CAMERA_RESOLUTION=${P3_CAMERA_RESOLUTION:-1280 800}
 P3_AUTO_ORDER=${P3_AUTO_ORDER:-0}       # emptyworld 만. 1 이면 자동 주문 발행기도 띄운다(기본 끔)
 P3_AMR_COMBINED=${P3_AMR_COMBINED:-}    # AMR 합본 USD 경로. 비우면 받침대 UR5(지금 동작)
@@ -179,9 +185,10 @@ stage_cmd() {
   kit_log="$P3_LOG_DIR/$STAMP-kit.log"
   # Isaac 셸은 시스템 ROS 를 source 하지 않는다(sim/README 0.5단계 절차 0 의 env -i 배열이 정본). 화면 변수는 넘긴다.
   printf 'cd %q && ' "$P3_REPO"
-  if camera_pouches; then
-    # 봉투 QR 텍스처. 시스템 python3(OpenCV 또는 qrcode)로 주문 풀에서 만든다. 스테이지가 --qr-dir 로 붙인다.
-    printf '/usr/bin/python3 sim/standalone/make_qr_textures.py --order-pool %q --out %q && ' "$P3_ORDER_POOL" "$P3_QR_DIR"
+  if camera_pouches || [[ $P3_CONTAINER_QR == 1 ]]; then
+    # QR 텍스처. 시스템 python3(OpenCV 또는 qrcode)로 주문 풀(봉투 ord-)과 카탈로그(약통 cn-)에서 만든다.
+    printf '/usr/bin/python3 sim/standalone/make_qr_textures.py --order-pool %q --catalog %q --out %q && ' \
+      "$P3_ORDER_POOL" "$P3_CATALOG" "$P3_QR_DIR"
   fi
   printf 'env -i HOME=%q USER=%q TERM=%q PATH=/usr/local/bin:/usr/bin:/bin' \
     "$HOME" "${USER:-}" "${TERM:-xterm}"
@@ -207,6 +214,9 @@ stage_cmd() {
     printf ' --preset demo-ros-refill-v2'
   fi
   printf ' --kit-log-file %q --order-pool %q' "$kit_log" "$P3_ORDER_POOL"
+  if [[ $P3_CONTAINER_QR == 1 ]]; then
+    printf ' --catalog %q --canister-qr-dir %q --m0609-hand-camera' "$P3_CATALOG" "$P3_QR_DIR"
+  fi
   printf ' --robot-usd %q --urdf %q --robot-description %q' \
     "$P3_M0609/Collected_m0609_gripper/m0609_gripper.usd" \
     "$P3_M0609/doosan-robot2/urdf/m0609_isaac_sim.urdf" \
@@ -235,6 +245,8 @@ arm_cmd() {
   printf '%s && ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true -p scene_version:=2 -p v2_seed:=%q' \
     "$(ros_env)" "$P3_V2_SEED"
   printf ' -p v2_guarded_module_path:=%q' "$P3_V2_GUARDED_MODULE_PATH"
+  [[ $P3_CONTAINER_QR == 1 ]] && printf ' -p container_check:=true'
+  return 0
 }
 
 nav_cmd() {   # emptyworld 만. waypoints 모드는 Nav2 를 띄우지 않고 map -> <ns>/odom 을 항등으로 둔다
@@ -275,6 +287,7 @@ stack_cmd() {
   else
     printf '%s && ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=true' "$(ros_env)"
   fi
+  [[ $P3_CONTAINER_QR == 1 ]] && printf ' use_m0609_detector:=true pharmacy_db:=true'
   printf ' publish_clock:=false emulate_m0609:=false use_stub_m0609:=false dispenser_file:=%q order_pool_file:=%q run_host:=%q' \
     "$P3_DISPENSER_FILE" "$P3_ORDER_POOL" "$P3_RUN_HOST"
 }
@@ -618,7 +631,7 @@ cmd_status() {
 
 cmd_env() {
   for name in P3_WORLD P3_DOMAIN P3_M0609 P3_DISPENSER_FILE P3_REPO P3_INSTALL P3_ORDER_POOL P3_ZONES \
-      P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_CAMERA_POUCHES P3_CAMERA_VIEW P3_CAMERA_RESOLUTION P3_BELT_VIEW_STANDOFF P3_BELT_VIEW_OFFSET P3_QR_DIR P3_AUTO_ORDER P3_AMR_COMBINED P3_HEADLESS P3_ISAAC_PY \
+      P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_CAMERA_POUCHES P3_CONTAINER_QR P3_CATALOG P3_CAMERA_VIEW P3_CAMERA_RESOLUTION P3_BELT_VIEW_STANDOFF P3_BELT_VIEW_OFFSET P3_QR_DIR P3_AUTO_ORDER P3_AMR_COMBINED P3_HEADLESS P3_ISAAC_PY \
       P3_ISAAC_BRIDGE_LIB P3_FASTDDS_PROFILE P3_WEB_PY P3_WEB_HOST P3_WEB_PORT P3_V2_SEED P3_RUN_HOST P3_LOG_DIR \
       P3_V2_GUARDED_MODULE_PATH P3_SESSION_PREFIX P3_SCREEN_SIZE P3_STAGE_ARGS P3_BROWSER P3_BROWSER_WIDTH P3_BROWSER_HEIGHT P3_WEB_QUERY \
       P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN P3_STAGE_READY P3_ARM_READY P3_STACK_READY; do

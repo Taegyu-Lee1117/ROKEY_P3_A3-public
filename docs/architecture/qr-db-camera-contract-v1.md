@@ -111,7 +111,7 @@ QR 을 읽어야 할 때 **로봇이 선 것을 확인한 뒤 한 장만** 찍�
 | --- | --- |
 | 이름 | `m0609/hand_camera_optical` |
 | 부모 | `link_6`(M0609) |
-| 작성자 | isaac TF 발행기 (simulation) |
+| 작성자 | isaac TF 발행기 (simulation). **지금은 내지 않는다**(9/23, #550): 부모 `link_6` 을 포함한 M0609 링크 TF 가 아직 없어서, 내면 트리에서 끊긴 프레임이 된다. 약통 QR 판독은 이미지만 쓰고 TF 를 조회하지 않는다. M0609 링크 TF 를 내는 PR 에서 같이 낸다 |
 | 비고 | `/m0609/hand_camera/*` 의 `image_raw`·`camera_info`·`tag_reads` header 프레임. 장착값은 5절 자산 표(M0617 에서 추출, **M0609 미확인**). optical 축 규약은 `amr_1/hand_camera_optical` 과 같다 |
 
 `CaptureFrame` (4단계 PR 에서 생산자·소비자와 같이 넣는다)
