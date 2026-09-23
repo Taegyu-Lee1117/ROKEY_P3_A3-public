@@ -1,4 +1,4 @@
-# 리하06 — 골든-3 `5a51804` 확정 · seed 23(랜덤 스폰 첫 회차) · 촬영 SHA master02 캡처 회차
+# 리하06 — 골든-3 `5a51804` 확정 · seed 23(팔이 집는 칸이 바뀐 첫 회차) · 촬영 SHA master02 캡처 회차
 
 > 원문: #240 [5798769352](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5798769352)(master02 5a51804 · 캡처 회차), [5799586820](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5799586820)(master01 회차28), [5799443133](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5799443133)(seed 23). 확정: #576 [5799587136](https://github.com/jaebeom/ROKEY_P3_A3/issues/576#issuecomment-5799587136).
 > 원문에 없는 칸은 **보고되지 않았다**. 칸 규칙·판정 단계는 [README](README.md)에 있다.
@@ -23,16 +23,26 @@
 
 회차27(master01)은 boot_check record FAIL(ffmpeg 옵션 실수)로 따로 두었다 — 판정에 쓰지 않는다(원문).
 
-## B — seed 23: 진열이 바뀌어도 한 바퀴(랜덤 스폰 첫 회차)
+## B — seed 23: 팔이 집는 칸이 바뀌어도 한 바퀴
 
 | 항목 | 값 |
 | --- | --- |
 | SHA · 장비 | `138cbac`(골든-2) · master02 |
-| 바꾼 것 | `v2_seed:=23` 하나 — 모듈 shelf_75/r0c0 · 원통 shelf_71/r0c0(**seed 7 과 다른 칸**) |
+| 바꾼 것 | `v2_seed:=23` 하나 — **M0609 가 집는 칸**이 모듈 shelf_75/r0c0 · 원통 shelf_71/r0c0 으로 seed 7 과 달라졌다. **스테이지 진열 배치는 바뀌지 않았다**(아래) |
 | 결과 | **5/5** 다. `/orders/status` state 는 2 다. DELIVERED 다. /Amr/ touch 는 0 이다. M0609 touch 는 0 이다. 낙하는 없다. rtf 는 0.443 이다. stall 은 1 이다. 감속기 전환이 있다. `DOCKED` 는 245.22 다 |
 | 폴더 · SHA256SUMS | `~/markle_tmp/m2-hf-full-138cbac-seed23/` · `58c5e610801b` |
 | 녹화 | 보고되지 않았다 |
-| 판정 단계 | **L3 관측** — 평가표 "동적 대응(물체 위치가 매번 달라져도)"의 첫 회차 증거(작전). seed 11(master01, `5a51804` 위)은 대기 |
+| 판정 단계 | **L3 관측** — 증거 범위는 "팔이 집는 칸이 seed 로 달라져도 5/5" 까지다. 평가표 "물체 위치가 매번 달라져도"를 다 채우지는 않는다 |
+
+**seed 의 범위 — 정정(#240 [5801936313](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5801936313), 9/24 05:0x)**
+
+- `P3_V2_SEED` 는 **팔의 칸 선택만** 바꾼다. 스테이지 진열 배치 seed 는 **0 고정**이다(`workcell_stock seed=0 cells=18 present=14 empty=[…]`). 그래서 지금 증거는 "같은 진열에서 팔이 다른 칸을 집어도 5/5"이다.
+- 스테이지 진열 seed 를 연결하는 exp(시뮬통합) 뒤에 다시 잰다. 그때 진열 자체가 바뀌는지 `workcell_stock seed=` 줄로 확인한다.
+
+| 회차 | 원문 | 결과 |
+| --- | --- | --- |
+| `138cbac` + seed 23 · master02 | 5799443133 | 5/5 · DELIVERED · touch 0 · rtf 0.443(위 표) |
+| `aca8840` + `P3_V2_SEED=23` · master01 회차38 · `ord-0001` | 5801936313 | 5/5 · DELIVERED · AMR touch 0 · ArmRiser 0 · rtf 0.669. 팔 칸: draw1 모듈 shelf_75/r0c0 → **`container_refused cn-0217 reason=stale_epoch`**(1/3 실패) → draw2 모듈 shelf_68/r0c1 허용 → draw3 원통 shelf_74/r0c1. `aca8840` 에는 epoch 0 허용(`d6b88b1`)이 없다 — RC 조합에 #636 포함 필요(작전). 녹화 `screen.mp4` 36,249,724 B `77d6491c48c2edc8…` |
 
 ## C — 촬영 SHA `f736213` master02 캡처 회차(정지 캡처 셋)
 
