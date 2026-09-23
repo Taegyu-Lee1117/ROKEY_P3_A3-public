@@ -70,7 +70,6 @@ def test_the_picker_seed_is_not_part_of_the_key():
     built = scene()
     tcp, link_boxes = collision()
     seeds = P.default_seeds(HOME, 4, seed=1)
-    cells = {c.cell_id: V.cell_key(c) for c in built.cells}
     material = inputs(tcp, link_boxes, seeds)
     assert 'v2_seed' not in material and 'picker' not in material
 
@@ -105,8 +104,6 @@ def test_solve_then_save_then_load_gives_the_same_steps():
 
 def test_a_different_key_is_not_read_and_the_file_stays():
     built = scene()
-    tcp, link_boxes = collision()
-    seeds = P.default_seeds(HOME, 4, seed=1)
     cell = next(c for c in built.cells if c.kind == 'cylinder')
     entry = V.PlanEntry(('step',), '', 0.02, 1.0)
     with tempfile.TemporaryDirectory() as directory:
