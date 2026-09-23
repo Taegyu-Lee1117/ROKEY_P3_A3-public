@@ -129,6 +129,7 @@ class Rig:
         self.frames['amr_1/hand_camera_optical'] = np.eye(4)
         self.ik = []               # move_to_pose 결과 스크립트. 비면 True
         self.poses = []            # move_to_pose 에 온 목표
+        self.tool_flags = []       # 그 목표가 공구 자세(관측)인가, 흡착점 자세(파지·놓기)인가
         self.on_move = {}          # move_to_pose 호출 번호(0부터) → 호출 전에 할 일
         self.plant_follows = True  # 흡착 plant 가 그리퍼 명령을 따르나
         self.plant_on_close = True  # 닫으면 holding 이 무엇이 되나
@@ -151,9 +152,10 @@ class Rig:
         self.clock += sim_seconds
         return not (cancelled is not None and cancelled())
 
-    def _move_to_pose(self, target, cancelled=None):
+    def _move_to_pose(self, target, cancelled=None, tool=False):
         index = len(self.poses)
         self.poses.append(np.array(target))
+        self.tool_flags.append(tool)
         action = self.on_move.get(index)
         if action is not None:
             action()
@@ -775,3 +777,31 @@ def test_tool_frame_only_moves_the_view_and_never_the_grasp_tcp(nodes, monkeypat
         np.testing.assert_allclose(before, after)
     for before, after in zip(plain, viewed[1:], strict=True):
         np.testing.assert_allclose(before, after)
+
+
+
+def test_only_the_view_pose_is_sent_as_a_tool_pose(nodes, monkeypatch):
+    """관측 자세는 공구(손목) 자세, 접근·파지·놓기는 흡착점 자세로 넘긴다(tcp_offset_m 은 뒤쪽에만 걸린다)."""
+    r, arm = _belt_view_rig(nodes, monkeypatch)
+    r.base(True)
+    r.belt(True, ORDER)
+    r.hold(False)
+    r.on_move[0] = lambda: r.pouches(ORDER)
+    _handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'ok'
+    assert r.tool_flags == [True] + [False] * 6
+
+
+def test_tool_target_undoes_the_tcp_offset_along_the_tool_axis(nodes, monkeypatch):
+    """흡착점 자세 → IK 공구 자세. 위에서 내려다보는 파지(공구 +Z 가 아래)면 공구가 오프셋만큼 위에 있다."""
+    r, arm = rig(nodes, monkeypatch)
+    r.node.tool_target = arm.ArmNode.tool_target.__get__(r.node)
+    r.node._tool_from_tcp = np.eye(4)
+    r.node._tool_from_tcp[:3, 3] = (0.0, 0.0, 0.1555)
+    grasp = arm.kin.top_down_pose(np.array([0.5, 0.1, 0.2]), 0.3)
+    tool = r.node.tool_target(grasp)
+    np.testing.assert_allclose(tool[:3, 3], (0.5, 0.1, 0.2 + 0.1555), atol=1e-9)
+    np.testing.assert_allclose(tool[:3, :3], grasp[:3, :3])
+    np.testing.assert_allclose(r.node.tool_target(grasp, tool=True), grasp)       # 관측 자세는 그대로
+    r.node._tool_from_tcp = np.eye(4)
+    np.testing.assert_allclose(r.node.tool_target(grasp), grasp)                   # 기본 0 = 지금 동작

@@ -9,7 +9,7 @@ from pathlib import Path
 
 STANDALONE = Path(__file__).resolve().parents[1] / "standalone"
 sys.path.insert(0, str(STANDALONE))
-from p3sim import amr_base, ur5_cell  # noqa: E402
+from p3sim import amr_base  # noqa: E402
 
 
 def _stage():
@@ -27,11 +27,65 @@ class HandCameraNames(unittest.TestCase):
         self.assertEqual(tool, f"amr_1/{amr_base.TCP_PARENT_LINK}")
         self.assertEqual(amr_base.TCP_LOCAL_OFFSET, (0.0, 0.0, 0.0))     # 손목 = tool0 이라 IK 끝점과 같은 프레임
 
-    def test_mount_follows_the_pedestal_camera_convention(self):
-        """받침대(`ur5_cell`, tool0)와 같은 규약: 시선 = 공구 +Z(x 로 180°), optical 은 다시 x 로 180°."""
-        self.assertEqual(ur5_cell.S.END_TO_TOOL["tool0"], (1.0, 0.0, 0.0, 0.0))
-        self.assertEqual(amr_base.HAND_CAMERA_QUAT, (0.0, 1.0, 0.0, 0.0))
-        self.assertEqual(amr_base.HAND_CAMERA_OPTICAL_QUAT, (0.0, 1.0, 0.0, 0.0))
+    def test_asset_is_in_the_repository_not_in_inbox(self):
+        path = Path(amr_base.gripper_usd_path())
+        self.assertTrue(path.is_file(), path)
+        self.assertNotIn("inbox", path.parts)
+
+
+@unittest.skipUnless(importlib.util.find_spec("pxr"), "requires USD Python (Isaac or usd-core)")
+class GripperAssetGeometry(unittest.TestCase):
+    """자산에서 잰 값과 코드 상수가 같은가, 그리고 reference 가 attach_frame 을 손목에 겹치는가(usd-core)."""
+
+    @classmethod
+    def setUpClass(cls):
+        from pxr import Gf, Sdf, Usd, UsdGeom
+
+        cls.Gf, cls.UsdGeom = Gf, UsdGeom
+        stage = Usd.Stage.CreateInMemory()
+        UsdGeom.Xform.Define(stage, "/Robot")
+        wrist = UsdGeom.Xform.Define(stage, f"/Robot/{amr_base.TCP_PARENT_LINK}")
+        # 손목을 아무 자세에나 둔다. 붙인 결과가 손목 기준으로 같아야 한다.
+        wrist.AddTranslateOp().Set(Gf.Vec3d(1.0, -2.0, 0.5))
+        wrist.AddOrientOp().Set(Gf.Quatf(0.9238795, 0.0, 0.3826834, 0.0))
+        gripper = stage.DefinePrim(wrist.GetPath().AppendChild(amr_base.GRIPPER_NAME), "Xform")
+        gripper.GetReferences().AddReference(amr_base.gripper_usd_path(), Sdf.Path(amr_base.GRIPPER_ASSET_PRIM))
+        attach = gripper.GetPrimAtPath(amr_base.GRIPPER_ATTACH_FRAME)
+        xform = UsdGeom.Xformable(gripper)
+        xform.ClearXformOpOrder()
+        xform.AddTransformOp().Set(UsdGeom.Xformable(attach).GetLocalTransformation().GetInverse())
+        cls.stage, cls.gripper, cls.attach = stage, gripper, attach
+        cache = UsdGeom.XformCache()
+        cls.wrist_inv = cache.GetLocalToWorldTransform(wrist.GetPrim()).GetInverse()
+        cls.cache = cache
+
+    def in_wrist(self, prim):
+        return self.cache.GetLocalToWorldTransform(prim) * self.wrist_inv
+
+    def assertVec(self, got, want, places=4):
+        for g, w in zip(got, want, strict=True):
+            self.assertAlmostEqual(float(g), float(w), places=places)
+
+    def test_attach_frame_lands_on_the_wrist(self):
+        m = self.in_wrist(self.attach)
+        self.assertVec(m.ExtractTranslation(), (0.0, 0.0, 0.0))
+        self.assertAlmostEqual(abs(m.ExtractRotationQuat().GetReal()), 1.0, places=4)
+
+    def test_tcp_offset_is_the_suction_point(self):
+        m = self.in_wrist(self.gripper.GetPrimAtPath("suction_cup"))
+        self.assertVec(m.ExtractTranslation(), amr_base.GRIPPER_TCP_OFFSET)
+
+    def test_colour_camera_looks_along_the_tool_z(self):
+        prim = self.gripper.GetPrimAtPath(amr_base.GRIPPER_COLOR_CAMERA)
+        self.assertTrue(prim.IsA(self.UsdGeom.Camera))
+        m = self.in_wrist(prim)
+        self.assertVec(m.ExtractTranslation(), (-0.0115, 0.07, 0.0355))
+        look = m.ExtractRotationMatrix().GetRow(2) * -1.0          # USD 카메라 시선 = -Z
+        self.assertVec(look, (0.0, 0.0, 1.0), places=3)
+
+    def test_parts_to_switch_off_exist(self):
+        for name in (*amr_base.GRIPPER_JOINTS_OFF, *amr_base.GRIPPER_PRIMS_OFF):
+            self.assertTrue(self.gripper.GetPrimAtPath(name).IsValid(), name)
 
 
 class HandCameraStageWiring(unittest.TestCase):

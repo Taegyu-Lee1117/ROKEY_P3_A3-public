@@ -319,6 +319,10 @@ class ArmNode(Node):
         # `belt_view_frame`(예 `pharmacy/belt_end`, +z 위)의 +z 로 `belt_view_standoff_m` 떨어져 마주본다.
         # 0 이면 지금 동작(제자리에서 검출을 기다린다). `tool_frame` 이 있어야 한다. 충돌 검증은 없다.
         self.declare_parameter('belt_view_frame', '')
+        # 흡착점(TCP)의 공구(IK 끝점, tool0) 기준 위치 [x, y, z] m. 기본 0 = 지금 동작(끝점이 곧 흡착면).
+        # 합본에 흡착 그리퍼 자산을 붙이면 [0, 0, 0.1555] 다(sim/assets/amr_gripper/README.md, 오프라인 측정).
+        # 파지·놓기 목표는 흡착점 자세로 만들고 IK 로 넘길 때 공구 자세로 바꾼다. 관측 자세는 공구 자세 그대로다.
+        self.declare_parameter('tcp_offset_m', [0.0, 0.0, 0.0])
         self.declare_parameter('belt_view_standoff_m', 0.0)
         # 관측점을 프레임 x(벨트 진행 방향)로 옮긴다. 음수 = 상류. 봉투는 끝점이 아니라 끝 구역에 멈추므로
         # 끝 구역 가운데(-end_zone/2)를 보면 봉투 전체가 화면에 든다.
@@ -397,6 +401,11 @@ class ArmNode(Node):
             raise ValueError('deck_pick_from_frame 과 pouch_source=sim 은 둘 중 하나만 켠다. '
                              'sim 센서가 칸과 자세를 주므로 칸 TF 우회가 필요 없다')
         self._belt_view_frame = str(self.get_parameter('belt_view_frame').value)
+        offset = [float(v) for v in (self.get_parameter('tcp_offset_m').value or [])]
+        if len(offset) != 3:
+            raise ValueError(f'tcp_offset_m 은 [x, y, z] 세 값이다: {offset}')
+        self._tool_from_tcp = np.eye(4)
+        self._tool_from_tcp[:3, 3] = offset
         self._belt_view_standoff = float(self.get_parameter('belt_view_standoff_m').value)
         self._belt_view_offset = float(self.get_parameter('belt_view_offset_m').value)
         if self._belt_view_standoff > 0.0 and not self._belt_view_frame:
@@ -992,8 +1001,15 @@ class ArmNode(Node):
         while self.homing() and time.monotonic() < deadline:
             time.sleep(0.01)
 
-    def move_to_pose(self, target, cancelled=None):
+    def tool_target(self, target, tool=False):
+        """IK 에 넘길 공구(tool0) 자세. `tool=False` 면 `target` 은 흡착점 자세라 `tcp_offset_m` 만큼 되돌린다."""
+        target = np.asarray(target, dtype=float)
+        return target if tool else target @ kin.invert(self._tool_from_tcp)
+
+    def move_to_pose(self, target, cancelled=None, tool=False):
         """목표 자세를 IK 로 풀어서 간다. 반환은 `MoveResult` 다(실패면 거짓).
+
+        `target` 은 기본으로 **흡착점** 자세다(파지·놓기). 관측 자세처럼 공구 자세를 넘길 때는 `tool=True`.
 
         IK 가 못 푼 것과 풀었는데 못 간 것은 다른 실패다. 앞은 `outcome` 을 비워 호출부가
         정하게 두고(예전 그대로), 뒤는 `move_to` 가 `timeout` 으로 채워 준다.
@@ -1001,7 +1017,7 @@ class ArmNode(Node):
         seed = self.joint_positions()
         if seed is None:
             return MoveResult(False, detail='관절값이 없다')
-        result = kin.solve_ik(target, seed, home=self._home, limits=self._limits)
+        result = kin.solve_ik(self.tool_target(target, tool), seed, home=self._home, limits=self._limits)
         if not result.ok:
             self.get_logger().warn(
                 f'IK 실패. 위치오차 {result.position_error:.4f} m, 회전오차 {result.rotation_error:.4f} rad')
@@ -1300,7 +1316,7 @@ class ArmNode(Node):
             if view is None:
                 return perm.OUTCOME_NOT_DETECTED, f'벨트 관측 자세 없음: {reason}'
             self._publish_feedback(goal_handle, 'view')
-            moved = self.move_to_pose(view, stop)
+            moved = self.move_to_pose(view, stop, tool=True)
             if not moved:
                 return self._move_failed(goal_handle, deadline, moved, '벨트 관측 자세 IK 실패')
         grasp_pose, outcome, detail = self._wait_for_pouch(goal, goal_handle, stop, deadline)
@@ -1447,7 +1463,7 @@ class ArmNode(Node):
         view, reason = self._placement_view_pose(place_target)
         if view is None:
             return False, reason
-        if not self.move_to_pose(view, stop):
+        if not self.move_to_pose(view, stop, tool=True):
             return False, '관측 자세로 못 갔다(IK 실패 또는 중단)'
         limit = self.sim_now() + self._placement_timeout
         reason = '검출 없음'
@@ -1717,7 +1733,7 @@ class ArmNode(Node):
             if view_pose is None:
                 return '', TagRead.STATUS_UNREADABLE
             requested_at = self.sim_now()
-            if not self.move_to_pose(view_pose, stop):
+            if not self.move_to_pose(view_pose, stop, tool=True):
                 self.get_logger().warn(f'{zone_id}/tag 를 보는 자세로 못 갔다.')
                 return '', TagRead.STATUS_UNREADABLE
         # `sim` 은 **팔을 움직이지 않는다.** 스테이지가 AMR 위치·yaw 로 판정해 내는 값을 기다릴 뿐이다.

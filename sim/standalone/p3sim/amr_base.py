@@ -570,13 +570,31 @@ def add_lidar(stage, root, graph_path, mount=LIDAR_MOUNT_LOCAL, config=LIDAR_CON
     return str(prim.GetPath())
 
 
-#: 합본 손 카메라(9/23, 데이터비전). 받침대 UR5 는 `ur5_cell.add_camera_and_tf` 가 달았고 합본에는 카메라가 없었다.
-#: 손목(`TCP_PARENT_LINK`, = tool0) 아래에 단다. 자세 규약은 받침대와 같다: USD 카메라는 -Z 를 보므로
-#: x 축으로 180° 돌려 시선을 공구 +Z 에 맞추고, optical(REP 103) 은 거기서 다시 x 로 180° 다.
-#: D455 자산이 승격되면(#506) 그 카메라로 바꾼다. 지금은 기본 USD Camera 다.
-HAND_CAMERA_NAME = "hand_camera"
-HAND_CAMERA_QUAT = (0.0, 1.0, 0.0, 0.0)       # wxyz, 손목 기준
+#: 합본 손 카메라·흡착 그리퍼(9/23, 데이터비전). 받침대 UR5 는 `ur5_cell.add_camera_and_tf` 가 카메라를 달았고
+#: 합본에는 없었다. 세준 자산(#506, `sim/assets/amr_gripper/short_gripper.usd`)을 손목 아래에 reference 하고 그 안의
+#: D455 컬러 카메라로 낸다. 값은 오프라인(usd-core)으로 잰 것이다 — sim/assets/amr_gripper/README.md.
+GRIPPER_USD = "short_gripper.usd"
+#: 자산 안에서 붙일 프림(defaultPrim `/World` 에는 수집 때의 평행이동이 있어 그 아래를 직접 가리킨다).
+GRIPPER_ASSET_PRIM = "/World/short_gripper_01"
+#: 손목 프레임과 같은 자산 프레임. `AssemblerFixedJoint` 가 wrist_3 ↔ 이 프레임을 로컬 항등으로 묶는다.
+GRIPPER_ATTACH_FRAME = "attach_frame"
+#: 손목 기준 흡착점(`suction_cup`, SurfaceGripper 부착점). 자산이 바뀌면 다시 잰다.
+GRIPPER_TCP_OFFSET = (0.0, 0.0, 0.1555)
+#: 자산 안 컬러 카메라(손목 기준 (-0.0115, 0.07, 0.0355) m, 시선 = 공구 +Z, 수평 화각 90.5°).
+GRIPPER_COLOR_CAMERA = "suction_cup/realsense_d455/RSD455/Camera_OmniVision_OV9782_Color"
+#: 붙일 때 끄는 조인트(body0 이 이 장면에 없는 경로다)와 흡착 프림(흡착은 기존 가상 흡착이 한다).
+GRIPPER_JOINTS_OFF = ("attach_frame/AssemblerFixedJoint", "suction_cup/Suction_Joint")
+GRIPPER_PRIMS_OFF = ("SurfaceGripper",)
+GRIPPER_NAME = "short_gripper"
+#: optical(REP 103) = USD 카메라를 x 로 180° 돌린 것. 받침대 카메라와 같은 규약이다.
 HAND_CAMERA_OPTICAL_QUAT = (0.0, 1.0, 0.0, 0.0)
+
+
+def gripper_usd_path():
+    """저장소 안 자산 경로(sim/assets/amr_gripper/short_gripper.usd)."""
+    from pathlib import Path
+
+    return str(Path(__file__).resolve().parents[2] / "assets" / "amr_gripper" / GRIPPER_USD)
 
 
 def hand_camera_frames(namespace="/amr_1"):
@@ -585,30 +603,56 @@ def hand_camera_frames(namespace="/amr_1"):
     return f"{ns}/{TCP_PARENT_LINK}", f"{ns}/hand_camera_optical"
 
 
-def add_hand_camera(stage, root, graph_path, render_hz, offset, focal_mm, resolution, max_hz, namespace="/amr_1",
+def add_hand_camera(stage, root, graph_path, render_hz, resolution, max_hz, namespace="/amr_1", usd_path=None,
                     log=print):
-    """합본 손목에 컬러 카메라를 달고 `/<ns>/hand_camera/image_raw`·`camera_info` 를 낸다(계약 2.1).
+    """합본 손목에 흡착 그리퍼+D455 자산을 붙이고 컬러 카메라로 `/<ns>/hand_camera/image_raw`·`camera_info` 를 낸다.
 
+    - 자산의 `attach_frame` 이 손목과 겹치도록 reference 프림에 그 역변환을 준다.
+    - 강체·조인트·SurfaceGripper·충돌은 끈다. 지금은 겉모양·카메라·TCP 만이다(진짜 흡착은 다음 단계).
     반환은 optical 프림 경로 — `publish_tf(extra_dynamic=...)` 로 손목과 같이 움직이는 TF 를 낸다.
-    Isaac 이 있어야 돈다. **L3 미실행.** 렌더 비용(rtf)은 L3 에서 켜기 전·후로 잰다.
+    Isaac 이 있어야 돈다. **L3 미실행.**
     """
     import omni.graph.core as og
     import usdrt
-    from pxr import Gf, Sdf, Usd, UsdGeom
+    from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics
 
     from . import sensors as S
 
+    usd_path = usd_path or gripper_usd_path()
     wrist = next((p for p in Usd.PrimRange(stage.GetPrimAtPath(root)) if p.GetName() == TCP_PARENT_LINK), None)
     if wrist is None:
         raise RuntimeError(f"{TCP_PARENT_LINK} not found under {root}")
     if wrist.IsInstanceProxy():
-        raise RuntimeError(f"{wrist.GetPath()} is an instance proxy; cannot add the hand camera")
-    camera = UsdGeom.Camera.Define(stage, wrist.GetPath().AppendChild(HAND_CAMERA_NAME))
-    xform = UsdGeom.Xformable(camera)
-    xform.AddTranslateOp().Set(Gf.Vec3d(*map(float, offset)))
-    xform.AddOrientOp().Set(Gf.Quatf(*map(float, HAND_CAMERA_QUAT)))
-    camera.CreateFocalLengthAttr(float(focal_mm))
-    camera.CreateClippingRangeAttr(Gf.Vec2f(0.01, 10.0))
+        raise RuntimeError(f"{wrist.GetPath()} is an instance proxy; cannot add the gripper")
+    gripper = stage.DefinePrim(wrist.GetPath().AppendChild(GRIPPER_NAME), "Xform")
+    gripper.GetReferences().AddReference(usd_path, Sdf.Path(GRIPPER_ASSET_PRIM))
+    attach = gripper.GetPrimAtPath(GRIPPER_ATTACH_FRAME)
+    if not attach.IsValid():
+        raise RuntimeError(f"{usd_path}: {GRIPPER_ASSET_PRIM}/{GRIPPER_ATTACH_FRAME} not found")
+    # 자산 루트 기준 attach_frame 자세의 역을 reference 프림에 준다 → 손목 == attach_frame.
+    attach_local = UsdGeom.Xformable(attach).GetLocalTransformation()
+    xform = UsdGeom.Xformable(gripper)
+    xform.ClearXformOpOrder()
+    xform.AddTransformOp().Set(attach_local.GetInverse())
+    # 팔 링크 아래 강체를 중첩하지 않는다. 조인트·흡착 프림은 끄고, 충돌은 전부 끈다(visual).
+    gripper.CreateAttribute("physics:rigidBodyEnabled", Sdf.ValueTypeNames.Bool).Set(False)
+    for name in GRIPPER_JOINTS_OFF:
+        joint = gripper.GetPrimAtPath(name)
+        if joint.IsValid():
+            joint.CreateAttribute("physics:jointEnabled", Sdf.ValueTypeNames.Bool).Set(False)
+    for name in GRIPPER_PRIMS_OFF:
+        prim = gripper.GetPrimAtPath(name)
+        if prim.IsValid():
+            prim.SetActive(False)
+    colliders = 0
+    for prim in Usd.PrimRange(gripper):
+        if prim.HasAPI(UsdPhysics.CollisionAPI):
+            prim.CreateAttribute("physics:collisionEnabled", Sdf.ValueTypeNames.Bool).Set(False)
+            colliders += 1
+
+    camera = gripper.GetPrimAtPath(GRIPPER_COLOR_CAMERA)
+    if not camera.IsValid() or not camera.IsA(UsdGeom.Camera):
+        raise RuntimeError(f"{usd_path}: colour camera {GRIPPER_COLOR_CAMERA} not found")
     optical = UsdGeom.Xform.Define(stage, camera.GetPath().AppendChild("optical"))
     optical.AddOrientOp().Set(Gf.Quatf(*map(float, HAND_CAMERA_OPTICAL_QUAT)))
     _tool, optical_frame = hand_camera_frames(namespace)
@@ -652,9 +696,12 @@ def add_hand_camera(stage, root, graph_path, render_hz, offset, focal_mm, resolu
             ],
         },
     )
-    log(f"amr hand_camera prim={camera.GetPath()} offset_tool={tuple(offset)} focal_mm={focal_mm} "
-        f"resolution={width}x{height} rate={S.published_rate(render_hz, skip):.1f}Hz(skip {skip}) "
-        f"topics=/{ns}/hand_camera/image_raw,camera_info frame={optical_frame} parent_link={wrist.GetPath()}")
+    log(f"amr gripper reference={usd_path}:{GRIPPER_ASSET_PRIM} prim={gripper.GetPath()} "
+        f"tcp_offset={GRIPPER_TCP_OFFSET} rigid_body=off joints_off={list(GRIPPER_JOINTS_OFF)} "
+        f"surface_gripper=off colliders_off={colliders}")
+    log(f"amr hand_camera prim={camera.GetPath()} resolution={width}x{height} "
+        f"rate={S.published_rate(render_hz, skip):.1f}Hz(skip {skip}) "
+        f"topics=/{ns}/hand_camera/image_raw,camera_info frame={optical_frame}")
     return str(optical.GetPath())
 
 

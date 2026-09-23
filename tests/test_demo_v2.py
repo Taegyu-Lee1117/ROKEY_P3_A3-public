@@ -227,6 +227,16 @@ class EmptyWorldProfileTests(unittest.TestCase):
         self.assertNotIn('--amr-hand-camera', pedestal.stdout)    # 받침대 UR5 는 자기 카메라가 있다
         self.assertNotIn('--amr-hand-camera', without.stdout)
 
+    def test_camera_view_window_is_opt_in_and_off_when_headless(self):
+        env = {**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_CAMERA_POUCHES': '1', 'P3_CAMERA_VIEW': '1',
+               'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'}
+        shown = run('env', env=env).stdout
+        self.assertIn('P3_CAMERA_VIEW       1', shown)
+        headless = run('env', env={**env, 'P3_HEADLESS': '1'}).stdout
+        self.assertIn('P3_CAMERA_VIEW       0', headless)
+        default = run('env', env={**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'})
+        self.assertIn('P3_CAMERA_VIEW       0', default.stdout)
+
     def test_each_world_waits_for_its_own_ready_line(self):
         """빈월드는 `stage ready` 를 기다린다. PLAY 는 스폰·센서가 붙기 전에 나온다(시뮬 9/21)."""
         shown = run('env', env={**REQUIRED, 'P3_WORLD': 'emptyworld',

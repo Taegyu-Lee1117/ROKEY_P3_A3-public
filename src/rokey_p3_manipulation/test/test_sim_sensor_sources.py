@@ -49,7 +49,7 @@ class Scan:
         self.clock = 100.0
         self.moved = []                   # move_to_pose 호출 기록
         node.sim_now = lambda: self.clock
-        node.move_to_pose = lambda pose, stop: (self.moved.append(pose), True)[1]
+        node.move_to_pose = lambda pose, stop, tool=False: (self.moved.append(pose), True)[1]
         node.tag_view_pose = lambda zone: None    # camera 경로는 여기서 막힌다
         node.wait = lambda seconds, stop: setattr(self, 'clock', self.clock + seconds)
         self.node = node
