@@ -65,3 +65,26 @@
 - 원문의 yaw 줄에 "옆걸음" 거리가 같이 나온다. exp A 가 제자리 회전 대신 옆걸음을 섞어 정렬하는 것으로 보인다(**해석**, 커밋 내용은 확인하지 않았다).
 - **골든-4 승격 조건**이다. 작전이다. 같은 SHA 로 `ord-0001` 을 재확인한다. bed_a1 이다. 04:14:15 에 시작했다. master02 1바퀴도 돈다. 결과 대기다.
 
+## D — 주문 10건 재실행, `50b658a` master02 — **불통과 7/10**(A 5/10 에서 개선)
+
+원문: #240 [5802751527](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5802751527)(마클2 05:5x). `50b658a` = 골든-4 `aca8840` + 도크 복귀 우선. 도구 `b1f018b`. 04:39 기동, boot 통과.
+
+| 항목 | 값 |
+| --- | --- |
+| 결과 | **7/10 DELIVERED** |
+| 배송된 주문 | `ord-0001` · `0002`(긴급) · `0004` · `0005` · `0006` · `0007`(**병실 묶음 3/3**) · `0008` — 배송 sim 152–363 s |
+| 못 간 주문 | `ord-0003` held `transit_not_arrived`(fleet `GoToZone bed_a3 실패: nav2_status_6`) · `ord-0009`·`0010` aborted `pool_exhausted` |
+| touch | **ArmRiser 0**(A 는 57) · /Amr/ touch 2 = base `mesh_5`·`mesh_0` ↔ `SM_BedSideTable_01b2_04`(D5 협탁), 최대 impulse 233.33 |
+| rtf | 0.379 |
+| 요약 · 녹화 · SHA256SUMS | `~/markle_tmp/m2-hf-ten-50b658a/orders/summary.md` · `clip-1.mkv` 409,645,983 B `f5ffc1f19fa78e47…` · `8d07666f39c9` |
+| 판정 단계 | **L3 관측(불통과)** |
+
+| 구분 | 내용 |
+| --- | --- |
+| 관측 — 재실행 | 한 스테이지에서 **연속 배송 7건**, 긴급 1건과 병실 묶음(3건)을 포함한다. A(`138cbac`)의 ArmRiser ↔ D3 협탁 접촉 57 은 0 이 됐다 |
+| 관측 — `ord-0003` | bed_a3 로 가는 `GoToZone` 이 `nav2_status_6` 으로 실패 → `transit_not_arrived` |
+| 관측 — `ord-0009`·`0010` | 어댑터 줄: `Dispense v2-07-single ord-0009: 거부 message 'pool_exhausted' 는 계약 2.1 의 ('belt_occupied', 'unknown_order', 'not_ready') 밖` |
+| 관측 — 접촉 | 합본 base 가 D5 협탁에 2줄 닿았다 |
+| 해석(작전) | ① `ord-0003` 실패는 **옮긴 접근점**(골든-4 의 접근점 회전) 자리에서 Nav2 가 못 간 것이다 ② 봉투 풀 소진은 스테이지 봉투 풀이 10건을 못 채운 것이고, `pool_exhausted` 는 **계약 2.1 거부 사유 목록 밖**이다 ③ 큐 막힘은 이번엔 `pool_exhausted` 2건뿐이다(A 의 `AT_HOME` 막힘은 도크 복귀 우선으로 사라졌다) |
+| 남은 것 | bed_a3 접근점 · D5 협탁 접촉 · 봉투 풀 크기 / 계약 사유 — 카드 배정(작전) |
+
