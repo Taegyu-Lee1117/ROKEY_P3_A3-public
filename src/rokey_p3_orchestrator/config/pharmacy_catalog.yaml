@@ -1,0 +1,36 @@
+# 약 DB 시드. QR·DB·카메라 계약(docs/architecture/qr-db-camera-contract-v1.md) 2절.
+# orchestrator 가 시작할 때 이 파일과 dispenser.yaml·order_pool.yaml 을 읽어 sqlite 표를 채운다.
+# 값은 전부 합성 데이터다. 실제 약품 정보가 아니다.
+#
+# containers 의 로트가 dispenser.yaml 에 있으면 약품·유통기한·수량·위치는 dispenser.yaml 이 정한다.
+# 여기에는 cn- ID 와 입고일만 적는다. 두 곳에 같은 값을 적지 않는다.
+# dispenser.yaml 에 없는 약통(회수품 등)만 item_id·expiry·count·location·status 를 여기 적는다.
+
+version: 1
+
+# 만료 판정 기준일. 벽시계를 쓰지 않는다. 노드 파라미터 today 가 있으면 그 값이 이긴다.
+today: "2026-09-23"
+
+drugs:
+  drug-amox: {name: 아목시실린 캡슐, ingredient: amoxicillin, strength: 500 mg, form: capsule,
+              storage: 실온 1-30 °C, high_risk: false}
+  drug-ibu: {name: 이부프로펜 정, ingredient: ibuprofen, strength: 200 mg, form: tablet,
+             storage: 실온 1-30 °C, high_risk: false}
+
+containers:
+  - {container_id: cn-0001, lot_id: lot-amox-01, received: "2026-03-02"}
+  - {container_id: cn-0002, lot_id: lot-amox-02, received: "2026-06-01"}
+  - {container_id: cn-0003, lot_id: lot-ibu-01, received: "2026-03-02"}
+  - {container_id: cn-0004, lot_id: lot-ibu-02, received: "2026-06-01"}
+  - {container_id: cn-0005, lot_id: lot-amox-03, received: "2026-09-01"}
+  - {container_id: cn-0006, lot_id: lot-amox-04, received: "2026-09-01"}
+  - {container_id: cn-0007, lot_id: lot-ibu-03, received: "2026-09-01"}
+  - {container_id: cn-0008, lot_id: lot-ibu-04, received: "2026-09-01"}
+  # 장착 거부 시험용. dispenser.yaml 에 없고, 유통기한이 지났다.
+  - {container_id: cn-0009, lot_id: lot-amox-00, received: "2025-01-10", item_id: drug-amox,
+     expiry: "2026-06-30", count: 5, location: quarantine, status: standby}
+
+# 모듈 = 사각 알약통(계약 1절). 어느 흐름에서 쓰는지는 아직 정하지 않았다.
+modules:
+  - {module_id: md-0001, item_id: drug-amox, count: 7, source_container: cn-0001, location: pharmacy}
+  - {module_id: md-0002, item_id: drug-ibu, count: 7, source_container: cn-0003, location: pharmacy}

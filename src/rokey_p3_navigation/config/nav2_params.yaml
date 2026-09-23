@@ -88,14 +88,16 @@ controller_server:
       yaw_goal_tolerance: 0.2
     FollowPath:
       plugin: "dwb_core::DWBLocalPlanner"
-      # 전방향 베이스라 vy 도 뽑는다. 속도·가속도는 test_amr 구성과 같다.
-      min_vel_x: -0.5
-      max_vel_x: 0.5
-      min_vel_y: -0.5
-      max_vel_y: 0.5
-      max_vel_theta: 1.0
+      # 전방향 베이스라 vy 도 뽑는다. 가속도는 test_amr 구성과 같다.
+      # 속도는 0.5 → 1.0 m/s(재범 9/23 "AMR 합본이 너무 느리다"). Ridgeback 제조사 최고 1.1 m/s 아래로 잡았다.
+      # 이 장면에서 실제로 그 속도가 나는지는 L3 에서 odom 으로 잰다(미확인). 가속 상한은 그대로 둔다(상판 봉투).
+      min_vel_x: -1.0
+      max_vel_x: 1.0
+      min_vel_y: -1.0
+      max_vel_y: 1.0
+      max_vel_theta: 1.5
       min_speed_xy: 0.0
-      max_speed_xy: 0.5
+      max_speed_xy: 1.0
       min_speed_theta: 0.0
       acc_lim_x: 1.0
       acc_lim_y: 1.0
@@ -136,7 +138,13 @@ local_costmap:
       resolution: 0.05
       # Ridgeback 베이스 1.10 x 0.90 m. 수납한 팔·상판·적재물은 아직 넣지 않았다(RFC 0001 4절).
       footprint: "[[0.55, 0.45], [0.55, -0.45], [-0.55, -0.45], [-0.55, 0.45]]"
-      plugins: ["obstacle_layer", "inflation_layer"]
+      # static_layer 를 더한다(병원 L3 4·5회차 9/23). 라이다는 앞 범퍼에 있고 스캔 뒤쪽 반은 몸체에 가려,
+      # 로컬 costmap 이 스캔만 쓰면 옆·뒤의 문짝·몰딩이 없다. controller·recovery 가 그 빈칸으로 몸체와
+      # 트레이를 밀어 넣었다(4회차 몰딩 z 0.157, 5회차 C2 문짝 끝 — 둘 다 지도에는 있었다).
+      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+      static_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_subscribe_transient_local: true
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: true

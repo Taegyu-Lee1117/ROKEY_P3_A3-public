@@ -6,7 +6,9 @@
 **9/23: `hospital.{pgm,yaml}`이 들어왔다.** Isaac PhysX 점유 지도와는 **대조하지 않았다.**
 병원 주행 씬(`sim/scenes/hospital_navigationv1.usda`)의 USD 렌더 기하에서 `sim/standalone/usd_occupancy_map.py`로 만들었다.
 Isaac 없이, 0.05 m, z 0.10–1.80 m 띠다. 원본 sha256은 yaml 머리에 있다.
-충돌이 꺼진 visual도 막힌 칸이다. 문짝은 USD에 저작된 자세 그대로다. 다시 만드는 법은 [병원 주행 런북](../../../../docs/runbooks/hospital-nav-l3.md) 5절.
+충돌이 꺼진 visual도 막힌 칸이다. #523 씬(9/23)부터 병실 문짝이 없다.
+씬의 `gripper`·`PouchPool` 은 `--skip` 으로 지도에서 뺐다.
+다시 만드는 법은 [병원 주행 런북](../../../../docs/runbooks/hospital-nav-l3.md) 5절이다.
 waypoints 백엔드의 경로(`routes.hospital.yaml`)도 이 지도 위에서 계산했다
 ([일정 9/17](../../../../docs/planning/schedule.md), [시나리오 단계 2](../../../../docs/planning/scenario.md#단계-2-자율-이송-조제실--병동)).
 
@@ -17,3 +19,6 @@ waypoints 백엔드의 경로(`routes.hospital.yaml`)도 이 지도 위에서 �
   이 값이 어긋나면 `zones.yaml` 의 좌표가 전부 어긋난다.
 - `resolution` 은 costmap 설정(`nav2_params.yaml` 의 0.05 m)과 맞춘다.
 - 조제실 앞 적재 위치, 대기 도크, 복도, 병동이 한 장에 들어가야 한다.
+
+**`hospital_scan.{pgm,yaml}`(9/23)**: 병원 L3 2회차에서 AMCL 이 0.31 m 어긋났다. 합본 라이다(#503) 스캔 높이는 0.256 m 다. 같은 씬을 라이다 높이 띠(z 0.18–0.32)만 투영한 지도다. 전 높이 지도에는 탁자·데스크 윗면이 있고 스캔에는 없다. Nav2 를 돌릴 때 `map:=` 로 준다.
+waypoints 경로(`routes.hospital.yaml`)는 계속 전 높이 지도 `hospital.yaml` 로 계산한다. 몸체·팔이 윗면에 닿지 않게 하려는 것이다.

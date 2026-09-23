@@ -33,6 +33,13 @@ stub_sim 의 /pharmacy/dispense·/sim/reset·/pharmacy/belt 를 끄고 isaac_ada
 시뮬 센서(K4·K5)는 sim_pouches·sim_tag_reads 로 켜고, 팔이 그것을 보게 하려면
 pouch_source·scan_tag_source 를 sim 으로 준다. 네 인자는 한 묶음이라 어긋나면 멈춘다
 (아래 sim_sensor_problem). 그 셋은 launch 가 정본이라 ur5_arm_params_file 보다 우선한다.
+
+카메라 인식(실물 pouch_detector: color 검출 + QR)은 use_pouch_detector 로 켠다. 기본은 꺼짐이다.
+같은 계약 토픽(hand_camera/*)을 내는 stub_detector 와 같이 켜면 멈춘다(아래 detector_problem).
+거리 인자 둘은 현장값이다. 둘 다 0 이면 검출 자세가 0 이라 팔이 그 검출로 집지 않는다.
+
+    ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_detector:=false use_pouch_detector:=true \\
+        detector_pouch_distance_m:=0.25
 """
 
 from launch import LaunchDescription
@@ -106,10 +113,19 @@ def sim_sensor_problem(values):
     return '시뮬 센서 묶음이 어긋났다: ' + ', '.join(wrong) + '.'
 
 
+def detector_problem(values):
+    """손 카메라 계약 토픽(`hand_camera/tag_reads`·`pouches`)의 작성자가 둘이면 사유, 아니면 None."""
+    if _is_true(values.get('use_pouch_detector')) and _is_true(values.get('use_stub_detector')):
+        return ('use_pouch_detector 와 use_stub_detector 가 같이 켜져 있다. 둘 다 hand_camera/tag_reads·pouches 를 '
+                '낸다(작성자 둘). 카메라 인식이면 use_stub_detector:=false 로 준다.')
+    return None
+
+
 def _refuse_broken_ur5_arm_bundle(context):
     """노드보다 앞에서 돈다. 묶음이 어긋나면 아무것도 띄우지 않고 멈춘다."""
     for problem in (ur5_arm_problem(context.launch_configurations),
-                    sim_sensor_problem(context.launch_configurations)):
+                    sim_sensor_problem(context.launch_configurations),
+                    detector_problem(context.launch_configurations)):
         if problem is not None:
             raise RuntimeError(problem)
     return []
@@ -210,6 +226,26 @@ def generate_launch_description():
         description='isaac_adapter 가 그리퍼 GripperState·GripperCommand(계약 11.6)를 Isaac JSON 과 옮긴다. '
                     '스테이지를 --gripper-command-seq 로 띄울 때 true'))
 
+    arguments.append(DeclareLaunchArgument(
+        'use_pouch_detector', default_value='false',
+        description='실물 pouch_detector(color 검출 + QR)를 띄운다. use_stub_detector 와 같이 켜지 않는다'))
+    arguments.append(DeclareLaunchArgument(
+        'detector_pouch_width_m', default_value='0.0',
+        description='pouch_detector 의 봉투 실제 폭, m. 현장값(0 = 안 씀)'))
+    arguments.append(DeclareLaunchArgument(
+        'belt_view_frame', default_value='pharmacy/belt_end',
+        description='UR5 팔이 벨트 픽 전에 손 카메라로 내려다볼 프레임(+z 위). belt_view_standoff_m 이 0 이면 안 쓴다'))
+    arguments.append(DeclareLaunchArgument(
+        'belt_view_standoff_m', default_value='0.0',
+        description='벨트 관측 자세의 카메라-프레임 거리, m. 0 = 끔(지금 동작). pouch_source:=camera 일 때만 쓴다. '
+                    '**이 인자가 params 파일보다 우선한다**'))
+    arguments.append(DeclareLaunchArgument(
+        'belt_view_offset_m', default_value='0.0',
+        description='벨트 관측점을 belt_view_frame 의 x(진행 방향)로 옮긴다, m. 음수 = 상류'))
+    arguments.append(DeclareLaunchArgument(
+        'detector_pouch_distance_m', default_value='0.0',
+        description='pouch_detector 의 카메라-봉투 고정 거리, m. 현장값(0 = 안 씀)'))
+
     sim_time = [{'use_sim_time': True}]
     use_isaac_adapter = LaunchConfiguration('use_isaac_adapter')
     stub_sim_serves = ParameterValue(NotSubstitution(use_isaac_adapter), value_type=bool)
@@ -283,8 +319,20 @@ def generate_launch_description():
                  'pouch_source': ParameterValue(LaunchConfiguration('pouch_source'), value_type=str),
                  'scan_tag_source': ParameterValue(LaunchConfiguration('scan_tag_source'), value_type=str),
                  'deck_pick_from_frame': ParameterValue(LaunchConfiguration('deck_pick_from_frame'),
-                                                        value_type=bool)}],
+                                                        value_type=bool),
+                 'belt_view_frame': ParameterValue(LaunchConfiguration('belt_view_frame'), value_type=str),
+                 'belt_view_standoff_m': ParameterValue(LaunchConfiguration('belt_view_standoff_m'),
+                                                        value_type=float),
+                 'belt_view_offset_m': ParameterValue(LaunchConfiguration('belt_view_offset_m'), value_type=float)}],
              output='screen', condition=IfCondition(LaunchConfiguration('use_ur5_arm'))),
         Node(package='rokey_p3_bringup', executable='stub_detector', name='stub_detector',
              parameters=sim_time + [pool], output='screen', condition=stub['use_stub_detector']),
+        Node(package='rokey_p3_perception', executable='pouch_detector', name='pouch_detector',
+             parameters=sim_time + [{
+                 'robot_id': 'amr_1',
+                 'detector': 'color',
+                 'pouch_width_m': ParameterValue(LaunchConfiguration('detector_pouch_width_m'), value_type=float),
+                 'pouch_distance_m': ParameterValue(LaunchConfiguration('detector_pouch_distance_m'),
+                                                    value_type=float)}],
+             output='screen', condition=IfCondition(LaunchConfiguration('use_pouch_detector'))),
     ])
