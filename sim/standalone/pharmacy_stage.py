@@ -78,6 +78,10 @@ HOSPITAL_PARKING = (-8.5, 7.0)
 HOSPITAL_ON_BELT_HEIGHT = 0.10
 #: at_end 시한 메모(로그만). 잰 운반 시간 34.58 s, 오케스트레이터 belt_timeout_s 60 과 같게 둔다.
 HOSPITAL_AT_END_TIMEOUT_S = 60.0
+#: 병원 끝 롤러 도착 구역: 봉투 앞 끝이 출구 가장자리에서 이 거리 안(m). 작전 결정 9/23: 끝 롤러 표면 속도를 0 으로
+#: 두어(hospital_conveyor_surfaces.json `_terminal`) 봉투가 롤러 위 조금 안쪽에 선다.
+#: 0.03 이면 그 자리를 도착으로 못 본다.
+HOSPITAL_TERMINAL_EDGE_MARGIN = 0.15
 
 # Room layout: p3sim/layout.py default_layout() (scenario.md 1 and the concept image). The belt starts at the
 # dispenser outlet on its +x face and runs +x through the wall opening to the loading spot in the corridor.
@@ -94,7 +98,7 @@ DEFAULT_POUCH_SIZE = (0.10, 0.07, 0.01)
 VERIFIED_RAIL_DRIVE = [1e5, 1e4, 5e4]
 #: 병원 주행에서 끄는 복도 카트(씬 기준 상대 경로). 지도 생성의 --skip 과 같은 프림이다.
 #: --pouch-at-end: 봉투 앞 가장자리와 출구 사이(m). 탐침 02 에서 봉투가 선 자리(edge_gap 0.023, #240 5790540704)에
-#: 맞춘다. 끝 구역 판정(edge_margin 0.03) 안이어야 POUCH_AT_END 가 난다 — 0.05 였던 S3·S4 1회차(bb3ac33)는 안 났다.
+#: 맞춘다. 끝 구역 판정(edge_margin, 지금 HOSPITAL_TERMINAL_EDGE_MARGIN 0.15) 안이어야 POUCH_AT_END 가 난다.
 POUCH_AT_END_BACKOFF = 0.02
 HOSPITAL_CORRIDOR_CART = "Environment/hospital/SM_SupplyCart_02a_28"
 
@@ -1549,6 +1553,7 @@ def run(args):
                                            settle_speed=args.settle_speed, settle_time_s=args.settle_time_s,
                                            at_end_timeout_s=HOSPITAL_AT_END_TIMEOUT_S,
                                            on_belt_height=HOSPITAL_ON_BELT_HEIGHT,
+                                           edge_margin=HOSPITAL_TERMINAL_EDGE_MARGIN,
                                            fail_closed=args.belt_fail_closed, z_band="span")
             spawn_on_belt = model.on_belt(beltlib.route_point(hconv.SPAWN))
             log(f"hospital belt_model tracks={len(route_tracks)} terminal={terminal} "

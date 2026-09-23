@@ -1,6 +1,7 @@
 {
  "_source": "master02 ~/markle_tmp/m2-hospital-conveyor-probe-06/conveyor-observations.jsonl (실습38 probe06, 씬을 루트로 연 회차, 봉투가 움직이던 sim_s 11.25 한 줄). 맥마클2 추출 json sha256 363dd0faca0aa1db96921e7c7fe39e96aded8d274846596af16becfefc3e20ad. 값은 그 줄의 physxSurfaceVelocity:surfaceVelocity / surfaceAngularVelocity 원문(로컬 축). 측정값을 옮긴 것이고 설계값이 아니다.",
  "_why": "참조로 불러온 씬 아래에서는 컨베이어 OmniGraph 가 돌지 않아 선속도가 0 이었다(9/23 참조 탐침 01, #240). HospitalConveyorProbe 의 surface_velocities 로 직접 쓴다.",
+ "_terminal": "작전 결정 9/23: 끝 롤러 ConveyorTrack_02/Rollers_01 만 표면 속도 0 이다(측정값 (-0.5,0,0) 에서 바꿈). 39fc30b 회차에서 끝 롤러가 봉투를 출구 밖으로 밀었다(stop_belt y 5.0445 → pouch_left_belt y 4.9409). 봉투는 앞 트랙이 밀어 끝 롤러 위에 올라가 서고, 도착은 끝 롤러 위 + settle_time 정지로 본다(edge_margin 0.15).",
  "surface_velocities": {
   "/World/Conveyor/ConveyorTrack/Rollers": {
    "linear": [
@@ -40,7 +41,7 @@
   },
   "/World/Conveyor/ConveyorTrack_02/Rollers_01": {
    "linear": [
-    -0.5,
+    0,
     0,
     0
    ],

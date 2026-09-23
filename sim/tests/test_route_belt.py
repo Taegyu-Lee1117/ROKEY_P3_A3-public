@@ -110,30 +110,22 @@ class RouteObserveTests(unittest.TestCase):
         self.assertEqual([belt.POUCH_AT_END], events)
         self.assertEqual({"occupied": True, "at_end": True, "order_id": "order-1"}, m.state())
 
-    def test_at_end_without_slowing_when_the_rollers_keep_pushing(self):
-        """병원 씬 컨베이어는 세우지 않아 끝 롤러가 계속 민다(4ef1cb4).
-
-        끝 구역에 settle_time 머물면 속도와 무관하게 도착이다.
-        """
+    def test_moving_pouch_in_the_end_zone_is_not_at_end(self):
+        """도착은 끝 롤러 위 + settle_time 정지다(작전 9/23). 끝 구역이어도 움직이면 아니다."""
         m = self.accepted()
-        _events, notes = m.observe(at(1.85, -2.255), 0.2, 8.0)
-        self.assertEqual(["stop_belt"], notes)
-        self.assertEqual(([], []), m.observe(at(1.85, -2.255), 0.15, 8.1))        # 아직 settle_time 전
-        events, _notes = m.observe(at(1.85, -2.255), 0.15, 8.4)
-        self.assertEqual([belt.POUCH_AT_END], events)
+        m.observe(at(1.85, -2.255), 0.2, 8.0)
+        self.assertEqual(([], []), m.observe(at(1.85, -2.255), 0.15, 9.0))
+        self.assertFalse(m.at_end)
 
     def test_leaving_the_end_zone_restarts_the_settle_timer(self):
         m = self.accepted()
-        m.observe(at(1.85, -2.255), 0.2, 8.0)                                     # 끝 구역, 타이머 시작
-        self.assertEqual(([], []), m.observe(at(1.85, -2.0), 0.2, 8.2))          # 구역 밖(롤러 위, 아직 안쪽)
-        self.assertEqual(([], []), m.observe(at(1.85, -2.255), 0.2, 8.3))        # 다시 시작
-        self.assertEqual(([], []), m.observe(at(1.85, -2.255), 0.2, 8.5))        # 0.2 s 만 지났다
-        events, _notes = m.observe(at(1.85, -2.255), 0.2, 8.65)
+        m.observe(at(1.85, -2.255), 0.2, 8.0)                                     # stop_belt
+        m.observe(at(1.85, -2.255), 0.0, 8.1)                                     # 정지, 타이머 시작
+        self.assertEqual(([], []), m.observe(at(1.85, -2.0), 0.0, 8.3))          # 구역 밖
+        self.assertEqual(([], []), m.observe(at(1.85, -2.255), 0.0, 8.35))       # 다시 시작
+        self.assertEqual(([], []), m.observe(at(1.85, -2.255), 0.0, 8.6))        # 0.25 s 만 지났다
+        events, _notes = m.observe(at(1.85, -2.255), 0.0, 8.7)
         self.assertEqual([belt.POUCH_AT_END], events)
-
-    def test_straight_belt_still_needs_the_pouch_to_slow(self):
-        self.assertTrue(belt.BeltModel.settle_on_speed)
-        self.assertFalse(belt.RouteBeltModel.settle_on_speed)
 
     def test_fell_frees_the_belt(self):
         m = self.accepted()

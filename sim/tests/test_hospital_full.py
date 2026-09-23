@@ -525,3 +525,23 @@ class ConveyorUsdTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TerminalRollerStops(unittest.TestCase):
+    """작전 결정 9/23(39fc30b 회차: 끝 롤러가 봉투를 출구 밖으로 밀었다): 끝 롤러만 표면 속도 0, 도착 구역 0.15 m."""
+
+    def test_only_the_terminal_roller_is_still(self):
+        import json
+
+        data = json.loads((STANDALONE / "p3sim" / "hospital_conveyor_surfaces.json").read_text(encoding="utf-8"))
+        surfaces = data["surface_velocities"]
+        terminal = "/World/Conveyor/ConveyorTrack_02/Rollers_01"
+        self.assertEqual(surfaces[terminal]["linear"], [0, 0, 0])
+        moving = [body for body, v in surfaces.items() if body != terminal and any(v["linear"] + v["angular"])]
+        self.assertTrue(moving)                                   # 나머지 트랙은 그대로 민다
+        self.assertIn("_terminal", data)
+
+    def test_stage_uses_the_wider_end_zone(self):
+        source = (STANDALONE / "pharmacy_stage.py").read_text(encoding="utf-8")
+        self.assertIn("HOSPITAL_TERMINAL_EDGE_MARGIN = 0.15", source)
+        self.assertIn("edge_margin=HOSPITAL_TERMINAL_EDGE_MARGIN", source)

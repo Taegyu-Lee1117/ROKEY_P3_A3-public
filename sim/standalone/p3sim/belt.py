@@ -73,9 +73,6 @@ class BeltModel:
     Geometry is in the belt frame: the belt top surface spans along 0..length, lateral +-width/2, and its top is
     at up = 0 (start_xyz is the top-surface point at the start). The end zone is the last end_zone_length."""
 
-    #: 도착(POUCH_AT_END)에 "느려짐(speed <= settle_speed)"까지 요구하나. 벨트를 멈추는 모델은 그렇다.
-    settle_on_speed = True
-
     #: The stage samples the belt speed mid-belt (speed_sample_due on frame[0]); RouteBeltModel has no such axis.
     speed_sampling = True
 
@@ -171,7 +168,7 @@ class BeltModel:
             self.running = False
             notes.append("stop_belt")
         if not self.running and not self.at_end and self.in_end_zone(frame_point):
-            if not self.settle_on_speed or (speed is not None and speed <= self.settle_speed):
+            if speed is not None and speed <= self.settle_speed:
                 if self.slow_since is None:
                     self.slow_since = now_s
                 if now_s - self.slow_since >= self.settle_time_s:
@@ -239,11 +236,6 @@ class RouteBeltModel(BeltModel):
     """
 
     speed_sampling = False
-    #: 병원 씬 컨베이어는 Play 뒤 세우지 않는다. 끝 롤러가 봉투를 출구 쪽으로 계속 밀어 속도가 settle_speed 아래로
-    #: 안 내려간다(4ef1cb4 회차: stop_belt 뒤 60 s 동안 POUCH_AT_END 없음). 그래서 끝 구역(terminal_status
-    #: reached: 봉투 전체가 끝 롤러 위, 앞 끝이 출구에서 edge_margin 안)에 settle_time_s 동안 **끊김 없이** 있으면
-    #: 속도와 무관하게 도착이다. 구역을 벗어나면 타이머가 다시 시작한다.
-    settle_on_speed = False
 
     def __init__(self, tracks, terminal, direction, pouch_size, edge_margin=0.03, height_tolerance=0.02,
                  settle_speed=0.01, settle_time_s=0.3, at_end_timeout_s=20.0, on_belt_height=0.05,
