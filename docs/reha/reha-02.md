@@ -1,4 +1,4 @@
-# 리하02 — 병원 전 구간 v0, `232931c` 두 마스터 + `35fb28a` master02
+# 리하02 — 병원 전 구간 v0, `232931c` · `35fb28a` · `5cb6542` · `94f19fb`
 
 > 원문은 아직 #240 에 없다. 이 기록은 작전 세션의 요약(2026-09-23 21:04 KST 수신)만 옮겼다. 원문이 올라오면 그 줄로 채우고 댓글 ID 를 적는다.
 > 요약에 없는 칸은 **보고되지 않았다**. 칸 규칙은 [README](README.md)에 있다.
@@ -68,6 +68,47 @@
 | r02-P3 | 모듈 약통 QR 판독 불가(`unreadable`) 3/3 | ② | QR 면 위치 수정 `2276027`(feat/hospital-full-2)로 다음 회차에서 본다(게시자) |
 
 다음(원문): 같은 SHA 재현 `-r2`, 그다음 `5cb6542`.
+
+## D — `5cb6542` master01(마클1 회차4, 참값 센서): 다섯 장면 중 넷
+
+원문: #240 [5794764480](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5794764480)(2026-09-23 21:25 KST). 폴더 `~/markle_tmp/m1-hospital-v0-5cb6542-04/`(SHA256SUMS 보고되지 않았다).
+
+| 장면 | 도달 | 원문(벽시계 KST) |
+| --- | --- | --- |
+| ② 보충·약통 QR | **부분** | drug-amox 슬롯 B 성공(`cn-0216` shelf_74/r0c1). drug-ibu `container_refused unreadable` 3/3 으로 멈춤 |
+| ③ A1 적재 | **예** | `POUCH_AT_END` 21:13:28 → 벨트 집기 21:13:52 → deck_slot_1, `in_slot=True` offset 1.1 mm |
+| ④ 이동 | **예** | 도착 · `AUTH_OK pt-2001` 21:17:20 |
+| ⑤ 내려놓기 | **예** | `POUCH_PLACED` · `CABINET_LOCKED` 21:18:09 |
+| ⑥ 복귀 | **예** | `DOCKED` 21:21:17 |
+
+- 한 바퀴: 수락 21:11:57 → `ORDER_DONE` 21:18:09 → `DOCKED` 21:21:17, **9분 20초(벽시계)**. sim 시간 보고되지 않았다.
+- rtf 0.45 · 기동 38 s(작전 요약, N=1). 원문에는 없다.
+- 뷰포트 Perspective `floor_top`. 녹화·touch·`/orders/status` 보고되지 않았다.
+- 같은 날 회차3(`ae8b0b9`)의 검출 0 은 작전 명령에 `P3_SIM_SENSORS=1` 이 빠진 탓이었다(게시자).
+
+## E — `94f19fb` master02(feat/hospital-full-2): 넷 통과, 주행 속도 제어 첫 회차
+
+원문: #240 [5795027810](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5795027810)(2026-09-23 21:43 KST). 폴더 `~/markle_tmp/m2-hf-full-94f19fb/`, SHA256SUMS `5d586b5cfd39`.
+
+| 장면 | 도달 | 원문(sim s) |
+| --- | --- | --- |
+| ② 보충·약통 QR | **부분** | 원통 `REFILL_DONE` 41.47. 모듈 `container_refused … shelf_68/r0c1 reason=unreadable`, 이어서 shelf_70/r0c0 도 unreadable |
+| ③ A1 적재 | **예** | `POUCH_PICKED` 57.43 |
+| ④ 이동 | **예** | `DEPARTED`→`ARRIVED` **40.3 s**(35fb28a 70.3 s) |
+| ⑤ 내려놓기 | **예** | `AUTH_OK` · `POUCH_PLACED` 134.47 · `CABINET_LOCKED` |
+| ⑥ 복귀 | **예** | `DOCKED` 184.77 |
+
+- 주행 속도 제어(최고 1.0 m/s, 근접 시 50%): `speed_governor` 줄은 `speed limit 50% (여유 모름)` 1개, **touch 0**.
+- rtf 0.354 · loop_hz 20.96 · loop stall 5.
+- 녹화·`/orders/status` 보고되지 않았다.
+
+## 모듈 약통 QR 판독 불가 — 원인과 결정
+
+| 항목 | 값 |
+| --- | --- |
+| 증상 | 모듈 보충 `container_refused … reason=unreadable` — C(35fb28a)·D(5cb6542)·E(94f19fb) 세 회차 모두 |
+| 원인 | 선반 **가로보가 모듈 QR 면을 가린다**(작전 요약). 근거 원문·캡처는 보고되지 않았다 |
+| 결정 | 모듈을 잡는 높이를 **+0.03 m**(작전 결정, 9/23). 수정 SHA 대기 |
 
 ## 같은 밤 확정 원인(작전)
 
