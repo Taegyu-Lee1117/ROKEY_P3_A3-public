@@ -117,7 +117,18 @@ class MovingPouchesAreHeld(unittest.TestCase):
     def test_an_unreadable_speed_does_not_block(self):
         """진단이 센서를 멈추면 안 된다 — 못 읽으면 막지 않는다."""
         source = (STANDALONE / "pharmacy_stage.py").read_text()
-        self.assertIn("if speed is not None and speed > sensorlib.POUCH_STILL_SPEED:", source)
+        self.assertIn("speed is not None and speed > sensorlib.POUCH_STILL_SPEED:", source)
+
+    def test_a_pouch_in_a_deck_slot_is_not_held_by_its_world_speed(self):
+        """상판 칸에 든 봉투는 차체와 같이 움직인다. 세계 속도로 막으면 AMR 이 정차·정렬 중일 때 검출이 0 이다.
+
+        9/23 bed_a1: `pouch detection held … speed=0.1056 limit=0.02` 뒤
+        `PickPouch ord-0001: not_detected (검출 0건)`. 칸 안이라는 것 자체가 놓였다는 증거다.
+        """
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        self.assertIn("if not on_deck and speed is not None and speed > sensorlib.POUCH_STILL_SPEED:", source)
+        body = source.split("def pouch_detections():", 1)[1].split("def pouches_payload", 1)[0]
+        self.assertLess(body.index("on_deck = "), body.index("if not on_deck and speed is not None"))
 
 
 class TheSettledPouchStaysInTheZone(unittest.TestCase):

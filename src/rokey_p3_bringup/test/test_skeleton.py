@@ -59,6 +59,7 @@ STUB_LOOP_ARGUMENTS = {
     'use_pouch_detector': 'false',
     'use_m0609_detector': 'false',
     'pharmacy_db': 'false',
+    'dispense_timeout_s': '2.0',
     'belt_view_frame': 'pharmacy/belt_end',
     'belt_view_standoff_m': '0.0',
     'belt_view_offset_m': '0.0',

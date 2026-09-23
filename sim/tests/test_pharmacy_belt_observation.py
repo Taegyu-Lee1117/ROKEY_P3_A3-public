@@ -140,7 +140,9 @@ class StageTests(unittest.TestCase):
         self.assertLess(publish.index("bridge.BELT, bridge.encode(bridge.BELT"),
                         publish.index("if args.belt_observation:"))
         self.assertIn("obslib.command_applied(belt_command_readback())", publish)
-        self.assertIn("step_world()\n            updates += 1\n            physics_steps.tick(sim_now())", source)
+        # 순서: 한 틱 돌리고 → 센 다음 → 관측 seq 를 올린다. 사이에 낀 줄(긴 틱 진단)은 상관하지 않는다.
+        for earlier, later in (("step_world()", "updates += 1"), ("updates += 1", "physics_steps.tick(sim_now())")):
+            self.assertLess(source.index(earlier), source.index(later))
         self.assertIn('if reason in obslib.STUB_RELEASES:', source)
 
 

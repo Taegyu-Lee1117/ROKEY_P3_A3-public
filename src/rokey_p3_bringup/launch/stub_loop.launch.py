@@ -243,6 +243,10 @@ def generate_launch_description():
         'pharmacy_db', default_value='false',
         description='orchestrator 가 약 DB 를 열고 /orchestrator/check_container 를 낸다(계약 2.3)'))
     arguments.append(DeclareLaunchArgument(
+        'dispense_timeout_s', default_value='2.0',
+        description='어댑터가 Isaac 의 Dispense 응답을 기다리는 시한, s(wall). 계약 7절 기본 2 s. '
+                    '병원은 스테이지 틱이 길어 2 s 안에 답이 안 온다(9/23: 거부 ×3) — demo_v2 가 10 s 를 준다'))
+    arguments.append(DeclareLaunchArgument(
         'belt_view_frame', default_value='pharmacy/belt_end',
         description='UR5 팔이 벨트 픽 전에 손 카메라로 내려다볼 프레임(+z 위). belt_view_standoff_m 이 0 이면 안 쓴다'))
     arguments.append(DeclareLaunchArgument(
@@ -316,7 +320,9 @@ def generate_launch_description():
                                                        value_type=bool),
                  'sim_pouches': ParameterValue(LaunchConfiguration('sim_pouches'), value_type=bool),
                  'sim_tag_reads': ParameterValue(LaunchConfiguration('sim_tag_reads'), value_type=bool),
-                 'sim_cabinet': ParameterValue(LaunchConfiguration('sim_cabinet'), value_type=bool)}],
+                 'sim_cabinet': ParameterValue(LaunchConfiguration('sim_cabinet'), value_type=bool),
+                 'dispense_timeout_s': ParameterValue(LaunchConfiguration('dispense_timeout_s'),
+                                                      value_type=float)}],
              output='screen', condition=IfCondition(use_isaac_adapter)),
         Node(package='rokey_p3_bringup', executable='stub_fleet', name='stub_fleet',
              parameters=sim_time, output='screen', condition=stub['use_stub_fleet']),

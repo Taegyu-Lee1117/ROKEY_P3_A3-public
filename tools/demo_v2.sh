@@ -109,6 +109,7 @@ if [[ $P3_WORLD == hospital ]]; then
   P3_HOSPITAL_MAP=${P3_HOSPITAL_MAP:-$P3_REPO/src/rokey_p3_navigation/config/maps/hospital.yaml}
   P3_AMR_START=${P3_AMR_START:--8.238 4.169}
   P3_BELT_TIMEOUT_S=${P3_BELT_TIMEOUT_S:-60}
+P3_DISPENSE_TIMEOUT_S=${P3_DISPENSE_TIMEOUT_S:-10}   # hospital 만. 어댑터가 Isaac Dispense 응답을 기다리는 시한(s, wall)
 fi
 P3_ORDER_POOL=${P3_ORDER_POOL:-$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml}
 if [[ $P3_WORLD == emptyworld ]]; then
@@ -356,6 +357,9 @@ stack_cmd() {
     [[ $P3_AUTO_ORDER == 1 ]] || printf ' use_order_generator:=false'
     # 병원 컨베이어는 A1 롤러 끝까지 34.58 s 걸렸다(#240). 기본 20 s 면 봉투가 가는 중에 주문이 닫힌다.
     [[ $P3_WORLD == hospital ]] && printf ' belt_timeout_s:=%q' "$P3_BELT_TIMEOUT_S"
+    # 병원은 스테이지 틱이 길어(9/23 rtf 0.375) 계약 기본 2 s 안에 Dispense 응답이 안 온다 —
+    # `거부로 답한다. 2 s 안에 응답이 없다` ×3 으로 주문이 거부됐다. 어댑터 시한을 넓힌다.
+    [[ $P3_WORLD == hospital ]] && printf ' dispense_timeout_s:=%q' "$P3_DISPENSE_TIMEOUT_S"
   else
     printf '%s && ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=true' "$(ros_env)"
   fi
