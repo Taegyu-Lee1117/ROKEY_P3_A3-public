@@ -9,6 +9,36 @@ import argparse
 import json
 import math
 from pathlib import Path
+import signal
+import threading
+
+
+def run_review_loop(app, demo=None, probe=None):
+    """Save an incomplete probe before Kit tears down its USD/physics plugins."""
+    from minimal_clock import install_sigint_handler
+
+    stop_event = threading.Event()
+    previous = install_sigint_handler(stop_event)
+    try:
+        while not stop_event.is_set() and app.is_running():
+            if probe:
+                probe.step()
+            else:
+                app.update()
+            if demo:
+                demo.tick()
+    finally:
+        try:
+            if probe:
+                try:
+                    probe.abort()
+                finally:
+                    probe.log.close()
+        finally:
+            try:
+                app.close()
+            finally:
+                signal.signal(signal.SIGINT, previous)
 
 
 def main():
@@ -134,19 +164,7 @@ def main():
         prepared_review.subLayerPaths = [str(prepared.resolve()), str(args.base_usd.resolve())]
         prepared_review.Save()
     print('WORKCELL_READY mode='+('PHYSICAL_CONVEYOR_PROBE' if probe else 'KINEMATIC_FIXTURE'), flush=True)
-    try:
-        while app.is_running():
-            if probe:
-                probe.step()
-            else:
-                app.update()
-            if demo:
-                demo.tick()
-    finally:
-        if probe:
-            probe.abort()
-            probe.log.close()
-        app.close()
+    run_review_loop(app, demo, probe)
 
 
 if __name__ == '__main__':
