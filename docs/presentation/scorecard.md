@@ -2,7 +2,7 @@
 
 > 작성 세션: 발표(Opus5.5)-P3A3/0923. 기준 `main` `992dddb`(2026-09-23). 평가 기준은 [final-presentation-evaluation.md](../reference/tutor/final-presentation-evaluation.md).
 > 증거 목록 원본은 [#527](https://github.com/jaebeom/ROKEY_P3_A3/issues/527)이다. 이 표는 #527 을 세부 기준 단위로 편 것이다. 실행 원문은 [#240](https://github.com/jaebeom/ROKEY_P3_A3/issues/240).
-> **9/28(일) 18:00 증거 동결.** 동결 전 수치·영상 자리는 `측정 중(#527 항목명)` 으로 둔다.
+> **9/28(월) 18:00 증거 동결.** 9/29(화) 편집·리허설, 9/30(수) 발표. 동결 전 수치·영상 자리는 `측정 중(#527 항목명)` 으로 둔다.
 
 ## 읽는 법
 

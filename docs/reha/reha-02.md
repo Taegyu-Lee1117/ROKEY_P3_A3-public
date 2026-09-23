@@ -191,6 +191,25 @@ v0 조건과 대조한다.
 | touch 0 | AMR 쪽 보고되지 않았다(M0609 는 잡은 약통뿐) | **AMR 본체 touch 0** |
 | 창 모드 녹화 | `clip-2.mkv` | 보고되지 않았다 |
 
+## J — 같은 밤 뒤 회차(SHA·장비별로 나눠 적는다)
+
+"n회 연속"으로 합치지 않는다. 판정 단계는 [README](README.md) 다섯 단계다.
+
+| SHA · 장비 · 회차 | #240 | 다섯 장면 | 미보고 판정값 | 판정 단계 | 비고 |
+| --- | --- | --- | --- | --- | --- |
+| `f8eac1c` · master02 · 1회 | 5795627672 | 5/5 | `ORDER_DONE`=DELIVERED 줄, AMR touch | L3 관측 | 본편 후보 `clip-2.mkv`(H 절) |
+| `f8eac1c` · master01 · 회차9 | 5795682106 | 5/5 | DELIVERED 줄, 녹화 | L3 관측 | AMR touch 0(I 절) |
+| `f8eac1c` · master01 · 회차10 | 5795827276 | 5/5 | DELIVERED 줄, 녹화 | L3 관측 | AMR touch 0, rtf 0.435, 주행 98 s. 감속기 코스트맵 수신 0 |
+| `e9b9498`+rail · master02 | 5795783225 | 넷 아님 — ④ 내려놓기 `not_detected`, ① 모듈 없음(base 차이, `f8eac1c` 미포함) | — | L3 관측(불통과) | /Amr/ touch 0, rtf 0.423 |
+| `5a10c79`+rail · master02 | 5795978282 | 5/5 | `/orders/status` 최종 수집 미실행, 녹화 결손(콘솔 잠김) | L3 관측 | 감속기 판정선 미충족(50 % 고정) |
+| `5a10c79`+rail · master01 · 회차11(render-every 2) | 5796069792 | 5/5 | DELIVERED 줄 | L3 관측(touch 판정선 불통과) | rtf 0.690. **AMR touch 2**(컨베이어·사이드테이블) |
+| `5a10c79`+rail · master01 · 회차12 | 5796069792 | 5/5 | DELIVERED 줄 | L3 관측(touch 판정선 불통과) | rtf 0.418. **AMR touch 2** |
+| `5a10c79` + 합본 2대 · master02 | 5796264039 | 넷 아님 — ④ `not_detected` | — | L3 관측(불통과) | rtf 0.290(0.35 미달), touch 2. 1.5 m/s·렌더 인자 없음이라 촬영 2대 판정에 안 쓴다 |
+
+- `5a10c79` 의 touch 2 원인은 최고 속도 1.5 m/s 의 오버슈트다. 같은 정차 자리를 쓰는 `f8eac1c`(1.0 m/s)는 0 이었다(작전 정정, #240 5796165837).
+- **계약 합격**(v0 판정선의 모든 칸)에 닿은 회차는 아직 없다. 모든 행에서 `ORDER_DONE`=DELIVERED 종료 상태 줄이 원문에 없다.
+- 골든 후보 `0819f80`(f8eac1c + rail_drive·render_every 2 기본 + 감속기 고침 + zone_id + QR png, 최고 1.0 m/s)은 [reha-03](reha-03.md)에서 확정한다.
+
 ## 합본 AMR N대 부하 측정 — `d379042` master01(#589 규약)
 
 원문: #240 [5795435831](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5795435831)(N=2·3, 22:09 KST), [5795512558](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5795512558)(N=4·시리즈 종료, 22:14 KST). 폴더 `~/markle_tmp/m1-hospital-n{1,2,3,4}-d379042-0{5,6,7,8}/`(tally.txt·screen.mp4·SHA256SUMS). 표 원본은 #589/#601(최적화).

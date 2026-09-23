@@ -550,7 +550,7 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
     </svg>
     <table>
       <tr><th style="white-space:nowrap">단계</th><th>무엇을 도나</th><th>통과</th><th>상태(9/23 22:30)</th></tr>
-      <tr><td><b>v0</b></td><td>참값 센서로 전 구간 한 바퀴</td><td>DELIVERED, touch 0, 창 모드 녹화</td><td><span class="chip s-isaac">통과(두 장비)</span> 리하01·02 끊김 → 넷 통과 다섯 회차 → <b><code>f8eac1c</code> 5/5, master02·master01</b></td></tr>
+      <tr><td><b>v0</b></td><td>참값 센서로 전 구간 한 바퀴</td><td>DELIVERED, touch 0, 창 모드 녹화</td><td><span class="chip s-isaac">통과(두 장비)</span> 리하01·02 끊김 → 넷 통과(<code>35fb28a</code>·<code>5cb6542</code>·<code>94f19fb</code>·+rail·<code>05339c9</code>, 회차마다 따로) → <b><code>f8eac1c</code> 5/5: master02 1회·master01 2회</b></td></tr>
       <tr><td><b>v1</b></td><td>카메라 인식(봉투·약통 QR) · 침상 열 곳 · 1350개 진열 · 시드 배치</td><td>v0 + 카메라로 집기·확인, 침상 임의 3곳</td><td><span class="chip s-none">미실행</span></td></tr>
       <tr><td><b>v2</b></td><td>주문 10건 연속(긴급 끼어듦·재보충) · 간호사 화면 · 평면도 · 촬영</td><td>10건 DELIVERED, 영상</td><td><span class="chip s-none">미실행</span></td></tr>
     </table>
@@ -667,6 +667,8 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
         <li>벨트 픽 흡착 지연 0.4–0.7 s 원인 미해결</li>
         <li>픽 실패 봉투가 벨트 끝에 남으면 운영자 리셋 필요 (결정 50)</li>
         <li>한 PC · AMR 1대 · 참값 센서</li>
+        <li>M0609 레일 이동이 한 번 실패하면 팔이 접히지 않은 채 굳어 이후 보충이 전부 실패 — 복구 경로 없음 <span class="chip s-unv">#392 열림</span></li>
+        <li>투입구에 놓은 통이 바닥에 떨어져도 <code>REFILL_DONE</code> 이 ok — 안착을 보지 않는 성공 판정 <span class="chip s-unv">#397 열림</span></li>
       </ul>
     </div>
   </div>
