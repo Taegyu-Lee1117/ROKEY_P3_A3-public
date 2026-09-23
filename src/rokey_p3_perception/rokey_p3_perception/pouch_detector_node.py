@@ -251,13 +251,19 @@ class PouchDetectorNode(Node):
             message = TagRead()
             message.header = header
             message.kind = KIND_TO_MSG[kind]
-            if kind in (qr_payload.KIND_CONTAINER, qr_payload.KIND_MODULE):
-                saved = self._snapshots.save(image, quad, tag_id, header.stamp.sec, header.stamp.nanosec, self._epoch)
-                if saved:
-                    self.get_logger().info(f'QR 판독 영상을 남겼다: {saved}')
             message.tag_id = tag_id
             message.status = TagRead.STATUS_OK
             self._tag_pub.publish(message)
+            if kind in (qr_payload.KIND_CONTAINER, qr_payload.KIND_MODULE):
+                # 기록용 한 장. 판독 발행 **뒤**에 하고, 실패는 경고만 — 저장이 판정을 막지 않는다(#628 검토).
+                try:
+                    saved = self._snapshots.save(image, quad, tag_id, header.stamp.sec, header.stamp.nanosec,
+                                                 self._epoch)
+                except (OSError, cv2.error) as error:
+                    saved = None
+                    self.get_logger().warn(f'QR 판독 영상을 못 남겼다: {error}', throttle_duration_sec=5.0)
+                if saved:
+                    self.get_logger().info(f'QR 판독 영상을 남겼다: {saved}')
             if kind == qr_payload.KIND_POUCH:
                 pouches.append((tag_id, quad))
         return pouches

@@ -39,3 +39,22 @@ def test_annotation_leaves_the_input_untouched():
     out = read_snapshot.annotate(image, QUAD, 'cn-0204')
     assert (image == 200).all()
     assert (out[100, 100:180] == (0, 255, 0)).all()                        # 네 점 선
+
+
+def test_a_failed_write_is_not_retried_every_frame(tmp_path, monkeypatch):
+    """#628 검토: 쓰기 실패(imwrite False)를 10 Hz 로 다시 시도하지 않는다. (epoch, ID) 마다 한 번."""
+    calls = []
+    monkeypatch.setattr(read_snapshot.cv2, 'imwrite', lambda path, image: calls.append(path) or False)
+    shots = read_snapshot.Snapshots(str(tmp_path / 'reads'))
+    assert shots.save(_image(), QUAD, 'cn-0204', 1, 0, 1) is None
+    assert shots.save(_image(), QUAD, 'cn-0204', 2, 0, 1) is None
+    assert len(calls) == 1
+
+
+def test_directory_error_is_raised_to_the_caller(tmp_path):
+    """디렉토리를 못 만들면 OSError — 노드는 판독을 이미 발행한 뒤 경고로만 남긴다."""
+    blocker = tmp_path / 'file'
+    blocker.write_text('x')
+    shots = read_snapshot.Snapshots(str(blocker / 'reads'))
+    with pytest.raises(OSError):
+        shots.save(_image(), QUAD, 'cn-0204', 1, 0, 1)

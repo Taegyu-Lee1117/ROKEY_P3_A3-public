@@ -33,12 +33,16 @@ class Snapshots:
         self._saved = set()
 
     def save(self, image, quad, tag_id, stamp_sec, stamp_nanosec, epoch):
-        """남겼으면 경로, 아니면 None(꺼짐·이미 남김·쓰기 실패)."""
+        """남겼으면 경로, 아니면 None(꺼짐·이미 시도함·쓰기 실패).
+
+        (epoch, ID) 마다 **한 번만 시도**한다 — 쓰기에 실패해도 다음 프레임에 다시 쓰지 않는다(10 Hz 로 반복하지
+        않게, #628 검토). 디렉토리를 못 만들면 OSError 를 그대로 올린다(부르는 쪽이 경고로 남긴다).
+        """
         if not self.directory or (epoch, tag_id) in self._saved:
             return None
+        self._saved.add((epoch, tag_id))
         os.makedirs(self.directory, exist_ok=True)
         path = os.path.join(self.directory, file_name(stamp_sec, stamp_nanosec, tag_id))
         if not cv2.imwrite(path, annotate(image, quad, tag_id)):
             return None
-        self._saved.add((epoch, tag_id))
         return path
