@@ -122,6 +122,12 @@ python3 tools/boot_check.py --stage-log ~/p3_demo_logs/<기동시각>-stage.log 
 | `P3_CAMERA_POUCHES` | `0` | v0 는 참값 센서 집기. 1 이면 카메라 집기이고 팔 params 기본이 camera 판으로 바뀐다 |
 | `P3_STAGE_ARGS` | 없음 | 스테이지에 더 줄 인자. 예 `--seed 7 --workcell-empty-cells 6` (약통 시드 배치) |
 
+### Play/Stop
+
+Isaac 툴바 Stop 을 눌렀으면 **Stop → 자동 Play → `POST /api/reset` → 주문** 순서로 잇는다.
+Stop 을 누르면 스테이지가 스스로 다시 Play 한다(`physics_view recovered`). 몸체는 USD 에 작성된 자세로 돌아간다. 그래서 주문 전에 리셋이 필요하다.
+AMR 까지 되살아나는 것은 `79a0800` 부터다(#641). 회차39 에서 두 주문 모두 5/5 였다. 그 전 SHA 는 AMR 이 멈춘다(회차37).
+
 ## 3. 판정 다섯 장면
 
 앞 장면을 못 넘으면 뒤는 보지 않는다.
@@ -157,7 +163,7 @@ python3 tools/boot_check.py --stage-log ~/p3_demo_logs/<기동시각>-stage.log 
   master01 회차35(bed_a3)는 5/5 다. 접촉은 0 이다. rtf 는 0.699 다. yaw 맞춤은 4.6–5.2 s 다.
   master01 회차36(ord-0001)은 5/5 다. touch 는 0 이다. rtf 는 0.663 이다. 복도는 78 s 다. #240 5801363458 이다.
   master02(ord-0001)는 5/5 다. touch 는 0 이다. ArmRiser 도 0 이다. rtf 는 0.444 다. yaw 맞춤은 3.9–4.7 s 다.
-  Play/Stop 은 아직 안 된다. Stop 뒤 AMR 이 멈춘다(회차37). 수정은 exp `79a0800` 이다.
+  골든-4 에서는 Play/Stop 이 안 된다. Stop 뒤 AMR 이 멈춘다(회차37). exp `79a0800` 이 고쳤다(회차39, #641). 절차는 2절 끝이다.
 - supersedes: 골든-3 `5a51804` 는 기록만 남긴다. 골든-4 `aca8840` 이 대체한다(9/24).
 - 골든-3 `5a51804` 은 골든-2 에 감속기 "넓다" 판정을 더한 것이다. #631 이다.
   far 안에 장애물이 없고 창 어딘가에 있으면 넓다고 본다. 전에는 모름으로 읽어 50 % 였다.
