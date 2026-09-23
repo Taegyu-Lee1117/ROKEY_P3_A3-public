@@ -28,12 +28,14 @@ colcon 이 읽지 않는 경로:
 - `sim/`: COLCON_IGNORE. `sim/tests/` 는 Evidence harness 가 ROS 없이 돈다.
 - `web/`: 관제 웹. COLCON_IGNORE. colcon 패키지도 테스트도 이 아래를 읽지 않는다.
 - `tests/`: 저장소 하네스 unittest. COLCON_IGNORE. Evidence harness 가 돈다.
+- 루트 설정 `ruff.toml`·`.gitignore`·`.gitattributes`·`.editorconfig`·`LICENSE`: colcon 패키지가 읽지 않는다(9/23 확인).
+  ruff 설정은 lint job 이 본다. 9/23 #543 에서 ruff 제외 한 줄에 L1·L2 가 통째로 돈 것을 재범이 지적했다.
 
 일부러 colcon 을 태우는 경로(COLCON_IGNORE 여도):
 - `tools/`: bringup L2(test_reset_barrier_loop)가 `tools/aggregate_runs.py` 를 읽는다.
 - `experiments/`: 같은 테스트가 `experiments/protocols/pharmacy-lap-pilot-v1.json` 을 읽는다.
 - `schemas/`: `aggregate_runs.py` 가 `tools/evidence.py` 로 run schema 를 읽는다.
-- 그 밖(`src/`, `config/`, `evidence/`, `.github/workflows/`, `ruff.toml`, 루트 파일)은 판단 없이 태운다.
+- 그 밖(`src/`, `config/`, `evidence/`, `.github/workflows/`, 위에 없는 루트 파일)은 판단 없이 태운다.
 """
 
 import re
@@ -46,7 +48,8 @@ OUTPUT_KEYS = ('ros', 'sim', 'usd', 'unit', 'lint')
 NOT_COLCON = re.compile(
     r'(^|/)[^/]*\.md$'
     r'|^docs/|^inbox/|^sim/|^web/|^tests/'
-    r'|^\.github/ISSUE_TEMPLATE/|^\.github/pull_request_template\.md$|^\.github/CODEOWNERS$')
+    r'|^\.github/ISSUE_TEMPLATE/|^\.github/pull_request_template\.md$|^\.github/CODEOWNERS$'
+    r'|^(ruff\.toml|\.gitignore|\.gitattributes|\.editorconfig|LICENSE(\.md)?)$')
 
 # sim/tests/ 와 usd-core 단계는 sim 코드나 그 단계를 정의한 워크플로가 바뀔 때만 돈다.
 SIM_OR_USD = re.compile(r'^sim/|^\.github/workflows/harness\.yml$')

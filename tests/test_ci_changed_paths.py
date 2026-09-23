@@ -36,8 +36,14 @@ class CiChangedPathsTests(unittest.TestCase):
         # test_reset_barrier_loop 가 tools/aggregate_runs.py·experiments/protocols 를, 집계기가 schemas/ 를 읽는다.
         for changed in (['tools/aggregate_runs.py'], ['experiments/protocols/pharmacy-lap-pilot-v1.json'],
                         ['schemas/run.schema.json'], ['src/rokey_p3_bringup/setup.py'], ['.github/workflows/ci.yml'],
-                        ['ruff.toml'], ['config/local/x.yaml'], ['evidence/runs/a.json']):
+                        ['config/local/x.yaml'], ['evidence/runs/a.json'], ['setup.cfg']):
             self.assertTrue(paths.needs_colcon(changed), changed)
+
+    def test_root_configs_colcon_does_not_read_skip(self):
+        """#543(9/23): ruff 제외 한 줄에 L1·L2 가 통째로 돌았다. lint 는 따로 돈다."""
+        for path in ('ruff.toml', '.gitignore', '.gitattributes', '.editorconfig', 'LICENSE', 'LICENSE.md'):
+            self.assertFalse(paths.needs_colcon([path]), path)
+        self.assertTrue(paths.needs_colcon(['ruff.toml', 'src/rokey_p3_bringup/x.py']))
 
     def test_one_colcon_path_among_many_runs(self):
         self.assertTrue(paths.needs_colcon(['web/frontend/index.html', 'docs/a.md', 'src/rokey_p3_bringup/x.py']))
@@ -51,11 +57,11 @@ class CiChangedPathsTests(unittest.TestCase):
         sample = ['README.md', 'docs/a/b.md', 'inbox/x.png', 'sim/tests/t.py', 'src/a/b.py', 'src/a/README.md',
                   'tools/check_repository.py', 'experiments/p.json', 'schemas/s.json', '.github/workflows/ci.yml',
                   '.github/CODEOWNERS', '.github/ISSUE_TEMPLATE/task.yml', '.github/pull_request_template.md',
-                  'config/README.md', 'config/x.yaml', 'ruff.toml', 'AGENTS.md', 'evidence/runs/r.json',
+                  'config/README.md', 'config/x.yaml', 'AGENTS.md', 'evidence/runs/r.json',
                   'docsx/a.py', 'simulator/a.py', 'webapp/a.js', 'testsuite/a.py']
         for path in sample:
             self.assertEqual(old_needs_colcon([path]), paths.needs_colcon([path]), path)
-        for path in ('web/a.js', 'tests/a.py'):
+        for path in ('web/a.js', 'tests/a.py', 'ruff.toml'):
             self.assertTrue(old_needs_colcon([path]))
             self.assertFalse(paths.needs_colcon([path]))
 
