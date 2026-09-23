@@ -130,3 +130,69 @@ tools/demo_v2.sh status   # 남은 세션 0 인지 본다
 6. `bed_a1` 외 침상, 긴급, 병실 묶음 요청(팔 `cabinet_frame`·#563).
 7. `P3_CAMERA_POUCHES` 를 데모에서 켤지.
 8. `--view` 에 #568 카메라를 연결하는 인자.
+
+## 9. 두 마스터로 나눠 띄우기
+
+스테이지(Isaac)는 master01, 팔·주행·스택·웹은 master02 에서 띄운다(재범 9/23). `tools/demo_v2.sh` 의
+`P3_ROLES`(이 PC 의 역할)와 `P3_PEER`(상대 주소)로 나눈다. 둘 다 비우면 한 PC 로 전부 띄운다(지금 동작).
+**L3 미실행** — 첫 회차는 마클1(master01, 스테이지)·마클2(master02, 나머지)로 작전이 잡는다.
+
+### 9.1 두 PC 에 먼저 맞출 것
+
+| 무엇 | 값 | 확인 |
+| --- | --- | --- |
+| 저장소·빌드 | 같은 커밋, 각자 `colcon build` | `tools/demo_v2.sh status` 의 `tree` 줄이 두 PC 에서 같다 |
+| `P3_DOMAIN` | 두 PC 같은 값 | 어느 값인지는 재범 결정(2절) |
+| DDS 프로필 | 같은 `~/.ros/fastdds_whitelist.xml` — `127.0.0.1`·`10.10.0.1`·`10.10.0.2` 가 다 있어야 한다 | [유선망 5절](../setup/ros2-wired-network.md). `up` 이 이 PC 주소·상대 주소·`127.0.0.1` 을 찾고 없으면 exit 2 |
+| 포트 범위 | `net.ipv4.ip_local_port_range = 40000 60999` | [유선망 4절](../setup/ros2-wired-network.md) |
+| 탐색 범위 | 셸에 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`·`ROS_LOCALHOST_ONLY=1` 이 없다 | 있으면 `up` 이 exit 2. 두 PC 모드에서는 모든 역할에 `SUBNET` 을 명시해 넘긴다 |
+| 스테이지 PC 파일 | 병원 씬·`P3_WORKCELL_LAYOUT`·AMR 합본 | 나머지 PC 는 워크셀·씬이 없어도 된다(스테이지만 읽는다) |
+| 나머지 PC 파일 | 구역·경로·주문 풀·지도·팔 params | 경로는 두 PC 에서 같게(주문 풀은 스테이지·스택·웹이 같은 내용을 읽어야 인증이 맞는다) |
+
+방화벽(ufw)이 마스터에서 켜져 있는지는 **미확인**이다. 켜져 있으면 DDS 포트(UDP `7400 + 250 × 도메인`부터,
+도메인 121 이면 37650 부근 — [유선망 4절](../setup/ros2-wired-network.md))가 막혀 `/clock` 이 0 으로 보인다.
+
+### 9.2 순서
+
+```bash
+# master01 — 스테이지. 먼저 띄운다. "준비 완료(이 PC 역할: stage)" 가 나올 때까지.
+P3_WORLD=hospital P3_ROLES=stage P3_PEER=10.10.0.2 P3_DOMAIN=… P3_M0609=… P3_DISPENSER_FILE=… \
+  P3_AMR_COMBINED=… P3_WORKCELL_LAYOUT=… tools/demo_v2.sh up
+
+# master02 — 나머지. 스테이지 PC 가 준비된 뒤.
+P3_WORLD=hospital P3_ROLES="arm nav stack web" P3_PEER=10.10.0.1 P3_DOMAIN=… P3_M0609=… P3_DISPENSER_FILE=… \
+  P3_AMR_COMBINED=… tools/demo_v2.sh up
+```
+
+- master01 의 기동 전 확인은 지금과 같다 — 도메인에 `/clock` 0, 노드 0.
+- master02 의 기동 전 확인은 **`/clock` 발행자가 정확히 1**(master01 의 Isaac)이어야 통과한다. 0 이면 스테이지가
+  아직 안 떴거나 DDS 가 서로 못 보는 것이고, 2 이상이면 다른 스택이 같은 도메인에 섞인 것이다. 어느 쪽이든 아무것도 띄우지 않는다.
+- 그다음 **`/clock` 이 흐르는지**(2 s 사이 sim 시각이 늘었는지)를 기다린다. master02 는 master01 의 스테이지 로그를
+  못 보므로 이것으로 PLAY 를 본다. 로그에 `/clock 공유 확인: 발행자 1(상대 PC 의 스테이지), sim A → B s — 흐른다` 가 찍힌다.
+- master02 는 팔 → 주행 → 스택 → 웹 순서로 지금처럼 기다린다. 팔은 master01 의 PhysX 를 쓰므로 팔 계획 캐시 대기가
+  한 PC 때보다 길어질 수 있다(**미확인**, 첫 회차에서 잰다).
+
+### 9.3 확인
+
+| 어디서 | 명령 | 기대 |
+| --- | --- | --- |
+| master02 | `ros2 topic info /clock` | `Publisher count: 1` |
+| master02 | `ros2 topic hz /clock` | 스테이지의 발행 주기(값은 첫 회차에서 적는다) |
+| master01 | `ros2 node list` | master02 의 `orchestrator`·`fleet`·`web_gateway` 가 보인다 |
+| 웹(master02) | `/api/snapshot` 의 `clock.alive` | `true` — 웹이 master01 의 `/clock` 을 받는다 |
+
+### 9.4 내리기
+
+master02 에서 먼저 `tools/demo_v2.sh down`(웹·스택·주행·팔), 그다음 master01 에서 `down`(스테이지).
+나머지 PC 의 `down` 은 스테이지를 건드리지 않는다. 순서가 바뀌면 master02 의 노드가 `/clock` 을 잃는다 — 웹에는
+`CLOCK_STOPPED` 가 뜬다.
+
+### 9.5 막혔을 때
+
+| 증상 | 원인 | 할 것 |
+| --- | --- | --- |
+| master02 `up` exit 2 `상대 … 에 ping 이 안 닿는다` | 유선·스위치 포트 | [host-inventory](../setup/host-inventory.md) 의 포트 배정을 본다 |
+| exit 2 `DDS 프로필에 … 가 없다` | 두 PC 의 프로필이 다르다 | 9.1 의 파일을 두 PC 에 똑같이 둔다 |
+| exit 3 `/clock 발행자가 0` | 스테이지가 안 떴거나 서로 못 본다 | master01 `status`, 도메인·프로필·방화벽 |
+| exit 3 `/clock 발행자가 2` | 다른 스택이 같은 도메인에 있다 | 임시 도메인. 어느 값인지는 재범 결정 |
+| exit 4 `/clock 이 … 흐르지 않는다` | 스테이지가 멈춰 있다(PLAY 전·정지) | master01 에서 PLAY 인지 본다 |

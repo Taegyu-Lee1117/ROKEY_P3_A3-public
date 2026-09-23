@@ -125,6 +125,154 @@ class DemoV2Tests(unittest.TestCase):
         self.assertRegex(out, r'시계 동기화 NTPSynchronized=(yes|no|모름)')   # timedatectl 이 없는 러너면 모름
 
 
+FAKE_ROS2 = """#!/usr/bin/env bash
+# 가짜 ros2 — /clock 발행자 수(FAKE_CLOCK_PUBS)와 시각(FAKE_CLOCK_FROZEN 이면 멈춤)만 흉내 낸다.
+case "$1 $2" in
+  'topic info') echo "Type: rosgraph_msgs/msg/Clock"; echo "Publisher count: ${FAKE_CLOCK_PUBS:-0}" ;;
+  'topic echo')
+    n=$(cat "$FAKE_DIR/clock" 2>/dev/null || echo 10)
+    [[ ${FAKE_CLOCK_FROZEN:-0} == 1 ]] || echo $((n + 1)) > "$FAKE_DIR/clock"
+    echo "$n,500000000" ;;
+  'node list') [[ ${FAKE_CLOCK_PUBS:-0} == 0 ]] || echo /isaac_ros2_bridge ;;
+esac
+"""
+FAKE_TMUX = """#!/usr/bin/env bash
+# 가짜 tmux — 세션은 하나도 없고, new-session 은 명령을 띄우지 않고 기록만 한다.
+case "$1" in
+  has-session) exit 1 ;;
+  new-session) echo "$*" >> "$FAKE_DIR/tmux.log" ;;
+esac
+exit 0
+"""
+
+
+class TwoMasterTests(unittest.TestCase):
+    """두 마스터로 나눠 띄우기(재범 9/23): P3_ROLES 로 PC 별 역할, P3_PEER 로 DDS·/clock 공유 확인."""
+
+    HOSPITALISH = {**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'}
+
+    def fake_env(self, root, **extra):
+        root = Path(root)
+        bin_dir = root / 'bin'
+        bin_dir.mkdir()
+        for name, body in (('ros2', FAKE_ROS2), ('tmux', FAKE_TMUX)):
+            (bin_dir / name).write_text(body, encoding='utf-8')
+            (bin_dir / name).chmod(0o755)
+        (root / 'ros_setup.bash').write_text('', encoding='utf-8')
+        (root / 'install').mkdir()
+        (root / 'install/setup.bash').write_text('', encoding='utf-8')
+        return {**REQUIRED, 'PATH': f'{bin_dir}:{os.environ["PATH"]}', 'FAKE_DIR': str(root),
+                'P3_ROS_SETUP': str(root / 'ros_setup.bash'), 'P3_INSTALL': str(root / 'install'),
+                'P3_LOG_DIR': str(root / 'logs'), 'P3_SESSION_PREFIX': 'p3v2-test-two',
+                'P3_ISAAC_PATTERN': 'no-such-process-[x]yz', **extra}
+
+    def cmds(self, env):
+        out = run('cmds', env=env)
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        return dict(line.split(': ', 1) for line in out.stdout.splitlines() if ': ' in line)
+
+    def test_default_is_every_role_of_the_world(self):
+        self.assertEqual({'stage', 'arm', 'nav', 'stack', 'web'}, set(self.cmds(self.HOSPITALISH)))
+        self.assertRegex(run('env', env=self.HOSPITALISH).stdout, r'P3_ROLES +stage arm nav stack web\n')
+
+    def test_each_master_gets_only_its_roles(self):
+        self.assertEqual({'stage'}, set(self.cmds({**self.HOSPITALISH, 'P3_ROLES': 'stage'})))
+        rest = self.cmds({**self.HOSPITALISH, 'P3_ROLES': 'web stack nav arm'})
+        self.assertEqual(['arm', 'nav', 'stack', 'web'], list(rest), '월드 순서를 따른다')
+
+    def test_a_role_the_world_does_not_have_is_rejected(self):
+        for roles in ('nav', 'stage bogus'):          # demo 월드에는 nav 가 없다
+            with self.subTest(roles=roles):
+                out = run('cmds', env={**REQUIRED, 'P3_ROLES': roles})
+                self.assertEqual(2, out.returncode)
+                self.assertIn('이 월드(demo)의 역할이 아니다', out.stderr)
+
+    def test_two_hosts_pass_the_profile_and_subnet_discovery_to_every_ros_role(self):
+        profile = '/home/m/.ros/fastdds_whitelist.xml'
+        two = self.cmds({**self.HOSPITALISH, 'P3_PEER': '10.10.0.1', 'P3_FASTDDS_PROFILE': profile})
+        one = self.cmds(self.HOSPITALISH)
+        for role in ('arm', 'nav', 'stack', 'web'):
+            self.assertIn(f'FASTRTPS_DEFAULT_PROFILES_FILE={profile} ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET', two[role])
+            self.assertNotIn('ROS_AUTOMATIC_DISCOVERY_RANGE', one[role], '한 PC 는 지금 동작 그대로')
+
+    def test_the_rest_pc_stops_before_anything_unless_one_clock_is_shared(self):
+        for pubs, why in (('0', '스테이지 PC 를 먼저 up'), ('2', '다른 스택이 섞였다')):
+            with self.subTest(pubs=pubs), tempfile.TemporaryDirectory() as root:
+                env = self.fake_env(root, P3_ROLES='arm stack web', FAKE_CLOCK_PUBS=pubs)
+                out = run('up', env=env)
+                self.assertEqual(3, out.returncode, out.stdout + out.stderr)
+                self.assertIn(why, out.stdout)
+                self.assertFalse(Path(root, 'tmux.log').exists(), '아무 역할도 띄우지 않는다')
+
+    def test_the_stage_pc_still_needs_an_empty_domain(self):
+        with tempfile.TemporaryDirectory() as root:
+            out = run('up', env=self.fake_env(root, P3_ROLES='stage', FAKE_CLOCK_PUBS='1'))
+        self.assertEqual(3, out.returncode, out.stdout)
+        self.assertIn('/clock 발행자가 1 이다(0 이어야 한다)', out.stdout)
+
+    def test_a_frozen_clock_is_not_a_playing_stage(self):
+        with tempfile.TemporaryDirectory() as root:
+            env = self.fake_env(root, P3_ROLES='arm stack web', FAKE_CLOCK_PUBS='1', FAKE_CLOCK_FROZEN='1',
+                                P3_STAGE_TIMEOUT_S='1')
+            out = run('up', env=env)
+            self.assertEqual(4, out.returncode, out.stdout)
+            self.assertIn('/clock 이 1 s 안에 흐르지 않는다', out.stdout)
+            self.assertFalse(Path(root, 'tmux.log').exists())
+
+    def test_a_flowing_shared_clock_lets_the_rest_pc_start_its_first_role(self):
+        with tempfile.TemporaryDirectory() as root:
+            env = self.fake_env(root, P3_ROLES='arm stack web', FAKE_CLOCK_PUBS='1', P3_ARM_TIMEOUT_S='1')
+            out = run('up', env=env)
+            started = Path(root, 'tmux.log').read_text(encoding='utf-8')
+        self.assertIn('/clock 공유 확인: 발행자 1', out.stdout)
+        self.assertIn('-arm', started)
+        self.assertNotIn('-stage', started, '스테이지는 다른 PC 다')
+        self.assertIn('up 중단(arm)', out.stdout)          # 가짜 tmux 라 팔 준비 줄은 안 온다
+
+    def test_peer_checks_stop_on_a_profile_without_both_addresses(self):
+        with tempfile.TemporaryDirectory() as root:
+            profile = Path(root, 'fastdds.xml')
+            profile.write_text('<address>127.0.0.1</address>\n', encoding='utf-8')
+            env = self.fake_env(root, P3_ROLES='arm stack web', P3_PEER='127.0.0.2', P3_FASTDDS_PROFILE=str(profile))
+            out = run('up', env=env)
+        self.assertEqual(2, out.returncode, out.stdout)
+        self.assertIn('DDS 프로필에 127.0.0.2 가 없다', out.stdout)
+
+    def test_peer_checks_stop_when_discovery_is_limited_to_this_pc(self):
+        with tempfile.TemporaryDirectory() as root:
+            profile = Path(root, 'fastdds.xml')
+            profile.write_text('<address>127.0.0.1</address><address>127.0.0.2</address>\n', encoding='utf-8')
+            env = self.fake_env(root, P3_ROLES='arm stack web', P3_PEER='127.0.0.2', P3_FASTDDS_PROFILE=str(profile),
+                                ROS_AUTOMATIC_DISCOVERY_RANGE='LOCALHOST')
+            out = run('up', env=env)
+        self.assertEqual(2, out.returncode, out.stdout)
+        self.assertIn('ROS 탐색을 이 PC 로 막았다', out.stdout)
+
+    def test_peer_checks_pass_then_the_clock_decides(self):
+        with tempfile.TemporaryDirectory() as root:
+            profile = Path(root, 'fastdds.xml')
+            profile.write_text('<address>127.0.0.1</address><address>127.0.0.2</address>\n', encoding='utf-8')
+            env = self.fake_env(root, P3_ROLES='arm stack web', P3_PEER='127.0.0.2', P3_FASTDDS_PROFILE=str(profile),
+                                FAKE_CLOCK_PUBS='0')
+            out = run('up', env=env)
+        self.assertIn('두 PC: 이 PC 127.0.0.1 ↔ 상대 127.0.0.2 ping 됨', out.stdout)
+        self.assertEqual(3, out.returncode, out.stdout)
+
+    def test_stage_only_files_are_needed_only_where_the_stage_runs(self):
+        """병원 워크셀 JSON·씬은 스테이지만 읽는다. 나머지 PC 에 깔 필요가 없다."""
+        hospital = {**REQUIRED, 'P3_WORLD': 'hospital', 'P3_AMR_COMBINED': '/assets/ridgeback_ur5.usd'}
+        rest = run('cmds', env={**hospital, 'P3_ROLES': 'arm nav stack web'})
+        self.assertEqual(0, rest.returncode, rest.stdout + rest.stderr)
+        stage = run('cmds', env={**hospital, 'P3_ROLES': 'stage'})
+        self.assertEqual(2, stage.returncode)
+        self.assertIn('P3_WORKCELL_LAYOUT', stage.stdout)
+
+    def test_down_on_the_rest_pc_leaves_the_stage_alone(self):
+        text = SCRIPT.read_text(encoding='utf-8')
+        body = text[text.index('cmd_down() {'):text.index('cmd_status() {')]
+        self.assertLess(body.index('has_role stage || return 0'), body.index('stop_role stage'))
+
+
 if __name__ == '__main__':
     unittest.main()
 
