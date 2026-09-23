@@ -26,6 +26,12 @@
   --mode-2: #FF7AB6;
   --mode-3: #2bb3a3;
 
+  /* 병원 평면도 */
+  --map-free: #1f2835; --map-wall: #9aa6b8; --map-unknown: #121924;
+  --map-bed: #58a6ff; --map-dock: #8b97a8; --map-load: #d29922;
+  --map-robot: #3fb950; --map-stale: #7d8998; --map-target: #ff7ab6;
+  --map-text: #e4e9f0; --map-halo: #0d1117;
+
   --radius: 6px;
   --gap: 10px;
   --mono: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
@@ -130,7 +136,26 @@ body.is-demo .nav { display: none; }
 .col { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; min-width: 0; }
 .col-left .panel-trip     { flex: 1 1 auto; }
 .col-left .panel-signals  { flex: 0 0 auto; }
-.col-mid .panel-dispenser { flex: 1 1 auto; }
+.col-mid .panel-dispenser { flex: 0 1 auto; }
+.col-mid .panel-map       { flex: 1 1 0; min-height: 280px; }
+.panel[hidden] { display: none; }
+
+/* 병원 평면도 — 칸 높이는 여기서 정하고 그림은 그 안에 비율을 지켜 맞춘다. */
+/* 칸 크기는 패널이 정하고(flex-basis 0, min-height 0) 그림은 그 안에 맞춘다 — 그림이 칸을 키우면
+   칸이 다시 그림을 키운다. */
+.panel-body.fmap { position: relative; flex: 1 1 0; min-height: 0; padding: 6px; overflow: hidden; display: grid; place-items: center; }
+.fmap-canvas { display: block; max-width: 100%; max-height: 100%; }
+.fmap-note { position: absolute; left: 10px; bottom: 8px; font-size: 12px; color: var(--warn); }
+.fmap-note:empty { display: none; }
+.fmap-meta-warn { color: var(--warn); }
+.fmap-meta-target { color: var(--mode-2); font-weight: 700; }
+body.is-demo .panel-body.fmap { flex: 0 0 300px; height: 300px; padding: 4px; }
+/* 시연 배치 순서: 트립 · 평면도 · 조제기 · 알람 (DOM 에서는 평면도가 조제기 뒤다) */
+body.is-demo .panel-trip { order: 1; }
+body.is-demo .panel-map { order: 2; }
+body.is-demo .panel-dispenser { order: 3; }
+body.is-demo .panel-alarms { order: 4; }
+body.is-demo .panel-map { flex: 0 0 auto; }
 .col-right .panel-alarms  { flex: 1 1 52%; }
 .col-right .panel-tabs    { flex: 1 1 48%; }
 
@@ -163,6 +188,8 @@ body.is-demo .nav { display: none; }
 .panel-body::-webkit-scrollbar { width: 9px; height: 9px; }
 .panel-body::-webkit-scrollbar-thumb { background: #2b3542; border-radius: 5px; }
 .panel-body::-webkit-scrollbar-track { background: transparent; }
+/* firefox 는 위 규칙을 안 읽어 어두운 판에 흰 스크롤바가 떴다. */
+.panel-body { scrollbar-color: #2b3542 transparent; }
 
 .empty { color: var(--fg-faint); font-size: 13px; padding: 22px 4px; text-align: center; }
 
@@ -719,7 +746,8 @@ body.is-demo .nav { display: none; }
 
 body.is-demo .board {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto auto;
+  /* 트립 · 평면도 · 조제기 · 알람. 남는 높이는 조제기가 받는다 — 평면도가 트립을 밀어 자르지 않게. */
+  grid-template-rows: auto auto minmax(0, 1fr);
   gap: 8px; padding: 8px;
 }
 body.is-demo .col-left,
@@ -737,6 +765,8 @@ body.is-demo .strip.zone-later { display: none; }
 /* 알람은 있을 때만 자리를 쓴다 */
 body.is-demo .panel-alarms { display: none; }
 body.is-demo.has-alarm .panel-alarms { display: flex; }
+/* 알람이 있으면 조제기와 남은 높이를 나눈다. 알람은 넘치면 접힌다("아래로 N건 더"). */
+body.is-demo.has-alarm .board { grid-template-rows: auto auto minmax(200px, 1fr) minmax(0, 1fr); }
 
 /* 상단바 — 사고를 알아채는 자리만 */
 body.is-demo .topbar { height: 54px; gap: 16px; }

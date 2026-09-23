@@ -10,6 +10,7 @@ import { renderSignals } from './panels/signals.js';
 import { renderAlarms } from './panels/alarms.js';
 import { renderTimeline } from './panels/timeline.js';
 import { renderLogs, renderLogFilters } from './panels/logs.js';
+import { createFloorMap } from './panels/floormap.js';
 import { el, replace, emptyNote } from './dom.js';
 import { acceptWaitSuffix, groupDestinations, roomsOf } from './format.js';
 
@@ -24,6 +25,7 @@ if (new URLSearchParams(location.search).get('demo') === '1') document.body.clas
 const store = createStore();
 let live = null;         // startLive() 결과 — 연결 상태와 신선도
 let activeTab = 'timeline';
+let floorMap = null;     // 병원 평면도. 서버가 지도를 모르면 칸째 감춘다
 let commandsHidden = false; // 서버가 403 을 주면 다시 안 보여준다
 
 // ---------------------------------------------------------------- 그리기
@@ -40,6 +42,7 @@ function render() {
   renderHeader(s, live.conn, fresh, sinceMsg);
   renderTrip(s, $('trip'), $('trip-meta'), fresh);
   renderDispenser(s, $('dispenser'), $('dispenser-meta'), fresh);
+  if (floorMap) floorMap.update(s.snapshot, fresh);
   renderSignals(s, $('signals'), $('signals-meta'), fresh, sinceMsg);
   // 시연 모드에서 알람 패널은 알람이 있을 때만 자리를 쓴다.
   // **그리기 전에** 바꾼다 — renderAlarms 안의 접힘 계산이 clientHeight 를 읽으므로,
@@ -524,6 +527,9 @@ function start() {
   renderNav($('nav'), 'dev');
   wireTabs();
   wireCommands();
+  floorMap = createFloorMap($('map'), $('map-meta'), {
+    onAvailable: (ok) => { $('map-panel').hidden = !ok; },
+  });
   live = startLive(store, { render, logs: true });
   render();
 }
