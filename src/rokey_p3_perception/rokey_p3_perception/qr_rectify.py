@@ -2,8 +2,8 @@
 
 `cv2.QRCodeDetector.detectAndDecodeMulti` 는 코드 한 변이 100 px 아래로 내려가면 네 점은 내놓고 내용은 비우는 일이
 잦다(병원 289a384 회차: "QR 을 못 읽었다. 한 변 83 px"). 그 네 점으로 코드를 모듈당 `MODULE_PX` 의 정사각형으로
-펴고, 여백을 두르고, 이진화한 뒤 한 장짜리 `detectAndDecode` 로 다시 읽는다. 네 점 순서·회전·거울상은 디코더가
-알아서 푼다.
+펴고, 여백을 두르고, 이진화한 뒤 한 장짜리 `detectAndDecode` 로 다시 읽는다. 네 점 순서·회전은 디코더가 푼다.
+거울상은 버전에 따라 못 풀어 좌우를 뒤집어 한 번 더 읽는다.
 """
 
 import cv2
@@ -32,8 +32,13 @@ def rectify(image, quad):
 def reread(image, quad, decoder=None):
     """펴서 다시 읽은 내용. 못 읽으면 빈 문자열."""
     decoder = decoder or cv2.QRCodeDetector()
-    try:
-        payload, _points, _straight = decoder.detectAndDecode(rectify(image, quad))
-    except cv2.error:
-        return ''
-    return payload or ''
+    flat = rectify(image, quad)
+    # 거울상은 OpenCV 버전에 따라 못 읽는다(master colcon 에서 실패 #553, 로컬 5.0 은 읽었다). 뒤집어 한 번 더 본다.
+    for candidate in (flat, cv2.flip(flat, 1)):
+        try:
+            payload, _points, _straight = decoder.detectAndDecode(candidate)
+        except cv2.error:
+            continue
+        if payload:
+            return payload
+    return ''

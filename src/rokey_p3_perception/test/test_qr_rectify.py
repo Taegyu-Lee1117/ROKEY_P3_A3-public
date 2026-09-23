@@ -57,6 +57,23 @@ def test_mirror_image_still_reads():
     assert qr_rectify.reread(image, quad) == ORDER
 
 
+def test_mirror_reads_even_when_the_decoder_cannot_unmirror():
+    """거울상을 못 푸는 디코더(master colcon, #553)에서도 뒤집어 읽는다. 첫 시도는 빈 값으로 흉내 낸다."""
+    image, quad = _scene(83, 0, mirror=True)
+    real = cv2.QRCodeDetector()
+    seen = []
+
+    class MirrorBlind:
+        def detectAndDecode(self, flat):
+            seen.append(flat)
+            if len(seen) == 1:
+                return '', None, None
+            return real.detectAndDecode(flat)
+
+    assert qr_rectify.reread(image, quad, MirrorBlind()) == ORDER
+    assert len(seen) == 2
+
+
 def test_blank_quad_reads_nothing():
     image = np.full((800, 1280, 3), 200, np.uint8)
     quad = np.float32([[500, 300], [583, 300], [583, 383], [500, 383]])
