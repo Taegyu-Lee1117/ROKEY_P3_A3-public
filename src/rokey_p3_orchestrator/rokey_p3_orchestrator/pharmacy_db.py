@@ -138,8 +138,11 @@ def _dispenser_lots(dispenser):
 def build_seed(catalog, dispenser, pool, today=None, require_dispenser_lots=True):
     """세 시드를 읽어 표에 넣을 행으로 바꾼다. 규칙을 어기면 CatalogError. DB 를 건드리지 않는다.
 
-    `require_dispenser_lots=False` 면 재고 파일의 로트에 cn- ID 가 없어도 받는다(그 로트는 약통 표에 없다).
-    현장 재고 파일(시연용 dispenser_refill.yaml 등)이 카탈로그와 다른 로트를 쓸 때 노드가 쓴다.
+    `require_dispenser_lots=False` 면 재고 파일과 카탈로그의 로트가 어긋나도 받는다. 현장 재고 파일
+    (시연용 dispenser_refill.yaml 등)이 카탈로그와 다른 로트를 쓸 때 노드가 쓴다.
+    - 재고 파일의 로트에 cn- ID 가 없으면: 그 로트는 약통 표에 없다(`missing_lots`).
+    - 카탈로그가 재고 파일에 없는 로트를 **이름만** 가리키면(약품·유통기한 등을 안 적은 줄): 그 줄을 건너뛴다
+      (`unmatched_catalog`). 제 값을 다 적은 줄(선반 약통·회수품)은 그대로 들어간다.
     """
     if not isinstance(catalog, dict):
         raise CatalogError('카탈로그 최상위는 mapping 이어야 한다')
@@ -163,6 +166,7 @@ def build_seed(catalog, dispenser, pool, today=None, require_dispenser_lots=True
         raise CatalogError(f'dispenser.yaml 의 약품이 drugs 에 없다: {unknown_items}')
 
     container_rows = []
+    unmatched = []
     seen_ids, seen_lots = set(), set()
     items_of = {}
     for row in _rows(catalog, 'containers'):
@@ -185,6 +189,9 @@ def build_seed(catalog, dispenser, pool, today=None, require_dispenser_lots=True
                                    f'(status 는 recalled 만 적을 수 있다)')
             item_id, expiry, count, location = lots[lot_id]
             status = row.get('status') or (STATUS_IN_USE if location.startswith('slot_') else STATUS_STANDBY)
+        elif not require_dispenser_lots and not any(field in row for field in _CONTAINER_OWN):
+            unmatched.append(container_id)          # 재고 파일 로트를 가리키던 줄. 현장 재고 파일에는 그 로트가 없다
+            continue
         else:
             missing = [field for field in _CONTAINER_OWN if field not in row]
             if missing:
@@ -219,6 +226,8 @@ def build_seed(catalog, dispenser, pool, today=None, require_dispenser_lots=True
         source = row.get('source_container')
         if source is not None and source not in seen_ids:
             raise CatalogError(f'{module_id}: 모르는 약통 {source!r}')
+        if source in unmatched:
+            source = None                         # 현장 재고 파일에서 빠진 약통이다. 출처 연결만 비운다
         if source is not None and items_of[source] != row['item_id']:
             raise CatalogError(f'{module_id}: 약품 {row["item_id"]} 와 출처 약통 {source} 의 약품 '
                                f'{items_of[source]} 가 다르다')
@@ -238,7 +247,7 @@ def build_seed(catalog, dispenser, pool, today=None, require_dispenser_lots=True
                            int(order.mode == 'urgent'), None, None, None, None, None, None))
 
     return {'today': today, 'drug': drug_rows, 'container': container_rows, 'module': module_rows,
-            'pouch': pouch_rows, 'missing_lots': missing_lots}
+            'pouch': pouch_rows, 'missing_lots': missing_lots, 'unmatched_catalog': unmatched}
 
 
 class PharmacyDb:
