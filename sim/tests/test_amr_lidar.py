@@ -1,7 +1,7 @@
 """AMR 합본 라이다(Nav2 트랙, 9/23)가 Nav2 설정과 같은 이름·자리인가. Isaac·ROS 없이 돈다.
 
 `add_lidar` 자체는 Isaac 이 있어야 돈다(L3 미실행). 여기서는 **말로 맞춘 값**을 코드끼리 맞댄다(#435):
-토픽·프레임 이름은 nav2_params.yaml 이 읽는 것과 같아야 하고, 라이다는 몸체 밖·지도 높이 띠 안에 있어야 한다.
+토픽·프레임 이름은 nav2_params.yaml 이 읽는 것과 같아야 하고, 라이다는 상·하판 사이·지도 높이 띠 안에 있어야 한다.
 """
 import importlib.util
 import re
@@ -36,11 +36,22 @@ class LidarMatchesNav2(unittest.TestCase):
         self.assertIn('base_frame_id: "amr_1/base_link"', NAV2)
         self.assertEqual("lidar_link", amr_base.LIDAR_FRAME)
 
-    def test_mount_is_outside_the_body_and_below_its_top(self):
+    def test_mount_is_between_chassis_panels(self):
         x, y, z = amr_base.LIDAR_MOUNT_LOCAL
-        self.assertGreater(x, 0.9325 / 2, "라이다가 몸체 안에 묻힌다(#408 bbox 0.93251)")
+        self.assertEqual((0.43, 0.0, 0.25), (x, y, z))
+        self.assertLess(x, 0.9325 / 2, "라이다가 차체 앞끝 밖으로 나갔다")
         self.assertLess(z, amr_base.ASSET_BASE_TOP_Z, "윗면 위면 트레이·받침에 가린다")
-        self.assertEqual(0.0, y)
+
+    def test_only_visual_chassis_mesh_is_masked(self):
+        self.assertEqual("base_link/visuals/mesh_0", amr_base.LIDAR_OCCLUDING_VISUAL)
+        self.assertEqual("base_link/collisions/mesh_0", amr_base.LIDAR_CHASSIS_COLLISION)
+        self.assertNotEqual(amr_base.LIDAR_OCCLUDING_VISUAL, amr_base.LIDAR_CHASSIS_COLLISION)
+
+    def test_local_costmap_uses_2d_scan_without_static_layer(self):
+        local = NAV2.split("local_costmap:", 1)[1].split("global_costmap:", 1)[0]
+        self.assertIn('plugins: ["obstacle_layer", "inflation_layer"]', local)
+        self.assertIn('data_type: "LaserScan"', local)
+        self.assertNotIn('plugin: "nav2_costmap_2d::StaticLayer"', local)
 
     def test_scan_height_is_inside_the_map_band(self):
         band = re.search(r"z_band: \[([\d.]+), ([\d.]+)\]", MAP_YAML)

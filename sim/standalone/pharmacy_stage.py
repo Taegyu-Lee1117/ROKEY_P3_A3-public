@@ -32,6 +32,7 @@ import minimal_clock as clock  # noqa: E402  (/clock graph, SIGINT flag, env sum
 import m0609_refill_stage as refill  # noqa: E402  (app config, light, livestream default, app_state log)
 from p3sim import amr_base as amrlib  # noqa: E402
 from p3sim import belt as beltlib  # noqa: E402
+from p3sim import canister_qr  # noqa: E402
 from p3sim import layout as roomlib  # noqa: E402
 from p3sim import layout_v2  # noqa: E402
 from p3sim import motion  # noqa: E402
@@ -286,7 +287,7 @@ def build_parser():
                              "The suction TCP moves to the asset tip unless --ur5-tcp-offset is given. "
                              "Uses --camera-resolution/--camera-max-hz. Off by default")
     parser.add_argument("--amr-lidar", action="store_true",
-                        help="with --amr --amr-combined, add an RTX 2D lidar on the front bumper and publish "
+                        help="with --amr --amr-combined, add an RTX 2D lidar between the base panels and publish "
                              "/amr_1/scan (LaserScan, frame amr_1/lidar_link) for AMCL and the Nav2 costmaps. "
                              "Off by default (the waypoints backend does not need it)")
     parser.add_argument("--amr-lidar-mount", type=float, nargs=3, default=None, metavar=("X", "Y", "Z"),
@@ -341,6 +342,16 @@ def build_parser():
     parser.add_argument("--urdf", help="selfdemo refill: M0609 URDF for Lula IK (class asset doosan-robot2/urdf)")
     parser.add_argument("--robot-description", help="selfdemo refill: Lula description yaml (class asset rmpflow/)")
     parser.add_argument("--grip-link", default=refill.DEFAULT_GRIP_LINK)
+    parser.add_argument("--catalog", help="pharmacy_catalog.yaml: shelf cell -> canister id (cn-NNNN) for the QR faces")
+    parser.add_argument("--canister-qr-dir",
+                        help="scene v2: directory of <cn-id>.png from make_qr_textures.py --catalog; every shelf "
+                             "canister gets a QR on its front (-y) and top (+z) faces. Needs --catalog")
+    parser.add_argument("--m0609-hand-camera", action="store_true",
+                        help="colour camera that follows M0609 link_6 (mount from #520, not checked on the M0609) "
+                             "and publishes /m0609/hand_camera/image_raw,camera_info (frame m0609/hand_camera_optical, "
+                             "no TF). Off by default")
+    parser.add_argument("--m0609-camera-resolution", type=int, nargs=2, default=[960, 600], metavar=("W", "H"),
+                        help="M0609 hand camera size; 960 wide gives a canister QR about 120 px at the grasp pose")
     parser.add_argument("--tcp-offset", type=common.xyz, default=refill.DEFAULT_TCP_OFFSET)
     parser.add_argument("--tool-quat", type=common.quat, default=refill.DEFAULT_TOOL_QUAT)
     parser.add_argument("--tcp-max-speed", type=common.positive_float, default=motion.TCP_SPEED,
@@ -555,6 +566,10 @@ def validate(args):
     elif (any(getattr(args, "pharmacy_origin", [0.0] * 4)) or getattr(args, "base_deactivate", [])
           or getattr(args, "base_rigid_off", [])):
         problems.append("--pharmacy-origin, --base-deactivate and --base-rigid-off need --base-usd")
+    if getattr(args, "canister_qr_dir", None) and (not getattr(args, "catalog", None) or args.scene != "v2"):
+        problems.append("--canister-qr-dir needs --catalog and scene v2 (the catalog maps shelf cells to cn- ids)")
+    if getattr(args, "m0609_hand_camera", False) and not args.robot_usd:
+        problems.append("--m0609-hand-camera needs --robot-usd (the camera follows the M0609 link_6)")
     if getattr(args, "amr_hand_camera", False) and not (args.amr and args.amr_combined):
         problems.append("--amr-hand-camera needs --amr --amr-combined <ridgeback_ur5.usd> (the pedestal UR5 has "
                         "its own camera)")
@@ -808,6 +823,8 @@ def run(args):
             x, y, z = layout["cells"][key]
             return (x, y, z + args.room_canister_size[2] / 2.0)
         canisters = None
+        canister_faces = None   # --canister-qr-dir: 약통 QR 면(약통이 움직이면 따라 옮긴다)
+        m0609_camera = None     # --m0609-hand-camera
         amr = None
         amr_suction = None
         amr_slots = []
@@ -822,6 +839,19 @@ def run(args):
                                                       args.room_canister_size, 0.1, args.pick_cell)
                 else:
                     canisters = scene.build_canisters_v2(f"{STAGE_ROOT}/Shelf", layout["v2"]["cells"], 0.1)
+                    if args.canister_qr_dir:
+                        try:
+                            with common.step(log, "canister_qr"):
+                                containers = canister_qr.shelf_containers(
+                                    Path(args.catalog).expanduser().read_text(encoding="utf-8"))
+                                canister_faces = canister_qr.CanisterFaces(
+                                    stage, f"{STAGE_ROOT}/CanisterQr", layout["v2"]["cells"], containers,
+                                    Path(args.canister_qr_dir).expanduser(), log)
+                                for cell_id, cell in layout["v2"]["cells"].items():
+                                    canister_faces.follow(cell_id, layout_v2.canister_home(cell), (1.0, 0.0, 0.0, 0.0))
+                        except Exception as error:  # QR 이 없어도 보충은 돈다(팔의 약통 확인이 unreadable 로 거부한다)
+                            log(f"WARN canister_qr disabled reason={type(error).__name__}: {error}")
+                            canister_faces = None
                 if layout.get("full_loop"):
                     summary = layout["full_loop"]
                     log(f"full_loop corridor_boxes={summary['corridor']} ward_boxes={summary['ward']} "
@@ -911,6 +941,15 @@ def run(args):
 
             arm = {"root": arm_root, "robot_prim": robot_prim, "rail": rail_names,
                    "articulation": world.scene.add(SingleArticulation(prim_path=arm_root, name="m0609_on_rail"))}
+            if args.m0609_hand_camera:
+                try:
+                    with common.step(log, "m0609_hand_camera"):
+                        m0609_camera = canister_qr.M0609HandCamera(
+                            stage, robot_prim, f"{STAGE_ROOT}/M0609HandCamera", f"{STAGE_ROOT}/M0609CameraGraph",
+                            1.0 / args.render_dt, tuple(args.m0609_camera_resolution), args.camera_max_hz, log)
+                except Exception as error:  # 카메라가 없어도 장면은 돈다
+                    log(f"WARN m0609 hand_camera disabled reason={type(error).__name__}: {error}")
+                    m0609_camera = None
         with common.step(log, "create_conveyor_belt"):
             velocity_attr = scene.build_conveyor(stage, BELT_PRIM, args.belt_start, args.belt_length,
                                                  args.belt_width, args.belt_thickness, args.belt_yaw,
@@ -1632,6 +1671,8 @@ def run(args):
                                        orientation=np.array([1.0, 0.0, 0.0, 0.0]))
                     obj.set_linear_velocity(np.zeros(3))
                     obj.set_angular_velocity(np.zeros(3))
+                    if canister_faces is not None:
+                        canister_faces.follow(cell_key, canister_home(cell_key), (1.0, 0.0, 0.0, 0.0))
             log(f"reset scope belt=stopped pouches=parked ur5={'home' if cell is not None else '-'} "
                 f"m0609_rail={'home+zero' if arm is not None else '-'} canisters={len(canisters or {})} "
                 f"amr={'start' if amr is not None else '-'}")
@@ -1875,6 +1916,12 @@ def run(args):
                         publish_inventory()
             if ros_refill["local"] is not None:
                 ros_refill_follow()
+            if canister_faces is not None:
+                # 움직이는 약통의 QR 면: 잡힌 것과 놓여서 되돌아가기를 기다리는 것(떨어지는 중일 수 있다).
+                for key in [ros_refill["held"], *ros_refill["pending"]]:
+                    if key is not None:
+                        xyz, quat = ros_refill["candidates"][key][1].get_world_pose()
+                        canister_faces.follow(key, tuple(map(float, xyz)), tuple(map(float, quat)))
             for key, due in list(ros_refill["pending"].items()):
                 if sim_now() < due:
                     continue
@@ -1884,6 +1931,8 @@ def run(args):
                 obj.set_world_pose(position=np.array(canister_home(key)), orientation=np.array([1.0, 0.0, 0.0, 0.0]))
                 obj.set_linear_velocity(np.zeros(3))
                 obj.set_angular_velocity(np.zeros(3))
+                if canister_faces is not None:
+                    canister_faces.follow(key, canister_home(key), (1.0, 0.0, 0.0, 0.0))
                 log(f"refill_ros respawn cell={cell_label(key)} "
                     f"canister_home={common.format_values(canister_home(key))}")
                 publish_inventory()
@@ -2427,6 +2476,8 @@ def run(args):
                     ros_refill_update(closed)
             else:
                 selfdemo_update()
+            if m0609_camera is not None:
+                m0609_camera.follow()   # link_6 을 따라 손 카메라를 옮긴다(자식으로 못 단다)
             if amr_suction is not None:
                 amr_suction.follow()   # 붙잡은 봉투를 TCP 에 붙여 옮긴다(텔레포트 추종)
             if amr is not None and amr_ros is not None and cell is None and amr.arm_indices:

@@ -13,6 +13,8 @@ inbox/**
 !inbox/**/*.gif
 !inbox/**/*.svg
 !inbox/**/.gitkeep
+# 참고 코드(#543): reference/ 아래는 형식을 가리지 않고 추적한다. 크기·raw·zip 규칙은 그대로다.
+!inbox/**/reference/**
 # 자료로 복사한 ROS 패키지를 colcon 이 빌드 대상으로 잡지 않게 한다.
 !inbox/COLCON_IGNORE
 
