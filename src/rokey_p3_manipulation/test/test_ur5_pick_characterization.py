@@ -28,8 +28,8 @@ BORROWED = ('_accept_pick', '_execute_pick', '_run_pick', '_interlock', '_wait_f
             'dropped', 'base_stopped', 'gripper_holding', 'belt_state', 'latest_pouches', 'epoch', 'set_goal_active',
             'goal_active', 'fenced', 'generation', 'fence_moved', 'stop_homing', 'homing', 'feedback_lost',
             'gripper_command_result', '_wait_for_command', '_wait_for_release', 'deck_slot_frame',
-            '_source_slot', '_deck_grasp_from_frame', '_move_failed', 'move_via', '_belt_view_enabled',
-            '_belt_view_pose')
+            '_source_slot', '_deck_grasp_from_frame', '_move_failed', 'move_via', '_view_plan',
+            '_camera_view_pose', '_refine_view_pose')
 
 
 class _Time:
@@ -106,6 +106,8 @@ class Rig:
         node._belt_view_frame = ''                   # belt_view_frame 기본값(관측 자세 끔)
         node._belt_view_standoff = 0.0
         node._belt_view_offset = 0.0
+        node._deck_view_standoff = 0.0              # deck_view_standoff_m 기본값(끔)
+        node._refine_standoff = 0.0                 # refine_view_standoff_m 기본값(끔)
         node._tool_frame = ''
         node._hand_camera_frame = 'amr_1/hand_camera_optical'
         node._pick_timeout = 60.0
@@ -674,7 +676,16 @@ def _belt_view_rig(nodes, monkeypatch, standoff=0.25):
     belt_end = np.eye(4)
     belt_end[:3, 3] = (0.5, 0.0, 0.1)
     r.frames[BELT_END] = belt_end
+    # 관측 자세의 카메라: 벨트 끝 위 0.3 m 에서 아래(-z)를 본다. 검출은 평면(벨트 끝 + 봉투 두께)과의 교차로 놓인다.
+    r.frames['amr_1/hand_camera_optical'] = _looking_down((0.5, 0.0, 0.4))
     return r, arm
+
+
+def _looking_down(position):
+    pose = np.eye(4)
+    pose[:3, :3] = np.diag([1.0, -1.0, -1.0])       # optical z 가 아래
+    pose[:3, 3] = position
+    return pose
 
 
 def test_belt_view_is_off_by_default_so_the_first_move_is_the_approach(nodes, monkeypatch):
@@ -758,10 +769,11 @@ def _belt_pick_poses(nodes, monkeypatch, tool_frame='', standoff=0.0):
     r.base(True)
     r.belt(True, ORDER)
     r.hold(False)
+    # 검출 깊이 0.29 = 카메라 0.4 − 봉투 윗면 0.11. 관측을 켜든 끄든 같은 봉투 자리가 나온다(평면 투영과 일치).
     if standoff > 0.0:
-        r.on_move[0] = lambda: r.pouches(ORDER)
+        r.on_move[0] = lambda: r.pouches(ORDER, position=(0.0, 0.0, 0.29))
     else:
-        r.pouches(ORDER)
+        r.pouches(ORDER, position=(0.0, 0.0, 0.29))
     _handle, result = r.execute(_goal(arm, 'belt', 0))
     assert result.outcome == 'ok'
     return r.poses
@@ -805,3 +817,82 @@ def test_tool_target_undoes_the_tcp_offset_along_the_tool_axis(nodes, monkeypatc
     np.testing.assert_allclose(r.node.tool_target(grasp, tool=True), grasp)       # 관측 자세는 그대로
     r.node._tool_from_tcp = np.eye(4)
     np.testing.assert_allclose(r.node.tool_target(grasp), grasp)                   # 기본 0 = 지금 동작
+
+
+
+def test_view_detection_is_placed_on_the_pouch_plane_not_at_the_detector_depth(nodes, monkeypatch):
+    """관측 자세에서는 검출기의 고정 거리 대신 광선 ∩ 봉투 윗면(프레임 z + 봉투 두께)으로 봉투를 놓는다."""
+    r, arm = _belt_view_rig(nodes, monkeypatch)
+    r.base(True)
+    r.belt(True, ORDER)
+    r.hold(False)
+    # 검출기는 광선 위 아무 깊이(0.9 m)를 낸다. 광선은 카메라 (0.5, 0, 0.4) 에서 (0.1, 0.1, 0.9) 방향이다.
+    r.on_move[0] = lambda: r.pouches(ORDER, position=(0.1, 0.1, 0.9))
+    _handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'ok'
+    grasp = r.poses[2]                                  # 관측 → 접근 → 파지
+    depth = 0.4 - 0.11                                  # 카메라 높이 - (벨트 끝 0.1 + 봉투 0.01)
+    np.testing.assert_allclose(grasp[:3, 3], (0.5 + 0.1 * depth / 0.9, -0.1 * depth / 0.9, 0.11), atol=1e-9)
+
+
+def test_deck_view_looks_at_the_source_slot_before_waiting(nodes, monkeypatch):
+    r, arm = _belt_view_rig(nodes, monkeypatch)
+    r.node._deck_view_standoff = 0.25
+    slot = np.eye(4)
+    slot[:3, 3] = (0.2, 0.3, 0.05)
+    r.frames[f'{SLOT_PREFIX}0'] = slot
+    r.frames['amr_1/hand_camera_optical'] = _looking_down((0.2, 0.3, 0.3))
+    r.base(True)
+    r.hold(False)
+    r.on_move[0] = lambda: r.pouches(ORDER)
+    handle, result = r.execute(_goal(arm, 'deck', -1))
+    assert result.outcome == 'ok'
+    assert handle.feedback[:2] == ['detect', 'view']
+    np.testing.assert_allclose(r.poses[0][:3, 3], (0.2, 0.3, 0.30))
+    assert r.tool_flags[0] is True
+
+
+def test_deck_view_is_skipped_when_the_slot_frame_is_used(nodes, monkeypatch):
+    r, arm = _belt_view_rig(nodes, monkeypatch)
+    r.node._deck_view_standoff = 0.25
+    r.node._deck_pick_from_frame = True
+    r.base(True)
+    r.hold(False)
+    handle, result = r.execute(_goal(arm, 'deck', -1))
+    assert result.outcome == 'ok'
+    assert 'view' not in handle.feedback
+
+
+def test_refine_moves_over_the_first_detection_then_reads_the_qr(nodes, monkeypatch):
+    """첫 관측은 QR 을 못 읽어도(빈 order_id) 자리를 잡고, 그 위 가까이에서 다시 본 뒤 QR 로 고른다."""
+    r, arm = _belt_view_rig(nodes, monkeypatch)
+    r.node._refine_standoff = 0.2
+    r.base(True)
+    r.belt(True, ORDER)
+    r.hold(False)
+    # 첫 관측: 카메라 (0.5, 0, 0.4) 아래, 광선이 (0.1, 0, 0.29) → 봉투 윗면 (0.6, 0, 0.11). QR 은 못 읽음.
+    r.on_move[0] = lambda: r.pouches('', position=(0.1, 0.0, 0.29))
+
+    def second_view():
+        r.frames['amr_1/hand_camera_optical'] = _looking_down((0.6, 0.0, 0.31))
+        r.pouches(ORDER, position=(0.0, 0.0, 0.2))
+
+    r.on_move[1] = second_view
+    handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'ok'
+    assert handle.feedback[:3] == ['detect', 'view', 'refine']
+    np.testing.assert_allclose(r.poses[1][:3, 3], (0.6, 0.0, 0.31), atol=1e-9)    # 봉투 윗면 + 0.2
+    assert r.tool_flags[:2] == [True, True]
+    np.testing.assert_allclose(r.poses[3][:3, 3], (0.6, 0.0, 0.11), atol=1e-9)    # 파지는 재관측 검출 자리
+
+
+def test_refine_without_a_first_detection_still_waits_and_closes_as_not_detected(nodes, monkeypatch):
+    r, arm = _belt_view_rig(nodes, monkeypatch)
+    r.node._refine_standoff = 0.2
+    r.base(True)
+    r.belt(True, ORDER)
+    r.hold(False)
+    handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'not_detected'
+    assert 'refine' not in handle.feedback
+    assert len(r.poses) == 1

@@ -20,7 +20,7 @@ def test_camera_file_differs_only_in_source_and_tool_frame():
     base = _params('ur5_arm.amr-combined.yaml')
     camera = _params('ur5_arm.amr-combined.camera.yaml')
     changed = {key for key in base.keys() | camera.keys() if base.get(key) != camera.get(key)}
-    assert changed == {'pouch_source', 'tool_frame', 'tcp_offset_m'}
+    assert changed == {'pouch_source', 'tool_frame', 'tcp_offset_m', 'deck_view_standoff_m', 'refine_view_standoff_m'}
     assert camera['pouch_source'] == 'camera'
     assert camera['tool_frame'] == 'amr_1/ur_arm_wrist_3_link'
     assert camera['tcp_offset_m'] == [0.0, 0.0, 0.1555]

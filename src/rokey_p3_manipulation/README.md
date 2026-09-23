@@ -65,6 +65,11 @@ M0609 의 USD·URDF·Lula robot description YAML 은 [sim README 의 9/17 자산
     - 순서: 인터락(계약 5절) → `PICK_ATTEMPT` → 관측 이동(`view`) → 검출 대기. 이벤트 순서는 바뀌지 않는다.
     - 프레임이 없으면 팔을 안 움직이고 `not_detected` 로 닫는다. QR 이 주문과 다르면 `qr_mismatch` 다(계약 2.3).
       이동 실패는 기존 이동 실패와 같게 닫는다. `tool_frame` 이 필요하다.
+    - 관측 자세에서 검출은 **광선 ∩ 봉투 윗면**(관측 프레임 z + `pouch_height_m`)으로 놓는다. 검출기의 고정 거리는 광선 방향에만 쓴다.
+  - 선택(opt-in) 상판 관측 자세 `deck_view_standoff_m`(`0.0` = 끔). 침상 상판 픽 전에 집을 칸 프레임 위에서 내려다본다.
+    `deck_pick_from_frame` 이 켜져 있으면 쓰지 않는다.
+  - 선택(opt-in) 재관측 `refine_view_standoff_m`(`0.0` = 끔). 관측 자세의 첫 검출(QR 을 못 읽어도 봉투 상자)로 자리를 잡고,
+    그 위 이 거리에서 봉투 방향으로 다시 내려다본 뒤 QR 로 고른다(피드백 `refine`). 첫 검출이 없으면 재관측 없이 기다린다.
     - 홈 자세의 손 카메라가 벨트 끝을 못 보는 구성에서 카메라 검출(`pouch_detector`)을 쓰려고 둔다. **충돌 검증은 없다. L3 미확인.**
 - **종료(`destroy_node`·SIGINT)는 리셋이 아니다**(orchestrator #111 과 같은 규칙). `arm`·`m0609_arm` 둘 다 `destroy_node` 가 먼저 `close()` 를 부른다.
   실행 중 `PickPouch`·`ScanTag`·`Refill` 은 대기·이동이 곧바로 끝나 abort 로 닫고(PickPouch outcome 은 `timeout`), 홈 복귀도 멈춘다.
