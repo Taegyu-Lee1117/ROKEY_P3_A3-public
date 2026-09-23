@@ -18,7 +18,7 @@ from launch.actions import DeclareLaunchArgument, GroupAction
 from launch.conditions import IfCondition, UnlessCondition
 from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node, PushRosNamespace
-from nav2_common.launch import RewrittenYaml
+from nav2_common.launch import ReplaceString, RewrittenYaml
 
 LOCALIZATION_NODES = ['map_server', 'amcl']
 #: `localization:=odom` 일 때. map_server 는 costmap 의 static layer 에 그대로 필요하다.
@@ -53,9 +53,17 @@ def generate_launch_description():
             description='Nav2 파라미터'),
     ]
 
+    # 코스트맵 장애물 층의 관측 토픽은 **절대 이름**이어야 한다. 코스트맵은 `/<ns>/local_costmap`
+    # 네임스페이스의 노드라 상대 `scan` 이 `/<ns>/local_costmap/scan` 으로 한 단계 더 들어간다 —
+    # 라이다는 `/<ns>/scan` 으로 낸다(9/23 회차18: 그 토픽 Subscription 0). 그렇다고 `/amr_1/scan` 을
+    # 박으면 `namespace` 인자가 죽으므로, yaml 의 `<robot_namespace>` 를 여기서 바꾼다(nav2 관용구).
+    params_file = ReplaceString(
+        source_file=LaunchConfiguration('params_file'),
+        replacements={'<robot_namespace>': ('/', namespace)})
+
     # 네임스페이스를 파라미터 키 앞에 붙이고 map 경로와 use_sim_time 을 덮어쓴다.
     parameters = RewrittenYaml(
-        source_file=LaunchConfiguration('params_file'),
+        source_file=params_file,
         root_key=namespace,
         param_rewrites={'use_sim_time': use_sim_time, 'yaml_filename': LaunchConfiguration('map')},
         convert_types=True)
