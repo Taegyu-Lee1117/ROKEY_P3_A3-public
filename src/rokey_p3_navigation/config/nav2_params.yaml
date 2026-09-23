@@ -161,7 +161,13 @@ local_costmap:
         enabled: true
         observation_sources: scan
         scan:
-          topic: scan
+          # **절대 이름이어야 한다.** 코스트맵은 `/amr_1/local_costmap`(전역은 `/amr_1/global_costmap`)
+          # 네임스페이스의 노드라, 상대 `scan` 은 `/amr_1/local_costmap/scan` 으로 풀린다 —
+          # 라이다는 `/amr_1/scan` 으로 내므로 **아무도 안 내는 토픽**을 듣고 있었다.
+          # 마클1 회차18 실측: local_costmap 구독자에 `/amr_1/local_costmap/scan`,
+          # `/amr_1/scan` 은 Publisher 1 / **Subscription 0**.
+          # 그동안 장애물 층에 관측이 하나도 안 들어와 지역 코스트맵이 끝까지 비어 있었다.
+          topic: /amr_1/scan
           data_type: "LaserScan"
           max_obstacle_height: 2.0
           clearing: true
@@ -199,7 +205,13 @@ global_costmap:
         enabled: true
         observation_sources: scan
         scan:
-          topic: scan
+          # **절대 이름이어야 한다.** 코스트맵은 `/amr_1/local_costmap`(전역은 `/amr_1/global_costmap`)
+          # 네임스페이스의 노드라, 상대 `scan` 은 `/amr_1/local_costmap/scan` 으로 풀린다 —
+          # 라이다는 `/amr_1/scan` 으로 내므로 **아무도 안 내는 토픽**을 듣고 있었다.
+          # 마클1 회차18 실측: local_costmap 구독자에 `/amr_1/local_costmap/scan`,
+          # `/amr_1/scan` 은 Publisher 1 / **Subscription 0**.
+          # 그동안 장애물 층에 관측이 하나도 안 들어와 지역 코스트맵이 끝까지 비어 있었다.
+          topic: /amr_1/scan
           data_type: "LaserScan"
           max_obstacle_height: 2.0
           clearing: true
