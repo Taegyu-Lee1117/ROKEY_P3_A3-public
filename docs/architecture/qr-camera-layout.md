@@ -7,7 +7,7 @@
 
 ## 1. QR 배치
 
-QR 에는 ID 만 담는다(계약 1절). 텍스처는 `sim/standalone/make_qr_textures.py` 가 만든다. 여백 4 모듈, 오류 정정 M, `ord-`·`cn-`·`md-` ID 는 모두 버전 1(21 모듈)이다.
+QR 에는 ID 만 담는다(계약 1절). 텍스처는 `sim/standalone/make_qr_textures.py` 가 만든다. 여백은 4 모듈이다. 오류 정정은 M 이다. `ord-`·`cn-`·`md-` ID 는 모두 버전 1 이다. 21 모듈이다.
 
 | 대상 | 붙는 곳 | 크기 | 두께(표면에서 띄운 거리) | 원본 |
 | --- | --- | --- | --- | --- |
@@ -47,7 +47,7 @@ QR 에는 ID 만 담는다(계약 1절). 텍스처는 `sim/standalone/make_qr_te
 
 ## 3. 판독 절차와 픽셀 계산
 
-`pouch_detector` 는 `cv2.QRCodeDetector.detectAndDecodeMulti` 로 읽는다. 자리(네 점)만 찾고 내용이 비면 `qr_rectify.reread` 로 한 번 더 읽는다. 네 점을 모듈당 8 px 의 정사각형으로 펴고, 여백 4 모듈을 두르고, Otsu 로 이진화한 뒤 `detectAndDecode` 로 읽는다. 그래도 비면 편 영상을 좌우로 뒤집어 한 번 더 읽는다(거울상을 못 푸는 OpenCV 버전이 있다, #553 colcon).
+`pouch_detector` 는 `cv2.QRCodeDetector.detectAndDecodeMulti` 로 읽는다. 자리(네 점)만 찾고 내용이 비면 `qr_rectify.reread` 로 한 번 더 읽는다. 네 점을 모듈당 8 px 의 정사각형으로 편다. 여백 4 모듈을 두른다. Otsu 로 이진화한다. 그 다음 `detectAndDecode` 로 읽는다. 그래도 비면 편 영상을 좌우로 뒤집어 한 번 더 읽는다(거울상을 못 푸는 OpenCV 버전이 있다, #553 colcon).
 
 - 오프라인 확인(OpenCV 5.0): 코드 한 변 70–120 px, 기울기 0–40° 에서 다시 읽기가 읽었다. 60 px 을 기울이면 못 읽었다. 여러 개 읽기만으로는 100 px 아래에서 대부분 못 읽었다. master 의 OpenCV 버전에서는 미확인이다.
 - 그래도 못 읽으면 `QR 을 못 읽었다(펴서 다시 읽기 포함). 한 변 N px` 경고를 2 s 에 한 번 남긴다.

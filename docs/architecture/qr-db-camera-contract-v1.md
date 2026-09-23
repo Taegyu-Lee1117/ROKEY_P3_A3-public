@@ -2,7 +2,7 @@
 
 - 상태: proposed. **(제안·미확정)** 표시가 붙은 줄은 아직 정하지 않은 것이다.
 - 작성: Claude Code / 데이터비전(Opus)-P3A3/0923. 2026-09-23. 기준 main `09d349c`.
-- 갱신: 비전(MAC)-P3A3/0923, 2026-09-23, 기준 `feat/hospital-full-2` `ae8b0b9`. 2.3 판독 절차, 5절 자산 표, 6절 현황. QR 이 어디에 붙고 카메라가 어떻게 달렸는지는 [QR 배치와 카메라 구성](qr-camera-layout.md)에 있다.
+- 갱신: 비전(MAC)-P3A3/0923. 2026-09-23 이다. 기준은 `feat/hospital-full-2` `ae8b0b9` 다. 고친 곳은 2.3 판독 절차, 5절 자산 표, 6절 현황이다. QR 이 어디에 붙고 카메라가 어떻게 달렸는지는 [QR 배치와 카메라 구성](qr-camera-layout.md)에 있다.
 - 담당 / 소비자 / 이슈: QR·DB·카메라 레인 / orchestration·manipulation·perception·simulation / 결정 [#520](https://github.com/jaebeom/ROKEY_P3_A3/issues/520)
 - 버전 / 대체 계약: v1 / 없음. [배송 계약 v1](delivery-contract-v1.md)에 **이름을 더한다**(그 문서 9절상 호환). 기존 이름·타입·QoS 는 바꾸지 않는다.
 - 요구사항 / 완료 조건: #520 결정 1–5. 이 PR 은 문서만 바꾼다. 메시지·코드는 아래 "단계"의 PR 에서 생산자·소비자를 같이 바꾼다.
@@ -202,7 +202,7 @@ isaac 쪽에 `camera_mode` 파라미터(`continuous` 기본, `on_request`)를 �
 | 약통 QR 면·M0609 손 카메라·`P3_CONTAINER_QR` | #550 | main. L3 `957347a` 불통과(첫 거부까지) |
 | 약통 QR 을 몸통 앞 스티커로, D455 컬러만 | `2276027`(#553 브랜치) | L1. L3 미실행 |
 | QR 펴서 다시 읽기(`qr_rectify`) | `429ac27`(#553 브랜치) | L1(오프라인 합성 영상). L3 미실행 |
-| 병원 v0 약통 확인 | — | L3 `232931c`(마클1): `container_refused … reason=unreadable` 두 칸(shelf_68/r0c1, shelf_69/r0c1). 스티커·다시 읽기 전 SHA 다. L3 `35fb28a`(마클2)·`ae8b0b9`(마클1): 원통 `cn-0208` 판독·장착 허용, 모듈 칸 3/3 `unreadable`(원인 미확인) |
+| 병원 v0 약통 확인 | — | L3 `232931c` 는 마클1 이다. `container_refused … reason=unreadable` 이 두 칸이다. shelf_68/r0c1 과 shelf_69/r0c1 이다. 스티커와 다시 읽기 전 SHA 다. L3 `35fb28a` 는 마클2 다. `ae8b0b9` 는 마클1 이다. 원통 `cn-0208` 은 판독되어 장착이 허용됐다. 모듈 칸은 3/3 `unreadable` 이다. 원인은 미확인이다 |
 | 거울상 QR 뒤집어 다시 읽기 | `87394bb`(#553 브랜치) | L1. master colcon 재확인 미실행 |
 | 병원 AMR 팔 params 두 판(`pouch_source` sim·camera) | `ae8b0b9` | 기본 params 를 `P3_CAMERA_POUCHES` 로 고른다. [QR 배치와 카메라 구성](qr-camera-layout.md) 4절 |
 | AMR 흡착 그리퍼+D455, 카메라 재관측·평면 투영 | #538·#539 | main. 카메라 인식 L3 `311b1fc` 불통과 |
