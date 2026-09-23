@@ -14,6 +14,8 @@ ROS 를 직접 건드리지 않는다. 실물 경로(오케스트레이터)는 �
 - 병실 묶음은 `--batch` 주문들(한 병실이어야 한다 — 웹이 `mixed_rooms` 로 막는다). 비우면 묶음 없이 전부 1인이다.
 
 **판정** — 계획의 모든 주문이 `delivered`(api.md §1.5)면 PASS(exit 0), 아니면 FAIL(exit 1).
+결말·사유(`reason`)·트립의 마지막 단계는 돌면서 `/api/snapshot` 의 트립 주문에서 모은다 — `/api/queue`(#586)가
+없는 웹(9/23 골든 4d01333)에서도 판정한다. `/api/queue` 가 있으면 끝에 그것으로 결말을 한 번 더 맞춘다.
 `--out` 에 `orders.jsonl`(주문마다) · `requests.jsonl`(요청마다) · `summary.md`(표 + 판정)를 남긴다.
 
 | 값 | 뜻 | 시계 |
@@ -92,7 +94,8 @@ def check_plan(plan: list[dict], pool: list[dict], rooms: dict[str, str | None])
 
 
 def summarize(plan: list[dict], events: list[dict], outcomes: dict[str, str | None],
-              timing: dict[str, dict], pool: list[dict], labels: dict[str, str | None]) -> dict:
+              timing: dict[str, dict], pool: list[dict], labels: dict[str, str | None],
+              reasons: dict[str, str] | None = None) -> dict:
     """주문·요청 행과 판정. events 는 현재 epoch 의 /api/events."""
     beds = {o["order_id"]: o.get("bed") for o in pool}
     first: dict[tuple[str, str], float] = {}
@@ -109,13 +112,15 @@ def summarize(plan: list[dict], events: list[dict], outcomes: dict[str, str | No
         t = timing.get(rid, {})
         wait = (t["accepted_wall"] - t["queued_wall"]) if t.get("accepted_wall") and t.get("queued_wall") else None
         requests.append({"request_id": rid, "mode": step["mode"], "urgent": step["urgent"], "orders": step["orders"],
-                         "retries": t.get("retries", 0), "wait_s": _r(wait),
+                         "retries": t.get("retries", 0), "wait_s": _r(wait), "last_phase": t.get("last_phase"),
+                         "stopped": t.get("stopped"),
                          "trip_sim_s": _r(docked - acc) if acc is not None and docked is not None else None})
         for order_id in step["orders"]:
             lock = locked.get(order_id)
             bed = beds.get(order_id)
             orders.append({"order_id": order_id, "bed": bed, "label": labels.get(bed or ""),
                            "request_id": rid, "urgent": step["urgent"], "outcome": outcomes.get(order_id),
+                           "reason": (reasons or {}).get(order_id) or None,
                            "wait_s": _r(wait),
                            "deliver_sim_s": _r(lock - acc) if acc is not None and lock is not None else None})
     delivered = sum(o["outcome"] == "delivered" for o in orders)
@@ -129,15 +134,16 @@ def _r(value: float | None) -> float | None:
 
 def summary_markdown(result: dict) -> str:
     lines = [f"# 병원 주문 판정 — **{result['verdict']}** ({result['delivered']}/{result['total']} delivered)", "",
-             "| 주문 | 병상 | 요청 | 긴급 | 결말 | 대기 wall s | 배송 sim s |", "|---|---|---|---|---|---|---|"]
+             "| 주문 | 병상 | 요청 | 긴급 | 결말 | 사유 | 대기 wall s | 배송 sim s |", "|---|---|---|---|---|---|---|---|"]
     for o in result["orders"]:
         urgent = "예" if o["urgent"] else ""
         lines.append(f"| {o['order_id']} | {o['label'] or o['bed']} | {o['request_id']} | {urgent} "
-                     f"| {o['outcome']} | {o['wait_s']} | {o['deliver_sim_s']} |")
-    lines += ["", "| 요청 | 모드 | 주문 | 재시도 | 트립 sim s |", "|---|---|---|---|---|"]
+                     f"| {o['outcome']} | {o['reason'] or ''} | {o['wait_s']} | {o['deliver_sim_s']} |")
+    lines += ["", "| 요청 | 모드 | 주문 | 재시도 | 트립 sim s | 마지막 단계 | 멈춤 |", "|---|---|---|---|---|---|---|"]
     for r in result["requests"]:
         orders = " ".join(r["orders"])
-        lines.append(f"| {r['request_id']} | {r['mode']} | {orders} | {r['retries']} | {r['trip_sim_s']} |")
+        lines.append(f"| {r['request_id']} | {r['mode']} | {orders} | {r['retries']} | {r['trip_sim_s']} "
+                     f"| {r['last_phase'] or ''} | {r['stopped'] or ''} |")
     return "\n".join(lines) + "\n"
 
 
@@ -178,9 +184,24 @@ def idle(snap: dict) -> bool:
     return bool(snap.get("accepting_requests")) and (trip is None or trip.get("phase") == "docked")
 
 
-def run(web: Web, plan: list[dict], trip_timeout_s: float, log) -> dict[str, dict]:
-    """계획을 하나씩 보낸다. 요청마다 queued·sent·accepted wall 과 재시도 수를 돌려준다."""
-    timing: dict[str, dict] = {}
+def note_trip(trip: dict, timing: dict[str, dict], seen: dict[str, dict]) -> None:
+    """열린 트립에서 주문별 결말·사유와 트립의 마지막 단계를 적는다(늦게 본 것이 이긴다)."""
+    rid = trip.get("request_id")
+    if rid in timing:
+        timing[rid]["last_phase"] = trip.get("phase_label") or trip.get("phase")
+    for order in trip.get("orders") or []:
+        if order.get("order_id"):
+            seen[order["order_id"]] = {"outcome": order.get("outcome"), "reason": order.get("reason") or ""}
+
+
+def run(web: Web, plan: list[dict], trip_timeout_s: float, log,
+        seen: dict[str, dict] | None = None, timing: dict[str, dict] | None = None) -> dict[str, dict]:
+    """계획을 하나씩 보낸다. 요청마다 queued·sent·accepted wall 과 재시도 수를 돌려준다.
+
+    `seen` 에 스냅숏에서 본 주문별 결말·사유를 모은다. 멈추면 RuntimeError — 그때까지의 `timing` 은 남는다.
+    """
+    timing = {} if timing is None else timing
+    seen = {} if seen is None else seen
     start = time.time()
     for step in plan:
         rid = step["request_id"]
@@ -189,6 +210,7 @@ def run(web: Web, plan: list[dict], trip_timeout_s: float, log) -> dict[str, dic
         deadline = time.time() + trip_timeout_s
         while True:
             if time.time() > deadline:
+                timing[rid]["stopped"] = "보내지 못함(시한)"
                 raise RuntimeError(f"{rid}: {trip_timeout_s:.0f} s 안에 보내지 못했다")
             if not idle(web.get("/api/snapshot")):
                 time.sleep(0.5)
@@ -206,12 +228,16 @@ def run(web: Web, plan: list[dict], trip_timeout_s: float, log) -> dict[str, dic
                 log(f"기다림 {rid}: {code} {err.get('code')} — {err.get('message')}")
                 time.sleep(3)
                 continue
+            timing[rid]["stopped"] = f"거부 {code} {err.get('code')}"
             raise RuntimeError(f"{rid}: {code} {err.get('code')} — {err.get('message')} (입력을 고쳐야 한다)")
         while True:   # 이 요청의 트립이 열리고(수락) 도크로 닫힐 때까지
             if time.time() > deadline:
+                timing[rid]["stopped"] = "트립 시한"
                 raise RuntimeError(f"{rid}: {trip_timeout_s:.0f} s 안에 트립이 끝나지 않았다")
             snap = web.get("/api/snapshot")
             trip = snap.get("trip") or {}
+            if trip.get("request_id") == rid:
+                note_trip(trip, timing, seen)
             if trip.get("request_id") == rid and "accepted_wall" not in timing[rid]:
                 timing[rid]["accepted_wall"] = time.time()
             if idle(snap) and "accepted_wall" not in timing[rid] and any(
@@ -258,16 +284,25 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         return 0
 
+    seen: dict[str, dict] = {}
+    timing: dict[str, dict] = {}
+    stopped = False
     try:
-        timing = run(web, plan, args.trip_timeout, log)
+        run(web, plan, args.trip_timeout, log, seen=seen, timing=timing)
     except RuntimeError as exc:
         log(f"멈춤: {exc}")
-        timing = None
+        stopped = True
     epoch = web.get("/api/snapshot")["epoch"]
     events = [e for e in web.events() if e.get("epoch") == epoch]
-    queue = web.get("/api/queue")
-    outcomes = {o["order_id"]: o.get("outcome") for bucket in ("waiting", "in_progress", "done") for o in queue[bucket]}
-    result = summarize(plan, events, outcomes, timing or {}, pool, labels)
+    outcomes = {oid: v["outcome"] for oid, v in seen.items()}
+    code, queue = web.call("/api/queue")   # #586 이 없는 웹이면 404 — 스냅숏에서 모은 것으로 판정한다
+    if code == 200:
+        for bucket in ("waiting", "in_progress", "done"):
+            for o in queue.get(bucket, []):
+                if o.get("outcome"):
+                    outcomes[o["order_id"]] = o["outcome"]
+    reasons = {oid: v["reason"] for oid, v in seen.items()}
+    result = summarize(plan, events, outcomes, timing, pool, labels, reasons)
     out.mkdir(parents=True, exist_ok=True)
     (out / "orders.jsonl").write_text("".join(json.dumps(o, ensure_ascii=False) + "\n" for o in result["orders"]),
                                       encoding="utf-8")
@@ -275,7 +310,7 @@ def main(argv: list[str] | None = None) -> int:
                                         encoding="utf-8")
     (out / "summary.md").write_text(summary_markdown(result), encoding="utf-8")
     log(f"판정 {result['verdict']} — {result['delivered']}/{result['total']} delivered, 로그 {out}")
-    return 0 if result["verdict"] == "PASS" and timing is not None else 1
+    return 0 if result["verdict"] == "PASS" and not stopped else 1
 
 
 if __name__ == "__main__":
