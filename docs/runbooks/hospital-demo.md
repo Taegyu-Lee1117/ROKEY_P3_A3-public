@@ -1,0 +1,130 @@
+# 병원 월드 데모 — 기동·웹 요청·관찰·종료 (초안)
+
+- 무엇: [화면 버튼 리허설](demo-rehearsal-buttons.md)과 [배포 runbook](deployment.md)을 병원 월드(`P3_WORLD=hospital`)로 옮긴 것이다. 웹 요청 → M0609 보충·약통 QR → 병원 컨베이어로 A1 롤러 끝 → 합본 UR5 집기 → Nav2 → 병상 보관함 → 도크 복귀.
+- 상태: **초안. L3 미실행.** 값은 #553(열림, 헤드 `bdef711`)의 `tools/demo_v2.sh`·`l3-sim-conveyor.md` RC-6 과 #566(열림, 헤드 `aa2b04e`)의 fixture 에서만 가져왔다. 두 PR 에 없는 값은 **미확정**으로 둔다. 두 PR 이 머지되기 전에는 main 에서 `P3_WORLD=hospital` 이 거부된다(`demo, emptyworld` 만 받는다).
+- 작성: 발표(Opus5.5)-P3A3/0923. 첫 통과 회차가 나오면 그 회차 값으로 고친다.
+
+## 1. 역할
+
+| 누가 | 무엇을 |
+| --- | --- |
+| 관측 세션(맥마클2, master02) | 호스트를 재부팅·로그아웃하지 않는다. `tools/demo_v2.sh up` 으로 스테이지·팔·주행·스택·웹을 띄운다. 녹화를 켠다. 준비가 끝나면 "시작해도 된다"고 알린다 |
+| 화면 담당 | 웹 화면만 조작한다. 터미널은 건드리지 않는다 |
+
+신호는 두 사람이 직접 주고받는다(빈월드 리허설과 같다).
+
+## 2. 기동 — 환경 변수
+
+`demo_v2.sh` 머리 주석(#553)의 hospital 행이다. **굵은** 것은 병원에서 필수이고, 없으면 `up` 이 어떤 역할도 띄우기 전에 exit 2 로 멈춘다.
+
+| 변수 | 병원 값 | 출처·상태 |
+| --- | --- | --- |
+| `P3_WORLD` | `hospital` | #553. 스테이지 `--preset hospital`, 주행 Nav2 |
+| **`P3_DOMAIN`** | 사이트 값 | 어느 값을 쓸지는 재범 결정(머리 주석). 9/23 회차들은 121 |
+| **`P3_M0609`** | M0609 자산 디렉토리 | 사이트 값(저장소 밖) |
+| **`P3_DISPENSER_FILE`** | 재고 파일 | 사이트 값. 병원 재고 파일: **미확정** |
+| **`P3_AMR_COMBINED`** | `ridgeback_ur5.usd` 경로 | 사이트 값. 롤러 끝에서 합본 팔이 집는다 |
+| **`P3_UR5_ARM_PARAMS`** | 합본 팔 params | 사이트 값. 병원용 값: **미확정** |
+| **`P3_WORKCELL_LAYOUT`** | 병원 M0609 워크셀 실측 JSON | `sim/standalone/prepare_workcell_integration.py` 가 병원 씬 + 기준 조제기에서 만든다(#553). #566 의 `workcell.json` 은 9/22 `integrated-09` 회차 입력(18칸)이고 공용 기본값이 아니다. 데모에 무엇을 줄지: **미확정** |
+| `P3_HOSPITAL_SCENE` | 기본 `$P3_REPO/sim/scenes/hospital_navigationv1.usda` | #553 기본값. `base-523.usda` 는 #553·#566 어디에도 없다 → **미확정** |
+| `P3_HOSPITAL_MAP` | 기본 `src/rokey_p3_navigation/config/maps/hospital.yaml` | #553 |
+| `P3_AMR_START` | 기본 `-8.238 4.169`(= zones.hospital 의 dock_1) | #553 |
+| `P3_BELT_TIMEOUT_S` | 기본 60 | #553. 병원 컨베이어 운반 34.58 s(#240 5790540704) |
+| `P3_ORDER_POOL`·`P3_ZONES`·`P3_ROUTES` | 기본 `order_pool.hospital.yaml`·`zones.hospital.yaml`·`routes.hospital.yaml` | #553. 스테이지·주행·웹이 같은 zones 를 받는지 `up` 이 검사한다 |
+| `P3_SIM_SENSORS` | RC-6 I3 는 1 | #553 RC-6 |
+| `P3_CONTAINER_QR` | **병원 기본 1** | #553. M0609 손 카메라(`--m0609-hand-camera`) + 약통 QR 판독 + 약 DB. 끄려면 0 |
+| 합본 손 카메라 | **늘 켜짐** | #553. 스테이지에 `--amr-hand-camera --camera-resolution 1280 800`(흡착 그리퍼 + D455) |
+| `P3_CAMERA_POUCHES` | 기본 0 | #553. 1 이면 봉투 검출을 카메라(QR)로 한다. 데모에서 켤지: **미확정** |
+| `P3_CAMERA_VIEW` | 기본 0 | #553. 1 이면 손 카메라 이미지를 작은 창(`rqt_image_view`)으로 띄운다(발표 영상용) |
+| `P3_AUTO_ORDER` | 기본 0 | #553. 자동 주문이 먼저 뜨면 사람 요청이 409 `trip_in_progress` |
+| `P3_WEB_PORT` | 기본 8000 | 다른 웹이 떠 있으면 `up` 이 exit 4 로 멈춘다(#536). 그때는 비어 있는 포트를 준다 |
+| `P3_SCREEN_SIZE`·`P3_BROWSER` | 기본 `2048 1152`·비움 | 화면 반반(Isaac 왼쪽, 웹 오른쪽) |
+
+**"카메라 기본 켜짐"의 뜻:** 병원에서 기본으로 붙는 것은 합본 손 카메라와 M0609 손 카메라(약통 QR)다. 봉투 인식을 카메라로 하는 것(`P3_CAMERA_POUCHES`)은 기본 꺼짐이다.
+
+기동 예(#553 RC-6 I3 에 `P3_WORKCELL_LAYOUT` 을 더함, `<>` 는 사이트 값):
+
+```bash
+P3_WORLD=hospital P3_SIM_SENSORS=1 P3_AMR_COMBINED=$COMBINED P3_UR5_ARM_PARAMS=<합본 팔 params> \
+  P3_WORKCELL_LAYOUT=<워크셀 JSON> P3_DOMAIN=<도메인> P3_M0609=$M0609 P3_DISPENSER_FILE=<재고 파일> \
+  tools/demo_v2.sh up
+tools/demo_v2.sh env    # 쓰일 값. hospital 이면 P3_HOSPITAL_SCENE·P3_HOSPITAL_MAP·P3_AMR_START·P3_BELT_TIMEOUT_S·
+                        # P3_WORKCELL_LAYOUT·P3_POUCH_AT_END 가 더 나온다
+tools/demo_v2.sh cmds   # 띄우지 않고 명령만 본다
+```
+
+`up` 의 순서는 빈월드와 같다: 기동 전 확인 → stage → PLAY 대기 → arm → nav → stack → web(역할 `stage arm nav stack web`). 남의 Isaac 이 떠 있으면 멈추고 출력만 한다.
+
+## 3. 기동 뒤 확인
+
+1. `tools/demo_v2.sh status` 로 세션마다 떠 있는지 본다.
+2. 웹 주소는 `http://127.0.0.1:<포트>/?demo=1` 이다. 상단 띠가 "연결됨"이고 `sim 시간` 이 흐르는지 본다.
+3. 창 배치는 Isaac 왼쪽, 웹 오른쪽이다.
+4. 팔 계획 캐시를 기다린다. 병원 워크셀에서 기다릴 줄과 칸 수: **미확정**. RC-6 I2 는 평행이동한 v2 모듈로 `v2 계획 캐시: 16/16칸`, #566 워크셀은 18칸이다.
+
+## 4. 웹 요청 순서 — 병실·병상
+
+주문 풀은 `order_pool.hospital.yaml` 이다(#553). 침상 10개(PDF D1–D10 = `bed_a1`–`bed_a4`·`bed_b1`–`bed_b6`)에 주문이 하나씩 있다.
+
+| # | 누를 것 | 화면에 보여야 하는 것 |
+| --- | --- | --- |
+| 0 | **[리셋]** 한 번 | 트립 칸 `리셋 뒤 대기 중`. 자동 주문은 꺼져 있어 스스로 나가는 주문이 없다 |
+| 1 | **[요청 넣기]** → `ord-0001` → 모드 `0 · 1인` → 목적지 **D1 = `bed_a1`** | 병동·병실 버튼(#562)에서 `bed_a1` 이 켜진다 |
+| 2 | **[보내기]** → 확인 | 트립 칸에 `ord-0001`. 재고가 떨어지면 보충 흐름 띠가 `정지 → 보충 중 → 재개` 로 간다 |
+| 3 | 트립 칸이 `대기 중` 이고 `PAUSED` 가 없을 때까지 기다린다 | 주문 행 `ord-0001` 이 완료 |
+| 4 | 다음 요청은 3 이 끝난 뒤에만 넣는다 | — |
+
+- **첫 요청은 `bed_a1` 로 한다.** RC-6 I3 의 판정이 `bed_a1/cabinet` 이다. 촬영 계획(#567)의 `bed_a1` 카메라도 이 침상을 본다.
+- **다른 침상은 미확정이다.** 빈월드에서는 팔 params 의 `cabinet_frame` 이 한 zone 에 고정이라 다른 침상 주문이 부딪혔다(`demo_v2.sh` 336행 주석, 실습29). 병원 팔 params 가 여러 침상을 받는지 확인되기 전에는 `bed_a1` 만 넣는다.
+- 긴급(`ord-0002` → `bed_a2`, `mode: urgent`)과 병실 묶음(모드 2)은 **미확정**이다. 묶음이 되는 병실 규칙은 웹 백엔드(#563)에 있고 #553·#566 에는 없다.
+
+## 5. 관찰 지점
+
+판정선은 #553 RC-6 표(결과 전 고정)다. 회차마다 아래 줄 원문을 적는다.
+
+| 구간 | 볼 곳 | 볼 것 |
+| --- | --- | --- |
+| 기동 | 스테이지 로그 | `hospital_conveyor … "bodies":19 … terminal_surface`, 끝 롤러 두께 0 < t < 0.05 |
+| 기동 | 스테이지 로그 | `hospital belt_model … spawn_on_belt=True`, `WARN hospital spawn` 0 줄 |
+| ② 보충·약통 QR | 웹 보충 흐름 띠, 스테이지 | `REFILL_REQUESTED` → `REFILL_DONE`, `refill_ros released … target=`, 병원 prim 과 touch 0. 약통 QR 확인 줄 이름: **미확정** |
+| ③ 컨베이어 | 스테이지 로그 | `event …DISPENSED…` → `hospital pouch_at_end …` 한 번씩, `sim_s_since_dispense` ≤ 60(잰 값 34.58), `pouch_left_belt` 0 줄, `in_sensor_zone True` |
+| ④ 집기 | 스택·팔 로그 | `POUCH_PICKED` → `LOAD_DONE`, 흡착 거리 |
+| ⑤ 주행 | 주행 로그 | `Nav2 goal 을 거둔다 … 추종기로`(접근점 넘김), `Failed to make progress`·`No valid trajectories` 줄 수 |
+| ⑥ 전달 | `/isaac/evaluator/cabinet` | `bed_a1/cabinet` present=true |
+| ⑦ 복귀 | 오케스트레이터 트립 끝 줄 | 주문 1건 완료, AMR 도크 복귀 |
+| 회차 전체 | 스테이지 | `stop reason=… rtf=…`, 롤러 끝 봉투 캡처 1장 |
+
+기준을 못 넘으면 그 구간에서 멈추고 다음 구간으로 가지 않는다(RC-6).
+Isaac 카메라는 #568(`views.HOSPITAL_VIEWS`) 값이다. 스테이지 `--view` 에 연결하는 것은 #553 뒤라 **미확정**이다.
+
+## 6. 종료
+
+```bash
+tools/demo_v2.sh down     # tmux 세션 이름으로 C-c(browser·cap·web·stack·arm → stage). 안 내려가면 보고만 한다
+tools/demo_v2.sh status   # 남은 세션 0 인지 본다
+```
+
+- PID kill·pkill·sudo 는 쓰지 않는다(`demo_v2.sh` 규칙). 남의 Isaac 은 내리지 않는다.
+- 로그는 `P3_LOG_DIR`(기본 `$HOME/p3_demo_logs`)에 기동 시각이 붙은 이름으로 남는다. run 기록은 `$HOME/.ros/rokey_p3/runs/<run-id>/` 다.
+- 녹화를 멈추고 클립 파일명·크기·sha256 을 #240 에 적는다.
+
+## 7. 막혔을 때
+
+| 증상 | 원인 | 할 것 |
+| --- | --- | --- |
+| `up` 이 exit 2, `병원 씬이 없다`·`병원 지도가 없다`·`워크셀 JSON 이 없다` | 필수 파일 경로 | 2절 표의 값을 채운다 |
+| `up` 이 exit 2, `P3_WORLD 는 demo 또는 emptyworld` | main 에 #553 이 없다 | #553 을 포함한 트리로 띄운다 |
+| 기동 전 확인이 "도메인에 노드가 N 개" | 남의 노드가 같은 도메인에 있다 | 임시 도메인을 쓴다. 어느 값인지는 재범 결정 |
+| `up 중단(web) … exit=4` | 포트에 다른 웹이 있다(#536) | `P3_WEB_PORT` 를 비어 있는 포트로 |
+| 요청이 409 `trip_in_progress` | 트립이 도는 중 | 트립 칸이 `대기 중` 이 될 때까지 기다린다 |
+
+## 8. 미확정 목록
+
+1. `P3_HOSPITAL_SCENE` 에 `base-523.usda` 를 쓰는지. #553 기본값은 `hospital_navigationv1.usda` 다.
+2. 데모에 줄 `P3_WORKCELL_LAYOUT`. #566 `workcell.json` 을 쓸지, `prepare_workcell_integration.py` 로 새로 만들지.
+3. 병원 `P3_DISPENSER_FILE`·`P3_UR5_ARM_PARAMS` 값.
+4. 병원 워크셀에서 팔 계획 캐시 대기 줄과 칸 수.
+5. 약통 QR 확인 로그 줄 이름.
+6. `bed_a1` 외 침상, 긴급, 병실 묶음 요청(팔 `cabinet_frame`·#563).
+7. `P3_CAMERA_POUCHES` 를 데모에서 켤지.
+8. `--view` 에 #568 카메라를 연결하는 인자.
