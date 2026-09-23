@@ -105,6 +105,29 @@ M0609 의 USD·URDF·Lula robot description YAML 은 [sim README 의 9/17 자산
   - 인터락 위반은 abort + `UNREADABLE`, 못 읽은 것은 succeed + `UNREADABLE`. 스텁 팔과 같은 규칙이다
   - **끝나고 홈으로 가지 않는다.** 계약 2.6절에서 `AUTH_OK` 와 `POUCH_DETECTED` 사이에 `ARM_HOME` 이 없다
 
+## 칸별 계획 캐시 파일 (`plan_cache_dir`)
+
+`m0609_arm` 은 inventory 를 받으면 칸마다 보충 계획을 미리 푼다. 병원 18칸이 **73.6 s** 였다(최적화 9/23,
+기동 1분 52초 중). 장면·계획 입력·계획 코드가 같으면 답이 같으므로, 다 푼 뒤 파일 하나로 저장하고 다음
+기동에서 읽는다. 순수 로직은 `plan_cache_file.py` 다(ROS 를 import 하지 않는다).
+
+- **키**는 sha256 하나다. 답을 바꾸는 것만 넣는다. `scene_signature(scene)` 이다. `rail_select` 다. 칸마다 `cell_key` 다. 계획 입력도 넣는다. seeds, params, tcp, link_boxes, home, home_rail, module_limits, 관절 한계다. 계획 코드 네 파일의 sha 도 넣는다. 파일은 `scene_v2`, `module_path`, `m0609_kinematics`, `pick_plan` 이다. 워크셀 sha 와 씬 sha 는 inventory 를 거쳐 `scene_signature` 에 이미 들어 있다. 칸 고르기 `v2_seed` 는 넣지 않는다. 어느 칸을 고를지만 정한다.
+  칸의 계획은 바꾸지 않는다.
+- **자리**: `~/.cache/rokey_p3/plan_cache/<key>.pkl`. 파라미터 `plan_cache_dir` 이고 **빈 값이면 끈다**
+  (그때 동작은 이 기능이 없던 때와 글자 그대로 같다). 저장소 밖이다 — 기계마다 다시 만들 수 있는 값이다.
+  임시 파일에 쓰고 `os.replace` 한다.
+- **무효화**: 키가 다르면 **읽지 않을 뿐 지우지 않는다**. 못 푼 칸(`steps` 가 None)은 저장하지 않아 다음
+  기동에서 다시 푼다. 읽은 칸도 `PlanCache.load_plans` 가 `cell_key` 를 한 번 더 대조해 맞는 것만 넣는다.
+  inventory 가 중간에 바뀌면 `refresh()` 가 하던 대로 메모리에서 비운다(파일은 그대로다).
+  읽기·쓰기 실패는 회차를 멈추지 않는다 — 캐시가 없는 것과 같다.
+- **로그**: `v2 계획 캐시 파일: 읽음 N/M key=<앞 12자>`(없으면 `없음`, 저장 뒤에는 `저장 N칸`).
+  파일에서 칸을 전부 읽어 풀 것이 없어도 요약 두 줄과 latched `plan_cache` payload 는 그대로 나간다 —
+  기다리는 쪽(`demo_v2` 의 `P3_ARM_READY`)이 그 줄을 본다.
+- 파일은 pickle 이다. 사용자 홈 아래 우리 캐시에만 쓰고 읽으며, 키에 계획 코드의 sha 가 들어 있어 코드가
+  바뀐 파일은 애초에 읽지 않는다.
+
+L1 은 `test/test_plan_cache_file.py` 다("풀기 → 저장 → 읽기" 의 `steps` 가 새로 푼 것과 같은지 포함).
+
 ## m0609_arm
 
 M0609 보충 팔. `ros2 run rokey_p3_manipulation m0609_arm`. 계약 2.1절 M0609 항목과 2.3절 `/m0609/refill`.
