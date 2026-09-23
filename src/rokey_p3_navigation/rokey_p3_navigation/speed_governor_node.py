@@ -42,13 +42,27 @@ class SpeedGovernor(Node):
         self.create_subscription(OccupancyGrid, costmap_topic, self._on_costmap, QoSProfile(
             depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL,
             history=HistoryPolicy.KEEP_LAST))
+        self._seen = 0
         self.get_logger().info(
-            f'speed_governor up. {costmap_topic} → {limit_topic}. '
+            f'speed_governor up. {self.resolve_topic_name(costmap_topic)} → '
+            f'{self.resolve_topic_name(limit_topic)}. '
             f'여유 {self._near:g} m 이하 {self._slow:g}%, {self._far:g} m 이상 100%. '
             f'(고른 값이다. 잰 값이 아니다)')
         self._publish(None)          # 첫 코스트맵 전에는 느린 쪽으로 둔다
+        # 코스트맵이 안 오면 제한이 `여유 모름`(=느린 쪽)에 붙은 채 회차가 끝난다. 9/23 이 그랬다 —
+        # 조용히 느리게 가는 대신 무엇을 못 받고 있는지 주기적으로 말한다.
+        self._warn_topic = self.resolve_topic_name(costmap_topic)
+        self.create_timer(float(self.declare_parameter('warn_period_s', 10.0).value), self._warn_if_silent)
+
+    def _warn_if_silent(self):
+        if self._seen:
+            return
+        self.get_logger().warn(
+            f'{self._warn_topic} 를 아직 한 번도 못 받았다. 속도 제한이 {self._slow:g}% 에 머문다 — '
+            f'local_costmap 의 always_send_full_costmap 과 네임스페이스를 본다')
 
     def _on_costmap(self, msg):
+        self._seen += 1
         free = governor.clearance(msg.data, msg.info.width, msg.info.height, msg.info.resolution,
                                   lethal=self._lethal, radius_m=self._far)
         self._publish(free)
