@@ -63,7 +63,12 @@ HOSPITAL_VIEWS = {
     "conveyor_a1": ((-9.25, 2.5, 2.2), (-8.8, 5.4, 0.5)),  # last conveyor stretch, A1 roller end, AMR at load
     # from the -x side: the body lies along x at load (yaw 0) and would hide the roller end from +x
     "a1_pick": ((-9.25, 3.0, 2.0), (-8.0, 4.6, 0.7)),  # UR5 picking at the A1 roller end from load
-    "floor_top": ((7.8, -1.5, 34.0), (7.8, 3.5, 0.0)),  # the whole floor, dock_1 to bed_a1; tilted ~8 deg, not plumb
+    # 병원 기본 뷰포트(재범 9/23: 회차 내내 Perspective 가 이 자세다). 손으로 고른 값이 아니라
+    # **한 바퀴가 실제로 도는 자리**(load, dock_1-4, station_a, bed_a1 과 그 협탁, A1 끝 롤러)의 bbox 에서
+    # 계산했다: 중심을 보고, 그 대각(31.7 m)의 절반 거리에서 66도 올려본 자리. 16:9 와 반쪽 화면 둘 다에서
+    # 그 아홉 점이 다 들어오는 **가장 낮은** 자세다(여유 margin 0.95). 기울기 24도 — 바로 위에서 내려다보면
+    # 위 벡터가 정해지지 않아 화면이 돈다. 눈이 지도 밖(y -10)인 것은 벽·천장 **위**에서 보기 때문이다.
+    "floor_top": ((11.44, -10.05, 35.49), (7.35, 5.21, 0.0)),
     "bed_a1": ((25.0, 5.5, 2.2), (22.9, 7.3, 0.6)),  # bed_a1 (PDF D1) side stop (603dfc1) and its cabinet
 }
 HOSPITAL_VIEW_NAMES = tuple(HOSPITAL_VIEWS)
