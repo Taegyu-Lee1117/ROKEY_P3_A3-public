@@ -202,7 +202,8 @@ isaac 쪽에 `camera_mode` 파라미터(`continuous` 기본, `on_request`)를 �
 | 약통 QR 면·M0609 손 카메라·`P3_CONTAINER_QR` | #550 | main. L3 `957347a` 불통과(첫 거부까지) |
 | 약통 QR 을 몸통 앞 스티커로, D455 컬러만 | `2276027`(#553 브랜치) | L1. L3 미실행 |
 | QR 펴서 다시 읽기(`qr_rectify`) | `429ac27`(#553 브랜치) | L1(오프라인 합성 영상). L3 미실행 |
-| 병원 v0 약통 확인 | — | L3 `232931c`(마클1): `container_refused … reason=unreadable` 두 칸(shelf_68/r0c1, shelf_69/r0c1). 스티커·다시 읽기 전 SHA 다 |
+| 병원 v0 약통 확인 | — | L3 `232931c`(마클1): `container_refused … reason=unreadable` 두 칸(shelf_68/r0c1, shelf_69/r0c1). 스티커·다시 읽기 전 SHA 다. L3 `35fb28a`(마클2)·`ae8b0b9`(마클1): 원통 `cn-0208` 판독·장착 허용, 모듈 칸 3/3 `unreadable`(원인 미확인) |
+| 거울상 QR 뒤집어 다시 읽기 | `87394bb`(#553 브랜치) | L1. master colcon 재확인 미실행 |
 | 병원 AMR 팔 params 두 판(`pouch_source` sim·camera) | `ae8b0b9` | 기본 params 를 `P3_CAMERA_POUCHES` 로 고른다. [QR 배치와 카메라 구성](qr-camera-layout.md) 4절 |
 | AMR 흡착 그리퍼+D455, 카메라 재관측·평면 투영 | #538·#539 | main. 카메라 인식 L3 `311b1fc` 불통과 |
 | 병원 카메라 봉투 집기 | `289a384`(#553 브랜치) | L3 `289a384`(마클1, 1280×800) 불통과: `QR 을 못 읽었다. 한 변 83 px`, `PickPouch ord-0001: not_detected` ×2. 다시 읽기 뒤 재회차 미실행 |
