@@ -30,12 +30,12 @@
 | --- | --- | --- |
 | #240 | [5798100488](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5798100488) | [5798652432](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5798652432)(회차24) |
 | 회차 폴더 · SHA256SUMS | `~/markle_tmp/m2-hf-full-138cbac/` · `bae13c306beb` | `~/markle_tmp/m1-hospital-v0-138cbac-24/` · 보고되지 않았다 |
-| 주문 | `ord-0001` N=1(기동 00:46:07, 캐시 18/18) | `ord-0001` N=1(기동 01:23:02 → up 01:23:40, 캐시 18/18, boot_check OK) |
+| 주문 | `ord-0001` N=1(기동 00:46:07, 캐시 18/18) | `ord-0001` 이다. N=1 이다. 기동은 01:23:02 다. up 은 01:23:40 이다. 캐시는 18/18 이다. boot_check OK 다. |
 | 다섯 장면 | **5/5**, 낙하 없음, stall 0 | **5/5** 다. 벨트 집기는 01:25:31 이다. `DEPARTED` 는 01:26:02 다. `ARRIVED` 는 01:27:41 이다. `POUCH_PLACED` 는 01:28:15 다. `ORDER_DONE` 도 01:28:15 다. `DOCKED` 는 01:30:07 다. stall 은 0 이다 |
-| DELIVERED · touch · rtf | state 는 2 다. **DELIVERED** 다. /Amr/ 는 **0** 이다. M0609 는 **0** 이다. rtf 는 **0.550** 이다. loop_hz 는 32.68 이다 | **DELIVERED** · AMR **0** · **0.676**(loop_hz 40.18) |
+| DELIVERED · touch · rtf | state 는 2 다. **DELIVERED** 다. /Amr/ 는 **0** 이다. M0609 는 **0** 이다. rtf 는 **0.550** 이다. loop_hz 는 32.68 이다 | **DELIVERED** 다. AMR touch 는 **0** 이다. rtf 는 **0.676** 이다. loop_hz 는 40.18 이다. |
 | `여유 x m` 줄 · 50↔100 전환 | **있다.** `speed limit 50%=0.50 m/s` 부터다. 여유는 0.79 m 다. `99%=0.99` 까지다. 여유는 1.79 m 다. 100 % 는 2줄이다. **단계 전환은 29회다.** `/amr_1/scan` Publisher 는 1 이다. Subscription 은 2 다 | **있다.** 74줄이다. 제한 값이 **53번** 바뀌었다. 50 % 에서 100 % 까지 연속이다. 50 % 는 33줄이다. 여유는 0.55 m 에서 1.80 m 다. odom 최고는 1.00 m/s 다. 중앙은 0.50 이다. 복도 `DEPARTED`→`ARRIVED` 는 **99 s** 다. `bfc8c38` 은 113 s 다. Nav2 경고는 Message Filter dropping 1건이다 |
 | 녹화 | 파일은 `m2-hf-full-138cbac/clip-1.mkv` 다. 크기는 66,588,800 B 다. sha256 은 `58abb9574640dfab…` 다 | 보고되지 않았다 |
-| 판정 단계 | **계약 합격**(승격 판정선 여섯 모두) | 승격 판정선 여섯 모두 통과(녹화는 승격 기준 밖, 미보고) |
+| 판정 단계 | **계약 합격**(승격 판정선 여섯 모두) | 승격 판정선 여섯을 모두 통과했다. 녹화는 승격 기준 밖이다. 미보고다. |
 
 **승격 판정: 골든-2 는 `138cbac` 이다.** 확정이다. 재범 결정 ①을 채웠다. #240 5798652432 게시자가 덧붙였다.
 두 마스터가 각 1바퀴다. 5/5 다. touch 는 0 이다. DELIVERED 다.
