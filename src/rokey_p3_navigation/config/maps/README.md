@@ -17,3 +17,6 @@ waypoints 백엔드의 경로(`routes.hospital.yaml`)도 이 지도 위에서 �
   이 값이 어긋나면 `zones.yaml` 의 좌표가 전부 어긋난다.
 - `resolution` 은 costmap 설정(`nav2_params.yaml` 의 0.05 m)과 맞춘다.
 - 조제실 앞 적재 위치, 대기 도크, 복도, 병동이 한 장에 들어가야 한다.
+
+**`hospital_scan.{pgm,yaml}`(9/23)**: 병원 L3 2회차에서 AMCL 이 0.31 m 어긋났다. 합본 라이다(#503) 스캔 높이는 0.256 m 다. 같은 씬을 라이다 높이 띠(z 0.18–0.32)만 투영한 지도다. 전 높이 지도에는 탁자·데스크 윗면이 있고 스캔에는 없다. Nav2 를 돌릴 때 `map:=` 로 준다.
+waypoints 경로(`routes.hospital.yaml`)는 계속 전 높이 지도 `hospital.yaml` 로 계산한다. 몸체·팔이 윗면에 닿지 않게 하려는 것이다.
