@@ -611,7 +611,11 @@ GRIPPER_CAMERA_FOCAL_MM = 1.93
 GRIPPER_CAMERA_H_APERTURE_MM = 3.896
 #: 붙일 때 끄는 조인트(body0 이 이 장면에 없는 경로다)와 흡착 프림(흡착은 기존 가상 흡착이 한다).
 GRIPPER_JOINTS_OFF = ("attach_frame/AssemblerFixedJoint", "suction_cup/Suction_Joint")
-GRIPPER_PRIMS_OFF = ("SurfaceGripper",)
+#: D455 안의 컬러 외 카메라(좌·우 IR, 가짜 깊이)와 그 렌더 프로덕트 틀. 카메라 목록에 컬러만 남긴다(재범 9/23).
+#: 경로는 `realsense_d455` 기준이다. M0609 D455 모델(`canister_qr.attach_d455_model`)도 같은 목록을 쓴다.
+D455_EXTRA_PRIMS = ("RSD455/Camera_OmniVision_OV9782_Left", "RSD455/Camera_OmniVision_OV9782_Right",
+                    "RSD455/Camera_Pseudo_Depth", "RSD455/TemplateRenderProducts")
+GRIPPER_PRIMS_OFF = ("SurfaceGripper", *(f"suction_cup/realsense_d455/{name}" for name in D455_EXTRA_PRIMS))
 GRIPPER_NAME = "short_gripper"
 #: optical(REP 103) = USD 카메라를 x 로 180° 돌린 것. 받침대 카메라와 같은 규약이다.
 HAND_CAMERA_OPTICAL_QUAT = (0.0, 1.0, 0.0, 0.0)

@@ -58,6 +58,8 @@ RAIL_JOINTS = ("rail_x", "rail_y")
 RAIL_JOINTS_V2 = ("rail_x", "rail_y", "rail_z")
 V2 = layout_v2.default_v2()
 STAGE_ROOT = "/World/P3Pharmacy"
+#: 선 약통의 QR 스티커를 실제 약통 자세로 다시 맞추는 주기(sim s).
+CANISTER_FACE_SYNC_S = 0.5
 M0609_LINKS = ("link_1", "link_2", "link_3", "link_4", "link_5", "link_6")
 BELT_PRIM = f"{STAGE_ROOT}/Belt"
 POUCH_ROOT = f"{STAGE_ROOT}/Pouches"
@@ -2211,7 +2213,7 @@ def run(args):
                     candidates = dict(canisters)
                 ros_refill = {"grip": SingleXFormPrim(prim_path=links[args.grip_link], name="ros_grip"),
                               "candidates": candidates, "held": None, "local": None, "closed": False,
-                              "pending": {}, "last_release": None}
+                              "pending": {}, "last_release": None, "faces_synced": None}
                 arm["ros_refill"] = ros_refill
                 log(f"refill_ros on scene={args.scene} canisters={len(candidates)} "
                     f"first={next(iter(candidates.values()))[0]} grip_link={args.grip_link} "
@@ -2266,7 +2268,14 @@ def run(args):
                 ros_refill_follow()
             if canister_faces is not None:
                 # 움직이는 약통의 QR 면: 잡힌 것과 놓여서 되돌아가기를 기다리는 것(떨어지는 중일 수 있다).
-                for key in [ros_refill["held"], *ros_refill["pending"]]:
+                # 선 약통도 CANISTER_FACE_SYNC_S 마다 실제 자세로 맞춘다 — 칸 기준 자리(canister_home)와
+                # 물리로 가라앉은 자리가 다르면 스티커가 몸통에서 어긋난다(재범 9/23 화면).
+                keys = [ros_refill["held"], *ros_refill["pending"]]
+                synced = ros_refill.get("faces_synced")
+                if synced is None or sim_now() - synced >= CANISTER_FACE_SYNC_S:
+                    ros_refill["faces_synced"] = sim_now()
+                    keys = list(ros_refill["candidates"])
+                for key in keys:
                     if key is not None:
                         xyz, quat = ros_refill["candidates"][key][1].get_world_pose()
                         canister_faces.follow(key, tuple(map(float, xyz)), tuple(map(float, quat)))

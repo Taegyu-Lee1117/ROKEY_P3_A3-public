@@ -7,6 +7,7 @@ from pathlib import Path
 STANDALONE = Path(__file__).resolve().parents[1] / "standalone"
 REPO = STANDALONE.parents[1]
 sys.path.insert(0, str(STANDALONE))
+sys.path.insert(0, str(REPO / "src" / "rokey_p3_manipulation"))
 from p3sim import amr_base, canister_qr, layout_v2  # noqa: E402
 
 CATALOG = (REPO / "src" / "rokey_p3_orchestrator" / "config" / "pharmacy_catalog.yaml").read_text(encoding="utf-8")
@@ -27,37 +28,101 @@ def _stage():
     return module
 
 
+def _hospital_cells():
+    import json
+
+    data = json.loads((REPO / "experiments" / "fixtures" / "hospital-integrated-09" / "workcell.json").read_text())
+    return data["cells"]
+
+
+def _grip_z(cell):
+    """M0609 이 잡는 점의 높이(약통 로컬 z). scene_v2.pick_points 와 같은 규칙."""
+    from rokey_p3_manipulation import scene_v2
+
+    params = scene_v2.DEFAULT_PARAMS
+    return cell["height"] / 2.0 - params.cylinder_grip if cell["type"] == "cylinder" else 0.0
+
+
+def _all_cells():
+    _boxes, cells = layout_v2.shelves(layout_v2.default_v2())
+    return {**cells, **_hospital_cells()}
+
+
 class Faces(unittest.TestCase):
+    """재범 9/23 정정: QR 은 몸통 앞(통로 쪽 -y)의 스티커다. 원통은 옆면 곡면, 모듈은 앞면, 두께 ≤ 1 mm."""
+
     @classmethod
     def setUpClass(cls):
         _boxes, cls.cells = layout_v2.shelves(layout_v2.default_v2())
+        cls.hospital = _hospital_cells()
 
     def test_every_stage_cell_gets_its_catalog_id(self):
         containers = canister_qr.shelf_containers(CATALOG)
         self.assertTrue(set(self.cells) <= set(containers))          # 병원 워크셀 칸도 함께 있다
+        self.assertTrue(set(self.hospital) <= set(containers))
         self.assertEqual(containers["shelf_72/r0c0"], "cn-0211")     # 병원 만료 칸(칸 이름에 숫자)
         self.assertEqual(containers["floor_right/r0c1"], "cn-0106")      # 만료 칸
 
-    def test_faces_sit_on_the_surface_facing_out_and_not_mirrored(self):
-        for cell_id, cell in self.cells.items():
-            for face, normal_axis in (("front", 1), ("top", 2)):
-                points, normal = canister_qr.face_points(cell, face)
-                winding = _cross(_sub(points[1], points[0]), _sub(points[2], points[0]))
-                # 감긴 방향 = 법선(밖) → 밖에서 보면 st 의 u 가 오른쪽, v 가 위다(거울상 아님).
-                self.assertGreater(sum(w * n for w, n in zip(winding, normal, strict=True)), 0.0, cell_id)
-                self.assertEqual(_sub(points[1], points[0])[0] > 0, True)         # u = +x (밖에서 본 오른쪽)
-                coordinate = {p[normal_axis] for p in points}
-                self.assertEqual(len(coordinate), 1)                              # 평면
-                surface = coordinate.pop()
-                if face == "front":
-                    self.assertLess(surface, 0.0)
-                else:
-                    self.assertAlmostEqual(surface, cell["height"] / 2.0 + canister_qr.FACE_LIFT)
+    def test_hospital_cells_get_only_the_front_sticker(self):
+        for cell_id, cell in self.hospital.items():
+            self.assertEqual([name for name, _mesh in canister_qr.cell_faces(cell)], ["front"], cell_id)
 
-    def test_face_is_narrower_than_the_canister(self):
-        for cell in self.cells.values():
-            points, _ = canister_qr.face_points(cell, "front")
-            self.assertLess(points[1][0] - points[0][0], canister_qr.face_width(cell))
+    def test_top_face_only_where_the_cell_is_open_above(self):
+        for cell_id, cell in self.cells.items():
+            names = [name for name, _mesh in canister_qr.cell_faces(cell)]
+            self.assertEqual("top" in names, cell["access"] == "top", cell_id)
+
+    def test_sticker_is_on_the_aisle_side_and_flush(self):
+        for cell_id, cell in _all_cells().items():
+            points, normals, _st, _counts, _indices = canister_qr.sticker_mesh(cell)
+            for point, normal in zip(points, normals, strict=True):
+                self.assertLess(point[1], 0.0, cell_id)                   # 통로 쪽(-y)
+                self.assertLess(normal[1], 0.0, cell_id)                  # 밖을 본다
+                if cell["type"] == "cylinder":
+                    radius = (point[0] ** 2 + point[1] ** 2) ** 0.5
+                    lift = radius - cell["size"]["diameter"] / 2.0
+                else:
+                    lift = -cell["size"]["y"] / 2.0 - point[1]
+                self.assertGreater(lift, 0.0, cell_id)
+                self.assertLessEqual(lift, 0.001, cell_id)                # 따로 된 판이 아니다(≤ 1 mm)
+                self.assertLessEqual(abs(point[2]), cell["height"] / 2.0 - canister_qr.STICKER_EDGE_MARGIN + 1e-9)
+
+    def test_sticker_is_not_mirrored_seen_from_the_aisle(self):
+        for cell_id, cell in _all_cells().items():
+            points, _normals, st, counts, indices = canister_qr.sticker_mesh(cell)
+            at = 0
+            for count in counts:
+                quad = [points[i] for i in indices[at:at + count]]
+                uv = [st[i] for i in indices[at:at + count]]
+                at += count
+                winding = _cross(_sub(quad[1], quad[0]), _sub(quad[2], quad[0]))
+                self.assertLess(winding[1], 0.0, cell_id)                 # 감긴 방향 = -y(밖)
+                self.assertGreater(quad[1][0], quad[0][0], cell_id)       # u 가 +x(통로에서 본 오른쪽)
+                self.assertGreater(uv[1][0], uv[0][0], cell_id)
+                self.assertGreater(quad[2][2], quad[1][2], cell_id)       # v 가 +z(위)
+
+    def test_sticker_centre_is_below_the_grip_by_the_camera_offset(self):
+        """앞 접근에서 link_6 +y 는 월드 -z 다 → 카메라 축은 잡는 점보다 0.0483 m **아래**. 부호를 여기서 고정한다."""
+        from rokey_p3_manipulation import m0609_kinematics as kin
+        from rokey_p3_manipulation import scene_v2
+
+        down = kin.rotate(scene_v2.FRONT, (0.0, 1.0, 0.0))
+        for got, want in zip(down, (0.0, 0.0, -1.0), strict=True):
+            self.assertAlmostEqual(got, want)
+        for cell_id, cell in self.hospital.items():
+            axis = _grip_z(cell) - canister_qr.M0609_CAMERA_T[1]
+            centre = canister_qr.sticker_center_z(cell)
+            half = canister_qr.sticker_side(cell) / 2.0
+            self.assertLess(centre, _grip_z(cell), cell_id)
+            self.assertLessEqual(abs(centre - axis), half, cell_id)       # 카메라 축이 스티커를 지난다
+        cylinder = next(c for c in self.hospital.values() if c["type"] == "cylinder")
+        self.assertAlmostEqual(canister_qr.sticker_center_z(cylinder), 0.06 - 0.02 - 0.0483)
+
+    def test_cylinder_sticker_wraps_at_most_70_degrees(self):
+        for cell in _all_cells().values():
+            if cell["type"] == "cylinder":
+                angle = canister_qr.CYLINDER_STICKER_SIDE / (cell["size"]["diameter"] / 2.0)
+                self.assertLess(angle, 70.0 * 3.141592653589793 / 180.0)
 
 
 class Camera(unittest.TestCase):
@@ -81,20 +146,23 @@ class Camera(unittest.TestCase):
 
 
 class QrPixels(unittest.TestCase):
-    """잡기 직전 카메라 → 약통 앞면 거리 ≈ link_6→TCP 0.19671 − 카메라 앞섬 0.0185 − 앞 반폭. 계산이고 L3 미확인."""
+    """잡기 직전(grasp_pose) 카메라 → 스티커 거리 = link_6→TCP 0.19671 − 카메라 앞섬 0.0185 − (잡는 점 → 앞면).
+
+    원통은 잡는 점이 중심(y)이라 반지름, 모듈은 잡는 점이 중심 − 0.04 라 0.05 − 0.04. 계산이고 L3 미확인이다.
+    곡면 스티커는 정면에서 본 폭이 펼친 길이보다 좁아(원통 약 0.95배) 세로 한 변으로 잰다.
+    """
 
     def distance(self, cell):
-        depth = cell["size"]["diameter"] / 2.0 if cell["type"] == "cylinder" else cell["size"]["y"] / 2.0
-        return 0.19671 - canister_qr.M0609_CAMERA_T[2] - depth
+        to_face = cell["size"]["diameter"] / 2.0 if cell["type"] == "cylinder" else cell["size"]["y"] / 2.0 - 0.04
+        return 0.19671 - canister_qr.M0609_CAMERA_T[2] - to_face
 
-    def test_960_wide_reaches_100_px_on_both_kinds(self):
-        _boxes, cells = layout_v2.shelves(layout_v2.default_v2())
-        for kind in ("cylinder", "module"):
+    def test_960_wide_reaches_80_px_on_both_hospital_kinds(self):
+        cells = _hospital_cells()
+        for kind, want in (("cylinder", 96.0), ("module", 88.0)):
             cell = next(c for c in cells.values() if c["type"] == kind)
-            side = canister_qr.FACE_FRACTION * canister_qr.face_width(cell)
-            pixels = amr_base.qr_code_pixels(side, self.distance(cell), 960)
-            self.assertGreaterEqual(pixels, 100.0, kind)
-            self.assertLess(amr_base.qr_code_pixels(side, self.distance(cell), 640), 100.0, kind)
+            pixels = amr_base.qr_code_pixels(canister_qr.sticker_side(cell), self.distance(cell), 960)
+            self.assertGreaterEqual(pixels, 80.0, kind)
+            self.assertAlmostEqual(pixels, want, delta=1.0)
 
 
 class StageFlags(unittest.TestCase):
@@ -154,6 +222,24 @@ class D455Body(unittest.TestCase):
             applied = " ".join(prim.GetAppliedSchemas())
             self.assertNotIn("Collision", applied, prim.GetPath())
             self.assertNotIn("RigidBody", applied, prim.GetPath())
+
+    def test_no_camera_or_render_product_left_active_in_the_model(self):
+        """재범 9/23: 카메라 목록에 컬러만. M0609 는 우리 카메라가 찍으니 모델 안 카메라 넷은 다 끈다."""
+        active = [str(p.GetPath()) for p in self.Usd.PrimRange(self.stage.GetPrimAtPath(self.model))
+                  if p.IsA(self.UsdGeom.Camera) or p.GetName() == "TemplateRenderProducts"]
+        self.assertEqual(active, [])
+        self.assertTrue(self.stage.GetPrimAtPath("/Stage/M0609HandCamera").IsA(self.UsdGeom.Camera))
+
+    def test_amr_gripper_turns_off_every_d455_camera_but_colour(self):
+        """합본 손목 그리퍼(amr_base.add_hand_camera)가 끄는 경로가 자산에 다 있고, 남는 카메라는 컬러 하나다."""
+        asset = self.Usd.Stage.Open(amr_base.gripper_usd_path())
+        root = asset.GetPrimAtPath(amr_base.GRIPPER_ASSET_PRIM)
+        for name in amr_base.GRIPPER_PRIMS_OFF:
+            self.assertTrue(root.GetPrimAtPath(name).IsValid(), name)
+        for name in amr_base.GRIPPER_PRIMS_OFF:
+            root.GetPrimAtPath(name).SetActive(False)
+        cameras = [str(p.GetPath()) for p in self.Usd.PrimRange(root) if p.IsA(self.UsdGeom.Camera)]
+        self.assertEqual(cameras, [f"{amr_base.GRIPPER_ASSET_PRIM}/{amr_base.GRIPPER_COLOR_CAMERA}"])
 
     def test_body_is_d455_sized(self):
         box = self.UsdGeom.BBoxCache(self.Usd.TimeCode.Default(), ["default", "render"]).ComputeLocalBound(
