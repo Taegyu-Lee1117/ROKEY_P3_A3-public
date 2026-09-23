@@ -299,6 +299,8 @@ stage_cmd() {
     printf ' --amr-hand-camera --camera-resolution %s' "$P3_CAMERA_RESOLUTION"
     # 봉투 ord- QR 은 병원 기본이다(재범 9/23: 화면에 봉투 QR 이 없었다). 카메라 모드와 무관하게 붙인다.
     printf ' --qr-dir %q' "$P3_QR_DIR"
+    # 협탁 환자 인식표 판(시각 소품, 작전 9/23). 인증은 참값 센서 그대로다. pt- QR 은 주문 풀에서 만든다.
+    printf ' --patient-plates'
   elif [[ $P3_WORLD == emptyworld ]]; then
     # preset 이 full_loop·ur5 와 stand-in 0 을 같이 켠다(#244 거부에 안 걸린다). --amr 은 preset 에 없다.
     # --sim-sensors 는 K4·K5 참값 센서다(--amr 과 --order-pool 을 요구한다. 시뮬 9/21).
