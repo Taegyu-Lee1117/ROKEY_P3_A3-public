@@ -1745,13 +1745,37 @@ class WindowHalfTests(unittest.TestCase):
     def test_window_half_config(self):
         from p3sim import views
 
-        left = views.window_half("left", (1920, 1080))
+        left = views.window_half("left", (1920, 1080), environ={"P3_RENDER_MAX": ""})
         self.assertEqual((960, 1080, 960, 1080),
                          (left["window_width"], left["window_height"], left["width"], left["height"]))
         self.assertIn("--/app/window/x=0", left["extra_args"])
         self.assertIn("--/persistent/app/window/width=960", left["extra_args"])
         self.assertIn("--/app/window/x=960", views.window_half("right", (1920, 1080))["extra_args"])
         self.assertIn("--/app/window/x=1280", views.window_half("right", (2560, 1440))["extra_args"])
+
+    def test_render_is_capped_by_default_and_the_window_is_not(self):
+        """작전 결정 5(9/23): 창은 그대로 두고 렌더만 1280x720 상자 안으로(비율 유지)."""
+        from p3sim import views
+
+        # master02 내장 패널 --screen-size 2048 1152: 창 1024x1152, 렌더 1024x1152 → 640x720.
+        half = views.window_half("left", (2048, 1152), environ={})
+        self.assertEqual((1024, 1152, 640, 720),
+                         (half["window_width"], half["window_height"], half["width"], half["height"]))
+        self.assertIn("--/persistent/app/window/width=1024", half["extra_args"])
+        wide = views.window_half("left", (4096, 1152), environ={})
+        self.assertEqual((1280, 720), (wide["width"], wide["height"]))
+
+    def test_render_max_env(self):
+        from p3sim import views
+
+        self.assertEqual((1280, 720), views.render_max({}))
+        self.assertIsNone(views.render_max({"P3_RENDER_MAX": ""}))  # 최종 촬영: 상한 없음
+        self.assertEqual((1920, 1080), views.render_max({"P3_RENDER_MAX": "1920X1080"}))
+        for bad in ("1280", "wide", "0x720"):
+            with self.assertRaises(ValueError):
+                views.render_max({"P3_RENDER_MAX": bad})
+        self.assertEqual((2048, 1152), views.fit_render(2048, 1152, None))
+        self.assertEqual((800, 450), views.fit_render(800, 450, (1280, 720)))  # 이미 안이면 그대로
 
     def test_window_half_arguments(self):
         self.assertIsNone(STAGE.parse_args([]).window_half)
