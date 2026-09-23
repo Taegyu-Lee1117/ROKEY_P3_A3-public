@@ -14,26 +14,26 @@
 
 | 항목 | A — master01 | B — master02 |
 | --- | --- | --- |
-| #240 댓글 ID | 대기 | bed_b1: [5796429033](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5796429033) · `ord-0001` 회귀·2대: 대기 |
-| 회차 폴더 · SHA256SUMS | 대기 | bed_b1: `~/markle_tmp/m2-hf-full-0819f80-b1/`(SHA256SUMS 보고되지 않았다) |
+| #240 댓글 ID | 회차14(인자 없음): [5796567522](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5796567522) · 카메라 집기·다중 PC: 대기 | bed_b1: [5796429033](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5796429033) · `ord-0001` 회귀·2대: 대기 |
+| 회차 폴더 · SHA256SUMS | 회차14: `~/markle_tmp/m1-hospital-v0-0819f80-14-none/`(SHA256SUMS 보고되지 않았다) | bed_b1: `~/markle_tmp/m2-hf-full-0819f80-b1/`(SHA256SUMS 보고되지 않았다) |
 | SHA · porcelain | `0819f80` · 대기 | `0819f80` · 대기 |
-| 인자 | **없음**(기본값). 실제로 준 것: 대기 | 합본 2대 + 나머지: 대기 |
+| 인자 | **없음**(기본값) — resolved `rail_drive [1e5,1e4,5e4]`, `render_every 2` | 합본 2대 + 나머지: 대기 |
 | 집기 | 카메라(`P3_CAMERA_POUCHES=1` 이 기본인지: 대기) | 참값 센서 |
 | 다중 PC 배치(노드 → 호스트) | 대기 | — |
-| 주문 · 침상 | 대기 | **`ord-0005` → `bed_b1`(환자 2005)** · `ord-0001` → `bed_a1`(회귀): 대기 |
-| rtf · loop_hz · GPU | 대기 | bed_b1(1대): rtf **0.501** · loop_hz 29.83 · GPU 보고되지 않았다. 2대 rtf ≥ 0.35: 대기 |
+| 주문 · 침상 | 회차14: 원문에 없다 | **`ord-0005` → `bed_b1`(환자 2005)** · `ord-0001` → `bed_a1`(회귀): 대기 |
+| rtf · loop_hz · GPU | 회차14: rtf **0.683** · loop_hz 40.63 · GPU 보고되지 않았다. 기동 36 s(캐시 18/18 읽음) | bed_b1(1대): rtf **0.501** · loop_hz 29.83 · GPU 보고되지 않았다. 2대 rtf ≥ 0.35: 대기 |
 | 녹화 · 클립 sha256 | 대기 | bed_b1: 보고되지 않았다. 촬영 화면 `nurse.html?film=1` 이 4칸 간호사 화면으로 떴다(이 SHA 에 #585 촬영 화면 없음 — 골든 브랜치에 main 웹 커밋이 없다) |
-| 결과 | 대기 | 대기 |
+| 결과 | 회차14: 5/5, /Amr/ touch 0, stall 0, Nav2 경고 0. 카메라 집기·다중 PC: 대기 | bed_b1: 5/5, touch 0. 회귀·2대: 대기 |
 
 ## 다섯 장면 도달표
 
 | 장면 | A — master01 | B — master02 `ord-0001`(bed_a1) | B — master02 bed_b1 |
 | --- | --- | --- | --- |
-| ② 보충·약통 QR | 대기 | 대기 | **예** — 모듈 `REFILL_DONE` 29.42, 원통 61.45. QR 판독 png 2장(`cn-0204`·`cn-0208`) |
-| ③ A1 적재 | 대기(카메라 집기) | 대기 | **예** — `POUCH_PICKED` 62.68 |
-| ④ 이동 | 대기 | 대기 | **예** — bed_b1 도착 |
-| ⑤ 내려놓기 | 대기 | 대기 | **예** — bed_b1 `AUTH_OK` · `POUCH_PLACED` 186.82 · `CABINET_LOCKED` |
-| ⑥ 복귀 | 대기 | 대기 | **예** — `DOCKED` 275.55 |
+| ② 보충·약통 QR | **예**(회차14) — `REFILL_DONE` 2(모듈·원통), 약통 낙하 줄 0 | 대기 | **예** — 모듈 `REFILL_DONE` 29.42, 원통 61.45. QR 판독 png 2장(`cn-0204`·`cn-0208`) |
+| ③ A1 적재 | **예**(회차14, 참값 센서) — 벨트 집기 23:00:31. 카메라 집기: 대기 | 대기 | **예** — `POUCH_PICKED` 62.68 |
+| ④ 이동 | **예**(회차14) — `ARRIVED` 23:02:54, 주행 113 s, 최고 0.50 m/s | 대기 | **예** — bed_b1 도착 |
+| ⑤ 내려놓기 | **예**(회차14) — `POUCH_PLACED` · `CABINET_LOCKED` · `ORDER_DONE` 23:03:27 | 대기 | **예** — bed_b1 `AUTH_OK` · `POUCH_PLACED` 186.82 · `CABINET_LOCKED` |
+| ⑥ 복귀 | **예**(회차14) — `DOCKED` 23:05:28 | 대기 | **예** — `DOCKED` 275.55 |
 
 "도달"은 **예 / 아니오(끊긴 줄) / 일어나지 않음 / 미실행 / 대기** 중 하나다. 끊긴 장면 뒤는 **미실행**이다.
 
@@ -41,7 +41,7 @@
 
 | 확인할 것 | 기준(결과 전에 #240 에 고정) | 결과 | 판정 단계([README](README.md) 다섯 단계) |
 | --- | --- | --- | --- |
-| A 인자 없음 v0 | 다섯 장면 5/5 다. `ORDER_DONE` 은 DELIVERED 다. AMR touch 는 0 이다 | 대기 | 대기 |
+| A 인자 없음 v0 | 다섯 장면 5/5 다. `ORDER_DONE` 은 DELIVERED 다. AMR touch 는 0 이다 | 회차14: 5/5, AMR touch 0, rtf 0.683. DELIVERED: `/orders/status` 미기록 — 근거는 `CABINET_LOCKED`(오케스트레이터 DELIVERED 주장 조건)·`ORDER_DONE` 이벤트 | **L3 관측**(DELIVERED 줄은 다음 회차부터 파일로) |
 | A 카메라 집기 | ③ 이 카메라 검출로 `POUCH_PICKED` | 대기 | 대기 |
 | A 다중 PC | 노드가 두 PC 에 나뉜다. 한 바퀴를 완주한다. 호스트별 노드 목록이 있다 | 대기 | 대기 |
 | B 합본 2대 | rtf ≥ 0.35 다. 배송을 완주한다. AMR touch 는 0 이다 | 대기 | 대기 |
@@ -54,5 +54,5 @@ SHA 가 다르면 행을 나눠 적는다. 같은 SHA 를 여러 번 돌았으�
 
 | 번호 | 문제 | 장면 | 상태 |
 | --- | --- | --- | --- |
-| r03-P1 | 감속기가 늘 `speed limit 50%`(29줄), 100 % 전환 없음 — 코스트맵은 받지만 여유 계산 결함(시뮬통합) | ④ | 수정 `4d01333`, 회차 대기 |
+| r03-P1 | 감속기가 늘 `speed limit 50%` — master02 bed_b1 29줄, master01 회차14 최고 0.50 m/s(처음 적용됐지만 팽창 띠 99 를 장애물로 오판) | ④ | `4d01333`(LETHAL 100 만 본다), 회차 대기 |
 | r03-P2 | 골든 브랜치에 main 웹 커밋이 없어 촬영 화면(`?film=1`)이 안 뜬다 | — | main merge 예정 |
