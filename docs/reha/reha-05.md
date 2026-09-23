@@ -28,16 +28,16 @@
 
 | 항목 | master02(1회차) | master01(재현) |
 | --- | --- | --- |
-| #240 | [5798100488](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5798100488) | 대기 |
-| 회차 폴더 · SHA256SUMS | `~/markle_tmp/m2-hf-full-138cbac/` · `bae13c306beb` | 대기 |
-| 주문 | `ord-0001` N=1(기동 00:46:07, 캐시 18/18) | 대기 |
-| 다섯 장면 | **5/5**, 낙하 없음, stall 0 | 대기 |
-| DELIVERED · touch · rtf | state 는 2 다. **DELIVERED** 다. /Amr/ 는 **0** 이다. M0609 는 **0** 이다. rtf 는 **0.550** 이다. loop_hz 는 32.68 이다 | 대기 |
-| `여유 x m` 줄 · 50↔100 전환 | **있다.** `speed limit 50%=0.50 m/s` 부터다. 여유는 0.79 m 다. `99%=0.99` 까지다. 여유는 1.79 m 다. 100 % 는 2줄이다. **단계 전환은 29회다.** `/amr_1/scan` Publisher 는 1 이다. Subscription 은 2 다 | 대기 |
-| 녹화 | 파일은 `m2-hf-full-138cbac/clip-1.mkv` 다. 크기는 66,588,800 B 다. sha256 은 `58abb9574640dfab…` 다 | 대기 |
-| 판정 단계 | **계약 합격**(승격 판정선 여섯 모두) | 대기 |
+| #240 | [5798100488](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5798100488) | [5798652432](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5798652432)(회차24) |
+| 회차 폴더 · SHA256SUMS | `~/markle_tmp/m2-hf-full-138cbac/` · `bae13c306beb` | `~/markle_tmp/m1-hospital-v0-138cbac-24/` · 보고되지 않았다 |
+| 주문 | `ord-0001` N=1(기동 00:46:07, 캐시 18/18) | `ord-0001` N=1(기동 01:23:02 → up 01:23:40, 캐시 18/18, boot_check OK) |
+| 다섯 장면 | **5/5**, 낙하 없음, stall 0 | **5/5** — 벨트 집기 01:25:31 → `DEPARTED` 01:26:02 → `ARRIVED` 01:27:41 → `POUCH_PLACED`·`ORDER_DONE` 01:28:15 → `DOCKED` 01:30:07. stall 0 |
+| DELIVERED · touch · rtf | state 는 2 다. **DELIVERED** 다. /Amr/ 는 **0** 이다. M0609 는 **0** 이다. rtf 는 **0.550** 이다. loop_hz 는 32.68 이다 | **DELIVERED** · AMR **0** · **0.676**(loop_hz 40.18) |
+| `여유 x m` 줄 · 50↔100 전환 | **있다.** `speed limit 50%=0.50 m/s` 부터다. 여유는 0.79 m 다. `99%=0.99` 까지다. 여유는 1.79 m 다. 100 % 는 2줄이다. **단계 전환은 29회다.** `/amr_1/scan` Publisher 는 1 이다. Subscription 은 2 다 | **있다** — 74줄, 제한 값이 **53번** 바뀜(50 %–100 % 연속, 50 % 는 33줄), 여유 0.55–1.80 m. odom 최고 1.00 m/s, 중앙 0.50. 복도 `DEPARTED`→`ARRIVED` **99 s**(`bfc8c38` 113 s). Nav2 경고는 Message Filter dropping 1건 |
+| 녹화 | 파일은 `m2-hf-full-138cbac/clip-1.mkv` 다. 크기는 66,588,800 B 다. sha256 은 `58abb9574640dfab…` 다 | 보고되지 않았다 |
+| 판정 단계 | **계약 합격**(승격 판정선 여섯 모두) | 승격 판정선 여섯 모두 통과(녹화는 승격 기준 밖, 미보고) |
 
-**승격 판정**: master02 통과. **master01 재현 1회차 뒤 골든-2**(재범 결정 ①).
+**승격 판정: 골든-2 = `138cbac` 확정**(재범 결정 ① 충족, #240 5798652432 게시자 덧붙임). 두 마스터 각 1바퀴 5/5 · touch 0 · DELIVERED · rtf 0.550(master02) / 0.676(master01), 감속기 실제 전환 29회 / 53회, 복도 113 → 99 s(master01). 이후 회차(seed·10건·데코)는 `138cbac` 기준이다. 골든-1 `4d01333` 은 기록만 남는다.
 
 rtf 0.550 은 장애물 층(라이다 구독)이 켜진 뒤 값이다. 같은 장비의 골든 N=1 회차와 비교한다(작전) — 다른 장비 값과 섞지 않는다.
 
