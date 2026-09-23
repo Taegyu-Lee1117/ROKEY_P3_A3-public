@@ -76,6 +76,15 @@ class RepositoryTests(unittest.TestCase):
         self.assertTrue(any('outside Git' in error for error in errors))
         self.assertTrue(any('under src/' in error for error in errors))
 
+    def test_reference_code_may_hold_a_ros_package_but_raw_files_still_fail(self):
+        ref = self.root / 'inbox/personal/someone/reference/pkg'
+        ref.mkdir(parents=True)
+        (ref / 'package.xml').write_text('<package/>')
+        (ref / 'capture.mcap').write_bytes(b'fake')
+        errors = repository.check(self.root)
+        self.assertFalse(any('under src/' in error for error in errors), errors)
+        self.assertTrue(any('outside Git' in error for error in errors))
+
     def test_web_area_is_declared_and_still_checked(self):
         # web/(관제 웹)은 선언된 영역이고 COLCON_IGNORE 가 필요하다. Markdown 링크·물결표 검사는 그대로 돈다.
         (self.root / 'web/frontend').mkdir(parents=True)
