@@ -822,3 +822,18 @@ def test_shutdown_while_nav2_never_answers_ends_the_goal(rig):
     _until(lambda: rig.nav2.goals, 5.0, 'Nav2 가 goal 을 못 받았다')
     rig.fleet.context.shutdown()
     _until(lambda: not rig.fleet._accepted, 3.0, '종료 중인데 fleet 의 GoToZone 이 안 끝났다')
+
+
+def test_finish_never_returns_a_none_message(rig):
+    """병원 L3 5회차(9/23) down: 결과 message 에 None 이 들어가 rosidl 변환 assert 로 fleet 가 exit -6 으로 죽었다."""
+
+    class Handle:
+        request = GoToZone.Goal(zone_id='load')
+        is_cancel_requested = False
+
+        def abort(self):
+            pass
+
+    assert rig.fleet._finish(Handle(), None).message == 'nav2_no_result'
+    rig.fleet.context.shutdown()
+    assert rig.fleet._finish(Handle(), None).message == 'canceled'

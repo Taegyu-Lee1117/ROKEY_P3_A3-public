@@ -482,6 +482,10 @@ class FleetNode(Node):
         종료 중에는 goal 상태를 바꾸는 것도 InvalidHandle 을 던진다. 그때도 결과는 돌려준다
         (종료는 실패가 아니다. 실습29 down 에서 여기서 예외가 났다).
         """
+        if message is None:
+            # 종료 중(SIGINT)에는 guard 가 닫히지 않은 채 결과 대기를 끝낸다 — 닫힌 이유가 없다. 결과의 message 는
+            # string 이라 None 을 넣으면 rosidl 변환이 assert 로 프로세스를 죽인다(병원 L3 5회차 down, exit -6).
+            message = 'canceled' if self._shutting_down() else 'nav2_no_result'
         # 종료 중에는 goal 상태를 바꾸는 것도 InvalidHandle 이나 rcl 오류("feedback publisher is invalid")를 던진다
         # (병원 L3 1회차 down 의 Traceback). 결과는 그대로 돌려준다.
         with contextlib.suppress(InvalidHandle, _RCL_ERROR):
