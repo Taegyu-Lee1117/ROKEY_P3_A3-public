@@ -396,3 +396,16 @@ def test_every_cell_of_the_current_scene_has_a_plan():
         for step in steps:
             if step.rail is not None:
                 assert V.rail_margin(step.rail, s) >= V.DEFAULT_PARAMS.rail_limit_margin - 1e-9
+
+
+def test_round_rail_candidates_cover_the_tool_aligned_pose():
+    """병원 기준 투입구(#485 앵커)는 실습37 자리보다 −x 0.30·+y 0.10 안쪽이다.
+
+    yaw −45° 후보 둘만으로는 원통 칸 아홉이 전부 `넣기(round)` 에서 떨어졌다(9/23 회차: 9/18칸).
+    yaw 0 후보를 더해 **18/18** 이 됐다(오프라인 전수, DEFAULT_PARAMS·first_feasible, 여유 0.0108 m).
+    이 넷을 빼면 병원 원통 보충이 다시 막힌다. 후보 수가 `max_rail_tries` 를 넘으면 뒤 후보는 시도조차 안 된다.
+    """
+    yaws = {round(yaw, 6) for yaw, _offset in V.DEFAULT_PARAMS.rail_round}
+    assert 0.0 in yaws
+    assert round(-math.pi / 4, 6) in yaws
+    assert len(V.DEFAULT_PARAMS.rail_round) <= V.DEFAULT_PARAMS.max_rail_tries
