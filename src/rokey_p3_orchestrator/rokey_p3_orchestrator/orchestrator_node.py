@@ -650,6 +650,8 @@ class OrchestratorNode(Node):
     def _send_goal(self, command):
         token = command.token
         self._goals.setdefault(token, GoalEntry(command.action))
+        if command.action == refill_planner.REFILL:
+            self._log_refill_overlap('send', command.goal.get('item_id'), detail=f"slot={command.goal.get('slot')}")
         client = self._action_clients[command.action]
         if not client.server_is_ready():
             self._hold(command.action, command)
@@ -669,6 +671,19 @@ class OrchestratorNode(Node):
         if command.action == refill_planner.REFILL:
             return Refill.Goal(item_id=command.goal['item_id'], slot=command.goal['slot'])
         return ScanTag.Goal(kind=TAG_KINDS[command.goal['kind']], zone_id=command.goal['zone_id'])
+
+    def _log_refill_overlap(self, phase, item_id, detail=''):
+        """보충이 배송과 **겹쳤는지** 한 줄로 남긴다(재범 카드 9/23).
+
+        보충은 트립 FSM 밖에서 트립과 병렬로 돈다. 그런데 "겹쳤다" 는 것을 보려면 지금까지는 REFILL 줄과
+        DEPARTED→ARRIVED 줄의 **시각을 사람이 맞춰 봐야** 했다. 그래서 보충 goal 을 보낼 때와 결과가 올 때
+        그 순간의 트립 상태를 같이 적는다. `trip=IDLE` 이면 겹치지 않은 것이다.
+        """
+        trip = getattr(self._fsm, 'state', '?')
+        stops = getattr(self._fsm, 'stops', None) or []
+        self.get_logger().info(
+            f'refill_overlap {phase} item={item_id or "-"} trip={trip} '
+            f'stops_left={len(stops)}' + (f' {detail}' if detail else ''))
 
     def _cancel(self, command):
         """그 token 의 goal 만 cancel 한다. token 이 없으면 그 액션의 goal 전부.
@@ -809,6 +824,7 @@ class OrchestratorNode(Node):
             return outcome, {}
         if action == refill_planner.REFILL:
             ok = succeeded and result.success
+            self._log_refill_overlap('done', None, detail=f"outcome={'ok' if ok else 'failed'}")
             return (trip_fsm.OK if ok else refill_planner.FAILED), {'lot_id': result.lot_id}
         ok = succeeded and result.status == TagRead.STATUS_OK
         return (trip_fsm.OK if ok else trip_fsm.UNREADABLE), {'tag_id': result.tag_id}

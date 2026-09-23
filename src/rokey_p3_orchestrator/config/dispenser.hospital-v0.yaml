@@ -8,7 +8,8 @@
 #     보충 계획은 상태를 읽으므로 주문 없이도 이 요청을 집어 간다(refill_planner 머리 주석).
 #     둘 다 비어 있으면 슬롯 A 만 채운다. 이 한 바퀴에서 ibu 는 조제하지 않으니 멈춤은 문제가 아니다.
 #   drug-amox(원통) 합계 2 → ord-0001 이 한 봉투를 내면 1 ≤ 1 → REFILL_REQUESTED. 그때 AMR 은
-#     봉투를 싣고 병상으로 가는 중이다(다중 로봇 조율, #527 R행).
+#     봉투를 싣고 병상으로 가는 중이다(다중 로봇 조율, #527 R행). **겹쳤는지는 회차 로그의
+#     `refill_overlap send … trip=<상태>` 줄로 본다** — `trip=IDLE` 이면 안 겹친 것이다.
 #
 # 약품 → 약통 종류는 `layout_v2.default_v2()["items"]` 다: cylinder=drug-amox, module=drug-ibu.
 # 실험용 값이다. 실측·현장값이 아니다. 리셋하면 이 파일 값으로 되돌린다(계약 6절 3).

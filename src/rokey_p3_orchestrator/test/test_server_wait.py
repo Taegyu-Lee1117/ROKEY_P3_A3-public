@@ -227,7 +227,7 @@ def node(orch, monkeypatch):
     monkeypatch.setattr(orch, 'time', types.SimpleNamespace(monotonic=lambda: clock['now']))
     borrowed = ('_run', '_send_goal', '_build_goal', '_cancel', '_call', '_feed', '_hold', '_server_ready',
                 '_flush_waiting', '_finish_unsent_cancels', '_on_feedback', '_on_goal_response', '_on_service',
-                '_abandon_undrained', '_wait_limit')
+                '_abandon_undrained', '_wait_limit', '_log_refill_overlap')
     harness_type = type('Harness', (), {name: getattr(orch.OrchestratorNode, name) for name in borrowed})
     harness = harness_type()
     harness._lock = threading.RLock()
