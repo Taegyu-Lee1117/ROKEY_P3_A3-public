@@ -269,6 +269,12 @@ def build_parser():
                         help="also reference the base scene's root prims outside its default prim (the hospital "
                              "navigation v1 scene keeps six beds there). "
                              "Off: they are not loaded and a WARN names them")
+    parser.add_argument("--amr-lidar", action="store_true",
+                        help="with --amr --amr-combined, add an RTX 2D lidar on the front bumper and publish "
+                             "/amr_1/scan (LaserScan, frame amr_1/lidar_link) for AMCL and the Nav2 costmaps. "
+                             "Off by default (the waypoints backend does not need it)")
+    parser.add_argument("--amr-lidar-mount", type=float, nargs=3, default=None, metavar=("X", "Y", "Z"),
+                        help="lidar position in the combined base_link frame (default amr_base.LIDAR_MOUNT_LOCAL)")
     parser.add_argument("--base-rigid-off", nargs="*", default=[], metavar="PATH",
                         help="base scene rigid bodies to turn off (they stay visible), relative to its default prim")
     parser.add_argument("--view", choices=("none", *views.ALL_VIEW_NAMES), default="none",
@@ -515,6 +521,9 @@ def validate(args):
     elif (any(getattr(args, "pharmacy_origin", [0.0] * 4)) or getattr(args, "base_deactivate", [])
           or getattr(args, "base_rigid_off", [])):
         problems.append("--pharmacy-origin, --base-deactivate and --base-rigid-off need --base-usd")
+    if getattr(args, "amr_lidar", False) and not (args.amr and args.amr_combined):
+        problems.append("--amr-lidar needs --amr --amr-combined <ridgeback_ur5.usd> (the lidar sits on the "
+                        "combined base)")
     if getattr(args, "preset", None) == "hospital-nav" and args.amr_start is None:
         problems.append("--preset hospital-nav needs --amr-start X Y (dock_1 of config/zones.hospital.yaml); "
                         "the default is the empty world's dock")
@@ -765,6 +774,7 @@ def run(args):
         amr_suction = None
         amr_slots = []
         amr_deck_frames = []   # 합본 상판의 칸 중심(base_link 로컬). 세계 좌표는 쓸 때 변환한다
+        amr_lidar_path = None  # --amr-lidar: base_link 아래 라이다 프림(TF 로 같이 낸다)
         zones_state = {"paths": []}
         if not args.no_room:
             with common.step(log, "build_room"):
@@ -822,6 +832,14 @@ def run(args):
                     # 트레이도 베이스 링크의 자식 충돌체로 얹는다 — 월드 고정이면 AMR 이 가도 남는다.
                     amr_slots, _tray_root, amr_deck_frames = amrlib.build_tray_on_base(
                         stage, AMR_ROOT, roomlib, log=log)
+                if args.amr_combined and args.amr_lidar:
+                    # Nav2 트랙(9/23): AMCL·costmap 이 읽는 /amr_1/scan. 실패해도 AMR 은 돈다(waypoints 는 안 쓴다).
+                    try:
+                        mount = tuple(args.amr_lidar_mount) if args.amr_lidar_mount else amrlib.LIDAR_MOUNT_LOCAL
+                        amr_lidar_path = amrlib.add_lidar(stage, AMR_ROOT, f"{AMR_ROOT}/LidarGraph", mount=mount,
+                                                          log=log)
+                    except Exception as error:
+                        log(f"WARN amr lidar disabled reason={type(error).__name__}: {error}")
                 amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log, articulation_path=art_path)
                 if args.amr_combined:
                     # 합본 팔의 흡착. 받침대 셀이 없으므로 `/amr_1/gripper/*` 의 작성자·수신자가 여기다.
@@ -894,7 +912,8 @@ def run(args):
             # 없으면 팔이 `놓을 곳 TF 없음` 으로 ⑤에서 닫힌다(회차 lap1).
             try:
                 with common.step(log, "amr_tf"):
-                    amrlib.publish_tf(stage, AMR_ROOT, f"{AMR_ROOT}/TfGraph", amr_deck_frames, log=log)
+                    amrlib.publish_tf(stage, AMR_ROOT, f"{AMR_ROOT}/TfGraph", amr_deck_frames, log=log,
+                                      extra_static=(amr_lidar_path,) if amr_lidar_path else ())
             except Exception as error:  # TF 가 없으면 팔이 못 놓지만 장면은 돈다
                 log(f"WARN amr tf disabled reason={type(error).__name__}: {error}")
         if zones_state["paths"] and args.zones_tf:
