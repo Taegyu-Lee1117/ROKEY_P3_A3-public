@@ -65,7 +65,7 @@
 | UR5 — 튜닝 근거 | lap13 흡착이 0.55 s 늦게 붙어 실패 → 확인 시한 2.0 s(#469) 뒤 9/9. 경유 자세 v4 여유 +0.023(v2 −0.003) | PR #469, `arm_node.py` 331행 주석 | Isaac 확인 | v4 경유 자세·`approach_height_m` 0.08 이 저장소 config 가 아니라 runbook 에만 있다 |
 | AMR 주행 — 완수 | 빈월드 waypoints 6/6(d_xy 0.018–0.019). 병원 waypoints 6/6(2회차). 병원 Nav2 7회차 6/6·touch 0 | #240/5755737538·5787139396·5788371477, [챌린지 리포트](challenge-hospital-nav2.md) | Isaac 확인(waypoints) / **미검증(Nav2: 통과 1회, 머지 전 트리 `cb6eaa5`)** | `측정 중(#527 개별 제어: 병원 8회차 3바퀴·참값)` |
 | AMR — 튜닝 근거 | 속도·가속을 Nav2 상한의 80%(#453). 도착 공차 0.02 로 정차 오차 0.14→0.019(#407). 경로 반경 0.56(#504), 넘김 반경 0.5·`localization:=odom`(#514), 로컬 static layer | `navigation_params.yaml` 주석, #240/5756853381, `p3sim/hospital_nav.py` 36–41행, `nav2_params.yaml` 139–142행 | Isaac 확인 | **footprint 1.10×0.90·inflation 0.65·goal 공차 0.2 근거 문서 없음.** 튜닝 근거 한 장 정리(발표 세션), 속도 두 배(#526) 9회차 `측정 중(#527 개별 제어)` |
-| 설계-구현 일치 | 계약의 인터락(`arm/at_home`·`base/stopped` 1.0 s), PickPouch outcome 7종, GoToZone 정지 판정이 코드와 같다. 센서가 결정을 바꾼다: `holding`→파지·낙하, `joint_states`→도착, `at_home`→출발 거부, `/amr_1/scan`→Nav2 costmap | [delivery-contract-v1.md](../architecture/delivery-contract-v1.md) 136–143·241–270·562–582행, `arm_node.py` 1443행, `fleet_node.py` 290·589행 | Isaac 확인 | **계약과 코드가 어긋난 셋**: ① Refill 은 계약상 "결과 뒤 홈", 코드는 "홈 뒤 결과"(#99) ② Nav2→추종기 넘김이 계약에 없다 ③ 계약은 scan 을 AMCL 입력으로 적지만 통과 구성은 odom. 발표 전에 계약을 고치거나 슬라이드에 "계약 뒤 변경"으로 밝힌다 |
+| 설계-구현 일치 | 계약의 인터락(`arm/at_home`·`base/stopped` 1.0 s), PickPouch outcome 7종, GoToZone 정지 판정이 코드와 같다. 센서가 결정을 바꾼다: `holding`→파지·낙하, `joint_states`→도착, `at_home`→출발 거부, `/amr_1/scan`→Nav2 costmap | [delivery-contract-v1.md](../architecture/delivery-contract-v1.md) 136–143·241–270·562–582행, `arm_node.py` 1443행, `fleet_node.py` 290·589행 | Isaac 확인 | 계약과 코드가 다른 곳이 셋이다. (1) Refill: 계약은 결과 뒤 홈, 코드는 홈 뒤 결과(#99). (2) Nav2→추종기 넘김은 계약에 없다. (3) 계약은 scan 을 AMCL 입력으로 적는다. 통과 구성은 `localization:=odom` 이다. 발표 전에 계약을 고칠지, 슬라이드에 「계약 뒤 변경」으로 밝힐지 고른다 |
 
 ## 3.4 AI 비전 인식 및 활용 — 10점
 
@@ -88,7 +88,7 @@
 | 완료 뒤 재실행 | 리셋 barrier(epoch)로 늦게 온 결과를 버리고 다음 트립. 연속 3바퀴 epoch 2→3→4, stale·late 0 | `trip_fsm.py` 15–29·460행, lap14·16 | Isaac 확인 | — |
 | 동적 대응 — 랜덤 스폰 | 봉투를 벨트 방향 0.05–0.15 m·옆 ±0.04 m·yaw ±0.3 rad 에서 `(seed, epoch, index)` 로 뽑는다. M0609 보충 칸도 시드로 무작위 선택 | `p3sim/pouch.py` 25–31행, `pharmacy_stage.py` 1414–1439행, `pick_plan.py` 31–57행 | 구현 | **스폰 좌표 분포·위치별 성공률 기록 없음.** evidence notes "시드 미적용". `측정 중(#527 통합·동적: 랜덤 스폰 범위)` |
 | 동적 대응 — 외부 이벤트 | 긴급 주문은 큐 맨 앞, 도착 전 `ARRIVING`. 웹·curl 요청(1인·묶음), 재고 임계로 보충 자동 요청 | `order_pool.py` 173–181행, `trip_fsm.py` 431행, [web/api.md](../../web/api.md), #240/5753738506(실습14b 묶음 22.9 s), 실습21 요청 16/16 | Isaac 확인(조제실 구간) | 진행 중 트립 선점 없음(busy 면 거부). 긴급 주문 장면 영상 `측정 중(#527 통합·동적: 긴급 주문)` |
-| 검증 및 분석 | 판정선을 결과 전에 고정(#240/5755830894). 조제실 pilot 6/6. 빈월드 lap13–16 11/12 바퀴, #469 뒤 9/9. 실패 원인 표(첫 회차–lap12 14회: ⑤ 7·② 2·⑦ 2·⑧ 1·기동/스테이지 사망 2, 고친 PR) | [실습30](../practice/practice-30.md) 60–77행, `evidence/runs/`, #240/5757290294(결정 50) | Isaac 확인 | 성공률 표(시행·실패·원인) 한 장 정리. 표본이 작아 신뢰구간 없음. acceptance(12회) 미실행. `측정 중(#527 통합·동적: 성공률 표)` |
+| 검증 및 분석 | 판정선을 결과 전에 고정했다(#240/5755830894). 조제실 pilot 은 6/6 이다. 빈월드 lap13–16 은 11/12 바퀴다. #469 뒤는 9/9 다. 첫 회차–lap12 의 14회가 끊긴 단계는 적재 픽 7, 적재 도킹 2, 인증 2, 전달 1, 기동·스테이지 사망 2 다. 번호는 한 바퀴 ①–⑩ 단계다. 원인과 고친 PR 은 실습30 표에 있다 | [실습30](../practice/practice-30.md) 60–77행, `evidence/runs/`, #240/5757290294(결정 50) | Isaac 확인 | 성공률 표(시행·실패·원인) 한 장 정리. 표본이 작아 신뢰구간 없음. acceptance(12회) 미실행. `측정 중(#527 통합·동적: 성공률 표)` |
 
 ## 3.6 발표 및 시연 — 5점
 
