@@ -30,6 +30,9 @@ EMPTYWORLD_ZONES = 'zones.emptyworld.yaml'
 EMPTYWORLD_ROUTES = 'routes.emptyworld.yaml'
 #: 심월드 쪽 기본 파일. 값은 아직 자리표(좌표 미측정)라 읽히는지까지만 본다.
 SIMWORLD_ZONES = 'zones.yaml'
+#: 병원 씬(hospital_navigationv1)에서 생성한 파일. 값은 시뮬 시험(sim/tests/test_hospital_nav.py)이 본다.
+HOSPITAL_ZONES = 'zones.hospital.yaml'
+HOSPITAL_ROUTES = 'routes.hospital.yaml'
 
 
 def _path(name):
@@ -53,7 +56,7 @@ def _emptyworld_routes():
         pytest.fail(f'{EMPTYWORLD_ROUTES} 를 주행 로더가 못 읽는다 — 경유점 없이 곧장 간다: {exc}')
 
 
-@pytest.mark.parametrize('zones_name', (SIMWORLD_ZONES, EMPTYWORLD_ZONES))
+@pytest.mark.parametrize('zones_name', (SIMWORLD_ZONES, EMPTYWORLD_ZONES, HOSPITAL_ZONES))
 def test_the_shipped_zones_load(zones_name):
     assert _zones(zones_name).zones, f'{zones_name} 에 zone 이 하나도 없다'
 
@@ -91,3 +94,16 @@ def test_emptyworld_has_a_route_out_of_the_dock():
     assert ('dock_1', 'load') in routes.pairs, 'dock_1 → load 쌍이 없다'
     # 빈 목록은 "곧장 가도 된다고 따져 봤다" 는 뜻이다. 그것까지 막지는 않는다.
     assert waypoints(routes, 'dock_1', 'load') is not None
+
+
+def test_the_shipped_hospital_routes_load_and_end_at_terminal_zones():
+    zones = _zones(HOSPITAL_ZONES)
+    for zone in zones.zones.values():
+        assert zone.tol_xy > 0.0 and zone.tol_yaw > 0.0, f'{zone.zone_id} 공차가 0 이다'
+    try:
+        routes = load_routes(_path(HOSPITAL_ROUTES), zones)
+    except (OSError, RoutesError) as exc:
+        pytest.fail(f'{HOSPITAL_ROUTES} 를 주행 로더가 못 읽는다: {exc}')
+    assert ('dock_1', 'load') in routes.pairs
+    for source, target in routes.pairs:
+        assert is_terminal(source) and is_terminal(target), f'{source}→{target} 끝이 종단 zone 이 아니다'

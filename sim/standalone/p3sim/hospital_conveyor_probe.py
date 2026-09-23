@@ -21,6 +21,7 @@ class HospitalConveyorProbe:
         self.finished = False
         self.next_sample = 0.
         self.stop_time = None
+        self.settled_since = None
         self.start = tuple(self.config['spawn'])
         self.end = tuple(self.config['end'])
         if (len(self.start) != 3 or len(self.end) != 3
@@ -132,6 +133,8 @@ class HospitalConveyorProbe:
         """Preserve a non-success result if the application closes before the trial ends."""
         if self.finished:
             return
+        for attr, _value in self.velocities:
+            attr.Set(0.)
         result = {'reason': 'application_closed_before_terminal_result', 'success': False,
                   'elapsed_sim_s': self.world.current_time, 'robot_motion': False,
                   'production_arrival': False}
@@ -167,10 +170,17 @@ class HospitalConveyorProbe:
             self.emit('receiver_surface' if receiver is not None else 'terminal_edge',
                       position=position.tolist(), terminal=terminal, receiver=receiver)
         completed_reason = 'receiver_settled' if receiver is not None else 'terminal_edge_settled'
+        # A first arrival does not prove continuous support or rest. A pouch that
+        # leaves the surface or keeps moving must start its settling interval again.
+        stationary = math.sqrt(sum(v*v for v in velocity)) < .03
+        if reached and stationary:
+            if self.settled_since is None:
+                self.settled_since = now
+        else:
+            self.settled_since = None
         reason = ('fell' if position[2] < -.05 else
                   'timeout' if now > 90 else
-                  completed_reason if reached and self.stop_time is not None and now-self.stop_time >= 1
-                  and math.sqrt(sum(v*v for v in velocity)) < .03 else None)
+                  completed_reason if self.settled_since is not None and now-self.settled_since >= 1 else None)
         if reason:
             for attr, _value in self.velocities:
                 attr.Set(0.)

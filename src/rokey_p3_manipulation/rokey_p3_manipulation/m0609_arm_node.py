@@ -4,7 +4,8 @@
 토픽 이름은 amr_1 팔과 같은 꼴이고 네임스페이스만 `m0609` 다.
 
 - 내는 것: `/m0609/arm/joint_command` (6개, position), `/m0609/gripper/command`,
-  `/m0609/arm/at_home` (5 Hz), `/events` (`REFILL_DONE`)
+  `/m0609/arm/at_home` (5 Hz), `/m0609/arm/plan_cache` (장면 v2, inventory와 같은 latched JSON),
+  `/events` (`REFILL_DONE`)
 - 받는 것: `/m0609/joint_states`, `/m0609/gripper/holding`, `/events`
 - 서버: `/m0609/refill` (`Refill`, 90 s sim)
 - 인터락은 없다. M0609 는 조제실 고정이라 베이스가 없다(계약 5절은 amr_1 팔 것).
@@ -35,6 +36,7 @@ teach 값은 **마스터에서 확인**한다. Isaac `selfdemo` 의 Lula IK 는 
 """
 
 import contextlib
+import json
 import math
 import os
 import threading
@@ -72,6 +74,21 @@ DEFAULT_RAIL_TEACH = 'm0609_rail_teach.yaml'
 #: 장면 v2 재고(Simu 9/18 제안): std_msgs/String JSON, reliable + transient_local, depth 1. 계약 v1 밖.
 QOS_INVENTORY = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                            history=HistoryPolicy.KEEP_LAST, depth=1)
+
+
+def plan_cache_payload(entries, source, computed_generation, live_generation):
+    """Latched ready JSON. None if inventory moved on before publish."""
+    if computed_generation != live_generation:
+        return None
+    ok = [cid for cid, entry in entries.items() if entry.steps is not None]
+    failed = {cid: entry.why for cid, entry in entries.items() if entry.steps is None}
+    return {'solved': len(ok), 'total': len(entries), 'failed': failed, 'source': source,
+            'generation': computed_generation, 'ready': True}
+
+
+def plan_cache_invalidate(source, generation):
+    """Latched not-ready after the cache is cleared for a new source."""
+    return {'solved': 0, 'total': 0, 'failed': {}, 'source': source, 'generation': generation, 'ready': False}
 #: 장면 v2 계획의 접힌 자세 이름. 레일은 홈과 이 단계 자세에서만 움직인다(계획은 이 단계에 홈 관절값을 둔다).
 V2_SAFE_PHASES = ('fold', 'fold_back')
 
@@ -284,6 +301,9 @@ class M0609ArmNode(Node):
             JointState, f'{namespace}/arm/joint_command', QOS_RELIABLE)
         self._gripper_pub = self.create_publisher(Bool, f'{namespace}/gripper/command', QOS_RELIABLE)
         self._at_home_pub = self.create_publisher(Bool, f'{namespace}/arm/at_home', QOS_HEARTBEAT)
+        self._plan_cache_pub = None
+        if self._scene_v2:
+            self._plan_cache_pub = self.create_publisher(String, f'{namespace}/arm/plan_cache', QOS_INVENTORY)
         self._event_pub = self.create_publisher(Event, '/events', QOS_LATCHED_EVENTS)
 
         # 레일 모드는 상태 구독(joint_states·rail/joint_states·gripper/holding)을 별도 노드에 두고 그 노드만
@@ -390,12 +410,15 @@ class M0609ArmNode(Node):
         self._v2_cache_lock = threading.Lock()
         self._v2_precompute = None
         self._v2_done = None
+        self._inventory_source = ''
+        self._inventory_generation = 0
 
     def _on_inventory(self, msg):
         """장면 v2 재고. 틀리면 이전 것을 그대로 두고 경고한다."""
         try:
             scene = self._v2.parse_inventory(msg.data)
-        except (self._v2.SceneError, KeyError, TypeError, ValueError) as error:
+            source = str(json.loads(msg.data).get('source') or '')
+        except (self._v2.SceneError, KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
             if getattr(self, '_module_feedback', None) is not None:
                 self._module_inventory_valid = False
                 if getattr(self, '_module_request', False) and self.goal_active():
@@ -405,10 +428,14 @@ class M0609ArmNode(Node):
         with self._lock:
             first = self._scene is None
             self._scene = scene
+            self._inventory_source = source
+            self._inventory_generation += 1
+            generation = self._inventory_generation
             self._module_inventory_valid = True
         with self._v2_cache_lock:
             if self._v2_cache.refresh(scene) and not first:
                 self.get_logger().info('inventory 장면(장애물·수납·레일)이 바뀌었다. 계획 캐시를 비우고 다시 푼다.')
+                self._publish_plan_cache_payload(plan_cache_invalidate(source, generation))
             busy = self._v2_precompute is not None and self._v2_precompute.is_alive()
             if not busy and self._v2_cache.missing(scene):
                 self._v2_precompute = threading.Thread(target=self._precompute_plans, daemon=True)
@@ -455,6 +482,9 @@ class M0609ArmNode(Node):
     def _precompute_plans(self):
         """inventory 를 받은 뒤 못 푼 칸을 차례로 미리 푼다. 끝나면 요약 한 줄."""
         started = time.monotonic()
+        # 늘 **최신 재고**를 따라 푼다. 도중에 재고가 바뀌어도 그만두지 않는다 — `_on_inventory` 는 이 스레드가
+        # 살아 있으면 새로 띄우지 않으므로, 여기서 그만두면 남은 칸을 아무도 미리 풀지 않는다(#490 이 그랬다:
+        # 세대가 바뀌면 return 해서, 계산 중 집기·재생성이 한 번 있으면 요약 줄도 캐시 채우기도 멈췄다).
         while not self._closing.is_set():
             with self._lock:
                 scene = self._scene
@@ -463,14 +493,25 @@ class M0609ArmNode(Node):
             if not missing:
                 break
             self._plan_cell(scene, missing[0])
-        with self._v2_cache_lock:
-            entries = self._v2_cache.entries()
-        ok = [cid for cid, e in entries.items() if e.steps is not None]
-        skipped = {cid: e.why for cid, e in entries.items() if e.steps is None}
+        with self._lock, self._v2_cache_lock:
+            generation = self._inventory_generation
+            entries = dict(self._v2_cache.entries())
+            source = self._inventory_source
+            live_generation = self._inventory_generation
+        payload = plan_cache_payload(entries, source, generation, live_generation)
+        if payload is None:
+            return
         seconds = [e.seconds for e in entries.values()]
         self.get_logger().info(
-            f'v2 계획 캐시: {len(ok)}/{len(entries)}칸 풀림, 전체 {time.monotonic() - started:.1f} s, '
-            f'칸당 {min(seconds, default=0):.1f}-{max(seconds, default=0):.1f} s. 못 푼 칸 {skipped}')
+            f'v2 계획 캐시: {payload["solved"]}/{payload["total"]}칸 풀림, 전체 {time.monotonic() - started:.1f} s, '
+            f'칸당 {min(seconds, default=0):.1f}-{max(seconds, default=0):.1f} s. 못 푼 칸 {payload["failed"]}')
+        self._publish_plan_cache_payload(payload)
+
+    def _publish_plan_cache_payload(self, payload):
+        """Latched JSON for trial clients. Does not change plan_refill or timeouts."""
+        if self._plan_cache_pub is None or payload is None:
+            return
+        self._plan_cache_pub.publish(String(data=json.dumps(payload, separators=(',', ':'))))
 
     # ---- 수신 ----------------------------------------------------------
 

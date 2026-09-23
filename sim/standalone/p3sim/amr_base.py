@@ -502,7 +502,75 @@ def build_tray_on_base(stage, root, layout_module, log=print):
     return (slots, tray_root, frames)
 
 
-def publish_tf(stage, root, graph_path, deck_frames, namespace="/amr_1", log=print):
+#: 2D 라이다(Nav2 트랙, 9/23). 합본 자산에는 라이다가 없다(#408 6.5절) — 우리가 붙인다.
+#: 자리: `base_link` 로컬. 앞 범퍼(몸체 앞끝 0.466 바로 앞) 높이 0.20 — 윗면(0.301)에는 트레이(x −0.18…0.44)와
+#: 팔 받침이 있어 달 자리가 없고, 실물 Ridgeback 도 앞 범퍼 안에 라이다가 있다. 뒤쪽 반은 자기 몸체에 가린다.
+#: 스캔 높이(월드)는 0.20 + 지면 띄움 ≈ 0.25 m — 지도(usd_occupancy_map, z 0.10–1.80 띠)가 그 높이를 포함한다.
+LIDAR_MOUNT_LOCAL = (0.48, 0.0, 0.20)
+#: Isaac 5.1 RTX 라이다 2D 설정(공식 튜토리얼 tutorial_ros2_rtx_lidar — LaserScan 은 2D 설정에서만,
+#: **한 바퀴를 다 돌아야** 한 번 나온다). 태규님 ~/test_amr 도 RTX 2D 였다(#459).
+LIDAR_CONFIG = "Example_Rotary_2D"
+#: 프레임·토픽. Nav2(nav2_params.yaml)는 `amr_1` 네임스페이스 안의 상대 이름 `scan` 을 읽는다.
+LIDAR_FRAME = "lidar_link"
+LIDAR_TOPIC = "scan"
+
+
+def lidar_prim_path(root):
+    return f"{root}/{DECK_PARENT_LINK}/{LIDAR_FRAME}"
+
+
+def add_lidar(stage, root, graph_path, mount=LIDAR_MOUNT_LOCAL, config=LIDAR_CONFIG, namespace="/amr_1",
+              log=print):
+    """합본 `base_link` 아래에 RTX 2D 라이다를 달고 `/<ns>/scan`(LaserScan, frame `<ns>/lidar_link`)을 낸다.
+
+    반환은 라이다 프림 경로 — `publish_tf(extra_static=...)` 로 `base_link → lidar_link` 를 같이 낸다.
+    Isaac 이 있어야 돈다. **L3 미실행**(9/23 작성, 호출·노드 이름은 Isaac 5.1 공식 튜토리얼 그대로).
+    """
+    import omni.kit.commands
+    import omni.graph.core as og
+    import usdrt
+    from pxr import Gf, Sdf
+
+    path = lidar_prim_path(root)
+    if not stage.GetPrimAtPath(f"{root}/{DECK_PARENT_LINK}").IsValid():
+        raise RuntimeError(f"lidar parent {root}/{DECK_PARENT_LINK} is not valid")
+    _ok, sensor = omni.kit.commands.execute(
+        "IsaacSensorCreateRtxLidar", path=path, parent=None, config=config,
+        translation=Gf.Vec3d(*mount), orientation=Gf.Quatd(1.0, 0.0, 0.0, 0.0))
+    prim = sensor if hasattr(sensor, "GetPath") else stage.GetPrimAtPath(path)
+    if not prim or not prim.IsValid():
+        raise RuntimeError(f"IsaacSensorCreateRtxLidar did not create {path}")
+    ns = namespace.strip("/")
+    prim.CreateAttribute("isaac:nameOverride", Sdf.ValueTypeNames.String).Set(f"{ns}/{LIDAR_FRAME}")
+    keys = og.Controller.Keys
+    og.Controller.edit(
+        {"graph_path": graph_path, "evaluator_name": "execution"},
+        {
+            keys.CREATE_NODES: [
+                ("Tick", "omni.graph.action.OnPlaybackTick"),
+                ("RenderProduct", "isaacsim.core.nodes.IsaacCreateRenderProduct"),
+                ("Scan", "isaacsim.ros2.bridge.ROS2RtxLidarHelper"),
+            ],
+            keys.CONNECT: [
+                ("Tick.outputs:tick", "RenderProduct.inputs:execIn"),
+                ("RenderProduct.outputs:execOut", "Scan.inputs:execIn"),
+                ("RenderProduct.outputs:renderProductPath", "Scan.inputs:renderProductPath"),
+            ],
+            keys.SET_VALUES: [
+                ("RenderProduct.inputs:cameraPrim", [usdrt.Sdf.Path(str(prim.GetPath()))]),
+                ("Scan.inputs:type", "laser_scan"),
+                ("Scan.inputs:nodeNamespace", ns),
+                ("Scan.inputs:topicName", LIDAR_TOPIC),
+                ("Scan.inputs:frameId", f"{ns}/{LIDAR_FRAME}"),
+            ],
+        },
+    )
+    log(f"amr lidar prim={prim.GetPath()} config={config} mount_local={tuple(mount)} "
+        f"topic=/{ns}/{LIDAR_TOPIC} frame={ns}/{LIDAR_FRAME}")
+    return str(prim.GetPath())
+
+
+def publish_tf(stage, root, graph_path, deck_frames, namespace="/amr_1", log=print, extra_static=()):
     """합본의 로봇 링크 TF. **받침대 경로에는 있고 합본에는 없던 것**이다(회차 lap1, 9/21).
 
     받침대에서는 `ur5_cell.add_camera_and_tf` 가 TF 를 냈는데, 합본은 그 셀을 안 만든다. 그래서
@@ -528,7 +596,7 @@ def publish_tf(stage, root, graph_path, deck_frames, namespace="/amr_1", log=pri
     ns = namespace.strip("/")
     name_it(base, f"{ns}/{DECK_PARENT_LINK}")        # 부모 프레임 이름만 맞춘다(작성자는 base_driver)
     name_it(arm_base, f"{ns}/{ARM_BASE_FRAME}")
-    static = [str(arm_base.GetPath())]
+    static = [str(arm_base.GetPath())] + [p for p in extra_static if stage.GetPrimAtPath(p).IsValid()]
     for index, path in enumerate(deck_frames):
         prim = stage.GetPrimAtPath(path)
         if prim.IsValid():

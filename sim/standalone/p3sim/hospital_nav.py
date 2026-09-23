@@ -1,0 +1,560 @@
+"""병원 씬(hospital_navigationv1)의 zones·routes 를 앵커 JSON 과 occupancy map 에서 만든다. 표준 라이브러리만 쓴다.
+
+단일 출처:
+- 앵커: `sim/scenes/hospital_navigationv1.anchors.json` (`extract_hospital_anchors.py` 가 USD 에서 뽑는다)
+- 지도: `src/rokey_p3_navigation/config/maps/hospital.{pgm,yaml}` (`usd_occupancy_map.py` 가 USD 에서 만든다)
+
+만드는 것: `zones.hospital.yaml`(계약 3절 형식)·`routes.hospital.yaml`(주행 routes.py 스키마). 다시 만들기:
+    python3 sim/standalone/hospital_nav_files.py --zones > src/rokey_p3_description/config/zones.hospital.yaml
+    python3 sim/standalone/hospital_nav_files.py --routes > src/rokey_p3_description/config/routes.hospital.yaml
+
+**정차 자세는 빈월드에서 연속 3바퀴로 검증된 상대 기하(팔 밑동 ↔ 목표)를 그대로 옮긴 것이다 — 병원 씬 높이로
+팔 도달을 다시 푼 것이 아니다(IK 미확인).** 몸체가 지도의 막힌 칸과 겹치지 않는 것만 확인했다.
+
+아직 사람이 정하지 않은 것(기본값으로 두고 파일 머리에 적는다):
+- ① 병상 이름: PDF D1–D4 → bed_a1–a4, D5–D10 → bed_b1–b6
+- ② 적재(load)는 창구 1(A1) 자리와 같다 — 도크 A1–A4 = dock_1–dock_4
+- ③ 병실 입구 C1·C2 는 zone 이 아니라 경로의 경유점이다
+"""
+import heapq
+import json
+import math
+import os
+
+from . import amr_base
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
+ANCHORS_PATH = os.path.join(REPO, "sim", "scenes", "hospital_navigationv1.anchors.json")
+MAP_YAML_PATH = os.path.join(REPO, "src", "rokey_p3_navigation", "config", "maps", "hospital.yaml")
+
+#: 몸체 치수(#408 6.5절 실측 bbox 0.93251 x 0.79320). 받침 판이 뒤끝에서 0.034 넘는다(amr_base.RISER_SIZE 주석).
+BODY_LENGTH = 0.9325
+BODY_WIDTH = 0.7932
+RISER_OVERHANG = 0.034
+#: 정차 자세에서 몸체↔고정물 최소 틈. 주행 도착 오차 0.02 + 여유(빈월드 접안 규칙과 같은 뜻).
+STOP_CLEARANCE = 0.05
+#: 경로 계획에서 몸체 중심이 장애물에서 떨어져야 하는 거리. waypoints 추종은 중간에 yaw 를 바꾸지 않으므로
+#: 어느 방향으로 지나가도 되게 반길이(0.466)에 여유를 더한 원으로 본다.
+PATH_RADIUS = 0.50
+#: 제자리 회전에 필요한 반경(몸체 모서리 + 받침 넘침). 도착 뒤 yaw 를 맞출 때 쓴다 — 보고만 한다.
+TURN_RADIUS = math.hypot(BODY_LENGTH / 2 + RISER_OVERHANG, BODY_WIDTH / 2)
+#: 팔 밑동의 몸체 로컬 x(뒤끝). amr_base 가 단일 출처다.
+ARM_X = amr_base.ARM_MOUNT_LOCAL[0]
+#: 적재: 목표가 팔 밑동 기준 로컬 (-0.45, +0.05) — 빈월드 LOAD_OFFSET(0.45 + 0.35, -0.05) 의 뜻을 뒤집은 것.
+LOAD_TARGET_LOCAL = (-0.45, 0.05)
+#: 보관함: 목표가 팔 밑동 기준 로컬 왼쪽(+y) 0.65 — 빈월드 병상 자세(팔 밑동이 보관함 x 에, 보관함은 옆)와 같은 뜻.
+#: 오른쪽(−y)은 트레이(DECK_LOCAL_CENTRE y −0.30)라 쓰지 않는다.
+CABINET_TARGET_LOCAL = (0.0, 0.65)
+#: 인식표 높이 = 보관함 윗면 + 0.15(빈월드 zones 와 같은 간격).
+TAG_ABOVE_CABINET = 0.15
+ZONE_TOL = {"tol_xy": 0.15, "tol_yaw": 0.2}
+
+BED_ZONE = {"D1": "bed_a1", "D2": "bed_a2", "D3": "bed_a3", "D4": "bed_a4",
+            "D5": "bed_b1", "D6": "bed_b2", "D7": "bed_b3", "D8": "bed_b4", "D9": "bed_b5", "D10": "bed_b6"}
+DOCK_ZONE = {"A1": "dock_1", "A2": "dock_2", "A3": "dock_3", "A4": "dock_4"}
+LOAD_OUTLET = "A1"
+
+
+def _rot(yaw, x, y):
+    c, s = math.cos(yaw), math.sin(yaw)
+    return (x * c - y * s, x * s + y * c)
+
+
+def _round(v):
+    r = round(float(v), 3)
+    return 0.0 if r == 0 else r
+
+
+# ---------------------------------------------------------------- 지도
+
+class Grid:
+    """Nav2 trinary map. `blocked[r * w + c]` 는 occupied 또는 unknown. row 0 = y 최소(아래)."""
+
+    def __init__(self, width, height, resolution, origin, blocked):
+        self.w, self.h, self.res = width, height, resolution
+        self.x0, self.y0 = origin
+        self.blocked = blocked
+        self._dist = None
+
+    def cell(self, x, y):
+        return int(math.floor((x - self.x0) / self.res)), int(math.floor((y - self.y0) / self.res))
+
+    def centre(self, c, r):
+        return self.x0 + (c + 0.5) * self.res, self.y0 + (r + 0.5) * self.res
+
+    def inside(self, c, r):
+        return 0 <= c < self.w and 0 <= r < self.h
+
+    def is_blocked(self, x, y):
+        c, r = self.cell(x, y)
+        return (not self.inside(c, r)) or bool(self.blocked[r * self.w + c])
+
+    def distance(self):
+        """칸 중심에서 가장 가까운 막힌 칸 중심까지의 거리(m). 정확한 유클리드 거리 변환(Felzenszwalb)."""
+        if self._dist is None:
+            self._dist = _edt(self.w, self.h, self.blocked)
+            self._dist = [math.sqrt(d) * self.res for d in self._dist]
+        return self._dist
+
+    def clearance(self, x, y):
+        c, r = self.cell(x, y)
+        if not self.inside(c, r):
+            return 0.0
+        return self.distance()[r * self.w + c]
+
+
+def _edt_1d(f, n):
+    INF = 1e20
+    d = [0.0] * n
+    v = [0] * n
+    z = [0.0] * (n + 1)
+    k = 0
+    v[0] = 0
+    z[0] = -INF
+    z[1] = INF
+    for q in range(1, n):
+        while True:
+            p = v[k]
+            s = ((f[q] + q * q) - (f[p] + p * p)) / (2 * q - 2 * p)
+            if s <= z[k]:
+                k -= 1
+                if k < 0:
+                    k = 0
+                    break
+                continue
+            break
+        k += 1
+        v[k] = q
+        z[k] = s
+        z[k + 1] = INF
+    k = 0
+    for q in range(n):
+        while z[k + 1] < q:
+            k += 1
+        p = v[k]
+        d[q] = (q - p) * (q - p) + f[p]
+    return d
+
+
+def _edt(w, h, blocked):
+    INF = 1e20
+    g = [0.0 if b else INF for b in blocked]
+    for c in range(w):
+        col = _edt_1d([g[r * w + c] for r in range(h)], h)
+        for r in range(h):
+            g[r * w + c] = col[r]
+    out = [0.0] * (w * h)
+    for r in range(h):
+        row = _edt_1d(g[r * w:(r + 1) * w], w)
+        out[r * w:(r + 1) * w] = row
+    return out
+
+
+def load_map(yaml_path=MAP_YAML_PATH):
+    """map yaml(`image`·`resolution`·`origin`)과 P5 pgm 을 읽는다. PyYAML 을 쓰지 않는다(sim L1 잡에 없다)."""
+    meta = {}
+    with open(yaml_path, encoding="utf-8") as fh:
+        lines = fh.readlines()
+    for line in lines:
+        line = line.split("#", 1)[0].strip()
+        if ":" in line:
+            k, v = line.split(":", 1)
+            meta[k.strip()] = v.strip()
+    res = float(meta["resolution"])
+    origin = [float(v) for v in meta["origin"].strip("[]").split(",")][:2]
+    with open(os.path.join(os.path.dirname(yaml_path), meta["image"]), "rb") as fh:
+        data = fh.read()
+    parts = data.split(b"\n", 3)
+    if parts[0] != b"P5":
+        raise ValueError("P5 pgm 이 아니다")
+    width, height = (int(v) for v in parts[1].split())
+    pixels = parts[3]
+    blocked = bytearray(width * height)
+    for r in range(height):
+        src = pixels[(height - 1 - r) * width:(height - r) * width]   # pgm 첫 줄 = 위
+        base = r * width
+        for c in range(width):
+            blocked[base + c] = 1 if src[c] != 254 else 0
+    return Grid(width, height, res, origin, blocked)
+
+
+def load_anchors(path=ANCHORS_PATH):
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+# ---------------------------------------------------------------- 정차 자세
+
+def footprint_free(grid, x, y, yaw, clearance=STOP_CLEARANCE):
+    """몸체(+ 뒤끝 받침 넘침)를 `clearance` 만큼 키운 사각형이 막힌 칸과 겹치지 않는가."""
+    half_l = BODY_LENGTH / 2 + clearance
+    half_w = BODY_WIDTH / 2 + clearance
+    step = grid.res / 2
+    nx = int(math.ceil((2 * half_l + RISER_OVERHANG) / step))
+    ny = int(math.ceil(2 * half_w / step))
+    for i in range(nx + 1):
+        lx = -half_l - RISER_OVERHANG + i * (2 * half_l + RISER_OVERHANG) / nx
+        for j in range(ny + 1):
+            ly = -half_w + j * 2 * half_w / ny
+            dx, dy = _rot(yaw, lx, ly)
+            if grid.is_blocked(x + dx, y + dy):
+                return False
+    return True
+
+
+def pose_for_target(target_xy, target_local, yaw):
+    """목표가 팔 밑동 기준 로컬 `target_local` 에 오도록 하는 몸체 중심 (x, y)."""
+    tx, ty = _rot(yaw, *target_local)
+    bx, by = target_xy[0] - tx, target_xy[1] - ty            # 팔 밑동
+    ax, ay = _rot(yaw, ARM_X, 0.0)
+    return bx - ax, by - ay
+
+
+def choose_pose(grid, target_xy, base_local, yaws, push_axis, reach_max=None):
+    """`yaws` 마다 목표를 팔 밑동 로컬 `base_local` 에 두는 자세에서 시작해, 몸체가 빌 때까지 조금씩 민다.
+
+    `push_axis` 는 목표에서 멀어지는 로컬 축(0 = x, 1 = y)이다. 그 축으로 0–0.25 m 멀어지고, 다른 축으로 ±0.30 m
+    옆걸음한다. 밑동↔목표 수평이 `reach_max` 를 넘으면 버린다. 반환 (x, y, yaw, 밑동↔목표 수평) 또는 None.
+    """
+    best = None
+    for yaw in yaws:
+        for k in range(6):
+            extra = 0.05 * k
+            for m in range(13):
+                shift = 0.05 * ((m + 1) // 2) * (1 if m % 2 else -1)
+                lx, ly = base_local
+                if push_axis == 0:
+                    lx += math.copysign(extra, lx or -1.0)
+                    ly += shift
+                else:
+                    ly += math.copysign(extra, ly or 1.0)
+                    lx += shift
+                reach = math.hypot(lx, ly)
+                if reach_max is not None and reach > reach_max:
+                    continue
+                x, y = pose_for_target(target_xy, (lx, ly), yaw)
+                cost = extra + abs(shift)
+                if (best is None or cost < best[0]) and footprint_free(grid, x, y, yaw):
+                    best = (cost, (x, y, yaw, reach))
+            if best is not None and best[0] <= extra:
+                break
+        if best is not None:
+            return best[1]
+    return None
+
+
+def virtual_table(anchors, bed="D3", like="D4"):
+    """협탁이 없는 병상의 가상 협탁: `like` 병상과 같은 상대 자리·크기. 시뮬이 실제 협탁을 둘 때까지 쓴다."""
+    ref_bed, ref_tab = anchors["beds"][like], anchors["bedside_tables"][like]
+    dx = ref_tab["center"][0] - ref_bed["min"][0]
+    dy = ref_tab["center"][1] - ref_bed["center"][1]
+    b = anchors["beds"][bed]
+    cx = b["min"][0] + dx if dx < 0 else b["max"][0] + dx
+    cy = b["center"][1] + dy
+    hx = (ref_tab["max"][0] - ref_tab["min"][0]) / 2
+    hy = (ref_tab["max"][1] - ref_tab["min"][1]) / 2
+    return {"center": [cx, cy, ref_tab["center"][2]], "min": [cx - hx, cy - hy, 0.0],
+            "max": [cx + hx, cy + hy, ref_tab["max"][2]], "virtual_of": like}
+
+
+#: 보관함에 닿는 팔 밑동↔목표 수평 상한. 비전 9/21 계산(보관함 0.70 에서 창 0.68–0.77)의 위 끝.
+REACH_MAX_CABINET = 0.77
+#: 창구 받침에 닿는 상한. 빈월드 벨트 픽(0.45)에서 0.25 까지만 멀어지게 둔다.
+REACH_MAX_LOAD = 0.70
+
+
+def zone_poses(grid, anchors):
+    """{zone: {"pose": (x, y, yaw)|None, "reach": m, "cabinet": (x, y, z)|None, "note": str}}."""
+    out = {}
+    all_yaws = (0.0, math.pi / 2, math.pi, -math.pi / 2)
+    for label, zone in DOCK_ZONE.items():
+        shelf = anchors["outlets"][label]["shelf"]
+        target = (shelf["center"][0], shelf["center"][1])
+        # 창구는 방 벽(+y)에 붙어 있다 — 팔(뒤끝)이 +y 를 보게 몸체 앞은 −y 부터 시도한다.
+        found = choose_pose(grid, target, LOAD_TARGET_LOCAL, (-math.pi / 2,), push_axis=0, reach_max=REACH_MAX_LOAD)
+        out[zone] = {"pose": found and found[:3], "reach": found and found[3], "cabinet": None,
+                     "note": f"PDF {label}, 창구 받침 {shelf['prim'].rsplit('/', 1)[-1]}"}
+    out["load"] = dict(out[DOCK_ZONE[LOAD_OUTLET]], note=f"결정 ② 기본값: 창구 1(PDF {LOAD_OUTLET})과 같은 자리")
+    for label, zone in BED_ZONE.items():
+        table = anchors["bedside_tables"][label] or virtual_table(anchors, label)
+        target = (table["center"][0], table["center"][1])
+        found = None
+        for yaw in all_yaws:
+            # (가) 협탁을 몸체 왼쪽(+y 로컬)에 둔다 — 빈월드 병상 자세와 같은 뜻.
+            half = _table_half_extent(table, yaw, lateral=True)
+            lateral = half + STOP_CLEARANCE + BODY_WIDTH / 2 + 0.005
+            cands = [choose_pose(grid, target, (0.0, lateral), (yaw,), push_axis=1, reach_max=REACH_MAX_CABINET)]
+            # (나) 협탁을 몸체 뒤(−x 로컬, 팔 쪽)에 둔다 — 빈월드 적재 자세와 같은 뜻.
+            #     병상 사이 좁은 틈에 뒤로 들어간다.
+            half = _table_half_extent(table, yaw, lateral=False)
+            behind = half + STOP_CLEARANCE + BODY_LENGTH / 2 + RISER_OVERHANG + ARM_X + 0.005
+            cands.append(choose_pose(grid, target, (-behind, 0.0), (yaw,), push_axis=0, reach_max=REACH_MAX_CABINET))
+            for cand in cands:
+                if not cand:
+                    continue
+                # 접근점(제자리 회전이 되는 곳)이 없는 자세는 들어갈 길이 없는 구석일 수 있다 — 뒤로 미룬다.
+                key = (approach_point(grid, cand[:3]) is None, cand[3])
+                if found is None or key < found[0]:
+                    found = (key, cand)
+        found = found and found[1]
+        note = f"PDF {label}"
+        if "virtual_of" in table:
+            note += (f", 협탁 없음 → {table['virtual_of']} 와 같은 상대 자리의 가상 보관함"
+                     " (그 자리에 SM_SupplyCart_01e15·SM_Chair_01a15 가 있어 씬 수정 전에는 정차 자세가 없다)")
+        out[zone] = {"pose": found and found[:3], "reach": found and found[3],
+                     "cabinet": (target[0], target[1], table["max"][2]), "note": note}
+    desk = anchors["nursing_desk"]
+    best = None
+    # PDF 의 B 는 데스크 위(북)쪽 끝이다. 북 → 서 → 남 → 동 면 순서로, 앞이 데스크를 보게 선다.
+    lo, hi = desk["min"], desk["max"]
+    gap = STOP_CLEARANCE + BODY_LENGTH / 2 + 0.01
+    sides = (("북", -math.pi / 2, lambda t: (lo[0] + t, hi[1] + gap), hi[0] - lo[0]),
+             ("서", 0.0, lambda t: (lo[0] - gap, hi[1] - t), hi[1] - lo[1]),
+             ("남", math.pi / 2, lambda t: (lo[0] + t, lo[1] - gap), hi[0] - lo[0]),
+             ("동", math.pi, lambda t: (hi[0] + gap, hi[1] - t), hi[1] - lo[1]))
+    side_used = None
+    for side, yaw, at, span in sides:
+        t = BODY_WIDTH / 2
+        while best is None and t <= span - BODY_WIDTH / 2 + 1e-9:
+            x, y = at(t)
+            if footprint_free(grid, x, y, yaw):
+                best, side_used = (x, y, yaw), side
+            t += 0.05
+        if best:
+            break
+    out["station_a"] = {"pose": best, "reach": None, "cabinet": None,
+                        "note": f"PDF B, 간호스테이션 데스크 {side_used}쪽 면(앞이 데스크를 본다)"}
+    return out
+
+
+def _table_half_extent(table, yaw, lateral=True):
+    """몸체 옆(로컬 +y) 또는 앞뒤(로컬 x) 방향의 world 축으로 본 협탁 반폭."""
+    lx, ly = _rot(yaw, 0.0, 1.0) if lateral else _rot(yaw, 1.0, 0.0)
+    hx = (table["max"][0] - table["min"][0]) / 2
+    hy = (table["max"][1] - table["min"][1]) / 2
+    return abs(lx) * hx + abs(ly) * hy
+
+
+# ---------------------------------------------------------------- 경로
+
+def _neighbours():
+    s = math.sqrt(2.0)
+    return ((1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0), (1, 1, s), (1, -1, s), (-1, 1, s), (-1, -1, s))
+
+
+def approach_point(grid, pose, max_d=2.0):
+    """정차 자세에서 몸체 축 네 방향으로 나가 제자리 회전 반경(`TURN_RADIUS`)이 나오는 가장 가까운 점.
+
+    추종기는 마지막 구간(마지막 waypoint → 목표)에서 이동과 회전을 같이 한다(waypoint_follower.follow).
+    마지막 waypoint 를 이 점으로 두어 회전이 트인 곳에서 시작되게 한다. 없으면 None.
+    """
+    x, y, yaw = pose
+    best = None
+    for ax, ay in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        dx, dy = _rot(yaw, ax, ay)
+        d = 0.3
+        while d <= max_d:
+            px, py = x + dx * d, y + dy * d
+            if grid.clearance(px, py) >= TURN_RADIUS + 0.02:
+                wide = segment_min_clearance(grid, (x, y), (px, py)) >= BODY_WIDTH / 2 + 0.01
+                if wide and (best is None or d < best[0]):
+                    best = (d, (_round(px), _round(py)))
+                break
+            d += 0.05
+    return best and best[1]
+
+
+def passable(grid, stops, radius=PATH_RADIUS, near=1.2, floor=BODY_WIDTH / 2 + 0.01):
+    """몸체 중심이 갈 수 있는 칸(bytearray). 기본은 장애물에서 `radius` 이상 떨어진 칸이다.
+
+    정차 자세는 고정물 옆 `STOP_CLEARANCE` 에 서므로 그 주변(`near` m 안)만은 정차 자세의 여유까지 풀어 준다
+    (단 몸체 반폭 `floor` 아래로는 안 푼다). 풀어 준 구간의 실제 여유는 경로마다 보고한다.
+    """
+    dist_field = grid.distance()
+    ok = bytearray(1 if d >= radius else 0 for d in dist_field)
+    for sx, sy in stops:
+        need = max(floor, min(radius, grid.clearance(sx, sy)) - 0.02)
+        c0, r0 = grid.cell(sx, sy)
+        k = int(math.ceil(near / grid.res))
+        for r in range(max(0, r0 - k), min(grid.h, r0 + k + 1)):
+            for c in range(max(0, c0 - k), min(grid.w, c0 + k + 1)):
+                j = r * grid.w + c
+                if not ok[j] and dist_field[j] >= need and math.hypot(c - c0, r - r0) * grid.res <= near:
+                    ok[j] = 1
+    return ok
+
+
+def dijkstra(grid, ok, start_xy):
+    """`start_xy` 에서 `ok` 칸만 밟아 도달 가능한 칸까지의 (거리, 부모) 표. 8-이웃."""
+    w, h = grid.w, grid.h
+    c0, r0 = grid.cell(*start_xy)
+    start = r0 * w + c0
+    best = {start: 0.0}
+    parent = {start: -1}
+    heap = [(0.0, start)]
+    nbrs = _neighbours()
+    while heap:
+        d, i = heapq.heappop(heap)
+        if d > best.get(i, math.inf):
+            continue
+        r, c = divmod(i, w)
+        for dc, dr, cost in nbrs:
+            cc, rr = c + dc, r + dr
+            if not (0 <= cc < w and 0 <= rr < h):
+                continue
+            j = rr * w + cc
+            if not ok[j]:
+                continue
+            nd = d + cost
+            if nd < best.get(j, math.inf):
+                best[j] = nd
+                parent[j] = i
+                heapq.heappush(heap, (nd, j))
+    return best, parent
+
+
+def _segment_ok(grid, ok, a, b):
+    n = max(1, int(math.ceil(math.hypot(b[0] - a[0], b[1] - a[1]) / (grid.res / 2))))
+    for k in range(n + 1):
+        c, r = grid.cell(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n)
+        if not grid.inside(c, r) or not ok[r * grid.w + c]:
+            return False
+    return True
+
+
+def segment_min_clearance(grid, a, b):
+    n = max(1, int(math.ceil(math.hypot(b[0] - a[0], b[1] - a[1]) / (grid.res / 2))))
+    return min(grid.clearance(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(n + 1))
+
+
+def path_between(grid, ok, table, start_xy, goal_xy):
+    """dijkstra 표(`table` = start 기준)로 goal 까지 칸 경로 → 시야가 닿는 점만 남긴 waypoint 목록.
+
+    반환은 (waypoints, 최소 여유 m). waypoint 는 출발·도착 자세를 빼고 중간 점만 담는다. 경로가 없으면 (None, 0).
+    """
+    best, parent = table
+    c, r = grid.cell(*goal_xy)
+    j = r * grid.w + c
+    if j not in best:
+        return None, 0.0
+    cells = []
+    while j != -1:
+        rr, cc = divmod(j, grid.w)
+        cells.append(grid.centre(cc, rr))
+        j = parent[j]
+    cells.reverse()
+    pts = [tuple(start_xy)] + cells[1:-1] + [tuple(goal_xy)]
+    keep = [pts[0]]
+    i = 0
+    while i < len(pts) - 1:
+        j = len(pts) - 1
+        while j > i + 1 and not _segment_ok(grid, ok, pts[i], pts[j]):
+            j -= 1
+        keep.append(pts[j])
+        i = j
+    legs = list(zip(keep[:-1], keep[1:], strict=True))
+    min_clear = min(segment_min_clearance(grid, a, b) for a, b in legs)
+    return [(_round(x), _round(y)) for x, y in keep[1:-1]], min_clear
+
+
+def routes(grid, poses):
+    """모든 zone 쌍의 waypoint. ({(from, to): [(x, y), ...]}, {(from, to): 최소 여유 m}, 못 이은 쌍 목록)."""
+    names = [n for n in poses if poses[n]["pose"] is not None]
+    stops = [poses[n]["pose"][:2] for n in names]
+    ok = passable(grid, stops)
+    near = {n: approach_point(grid, poses[n]["pose"]) for n in names}
+    pairs, clear, missing = {}, {}, []
+    for a in names:
+        pa = poses[a]["pose"][:2]
+        table = dijkstra(grid, ok, pa)
+        for b in names:
+            if a == b:
+                continue
+            pb = poses[b]["pose"][:2]
+            if math.hypot(pa[0] - pb[0], pa[1] - pb[1]) < 1e-6:
+                pairs[(a, b)] = []
+                clear[(a, b)] = grid.clearance(*pa)
+                continue
+            goal = near[b] or pb
+            wps, c = path_between(grid, ok, table, pa, goal)
+            if wps is None:
+                missing.append((a, b))
+                continue
+            if near[b]:
+                wps = wps + [near[b]]
+                c = min(c, segment_min_clearance(grid, near[b], pb))
+            pairs[(a, b)] = wps
+            clear[(a, b)] = c
+    return pairs, clear, missing
+
+
+# ---------------------------------------------------------------- YAML 본문(PyYAML 없이)
+
+ZONES_HEADER = (
+    "# 병원 씬(sim/scenes/hospital_navigationv1)의 구역과 고정 프레임. 계약 v1 3절의 형식이다.",
+    "#",
+    "# **이 파일은 자동 생성물이다. 손으로 고치지 않는다.**",
+    "#   단일 출처: sim/scenes/hospital_navigationv1.anchors.json(USD 에서 뽑은 앵커) + maps/hospital.{pgm,yaml}",
+    "#   만드는 코드: sim/standalone/p3sim/hospital_nav.py, 시험: sim/tests/test_hospital_nav.py",
+    "#   다시 만들기: python3 sim/standalone/hospital_nav_files.py --zones",
+    "#",
+    "# **정차 자세는 빈월드에서 검증한 팔 밑동↔목표 상대 기하를 옮긴 것이다. 병원 높이로 IK 를 다시 풀지 않았다.**",
+    "#   몸체가 지도의 막힌 칸과 겹치지 않는 것만 확인했다. L3 미실행.",
+    "#",
+    "# 사람 결정 전 기본값: ① D1–D4 → bed_a1–a4, D5–D10 → bed_b1–b6 ② load = 창구 1(A1) 자리",
+    "#   ③ 병실 입구 C1·C2 는 zone 이 아니라 경로 경유점. bed_a3(D3)은 협탁이 없어 가상 보관함이다.",
+    "# 고르는 법: launch 인자나 P3_ZONES 로 이 파일의 절대 경로를 준다. 기본 zones.yaml 은 그대로다.",
+    "",
+)
+
+ROUTES_HEADER = (
+    "# 병원 씬(sim/scenes/hospital_navigationv1)의 경로 경유점. 주행 routes.py 스키마다.",
+    "#",
+    "# **이 파일은 자동 생성물이다. 손으로 고치지 않는다.**",
+    "#   다시 만들기: python3 sim/standalone/hospital_nav_files.py --routes",
+    "#   지도(maps/hospital.pgm, USD 렌더 기하 기반) 위에서 몸체 중심을 장애물에서 0.50 m 떼어 찾은 최단 경로를",
+    "#   시야가 닿는 점만 남겨 줄인 것이다. waypoint 는 출발·도착 자세를 빼고 중간 점만 담는다.",
+    "# 여유는 정지 기하로만 계산했다 — 추종 오차·위치 추정 오차는 빠져 있다. 실제 이격은 L3 에서 잰다.",
+    "# `waypoints: []` 는 \"곧장 가도 된다고 따져 봤다\" 는 뜻이다(적재=창구 1 과 dock_1 은 같은 자리).",
+    "",
+)
+
+
+def zones_doc(poses):
+    zones = {}
+    order = ["load"] + list(DOCK_ZONE.values()) + ["station_a"] + list(BED_ZONE.values())
+    for name in order:
+        entry = poses.get(name)
+        if not entry or entry["pose"] is None:
+            continue
+        x, y, yaw = entry["pose"]
+        kind = name.split("_", 1)[0]
+        e = {"kind": kind, "x": _round(x), "y": _round(y), "yaw": _round(yaw), **ZONE_TOL}
+        if entry["cabinet"]:
+            cx, cy, cz = entry["cabinet"]
+            e["cabinet"] = {"x": _round(cx), "y": _round(cy), "z": _round(cz), "yaw": 0.0}
+            e["tag"] = {"x": _round(cx), "y": _round(cy), "z": _round(cz + TAG_ABOVE_CABINET), "yaw": 0.0}
+        zones[name] = e
+    return {"frame": "map", "zones": zones}
+
+
+def zones_yaml_text(doc):
+    lines = [*ZONES_HEADER, f"frame: {doc['frame']}", "zones:"]
+    for name, entry in doc["zones"].items():
+        lines.append(f"  {name}:")
+        for key, value in entry.items():
+            if isinstance(value, dict):
+                lines.append(f"    {key}:")
+                lines += [f"      {k}: {v}" for k, v in value.items()]
+            else:
+                lines.append(f"    {key}: {value}")
+    return "\n".join(lines) + "\n"
+
+
+def routes_yaml_text(pairs):
+    lines = [*ROUTES_HEADER, "schema_version: 1", "frame: map", "routes:"]
+    for (source, target), wps in sorted(pairs.items()):
+        points = ", ".join(f"[{x}, {y}]" for x, y in wps)
+        lines.append(f"  - {{from: {source}, to: {target}, waypoints: [{points}]}}")
+    return "\n".join(lines) + "\n"

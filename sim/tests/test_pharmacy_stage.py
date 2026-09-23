@@ -1565,6 +1565,64 @@ class BaseSceneTests(unittest.TestCase):
             info = base_scene.add_base_scene(stage, str(base_path), (0.0, 0.0, 0.0, 0.0), ["old_arm"])
         self.assertEqual(["ridgeback"], info["articulations"])  # the deactivated one is not reported
 
+    def test_add_base_scene_root_prims_outside_the_default_prim(self):
+        """9/23: 병원 주행 씬의 병상 여섯이 기본 프림 밖 루트에 있어 reference 로는 빠졌다."""
+        try:
+            from pxr import Gf, Usd, UsdGeom
+        except ImportError:
+            self.skipTest("usd-core not installed")
+        import tempfile
+
+        from p3sim import base_scene
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base_path = Path(tmp) / "base.usda"
+            base = Usd.Stage.CreateNew(str(base_path))
+            world = UsdGeom.Xform.Define(base, "/World")
+            base.SetDefaultPrim(world.GetPrim())
+            bed = UsdGeom.Xform.Define(base, "/Bed_05")
+            bed.AddTranslateOp().Set(Gf.Vec3d(23.7, 1.4, 0.0))
+            base.DefinePrim("/Render")              # 렌더 설정 — 싣지 않는다
+            base.OverridePrim("/SideTable_over")    # over — 정의가 아니라 싣지 않는다
+            base.GetRootLayer().Save()
+            self.assertEqual(["Bed_05"], base_scene.root_prims_outside_default(base_path))
+
+            off = Usd.Stage.CreateInMemory()
+            info = base_scene.add_base_scene(off, str(base_path), (0.0, 0.0, 0.0, 0.0))
+            self.assertEqual(["Bed_05"], info["root_prims_skipped"])
+            self.assertEqual([], info["root_prims_loaded"])
+            self.assertFalse(off.GetPrimAtPath("/World/P3Base/SceneRoot/Bed_05"))
+
+            on = Usd.Stage.CreateInMemory()
+            info = base_scene.add_base_scene(on, str(base_path), (0.0, 0.0, 0.0, 0.0), root_prims=True)
+            self.assertEqual(["Bed_05"], info["root_prims_loaded"])
+            self.assertEqual([], info["root_prims_skipped"])
+            placed = UsdGeom.Xformable(on.GetPrimAtPath("/World/P3Base/SceneRoot/Bed_05"))
+            at = placed.ComputeLocalToWorldTransform(Usd.TimeCode.Default()).ExtractTranslation()
+            for a, b in zip(at, (23.7, 1.4, 0.0), strict=True):
+                self.assertAlmostEqual(a, b, places=5)
+
+    def test_stage_warns_about_root_prims_it_did_not_load(self):
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        self.assertIn("WARN base_scene root prims outside the default prim not loaded", source)
+
+    def test_hospital_nav_preset_needs_the_scene_and_the_dock(self):
+        args = STAGE.parse_args(["--preset", "hospital-nav"])
+        self.assertTrue(args.no_room and args.amr and args.base_root_prims)
+        self.assertEqual(["ridgeback_ur5"], args.base_deactivate)
+        self.assertEqual([0.0, 0.0, 0.0, 0.0], list(args.pharmacy_origin))
+        problems = " ".join(STAGE.validate(args))
+        self.assertIn("--preset hospital-nav needs --base-usd", problems)
+        self.assertIn("--preset hospital-nav needs --amr-start", problems)
+
+    def test_amr_is_built_without_the_room(self):
+        """--no-room 이어도 --amr 이면 AMR 을 만든다. 예전에는 방 블록 안이라 조용히 빠졌다."""
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        room = source.index("        if not args.no_room:\n")
+        amr = source.index("        if args.amr:\n            # 방(--no-room)과 무관하게 만든다")
+        self.assertGreater(amr, room)
+        self.assertIn('with common.step(log, "build_amr"):', source[amr:amr + 400])
+
     def test_stage_warns_about_scene_articulations(self):
         source = (STANDALONE / "pharmacy_stage.py").read_text()
         self.assertIn('WARN base_scene articulations this stage does not drive: {info[\'articulations\']}', source)

@@ -1,0 +1,127 @@
+# 병원 씬 주행 v0 — PDF 기대 경로 셋 (L3 런북)
+
+기준: 브랜치 `feat/sim-hospital-nav-anchors`(이 문서와 같은 PR). 장면: `sim/scenes/hospital_navigationv1.usda`.
+**Isaac 에서 돈 적이 없다**(L3 미실행). 지도·앵커·구역·경로는 이 PR에서 USD로 만든 것이다.
+
+> **한계.** 지도는 USD **렌더 기하**로 만든 것이다. Isaac PhysX 충돌 기반 생성기와는 대조하지 않았다.
+> 정차 자세의 팔 도달은 표준 UR5 DH로 IK만 풀었다. 경로 충돌은 안 봤다.
+> 주행은 고정 경로 추종(waypoints)이다. Nav2·AMCL·라이다는 쓰지 않는다.
+> 합본 자산에는 라이다·손목 카메라가 없다(#408 6.5절).
+
+## 1. 무엇을 보나
+
+재범 P3_Map.pdf(9/22)의 기대 경로 셋을 **한 회차에 이어서** 돈다(재범 지시: 한 바퀴 통으로).
+
+| PDF | 목표 순서(출발 dock_1) | 지나는 곳 |
+| --- | --- | --- |
+| 3: A1 → B | `station_a` | 로비 |
+| 2: A3 → C2 | `dock_3` → `bed_b1`(D5) | C2 병실 문 |
+| 1: A4 → D4 | `dock_4` → `bed_a4`(D4) | C1 병실 북쪽 문 |
+| 복귀 | `dock_1` | |
+
+**D3(`bed_a3`)는 없다.** 협탁이 없고 그 자리에 보급 카트·의자가 있다. 씬 수정이 필요하다.
+PDF와 zone 이름은 이렇게 맞춘다. A1–A4 = `dock_1`–`dock_4`. 적재 `load`는 A1 자리다.
+B = `station_a`. D1–D4 = `bed_a1`–`bed_a4`. D5–D10 = `bed_b1`–`bed_b6`.
+C1·C2는 zone이 아니라 경로의 경유점이다.
+
+## 2. 기동
+
+```bash
+export ROS_DOMAIN_ID=<그날-예약한-도메인>
+REPO=<repo 절대 경로>
+# 1) 스테이지: 병원 씬 + AMR 합본. 우리 방·상자는 만들지 않는다(--preset hospital-nav).
+~/isaacsim/python.sh $REPO/sim/standalone/pharmacy_stage.py --preset hospital-nav \
+  --base-usd $REPO/sim/scenes/hospital_navigationv1.usda \
+  --amr-combined "$P3_AMR_COMBINED" --amr-start -8.234 3.86 \
+  --duration 1200 --kit-log-file <로그>
+# 2) 주행: waypoints 백엔드, 병원 zones·routes
+ros2 launch rokey_p3_navigation navigation.launch.py motion_backend:=waypoints use_nav2:=false \
+  zones_file:=$REPO/src/rokey_p3_description/config/zones.hospital.yaml \
+  routes_file:=$REPO/src/rokey_p3_description/config/routes.hospital.yaml
+# 3) 팔 인터락 대역(팔 노드를 안 띄우므로 at_home 만 낸다 — 실습26 과 같다)
+ros2 run rokey_p3_bringup stub_arm --ros-args -p use_sim_time:=true
+# 4) 목표: 한 goal 이 끝난 뒤 다음을 보낸다
+for z in station_a dock_3 bed_b1 dock_4 bed_a4 dock_1; do
+  ros2 action send_goal /amr_1/go_to_zone rokey_p3_interfaces/action/GoToZone "{zone_id: $z}" --feedback
+done
+```
+
+`--amr-start`는 `zones.hospital.yaml`의 `dock_1` (x, y)다. `dock_origin_tf`는 그 자리에 `map → amr_1/odom`을 내는 TF다.
+AMR은 yaw 0으로 선다. `dock_1`의 yaw(−90°)는 첫 복귀 때 맞춘다.
+병원 컨베이어와의 통합은 다음 단계다. `--no-room`이어도 스테이지 벨트는 만들어진다.
+빈월드 자리, x 1.35–2.95·y 1.0·z 0.75다. 로비에 남는다. 경로에서 가장 가까운 곳은 2.0 m다.
+이 숫자는 작전 세션이 계산한 값이다.
+
+## 3. 판정선 (결과를 보기 전에 고정)
+
+막으려는 것 → 재는 값 → 기준.
+
+**기동**
+- 병상이 빠진다 → 스테이지 `base_scene …` 줄의 `root_prims_loaded` 에 `SM_HospitalBed_02d4_02`–`_07` 여섯 →
+  **여섯 다 있다**, `WARN base_scene root prims … not loaded` 줄 **0**.
+- 로봇이 둘이다 → 같은 줄 `deactivated` = `['ridgeback_ur5']`, `WARN base_scene articulations …` **0**.
+- 출발 자리가 어긋난다 → `amr built … start_xy=(-8.234 3.86)`, `tf2_echo map amr_1/base_link` 가 그 자리에서 **0.02 m 안**.
+
+**goal 마다(여섯)**
+- 못 간다 → result `arrived: true`, 걸린 시간(sim)을 적는다.
+- 도착했다는데 거기가 아니다 → 스테이지 참값(`amr base_pose`)이 zone 자세에서 **d_xy ≤ 0.05**, yaw ±0.2.
+- 몸체가 무언가를 친다 → `a=`·`b=` 에 `/Amr/` 가 든 **`touch` 0**. `near` 는 쌍·최소 `sep` 을 적는다(관측).
+  특히 **도착 직전 회전 구간**(마지막 경유점 → 정차 자세)을 본다 — 정차 자세는 고정물 옆 0.05 m 에 서고
+  제자리 회전 반경(0.64 m)이 나오지 않는다. 경로는 회전이 되는 접근점을 마지막 경유점으로 두었다.
+- 문을 못 지난다 → C1 북쪽 문·C2 문 통과(유효 폭 약 1.19 m, 몸체 반길이 0.47 기준 경로 여유 0.49 m).
+
+**회차 전체**
+- Traceback 0 · `[ERROR]` 0 · rtf(관측, 병원 씬 + AMR 합본의 첫 값) · 창 모드면 클립 파일명·크기·sha256.
+
+## 4. 멈추는 기준
+
+- goal 이 `rejected` 면 원문을 적고 멈춘다.
+- `/Amr/` `touch` 가 찍히면 그 goal 을 취소하고 다음 goal 로 가지 않는다(경로·정차 자세 수정 대상).
+
+## 5. 다시 만들기(Isaac 없이)
+
+```bash
+python3 sim/standalone/localize_isaac_assets.py --usd sim/scenes/hospital_navigationv1.usda --cache <캐시> --out <로컬 사본.usda>
+python3 sim/standalone/extract_hospital_anchors.py --usd <로컬 사본.usda> \
+  --source-sha-of sim/scenes/hospital_navigationv1.usda > sim/scenes/hospital_navigationv1.anchors.json
+python3 sim/standalone/usd_occupancy_map.py --usd <로컬 사본.usda> --out-dir src/rokey_p3_navigation/config/maps \
+  --source-sha-of sim/scenes/hospital_navigationv1.usda --source-name sim/scenes/hospital_navigationv1.usda \
+  --skip /World/ridgeback_ur5 --skip /World/PouchTemplate
+python3 sim/standalone/hospital_nav_files.py --zones  > src/rokey_p3_description/config/zones.hospital.yaml
+python3 sim/standalone/hospital_nav_files.py --routes > src/rokey_p3_description/config/routes.hospital.yaml
+python3 sim/standalone/hospital_nav_files.py --report    # 정차 자세·접근점·경로 여유·팔 IK
+```
+
+pxr 는 usd-core 또는 Isaac python 이다. 씬이 바뀌면 위를 다시 돌리고 `sim/tests/test_hospital_nav.py` 가 잡는다.
+
+## 6. Nav2 트랙(같은 경로 셋을 Nav2 로)
+
+**L3 미실행.** 5절까지(waypoints)가 선 뒤에 돈다. 바뀌는 것은 라이다와 주행 백엔드뿐이고 zones·판정선은 같다.
+
+| 항목 | 값 |
+| --- | --- |
+| 라이다 | 스테이지 `--amr-lidar`. RTX 2D(`Example_Rotary_2D`). 합본 `base_link` 로컬 (0.48, 0, 0.20) = 앞 범퍼. 토픽 `/amr_1/scan`, 프레임 `amr_1/lidar_link`. TF는 로봇 링크와 같이 나간다. LaserScan은 한 바퀴를 다 돌아야 한 번 나온다 |
+| 지도 | `maps/hospital.yaml`(navigation.launch 의 `map` 기본값) |
+| 위치 | AMCL이 `map → amr_1/odom`을 낸다. **`dock_origin_tf`는 뜨지 않는다.** waypoints 모드에서만 뜬다 |
+| footprint | `nav2_params.yaml` 1.10 × 0.90(계획치). 내접 0.45 · 외접 0.71 · inflation 0.65 |
+
+문 통과는 작전 세션이 지도로 계산한 값이다. C1 북쪽 문과 C2 문은 가운데 여유 0.60 m다. Navfn이 막지 않는다. 내접 0.45보다 크다.
+몸체가 문과 나란히 지나면 양옆 0.145–0.168 m다. 옆걸음으로 지나면 0.045–0.068 m다.
+**C1 남쪽 문은 지도에서 막혀 있다.** 가운데 여유는 0이다. 문 자리에 벽 패널이 걸친 것으로 보인다. 경로는 북쪽 문으로 간다.
+
+```bash
+# 1) 스테이지: 2절 명령에 --amr-lidar 를 더한다
+# 2) 주행: Nav2 백엔드(기본값). 지도는 기본값 hospital.yaml
+ros2 launch rokey_p3_navigation navigation.launch.py \
+  zones_file:=$REPO/src/rokey_p3_description/config/zones.hospital.yaml
+# 3) 첫 초기 자세(리셋 전에는 fleet 가 안 낸다). AMR 은 dock_1 에 yaw 0 으로 선다
+ros2 topic pub --once /amr_1/initialpose geometry_msgs/msg/PoseWithCovarianceStamped \
+  "{header: {frame_id: map}, pose: {pose: {position: {x: -8.234, y: 3.86}, orientation: {w: 1.0}}}}"
+# 4) stub_arm, 그리고 2절과 같은 goal 여섯
+```
+
+추가 판정선(결과 전에 고정):
+- 라이다가 조용히 빠진다 → 스테이지 `amr lidar prim=… topic=/amr_1/scan` 줄. `WARN amr lidar disabled` **0**.
+  `ros2 topic hz /amr_1/scan`이 0보다 크다(값은 기록). `tf2_echo amr_1/base_link amr_1/lidar_link` = (0.48, 0, 0.20).
+- 위치 추정이 어긋난다 → 도착마다 AMCL 자세(`tf2_echo map amr_1/base_link`)와 스테이지 참값의 차를 적는다(관측).
+- 자기 몸체 반사 → 스캔의 뒤쪽 반은 몸체에 가린다. 로컬 costmap 에 자기 발자국 안 장애물이 남는지 RViz 캡처 1장.

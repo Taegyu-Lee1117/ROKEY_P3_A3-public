@@ -28,6 +28,7 @@ class ConveyorProbeTest(unittest.TestCase):
         self.probe.finished = False
         self.probe.next_sample = 0.
         self.probe.stop_time = None
+        self.probe.settled_since = None
         self.probe.end = (2., 3., .4)
         self.probe.surface = {'min': [1.5, 2.94, .37], 'max': [2.5, 4., .395]}
         self.probe.receiver_surface = None
@@ -61,12 +62,34 @@ class ConveyorProbeTest(unittest.TestCase):
         self.assertFalse(self.probe.finished)
         self.probe.velocities[0][0].Set.assert_called_with(0.)
         self.step(3.1, self.probe.end)
+        self.assertFalse(self.probe.finished)
+        self.step(4.2, self.probe.end)
         self.assertTrue(self.result()['success'])
 
     def test_drift_after_entering_exit_cannot_pass(self):
         self.step(2, self.probe.end)
         self.step(4, (2., 4., .4))
         self.assertFalse(self.probe.finished)
+
+    def test_return_after_drift_requires_a_new_full_settling_interval(self):
+        self.step(2, self.probe.end)
+        self.step(2.5, (2., 4., .4))
+        self.step(4, self.probe.end)
+        self.assertFalse(self.probe.finished)
+        self.step(4.9, self.probe.end)
+        self.assertFalse(self.probe.finished)
+        self.step(5.1, self.probe.end)
+        self.assertTrue(self.result()['success'])
+
+    def test_motion_on_receiver_restarts_settling_interval(self):
+        self.probe.receiver_surface = {'min': [1.5, 2.2, 0], 'max': [2.5, 2.9, .32]}
+        position = (2., 2.7, .325)
+        self.step(2, position)
+        self.step(2.5, position, (.04, 0., 0.))
+        self.step(3.1, position)
+        self.assertFalse(self.probe.finished)
+        self.step(4.2, position)
+        self.assertEqual(self.result()['reason'], 'receiver_settled')
 
     def test_timeout_records_failure_and_stops_drive(self):
         self.step(90.1, (1., 1., .4))
@@ -83,6 +106,7 @@ class ConveyorProbeTest(unittest.TestCase):
         self.probe.abort()
         self.assertFalse(self.result()['success'])
         self.assertEqual(self.result()['reason'], 'application_closed_before_terminal_result')
+        self.probe.velocities[0][0].Set.assert_called_with(0.)
 
     def test_abort_does_not_overwrite_completed_result(self):
         self.step(90.1, (1., 1., .4))

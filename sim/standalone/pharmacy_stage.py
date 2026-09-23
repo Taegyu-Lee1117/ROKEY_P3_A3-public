@@ -103,6 +103,13 @@ PRESETS = {
                     "pharmacy_origin": list(base_scene.HOSPITAL_ORIGIN_A),
                     "base_deactivate": list(base_scene.HOSPITAL_DEACTIVATE),
                     "base_rigid_off": list(base_scene.HOSPITAL_RIGID_OFF)},
+    # 병원 주행 v0(9/23 작전): 병원 씬(hospital_navigationv1)을 world 그대로(원점 0) 깔고 우리 방·상자는 만들지
+    # 않는다(--no-room). 씬에 박힌 합본 로봇은 끄고 AMR 합본(--amr --amr-combined <경로>)을 --amr-start 에 세운다.
+    # 루트의 병상 여섯도 싣는다. zones·routes 는 config/{zones,routes}.hospital.yaml. --base-usd 는 사이트 값이다.
+    "hospital-nav": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 0.0,
+                     "scene": "v2", "view": "overview", "no_room": True, "amr": True,
+                     "pharmacy_origin": [0.0, 0.0, 0.0, 0.0], "base_deactivate": ["ridgeback_ur5"],
+                     "base_root_prims": True},
     # No ROS: belt dispensing and the rail refill loop forever (what 마클2 runs for selfdemo refills).
     "selfdemo-refill": {"mode": "selfdemo", "loop": 0, "refill_loop": 0, "rail_drive": VERIFIED_RAIL_DRIVE},
 }
@@ -250,6 +257,7 @@ def build_parser():
     parser.add_argument("--amr-start", type=float, nargs=2, default=None, metavar=("X", "Y"),
                         help="AMR 출발 자리(m, map). 기본값은 빈월드의 dock_1 이다")
     parser.add_argument("--no-room", action="store_true", help="belt only: skip shelf, dispenser, rail tracks, wall")
+    parser.add_argument("--workcell-layout", help="Measured hospital geometry JSON; uses existing ROS controllers")
     parser.add_argument("--base-usd", default=None,
                         help="base scene under the stage (세준 hospital, prepared by prepare_hospital_scene.py); "
                              "referenced at /World/P3Base/Scene so our frame stays the world frame")
@@ -258,6 +266,16 @@ def build_parser():
                         help="our origin (rail centre on the floor) and +x heading in the base scene's world frame")
     parser.add_argument("--base-deactivate", nargs="*", default=[], metavar="PATH",
                         help="base scene prims to deactivate, relative to its default prim (e.g. Conveyor)")
+    parser.add_argument("--base-root-prims", action="store_true",
+                        help="also reference the base scene's root prims outside its default prim (the hospital "
+                             "navigation v1 scene keeps six beds there). "
+                             "Off: they are not loaded and a WARN names them")
+    parser.add_argument("--amr-lidar", action="store_true",
+                        help="with --amr --amr-combined, add an RTX 2D lidar on the front bumper and publish "
+                             "/amr_1/scan (LaserScan, frame amr_1/lidar_link) for AMCL and the Nav2 costmaps. "
+                             "Off by default (the waypoints backend does not need it)")
+    parser.add_argument("--amr-lidar-mount", type=float, nargs=3, default=None, metavar=("X", "Y", "Z"),
+                        help="lidar position in the combined base_link frame (default amr_base.LIDAR_MOUNT_LOCAL)")
     parser.add_argument("--base-rigid-off", nargs="*", default=[], metavar="PATH",
                         help="base scene rigid bodies to turn off (they stay visible), relative to its default prim")
     parser.add_argument("--view", choices=("none", *views.ALL_VIEW_NAMES), default="none",
@@ -415,6 +433,21 @@ def parse_args(argv=None):
             args.rail_x_stroke = V2["rail_x_stroke"]
         if not given("--carriage-height"):
             args.carriage_height = V2["carriage_height"]
+    if args.workcell_layout:
+        from p3sim import workcell_layout
+        if not args.base_usd or not args.amr_combined:
+            parser.error('--workcell-layout requires --base-usd and --amr-combined')
+        if any(args.pharmacy_origin):
+            parser.error('--workcell-layout uses the hospital world frame; pharmacy-origin must be zero')
+        try:
+            data = workcell_layout.load(args.workcell_layout)
+            workcell_layout.configure(args, data)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            parser.error(str(error))
+        if not given('--base-deactivate'):
+            args.base_deactivate = list(base_scene.HOSPITAL_DEACTIVATE)
+        if not given('--base-rigid-off'):
+            args.base_rigid_off = list(base_scene.HOSPITAL_RIGID_OFF)
     return args
 
 
@@ -431,6 +464,9 @@ def v2_rail_info(args):
 
 def room(args):
     """All static boxes, shelf cell centres, inlet centres, and the belt start, from the arguments."""
+    if getattr(args, "workcell_layout", None):
+        from p3sim import workcell_layout
+        return workcell_layout.room(args, args.workcell_data)
     v2 = None
     if getattr(args, "scene", "v1") == "v2":
         shelf, v2_cells = layout_v2.shelves(V2)
@@ -499,9 +535,17 @@ def validate(args):
                             "sim/standalone/prepare_hospital_scene.py first (sim/README.md 병원 배치 씬)")
     elif getattr(args, "preset", None) == "hospital-v2":
         problems.append("--preset hospital-v2 needs --base-usd <scene from prepare_hospital_scene.py>")
+    elif getattr(args, "preset", None) == "hospital-nav":
+        problems.append("--preset hospital-nav needs --base-usd <hospital_navigationv1.usda>")
     elif (any(getattr(args, "pharmacy_origin", [0.0] * 4)) or getattr(args, "base_deactivate", [])
           or getattr(args, "base_rigid_off", [])):
         problems.append("--pharmacy-origin, --base-deactivate and --base-rigid-off need --base-usd")
+    if getattr(args, "amr_lidar", False) and not (args.amr and args.amr_combined):
+        problems.append("--amr-lidar needs --amr --amr-combined <ridgeback_ur5.usd> (the lidar sits on the "
+                        "combined base)")
+    if getattr(args, "preset", None) == "hospital-nav" and args.amr_start is None:
+        problems.append("--preset hospital-nav needs --amr-start X Y (dock_1 of config/zones.hospital.yaml); "
+                        "the default is the empty world's dock")
     if args.shelf_cols < 1 or args.shelf_rows < 1:
         problems.append("--shelf-cols and --shelf-rows must be at least 1")
     elif getattr(args, "scene", "v1") == "v1" and tuple(args.pick_cell) not in room(args)["cells"]:
@@ -509,7 +553,8 @@ def validate(args):
     if args.room_canister_size[0] >= args.shelf_cell[0] or args.room_canister_size[2] >= args.shelf_cell[1]:
         problems.append("--room-canister-size does not fit a shelf cell")
     belt_start = room(args)["belt_start"]
-    if not belt_start[0] < args.wall_x < belt_start[0] + args.belt_length:
+    if (not getattr(args, "workcell_layout", None)
+            and not belt_start[0] < args.wall_x < belt_start[0] + args.belt_length):
         problems.append("the belt must pass through the wall: belt start < --wall-x < belt end")
     low, high = args.spawn_along
     if low < 0.0 or high > args.belt_length - args.end_zone:
@@ -719,7 +764,8 @@ def run(args):
         if args.base_usd:  # 이식 준비: 세준 hospital under us; our coordinates stay the world frame
             with common.step(log, "add_base_scene"):
                 info = base_scene.add_base_scene(stage, str(Path(args.base_usd).expanduser()),
-                                                 args.pharmacy_origin, args.base_deactivate, args.base_rigid_off)
+                                                 args.pharmacy_origin, args.base_deactivate, args.base_rigid_off,
+                                                 root_prims=args.base_root_prims)
             # Keep the ground plane's collision but not its picture: it lies on the base scene's floor (z-fighting).
             from pxr import UsdGeom
 
@@ -727,6 +773,9 @@ def run(args):
             log(f"base_scene usd={args.base_usd} pharmacy_origin={args.pharmacy_origin} {json.dumps(info)}")
             if info["missing"]:
                 log(f"WARN base_scene deactivate paths not found: {info['missing']}")
+            if info["root_prims_skipped"]:
+                log(f"WARN base_scene root prims outside the default prim not loaded (--base-root-prims): "
+                    f"{info['root_prims_skipped']}")
             if info["articulations"]:
                 log(f"WARN base_scene articulations this stage does not drive: {info['articulations']}")
             for _ in range(10):
@@ -745,6 +794,7 @@ def run(args):
         amr_suction = None
         amr_slots = []
         amr_deck_frames = []   # 합본 상판의 칸 중심(base_link 로컬). 세계 좌표는 쓸 때 변환한다
+        amr_lidar_path = None  # --amr-lidar: base_link 아래 라이다 프림(TF 로 같이 낸다)
         zones_state = {"paths": []}
         if not args.no_room:
             with common.step(log, "build_room"):
@@ -754,37 +804,6 @@ def run(args):
                                                       args.room_canister_size, 0.1, args.pick_cell)
                 else:
                     canisters = scene.build_canisters_v2(f"{STAGE_ROOT}/Shelf", layout["v2"]["cells"], 0.1)
-                if args.amr:
-                    # K2: dummy 3축 이동 베이스. 출발 자리 기본값은 빈월드의 dock_1 이다.
-                    # --amr-usd 를 주면 공식 합본(ridgeback_ur5.usd)을 참조한다(재범 지시 9/21 — 상자로 한
-                    # 시험은 뜻이 없다). 안 주면 지금까지의 상자 그대로다(기본 동작 불변).
-                    start_xy = tuple(args.amr_start) if args.amr_start else roomlib.DOCK["centre"]
-                    if args.amr_combined:
-                        art_path, _base, _joints = amrlib.reference(
-                            stage, AMR_ROOT, args.amr_combined, start_xy, log=log)
-                    else:
-                        amrlib.build(stage, AMR_ROOT, start_xy)
-                        art_path = f"{AMR_ROOT}/root_joint"
-                    if args.amr_combined:
-                        # 9/21 재범 확정안: 팔은 몸체 뒤끝 + 낮은 받침, 반대쪽 끝은 통짜 트레이.
-                        # **밑동 프레임보다 먼저** 옮긴다 — 프레임은 어깨 프림의 자리를 재서 만들기 때문에
-                        # 옮기기 전에 재면 옛 자리에 박힌다.
-                        amrlib.move_arm_mount(stage, AMR_ROOT, log=log)
-                        # 팔 밑동 프레임은 자산에 링크가 없어 우리가 만든다. **원점은 어깨에서 재고**
-                        # 축은 UR URDF base_link 관례를 따른다(비전 9/21) — 몸체 원점에 얹으면
-                        # 장착 오프셋만큼 조용히 어긋난다.
-                        amrlib.build_arm_base_frame(stage, AMR_ROOT, log)
-                        # 트레이도 베이스 링크의 자식 충돌체로 얹는다 — 월드 고정이면 AMR 이 가도 남는다.
-                        amr_slots, _tray_root, amr_deck_frames = amrlib.build_tray_on_base(
-                            stage, AMR_ROOT, roomlib, log=log)
-                    amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log, articulation_path=art_path)
-                    if args.amr_combined:
-                        # 합본 팔의 흡착. 받침대 셀이 없으므로 `/amr_1/gripper/*` 의 작성자·수신자가 여기다.
-                        amr_suction = amrlib.Suction(stage, AMR_ROOT, args.ur5_tcp_offset, args.suck_distance, log)
-                        log(f"amr suction tcp_link={amrlib.TCP_PARENT_LINK} offset={tuple(args.ur5_tcp_offset)} "
-                            f"limit={args.suck_distance} (wrist_3 == tool0 이라 프림 자세를 그대로 쓴다)")
-                    log(f"amr built root={AMR_ROOT} start_xy={start_xy} joints={list(amrlib.JOINT_NAMES)} "
-                        f"source={'usd:' + args.amr_combined if args.amr_combined else 'box'} articulation={art_path}")
                 if layout.get("full_loop"):
                     summary = layout["full_loop"]
                     log(f"full_loop corridor_boxes={summary['corridor']} ward_boxes={summary['ward']} "
@@ -807,6 +826,48 @@ def run(args):
                     f"cells={len(layout['v2']['cells'])} kinds={kinds} "
                     f"round_bin={layout['v2']['targets']['round']} module_hole={layout['v2']['targets']['module']} "
                     f"rail_z_limits={args.rail_z_limits}")
+        if args.amr:
+            # 방(--no-room)과 무관하게 만든다(9/23 병원 주행 v0: 병원 씬 위에 우리 방 없이 AMR 만 세운다).
+            # 방을 만드는 경우는 예전과 같은 순서다(방 다음). 예전에는 --no-room 이면 --amr 이 조용히 빠졌다.
+            with common.step(log, "build_amr"):
+                # K2: dummy 3축 이동 베이스. 출발 자리 기본값은 빈월드의 dock_1 이다.
+                # --amr-usd 를 주면 공식 합본(ridgeback_ur5.usd)을 참조한다(재범 지시 9/21 — 상자로 한
+                # 시험은 뜻이 없다). 안 주면 지금까지의 상자 그대로다(기본 동작 불변).
+                start_xy = tuple(args.amr_start) if args.amr_start else roomlib.DOCK["centre"]
+                if args.amr_combined:
+                    art_path, _base, _joints = amrlib.reference(
+                        stage, AMR_ROOT, args.amr_combined, start_xy, log=log)
+                else:
+                    amrlib.build(stage, AMR_ROOT, start_xy)
+                    art_path = f"{AMR_ROOT}/root_joint"
+                if args.amr_combined:
+                    # 9/21 재범 확정안: 팔은 몸체 뒤끝 + 낮은 받침, 반대쪽 끝은 통짜 트레이.
+                    # **밑동 프레임보다 먼저** 옮긴다 — 프레임은 어깨 프림의 자리를 재서 만들기 때문에
+                    # 옮기기 전에 재면 옛 자리에 박힌다.
+                    amrlib.move_arm_mount(stage, AMR_ROOT, log=log)
+                    # 팔 밑동 프레임은 자산에 링크가 없어 우리가 만든다. **원점은 어깨에서 재고**
+                    # 축은 UR URDF base_link 관례를 따른다(비전 9/21) — 몸체 원점에 얹으면
+                    # 장착 오프셋만큼 조용히 어긋난다.
+                    amrlib.build_arm_base_frame(stage, AMR_ROOT, log)
+                    # 트레이도 베이스 링크의 자식 충돌체로 얹는다 — 월드 고정이면 AMR 이 가도 남는다.
+                    amr_slots, _tray_root, amr_deck_frames = amrlib.build_tray_on_base(
+                        stage, AMR_ROOT, roomlib, log=log)
+                if args.amr_combined and args.amr_lidar:
+                    # Nav2 트랙(9/23): AMCL·costmap 이 읽는 /amr_1/scan. 실패해도 AMR 은 돈다(waypoints 는 안 쓴다).
+                    try:
+                        mount = tuple(args.amr_lidar_mount) if args.amr_lidar_mount else amrlib.LIDAR_MOUNT_LOCAL
+                        amr_lidar_path = amrlib.add_lidar(stage, AMR_ROOT, f"{AMR_ROOT}/LidarGraph", mount=mount,
+                                                          log=log)
+                    except Exception as error:
+                        log(f"WARN amr lidar disabled reason={type(error).__name__}: {error}")
+                amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log, articulation_path=art_path)
+                if args.amr_combined:
+                    # 합본 팔의 흡착. 받침대 셀이 없으므로 `/amr_1/gripper/*` 의 작성자·수신자가 여기다.
+                    amr_suction = amrlib.Suction(stage, AMR_ROOT, args.ur5_tcp_offset, args.suck_distance, log)
+                    log(f"amr suction tcp_link={amrlib.TCP_PARENT_LINK} offset={tuple(args.ur5_tcp_offset)} "
+                        f"limit={args.suck_distance} (wrist_3 == tool0 이라 프림 자세를 그대로 쓴다)")
+                log(f"amr built root={AMR_ROOT} start_xy={start_xy} joints={list(amrlib.JOINT_NAMES)} "
+                    f"source={'usd:' + args.amr_combined if args.amr_combined else 'box'} articulation={art_path}")
         arm = None
         if args.robot_usd:
             with common.step(log, "build_rail_and_mount_robot"):
@@ -871,7 +932,8 @@ def run(args):
             # 없으면 팔이 `놓을 곳 TF 없음` 으로 ⑤에서 닫힌다(회차 lap1).
             try:
                 with common.step(log, "amr_tf"):
-                    amrlib.publish_tf(stage, AMR_ROOT, f"{AMR_ROOT}/TfGraph", amr_deck_frames, log=log)
+                    amrlib.publish_tf(stage, AMR_ROOT, f"{AMR_ROOT}/TfGraph", amr_deck_frames, log=log,
+                                      extra_static=(amr_lidar_path,) if amr_lidar_path else ())
             except Exception as error:  # TF 가 없으면 팔이 못 놓지만 장면은 돈다
                 log(f"WARN amr tf disabled reason={type(error).__name__}: {error}")
         if zones_state["paths"] and args.zones_tf:
@@ -984,6 +1046,9 @@ def run(args):
         log_surface("after_reset")
         if args.view != "none":  # after reset so nothing moves the camera back; the user can orbit freely after
             eye, target = views.view(args.scene, args.view)
+            if args.workcell_layout:
+                camera = args.workcell_data['camera']
+                eye, target = camera['eye'], camera['target']
             try:
                 from isaacsim.core.utils.viewports import set_camera_view
 
@@ -996,6 +1061,14 @@ def run(args):
 
                     viewport = get_active_viewport()
                     cam = UsdGeom.Camera(stage.GetPrimAtPath("/OmniverseKit_Persp"))
+                    if args.workcell_layout:
+                        from pxr import Gf
+                        cam = UsdGeom.Camera.Define(stage, '/HospitalPracticeCamera')
+                        cam.CreateFocalLengthAttr(camera['focal_mm'])
+                        cam.CreateHorizontalApertureAttr(24.)
+                        matrix = Gf.Matrix4d().SetLookAt(Gf.Vec3d(*eye), Gf.Vec3d(*target), Gf.Vec3d(0, 0, 1))
+                        UsdGeom.Xformable(cam).MakeMatrixXform().Set(matrix.GetInverse())
+                        viewport.camera_path = '/HospitalPracticeCamera'
                     log(f"viewport camera resolution={getattr(viewport, 'resolution', None)} "
                         f"fill_frame={getattr(viewport, 'fill_frame', None)} "
                         f"focal={cam.GetFocalLengthAttr().Get()} h_aperture={cam.GetHorizontalApertureAttr().Get()} "
@@ -1804,6 +1877,9 @@ def run(args):
                                           layout["v2"]["obstacles"], ros_refill.get("last_release"),
                                           bridge.stamp(sim_clock["last"]),
                                           rail=v2_rail_info(args))
+            if args.workcell_layout:
+                from p3sim import workcell_layout
+                message['source'] = workcell_layout.layout_source(args.workcell_data)
             arm_ros.publish_inventory(json.dumps(message, separators=(",", ":")))
             log(f"refill_ros inventory present={sum(present.values())}/{len(present)} "
                 f"last_release={ros_refill.get('last_release')}")
