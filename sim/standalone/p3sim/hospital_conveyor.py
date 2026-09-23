@@ -221,9 +221,20 @@ class HospitalConveyor:
             prim = self.stage.GetPrimAtPath(path)
             if prim and prim.IsValid():
                 prim.SetActive(False)
+        # 끈 그래프의 속성 손잡이는 만료된다. 그대로 두면 다음 `run()`·`stop()` 이
+        # `Accessed invalid attribute … on expired 'OmniGraphNode' prim` 으로 멈춘다(9/23 회차 0b65ae2).
+        # 그래프가 꺼졌으니 그 값을 0 으로 둘 일도 없다 — 목록을 비우는 것이 맞다.
+        self.graph_velocities = []
         return len(self.graph_prims)
 
     # -- 돌리기·세우기 ------------------------------------------------------------------------------------------
+    def _zero_graphs(self):
+        """살아 있는 그래프 변수만 0 으로. 끈 그래프의 속성은 만료돼 있어 건너뛴다."""
+        for attr, _value in self.graph_velocities:
+            prim = attr.GetPrim()
+            if prim and prim.IsValid() and prim.IsActive():
+                attr.Set(0.0)
+
     def _write(self, zero):
         from pxr import Gf
 
@@ -237,15 +248,13 @@ class HospitalConveyor:
         """잰 표면 속도를 쓴다. 그래프 속도는 0 으로 둔다 — 같은 몸체를 두 손이 쓰지 않게(탐침과 같다)."""
         if not self.discovered:
             raise RuntimeError("discover() 를 먼저 부른다")
-        for attr, _value in self.graph_velocities:
-            attr.Set(0.0)
+        self._zero_graphs()
         self._write(zero=False)
         self.running = True
 
     def stop(self):
         """그래프 속도와 표면 속도를 모두 0 으로."""
-        for attr, _value in self.graph_velocities:
-            attr.Set(0.0)
+        self._zero_graphs()
         if self.discovered:
             self._write(zero=True)
         self.running = False

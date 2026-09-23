@@ -426,9 +426,15 @@ class ConveyorUsdTests(unittest.TestCase):
         self.assertEqual(2, conveyor.silence_graphs())
         for path in conveyor.graph_prims:
             self.assertFalse(stage.GetPrimAtPath(path).IsActive(), path)
-        # 끄는 것은 몸체와 표면 속도를 건드리지 않는다.
+        # 끄는 것은 몸체와 표면 속도를 건드리지 않는다. 끈 뒤에도 run()·stop() 이 멈추지 않아야 한다 —
+        # 끈 그래프의 속성 손잡이는 만료된다(9/23 회차 0b65ae2: expired 'OmniGraphNode' prim).
         conveyor.run()
         self.assertEqual((-0.5, 0.0, 0.0), tuple(conveyor.readback()))
+        conveyor.stop()
+        self.assertEqual((0.0, 0.0, 0.0), tuple(conveyor.readback()))
+        conveyor.run()
+        self.assertEqual((-0.5, 0.0, 0.0), tuple(conveyor.readback()))
+        self.assertEqual([], conveyor.graph_velocities)
 
     def test_silence_graphs_needs_discovery_first(self):
         # 비활성 프림은 PrimRange 기본 술어가 건너뛴다. 먼저 끄면 19 몸체 확인이 무너진다.
