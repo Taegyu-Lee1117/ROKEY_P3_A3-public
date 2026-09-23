@@ -25,7 +25,7 @@
 | `run_log.py` | run 기록 한 줄 JSON, 주문별 종료 상태 판정, run 경계(`RunBook`: drain·라우팅) |
 | `trip_fsm.py` | 트립 상태·전이·guard·이벤트. ADR 0001 의 표 |
 | `dispenser_inventory.py` | 슬롯 2개, FEFO, 임계값, 정지·재개, 보충 요청 목록, 보충 선반 |
-| `pharmacy_db.py` | 약 DB(sqlite). 시드 세 파일 → 약 마스터·약통(`cn-`)·모듈(`md-`)·봉투·스캔 기록 표, QR 조회, 장착 거부(만료·회수), 리셋 때 시드 복원. [QR·DB·카메라 계약](../../docs/architecture/qr-db-camera-contract-v1.md) 2절. **노드 배선은 아직 없다** |
+| `pharmacy_db.py` | 약 DB(sqlite). 시드 세 파일 → 약 마스터·약통(`cn-`)·모듈(`md-`)·봉투·스캔 기록 표, QR 조회, 장착 거부(만료·회수), 리셋 때 시드 복원. QR·DB·카메라 계약([#521](https://github.com/jaebeom/ROKEY_P3_A3/pull/521)) 2절. **노드 배선은 아직 없다** |
 | `refill_planner.py` | 보충 goal 을 언제·어느 슬롯으로 보내고 결과를 재고에 넣을지. 재시도·시한·리셋 |
 | `status_view.py` | status_monitor 화면 조립. 받은 메시지 모으기(`StatusModel`)와 텍스트 한 장(`render`) |
 | `wait_report.py` | 트립이 guard 로 멈춰 있을 때 5 s 마다 WARN, 풀리면 INFO 를 낼지 정한다 |
