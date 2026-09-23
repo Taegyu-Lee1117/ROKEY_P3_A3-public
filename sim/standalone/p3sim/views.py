@@ -86,6 +86,30 @@ HOSPITAL_VIEW_NAMES = tuple(HOSPITAL_VIEWS)
 #: 방 불변식에서 빼는 것과 같은 이유다.
 HOSPITAL_PHARMACY_VIEW_NAMES = ("m0609_shelf", "m0609_dispenser")
 
+#: 합본 AMR 을 따라가는 카메라(발표 #611 4절, 작전 9/23: 뒤 2.5 m, 위 1.6 m, 진행 방향).
+#: **정해진 자세가 없어 `HOSPITAL_VIEWS` 에 넣지 않는다** — 매 틱 차체 자세에서 계산한다.
+#: 그래도 카메라 **프림은 바꾸지 않는다**. Perspective 를 옮긴다(재범 9/23: 뷰포트가 프림으로 자꾸
+#: 바뀌어 지저분하다). 촬영은 amr_1 기준이다(재범 확정: amr_1 배송, amr_2 도크 대기).
+HOSPITAL_FOLLOW_VIEW_NAMES = ("amr_chase",)
+CHASE_BACK_M = 2.5
+CHASE_UP_M = 1.6
+CHASE_AHEAD_M = 1.0
+CHASE_LOOK_Z = 0.5
+
+
+def chase_pose(x, y, yaw, back=CHASE_BACK_M, up=CHASE_UP_M, ahead=CHASE_AHEAD_M, look_z=CHASE_LOOK_Z):
+    """차체 (x, y, yaw) → 따라가는 카메라의 (eye, target).
+
+    눈은 차체 **뒤** `back` m, 바닥에서 `up` m. 보는 곳은 차체 **앞** `ahead` m 의 `look_z` 높이다 —
+    차체 한가운데를 보면 화면의 절반이 상판 뚜껑이라 가는 방향이 안 보인다.
+
+    yaw 는 차체 +x 가 향하는 방향이다(`amr_base.base_world_pose` 와 같은 뜻).
+    """
+    forward = (math.cos(yaw), math.sin(yaw))
+    eye = (x - forward[0] * back, y - forward[1] * back, up)
+    target = (x + forward[0] * ahead, y + forward[1] * ahead, look_z)
+    return eye, target
+
 
 def view(scene, name):
     """(eye, target) for a named view of scene 'v1' or 'v2'."""

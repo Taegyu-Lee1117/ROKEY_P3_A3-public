@@ -166,3 +166,39 @@ class HospitalViews(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChaseCamera(unittest.TestCase):
+    """`--view amr_chase`: 차체를 따라가는 카메라(발표 #611, 작전 9/23 뒤 2.5 m·위 1.6 m)."""
+
+    def test_it_is_not_a_fixed_pose(self):
+        """정해진 자세가 없으니 HOSPITAL_VIEWS 에 있으면 안 된다 — 있으면 낡은 값을 찍는다."""
+        for name in views.HOSPITAL_FOLLOW_VIEW_NAMES:
+            self.assertNotIn(name, views.HOSPITAL_VIEWS)
+        self.assertEqual(("amr_chase",), views.HOSPITAL_FOLLOW_VIEW_NAMES)
+
+    def test_the_eye_sits_behind_and_above_the_body(self):
+        for yaw in (0.0, math.pi / 2, -math.pi / 2, math.pi, 2.3):
+            eye, target = views.chase_pose(10.0, 5.0, yaw)
+            forward = (math.cos(yaw), math.sin(yaw))
+            behind = (eye[0] - 10.0) * forward[0] + (eye[1] - 5.0) * forward[1]
+            self.assertAlmostEqual(behind, -views.CHASE_BACK_M, places=6)
+            self.assertAlmostEqual(eye[2], views.CHASE_UP_M, places=6)
+            # 옆으로 새지 않는다: 눈은 진행 축 위에 있다.
+            across = -(eye[0] - 10.0) * forward[1] + (eye[1] - 5.0) * forward[0]
+            self.assertAlmostEqual(across, 0.0, places=6)
+            # 보는 곳은 차체 **앞**이다. 한가운데를 보면 화면 절반이 상판 뚜껑이다.
+            ahead = (target[0] - 10.0) * forward[0] + (target[1] - 5.0) * forward[1]
+            self.assertAlmostEqual(ahead, views.CHASE_AHEAD_M, places=6)
+
+    def test_the_body_and_the_road_ahead_are_both_in_frame(self):
+        """차체 위(팔 높이)와 앞쪽 바닥이 16:9·반쪽 둘 다에 들어와야 쓸모가 있다."""
+        for yaw in (0.0, math.pi / 2, -2.0):
+            eye, target = views.chase_pose(10.0, 5.0, yaw)
+            forward = (math.cos(yaw), math.sin(yaw))
+            points = [(10.0, 5.0, 0.3), (10.0, 5.0, ARM_TOP),
+                      (10.0 + forward[0] * 3.0, 5.0 + forward[1] * 3.0, 0.0)]
+            for point in points:
+                for aspect in (views.ASPECT, views.HALF_SCREEN_ASPECT):
+                    with self.subTest(yaw=round(yaw, 2), point=point, aspect=round(aspect, 2)):
+                        self.assertTrue(views.in_frame(eye, target, point, aspect=aspect))
