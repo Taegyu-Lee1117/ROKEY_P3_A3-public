@@ -26,10 +26,12 @@ from app.alarms import (
     REFILL_TIMEOUT_SIM_S,
     RESET_TIMEOUT_WALL_S,
     available_stock,
+    outcome_for,
     unavailable_items,
 )
 from app.faults import HELP as FAULT_HELP
 from app.faults import Faults, FaultSpecError, parse_faults
+from app.film import queue_rows
 from app.floorplan import MapError, load_map, map_meta
 from app.mock import DEFAULT_ORDER_POOL, MockPlayer, load_fixture
 from app.order_pool import PoolResult, load_pool, pool_from_fixture, with_used
@@ -471,6 +473,16 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
             # 버려진 항목이 있으면 왜 버렸는지 말해 준다. 조용히 고치지 않는다.
             "problems": pool.problems,
         }
+
+    @app.get("/api/queue")
+    def get_queue() -> dict[str, Any]:
+        """촬영 화면의 주문 큐 — 주문 풀 순서로 대기·진행·완료(api.md §7.7). 현재 epoch 기준."""
+        zones = current_zones()[0]
+        pool_orders = [{**o, "group": zones.get(o.get("bed") or "", {}).get("room"),
+                        "label": zones.get(o.get("bed") or "", {}).get("label")}
+                       for o in current_pool().orders]
+        rows = queue_rows(pool_orders, state.orders, state.used_order_ids, outcome_for)
+        return {"epoch": state.epoch, **rows, "counts": {k: len(v) for k, v in rows.items()}}
 
     @app.get("/api/zones")
     def get_zones() -> dict[str, Any]:
