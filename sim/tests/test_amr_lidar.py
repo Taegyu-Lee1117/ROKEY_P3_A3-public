@@ -49,9 +49,9 @@ class LidarMatchesNav2(unittest.TestCase):
 
     def test_local_costmap_uses_2d_scan_without_static_layer(self):
         local = NAV2.split("local_costmap:", 1)[1].split("global_costmap:", 1)[0]
-        self.assertIn(\'plugins: ["obstacle_layer", "inflation_layer"]\', local)
-        self.assertIn(\'data_type: "LaserScan"\', local)
-        self.assertNotIn(\'plugin: "nav2_costmap_2d::StaticLayer"\', local)
+        self.assertIn('plugins: ["obstacle_layer", "inflation_layer"]', local)
+        self.assertIn('data_type: "LaserScan"', local)
+        self.assertNotIn('plugin: "nav2_costmap_2d::StaticLayer"', local)
 
     def test_scan_height_is_inside_the_map_band(self):
         band = re.search(r"z_band: \[([\d.]+), ([\d.]+)\]", MAP_YAML)
