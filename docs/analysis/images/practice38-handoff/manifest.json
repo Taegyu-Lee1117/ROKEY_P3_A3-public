@@ -142,5 +142,13 @@
     "image_sha256": "4ab57256d166ece63a5e25c3b03b788bd8b5ec9bf0a1a0b5c98bacca256460a2",
     "transform": "Crop Isaac window box (66,32,994,1060); WEBP quality85; scene pixels otherwise unchanged",
     "scope": "User supplied 9/23 current integration camera problem, NOT practice38 capture"
+  },
+  {
+    "source_master02": "/home/rokey/markle_tmp/practice38-camera-20260923/after.png",
+    "source_sha256": "355f84e1c6371102138510d24ad769906347fa62ac3a4c2e4ace6aa39e262a9f",
+    "image": "19-default-light-wide-view.webp",
+    "image_sha256": "e7742c600fef5265689e0fb0771cef86749b72bb50ac1a46d95124ca7efa74c7",
+    "transform": "WEBP quality85, no crop or resize",
+    "scope": "9/23 live UI adjustment, Default light rig, focal10mm, aspect16:9; runtime603dfc1, not practice38 L3"
   }
 ]

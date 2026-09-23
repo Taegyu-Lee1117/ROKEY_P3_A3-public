@@ -108,3 +108,5 @@ PYTHONPATH=sim/standalone:src/rokey_p3_manipulation python3 sim/standalone/check
 ## 이미지 인계
 
 [실습38 이미지 전수 대조와 현재 카메라 문제](../analysis/practice38-image-audit.md)에 검색 범위·17개 캡처·현재 사용자 화면1개와 각각의 해시를 남겼다.
+
+9/23 라이브 화면 조정 후속: Default 조명·16:9·10mm는 별도 `review-display-20260923.json`에 보존했다. 실제 적용 화면과 현재603dfc1 실행의 조제기 payload 누락은 이미지 감사19절에 있다. 재기동 자동 적용은 아직 연결하지 않았다.

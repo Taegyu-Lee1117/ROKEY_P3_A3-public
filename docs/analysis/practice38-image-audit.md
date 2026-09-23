@@ -81,3 +81,15 @@
 18번은 사용자 제공 9/23 17:50 표시 화면이다. 로봇·입구가 너무 작고 과노출로 판별이 어렵다. `/HospitalPracticeCamera`는 실행 트리 `bb3ac33`의 `pharmacy_stage.py`에서 workcell JSON `camera`를 읽는다. 당시 로컬 값은 eye[-3.8,8.1,4.5], target[-3.8,11.2,0.9], focal_mm7.0이다. 그 JSON은 이번 fixture의 18칸 비교 파일과 같은 해시다.
 
 7mm 광각/전경 구도는 작은 로봇 표시의 원인이지만 밝기 문제는 별도로 조사한다. 조명·노출 자동값을 임의 변경한 뒤 해결됐다고 보고하지 않는다. 실행 담당은 실제 기동 시 투입구·그리퍼가 구분되는 작업 카메라, 조명/노출, 녹화 실제 프레임을 함께 확인해야 한다. 이 보고 작성 중 타 담당의 살아 있는 stage는 변경하지 않았다.
+
+## 19 — 라이브 화면 설정 변경과 조제기 자산 누락 확인
+
+9/23 기존 bb3ac33 실행은 17:55:29 정상 종료 로그를 남겼다. Codex는 종료하지 않았다. 17:56:09 시작한 다른 담당의 603dfc1 실행에서 UI만 조정했다: Stage Lights→**Default**, focal7→**10mm**, render aspect0.89:1(1024×1152)→**16:9**. eye/target은 유지했다. 물리·목표·재고는 바꾸지 않았다. 아래 실제 화면에서 로봇과 선반이 크게 보인다.
+
+![Default 조명과 가로 화면 적용](images/practice38-handoff/19-default-light-wide-view.webp)
+
+재기동 인계값은 [review-display-20260923.json](../../experiments/fixtures/practice38/review-display-20260923.json)에 별도 기록했다. **현재 라이브 UI에만 적용**, 기존 workcell JSON7mm는 원본 보존을 위해 바꾸지 않았다. 런타임이 이 새 파일을 자동 로드하는 기능은 없으며 다음 실행 담당이 적용·재확인해야 한다.
+
+조제기 자리에 받침만 보이는 문제는 화면 조정과 별개다. 해당 실행 stage.log 481행(08:56:26Z)은 `/World/P3Base/Scene/machine/machine`의 `sim/material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd` payload를 열 수 없다고 기록했다. 로더 기록 `dispenser_checks=[]`. 따라서 이 실행을 기준 조제기/투입구 검증 완료로 볼 수 없다. 현재 형상 누락에 직접 관련된 로그이며 모든 실습 실패의 원인으로 확대하지 않는다.
+
+통합 담당은 기존 외부 payload 대신 기준 조제기 에셋 참조와 실제 입구 world anchor 검사를 적용하고, #565의 fixture 및 #500/실습38의 기준 형상과 대조해야 한다. 사진을 맞추기 위해 임의 모델이나 좌표로 바꾸지 않는다.
