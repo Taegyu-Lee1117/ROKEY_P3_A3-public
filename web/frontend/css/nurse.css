@@ -174,6 +174,23 @@ body.is-disconnected .n-main { opacity: .5; filter: saturate(.3); }
 .n-idle-title.is-ok { color: var(--n-ok); }
 .n-idle-sub { font-size: 1.05rem; color: var(--n-dim); margin-top: 4px; }
 
+/* 방금 끝난 배송 — 다음 트립이 올 때까지 남는다. */
+.n-done { border-radius: 10px; padding: 12px 14px; margin-bottom: 8px; border-left: 6px solid; }
+.n-done.is-ok   { border-color: var(--n-ok);   background: var(--n-ok-bg); }
+.n-done.is-bad  { border-color: var(--n-bad);  background: var(--n-bad-bg); }
+.n-done.is-warn { border-color: var(--n-warn); background: var(--n-warn-bg); }
+.n-done.is-idle { border-color: var(--n-idle); background: var(--n-idle-bg); }
+.n-done-head { display: flex; align-items: baseline; gap: 10px; }
+.n-done-title { font-size: 1.35rem; font-weight: 800; }
+.n-done.is-ok .n-done-title { color: var(--n-ok); }
+.n-done.is-bad .n-done-title { color: var(--n-bad); }
+.n-done.is-warn .n-done-title { color: var(--n-warn); }
+.n-done-time { font-size: .85rem; color: var(--n-dim); }
+.n-done-dest { font-family: var(--n-mono); font-weight: 700; margin: 2px 0 8px; }
+.n-done .n-now-orders li { background: var(--n-card); }
+.n-done + .n-idle { padding-top: 8px; }
+.n-done + .n-idle .n-idle-title { font-size: 1.3rem; }
+
 .n-now-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .n-mode { font-size: 1.05rem; font-weight: 800; padding: 5px 14px; border-radius: 999px; color: var(--n-info); background: var(--n-info-bg); }
 .n-mode-1 { color: #fff; background: var(--n-urgent); }
@@ -315,3 +332,38 @@ body.is-disconnected .n-main { opacity: .5; filter: saturate(.3); }
 .s-list { margin: 6px 0 0; padding-left: 18px; }
 .s-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 @media (max-width: 600px) { .s-row { grid-template-columns: 1fr; gap: 4px; } }
+
+/* ---------- 촬영 화면 (?film=1) ----------
+   1920 녹화의 오른쪽 반(960×1040). 한 장에 다 들어가고 바깥 스크롤이 없다.
+   순서: 상황 띠 · 지금 배송(7 구간) · 병원 지도(남는 높이 전부) · 알림(있을 때만). */
+body.is-film { height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+:root:has(body.is-film) { --n-base: 18px; }
+body.is-film .n-top { position: static; min-height: 52px; padding: 6px 14px; }
+body.is-film .n-nav { display: none; }
+body.is-film .n-brand-name::after { content: " · 병원 약제 물류"; font-weight: 600; color: var(--n-dim); }
+body.is-film .n-banner { padding: 8px 14px; }
+body.is-film .n-main {
+  flex: 1; min-height: 0; max-width: none; width: 100%; padding: 10px 12px; gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "now" "map" "alerts";
+}
+body.is-film .n-patients { display: none; }
+body.is-film .n-alerts.is-empty { display: none; }
+body.is-film .n-card { padding: 12px 14px; }
+body.is-film .n-card h2 { margin-bottom: 8px; }
+body.is-film .n-map { display: flex; flex-direction: column; min-height: 0; }
+body.is-film .n-map[hidden] { display: none; }
+body.is-film .fmap { flex: 1; min-height: 0; height: auto; }
+body.is-film .n-alerts { max-height: 190px; overflow: hidden; }
+
+.n-steps-film { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.n-steps-film .n-step-item { font-size: .78rem; padding: 10px 2px; line-height: 1.25; }
+.n-steps-film .n-step-item.is-current { font-size: .85rem; }
+.n-step-item.is-skip { color: var(--n-faint); background: var(--n-sunken); opacity: .6; }
+.n-step-item.is-refill { color: var(--n-accent-fg); background: var(--n-warn); }
+body.is-film .n-phase { font-size: 1.15rem; margin-bottom: 8px; }
+body.is-film .n-phase span:last-child { font-weight: 800; color: var(--n-accent); }
+body.is-film .n-done-title { font-size: 1.8rem; }
+body.is-film .n-idle { padding: 6px 0 2px; }
+body.is-film .n-idle-title { font-size: 1.5rem; }
