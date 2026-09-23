@@ -42,7 +42,7 @@
 | 회차 | 원문 | 결과 |
 | --- | --- | --- |
 | `138cbac` + seed 23 · master02 | 5799443133 | 5/5 · DELIVERED · touch 0 · rtf 0.443(위 표) |
-| `aca8840` + `P3_V2_SEED=23` · master01 회차38 · `ord-0001` | 5801936313 | 5/5 · DELIVERED · AMR touch 0 · ArmRiser 0 · rtf 0.669. 팔 칸: draw1 모듈 shelf_75/r0c0 → **`container_refused cn-0217 reason=stale_epoch`**(1/3 실패) → draw2 모듈 shelf_68/r0c1 허용 → draw3 원통 shelf_74/r0c1. `aca8840` 에는 epoch 0 허용(`d6b88b1`)이 없다 — RC 조합에 #636 포함 필요(작전). 녹화 `screen.mp4` 36,249,724 B `77d6491c48c2edc8…` |
+| `aca8840` 이다. `P3_V2_SEED=23` 이다. master01 회차38 이다. `ord-0001` 이다 | 5801936313 | 5/5 다. DELIVERED 다. AMR touch 는 0 이다. ArmRiser 는 0 이다. rtf 는 0.669 다. 팔 칸이다. draw1 모듈은 shelf_75/r0c0 이다. **`container_refused cn-0217 reason=stale_epoch`** 다. 1/3 실패다. draw2 모듈 shelf_68/r0c1 은 허용이다. draw3 원통은 shelf_74/r0c1 이다. `aca8840` 에는 epoch 0 허용이 없다. `d6b88b1` 이다. RC 조합에 #636 이 필요하다. 작전이다. 녹화 `screen.mp4` 다. 36,249,724 B 다. `77d6491c48c2edc8…` 다 |
 
 ## C — 촬영 SHA `f736213` master02 캡처 회차(정지 캡처 셋)
 
