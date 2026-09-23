@@ -22,7 +22,7 @@
 #                         나머지 PC     P3_ROLES="arm nav stack web"   P3_PEER=<상대 IP>  → 스테이지 PC 가 준비된 뒤 up
 #                       스테이지가 없는 PC 는 /clock 발행자가 **정확히 1**(상대의 Isaac)이고 시각이 흐를 때만 띄운다.
 #                       다른 PC 의 역할 준비(팔 캐시 등)는 기다리지 않는다 — 그 PC 의 up 이 끝난 뒤 띄운다.
-#                       절차·확인은 docs/runbooks/hospital-demo.md 9절
+#                       절차·확인은 docs/runbooks/hospital-demo.md 10절
 #   P3_PEER             상대 PC 주소(예: 10.10.0.1). 주면 두 PC 모드다 — 모든 역할에 P3_FASTDDS_PROFILE 과
 #                       ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET 을 넘기고, 기동 전에 상대 ping·프로필에 두 주소·
 #                       LOCALHOST 제한이 없는지 본다. 비우면 한 PC(지금 동작)
