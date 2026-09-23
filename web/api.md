@@ -3,11 +3,22 @@
 ROKEY_P3_A3 병원 약제 배송 시뮬의 ROS 2 상태를 브라우저로 내보내는 게이트웨이.
 프론트는 이 문서만 보고 시작할 수 있다.
 
-- 상태: **초안**. `status_view.py` 원문 대조 전이라 아래 "미확정" 표시 항목은 바뀔 수 있다.
+- 상태: **초안**. `status_view.py` 원문 대조는 끝났다(§9). 남은 "미확정" 표시 항목은 바뀔 수 있다.
 - 기본 bind: `127.0.0.1:8000`. 호스트는 `--host`, 포트는 `--port` 로만 변경.
 - 개발용 실행: `python -m app.main --mock` (ROS 없이 fixture 재생, 프론트는 이 모드로 개발)
 - 실물 실행: `python -m app.main` (ROS 2 Jazzy 환경 source 필요)
 - 명령 API(2단계)는 `--allow-commands` 로 띄웠을 때만 열린다. 기본은 **403**.
+
+**병원 월드(9/23)에서 더해진 것 — 어디를 보나**
+
+| 무엇 | 절 |
+|---|---|
+| 병상을 병실·병동으로(`group`·`label`, C1·C2·W1·D1–D10) | §7.4 |
+| 병실 묶음(mode 2)에 두 병실이 섞이면 400 `mixed_rooms` | §7.2 |
+| 평면도: 지도·전 구역 자세·AMR 자세(`--map-file`) | §7.5, §7.6, §1.6 |
+| 촬영 화면: 일곱 단계 `stage`, 주문 큐 `/api/queue` | §1.7, §7.7 |
+| 알람 문구의 목적지는 그 요청의 것, `URGENT_ARRIVING` 은 긴급만 | §4.1 |
+| 병원 mock 으로 띄우기(녹화 fixture), 스텁 한 바퀴의 동작 | §10.6, §10.7 |
 
 ---
 
@@ -299,44 +310,6 @@ Deliver goal 거부 {request_id or "-"}: {reason}
 - `alarms` 는 §4 의 알람 객체 배열(현재 살아있는 것).
 - `signals` 의 5개 키는 고정이다: `arm_at_home`, `base_stopped`, `gripper_holding`, `belt`, `m0609_at_home`.
 
-### 1.7 stage — 촬영 화면의 일곱 단계
-
-트립을 요청, 보충, 조제, 집기, 배송, 도착, 복귀로 묶은 것이다. 새 이벤트를 만들지 않는다. 계약 이벤트에서 나온 `trip.phase`(§1.2)를 묶는다. 두 곳만 더 본다.
-
-| `key` | `label` | `index` | 언제 (`trip.phase`) |
-|---|---|---|---|
-| `request` | 요청 | 0 | `accepted` — 수락, 적재 위치로 이동 |
-| `refill` | 보충 | 1 | 출발 전이다. `request` 또는 `dispense` 다. 이 트립에서 아직 조제 안 된 약품이 보충 중이거나 PAUSED 다 |
-| `dispense` | 조제 | 2 | `docked_load`, `dispensing` |
-| `pick` | 집기 | 3 | `loading`, `load_done`, 출발 전의 `arm_home` |
-| `deliver` | 배송 | 4 | `moving`, `arriving` |
-| `arrive` | 도착 | 5 | `arrived`, `auth`, `unloading`, `locked`, `order_done`, 출발 뒤의 `arm_home` |
-| `return` | 복귀 | 6 | `returning` |
-| `idle` | 대기 | null | 트립 없음(`DOCKED` 로 닫힘) |
-| `reset` | 리셋 | null | 리셋 barrier 중 |
-
-- `arm_home` 은 적재 뒤에도 배달 뒤에도 나온다. 그 트립에 `DEPARTED` 가 있었으면 `arrive` 다.
-- `refill_item_ids` 는 `key` 가 `refill` 일 때만 채운다. 그 약품들이다. 트립의 약품은 `REQUEST_ACCEPTED.detail` 에서 읽는다. 모르면 보충으로 짐작하지 않는다. 마지막 재고를 조제하는 순간 약품이 PAUSED 가 된다. 이 트립의 봉투는 이미 나왔다. `DISPENSED` 가 난 주문의 약품은 보지 않는다.
-- 병실 묶음(mode 2)은 정거장마다 `deliver → arrive` 를 되풀이한다. 화면은 `index` 가 줄어드는 것을 막지 않는다.
-- `phase` 는 원문 `trip.phase` 그대로다(트립이 없으면 null).
-
-### 1.6 robots — 평면도의 AMR 자세
-
-`--map-file` 을 준 실행에서만 채워진다. 병원 월드다. 안 주면 빈 배열이다. 지금 동작 그대로다.
-AMR 이 늘 수 있어 배열이고 `robot_id` 순이다. 아직 자세를 못 받았으면 빈 배열이다.
-
-| 필드 | 뜻 |
-|---|---|
-| `x`, `y`, `yaw` | `map` 프레임의 `<robot>/base_link` 자세(m, rad). §7.6 의 지도와 같은 좌표계 |
-| `frame` | 늘 `"map"` |
-| `age_wall_s`, `stale` | 마지막으로 받은 뒤의 wall 초. `1.0 s` 를 넘으면 `stale`(signals 와 같다, §1.1) |
-| `source` | `"tf"` = 실물에서 TF `map → <robot>/base_link` 를 5 Hz 로 조회한 것. `"mock"` = 아래 |
-| `goal_zone` | 늘 `null` 이다. `GoToZone` 목표는 밖에서 안 보인다. 이벤트에도 안 실린다. 목적지는 `trip.destination_id` 다. 단계로 짐작하지 않는다 |
-
-- `map → <robot>/odom` 은 AMCL 또는 시뮬의 `dock_origin_tf` 가 낸다. `odom → base_link` 는 base_driver 가 낸다(계약 3절). TF 가 끊기면 마지막 자세가 남는다. `stale` 이 된다. 화면은 stale 자세를 흐리게 그리는 편이 좋다.
-- **mock**: fixture 에 자세가 없다. 평면도가 켜져 있으면 AMR 을 zones 의 `dock_1` 자리에 **세워 둔다**
-  (`source: "mock"`, `age_wall_s: 0`, `stale: false`). 트립 단계로 움직이는 흉내는 내지 않는다.
-
 ### 1.1 신선도(stale) 기준
 
 **신선도는 언제나 `wall` 로 잰다** — sim 아니다(계약 4절).
@@ -371,68 +344,6 @@ AMR 이 늘 수 있어 배열이고 `robot_id` 순이다. 아직 자세를 못 �
 means unknown, and unknown forbids both dispensing and picking."* 즉 벨트 상태를 모르면
 **배출도 픽도 못 한다** — 조제실이 멈춘다. 화면에서 이 신호의 `stale` 은 다른 넷보다 무겁게
 다루는 편이 좋다.
-
-### 1.4 리셋 barrier — 언제 요청을 넣을 수 있나
-
-리셋은 **두 단계로** 요청을 막는다. 둘 다 `barrier_running` 으로 거부된다.
-
-| 구간 | `reset_in_progress` | `accepting_requests` | `accept_in_s` | `accept_after_wall` |
-|---|---|---|---|---|
-| 평소 | `false` | `true` | `null` | `null` |
-| `RESET_BEGIN` 부터 `RESET_DONE` 까지 | **`true`** | `false` | `null` (모른다) | `null` |
-| `RESET_DONE` 부터 **3.5 s wall** 까지 | `false` | **`false`** | **남은 초** | 풀리는 시각 (ISO) |
-| 그 뒤 | `false` | `true` | `null` | `null` |
-
-**`RESET_DONE` 전에는 남은 시간을 모른다.** 리셋이 얼마나 걸릴지 서버도 알 수 없으므로
-숫자를 지어내지 않는다 — `null` 이다.
-
-**`RESET_DONE` 이 왔다고 바로 넣을 수 있는 게 아니다.** orchestrator 는 `_accept_after` 까지
-약 3 s 더 거부한다(계약 6절 5). 발행기가 `reset_settle_s` 3.5 s 를 기다리는 이유이고,
-status_view 의 표시가 `리셋 끝(3 s 뒤 요청 수락)` 인 이유다.
-
-**이 창은 wall 시각으로 잰다** — sim 시각이 아니다. orchestrator 가 `time.monotonic()` 을 쓴다.
-
-화면은 `accepting_requests` 로 버튼을 잠그고, **`accept_in_s` 를 그대로 보여 주면 된다** —
-빼는 계산을 하지 마라.
-
-### 1.5 orders[].outcome — 주문의 결말 한 낱말
-
-`state`·`state_name`·`reason` 은 **ROS 원본 값**이다. 그 위에 서버가 파생해 싣는 한 낱말이
-`outcome` 이고, **화면은 이것 하나로 분기한다.**
-
-| `outcome` | 언제 | 뜻 |
-|---|---|---|
-| `accepted` | `state 0` | 접수 |
-| `in_progress` | `state 1` | 진행 중 |
-| `delivered` | `state 2`(또는 `10`) | 전달 완료 |
-| **`pharmacy_done`** | **`state 11` + reason `pharmacy_only`** | **조제실 구간 완료 — 정상. 경고가 아니다** |
-| `held` | `state 11` + 그 밖의 reason | 회수됨 — 이상 |
-| `aborted` | `state 12` | 중단 |
-| `timeout` | `state 13` | 시간초과 |
-
-값은 화면이 다르게 그리는 경우와 **1:1** 이다. 합쳐 두면 화면이 `state_name` 으로 다시
-갈라야 하고, 그러면 같은 규칙이 서버와 화면 두 곳에 생긴다. 모르는 `state` 는 `accepted` 로
-떨어진다 — 없는 결말을 지어내지 않는다.
-
-#### 왜 `pharmacy_done` 이 따로 있나
-
-`pharmacy_only` 모드는 적재 뒤 정거장으로 가지 않고 도크로 복귀하며, 실은 주문을
-`HOLD_RETURN(pharmacy_only)` 로 닫는다(`trip_fsm.py:733`). **봉투가 상판에 남은 채 복귀한 것이
-사실이므로 `HOLD_RETURN` 은 맞다** — 다만 이 모드에서는 이상이 아니라 정상 완주다.
-
-`HOLD_RETURN` 이 나오는 다른 자리(`trip_fsm.py:977`)는 `auth_mismatch`·`goto_rejected`·
-`drain_timeout` 같은 진짜 이상이다. **두 경우를 `state_name` 만으로는 못 가른다.**
-
-#### 트립 한 바퀴가 정상 완주인지
-
-**모든 주문의 `outcome` 이 `pharmacy_done` 이면** 조제실 한 바퀴 정상 완주다.
-트립 단위 플래그는 두지 않는다 — 주문별 값과 어긋날 수 있다.
-
-> **`orders` 가 빈 경우를 같이 봐라.** "전부 `pharmacy_done`" 을 그대로 구현하면
-> **주문이 0건일 때 공허하게 참**이 된다(트립 사이 구간). `orders` 가 비지 않았는지도 확인한다.
-
-**묶음에서 섞일 수 있다.** 한 주문은 `pharmacy_done`, 다른 주문은 `held` 일 수 있다.
-그때 **알람은 `held` 인 주문에만** 뜨고, 트립은 완주가 아니다.
 
 ### 1.2 trip.phase 와 trip.phase_label
 
@@ -507,6 +418,106 @@ status_view 의 표시가 `리셋 끝(3 s 뒤 요청 수락)` 인 이유다.
 `mode`·`destination_id`·`patient_id`·`item_id` 가 전부 `null` 이다. 그때는 "알 수 없음" 으로
 표시한다 — 오류가 아니다.
 
+### 1.4 리셋 barrier — 언제 요청을 넣을 수 있나
+
+리셋은 **두 단계로** 요청을 막는다. 둘 다 `barrier_running` 으로 거부된다.
+
+| 구간 | `reset_in_progress` | `accepting_requests` | `accept_in_s` | `accept_after_wall` |
+|---|---|---|---|---|
+| 평소 | `false` | `true` | `null` | `null` |
+| `RESET_BEGIN` 부터 `RESET_DONE` 까지 | **`true`** | `false` | `null` (모른다) | `null` |
+| `RESET_DONE` 부터 **3.5 s wall** 까지 | `false` | **`false`** | **남은 초** | 풀리는 시각 (ISO) |
+| 그 뒤 | `false` | `true` | `null` | `null` |
+
+**`RESET_DONE` 전에는 남은 시간을 모른다.** 리셋이 얼마나 걸릴지 서버도 알 수 없으므로
+숫자를 지어내지 않는다 — `null` 이다.
+
+**`RESET_DONE` 이 왔다고 바로 넣을 수 있는 게 아니다.** orchestrator 는 `_accept_after` 까지
+약 3 s 더 거부한다(계약 6절 5). 발행기가 `reset_settle_s` 3.5 s 를 기다리는 이유이고,
+status_view 의 표시가 `리셋 끝(3 s 뒤 요청 수락)` 인 이유다.
+
+**이 창은 wall 시각으로 잰다** — sim 시각이 아니다. orchestrator 가 `time.monotonic()` 을 쓴다.
+
+화면은 `accepting_requests` 로 버튼을 잠그고, **`accept_in_s` 를 그대로 보여 주면 된다** —
+빼는 계산을 하지 마라.
+
+### 1.5 orders[].outcome — 주문의 결말 한 낱말
+
+`state`·`state_name`·`reason` 은 **ROS 원본 값**이다. 그 위에 서버가 파생해 싣는 한 낱말이
+`outcome` 이고, **화면은 이것 하나로 분기한다.**
+
+| `outcome` | 언제 | 뜻 |
+|---|---|---|
+| `accepted` | `state 0` | 접수 |
+| `in_progress` | `state 1` | 진행 중 |
+| `delivered` | `state 2`(또는 `10`) | 전달 완료 |
+| **`pharmacy_done`** | **`state 11` + reason `pharmacy_only`** | **조제실 구간 완료 — 정상. 경고가 아니다** |
+| `held` | `state 11` + 그 밖의 reason | 회수됨 — 이상 |
+| `aborted` | `state 12` | 중단 |
+| `timeout` | `state 13` | 시간초과 |
+
+값은 화면이 다르게 그리는 경우와 **1:1** 이다. 합쳐 두면 화면이 `state_name` 으로 다시
+갈라야 하고, 그러면 같은 규칙이 서버와 화면 두 곳에 생긴다. 모르는 `state` 는 `accepted` 로
+떨어진다 — 없는 결말을 지어내지 않는다.
+
+#### 왜 `pharmacy_done` 이 따로 있나
+
+`pharmacy_only` 모드는 적재 뒤 정거장으로 가지 않고 도크로 복귀하며, 실은 주문을
+`HOLD_RETURN(pharmacy_only)` 로 닫는다(`trip_fsm.py:733`). **봉투가 상판에 남은 채 복귀한 것이
+사실이므로 `HOLD_RETURN` 은 맞다** — 다만 이 모드에서는 이상이 아니라 정상 완주다.
+
+`HOLD_RETURN` 이 나오는 다른 자리(`trip_fsm.py:977`)는 `auth_mismatch`·`goto_rejected`·
+`drain_timeout` 같은 진짜 이상이다. **두 경우를 `state_name` 만으로는 못 가른다.**
+
+#### 트립 한 바퀴가 정상 완주인지
+
+**모든 주문의 `outcome` 이 `pharmacy_done` 이면** 조제실 한 바퀴 정상 완주다.
+트립 단위 플래그는 두지 않는다 — 주문별 값과 어긋날 수 있다.
+
+> **`orders` 가 빈 경우를 같이 봐라.** "전부 `pharmacy_done`" 을 그대로 구현하면
+> **주문이 0건일 때 공허하게 참**이 된다(트립 사이 구간). `orders` 가 비지 않았는지도 확인한다.
+
+**묶음에서 섞일 수 있다.** 한 주문은 `pharmacy_done`, 다른 주문은 `held` 일 수 있다.
+그때 **알람은 `held` 인 주문에만** 뜨고, 트립은 완주가 아니다.
+
+### 1.6 robots — 평면도의 AMR 자세
+
+`--map-file` 을 준 실행에서만 채워진다. 병원 월드다. 안 주면 빈 배열이다. 지금 동작 그대로다.
+AMR 이 늘 수 있어 배열이고 `robot_id` 순이다. 아직 자세를 못 받았으면 빈 배열이다.
+
+| 필드 | 뜻 |
+|---|---|
+| `x`, `y`, `yaw` | `map` 프레임의 `<robot>/base_link` 자세(m, rad). §7.6 의 지도와 같은 좌표계 |
+| `frame` | 늘 `"map"` |
+| `age_wall_s`, `stale` | 마지막으로 받은 뒤의 wall 초. `1.0 s` 를 넘으면 `stale`(signals 와 같다, §1.1) |
+| `source` | `"tf"` = 실물에서 TF `map → <robot>/base_link` 를 5 Hz 로 조회한 것. `"mock"` = 아래 |
+| `goal_zone` | 늘 `null` 이다. `GoToZone` 목표는 밖에서 안 보인다. 이벤트에도 안 실린다. 목적지는 `trip.destination_id` 다. 단계로 짐작하지 않는다 |
+
+- `map → <robot>/odom` 은 AMCL 또는 시뮬의 `dock_origin_tf` 가 낸다. `odom → base_link` 는 base_driver 가 낸다(계약 3절). TF 가 끊기면 마지막 자세가 남는다. `stale` 이 된다. 화면은 stale 자세를 흐리게 그리는 편이 좋다.
+- **mock**: fixture 에 자세가 없다. 평면도가 켜져 있으면 AMR 을 zones 의 `dock_1` 자리에 **세워 둔다**
+  (`source: "mock"`, `age_wall_s: 0`, `stale: false`). 트립 단계로 움직이는 흉내는 내지 않는다.
+
+### 1.7 stage — 촬영 화면의 일곱 단계
+
+트립을 요청, 보충, 조제, 집기, 배송, 도착, 복귀로 묶은 것이다. 새 이벤트를 만들지 않는다. 계약 이벤트에서 나온 `trip.phase`(§1.2)를 묶는다. 두 곳만 더 본다.
+
+| `key` | `label` | `index` | 언제 (`trip.phase`) |
+|---|---|---|---|
+| `request` | 요청 | 0 | `accepted` — 수락, 적재 위치로 이동 |
+| `refill` | 보충 | 1 | 출발 전이다. `request` 또는 `dispense` 다. 이 트립에서 아직 조제 안 된 약품이 보충 중이거나 PAUSED 다 |
+| `dispense` | 조제 | 2 | `docked_load`, `dispensing` |
+| `pick` | 집기 | 3 | `loading`, `load_done`, 출발 전의 `arm_home` |
+| `deliver` | 배송 | 4 | `moving`, `arriving` |
+| `arrive` | 도착 | 5 | `arrived`, `auth`, `unloading`, `locked`, `order_done`, 출발 뒤의 `arm_home` |
+| `return` | 복귀 | 6 | `returning` |
+| `idle` | 대기 | null | 트립 없음(`DOCKED` 로 닫힘) |
+| `reset` | 리셋 | null | 리셋 barrier 중 |
+
+- `arm_home` 은 적재 뒤에도 배달 뒤에도 나온다. 그 트립에 `DEPARTED` 가 있었으면 `arrive` 다.
+- `refill_item_ids` 는 `key` 가 `refill` 일 때만 채운다. 그 약품들이다. 트립의 약품은 `REQUEST_ACCEPTED.detail` 에서 읽는다. 모르면 보충으로 짐작하지 않는다. 마지막 재고를 조제하는 순간 약품이 PAUSED 가 된다. 이 트립의 봉투는 이미 나왔다. `DISPENSED` 가 난 주문의 약품은 보지 않는다.
+- 병실 묶음(mode 2)은 정거장마다 `deliver → arrive` 를 되풀이한다. 화면은 `index` 가 줄어드는 것을 막지 않는다.
+- `phase` 는 원문 `trip.phase` 그대로다(트립이 없으면 null).
+
 ---
 
 ## 2. GET /api/events
@@ -558,6 +569,16 @@ GET /api/events?epoch=3&since=1000&limit=200
 - `ORDER_DONE` 의 **종료 상태는 이벤트가 아니라 같은 stamp 의 `/orders/status`** 가 말한다.
   프론트는 `ORDER_DONE` 만 보고 성공이라 쓰면 안 된다 — `trip.orders[].state_name` 을 봐라.
 
+### 2.1 이벤트 이름 (작성자별)
+
+| 작성자 | 이름 |
+|---|---|
+| orchestrator | `REQUEST_ACCEPTED`, `AMR_DOCKED_LOAD`, `LOAD_DONE`, `DEPARTED`, `ARRIVING`, `ARRIVED`, `AUTH_OK`, `AUTH_FAIL`, `CABINET_LOCKED`, `ORDER_DONE`, `RETURNED`, `DOCKED`, `DISPENSER_PAUSED`, `DISPENSER_RESUMED`, `REFILL_REQUESTED`, `RESET_BEGIN`, `RESET_DONE` |
+| isaac | `DISPENSED`, `POUCH_AT_END` |
+| arm | `PICK_ATTEMPT`, `POUCH_PICKED`, `POUCH_LOADED`, `POUCH_PLACED`, `ARM_HOME` |
+| m0609 | `REFILL_DONE` |
+| pouch_detector | `POUCH_DETECTED` |
+
 ### 2.2 REFILL_DONE 의 `refill`
 
 조제실 장면 v2 에서 팔 노드는 `REFILL_DONE.detail` 을 compact JSON 한 줄로 낸다.
@@ -587,16 +608,6 @@ GET /api/events?epoch=3&since=1000&limit=200
 
 **모르는 `kind`·`target` 은 통과시키지 않고 `null` 로 둔다.** §1.3 의 `mode` 와 같은 원칙 —
 계약에 없는 값을 내려보내면 화면이 그릴 수 없는 것을 받는다.
-
-### 2.1 이벤트 이름 (작성자별)
-
-| 작성자 | 이름 |
-|---|---|
-| orchestrator | `REQUEST_ACCEPTED`, `AMR_DOCKED_LOAD`, `LOAD_DONE`, `DEPARTED`, `ARRIVING`, `ARRIVED`, `AUTH_OK`, `AUTH_FAIL`, `CABINET_LOCKED`, `ORDER_DONE`, `RETURNED`, `DOCKED`, `DISPENSER_PAUSED`, `DISPENSER_RESUMED`, `REFILL_REQUESTED`, `RESET_BEGIN`, `RESET_DONE` |
-| isaac | `DISPENSED`, `POUCH_AT_END` |
-| arm | `PICK_ATTEMPT`, `POUCH_PICKED`, `POUCH_LOADED`, `POUCH_PLACED`, `ARM_HOME` |
-| m0609 | `REFILL_DONE` |
-| pouch_detector | `POUCH_DETECTED` |
 
 ---
 
@@ -1007,10 +1018,11 @@ snapshot 의 `dispenser` 만 본다:
 **orchestrator 는 `zones.yaml` 을 읽지 않는다.** 구역 ID 모양만 맞으면 수락한다.
 
 ```
-^(pharm|load|dock_[0-9]+|ward_[a-z]|station_[a-z]|room_[a-z][0-9]+|bed_[a-z][0-9]+)$
+^(pharm|load|dock_[1-9][0-9]*|ward_[a-z]|station_[a-z]|room_[a-z][0-9]+|bed_[a-z][0-9]+)$
 ```
 
-(정확한 식은 `rokey_p3_navigation/zones.py:12` 로 맞춘다 — **미확정**.)
+(`rokey_p3_navigation/zones.py` 의 `_ZONE` 원문과 같다 — `web/backend/app/zones.py` 의 `ZONE_ID_RE`.
+dock 은 1 부터이고 앞자리 0 이 없다. §9.)
 
 > **주의 — 수락된다고 갈 수 있는 것은 아니다.**
 > `zones.yaml` 에 없는 구역도 이 검사를 통과한다. 그런 요청은 수락된 뒤 실물 fleet 의
@@ -1101,6 +1113,16 @@ orders:
 풀에는 묶음 표현이 없다(주문 1건 = 요청 1건). **웹이 주문 여러 개를 골라 `mode` 2·3 과
 `destination_id` 를 직접 정하는 것이 묶음을 만드는 첫 경로다.**
 
+- 병실 묶음(mode 2)은 **한 병실의 주문만** 고른다. 병실은 §7.4 의 `group` 이다. 섞이면 400 `mixed_rooms`(§7.2).
+  orchestrator 는 목적지를 보지 않고 주문 풀의 침상을 차례로 돈다.
+- 병동 묶음(mode 3)은 `destination_id` 가 스테이션(`station_a`)이고 병실이 섞여도 된다. 스테이션 보관함 하나에 넣는다.
+
+#### 병원 주문 풀
+
+`order_pool.hospital.yaml`(원문은 #553 의 `src/rokey_p3_orchestrator/config/`)은 침상 10개(D1–D10)에 한 건씩,
+`ord-0002`(bed_a2)만 `urgent` 다. main 에 들어오기 전에는 개발용 사본 `web/backend/fixtures/order_pool.hospital.dev.yaml`
+을 쓴다(§10.6). 재고: 기본 조제기(`dispenser.yaml`)는 amox·ibu 각 10개라 10건을 보충 없이 다 낸다(§12.1).
+
 #### 리셋하면 풀이 되살아난다
 
 orchestrator 는 리셋 때 `_reload_stores` 로 재고·선반을 파일 값으로 되돌리고
@@ -1141,7 +1163,8 @@ orchestrator 는 리셋 때 `_reload_stores` 로 재고·선반을 파일 값으
 zones 에 그 필드가 없으면 **null** 이다(station, 빈월드·조제실 zones). 웹은 ID 글자로 짐작하지 않는다.
 병원 값(`zones.hospital.yaml`)은 생성기 `sim/standalone/p3sim/hospital_nav.py` 가 낸다 — 작전 9/23 결정:
 C1 = D1–D4(`bed_a1`–`a4`), C2 = D5–D10(`bed_b1`–`b6`), 병동은 W1 하나.
-`source` 는 `"file"`(`--zones-file`) 또는 `"mock"`(mock 기본: `bed_a1`, `station_a`).
+`source` 는 `"file"`(`--zones-file`) / `"repo_default"`(저장소 `src/rokey_p3_description/config/zones.yaml` 원문) /
+`"mock"`(둘 다 못 찾을 때의 고정 목록: `bed_a1`, `station_a`). §7.5 도 같다.
 
 **이 목록에 없는 목적지도 §7.2 는 수락한다.** 후보에 없는 것을 고르면 화면에서 경고하는 편이 좋다 —
 실물에서 `goto_rejected` 로 끝날 가능성이 높다.
@@ -1225,7 +1248,19 @@ python -m app.main --mock --speed 5       # 5배속
 python -m app.main --mock --loop          # 끝나면 처음부터
 ```
 
-fixture 한 편의 내용: **조제실 한 바퀴(pharmacy_only) + 보충 + 리셋 1회 + 리셋 뒤 새 요청**.
+fixture 는 둘이다. `--fixture` 로 고른다(기본은 첫째).
+
+| 파일 | 내용 | 만든 방법 |
+|---|---|---|
+| `fixtures/pharmacy_loop.json` | **조제실 한 바퀴(pharmacy_only) + 보충 + 리셋 1회 + 리셋 뒤 새 요청** | `make_pharmacy_loop.py`(합성) |
+| `fixtures/hospital_trip.json` | **병원: 긴급 → 병실 묶음 C1(병상 셋) → 병동 묶음(스테이션) → 리셋 → 리셋 뒤 긴급** | `record_fixture.py`(스텁 스택 **녹화**) |
+
+`hospital_trip.json` 은 실물 오케스트레이터가 낸 이벤트를 그대로 담았다 — 이름·순서·detail 이 계약 그대로다.
+다시 만들 때는 스텁 스택을 띄우고 `record_fixture.py` 로 녹화한다(파일 머리 참고). 손으로 고치지 않는다.
+두 fixture 모두 로봇 자세는 없다 — 평면도를 켜면(`--map-file`) mock 이 AMR 을 `dock_1` 에 세운다(§1.6).
+**재생이 끝나면 `CLOCK_STOPPED`·`STATUS_STALE` 이 뜬다**(끝난 fixture 라서). 화면 개발은 `--loop` 로 띄운다.
+
+`pharmacy_loop.json` 에 대해:
 
 `REQUEST_ACCEPTED.detail` 은 **두 경우를 다 담았다** — `req-0001` 은 §1.3 의 JSON(파싱 성공,
 `mode_source="event_detail"`), `req-0002` 는 빈 문자열(파싱 실패, `mode_source=null`).
@@ -1261,7 +1296,7 @@ mock 에서도 `--allow-commands` 를 주면 §7 의 두 명령이 동작한다.
 | # | 항목 | 상태 |
 |---|---|---|
 | 1 | `REQUEST_ACCEPTED.detail` 의 compact JSON | **해결됨.** #104 머지, 원문 `request_summary` 와 왕복 테스트까지 |
-| 2 | 실물 ROS 브리지 | 변환기(`ros_convert.py`)는 있고 구독 배선이 남았다 |
+| 2 | 실물 ROS 브리지 | **해결됨.** `ros_bridge.py` 가 `ros_spec.py` 의 표대로 구독한다. TF 조회(§1.6)도 같은 노드다 |
 
 ### 9.1 알아 둘 불일치
 
@@ -1269,6 +1304,9 @@ mock 에서도 `--allow-commands` 를 주면 §7 의 두 명령이 동작한다.
 (지금 있는 구역은 `load`·`dock_1`·`bed_a1`·`station_a` 넷뿐이고 좌표는 전부 0).
 풀에서 고른 대로 보내면 §7.2 의 검사는 통과하지만 실물 fleet 의 `GoToZone` 이 거부한다
 → `HOLD_RETURN`(`reason: goto_rejected`). `pharmacy_only` 에서는 드러나지 않는다.
+
+**병원 월드에는 이 불일치가 없다** — `order_pool.hospital.yaml` 의 침상 10개가 `zones.hospital.yaml` 에 다 있다
+(#553 의 생성기 시험 `test_hospital_order_pool_covers_every_bed_once` 가 지킨다 — main 에는 #553 과 함께 들어온다).
 
 ---
 
@@ -1343,6 +1381,53 @@ python3 -m venv --system-site-packages .venv
 | `--static` | 없음 | 이 디렉터리를 `/` 에 서빙한다 (예: `web/frontend`) |
 | `--speed` | `1.0` | mock 재생 배속 |
 | `--loop` | 꺼짐 | mock fixture 반복 |
+
+
+### 10.6 병원 월드로 띄우기
+
+**mock(ROS 없이)** — 녹화 fixture(§8)와 병원 파일 넷을 준다. `web/backend` 에서:
+
+```
+python -m app.main --mock --loop --allow-commands \
+  --fixture fixtures/hospital_trip.json \
+  --order-pool fixtures/order_pool.hospital.dev.yaml \
+  --zones-file ../../src/rokey_p3_description/config/zones.hospital.yaml \
+  --map-file ../../src/rokey_p3_navigation/config/maps/hospital.yaml
+```
+
+| 인자 | 켜지는 것 |
+|---|---|
+| `--zones-file zones.hospital.yaml` | 목적지 병실·병동 묶음(§7.4), `mixed_rooms`(§7.2), 평면도 구역(§7.5) |
+| `--map-file maps/hospital.yaml` | `/api/map`(§7.6), `snapshot.robots`(§1.6) — mock 은 AMR 을 `dock_1` 에 세운다 |
+| `--order-pool …hospital…` | 주문 풀 10건(§7.3), 큐 `/api/queue` 의 대기 목록(§7.7) |
+| `--loop` | 끝나면 리셋 뒤 다시 — 없으면 재생 끝에 stale 알람이 뜬다 |
+
+`--allow-commands` 를 주면 mock 에서도 요청·리셋 흉내가 된다(§8). #553 이 main 에 들어오면 `--order-pool` 은
+`../../src/rokey_p3_orchestrator/config/order_pool.hospital.yaml` 로 바꾼다.
+
+**실물** — `tools/demo_v2.sh` 의 `P3_WORLD=hospital` 이 `--order-pool`·`--zones-file`·`--map-file` 을 같은 파일로
+넘긴다(#553). 웹을 따로 띄울 때는 위 인자에서 `--mock --loop --fixture` 만 빼면 된다.
+
+### 10.7 스텁 한 바퀴로 확인할 때 — 스텁이 하는 것과 안 하는 것
+
+Isaac 없이 실제 오케스트레이터에 스텁 주행·팔·시뮬을 붙인 조합(`stub_loop.launch.py`)이다. 웹 API 를 실물 경로로
+시험할 때 쓴다(#576 v1·v2 가 이것이다). 격리 도메인으로 띄운다:
+
+```
+export ROS_DOMAIN_ID=118 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+ros2 launch rokey_p3_bringup stub_loop.launch.py order_pool_file:=<병원 풀> [max_requests:=1] [dispenser_file:=…]
+python -m app.main --allow-commands --order-pool <병원 풀> --zones-file <zones.hospital> --map-file <maps/hospital>
+```
+
+| 무엇 | 스텁에서 | 화면에서 보이는 것 |
+|---|---|---|
+| 발행기 `max_requests` | 한 epoch 에 낼 요청 수. `1`(기본) = 긴급 한 건, **`0` = 풀 전부를 차례로** | `0` 이면 웹 요청이 `trip_in_progress` 로 자주 막힌다 |
+| 이동·팔 | 정해진 짧은 시간(트립 한 번 약 7 sim s) | 단계(§1.7)가 빨리 넘어간다 |
+| **TF** | **내지 않는다** | `snapshot.robots` 가 비어 있다 — 평면도 AMR 없음. 자세는 TF 가 있어야 온다(§1.6) |
+| 보충 | 약 0.4 s. 기동 때 빈 슬롯을 먼저 채운다 | 트립 중 **"보충" 단계가 거의 안 보인다**(§12.2) |
+| 병동 묶음(mode 3) | 스테이션 인식표(st-station_a)를 보인다 — #582 부터 | 스테이션 인증 1회, 보관함 여러 칸 |
+| 인식표 스캔 실패 | 팔이 홈으로 돌아가고 도크로 복귀 — #582 부터 | `AUTH_FAIL` → `HOLD_RETURN`(tag_unreadable) → `DOCKED` |
+| 목적지 | 구역 파일을 안 읽는다. **ID 모양만** 본다(`is_zone_id`) | 파일에 없는 구역도 스텁은 간다 — 실물 fleet 은 `goto_rejected` |
 
 ---
 
@@ -1420,6 +1505,12 @@ python -m app.main --mock --mock-fault stale:m0609_at_home,refill_fail
 | 화면 한 바퀴 | 도메인 118 + 프론트 | 풀에서 고르기 → 침상 자동 채움 → 보내기 → 수락 → WS push → 트립 등장 |
 | master02 기동 | master02 스텁 | `GET /` 200, `POST /api/reset` 403(명령 닫힘), `mock_faults []`, `clock.alive`, 신호 5개 `stale=false`, `/api/events` stamp 오름차순, 리셋 2회 epoch 1→2→3. firefox·google-chrome 둘 다 로드 |
 | **`last_refill`** | master02 Isaac v2 | `parsed: true` **실데이터 확인** |
+| 병원 풀 긴급·병실 묶음·`mixed_rooms` (9/23, #576 v1) | 격리 도메인 스텁 + 병원 풀 | 긴급 bed_a2 전달·복귀, mode 2 C1 이 bed_a1→a3→a4 차례로, C1+C2 섞임은 보내기 전 400 |
+| 병동 묶음(mode 3) (9/23, #582 뒤) | 같은 조합 | station_a 에서 인증 1회, 보관함 두 칸, 도크 복귀(녹화 fixture `hospital_trip.json`) |
+| 주문 10건 연속 (9/23, #576 v2) | 같은 조합 | 긴급 + 1인 + 묶음 셋, **10/10 `CABINET_LOCKED`**, 실패·보충 0, sim 145 s |
+| **긴급 `ARRIVING` 알람** (9/23) | 같은 조합 | 긴급 트립에서 `URGENT_ARRIVING` 이 떴다. 다음 트립이 열려도 목적지가 안 바뀜(#581) |
+| 일곱 단계 `stage` (9/23) | 같은 조합, WS | 6½ 트립 모두 요청→조제→집기→배송→도착→복귀→대기 |
+| AMR 자세(TF) (9/23) | 같은 조합 + 10 Hz 가짜 TF | x 가 따라 움직임, WS 4.86–4.89 Hz, 발행을 끄면 stale |
 
 ### 12.2 아직 못 본 것
 
@@ -1427,8 +1518,9 @@ python -m app.main --mock --mock-fault stale:m0609_at_home,refill_fail
 |---|---|
 | `/rosout` 실데이터 | 스텁이 WARN 이상을 한 줄도 안 낸다. 구독은 걸려 있고 `--mock` fixture 에 예시 6줄이 있다 |
 | `REFILL_DONE` v2 **왕복** | 팔이 detail 을 만드는 함수와 왕복해 보지 않았다. `REQUEST_ACCEPTED` 는 `request_summary` 를 직접 불러 왕복했다. v2 브랜치가 오면 같은 방식으로 추가한다 |
-| 긴급 `ARRIVING` 알람 | `pharmacy_only` 는 병동에 가지 않아 `ARRIVING` 이 안 나온다 |
-| 배송 완주(`DELIVERED`·`SUCCESS`) | 같은 이유. `SUCCESS` 는 애초에 orchestrator 가 발행하지 않는다(§1) |
+| `SUCCESS` | orchestrator 가 발행하지 않는다(§1). 배송 완주 `DELIVERED` 는 9/23 스텁에서 봤다(§12.1) |
+| **"보충" 단계**(§1.7) 실측 | 스텁 보충이 0.4 s 이고 기동 때 끝나, 트립이 보충을 기다리는 순간이 안 생겼다. 단위 시험으로만 검증 |
+| **AMR 자세를 실제 TF 로** | 스텁은 TF 를 안 낸다(§10.7). 가짜 TF 로만 봤다 — Isaac 병원 전 구간(#553)에서 볼 것 |
 | 여러 AMR | 스택이 `amr_1` 하나만 띄운다 |
 | **신선도를 steady clock 으로 재기** | 계약 4절·`status_monitor` 는 `time.monotonic()` 인데 이 서버는 시스템 UTC 벽시계를 쓴다(§1.1). 서버 시계가 뛰면 나이·`stale` 이 한 번 틀어진다. 고치려면 `WorldState` 가 항목마다 monotonic 을 같이 들고 `_age` 가 그것으로 재야 한다. **9/21 뒤 과제.** 그때까지는 운영으로 막는다 — 시계 동기화 뒤에 띄우고, 뛰면 웹만 재기동(`web/README` §1.5) |
 
