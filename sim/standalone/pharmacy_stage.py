@@ -163,6 +163,7 @@ PRESETS = {
     # 합본이 팔을 들고 오므로 받침대 UR5 는 안 생긴다(검사가 --amr-combined 를 요구한다).
     "hospital-full": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 0.0,
                       "rail_drive": VERIFIED_RAIL_DRIVE, "scene": "v2", "view": "overview",
+                      "render_every": 2,
                       "hospital_full": True, "ur5": True, "amr": True,
                       "pharmacy_origin": [0.0, 0.0, 0.0, 0.0],
                       "base_deactivate": ["ridgeback_ur5", "Graph", "gripper"], "base_root_prims": True,
@@ -175,6 +176,7 @@ PRESETS = {
     # 그대로 통과했다. 부드러운 드라이브가 레일을 얼마나 밀리게 하는지는 아래 `rail_follow` 줄이 잰다.
     "hospital": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 0.0,
                  "rail_drive": VERIFIED_RAIL_DRIVE, "scene": "v2", "view": "overview",
+                 "render_every": 2,
                  "hospital_full": True, "ur5": True, "amr": True,
                  "pharmacy_origin": [0.0, 0.0, 0.0, 0.0],
                  "base_deactivate": ["ridgeback_ur5", "Graph", "gripper", HOSPITAL_CORRIDOR_CART],

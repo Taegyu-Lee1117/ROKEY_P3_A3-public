@@ -1830,3 +1830,21 @@ class RenderEvery(unittest.TestCase):
         for bad in ("0", "-1"):
             with self.assertRaises(SystemExit):
                 STAGE.parse_args(["--render-every", bad])
+
+
+class HospitalRenderDefault(unittest.TestCase):
+    """병원 preset 은 2 틱에 한 번 그린다(최적화 대조, 마클1 5a10c79 회차11 vs 12)."""
+
+    def test_hospital_presets_draw_every_other_tick(self):
+        for preset in ('hospital', 'hospital-full'):
+            args = STAGE.parse_args(['--preset', preset])
+            self.assertEqual(args.render_every, 2, preset)
+            self.assertAlmostEqual(STAGE.render_hz(args), 30.0, places=6)
+
+    def test_other_presets_are_unchanged(self):
+        for preset in ('emptyworld-loop', 'demo-ros-refill-v2'):
+            self.assertEqual(STAGE.parse_args(['--preset', preset]).render_every, 1, preset)
+
+    def test_the_flag_still_wins_for_the_final_takes(self):
+        """인자 없이 찍을 회차를 위해 되돌릴 수 있어야 한다(최적화 요청)."""
+        self.assertEqual(STAGE.parse_args(['--preset', 'hospital', '--render-every', '1']).render_every, 1)
