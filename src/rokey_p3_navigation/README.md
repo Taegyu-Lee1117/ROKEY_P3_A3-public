@@ -13,6 +13,7 @@ occupancy map, AMCL, Nav2, 복도 keepout 마스크, 적재 위치·도크 도�
 | `base_driver` | `cmd_vel` → dummy 조인트 속도, `joint_states` → `odom` 과 TF |
 | `fleet` | `GoToZone` 서버. Nav2 를 감싼다. 도킹 판정, `base/stopped`, 리셋 뒤 `initialpose`와 costmap 초기화 |
 | `zones_tf` | `zones.yaml` 의 고정 프레임을 `/tf_static` 으로 1회 |
+| `speed_governor` | 지역 코스트맵의 여유 → `controller_server` 의 속도 제한(%). nav2.launch.py 가 같은 네임스페이스에 띄운다 |
 
 ```bash
 # 세 노드 + Nav2 + AMCL + map_server
@@ -143,6 +144,29 @@ articulation root 는 `/World/hopital_custome/ridgeback_ur5` 다. 철자는 USD 
 | `follower_arrive_xy`, `follower_arrive_yaw` | `0.02`, `0.02` | **도착으로 볼 반경.** zone 공차는 판정의 선이고 추종의 목표는 중심이다. 실제 기준은 `min(공차, 이 값)`. K3 L3 에서 공차 원에 들어서자마자 멈춰 목표에서 0.14 m 에 섰다 |
 | `publish_docking_state` | `false` | 켜야 `/amr_1/base/docked` 를 만든다(계약 11.6) |
 | `amcl_max_age_s` | `0.0` | AMCL 신선도 문턱(sim s). **L3 측정 전 미정.** 0 이하이면 DockingState 는 늘 UNKNOWN |
+
+## speed_governor
+
+넓은 곳에서는 최고 속도, 벽·문·협탁 가까이에서는 근접 속도로 `controller_server` 의 `speed_limit` 을 낸다
+(재범 9/23). 판단은 `speed_governor.py`(ROS 없이 시험), 노드는 구독·계산·발행만 한다.
+
+| 파라미터 | 기본 | 뜻 |
+| --- | --- | --- |
+| `max_speed_mps` | `1.0` | `nav2_params.yaml` FollowPath 의 `max_speed_xy` 와 **같아야 한다**(시험이 묶는다) |
+| `slow_speed_mps` | `0.5` | 근접 속도. **%가 아니라 m/s** — 최고 속도를 올려도 근접 속도가 따라 오르지 않는다(#526 → #547) |
+| `near_m`, `far_m` | `1.0`, `1.8` | 벽까지 이 이하면 근접 속도, 이 이상이면 최고 속도, 사이는 직선. 고른 값이다 — 회차의 `여유` 실측으로 다시 정한다 |
+| `lethal_cost` | `100` | OccupancyGrid(0–100) 값. 100 = 실제 장애물 칸. **99 는 팽창 띠라 벽 + 내접 반지름을 잰다** |
+| `publish_period_s` | `1.0` | 값이 같아도 다시 낸다. controller_server 구독이 VOLATILE 이라 먼저 낸 한 장은 못 받는다 |
+| `status_period_s` | `10.0` | 현황 한 줄 주기 |
+
+**판정은 현황 줄로 한다.**
+
+    speed limit 100%=1.00 m/s (여유 2.31 m, 받은 코스트맵 412장)
+    speed limit 50%=0.50 m/s (여유 0.84 m, 받은 코스트맵 690장)
+
+- `받은 코스트맵` 이 0 → 구독이 안 붙었다. 경고 줄이 발행자 수와 QoS 를 말한다.
+- 장 수는 느는데 `여유 모름` 뿐 → 격자가 비었다. 장애물 층의 관측 토픽을 본다(`hospital-nav-l3.md` 8절).
+- 100 % 와 낮은 값이 **번갈아** 나오면 감속기가 실제로 도는 것이다.
 
 ## zones.yaml
 

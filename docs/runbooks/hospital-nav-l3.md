@@ -161,3 +161,32 @@ ros2 topic pub --once /amr_1/initialpose geometry_msgs/msg/PoseWithCovarianceSta
 Isaac 5.1 원본 `ridgeback_ur5.usd`를 읽어 `base_link/visuals/mesh_0`가 시각 전용이고 `base_link/collisions/mesh_0`는 `PhysicsCollisionAPI`가 있는 별도 프림임을 확인했다. `--amr-lidar`의 기본 장착점은 `(0.43, 0, 0.25)`이고, 기본 장착점일 때 시각 mesh만 스테이지에서 `invisible`로 오버라이드한다. 원본 USD나 충돌체는 삭제하지 않는다. 이 조치는 RTX 라이다의 렌더 메시 가림에 대한 제안이며 Isaac 실측 완료는 아니다. 충돌체를 끄면 로봇-환경 접촉 판정이 달라지므로 금지한다.
 
 **L3 확인 전에는 완료로 보지 않는다.** 같은 지도·속도·경로로 6목표 도착 6/6, `/Amr/` touch 0을 확인한다. `/amr_1/scan`의 전·측·후방 각도와 유효 거리, RViz local costmap의 자기 반사·사각, C2 출입 및 낮은 몰딩/높은 장애물의 감지 여부를 비교한다. 단일 2D 높이 평면에 들지 않는 장애물이 보이지 않으면 local static 제거를 되돌리거나 추가 센서를 검토한다. custom `--amr-lidar-mount`는 이 기본 장착점의 가림 오버라이드를 적용하지 않으므로 별도 검증한다.
+
+## 8. 장애물 층이 듣는 토픽 (9/23 회차18)
+
+**증상.** `speed_governor` 가 코스트맵을 받는데(장 수가 는다) `여유 모름` 만 찍는다. 주행은 6/6·touch 0 으로
+멀쩡하다. 오류도 경고도 없다.
+
+**원인.** 두 코스트맵의 장애물 층이 **아무도 안 내는 토픽**을 듣고 있었다.
+
+    ros2 node info /amr_1/local_costmap/local_costmap   → Subscribers: /amr_1/local_costmap/scan
+    ros2 topic info /amr_1/scan                          → Publisher 1 (Isaac), Subscription 0
+
+`Costmap2DROS` 는 `/amr_1/local_costmap` 네임스페이스의 노드라, 관측원의 상대 이름 `scan` 이 한 단계 더
+들어간다. `amcl.scan_topic: scan` 은 멀쩡했다 — amcl 은 `/amr_1` 에 바로 떠서 상대 이름이 맞게 풀린다.
+그래서 측위는 됐고, 주행이 되던 것은 전역 코스트맵의 **정적 지도** 덕이다. 지도에 없는 것(사람·옮긴 카트·
+다른 AMR)은 그동안 한 번도 비용에 들어간 적이 없다.
+
+**고침(#620).** yaml 에 `<robot_namespace>/scan`, `nav2.launch.py` 가 `nav2_common.ReplaceString` 으로
+`/<namespace>` 를 넣는다. `/amr_1/scan` 을 박으면 `namespace` 인자가 죽는다. 시험
+`test_nav2_observation_sources.py` 가 치환 **뒤**의 이름과, yaml·launch 가 같은 자리표시를 쓰는지 본다.
+
+**확인 한 줄.** 기동 뒤 `ros2 topic info /amr_1/scan` 의 Subscription 이 **3 이상**(amcl·local·global)이다.
+
+**같이 볼 것.** 장애물 층이 살아나면 7절의 차체 반사가 처음으로 비용에 들어간다. `여유` 가 자리와 상관없이
+0.5 m 근처에 붙어 있으면 자기 몸이다. 그리고 **라이다는 시각 메시도 본다** — 스캔 높이(0.1–0.6 m)에 세운
+소품은 가짜 장애물이 된다(최적화 9/24). 병원 데코는 벽에 붙여 1.0 m 위, 바닥 띠는 1 mm 이하로 둔다.
+
+**교훈.** 코스트맵 미수신·제한 미적용·관측원 미구독 셋 다 **조용히** 났다. 구독은 붙고 메시지도 오는데
+내용이 비었다. 로그를 오래 읽기보다 `ros2 node info <노드>` 로 무엇을 실제로 구독하는지 먼저 본다.
+
