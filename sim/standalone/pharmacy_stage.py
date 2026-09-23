@@ -106,6 +106,8 @@ VERIFIED_RAIL_DRIVE = [1e5, 1e4, 5e4]
 POUCH_AT_END_BACKOFF = 0.02
 HOSPITAL_CORRIDOR_CART = "Environment/hospital/SM_SupplyCart_02a_28"
 #: 병원 뷰포트의 기본. 건물 전체 조망이고, 회차 내내 Perspective 가 이 자세다(재범 9/23).
+#: 루프 한 틱이 이보다 오래 걸리면 그 틱의 호출을 남긴다(초, wall). 최적화 9/23 요청.
+LOOP_STALL_WALL_S = 0.25
 HOSPITAL_DEFAULT_VIEW = "floor_top"
 #: 병원에서 카메라 프림을 쓸 일이 있으면 이 이름 하나만 쓴다. 한 바퀴 회차는 쓰지 않는다.
 HOSPITAL_CAMERA_PRIM = "/HospitalPracticeCamera"
@@ -160,7 +162,7 @@ PRESETS = {
     # --base-usd·--amr-start·--amr-combined 는 준 값만 쓴다(검사가 없으면 멈춘다). ur5 는 빈월드와 같이 켠다 —
     # 합본이 팔을 들고 오므로 받침대 UR5 는 안 생긴다(검사가 --amr-combined 를 요구한다).
     "hospital-full": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 0.0,
-                      "rail_drive": [1e7, 1e5, 1e8], "scene": "v2", "view": "overview",
+                      "rail_drive": VERIFIED_RAIL_DRIVE, "scene": "v2", "view": "overview",
                       "hospital_full": True, "ur5": True, "amr": True,
                       "pharmacy_origin": [0.0, 0.0, 0.0, 0.0],
                       "base_deactivate": ["ridgeback_ur5", "Graph", "gripper"], "base_root_prims": True,
@@ -168,8 +170,11 @@ PRESETS = {
                       "zones_file": str(HOSPITAL_ZONES)},
     # 병원 전 구간(재범 9/23): 조제실은 실습37 의 병원 M0609 워크셀(--workcell-layout, 실측 JSON)을 그대로 쓴다.
     # 빈월드 조제실을 옮겨 오지 않는다. 봉투는 씬 컨베이어로 A1 끝 롤러까지, 합본 AMR 의 팔이 집고 Nav2 로 간다.
+    # 레일 드라이브는 `VERIFIED_RAIL_DRIVE` 다(작전 결정 9/23). 빈월드에서 쓰던 (1e7, 1e5, 1e8) 은 병원에서
+    # 틱을 늘렸다 — 회차 94f19fb-rail 에서 `loop stall` 5줄 → 0줄, rtf 0.354 → 0.386 이고 보충·집기·내려놓기는
+    # 그대로 통과했다. 부드러운 드라이브가 레일을 얼마나 밀리게 하는지는 아래 `rail_follow` 줄이 잰다.
     "hospital": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 0.0,
-                 "rail_drive": [1e7, 1e5, 1e8], "scene": "v2", "view": "overview",
+                 "rail_drive": VERIFIED_RAIL_DRIVE, "scene": "v2", "view": "overview",
                  "hospital_full": True, "ur5": True, "amr": True,
                  "pharmacy_origin": [0.0, 0.0, 0.0, 0.0],
                  "base_deactivate": ["ridgeback_ur5", "Graph", "gripper", HOSPITAL_CORRIDOR_CART],
@@ -423,6 +428,9 @@ def build_parser():
     parser.add_argument("--workcell-empty-cells", type=int, default=4,
                         help="워크셀에서 비워 둘 칸 수(--seed 로 고른다). 종류마다 한 칸은 반드시 남긴다. "
                              "기본 4/18 은 우리가 고른 값이다 — 잰 값이 아니다")
+    parser.add_argument("--rail-follow-warn-m", type=float, default=0.02,
+                        help="레일 명령과 실제 위치의 차가 이보다 크면 `rail_follow` 줄을 남긴다(m). "
+                             "부드러운 드라이브가 얼마나 밀리는지 보는 값이다 — 판정선이 아니다")
     parser.add_argument("--canister-contact-threshold-n", type=float, default=5.0,
                         help="선반 약통의 접촉 보고 문턱(N). 0 이면 선반에 얹힌 쌍이 매 스텝 보고돼 PhysX "
                              "재질 경고가 수십만 줄 난다(9/23 병원 한 바퀴). 기본 5 N 은 약통 무게 위, 밀린 "
@@ -1632,6 +1640,7 @@ def run(args):
                  "reset_due": None, "reset_epoch": None, "demo_orders": None, "demo_count": 0,
                  "pick_notices_ignored_ur5": 0, "obs_mode": obslib.MODE_SIM_SENSOR, "obs_zone": obslib.ZONE_UNKNOWN}
         physics_steps = obslib.StepCounter()  # one counter for every Isaac observation seq (belt now, gripper next)
+        stall_log = common.ThrottledLog(20)   # 긴 틱은 몰려 온다. 첫 줄과 20번째마다만 남긴다
         belt_rewrite_log = common.ThrottledLog(600)   # 표면 속도를 다시 쓴 줄은 10 s(60 Hz)에 한 번만 남긴다
 
         # ---- K4·K5 참값 센서 (--sim-sensors). 스텁이 아니라 센서다: 판정 영역 안에 실제로 있는 것만 낸다.
@@ -1678,18 +1687,23 @@ def run(args):
                 position, quat = obj.get_world_pose()
                 world = tuple(float(v) for v in position)
                 speed = pouch_speed(obj)
-                if speed is not None and speed > sensorlib.POUCH_STILL_SPEED:
+                # 합본은 트레이라 받는 상자가 다르다 — 칸 벽이 없어 **자리 간격**이 경계를 정한다.
+                accept = roomlib.TRAY["slot_accept"] if args.amr_combined else ROOM["deck_slot_size"]
+                on_deck = bool(slots) and any(sensorlib.in_slot(world, slot, accept) for slot in slots)
+                if not on_deck and speed is not None and speed > sensorlib.POUCH_STILL_SPEED:
                     # **아직 굴러가는 봉투는 내지 않는다.** 센서 영역이 정지 구역보다 넓어 0.667 s 먼저
                     # 잡히는데, 팔이 그 자세로 풀면 봉투가 실제로 서는 자리와 0.10 m 어긋난다(lap5).
+                    # **상판 칸에 든 봉투는 이 조건을 보지 않는다.** 봉투가 차체와 같이 움직이므로 세계 속도가
+                    # 0 이 아니고, AMR 이 정차·yaw 정렬 중이면 검출이 통째로 막혔다(9/23 bed_a1:
+                    # `speed=0.1056 limit=0.02` 뒤 `PickPouch ord-0001: not_detected (검출 0건)`).
+                    # 칸 안이라는 것 자체가 놓였다는 증거다 — 벨트 끝에서 구르는 것과 다르다.
                     if moving_warn.hit():
                         log(f"pouch detection held order_id={order_id} speed={speed:.4f} "
                             f"limit={sensorlib.POUCH_STILL_SPEED} (아직 움직인다)")
                     continue
                 in_zone = sensorlib.in_belt_end(world, end)
                 if not in_zone:
-                    # 합본은 트레이라 받는 상자가 다르다 — 칸 벽이 없어 **자리 간격**이 경계를 정한다.
-                    accept = roomlib.TRAY["slot_accept"] if args.amr_combined else ROOM["deck_slot_size"]
-                    in_zone = any(sensorlib.in_slot(world, slot, accept) for slot in slots)
+                    in_zone = on_deck
                     # **놓기 오차를 잰다.** 비전의 최악 예산(야코비안 0.060 + 낙하 산포 0.04 = 0.10)이
                     # 받는 상자 ±0.09 를 넘는데, 그건 상한이지 실측이 아니다. 넓히거나 공차를 조이기 전에
                     # **회차에서 한 번 재면** 어느 쪽이 맞는지 갈린다. 빗나가서 버려진 봉투도 여기 찍힌다.
@@ -2401,6 +2415,8 @@ def run(args):
             obj.set_angular_velocity(np.zeros(3))
 
         rail_overlap = {"pairs": diag.ContactPairLog(every_s=2.0), "parts": None, "count": 0}
+        # 레일이 명령을 따라가는 정도. 드라이브를 부드럽게 한 값이 얼마나 밀리는지 이 줄로 잰다(작전 9/23).
+        rail_follow = {"target": None, "worst": 0.0, "log": common.ThrottledLog(120)}
 
         def check_rail_overlap():
             """Robot vs its own rail parts (재범 실습7-a: "M0609 가 베이스가 되는 레일을 관통"). Logged, not blocked."""
@@ -2428,6 +2444,34 @@ def run(args):
                 if rail_overlap["pairs"].add(part, body, sim_clock["last"]):
                     log(f"rail_overlap part={part} robot={body} rail={common.format_values(list(rail_now.values()))} "
                         f"count={rail_overlap['pairs'].count(part, body)} sim_time={sim_clock['last']:.3f}")
+
+        def check_rail_follow():
+            """레일이 명령을 얼마나 따라가는지. 드라이브를 부드럽게 하면(VERIFIED_RAIL_DRIVE) 여기가 벌어진다.
+
+            9/23 까지 **재지 않았다** — 레일 드라이브를 바꾸면서 무엇이 나빠지는지 볼 값이 없었다.
+            같은 관절의 명령과 실제 위치 차를 재고, 가장 큰 것만 주기로 남긴다.
+            """
+            target = rail_follow["target"]
+            if not target or arm is None or "rail_idx" not in arm:
+                return
+            positions = arm["articulation"].get_joint_positions()
+            if positions is None:
+                return
+            gaps = []
+            for name, want in target.items():
+                try:
+                    index = arm["articulation"].get_dof_index(name)
+                except Exception:  # noqa: BLE001 - 진단이 스테이지를 끝내면 안 된다
+                    continue
+                gaps.append((abs(float(positions[index]) - float(want)), name, float(positions[index]), float(want)))
+            if not gaps:
+                return
+            worst = max(gaps)
+            rail_follow["worst"] = max(rail_follow["worst"], worst[0])
+            if worst[0] > args.rail_follow_warn_m and rail_follow["log"].hit():
+                log(f"rail_follow gap_m={worst[0]:.4f} joint={worst[1]} now={worst[2]:.4f} want={worst[3]:.4f} "
+                    f"worst_m={rail_follow['worst']:.4f} drive={list(args.rail_drive)} "
+                    f"sim_time={sim_clock['last']:.3f}")
 
         def a1_poll():
             """Raw Kit state before every loop-condition evaluation (always True: never ends the loop)."""
@@ -2915,6 +2959,8 @@ def run(args):
                     if rail_targets:
                         indices = np.array([arm["articulation"].get_dof_index(name) for name in rail_targets])
                         arm["command"](indices, list(rail_targets.values()))
+                        rail_follow["target"] = dict(rail_targets)
+                    check_rail_follow()
                     if closed is not None:
                         arm["command"](arm["grip_idx"], [args.gripper_close if closed else args.gripper_open])
                     ros_refill_update(closed)
@@ -2958,7 +3004,13 @@ def run(args):
                 else:
                     amr.apply(amrlib.order_command(command[0], command[1]), wall_now)
             trace.mark("world.step")
+            tick_started = time.monotonic()
             step_world()
+            tick_wall = time.monotonic() - tick_started
+            if tick_wall > LOOP_STALL_WALL_S and stall_log.hit():
+                # 틱이 길면 joint_states·dispense 응답이 그만큼 늦는다(9/23: 공백 0.67-1.13 s,
+                # `waypoint 도착 못 함`·`Dispense 2 s 안에 응답이 없다`). 그 틱에 무엇을 불렀는지 남긴다.
+                log(f"loop stall wall_s={tick_wall:.3f} sim={sim_now():.3f} recent_calls={trace.dump()}")
             updates += 1
             physics_steps.tick(sim_now())
             check_rail_overlap()

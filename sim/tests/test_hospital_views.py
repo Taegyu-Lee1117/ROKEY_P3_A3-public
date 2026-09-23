@@ -24,7 +24,7 @@ from p3sim import views  # noqa: E402
 
 # Conveyor reference probe 02 (#240 5790540704): where the pouch settled on the A1 roller end, and the path points on
 # the corridor side before it (22.75 s turn, 25.05 s, 29.35 s). Surface heights are the probe's settled z.
-A1_ROLLER_END = (-8.295, 5.036, 0.39)
+A1_ROLLER_END = (*hn.A1_SETTLED_XY, 0.39)   # 잰 정착 자리(hospital_nav 가 단일 출처)
 CONVEYOR_LAST_STRETCH = ((-9.763, 6.62, 0.41), (-9.368, 6.23, 0.41), (-8.314, 6.17, 0.41))
 ARM_TOP = 1.4  # the UR5 above the deck, as in test_pharmacy_view_ur5
 BODY_HALF = hn.BODY_LENGTH / 2
@@ -44,12 +44,15 @@ class HospitalViews(unittest.TestCase):
         cls.grid = hn.load_map()
         poses = hn.zone_poses(cls.grid, hn.load_anchors())
         cls.pose = {name: poses[name]["pose"] for name in ("load", "dock_1", "dock_4", "station_a", "bed_a1")}
+        cls.all_pose = {name: poses[name]["pose"]
+                        for name in ("load", "dock_1", "dock_2", "dock_3", "dock_4", "station_a", "bed_a1")}
         cabinet = poses["bed_a1"]["cabinet"]
         cls.subjects = {
             # the pick happens at load (beside the roller end, yaw 0), not at dock_1
             "conveyor_a1": [A1_ROLLER_END, *CONVEYOR_LAST_STRETCH, *body_points(cls.pose["load"])[:2]],
             "a1_pick": [A1_ROLLER_END, *body_points(cls.pose["load"])],
-            "floor_top": [(x, y, 0.0) for x, y, _ in cls.pose.values()],  # the route; A1 is the close-ups job
+            # 한 바퀴가 도는 자리 전부 + A1 끝. 이 목록이 floor_top 자세를 정한 근거다(views.py 주석).
+            "floor_top": [(p[0], p[1], 0.0) for p in cls.all_pose.values() if p] + [A1_ROLLER_END],
             "bed_a1": [tuple(cabinet), *body_points(cls.pose["bed_a1"])],
         }
 

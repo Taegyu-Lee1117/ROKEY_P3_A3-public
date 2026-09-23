@@ -17,8 +17,18 @@
 #                       이 파일의 기본값이나 도메인 규칙 문서를 고치는 것이 아니다(9/21 에 두 번 있었다).
 #   P3_M0609*           M0609 자산 디렉토리(Collected_m0609_gripper/, doosan-robot2/urdf/, rmpflow/ 가 그 아래)
 #   P3_DISPENSER_FILE*  orchestrator 재고 파일(dispenser_file)
+#   P3_ROLES            이 PC 가 띄울 역할(기본: 월드의 전부). 두 마스터로 나눌 때(재범 9/23):
+#                         스테이지 PC   P3_ROLES="stage"               P3_PEER=<상대 IP>  → 먼저 up
+#                         나머지 PC     P3_ROLES="arm nav stack web"   P3_PEER=<상대 IP>  → 스테이지 PC 가 준비된 뒤 up
+#                       스테이지가 없는 PC 는 /clock 발행자가 **정확히 1**(상대의 Isaac)이고 시각이 흐를 때만 띄운다.
+#                       다른 PC 의 역할 준비(팔 캐시 등)는 기다리지 않는다 — 그 PC 의 up 이 끝난 뒤 띄운다.
+#                       절차·확인은 docs/runbooks/hospital-demo.md 10절
+#   P3_PEER             상대 PC 주소(예: 10.10.0.1). 주면 두 PC 모드다 — 모든 역할에 P3_FASTDDS_PROFILE 과
+#                       ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET 을 넘기고, 기동 전에 상대 ping·프로필에 두 주소·
+#                       LOCALHOST 제한이 없는지 본다. 비우면 한 PC(지금 동작)
 #   P3_REPO             저장소(기본: 이 스크립트의 위 디렉토리)
 #   P3_INSTALL          colcon install(기본: $P3_REPO/install)
+#   P3_ROS_SETUP        시스템 ROS setup(기본: /opt/ros/jazzy/setup.bash). 팔·주행·스택·웹·확인 명령이 먼저 source 한다
 #   P3_ORDER_POOL       주문 풀(기본: $P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml,
 #                       hospital 은 order_pool.hospital.yaml)
 #   P3_WORLD            demo(기본, v0.3.0 시연 그대로), emptyworld(빈월드 한 바퀴, 카드 K6) 또는
@@ -63,7 +73,8 @@
 #                       콘솔에 사람이 있거나 콘솔이 잠겨 있을 때 쓴다(headless 는 화면 잠금과 무관하다)
 #   P3_ISAAC_PY         Isaac python.sh(기본: $HOME/isaacsim/python.sh)
 #   P3_ISAAC_BRIDGE_LIB Isaac 내부 Jazzy 라이브러리(기본: $HOME/isaacsim/exts/isaacsim.ros2.bridge/jazzy/lib)
-#   P3_FASTDDS_PROFILE  Isaac 쪽 FASTRTPS_DEFAULT_PROFILES_FILE(기본: $HOME/.ros/fastdds_whitelist.xml, 없으면 안 넘김)
+#   P3_FASTDDS_PROFILE  Isaac 쪽 FASTRTPS_DEFAULT_PROFILES_FILE(기본: $HOME/.ros/fastdds_whitelist.xml, 없으면 안 넘김).
+#                       두 PC 모드(P3_PEER)면 모든 역할에 넘기고, 없으면 멈춘다
 #   P3_WEB_PY           웹 백엔드 python(기본: $P3_REPO/web/backend/.venv/bin/python)
 #   P3_WEB_HOST/PORT    웹 bind(기본 127.0.0.1 / 8000)
 #   P3_V2_SEED          팔 v2_seed(기본 7)
@@ -94,6 +105,7 @@ set -uo pipefail
 SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 P3_REPO=${P3_REPO:-$(cd "$SELF_DIR/.." && pwd)}
 P3_INSTALL=${P3_INSTALL:-$P3_REPO/install}
+P3_ROS_SETUP=${P3_ROS_SETUP:-/opt/ros/jazzy/setup.bash}   # 시스템 ROS(Isaac 셸은 쓰지 않는다)
 P3_WORLD=${P3_WORLD-demo}          # 빈 값은 기본값으로 보지 않는다(P3_V2_GUARDED_MODULE_PATH 와 같은 규칙)
 case "$P3_WORLD" in
   demo|emptyworld|hospital) ;;
@@ -111,6 +123,7 @@ if [[ $P3_WORLD == hospital ]]; then
   P3_AMR_START=${P3_AMR_START:--8.238 4.169}
   P3_BELT_TIMEOUT_S=${P3_BELT_TIMEOUT_S:-60}
   P3_AMR_COUNT=${P3_AMR_COUNT:-1}   # hospital 만. 합본 AMR 대수(1-4, 부하 측정용)
+  P3_DISPENSE_TIMEOUT_S=${P3_DISPENSE_TIMEOUT_S:-10}   # hospital 만. 어댑터가 Isaac Dispense 응답 시한(s, wall)
 fi
 P3_ORDER_POOL=${P3_ORDER_POOL:-$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml}
 if [[ $P3_WORLD == emptyworld ]]; then
@@ -206,14 +219,39 @@ else
   ROLES=(stage arm stack web)
   DOWN_ORDER=(camview browser cap web stack arm)
 fi
+# 이 PC 가 띄울 역할(P3_ROLES). 월드의 역할 가운데서만 고르고, 순서는 월드 순서를 따른다.
+WORLD_ROLES=("${ROLES[@]}")
+P3_ROLES=${P3_ROLES:-${WORLD_ROLES[*]}}
+for role in $P3_ROLES; do
+  if [[ " ${WORLD_ROLES[*]} " != *" $role "* ]]; then
+    printf '[demo_v2] P3_ROLES 의 %s 는 이 월드(%s)의 역할이 아니다: %s\n' "$role" "$P3_WORLD" "${WORLD_ROLES[*]}" >&2
+    exit 2
+  fi
+done
+ROLES=()
+for role in "${WORLD_ROLES[@]}"; do [[ " $P3_ROLES " == *" $role "* ]] && ROLES+=("$role"); done
+((${#ROLES[@]})) || { printf '[demo_v2] P3_ROLES 가 비었다\n' >&2; exit 2; }
+has_role() { [[ " ${ROLES[*]} " == *" $1 "* ]]; }
+DOWN_ORDER=($(for role in "${DOWN_ORDER[@]}"; do
+  case $role in camview|browser|cap) echo "$role" ;; *) has_role "$role" && echo "$role" ;; esac
+done))
+P3_PEER=${P3_PEER:-}
+two_hosts() { [[ -n $P3_PEER ]]; }
+
 STAMP_FILE="$P3_LOG_DIR/.current"
 
 say() { printf '[demo_v2 %s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 session() { printf '%s-%s' "$P3_SESSION_PREFIX" "$1"; }
 has_session() { tmux has-session -t "=$(session "$1")" 2>/dev/null; }
 log_of() { printf '%s/%s-%s.log' "$P3_LOG_DIR" "$STAMP" "$1"; }
-ros_env() { printf 'source /opt/ros/jazzy/setup.bash && source %q/setup.bash && export ROS_DOMAIN_ID=%q' \
-  "$P3_INSTALL" "$P3_DOMAIN"; }
+ros_env() {
+  printf 'source %q && source %q/setup.bash && export ROS_DOMAIN_ID=%q' "$P3_ROS_SETUP" "$P3_INSTALL" "$P3_DOMAIN"
+  # 두 PC 모드: .bashrc 에 기대지 않고 모든 역할이 같은 유선 프로필·탐색 범위로 뜬다(Isaac 은 stage_cmd 가 넘긴다).
+  if two_hosts; then
+    printf ' FASTRTPS_DEFAULT_PROFILES_FILE=%q ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET' "$P3_FASTDDS_PROFILE"
+  fi
+  return 0
+}
 
 need() {
   local missing=()
@@ -359,6 +397,9 @@ stack_cmd() {
     [[ $P3_AUTO_ORDER == 1 ]] || printf ' use_order_generator:=false'
     # 병원 컨베이어는 A1 롤러 끝까지 34.58 s 걸렸다(#240). 기본 20 s 면 봉투가 가는 중에 주문이 닫힌다.
     [[ $P3_WORLD == hospital ]] && printf ' belt_timeout_s:=%q' "$P3_BELT_TIMEOUT_S"
+    # 병원은 스테이지 틱이 길어(9/23 rtf 0.375) 계약 기본 2 s 안에 Dispense 응답이 안 온다 —
+    # `거부로 답한다. 2 s 안에 응답이 없다` ×3 으로 주문이 거부됐다. 어댑터 시한을 넓힌다.
+    [[ $P3_WORLD == hospital ]] && printf ' dispense_timeout_s:=%q' "$P3_DISPENSE_TIMEOUT_S"
   else
     printf '%s && ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=true' "$(ros_env)"
   fi
@@ -444,6 +485,52 @@ clock_publishers() {  # 이 도메인의 /clock 발행자 수(모르면 ?)
   fi
 }
 
+clock_now() {  # /clock 한 번(sim s, 소수 셋째 자리). 못 읽으면 빈 값
+  local out
+  out=$(bash -c "$(ros_env) && timeout 10 ros2 topic echo /clock --once --no-daemon --csv --field clock" 2>/dev/null) || true
+  [[ $out =~ ^([0-9]+),([0-9]+) ]] && printf '%d.%03d' "${BASH_REMATCH[1]}" $((10#${BASH_REMATCH[2]} / 1000000))
+}
+
+wait_remote_clock() {  # 스테이지가 다른 PC 에 있을 때: /clock 발행자 1 이고 시각이 흐르면 0
+  local start a b pub
+  start=$(date +%s)
+  while :; do
+    pub=$(clock_publishers); a=$(clock_now); sleep 2; b=$(clock_now)
+    if [[ $pub == 1 && -n $a && -n $b ]] && awk -v a="$a" -v b="$b" 'BEGIN { exit !(b > a) }'; then
+      say "/clock 공유 확인: 발행자 1(상대 PC 의 스테이지), sim $a → $b s — 흐른다"
+      return 0
+    fi
+    if (($(date +%s) - start >= P3_STAGE_TIMEOUT_S)); then
+      say "/clock 이 ${P3_STAGE_TIMEOUT_S} s 안에 흐르지 않는다(발행자 $pub, sim ${a:-없음} → ${b:-없음}). 스테이지 PC 가 PLAY 인지 본다."
+      return 1
+    fi
+    sleep 1
+  done
+}
+
+check_peer() {  # 두 PC 모드의 망·DDS 확인. 하나라도 걸리면 멈춘다(조용히 서로 못 보는 것이 제일 늦게 드러난다)
+  two_hosts || return 0
+  local problems=() src
+  if [[ ${ROS_AUTOMATIC_DISCOVERY_RANGE:-} == LOCALHOST || ${ROS_LOCALHOST_ONLY:-0} == 1 ]]; then
+    problems+=("이 셸이 ROS 탐색을 이 PC 로 막았다(ROS_AUTOMATIC_DISCOVERY_RANGE=${ROS_AUTOMATIC_DISCOVERY_RANGE:-} ROS_LOCALHOST_ONLY=${ROS_LOCALHOST_ONLY:-}). 풀고 띄운다")
+  fi
+  ping -c 1 -W 2 "$P3_PEER" >/dev/null 2>&1 || problems+=("상대 $P3_PEER 에 ping 이 안 닿는다(유선·스위치 포트)")
+  src=$(ip -4 -o route get "$P3_PEER" 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+  if [[ ! -f $P3_FASTDDS_PROFILE ]]; then
+    problems+=("DDS 프로필이 없다: $P3_FASTDDS_PROFILE (docs/setup/ros2-wired-network.md 5절)")
+  else
+    for addr in 127.0.0.1 ${src:-} "$P3_PEER"; do
+      grep -q "<address>$addr</address>" "$P3_FASTDDS_PROFILE" \
+        || problems+=("DDS 프로필에 $addr 가 없다: $P3_FASTDDS_PROFILE — 두 PC 가 같은 파일(양쪽 주소 + 127.0.0.1)을 쓴다")
+    done
+  fi
+  [[ -n $src ]] || problems+=("상대 $P3_PEER 로 가는 이 PC 의 주소를 못 찾았다(ip route get)")
+  if ((${#problems[@]})); then
+    say "두 PC 확인 실패(상대 $P3_PEER). 멈춘다:"; printf '  - %s\n' "${problems[@]}"; return 1
+  fi
+  say "두 PC: 이 PC ${src} ↔ 상대 $P3_PEER ping 됨, 프로필 $P3_FASTDDS_PROFILE 에 두 주소, 도메인 $P3_DOMAIN, 역할 ${ROLES[*]}"
+}
+
 domain_nodes() {  # 이 도메인에 이미 떠 있는 노드 이름(우리 것이 뜨기 전에만 본다)
   bash -c "$(ros_env) && timeout 20 ros2 node list --no-daemon" 2>/dev/null | grep '^/' || true
 }
@@ -475,8 +562,10 @@ check_world_files() {  # 구역·경로 파일이 주행·웹에 같은 경로�
   fi
   if [[ $P3_WORLD == hospital ]]; then
     [[ -n $P3_AMR_COMBINED ]] || missing+=("hospital 은 AMR 합본이 필요하다: P3_AMR_COMBINED 가 비었다")
-    [[ -f $P3_WORKCELL_LAYOUT ]] || missing+=("병원 M0609 워크셀 JSON 이 없다: ${P3_WORKCELL_LAYOUT:-(비었다)}")
-    [[ -f $P3_HOSPITAL_SCENE ]] || missing+=("병원 씬이 없다: $P3_HOSPITAL_SCENE")
+    if has_role stage; then   # 스테이지만 읽는 파일 — 스테이지가 다른 PC 면 여기엔 없어도 된다
+      [[ -f $P3_WORKCELL_LAYOUT ]] || missing+=("병원 M0609 워크셀 JSON 이 없다: ${P3_WORKCELL_LAYOUT:-(비었다)}")
+      [[ -f $P3_HOSPITAL_SCENE ]] || missing+=("병원 씬이 없다: $P3_HOSPITAL_SCENE")
+    fi
     [[ -f $P3_HOSPITAL_MAP ]] || missing+=("병원 지도가 없다: $P3_HOSPITAL_MAP")
   fi
   nav=$(nav_cmd); web=$(web_cmd)
@@ -523,20 +612,30 @@ preflight() {
     return 1
   fi
   clock=$(clock_publishers)
-  if [[ $clock != 0 ]]; then
+  if ! has_role stage; then
+    # 스테이지가 다른 PC 에 있다. /clock 은 그 Isaac 하나여야 한다 — 0 이면 아직 안 떴거나 서로 못 본다,
+    # 2 이상이면 다른 스택이 같은 도메인에 섞였다. 노드 0 검사는 하지 않는다(상대의 노드가 보여야 정상이다).
+    if [[ $clock != 1 ]]; then
+      say "도메인 $P3_DOMAIN 의 /clock 발행자가 $clock 이다. 스테이지가 다른 PC 에 있으면 1 이어야 한다" \
+        "(0: 스테이지 PC 를 먼저 up 하거나 DDS 가 서로 못 본다, 2 이상: 다른 스택이 섞였다). 멈춘다."
+      return 1
+    fi
+    say "기동 전 확인: others:[] /clock 1(다른 PC 의 스테이지) 도메인 $P3_DOMAIN 노드 $(domain_nodes | grep -c .)개"
+  elif [[ $clock != 0 ]]; then
     say "도메인 $P3_DOMAIN 에 /clock 발행자가 $clock 이다(0 이어야 한다). 다른 스택·Isaac 이 같은 도메인에 있다. 멈춘다."
     return 1
+  else
+    # 우리 스택이 뜨기 전이므로 이 도메인의 노드는 0 이어야 한다. 남의 것이 있으면 이름으로 주인을 찾는다.
+    local nodes count
+    nodes=$(domain_nodes)
+    count=$(grep -c . <<<"$nodes"); [[ -n $nodes ]] || count=0
+    if ((count > 0)); then
+      say "도메인 $P3_DOMAIN 에 노드가 $count 개 있다(0 이어야 한다). 우리 것은 아직 안 떴다. 이름 일부:"
+      head -5 <<<"$nodes" | sed 's/^/  /'
+      return 1
+    fi
+    say "기동 전 확인: others:[] /clock 0 노드 0(도메인 $P3_DOMAIN)"
   fi
-  # 우리 스택이 뜨기 전이므로 이 도메인의 노드는 0 이어야 한다. 남의 것이 있으면 이름으로 주인을 찾는다.
-  local nodes count
-  nodes=$(domain_nodes)
-  count=$(grep -c . <<<"$nodes"); [[ -n $nodes ]] || count=0
-  if ((count > 0)); then
-    say "도메인 $P3_DOMAIN 에 노드가 $count 개 있다(0 이어야 한다). 우리 것은 아직 안 떴다. 이름 일부:"
-    head -5 <<<"$nodes" | sed 's/^/  /'
-    return 1
-  fi
-  say "기동 전 확인: others:[] /clock 0 노드 0(도메인 $P3_DOMAIN)"
   # 멈추지 않고 알리기만 한다. 웹 백엔드는 신선도를 벽시계로 잰다(계약 4절과 다름, 백엔드 #219 알려진 차이, 9/21 뒤 수정).
   local ntp; ntp=$(ntp_state)
   if [[ $ntp != yes ]]; then
@@ -628,10 +727,12 @@ stage_flags_line() {  # contact_watch·ur5 를 기동 직후에 알린다(종료
 cmd_up() {
   need P3_DOMAIN P3_M0609 P3_DISPENSER_FILE
   full_loop_world && need P3_UR5_ARM_PARAMS
-  [[ $P3_WORLD == hospital ]] && need P3_AMR_COMBINED P3_WORKCELL_LAYOUT
+  [[ $P3_WORLD == hospital ]] && need P3_AMR_COMBINED
+  [[ $P3_WORLD == hospital ]] && has_role stage && need P3_WORKCELL_LAYOUT
   validate_arm_mode || exit 2
   # 설정 오류를 먼저 말한다. tmux 가 없는 기계에서도 이 확인은 돈다(시험이 그렇게 본다).
   check_world_files || exit 2
+  check_peer || exit 2
   command -v tmux >/dev/null || { say "tmux 가 없다"; exit 2; }
   mkdir -p "$P3_LOG_DIR"
   preflight || exit 3
@@ -639,26 +740,40 @@ cmd_up() {
   echo "$STAMP" > "$STAMP_FILE"
   { tree_info; echo; } > "$P3_LOG_DIR/$STAMP-tree.txt"
   say "$(head -1 "$P3_LOG_DIR/$STAMP-tree.txt")"
-  start_role stage "$(stage_cmd)"
-  if ! wait_line stage "$P3_STAGE_READY" "$P3_STAGE_TIMEOUT_S"; then
-    # 스테이지가 설정 오류로 거부한 것과 장면 결함을 구별해 준다(시뮬이 접두를 붙여 준다).
-    if grep -q 'sim_sensors config error:' "$(log_of stage)" 2>/dev/null; then
-      say "스테이지가 **설정 오류**로 거부했다(장면 결함이 아니다):"
-      grep -m3 'sim_sensors config error:' "$(log_of stage)" | sed 's/^/  /'
+  if has_role stage; then
+    start_role stage "$(stage_cmd)"
+    if ! wait_line stage "$P3_STAGE_READY" "$P3_STAGE_TIMEOUT_S"; then
+      # 스테이지가 설정 오류로 거부한 것과 장면 결함을 구별해 준다(시뮬이 접두를 붙여 준다).
+      if grep -q 'sim_sensors config error:' "$(log_of stage)" 2>/dev/null; then
+        say "스테이지가 **설정 오류**로 거부했다(장면 결함이 아니다):"
+        grep -m3 'sim_sensors config error:' "$(log_of stage)" | sed 's/^/  /'
+      fi
+      say "up 중단(stage). 띄운 것은 down 으로 내린다."
+      exit 4
     fi
-    say "up 중단(stage). 띄운 것은 down 으로 내린다."
-    exit 4
+    stage_flags_line
+    start_capture
+  else
+    # 스테이지는 다른 PC 다. 그 로그를 못 보므로 /clock 이 흐르는 것으로 PLAY 를 본다.
+    wait_remote_clock || { say "up 중단(스테이지 PC 의 /clock). 이 PC 에는 아직 띄운 것이 없다."; exit 4; }
   fi
-  stage_flags_line
-  start_capture
-  start_role arm "$(arm_cmd)"
-  wait_line arm "$P3_ARM_READY" "$P3_ARM_TIMEOUT_S" || { say "up 중단(arm). 띄운 것은 down 으로 내린다."; exit 4; }
-  if full_loop_world; then
+  if has_role arm; then
+    start_role arm "$(arm_cmd)"
+    wait_line arm "$P3_ARM_READY" "$P3_ARM_TIMEOUT_S" || { say "up 중단(arm). 띄운 것은 down 으로 내린다."; exit 4; }
+  fi
+  if full_loop_world && has_role nav; then
     start_role nav "$(nav_cmd)"
     wait_line nav "$P3_NAV_READY" "$P3_NAV_TIMEOUT_S" || { say "up 중단(nav). 띄운 것은 down 으로 내린다."; exit 4; }
   fi
-  start_role stack "$(stack_cmd)"
-  wait_line stack "$P3_STACK_READY" "$P3_STACK_TIMEOUT_S" || { say "up 중단(stack). 띄운 것은 down 으로 내린다."; exit 4; }
+  if has_role stack; then
+    start_role stack "$(stack_cmd)"
+    wait_line stack "$P3_STACK_READY" "$P3_STACK_TIMEOUT_S" || { say "up 중단(stack). 띄운 것은 down 으로 내린다."; exit 4; }
+  fi
+  if ! has_role web; then
+    say "준비 완료(이 PC 역할: ${ROLES[*]}). 로그 $P3_LOG_DIR/$STAMP-*.log  내리기: tools/demo_v2.sh down"
+    two_hosts && say "상대 PC($P3_PEER)에서 나머지 역할을 up 한다. /clock 발행자 $(clock_publishers)"
+    return 0
+  fi
   # 이미 누가 그 포트에 응답하면 우리 웹이 bind 에 실패해도 "준비"로 읽는다(9/23 master02: 어제 뜬
   # 다른 웹이 8000 에 남아 있었고 첫 요청이 그쪽으로 갔다). 띄우기 전에 막는다.
   if python3 -c "import sys, urllib.request; urllib.request.urlopen(sys.argv[1], timeout=2)" \
@@ -699,6 +814,7 @@ cmd_down() {
     say "안 내려간 것이 있어 stage 는 내리지 않는다. status 로 본다."
     exit 1
   fi
+  has_role stage || return 0                            # 스테이지는 다른 PC 다 — 그 PC 에서 down 한다
   sleep 3                                               # 팔이 멈춘 뒤 스테이지(실습 절차와 같은 순서·간격)
   stop_role stage || exit 1
 }
@@ -724,7 +840,7 @@ cmd_status() {
 }
 
 cmd_env() {
-  for name in P3_WORLD P3_DOMAIN P3_M0609 P3_DISPENSER_FILE P3_REPO P3_INSTALL P3_ORDER_POOL P3_ZONES \
+  for name in P3_WORLD P3_ROLES P3_PEER P3_DOMAIN P3_M0609 P3_DISPENSER_FILE P3_REPO P3_INSTALL P3_ORDER_POOL P3_ZONES \
       P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_CAMERA_POUCHES P3_CONTAINER_QR P3_CATALOG P3_CAMERA_VIEW P3_CAMERA_RESOLUTION P3_BELT_VIEW_STANDOFF P3_BELT_VIEW_OFFSET P3_QR_DIR P3_AUTO_ORDER P3_AMR_COMBINED P3_HEADLESS P3_ISAAC_PY \
       P3_ISAAC_BRIDGE_LIB P3_FASTDDS_PROFILE P3_WEB_PY P3_WEB_HOST P3_WEB_PORT P3_V2_SEED P3_RUN_HOST P3_LOG_DIR \
       P3_V2_GUARDED_MODULE_PATH P3_SESSION_PREFIX P3_SCREEN_SIZE P3_STAGE_ARGS P3_BROWSER P3_BROWSER_WIDTH P3_BROWSER_HEIGHT P3_WEB_QUERY \
@@ -741,7 +857,8 @@ cmd_env() {
 
 cmd_cmds() {
   need P3_DOMAIN P3_M0609 P3_DISPENSER_FILE
-  [[ $P3_WORLD == hospital ]] && need P3_AMR_COMBINED P3_WORKCELL_LAYOUT
+  [[ $P3_WORLD == hospital ]] && need P3_AMR_COMBINED
+  [[ $P3_WORLD == hospital ]] && has_role stage && need P3_WORKCELL_LAYOUT
   validate_arm_mode || exit 2
   STAMP='<기동시각>'
   for role in "${ROLES[@]}"; do printf '%s: %s\n\n' "$role" "$("${role}_cmd")"; done

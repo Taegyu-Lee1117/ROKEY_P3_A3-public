@@ -212,7 +212,16 @@ class PouchDetectorNode(Node):
         except cv2.error as error:
             self.get_logger().warn(f'QR 검출 실패: {error}', throttle_duration_sec=5.0)
             return []
-        if not found or points is None:
+        payloads = list(payloads) if found and points is not None else []
+        points = list(points) if found and points is not None else []
+        if not any(payloads):
+            # 아무것도 못 읽었다(자리도 못 찾았을 수 있다). 키워서 한 장짜리로 한 번 더 본다(qr_rectify).
+            payload, quad = qr_rectify.read_enlarged(image, self._qr)
+            if payload:
+                self.get_logger().info(f'QR 을 키워서 읽었다: {payload}. 한 변 {geom.quad_min_side(quad):.0f} px',
+                                       throttle_duration_sec=2.0)
+                payloads, points = [payload], [quad]
+        if not points:
             return []
 
         pouches = []

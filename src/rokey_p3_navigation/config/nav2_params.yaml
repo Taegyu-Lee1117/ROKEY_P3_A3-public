@@ -86,16 +86,22 @@ controller_server:
       # 도킹 오차 측정 뒤 zones.yaml 의 tol 에 맞춰 줄인다(계약 2.2절).
       xy_goal_tolerance: 0.2
       yaw_goal_tolerance: 0.2
+    # 속도 제한 창구. `speed_governor` 가 지역 코스트맵의 여유로 **최고 속도의 %** 를 여기에 낸다
+    # (재범 9/23: 넓은 복도에서 빠르게, 가까운 데서만 0.5). 그 노드가 없으면 제한이 안 와서
+    # 아래 최고 속도가 그대로 쓰인다 — **띄우지 않으려면 최고 속도도 같이 되돌려야 한다.**
+    speed_limit_topic: "speed_limit"
     FollowPath:
       plugin: "dwb_core::DWBLocalPlanner"
-      # 전방향 베이스라 vy 도 뽑는다. 속도·가속도는 test_amr 구성과 같다.
-      min_vel_x: -0.5
-      max_vel_x: 0.5
-      min_vel_y: -0.5
-      max_vel_y: 0.5
+      # 전방향 베이스라 vy 도 뽑는다. 가속도는 test_amr 구성과 같다.
+      # 최고 속도 0.5 → 1.0 (9/23). 가까운 곳은 `speed_governor` 가 50 % 로 줄여 **예전 0.5 가 그대로** 나온다.
+      # 9/23 낮에 단순 두 배(#526)는 고정물 touch 로 되돌렸다(#547) — 근접 감속이 있어야 올린다.
+      min_vel_x: -1.0
+      max_vel_x: 1.0
+      min_vel_y: -1.0
+      max_vel_y: 1.0
       max_vel_theta: 1.0
       min_speed_xy: 0.0
-      max_speed_xy: 0.5
+      max_speed_xy: 1.0
       min_speed_theta: 0.0
       acc_lim_x: 1.0
       acc_lim_y: 1.0
@@ -134,6 +140,10 @@ local_costmap:
       width: 5
       height: 5
       resolution: 0.05
+      # 기본(false)은 활성화 때 전체 격자를 한 번 내고 그 뒤로는 `costmap_updates` 델타만 낸다.
+      # `speed_governor` 는 전체 격자를 읽어 여유를 재므로 매 주기 전체를 받아야 한다 —
+      # 9/23 회차에서 `speed limit 50% (여유 모름)` 한 줄만 나오고 제한이 한 번도 안 바뀌었다(마클1).
+      always_send_full_costmap: true
       # Ridgeback 베이스 1.10 x 0.90 m. 수납한 팔·상판·적재물은 아직 넣지 않았다(RFC 0001 4절).
       footprint: "[[0.55, 0.45], [0.55, -0.45], [-0.55, -0.45], [-0.55, 0.45]]"
       # 2D scan 의 현재 관측을 우선한다. 정적 지도는 global_costmap 에 유지한다.

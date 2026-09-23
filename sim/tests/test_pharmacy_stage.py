@@ -697,6 +697,21 @@ class PresetTest(unittest.TestCase):
             self.assertEqual([1e7, 1e5, 1e8], args.rail_drive)
             self.assertEqual("ros", args.mode)
 
+    def test_the_hospital_presets_use_the_soft_rail_drive(self):
+        """병원은 `VERIFIED_RAIL_DRIVE` 다(작전 9/23). 굳은 (1e7, 1e5, 1e8) 이 틱을 늘렸다 —
+        회차 94f19fb-rail: `loop stall` 5줄 → 0줄, rtf 0.354 → 0.386, 보충·집기·내려놓기는 그대로 통과."""
+        for preset in ("hospital", "hospital-full"):
+            args = STAGE.parse_args(["--preset", preset])
+            self.assertEqual(STAGE.VERIFIED_RAIL_DRIVE, args.rail_drive, preset)
+        # 빈월드·조제실은 그대로다 — 이 카드는 병원만 건드린다.
+        for preset in ("demo-ros-refill-v2", "emptyworld-loop", "hospital-v2"):
+            self.assertEqual([1e7, 1e5, 1e8], STAGE.parse_args(["--preset", preset]).rail_drive, preset)
+
+    def test_the_rail_follow_warning_has_a_default(self):
+        """레일이 명령을 얼마나 따라가는지 재는 줄. 부드러운 드라이브의 대가를 본다(9/23 까지 미측정)."""
+        self.assertEqual(0.02, STAGE.parse_args([]).rail_follow_warn_m)
+        self.assertEqual(0.05, STAGE.parse_args(["--rail-follow-warn-m", "0.05"]).rail_follow_warn_m)
+
     def test_presets_only_name_real_arguments(self):
         known = set(vars(STAGE.parse_args([])))
         for name, values in STAGE.PRESETS.items():
@@ -859,7 +874,10 @@ class TimelineStopContextTest(unittest.TestCase):
         self.assertIn("timeline_stop_context timeline=", callback)
         self.assertIn("trace.dump()", callback)
         loop = source.split("        while a1_poll() and not stop_event.is_set()", 1)[1]
-        self.assertLess(loop.index("trace.next_tick("), loop.index("step_world()\n            updates += 1"))
+        self.assertLess(loop.index("trace.next_tick("), loop.index("step_world()"))
+        # 긴 틱은 그 틱의 호출과 함께 남긴다(최적화 9/23: joint_states 공백 추적).
+        self.assertLess(loop.index("step_world()"), loop.index("loop stall wall_s="))
+        self.assertIn("recent_calls={trace.dump()}", loop)
 
 
 class RosRefillTest(unittest.TestCase):

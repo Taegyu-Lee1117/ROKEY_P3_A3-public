@@ -5,6 +5,9 @@ TF 는 remap 하지 않는다. `/tf`, `/tf_static` 은 전역이고 Isaac·base_
 
 맵은 9/17 마스터에서 뽑는다. 경로는 `map` 인자다.
 `localization:=odom` 이면 AMCL 을 띄우지 않는다(map -> odom 은 navigation.launch 의 dock_origin_tf 가 낸다).
+
+`speed_governor` 도 이 묶음 안에서 돈다. 지역 코스트맵의 여유로 `controller_server` 의 속도 제한을 낸다 —
+최고 속도를 1.0 m/s 로 올린 대신 가까운 곳에서 50 % 로 줄이는 쪽이 짝이다(#526 을 #547 로 되돌린 이유).
 """
 
 import os
@@ -77,6 +80,12 @@ def generate_launch_description():
         lifecycle_manager('lifecycle_manager_localization', LOCALIZATION_NODES, condition=IfCondition(with_amcl)),
         lifecycle_manager('lifecycle_manager_localization', MAP_ONLY_NODES, condition=UnlessCondition(with_amcl)),
         nav2_node('nav2_controller', 'controller_server', 'controller_server'),
+        # 속도 제한(재범 9/23: 넓은 복도에서 빠르게, 가까운 데서만 0.5). controller_server 와 **같은
+        # 네임스페이스**여야 `local_costmap/costmap` 과 `speed_limit` 이 맞는다. Nav2 lifecycle 이
+        # 아니라 그냥 노드다 — 없으면 제한이 안 오고 nav2_params 의 최고 속도가 그대로 쓰인다.
+        Node(package='rokey_p3_navigation', executable='speed_governor', name='speed_governor',
+             output='screen', parameters=[parameters],
+             arguments=['--ros-args', '--log-level', log_level]),
         nav2_node('nav2_planner', 'planner_server', 'planner_server'),
         nav2_node('nav2_behaviors', 'behavior_server', 'behavior_server'),
         nav2_node('nav2_bt_navigator', 'bt_navigator', 'bt_navigator'),

@@ -28,8 +28,9 @@ class HospitalReachTests(unittest.TestCase):
     def setUpClass(cls):
         import yaml
         from p3sim import amr_base
+        from p3sim import hospital_nav as hn
         from rokey_p3_manipulation import ur5_kinematics as kin
-        cls.kin, cls.amr = kin, amr_base
+        cls.kin, cls.amr, cls.nav = kin, amr_base, hn
         cls.params = yaml.safe_load(
             (ROOT/'src/rokey_p3_manipulation/config/ur5_arm.amr-combined.camera.yaml').read_text()
         )['/**']['ros__parameters']
@@ -53,9 +54,12 @@ class HospitalReachTests(unittest.TestCase):
 
     def targets(self):
         """(이름, 정차 자세, 흡착점 월드) — 집기 하나와 내려놓기 열이다."""
+        # 팔은 **검출된 봉투**를 노린다. 봉투는 `belt_end`(계약 프레임)가 아니라 그보다 0.12 m 안쪽,
+        # 탐침 02 가 잰 자리에 선다(`hospital_nav.A1_SETTLED_XY`). 9/23 회차가 여기서 깨졌다.
         load, belt = self.zones['load'], self.belt_end
+        settled = (*self.nav.A1_SETTLED_XY, belt['z'])
         yield ('load', (load['x'], load['y'], load['yaw']),
-               (belt['x'], belt['y'], belt['z'] + self.params['pouch_height_m']
+               (settled[0], settled[1], settled[2] + self.params['pouch_height_m']
                 + self.params['grasp_z_offset_m']))
         for name, zone in sorted(self.zones.items()):
             if name.startswith('bed_') and zone.get('cabinet'):
