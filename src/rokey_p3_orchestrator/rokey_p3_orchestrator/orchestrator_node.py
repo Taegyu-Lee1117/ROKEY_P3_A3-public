@@ -29,7 +29,7 @@ import yaml
 from action_msgs.msg import GoalStatus
 from ament_index_python.packages import get_package_share_directory
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
-from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.time import Time
@@ -38,9 +38,9 @@ from std_msgs.msg import Bool
 from rokey_p3_interfaces.action import Deliver, GoToZone, PickPouch, Refill, ScanTag
 from rokey_p3_interfaces.msg import (ArmClearance, BeltObservation, BeltState, DeliveryRequest, DispenserSlot,
                                      DispenserStatus, Event, OrderStatus, TagRead)
-from rokey_p3_interfaces.srv import Dispense, Reset
+from rokey_p3_interfaces.srv import CheckContainer, Dispense, Reset
 from rokey_p3_navigation.zones import is_zone_id
-from rokey_p3_orchestrator import order_pool, refill_planner, trip_fsm, wait_report
+from rokey_p3_orchestrator import order_pool, pharmacy_db, refill_planner, trip_fsm, wait_report
 from rokey_p3_orchestrator.dispenser_inventory import load_inventory
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos
 
@@ -221,6 +221,13 @@ class OrchestratorNode(Node):
             epoch=self._epoch,
             cancel_wait_s=float(self.get_parameter('cancel_wait_s').value))
 
+        # 약 DB(QR·DB·카메라 계약 2절). 기본 꺼짐. 켜면 보충 전 약통 확인 서비스를 낸다(계약 2.3).
+        self.declare_parameter('pharmacy_db', False)
+        self.declare_parameter('pharmacy_catalog_file', '')
+        self.declare_parameter('pharmacy_db_path', '')     # 비우면 메모리(run 이 끝나면 없어진다)
+        self.declare_parameter('pharmacy_today', '')       # 비우면 카탈로그의 today
+        self._db = self._open_pharmacy_db() if bool(self.get_parameter('pharmacy_db').value) else None
+
         group = ReentrantCallbackGroup()
         namespace = f'/{self._robot_id}'
         # 트립이 guard 로 멈춰 있을 때 5 s 마다 이유를 WARN 으로 남긴다(판정은 FSM 그대로, 로그만).
@@ -268,6 +275,12 @@ class OrchestratorNode(Node):
                      cancel_callback=lambda _: CancelResponse.REJECT,
                      execute_callback=self._execute_deliver, callback_group=group)
         self.create_service(Reset, '~/reset', self._on_reset, callback_group=group)
+        if self._db is not None:
+            # 팔이 Refill 을 돌리는 **도중에** 묻는다. orchestrator 는 Refill 결과를 콜백으로 받으므로
+            # (막고 기다리지 않는다) 되부름 교착은 없다. 그래도 이 서비스는 자기 그룹에서 돌게 해
+            # 긴 콜백 뒤에 줄 서지 않게 한다.
+            self.create_service(CheckContainer, '/orchestrator/check_container', self._on_check_container,
+                                callback_group=MutuallyExclusiveCallbackGroup())
 
         self.create_timer(0.1, self._tick, callback_group=group)
         self.create_timer(1.0, self._publish_dispenser, callback_group=group)
@@ -517,8 +530,43 @@ class OrchestratorNode(Node):
                 self.get_logger().warning(
                     f'{entry.action} goal {token} 의 종결이 cancel_wait_s 안에 안 왔다. goal 표에서 뺀다.')
 
+    def _open_pharmacy_db(self):
+        """시드 세 파일로 약 DB 를 연다. 시드가 틀리면 CatalogError 로 기동을 거부한다(계약 2.1)."""
+        catalog_path = self.get_parameter('pharmacy_catalog_file').value or share_config('pharmacy_catalog.yaml')
+        today = self.get_parameter('pharmacy_today').value or None
+        seed = pharmacy_db.build_seed(read_yaml(catalog_path), read_yaml(self._dispenser_path),
+                                      read_yaml(self._pool_path), today=today, require_dispenser_lots=False)
+        if seed['missing_lots']:
+            # 현장 재고 파일이 카탈로그와 다른 로트를 쓴다. 그 로트는 약통 표에 없고, 확인은 선반 약통(cn-)으로 한다.
+            self.get_logger().warning(f'재고 파일의 로트 중 카탈로그에 cn- ID 가 없는 것: {seed["missing_lots"]}')
+        if seed['unmatched_catalog']:
+            self.get_logger().warning(f'카탈로그 약통 중 재고 파일에 로트가 없어 뺀 것: {seed["unmatched_catalog"]}')
+        path = self.get_parameter('pharmacy_db_path').value or ':memory:'
+        db = pharmacy_db.PharmacyDb(path, seed)
+        self.get_logger().info(f'약 DB 열림: {path} today={db.today} catalog={catalog_path}')
+        return db
+
+    def _on_check_container(self, request, response):
+        """보충 전 약통 확인(계약 2.3). 거부 이유는 응답과 스캔 기록에 같이 남는다."""
+        with self._lock:
+            epoch = self._epoch
+        response.allowed, response.reason = self._db.check_container(
+            request.container_id, robot=request.robot_id or 'm0609', epoch=request.epoch, current_epoch=epoch,
+            cell_id=request.cell_id or None, stamp=self.get_clock().now().nanoseconds * 1e-9)
+        # 등급마다 호출 자리를 따로 둔다. rclpy 는 한 호출 자리에서 등급이 바뀌면 예외를 낸다
+        # (9/23 L3 957347a: 거부 뒤 허용에서 ValueError 로 서비스가 죽었다).
+        if response.allowed:
+            self.get_logger().info(f'약통 확인 {request.container_id!r} cell={request.cell_id} → 장착 허용 '
+                                   f'({response.reason})')
+        else:
+            self.get_logger().warning(f'약통 확인 {request.container_id!r} cell={request.cell_id} → 장착 거부 '
+                                      f'({response.reason})')
+        return response
+
     def _reload_stores(self):
         """/sim/reset 이 ok 한 뒤. 재고·선반을 파일 값으로, 요청·주문 사용 표를 비운다(계약 6절 3)."""
+        if self._db is not None:
+            self._db.reseed()                  # 약통·모듈·봉투 표만 되돌린다. 스캔 기록은 남긴다
         inventory = load_inventory(read_yaml(self._dispenser_path))
         self._fsm.inventory = inventory
         self._refill.inventory = inventory

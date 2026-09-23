@@ -31,6 +31,8 @@ KIND_TO_MSG = {
     qr_payload.KIND_PATIENT: TagRead.KIND_PATIENT,
     qr_payload.KIND_STATION: TagRead.KIND_STATION,
     qr_payload.KIND_POUCH: TagRead.KIND_POUCH,
+    qr_payload.KIND_CONTAINER: TagRead.KIND_CONTAINER,
+    qr_payload.KIND_MODULE: TagRead.KIND_MODULE,
 }
 
 QOS_RELIABLE = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,

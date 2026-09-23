@@ -1,4 +1,6 @@
 from rokey_p3_perception.qr_payload import (
+    KIND_CONTAINER,
+    KIND_MODULE,
     KIND_PATIENT,
     KIND_POUCH,
     KIND_STATION,
@@ -46,3 +48,14 @@ def test_order_id_format_is_the_contract_format():
     assert not is_order_id('ord-1')
     assert not is_order_id('order-0001')
     assert not is_order_id('')
+
+
+def test_container_and_module_ids_keep_the_prefix():
+    # QR·DB·카메라 계약 1절: 약통·모듈은 QR 내용 전체가 DB 키다.
+    assert parse_tag('cn-0101') == (KIND_CONTAINER, 'cn-0101')
+    assert parse_tag('md-0001') == (KIND_MODULE, 'md-0001')
+
+
+def test_container_and_module_need_four_digits():
+    for payload in ('cn-1', 'cn-01010', 'cn-abcd', 'md-', 'md-12'):
+        assert parse_tag(payload) == (None, None), payload

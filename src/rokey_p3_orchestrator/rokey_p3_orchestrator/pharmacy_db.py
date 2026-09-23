@@ -13,6 +13,7 @@
 
 import re
 import sqlite3
+import threading
 from datetime import date
 
 from rokey_p3_orchestrator import order_pool
@@ -134,8 +135,15 @@ def _dispenser_lots(dispenser):
     return lots
 
 
-def build_seed(catalog, dispenser, pool, today=None):
-    """세 시드를 읽어 표에 넣을 행으로 바꾼다. 규칙을 어기면 CatalogError. DB 를 건드리지 않는다."""
+def build_seed(catalog, dispenser, pool, today=None, require_dispenser_lots=True):
+    """세 시드를 읽어 표에 넣을 행으로 바꾼다. 규칙을 어기면 CatalogError. DB 를 건드리지 않는다.
+
+    `require_dispenser_lots=False` 면 재고 파일과 카탈로그의 로트가 어긋나도 받는다. 현장 재고 파일
+    (시연용 dispenser_refill.yaml 등)이 카탈로그와 다른 로트를 쓸 때 노드가 쓴다.
+    - 재고 파일의 로트에 cn- ID 가 없으면: 그 로트는 약통 표에 없다(`missing_lots`).
+    - 카탈로그가 재고 파일에 없는 로트를 **이름만** 가리키면(약품·유통기한 등을 안 적은 줄): 그 줄을 건너뛴다
+      (`unmatched_catalog`). 제 값을 다 적은 줄(선반 약통·회수품)은 그대로 들어간다.
+    """
     if not isinstance(catalog, dict):
         raise CatalogError('카탈로그 최상위는 mapping 이어야 한다')
     today = _iso_date(today if today is not None else catalog.get('today'), 'today')
@@ -158,6 +166,7 @@ def build_seed(catalog, dispenser, pool, today=None):
         raise CatalogError(f'dispenser.yaml 의 약품이 drugs 에 없다: {unknown_items}')
 
     container_rows = []
+    unmatched = []
     seen_ids, seen_lots = set(), set()
     items_of = {}
     for row in _rows(catalog, 'containers'):
@@ -180,6 +189,9 @@ def build_seed(catalog, dispenser, pool, today=None):
                                    f'(status 는 recalled 만 적을 수 있다)')
             item_id, expiry, count, location = lots[lot_id]
             status = row.get('status') or (STATUS_IN_USE if location.startswith('slot_') else STATUS_STANDBY)
+        elif not require_dispenser_lots and not any(field in row for field in _CONTAINER_OWN):
+            unmatched.append(container_id)          # 재고 파일 로트를 가리키던 줄. 현장 재고 파일에는 그 로트가 없다
+            continue
         else:
             missing = [field for field in _CONTAINER_OWN if field not in row]
             if missing:
@@ -197,7 +209,7 @@ def build_seed(catalog, dispenser, pool, today=None):
         items_of[container_id] = item_id
         container_rows.append((container_id, item_id, lot_id, expiry, count, location, status, received))
     missing_lots = sorted(set(lots) - seen_lots)
-    if missing_lots:
+    if missing_lots and require_dispenser_lots:
         raise CatalogError(f'dispenser.yaml 의 로트에 cn- ID 가 없다: {missing_lots}')
 
     module_rows = []
@@ -214,6 +226,8 @@ def build_seed(catalog, dispenser, pool, today=None):
         source = row.get('source_container')
         if source is not None and source not in seen_ids:
             raise CatalogError(f'{module_id}: 모르는 약통 {source!r}')
+        if source in unmatched:
+            source = None                         # 현장 재고 파일에서 빠진 약통이다. 출처 연결만 비운다
         if source is not None and items_of[source] != row['item_id']:
             raise CatalogError(f'{module_id}: 약품 {row["item_id"]} 와 출처 약통 {source} 의 약품 '
                                f'{items_of[source]} 가 다르다')
@@ -233,7 +247,7 @@ def build_seed(catalog, dispenser, pool, today=None):
                            int(order.mode == 'urgent'), None, None, None, None, None, None))
 
     return {'today': today, 'drug': drug_rows, 'container': container_rows, 'module': module_rows,
-            'pouch': pouch_rows}
+            'pouch': pouch_rows, 'missing_lots': missing_lots, 'unmatched_catalog': unmatched}
 
 
 class PharmacyDb:
@@ -243,7 +257,9 @@ class PharmacyDb:
         self.path = path
         self._seed = seed
         self.today = seed['today']
-        self._db = sqlite3.connect(path)
+        # 노드는 MultiThreadedExecutor 에서 서비스·리셋이 다른 스레드로 온다. 연결 하나를 잠금으로 나눠 쓴다.
+        self._lock = threading.RLock()
+        self._db = sqlite3.connect(path, check_same_thread=False)
         self._db.row_factory = sqlite3.Row
         self._db.execute('PRAGMA foreign_keys = ON')
         self._db.executescript(SCHEMA)
@@ -265,11 +281,39 @@ class PharmacyDb:
 
     def reseed(self):
         """리셋(계약 6절 3). 약통·모듈·봉투를 시드로 되돌린다. 스캔 기록은 남긴다."""
-        with self._db:
+        with self._lock, self._db:
             self._fill()
 
+    def check_container(self, container_id, robot, epoch, current_epoch, cell_id=None, stamp=None):
+        """보충 전 장착 여부(계약 2.3, `CheckContainer`). (허용, 이유). 스캔은 결과와 함께 한 줄 남긴다.
+
+        - 다른 epoch 의 요청은 거부한다(`stale_epoch`). 기록은 남긴다.
+        - 약통 QR 형식이 아니면 `bad_format`, DB 에 없으면 `unknown_id`, 만료·회수면 그 이유다.
+        """
+        text = (container_id or '').strip()
+        with self._lock:
+            kind, _key = classify(text)
+            if kind != KIND_CONTAINER:
+                reason = SCAN_BAD_FORMAT
+                self._insert_scan(robot, cell_id, stamp, epoch, text, kind, None, reason)
+                return False, reason
+            if int(epoch) != int(current_epoch):
+                self._insert_scan(robot, cell_id, stamp, epoch, text, kind, None, 'stale_epoch')
+                return False, 'stale_epoch'
+            allowed, reason = self.can_mount(text)
+            self.record_scan(text, robot=robot, epoch=epoch, zone_id=cell_id, stamp=stamp)
+            return allowed, reason
+
+    def _insert_scan(self, robot, zone_id, stamp, epoch, payload, kind, expected, result):
+        with self._db:
+            self._db.execute(
+                'INSERT INTO scan (robot, zone_id, stamp, epoch, payload, kind, expected, result) '
+                'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                (robot, zone_id, stamp, int(epoch), payload, kind, expected, result))
+
     def _one(self, sql, key):
-        row = self._db.execute(sql, (key,)).fetchone()
+        with self._lock:
+            row = self._db.execute(sql, (key,)).fetchone()
         return dict(row) if row else None
 
     def drug(self, item_id):
@@ -327,27 +371,26 @@ class PharmacyDb:
             result = SCAN_RECALLED if self.can_mount(text)[1] == STATUS_RECALLED else SCAN_EXPIRED
         else:
             result = SCAN_OK
-        with self._db:
-            self._db.execute(
-                'INSERT INTO scan (robot, zone_id, stamp, epoch, payload, kind, expected, result) '
-                'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-                (robot, zone_id, stamp, int(epoch), text, kind, expected, result))
+        with self._lock:
+            self._insert_scan(robot, zone_id, stamp, epoch, text, kind, expected, result)
         return result
 
     def scans(self, epoch=None):
         sql, args = 'SELECT * FROM scan', ()
         if epoch is not None:
             sql, args = sql + ' WHERE epoch = ?', (int(epoch),)
-        return [dict(row) for row in self._db.execute(sql + ' ORDER BY seq', args)]
+        with self._lock:
+            return [dict(row) for row in self._db.execute(sql + ' ORDER BY seq', args)]
 
     def add_pouch_status(self, order_id, status, epoch, stamp=None):
         """봉투 상태 이력 한 줄. 모르는 봉투면 CatalogError."""
         if self.pouch(order_id) is None:
             raise CatalogError(f'{order_id}: 모르는 봉투다')
-        with self._db:
+        with self._lock, self._db:
             self._db.execute('INSERT INTO pouch_status (order_id, status, stamp, epoch) VALUES (?, ?, ?, ?)',
                              (order_id, status, stamp, int(epoch)))
 
     def pouch_history(self, order_id):
-        return [dict(row) for row in self._db.execute(
-            'SELECT * FROM pouch_status WHERE order_id = ? ORDER BY seq', (order_id,))]
+        with self._lock:
+            return [dict(row) for row in self._db.execute(
+                'SELECT * FROM pouch_status WHERE order_id = ? ORDER BY seq', (order_id,))]

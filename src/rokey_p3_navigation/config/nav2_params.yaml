@@ -88,16 +88,14 @@ controller_server:
       yaw_goal_tolerance: 0.2
     FollowPath:
       plugin: "dwb_core::DWBLocalPlanner"
-      # 전방향 베이스라 vy 도 뽑는다. 가속도는 test_amr 구성과 같다.
-      # 속도는 0.5 → 1.0 m/s(재범 9/23 "AMR 합본이 너무 느리다"). Ridgeback 제조사 최고 1.1 m/s 아래로 잡았다.
-      # 이 장면에서 실제로 그 속도가 나는지는 L3 에서 odom 으로 잰다(미확인). 가속 상한은 그대로 둔다(상판 봉투).
-      min_vel_x: -1.0
-      max_vel_x: 1.0
-      min_vel_y: -1.0
-      max_vel_y: 1.0
-      max_vel_theta: 1.5
+      # 전방향 베이스라 vy 도 뽑는다. 속도·가속도는 test_amr 구성과 같다.
+      min_vel_x: -0.5
+      max_vel_x: 0.5
+      min_vel_y: -0.5
+      max_vel_y: 0.5
+      max_vel_theta: 1.0
       min_speed_xy: 0.0
-      max_speed_xy: 1.0
+      max_speed_xy: 0.5
       min_speed_theta: 0.0
       acc_lim_x: 1.0
       acc_lim_y: 1.0
@@ -161,8 +159,9 @@ local_costmap:
           obstacle_min_range: 0.0
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
+        # 로컬은 조금만 넓힌다: 고정물 옆 정차는 추종기가 맡지만(넘김 0.5 m) 접근점 근처에서 DWB 가 비용에 막히지 않게.
         cost_scaling_factor: 3.0
-        inflation_radius: 0.65
+        inflation_radius: 0.9
       always_send_full_costmap: true
 
 global_costmap:
@@ -196,8 +195,11 @@ global_costmap:
           obstacle_min_range: 0.0
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        cost_scaling_factor: 3.0
-        inflation_radius: 0.65
+        # 복도 가운데로 가게 한다(재범 9/23 "복도가 넓은데 굉장히 좁게 감"). 반경 0.65 에서는 벽에서 0.65 m 너머 비용이
+        # 0 이라 NavFn 이 "벽에서 0.65 m 떨어진 가장 짧은 선"을 골랐고, 모퉁이에서 대각선(0.71 m)이 몰딩·탁자를 쓸었다
+        # (병원 694ac9b 회차, #240). 반경을 넓히고 기울기를 완만하게 해 넓은 곳에서는 가운데가 싸다.
+        cost_scaling_factor: 1.0
+        inflation_radius: 1.5
       always_send_full_costmap: true
 
 behavior_server:

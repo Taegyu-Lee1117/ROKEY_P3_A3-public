@@ -10,7 +10,7 @@
   - 파라미터: `detector` (`yolo` 또는 `color` 폴백), `yolo_weights`, `yolo_confidence`, `yolo_allowed_classes`, `yolo_fallback_to_color`,
     `qr_min_size_px`, `pouch_width_m`, `pouch_distance_m`, `color_saturation_max`,
     `color_value_min`, `min_area_px`, `pouch_from_qr`
-- 순수 로직: `qr_payload.py` — QR 내용 → (종류, ID). 접두는 `pt-` 환자, `st-` 스테이션, `ord-` 봉투.
+- 순수 로직: `qr_payload.py` — QR 내용 → (종류, ID). 접두는 `pt-` 환자, `st-` 스테이션, `ord-` 봉투, `cn-` 약통, `md-` 모듈(사각 알약통). 약통·모듈은 `cn-0000`·`md-0000` 형식만 받는다.
   봉투는 QR 내용 전체가 주문 ID 이고 환자·스테이션은 접두 뒤가 ID 다 (계약 7절).
 - 순수 로직: `pouch_geometry.py` — 픽셀·깊이 → optical 프레임 위치와 z 축 회전. REP 103.
 - 순수 로직: `plane_projection.py`(#271) — 픽셀 광선과 지지 평면(벨트 상판·상판 칸 바닥·보관함 바닥)의 교차.

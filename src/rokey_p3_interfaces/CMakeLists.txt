@@ -28,6 +28,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/DockingState.msg"
   "srv/Dispense.srv"
   "srv/Reset.srv"
+  "srv/CheckContainer.srv"
   "action/Deliver.action"
   "action/PickPouch.action"
   "action/Refill.action"

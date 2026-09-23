@@ -49,10 +49,12 @@ from rclpy.executors import MultiThreadedExecutor, SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rokey_p3_interfaces.action import Refill
-from rokey_p3_interfaces.msg import Event
+from rokey_p3_interfaces.msg import Event, TagRead
+from rokey_p3_interfaces.srv import CheckContainer
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool, String
 
+from rokey_p3_manipulation import container_gate as gate
 from rokey_p3_manipulation import refill_sequence as seq
 from rokey_p3_manipulation.reset_fence import ResetFence
 from rokey_p3_manipulation.arm_node import (
@@ -206,6 +208,13 @@ class M0609ArmNode(Node):
         self.declare_parameter('v2_rail_select', 'first_feasible')
         self.declare_parameter('v2_max_skips', 3)             # goal 하나에서 건너뛸 수 있는 칸 수
         self.declare_parameter('v2_collision_file', '')       # 빈 값 = 이 패키지 config/m0609_collision.yaml
+        # 보충 전 약통 확인(QR·DB·카메라 계약 2.3). 기본 끔. 켜면 잡기 직전(grasp_pose 도착 뒤) 손 카메라의 약통 QR 을
+        # 읽고 /orchestrator/check_container 에 묻는다. 못 읽음·시한 초과·거부면 닫지 않고 success=false 로 끝낸다.
+        # 가드 모듈 경로(v2_guarded_module_path 의 module 칸)는 이 확인을 거치지 않는다(다음 PR).
+        self.declare_parameter('container_check', False)
+        self.declare_parameter('container_tag_topic', '/m0609/hand_camera/tag_reads')
+        self.declare_parameter('container_read_timeout_s', 2.0)    # sim. 도착 뒤 판독을 기다리는 시간
+        self.declare_parameter('container_check_timeout_s', 2.0)   # wall. 서비스 시한(계약 2.3)
         # 지원 환경에서 기본 활성화한다. 기존 wall-clock/open-loop 실행과 명시적 덮어쓰기는 유지한다.
         self.declare_parameter('v2_guarded_module_path',
                                int(self.get_parameter('scene_version').value) == 2
@@ -322,6 +331,21 @@ class M0609ArmNode(Node):
                                        QOS_HEARTBEAT, callback_group=group)
         self.create_subscription(Event, '/events', self._on_event, QOS_LATCHED_EVENTS,
                                  callback_group=self._callbacks)
+        self._container_check = bool(self.get_parameter('container_check').value)
+        self._container_read_timeout = float(self.get_parameter('container_read_timeout_s').value)
+        self._container_check_timeout = float(self.get_parameter('container_check_timeout_s').value)
+        self._container_reads = []          # 최근 약통 판독(gate.Read). 콜백 스레드가 채운다
+        self._refused_cells = gate.RefusedCells()
+        self._read_container = ''           # 이번 보충에서 읽고 허용된 약통 ID. 결과 lot_id 에 싣는다(기록용)
+        self._check_client = None
+        if self._container_check:
+            self.create_subscription(TagRead, self.get_parameter('container_tag_topic').value,
+                                     self._on_tag_read, QOS_RELIABLE, callback_group=self._callbacks)
+            self._check_client = self.create_client(CheckContainer, '/orchestrator/check_container',
+                                                    callback_group=self._callbacks)
+            self.get_logger().info(f'약통 확인 켬: 판독 {self.get_parameter("container_tag_topic").value}, '
+                                   f'판독 대기 {self._container_read_timeout} s sim, 서비스 시한 '
+                                   f'{self._container_check_timeout} s')
         self._rail_command_pub = None
         if self._rail_teach is not None:
             # 계약 v1 밖. 조제실 스테이지가 제안한 이름이다(Simu 9/18 표, QoS 는 팔 토픽과 같다).
@@ -580,6 +604,51 @@ class M0609ArmNode(Node):
         if first and msg.data:
             # 쥔 채 종료(#113) 뒤 재기동일 수 있다. 자동으로 열면 쥔 물체를 떨어뜨리므로 열지 않는다.
             self.get_logger().warn('쥔 채 시작했다(gripper/holding=true). 다음 보충은 그리퍼를 열고 시작한다.')
+
+    def _on_tag_read(self, msg):
+        """약통 QR 판독만 남긴다(최근 20개)."""
+        if msg.kind != TagRead.KIND_CONTAINER or msg.status != TagRead.STATUS_OK:
+            return
+        stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        with self._lock:
+            self._container_reads = (self._container_reads + [gate.Read(stamp, msg.tag_id)])[-20:]
+
+    def _check_container(self, goal_handle, deadline, cancelled):
+        """잡기 직전 약통 확인(계약 2.3). 허용이면 None, 아니면 (status, detail, lot_id). 거부 칸은 기억한다."""
+        cell = (self._v2_done or {}).get('cell', '')
+        arrived = self.sim_now()
+        read = None
+        while read is None:
+            with self._lock:
+                read = gate.latest_read(self._container_reads, arrived)
+            if read is not None or self.sim_now() >= arrived + self._container_read_timeout:
+                break
+            if cancelled():
+                return self._stopped(goal_handle, deadline, 'container_check: 판독 중 중단')
+            if not self.wait(0.05, cancelled):
+                return self._stopped(goal_handle, deadline, 'container_check: 판독 중 중단')
+        answer = None
+        if read is not None and self._check_client.wait_for_service(timeout_sec=self._container_check_timeout):
+            with self._lock:
+                epoch = self._epoch
+            future = self._check_client.call_async(CheckContainer.Request(
+                container_id=read.tag_id, robot_id='m0609', cell_id=cell, epoch=epoch))
+            done = threading.Event()
+            future.add_done_callback(lambda _future: done.set())
+            if done.wait(self._container_check_timeout) and future.result() is not None:
+                response = future.result()
+                answer = (response.allowed, response.reason)
+        allowed, reason, container_id = gate.decide(read, answer)
+        if allowed:
+            self._read_container = container_id
+            self.get_logger().info(f'약통 확인: {container_id} cell={cell} 장착 허용')
+            return None
+        with self._lock:
+            epoch = self._epoch
+        self._refused_cells.add(epoch, cell)
+        detail = f'container_refused {container_id or "-"} cell={cell} reason={reason}'
+        self.get_logger().warn(f'약통 확인: {detail}. 잡지 않고 끝낸다. 이 칸은 epoch {epoch} 에서 다시 안 고른다.')
+        return STATUS_FAILED, detail, container_id
 
     def _on_event(self, msg):
         """epoch 는 orchestrator 만 발급한다. 본 것 중 가장 큰 값을 따른다(계약 4절)."""
@@ -1331,6 +1400,7 @@ class M0609ArmNode(Node):
     def _run_refill(self, goal_handle, generation=None):
         """한 번의 보충. 반환은 (status, detail, lot_id)."""
         self._phase_marks = []
+        self._read_container = ''
         goal = goal_handle.request
         deadline = self.sim_now() + self._refill_timeout
         generation = self.generation() if generation is None else generation
@@ -1352,7 +1422,8 @@ class M0609ArmNode(Node):
             return failure
 
         # lot 은 지어내지 않는다. goal 에 lot 이 있으면 그대로 되돌리고 없으면 빈 값이다(계약 2.1절 끝).
-        lot_id = str(getattr(goal, 'lot_id', '') or '')
+        # 약통 확인을 켰으면 읽고 허용된 약통 ID 를 싣는다(계약 2.3, 기록용).
+        lot_id = str(getattr(goal, 'lot_id', '') or '') or getattr(self, '_read_container', '')
         detail = f'{goal.item_id} slot {letter}' + (f' lot {lot_id}' if lot_id else '')
         if self._scene_v2 and self._v2_done is not None:
             # 장면 v2: compact JSON 한 줄(작전 9/18 결정, 계약 2.6절: detail 은 판정에 안 쓰는 메모).
@@ -1411,7 +1482,11 @@ class M0609ArmNode(Node):
         with self._v2_cache_lock:
             known_bad = [c.cell_id for c in scene.cells
                          if (entry := self._v2_cache.get(scene, c)) is not None and entry.steps is None]
-        skipped = list(known_bad)
+        with self._lock:
+            epoch = self._epoch
+        refused_cells = getattr(self, '_refused_cells', None)
+        refused = [c for c in (refused_cells.of(epoch) if refused_cells else []) if c not in known_bad]
+        skipped = list(known_bad) + refused
         for _ in range(self._v2_max_skips + 1):
             if cancelled():
                 return self._stopped(goal_handle, deadline, 'plan: 시작 전 중단')
@@ -1505,6 +1580,11 @@ class M0609ArmNode(Node):
             if cancelled():
                 # 그리퍼만 바꾸는 단계(grasp·release)는 이동이 없어 취소를 못 본다. 닫기 전에 멈춘다.
                 return self._stopped(goal_handle, deadline, f'{step.phase}: 시작 전 중단')
+            if getattr(self, '_container_check', False) and step.gripper == seq.GRIP_CLOSE and self._scene_v2:
+                # 잡기 직전(grasp_pose 도착 뒤). 거부면 닫지 않고 끝낸다(계약 2.3).
+                failure = self._check_container(goal_handle, deadline, cancelled)
+                if failure is not None:
+                    return failure
             self._publish_feedback(goal_handle, step.phase)
             if step.rail is not None:
                 if not self.move_rail_to(step.rail, safe, cancelled):

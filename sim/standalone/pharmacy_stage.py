@@ -90,6 +90,9 @@ DEFAULT_POUCH_SIZE = (0.10, 0.07, 0.01)
 # from the runbook (9/21). Geometry is left at the defaults verified on 9/17 master02 with f796210 (refill 3/3);
 # rail_drive is pinned to the f796210 value because the stronger default of 2b846f2 has not run in Isaac yet.
 VERIFIED_RAIL_DRIVE = [1e5, 1e4, 5e4]
+#: 병원 주행에서 끄는 복도 카트(씬 기준 상대 경로). 지도 생성의 --skip 과 같은 프림이다.
+HOSPITAL_CORRIDOR_CART = "Environment/hospital/SM_SupplyCart_02a_28"
+
 PRESETS = {
     # Adapter demo: JSON topics for the adapter, refills on the same screen, stand-in pick as a fallback for
     # pick_notice.
@@ -124,11 +127,15 @@ PRESETS = {
     # 병원 주행 v0(9/23 작전): 병원 씬(hospital_navigationv1)을 world 그대로(원점 0) 깔고 우리 방·상자는 만들지
     # 않는다(--no-room). 씬에 박힌 합본 로봇은 끄고 AMR 합본(--amr --amr-combined <경로>)을 --amr-start 에 세운다.
     # 루트의 병상 여섯도 싣는다. zones·routes 는 config/{zones,routes}.hospital.yaml. --base-usd 는 사이트 값이다.
+    # 복도 x≈12 의 약품 카트는 뺀다: 카트(y 4.28–5.00)와 벽 사이가 약 1.2 m 라 Nav2 footprint(0.9 m)가
+    # 양옆 0.15 m 로 지나간다. 9/23 main 녹화 회차(rtf 0.54)에서 dock_3 → bed_b1 이 여기서 "No valid trajectories"
+    # 로 abort 됐다(#240). 지도·zones·routes 도 이 카트를 빼고 만든다(HOSPITAL_CORRIDOR_CART 는 그 단일 출처).
     # 씬의 `Graph`(박힌 로봇용 ROS 그래프 — 네임스페이스 없는 scan·odom·tf·카메라)와 `gripper`(박힌 로봇 손목에 붙은
     # 흡착 그리퍼 payload)도 끈다. 로봇을 끄면 둘 다 주인 없이 돈다(#523 검토 9/23). 씬에 없으면 missing 으로 적힌다.
     "hospital-nav": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 0.0,
                      "scene": "v2", "view": "overview", "no_room": True, "amr": True,
-                     "pharmacy_origin": [0.0, 0.0, 0.0, 0.0], "base_deactivate": ["ridgeback_ur5", "Graph", "gripper"],
+                     "pharmacy_origin": [0.0, 0.0, 0.0, 0.0], "base_deactivate": ["ridgeback_ur5", "Graph", "gripper",
+                                                                               HOSPITAL_CORRIDOR_CART],
                      "base_root_prims": True},
     # 병원 전체(재범 결정 9/23, #527): 웹 주문 → (필요하면 M0609 보충) → 조제기 → 봉투가 **씬의 컨베이어**를 타고
     # 창구 A1 끝 롤러(ConveyorTrack_02/Rollers_01)까지 → dock_1 의 AMR 합본이 롤러 끝에서 집는다 → 병상 → 보관함 →

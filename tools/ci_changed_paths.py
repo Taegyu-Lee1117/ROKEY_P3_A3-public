@@ -35,6 +35,9 @@ colcon 이 읽지 않는 경로:
 - `tools/`: bringup L2(test_reset_barrier_loop)가 `tools/aggregate_runs.py` 를 읽는다.
 - `experiments/`: 같은 테스트가 `experiments/protocols/pharmacy-lap-pilot-v1.json` 을 읽는다.
 - `schemas/`: `aggregate_runs.py` 가 `tools/evidence.py` 로 run schema 를 읽는다.
+- `sim/standalone/p3sim/` 의 bridge·belt 와 belt 가 import 하는 conveyor_end: bringup L2(test_isaac_adapter)가
+  스테이지 상수를 코드끼리 맞대려고 읽는다. 9/23 #549 가 belt 에 상대 import 를 넣었는데
+  colcon 을 건너뛰어 main 이 깨졌다.
 - 그 밖(`src/`, `config/`, `evidence/`, `.github/workflows/`, 위에 없는 루트 파일)은 판단 없이 태운다.
 """
 
@@ -65,9 +68,14 @@ LINT_PATH = re.compile(
     r'|^src/|^sim/|^web/|^tests/|^tools/')
 
 
+# sim/ 아래지만 colcon 시험이 읽는 파일(위 docstring).
+READ_BY_COLCON = re.compile(r'^sim/standalone/p3sim/(bridge|belt|conveyor_end)\.py$')
+
+
 def needs_colcon(paths):
     """바뀐 경로 목록 중 colcon 이 읽을 수 있는 것이 하나라도 있으면 True."""
-    return any(not NOT_COLCON.search(path) for path in (p.strip() for p in paths) if path)
+    return any(READ_BY_COLCON.search(path) or not NOT_COLCON.search(path)
+               for path in (p.strip() for p in paths) if path)
 
 
 def needs_sim(paths):
