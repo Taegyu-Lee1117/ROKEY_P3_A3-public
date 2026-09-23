@@ -209,6 +209,17 @@ def test_check_container_answers_and_records_one_scan(db):
     assert rows[0]['zone_id'] == 'floor_right/r0c0'
 
 
+def test_epoch_zero_means_not_seen_yet_and_is_taken_as_current(db):
+    """회차33(5a51804): 팔은 epoch 0 으로 시작해 /events 를 받아야 올린다. 기동 직후 첫 확인이 0 이면 받는다.
+
+    다른 epoch(리셋 전 요청)는 여전히 stale_epoch 다 — /sim/reset 요청과 같은 규칙(0 또는 현재).
+    """
+    assert db.check_container('cn-0105', robot='m0609', epoch=0, current_epoch=1) == (True, 'ok')
+    assert db.check_container('cn-0106', robot='m0609', epoch=0, current_epoch=1) == (False, 'expired')
+    assert db.check_container('cn-0105', robot='m0609', epoch=1, current_epoch=2) == (False, 'stale_epoch')
+    assert db.check_container('cn-0105', robot='m0609', epoch=3, current_epoch=2) == (False, 'stale_epoch')
+
+
 def test_db_can_be_used_from_another_thread(db):
     """노드는 MultiThreadedExecutor 라 서비스가 DB 를 만든 스레드가 아닌 곳에서 온다."""
     import threading
