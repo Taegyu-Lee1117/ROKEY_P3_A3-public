@@ -125,6 +125,8 @@ ruff check .          # pipx install ruff==0.15.8
 
 ### 6. 아직 없는 것
 
+- **병원 전 구간 한 바퀴는 [병원 한 바퀴 런카드](docs/runbooks/hospital-full.md)를 따른다.** 새 PC 면 그 0절부터 한다
+  (빌드·웹 venv·자산 자리·화면·브라우저). 지금 골든 SHA 와 판정선도 그 문서 3.2 절에 있다.
 - **Isaac Sim 실행 절차는 이 README 에 없다.** 실행 스크립트(`sim/standalone/`)와 preset 은 [`sim/README.md`](sim/README.md), `master02` 에서 실제로 친 명령은 [runbook](docs/runbooks/)과 [실습 기록](docs/practice/README.md)에 있다. Isaac Sim 은 ROS 를 source 하지 않은 별도 터미널에서 띄운다.
 - **여러 PC 에 노드를 나눠 띄우는 절차: 아직 없음.** 통신 준비는 [ROS 2 유선 폐쇄망 구성](docs/setup/ros2-wired-network.md), 호스트 배치 초안은 [계약 1절](docs/architecture/delivery-contract-v1.md#1-노드와-배치).
 

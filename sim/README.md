@@ -25,6 +25,10 @@ Isaac Collect Asset 이 복사한 NVIDIA 자산은 저장소에 넣지 않는다
 [`hospital-custom-assets-20260918.zip`](https://github.com/jaebeom/ROKEY_P3_A3/releases/download/assets/hospital-20260918/hospital-custom-assets-20260918.zip)에서
 ZIP 을 각 PC의 `sim/outputs/hospital-custom-assets-20260918.zip` 에 둔다.
 `hospital_main.py` 가 무시 대상인 `sim/outputs/hospital_runtime/` 아래에 자동으로 푼다.
+**`pharmacy_stage.py`(병원 한 바퀴, [런카드](../docs/runbooks/hospital-full.md))는 그 자리를 보지 않는다.**
+`scenes/hospital_navigationv1.usda` 는 조제기를 `../material/etc/…` 로 찾으므로 ZIP 의 `material/` 을
+`sim/material/` 에 둔다(`sim/material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd`). 틀리면 조제기가
+빠진 채 기동한다(마클1 새 clone 회차32).
 ZIP 은 브랜치에 중복으로 넣지 않는다.
 해시는 [`scenes/hospital_assets.sha256`](scenes/hospital_assets.sha256)에 있다.
 

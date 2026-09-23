@@ -5,6 +5,45 @@
 마스터에서 도는 병원 회차는 **창 모드 전 구간 한 바퀴 하나**다(재범 9/23). 기동만·보충만 같은 부분 회차는 돌리지
 않는다. 확인이 필요하면 오프라인(usd-core·단위 시험)으로 하고 Isaac 은 한 바퀴 안에서 본다.
 
+## 0. 새 PC 에서 처음 (한 번만)
+
+README 와 이 문서만 보고 새 clone 에서 한 바퀴를 돈 첫 시도가 주문 전에 멈췄다(마클1 회차32, 5a51804, #240).
+그때 막힌 줄을 여기 순서대로 푼다. 이미 도는 PC 는 건너뛴다.
+
+1. **빌드.** 저장소 루트에서 `colcon build`. `P3_INSTALL` 기본이 `$REPO/install` 이다.
+2. **웹 백엔드 venv.** `demo_v2.sh` 는 `web/backend/.venv/bin/python` 으로 웹을 띄운다(`P3_WEB_PY`). 없으면 만든다.
+   `--system-site-packages` 가 빠지면 venv 안에서 `rclpy` 가 안 보여 실물 모드가 죽는다([web/backend/README](../../web/backend/README.md)).
+
+   ```bash
+   cd web/backend && python3 -m venv --system-site-packages .venv && . .venv/bin/activate \
+     && pip install -r requirements.txt && deactivate && cd -
+   ```
+
+3. **조제기(DPB-80) 자산.** 병원 씬은 조제기를 `sim/material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd`
+   에서 찾는다(`hospital_navigationv1.usda` 의 `../material/etc/…`). 팀 자산 ZIP 을 받아 **그 경로에** 풀어 둔다.
+   `sim/README.md` 의 "ZIP 을 `sim/outputs/` 에 두면 `hospital_main.py` 가 푼다" 는 **다른 실행 경로**(`hospital_main.py`)의
+   이야기다 — 이 런카드(`pharmacy_stage.py`)는 그 자리를 보지 않는다. 경로가 틀리면 조제기가 빠진 채 기동한다.
+   ZIP 받는 곳은 `sim/README.md` 의 링크다. 그 release 는 비공개라 인증이 필요하다(받는 법은 결정 대기, 아래 주의).
+4. **합본 AMR·M0609 자산.** `P3_AMR_COMBINED`(합본 `ridgeback_ur5.usd`)와 `P3_M0609`(아래에 `Collected_m0609_gripper/`·
+   `doosan-robot2/urdf/`·`rmpflow/`) 는 저장소에 없다. master01 에서 쓴 것(마클1 관측, 9/24)은 이렇다.
+   - `ridgeback_ur5.usd`: Isaac Sim 5.1 **공식 자산** `Isaac/Robots/Clearpath/RidgebackUr/ridgeback_ur5.usd` 를 Isaac
+     Collect Asset 으로 모은 사본이다(경로에 `omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/…`
+     가 그대로 남아 있다). 7,522,862 B, sha256 앞 `908061d3`(master02 와 같다). 스테이지가 팔 받침·트레이를 자기
+     레이어에 덧대므로 자산 파일은 손대지 않은 원본이다. 모은 사본 대신 공식 자산 서버 주소를 그대로 줘도 되는지는
+     **미확인**이다.
+   - `P3_M0609`: P2 저장소 `jaebeom/cobot3_ws` 의 `isaacpjt/M0609/` 다(`Collected_m0609_gripper`·`doosan-robot2`·`rmpflow`).
+     그 저장소를 받을 권한이 있어야 한다.
+   - 누가 언제 모았는지는 기록이 없다. 새 PC 에서는 두 경로를 위처럼 맞추고 `sha256sum` 을 회차 보고에 적는다(3.2 절).
+5. **화면·브라우저.** `P3_SCREEN_SIZE` 기본은 `"2048 1152"`(master02 패널)다. 다른 모니터면 그 값을 준다(master01 은
+   `"1920 1080"`). `P3_BROWSER` 기본은 비어 있어 **웹 창이 안 뜬다** — 기동 점검(boot_check)이 웹 창을 못 찾아 주문 전에
+   멈춘 자리다. 2절 명령처럼 `P3_BROWSER=firefox` 를 준다.
+6. **계획 캐시.** M0609 계획은 `~/.cache/rokey_p3/plan_cache/<키>.pkl` 에 남는다. 키가 씬·조제기·코드의 해시라 입력이
+   같으면 다시 써도 같은 계획이다 — 지우지 않아도 된다. **캐시 없이 처음부터** 도는지 보고 싶을 때만 그 폴더를 옆으로
+   옮긴다(`mv ~/.cache/rokey_p3/plan_cache ~/.cache/rokey_p3/plan_cache.off`). 첫 기동은 18칸을 새로 푸느라 그만큼 길다.
+
+**주의(결정 대기).** 자산 ZIP release 는 비공개라 인증 없이 `curl` 로 받으면 404 다(master01). 받는 방법(인증 안내 또는 공개)은
+재범 결정 뒤에 적는다.
+
 ## 1. 조제실 입력을 먼저 만든다
 
 씬과 조제기에서 base 와 워크셀을 함께 만든다. 한 번만 하면 된다. 씬이 바뀌면 다시 한다. 조제기 에셋이 바뀌면 다시 한다. 준비기가 바뀌면 다시 한다.
@@ -16,8 +55,12 @@
   --output ~/markle_tmp/m2-hospital-base-<SHA>
 ```
 
-- stdout 한 줄: `{"cells": 18, "obstacles": …, "round_center": [-8.05, 11.115, 0.98], "collision": {"shelf": "boxes", …}}`
-- 같은 폴더의 `dispenser-placement.json` 이 조제기 검사 결과다(`scene_geometry: PASS`).
+- 출력 폴더에 넷이 생긴다: `base.usda`·`workcell.json`·`measurements.json`·`dispenser-placement.json`.
+  (`manifest.json` 은 **없다** — 전에 이 문서가 있다고 적었는데 틀렸다.)
+- `dispenser-placement.json` 이 조제기 검사 결과다(`scene_geometry: PASS`).
+- stdout 끝에 한 줄: `{"cells": 18, "obstacles": …, "round_center": [-8.05, 11.115, 0.98], "collision": {"shelf": "boxes", …}}`.
+  출력을 파일로 돌리면 이 줄이 빠질 수 있었다 — Kit 가 프로세스를 끝내기 전에 버퍼를 안 비웠다(마클1 회차32 의
+  `prepare.log`). 준비기가 이제 바로 비운다. 종료 코드 0 과 위 파일 넷이 성공의 기준이다.
 - `pxr` 이 없으면 준비기가 스스로 Kit 을 headless 로 띄운다. 회차가 아니라 입력 만들기다.
 - **실습37 의 `integrated-09/base.usda` 를 그대로 쓰지 않는다.** 그 파일은 원통 투입구를 (+0.30, −0.10, 0) 옮겨 저작했다. 그래서 조제기 검사에서 멈춘다. 재범 9/22 결정 #496 이다. 투입구를 옮기지 않는다.
   그 회차의 입력은 `experiments/fixtures/hospital-integrated-09/` 에 보존돼 있다 — 재현 자료이지 실행 입력이 아니다.
@@ -30,9 +73,12 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 \
   P3_HOSPITAL_SCENE=~/markle_tmp/m2-hospital-base-<SHA>/base.usda \
   P3_WORKCELL_LAYOUT=~/markle_tmp/m2-hospital-base-<SHA>/workcell.json \
   P3_DISPENSER_FILE=$REPO/src/rokey_p3_orchestrator/config/dispenser.hospital-v0.yaml \
+  P3_BROWSER=firefox P3_SCREEN_SIZE="<W H>" \
   P3_DOMAIN=<도메인> tools/demo_v2.sh up
-# 웹에서 ord-0001(bed_a1) 한 건. 끝나면 tools/demo_v2.sh down
+# 웹 창(firefox)에서 ord-0001(bed_a1) 한 건. 끝나면 tools/demo_v2.sh down
 ```
+
+`P3_BROWSER` 가 없으면 웹 창이 안 뜨고, `P3_SCREEN_SIZE` 가 모니터와 다르면 화면 반반 배치가 어긋난다(0절 5).
 
 | 값 | 기본 | 뜻 |
 | --- | --- | --- |
@@ -104,6 +150,7 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 P3_CONTAINER_QR=1 \
   P3_HOSPITAL_SCENE=~/markle_tmp/m2-hospital-base-<SHA>/base.usda \
   P3_WORKCELL_LAYOUT=~/markle_tmp/m2-hospital-base-<SHA>/workcell.json \
   P3_DISPENSER_FILE=$REPO/src/rokey_p3_orchestrator/config/dispenser.hospital-v0.yaml \
+  P3_BROWSER=firefox P3_SCREEN_SIZE="<W H>" \
   P3_DOMAIN=<도메인> tools/demo_v2.sh up
 ```
 
