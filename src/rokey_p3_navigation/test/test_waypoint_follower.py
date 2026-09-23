@@ -166,14 +166,20 @@ def wrap(angle):
     return wrap_angle(angle)
 
 
-def drive(pose, waypoints=(), goal=GOAL, steps=2000, dt=0.05, **tol):
-    """`follow` 를 반복해 자세를 적분한다. 물리는 없다(완전 추종). 도착하면 걸린 걸음 수를 돌려준다."""
+def drive(pose, waypoints=(), goal=GOAL, steps=2000, dt=0.05, turn_first=False, trace=None, **tol):
+    """`follow` 를 반복해 자세를 적분한다. 물리는 없다(완전 추종). 도착하면 걸린 걸음 수를 돌려준다.
+
+    `trace` 에 목록을 주면 걸음마다 자세를 담는다.
+    """
     from rokey_p3_navigation.base_kinematics import body_to_world_velocity
 
     pose = list(pose)
     index = 0
     for step in range(steps):
-        command = follow(tuple(pose), waypoints, index, goal, **{**TOL, **tol}, config=CONFIG)
+        if trace is not None:
+            trace.append(tuple(pose))
+        command = follow(tuple(pose), waypoints, index, goal, **{**TOL, **tol}, config=CONFIG,
+                         turn_first=turn_first)
         index = command.index
         if command.arrived:
             return step, tuple(pose)
@@ -197,6 +203,41 @@ def test_a_route_with_waypoints_converges():
     assert steps is not None
     assert abs(pose[0] - 10.0) <= TOL['tol_xy'] and abs(pose[1]) <= TOL['tol_xy']
 
+
+
+# -- turn_first: 접근점에서 돌고 옆걸음으로 든다 -------------------------------------------
+# 9/24 병원 10건: 접근점 0.3 m 앞에서 옮기며 113° 를 돌다 팔 받침이 D3 협탁에 닿았다.
+
+def test_turn_first_turns_in_place_while_the_yaw_is_off():
+    command = follow((10.3, 0.0, 1.97), (), 0, GOAL, **TOL, config=CONFIG, turn_first=True)
+    assert (command.vx, command.vy) == pytest.approx((0.0, 0.0))
+    assert command.wz < 0.0
+
+
+def test_turn_first_slides_once_the_yaw_is_aligned():
+    command = follow((10.3, 0.0, 0.01), (), 0, GOAL, **TOL, config=CONFIG, turn_first=True)
+    assert command.vx < 0.0   # 목표(-x 쪽)로 옮긴다
+    assert not command.arrived
+
+
+def test_without_turn_first_the_last_segment_still_moves_and_turns_together():
+    # 빈월드 waypoints backend 는 그대로다. turn_first 는 nav2 final approach 만 켠다.
+    command = follow((10.3, 0.0, 1.97), (), 0, GOAL, **TOL, config=CONFIG)
+    assert command.vx != 0.0 or command.vy != 0.0
+    assert command.wz < 0.0
+
+
+def test_turn_first_finishes_the_turn_at_the_approach_point():
+    # 접근점을 거쳐 들어간다. 접근점에 닿은 뒤 yaw 가 맞을 때까지 접근점 곁을 떠나지 않는다.
+    approach = (10.0, 0.3)
+    trace = []
+    steps, pose = drive((10.0, 0.8, 1.97), waypoints=(approach,), turn_first=True, trace=trace)
+    assert steps is not None
+    assert abs(wrap(pose[2])) <= TOL['tol_yaw'] and math.hypot(pose[0] - 10.0, pose[1]) <= TOL['tol_xy']
+    for x, y, yaw in trace:
+        if abs(wrap(yaw)) > CONFIG.arrive_yaw:
+            # 돌고 있는 동안은 접근점(추종기가 지난 것으로 보는 반경) 밖 정차 자리 쪽으로 나가지 않는다.
+            assert y >= approach[1] - CONFIG.waypoint_tolerance, (x, y, yaw)
 
 
 # -- 가속 상한 ---------------------------------------------------------------------
