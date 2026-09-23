@@ -126,8 +126,10 @@ fi
 P3_WORKCELL_LAYOUT=${P3_WORKCELL_LAYOUT:-}
 P3_POUCH_AT_END=${P3_POUCH_AT_END:-0}
 P3_SIM_SENSORS=${P3_SIM_SENSORS:-0}     # emptyworld 만. 스테이지 --sim-sensors + 스택의 어댑터·팔 인자 넷
-# 한 바퀴 월드(emptyworld·hospital). 1 이면 봉투 검출을 카메라로(pouch_detector). 병원은 기본 1(리하 v1, #576: 참값 센서 대신 카메라)
-if [[ $P3_WORLD == hospital ]]; then P3_CAMERA_POUCHES=${P3_CAMERA_POUCHES:-1}; else P3_CAMERA_POUCHES=${P3_CAMERA_POUCHES:-0}; fi
+# 한 바퀴 월드(emptyworld·hospital). 1 이면 봉투 검출을 카메라로(pouch_detector). 기본 0.
+# 병원도 0 이다(작전 결정 9/23: 리하 v0 는 참값 센서 집기. 41725ff 에서 카메라 QR 57 px 로 not_detected ×2).
+# 판독 크기(관측 자세·해상도·standoff)를 잡으면 v1 에서 병원 기본을 1 로 올린다.
+P3_CAMERA_POUCHES=${P3_CAMERA_POUCHES:-0}
 P3_BELT_VIEW_STANDOFF=${P3_BELT_VIEW_STANDOFF:-0.30}
 P3_BELT_VIEW_OFFSET=${P3_BELT_VIEW_OFFSET:--0.075}
 P3_POUCH_HEIGHT=${P3_POUCH_HEIGHT:-0.01}   # 스테이지 DEFAULT_POUCH_SIZE 의 z 와 같아야 한다

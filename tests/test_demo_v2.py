@@ -382,11 +382,11 @@ class HospitalProfileTests(unittest.TestCase):
     def test_hospital_pouch_camera_reads_the_ord_qr_at_a1(self):
         """시나리오 3단계(A1 에서 봉투 QR 스캔 → 집기): 봉투에 QR, 스택은 카메라 검출·관측 자세.
 
-        병원 기본이다(리하 v1, #576).
+        병원도 기본은 끔이다(리하 v0 는 참값 센서 집기, 작전 9/23). 켜면 이렇다.
         """
         with tempfile.TemporaryDirectory() as repo:
-            on = run('cmds', env=self.ENV, repo=repo)
-            off = run('cmds', env={**self.ENV, 'P3_CAMERA_POUCHES': '0'}, repo=repo)
+            on = run('cmds', env={**self.ENV, 'P3_CAMERA_POUCHES': '1'}, repo=repo)
+            off = run('cmds', env=self.ENV, repo=repo)
             qr = f'{repo}/sim/outputs/qr'
         self.assertEqual(0, on.returncode, on.stdout + on.stderr)
         lines = self.lines(on)
@@ -402,12 +402,11 @@ class HospitalProfileTests(unittest.TestCase):
         env = {key: value for key, value in self.ENV.items() if key != 'P3_UR5_ARM_PARAMS'}
         shown = run('env', env=env).stdout
         self.assertIn('config/ur5_arm.amr-combined.camera.yaml', shown)
-        self.assertIn('P3_CAMERA_POUCHES    1', shown)
+        self.assertIn('P3_CAMERA_POUCHES    0', shown)          # v0: 참값 센서 집기가 기본
 
     def test_commands_for_the_hospital_run(self):
         with tempfile.TemporaryDirectory() as repo:
-            # 참값 센서 묶음을 본다. 병원은 카메라 봉투가 기본이라(리하 v1) 끄고 본다.
-            out = run('cmds', env={**self.ENV, 'P3_SIM_SENSORS': '1', 'P3_CAMERA_POUCHES': '0'}, repo=repo)
+            out = run('cmds', env={**self.ENV, 'P3_SIM_SENSORS': '1'}, repo=repo)
             config = f'{repo}/src/rokey_p3_description/config'
             zones, routes = f'{config}/zones.hospital.yaml', f'{config}/routes.hospital.yaml'
             pool = f'{repo}/src/rokey_p3_orchestrator/config/order_pool.hospital.yaml'
