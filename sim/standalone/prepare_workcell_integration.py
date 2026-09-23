@@ -7,13 +7,15 @@
 투입구·받침·앵커는 기준 에셋 그대로 둔다. `base_scene.add_base_scene()` 의 조제기 검사도 같은 것을 본다 —
 투입구를 옮긴 base 는 physics 시작 전에 예외로 멈춘다.
 
-pxr(Isaac python 또는 usd-core)이 필요하다. 팔 계획은 절대 실행하지 않는다.
+pxr 이 필요하다. usd-core 가 있으면 그대로 쓰고, 없으면(master02) Kit 앱을 headless 로 띄워서 쓴다 —
+`~/isaacsim/python.sh` 는 앱 없이 pxr 을 내놓지 않는다. 팔 계획은 절대 실행하지 않는다.
 """
 import argparse
 from collections import defaultdict
 import hashlib
 import json
 from pathlib import Path
+import traceback
 
 
 def prepare(source, dispenser, output):
@@ -144,15 +146,43 @@ def prepare(source, dispenser, output):
     return data
 
 
+def start_app(headless):
+    """pxr 을 내놓는 파이썬을 고른다.
+
+    usd-core 가 있으면 그대로 쓴다. master02 에는 없다 — 거기서는 `~/isaacsim/python.sh` 도 Kit 앱 없이는
+    `pxr` 을 내놓지 않는다(`docs/runbooks/l3-sim-conveyor.md` 2절, 9/20 관측). 그래서 headless 로 띄운다.
+    Isaac/Omni import 는 SimulationApp 생성 뒤에만 한다.
+    """
+    try:
+        import pxr  # noqa: F401
+    except ModuleNotFoundError:
+        from isaacsim import SimulationApp
+        return SimulationApp({'headless': headless})
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base-usd', type=Path, required=True)
     parser.add_argument('--dispenser-usd', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--show-window', action='store_true',
+                        help='Kit 앱을 띄워야 할 때 창을 보인다(기본은 headless)')
     args = parser.parse_args()
-    data = prepare(args.base_usd, args.dispenser_usd, args.output)
-    print(json.dumps({'cells': len(data['cells']), 'obstacles': len(data['obstacles']),
-                      'round_center': data['targets']['round']['center']}))
+    app = start_app(not args.show_window)
+    error = None
+    try:
+        data = prepare(args.base_usd, args.dispenser_usd, args.output)
+        print(json.dumps({'cells': len(data['cells']), 'obstacles': len(data['obstacles']),
+                          'round_center': data['targets']['round']['center']}))
+    except Exception as failure:       # noqa: BLE001 — 앱을 닫기 전에 종료 코드를 정해야 한다
+        traceback.print_exc()
+        error = failure
+    # SimulationApp.close() 는 오류 뒤에도 프로세스를 0 으로 끝냈다(master02 9/17). 먼저 코드를 정한다.
+    code = 1 if error is not None else 0
+    if app is not None:
+        app.close()
+    raise SystemExit(code)
 
 
 if __name__ == '__main__':
