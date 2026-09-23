@@ -55,9 +55,9 @@ M0609 의 USD·URDF·Lula robot description YAML 은 [sim README 의 9/17 자산
       (즉시 ABORT). 결정 16번 전 임시 매핑이고, 이 경로를 켠 run 의 "낙하" 집계에는 안착 미확인이 섞인다(detail 로 나눠 센다).
     - 치수·거리·시한은 **기본값이 없다**(미설정이면 모든 픽이 안착 미확인). `tool_frame` 도 필요하다.
     - **관측 자세 이동은 충돌 검증이 없다. L3 에서 촬영 자세를 확인하기 전에는 켜지 않는다.**
-  - 흡착점 오프셋 `tcp_offset_m`(기본 `[0, 0, 0]` = 지금 동작). 공구(IK 끝점) 기준 흡착점이다. 파지·놓기 목표는 흡착점 자세로 만들고
-    IK 로 넘길 때 공구 자세로 되돌린다. 관측 자세(인식표·안착 확인·벨트)는 공구 자세 그대로다. 합본 + 흡착 그리퍼 자산은 `[0, 0, 0.1555]`
-    (`config/ur5_arm.amr-combined.camera.yaml`, 스테이지 가상 흡착과 같은 점).
+  - 흡착점 오프셋 `tcp_offset_m`(기본 `[0, 0, 0]` = 지금 동작). 공구(IK 끝점) 기준 흡착점이다.
+    파지·놓기 목표만 흡착점 자세다. IK 에 넘길 때는 공구 자세로 되돌린다. 관측 자세(인식표·안착 확인·벨트)는 공구 자세만 쓴다.
+    합본 + 흡착 그리퍼 자산 값은 `[0, 0, 0.1555]` 다(`config/ur5_arm.amr-combined.camera.yaml`). 스테이지 가상 흡착과 같은 점이다.
   - 선택(opt-in) 벨트 관측 자세 `belt_view_standoff_m`(`0.0` = 끔). `pouch_source: camera` 의 벨트 픽에서만 쓴다.
     - 검출을 기다리기 전에 손을 옮긴다. 기준 프레임은 `belt_view_frame`(`pharmacy/belt_end`, +z 위)이다.
       x(진행 방향)로 `belt_view_offset_m` 만큼 옮긴 점의 +z `belt_view_standoff_m` 위에 카메라를 두고 내려다본다.
