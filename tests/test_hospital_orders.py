@@ -44,6 +44,13 @@ class PlanTests(unittest.TestCase):
         self.assertIn('계획에 없는 풀 주문', ' '.join(ho.check_plan(short, POOL, ROOMS)))
 
 
+class TimeoutTests(unittest.TestCase):
+    def test_a_room_batch_gets_one_trip_timeout_per_bed(self):
+        """9/24 master02: 정거장 셋인 병실 묶음이 1인 기준 900 s 에 걸려 멈췄다."""
+        plan = ho.build_plan(POOL)
+        self.assertEqual([ho.stops(s) for s in plan], [1, 1, 1, 1, 3, 1, 1, 1])
+
+
 class SummaryTests(unittest.TestCase):
     def test_times_and_verdict(self):
         plan = ho.build_plan(POOL)[:2]
@@ -65,13 +72,14 @@ class SummaryTests(unittest.TestCase):
 class FakeWeb:
     """트립을 흉내 내는 웹. 스냅숏을 몇 번 부르면 트립이 도크로 닫힌다. 첫 요청은 한 번 보충 중으로 거부한다."""
 
-    def __init__(self, queue=True, held=None, lag=0, hide_orders=False):
+    def __init__(self, queue=True, held=None, lag=0, hide_orders=False, stuck=None, refuse_first=True):
         self.queue, self.held = queue, held or {}   # held: {order_id: reason} — 그 주문은 회수로 끝난다
         # lag: 수락 이벤트는 바로 나오는데 스냅숏은 그 스냅숏 수만큼 아직 앞 트립(한가함)을 보인다(실물의 늦은 반영).
         # hide_orders: 스냅숏이 트립 주문을 안 싣는다(폴링 사이에 트립을 통째로 놓친 경우).
         self.lag, self.hide_orders, self.lagging = lag, hide_orders, 0
+        self.stuck = stuck   # 이 요청의 트립은 닫히지 않는다(실물의 이동 중 정지)
         self.events, self.outcomes, self.trip, self.polls = [], {}, None, 0
-        self.stamp, self.refused_once, self.lock = 0.0, False, threading.Lock()
+        self.stamp, self.refused_once, self.lock = 0.0, not refuse_first, threading.Lock()
 
     def event(self, name, rid, order_id=''):
         self.stamp += 1.0
@@ -95,7 +103,7 @@ class FakeWeb:
                         self.outcomes[order_id] = 'delivered'
             orders = [{'order_id': o, 'outcome': self.outcomes.get(o, 'in_progress'), 'reason': self.held.get(o, '')}
                       for o in ids]
-            if self.polls == 3:
+            if self.polls == 3 and rid != self.stuck:
                 self.event('DOCKED', rid)
                 self.trip = None
         trip = {'request_id': self.trip[0], 'phase': 'order_done', 'phase_label': '주문 닫힘',
@@ -175,11 +183,11 @@ class RunTests(unittest.TestCase):
         self.assertEqual([r['request_id'] for r in requests][1], 'v2-02-urgent')
         self.assertIn('**PASS** (10/10 delivered)', summary)
 
-    def run_fake(self, fake):
+    def run_fake(self, fake, *extra):
         server = fake.serve()
         try:
             with tempfile.TemporaryDirectory() as out:
-                code = ho.main(['--web', f'http://127.0.0.1:{server.server_port}', '--out', out])
+                code = ho.main(['--web', f'http://127.0.0.1:{server.server_port}', '--out', out, *extra])
                 orders = [json.loads(line) for line in Path(out, 'orders.jsonl').read_text().splitlines()]
                 summary = Path(out, 'summary.md').read_text(encoding='utf-8')
         finally:
@@ -216,6 +224,22 @@ class RunTests(unittest.TestCase):
         code, orders, summary = self.run_fake(FakeWeb(queue=False, hide_orders=True))
         self.assertEqual(code, 0, summary)
         self.assertTrue(all(o['outcome'] == 'delivered' and o['outcome_source'] == 'cabinet_locked' for o in orders))
+
+    def test_a_stuck_trip_stops_the_run_and_the_summary_says_where_why_and_when(self):
+        """9/24 master02: 병실 묶음이 이동 중에 시한에 걸렸다.
+
+        막힌 건·사유·시각과 보내지 않은 주문이 맨 위에 나와야 한다(작전).
+        """
+        fake = FakeWeb(queue=False, stuck='v2-05-room', refuse_first=False)
+        code, orders, summary = self.run_fake(fake, '--trip-timeout', '4')
+        self.assertEqual(code, 1)
+        head = summary.splitlines()[2]
+        self.assertRegex(head, r'^\*\*멈춤\*\* \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d — '
+                               r'v2-05-room\(ord-0005 ord-0006 ord-0007\): 트립 시한\(12 s\), '
+                               r'마지막 단계 주문 닫힘\. 보내지 않은 주문: ord-0008 ord-0009 ord-0010$')
+        self.assertEqual([o['order_id'] for o in orders if o['outcome_source'] == 'not_sent'],
+                         ['ord-0008', 'ord-0009', 'ord-0010'])
+        self.assertIn('| ord-0008 | D8 | v2-06-single |  | 미실행 |', summary)
 
     def test_dry_run_sends_nothing(self):
         fake = FakeWeb()
