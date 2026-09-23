@@ -82,6 +82,8 @@ HOSPITAL_AT_END_TIMEOUT_S = 60.0
 #: 두어(hospital_conveyor_surfaces.json `_terminal`) 봉투가 롤러 위 조금 안쪽에 선다.
 #: 0.03 이면 그 자리를 도착으로 못 본다.
 HOSPITAL_TERMINAL_EDGE_MARGIN = 0.15
+#: 끝 롤러를 잡는 자리: 봉투 전체가 끝 롤러 위이고 앞 끝이 출구에서 이 거리 안(m). 작전 결정 9/23 (다).
+HOSPITAL_TERMINAL_HOLD_MARGIN = 0.15
 
 # Room layout: p3sim/layout.py default_layout() (scenario.md 1 and the concept image). The belt starts at the
 # dispenser outlet on its +x face and runs +x through the wall opening to the loading spot in the corridor.
@@ -1854,6 +1856,9 @@ def run(args):
                 state["obs_mode"] = obslib.MODE_SIM_SENSOR
                 pouch_motion.reset()
                 model.accept(request_id, order_id, sim_now())
+                if conveyor is not None and conveyor.terminal_held:
+                    conveyor.run()                      # 앞 봉투 때 잡은 끝 롤러를 놓는다
+                    log("hospital_conveyor terminal released (dispense)")
                 spawn_pouch(order_id)
                 set_belt(args.belt_speed)
                 emit(beltlib.DISPENSED)
@@ -1876,6 +1881,13 @@ def run(args):
                 if conveyor is not None:
                     # 병원 경로 벨트: belt_frame 이 없다(트랙 여럿). 봉투 월드 자세를 그대로 준다.
                     frame = beltlib.route_point(position, tuple(map(float, pose[1])))
+                    if not conveyor.terminal_held:
+                        near = beltlib.terminal_status(position, tuple(map(float, pose[1])), args.pouch_size,
+                                                       model.terminal, model.direction,
+                                                       HOSPITAL_TERMINAL_HOLD_MARGIN, model.height_tolerance)
+                        if near["reached"] and conveyor.hold_terminal():
+                            log(f"hospital_conveyor terminal held order_id={model.order_id} frame={frame} "
+                                f"edge_gap_m={near.get('edge_gap_m')} margin={HOSPITAL_TERMINAL_HOLD_MARGIN}")
                 else:
                     top = (args.belt_start[0], args.belt_start[1], args.belt_start[2])
                     frame = beltlib.belt_frame(position, top, args.belt_yaw)

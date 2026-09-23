@@ -452,6 +452,28 @@ class ConveyorUsdTests(unittest.TestCase):
         conveyor.stop()
         self.assertEqual(0, conveyor.reassert())           # 세워 둔 벨트는 맞추지 않는다
 
+    def test_hold_stops_only_the_terminal_and_run_releases_it(self):
+        """봉투가 출구에 닿으면 끝 롤러만 잡는다. 매 틱 다시 쓰기도 잡힌 동안은 0 을 지킨다. run() 이 놓는다."""
+        from pxr import Gf
+
+        stage = self.build()
+        conveyor = hconv.HospitalConveyor(stage, self.ROOT, self.TABLE)
+        conveyor.discover()
+        self.assertFalse(conveyor.hold_terminal())          # 돌기 전에는 잡지 않는다
+        conveyor.run()
+        self.assertTrue(conveyor.hold_terminal())
+        self.assertFalse(conveyor.hold_terminal())          # 두 번 잡지 않는다
+        self.assertEqual((0.0, 0.0, 0.0), tuple(conveyor.readback()))
+        belt = stage.GetPrimAtPath(f"{self.ROOT}/ConveyorTrack_06/Belt").GetAttribute(hconv.ATTR_LINEAR)
+        self.assertNotEqual((0.0, 0.0, 0.0), tuple(belt.Get()))    # 다른 트랙은 그대로 돈다
+        self.assertEqual(0, conveyor.reassert())             # 잡힌 0 을 되돌리지 않는다
+        stage.GetPrimAtPath(conveyor.terminal_path).GetAttribute(hconv.ATTR_LINEAR).Set(Gf.Vec3f(-0.5, 0.0, 0.0))
+        self.assertEqual(1, conveyor.reassert())             # 누가 다시 돌려도 잡힌 동안은 0 으로
+        self.assertEqual((0.0, 0.0, 0.0), tuple(conveyor.readback()))
+        conveyor.run()
+        self.assertFalse(conveyor.terminal_held)
+        self.assertEqual((-0.5, 0.0, 0.0), tuple(conveyor.readback()))
+
     def test_silence_graphs_needs_discovery_first(self):
         # 비활성 프림은 PrimRange 기본 술어가 건너뛴다. 먼저 끄면 19 몸체 확인이 무너진다.
         conveyor = hconv.HospitalConveyor(self.build(), self.ROOT, self.TABLE)
@@ -527,21 +549,25 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class TerminalRollerStops(unittest.TestCase):
-    """작전 결정 9/23(39fc30b 회차: 끝 롤러가 봉투를 출구 밖으로 밀었다): 끝 롤러만 표면 속도 0, 도착 구역 0.15 m."""
+class TerminalRollerHold(unittest.TestCase):
+    """작전 결정 9/23 (다): 끝 롤러는 돌리고, 봉투 앞 끝이 출구 0.15 m 안이면 그 몸체만 0, 다음 배출에 놓는다.
 
-    def test_only_the_terminal_roller_is_still(self):
+    39fc30b(늘 돌림): 출구 밖으로 밀렸다. c482ac0(늘 0): 입구 y 5.9075 에 섰다.
+    """
+
+    def test_terminal_roller_runs_at_the_measured_speed(self):
         import json
 
         data = json.loads((STANDALONE / "p3sim" / "hospital_conveyor_surfaces.json").read_text(encoding="utf-8"))
-        surfaces = data["surface_velocities"]
-        terminal = "/World/Conveyor/ConveyorTrack_02/Rollers_01"
-        self.assertEqual(surfaces[terminal]["linear"], [0, 0, 0])
-        moving = [body for body, v in surfaces.items() if body != terminal and any(v["linear"] + v["angular"])]
-        self.assertTrue(moving)                                   # 나머지 트랙은 그대로 민다
-        self.assertIn("_terminal", data)
+        self.assertEqual(data["surface_velocities"]["/World/Conveyor/ConveyorTrack_02/Rollers_01"]["linear"],
+                         [-0.5, 0, 0])
+        self.assertIn("hold_terminal", data["_terminal"])
 
-    def test_stage_uses_the_wider_end_zone(self):
+    def test_stage_holds_near_the_exit_and_releases_on_dispense(self):
         source = (STANDALONE / "pharmacy_stage.py").read_text(encoding="utf-8")
-        self.assertIn("HOSPITAL_TERMINAL_EDGE_MARGIN = 0.15", source)
+        self.assertIn("HOSPITAL_TERMINAL_HOLD_MARGIN = 0.15", source)
+        self.assertIn("conveyor.hold_terminal()", source)
+        self.assertIn("hospital_conveyor terminal released (dispense)", source)
         self.assertIn("edge_margin=HOSPITAL_TERMINAL_EDGE_MARGIN", source)
+
+

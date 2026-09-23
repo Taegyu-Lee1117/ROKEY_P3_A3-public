@@ -116,6 +116,8 @@ class HospitalConveyor:
         self.graph_prims = []     # 씬 컨베이어의 OmniGraph 프림 경로(발견 때 모은다)
         self.running = False
         self.discovered = False
+        # 끝 롤러만 표면 속도 0 으로 잡았나(봉투가 출구에 닿으면, 작전 결정 9/23). run() 이 놓는다.
+        self.terminal_held = False
 
     # -- 발견과 설정 ---------------------------------------------------------------------------------------------
     def discover(self):
@@ -240,14 +242,35 @@ class HospitalConveyor:
 
         for path in self.bodies:
             prim = self.stage.GetPrimAtPath(path)
-            linear, angular = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)) if zero else self.surfaces[path]
+            linear, angular = ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0)) if zero else self._want(path)
             prim.GetAttribute(ATTR_LINEAR).Set(Gf.Vec3f(*linear))
             prim.GetAttribute(ATTR_ANGULAR).Set(Gf.Vec3f(*angular))
 
+    def _want(self, path):
+        """이 몸체에 지금 있어야 할 (선속도, 각속도). 잡힌 끝 롤러만 0 이다."""
+        if self.terminal_held and path == self.terminal_path:
+            return (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)
+        return self.surfaces[path]
+
+    def hold_terminal(self):
+        """끝 롤러만 표면 속도 0. 봉투가 출구에 닿으면 부른다. 새로 잡았으면 True."""
+        from pxr import Gf
+
+        if self.terminal_held or not (self.running and self.discovered):
+            return False
+        self.terminal_held = True
+        prim = self.stage.GetPrimAtPath(self.terminal_path)
+        for attribute in (ATTR_LINEAR, ATTR_ANGULAR):
+            attr = prim.GetAttribute(attribute)
+            if attr:
+                attr.Set(Gf.Vec3f(0.0, 0.0, 0.0))
+        return True
+
     def run(self):
-        """잰 표면 속도를 쓴다. 그래프 속도는 0 으로 둔다 — 같은 몸체를 두 손이 쓰지 않게(탐침과 같다)."""
+        """잰 표면 속도를 쓴다(끝 롤러도 놓는다). 그래프 속도는 0 으로 둔다 — 같은 몸체를 두 손이 쓰지 않게."""
         if not self.discovered:
             raise RuntimeError("discover() 를 먼저 부른다")
+        self.terminal_held = False
         self._zero_graphs()
         self._write(zero=False)
         self.running = True
@@ -276,7 +299,7 @@ class HospitalConveyor:
             prim = self.stage.GetPrimAtPath(path)
             if not (prim and prim.IsValid()):
                 continue
-            linear, angular = self.surfaces[path]
+            linear, angular = self._want(path)
             for attribute, want in ((ATTR_LINEAR, linear), (ATTR_ANGULAR, angular)):
                 attr = prim.GetAttribute(attribute)
                 if not attr:
