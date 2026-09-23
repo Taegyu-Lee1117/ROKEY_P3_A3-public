@@ -145,6 +145,8 @@ ros2 topic pub --once /amr_1/initialpose geometry_msgs/msg/PoseWithCovarianceSta
 
 4회차 판정선(결과 전에 고정): `localization:=odom` 은 AMCL 판정이 아니다. 기존 2절 판정(도착 6/6, touch 0, 정차 d_xy ≤ zone 공차)을 그대로 쓴다. 더 적는 것은 목표마다 fleet 의 `Nav2 goal 을 거둔다` 줄이 나왔는지다(관측). AMCL 오차의 원인(렌더 기하 지도, 라이다 장착 위치)은 따로 본다.
 
-**5회차 뒤(9/23)**: 4회차(`5c31405`, 띠 지도)는 3/6 이었다. bed_b1 → dock_4 에서 C2 문 몰딩(z 0.157)에 닿았다. 5회차(같은 SHA, 전 높이 지도 `hospital.yaml`)도 3/6 이었다. bed_b1 로 가며 트레이 벽이 C2 문짝 끝(22.02, −0.19)에 닿았다. 두 물체 모두 전 높이 지도에는 있다. 로컬 costmap 이 스캔만 쓰고 있었다(라이다 사각인 옆·뒤가 비었다). 6회차부터 로컬 costmap 에 static layer 를 더하고, 지도는 `localization:=odom` 과 함께 전 높이 `hospital.yaml` 을 쓴다.
+**4·5회차 관측, 6회차 고침(9/23)**: 4회차(`5c31405`, 띠 지도)는 3/6 이었다. bed_b1 → dock_4 에서 C2 문 몰딩(z 0.157)에 닿았다. 5회차(같은 SHA, 전 높이 지도 `hospital.yaml`)도 3/6 이었다. bed_b1 로 가며 트레이 벽이 C2 문짝 끝(22.02, −0.19)에 닿았다. 두 물체 모두 전 높이 지도에는 있다. 로컬 costmap 은 스캔만 쓰고 있었다. 라이다 사각인 옆·뒤가 비었다. 6회차부터 로컬 costmap 에 static layer 를 더한다. 지도는 `localization:=odom` 과 함께 전 높이 `hospital.yaml` 을 쓴다.
 
-6회차 판정선(결과 전에 고정): 2절 판정 그대로(도착 6/6, touch 0, 정차 d_xy ≤ zone 공차). 더 적는 것은 C2 문 통과 때 `Failed to make progress` 횟수(관측)다.
+6회차 판정선(결과 전에 고정): 2절 판정 그대로다. 도착 6/6, touch 0, 정차 d_xy ≤ zone 공차. 더 적는 것은 C2 문 통과 때 `Failed to make progress` 횟수다(관측).
+
+**6회차 결과(9/23, `3d8e376`)**: 3/6 이다. C2 문으로 들어갈 때 touch 0, 무진전 0 이다. bed_b1 에서 나갈 때 트레이가 같은 문짝 끝(22.04, −0.18)에 닿았다. 이 문짝은 새 씬(#517, 문 제거·틈 확대)에서 사라진다. 다음 회차는 새 씬과 다시 만든 지도·zones·routes 로 돈다.
