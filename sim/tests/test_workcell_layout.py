@@ -181,6 +181,52 @@ class WorkcellTests(unittest.TestCase):
         self.assertIn('TransferBlock', names)
 
 
+class ShuffledStockTest(unittest.TestCase):
+    """시드 재고: 종류와 빈 칸만 섞는다. 칸 자리와 종류 개수는 그대로다."""
+
+    def cells(self):
+        return fixture()['cells']
+
+    def test_same_seed_gives_the_same_placement(self):
+        first = W.shuffled_stock(self.cells(), 7, empty=4)
+        second = W.shuffled_stock(self.cells(), 7, empty=4)
+        self.assertEqual(first, second)
+        other, _present = W.shuffled_stock(self.cells(), 8, empty=4)
+        self.assertNotEqual(first[0], other)
+
+    def test_kind_counts_and_cell_positions_do_not_change(self):
+        source = self.cells()
+        cells, _present = W.shuffled_stock(source, 3, empty=4)
+        self.assertEqual(sorted(source), sorted(cells))
+        self.assertEqual(sorted(c['type'] for c in source.values()),
+                         sorted(c['type'] for c in cells.values()))
+        for cell_id, cell in cells.items():
+            self.assertEqual(source[cell_id]['surface'], cell['surface'])
+            self.assertEqual(source[cell_id]['access'], cell['access'])
+
+    def test_size_and_height_follow_the_drawn_type(self):
+        source = self.cells()
+        shapes = {c['type']: (c['size'], c['height']) for c in source.values()}
+        cells, _present = W.shuffled_stock(source, 11, empty=0)
+        for cell in cells.values():
+            size, height = shapes[cell['type']]
+            self.assertEqual(size, cell['size'])
+            self.assertEqual(height, cell['height'])
+
+    def test_empty_cells_never_clear_a_whole_kind(self):
+        source = self.cells()
+        for seed in range(25):
+            cells, present = W.shuffled_stock(source, seed, empty=len(source))
+            left = {cells[c]['type'] for c, ok in present.items() if ok}
+            self.assertEqual({'cylinder', 'module'}, left, seed)
+
+    def test_the_asked_number_of_cells_is_empty(self):
+        _cells, present = W.shuffled_stock(self.cells(), 5, empty=4)
+        self.assertEqual(4, sum(1 for ok in present.values() if not ok))
+        _cells, none_empty = W.shuffled_stock(self.cells(), 5, empty=0)
+        self.assertTrue(all(none_empty.values()))
+
+
 class PrepareIntegrationTest(unittest.TestCase):
     """준비기가 내놓는 투입구 좌표는 기준 에셋 앵커다(재범 9/22 #496, dispenser README)."""
 

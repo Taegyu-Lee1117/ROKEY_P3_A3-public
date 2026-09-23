@@ -403,6 +403,9 @@ def build_parser():
     parser.add_argument("--urdf", help="selfdemo refill: M0609 URDF for Lula IK (class asset doosan-robot2/urdf)")
     parser.add_argument("--robot-description", help="selfdemo refill: Lula description yaml (class asset rmpflow/)")
     parser.add_argument("--grip-link", default=refill.DEFAULT_GRIP_LINK)
+    parser.add_argument("--workcell-empty-cells", type=int, default=4,
+                        help="워크셀에서 비워 둘 칸 수(--seed 로 고른다). 종류마다 한 칸은 반드시 남긴다. "
+                             "기본 4/18 은 우리가 고른 값이다 — 잰 값이 아니다")
     parser.add_argument("--canister-contact-threshold-n", type=float, default=5.0,
                         help="선반 약통의 접촉 보고 문턱(N). 0 이면 선반에 얹힌 쌍이 매 스텝 보고돼 PhysX "
                              "재질 경고가 수십만 줄 난다(9/23 병원 한 바퀴). 기본 5 N 은 약통 무게 위, 밀린 "
@@ -999,6 +1002,20 @@ def run(args):
                 f"tracks={len(route_tracks)} {json.dumps(conveyor_info, separators=(',', ':'))}")
         layout = room(args)
         args.belt_start = layout["belt_start"]
+        stock_present = None
+        if getattr(args, "workcell_layout", None) and layout["v2"] is not None:
+            # 잰 배치는 선반마다 왼쪽 원통·오른쪽 모듈로 고정이라 약통이 줄 맞춰 선다(재범 9/23).
+            # 시드로 종류와 빈 칸을 섞는다. 약통을 세우는 것·QR 면·팔에 내는 재고가 **이 한 벌**에서 나온다.
+            from p3sim import workcell_layout
+            layout["v2"]["cells"], stock_present = workcell_layout.shuffled_stock(
+                layout["v2"]["cells"], args.seed, args.workcell_empty_cells)
+            kinds = {}
+            for cell_id, cell in sorted(layout["v2"]["cells"].items()):
+                kinds.setdefault(cell["type"], []).append(cell_id)
+            log(f"workcell_stock seed={args.seed} cells={len(stock_present)} "
+                f"present={sum(stock_present.values())} empty="
+                f"{sorted(c for c, ok in stock_present.items() if not ok)} "
+                f"kinds={ {k: len(v) for k, v in sorted(kinds.items())} }")
 
         def canister_home(key):
             """Centre of the canister of shelf cell `key` standing on its cell (v1 keys (row, col), v2 cell ids)."""
@@ -1022,16 +1039,19 @@ def run(args):
                     canisters = scene.build_canisters(f"{STAGE_ROOT}/Shelf", layout["cells"],
                                                       args.room_canister_size, 0.1, args.pick_cell)
                 else:
-                    canisters = scene.build_canisters_v2(f"{STAGE_ROOT}/Shelf", layout["v2"]["cells"], 0.1)
+                    # 빈 칸에는 약통을 세우지 않는다. 팔은 재고의 present 로 같은 칸을 건너뛴다.
+                    stocked = {cell_id: cell for cell_id, cell in layout["v2"]["cells"].items()
+                               if stock_present is None or stock_present.get(cell_id, True)}
+                    canisters = scene.build_canisters_v2(f"{STAGE_ROOT}/Shelf", stocked, 0.1)
                     if args.canister_qr_dir:
                         try:
                             with common.step(log, "canister_qr"):
                                 containers = canister_qr.shelf_containers(
                                     Path(args.catalog).expanduser().read_text(encoding="utf-8"))
                                 canister_faces = canister_qr.CanisterFaces(
-                                    stage, f"{STAGE_ROOT}/CanisterQr", layout["v2"]["cells"], containers,
+                                    stage, f"{STAGE_ROOT}/CanisterQr", stocked, containers,
                                     Path(args.canister_qr_dir).expanduser(), log)
-                                for cell_id, cell in layout["v2"]["cells"].items():
+                                for cell_id, cell in stocked.items():
                                     canister_faces.follow(cell_id, layout_v2.canister_home(cell), (1.0, 0.0, 0.0, 0.0))
                         except Exception as error:  # QR 이 없어도 보충은 돈다(팔의 약통 확인이 unreadable 로 거부한다)
                             log(f"WARN canister_qr disabled reason={type(error).__name__}: {error}")
@@ -1480,6 +1500,26 @@ def run(args):
             except common.StepError as error:
                 log(f"ur5 disabled after reset reason={error}; continuing without the UR5")
                 cell = None
+
+        if canisters and layout["v2"] is not None:
+            # 선반 충돌체를 볼록체로 바꾸면(준비기 SHELF_APPROXIMATION) hull 이 칸의 빈 공간을 채워 약통이
+            # 겹친 채로 시작할 수 있다(최적화 9/23). 그러면 첫 스텝에서 튕겨 나간다. 재서 남긴다 —
+            # 판정이 아니라 관측이다. 큰 값이 나오면 근사를 바꿔 다시 잰다.
+            with common.step(log, "canister_settle"):
+                def canister_xyz():
+                    return {cell_id: tuple(float(v) for v in obj.get_world_pose()[0])
+                            for cell_id, (_path, obj) in canisters.items()}
+
+                start = canister_xyz()
+                dt = world.get_physics_dt()
+                for _ in range(max(1, int(round(1.0 / dt)))):
+                    world.step(render=False)
+                settled = canister_xyz()
+                moved = sorted(((math.dist(start[c], settled[c]), c) for c in start), reverse=True)
+                log(f"canister_settle n={len(moved)} sim_s={max(1, int(round(1.0 / dt))) * dt:.3f} "
+                    f"max_move_m={moved[0][0]:.4f} worst="
+                    f"{[(c, round(d, 4)) for d, c in moved[:3]]} "
+                    f"{'WARN canisters moved more than 5 mm' if moved[0][0] > 0.005 else 'ok'}")
 
         if conveyor is not None:
             # 병원 경로: 트랙 여럿의 월드 AABB + 끝 롤러. 끝 판정은 잰 회차와 같은 terminal_status(가장자리 0.03,
@@ -2224,7 +2264,8 @@ def run(args):
             absent = set(ros_refill.get("pending", {}))
             if ros_refill.get("held") is not None:
                 absent.add(ros_refill["held"])
-            present = {cell_id: cell_id not in absent for cell_id in layout["v2"]["cells"]}
+            present = {cell_id: (stock_present is None or stock_present.get(cell_id, True))
+                       and cell_id not in absent for cell_id in layout["v2"]["cells"]}
             message = layout_v2.inventory(layout["v2"]["cells"], present, layout["v2"]["targets"],
                                           layout["v2"]["obstacles"], ros_refill.get("last_release"),
                                           bridge.stamp(sim_clock["last"]),
