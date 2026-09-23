@@ -91,19 +91,19 @@
 ## E — 주문 10건 연속, rc2 `b40e133` master02 — **10/10 DELIVERED**(도구 판정선 통과)
 
 원문: #240 [5804528593](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5804528593)(마클2 08:1x). 요약: #576 [5804528792](https://github.com/jaebeom/ROKEY_P3_A3/issues/576#issuecomment-5804528792).
-`b40e133`(rc2, 마1검증 초록) = 골든-4 `aca8840` + #640 도크 복귀 우선 + #636 epoch 0 허용 + #643 봉투 풀 12 + #644 bt 200 ms. 도구 #616 `b1f018b`. 06:04 기동.
+`b40e133` 이다. rc2 다. 마1검증 초록이다. 골든-4 `aca8840` 이다. #640 도크 복귀 우선을 더했다. #636 epoch 0 허용을 더했다. #643 봉투 풀 12 를 더했다. #644 bt 200 ms 를 더했다. 도구는 #616 `b1f018b` 이다. 06:04 에 기동했다.
 
 | 항목 | 값 |
 | --- | --- |
 | 도구 판정 | **`# 병원 주문 판정 — PASS (10/10 delivered)`** |
-| 배송 시간(sim) | 1인 148.5–167.8 s · 병실 묶음 255.4 / 308.5 / 362.1 s · 긴급 152.2 s |
+| 배송 시간(sim) | 1인은 148.5–167.8 s 다. 병실 묶음은 255.4 s 다. 308.5 s 다. 362.1 s 다. 긴급은 152.2 s 다 |
 | 앞 회차 실패 줄 | `nav2_status_6` 0 · `Timed out while waiting for action server` 0 · `pool_exhausted` 0 · ArmRiser 0 |
-| touch | /Amr/ **1** = `base_link/collisions/mesh_5 ↔ SM_BedSideTable_01b2_04`(bed_b1 = D5 협탁), impulse 310.53 |
+| touch | /Amr/ touch 는 1 이다. `base_link/collisions/mesh_5` 다. `SM_BedSideTable_01b2_04` 다. bed_b1 이다. D5 협탁이다. impulse 는 310.53 이다 |
 | rtf | 0.367(90분 연속) |
 | 요약 · 녹화 · SHA256SUMS | `~/markle_tmp/m2-hf-ten-b40e133/orders/summary.md` · `clip-1.mkv` 552,474,957 B `6ef91db2bd66de6a…` · `076158c086c3` |
 | 판정 단계 | 도구 판정선이다. 배송 10/10 이다. 통과다. L3 관측이다. v0 계약 판정선의 touch 0 은 1건이다. 미달이다. 계약 합격은 아니다 |
 
-- **계보**(같은 10건 도구): 5/10(`138cbac`, A) → 7/10(`50b658a`, D) → **10/10(`b40e133`, E)**.
-- 남은 관측: bed_b1 협탁 base 접촉 1. rc3 `953ff5c`(#645 "떠날 때 옆걸음")가 겨냥하고, 그 10건 회차가 진행 중이다(`ord-0004` 까지).
+- 계보다. 같은 10건 도구다. 5/10 이다. `138cbac` 다. A 다. 7/10 이다. `50b658a` 다. D 다. 10/10 이다. `b40e133` 이다. E 다.
+- 남은 관측이다. bed_b1 협탁 base 접촉은 1 이다. rc3 는 `953ff5c` 다. #645 다. "떠날 때 옆걸음" 이다. rc3 가 겨냥한다. 그 10건 회차는 진행 중이다. `ord-0004` 까지다.
 - RC 조합(작전, #576): 위 다섯 + #639 + #641 Play/Stop + #642 스테이지 seed + #620 계열(main).
 
