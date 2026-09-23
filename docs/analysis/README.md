@@ -10,6 +10,7 @@ verified는 검토한 범위의 결론이다. 다른 환경 적용은 재검증�
 
 | 문서 | 무엇 |
 | --- | --- |
+| [2026-09-23-hospital-sim-load.md](2026-09-23-hospital-sim-load.md) | 병원 시뮬 부하. 회차 rtf 는 두 무리다. 약통과 선반 접촉 보고 경고는 41만 줄이다. 39d1ce5 rtf 는 0.340 이다. GPU 는 80 W 상한이다 |
 | [2026-09-22-dispenser-hospital-alignment.md](2026-09-22-dispenser-hospital-alignment.md) | #483/#486 후속: 준비기 실패, 조제기·투입구 좌표, #484/#485 연결, 레일 IK와 미실행 검증 |
 | [2026-09-21-test-amr-intake.md](2026-09-21-test-amr-intake.md) | 이태규님 `test_amr` 인수 — #383 으로 반영한 값과 출처, 반영하지 않은 것, 남은 질문(지도 출처·문 폭), 맵 원점 판정선 |
 | [2026-09-20-jaebeom-status-bottlenecks-codex-review.md](2026-09-20-jaebeom-status-bottlenecks-codex-review.md) | main·시연 태그·#383 대조, P32·INT-3·주행/관측/증거 병목, 시연 및 최종 통합 진행 순서 |
