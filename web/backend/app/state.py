@@ -25,8 +25,10 @@ from app.alarms import (
     STATE_NAMES,
     evaluate_alarms,
     outcome_for,
+    unavailable_items,
     unmatched_refill_requests,
 )
+from app.film import stage_for
 from app.orchestrator_view import event_key, phase_for
 from app.refill_detail import parse_refill_detail, refill_summary
 from app.request_detail import parse_request_detail
@@ -317,6 +319,23 @@ class WorldState:
             "orders": orders,
         }
 
+    def _stage(self, trip: dict[str, Any] | None, dispenser: dict[str, Any] | None) -> dict[str, Any]:
+        """촬영 화면의 일곱 단계(api.md §1.7). 트립 약품은 REQUEST_ACCEPTED.detail 에서 — 상태보다 먼저 안다."""
+        rid = (trip or {}).get("request_id")
+        departed = bool(rid) and any(e["name"] == "DEPARTED" and e["request_id"] == rid and e["epoch"] == self.epoch
+                                     for e in self.events)
+        # 보충이 막을 수 있는 것은 **아직 조제 안 된** 주문의 약품뿐이다. 마지막 재고를 조제하는 순간
+        # 그 약품이 PAUSED 가 되는데, 그때 이 트립의 봉투는 이미 나왔다 — "보충" 으로 보이면 틀린다.
+        dispensed = {e["order_id"] for e in self.events
+                     if e["name"] == "DISPENSED" and e["request_id"] == rid and e["epoch"] == self.epoch}
+        detail_orders = ((self.request_detail.get(rid) or {}).get("orders") or {}) if rid else {}
+        items = {o.get("item_id") for oid, o in detail_orders.items() if o.get("item_id") and oid not in dispensed}
+        items |= {o["item_id"] for o in (trip or {}).get("orders", [])
+                  if o.get("item_id") and o["order_id"] not in dispensed}
+        blocked = unavailable_items(self.dispenser) | set((dispenser or {}).get("refilling_item_ids") or [])
+        return stage_for((trip or {}).get("phase"), departed=departed, trip_items=items,
+                         blocked_items=blocked, reset=self._reset_in_progress())
+
     def _refilling(self, epoch_events: list[dict[str, Any]],
                    paused_item_ids: list[str]) -> tuple[bool, list[str]]:
         """보충이 진행 중인가. **이벤트 이름만으로** 판정한다 — detail 은 읽지 않는다.
@@ -468,6 +487,7 @@ class WorldState:
                 "age_wall_s": clock_age,
             },
             "trip": trip,
+            "stage": self._stage(trip, dispenser),
             "dispenser": dispenser,
             "belt": self._stamped(self.belt, now, ("occupied", "at_end", "order_id")),
             "signals": {
@@ -497,6 +517,7 @@ class WorldState:
                 epoch=self.epoch,
                 now_sim_s=self.clock_sim_s or 0.0,
                 destination_id=(trip or {}).get("destination_id"),
+                trip_request_id=(trip or {}).get("request_id") if trip else "",
                 refill_timeout_sim_s=self.refill_timeout_sim_s,
                 reset_age_wall_s=(self._age(self.reset_begin_wall, now)
                                   if self._reset_in_progress() else None),
