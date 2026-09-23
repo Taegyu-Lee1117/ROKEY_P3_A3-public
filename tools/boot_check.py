@@ -10,7 +10,7 @@
 점검 다섯(순서대로, 하나가 걸려도 나머지는 본다):
 
 - window   `tools/demo_window_layout.py --check-only` 가 0 인가(Isaac 왼쪽 반·웹 오른쪽 반).
-- lock     화면이 잠겨 있지 않은가. `loginctl` 의 LockedHint(`XDG_SESSION_ID`, 없으면 seat0 세션), 그다음 GNOME
+- lock     화면이 잠겨 있지 않은가. `loginctl` 의 LockedHint(seat0 세션, 없으면 `XDG_SESSION_ID`), 그다음 GNOME
            ScreenSaver GetActive.
            둘 다 못 읽으면 **걸린 것으로 친다**(잠금을 못 본 채 녹화를 시작하지 않는다). `--lock-unknown-ok` 로 푼다.
 - viewport stage 로그에 `viewport camera resolution=(W, H)` 가 있고 W·H 가 0 보다 큰가.
@@ -91,6 +91,8 @@ def parse_clock_csv(text):
 
 
 def check_window(args):
+    if not WINDOW_TOOL.is_file():
+        return False, f'{WINDOW_TOOL.name} 가 {WINDOW_TOOL.parent} 에 없다 — boot_check.py 만 떼어 쓰지 말고 tools/ 째 쓴다'
     ok, code, out = run([sys.executable, str(WINDOW_TOOL), '--check-only'], timeout=30)
     tail = (out.strip().splitlines() or ['-'])[-1]
     if not ok:
@@ -100,10 +102,11 @@ def check_window(args):
 
 def locked_state():
     """(True/False/None, 어디서 읽었나)."""
-    session = os.environ.get('XDG_SESSION_ID')
-    if not session:
-        ok, code, out = run(['loginctl', 'list-sessions', '--no-legend'], timeout=10)
-        session = parse_seat_session(out, os.getuid()) if ok and code == 0 else None
+    # 화면 잠금은 seat0(그래픽) 세션의 것이다. 셸의 `XDG_SESSION_ID` 는 pts 세션일 수 있어(마클1 9/24 master01:
+    # Claude 셸이 세션 11, 화면은 세션 2) seat0 세션을 먼저 찾고, 없을 때만 셸의 세션을 본다.
+    ok, code, out = run(['loginctl', 'list-sessions', '--no-legend'], timeout=10)
+    session = parse_seat_session(out, os.getuid()) if ok and code == 0 else None
+    session = session or os.environ.get('XDG_SESSION_ID')
     if session:
         ok, code, out = run(['loginctl', 'show-session', session, '-p', 'LockedHint'], timeout=10)
         if ok and code == 0:
@@ -183,7 +186,8 @@ def main(argv=None):
     parser.add_argument('--record', help='녹화 파일(크기가 느는지 본다)')
     parser.add_argument('--skip', action='append', default=[], choices=CHECKS, help='건너뛸 점검(여러 번 줄 수 있다)')
     parser.add_argument('--clock-wait-s', type=float, default=2.0)
-    parser.add_argument('--record-wait-s', type=float, default=5.0)
+    # x264 mp4 는 화면이 거의 멈춰 있으면 5 s 동안 크기가 그대로였다(마클1 9/24, 524336 B). 그래서 15 s 다.
+    parser.add_argument('--record-wait-s', type=float, default=15.0)
     parser.add_argument('--lock-unknown-ok', action='store_true', help='잠금 상태를 못 읽어도 통과로 친다')
     args = parser.parse_args(argv)
     failed = []

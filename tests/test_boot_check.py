@@ -84,6 +84,16 @@ class Checks(unittest.TestCase):
             self.assertTrue(passed, detail)
         self.assertFalse(B.check_record(self.args(record='/no/such/clip.mkv'))[0])
 
+    def test_window_tool_missing_says_so(self):
+        saved = B.WINDOW_TOOL
+        B.WINDOW_TOOL = Path('/no/such/demo_window_layout.py')
+        try:
+            passed, detail = B.check_window(self.args())
+        finally:
+            B.WINDOW_TOOL = saved
+        self.assertFalse(passed)
+        self.assertIn('tools/ 째', detail)
+
     def test_unknown_lock_fails_unless_allowed(self):
         saved = B.locked_state
         try:
@@ -96,6 +106,34 @@ class Checks(unittest.TestCase):
             self.assertTrue(B.check_lock(self.args())[0])
         finally:
             B.locked_state = saved
+
+
+class Lock(unittest.TestCase):
+    def test_seat0_wins_over_the_shell_session(self):
+        """셸의 XDG_SESSION_ID(pts 세션)가 아니라 화면의 seat0 세션을 본다(마클1 9/24)."""
+        calls = []
+
+        def fake_run(cmd, timeout):
+            calls.append(cmd)
+            if cmd[:2] == ['loginctl', 'list-sessions']:
+                return True, 0, '      2 1000 rokey seat0 1 user tty2 no -\n     11 1000 rokey - 2 user pts/3 no -\n'
+            if cmd[:2] == ['loginctl', 'show-session']:
+                return True, 0, 'LockedHint=yes\n' if cmd[2] == '2' else 'LockedHint=no\n'
+            return False, None, 'no'
+
+        saved_run, saved_env = B.run, B.os.environ.get('XDG_SESSION_ID')
+        B.run = fake_run
+        B.os.environ['XDG_SESSION_ID'] = '11'
+        try:
+            state, source = B.locked_state()
+        finally:
+            B.run = saved_run
+            if saved_env is None:
+                B.os.environ.pop('XDG_SESSION_ID', None)
+            else:
+                B.os.environ['XDG_SESSION_ID'] = saved_env
+        self.assertTrue(state)
+        self.assertIn('session 2', source)
 
 
 class Main(unittest.TestCase):
