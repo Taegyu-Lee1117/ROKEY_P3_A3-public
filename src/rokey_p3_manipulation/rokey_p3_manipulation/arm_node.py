@@ -338,7 +338,8 @@ class ArmNode(Node):
         # 재관측(9/23 카메라 L3: 첫 관측에서 QR 이 화면 구석·작게 찍혔다). 첫 관측의 검출(QR 을 못 읽어도 봉투 상자)로
         # 봉투 자리를 잡고, 그 위 이 거리에서 봉투 방향에 맞춰 다시 내려다본 뒤 QR 을 읽는다. 0 = 끔.
         self.declare_parameter('refine_view_standoff_m', 0.0)
-        # 빈 `zone_id` 일 때의 `<zone>/cabinet`. goal 에 zone 이 있으면 `cabinet_frame_for` 가 그 이름을 쓴다(계약 10.1).
+        # 빈 `zone_id` 일 때의 `<zone>/cabinet`. goal 에 zone 이 있으면 `cabinet_frame_for` 가
+        # 그 이름을 쓴다(계약 10.1).
         self.declare_parameter('cabinet_frame', '')
         self.declare_parameter('pick_timeout_s', 60.0)          # 계약 7절
         self.declare_parameter('detection_timeout_s', 5.0)
