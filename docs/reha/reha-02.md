@@ -204,11 +204,11 @@ v0 조건과 대조한다.
 | `5a10c79`+rail · master02 | 5795978282 | 5/5 | `/orders/status` 최종 수집 미실행, 녹화 결손(콘솔 잠김) | L3 관측 | 감속기 판정선 미충족(50 % 고정) |
 | `5a10c79`+rail · master01 · 회차11(render-every 2) | 5796069792 | 5/5 | DELIVERED 줄 | L3 관측(touch 판정선 불통과) | rtf 0.690. **AMR touch 2**(컨베이어·사이드테이블) |
 | `5a10c79`+rail · master01 · 회차12 | 5796069792 | 5/5 | DELIVERED 줄 | L3 관측(touch 판정선 불통과) | rtf 0.418. **AMR touch 2** |
-| `5a10c79` + 합본 2대 · master02 | 5796264039 | 넷 아님 — ④ `not_detected` | — | L3 관측(불통과) | rtf 0.290(0.35 미달), touch 2. 1.5 m/s·렌더 인자 없음이라 촬영 2대 판정에 안 쓴다 |
+| `5a10c79` + 합본 2대 · master02 | 5796264039 | 넷 아님 — ④ `not_detected` | — | L3 관측(불통과) | rtf 는 0.290 이다. 0.35 에 미달이다. touch 는 2 다. 1.5 m/s 다. 렌더 인자가 없다. 촬영 2대 판정에 안 쓴다 |
 
 - `5a10c79` 의 touch 2 원인은 최고 속도 1.5 m/s 의 오버슈트다. 같은 정차 자리를 쓰는 `f8eac1c`(1.0 m/s)는 0 이었다(작전 정정, #240 5796165837).
 - **계약 합격**(v0 판정선의 모든 칸)에 닿은 회차는 아직 없다. 모든 행에서 `ORDER_DONE`=DELIVERED 종료 상태 줄이 원문에 없다.
-- 골든 후보 `0819f80`(f8eac1c + rail_drive·render_every 2 기본 + 감속기 고침 + zone_id + QR png, 최고 1.0 m/s)은 [reha-03](reha-03.md)에서 확정한다.
+- 골든 후보는 `0819f80` 이다. `f8eac1c` 다. rail_drive 다. render_every 2 가 기본이다. 감속기를 고쳤다. zone_id 다. QR png 다. 최고는 1.0 m/s 다. [reha-03](reha-03.md)에서 확정한다.
 
 ## 합본 AMR N대 부하 측정 — `d379042` master01(#589 규약)
 
