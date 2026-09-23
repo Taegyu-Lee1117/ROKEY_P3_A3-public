@@ -39,6 +39,12 @@ class CiChangedPathsTests(unittest.TestCase):
                         ['config/local/x.yaml'], ['evidence/runs/a.json'], ['setup.cfg']):
             self.assertTrue(paths.needs_colcon(changed), changed)
 
+    def test_sim_files_read_by_bringup_tests_run_colcon(self):
+        for path in ('sim/standalone/p3sim/belt.py', 'sim/standalone/p3sim/bridge.py',
+                     'sim/standalone/p3sim/conveyor_end.py'):
+            self.assertTrue(paths.needs_colcon([path]), path)
+        self.assertFalse(paths.needs_colcon(['sim/standalone/p3sim/amr_base.py']))
+
     def test_root_configs_colcon_does_not_read_skip(self):
         """#543(9/23): ruff 제외 한 줄에 L1·L2 가 통째로 돌았다. lint 는 따로 돈다."""
         for path in ('ruff.toml', '.gitignore', '.gitattributes', '.editorconfig', 'LICENSE', 'LICENSE.md'):
