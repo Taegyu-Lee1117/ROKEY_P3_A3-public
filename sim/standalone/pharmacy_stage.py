@@ -493,7 +493,7 @@ def room(args):
     half = args.belt_width / 2.0 + 0.03
     wall = roomlib.wall_boxes(args.wall_x, ROOM["wall_y_range"], ROOM["wall_height"], ROOM["wall_thickness"],
                               (belt_start[1] - half, belt_start[1] + half),
-                              (args.belt_top - args.belt_thickness - 0.05, args.belt_top + 0.20),
+                              (args.belt_top - args.belt_thickness - 0.05, args.belt_top + ROOM["belt_opening_above"]),
                               args.door_y, ROOM["door_width"])
     rails = roomlib.rail_boxes(args.rail_origin, args.rail_x_stroke, args.rail_y_limits, ROOM["rail_base_height"],
                                ROOM["carriage_height"])

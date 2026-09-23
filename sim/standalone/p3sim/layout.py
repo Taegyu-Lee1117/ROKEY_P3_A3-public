@@ -487,6 +487,10 @@ def default_layout():
         "deck_slot_size": (0.14, 0.11, 0.04), "deck_wall": 0.008, "ur5_ready": (3.05, 0.55, 1.00),
         "wall_x": 2.7, "wall_y_range": (-1.5, 1.6), "wall_height": 2.4, "wall_thickness": 0.10,
         "door_y": -0.6, "door_width": 0.9,
+        # 벨트가 벽을 지나는 창의 윗변 = 벨트 윗면 + 이 값. 0.20 → 0.40(9/23): 빈월드 동시 보충 회차 L3 에서
+        # 가장 먼 스폰(along 0.145, rel_yaw 0.25)을 집을 때 UR5 wrist_2 가 윗벽 모서리(z 0.951)를
+        # 스쳤다(#240 5788985212).
+        "belt_opening_above": 0.40,
     }
 
 
