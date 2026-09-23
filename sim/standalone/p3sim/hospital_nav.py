@@ -508,6 +508,11 @@ ZONES_HEADER = (
     "#",
     "# 사람 결정 전 기본값: ① D1–D4 → bed_a1–a4, D5–D10 → bed_b1–b6 ② load = 창구 1(A1) 자리",
     "#   ③ 병실 입구 C1·C2 는 zone 이 아니라 경로 경유점. bed_a3(D3)은 협탁이 없어 가상 보관함이다.",
+    "#",
+    "# pharmacy.belt_end(작전 9/23 확정): 창구 A1 끝 롤러 ConveyorTrack_02/Rollers_01 윗면의 출구 쪽 끝 중심.",
+    "#   x = Rollers_01 bbox x 중심, y = bbox min y(봉투가 −y 로 나간다), z = bbox max z(윗면),",
+    "#   yaw −90°(x = 진행 방향). bbox 는 master02 참조 탐침 결과의 terminal_surface(#240)다.",
+    "#   잰 값이고 hospital_nav.A1_TERMINAL_SURFACE 에 있다.",
     "# 고르는 법: launch 인자나 P3_ZONES 로 이 파일의 절대 경로를 준다. 기본 zones.yaml 은 그대로다.",
     "",
 )
@@ -525,6 +530,40 @@ ROUTES_HEADER = (
 )
 
 
+#: 창구 A1 끝 롤러(`/World/Conveyor/ConveyorTrack_02/Rollers_01`)의 월드 상자(m). **잰 값이다**: master02 참조 탐침
+#: 결과의 terminal_surface(#240 5790540704, 렌더 기하 AABB). 두께 0.029 m 의 얇은 윗면이다.
+A1_TERMINAL_SURFACE = {"min": (-8.4195, 4.9644, 0.3557), "max": (-7.9679, 5.9293, 0.3847)}
+#: 끝 롤러에서 봉투가 나가는 방향 −y(잰 회차의 terminal_direction). 프레임 x 가 이 방향이라 yaw = −90°.
+A1_TERMINAL_YAW = -math.pi / 2
+#: pharmacy 프레임은 zone 보다 한 자리 더 둔다(0.1 mm). 준 값(작전 9/23)을 그대로 남기려고.
+PHARMACY_PLACES = 4
+
+
+def pharmacy_frames(surface=A1_TERMINAL_SURFACE, yaw=A1_TERMINAL_YAW):
+    """계약 3절 `pharmacy/*` 고정 프레임 {이름: (x, y, z, yaw)}. 병원은 `belt_end` 하나다(작전 9/23 확정).
+
+    belt_end = 벨트 윗면·중심선의 끝점, 프레임 x = 진행 방향. 끝 롤러가 −y 로 나가므로
+    x = 상자 x 중심, y = 상자 **min y**(출구 쪽 끝), z = 상자 **max z**(윗면)다. 봉투가 실제로 선 자리
+    (-8.295, 5.036, 0.389, #240)와는 xy 0.124 m 떨어진다 — 참값 센서 반경(truth_sensors.BELT_END_RADIUS 0.25) 안이다.
+    """
+    lo, hi = surface["min"], surface["max"]
+    return {"belt_end": ((lo[0] + hi[0]) / 2.0, lo[1], hi[2], yaw)}
+
+
+def cabinet_sizes(anchors):
+    """{`<zone>/cabinet`: (x 폭, y 폭)} — 협탁 앵커 bbox(월드 축)의 가로·세로.
+
+    협탁이 없는 병상은 virtual_table 의 크기다.
+
+    스테이지의 보관함 참값(truth_sensors.in_cabinet)이 월드 축 반폭으로 보므로 월드 축 폭을 그대로 준다.
+    """
+    out = {}
+    for label, zone in BED_ZONE.items():
+        table = anchors["bedside_tables"].get(label) or virtual_table(anchors, label)
+        out[f"{zone}/cabinet"] = (table["max"][0] - table["min"][0], table["max"][1] - table["min"][1])
+    return out
+
+
 def zones_doc(poses):
     zones = {}
     order = ["load"] + list(DOCK_ZONE.values()) + ["station_a"] + list(BED_ZONE.values())
@@ -540,7 +579,10 @@ def zones_doc(poses):
             e["cabinet"] = {"x": _round(cx), "y": _round(cy), "z": _round(cz), "yaw": 0.0}
             e["tag"] = {"x": _round(cx), "y": _round(cy), "z": _round(cz + TAG_ABOVE_CABINET), "yaw": 0.0}
         zones[name] = e
-    return {"frame": "map", "zones": zones}
+    fixed = {name: {"x": round(x, PHARMACY_PLACES) + 0.0, "y": round(y, PHARMACY_PLACES) + 0.0,
+                    "z": round(z, PHARMACY_PLACES) + 0.0, "yaw": round(yaw, PHARMACY_PLACES) + 0.0}
+             for name, (x, y, z, yaw) in pharmacy_frames().items()}
+    return {"frame": "map", "zones": zones, "pharmacy": fixed}
 
 
 def zones_yaml_text(doc):
@@ -553,6 +595,11 @@ def zones_yaml_text(doc):
                 lines += [f"      {k}: {v}" for k, v in value.items()]
             else:
                 lines.append(f"    {key}: {value}")
+    if doc.get("pharmacy"):
+        lines.append("pharmacy:")
+        for name, pose in doc["pharmacy"].items():
+            lines.append(f"  {name}:")
+            lines += [f"    {k}: {v}" for k, v in pose.items()]
     return "\n".join(lines) + "\n"
 
 
