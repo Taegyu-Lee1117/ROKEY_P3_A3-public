@@ -1609,7 +1609,7 @@ class BaseSceneTests(unittest.TestCase):
     def test_hospital_nav_preset_needs_the_scene_and_the_dock(self):
         args = STAGE.parse_args(["--preset", "hospital-nav"])
         self.assertTrue(args.no_room and args.amr and args.base_root_prims)
-        self.assertEqual(["ridgeback_ur5", "Graph", "gripper"], args.base_deactivate)
+        self.assertEqual(["ridgeback_ur5", "Graph", "gripper", STAGE.HOSPITAL_CORRIDOR_CART], args.base_deactivate)
         self.assertEqual([0.0, 0.0, 0.0, 0.0], list(args.pharmacy_origin))
         problems = " ".join(STAGE.validate(args))
         self.assertIn("--preset hospital-nav needs --base-usd", problems)
