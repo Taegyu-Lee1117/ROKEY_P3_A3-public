@@ -88,14 +88,16 @@ controller_server:
       yaw_goal_tolerance: 0.2
     FollowPath:
       plugin: "dwb_core::DWBLocalPlanner"
-      # 전방향 베이스라 vy 도 뽑는다. 속도·가속도는 test_amr 구성과 같다.
-      min_vel_x: -0.5
-      max_vel_x: 0.5
-      min_vel_y: -0.5
-      max_vel_y: 0.5
-      max_vel_theta: 1.0
+      # 전방향 베이스라 vy 도 뽑는다. 가속도는 test_amr 구성과 같다.
+      # 속도는 0.5 → 1.0 m/s(재범 9/23 "AMR 합본이 너무 느리다"). Ridgeback 제조사 최고 1.1 m/s 아래로 잡았다.
+      # 이 장면에서 실제로 그 속도가 나는지는 L3 에서 odom 으로 잰다(미확인). 가속 상한은 그대로 둔다(상판 봉투).
+      min_vel_x: -1.0
+      max_vel_x: 1.0
+      min_vel_y: -1.0
+      max_vel_y: 1.0
+      max_vel_theta: 1.5
       min_speed_xy: 0.0
-      max_speed_xy: 0.5
+      max_speed_xy: 1.0
       min_speed_theta: 0.0
       acc_lim_x: 1.0
       acc_lim_y: 1.0

@@ -13,7 +13,7 @@
 | --- | --- |
 | 장면 | 빈월드 + AMR 합본 `ridgeback_ur5.usd` |
 | 배치 | 팔 = 상판 한쪽 끝 + 받침 0.15 m, 반대쪽 트레이 3자리, 보관함 높이 0.70 m |
-| 주행 | 현재 상한의 80%: 0.4 m/s, 0.8 rad/s, 0.8 m/s², 1.6 rad/s², `follower_slow_radius=0.667` |
+| 주행 | 9/23 상향(재범 "너무 느리다"): 0.8 m/s, 1.2 rad/s, 가속 0.8 m/s²·1.6 rad/s² 그대로, `follower_slow_radius=1.333`. 옛 값 0.4 m/s·0.667 |
 | 시뮬 스텁 | `use_stub_sim:=false` |
 | 센서·보관함 | `P3_SIM_SENSORS=1`; K5b `isaac_adapter`가 봉투·인식표·보관함 참값을 옮김 |
 | 팔 | 합본용 params v4, #469의 흡착 대기·홈 복귀 경유 |
