@@ -4,7 +4,7 @@
 | --- | --- |
 | 날짜 | 2026-09-23, master02 |
 | 실행자 | Claude Code 맥마클2(master observer), 작전 지시 |
-| 환경 | `hospital-nav` preset + `hospital_navigationv1.usda` + AMR 합본 `ridgeback_ur5.usd`, `--amr-start -8.234 3.86` |
+| 환경 | preset 은 `hospital-nav` 다. 씬은 `hospital_navigationv1.usda` 다. AMR 합본은 `ridgeback_ur5.usd` 다. `--amr-start` 는 `-8.234 3.86` 이다 |
 | 주행 | `navigation.launch.py motion_backend:=waypoints use_nav2:=false`, zones·routes `*.hospital.yaml`, 팔 인터록은 `stub_arm` |
 | 목표 | `/amr_1/go_to_zone` 6개 순서 station_a → dock_3 → bed_b1 → dock_4 → bed_a4 → dock_1, 목표당 180 s |
 | 멈춤 기준 | `/Amr/` 링크 touch, 180 s 초과, 거부 |
@@ -16,7 +16,7 @@
 
 | 회차 | 실행 트리 | 모드 | 결과 | 멈춘 곳 원문 | rtf |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `c511c5eb96bb6e271670b29c3f6229b19e0c566e` | headless(콘솔 잠김 09:31:27) | 2/6 (station_a·dock_3 SUCCEEDED) | bed_b1 로 가며 `a=/World/P3Pharmacy/Amr/base_link/ArmRiser b=…/hospital/Geo_M_DoorFrame26/Geo_M_DoorFrame/Geo_M_DoorFrame impulse=123.4742 sim_time=185.500` | 0.818 |
+| 1 | `c511c5eb96bb6e271670b29c3f6229b19e0c566e` | headless(콘솔 잠김 09:31:27) | 2/6. station_a 와 dock_3 는 SUCCEEDED 다 | bed_b1 로 가며 `a=/World/P3Pharmacy/Amr/base_link/ArmRiser b=…/hospital/Geo_M_DoorFrame26/Geo_M_DoorFrame/Geo_M_DoorFrame impulse=123.4742 sim_time=185.500` | 0.818 |
 | 2 | `5be029ca3806cc31c7da02555bad063eeb580e7e` | 창 모드 + 녹화 | **6/6**, touch 0, 09:43:36 → 09:52:12 | — | 1.002 |
 | 2 재연 | `5be029c`(같은 트리) | 창 모드 + 녹화(시연용) | **6/6**, touch 0, 10:20:59 → 10:31:01 | — | 0.818 |
 

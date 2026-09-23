@@ -5,7 +5,7 @@
 | 날짜 | 2026-09-23, master02 |
 | 실행자 | Claude Code 맥마클2(master observer), 작전 지시 |
 | 환경 | `hospital-nav` preset + 회차 SHA 의 `sim/scenes/hospital_navigationv1.usda` + AMR 합본 `ridgeback_ur5.usd` + `--amr-lidar` |
-| 주행 | `navigation.launch.py` zones·routes `*.hospital.yaml`, `map:=…/maps/hospital.yaml nav2_final_approach:=true localization:=odom`(4회차부터; 3회차는 `hospital_scan.yaml`+AMCL) |
+| 주행 | `navigation.launch.py` 다. zones·routes 는 `*.hospital.yaml` 이다. 4회차부터 `map` 은 `hospital.yaml` 이고 `nav2_final_approach:=true` 이며 `localization:=odom` 이다. 3회차는 `hospital_scan.yaml` 과 AMCL 이다 |
 | 목표 | `/amr_1/go_to_zone` 6개 station_a → dock_3 → bed_b1 → dock_4 → bed_a4 → dock_1, 목표당 180 s |
 | 판정 | 6/6, `/Amr/` touch 0, 정차 참값 d_xy ≤ 0.15 m(8회차부터 joint_states 참값 교차) |
 | 원본 | master02 `/home/rokey/markle_tmp/` 아래 회차별 디렉토리, 각 `SHA256SUMS` |
@@ -16,7 +16,7 @@
 
 | 회차 | 트리 | 바뀐 것 | 결과 | 멈춘 곳 원문(첫 줄) |
 | --- | --- | --- | --- | --- |
-| Nav2 1 | `5be029c` | 첫 Nav2 | 0/6 | station_a 180 s timeout |
+| Nav2 1(표 밖 번호) | `5be029c` | 첫 Nav2 | 0/6 | station_a 180 s timeout. 이 행은 제목의 3-9회차가 아니다 |
 | 3 | `d0d9e20` | 띠 지도 `hospital_scan.yaml` + AMCL | 0/6 | station_a 180 s timeout, `Failed to make progress` |
 | 4 | `5c31405` | `localization:=odom` + 접근점 인계 | 3/6 | dock_4 로 가며 base `mesh_0 ↔ Geo_W_TrimStrateBase1_8` impulse 728, `ArmRiser ↔ Geo_O_DoorWall`; 내림 때 fleet exit −6 |
 | 5 | `5c31405` | 전 높이 `hospital.yaml` | 3/6 | `Tray/TrayWallYPlus ↔ SM_Door_02b2/SM_Door_02b impulse=239.51 at=[22.016, -0.187, 0.415]`; fleet exit −6 |
