@@ -71,6 +71,12 @@ M0609 의 USD·URDF·Lula robot description YAML 은 [sim README 의 9/17 자산
   - 선택(opt-in) 재관측 `refine_view_standoff_m`(`0.0` = 끔). 관측 자세의 첫 검출(QR 을 못 읽어도 봉투 상자)로 자리를 잡고,
     그 위 이 거리에서 봉투 방향으로 다시 내려다본 뒤 QR 로 고른다(피드백 `refine`). 첫 검출이 없으면 재관측 없이 기다린다.
     - 홈 자세의 손 카메라가 벨트 끝을 못 보는 구성에서 카메라 검출(`pouch_detector`)을 쓰려고 둔다. **충돌 검증은 없다. L3 미확인.**
+- M0609 선택(opt-in) 보충 전 약통 확인 `container_check`(`false`, QR·DB·카메라 계약 2.3). 켜면 잡기 직전(`grasp_pose` 도착 뒤, 닫기 전)
+  `/m0609/hand_camera/tag_reads` 의 약통 QR(`cn-NNNN`, 도착 뒤 stamp)을 `container_read_timeout_s`(2 s sim) 기다리고
+  `/orchestrator/check_container` 에 묻는다(`container_check_timeout_s` 2 s wall).
+  - 못 읽음(`unreadable`)·시한 초과·서비스 없음(`check_timeout`)·거부(`expired` 등)면 **닫지 않고** `success=false` 로 끝낸다. 결과 `lot_id` 는 읽은 약통 ID 다.
+  - 거부한 칸은 같은 epoch 에서 다시 고르지 않는다. orchestrator 의 보충 재시도가 다른 칸으로 이어진다.
+  - 가드 모듈 경로(`v2_guarded_module_path` 의 module 칸)는 아직 이 확인을 거치지 않는다.
 - **종료(`destroy_node`·SIGINT)는 리셋이 아니다**(orchestrator #111 과 같은 규칙). `arm`·`m0609_arm` 둘 다 `destroy_node` 가 먼저 `close()` 를 부른다.
   실행 중 `PickPouch`·`ScanTag`·`Refill` 은 대기·이동이 곧바로 끝나 abort 로 닫고(PickPouch outcome 은 `timeout`), 홈 복귀도 멈춘다.
   그 뒤로는 관절·그리퍼 명령과 이벤트를 내지 않는다. **그리퍼는 그대로 둔다** — M0609 는 캐니스터를 쥔 채 멈출 수 있고 로그 한 줄에 남긴다.
