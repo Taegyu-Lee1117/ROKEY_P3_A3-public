@@ -273,10 +273,11 @@ def build_parser():
                              "navigation v1 scene keeps six beds there). "
                              "Off: they are not loaded and a WARN names them")
     parser.add_argument("--amr-hand-camera", action="store_true",
-                        help="with --amr --amr-combined, add a colour camera under ur_arm_wrist_3_link and publish "
+                        help="with --amr --amr-combined, attach the suction gripper + D455 asset "
+                             "(sim/assets/amr_gripper) under ur_arm_wrist_3_link and publish its colour camera as "
                              "/amr_1/hand_camera/image_raw,camera_info (frame amr_1/hand_camera_optical) plus its TF. "
-                             "Uses --camera-offset/--camera-focal-mm/--camera-resolution/--camera-max-hz. "
-                             "Off by default")
+                             "The suction TCP moves to the asset tip unless --ur5-tcp-offset is given. "
+                             "Uses --camera-resolution/--camera-max-hz. Off by default")
     parser.add_argument("--amr-lidar", action="store_true",
                         help="with --amr --amr-combined, add an RTX 2D lidar on the front bumper and publish "
                              "/amr_1/scan (LaserScan, frame amr_1/lidar_link) for AMCL and the Nav2 costmaps. "
@@ -873,9 +874,13 @@ def run(args):
                 amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log, articulation_path=art_path)
                 if args.amr_combined:
                     # 합본 팔의 흡착. 받침대 셀이 없으므로 `/amr_1/gripper/*` 의 작성자·수신자가 여기다.
-                    amr_suction = amrlib.Suction(stage, AMR_ROOT, args.ur5_tcp_offset, args.suck_distance, log)
-                    log(f"amr suction tcp_link={amrlib.TCP_PARENT_LINK} offset={tuple(args.ur5_tcp_offset)} "
-                        f"limit={args.suck_distance} (wrist_3 == tool0 이라 프림 자세를 그대로 쓴다)")
+                    # 그리퍼 자산을 붙이면 흡착점이 손목에서 그리퍼 길이만큼 멀어진다.
+                    # 사람이 준 값이 없으면 자산 값을 쓴다.
+                    tcp = (amrlib.GRIPPER_TCP_OFFSET if args.amr_hand_camera and not any(args.ur5_tcp_offset)
+                           else tuple(args.ur5_tcp_offset))
+                    amr_suction = amrlib.Suction(stage, AMR_ROOT, tcp, args.suck_distance, log)
+                    log(f"amr suction tcp_link={amrlib.TCP_PARENT_LINK} offset={tuple(tcp)} "
+                        f"limit={args.suck_distance} (wrist_3 == tool0. 그리퍼 자산이면 흡착점 오프셋, 아니면 0)")
                 log(f"amr built root={AMR_ROOT} start_xy={start_xy} joints={list(amrlib.JOINT_NAMES)} "
                     f"source={'usd:' + args.amr_combined if args.amr_combined else 'box'} articulation={art_path}")
         arm = None
@@ -943,8 +948,8 @@ def run(args):
             try:
                 with common.step(log, "amr_hand_camera"):
                     amr_camera_optical = amrlib.add_hand_camera(
-                        stage, AMR_ROOT, f"{AMR_ROOT}/HandCameraGraph", 1.0 / args.render_dt, args.camera_offset,
-                        args.camera_focal_mm, tuple(args.camera_resolution), args.camera_max_hz, log=log)
+                        stage, AMR_ROOT, f"{AMR_ROOT}/HandCameraGraph", 1.0 / args.render_dt,
+                        tuple(args.camera_resolution), args.camera_max_hz, log=log)
             except Exception as error:  # 카메라가 없어도 장면은 돈다(팔은 not_detected 로 닫는다)
                 log(f"WARN amr hand_camera disabled reason={type(error).__name__}: {error}")
         if args.amr_combined and amr_deck_frames:

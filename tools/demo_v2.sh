@@ -38,6 +38,8 @@
 #                       (--qr-dir, 기동 때 주문 풀로 만든다). P3_SIM_SENSORS=1 과 같이 주면 인식표·보관함만 sim 이다
 #   P3_BELT_VIEW_STANDOFF  카메라 모드의 벨트 관측 거리 m(기본 0.30, 제안값·L3 미확인). 검출 고정 거리는 이 값 - 봉투 두께
 #   P3_BELT_VIEW_OFFSET    관측점을 벨트 끝에서 진행 방향으로 옮기는 양 m(기본 -0.075 = 끝 구역 0.15 의 가운데)
+#   P3_CAMERA_VIEW      1 이면 손 카메라 이미지를 작은 창(rqt_image_view)으로 띄운다(기본 0, 발표 영상용).
+#                       화면이 있어야 하고(headless 면 끈다) 구독이 하나 늘 뿐 렌더는 늘지 않는다. rtf 는 기록한다
 #   P3_QR_DIR           카메라 모드의 QR 텍스처 디렉토리(기본 $P3_REPO/sim/outputs/qr, Git 밖)
 #   P3_HEADLESS         1 이면 화면 없이 띄운다. 스테이지 --headless, 창 인자·브라우저·주기 캡처를 모두 끈다.
 #                       콘솔에 사람이 있거나 콘솔이 잠겨 있을 때 쓴다(headless 는 화면 잠금과 무관하다)
@@ -91,6 +93,7 @@ P3_BELT_VIEW_STANDOFF=${P3_BELT_VIEW_STANDOFF:-0.30}
 P3_BELT_VIEW_OFFSET=${P3_BELT_VIEW_OFFSET:--0.075}
 P3_POUCH_HEIGHT=${P3_POUCH_HEIGHT:-0.01}   # 스테이지 DEFAULT_POUCH_SIZE 의 z 와 같아야 한다
 P3_QR_DIR=${P3_QR_DIR:-$P3_REPO/sim/outputs/qr}
+P3_CAMERA_VIEW=${P3_CAMERA_VIEW:-0}
 P3_AUTO_ORDER=${P3_AUTO_ORDER:-0}       # emptyworld 만. 1 이면 자동 주문 발행기도 띄운다(기본 끔)
 P3_AMR_COMBINED=${P3_AMR_COMBINED:-}    # AMR 합본 USD 경로. 비우면 받침대 UR5(지금 동작)
 #: AMR 합본을 켜는 스테이지 인자 이름. **시뮬이 확정하면 이 한 줄만 고친다.**
@@ -116,7 +119,7 @@ P3_BROWSER_HEIGHT=${P3_BROWSER_HEIGHT:-$SCREEN_H}
 P3_WEB_QUERY=${P3_WEB_QUERY-?demo=1}     # 빈 값을 주면 빈 값 그대로(일반 화면)
 P3_CAPTURE_EVERY=${P3_CAPTURE_EVERY:-0}
 # headless 에서는 볼 화면이 없다. 캡처·브라우저를 켜 두면 DISPLAY 없이 실패만 남는다.
-if [[ $P3_HEADLESS == 1 ]]; then P3_CAPTURE_EVERY=0; P3_BROWSER=''; fi
+if [[ $P3_HEADLESS == 1 ]]; then P3_CAPTURE_EVERY=0; P3_BROWSER=''; P3_CAMERA_VIEW=0; fi
 P3_CAPTURE_WINDOW=${P3_CAPTURE_WINDOW:-}
 P3_ISAAC_PATTERN=${P3_ISAAC_PATTERN:-isaacsim.exp.full.kit|isaacsim/python.sh|/kit/kit }
 P3_STAGE_TIMEOUT_S=${P3_STAGE_TIMEOUT_S:-180}
@@ -139,10 +142,10 @@ P3_NAV_TIMEOUT_S=${P3_NAV_TIMEOUT_S:-60}
 
 if [[ $P3_WORLD == emptyworld ]]; then
   ROLES=(stage arm nav stack web)     # 빈월드는 실물 주행이 붙는다
-  DOWN_ORDER=(browser cap web stack nav arm)
+  DOWN_ORDER=(camview browser cap web stack nav arm)
 else
   ROLES=(stage arm stack web)
-  DOWN_ORDER=(browser cap web stack arm)
+  DOWN_ORDER=(camview browser cap web stack arm)
 fi
 STAMP_FILE="$P3_LOG_DIR/.current"
 
@@ -396,7 +399,7 @@ ntp_state() {  # 읽기만 한다. yes / no / 모름
 
 preflight() {
   local busy=() others clock
-  for role in "${ROLES[@]}" cap browser; do has_session "$role" && busy+=("$(session "$role")"); done
+  for role in "${ROLES[@]}" cap browser camview; do has_session "$role" && busy+=("$(session "$role")"); done
   if ((${#busy[@]})); then
     say "이미 떠 있는 세션이 있다: ${busy[*]}. status 로 보고, 내리려면 down 한다. 멈춘다."
     return 1
@@ -474,6 +477,18 @@ start_browser() {
   say "브라우저 ${P3_BROWSER_WIDTH}x${P3_BROWSER_HEIGHT}(화면 $P3_SCREEN_SIZE 의 오른쪽 반). 위치는 스크립트가 못 정한다: 오른쪽에 없으면 창을 누르고 Super+→"
 }
 
+camview_cmd() {  # 손 카메라 이미지 창. 카메라 모드에서만 뜻이 있다
+  printf '%s && ros2 run rqt_image_view rqt_image_view /amr_1/hand_camera/image_raw' "$(ros_env)"
+}
+
+start_camview() {
+  [[ $P3_CAMERA_VIEW == 1 ]] || return 0
+  camera_pouches || { say "P3_CAMERA_VIEW 는 카메라 모드(P3_CAMERA_POUCHES=1)에서만 띄운다"; return 0; }
+  if [[ -z ${DISPLAY:-} ]]; then say "DISPLAY 가 없어 카메라 창을 띄우지 않는다"; return 0; fi
+  start_role camview "$(camview_cmd)"
+  say "카메라 창: /amr_1/hand_camera/image_raw (rqt_image_view). 없으면 sudo apt install ros-jazzy-rqt-image-view"
+}
+
 web_url() { printf 'http://%s:%s/%s' "$P3_WEB_HOST" "$P3_WEB_PORT" "$P3_WEB_QUERY"; }
 
 tree_info() {  # 지금 띄우는 것이 고친 그것인지(작전 공통 규칙 9/18): 저장소 sha·고친 파일 수, install 시각
@@ -542,6 +557,7 @@ cmd_up() {
   start_role web "$(web_cmd)"
   wait_http || { say "up 중단(web). 띄운 것은 down 으로 내린다."; exit 4; }
   start_browser
+  start_camview
   say "준비 완료. 웹 $(web_url)  로그 $P3_LOG_DIR/$STAMP-*.log  내리기: tools/demo_v2.sh down"
 }
 
@@ -581,7 +597,7 @@ cmd_status() {
   [[ -f $P3_LOG_DIR/$STAMP-tree.txt ]] && say "띄울 때 $(head -1 "$P3_LOG_DIR/$STAMP-tree.txt")"
   say "지금    $(tree_info)"
   local log started
-  for role in "${ROLES[@]}" cap browser; do
+  for role in "${ROLES[@]}" cap browser camview; do
     log=$(log_of "$role")
     started=$(head -1 "$log" 2>/dev/null | cut -d' ' -f1)
     if has_session "$role"; then printf '  %-6s 떠 있음 %s(기동 %s)\n' "$role" "$(session "$role")" "${started:-?}"
@@ -597,7 +613,7 @@ cmd_status() {
 
 cmd_env() {
   for name in P3_WORLD P3_DOMAIN P3_M0609 P3_DISPENSER_FILE P3_REPO P3_INSTALL P3_ORDER_POOL P3_ZONES \
-      P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_CAMERA_POUCHES P3_BELT_VIEW_STANDOFF P3_BELT_VIEW_OFFSET P3_QR_DIR P3_AUTO_ORDER P3_AMR_COMBINED P3_HEADLESS P3_ISAAC_PY \
+      P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_CAMERA_POUCHES P3_CAMERA_VIEW P3_BELT_VIEW_STANDOFF P3_BELT_VIEW_OFFSET P3_QR_DIR P3_AUTO_ORDER P3_AMR_COMBINED P3_HEADLESS P3_ISAAC_PY \
       P3_ISAAC_BRIDGE_LIB P3_FASTDDS_PROFILE P3_WEB_PY P3_WEB_HOST P3_WEB_PORT P3_V2_SEED P3_RUN_HOST P3_LOG_DIR \
       P3_V2_GUARDED_MODULE_PATH P3_SESSION_PREFIX P3_SCREEN_SIZE P3_STAGE_ARGS P3_BROWSER P3_BROWSER_WIDTH P3_BROWSER_HEIGHT P3_WEB_QUERY \
       P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN P3_STAGE_READY P3_ARM_READY P3_STACK_READY; do
