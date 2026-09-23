@@ -251,3 +251,42 @@ export function acceptWaitSuffix(snap) {
   const left = (new Date(snap.acceptAfterWall).getTime() - new Date(snap.serverTime).getTime()) / 1000;
   return Number.isFinite(left) && left > 0 ? ` (약 ${left.toFixed(1)}초)` : '';
 }
+
+// ---- 목적지 후보 묶기 -------------------------------------------------
+
+export const KIND_LABEL = { bed: '병상', room: '병실', ward: '병동', station: '스테이션' };
+
+/** 목적지 후보(§7.4)를 병동·병실별로 묶는다. 묶음 키·이름표는 서버의 `group`·`group_label` 을 쓰고,
+ *  없으면 `kind` 로 묶는다. **ID 모양(bed_a1 → A)을 해석하지 않는다** — 규칙은 서버 한 곳에만 둔다.
+ *  서버가 준 순서를 지킨다. 결과: [{label, items: [destination]}] */
+export function groupDestinations(list) {
+  const groups = new Map();
+  for (const d of list || []) {
+    const key = d.group !== null && d.group !== undefined ? `g:${d.group}` : `k:${d.kind}`;
+    if (!groups.has(key)) {
+      groups.set(key, { label: d.groupLabel || KIND_LABEL[d.kind] || d.kind || '기타', items: [] });
+    }
+    groups.get(key).items.push(d);
+  }
+  return [...groups.values()];
+}
+
+/** 병상들이 걸친 병실(서버 `group`) 이름들. 두 개 이상이면 병실 묶음(2)이 서버에서 400 `mixed_rooms` 다.
+ *  **병실을 모르는 병상이 하나라도 있으면 null** — 판정하지 않고 서버에 맡긴다. */
+export function roomsOf(beds, list) {
+  const byId = new Map((list || []).map((d) => [d.destinationId, d]));
+  const rooms = new Set();
+  for (const bed of beds) {
+    const d = byId.get(bed);
+    if (!d || d.group === null || d.group === undefined) return null;
+    rooms.add(d.groupLabel || d.group);
+  }
+  return [...rooms];
+}
+
+/** 병상 ID → 사람이 부르는 이름("C2 병실 D5"). 서버가 이름표를 안 주면 ID 그대로. */
+export function bedName(bed, list) {
+  const d = (list || []).find((x) => x.destinationId === bed);
+  if (!d || !d.label) return bed;
+  return d.groupLabel ? `${d.groupLabel} ${d.label}` : d.label;
+}

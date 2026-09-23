@@ -1,5 +1,7 @@
 // main.js — 배선. 연결 -> store -> 패널. 판정 로직은 여기 두지 않는다.
-import { connect, fetchSnapshot, fetchOrderPool, fetchDestinations, isFixtureMode, postReset, postRequest, PUSH_GRACE_S } from './api.js';
+import { fetchOrderPool, fetchDestinations, postReset, postRequest } from './api.js';
+import { startLive } from './live.js';
+import { renderNav } from './nav.js';
 import { createStore } from './store.js';
 import { renderHeader } from './panels/header.js';
 import { renderTrip } from './panels/trip.js';
@@ -9,7 +11,7 @@ import { renderAlarms } from './panels/alarms.js';
 import { renderTimeline } from './panels/timeline.js';
 import { renderLogs, renderLogFilters } from './panels/logs.js';
 import { el, replace, emptyNote } from './dom.js';
-import { acceptWaitSuffix } from './format.js';
+import { acceptWaitSuffix, groupDestinations, roomsOf } from './format.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -20,24 +22,22 @@ const $ = (id) => document.getElementById(id);
 if (new URLSearchParams(location.search).get('demo') === '1') document.body.classList.add('is-demo');
 
 const store = createStore();
-let conn = { state: 'connecting', detail: '', attempt: 0, source: isFixtureMode ? 'fixture' : '' };
+let live = null;         // startLive() 결과 — 연결 상태와 신선도
 let activeTab = 'timeline';
-let lastMessageAt = 0;   // 어떤 WS 메시지든 마지막으로 받은 시각(performance.now)
 let commandsHidden = false; // 서버가 403 을 주면 다시 안 보여준다
 
 // ---------------------------------------------------------------- 그리기
 
 /** 신선도는 데이터가 안 와도 늙어야 하므로, 렌더는 주기적으로도 돈다. */
 function render() {
-  const live = conn.state === 'open';
+  if (!live) return; // startLive 가 첫 render 를 부르기 전
   const s = store.state;
 
-  // 서버는 변화가 없어도 1초에 한 번 push 한다. 그래서 소켓의 침묵은 곧 죽음이다.
   // 값의 나이(age_wall_s)는 서버가 준 것을 그대로 쓰고, 여기서는 '갱신이 끊겼는가'만 본다.
-  const sinceMsg = lastMessageAt ? (performance.now() - lastMessageAt) / 1000 : Infinity;
-  const fresh = live && sinceMsg <= PUSH_GRACE_S;
+  const sinceMsg = live.sinceMsg();
+  const fresh = live.fresh();
 
-  renderHeader(s, conn, fresh, sinceMsg);
+  renderHeader(s, live.conn, fresh, sinceMsg);
   renderTrip(s, $('trip'), $('trip-meta'), fresh);
   renderDispenser(s, $('dispenser'), $('dispenser-meta'), fresh);
   renderSignals(s, $('signals'), $('signals-meta'), fresh, sinceMsg);
@@ -277,18 +277,12 @@ function selectedBeds() {
   return [...new Set(orders.filter((o) => selected.has(o.orderId) && o.bed).map((o) => o.bed))];
 }
 
-/** 병실 묶음(2)인데 고른 주문들의 병상이 두 병실 이상인가. 병실은 서버가 준 `group` 으로만 안다.
+/** 병실 묶음(2)인데 고른 주문들의 병상이 두 병실 이상인가. 규칙은 format.js roomsOf(간호사 화면과 같다).
  *  한 병상이라도 병실을 모르면 판정하지 않는다(null) — 서버가 mixed_rooms 로 말해 준다. */
 function mixedRooms() {
   if (!destinations) return null;
-  const byId = new Map(destinations.destinations.map((d) => [d.destinationId, d]));
-  const groups = new Set();
-  for (const bed of selectedBeds()) {
-    const d = byId.get(bed);
-    if (!d || d.group === null) return null;
-    groups.add(d.groupLabel || d.group);
-  }
-  return groups.size > 1 ? [...groups] : null;
+  const rooms = roomsOf(selectedBeds(), destinations.destinations);
+  return rooms && rooms.length > 1 ? rooms : null;
 }
 
 /** 고른 주문의 침상을 목적지에 채워 둔다. 사람이 직접 고친 뒤에는 건드리지 않는다.
@@ -303,24 +297,16 @@ function autofillDestination() {
 }
 
 /** 목적지 후보를 병동·병실별로 묶어 버튼으로 늘어놓는다. 누르면 목적지 칸에 들어간다.
- *  묶음 키·이름표는 서버가 준다(`group`·`group_label`·`label`). 안 주면 kind 로 묶고
- *  ID 를 그대로 쓴다. 칸 자체는 그대로 두어 후보에 없는 값도 칠 수 있다(§7.4 — 검증이 아니다). */
-const KIND_LABEL = { bed: '병상', room: '병실', ward: '병동', station: '스테이션' };
-
+ *  묶기는 format.js 의 groupDestinations 가 한다(간호사 화면과 같은 규칙).
+ *  칸 자체는 그대로 두어 후보에 없는 값도 칠 수 있다(§7.4 — 검증이 아니다). */
 function renderDestPicker() {
   const root = $('dest-picker');
   if (!destinations || !destinations.destinations.length) return replace(root, []);
 
   const value = $('f-destination').value.trim();
   const beds = new Set(selectedBeds());
-  const groups = new Map(); // 서버가 준 순서를 지킨다
-  for (const d of destinations.destinations) {
-    const key = d.group !== null ? `g:${d.group}` : `k:${d.kind}`;
-    if (!groups.has(key)) groups.set(key, { label: d.groupLabel || KIND_LABEL[d.kind] || d.kind || '기타', items: [] });
-    groups.get(key).items.push(d);
-  }
 
-  replace(root, [...groups.values()].map((g) => el('div', { class: 'dest-group' }, [
+  replace(root, groupDestinations(destinations.destinations).map((g) => el('div', { class: 'dest-group' }, [
     el('span', { class: 'dest-group-label', text: g.label }),
     el('div', { class: 'dest-chips' }, g.items.map((d) => el('button', {
       type: 'button',
@@ -532,66 +518,14 @@ function wireTabs() {
   $('log-filters').hidden = true;
 }
 
-// ---------------------------------------------------------------- 연결
-
-/** hello 또는 재연결 뒤: 빈 구간을 seq 로 메우고 로그를 다시 받는다(§3.1). */
-async function afterConnected() {
-  await store.backfillEvents();
-  await store.refreshLogs('warn');
-  render();
-}
+// ---------------------------------------------------------------- 시작
 
 function start() {
+  renderNav($('nav'), 'dev');
   wireTabs();
   wireCommands();
+  live = startLive(store, { render, logs: true });
   render();
-
-  // 첫 화면은 GET /api/snapshot 하나면 된다(§1). WS 가 늦거나 죽어 있어도 상태는 보여 주되,
-  // 연결이 끊긴 것은 배너·흐림·신호 unknown 으로 분명히 드러낸다(요건 3).
-  if (!isFixtureMode) {
-    fetchSnapshot()
-      .then((vm) => { store.applySnapshot(vm); render(); })
-      .catch(() => { /* 서버가 아직 없으면 WS 쪽에서 재시도한다 */ });
-  }
-
-  connect({
-    onStatus: (st) => {
-      const wasDown = conn.state !== 'open';
-      conn = { ...conn, ...st };
-      render();
-      if (st.state === 'open' && wasDown && !isFixtureMode) {
-        // 끊겼다 붙었으면 snapshot 을 한 번 더 받아 현재 상태를 맞춘다.
-        fetchSnapshot().then((vm) => { store.applySnapshot(vm); return afterConnected(); }).catch(() => {});
-      }
-    },
-
-    onHello: (vm) => {
-      lastMessageAt = performance.now();
-      store.applySnapshot(vm);
-      render();
-      if (!isFixtureMode) afterConnected();
-    },
-
-    onSnapshot: (vm) => {
-      lastMessageAt = performance.now();
-      const { runChanged, epochChanged } = store.applySnapshot(vm);
-      render();
-      // 세대가 바뀌었으면 새 epoch 의 이벤트를 처음부터 다시 받는다(§3.2).
-      if (runChanged || epochChanged) afterConnected();
-    },
-
-    onEvents: (list) => { lastMessageAt = performance.now(); if (store.applyEvents(list)) render(); },
-    onAlarms: (list) => { lastMessageAt = performance.now(); if (store.applyAlarms(list)) render(); },
-
-    // fixture 모드에서만 쓰인다. 실제 서버에서는 GET /api/logs 로 받는다.
-    onLogs: (list) => { store.state.logs = list; render(); },
-  });
-
-  // 데이터가 안 와도 신선도는 늙어야 한다.
-  setInterval(render, 250);
-
-  // 로그는 push 가 없으므로 주기적으로 다시 받는다.
-  if (!isFixtureMode) setInterval(() => { store.refreshLogs('warn').then((ok) => { if (ok) render(); }); }, 5000);
 }
 
 start();
