@@ -77,7 +77,7 @@
 #                       두 PC 모드(P3_PEER)면 모든 역할에 넘기고, 없으면 멈춘다
 #   P3_WEB_PY           웹 백엔드 python(기본: $P3_REPO/web/backend/.venv/bin/python)
 #   P3_WEB_HOST/PORT    웹 bind(기본 127.0.0.1 / 8000)
-#   P3_V2_SEED          팔 v2_seed(기본 7)
+#   P3_V2_SEED          팔 v2_seed 와 스테이지 --seed(진열·봉투 스폰)(기본 7). 둘이 같은 값이어야 한 회차의 seed 가 하나다
 #   P3_V2_GUARDED_MODULE_PATH  기본 false(기존 시연 경로). 새 경로 L3 실행은 true 로 명시한다
 #   P3_RUN_HOST         run ID 호스트 칸(기본: hostname)
 #   P3_LOG_DIR          로그 디렉토리(기본: $HOME/p3_demo_logs). 파일 이름에 기동 시각이 붙는다
@@ -332,6 +332,9 @@ stage_cmd() {
   else
     echo "[demo_v2] 이 트리의 pharmacy_stage.py 에 --window-half 가 없어 창 인자를 넘기지 않는다(Isaac 창은 손으로 Super+←)" >&2
   fi
+  # 팔과 같은 seed 를 스테이지에도 준다. 없으면 스테이지는 0 이라 P3_V2_SEED 를 바꿔도 진열이 안 바뀐다(9/24 회차38).
+  # P3_STAGE_ARGS 보다 앞이라 사람이 --seed 를 따로 주면 그 값이 이긴다(argparse 는 뒤 값).
+  printf ' --seed %q' "$P3_V2_SEED"
   [[ -n $P3_STAGE_ARGS ]] && printf ' %s' "$P3_STAGE_ARGS"      # 사람이 준 인자 그대로(띄어쓰기로 나뉜다)
   return 0
 }

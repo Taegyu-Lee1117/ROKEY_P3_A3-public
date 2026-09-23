@@ -47,6 +47,7 @@ class DemoV2Tests(unittest.TestCase):
         self.assertNotIn('--window-half', lines['stage'])              # 이 트리의 스테이지가 모르면 넘기지 않는다
         self.assertIn('창 인자를 넘기지 않는다', out.stderr)
         self.assertIn('m0609_arm --ros-args -p use_sim_time:=true -p scene_version:=2 -p v2_seed:=7', lines['arm'])
+        self.assertIn(' --seed 7', lines['stage'])                    # 팔과 같은 seed(9/24 회차38: 스테이지는 0 이었다)
         self.assertIn('-p v2_guarded_module_path:=false', lines['arm'])
         for part in ('use_isaac_adapter:=true', 'pharmacy_only:=true', 'publish_clock:=false', 'emulate_m0609:=false',
                      'use_stub_m0609:=false', 'dispenser_file:=/cfg/dispenser_refill.yaml'):
@@ -54,6 +55,15 @@ class DemoV2Tests(unittest.TestCase):
         self.assertIn('--host 127.0.0.1 --port 8000 --allow-commands', lines['web'])
         for role in ('arm', 'stack', 'web'):
             self.assertIn('export ROS_DOMAIN_ID=41', lines[role])
+
+    def test_the_stage_gets_the_arm_seed_and_stage_args_can_override_it(self):
+        out = run('cmds', env={**REQUIRED, 'P3_V2_SEED': '23', 'P3_STAGE_ARGS': '--seed 5'})
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        lines = dict(line.split(': ', 1) for line in out.stdout.splitlines() if ': ' in line)
+        self.assertIn('v2_seed:=23', lines['arm'])
+        stage = lines['stage']
+        self.assertIn(' --seed 23', stage)
+        self.assertLess(stage.index(' --seed 23'), stage.index(' --seed 5'))   # 뒤 값이 이긴다
 
     def test_guarded_demo_requires_explicit_selection(self):
         result = run('cmds', env={**REQUIRED, 'P3_V2_GUARDED_MODULE_PATH': 'true'})
