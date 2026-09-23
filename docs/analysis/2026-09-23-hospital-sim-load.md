@@ -38,7 +38,9 @@ acceptance run 이 아니다. 판정선은 바꾸지 않는다.
 - top: Isaac python %CPU 중앙 553, 최대 772.
 - 창은 `--window-half left`, 렌더 해상도 2048×1152(창과 같다, `p3sim/views.py window_half`).
 
-### 5a59776 py-spy (stage ready 뒤 60 s, 50 Hz, `--native`, 2950 샘플)
+### 5a59776 py-spy
+
+stage ready 뒤 60 s 다. 50 Hz 다. `--native` 다. 샘플은 2950 이다.
 
 원본: master02 `m2-hf-full-5a59776/pyspy.txt`(sha256 `7e53faef5bccbfe2…`). 스택에 이름이 **포함된** 샘플 수다.
 
@@ -48,19 +50,19 @@ acceptance run 이 아니다. 판정선은 바꾸지 않는다.
 | 그 안의 render | 430 | 15% |
 | 그 안의 physx | 358 | 12% |
 | QR 면 추종 `get_world_pose`+`set_world_pose`(2734-2735) | 485 | 16% |
-| `amr.slots_in_world`(1588, 부를 때마다 `SingleXFormPrim` 생성) | 467 | 16% |
+| `amr.slots_in_world`(1588) | 467 | 16% |
 | Property 창 `_on_usd_changed` | 140 | 5% |
 | `spin_once` | 95 | 3% |
 | `publish` | 75 | 3% |
 | `time.sleep` | 0 | 0% |
 
-루프는 쉬지 않는다(sleep 0). 물리·렌더 밖의 Python 이 약 3분의 1 이다.
+부를 때마다 `SingleXFormPrim` 을 만든다.
+
+sleep 은 0 이다. 루프는 쉬지 않는다. 물리·렌더 밖의 Python 은 약 3분의 1이다.
 
 ### 전력 상한
 
-재범이 master02 에서 `sudo nvidia-smi -pl 175` 를 실행했다(19:17). 원문:
-`Changing power management limit is not supported for GPU: 00000000:01:00.0.` 노트북 GPU 라 80 W 를 못 올린다.
-`nvidia-powerd` 유닛도 없다. **GPU 는 80 W 를 전제로 한다.**
+재범이 master02 에서 `sudo nvidia-smi -pl 175` 를 실행했다. 시각은 19:17 이다. 원문은 `Changing power management limit is not supported for GPU: 00000000:01:00.0.` 이다. 대상은 노트북 GPU 다. 80 W 를 못 올린다. `nvidia-powerd` 유닛은 없다. GPU 는 80 W 를 전제로 한다.
 
 ## 2. 해석
 
@@ -87,7 +89,7 @@ acceptance run 이 아니다. 판정선은 바꾸지 않는다.
 | 3 | 다음 한 바퀴: gpu.csv·top.txt·py-spy 1분(`--native`) | 맥마클2 | gpu·top 기록. py-spy 는 5a59776 에서 실행(위 표) |
 | 4 | 같은 SHA 바퀴마다 kit.log 를 따로 남긴다(f5f7657 lap1 유실) | 맥마클2 | 요청 |
 | 5 | `slots_in_world`·`world_to_arm_base` 자세 읽기를 경로마다 한 번 만든다 | 최적화 | #574(L3 미실행) |
-| 6 | QR 면 추종을 쓰는 봉투·바뀐 자세만, `Sdf.ChangeBlock` 으로 | 시뮬통합 | 요청 |
+| 6 | QR 면 추종은 쓰는 봉투만 한다. 바뀐 자세만 쓴다. `Sdf.ChangeBlock` 으로 묶는다 | 시뮬통합 | 요청 |
 | 7 | 전력 상한 `-pl 175` | 재범 | not supported, 미적용 |
 
 다음 회차에서 볼 것:
