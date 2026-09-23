@@ -609,6 +609,21 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
 .dialog-hint.is-warn { color: var(--warn); }
 .dialog-hint[hidden] { display: none; }
 
+/* 목적지 후보 — 병동·병실별 줄. 누르면 destination_id 칸에 들어간다. */
+.dest-picker { display: grid; gap: 6px; margin-top: 10px; }
+.dest-picker:empty { display: none; }
+.dest-group { display: grid; grid-template-columns: 76px 1fr; gap: 8px; align-items: start; }
+.dest-group-label { font-size: 11px; color: var(--fg-dim); padding-top: 5px; }
+.dest-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.dialog .dest-chip {
+  font-family: var(--mono); font-size: 12px; padding: 4px 9px; min-width: 64px;
+  color: var(--fg); background: var(--sunken); border: 1px solid var(--line); border-radius: 4px; cursor: pointer;
+}
+.dialog .dest-chip:hover { border-color: var(--info); }
+/* 고른 주문의 침상 — 어느 버튼이 "주문에 적힌 침상" 인지 점선으로 알린다. */
+.dialog .dest-chip.is-order-bed { border-style: dashed; border-color: color-mix(in srgb, var(--info) 60%, transparent); }
+.dialog .dest-chip.is-selected { color: #0d1117; background: var(--info); border-color: var(--info); border-style: solid; font-weight: 700; }
+
 /* 저절로 안 풀리는 알람 — 사람이 손대야 한다. 접히지 않게 맨 위로 올리고 가장 세게 그린다. */
 .alarm.is-critical {
   border-left-color: var(--error);

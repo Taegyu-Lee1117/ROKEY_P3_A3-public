@@ -3,12 +3,16 @@
 import { el, replace, emptyNote } from '../dom.js';
 import { wallClock, refillSummary } from '../format.js';
 
-// 보충 흐름 — 이벤트 '이름'만으로 판정한다(detail 은 표시 전용이라 쓰지 않는다).
+/** 보충 흐름 띠의 칸. **서버의 `dispenser.paused`·`dispenser.refilling` 으로만 단계를 정한다**(#560).
+ *  예전에는 이벤트(정지·보충 요청·보충 완료·재개) 가운데 마지막 것 하나로 정했는데, 두 품목이
+ *  같이 보충 중이면 A 의 REFILL_DONE 이 B 가 아직 도는데도 띠를 "보충 완료" 로 옮겼다 — 서버가
+ *  #477 에서 고친 짝맞춤을 화면이 따로 틀리게 하고 있었다. 짝맞춤은 서버 한 곳에만 둔다.
+ *  서버 값 둘로는 "보충 완료" 와 "재개" 를 가를 수 없어 칸을 셋으로 줄였다.
+ *  `재개` 는 현재 칸이 되지 않는다 — 둘 다 풀리면 띠 자체가 사라진다. */
 const REFILL_FLOW = [
-  { name: 'DISPENSER_PAUSED', label: '정지' },
-  { name: 'REFILL_REQUESTED', label: '보충 요청' },
-  { name: 'REFILL_DONE', label: '보충 완료' },
-  { name: 'DISPENSER_RESUMED', label: '재개' },
+  { key: 'paused', label: '정지', title: 'dispenser.paused — 보충 요청 전이거나 재개를 기다림' },
+  { key: 'refilling', label: '보충 중', title: 'dispenser.refilling — 열린 REFILL_REQUESTED 가 있음' },
+  { key: 'resumed', label: '재개', title: 'paused·refilling 이 둘 다 풀리면 이 띠가 사라진다' },
 ];
 
 function slotBox(s) {
@@ -53,26 +57,23 @@ function itemBox(item, d) {
   ]);
 }
 
-/** 보충이 어디까지 갔는지 — 이벤트 이름만 본다. */
-function refillStrip(d, events) {
+/** 보충이 어디까지 갔는지 — 서버 상태 두 개만 본다(이벤트는 읽지 않는다). */
+function refillStrip(d) {
   if (!d.paused && !d.refilling) return null;
-
-  let at = -1;
-  for (const e of events) {
-    const i = REFILL_FLOW.findIndex((f) => f.name === e.name);
-    if (i >= 0) at = i;
-  }
+  const at = d.refilling ? 1 : 0;
+  // 보충 중이 아니면 refilling_item_ids 는 늘 비어 있다(§6.1). 그때는 멈춘 품목을 적는다.
+  const ids = d.refilling ? d.refillingItemIds : d.pausedItemIds;
 
   return el('div', { class: 'strip strip-refill' }, [
     el('span', { class: 'strip-label', text: '보충' }),
     el('div', { class: 'refill-flow' }, REFILL_FLOW.map((f, i) => el('span', {
       class: `step ${i < at ? 'is-done' : i === at ? 'is-current' : 'is-future'}`,
-      title: f.name,
+      title: f.title,
       text: f.label,
     }))),
     el('span', { class: 'strip-spacer' }),
-    d.refillingItemIds.length
-      ? el('span', { class: 'strip-note', text: d.refillingItemIds.join(', ') })
+    ids.length
+      ? el('span', { class: 'strip-note', text: ids.join(', ') })
       : el('span', { class: 'strip-note', text: '약품 미상' }),
   ]);
 }
@@ -125,7 +126,7 @@ export function renderDispenser(store, root, metaRoot, fresh) {
     if (!items.length) blocks.push(emptyNote('슬롯 정보 없음'));
     else blocks.push(...items.map((it) => itemBox(it, d)));
 
-    const refill = refillStrip(d, store.events);
+    const refill = refillStrip(d);
     if (refill) blocks.push(refill);
     const last = lastRefillLine(d);
     if (last) blocks.push(last);
