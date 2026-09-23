@@ -222,6 +222,9 @@ class M0609ArmNode(Node):
         self.declare_parameter('v2_rail_select', 'first_feasible')
         self.declare_parameter('v2_max_skips', 3)             # goal 하나에서 건너뛸 수 있는 칸 수
         self.declare_parameter('v2_collision_file', '')       # 빈 값 = 이 패키지 config/m0609_collision.yaml
+        # 칸별 계획을 파일로 두고 다시 쓴다(작전 결정 6, 9/23: 기동 1분 52초 중 캐시가 73.6 s 였다).
+        # 저장소 밖이다. **빈 값이면 끈다** — 그때 동작은 이 기능이 없던 때와 글자 그대로 같다.
+        self.declare_parameter('plan_cache_dir', '~/.cache/rokey_p3/plan_cache')
         # 보충 전 약통 확인(QR·DB·카메라 계약 2.3). 기본 끔. 켜면 잡기 직전(grasp_pose 도착 뒤) 손 카메라의 약통 QR 을
         # 읽고 /orchestrator/check_container 에 묻는다. 못 읽음·시한 초과·거부면 닫지 않고 success=false 로 끝낸다.
         # 가드 모듈 경로(v2_guarded_module_path 의 module 칸)는 이 확인을 거치지 않는다(다음 PR).
@@ -398,6 +401,7 @@ class M0609ArmNode(Node):
         from rokey_p3_manipulation import clearance
         from rokey_p3_manipulation import m0609_kinematics as kin
         from rokey_p3_manipulation import pick_plan
+        from rokey_p3_manipulation import plan_cache_file
         from rokey_p3_manipulation import scene_v2
         self._v2 = scene_v2
         self._rail_joint_names = list(self.get_parameter('v2_rail_joint_names').value)
@@ -417,6 +421,9 @@ class M0609ArmNode(Node):
             self._v2_tcp, self._v2_link_boxes = clearance.load_collision(yaml.safe_load(handle))
         self._tcp_model = kin.M0609(kin.ToolTransform(self._v2_tcp, (0.0, 0.0, 0.0, 1.0)))
         self._v2_seeds = pick_plan.default_seeds(home, int(self.get_parameter('v2_ik_seeds').value), seed=1)
+        self._plan_cache = plan_cache_file
+        self._plan_cache_dir = str(self.get_parameter('plan_cache_dir').value or '')
+        self._plan_code_digest = plan_cache_file.code_digest()
         self._v2_rail_select = str(self.get_parameter('v2_rail_select').value)
         if self._v2_rail_select not in scene_v2.RAIL_SELECT:
             raise ValueError(f'v2_rail_select 는 {scene_v2.RAIL_SELECT} 중에서다({self._v2_rail_select!r})')
@@ -476,6 +483,8 @@ class M0609ArmNode(Node):
                 self._publish_plan_cache_payload(plan_cache_invalidate(source, generation))
             busy = self._v2_precompute is not None and self._v2_precompute.is_alive()
             if not busy and self._v2_cache.missing(scene):
+                self._read_plan_cache_file(scene)
+            if not busy and self._v2_cache.missing(scene):
                 self._v2_precompute = threading.Thread(target=self._precompute_plans, daemon=True)
                 self._v2_precompute.start()
         if first:
@@ -517,6 +526,46 @@ class M0609ArmNode(Node):
             self._v2_cache.put(scene, cell, entry)
         return entry, False
 
+    def _plan_cache_key(self, scene):
+        """이 장면·이 입력·이 계획 코드의 캐시 키. 계획이 달라지는 값만 넣는다(작전 결정 6 요구 1)."""
+        rail = getattr(self, '_rail_teach', None)
+        return self._plan_cache.plan_key(
+            self._v2.scene_signature(scene), self._v2_rail_select,
+            {cell.cell_id: self._v2.cell_key(cell) for cell in scene.cells},
+            {'seeds': self._v2_seeds, 'params': self._v2_params, 'tcp': self._v2_tcp,
+             'link_boxes': self._v2_link_boxes, 'home': self._home,
+             'home_rail': None if rail is None else rail.home_rail,
+             'module_limits': getattr(self, '_module_limits', None),
+             'joint_limits': self._limits},
+            code=self._plan_code_digest)
+
+    def _read_plan_cache_file(self, scene):
+        """파일 캐시를 메모리 캐시에 넣는다. 꺼져 있거나 키가 다르면 아무것도 하지 않는다.
+
+        부르는 쪽이 `_v2_cache_lock` 을 들고 있어야 한다.
+        """
+        if not getattr(self, '_plan_cache_dir', ''):
+            return
+        key = self._plan_cache_key(scene)
+        plans = self._plan_cache.load(self._plan_cache_dir, key)
+        if not plans:
+            self.get_logger().info(f'v2 계획 캐시 파일: 없음 key={key[:12]}')
+            return
+        loaded, total = self._v2_cache.load_plans(scene, plans)
+        self.get_logger().info(f'v2 계획 캐시 파일: 읽음 {loaded}/{total} key={key[:12]}')
+
+    def _write_plan_cache_file(self, scene):
+        """다 푼 뒤 푼 칸만 저장한다. 못 푼 칸은 넣지 않는다 — 다음 기동에서 다시 푼다."""
+        if not getattr(self, '_plan_cache_dir', ''):
+            return
+        with self._v2_cache_lock:
+            plans = self._v2_cache.plans()
+        key = self._plan_cache_key(scene)
+        kept = len(self._plan_cache.solved_only(plans))
+        path = self._plan_cache.save(self._plan_cache_dir, key, plans)
+        self.get_logger().info(f'v2 계획 캐시 파일: {"저장 " + str(kept) if path else "저장 안 함 " + str(kept)}칸 '
+                               f'key={key[:12]}' + (f' {path}' if path else ''))
+
     def _precompute_plans(self):
         """inventory 를 받은 뒤 못 푼 칸을 차례로 미리 푼다. 끝나면 요약 한 줄."""
         started = time.monotonic()
@@ -550,6 +599,7 @@ class M0609ArmNode(Node):
         self.get_logger().info(
             f'v2 계획 캐시 종류별: {counts or "(없음)"}. 완료 종류: '
             f'{", ".join(payload["kinds_ready"]) or "(없음)"}')
+        self._write_plan_cache_file(scene)
         self._publish_plan_cache_payload(payload)
 
     def _publish_plan_cache_payload(self, payload):

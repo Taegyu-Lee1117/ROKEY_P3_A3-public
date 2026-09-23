@@ -666,6 +666,25 @@ class PlanCache:
         if scene_signature(scene) == self._signature:
             self._plans[cell.cell_id] = (cell_key(cell), entry)
 
+    def load_plans(self, scene, plans):
+        """파일에서 읽은 {칸: (cell_key, PlanEntry)} 를 넣는다. (넣은 수, 칸 수).
+
+        지금 장면의 칸과 `cell_key` 가 같은 것만 넣는다 — 파일 키가 같아도 여기서 한 번 더 본다.
+        이미 들어 있는 칸은 건드리지 않는다.
+        """
+        loaded = 0
+        for cell in scene.cells:
+            found = (plans or {}).get(cell.cell_id)
+            if found is None or cell.cell_id in self._plans or found[0] != cell_key(cell):
+                continue
+            self.put(scene, cell, found[1])
+            loaded += self.get(scene, cell) is not None
+        return loaded, len(scene.cells)
+
+    def plans(self):
+        """저장용 사본 {칸: (cell_key, PlanEntry)}."""
+        return dict(self._plans)
+
     def missing(self, scene):
         return [c for c in scene.cells if self.get(scene, c) is None]
 
