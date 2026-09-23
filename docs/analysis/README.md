@@ -10,7 +10,7 @@ verified는 검토한 범위의 결론이다. 다른 환경 적용은 재검증�
 
 | 문서 | 무엇 |
 | --- | --- |
-| [hospital-amr-count-load.md](hospital-amr-count-load.md) | 합본 AMR 1-4대 부하: 측정 규약·판정선(결과 전 고정)·N별 비교표 |
+| [hospital-amr-count-load.md](hospital-amr-count-load.md) | 합본 AMR 1-4대 부하. 측정 규약이다. 판정선은 결과 전에 고정한다. N별 비교표가 있다 |
 | [hospital-perf-0923.md](hospital-perf-0923.md) | 병원 전 구간 성능 정리: 기동은 팔 캐시 73.6 s, rtf 0.42 는 GPU 80 W 고정과 omni.graph 35%·physx 17%. 시도한 것과 남은 후보 |
 | [2026-09-23-hospital-sim-load.md](2026-09-23-hospital-sim-load.md) | 병원 시뮬 부하. 회차 rtf 는 두 무리다. 약통과 선반 접촉 보고 경고는 41만 줄이다. 39d1ce5 rtf 는 0.340 이다. GPU 는 80 W 상한이다 |
 | [2026-09-22-dispenser-hospital-alignment.md](2026-09-22-dispenser-hospital-alignment.md) | #483/#486 후속: 준비기 실패, 조제기·투입구 좌표, #484/#485 연결, 레일 IK와 미실행 검증 |
