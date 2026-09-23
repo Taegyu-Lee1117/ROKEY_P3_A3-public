@@ -250,6 +250,7 @@ Deliver goal 거부 {request_id or "-"}: {reason}
     "belt":            { "value": false, "wall": "2026-09-17T08:12:03.330Z", "age_wall_s": 0.08, "stale": false },
     "m0609_at_home":   { "value": true,  "wall": "2026-09-17T08:10:41.000Z", "age_wall_s": 82.4, "stale": true }
   },
+  "stage": { "key": "deliver", "label": "배송", "index": 4, "phase": "moving", "refill_item_ids": [] },
   "robots": [
     { "robot_id": "amr_1", "x": 12.41, "y": 6.93, "yaw": 0.02, "frame": "map",
       "age_wall_s": 0.12, "stale": false, "source": "tf", "goal_zone": null }
@@ -297,6 +298,27 @@ Deliver goal 거부 {request_id or "-"}: {reason}
 - `recent_events` 는 §2 의 이벤트 객체 배열(기본 12개, `status_view.StatusModel(max_events=12)` 와 같게).
 - `alarms` 는 §4 의 알람 객체 배열(현재 살아있는 것).
 - `signals` 의 5개 키는 고정이다: `arm_at_home`, `base_stopped`, `gripper_holding`, `belt`, `m0609_at_home`.
+
+### 1.7 stage — 촬영 화면의 일곱 단계
+
+트립을 요청, 보충, 조제, 집기, 배송, 도착, 복귀로 묶은 것이다. 새 이벤트를 만들지 않는다. 계약 이벤트에서 나온 `trip.phase`(§1.2)를 묶는다. 두 곳만 더 본다.
+
+| `key` | `label` | `index` | 언제 (`trip.phase`) |
+|---|---|---|---|
+| `request` | 요청 | 0 | `accepted` — 수락, 적재 위치로 이동 |
+| `refill` | 보충 | 1 | 출발 전이다. `request` 또는 `dispense` 다. 이 트립에서 아직 조제 안 된 약품이 보충 중이거나 PAUSED 다 |
+| `dispense` | 조제 | 2 | `docked_load`, `dispensing` |
+| `pick` | 집기 | 3 | `loading`, `load_done`, 출발 전의 `arm_home` |
+| `deliver` | 배송 | 4 | `moving`, `arriving` |
+| `arrive` | 도착 | 5 | `arrived`, `auth`, `unloading`, `locked`, `order_done`, 출발 뒤의 `arm_home` |
+| `return` | 복귀 | 6 | `returning` |
+| `idle` | 대기 | null | 트립 없음(`DOCKED` 로 닫힘) |
+| `reset` | 리셋 | null | 리셋 barrier 중 |
+
+- `arm_home` 은 적재 뒤에도 배달 뒤에도 나온다. 그 트립에 `DEPARTED` 가 있었으면 `arrive` 다.
+- `refill_item_ids` 는 `key` 가 `refill` 일 때만 채운다. 그 약품들이다. 트립의 약품은 `REQUEST_ACCEPTED.detail` 에서 읽는다. 모르면 보충으로 짐작하지 않는다. 마지막 재고를 조제하는 순간 약품이 PAUSED 가 된다. 이 트립의 봉투는 이미 나왔다. `DISPENSED` 가 난 주문의 약품은 보지 않는다.
+- 병실 묶음(mode 2)은 정거장마다 `deliver → arrive` 를 되풀이한다. 화면은 `index` 가 줄어드는 것을 막지 않는다.
+- `phase` 는 원문 `trip.phase` 그대로다(트립이 없으면 null).
 
 ### 1.6 robots — 평면도의 AMR 자세
 
@@ -592,7 +614,7 @@ GET /api/events?epoch=3&since=1000&limit=200
 | `type` | `data` |
 |---|---|
 | `hello` | §1 snapshot 전문 + `"server_run_id"` |
-| `snapshot` | §1 snapshot 전문. 변화가 있으면 최대 **5 Hz** 로 합쳐서, 변화가 없어도 **최소 1 Hz** 로 |
+| `snapshot` | §1 snapshot 전문. 변화가 있으면 최대 **5 Hz** 로 합쳐서, 변화가 없어도 **최소 1 Hz** 로. `robots` 자세(§1.6)도 이 주기로 온다 — 따로 스트림이 없다 |
 | `events` | §2 의 `events` 배열 (새로 온 것만) |
 | `alarms` | §4 의 알람 배열 (뜨거나 사라진 것. 전체 목록이 아니라 변화분) |
 
@@ -1163,6 +1185,33 @@ C1 = D1–D4(`bed_a1`–`a4`), C2 = D5–D10(`bed_b1`–`b6`), 병동은 W1 하�
 - 값의 뜻은 map_server 규약이다. `negate`, `occupied_thresh`, `free_thresh` 다. 병원 지도는 `trinary` 다. 0 은 막힘이다. 254 는 빈 곳이다. 205 는 모름이다.
 
 `demo_v2.sh` 의 `P3_WORLD=hospital` 이 `--map-file "$P3_HOSPITAL_MAP"` 을 넘기면 켜진다.
+
+**AMR 위치 주기.** 실측은 9/23 이다. 스텁 한 바퀴다. TF 는 10 Hz 다. WS 는 40 s 와 70 s 다. snapshot 은 4.86–4.89 Hz 다. 그중 자세가 바뀐 것은 4.85–4.86 Hz 다. 간격 최대는 0.42 s 다. 서버가 TF 를 5 Hz 로 조회한다. WS 가 0.2 s 로 합친다. 그래서 5 Hz 가 상한이다. 화면은 두 자세 사이를 보간하면 부드럽다.
+
+### 7.7 GET /api/queue
+
+촬영 화면의 주문 큐. **주문 풀 순서**로 셋으로 가른다. 현재 epoch 기준이다(리셋하면 다시 전부 대기).
+
+```json
+{
+  "epoch": 1,
+  "waiting":     [{ "order_id": "ord-0008", "patient_id": "2008", "item_id": "drug-ibu", "bed": "bed_b4",
+                    "group": "C2", "label": "D8", "mode": "single", "request_id": null, "outcome": null }],
+  "in_progress": [{ "order_id": "ord-0007", "...": "…", "request_id": "r001-0007", "outcome": "in_progress" }],
+  "done":        [{ "order_id": "ord-0001", "...": "…", "request_id": "r001-0002", "outcome": "delivered" }],
+  "counts": { "waiting": 1, "in_progress": 1, "done": 8 }
+}
+```
+
+| 칸 | 뜻 |
+|---|---|
+| `done` | `outcome`(§1.5)이 `delivered`·`pharmacy_done`·`held`·`aborted`·`timeout` |
+| `in_progress` | 상태가 왔는데 안 끝났다. 또는 요청에 실려 쓰였는데 아직 상태가 없다 |
+| `waiting` | 풀에 있고 아직 어느 요청에도 안 실렸다 |
+
+- `done` 에는 `held`·`aborted` 도 있다 — 끝났다는 뜻이지 성공이 아니다. 화면은 `outcome` 으로 갈라 그린다.
+- 풀에 없는 주문의 상태가 오면 뒤에 붙인다(`bed` 등은 null). 조용히 빼지 않는다.
+- `group`·`label` 은 zones 의 `room`·`label`(§7.4). WS 로는 안 온다 — 1 Hz 정도로 불러 쓴다.
 
 ---
 
