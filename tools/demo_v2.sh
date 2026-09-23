@@ -28,6 +28,7 @@
 #                       hospital 은 config/zones.hospital.yaml)
 #   P3_ROUTES           경로 파일(emptyworld·hospital 만. 기본: config/routes.<월드>.yaml)
 #   P3_UR5_ARM_PARAMS   UR5 팔 노드의 현장값 파일. **emptyworld·hospital 에서 필수**
+#   P3_WORKCELL_LAYOUT  hospital 만, 필수. 병원 M0609 워크셀 실측 JSON(실습37 --workcell-layout, 사이트 값)
 #   P3_HOSPITAL_SCENE   hospital 만. 병원 씬(기본: $P3_REPO/sim/scenes/hospital_navigationv1.usda)
 #   P3_HOSPITAL_MAP     hospital 만. Nav2 지도(기본: $P3_REPO/src/rokey_p3_navigation/config/maps/hospital.yaml)
 #   P3_AMR_START        hospital 만. AMR 출발 자리 "X Y"(기본 "-8.238 4.169" = zones.hospital.yaml 의 dock_1)
@@ -217,8 +218,9 @@ stage_cmd() {
     # 병원 전 구간(#527). preset 이 조제실 모듈 평행이동·씬 컨베이어·AMR 을 켠다. 씬·출발 자리·합본은 사이트 값이라
     # 여기서 준다(preset 검사가 없으면 멈춘다). 주행이 Nav2 라 라이다를 단다(hospital-nav-l3 6절).
     # --zones-file 은 주행·웹과 같은 파일이다(belt_end·보관함·인식표가 여기서 나온다).
-    printf ' --preset hospital-full --base-usd %q --amr-start %s --amr %s %q --amr-lidar --zones-file %q' \
-      "$P3_HOSPITAL_SCENE" "$P3_AMR_START" "$P3_AMR_COMBINED_ARG" "$P3_AMR_COMBINED" "$P3_ZONES"
+    # 조제실은 실습37 의 병원 M0609 워크셀(실측 JSON, P3_WORKCELL_LAYOUT)이다 — 빈월드 조제실을 옮겨 오지 않는다.
+    printf ' --preset hospital --workcell-layout %q --base-usd %q --amr-start %s --amr %s %q --amr-lidar --zones-file %q' \
+      "$P3_WORKCELL_LAYOUT" "$P3_HOSPITAL_SCENE" "$P3_AMR_START" "$P3_AMR_COMBINED_ARG" "$P3_AMR_COMBINED" "$P3_ZONES"
     [[ $P3_SIM_SENSORS == 1 ]] && printf ' --sim-sensors'
   elif [[ $P3_WORLD == emptyworld ]]; then
     # preset 이 full_loop·ur5 와 stand-in 0 을 같이 켠다(#244 거부에 안 걸린다). --amr 은 preset 에 없다.
@@ -568,7 +570,7 @@ stage_flags_line() {  # contact_watch·ur5 를 기동 직후에 알린다(종료
 cmd_up() {
   need P3_DOMAIN P3_M0609 P3_DISPENSER_FILE
   full_loop_world && need P3_UR5_ARM_PARAMS
-  [[ $P3_WORLD == hospital ]] && need P3_AMR_COMBINED
+  [[ $P3_WORLD == hospital ]] && need P3_AMR_COMBINED && need P3_WORKCELL_LAYOUT
   validate_arm_mode || exit 2
   # 설정 오류를 먼저 말한다. tmux 가 없는 기계에서도 이 확인은 돈다(시험이 그렇게 본다).
   check_world_files || exit 2
@@ -680,7 +682,7 @@ cmd_env() {
 
 cmd_cmds() {
   need P3_DOMAIN P3_M0609 P3_DISPENSER_FILE
-  [[ $P3_WORLD == hospital ]] && need P3_AMR_COMBINED
+  [[ $P3_WORLD == hospital ]] && need P3_AMR_COMBINED && need P3_WORKCELL_LAYOUT
   validate_arm_mode || exit 2
   STAMP='<기동시각>'
   for role in "${ROLES[@]}"; do printf '%s: %s\n\n' "$role" "$("${role}_cmd")"; done

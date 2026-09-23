@@ -329,7 +329,7 @@ class HospitalProfileTests(unittest.TestCase):
     """P3_WORLD=hospital(#527 H3): 병원 씬 전 구간. 빈월드와 같은 "한 바퀴" 쪽이고 다른 것만 따로 본다."""
 
     ENV = {**REQUIRED, 'P3_WORLD': 'hospital', 'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml',
-           'P3_AMR_COMBINED': '/assets/ridgeback_ur5.usd'}
+           'P3_AMR_COMBINED': '/assets/ridgeback_ur5.usd', 'P3_WORKCELL_LAYOUT': '/site/workcell.json'}
 
     def lines(self, out):
         return dict(line.split(': ', 1) for line in out.stdout.splitlines() if ': ' in line)
@@ -344,7 +344,8 @@ class HospitalProfileTests(unittest.TestCase):
             nav_map = f'{repo}/src/rokey_p3_navigation/config/maps/hospital.yaml'
         self.assertEqual(0, out.returncode, out.stdout + out.stderr)
         lines = self.lines(out)
-        self.assertIn(f'sim/standalone/pharmacy_stage.py --preset hospital-full --base-usd {scene} '
+        self.assertIn(f'sim/standalone/pharmacy_stage.py --preset hospital --workcell-layout /site/workcell.json '
+                      f'--base-usd {scene} '
                       f'--amr-start -8.238 4.169 --amr --amr-combined /assets/ridgeback_ur5.usd --amr-lidar '
                       f'--zones-file {zones} --sim-sensors', lines['stage'])
         self.assertIn(f'--order-pool {pool}', lines['stage'])

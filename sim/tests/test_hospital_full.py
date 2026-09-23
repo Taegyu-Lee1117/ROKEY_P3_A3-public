@@ -64,7 +64,7 @@ class PresetArgumentTests(unittest.TestCase):
 
     def test_other_presets_do_not_turn_it_on(self):
         for name in STAGE.PRESETS:
-            if name == "hospital-full":
+            if name in ("hospital-full", "hospital"):
                 continue
             args = STAGE.parse_args(["--preset", name])
             self.assertFalse(STAGE.hospital_full(args), name)
@@ -319,9 +319,12 @@ class StageWiringTests(unittest.TestCase):
         self.source = (STANDALONE / "pharmacy_stage.py").read_text(encoding="utf-8")
 
     def test_belt_commands_go_to_the_scene_conveyor(self):
+        # 병원 컨베이어는 Play 전에 켜고 끝까지 둔다(I1 bbedd65: Play 뒤 쓰기가 닿지 않았다). set_belt 는 기록만 한다.
         body = self.source.split("        def set_belt(speed):", 1)[1].split("\n        def ", 1)[0]
-        self.assertLess(body.index("conveyor.run()"), body.index("velocity_attr.Set"))
-        self.assertIn("conveyor.stop()", body)
+        self.assertNotIn("conveyor.run()", body)
+        self.assertNotIn("conveyor.stop()", body)
+        build = self.source.split("conveyor_info = conveyor.discover()", 1)[1]
+        self.assertLess(build.index("conveyor.run()"), build.index("world.play()"))
         self.assertIn('log("belt ours=off reason=hospital_full', self.source)
 
     def test_pouch_is_a_pool_pouch_at_the_measured_spawn(self):

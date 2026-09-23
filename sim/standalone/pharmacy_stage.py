@@ -149,6 +149,15 @@ PRESETS = {
                       "base_deactivate": ["ridgeback_ur5", "Graph", "gripper"], "base_root_prims": True,
                       "v2_offset": list(HOSPITAL_V2_OFFSET), "parking_origin": list(HOSPITAL_PARKING),
                       "zones_file": str(HOSPITAL_ZONES)},
+    # 병원 전 구간(재범 9/23): 조제실은 실습37 의 병원 M0609 워크셀(--workcell-layout, 실측 JSON)을 그대로 쓴다.
+    # 빈월드 조제실을 옮겨 오지 않는다. 봉투는 씬 컨베이어로 A1 끝 롤러까지, 합본 AMR 의 팔이 집고 Nav2 로 간다.
+    "hospital": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 0.0,
+                 "rail_drive": [1e7, 1e5, 1e8], "scene": "v2", "view": "overview",
+                 "hospital_full": True, "ur5": True, "amr": True,
+                 "pharmacy_origin": [0.0, 0.0, 0.0, 0.0],
+                 "base_deactivate": ["ridgeback_ur5", "Graph", "gripper", HOSPITAL_CORRIDOR_CART],
+                 "base_root_prims": True, "parking_origin": list(HOSPITAL_PARKING),
+                 "zones_file": str(HOSPITAL_ZONES)},
     # No ROS: belt dispensing and the rail refill loop forever (what 마클2 runs for selfdemo refills).
     "selfdemo-refill": {"mode": "selfdemo", "loop": 0, "refill_loop": 0, "rail_drive": VERIFIED_RAIL_DRIVE},
 }
@@ -503,12 +512,16 @@ def parse_args(argv=None):
             parser.error('--workcell-layout requires --base-usd and --amr-combined')
         if any(args.pharmacy_origin):
             parser.error('--workcell-layout uses the hospital world frame; pharmacy-origin must be zero')
+        keep_start = args.amr_start if hospital_full(args) else None
         try:
             data = workcell_layout.load(args.workcell_layout)
             workcell_layout.configure(args, data)
         except (OSError, ValueError, KeyError, TypeError) as error:
             parser.error(str(error))
-        if not given('--base-deactivate'):
+        if hospital_full(args):  # 병원 전 구간: AMR 은 워크셀 JSON 자리가 아니라 --amr-start(dock_1)에 선다
+            if keep_start is not None:
+                args.amr_start = keep_start
+        elif not given('--base-deactivate'):
             args.base_deactivate = list(base_scene.HOSPITAL_DEACTIVATE)
         if not given('--base-rigid-off'):
             args.base_rigid_off = list(base_scene.HOSPITAL_RIGID_OFF)
@@ -559,7 +572,11 @@ def room(args):
     """All static boxes, shelf cell centres, inlet centres, and the belt start, from the arguments."""
     if getattr(args, "workcell_layout", None):
         from p3sim import workcell_layout
-        return workcell_layout.room(args, args.workcell_data)
+        out = workcell_layout.room(args, args.workcell_data)
+        if hospital_full(args):
+            zones, hospital_info = hospital_layout(args)
+            out.update(zones=zones, hospital=hospital_info, belt_start=hconv.SPAWN)
+        return out
     v2 = None
     hospital = hospital_full(args)
     if getattr(args, "scene", "v1") == "v2":
@@ -934,6 +951,9 @@ def run(args):
                 conveyor = hconv.HospitalConveyor(stage, hconv.REFERENCED_CONVEYOR_ROOT, args.conveyor_surfaces)
                 conveyor_info = conveyor.discover()
                 route_tracks = conveyor.tracks()
+                # 잰 탐침 02 처럼 Play 전에 써 두고 끝까지 둔다. Play 뒤 USD 속성 쓰기는 PhysX 에 닿지 않았다
+                # (I1 bbedd65: DISPENSED 뒤 running=False·표면 속도 0, 봉투가 제자리). 끝 롤러에서도 탐침은 켠 채 섰다.
+                conveyor.run()
             log(f"hospital_conveyor loading_updates={waited} surfaces={args.conveyor_surfaces} "
                 f"tracks={len(route_tracks)} {json.dumps(conveyor_info, separators=(',', ':'))}")
         layout = room(args)
@@ -1159,11 +1179,7 @@ def run(args):
 
         def set_belt(speed):
             trace.mark(f"belt.velocity={speed}")
-            if conveyor is not None:  # 병원: 잰 표면 속도를 쓰거나 0 으로(속도 값 자체는 쓰지 않는다)
-                if speed > 0:
-                    conveyor.run()
-                else:
-                    conveyor.stop()
+            if conveyor is not None:  # 병원: 컨베이어는 Play 전부터 늘 돈다(위 discover 옆 주석). 여기서는 기록만 한다
                 return
             velocity_attr.Set(float(speed))
 
