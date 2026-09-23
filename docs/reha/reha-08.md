@@ -40,13 +40,13 @@
 | --- | --- |
 | 구성 | `aca8840` + `P3_AMR_COUNT=2`(`amr_2` 스폰 확인), `ord-0001` |
 | 기동 | 05:39:30 → up 05:40:09, boot_check OK |
-| 다섯 장면 | **5/5** — 집기 05:42:10 → `DEPARTED` 05:42:37 → `ARRIVED` 05:43:58 → `POUCH_PLACED`·`ORDER_DONE` 05:44:34 → `DOCKED` 05:46:19, **DELIVERED** |
+| 다섯 장면 | 5/5 다. 집기는 05:42:10 이다. `DEPARTED` 는 05:42:37 이다. `ARRIVED` 는 05:43:58 이다. `POUCH_PLACED` 는 05:44:34 이다. `ORDER_DONE` 은 05:44:34 이다. `DOCKED` 는 05:46:19 이다. DELIVERED 다 |
 | touch | AMR 0 · ArmRiser 0 |
-| rtf · loop_hz | **0.645**(≥ 0.35) · 38.30. 같은 장비 합본 2대 `d379042` 는 0.299 였다 — render_every 2 등으로 올랐다(원문) |
+| rtf · loop_hz | 0.645 이다. ≥ 0.35 다. 38.30 이다. 같은 장비 합본 2대 `d379042` 는 0.299 였다. render_every 2 등으로 올랐다. 원문이다 |
 | GPU | W 중앙 73.0 · util 44 % · VRAM 7.08 GB |
 | 복도 | `DEPARTED`→`ARRIVED` 81 s |
-| 녹화 | `screen.mp4` 35,556,693 B · 426.1 s · sha256 `ffbe9464fca6715da00070f24e77015db1ea80f9f980d77c80ea91b55db50302` |
-| 판정 단계 | **계약 합격** — 촬영 2대 판정(rtf ≥ 0.35 · touch 0 · DELIVERED)을 골든-4 에서도 충족 |
+| 녹화 | `screen.mp4` 다. 35,556,693 B 다. 426.1 s 다. sha256 은 `ffbe9464fca6715da00070f24e77015db1ea80f9f980d77c80ea91b55db50302` 다 |
+| 판정 단계 | 계약 합격이다. 촬영 2대 판정이다. rtf 는 0.35 이상이다. touch 는 0 이다. DELIVERED 다. 골든-4 에서도 충족한다 |
 
 ## 곁 회차 — 10건 재실행(진행 중)
 
