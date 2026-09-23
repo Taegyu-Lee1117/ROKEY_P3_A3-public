@@ -24,6 +24,7 @@ REPO = hn.REPO
 CONFIG = os.path.join(REPO, "src", "rokey_p3_description", "config")
 USDA = os.path.join(REPO, "sim", "scenes", "hospital_navigationv1.usda")
 ORDER_POOL = os.path.join(REPO, "src", "rokey_p3_orchestrator", "config", "order_pool.yaml")
+HOSPITAL_ORDER_POOL = os.path.join(REPO, "src", "rokey_p3_orchestrator", "config", "order_pool.hospital.yaml")
 
 
 def _read(path):
@@ -57,6 +58,15 @@ class HospitalNavFiles(unittest.TestCase):
         beds = set(re.findall(r"bed:\s*(bed_[a-z][0-9]+)", _read(ORDER_POOL)))
         self.assertTrue(beds)
         self.assertLessEqual(beds, set(self.doc["zones"]), "주문 풀의 병상이 zones 에 없다")
+
+    def test_hospital_order_pool_covers_every_bed_once(self):
+        """병원 전체 시나리오(#527): 병원 주문 풀은 침상 10개에 하나씩이다. 없는 zone 은 fleet 에서만 거부된다."""
+        text = _read(HOSPITAL_ORDER_POOL)
+        beds = re.findall(r"bed:\s*(bed_[a-z][0-9]+)", text)
+        zone_beds = sorted(z for z in self.doc["zones"] if z.startswith("bed_"))
+        self.assertEqual(sorted(beds), zone_beds)
+        ids = re.findall(r"order_id:\s*(ord-[0-9]{4})", text)
+        self.assertEqual(len(ids), len(set(ids)))
 
     def test_tolerances_are_positive(self):
         for name, z in self.doc["zones"].items():
