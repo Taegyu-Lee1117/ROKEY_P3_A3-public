@@ -49,6 +49,13 @@ NEXT_STOP = 'NEXT_STOP'
 RETURNING = 'RETURNING'
 RESETTING = 'RESETTING'
 
+#: **AMR 이 조제실을 떠나 배송 중인** 상태들. `refill_overlap` 이 "보충이 배송과 겹쳤나" 를 이걸로 답한다.
+#:
+#: `IDLE` 이 아닌 것과 같지 않다. `DOCKED_LOAD`·`WAIT_BELT`·`PICKING_BELT` 는 트립이 있지만 AMR 이
+#: **조제실에 서 있는** 상태라 보충과 겹쳐도 배송이 늦어지지 않는다. `RETURNING`·`RESETTING` 도 배송이
+#: 끝난 뒤다. 카드가 묻는 것은 "보충하는 동안 배송이 돌았나" 이므로 그 넷만 센다.
+DELIVERY_STATES = (TRANSIT, AUTHENTICATING, DELIVERING, NEXT_STOP)
+
 # 액션·서비스. 계약 2절의 이름에서 네임스페이스를 뺀 것이고 노드가 다시 붙인다.
 GO_TO_ZONE = 'go_to_zone'
 PICK_POUCH = 'pick_pouch'

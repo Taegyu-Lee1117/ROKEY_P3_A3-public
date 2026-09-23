@@ -650,12 +650,16 @@ class OrchestratorNode(Node):
     def _send_goal(self, command):
         token = command.token
         self._goals.setdefault(token, GoalEntry(command.action))
-        if command.action == refill_planner.REFILL:
-            self._log_refill_overlap('send', command.goal.get('item_id'), detail=f"slot={command.goal.get('slot')}")
         client = self._action_clients[command.action]
         if not client.server_is_ready():
             self._hold(command.action, command)
             return
+        if command.action == refill_planner.REFILL:
+            # **보내기 직전**에 적는다. 서버를 기다리며 `_hold` 로 돌아간 횟수만큼 `send` 가 찍히면
+            # 한 번 보충한 것이 여러 번으로 읽힌다. 실제로 나간 goal 하나에 `send` 한 줄이다.
+            item_id = command.goal.get('item_id')
+            self._refill_item = item_id          # `done` 줄이 같은 보충인지 말할 수 있게 들고 있는다
+            self._log_refill_overlap('send', item_id, detail=f"slot={command.goal.get('slot')}")
         goal = self._build_goal(command)
         future = client.send_goal_async(
             goal, feedback_callback=partial(self._on_feedback, command.action, token))
@@ -676,8 +680,13 @@ class OrchestratorNode(Node):
         """보충이 배송과 **겹쳤는지** 한 줄로 남긴다(재범 카드 9/23).
 
         보충은 트립 FSM 밖에서 트립과 병렬로 돈다. 그런데 "겹쳤다" 는 것을 보려면 지금까지는 REFILL 줄과
-        DEPARTED→ARRIVED 줄의 **시각을 사람이 맞춰 봐야** 했다. 그래서 보충 goal 을 보낼 때와 결과가 올 때
-        그 순간의 트립 상태를 같이 적는다. `trip=IDLE` 이면 겹치지 않은 것이다.
+        DEPARTED→ARRIVED 줄의 **시각을 사람이 맞춰 봐야** 했다. 그래서 보충 goal 이 나갈 때와 결과가 올 때
+        그 순간의 트립 상태를 같이 적는다.
+
+        **`overlap=` 을 직접 적는다.** 전에는 `trip=IDLE` 이 아니면 겹친 것으로 읽으라고 뒀는데 그것은
+        틀렸다 — `DOCKED_LOAD`·`WAIT_BELT`·`PICKING_BELT` 는 트립이 있어도 AMR 이 조제실에 서 있고,
+        `RETURNING`·`RESETTING` 은 배송이 끝난 뒤다. 판단을 읽는 사람에게 넘기지 않는다
+        (`trip_fsm.DELIVERY_STATES`).
         """
         # `stops` 는 **메서드**다. 속성으로 알고 len() 을 걸어 TypeError 가 났고, 이 줄이 `_send_goal`
         # 안에 있어서 **보충 goal 이 아예 안 나갔다**(#604 CI: `Refill 이 오지 않았다`).
@@ -689,8 +698,9 @@ class OrchestratorNode(Node):
         except Exception as error:          # 진단은 어떤 이유로도 goal 전송을 막지 않는다
             self.get_logger().warn(f'refill_overlap {phase} 를 못 적었다: {type(error).__name__}: {error}')
             return
+        overlap = 'yes' if trip in trip_fsm.DELIVERY_STATES else 'no'
         self.get_logger().info(
-            f'refill_overlap {phase} item={item_id or "-"} trip={trip} '
+            f'refill_overlap {phase} item={item_id or "-"} overlap={overlap} trip={trip} '
             f'stops_left={stops_left}' + (f' {detail}' if detail else ''))
 
     def _cancel(self, command):
@@ -832,7 +842,8 @@ class OrchestratorNode(Node):
             return outcome, {}
         if action == refill_planner.REFILL:
             ok = succeeded and result.success
-            self._log_refill_overlap('done', None, detail=f"outcome={'ok' if ok else 'failed'}")
+            self._log_refill_overlap('done', getattr(self, '_refill_item', None),
+                                     detail=f"outcome={'ok' if ok else 'failed'}")
             return (trip_fsm.OK if ok else refill_planner.FAILED), {'lot_id': result.lot_id}
         ok = succeeded and result.status == TagRead.STATUS_OK
         return (trip_fsm.OK if ok else trip_fsm.UNREADABLE), {'tag_id': result.tag_id}
