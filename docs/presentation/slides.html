@@ -463,7 +463,11 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
       <div class="card" style="margin-top:14px">
         <h3>B. 참값 센서 <span class="chip s-isaac">Isaac 확인</span></h3>
         <p style="font-size:15px">스테이지가 봉투 prim 자세를 읽어 판정 영역 안 · <b>정지한 것만</b> 검출로 낸다 · AMR 자세로 침상 인식표 판독</p>
-        <p style="font-size:14px;color:var(--muted)">lap12–16 통합 시연은 이 경로였다</p>
+        <p style="font-size:14px;color:var(--muted)">lap12–16 빈월드 시연, 병원 리하 v0 집기도 이 경로다</p>
+      </div>
+      <div class="card" style="margin-top:14px;background:#fff3de">
+        <h3 style="color:#b86e00">병원 v0 역할 분리(재범 9/23 확정)</h3>
+        <p style="font-size:15px;margin:0"><b>D455 = 약통 QR 확인</b>(M0609 손 카메라, 보충 전 장착 허용·거부) · <b>UR5 집기 = 시뮬 센서 좌표</b>(참값 센서)</p>
       </div>
     </div>
     <div class="col">
@@ -520,7 +524,7 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
   <div class="kicker">7 · 리하(리얼 하스피탈)</div>
   <h2>병원을 실제처럼 돌린다 — v0 → v1 → v2</h2>
   <div class="body" style="flex-direction:column;gap:14px">
-    <svg viewBox="0 0 1152 110" width="1152" height="110" role="img" aria-label="병원 전 구간 구조">
+    <svg viewBox="0 0 1152 110" width="1152" height="110" style="flex-shrink:0" role="img" aria-label="병원 전 구간 구조">
       <defs><marker id="ar3" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#0f4c5c"/></marker></defs>
       <g font-size="14" text-anchor="middle">
         <g fill="#eef5f4" stroke="#0f4c5c" stroke-width="1.5">
@@ -546,12 +550,12 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
     </svg>
     <table>
       <tr><th style="white-space:nowrap">단계</th><th>무엇을 도나</th><th>통과</th><th>상태(9/23 22:30)</th></tr>
-      <tr><td><b>v0</b></td><td>참값 센서로 전 구간 한 바퀴</td><td>DELIVERED, touch 0, 창 모드 녹화</td><td><span class="chip s-isaac">통과(두 장비)</span> 리하01(<code>3b76030</code>): 집기·주행·인증·복귀까지, 보충·내려놓기 끊김. 리하02(<code>232931c</code>): 조제 시한 초과. 넷 통과 다섯 회차(모듈 QR 가로보 가림) → <b><code>f8eac1c</code> 다섯 장면 5/5 — master02·master01 두 장비</b></td></tr>
+      <tr><td><b>v0</b></td><td>참값 센서로 전 구간 한 바퀴</td><td>DELIVERED, touch 0, 창 모드 녹화</td><td><span class="chip s-isaac">통과(두 장비)</span> 리하01·02 끊김 → 넷 통과 다섯 회차 → <b><code>f8eac1c</code> 5/5, master02·master01</b></td></tr>
       <tr><td><b>v1</b></td><td>카메라 인식(봉투·약통 QR) · 침상 열 곳 · 1350개 진열 · 시드 배치</td><td>v0 + 카메라로 집기·확인, 침상 임의 3곳</td><td><span class="chip s-none">미실행</span></td></tr>
       <tr><td><b>v2</b></td><td>주문 10건 연속(긴급 끼어듦·재보충) · 간호사 화면 · 평면도 · 촬영</td><td>10건 DELIVERED, 영상</td><td><span class="chip s-none">미실행</span></td></tr>
     </table>
-    <p style="margin:0"><b>오늘 밤 확정 원인</b> — ① GPU 전력 80 W 상한(최대 78.5 W) ② <code>joint_states</code> 수신 공백 0.67–1.13 s 를 팔 시한으로 셌다(<code>35fb28a</code>) ③ 참값 센서가 세계 속도로 정지를 본다 — 병상에서 <code>speed=0.1056 &gt; 0.02</code> 로 보류 <span class="chip s-unv">수정 SHA 대기</span></p>
-    <p style="margin:0">회차 기록: <code>docs/reha/reha-NN.md</code> — 다섯 장면(② 보충·약통 QR · ③ A1 적재 · ④ 이동 · ⑤ 내려놓기 · ⑥ 복귀) 도달표. 통과 회차: <code>f8eac1c</code>(reha-02 H·I), 촬영 대표 master02 <code>clip-2.mkv</code></p>
+    <p style="margin:0;font-size:15px"><b>확정 원인</b> — ① GPU 전력 80 W 상한(최대 78.5 W) ② <code>joint_states</code> 수신 공백 0.67–1.13 s 를 팔 시한으로 셌다(<code>35fb28a</code>) ③ 참값 센서가 세계 속도로 정지를 본다 — 병상에서 <code>speed=0.1056 &gt; 0.02</code> 로 보류 <span class="chip s-unv">수정 SHA 대기</span></p>
+    <p style="margin:0;font-size:15px">회차 기록: <code>docs/reha/reha-NN.md</code> — 다섯 장면(② 보충·약통 QR · ③ A1 적재 · ④ 이동 · ⑤ 내려놓기 · ⑥ 복귀) 도달표. 통과 회차: <code>f8eac1c</code>(reha-02 H·I), 촬영 대표 master02 <code>clip-2.mkv</code></p>
   </div>
   <div class="src">근거: #576 · docs/reha/reha-01.md·reha-02.md · #240/5794286395·5794286637 · #553 커밋 35fb28a·232931c · docs/practice/simworld/practice-43.md·practice-44.md</div>
   <aside class="notes">구조는 9/23 확정: 빈월드 조제실을 옮기지 않고 병원 M0609 워크셀(실측 JSON), 씬 컨베이어는 참조 아래서 그래프가 안 돌아 표면 속도를 직접 쓴다(실습43, 34.58 s), 집기는 dock_1 이 아니라 A1 옆 load(yaw 0), 주행은 Nav2 + localization odom. v0 통과 전에는 "병원 전 구간이 돈다"고 말하지 않는다.</aside>
@@ -597,6 +601,8 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
         <tr><td>빈월드 lap14–16</td><td>#469 뒤 · 3 SHA · 창/headless</td><td><b>9/9</b></td><td><span class="chip s-isaac">Isaac</span></td></tr>
         <tr><td>M0609 보충</td><td>실습21 · 시연일</td><td>78/79</td><td><span class="chip s-isaac">Isaac</span></td></tr>
         <tr><td>병원 Nav2</td><td>7회차 · 머지 전 트리</td><td>6/6 goal · 1회</td><td><span class="chip s-unv">미검증</span></td></tr>
+        <tr><td>병원 v0 한 바퀴</td><td><code>f8eac1c</code> · 두 장비</td><td><b>2/2</b> 다섯 장면 5/5</td><td><span class="chip s-isaac">Isaac</span></td></tr>
+        <tr><td>합본 대수 부하</td><td>배송 1 + 대기 N−1 · master01</td><td>N=1–4 완주 · rtf 0.45→0.27</td><td><span class="chip s-isaac">Isaac</span></td></tr>
         <tr><td>병동 acceptance</td><td>12회 protocol</td><td>—</td><td><span class="chip s-none">미실행</span></td></tr>
       </table>
       <p style="margin-top:12px"><span class="ph">측정 중(#527 통합·동적: 성공률 표 — 시행·실패·원인)</span></p>
