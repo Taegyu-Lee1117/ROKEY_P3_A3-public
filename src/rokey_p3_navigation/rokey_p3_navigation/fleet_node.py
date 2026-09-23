@@ -373,7 +373,10 @@ class FleetNode(Node):
             return self._follow_waypoints(goal_handle, zone, path=())
 
         self._settle_deadline = min(self._deadline, self._sim_now() + self._settle_timeout)
-        self._settle_event.wait()
+        # tick 이 판정을 끝낸다. 종료 중이면 tick 이 더 돌지 않으므로 기다리지 않는다(무한 대기 금지).
+        while not self._settle_event.wait(timeout=0.2):
+            if self._shutting_down():
+                return self._finish(goal_handle, 'canceled')
         if self._settle_message == 'arrived':
             self._here = zone.zone_id
         return self._finish(goal_handle, self._settle_message)
@@ -466,7 +469,13 @@ class FleetNode(Node):
         종료 중에는 goal 상태를 바꾸는 것도 InvalidHandle 을 던진다. 그때도 결과는 돌려준다
         (종료는 실패가 아니다. 실습29 down 에서 여기서 예외가 났다).
         """
-        with contextlib.suppress(InvalidHandle):
+        if message is None:
+            # 종료 중(SIGINT)에는 guard 가 닫히지 않은 채 결과 대기를 끝낸다 — 닫힌 이유가 없다. 결과의 message 는
+            # string 이라 None 을 넣으면 rosidl 변환이 assert 로 프로세스를 죽인다(병원 L3 5회차 down, exit -6).
+            message = 'canceled' if self._shutting_down() else 'nav2_no_result'
+        # 종료 중에는 goal 상태를 바꾸는 것도 InvalidHandle 이나 rcl 오류("feedback publisher is invalid")를 던진다
+        # (병원 L3 1회차 down 의 Traceback). 결과는 그대로 돌려준다.
+        with contextlib.suppress(InvalidHandle, _RCL_ERROR):
             if message == 'arrived':
                 goal_handle.succeed()
                 return GoToZone.Result(arrived=True, message='arrived')
@@ -478,8 +487,9 @@ class FleetNode(Node):
         return GoToZone.Result(arrived=False, message=message)
 
     def _on_nav_feedback(self, goal_handle, message):
-        goal_handle.publish_feedback(
-            GoToZone.Feedback(distance_remaining=float(message.feedback.distance_remaining)))
+        with contextlib.suppress(InvalidHandle, _RCL_ERROR):
+            goal_handle.publish_feedback(
+                GoToZone.Feedback(distance_remaining=float(message.feedback.distance_remaining)))
 
     # -- 주기 동작 --------------------------------------------------------
 
@@ -528,8 +538,15 @@ class FleetNode(Node):
         return self._outcome or self._guard.reason
 
     def _cancel_wait_expired(self):
-        """닫기 시작한 뒤 cancel 종결 대기(계약 7절 10 s wall)가 지났는가."""
-        return self._guard.expired(time.monotonic())
+        """닫기 시작한 뒤 cancel 종결 대기(계약 7절 10 s wall)가 지났는가. **종료 중이면 곧바로 참이다.**
+
+        SIGINT 로 컨텍스트가 내려가면 Nav2 도 같이 내려가 결과가 오지 않는다. 그때 계속 기다리면 실행 스레드가
+        안 끝나 executor 가 내려가지 못하고 SIGTERM 에도 버티다 SIGKILL 된다(병원 L3 2회차 9/23).
+        """
+        return self._shutting_down() or self._guard.expired(time.monotonic())
+
+    def _shutting_down(self):
+        return not self.context.ok()
 
     def _cancel_if_late(self, token, future):
         """결과 없이 끝낸 goal 이 늦게 수락되면 취소한다."""
@@ -700,6 +717,13 @@ class FleetNode(Node):
         if not self._costmap_clear_pending:
             self._costmap_clear_epoch = None
             self._costmap_clear_deadline = None
+
+
+try:  # rcl 이 내는 예외 타입. rclpy 가 공개 이름으로 내보내지 않아 구현 모듈에서 가져온다.
+    from rclpy.impl.implementation_singleton import rclpy_implementation as _rclpy_impl
+    _RCL_ERROR = getattr(_rclpy_impl, 'RCLError', RuntimeError)
+except ImportError:  # pragma: no cover - rclpy 가 없으면 이 노드 자체가 안 뜬다
+    _RCL_ERROR = RuntimeError
 
 
 def _wait_for(future, give_up=None, poll_s=0.1):
