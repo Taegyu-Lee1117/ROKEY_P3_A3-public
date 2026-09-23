@@ -1,6 +1,71 @@
-# 병원 조제실 배치와 투입구 자동 수납 데모
+# 병원 조제실 ROS 실습과 투입구 시각 데모
 
-#484 병원 배치와 #485 조제기 에셋을 사용한다. 기존 `pharmacy_stage.py`·ROS·재고·REFILL_DONE 경로에는 연결하지 않은 **opt-in 정지/키네마틱 데모**다. 색상·데코는 후속 작업이다.
+#484 병원 배치와 #485 조제기 에셋을 사용한다. 실제 로봇 실습은 `pharmacy_stage.py --workcell-layout`와 기존 `m0609_arm`을 연결한다. 아래의 `hospital_workcell_demo.py`는 별도의 키네마틱 시각 데모다. 색상·데코는 후속 작업이다.
+
+## 기존 알고리즘으로 실행
+
+`prepare_workcell_integration.py`는 선반 67-75의 판 높이·측면·뒷면, 조제기 메시와 투입구를 측정하고 새 외부 폴더에 `base.usda`, `workcell.json`, `measurements.json`을 만든다. 소스 USD는 수정하지 않는다. 9개 선반 각각 원통·모듈 1개, 총 18개다. 기본 물품 치수는 아래 시각 데모와 같다.
+
+```bash
+python3 sim/standalone/prepare_workcell_integration.py \
+  --base-usd /absolute/path/to/resolved-hospital-navigationv1.usda \
+  --dispenser-usd src/rokey_p3_description/models/dispenser/dispenser.usdc \
+  --output /absolute/path/to/new-layout --pill-offset .30 -.10 0
+```
+
+이 준비 명령에는 `pxr`이 필요하다(Isaac Python 또는 usd-core 환경). `--pill-offset`은 원통 투입구의 월드 X/Y/Z 이동량이다. 위 후보는 오른쪽 30 cm/앞쪽 10 cm 이동하며 조제기 고정판과 연결 받침을 유지한다. 준비 파일과 계획 로그를 같이 보존한다. 기본 offset은 0이므로 생략한 배치는 동일 후보가 아니다.
+
+ROS를 source하지 않은 Isaac 셸에서 실행한다. `ROS_DOMAIN_ID`는 다른 실습과 겹치지 않는 값으로 고정하고 Isaac·노드·기록기에 똑같이 준다.
+
+```bash
+~/isaacsim/python.sh sim/standalone/pharmacy_stage.py \
+  --preset demo-ros-refill-v2 \
+  --base-usd /absolute/path/to/new-layout/base.usda \
+  --workcell-layout /absolute/path/to/new-layout/workcell.json \
+  --amr-combined /absolute/path/to/practice-ridgeback_ur5.usd \
+  --robot-usd /absolute/path/to/m0609_gripper.usd \
+  --urdf /absolute/path/to/m0609_isaac_sim.urdf \
+  --robot-description /absolute/path/to/m0609_description.yaml \
+  --respawn-delay-s 600
+```
+
+환경 격리와 내부 ROS 라이브러리는 [sim 실행 환경](../README.md)의 절차를 따른다. 이 실습의 정확한 현장 명령은 외부 run의 `launch-stage.sh`, `launch-arm.sh`에 남긴다. 합본은 실습30/31과 같은 `amr_base` 함수로 팔 뒤쪽 이동·받침·트레이를 조립한다. 병원 주행 경로는 이번 adapter에 포함하지 않는다.
+
+별도 시스템 ROS 셸에서 동일 소스의 설치본을 source한 뒤:
+
+```bash
+ros2 run rokey_p3_manipulation m0609_arm --ros-args \
+  -p use_sim_time:=true -p scene_version:=2 -p v2_seed:=835258728 \
+  -p v2_guarded_module_path:=false -p v2_rail_select:=preferred_first
+```
+
+`preferred_first`는 저장소에 있는 기존 경로 검사 모드다. 팔을 접은 상태의 레일 이송 경로도 검사하고 필요하면 먼저 올려서 이동한다. `first_feasible`의 고정 레일 팔 경로 검사만으로는 조제기까지 이동하는 중간 간섭을 검출하지 못했던 실패 기록을 보존한다. 관절별 80% 속도, TCP 0.8 m/s, 레일 3축 0.8 m/s 및 가속도 1.0 m/s²는 노드 설정을 사용한다. 레일의 1.0 m/s 기준은 기존 실습의 제안값이며 실물 레일 제조사 사양이 아니다. 값을 확인하려면 `ros2 param dump /m0609_arm`을 저장한다.
+
+같은 ROS 셸에서, 스테이지에 준 것과 **같은** `workcell.json`을 지정한다:
+
+```bash
+PYTHONPATH=sim/standalone python3 sim/standalone/run_workcell_refill_trials.py \
+  --layout /absolute/path/to/new-layout/workcell.json --output /absolute/path/to/new-trials
+```
+
+기록기는 `/m0609/arm/plan_cache`(latched)가 현재 inventory의 모든 칸을 다 풀 때까지 최대 1200 wall s 기다린다(`preflight.json`). 실제 goal을 보낸 뒤의 240 wall s 제한과 구분한다. live inventory의 기하가 `--layout`과 다르면 goal 전에 멈춘다.
+
+> 이 문서의 원본 실습(실습31·35, 9/22 `m2-hospital-integrated-09`)은 브랜치 `feat/hospital-random-pick-practice`의 옛 기록기 `--arm-log <arm 로그>`(로그의 `v2 계획 캐시:` 줄을 기다림)로 돌았다. main 기록기에는 그 인자가 없고 위의 plan_cache 토픽 확인으로 바뀌었다(#490). 재현할 때는 그 회차의 외부 `launch-*.sh`와 브랜치 머리 `8bfd61e`를 쓴다.
+
+기존 노드가 난수로 고른 셀에 `Refill` goal을 최대 3회 순차 요청한다. 첫 실패에서는 후속 goal을 보내지 않는다. `/clock` 단일 발행자 확인, action 결과·feedback·inventory·실제/명령 레일 값·팔 관절·holding을 기록한다. `--observe-only-seconds 60`은 goal 없이 관측만 한다. 원본 `events.jsonl`, `results.json`은 외부 폴더에 유지하고 run manifest에서 해시로 연결한다.
+
+사전 계획만 확인하려면(Isaac/ROS 실행 아님):
+
+```bash
+PYTHONPATH=sim/standalone:src/rokey_p3_manipulation \
+  python3 sim/standalone/check_workcell_plans.py \
+  --layout /absolute/path/to/new-layout/workcell.json \
+  --seed 835258728 --rail-select preferred_first --output /absolute/path/to/new-plan.jsonl
+```
+
+파지는 기존 시뮬레이터의 **거리 기반 attach**다. 마찰 파지 성능이 아니며, 아래 흡입 애니메이션을 실제 보충 성공으로 대체하지 않는다. 원통 3회 실습과 모듈/AMR 전체 배송 검증도 구분한다.
+
+## 별도 시각 데모
 
 `--conveyor-probe`는 별도 **물리 벨트 진단** 모드다. 아래의 키네마틱 수납과 동시에 실행하지 않는다. 팔·AMR 동작을 포함한 전체 실습 완료를 뜻하지 않는다.
 
@@ -20,6 +85,7 @@
 ~/isaacsim/python.sh sim/standalone/hospital_workcell_demo.py \
   --base-usd /absolute/path/to/prepared-hospital-navigationv1.usda \
   --robot-usd /absolute/path/to/m0609_gripper.usd \
+  --amr-combined /absolute/path/to/practice-ridgeback_ur5.usd \
   --output /absolute/path/to/new-trial-directory --intake-demo
 ```
 
