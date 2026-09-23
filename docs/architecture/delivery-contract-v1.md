@@ -246,6 +246,7 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 | 타입 | action `GoToZone` |
 | QoS | 120 s(load·dock), 180 s(병동) sim |
 | 규칙 | `zone_id` → `zones.yaml` 자세 → Nav2 `NavigateToPose`. 수락 조건은 [5절](#5-인터락). `arrived=true` 는 허용오차 안에 정지한 뒤에만. 타임아웃이면 abort, `arrived=false` |
+| 규칙(선택, 9/23 #508·#514) | `nav2_final_approach:=true` 면 Nav2 목표는 경로 파일(`routes_file`)의 마지막 waypoint(접근점)다. Nav2 가 접근점 `nav2_handoff_radius`(기본 0.5 m) 안에 들어오거나 그 안에서 끝나면 fleet 가 Nav2 goal 을 거두고 waypoint 추종기가 `cmd_vel` 로 정차 자리까지 간다. 반경 밖 실패는 그대로 실패다. 기본은 꺼짐(Nav2 가 끝까지 간다). `motion_backend:=waypoints` 는 Nav2 없이 추종기만 쓴다 |
 
 #### `/amr_1/base/stopped`
 
@@ -285,7 +286,7 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 | 방향 | orchestrator → m0609/arm |
 | 타입 | action `Refill` |
 | QoS | 90 s sim |
-| 규칙 | `pharmacy/shelf` 의 캐니스터를 `pharmacy/dispenser_slot_a` 또는 `pharmacy/dispenser_slot_b` 에 장착한다. 장착 뒤 `REFILL_DONE` 을 내고 결과를 돌려준 다음 홈으로 간다. v0 는 관절 waypoint 티칭이다(선반·슬롯은 고정 좌표) |
+| 규칙 | `pharmacy/shelf` 의 캐니스터를 `pharmacy/dispenser_slot_a` 또는 `pharmacy/dispenser_slot_b` 에 장착한다. 장착 뒤 `REFILL_DONE` 을 내고, **홈으로 돌아온 다음** 결과를 돌려준다(결과 직후 `m0609/arm/at_home` 은 true, #99 — "결과를 돌려준 다음 홈"이던 옛 문구를 코드에 맞춰 고침 9/23). v0 는 관절 waypoint 티칭이다(선반·슬롯은 고정 좌표) |
 
 #### `/amr_1/arm/at_home`
 
@@ -415,7 +416,7 @@ REQUEST_ACCEPTED → AMR_DOCKED_LOAD → DISPENSED → POUCH_AT_END → PICK_ATT
 | 항목 | 값 |
 | --- | --- |
 | 부모 | `map` |
-| 작성자 | AMCL (navigation) |
+| 작성자 | AMCL (navigation). **예외(시뮬 전용)**: `motion_backend:=waypoints` 또는 `localization:=odom` 이면 AMCL 을 띄우지 않고 `dock_origin_tf` 가 도크 자리만큼 평행이동한 정적 변환을 낸다(#514, 병원 L3 — 렌더 기하 지도 위 AMCL 오차 0.18–0.31 m). 이때 `/amr_1/scan` 은 Nav2 costmap 에만 쓰인다 |
 
 #### `amr_1/base_link`
 
