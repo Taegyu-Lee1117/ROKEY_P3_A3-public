@@ -9,8 +9,9 @@
 **이 문서가 정하는 것**: QR 접두와 ID 형식, 약 DB 의 표와 소유자, 카메라 한 장 찍기 요청, 흡착 압력 토픽.
 **정하지 않는 것**: 판독률 합격선(6단계 PR 에서 결과 전에 고정), 압력 모사의 수치(시뮬 설정값).
 
-접두 해석(작전 확인, 9/23): 재범은 "약통 및 모듈의 QR"을 따로 말했고, 모듈은 "사각형 알약통"이라고 답했다.
-그래서 `cn-` = 지금 코드의 캐니스터, `md-` = 사각 알약통이다. #520 의 "cn- 약통(= 모듈은 사각형 알약통)" 문구를 이렇게 읽는다. 재범 확인은 작전이 받는다.
+접두 해석(작전 확인, 9/23): `cn-` 는 지금 코드의 캐니스터다. `md-` 는 사각 알약통이다.
+재범은 "약통 및 모듈의 QR"을 따로 말했다. 모듈은 "사각형 알약통"이라고 답했다.
+#520 의 "cn- 약통(= 모듈은 사각형 알약통)" 문구를 이렇게 읽는다. 재범 확인은 작전이 받는다.
 
 ## 1. QR 접두와 ID
 
@@ -42,7 +43,7 @@ QR 이미지는 **DB 시드**의 ID 로 만든다. 봉투는 지금처럼 `order
 | 쓰는 쪽 | **orchestrator 프로세스 하나.** 다른 노드는 파일을 열지 않는다. 필요한 값은 토픽·액션 결과로 받는다 |
 | 시드 | 기존 `dispenser.yaml`·`order_pool.yaml` 은 그대로 시드로 남는다(#520 결정 5). 약 마스터·약통·모듈은 새 시드 yaml 에 둔다 |
 | 기동 | 시작할 때 시드를 읽어 표를 채운다. 시드 검증 실패면 기동을 거부한다 |
-| 리셋 | 배송 계약 6절 3 의 "파일 값으로 되돌림"을 따른다. 약통·모듈·봉투 표는 시드로 되돌린다. **스캔 기록은 지우지 않는다**(epoch 열로 구분한다) |
+| 리셋 | 약통·모듈·봉투 표는 시드로 되돌린다. **스캔 기록은 지우지 않는다**(epoch 열로 구분한다). 배송 계약 6절 3 의 "파일 값으로 되돌림"은 이 표들에 해당한다. 스캔 표는 그 되돌림 밖이다 |
 | 오늘 날짜 | 만료 판정의 기준일은 run 설정값(`today`)이다. 벽시계를 쓰지 않는다. 같은 시드·같은 `today` 면 같은 판정이 나와야 한다 |
 | 재고 모듈 | `dispenser_inventory.py`(2슬롯·FEFO·임계값)와 그 시험은 **바꾸지 않는다**(#520 결정 5). DB 는 조회·기록을 더하고 FEFO 판단은 기존 모듈이 한다 |
 
@@ -73,7 +74,7 @@ QR 이미지는 **DB 시드**의 ID 로 만든다. 봉투는 지금처럼 `order
 
 ## 3. 카메라 한 장 찍기
 
-카메라를 평소 끄고, QR 을 읽어야 할 때 **로봇이 선 것을 확인한 뒤 한 장만** 찍는다(#520 결정 1). 컬러만 쓰고 깊이는 끈다.
+QR 을 읽어야 할 때 **로봇이 선 것을 확인한 뒤 한 장만** 찍는다(#520 결정 1). 카메라는 평소 끈다. 컬러만 쓰고 깊이는 끈다.
 
 | 인터페이스 | 생산자 → 소비자 | 타입 | 시한 | 실패 |
 | --- | --- | --- | --- | --- |
@@ -86,13 +87,14 @@ QR 이미지는 **DB 시드**의 ID 로 만든다. 봉투는 지금처럼 `order
 
 ```
 uint32 epoch          # 요청자가 본 마지막 RESET_DONE 의 epoch
-string request_id     # 요청자가 만든 ID. 같은 ID 재요청은 같은 응답
+string request_id     # 캡처 ID. 요청자가 만든다. 같은 ID 재요청은 같은 응답(재전송 멱등)
 ---
 bool accepted
 string message        # accepted=false: not_stopped, busy, stale_epoch, camera_unavailable
 builtin_interfaces/Time stamp   # 찍은 이미지의 header.stamp(sim time). accepted=false 면 0
 ```
 
+- `CaptureFrame.request_id` 는 배송 계약 7절의 `request_id`(`Deliver` 요청, 재수신 거부)와 **다른 ID** 다. 캡처 재전송을 멱등으로 만드는 용도이고 형식은 요청자가 정한다.
 - **정지 확인은 두 번 한다.**
   - 요청자는 요청 전에 자기 쪽 정지를 확인한다. AMR 은 `base/stopped=true`, 팔은 관절 속도가 문턱 아래로 정착한 뒤다. 문턱은 파라미터다.
   - isaac 은 찍기 직전에 해당 로봇의 관절·베이스 속도를 다시 본다. 움직이면 `not_stopped` 로 거절하고 찍지 않는다.
@@ -105,6 +107,7 @@ builtin_interfaces/Time stamp   # 찍은 이미지의 header.stamp(sim time). ac
 **이행**: 지금 `pouch_detector` 와 arm 은 연속 이미지에 기댄다.
 isaac 쪽에 `camera_mode` 파라미터(`continuous` 기본, `on_request`)를 두고, 소비자가 `capture` 를 부르게 된 PR 에서 기본값을 바꾼다.
 `continuous` 일 때 `capture` 는 다음 한 장의 stamp 를 돌려준다. 그래서 요청자 코드는 두 모드에서 같다.
+기본값을 `on_request` 로 바꾸는 PR 은 배송 계약 2.1 손 카메라의 rate 규칙("10 Hz 이하")도 같이 고친다.
 
 ## 4. 흡착 압력
 
@@ -113,10 +116,11 @@ isaac 쪽에 `camera_mode` 파라미터(`continuous` 기본, `on_request`)를 �
 | `/amr_1/gripper/pressure` | isaac(adapter 경유) → arm, GUI, event_logger | `std_msgs/Float32`, **kPa 게이지압**. 대기 = 0, 진공은 음수 | H, 10 Hz(`GripperState` 와 같다) | 모르면 NaN |
 
 - 범위는 AMR 흡착 그리퍼 하나다. M0609 는 RG2 손가락 그리퍼(`m0609_refill_stage` 의 `finger_joint`)라 압력 토픽이 없다.
-- `Float32` 에는 stamp·epoch·seq 가 없다. 그래서 **압력 값으로 파지를 판정하지 않는다.**
-  파지 판정은 기존 `GripperState` 하나다(#520 결정 4, 상태 표시를 둘로 나누지 않는다). `GripperState` 필드는 바꾸지 않는다.
+- **압력 값으로 파지를 판정하지 않는다.** 파지 판정은 기존 `GripperState` 하나다(#520 결정 4, 상태 표시를 둘로 나누지 않는다).
+  `GripperState` 필드는 바꾸지 않는다. `Float32` 에는 stamp·epoch·seq 가 없다.
 - 시뮬에서 압력은 **모사값**이다. isaac 은 SurfaceGripper 상태에서 두 값을 같은 step 에 만든다.
   - `GripperState.state`: 닫힘·붙음 → `HELD`, 열림 → `RELEASED`, 그 밖 → `UNKNOWN`. 이때 `mode=PHYSICAL` 이다.
+  - 파지·해제 확인 조건은 배송 계약 11.6 그대로다. `HELD` 라도 `last_applied_command_seq` 가 닫기 명령의 `command_seq` 이상일 때만 파지다. `epoch`·`seq` 규칙도 11.6 공통 규칙을 따른다.
   - 압력: 상태별 설정값. 수치는 시뮬 설정 파일에 두고 "모사"라고 적는다. 현장 수치가 아니다.
 - 가상 attach(`mode=VIRTUAL`)일 때 압력은 NaN 이다. 가상 흡착을 압력으로 꾸미지 않는다.
 
