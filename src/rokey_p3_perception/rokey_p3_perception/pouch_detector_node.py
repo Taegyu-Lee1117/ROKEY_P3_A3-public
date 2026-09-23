@@ -25,6 +25,7 @@ from sensor_msgs.msg import CameraInfo, Image
 
 from rokey_p3_perception import pouch_geometry as geom
 from rokey_p3_perception import qr_payload
+from rokey_p3_perception import qr_rectify
 from rokey_p3_perception import yolo_classes
 
 KIND_TO_MSG = {
@@ -218,8 +219,14 @@ class PouchDetectorNode(Node):
         for payload, quad in zip(payloads, points, strict=False):
             size = geom.quad_min_side(quad)
             if not payload:
-                # 자리는 찾았는데 못 읽었다. 해상도·거리 문제의 단서라 크기를 남긴다.
-                self.get_logger().warn(f'QR 을 못 읽었다. 한 변 {size:.0f} px',
+                # 자리는 찾았는데 못 읽었다. 네 점으로 펴서 한 번 더 읽는다(qr_rectify).
+                payload = qr_rectify.reread(image, quad, self._qr)
+                if payload:
+                    self.get_logger().info(f'QR 을 펴서 읽었다: {payload}. 한 변 {size:.0f} px',
+                                           throttle_duration_sec=2.0)
+            if not payload:
+                # 펴도 못 읽었다. 해상도·거리 문제의 단서라 크기를 남긴다.
+                self.get_logger().warn(f'QR 을 못 읽었다(펴서 다시 읽기 포함). 한 변 {size:.0f} px',
                                        throttle_duration_sec=2.0)
                 continue
             if self._qr_min_size > 0.0 and size < self._qr_min_size:
