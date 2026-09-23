@@ -221,8 +221,8 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
           </g>
           <path d="M410 222 C430 222 440 60 458 55" stroke="#5b6b70" stroke-width="2" fill="none" marker-end="url(#ar)"/>
           <path d="M410 235 H458" stroke="#5b6b70" stroke-width="2" marker-end="url(#ar)"/>
-          <text x="470" y="428" font-size="13" fill="#16252b">실제 실행: 모든 노드를 <tspan font-weight="700">master02 한 대</tspan>에서</text>
-          <text x="470" y="448" font-size="13" fill="#b86e00" font-weight="700">다중 PC 배치: 측정 중(#527 통합·동적: 다중 PC)</text>
+          <text x="470" y="428" font-size="13" fill="#16252b">촬영·기본 실행: <tspan font-weight="700">한 PC</tspan>(다중 PC 이득 +0.025 rtf)</text>
+          <text x="470" y="448" font-size="13" fill="#b86e00" font-weight="700">다중 PC 한 바퀴: 회차19 계약 합격(#527 P)</text>
         </g>
       </svg>
     </div>
@@ -231,7 +231,11 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
       <p>Isaac 5.1 내부 Python 3.11 이 ROS 2 Jazzy(3.12) 인터페이스 패키지를 import 하지 못한다 → Isaac 은 JSON 토픽, 어댑터가 계약 타입으로 옮긴다.</p>
       <h3 style="margin-top:18px">판정은 누가</h3>
       <p>SUCCESS 는 orchestrator 의 주장이 아니라 <b>평가기가 본 보관함</b>으로 event_logger 가 쓴다.</p>
-      <p style="margin-top:14px"><span class="chip s-isaac">Isaac 확인</span> 한 PC<br><span class="chip s-unv">미검증</span> 다중 PC (chatter 왕복만)</p>
+      <p style="margin-top:10px"><span class="chip s-isaac">계약 합격</span> 한 PC · 다중 PC 한 바퀴(회차19: master01 stage + master02 나머지)</p>
+      <div class="card" style="margin-top:10px;background:#fff3de;padding:10px 12px">
+        <p style="margin:0;font-size:14px;color:#b86e00;font-weight:700">주장 범위(고정)</p>
+        <p style="margin:4px 0 0;font-size:14px">① Nav2 는 <b>접근점까지</b>, 마지막 0.5 m 는 <b>직접 추종기</b>(장애물 회피·감속기 미적용)<br>② 위치 추정은 <b>시뮬 도크 기준 TF(odom)</b>, AMCL 미사용</p>
+      </div>
     </div>
   </div>
   <div class="src">근거: docs/architecture/delivery-contract-v1.md 0–1절 · docs/adr/0002 · docs/setup/ros2-wired-network.md 214–233행 · README 6절</div>
@@ -422,7 +426,8 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
   <div class="body">
     <div class="col">
       <h3>제어 흐름</h3>
-      <p>GoToZone → 팔 at_home 1 s 안 확인(아니면 출발 거부) → Nav2 로 <b>회전 가능한 접근점</b>까지 → 0.5 m 안이면 Nav2 goal 거두기 → waypoint 추종기로 고정물 옆 0.05 m 정차 → odom 정지 0.5 s · 공차 안이면 arrived</p>
+      <p>GoToZone → 팔 at_home 1 s 안 확인(아니면 출발 거부) → Nav2 로 <b>회전 가능한 접근점</b>까지 → 0.5 m 안이면 Nav2 goal 거두기 → waypoint 추종기로 고정물 옆 0.05 m 정차(<b>이 0.5 m 는 장애물 회피·감속기 미적용</b>) → odom 정지 0.5 s · 공차 안이면 arrived</p>
+      <p style="font-size:14px;color:var(--muted);margin:4px 0 0">위치 추정: 시뮬 도크 기준 TF(odom). AMCL 은 쓰지 않는다.</p>
       <h3 style="margin-top:14px">결과</h3>
       <ul>
         <li>빈월드 waypoints 6/6, 정차 0.018–0.019 m <span class="chip s-isaac">Isaac</span></li>
