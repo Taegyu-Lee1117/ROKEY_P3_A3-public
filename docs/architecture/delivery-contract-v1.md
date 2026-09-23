@@ -725,6 +725,27 @@ N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19]
 | `action/Deliver.action` | 주석: `success` = 모든 주문이 `DELIVERED`. 필드 변경 없음 |
 | `README.md` | "정하지 않은 것" 세 항목을 이 문서 링크로 |
 
+### 10.1 `PickPouch` 에 `zone_id` (초안, 미확정)
+
+**왜.** 지금 `PickPouch` 는 보관함에 놓을 때 `target_slot = -1` 만 말한다. 어느 침상인지는 메시지에 없고,
+팔이 파라미터 `cabinet_frame` 한 값으로 정한다. 그래서 **한 회차에서 한 침상만** 내려놓을 수 있다.
+병원 주문 풀은 침상 열 곳이다(`order_pool.hospital.yaml`) — `ord-0002` 는 `bed_a2` 인데 팔은 `bed_a1/cabinet`
+에 놓는다. 9/23 데모는 `ord-0001`(bed_a1) 한 건으로 피했다(작전 결정 D1).
+
+**안.**
+
+| 파일 | 변경 |
+| --- | --- |
+| `action/PickPouch.action` | goal 에 `string zone_id` 추가. 빈 문자열이면 지금처럼 팔의 `cabinet_frame` 을 쓴다 |
+| 팔 노드 | `zone_id` 가 있으면 `{zone_id}/cabinet` 프레임을 쓴다. `cabinet_frame` 은 그 값이 없을 때의 기본으로 남는다 |
+| orchestrator | 주문의 침상을 `zone_id` 로 넣는다. 트립 FSM 은 이미 그 값을 들고 있다 |
+
+**빈 문자열을 기본으로 두는 이유.** 빈월드 한 바퀴와 조제실 회차는 침상이 하나다. 필드를 필수로 만들면
+그 경로가 같이 바뀐다 — 지금 도는 것을 건드리지 않고 병원만 여러 침상으로 연다.
+
+**아직 안 정한 것.** `zone_id` 가 `zones.yaml` 에 없을 때의 거절 값(`outcome`)을 정하지 않았다.
+`rejected_interlock` 은 뜻이 다르다. 새 값을 넣을지 `not_detected` 로 접을지는 이 초안이 승인될 때 정한다.
+
 ## 11. 컨베이어↔팔 경계 보강 (A1)
 
 A1 은 이 절의 보강 묶음 이름이다.
