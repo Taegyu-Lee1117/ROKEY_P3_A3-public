@@ -156,3 +156,34 @@ def test_broken_dispenser_seed_is_a_catalog_error():
     docs['dispenser']['items']['drug-amox'] = docs['dispenser']['items']['drug-amox'][:1]
     with pytest.raises(CatalogError, match='dispenser.yaml'):
         build_seed(docs['catalog'], docs['dispenser'], docs['pool'])
+
+
+def test_recalled_scan_is_recorded_as_recalled_not_expired():
+    docs = shipped()
+    docs['catalog']['containers'][4]['status'] = 'recalled'          # cn-0005 는 dispenser 선반 로트다
+    database = PharmacyDb(':memory:', build_seed(docs['catalog'], docs['dispenser'], docs['pool']))
+    assert database.container('cn-0005')['status'] == 'recalled'
+    assert database.can_mount('cn-0005') == (False, 'recalled')
+    assert database.record_scan('cn-0005', robot='m0609', epoch=1) == 'recalled'
+
+
+def test_dispenser_lot_status_other_than_recalled_is_refused():
+    docs = shipped()
+    docs['catalog']['containers'][4]['status'] = 'standby'
+    with pytest.raises(CatalogError, match='recalled 만'):
+        build_seed(docs['catalog'], docs['dispenser'], docs['pool'])
+
+
+@pytest.mark.parametrize('mutate', [
+    lambda c: c['modules'].append(dict(c['modules'][0])),                                  # 모듈 ID 중복
+    lambda c: c['modules'][0].update(source_container='cn-0003'),                          # 약품이 다른 출처 약통
+    lambda c: c['modules'].append('md-0009'),                                               # mapping 아님
+    lambda c: c['containers'].append(7),                                                    # mapping 아님
+    lambda c: c['containers'][8].update(count='many'),                                      # 정수 아님
+    lambda c: c['containers'].append({'container_id': 'cn-0012', 'lot_id': '', 'received': '2026-01-01'}),
+])
+def test_bad_seed_shapes_are_catalog_errors(mutate):
+    docs = shipped()
+    mutate(docs['catalog'])
+    with pytest.raises(CatalogError):
+        build_seed(docs['catalog'], docs['dispenser'], docs['pool'])

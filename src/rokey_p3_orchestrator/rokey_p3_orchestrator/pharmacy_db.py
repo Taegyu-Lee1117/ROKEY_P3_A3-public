@@ -33,7 +33,8 @@ CREATE TABLE IF NOT EXISTS pouch (
   container_id TEXT, lot_id TEXT, patient_id TEXT NOT NULL, bed TEXT NOT NULL, urgent INTEGER NOT NULL,
   prescription_id TEXT, dose_timing TEXT, due TEXT, issued_stamp REAL, picker TEXT, received_by TEXT);
 CREATE TABLE IF NOT EXISTS pouch_status (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT NOT NULL, status TEXT NOT NULL, stamp REAL,
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, order_id TEXT NOT NULL REFERENCES pouch(order_id), status TEXT NOT NULL,
+  stamp REAL,
   epoch INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS scan (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, robot TEXT NOT NULL, zone_id TEXT, stamp REAL, epoch INTEGER NOT NULL,
@@ -65,6 +66,7 @@ SCAN_UNKNOWN_ID = 'unknown_id'
 SCAN_BAD_FORMAT = 'bad_format'
 SCAN_EXPIRED = 'expired'
 SCAN_MISMATCH = 'mismatch'
+SCAN_RECALLED = 'recalled'
 
 _CONTAINER_OWN = ('item_id', 'expiry', 'count', 'location', 'status')
 
@@ -88,6 +90,24 @@ def classify(payload):
         if text.startswith(prefix) and len(text) > len(prefix):
             return kind, text[len(prefix):]
     return None, None
+
+
+def _rows(catalog, key):
+    """카탈로그의 목록 항목. 없으면 빈 목록. 원소가 mapping 이 아니면 CatalogError."""
+    rows = catalog.get(key) or []
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise CatalogError(f'{key} 는 mapping 의 목록이어야 한다')
+    return rows
+
+
+def _count(value, label):
+    try:
+        count = int(value)
+    except (TypeError, ValueError):
+        raise CatalogError(f'{label}: count 는 정수여야 한다. 받은 값 {value!r}') from None
+    if count < 0:
+        raise CatalogError(f'{label}: count 는 0 이상이어야 한다')
+    return count
 
 
 def _iso_date(value, label):
@@ -139,26 +159,33 @@ def build_seed(catalog, dispenser, pool, today=None):
 
     container_rows = []
     seen_ids, seen_lots = set(), set()
-    for row in catalog.get('containers') or ():
+    items_of = {}
+    for row in _rows(catalog, 'containers'):
         container_id, lot_id = row.get('container_id'), row.get('lot_id')
         if not isinstance(container_id, str) or not CONTAINER_ID.match(container_id):
             raise CatalogError(f'약통 ID 는 cn-0000 형식이어야 한다. 받은 값 {container_id!r}')
+        if not isinstance(lot_id, str) or not lot_id.strip():
+            raise CatalogError(f'{container_id}: lot_id 가 비어 있다')
         if container_id in seen_ids or lot_id in seen_lots:
             raise CatalogError(f'{container_id}: 약통 ID 나 로트가 두 번 나온다')
         seen_ids.add(container_id)
         seen_lots.add(lot_id)
         received = _iso_date(row['received'], container_id) if row.get('received') else None
         if lot_id in lots:
-            doubled = [field for field in _CONTAINER_OWN if field in row]
+            # 회수 표시는 재고 파일에 없는 정보라 여기서만 붙인다. 나머지는 dispenser.yaml 이 정한다.
+            doubled = [field for field in _CONTAINER_OWN if field in row
+                       and not (field == 'status' and row['status'] == STATUS_RECALLED)]
             if doubled:
-                raise CatalogError(f'{container_id}: {doubled} 는 dispenser.yaml 이 정한다. 여기 적지 않는다')
+                raise CatalogError(f'{container_id}: {doubled} 는 dispenser.yaml 이 정한다. 여기 적지 않는다'
+                                   f'(status 는 recalled 만 적을 수 있다)')
             item_id, expiry, count, location = lots[lot_id]
-            status = STATUS_IN_USE if location.startswith('slot_') else STATUS_STANDBY
+            status = row.get('status') or (STATUS_IN_USE if location.startswith('slot_') else STATUS_STANDBY)
         else:
             missing = [field for field in _CONTAINER_OWN if field not in row]
             if missing:
                 raise CatalogError(f'{container_id}: dispenser.yaml 에 없는 로트라 {missing} 를 적어야 한다')
-            item_id, count, location, status = row['item_id'], int(row['count']), row['location'], row['status']
+            item_id, location, status = row['item_id'], row['location'], row['status']
+            count = _count(row['count'], container_id)
             expiry = row['expiry']
             if item_id not in drugs:
                 raise CatalogError(f'{container_id}: 모르는 약품 {item_id!r}')
@@ -167,22 +194,30 @@ def build_seed(catalog, dispenser, pool, today=None):
         expiry = _iso_date(expiry, container_id)
         if status != STATUS_RECALLED and expiry < today:
             status = STATUS_EXPIRED
+        items_of[container_id] = item_id
         container_rows.append((container_id, item_id, lot_id, expiry, count, location, status, received))
     missing_lots = sorted(set(lots) - seen_lots)
     if missing_lots:
         raise CatalogError(f'dispenser.yaml 의 로트에 cn- ID 가 없다: {missing_lots}')
 
     module_rows = []
-    for row in catalog.get('modules') or ():
+    seen_modules = set()
+    for row in _rows(catalog, 'modules'):
         module_id = row.get('module_id')
         if not isinstance(module_id, str) or not MODULE_ID.match(module_id):
             raise CatalogError(f'모듈 ID 는 md-0000 형식이어야 한다. 받은 값 {module_id!r}')
+        if module_id in seen_modules:
+            raise CatalogError(f'{module_id}: 모듈 ID 가 두 번 나온다')
+        seen_modules.add(module_id)
         if row.get('item_id') not in drugs:
             raise CatalogError(f'{module_id}: 모르는 약품 {row.get("item_id")!r}')
         source = row.get('source_container')
         if source is not None and source not in seen_ids:
             raise CatalogError(f'{module_id}: 모르는 약통 {source!r}')
-        module_rows.append((module_id, row['item_id'], int(row.get('count', 0)), source,
+        if source is not None and items_of[source] != row['item_id']:
+            raise CatalogError(f'{module_id}: 약품 {row["item_id"]} 와 출처 약통 {source} 의 약품 '
+                               f'{items_of[source]} 가 다르다')
+        module_rows.append((module_id, row['item_id'], _count(row.get('count', 0), module_id), source,
                             row.get('location'), STATUS_STANDBY))
 
     try:
@@ -289,7 +324,7 @@ class PharmacyDb:
         elif row is None:
             result = SCAN_UNKNOWN_ID
         elif kind == KIND_CONTAINER and not self.can_mount(text)[0]:
-            result = SCAN_EXPIRED
+            result = SCAN_RECALLED if self.can_mount(text)[1] == STATUS_RECALLED else SCAN_EXPIRED
         else:
             result = SCAN_OK
         with self._db:
