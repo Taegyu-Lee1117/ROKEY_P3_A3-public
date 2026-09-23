@@ -43,7 +43,7 @@
 #                       사람이 넣은 요청이 409 trip_in_progress 가 된다(실습29). demo 월드는 늘 띄운다
 #   P3_SIM_SENSORS      1 이면 스테이지 --sim-sensors 와 스택의 시뮬 센서 묶음(어댑터 둘 + 팔 둘)을 같이 켠다.
 #                       주문 풀 경로가 스택·웹·스테이지에서 같아야 한다(인증의 tag_id 가 그 파일에서 나온다)
-#   P3_CAMERA_POUCHES   emptyworld 에서 1 이면 봉투 검출을 **카메라**로 한다(opt-in, 기본 0). 스택: stub_detector 끔 +
+#   P3_CAMERA_POUCHES   한 바퀴 월드(emptyworld·hospital)에서 1 이면 봉투 검출을 **카메라**로 한다(opt-in, 기본 0). 스택: stub_detector 끔 +
 #                       pouch_detector(color + QR) + pouch_source:=camera + 벨트 관측 자세. 스테이지: 봉투에 QR 텍스처
 #                       (--qr-dir, 기동 때 주문 풀로 만든다). P3_SIM_SENSORS=1 과 같이 주면 인식표·보관함만 sim 이다
 #   P3_BELT_VIEW_STANDOFF  카메라 모드의 벨트 관측 거리 m(기본 0.30, 제안값·L3 미확인). 검출 고정 거리는 이 값 - 봉투 두께
@@ -120,7 +120,7 @@ P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-}
 P3_WORKCELL_LAYOUT=${P3_WORKCELL_LAYOUT:-}
 P3_POUCH_AT_END=${P3_POUCH_AT_END:-0}
 P3_SIM_SENSORS=${P3_SIM_SENSORS:-0}     # emptyworld 만. 스테이지 --sim-sensors + 스택의 어댑터·팔 인자 넷
-P3_CAMERA_POUCHES=${P3_CAMERA_POUCHES:-0}   # emptyworld 만. 1 이면 봉투 검출을 카메라로(pouch_detector)
+P3_CAMERA_POUCHES=${P3_CAMERA_POUCHES:-0}   # 한 바퀴 월드(emptyworld·hospital). 1 이면 봉투 검출을 카메라로(pouch_detector)
 P3_BELT_VIEW_STANDOFF=${P3_BELT_VIEW_STANDOFF:-0.30}
 P3_BELT_VIEW_OFFSET=${P3_BELT_VIEW_OFFSET:--0.075}
 P3_POUCH_HEIGHT=${P3_POUCH_HEIGHT:-0.01}   # 스테이지 DEFAULT_POUCH_SIZE 의 z 와 같아야 한다
@@ -201,8 +201,8 @@ need() {
   fi
 }
 
-camera_pouches() {  # 봉투 검출을 카메라로 하는 구성인가(emptyworld 만)
-  [[ $P3_WORLD == emptyworld && $P3_CAMERA_POUCHES == 1 ]]
+camera_pouches() {  # 봉투 검출을 카메라로 하는 구성인가(한 바퀴 월드: emptyworld·hospital)
+  full_loop_world && [[ $P3_CAMERA_POUCHES == 1 ]]
 }
 
 stage_cmd() {
@@ -242,6 +242,8 @@ stage_cmd() {
     [[ $P3_SIM_SENSORS == 1 ]] && printf ' --sim-sensors'
     # 합본 손목에 흡착 그리퍼+D455 를 늘 붙인다(재범 9/23). 흡착점이 자산 값(0.1555 m)이 된다.
     printf ' --amr-hand-camera --camera-resolution %s' "$P3_CAMERA_RESOLUTION"
+    # 봉투 QR 카메라(시나리오 3단계 "A1 에서 봉투 QR 스캔 → 집기"): 봉투에 ord- QR 을 붙인다.
+    camera_pouches && printf ' --qr-dir %q' "$P3_QR_DIR"
   elif [[ $P3_WORLD == emptyworld ]]; then
     # preset 이 full_loop·ur5 와 stand-in 0 을 같이 켠다(#244 거부에 안 걸린다). --amr 은 preset 에 없다.
     # --sim-sensors 는 K4·K5 참값 센서다(--amr 과 --order-pool 을 요구한다. 시뮬 9/21).

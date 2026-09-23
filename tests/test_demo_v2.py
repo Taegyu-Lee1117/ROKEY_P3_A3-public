@@ -362,6 +362,20 @@ class HospitalProfileTests(unittest.TestCase):
         self.assertIn('--m0609-hand-camera', stage)
         self.assertNotIn('--m0609-hand-camera', self.lines(off)['stage'])
 
+    def test_hospital_pouch_camera_reads_the_ord_qr_at_a1(self):
+        """시나리오 3단계(A1 에서 봉투 QR 스캔 → 집기): 봉투에 QR, 스택은 카메라 검출·관측 자세. 기본은 그대로다."""
+        with tempfile.TemporaryDirectory() as repo:
+            on = run('cmds', env={**self.ENV, 'P3_CAMERA_POUCHES': '1'}, repo=repo)
+            off = run('cmds', env=self.ENV, repo=repo)
+            qr = f'{repo}/sim/outputs/qr'
+        self.assertEqual(0, on.returncode, on.stdout + on.stderr)
+        lines = self.lines(on)
+        self.assertIn(f'--qr-dir {qr}', lines['stage'])
+        for part in ('use_pouch_detector:=true', 'pouch_source:=camera', 'belt_view_standoff_m:=0.30'):
+            self.assertIn(part, lines['stack'])
+        self.assertNotIn('--qr-dir', self.lines(off)['stage'])
+        self.assertNotIn('use_pouch_detector', self.lines(off)['stack'])
+
     def test_commands_for_the_hospital_run(self):
         with tempfile.TemporaryDirectory() as repo:
             out = run('cmds', env={**self.ENV, 'P3_SIM_SENSORS': '1'}, repo=repo)
