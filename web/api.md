@@ -300,7 +300,7 @@ Deliver goal 거부 {request_id or "-"}: {reason}
 
 ### 1.6 robots — 평면도의 AMR 자세
 
-`--map-file` 을 준 실행(병원 월드)에서만 채워진다. 안 주면 **빈 배열**이다(지금 동작 그대로).
+`--map-file` 을 준 실행에서만 채워진다. 병원 월드다. 안 주면 빈 배열이다. 지금 동작 그대로다.
 AMR 이 늘 수 있어 배열이고 `robot_id` 순이다. 아직 자세를 못 받았으면 빈 배열이다.
 
 | 필드 | 뜻 |
@@ -309,10 +309,9 @@ AMR 이 늘 수 있어 배열이고 `robot_id` 순이다. 아직 자세를 못 �
 | `frame` | 늘 `"map"` |
 | `age_wall_s`, `stale` | 마지막으로 받은 뒤의 wall 초. `1.0 s` 를 넘으면 `stale`(signals 와 같다, §1.1) |
 | `source` | `"tf"` = 실물에서 TF `map → <robot>/base_link` 를 5 Hz 로 조회한 것. `"mock"` = 아래 |
-| `goal_zone` | **늘 `null`** — `GoToZone` 의 목표 구역은 밖에서 안 보이고 이벤트에도 안 실린다. 목적지는 `trip.destination_id` 를 쓴다. 단계로 짐작하지 않는다 |
+| `goal_zone` | 늘 `null` 이다. `GoToZone` 목표는 밖에서 안 보인다. 이벤트에도 안 실린다. 목적지는 `trip.destination_id` 다. 단계로 짐작하지 않는다 |
 
-- `map → <robot>/odom` 은 AMCL(또는 시뮬의 `dock_origin_tf`)이, `odom → base_link` 는 base_driver 가 낸다(계약 3절).
-  **TF 가 끊기면 마지막 자세가 남고 `stale` 이 된다.** 화면은 stale 인 자세를 흐리게 그리는 편이 좋다.
+- `map → <robot>/odom` 은 AMCL 또는 시뮬의 `dock_origin_tf` 가 낸다. `odom → base_link` 는 base_driver 가 낸다(계약 3절). TF 가 끊기면 마지막 자세가 남는다. `stale` 이 된다. 화면은 stale 자세를 흐리게 그리는 편이 좋다.
 - **mock**: fixture 에 자세가 없다. 평면도가 켜져 있으면 AMR 을 zones 의 `dock_1` 자리에 **세워 둔다**
   (`source: "mock"`, `age_wall_s: 0`, `stale: false`). 트립 단계로 움직이는 흉내는 내지 않는다.
 
@@ -1144,8 +1143,7 @@ C1 = D1–D4(`bed_a1`–`a4`), C2 = D5–D10(`bed_b1`–`b6`), 병동은 W1 하�
 
 ### 7.6 GET /api/map · GET /api/map/image
 
-`--map-file` 로 준 Nav2 지도. **안 주면 둘 다 404 `map_unavailable`** 이고 화면은 지도 칸을 감춘다.
-파일을 못 읽어도 404 이고 `message` 에 이유가 있다.
+`--map-file` 로 준 Nav2 지도다. 안 주면 둘 다 404 `map_unavailable` 이다. 화면은 지도 칸을 감춘다. 파일을 못 읽어도 404 다. `message` 에 이유가 있다.
 
 ```json
 {
@@ -1159,8 +1157,7 @@ C1 = D1–D4(`bed_a1`–`a4`), C2 = D5–D10(`bed_b1`–`b6`), 병동은 W1 하�
 - 픽셀 ↔ map: PGM **첫 행이 위(y 최대)** 다. 칸 (col, row) 의 중심은
   `x = origin[0] + (col + 0.5)·resolution`, `y = origin[1] + (height − row − 0.5)·resolution`.
   `origin[2]`(yaw)가 0 이 아니면 돌려야 한다 — 병원 지도는 0 이다.
-- 값의 뜻은 map_server 규약(`negate`, `occupied_thresh`, `free_thresh`)이다. 병원 지도는 `trinary` 라
-  0 = 막힘, 254 = 빈 곳, 205 = 모름이다.
+- 값의 뜻은 map_server 규약이다. `negate`, `occupied_thresh`, `free_thresh` 다. 병원 지도는 `trinary` 다. 0 은 막힘이다. 254 는 빈 곳이다. 205 는 모름이다.
 
 `demo_v2.sh` 의 `P3_WORLD=hospital` 이 `--map-file "$P3_HOSPITAL_MAP"` 을 넘기면 켜진다.
 
