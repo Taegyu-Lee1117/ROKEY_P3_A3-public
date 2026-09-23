@@ -134,7 +134,8 @@ def _r(value: float | None) -> float | None:
 
 def summary_markdown(result: dict) -> str:
     lines = [f"# 병원 주문 판정 — **{result['verdict']}** ({result['delivered']}/{result['total']} delivered)", "",
-             "| 주문 | 병상 | 요청 | 긴급 | 결말 | 사유 | 대기 wall s | 배송 sim s |", "|---|---|---|---|---|---|---|---|"]
+             "| 주문 | 병상 | 요청 | 긴급 | 결말 | 사유 | 대기 wall s | 배송 sim s |",
+             "|---|---|---|---|---|---|---|---|"]
     for o in result["orders"]:
         urgent = "예" if o["urgent"] else ""
         lines.append(f"| {o['order_id']} | {o['label'] or o['bed']} | {o['request_id']} | {urgent} "
