@@ -187,3 +187,11 @@ def test_bad_seed_shapes_are_catalog_errors(mutate):
     mutate(docs['catalog'])
     with pytest.raises(CatalogError):
         build_seed(docs['catalog'], docs['dispenser'], docs['pool'])
+
+
+def test_shelf_canisters_carry_their_stage_cell_and_one_is_expired(db):
+    # Q1(9/23): 선반 16칸 = cn-0101..0116. M0609 가 읽은 QR 로 장착 여부를 묻는다.
+    assert db.container('cn-0101')['location'] == 'shelf:floor_left/r0c0'
+    assert db.can_mount('cn-0105') == (True, 'ok')
+    assert db.can_mount('cn-0106') == (False, 'expired')          # floor_right/r0c1
+    assert db.container('cn-0116')['item_id'] == 'drug-ibu'
