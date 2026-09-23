@@ -1,0 +1,67 @@
+# 리하05 — 골든-2 후보 `138cbac` 승격 회차 · 다중 PC 회차
+
+> **틀이다.** 원문이 #240 에 오는 대로 채운다. 기본값은 **대기**다. 원문에 없는 칸은 **보고되지 않았다**. 칸 규칙·판정 단계는 [README](README.md)에 있다.
+> `138cbac` = 골든 `4d01333` + 로컬 코스트맵 scan 토픽 수정(#620 `810af9a`). 회차 당 변수 하나다.
+
+## 판정선 — 재범 결정 ①(#576 5797408402, 결과 전 고정)
+
+골든-2 승격 = `138cbac` 가 **두 마스터에서 각 1바퀴** 아래를 모두 넘는다.
+
+| 막으려는 것 | 재는 값 | 기준 |
+| --- | --- | --- |
+| 한 바퀴가 끊긴다 | 다섯 장면 | 5/5 |
+| 부딪힌다 | /Amr/ touch | 0 |
+| 주문이 끝나지 않는다 | `/orders/status` 최종 | DELIVERED |
+| 느려서 촬영을 못 한다 | rtf | ≥ 0.35 |
+| 감속기가 여유를 못 센다 | `여유 x m` 줄 | 있다 |
+| 감속기가 한 속도에 묶인다 | 50 % ↔ 100 % 전환 | 1 번 이상 |
+
+## 기준선 — 골든 재현(수정 전)
+
+| 회차 | #240 | 다섯 장면 · DELIVERED · touch · rtf | 감속기 |
+| --- | --- | --- | --- |
+| `bfc8c38`(골든 4d01333 + docs) · master01 회차18 · 재현 1/3 | [5796887254](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5796887254) | 5/5 · `/orders/status` 0→1→1→2(**DELIVERED**) · AMR touch 0 · rtf 0.686(loop_hz 40.78), 약통 낙하 0, stall 0 | 28줄 모두 `여유 모름`, `여유 x m` 0줄, 전환 0, odom 최고 0.50 |
+
+감속기 원인(원문): `local_costmap` 이 `/amr_1/local_costmap/scan` 을 구독하는데 아무도 내지 않고, `/amr_1/scan` 구독자는 0 이다. 마클1 이 토픽 연결로 확인했다(원문은 "시뮬통합 가설"이라고도 적는다). 고침은 #620 `810af9a` → `138cbac`.
+
+## A — `138cbac` 승격 회차
+
+| 항목 | master02(1회차) | master01(재현) |
+| --- | --- | --- |
+| #240 | 대기 | 대기 |
+| 회차 폴더 · SHA256SUMS | 대기 | 대기 |
+| 주문 | `ord-0001` N=1 | 대기 |
+| 다섯 장면 | 대기 | 대기 |
+| DELIVERED · touch · rtf | 대기 | 대기 |
+| `여유 x m` 줄 · 50↔100 전환 | 대기 | 대기 |
+| 녹화 | 대기 | 대기 |
+| 판정 단계 | 대기 | 대기 |
+
+**승격 판정**: 대기(두 칸 모두 판정선을 넘어야 골든-2).
+
+## B — 다중 PC 회차19(#527 P) — **통과**
+
+원문: #240 [5797973069](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5797973069)(master01 쪽), [5797973429](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5797973429)(master02 쪽). 작전 대리 게시.
+**한 시나리오를 두 PC 에 나눠 돈 첫 회차다**(앞선 리하01 은 두 마스터가 따로 돈 두 회차였다).
+
+| 항목 | 값 |
+| --- | --- |
+| SHA · 도메인 | `4d01333`(골든) · 131 |
+| 배치(노드 → 호스트) | **master01 = stage**(`P3_PEER=10.10.0.2`, `/clock` 발행자 1) · **master02 = arm · nav · stack · web**. master02 의 orchestrator·fleet·web_gateway·arm·m0609_arm·controller_server·speed_governor 가 23:42:46 에 master01 에서 전부 보였다 |
+| 다섯 장면 | **5/5**(master02 로그) — `POUCH_PLACED` 242.62 · `CABINET_LOCKED` · `DOCKED` 326.15 |
+| DELIVERED | `/orders/status` 0→1→1→2 **DELIVERED**(양쪽 원문) |
+| touch | /Amr/ 0 · M0609 0 · stall 0. 봉투 `in_slot=True`(2.6 mm) |
+| rtf(다중) · 단일 골든 · 차 | **0.711**(loop_hz 42.37) · 0.686(40.78, `bfc8c38` 회차18) · **+0.025** |
+| GPU(master01) | 70 W · util 38 %. `joint_states` 공백 최대 0.24 s |
+| 감속기 | 50 % 31줄, 전환 없음(골든 그대로 — `138cbac` 에서 본다) |
+| 내리기 | 런북 10.4 순서: master02 노드 사라짐 23:50:00 → master01 down 23:50:06 exit 0 |
+| 폴더 · SHA256SUMS | master01 `~/markle_tmp/m1-multipc-stage-4d01333-19/`(보고되지 않았다) · master02 `~/markle_tmp/m2-hf-multi-4d01333/` `846330fe8443` |
+| 녹화 | 대기(마클2 가 파일·sha 를 보낸다) |
+| **촬영 결정(⑤)** | rtf 이득 0.025 < 0.1 → **촬영은 단일 PC**(작전) |
+| 판정 단계 | **L3 관측**(DELIVERED·touch 0 원문 있음. 녹화 확인되면 계약 합격) |
+
+## 문제
+
+| 번호 | 문제 | 상태 |
+| --- | --- | --- |
+| — | 대기 | |
