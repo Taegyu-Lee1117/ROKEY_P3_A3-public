@@ -47,7 +47,7 @@
 | --- | --- |
 | GPU 전력 80 W 상한 | reha-01 B `gpu.csv` 평균 71 W · 최대 78.5 W / 80 W |
 | `joint_states` 수신 공백 0.67–1.13 s(wall) → M0609 waypoint 시한을 공백까지 세어 `grasp_pose` 실패로 적었다 | #553 `35fb28a` 커밋 본문(공백 동안 시한을 세지 않게 고침. 공백 자체는 그대로) |
-| 참값 센서가 세계 속도를 쓴다 | 작전 요약. 근거 커밋·원문은 **보고되지 않았다** |
+| 참값 센서가 봉투의 **세계 속도**로 정지를 본다 → AMR 트레이에 실린 채 움직이는 봉투는 병상에서 "아직 움직인다"로 검출에서 빠진다(reha-01 A ⑤ 검출 0) | reha-01 A(`3b76030`) stage 로그, bed_a1 도착 뒤 마지막 줄: `pouch detection held order_id=ord-0001 speed=0.1056 limit=0.02 (아직 움직인다)`(#240 5794286395 회차). 코드: `pharmacy_stage.py` `speed > sensorlib.POUCH_STILL_SPEED`(0.02, `truth_sensors.py` 34행). **수정 SHA 대기**(시뮬통합) |
 
 ## 다음
 

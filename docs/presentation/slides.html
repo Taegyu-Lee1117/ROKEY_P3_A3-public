@@ -550,7 +550,7 @@ svg text{font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,
       <tr><td><b>v1</b></td><td>카메라 인식(봉투·약통 QR) · 침상 열 곳 · 1350개 진열 · 시드 배치</td><td>v0 + 카메라로 집기·확인, 침상 임의 3곳</td><td><span class="chip s-none">미실행</span></td></tr>
       <tr><td><b>v2</b></td><td>주문 10건 연속(긴급 끼어듦·재보충) · 간호사 화면 · 평면도 · 촬영</td><td>10건 DELIVERED, 영상</td><td><span class="chip s-none">미실행</span></td></tr>
     </table>
-    <p style="margin:0"><b>오늘 밤 확정 원인</b> — ① GPU 전력 80 W 상한(최대 78.5 W) ② <code>joint_states</code> 수신 공백 0.67–1.13 s 를 팔 시한으로 셌다(<code>35fb28a</code>) ③ 참값 센서가 세계 속도를 쓴다 <span class="chip s-unv">근거 커밋 미확인</span></p>
+    <p style="margin:0"><b>오늘 밤 확정 원인</b> — ① GPU 전력 80 W 상한(최대 78.5 W) ② <code>joint_states</code> 수신 공백 0.67–1.13 s 를 팔 시한으로 셌다(<code>35fb28a</code>) ③ 참값 센서가 세계 속도로 정지를 본다 — 병상에서 <code>speed=0.1056 &gt; 0.02</code> 로 보류 <span class="chip s-unv">수정 SHA 대기</span></p>
     <p style="margin:0">회차 기록: <code>docs/reha/reha-NN.md</code> — 다섯 장면(② 보충·약통 QR · ③ A1 적재 · ④ 이동 · ⑤ 내려놓기 · ⑥ 복귀) 도달표. 통과 회차: <span class="ph">측정 중(#527 리하 v0)</span></p>
   </div>
   <div class="src">근거: #576 · docs/reha/reha-01.md·reha-02.md · #240/5794286395·5794286637 · #553 커밋 35fb28a·232931c · docs/practice/simworld/practice-43.md·practice-44.md</div>
