@@ -61,6 +61,14 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 \
 | ④ | 합본이 집어 싣는다 | `pouch placed … in_slot=True offset_xy=`, `PickPouch … ok` | 트레이 칸 안. 놓기 오차는 기록만 한다 |
 | ⑤ | 병상·복귀·주문 | `GoToZone bed_a1` SUCCEEDED, `bed_a1/cabinet present=true`, `ORDER_DONE`, AMR 이 도크 | 주행 touch 0, 주문 1건 완료 |
 
+### 3.1 골든 회차
+
+같은 골든 SHA 로 돈 회차를 한 줄씩 적는다. 기록은 `docs/reha/`, 원문은 #240 이다.
+
+| 날짜 | SHA · 장비 · 구성 | 다섯 장면 | DELIVERED · touch · rtf | 원문 · 기록 |
+| --- | --- | --- | --- | --- |
+| 9/23 23:23 | `4d01333` · master02 · 합본 **N=2**(`amr_2` dock 대기) | 5/5 | **state 2(DELIVERED)** · /Amr/ 0 · 0.429(stall 1) | #240 5796814149 · [리하04](../reha/reha-04.md). 촬영 2대 판정 충족. 감속기 `여유 모름` 50 % 고정(#620) |
+
 ## 4. 알려진 실패와 원인 (2026-09-23)
 
 같은 자리를 두 번 밟지 않게 남긴다. "고침" 은 그 SHA 부터 안 난다는 뜻이다.
