@@ -14,6 +14,7 @@ from typing import Any
 
 from app.orchestrator_view import CLOCK_FRESH_S, SIGNAL_FRESH_S
 from app.orchestrator_view import SIGNAL_KEYS as _SIGNAL_KEYS
+from app.request_detail import parse_request_detail
 
 # ── 임계값 ──────────────────────────────────────────────────────────────
 # 상태 heartbeat(H) 토픽의 신선도 임계. **계약 v1 4절 값 그대로다.**
@@ -229,13 +230,51 @@ def unmatched_refill_requests(events: Sequence[Mapping[str, Any]]) -> list[Mappi
 # ── 개별 규칙 ───────────────────────────────────────────────────────────
 # 각 규칙은 (입력) -> Iterable[alarm] 이다. 부작용 없음.
 
+#: 긴급 모드(DeliveryRequest.MODE_URGENT).
+MODE_URGENT = 1
 
-def rule_urgent_arriving(events, epoch, destination_id) -> Iterable[dict]:
-    """ARRIVING 은 긴급 모드에서만 나온다. 나오면 곧 도착한다는 뜻."""
+
+def accepted_requests(events) -> dict[str, dict[str, Any]]:
+    """`REQUEST_ACCEPTED.detail` 에서 요청마다 {mode, destination_id}. detail 이 비면(옛 빌드) 없다."""
+    out: dict[str, dict[str, Any]] = {}
+    for ev in events:
+        if ev.get("name") == "REQUEST_ACCEPTED" and ev.get("request_id"):
+            parsed = parse_request_detail(ev.get("detail"))
+            if parsed is not None:
+                out[ev["request_id"]] = parsed
+    return out
+
+
+def _where(ev, requests, destination_id, trip_request_id) -> str:
+    """이 이벤트의 목적지. **그 이벤트가 속한 요청**의 것이다 — 지금 트립의 것이 아니다.
+
+    9/23 스텁 한 바퀴: 긴급(bed_a2) 뒤 병동 묶음(station_a) 트립이 열리자 앞 트립의 긴급 알람이
+    "— station_a" 로 바뀌었다. 요청의 detail 이 없으면(옛 빌드) 지금 트립의 이벤트일 때만
+    `destination_id` 를 쓴다(`trip_request_id` 를 모르는 호출은 예전처럼 쓴다).
+    """
+    request_id = ev.get("request_id") or None
+    known = (requests.get(request_id) or {}).get("destination_id") if request_id else None
+    if known:
+        return known
+    if destination_id and (trip_request_id is None or request_id == trip_request_id):
+        return destination_id
+    return "목적지"
+
+
+def rule_urgent_arriving(events, epoch, destination_id, trip_request_id=None) -> Iterable[dict]:
+    """ARRIVING 은 긴급 모드에서만 나온다. 나오면 곧 도착한다는 뜻.
+
+    **긴급이 아닌 요청의 ARRIVING 은 알람이 아니다** — orchestrator 는 긴급에만 내지만, 모드를 아는
+    요청이 긴급이 아니면 웹도 거른다(api.md 4.1 "긴급 모드만"). 모드를 모르면 orchestrator 를 믿는다.
+    """
+    requests = accepted_requests(events)
     for ev in events:
         if ev.get("name") != "ARRIVING":
             continue
-        where = destination_id or ev.get("detail") or "목적지"
+        mode = (requests.get(ev.get("request_id") or "") or {}).get("mode")
+        if mode is not None and mode != MODE_URGENT:
+            continue
+        where = _where(ev, requests, destination_id, trip_request_id)
         yield make_alarm(
             "URGENT_ARRIVING", "warn", f"긴급 배송 접근 중 — {where}",
             epoch=epoch, stamp=float(ev.get("stamp", 0.0)),
@@ -244,12 +283,14 @@ def rule_urgent_arriving(events, epoch, destination_id) -> Iterable[dict]:
         )
 
 
-def rule_auth_fail(events, epoch, destination_id) -> Iterable[dict]:
+def rule_auth_fail(events, epoch, destination_id, trip_request_id=None) -> Iterable[dict]:
+    requests = accepted_requests(events)
     for ev in events:
         if ev.get("name") != "AUTH_FAIL":
             continue
-        where = destination_id or "목적지"
-        order = ev.get("order_id") or "?"
+        where = _where(ev, requests, destination_id, trip_request_id)
+        # 묶음의 정거장 인증 실패에는 order_id 가 없다 — "?" 대신 요청을 적는다.
+        order = ev.get("order_id") or ev.get("request_id") or "?"
         yield make_alarm(
             "AUTH_FAIL", "error", f"{where} 인증 실패 — {order}",
             epoch=epoch, stamp=float(ev.get("stamp", 0.0)),
@@ -374,6 +415,7 @@ def evaluate_alarms(
     epoch: int = 0,
     now_sim_s: float = 0.0,
     destination_id: str | None = None,
+    trip_request_id: str | None = None,
     refill_timeout_sim_s: float = REFILL_TIMEOUT_SIM_S,
     reset_age_wall_s: float | None = None,
     reset_timeout_wall_s: float = RESET_TIMEOUT_WALL_S,
@@ -389,10 +431,10 @@ def evaluate_alarms(
 
     produced: list[dict[str, Any]] = []
     produced += list(rule_clock_stopped(clock_age_wall_s, epoch, now_sim_s))
-    produced += list(rule_auth_fail(events, epoch, destination_id))
+    produced += list(rule_auth_fail(events, epoch, destination_id, trip_request_id))
     produced += list(rule_order_terminal(orders, epoch))
     produced += list(rule_refill_failed(events, epoch, now_sim_s, refill_timeout_sim_s))
-    produced += list(rule_urgent_arriving(events, epoch, destination_id))
+    produced += list(rule_urgent_arriving(events, epoch, destination_id, trip_request_id))
     produced += list(rule_dispenser_paused(dispenser, epoch, now_sim_s))
     produced += list(rule_status_stale(signal_ages, epoch, now_sim_s))
     produced += list(rule_reset_in_progress(events, epoch, now_sim_s))
