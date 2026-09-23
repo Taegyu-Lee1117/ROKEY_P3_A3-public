@@ -28,6 +28,7 @@ fleet:
     motion_backend: nav2               # nav2(기본) 또는 waypoints(빈월드 v0 고정 경로)
     routes_file: ""                    # waypoints 모드의 월드별 경로 파일. 비면 곧장 간다
     nav2_final_approach: false         # nav2 모드: Nav2 는 접근점(경로의 마지막 waypoint)까지, 정차 자리는 추종기로
+    nav2_handoff_radius: 0.5           # final_approach: 접근점까지 이만큼 남으면 Nav2 를 거두고 추종기로(병원 L3 3회차)
     # 속도·가속 상한은 **이 블록 한 곳에서만** 정한다. 스테이지·프로필에 같은 숫자를 또 두지 않는다.
     #
     # 근거: 아래 nav2_params.yaml 의 현재 상한의 **80 %** 다(재범 9/21 "AMR 합본은 최대의 80 %").

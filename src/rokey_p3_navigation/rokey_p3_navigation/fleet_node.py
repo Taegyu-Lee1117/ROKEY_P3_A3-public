@@ -12,6 +12,7 @@
 
 import os
 import contextlib
+import math
 import threading
 import time
 
@@ -104,6 +105,11 @@ class FleetNode(Node):
         # nav2 모드에서 Nav2 는 경로의 마지막 waypoint(접근점)까지만 보내고, 정차 자리까지의 마지막 구간은
         # waypoint 추종기로 붙는다(`routes.staging_point`). 기본 꺼짐 — 끄면 지금까지처럼 Nav2 가 끝까지 간다.
         self._final_approach = bool(self.declare_parameter('nav2_final_approach', False).value)
+        # 접근점까지 이만큼 남으면 Nav2 를 거두고 추종기로 넘긴다. 병원 L3 3회차(9/23): Nav2 가 접근점
+        # 0.25 m 앞(goal 공차 0.2 밖)에서 `Failed to make progress` 로 180 s 를 넘겼다. 추종기는 접근점을
+        # 거쳐 정차 자리로 가므로 넘기는 자리가 경로 밖으로 벗어나지 않는다.
+        self._handoff_radius = float(self.declare_parameter('nav2_handoff_radius', 0.5).value)
+        self._handoff_requested = False
         # 빈월드에서 튜닝할 값이다. 실측이 아니다.
         self._follower = FollowerConfig(
             max_linear=float(self.declare_parameter('follower_max_linear', 0.3).value),
@@ -339,8 +345,9 @@ class FleetNode(Node):
                    if self._final_approach else None)
         nav_goal = NavigateToPose.Goal()
         nav_goal.pose = self._zone_pose(zone, at=staging)
+        self._handoff_requested = False
         send_future = self._navigator.send_goal_async(
-            nav_goal, feedback_callback=lambda message: self._on_nav_feedback(goal_handle, message))
+            nav_goal, feedback_callback=lambda message: self._on_nav_feedback(goal_handle, message, staging))
         give_up = self._cancel_wait_expired
         nav_goal_handle = _wait_for(send_future, give_up)
         if nav_goal_handle is None and give_up():
@@ -364,6 +371,12 @@ class FleetNode(Node):
         if self._closed_outcome() is not None:
             return self._finish(goal_handle, self._closed_outcome())
         if status != GoalStatus.STATUS_SUCCEEDED:
+            if staging is not None and self._near(staging):
+                # 넘김 반경 안에서 Nav2 가 멈췄거나(abort) 우리가 거뒀다(cancel). 접근점을 거쳐 추종기로 간다.
+                self.get_logger().info(
+                    f'{self._here} → {zone.zone_id}: Nav2 가 접근점 ({staging[0]:.3f}, {staging[1]:.3f}) '
+                    f'{self._handoff_radius:.2f} m 안에서 status {status} 로 끝났다. 접근점부터 추종기로 간다.')
+                return self._follow_waypoints(goal_handle, zone, path=(staging,))
             return self._finish(goal_handle, f'nav2_status_{status}')
         if staging is not None:
             # 접근점에서 yaw 는 이미 맞췄다. 정차 자리까지는 곧장(waypoint 0개) 추종기로 붙는다.
@@ -482,10 +495,27 @@ class FleetNode(Node):
             goal_handle.abort()
         return GoToZone.Result(arrived=False, message=message)
 
-    def _on_nav_feedback(self, goal_handle, message):
+    def _on_nav_feedback(self, goal_handle, message, staging=None):
         with contextlib.suppress(InvalidHandle, _RCL_ERROR):
             goal_handle.publish_feedback(
                 GoToZone.Feedback(distance_remaining=float(message.feedback.distance_remaining)))
+        if staging is None or self._handoff_requested:
+            return
+        position = message.feedback.current_pose.pose.position
+        nav_goal_handle = self._nav_goal_handle
+        away = math.hypot(position.x - staging[0], position.y - staging[1])
+        if nav_goal_handle is None or away > self._handoff_radius:
+            return
+        # 접근점 가까이서 Nav2 가 고정물 옆 비용에 걸려 제자리에 머무는 것을 기다리지 않는다.
+        self._handoff_requested = True
+        self.get_logger().info(
+            f'접근점 ({staging[0]:.3f}, {staging[1]:.3f}) {self._handoff_radius:.2f} m 안이다. Nav2 goal 을 거둔다.')
+        nav_goal_handle.cancel_goal_async()
+
+    def _near(self, point):
+        """지금 자세(map TF)가 `point` 에서 넘김 반경 안이다. 자세를 모르면 아니다."""
+        pose = self._current_pose()
+        return pose is not None and math.hypot(pose[0] - point[0], pose[1] - point[1]) <= self._handoff_radius
 
     # -- 주기 동작 --------------------------------------------------------
 

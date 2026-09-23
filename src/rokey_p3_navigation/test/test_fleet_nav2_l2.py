@@ -747,6 +747,70 @@ def test_nav2_goes_to_the_staging_point_and_the_follower_finishes(rig_final_appr
     assert rig.fleet._here == 'load'
 
 
+class FakeNav2StopsShort(FakeNav2):
+    """Nav2 대역: 목표 `short_m` 앞(출발 쪽)에 `world` 를 세워 두고, 피드백을 낸 뒤 `abort` 한다.
+
+    `cancel` 이 오면 `canceled` 로 끝낸다. 병원 L3 3회차의 `Failed to make progress` 흉내다.
+    """
+
+    def __init__(self, namespace, world, short_m):
+        super().__init__(namespace)
+        self.world = world
+        self.short_m = short_m
+        self.statuses = []
+
+    def _execute(self, goal_handle):
+        pose = goal_handle.request.pose.pose
+        start = tuple(self.world.pose[:2])
+        gap = math.hypot(pose.position.x - start[0], pose.position.y - start[1])
+        k = max(0.0, (gap - self.short_m) / gap) if gap > 0.0 else 0.0
+        stop = (start[0] + k * (pose.position.x - start[0]), start[1] + k * (pose.position.y - start[1]))
+        self.world.pose[:2] = list(stop)
+        feedback = NavigateToPose.Feedback()
+        feedback.current_pose.pose.position.x, feedback.current_pose.pose.position.y = stop
+        feedback.distance_remaining = float(self.short_m)
+        deadline = time.monotonic() + 1.0
+        while time.monotonic() < deadline:
+            goal_handle.publish_feedback(feedback)
+            if goal_handle.is_cancel_requested:
+                goal_handle.canceled()
+                self.statuses.append('canceled')
+                return NavigateToPose.Result()
+            time.sleep(0.05)
+        goal_handle.abort()
+        self.statuses.append('aborted')
+        return NavigateToPose.Result()
+
+
+def _run_stops_short(rig, short_m):
+    world = rig.start_world()                  # (0, 0, 0). 경로 dock_1 → load 의 접근점은 (0.5, 0.8)
+    nav2 = FakeNav2StopsShort(rig.namespace, world, short_m)
+    rig.nav2 = nav2
+    rig.executors['nav2'].add_node(nav2)
+    rig.wait_ready()
+    return nav2, world, _result(rig.send('load'), DRIVE_TIMEOUT_S)
+
+
+def test_nav2_stopping_just_short_of_the_staging_point_hands_over(rig_final_approach):
+    """병원 L3 3회차(9/23): Nav2 가 접근점 0.25 m 앞(goal 공차 0.2 밖)에서 진행을 못 해 180 s 를 넘겼다.
+
+    넘김 반경(0.5 m) 안이면 Nav2 goal 을 거두고, 추종기가 접근점을 거쳐 정차 자리로 간다.
+    """
+    nav2, world, (status, message, _) = _run_stops_short(rig_final_approach, short_m=0.25)
+    assert (status, message) == (GoalStatus.STATUS_SUCCEEDED, 'arrived')
+    assert nav2.statuses == ['canceled'], '넘김 반경 안인데 Nav2 goal 을 거두지 않았다'
+    assert abs(world.pose[0] - 1.0) <= 0.05 and abs(world.pose[1]) <= 0.05, '추종기가 정차 자리에 안 붙었다'
+    assert min(math.hypot(x - 0.5, y - 0.8) for x, y, _ in world.track) <= 0.1, '접근점을 거치지 않았다'
+    assert rig_final_approach.fleet._here == 'load'
+
+
+def test_nav2_failing_far_from_the_staging_point_is_still_a_failure(rig_final_approach):
+    """넘김 반경 밖에서 Nav2 가 멈추면 추종기로 덮지 않는다 — 경로 밖 직선을 따져 본 적이 없다."""
+    nav2, _, (status, message, _) = _run_stops_short(rig_final_approach, short_m=0.8)
+    assert nav2.statuses == ['aborted']
+    assert status == GoalStatus.STATUS_ABORTED and message.startswith('nav2_status_'), (status, message)
+
+
 def test_shutdown_while_nav2_never_answers_ends_the_goal(rig):
     """병원 L3 2회차(9/23): Nav2 goal 이 걸린 채 SIGINT 를 받은 fleet 가 안 내려가 SIGKILL 됐다.
 

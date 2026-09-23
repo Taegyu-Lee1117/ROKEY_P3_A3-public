@@ -4,6 +4,7 @@
 TF 는 remap 하지 않는다. `/tf`, `/tf_static` 은 전역이고 Isaac·base_driver·zones_tf 와 같은 트리다.
 
 맵은 9/17 마스터에서 뽑는다. 경로는 `map` 인자다.
+`localization:=odom` 이면 AMCL 을 띄우지 않는다(map -> odom 은 navigation.launch 의 dock_origin_tf 가 낸다).
 """
 
 import os
@@ -11,11 +12,14 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, GroupAction
-from launch.substitutions import LaunchConfiguration
+from launch.conditions import IfCondition, UnlessCondition
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node, PushRosNamespace
 from nav2_common.launch import RewrittenYaml
 
 LOCALIZATION_NODES = ['map_server', 'amcl']
+#: `localization:=odom` 일 때. map_server 는 costmap 의 static layer 에 그대로 필요하다.
+MAP_ONLY_NODES = ['map_server']
 NAVIGATION_NODES = ['controller_server', 'planner_server', 'behavior_server', 'bt_navigator']
 
 
@@ -39,6 +43,9 @@ def generate_launch_description():
             'map', default_value=os.path.join(share, 'config', 'maps', 'hospital.yaml'),
             description='occupancy map yaml. 9/17 마스터에서 추출한다'),
         DeclareLaunchArgument(
+            'localization', default_value='amcl',
+            description='amcl(기본) 또는 odom(시뮬 전용: AMCL 을 띄우지 않는다)'),
+        DeclareLaunchArgument(
             'params_file', default_value=os.path.join(share, 'config', 'nav2_params.yaml'),
             description='Nav2 파라미터'),
     ]
@@ -50,22 +57,25 @@ def generate_launch_description():
         param_rewrites={'use_sim_time': use_sim_time, 'yaml_filename': LaunchConfiguration('map')},
         convert_types=True)
 
-    def nav2_node(package, executable, name):
+    with_amcl = PythonExpression(["'", LaunchConfiguration('localization'), "' != 'odom'"])
+
+    def nav2_node(package, executable, name, condition=None):
         return Node(package=package, executable=executable, name=name, output='screen',
-                    parameters=[parameters],
+                    parameters=[parameters], condition=condition,
                     arguments=['--ros-args', '--log-level', log_level])
 
-    def lifecycle_manager(name, node_names):
+    def lifecycle_manager(name, node_names, condition=None):
         return Node(package='nav2_lifecycle_manager', executable='lifecycle_manager', name=name,
-                    output='screen',
+                    output='screen', condition=condition,
                     parameters=[{'use_sim_time': use_sim_time, 'autostart': autostart,
                                  'node_names': node_names}])
 
     nodes = GroupAction([
         PushRosNamespace(namespace),
         nav2_node('nav2_map_server', 'map_server', 'map_server'),
-        nav2_node('nav2_amcl', 'amcl', 'amcl'),
-        lifecycle_manager('lifecycle_manager_localization', LOCALIZATION_NODES),
+        nav2_node('nav2_amcl', 'amcl', 'amcl', condition=IfCondition(with_amcl)),
+        lifecycle_manager('lifecycle_manager_localization', LOCALIZATION_NODES, condition=IfCondition(with_amcl)),
+        lifecycle_manager('lifecycle_manager_localization', MAP_ONLY_NODES, condition=UnlessCondition(with_amcl)),
         nav2_node('nav2_controller', 'controller_server', 'controller_server'),
         nav2_node('nav2_planner', 'planner_server', 'planner_server'),
         nav2_node('nav2_behaviors', 'behavior_server', 'behavior_server'),
