@@ -61,7 +61,8 @@ OUTLETS = {
     "A3": ("/World/Conveyor/ConveyorTrack_09", "/World/Environment/hospital/SM_SideTable_02a_79"),
     "A4": ("/World/Conveyor/ConveyorTrack_10", "/World/Environment/hospital/SM_SideTable_02a_78"),
 }
-#: 씬에 박혀 있는 합본 로봇(주행 스테이지는 이것을 끄고 자기 AMR 합본을 만든다).
+#: 씬에 박혀 있던 합본 로봇. #523 최종본(9/23)은 이것을 뺐다 — 있으면 적고 없으면 null 이다(실패가 아니다).
+#: 주행 스테이지는 있든 없든 자기 AMR 합본을 만든다.
 EMBEDDED_ROBOT = "/World/ridgeback_ur5"
 
 
@@ -141,7 +142,7 @@ def main(argv=None):
     desk_parts = [box(v) for v in DESK]
     doors = {k: door(v) for k, v in DOORS.items()}
     outlets = {k: {"track": box(t), "shelf": box(s)} for k, (t, s) in OUTLETS.items()}
-    robot = box(EMBEDDED_ROBOT)
+    robot = box(EMBEDDED_ROBOT) if stage.GetPrimAtPath(EMBEDDED_ROBOT) else None
     if problems:
         sys.exit("\n".join(problems))
     lo = [min(b["min"][i] for b in desk_parts) for i in range(3)]
