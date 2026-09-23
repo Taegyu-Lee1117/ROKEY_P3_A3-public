@@ -1810,3 +1810,23 @@ class WindowHalfTests(unittest.TestCase):
         point = (target[0], target[1], target[2] + 1.2)  # above the 16:9 frame, inside the taller one
         self.assertFalse(views.in_frame(eye, target, point))
         self.assertTrue(views.in_frame(eye, target, point, aspect=views.HALF_SCREEN_ASPECT))
+
+
+class RenderEvery(unittest.TestCase):
+    """`--render-every N`: 물리는 그대로 두고 그리기만 N 틱에 한 번(최적화 9/23, 작전 승인)."""
+
+    def test_default_draws_every_tick(self):
+        args = STAGE.parse_args([])
+        self.assertEqual(args.render_every, 1)
+        self.assertAlmostEqual(STAGE.render_hz(args), 1.0 / args.render_dt)
+
+    def test_the_sensor_rate_follows_the_real_drawing_rate(self):
+        """여기서 나누지 않으면 `--camera-max-hz` 가 거짓이 된다 — 그래프는 그려질 때만 돈다."""
+        for every, expected in ((1, 60.0), (2, 30.0), (4, 15.0)):
+            args = STAGE.parse_args(["--render-every", str(every)])
+            self.assertAlmostEqual(STAGE.render_hz(args), expected, places=6)
+
+    def test_zero_or_negative_is_refused(self):
+        for bad in ("0", "-1"):
+            with self.assertRaises(SystemExit):
+                STAGE.parse_args(["--render-every", bad])

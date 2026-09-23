@@ -521,7 +521,21 @@ def build_parser():
     parser.add_argument("--duration", type=common.non_negative_float, default=0.0)
     parser.add_argument("--physics-dt", type=common.positive_float, default=1.0 / 60.0)
     parser.add_argument("--render-dt", type=common.positive_float, default=1.0 / 60.0)
+    # 최적화 9/23: 물리는 60 Hz 로 두고 그리기만 N 틱에 한 번 한다. Kit 갱신과 OmniGraph(= ROS 발행)가
+    # 그리기에 얹혀 도니 그것들도 60/N Hz 가 된다 — 카메라·라이다 발행 주기도 같이 내려간다(아래 render_hz).
+    # 기본 1 은 지금 그대로다. 효과(rtf)는 회차가 본다.
+    parser.add_argument("--render-every", type=common.positive_int, default=1, metavar="N",
+                        help="N 틱마다 한 번만 그린다(기본 1 = 매 틱). 물리는 --physics-dt 그대로.")
     return parser
+
+
+def render_hz(args):
+    """실제로 그려지는 초당 횟수. `--render-every` 를 나눈 값이다.
+
+    센서 그래프의 frameSkipCount 가 이 값에서 나온다. 여기서 나누지 않으면 `--camera-max-hz` 가
+    거짓이 된다 — 그래프는 그려질 때만 도는데 계산은 매 틱 그린다고 치기 때문이다.
+    """
+    return 1.0 / (args.render_dt * args.render_every)
 
 
 def parse_args(argv=None):
@@ -987,6 +1001,10 @@ def run(args):
         from isaacsim.core.api.objects import DynamicCuboid, GroundPlane
 
         world = World(stage_units_in_meters=1.0, physics_dt=args.physics_dt, rendering_dt=args.render_dt)
+        if args.render_every > 1:
+            # 회차 로그에서 이 설정을 찾을 수 있게 남긴다. 센서 주기도 같이 내려간다는 것이 요점이다.
+            log(f"render_every n={args.render_every} physics_hz={1.0 / args.physics_dt:.1f} "
+                f"render_hz={render_hz(args):.1f} (Kit 갱신·OmniGraph·ROS 발행이 render_hz 로 돈다)")
         stage = omni.usd.get_context().get_stage()
         GroundPlane(prim_path=f"{STAGE_ROOT}/GroundPlane")
         refill.ensure_light(stage)
@@ -1190,7 +1208,7 @@ def run(args):
                     with common.step(log, "m0609_hand_camera"):
                         m0609_camera = canister_qr.M0609HandCamera(
                             stage, robot_prim, f"{STAGE_ROOT}/M0609HandCamera", f"{STAGE_ROOT}/M0609CameraGraph",
-                            1.0 / args.render_dt, tuple(args.m0609_camera_resolution), args.camera_max_hz, log,
+                            render_hz(args), tuple(args.m0609_camera_resolution), args.camera_max_hz, log,
                             body_asset=amrlib.gripper_usd_path())   # 화면에 보이는 D455 몸체(시각만)
                 except Exception as error:  # 카메라가 없어도 장면은 돈다
                     log(f"WARN m0609 hand_camera disabled reason={type(error).__name__}: {error}")
@@ -1233,7 +1251,7 @@ def run(args):
                     with common.step(log, "ur5_camera_and_tf"):
                         # `map` 이름의 프림을 부모로 준다 — 밑동 프레임이 map 에 붙어야 팔이 `<zone>/cabinet`
                         # (부모 `map`, 작성자 zones_tf)을 조회할 수 있다. 결정 47 로 이름을 가른 결과다.
-                        cell.add_camera_and_tf(1.0 / args.render_dt,
+                        cell.add_camera_and_tf(render_hz(args),
                                                world_root=zoneslib.parent_prim(stage, STAGE_ROOT))
                 except common.StepError as error:
                     log(f"ur5 camera_and_tf disabled reason={error}; the UR5 still runs")
@@ -1243,7 +1261,7 @@ def run(args):
             try:
                 with common.step(log, "amr_hand_camera"):
                     amr_camera_optical = amrlib.add_hand_camera(
-                        stage, AMR_ROOT, f"{AMR_ROOT}/HandCameraGraph", 1.0 / args.render_dt,
+                        stage, AMR_ROOT, f"{AMR_ROOT}/HandCameraGraph", render_hz(args),
                         tuple(args.camera_resolution), args.camera_max_hz, log=log)
             except Exception as error:  # 카메라가 없어도 장면은 돈다(팔은 not_detected 로 닫는다)
                 log(f"WARN amr hand_camera disabled reason={type(error).__name__}: {error}")
@@ -2447,13 +2465,20 @@ def run(args):
                 return True
             return ros_refill_holding() or (cell is not None and cell.held is not None)
 
+        ticks = {"n": 0}
+
         def step_world():
             """One update. While something is held by teleport, step physics only, move the held object to the
             gripper's new pose, then render: otherwise the rendered frame shows the canister where gravity and the
             finger contacts left it during the step, one update behind the gripper (재범 실습1 P1: the lifted
-            canister swung back and forth — our reading, not confirmed)."""
+            canister swung back and forth — our reading, not confirmed).
+
+            `--render-every N` 이면 N 틱마다만 그린다. 물리(`world.step`)와 잡은 것 따라 옮기기는 **매 틱**
+            한다 — 그리기만 건너뛴다. 안 그리는 틱에는 Kit 갱신도 OmniGraph 도 돌지 않는다."""
+            ticks["n"] += 1
+            draw = ticks["n"] % args.render_every == 0
             if not something_held():
-                world.step(render=True)
+                world.step(render=draw)
                 return
             world.step(render=False, update_fabric=True)
             if arm is not None and arm.get("demo"):
@@ -2461,8 +2486,9 @@ def run(args):
             ros_refill_follow()
             if cell is not None:
                 cell.follow()
-            trace.mark("world.render(after_follow)")
-            world.render()
+            if draw:
+                trace.mark("world.render(after_follow)")
+                world.render()
 
         def ros_refill_holding():
             ros_refill = arm.get("ros_refill") if arm is not None else None
