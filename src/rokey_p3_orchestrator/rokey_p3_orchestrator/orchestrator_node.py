@@ -549,9 +549,14 @@ class OrchestratorNode(Node):
         response.allowed, response.reason = self._db.check_container(
             request.container_id, robot=request.robot_id or 'm0609', epoch=request.epoch, current_epoch=epoch,
             cell_id=request.cell_id or None, stamp=self.get_clock().now().nanoseconds * 1e-9)
-        log = self.get_logger().info if response.allowed else self.get_logger().warning
-        log(f'약통 확인 {request.container_id!r} cell={request.cell_id} → '
-            f'{"장착 허용" if response.allowed else "장착 거부"} ({response.reason})')
+        # 등급마다 호출 자리를 따로 둔다. rclpy 는 한 호출 자리에서 등급이 바뀌면 예외를 낸다
+        # (9/23 L3 957347a: 거부 뒤 허용에서 ValueError 로 서비스가 죽었다).
+        if response.allowed:
+            self.get_logger().info(f'약통 확인 {request.container_id!r} cell={request.cell_id} → 장착 허용 '
+                                   f'({response.reason})')
+        else:
+            self.get_logger().warning(f'약통 확인 {request.container_id!r} cell={request.cell_id} → 장착 거부 '
+                                      f'({response.reason})')
         return response
 
     def _reload_stores(self):

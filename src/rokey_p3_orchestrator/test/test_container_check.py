@@ -23,8 +23,34 @@ def _read(name):
     return yaml.safe_load((CONFIG / name).read_text(encoding='utf-8'))
 
 
+class _RclpyLikeLogger:
+    """rclpy 처럼 **한 호출 자리에서 등급이 바뀌면** ValueError 를 낸다(9/23 L3 에서 서비스를 죽인 규칙)."""
+
+    def __init__(self, lines):
+        self.lines, self.sites = lines, {}
+
+    def _log(self, severity, text):
+        import inspect
+
+        caller = inspect.stack()[2]
+        site = (caller.filename, caller.lineno)
+        if self.sites.setdefault(site, severity) != severity:
+            raise ValueError('Logger severity cannot be changed between calls.')
+        self.lines.append(text)
+
+    def info(self, text):
+        self._log('info', text)
+
+    def warning(self, text):
+        self._log('warning', text)
+
+
+_LOGGERS = {}
+
+
 def _logger(lines):
-    return types.SimpleNamespace(info=lines.append, warning=lines.append)
+    """노드 하나에 로거 하나(호출 자리 기록이 이어져야 등급 변경을 잡는다)."""
+    return _LOGGERS.setdefault(id(lines), _RclpyLikeLogger(lines))
 
 
 @pytest.fixture
@@ -76,3 +102,9 @@ def test_reset_restores_the_tables_but_keeps_the_scans(node, monkeypatch, orch):
     node._dispenser_path = str(CONFIG / 'dispenser.yaml')
     node._reload_stores()
     assert len(node._db.scans()) == 1
+
+
+def test_refusal_then_allowance_both_answer(node):
+    """9/23 L3: 거부 뒤 허용에서 로그 등급이 바뀌어 서비스가 죽었다. 번갈아 세 번 물어도 답해야 한다."""
+    assert (_ask(node, 'cn-0106').allowed, _ask(node, 'cn-0105', cell='floor_right/r0c0').allowed,
+            _ask(node, 'cn-0106').allowed) == (False, True, False)
