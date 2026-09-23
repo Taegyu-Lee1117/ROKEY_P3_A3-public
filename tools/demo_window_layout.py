@@ -36,7 +36,9 @@ import time
 # 먼저 잡힌다(마클1 9/24, 터미널이 왼쪽 반으로 가서 --check-only 가 거짓 통과).
 # 창 제목·클래스의 'Isaac Sim Python' 으로 고른다.
 ISAAC_DEFAULT = r'isaac sim python'
-WEB_DEFAULT = r'navigator'
+# firefox 는 WM_CLASS 'Navigator'(대화상자 'Firefox' 와 가른다). master02 는 Chrome --app 이라 클래스가
+# '127.0.0.1 Google-chrome', 제목이 'P3 관제 · 개발자' 다(마클2 9/24). 둘 다 관제 페이지 제목에 'P3 관제' 가 든다.
+WEB_DEFAULT = r'navigator|p3 관제'
 HINT = '손으로: Isaac 창을 누르고 Super+←, 웹 창을 누르고 Super+→'
 #: 창 관리자가 프레임·CSD 여백·크기 단위를 맞추느라 미는 정도는 통과시키고(관측: y +9·+37, 크기 ±33 안팎),
 #: "요청이 통째로 무시됨"(관측: x 가 877 px 어긋남)은 걸리게 잡은 값이다. 실습 관측이 쌓이면 줄인다.

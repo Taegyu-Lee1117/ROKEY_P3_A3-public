@@ -153,7 +153,7 @@ python3 tools/demo_window_layout.py --check-only   # 옮기지 않고 지금 자
   `--screen` 에 기본값은 없다(호스트마다 다르다: master01 1920x1080, master02 2048x1152). 준 값이 그대로 쓰인다.
 - 창 관리자가 요청과 다르게 놓을 수 있다(마클2 9/18 master02: 요청 y 0 → 실제 +9). 고치지 않고 배치 뒤 **실제 좌표를 다시 읽어** 한 줄로 찍는다.
   9/20 새벽 master01(1920x1080)에서 관측 세션이 **손으로** 놓은 값은 Isaac 66,32 894x1048 / firefox 1026,32 894x1048 이었다. 규칙이 아니라 그때 값이다.
-- 창은 제목(`_NET_WM_NAME`·`WM_NAME`)과 `WM_CLASS` 로 고른다. 기본 식은 master02 실측이다. Isaac 은 `isaac sim python` 이다. 호스트 이름 `IsaacSim14` 의 터미널을 잡지 않는다. 9/24 다. 웹은 `navigator` 다. firefox 대화상자 `Firefox` 와 가른다. 다르면 `--isaac`·`--web` 으로 준다.
+- 창은 제목(`_NET_WM_NAME`·`WM_NAME`)과 `WM_CLASS` 로 고른다. 기본 식은 master02 실측이다. Isaac 은 `isaac sim python` 이다. 호스트 이름 `IsaacSim14` 의 터미널을 잡지 않는다. 9/24 다. 웹은 `navigator|p3 관제` 다. firefox 대화상자 `Firefox` 와 가른다. master02 의 Chrome --app 창(제목 `P3 관제 · 개발자`)도 잡는다. 9/24 다. 다르면 `--isaac`·`--web` 으로 준다. `boot_check.py` 도 `--isaac`·`--web` 을 그대로 넘긴다.
 - 옮긴 뒤(또는 `--check-only` 면 지금 자리로) 배치가 됐는지 본다. 창 중심이 맡은 반쪽 안에 있고, 위치가 ±80 px·크기가 ±120 px 안이어야 한다.
   아니면 `배치 실패: … 요청 … → 실제 …(이유)` 를 찍고 **종료 코드 4** 로 끝난다. 9/20 master01 에서는 요청이 통째로 무시됐는데도 0 으로 끝났다(#339 뒤 관측, x 가 877 px 어긋남).
   허용값은 관측된 창 관리자 밀림(y +9·+37, 크기 ±33 안팎)을 통과시키고 "안 움직임" 을 걸리게 잡은 것이다.

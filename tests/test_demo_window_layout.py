@@ -116,6 +116,11 @@ class PickTests(unittest.TestCase):
         self.assertEqual(self.ISAAC[0], layout.pick(windows, layout.ISAAC_DEFAULT))
         self.assertEqual(self.FIREFOX[0], layout.pick(windows, layout.WEB_DEFAULT))
 
+    def test_chrome_app_window_is_the_web(self):
+        """master02 는 Chrome --app 이다(마클2 9/24)."""
+        chrome = (0x3a00004, 'P3 관제 · 개발자', '127.0.0.1 Google-chrome')
+        self.assertEqual(chrome[0], layout.pick([self.TERMINAL, self.ISAAC, chrome], layout.WEB_DEFAULT))
+
     def test_browser_dialog_alone_is_not_taken(self):
         self.assertIsNone(layout.pick([self.TERMINAL, self.DIALOG], layout.WEB_DEFAULT))
 

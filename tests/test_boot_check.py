@@ -51,7 +51,7 @@ class Parsers(unittest.TestCase):
 class Checks(unittest.TestCase):
     def args(self, **kw):
         base = {'stage_log': None, 'record': None, 'skip': [], 'clock_wait_s': 0.0, 'record_wait_s': 0.3,
-                'window_wait_s': 0.0, 'lock_unknown_ok': False}
+                'window_wait_s': 0.0, 'lock_unknown_ok': False, 'isaac': None, 'web': None}
         base.update(kw)
         return type('Args', (), base)()
 
@@ -184,6 +184,19 @@ class Retries(unittest.TestCase):
         passed, detail = B.check_window(self.args(window_wait_s=60.0))
         self.assertTrue(passed, detail)
         self.assertIn('시도 3', detail)
+
+    def test_window_patterns_are_passed_through(self):
+        seen = []
+
+        def fake(cmd, timeout):
+            seen.append(cmd)
+            return True, 0, 'ok'
+
+        B.run = fake
+        B.check_window(self.args(web='chrome', isaac='isaac sim python'))
+        self.assertIn('--web', seen[0])
+        self.assertEqual('chrome', seen[0][seen[0].index('--web') + 1])
+        self.assertEqual('isaac sim python', seen[0][seen[0].index('--isaac') + 1])
 
     def test_window_gives_up_with_a_hint(self):
         B.run = lambda cmd, timeout: (True, 3, '[demo_window_layout] 창을 못 찾음')

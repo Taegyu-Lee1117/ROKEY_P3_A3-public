@@ -105,7 +105,10 @@ def check_window(args):
     tries = 0
     while True:
         tries += 1
-        ok, code, out = run([sys.executable, str(WINDOW_TOOL), '--check-only'], timeout=30)
+        cmd = [sys.executable, str(WINDOW_TOOL), '--check-only']
+        cmd += ['--isaac', args.isaac] if args.isaac else []
+        cmd += ['--web', args.web] if args.web else []
+        ok, code, out = run(cmd, timeout=30)
         tail = (out.strip().splitlines() or ['-'])[-1]
         if ok and code == 0:
             return True, f'demo_window_layout --check-only 끝난 값 0(시도 {tries}): {tail}'
@@ -224,6 +227,8 @@ def main(argv=None):
     parser.add_argument('--record', help='녹화 파일(크기가 느는지 본다)')
     parser.add_argument('--skip', action='append', default=[], choices=CHECKS, help='건너뛸 점검(여러 번 줄 수 있다)')
     parser.add_argument('--clock-wait-s', type=float, default=2.0)
+    parser.add_argument('--isaac', help='창 점검에 넘길 Isaac 창 식(기본은 demo_window_layout 의 것)')
+    parser.add_argument('--web', help='창 점검에 넘길 웹 창 식(기본은 demo_window_layout 의 것)')
     parser.add_argument('--window-wait-s', type=float, default=20.0, help='창이 자리에 올 때까지 기다리는 최대 s')
     # x264 mp4 는 화면이 거의 멈춰 있으면 5 s 동안 크기가 그대로였다(마클1 9/24, 524336 B). 그래서 15 s 다.
     parser.add_argument('--record-wait-s', type=float, default=15.0)
