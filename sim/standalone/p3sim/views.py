@@ -10,6 +10,7 @@ every layout box and the arm's reach, and that the view's subject points fall in
 """
 
 import math
+import os
 
 # Kit's default perspective camera: focal length 18.147 mm over a 20.955 mm horizontal aperture (60 deg horizontal),
 # viewport 16:9. The renderer keeps square pixels and derives the vertical from the horizontal aperture and the image
@@ -104,16 +105,51 @@ def in_frame(eye, target, point, margin=0.95, aspect=ASPECT):
     return depth > 0.0 and abs(h) <= half_h and abs(v) <= half_h / aspect
 
 
-def window_half(side, screen=(1920, 1080)):
+# 렌더 해상도 상한(작전 결정 5, 9/23). master02 5080 Laptop 은 80 W 에서 더 못 올린다(`nvidia-smi -pl` not supported).
+# 창 크기는 그대로 두고 렌더만 이 상자 안으로 줄인다(비율 유지, 뷰포트가 창에 맞춰 늘린다).
+# P3_RENDER_MAX=WxH 로 바꾸고, 빈 값(P3_RENDER_MAX=)이면 상한이 없다 — 최종 데모 촬영 회차는 상한 없이 찍는다.
+RENDER_MAX_ENV = "P3_RENDER_MAX"
+DEFAULT_RENDER_MAX = (1280, 720)
+
+
+def render_max(environ=None):
+    """(W, H) 상한 또는 None(상한 없음). 변수가 없으면 기본값, 빈 값이면 None, 못 읽으면 ValueError."""
+    environ = os.environ if environ is None else environ
+    if RENDER_MAX_ENV not in environ:
+        return DEFAULT_RENDER_MAX
+    text = environ[RENDER_MAX_ENV].strip().lower()
+    if not text:
+        return None
+    try:
+        width, height = (int(v) for v in text.split("x"))
+    except ValueError:
+        raise ValueError(f"{RENDER_MAX_ENV} must be WxH (e.g. 1280x720) or empty, got {text!r}") from None
+    if width <= 0 or height <= 0:
+        raise ValueError(f"{RENDER_MAX_ENV} must be positive, got {text!r}")
+    return width, height
+
+
+def fit_render(width, height, cap):
+    """창 (width, height) 를 비율 그대로 cap 상자 안으로. cap 이 None 이거나 이미 안이면 그대로. 짝수로 맞춘다."""
+    if cap is None:
+        return width, height
+    scale = min(1.0, cap[0] / width, cap[1] / height)
+    if scale >= 1.0:
+        return width, height
+    return max(2, int(width * scale) // 2 * 2), max(2, int(height * scale) // 2 * 2)
+
+
+def window_half(side, screen=(1920, 1080), environ=None):
     """SimulationApp config for Isaac on one half of the screen (재범 9/18 발표 화면: Isaac left, 관제 웹 right).
     Isaac Sim 5.1 SimulationApp turns window_width/window_height into --/app/window/width|height and width/height into
     the render resolution --/app/renderer/resolution/*; extra_args are appended after them. Position is
     /app/window/x|y and the saved size /persistent/app/window/* (omni.appwindow settings; saveSizeOnExit is on by
     default, so the saved size is set too). The render resolution follows the window so the image is not letterboxed
-    to 16:9."""
+    to 16:9. The render resolution is then fitted inside render_max() (P3_RENDER_MAX), keeping that aspect."""
     width, height = int(screen[0]) // 2, int(screen[1])
     x = 0 if side == "left" else int(screen[0]) - width
-    return {"window_width": width, "window_height": height, "width": width, "height": height,
+    render_width, render_height = fit_render(width, height, render_max(environ))
+    return {"window_width": width, "window_height": height, "width": render_width, "height": render_height,
             "extra_args": [f"--/app/window/x={x}", "--/app/window/y=0",
                            f"--/persistent/app/window/width={width}", f"--/persistent/app/window/height={height}",
                            "--/app/window/maximized=false", "--/persistent/app/window/maximized=false"]}
