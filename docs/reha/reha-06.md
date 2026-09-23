@@ -49,9 +49,9 @@
 | 항목 | 값 |
 | --- | --- |
 | 진열 | `workcell_stock seed=7 cells=18 present=14 empty=['shelf_68/r0c1','shelf_70/r0c1','shelf_72/r0c1','shelf_73/r0c0']` — seed 0 의 빈 칸(shelf_68/r0c0 · 72/r0c0 · 72/r0c1 · 75/r0c1)과 4칸 중 3칸이 다르다. 계획 캐시 key 가 새로 잡혀(`d35bdd4b249f`) 18칸을 새로 계획했다 |
-| 다섯 장면 | **5/5** — 집기 05:33:53 → `DEPARTED` 05:34:20 → `ARRIVED` 05:35:39 → `POUCH_PLACED`·`ORDER_DONE` 05:36:12 → `DOCKED` 05:37:48, **DELIVERED** |
+| 다섯 장면 | 5/5 다. 집기는 05:33:53 이다. `DEPARTED` 는 05:34:20 이다. `ARRIVED` 는 05:35:39 이다. `POUCH_PLACED` 는 05:36:12 이다. `ORDER_DONE` 은 05:36:12 이다. `DOCKED` 는 05:37:48 이다. DELIVERED 다 |
 | touch · rtf | AMR 0 · ArmRiser 0 · rtf 0.712 |
-| 관측(주의) | 모듈 보충 drug-ibu 가 **3번째에 성공**: ① `container_refused cn-0215 cell=shelf_74/r0c0 reason=stale_epoch`(`d6b88b1` 없음) ② `grasp: holding 이 2.0 s 안에 true 가 되지 않았다` ③ shelf_70/r0c0 `cn-0207` 장착 허용. 원인은 시뮬통합 오프라인 |
+| 관측(주의) | 모듈 보충 drug-ibu 가 3번째에 성공했다. ① `container_refused cn-0215 cell=shelf_74/r0c0 reason=stale_epoch` 다. `d6b88b1` 은 없다. ② `grasp: holding 이 2.0 s 안에 true 가 되지 않았다` 다. ③ shelf_70/r0c0 이다. `cn-0207` 장착은 허용이다. 원인은 시뮬통합 오프라인이다 |
 | 녹화 | `screen.mp4` 37,305,547 B · 463.1 s · sha256 `d2a1d11d263f3f0a3b22965198e14bbcf66c4704ad416086aea595f6f4937e4e` |
 | 판정 단계 | **계약 합격**(exp `68dd351`) — 평가표 "랜덤 스폰"의 스테이지 쪽 첫 증거. RC 조합에 `68dd351` 필요 |
 
