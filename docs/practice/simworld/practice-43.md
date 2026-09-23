@@ -50,4 +50,4 @@ pharmacy_stage 는 씬을 `/World/P3Base/Scene` 아래에 reference 한다. 그 
 
 - 봉투 여러 개, 연속 조제, 다른 창구(A2–A4) 경로.
 - 조제기에서 실제로 나온 주문 봉투. 탐침은 시험 봉투 하나를 Track_06 위에 놓았다.
-- 스테이지 전체(#553 I1)에서 같은 결과가 나오는지. I1 은 이 기록을 쓸 때 아직 돌지 않았다.
+- 스테이지 전체에서 같은 결과가 나오는지. #553 I1(`bbedd65`)은 불통과였다. DISPENSED 뒤 봉투가 출발 자리에서 움직이지 않았고 `hospital_conveyor running=False` 줄이 있었다. 원인은 확인하지 않았다. 원본은 master02 `m2-hf-i1-bbedd65/` 다.
