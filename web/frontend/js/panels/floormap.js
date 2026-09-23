@@ -90,6 +90,11 @@ export function createFloorMap(root, metaRoot, { onAvailable } = {}) {
   let base = null;        // 색칠한 지도 캔버스(팔레트가 바뀌면 다시)
   let baseKey = '';
   let last = { robots: [], target: null, fresh: true };
+  // AMR 보간. 자세는 snapshot 으로 최대 5 Hz(간격 최대 0.42 s, api.md §1.6)라 그대로 그리면 뚝뚝 끊긴다.
+  // 새 자세가 오면 지금 보이는 자리에서 그 자리까지 한 간격 동안 미끄러지게 그린다. 3 m 넘게 뛰면 보간하지 않는다
+  // (리셋·순간이동을 미끄러지는 것처럼 보이면 거짓말이다). 보간은 **그리는 자리만** 바꾸고 값은 서버 것이다.
+  const motion = new Map(); // robot_id -> {from:{x,y,yaw}, to:{x,y,yaw}, t0, span}
+  let raf = 0;
   let failed = null;
 
   const toPx = (x, y) => [(x - meta.originX) / meta.resolution, meta.height - 1 - (y - meta.originY) / meta.resolution];
@@ -220,8 +225,8 @@ export function createFloorMap(root, metaRoot, { onAvailable } = {}) {
       const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 300);
       ctx.strokeStyle = col.target; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(tx, ty, Math.max(10, 0.6 * m) + pulse * 4, 0, Math.PI * 2); ctx.stroke();
-      const r0 = last.robots.find((r) => !r.stale) || last.robots[0];
-      if (r0) {
+      const r0 = shownPose(last.robots.find((r) => !r.stale) || last.robots[0] || {});
+      if (Number.isFinite(r0.x)) {
         const [rx, ry] = P(r0.x, r0.y);
         ctx.setLineDash([6, 5]); ctx.lineWidth = 2;
         ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(tx, ty); ctx.stroke();
@@ -230,7 +235,8 @@ export function createFloorMap(root, metaRoot, { onAvailable } = {}) {
     }
 
     // AMR
-    for (const r of last.robots) {
+    for (const r0 of last.robots) {
+      const r = shownPose(r0);
       const [x, y] = P(r.x, r.y);
       const rad = Math.max(7, 0.45 * m);
       const color = r.stale || !last.fresh ? col.stale : col.robot;
@@ -247,9 +253,54 @@ export function createFloorMap(root, metaRoot, { onAvailable } = {}) {
   }
 
   /** 매 render 마다 부른다. target 은 서버 goal_zone → trip.destination_id 순. */
+  const lerpAngle = (a, b, k) => {
+    let d = b - a;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    return a + d * k;
+  };
+
+  /** 지금 그릴 자세(보간 중이면 중간값). */
+  function shownPose(r) {
+    const m = motion.get(r.robotId);
+    if (!m) return r;
+    const k = Math.min(1, (performance.now() - m.t0) / m.span);
+    if (k >= 1) return { ...r, x: m.to.x, y: m.to.y, yaw: m.to.yaw };
+    return {
+      ...r,
+      x: m.from.x + (m.to.x - m.from.x) * k,
+      y: m.from.y + (m.to.y - m.from.y) * k,
+      yaw: Number.isFinite(m.from.yaw) && Number.isFinite(m.to.yaw) ? lerpAngle(m.from.yaw, m.to.yaw, k) : m.to.yaw,
+    };
+  }
+
+  function track(robots) {
+    const now = performance.now();
+    for (const r of robots) {
+      const m = motion.get(r.robotId);
+      if (m && m.to.x === r.x && m.to.y === r.y && m.to.yaw === r.yaw) continue; // 같은 자세 — 새 값 아님
+      const from = m ? shownPose(r) : r;
+      const jump = Math.hypot(r.x - from.x, r.y - from.y) > 3;
+      // 간격은 실제로 받은 간격을 따르되 0.1–0.45 s 로 묶는다.
+      const span = m ? Math.min(450, Math.max(100, now - m.t0)) : 200;
+      motion.set(r.robotId, { from: jump ? r : { x: from.x, y: from.y, yaw: from.yaw }, to: { x: r.x, y: r.y, yaw: r.yaw }, t0: now, span });
+    }
+    if (!raf) raf = requestAnimationFrame(tick);
+  }
+
+  function tick() {
+    raf = 0;
+    draw();
+    const now = performance.now();
+    const moving = [...motion.values()].some((m) => now - m.t0 < m.span);
+    // 목적지 고리가 깜빡이므로 목적지가 있으면 계속 그린다. 둘 다 없으면 쉰다(render 가 250 ms 마다 부른다).
+    if (moving || last.target) raf = requestAnimationFrame(tick);
+  }
+
   function update(snap, fresh) {
     if (failed) return;
     const robots = snap && snap.robots ? snap.robots : [];
+    track(robots);
     const goal = robots.map((r) => r.goalZone).find(Boolean) || null;
     const trip = snap && snap.trip;
     last = { robots, target: goal || (trip && trip.destinationId) || null, fresh };

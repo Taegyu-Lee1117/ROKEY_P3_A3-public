@@ -19,7 +19,7 @@
 | 작업 방식 | [무엇이 어디에](process/README.md), [Git 시작 가이드](process/git-start-guide.md), [개발 프로세스](process/development-process.md), [에이전트 역할](process/agent-workflow.md), [이름 규칙](process/naming.md), [저장소 구조](process/repository-layout.md), [inbox](process/inbox.md) |
 | 설계 계약 | [architecture](architecture/README.md) — 토픽·프레임·시간·실패 동작. [배송 한 바퀴 v1](architecture/delivery-contract-v1.md) |
 | 측정 | [지표 정책](policy/metrics.md), [실험 protocol](../experiments/README.md), [실행 기록](../evidence/README.md) |
-| 운영 | [마스터 배포·롤백](runbooks/deployment.md), [master02 M0609 보충 장면(고정 받침)](runbooks/master02-m0609-refill-stage.md), [master02 스텁 없는 조제실](runbooks/master02-pharmacy-stack.md), [실습 기록](practice/README.md), [조제기·병원 정합 진단](analysis/2026-09-22-dispenser-hospital-alignment.md) |
+| 운영 | [마스터 배포·롤백](runbooks/deployment.md), [병원 월드 데모(초안)](runbooks/hospital-demo.md), [master02 M0609 보충 장면(고정 받침)](runbooks/master02-m0609-refill-stage.md), [master02 스텁 없는 조제실](runbooks/master02-pharmacy-stack.md), [실습 기록](practice/README.md), [조제기·병원 정합 진단](analysis/2026-09-22-dispenser-hospital-alignment.md) |
 | 결정 | [ADR](adr/README.md) — 되돌리기 어려운 결정, [RFC](rfc/README.md) — 결정 전 제안, [분석](analysis/README.md)([노드 구성](analysis/node-topology-v1.md), [통신 경로·상태 소유권](analysis/communication-state-inventory-v1.md), [A1-A4 기술 검토](analysis/2026-09-18-jaebeom-a1-a4-codex-review.md)) |
 | 참고 | [강사 평가 기준](reference/tutor/evaluation.md), [외부 자료](reference/README.md), [구조 조사 근거](process/foundation-research.md), [GitHub 설정](process/github-governance.md) |
 | 작성 틀 | [계약](templates/contract.md), [진단](templates/diagnostic.md), [증거 검토](templates/evidence-review.md), [배포 기록](templates/deployment.md), [inbox 메모](templates/inbox-note.md) |
@@ -66,5 +66,6 @@
 | `templates/` | 문서 작성 틀 |
 | `reference/` | 강사·외부 자료. Markdown 만 추적 |
 | [`presentation/`](presentation/README.md) | 9/30 최종 발표 자료 — 점수표 대응표, 챌린지 리포트. 결정이 아니다 |
+| [`reha/`](reha/README.md) | 리하(리얼 하스피탈) 회차 기록. 병원 운영을 실제처럼 돌린 회차다. 회차 하나에 파일 하나다(#576). evidence 가 아니다 |
 
 문서를 추가하면 이 표에 같이 추가한다.
