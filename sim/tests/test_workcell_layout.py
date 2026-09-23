@@ -255,6 +255,23 @@ class PrepareIntegrationTest(unittest.TestCase):
             for got, expected in zip(targets[key][point], want, strict=True):
                 self.assertAlmostEqual(got, expected, places=6)
 
+    def test_shelves_get_measured_boxes_not_a_mesh_collider(self):
+        """선반은 층 판마다 얇은 상자와 모서리 기둥 넷이다(재범 화면 9/23: 볼록 껍질이 판을 기울였다)."""
+        import ast
+        source = (Path(__file__).resolve().parents[2]
+                  /'sim/standalone/prepare_workcell_integration.py').read_text()
+        assert 'SHELF_APPROXIMATION' not in source           # 선반 메시 근사 값은 더 없다
+        assert '--shelf-approximation' not in source
+        prepare = next(n for n in self.tree.body
+                       if isinstance(n, ast.FunctionDef) and n.name == 'prepare')
+        calls = [n for n in ast.walk(prepare)
+                 if isinstance(n, ast.Call) and getattr(n.func, 'id', None) == 'collider']
+        self.assertEqual(2, len(calls))                      # 판 하나, 기둥 하나(둘 다 반복 안)
+        self.assertIn('MeshCollisionAPI', source)            # 조제기 몸통은 그대로 쓴다
+        shelf_mesh = [n for n in ast.walk(prepare)
+                      if isinstance(n, ast.Attribute) and n.attr == 'CreateApproximationAttr']
+        self.assertEqual(1, len(shelf_mesh))                 # 남은 근사는 조제기 것 하나뿐이다
+
     def test_preparer_authors_no_inlet_offset(self):
         import ast
         body = [n for n in self.tree.body if not (isinstance(n, ast.Expr)

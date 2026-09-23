@@ -17,14 +17,18 @@ import json
 from pathlib import Path
 import traceback
 
-#: 선반 충돌체의 근사. **삼각 메시(`none`)로 두지 않는다.**
-#: 9/23 병원 한 바퀴에서 `PxShape::getMaterialFromInternalFaceIndex ... 0xFFFFffff ... returning NULL` 이
-#: 419,292 줄 났고 rtf 0.32 로 떨어져 `stage ready` 가 600 s 안에 안 나왔다(맥마클2, m2-hf-full-39d1ce5).
-#: 그 경고는 **삼각 메시 충돌체에만** 있는 호출이다 — 약통 18개가 선반 판 위에 늘 닿아 있으니 매 스텝 난다.
-#: 실습37 에서도 같은 경고가 났고 그때는 원인 미확정으로 남겼다(practice-37 5항).
-#: convexDecomposition 은 판·상자 모양에서 윗면을 그대로 살린다. 재는 값(obstacles)은 렌더 기하에서 나오므로
-#: 이 값과 무관하다.
-SHELF_APPROXIMATION = 'convexDecomposition'
+#: 선반 기둥(모서리 넷)의 한 변(m). 옆·뒤 판 두께와 같은 값이다.
+SHELF_POST = .03
+#: 판 충돌 상자를 잰 판 두께 위아래로 조금 키우는 양(m). 0 이면 약통이 면에 정확히 닿아 접촉이 튄다.
+SHELF_BOARD_MARGIN = .001
+#: 선반은 메시 충돌체를 쓰지 않는다. 9/23 에 두 번 물렸다.
+#: ① 삼각 메시(`none`): `PxShape::getMaterialFromInternalFaceIndex … returning NULL` 이 419,292 줄 나고
+#:    rtf 0.32 로 떨어졌다(m2-hf-full-39d1ce5). 그 호출은 삼각 메시 충돌체에만 있다 — 약통 18개가 판 위에
+#:    늘 닿아 있으니 매 스텝 난다. 실습37 에서도 같은 경고가 났고 원인 미확정으로 남았다(practice-37 5항).
+#: ② convexDecomposition: 경고는 멎었지만 껍질이 판을 두껍게·기울게 만들어 모듈이 미끄러져 떨어지고
+#:    위층 것이 판 위에 떠 보였다(재범 화면, 3b76030 회차).
+#: 그래서 **잰 판 두께 그대로의 얇은 상자**와 모서리 기둥 넷을 세운다. 잰 값(obstacles)과 같은 상자라
+#: 팔이 계획하는 것과 물리가 미는 것이 같다.
 #: 조제기 몸통(투입구 밖) 충돌체의 근사. 부품 메시가 288 개라 분해는 굽는 값이 비싸다. 정적 기계라
 #: 부품마다 볼록 껍질이면 막이로 충분하다. 투입구(`/Inlets/`)만 오목해서 삼각 메시 그대로 둔다.
 BODY_APPROXIMATION = 'convexHull'
@@ -32,8 +36,24 @@ BODY_APPROXIMATION = 'convexHull'
 APPROXIMATIONS = ('none', 'convexHull', 'convexDecomposition', 'boundingCube', 'boundingSphere', 'meshSimplification')
 
 
-def prepare(source, dispenser, output, shelf_approximation=SHELF_APPROXIMATION,
-            body_approximation=BODY_APPROXIMATION):
+def collider(stage, path, lo, hi):
+    """월드 축 정렬 상자 하나를 충돌체로 세운다. 보이지는 않는다(그림은 선반 메시 그대로다)."""
+    from pxr import Gf, UsdGeom, UsdPhysics
+
+    size = [float(b) - float(a) for a, b in zip(lo, hi, strict=True)]
+    if min(size) <= 1e-5:
+        return None
+    cube = UsdGeom.Cube.Define(stage, path)
+    cube.CreateSizeAttr(1.)
+    xform = UsdGeom.Xformable(cube)
+    xform.AddTranslateOp().Set(Gf.Vec3d(*((float(a) + float(b)) / 2. for a, b in zip(lo, hi, strict=True))))
+    xform.AddScaleOp().Set(Gf.Vec3f(*size))
+    UsdGeom.Imageable(cube).CreateVisibilityAttr(UsdGeom.Tokens.invisible)
+    UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
+    return path
+
+
+def prepare(source, dispenser, output, body_approximation=BODY_APPROXIMATION):
     from pxr import Gf, Usd, UsdGeom, UsdPhysics
     from p3sim.workcell_preview import DISPENSER_ORIGIN, shelf_surface
     source_stage = Usd.Stage.Open(str(source.resolve()))
@@ -75,8 +95,8 @@ def prepare(source, dispenser, output, shelf_approximation=SHELF_APPROXIMATION,
             if not prim.IsA(UsdGeom.Mesh):
                 continue
             mesh = UsdGeom.Mesh(prim)
-            UsdPhysics.CollisionAPI.Apply(prim)
-            UsdPhysics.MeshCollisionAPI.Apply(prim).CreateApproximationAttr(shelf_approximation)
+            # 선반 메시에는 충돌을 붙이지 않는다. 층 판마다 얇은 상자와 모서리 기둥 넷을 따로 세운다
+            # (재범 화면 9/23: 볼록 껍질이 판을 두껍게·기울게 만들어 모듈이 미끄러지고 위층이 떠 보였다).
             matrix = cache.GetLocalToWorldTransform(prim)
             points = [matrix.Transform(Gf.Vec3d(p)) for p in mesh.GetPointsAttr().Get()]
             indices = mesh.GetFaceVertexIndicesAttr().Get()
@@ -98,10 +118,16 @@ def prepare(source, dispenser, output, shelf_approximation=SHELF_APPROXIMATION,
             verts = [v for z in (lower, upper) for _, face in planes[z] for v in face]
             lo = [min(p[j] for p in verts) for j in range(3)]
             hi = [max(p[j] for p in verts) for j in range(3)]
-            lo[2], hi[2] = lower-.001, upper+.001
+            lo[2], hi[2] = lower - SHELF_BOARD_MARGIN, upper + SHELF_BOARD_MARGIN
             obstacle(f'Shelf{number}Board{i//2}', lo, hi)
+            collider(stage, f'/World/ShelfCollision/Shelf{number}/Board{i//2}', lo, hi)
         bb = bounds.ComputeWorldBound(shelf).ComputeAlignedRange()
         lo, hi = list(bb.GetMin()), list(bb.GetMax())
+        # 기둥 넷. 옆·뒤 통판을 세우면 팔이 앞에서 들어갈 때까지 막힌다 — 모서리만 세운다(작전 9/23).
+        for corner, (px, py) in enumerate(((lo[0], lo[1]), (hi[0] - SHELF_POST, lo[1]),
+                                           (lo[0], hi[1] - SHELF_POST), (hi[0] - SHELF_POST, hi[1] - SHELF_POST))):
+            collider(stage, f'/World/ShelfCollision/Shelf{number}/Post{corner}',
+                     (px, py, lo[2]), (px + SHELF_POST, py + SHELF_POST, hi[2]))
         # Conservative side/back envelopes from the measured total shelf bounds (3 cm thick).
         for suffix, low, high in [('Left', lo, [lo[0]+.03, hi[1], hi[2]]),
                                   ('Right', [hi[0]-.03, lo[1], lo[2]], hi),
@@ -131,7 +157,7 @@ def prepare(source, dispenser, output, shelf_approximation=SHELF_APPROXIMATION,
             UsdPhysics.CollisionAPI.Apply(prim)
             if prim.IsA(UsdGeom.Mesh):
                 # 투입구만 삼각 메시 그대로다 — 원통 컵과 모듈 구멍은 오목해서 볼록체로 덮으면 입구가 막힌다.
-                # 나머지 몸통은 볼록 껍질이다(SHELF_APPROXIMATION 주석의 경고가 여기서도 난다).
+                # 나머지 몸통은 볼록 껍질이다(선반 주석 ① 의 경고가 여기서도 난다).
                 approximation = 'none' if '/Inlets/' in path else body_approximation
                 UsdPhysics.MeshCollisionAPI.Apply(prim).CreateApproximationAttr(approximation)
             bb = bounds.ComputeWorldBound(prim).ComputeAlignedRange()
@@ -160,8 +186,8 @@ def prepare(source, dispenser, output, shelf_approximation=SHELF_APPROXIMATION,
             'belt': {'start': [-9.82, 10.9, .82], 'length': 1.6, 'yaw': -1.5707963267948966},
             'amr_start': [1.995591579, 1.999799265],
             'camera': {'eye': [-3.8, 8.1, 4.5], 'target': [-3.8, 11.2, .9], 'focal_mm': 7.},
-            'collision': {'shelf': shelf_approximation, 'dispenser_body': body_approximation,
-                          'dispenser_inlets': 'none'},
+            'collision': {'shelf': 'boxes', 'shelf_board_margin': SHELF_BOARD_MARGIN, 'shelf_post': SHELF_POST,
+                          'dispenser_body': body_approximation, 'dispenser_inlets': 'none'},
             'limits': 'Shelf plane and side/back box envelopes; full hospital navigation not validated.'}
     stage.GetRootLayer().Save()
     (output/'workcell.json').write_text(json.dumps(data, indent=2)+'\n')
@@ -193,14 +219,13 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--show-window', action='store_true',
                         help='Kit 앱을 띄워야 할 때 창을 보인다(기본은 headless)')
-    parser.add_argument('--shelf-approximation', choices=APPROXIMATIONS, default=SHELF_APPROXIMATION)
     parser.add_argument('--dispenser-body-approximation', choices=APPROXIMATIONS, default=BODY_APPROXIMATION)
     args = parser.parse_args()
     app = start_app(not args.show_window)
     error = None
     try:
         data = prepare(args.base_usd, args.dispenser_usd, args.output,
-                       args.shelf_approximation, args.dispenser_body_approximation)
+                       args.dispenser_body_approximation)
         print(json.dumps({'cells': len(data['cells']), 'obstacles': len(data['obstacles']),
                           'round_center': data['targets']['round']['center'],
                           'collision': data['collision']}))
