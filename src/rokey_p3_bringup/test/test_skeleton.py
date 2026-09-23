@@ -49,7 +49,6 @@ STUB_LOOP_ARGUMENTS = {
     'pick_notice': 'true',
     'belt_observation': 'false',
     'belt_timeout_s': '20.0',
-    'dispense_timeout_s': '2.0',
     'sim_pouches': 'false',
     'sim_tag_reads': 'false',
     'sim_cabinet': 'false',
