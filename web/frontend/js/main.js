@@ -162,6 +162,11 @@ const REJECT_HINT = {
   bad_destination: (d) => d && d.destination_id
     ? `destination_id "${d.destination_id}" 의 모양이 맞지 않습니다.`
     : 'destination_id 모양이 맞지 않습니다.',
+  // 병실 묶음(2)은 한 병실 침상만 돈다. 기다려서는 안 풀리고 입력을 고쳐야 한다.
+  mixed_rooms: (d) => {
+    const rooms = d && Array.isArray(d.rooms) ? d.rooms.map((r) => `${r.room} ${(r.order_ids || []).join('·')}`) : [];
+    return `병실 묶음은 한 병실만 돕니다${rooms.length ? ` (${rooms.join(' / ')})` : ''}. 모드를 3 · 병동 묶음으로 바꾸거나 한 병실 주문만 고르세요.`;
+  },
   unknown_or_used_order: (d) => d && d.order_id
     ? `${d.order_id} 은 풀에 없거나 이미 쓴 주문입니다. 목록을 다시 받았습니다.`
     : '풀에 없거나 이미 쓴 주문입니다. 목록을 다시 받았습니다.',
@@ -272,6 +277,20 @@ function selectedBeds() {
   return [...new Set(orders.filter((o) => selected.has(o.orderId) && o.bed).map((o) => o.bed))];
 }
 
+/** 병실 묶음(2)인데 고른 주문들의 병상이 두 병실 이상인가. 병실은 서버가 준 `group` 으로만 안다.
+ *  한 병상이라도 병실을 모르면 판정하지 않는다(null) — 서버가 mixed_rooms 로 말해 준다. */
+function mixedRooms() {
+  if (!destinations) return null;
+  const byId = new Map(destinations.destinations.map((d) => [d.destinationId, d]));
+  const groups = new Set();
+  for (const bed of selectedBeds()) {
+    const d = byId.get(bed);
+    if (!d || d.group === null) return null;
+    groups.add(d.groupLabel || d.group);
+  }
+  return groups.size > 1 ? [...groups] : null;
+}
+
 /** 고른 주문의 침상을 목적지에 채워 둔다. 사람이 직접 고친 뒤에는 건드리지 않는다.
  *  1인·긴급은 어차피 서버가 풀의 침상으로 덮어쓰지만, 묶음은 이 값이 그대로 쓰인다.
  *  침상이 갈리면 **첫 주문의 침상**을 채우고 안내 줄이 그 사실을 말한다. 예전에는 빈 칸으로
@@ -329,19 +348,21 @@ function updateSubmitState() {
   // 미리 띄웠는데, 그건 서버 규칙을 화면에 복사한 것이었다(같은 규칙이 두 곳에 있으면
   // 어긋난다). 서버가 `refill_in_progress` + `detail.item_id` 로 정확히 말해 주므로
   // 누른 뒤 그 답을 그대로 보여 주는 쪽이 맞다. 조제기 패널에 PAUSED·보충 중이 이미 떠 있다.
-  $('request-submit').disabled = n === 0 || !!blocked;
+  // 병실이 섞인 병실 묶음은 서버가 400 mixed_rooms 로 거부한다. 입력을 고쳐야 풀리므로 미리 막는다.
+  const mixed = mode === 2 ? mixedRooms() : null;
+  $('request-submit').disabled = n === 0 || !!blocked || !!mixed;
   const note = $('request-note');
   note.textContent = blocked
     || (n === 0 ? '주문을 하나 이상 고르세요'
       : n === 1 ? '1건 — 단건 요청' : `${n}건 — 묶음 요청`);
   note.className = 'dialog-note';
-  updateDestinationHint(mode, n);
+  updateDestinationHint(mode, n, mixed);
 }
 
 /** 목적지 칸 아래 안내.
  *  - 1인(0)·긴급(1) 은 서버가 풀의 환자→침상 매핑으로 덮어쓴다. 보낸 값과 다를 수 있다.
  *  - 후보 목록(GET /api/destinations)에 없는 값도 **수락된다**. 검증이 아니라 경고만 한다. */
-function updateDestinationHint(mode, count) {
+function updateDestinationHint(mode, count, mixed = null) {
   const hint = $('dest-hint');
   const value = $('f-destination').value.trim();
   const overridden = count > 0 && (mode === 0 || mode === 1);
@@ -355,13 +376,15 @@ function updateDestinationHint(mode, count) {
   const split = count > 1 && beds.length > 1 && !destTouched;
 
   const parts = [];
+  // 트립 중 잠김 문구에 가려지지 않게 이 줄에 적는다. 보내기는 updateSubmitState 가 막는다.
+  if (mixed) parts.push(`병실 묶음은 한 병실만 돕니다 — 고른 주문이 ${mixed.join(', ')} 에 걸쳐 있습니다. 3 · 병동 묶음으로 바꾸거나 한 병실 주문만 고르세요`);
   if (split) parts.push(`고른 주문들의 침상이 갈립니다(${beds.join(', ')}) — 첫 주문의 침상 ${beds[0]} 을 채웠습니다. 다른 곳이면 아래에서 고르세요`);
   else if (!value && count > 1) parts.push('묶음 목적지를 아래에서 고르세요');
   if (overridden) parts.push('1인·긴급은 서버가 주문 풀의 침상으로 덮어씁니다');
   if (value && !known) parts.push(`후보 목록에 없는 목적지입니다 — 수락은 되지만 실물에서 GoToZone 이 거부해 HOLD_RETURN 으로 끝날 수 있습니다`);
 
   hint.hidden = !parts.length;
-  hint.className = 'dialog-hint' + ((value && !known) || split || (!value && count > 1) ? ' is-warn' : '');
+  hint.className = 'dialog-hint' + (mixed || (value && !known) || split || (!value && count > 1) ? ' is-warn' : '');
   hint.textContent = parts.join(' · ');
   renderDestPicker();
 }

@@ -489,6 +489,8 @@ export async function fetchDestinations() {
       group: typeof x.group === 'string' && x.group ? x.group : null,
       groupLabel: typeof x.group_label === 'string' && x.group_label ? x.group_label : null,
       label: typeof x.label === 'string' && x.label ? x.label : null,
+      ward: typeof x.ward === 'string' && x.ward ? x.ward : null,
+      wardLabel: typeof x.ward_label === 'string' && x.ward_label ? x.ward_label : null,
     })),
   };
 }

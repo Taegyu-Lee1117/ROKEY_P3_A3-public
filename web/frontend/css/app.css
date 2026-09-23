@@ -561,6 +561,7 @@ body.is-demo .nav { display: none; }
   max-height: 210px; overflow-y: auto;
   border: 1px solid var(--line); border-radius: 4px;
   background: var(--sunken); padding: 4px;
+  scrollbar-color: #2b3542 transparent; /* 어두운 창에 흰 스크롤바가 뜨지 않게 */
 }
 .dialog .pool-row {
   display: grid; grid-template-columns: 18px 88px minmax(0, 1fr) minmax(0, 1fr) 72px auto;
