@@ -97,23 +97,35 @@ class HospitalNavFiles(unittest.TestCase):
                     if near_door and not near_stop:
                         self.assertGreaterEqual(self.grid.clearance(x, y), need, f"{a}→{b} 문 근처 ({x:.2f}, {y:.2f})")
 
+    def _passes(self, a, b, door):
+        d = self.anchors["doors"][door]["center"]
+        pts = [self.poses[a]["pose"][:2], *self.pairs[(a, b)], self.poses[b]["pose"][:2]]
+        for p, q in zip(pts[:-1], pts[1:], strict=True):
+            n = max(1, int(math.hypot(q[0] - p[0], q[1] - p[1]) / 0.05))
+            if any(math.hypot(p[0] + (q[0] - p[0]) * k / n - d[0], p[1] + (q[1] - p[1]) * k / n - d[1]) < 0.8
+                   for k in range(n + 1)):
+                return True
+        return False
+
     def test_pdf_expected_navigations(self):
-        doors = self.anchors["doors"]
-
-        def passes(a, b, door):
-            d = doors[door]["center"]
-            pts = [self.poses[a]["pose"][:2], *self.pairs[(a, b)], self.poses[b]["pose"][:2]]
-            for p, q in zip(pts[:-1], pts[1:], strict=True):
-                n = max(1, int(math.hypot(q[0] - p[0], q[1] - p[1]) / 0.05))
-                if any(math.hypot(p[0] + (q[0] - p[0]) * k / n - d[0], p[1] + (q[1] - p[1]) * k / n - d[1]) < 0.8
-                       for k in range(n + 1)):
-                    return True
-            return False
-
-        self.assertTrue(passes("dock_4", "bed_a4", "C1"),
+        self.assertTrue(self._passes("dock_4", "bed_a4", "C1"),
                         "A4→D4 가 C1 문을 안 지난다")
-        self.assertTrue(passes("dock_3", "bed_b1", "C2"), "A3→C2 병실(D5)이 C2 문을 안 지난다")
+        self.assertTrue(self._passes("dock_3", "bed_b1", "C2"), "A3→C2 병실(D5)이 C2 문을 안 지난다")
         self.assertIn(("dock_1", "station_a"), self.pairs)
+
+    def test_bed_rooms_match_the_scene_doors(self):
+        """병상마다 room·ward·label 이 있고, 적재에서 그 병상까지 가는 길이 자기 병실 문만 지난다.
+
+        room 은 작전이 정한 표(ROOM_BEDS)다. 표를 잘못 적으면 씬의 문 기하와 어긋나 여기서 걸린다.
+        """
+        doors = set(self.anchors["doors"])
+        self.assertEqual(set(hn.ROOM_BEDS), doors, "병실 표와 씬의 문 앵커가 다르다")
+        for label, zone in hn.BED_ZONE.items():
+            z = self.doc["zones"][zone]
+            self.assertEqual((z["ward"], z["label"]), (hn.WARD, label), zone)
+            self.assertTrue(self._passes("load", zone, z["room"]), f"load→{zone} 가 {z['room']} 문을 안 지난다")
+            for other in doors - {z["room"]}:
+                self.assertFalse(self._passes("load", zone, other), f"load→{zone} 가 다른 병실 문 {other} 를 지난다")
 
 
 if __name__ == "__main__":
