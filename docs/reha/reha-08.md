@@ -32,6 +32,22 @@
 - **촬영 2대 판정**은 확정이다. rtf ≥ 0.35 다. touch 0 이다. DELIVERED 다. 골든-3 에서 2/2 다. 판정 단계는 회차 2 다. **계약 합격**이다.
 - 촬영은 합본 2대(배송 1 + dock 대기 1)로 간다([촬영 계획](../presentation/hospital-demo-shotlist.md) 2-1). 촬영 SHA 는 골든-4 기준으로 다시 고른다(작전).
 
+## C — 골든-4 `aca8840` 합본 2대(N=2) master01 회차41 — **통과**(촬영 2대 판정, 골든-4)
+
+원문: #240 [5802664758](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5802664758)(마클1 05:5x).
+
+| 항목 | 값 |
+| --- | --- |
+| 구성 | `aca8840` + `P3_AMR_COUNT=2`(`amr_2` 스폰 확인), `ord-0001` |
+| 기동 | 05:39:30 → up 05:40:09, boot_check OK |
+| 다섯 장면 | **5/5** — 집기 05:42:10 → `DEPARTED` 05:42:37 → `ARRIVED` 05:43:58 → `POUCH_PLACED`·`ORDER_DONE` 05:44:34 → `DOCKED` 05:46:19, **DELIVERED** |
+| touch | AMR 0 · ArmRiser 0 |
+| rtf · loop_hz | **0.645**(≥ 0.35) · 38.30. 같은 장비 합본 2대 `d379042` 는 0.299 였다 — render_every 2 등으로 올랐다(원문) |
+| GPU | W 중앙 73.0 · util 44 % · VRAM 7.08 GB |
+| 복도 | `DEPARTED`→`ARRIVED` 81 s |
+| 녹화 | `screen.mp4` 35,556,693 B · 426.1 s · sha256 `ffbe9464fca6715da00070f24e77015db1ea80f9f980d77c80ea91b55db50302` |
+| 판정 단계 | **계약 합격** — 촬영 2대 판정(rtf ≥ 0.35 · touch 0 · DELIVERED)을 골든-4 에서도 충족 |
+
 ## 곁 회차 — 10건 재실행(진행 중)
 
 master02 다. 04:39 이다. `50b658a` 다. 10건을 이미 기동했다. 완주 중이다. boot 는 통과다. dry-run 은 통과다. `50b658a` 는 epoch 0 허용이 없다. #636 이다. `stale_epoch` 재시도가 나면 관측으로 적는다. 작전이다. 결과는 다음 리하에 적는다.
