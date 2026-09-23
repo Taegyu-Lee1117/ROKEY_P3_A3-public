@@ -158,7 +158,7 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 | 방향 | orchestrator → isaac |
 | 타입 | srv `Dispense` |
 | QoS | 응답 2.0 s wall |
-| 규칙 | `order_id` 의 QR 텍스처를 붙인 봉투를 벨트 시작에 스폰(위치·yaw 는 설정 범위 무작위)하고 벨트를 돌린다. `accepted=false` 의 `message` 는 `belt_occupied`, `unknown_order`, `not_ready` 중 하나. `accepted` 는 도착이 아니다. 재전송은 [11.2](#112-pharmacydispense-재전송) |
+| 규칙 | `order_id` 의 QR 텍스처를 붙인 봉투를 벨트 시작에 스폰(위치·yaw 는 설정 범위 무작위)하고 벨트를 돌린다. `accepted=false` 의 `message` 는 `belt_occupied`, `unknown_order`, `not_ready`, `pool_exhausted`([10.2](#102-dispense-거부-pool_exhausted-924)) 중 하나. `accepted` 는 도착이 아니다. 재전송은 [11.2](#112-pharmacydispense-재전송) |
 
 #### `/sim/reset`
 
@@ -724,6 +724,20 @@ N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19]
 | `msg/OrderStatus.msg` | 상수 추가: `STATE_DELIVERED=2` (orchestrator 의 주장. `SUCCESS` 는 평가 경로만 쓴다) |
 | `action/Deliver.action` | 주석: `success` = 모든 주문이 `DELIVERED`. 필드 변경 없음 |
 | `README.md` | "정하지 않은 것" 세 항목을 이 문서 링크로 |
+
+### 10.2 `Dispense` 거부 `pool_exhausted` (9/24)
+
+**왜.** 9/24 master02 병원 주문 10건 회차(골든 `50b658a`)에서 아홉째 주문(`ord-0009`)부터 Isaac 이 `pool_exhausted` 로
+거부했다. 스테이지가 9/17 부터 내던 값인데 이 절 전에는 계약의 세 값 밖이라, 어댑터가 "계약 밖" 경고를 찍고 그대로 넘겼다.
+
+**무엇.** `/pharmacy/dispense` 의 거부 `message` 에 `pool_exhausted` 를 더한다(2.1). 뜻: 스테이지가 미리 만든 봉투가 전부
+나가 있다(벨트·상판). srv 필드는 그대로다(`string message`).
+
+**처리는 바뀌지 않는다.** orchestrator 는 거부를 message 와 상관없이 같게 본다 — 2 s 간격으로 최대 3회 다시 부르고, 끝내
+거부면 그 주문을 `ABORT`(reason `pool_exhausted`)로 닫고 다음 요청으로 간다. **`HOLD_RETURN` 이 아니라 `ABORT` 다** — 봉투가
+만들어진 적이 없어 되가져올 것이 없다(`HOLD_RETURN` 은 실린 봉투를 되가져온 경우다). 웹의 결말은 `aborted` 다.
+
+**정하지 않는 것.** 풀 크기(봉투 몇 개를 미리 만드나)는 스테이지 설정이다(시뮬레이션). 10건을 한 회차에 돌리려면 풀이 10 이상이어야 한다.
 
 ### 10.1 `PickPouch` 에 `zone_id` (초안, 미확정)
 

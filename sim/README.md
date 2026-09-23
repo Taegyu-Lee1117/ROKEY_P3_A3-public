@@ -579,7 +579,7 @@ simulation 레인(세준)의 몫이다. 여기서는 구현하지 않고 후보�
 | 토픽 | 방향 | QoS | 필드 | 대응 계약 |
 | --- | --- | --- | --- | --- |
 | `/isaac/pharmacy/dispense_request` | 어댑터 → Isaac | reliable, volatile, depth 10 | `v`, `request_id`(비어 있으면 안 됨), `order_id` | `/pharmacy/dispense` 요청 |
-| `/isaac/pharmacy/dispense_response` | Isaac → 어댑터 | reliable, volatile, depth 10 | `v`, `request_id`, `order_id`(요청 값 그대로), `accepted`, `message`(수락이면 `""`, 거부면 계약 세 값 `belt_occupied`·`unknown_order`·`not_ready` 또는 스테이지 전용 `pool_exhausted`) | `/pharmacy/dispense` 응답 |
+| `/isaac/pharmacy/dispense_response` | Isaac → 어댑터 | reliable, volatile, depth 10 | `v`, `request_id`, `order_id`(요청 값 그대로), `accepted`, `message`(수락이면 `""`, 거부면 계약 2.1 의 네 값 `belt_occupied`·`unknown_order`·`not_ready`·`pool_exhausted`) | `/pharmacy/dispense` 응답 |
 | `/isaac/sim/reset_request` | 어댑터 → Isaac | reliable, volatile, depth 10 | `v`, `epoch` | `/sim/reset` 요청 |
 | `/isaac/sim/reset_response` | Isaac → 어댑터 | reliable, volatile, depth 10 | `v`, `epoch`(요청 값 그대로), `ok`, `message`(성공이면 `""`) | `/sim/reset` 응답 |
 | `/isaac/pharmacy/belt` | Isaac → 어댑터 | reliable, volatile, depth 1, 5 Hz(wall) | `v`, `stamp`, `occupied`, `at_end`, `order_id`(비었으면 `""`), `epoch` | `/pharmacy/belt` `BeltState` |
@@ -624,7 +624,7 @@ simulation 레인(세준)의 몫이다. 여기서는 구현하지 않고 후보�
 ```
 
 배출 판정 순서(Isaac): 준비 안 됨(기동 중·리셋 처리 중) → `not_ready`, `order_id` 가 `ord-` 숫자 4자리가 아니거나 `--order-pool` 에 없음 → `unknown_order`, 벨트에 봉투가 있음 → `belt_occupied`, 미리 만든 봉투가 전부 나가 있음(벨트·상판) → `pool_exhausted`, 아니면 수락.
-**`pool_exhausted` 는 계약 2.1 의 세 값(`belt_occupied`·`unknown_order`·`not_ready`)에 없는 스테이지 전용 값이다.** 멈추는 대신 거부하려고 넣었다(9/17 작전 세션 요청). 어댑터(#108 `9eaf573`)는 세 값 밖 `message` 를 그대로 넘기고 경고를 찍는다. orchestrator 는 거부를 2 s 간격으로 최대 3회 다시 부른 뒤 그 주문을 `ABORT`(reason = message)로 닫는다(작전 세션 전달). 수락하면 봉투를 벨트 시작에 스폰하고 벨트를 돌리고 `DISPENSED` 를 낸다.
+**`pool_exhausted` 는 멈추는 대신 거부하려고 스테이지가 9/17 에 넣은 값이고, 9/24 부터 계약 2.1 의 거부 넷 가운데 하나다**([계약 10.2](../docs/architecture/delivery-contract-v1.md#102-dispense-거부-pool_exhausted-924)). 어댑터(#108 `9eaf573`)는 네 값 밖 `message` 만 경고를 찍고 그대로 넘긴다. orchestrator 는 거부를 2 s 간격으로 최대 3회 다시 부른 뒤 그 주문을 `ABORT`(reason = message)로 닫는다(작전 세션 전달). 수락하면 봉투를 벨트 시작에 스폰하고 벨트를 돌리고 `DISPENSED` 를 낸다.
 배출·리셋 응답 시한(계약 7절: `Dispense` 2 s, `Reset` 30 s wall)은 어댑터가 잰다.
 
 `pick_notice` 처리(Isaac): 어댑터는 `/events` 의 `POUCH_PICKED` 를 받으면 그 `order_id`·`epoch`·`stamp` 로 보낸다. Isaac 은 `epoch` 가 현재와 같고, 벨트 끝에 선 봉투가 있고(`at_end`), `order_id` 가 그 봉투와 같을 때만 즉시 봉투를 주차하고 벨트를 비운다(`ros pick_notice order_id=… delay_s=…`, delay 는 `POUCH_AT_END` 부터). 아니면 이유를 찍고 무시한다. 응답 토픽은 없다. `--ros-pick-stand-in-s` 는 폴백으로 남고 둘 중 먼저 온 쪽이 치운다. 진짜 UR5(`--ur5`)가 봉투를 집는 구성에서는 어댑터가 이 토픽을 보내지 않는다.
