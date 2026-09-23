@@ -324,6 +324,12 @@ class TripFsm:
         self._drain_timed_out = False
         self.state = IDLE
         self._entered = True
+        # 지난 트립이 도크에 못 돌아온 채 끝났다. 다음 트립은 적재 위치로 가기 전에 도크부터 간다.
+        # 9/24 병원 10건: 협탁에 끼인 채 끝난 트립 뒤에 다음 주문이 그 자리에서 출발했다. 출발 guard 는
+        # 팔 홈(arm/at_home)만 보고 AMR 이 도크인지는 모른다 — FSM 이 아는 것은 자기 복귀 결과뿐이다.
+        # 시작(bringup)과 리셋 뒤에는 fleet 가 도크 자세를 내므로 거짓이다.
+        self._undocked = False
+        self._redocking = False
         self._trip = _Trip()
         self._clear_trip()
 
@@ -542,6 +548,8 @@ class TripFsm:
         detail_text = DETAIL_DRAIN_TIMEOUT if self._drain_timed_out else ''
         self._barrier = None
         self._drain = set()
+        self._undocked = False     # 리셋은 AMR 을 도크 자세로 되돌린다(fleet 가 RESET_DONE 에서 initialpose)
+        self._redocking = False
         self._goto(IDLE)
         return [ReloadStores(), Emit(EVENT_RESET_DONE, detail=detail_text)] + self._pump()
 
@@ -806,6 +814,13 @@ class TripFsm:
     def _enter_dispatching(self):
         if not self._drained() or not self._guard(AT_HOME) or self._waiting_retry():
             return None
+        if self._undocked:
+            # 지난 트립이 도크에 못 돌아왔다. 도크부터 간다. 못 가면 이 트립의 주문을 닫는다(_result_dispatching).
+            self._redocking = True
+            return [Note(f'지난 트립이 도크에 못 돌아온 채 끝났다. {self._trip.request_id} 는 '
+                         f'{self.config.dock_zone} 로 먼저 간다.', level='warning'),
+                    *self._send_goto(self.config.dock_zone, self.config.goto_timeout_load_s)]
+        self._redocking = False
         return self._send_goto(self.config.load_zone, self.config.goto_timeout_load_s)
 
     def _enter_docked_load(self):
@@ -954,13 +969,19 @@ class TripFsm:
     # 결과 처리 ------------------------------------------------------------
 
     def _result_dispatching(self, outcome, detail):
+        if self._redocking and outcome == ARRIVED:
+            self._undocked = False
+            self._redocking = False
+            self._goto_rejects = 0
+            self._goto(DISPATCHING)
+            return [Note(f'{self.config.dock_zone} 도착. 적재 위치로 간다.', level='info')]
         if outcome == ARRIVED:
             self._goto_rejects = 0
             self._goto(DOCKED_LOAD)
             return [Emit(EVENT_AMR_DOCKED_LOAD, self._trip.request_id)]
         if outcome == REJECTED:
             return self._goto_rejected(DISPATCHING)
-        return self._give_up_all('goto_' + outcome)
+        return self._give_up_all(('redock_' if self._redocking else 'goto_') + outcome)
 
     def _result_docked_load(self, outcome, detail):
         order_id = self._current_order
@@ -1170,6 +1191,8 @@ class TripFsm:
 
     def _finish(self, docked=True):
         """Deliver 결과. 주장 success 는 모든 주문 DELIVERED 이고 도크에 돌아왔을 때만이다."""
+        self._undocked = not docked
+        self._redocking = False
         states = self.order_states()
         success = docked and bool(states) and all(s == ORDER_DELIVERED for s in states.values())
         self._goto(IDLE)
