@@ -306,6 +306,9 @@ class StubArm(Node):
                 goal_handle.succeed()
                 return ScanTag.Result(tag_id=self._tag.tag_id, status=TagRead.STATUS_OK)
             time.sleep(0.05)
+        # 못 읽었으면 다음 동작(놓기)이 없다 — 여기서 홈 복귀를 예약한다. 안 하면 arm/at_home 이 false 로
+        # 남아 orchestrator 가 복귀를 영영 기다리고, 리셋 뒤 다음 트립까지 막힌다(#576, 9/23 스텁 한 바퀴).
+        self._schedule_home()
         goal_handle.succeed()
         return ScanTag.Result(tag_id='', status=TagRead.STATUS_UNREADABLE)
 

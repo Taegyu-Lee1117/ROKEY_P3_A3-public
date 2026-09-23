@@ -6,10 +6,14 @@
 
 - POUCH_LOADED 를 보면 그 봉투가 상판에 있다고 본다. POUCH_PLACED 면 없어진 것이다.
 - ARRIVED 를 보면 그 정거장의 인식표가 보인다고 본다. 정거장은 상판 첫 봉투의 침상이다.
+  병동 묶음(mode 3)은 정거장이 스테이션 하나라 그 스테이션 인식표(st-<zone>)다. 요청의 모드와 목적지는
+  REQUEST_ACCEPTED.detail 에서 읽는다 — 안 그러면 스텁 팔이 st- 를 기다리는데 pt- 를 보여 늘 AUTH_FAIL 이다.
 - AUTH_OK 뒤부터 상판 봉투를 검출한 것으로 본다. 계약 2.6절의 POUCH_DETECTED 자리다.
 
 검출이 0건이어도 빈 배열을 낸다. 안 내는 것이 아니다(계약 2.4절).
 """
+
+import json
 
 import rclpy
 from rclpy.executors import MultiThreadedExecutor
@@ -18,9 +22,22 @@ from rclpy.node import Node
 from rokey_p3_bringup.shutdown import spin_until_interrupted
 from rokey_p3_bringup.stubs import common
 from rokey_p3_interfaces.msg import PouchDetection, PouchDetectionArray, TagRead
+from rokey_p3_orchestrator import order_pool
 from rokey_p3_orchestrator.ros_qos import reliable_qos
 
 CAMERA_FRAME = f'{common.NAMESPACE}/hand_camera_optical'
+
+
+def ward_station(detail):
+    """REQUEST_ACCEPTED.detail(JSON) 이 병동 묶음이면 그 스테이션 zone, 아니면 ''. 못 읽어도 ''."""
+    try:
+        request = json.loads(detail or '')
+    except ValueError:
+        return ''
+    if not isinstance(request, dict) or request.get('mode') != order_pool.MODE_BATCH_WARD:
+        return ''
+    destination = request.get('destination_id')
+    return destination if isinstance(destination, str) and destination.startswith('station_') else ''
 
 
 class StubDetector(Node):
@@ -34,6 +51,7 @@ class StubDetector(Node):
             self.get_parameter('order_pool_file').value or common.default_pool_path())
 
         self._on_deck = []
+        self._station = ''   # 진행 중 요청이 병동 묶음이면 그 스테이션
         self._tag_id = ''
         self._visible = False
 
@@ -46,7 +64,9 @@ class StubDetector(Node):
         self.get_logger().info('stub_detector up. tag_reads 와 pouches.')
 
     def _on_event(self, msg):
-        if msg.name == 'POUCH_LOADED' and msg.order_id not in self._on_deck:
+        if msg.name == 'REQUEST_ACCEPTED':
+            self._station = ward_station(msg.detail)
+        elif msg.name == 'POUCH_LOADED' and msg.order_id not in self._on_deck:
             self._on_deck.append(msg.order_id)
         elif msg.name == 'POUCH_PLACED' and msg.order_id in self._on_deck:
             self._on_deck.remove(msg.order_id)
@@ -62,12 +82,15 @@ class StubDetector(Node):
             self._visible = False
         elif msg.name == 'RESET_DONE':
             self._on_deck.clear()
+            self._station = ''
             self._tag_id = ''
             self._visible = False
 
     def _stop_tag(self):
         if not self._on_deck:
             return ''
+        if self._station:
+            return order_pool.station_tag_id(self._station)
         entry = self._pool.get(self._on_deck[0])
         return common.zone_tag_id(self._pool, entry.bed) if entry else ''
 
