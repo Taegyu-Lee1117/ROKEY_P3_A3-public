@@ -81,6 +81,22 @@ class HospitalNavFiles(unittest.TestCase):
                 self.assertGreaterEqual(hn.segment_min_clearance(self.grid, p, q), hn.BODY_WIDTH / 2,
                                         f"{a}→{b} 구간 {p}→{q} 가 몸체 반폭보다 가깝다")
 
+    def test_doors_are_crossed_with_the_riser_margin(self):
+        """9/23 L3: C2 문에서 여유가 정확히 0 이라 팔 받침이 문틀에 닿았다. 문 1 m 안에서는 PATH_RADIUS 를 지킨다."""
+        need = hn.BODY_LENGTH / 2 + hn.RISER_OVERHANG + 0.03   # 받침 끝에서 3 cm(추종 오차 0.02 + 1 cm)
+        doors = [d["center"][:2] for d in self.anchors["doors"].values()]
+        stops = [e["pose"][:2] for e in self.poses.values() if e["pose"] is not None]
+        for (a, b), wps in self.pairs.items():
+            pts = [self.poses[a]["pose"][:2], *wps, self.poses[b]["pose"][:2]]
+            for p, q in zip(pts[:-1], pts[1:], strict=True):
+                n = max(1, int(math.hypot(q[0] - p[0], q[1] - p[1]) / 0.025))
+                for k in range(n + 1):
+                    x, y = p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n
+                    near_door = any(math.hypot(x - d[0], y - d[1]) < 1.0 for d in doors)
+                    near_stop = any(math.hypot(x - s[0], y - s[1]) < 1.2 for s in stops)
+                    if near_door and not near_stop:
+                        self.assertGreaterEqual(self.grid.clearance(x, y), need, f"{a}→{b} 문 근처 ({x:.2f}, {y:.2f})")
+
     def test_pdf_expected_navigations(self):
         doors = self.anchors["doors"]
 

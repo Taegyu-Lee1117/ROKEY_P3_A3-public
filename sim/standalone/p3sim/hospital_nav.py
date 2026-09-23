@@ -35,8 +35,11 @@ RISER_OVERHANG = 0.034
 #: 정차 자세에서 몸체↔고정물 최소 틈. 주행 도착 오차 0.02 + 여유(빈월드 접안 규칙과 같은 뜻).
 STOP_CLEARANCE = 0.05
 #: 경로 계획에서 몸체 중심이 장애물에서 떨어져야 하는 거리. waypoints 추종은 중간에 yaw 를 바꾸지 않으므로
-#: 어느 방향으로 지나가도 되게 반길이(0.466)에 여유를 더한 원으로 본다.
-PATH_RADIUS = 0.50
+#: 몸체가 **긴 쪽으로 문을 가로질러** 지날 수 있다 — 반길이 0.466 + 뒤끝 받침 넘침 0.034 = 0.50 이 최소다.
+#: 9/23 병원 L3: 0.50 으로 계획했더니 C2 문에서 여유가 정확히 0 이었고 팔 받침(ArmRiser)이 문틀에 닿았다
+#: (dock_3 → bed_b1, yaw −90°). 추종 오차 0.02 + 여유 0.04 를 더해 0.56 이다 — 문(가운데 여유 0.60)은
+#: 가운데 ±0.04 로만 지나게 된다.
+PATH_RADIUS = BODY_LENGTH / 2 + RISER_OVERHANG + 0.06
 #: 제자리 회전에 필요한 반경(몸체 모서리 + 받침 넘침). 도착 뒤 yaw 를 맞출 때 쓴다 — 보고만 한다.
 TURN_RADIUS = math.hypot(BODY_LENGTH / 2 + RISER_OVERHANG, BODY_WIDTH / 2)
 #: 팔 밑동의 몸체 로컬 x(뒤끝). amr_base 가 단일 출처다.
@@ -415,7 +418,8 @@ def dijkstra(grid, ok, start_xy):
 
 
 def _segment_ok(grid, ok, a, b):
-    n = max(1, int(math.ceil(math.hypot(b[0] - a[0], b[1] - a[1]) / (grid.res / 2))))
+    # 칸 모서리만 스치는 선분도 잡히게 칸 크기의 1/5 간격으로 본다(1/2 이면 모서리를 깎아 0.53 이 새었다).
+    n = max(1, int(math.ceil(math.hypot(b[0] - a[0], b[1] - a[1]) / (grid.res / 5))))
     for k in range(n + 1):
         c, r = grid.cell(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n)
         if not grid.inside(c, r) or not ok[r * grid.w + c]:
@@ -513,7 +517,7 @@ ROUTES_HEADER = (
     "#",
     "# **이 파일은 자동 생성물이다. 손으로 고치지 않는다.**",
     "#   다시 만들기: python3 sim/standalone/hospital_nav_files.py --routes",
-    "#   지도(maps/hospital.pgm, USD 렌더 기하 기반) 위에서 몸체 중심을 장애물에서 0.50 m 떼어 찾은 최단 경로를",
+    "#   지도(maps/hospital.pgm, USD 렌더 기하 기반) 위에서 몸체 중심을 장애물에서 0.56 m 떼어 찾은 최단 경로를",
     "#   시야가 닿는 점만 남겨 줄인 것이다. waypoint 는 출발·도착 자세를 빼고 중간 점만 담는다.",
     "# 여유는 정지 기하로만 계산했다 — 추종 오차·위치 추정 오차는 빠져 있다. 실제 이격은 L3 에서 잰다.",
     "# `waypoints: []` 는 \"곧장 가도 된다고 따져 봤다\" 는 뜻이다(적재=창구 1 과 dock_1 은 같은 자리).",
