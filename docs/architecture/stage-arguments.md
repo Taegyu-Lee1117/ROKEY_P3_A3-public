@@ -11,7 +11,7 @@
 
 | 인자 | 병원 값 | 인자 기본(preset 밖) | 근거 | 바꾸는 법 |
 | --- | --- | --- | --- | --- |
-| `--pouch-pool` | **12**(`HOSPITAL_POUCH_POOL`) | 8 | 배달한 봉투는 보관함에 남아 풀로 돌아오지 않는다. QR 라벨은 풀 크기만큼만 주문 id 를 돌려 붙인다(`pouch.pool_labels`). 풀 8 에서 ord-0009·0010 은 라벨 봉투가 없었고 `pool_exhausted` 로 거부됐다(50b658a · 5802751527). 12 = 병원 주문 풀 10 + 여벌 2. 12 뒤 `pool_exhausted` 0(b40e133 · 5804528593). #643 | 주문 풀이 늘면 같이 늘린다. 주차 줄(x −8.5, y 7.0 + 0.15 i)이 빈 자리인지 `sim/tests/test_hospital_full.py` 가 본다 |
+| `--pouch-pool` | **15**(`HOSPITAL_POUCH_POOL`, 9/25) | 8 | 배달한 봉투는 보관함에 남아 풀로 돌아오지 않는다. QR 라벨은 풀 크기만큼만 주문 id 를 돌려 붙인다(`pouch.pool_labels`). 풀 8 에서 ord-0009·0010 은 라벨 봉투가 없었고 `pool_exhausted` 로 거부됐다(50b658a · 5802751527). 12 = 병원 주문 풀 10 + 여벌 2. 12 뒤 `pool_exhausted` 0(b40e133 · 5804528593). #643. 9/25: 주문 풀에 테이블 주문 셋(ord-0011 B·0012 C1·0013 C2)이 더해져 15 = 13 + 여벌 2 | 주문 풀이 늘면 같이 늘린다. 주차 줄(x −8.5, y 7.0 + 0.15 i)이 빈 자리인지 `sim/tests/test_hospital_full.py` 가 본다 |
 | `--seed` | `P3_V2_SEED`(기본 **7**) | 0 | 진열(`workcell_stock`)·봉투 스폰의 랜덤. 전에는 팔 `v2_seed` 에만 가고 스테이지는 0 에 고정이었다(회차38). seed 7 진열에서 빈 칸 4개가 seed 0 과 달랐고 5/5(68dd351 · 5802558111). #642 | `P3_V2_SEED=<n>`. 예전 진열은 `P3_STAGE_ARGS="--seed 0"`(뒤 값이 이긴다) |
 | `--render-every` | **2** | 1 | 아래 2절 | `P3_STAGE_ARGS="--render-every 1"`. 촬영처럼 화면이 중요하면 |
 | `rail_drive` | **[1e5, 1e4, 5e4]**(`VERIFIED_RAIL_DRIVE`) | [1e7, 1e5, 1e8] | 아래 2절. 병원 preset 이 정한다 | `--rail-drive a b c`. 밀림은 `rail_follow … worst_m` 줄(문턱 `--rail-follow-warn-m` 0.02 m, 판정선 아님) |
@@ -19,6 +19,7 @@
 | `--tray-clip` | **켬** | 끔 | **실물 트레이 봉투 홀더(칸 클립)의 대응물**이다. 칸에 놓여 멈춘 봉투를 트레이에 붙이고(`tray clip on`), 팔이 그 봉투를 잡으면 푼다(`tray clip off … reason=picked`). 리셋·STOP 이면 모두 푼다. 트레이 고무 매트(μ 1.0)로도 1.0 m/s 곡선에서 3.4 cm 밀렸다(737fee9 Play/Stop). 마찰로 설명이 안 되는 크기라 붙인다(재범 9/24 20:5x). 조인트 프림을 실행 중에 만들지 않는다. 흡착과 같은 텔레포트 추종이다 | `--no-tray-clip` |
 | `P3_DISPENSE_TIMEOUT_S`(`demo_v2.sh`, 어댑터 `dispense_timeout_s`) | **30** s | 계약 기본 2 | 어댑터가 Isaac 조제 응답을 기다리는 wall 시한이다. 10 에서 ord-0009 가 `not_ready` 로 3회 거부됐다. 30 은 #660(afc1135) 뒤 `tools/demo_v2.sh` 128행 기본값이다 | `P3_DISPENSE_TIMEOUT_S=<s>`. 병원(`P3_WORLD=hospital`)에만 붙는다 |
 | `--hospital-decor` | **켬** | 끔 | 바닥 안내선·자리 표시·충전 표시(#669). RC-3 은 M0609 셀 바닥(`0cfdb93`, 재범 9/25)을 더한다. 충돌체가 없어 라이다·접촉에 안 보인다 | `--no-hospital-decor` |
+| 병실 테이블 C1·C2(인자 없음, 병원이면 늘) | **세움** | — | 재범 규칙 9/25(병실 주문 → 그 방 테이블). 씬 USD 의 C1·C2 방 안에 테이블이 없어 스테이지가 실행 중에 세운다(작전 결정, USD 불변). 자산 `SM_SideTable_02a.usd` × scale 1.185·1.950·0.7, yaw 180(station_b 와 같다), 상자 1.088 × 0.823 m, 윗면 0.568 m. **고른 자리**: room_c1 중심 (24.50, 3.63), room_c2 중심 (24.50, −3.60) — 각 방 남쪽 벽 앞, 침상 줄 사이 빈 바닥. 지도상 비어 있고 테이블 zone 이 안 낀 경로에서 0.56 m 넘게 떨어진다(`sim/tests/test_hospital_nav.py`). prim `/World/RoomTables/room_c*`, 로그 `room_table …`. L3 미실행 | 재범이 좌표를 주면 `hospital_nav.ROOM_TABLE_CENTRE` 만 바꾸고 zones·routes 를 다시 만든다 |
 | `--traffic-dummies` | **2**(`HOSPITAL_TRAFFIC_DUMMIES`, RC-3) | 0 | 회피 장면(재범 9/25 00:2x, 안전판 v0.5.0). 합본 모양 가짜 AMR 이 로비·복도 고정 루프를 0.5 m/s 로 돌고 진짜 AMR 이 1.5 m 안이면 선다. 판정선이 실패하면 0 으로 되돌린다(작전 결정 규칙). L3 미실행 | `--traffic-dummies 0` |
 | `--pedestrians` | **2**(`HOSPITAL_PEDESTRIANS`, RC-3) | 0 | 회피 장면(재범 9/25). 로비(x 5.5)·병동 앞 복도(x 16.5) 왕복 선에 한 명씩, 0.8 m/s 로 멈추지 않는다. 충돌체가 있어 라이다·접촉 로그에 보인다(`63eeb29`). 판정선이 실패하면 0 으로 되돌린다. L3 미실행 | `--pedestrians 0` |
 
