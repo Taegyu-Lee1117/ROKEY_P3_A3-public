@@ -464,6 +464,7 @@ class ArmNode(Node):
         self._placement_standoff = float(self.get_parameter('placement_view_standoff_m').value)
         self._placement_slot_box = self._vector_parameter('placement_slot_box_m', 3)
         self._placement_cabinet_box = self._vector_parameter('placement_cabinet_box_m', 3)
+        self._stop_slots = placement.StopSlots()
         self._placement_timeout = float(self.get_parameter('placement_timeout_s').value)
         self._clearance_region = self.get_parameter('arm_clearance_region').value
         self._clearance_lane_frame = self.get_parameter('arm_clearance_lane_frame').value
@@ -1358,6 +1359,15 @@ class ArmNode(Node):
         place_target = self.frame_pose_in_base(place_frame)
         if place_target is None:
             return perm.OUTCOME_NOT_DETECTED, f'놓을 곳 TF 없음: {place_frame}'
+        # 한 정거장에 봉투 여럿(병실 묶음 → C 테이블)이면 칸을 프레임 x 로 비켜 겹치지 않게 놓는다(재범 9/25).
+        if getattr(self, '_stop_slots', None) is None:      # 시험 하네스는 __init__ 을 건너뛴다
+            self._stop_slots = placement.StopSlots()
+        slot = self._stop_slots.index_for(place_frame, goal.order_id, goal.target_slot >= 0)
+        if slot:
+            place_target = np.array(place_target, dtype=float)
+            place_target[:3, 3] += place_target[:3, 0] * placement.stop_slot_offset(slot)
+            self.get_logger().info(f'정거장 칸 {slot}: {goal.order_id} 를 {place_frame} x '
+                                   f'{placement.stop_slot_offset(slot):+.2f} m 에 놓는다')
 
         # 1. 검출. 여기부터가 파지 시도다(지표: 벨트 끝 픽 시도 → 상판 칸 안착).
         self._publish_feedback(goal_handle, 'detect')
