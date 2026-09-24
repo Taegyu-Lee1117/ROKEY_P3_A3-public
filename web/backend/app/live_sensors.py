@@ -46,11 +46,13 @@ CAMERAS: dict[str, CameraSpec] = {
                              None, None),   # 약통 판독은 WorldState.container_read 가 이미 받는다
 }
 
-#: sensor_msgs/Image encoding → (채널 수, BGR 로 바꾸는 cv2 코드 이름 또는 None)
+#: sensor_msgs/Image encoding → (채널 수, Pillow 모드, Pillow raw 디코더 모드).
+#: 인코딩은 Pillow 하나로 한다. requirements 에는 넣지 않는다(새 의존성 금지). 실물 PC 는 venv 가
+#: --system-site-packages 라 Ubuntu 의 python3-pil 을 쓴다. 없으면 `available()` 이 False 이고 기능이 꺼진다.
 ENCODINGS = {
-    "rgb8": (3, "COLOR_RGB2BGR"), "bgr8": (3, None),
-    "rgba8": (4, "COLOR_RGBA2BGR"), "bgra8": (4, "COLOR_BGRA2BGR"),
-    "mono8": (1, "COLOR_GRAY2BGR"),
+    "rgb8": (3, "RGB", "RGB"), "bgr8": (3, "RGB", "BGR"),
+    "rgba8": (4, "RGBA", "RGBA"), "bgra8": (4, "RGBA", "BGRA"),
+    "mono8": (1, "L", "L"),
 }
 
 
@@ -58,37 +60,49 @@ def topic_for(template: str, robot_id: str) -> str:
     return template.format(robot=robot_id)
 
 
-def frame_to_bgr(frame: dict[str, Any]):
-    """{data, width, height, encoding, step} → BGR ndarray. 모르는 encoding 이면 ValueError."""
-    import numpy as np
+def available() -> tuple[bool, str]:
+    """JPEG 인코더(Pillow)가 있는가. (있나, 없으면 이유)."""
+    try:
+        import PIL.Image  # noqa: F401
+    except ImportError as exc:
+        return False, f"Pillow 가 없다({exc}). python3-pil 을 설치하거나 venv 를 --system-site-packages 로 만든다"
+    return True, ""
+
+
+def check_frame(frame: dict[str, Any]) -> tuple[int, str, str]:
+    """프레임 모양 검사. (step, Pillow 모드, raw 모드). 모르는 encoding·맞지 않는 크기면 ValueError."""
     enc = frame["encoding"]
     if enc not in ENCODINGS:
         raise ValueError(f"encoding {enc!r} 는 지원하지 않는다")
-    channels, code = ENCODINGS[enc]
+    channels, mode, raw = ENCODINGS[enc]
     width, height, step = int(frame["width"]), int(frame["height"]), int(frame["step"])
-    buf = np.frombuffer(frame["data"], dtype=np.uint8)
-    if step < width * channels or buf.size < step * height:
+    if width <= 0 or height <= 0 or step < width * channels or len(frame["data"]) < step * height:
         raise ValueError("step·크기가 맞지 않는다")
-    rows = buf[: step * height].reshape(height, step)[:, : width * channels]
-    img = rows.reshape(height, width, channels) if channels > 1 else rows.reshape(height, width)
-    if code is None:
-        return img
-    import cv2
-    return cv2.cvtColor(img, getattr(cv2, code))
+    return step, mode, raw
+
+
+def frame_to_image(frame: dict[str, Any]):
+    """{data, width, height, encoding, step} → Pillow 이미지(RGB 또는 L). 모르는 encoding·크기면 ValueError."""
+    step, mode, raw = check_frame(frame)
+    from PIL import Image
+    width, height = int(frame["width"]), int(frame["height"])
+    data = frame["data"]
+    img = Image.frombuffer(mode, (width, height), bytes(data[: step * height]), "raw", raw, step, 1)
+    return img.convert("RGB") if mode == "RGBA" else img
 
 
 def encode_jpeg(frame: dict[str, Any], *, max_width: int = MAX_WIDTH, quality: int = JPEG_QUALITY) -> bytes:
     """프레임 한 장 → JPEG. 가로가 `max_width` 를 넘으면 비율대로 줄인다."""
-    import cv2
-    img = frame_to_bgr(frame)
-    height, width = img.shape[:2]
+    import io
+
+    from PIL import Image
+    img = frame_to_image(frame)
+    width, height = img.size
     if width > max_width:
-        img = cv2.resize(img, (max_width, max(1, round(height * max_width / width))),
-                         interpolation=cv2.INTER_AREA)
-    ok, out = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)])
-    if not ok:
-        raise ValueError("JPEG 인코딩 실패")
-    return out.tobytes()
+        img = img.resize((max_width, max(1, round(height * max_width / width))), Image.BILINEAR)
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=int(quality))
+    return out.getvalue()
 
 
 def scan_points(ranges, angle_min: float, angle_increment: float, range_min: float, range_max: float,
@@ -114,8 +128,9 @@ def scan_points(ranges, angle_min: float, angle_increment: float, range_min: flo
 class LiveSensors:
     """카메라 프레임·오버레이·시청자 수·스캔. 켜졌을 때만 만든다."""
 
-    def __init__(self, robot_id: str = "amr_1") -> None:
+    def __init__(self, robot_id: str = "amr_1", *, encoder=None) -> None:
         self.robot_id = robot_id
+        self._encode = encoder or encode_jpeg
         self._lock = threading.Lock()
         self._frames: dict[str, dict[str, Any]] = {}
         self._frame_seq: dict[str, int] = {}
@@ -200,7 +215,7 @@ class LiveSensors:
             return None
         if cached is not None and cached[0] == seq:
             return cached
-        entry = (seq, encode_jpeg(frame))  # 잠금 밖에서 — 인코딩 중에도 ROS 스레드가 막히지 않게
+        entry = (seq, self._encode(frame))  # 잠금 밖에서 — 인코딩 중에도 ROS 스레드가 막히지 않게
         with self._lock:
             self._jpeg[name] = entry
         return entry

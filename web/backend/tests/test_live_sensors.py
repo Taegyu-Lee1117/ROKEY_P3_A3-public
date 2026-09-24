@@ -1,6 +1,8 @@
-"""카메라 MJPEG·라이다 스캔 실시간 표시(api.md §1.8). ROS 없이 돈다.
+"""카메라 MJPEG·라이다 스캔 실시간 표시(api.md §1.8). ROS·Pillow 없이 돈다.
 
 기본은 꺼짐이고, 켜도 카메라는 보는 사람이 있을 때만 받는다 — 촬영 때만 켜서 rtf 에 손대지 않기 위해서다.
+JPEG 인코더(Pillow)는 CI 환경에 없다(새 의존성 금지). 여기서는 가짜 인코더를 끼운다.
+실제 인코딩과 rclpy 배선은 `test_live_sensors_ros.py`(ros 마커)가 본다.
 """
 
 from __future__ import annotations
@@ -9,7 +11,6 @@ import math
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
-import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -20,11 +21,25 @@ from app.ros_spec import apply_update
 from app.state import WorldState
 
 NOW = datetime(2026, 9, 25, 3, 0, 0, tzinfo=timezone.utc)
+JPEG_HEAD = b"\xff\xd8"
+
+
+def fake_encoder(frame):
+    """인코더 자리. 프레임 모양만 검사하고 표식 바이트를 돌려준다."""
+    L.check_frame(frame)
+    return JPEG_HEAD + bytes([frame["data"][0]])
+
+
+@pytest.fixture(autouse=True)
+def no_pillow(monkeypatch):
+    """CI 와 같게: 앱이 만드는 LiveSensors 도 가짜 인코더를 쓰고, 인코더는 있다고 본다."""
+    monkeypatch.setattr(L, "encode_jpeg", fake_encoder)
+    monkeypatch.setattr(L, "available", lambda: (True, ""))
 
 
 def frame(width=1280, height=800, encoding="rgb8", channels=3, value=100):
-    img = np.full((height, width, channels), value, dtype=np.uint8)
-    return {"data": img.tobytes(), "width": width, "height": height, "encoding": encoding,
+    return {"data": bytes([value]) * (width * height * channels), "width": width, "height": height,
+            "encoding": encoding,
             "step": width * channels, "stamp": 1.0}
 
 
@@ -45,26 +60,24 @@ def test_scan_points_move_into_the_map_with_the_scan_pose():
 
 # ── 프레임 ───────────────────────────────────────────────────────────────
 
-def test_a_large_frame_is_shrunk_to_the_width_limit_and_encoded_as_jpeg():
-    import cv2
-    data = L.encode_jpeg(frame())
-    assert data[:2] == b"\xff\xd8"
-    img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
-    assert img.shape[1] == L.MAX_WIDTH and img.shape[0] == 400
+def test_supported_encodings_pass_the_shape_check():
+    for encoding, channels in (("rgb8", 3), ("bgr8", 3), ("rgba8", 4), ("bgra8", 4), ("mono8", 1)):
+        assert L.check_frame(frame(8, 4, encoding, channels))[0] == 8 * channels
 
 
-@pytest.mark.parametrize("encoding,channels", [("bgr8", 3), ("rgba8", 4), ("mono8", 1)])
-def test_supported_encodings_decode(encoding, channels):
-    assert L.encode_jpeg(frame(64, 48, encoding, channels))[:2] == b"\xff\xd8"
+def test_a_padded_row_step_passes_and_a_short_step_does_not():
+    assert L.check_frame({"data": b"\x00" * 40, "width": 8, "height": 4, "encoding": "mono8", "step": 10})[0] == 10
+    with pytest.raises(ValueError):
+        L.check_frame({"data": b"\x00" * 40, "width": 8, "height": 4, "encoding": "rgb8", "step": 10})
 
 
 def test_an_unknown_encoding_or_short_buffer_is_refused():
     with pytest.raises(ValueError):
-        L.frame_to_bgr(frame(8, 8, "16UC1", 2))
+        L.check_frame(frame(8, 8, "16UC1", 2))
     short = frame(8, 8)
     short["data"] = short["data"][:10]
     with pytest.raises(ValueError):
-        L.frame_to_bgr(short)
+        L.check_frame(short)
 
 
 def test_frames_are_only_kept_while_someone_watches_and_at_most_5_fps():
@@ -89,13 +102,16 @@ def test_viewers_are_capped_per_camera():
 
 
 def test_a_frame_is_encoded_once_and_shared():
-    live = L.LiveSensors()
+    calls = []
+    live = L.LiveSensors(encoder=lambda f: calls.append(1) or fake_encoder(f))
     live.acquire("amr_hand")
     live.note_frame("amr_hand", frame(), NOW, 0.0)
     first = live.jpeg("amr_hand")
     assert live.jpeg("amr_hand") is first                 # 같은 프레임이면 다시 인코딩하지 않는다
+    assert len(calls) == 1
     live.note_frame("amr_hand", frame(value=200), NOW, 1.0)
-    assert live.jpeg("amr_hand")[0] == first[0] + 1
+    assert live.jpeg("amr_hand") == (first[0] + 1, JPEG_HEAD + b"\xc8")
+    assert len(calls) == 2
 
 
 def test_the_camera_list_carries_text_overlays():
@@ -156,9 +172,17 @@ def test_frame_jpg_returns_the_latest_frame_and_limits_viewers():
     live.note_frame("amr_hand", frame(), NOW, 0.0)
     res = client.get("/api/cameras/amr_hand/frame.jpg")
     assert res.status_code == 200 and res.headers["content-type"] == "image/jpeg"
-    assert res.content[:2] == b"\xff\xd8"
+    assert res.content == JPEG_HEAD + b"d"                        # 가짜 인코더: 첫 바이트 100
     assert live.wanted_images() == {"amr_hand"}                  # 한 장 요청은 제 자리를 돌려놓았다
     live.acquire("amr_hand"), live.acquire("amr_hand")
     assert client.get("/api/cameras/amr_hand/stream").status_code == 429
     res = client.get("/api/cameras/front/stream")
     assert res.status_code == 404 and res.json()["error"]["code"] == "unknown_camera"
+
+
+def test_live_sensors_turn_themselves_off_without_an_encoder(monkeypatch, capsys):
+    monkeypatch.setattr(L, "available", lambda: (False, "Pillow 가 없다"))
+    app = create_app(mock=True, autostart=False, live=True)
+    assert app.state.world.live is None
+    assert "--live-sensors 를 끈다: Pillow 가 없다" in capsys.readouterr().out
+    assert TestClient(app).get("/api/cameras").json()["enabled"] is False

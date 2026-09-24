@@ -318,7 +318,13 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
     faults = faults or Faults()
     state.mock_faults = faults.active
     # 카메라·스캔 실시간(api.md §1.8). 기본 꺼짐 — 끄면 이 객체가 없고 구독도 0 이다.
-    state.live = live_sensors.LiveSensors(robot_id) if live else None
+    state.live = None
+    if live:
+        ok, why = live_sensors.available()
+        if ok:
+            state.live = live_sensors.LiveSensors(robot_id)
+        else:
+            print(f"** --live-sensors 를 끈다: {why} **")
     hub = Hub(state)
 
     # 평면도 — `--map-file` 을 준 실행(병원 월드)에서만 켠다. 안 주면 /api/map 은 404 이고
@@ -721,16 +727,16 @@ async def _mock_live(state: WorldState, robot_id: str, on_change) -> None:
     """mock + --live-sensors: 합성 프레임(보는 사람이 있을 때만)과 원형 스캔을 낸다. 화면 개발용이다."""
     import time
 
-    import numpy as np
+    width, height = 640, 360
     tick = 0
     while True:
         wall = datetime.now(timezone.utc)
         for name in state.live.wanted_images():
-            img = np.zeros((360, 640, 3), dtype=np.uint8)
-            img[:, :, 1] = np.linspace(40, 200, 640, dtype=np.uint8)[None, :]
-            img[:, :, 2] = (tick * 8) % 256
-            state.live.note_frame(name, {"data": img.tobytes(), "width": 640, "height": 360,
-                                         "encoding": "bgr8", "step": 640 * 3, "stamp": tick * 0.2},
+            # 가로로 초록이 짙어지고 틱마다 빨강이 바뀐다(bgr8). 움직이는 것이 보이면 된다.
+            red = (tick * 8) % 256
+            row = b"".join(bytes((0, 40 + 160 * x // (width - 1), red)) for x in range(width))
+            state.live.note_frame(name, {"data": row * height, "width": width, "height": height,
+                                         "encoding": "bgr8", "step": width * 3, "stamp": tick * 0.2},
                                   wall, time.monotonic())
         if tick % round(live_sensors.SCAN_PERIOD_S * live_sensors.STREAM_FPS) == 0:
             robot = state.robots.get(robot_id)
