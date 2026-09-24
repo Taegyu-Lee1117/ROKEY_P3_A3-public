@@ -15,7 +15,11 @@
    CPU 일을 master02 로 넘겨도 GPU 의 물리·렌더는 master01 에 남는다.
 3. N=4·N=2 는 단일 PC 기준(render_every 1)과 설정이 달라 차이를 다중 PC 효과로 읽지 않는다. 다중 PC N=4 는 0.509, N=2 는 0.603 이다.
    골든(render_every 2)의 단일 PC N=4·N=2 회차가 master01 에 아직 없다.
-4. master02 쪽에서 `pouch_detector` 와 `stub_detector` 가 함께 돌았다. 각각 CPU 중앙값 약 45% 다. 하나만 돌아야 하는지는 비전·시뮬통합 확인 사항이다.
+4. master02 에서 `pouch_detector` 실행 파일과 `stub_detector` 가 함께 돌았다. 각각 CPU 중앙값 약 45% 다. 중복이 아니다.
+   그 실행 파일의 노드 이름은 `m0609_detector` 다. M0609 손 카메라로 약통 QR 을 확인한다(`effective_detector=none`).
+   병원 월드는 `P3_CONTAINER_QR=1` 이 기본이라 이 노드가 뜬다(`demo_v2.sh:162·423`). stack 로그로 확인했다.
+   골든 단일 PC 회차57·59 에서도 같이 떴다. 이 노드는 보충이 없을 때도 모든 프레임에서 QR 판독을 돈다(`pouch_detector_node.py` `_on_image`).
+   판독을 보충 전 확인 구간으로 줄이는 것은 campaign 1 뒤의 1변수 후보다.
 
 ## 비교 방법 (결과 전에 고정)
 
@@ -98,6 +102,6 @@ master02 는 9/24 오후까지 관제 Chrome 창이 60개 남아 있었다. 15�
 
 ## 무엇이 다른 PC 로 넘어가고 무엇이 stage GPU 에 남는가
 
-- **넘어간 것:** 팔(UR5 약 20%·M0609 약 10%), Nav2(약 8%), 오케스트레이터(약 7%), fleet(약 25%), 두 검출기(각 약 45%)의 CPU. master02 load 는 3.4-4.1 로 낮다.
+- **넘어간 것:** 팔(UR5 약 20%·M0609 약 10%), Nav2(약 8%), 오케스트레이터(약 7%), fleet(약 25%), stub_detector·m0609_detector(각 약 45%)의 CPU. master02 load 는 3.4-4.1 로 낮다.
 - **남은 것:** 물리·렌더·Kit 틀·ROS 브리지. stage Isaac %CPU 는 744-772 다. GPU 는 N=4 에서 80 W 상한에 붙는다.
 - stage 한 틱의 시간은 GPU 와 Isaac 자체 CPU 가 정한다. 그래서 스택 CPU 를 덜어도 rtf 가 그대로다. 결정 ⑤(단일 PC 유지)를 바꿀 근거는 없다.
