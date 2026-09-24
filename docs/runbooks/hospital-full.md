@@ -249,7 +249,7 @@ rtf 는 **같은 장비끼리만** 비교한다. 켬/끔 같은 한 변수 비�
 
 ## 3.3 바닥 표시(데코)
 
-병원 preset 은 바닥에 유도선·정차 칸·글자 판을 칠한다(재범 9/24, `p3sim/hospital_decor.py`). 끄려면
+병원 preset 은 바닥에 유도선을 칠한다. 정차 칸을 칠한다. 글자 판을 칠한다(재범 9/24, `p3sim/hospital_decor.py`). 끄려면
 `P3_STAGE_ARGS=--no-hospital-decor`. 기동에 이 줄이 나온다.
 
     hospital_decor strips=17 labels=16 skipped=0 merged=['dock_1<load', 'bed_b6<bed_b3'] meshes=2 materials=2 …
@@ -260,7 +260,7 @@ rtf 는 **같은 장비끼리만** 비교한다. 켬/끔 같은 한 변수 비�
 | 정차 칸 | 적재·도크 넷·간호사실·침상 열(몸체 크기 + 5 cm) | 노랑 |
 | 글자 판 | 칸마다 이름. 아틀라스 `sim/assets/decor/labels.png` 한 장 | 노랑 바탕·검은 글자 |
 
-지키는 것(최적화 예산 9/24: rtf −0.02·기동 +3 s·VRAM +0.3 GB 이내):
+지키는 것(최적화 예산 9/24). rtf 는 −0.02 이내다. 기동은 +3 s 이내다. VRAM 은 +0.3 GB 이내다.
 
 - **전부 바닥 1.5 mm 안이다.** RTX 라이다는 시각 메시도 본다. 세운 소품은 #620 으로 살아난 장애물 층에
   가짜 장애물로 찍힌다.
