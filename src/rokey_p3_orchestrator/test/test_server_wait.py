@@ -204,9 +204,14 @@ class _ServiceClient:
 
 class _Fsm:
     config = fsm.TripConfig()
+    state = fsm.IDLE
 
     def __init__(self):
         self.results = []
+
+    def stops_left(self):
+        """진짜 FSM 과 같은 이름·모양. 이 가짜가 실물보다 적게 가지고 있어서 #604 CI 가 났다."""
+        return 0
 
     def result(self, name, outcome, detail=None, token=None):
         self.results.append((name, outcome, dict(detail or {})))
@@ -227,7 +232,7 @@ def node(orch, monkeypatch):
     monkeypatch.setattr(orch, 'time', types.SimpleNamespace(monotonic=lambda: clock['now']))
     borrowed = ('_run', '_send_goal', '_build_goal', '_cancel', '_call', '_feed', '_hold', '_server_ready',
                 '_flush_waiting', '_finish_unsent_cancels', '_on_feedback', '_on_goal_response', '_on_service',
-                '_abandon_undrained', '_wait_limit')
+                '_abandon_undrained', '_wait_limit', '_log_refill_overlap')
     harness_type = type('Harness', (), {name: getattr(orch.OrchestratorNode, name) for name in borrowed})
     harness = harness_type()
     harness._lock = threading.RLock()
