@@ -452,6 +452,33 @@ def build_arm_base_frame(stage, root, log=print):
     return (path, origin)
 
 
+#: 트레이 면의 마찰(고무 매트). 봉투(20 g)가 PhysX 기본 마찰 0.5 위에서 회전·넘김 때 밀렸다 — RC-1 회차55·56
+#: 칸 이탈 11–13 cm, 회전 반감(aedc735) 회차57 에서도 최대 8.2 cm(칸 한도 9 cm). 고른 값이다.
+#: 결합은 max — 봉투 쪽 재질(기본)과 상관없이 트레이 값이 쓰인다.
+TRAY_GRIP = {"static": 1.0, "dynamic": 0.9, "restitution": 0.0, "combine": "max"}
+
+
+def bind_tray_grip(stage, prim, material_path, grip=TRAY_GRIP):
+    """트레이 충돌체에 마찰 재질을 붙인다(physics purpose). 같은 경로면 재질은 한 번만 만든다."""
+    from pxr import Sdf, UsdPhysics, UsdShade
+
+    material_prim = stage.GetPrimAtPath(material_path)
+    if not material_prim.IsValid():
+        material = UsdShade.Material.Define(stage, material_path)
+        physics = UsdPhysics.MaterialAPI.Apply(material.GetPrim())
+        physics.CreateStaticFrictionAttr(float(grip["static"]))
+        physics.CreateDynamicFrictionAttr(float(grip["dynamic"]))
+        physics.CreateRestitutionAttr(float(grip["restitution"]))
+        # PhysxSchema 는 Isaac 에만 있다(usd-core 에 없다). 스키마 이름과 속성을 직접 써서 둘 다 같게 만든다.
+        material_prim = material.GetPrim()
+        material_prim.AddAppliedSchema("PhysxMaterialAPI")
+        material_prim.CreateAttribute("physxMaterial:frictionCombineMode", Sdf.ValueTypeNames.Token).Set(
+            grip["combine"])
+    UsdShade.MaterialBindingAPI.Apply(prim).Bind(
+        UsdShade.Material(material_prim), bindingStrength=UsdShade.Tokens.weakerThanDescendants,
+        materialPurpose="physics")
+
+
 def build_tray_on_base(stage, root, layout_module, log=print):
     """상판 다섯 칸 대신 **통짜 트레이 하나**를 `base_link` 의 자식 충돌체로 얹는다.
     반환 (칸 중심들, 트레이 프림 경로, 프레임 경로들).
@@ -484,6 +511,7 @@ def build_tray_on_base(stage, root, layout_module, log=print):
         cube.CreateDisplayColorAttr([tuple(box.color)])
         if box.kind == "fixed":
             UsdPhysics.CollisionAPI.Apply(cube.GetPrim())
+            bind_tray_grip(stage, cube.GetPrim(), f"{tray_root}/GripMaterial")
     # 자리마다 프레임 프림. 이름은 `deck_slot_N` 그대로다 — 트레이로 바뀐 것은 **형상**이지 계약이 아니다.
     # 원점은 결정 23 그대로 "봉투가 놓이는 면" = 트레이 **바닥 윗면**의 그 자리 중심이다.
     frames = []
