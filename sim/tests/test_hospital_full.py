@@ -136,6 +136,18 @@ class PresetArgumentTests(unittest.TestCase):
         self.assertTrue(any("--scene v2" in p for p in STAGE.validate(args)))
 
 
+class TrayDriftLogTests(unittest.TestCase):
+    """RC-1 회차55·56: 트레이 봉투가 언제 밀렸는지 가르는 진단 줄 — 움직이는 중에도 찍는다(동작 불변)."""
+
+    def test_the_sensor_logs_tray_drift_before_the_still_check(self):
+        source = (ROOT / "sim" / "standalone" / "pharmacy_stage.py").read_text()
+        body = source.split("def pouch_detections():", 1)[1].split("def pouches_payload", 1)[0]
+        drift = body.index("log_tray_drift(order_id, obj, world, slots, speed)")
+        still = body.index("if not on_deck and speed is not None and speed > sensorlib.POUCH_STILL_SPEED:")
+        self.assertLess(drift, still)
+        self.assertIn('log(f"tray drift order_id={order_id} offset_xy=', source)
+
+
 class HospitalPouchPoolTests(unittest.TestCase):
     """9/24 10건(50b658a): 풀 8 에 주문 10 — ord-0009·0010 배출이 pool_exhausted 로 거부됐다."""
 
