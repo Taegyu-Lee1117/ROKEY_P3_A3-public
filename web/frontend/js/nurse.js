@@ -173,6 +173,14 @@ function rememberTrip(snap) {
   }
 }
 
+/** 트립이 병상에 도착했는가(도착·전달·복귀). 서버 stage(§1.7) 가 있으면 그것, 없으면 phase 묶음. */
+function tripArrived(t) {
+  if (!t) return false;
+  const g = store.state.snapshot && store.state.snapshot.stage;
+  if (g && typeof g.index === 'number') return g.index >= 5;
+  return nurseStep(t) >= 2;
+}
+
 /** 환자 확인(인식표 인증) 결과 — 이번 epoch 의 AUTH_OK·AUTH_FAIL 중 마지막 것. 주문으로 맞추고,
  *  주문 칸이 빈 인증(묶음 정거장, api.md §6)은 그 요청의 주문이 하나일 때만 그 주문 것으로 본다. 그 밖은 모른다(칩 없음).
  *  결과: 'ok' | 'fail' | null */
@@ -433,6 +441,8 @@ function renderAlerts(alarms) {
     // "곧 도착" 은 그 트립이 도는 동안만 뜻이 있다. 알람은 epoch 이 바뀔 때까지 남으므로(api.md §6)
     // 트립이 끝났거나 다른 트립이면 간호사에게 보이지 않는다. 개발자 화면에는 그대로 남는다.
     if (a.kind === 'URGENT_ARRIVING' && !(liveTrip && a.requestId && a.requestId === liveTrip.requestId)) continue;
+    // 도착한 뒤에는 "곧 도착" 이 아니다. 회차46(66450ae) 녹화에서 복귀 중에도 떠 있었다(알람은 epoch 끝까지 남는다).
+    if (a.kind === 'URGENT_ARRIVING' && tripArrived(liveTrip)) continue;
     shown.push({ a, say });
   }
   // 급한 것부터: 긴급 도착 > 실패·중단 > 나머지
