@@ -1,6 +1,6 @@
 # 예외 → 종료 상태 표 v1 (as-built)
 
-상태: **현황 기록 (9/25)**. 코드 main `874b0a3` 를 읽어 적었다. 새 설계가 아니다. 코드와 이 표가 다르면 코드가 맞고 이 표를 고친다.
+상태: **현황 기록 (9/25)**. 코드 main `874b0a3` 를 읽어 적었다. 새 설계가 아니다. 코드와 이 표가 다르면 코드가 맞다. 이 표를 고친다.
 
 [계약 v1](delivery-contract-v1.md) 12행·7절 끝, [`OrderStatus.msg`](../../src/rokey_p3_interfaces/msg/OrderStatus.msg) `reason`, [`PickPouch.action`](../../src/rokey_p3_interfaces/action/PickPouch.action) `outcome` 이 가리키는 "예외 문서"가 이 파일이다.
 상태별 전이는 [ADR 0001](../adr/0001-orchestrator-trip-fsm.md)에 있다. 이 문서는 조건마다 끝을 한 표로 모은다. 계약 [5절](delivery-contract-v1.md#5-인터락)의 `HOLD_RETURN`·`redock_*`(도크 복귀 우선)도 이 표에 들어 있다.
@@ -11,8 +11,8 @@
 - **종료 상태**는 `OrderStatus` 의 네 가지(`DELIVERED`·`HOLD_RETURN`·`ABORT`·`TIMEOUT`)다. `SUCCESS` 는 evaluator 관측이라 오케스트레이터가 내지 않는다.
 - 주문 하나를 닫을 때마다 `OrderState(state, reason)` 와 `ORDER_DONE` 이 함께 나간다(1210).
 - **`_close_all` 변환**(1226): `HOLD_RETURN` 으로 닫으려 해도 봉투가 아직 상판에 없는 주문(`ACCEPTED`·`DISPENSED`)은 `ABORT` 가 된다. reason 은 같다. 표에서 "실은 주문 `HOLD_RETURN` / 나머지 `ABORT`" 로 적은 줄이 이것이다.
-- **재시도 횟수**(`TripConfig`, 158–162): `GoToZone` 거부 2회까지(5 s 간격), `Dispense` 호출 3회(2 s 간격), `PickPouch` 2회, `ScanTag` 2회. "N회째"는 이 한도에 닿은 때다.
-- **시한**(`TripConfig`, 152–163, 모두 sim s): `GoToZone` 120(load·dock)·180(병동), `PickPouch` 60, `ScanTag` 30, 벨트 20, 트립 600. 액션 시한이 지나면 FSM 이 goal 을 cancel 하고 outcome `timeout` 으로 처리한다(475–478). 그 goal 의 늦은 결과는 token 으로 버린다(542–548).
+- **재시도 횟수**(`TripConfig`, 158–162): `GoToZone` 거부는 2회까지다. 간격은 5 s 다. `Dispense` 호출은 3회다. 간격은 2 s 다. `PickPouch` 는 2회다. `ScanTag` 는 2회다. "N회째"는 이 한도에 닿은 때다.
+- **시한**(`TripConfig`, 152–163, 모두 sim s): `GoToZone` 120(load·dock)·180(병동), `PickPouch` 60, `ScanTag` 30, 벨트 20, 트립 600. 액션 시한이 지나면 FSM 이 goal 을 cancel 한다. 그 goal 은 outcome `timeout` 으로 처리한다(475–478). 그 goal 의 늦은 결과는 token 으로 버린다(542–548).
 
 ## 2. 재배차
 
@@ -99,7 +99,7 @@
 ### 3.6 알려진 모호함 (코드 그대로)
 
 - `goto_timeout`·`goto_rejected` 는 적재 이동(`DISPATCHING`, `ABORT`)과 출발(`DEPARTING`, 실은 주문 `HOLD_RETURN`) 둘 다에서 나온다. reason 만으로 어느 쪽인지 모른다. 종료 상태와 이벤트 순서(`LOAD_DONE` 앞뒤)로 가른다.
-- PickPouch reason `timeout` 은 세 곳에서 온다. FSM 시한 60 s, 팔이 보낸 `timeout`, 그리고 결과가 SUCCEEDED 가 아니거나 outcome 이 비고 `success=false` 인 경우다(`orchestrator_node.py:852–856`). reason 만으로는 가를 수 없다.
+- PickPouch reason `timeout` 은 세 곳에서 온다. 하나는 FSM 시한 60 s 다. 하나는 팔이 보낸 `timeout` 이다. 하나는 결과가 SUCCEEDED 가 아니거나 outcome 이 비고 `success=false` 인 경우다(`orchestrator_node.py:852–856`). reason 만으로는 가를 수 없다.
 - 팔이 보낸 모르는 outcome(계약 11.4 의 `placement_unconfirmed`·`cancelled` 등)은 `dropped` 가 아니므로 1회 재시도한 뒤 그 문자열 그대로 닫힌다.
 
 ## 4. 소비자 대조 (코드 수정 없음)
