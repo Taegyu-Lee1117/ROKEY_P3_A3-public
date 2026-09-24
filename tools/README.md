@@ -147,6 +147,7 @@ python3 tools/boot_check.py --stage-log <stage 로그> --record <녹화 파일>
 
 ```bash
 python3 tools/record_qa.py --record <녹화 파일> --wall-s <녹화를 켜 둔 벽시계 s>
+python3 tools/record_qa.py --record <녹화 파일> --started <시작 시각> [--ended <닫은 시각>]   # epoch·날짜 포함 ISO·HH:MM:SS, 자정 넘김도 맞다
 ```
 
 한 줄 `record_qa: fps=.. frames=.. dur=.. wall=.. drop=.. corrupt=.. disk=.. — OK|녹화 결손(<이유>)` 를 찍는다. 녹화 파일 옆 `SUMMARY.txt` 에 덧붙인다.

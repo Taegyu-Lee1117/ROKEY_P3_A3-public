@@ -44,6 +44,22 @@ class Judge(unittest.TestCase):
         self.assertTrue(any('벽시계' in r for r in reasons))
 
 
+class Wall(unittest.TestCase):
+    def test_midnight_crossing_with_clock_only(self):
+        """마클2 9/25 다중 PC 10건: 23:59 께 시작해 01:02 께 닫았다. 3789 s 여야 한다(음수가 아니라)."""
+        self.assertEqual(3789.0, Q.wall_between('23:59:30', '01:02:39'))
+
+    def test_dated_and_epoch_forms(self):
+        self.assertEqual(3789.0, Q.wall_between('2026-09-24T23:59:30', '2026-09-25T01:02:39'))
+        self.assertEqual(3789.0, Q.wall_between('1727222370', '1727226159'))
+
+    def test_negative_wall_is_an_argument_error_not_a_loss(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()), \
+                self.assertRaises(SystemExit) as caught:
+            Q.main(['--record', f'{tmp}/none.mkv', '--wall-s', '-82611'])
+        self.assertEqual(2, caught.exception.code)
+
+
 class Main(unittest.TestCase):
     def run_main(self, argv):
         out = io.StringIO()
