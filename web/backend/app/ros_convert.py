@@ -13,6 +13,7 @@
     DispenserStatus   header, slots, paused_item_ids, queue_length, belt_occupied
     DispenserSlot     item_id, slot, lot_id, expiry, count, active
     BeltState         header, occupied, at_end, order_id
+    TagRead           header, kind, tag_id, status
     DeliveryRequest   header, request_id, mode, destination_id, orders
     Order             order_id, patient_id, item_id
 
@@ -127,6 +128,21 @@ def belt_state_to_dict(msg: Any) -> dict[str, Any]:
         "order_id": _text(msg, "order_id"),
         "stamp": header_stamp(msg),
     }
+
+
+def tag_read_to_dict(msg: Any) -> dict[str, Any]:
+    """`TagRead` — 손 카메라 QR 판독 한 건. 종류(`kind`)는 거르지 않는다 — 상태가 고른다."""
+    return {
+        "kind": _int(msg, "kind"),
+        "tag_id": _text(msg, "tag_id"),
+        "status": _int(msg, "status"),
+        "stamp": header_stamp(msg),
+    }
+
+
+def string_data(msg: Any) -> str:
+    """`std_msgs/String` → str."""
+    return _text(msg, "data")
 
 
 def cabinet_observation_to_dict(msg: Any) -> dict[str, Any]:

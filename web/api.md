@@ -213,6 +213,13 @@ Deliver goal 거부 {request_id or "-"}: {reason}
     "paused_item_ids": ["drug-ibu"],
     "refilling": true,
     "refilling_item_ids": ["drug-ibu"],
+    "refill_targets": [
+      { "item_id": "drug-ibu", "slot_name": "A", "kind": "cylinder", "target": "round" }
+    ],
+    "container_read": {
+      "tag_id": "cn-0007", "status": "ok", "stamp": 52.1,
+      "wall": "2026-09-17T08:10:39.000Z", "age_wall_s": 3.2
+    },
     "last_refill": {
       "stamp": 54.5,
       "parsed": true,
@@ -264,7 +271,7 @@ Deliver goal 거부 {request_id or "-"}: {reason}
   "stage": { "key": "deliver", "label": "배송", "index": 4, "phase": "moving", "refill_item_ids": [] },
   "robots": [
     { "robot_id": "amr_1", "x": 12.41, "y": 6.93, "yaw": 0.02, "frame": "map",
-      "age_wall_s": 0.12, "stale": false, "source": "tf", "goal_zone": null }
+      "age_wall_s": 0.12, "stale": false, "source": "tf", "goal_zone": null, "docked": false }
   ],
   "cabinet": {
     "order_id": "ord-12",
@@ -491,7 +498,8 @@ AMR 이 늘 수 있어 배열이고 `robot_id` 순이다. 아직 자세를 못 �
 | `frame` | 늘 `"map"` |
 | `age_wall_s`, `stale` | 마지막으로 받은 뒤의 wall 초. `1.0 s` 를 넘으면 `stale`(signals 와 같다, §1.1) |
 | `source` | `"tf"` = 실물에서 TF `map → <robot>/base_link` 를 5 Hz 로 조회한 것. `"mock"` = 아래 |
-| `goal_zone` | 늘 `null` 이다. `GoToZone` 목표는 밖에서 안 보인다. 이벤트에도 안 실린다. 목적지는 `trip.destination_id` 다. 단계로 짐작하지 않는다 |
+| `goal_zone` | 늘 `null` 이다. `GoToZone` 목표는 밖에서 안 보인다. 이벤트에도 안 실린다. 목적지는 `trip.destination_id` 다. 단계로 짐작하지 않는다. 복귀 도크 zone 도 이벤트에 없다 |
+| `docked` | `true` \| `false` \| `null`. 이 epoch 에서 그 AMR(`robot_id`)의 **마지막** 이벤트가 `DOCKED`·`RESET_DONE` 이면 `true`, 다른 이벤트면 `false`, 그 AMR 의 이벤트가 없으면 `null`(모름). 뜻은 "도크에 닿은 뒤 다음 트립이 시작되기 전"이다. 다음 트립의 `REQUEST_ACCEPTED` 에서 `false` 가 된다. `DOCKED` 없이 끝난 트립(복귀 실패)은 `false` 로 남는다 — orchestrator 가 다음 트립을 재도킹부터 하는 것과 같은 뜻이다. `/<robot>/base/docked`(`DockingState`)는 fleet 의 opt-in(`publish_docking_state`)이 기본 꺼짐이라 쓰지 않는다 |
 
 - `map → <robot>/odom` 은 AMCL 또는 시뮬의 `dock_origin_tf` 가 낸다. `odom → base_link` 는 base_driver 가 낸다(계약 3절). TF 가 끊기면 마지막 자세가 남는다. `stale` 이 된다. 화면은 stale 자세를 흐리게 그리는 편이 좋다.
 - **mock**: fixture 에 자세가 없다. 평면도가 켜져 있으면 AMR 을 zones 의 `dock_1` 자리에 **세워 둔다**
@@ -798,9 +806,11 @@ GET /api/logs?level=warn&limit=100
 | `/amr_1/gripper/holding` | `std_msgs/Bool` | heartbeat |
 | `/m0609/arm/at_home` | `std_msgs/Bool` | heartbeat |
 | `/evaluator/cabinet` | `CabinetObservation` | depth 50 (선택) |
+| `/m0609/shelf/inventory` | `std_msgs/String`(장면 v2 JSON) | transient_local, depth 1. 약 → 약통 종류만 읽는다(§6.1 `refill_targets`) |
+| `/m0609/hand_camera/tag_reads` | `TagRead` | reliable, depth 10. 약통(`KIND_CONTAINER`) 판독만 쓴다(§6.1 `container_read`) |
 | `/tf`, `/tf_static` | TF — `map → amr_1/base_link` 조회(5 Hz) | `--map-file` 을 줄 때만 (§1.6) |
 
-`status_monitor` 가 지금 쓰는 것과 같다. 새 msg/srv 는 만들지 않는다.
+`status_monitor` 가 지금 쓰는 것과 같다(아래 두 m0609 토픽은 웹만 더 본다). 새 msg/srv 는 만들지 않는다.
 
 ### 6.1 서버가 파생하는 조제기 필드
 
@@ -811,10 +821,40 @@ GET /api/logs?level=warn&limit=100
 | `dispenser.paused` | `paused_item_ids` 가 비지 않으면 `true` |
 | `dispenser.refilling` | 열린 `REFILL_REQUESTED` 가 있으면 `true`. 각 `REFILL_DONE` 은 가장 이른 열린 요청만 닫는다. **이벤트 이름만으로 판정** |
 | `dispenser.refilling_item_ids` | 보충 중이면 그 시점의 `paused_item_ids`, 아니면 `[]` |
+| `dispenser.refill_targets` | 보충 **중** 대상. `refilling_item_ids` 와 같은 순서의 배열(아래 표) |
+| `dispenser.container_read` | M0609 손 카메라의 마지막 약통 QR 판독(아래 표). 없으면 `null` |
 
-둘 다 **`detail` 을 읽지 않는다.** `detail` 은 자유 문자열이고 구조 파싱 대상이 아니다 —
+`refilling`·`refilling_item_ids` 는 **`detail` 을 읽지 않는다.** `detail` 은 자유 문자열이고 구조 파싱 대상이 아니다 —
 유일한 예외는 `REQUEST_ACCEPTED` 의 #104 JSON 하나뿐이다(§1.3).
 리셋으로 epoch 이 바뀌면 `refilling` 은 자동으로 풀린다(이벤트를 epoch 으로 거르기 때문).
+
+#### `dispenser.refill_targets[]` — 보충 중에 무엇을 어디로
+
+`REFILL_REQUESTED` 에는 대상이 없다(detail 이 빈다). 보충 goal(`Refill`)도 밖에서 안 보인다.
+그래서 서버가 조제기 상태와 선반 JSON 으로 만든다. 끝난 뒤의 실제 값은 `last_refill` 이다.
+
+| 필드 | 뜻 |
+|---|---|
+| `item_id` | 보충 중인 약(`refilling_item_ids` 의 한 칸) |
+| `slot_name` | `"A"` \| `"B"` \| `null`. 그 약의 빈 슬롯(`count == 0`) 중 A 먼저 — orchestrator `refill_planner.target_slot` 과 같은 규칙이다. 빈 슬롯이 없으면 `null` |
+| `kind` | `cylinder` \| `module` \| `null`. `/m0609/shelf/inventory` 의 `items` 표, 없으면 칸(`cells[].item`·`type`)에서. 선반 JSON 을 못 받았으면(v1 장면·스텁) `null` |
+| `target` | `round` \| `module` \| `null`. `kind` 에서 정한다(cylinder → round, module → module — 팔의 장면 v2 와 같은 짝) |
+
+#### `dispenser.container_read` — 약통 QR 판독
+
+`/m0609/hand_camera/tag_reads` 의 `KIND_CONTAINER` 마지막 한 건이다. 팔의 약통 확인(`container_check`,
+`tools/demo_v2.sh` 의 `P3_CONTAINER_QR=1`)을 켠 기동에서만 온다. 기본 기동에서는 늘 `null` 이다.
+리셋(`RESET_BEGIN`)에서 `null` 로 돌아간다.
+
+| 필드 | 뜻 |
+|---|---|
+| `tag_id` | 읽은 QR 원문(`cn-NNNN`). 못 읽었으면 빈 문자열 |
+| `status` | `"ok"` \| `"unreadable"` |
+| `stamp` | 판독의 sim 시각 |
+| `wall`, `age_wall_s` | 서버가 받은 wall 시각과 그 뒤 초 |
+
+**허용·거부 판정은 없다.** 팔이 `/orchestrator/check_container` 에 묻고 받은 답은 토픽·이벤트에 실리지 않는다
+(팔의 `/rosout` 줄에만 있다). 새 토픽은 만들지 않는다.
 
 #### `dispenser.last_refill` — 마지막 보충 한 장
 

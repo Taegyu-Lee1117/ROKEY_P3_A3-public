@@ -25,7 +25,7 @@ from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.node import Node
 from rcl_interfaces.msg import Log
 from rosgraph_msgs.msg import Clock as ClockMsg
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, String
 
 from rokey_p3_interfaces.action import Deliver
 from rokey_p3_interfaces.msg import (
@@ -36,9 +36,10 @@ from rokey_p3_interfaces.msg import (
     Event,
     Order,
     OrderStatus,
+    TagRead,
 )
 from rokey_p3_interfaces.srv import Reset
-from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, sensor_qos
+from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos, sensor_qos
 
 from app.ros_convert import (
     transform_to_pose,
@@ -51,6 +52,8 @@ from app.ros_convert import (
     event_to_dict,
     log_to_dict,
     order_status_to_dict,
+    string_data,
+    tag_read_to_dict,
 )
 from app.ros_spec import MAP_FRAME, ROBOT_POSE_PERIOD_S, apply_update, robot_base_frame, subscriptions
 from app.state import WorldState
@@ -61,12 +64,13 @@ SERVICE_WAIT_S = 5.0
 MSG_TYPES = {
     "Clock": ClockMsg, "Event": Event, "OrderStatus": OrderStatus,
     "DispenserStatus": DispenserStatus, "BeltState": BeltState, "Bool": Bool,
-    "Log": Log, "CabinetObservation": CabinetObservation,
+    "Log": Log, "CabinetObservation": CabinetObservation, "String": String, "TagRead": TagRead,
 }
 
 #: 표의 이름 → QoS 함수 (ros_qos.py 원문)
 QOS_FACTORIES = {
     "sensor_qos": sensor_qos, "heartbeat_qos": heartbeat_qos, "latched_qos": latched_qos,
+    "reliable_qos": reliable_qos,
 }
 
 #: 표의 kind → 변환기
@@ -74,6 +78,7 @@ CONVERTERS = {
     "clock": clock_to_seconds, "event": event_to_dict, "order": order_status_to_dict,
     "dispenser": dispenser_status_to_dict, "belt": belt_state_to_dict,
     "cabinet": cabinet_observation_to_dict, "log": log_to_dict,
+    "shelf": string_data, "tag_read": tag_read_to_dict,
 }
 
 
