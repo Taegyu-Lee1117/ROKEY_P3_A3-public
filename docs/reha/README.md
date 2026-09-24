@@ -81,6 +81,7 @@ main 반영 기준은 `66450ae` 다(9/24, 작전: PR 22개 병합). 관측: 아�
 | 9/24 밤–9/25 아침 | 다중 PC 실습이다. 재범 9/24 14:1x 다. 틀이다. 원문이 오면 채운다 | [night-0925.md](night-0925.md) |
 | 회차 목록(G5-1) | #240 원문 기준 회차별 실행·도구 전체 SHA · 호스트 · 결과 · 원본 위치 · 녹화 해시. 적격 판정 전 목록 | [rounds-240.md](rounds-240.md) |
 | master01 녹화 표 | 마클1 녹화 전체 SHA-256 이다. 크기다. 회차 1–47 이다. 실패 시도를 포함한다. 원본 삭제 금지 | [recordings-master01.md](recordings-master01.md) |
+| master02 녹화 표 | 마클2 녹화 100개의 전체 SHA-256 이다. 크기다. 회차 폴더다. 실행 SHA 다. 원본 삭제 금지 | [recordings-master02.md](recordings-master02.md) |
 
 ## 검증 기록
 
