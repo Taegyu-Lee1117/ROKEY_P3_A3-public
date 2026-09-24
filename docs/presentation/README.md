@@ -6,6 +6,7 @@
 | 문서 | 내용 |
 | --- | --- |
 | [점수표 대응표](scorecard.md) | 평가 세부 기준마다 주장·증거·상태·빈칸 |
+| [챌린지 재료: 다중 PC 벤치](challenge-multipc-bench.md) | 밤 다중 PC 회차(N=4·10건·N=2·exp A/B)와 master01 단일 기준 비교 표(아침 채움) |
 | [챌린지 재료: rtf 지렛대](challenge-rtf-levers.md) | 병원 시뮬 rtf: 무엇을 바꿨고 얼마나 올랐나, 기각한 것, 한계 |
 | [챌린지 리포트 초안](challenge-hospital-nav2.md) | 병원 Nav2 1→7회차: 문제→가설→방법→결과→한계 |
 | [챌린지 리포트 ② 골격](challenge-report-0925.md) | 병원 시뮬 rtf 0.34 → 0.69 — 한 변수씩 시도, 장비별 결과. 9/25 본문 |
