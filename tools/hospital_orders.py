@@ -13,6 +13,14 @@ ROS 를 직접 건드리지 않는다. 실물 경로(오케스트레이터)는 �
 - 긴급은 풀에서 `mode: urgent` 인 주문이다. `--urgent-after N` 번째 일반 요청이 끝난 뒤, 남은 일반 요청보다 먼저 보낸다.
 - 병실 묶음은 `--batch` 주문들(한 병실이어야 한다 — 웹이 `mixed_rooms` 로 막는다). 비우면 묶음 없이 전부 1인이다.
 
+**프로필**(`--profile`, 재범 9/24 "병상 병실 다 테스트") — 시한·판정선은 같다.
+
+- `default` — 위 계획(1인 7·긴급 1·병실 묶음 C2 1건, 주문 10). 풀 10건을 다 넣는다.
+- `beds-all` — D1–D10 각 1건: 1인 9 + 긴급 1(`--urgent-after` 자리), 병실 묶음 없음.
+  C1·C2 병상을 모두 한 번씩 간다. 풀 10건을 다 넣는다.
+- `station-b` — 병동 묶음(mode 3) 한 건 → `station_b`, 주문은 `--batch`(기본 C2 의 0005·0006·0007).
+  `station_b` 가 zones 에 있어야 한다. 없으면 보내기 전에 멈춘다(exit 2).
+
 **판정** — 계획의 모든 주문이 `delivered`(api.md §1.5)면 PASS(exit 0), 아니면 FAIL(exit 1).
 결말·사유(`reason`)·트립의 마지막 단계는 돌면서 `/api/snapshot` 의 트립 주문에서 모은다 — `/api/queue`(#586)가
 없는 웹(9/23 골든 4d01333)에서도 판정한다. `/api/queue` 가 있으면 끝에 그것으로 결말을 한 번 더 맞춘다.
@@ -39,7 +47,10 @@ from pathlib import Path
 
 #: 기다리면 풀리는 거부(api.md §7.2). 그 밖의 거부는 입력이 틀린 것이라 멈춘다.
 WAITABLE = frozenset({"trip_in_progress", "refill_in_progress", "barrier_running", "insufficient_stock"})
-MODE_SINGLE, MODE_URGENT, MODE_BATCH_ROOM = 0, 1, 2
+MODE_SINGLE, MODE_URGENT, MODE_BATCH_ROOM, MODE_BATCH_WARD = 0, 1, 2, 3
+PROFILES = ("default", "beds-all", "station-b")
+#: station-b 프로필의 목적지. 병원 zones 에 이 구역이 생기면 돈다(9/24 에는 station_a 만 있다).
+STATION_B = "station_b"
 DEFAULT_BATCH = ("ord-0005", "ord-0006", "ord-0007")
 
 
@@ -71,8 +82,20 @@ def build_plan(pool: list[dict], batch: tuple[str, ...] = DEFAULT_BATCH, urgent_
     return plan
 
 
-def check_plan(plan: list[dict], pool: list[dict], rooms: dict[str, str | None]) -> list[str]:
-    """보내기 전에 알 수 있는 문제. 빈 목록이면 보낸다."""
+def profile_plan(profile: str, pool: list[dict], batch: tuple[str, ...], urgent_after: int) -> list[dict]:
+    """프로필 → 계획. default 는 build_plan 그대로, beds-all 은 묶음 없이, station-b 는 병동 묶음 한 건."""
+    if profile == "beds-all":
+        return build_plan(pool, (), urgent_after, prefix="beds")
+    if profile == "station-b":
+        orders = [b for b in batch if b]
+        return [{"request_id": "stb-01-ward", "mode": MODE_BATCH_WARD, "destination_id": STATION_B,
+                 "orders": orders, "urgent": False}]
+    return build_plan(pool, batch, urgent_after)
+
+
+def check_plan(plan: list[dict], pool: list[dict], rooms: dict[str, str | None],
+               require_all: bool = True) -> list[str]:
+    """보내기 전에 알 수 있는 문제. 빈 목록이면 보낸다. `require_all` 이면 풀 주문을 다 넣어야 한다."""
     problems = []
     by_id = {o["order_id"]: o for o in pool}
     seen: list[str] = []
@@ -83,6 +106,9 @@ def check_plan(plan: list[dict], pool: list[dict], rooms: dict[str, str | None])
             elif by_id[order_id].get("used"):
                 problems.append(f"{step['request_id']}: 이미 쓴 주문 {order_id} — 리셋하고 다시")
             seen.append(order_id)
+        if step["mode"] == MODE_BATCH_WARD and step["destination_id"] not in rooms:
+            problems.append(f"{step['request_id']}: 목적지 {step['destination_id']} 가 zones 에 없다"
+                            " — 구역이 생기면 돌린다")
         if step["mode"] == MODE_BATCH_ROOM:
             groups = {rooms.get(by_id.get(o, {}).get("bed") or "") for o in step["orders"]}
             if None in groups or len(groups) != 1:
@@ -91,7 +117,7 @@ def check_plan(plan: list[dict], pool: list[dict], rooms: dict[str, str | None])
     if dup:
         problems.append(f"두 번 넣는 주문: {dup}")
     missing = [o for o in by_id if o not in seen]
-    if missing:
+    if require_all and missing:
         problems.append(f"계획에 없는 풀 주문(10건이 아니다): {missing}")
     return problems
 
@@ -294,6 +320,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--web", default="http://127.0.0.1:8000")
     p.add_argument("--out", required=True, help="판정 로그 디렉토리(없으면 만든다)")
+    p.add_argument("--profile", choices=PROFILES, default="default", help="주문 계획(머리 주석의 표)")
     p.add_argument("--urgent-after", type=int, default=1, help="긴급이 끼어드는 자리(일반 요청 N 개 뒤)")
     p.add_argument("--batch", default=",".join(DEFAULT_BATCH), help="병실 묶음 주문(쉼표). 빈 값이면 묶음 없음")
     p.add_argument("--trip-timeout", type=float, default=900.0,
@@ -311,10 +338,10 @@ def main(argv: list[str] | None = None) -> int:
     zones = web.get("/api/destinations")["destinations"]
     rooms = {z["destination_id"]: z.get("group") for z in zones}
     labels = {z["destination_id"]: z.get("label") for z in zones}
-    plan = build_plan(pool, tuple(args.batch.split(",")) if args.batch else (), args.urgent_after)
+    plan = profile_plan(args.profile, pool, tuple(args.batch.split(",")) if args.batch else (), args.urgent_after)
     for step in plan:
         log(f"계획 {step['request_id']} mode={step['mode']} {step['orders']}")
-    problems = check_plan(plan, pool, rooms)
+    problems = check_plan(plan, pool, rooms, require_all=args.profile != "station-b")
     if problems:
         for line in problems:
             log(f"문제: {line}")
