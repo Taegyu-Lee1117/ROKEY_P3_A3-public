@@ -8,10 +8,10 @@
 
 - 다중 PC 3회차(`fcec7a8`, 도메인 131: master01 stage · master02 arm · nav · stack · web)는 **모두 두 PC 통과**다. N=4 1건 · 10건 10/10 · N=2 1건. touch 0.
 - 새 clone 재현(G8, main `b0691f5`)은 **주문 PASS** 다. 문서대로 막힌 줄이 2개 나왔다. 하나는 런카드 재시도로 풀렸다. 하나는 잔류다. 별도 등록 회차다.
-- **빨강: 보행자 접촉.** 보행자 기본 ON 구성(RC-3 `7bf81cc`)에서 AMR 본체가 보행자와 닿았다. master01 Play/Stop 은 2회다. master02 beds-all 은 28줄이다. 보행자는 멈추지 않는다(`never_stops`). 배송은 모두 DELIVERED 다.
+- 보행자 접촉: RC-3 `7bf81cc` 에서 AMR 본체가 보행자와 닿았다. master01 Play/Stop 은 2회다. master02 beds-all 은 28줄이다. 그때 보행자는 멈추지 않았다(`never_stops`). **닫힘**: 보행자 양보 규칙 `0537e61`(AMR 1.5 m 안이면 선다)이 RC-4 `64e5ab7` 에 들어갔다. master01 회차82–87 · 94 에서 보행자 접촉 0 이다([5822585043](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5822585043) 등).
 - 비전 v1(목적지 봉투 카메라 판독)은 두 PC 모두 0 프레임 판독이다. 1000 ms 시한에 걸렸다. 참값으로 대신했다. 약통 QR 판독은 2/2 다.
 - 관측: 다중 PC 10건에서 rtf 가 65분 동안 0.66 → 0.54 로 내려갔다(판정선 아님).
-- **재범 결정**: 보행자 접촉을 판정선 touch 에 넣을지. 지금 구성은 매 회차 빨강이다. 보행자 정지 · 회피를 넣을지.
+- 정정(작전, 9/25): 앞 판의 "재범 결정 필요: 보행자 접촉" 줄은 지웠다. 양보 규칙으로 닫혔다. 결정 요청은 작전이 낸다.
 
 ## 배치 — 다중 PC 회차
 
@@ -30,7 +30,7 @@
 | 66 | orders_status 2 · DOCKED sim 340.8 · amr_count=2. AMR touch 0 · ArmRiser 0 · drift 0 | L3 관측(두 PC 통과) | 0.603 | master01 `screen.mp4` 38,002,236 B `692813dacc47fb02…`(앞 16자) · master02 `clip-1.mkv` `8e796ac3321727ee33b36ee3c2c39c1c0412c3d291dc27beaf2986193b48dfde` | master02 `dbda0979…7e5e` | [5817667047](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5817667047) · [5817661164](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5817661164) |
 
 - 녹화는 두 PC 모두 record_qa `fps=30.00 … drop=0 corrupt=0 — OK` 다(원문). master02 녹화는 웹 화면이다.
-- 판정 단계를 "계약 합격" 으로 쓰지 않았다. protocol 동결 전 회차라 관측이다.
+- 판정 단계를 "계약 합격" 으로 쓰지 않았다. protocol 동결 전 회차다. 관측이다.
 
 ## rtf 비교
 
@@ -68,7 +68,7 @@
 
 | 회차 | 무엇 | 원문 | 다음 |
 | ---: | --- | --- | --- |
-| 70 · master02 ③ | 보행자 접촉 | [5818398649](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5818398649) · [5819467061](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5819467061) | 재범 결정(판정선 포함 여부 · 보행자 정지 · 회피) |
+| 70 · master02 ③ | 보행자 접촉 | [5818398649](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5818398649) · [5819467061](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5819467061) | 닫힘 — 양보 규칙 `0537e61`(RC-4 `64e5ab7`), 회차82–87 · 94 접촉 0 |
 | 71 · ③.5 · ③.6 | 비전 v1 판독 0 | [5818543913](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5818543913) · [5819633998](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5819633998) | 비전 — 9/26 저녁 결정 규칙 |
 | 74 | 웹 목적지 ID 거부 | [5819484248](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5819484248) | 시뮬통합 · 웹 |
 | 77 · 78 | 언도킹 ArmRiser 접촉 | [5820319699](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5820319699) | `64e5ab7` 에서 재발 없음 |
