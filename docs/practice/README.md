@@ -6,6 +6,8 @@
 
 ## 환경별 기록
 
+- [병원 실습39·40 원문 대조 보완](simworld/practice-40-source-addendum.md): 2–9회차 세부 수치·누락·정정. 새 실습 번호가 아니다.
+
 | 환경 | 기록 위치 | 범위 |
 | --- | --- | --- |
 | [빈월드](emptyworld/README.md) | `emptyworld/` | 기존 단순 조제실·emptyworld 스테이지 실습. 스텁 실행은 별도로 표시 |
