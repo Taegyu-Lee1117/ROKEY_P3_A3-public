@@ -23,7 +23,19 @@ README 와 이 문서만 보고 새 clone 에서 한 바퀴를 돌았다. 첫 �
    에서 찾는다(`hospital_navigationv1.usda` 의 `../material/etc/…`). 팀 자산 ZIP 을 받아 **그 경로에** 풀어 둔다.
    `sim/README.md` 의 "ZIP 을 `sim/outputs/` 에 두면 `hospital_main.py` 가 푼다" 는 **다른 실행 경로**(`hospital_main.py`)의
    이야기다 — 이 런카드(`pharmacy_stage.py`)는 그 자리를 보지 않는다. 경로가 틀리면 조제기가 빠진 채 기동한다.
-   ZIP 받는 곳은 `sim/README.md` 의 링크다. 그 release 는 비공개라 인증이 필요하다(받는 법은 결정 대기, 아래 주의).
+   ZIP 은 GitHub Release 태그 `assets/hospital-20260918` 의 비공개 첨부로 받는다.
+   저장소는 private 다. 익명 `curl` 은 404 다.
+   저장소 읽기 권한의 `gh` 로 받는다.
+
+   ```bash
+   gh release download assets/hospital-20260918 -R jaebeom/ROKEY_P3_A3 -D sim/outputs
+   (cd sim/outputs && sha256sum -c ../scenes/hospital_assets.sha256)
+   unzip -q -o sim/outputs/hospital-custom-assets-20260918.zip material/etc/* -d sim
+   ```
+
+   기대 파일은 `sim/material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd` 다.
+   전체 SHA-256 은 `f519fb2c3f0e386f99b27e7ce707db7a14c2f2730c0959ec6f472293d2410144` 다.
+   `sim/outputs/` 에만 둔다. `sim/material/` 에 안 풀면 조제기가 빠진 채 기동한다.
 4. **합본 AMR·M0609 자산.** `P3_AMR_COMBINED`(합본 `ridgeback_ur5.usd`)와 `P3_M0609`(아래에 `Collected_m0609_gripper/`·
    `doosan-robot2/urdf/`·`rmpflow/`) 는 저장소에 없다. master01 에서 쓴 것(마클1 관측, 9/24)은 이렇다.
    - `ridgeback_ur5.usd`: Isaac Sim 5.1 **공식 자산** `Isaac/Robots/Clearpath/RidgebackUr/ridgeback_ur5.usd` 를 Isaac
@@ -41,8 +53,8 @@ README 와 이 문서만 보고 새 clone 에서 한 바퀴를 돌았다. 첫 �
    같으면 다시 써도 같은 계획이다 — 지우지 않아도 된다. **캐시 없이 처음부터** 도는지 보고 싶을 때만 그 폴더를 옆으로
    옮긴다(`mv ~/.cache/rokey_p3/plan_cache ~/.cache/rokey_p3/plan_cache.off`). 첫 기동은 18칸을 새로 푸느라 그만큼 길다.
 
-**주의(결정 대기).** 자산 ZIP release 는 비공개라 인증 없이 `curl` 로 받으면 404 다(master01). 받는 방법(인증 안내 또는 공개)은
-재범 결정 뒤에 적는다.
+**주의.** 자산 ZIP release 는 비공개다. 인증 없이 `curl` 로 받으면 404 다(master01). 받는 법은 위 `gh` 다. 일반 공개는 하지 않는다. G7 후속이다.
+합본 AMR 경로는 이 ZIP 이 아니다. M0609 경로도 이 ZIP 이 아니다. 사이트 값이다.
 
 ## 1. 조제실 입력을 먼저 만든다
 
