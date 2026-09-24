@@ -7,13 +7,13 @@
   배송 계약 ↔ orchestrator, `sim/README.md` ↔ `sim/standalone` ↔ 어댑터, STAT 계획 ↔ 코드, `web/api.md` ↔ 백엔드 ↔ 프론트 ↔ orchestrator, 기획 12편 ↔ 코드, 런북·프로세스 ↔ 도구·CI.
   2절의 결함 인용(P1-1, P1-4, P1-6)과 4절의 굵은 수치는 이 세션이 소스에서 직접 다시 확인했다. 그 밖의 행 번호는 갈래별 감사 인용이다.
 - 전제: [설계 갭 계획(9/24)](2026-09-24-design-gap-plan.md) G1–G8 과 [미결 결정표](2026-09-24-open-decisions.md)가 맡은 항목(계약 §1·§2·§7 현행화, 시스템 그림, G5 증거 등록)은 반복하지 않는다. 이 문서는 **구조·코드·도구에 반영할 것**만 더한다.
-- 이 문서는 제안이다. 구현·통과를 선언하지 않는다. 결정은 재범이 한다. 저장소에 ADR 0006 은 없다(ADR 은 0001·0002 둘뿐, 둘 다 proposed). 2절 P0-4 가 0003부터 0006까지를 제안한다.
+- 이 문서는 제안이다. 구현·통과를 선언하지 않는다. 결정은 재범이 한다. 저장소에 ADR 0006 은 없다. ADR 은 0001·0002 둘뿐이다. 둘 다 proposed 다. 2절 P0-4 가 0003부터 0006까지를 제안한다.
 
 ## 1. 문서가 정한 핵심 아키텍처 (요약)
 
 1. 한 바퀴는 웹 요청에서 시작한다. orchestrator 의 명시적 FSM 이 받는다(ADR 0001). 조제기가 배출한다. 벨트 끝에서 UR5 가 집는다. Nav2 는 접근점까지 간다. 그 다음은 직접 추종기다. 참값으로 인증한다(v0). 보관함에 놓는다. 도크로 돌아온다. 성공은 orchestrator 의 주장이 아니다. `/evaluator/cabinet` 을 본 event_logger 의 run 기록이다.
 2. Isaac(Python 3.11)은 `std_msgs/String` JSON 만 내고 `isaac_adapter` 가 계약 타입으로 옮긴다(ADR 0002). 이름·타입의 원본은 `rokey_p3_interfaces` 다.
-3. 실제 배치는 마스터 한 대 기본, `P3_ROLES` 로 두 대 분리. 기동은 `tools/demo_v2.sh` 하나다(시스템 그림 9/24).
+3. 실제 배치는 마스터 한 대가 기본이다. `P3_ROLES` 로 두 대를 나눈다. 기동은 `tools/demo_v2.sh` 하나다(시스템 그림 9/24).
 4. 측정 순서는 pilot 이다. 다음은 frozen protocol 이다. 다음은 acceptance 다. 증거는 `evidence/runs` 다. 외부 원본 해시도 증거다. 관측과 해석을 나눈다(지표 정책).
 5. 역할은 마스터 observer / 클라우드 developer / reviewer 로 나누고, 결정은 이슈·PR·ADR 에만 둔다(AGENTS.md).
 
@@ -37,7 +37,7 @@
 ### P0-2. 증거 파이프라인이 끝에서 끊겨 있다
 
 - **위치**: `experiments/protocols/ward-lap-b-acceptance-v1.json`, `evidence/runs/`, `evidence/deployments/`, `schemas/protocol.schema.json`, `tools/evidence.py`, `tools/hospital_orders.py`.
-- **현황·문제**: frozen acceptance protocol 은 0 이다. acceptance run 은 0 이다. 병원 골든 회차의 `evidence/runs` 등록은 0 이다. 마지막 run 은 9/22 pilot 이다. 배포 기록은 0 이다. 골든 SHA 4개(`4d01333`·`138cbac`·`5a51804`·`aca8840`)는 런카드 188행 한 줄로만 관리된다. 원격 태그는 `v0.4.0` 까지 있고 병원 골든에는 없다. `schedule.md` 의 "마스터 배포는 태그로만" 과 어긋난다. `hospital_orders.py` 의 판정 출력(`orders.jsonl`·`summary.md`)을 run manifest 로 옮기는 도구가 없다. `protocol.schema.json` 에는 `supersedes` 가 없고 `additionalProperties: false` 라 protocol 정정 규칙(새 파일 + supersedes)을 지킬 수 없다.
+- **현황·문제**: frozen acceptance protocol 은 0 이다. acceptance run 은 0 이다. 병원 골든 회차의 `evidence/runs` 등록은 0 이다. 마지막 run 은 9/22 pilot 이다. 배포 기록은 0 이다. 골든 SHA 4개(`4d01333`·`138cbac`·`5a51804`·`aca8840`)는 런카드 188행 한 줄로만 관리된다. 원격 태그는 `v0.4.0` 까지 있고 병원 골든에는 없다. `schedule.md` 의 "마스터 배포는 태그로만" 과 어긋난다. `hospital_orders.py` 의 판정 출력(`orders.jsonl`·`summary.md`)을 run manifest 로 옮기는 도구가 없다. `protocol.schema.json` 에는 `supersedes` 가 없다. `additionalProperties: false` 다. protocol 정정 규칙(새 파일 + supersedes)을 지킬 수 없다.
 - **제안**:
   1. 실제 판정선(골든 5 + 감속기 2 + boot_check 게이트 + 10건 도구 판정)을 담은 `hospital-full-acceptance-v1.json` 을 **촬영 회차 전에** frozen 으로 머지한다. 기존 `ward-lap-b-acceptance-v1` 은 손대지 않는다.
   2. `tools/evidence.py from-run --logs <P3_LOG_DIR> --stamp <시각> --orders <hospital_orders 출력>` 을 더한다. `demo_v2.sh status` 의 tree sha·`demo_v2.sh env` 출력을 `code`·`environment` 칸에, `summary.md` 의 표를 `metrics` 에 넣은 골격을 만든다. 사람은 원본 위치·해시만 채운다.
@@ -55,7 +55,7 @@
 ### P0-4. 되돌리기 어려운 결정이 ADR 이 아니라 이슈 댓글에 있다
 
 - **위치**: `docs/adr/`(0001·0002, 둘 다 proposed), #215·#527·#576·#602 댓글, `docs/analysis/2026-09-24-open-decisions.md`.
-- **현황·문제**: 위치 추정 odom(AMCL 아님), Nav2 는 접근점까지 + 직접 추종기, 인증·집기 v0 = 참값 센서, 단일 마스터 기본 + `P3_ROLES`, 병원 씬 채택(씬 컨베이어 사용·우리 벨트 끔), `render_every 2`·레일 드라이브 검증값. 전부 "바꾸기 비싼 결정" 인데 ADR 이 없다. `adr/README.md` 4번은 이슈·LLM 결론을 승인 이력으로 치지 않는다.
+- **현황·문제**: 위치 추정은 odom 이다. AMCL 이 아니다. Nav2 는 접근점까지다. 그 다음은 직접 추종기다. 인증·집기 v0 은 참값 센서다. 단일 마스터가 기본이다. `P3_ROLES` 로 두 대를 나눈다. 병원 씬을 채택했다. 씬 컨베이어를 쓴다. 우리 벨트는 끈다. `render_every 2` 다. 레일 드라이브 검증값이 있다. 전부 "바꾸기 비싼 결정" 인데 ADR 이 없다. `adr/README.md` 4번은 이슈·LLM 결론을 승인 이력으로 치지 않는다.
 - **제안**: ADR 을 소급 기록한다. 결정 댓글 링크와 회차 ID 를 근거로 달고 상태는 재범 승인 뒤 accepted 로 한다.
   - 0003 병동 주행: odom 기준 TF, Nav2 는 접근점까지, 마지막 0.5 m 는 직접 추종기(#576, #639·#645, 회차 골든-4).
   - 0004 인증·집기 v0 = 참값 센서, 카메라는 v1 옵션(#576 결정 44, k5-delivery-interface).
@@ -81,7 +81,7 @@
 ### P1-1. 잠재 결함: 이전 트립의 인식표로 인증될 수 있다
 
 - **위치**: `src/rokey_p3_orchestrator/rokey_p3_orchestrator/trip_fsm.py` 319·443·627–642·1076행, `orchestrator_node.py` 325–329행.
-- **현황·문제**: `tag()` 가 채운 `_last_tag` 를 `_clear_trip` 도 리셋도 비우지 않는다. `_result_authenticating` 은 ScanTag 결과에 `tag_id` 가 없으면 `_last_tag` 로 인증한다. 노드의 `_on_tag` 는 `stamp`·`kind` 를 보지 않는다. 계약 2.4 "1.0 s 넘게 오래된 판독은 쓰지 않는다" 가 orchestrator 쪽에는 없다. 지금 골든 경로(`scan_tag_source: sim`)는 결과에 `tag_id` 를 채우므로 드러나지 않았다.
+- **현황·문제**: `tag()` 가 채운 `_last_tag` 를 `_clear_trip` 이 비우지 않는다. 리셋도 비우지 않는다. `_result_authenticating` 은 ScanTag 결과에 `tag_id` 가 없으면 `_last_tag` 로 인증한다. 노드의 `_on_tag` 는 `stamp`·`kind` 를 보지 않는다. 계약 2.4 "1.0 s 넘게 오래된 판독은 쓰지 않는다" 가 orchestrator 쪽에는 없다. 지금 골든 경로(`scan_tag_source: sim`)는 결과에 `tag_id` 를 채우므로 드러나지 않았다.
 - **제안**: `_clear_trip` 과 리셋에서 `_last_tag` 를 비운다. `_on_tag` 에서 `kind`(PATIENT·STATION)와 stamp 나이를 검사한다. L1 시험 하나: 트립 A 의 판독이 트립 B 의 빈 결과를 통과시키지 않는다.
 - **영향·트레이드오프**: 코드 10줄 안팎. 골든 경로 동작은 불변이다. 그래도 동작 변경 규칙대로 RC 뒤 L3 한 바퀴에 태운다.
 
