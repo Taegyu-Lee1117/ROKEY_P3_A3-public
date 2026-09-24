@@ -269,6 +269,10 @@ bt_navigator:
     robot_base_frame: amr_1/base_link
     odom_topic: odom
     bt_loop_duration: 10
-    default_server_timeout: 20
+    # BT 노드가 action server(planner·controller)의 goal **수락**을 기다리는 wall ms. Jazzy 기본 20.
+    # 9/24 50b658a 10건 ord-0003: 복도 (11.37, 7.31) 정상 주행 중 `Timed out while waiting for action server to
+    # acknowledge goal request for compute_path_to_pose` → Aborting → nav2_status_6(planner·controller 실패 줄 없음).
+    # Isaac 과 한 PC(rtf 0.38)에서 재계획 수락이 20 ms 를 넘을 수 있다. 수락 대기만 늘리고 계획·제어 시간은 그대로다.
+    default_server_timeout: 200
     # 기본 BT XML(navigate_to_pose_w_replanning_and_recovery.xml)을 쓴다.
     # plugin_lib_names 는 Jazzy 기본 목록을 그대로 둔다.
