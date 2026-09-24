@@ -11,10 +11,13 @@ import math
 JOINT_MAX_SPEED = (2.618, 2.618, 3.142, 3.927, 3.927, 3.927)  # rad/s, joint_1..joint_6 (USD = Doosan spec)
 TCP_MAX_SPEED = 1.0  # m/s, Doosan M0609 TCP spec
 RAIL_MAX_SPEED = 1.0  # m/s, our proposal (no real rail)
-SPEED_SHARE = 0.8  # 재범: 80% of the top speed
-JOINT_SPEED = tuple(round(v * SPEED_SHARE, 3) for v in JOINT_MAX_SPEED)
-TCP_SPEED = TCP_MAX_SPEED * SPEED_SHARE
-RAIL_SPEED = RAIL_MAX_SPEED * SPEED_SHARE
+SPEED_SHARE = 0.9  # 재범 9/24 20:4x: the M0609 at 90% of its spec top speed (was 80% since 9/18)
+RAIL_SPEED_SHARE = 0.8  # the rail stays at 80%: it has no spec (재범 9/24 kept it)
+# From the Doosan spec in degrees, so 180 deg/s gives 2.827 (not 3.142 * 0.9 = 2.828), the same value as the arm node.
+JOINT_SPEC_DEG_S = (150.0, 150.0, 180.0, 225.0, 225.0, 225.0)
+JOINT_SPEED = tuple(round(math.radians(d) * SPEED_SHARE, 3) for d in JOINT_SPEC_DEG_S)
+TCP_SPEED = round(TCP_MAX_SPEED * SPEED_SHARE, 3)
+RAIL_SPEED = RAIL_MAX_SPEED * RAIL_SPEED_SHARE
 TCP_ACCEL = 1.0  # m/s^2, our choice
 RAIL_ACCEL = 1.0  # m/s^2, our choice
 JOINT_ACCEL = (4.0, 4.0, 4.0, 6.0, 6.0, 6.0)  # rad/s^2, our choice (sent to the arm session on 9/18)

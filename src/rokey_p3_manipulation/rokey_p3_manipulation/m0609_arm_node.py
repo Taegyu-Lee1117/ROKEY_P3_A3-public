@@ -192,16 +192,18 @@ class M0609ArmNode(Node):
         # 레일 모드의 속도·가속(관절별 rad/s·rad/s², 레일 축별 m/s·m/s²). 가속이 있으면 동기화 사다리꼴로 낸다.
         # 속도만 주고 가속을 비우면 기동하지 않는다(실습1: 가감속 없이 속도만 올리면 약통이 흔들렸다).
         # 관절 속도가 비어 있으면 max_joint_speed 로 이전처럼 등속 보간한다.
-        # 기본값 = M0609 최고 속도의 80%(재범 9/18, 실습1 "너무 느리다"). 최고 속도는 USD max_velocity 와 두산 사양이
-        # 같다(150/150/180/225/225/225 °/s, Simu 9/18). 가속·레일 값은 사양 근거가 없는 Simu 제안이다(판단).
+        # 기본값 = M0609 최고 속도의 **90%**(재범 9/24 20:4x "속도 90% 바로". 9/18 실습1 뒤 80% 였다).
+        # 최고 속도는 USD max_velocity 와 두산 사양이 같다(150/150/180/225/225/225 °/s, Simu 9/18).
+        # 가속·레일 값은 사양 근거가 없는 Simu 제안이다(판단).
         # [0.0] 은 비어 있음이다(ROS 파라미터는 빈 배열 타입이 없다).
-        self.declare_parameter('rail_joint_max_speed', [2.094, 2.094, 2.513, 3.142, 3.142, 3.142])   # rad/s
+        self.declare_parameter('rail_joint_max_speed', [2.356, 2.356, 2.827, 3.534, 3.534, 3.534])   # rad/s
         self.declare_parameter('rail_joint_max_accel', [4.0, 4.0, 4.0, 6.0, 6.0, 6.0])               # rad/s²
         self.declare_parameter('rail_max_speed', [0.8, 0.8])   # m/s. 레일 실물 없음, USD 무제한. Simu 제안 1.0 의 80%
         self.declare_parameter('rail_max_accel', [1.0, 1.0])   # m/s²
-        # TCP 직선 속도 상한(두산 사양 1.0 m/s 의 80%). 관절 사다리꼴의 TCP 최고 속도(FK)가 넘으면 그만큼 늦춘다.
+        # TCP 직선 속도 상한(두산 사양 1.0 m/s 의 90%, 9/24). 레일은 80% 그대로다.
+        # 관절 사다리꼴의 TCP 최고 속도(FK)가 넘으면 그만큼 늦춘다.
         # 0 이면 보지 않는다. TCP 는 link_6 z 0.19671 m(Simu, 스테이지 잡힘 판정과 같은 값).
-        self.declare_parameter('rail_tcp_max_speed', 0.8)
+        self.declare_parameter('rail_tcp_max_speed', 0.9)
         self.declare_parameter('rail_tcp_offset_m', [0.0, 0.0, 0.19671])
         # 레일 모드 명령 주기. 스테이지는 명령을 드라이브 목표로 바로 넣는다(보간 없음). 20 Hz 면 80% 속도에서
         # 점 간격이 TCP 4.3 cm 라 50 Hz(1.7 cm)로 낸다.
