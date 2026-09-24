@@ -237,6 +237,7 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 P3_CONTAINER_QR=1 \
 | `P3_CONTAINER_QR` | `1` | 약통 QR 면과 M0609 손 카메라 |
 | `P3_DISPENSE_TIMEOUT_S` | `30` | 계약 기본 2 s 는 병원 틱에 짧다. 10 에서 ord-0009 `not_ready` 3회였다. #660(afc1135) 뒤다. `demo_v2.sh` 기본은 30 이다 |
 | `P3_STAGE_TIMEOUT_S` | `900` | 충돌체를 굽느라 기동이 길다 |
+| 속도(exp/speed-90) | M0609 관절 2.356/2.356/2.827/3.534/3.534/3.534 rad/s·TCP 0.9 m/s, 추종기 0.9 m/s·0.9 m/s²·slow_radius 1.5 m·0.9 rad/s·1.8 rad/s² | 재범 9/24 20:4x "속도 90% 바로" 다. M0609 은 두산 사양의 90% 다. 추종기는 Nav2 상한(1.0 m/s·1.0 rad/s·1.0/2.0)의 90% 다. Nav2 최고 1.0·감속기 50%·UR5·레일(0.8)·벨트·관절 가속은 그대로다. 표는 `docs/analysis/2026-09-24-speed-90-plan.md` 다. 두 마스터 통과 전에는 골든이 아니다 |
 | `pouch_pool`(스테이지, preset 기본) | `12` | `HOSPITAL_POUCH_POOL`(`sim/standalone/pharmacy_stage.py`)이다. 풀 8 에서 ord-0009·0010 이 `pool_exhausted` 로 거부됐다. 12 = 주문 풀 10 + 여벌 2 다. #643 이다. `docs/architecture/stage-arguments.md` 1절이다 |
 | `P3_ARM_READY` | `완료 종류: .*cylinder` | 18칸이다. 빈월드의 `16/16칸` 을 기다리지 않는다 |
 

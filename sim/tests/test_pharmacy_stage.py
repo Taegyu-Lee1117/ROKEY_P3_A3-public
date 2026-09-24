@@ -668,7 +668,7 @@ class Ur5TcpAndCameraArgsTest(unittest.TestCase):
         args = STAGE.parse_args([])
         self.assertEqual([640, 480], args.camera_resolution)  # 9/17 7ae2879: 1280x720 gave 2.9 Hz
         self.assertEqual(0.003, args.ur5_tcp_speed)
-        self.assertEqual(0.8, args.tcp_max_speed)  # 재범 실습1: 80% of the M0609 1.0 m/s TCP spec
+        self.assertEqual(0.9, args.tcp_max_speed)  # 재범 9/24: 90% of the M0609 1.0 m/s TCP spec(실습1 부터 80%)
 
     def test_ur5_tcp_reads_forward_kinematics(self):
         source = (Path(__file__).resolve().parents[1] / "standalone" / "p3sim" / "ur5_cell.py").read_text()
@@ -923,14 +923,16 @@ class RosRefillTest(unittest.TestCase):
 class Practice1Test(unittest.TestCase):
     """재범 실습1 (9/18): swing, speed 80%, visible 2-axis rail."""
 
-    def test_speed_defaults_are_80_percent(self):
+    def test_speed_defaults_are_90_percent_arm_80_percent_rail(self):
+        """재범 9/24 20:4x: M0609 은 사양의 90%(9/18 부터 80% 였다). 레일은 사양이 없어 80% 그대로."""
         from p3sim import motion
 
         args = STAGE.parse_args([])
         self.assertAlmostEqual(0.8, args.rail_speed)
         self.assertEqual(list(motion.JOINT_SPEED), args.joint_max_speed)
+        self.assertEqual([2.356, 2.356, 2.827, 3.534, 3.534, 3.534], args.joint_max_speed)  # 노드 기본과 같은 값
         for limit, top in zip(args.joint_max_speed, motion.JOINT_MAX_SPEED, strict=True):
-            self.assertAlmostEqual(0.8 * top, limit, places=3)
+            self.assertAlmostEqual(0.9 * top, limit, places=2)
         # USD maxVelocity from the practice-1 log equals Doosan's spec in deg/s
         import math
         self.assertEqual([150, 150, 180, 225, 225, 225], [round(math.degrees(v)) for v in motion.JOINT_MAX_SPEED])

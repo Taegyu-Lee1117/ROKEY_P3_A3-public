@@ -470,11 +470,11 @@ def build_parser():
     parser.add_argument("--tcp-offset", type=common.xyz, default=refill.DEFAULT_TCP_OFFSET)
     parser.add_argument("--tool-quat", type=common.quat, default=refill.DEFAULT_TOOL_QUAT)
     parser.add_argument("--tcp-max-speed", type=common.positive_float, default=motion.TCP_SPEED,
-                        help="selfdemo TCP top speed on straight moves, m/s (80%% of the M0609 1.0 m/s spec; until "
+                        help="selfdemo TCP top speed on straight moves, m/s (90%% of the M0609 1.0 m/s spec; until "
                              "9/18 the stage moved 0.0007 m per update, about 0.04 m/s)")
     parser.add_argument("--tcp-accel", type=common.positive_float, default=motion.TCP_ACCEL, help="m/s^2")
     parser.add_argument("--joint-max-speed", type=common.positive_float, nargs=6, default=list(motion.JOINT_SPEED),
-                        metavar="RAD_S", help="selfdemo per-joint speed cap joint_1..6 (80%% of USD maxVelocity)")
+                        metavar="RAD_S", help="selfdemo per-joint speed cap joint_1..6 (90%% of USD maxVelocity)")
     parser.add_argument("--clearance", type=common.positive_float, default=ROOM["clearance"])
     parser.add_argument("--grip-depth", type=common.non_negative_float, default=ROOM["grip_depth"])
     parser.add_argument("--phase-pause-s", type=common.non_negative_float, default=0.5)

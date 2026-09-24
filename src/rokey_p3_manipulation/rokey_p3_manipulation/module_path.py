@@ -17,7 +17,7 @@ from rokey_p3_manipulation import scene_v2 as V
 
 @dataclass(frozen=True)
 class Limits:
-    joint_speed: tuple = (2.094, 2.094, 2.513, 3.142, 3.142, 3.142)
+    joint_speed: tuple = (2.356, 2.356, 2.827, 3.534, 3.534, 3.534)   # M0609 두산 사양의 90%(재범 9/24)
     joint_accel: tuple = (4., 4., 4., 6., 6., 6.)
     rail_speed: tuple = (0.8, 0.8, 0.8)
     rail_accel: tuple = (1., 1., 1.)
