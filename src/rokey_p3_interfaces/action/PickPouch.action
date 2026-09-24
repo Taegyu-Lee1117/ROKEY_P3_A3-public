@@ -11,6 +11,6 @@ bool success
 string outcome               # one of: ok, not_detected, qr_mismatch, grasp_failed, dropped,
                              # timeout, rejected_interlock. Contract v1 section 2.3.
                              # Which outcome closes an order in which terminal state is in
-                             # ADR 0001 and, in full, in the exception document
+                             # ADR 0001 and, in full, in docs/architecture/exception-outcomes-v1.md
 ---
 string phase

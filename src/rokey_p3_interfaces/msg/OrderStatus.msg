@@ -14,4 +14,4 @@ uint8 STATE_HOLD_RETURN=11   # auth mismatch or not detected; pouch stays in dec
 uint8 STATE_ABORT=12         # dropped or lost; not re-dispatchable
 uint8 STATE_TIMEOUT=13       # protocol time limit exceeded
 
-string reason                # terminal reason; defined in the exception document
+string reason                # terminal reason; defined in docs/architecture/exception-outcomes-v1.md

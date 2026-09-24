@@ -9,7 +9,7 @@
 
 **이 문서가 정하는 것**: 노드와 호스트 배치, 토픽·서비스·액션 이름과 QoS, 프레임과 단위, 시간·epoch·stale 판정,
 인터락, 리셋 barrier, ID·타임아웃·재시도, 이벤트 순서, 인터페이스 v1.1 변경 목록.
-**정하지 않는 것**: 예외 상황이 어느 종료 상태로 가는지의 전체 표(예외 문서, 9/22), 합격선(지표 정책과 protocol),
+**정하지 않는 것**: 예외 상황이 어느 종료 상태로 가는지의 전체 표([예외 → 종료 상태 표](exception-outcomes-v1.md)), 합격선(지표 정책과 protocol),
 노트북 노드의 최종 배치(9/18 부하 측정 후 `rokey_p3_bringup/config/`).
 
 트립 순서를 누가 어떻게 밀고 가는지는 [ADR 0001](../adr/0001-orchestrator-trip-fsm.md). 이 문서는 이름과 규칙만 정한다.
@@ -641,6 +641,8 @@ guard 는 **실행하는 쪽이 거부**하고 orchestrator 도 보내기 전에
 | 깨지면 | 새 트립은 `DISPATCHING` 에서 먼저 `GoToZone(dock_zone)` 을 보낸다(경고 Note). `arrived` 면 `undocked` 를 푼다. 그 뒤에만 `GoToZone(load)` 로 이어 간다. 실패하면 이 트립의 주문을 닫는다. 시한 초과는 reason `redock_timeout` 이다. 미도착은 reason `redock_not_arrived` 이다. 두 번째 **거부**는 재도킹 중이어도 `goto_rejected` 다. 아직 실은 주문이 없으므로 `ABORT` 다. `_close_all` 에서 `LOADED` 가 아닌 주문은 `HOLD_RETURN` 대신 `ABORT` 다. 리셋은 AMR 을 도크 자세로 되돌린다. 그래서 리셋은 `undocked` 도 푼다 |
 | 관측 | b40e133 · #240 5804528593 — 10/10 회차에서 회복 경로는 **호출되지 않았다**(회귀 없음 증거뿐). 회복 동작 자체는 실측 전이다 |
 
+이 절의 `HOLD_RETURN`·`redock_*` reason 은 [예외 → 종료 상태 표](exception-outcomes-v1.md) 3.2 에 다른 조건과 함께 있다.
+
 #### 팔 동작: `PickPouch`·`ScanTag` 수락
 
 | 항목 | 값 |
@@ -737,7 +739,7 @@ N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19]
 | 관측 대기 한도 ② 도구(wall) | `tools/hospital_orders.py --trip-timeout`, 기본 900 s **wall** × 정거장 수(병실 묶음은 침상 수, 1인·긴급 1). 기산점: 앞 요청이 끝나고 도구가 그 요청을 보내기 시작한 순간(기다리면 풀리는 거부의 재시도 시간도 이 안에 든다). 만료 효과: **도구만 멈춘다** — 남은 요청을 보내지 않고 그때까지를 판정 로그에 남긴다(`stopped`·`stopped_at`). 오케스트레이터 트립은 건드리지 않는다. ②는 ①을 대체하지 않는다(재범 결정 9/24: 두 시계를 구분하고 ②는 대체가 아니다). 현장 값은 회차의 도구 명령에서 본다: 골든 138cbac(#240 5798100488·5798652432 가 이 골든의 회차 댓글이다. 10건 1회차 원문 댓글 ID 는 미확인), 도구 8df3513 은 1인 기준 900 s 에 병실 묶음이 걸렸고, 50b658a · #240 5802751527 · b40e133 · #240 5804528593 은 b1f018b(× 정거장 수) |
 | 중복·늦은 결과 | goal·서비스 호출마다 token(epoch, owner, seq)을 붙인다. 지금 기다리는 token 이 아닌 수락·결과·피드백은 같은 epoch 안이어도 버린다. 이전 epoch 의 결과는 버리되 리셋 drain 의 종결 확인에는 쓴다. 액션 결과는 wrapper status 를 payload 보다 먼저 본다(CANCELED 는 canceled, SUCCEEDED 가 아니면 성공으로 읽지 않는다) |
 
-실패 조건이 어느 종료 상태로 가는지의 v1 기본값은 [ADR 0001](../adr/0001-orchestrator-trip-fsm.md)에 있고, 전체 표는 9/22 예외 문서가 확정한다.
+실패 조건이 어느 종료 상태로 가는지의 v1 기본값은 [ADR 0001](../adr/0001-orchestrator-trip-fsm.md)에 있고, 전체 표(as-built)는 [예외 → 종료 상태 표](exception-outcomes-v1.md)에 있다.
 
 ## 8. 검증
 

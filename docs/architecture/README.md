@@ -13,6 +13,7 @@
 | [QR·약 DB·카메라 한 장·흡착 압력 v1](qr-db-camera-contract-v1.md) | proposed | 배송 계약 v1 에 이름만 더한다(#520). `cn-`·`md-` 접두. sqlite 약 DB(orchestrator 소유). 정지 확인 뒤 한 장. `/amr_1/gripper/pressure` kPa |
 | [시스템 그림 (9/24)](system-overview.md) | 현황 기록 | PC ↔ 역할 ↔ 노드 ↔ 토픽. 기본 한 PC, `P3_ROLES` 두 대. 발표 슬라이드 4장과 같은 그림 파일. 계약을 바꾸지 않는다 |
 | [스테이지 인자·기본값 (병원)](stage-arguments.md) | 현황 기록 | 병원 preset 의 `--pouch-pool`·`--seed`·`--render-every`·레일 드라이브·약통 접촉 문턱·화면 변수의 값과 근거 회차. 계약을 바꾸지 않는다 || [QR 배치와 카메라 구성 (시뮬)](qr-camera-layout.md) | 현황 기록 | 봉투 QR 과 약통 QR 이 붙는 곳과 크기다. AMR 과 M0609 의 D455 컬러 카메라 장착값과 해상도다. 판독 픽셀 계산이다. 계약을 바꾸지 않는다 |
+| [예외 → 종료 상태 표 v1](exception-outcomes-v1.md) | 현황 기록 | 조건(PickPouch outcome·GoToZone·시한·인증·복귀·재도킹·리셋)마다 종료 상태·reason·재배차·`trip_fsm.py` 근거 줄. 코드(874b0a3)를 읽어 적었다. 계약을 바꾸지 않는다 |
 | [STAT S0 승인·접수·custody v1](stat-delivery-contract-v1.md) | proposed | STAT S0 의 승인 대조·멱등 접수·물리 작업 journal·관측 대조·crash 복구. 순수 파이썬 L1, 배송 계약 v1 을 바꾸지 않는다(#299) |
 
 트립 순서를 미는 방식은 [ADR 0001](../adr/0001-orchestrator-trip-fsm.md).
