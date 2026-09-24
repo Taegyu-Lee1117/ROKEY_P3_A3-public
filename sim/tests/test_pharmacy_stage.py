@@ -1780,6 +1780,16 @@ class WindowHalfTests(unittest.TestCase):
         self.assertIn("--/app/window/x=960", views.window_half("right", (1920, 1080))["extra_args"])
         self.assertIn("--/app/window/x=1280", views.window_half("right", (2560, 1440))["extra_args"])
 
+    def test_full_window_for_the_film_take(self):
+        """재범 9/24 14:4x 촬영 테이크: 창이 화면 전체, 렌더 상한 1920x1080 이면 뷰포트가 화면 해상도다."""
+        from p3sim import views
+
+        full = views.window_half("full", (1920, 1080), environ={"P3_RENDER_MAX": "1920x1080"})
+        self.assertEqual((1920, 1080, 1920, 1080),
+                         (full["window_width"], full["window_height"], full["width"], full["height"]))
+        self.assertIn("--/app/window/x=0", full["extra_args"])
+        self.assertEqual("full", STAGE.parse_args(["--window-half", "full"]).window_half)
+
     def test_render_is_capped_by_default_and_the_window_is_not(self):
         """작전 결정 5(9/23): 창은 그대로 두고 렌더만 1280x720 상자 안으로(비율 유지)."""
         from p3sim import views

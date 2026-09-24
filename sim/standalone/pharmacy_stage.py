@@ -391,7 +391,7 @@ def build_parser():
                              "ur5: the loading cell in the corridor, beside the pedestal at its top height "
                              "(diagnostic, needs --ur5 to show anything). "
                              "none keeps Kit's default (the default; demo-ros-refill-v2 sets overview)")
-    parser.add_argument("--window-half", choices=("left", "right"), default=None,
+    parser.add_argument("--window-half", choices=("left", "right", "full"), default=None,
                         help="put the Isaac window on one half of the screen (재범 9/18: Isaac left, 관제 웹 "
                              "right); sets the window size, position and render resolution. Window managers may "
                              "ignore the position; fall back to Super+Left on GNOME")

@@ -84,6 +84,8 @@
 #   P3_SESSION_PREFIX   tmux 세션 이름 앞부분(기본 p3v2 → p3v2-stage·-arm·-stack·-web·-cap·-browser)
 #   P3_SCREEN_SIZE      발표 화면 "W H"(기본 "2048 1152" = master02 패널, 리허설 값. 발표장은 그 화면 값으로). 화면 반반(재범 9/18):
 #                       Isaac 은 --window-half left --screen-size W H(스테이지가 이 인자를 알 때만), 브라우저는 W/2 x H
+#   P3_ISAAC_WINDOW     half(기본, Isaac 왼쪽 반) | full(화면 전체 — 촬영 테이크, hospital-full.md 6절)
+#   P3_RENDER_MAX       주면 스테이지 렌더 상한 WxH 로 넘긴다(기본 1280x720, 빈 값 = 상한 없음). 테이크는 1920x1080
 #   P3_STAGE_ARGS       스테이지에 더 넘길 인자
 #   P3_BROWSER          웹을 띄울 브라우저(기본 비움 = 안 띄움. 예: firefox)
 #   P3_BROWSER_WIDTH/HEIGHT  브라우저 창 크기(기본 P3_SCREEN_SIZE 의 W/2, H). firefox 의 -width/-height 로 넘긴다.
@@ -178,6 +180,7 @@ P3_LOG_DIR=${P3_LOG_DIR:-$HOME/p3_demo_logs}
 P3_SESSION_PREFIX=${P3_SESSION_PREFIX:-p3v2}
 P3_STAGE_ARGS=${P3_STAGE_ARGS:-}
 P3_SCREEN_SIZE=${P3_SCREEN_SIZE:-2048 1152}
+P3_ISAAC_WINDOW=${P3_ISAAC_WINDOW:-half}   # half = 왼쪽 반(발표 반반 화면), full = 화면 전체(촬영 테이크, 런카드 6절)
 read -r SCREEN_W SCREEN_H _ <<<"$P3_SCREEN_SIZE"
 P3_BROWSER=${P3_BROWSER:-}
 P3_BROWSER_WIDTH=${P3_BROWSER_WIDTH:-$((SCREEN_W / 2))}
@@ -291,6 +294,8 @@ stage_cmd() {
   done
   printf ' ROS_DISTRO=jazzy RMW_IMPLEMENTATION=rmw_fastrtps_cpp ROS_DOMAIN_ID=%q' "$P3_DOMAIN"
   ((${#profile[@]})) && printf ' %q' "${profile[@]}"
+  # 렌더 상한(views.render_max). 주면 그대로 넘긴다 — 빈 값은 "상한 없음" 이라 설정 여부로 가른다(촬영 테이크 1920x1080).
+  [[ -n ${P3_RENDER_MAX+x} ]] && printf ' P3_RENDER_MAX=%q' "$P3_RENDER_MAX"
   printf ' LD_LIBRARY_PATH=%q %q sim/standalone/pharmacy_stage.py' "$P3_ISAAC_BRIDGE_LIB" "$P3_ISAAC_PY"
   if [[ $P3_WORLD == hospital ]]; then
     # 병원 전 구간(#527). preset 이 조제실 모듈 평행이동·씬 컨베이어·AMR 을 켠다. 씬·출발 자리·합본은 사이트 값이라
@@ -336,7 +341,8 @@ stage_cmd() {
   if [[ $P3_HEADLESS == 1 ]]; then
     printf ' --headless'
   elif grep -q -- '--window-half' "$P3_REPO/sim/standalone/pharmacy_stage.py" 2>/dev/null; then
-    printf ' --window-half left --screen-size %q %q' "$SCREEN_W" "$SCREEN_H"
+    printf ' --window-half %q --screen-size %q %q' "$( [[ $P3_ISAAC_WINDOW == full ]] && echo full || echo left)" \
+      "$SCREEN_W" "$SCREEN_H"
   else
     echo "[demo_v2] 이 트리의 pharmacy_stage.py 에 --window-half 가 없어 창 인자를 넘기지 않는다(Isaac 창은 손으로 Super+←)" >&2
   fi
@@ -856,7 +862,7 @@ cmd_env() {
   for name in P3_WORLD P3_ROLES P3_PEER P3_DOMAIN P3_M0609 P3_DISPENSER_FILE P3_REPO P3_INSTALL P3_ORDER_POOL P3_ZONES \
       P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_CAMERA_POUCHES P3_CONTAINER_QR P3_CATALOG P3_CAMERA_VIEW P3_CAMERA_RESOLUTION P3_BELT_VIEW_STANDOFF P3_BELT_VIEW_OFFSET P3_QR_DIR P3_AUTO_ORDER P3_AMR_COMBINED P3_HEADLESS P3_ISAAC_PY \
       P3_ISAAC_BRIDGE_LIB P3_FASTDDS_PROFILE P3_WEB_PY P3_WEB_HOST P3_WEB_PORT P3_V2_SEED P3_RUN_HOST P3_LOG_DIR \
-      P3_V2_GUARDED_MODULE_PATH P3_SESSION_PREFIX P3_SCREEN_SIZE P3_STAGE_ARGS P3_BROWSER P3_BROWSER_WIDTH P3_BROWSER_HEIGHT P3_WEB_QUERY \
+      P3_V2_GUARDED_MODULE_PATH P3_SESSION_PREFIX P3_SCREEN_SIZE P3_ISAAC_WINDOW P3_STAGE_ARGS P3_BROWSER P3_BROWSER_WIDTH P3_BROWSER_HEIGHT P3_WEB_QUERY \
       P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN P3_STAGE_READY P3_STAGE_TIMEOUT_S P3_ARM_READY P3_STACK_READY; do
     printf '%-20s %s\n' "$name" "${!name:-(없음)}"
   done

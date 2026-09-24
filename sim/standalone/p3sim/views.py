@@ -190,8 +190,10 @@ def window_half(side, screen=(1920, 1080), environ=None):
     /app/window/x|y and the saved size /persistent/app/window/* (omni.appwindow settings; saveSizeOnExit is on by
     default, so the saved size is set too). The render resolution follows the window so the image is not letterboxed
     to 16:9. The render resolution is then fitted inside render_max() (P3_RENDER_MAX), keeping that aspect."""
-    width, height = int(screen[0]) // 2, int(screen[1])
-    x = 0 if side == "left" else int(screen[0]) - width
+    # "full" = 촬영 테이크(재범 9/24 14:4x): 창이 화면 전체라 뷰포트를 화면 해상도로 찍는다.
+    width = int(screen[0]) if side == "full" else int(screen[0]) // 2
+    height = int(screen[1])
+    x = 0 if side in ("left", "full") else int(screen[0]) - width
     render_width, render_height = fit_render(width, height, render_max(environ))
     return {"window_width": width, "window_height": height, "width": render_width, "height": render_height,
             "extra_args": [f"--/app/window/x={x}", "--/app/window/y=0",

@@ -302,3 +302,61 @@ rtf 는 **같은 장비끼리만** 비교한다. 켬/끔 같은 한 변수 비�
 - [병원 주행 L3](hospital-nav-l3.md) — Nav2 구성과 지도
 - [실습38 인계](practice38-handoff.md) — 1350개 진열과 18칸의 차이
 - `experiments/fixtures/hospital-integrated-09/` — 9/22 성공 회차의 입력 사본(재현 자료)
+
+## 6. 촬영 테이크 (재범 9/24 14:4x 확정)
+
+녹화는 **두 파일**이다. 스테이지 뷰포트 1920×1080 한 파일, 웹 화면 한 파일이다. 한 화면을 반반으로 찍던 방식(1280×840·15 fps)은 쓰지 않는다.
+두 PC 로 띄운다(두 PC 절차는 [hospital-demo 10절](hospital-demo.md#10-두-마스터로-나눠-띄우기)).
+master01 은 스테이지만 화면 전체로 띄운다. master02 는 나머지와 웹 창을 띄운다.
+
+| 무엇 | 어디서 | 값 |
+| --- | --- | --- |
+| 스테이지 창 | master01(화면 1920×1080) | `P3_ISAAC_WINDOW=full P3_SCREEN_SIZE="1920 1080" P3_RENDER_MAX=1920x1080` |
+| 웹 창 | master02 | `P3_BROWSER=firefox`(또는 그 PC 의 관제 창). 웹 창은 맨 위에 둔다 |
+| fps | 둘 다 | **30**. `record_qa` 합격선이 fps ≥ 29 다 |
+
+렌더 1920×1080 은 테이크에서만 쓴다. 기본 상한 1280×720 은 rtf 때문에 둔 값이다([stage-arguments](../architecture/stage-arguments.md)).
+
+### 6.1 순서
+
+1. 두 PC 에서 잔류 확인을 한다(0절 7). 디스크는 녹화 폴더에 20 GB 이상 비어 있어야 한다.
+2. **up 전에** master01 에서 뷰포트 녹화를 시작한다. 화면 전체를 찍는다.
+
+   ```bash
+   T=~/takes/$(date +%m%d-%H%M)-take1; mkdir -p $T
+   gst-launch-1.0 -e ximagesrc use-damage=false startx=0 starty=0 endx=1919 endy=1079 \
+     ! videoconvert ! videorate ! video/x-raw,framerate=30/1 \
+     ! x264enc tune=zerolatency speed-preset=veryfast ! matroskamux ! filesink location=$T/viewport-1.mkv &
+   echo $! > $T/viewport.pid; date +%s > $T/viewport.start
+   ```
+
+3. 두 PC 를 차례로 up 한다(hospital-demo 10.2). master01 의 `boot_check` 는 `--skip window` 로 돌린다. 창 점검은 반반 배치를 보기 때문이다.
+4. master02 는 웹 창이 뜬 뒤 웹 녹화를 시작한다. 창 id 로 찍는다.
+
+   ```bash
+   XID=$(xwininfo -root -tree | grep -F 'P3 관제' | head -1 | awk '{print $1}')
+   gst-launch-1.0 -e ximagesrc xid=$XID use-damage=false \
+     ! videoconvert ! videorate ! video/x-raw,framerate=30/1 \
+     ! x264enc tune=zerolatency speed-preset=veryfast ! matroskamux ! filesink location=$T/web-1.mkv &
+   echo $! > $T/web.pid; date +%s > $T/web.start
+   ```
+
+5. 녹화를 시작한 뒤 60 s 마다 두 파일 크기가 느는지 본다. 안 늘면 그 파일을 닫는다. 번호를 올린 새 파일로 다시 시작한다(`-2.mkv`).
+6. 주문을 넣는다. `DOCKED` 뒤 10 s 에 두 녹화를 닫는다. `kill -INT $(cat $T/*.pid)` 로 닫는다. INT 라야 EOS 가 나가 파일이 닫힌다.
+7. 파일마다 `record_qa` 를 돌린다. 벽시계는 시작 기록부터 닫을 때까지다.
+
+   ```bash
+   python3 tools/record_qa.py --record $T/viewport-1.mkv --wall-s $(( $(date +%s) - $(cat $T/viewport.start) ))
+   ```
+
+   줄은 `record_qa: fps=.. frames=.. dur=..s wall=..s drop=.. corrupt=.. disk=..GB — OK|녹화 결손(<이유>)` 이다. 기준은 넷이다. fps ≥ 29, 길이 = 벽시계 ±2 %, 손상 0, 드롭 ≤ 2 % 다. 끝나는 값 0 은 OK, 5 는 결손이다.
+8. **원본은 지우지 않는다.** 결손 파일도 남긴다. `sha256sum $T/*.mkv > $T/SHA256SUMS` 를 만든다. 회차 보고에 폴더와 SHA256SUMS 를 적는다.
+9. 결손이면 재테이크한다. 한 장면에 3번까지다. 3번째도 결손이면 멈추고 원인을 보고한다. `record_qa` 의 이유와 녹화 중 load 를 적는다.
+
+### 6.2 한계 (미확인)
+
+- **L3 미실행이다.** 첫 테이크에서 확인할 것은 셋이다. 렌더 1920×1080 에서의 rtf, 30 fps 녹화 부하, `record_qa` 판정이다.
+- 뷰포트 녹화는 Isaac **창 전체**를 찍는다. 창 안의 메뉴·패널만큼 뷰포트 영역이 1920×1080 보다 작다. UI 를 숨겨 뷰포트만 채우는 설정은 확인하지 않았다.
+- 창 id 녹화(`xid=`)는 창이 가려지면 가린 창까지 찍힐 수 있다(X11). 웹 창을 맨 위에 둔다.
+- `tools/record_qa.py` 는 아직 main 에 없다. #625 브랜치 `feat/boot-check` 33ffad9 에 있다(최적화). 들어오면 이 줄을 지운다.
+- 한 PC 로 찍어야 하면 화면이 모자라 1920×1080 뷰포트가 안 나온다. 이 절 밖이다.

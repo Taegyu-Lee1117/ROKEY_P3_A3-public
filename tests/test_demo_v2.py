@@ -56,6 +56,22 @@ class DemoV2Tests(unittest.TestCase):
         for role in ('arm', 'stack', 'web'):
             self.assertIn('export ROS_DOMAIN_ID=41', lines[role])
 
+    def test_film_take_runs_isaac_full_screen_with_the_render_cap_passed(self):
+        """재범 9/24 14:4x: 촬영 테이크는 Isaac 화면 전체 + 렌더 1920x1080(hospital-full.md 6절)."""
+        env = {**REQUIRED, 'P3_ISAAC_WINDOW': 'full', 'P3_RENDER_MAX': '1920x1080', 'P3_SCREEN_SIZE': '1920 1080'}
+        with tempfile.TemporaryDirectory() as repo:
+            stage_py = Path(repo) / 'sim' / 'standalone' / 'pharmacy_stage.py'
+            stage_py.parent.mkdir(parents=True)
+            stage_py.write_text('parser.add_argument("--window-half")\n')      # 이 트리의 스테이지가 인자를 안다
+            out = run('cmds', env=env, repo=repo)
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        stage = dict(line.split(': ', 1) for line in out.stdout.splitlines() if ': ' in line)['stage']
+        self.assertIn('--window-half full --screen-size 1920 1080', stage)
+        self.assertIn('P3_RENDER_MAX=1920x1080', stage)
+        default = run('cmds', env=REQUIRED)
+        self.assertNotIn('P3_RENDER_MAX=', dict(line.split(': ', 1) for line in default.stdout.splitlines()
+                                                 if ': ' in line)['stage'])
+
     def test_the_stage_gets_the_arm_seed_and_stage_args_can_override_it(self):
         out = run('cmds', env={**REQUIRED, 'P3_V2_SEED': '23', 'P3_STAGE_ARGS': '--seed 5'})
         self.assertEqual(0, out.returncode, out.stdout + out.stderr)
