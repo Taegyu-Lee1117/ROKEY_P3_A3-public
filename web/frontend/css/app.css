@@ -221,6 +221,8 @@ body.is-demo .panel-map { flex: 0 0 auto; }
   font-family: var(--mono); font-size: 11px; font-weight: 700;
   padding: 2px 7px; border-radius: 3px; border: 1px solid; white-space: nowrap;
 }
+.chip-bad { color: #0d1117; background: var(--error); border-color: var(--error); }
+.strip-container.is-bad { border-color: color-mix(in srgb, var(--error) 55%, transparent); }
 .chip-on { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 55%, transparent); background: color-mix(in srgb, var(--ok) 12%, transparent); }
 .chip-off { color: var(--fg-faint); border-color: var(--line); }
 .chip-unknown { color: var(--stale); border-color: var(--line); border-style: dashed; }
