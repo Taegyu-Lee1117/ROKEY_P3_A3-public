@@ -103,7 +103,11 @@ def staging_point(routes, source, target):
 
 
 #: 떠날 때 먼저 접근점으로 물러나는 zone 종류. 병상 정차 자리는 협탁 옆 0.05 m 라 어느 쪽으로 떠나도 스친다.
-DEPART_BY_SLIDE_KINDS = ('bed',)
+#: 도크(9/25 벽 앞): 몸체 중심↔벽 0.566 m 가 회전 반경(받침 포함) 0.638 보다 작다 — 도크에서 제자리로 돌면 모듈이나
+#: 벽에 닿는다. 회차77(6812ee5, #240 5820319699): dock_1 → load 첫 회전에서 ArmRiser ↔ SM_SideTable_02a_74 접촉.
+DEPART_BY_SLIDE_KINDS = ('bed', 'dock')
+#: 물러나는 길의 상한(m). 병원 접근점은 정차 자리에서 0.3–0.5 m 다. 먼 점으로 방향 고정 옆걸음을 하지 않는다.
+DEPART_MAX_M = 1.0
 
 
 def departure_point(routes, here, target, pose, near):
@@ -120,7 +124,10 @@ def departure_point(routes, here, target, pose, near):
         return None
     if here.zone_id == target or math.hypot(pose[0] - here.x, pose[1] - here.y) > near:
         return None
-    return staging_point(routes, target, here.zone_id)
+    point = staging_point(routes, target, here.zone_id)
+    if point is None or math.hypot(point[0] - here.x, point[1] - here.y) > DEPART_MAX_M:
+        return None
+    return point
 
 
 def has_pair(routes, source, target):

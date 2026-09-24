@@ -100,6 +100,12 @@ class HospitalNavFiles(unittest.TestCase):
             shelf = self.anchors["outlets"][label]["shelf"]
             gap = (x - hn.BODY_WIDTH / 2) - shelf["max"][0]
             self.assertGreaterEqual(gap, hn.DOCK_MODULE_GAP - 0.001, zone)  # 자세는 1 mm 로 반올림한다
+            # 회차77(6812ee5): 도크에서 제자리로 돌다 받침이 모듈에 닿았다. 떠날 때는 접근점까지 물러나 거기서 돈다 —
+            # 그 점에서 모듈(앵커 상자)과 벽이 회전 반경 + 0.10 밖이다.
+            near = hn.approach_point(self.grid, (x, y, yaw))
+            self.assertGreaterEqual(hn._box_distance(shelf, *near), hn.TURN_RADIUS + hn.DOCK_TURN_MARGIN - 0.001, zone)
+            self.assertGreaterEqual(5.350 - near[1], hn.TURN_RADIUS + hn.DOCK_TURN_MARGIN, zone)
+            self.assertLess(5.350 - y, hn.TURN_RADIUS)          # 도크 자리에서는 못 돈다 — 그래서 물러난다
 
     def test_pick_and_place_targets_sit_beside_the_body(self):
         """재범 9/23: 집기(load: A1 끝)·내려놓기(bed_*: 협탁)는 대상이 팔 밑동 왼쪽(차체 긴 변)에 온다."""

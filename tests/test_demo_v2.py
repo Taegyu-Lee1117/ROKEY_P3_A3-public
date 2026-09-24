@@ -625,7 +625,7 @@ class HospitalProfileTests(unittest.TestCase):
         lines = self.lines(out)
         self.assertIn(f'sim/standalone/pharmacy_stage.py --preset hospital --workcell-layout /site/workcell.json '
                       f'--base-usd {scene} '
-                      f'--amr-start -7.402 4.784 --amr --amr-combined /assets/ridgeback_ur5.usd --amr-lidar '
+                      f'--amr-start -7.272 4.784 --amr --amr-combined /assets/ridgeback_ur5.usd --amr-lidar '
                       f'--zones-file {zones} --sim-sensors', lines['stage'])
         self.assertIn(f'--order-pool {pool}', lines['stage'])
         self.assertIn('--robot-usd /assets/M0609/Collected_m0609_gripper/m0609_gripper.usd', lines['stage'])
@@ -687,7 +687,7 @@ class HospitalProfileTests(unittest.TestCase):
     def test_hospital_waits_for_stage_ready_and_shows_its_values(self):
         shown = run('env', env=self.ENV).stdout
         self.assertRegex(shown, r'P3_STAGE_READY +stage ready\n')
-        self.assertRegex(shown, r'P3_AMR_START +-7.402 4.784\n')
+        self.assertRegex(shown, r'P3_AMR_START +-7.272 4.784\n')
         self.assertRegex(shown, r'P3_BELT_TIMEOUT_S +60\n')
         self.assertNotIn('P3_AMR_START', run('env', env={**REQUIRED, 'P3_WORLD': 'emptyworld'}).stdout)
 

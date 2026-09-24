@@ -436,6 +436,15 @@ def zone_poses(grid, anchors):
 DOCK_TRIM_Y = 5.33
 DOCK_WALL_GAP = 0.08
 DOCK_MODULE_GAP = 0.12
+#: 도크를 떠날 때 접근점까지 곧게 물러난 뒤 거기서 돈다(navigation routes.DEPART_BY_SLIDE_KINDS, 9/25 회차77).
+#: 그 접근점에서 회전 반경(받침 포함) TURN_RADIUS 바깥으로 모듈 상자(앵커)까지 이만큼 남게 도크를 +x 로 민다.
+DOCK_TURN_MARGIN = 0.10
+
+
+def _box_distance(box, x, y):
+    dx = max(box["min"][0] - x, 0.0, x - box["max"][0])
+    dy = max(box["min"][1] - y, 0.0, y - box["max"][1])
+    return math.hypot(dx, dy)
 
 
 def dock_at_wall_pose(grid, anchors, label):
@@ -445,9 +454,14 @@ def dock_at_wall_pose(grid, anchors, label):
     x = shelf["max"][0] + DOCK_MODULE_GAP + BODY_WIDTH / 2
     y = DOCK_TRIM_Y - DOCK_WALL_GAP - BODY_LENGTH / 2
     pushed = 0.0
-    while not footprint_free(grid, x + pushed, y, yaw, clearance=0.0):
+
+    def turn_clear(px):
+        near = approach_point(grid, (px, y, yaw))
+        return near is not None and _box_distance(shelf, *near) >= TURN_RADIUS + DOCK_TURN_MARGIN
+
+    while not (footprint_free(grid, x + pushed, y, yaw, clearance=0.0) and turn_clear(x + pushed)):
         pushed += 0.005
-        if pushed > 0.2:
+        if pushed > 0.4:
             return {"pose": None, "reach": None, "cabinet": None, "note": f"PDF {label}: 벽 앞 자리가 막혔다"}
     return {"pose": (_round(x + pushed), _round(y), yaw), "reach": None, "cabinet": None,
             "note": f"PDF {label}, 모듈 {shelf['prim'].rsplit('/', 1)[-1]} 오른쪽 벽 앞(재범 9/25), x +{pushed:.3f}"}

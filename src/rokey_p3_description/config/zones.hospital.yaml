@@ -31,28 +31,28 @@ zones:
     tol_yaw: 0.2
   dock_1:
     kind: dock
-    x: -7.402
+    x: -7.272
     y: 4.784
     yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
   dock_2:
     kind: dock
-    x: -4.452
+    x: -4.292
     y: 4.784
     yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
   dock_3:
     kind: dock
-    x: -1.45
+    x: -1.295
     y: 4.784
     yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
   dock_4:
     kind: dock
-    x: 1.476
+    x: 1.646
     y: 4.784
     yaw: -1.571
     tol_xy: 0.15
