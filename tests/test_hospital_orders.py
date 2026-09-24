@@ -51,6 +51,32 @@ class TimeoutTests(unittest.TestCase):
         self.assertEqual([ho.stops(s) for s in plan], [1, 1, 1, 1, 3, 1, 1, 1])
 
 
+class ProfileTests(unittest.TestCase):
+    """재범 9/24 "병상 병실 다 테스트" — beds-all·station-b 프로필."""
+
+    def test_beds_all_visits_every_bed_of_both_rooms_once_with_one_urgent(self):
+        plan = ho.profile_plan('beds-all', POOL, ho.DEFAULT_BATCH, urgent_after=1)
+        self.assertEqual(len(plan), 10)
+        self.assertEqual([s['orders'][0] for s in plan][1], 'ord-0002')
+        self.assertEqual({s['mode'] for s in plan}, {0, 1})
+        beds = [POOL[int(s['orders'][0][-2:]) - 1]['bed'] for s in plan]
+        self.assertEqual(sorted(beds), sorted(BEDS))
+        self.assertEqual({ROOMS[b] for b in beds}, {'C1', 'C2'})
+        self.assertTrue(all(s['request_id'].startswith('beds-') for s in plan))
+        self.assertEqual(ho.check_plan(plan, POOL, ROOMS), [])
+
+    def test_station_b_waits_for_the_zone(self):
+        plan = ho.profile_plan('station-b', POOL, ho.DEFAULT_BATCH, urgent_after=1)
+        self.assertEqual([(s['mode'], s['destination_id'], s['orders']) for s in plan],
+                         [(3, 'station_b', ['ord-0005', 'ord-0006', 'ord-0007'])])
+        self.assertEqual(ho.stops(plan[0]), 1)
+        missing = ho.check_plan(plan, POOL, ROOMS, require_all=False)
+        self.assertEqual(len(missing), 1)
+        self.assertIn('station_b 가 zones 에 없다', missing[0])
+        with_zone = {**ROOMS, 'station_b': None}
+        self.assertEqual(ho.check_plan(plan, POOL, with_zone, require_all=False), [], '3건만 넣어도 된다')
+
+
 class SummaryTests(unittest.TestCase):
     def test_times_and_verdict(self):
         plan = ho.build_plan(POOL)[:2]
@@ -240,6 +266,18 @@ class RunTests(unittest.TestCase):
         self.assertEqual([o['order_id'] for o in orders if o['outcome_source'] == 'not_sent'],
                          ['ord-0008', 'ord-0009', 'ord-0010'])
         self.assertIn('| ord-0008 | D8 | v2-06-single |  | 미실행 |', summary)
+
+    def test_station_b_without_the_zone_sends_nothing(self):
+        fake = FakeWeb()
+        server = fake.serve()
+        try:
+            with tempfile.TemporaryDirectory() as out:
+                web = f'http://127.0.0.1:{server.server_port}'
+                code = ho.main(['--web', web, '--out', out, '--profile', 'station-b'])
+        finally:
+            server.shutdown()
+        self.assertEqual(code, 2)
+        self.assertEqual(fake.events, [])
 
     def test_dry_run_sends_nothing(self):
         fake = FakeWeb()
