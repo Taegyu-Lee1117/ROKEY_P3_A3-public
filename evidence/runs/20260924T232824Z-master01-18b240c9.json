@@ -18,7 +18,7 @@
     },
     "fingerprints": {
       "config": {
-        "sha256": "114b6f2441fe348f78a12e9f9b1cf582cfd298f270f504e539b48d5ecd4d655b"
+        "sha256": "939c67a635a0fe59fad90ec4902e8fd995bd9baf1d5105e065a1f7795a7a9816"
       },
       "scene": {
         "sha256": "8c144b9b85b1967ee946eb827a117a96be8b8270e026463f1910f1e79744bba0"
@@ -53,11 +53,6 @@
       "uri": "sha256/4d67da79f2c0a65244bb038f9338453dac5c87a3de748e3ca5868ec78ff9a8a9/web.mkv",
       "sha256": "4d67da79f2c0a65244bb038f9338453dac5c87a3de748e3ca5868ec78ff9a8a9",
       "size_bytes": 48880995
-    },
-    {
-      "uri": "sha256/114b6f2441fe348f78a12e9f9b1cf582cfd298f270f504e539b48d5ecd4d655b/deployment.json",
-      "sha256": "114b6f2441fe348f78a12e9f9b1cf582cfd298f270f504e539b48d5ecd4d655b",
-      "size_bytes": 3346
     },
     {
       "uri": "sha256/1e7951138a66e6c0f094e07c6f8ddc98af7109281d3650642c640f75677eb071/SUMMARY.txt",
@@ -211,10 +206,10 @@
     },
     {
       "name": "unplanned_intervention_count",
-      "value": null,
+      "value": 0,
       "unit": "count",
-      "sample_count": 0,
-      "missing_count": 1
+      "sample_count": 1,
+      "missing_count": 0
     },
     {
       "name": "avoidance_encounters",
@@ -225,10 +220,10 @@
     },
     {
       "name": "governor_limit_lines_during_encounters",
-      "value": null,
+      "value": 12,
       "unit": "count",
-      "sample_count": 0,
-      "missing_count": 1
+      "sample_count": 1,
+      "missing_count": 0
     },
     {
       "name": "vision_detect_rate",
@@ -267,10 +262,10 @@
     },
     {
       "name": "attempt_wall_s",
-      "value": null,
+      "value": 500.1,
       "unit": "s",
-      "sample_count": 0,
-      "missing_count": 1
+      "sample_count": 1,
+      "missing_count": 0
     },
     {
       "name": "reset_dock_pose_error_m",
@@ -288,11 +283,11 @@
     },
     {
       "name": "pouch_spawn_records",
-      "value": null,
+      "value": 1,
       "unit": "count",
-      "sample_count": 0,
-      "missing_count": 1
+      "sample_count": 1,
+      "missing_count": 0
     }
   ],
-  "notes": "campaign 1 · attempt 1 · 원문 #240 5823973538. 원본은 master01 /home/rokey/markle_tmp/m1-camp1-a01-bed_a1-64e5ab7-95 다. 폴더 SHA256SUMS 전문의 sha256 은 9ae314723adbcdf88c1ebcb5a6fcdefc1cab1d1c0d01a44cd358987864ee4f92 다. artifacts 에는 크기(ls -l)가 보고된 6개만 넣었다. 나머지 파일의 전체 sha256 은 그 SHA256SUMS 에 있고 크기는 보고되지 않았다. config 지문은 deployment.json, scene 지문은 sim/scenes/hospital_navigationv1.usda 다. deployment.json 의 zones · routes config_sha256 은 \"읽기 실패\"(경로 불일치)로 기록됐다. metrics 는 aggregate_runs.py 가 이 protocol 을 지원하지 않아(exit 1) #240 원문 (a)–(i) 줄에서 옮겼다. 원문에 없는 값(unplanned_intervention_count · governor_limit_lines_during_encounters · attempt_wall_s · pouch_spawn_records)과 이 attempt 에 해당 없는 phase 지표는 null 이다. boot_check 는 --skip window(전체 창 촬영 예외). vision 은 기록만: vision_mismatch 0/13 프레임, 1000 ms, 참값 자리."
+  "notes": "campaign 1 · attempt 1 · 원문 #240 5823973538, 5824100453. 원본은 master01 /home/rokey/markle_tmp/m1-camp1-a01-bed_a1-64e5ab7-95 다. 폴더 SHA256SUMS 전문의 sha256 은 9ae314723adbcdf88c1ebcb5a6fcdefc1cab1d1c0d01a44cd358987864ee4f92 다. artifacts 에는 크기(ls -l)와 전체 sha256 이 함께 보고된 파일만 넣었다. config 지문은 deployment.json, scene 지문은 sim/scenes/hospital_navigationv1.usda 다. metrics 는 aggregate_runs.py 가 이 protocol 을 지원하지 않아 #240 원문 (a)–(i) 줄과 마클1 보충의 손 metric 에서 옮겼다. 이 attempt 에 해당 없는 phase 지표는 null 이다. boot_check 는 --skip window(전체 창 촬영 예외). vision 은 기록만: vision_mismatch 0/13 프레임, 1000 ms, 참값 자리. deployment.json 은 zones · routes 경로를 고쳐 다시 만들었다(마클1 보충) — 첫 판(3346 B, 114b6f24…)은 대체돼 artifacts 에서 뺐고, config 지문은 새 판 sha256 이다(크기 보고 없음)."
 }
