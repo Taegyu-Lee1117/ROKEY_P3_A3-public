@@ -16,6 +16,8 @@
 
 ## 0. 한눈에
 
+아래 그림은 9/16–17 **계획 배치**(노트북 포함)다. 9/24 실제 배치는 [1.1](#11-실제-배치-924)에 있다. 그림은 이름·방향만 본다.
+
 ```mermaid
 flowchart LR
     subgraph master01
@@ -58,6 +60,7 @@ v1 은 AMR 1대(`amr_1`)다. 2대째는 네임스페이스만 `amr_2` 로 바뀌
 | `fleet` | `rokey_p3_navigation` (navigation) | 노트북 | `GoToZone` 서버. Nav2 `NavigateToPose` 를 감싼다. 도킹 판정, `base/stopped`, 리셋 후 `initialpose` |
 | `zones_tf` | `rokey_p3_navigation` (navigation) | 노트북 | `zones.yaml` 의 고정 프레임을 `/tf_static` 으로 1회. `pharmacy/*`, `<zone>/cabinet`, `<zone>/tag` 의 **단일 작성자**다([3절](#3-프레임과-단위)). AMR 이 늘어도 공유한다 — 로봇마다 띄우면 같은 변환의 작성자가 둘이 된다 |
 | Nav2, AMCL, map_server | `rokey_p3_navigation` launch (navigation) | 노트북 | 주행. 내부 BT 는 Nav2 것 그대로 |
+| `speed_governor` | `rokey_p3_navigation` (navigation) | Nav2 와 같은 곳 | 지역 코스트맵을 읽어 `controller_server` 에 속도 상한을 낸다([2.2](#amr_1speed_limit)). 9/23 신설 |
 | `arm` | `rokey_p3_manipulation` (manipulation) | 노트북 | `/amr_1/pick_pouch`, `/amr_1/scan_tag` 서버. IK, 관절 명령, 그리퍼 명령, `arm/at_home` |
 | `m0609/arm` | `rokey_p3_manipulation` (manipulation) | 노트북 | `/m0609/refill` 서버 |
 | `pouch_detector` | `rokey_p3_perception` (manipulation 레인) | master02 | 손 카메라 이미지 → YOLO 또는 색 검출 + OpenCV QR → `tag_reads`, `pouches` |
@@ -70,6 +73,18 @@ v1 은 AMR 1대(`amr_1`)다. 2대째는 네임스페이스만 `amr_2` 로 바뀌
 - 실행 위치는 인터페이스가 아니다. `arm` 이 Isaac 프로세스 안에서 도는 편이 빠르면 그렇게 하되 위 이름·QoS 는 같다. 9/18 저녁에 정하고 `rokey_p3_bringup/config/hosts.yaml` 에 적는다.
 - 노트북은 손 카메라 이미지를 구독하지 않는다. 이미지는 master01 → master02 한 경로만 간다([일정 9/17](../planning/schedule.md)).
 - 마스터 위 에이전트는 observer 다. 위 노드의 코드는 클라우드 세션이 PR 로 바꾼다([에이전트 역할](../process/agent-workflow.md)).
+
+### 1.1 실제 배치 (9/24)
+
+위 표의 "v1 호스트" 열은 계획이다. 노트북은 쓰지 않았다. 병원 회차는 `tools/demo_v2.sh` 로 띄운다.
+
+| 방식 | 어떻게 | 근거 |
+| --- | --- | --- |
+| 기본: 마스터 1대 | `P3_ROLES`·`P3_PEER` 를 비운다. 스테이지·팔·주행·스택·웹을 한 PC 에 띄운다 | 병원 회차 대부분(#240). 런북 [hospital-full](../runbooks/hospital-full.md) |
+| 2대 분산 | master01 `P3_ROLES=stage`, master02 `P3_ROLES="arm nav stack web"`. 두 PC 는 같은 `P3_DOMAIN`·DDS 프로필이다. master02 는 `/clock` 발행자가 정확히 1 일 때만 뜬다 | 4d01333 · #240 5797973069·5797973429. 런북 [hospital-demo 10절](../runbooks/hospital-demo.md#10-두-마스터로-나눠-띄우기) |
+
+- 노드 이름·토픽·QoS 는 배치와 상관없이 같다. 위 표의 이름이 그대로다.
+- 역할 묶음(`stage`·`arm`·`nav`·`stack`·`web`)과 기동 순서는 `tools/demo_v2.sh` 가 정한다. 이 문서는 바꾸지 않는다.
 
 ## 2. 토픽·서비스·액션
 
@@ -105,6 +120,7 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 | 방향 | isaac → Nav2, AMCL |
 | 타입 | `sensor_msgs/LaserScan`, `amr_1/lidar_link` |
 | QoS | S, 10 Hz |
+| 규칙 | 코스트맵 장애물 층의 관측원 토픽은 **절대 이름** `<robot_namespace>/scan` 이다(`nav2_params.yaml`, launch 가 `<robot_namespace>` 를 채운다). 상대 이름 `scan` 은 `/amr_1/local_costmap/scan` 으로 풀려 아무도 안 내는 토픽이 된다 — 구독은 붙고 오류 없이 코스트맵이 빈다. 시험 `test_nav2_observation_sources.py`. 관측: 138cbac · #240 5798100488 |
 
 #### 손 카메라 `/amr_1/hand_camera/image_raw`, `camera_info`
 
@@ -246,7 +262,8 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 | 타입 | action `GoToZone` |
 | QoS | 120 s(load·dock), 180 s(병동) sim |
 | 규칙 | `zone_id` → `zones.yaml` 자세 → Nav2 `NavigateToPose`. 수락 조건은 [5절](#5-인터락). `arrived=true` 는 허용오차 안에 정지한 뒤에만. 타임아웃이면 abort, `arrived=false` |
-| 규칙(선택) | `nav2_final_approach` 는 선택이다(#508·#514). 기본은 꺼짐이다(Nav2 가 끝까지 간다). `nav2_final_approach:=true` 이면 Nav2 목표는 `routes_file` 의 마지막 waypoint(접근점)다. Nav2 가 그 점에서 `nav2_handoff_radius`(기본 0.5 m) 안에 들어오거나 그 안에서 끝나면 fleet 가 Nav2 goal 을 거둔다. 그 다음 waypoint 추종기가 `cmd_vel` 로 정차 자리까지 간다. 반경 밖 실패는 그대로 실패다. `motion_backend:=waypoints` 는 Nav2 없이 추종기만 쓴다 |
+| 규칙(선택) | `nav2_final_approach` 는 선택이다(#508·#514). 기본은 꺼짐이다(Nav2 가 끝까지 간다). `nav2_final_approach:=true` 이면 Nav2 목표는 `routes_file` 의 마지막 waypoint(접근점)다. Nav2 가 그 점에서 `nav2_handoff_radius`(기본 0.5 m) 안에 들어오거나 그 안에서 끝나면 fleet 가 Nav2 goal 을 거둔다. 그 다음 waypoint 추종기가 `cmd_vel` 로 정차 자리까지 간다. 반경 밖 실패는 그대로 실패다. `motion_backend:=waypoints` 는 Nav2 없이 추종기만 쓴다. 병원 회차는 켠다 |
+| 규칙(접근점 정책) | `nav2_final_approach` 일 때(9/24, [10.4](#104-gotozone-마지막-구간-정책-924)). **도착**: 추종기는 접근점에서 먼저 제자리로 목표 yaw 를 맞추고, 그 뒤 yaw 를 고정한 채 정차 자리로 옆걸음한다. **출발**: 병상(`kind: bed`) 정차 자리에서 떠날 때는 들어온 길의 접근점까지 yaw 고정 옆걸음으로 물러난 뒤 Nav2 에 넘긴다. **넘김 속도**: Nav2 를 거둔 순간의 odom 속도에서 추종기 가속 상한으로 줄인다. 접근점은 제자리 회전 반경이 나오는 점이다([3절 부록](#부록-a-병원-침상-정차접근점-여유-표-924)) |
 
 #### `/amr_1/base/stopped`
 
@@ -256,6 +273,20 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 | 타입 | `std_msgs/Bool` |
 | QoS | H |
 | 규칙 | true = 활성 goal 없음 + `odom` 속도 0.02 m/s·0.02 rad/s 미만이 0.5 s 이상. unknown 이면 팔 동작 금지 |
+
+#### `/amr_1/speed_limit`
+
+| 항목 | 값 |
+| --- | --- |
+| 방향 | speed_governor → controller_server |
+| 타입 | `nav2_msgs/SpeedLimit`, `percentage=true` |
+| QoS | R, 1 Hz 다시 발행(값이 같아도). `controller_server` 구독이 VOLATILE 이라 먼저 낸 한 장은 못 받는다(#620) |
+| 입력 | `local_costmap/costmap`(`nav_msgs/OccupancyGrid`). 칸 값 0–100, -1 = 모름. **100 만 장애물**이다(`lethal_cost`). 99 는 팽창 띠라 쓰지 않는다 |
+| 규칙 | 로봇에서 가장 가까운 장애물 칸까지 거리 d. d ≤ `near_m`(1.0) → 근접 속도(`slow_speed_mps` 0.5 m/s = 50 %). d ≥ `far_m`(1.8) → 100 %. 사이는 직선. `far_m` 안엔 없고 창 어딘가엔 있으면 **넓다**(100 %). 창 전체에 장애물 칸이 0 이거나 격자가 깨졌거나 코스트맵이 `stale_after_s`(2.0 s sim) 넘게 끊기면 **모름** — 느린 쪽(50 %) |
+| 관측 | 138cbac · #240 5798652432(처음으로 실제 여유로 제한이 바뀜) · 5a51804 · 5799586820(넓다 판정, 복도 99 → 72 s) · ad2aaa9 · 5799861453 |
+| 미검증 | 코스트맵이 실제로 끊겼을 때 50 % 로 바뀌는 것은 회차에서 보지 못했다(L1 만) |
+
+Nav2 BT 의 action server 수락 대기 `bt_navigator.default_server_timeout` 은 **200 ms** 다(Jazzy 기본 20). Isaac 과 한 PC(rtf 0.36–0.45)에서 재계획 수락이 20 ms 를 넘어 `Timed out while waiting for action server to acknowledge goal request` 로 NavigateToPose 가 abort 됐다(50b658a · #240 5802751527, ord-0003). 200 ms 뒤 10건 10/10, 그 줄 0(b40e133 · #240 5804528593). 계획·제어 시간은 바꾸지 않는다.
 
 도킹 허용오차(`tol_xy`, `tol_yaw`)는 zone 마다 `zones.yaml` 에 있다. 값은 UR5 도달 범위와 손 카메라 시야로 정한다(9/19 측정). 부족하면 fleet 안에 전진·후진 정렬 루틴을 넣고 인터페이스는 안 바꾼다.
 
@@ -512,8 +543,22 @@ zone id 규칙은 `rokey_p3_navigation/zones.py` 의 정규식이다: `pharm`, `
 - 지금 스테이지의 `deck_slot_N` TF 원점은 칸 바닥판의 중심이다. 윗면보다 0.004 m 아래다(시뮬 정적 확인).
 - 지금 놓기 목표는 칸 바깥 상자의 중심이다. TF 원점과 약 2 cm 어긋난다(시뮬 정적 확인).
 
+#### 병원 zones·routes (확정값, 9/24)
+
+병원 씬의 `zones.hospital.yaml`·`routes.hospital.yaml` 은 생성물이다. 손으로 고치지 않는다.
+`python3 sim/standalone/hospital_nav_files.py --zones|--routes` 가 앵커 JSON·지도에서 만들고, `sim/tests/test_hospital_nav.py` 가 저장본과 생성기가 같은지 본다.
+
+| 항목 | 값 |
+| --- | --- |
+| 정차 자세 | 몸체↔고정물 최소 틈 `STOP_CLEARANCE` 0.05 m. 병상은 협탁 옆이다 |
+| 경로 | 몸체 중심을 장애물에서 `PATH_RADIUS` 0.56 m 떼어 찾은 최단 경로를 시야가 닿는 점만 남긴 것. 마지막 경유점이 접근점이다 |
+| 접근점 | 정차 자세에서 몸체 축 네 방향으로 나가 **막힌 칸 가장자리까지** `TURN_RADIUS`(0.638) + 0.02 이상 떨어진 가장 가까운 점. 칸 중심 거리로 고른 9/23 판은 bed_a3 에서 협탁까지 0.594 m 였고 돌다 닿았다(138cbac 10건). 9/24 재선정으로 병상 6곳 0.3 m, load 0.05 m 옮겼다(#639) |
+| 여유 | [부록 A](#부록-a-병원-침상-정차접근점-여유-표-924). 정지 기하만이다. 추종·위치 추정 오차는 빠져 있다 |
+| 관측 | aca8840 · #240 5801268218·5801363458(ArmRiser 접촉 0) |
+
 #### 경유 zone 과 경로 토폴로지 (F3: 병동 주행·인계, 제안)
 
+아래 경유 zone·토폴로지는 **여전히 제안이고 구현되지 않았다**(위 병원 routes 는 zone 쌍마다 경유점 목록이라 이 구조를 쓰지 않는다).
 값은 아직 없다. 아래 ID 를 지금 `zones.yaml` 에 넣으면 로드가 거부된다.
 정규식 변경과 검증기는 navigation 의 `topology.py` 첫 PR 에서 같이 넣는다.
 병동 주행의 계층 경로(병동 → 병실 → 침상)에 필요한 것만 더한다.
@@ -641,6 +686,17 @@ guard 는 **실행하는 쪽이 거부**하고 orchestrator 도 보내기 전에
   - 새 `/orchestrator/reset` 요청은 새 epoch 로 0 부터 다시 시작한다. 실패한 barrier 의 늦은 응답은 버린다.
 - 1-2(drain·`/sim/reset` 응답 대기)가 진행 중일 때 온 리셋 요청은 진행 중 barrier 에 **합류**한다. epoch 와 상한은 그대로이고 응답은 `ok` 다.
 
+#### Isaac 툴바 Play/Stop (9/24)
+
+타임라인 STOP 은 이 barrier 밖의 일이다. STOP 은 물리 핸들을 전부 지우고 몸체를 USD 에 작성된 자세로 돌린다.
+
+| 항목 | 값 |
+| --- | --- |
+| 절차 | **Stop → (스테이지가) 자동 Play → `POST /api/reset`(= 위 barrier) → 주문** |
+| 스테이지 복구 | `physics_view lost by timeline STOP` → 재생 → 스테이지 루프가 명령하는 articulation 을 모두 다시 잡는다: M0609, UR5 셀, **합본 AMR(베이스 3축 + UR5)**. 봉투·벨트·흡착을 비우고 AMR 3축을 출발 자세·속도 0 으로. `physics_view recovered` |
+| 범위 밖 | 여벌 AMR(`--amr-count` > 1)은 명령을 받지 않아 다시 잡지 않는다. 120 틱 안에 못 잡으면 exit 3 |
+| 관측 | 수정 전 aca8840 회차37: AMR `joint_states`·`odom` 이 STOP 시각에서 멈춤, 리셋 뒤 주문 `at_home unknown` 609 s. 79a0800 · #240 5802419185(회차39): 두 주문 5/5·DELIVERED(#641) |
+
 N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19](../planning/schedule.md))는 이 barrier 밖, `RESET_DONE` 뒤에 돈다. 재시작 뒤에도 epoch 는 이어서 센다.
 
 ## 7. ID·타임아웃·재시도
@@ -696,6 +752,15 @@ N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19]
 | --- | --- |
 | 무엇 | 조제실 구간 run(9/18-9/20). 리셋 3회 초기 상태 동일(9/19). 도킹 오차(9/19). run ID 는 [evidence](../../evidence/README.md) |
 | 언제 | 마스터 |
+
+#### L3 병원 한 바퀴 판정선 (9/24)
+
+| 항목 | 값 |
+| --- | --- |
+| 주문 전 게이트 | `tools/boot_check.py`(#625). 종료 코드 0 = 통과, **5 = 하나라도 걸림 → 주문을 넣지 않는다**, 2 = 인자 오류. 관측 45223b7 · #240 5802983288 |
+| 골든 판정선 | 다섯 장면 5/5 · 주문 `DELIVERED` · AMR 본체 접촉 0 · rtf ≥ 0.35(같은 장비끼리만 비교) · 모듈 투입 뒤 낙하 0. 정본은 [런카드 3절](../runbooks/hospital-full.md#3-판정-다섯-장면) |
+| 감속기 두 줄 | `speed limit … 받은 코스트맵 N장` 의 N 이 늘어난다(구독이 붙었다), 그리고 `여유 x.xx m` 또는 `여유 ≥1.80 m` 줄이 있다(`여유 모름` 만이면 감속기가 눈을 감은 것이다). [navigation README](../../src/rokey_p3_navigation/README.md#speed_governor) |
+| 연속 | 병원 주문 10건: 도구 `tools/hospital_orders.py`(#616). 10/10 관측 b40e133 · #240 5804528593 |
 
 스텁은 `rokey_p3_bringup` (orchestration 소유)에 둔다. 다른 레인 패키지를 건드리지 않고, launch 인자 `use_stub_arm`, `use_stub_fleet`, `use_stub_sim`, `use_stub_detector` 로 실물이 되는 대로 하나씩 끈다.
 
@@ -764,6 +829,23 @@ zone_id 나 cabinet_frame 중 하나는 있다" 뿐이다), 실행에서 놓을 
 **처리는 바뀌지 않는다.** orchestrator 는 거부를 message 와 상관없이 같게 본다. 2 s 간격이다. 최대 3회 다시 부른다. 끝내 거부면 그 주문을 `ABORT` 로 닫는다. reason 은 `pool_exhausted` 다. 다음 요청으로 간다. 봉투가 만들어진 적이 없다. 되가져올 것이 없다. `HOLD_RETURN` 은 실린 봉투를 되가져온 경우다. 그래서 `HOLD_RETURN` 이 아니다. `ABORT` 다. 웹의 결말은 `aborted` 다.
 
 **정하지 않는 것.** 풀 크기(봉투 몇 개를 미리 만드나)는 스테이지 설정이다(시뮬레이션). 10건을 한 회차에 돌리려면 풀이 10 이상이어야 한다.
+
+### 10.3 `/amr_1/speed_limit` 신설 (9/23)
+
+이름 추가라 호환이다. 발행자 `speed_governor`, 구독자 Nav2 `controller_server`(`speed_limit_topic`). 규칙은 [2.2](#amr_1speed_limit).
+구현 #620(다시 발행·LETHAL 100·scan 토픽)·#631(넓다 판정)·#634(끊김 2 s → 모름). 관측은 2.2 표의 회차다.
+
+### 10.4 GoToZone 마지막 구간 정책 (9/24)
+
+`GoToZone` 의 필드·결과·시한은 그대로다. `nav2_final_approach` 일 때 fleet 가 **어떻게** 정차 자리에 들고 나는지만 바뀐다([2.2](#amr_1go_to_zone)).
+
+| 무엇 | 구현 | 관측(실행 조합 · #240) |
+| --- | --- | --- |
+| 도착: 접근점에서 제자리 회전 → yaw 고정 옆걸음. 접근점 재선정(막힌 칸 가장자리 기준) | #639 | aca8840 · 5801268218(회차35 bed_a3, ArmRiser 접촉 0) · 5801363458(회차36) |
+| 출발: 병상에서 접근점까지 yaw 고정 옆걸음 뒤 Nav2 | #645 | 953ff5c · 5805153340(10건 #4, base↔협탁 접촉 0) |
+| 넘김 속도: Nav2 를 거둔 순간의 odom 속도에서 가속 상한으로 줄인다 | #649 | 090a976 · 5806153204(10건 #5, 트레이 밀림 0, 넘김 속도 0.22–0.37 m/s). 그 회차는 배출 응답 시한 경합으로 4/10 — 별개 원인, #653 |
+
+빈월드 `motion_backend:=waypoints` 는 바뀌지 않는다.
 
 ## 11. 컨베이어↔팔 경계 보강 (A1)
 
@@ -913,3 +995,26 @@ Isaac JSON 이름과 adapter 변환도 그 PR 에서 한다.
   - 배출·피킹·다음 배출 허가별로 JSON 파일 하나씩 둔다. 한 벡터는 관측 열과 기대 허가다.
   - 물리(정지 거리·흡착)를 대신하지 않는다.
   - 위치 **(제안·미확정)**: `src/rokey_p3_interfaces/contract_vectors/conveyor_arm/`.
+
+## 부록 A. 병원 침상 정차·접근점 여유 표 (9/24)
+
+앵커 `sim/scenes/hospital_navigationv1.anchors.json` 의 침상·협탁 상자와 대조한 **정지 기하**다. 추종·위치 추정 오차는 빠져 있다.
+몸체 반길이 0.466 · 반폭 0.397, 팔 받침 뒤끝 0.500(폭 0.30). 제자리 회전 반경은 몸체 모서리 0.612 m(생성기는 받침을 몸체 폭으로 잡은 0.638 m 를 쓴다).
+원 계산은 #240 5801006935. 생성기 기준값은 `sim/tests/test_hospital_nav.py` 가 매 커밋 본다.
+
+| zone | 침상 | 정차 (x, y, yaw°) | 정지 여유 | 정차 자리 회전 여유 | 9/23 접근점 · 협탁까지 | 9/24 접근점 · 침상·협탁까지 |
+| --- | --- | --- | --- | --- | --- | --- |
+| bed_a1 | D1 | (22.30, 7.28, −90) | 0.055 | −0.152 | (21.998, 7.275) · 0.757 | 같음 · 0.757 |
+| bed_a2 | D2 | (25.30, 7.28, −90) | 0.055 | −0.152 | (24.998, 7.283) · 0.757 | 같음 · 0.757 |
+| bed_a3 | D3 | (23.70, 5.81, +90) | 0.055 | −0.152 | (23.702, 6.110) · **0.594** | (24.002, 5.810) · 0.756 |
+| bed_a4 | D4 | (25.65, 6.23, 180) | 0.105 | −0.101 | (25.350, 6.226) · 0.642 | (25.650, 6.526) · 0.808 |
+| bed_b1 | D5 | (22.30, −0.11, −90) | 0.055 | −0.152 | (22.298, −0.406) · **0.594** | (21.998, −0.106) · 0.753 |
+| bed_b2 | D6 | (25.30, −0.11, −90) | 0.055 | −0.152 | (25.298, −0.406) · **0.594** | (24.998, −0.106) · 0.753 |
+| bed_b3 | D7 | (28.30, −0.11, −90) | 0.055 | −0.152 | (28.298, −0.406) · **0.594** | (27.998, −0.106) · 0.753 |
+| bed_b4 | D8 | (23.70, −1.39, +90) | 0.055 | −0.152 | (24.002, −1.385) · 0.757 | 같음 · 0.757 |
+| bed_b5 | D9 | (26.70, −1.39, +90) | 0.055 | −0.152 | (27.002, −1.385) · 0.757 | 같음 · 0.757 |
+| bed_b6 | D10 | (28.65, −0.97, 180) | 0.105 | −0.101 | (28.350, −0.969) · 0.641 | (28.650, −0.669) · 0.655 |
+
+- 정차 자리에서는 어느 병상도 제자리로 돌 수 없다(회전 여유 음수). 그래서 회전은 접근점에서만 한다([10.4](#104-gotozone-마지막-구간-정책-924)).
+- 굵은 값은 회전 반경 0.612 m 보다 작다. 9/23 판에서 bed_a3 로 돌다 팔 받침이 D3 협탁에 닿았다(138cbac 10건 5건째, 접촉 57).
+- 정차 자리 ↔ 접근점 옆걸음 길의 몸체는 지도의 막힌 칸과 겹치지 않는다(`test_slide_from_the_approach_point_is_free`).
