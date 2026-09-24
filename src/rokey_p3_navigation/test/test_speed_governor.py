@@ -218,3 +218,14 @@ def test_a_broken_grid_is_never_read_as_open():
     assert G.free_space([100] * 10000, 100, 100, 0.0) == (None, G.BLIND)
     assert G.free_space([100] * 10000, 0, 100, 0.05) == (None, G.BLIND)
     assert G.limit_percent(G.free_space(short, 100, 100, 0.05)[0]) == G.SLOW_PERCENT
+def test_a_costmap_that_stops_is_not_trusted_forever():
+    """#613 N3. 받다가 끊기면 재발행 타이머가 마지막 제한을 계속 냈다 — 100 % 였으면 눈 감은 채 최고 속도."""
+    assert not G.is_stale(100.0, 99.0)                     # 1 s 전에 받았다
+    assert G.is_stale(100.0, 100.0 - G.STALE_AFTER_S - 0.1)
+    assert not G.is_stale(100.0, None)                     # 한 번도 안 왔으면 끊김이 아니라 '아직'(이미 느린 쪽)
+
+
+def test_the_stale_limit_is_the_slow_one():
+    """끊겼을 때 노드는 여유를 None 으로 둔다. None 은 늘 느린 쪽이다 — 이 두 줄이 묶여 있어야 한다."""
+    assert G.limit_percent(None) == G.SLOW_PERCENT
+    assert G.STALE_AFTER_S > 1.0 / 2.0 * 2                 # 2 Hz 발행에서 한두 장 늦는 것으로는 안 걸린다
