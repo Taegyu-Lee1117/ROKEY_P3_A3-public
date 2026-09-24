@@ -144,7 +144,8 @@ python3 tools/boot_check.py --stage-log ~/p3_demo_logs/<기동시각>-stage.log 
 | `P3_HOSPITAL_SCENE` | `sim/scenes/hospital_navigationv1.usda` | 1절이 만든 `base.usda` 를 준다. 기본값(씬 원본)은 조제실이 없다 |
 | `P3_AMR_COMBINED` | 없음 (**필수**) | 합본 ridgeback_ur5. 병원에서 봉투를 집는 팔이 이것이다 |
 | `P3_DISPENSER_FILE` | 없음 (**필수**) | `dispenser.hospital-v0.yaml` 이면 한 바퀴에 모듈 보충(기동 직후)과 원통 보충(첫 봉투 뒤)이 각각 난다 |
-| `P3_AMR_START` | `-8.238 4.169` | `zones.hospital.yaml` 의 `dock_1` |
+| `P3_AMR_START` | `-7.402 4.784` | `zones.hospital.yaml` 의 `dock_1`(9/25 벽 앞. 전에는 `-8.238 4.169`) |
+| 도크 정차(9/25 벽 앞) | dock_1 (−7.402, 4.784) · dock_2 (−4.452, 4.784) · dock_3 (−1.450, 4.784) · dock_4 (1.476, 4.784), yaw −90° | 재범 "전부 벽에 붙이고". 각 모듈 오른쪽 벽 앞. 뒤끝(받침 포함)은 실측 벽 5.350 에서 0.066 m, 모듈과 0.12–0.16 m. 비전 산출값에서 x 만 +0.040/+0.010/+0.015/0 (지도 칸에 닿지 않게). 여벌 AMR(N=2·4)은 dock_2–4 에 선다. `hospital_nav.dock_at_wall_pose` |
 | `P3_ZONES`·`P3_ROUTES`·`P3_ORDER_POOL` | `*.hospital.yaml` | 주행·웹·스테이지가 같은 파일을 받는다(`up` 이 대조하고 다르면 멈춘다) |
 | `P3_BELT_TIMEOUT_S` | `60` | 잰 운반 34.58 s(#240)보다 넉넉히 |
 | `P3_DISPENSE_TIMEOUT_S` | `30` | 어댑터가 Isaac 조제 응답을 기다리는 wall 시한. 계약 기본 2 s 로는 병원 틱이 길어 거부된다. 10 에서 ord-0009 가 `not_ready` 로 3회 거부됐다. #660(afc1135) 뒤 `tools/demo_v2.sh` 128행 기본이 30 이다 |

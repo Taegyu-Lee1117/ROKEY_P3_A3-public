@@ -43,7 +43,7 @@
 #   P3_POUCH_AT_END     hospital 만. 1 이면 봉투를 A1 끝 롤러 위에 바로 놓는다(S3·S4 단독 회차, --pouch-at-end)
 #   P3_HOSPITAL_SCENE   hospital 만. 병원 씬(기본: $P3_REPO/sim/scenes/hospital_navigationv1.usda)
 #   P3_HOSPITAL_MAP     hospital 만. Nav2 지도(기본: $P3_REPO/src/rokey_p3_navigation/config/maps/hospital.yaml)
-#   P3_AMR_START        hospital 만. AMR 출발 자리 "X Y"(기본 "-8.238 4.169" = zones.hospital.yaml 의 dock_1)
+#   P3_AMR_START        hospital 만. AMR 출발 자리 "X Y"(기본 "-7.402 4.784" = zones.hospital.yaml 의 dock_1, 벽 앞 9/25)
 #   P3_AMR_COUNT        hospital 만. 합본 AMR 대수(1-4, 기본 1). 부하 측정용이고 배송은 첫 대만 한다
 #   P3_BELT_TIMEOUT_S   hospital 만. 오케스트레이터 belt_timeout_s(기본 60. 병원 컨베이어 운반 34.58 s 를 잼, #240)
 #   P3_AMR_COMBINED     AMR 합본(ridgeback_ur5.usd) 경로. 주면 그 구성으로 띄운다. 비우면 받침대 UR5.
@@ -122,7 +122,7 @@ if [[ $P3_WORLD == hospital ]]; then
   P3_ROUTES=${P3_ROUTES:-$P3_REPO/src/rokey_p3_description/config/routes.hospital.yaml}
   P3_HOSPITAL_SCENE=${P3_HOSPITAL_SCENE:-$P3_REPO/sim/scenes/hospital_navigationv1.usda}
   P3_HOSPITAL_MAP=${P3_HOSPITAL_MAP:-$P3_REPO/src/rokey_p3_navigation/config/maps/hospital.yaml}
-  P3_AMR_START=${P3_AMR_START:--8.238 4.169}
+  P3_AMR_START=${P3_AMR_START:--7.402 4.784}
   P3_BELT_TIMEOUT_S=${P3_BELT_TIMEOUT_S:-60}
   P3_AMR_COUNT=${P3_AMR_COUNT:-1}   # hospital 만. 합본 AMR 대수(1-4, 부하 측정용)
   P3_DISPENSE_TIMEOUT_S=${P3_DISPENSE_TIMEOUT_S:-30}   # hospital 만. 어댑터가 Isaac Dispense 응답 시한(s, wall). 10 에서 9/24 not_ready 3회(ord-0009)

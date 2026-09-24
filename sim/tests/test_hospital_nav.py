@@ -85,9 +85,22 @@ class HospitalNavFiles(unittest.TestCase):
                 self.assertGreater(z["tag"]["z"], z["cabinet"]["z"], name)
 
     def test_stop_footprints_are_free(self):
+        """도크(벽 앞, 9/25)만 여유 0 으로 본다 — 지도 벽 칸(y ≥ 5.30)이 실측 벽(5.350)보다 5 cm 안쪽이다."""
         for name, e in self.poses.items():
             if e["pose"] is not None:
-                self.assertTrue(hn.footprint_free(self.grid, *e["pose"]), name)
+                clearance = 0.0 if name.startswith("dock_") else hn.STOP_CLEARANCE
+                self.assertTrue(hn.footprint_free(self.grid, *e["pose"], clearance=clearance), name)
+
+    def test_docks_stand_at_the_wall_right_of_their_module(self):
+        """재범 9/25 "전부 벽에 붙이고": 뒤끝(받침 포함)이 실측 벽 5.350 에서 0.10 m 안, 모듈과 0.12 m 넘게 떨어진다."""
+        for label, zone in hn.DOCK_ZONE.items():
+            x, y, yaw = self.poses[zone]["pose"]
+            self.assertAlmostEqual(-math.pi / 2, yaw, places=6)
+            back = y + hn.BODY_LENGTH / 2 + hn.RISER_OVERHANG
+            self.assertTrue(0.0 < 5.350 - back < 0.10, (zone, back))
+            shelf = self.anchors["outlets"][label]["shelf"]
+            gap = (x - hn.BODY_WIDTH / 2) - shelf["max"][0]
+            self.assertGreaterEqual(gap, hn.DOCK_MODULE_GAP - 0.001, zone)  # 자세는 1 mm 로 반올림한다
 
     def test_pick_and_place_targets_sit_beside_the_body(self):
         """재범 9/23: 집기(load: A1 끝)·내려놓기(bed_*: 협탁)는 대상이 팔 밑동 왼쪽(차체 긴 변)에 온다."""
@@ -130,7 +143,9 @@ class HospitalNavFiles(unittest.TestCase):
         for name, (sx, sy, yaw), (x, y) in self._approaches():
             for k in range(21):
                 px, py = x + (sx - x) * k / 20, y + (sy - y) * k / 20
-                self.assertTrue(hn.footprint_free(self.grid, px, py, yaw), f"{name} 옆걸음 ({px:.3f}, {py:.3f})")
+                clearance = 0.0 if name.startswith("dock_") else hn.STOP_CLEARANCE
+                self.assertTrue(hn.footprint_free(self.grid, px, py, yaw, clearance=clearance),
+                                f"{name} 옆걸음 ({px:.3f}, {py:.3f})")
 
     def test_station_b_puts_the_place_point_beside_the_body_like_the_beds(self):
         """9/24 재범: 간호스테이션 B 테이블(SM_SideTable_02a4_01) 윗면에 놓는다."""

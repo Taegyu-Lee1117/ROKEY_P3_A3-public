@@ -351,12 +351,7 @@ def zone_poses(grid, anchors):
     out = {}
     all_yaws = (0.0, math.pi / 2, math.pi, -math.pi / 2)
     for label, zone in DOCK_ZONE.items():
-        shelf = anchors["outlets"][label]["shelf"]
-        target = (shelf["center"][0], shelf["center"][1])
-        # 창구는 방 벽(+y)에 붙어 있다 — 팔(뒤끝)이 +y 를 보게 몸체 앞은 −y 부터 시도한다.
-        found = choose_pose(grid, target, LOAD_TARGET_LOCAL, (-math.pi / 2,), push_axis=0, reach_max=REACH_MAX_LOAD)
-        out[zone] = {"pose": found and found[:3], "reach": found and found[3], "cabinet": None,
-                     "note": f"PDF {label}, 창구 받침 {shelf['prim'].rsplit('/', 1)[-1]}"}
+        out[zone] = dock_at_wall_pose(grid, anchors, label)
     # **잰 정착 자리**에서 잡는다(작전 결정 9/23). `belt_end` 는 계약 프레임이고 봉투는 그보다 0.12 m 안쪽에 선다.
     found = choose_pose(grid, A1_SETTLED_XY, LOAD_SIDE_TARGET_LOCAL, (0.0, math.pi, math.pi / 2, -math.pi / 2),
                         push_axis=1, reach_max=REACH_MAX_LOAD)
@@ -425,6 +420,34 @@ def zone_poses(grid, anchors):
                          + entry["note"].split("), ", 1)[-1])
         out[zone] = entry
     return out
+
+
+#: 도크를 벽에 붙인다(재범 9/25 "전부 벽에 붙이고 깔끔하게", 비전 산출). 도크 모듈(앵커 outlets `shelf`) 오른쪽(+x)
+#: 옆 벽 앞에 yaw −90(앞이 −y, 팔 뒤끝이 벽)으로 선다.
+#: - y: 걸레받이 앞면 5.335(마클1 실측 9/25, 판 5.330 과 같은 뜻으로 비전은 5.33) − 0.08 − 몸체 반길이.
+#:   받침 넘침 0.034 까지 넣은 뒤끝은 실측 벽 앞면 5.350 에서 0.066 m 다.
+#: - x: 모듈 받침 오른쪽 끝 + 0.12 + 몸체 반폭. 지도 칸(0.05 m)이 받침을 넓게 잡아 몸체가 그 칸에 닿으면 +x 로
+#:   0.005 m 씩 민다(dock_1 +0.040, dock_2 +0.010, dock_3 +0.015, dock_4 0).
+#: 여유: 지도의 벽 칸(y ≥ 5.30)은 실측 벽(5.350)보다 5 cm 안쪽이라, 이 자세만 STOP_CLEARANCE 0.05 대신 0 으로 지도와
+#: 겹치지 않는 것을 본다. 실측 기준 틈은 벽 0.066·모듈 0.12–0.16 이다.
+DOCK_TRIM_Y = 5.33
+DOCK_WALL_GAP = 0.08
+DOCK_MODULE_GAP = 0.12
+
+
+def dock_at_wall_pose(grid, anchors, label):
+    """도크 `label`(A1–A4)의 벽 앞 정차 자세. 몸체가 지도 막힌 칸에 닿지 않을 때까지 모듈 반대쪽(+x)으로 민다."""
+    shelf = anchors["outlets"][label]["shelf"]
+    yaw = -math.pi / 2
+    x = shelf["max"][0] + DOCK_MODULE_GAP + BODY_WIDTH / 2
+    y = DOCK_TRIM_Y - DOCK_WALL_GAP - BODY_LENGTH / 2
+    pushed = 0.0
+    while not footprint_free(grid, x + pushed, y, yaw, clearance=0.0):
+        pushed += 0.005
+        if pushed > 0.2:
+            return {"pose": None, "reach": None, "cabinet": None, "note": f"PDF {label}: 벽 앞 자리가 막혔다"}
+    return {"pose": (_round(x + pushed), _round(y), yaw), "reach": None, "cabinet": None,
+            "note": f"PDF {label}, 모듈 {shelf['prim'].rsplit('/', 1)[-1]} 오른쪽 벽 앞(재범 9/25), x +{pushed:.3f}"}
 
 
 def station_b_pose(grid, table=STATION_B_TABLE):

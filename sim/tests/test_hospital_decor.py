@@ -101,8 +101,10 @@ class Plan(unittest.TestCase):
         self.assertEqual(len(zone_labels), len(D.BAY_LABELS))  # 진 칸도 글자는 남긴다
 
     def test_the_bays_that_give_way_are_the_known_ones(self):
-        """적재↔도크 1, B3↔B6 은 같이 서지 않는 이웃 자리다. zones 가 바뀌어 새 겹침이 생기면 여기서 본다."""
-        self.assertEqual(self.plan["merged"], [("dock_1", "load"), ("bed_b6", "bed_b3")])
+        """B3↔B6 은 같이 서지 않는 이웃 자리다. zones 가 바뀌어 새 겹침이 생기면 여기서 본다.
+
+        도크를 벽 앞으로 옮긴 9/25 뒤로 적재↔도크 1 은 안 겹친다."""
+        self.assertEqual(self.plan["merged"], [("bed_b6", "bed_b3")])
         self.assertEqual(len(self.bays), len(D.BAY_LABELS) - len(self.plan["merged"]))
 
     def test_everything_lies_flat_under_the_lidar_plane(self):
