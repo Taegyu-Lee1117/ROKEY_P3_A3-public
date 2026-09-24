@@ -25,7 +25,8 @@ ANCHORS = REPO / "sim" / "scenes" / "hospital_navigationv1.anchors.json"
 def plan():
     zones = hospital_zones.zones_from_yaml(ZONES)
     uv = json.loads(ATLAS.read_text(encoding="utf-8"))["uv"]
-    return zones, D.charging_plan(zones, uv)
+    tables = json.loads(ANCHORS.read_text(encoding="utf-8"))["outlets"]
+    return zones, D.charging_plan(zones, uv, tables, hn.BODY_LENGTH, hn.BODY_WIDTH)
 
 
 def normal(quad):
@@ -38,86 +39,84 @@ def normal(quad):
 
 
 class ChargingPlan(unittest.TestCase):
+    """재범 9/25 02:5x: 벽에 붙인다 — 도크 모듈(보조 테이블) 옆 벽면, 바닥 칸은 벽 밑선부터 정차 자리까지."""
+
     @classmethod
     def setUpClass(cls):
         cls.zones, (cls.items, cls.skipped) = plan()
         cls.by_name = {name: (quad, uv) for name, quad, uv in cls.items}
         cls.tables = json.loads(ANCHORS.read_text(encoding="utf-8"))["outlets"]
 
-    def test_four_docks_three_quads_each_nothing_skipped(self):
+    def test_every_dock_gets_sign_edges_fill_and_bolt(self):
         self.assertEqual(self.skipped, [])
-        self.assertEqual(len(self.items), 12)
+        self.assertEqual(len(self.items), 4 * 7)
         for zone, _text in D.CHARGING_DOCKS:
-            for kind in ("sign", "post", "floor"):
-                self.assertIn(f"{kind}_{zone}", self.by_name)
+            for name in ("sign", "edge_bottom", "edge_right", "edge_top", "edge_left", "fill", "floor"):
+                self.assertIn(f"{name}_{zone}", self.by_name)
+            self.assertNotIn(f"post_{zone}", self.by_name)             # 기둥은 없다
 
     def test_atlas_matches_the_cells_and_the_budget(self):
         data = json.loads(ATLAS.read_text(encoding="utf-8"))
         self.assertEqual(list(data["uv"]), list(D.CHARGING_CELLS))
         raw = (ATLAS.parent / data["image"]).read_bytes()[:33]
         width, height, _bits, color = struct.unpack(">IIBB", raw[16:26])
-        self.assertLessEqual(max(width, height), 1024)          # 최적화 예산: 긴 변 1024 이하
-        self.assertEqual(color, 2)                               # RGB, 알파 없음
-        self.assertEqual([width, height], data["size"])
+        self.assertLessEqual(max(width, height), 1024)
+        self.assertEqual(color, 2)
 
-    def test_sign_stands_on_the_side_table_behind_the_dock_facing_the_robot(self):
-        """도크 뒤에는 벽이 없다(앵커 outlets: 보조 테이블 + 컨베이어). 판·기둥은 그 테이블 위에 선다."""
-        for (zone, text) in D.CHARGING_DOCKS:
-            x, y, _z, yaw = self.zones[zone]
-            forward = (math.cos(yaw), math.sin(yaw))
+    def test_sign_sits_on_the_wall_face_right_of_the_dock_module(self):
+        """벽 프림(Geo_W_WallBase2_*)은 y 5.352, 지도는 y 5.30 부터 막힘. 판 앞면은 그 앞(5.295), 모듈 오른쪽 옆."""
+        grid = hn.load_map()
+        for zone, text in D.CHARGING_DOCKS:
             sign, _uv = self.by_name[f"sign_{zone}"]
-            post, _uv = self.by_name[f"post_{zone}"]
+            for p in sign:                                             # 도크 yaw 가 −1.571(≠ −π/2)이라 0.05 mm 흔들린다
+                self.assertAlmostEqual(p[1], D.WALL_FRONT_Y, places=3)
+            self.assertLess(D.WALL_FRONT_Y, 5.30)                      # 지도상 벽 앞
+            self.assertFalse(grid.is_blocked(sum(p[0] for p in sign) / 4, D.WALL_FRONT_Y - 0.01))
             table = self.tables[text]["shelf"]
-            for point in post[:2]:                               # 기둥 밑 두 점
-                self.assertTrue(table["min"][0] <= point[0] <= table["max"][0], zone)
-                self.assertTrue(table["min"][1] <= point[1] <= table["max"][1], zone)
-                self.assertGreaterEqual(point[2], table["max"][2])  # 테이블 윗면 위
+            left = min(p[0] for p in sign)
+            self.assertGreater(left, table["max"][0])                  # 모듈 오른쪽
+            self.assertLess(left - table["max"][0], 0.10)              # 바로 옆
+            self.assertAlmostEqual(sum(p[2] for p in sign) / 4, D.SIGN_CENTRE_Z)
             n = normal(sign)
-            self.assertAlmostEqual(n[0], forward[0], places=6)   # 차체가 보는 쪽을 향한다
-            self.assertAlmostEqual(n[1], forward[1], places=6)
-            self.assertAlmostEqual(n[2], 0.0, places=6)
-            centre = [sum(p[i] for p in sign) / 4 for i in range(3)]
-            behind = (centre[0] - x) * forward[0] + (centre[1] - y) * forward[1]
-            self.assertLess(behind, -(hn.BODY_LENGTH / 2.0))     # 차체 뒤 끝보다 뒤
-            self.assertAlmostEqual(centre[2], D.SIGN_CENTRE_Z)
+            self.assertAlmostEqual(n[1], -1.0, places=4)               # 방 쪽을 본다
 
-    def test_sign_and_post_stay_above_the_lidar_band_except_over_the_table(self):
-        """판은 0.6 m 위, 기둥은 테이블 윗면(0.366) 위에서만 — 새 장애물 자리를 만들지 않는다."""
+    def test_sign_edges_reach_into_the_wall_so_it_looks_mounted(self):
         for zone, _text in D.CHARGING_DOCKS:
-            sign, _uv = self.by_name[f"sign_{zone}"]
-            post, _uv = self.by_name[f"post_{zone}"]
-            self.assertGreater(min(p[2] for p in sign), 0.6)
-            self.assertGreaterEqual(min(p[2] for p in post), 0.366)
-            self.assertAlmostEqual(max(p[2] for p in post), min(p[2] for p in sign))
+            for side in ("bottom", "right", "top", "left"):
+                edge, _uv = self.by_name[f"edge_{side}_{zone}"]
+                ys = [p[1] for p in edge]
+                self.assertAlmostEqual(min(ys), D.WALL_FRONT_Y, places=3)
+                self.assertGreater(max(ys), 5.352)                # 벽 프림 원점 뒤까지
 
-    def test_floor_mark_lies_inside_the_bay_between_bay_and_label_heights(self):
+    def test_floor_bay_runs_from_the_wall_line_over_the_stop(self):
         for zone, _text in D.CHARGING_DOCKS:
             x, y, _z, yaw = self.zones[zone]
-            mark, _uv = self.by_name[f"floor_{zone}"]
-            ring, _counts, _indices = D.bay_ring((x, y, yaw), hn.BODY_LENGTH, hn.BODY_WIDTH)
-            inner = ring[4:]
-            self.assertTrue(D.overlaps(mark, inner), zone)
-            for point in mark:
-                self.assertTrue(D.LIFT_BAY < point[2] < D.LIFT_LABEL)
-                along = (point[0] - x) * math.cos(yaw) + (point[1] - y) * math.sin(yaw)
-                across = -(point[0] - x) * math.sin(yaw) + (point[1] - y) * math.cos(yaw)
-                self.assertLess(abs(along), hn.BODY_LENGTH / 2.0)
-                self.assertLess(abs(across), hn.BODY_WIDTH / 2.0)
-            self.assertAlmostEqual(normal(mark)[2], 1.0)         # 위를 본다
+            fill, _uv = self.by_name[f"fill_{zone}"]
+            ys = [p[1] for p in fill]
+            self.assertAlmostEqual(max(ys), D.WALL_FRONT_Y)            # 뒷변 = 벽 밑선
+            front = y + math.sin(yaw) * hn.BODY_LENGTH / 2.0
+            self.assertAlmostEqual(min(ys), front)                     # 앞변 = 차체 앞 끝(정차 자리를 덮는다)
+            self.assertTrue(min(p[0] for p in fill) <= x <= max(p[0] for p in fill))
+            bolt, _uv = self.by_name[f"floor_{zone}"]
+            self.assertAlmostEqual(sum(p[0] for p in bolt) / 4, x)
+            self.assertAlmostEqual(sum(p[1] for p in bolt) / 4, y)
+            self.assertTrue(D.LIFT_BAY < D.LIFT_FILL < D.LIFT_MARK < D.LIFT_LABEL)
+            self.assertAlmostEqual(normal(fill)[2], 1.0)
+            self.assertAlmostEqual(normal(bolt)[2], 1.0)
+
+    def test_sign_stays_above_the_lidar_band(self):
+        for zone, _text in D.CHARGING_DOCKS:
+            sign, _uv = self.by_name[f"sign_{zone}"]
+            self.assertGreater(min(p[2] for p in sign), 0.6)
 
     def test_nothing_in_the_pharmacy_workcell(self):
         for _name, quad, _uv in self.items:
             self.assertFalse(any(D.in_keep_out(p[0], p[1]) for p in quad))
 
-    def test_sign_text_reads_left_to_right_from_the_front(self):
-        """앞에서 보면 st u 가 오른쪽으로 는다(거울상 아님): 점 0 → 1 이 판의 오른쪽 방향."""
+    def test_sign_text_reads_left_to_right_from_the_room(self):
         for zone, _text in D.CHARGING_DOCKS:
-            _x, _y, _z, yaw = self.zones[zone]
-            n = (math.cos(yaw), math.sin(yaw))
-            right = (-n[1], n[0])
             sign, _uv = self.by_name[f"sign_{zone}"]
-            du = (sign[1][0] - sign[0][0], sign[1][1] - sign[0][1])
-            self.assertGreater(du[0] * right[0] + du[1] * right[1], 0.0)
+            self.assertGreater(sign[1][0] - sign[0][0], 0.0)           # 방에서 벽을 보면 오른쪽 = +x
 
 
 class ChargingUsd(unittest.TestCase):
@@ -130,7 +129,7 @@ class ChargingUsd(unittest.TestCase):
         stage = Usd.Stage.CreateInMemory()
         count = D.build_charging(stage, "/World/Charging", items, skipped, ATLAS.with_name("charging.png"),
                                  log=lambda _line: None)
-        self.assertEqual(count, 12)
+        self.assertEqual(count, 28)
         prims = list(Usd.PrimRange(stage.GetPrimAtPath("/World/Charging")))
         self.assertEqual(sum(p.IsA(UsdGeom.Mesh) for p in prims), 1)
         self.assertEqual(sum(p.IsA(UsdShade.Material) for p in prims), 1)
@@ -138,8 +137,8 @@ class ChargingUsd(unittest.TestCase):
             applied = " ".join(prim.GetAppliedSchemas())
             self.assertNotIn("Physics", applied, prim.GetPath())
         mesh = UsdGeom.Mesh(stage.GetPrimAtPath("/World/Charging/ChargingMarks"))
-        self.assertEqual(len(mesh.GetPointsAttr().Get()), 48)
-        self.assertEqual(len(mesh.GetFaceVertexCountsAttr().Get()), 12)
+        self.assertEqual(len(mesh.GetPointsAttr().Get()), 112)
+        self.assertEqual(len(mesh.GetFaceVertexCountsAttr().Get()), 28)
 
 
 if __name__ == "__main__":

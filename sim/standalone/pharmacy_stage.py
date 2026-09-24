@@ -602,7 +602,9 @@ def build_hospital_decor(stage, args, layout, log):
     built = hospital_decor.build(stage, f"{STAGE_ROOT}/HospitalDecor", decor,
                                  DECOR_ATLAS.with_name(atlas["image"]), log)
     charging_atlas = json.loads(CHARGING_ATLAS.read_text(encoding="utf-8"))
-    items, skipped = hospital_decor.charging_plan(layout["zones"], charging_atlas["uv"])
+    items, skipped = hospital_decor.charging_plan(layout["zones"], charging_atlas["uv"],
+                                                  hospital_nav.load_anchors(HOSPITAL_ANCHORS)["outlets"],
+                                                  hospital_nav.BODY_LENGTH, hospital_nav.BODY_WIDTH)
     hospital_decor.build_charging(stage, f"{STAGE_ROOT}/HospitalDecor/Charging", items, skipped,
                                   CHARGING_ATLAS.with_name(charging_atlas["image"]), log)
     workcell = getattr(args, "workcell_data", None)

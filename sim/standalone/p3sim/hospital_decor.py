@@ -372,32 +372,34 @@ def build(stage, root, decor, atlas_image, log=print):
     return len(decor["strips"]), len(decor["labels"])
 
 
-# ---- 도크 충전 스테이션 표시(재범 채택 9/24) -------------------------------------------------------------------
+# ---- 도크 충전 스테이션 표시(재범 채택 9/24, 벽 부착 9/25) ---------------------------------------------------------
 #
-# 도크 넷(A1–A4)에 "충전 스테이션" 을 보인다. 둘이다.
-# - **표지판**: 정차 자리 뒤(차체 −x 쪽) 보조 테이블 위에 기둥 하나와 0.5 m 판(⚡ + A1…A4). 판은 차체가 보는 쪽을
-#   향한다. 도크 뒤에는 벽이 없다 — 보조 테이블(윗면 0.366 m, y 4.76–5.18)과 컨베이어 끝이 있고 벽은 그 너머
-#   (y ≥ 6.46)다(앵커 `outlets`, 지도). 그래서 벽이 아니라 테이블 위에 세운다.
-# - **바닥 ⚡**: 정차 칸 가운데. floor_top 뷰에서는 표지판이 옆으로 누워 안 보이므로.
-# 바닥에만 둔다는 원칙(머리말)의 예외는 기둥·판뿐이다. 기둥은 보조 테이블 바로 위(0.37 m 부터)라 라이다에 찍혀도
-# 이미 장애물인 테이블 자리 안이고, 판은 0.85 m 위라 스캔 띠(0.1–0.6 m) 밖이다. 물리 없음.
-# 메시 하나·재질 하나·텍스처 한 장(`sim/assets/decor/charging.png`, 6 칸).
+# 도크 넷(A1–A4)에 "충전 스테이션" 을 보인다(재범 9/25 02:5x 질책 반영: **벽에 붙인다**).
+# - **벽 판**: 각 도크 모듈(보조 테이블, 앵커 `outlets` A1–A4 `shelf`) **오른쪽 옆 벽면**, 중심 높이 1.1 m, 0.5 m 판
+#   (⚡ + A1…A4), 방 쪽(도크 차체가 보는 쪽)을 향한다. 벽: `/World/Environment/hospital/Geo_W_WallBase2_12`·
+#   `_14`·`_13`(x −9.88·−3.02·3.16) 과 `_11`(z 1.52 띠)이 모두 **y 5.352** 에 선다(씬 USD 프림 원점). 지도
+#   (`maps/hospital.yaml`)는 y 5.30–5.55 가 x −9.6…2.2 내내 막혀 있다 — 앞면은 y 5.30–5.352 사이다. 판 앞면을
+#   `WALL_FRONT_Y`(5.295)에 두고 옆 테두리를 `WALL_INSIDE_Y`(5.36)까지 벽 속으로 넣어, 앞면이 어느 쪽이든 판이
+#   벽에 박혀 보이게 한다(묻히지도 뜨지도 않게). 9/24 판은 "벽이 없다" 고 잘못 읽어 테이블 위 기둥에 달았다.
+# - **바닥 칸**: 벽 밑선(`WALL_FRONT_Y`)에서 도크 차체 앞 끝까지 차체 폭의 짙은 회색 칸 + 정차 중심에 ⚡.
+#   유도선(1.0 mm)은 칸(1.32 mm) 아래로 들어가 칸에서 끝난다.
+# 벽 판은 0.85 m 위라 스캔 띠(0.1–0.6 m) 밖이다. 물리 없음. 메시 하나·재질 하나·텍스처 한 장(charging.png).
 
 #: (도크 zone, 표지 글자). 앵커 `outlets` 의 A1–A4 와 같은 x 다.
 CHARGING_DOCKS = (("dock_1", "A1"), ("dock_2", "A2"), ("dock_3", "A3"), ("dock_4", "A4"))
-#: 아틀라스 칸 순서(`make_charging_atlas.py`). 표지 넷, 바닥 ⚡, 기둥 단색.
+#: 아틀라스 칸 순서(`make_charging_atlas.py`). 표지 넷, 바닥 ⚡, 단색(테두리·바닥 칸).
 CHARGING_CELLS = ("A1", "A2", "A3", "A4", "floor", "post")
-#: 표지판 한 변(m), 중심 높이(m), 정차 중심에서 뒤로 떨어진 거리(m, 보조 테이블 위 y 4.80).
+#: 벽 앞면(판 앞면을 둘 y)과 벽 속(테두리 끝 y). 위 머리말의 실측.
+WALL_FRONT_Y = 5.295
+WALL_INSIDE_Y = 5.36
+#: 벽 판 한 변(m), 중심 높이(m), 모듈 오른쪽 끝과의 틈(m).
 SIGN_SIZE = 0.50
 SIGN_CENTRE_Z = 1.10
-SIGN_BACK = 0.63
-#: 기둥 폭(m)과 밑(m, 보조 테이블 윗면 0.366 바로 위). 기둥은 판 면에서 뒤로 `POST_BEHIND` 물러 둔다(깜빡임 방지).
-POST_WIDTH = 0.05
-POST_BOTTOM = 0.37
-POST_BEHIND = 0.005
-#: 바닥 ⚡ 한 변(m)과 들어 올림(칸 1.3 mm·글자 1.4 mm 사이).
-FLOOR_MARK_SIZE = 0.40
-LIFT_MARK = 0.00135
+SIGN_GAP = 0.05
+#: 바닥 ⚡ 한 변(m), 바닥 칸·⚡ 들어 올림(칸 1.3 mm·글자 1.4 mm 사이, 서로 다르게).
+FLOOR_MARK_SIZE = 0.60
+LIFT_FILL = 0.00132
+LIFT_MARK = 0.00136
 
 
 def _vertical_quad(centre, normal_xy, width, bottom, top):
@@ -410,25 +412,53 @@ def _vertical_quad(centre, normal_xy, width, bottom, top):
             (cx + rx * half, cy + ry * half, top), (cx - rx * half, cy - ry * half, top)]
 
 
-def charging_plan(zones, uv):
-    """[(이름, 네 점, (u0, v0, u1, v1))] 과 [(무엇, 까닭)]. 순수 함수다."""
+def _outward(quad, centre):
+    """면이 `centre` 반대쪽(밖)을 보게 점 순서를 맞춘다."""
+    a, b, c = quad[0], quad[1], quad[2]
+    e1 = [b[i] - a[i] for i in range(3)]
+    e2 = [c[i] - a[i] for i in range(3)]
+    n = (e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0])
+    mid = [sum(p[i] for p in quad) / 4.0 for i in range(3)]
+    if sum(n[i] * (mid[i] - centre[i]) for i in range(3)) < 0:
+        return list(reversed(quad))
+    return quad
+
+
+def charging_plan(zones, uv, tables, body_length, body_width):
+    """[(이름, 네 점, (u0, v0, u1, v1))] 과 [(무엇, 까닭)]. 순수 함수다.
+
+    tables: 앵커 `outlets`({A1: {shelf: {min, max}}, …}) — 도크 모듈(보조 테이블) 자리.
+    """
     items, skipped = [], []
     for zone, text in CHARGING_DOCKS:
-        if zone not in zones:
-            skipped.append((f"charging:{zone}", "zones 에 없다"))
+        if zone not in zones or text not in tables:
+            skipped.append((f"charging:{zone}", "zones 나 앵커 outlets 에 없다"))
             continue
         x, y, _z, yaw = zones[zone]
-        forward = (math.cos(yaw), math.sin(yaw))
-        sign_xy = (x - forward[0] * SIGN_BACK, y - forward[1] * SIGN_BACK)
-        post_xy = (sign_xy[0] - forward[0] * POST_BEHIND, sign_xy[1] - forward[1] * POST_BEHIND)
-        if in_keep_out(*sign_xy) or in_keep_out(x, y):
+        if in_keep_out(x, y):
             skipped.append((f"charging:{zone}", "조제실 워크셀 안이다"))
             continue
+        forward = (math.cos(yaw), math.sin(yaw))          # 도크 차체가 보는 쪽 = 벽 판이 향하는 쪽(방 쪽)
         half = SIGN_SIZE / 2.0
-        items.append((f"sign_{zone}", _vertical_quad(sign_xy, forward, SIGN_SIZE, SIGN_CENTRE_Z - half,
-                                                     SIGN_CENTRE_Z + half), tuple(uv[text])))
-        items.append((f"post_{zone}", _vertical_quad(post_xy, forward, POST_WIDTH, POST_BOTTOM,
-                                                     SIGN_CENTRE_Z - half), tuple(uv["post"])))
+        table = tables[text]["shelf"]
+        sign_x = table["max"][0] + SIGN_GAP + half        # 모듈 오른쪽 옆(벽을 보고 섰을 때 오른쪽 = +x)
+        front = _vertical_quad((sign_x, WALL_FRONT_Y), forward, SIGN_SIZE, SIGN_CENTRE_Z - half,
+                               SIGN_CENTRE_Z + half)
+        items.append((f"sign_{zone}", front, tuple(uv[text])))
+        # 옆 테두리 넷: 앞면 둘레에서 벽 속(`WALL_INSIDE_Y`)까지. 판이 벽에 박혀 두께가 보인다.
+        depth = WALL_INSIDE_Y - WALL_FRONT_Y
+        back = [(p[0] - forward[0] * depth, p[1] - forward[1] * depth, p[2]) for p in front]
+        centre = (sign_x, (WALL_FRONT_Y + WALL_INSIDE_Y) / 2.0, SIGN_CENTRE_Z)
+        for k, side in enumerate(("bottom", "right", "top", "left")):
+            a, b = front[k], front[(k + 1) % 4]
+            a2, b2 = back[k], back[(k + 1) % 4]
+            items.append((f"edge_{side}_{zone}", _outward([a, b, b2, a2], centre), tuple(uv["post"])))
+        # 바닥 칸: 벽 밑선에서 차체 앞 끝까지, 차체 폭. 위에서 보면 반시계.
+        tip = (x + forward[0] * body_length / 2.0, y + forward[1] * body_length / 2.0)
+        x0, x1 = x - body_width / 2.0, x + body_width / 2.0
+        y0, y1 = sorted((tip[1], WALL_FRONT_Y))
+        items.append((f"fill_{zone}", [(x0, y0, LIFT_FILL), (x1, y0, LIFT_FILL), (x1, y1, LIFT_FILL),
+                                       (x0, y1, LIFT_FILL)], tuple(uv["post"])))
         m = FLOOR_MARK_SIZE / 2.0
         items.append((f"floor_{zone}", [(x - m, y - m, LIFT_MARK), (x + m, y - m, LIFT_MARK),
                                         (x + m, y + m, LIFT_MARK), (x - m, y + m, LIFT_MARK)],
@@ -484,5 +514,5 @@ def build_charging(stage, root, items, skipped, image, log=print):
     for what, why in skipped:
         log(f"WARN hospital_decor skipped {what}: {why}")
     log(f"hospital_decor charging quads={len(items)} docks={[z for z, _t in CHARGING_DOCKS]} "
-        f"sign={SIGN_SIZE} m @ z {SIGN_CENTRE_Z} back {SIGN_BACK} m atlas={image} visual_only=true")
+        f"sign={SIGN_SIZE} m @ z {SIGN_CENTRE_Z} on wall y {WALL_FRONT_Y} atlas={image} visual_only=true")
     return len(items)
