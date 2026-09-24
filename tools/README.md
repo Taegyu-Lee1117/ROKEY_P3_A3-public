@@ -137,9 +137,7 @@ source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=<도메인>
 python3 tools/boot_check.py --stage-log <stage 로그> --record <녹화 파일>
 ```
 
-점검은 다섯이다: `window`(`demo_window_layout.py --check-only`), `lock`(화면 잠금, 못 읽으면 걸림),
-`viewport`(stage 로그의 `viewport camera resolution=` 이 0 보다 큼), `clock`(시각이 흐르고 `/clock` 발행자가 둘 이상이 아님),
-`record`(녹화 파일 크기가 15 s 사이에 늚). 녹화 없이 도는 회차는 `--skip record` 다. `tools/` 째 쓴다(창 점검이 옆의 `demo_window_layout.py` 를 부른다).
+점검은 다섯이다. `window` 는 `demo_window_layout.py --check-only` 다. `lock` 은 화면 잠금이다. 못 읽으면 걸림이다. `viewport` 는 stage 로그의 `viewport camera resolution=` 이 0 보다 크다. `clock` 은 시각이 흐른다. `/clock` 발행자는 둘 이상이 아니다. `record` 는 녹화 파일 크기가 15 s 사이에 는다. 녹화 없이 도는 회차는 `--skip record` 다. `tools/` 째 쓴다. 창 점검이 옆의 `demo_window_layout.py` 를 부른다.
 
 ## 시연 창 배치 (`demo_window_layout.py`)
 
