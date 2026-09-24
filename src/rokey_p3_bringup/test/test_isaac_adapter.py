@@ -228,6 +228,20 @@ def test_dispense_passes_the_isaac_answer_through():
     assert sent[0] == '{"order_id":"ord-0001","request_id":"r002-0001","v":1}'     # 표의 예시와 글자까지 같다
 
 
+def test_answers_do_not_queue_behind_the_other_isaac_inputs():
+    """Dispense·Reset 응답 구독은 벨트·이벤트·센서 구독과 다른 콜백 그룹이다.
+
+    9/24 c95e8f7 10건 #6: 스테이지가 곧바로 답했는데 어댑터가 10 s 안에 못 받아 not_ready 가 세 번 났다.
+    서비스 콜백이 기다리는 응답이 한 상호배타 그룹의 다른 입력 뒤에 줄을 섰다고 본다.
+    """
+    with adapter(sensors=True) as probe:
+        groups = {sub.topic_name: sub.callback_group for sub in probe.adapter.subscriptions}
+    answers = {groups['/isaac/pharmacy/dispense_response'], groups['/isaac/sim/reset_response']}
+    others = {group for topic, group in groups.items()
+              if topic not in ('/isaac/pharmacy/dispense_response', '/isaac/sim/reset_response')}
+    assert answers.isdisjoint(others)
+
+
 @pytest.mark.parametrize('message', ['pool_exhausted', 'belt_jammed'])
 def test_a_reject_message_is_passed_through_at_once(message):
     """거부 message 를 not_ready 로 바꾸거나 시한까지 기다리지 않고 그대로 넘긴다.

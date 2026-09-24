@@ -9,10 +9,10 @@
 | [배송 한 바퀴 v1](delivery-contract-v1.md) | proposed | 노드 배치, 토픽·서비스·액션 이름과 QoS, 프레임, 시간·epoch, 인터락, 리셋 barrier, 타임아웃, 이벤트 순서, 인터페이스 v1.1 변경 목록 |
 | [배송 한 바퀴 v1 구현 현황](delivery-contract-v1-status.md) | 현황 기록 | 11절·3절 조항이 어느 PR 에 있는지. 계약을 바꾸지 않는다 |
 | [관제 웹 서비스](web-console.md) | proposed | 웹 백엔드·프론트 구성과 띄우는 단계. 계약 v1 의 GUI 소비자 자리이며 계약을 바꾸지 않는다 |
-| [K5 인증·전달 v0 인터페이스](k5-delivery-interface.md) | proposed | 팔이 필요로 하는 것만. 새 액션·메시지 없이 기존 `PickPouch`·`ScanTag`·`CabinetObservation` 으로 된다. 결정 44 대기, Isaac L3 미실행 |
+| [K5 인증·전달 v0 인터페이스](k5-delivery-interface.md) | proposed | 팔이 필요로 하는 것만. 새 액션·메시지 없이 기존 `PickPouch`·`ScanTag`·`CabinetObservation` 으로 된다. 인증 v0 = 참값(재범 9/24). 결정 44(집을 칸 전달) = A 확정(재범 9/24), 코드 반영 전 |
 | [QR·약 DB·카메라 한 장·흡착 압력 v1](qr-db-camera-contract-v1.md) | proposed | 배송 계약 v1 에 이름만 더한다(#520). `cn-`·`md-` 접두. sqlite 약 DB(orchestrator 소유). 정지 확인 뒤 한 장. `/amr_1/gripper/pressure` kPa |
-| [스테이지 인자·기본값 (병원)](stage-arguments.md) | 현황 기록 | 병원 preset 의 `--pouch-pool`·`--seed`·`--render-every`·레일 드라이브·약통 접촉 문턱·화면 변수의 값과 근거 회차. 계약을 바꾸지 않는다 |
-| [QR 배치와 카메라 구성 (시뮬)](qr-camera-layout.md) | 현황 기록 | 봉투 QR 과 약통 QR 이 붙는 곳과 크기다. AMR 과 M0609 의 D455 컬러 카메라 장착값과 해상도다. 판독 픽셀 계산이다. 계약을 바꾸지 않는다 |
+| [시스템 그림 (9/24)](system-overview.md) | 현황 기록 | PC ↔ 역할 ↔ 노드 ↔ 토픽. 기본 한 PC, `P3_ROLES` 두 대. 발표 슬라이드 4장과 같은 그림 파일. 계약을 바꾸지 않는다 |
+| [스테이지 인자·기본값 (병원)](stage-arguments.md) | 현황 기록 | 병원 preset 의 `--pouch-pool`·`--seed`·`--render-every`·레일 드라이브·약통 접촉 문턱·화면 변수의 값과 근거 회차. 계약을 바꾸지 않는다 || [QR 배치와 카메라 구성 (시뮬)](qr-camera-layout.md) | 현황 기록 | 봉투 QR 과 약통 QR 이 붙는 곳과 크기다. AMR 과 M0609 의 D455 컬러 카메라 장착값과 해상도다. 판독 픽셀 계산이다. 계약을 바꾸지 않는다 |
 | [STAT S0 승인·접수·custody v1](stat-delivery-contract-v1.md) | proposed | STAT S0 의 승인 대조·멱등 접수·물리 작업 journal·관측 대조·crash 복구. 순수 파이썬 L1, 배송 계약 v1 을 바꾸지 않는다(#299) |
 
 트립 순서를 미는 방식은 [ADR 0001](../adr/0001-orchestrator-trip-fsm.md).

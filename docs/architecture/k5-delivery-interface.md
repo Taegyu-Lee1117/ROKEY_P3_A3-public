@@ -1,7 +1,8 @@
 # K5 인증·전달 v0 — 팔이 필요로 하는 인터페이스
 
 - 작성: Claude Code / 비전·팔 / 비전(Opus-Mac)-P3A3/0919. 2026-09-21.
-- 상태: **제안. 결정 44 대기.** 구현 완료·승인 표시가 아니다. **Isaac L3 미실행.**
+- 상태: **제안. 결정 44 = A 확정(재범 9/24), 코드 반영 전.** 구현 완료·승인 표시가 아니다. **Isaac L3 미실행.**
+- 인증 v0 = **참값 인증**(`scan_tag_source: sim`, `ScanTag`·`CabinetObservation`). 카메라 인증은 v1 옵션이다(재범 결정 9/24, #576). 결정 44(집을 칸 전달, 3절)와는 다른 결정이다.
 - 기준: main `5584114`, [배송 계약 v1](delivery-contract-v1.md). 코드는 [PR #414](https://github.com/jaebeom/ROKEY_P3_A3/pull/414)(Draft).
 - 범위: **팔(UR5) 쪽 인터페이스만.** orchestrator 의 `Deliver` 상태 머신은 재범 소유라 여기서 정하지 않는다.
 
@@ -65,7 +66,8 @@ v0 은 YOLO·봉투 QR 을 뒤 카드로 미뤘다. 그러면 검출(`PouchDetec
 | B. `order_id` 로 찾는다 | 팔이 "그 주문을 어느 칸에 넣었는지" 기억해 되쓴다 | 메시지 불변. 다만 **팔이 상태를 갖는다** — 리셋·재기동이 잦은 이 시스템에서 나중에 물린다 |
 | C. orchestrator 가 TF 이름을 준다 | 기존 문자열 필드가 없어 사실상 A 와 같다 | — |
 
-**비전·팔 권고는 A. 작전 권고도 A.** 결정 전까지 `.action` 은 건드리지 않는다.
+**비전·팔 권고는 A. 작전 권고도 A.** → **재범 결정 9/24(#576): A 확정.** `PickPouch` 에 `int32 source_slot` 을 더한다.
+코드(`.action`·`_source_slot()`)는 **촬영 뒤 별도 카드**다(작전 9/24). 그때까지 `.action` 은 건드리지 않는다.
 
 그때까지 코드는 **`_source_slot(goal)` 한 함수**가 `0` 을 돌려준다 — v0 한 바퀴는 1인 주문 한 건이라 적재도
 전달도 칸 0 이다. **결정이 나면 이 함수 한 줄만 바꾼다.**
@@ -73,6 +75,8 @@ v0 은 YOLO·봉투 QR 을 뒤 카드로 미뤘다. 그러면 검출(`PouchDetec
 ---
 
 ## 4. 인증 v0 — `scan_tag` 서버는 **팔 노드**다
+
+**재범 결정 9/24(#576)**: 인증 v0 은 아래 `scan_tag_source: sim`(참값 인증)이다. 손 카메라 QR 판독 인증(`camera`)은 v1 옵션이다. 코드 기본값(`camera`)은 이 문서가 바꾸지 않는다 — 한 바퀴 조합은 `demo_v2.sh` 가 `P3_SIM_SENSORS=1` 일 때 `scan_tag_source:=sim` 을 준다.
 
 orchestrator 는 트립마다 `{namespace}/scan_tag`(`ScanTag` 액션)를 부르고, 결과가 OK 가 아니면
 `UNREADABLE` → `AUTH_FAIL` 이다. **그 액션의 서버가 UR5 `arm` 노드다.**
@@ -148,7 +152,7 @@ v0 은 손 카메라 QR 판독을 뒤로 미뤘는데, 그러면 `tag_standoff_m
 
 ## 7. 미확정·미실행
 
-- **결정 44**(`source_slot`) 대기. 그때까지 집을 칸은 0 이다.
+- **결정 44** = A 확정(재범 9/24). 코드 반영(`source_slot` 필드·`_source_slot()`)은 촬영 뒤 별도 카드다. 그때까지 집을 칸은 0 이다.
 - **결정 28**(칸 프레임 번호의 기준) 대기. 그때까지 `deck_slot_frame_base` 로 덮는다.
 - 인증(`scan_tag_source`)은 **K2 가 main 에 들어간 뒤** 별도 PR 이다 — AMR 이 그 자리에 서 있어야 센서가 성립한다.
 - `<zone>/cabinet` 의 TF child 이름 원문을 아직 대조하지 못했다(실습23b 에서 받는다).

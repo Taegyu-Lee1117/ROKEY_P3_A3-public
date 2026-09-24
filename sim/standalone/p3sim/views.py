@@ -72,8 +72,45 @@ HOSPITAL_VIEWS = {
     # 위 벡터가 정해지지 않아 화면이 돈다. 눈이 지도 밖(y -10)인 것은 벽·천장 **위**에서 보기 때문이다.
     "floor_top": ((11.44, -10.05, 35.49), (7.35, 5.21, 0.0)),
     "bed_a1": ((25.0, 5.5, 2.2), (22.9, 7.3, 0.6)),  # bed_a1 (PDF D1) side stop (603dfc1) and its cabinet
+    # 조제실 안 둘(발표 #611 4절). 대상은 병원 워크셀(`experiments/fixtures/hospital-integrated-09/workcell.json`):
+    # 레일 원점(-3.3, 10.75) = M0609 홈, 선반 9개(x -5.17..2.23, 앞면 y ≈ 11.43), 투입구(-7.75, 11.015)·
+    # 모듈 구멍(-7.7, 11.115). 9/23 까지의 값은 빈월드 layout_v2 를 병원 원점으로 옮긴 자리를 봐서 M0609·그리퍼가
+    # 화면 밖이었다(마클2 캡처, 626d69f). 주인공 M0609 을 가운데 두고, 16:9 와 반쪽 화면 둘 다에서 대상이 다
+    # 들어오며 눈 아래(0.3 m 둘레)가 지도상 빈 칸인 가장 가까운 자리다(비전 9/23, 오프라인 계산).
+    "m0609_shelf": ((-3.81, 9.59, 2.2), (-3.3, 11.0, 0.8)),  # 홈의 M0609 + 가까운 선반 셋(68–70) + 선반 앞 작업점
+    "m0609_dispenser": ((-7.08, 10.08, 2.2), (-7.72, 10.85, 0.8)),  # 넣는 자리의 M0609 + 원통 투입구·모듈 구멍
 }
 HOSPITAL_VIEW_NAMES = tuple(HOSPITAL_VIEWS)
+#: 조제실(워크셀) 안에 서는 카메라. **지도 검사에서 뺀다** — `maps/hospital.yaml` 은 원본 병원 씬을
+#: z 0.10-1.80 으로 눌러 만든 것이라, 우리가 그 자리에 세운 선반·조제기·레일을 모르고 원래 방 벽만 안다.
+#: 그 지도로 "눈이 빈 칸인가·시선이 막혔나" 를 물으면 답이 틀린다(선반 앞 (-0.40, 11.44)이 막힘으로 나온다).
+#: 이 둘은 프레임 검사만 하고, 실제로 보이는지는 마클2 정지 캡처가 본다. 복도 뷰(`CORRIDOR_VIEW_NAMES`)를
+#: 방 불변식에서 빼는 것과 같은 이유다.
+HOSPITAL_PHARMACY_VIEW_NAMES = ("m0609_shelf", "m0609_dispenser")
+
+#: 합본 AMR 을 따라가는 카메라(발표 #611 4절, 작전 9/23: 뒤 2.5 m, 위 1.6 m, 진행 방향).
+#: **정해진 자세가 없어 `HOSPITAL_VIEWS` 에 넣지 않는다** — 매 틱 차체 자세에서 계산한다.
+#: 그래도 카메라 **프림은 바꾸지 않는다**. Perspective 를 옮긴다(재범 9/23: 뷰포트가 프림으로 자꾸
+#: 바뀌어 지저분하다). 촬영은 amr_1 기준이다(재범 확정: amr_1 배송, amr_2 도크 대기).
+HOSPITAL_FOLLOW_VIEW_NAMES = ("amr_chase",)
+CHASE_BACK_M = 2.5
+CHASE_UP_M = 1.6
+CHASE_AHEAD_M = 1.0
+CHASE_LOOK_Z = 0.5
+
+
+def chase_pose(x, y, yaw, back=CHASE_BACK_M, up=CHASE_UP_M, ahead=CHASE_AHEAD_M, look_z=CHASE_LOOK_Z):
+    """차체 (x, y, yaw) → 따라가는 카메라의 (eye, target).
+
+    눈은 차체 **뒤** `back` m, 바닥에서 `up` m. 보는 곳은 차체 **앞** `ahead` m 의 `look_z` 높이다 —
+    차체 한가운데를 보면 화면의 절반이 상판 뚜껑이라 가는 방향이 안 보인다.
+
+    yaw 는 차체 +x 가 향하는 방향이다(`amr_base.base_world_pose` 와 같은 뜻).
+    """
+    forward = (math.cos(yaw), math.sin(yaw))
+    eye = (x - forward[0] * back, y - forward[1] * back, up)
+    target = (x + forward[0] * ahead, y + forward[1] * ahead, look_z)
+    return eye, target
 
 
 def view(scene, name):
