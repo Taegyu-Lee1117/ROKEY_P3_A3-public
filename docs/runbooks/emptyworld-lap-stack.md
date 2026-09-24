@@ -122,5 +122,5 @@ POST /api/reset
 - run ID, 실행 트리 SHA, params 파일 경로·SHA, 기동 시각, 캐시 여부를 첫 줄에 적는다.
 - 영상·캡처는 `master02` 로컬 원본 경로와 전체 sha256을 남기고 둘째 저장 위치를 정한다.
   실습30 작성 시점에는 **둘째 저장 위치 미정**이다.
-- `tools/judge_run.py --run <run>` 출력을 붙인다. lap14 원문에는 이 출력이 없어 미실행으로 남았다.
+- `tools/judge_run.py --logs <P3_LOG_DIR> --stamp <기동 시각> --run <run>` 출력을 붙인다. `--logs`·`--stamp` 는 필수다. lap14 원문에는 이 출력이 없다. 미실행으로 남았다.
 - main `fab74be` 단독 K6 재확인은 진행 중이며 결과는 #240에 남긴다. 실물 장착 자리와 문 통과 높이는 아직 미확인이다.
