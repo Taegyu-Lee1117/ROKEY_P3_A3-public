@@ -1750,6 +1750,7 @@ def run(args):
                             world.step(render=False)
                         names, positions, _velocities = amr.read_all()
                         arm_home = dict(zip(names[3:], (round(v, 6) for v in positions[3:]), strict=True))
+                        amr.arm_home = list(positions[3:])  # 리셋 뒤 자세 대조(`reset pose`)의 기준
                         log(f"amr arm_home steps={args.ur5_spawn_settle_steps} joints={arm_home} "
                             f"(비전: 이 값을 home_joint_positions 로 쓴다. 정착 뒤 값이다)")
             except Exception as error:  # 베이스가 안 붙어도 나머지 장면은 돈다
@@ -1848,7 +1849,7 @@ def run(args):
         state = {"epoch": beltlib.FIRST_EPOCH, "spawned": 0, "pouch": None, "pouch_path": None, "pouch_index": None,
                  "at_end_since": None,
                  "carried": [], "ur5": {"seq": None, "slot": 0},
-                 "reset_due": None, "reset_epoch": None, "demo_orders": None, "demo_count": 0,
+                 "reset_due": None, "reset_epoch": None, "reset_pose_due": None, "demo_orders": None, "demo_count": 0,
                  "pick_notices_ignored_ur5": 0, "obs_mode": obslib.MODE_SIM_SENSOR, "obs_zone": obslib.ZONE_UNKNOWN}
         physics_steps = obslib.StepCounter()  # one counter for every Isaac observation seq (belt now, gripper next)
         stall_log = common.ThrottledLog(20)   # 긴 틱은 몰려 온다. 첫 줄과 20번째마다만 남긴다
@@ -2347,9 +2348,28 @@ def run(args):
             state["obs_mode"] = obslib.MODE_SIM_SENSOR
             gripper_gate.reset()  # command_seq starts again at 1 after RESET_DONE
             ok, message = injection.outcome()
+            state["reset_pose_due"] = (sim_now() + resetlib.POSE_CHECK_DELAY_S, epoch)
             log(f"reset done epoch={epoch} ok={ok} message={message}")
             log_surface(f"after_sim_reset epoch={epoch}")
             return ok, message
+
+        def log_reset_pose():
+            """리셋 1 s 뒤 도크 자세 오차와 팔 관절 오차 한 줄(#696 제안 4). 판정하지 않고 적기만 한다."""
+            _due, epoch = state["reset_pose_due"]
+            state["reset_pose_due"] = None
+            errors = {}
+            base = None
+            if amr is not None:
+                base, _velocities = amr.read()
+                if getattr(amr, "arm_indices", None):
+                    _names, positions, _velocities = amr.read_all()
+                    errors["amr_arm"] = resetlib.max_joint_error(getattr(amr, "arm_home", None), positions[3:])
+            if cell is not None and getattr(cell, "home_positions", None) is not None:
+                errors["ur5"] = resetlib.max_joint_error(cell.home_positions, cell.robot.get_joint_positions())
+            if arm is not None and arm.get("home_positions") is not None:
+                errors["m0609"] = resetlib.max_joint_error(arm["home_positions"],
+                                                           arm["articulation"].get_joint_positions())
+            log(resetlib.pose_line(epoch, base, errors))
 
         def handle_ros():
             for text in ros.take(bridge.DISPENSE_REQUEST):
@@ -3329,6 +3349,11 @@ def run(args):
                 next_amr_states = common.next_publish_time(next_amr_states, now, amrlib.COMMAND_HZ)
             if chase_follow is not None:
                 chase_follow()
+            if state["reset_pose_due"] is not None and sim_now() >= state["reset_pose_due"][0]:
+                try:
+                    log_reset_pose()
+                except Exception as error:  # 로그 한 줄이 회차를 멈추지 않는다
+                    log(f"WARN reset pose unreadable reason={type(error).__name__}: {error}")
             if walkers is not None:
                 walker_now = sim_now()
                 walkers.update(0.0 if walker_state["last"] is None else walker_now - walker_state["last"], walker_now)
