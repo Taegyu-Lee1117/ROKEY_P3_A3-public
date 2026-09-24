@@ -78,7 +78,7 @@ console.log('wrote', path.join(OUT, 'tutor-response.html'), slides.length, 'slid
 // md: 같은 데이터의 검토용 원본
 const all = [];
 D.sections.forEach(s => s.items.forEach(it => all.push({ ...it, sec: s })));
-let md = `# 튜터 평가표 1:1 대응 — 발표 원본\n\n> 작성 세션: 발표(LOQ)-P3A3/0923. 재범 요청(9/25): 튜터 평가 문서의 요구를 1:1 로 말하고 어떻게 대응했는지 보이는 발표. 평가 항목 7개 = 7쪽이다.\n> 기준: ${D.asOf}. ${D.freeze}. 요구 원문은 [최종 발표 평가](../reference/tutor/final-presentation-evaluation.md) 2·3절 전사 그대로다(4–8절은 우리 작성 가이드라 요구로 세지 않는다). 2절(영상 발표)은 3.6 쪽에 넣었다.\n> 발표 파일: [tutor-response.html](tutor-response.html). 이 md 와 html 은 [tutor-deck/](tutor-deck/) 의 같은 데이터에서 만든다. 쪽에는 한 일을 요구마다 앞 세 줄만 싣는다.\n`;
+let md = `# 튜터 평가표 1:1 대응 — 발표 원본\n\n> 작성 세션: 발표(LOQ)-P3A3/0923. 재범 요청(9/25): 튜터 평가 문서의 요구를 1:1 로 말하고 어떻게 대응했는지 보이는 발표. 평가 항목 7개 = 7쪽이다.\n> 기준: ${D.asOf}. ${D.freeze}. 요구 원문은 [최종 발표 평가](../reference/tutor/final-presentation-evaluation.md) 2·3절 전사 그대로다. 4–8절은 우리 작성 가이드다. 요구로 세지 않는다. 2절(영상 발표)은 3.6 쪽에 넣었다.\n> 발표 파일: [tutor-response.html](tutor-response.html). 이 md 와 html 은 [tutor-deck/](tutor-deck/) 의 같은 데이터에서 만든다. 쪽에는 한 일을 요구마다 앞 세 줄만 싣는다.\n`;
 all.forEach(it => {
   md += `\n## ${it.sec.id} ${it.name} — ${it.status}\n\n> 튜터 요구: ${it.quote}\n\n**대응**: ${it.claim}\n\n`;
   it.did.forEach(d => { md += `- ${d}\n`; });
