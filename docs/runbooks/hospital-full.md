@@ -149,6 +149,7 @@ python3 tools/boot_check.py --stage-log ~/p3_demo_logs/<기동시각>-stage.log 
 | `P3_BELT_TIMEOUT_S` | `60` | 잰 운반 34.58 s(#240)보다 넉넉히 |
 | `P3_DISPENSE_TIMEOUT_S` | `30` | 어댑터가 Isaac 조제 응답을 기다리는 wall 시한. 계약 기본 2 s 로는 병원 틱이 길어 거부된다. 10 에서 ord-0009 가 `not_ready` 로 3회 거부됐다. #660(afc1135) 뒤 `tools/demo_v2.sh` 128행 기본이 30 이다 |
 | `P3_STAGE_TIMEOUT_S` | `900` | 병원은 충돌체를 굽느라 기동이 길다 |
+| `P3_LOAD_BASELINE` | master01 `8.4` · master02 `13.2` | `boot_check` stale 의 load 기준선이다. 1 분 load 가 그 2 배를 넘으면 걸린다. 값은 잔류를 정리한 N=1 회차의 load 중앙이다. master01 회차46, master02 `af78350` 이다. 출처는 `docs/presentation/challenge-multipc-bench.md`(main `dd5f240`) 다 |
 | `P3_ARM_READY` | `완료 종류: .*cylinder` | 팔이 종류별 집계 뒤 찍는 줄. 18칸이라 빈월드의 `16/16칸` 을 기다리면 안 된다 |
 | `P3_CAMERA_POUCHES` | `0` | v0 는 참값 센서 집기. 1 이면 카메라 집기이고 팔 params 기본이 camera 판으로 바뀐다 |
 | `P3_STAGE_ARGS` | 없음 | 스테이지에 더 줄 인자. 예 `--seed 7 --workcell-empty-cells 6` (약통 시드 배치) |
@@ -236,6 +237,7 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 P3_CONTAINER_QR=1 \
 | `P3_CONTAINER_QR` | `1` | 약통 QR 면과 M0609 손 카메라 |
 | `P3_DISPENSE_TIMEOUT_S` | `30` | 계약 기본 2 s 는 병원 틱에 짧다. 10 에서 ord-0009 `not_ready` 3회였다. #660(afc1135), `demo_v2.sh` 기본 30 |
 | `P3_STAGE_TIMEOUT_S` | `900` | 충돌체를 굽느라 기동이 길다 |
+| `pouch_pool`(스테이지, preset 기본) | `12` | `HOSPITAL_POUCH_POOL`(`sim/standalone/pharmacy_stage.py`)이다. 풀 8 에서 ord-0009·0010 이 `pool_exhausted` 로 거부됐다. 12 = 주문 풀 10 + 여벌 2 다. #643 이다. `docs/architecture/stage-arguments.md` 1절이다 |
 | `P3_ARM_READY` | `완료 종류: .*cylinder` | 18칸이다. 빈월드의 `16/16칸` 을 기다리지 않는다 |
 
 스테이지 기본값은 preset `hospital` 이 준다. 인자로 주지 않는다.
