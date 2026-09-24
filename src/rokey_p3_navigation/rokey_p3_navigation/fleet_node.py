@@ -51,7 +51,7 @@ from rokey_p3_navigation.qos_profiles import HEARTBEAT, RELIABLE
 from rokey_p3_navigation.routes import (
     RoutesError, departure_point, has_pair, load_routes, staging_point, waypoints)
 from rokey_p3_navigation.topology import is_terminal
-from rokey_p3_navigation.waypoint_follower import FollowerConfig, follow
+from rokey_p3_navigation.waypoint_follower import REST, FollowerConfig, follow, moving_start
 from rokey_p3_navigation.zones import ZonesError, load_zones
 
 #: 인터페이스 v1.1 이 `Event.RESET_DONE` 상수를 넣기 전까지 문자열로 비교한다(계약 10절).
@@ -142,6 +142,7 @@ class FleetNode(Node):
         self._at_home_at = None      # steady clock
         self._odom_at = None         # steady clock
         self._odom_stamp = None      # sim time (초)
+        self._odom_twist = None      # 마지막 odom 속도 (vx, vy, wz), base_link. 추종기를 움직이는 채로 넘겨받을 때 쓴다
         self._quiet_for = 0.0        # sim time 으로 잰 정지 지속 시간
         self._accepted = False       # GoToZone goal 을 받아 둔 상태인가
         self._goal_handle = None
@@ -266,6 +267,7 @@ class FleetNode(Node):
             self._quiet_for += stamp - self._odom_stamp
         self._odom_stamp = stamp
         self._odom_at = now
+        self._odom_twist = (msg.twist.twist.linear.x, msg.twist.twist.linear.y, msg.twist.twist.angular.z)
 
     def _on_at_home(self, msg):
         """출발 인터락 입력. 계약 5절."""
@@ -465,8 +467,16 @@ class FleetNode(Node):
         turn_started = None   # turn_first: 접근점에서 제자리 회전을 시작한 sim 시각
         slide_logged = False
         arrive_yaw = min(zone.tol_yaw, self._follower.arrive_yaw)
-        #: 가속 상한의 기준이 되는 직전 명령(world (vx, vy), wz). 목표마다 정지에서 시작한다.
-        previous = ((0.0, 0.0), 0.0)
+        #: 가속 상한의 기준이 되는 직전 명령(world (vx, vy), wz). 빈월드 backend 는 목표마다 정지에서 시작한다.
+        #: nav2 final approach(`path` 를 줌)는 Nav2 를 거둔 직후라 아직 움직인다 — 지금 속도에서 줄여 간다.
+        previous = REST
+        if explicit and observation_fresh(self._odom_age_s(), self._odom_timeout):
+            previous = moving_start(self._odom_twist, self._current_pose())
+            speed = math.hypot(*previous[0])
+            if speed > self._linear_tol:
+                self.get_logger().info(
+                    f'{zone.zone_id}: 추종기가 움직이는 채로 넘겨받는다({speed:.2f} m/s, {previous[1]:.2f} rad/s). '
+                    f'가속 상한 {self._follower.max_accel} m/s² 로 줄여 간다.')
         self.get_logger().info(
             f'{self._here} → {zone.zone_id}: waypoint {len(path)}개를 따라간다'
             f'(backend={WAYPOINTS if not explicit else "nav2+final_approach"}).')
