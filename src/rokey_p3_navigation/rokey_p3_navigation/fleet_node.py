@@ -48,7 +48,8 @@ from rokey_p3_navigation.docking import (
 from rokey_p3_navigation.docking_state import EPOCH_BEFORE_RESET, SeqCounter, judge
 from rokey_p3_navigation.goal_guard import CANCEL, IGNORED, GoalGuard
 from rokey_p3_navigation.qos_profiles import HEARTBEAT, RELIABLE
-from rokey_p3_navigation.routes import RoutesError, has_pair, load_routes, staging_point, waypoints
+from rokey_p3_navigation.routes import (
+    RoutesError, departure_point, has_pair, load_routes, staging_point, waypoints)
 from rokey_p3_navigation.topology import is_terminal
 from rokey_p3_navigation.waypoint_follower import FollowerConfig, follow
 from rokey_p3_navigation.zones import ZonesError, load_zones
@@ -341,6 +342,16 @@ class FleetNode(Node):
         if not self._guard.should_send(token):
             return self._finish(goal_handle, self._closed_outcome())
 
+        if self._final_approach:
+            # 병상 정차 자리에서 떠나면 먼저 들어온 길로 접근점까지 물러난다(도착의 거울, routes.departure_point).
+            here = self._zones.zones.get(self._here)
+            departure = departure_point(self._routes, here, zone.zone_id, self._current_pose(),
+                                        here.tol_xy if here is not None else 0.0)
+            if departure is not None:
+                closed = self._back_out(goal_handle, here, departure)
+                if closed is not None:
+                    return closed
+
         staging = (staging_point(self._routes, self._here, zone.zone_id)
                    if self._final_approach else None)
         nav_goal = NavigateToPose.Goal()
@@ -395,6 +406,39 @@ class FleetNode(Node):
         if self._settle_message == 'arrived':
             self._here = zone.zone_id
         return self._finish(goal_handle, self._settle_message)
+
+    def _back_out(self, goal_handle, here, point):
+        """정차 자리 `here` 에서 접근점 `point` 까지 yaw 를 그대로 두고 옮긴다. 닿으면 None, 닫히면 `_finish` 결과.
+
+        Nav2 는 그 뒤 접근점에서 시작한다. 정차 자리에서 곧장 Nav2 로 떠나면 footprint 가 협탁에서 2 mm 라
+        DWB 가 비껴 나가며 모서리를 스쳤다(9/24 10건 bed_b1 → bed_b2, touch 2).
+        """
+        goal = (point[0], point[1], here.yaw)
+        previous = ((0.0, 0.0), 0.0)
+        started = self._sim_now()
+        self.get_logger().info(
+            f'{here.zone_id} 에서 떠난다. 접근점 ({point[0]:.3f}, {point[1]:.3f}) 까지 방향 고정 옆걸음.')
+        while True:
+            if not self.context.ok():
+                self.get_logger().info('종료 중이다. 물러나기를 멈춘다.')
+                return self._finish(goal_handle, 'canceled')
+            if self._closed_outcome() is not None:
+                self._publish_zero_velocity()
+                return self._finish(goal_handle, self._closed_outcome())
+            command = follow(self._current_pose(), (), 0, goal, here.tol_xy, here.tol_yaw, self._follower,
+                             previous=previous, dt=self._follower_period)
+            previous = (command.world, command.wz)
+            if command.reason is not None:
+                self.get_logger().warn(f'물러나기 정지: {command.reason}', throttle_duration_sec=5.0)
+            if command.arrived:
+                self._publish_zero_velocity()
+                self.get_logger().info(
+                    f'{here.zone_id} 접근점 도착({self._sim_now() - started:.1f} s sim). Nav2 로 넘긴다.')
+                return None
+            if not self._publish_cmd_vel(
+                    Twist(linear=Vector3(x=command.vx, y=command.vy), angular=Vector3(z=command.wz))):
+                return self._finish(goal_handle, 'canceled')
+            time.sleep(self._follower_period)
 
     def _follow_waypoints(self, goal_handle, zone, path=None):
         """빈월드 v0: 고정 waypoint 를 따라 `cmd_vel` 을 낸다. 장애물 회피·재계획은 없다.
