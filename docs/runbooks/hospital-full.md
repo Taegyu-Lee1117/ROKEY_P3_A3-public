@@ -53,6 +53,25 @@ README 와 이 문서만 보고 새 clone 에서 한 바퀴를 돌았다. 첫 �
    같으면 다시 써도 같은 계획이다 — 지우지 않아도 된다. **캐시 없이 처음부터** 도는지 보고 싶을 때만 그 폴더를 옆으로
    옮긴다(`mv ~/.cache/rokey_p3/plan_cache ~/.cache/rokey_p3/plan_cache.off`). 첫 기동은 18칸을 새로 푸느라 그만큼 길다.
 
+7. **회차마다: 기동 전 잔류 정리, 종료 뒤 잔류 0 확인.** 한 번만이 아니라 **매 회차** 한다. 9/24 master02 에 관제 창이
+   60개 남아 있었다. 15시간 된 녹화기가 남아 있었다. load 는 18.3 이었다. 그 상태로 회차가 돌았다. #576 재발
+   방지대책이다. 그 회차들의 rtf 는 잔류 부하가 남은 값이다.
+
+   기동 전(아무것도 안 띄운 상태)에서 넷을 본다. 하나라도 어긋나면 **띄우지 않는다.** 자기가 연 것이 아니면 끄지
+   않는다. 목록을 회차 보고에 붙인다. 주인에게 묻는다. 자동으로 죽이지 않는다.
+
+   | 무엇 | 명령 | 기대 |
+   | --- | --- | --- |
+   | 관제 창(브라우저) | `pgrep -fc -- '--new-instance --profile .*-browser-profile'` | 기동 전 0. 기동 뒤 1 |
+   | 녹화기 | `pgrep -af 'gst-launch-1.0\|rec_guard\|ffmpeg'` | 없다. 마클 녹화는 `rec_guard.sh` 가 `gst-launch-1.0 … ximagesrc` 를 띄운다 |
+   | tmux | `tmux ls` | `p3v2-*` 세션 없음(다른 세션도 없어야 한다) |
+   | load | `cat /proc/loadavg` 첫 값 | 그 장비 유휴 기준선의 2배 이하. 기준선은 회차 보고에 적는다 |
+
+   `boot_check` 가 이 넷을 게이트로 보게 되면(담당 최적화, #576) 그 FAIL 을 따른다. 그 전까지는 위 표를 손으로 본다.
+
+   끝나면 `tools/demo_v2.sh down` 을 한다. 자기가 연 녹화기와 창을 닫는다. 위 표를 다시 본다. **잔류 0** 을 확인한다. 회차 보고
+   (마클 5줄)에 "잔류 0" 한 줄을 넣는다. 0 이 아니면 무엇이 남았는지 적는다.
+
 **주의.** 자산 ZIP release 는 비공개다. 인증 없이 `curl` 로 받으면 404 다(master01). 받는 법은 위 `gh` 다. 일반 공개는 하지 않는다. G7 후속이다.
 합본 AMR 경로는 이 ZIP 이 아니다. M0609 경로도 이 ZIP 이 아니다. 사이트 값이다.
 
@@ -87,7 +106,7 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 \
   P3_DISPENSER_FILE=$REPO/src/rokey_p3_orchestrator/config/dispenser.hospital-v0.yaml \
   P3_BROWSER=firefox P3_SCREEN_SIZE="<W H>" \
   P3_DOMAIN=<도메인> tools/demo_v2.sh up
-# 웹 창(firefox)에서 ord-0001(bed_a1) 한 건. 끝나면 tools/demo_v2.sh down
+# 웹 창(firefox)에서 ord-0001(bed_a1) 한 건. 끝나면 tools/demo_v2.sh down, 그다음 0절 7 의 잔류 0 확인
 ```
 
 `P3_BROWSER` 가 없으면 웹 창이 안 뜨고, `P3_SCREEN_SIZE` 가 모니터와 다르면 화면 반반 배치가 어긋난다(0절 5).
