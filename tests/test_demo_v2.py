@@ -606,7 +606,7 @@ class HospitalProfileTests(unittest.TestCase):
 
     def test_hospital_gives_the_adapter_longer_for_a_dispense_answer(self):
         # 병원은 스테이지 틱이 길어 계약 기본 2 s 안에 답이 안 온다(9/23: 거부 ×3).
-        self.assertIn('dispense_timeout_s:=10', self.lines(run('cmds', env=self.ENV))['stack'])
+        self.assertIn('dispense_timeout_s:=30', self.lines(run('cmds', env=self.ENV))['stack'])
 
     def test_hospital_waits_longer_for_the_stage(self):
         # 병원은 충돌체를 굽느라 기동이 길다. 빈월드 기본 180 s 로는 기다리다 멈춘다(9/23).

@@ -182,6 +182,11 @@ class IsaacAdapter(Node):
         self._last_missing_warn = None
         services = ReentrantCallbackGroup()
         inbound = MutuallyExclusiveCallbackGroup()
+        # Dispense·Reset 응답은 서비스 콜백이 **기다리는** 것이라 다른 입력 뒤에 줄 세우지 않는다.
+        # 9/24 c95e8f7 10건 #6 ord-0009: 스테이지는 매번 곧바로 accepted 로 답했는데(stall 0.3 s 1줄) 어댑터는
+        # 세 번 다 10 s 안에 못 받아 not_ready 로 답했다. 응답 구독이 벨트·이벤트·센서와 한 상호배타 그룹이라
+        # 그 뒤에서 기다렸다고 본다(추정). 응답 처리는 `_deliver` 가 lock 안에서만 공유 상태를 만진다.
+        answers = MutuallyExclusiveCallbackGroup()
 
         self._dispense_pub = self.create_publisher(String, DISPENSE_REQUEST, reliable_qos(10))
         self._reset_pub = self.create_publisher(String, RESET_REQUEST, reliable_qos(10))
@@ -204,9 +209,9 @@ class IsaacAdapter(Node):
                              if self._sim_cabinet else None)
 
         self.create_subscription(String, DISPENSE_RESPONSE, self._on_dispense_response, reliable_qos(10),
-                                 callback_group=inbound)
+                                 callback_group=answers)
         self.create_subscription(String, RESET_RESPONSE, self._on_reset_response, reliable_qos(10),
-                                 callback_group=inbound)
+                                 callback_group=answers)
         self.create_subscription(String, BELT, self._on_belt, heartbeat_qos(), callback_group=inbound)
         self.create_subscription(String, EVENTS, self._on_isaac_event, latched_qos(500), callback_group=inbound)
         self.create_subscription(Event, '/events', self._on_event, latched_qos(500), callback_group=inbound)
