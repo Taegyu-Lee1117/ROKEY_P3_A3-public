@@ -1024,3 +1024,25 @@ def test_vision_check_ignores_frames_from_before_the_arrival(nodes, monkeypatch)
     chosen = r.node._vision_grasp(ORDER, truth, lambda: False)
     np.testing.assert_allclose(chosen, truth)
     assert '판독 0/0' in lines[-1]
+
+
+def test_vision_check_uses_a_read_from_just_before_the_arrival(nodes, monkeypatch):
+    """회차71: 1 s 창에 프레임 1장(판독 0), QR 은 도착 2.2 s 전 접근 중에 읽혔다. 3 s 안의 판독을 쓴다."""
+    r, truth, lines = _vision_rig(nodes, monkeypatch)
+    r.node._vision_lookback = 3.0
+    early = _detections(r.clock - 2.2, ORDER, position=(0.02, 0.0, 0.29))
+    late = _detections(r.clock + 0.1, OTHER, position=(0.3, 0.0, 0.29))
+    r.node._vision_history = [early, late]
+    r.node._vision_pouches = late
+    chosen = r.node._vision_grasp(ORDER, truth, lambda: False)
+    np.testing.assert_allclose(chosen[:3, 3], (0.52, 0.0, 0.11), atol=1e-9)
+    assert 'ok' in lines[-1] and '자리 검출' in lines[-1]
+
+
+def test_vision_check_ignores_reads_older_than_the_lookback(nodes, monkeypatch):
+    r, truth, lines = _vision_rig(nodes, monkeypatch)
+    r.node._vision_lookback = 3.0
+    r.node._vision_history = [_detections(r.clock - 4.0, ORDER, position=(0.02, 0.0, 0.29))]
+    chosen = r.node._vision_grasp(ORDER, truth, lambda: False)
+    np.testing.assert_allclose(chosen, truth)
+    assert 'vision_mismatch' in lines[-1]

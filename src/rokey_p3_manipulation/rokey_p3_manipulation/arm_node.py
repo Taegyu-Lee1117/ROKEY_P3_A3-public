@@ -345,6 +345,9 @@ class ArmNode(Node):
         self.declare_parameter('vision_check', False)
         self.declare_parameter('vision_check_timeout_s', 1.0)
         self.declare_parameter('vision_check_tolerance_m', 0.05)
+        # 도착 전 이만큼(sim s)의 검출도 쓴다. 회차71: 1 s 창에 프레임이 1장뿐이었고 QR 은 도착 2.2 s 전(접근 중)에
+        # 읽혔다. 투영은 그 프레임 stamp 의 카메라 TF 로 하므로 움직이던 중의 프레임도 자리는 맞다.
+        self.declare_parameter('vision_check_lookback_s', 3.0)
         # 빈 `zone_id` 일 때의 `<zone>/cabinet`. goal 에 zone 이 있으면 `cabinet_frame_for` 가
         # 그 이름을 쓴다(계약 10.1).
         self.declare_parameter('cabinet_frame', '')
@@ -438,6 +441,7 @@ class ArmNode(Node):
         self._vision_check = bool(self.get_parameter('vision_check').value)
         self._vision_timeout = float(self.get_parameter('vision_check_timeout_s').value)
         self._vision_tolerance = float(self.get_parameter('vision_check_tolerance_m').value)
+        self._vision_lookback = float(self.get_parameter('vision_check_lookback_s').value)
         self._approach_height = float(self.get_parameter('approach_height_m').value)
         self._grasp_z_offset = float(self.get_parameter('grasp_z_offset_m').value)
         self._place_z_offset = float(self.get_parameter('place_z_offset_m').value)
@@ -670,6 +674,8 @@ class ArmNode(Node):
     def _on_vision_pouches(self, msg):
         with self._lock:
             self._vision_pouches = msg
+            # 최근 검출을 몇 장 남긴다(도착 전 판독을 쓰려고, `vision_check_lookback_s`).
+            self._vision_history = (list(getattr(self, '_vision_history', [])) + [msg])[-30:]
 
     def _on_tag_read(self, msg):
         with self._lock:
@@ -1683,14 +1689,18 @@ class ArmNode(Node):
         truth = np.asarray(truth, dtype=float)
         plane_z = float(truth[2, 3]) - self._grasp_z_offset
         arrived = self.sim_now()
+        since = arrived - getattr(self, '_vision_lookback', 0.0)
         seen, read = set(), 0
         result, gap, chosen = 'vision_mismatch', None, truth
         while True:
             with self._lock:
-                message = self._vision_pouches
-            if message is not None:
+                history = list(getattr(self, '_vision_history', []))
+                if self._vision_pouches is not None and (not history or history[-1] is not self._vision_pouches):
+                    history.append(self._vision_pouches)
+            found = False
+            for message in reversed(history):                  # 새 것부터
                 stamp = RclTime.from_msg(message.header.stamp).nanoseconds * 1e-9
-                if stamp >= arrived and stamp not in seen:
+                if stamp >= since and stamp not in seen:
                     seen.add(stamp)
                     detection = next((d for d in message.detections if d.order_id == order_id), None)
                     if detection is not None:
@@ -1702,7 +1712,10 @@ class ArmNode(Node):
                                 result = 'ok'
                                 chosen = truth.copy()
                                 chosen[:2, 3] = pose[:2, 3]
+                            found = True
                             break
+            if found:
+                break
             # 시한 안에 이 주문 검출이 없으면 `vision_mismatch` 그대로 참값으로 간다
             if stop() or self.sim_now() >= arrived + self._vision_timeout:
                 break
