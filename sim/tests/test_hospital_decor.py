@@ -94,17 +94,16 @@ class Plan(unittest.TestCase):
         cls.bays = [s for s in cls.plan["strips"] if s[0].startswith("bay_")]
 
     def test_nothing_is_dropped_by_accident(self):
-        """빠지는 것은 아직 zones 에 없는 C 테이블(room_c1·c2)의 선·칸뿐이다. 까닭이 남는다."""
-        self.assertEqual(sorted(what for what, _why in self.plan["skipped"]),
-                         ["bay:room_c1", "bay:room_c2", "line:room_c1", "line:room_c2"])
-        self.assertEqual([s[0] for s in self.lines], ["ward_b", "bed_d1", "bed_d5"])
+        """빠지는 것이 없다 — C 테이블(table_c1·c2) zone 이 zones.hospital.yaml 에 들어와 초록 선·칸도 선다."""
+        self.assertEqual([], self.plan["skipped"])
+        self.assertEqual([s[0] for s in self.lines], ["ward_b", "bed_d1", "bed_d5", "table_c1", "table_c2"])
         zone_labels = [label for label in self.plan["labels"] if label[0] != "legend"]
-        self.assertEqual(len(zone_labels), len(D.BAY_LABELS) - len(D.ROOM_TABLE_ZONES))  # 진 칸도 글자는 남긴다
+        self.assertEqual(len(zone_labels), len(D.BAY_LABELS))  # 진 칸도 글자는 남긴다
 
     def test_the_bays_that_give_way_are_the_known_ones(self):
         """적재↔도크 1, B3↔B6 은 같이 서지 않는 이웃 자리다. zones 가 바뀌어 새 겹침이 생기면 여기서 본다."""
         self.assertEqual(self.plan["merged"], [("dock_1", "load"), ("bed_b6", "bed_b3")])
-        self.assertEqual(len(self.bays), len(D.BAY_LABELS) - len(D.ROOM_TABLE_ZONES) - len(self.plan["merged"]))
+        self.assertEqual(len(self.bays), len(D.BAY_LABELS) - len(self.plan["merged"]))
 
     def test_everything_lies_flat_under_the_lidar_plane(self):
         """RTX 라이다는 시각 메시도 본다. 스캔 평면은 약 0.306 m — 바닥 1.5 mm 안이면 만날 수 없다."""
@@ -214,21 +213,21 @@ class RoomTables(unittest.TestCase):
         zones = dict(hospital_zones.zones_from_yaml(ZONES))
         routes = D.parse_routes_text(ROUTES.read_text(encoding="utf-8"))
         via = next(r for r in routes if r["from"] == "load" and r["to"] == "bed_a1")["waypoints"]
-        zones["room_c1"] = (24.0, 6.9, 0.0, 0.0)
-        zones["room_c2"] = (25.5, 1.3, 0.0, 0.0)
-        routes += [{"from": "load", "to": "room_c1", "waypoints": via},
-                   {"from": "load", "to": "room_c2", "waypoints": via}]
+        zones["table_c1"] = (24.0, 6.9, 0.0, 0.0)
+        zones["table_c2"] = (25.5, 1.3, 0.0, 0.0)
+        routes += [{"from": "load", "to": "table_c1", "waypoints": via},
+                   {"from": "load", "to": "table_c2", "waypoints": via}]
         atlas = json.loads((ATLAS_DIR / "labels.json").read_text(encoding="utf-8"))["uv"]
         plan = D.plan(routes, zones, hn.load_map(), hn.BODY_LENGTH, hn.BODY_WIDTH, atlas)
-        self.assertFalse([what for what, _why in plan["skipped"] if "room_c" in what])
+        self.assertFalse([what for what, _why in plan["skipped"] if "table_c" in what])
         colours = {name: color for name, _p, _c, _i, color in plan["strips"]}
-        self.assertEqual(colours["room_c1"], D.GREEN)
-        self.assertEqual(colours["room_c2"], D.GREEN)
+        self.assertEqual(colours["table_c1"], D.GREEN)
+        self.assertEqual(colours["table_c2"], D.GREEN)
         merged = dict(plan["merged"])
-        for zone in ("room_c1", "room_c2"):
+        for zone in ("table_c1", "table_c2"):
             self.assertTrue(colours.get(f"bay_{zone}") == D.GREEN or zone in merged, zone)
         texts = {zone: text for zone, text, _q, _uv in plan["labels"]}
-        self.assertEqual((texts["room_c1"], texts["room_c2"]), ("C1", "C2"))
+        self.assertEqual((texts["table_c1"], texts["table_c2"]), ("C1", "C2"))
 
 
 class TableTints(unittest.TestCase):

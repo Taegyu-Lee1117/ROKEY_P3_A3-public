@@ -81,7 +81,7 @@ zones:
       y: 3.958
       z: 0.737
       yaw: 0.0
-  room_c1:
+  table_c1:
     kind: station
     x: 24.15
     y: 4.543
@@ -99,7 +99,7 @@ zones:
       y: 3.841
       z: 0.718
       yaw: 0.0
-  room_c2:
+  table_c2:
     kind: station
     x: 24.15
     y: -2.687

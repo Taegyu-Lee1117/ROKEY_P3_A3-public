@@ -17,9 +17,9 @@ POOL = [{'order_id': f'ord-{n:04d}', 'bed': bed, 'mode': 'urgent' if n == 2 else
 ROOMS = {bed: ('C1' if bed.startswith('bed_a') else 'C2') for bed in BEDS}
 LABELS = {bed: f'D{n}' for n, bed in enumerate(BEDS, 1)}
 #: 재범 9/25: 병동 B·병실 C 테이블 주문 셋을 더한 풀(order_pool.hospital.yaml 과 같은 모양).
-TABLES = [('ord-0011', 'station_b'), ('ord-0012', 'room_c1'), ('ord-0013', 'room_c2')]
+TABLES = [('ord-0011', 'station_b'), ('ord-0012', 'table_c1'), ('ord-0013', 'table_c2')]
 POOL13 = POOL + [{'order_id': o, 'bed': bed, 'mode': 'single', 'used': False} for o, bed in TABLES]
-ROOMS13 = {**ROOMS, 'station_b': None, 'room_c1': 'C1', 'room_c2': 'C2'}
+ROOMS13 = {**ROOMS, 'station_b': None, 'table_c1': 'C1', 'table_c2': 'C2'}
 
 
 class PlanTests(unittest.TestCase):
@@ -75,7 +75,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(len(plan), 13)
         self.assertEqual(sum(s['urgent'] for s in plan), 1)
         self.assertEqual([(s['mode'], s['destination_id'], s['orders']) for s in plan[-3:]],
-                         [(2, 'room_c1', ['ord-0012']), (2, 'room_c2', ['ord-0013']), (0, 'station_b', ['ord-0011'])])
+                         [(2, 'table_c1', ['ord-0012']), (2, 'table_c2', ['ord-0013']), (0, 'station_b', ['ord-0011'])])
         self.assertEqual([s['request_id'] for s in plan[-3:]], ['beds-11-room', 'beds-12-room', 'beds-13-single'])
         self.assertEqual(ho.check_plan(plan, POOL13, ROOMS13), [])
         self.assertIn('계획에 없는 풀 주문', ' '.join(ho.check_plan(plan[:-1], POOL13, ROOMS13)))

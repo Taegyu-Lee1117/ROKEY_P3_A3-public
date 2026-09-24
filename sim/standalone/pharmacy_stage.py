@@ -638,7 +638,7 @@ def build_hospital_decor(stage, args, layout, log):
                                 hospital_nav.BODY_LENGTH, hospital_nav.BODY_WIDTH, atlas["uv"])
     built = hospital_decor.build(stage, f"{STAGE_ROOT}/HospitalDecor", decor,
                                  DECOR_ATLAS.with_name(atlas["image"]), log)
-    # 테이블 윗면 색(재범 9/25 03:3x): B 파랑·C 초록·D 노랑. 시각 재질만 덮는다. C 테이블은 build_room_tables 가 먼저 세운다.
+    # 테이블 윗면 색(재범 9/25): B 파랑·C 초록·D 노랑. 시각 재질만. C 테이블은 build_room_tables 가 먼저 세운다.
     tints = hospital_decor.table_tints(hospital_nav.load_anchors()["bedside_tables"],
                                           [t["prim"] for t in hospital_nav.room_tables().values()])
     hospital_decor.build_table_tints(stage, f"{STAGE_ROOT}/HospitalDecor", tints, log)
@@ -1270,8 +1270,10 @@ def run(args):
                     try:
                         from p3sim import patient_plates
 
+                        from p3sim import hospital_zones as hzones
+
                         plates = patient_plates.plates(layout["zones"], layout["hospital"]["cabinet_sizes"],
-                                                       bed_patients(args))
+                                                       bed_patients(args), hzones.station_tables(args.zones_file))
                         patient_plates.build(stage, f"{STAGE_ROOT}/PatientPlates", plates,
                                              Path(args.qr_dir).expanduser(), log)
                     except Exception as error:

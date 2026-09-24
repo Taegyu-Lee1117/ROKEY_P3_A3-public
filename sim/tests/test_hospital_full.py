@@ -187,13 +187,13 @@ class StationTagTests(unittest.TestCase):
     """재범 9/25 03:3x: 병동 → B, 병실 → C 테이블, 병상 → D. 테이블에서는 `st-<zone>`, 침상에서는 `pt-<환자>`."""
 
     def test_tables_are_the_three_station_zones_with_a_cabinet(self):
-        self.assertEqual(["room_c1", "room_c2", "station_b"], hospital_zones.station_tables(ZONES))
+        self.assertEqual(["station_b", "table_c1", "table_c2"], hospital_zones.station_tables(ZONES))
 
     def test_tables_read_station_tags_first_and_beds_read_patient_tags(self):
         stations = hospital_zones.station_tables(ZONES)
         beds = {"bed_a1": "1001", "station_b": "2011"}
         self.assertEqual(("st-station_b", "station"), truth_sensors.tag_for_zone("station_b", stations, beds))
-        self.assertEqual(("st-room_c2", "station"), truth_sensors.tag_for_zone("room_c2", stations, beds))
+        self.assertEqual(("st-table_c2", "station"), truth_sensors.tag_for_zone("table_c2", stations, beds))
         self.assertEqual(("pt-1001", "patient"), truth_sensors.tag_for_zone("bed_a1", stations, beds))
         self.assertIsNone(truth_sensors.tag_for_zone("bed_b1", stations, beds))
         self.assertIsNone(truth_sensors.tag_for_zone("station_a", stations, beds))
@@ -264,7 +264,7 @@ class HospitalRoomTests(unittest.TestCase):
         self.assertEqual((-8.1937, 4.9644, 0.3847, -1.5708), hospital["belt_end"])
         self.assertEqual(hconv.SPAWN, self.room["belt_start"])
         beds = {name for name in self.room["zones"] if name.startswith("bed_") and "/" not in name}
-        tables = {"station_b/cabinet", "room_c1/cabinet", "room_c2/cabinet"}
+        tables = {"station_b/cabinet", "table_c1/cabinet", "table_c2/cabinet"}
         self.assertEqual({f"{bed}/cabinet" for bed in beds} | tables, set(hospital["cabinet_sizes"]))
         for name, (sx, sy) in hospital["cabinet_sizes"].items():  # 협탁 bbox ≈ 0.50 × 0.53(앵커 JSON)
             if name in tables:   # 스테이션 B·병실 C 테이블 폭 × 놓는 띠(9/24·9/25)

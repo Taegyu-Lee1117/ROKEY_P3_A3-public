@@ -15,8 +15,11 @@ EDGE_MARGIN = 0.02
 PLATE_COLOR = (0.97, 0.97, 0.97)
 
 
-def plates(zones, cabinet_sizes, bed_patients):
+def plates(zones, cabinet_sizes, bed_patients, stations=()):
     """[{bed, tag_id, center(판 중심), top(판 윗면 z)}]. 환자가 없거나 둘 이상인 침상은 뺀다.
+
+    `stations` 의 테이블(station_b·table_c*)은 환자와 상관없이 `st-<zone>` 판이다(재범 9/25: 테이블에는 스테이션
+    표가 붙는다 — 참값 센서 truth_sensors.tag_for_zone 과 같은 규칙).
 
     zones: `hospital_zones.zones_from_yaml` 의 {이름: (x, y, z, yaw)}. cabinet z 는 협탁 윗면이다.
     cabinet_sizes: {`<침상>/cabinet`: (x 폭, y 폭)}(월드 축). bed_patients: {침상: {환자 ID}}.
@@ -24,7 +27,11 @@ def plates(zones, cabinet_sizes, bed_patients):
     out = []
     for bed in sorted(name for name in zones if "/" not in name and f"{name}/cabinet" in zones):
         patients = bed_patients.get(bed, set())
-        if len(patients) != 1:
+        if bed in stations:
+            tag_id = f"st-{bed}"
+        elif len(patients) == 1:
+            tag_id = f"pt-{next(iter(patients))}"
+        else:
             continue
         bx, by = zones[bed][:2]
         cx, cy, top = zones[f"{bed}/cabinet"][:3]
@@ -37,7 +44,7 @@ def plates(zones, cabinet_sizes, bed_patients):
         reach = max(0.0, width[axis] / 2.0 - PLATE_SIDE / 2.0 - EDGE_MARGIN)
         centre = [cx, cy]
         centre[axis] += sign * reach
-        out.append({"bed": bed, "tag_id": f"pt-{next(iter(patients))}",
+        out.append({"bed": bed, "tag_id": tag_id,
                     "center": (centre[0], centre[1], top + PLATE_THICKNESS / 2.0),
                     "top": top + PLATE_THICKNESS})
     return out

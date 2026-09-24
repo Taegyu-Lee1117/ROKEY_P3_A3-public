@@ -100,7 +100,7 @@ SIDE_TABLE_SCALE = (1.1849030256271362, 1.9497179985046387, 0.7)
 #: 자산 bbox 반폭(x, y)·높이(z) × scale. yaw 180 이라 월드 축 반폭이 같다.
 SIDE_TABLE_HALF = (0.459 * SIDE_TABLE_SCALE[0], 0.211 * SIDE_TABLE_SCALE[1])
 SIDE_TABLE_TOP = 0.812 * SIDE_TABLE_SCALE[2]
-ROOM_TABLE_CENTRE = {"room_c1": ("C1", (24.5, 3.63)), "room_c2": ("C2", (24.5, -3.60))}
+ROOM_TABLE_CENTRE = {"table_c1": ("C1", (24.5, 3.63)), "table_c2": ("C2", (24.5, -3.60))}
 
 
 def room_tables():
@@ -613,7 +613,7 @@ def path_between(grid, ok, table, start_xy, goal_xy):
 
 
 #: 골든 경로표 뒤에 더한 zone. 이 zone 의 정차 자리 주변 완화(`passable` 의 near)는 그 zone 이 낀 쌍에만 쓴다.
-ISOLATED_STOPS = ("station_b", "room_c1", "room_c2")
+ISOLATED_STOPS = ("station_b", "table_c1", "table_c2")
 
 
 def routes(grid, poses):

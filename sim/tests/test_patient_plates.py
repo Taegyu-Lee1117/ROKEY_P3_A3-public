@@ -20,15 +20,17 @@ class Plates(unittest.TestCase):
         cls.zones = hospital_zones.zones_from_yaml(ZONES)
         cls.sizes = hospital_nav.cabinet_sizes(hospital_nav.load_anchors(ANCHORS))
         cls.patients = truth_sensors.bed_patients(POOL.read_text())
-        cls.plates = patient_plates.plates(cls.zones, cls.sizes, cls.patients)
+        cls.stations = hospital_zones.station_tables(ZONES)
+        cls.plates = patient_plates.plates(cls.zones, cls.sizes, cls.patients, cls.stations)
 
     def test_every_bed_gets_its_patient_plate(self):
-        # 침상 10 + station_b 1(풀에 ord-0011 이 들어왔다). room_c1·room_c2 는 zones 에 생기면 는다.
-        # 테이블 자리의 판을 st- 로 바꾸는 것은 시뮬 인식표 쪽 커밋이다(재범 9/25: 테이블은 st-<zone>).
-        self.assertEqual(len(self.plates), 11)
+        # 침상 10 + 테이블 셋(station_b·table_c1·table_c2, 풀에 ord-0011–0013). 테이블은 st-<zone> 판이다.
+        self.assertEqual(len(self.plates), 13)
         by_bed = {p["bed"]: p["tag_id"] for p in self.plates}
         self.assertEqual(by_bed["bed_a1"], "pt-2001")
         self.assertEqual(by_bed["bed_b6"], "pt-2010")
+        self.assertEqual((by_bed["station_b"], by_bed["table_c1"], by_bed["table_c2"]),
+                         ("st-station_b", "st-table_c1", "st-table_c2"))
 
     def test_plate_lies_on_the_table_top_away_from_the_robot_and_the_pouch_spot(self):
         for plate in self.plates:
@@ -48,14 +50,16 @@ class Plates(unittest.TestCase):
 
     def test_bed_with_two_patients_gets_no_plate(self):
         patients = dict(self.patients, bed_a1={"2001", "9999"})
-        beds = [p["bed"] for p in patient_plates.plates(self.zones, self.sizes, patients)]
+        beds = [p["bed"] for p in patient_plates.plates(self.zones, self.sizes, patients, self.stations)]
         self.assertNotIn("bed_a1", beds)
-        self.assertEqual(len(beds), 10)
+        self.assertEqual(len(beds), 12)
 
     def test_qr_textures_include_patient_ids(self):
         ids = make_qr_textures.patient_ids(POOL.read_text())
         self.assertEqual(len(ids), 13)
         self.assertIn("pt-2001", ids)
+        self.assertEqual({"st-station_b", "st-table_c1", "st-table_c2"},
+                         make_qr_textures.station_ids(POOL.read_text()))
 
 
 class StationBPlate(unittest.TestCase):

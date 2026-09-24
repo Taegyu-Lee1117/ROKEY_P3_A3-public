@@ -7,7 +7,7 @@
 
 - **유도선**: 적재 → B 파랑, 적재 → C1·C2 초록, 적재 → A 병동·B 병동 첫 침상(D1·D5) 노랑. 자리는
   `routes.hospital.yaml` 의 경로다 — 몸체 중심이 장애물에서 0.56 m 떨어지게 이미 계산된 선이라 바닥 위에 있다.
-  C 테이블 zone(`room_c1`·`room_c2`)이 zones 에 아직 없으면 그 선·칸은 까닭을 남기고 건너뛴다.
+  C 테이블 zone(`table_c1`·`table_c2`)이 zones 에 아직 없으면 그 선·칸은 까닭을 남기고 건너뛴다.
 - **정차 칸**: 목적지 정차 자세(zones 의 값 그대로)에 몸체 크기 테두리, 색은 위 갈래.
 - **글자 판**: 칸마다 이름(`적재`, `도크 1`, `B`, `C1`, `D1` …), 바탕은 갈래 색. 로비 바닥에 범례 판 하나
   (`B 병동 / C 병실 / D 병상`). 글자는 아틀라스 한 장(`sim/assets/decor/labels.png`).
@@ -65,19 +65,19 @@ OTHER_COLOR = ORANGE
 LIGHT_INK = (1.0, 0.92, 0.47)
 DARK_INK = (0.08, 0.08, 0.08)
 #: 병실 테이블 zone → 글자. zones 에 없으면 건너뛴다(C 테이블 목적지 작업이 zone 을 더한다).
-ROOM_TABLE_ZONES = {"room_c1": "C1", "room_c2": "C2"}
+ROOM_TABLE_ZONES = {"table_c1": "C1", "table_c2": "C2"}
 
 #: (이름, 경로 출발, 경로 도착, 색, 들어 올림). 경로는 routes.hospital.yaml 에서 읽는다. 전부 적재에서 나간다.
 GUIDE_LINES = (
     ("ward_b", "load", "station_b", BLUE, LIFT_LINES[0]),
     ("bed_d1", "load", "bed_a1", YELLOW, LIFT_LINES[1]),
     ("bed_d5", "load", "bed_b1", YELLOW, LIFT_LINES[2]),
-    ("room_c1", "load", "room_c1", GREEN, LIFT_LINES[3]),
-    ("room_c2", "load", "room_c2", GREEN, LIFT_LINES[4]),
+    ("table_c1", "load", "table_c1", GREEN, LIFT_LINES[3]),
+    ("table_c2", "load", "table_c2", GREEN, LIFT_LINES[4]),
 )
 #: 다섯 선은 적재에서 한동안 같은 복도로 나간다. 진행 방향 왼쪽(+)·오른쪽(−)으로 0.06 m 씩 나란히 띄운다
 #: (선 폭 0.05 보다 넓다). 들어 올림도 선마다 달라 모서리에서 겹쳐도 깜빡이지 않는다.
-LINE_OFFSETS = {"ward_b": 0.0, "bed_d1": +0.06, "bed_d5": -0.06, "room_c1": +0.12, "room_c2": -0.12}
+LINE_OFFSETS = {"ward_b": 0.0, "bed_d1": +0.06, "bed_d5": -0.06, "table_c1": +0.12, "table_c2": -0.12}
 
 #: 정차 칸과 그 글자. 글자는 아틀라스(`labels.json`)에 있어야 한다. 순서가 겹칠 때 이기는 순서다.
 BAY_LABELS = {

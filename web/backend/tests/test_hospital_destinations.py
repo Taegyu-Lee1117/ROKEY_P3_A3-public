@@ -48,13 +48,13 @@ def test_hospital_destinations_are_grouped_by_room_with_labels(tmp_path):
         ("bed_b4", "C2", "D8"), ("bed_b5", "C2", "D9"), ("bed_b6", "C2", "D10")]
     assert {(r["group"], r["group_label"]) for r in beds} == {("C1", "C1 병실"), ("C2", "C2 병실")}
     assert {(r["ward"], r["ward_label"]) for r in beds} == {("W1", "1병동")}
-    # 스테이션: station_a(데스크 면), station_b(B 테이블, 재범 9/24), room_c1·room_c2(병실 C 테이블, 재범 9/25 —
+    # 스테이션: station_a(데스크 면), station_b(B 테이블, 재범 9/24), table_c1·table_c2(병실 C 테이블, 재범 9/25 —
     # 병실 주문은 그 방 테이블에 놓는다). 병실 테이블은 zone 의 room 으로 그 병실에 묶인다.
     stations = {r["destination_id"]: r for r in rows if r["kind"] == "station"}
-    assert sorted(stations) == ["room_c1", "room_c2", "station_a", "station_b"]
+    assert sorted(stations) == ["station_a", "station_b", "table_c1", "table_c2"]
     for name in ("station_a", "station_b"):
         assert (stations[name]["group"], stations[name]["group_label"], stations[name]["label"]) == (None, None, None)
-    assert (stations["room_c1"]["group"], stations["room_c2"]["group"]) == ("C1", "C2")
+    assert (stations["table_c1"]["group"], stations["table_c2"]["group"]) == ("C1", "C2")
 
 
 def test_the_room_comes_from_the_file_not_from_the_id_letter(tmp_path):

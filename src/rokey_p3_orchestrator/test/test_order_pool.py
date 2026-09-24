@@ -59,8 +59,8 @@ def test_a_nursing_station_is_a_destination_like_a_bed():
 
 
 def test_a_room_table_is_a_destination_like_a_bed():
-    """재범 9/25: 병실 주문 → 그 방 테이블(room_c1·room_c2). 병상 ID 모양이 아닌 room_a1 은 여전히 거부한다."""
-    for zone in ('room_c1', 'room_c2'):
+    """재범 9/25: 병실 주문 → 그 방 테이블(table_c1·table_c2). 병상 ID 모양이 아닌 room_a1 은 여전히 거부한다."""
+    for zone in ('table_c1', 'table_c2'):
         assert order_pool.load_pool(pool_document(bed=zone))[0].bed == zone
 
 
@@ -72,7 +72,7 @@ def test_the_hospital_pool_has_ten_beds_and_three_tables():
     path = pathlib.Path(__file__).resolve().parents[1] / 'config' / 'order_pool.hospital.yaml'
     beds = [order.bed for order in order_pool.load_pool(yaml.safe_load(path.read_text()))]
     assert len(beds) == 13
-    assert beds[-3:] == ['station_b', 'room_c1', 'room_c2']
+    assert beds[-3:] == ['station_b', 'table_c1', 'table_c2']
     assert all(bed.startswith('bed_') for bed in beds[:10])
 
 
