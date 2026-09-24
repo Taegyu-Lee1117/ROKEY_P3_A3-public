@@ -7,7 +7,9 @@
     source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=<도메인>
     python3 tools/boot_check.py --stage-log <stage 로그> --record <녹화 파일> [--skip window]
 
-점검 여섯(순서대로, 하나가 걸려도 나머지는 본다):
+점검 일곱(순서대로, 하나가 걸려도 나머지는 본다):
+
+- disk     녹화 파일이 있는 곳(없으면 홈)의 여유가 `--min-disk-gb`(20) 이상인가. 90 분 녹화가 중간에 끊기지 않게.
 
 - stale    지난 회차가 남긴 것이 없는가. 관제 웹 창이 둘 이상, 화면 녹화기(gst-launch·ffmpeg)가 `--max-recorders`(1)
            보다 많음(지금 회차의 것 하나만 허용), 역할이 끝나 셸만 남은 `demo_v2` tmux 세션(`p3v2-*`), 1 분 load 가
@@ -32,13 +34,14 @@
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 TAG = '[boot_check]'
-CHECKS = ('stale', 'window', 'lock', 'viewport', 'clock', 'record')
+CHECKS = ('stale', 'disk', 'window', 'lock', 'viewport', 'clock', 'record')
 WINDOW_TOOL = Path(__file__).resolve().with_name('demo_window_layout.py')
 WINDOW_RETRY_S = 3.0
 VIEWPORT_RE = re.compile(r'viewport camera resolution=\((\d+),\s*(\d+)\)')
@@ -300,8 +303,15 @@ def read_load(path='/proc/loadavg'):
         return None
 
 
-RUNNERS = {'stale': check_stale, 'window': check_window, 'lock': check_lock, 'viewport': check_viewport,
-           'clock': check_clock, 'record': check_record}
+def check_disk(args):
+    base = Path(args.record).expanduser().parent if args.record else Path.home()
+    base = base if base.exists() else Path.home()
+    free = shutil.disk_usage(base).free / 1e9
+    return free >= args.min_disk_gb, f'{base} 여유 {free:.1f} GB(최소 {args.min_disk_gb:g})'
+
+
+RUNNERS = {'stale': check_stale, 'disk': check_disk, 'window': check_window, 'lock': check_lock,
+           'viewport': check_viewport, 'clock': check_clock, 'record': check_record}
 
 
 def _env_float(name):
@@ -326,6 +336,7 @@ def main(argv=None):
     parser.add_argument('--load-baseline', type=float, default=_env_float('P3_LOAD_BASELINE'),
                         help='이 장비의 깨끗한 회차 load(1 분). 그 2 배를 넘으면 stale 이 걸린다. '
                              '없으면 load 는 적기만 한다')
+    parser.add_argument('--min-disk-gb', type=float, default=20.0, help='녹화할 곳의 최소 여유(disk 점검)')
     parser.add_argument('--tmux-prefix', default='p3v2-', help='demo_v2 tmux 세션 접두(stale 점검)')
     parser.add_argument('--lock-unknown-ok', action='store_true', help='잠금 상태를 못 읽어도 통과로 친다')
     parser.add_argument('--summary', help='결과 한 줄을 덧붙일 파일(기본: --stage-log 옆 SUMMARY.txt, 없으면 안 쓴다)')

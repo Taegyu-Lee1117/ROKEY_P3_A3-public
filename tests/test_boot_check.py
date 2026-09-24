@@ -52,7 +52,7 @@ class Checks(unittest.TestCase):
     def args(self, **kw):
         base = {'stage_log': None, 'record': None, 'skip': [], 'clock_wait_s': 0.0, 'record_wait_s': 0.3,
                 'window_wait_s': 0.0, 'lock_unknown_ok': False, 'isaac': None, 'web': None,
-                'max_recorders': 1, 'tmux_prefix': 'p3v2-', 'load_baseline': None}
+                'max_recorders': 1, 'tmux_prefix': 'p3v2-', 'load_baseline': None, 'min_disk_gb': 20.0}
         base.update(kw)
         return type('Args', (), base)()
 
@@ -66,6 +66,14 @@ class Checks(unittest.TestCase):
             log.write_text('viewport camera resolution=(640, 720)\n', encoding='utf-8')
             self.assertTrue(B.check_viewport(self.args(stage_log=str(log)))[0])
         self.assertFalse(B.check_viewport(self.args())[0])
+
+    def test_disk_needs_the_free_space(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clip = Path(tmp) / 'clip.mkv'
+            self.assertTrue(B.check_disk(self.args(record=str(clip), min_disk_gb=0.0))[0])
+            passed, detail = B.check_disk(self.args(record=str(clip), min_disk_gb=1e9))
+            self.assertFalse(passed)
+            self.assertIn('여유', detail)
 
     def test_record_must_grow(self):
         with tempfile.TemporaryDirectory() as tmp:

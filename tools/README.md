@@ -139,6 +139,18 @@ python3 tools/boot_check.py --stage-log <stage 로그> --record <녹화 파일>
 
 점검은 여섯이다. `stale` 은 지난 회차가 남긴 것이다. 관제 창이 둘 이상, 화면 녹화기가 하나보다 많음, 셸만 남은 `p3v2-*` tmux 세션이면 걸리고 목록을 찍는다. `--load-baseline`(또는 `P3_LOAD_BASELINE`)을 주면 1 분 load 가 그 2 배를 넘을 때도 걸린다. 죽이지는 않는다. 정리는 사람이 한다. `window` 는 `demo_window_layout.py --check-only` 다. `lock` 은 화면 잠금이다. 못 읽으면 걸림이다. `viewport` 는 stage 로그의 `viewport camera resolution=` 이 0 보다 크다. `clock` 은 시각이 흐른다. `/clock` 발행자는 둘 이상이 아니다. `record` 는 녹화 파일 크기가 15 s 사이에 는다. 녹화 없이 도는 회차는 `--skip record` 다. `tools/` 째 쓴다. 창 점검이 옆의 `demo_window_layout.py` 를 부른다.
 
+## 회차 뒤 녹화 QA (`record_qa.py`)
+
+회차를 내리자마자 녹화 파일을 본다(재범 9/24 "녹화가 핵심"). ffprobe 로 영상 패킷을 한 번 훑는다(디코드 없음).
+
+```bash
+python3 tools/record_qa.py --record <녹화 파일> --wall-s <녹화를 켜 둔 벽시계 s>
+```
+
+한 줄 `record_qa: fps=.. frames=.. dur=.. wall=.. drop=.. corrupt=.. disk=.. — OK|녹화 결손(<이유>)` 를 찍고 녹화 파일 옆 `SUMMARY.txt` 에 덧붙인다.
+기준은 fps 29 이상, 길이가 벽시계와 ±2 %, 손상 0, 드롭 2 % 이하, 디스크 여유 20 GB 이상이다. 끝나는 값은 0 OK, 5 결손이다.
+시작 전 디스크 여유는 `boot_check.py` 의 `disk` 점검이 본다.
+
 ## 시연 창 배치 (`demo_window_layout.py`)
 
 발표 화면을 반반으로 쓴다(왼쪽 Isaac, 오른쪽 웹, 재범 9/18). `tools/demo_v2.sh up` 이 끝난 뒤 발표자가 한 번 돌린다.
