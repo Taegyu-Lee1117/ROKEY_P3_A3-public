@@ -71,6 +71,36 @@ def clearance(cells, width, height, resolution, lethal=LETHAL, radius_m=None):
     return None if best is None else best * resolution
 
 
+#: `free_space` 가 돌려주는 뜻. 로그가 셋을 가른다.
+MEASURED = "measured"   # far 안에 장애물이 있다 → 그 거리
+OPEN = "open"           # far 안엔 없고 창 어딘가엔 있다 → 넓다(far 로 본다)
+BLIND = "blind"         # 창 전체에 장애물 칸이 하나도 없다 → 모른다(느린 쪽)
+
+
+def free_space(cells, width, height, resolution, lethal=LETHAL, far=FAR_M):
+    """(여유 m 또는 None, 뜻). 감속기가 쓰는 판단이다.
+
+    `clearance(..., radius_m=far)` 는 far 안에서만 찾고 없으면 None 이다. 그 None 을 그대로 "모름" 으로
+    쓰면 **넓은 바닥이 모름으로 읽혀 느린 쪽**이 된다 — 138cbac 회차에서 여유 최대가 1.79 m, 100 % 가 2줄뿐
+    이던 까닭이다(벽이 2.2 m 면 50 %, 1.2 m 면 64 %: 넓을수록 느렸다).
+
+    그렇다고 None 을 늘 "넓다" 로 읽으면 장애물 층이 눈을 감았을 때(9/23 스캔 토픽) 빈 격자가 최고 속도가 된다.
+    그래서 가른다: far 안엔 없어도 **창 어딘가에 장애물 칸이 있으면** 라이다가 보고 있다는 증거이므로 넓다(far),
+    **창 전체가 비었으면** 모른다(None → 느린 쪽). 복도에서는 창(5 × 5 m) 안에 늘 벽이 있다.
+    """
+    # 깨진 격자(크기·해상도가 0 이하, data 가 선언보다 짧음)는 **먼저** 모름으로 둔다. `clearance` 도 None 을
+    # 돌려주지만, 그 None 을 "far 안엔 없다" 로 읽고 창을 훑으면 깨진 데이터 속 장애물 값 하나로 OPEN(100 %)이
+    # 된다 — 깨진 입력이 빠른 쪽으로 읽히는 것이다(커서 #631).
+    if width <= 0 or height <= 0 or resolution <= 0 or len(cells) < width * height:
+        return None, BLIND
+    near = clearance(cells, width, height, resolution, lethal=lethal, radius_m=far)
+    if near is not None:
+        return near, MEASURED
+    if any(value != UNKNOWN and value >= lethal for value in cells[:width * height]):
+        return float(far), OPEN
+    return None, BLIND
+
+
 def limit_percent(free_m, near=NEAR_M, far=FAR_M, slow=SLOW_PERCENT):
     """여유(m) → 최고 속도의 몇 %. 못 재면(None) 느린 쪽으로 붙인다.
 

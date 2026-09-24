@@ -64,6 +64,7 @@ class SpeedGovernor(Node):
             f'{self._far:g} m 이상 100%={self._max_mps:.2f} m/s. '
             f'(거리 문턱은 고른 값이다. 근접 {self._slow_mps:.2f} m/s 는 #240 에서 잰 값이다)')
         self._free_m = None
+        self._free_kind = None
         self._warn_topic = self.resolve_topic_name(costmap_topic)
         self._publish()              # 첫 코스트맵 전에는 느린 쪽으로 둔다
         self.create_timer(float(self.declare_parameter('publish_period_s', 1.0).value), self._publish)
@@ -74,7 +75,7 @@ class SpeedGovernor(Node):
     def _status(self):
         # 판정은 이 줄로 한다: `받은 코스트맵` 이 늘고 제한이 100% 와 낮은 값을 오가야 감속기가 실제로 도는 것이다.
         line = (f'speed limit {self._percent:.0f}%={self._percent * self._max_mps / 100.0:.2f} m/s '
-                f'(여유 {"모름" if self._free_m is None else f"{self._free_m:.2f} m"}, '
+                f'(여유 {self._free_text()}, '
                 f'받은 코스트맵 {self._seen}장)')
         if self._seen:
             self.get_logger().info(line)
@@ -83,6 +84,16 @@ class SpeedGovernor(Node):
             f'{line} — {self._warn_topic} 를 한 장도 못 받았다. '
             + governor.describe_publishers(self.get_publishers_info_by_topic(self._warn_topic)))
 
+    def _free_text(self):
+        """현황 줄의 여유 글자. 셋을 가른다 — 로그만 보고 무엇이 일어났는지 알 수 있게."""
+        if self._free_kind == governor.OPEN:
+            return f"≥{self._far:.2f} m"                 # far 안에 장애물이 없다(넓다)
+        if self._free_kind == governor.BLIND:
+            return "모름(창에 장애물 0)"                   # 라이다가 눈을 감았을 수 있다
+        if self._free_m is None:
+            return "모름"                                  # 코스트맵을 아직 못 받았다
+        return f"{self._free_m:.2f} m"
+
     def _on_costmap(self, msg):
         self._seen += 1
         if self._seen == 1 and governor.looks_like_internal_costmap(msg.data):
@@ -90,8 +101,9 @@ class SpeedGovernor(Node):
             self.get_logger().error(
                 f'{self._warn_topic} 값이 100 을 넘는다 — OccupancyGrid(0-100)가 아니다. '
                 f'lethal_cost={self._lethal} 이 안 맞는다. 여유를 못 잰 채 100 % 를 낼 뻔했다')
-        self._free_m = governor.clearance(msg.data, msg.info.width, msg.info.height, msg.info.resolution,
-                                          lethal=self._lethal, radius_m=self._far)
+        # far 안에 없으면 "모름" 이 아니라 넓은 것이다 — 창 안에 장애물이 하나라도 있으면(`free_space`).
+        self._free_m, self._free_kind = governor.free_space(msg.data, msg.info.width, msg.info.height,
+                                                            msg.info.resolution, lethal=self._lethal, far=self._far)
         self._publish()
 
     def _publish(self):
@@ -108,7 +120,7 @@ class SpeedGovernor(Node):
         if governor.changed(self._sent, self._percent, self._step):
             self.get_logger().info(
                 f'speed limit {self._percent:.0f}%={self._percent * self._max_mps / 100.0:.2f} m/s '
-                f'(여유 {"모름" if self._free_m is None else f"{self._free_m:.2f} m"}, '
+                f'(여유 {self._free_text()}, '
                 f'받은 코스트맵 {self._seen}장)')
             self._sent = self._percent
 
