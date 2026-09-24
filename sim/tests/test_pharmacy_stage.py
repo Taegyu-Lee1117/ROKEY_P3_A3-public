@@ -1810,3 +1810,41 @@ class WindowHalfTests(unittest.TestCase):
         point = (target[0], target[1], target[2] + 1.2)  # above the 16:9 frame, inside the taller one
         self.assertFalse(views.in_frame(eye, target, point))
         self.assertTrue(views.in_frame(eye, target, point, aspect=views.HALF_SCREEN_ASPECT))
+
+
+class RenderEvery(unittest.TestCase):
+    """`--render-every N`: 물리는 그대로 두고 그리기만 N 틱에 한 번(최적화 9/23, 작전 승인)."""
+
+    def test_default_draws_every_tick(self):
+        args = STAGE.parse_args([])
+        self.assertEqual(args.render_every, 1)
+        self.assertAlmostEqual(STAGE.render_hz(args), 1.0 / args.render_dt)
+
+    def test_the_sensor_rate_follows_the_real_drawing_rate(self):
+        """여기서 나누지 않으면 `--camera-max-hz` 가 거짓이 된다 — 그래프는 그려질 때만 돈다."""
+        for every, expected in ((1, 60.0), (2, 30.0), (4, 15.0)):
+            args = STAGE.parse_args(["--render-every", str(every)])
+            self.assertAlmostEqual(STAGE.render_hz(args), expected, places=6)
+
+    def test_zero_or_negative_is_refused(self):
+        for bad in ("0", "-1"):
+            with self.assertRaises(SystemExit):
+                STAGE.parse_args(["--render-every", bad])
+
+
+class HospitalRenderDefault(unittest.TestCase):
+    """병원 preset 은 2 틱에 한 번 그린다(최적화 대조, 마클1 5a10c79 회차11 vs 12)."""
+
+    def test_hospital_presets_draw_every_other_tick(self):
+        for preset in ('hospital', 'hospital-full'):
+            args = STAGE.parse_args(['--preset', preset])
+            self.assertEqual(args.render_every, 2, preset)
+            self.assertAlmostEqual(STAGE.render_hz(args), 30.0, places=6)
+
+    def test_other_presets_are_unchanged(self):
+        for preset in ('emptyworld-loop', 'demo-ros-refill-v2'):
+            self.assertEqual(STAGE.parse_args(['--preset', preset]).render_every, 1, preset)
+
+    def test_the_flag_still_wins_for_the_final_takes(self):
+        """인자 없이 찍을 회차를 위해 되돌릴 수 있어야 한다(최적화 요청)."""
+        self.assertEqual(STAGE.parse_args(['--preset', 'hospital', '--render-every', '1']).render_every, 1)
