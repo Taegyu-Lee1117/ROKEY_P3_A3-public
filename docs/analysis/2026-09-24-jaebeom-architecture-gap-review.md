@@ -11,10 +11,10 @@
 
 ## 1. 문서가 정한 핵심 아키텍처 (요약)
 
-1. 한 바퀴 = 웹 요청 → orchestrator 의 명시적 FSM(ADR 0001) → 조제기 배출 → 벨트 끝 UR5 집기 → Nav2(접근점까지) + 직접 추종기 → 참값 인증(v0) → 보관함 → 도크 복귀. 성공은 orchestrator 의 주장이 아니라 `/evaluator/cabinet` 을 본 event_logger 의 run 기록이다.
+1. 한 바퀴는 웹 요청에서 시작한다. orchestrator 의 명시적 FSM 이 받는다(ADR 0001). 조제기가 배출한다. 벨트 끝에서 UR5 가 집는다. Nav2 는 접근점까지 간다. 그 다음은 직접 추종기다. 참값으로 인증한다(v0). 보관함에 놓는다. 도크로 돌아온다. 성공은 orchestrator 의 주장이 아니다. `/evaluator/cabinet` 을 본 event_logger 의 run 기록이다.
 2. Isaac(Python 3.11)은 `std_msgs/String` JSON 만 내고 `isaac_adapter` 가 계약 타입으로 옮긴다(ADR 0002). 이름·타입의 원본은 `rokey_p3_interfaces` 다.
 3. 실제 배치는 마스터 한 대 기본, `P3_ROLES` 로 두 대 분리. 기동은 `tools/demo_v2.sh` 하나다(시스템 그림 9/24).
-4. 측정은 pilot → frozen protocol → acceptance 순서이고, 증거는 `evidence/runs` + 외부 원본 해시다. 관측과 해석을 나눈다(지표 정책).
+4. 측정 순서는 pilot 이다. 다음은 frozen protocol 이다. 다음은 acceptance 다. 증거는 `evidence/runs` 다. 외부 원본 해시도 증거다. 관측과 해석을 나눈다(지표 정책).
 5. 역할은 마스터 observer / 클라우드 developer / reviewer 로 나누고, 결정은 이슈·PR·ADR 에만 둔다(AGENTS.md).
 
 ## 2. 시스템 반영 필요 항목 (우선순위 순)
@@ -37,7 +37,7 @@
 ### P0-2. 증거 파이프라인이 끝에서 끊겨 있다
 
 - **위치**: `experiments/protocols/ward-lap-b-acceptance-v1.json`, `evidence/runs/`, `evidence/deployments/`, `schemas/protocol.schema.json`, `tools/evidence.py`, `tools/hospital_orders.py`.
-- **현황·문제**: frozen acceptance protocol 0, acceptance run 0, 병원 골든 회차의 `evidence/runs` 등록 0(마지막 run 은 9/22 pilot), 배포 기록 0. 골든 SHA 4개(`4d01333`·`138cbac`·`5a51804`·`aca8840`)는 런카드 188행 한 줄로만 관리된다. 원격 태그는 `v0.4.0` 까지 있고 병원 골든에는 없다. `schedule.md` 의 "마스터 배포는 태그로만" 과 어긋난다. `hospital_orders.py` 의 판정 출력(`orders.jsonl`·`summary.md`)을 run manifest 로 옮기는 도구가 없다. `protocol.schema.json` 에는 `supersedes` 가 없고 `additionalProperties: false` 라 protocol 정정 규칙(새 파일 + supersedes)을 지킬 수 없다.
+- **현황·문제**: frozen acceptance protocol 은 0 이다. acceptance run 은 0 이다. 병원 골든 회차의 `evidence/runs` 등록은 0 이다. 마지막 run 은 9/22 pilot 이다. 배포 기록은 0 이다. 골든 SHA 4개(`4d01333`·`138cbac`·`5a51804`·`aca8840`)는 런카드 188행 한 줄로만 관리된다. 원격 태그는 `v0.4.0` 까지 있고 병원 골든에는 없다. `schedule.md` 의 "마스터 배포는 태그로만" 과 어긋난다. `hospital_orders.py` 의 판정 출력(`orders.jsonl`·`summary.md`)을 run manifest 로 옮기는 도구가 없다. `protocol.schema.json` 에는 `supersedes` 가 없고 `additionalProperties: false` 라 protocol 정정 규칙(새 파일 + supersedes)을 지킬 수 없다.
 - **제안**:
   1. 실제 판정선(골든 5 + 감속기 2 + boot_check 게이트 + 10건 도구 판정)을 담은 `hospital-full-acceptance-v1.json` 을 **촬영 회차 전에** frozen 으로 머지한다. 기존 `ward-lap-b-acceptance-v1` 은 손대지 않는다.
   2. `tools/evidence.py from-run --logs <P3_LOG_DIR> --stamp <시각> --orders <hospital_orders 출력>` 을 더한다. `demo_v2.sh status` 의 tree sha·`demo_v2.sh env` 출력을 `code`·`environment` 칸에, `summary.md` 의 표를 `metrics` 에 넣은 골격을 만든다. 사람은 원본 위치·해시만 채운다.
@@ -67,7 +67,7 @@
 ### P0-5. 확정 시나리오와 as-built 가 13곳 다르다
 
 - **위치**: `docs/planning/scenario.md`(팀 확정 9/16) ↔ `integration-resource-two-phase-plan.md`·`k5-delivery-interface.md`·`schedule.md`·코드.
-- **현황·문제**: 대표 7건. 2축 레일 → 3축(`rail_z`). AMCL → odom. 손 카메라 인증 → 참값 v0. "간호사 화면 없음" → `web/frontend/nurse.html` 있음. 도크 5 → `zones.hospital.yaml` 4. 우리 벨트 → 씬 컨베이어(`hospital_conveyor.py`). 묶음(병동) 핵심 유형 → schedule C 등급(미구현). 나머지는 4절 5항.
+- **현황·문제**: 대표 7건이다. 2축 레일이 3축이 됐다(`rail_z`). AMCL 이 odom 이 됐다. 손 카메라 인증이 참값 v0 이 됐다. "간호사 화면 없음" 인데 `web/frontend/nurse.html` 이 있다. 도크는 5 인데 `zones.hospital.yaml` 은 4 다. 우리 벨트가 씬 컨베이어가 됐다(`hospital_conveyor.py`). 묶음(병동) 핵심 유형이 schedule C 등급이다. 미구현이다. 나머지는 4절 5항이다.
 - **제안**: `scenario.md` 본문은 그대로 두고(확정 문서 소급 금지) §10 변경 이력에 "9/24 as-built" 행을 항목별로 더한다. 각 행은 결정 출처(ADR 0003–0006 또는 댓글)를 가리킨다.
 - **영향·트레이드오프**: 문서만이다. 발표에서 "계약 뒤 변경" 을 어디까지 밝힐지는 재범 결정이다.
 
