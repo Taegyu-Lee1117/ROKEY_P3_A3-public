@@ -1,0 +1,271 @@
+"""tools/boot_check.py: 읽기(파서)와 판정. X·ROS·Isaac 없이 본다."""
+
+import contextlib
+import importlib.util
+import io
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+SPEC = importlib.util.spec_from_file_location('boot_check', Path(__file__).resolve().parents[1] / 'tools/boot_check.py')
+B = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(B)
+
+
+class Parsers(unittest.TestCase):
+    def test_locked_hint(self):
+        self.assertTrue(B.parse_locked_hint('LockedHint=yes\n'))
+        self.assertFalse(B.parse_locked_hint('LockedHint=no\n'))
+        self.assertIsNone(B.parse_locked_hint('Failed to get session'))
+
+    def test_screensaver(self):
+        self.assertTrue(B.parse_screensaver('(true,)\n'))
+        self.assertFalse(B.parse_screensaver('(false,)\n'))
+        self.assertIsNone(B.parse_screensaver('Error: GDBus.Error'))
+
+    def test_seat_session_from_the_table(self):
+        table = ('      3 1000 romanty seat0 5711   user    tty2 yes  2h 45min ago\n'
+                 '      4 1000 romanty -     5979   manager -    no   -\n')
+        self.assertEqual('3', B.parse_seat_session(table, 1000))
+        self.assertIsNone(B.parse_seat_session(table, 1001))
+
+    def test_viewport_takes_the_last_line(self):
+        log = ('[pharmacy_stage] viewport camera resolution=(1024, 1152) fill_frame=False\n'
+               '[pharmacy_stage] viewport camera resolution=(640, 720) fill_frame=False focal=7.0\n')
+        self.assertEqual((640, 720), B.parse_viewport(log))
+        self.assertIsNone(B.parse_viewport('stage ready ur5=on'))
+
+    def test_clock_publishers(self):
+        self.assertEqual(1, B.parse_publisher_count('Type: rosgraph_msgs/msg/Clock\nPublisher count: 1\n'))
+        self.assertEqual(0, B.parse_publisher_count('Unknown topic \'/clock\''))
+        self.assertEqual(0, B.parse_publisher_count(''))
+        self.assertIsNone(B.parse_publisher_count('something else'))
+
+    def test_clock_csv(self):
+        self.assertAlmostEqual(12.5, B.parse_clock_csv('12,500000000\n'))
+        self.assertIsNone(B.parse_clock_csv('WARNING: topic [/clock] does not appear to be published yet'))
+
+
+class Checks(unittest.TestCase):
+    def args(self, **kw):
+        base = {'stage_log': None, 'record': None, 'skip': [], 'clock_wait_s': 0.0, 'record_wait_s': 0.3,
+                'window_wait_s': 0.0, 'lock_unknown_ok': False, 'isaac': None, 'web': None}
+        base.update(kw)
+        return type('Args', (), base)()
+
+    def test_viewport_needs_the_line_and_a_positive_size(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'stage.log'
+            log.write_text('stage ready\n', encoding='utf-8')
+            self.assertFalse(B.check_viewport(self.args(stage_log=str(log)))[0])
+            log.write_text('viewport camera resolution=(0, 0)\n', encoding='utf-8')
+            self.assertFalse(B.check_viewport(self.args(stage_log=str(log)))[0])
+            log.write_text('viewport camera resolution=(640, 720)\n', encoding='utf-8')
+            self.assertTrue(B.check_viewport(self.args(stage_log=str(log)))[0])
+        self.assertFalse(B.check_viewport(self.args())[0])
+
+    def test_record_must_grow(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clip = Path(tmp) / 'clip.mkv'
+            clip.write_bytes(b'x' * 10)
+            self.assertFalse(B.check_record(self.args(record=str(clip)))[0])  # 멈춘 녹화(0 B 회차의 모양)
+
+            def grow():
+                time.sleep(0.1)
+                with clip.open('ab') as handle:
+                    handle.write(b'y' * 10)
+
+            writer = threading.Thread(target=grow)
+            writer.start()
+            passed, detail = B.check_record(self.args(record=str(clip)))
+            writer.join()
+            self.assertTrue(passed, detail)
+        self.assertFalse(B.check_record(self.args(record='/no/such/clip.mkv'))[0])
+
+    def test_window_tool_missing_says_so(self):
+        saved = B.WINDOW_TOOL
+        B.WINDOW_TOOL = Path('/no/such/demo_window_layout.py')
+        try:
+            passed, detail = B.check_window(self.args())
+        finally:
+            B.WINDOW_TOOL = saved
+        self.assertFalse(passed)
+        self.assertIn('tools/ 째', detail)
+
+    def test_unknown_lock_fails_unless_allowed(self):
+        saved = B.locked_state
+        try:
+            B.locked_state = lambda: (None, 'test')
+            self.assertFalse(B.check_lock(self.args())[0])
+            self.assertTrue(B.check_lock(self.args(lock_unknown_ok=True))[0])
+            B.locked_state = lambda: (True, 'test')
+            self.assertFalse(B.check_lock(self.args(lock_unknown_ok=True))[0])
+            B.locked_state = lambda: (False, 'test')
+            self.assertTrue(B.check_lock(self.args())[0])
+        finally:
+            B.locked_state = saved
+
+
+class Lock(unittest.TestCase):
+    def test_seat0_wins_over_the_shell_session(self):
+        """셸의 XDG_SESSION_ID(pts 세션)가 아니라 화면의 seat0 세션을 본다(마클1 9/24)."""
+        calls = []
+
+        def fake_run(cmd, timeout):
+            calls.append(cmd)
+            if cmd[:2] == ['loginctl', 'list-sessions']:
+                uid = B.os.getuid()  # CI 러너의 uid 는 1000 이 아니다
+                return True, 0, f'      2 {uid} rokey seat0 1 user tty2 no -\n     11 {uid} rokey - 2 user pts/3 no -\n'
+            if cmd[:2] == ['loginctl', 'show-session']:
+                return True, 0, 'LockedHint=yes\n' if cmd[2] == '2' else 'LockedHint=no\n'
+            return False, None, 'no'
+
+        saved_run, saved_env = B.run, B.os.environ.get('XDG_SESSION_ID')
+        B.run = fake_run
+        B.os.environ['XDG_SESSION_ID'] = '11'
+        try:
+            state, source = B.locked_state()
+        finally:
+            B.run = saved_run
+            if saved_env is None:
+                B.os.environ.pop('XDG_SESSION_ID', None)
+            else:
+                B.os.environ['XDG_SESSION_ID'] = saved_env
+        self.assertTrue(state)
+        self.assertIn('session 2', source)
+
+
+class Retries(unittest.TestCase):
+    """마클1 9/24 회차33 오탐 둘: 창이 아직 없음, discovery 전 /clock 발행자 0."""
+
+    def setUp(self):
+        self.saved = (B.run, B.time.sleep, B.clock_now)
+        B.time.sleep = lambda s: None
+
+    def tearDown(self):
+        B.run, B.time.sleep, B.clock_now = self.saved
+
+    def args(self, **kw):
+        return Checks.args(self, **kw)
+
+    def test_clock_zero_then_one_passes(self):
+        counts = iter(['Publisher count: 0', 'Publisher count: 1', 'Publisher count: 1'])
+        B.run = lambda cmd, timeout: (True, 0, next(counts))
+        times = iter([36.2, 38.4])
+        B.clock_now = lambda: next(times)
+        passed, detail = B.check_clock(self.args())
+        self.assertTrue(passed, detail)
+        self.assertIn('[0, 1, 1]', detail)
+
+    def test_clock_zero_but_moving_passes(self):
+        B.run = lambda cmd, timeout: (True, 0, 'Publisher count: 0')
+        times = iter([1.0, 2.0])
+        B.clock_now = lambda: next(times)
+        self.assertTrue(B.check_clock(self.args())[0])
+
+    def test_two_publishers_fail_even_if_moving(self):
+        B.run = lambda cmd, timeout: (True, 0, 'Publisher count: 2')
+        times = iter([1.0, 2.0])
+        B.clock_now = lambda: next(times)
+        passed, detail = B.check_clock(self.args())
+        self.assertFalse(passed)
+        self.assertIn('둘 이상', detail)
+
+    def test_clock_not_moving_fails(self):
+        B.run = lambda cmd, timeout: (True, 0, 'Publisher count: 1')
+        B.clock_now = lambda: 5.0
+        self.assertFalse(B.check_clock(self.args())[0])
+
+    def test_window_retries_until_the_browser_appears(self):
+        codes = iter([3, 3, 0])
+        B.run = lambda cmd, timeout: (True, next(codes), '[demo_window_layout] ok')
+        passed, detail = B.check_window(self.args(window_wait_s=60.0))
+        self.assertTrue(passed, detail)
+        self.assertIn('시도 3', detail)
+
+    def test_window_patterns_are_passed_through(self):
+        seen = []
+
+        def fake(cmd, timeout):
+            seen.append(cmd)
+            return True, 0, 'ok'
+
+        B.run = fake
+        B.check_window(self.args(web='chrome', isaac='isaac sim python'))
+        self.assertIn('--web', seen[0])
+        self.assertEqual('chrome', seen[0][seen[0].index('--web') + 1])
+        self.assertEqual('isaac sim python', seen[0][seen[0].index('--isaac') + 1])
+
+    def test_window_gives_up_with_a_hint(self):
+        B.run = lambda cmd, timeout: (True, 3, '[demo_window_layout] 창을 못 찾음')
+        passed, detail = B.check_window(self.args(window_wait_s=0.0))
+        self.assertFalse(passed)
+        self.assertIn('demo_window_layout.py 를 한 번 돌리고', detail)
+
+
+class Main(unittest.TestCase):
+    def run_main(self, results, argv=()):
+        saved = dict(B.RUNNERS)
+        try:
+            for name in B.CHECKS:
+                B.RUNNERS[name] = (lambda r: (lambda args: r))(results.get(name, (True, 'ok')))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                code = B.main(list(argv))
+            return code, out.getvalue()
+        finally:
+            B.RUNNERS.update(saved)
+
+    def test_all_pass_is_zero(self):
+        code, out = self.run_main({})
+        self.assertEqual(0, code)
+        self.assertIn('[boot_check] OK', out)
+
+    def test_one_fail_is_five_and_the_rest_still_run(self):
+        code, out = self.run_main({'lock': (False, '잠김')})
+        self.assertEqual(5, code)
+        self.assertIn('lock FAIL', out)
+        self.assertIn('record PASS', out)  # 걸린 뒤에도 나머지를 본다
+        self.assertIn('[boot_check] FAIL lock — 회차 중단', out.splitlines()[-2])  # 막대 두 줄 사이
+        self.assertTrue(out.splitlines()[-1].startswith('#'))
+
+    def test_summary_gets_one_line_next_to_the_stage_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'stage.log'
+            code, _ = self.run_main({'record': (False, 'x')}, ['--stage-log', str(log)])
+            self.assertEqual(5, code)
+            self.run_main({}, ['--stage-log', str(log)])
+            lines = (Path(tmp) / 'SUMMARY.txt').read_text(encoding='utf-8').splitlines()
+        self.assertEqual(2, len(lines))
+        self.assertTrue(lines[0].endswith('[boot_check] FAIL record — 회차 중단'))
+        self.assertTrue(lines[1].endswith('[boot_check] OK'))
+
+    def test_summary_that_cannot_be_written_does_not_change_the_code(self):
+        code, out = self.run_main({}, ['--summary', '/no/such/dir/SUMMARY.txt'])
+        self.assertEqual(0, code)
+        self.assertIn('SUMMARY 를 못 씀', out)
+
+    def test_skip(self):
+        code, out = self.run_main({'record': (False, 'x')}, ['--skip', 'record'])
+        self.assertEqual(0, code)
+        self.assertIn('record SKIP', out)
+
+    def test_a_crashing_check_counts_as_fail(self):
+        def boom(args):
+            raise RuntimeError('boom')
+
+        saved = B.RUNNERS['viewport']
+        B.RUNNERS['viewport'] = boom
+        try:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = B.main(['--skip', 'window', '--skip', 'lock', '--skip', 'clock', '--skip', 'record'])
+        finally:
+            B.RUNNERS['viewport'] = saved
+        self.assertEqual(5, code)
+        self.assertIn('viewport FAIL RuntimeError: boom', out.getvalue())
+
+if __name__ == '__main__':
+    unittest.main()
