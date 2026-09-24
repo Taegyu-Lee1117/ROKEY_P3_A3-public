@@ -261,7 +261,7 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 P3_CONTAINER_QR=1 \
 | `tray_clip`(스테이지, preset 기본, RC-3·4) | 켬 | 칸에 멈춘 봉투를 트레이에 붙이고 팔이 잡으면 푼다(`fcec7a8`). RC-2 10/10, 밀림 최대 0.0205 m 다. 끄기는 `--no-tray-clip` 이다 |
 | `hospital_decor`(스테이지, preset 기본, RC-3·4) | 켬 | 바닥 안내선·자리 표시·충전 표시에 M0609 셀 바닥(`0cfdb93`)이 더해진다. RC-4 는 B 파랑·C 초록·D 노랑 유도선·정차 칸·테이블 윗면 색과 로비 범례를 더한다. 충돌체가 없다. 끄기는 `--no-hospital-decor` 다 |
 | `traffic_dummies`(스테이지, preset 기본, RC-3·4) | `2` | `HOSPITAL_TRAFFIC_DUMMIES` 다. 로비·복도 고정 루프 0.5 m/s, 진짜 AMR 이 1.5 m 안이면 선다. 끄기는 `--traffic-dummies 0` 이다 |
-| `pedestrians`(스테이지, preset 기본, RC-3·4) | `2` | `HOSPITAL_PEDESTRIANS` 다. 로비·병동 앞 복도 왕복 선에 한 명씩, 0.8 m/s(`63eeb29`). RC-4 는 AMR 1.5 m 안이면 선다(2.2 m·2 s 재개, `0537e61`). 끄기는 `--pedestrians 0` 이다 |
+| `pedestrians`(스테이지, preset 기본, RC-3·4) | `2` | `HOSPITAL_PEDESTRIANS` 다. 로비·병동 앞 복도 왕복 선에 한 명씩, 0.8 m/s(`63eeb29`). RC-4 는 AMR 1.5 m 안이면 선다(`0537e61`). 2.2 m·2 s 에 재개한다. 끄기는 `--pedestrians 0` 이다 |
 
 스테이지 기본값은 preset `hospital` 이 준다. 인자로 주지 않는다.
 
