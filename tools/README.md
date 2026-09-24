@@ -138,8 +138,9 @@ python3 tools/boot_check.py --stage-log <stage 로그> --record <녹화 파일>
 ```
 
 점검은 다섯이다: `window`(`demo_window_layout.py --check-only`), `lock`(화면 잠금, 못 읽으면 걸림),
-`viewport`(stage 로그의 `viewport camera resolution=` 이 0 보다 큼), `clock`(`/clock` 발행자 1, 시각이 흐름),
+`viewport`(stage 로그의 `viewport camera resolution=` 이 0 보다 큼), `clock`(시각이 흐르고 `/clock` 발행자가 둘 이상이 아님),
 `record`(녹화 파일 크기가 15 s 사이에 늚). 녹화 없이 도는 회차는 `--skip record` 다. `tools/` 째 쓴다(창 점검이 옆의 `demo_window_layout.py` 를 부른다).
+
 ## 시연 창 배치 (`demo_window_layout.py`)
 
 발표 화면을 반반으로 쓴다(왼쪽 Isaac, 오른쪽 웹, 재범 9/18). `tools/demo_v2.sh up` 이 끝난 뒤 발표자가 한 번 돌린다.
