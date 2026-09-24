@@ -201,8 +201,12 @@ class HospitalRoomTests(unittest.TestCase):
         self.assertEqual((-8.1937, 4.9644, 0.3847, -1.5708), hospital["belt_end"])
         self.assertEqual(hconv.SPAWN, self.room["belt_start"])
         beds = {name for name in self.room["zones"] if name.startswith("bed_") and "/" not in name}
-        self.assertEqual({f"{bed}/cabinet" for bed in beds}, set(hospital["cabinet_sizes"]))
+        self.assertEqual({f"{bed}/cabinet" for bed in beds} | {"station_b/cabinet"}, set(hospital["cabinet_sizes"]))
         for name, (sx, sy) in hospital["cabinet_sizes"].items():  # 협탁 bbox ≈ 0.50 × 0.53(앵커 JSON)
+            if name == "station_b/cabinet":   # 스테이션 B 테이블 폭 × 놓는 띠(9/24)
+                self.assertAlmostEqual(1.088, sx, places=3)
+                self.assertAlmostEqual(hospital_nav.STATION_B_STRIP, sy, places=3)
+                continue
             self.assertAlmostEqual(0.50, sx, places=3, msg=name)
             self.assertAlmostEqual(0.5295, sy, places=3, msg=name)
 

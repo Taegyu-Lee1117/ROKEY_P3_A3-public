@@ -40,12 +40,22 @@ def test_load_pool_reads_the_four_fields():
     {'order_id': '0001'},
     {'patient_id': 'pt-1001'},
     {'bed': 'ward_a'},
+    {'bed': 'station_b1'},
+    {'bed': 'room_a1'},
     {'mode': 'batch_room'},
     {'patient_id': 1001},
 ])
 def test_load_pool_rejects_contract_violations(overrides):
     with pytest.raises(order_pool.PoolError):
         order_pool.load_pool(pool_document(**overrides))
+
+
+def test_a_nursing_station_is_a_destination_like_a_bed():
+    """9/24 재범: 목적지는 간호스테이션 B 테이블이다. `bed` 칸에 station_b 를 받는다."""
+    orders = order_pool.load_pool(pool_document(bed='station_b'))
+    assert orders[0].bed == 'station_b'
+    request = order_pool.build_requests(orders)[0]
+    assert request.destination_id == 'station_b'
 
 
 def test_load_pool_rejects_duplicate_order_id():

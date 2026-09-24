@@ -129,6 +129,33 @@ class HospitalNavFiles(unittest.TestCase):
                 px, py = x + (sx - x) * k / 20, y + (sy - y) * k / 20
                 self.assertTrue(hn.footprint_free(self.grid, px, py, yaw), f"{name} 옆걸음 ({px:.3f}, {py:.3f})")
 
+    def test_station_b_puts_the_place_point_beside_the_body_like_the_beds(self):
+        """9/24 재범: 간호스테이션 B 테이블(SM_SideTable_02a4_01) 윗면에 놓는다."""
+        e = self.poses["station_b"]
+        x, y, yaw = e["pose"]
+        self.assertTrue(hn.footprint_free(self.grid, x, y, yaw))
+        px, py, pz = e["cabinet"]
+        lo, hi = hn.STATION_B_TABLE["min"], hn.STATION_B_TABLE["max"]
+        self.assertTrue(lo[0] < px < hi[0] and lo[1] < py < hi[1], "놓는 점이 테이블 위가 아니다")
+        self.assertEqual(hi[2], pz)
+        ax, ay = hn._rot(yaw, hn.ARM_X, 0.0)
+        self.assertLessEqual(math.hypot(px - (x + ax), py - (y + ay)), hn.REACH_MAX_CABINET)
+        # 놓는 점은 팔 밑동 왼쪽(병상과 같은 상대 기하). 회차48: 몸체 뒤에 두면 위팔이 테이블 모서리에 걸렸다.
+        lx, ly = hn._rot(-yaw, px - (x + ax), py - (y + ay))
+        self.assertGreater(ly, abs(lx))
+        self.assertAlmostEqual(self.poses["bed_a1"]["reach"], e["reach"], places=3)
+        z = self.doc["zones"]["station_b"]
+        self.assertEqual("station", z["kind"])
+        self.assertGreater(z["tag"]["z"], z["cabinet"]["z"])
+
+    def test_station_b_did_not_move_the_golden_routes(self):
+        """station_b 는 골든 경로표 뒤에 더했다. 그 zone 이 안 낀 쌍의 경로는 station_b 없이 만든 것과 같다."""
+        without = {k: v for k, v in self.poses.items() if k != "station_b"}
+        pairs, _clear, missing = hn.routes(self.grid, without)
+        self.assertEqual([], missing)
+        for key, wps in pairs.items():
+            self.assertEqual(wps, self.pairs[key], key)
+
     def test_route_legs_keep_half_width(self):
         for (a, b), wps in self.pairs.items():
             pts = [self.poses[a]["pose"][:2], *wps, self.poses[b]["pose"][:2]]
