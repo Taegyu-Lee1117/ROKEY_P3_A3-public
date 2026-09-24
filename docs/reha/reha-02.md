@@ -202,8 +202,8 @@ v0 조건과 대조한다.
 | `f8eac1c` · master01 · 회차10 | 5795827276 | 5/5 | DELIVERED 줄, 녹화 | L3 관측 | AMR touch 0, rtf 0.435, 주행 98 s. 감속기 코스트맵 수신 0 |
 | `e9b9498`+rail · master02 | 5795783225 | 넷 아님 — ④ 내려놓기 `not_detected`, ① 모듈 없음(base 차이, `f8eac1c` 미포함) | — | L3 관측(불통과) | /Amr/ touch 0, rtf 0.423 |
 | `5a10c79`+rail · master02 | 5795978282 | 5/5 | `/orders/status` 최종 수집 미실행, 녹화 결손(콘솔 잠김) | L3 관측 | 감속기 판정선 미충족(50 % 고정) |
-| `5a10c79`+rail · master01 · 회차11(render-every 2) | 5796069792 | 5/5 | DELIVERED 줄 | L3 관측(touch 판정선 불통과) | rtf 0.690. **AMR touch 2**(컨베이어·사이드테이블) |
-| `5a10c79`+rail · master01 · 회차12 | 5796069792 | 5/5 | DELIVERED 줄 | L3 관측(touch 판정선 불통과) | rtf 0.418. **AMR touch 2** |
+| `5a10c79`+rail · master01 · 회차11·12 중 render-every 2 회차 | 5796069792 | 5/5 | DELIVERED 줄 | L3 관측(touch 판정선 불통과) | rtf 0.690. **AMR touch 2**(컨베이어·사이드테이블). 원문은 회차 번호와 렌더 조건을 짝짓지 않는다. 정정(9/24, [회차 목록](rounds-240.md) 원문 대조): 옛 칸 "회차11(render-every 2)" |
+| `5a10c79`+rail · master01 · 회차11·12 중 렌더 인자 없는 회차 | 5796069792 | 5/5 | DELIVERED 줄 | L3 관측(touch 판정선 불통과) | rtf 0.418. **AMR touch 2** |
 | `5a10c79` + 합본 2대 · master02 | 5796264039 | 넷 아님 — ④ `not_detected` | — | L3 관측(불통과) | rtf 는 0.290 이다. 0.35 에 미달이다. touch 는 2 다. 1.5 m/s 다. 렌더 인자가 없다. 촬영 2대 판정에 안 쓴다 |
 
 - `5a10c79` 의 touch 2 원인은 최고 속도 1.5 m/s 의 오버슈트다. 같은 정차 자리를 쓰는 `f8eac1c`(1.0 m/s)는 0 이었다(작전 정정, #240 5796165837).

@@ -48,7 +48,7 @@
 
 | 항목 | 값 |
 | --- | --- |
-| 진열 | `workcell_stock seed=7 cells=18 present=14 empty=['shelf_68/r0c1','shelf_70/r0c1','shelf_72/r0c1','shelf_73/r0c0']` — seed 0 의 빈 칸(shelf_68/r0c0 · 72/r0c0 · 72/r0c1 · 75/r0c1)과 4칸 중 3칸이 다르다. 계획 캐시 key 가 새로 잡혀(`d35bdd4b249f`) 18칸을 새로 계획했다 |
+| 진열 | `workcell_stock seed=7 cells=18 present=14 empty=['shelf_68/r0c1','shelf_70/r0c1','shelf_72/r0c1','shelf_73/r0c0']` — seed 0 의 빈 칸(shelf_68/r0c0 · 72/r0c0 · 72/r0c1 · 75/r0c1)과 4칸 중 3칸이 다르다(두 목록 대조, `shelf_72/r0c1` 이 겹친다). 원문 게시자 덧붙임(5802558111)은 "빈 칸 4개 다름" 이다. 이 문서는 원문 로그 두 목록을 따른다. 계획 캐시 key 가 새로 잡혀(`d35bdd4b249f`) 18칸을 새로 계획했다 |
 | 다섯 장면 | 5/5 다. 집기는 05:33:53 이다. `DEPARTED` 는 05:34:20 이다. `ARRIVED` 는 05:35:39 이다. `POUCH_PLACED` 는 05:36:12 이다. `ORDER_DONE` 은 05:36:12 이다. `DOCKED` 는 05:37:48 이다. DELIVERED 다 |
 | touch · rtf | AMR 0 · ArmRiser 0 · rtf 0.712 |
 | 관측(주의) | 모듈 보충 drug-ibu 가 3번째에 성공했다. ① `container_refused cn-0215 cell=shelf_74/r0c0 reason=stale_epoch` 다. `d6b88b1` 은 없다. ② `grasp: holding 이 2.0 s 안에 true 가 되지 않았다` 다. ③ shelf_70/r0c0 이다. `cn-0207` 장착은 허용이다. 원인은 시뮬통합 오프라인이다 |
@@ -59,10 +59,11 @@
 
 | 카메라 | 기동 | 결과 | 캡처 파일 · sha256 |
 | --- | --- | --- | --- |
-| `m0609_shelf` | 00:5x | DELIVERED · touch 0 · rtf 0.457 | 보고되지 않았다 |
-| `m0609_dispenser` | 01:06:23 | DELIVERED · touch 0 · rtf 0.451 | 보고되지 않았다 |
-| `a1_pick` | 01:17:42 | DELIVERED · touch 0 · rtf 0.451 | 보고되지 않았다 |
+| `m0609_shelf` | 00:5x | DELIVERED · touch 0 · rtf 0.457 | `m2-m0609_shelf.png` · `bbcd814f060baac2`(앞 16자) |
+| `m0609_dispenser` | 01:06:23 | DELIVERED · touch 0 · rtf 0.451 | `m2-m0609_dispenser.png` · `fdad2eea6b08fd81`(앞 16자) |
+| `a1_pick` | 01:17:42 | DELIVERED · touch 0 · rtf 0.451 | `m2-a1_pick.png` · `33ae0fb7889aa8e6`(앞 16자) |
 
+- 캡처 칸 출처는 #240 5803000625 다. 정정(9/24, [회차 목록](rounds-240.md) 원문 대조): 옛 칸은 셋 다 "보고되지 않았다".
 - 셋 다 감속기 50 % 고정이다 — scan 수정 전 트리라서다(원문).
 - master01 셋(회차21–23)과 합쳐 촬영 SHA 는 **여섯 바퀴 모두 DELIVERED · touch 0**이다. 촬영 뷰가 동작을 바꾸지 않는다.
 
