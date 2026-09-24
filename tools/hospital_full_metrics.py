@@ -1,0 +1,498 @@
+"""hospital-full-acceptance-v1 metrics from one attempt folder (aggregate_runs.py calls this). No ROS import.
+
+The folder is what the master observer keeps per attempt (마클1 campaign1 attempt 1, #240 5824106296·5824117929):
+`logs/<stamp>-{stage,arm,nav,stack}.log`, `event_run/{events,order_status,orders,cabinet}.jsonl` + `meta.json`,
+`boot_check.txt`, `record_qa*.txt` or `SUMMARY.txt`, `speed.csv` (wall,stamp,…), `up.log`, `demo_v2-env.txt`,
+optional `phase.log`·`film.log` and a hospital_orders `summary.md`. `logs/*-kit.log` repeats the stage lines and is
+not read.
+
+Rules are the protocol purpose 4 lines read literally. A source file that is absent gives null (record_missing) and a
+note; a present file without the judged line gives 0 for a pass line. Values that need a person (fresh clone step
+times) stay null with a note. The protocol text wins over this code; a mismatch is a bug here.
+"""
+
+import calendar
+import json
+import math
+import re
+import statistics
+import time
+from pathlib import Path
+
+PROTOCOL_ID = "hospital-full-acceptance-v1"
+TARGET_FPS = 30.0
+POUCH_END_LIMIT_S = 60.0
+SETTLE_LIMIT_M = 0.005
+STOCK_CELLS = 18
+REQUIRED_KINDS = ("cylinder", "module")
+ORDERS10 = 10
+
+# purpose 2: attempt index → phase. Phase-only metrics are null outside their attempts.
+PHASES = {1: "A", 2: "A", 3: "A", 4: "A", 5: "A", 6: "B", 7: "C", 8: "C", 9: "D", 10: "D", 11: "B'",
+          12: "E", 13: "E", 14: "seed", 15: "seed", 16: "F"}
+PHASE_METRICS = {
+    "orders10_delivered": {6},
+    "orders_beds_all_delivered": {11},
+    "orders10_multipc_delivered": {13},
+    "reset_dock_pose_error_m": {7, 8},
+    "reset_arm_park_error_rad": {7, 8},
+    "fresh_clone_step_wall_s": {16},
+    "fresh_clone_asset_sha_ok": {16},
+}
+
+ROS_STAMP = re.compile(r"\[(?:INFO|WARN|ERROR|DEBUG)\] \[(\d+\.\d+)\]")
+UP_CLOCK = re.compile(r"^\[demo_v2 (\d\d):(\d\d):(\d\d)\]")
+LOG_STAMP = re.compile(r"(\d{8})-(\d{6})-stage\.log$")
+SPEED_LIMIT = re.compile(r"speed limit (\d+)%=[\d.]+ m/s \(여유 ([^,]*), 받은 코스트맵 (\d+)장\)")
+CONTACT_TOUCH = re.compile(r"contact \w+ touch a=(\S+) b=(\S+)")
+RECORD_QA = re.compile(r"record_qa: fps=([\d.]+) frames=\d+ dur=([\d.]+)s wall=[\d.]+s drop=(\d+) corrupt=(\d+)")
+ENCOUNTER = re.compile(r"encounter (start|end) who=(\S+) dist_min=[\d.]+ sim=([\d.]+)")
+VISION = re.compile(r"vision pouch (\S+): (\S+) 지연 (\d+) ms")
+RESET_POSE = re.compile(r"reset pose epoch=\d+ .*?amr_dxy=([\d.]+|-) .*?amr_arm_max_rad=([\d.]+|-) "
+                        r"m0609_max_rad=([\d.]+|-)")
+
+
+class Folder:
+    """Reads the attempt folder once. Missing files are None, never an exception."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        self.logs = self.path / "logs"
+        self.stage = self._one("*-stage.log")
+        self.arm = self._one("*-arm.log")
+        self.nav = self._one("*-nav.log")
+        self.stack = self._one("*-stack.log")
+        run = self.path / "event_run"
+        self.meta = self._json(run / "meta.json")
+        self.events = self._jsonl(run / "events.jsonl")
+        self.orders = self._jsonl(run / "orders.jsonl")
+        self.statuses = self._jsonl(run / "order_status.jsonl")
+        self.cabinet = self._jsonl(run / "cabinet.jsonl")
+        self.boot_check = self._text(self.path / "boot_check.txt")
+        self.up = self._text(self.path / "up.log")
+        self.env = self._text(self.path / "demo_v2-env.txt")
+        self.speed = self._speed(self.path / "speed.csv")
+        stamp = next((LOG_STAMP.search(p.name) for p in self.logs.glob("*-stage.log")), None) \
+            if self.logs.is_dir() else None
+        self.log_date = stamp.group(1) if stamp else None
+
+    def _one(self, pattern):
+        found = sorted(self.logs.glob(pattern)) if self.logs.is_dir() else []
+        return found[-1].read_text(encoding="utf-8", errors="replace").splitlines() if found else None
+
+    @staticmethod
+    def _text(path):
+        return path.read_text(encoding="utf-8", errors="replace").splitlines() if path.is_file() else None
+
+    @staticmethod
+    def _json(path):
+        return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+    @staticmethod
+    def _jsonl(path):
+        if not path.is_file():
+            return None
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    @staticmethod
+    def _speed(path):
+        if not path.is_file():
+            return None
+        rows = []
+        for line in path.read_text(encoding="utf-8").splitlines()[1:]:
+            parts = line.split(",")
+            try:
+                rows.append((float(parts[1]), float(parts[0])))  # (sim, wall)
+            except (IndexError, ValueError):
+                continue
+        return sorted(rows) or None
+
+
+def _grep(lines, needle):
+    return [line for line in lines or [] if needle in line]
+
+
+def _flag(ok):
+    return 1 if ok else 0
+
+
+class Attempt:
+    def __init__(self, folder, attempt):
+        self.f = folder
+        self.attempt = attempt
+        self.notes = []
+        epoch = (folder.meta or {}).get("epoch")
+        events = folder.events or []
+        self.live = sorted((e for e in events if not e.get("stale") and (epoch is None or e.get("epoch") == epoch)),
+                           key=lambda e: e["stamp"])
+        self.order_ids = sorted({row["order_id"] for row in folder.orders or [] if row.get("order_id")}
+                                | {e["order_id"] for e in self.live if e.get("name") == "REQUEST_ACCEPTED"
+                                   and e.get("order_id")})
+
+    def note(self, text):
+        self.notes.append(text)
+
+    def named(self, name, order_id=None):
+        return [e for e in self.live if e["name"] == name and (order_id is None or e.get("order_id") == order_id)]
+
+    # ---- sim ↔ wall -------------------------------------------------------------------------------------
+
+    def wall_at(self, sim):
+        """speed.csv (sim, wall) pairs, linear between neighbours; outside the table the nearest end."""
+        rows = self.f.speed
+        if not rows:
+            return None
+        if sim <= rows[0][0]:
+            return rows[0][1] + (sim - rows[0][0])
+        if sim >= rows[-1][0]:
+            return rows[-1][1] + (sim - rows[-1][0])
+        lo, hi = 0, len(rows) - 1
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            lo, hi = (mid, hi) if rows[mid][0] <= sim else (lo, mid)
+        (s0, w0), (s1, w1) = rows[lo], rows[hi]
+        return w0 if s1 == s0 else w0 + (sim - s0) * (w1 - w0) / (s1 - s0)
+
+    def up_start_wall(self):
+        """First up.log clock (local) turned into epoch s. The offset comes from an up.log line that carries both
+        the demo_v2 clock and a ROS [INFO] [epoch] stamp, so the tool does not assume the master's time zone."""
+        lines = self.f.up or []
+        first = next((UP_CLOCK.match(line) for line in lines if UP_CLOCK.match(line)), None)
+        pair = next(((UP_CLOCK.match(line), ROS_STAMP.search(line)) for line in lines
+                     if UP_CLOCK.match(line) and ROS_STAMP.search(line)), None)
+        if first is None or pair is None or self.f.log_date is None:
+            return None
+        clock, ros = pair
+        local = int(clock.group(1)) * 3600 + int(clock.group(2)) * 60 + int(clock.group(3))
+        utc = float(ros.group(1)) % 86400
+        offset = round(((local - utc + 43200) % 86400 - 43200) / 900) * 900
+        midnight = calendar.timegm(time.strptime(self.f.log_date, "%Y%m%d"))
+        start = int(first.group(1)) * 3600 + int(first.group(2)) * 60 + int(first.group(3))
+        return midnight + start - offset
+
+    # ---- purpose 4 (a) scenes ---------------------------------------------------------------------------
+
+    def scene_workcell_ready(self):
+        if self.f.stage is None:
+            return None
+        stock = [re.search(r"present=(\d+)", line) for line in _grep(self.f.stage, "workcell_stock ")]
+        settle = [re.search(r"max_move_m=([\d.]+)", line) for line in _grep(self.f.stage, "canister_settle n=")]
+        cache = _grep((self.f.arm or []) + (self.f.up or []), "v2 계획 캐시 종류별")
+        ready = cache and all(kind in cache[-1].split("완료 종류:")[-1] for kind in REQUIRED_KINDS)
+        return _flag(any(m and int(m.group(1)) == STOCK_CELLS for m in stock)
+                     and settle and all(m and float(m.group(1)) < SETTLE_LIMIT_M for m in settle) and ready)
+
+    def refill_done_count(self):
+        # REFILL_DONE from start-up is stale (epoch 0) but is one of the two refills the scene counts.
+        return sum(1 for e in self.f.events or [] if e.get("name") == "REFILL_DONE")
+
+    def scene_refill_both(self):
+        if self.f.stage is None or self.f.events is None:
+            return None
+        released = _grep(self.f.stage, "refill_ros released ")
+        targets = {t for line in released for t in re.findall(r"target=(\w+)", line)}
+        arm_touch = [m for m in map(CONTACT_TOUCH.search, self.f.stage) if m
+                     and any("/m0609/" in side for side in m.groups())
+                     and any(side.startswith("/World/P3Base/") for side in m.groups())]
+        if arm_touch:
+            self.note(f"scene_refill_both: M0609 가 병원 prim(/World/P3Base/)에 닿은 touch {len(arm_touch)}줄")
+        return _flag({"round", "module"} <= targets and self.refill_done_count() >= 2 and not arm_touch)
+
+    def scene_container_qr(self):
+        if self.f.arm is None:
+            return None
+        allowed = len([line for line in _grep(self.f.arm, "약통 확인: ") if "장착 허용" in line])
+        refused = len(_grep(self.f.arm, "잡지 않고 끝낸다"))
+        refills = self.refill_done_count()
+        if allowed != refills:
+            self.note(f"scene_container_qr: 장착 허용 {allowed}줄, REFILL_DONE {refills}건")
+        return _flag(allowed >= max(refills, 1) and refused == 0)
+
+    def _at_end(self):
+        return [(bool(re.search(r"in_sensor_zone=True\b", line)),
+                 float(m.group(1)) if (m := re.search(r"sim_s_since_dispense=([\d.]+)", line)) else math.inf)
+                for line in _grep(self.f.stage, "hospital pouch_at_end ")]
+
+    def pouch_to_end_s(self):
+        if self.f.stage is None:
+            return None
+        spans = [span for _, span in self._at_end() if math.isfinite(span)]
+        return round(max(spans), 3) if spans else None
+
+    def scene_pouch_at_end(self):
+        if self.f.stage is None:
+            return None
+        ends = self._at_end()
+        left = _grep(self.f.stage, "belt note=pouch_left_belt")
+        enough = len(ends) >= max(len(self.order_ids), 1)
+        return _flag(enough and all(zone and span <= POUCH_END_LIMIT_S for zone, span in ends) and not left)
+
+    def scene_pick_in_slot(self):
+        if self.f.stage is None or self.f.events is None or not self.order_ids:
+            return None
+        placed = _grep(self.f.stage, "pouch placed ")
+        loose = [line for line in placed if "in_slot=False" in line]
+        if loose:
+            self.note(f"scene_pick_in_slot: in_slot=False {len(loose)}줄(기록만)")
+        return _flag(all(self.named("POUCH_PICKED", o) and self.named("POUCH_LOADED", o)
+                         and any(f"order_id={o} in_slot=True" in line for line in placed) for o in self.order_ids))
+
+    def scene_delivered_docked(self):
+        if self.f.events is None or self.f.orders is None or not self.order_ids:
+            return None
+        claims = {row["order_id"]: row for row in self.f.orders}
+        present = {row.get("order_id") for row in self.f.cabinet or [] if row.get("present") and row.get("order_id")}
+        if self.f.cabinet is None:
+            self.note("scene_delivered_docked: event_run/cabinet.jsonl 이 없다")
+        done = [e for o in self.order_ids for e in self.named("ORDER_DONE", o)]
+        last_done = max((e["stamp"] for e in done), default=None)
+        docked = [e for e in self.named("DOCKED") if last_done is not None and e["stamp"] >= last_done]
+        return _flag(all(self.named("ARRIVED", o) and o in present and self.named("ORDER_DONE", o)
+                         and claims.get(o, {}).get("claim") == "DELIVERED" for o in self.order_ids) and docked)
+
+    def amr_touch_count(self):
+        if self.f.stage is None:
+            return None
+        return sum(1 for m in map(CONTACT_TOUCH.search, self.f.stage) if m
+                   and any("/Amr/" in side for side in m.groups())
+                   and not any("/Pouches/" in side for side in m.groups()))
+
+    # ---- (b) governor --------------------------------------------------------------------------------------
+
+    def governor_lines(self):
+        """[(wall, percent, margin text)] from the first line whose received-costmap count is ≥ 1."""
+        if self.f.nav is None:
+            return None
+        rows, started = [], False
+        for line in self.f.nav:
+            m = SPEED_LIMIT.search(line)
+            if not m:
+                continue
+            started = started or int(m.group(3)) >= 1
+            if started:
+                stamp = ROS_STAMP.search(line)
+                rows.append((float(stamp.group(1)) if stamp else None, int(m.group(1)), m.group(2)))
+        return rows
+
+    def governor_margin_lines(self):
+        rows = self.governor_lines()
+        return None if rows is None else sum(1 for _, _, text in rows if re.match(r"[0-9]|≥", text))
+
+    def governor_full_speed_lines(self):
+        rows = self.governor_lines()
+        return None if rows is None else sum(1 for _, percent, _ in rows if percent == 100)
+
+    def governor_unknown_lines(self):
+        rows = self.governor_lines()
+        return None if rows is None else sum(1 for _, _, text in rows if text.startswith("모름"))
+
+    # ---- (c) boot_check, (d) orders tool, (e) recording -----------------------------------------------------
+
+    def boot_check_pass(self):
+        lines = self.f.boot_check
+        if lines is None:
+            return None
+        skipped = [line.split()[1] for line in lines if re.match(r"\[boot_check\] \w+ SKIP", line)]
+        if "window" in skipped:
+            self.note("boot_check: window SKIP — 전체 창 촬영 구성이면 run 기록에 적는다(purpose 4 c)")
+        ok = any(line.strip() == "[boot_check] OK" for line in lines)
+        return _flag(ok and not [name for name in skipped if name != "window"]
+                     and not any("[boot_check] FAIL" in line for line in lines))
+
+    def orders_delivered(self):
+        for path in sorted(self.f.path.rglob("summary.md")):
+            m = re.search(r"\*\*(PASS|FAIL)\*\* \((\d+)/(\d+) delivered\)", path.read_text(encoding="utf-8"))
+            if m:
+                return int(m.group(2))
+        self.note("hospital_orders summary.md 가 폴더에 없다")
+        return None
+
+    def record_lines(self):
+        files = sorted(self.f.path.glob("record_qa*.txt")) or [self.f.path / "SUMMARY.txt"]
+        lines = [line for path in files if path.is_file()
+                 for line in path.read_text(encoding="utf-8").splitlines() if "record_qa:" in line]
+        return lines or None
+
+    def record_values(self):
+        lines = self.record_lines()
+        if lines is None:
+            return None
+        parsed = [RECORD_QA.search(line) for line in lines]
+        if not all(parsed) or any("— OK" not in line for line in lines):
+            self.note(f"record_qa: OK 가 아닌 줄 {sum(1 for line in lines if '— OK' not in line)}개")
+        return [(float(m.group(1)), float(m.group(2)), int(m.group(3)), int(m.group(4))) for m in parsed if m], \
+            all(parsed) and all("— OK" in line for line in lines)
+
+    def record_fps_min(self):
+        values = self.record_values()
+        return None if not values or not values[0] else min(fps for fps, _, _, _ in values[0])
+
+    def record_drop_ratio_max(self):
+        values = self.record_values()
+        return None if not values or not values[0] else round(
+            max(drop / (dur * TARGET_FPS) if dur > 0 else 1.0 for _, dur, drop, _ in values[0]), 6)
+
+    def record_corrupt_sum(self):
+        values = self.record_values()
+        return None if not values or not values[0] else sum(corrupt for _, _, _, corrupt in values[0])
+
+    # ---- recorded only ---------------------------------------------------------------------------------------
+
+    def unplanned_intervention_count(self):
+        files = [self.f.path / name for name in ("phase.log", "up.log", "film.log")]
+        present = [path for path in files if path.is_file()]
+        if not present:
+            return None
+        return sum(path.read_text(encoding="utf-8", errors="replace").count("수동 개입") for path in present)
+
+    def avoidance_on(self):
+        line = next((line for line in self.f.stage or [] if "resolved_args=" in line), None)
+        if line is None:
+            return None
+        try:
+            args = json.loads(line.split("resolved_args=", 1)[1])
+        except ValueError:
+            return None
+        return bool(args.get("pedestrians") or args.get("traffic_dummies"))
+
+    def encounters(self):
+        """[(start sim, end sim or None)] per `who`, or None when the stage log is missing or avoidance is off."""
+        if self.f.stage is None:
+            return None
+        if self.avoidance_on() is False:
+            self.note("회피 요소 OFF(resolved_args pedestrians·traffic_dummies 0) — avoidance_* 는 record_missing")
+            return None
+        if _grep(self.f.stage, "WARN encounters disabled"):
+            self.note("WARN encounters disabled — avoidance_* 는 record_missing")
+            return None
+        spans, open_ = [], {}
+        for m in filter(None, map(ENCOUNTER.search, self.f.stage)):
+            kind, who, sim = m.group(1), m.group(2), float(m.group(3))
+            if kind == "start":
+                open_[who] = sim
+            elif who in open_:
+                spans.append((open_.pop(who), sim))
+        spans += [(start, None) for start in open_.values()]
+        return spans
+
+    def avoidance_encounters(self):
+        spans = self.encounters()
+        return None if spans is None else len(spans)
+
+    def governor_limit_lines_during_encounters(self):
+        spans = self.encounters()
+        rows = self.governor_lines()
+        if spans is None or rows is None:
+            return None
+        if self.f.speed is None:
+            self.note("speed.csv 가 없어 조우 구간을 벽시계로 옮기지 못했다")
+            return None
+        end_wall = self.f.speed[-1][1]
+        walls = [(self.wall_at(start), end_wall if end is None else self.wall_at(end)) for start, end in spans]
+        return sum(1 for wall, percent, _ in rows if wall is not None and percent < 100
+                   and any(lo <= wall <= hi for lo, hi in walls))
+
+    def deck_vision(self):
+        line = next((line for line in self.f.env or [] if line.startswith("P3_DECK_VISION ")), None)
+        return None if line is None else line.split()[1] == "1"
+
+    def vision_lines(self):
+        if self.deck_vision() is False:
+            self.note("P3_DECK_VISION=0 — vision_* 는 record_missing")
+            return None
+        lines = [m for m in map(VISION.search, self.f.stack or []) if m]
+        return lines or None
+
+    def vision_detect_rate(self):
+        lines = self.vision_lines()
+        return None if lines is None else round(sum(1 for m in lines if m.group(2) == "ok") / len(lines), 6)
+
+    def vision_latency_ms(self):
+        lines = self.vision_lines()
+        return None if lines is None else float(statistics.median(int(m.group(3)) for m in lines))
+
+    def fresh_clone_step_wall_s(self):
+        self.note("fresh_clone_*: 단계 시각은 STEPS.md 손 기록이라 도구가 읽지 않는다 — run 기록에 사람이 적는다")
+
+    def fresh_clone_asset_sha_ok(self):
+        """STEPS.md 손 기록(sha256 대조 줄)이라 도구는 값을 내지 않는다."""
+
+    def rtf(self):
+        stop = next((m for m in (re.search(r"stop reason=\S+ .*?rtf=([\d.]+)", line) for line in self.f.stage or [])
+                     if m), None)
+        return None if stop is None else float(stop.group(1))
+
+    def attempt_wall_s(self):
+        start = self.up_start_wall()
+        docked = self.named("DOCKED")
+        if start is None or not docked or self.f.speed is None:
+            if start is None:
+                self.note("attempt_wall_s: up.log 첫 시각을 epoch 로 못 바꿨다(ROS 시각이 든 up.log 줄이 필요)")
+            return None
+        return round(self.wall_at(docked[-1]["stamp"]) - start, 3)
+
+    def reset_values(self):
+        values = [m for m in map(RESET_POSE.search, self.f.stage or []) if m]
+        return values or None
+
+    def reset_dock_pose_error_m(self):
+        values = [float(m.group(1)) for m in self.reset_values() or [] if m.group(1) != "-"]
+        return max(values) if values else None
+
+    def reset_arm_park_error_rad(self):
+        values = [float(v) for m in self.reset_values() or [] for v in m.group(2, 3) if v != "-"]
+        return max(values) if values else None
+
+    def pouch_spawn_records(self):
+        return None if self.f.stage is None else len(_grep(self.f.stage, "spawn index="))
+
+    # ---- (a)-(e) ---------------------------------------------------------------------------------------------
+
+    def attempt_success(self, values):
+        scenes = ("scene_workcell_ready", "scene_refill_both", "scene_pouch_at_end", "scene_pick_in_slot",
+                  "scene_delivered_docked")
+        checks = {
+            "a": all(values.get(name) == 1 for name in scenes) and values.get("amr_touch_count") == 0,
+            "b": (values.get("governor_margin_lines") or 0) >= 1
+            and (values.get("governor_full_speed_lines") or 0) >= 1,
+            "c": values.get("boot_check_pass") == 1,
+            "e": bool(self.record_values() and self.record_values()[1]),
+        }
+        if self.attempt in (6, 11):
+            name = "orders10_delivered" if self.attempt == 6 else "orders_beds_all_delivered"
+            checks["d"] = values.get(name) == ORDERS10
+        failed = [key for key, ok in checks.items() if not ok]
+        if failed:
+            self.note(f"attempt_success 0: purpose 4 ({', '.join(failed)}) 가 PASS 가 아니다")
+        return _flag(not failed)
+
+
+def compute(run_dir, definitions, attempt=None):
+    """{metric name: value or None} for the protocol metric list, plus notes."""
+    folder = Folder(run_dir)
+    state = Attempt(folder, attempt)
+    if attempt is None:
+        state.note("--attempt 가 없어 phase 한정 metric(orders·reset·fresh_clone)은 null 이다")
+    elif attempt not in PHASES:
+        state.note(f"attempt {attempt} 는 protocol 의 1-16 이 아니다")
+    values = {}
+    for definition in definitions:
+        name = definition["name"]
+        if name == "attempt_success":
+            continue
+        allowed = PHASE_METRICS.get(name)
+        if allowed is not None and attempt not in allowed:
+            values[name] = None
+            continue
+        if name in ("orders10_delivered", "orders_beds_all_delivered", "orders10_multipc_delivered"):
+            values[name] = state.orders_delivered()
+            continue
+        values[name] = getattr(state, name)()
+    if any(d["name"] == "attempt_success" for d in definitions):
+        values["attempt_success"] = state.attempt_success(values)
+    for name, value in values.items():
+        if value is None and name not in PHASE_METRICS:
+            state.note(f"{name}: null(원본 줄·파일 없음) — record_missing")
+    return values, list(dict.fromkeys(state.notes)), {
+        "attempt": attempt, "phase": PHASES.get(attempt), "orders": state.order_ids,
+        "epoch": (folder.meta or {}).get("epoch"), "run_id": (folder.meta or {}).get("run_id")}
