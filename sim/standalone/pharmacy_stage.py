@@ -551,6 +551,8 @@ def build_parser():
 
 
 DECOR_ATLAS = Path(__file__).resolve().parents[1] / "assets" / "decor" / "labels.json"
+#: 도크 충전 스테이션 표시 아틀라스(재범 채택 9/24). 데코와 같이 켜고 끈다(--no-hospital-decor).
+CHARGING_ATLAS = DECOR_ATLAS.with_name("charging.json")
 
 
 def decor_routes_path(zones_file):
@@ -571,8 +573,13 @@ def build_hospital_decor(stage, args, layout, log):
     atlas = json.loads(DECOR_ATLAS.read_text(encoding="utf-8"))
     decor = hospital_decor.plan(routes, layout["zones"], hospital_nav.load_map(),
                                 hospital_nav.BODY_LENGTH, hospital_nav.BODY_WIDTH, atlas["uv"])
-    return hospital_decor.build(stage, f"{STAGE_ROOT}/HospitalDecor", decor,
-                                DECOR_ATLAS.with_name(atlas["image"]), log)
+    built = hospital_decor.build(stage, f"{STAGE_ROOT}/HospitalDecor", decor,
+                                 DECOR_ATLAS.with_name(atlas["image"]), log)
+    charging_atlas = json.loads(CHARGING_ATLAS.read_text(encoding="utf-8"))
+    items, skipped = hospital_decor.charging_plan(layout["zones"], charging_atlas["uv"])
+    hospital_decor.build_charging(stage, f"{STAGE_ROOT}/HospitalDecor/Charging", items, skipped,
+                                  CHARGING_ATLAS.with_name(charging_atlas["image"]), log)
+    return built
 
 
 def render_hz(args):
