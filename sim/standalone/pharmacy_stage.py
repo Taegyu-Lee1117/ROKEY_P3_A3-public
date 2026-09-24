@@ -81,6 +81,9 @@ HOSPITAL_PARKING = (-8.5, 7.0)
 #: 봉투가 없었고, 9·10번째 배출이 `pool_exhausted` 로 거부됐다. 주문 풀 10건 + 여벌 2. 주차 줄은 y 7.0–8.65 로
 #: 지도상 비어 있다(시험이 본다).
 HOSPITAL_POUCH_POOL = 12
+#: 병원 preset 의 가짜 AMR 대수(재범 9/25 00:2x: 회피 장면을 안전판 v0.5.0 에 넣는다). 판정선이 실패하면 0 으로
+#: 되돌리고 그 항목만 뺀 채 동결한다(작전 결정 규칙). 끄는 인자는 `--traffic-dummies 0`.
+HOSPITAL_TRAFFIC_DUMMIES = 2
 #: 병원 경로의 "벨트 위" 높이 띠(m). 출발점 바로 밑 트랙 높이를 재지 않아 BeltModel 의 0.05 보다 넉넉히 둔다(추정).
 HOSPITAL_ON_BELT_HEIGHT = 0.10
 #: at_end 시한 메모(로그만). 잰 운반 시간 34.58 s, 오케스트레이터 belt_timeout_s 60 과 같게 둔다.
@@ -189,6 +192,7 @@ PRESETS = {
                  "base_deactivate": ["ridgeback_ur5", "Graph", "gripper", HOSPITAL_CORRIDOR_CART],
                  "base_root_prims": True, "parking_origin": list(HOSPITAL_PARKING),
                  "pouch_pool": HOSPITAL_POUCH_POOL, "tray_clip": True,
+                 "traffic_dummies": HOSPITAL_TRAFFIC_DUMMIES,
                  "zones_file": str(HOSPITAL_ZONES)},
     # No ROS: belt dispensing and the rail refill loop forever (what 마클2 runs for selfdemo refills).
     "selfdemo-refill": {"mode": "selfdemo", "loop": 0, "refill_loop": 0, "rail_drive": VERIFIED_RAIL_DRIVE},
@@ -341,8 +345,10 @@ def build_parser():
                              "센서만 켠 채 도크에서 서 있는다. 2..N 은 zones 의 dock_2..dock_4 다. "
                              "다중 배송 로직은 없다(재범 9/23)")
     parser.add_argument("--traffic-dummies", type=int, default=0, metavar="N",
-                        help="병원 로비·복도를 도는 가짜 AMR N 대(0-2, 기본 0, 병원 preset 에서도 끔; 재범 9/24 부가 "
-                             "장면). 합본 모양·노란 단색·위에 DUMMY. 주행 스택 없이 고정 루프 0.5 m/s, 진짜 AMR 이 "
+                        help="병원 로비·복도를 도는 가짜 AMR N 대(0-2, 기본 0, 병원 preset 은 "
+                             "HOSPITAL_TRAFFIC_DUMMIES; 끄려면 --traffic-dummies 0. "
+                             "재범 9/25 안전판 v0.5.0 회피 장면). "
+                             "합본 모양·노란 단색·위에 DUMMY. 주행 스택 없이 고정 루프 0.5 m/s, 진짜 AMR 이 "
                              "1.5 m 안이면 선다. 충돌 상자는 /Amr 밖이라 기존 접촉 로그에 잡힌다. "
                              "--amr --amr-combined 와 병원 zones 가 있어야 한다(p3sim/traffic_dummies.py)")
     parser.add_argument("--pedestrians", type=int, default=0, metavar="N",
