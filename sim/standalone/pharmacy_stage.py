@@ -383,7 +383,8 @@ def build_parser():
                         help="lidar position in the combined base_link frame (default amr_base.LIDAR_MOUNT_LOCAL)")
     parser.add_argument("--base-rigid-off", nargs="*", default=[], metavar="PATH",
                         help="base scene rigid bodies to turn off (they stay visible), relative to its default prim")
-    parser.add_argument("--view", choices=("none", *views.ALL_VIEW_NAMES, *views.HOSPITAL_VIEW_NAMES),
+    parser.add_argument("--view", choices=("none", *views.ALL_VIEW_NAMES, *views.HOSPITAL_VIEW_NAMES,
+                                          *views.HOSPITAL_FOLLOW_VIEW_NAMES),
                         default="none",
                         help="viewport camera at start (실습7-a4: the default camera stood behind the corridor wall). "
                              "overview: rail, robot, shelves, dispenser and bins; shelves / bins: close-ups. "
@@ -1468,6 +1469,7 @@ def run(args):
             log_surface("after_first_step")
         for _ in range(10):
             world.step(render=True)
+        chase_follow = None
         log_surface("after_reset")
         if args.view != "none":  # after reset so nothing moves the camera back; the user can orbit freely after
             hospital_viewport = hospital_full(args)
@@ -1477,6 +1479,10 @@ def run(args):
                 # 회차 중에 카메라 프림으로 바꾸지 않는다 — 실습37 워크셀 7 mm 카메라도 여기서 쓰지 않는다.
                 name = args.view if args.view in views.HOSPITAL_VIEW_NAMES else HOSPITAL_DEFAULT_VIEW
                 eye, target = views.hospital_view(name)
+                if args.view in views.HOSPITAL_FOLLOW_VIEW_NAMES:
+                    # 따라가는 카메라는 시작 자세가 없다. 첫 틱에 차체를 읽어 맞춘다(아래 chase_follow).
+                    log(f"viewport follow={args.view} back={views.CHASE_BACK_M:g} up={views.CHASE_UP_M:g} "
+                        f"(Perspective 를 매 틱 옮긴다. 카메라 프림은 안 바꾼다)")
             else:
                 name = args.view
                 eye, target = shifted_view(args, *views.view(args.scene, args.view))
@@ -1512,6 +1518,32 @@ def run(args):
                     log(f"viewport camera unavailable {type(exc).__name__}: {exc}")
             except Exception as exc:  # a camera pose must not stop the stage
                 log(f"viewport view={args.view} failed {type(exc).__name__}: {exc}")
+            if args.view in views.HOSPITAL_FOLLOW_VIEW_NAMES and amr is not None:
+                chase_state = {"warned": False, "logged": False}
+
+                def chase_follow():
+                    """Perspective 를 차체 뒤로 옮긴다. `--view amr_chase` 일 때만 매 틱 불린다.
+
+                    **카메라 프림을 바꾸지 않는다**(재범 9/23). 실패해도 회차를 세우지 않는다 —
+                    촬영용이라 그림이 안 따라올 뿐이다. 경고는 한 번만 남긴다(틱마다 찍으면 로그가 묻힌다).
+                    """
+                    try:
+                        base = amr.base_world_pose()
+                        if base is None:
+                            return
+                        from isaacsim.core.utils.viewports import set_camera_view
+
+                        eye, target = views.chase_pose(*base)
+                        set_camera_view(eye=list(eye), target=list(target),
+                                        camera_prim_path="/OmniverseKit_Persp")
+                        if not chase_state["logged"]:
+                            chase_state["logged"] = True
+                            log(f"viewport follow first eye={common.format_values(eye)} "
+                                f"target={common.format_values(target)} base={common.format_values(base)}")
+                    except Exception as exc:
+                        if not chase_state["warned"]:
+                            chase_state["warned"] = True
+                            log(f"WARN viewport follow disabled {type(exc).__name__}: {exc}")
         # What PhysX parsed for the belt right after the first play (9/17: a run keeps 0.24 or 0.15 m/s for its whole
         # life, so the difference is fixed at start).
         if conveyor is None:
@@ -3113,6 +3145,8 @@ def run(args):
                     # 작성자가 0 이면 팔이 unknown 으로 시한까지 기다린다(작전 9/21, #444 F02).
                     amr_ros.publish_holding(amr_suction.holding())
                 next_amr_states = common.next_publish_time(next_amr_states, now, amrlib.COMMAND_HZ)
+            if chase_follow is not None:
+                chase_follow()
             if args.gripper_command_seq and ros is not None and cell is not None and now >= next_gripper:
                 ros.publish(bridge.GRIPPER_STATE, bridge.encode(
                     bridge.GRIPPER_STATE, stamp=bridge.stamp(sim_now()),
