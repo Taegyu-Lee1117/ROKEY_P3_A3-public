@@ -5,6 +5,25 @@
 마스터에서 도는 병원 회차는 **창 모드 전 구간 한 바퀴 하나**다(재범 9/23). 기동만·보충만 같은 부분 회차는 돌리지
 않는다. 확인이 필요하면 오프라인(usd-core·단위 시험)으로 하고 Isaac 은 한 바퀴 안에서 본다.
 
+## 0. 조제기 ZIP (G8)
+
+접근 방식은 GitHub Release 비공개 첨부다. 태그 `assets/hospital-20260918` 이다.
+일반 공개는 하지 않는다. G7 후속이다.
+인증은 이 저장소 읽기 권한이다. `gh auth status` 로 확인한다.
+익명 `curl` 은 404 다.
+
+```bash
+gh release download assets/hospital-20260918 -R jaebeom/ROKEY_P3_A3 -D sim/outputs
+(cd sim/outputs && sha256sum -c ../scenes/hospital_assets.sha256)
+unzip -q -o sim/outputs/hospital-custom-assets-20260918.zip material/etc/* -d sim
+```
+
+기대 파일은 `sim/material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd` 다.
+전체 SHA-256 은 `f519fb2c3f0e386f99b27e7ce707db7a14c2f2730c0959ec6f472293d2410144` 다.
+받는 법의 같은 문장은 [`sim/README.md`](../../sim/README.md) 병원 배치 씬 절에 있다.
+`sim/outputs/` 에만 두고 `sim/material/` 에 안 풀면 조제기가 빠진 채 기동한다.
+합본 AMR·M0609 경로는 이 ZIP 이 아니다. 사이트 값이다.
+
 ## 1. 조제실 입력을 먼저 만든다
 
 씬과 조제기에서 base 와 워크셀을 함께 만든다. 한 번만 하면 된다. 씬이 바뀌면 다시 한다. 조제기 에셋이 바뀌면 다시 한다. 준비기가 바뀌면 다시 한다.

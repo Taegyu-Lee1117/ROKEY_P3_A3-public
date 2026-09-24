@@ -21,12 +21,32 @@ Isaac Collect Asset 이 복사한 NVIDIA 자산은 저장소에 넣지 않는다
 독립 실행 병원 씬에는 M0617 과 ROS `/clock` 그래프가 없으며, 맵의 기존 컨베이어와
 제어 그래프를 그대로 사용한다. 현재 씬만으로 ROS 전달 계약 연결 완료를 주장하지 않는다.
 
-팀 자작 자산은
-[`hospital-custom-assets-20260918.zip`](https://github.com/jaebeom/ROKEY_P3_A3/releases/download/assets/hospital-20260918/hospital-custom-assets-20260918.zip)에서
-ZIP 을 각 PC의 `sim/outputs/hospital-custom-assets-20260918.zip` 에 둔다.
-`hospital_main.py` 가 무시 대상인 `sim/outputs/hospital_runtime/` 아래에 자동으로 푼다.
+팀 자작 자산은 GitHub Release 태그 `assets/hospital-20260918` 의 비공개 첨부로 받는다.
+파일은 `hospital-custom-assets-20260918.zip` 이다.
+저장소가 private 이라 익명 `curl` 은 404 다.
+저장소 읽기 권한이 있는 `gh` 로 받는다.
+
+```bash
+# 저장소 루트. gh 가 이 저장소에 로그인돼 있어야 한다.
+gh release download assets/hospital-20260918 -R jaebeom/ROKEY_P3_A3 -D sim/outputs
+(cd sim/outputs && sha256sum -c ../scenes/hospital_assets.sha256)
+```
+
+전체 SHA-256 은 `f519fb2c3f0e386f99b27e7ce707db7a14c2f2730c0959ec6f472293d2410144` 다.
+같은 값이 [`scenes/hospital_assets.sha256`](scenes/hospital_assets.sha256) 에 있다.
+해시가 다르면 그 ZIP 으로 기동하지 않는다.
+
+`hospital_main.py` 는 ZIP 을 `sim/outputs/hospital-custom-assets-20260918.zip` 에 두고
+무시 대상인 `sim/outputs/hospital_runtime/` 아래에 자동으로 푼다.
+`pharmacy_stage.py` 병원 한 바퀴는 그 자리를 보지 않는다.
+씬이 조제기를 `sim/material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd` 에서 찾는다.
+ZIP 안의 `material/` 을 `sim/material/` 로 푼다.
+
+```bash
+unzip -q -o sim/outputs/hospital-custom-assets-20260918.zip material/etc/* -d sim
+```
+
 ZIP 은 브랜치에 중복으로 넣지 않는다.
-해시는 [`scenes/hospital_assets.sha256`](scenes/hospital_assets.sha256)에 있다.
 
 ```text
 <custom-assets>/
