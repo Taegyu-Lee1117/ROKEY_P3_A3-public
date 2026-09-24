@@ -18,6 +18,7 @@
   token 을 drain 으로 넘기고, 종결(결과·거부)을 epoch 와 상관없이 FSM 에 알린다.
 """
 
+import contextlib
 import os
 import threading
 import time
@@ -135,6 +136,8 @@ class GoalEntry:
     action: str
     handle: object = None
     cancel_requested: bool = False
+    #: 보충 goal 의 품목. `refill_overlap done` 이 **그 goal 의** 품목을 적게 goal 마다 들고 있는다.
+    item_id: str = ''
 
 
 class OrchestratorNode(Node):
@@ -654,6 +657,14 @@ class OrchestratorNode(Node):
         if not client.server_is_ready():
             self._hold(command.action, command)
             return
+        if command.action == refill_planner.REFILL:
+            # **보내기 직전**에 적는다. 서버를 기다리며 `_hold` 로 돌아간 횟수만큼 `send` 가 찍히면
+            # 한 번 보충한 것이 여러 번으로 읽힌다. 실제로 나간 goal 하나에 `send` 한 줄이다.
+            item_id = command.goal.get('item_id') or ''
+            # 품목은 **그 token 의 goal** 에 단다. 노드 필드 하나에 두면 다음 send 가 덮어써서 앞 goal 의
+            # 결과가 뒤 품목으로 적힌다(커서 #604 재검토 ③).
+            self._goals[token].item_id = item_id
+            self._log_refill_overlap('send', item_id, detail=f"slot={command.goal.get('slot')}")
         goal = self._build_goal(command)
         future = client.send_goal_async(
             goal, feedback_callback=partial(self._on_feedback, command.action, token))
@@ -665,10 +676,40 @@ class OrchestratorNode(Node):
         if command.action == trip_fsm.PICK_POUCH:
             return PickPouch.Goal(order_id=command.goal['order_id'],
                                   source=PICK_SOURCES[command.goal['source']],
-                                  target_slot=command.goal['target_slot'])
+                                  target_slot=command.goal['target_slot'],
+                                  zone_id=command.goal.get('zone_id', ''))
         if command.action == refill_planner.REFILL:
             return Refill.Goal(item_id=command.goal['item_id'], slot=command.goal['slot'])
         return ScanTag.Goal(kind=TAG_KINDS[command.goal['kind']], zone_id=command.goal['zone_id'])
+
+    def _log_refill_overlap(self, phase, item_id, detail=''):
+        """보충이 배송과 **겹쳤는지** 한 줄로 남긴다(재범 카드 9/23).
+
+        보충은 트립 FSM 밖에서 트립과 병렬로 돈다. 그런데 "겹쳤다" 는 것을 보려면 지금까지는 REFILL 줄과
+        DEPARTED→ARRIVED 줄의 **시각을 사람이 맞춰 봐야** 했다. 그래서 보충 goal 이 나갈 때와 결과가 올 때
+        그 순간의 트립 상태를 같이 적는다.
+
+        **`overlap=` 을 직접 적는다.** 전에는 `trip=IDLE` 이 아니면 겹친 것으로 읽으라고 뒀는데 그것은
+        틀렸다 — `DOCKED_LOAD`·`WAIT_BELT`·`PICKING_BELT` 는 트립이 있어도 AMR 이 조제실에 서 있고,
+        `RETURNING`·`RESETTING` 은 배송이 끝난 뒤다. 판단을 읽는 사람에게 넘기지 않는다
+        (`trip_fsm.DELIVERY_STATES`).
+        """
+        # `stops` 는 **메서드**다. 속성으로 알고 len() 을 걸어 TypeError 가 났고, 이 줄이 `_send_goal`
+        # 안에 있어서 **보충 goal 이 아예 안 나갔다**(#604 CI: `Refill 이 오지 않았다`).
+        # 남은 정거장 수는 FSM 이 센다 — 여기서 내부를 헤아리지 않는다. 그리고 진단 한 줄이 본 경로를
+        # 막지 못하게 감싼다. 관측이 동작을 바꾸면 그것은 관측이 아니다.
+        # 판정·글자 만들기·info 까지 **전부** 한 try 안이다. info 가 던져도 `send_goal_async` 와
+        # `_on_result` 의 `_feed` 는 그대로 간다(커서 #604 재검토 ②: 전에는 stops_left 만 감쌌다).
+        try:
+            trip = getattr(self._fsm, 'state', '?')
+            stops_left = self._fsm.stops_left()
+            overlap = 'yes' if trip in trip_fsm.DELIVERY_STATES else 'no'
+            self.get_logger().info(
+                f'refill_overlap {phase} item={item_id or "-"} overlap={overlap} trip={trip} '
+                f'stops_left={stops_left}' + (f' {detail}' if detail else ''))
+        except Exception as error:          # 진단은 어떤 이유로도 goal 전송·결과 전달을 막지 않는다
+            with contextlib.suppress(Exception):   # 로거까지 죽었으면 조용히 넘어간다 — 본 경로가 먼저다
+                self.get_logger().warn(f'refill_overlap {phase} 를 못 적었다: {type(error).__name__}: {error}')
 
     def _cancel(self, command):
         """그 token 의 goal 만 cancel 한다. token 이 없으면 그 액션의 goal 전부.
@@ -791,7 +832,13 @@ class OrchestratorNode(Node):
         response = future.result()
         outcome, detail = self._read_result(action, response.status, response.result)
         with self._lock:
-            self._goals.pop(token, None)          # 그 token 만. 같은 액션의 새 goal 은 그대로 둔다
+            entry = self._goals.pop(token, None)  # 그 token 만. 같은 액션의 새 goal 은 그대로 둔다
+        if action == refill_planner.REFILL:
+            # `done` 은 token 을 아는 여기서 적는다 — 그 goal 의 품목이고, **취소도 남는다**.
+            # `_read_result` 에서 적으면 token 이 없어 품목을 노드 필드에서 빌려야 했고, 취소는 그 전에 return 했다.
+            result = 'canceled' if outcome == trip_fsm.CANCELED else 'ok' if outcome == trip_fsm.OK else 'failed'
+            self._log_refill_overlap('done', entry.item_id if entry is not None else '',
+                                     detail=f'outcome={result}')
         self._feed(token, action, outcome, detail)
 
     def _read_result(self, action, status, result):

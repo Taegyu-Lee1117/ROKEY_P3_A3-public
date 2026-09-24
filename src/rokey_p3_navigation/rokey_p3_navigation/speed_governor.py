@@ -21,10 +21,26 @@ import math
 NEAR_M = 1.0
 #: 이보다 멀면 100 %. 그 사이는 직선으로 잇는다.
 FAR_M = 1.8
-#: 가까운 곳에서 쓸 비율(%). 최고 속도 1.0 m/s 의 50 % = 지금 쓰던 0.5 m/s 다.
-SLOW_PERCENT = 50.0
-#: 코스트맵 값이 이 이상이면 막힌 칸으로 본다(`nav2_costmap_2d` 의 INSCRIBED_INFLATED_OBSTACLE).
-LETHAL = 253
+#: 가까운 곳에서 낼 **절대 속도**(m/s). 6/6 목표·touch 0 으로 잰 값이다(#240).
+#: 비율이 아니라 속도로 둔다 — 최고 속도를 올릴 때 근접 속도가 따라 올라가지 않게 한다(9/23).
+SLOW_SPEED_MPS = 0.5
+#: `nav2_params.yaml` 의 `max_speed_xy`. 둘이 어긋나면 비율이 틀리므로 기동 줄에 m/s 로 찍는다.
+MAX_SPEED_MPS = 1.0
+#: 가까운 곳에서 쓸 비율(%). 위 두 값에서 나온다 — 직접 고치지 않는다.
+SLOW_PERCENT = 100.0 * SLOW_SPEED_MPS / MAX_SPEED_MPS
+#: 코스트맵 값이 이 이상이면 막힌 칸으로 본다.
+#:
+#: **`nav_msgs/OccupancyGrid` 의 값이지 nav2 내부 값이 아니다.** `Costmap2DPublisher` 가 내부 0–255 를
+#: 0–100 으로 옮겨 낸다: 254(LETHAL_OBSTACLE)→100, 253(INSCRIBED_INFLATED_OBSTACLE)→99,
+#: 255(NO_INFORMATION)→-1, 나머지는 1–98 로 눌린다. 253 을 문턱으로 두면 **어떤 칸도 걸리지 않아**
+#:
+#: **99 는 이번엔 반대로 너무 낮다.** 99 는 팽창 층이 칠한 "로봇 중심이 여기 오면 닿는다" 띠
+#: (내접 반지름 0.45 m)다. 그 띠까지의 거리는 **벽까지의 거리가 아니라 벽 + 0.45 m** 다. 그래서
+#: 폭 2.5 m 복도 한가운데서도 0.80 m 로 나와 늘 `NEAR_M`(1.0) 아래였다 — 0819f80 회차에서
+#: `speed limit 50%` 가 29줄이고 100 % 로 올라간 적이 한 번도 없다(작전 9/23).
+#: 100(LETHAL_OBSTACLE)만 막힌 칸으로 본다. 그러면 여유가 **실제 벽까지의 거리**이고, 로봇 반지름은
+#: 아래 `NEAR_M` 이 이미 품고 있다(외접 0.64 m + 여유). 두 번 세지 않는다.
+LETHAL = 100
 #: 값이 없는 칸(-1)은 막힌 것으로 보지 않는다 — 지역 코스트맵 가장자리가 대부분 그렇다.
 UNKNOWN = -1
 
@@ -55,6 +71,36 @@ def clearance(cells, width, height, resolution, lethal=LETHAL, radius_m=None):
     return None if best is None else best * resolution
 
 
+#: `free_space` 가 돌려주는 뜻. 로그가 셋을 가른다.
+MEASURED = "measured"   # far 안에 장애물이 있다 → 그 거리
+OPEN = "open"           # far 안엔 없고 창 어딘가엔 있다 → 넓다(far 로 본다)
+BLIND = "blind"         # 창 전체에 장애물 칸이 하나도 없다 → 모른다(느린 쪽)
+
+
+def free_space(cells, width, height, resolution, lethal=LETHAL, far=FAR_M):
+    """(여유 m 또는 None, 뜻). 감속기가 쓰는 판단이다.
+
+    `clearance(..., radius_m=far)` 는 far 안에서만 찾고 없으면 None 이다. 그 None 을 그대로 "모름" 으로
+    쓰면 **넓은 바닥이 모름으로 읽혀 느린 쪽**이 된다 — 138cbac 회차에서 여유 최대가 1.79 m, 100 % 가 2줄뿐
+    이던 까닭이다(벽이 2.2 m 면 50 %, 1.2 m 면 64 %: 넓을수록 느렸다).
+
+    그렇다고 None 을 늘 "넓다" 로 읽으면 장애물 층이 눈을 감았을 때(9/23 스캔 토픽) 빈 격자가 최고 속도가 된다.
+    그래서 가른다: far 안엔 없어도 **창 어딘가에 장애물 칸이 있으면** 라이다가 보고 있다는 증거이므로 넓다(far),
+    **창 전체가 비었으면** 모른다(None → 느린 쪽). 복도에서는 창(5 × 5 m) 안에 늘 벽이 있다.
+    """
+    # 깨진 격자(크기·해상도가 0 이하, data 가 선언보다 짧음)는 **먼저** 모름으로 둔다. `clearance` 도 None 을
+    # 돌려주지만, 그 None 을 "far 안엔 없다" 로 읽고 창을 훑으면 깨진 데이터 속 장애물 값 하나로 OPEN(100 %)이
+    # 된다 — 깨진 입력이 빠른 쪽으로 읽히는 것이다(커서 #631).
+    if width <= 0 or height <= 0 or resolution <= 0 or len(cells) < width * height:
+        return None, BLIND
+    near = clearance(cells, width, height, resolution, lethal=lethal, radius_m=far)
+    if near is not None:
+        return near, MEASURED
+    if any(value != UNKNOWN and value >= lethal for value in cells[:width * height]):
+        return float(far), OPEN
+    return None, BLIND
+
+
 def limit_percent(free_m, near=NEAR_M, far=FAR_M, slow=SLOW_PERCENT):
     """여유(m) → 최고 속도의 몇 %. 못 재면(None) 느린 쪽으로 붙인다.
 
@@ -75,3 +121,53 @@ def limit_percent(free_m, near=NEAR_M, far=FAR_M, slow=SLOW_PERCENT):
 def changed(previous, percent, step=5.0):
     """직전에 보낸 값과 `step`(%) 넘게 다른가. 매 틱 같은 값을 다시 보내지 않는다."""
     return previous is None or abs(percent - previous) >= step
+
+
+def describe_publishers(infos):
+    """토픽 발행자 목록 → 왜 안 오는지 읽을 수 있는 한 문장.
+
+    `Node.get_publishers_info_by_topic` 이 주는 것을 그대로 받는다(`node_name`·`node_namespace`·
+    `qos_profile.reliability`·`.durability`). ROS 없이 시험하려고 순수 함수로 둔다.
+
+    9/23 의 교훈이다: 코스트맵이 안 온 이유를 추측으로 골랐다가 틀렸다(`always_send_full_costmap` 은
+    이미 켜져 있었다). 다음 회차는 **로그가 원인을 말하게** 한다.
+    """
+    if not infos:
+        return '발행자가 없다 — local_costmap 이 아직 활성화 전이거나 네임스페이스가 어긋났다'
+    parts = []
+    for info in infos:
+        namespace = str(getattr(info, 'node_namespace', '') or '')
+        name = f"{namespace.rstrip('/')}/{getattr(info, 'node_name', '?')}"
+        qos = getattr(info, 'qos_profile', None)
+        parts.append(f"{name}({_qos_name(qos, 'reliability')}/{_qos_name(qos, 'durability')})")
+    return f"발행자 {len(infos)}개: {', '.join(parts)} — 붙었는데 안 오면 발행 주기·QoS 를 본다"
+
+
+def _qos_name(qos, field):
+    """QoS 정책 이름 한 낱말. enum 이든 문자열이든 숫자든 읽히게 한다."""
+    value = getattr(qos, field, None)
+    if value is None:
+        return '?'
+    return str(getattr(value, 'name', value)).rsplit('.', 1)[-1]
+
+
+def slow_percent(slow_mps, max_mps):
+    """근접 속도(m/s)와 최고 속도(m/s) → 최고 속도의 몇 %.
+
+    `nav2_params.yaml` 의 `max_speed_xy` 를 올릴 때 근접 속도가 같이 올라가지 않게 한다.
+    9/23 낮의 #526 이 그 실패였다 — 최고 속도만 두 배로 올려 고정물 touch 가 났다(#547).
+    """
+    if max_mps <= 0.0:
+        raise ValueError(f'max_speed_mps({max_mps}) 는 0 보다 커야 한다')
+    if not 0.0 < slow_mps <= max_mps:
+        raise ValueError(f'slow_speed_mps({slow_mps}) 는 0 과 max_speed_mps({max_mps}) 사이여야 한다')
+    return 100.0 * slow_mps / max_mps
+
+
+def looks_like_internal_costmap(cells):
+    """이 격자가 nav2 **내부** 값(0–255)처럼 보이는가. 그러면 문턱이 틀린 것이다.
+
+    `OccupancyGrid` 는 -1..100 만 쓴다. 100 을 넘는 값이 있으면 우리가 읽는 토픽이 내부 격자이거나
+    변환이 다른 것이다 — 조용히 늘 100 % 를 내는 대신 그 사실을 말한다(#610).
+    """
+    return any(cell > 100 for cell in cells)

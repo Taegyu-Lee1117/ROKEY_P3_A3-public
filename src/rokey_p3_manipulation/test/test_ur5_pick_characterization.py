@@ -21,13 +21,14 @@ nodes = rf.nodes
 ORDER = 'ord-0001'
 OTHER = 'ord-0002'
 CABINET = 'bed_a1/cabinet'
+OTHER_CABINET = 'bed_b1/cabinet'     # goal 의 zone_id 로 고르는 다른 침상(계약 10.1)
 SLOT_PREFIX = 'amr_1/deck_slot_'
 
 BORROWED = ('_accept_pick', '_execute_pick', '_run_pick', '_interlock', '_wait_for_pouch', '_pouch_pose_in_base',
             '_wait_for_hold', '_stopped_outcome', '_publish_feedback', '_end_goal', 'set_gripper', 'gripper_closed',
             'dropped', 'base_stopped', 'gripper_holding', 'belt_state', 'latest_pouches', 'epoch', 'set_goal_active',
             'goal_active', 'fenced', 'generation', 'fence_moved', 'stop_homing', 'homing', 'feedback_lost',
-            'gripper_command_result', '_wait_for_command', '_wait_for_release', 'deck_slot_frame',
+            'gripper_command_result', '_wait_for_command', '_wait_for_release', 'deck_slot_frame', 'cabinet_frame_for',
             '_source_slot', '_deck_grasp_from_frame', '_move_failed', 'move_via', '_view_plan',
             '_camera_view_pose', '_refine_view_pose')
 
@@ -63,9 +64,9 @@ class _Handle:
         self.state = 'canceled'
 
 
-def _goal(arm, source='belt', slot=0, order=ORDER):
+def _goal(arm, source='belt', slot=0, order=ORDER, zone_id=''):
     kind = arm.PickPouch.Goal.SOURCE_BELT if source == 'belt' else arm.PickPouch.Goal.SOURCE_DECK
-    return types.SimpleNamespace(order_id=order, source=kind, target_slot=slot)
+    return types.SimpleNamespace(order_id=order, source=kind, target_slot=slot, zone_id=zone_id)
 
 
 def _detections(stamp, *orders, position=(0.0, 0.0, 0.3)):
@@ -125,7 +126,7 @@ class Rig:
         self.waits = []            # (sim 초, 그 직전까지 낸 그리퍼 명령 수)
         self.events = []           # (name, order_id, detail)
         self.homing_started = 0
-        self.frames = {CABINET: np.eye(4)}
+        self.frames = {CABINET: np.eye(4), OTHER_CABINET: np.eye(4)}
         for slot in range(5):
             self.frames[f'{SLOT_PREFIX}{slot}'] = np.eye(4)
         self.frames['amr_1/hand_camera_optical'] = np.eye(4)
@@ -242,8 +243,8 @@ def test_belt_pick_ok_publishes_attempt_picked_loaded_in_order_then_starts_homin
 
 
 def test_deck_pick_places_on_the_fixed_cabinet_frame_parameter(nodes, monkeypatch):
-    # [계약 대기] PickPouch goal 에 목적지 zone 이 없어 보관함은 노드 파라미터 cabinet_frame 하나로 고정이다.
-    # 계약에 destination_zone_id 가 들어오면 goal 에서 읽고, 인증한 zone 과 다르면 거부해야 한다(VA V10, T01).
+    # goal 의 zone_id 가 비면 지금처럼 노드 파라미터 cabinet_frame 을 쓴다(계약 10.1 의 기본).
+    # 침상이 하나인 빈월드·조제실 회차가 그대로 돌게 하려는 것이다.
     r, arm = rig(nodes, monkeypatch)
     r.base(True)
     r.hold(False)
@@ -495,7 +496,8 @@ def test_accept_pick_checks_only_the_goal_shape(nodes, monkeypatch):
     assert r.node._accept_pick(_goal(arm, 'belt', -1)) == reject     # 벨트 픽은 상판 칸 번호가 있어야 한다
     assert r.node._accept_pick(_goal(arm, 'deck', -1)) == accept
     r.node._cabinet_frame = ''
-    assert r.node._accept_pick(_goal(arm, 'deck', -1)) == reject     # [계약 대기] 목적지를 goal 로 받으면 바뀐다
+    # zone_id 와 cabinet_frame 이 둘 다 비면 거부(계약 10.1)
+    assert r.node._accept_pick(_goal(arm, 'deck', -1)) == reject
     r.node.set_goal_active(True)
     assert r.node._accept_pick(_goal(arm, 'belt', 0)) == reject
 
@@ -928,3 +930,45 @@ def test_refine_without_a_first_detection_still_waits_and_closes_as_not_detected
     assert result.outcome == 'not_detected'
     assert 'refine' not in handle.feedback
     assert len(r.poses) == 1
+
+
+def test_the_goal_zone_id_picks_the_bed_and_beats_the_parameter(nodes, monkeypatch):
+    """계약 10.1. goal 이 침상을 말하면 그 침상 보관함에 놓는다 — 한 회차에 여러 침상을 돈다.
+
+    파라미터 `cabinet_frame` 은 bed_a1 로 두고 goal 에 bed_b1 을 준다. 파라미터가 아니라 goal 이 이긴다.
+    9/23 데모가 ord-0001(bed_a1) 한 건으로 피해 간 자리다.
+    """
+    r, arm = rig(nodes, monkeypatch)
+    r.base(True)
+    r.hold(False)
+    r.pouches(OTHER, ORDER)
+    handle, result = r.execute(_goal(arm, 'deck', -1, zone_id='bed_b1'))
+    assert result.outcome == 'ok'
+    assert r.events[-1] == (arm.Event.POUCH_PLACED, ORDER, 'bed_b1/cabinet')
+    assert r.events[-1][2] != CABINET                 # 파라미터(bed_a1)가 아니다
+
+
+def test_the_frame_name_comes_from_one_place(nodes, monkeypatch):
+    """이름을 부르는 쪽이 짜지 않는다. `cabinet_frame_for` 한 곳이 만든다."""
+    r, arm = rig(nodes, monkeypatch)
+    r.node._cabinet_frame = 'bed_a1/cabinet'
+    assert r.node.cabinet_frame_for(_goal(arm, 'deck', -1)) == 'bed_a1/cabinet'
+    assert r.node.cabinet_frame_for(_goal(arm, 'deck', -1, zone_id='bed_b1')) == 'bed_b1/cabinet'
+    r.node._cabinet_frame = ''
+    assert r.node.cabinet_frame_for(_goal(arm, 'deck', -1)) == ''
+    assert r.node.cabinet_frame_for(_goal(arm, 'deck', -1, zone_id='bed_b1')) == 'bed_b1/cabinet'
+
+
+def test_a_zone_the_robot_has_no_frame_for_is_refused_by_name(nodes, monkeypatch):
+    """계약 10.1 의 미결 항목: `zones.yaml` 에 없는 zone_id 는 어떤 outcome 인가.
+
+    새 값을 넣지 않고 지금 있는 길을 쓴다 — 놓을 곳 TF 가 없으면 `not_detected` 이고 로그가 프레임
+    이름을 말한다. 새 outcome 은 ADR 0001 의 종결 상태 대응까지 건드려야 해서 이 카드 밖이다.
+    """
+    r, arm = rig(nodes, monkeypatch)
+    r.base(True)
+    r.hold(False)
+    r.pouches(OTHER, ORDER)
+    handle, result = r.execute(_goal(arm, 'deck', -1, zone_id='bed_zzz'))
+    assert result.outcome == 'not_detected'
+    # 이유(프레임 이름)는 로그에 남는다. 계약이 보는 것은 outcome 이다.

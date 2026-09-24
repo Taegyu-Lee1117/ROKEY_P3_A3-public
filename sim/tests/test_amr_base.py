@@ -1148,3 +1148,35 @@ class PoseReaderMadeOnce(unittest.TestCase):
         self.poses[self.arm] = ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0, 0.0))
         self.assertEqual((1.0, 0.0, 0.0), self.runtime.world_to_arm_base((1.0, 0.0, 0.0)))
         self.assertEqual([self.arm, self.arm], self.made)
+
+
+class ExtraAmrPlanTests(unittest.TestCase):
+    """`--amr-count N` 의 자리 고르기. 부하 측정용이고 배송은 첫 대만 한다(재범 9/23)."""
+
+    ZONES = {"dock_1": (-8.238, 4.169, 0.0, -1.571), "dock_2": (-5.258, 4.169, 0.0, -1.571),
+             "dock_3": (-2.261, 4.169, 0.0, -1.571), "dock_4": (0.68, 4.169, 0.0, -1.571)}
+
+    def test_one_amr_needs_no_extra(self):
+        self.assertEqual([], A.extra_amr_plan(1, self.ZONES))
+
+    def test_the_extras_stand_at_dock_two_and_up_in_order(self):
+        plan = A.extra_amr_plan(3, self.ZONES)
+        self.assertEqual([(2, "/amr_2", (-5.258, 4.169)), (3, "/amr_3", (-2.261, 4.169))], plan)
+
+    def test_every_dock_can_be_used(self):
+        plan = A.extra_amr_plan(4, self.ZONES)
+        self.assertEqual([2, 3, 4], [index for index, _ns, _xy in plan])
+        self.assertEqual(["/amr_2", "/amr_3", "/amr_4"], [ns for _i, ns, _xy in plan])
+
+    def test_more_than_the_docks_is_refused(self):
+        with self.assertRaises(ValueError):
+            A.extra_amr_plan(5, self.ZONES)
+        with self.assertRaises(ValueError):
+            A.extra_amr_plan(0, self.ZONES)
+
+    def test_a_missing_dock_is_refused_rather_than_stacking_two_amrs(self):
+        """자리가 없으면 겹쳐 세우지 않는다 — 겹치면 서로 밀어 부하 측정이 아니라 사고가 된다."""
+        with self.assertRaises(ValueError):
+            A.extra_amr_plan(3, {"dock_2": (0.0, 0.0, 0.0, 0.0)})
+        with self.assertRaises(ValueError):
+            A.extra_amr_plan(2, None)

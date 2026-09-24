@@ -43,7 +43,7 @@ STOP_CLEARANCE = 0.05
 #: (dock_3 → bed_b1, yaw −90°). 추종 오차 0.02 + 여유 0.04 를 더해 0.56 이다 — 문(가운데 여유 0.60)은
 #: 가운데 ±0.04 로만 지나게 된다.
 PATH_RADIUS = BODY_LENGTH / 2 + RISER_OVERHANG + 0.06
-#: 제자리 회전에 필요한 반경(몸체 모서리 + 받침 넘침). 도착 뒤 yaw 를 맞출 때 쓴다 — 보고만 한다.
+#: 제자리 회전에 필요한 반경(몸체 모서리 + 받침 넘침). 접근점(`approach_point`)을 고를 때 쓴다.
 TURN_RADIUS = math.hypot(BODY_LENGTH / 2 + RISER_OVERHANG, BODY_WIDTH / 2)
 #: 팔 밑동의 몸체 로컬 x(뒤끝). amr_base 가 단일 출처다.
 ARM_X = amr_base.ARM_MOUNT_LOCAL[0]
@@ -386,20 +386,44 @@ def _neighbours():
     return ((1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0), (1, 1, s), (1, -1, s), (-1, 1, s), (-1, -1, s))
 
 
+def edge_clearance(grid, x, y, reach=1.0):
+    """(x, y) 에서 가장 가까운 막힌 칸의 **가장자리**까지 거리(m). `reach` 안에 없으면 `reach`.
+
+    `Grid.clearance` 는 칸 중심끼리 잰 값이라 실제보다 칸 하나 가까이까지 길게 나온다. 9/24 병원 10건:
+    bed_a3 접근점 (23.702, 6.110) 이 `clearance` 로 0.673 m 였지만 막힌 칸 가장자리까지는 0.578 m,
+    D3 협탁 상자까지는 0.594 m 였고, 거기서 돈 팔 받침이 협탁에 닿았다. 회전처럼 여유가 몇 cm 인 판정은 이것으로 잰다.
+    """
+    c0, r0 = grid.cell(x, y)
+    k = int(math.ceil(reach / grid.res)) + 1
+    best = reach
+    for r in range(r0 - k, r0 + k + 1):
+        for c in range(c0 - k, c0 + k + 1):
+            if grid.inside(c, r) and not grid.blocked[r * grid.w + c]:
+                continue
+            left, bottom = grid.x0 + c * grid.res, grid.y0 + r * grid.res
+            dx = max(left - x, 0.0, x - (left + grid.res))
+            dy = max(bottom - y, 0.0, y - (bottom + grid.res))
+            best = min(best, math.hypot(dx, dy))
+    return best
+
+
 def approach_point(grid, pose, max_d=2.0):
     """정차 자세에서 몸체 축 네 방향으로 나가 제자리 회전 반경(`TURN_RADIUS`)이 나오는 가장 가까운 점.
 
-    추종기는 마지막 구간(마지막 waypoint → 목표)에서 이동과 회전을 같이 한다(waypoint_follower.follow).
-    마지막 waypoint 를 이 점으로 두어 회전이 트인 곳에서 시작되게 한다. 없으면 None.
+    추종기는 마지막 구간(마지막 waypoint → 목표)에서 **이 점에서 먼저 제자리로 목표 yaw 를 맞추고**, 그 뒤 yaw 를
+    고정한 채 정차 자리로 옮긴다(fleet 의 nav2 final approach, waypoint_follower.follow 의 turn_first).
+    회전 여유는 막힌 칸 가장자리까지(`edge_clearance`) 잰다. 없으면 None.
     """
     x, y, yaw = pose
+    need = TURN_RADIUS + 0.02
     best = None
     for ax, ay in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         dx, dy = _rot(yaw, ax, ay)
         d = 0.3
         while d <= max_d:
             px, py = x + dx * d, y + dy * d
-            if grid.clearance(px, py) >= TURN_RADIUS + 0.02:
+            # 칸 중심 거리는 가장자리 거리보다 칸 하나(res) 넘게 짧지 않다. 먼저 싸게 거른다.
+            if grid.clearance(px, py) + grid.res >= need and edge_clearance(grid, px, py) >= need:
                 wide = segment_min_clearance(grid, (x, y), (px, py)) >= BODY_WIDTH / 2 + 0.01
                 if wide and (best is None or d < best[0]):
                     best = (d, (_round(px), _round(py)))

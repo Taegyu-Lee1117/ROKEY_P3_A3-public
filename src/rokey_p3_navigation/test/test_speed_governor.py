@@ -3,8 +3,15 @@
 재범 9/23: 넓은 복도에서 0.8–1.0 m/s, 장애물·문 근처에서만 0.5.
 값은 우리가 고른 것이다. 이 시험은 **규칙**이 뜻대로인지만 본다 — 실제 주행은 회차가 본다.
 """
+from pathlib import Path
+
+import pytest
+import yaml
 
 from rokey_p3_navigation import speed_governor as G
+
+PARAMS = yaml.safe_load(
+    (Path(__file__).resolve().parents[1] / "config" / "nav2_params.yaml").read_text(encoding="utf-8"))
 
 
 def grid(width, height, blocked=(), value=G.LETHAL):
@@ -59,7 +66,7 @@ def test_close_is_the_slow_percent_and_open_is_full_speed():
 
 def test_between_the_two_it_is_a_straight_line():
     middle = (G.NEAR_M + G.FAR_M) / 2.0
-    assert G.limit_percent(middle) == (G.SLOW_PERCENT + 100.0) / 2.0
+    assert G.limit_percent(middle) == pytest.approx((G.SLOW_PERCENT + 100.0) / 2.0)
 
 
 def test_not_knowing_means_slow():
@@ -68,8 +75,46 @@ def test_not_knowing_means_slow():
 
 
 def test_the_slow_percent_keeps_todays_speed_where_it_is_tight():
-    """최고 속도 1.0 m/s 의 50 % 는 지금 쓰던 0.5 m/s 다 — 가까운 곳은 안 빨라진다."""
-    assert G.SLOW_PERCENT / 100.0 * 1.0 == 0.5
+    """근접 속도는 최고 속도가 얼마든 잰 값 0.5 m/s 다 — 최고 속도를 올려도 가까운 곳은 안 빨라진다."""
+    assert G.SLOW_SPEED_MPS == 0.5
+    assert pytest.approx(0.5) == G.SLOW_PERCENT / 100.0 * G.MAX_SPEED_MPS
+    # 최고 속도를 올려도 근접 속도는 그대로여야 한다. 9/23 의 #526 이 이것을 어겼다(#547).
+    for maximum in (1.0, 1.5, 2.0):
+        assert G.slow_percent(0.5, maximum) / 100.0 * maximum == pytest.approx(0.5)
+
+
+def test_slow_percent_refuses_values_that_cannot_mean_anything():
+    for slow, maximum in ((0.5, 0.0), (0.0, 1.5), (2.0, 1.5), (-0.1, 1.5)):
+        with pytest.raises(ValueError):
+            G.slow_percent(slow, maximum)
+
+
+def test_the_params_file_and_the_node_agree_on_the_top_speed():
+    """`max_speed_mps` 가 `max_speed_xy` 와 어긋나면 기동 줄의 m/s 가 거짓이 된다 — 두 곳을 묶어 둔다."""
+    governor = PARAMS["speed_governor"]["ros__parameters"]
+    follow = PARAMS["controller_server"]["ros__parameters"]["FollowPath"]
+    assert governor["max_speed_mps"] == follow["max_speed_xy"] == follow["max_vel_x"]
+    assert governor["slow_speed_mps"] == G.SLOW_SPEED_MPS
+    # 최고 속도만 올리고 급가속은 하지 않는다(재범 9/23: 복도 1.5, 가속 1.0).
+    assert follow["acc_lim_x"] == follow["acc_lim_y"] == 1.0
+
+
+def test_the_silence_warning_names_what_is_missing():
+    """9/23 에는 원인을 추측으로 골랐다가 틀렸다. 다음 회차는 로그가 말하게 한다."""
+
+    class Qos:
+        reliability = "RELIABLE"
+        durability = "VOLATILE"
+
+    class Info:
+        node_name = "local_costmap"
+        node_namespace = "/amr_1"
+        qos_profile = Qos()
+
+    assert "발행자가 없다" in G.describe_publishers([])
+    said = G.describe_publishers([Info()])
+    assert "/amr_1/local_costmap" in said
+    assert "RELIABLE/VOLATILE" in said
 
 
 def test_far_must_be_beyond_near():
@@ -87,3 +132,89 @@ def test_the_first_value_is_always_sent_and_small_moves_are_not():
     assert not G.changed(100.0, 98.0)
     assert G.changed(100.0, 94.0)
     assert G.changed(50.0, 100.0)
+
+
+def test_the_threshold_is_an_occupancy_grid_value_not_an_internal_costmap_one():
+    """#610. `OccupancyGrid` 는 0–100 이다 — 253 을 문턱으로 두면 아무 칸도 안 걸려 늘 100 % 였다."""
+    assert G.LETHAL <= 100
+    # nav2 가 내보내는 실제 값들: 100 lethal, 99 inscribed, -1 unknown, 그 사이는 눌린 비용.
+    assert G.clearance(grid(11, 11, [(8, 5)], value=100), 11, 11, 0.05) is not None
+    assert G.clearance(grid(11, 11, [(8, 5)], value=98), 11, 11, 0.05) is None    # 눌린 비용은 안 막는다
+    assert G.clearance(grid(11, 11, [(8, 5)], value=-1), 11, 11, 0.05) is None    # 모르는 칸도 안 막는다
+
+
+def test_a_grid_that_is_not_an_occupancy_grid_is_called_out():
+    assert G.looks_like_internal_costmap([0, 99, 100, -1]) is False
+    assert G.looks_like_internal_costmap([0, 253, 254]) is True
+
+
+def test_the_inflation_band_is_not_the_wall():
+    """99 는 팽창 층의 "여기 오면 닿는다" 띠다. 그것까지 재면 벽 + 로봇 반지름을 재게 된다.
+
+    0819f80 회차가 그 자리였다: 폭 2.5 m 복도 한가운데서도 0.80 m 로 나와 `speed limit 50%` 29줄,
+    100 % 가 한 번도 없었다. 로봇 반지름은 `NEAR_M` 이 이미 품고 있으므로 두 번 세지 않는다.
+    """
+    assert G.LETHAL == 100
+    assert G.clearance(grid(11, 11, [(8, 5)], value=99), 11, 11, 0.05) is None
+    assert G.clearance(grid(11, 11, [(8, 5)], value=100), 11, 11, 0.05) is not None
+
+
+def window_with_wall(distance_m, width=100, height=100, resolution=0.05, value=100):
+    """5 × 5 m 지역 코스트맵 창. 로봇(가운데)에서 +x 로 `distance_m` 떨어진 곳에 세로 벽 하나."""
+    cells = [0] * (width * height)
+    column = int(round((width - 1) / 2.0 + distance_m / resolution))
+    for row in range(height):
+        cells[row * width + column] = value
+    return cells, width, height, resolution
+
+
+def test_more_room_is_never_slower():
+    """138cbac 회차의 결함. 벽 2.2 m 면 50 %, 1.2 m 면 64 % 였다 — 넓을수록 느렸다.
+
+    far 안에서만 찾고 못 찾으면 '모름' 으로 돌려준 탓이다. 여유가 늘면 제한은 줄지 않아야 한다.
+    """
+    previous = None
+    for distance in (0.8, 1.0, 1.2, 1.5, 1.79, 1.9, 2.2):
+        free, _kind = G.free_space(*window_with_wall(distance), far=G.FAR_M)
+        percent = G.limit_percent(free)
+        if previous is not None:
+            assert percent >= previous, (distance, percent, previous)
+        previous = percent
+    assert previous == 100.0
+
+
+def test_a_wall_beyond_far_reads_as_open_not_unknown():
+    free, kind = G.free_space(*window_with_wall(2.2), far=G.FAR_M)
+    assert kind == G.OPEN
+    assert free == G.FAR_M
+    assert G.limit_percent(free) == 100.0
+
+
+def test_a_wall_inside_far_is_measured():
+    free, kind = G.free_space(*window_with_wall(1.2), far=G.FAR_M)
+    assert kind == G.MEASURED
+    assert abs(free - 1.2) < 0.06
+
+
+def test_an_empty_window_stays_blind_and_slow():
+    """장애물 층이 눈을 감으면 창이 통째로 빈다(9/23 스캔 토픽). 그걸 넓다고 읽으면 최고 속도가 된다."""
+    cells = [0] * (100 * 100)
+    free, kind = G.free_space(cells, 100, 100, 0.05, far=G.FAR_M)
+    assert kind == G.BLIND
+    assert free is None
+    assert G.limit_percent(free) == G.SLOW_PERCENT
+
+
+def test_unknown_cells_are_not_evidence_of_sight():
+    """-1(모르는 칸)만 있는 창도 눈을 감은 것이다. 모르는 칸은 벽이 아니다."""
+    cells = [G.UNKNOWN] * (100 * 100)
+    assert G.free_space(cells, 100, 100, 0.05, far=G.FAR_M) == (None, G.BLIND)
+
+
+def test_a_broken_grid_is_never_read_as_open():
+    """깨진 격자는 모름이다. 전에는 data 가 짧아도·해상도가 0 이어도 장애물 값 하나로 OPEN(100 %)이 됐다(커서 #631)."""
+    short = [0] * 50 + [100] * 50                              # 100 × 100 이라면서 100 칸뿐
+    assert G.free_space(short, 100, 100, 0.05) == (None, G.BLIND)
+    assert G.free_space([100] * 10000, 100, 100, 0.0) == (None, G.BLIND)
+    assert G.free_space([100] * 10000, 0, 100, 0.05) == (None, G.BLIND)
+    assert G.limit_percent(G.free_space(short, 100, 100, 0.05)[0]) == G.SLOW_PERCENT

@@ -1,4 +1,4 @@
-"""Make one QR texture PNG per order id (pouches) and per canister/module id (shelf) (system Python, not Isaac).
+"""Make one QR texture PNG per order id (pouches), patient id (pt-, bedside plates) and canister/module id (shelf).
 
     python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrator/config/order_pool.yaml \
         --out sim/outputs/qr
@@ -31,6 +31,14 @@ def build_parser():
     parser.add_argument("--pixels", type=int, default=512, help="output image side, px")
     parser.add_argument("--border", type=int, default=4, help="quiet zone in modules")
     return parser
+
+
+PATIENT_LINE = re.compile(r"\bpatient_id:\s*['\"]?([A-Za-z0-9_-]+)")
+
+
+def patient_ids(text):
+    """주문 풀의 환자 ID → `pt-<ID>`(계약 7절 환자 인식표). 병원 협탁 인식표 판(시각 소품)에 쓴다."""
+    return {f"pt-{match.group(1)}" for match in PATIENT_LINE.finditer(text)}
 
 
 CATALOG_LINE = re.compile(r"(?:container_id|module_id):\s*['\"]?((?:cn|md)-[0-9]{4})")
@@ -74,7 +82,8 @@ def main(argv=None):
     args = build_parser().parse_args(argv)
     ids = set()
     if args.order_pool:
-        ids |= pouch.order_ids_from_pool_text(Path(args.order_pool).read_text())
+        text = Path(args.order_pool).read_text()
+        ids |= pouch.order_ids_from_pool_text(text) | patient_ids(text)
     if args.catalog:
         ids |= catalog_ids(Path(args.catalog).read_text())
     ids = sorted(ids)

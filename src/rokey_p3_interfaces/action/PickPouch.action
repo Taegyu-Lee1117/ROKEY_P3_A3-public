@@ -4,6 +4,8 @@ uint8 source
 uint8 SOURCE_BELT=0
 uint8 SOURCE_DECK=1
 int32 target_slot            # deck slot index; -1 means cabinet
+string zone_id               # cabinet placement: which bed. Empty = the arm's cabinet_frame
+                             # parameter (contract v1 section 10.1). Ignored when target_slot >= 0.
 ---
 bool success
 string outcome               # one of: ok, not_detected, qr_mismatch, grasp_failed, dropped,

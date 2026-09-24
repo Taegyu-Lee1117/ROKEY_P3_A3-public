@@ -137,10 +137,13 @@ case "$1 $2" in
 esac
 """
 FAKE_TMUX = """#!/usr/bin/env bash
-# 가짜 tmux — 세션은 하나도 없고, new-session 은 명령을 띄우지 않고 기록만 한다.
+# 가짜 tmux — 세션은 하나도 없고, new-session 은 기록만 한다. send-keys 로 받은 줄은 그 자리에서 돌린다 —
+# 안 돌리면 start_role 이 '[demo_v2] started' 를 10 s 기다려(부하 때 run() 의 30 s 시한에 닿았다, 시뮬통합 9/24).
+# 명령은 가짜 ros2 라 곧 끝나고, 로그에 exit= 가 남아 wait_line 이 바로 멈춘다.
 case "$1" in
   has-session) exit 1 ;;
   new-session) echo "$*" >> "$FAKE_DIR/tmux.log" ;;
+  send-keys) [[ ${5:-} == Enter ]] && eval "$4" >/dev/null 2>&1 ;;
 esac
 exit 0
 """
@@ -227,7 +230,8 @@ class TwoMasterTests(unittest.TestCase):
         self.assertIn('/clock 공유 확인: 발행자 1', out.stdout)
         self.assertIn('-arm', started)
         self.assertNotIn('-stage', started, '스테이지는 다른 PC 다')
-        self.assertIn('up 중단(arm)', out.stdout)          # 가짜 tmux 라 팔 준비 줄은 안 온다
+        self.assertIn('arm 이 준비 전에 끝났다', out.stdout)   # 가짜 ros2 라 팔이 곧 끝난다 — 10 s 기다리지 않는다
+        self.assertIn('up 중단(arm)', out.stdout)
 
     def test_peer_checks_stop_on_a_profile_without_both_addresses(self):
         with tempfile.TemporaryDirectory() as root:
@@ -545,12 +549,15 @@ class HospitalProfileTests(unittest.TestCase):
         self.assertIn('make_qr_textures.py', self.lines(off)['stage'])
         self.assertNotIn('use_pouch_detector', self.lines(off)['stack'])
 
-    def test_hospital_defaults_to_the_camera_arm_params(self):
-        """병원은 그리퍼+D455 가 늘 붙는다. 팔 params 를 안 주면 저장소의 카메라 판(흡착점·관측)을 쓴다."""
+    def test_hospital_arm_params_follow_the_pouch_source(self):
+        """병원은 그리퍼+D455 가 늘 붙는다. 팔 params 를 안 주면 저장소 파일을 쓰되, 봉투를 카메라로 찾을 때만
+        camera 판이고 참값 센서(기본, v0)면 gripper 판(흡착점 같고 pouch_source 만 sim)이다 — 마클1 회차2 검출 0건."""
         env = {key: value for key, value in self.ENV.items() if key != 'P3_UR5_ARM_PARAMS'}
         shown = run('env', env=env).stdout
-        self.assertIn('config/ur5_arm.amr-combined.camera.yaml', shown)
+        self.assertIn('config/ur5_arm.amr-combined.gripper.yaml', shown)
         self.assertIn('P3_CAMERA_POUCHES    0', shown)          # v0: 참값 센서 집기가 기본
+        shown = run('env', env={**env, 'P3_CAMERA_POUCHES': '1'}).stdout
+        self.assertIn('config/ur5_arm.amr-combined.camera.yaml', shown)
 
     def test_commands_for_the_hospital_run(self):
         with tempfile.TemporaryDirectory() as repo:

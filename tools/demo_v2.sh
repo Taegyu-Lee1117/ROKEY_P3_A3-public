@@ -44,6 +44,7 @@
 #   P3_HOSPITAL_SCENE   hospital 만. 병원 씬(기본: $P3_REPO/sim/scenes/hospital_navigationv1.usda)
 #   P3_HOSPITAL_MAP     hospital 만. Nav2 지도(기본: $P3_REPO/src/rokey_p3_navigation/config/maps/hospital.yaml)
 #   P3_AMR_START        hospital 만. AMR 출발 자리 "X Y"(기본 "-8.238 4.169" = zones.hospital.yaml 의 dock_1)
+#   P3_AMR_COUNT        hospital 만. 합본 AMR 대수(1-4, 기본 1). 부하 측정용이고 배송은 첫 대만 한다
 #   P3_BELT_TIMEOUT_S   hospital 만. 오케스트레이터 belt_timeout_s(기본 60. 병원 컨베이어 운반 34.58 s 를 잼, #240)
 #   P3_AMR_COMBINED     AMR 합본(ridgeback_ur5.usd) 경로. 주면 그 구성으로 띄운다. 비우면 받침대 UR5.
 #                       **hospital 에서 필수**(롤러 끝에서 합본 팔이 집는다)
@@ -121,7 +122,8 @@ if [[ $P3_WORLD == hospital ]]; then
   P3_HOSPITAL_MAP=${P3_HOSPITAL_MAP:-$P3_REPO/src/rokey_p3_navigation/config/maps/hospital.yaml}
   P3_AMR_START=${P3_AMR_START:--8.238 4.169}
   P3_BELT_TIMEOUT_S=${P3_BELT_TIMEOUT_S:-60}
-P3_DISPENSE_TIMEOUT_S=${P3_DISPENSE_TIMEOUT_S:-10}   # hospital 만. 어댑터가 Isaac Dispense 응답을 기다리는 시한(s, wall)
+  P3_AMR_COUNT=${P3_AMR_COUNT:-1}   # hospital 만. 합본 AMR 대수(1-4, 부하 측정용)
+  P3_DISPENSE_TIMEOUT_S=${P3_DISPENSE_TIMEOUT_S:-10}   # hospital 만. 어댑터가 Isaac Dispense 응답 시한(s, wall)
 fi
 P3_ORDER_POOL=${P3_ORDER_POOL:-$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml}
 if [[ $P3_WORLD == emptyworld ]]; then
@@ -130,9 +132,15 @@ else
   P3_ZONES=${P3_ZONES:-$P3_REPO/src/rokey_p3_description/config/zones.yaml}
 fi
 P3_ROUTES=${P3_ROUTES:-$P3_REPO/src/rokey_p3_description/config/routes.emptyworld.yaml}
-# 병원은 흡착 그리퍼+D455 가 늘 붙는다. 팔 params 를 안 주면 그 구성의 저장소 파일(흡착점·카메라 관측)을 쓴다.
+# 병원은 흡착 그리퍼+D455 가 늘 붙는다. 팔 params 를 안 주면 그 구성의 저장소 파일을 쓴다 — 봉투를 카메라로 찾으면
+# camera 파일, 참값 센서면 gripper 파일(흡착점 0.1555 는 같고 pouch_source 만 sim). 마클1 회차2(232931c)에서
+# P3_CAMERA_POUCHES=0 인데 camera 파일이 잡혀 A1 검출 0건이었다.
 if [[ $P3_WORLD == hospital ]]; then
-  P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-$P3_REPO/src/rokey_p3_manipulation/config/ur5_arm.amr-combined.camera.yaml}
+  if [[ ${P3_CAMERA_POUCHES:-0} == 1 ]]; then
+    P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-$P3_REPO/src/rokey_p3_manipulation/config/ur5_arm.amr-combined.camera.yaml}
+  else
+    P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-$P3_REPO/src/rokey_p3_manipulation/config/ur5_arm.amr-combined.gripper.yaml}
+  fi
 else
   P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-}
 fi
@@ -293,12 +301,15 @@ stage_cmd() {
     printf ' --preset hospital --workcell-layout %q' "$P3_WORKCELL_LAYOUT"
     printf ' --base-usd %q --amr-start %s --amr %s %q --amr-lidar --zones-file %q' \
       "$P3_HOSPITAL_SCENE" "$P3_AMR_START" "$P3_AMR_COMBINED_ARG" "$P3_AMR_COMBINED" "$P3_ZONES"
+    [[ $P3_AMR_COUNT == 1 ]] || printf ' --amr-count %q' "$P3_AMR_COUNT"
     [[ $P3_POUCH_AT_END == 1 ]] && printf ' --pouch-at-end'
     [[ $P3_SIM_SENSORS == 1 ]] && printf ' --sim-sensors'
     # 합본 손목에 흡착 그리퍼+D455 를 늘 붙인다(재범 9/23). 흡착점이 자산 값(0.1555 m)이 된다.
     printf ' --amr-hand-camera --camera-resolution %s' "$P3_CAMERA_RESOLUTION"
     # 봉투 ord- QR 은 병원 기본이다(재범 9/23: 화면에 봉투 QR 이 없었다). 카메라 모드와 무관하게 붙인다.
     printf ' --qr-dir %q' "$P3_QR_DIR"
+    # 협탁 환자 인식표 판(시각 소품, 작전 9/23). 인증은 참값 센서 그대로다. pt- QR 은 주문 풀에서 만든다.
+    printf ' --patient-plates'
   elif [[ $P3_WORLD == emptyworld ]]; then
     # preset 이 full_loop·ur5 와 stand-in 0 을 같이 켠다(#244 거부에 안 걸린다). --amr 은 preset 에 없다.
     # --sim-sensors 는 K4·K5 참값 센서다(--amr 과 --order-pool 을 요구한다. 시뮬 9/21).
@@ -401,6 +412,8 @@ stack_cmd() {
     printf '%s && ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=true' "$(ros_env)"
   fi
   [[ $P3_CONTAINER_QR == 1 ]] && printf ' use_m0609_detector:=true pharmacy_db:=true'
+  # 약통 QR 을 읽은 순간 손 카메라 한 장(발표 PiP, 작전 9/23). 로그 옆 <기동시각>-qr-reads/ 에 남는다.
+  [[ $P3_CONTAINER_QR == 1 ]] && printf ' m0609_save_reads_dir:=%q' "$P3_LOG_DIR/${STAMP:-unknown}-qr-reads"
   printf ' publish_clock:=false emulate_m0609:=false use_stub_m0609:=false dispenser_file:=%q order_pool_file:=%q run_host:=%q' \
     "$P3_DISPENSER_FILE" "$P3_ORDER_POOL" "$P3_RUN_HOST"
 }
@@ -845,7 +858,8 @@ cmd_env() {
     printf '%-20s %s\n' "$name" "${!name:-(없음)}"
   done
   if [[ $P3_WORLD == hospital ]]; then   # 다른 월드의 env 출력은 그대로 둔다
-    for name in P3_HOSPITAL_SCENE P3_HOSPITAL_MAP P3_AMR_START P3_BELT_TIMEOUT_S P3_WORKCELL_LAYOUT P3_POUCH_AT_END; do
+    for name in P3_HOSPITAL_SCENE P3_HOSPITAL_MAP P3_AMR_START P3_BELT_TIMEOUT_S P3_AMR_COUNT \
+        P3_WORKCELL_LAYOUT P3_POUCH_AT_END; do
       printf '%-20s %s\n' "$name" "${!name:-(없음)}"
     done
   fi

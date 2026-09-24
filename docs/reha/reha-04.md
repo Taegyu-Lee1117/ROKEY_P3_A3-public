@@ -14,7 +14,7 @@
 | 인자 | 합본 **N=2** — `amr_1` 배송, `amr_2` dock 대기. 그 밖은 보고되지 않았다 |
 | 주문 · 침상 | 보고되지 않았다(원문에 침상 이름 없음) |
 | rtf · loop_hz · stall | **0.429** · 25.51 · 1 |
-| 녹화 · 클립 sha256 | 보고되지 않았다 |
+| 녹화 · 클립 sha256 | `m2-hf-full-4d01333-amr2/clip-1.mkv` 85,899,676 B · sha256 `41c42289f1b8e8d6…`(#240 [5798100488](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5798100488)) |
 | 결과 | **5/5 다. DELIVERED 를 처음 포착했다. touch 는 0 이다** |
 
 ## 다섯 장면 도달표
@@ -31,15 +31,15 @@
 
 | 확인할 것 | 기준 | 결과 | 판정 단계 |
 | --- | --- | --- | --- |
-| 다섯 장면 | 5/5 | 5/5 | L3 관측 |
-| 주문 종료 상태 | `/orders/status` 최종 = DELIVERED | **state 2(DELIVERED)** — 리하 회차에서 이 줄을 처음 받았다 | L3 관측 |
-| AMR touch | /Amr/ touch 0 | 0 | L3 관측 |
-| 촬영 2대 판정(재범 9/23: rtf ≥ 0.35 · touch 0 · DELIVERED) | 셋 다 | **충족** — rtf 0.429 · touch 0 · DELIVERED | L3 관측 |
+| 다섯 장면 | 5/5 | 5/5 | 계약 합격 |
+| 주문 종료 상태 | `/orders/status` 최종 = DELIVERED | **state 2(DELIVERED)** — 리하 회차에서 이 줄을 처음 받았다 | 계약 합격 |
+| AMR touch | /Amr/ touch 0 | 0 | 계약 합격 |
+| 촬영 2대 판정(재범 9/23: rtf ≥ 0.35 · touch 0 · DELIVERED) | 셋 다 | **충족** — rtf 0.429 · touch 0 · DELIVERED | 계약 합격 |
 | 감속기 | 100 % 로 전환되는 줄 | **미충족** — 아래 | L3 관측(불통과) |
 
 **촬영 2대 판정(rtf ≥ 0.35·touch 0·DELIVERED)을 이 회차가 충족한다.** 촬영은 합본 2대로 간다([촬영 계획](../presentation/hospital-demo-shotlist.md) 2-1).
 
-계약 합격 칸(v0 판정선 전부: 5/5 · DELIVERED · AMR touch 0 · 창 모드 녹화) 가운데 녹화만 원문에 없다. 녹화가 확인되면 계약 합격으로 올린다.
+**계약 합격**: v0 판정선 넷(5/5 · DELIVERED · AMR touch 0 · 창 모드 녹화)이 모두 원문에 있다 — 녹화는 #240 5798100488 에 뒤늦게 왔다(`clip-1.mkv`). 리하 회차 가운데 계약 합격에 닿은 첫 회차 가운데 하나다.
 
 ## 감속기 `여유 모름` — 관측과 해석을 나눈다
 

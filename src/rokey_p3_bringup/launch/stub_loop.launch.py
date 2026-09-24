@@ -240,6 +240,9 @@ def generate_launch_description():
         description='M0609 손 카메라의 QR 판독(pouch_detector, robot_id=m0609, detector=none). '
                     '/m0609/hand_camera/tag_reads 를 낸다(보충 전 약통 확인, QR·DB·카메라 계약 2.3)'))
     arguments.append(DeclareLaunchArgument(
+        'm0609_save_reads_dir', default_value='',
+        description='m0609_detector 가 약통 QR 을 읽은 순간 영상 한 장을 남길 디렉토리(발표 PiP). 비우면 안 남긴다'))
+    arguments.append(DeclareLaunchArgument(
         'pharmacy_db', default_value='false',
         description='orchestrator 가 약 DB 를 열고 /orchestrator/check_container 를 낸다(계약 2.3)'))
     arguments.append(DeclareLaunchArgument(
@@ -354,6 +357,8 @@ def generate_launch_description():
                                                     value_type=float)}],
              output='screen', condition=IfCondition(LaunchConfiguration('use_pouch_detector'))),
         Node(package='rokey_p3_perception', executable='pouch_detector', name='m0609_detector',
-             parameters=sim_time + [{'robot_id': 'm0609', 'detector': 'none', 'pouch_from_qr': False}],
+             parameters=sim_time + [{'robot_id': 'm0609', 'detector': 'none', 'pouch_from_qr': False,
+                                     'save_reads_dir': ParameterValue(LaunchConfiguration('m0609_save_reads_dir'),
+                                                                      value_type=str)}],
              output='screen', condition=IfCondition(LaunchConfiguration('use_m0609_detector'))),
     ])
