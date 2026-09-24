@@ -62,9 +62,16 @@ function stageInfo(t, snap) {
     if (refillNow && t) sawRefill.add(t.requestId);
     return { step: g.index === null ? -1 : g.index, refillNow, refillIds: g.refillItemIds, server: true };
   }
+  // 서버 규칙(§1.7)을 따라 한다: 출발 전(조제까지)에 **이 트립의 약** 이 멈췄을 때만 보충이다.
+  // 트립 약을 모르면 보충으로 짐작하지 않는다. 다른 약의 보충은 이 트립의 단계가 아니다(실물 점검 3번 9/23).
   const d = snap.dispenser;
-  const refillNow = !!(d && (d.paused || d.refilling));
-  return { step: t ? filmStep(t) : -1, refillNow, refillIds: d ? (d.refilling ? d.refillingItemIds : d.pausedItemIds) : [], server: false };
+  const step = t ? filmStep(t) : -1;
+  const ids = d ? (d.refilling ? d.refillingItemIds : d.pausedItemIds) : [];
+  const mine = new Set(t ? t.orders.map((o) => o.itemId).filter(Boolean) : []);
+  const hit = ids.filter((id) => mine.has(id));
+  const refillNow = !!(d && (d.paused || d.refilling)) && step >= 0 && step <= 2 && hit.length > 0;
+  if (refillNow) sawRefill.add(t.requestId);
+  return { step: refillNow ? 1 : step, refillNow, refillIds: hit, server: false };
 }
 
 function nurseStep(trip) {
@@ -212,10 +219,16 @@ function renderBanner(snap, up) {
     text = '시스템을 다시 준비하는 중입니다. 잠시 기다려 주세요.';
   } else if (snap && !snap.acceptingRequests) {
     text = `곧 새 요청을 받습니다${acceptWaitSuffix(snap)}.`;
-  } else if (snap && snap.dispenser && (snap.dispenser.paused || snap.dispenser.refilling)) {
+  } else if (!FILM && snap && snap.dispenser && (snap.dispenser.paused || snap.dispenser.refilling)) {
+    // 조제기 전체 상태다 — 지금 트립의 약과 상관없다. 그래서 촬영 화면에서는 띄우지 않는다(배너의 단계·보충 칸이
+    // 서버 stage 로 "이 트립 약의 보충" 만 말한다, 실물 점검 9절 3번 9/23).
+    // 보충이 끝났는데(REFILL_DONE) 조제기가 아직 재개를 안 알린 구간이 있다(실물 약 8–14 s). 그때는 "보충 중" 이 아니다.
     const d = snap.dispenser;
     const ids = d.refilling ? d.refillingItemIds : d.pausedItemIds;
-    text = `약 보충 중${ids.length ? ` — ${ids.join(', ')}` : ''}. 이 약이 든 요청은 보충이 끝난 뒤에 보낼 수 있습니다.`;
+    const what = ids.length ? ` — ${ids.join(', ')}` : '';
+    text = d.refilling
+      ? `약 보충 중${what}. 이 약이 든 요청은 보충이 끝난 뒤에 보낼 수 있습니다.`
+      : `조제기 재개 대기${what}. 보충은 끝났고 곧 다시 조제합니다.`;
     tone = 'warn';
   }
   b.hidden = !text;
@@ -297,7 +310,10 @@ function filmBanner(snap) {
     } else {
       big = '대기'; tone = 'idle'; sub = '새 요청을 기다립니다';
     }
-    if (refilling && !finishedTrip) { big = '약 보충 중'; tone = 'refill'; sub = refillIds.join(', ') || sub; }
+    // 트립 밖에서 조제기가 멈춰 있으면 크게 적는다. 보충이 끝나고 재개만 기다리는 동안은 "보충 중" 이라 쓰지 않는다.
+    if (refilling && !finishedTrip) {
+      big = d && d.refilling ? '약 보충 중' : '조제기 재개 대기'; tone = 'refill'; sub = refillIds.join(', ') || sub;
+    }
     return el('div', { class: `f-banner is-${tone}` }, [
       el('div', { class: 'f-big', text: big }),
       el('div', { class: 'f-sub', text: sub }),
