@@ -179,7 +179,7 @@ GitHub 미리보기는 5열 표를 세로로 접는다. 상태마다 제목과 `
 | reset_wait | `ok` → `ReloadStores`, `RESET_DONE`, `IDLE`. `ok` 가 아닌 응답(false·예외·`failed`) 또는 상한 `reset_timeout_s`(30 s) 초과 → failed. 이 barrier 의 token 이 아닌 응답은 버린다. 서버가 안 보이는 동안 노드는 호출을 잡고 있다가 `reset_timeout_s`(30 s)에 `failed` 를 넣는다. FSM 상한과 같은 tick 이라 실패는 한 번이다(#84) |
 | failed | 종착. `Note`(error)를 한 번 내고 노드가 10 s 마다 다시 로그를 남긴다. `Deliver` 거부, `RESET_DONE` 없음, 자동 재시도 없음, 재고는 되돌리지 않는다. 새 `reset` 입력은 새 epoch 로 새 barrier 를 시작한다 |
 
-트립 제한 시간(`trip_limit_s`, 기본 600 s sim — 9/24 기준 기동 경로 어디도 넘기지 않아 늘 이 값이다. 계약 7절 ①. 도구의 wall 대기 한도 ②와 다르다)이 `IDLE`·`RESETTING` 이 아닌 어느 상태에서든 넘으면 종료 안 된 주문을 `TIMEOUT`(reason `trip_limit`)으로 닫고 `RETURNING` 으로 간다. `RETURNING` 중이면 그대로 둔다.
+트립 제한 시간(`trip_limit_s`, 기본 600 s sim — 9/24 기준 기동 경로 어디도 넘기지 않아 늘 이 값이다. **재범 결정 9/24: 600 s sim 유지.** 계약 7절 ①. 도구의 wall 대기 한도 ②와 다르고 그것으로 대체하지 않는다)이 `IDLE`·`RESETTING` 이 아닌 어느 상태에서든 넘으면 종료 안 된 주문을 `TIMEOUT`(reason `trip_limit`)으로 닫고 `RETURNING` 으로 간다. `RETURNING` 중이면 그대로 둔다.
 진행 중인 goal 은 `Cancel` 하고, 그 goal 이 종결되거나 10 s wall 이 지난 뒤에 복귀 goal 을 보낸다.
 
 `pharmacy_only`(조제실 구간만, #57) 한 바퀴의 이벤트는 `REQUEST_ACCEPTED → AMR_DOCKED_LOAD → DISPENSED → POUCH_AT_END → PICK_ATTEMPT → POUCH_PICKED

@@ -667,8 +667,8 @@ N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19]
 | cancel 종결 대기(wall) | cancel 한 goal 은 종결(결과·거부)을 최대 10 s(`cancel_wait_s`) 기다린다. 트립에서는 그동안 대체 goal·`Dispense` 를 보내지 않는다. 리셋에서는 drain(6절 1)이다. 보충은 종결 뒤에 재시도한다 |
 | 벨트 | `Dispense` 뒤 `belt_timeout_s`(기본 20 s sim) 안에 `at_end` 가 안 오면 배출 실패. 주문 `ABORT`, 벨트는 리셋 대상. 병원 기동은 `P3_BELT_TIMEOUT_S` 기본 60 s 를 넘긴다(컨베이어 운반 34.58 s 실측 — 커밋 `8b7ccb8`, main 에는 PR #577 머지 `a2c8dc7` 로 들어옴, #240 회차 ID 미확인) |
 | 재시도 | `PickPouch` 1회(같은 goal 다시). `Dispense` `accepted=false` 면 2 s 뒤 재호출, 호출은 총 3회(코드 `TripConfig.dispense_max_calls`). 3회째도 거부면 그 주문 `ABORT`(reason = 거부 message, 예 `pool_exhausted` — 50b658a · #240 5802751527). `GoToZone` 거부는 5 s 뒤 1회(출발·복귀, [5절](#5-인터락)). `arrived=false`·타임아웃은 재시도 없음(Nav2 recovery 에 맡긴다). `ScanTag` 1회. `Refill` 실패는 `refill_retry_delay_s`(5 s sim) 뒤 최대 `refill_max_attempts`(3)번 |
-| 트립 제한 시간 ① FSM(sim) | orchestrator 파라미터 `trip_limit_s`(`TripConfig`), 기본 **600 s sim**. 기산점: 트립 수락 순간의 sim 시각(`started_s`, `REQUEST_ACCEPTED` 를 내는 같은 호출에서 정한다). 만료 효과: `IDLE`·`RESETTING`·`RETURNING` 이 아니면 남은 주문 `TIMEOUT`(reason `trip_limit`), 진행 중 goal cancel, 종결 뒤(최대 10 s wall) 복귀 goal. **실행 설정값(관측, 9/24 main 66450ae 코드 읽기)**: 어떤 기동 경로(`tools/demo_v2.sh`, `stub_loop.launch.py`)도 이 파라미터를 넘기지 않고 protocol 파일에도 값이 없다 — 지금까지 회차는 전부 기본값 600 s sim 이다. 값·판정 방식을 바꾸는 것은 별도 결정·계약·구현 검증이다(이 절은 코드를 바꾸지 않는다) |
-| 관측 대기 한도 ② 도구(wall) | `tools/hospital_orders.py --trip-timeout`, 기본 900 s **wall** × 정거장 수(병실 묶음은 침상 수, 1인·긴급 1). 기산점: 앞 요청이 끝나고 도구가 그 요청을 보내기 시작한 순간(기다리면 풀리는 거부의 재시도 시간도 이 안에 든다). 만료 효과: **도구만 멈춘다** — 남은 요청을 보내지 않고 그때까지를 판정 로그에 남긴다(`stopped`·`stopped_at`). 오케스트레이터 트립은 건드리지 않는다. ②는 ①을 대체하지 않는다. 현장 값은 회차의 도구 명령에서 본다: 골든 138cbac(#240 5798100488·5798652432 가 이 골든의 회차 댓글이다. 10건 1회차 원문 댓글 ID 는 미확인), 도구 8df3513 은 1인 기준 900 s 에 병실 묶음이 걸렸고, 50b658a · #240 5802751527 · b40e133 · #240 5804528593 은 b1f018b(× 정거장 수) |
+| 트립 제한 시간 ① FSM(sim) | **재범 결정(9/24): 600 s sim 유지.** orchestrator 파라미터 `trip_limit_s`(`TripConfig`), 기본 **600 s sim**. 기산점: 트립 수락 순간의 sim 시각(`started_s`, `REQUEST_ACCEPTED` 를 내는 같은 호출에서 정한다). 만료 효과: `IDLE`·`RESETTING`·`RETURNING` 이 아니면 남은 주문 `TIMEOUT`(reason `trip_limit`), 진행 중 goal cancel, 종결 뒤(최대 10 s wall) 복귀 goal. **실행 설정값(관측, 9/24 main 66450ae 코드 읽기)**: 어떤 기동 경로(`tools/demo_v2.sh`, `stub_loop.launch.py`)도 이 파라미터를 넘기지 않고 protocol 파일에도 값이 없다 — 지금까지 회차는 전부 기본값 600 s sim 이다. 값·판정 방식을 바꾸는 것은 별도 결정·계약·구현 검증이다(이 절은 코드를 바꾸지 않는다) |
+| 관측 대기 한도 ② 도구(wall) | `tools/hospital_orders.py --trip-timeout`, 기본 900 s **wall** × 정거장 수(병실 묶음은 침상 수, 1인·긴급 1). 기산점: 앞 요청이 끝나고 도구가 그 요청을 보내기 시작한 순간(기다리면 풀리는 거부의 재시도 시간도 이 안에 든다). 만료 효과: **도구만 멈춘다** — 남은 요청을 보내지 않고 그때까지를 판정 로그에 남긴다(`stopped`·`stopped_at`). 오케스트레이터 트립은 건드리지 않는다. ②는 ①을 대체하지 않는다(재범 결정 9/24: 두 시계를 구분하고 ②는 대체가 아니다). 현장 값은 회차의 도구 명령에서 본다: 골든 138cbac(#240 5798100488·5798652432 가 이 골든의 회차 댓글이다. 10건 1회차 원문 댓글 ID 는 미확인), 도구 8df3513 은 1인 기준 900 s 에 병실 묶음이 걸렸고, 50b658a · #240 5802751527 · b40e133 · #240 5804528593 은 b1f018b(× 정거장 수) |
 | 중복·늦은 결과 | goal·서비스 호출마다 token(epoch, owner, seq)을 붙인다. 지금 기다리는 token 이 아닌 수락·결과·피드백은 같은 epoch 안이어도 버린다. 이전 epoch 의 결과는 버리되 리셋 drain 의 종결 확인에는 쓴다. 액션 결과는 wrapper status 를 payload 보다 먼저 본다(CANCELED 는 canceled, SUCCEEDED 가 아니면 성공으로 읽지 않는다) |
 
 실패 조건이 어느 종료 상태로 가는지의 v1 기본값은 [ADR 0001](../adr/0001-orchestrator-trip-fsm.md)에 있고, 전체 표는 9/22 예외 문서가 확정한다.
@@ -835,10 +835,11 @@ A1 은 이 절의 보강 묶음 이름이다.
   - arm 이 새 값을 내는 변경과 orchestrator 의 처리는 **같은 PR 에서** 켠다.
   - `placement_unconfirmed` 의 종료 처리 **(제안·미확정)**.
 
-### 11.5 이벤트 이름 **(제안·미확정)**
+### 11.5 이벤트 이름 **(재범 결정 9/24: 관측 이벤트만, v2 뒤로 보류)**
 
 isaac: `POUCH_LOST`(추적 소실·벨트 밖 이탈), `BELT_AT_END_TIMEOUT`(종단 도착 시한 초과).
-사유별로 이름을 나눈다(`detail` 은 판정에 쓰지 않는다). 확정 뒤 SIM 구현과 adapter 의 Isaac 이벤트 허용 목록을 같은 PR 에서 바꾼다. 그 전에는 내지 않는다.
+사유별로 이름을 나눈다(`detail` 은 판정에 쓰지 않는다). **재범 결정(9/24)**: 두 이름은 **관측 이벤트로만** 둔다 — FSM 판정과 종료 상태를
+바꾸지 않는다. 구현(SIM 과 adapter 의 Isaac 이벤트 허용 목록을 같은 PR 에서)은 **v2 뒤로 보류**한다. 그 전에는 내지 않는다.
 
 ### 11.6 병행 관측 토픽
 
