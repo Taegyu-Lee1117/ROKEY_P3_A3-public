@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 STANDALONE = ROOT / "sim" / "standalone"
 sys.path.insert(0, str(STANDALONE))
 
-from p3sim import belt, hospital_nav, hospital_zones, layout_v2, truth_sensors, views  # noqa: E402
+from p3sim import belt, hospital_nav, hospital_zones, layout_v2, pouch, truth_sensors, views  # noqa: E402
 from p3sim import hospital_conveyor as hconv  # noqa: E402
 
 SCENE = ROOT / "sim" / "scenes" / "hospital_navigationv1.usda"
@@ -134,6 +134,28 @@ class PresetArgumentTests(unittest.TestCase):
         self.assertTrue(any("--no-room" in p for p in STAGE.validate(args)))
         args = STAGE.parse_args(["--preset", "hospital-full", *SITE, "--scene", "v1"])
         self.assertTrue(any("--scene v2" in p for p in STAGE.validate(args)))
+
+
+class HospitalPouchPoolTests(unittest.TestCase):
+    """9/24 10건(50b658a): 풀 8 에 주문 10 — ord-0009·0010 배출이 pool_exhausted 로 거부됐다."""
+
+    def setUp(self):
+        self.args = STAGE.parse_args(["--preset", "hospital", *SITE])
+        text = (ROOT / "src" / "rokey_p3_orchestrator" / "config" / "order_pool.hospital.yaml").read_text()
+        self.orders = sorted(set(re.findall(r"order_id:\s*(ord-[0-9]{4})", text)))
+
+    def test_every_hospital_order_has_its_own_labelled_pouch(self):
+        self.assertEqual(10, len(self.orders))
+        labels = pouch.pool_labels(self.orders, self.args.pouch_pool)
+        self.assertEqual(set(self.orders), set(labels))
+        self.assertGreaterEqual(self.args.pouch_pool, len(self.orders) + 2)   # 여벌 2(보류·재시도)
+
+    def test_parking_row_is_free_on_the_hospital_map(self):
+        grid = hospital_nav.load_map()
+        for i in range(self.args.pouch_pool):
+            x, y = self.args.parking_origin[0], self.args.parking_origin[1] + 0.15 * i
+            self.assertFalse(grid.is_blocked(x, y), (x, y))
+            self.assertGreaterEqual(grid.clearance(x, y), 0.25, (x, y))   # 칸 중심 거리(#639 의 edge_clearance 전)
 
 
 class HospitalRoomTests(unittest.TestCase):
