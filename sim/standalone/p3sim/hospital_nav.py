@@ -88,6 +88,42 @@ STATION_B_PLACE_INSET = 0.20
 #: 0.50 이면 인식표 판(0.10)이 놓는 점에서 0.18 떨어진 먼(남) 쪽에 선다. 띠의 북쪽 0.05 는 테이블 밖 허공이다.
 STATION_B_STRIP = 0.50
 
+#: 병실 테이블(C, 재범 규칙 9/25 03:3x: 병실 주문 → 그 방 테이블). 저장소 씬에는 방 안에 테이블이 없어서
+#: **스테이지가 실행 중에 세운다**(작전 결정 (나), USD 파일은 안 바꾼다). 자산·크기·yaw 는 station_b 테이블과 같다
+#: (`SM_SideTable_02a.usd` × scale 1.185·1.950·0.7, yaw 180) — 놓는 기하가 station_b 와 같아진다. 바닥은 z 0 이라
+#: 윗면은 0.812 × 0.7 = 0.568 m 다(station_b 는 받침 z 0.019 위라 0.587).
+#: 자리(고른 값): 각 방 남쪽 벽 앞, 첫째·둘째 침상 줄 사이 빈 바닥(x 23.6–25.4)의 가운데. 지도에서 비어 있고,
+#: 방 가운데 통로(C1 y 5.8–7.2, C2 y −1.4–−0.2)의 기존 경로에서 1.7 m 넘게 떨어진다(sim/tests 가 본다).
+SIDE_TABLE_ASSET = ("https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/Isaac/"
+                    "Environments/Hospital/Props/SM_SideTable_02a.usd")
+SIDE_TABLE_SCALE = (1.1849030256271362, 1.9497179985046387, 0.7)
+#: 자산 bbox 반폭(x, y)·높이(z) × scale. yaw 180 이라 월드 축 반폭이 같다.
+SIDE_TABLE_HALF = (0.459 * SIDE_TABLE_SCALE[0], 0.211 * SIDE_TABLE_SCALE[1])
+SIDE_TABLE_TOP = 0.812 * SIDE_TABLE_SCALE[2]
+ROOM_TABLE_CENTRE = {"room_c1": ("C1", (24.5, 3.63)), "room_c2": ("C2", (24.5, -3.60))}
+
+
+def room_tables():
+    """{zone: {"room", "prim", "centre", "min", "max"}} — 스테이지가 세울 병실 테이블(월드 상자)."""
+    out = {}
+    for zone, (room, (cx, cy)) in ROOM_TABLE_CENTRE.items():
+        hx, hy = SIDE_TABLE_HALF
+        out[zone] = {"room": room, "prim": f"/World/RoomTables/{zone}", "centre": (cx, cy),
+                     "min": [cx - hx, cy - hy, 0.0], "max": [cx + hx, cy + hy, SIDE_TABLE_TOP]}
+    return out
+
+
+def with_boxes(grid, boxes):
+    """`boxes`(월드 min/max)를 막은 새 Grid. 실행 중에 세우는 테이블은 지도에 없어서 정차·경로 계산에만 더한다."""
+    blocked = bytearray(grid.blocked)
+    for box in boxes:
+        c0, r0 = grid.cell(box["min"][0], box["min"][1])
+        c1, r1 = grid.cell(box["max"][0], box["max"][1])
+        for r in range(max(0, r0), min(grid.h, r1 + 1)):
+            for c in range(max(0, c0), min(grid.w, c1 + 1)):
+                blocked[r * grid.w + c] = 1
+    return Grid(grid.w, grid.h, grid.res, (grid.x0, grid.y0), blocked)
+
 
 def bed_places():
     """{bed zone: {"room", "ward", "label"}} — ROOM_BEDS·WARD·BED_ZONE 에서. 병실이 없는 병상이 있으면 멈춘다."""
@@ -381,6 +417,13 @@ def zone_poses(grid, anchors):
     out["station_a"] = {"pose": best, "reach": None, "cabinet": None,
                         "note": f"PDF B, 간호스테이션 데스크 {side_used}쪽 면(앞이 데스크를 본다)"}
     out["station_b"] = station_b_pose(grid)
+    tables = room_tables()
+    table_grid = with_boxes(grid, tables.values())
+    for zone, table in tables.items():
+        entry = station_b_pose(table_grid, table)
+        entry["note"] = (f"PDF {table['room']} 병실 테이블(스테이지가 세움, 재범 9/25), "
+                         + entry["note"].split("), ", 1)[-1])
+        out[zone] = entry
     return out
 
 
@@ -570,7 +613,7 @@ def path_between(grid, ok, table, start_xy, goal_xy):
 
 
 #: 골든 경로표 뒤에 더한 zone. 이 zone 의 정차 자리 주변 완화(`passable` 의 near)는 그 zone 이 낀 쌍에만 쓴다.
-ISOLATED_STOPS = ("station_b",)
+ISOLATED_STOPS = ("station_b", "room_c1", "room_c2")
 
 
 def routes(grid, poses):
@@ -683,19 +726,24 @@ def cabinet_sizes(anchors):
         out[f"{zone}/cabinet"] = (table["max"][0] - table["min"][0], table["max"][1] - table["min"][1])
     lo, hi = STATION_B_TABLE["min"], STATION_B_TABLE["max"]
     out["station_b/cabinet"] = (hi[0] - lo[0], STATION_B_STRIP)
+    for zone, table in room_tables().items():
+        out[f"{zone}/cabinet"] = (table["max"][0] - table["min"][0], STATION_B_STRIP)
     return out
 
 
 def zones_doc(poses):
     zones = {}
-    order = ["load"] + list(DOCK_ZONE.values()) + ["station_a", "station_b"] + list(BED_ZONE.values())
+    order = (["load"] + list(DOCK_ZONE.values()) + ["station_a", "station_b"] + list(ROOM_TABLE_CENTRE)
+             + list(BED_ZONE.values()))
     for name in order:
         entry = poses.get(name)
         if not entry or entry["pose"] is None:
             continue
         x, y, yaw = entry["pose"]
-        kind = name.split("_", 1)[0]
+        kind = "station" if name in ROOM_TABLE_CENTRE else name.split("_", 1)[0]
         e = {"kind": kind, "x": _round(x), "y": _round(y), "yaw": _round(yaw), **ZONE_TOL}
+        if name in ROOM_TABLE_CENTRE:
+            e["room"] = ROOM_TABLE_CENTRE[name][0]
         if name in BED_PLACE:
             e.update(BED_PLACE[name])
         if entry["cabinet"]:

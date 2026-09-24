@@ -589,6 +589,41 @@ def decor_routes_path(zones_file):
     return zones.with_name(zones.name.replace("zones", "routes", 1))
 
 
+def build_room_tables(stage, zones, log):
+    """병실 C1·C2 테이블을 세운다(재범 9/25, 작전 결정 (나) — 씬 USD 에 방 안 테이블이 없다). 반환 세운 수.
+
+    station_b 테이블과 같은 자산·scale·yaw 180 이다. 강체 없이 충돌체만 둔다(움직이지 않는 가구). 자산 안 메시에
+    CollisionAPI 가 없으면 붙인다 — 라이다(렌더 메시)와 접촉 로그 둘 다에 보인다. zones 에 그 테이블 zone 이
+    없으면 세우지 않는다(정차 자세가 없는 테이블은 길만 막는다).
+    """
+    from pxr import Gf, Usd, UsdGeom, UsdPhysics
+
+    from p3sim import hospital_nav
+
+    built = 0
+    for zone, table in hospital_nav.room_tables().items():
+        if zone not in zones:
+            log(f"room_table {zone} skipped: zones 에 없다")
+            continue
+        prim = stage.DefinePrim(table["prim"], "Xform")
+        prim.GetReferences().AddReference(hospital_nav.SIDE_TABLE_ASSET)
+        xform = UsdGeom.Xformable(prim)
+        xform.ClearXformOpOrder()
+        cx, cy = table["centre"]
+        xform.AddTranslateOp().Set(Gf.Vec3d(cx, cy, 0.0))
+        xform.AddOrientOp().Set(Gf.Quatf(0.0, Gf.Vec3f(0.0, 0.0, 1.0)))     # yaw 180(station_b 와 같다)
+        xform.AddScaleOp().Set(Gf.Vec3f(*hospital_nav.SIDE_TABLE_SCALE))
+        added = 0
+        for child in Usd.PrimRange(prim):
+            if child.IsA(UsdGeom.Mesh) and not child.HasAPI(UsdPhysics.CollisionAPI):
+                UsdPhysics.CollisionAPI.Apply(child)
+                added += 1
+        built += 1
+        log(f"room_table {zone} room={table['room']} prim={table['prim']} centre=({cx:.3f}, {cy:.3f}) "
+            f"top_z={hospital_nav.SIDE_TABLE_TOP:.3f} colliders_added={added} (실행 중 세움, USD 불변)")
+    return built
+
+
 def build_hospital_decor(stage, args, layout, log):
     """병원 바닥 표시를 세운다(`p3sim/hospital_decor.py`). 반환 (띠 수, 글자 수)."""
     from p3sim import hospital_decor, hospital_nav
@@ -1240,6 +1275,12 @@ def run(args):
                                              Path(args.qr_dir).expanduser(), log)
                     except Exception as error:
                         log(f"WARN patient_plates disabled reason={type(error).__name__}: {error}")
+                if layout.get("hospital") and layout.get("zones"):
+                    # 병실 테이블(C1·C2)은 배송 목적지라 데코와 따로 늘 세운다. 실패하면 C 배송만 못 한다.
+                    try:
+                        build_room_tables(stage, layout["zones"], log)
+                    except Exception as error:
+                        log(f"WARN room_tables disabled reason={type(error).__name__}: {error}")
                 if getattr(args, "hospital_decor", False) and layout.get("hospital") and layout.get("zones"):
                     # 바닥 표시(재범 9/24 "병원 데코", 최적화 예산). 시각 소품만이고 바닥 1.5 mm 안이라
                     # 라이다가 못 본다. 실패해도 한 바퀴는 돈다.
@@ -1871,6 +1912,11 @@ def run(args):
         # ---- K4·K5 참값 센서 (--sim-sensors). 스텁이 아니라 센서다: 판정 영역 안에 실제로 있는 것만 낸다.
         sensors_on = args.sim_sensors and ros is not None
         sensor_beds = {bed: sorted(patients)[0] for bed, patients in bed_patients(args).items()}
+        sensor_stations = []
+        if getattr(args, "zones_file", None) and Path(args.zones_file).is_file():
+            from p3sim import hospital_zones as hzones
+
+            sensor_stations = hzones.station_tables(args.zones_file)
         sensor_frame = args.ur5_base_frame or sensorlib_frame_default()
         if sensors_on:
             log(f"sim_sensors on pouches={bridge.POUCHES}@{sensorlib.POUCHES_HZ:g}Hz "
@@ -2037,11 +2083,13 @@ def run(args):
                 return None
             # 후보를 **침상으로 좁힌다.** 안 좁히면 가장 가까운 것이 `load`·`dock_1` 로 나와 침상 앞인데도
             # 아무것도 안 내는 경우가 생긴다(둘은 0.60 m 밖에 안 떨어져 있다).
-            candidates = {zone: pose for zone, pose in (layout["zones"] or {}).items() if zone in sensor_beds}
+            candidates = {zone: pose for zone, pose in (layout["zones"] or {}).items()
+                          if zone in sensor_beds or zone in sensor_stations}
             zone_id = sensorlib.parked_zone(positions, candidates,
                                             sensorlib.TAG_READ_RADIUS, roomlib.ZONE_TOL["tol_yaw"])
             patient = sensor_beds.get(zone_id)
-            if zone_id is None or patient is None:
+            read = None if zone_id is None else sensorlib.tag_for_zone(zone_id, sensor_stations, sensor_beds)
+            if read is None:
                 # **안 내는 것은 맞다** — 빈 `tag_id` 를 내면 인증이 거짓 통과한다(비전 #417 4절).
                 # 그런데 조용하면 lap8 처럼 ⑦ `AUTH_FAIL` 의 원인이 거리인지 yaw 인지 환자 표인지
                 # 갈리지 않는다. 메시지는 그대로 안 내고 **진단 줄만** 찍는다.
@@ -2050,11 +2098,10 @@ def run(args):
                                                             sensorlib.TAG_READ_RADIUS,
                                                             roomlib.ZONE_TOL["tol_yaw"])
                     log(f"tag_reads none base=({positions[0]:.4f}, {positions[1]:.4f}, {positions[2]:.4f}) "
-                        f"zone_id={zone_id} patient={patient} beds={sorted(sensor_beds)} "
+                        f"zone_id={zone_id} patient={patient} beds={sorted(sensor_beds)} stations={sensor_stations} "
                         f"nearest={near} (안 내는 것이 맞다 — 빈 tag_id 는 인증을 거짓 통과시킨다)")
                 return None
-            return sensorlib.tag_message(sim_now(), state["epoch"], sensor_frame, zone_id,
-                                         sensorlib.patient_tag(patient))
+            return sensorlib.tag_message(sim_now(), state["epoch"], sensor_frame, zone_id, read[0], kind=read[1])
         pouch_motion = obslib.MotionTracker(args.settle_speed, args.settle_time_s)
         gripper_gate = obslib.GripperCommandGate()  # --gripper-command-seq
         state["gripper_bool_ignored"] = 0

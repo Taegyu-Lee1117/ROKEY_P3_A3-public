@@ -183,6 +183,22 @@ class PedestriansDefaultTests(unittest.TestCase):
         self.assertEqual(0, STAGE.parse_args(["--preset", "hospital-full"]).pedestrians)
 
 
+class StationTagTests(unittest.TestCase):
+    """재범 9/25 03:3x: 병동 → B, 병실 → C 테이블, 병상 → D. 테이블에서는 `st-<zone>`, 침상에서는 `pt-<환자>`."""
+
+    def test_tables_are_the_three_station_zones_with_a_cabinet(self):
+        self.assertEqual(["room_c1", "room_c2", "station_b"], hospital_zones.station_tables(ZONES))
+
+    def test_tables_read_station_tags_first_and_beds_read_patient_tags(self):
+        stations = hospital_zones.station_tables(ZONES)
+        beds = {"bed_a1": "1001", "station_b": "2011"}
+        self.assertEqual(("st-station_b", "station"), truth_sensors.tag_for_zone("station_b", stations, beds))
+        self.assertEqual(("st-room_c2", "station"), truth_sensors.tag_for_zone("room_c2", stations, beds))
+        self.assertEqual(("pt-1001", "patient"), truth_sensors.tag_for_zone("bed_a1", stations, beds))
+        self.assertIsNone(truth_sensors.tag_for_zone("bed_b1", stations, beds))
+        self.assertIsNone(truth_sensors.tag_for_zone("station_a", stations, beds))
+
+
 class HospitalPouchPoolTests(unittest.TestCase):
     """9/24 10건(50b658a): 풀 8 에 주문 10 — ord-0009·0010 배출이 pool_exhausted 로 거부됐다."""
 
@@ -248,9 +264,10 @@ class HospitalRoomTests(unittest.TestCase):
         self.assertEqual((-8.1937, 4.9644, 0.3847, -1.5708), hospital["belt_end"])
         self.assertEqual(hconv.SPAWN, self.room["belt_start"])
         beds = {name for name in self.room["zones"] if name.startswith("bed_") and "/" not in name}
-        self.assertEqual({f"{bed}/cabinet" for bed in beds} | {"station_b/cabinet"}, set(hospital["cabinet_sizes"]))
+        tables = {"station_b/cabinet", "room_c1/cabinet", "room_c2/cabinet"}
+        self.assertEqual({f"{bed}/cabinet" for bed in beds} | tables, set(hospital["cabinet_sizes"]))
         for name, (sx, sy) in hospital["cabinet_sizes"].items():  # 협탁 bbox ≈ 0.50 × 0.53(앵커 JSON)
-            if name == "station_b/cabinet":   # 스테이션 B 테이블 폭 × 놓는 띠(9/24)
+            if name in tables:   # 스테이션 B·병실 C 테이블 폭 × 놓는 띠(9/24·9/25)
                 self.assertAlmostEqual(1.088, sx, places=3)
                 self.assertAlmostEqual(hospital_nav.STATION_B_STRIP, sy, places=3)
                 continue
