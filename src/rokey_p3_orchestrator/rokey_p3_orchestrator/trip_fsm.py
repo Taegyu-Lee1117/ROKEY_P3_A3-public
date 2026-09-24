@@ -946,8 +946,11 @@ class TripFsm:
         self._pick_attempts += 1
         self._pending = PICK_POUCH
         self._deadline = self._now + self.config.pick_timeout_s
+        # 어느 침상 보관함인지 goal 에 담는다(계약 10.1). 이 값이 없으면 팔이 파라미터 `cabinet_frame`
+        # 한 곳에만 놓아 **한 회차에 한 침상**밖에 못 돈다 — 9/23 데모가 ord-0001 한 건으로 피한 자리다.
         return [SendGoal(PICK_POUCH, {'order_id': order_id, 'source': SOURCE_DECK,
-                                      'target_slot': -1}, token=self._issue(PICK_POUCH))]
+                                      'target_slot': -1, 'zone_id': self._current_stop().zone_id},
+                         token=self._issue(PICK_POUCH))]
 
     def _enter_next_stop(self):
         self._trip.stop_index += 1

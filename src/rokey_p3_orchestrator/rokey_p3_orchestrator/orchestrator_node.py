@@ -676,7 +676,8 @@ class OrchestratorNode(Node):
         if command.action == trip_fsm.PICK_POUCH:
             return PickPouch.Goal(order_id=command.goal['order_id'],
                                   source=PICK_SOURCES[command.goal['source']],
-                                  target_slot=command.goal['target_slot'])
+                                  target_slot=command.goal['target_slot'],
+                                  zone_id=command.goal.get('zone_id', ''))
         if command.action == refill_planner.REFILL:
             return Refill.Goal(item_id=command.goal['item_id'], slot=command.goal['slot'])
         return ScanTag.Goal(kind=TAG_KINDS[command.goal['kind']], zone_id=command.goal['zone_id'])
