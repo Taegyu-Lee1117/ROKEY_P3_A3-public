@@ -1,4 +1,5 @@
-"""도크 충전 스테이션 표시 아틀라스를 만든다(`sim/assets/decor/charging.png` + `charging.json`).
+"""도크 충전 스테이션 표시 아틀라스(`sim/assets/decor/charging.png` + `charging.json`)와 가짜 AMR "DUMMY" 판
+(`dummy_label.png`)을 만든다.
 
 재범 채택 9/24: 도크 넷(A1–A4)에 "충전 스테이션" 표시. 칸은 여섯이다 — 표지판 넷(⚡ + A1…A4), 바닥 ⚡ 하나,
 기둥 단색 하나. 글자가 ASCII 라 한글 글꼴이 필요 없다(OpenCV 만). 결과물은 Git 에 둔다(`make_decor_atlas.py` 와
@@ -83,6 +84,13 @@ def main(argv=None):
                                                    "cell": [CELL, CELL], "uv": uv}, indent=1) + "\n",
                                        encoding="utf-8")
     print(f"atlas {out / 'charging.png'} size={image.shape[1]}x{image.shape[0]} cells={list(cells)}")
+    # 가짜 AMR 위 "DUMMY" 판(재범 9/24 부가 장면). 노란 몸체 위라 검정 글자·검정 테두리. 4:1 = LABEL_SIZE.
+    label = np.full((64, 256, 3), (26, 204, 250), np.uint8)
+    cv2.rectangle(label, (3, 3), (252, 60), (20, 20, 20), 4)
+    (w, _h), _ = cv2.getTextSize("DUMMY", cv2.FONT_HERSHEY_DUPLEX, 1.4, 3)
+    cv2.putText(label, "DUMMY", (int((256 - w) / 2), 48), cv2.FONT_HERSHEY_DUPLEX, 1.4, (20, 20, 20), 3, cv2.LINE_AA)
+    cv2.imwrite(str(out / "dummy_label.png"), label, [cv2.IMWRITE_PNG_COMPRESSION, 9])
+    print(f"label {out / 'dummy_label.png'} size=256x64")
 
 
 if __name__ == "__main__":
