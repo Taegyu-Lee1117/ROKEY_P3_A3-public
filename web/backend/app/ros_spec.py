@@ -101,3 +101,5 @@ def apply_update(state: Any, kind: str, payload: Any, wall: datetime) -> None:
         state.note_shelf(payload)
     elif kind == "tag_read":
         state.note_tag_read(payload, wall)
+    elif kind == "scan" and state.live is not None:
+        state.live.note_scan(payload, wall)

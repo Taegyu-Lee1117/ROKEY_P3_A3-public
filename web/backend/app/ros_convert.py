@@ -140,6 +140,26 @@ def tag_read_to_dict(msg: Any) -> dict[str, Any]:
     }
 
 
+def image_to_dict(msg: Any) -> dict[str, Any]:
+    """`sensor_msgs/Image` → 프레임 dict. `data` 는 복사한 bytes 다(메시지 버퍼를 붙잡지 않게)."""
+    return {
+        "data": bytes(_get(msg, "data") or b""),
+        "width": _int(msg, "width"),
+        "height": _int(msg, "height"),
+        "encoding": _text(msg, "encoding"),
+        "step": _int(msg, "step"),
+        "stamp": header_stamp(msg),
+    }
+
+
+def pouch_array_to_list(msg: Any) -> list[dict[str, Any]]:
+    """`PouchDetectionArray` → 글자 오버레이용 목록. 자세는 싣지 않는다(픽셀 박스가 아니다)."""
+    return [{"order_id": _text(d, "order_id"),
+             "confidence": float(_get(d, "confidence", 0.0) or 0.0),
+             "slot_index": _int(d, "slot_index", -1)}
+            for d in (_get(msg, "detections") or [])]
+
+
 def string_data(msg: Any) -> str:
     """`std_msgs/String` → str."""
     return _text(msg, "data")

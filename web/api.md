@@ -273,6 +273,7 @@ Deliver goal 거부 {request_id or "-"}: {reason}
     { "robot_id": "amr_1", "x": 12.41, "y": 6.93, "yaw": 0.02, "frame": "map",
       "age_wall_s": 0.12, "stale": false, "source": "tf", "goal_zone": null, "docked": false }
   ],
+  "scan": null,
   "cabinet": {
     "order_id": "ord-12",
     "cabinet_id": "bed_a1",
@@ -527,6 +528,68 @@ AMR 이 늘 수 있어 배열이고 `robot_id` 순이다. 아직 자세를 못 �
 - `phase` 는 원문 `trip.phase` 그대로다(트립이 없으면 null).
 
 ---
+
+### 1.8 카메라·스캔 실시간 — `--live-sensors` (기본 꺼짐)
+
+촬영 때 비전·라이다를 보이게 하는 것이다. **기본은 꺼짐이다.** 끄면 구독이 하나도 없다. 카메라 API 는 404 `live_sensors_off` 이고 `snapshot.scan` 은 `null` 이다.
+
+켜도 서버가 지키는 부하 상한:
+
+| 항목 | 상한 |
+|---|---|
+| 카메라 구독 | **보는 사람이 있을 때만** 건다. 마지막 시청자가 나가면 0.5 s 안에 푼다. best effort, depth 1 |
+| 카메라 프레임 | 저장·전송 ≤ 5 fps. 5 fps 를 넘는 프레임은 복사도 하지 않는다 |
+| 인코딩 | 가로 ≤ 640 px 로 줄인다. JPEG 품질 50. 새 프레임일 때 한 번만 인코딩하고 시청자가 나눠 쓴다 |
+| 시청자 | 한 카메라에 ≤ 3. 넘으면 429 `too_many_viewers` |
+| 스캔 | 2 Hz, 점 ≤ 360. best effort, depth 1 |
+
+rtf 영향: 끄면 0 이다. 켜고 패널을 열면 웹 프로세스가 이미지 토픽 하나를 5 fps 로 받는다. 발행자(Isaac)는 구독자가 없어도 같은 주기로 낸다(계약 2.1 ≤ 10 Hz). 켰을 때 rtf 를 잰 회차는 아직 없다.
+
+#### GET /api/cameras
+
+```json
+{
+  "enabled": true,
+  "limits": { "fps": 5.0, "max_width": 640, "jpeg_quality": 50, "max_viewers": 3,
+              "scan_hz": 2.0, "scan_max_points": 360 },
+  "cameras": [
+    { "name": "amr_hand", "label": "AMR 손 카메라(트레이 쪽)", "topic": "/amr_1/hand_camera/image_raw",
+      "width": 1280, "height": 800, "stamp": 312.4, "age_wall_s": 0.1, "stale": false, "viewers": 1,
+      "overlay": {
+        "tag": { "tag_id": "pt-1001", "status": "ok", "stamp": 311.9 },
+        "pouches": [ { "order_id": "ord-0001", "confidence": 0.91, "slot_index": 0 } ] } },
+    { "name": "m0609_hand", "label": "M0609 손 카메라(약통 QR)", "topic": "/m0609/hand_camera/image_raw",
+      "width": null, "height": null, "stamp": null, "age_wall_s": null, "stale": true, "viewers": 0,
+      "overlay": { "tag": null, "pouches": [] } }
+  ]
+}
+```
+
+- 끄면 `{"enabled": false, "limits": {...}, "cameras": []}` 이다(404 가 아니다 — 화면이 토글을 숨기는 데 쓴다).
+- `width`·`height` 는 원본 해상도다. 스트림은 가로 640 으로 줄어 있다. 프레임을 아직 못 받았으면 `null` 이고 `stale: true` 다(2 s 넘게 안 와도 `stale`).
+- `overlay` 는 **글자 오버레이**다.
+  - `amr_hand`: `tag` 는 `/amr_1/hand_camera/tag_reads`, `pouches` 는 `/amr_1/hand_camera/pouches`(카메라 경로, `P3_CAMERA_POUCHES=1`)에서 온다. 참값 센서(`/amr_1/sim/*`)는 싣지 않는다 — 카메라가 본 것이 아니다.
+  - `m0609_hand`: `tag` 는 `dispenser.container_read` 와 같은 판독이다(§6.1).
+  - **픽셀 박스는 없다.** `PouchDetection` 에 박스 필드가 없다(자세만 있다). 비전 v1 오버레이 토픽은 main 에 없다.
+- `a1_pick` 같은 촬영 시점은 ROS 토픽이 아니라서 스트림할 수 없다.
+
+#### GET /api/cameras/{name}/stream · GET /api/cameras/{name}/frame.jpg
+
+- `stream`: MJPEG(`multipart/x-mixed-replace; boundary=frame`). `<img src="/api/cameras/amr_hand/stream">` 로 바로 쓴다. 연결이 끊기면 시청자에서 빠진다. 화면은 패널을 닫을 때 `src` 를 비워 연결을 끊는다.
+- `frame.jpg`: 한 장. 잠깐 시청자로 들어가 최대 약 3 s 기다린다. 프레임이 안 오면 404 `no_frame` 이다.
+- 오류: 404 `live_sensors_off`, 404 `unknown_camera`(이름은 `amr_hand`·`m0609_hand`), 429 `too_many_viewers`.
+
+#### snapshot.scan
+
+```json
+"scan": { "robot_id": "amr_1", "frame": "map", "stamp": 312.0, "wall": "2026-09-25T03:00:00.000Z",
+          "age_wall_s": 0.3, "stale": false, "range_max": 20.0, "points": [[12.41, 8.02], [12.44, 8.05]] }
+```
+
+- `/amr_1/scan`(`LaserScan`)을 2 Hz 로 솎는다. 범위 밖·NaN·inf 는 뺀다. 점은 ≤ 360 개이고 소수 둘째 자리(m)다.
+- `frame` 이 `"map"` 이면 TF `map → <스캔 프레임>` 으로 옮긴 좌표다. 평면도(§7.6)에 바로 찍는다. TF 는 `--map-file` 을 준 실행에서만 조회한다. 못 찾으면 스캔 프레임(`amr_1/lidar_link`) 좌표 그대로다. 화면은 그때 그리지 않는다.
+- `stale`: 2 s 넘게 안 왔다.
+- mock + `--live-sensors`: 합성 프레임(보는 사람이 있을 때만)과 반지름 2 m 원형 스캔을 낸다. 화면 개발용이다. 평면도가 켜져 있으면 mock AMR 자리 기준 `map` 좌표다.
 
 ## 2. GET /api/events
 
@@ -1417,6 +1480,7 @@ python3 -m venv --system-site-packages .venv
 | `--zones-file` | 없음 | `zones.yaml` 경로. **후보 표시용**이고 검증에 안 쓴다 (§7.4) |
 | `--map-file` | 없음 | Nav2 지도 yaml(`maps/hospital.yaml`). 주면 평면도 API(§7.6)와 `snapshot.robots`(§1.6)가 켜진다 |
 | `--show-evaluator` | 꺼짐 | `/evaluator/cabinet` 관측을 snapshot 에 싣는다 (표시 전용) |
+| `--live-sensors` | 꺼짐 | 카메라 MJPEG 스트림과 `snapshot.scan` 을 켠다(§1.8). 촬영 때만 켠다. 카메라는 보는 사람이 있을 때만 구독한다 |
 | `--static` | 없음 | 이 디렉터리를 `/` 에 서빙한다 (예: `web/frontend`) |
 | `--speed` | `1.0` | mock 재생 배속 |
 | `--loop` | 꺼짐 | mock fixture 반복 |
