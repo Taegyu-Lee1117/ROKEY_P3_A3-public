@@ -16,6 +16,7 @@
 | `--render-every` | **2** | 1 | 아래 2절 | `P3_STAGE_ARGS="--render-every 1"`. 촬영처럼 화면이 중요하면 |
 | `rail_drive` | **[1e5, 1e4, 5e4]**(`VERIFIED_RAIL_DRIVE`) | [1e7, 1e5, 1e8] | 아래 2절. 병원 preset 이 정한다 | `--rail-drive a b c`. 밀림은 `rail_follow … worst_m` 줄(문턱 `--rail-follow-warn-m` 0.02 m, 판정선 아님) |
 | `--canister-contact-threshold-n` | **5.0** N | 5.0 | 0 이면 선반에 얹힌 약통 쌍이 매 스텝 보고돼 PhysX 재질 경고 419,292줄, rtf 0.32(9/23 병원 한 바퀴). 5 N 은 약통 무게 위·밀린 접촉 아래로 **고른 값**이다(396958e). 런카드 4절 | 인자로 준다. 낮추면 경고가 는다 |
+| `--tray-clip` | **켬** | 끔 | **실물 트레이 봉투 홀더(칸 클립)의 대응물**이다. 칸에 놓여 멈춘 봉투를 트레이에 붙이고(`tray clip on`), 팔이 그 봉투를 잡으면 푼다(`tray clip off … reason=picked`). 리셋·STOP 이면 모두 푼다. 트레이 고무 매트(μ 1.0)로도 1.0 m/s 곡선에서 3.4 cm 밀렸다(737fee9 Play/Stop). 마찰로 설명이 안 되는 크기라 붙인다(재범 9/24 20:5x). 조인트 프림을 실행 중에 만들지 않는다. 흡착과 같은 텔레포트 추종이다 | `--no-tray-clip` |
 | `P3_DISPENSE_TIMEOUT_S`(`demo_v2.sh`, 어댑터 `dispense_timeout_s`) | **30** s | 계약 기본 2 | 어댑터가 Isaac 조제 응답을 기다리는 wall 시한이다. 10 에서 ord-0009 가 `not_ready` 로 3회 거부됐다. 30 은 #660(afc1135) 뒤 `tools/demo_v2.sh` 128행 기본값이다 | `P3_DISPENSE_TIMEOUT_S=<s>`. 병원(`P3_WORLD=hospital`)에만 붙는다 |
 | 바닥 데코 | 없음 | — | 데코 인자는 main 에 없다. 채택 여부는 재범 결정 ⑤ 대기(#576). 후보 c35a056 은 회차25 에서 통과 | — |
 
