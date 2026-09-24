@@ -149,7 +149,7 @@ python3 tools/boot_check.py --stage-log ~/p3_demo_logs/<기동시각>-stage.log 
 | `P3_BELT_TIMEOUT_S` | `60` | 잰 운반 34.58 s(#240)보다 넉넉히 |
 | `P3_DISPENSE_TIMEOUT_S` | `30` | 어댑터가 Isaac 조제 응답을 기다리는 wall 시한. 계약 기본 2 s 로는 병원 틱이 길어 거부된다. 10 에서 ord-0009 가 `not_ready` 로 3회 거부됐다. #660(afc1135) 뒤 `tools/demo_v2.sh` 128행 기본이 30 이다 |
 | `P3_STAGE_TIMEOUT_S` | `900` | 병원은 충돌체를 굽느라 기동이 길다 |
-| `P3_LOAD_BASELINE` | master01 `8.4` · master02 `13.2` | `boot_check` stale 의 load 기준선이다. 1 분 load 가 그 2 배를 넘으면 걸린다. 값은 잔류를 정리한 N=1 회차의 load 중앙이다. master01 회차46, master02 `af78350` 이다. 출처는 `docs/presentation/challenge-multipc-bench.md`(main `dd5f240`) 다 |
+| `P3_LOAD_BASELINE` | master01 `8.4` · master02 `13.2` | `boot_check` stale 의 load 기준선이다. 1 분 load 가 그 2 배를 넘으면 걸린다. 값은 잔류를 정리한 N=1 회차의 load 중앙이다. master01 은 회차46 이다. master02 는 `af78350` 이다. 출처는 `docs/presentation/challenge-multipc-bench.md`(main `dd5f240`) 다 |
 | `P3_ARM_READY` | `완료 종류: .*cylinder` | 팔이 종류별 집계 뒤 찍는 줄. 18칸이라 빈월드의 `16/16칸` 을 기다리면 안 된다 |
 | `P3_CAMERA_POUCHES` | `0` | v0 는 참값 센서 집기. 1 이면 카메라 집기이고 팔 params 기본이 camera 판으로 바뀐다 |
 | `P3_STAGE_ARGS` | 없음 | 스테이지에 더 줄 인자. 예 `--seed 7 --workcell-empty-cells 6` (약통 시드 배치) |
@@ -235,7 +235,7 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 P3_CONTAINER_QR=1 \
 | `P3_AMR_COUNT` | `1` | 촬영은 `2` 다. 골든 N=2 는 5/5 다. DELIVERED 다. touch 는 0 이다. 3.1 표다. 리하04 다 |
 | `P3_SIM_SENSORS` | `1` | 봉투는 참값 센서로 집는다 |
 | `P3_CONTAINER_QR` | `1` | 약통 QR 면과 M0609 손 카메라 |
-| `P3_DISPENSE_TIMEOUT_S` | `30` | 계약 기본 2 s 는 병원 틱에 짧다. 10 에서 ord-0009 `not_ready` 3회였다. #660(afc1135), `demo_v2.sh` 기본 30 |
+| `P3_DISPENSE_TIMEOUT_S` | `30` | 계약 기본 2 s 는 병원 틱에 짧다. 10 에서 ord-0009 `not_ready` 3회였다. #660(afc1135) 뒤다. `demo_v2.sh` 기본은 30 이다 |
 | `P3_STAGE_TIMEOUT_S` | `900` | 충돌체를 굽느라 기동이 길다 |
 | `pouch_pool`(스테이지, preset 기본) | `12` | `HOSPITAL_POUCH_POOL`(`sim/standalone/pharmacy_stage.py`)이다. 풀 8 에서 ord-0009·0010 이 `pool_exhausted` 로 거부됐다. 12 = 주문 풀 10 + 여벌 2 다. #643 이다. `docs/architecture/stage-arguments.md` 1절이다 |
 | `P3_ARM_READY` | `완료 종류: .*cylinder` | 18칸이다. 빈월드의 `16/16칸` 을 기다리지 않는다 |
@@ -388,5 +388,5 @@ master01 은 스테이지만 화면 전체로 띄운다. master02 는 나머지�
 - **L3 미실행이다.** 첫 테이크에서 확인할 것은 셋이다. 렌더 1920×1080 에서의 rtf, 30 fps 녹화 부하, `record_qa` 판정이다.
 - 뷰포트 녹화는 Isaac **창 전체**를 찍는다. 창 안의 메뉴·패널만큼 뷰포트 영역이 1920×1080 보다 작다. UI 를 숨겨 뷰포트만 채우는 설정은 확인하지 않았다.
 - 창 id 녹화(`xid=`)는 창이 가려지면 가린 창까지 찍힐 수 있다(X11). 웹 창을 맨 위에 둔다.
-- `tools/record_qa.py` 는 main 미반영(#676)이다. `feat/boot-check` 브랜치에 있다(최적화). #676 이 머지되면 이 줄과 6.1 7번의 표기를 지운다.
+- `tools/record_qa.py` 는 main 미반영(#676)이다. `feat/boot-check` 브랜치에 있다(최적화). #676 이 머지되면 이 줄을 지운다. 6.1 7번의 표기도 지운다.
 - 한 PC 로 찍어야 하면 화면이 모자라 1920×1080 뷰포트가 안 나온다. 이 절 밖이다.
