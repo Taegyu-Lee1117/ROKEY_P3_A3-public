@@ -76,10 +76,10 @@ GitHub 미리보기는 5열 표를 세로로 접는다. 상태마다 제목과 `
 
 | 항목 | 값 |
 | --- | --- |
-| 들어갈 때 | guard `at_home` 확인 후 `GoToZone(load)`. 시한 120 s |
+| 들어갈 때 | guard `at_home` 확인 후 `GoToZone(load)`. 시한 120 s. **지난 트립이 도크에 못 돌아온 채 끝났으면**(`undocked`) 먼저 `GoToZone(dock_zone)` 을 보낸다. `arrived` 면 `undocked` 를 푼다. 그 뒤에만 `GoToZone(load)` 로 다시 들어간다. 도크 복귀 우선이다(#640, 계약 5절) |
 | 나가는 조건 | `arrived` → `DOCKED_LOAD` |
 | 이벤트 | `AMR_DOCKED_LOAD`. `arrived` 결과를 받은 순간 |
-| 실패 | 거부 → 5 s 뒤 1회 다시 보낸다. 두 번째 거부, 타임아웃, `arrived=false` → 종료 안 된 주문 전부 `ABORT`(reason `goto_rejected`, `goto_timeout`, `goto_not_arrived`), `RETURNING`. 아직 실은 주문이 없어서 `HOLD_RETURN` 이 아니다([주문 상태](#주문-상태)) |
+| 실패 | 거부 → 5 s 뒤 1회 다시 보낸다. 두 번째 거부, 타임아웃, `arrived=false` → 종료 안 된 주문 전부 `ABORT`(reason `goto_rejected`, `goto_timeout`, `goto_not_arrived`), `RETURNING`. 아직 실은 주문이 없어서 `HOLD_RETURN` 이 아니다([주문 상태](#주문-상태)) 재도킹(`undocked`) 중이면 시한 초과·미도착 reason 이 `redock_timeout`·`redock_not_arrived` 다(두 번째 거부는 그대로 `goto_rejected`) |
 
 #### `DOCKED_LOAD`
 
@@ -160,7 +160,7 @@ GitHub 미리보기는 5열 표를 세로로 접는다. 상태마다 제목과 `
 | 들어갈 때 | guard `at_home` 확인 후 `GoToZone(dock_k)`. 시한 120 s |
 | 나가는 조건 | `arrived` → `IDLE`, `Deliver` 결과 반환(`success` = `DOCKED` 했고 모든 주문 `DELIVERED`) |
 | 이벤트 | `RETURNED`: 복귀 goal 이 수락된 순간 트립마다 1회. 정상 끝이든 실패 경로로 들어왔든 같다. `DOCKED`: `arrived` 결과를 받은 순간 |
-| 실패 | 거부 → 5 s 뒤 1회 다시 보낸다. 두 번째 거부, 타임아웃, `arrived=false` → `DOCKED` 없이 `IDLE`, `success=false`. trip_time 은 null 로 기록, 리셋 대상 |
+| 실패 | 거부 → 5 s 뒤 1회 다시 보낸다. 두 번째 거부, 타임아웃, `arrived=false` → `DOCKED` 없이 `IDLE`, `success=false`. trip_time 은 null 로 기록, 리셋 대상. FSM 은 `undocked` 를 기억해 **다음 트립이 도크부터** 가게 한다(`DISPATCHING`). 리셋은 AMR 을 도크 자세로 되돌리므로 `undocked` 를 푼다 |
 
 #### `RESETTING`
 
@@ -179,7 +179,7 @@ GitHub 미리보기는 5열 표를 세로로 접는다. 상태마다 제목과 `
 | reset_wait | `ok` → `ReloadStores`, `RESET_DONE`, `IDLE`. `ok` 가 아닌 응답(false·예외·`failed`) 또는 상한 `reset_timeout_s`(30 s) 초과 → failed. 이 barrier 의 token 이 아닌 응답은 버린다. 서버가 안 보이는 동안 노드는 호출을 잡고 있다가 `reset_timeout_s`(30 s)에 `failed` 를 넣는다. FSM 상한과 같은 tick 이라 실패는 한 번이다(#84) |
 | failed | 종착. `Note`(error)를 한 번 내고 노드가 10 s 마다 다시 로그를 남긴다. `Deliver` 거부, `RESET_DONE` 없음, 자동 재시도 없음, 재고는 되돌리지 않는다. 새 `reset` 입력은 새 epoch 로 새 barrier 를 시작한다 |
 
-트립 제한 시간(protocol)이 `IDLE`·`RESETTING` 이 아닌 어느 상태에서든 넘으면 종료 안 된 주문을 `TIMEOUT`(reason `trip_limit`)으로 닫고 `RETURNING` 으로 간다. `RETURNING` 중이면 그대로 둔다.
+트립 제한 시간은 `trip_limit_s` 다. 기본은 600 s sim 이다. 9/24 기준 기동 경로는 이 값을 넘기지 않는다. 늘 이 값이다. **재범 결정 9/24: 600 s sim 유지.** 계약 7절 ①이다. 도구의 wall 대기 한도 ②와 다르다. ②로 대체하지 않는다. 이 시간이 `IDLE`·`RESETTING` 이 아닌 어느 상태에서든 넘으면 종료 안 된 주문을 `TIMEOUT`(reason `trip_limit`)으로 닫는다. `RETURNING` 으로 간다. `RETURNING` 중이면 그대로 둔다.
 진행 중인 goal 은 `Cancel` 하고, 그 goal 이 종결되거나 10 s wall 이 지난 뒤에 복귀 goal 을 보낸다.
 
 `pharmacy_only`(조제실 구간만, #57) 한 바퀴의 이벤트는 `REQUEST_ACCEPTED → AMR_DOCKED_LOAD → DISPENSED → POUCH_AT_END → PICK_ATTEMPT → POUCH_PICKED
@@ -339,13 +339,16 @@ planner 는 트립과 병렬로 돌고 goal 은 한 번에 하나다. 명령은 
 아래는 코드가 계약 v1 또는 이 ADR 의 정의와 달랐던 곳이다. 계약과 다른 곳은 표를 코드로 바꾸지 않고 여기 남겼다.
 - 3, 4 는 #56 으로 해소됐다(main `c4a9249` 에서 재관측).
 - 2, 5, 6 은 #77·#80 으로 해소됐다. main `fd13a46` 에서 같은 방법으로 1, 2, 5, 6 을 다시 관측했고, 위 표는 고친 코드를 따른다.
-- 1 은 **미해결**이다. 코드를 고칠지 문서를 고칠지는 orchestration 담당이 정한다.
+- 1 은 #243(`bafe2be`, "묶음(병실)에서 침상마다 이동·인증한 뒤 놓기")으로 해소됐다 — 아래 1 의 재관측(관측, 9/24 대조: 이 ADR 은 그때까지 1 을 미해결로 적고 있었다).
 
-1. **미해결. 묶음(병실)에서 다음 침상으로 안 간다.** 계약 2.6 은 "`ARRIVED` 부터 `ORDER_DONE` 까지를 침상마다 반복"이다.
+1. **해소(#243). 묶음(병실)에서 다음 침상으로 안 갔다.** 계약 2.6 은 "`ARRIVED` 부터 `ORDER_DONE` 까지를 침상마다 반복"이다.
    관측: 침상 둘(`bed_a1`, `bed_a2`) 요청에서 `bed_a1` 주문이 `DELIVERED` 된 직후, 코드는 `DEPARTED`·`ARRIVED`·`AUTH_OK` 없이
    `bed_a2` 주문의 `PickPouch(DECK)` 를 보낸다. 그 주문도 `ok` 면 `DELIVERED` 로 닫고 `RETURNING` 으로 간다.
    가설: `_orders_at_stop` 이 부르는 `_current_stop` 이 실은 주문이 있는 다음 정거장으로 `stop_index` 를 옮긴다. 기존 L1·L2 는 1인 배송만 돈다.
    재관측(`fd13a46`): 같다. `bed_a1` 주문 `DELIVERED` 직후 `ord-0002` 의 `PickPouch(DECK)` 가 나간다.
+   재관측(9/23, main 7b808a5 빌드 스텁 한 바퀴, 병원 주문 풀): 병실 묶음 `ord-0001·0003·0004` 가 `bed_a1 → bed_a3 → bed_a4` 를 차례로
+   `DEPARTED`·`ARRIVED`·`CABINET_LOCKED`·`ORDER_DONE` 하고 복귀한다. 실물: b40e133 · #240 5804528593 병실 묶음 C2(D5→D6→D7)가
+   수락 뒤 255·309·362 sim s 에 차례로 잠겼다.
 2. **해소(#80). `RETURNING` 에서 거부를 재시도하지 않았다.** 계약 5절은 `GoToZone` 이 거부되면 5 s 뒤 1회 재시도다.
    이전 관측: 복귀 goal 거부를 받으면 `DOCKED` 없이 바로 `Finish` 하고 `IDLE` 이었다. 모든 주문이 `DELIVERED` 였으면 `success=true` 였다.
    재관측(`fd13a46`): 첫 거부 뒤 2 s sim 에는 아무것도 없고, 6 s sim 에 새 token 으로 `GoToZone(dock_1)`. 두 번째 거부 → `Finish(success=False)`, `DOCKED` 없음. 모든 주문 `DELIVERED` 인데 `arrived=false` 여도 `success=False`.
@@ -382,7 +385,7 @@ planner 는 트립과 병렬로 돌고 goal 은 한 번에 하나다. 명령은 
 
 | 항목 | 지금 | 왜 미정인가 | 정해지는 시점 |
 | --- | --- | --- | --- |
-| **주행 시한 180 s** | `DEPARTING` 에서 `TRANSIT` 까지 180 s sim | 병동 구간은 P4 이고 주행 실측이 없다. 보행자 회피나 저속 구역에서 모자랄 수 있다 | P4 pilot 주행 시간 분포 |
+| **주행 시한 180 s** | `DEPARTING` 에서 `TRANSIT` 까지 180 s sim | 병동 구간은 P4 이고 주행만 따로 잰 분포가 없다. 보행자 회피나 저속 구역에서 모자랄 수 있다. 9/24 병원 10건(b40e133 · #240 5804528593): 1인 수락 → 보관함 잠김 148–168 sim s(적재·주행·인증 포함, 주행만의 값 아님). 138cbac 의 `ord-0003` `transit_timeout` 은 `bed_a3` 도착 뒤 방향(yaw) 정렬이 끝나지 않아 Nav2 가 취소된 것이다(마클2 fleet 로그). #240 5798100488·5798652432 는 이 골든의 회차 댓글이다. 10건 1회차 원문 ID 는 미확인이다. 시한이 멈춘 주행을 끊은 사례다. 시한 값이 모자란 증거가 아니다. 50b658a 의 `ord-0003` `transit_not_arrived` 는 원인 미확인 | P4 pilot 주행 시간 분포 |
 | **멈춤 판정 방식** | 시한 하나 | 시한은 느려진 것과 멈춘 것을 구분하지 못한다. `distance_remaining` 변화 없음(짧은 상한)과 전체 상한(긴 값)을 같이 두는 쪽이 낫다는 제안이 있다. `ClockWatch` 가 sim time 에 이미 같은 방식을 쓴다 | 위와 같이 P4 pilot |
 | **묶음(병실)의 범위** | [정거장 표](#정거장)대로 침상 순회 | [시나리오 110·156·168줄](../planning/scenario.md)은 침상 순회이고, 병동 앞에서 간호사에게 넘긴다는 팀 이해와 다르다. 묶음(병실)을 빼면 `NEXT_STOP` 이 통과 상태가 된다. `DEPARTING` 은 인터락 guard 때문에 남는다 | 팀 결정 후 `scenario.md` 를 먼저 고친다 |
 

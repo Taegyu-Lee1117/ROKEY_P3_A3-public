@@ -173,7 +173,7 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 | --- | --- |
 | 방향 | orchestrator → isaac |
 | 타입 | srv `Dispense` |
-| QoS | 응답 2.0 s wall |
+| QoS | 응답 시한(wall, 어댑터 `dispense_timeout_s`): 기본 2.0 s. 병원 기동(`tools/demo_v2.sh` `P3_WORLD=hospital`)은 `P3_DISPENSE_TIMEOUT_S` 기본 10 s 를 넘긴다 — 근거는 PR #593 본문·머지 커밋 `9ed054c`, #240 회차 ID 미확인. 실행 설정값은 회차의 기동 명령에서 본다 |
 | 규칙 | `order_id` 의 QR 텍스처를 붙인 봉투를 벨트 시작에 스폰(위치·yaw 는 설정 범위 무작위)하고 벨트를 돌린다. `accepted=false` 의 `message` 는 `belt_occupied`, `unknown_order`, `not_ready`, `pool_exhausted`([10.2](#102-dispense-거부-pool_exhausted-924)) 중 하나. `accepted` 는 도착이 아니다. 재전송은 [11.2](#112-pharmacydispense-재전송) |
 
 #### `/sim/reset`
@@ -360,8 +360,8 @@ Nav2 BT 의 action server 수락 대기 `bt_navigator.default_server_timeout` �
 | --- | --- |
 | 방향 | order_generator, GUI → orchestrator |
 | 타입 | action `Deliver` |
-| QoS | 트립 제한 시간은 protocol |
-| 규칙 | 수락 조건: `request_id` 새 것, `orders` 비지 않음, `destination_id` 가 `zones.yaml` 에 있음, 모든 `order_id` 가 주문 풀에 있고 미사용, 진행 중 트립 없음(v1). 거부는 goal 거부로 끝난다. Event 없음, 지표 분모에 안 들어간다 |
+| QoS | 트립 제한 시간은 [7절](#7-id타임아웃재시도) `trip_limit_s`(sim) |
+| 규칙 | 수락 조건(코드 `orchestrator_node._on_deliver_goal` 순서): 리셋 barrier 중이 아님, `RESET_DONE` 뒤 3 s wall 지남(`RESET_SETTLE_S`), `orders` 비지 않음, `request_id` 새 것, `destination_id` 가 **구역 ID 모양**(`rokey_p3_navigation/zones.py` 정규식 — `zones.yaml` 에 있는지는 보지 않는다. 없는 구역은 fleet 의 `GoToZone` 거부로 드러난다. **관측(9/24, main 66450ae 코드 읽기)**: 이 행의 옛 문장은 "`zones.yaml` 에 있음" 이었으나 코드는 정규식만 본다), 모든 `order_id` 가 주문 풀에 있고 미사용, 진행 중 트립 없음·정거장을 만들 수 있음(v1). 거부는 goal 거부로 끝난다. Event 없음, 지표 분모에 안 들어간다. 지난 트립이 도크에 못 돌아왔어도 수락한다 — 도크부터 간다([5절](#5-인터락) 도크 복귀 우선) |
 
 #### `/orders/status`
 
@@ -630,7 +630,16 @@ guard 는 **실행하는 쪽이 거부**하고 orchestrator 도 보내기 전에
 | --- | --- |
 | 허용 조건 | 출발과 같다 |
 | 확인 | fleet 거부 + orchestrator 사전 확인 |
-| 깨지면 | REJECT. orchestrator 는 5 s 뒤 1회 재시도. 그래도 거부면 `DOCKED` 없이 트립을 끝내고 `Deliver` 결과는 `success=false`. `arrived=false`·타임아웃도 `DOCKED` 없이 `success=false` 이고 재시도하지 않는다(7절) |
+| 깨지면 | REJECT. orchestrator 는 5 s 뒤 1회 재시도. 그래도 거부면 `DOCKED` 없이 트립을 끝내고 `Deliver` 결과는 `success=false`. `arrived=false`·타임아웃도 `DOCKED` 없이 `success=false` 이고 재시도하지 않는다(7절). **이때 다음 트립은 도크부터 간다**(아래 도크 복귀 우선) |
+
+#### 도크 복귀 우선 (#640, 9/24)
+
+| 항목 | 값 |
+| --- | --- |
+| 허용 조건 | 새 트립의 적재 이동(`GoToZone(load)`)은 AMR 이 도크에 있을 때만. 지난 트립이 `DOCKED` 없이 끝났으면(`_finish(docked=False)`) FSM 이 `undocked` 를 기억한다 |
+| 확인 | orchestrator(`trip_fsm._enter_dispatching`) |
+| 깨지면 | 새 트립은 `DISPATCHING` 에서 먼저 `GoToZone(dock_zone)` 을 보낸다(경고 Note). `arrived` 면 `undocked` 를 푼다. 그 뒤에만 `GoToZone(load)` 로 이어 간다. 실패하면 이 트립의 주문을 닫는다. 시한 초과는 reason `redock_timeout` 이다. 미도착은 reason `redock_not_arrived` 이다. 두 번째 **거부**는 재도킹 중이어도 `goto_rejected` 다. 아직 실은 주문이 없으므로 `ABORT` 다. `_close_all` 에서 `LOADED` 가 아닌 주문은 `HOLD_RETURN` 대신 `ABORT` 다. 리셋은 AMR 을 도크 자세로 되돌린다. 그래서 리셋은 `undocked` 도 푼다 |
+| 관측 | b40e133 · #240 5804528593 — 10/10 회차에서 회복 경로는 **호출되지 않았다**(회귀 없음 증거뿐). 회복 동작 자체는 실측 전이다 |
 
 #### 팔 동작: `PickPouch`·`ScanTag` 수락
 
@@ -719,12 +728,13 @@ N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19]
 | 약통·모듈 QR | `cn-`·`md-`. ID 만 담고 정보는 DB 에서 찾는다. [QR·DB·카메라 계약](qr-db-camera-contract-v1.md) 1·2절 |
 | 주문 풀 | `rokey_p3_orchestrator/config/order_pool.yaml` (orchestration). QR 이미지는 이 파일로 생성해 `rokey_p3_description/models/qr/<id>.png` (simulation 이 생성 스크립트 소유) |
 | 액션 타임아웃(sim) | `GoToZone` 120 s(load·dock), 180 s(병동). `PickPouch` 60 s. `ScanTag` 30 s. `Refill` 90 s |
-| 서비스 시한(wall) | `Dispense` 2 s. `Reset`(`/sim/reset`) 30 s. 서버가 안 보이는 시간도 이 안에 든다. 넘으면 리셋 실패([6절](#6-리셋-barrier)) |
+| 서비스 시한(wall) | `Dispense` 2 s(기본. 병원 기동은 10 s — [2.1](#pharmacydispense)). `Reset`(`/sim/reset`) 30 s. 서버가 안 보이는 시간도 이 안에 든다. 넘으면 리셋 실패([6절](#6-리셋-barrier)) |
 | 서버 탐색(wall) | 액션 서버·서비스가 아직 안 보이면 거부가 아니라 기다린다. 최대 10 s(`server_wait_s`), 넘으면 거부로 본다. `/sim/reset` 만 `reset_timeout_s`(30 s) 전체를 기다린다 |
 | cancel 종결 대기(wall) | cancel 한 goal 은 종결(결과·거부)을 최대 10 s(`cancel_wait_s`) 기다린다. 트립에서는 그동안 대체 goal·`Dispense` 를 보내지 않는다. 리셋에서는 drain(6절 1)이다. 보충은 종결 뒤에 재시도한다 |
-| 벨트 | `Dispense` 뒤 20 s sim 안에 `at_end` 가 안 오면 배출 실패. 주문 `ABORT`, 벨트는 리셋 대상 |
-| 재시도 | `PickPouch` 1회(같은 goal 다시). `Dispense` `accepted=false` 면 2 s 뒤 재호출, 호출은 총 3회(코드 `TripConfig.dispense_max_calls`). 3회째도 거부면 그 주문 `ABORT`. `GoToZone` 거부는 5 s 뒤 1회(출발·복귀, [5절](#5-인터락)). `arrived=false`·타임아웃은 재시도 없음(Nav2 recovery 에 맡긴다). `ScanTag` 1회. `Refill` 실패는 `refill_retry_delay_s`(5 s sim) 뒤 최대 `refill_max_attempts`(3)번 |
-| 트립 제한 시간 | protocol 파일이 정한다. pilot 초안 600 s sim. 넘으면 남은 주문 `TIMEOUT`, 진행 중 goal 은 cancel 하고 종결 뒤(최대 10 s wall) 복귀 goal |
+| 벨트 | `Dispense` 뒤 `belt_timeout_s`(기본 20 s sim) 안에 `at_end` 가 안 오면 배출 실패. 주문 `ABORT`, 벨트는 리셋 대상. 병원 기동은 `P3_BELT_TIMEOUT_S` 기본 60 s 를 넘긴다(컨베이어 운반 34.58 s 실측 — 커밋 `8b7ccb8`, main 에는 PR #577 머지 `a2c8dc7` 로 들어옴, #240 회차 ID 미확인) |
+| 재시도 | `PickPouch` 1회(같은 goal 다시). `Dispense` `accepted=false` 면 2 s 뒤 재호출, 호출은 총 3회(코드 `TripConfig.dispense_max_calls`). 3회째도 거부면 그 주문 `ABORT`(reason = 거부 message, 예 `pool_exhausted` — 50b658a · #240 5802751527). `GoToZone` 거부는 5 s 뒤 1회(출발·복귀, [5절](#5-인터락)). `arrived=false`·타임아웃은 재시도 없음(Nav2 recovery 에 맡긴다). `ScanTag` 1회. `Refill` 실패는 `refill_retry_delay_s`(5 s sim) 뒤 최대 `refill_max_attempts`(3)번 |
+| 트립 제한 시간 ① FSM(sim) | **재범 결정(9/24): 600 s sim 유지.** orchestrator 파라미터 `trip_limit_s`(`TripConfig`), 기본 **600 s sim**. 기산점: 트립 수락 순간의 sim 시각(`started_s`, `REQUEST_ACCEPTED` 를 내는 같은 호출에서 정한다). 만료 효과: `IDLE`·`RESETTING`·`RETURNING` 이 아니면 남은 주문 `TIMEOUT`(reason `trip_limit`), 진행 중 goal cancel, 종결 뒤(최대 10 s wall) 복귀 goal. **실행 설정값(관측, 9/24 main 66450ae 코드 읽기)**: 어떤 기동 경로(`tools/demo_v2.sh`, `stub_loop.launch.py`)도 이 파라미터를 넘기지 않고 protocol 파일에도 값이 없다 — 지금까지 회차는 전부 기본값 600 s sim 이다. 값·판정 방식을 바꾸는 것은 별도 결정·계약·구현 검증이다(이 절은 코드를 바꾸지 않는다) |
+| 관측 대기 한도 ② 도구(wall) | `tools/hospital_orders.py --trip-timeout`, 기본 900 s **wall** × 정거장 수(병실 묶음은 침상 수, 1인·긴급 1). 기산점: 앞 요청이 끝나고 도구가 그 요청을 보내기 시작한 순간(기다리면 풀리는 거부의 재시도 시간도 이 안에 든다). 만료 효과: **도구만 멈춘다** — 남은 요청을 보내지 않고 그때까지를 판정 로그에 남긴다(`stopped`·`stopped_at`). 오케스트레이터 트립은 건드리지 않는다. ②는 ①을 대체하지 않는다(재범 결정 9/24: 두 시계를 구분하고 ②는 대체가 아니다). 현장 값은 회차의 도구 명령에서 본다: 골든 138cbac(#240 5798100488·5798652432 가 이 골든의 회차 댓글이다. 10건 1회차 원문 댓글 ID 는 미확인), 도구 8df3513 은 1인 기준 900 s 에 병실 묶음이 걸렸고, 50b658a · #240 5802751527 · b40e133 · #240 5804528593 은 b1f018b(× 정거장 수) |
 | 중복·늦은 결과 | goal·서비스 호출마다 token(epoch, owner, seq)을 붙인다. 지금 기다리는 token 이 아닌 수락·결과·피드백은 같은 epoch 안이어도 버린다. 이전 epoch 의 결과는 버리되 리셋 drain 의 종결 확인에는 쓴다. 액션 결과는 wrapper status 를 payload 보다 먼저 본다(CANCELED 는 canceled, SUCCEEDED 가 아니면 성공으로 읽지 않는다) |
 
 실패 조건이 어느 종료 상태로 가는지의 v1 기본값은 [ADR 0001](../adr/0001-orchestrator-trip-fsm.md)에 있고, 전체 표는 9/22 예외 문서가 확정한다.
@@ -917,10 +927,11 @@ A1 은 이 절의 보강 묶음 이름이다.
   - arm 이 새 값을 내는 변경과 orchestrator 의 처리는 **같은 PR 에서** 켠다.
   - `placement_unconfirmed` 의 종료 처리 **(제안·미확정)**.
 
-### 11.5 이벤트 이름 **(제안·미확정)**
+### 11.5 이벤트 이름 **(재범 결정 9/24: 관측 이벤트만, v2 뒤로 보류)**
 
 isaac: `POUCH_LOST`(추적 소실·벨트 밖 이탈), `BELT_AT_END_TIMEOUT`(종단 도착 시한 초과).
-사유별로 이름을 나눈다(`detail` 은 판정에 쓰지 않는다). 확정 뒤 SIM 구현과 adapter 의 Isaac 이벤트 허용 목록을 같은 PR 에서 바꾼다. 그 전에는 내지 않는다.
+사유별로 이름을 나눈다(`detail` 은 판정에 쓰지 않는다). **재범 결정(9/24)**: 두 이름은 **관측 이벤트로만** 둔다 — FSM 판정과 종료 상태를
+바꾸지 않는다. 구현(SIM 과 adapter 의 Isaac 이벤트 허용 목록을 같은 PR 에서)은 **v2 뒤로 보류**한다. 그 전에는 내지 않는다.
 
 ### 11.6 병행 관측 토픽
 
