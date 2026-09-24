@@ -213,7 +213,7 @@ Isaac Sim 5.1 안의 Python(3.11)은 `rokey_p3_interfaces` 를 import 하지 못
   넘으면 `Dispense` 는 `accepted=false`·`not_ready`, `Reset` 은 `ok=false`(`message` 는 `isaac_adapter: …`)로 답하고 로그 한 줄을 남긴다.
 - 응답은 `Dispense` 는 (`request_id`, `order_id`), `Reset` 은 `epoch` 로 기다리는 요청에 맞춘다(#247). 기다리는 요청이 없는 응답(`order_id` 가 다른 응답 포함)은 버리고 시한까지 기다린다.
   JSON 형식 오류(필드 빠짐·정의 밖 필드·`v` 가 1 이 아님·타입)는 버리고 로그 한 줄. `request_id` 가 빈 `Dispense` 는 Isaac 에 보내지 않고 거부한다.
-  거부 message 가 계약의 세 값 밖(스테이지 전용 `pool_exhausted` 등)이면 그대로 넘기고 warn 한다. orchestrator 는 message 와 상관없이 같은 거부로 본다.
+  거부 message 가 계약 2.1 의 네 값(`belt_occupied`·`unknown_order`·`not_ready`·`pool_exhausted`) 밖이면 그대로 넘긴다. warn 한다. orchestrator 는 message 와 상관없이 같은 거부로 본다.
 - `stamp` 는 JSON 의 sim time 을 `header.stamp` 로 옮긴다. epoch 0(Isaac 이 고치기 전 기동값)은 방어로 어댑터가 `/events` 에서 본 epoch(시작 1)로 바꾸고 warn 한다.
 - `/isaac/pharmacy/belt` 의 epoch 가 어댑터의 현재 epoch 보다 작으면 버린다. `BeltState` 에 epoch 칸이 없어 계약 4절 "이전 epoch BeltState 버림"을 어댑터가 대신 지킨다.
 - `belt_observation`(파라미터·launch 인자, 기본 false): 형식 오류, epoch 0, 지금 epoch 나 이미 옮긴 관측의 epoch 보다 이전 epoch, 같은 epoch 안의 seq 역행은 버리고
@@ -385,7 +385,7 @@ colcon test --packages-select rokey_p3_bringup
 ### `test_isaac_json.py` — L1, Isaac JSON 형식
 
 sim/README 표의 예시 11개(5ac8628)와 `pick_notice` 예시 2개(415e4ae)를 글자 그대로 옮겨, 만들기가 예시와 바이트까지 같고 읽기가 예시를 읽는지 본다. 형식 오류 예시(`request_id` 빈 값)는 보내지 않는다.
-필드 빠짐·정의 밖 필드·`v`·bool·uint32·stamp·거부 message·이벤트 이름과 `robot_id` 가 틀린 메시지 21종을 거부한다. `pool_exhausted` 같은 계약 밖 거부 message 는 형식 오류가 아니다.
+필드 빠짐·정의 밖 필드·`v`·bool·uint32·stamp·거부 message·이벤트 이름과 `robot_id` 가 틀린 메시지 21종을 거부한다. 계약 밖 거부 message 는 형식 오류가 아니다. `pool_exhausted` 는 9/24 부터 계약 안이다.
 
 ### `test_isaac_adapter.py` — L2, 어댑터 하나
 
@@ -395,7 +395,7 @@ fixture 는 테스트 전에 probe 와 어댑터의 토픽이 양방향으로 **
 belt 는 depth 1 이라 epoch 테스트는 belt 하나씩 결과(버림·옮김)를 보고 다음을 보낸다.
 응답 전달, 무응답·형식 오류·다른 `request_id` 는 시한에 `not_ready`, 다른 `order_id` 는 바로 거부, Isaac 구독자 없음, 빈 `request_id` 는 안 보냄,
 `Reset` 의 ok·실패·다른 epoch·무응답, belt·event 의 stamp 와 epoch 옮김, epoch 0 을 현재 epoch 로 바꿈,
-계약 밖 거부 message(`pool_exhausted`) 즉시 전달, 이전 epoch belt 버림, `/isaac/events` 재수신 중복 버림,
+거부 message(계약의 `pool_exhausted`·계약 밖 값) 즉시 전달, 이전 epoch belt 버림, `/isaac/events` 재수신 중복 버림,
 `pick_notice` 를 적재 픽에만 한 번 보냄(켜기·끄기),
 Isaac 이 안 보이면 WARN 을 되풀이하고 구독자가 생기면 INFO 한 번, belt 만 와도 보이는 것으로 치고 끊기면 다시 WARN, 구독자가 있으면 WARN 없음
 (`isaac_missing_after_s` 0.5, `isaac_missing_warn_every_s` 2.0).

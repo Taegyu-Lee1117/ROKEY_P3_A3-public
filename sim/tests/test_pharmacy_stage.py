@@ -161,7 +161,7 @@ class BeltTests(unittest.TestCase):
         model = self.model()
         self.assertEqual(belt.POOL_EXHAUSTED, model.decide_dispense("ord-0001", True, True, pouch_available=False))
         self.assertEqual(belt.UNKNOWN_ORDER, model.decide_dispense("x", True, False, pouch_available=False))
-        self.assertNotIn(belt.POOL_EXHAUSTED, belt.DISPENSE_REJECTIONS)  # stage-only value, not contract 2.1
+        self.assertIn(belt.POOL_EXHAUSTED, belt.DISPENSE_REJECTIONS)  # contract 2.1 since 9/24
 
     def test_first_epoch_is_one(self):
         self.assertEqual(1, belt.FIRST_EPOCH)
