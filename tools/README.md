@@ -139,7 +139,7 @@ python3 tools/boot_check.py --stage-log <stage 로그> --record <녹화 파일>
 
 점검은 여섯이다. `stale` 은 지난 회차가 남긴 것이다. 관제 창이 둘 이상이면 걸린다. 화면 녹화기가 하나보다 많으면 걸린다. 셸만 남은 `p3v2-*` tmux 세션이면 걸린다. 목록을 찍는다. `--load-baseline`(또는 `P3_LOAD_BASELINE`)을 주면 1 분 load 가 그 2 배를 넘을 때도 걸린다. 죽이지는 않는다. 정리는 사람이 한다. `window` 는 `demo_window_layout.py --check-only` 다. `lock` 은 화면 잠금이다. 못 읽으면 걸림이다. `viewport` 는 stage 로그의 `viewport camera resolution=` 이 0 보다 크다. `clock` 은 시각이 흐른다. `/clock` 발행자는 둘 이상이 아니다. `record` 는 녹화 파일 크기가 15 s 사이에 는다. 녹화 없이 도는 회차는 `--skip record` 다. `tools/` 째 쓴다. 창 점검이 옆의 `demo_window_layout.py` 를 부른다.
 
-트리 게이트다. 카드가 준 SHA 로 `--tree-sha <40자>` 를 주면 `tree` 점검이 켜진다. 실행 트리의 HEAD 가 같아야 한다. `git status --porcelain` 이 비어야 한다. boot_check 와 실행 중인 `hospital_orders.py`·`demo_v2.sh` 가 그 트리의 추적 파일이어야 한다. `--need <경로>`·`--need profile:<이름>` 이 있어야 한다. 한 줄 `[boot_check] tree=<12자> clean=<y/n> tools=<in-tree/copy> need=<ok/missing:…>` 를 찍는다. `--skip tree` 는 받지 않는다.
+트리 게이트다. 카드가 준 SHA 로 `--tree-sha <40자>` 를 주면 `tree` 점검이 켜진다. 실행 트리의 HEAD 가 같아야 한다. `git status --porcelain` 이 비어야 한다. boot_check 가 그 트리의 추적 파일이어야 한다. 실행 중인 `hospital_orders.py` 도 그렇다. `demo_v2.sh` 도 그렇다. `--need <경로>` 가 있어야 한다. `--need profile:<이름>` 도 있어야 한다. 한 줄 `[boot_check] tree=<12자> clean=<y/n> tools=<in-tree/copy> need=<ok/missing:…>` 를 찍는다. `--skip tree` 는 받지 않는다.
 
 ## 회차 뒤 녹화 QA (`record_qa.py`)
 
