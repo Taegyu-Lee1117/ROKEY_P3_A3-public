@@ -376,12 +376,13 @@ def build(stage, root, decor, atlas_image, log=print):
 #
 # 도크 넷(A1–A4)에 "충전 스테이션" 을 보인다(재범 9/25 02:5x 질책 반영: **벽에 붙인다**).
 # - **벽 판**: 각 도크 모듈(보조 테이블, 앵커 `outlets` A1–A4 `shelf`) **오른쪽 옆 벽면**, 중심 높이 1.1 m, 0.5 m 판
-#   (⚡ + A1…A4), 방 쪽(도크 차체가 보는 쪽)을 향한다. 벽: `/World/Environment/hospital/Geo_W_WallBase2_12`·
-#   `_14`·`_13`(x −9.88·−3.02·3.16) 과 `_11`(z 1.52 띠)이 모두 **y 5.352** 에 선다(씬 USD 프림 원점). 지도
-#   (`maps/hospital.yaml`)는 y 5.30–5.55 가 x −9.6…2.2 내내 막혀 있다 — 앞면은 y 5.30–5.352 사이다. 판 앞면을
-#   `WALL_FRONT_Y`(5.295)에 두고 옆 테두리를 `WALL_INSIDE_Y`(5.36)까지 벽 속으로 넣어, 앞면이 어느 쪽이든 판이
-#   벽에 박혀 보이게 한다(묻히지도 뜨지도 않게). 9/24 판은 "벽이 없다" 고 잘못 읽어 테이블 위 기둥에 달았다.
-# - **바닥 칸**: 벽 밑선(`WALL_FRONT_Y`)에서 도크 차체 앞 끝까지 차체 폭의 짙은 회색 칸 + 정차 중심에 ⚡.
+#   (⚡ + A1…A4), 방 쪽(도크 차체가 보는 쪽)을 향한다. **벽 앞면 실측(마클1 9/25, Isaac pxr BBoxCache, 원문
+#   master01 ~/markle_tmp/m1-bbox-0925.txt)**: 도크 뒤는 창벽 `Geo_M2_WindowWallRight2`·`WindowWallLeft2`·
+#   `WindowWallRight_559`·`WindowWallLeft_562` 앞면 **y 5.3500**(x −9.95…2.54), 위 벽 `Geo_W_WallBase2_11` 5.3518,
+#   걸레받이 `TrimStrate*` 앞면 5.335(z 0–0.16). 판 앞면을 `WALL_FRONT_Y`(5.345, 벽 앞 5 mm)에 두고 옆 테두리를
+#   `WALL_INSIDE_Y`(5.40)까지 벽 속으로 넣어 박혀 보이게 한다. 9/24 판은 "벽이 없다" 고 잘못 읽어 테이블 위
+#   기둥에 달았고, 9/25 첫 수정(5.295)은 지도 칸(0.05 m)으로 추정해 5.5 cm 떴다.
+# - **바닥 칸**: 벽 밑선(걸레받이 앞면, `FLOOR_WALL_Y`)에서 도크 차체 앞 끝까지 차체 폭의 짙은 회색 칸 + 정차 중심에 ⚡.
 #   유도선(1.0 mm)은 칸(1.32 mm) 아래로 들어가 칸에서 끝난다.
 # 벽 판은 0.85 m 위라 스캔 띠(0.1–0.6 m) 밖이다. 물리 없음. 메시 하나·재질 하나·텍스처 한 장(charging.png).
 
@@ -389,9 +390,12 @@ def build(stage, root, decor, atlas_image, log=print):
 CHARGING_DOCKS = (("dock_1", "A1"), ("dock_2", "A2"), ("dock_3", "A3"), ("dock_4", "A4"))
 #: 아틀라스 칸 순서(`make_charging_atlas.py`). 표지 넷, 바닥 ⚡, 단색(테두리·바닥 칸).
 CHARGING_CELLS = ("A1", "A2", "A3", "A4", "floor", "post")
-#: 벽 앞면(판 앞면을 둘 y)과 벽 속(테두리 끝 y). 위 머리말의 실측.
-WALL_FRONT_Y = 5.295
-WALL_INSIDE_Y = 5.36
+#: 실측 벽 앞면(창벽)과 걸레받이 앞면(마클1 9/25 실측), 판 앞면·테두리 끝·바닥 칸 뒷변 y.
+WALL_FACE_MEASURED_Y = 5.350
+TRIM_FACE_MEASURED_Y = 5.335
+WALL_FRONT_Y = WALL_FACE_MEASURED_Y - 0.005
+WALL_INSIDE_Y = 5.40
+FLOOR_WALL_Y = TRIM_FACE_MEASURED_Y - 0.005
 #: 벽 판 한 변(m), 중심 높이(m), 모듈 오른쪽 끝과의 틈(m).
 SIGN_SIZE = 0.50
 SIGN_CENTRE_Z = 1.10
@@ -456,7 +460,7 @@ def charging_plan(zones, uv, tables, body_length, body_width):
         # 바닥 칸: 벽 밑선에서 차체 앞 끝까지, 차체 폭. 위에서 보면 반시계.
         tip = (x + forward[0] * body_length / 2.0, y + forward[1] * body_length / 2.0)
         x0, x1 = x - body_width / 2.0, x + body_width / 2.0
-        y0, y1 = sorted((tip[1], WALL_FRONT_Y))
+        y0, y1 = sorted((tip[1], FLOOR_WALL_Y))
         items.append((f"fill_{zone}", [(x0, y0, LIFT_FILL), (x1, y0, LIFT_FILL), (x1, y1, LIFT_FILL),
                                        (x0, y1, LIFT_FILL)], tuple(uv["post"])))
         m = FLOOR_MARK_SIZE / 2.0

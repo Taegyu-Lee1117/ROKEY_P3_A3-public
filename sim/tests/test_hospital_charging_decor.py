@@ -64,14 +64,13 @@ class ChargingPlan(unittest.TestCase):
         self.assertEqual(color, 2)
 
     def test_sign_sits_on_the_wall_face_right_of_the_dock_module(self):
-        """벽 프림(Geo_W_WallBase2_*)은 y 5.352, 지도는 y 5.30 부터 막힘. 판 앞면은 그 앞(5.295), 모듈 오른쪽 옆."""
-        grid = hn.load_map()
+        """창벽 앞면 실측 y 5.350(마클1 9/25). 판 앞면은 그 5 mm 앞, 모듈 오른쪽 옆."""
         for zone, text in D.CHARGING_DOCKS:
             sign, _uv = self.by_name[f"sign_{zone}"]
             for p in sign:                                             # 도크 yaw 가 −1.571(≠ −π/2)이라 0.05 mm 흔들린다
                 self.assertAlmostEqual(p[1], D.WALL_FRONT_Y, places=3)
-            self.assertLess(D.WALL_FRONT_Y, 5.30)                      # 지도상 벽 앞
-            self.assertFalse(grid.is_blocked(sum(p[0] for p in sign) / 4, D.WALL_FRONT_Y - 0.01))
+            gap = D.WALL_FACE_MEASURED_Y - D.WALL_FRONT_Y
+            self.assertTrue(0.0 < gap <= 0.01)                         # 벽 앞 1 cm 안(뜨지도 묻히지도 않게)
             table = self.tables[text]["shelf"]
             left = min(p[0] for p in sign)
             self.assertGreater(left, table["max"][0])                  # 모듈 오른쪽
@@ -86,14 +85,15 @@ class ChargingPlan(unittest.TestCase):
                 edge, _uv = self.by_name[f"edge_{side}_{zone}"]
                 ys = [p[1] for p in edge]
                 self.assertAlmostEqual(min(ys), D.WALL_FRONT_Y, places=3)
-                self.assertGreater(max(ys), 5.352)                # 벽 프림 원점 뒤까지
+                self.assertGreater(max(ys), D.WALL_FACE_MEASURED_Y + 0.03)   # 벽 속까지
 
     def test_floor_bay_runs_from_the_wall_line_over_the_stop(self):
         for zone, _text in D.CHARGING_DOCKS:
             x, y, _z, yaw = self.zones[zone]
             fill, _uv = self.by_name[f"fill_{zone}"]
             ys = [p[1] for p in fill]
-            self.assertAlmostEqual(max(ys), D.WALL_FRONT_Y)            # 뒷변 = 벽 밑선
+            self.assertAlmostEqual(max(ys), D.FLOOR_WALL_Y)            # 뒷변 = 벽 밑선(걸레받이 앞)
+            self.assertLess(D.FLOOR_WALL_Y, D.TRIM_FACE_MEASURED_Y)
             front = y + math.sin(yaw) * hn.BODY_LENGTH / 2.0
             self.assertAlmostEqual(min(ys), front)                     # 앞변 = 차체 앞 끝(정차 자리를 덮는다)
             self.assertTrue(min(p[0] for p in fill) <= x <= max(p[0] for p in fill))
