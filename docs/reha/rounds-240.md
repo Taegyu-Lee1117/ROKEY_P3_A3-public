@@ -59,6 +59,7 @@
 | reha-07 G | 5806153204 | 090a976dc1d0cb61c506142de4d8e5e2757f09c8(rc4) | b1f018b9e14f0e2ec4dcfa9b6ece6c7f90f2ecd9 | master02 | 실패 | **FAIL 4/10**, `v2-05-room`(0005–0007) timeout `trip_limit`, `ord-0007` 벨트 끝 1405 s 대기, 0008 accepted 에서 멈춤, 0009–0010 미실행, /Amr/ touch 0, rtf 0.360 | `~/markle_tmp/m2-hf-ten-090a976/orders/summary.md` | `clip-1.mkv` 491,887,175 B `04863ec2f9d09b96`(앞 16자만 보고) | `d21618219438`(앞 12자만 보고) |
 | 회차46(main) | 5807102321 | 66450ae5cb40d1216504bf11fb37f047c6939fca | 원문에 없음 | master01 | 성공 | 5/5 · DELIVERED · rtf 0.698 · AMR touch 0 · ArmRiser 0 · 낙하 0 · boot_check OK | `~/markle_tmp/m1-rc-66450ae-46/` | `screen.mp4` 37,804,616 B `d413a4d8d1dbde5772e75afbab8ba88170d582730e2899b947fb8957d2d9fcd3`(64자) | 원문에 없음 |
 | reha-07 H | 5807295653 | c95e8f71200f89c079d2d2d31660195a40be4c50(rc5) | b1f018b9e14f0e2ec4dcfa9b6ece6c7f90f2ecd9 | master02 | 실패 | **FAIL 8/10**, `ord-0009` aborted `not_ready`(배출 응답 10 s 시한 초과 ×3), `ord-0010` 900 s 멈춤, /Amr/ touch 0, rtf 0.345 | `~/markle_tmp/m2-hf-ten-c95e8f7/orders/summary.md` | `clip-1.mkv` 544,666,531 B `3527a92608fa2fdf`(앞 16자만 보고) | `dcd6697a8359`(앞 12자만 보고) |
+| reha-07 I | 5808852884 | af7835078290159dab9bc72adb88dcbc6d81a8aa(main + #660) | b1f018b9e14f0e2ec4dcfa9b6ece6c7f90f2ecd9 | master02 | 성공 | **`# 병원 주문 판정 — PASS (10/10 delivered)`**, /Amr/ touch 0, 배출 실패 0, rtf 0.360 | `~/markle_tmp/m2-hf-ten-af78350/orders/summary.md` | `clip-1.mkv` 405,829,580 B `aab7f2cbcf98b006`(앞 16자만 보고, 15 fps) | `bd4e3cdb2326`(앞 12자만 보고) |
 
 ## 표 2 — 링크는 없고 문서 본문에 ID 만 적힌 #240 댓글의 회차(범위 밖, 참고로 같은 방식 추출)
 
