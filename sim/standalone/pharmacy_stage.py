@@ -345,6 +345,10 @@ def build_parser():
                              "장면). 합본 모양·노란 단색·위에 DUMMY. 주행 스택 없이 고정 루프 0.5 m/s, 진짜 AMR 이 "
                              "1.5 m 안이면 선다. 충돌 상자는 /Amr 밖이라 기존 접촉 로그에 잡힌다. "
                              "--amr --amr-combined 와 병원 zones 가 있어야 한다(p3sim/traffic_dummies.py)")
+    parser.add_argument("--pedestrians", type=int, default=0, metavar="N",
+                        help="병원 복도를 가로질러 왕복하는 보행자 N 명(0-2, 기본 0; 재범 9/25 회피 장면). 캡슐+머리, "
+                             "옷 파랑/초록, 0.8 m/s 로 멈추지 않는다 — AMR 이 피하는 장면이다. 충돌체 ON(라이다·"
+                             "접촉 로그). 병원 zones 가 있어야 한다(p3sim/pedestrians.py)")
     parser.add_argument("--amr-start", type=float, nargs=2, default=None, metavar=("X", "Y"),
                         help="AMR 출발 자리(m, map). 기본값은 빈월드의 dock_1 이다")
     parser.add_argument("--no-room", action="store_true", help="belt only: skip shelf, dispenser, rail tracks, wall")
@@ -817,6 +821,8 @@ def validate(args):
         problems.append("--canister-qr-dir needs --catalog and scene v2 (the catalog maps shelf cells to cn- ids)")
     if getattr(args, "m0609_hand_camera", False) and not args.robot_usd:
         problems.append("--m0609-hand-camera needs --robot-usd (the camera follows the M0609 link_6)")
+    if getattr(args, "pedestrians", 0) and not (0 <= args.pedestrians <= 2):
+        problems.append(f"--pedestrians 는 0-2 다: {args.pedestrians}")
     if getattr(args, "traffic_dummies", 0):
         if not (0 <= args.traffic_dummies <= 2):
             problems.append(f"--traffic-dummies 는 0-2 다: {args.traffic_dummies}")
@@ -1328,6 +1334,18 @@ def run(args):
                 log(f"WARN traffic dummies disabled reason={type(error).__name__}: {error}")
                 traffic = None
 
+        walkers = None
+        if getattr(args, "pedestrians", 0) and layout.get("zones"):
+            # 보행자(재범 9/25 회피 장면). 소품이라 실패해도 한 바퀴는 돈다.
+            try:
+                with common.step(log, "build_pedestrians"):
+                    from p3sim import pedestrians
+
+                    walkers = pedestrians.Pedestrians(stage, f"{STAGE_ROOT}/Pedestrians", args.pedestrians, log)
+            except Exception as error:
+                log(f"WARN pedestrians disabled reason={type(error).__name__}: {error}")
+                walkers = None
+
         arm = None
         if args.robot_usd:
             with common.step(log, "build_rail_and_mount_robot"):
@@ -1555,6 +1573,7 @@ def run(args):
             world.step(render=True)
         chase_follow = None
         traffic_state = {"last": None, "extras": None}
+        walker_state = {"last": None}
 
         def traffic_tick(now_s):
             """가짜 AMR 을 한 틱 옮긴다. 진짜 AMR 자리는 amr_1 몸체 + 여벌 합본의 base_link(서 있든 가든)."""
@@ -3299,6 +3318,10 @@ def run(args):
                 next_amr_states = common.next_publish_time(next_amr_states, now, amrlib.COMMAND_HZ)
             if chase_follow is not None:
                 chase_follow()
+            if walkers is not None:
+                walker_now = sim_now()
+                walkers.update(0.0 if walker_state["last"] is None else walker_now - walker_state["last"], walker_now)
+                walker_state["last"] = walker_now
             if traffic is not None:
                 traffic_tick(sim_now())       # 시뮬 시간 — 0.5 m/s 는 sim 기준이다(`now` 는 벽시계)
             if args.gripper_command_seq and ros is not None and cell is not None and now >= next_gripper:
