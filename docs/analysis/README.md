@@ -10,6 +10,7 @@ verified는 검토한 범위의 결론이다. 다른 환경 적용은 재검증�
 
 | 문서 | 무엇 |
 | --- | --- |
+| [2026-09-24-jaebeom-architecture-gap-review.md](2026-09-24-jaebeom-architecture-gap-review.md) | 설계 문서 전체와 코드·도구·CI 를 대조했다(9/24). 골든 값이 다르다. 증거 파이프라인이 끊긴다. 예외 문서와 ADR 이 비다. 계약 어휘가 겹친다. 웹이 상태를 추정한다. 설정 env 는 90종이다. P0-P2 로 나눠 반영안과 액션 목록을 둔다. 정적 점검이다 |
 | [hospital-amr-count-load.md](hospital-amr-count-load.md) | 합본 AMR 1-4대 부하. 측정 규약이다. 판정선은 결과 전에 고정한다. N별 비교표가 있다 |
 | [hospital-perf-0923.md](hospital-perf-0923.md) | 병원 전 구간 성능 정리: 기동은 팔 캐시 73.6 s, rtf 0.42 는 GPU 80 W 고정과 omni.graph 35%·physx 17%. 시도한 것과 남은 후보 |
 | [2026-09-23-hospital-sim-load.md](2026-09-23-hospital-sim-load.md) | 병원 시뮬 부하. 회차 rtf 는 두 무리다. 약통과 선반 접촉 보고 경고는 41만 줄이다. 39d1ce5 rtf 는 0.340 이다. GPU 는 80 W 상한이다 |
