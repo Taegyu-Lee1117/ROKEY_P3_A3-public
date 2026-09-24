@@ -1126,7 +1126,13 @@ class TrayClip:
 
     def update(self, pouches, held_obj, speed_of, now=None):
         """`pouches` = [(order_id, obj)] (쓰는 중인 봉투). 붙은 것은 따라 옮기고, 새로 칸에 멈춘 것은 붙인다."""
-        import numpy as np
+        try:
+            import numpy as np
+
+            array, zeros = np.array, np.zeros
+        except ImportError:
+            # CI usd-core 잡에는 numpy 가 없다(run 36072192506). Isaac 에는 늘 있다 — 시험의 가짜 prim 은 튜플을 받는다.
+            array, zeros = tuple, (lambda n: (0.0,) * n)
 
         from . import geometry as G
         from . import truth_sensors as sensorlib
@@ -1146,10 +1152,10 @@ class TrayClip:
                              f"t={'?' if now is None else f'{now:.3f}'}")
                     continue
                 _obj, _order, local_xyz, local_quat = clipped
-                obj.set_world_pose(position=np.array(G.tcp_world(base_xyz, base_quat, local_xyz)),
-                                   orientation=np.array(G.quat_multiply(base_quat, local_quat)))
-                obj.set_linear_velocity(np.zeros(3))
-                obj.set_angular_velocity(np.zeros(3))
+                obj.set_world_pose(position=array(G.tcp_world(base_xyz, base_quat, local_xyz)),
+                                   orientation=array(G.quat_multiply(base_quat, local_quat)))
+                obj.set_linear_velocity(zeros(3))
+                obj.set_angular_velocity(zeros(3))
                 continue
             if held_obj is obj:
                 continue
