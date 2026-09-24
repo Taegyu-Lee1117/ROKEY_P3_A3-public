@@ -1588,8 +1588,8 @@ def run(args):
         walker_state = {"last": None}
         encounter_state = {"tracker": encounters.Tracker(), "on": True}
 
-        def traffic_tick(now_s):
-            """가짜 AMR 을 한 틱 옮긴다. 진짜 AMR 자리는 amr_1 몸체 + 여벌 합본의 base_link(서 있든 가든)."""
+        def real_amr_xys():
+            """진짜 AMR (x, y) 목록: amr_1 몸체 + 여벌 합본의 base_link(서 있든 가든). 더미·보행자가 같이 쓴다."""
             if traffic_state["extras"] is None:
                 from isaacsim.core.prims import SingleXFormPrim
                 from pxr import Usd
@@ -1609,9 +1609,13 @@ def run(args):
             for prim in traffic_state["extras"]:
                 position, _quat = prim.get_world_pose()
                 real.append((float(position[0]), float(position[1])))
+            return real
+
+        def traffic_tick(now_s):
+            """가짜 AMR 을 한 틱 옮긴다."""
             dt = 0.0 if traffic_state["last"] is None else max(0.0, now_s - traffic_state["last"])
             traffic_state["last"] = now_s
-            traffic.update(dt, real)
+            traffic.update(dt, real_amr_xys())
         log_surface("after_reset")
         if args.view != "none":  # after reset so nothing moves the camera back; the user can orbit freely after
             hospital_viewport = hospital_full(args)
@@ -3358,7 +3362,8 @@ def run(args):
                     log(f"WARN reset pose unreadable reason={type(error).__name__}: {error}")
             if walkers is not None:
                 walker_now = sim_now()
-                walkers.update(0.0 if walker_state["last"] is None else walker_now - walker_state["last"], walker_now)
+                walkers.update(0.0 if walker_state["last"] is None else walker_now - walker_state["last"], walker_now,
+                               real_amr_xys())
                 walker_state["last"] = walker_now
             if traffic is not None:
                 traffic_tick(sim_now())       # 시뮬 시간 — 0.5 m/s 는 sim 기준이다(`now` 는 벽시계)

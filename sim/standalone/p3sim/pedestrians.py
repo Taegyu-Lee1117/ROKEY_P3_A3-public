@@ -2,8 +2,11 @@
 
 가짜 AMR(`traffic_dummies`)과 같은 방식이되 두 가지가 다르다.
 
-- **멈추지 않는다.** 0.8 m/s 로 선분을 왕복만 한다. 진짜 AMR 이 **피하는** 장면이 목적이다(더미는 AMR 앞에서 선다).
-- **겹침 방지는 경로 선택으로만** 한다. 왕복 선은 복도의 넓은 구간에서 배송 경로를 가로지르게 골랐고, 적재·도크·
+- **AMR 가까이서는 선다**(9/25 회차70 수정). 0.8 m/s 로 선분을 왕복하다가 진짜 AMR 이 1.5 m 안이면 서고, 2 s 이상
+  지나 2.2 m 밖이면 다시 간다 — 더미와 같은 규칙(`traffic_dummies.step`). 회차70 에서 멈추지 않는 보행자가 로비
+  x 5.5 에서 AMR 경로를 정면으로 가로질러 AMR 본체와 두 번 닿았다(sim 252·397). 1.5–3 m 에서의 회피(감속)는
+  그대로 AMR 감속기 몫이다 — 보행자는 그보다 안쪽에서만 선다.
+- **경로 선택**: 왕복 선은 복도의 넓은 구간에서 배송 경로를 **비스듬히**(45° 넘게) 가로지르게 골랐고, 적재·도크·
   병상 접근점·문 앞과 더미 루프에서 떨어뜨렸다(sim/tests). 왕복 주기는 AMR 통과 시각과 무관하다.
 
 모양은 걷는 사람 크기의 캡슐(몸통) + 구(머리), 옷 색 파랑/초록. 글자 없음. 캡슐이 기구학(kinematic) 강체이자
@@ -26,12 +29,13 @@ CLEARANCE_RADIUS = 0.35
 COLORS = ((0.15, 0.35, 0.80), (0.12, 0.60, 0.30))
 SKIN = (0.85, 0.68, 0.55)
 #: 왕복 선(병원 좌표, 끝점 둘). 복도 넓은 구간에서 배송 경로를 가로지른다.
-#: - lobby: 간호사실 동쪽 로비(x 5.5). 적재→병상 선(y 4.22)과 A 병동 선(y ≈ 5.6)을 가로지른다.
-#:   더미 로비 루프(x ≤ 4.8)에서 0.7 m 동쪽, 간호사실 정차 자리에서 2 m 넘게 떨어진다.
+#: - lobby: 간호사실 북쪽 로비의 사선(5.95, 5.67)–(7.25, 7.93). A 병동 배송선을 55° 로 비스듬히 가로지르고, 교차점은
+#:   경로 꺾임점에서 1 m 밖, 정차 자리에서 3.2 m 밖, 회차70 접촉 자리(5.6, 4.5)에서 2.5 m 밖이다(오프라인 탐색).
+#:   9/25 까지의 x 5.5 세로선은 AMR 이 간호사실로 꺾어 드는 자리를 정면으로 막았다(회차70 접촉 2회).
 #: - ward_crossing: 간호사실과 병동 사이 복도(x 16.5). B 병동 사선(y ≈ 3.9)과 A 병동 선(y ≈ 6.3)을 가로지른다.
 #:   더미 복도 루프(y ≥ 8.1)보다 0.9 m 남쪽에서 돌아선다.
 LINES = (
-    ("lobby", ((5.5, 3.7), (5.5, 6.3))),
+    ("lobby", ((5.95, 5.67), (7.25, 7.93))),
     ("ward_crossing", ((16.5, 3.2), (16.5, 7.2))),
 )
 
@@ -41,6 +45,22 @@ def plan(count):
     if count < 0 or count > len(LINES):
         raise ValueError(f"--pedestrians 는 0-{len(LINES)} 이다: {count}")
     return list(LINES[:count])
+
+
+def walk(a, b, s, dt, real_xys, stopped=False, held=0.0):
+    """한 틱. (새 s, (x, y, yaw, 편도), 멈췄나, 멈춰 있은 시간). 멈춤·재개 규칙은 더미와 같다."""
+    from . import traffic_dummies as T
+
+    here = pose(a, b, s)
+    near = min((math.dist(here[:2], other) for other in real_xys if other is not None), default=math.inf)
+    if stopped:
+        held += max(0.0, dt)
+        if held < T.RESUME_WAIT or near < T.RESUME_DISTANCE:
+            return s, here, True, held
+    elif near < T.STOP_DISTANCE:
+        return s, here, True, 0.0
+    s += SPEED * max(0.0, dt)
+    return s, pose(a, b, s), False, 0.0
 
 
 def pose(a, b, s):
@@ -102,14 +122,18 @@ class Pedestrians:
         """{ped_i: (x, y)} — 마지막으로 옮긴 자리(`encounters` 가 쓴다)."""
         return {item["who"]: item["xy"] for item in self._items}
 
-    def update(self, dt, now_s):
+    def update(self, dt, now_s, real_xys=()):
         """매 틱. 편도가 끝날 때마다(돌아설 때) 한 줄 로그."""
         import numpy as np
 
         try:
             for item in self._items:
-                item["s"] += SPEED * max(0.0, dt)
-                x, y, yaw, lap = pose(item["a"], item["b"], item["s"])
+                item["s"], (x, y, yaw, lap), stopped, item["held"] = walk(
+                    item["a"], item["b"], item["s"], dt, real_xys, item.get("stopped", False), item.get("held", 0.0))
+                if stopped != item.get("stopped", False):
+                    item["stopped"] = stopped
+                    self._log(f"pedestrian {item['name']} {'stop' if stopped else 'go'} at ({x:.2f}, {y:.2f}) "
+                              f"sim={now_s:.2f}")
                 item["xy"] = (x, y)
                 if lap != item["lap"]:
                     item["lap"] = lap

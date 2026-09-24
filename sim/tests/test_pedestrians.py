@@ -58,6 +58,9 @@ class Lines(unittest.TestCase):
                     if crosses(a, b, c, d)]
             self.assertTrue(hits, name)
             for c, d in hits:
+                v1, v2 = (b[0] - a[0], b[1] - a[1]), (d[0] - c[0], d[1] - c[1])
+                cos = abs(v1[0] * v2[0] + v1[1] * v2[1]) / (math.hypot(*v1) * math.hypot(*v2))
+                self.assertGreaterEqual(math.degrees(math.acos(min(1.0, cos))), 45.0, name)   # 비스듬히
                 denom = (a[0] - b[0]) * (c[1] - d[1]) - (a[1] - b[1]) * (c[0] - d[0])
                 t = ((a[0] - c[0]) * (c[1] - d[1]) - (a[1] - c[1]) * (c[0] - d[0])) / denom
                 x, y = a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])
@@ -104,6 +107,23 @@ class Walk(unittest.TestCase):
         _x, y, _yaw, lap = P.pose(self.a, self.b, 4.2)
         self.assertEqual(lap, 2)
         self.assertAlmostEqual(y, 0.2)
+
+    def test_stops_near_an_amr_and_resumes_like_the_dummies(self):
+        """회차70: 멈추지 않던 보행자가 AMR 본체와 두 번 닿았다. 1.5 m 안 정지, 2 s·2.2 m 뒤 재개."""
+        s, _p, stopped, held = P.walk(self.a, self.b, 0.5, 0.1, [(0.0, 1.9)])
+        self.assertTrue(stopped)
+        for _ in range(30):
+            s, _p, stopped, held = P.walk(self.a, self.b, s, 0.1, [(0.0, 2.1)], stopped, held)
+            self.assertTrue(stopped)
+        for _ in range(3):
+            s, _p, stopped, held = P.walk(self.a, self.b, s, 0.1, [(0.0, 5.0)], stopped, held)
+        self.assertFalse(stopped)
+        self.assertGreater(s, 0.5)
+
+    def test_lobby_line_moved_off_the_contact_spot(self):
+        a, b = dict(P.LINES)["lobby"]
+        nearest = min(math.dist(p, (5.6, 4.5)) for p in samples(a, b))
+        self.assertGreater(nearest, 1.0)
 
     def test_speed_and_count(self):
         self.assertEqual(P.SPEED, 0.8)
