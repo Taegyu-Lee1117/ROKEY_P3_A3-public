@@ -245,6 +245,8 @@ has_role() { [[ " ${ROLES[*]} " == *" $1 "* ]]; }
 DOWN_ORDER=($(for role in "${DOWN_ORDER[@]}"; do
   case $role in camview|browser|cap) echo "$role" ;; *) has_role "$role" && echo "$role" ;; esac
 done))
+#: down 이 보는 세션 전부(월드와 무관). 순서는 DOWN_ORDER 와 같은 뜻 — 화면·녹화 먼저, 팔 마지막, 스테이지는 따로.
+DOWN_ALL=(camview browser cap web stack nav arm)
 P3_PEER=${P3_PEER:-}
 two_hosts() { [[ -n $P3_PEER ]]; }
 
@@ -835,7 +837,9 @@ stop_role() {  # C-c 를 보내고 exit= 를 기다린다. 끝나면 빈 셸만 
 cmd_down() {
   [[ -f $STAMP_FILE ]] && STAMP=$(<"$STAMP_FILE") || STAMP=unknown
   local failed=0
-  for role in "${DOWN_ORDER[@]}"; do stop_role "$role" || failed=1; done
+  # down 은 월드·P3_ROLES 와 상관없이 우리 세션 전부를 본다. 없는 세션은 stop_role 이 건너뛴다.
+  # P3_WORLD 없이 부르면 DOWN_ORDER 에 nav 가 빠져 p3v2-nav 가 남았다(마클1 회차73, #240 5818833284).
+  for role in "${DOWN_ALL[@]}"; do stop_role "$role" || failed=1; done
   if ((failed)); then
     say "안 내려간 것이 있어 stage 는 내리지 않는다. status 로 본다."
     exit 1

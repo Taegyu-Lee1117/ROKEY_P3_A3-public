@@ -25,6 +25,20 @@ class DemoV2Tests(unittest.TestCase):
     def test_syntax(self):
         subprocess.run(['bash', '-n', str(SCRIPT)], check=True)
 
+    def test_down_without_a_world_still_looks_for_the_nav_session(self):
+        """마클1 회차73(#240 5818833284): P3_WORLD 없이 down 하면 DOWN_ORDER 에 nav 가 빠져 p3v2-nav 가 남았다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = Path(tmp) / 'tmux.log'
+            fake = Path(tmp) / 'tmux'
+            fake.write_text(f'#!/bin/sh\necho "$@" >> {calls}\nexit 1\n')
+            fake.chmod(0o755)
+            env = {**REQUIRED, 'P3_LOG_DIR': tmp, 'PATH': f"{tmp}:{os.environ['PATH']}"}
+            result = run('down', env=env, repo=tmp)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            asked = calls.read_text()
+            for role in ('camview', 'browser', 'cap', 'web', 'stack', 'nav', 'arm'):
+                self.assertIn(f'p3v2-{role}', asked, role)
+
     def test_usage_without_a_command(self):
         result = run()
         self.assertEqual(2, result.returncode)
