@@ -125,6 +125,20 @@ function mapDispenser(d) {
     stale: bool(d.stale),
     // 현재 epoch 의 마지막 REFILL_DONE 요약. 리셋하면 null 로 돌아간다(api.md §6.1).
     lastRefill: mapLastRefill(d.last_refill),
+    // 보충 **중** 대상(§6.1) — refilling_item_ids 와 같은 순서. 옛 서버는 키가 없다 → 빈 배열.
+    refillTargets: arr(d.refill_targets).map((t) => ({
+      itemId: str(t.item_id),
+      slotName: typeof t.slot_name === 'string' && t.slot_name ? t.slot_name : null,
+      kind: typeof t.kind === 'string' && t.kind ? t.kind : null,
+      target: typeof t.target === 'string' && t.target ? t.target : null,
+    })),
+    // M0609 손 카메라의 마지막 약통 QR 판독. 약통 확인을 켠 기동에서만 온다. 허용·거부 판정은 없다(§6.1).
+    containerRead: d.container_read && typeof d.container_read === 'object' ? {
+      tagId: str(d.container_read.tag_id),
+      status: str(d.container_read.status),
+      stamp: num(d.container_read.stamp),
+      ageWallS: age(d.container_read.age_wall_s),
+    } : null,
   };
 }
 
@@ -184,6 +198,8 @@ function mapRobot(r) {
     stale: bool(r.stale) || !Number.isFinite(age(r.age_wall_s)),
     // Nav 목표 구역. 서버가 모르면 null — 화면은 단계로 추측하지 않는다.
     goalZone: typeof r.goal_zone === 'string' && r.goal_zone ? r.goal_zone : null,
+    // 도크에 서 있는가(백엔드 제안 9/24). true·false·null(모름). 옛 서버는 키가 없다 → null.
+    docked: typeof r.docked === 'boolean' ? r.docked : null,
     source: str(r.source),
   };
 }

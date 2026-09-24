@@ -5,7 +5,7 @@ import { STALE_CLOCK_S } from '../api.js';
 import {
   modeInfo, isUrgent, orderState, isBadOrder, isPharmacySegmentDone, isPharmacyLapDone,
   PHASE_TRACK, RESET_PHASES, trackIndex, phaseText, DEMO_ZONE,
-  simClock, simStamp, UNKNOWN, acceptWaitSuffix,
+  simClock, simStamp, UNKNOWN, acceptWaitSuffix, chargingRobots, pickAttempts, authResult,
 } from '../format.js';
 
 /** 값을 못 얻은 칸. 빈칸과 구분되게 점선 회색으로. */
@@ -45,8 +45,10 @@ function stepper(trip) {
   })));
 }
 
-function orderRow(o) {
+function orderRow(o, t, events) {
   const st = orderState(o);
+  // 환자 확인 결과(AUTH_OK·AUTH_FAIL). 간호사 화면과 같은 규칙(format.js authResult).
+  const auth = authResult(events, o.orderId, t.requestId, t.orders.filter((x) => x.orderId).length);
   const done = isPharmacySegmentDone(o);
   return el('div', { class: `order${isBadOrder(o) ? ' is-bad' : ''}${done ? ' is-done' : ''}` }, [
     el('span', { class: 'order-id', text: o.orderId || '—' }),
@@ -57,7 +59,10 @@ function orderRow(o) {
       title: done ? `${st.name} · ${o.reason} — 조제실만 도는 구성에서는 정상 완주다` : st.name,
       text: st.ko,
     }),
-    el('span', { class: 'order-reason', title: o.reason, text: o.reason || '' }),
+    el('span', { class: 'order-reason', title: o.reason }, [
+      auth ? el('span', { class: `auth-chip is-${auth}`, title: auth === 'ok' ? 'AUTH_OK' : 'AUTH_FAIL', text: auth === 'ok' ? '✓ 확인' : '✕ 확인 실패' }) : null,
+      o.reason || '',
+    ]),
     el('span', { class: 'order-stamp', text: simStamp(o.stamp) }),
   ]);
 }
@@ -104,13 +109,17 @@ function idleState(snap, fresh) {
   };
 }
 
-function idlePanel(snap, fresh) {
+function idlePanel(snap, fresh, charging) {
   const st = idleState(snap, fresh);
   return el('div', { class: `idle ${st.cls}` }, [
     el('div', { class: 'idle-head' }, [
       el('span', { class: `idle-dot${st.live ? ' is-live' : ''}` }),
       el('span', { class: 'idle-title', text: st.title }),
     ]),
+    // 마지막 이벤트가 DOCKED 인 AMR — 도크에서 충전 대기. 배터리 수치는 모델이 없어 적지 않는다.
+    charging && charging.size
+      ? el('div', { class: 'idle-charge' }, [...charging].map((id) => el('span', { class: 'flag flag-charge', text: `${id} 충전 중 ⚡` })))
+      : null,
     el('div', { class: 'idle-body', text: st.body }),
     st.hint ? el('div', { class: 'idle-hint', text: st.hint }) : null,
     // 시뮬이 돌고 있다는 증거를 같이 둔다 — "멈췄나?" 에 대한 답이다.
@@ -142,10 +151,11 @@ export function renderTrip(store, root, metaRoot, fresh) {
   ].filter(Boolean));
 
   const t = snap.trip;
-  if (!t) return replace(root, idlePanel(snap, fresh));
+  if (!t) return replace(root, idlePanel(snap, fresh, chargingRobots(store.events, snap.robots)));
 
   const m = modeInfo(t.mode);
   const urgent = isUrgent(t.mode);
+  const attempts = pickAttempts(store.events, t.requestId);
 
   const head = el('div', { class: 'trip-head' }, [
     el('span', { class: `mode-badge mode-big ${m.cls}`, title: m.label, text: m.short }),
@@ -156,6 +166,8 @@ export function renderTrip(store, root, metaRoot, fresh) {
           ? el('span', { class: 'trip-dest', text: t.destinationId })
           : unknownCell('destination_id — REQUEST_ACCEPTED.detail 이 비면 얻을 수 없다'),
         t.robotId ? el('span', { class: 'trip-robot', text: t.robotId }) : null,
+        // 집기 재시도는 PICK_ATTEMPT 개수로 센다(Event.msg). 한 번이면 적지 않는다.
+        attempts >= 2 ? el('span', { class: 'trip-attempts', title: 'PICK_ATTEMPT', text: `집기 시도 ${attempts}회` }) : null,
       ]),
     ]),
     // 현재 단계 — status_view.py 한글 원문 그대로.
@@ -182,7 +194,7 @@ export function renderTrip(store, root, metaRoot, fresh) {
           el('span', { text: 'order_id' }), el('span', { text: 'patient_id' }), el('span', { text: 'item_id' }),
           el('span', { text: '상태' }), el('span', { text: '사유' }), el('span', { text: 'sim' }),
         ]),
-        ...t.orders.map(orderRow),
+        ...t.orders.map((o) => orderRow(o, t, store.events)),
       ])
     : emptyNote('주문 없음');
 

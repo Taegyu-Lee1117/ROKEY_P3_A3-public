@@ -1,7 +1,7 @@
 // 조제기: 약별 슬롯, 재고, PAUSED, 보충 중. 벨트·보관함도 같이 본다.
 // 1차 시연 구간(조제실)의 핵심 패널이라 보충 진행을 따로 드러낸다.
 import { el, replace, emptyNote } from '../dom.js';
-import { wallClock, refillSummary } from '../format.js';
+import { wallClock, refillSummary, CANISTER_KIND, REFILL_TARGET, ageText, simStamp } from '../format.js';
 
 /** 보충 흐름 띠의 칸. **서버의 `dispenser.paused`·`dispenser.refilling` 으로만 단계를 정한다**(#560).
  *  예전에는 이벤트(정지·보충 요청·보충 완료·재개) 가운데 마지막 것 하나로 정했는데, 두 품목이
@@ -73,8 +73,35 @@ function refillStrip(d) {
     }))),
     el('span', { class: 'strip-spacer' }),
     ids.length
-      ? el('span', { class: 'strip-note', text: ids.join(', ') })
+      ? el('span', { class: 'strip-note', text: targetText(d, ids) })
       : el('span', { class: 'strip-note', text: '약품 미상' }),
+  ]);
+}
+
+/** 보충 중 대상 한 줄 — "drug-ibu → A · 원통형 → 원형 수납통". 서버 refill_targets(§6.1)가 없거나 칸이 null 이면
+ *  아는 만큼만 적는다. 끝난 뒤의 실제 값은 "마지막 보충" 줄이다. */
+function targetText(d, ids) {
+  const byItem = new Map((d.refillTargets || []).map((t) => [t.itemId, t]));
+  return ids.map((id) => {
+    const t = d.refilling ? byItem.get(id) : null;
+    if (!t) return id;
+    const kind = t.kind && CANISTER_KIND[t.kind] ? CANISTER_KIND[t.kind].ko : null;
+    const target = t.target && REFILL_TARGET[t.target] ? REFILL_TARGET[t.target].ko : null;
+    return [`${id}${t.slotName ? ` → ${t.slotName}` : ''}`, kind && target ? `${kind} → ${target}` : kind || target].filter(Boolean).join(' · ');
+  }).join(', ');
+}
+
+/** 약통 QR 판독(M0609 손 카메라 마지막 한 건). 약통 확인을 켠 기동에서만 온다. 허용·거부 판정은 서버도 모른다. */
+function containerLine(d) {
+  const c = d.containerRead;
+  if (!c) return null;
+  const ok = c.status === 'ok';
+  return el('div', { class: `strip strip-container${ok ? '' : ' is-bad'}` }, [
+    el('span', { class: 'strip-label', text: '약통 QR' }),
+    el('span', { class: `chip ${ok ? 'chip-on' : 'chip-bad'}`, text: ok ? '판독' : '못 읽음' }),
+    el('span', { class: 'strip-note mono', text: ok && c.tagId ? c.tagId : '—' }),
+    el('span', { class: 'strip-spacer' }),
+    el('span', { class: 'strip-age', title: `sim ${simStamp(c.stamp)}`, text: ageText(c.ageWallS) }),
   ]);
 }
 
@@ -128,6 +155,8 @@ export function renderDispenser(store, root, metaRoot, fresh) {
 
     const refill = refillStrip(d);
     if (refill) blocks.push(refill);
+    const cq = containerLine(d);
+    if (cq) blocks.push(cq);
     const last = lastRefillLine(d);
     if (last) blocks.push(last);
   }

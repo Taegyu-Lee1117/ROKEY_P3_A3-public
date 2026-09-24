@@ -12,7 +12,7 @@ import { renderTimeline } from './panels/timeline.js';
 import { renderLogs, renderLogFilters } from './panels/logs.js';
 import { createFloorMap } from './panels/floormap.js';
 import { el, replace, emptyNote } from './dom.js';
-import { acceptWaitSuffix, groupDestinations, roomsOf } from './format.js';
+import { acceptWaitSuffix, groupDestinations, roomsOf, chargingRobots } from './format.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -42,7 +42,7 @@ function render() {
   renderHeader(s, live.conn, fresh, sinceMsg);
   renderTrip(s, $('trip'), $('trip-meta'), fresh);
   renderDispenser(s, $('dispenser'), $('dispenser-meta'), fresh);
-  if (floorMap) floorMap.update(s.snapshot, fresh);
+  if (floorMap) floorMap.update(s.snapshot, fresh, chargingRobots(s.events, s.snapshot && s.snapshot.robots));
   renderSignals(s, $('signals'), $('signals-meta'), fresh, sinceMsg);
   // 시연 모드에서 알람 패널은 알람이 있을 때만 자리를 쓴다.
   // **그리기 전에** 바꾼다 — renderAlarms 안의 접힘 계산이 clientHeight 를 읽으므로,
