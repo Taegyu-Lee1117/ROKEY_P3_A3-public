@@ -565,10 +565,10 @@ rtf 영향: 끄면 0 이다. 켜고 패널을 열면 웹 프로세스가 이미�
 }
 ```
 
-- 끄면 `{"enabled": false, "limits": {...}, "cameras": []}` 이다(404 가 아니다 — 화면이 토글을 숨기는 데 쓴다).
+- 끄면 `{"enabled": false, "limits": {...}, "cameras": []}` 이다. 404 가 아니다. 화면이 토글을 숨기는 데 쓴다.
 - `width`·`height` 는 원본 해상도다. 스트림은 가로 640 으로 줄어 있다. 프레임을 아직 못 받았으면 `null` 이다. `stale: true` 다. 2 s 넘게 안 와도 `stale` 이다.
 - `overlay` 는 **글자 오버레이**다.
-  - `amr_hand`: `tag` 는 `/amr_1/hand_camera/tag_reads`, `pouches` 는 `/amr_1/hand_camera/pouches`(카메라 경로, `P3_CAMERA_POUCHES=1`)에서 온다. 참값 센서(`/amr_1/sim/*`)는 싣지 않는다 — 카메라가 본 것이 아니다.
+  - `amr_hand`: `tag` 는 `/amr_1/hand_camera/tag_reads` 에서 온다. `pouches` 는 `/amr_1/hand_camera/pouches` 에서 온다(카메라 경로, `P3_CAMERA_POUCHES=1`). 참값 센서(`/amr_1/sim/*`)는 싣지 않는다. 카메라가 본 것이 아니다.
   - `m0609_hand`: `tag` 는 `dispenser.container_read` 와 같은 판독이다(§6.1).
   - **픽셀 박스는 없다.** `PouchDetection` 에 박스 필드가 없다(자세만 있다). 비전 v1 오버레이 토픽은 main 에 없다.
 - `a1_pick` 같은 촬영 시점은 ROS 토픽이 아니다. 그래서 스트림할 수 없다.
@@ -576,7 +576,7 @@ rtf 영향: 끄면 0 이다. 켜고 패널을 열면 웹 프로세스가 이미�
 #### GET /api/cameras/{name}/stream · GET /api/cameras/{name}/frame.jpg
 
 - `stream`: MJPEG(`multipart/x-mixed-replace; boundary=frame`). `<img src="/api/cameras/amr_hand/stream">` 로 바로 쓴다. 연결이 끊기면 시청자에서 빠진다. 화면은 패널을 닫을 때 `src` 를 비워 연결을 끊는다.
-- `frame.jpg`: 한 장. 잠깐 시청자로 들어가 최대 약 3 s 기다린다. 프레임이 안 오면 404 `no_frame` 이다.
+- `frame.jpg`: 한 장. 잠깐 시청자로 들어간다. 최대 약 3 s 기다린다. 프레임이 안 오면 404 `no_frame` 이다.
 - 오류: 404 `live_sensors_off`, 404 `unknown_camera`(이름은 `amr_hand`·`m0609_hand`), 429 `too_many_viewers`.
 
 #### snapshot.scan
@@ -589,7 +589,7 @@ rtf 영향: 끄면 0 이다. 켜고 패널을 열면 웹 프로세스가 이미�
 - `/amr_1/scan`(`LaserScan`)을 2 Hz 로 솎는다. 범위 밖·NaN·inf 는 뺀다. 점은 ≤ 360 개다. 소수 둘째 자리(m)다.
 - `frame` 이 `"map"` 이면 TF `map → <스캔 프레임>` 으로 옮긴 좌표다. 평면도(§7.6)에 바로 찍는다. TF 는 `--map-file` 을 준 실행에서만 조회한다. 못 찾으면 스캔 프레임(`amr_1/lidar_link`) 좌표 그대로다. 화면은 그때 그리지 않는다.
 - `stale`: 2 s 넘게 안 왔다.
-- mock + `--live-sensors`: 합성 프레임(보는 사람이 있을 때만)과 반지름 2 m 원형 스캔을 낸다. 화면 개발용이다. 평면도가 켜져 있으면 mock AMR 자리 기준 `map` 좌표다.
+- mock + `--live-sensors`: 합성 프레임을 낸다(보는 사람이 있을 때만). 반지름 2 m 원형 스캔을 낸다. 화면 개발용이다. 평면도가 켜져 있으면 mock AMR 자리 기준 `map` 좌표다.
 
 ## 2. GET /api/events
 
