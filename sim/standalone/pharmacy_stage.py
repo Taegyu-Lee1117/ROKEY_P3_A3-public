@@ -38,6 +38,7 @@ from p3sim import layout as roomlib  # noqa: E402
 from p3sim import layout_v2  # noqa: E402
 from p3sim import motion  # noqa: E402
 from p3sim import bridge, common, diag, pouch  # noqa: E402
+from p3sim import encounters  # noqa: E402
 from p3sim import reset as resetlib  # noqa: E402
 from p3sim import scene  # noqa: E402
 from p3sim import truth_sensors as sensorlib  # noqa: E402
@@ -1585,6 +1586,7 @@ def run(args):
         chase_follow = None
         traffic_state = {"last": None, "extras": None}
         walker_state = {"last": None}
+        encounter_state = {"tracker": encounters.Tracker(), "on": True}
 
         def traffic_tick(now_s):
             """가짜 AMR 을 한 틱 옮긴다. 진짜 AMR 자리는 amr_1 몸체 + 여벌 합본의 base_link(서 있든 가든)."""
@@ -3360,6 +3362,18 @@ def run(args):
                 walker_state["last"] = walker_now
             if traffic is not None:
                 traffic_tick(sim_now())       # 시뮬 시간 — 0.5 m/s 는 sim 기준이다(`now` 는 벽시계)
+            if amr is not None and (walkers is not None or traffic is not None) and encounter_state["on"]:
+                # AMR 2 m 안에 든 보행자·더미 구간(#697 avoidance_encounters). 기록만 한다.
+                try:
+                    others = {**(walkers.positions() if walkers is not None else {}),
+                              **(traffic.positions() if traffic is not None else {})}
+                    base = amr.base_world_pose()
+                    for line in encounter_state["tracker"].update(sim_now(), None if base is None else base[:2],
+                                                                  others):
+                        log(line)
+                except Exception as error:  # 로그 한 줄이 회차를 멈추지 않는다. 한 번 실패하면 끈다
+                    log(f"WARN encounters disabled reason={type(error).__name__}: {error}")
+                    encounter_state["on"] = False
             if args.gripper_command_seq and ros is not None and cell is not None and now >= next_gripper:
                 ros.publish(bridge.GRIPPER_STATE, bridge.encode(
                     bridge.GRIPPER_STATE, stamp=bridge.stamp(sim_now()),

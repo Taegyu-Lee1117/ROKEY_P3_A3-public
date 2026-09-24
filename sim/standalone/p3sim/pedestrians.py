@@ -93,10 +93,14 @@ class Pedestrians:
             head.CreateRadiusAttr(HEAD_RADIUS)
             head.AddTranslateOp().Set(Gf.Vec3d(0.0, 0.0, 2 * BODY_RADIUS + BODY_HEIGHT + HEAD_RADIUS))
             UsdShade.MaterialBindingAPI.Apply(head.GetPrim()).Bind(skin)
-            self._items.append({"name": name, "a": a, "b": b, "s": 0.0, "lap": 0,
+            self._items.append({"name": name, "a": a, "b": b, "s": 0.0, "lap": 0, "who": f"ped_{index}", "xy": a,
                                 "prim": SingleRigidPrim(prim_path=path, name=f"pedestrian_{index}")})
             log(f"pedestrian ped_{index} line={name} from={a} to={b} speed={SPEED} m/s never_stops=true "
                 f"height={2 * BODY_RADIUS + BODY_HEIGHT + 2 * HEAD_RADIUS:.2f} m collider=capsule(kinematic)")
+
+    def positions(self):
+        """{ped_i: (x, y)} — 마지막으로 옮긴 자리(`encounters` 가 쓴다)."""
+        return {item["who"]: item["xy"] for item in self._items}
 
     def update(self, dt, now_s):
         """매 틱. 편도가 끝날 때마다(돌아설 때) 한 줄 로그."""
@@ -106,6 +110,7 @@ class Pedestrians:
             for item in self._items:
                 item["s"] += SPEED * max(0.0, dt)
                 x, y, yaw, lap = pose(item["a"], item["b"], item["s"])
+                item["xy"] = (x, y)
                 if lap != item["lap"]:
                     item["lap"] = lap
                     self._log(f"pedestrian {item['name']} turn lap={lap} at ({x:.2f}, {y:.2f}) sim={now_s:.2f}")
