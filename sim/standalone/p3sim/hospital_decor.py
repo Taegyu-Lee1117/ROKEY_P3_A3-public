@@ -232,6 +232,33 @@ def _body_axes(yaw):
     return (math.cos(yaw), math.sin(yaw)), (-math.sin(yaw), math.cos(yaw))
 
 
+def charging_bay_rect(pose, body_length, body_width):
+    """도크 충전 칸 (x0, y0, x1, y1): 벽 밑선(`FLOOR_WALL_Y`)에서 차체 앞 끝(+`BAY_MARGIN`)까지, 차체 폭 + 여유.
+
+    도크는 차체가 벽 반대(−y)를 보고 선다(yaw −90°). 칸 안에 도크 모듈(보조 테이블·컨베이어 끝)이 든다.
+    """
+    x, y, yaw = pose
+    tip_y = y + math.sin(yaw) * (body_length / 2.0 + BAY_MARGIN)
+    half_w = body_width / 2.0 + BAY_MARGIN
+    y0, y1 = sorted((tip_y, FLOOR_WALL_Y))
+    return x - half_w, y0, x + half_w, y1
+
+
+def rect_ring(rect, lift=LIFT_BAY):
+    """축에 나란한 사각 (x0, y0, x1, y1) 둘레 테두리. `bay_ring` 과 같은 굵기·순서(위에서 보면 반시계)."""
+    x0, y0, x1, y1 = rect
+    s = BAY_STROKE
+    outer = [(x1 + s, y1 + s, lift), (x0 - s, y1 + s, lift), (x0 - s, y0 - s, lift), (x1 + s, y0 - s, lift)]
+    inner = [(x1, y1, lift), (x0, y1, lift), (x0, y0, lift), (x1, y0, lift)]
+    vertices = outer + inner
+    counts, indices = [], []
+    for k in range(4):
+        o0, o1, i0, i1 = k, (k + 1) % 4, 4 + k, 4 + (k + 1) % 4
+        counts.append(4)
+        indices += [o0, o1, i1, i0]
+    return vertices, counts, indices
+
+
 def bay_ring(pose, body_length, body_width, lift=LIFT_BAY):
     """정차 자세 둘레 테두리(네 변을 한 고리로). 몸체 밖으로 `BAY_MARGIN` 띄운다."""
     x, y, yaw = pose
@@ -327,12 +354,18 @@ def plan(routes, zones, grid, body_length, body_width, atlas):
             skipped.append((f"bay:{zone}", "zones 에 없다"))
             continue
         x, y, _z, yaw = zones[zone]
-        points, counts, indices = bay_ring((x, y, yaw), body_length, body_width)
+        if zone in CHARGING_ZONES:
+            # 도크 넷은 충전 칸 하나로 통일(재범 9/25): 벽 밑선부터 차체 앞 끝까지(`charging_bay_rect`).
+            points, counts, indices = rect_ring(charging_bay_rect((x, y, yaw), body_length, body_width))
+        else:
+            points, counts, indices = bay_ring((x, y, yaw), body_length, body_width)
         if any(in_keep_out(p[0], p[1]) for p in points):
             skipped.append((f"bay:{zone}", "조제실 워크셀 안이다"))
             continue
         outer = points[:4]
-        winner = next((other for other, ring in rings if overlaps(outer, ring)), None)
+        # 충전 칸은 네 도크가 같은 모양이어야 해서 겹쳐도 늘 그린다(적재 칸과 dock_1 이 모서리를 조금 나눈다).
+        winner = None if zone in CHARGING_ZONES else next(
+            (other for other, ring in rings if overlaps(outer, ring)), None)
         if winner is None:
             strips.append((f"bay_{zone}", points, counts, indices,
                            CLASS_COLORS.get(zone_class(zone), OTHER_COLOR)))
@@ -589,6 +622,7 @@ def build(stage, root, decor, atlas_image, log=print):
 
 #: (도크 zone, 표지 글자). 앵커 `outlets` 의 A1–A4 와 같은 x 다.
 CHARGING_DOCKS = (("dock_1", "A1"), ("dock_2", "A2"), ("dock_3", "A3"), ("dock_4", "A4"))
+CHARGING_ZONES = frozenset(zone for zone, _text in CHARGING_DOCKS)
 #: 아틀라스 칸 순서(`make_charging_atlas.py`). 표지 넷, 바닥 ⚡, 단색(테두리·바닥 칸).
 CHARGING_CELLS = ("A1", "A2", "A3", "A4", "floor", "post")
 #: 실측 벽 앞면(창벽)과 걸레받이 앞면(마클1 9/25 실측), 판 앞면·테두리 끝·바닥 칸 뒷변 y.
@@ -629,6 +663,13 @@ def _outward(quad, centre):
     return quad
 
 
+def dark_uv(uv):
+    """아틀라스 `floor` 칸 왼위 모서리의 짙은 바탕(60, 60, 60) 조각 — 테두리·번개가 없는 곳. 바닥 칸 단색으로 쓴다."""
+    u0, v0, u1, v1 = uv["floor"]
+    du, dv = u1 - u0, v1 - v0
+    return (u0 + du * 0.08, v1 - dv * 0.14, u0 + du * 0.14, v1 - dv * 0.08)
+
+
 def charging_plan(zones, uv, tables, body_length, body_width):
     """[(이름, 네 점, (u0, v0, u1, v1))] 과 [(무엇, 까닭)]. 순수 함수다.
 
@@ -646,7 +687,10 @@ def charging_plan(zones, uv, tables, body_length, body_width):
         forward = (math.cos(yaw), math.sin(yaw))          # 도크 차체가 보는 쪽 = 벽 판이 향하는 쪽(방 쪽)
         half = SIGN_SIZE / 2.0
         table = tables[text]["shelf"]
-        sign_x = table["max"][0] + SIGN_GAP + half        # 모듈 오른쪽 옆(벽을 보고 섰을 때 오른쪽 = +x)
+        # 도크가 모듈 옆 벽 앞에 서면(재범 9/25 "전부 벽에 붙여") 판을 도크 정면에, 모듈 앞에 서면(옛 zones) 모듈
+        # 오른쪽 옆에 둔다(벽을 보고 섰을 때 오른쪽 = +x).
+        clear_of_module = x - body_width / 2.0 >= table["max"][0] or x + body_width / 2.0 <= table["min"][0]
+        sign_x = x if clear_of_module else table["max"][0] + SIGN_GAP + half
         front = _vertical_quad((sign_x, WALL_FRONT_Y), forward, SIGN_SIZE, SIGN_CENTRE_Z - half,
                                SIGN_CENTRE_Z + half)
         items.append((f"sign_{zone}", front, tuple(uv[text])))
@@ -658,16 +702,18 @@ def charging_plan(zones, uv, tables, body_length, body_width):
             a, b = front[k], front[(k + 1) % 4]
             a2, b2 = back[k], back[(k + 1) % 4]
             items.append((f"edge_{side}_{zone}", _outward([a, b, b2, a2], centre), tuple(uv["post"])))
-        # 바닥 칸: 벽 밑선에서 차체 앞 끝까지, 차체 폭. 위에서 보면 반시계.
-        tip = (x + forward[0] * body_length / 2.0, y + forward[1] * body_length / 2.0)
-        x0, x1 = x - body_width / 2.0, x + body_width / 2.0
-        y0, y1 = sorted((tip[1], FLOOR_WALL_Y))
+        # 바닥 칸: `charging_bay_rect` 한 장을 짙게 칠한다(병원 바닥 회색과 구분되게, 9/25 회차74: 회색이라 안 보였다).
+        # 유도선(1.0–1.2 mm)은 칸(1.32 mm) 아래로 들어가 칸 앞변에서 끝나 보인다.
+        x0, y0, x1, y1 = charging_bay_rect((x, y, yaw), body_length, body_width)
         items.append((f"fill_{zone}", [(x0, y0, LIFT_FILL), (x1, y0, LIFT_FILL), (x1, y1, LIFT_FILL),
-                                       (x0, y1, LIFT_FILL)], tuple(uv["post"])))
+                                       (x0, y1, LIFT_FILL)], dark_uv(uv)))
+        # ⚡A# 판: 도크 x, 벽 밑선에 붙인다(칸의 벽 쪽 끝). 도크가 모듈 앞에 서는 옛 zones 면 모듈 앞으로 물린다
+        # (모듈 윗면 0.37 m 가 위에서 가린다).
         m = FLOOR_MARK_SIZE / 2.0
-        items.append((f"floor_{zone}", [(x - m, y - m, LIFT_MARK), (x + m, y - m, LIFT_MARK),
-                                        (x + m, y + m, LIFT_MARK), (x - m, y + m, LIFT_MARK)],
-                      tuple(uv["floor"])))
+        plate_y = FLOOR_WALL_Y - 0.05 - m if clear_of_module else table["min"][1] - 0.05 - m
+        items.append((f"floor_{zone}", [(x - m, plate_y - m, LIFT_MARK), (x + m, plate_y - m, LIFT_MARK),
+                                        (x + m, plate_y + m, LIFT_MARK), (x - m, plate_y + m, LIFT_MARK)],
+                      tuple(uv[text])))
     return items, skipped
 
 

@@ -103,7 +103,7 @@ class Plan(unittest.TestCase):
     def test_the_bays_that_give_way_are_the_known_ones(self):
         """B3↔B6 은 같이 서지 않는 이웃 자리다. zones 가 바뀌어 새 겹침이 생기면 여기서 본다.
 
-        도크를 벽 앞으로 옮긴 9/25 뒤로 적재↔도크 1 은 안 겹친다."""
+        도크를 벽 앞으로 옮긴 9/25 뒤로 적재↔도크 1 은 안 겹친다. 도크 넷은 충전 칸으로 통일해 겹쳐도 늘 그린다."""
         self.assertEqual(self.plan["merged"], [("bed_b6", "bed_b3")])
         self.assertEqual(len(self.bays), len(D.BAY_LABELS) - len(self.plan["merged"]))
 

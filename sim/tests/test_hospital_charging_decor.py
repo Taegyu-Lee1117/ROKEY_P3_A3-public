@@ -47,7 +47,7 @@ class ChargingPlan(unittest.TestCase):
         cls.by_name = {name: (quad, uv) for name, quad, uv in cls.items}
         cls.tables = json.loads(ANCHORS.read_text(encoding="utf-8"))["outlets"]
 
-    def test_every_dock_gets_sign_edges_fill_and_bolt(self):
+    def test_every_dock_gets_sign_edges_fill_and_bolt(self):  # noqa: D102
         self.assertEqual(self.skipped, [])
         self.assertEqual(len(self.items), 4 * 7)
         for zone, _text in D.CHARGING_DOCKS:
@@ -74,7 +74,11 @@ class ChargingPlan(unittest.TestCase):
             table = self.tables[text]["shelf"]
             left = min(p[0] for p in sign)
             self.assertGreater(left, table["max"][0])                  # 모듈 오른쪽
-            self.assertLess(left - table["max"][0], 0.10)              # 바로 옆
+            x = self.zones[zone][0]
+            if x - hn.BODY_WIDTH / 2.0 >= table["max"][0]:             # 도크가 모듈 옆 벽 앞(9/25 zones): 도크 정면
+                self.assertAlmostEqual(sum(p[0] for p in sign) / 4, x, places=6)
+            else:                                                      # 옛 zones: 모듈 바로 옆
+                self.assertLess(left - table["max"][0], 0.10)
             self.assertAlmostEqual(sum(p[2] for p in sign) / 4, D.SIGN_CENTRE_Z)
             n = normal(sign)
             self.assertAlmostEqual(n[1], -1.0, places=4)               # 방 쪽을 본다
@@ -88,21 +92,43 @@ class ChargingPlan(unittest.TestCase):
                 self.assertGreater(max(ys), D.WALL_FACE_MEASURED_Y + 0.03)   # 벽 속까지
 
     def test_floor_bay_runs_from_the_wall_line_over_the_stop(self):
-        for zone, _text in D.CHARGING_DOCKS:
+        """재범 9/25: 도크 넷이 같은 모양 — 벽 밑선부터 차체 앞 끝까지 짙은 칸 한 장, ⚡A# 판은 벽 쪽."""
+        for zone, text in D.CHARGING_DOCKS:
             x, y, _z, yaw = self.zones[zone]
-            fill, _uv = self.by_name[f"fill_{zone}"]
-            ys = [p[1] for p in fill]
-            self.assertAlmostEqual(max(ys), D.FLOOR_WALL_Y)            # 뒷변 = 벽 밑선(걸레받이 앞)
-            self.assertLess(D.FLOOR_WALL_Y, D.TRIM_FACE_MEASURED_Y)
-            front = y + math.sin(yaw) * hn.BODY_LENGTH / 2.0
-            self.assertAlmostEqual(min(ys), front)                     # 앞변 = 차체 앞 끝(정차 자리를 덮는다)
-            self.assertTrue(min(p[0] for p in fill) <= x <= max(p[0] for p in fill))
-            bolt, _uv = self.by_name[f"floor_{zone}"]
-            self.assertAlmostEqual(sum(p[0] for p in bolt) / 4, x)
-            self.assertAlmostEqual(sum(p[1] for p in bolt) / 4, y)
+            fill, uv = self.by_name[f"fill_{zone}"]
+            rect = D.charging_bay_rect((x, y, yaw), hn.BODY_LENGTH, hn.BODY_WIDTH)
+            self.assertAlmostEqual(max(p[1] for p in fill), D.FLOOR_WALL_Y)        # 뒷변 = 벽 밑선
+            self.assertLess(min(p[1] for p in fill), y - hn.BODY_LENGTH / 2.0)    # 앞변이 차체 앞 끝을 덮는다
+            self.assertEqual(tuple(round(v, 6) for v in (min(p[0] for p in fill), min(p[1] for p in fill))),
+                             tuple(round(v, 6) for v in rect[:2]))
+            self.assertEqual(uv, D.dark_uv(json.loads(ATLAS.read_text(encoding="utf-8"))["uv"]))
+            plate, plate_uv = self.by_name[f"floor_{zone}"]
+            self.assertEqual(plate_uv, tuple(json.loads(ATLAS.read_text(encoding="utf-8"))["uv"][text]))
+            centre = (sum(p[0] for p in plate) / 4, sum(p[1] for p in plate) / 4)
+            self.assertAlmostEqual(centre[0], x)
+            self.assertGreater(centre[1], (rect[1] + rect[3]) / 2.0 - 0.1)       # 칸의 벽 쪽
             self.assertTrue(D.LIFT_BAY < D.LIFT_FILL < D.LIFT_MARK < D.LIFT_LABEL)
             self.assertAlmostEqual(normal(fill)[2], 1.0)
-            self.assertAlmostEqual(normal(bolt)[2], 1.0)
+            self.assertAlmostEqual(normal(plate)[2], 1.0)
+
+    def test_dock_bays_share_one_shape(self):
+        """네 도크 칸의 크기가 같다(통일)."""
+        sizes = set()
+        for zone, _text in D.CHARGING_DOCKS:
+            x0, y0, x1, y1 = D.charging_bay_rect(self.zones[zone][:2] + (self.zones[zone][3],),
+                                                 hn.BODY_LENGTH, hn.BODY_WIDTH)
+            sizes.add((round(x1 - x0, 3), round(y1 - y0, 3)))
+        self.assertEqual(len(sizes), 1)
+
+    def test_decor_draws_the_charging_ring_for_every_dock(self):
+        routes = D.parse_routes_text((REPO / "src" / "rokey_p3_description" / "config" /
+                                      "routes.hospital.yaml").read_text(encoding="utf-8"))
+        atlas = json.loads((REPO / "sim" / "assets" / "decor" / "labels.json").read_text(encoding="utf-8"))["uv"]
+        decor = D.plan(routes, self.zones, hn.load_map(), hn.BODY_LENGTH, hn.BODY_WIDTH, atlas)
+        names = {name for name, *_rest in decor["strips"]}
+        for zone, _text in D.CHARGING_DOCKS:
+            self.assertIn(f"bay_{zone}", names)
+            self.assertNotIn(zone, [m[0] for m in decor["merged"]])
 
     def test_sign_stays_above_the_lidar_band(self):
         for zone, _text in D.CHARGING_DOCKS:
