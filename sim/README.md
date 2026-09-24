@@ -23,7 +23,7 @@ Isaac Collect Asset 이 복사한 NVIDIA 자산은 저장소에 넣지 않는다
 
 팀 자작 자산은 GitHub Release 태그 `assets/hospital-20260918` 의 비공개 첨부로 받는다.
 파일은 `hospital-custom-assets-20260918.zip` 이다.
-저장소가 private 이라 익명 `curl` 은 404 다.
+저장소는 private 다. 익명 `curl` 은 404 다.
 저장소 읽기 권한이 있는 `gh` 로 받는다.
 
 ```bash
@@ -36,8 +36,7 @@ gh release download assets/hospital-20260918 -R jaebeom/ROKEY_P3_A3 -D sim/outpu
 같은 값이 [`scenes/hospital_assets.sha256`](scenes/hospital_assets.sha256) 에 있다.
 해시가 다르면 그 ZIP 으로 기동하지 않는다.
 
-`hospital_main.py` 는 ZIP 을 `sim/outputs/hospital-custom-assets-20260918.zip` 에 두고
-무시 대상인 `sim/outputs/hospital_runtime/` 아래에 자동으로 푼다.
+`hospital_main.py` 는 ZIP 을 `sim/outputs/hospital-custom-assets-20260918.zip` 에 둔다. 무시 대상인 `sim/outputs/hospital_runtime/` 아래에 자동으로 푼다.
 `pharmacy_stage.py` 병원 한 바퀴는 그 자리를 보지 않는다.
 씬이 조제기를 `sim/material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd` 에서 찾는다.
 ZIP 안의 `material/` 을 `sim/material/` 로 푼다.

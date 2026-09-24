@@ -21,8 +21,8 @@ unzip -q -o sim/outputs/hospital-custom-assets-20260918.zip material/etc/* -d si
 기대 파일은 `sim/material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd` 다.
 전체 SHA-256 은 `f519fb2c3f0e386f99b27e7ce707db7a14c2f2730c0959ec6f472293d2410144` 다.
 받는 법의 같은 문장은 [`sim/README.md`](../../sim/README.md) 병원 배치 씬 절에 있다.
-`sim/outputs/` 에만 두고 `sim/material/` 에 안 풀면 조제기가 빠진 채 기동한다.
-합본 AMR·M0609 경로는 이 ZIP 이 아니다. 사이트 값이다.
+`sim/outputs/` 에만 둔다. `sim/material/` 에 안 풀면 조제기가 빠진 채 기동한다.
+합본 AMR 경로는 이 ZIP 이 아니다. M0609 경로도 이 ZIP 이 아니다. 사이트 값이다.
 
 ## 1. 조제실 입력을 먼저 만든다
 
