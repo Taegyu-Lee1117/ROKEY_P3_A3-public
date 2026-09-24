@@ -561,6 +561,8 @@ def build_parser():
 DECOR_ATLAS = Path(__file__).resolve().parents[1] / "assets" / "decor" / "labels.json"
 #: 도크 충전 스테이션 표시 아틀라스(재범 채택 9/24). 데코와 같이 켜고 끈다(--no-hospital-decor).
 CHARGING_ATLAS = DECOR_ATLAS.with_name("charging.json")
+#: M0609 셀 바닥 글자 아틀라스(재범 9/25). 데코와 같이 켜고 끈다.
+WORKCELL_LABELS = DECOR_ATLAS.with_name("workcell_labels.json")
 
 
 def decor_routes_path(zones_file):
@@ -587,6 +589,15 @@ def build_hospital_decor(stage, args, layout, log):
     items, skipped = hospital_decor.charging_plan(layout["zones"], charging_atlas["uv"])
     hospital_decor.build_charging(stage, f"{STAGE_ROOT}/HospitalDecor/Charging", items, skipped,
                                   CHARGING_ATLAS.with_name(charging_atlas["image"]), log)
+    workcell = getattr(args, "workcell_data", None)
+    if workcell:
+        # M0609 셀 바닥(재범 9/25). 워크셀 JSON 이 있을 때만 — 자리가 거기서 나온다.
+        from p3sim import views, workcell_decor
+
+        labels = json.loads(WORKCELL_LABELS.read_text(encoding="utf-8"))
+        cell_decor = workcell_decor.plan(workcell, labels["uv"], views.HOSPITAL_VIEWS)
+        workcell_decor.build(stage, f"{STAGE_ROOT}/HospitalDecor/Workcell", cell_decor,
+                             WORKCELL_LABELS.with_name(labels["image"]), log)
     return built
 
 

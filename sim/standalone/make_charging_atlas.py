@@ -1,5 +1,5 @@
 """도크 충전 스테이션 표시 아틀라스(`sim/assets/decor/charging.png` + `charging.json`)와 가짜 AMR "DUMMY" 판
-(`dummy_label.png`)을 만든다.
+(`dummy_label.png`), M0609 셀 바닥 글자(`workcell_labels.png` + `.json`)를 만든다.
 
 재범 채택 9/24: 도크 넷(A1–A4)에 "충전 스테이션" 표시. 칸은 여섯이다 — 표지판 넷(⚡ + A1…A4), 바닥 ⚡ 하나,
 기둥 단색 하나. 글자가 ASCII 라 한글 글꼴이 필요 없다(OpenCV 만). 결과물은 Git 에 둔다(`make_decor_atlas.py` 와
@@ -91,6 +91,23 @@ def main(argv=None):
     cv2.putText(label, "DUMMY", (int((256 - w) / 2), 48), cv2.FONT_HERSHEY_DUPLEX, 1.4, (20, 20, 20), 3, cv2.LINE_AA)
     cv2.imwrite(str(out / "dummy_label.png"), label, [cv2.IMWRITE_PNG_COMPRESSION, 9])
     print(f"label {out / 'dummy_label.png'} size=256x64")
+    # M0609 셀 바닥 글자(재범 9/25 "배선이 연결된 느낌"). 검정 판 위라 노랑 글자. 두 칸 가로(256×64 씩, 4:1).
+    cells = ("power", "data")
+    tiles = []
+    for text in cells:
+        tile = np.full((64, 256, 3), (12, 10, 10), np.uint8)
+        cv2.rectangle(tile, (3, 3), (252, 60), (26, 204, 250), 2)
+        (w, _h), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_DUPLEX, 1.3, 2)
+        cv2.putText(tile, text, (int((256 - w) / 2), 45), cv2.FONT_HERSHEY_DUPLEX, 1.3, (26, 204, 250), 2, cv2.LINE_AA)
+        tiles.append(tile)
+    atlas = np.concatenate(tiles, axis=1)
+    cv2.imwrite(str(out / "workcell_labels.png"), atlas, [cv2.IMWRITE_PNG_COMPRESSION, 9])
+    width = 256 * len(cells)
+    uv = {text: [round((i * 256 + 2) / width, 6), round(2 / 64, 6), round(((i + 1) * 256 - 2) / width, 6),
+                 round(1 - 2 / 64, 6)] for i, text in enumerate(cells)}
+    (out / "workcell_labels.json").write_text(json.dumps({"image": "workcell_labels.png", "size": [width, 64],
+                                                          "uv": uv}, indent=1) + "\n", encoding="utf-8")
+    print(f"label {out / 'workcell_labels.png'} size={width}x64 cells={list(cells)}")
 
 
 if __name__ == "__main__":
