@@ -77,6 +77,18 @@ DOCK_ZONE = {"A1": "dock_1", "A2": "dock_2", "A3": "dock_3", "A4": "dock_4"}
 LOAD_OUTLET = "A1"
 
 
+#: 간호스테이션 B 의 배송 테이블(재범 9/24 13:5x·14:0x 확인). 앵커 JSON 밖이라 여기 적는다.
+#: 값: 공개 자산 `SM_SideTable_02a.usd` 의 bbox(x ±0.459, y ±0.211, z 0–0.812) × 씬 변환(scale 1.185·1.950·0.7,
+#: yaw 180, translate (9.934, 3.748, 0.019)). 지도의 막힌 칸(x 9.40–10.45, y 3.30–4.25)과 맞는다.
+STATION_B_TABLE = {"prim": "/World/Environment/hospital/SM_SideTable_02a4_01",
+                   "min": [9.390, 3.337, 0.019], "max": [10.478, 4.158, 0.587]}
+#: 놓는 점은 로봇 쪽(북) 가장자리에서 이만큼 안이다. 테이블 가운데(0.41 안)보다 팔이 덜 뻗는다.
+STATION_B_PLACE_INSET = 0.20
+#: `station_b/cabinet` 로 볼 띠의 깊이(y). 놓는 점을 가운데로 한다. 보관함 참값·인식표 판이 이 크기를 쓴다.
+#: 0.50 이면 인식표 판(0.10)이 놓는 점에서 0.18 떨어진 먼(남) 쪽에 선다. 띠의 북쪽 0.05 는 테이블 밖 허공이다.
+STATION_B_STRIP = 0.50
+
+
 def bed_places():
     """{bed zone: {"room", "ward", "label"}} — ROOM_BEDS·WARD·BED_ZONE 에서. 병실이 없는 병상이 있으면 멈춘다."""
     out = {BED_ZONE[label]: {"room": room, "ward": WARD, "label": label}
@@ -368,7 +380,25 @@ def zone_poses(grid, anchors):
             break
     out["station_a"] = {"pose": best, "reach": None, "cabinet": None,
                         "note": f"PDF B, 간호스테이션 데스크 {side_used}쪽 면(앞이 데스크를 본다)"}
+    out["station_b"] = station_b_pose(grid)
     return out
+
+
+def station_b_pose(grid, table=STATION_B_TABLE):
+    """간호스테이션 B 테이블에 올려놓는 자리. 병상과 같은 탐색(테이블을 몸체 뒤 = 팔 쪽에)으로 정차 자세를 고른다."""
+    lo, hi = table["min"], table["max"]
+    place = ((lo[0] + hi[0]) / 2.0, hi[1] - STATION_B_PLACE_INSET, hi[2])
+    box = {"min": lo, "max": hi, "center": [(lo[i] + hi[i]) / 2.0 for i in range(3)]}
+    found = None
+    for yaw in (math.pi / 2, 0.0, math.pi, -math.pi / 2):
+        half = _table_half_extent(box, yaw, lateral=False)
+        behind = half + STOP_CLEARANCE + BODY_LENGTH / 2 + RISER_OVERHANG + ARM_X + 0.005
+        found = choose_pose(grid, box["center"][:2], (-behind, 0.0), (yaw,), push_axis=0,
+                            reach_max=REACH_MAX_CABINET)
+        if found:
+            break
+    return {"pose": found and found[:3], "reach": found and found[3], "cabinet": place,
+            "note": f"PDF B 테이블 {table['prim'].rsplit('/', 1)[-1]}(재범 9/24), 테이블이 몸체 뒤"}
 
 
 def _table_half_extent(table, yaw, lateral=True):
@@ -526,19 +556,29 @@ def path_between(grid, ok, table, start_xy, goal_xy):
     return [(_round(x), _round(y)) for x, y in keep[1:-1]], min_clear
 
 
+#: 골든 경로표 뒤에 더한 zone. 이 zone 의 정차 자리 주변 완화(`passable` 의 near)는 그 zone 이 낀 쌍에만 쓴다.
+ISOLATED_STOPS = ("station_b",)
+
+
 def routes(grid, poses):
     """모든 zone 쌍의 waypoint. ({(from, to): [(x, y), ...]}, {(from, to): 최소 여유 m}, 못 이은 쌍 목록)."""
     names = [n for n in poses if poses[n]["pose"] is not None]
-    stops = [poses[n]["pose"][:2] for n in names]
-    ok = passable(grid, stops)
+    # 나중에 더한 zone(ISOLATED_STOPS)의 정차 자리 완화는 그 zone 이 낀 쌍에만 쓴다 — 다른 쌍의 경로가 안 바뀐다.
+    base_stops = [poses[n]["pose"][:2] for n in names if n not in ISOLATED_STOPS]
+    ok_base = passable(grid, base_stops)
+    ok_all = passable(grid, [poses[n]["pose"][:2] for n in names])
     near = {n: approach_point(grid, poses[n]["pose"]) for n in names}
     pairs, clear, missing = {}, {}, []
     for a in names:
         pa = poses[a]["pose"][:2]
-        table = dijkstra(grid, ok, pa)
+        tables = {}
         for b in names:
             if a == b:
                 continue
+            ok = ok_all if (a in ISOLATED_STOPS or b in ISOLATED_STOPS) else ok_base
+            if id(ok) not in tables:
+                tables[id(ok)] = dijkstra(grid, ok, pa)
+            table = tables[id(ok)]
             pb = poses[b]["pose"][:2]
             if math.hypot(pa[0] - pb[0], pa[1] - pb[1]) < 1e-6:
                 pairs[(a, b)] = []
@@ -628,12 +668,14 @@ def cabinet_sizes(anchors):
     for label, zone in BED_ZONE.items():
         table = anchors["bedside_tables"].get(label) or virtual_table(anchors, label)
         out[f"{zone}/cabinet"] = (table["max"][0] - table["min"][0], table["max"][1] - table["min"][1])
+    lo, hi = STATION_B_TABLE["min"], STATION_B_TABLE["max"]
+    out["station_b/cabinet"] = (hi[0] - lo[0], STATION_B_STRIP)
     return out
 
 
 def zones_doc(poses):
     zones = {}
-    order = ["load"] + list(DOCK_ZONE.values()) + ["station_a"] + list(BED_ZONE.values())
+    order = ["load"] + list(DOCK_ZONE.values()) + ["station_a", "station_b"] + list(BED_ZONE.values())
     for name in order:
         entry = poses.get(name)
         if not entry or entry["pose"] is None:

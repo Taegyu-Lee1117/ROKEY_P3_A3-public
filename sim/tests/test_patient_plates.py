@@ -56,5 +56,22 @@ class Plates(unittest.TestCase):
         self.assertIn("pt-2001", ids)
 
 
+class StationBPlate(unittest.TestCase):
+    """스테이션 B 테이블 주문 풀(order_pool.station_b.yaml)이면 판이 그 테이블 위, 봉투 자리 반대편에 선다."""
+
+    def test_station_b_gets_the_plate_on_its_table(self):
+        zones = hospital_zones.zones_from_yaml(ZONES)
+        sizes = hospital_nav.cabinet_sizes(hospital_nav.load_anchors(ANCHORS))
+        pool = REPO / "src" / "rokey_p3_orchestrator" / "config" / "order_pool.station_b.yaml"
+        plates = patient_plates.plates(zones, sizes, truth_sensors.bed_patients(pool.read_text()))
+        self.assertEqual([("station_b", "pt-2011")], [(p["bed"], p["tag_id"]) for p in plates])
+        x, y, _z = plates[0]["center"]
+        lo, hi = hospital_nav.STATION_B_TABLE["min"], hospital_nav.STATION_B_TABLE["max"]
+        half = patient_plates.PLATE_SIDE / 2.0
+        self.assertTrue(lo[0] + half <= x <= hi[0] - half and lo[1] + half <= y <= hi[1] - half)
+        _cx, cy, _top = zones["station_b/cabinet"][:3]
+        self.assertGreater(cy - y, 0.15)       # 로봇(북) 반대편, 봉투 자리에서 0.15 넘게
+
+
 if __name__ == "__main__":
     unittest.main()

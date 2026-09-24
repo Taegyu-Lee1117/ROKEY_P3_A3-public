@@ -64,6 +64,23 @@ zones:
     yaw: 0.0
     tol_xy: 0.15
     tol_yaw: 0.2
+  station_b:
+    kind: station
+    x: 9.934
+    y: 4.763
+    yaw: 1.571
+    tol_xy: 0.15
+    tol_yaw: 0.2
+    cabinet:
+      x: 9.934
+      y: 3.958
+      z: 0.587
+      yaw: 0.0
+    tag:
+      x: 9.934
+      y: 3.958
+      z: 0.737
+      yaw: 0.0
   bed_a1:
     kind: bed
     x: 22.298
