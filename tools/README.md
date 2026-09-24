@@ -117,6 +117,15 @@ tools/demo_v2.sh down      # browser·cap·web·stack·arm 에 C-c → 다 내�
 - 경로·도메인·자산·재고 파일은 전부 환경 변수다(`tools/demo_v2.sh env` 로 본다, 목록은 스크립트 머리 주석).
 - 검증: GPU 없는 docker(`p3-verify/jazzy-tmux:local`)에서 스테이지·팔을 가짜로 바꿔(`P3_STAGE_CMD`·`P3_ARM_CMD`) up/status/down 과 멈춤 셋을 봤다. 실물(master02)은 마클2 실습9.
 
+## 병원 주문 10건 (`hospital_orders.py`)
+
+관제 웹 API(`--allow-commands`)로 병원 주문 10건을 줄 세워 넣고 판정한다(긴급 끼어듦·병실 묶음 1건 포함).
+표준 라이브러리만 쓰고 ROS 를 직접 부르지 않는다. 절차·판정은 [병원 데모 4.1절](../docs/runbooks/hospital-demo.md).
+
+```bash
+python3 tools/hospital_orders.py --web http://127.0.0.1:8000 --out $HOME/p3_demo_logs/orders-$(date +%H%M%S)
+```
+
 ## 시연 창 배치 (`demo_window_layout.py`)
 
 발표 화면을 반반으로 쓴다(왼쪽 Isaac, 오른쪽 웹, 재범 9/18). `tools/demo_v2.sh up` 이 끝난 뒤 발표자가 한 번 돌린다.
