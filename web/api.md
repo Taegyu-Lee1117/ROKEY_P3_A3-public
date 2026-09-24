@@ -499,7 +499,7 @@ AMR 이 늘 수 있어 배열이고 `robot_id` 순이다. 아직 자세를 못 �
 | `age_wall_s`, `stale` | 마지막으로 받은 뒤의 wall 초. `1.0 s` 를 넘으면 `stale`(signals 와 같다, §1.1) |
 | `source` | `"tf"` = 실물에서 TF `map → <robot>/base_link` 를 5 Hz 로 조회한 것. `"mock"` = 아래 |
 | `goal_zone` | 늘 `null` 이다. `GoToZone` 목표는 밖에서 안 보인다. 이벤트에도 안 실린다. 목적지는 `trip.destination_id` 다. 단계로 짐작하지 않는다. 복귀 도크 zone 도 이벤트에 없다 |
-| `docked` | `true` \| `false` \| `null`. 이 epoch 에서 그 AMR(`robot_id`)의 **마지막** 이벤트가 `DOCKED`·`RESET_DONE` 이면 `true`, 다른 이벤트면 `false`, 그 AMR 의 이벤트가 없으면 `null`(모름). 뜻은 "도크에 닿은 뒤 다음 트립이 시작되기 전"이다. 다음 트립의 `REQUEST_ACCEPTED` 에서 `false` 가 된다. `DOCKED` 없이 끝난 트립(복귀 실패)은 `false` 로 남는다 — orchestrator 가 다음 트립을 재도킹부터 하는 것과 같은 뜻이다. `/<robot>/base/docked`(`DockingState`)는 fleet 의 opt-in(`publish_docking_state`)이 기본 꺼짐이라 쓰지 않는다 |
+| `docked` | `true` \| `false` \| `null`. 이 epoch 에서 그 AMR(`robot_id`)의 **마지막** 이벤트가 `DOCKED`·`RESET_DONE` 이면 `true` 다. 다른 이벤트면 `false` 다. 그 AMR 의 이벤트가 없으면 `null`(모름)이다. 뜻은 "도크에 닿은 뒤 다음 트립이 시작되기 전"이다. 다음 트립의 `REQUEST_ACCEPTED` 에서 `false` 가 된다. `DOCKED` 없이 끝난 트립(복귀 실패)은 `false` 로 남는다. orchestrator 가 다음 트립을 재도킹부터 하는 것과 같은 뜻이다. `/<robot>/base/docked`(`DockingState`)는 fleet 의 opt-in(`publish_docking_state`)이다. 기본은 꺼짐이다. 그래서 쓰지 않는다 |
 
 - `map → <robot>/odom` 은 AMCL 또는 시뮬의 `dock_origin_tf` 가 낸다. `odom → base_link` 는 base_driver 가 낸다(계약 3절). TF 가 끊기면 마지막 자세가 남는다. `stale` 이 된다. 화면은 stale 자세를 흐리게 그리는 편이 좋다.
 - **mock**: fixture 에 자세가 없다. 평면도가 켜져 있으면 AMR 을 zones 의 `dock_1` 자리에 **세워 둔다**
@@ -810,7 +810,7 @@ GET /api/logs?level=warn&limit=100
 | `/m0609/hand_camera/tag_reads` | `TagRead` | reliable, depth 10. 약통(`KIND_CONTAINER`) 판독만 쓴다(§6.1 `container_read`) |
 | `/tf`, `/tf_static` | TF — `map → amr_1/base_link` 조회(5 Hz) | `--map-file` 을 줄 때만 (§1.6) |
 
-`status_monitor` 가 지금 쓰는 것과 같다(아래 두 m0609 토픽은 웹만 더 본다). 새 msg/srv 는 만들지 않는다.
+`status_monitor` 가 지금 쓰는 것과 같다. 아래 두 m0609 토픽은 웹만 더 본다. 새 msg/srv 는 만들지 않는다.
 
 ### 6.1 서버가 파생하는 조제기 필드
 
@@ -831,12 +831,12 @@ GET /api/logs?level=warn&limit=100
 #### `dispenser.refill_targets[]` — 보충 중에 무엇을 어디로
 
 `REFILL_REQUESTED` 에는 대상이 없다(detail 이 빈다). 보충 goal(`Refill`)도 밖에서 안 보인다.
-그래서 서버가 조제기 상태와 선반 JSON 으로 만든다. 끝난 뒤의 실제 값은 `last_refill` 이다.
+그래서 서버가 만든다. 조제기 상태와 선반 JSON 을 쓴다. 끝난 뒤의 실제 값은 `last_refill` 이다.
 
 | 필드 | 뜻 |
 |---|---|
 | `item_id` | 보충 중인 약(`refilling_item_ids` 의 한 칸) |
-| `slot_name` | `"A"` \| `"B"` \| `null`. 그 약의 빈 슬롯(`count == 0`) 중 A 먼저 — orchestrator `refill_planner.target_slot` 과 같은 규칙이다. 빈 슬롯이 없으면 `null` |
+| `slot_name` | `"A"` \| `"B"` \| `null`. 그 약의 빈 슬롯(`count == 0`) 중 A 가 먼저다. orchestrator `refill_planner.target_slot` 과 같은 규칙이다. 빈 슬롯이 없으면 `null` |
 | `kind` | `cylinder` \| `module` \| `null`. `/m0609/shelf/inventory` 의 `items` 표, 없으면 칸(`cells[].item`·`type`)에서. 선반 JSON 을 못 받았으면(v1 장면·스텁) `null` |
 | `target` | `round` \| `module` \| `null`. `kind` 에서 정한다(cylinder → round, module → module — 팔의 장면 v2 와 같은 짝) |
 
@@ -853,8 +853,8 @@ GET /api/logs?level=warn&limit=100
 | `stamp` | 판독의 sim 시각 |
 | `wall`, `age_wall_s` | 서버가 받은 wall 시각과 그 뒤 초 |
 
-**허용·거부 판정은 없다.** 팔이 `/orchestrator/check_container` 에 묻고 받은 답은 토픽·이벤트에 실리지 않는다
-(팔의 `/rosout` 줄에만 있다). 새 토픽은 만들지 않는다.
+**허용·거부 판정은 없다.** 팔이 `/orchestrator/check_container` 에 묻고 받은 답은 토픽에 실리지 않는다.
+이벤트에도 실리지 않는다. 팔의 `/rosout` 줄에만 있다. 새 토픽은 만들지 않는다.
 
 #### `dispenser.last_refill` — 마지막 보충 한 장
 
