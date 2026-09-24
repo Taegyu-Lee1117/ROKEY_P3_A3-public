@@ -7,7 +7,14 @@
     source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=<도메인>
     python3 tools/boot_check.py --stage-log <stage 로그> --record <녹화 파일> [--skip window]
 
-점검 일곱(순서대로, 하나가 걸려도 나머지는 본다):
+점검 여덟(순서대로, 하나가 걸려도 나머지는 본다):
+
+- tree     `--tree-sha <40자>` 를 주면 지금 도는 트리가 그 SHA 인가. (a) `git rev-parse HEAD` 일치 (b) `git status
+           --porcelain` 이 빔(.gitignore 경로는 git 이 뺀다) (c) 이 boot_check 와 실행 중인 `hospital_orders.py`·
+           `demo_v2.sh` 가 그 트리 안의 추적 파일(떼어 온 사본이 아님) (d) `--need <경로>`·`--need profile:<이름>` 이
+           있음. 한 줄 `[boot_check] tree=<12자> clean=<y/n> tools=<in-tree/copy> need=<ok/missing:…>` 를 찍는다.
+           `--skip tree` 는 받지 않는다. `--tree-sha` 가 없으면 적기만 한다. 재범 질책(9/24, 마스터 운영): 회차가
+           말한 SHA 와 실제 트리·도구가 달랐다.
 
 - disk     녹화 파일이 있는 곳(없으면 홈)의 여유가 `--min-disk-gb`(20) 이상인가. 90 분 녹화가 중간에 끊기지 않게.
 
@@ -32,6 +39,7 @@
 """
 
 import argparse
+import contextlib
 import os
 import re
 import shutil
@@ -41,7 +49,9 @@ import time
 from pathlib import Path
 
 TAG = '[boot_check]'
-CHECKS = ('stale', 'disk', 'window', 'lock', 'viewport', 'clock', 'record')
+CHECKS = ('tree', 'stale', 'disk', 'window', 'lock', 'viewport', 'clock', 'record')
+SKIPPABLE = tuple(c for c in CHECKS if c != 'tree')   # tree 는 건너뛸 수 없다(작전 9/24)
+REPO_ROOT = Path(__file__).resolve().parents[1]
 WINDOW_TOOL = Path(__file__).resolve().with_name('demo_window_layout.py')
 WINDOW_RETRY_S = 3.0
 VIEWPORT_RE = re.compile(r'viewport camera resolution=\((\d+),\s*(\d+)\)')
@@ -322,7 +332,83 @@ def check_disk(args):
     return free >= args.min_disk_gb, f'{base} 여유 {free:.1f} GB(최소 {args.min_disk_gb:g})'
 
 
-RUNNERS = {'stale': check_stale, 'disk': check_disk, 'window': check_window, 'lock': check_lock,
+def _git(root, *args):
+    ok, code, out = run(['git', '-C', str(root), *args], timeout=20)
+    return (out if ok and code == 0 else None), (code if ok else out)
+
+
+def _tracked(root, path):
+    try:
+        rel = Path(path).resolve().relative_to(Path(root).resolve())
+    except ValueError:
+        return False
+    out, _ = _git(root, 'ls-files', '--error-unmatch', str(rel))
+    return out is not None
+
+
+def running_tool_paths(rows, names=('hospital_orders.py', 'demo_v2.sh')):
+    """실행 중인 도구의 스크립트 경로. 상대 경로는 그 프로세스의 cwd 기준으로 푼다."""
+    found = []
+    for pid, _ppid, _etime, _name, args in rows:
+        for word in args.split():
+            if Path(word).name in names:
+                path = Path(word)
+                if not path.is_absolute():
+                    with contextlib.suppress(OSError):
+                        path = Path(os.readlink(f'/proc/{pid}/cwd')) / path
+                found.append(path)
+    return found
+
+
+def profile_names(root):
+    """tools/hospital_orders.py 의 PROFILES 튜플. 못 읽으면 빈 튜플."""
+    try:
+        text = (Path(root) / 'tools' / 'hospital_orders.py').read_text(encoding='utf-8')
+    except OSError:
+        return ()
+    match = re.search(r'^PROFILES\s*=\s*\(([^)]*)\)', text, re.MULTILINE)
+    if not match:
+        return ()
+    return tuple(a or b for a, b in re.findall(r'"([^"]+)"|\'([^\']+)\'', match.group(1)))
+
+
+def check_tree(args):
+    root = Path(args.tree_root)
+    head, _ = _git(root, 'rev-parse', 'HEAD')
+    head = (head or '').strip()
+    status, _ = _git(root, 'status', '--porcelain')
+    clean = status is not None and not status.strip()
+    ok, code, out = run(['ps', '-eo', 'pid=,ppid=,etimes=,comm=,args='], timeout=10)
+    rows = parse_processes(out) if ok and code == 0 else []
+    copies = [str(p) for p in [Path(args.self_path), *running_tool_paths(rows)] if not _tracked(root, p)]
+    missing = []
+    for need in args.need:
+        if need.startswith('profile:'):
+            if need.split(':', 1)[1] not in profile_names(root):
+                missing.append(need)
+        elif not ((root / need).exists() if not Path(need).is_absolute() else Path(need).exists()):
+            missing.append(need)
+    line = (f'{TAG} tree={head[:12] or "?"} clean={"y" if clean else "n"} '
+            f'tools={"copy" if copies else "in-tree"} need={"missing:" + ",".join(missing) if missing else "ok"}')
+    print(line, flush=True)
+    if not args.tree_sha:
+        return True, 'tree 게이트 꺼짐(--tree-sha 없음) — 적기만 한다'
+    problems = []
+    if head != args.tree_sha:
+        problems.append(f'HEAD {head or "?"} ≠ --tree-sha {args.tree_sha}')
+    if not clean:
+        dirty = (status or '').strip().splitlines()
+        problems.append(f'트리가 깨끗하지 않다({len(dirty)}줄): ' + ' | '.join(dirty[:5]))
+    if copies:
+        problems.append('트리 밖이거나 추적 안 된 도구: ' + ', '.join(copies))
+    if missing:
+        problems.append('카드가 요구한 것이 없다: ' + ', '.join(missing))
+    if problems:
+        return False, '; '.join(problems)
+    return True, f'{root} = {head[:12]}, 깨끗함, 도구 트리 안, need ok'
+
+
+RUNNERS = {'tree': check_tree, 'stale': check_stale, 'disk': check_disk, 'window': check_window, 'lock': check_lock,
            'viewport': check_viewport, 'clock': check_clock, 'record': check_record}
 
 
@@ -337,7 +423,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--stage-log', help='stage 로그(viewport 줄을 찾는다)')
     parser.add_argument('--record', help='녹화 파일(크기가 느는지 본다)')
-    parser.add_argument('--skip', action='append', default=[], choices=CHECKS, help='건너뛸 점검(여러 번 줄 수 있다)')
+    parser.add_argument('--skip', action='append', default=[], choices=SKIPPABLE,
+                        help='건너뛸 점검(여러 번 줄 수 있다). tree 는 건너뛸 수 없다')
+    parser.add_argument('--tree-sha', help='카드가 말한 트리 SHA 40자. 주면 tree 게이트가 켜진다')
+    parser.add_argument('--need', action='append', default=[],
+                        help='카드가 요구하는 파일(트리 기준 경로) 또는 profile:<hospital_orders 프로필>')
+    parser.add_argument('--tree-root', default=str(REPO_ROOT), help=argparse.SUPPRESS)
+    parser.add_argument('--self-path', default=str(Path(__file__).resolve()), help=argparse.SUPPRESS)
     parser.add_argument('--clock-wait-s', type=float, default=2.0)
     parser.add_argument('--isaac', help='창 점검에 넘길 Isaac 창 식(기본은 demo_window_layout 의 것)')
     parser.add_argument('--web', help='창 점검에 넘길 웹 창 식(기본은 demo_window_layout 의 것)')
@@ -353,6 +445,8 @@ def main(argv=None):
     parser.add_argument('--lock-unknown-ok', action='store_true', help='잠금 상태를 못 읽어도 통과로 친다')
     parser.add_argument('--summary', help='결과 한 줄을 덧붙일 파일(기본: --stage-log 옆 SUMMARY.txt, 없으면 안 쓴다)')
     args = parser.parse_args(argv)
+    if args.tree_sha and not re.fullmatch(r'[0-9a-f]{40}', args.tree_sha):
+        parser.error('--tree-sha 는 40자 소문자 16진수다')
     failed = []
     for name in CHECKS:
         if name in args.skip:
