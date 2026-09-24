@@ -75,6 +75,16 @@ class HospitalFullTests(unittest.TestCase):
         self.assertIsNone(got["vision_detect_rate"])
         self.assertTrue(any("P3_DECK_VISION=0" in note for note in result["notes"]))
 
+    def test_a_short_stock_line_or_an_unmatched_arrival_fails(self):
+        stage = next((self.attempt / "logs").glob("*-stage.log"))
+        stage.write_text(stage.read_text().replace("present=14 empty=['shelf_68/r0c1', ", "present=14 empty=["))
+        events = self.attempt / "event_run/events.jsonl"
+        events.write_text(events.read_text().replace('"request_id": "web-m1-9501", "robot_id": "x", "stale": false, '
+                                                     '"stamp": 215.0', '"request_id": "", "robot_id": "x", '
+                                                     '"stale": false, "stamp": 215.0'))
+        got = values(self.run_on(self.attempt))
+        self.assertEqual((0, 0), (got["scene_workcell_ready"], got["scene_delivered_docked"]))
+
     def test_phase_metrics_need_the_attempt_index(self):
         result = self.run_on(self.attempt, attempt=None)
         self.assertIsNone(values(result)["orders10_delivered"])

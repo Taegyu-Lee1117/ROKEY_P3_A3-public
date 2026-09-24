@@ -1,5 +1,5 @@
 [pharmacy_stage] preset=hospital resolved_args={"amr":true,"pedestrians":2,"render_every":2,"seed":7,"traffic_dummies":2}
-[pharmacy_stage] workcell_stock seed=7 cells=18 present=18 empty=[] kinds={'cylinder': 9, 'module': 9}
+[pharmacy_stage] workcell_stock seed=7 cells=18 present=14 empty=['shelf_68/r0c1', 'shelf_70/r0c1', 'shelf_72/r0c1', 'shelf_73/r0c0'] kinds={'cylinder': 9, 'module': 9}
 [pharmacy_stage] canister_settle n=18 sim_s=1.000 max_move_m=0.0012 worst=[('shelf_74/r0c0', 0.0012)] ok
 [pharmacy_stage] contact persist touch a=/World/P3Pharmacy/Shelf/shelf_74_r0c0 b=/World/P3Base/Scene/ShelfCollision/Shelf74/Board2 impulse=0.2396 sep=-0.0005 at=[0.957, 11.540, 0.879] count=1 sim_time=17.083
 [pharmacy_stage] contact persist touch a=/World/P3Pharmacy/Arm/Mount/m0609/onrobot_rg2ft/left_inner_finger/collisions/left_inner_finger/node_STL_BINARY_ b=/World/P3Pharmacy/Shelf/shelf_74_r0c0 impulse=0.6783 sep=-0.0085 at=[0.961, 11.417, 1.047] count=121 sim_time=18.050

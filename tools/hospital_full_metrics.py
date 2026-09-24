@@ -175,11 +175,15 @@ class Attempt:
     def scene_workcell_ready(self):
         if self.f.stage is None:
             return None
-        stock = [re.search(r"present=(\d+)", line) for line in _grep(self.f.stage, "workcell_stock ")]
+        # `present=…/18`: 18 칸 진열에서 seed 가 비운 칸(empty=[…])을 뺀 수가 present 다(seed 7 은 14, 회차82–95).
+        stock = [re.search(r"cells=(\d+) present=(\d+) empty=\[([^\]]*)\]", line)
+                 for line in _grep(self.f.stage, "workcell_stock ")]
         settle = [re.search(r"max_move_m=([\d.]+)", line) for line in _grep(self.f.stage, "canister_settle n=")]
         cache = _grep((self.f.arm or []) + (self.f.up or []), "v2 계획 캐시 종류별")
         ready = cache and all(kind in cache[-1].split("완료 종류:")[-1] for kind in REQUIRED_KINDS)
-        return _flag(any(m and int(m.group(1)) == STOCK_CELLS for m in stock)
+        return _flag(any(m and int(m.group(1)) == STOCK_CELLS
+                         and int(m.group(2)) + len([c for c in m.group(3).split(",") if c.strip()]) == STOCK_CELLS
+                         for m in stock)
                      and settle and all(m and float(m.group(1)) < SETTLE_LIMIT_M for m in settle) and ready)
 
     def refill_done_count(self):
@@ -241,13 +245,20 @@ class Attempt:
         if self.f.events is None or self.f.orders is None or not self.order_ids:
             return None
         claims = {row["order_id"]: row for row in self.f.orders}
+        # ARRIVED·DOCKED 는 order_id 가 비어 있고 request_id 만 있다(마클1 attempt 1, #709 5824258923).
+        requests = {o: claims.get(o, {}).get("request_id") for o in self.order_ids}
+
+        def arrived(o):
+            return any(e.get("order_id") == o or (requests[o] and e.get("request_id") == requests[o])
+                       for e in self.named("ARRIVED"))
+
         present = {row.get("order_id") for row in self.f.cabinet or [] if row.get("present") and row.get("order_id")}
         if self.f.cabinet is None:
             self.note("scene_delivered_docked: event_run/cabinet.jsonl 이 없다")
         done = [e for o in self.order_ids for e in self.named("ORDER_DONE", o)]
         last_done = max((e["stamp"] for e in done), default=None)
         docked = [e for e in self.named("DOCKED") if last_done is not None and e["stamp"] >= last_done]
-        return _flag(all(self.named("ARRIVED", o) and o in present and self.named("ORDER_DONE", o)
+        return _flag(all(arrived(o) and o in present and self.named("ORDER_DONE", o)
                          and claims.get(o, {}).get("claim") == "DELIVERED" for o in self.order_ids) and docked)
 
     def amr_touch_count(self):
