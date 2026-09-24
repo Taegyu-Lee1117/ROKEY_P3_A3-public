@@ -405,7 +405,10 @@ body.is-film .n-card h2 { margin: 0 0 6px; font-size: .85rem; color: var(--n-dim
 body.is-film .n-now { padding: 0; border: 0; background: transparent; }
 body.is-film .n-now h2 { display: none; }
 body.is-film .n-alerts.is-empty { display: none; }
-body.is-film .n-alerts { max-height: 120px; overflow: hidden; }
+/* 알림은 한 줄씩만(제목) — 회차46 녹화에서 알림 칸이 지도를 좁히고 아래가 잘렸다. 뜻은 제목이 말한다. */
+body.is-film .n-alerts { max-height: 96px; overflow: hidden; padding: 6px 12px; }
+body.is-film .n-alerts h2 { display: none; }
+body.is-film .n-alert-where { display: none; }
 body.is-film .n-alert { padding: 6px 10px; }
 body.is-film .n-alert-act { display: none; }
 body.is-film .n-alert-tech { display: none; }
