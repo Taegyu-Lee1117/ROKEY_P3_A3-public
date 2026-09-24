@@ -1180,3 +1180,38 @@ class ExtraAmrPlanTests(unittest.TestCase):
             A.extra_amr_plan(3, {"dock_2": (0.0, 0.0, 0.0, 0.0)})
         with self.assertRaises(ValueError):
             A.extra_amr_plan(2, None)
+
+
+class TrayGrip(unittest.TestCase):
+    """RC-1 회차55·56·57: 트레이 봉투가 11–13 cm(회전 반감 뒤에도 8.2 cm) 밀렸다. 트레이 면에 고무 매트 마찰."""
+
+    def test_every_tray_collider_gets_the_grip_material(self):
+        try:
+            from pxr import Usd, UsdGeom, UsdShade
+        except ImportError:
+            self.skipTest("usd-core 없음")
+        from p3sim import layout
+
+        stage = Usd.Stage.CreateInMemory()
+        UsdGeom.Xform.Define(stage, "/Amr")
+        UsdGeom.Xform.Define(stage, f"/Amr/{A.DECK_PARENT_LINK}")
+        A.build_tray_on_base(stage, "/Amr", layout, log=lambda *_: None)
+        colliders = [p for p in stage.Traverse() if p.GetName().startswith("Tray") and p.IsA(UsdGeom.Cube)]
+        self.assertTrue(colliders)
+        for prim in colliders:
+            bound, _rel = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial("physics")
+            self.assertTrue(bound, prim.GetPath())
+            material = bound.GetPrim()
+            static = material.GetAttribute("physics:staticFriction").Get()
+            dynamic = material.GetAttribute("physics:dynamicFriction").Get()
+            self.assertAlmostEqual(A.TRAY_GRIP["static"], static, places=5)
+            self.assertAlmostEqual(A.TRAY_GRIP["dynamic"], dynamic, places=5)
+            self.assertEqual("max", material.GetAttribute("physxMaterial:frictionCombineMode").Get())
+            # usd-core 는 PhysxSchema 를 몰라 GetAppliedSchemas 에서 거른다. 적힌 목록(메타데이터)을 본다.
+            self.assertIn("PhysxMaterialAPI", material.GetMetadata("apiSchemas").GetAddedOrExplicitItems())
+
+    def test_the_grip_is_a_rubber_mat_not_glue(self):
+        grip = A.TRAY_GRIP
+        self.assertLessEqual(grip["dynamic"], grip["static"])
+        self.assertLessEqual(grip["static"], 1.2)   # 놓기·집기(흡착)를 막지 않는 범위
+
