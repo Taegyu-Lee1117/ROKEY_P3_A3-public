@@ -1,6 +1,8 @@
 # 설계 문서 ↔ 시스템 반영 점검 (9/24) — 아키텍처 갭 검토
 
-- 상태: **unreviewed**. 작성: Claude Code / cloud developer(설계자 역할) / `claude/dreamy-goodall-yl5pok`. 검토자: 미지정. 대응 run: 없음.
+- 작성 세션: 설계검토(클라우드)-P3A3/0924
+- 발신: Claude Code / cloud developer(설계자 역할) / `claude/dreamy-goodall-yl5pok`
+- 상태: **unreviewed**. 검토자: 미지정. 대응 run: 없음.
 - 요청: 재범 9/24 "전체 docs 를 훑고 시스템적으로 반영할 수 있는 부분을 훑어 달라".
 - 기준: `main` `c99f119`(2026-09-24). **정적 점검이다.** 코드·회차를 실행하지 않았다.
 - 방법: `docs/` 전체(architecture·adr·rfc·analysis·planning·process·policy·presentation·runbooks)를 읽고, 여섯 갈래로 코드와 대조했다.
@@ -167,30 +169,30 @@
 
 ## 3. 즉각 실행 가능한 액션 아이템
 
-한 항목 = PR 하나. 검증 명령은 `AGENTS.md` 네 줄 + 항목별 한 줄이다.
+한 항목 = PR 하나. 검증 명령은 `AGENTS.md` 네 줄 + 항목별 한 줄이다. 담당은 이 문서가 정하지 않는다. #576 카드표에서 정한다. 시점은 작전 권고(#680 댓글 5809908189)를 따른다.
 
 **촬영 전(문서·설정·도구, 동작 불변)**
 
-- [ ] P0-1 런카드 3.2·stage-arguments 에 `P3_DISPENSE_TIMEOUT_S` 30 과 근거를 적는다. `judge_run` 호출 예와 빈월드 기동 블록을 `demo_v2.sh cmds` 출력으로 바꾼다. `record_qa.py` 가 main 에 들어올 때까지 6.1절 7단계를 "미실행" 으로 표시한다. — 담당 시뮬통합·최적화.
-- [ ] P0-2① `hospital-full-acceptance-v1.json` 을 실제 판정선으로 써서 frozen 으로 머지한다. 촬영 회차보다 먼저다. — 담당 마1검증(작성) → 재범(승인).
-- [ ] P0-2② `tools/evidence.py from-run` 을 더한다. `tests/test_evidence.py` 에 골격 생성 시험. — 담당 백엔드.
-- [ ] P0-2③ 골든 SHA 4개에 `v0.5.0-rc.N` 태그와 `evidence/deployments/` 기록. — 담당 재범.
-- [ ] P0-2④ `protocol.schema.json` 에 `supersedes`·`correction_reason`. `tests/test_evidence.py` 갱신. — 담당 백엔드.
-- [ ] P0-3 `docs/architecture/exception-outcomes-v1.md`(as-built 표) + `architecture/README.md` 표 한 줄. — 담당 백엔드(작성) → 팔·주행(대조).
-- [ ] P0-4 ADR 0003–0006 초안 + `adr/README.md` 표. 0001·0002 상태는 재범 결정. — 담당 작전(초안) → 재범.
-- [ ] P0-5 `scenario.md` §10 에 as-built 행(4절 5항 13건). — 담당 기록.
-- [ ] P0-6 `check_repository.py` 색인 완결성·날짜 접두 검사(허용 목록으로 시작). `docs/README.md` 운영 행에 `hospital-full.md` 등 런북 12개 추가. — 담당 정비.
+- [ ] P0-1 런카드 3.2·stage-arguments 에 `P3_DISPENSE_TIMEOUT_S` 30 과 근거를 적는다. `judge_run` 호출 예와 빈월드 기동 블록을 `demo_v2.sh cmds` 출력으로 바꾼다. `record_qa.py` 가 main 에 들어올 때까지 6.1절 7단계를 "미실행" 으로 표시한다.
+- [ ] P0-2① `hospital-full-acceptance-v1.json` 을 실제 판정선으로 써서 frozen 으로 머지한다. 촬영 회차보다 먼저다.
+- [ ] P0-2② `tools/evidence.py from-run` 을 더한다. `tests/test_evidence.py` 에 골격 생성 시험.
+- [ ] P0-2③ 골든 SHA 4개에 `v0.5.0-rc.N` 태그와 `evidence/deployments/` 기록.
+- [ ] P0-2④ `protocol.schema.json` 에 `supersedes`·`correction_reason`. `tests/test_evidence.py` 갱신.
+- [ ] P0-3 `docs/architecture/exception-outcomes-v1.md`(as-built 표) + `architecture/README.md` 표 한 줄.
+- [ ] P0-4 ADR 0003–0006 초안 + `adr/README.md` 표. 0001·0002 상태는 재범 결정.
+- [ ] P0-5 `scenario.md` §10 에 as-built 행(4절 5항 13건).
+- [ ] P0-6 `check_repository.py` 색인 완결성·날짜 접두 검사(허용 목록으로 시작). `docs/README.md` 운영 행에 `hospital-full.md` 등 런북 12개 추가.
 
 **촬영 뒤(소규모 코드, L1·L2, 동작 변경은 L3)**
 
-- [ ] P1-1 `_last_tag` 초기화 + `_on_tag` stamp·kind 검사 + L1 시험. — 담당 백엔드. L3 한 바퀴.
-- [ ] P1-2① `schemas/contract-v1.json` + `tests/test_contract_vocabulary.py`(글자 대조, 시험만). — 담당 정비.
-- [ ] P1-3 교차 시험을 13 토픽·검증 규칙까지 확장, `v` 2, README 표 갱신, `pouch_request` 처리. — 담당 Simu + 정비. L3.
-- [ ] P1-4① 웹이 src ROS-free 모듈을 import, 사본 삭제. ③ 주문 표 키 (epoch, order_id). ④ `api.md` `events` 정리, `test_contract_doc.py` 확장. — 담당 백엔드·프론트.
+- [ ] P1-1 `_last_tag` 초기화 + `_on_tag` stamp·kind 검사 + L1 시험. L3 한 바퀴.
+- [ ] P1-2① `schemas/contract-v1.json` + `tests/test_contract_vocabulary.py`(글자 대조, 시험만).
+- [ ] P1-3 교차 시험을 13 토픽·검증 규칙까지 확장, `v` 2, README 표 갱신, `pouch_request` 처리. L3.
+- [ ] P1-4① 웹이 src ROS-free 모듈을 import, 사본 삭제. ③ 주문 표 키 (epoch, order_id). ④ `api.md` `events` 정리, `test_contract_doc.py` 확장.
 - [ ] P1-4② `/orchestrator/state` 메시지·발행(계약 v1.2 제안). — 재범 결정 뒤 백엔드.
-- [ ] P1-5 `config/profiles/` + `P3_PROFILE` loader + `boot_check` 필수 키 게이트. — 담당 최적화.
-- [ ] P1-6 `TripConfig` 파라미터 노출, Dispense 시한, `deck_slots` 기본값 결정(3 또는 5), `/clock`·`holding` 계약 문장 정리. — 담당 백엔드(코드) + 기록(계약).
-- [ ] P1-7 `tools/check_local.sh`, `ci.yml` 브랜치 필터 제거·접두 검사, CODEOWNERS. — 담당 정비.
+- [ ] P1-5 `config/profiles/` + `P3_PROFILE` loader + `boot_check` 필수 키 게이트.
+- [ ] P1-6 `TripConfig` 파라미터 노출, Dispense 시한, `deck_slots` 기본값 결정(3 또는 5), `/clock`·`holding` 계약 문장 정리.
+- [ ] P1-7 `tools/check_local.sh`, `ci.yml` 브랜치 필터 제거·접두 검사, CODEOWNERS.
 
 **발표 뒤(구조)**
 
@@ -253,5 +255,5 @@
 
 - 코드 실행·L3 없음. 행 번호는 감사 시점의 것이고 RC 머지로 바뀔 수 있다.
 - P1-1 의 결함은 "가능한 경로" 다. 현장에서 발생한 관측은 없다.
-- 담당 배정은 세션 역할표(agent-workflow 9/17 절) 기준 제안이다. 확정은 #576 카드표에서 한다.
+- 담당은 이 문서가 정하지 않는다. #576 카드표에서 한다.
 - 이 문서는 기존 결정을 바꾸지 않는다. `proposed` 를 `accepted` 로 올리는 것은 재범이다.
