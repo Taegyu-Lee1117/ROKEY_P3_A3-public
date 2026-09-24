@@ -394,8 +394,10 @@ class EmptyWorldProfileTests(unittest.TestCase):
         self.assertEqual(0, on.returncode, on.stdout + on.stderr)
         stack = dict(line.split(': ', 1) for line in on.stdout.splitlines() if ': ' in line)['stack']
         for part in ('pouch_source:=sim', 'use_stub_detector:=false', 'use_pouch_detector:=true',
-                     'vision_check:=true', 'detector_max_rate_hz:=5.0', 'detector_pouch_distance_m:=0.30'):
+                     'vision_check:=true', 'detector_max_rate_hz:=5.0', 'detector_pouch_distance_m:=0.30',
+                     'detector_save_reads_dir:='):
             self.assertIn(part, stack)
+        self.assertIn('-deck-frames', stack)
         self.assertNotIn('vision_check:=true', off.stdout)
 
     def test_camera_pouches_swap_only_the_pouch_source(self):

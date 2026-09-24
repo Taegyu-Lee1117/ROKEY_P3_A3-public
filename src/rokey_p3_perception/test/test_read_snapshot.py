@@ -58,3 +58,33 @@ def test_directory_error_is_raised_to_the_caller(tmp_path):
     shots = read_snapshot.Snapshots(str(blocker / 'reads'))
     with pytest.raises(OSError):
         shots.save(_image(), QUAD, 'cn-0204', 1, 0, 1)
+
+
+def test_annotation_without_quad_writes_only_the_label():
+    out = read_snapshot.annotate(_image(), None, 'deck-ord-0001-00s')
+    assert out.shape == (600, 960, 3) and not (out == 200).all()
+
+
+def test_frame_stats_reports_brightness_and_saturation():
+    image = _image()
+    image[:300] = 255
+    brightness, saturated = read_snapshot.frame_stats(image)
+    assert 220 < brightness < 235
+    assert saturated == pytest.approx(0.5)
+
+
+def test_deck_watch_opens_at_the_event_and_saves_one_per_second():
+    """campaign1 a01: 상판 집기 뒤 창 안 프레임마다 한 줄, 초마다 한 장. 창 밖·꺼짐은 None."""
+    watch = read_snapshot.DeckWatch(3.0)
+    assert watch.frame(10.0) is None                      # 이벤트 전
+    watch.arm('ord-0001', 10.0)
+    assert watch.frame(9.9) is None                       # 이벤트보다 앞선 프레임
+    assert watch.frame(10.2) == (pytest.approx(0.2), True)
+    assert watch.frame(10.6) == (pytest.approx(0.6), False)
+    assert watch.frame(11.1) == (pytest.approx(1.1), True)
+    assert watch.frame(13.5) is None                      # 창이 닫혔다
+    assert watch.frame(12.0) is None                      # 닫힌 뒤에는 다시 열리지 않는다
+    assert watch.order_id == 'ord-0001'
+    off = read_snapshot.DeckWatch(0.0)
+    off.arm('ord-0002', 5.0)
+    assert off.frame(5.1) is None

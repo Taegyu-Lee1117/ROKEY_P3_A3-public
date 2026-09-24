@@ -414,6 +414,8 @@ stack_cmd() {
       # 비전 교차 확인(재범 9/25 점수판 AI 비전, opt-in): 참값으로 집되 상판 집기 직전 손 카메라 검출이 참값과
       # 0.05 m 안이면 검출 좌표로 집는다. 검출기는 5 Hz 상한. 스텁 검출기와는 같이 켤 수 없다(launch 가 멈춘다).
       [[ $P3_DECK_VISION == 1 ]] && printf ' use_stub_detector:=false use_pouch_detector:=true vision_check:=true detector_max_rate_hz:=5.0 detector_pouch_distance_m:=0.30'
+      # 상판 집기 뒤 손 카메라 프레임(초마다 한 장). campaign1 a01 0/13 의 화면 밖·반사를 가르려고. <기동시각>-deck-frames/
+      [[ $P3_DECK_VISION == 1 ]] && printf ' detector_save_reads_dir:=%q' "$P3_LOG_DIR/${STAMP:-unknown}-deck-frames"
     fi
     # 자동 주문은 기본으로 끈다. 그것이 먼저 뜨면 사람이 넣은 요청이 409 trip_in_progress 이고,
     # 그 주문의 침상(bed_a2)이 팔의 cabinet_frame(한 zone 고정)과 부딪힌다(실습29).

@@ -61,6 +61,7 @@ STUB_LOOP_ARGUMENTS = {
     'use_m0609_detector': 'false',
     'vision_check': 'false',
     'detector_max_rate_hz': '0.0',
+    'detector_save_reads_dir': '',
     'm0609_save_reads_dir': '',
     'pharmacy_db': 'false',
     'dispense_timeout_s': '2.0',
