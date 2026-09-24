@@ -17,10 +17,12 @@ const video = D.sections.find(s => !s.points);
 const slides = secs.map(sec => {
   const its = sec.id === '3.6' ? [...video.items.map(i => ({ ...i, sec: video })), ...sec.items.map(i => ({ ...i, sec }))] : sec.items.map(i => ({ ...i, sec }));
   const cls = its.length >= 4 ? 'g4' : its.length === 3 ? 'g3' : its.length === 2 ? 'g2' : 'g1';
+  const nDid = its.length >= 4 ? 0 : its.length === 3 ? 3 : 4;
   const cards = its.map(it => `<div class="card">
       <div class="ch"><b>${esc(it.name)}</b>${chip(it.status)}</div>
       <blockquote>“${esc(it.quote)}”</blockquote>
-      <div class="key">${esc(it.key)}</div>
+      <div class="plain">${esc(it.plain)}${nDid ? `<div class="dh">자세히</div><ul>${it.did.slice(0, nDid).map(d => `<li>${esc(d)}</li>`).join('')}</ul>` : ''}</div>
+      <div class="key">▸ ${esc(it.key)}</div>
       <div class="ev">${esc(it.evidence[0])}</div>
       <div class="left">남은 것 · ${esc(it.short)}</div>
     </div>`).join('');
@@ -52,7 +54,9 @@ h2{font-size:28px;margin:0}.num{color:var(--teal2)}.pts{font-size:22px;font-weig
 .card{border:1px solid var(--line);border-radius:12px;padding:12px 16px;display:flex;flex-direction:column;gap:6px;overflow:hidden}
 .ch{display:flex;justify-content:space-between;align-items:center;font-size:17px;color:var(--teal)}
 blockquote{margin:0;background:var(--tint);border-radius:8px;padding:6px 10px;font-style:italic;font-size:12.5px;line-height:1.4}
-.key{font-size:19px;font-weight:700;line-height:1.35;flex:1;display:flex;align-items:center}.g1 .key,.g2 .key{font-size:30px}.g3 .key{font-size:24px}
+.plain{font-size:14px;line-height:1.55;flex:1}.g1 .plain,.g2 .plain{font-size:18px}.g3 .plain{font-size:15px}
+.dh{font-size:12px;font-weight:700;color:var(--teal2);margin:12px 0 4px}.plain ul{margin:0;padding-left:18px}.plain li{font-size:13px;line-height:1.45;margin-bottom:4px;color:var(--ink)}.g1 .plain li,.g2 .plain li{font-size:14.5px}
+.key{font-size:14.5px;font-weight:700;color:var(--teal)}.g1 .key,.g2 .key{font-size:17px}
 .card ul{margin:0;padding-left:18px;flex:1}.card li{font-size:12.5px;line-height:1.4;margin-bottom:3px}
 .g1 .card li,.g2 .card li{font-size:14px;margin-bottom:6px}.g1 blockquote,.g2 blockquote{font-size:14px}
 .ev{font-size:11px;color:var(--mute);line-height:1.35}
