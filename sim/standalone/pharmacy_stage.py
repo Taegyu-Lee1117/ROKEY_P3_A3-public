@@ -441,6 +441,9 @@ def build_parser():
     parser.add_argument("--canister-qr-dir",
                         help="scene v2: directory of <cn-id>.png from make_qr_textures.py --catalog; every shelf "
                              "canister gets a QR on its front (-y) and top (+z) faces. Needs --catalog")
+    parser.add_argument("--patient-plates", action="store_true",
+                        help="hospital: a visual-only plate with the pt-<patient> QR on each bedside table "
+                             "(needs --zones-file, --order-pool, --qr-dir). Authentication stays on the truth sensor")
     parser.add_argument("--m0609-hand-camera", action="store_true",
                         help="colour camera that follows M0609 link_6 (mount from #520, not checked on the M0609) "
                              "and publishes /m0609/hand_camera/image_raw,camera_info (frame m0609/hand_camera_optical, "
@@ -1133,6 +1136,17 @@ def run(args):
                     # K1: 구역 고정 프레임(계약 3절). map·odom 은 내지 않는다 — 그 작성자는 base_driver 다.
                     zone_paths = zoneslib.build(stage, f"{STAGE_ROOT}/Zones", layout["zones"], log)
                     zones_state["paths"] = zone_paths
+                if getattr(args, "patient_plates", False) and layout.get("hospital") and args.qr_dir:
+                    # 시각 소품만(작전 9/23). 인증은 참값 센서 그대로다. 실패해도 한 바퀴는 돈다.
+                    try:
+                        from p3sim import patient_plates
+
+                        plates = patient_plates.plates(layout["zones"], layout["hospital"]["cabinet_sizes"],
+                                                       bed_patients(args))
+                        patient_plates.build(stage, f"{STAGE_ROOT}/PatientPlates", plates,
+                                             Path(args.qr_dir).expanduser(), log)
+                    except Exception as error:
+                        log(f"WARN patient_plates disabled reason={type(error).__name__}: {error}")
             if layout["v2"] is None:
                 log(f"room shelf_cells={len(layout['cells'])} pick_cell={args.pick_cell} "
                     f"pick_xyz={common.format_values(layout['cells'][tuple(args.pick_cell)])} "

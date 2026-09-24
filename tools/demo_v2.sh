@@ -308,6 +308,8 @@ stage_cmd() {
     printf ' --amr-hand-camera --camera-resolution %s' "$P3_CAMERA_RESOLUTION"
     # 봉투 ord- QR 은 병원 기본이다(재범 9/23: 화면에 봉투 QR 이 없었다). 카메라 모드와 무관하게 붙인다.
     printf ' --qr-dir %q' "$P3_QR_DIR"
+    # 협탁 환자 인식표 판(시각 소품, 작전 9/23). 인증은 참값 센서 그대로다. pt- QR 은 주문 풀에서 만든다.
+    printf ' --patient-plates'
   elif [[ $P3_WORLD == emptyworld ]]; then
     # preset 이 full_loop·ur5 와 stand-in 0 을 같이 켠다(#244 거부에 안 걸린다). --amr 은 preset 에 없다.
     # --sim-sensors 는 K4·K5 참값 센서다(--amr 과 --order-pool 을 요구한다. 시뮬 9/21).
@@ -410,6 +412,8 @@ stack_cmd() {
     printf '%s && ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=true' "$(ros_env)"
   fi
   [[ $P3_CONTAINER_QR == 1 ]] && printf ' use_m0609_detector:=true pharmacy_db:=true'
+  # 약통 QR 을 읽은 순간 손 카메라 한 장(발표 PiP, 작전 9/23). 로그 옆 <기동시각>-qr-reads/ 에 남는다.
+  [[ $P3_CONTAINER_QR == 1 ]] && printf ' m0609_save_reads_dir:=%q' "$P3_LOG_DIR/${STAMP:-unknown}-qr-reads"
   printf ' publish_clock:=false emulate_m0609:=false use_stub_m0609:=false dispenser_file:=%q order_pool_file:=%q run_host:=%q' \
     "$P3_DISPENSER_FILE" "$P3_ORDER_POOL" "$P3_RUN_HOST"
 }
