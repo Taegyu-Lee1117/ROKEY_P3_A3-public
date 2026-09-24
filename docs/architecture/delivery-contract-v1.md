@@ -158,7 +158,7 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 | 방향 | orchestrator → isaac |
 | 타입 | srv `Dispense` |
 | QoS | 응답 2.0 s wall |
-| 규칙 | `order_id` 의 QR 텍스처를 붙인 봉투를 벨트 시작에 스폰(위치·yaw 는 설정 범위 무작위)하고 벨트를 돌린다. `accepted=false` 의 `message` 는 `belt_occupied`, `unknown_order`, `not_ready` 중 하나. `accepted` 는 도착이 아니다. 재전송은 [11.2](#112-pharmacydispense-재전송) |
+| 규칙 | `order_id` 의 QR 텍스처를 붙인 봉투를 벨트 시작에 스폰(위치·yaw 는 설정 범위 무작위)하고 벨트를 돌린다. `accepted=false` 의 `message` 는 `belt_occupied`, `unknown_order`, `not_ready`, `pool_exhausted`([10.2](#102-dispense-거부-pool_exhausted-924)) 중 하나. `accepted` 는 도착이 아니다. 재전송은 [11.2](#112-pharmacydispense-재전송) |
 
 #### `/sim/reset`
 
@@ -753,6 +753,17 @@ zone_id 나 cabinet_frame 중 하나는 있다" 뿐이다), 실행에서 놓을 
 
 **L3 관측.** 0819f80 이다. master02 다. `ord-0005` 다. bed_b1 이다. 다섯 장면 5/5 다. touch 는 0 이다. rtf 는 0.501 이다.
 리하03 이다. 다침상 첫 L3 관측이다. 팔 파라미터 `cabinet_frame` 은 bed_a1 그대로였다. goal 의 `zone_id` 가 이겼다.
+
+### 10.2 `Dispense` 거부 `pool_exhausted` (9/24)
+
+**왜.** 9/24 다. master02 다. 병원 주문 10건 회차다. 골든은 `50b658a` 다. 아홉째 주문은 `ord-0009` 다. Isaac 이 `pool_exhausted` 로 거부했다. 스테이지가 9/17 부터 내던 값이다. 이 절 전에는 계약의 세 값 밖이었다. 어댑터가 "계약 밖" 경고를 찍었다. 그대로 넘겼다.
+
+**무엇.** `/pharmacy/dispense` 의 거부 `message` 에 `pool_exhausted` 를 더한다(2.1). 뜻: 스테이지가 미리 만든 봉투가 전부
+나가 있다(벨트·상판). srv 필드는 그대로다(`string message`).
+
+**처리는 바뀌지 않는다.** orchestrator 는 거부를 message 와 상관없이 같게 본다. 2 s 간격이다. 최대 3회 다시 부른다. 끝내 거부면 그 주문을 `ABORT` 로 닫는다. reason 은 `pool_exhausted` 다. 다음 요청으로 간다. 봉투가 만들어진 적이 없다. 되가져올 것이 없다. `HOLD_RETURN` 은 실린 봉투를 되가져온 경우다. 그래서 `HOLD_RETURN` 이 아니다. `ABORT` 다. 웹의 결말은 `aborted` 다.
+
+**정하지 않는 것.** 풀 크기(봉투 몇 개를 미리 만드나)는 스테이지 설정이다(시뮬레이션). 10건을 한 회차에 돌리려면 풀이 10 이상이어야 한다.
 
 ## 11. 컨베이어↔팔 경계 보강 (A1)
 

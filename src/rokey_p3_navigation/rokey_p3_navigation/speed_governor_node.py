@@ -65,6 +65,10 @@ class SpeedGovernor(Node):
             f'(거리 문턱은 고른 값이다. 근접 {self._slow_mps:.2f} m/s 는 #240 에서 잰 값이다)')
         self._free_m = None
         self._free_kind = None
+        # 코스트맵이 끊기면 마지막 값을 계속 내지 않는다(`governor.is_stale`). 노드 시계(sim)로 잰다.
+        self._stale_after = float(self.declare_parameter('stale_after_s', governor.STALE_AFTER_S).value)
+        self._last_costmap_s = None
+        self._stale_warned = False
         self._warn_topic = self.resolve_topic_name(costmap_topic)
         self._publish()              # 첫 코스트맵 전에는 느린 쪽으로 둔다
         self.create_timer(float(self.declare_parameter('publish_period_s', 1.0).value), self._publish)
@@ -88,11 +92,17 @@ class SpeedGovernor(Node):
         """현황 줄의 여유 글자. 셋을 가른다 — 로그만 보고 무엇이 일어났는지 알 수 있게."""
         if self._free_kind == governor.OPEN:
             return f"≥{self._far:.2f} m"                 # far 안에 장애물이 없다(넓다)
+        if self._free_kind == governor.STALE:
+            return "모름(코스트맵 끊김)"                    # 받다가 끊겼다
         if self._free_kind == governor.BLIND:
             return "모름(창에 장애물 0)"                   # 라이다가 눈을 감았을 수 있다
         if self._free_m is None:
             return "모름"                                  # 코스트맵을 아직 못 받았다
         return f"{self._free_m:.2f} m"
+
+    def _now_s(self):
+        """노드 시계(sim, use_sim_time) 초. /clock 이 멈추면 이 값도 멈춘다 — 그때는 로봇도 안 움직인다."""
+        return self.get_clock().now().nanoseconds * 1e-9
 
     def _on_costmap(self, msg):
         self._seen += 1
@@ -101,6 +111,10 @@ class SpeedGovernor(Node):
             self.get_logger().error(
                 f'{self._warn_topic} 값이 100 을 넘는다 — OccupancyGrid(0-100)가 아니다. '
                 f'lethal_cost={self._lethal} 이 안 맞는다. 여유를 못 잰 채 100 % 를 낼 뻔했다')
+        self._last_costmap_s = self._now_s()
+        if self._stale_warned:
+            self.get_logger().info(f'{self._warn_topic} 다시 받는다 — 끊김 풀림(받은 코스트맵 {self._seen}장)')
+            self._stale_warned = False
         # far 안에 없으면 "모름" 이 아니라 넓은 것이다 — 창 안에 장애물이 하나라도 있으면(`free_space`).
         self._free_m, self._free_kind = governor.free_space(msg.data, msg.info.width, msg.info.height,
                                                             msg.info.resolution, lethal=self._lethal, far=self._far)
@@ -111,6 +125,15 @@ class SpeedGovernor(Node):
 
         바뀐 값만 로그에 남긴다. 주기적인 현황은 `_status` 가 찍는다.
         """
+        if governor.is_stale(self._now_s(), self._last_costmap_s, self._stale_after):
+            # 받다가 끊겼다. 마지막 값을 계속 내면 눈 감은 채 그 속도로 간다 — 모르면 느린 쪽이다.
+            gap = self._now_s() - self._last_costmap_s
+            self._free_m, self._free_kind = None, governor.STALE
+            if not self._stale_warned:
+                self.get_logger().warn(
+                    f'{self._warn_topic} 가 {gap:.1f} s(sim) 끊겼다. 제한을 {self._slow:.0f}% 로 내린다 '
+                    f'(stale_after_s={self._stale_after:g}, 받은 코스트맵 {self._seen}장)')
+                self._stale_warned = True
         self._percent = governor.limit_percent(self._free_m, self._near, self._far, self._slow)
         message = SpeedLimit()
         message.header.stamp = self.get_clock().now().to_msg()

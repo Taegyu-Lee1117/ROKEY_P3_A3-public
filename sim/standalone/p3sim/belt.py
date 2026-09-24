@@ -12,10 +12,10 @@ from .conveyor_end import item_bounds, terminal_status
 BELT_OCCUPIED = "belt_occupied"
 UNKNOWN_ORDER = "unknown_order"
 NOT_READY = "not_ready"
-DISPENSE_REJECTIONS = (BELT_OCCUPIED, UNKNOWN_ORDER, NOT_READY)
-# Stage-only rejection when every pre-built pouch is out (on the belt or on the deck). Not one of the contract's three
-# messages; requested by the operations session on 9/17 so the stage refuses instead of stopping.
+# Rejection when every pre-built pouch is out (on the belt or on the deck). Added by the stage on 9/17 so it refuses
+# instead of stopping; contract 2.1 lists it since 9/24 (hospital ten-order run hit it at the ninth order).
 POOL_EXHAUSTED = "pool_exhausted"
+DISPENSE_REJECTIONS = (BELT_OCCUPIED, UNKNOWN_ORDER, NOT_READY, POOL_EXHAUSTED)
 FIRST_EPOCH = 1  # contract 4: epochs start at 1; 0 reaches /events as stale
 
 DISPENSED = "DISPENSED"

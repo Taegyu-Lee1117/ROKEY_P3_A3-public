@@ -3,7 +3,7 @@
 import pytest
 import yaml
 
-from rokey_p3_navigation.routes import RoutesError, has_pair, parse_routes, waypoints
+from rokey_p3_navigation.routes import RoutesError, departure_point, has_pair, parse_routes, waypoints
 from rokey_p3_navigation.zones import parse_zones
 
 ZONES = parse_zones(yaml.safe_load("""
@@ -123,3 +123,34 @@ def test_staging_point_is_the_last_waypoint_of_the_pair():
     assert staging_point(routes, 'dock_1', 'load') is None
     assert staging_point(routes, 'load', 'bed_a1') is None
     assert staging_point(None, 'dock_1', 'bed_a1') is None
+
+
+# -- 떠날 때 접근점으로 물러나기(departure_point) ------------------------------------
+# 9/24 10건: bed_b1 에서 bed_b2 로 떠나는 첫 움직임에 몸체가 D5 협탁 모서리에 닿았다.
+
+DEPART_ROUTES = ROUTES + """  - {from: dock_1, to: bed_a1, waypoints: [[2.0, 0.0], [5.0, 1.7]]}
+"""
+BED = ZONES.zones['bed_a1']
+
+
+def test_leaving_a_bed_backs_out_to_the_approach_point_of_the_way_in():
+    routes = parse(DEPART_ROUTES)
+    assert departure_point(routes, BED, 'dock_1', (5.0, 2.0, 1.57), 0.05) == (5.0, 1.7)
+
+
+def test_no_back_out_when_not_standing_at_the_bed():
+    routes = parse(DEPART_ROUTES)
+    assert departure_point(routes, BED, 'dock_1', (4.0, 2.0, 1.57), 0.05) is None   # 실패·리셋 뒤 다른 자리
+    assert departure_point(routes, BED, 'dock_1', None, 0.05) is None               # 자세 모름
+
+
+def test_only_bed_stops_back_out():
+    routes = parse(DEPART_ROUTES)
+    load = ZONES.zones['load']
+    assert departure_point(routes, load, 'bed_a1', (0.0, 0.0, 0.0), 0.05) is None
+
+
+def test_no_back_out_without_a_way_in_or_to_itself():
+    assert departure_point(parse(), BED, 'dock_1', (5.0, 2.0, 1.57), 0.05) is None   # dock_1 → bed_a1 쌍 없음
+    assert departure_point(parse(DEPART_ROUTES), BED, 'bed_a1', (5.0, 2.0, 1.57), 0.05) is None
+    assert departure_point(None, BED, 'dock_1', (5.0, 2.0, 1.57), 0.05) is None

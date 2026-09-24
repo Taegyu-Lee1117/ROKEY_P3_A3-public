@@ -75,6 +75,23 @@ def clearance(cells, width, height, resolution, lethal=LETHAL, radius_m=None):
 MEASURED = "measured"   # far 안에 장애물이 있다 → 그 거리
 OPEN = "open"           # far 안엔 없고 창 어딘가엔 있다 → 넓다(far 로 본다)
 BLIND = "blind"         # 창 전체에 장애물 칸이 하나도 없다 → 모른다(느린 쪽)
+STALE = "stale"         # 받다가 끊겼다 → 모른다(느린 쪽)
+
+#: 마지막 코스트맵 뒤 이만큼(sim s) 지나면 끊긴 것으로 본다. 지역 코스트맵은 2 Hz 로 낸다 — 네 장을 놓친 셈이다.
+#: 고른 값이다. 회차에서 끊김이 잦으면(`코스트맵 끊김` 경고) 다시 정한다.
+STALE_AFTER_S = 2.0
+
+
+def is_stale(now_s, last_s, stale_after_s=STALE_AFTER_S):
+    """마지막 코스트맵이 너무 오래됐나. 한 번도 안 왔으면(last None) 끊김이 아니라 '아직 못 받음' 이다.
+
+    **이게 없으면** 코스트맵이 끊긴 뒤에도 재발행 타이머가 마지막 제한을 1 s 마다 다시 낸다 — 마지막이 100 %
+    였으면 장애물 층이 눈을 감은 채 최고 속도로 계속 간다(아스트라6 #613 N3). 모르면 느리게 간다는 원칙을
+    "받다가 끊김" 에도 지킨다.
+    """
+    if last_s is None:
+        return False
+    return (now_s - last_s) > stale_after_s
 
 
 def free_space(cells, width, height, resolution, lethal=LETHAL, far=FAR_M):

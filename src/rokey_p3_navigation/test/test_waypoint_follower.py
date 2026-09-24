@@ -7,7 +7,7 @@ import math
 
 import pytest
 
-from rokey_p3_navigation.waypoint_follower import FollowerConfig, follow
+from rokey_p3_navigation.waypoint_follower import REST as AT_REST, FollowerConfig, follow, moving_start
 
 CONFIG = FollowerConfig(max_linear=0.5, max_angular=1.0, slow_radius=1.0, waypoint_tolerance=0.1,
                         arrive_xy=0.02, arrive_yaw=0.02, max_accel=1.0, max_angular_accel=2.0)
@@ -289,3 +289,29 @@ def test_bad_acceleration_inputs_stop(previous, dt):
     command = step((0.0, 0.0, 0.0), previous=previous, dt=dt)
     assert (command.vx, command.vy, command.wz) == (0.0, 0.0, 0.0)
     assert command.reason is not None
+
+
+# -- 움직이는 채로 넘겨받기(moving_start) -----------------------------------------------
+# 9/24 953ff5c 10건 ord-0009: Nav2 를 넘김 반경에서 거둔 뒤 추종기가 정지에서 시작한다고 가정해 한 주기에
+# 급정거했고, 봉투가 트레이 자리에서 0.15–0.24 m 밀렸다(추정 — 넘김 순간 속도는 로그에 없다).
+
+def test_moving_start_turns_the_odom_twist_into_world_velocity():
+    # +y 를 보고(yaw 90°) 앞으로 0.8 m/s 면 world 로는 +y 0.8 이다.
+    (vx, vy), wz = moving_start((0.8, 0.0, 0.3), (0.0, 0.0, math.pi / 2))
+    assert (vx, vy, wz) == pytest.approx((0.0, 0.8, 0.3), abs=1e-9)
+
+
+@pytest.mark.parametrize('twist, pose', [(None, (0.0, 0.0, 0.0)), ((0.5, 0.0, 0.0), None),
+                                         ((float('nan'), 0.0, 0.0), (0.0, 0.0, 0.0)), ((0.5, 0.0), (0.0, 0.0, 0.0))])
+def test_moving_start_is_rest_when_unknown(twist, pose):
+    assert moving_start(twist, pose) == AT_REST
+
+
+def test_a_handoff_at_speed_slows_down_within_the_acceleration_cap():
+    # 접근점 0.4 m 앞에서 0.8 m/s 로 넘겨받는다. 첫 명령은 한 주기 폭만큼만 줄어든다.
+    pose = (9.6, 0.0, 0.0)
+    previous = moving_start((0.8, 0.0, 0.0), pose)
+    command = step(pose, previous=previous, dt=DT)
+    assert command.vx == pytest.approx(0.8 - CONFIG.max_accel * DT)
+    # 예전(정지 가정)에는 첫 명령이 곧바로 max_accel * dt 였다 — 한 주기에 0.8 → 0.05.
+    assert step(pose, previous=AT_REST, dt=DT).vx == pytest.approx(CONFIG.max_accel * DT)

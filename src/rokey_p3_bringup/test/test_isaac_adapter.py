@@ -228,14 +228,18 @@ def test_dispense_passes_the_isaac_answer_through():
     assert sent[0] == '{"order_id":"ord-0001","request_id":"r002-0001","v":1}'     # 표의 예시와 글자까지 같다
 
 
-def test_a_stage_only_reject_message_is_passed_through_at_once():
-    """pool_exhausted(계약 밖)를 not_ready 로 바꾸거나 시한까지 기다리지 않고 그대로 넘긴다(warn 로그)."""
+@pytest.mark.parametrize('message', ['pool_exhausted', 'belt_jammed'])
+def test_a_reject_message_is_passed_through_at_once(message):
+    """거부 message 를 not_ready 로 바꾸거나 시한까지 기다리지 않고 그대로 넘긴다.
+
+    pool_exhausted 는 9/24 부터 계약 2.1 이다(warn 없음). 계약 밖 값(belt_jammed)은 warn 하고 넘긴다.
+    """
     with adapter() as probe:
         probe.answer = lambda topic, r: isaac_json.dispense_response(
-            r['request_id'], r['order_id'], False, 'pool_exhausted')
+            r['request_id'], r['order_id'], False, message)
         elapsed, response = probe.call(probe.dispense, dispense_request())
 
-    assert (response.accepted, response.message) == (False, 'pool_exhausted')
+    assert (response.accepted, response.message) == (False, message)
     assert elapsed < DISPENSE_TIMEOUT_S, f'{elapsed:.2f} s'
 
 

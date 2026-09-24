@@ -13,7 +13,8 @@ import json
 
 VERSION = 1
 UINT32_MAX = 2 ** 32 - 1
-DISPENSE_REJECT_MESSAGES = ('belt_occupied', 'unknown_order', 'not_ready')
+#: 계약 2.1 의 Dispense 거부 넷. pool_exhausted(스테이지가 미리 만든 봉투가 다 나감)는 9/24 에 계약에 들어왔다.
+DISPENSE_REJECT_MESSAGES = ('belt_occupied', 'unknown_order', 'not_ready', 'pool_exhausted')
 EVENT_NAMES = ('DISPENSED', 'POUCH_AT_END')
 EVENT_ROBOT_ID = 'dispenser'
 PICK_SOURCES = ('POUCH_PICKED',)
@@ -194,8 +195,7 @@ def parse_dispense_response(text):
         raise IsaacJsonError(f'수락인데 message 가 비어 있지 않다: {message!r}')
     if not accepted and not message:
         raise IsaacJsonError('거부인데 message 가 비어 있다')
-    # 계약 2.1 의 세 값 밖(스테이지 전용 pool_exhausted 등)도 형식 오류로 버리지 않는다.
-    # 어댑터가 그대로 넘기고 warn 한다.
+    # 계약 2.1 의 네 값 밖도 형식 오류로 버리지 않는다. 어댑터가 그대로 넘기고 warn 한다.
     return {'request_id': _string(data, 'request_id', non_empty=True), 'order_id': _string(data, 'order_id'),
             'accepted': accepted, 'message': message,
             'contract_message': accepted or message in DISPENSE_REJECT_MESSAGES}

@@ -157,6 +157,50 @@ body.is-disconnected .n-main { opacity: .5; filter: saturate(.3); }
   .n-top { padding: 8px 16px; gap: 10px; }
 }
 
+/* 반쪽 폭(1920 녹화의 오른쪽 절반 960×1040, 1100 이하) — 스크롤 없이 한 장, 글자는 크게.
+   지금 배송 · (간호사 알림이 있을 때만) 알림 · 지도 300 px · 환자별 약(두 칸 목록). 촬영 화면(?film=1)은 따로 간다. */
+@media (max-width: 1100px) {
+  :root:has(body.nurse:not(.is-film)) { --n-base: 18px; }
+  body.nurse:not(.is-film) .n-main {
+    grid-template-columns: minmax(0, 1fr); grid-template-areas: "now" "alerts" "map" "patients";
+    padding: 8px 10px 10px; gap: 8px;
+  }
+  body.nurse:not(.is-film) .n-top { min-height: 52px; padding: 6px 12px; }
+  body.nurse:not(.is-film) .n-card { padding: 10px 12px; }
+  body.nurse:not(.is-film) .n-card h2 { margin-bottom: 6px; font-size: .9rem; }
+  body.nurse:not(.is-film) .n-alerts.no-nurse-alert { display: none; }
+  body.nurse:not(.is-film) .n-now-head { margin-bottom: 8px; }
+  body.nurse:not(.is-film) .n-steps { margin-bottom: 6px; }
+  body.nurse:not(.is-film) .n-step-item { padding: 8px 4px; font-size: .85rem; }
+  body.nurse:not(.is-film) .n-phase { margin-bottom: 6px; }
+  body.nurse:not(.is-film) .n-now-orders li { padding: 6px 10px; }
+  body.nurse:not(.is-film) .fmap { height: 350px; }
+  /* 간호사 알림이 떠 있으면 그 자리를 지도에서 뺀다 — 환자별 약이 화면 밖으로 밀리지 않게. */
+  body.nurse:not(.is-film) .n-main:has(.n-alerts:not(.no-nurse-alert)) .fmap { height: 190px; }
+  body.nurse:not(.is-film) .n-alert { padding: 6px 10px; }
+  body.nurse:not(.is-film) .n-alert-title { font-size: 1rem; }
+  body.nurse:not(.is-film) .n-alert-where { display: inline; margin-left: 8px; font-size: .85rem; }
+  body.nurse:not(.is-film) .n-alert-title { display: inline; }
+  body.nurse:not(.is-film) .n-alert-act { margin-top: 2px; font-size: .9rem; }
+  body.nurse:not(.is-film) .n-alert-tech { display: none; }
+  body.nurse:not(.is-film) #alerts { gap: 6px; }
+  body.nurse:not(.is-film) .n-done { padding: 8px 12px; margin-bottom: 4px; }
+  body.nurse:not(.is-film) .n-done + .n-idle { padding: 2px 0 0; }
+  body.nurse:not(.is-film) .n-done + .n-idle .n-idle-title { font-size: 1rem; }
+  body.nurse:not(.is-film) .n-done + .n-idle .n-idle-sub { display: none; }
+  /* 환자별 약: 표를 두 칸 목록으로(환자 · 병상 · 상태/확인). 약 이름은 지금 배송 칸에 있다. */
+  body.nurse:not(.is-film) .n-table thead { display: none; }
+  body.nurse:not(.is-film) .n-table tbody { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; }
+  body.nurse:not(.is-film) .n-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px;
+    padding: 4px 8px; border-radius: 8px; background: var(--n-sunken); }
+  body.nurse:not(.is-film) .n-table td { padding: 0; border: 0; background: transparent !important; white-space: nowrap; }
+  body.nurse:not(.is-film) .n-table td:nth-child(2) { display: none; }
+  body.nurse:not(.is-film) .n-table tr.is-live { background: var(--n-info-bg); outline: 2px solid var(--n-accent); }
+  body.nurse:not(.is-film) .n-table .n-who { font-size: .95rem; }
+  body.nurse:not(.is-film) .n-table .n-tag { font-size: .75rem; }
+  body.nurse:not(.is-film) .n-state { display: flex; gap: 4px; align-items: center; }
+}
+
 .n-card {
   background: var(--n-card); border: 1px solid var(--n-line); border-radius: var(--n-radius);
   padding: 18px 20px; min-width: 0;
@@ -225,6 +269,14 @@ body.is-disconnected .n-main { opacity: .5; filter: saturate(.3); }
   display: inline-block; margin-left: 8px; font-size: .75rem; font-weight: 800;
   color: #fff; background: var(--n-urgent); border-radius: 4px; padding: 1px 6px; vertical-align: middle;
 }
+
+/* 환자 확인(인식표 인증) 결과 칩 */
+.n-auth { display: inline-block; font-size: .8rem; font-weight: 800; padding: 2px 8px; border-radius: 6px; white-space: nowrap; }
+.n-auth.is-ok   { color: var(--n-ok);  background: var(--n-card); border: 1.5px solid var(--n-ok); }
+.n-auth.is-fail { color: #fff; background: var(--n-bad); }
+.n-auth::before { content: "✓ "; }
+.n-auth.is-fail::before { content: "✕ "; }
+.n-state { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 
 /* 알림 */
 #alerts { display: grid; gap: 8px; }

@@ -102,6 +102,27 @@ def staging_point(routes, source, target):
     return path[-1] if path else None
 
 
+#: 떠날 때 먼저 접근점으로 물러나는 zone 종류. 병상 정차 자리는 협탁 옆 0.05 m 라 어느 쪽으로 떠나도 스친다.
+DEPART_BY_SLIDE_KINDS = ('bed',)
+
+
+def departure_point(routes, here, target, pose, near):
+    """`here` 정차 자리에서 `target` 으로 떠나기 전에 **방향 고정 옆걸음으로 물러날 점**. 필요 없으면 None.
+
+    도착의 거울이다. 들어올 때 접근점에서 돌고 옆걸음으로 들어왔으니(`staging_point`), 나갈 때도 같은 길로
+    접근점까지 물러난 뒤 Nav2 에 넘긴다. 9/24 50b658a 10건: bed_b1 배달 14 s 뒤 bed_b2 로 떠나는 첫 움직임에서
+    몸체가 D5 협탁 모서리에 닿았다(touch 2) — 정차 자리는 협탁과 x 로 5.5 cm 이고 몸체가 협탁 y 범위와 겹친다.
+
+    `here` 는 `zones.Zone`, `pose` 는 지금 `(x, y, yaw)`. 정차 자리에서 `near` 안에 있을 때만이다 — 다른 데서
+    끝난 뒤(실패·리셋)에는 물러날 길을 모른다. 접근점은 `target → here` 경로의 마지막 waypoint 다.
+    """
+    if routes is None or here is None or pose is None or here.kind not in DEPART_BY_SLIDE_KINDS:
+        return None
+    if here.zone_id == target or math.hypot(pose[0] - here.x, pose[1] - here.y) > near:
+        return None
+    return staging_point(routes, target, here.zone_id)
+
+
 def has_pair(routes, source, target):
     """그 쌍이 **표에 적혀 있는가**. 빈 목록과 쌍 없음을 가르는 자리다.
 

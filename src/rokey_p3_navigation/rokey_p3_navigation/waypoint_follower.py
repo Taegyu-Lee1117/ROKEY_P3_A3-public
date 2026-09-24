@@ -17,7 +17,7 @@
 import math
 from collections import namedtuple
 
-from rokey_p3_navigation.base_kinematics import wrap_angle, world_to_body_velocity
+from rokey_p3_navigation.base_kinematics import body_to_world_velocity, wrap_angle, world_to_body_velocity
 
 #: 속도 상한·감속 반경과 **도착으로 볼 반경**. 전부 부르는 쪽이 넣는다(빈월드에서 튜닝할 값이다).
 #: `arrive_xy`·`arrive_yaw` 는 zone 공차와 다른 것이다 — 공차는 **판정**의 선이고, 추종의 **목표는 중심**이다.
@@ -51,6 +51,26 @@ def _config_reason(config):
         if not _finite(value) or value <= 0.0:
             return f'config.{name} 이 양의 유한값이 아니다: {value!r}'
     return None
+
+
+#: 정지에서 시작할 때의 `previous`.
+REST = ((0.0, 0.0), 0.0)
+
+
+def moving_start(twist, pose):
+    """지금 **실제로** 움직이는 속도를 `follow` 의 `previous` 형식 `((vx, vy), wz)`(world)로. 모르면 정지.
+
+    `twist` 는 odom 의 base_link 기준 `(vx, vy, wz)`, `pose` 는 `map` 기준 `(x, y, yaw)` 다.
+    Nav2 를 넘김 반경에서 거두면 베이스는 아직 Nav2 속도(최고 1.0 m/s)로 간다. 추종기가 정지에서 시작한다고
+    가정하면 첫 명령이 `max_accel * dt`(0.04 m/s)라 한 주기에 급정거한다 — 가속 상한이 막으려던 바로 그것이다.
+    9/24 953ff5c 10건 ord-0009: bed_b5 접근점에 선 뒤 봉투가 트레이 자리에서 0.15–0.24 m 밀려 있었다.
+    """
+    if twist is None or pose is None or len(twist) != 3 or len(pose) != 3:
+        return REST
+    if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in (*twist, pose[2])):
+        return REST
+    wx, wy, wz = body_to_world_velocity(twist[0], twist[1], twist[2], pose[2])
+    return ((wx, wy), wz)
 
 
 def _towards(pose, target, config):

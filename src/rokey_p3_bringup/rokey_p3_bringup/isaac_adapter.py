@@ -16,7 +16,7 @@ Isaac 과 주고받는 것: /isaac/pharmacy/dispense_request·dispense_response,
   (늦은 응답 포함)은 버리고 로그 한 줄. request_id 는 트립 ID 라 한 트립의 주문들이 같은 값을 쓴다. 그래서 order_id 까지
   맞춰야 앞 주문의 늦은 응답이 다음 주문의 요청을 채우지 않는다. order_id 가 다른 응답도 기다리는 요청이 없는 응답이다.
 - JSON 형식 오류는 버리고 로그 한 줄. 응답이면 그 요청은 시한으로 실패한다.
-  거부 message 가 계약 2.1 의 세 값 밖(스테이지 전용 pool_exhausted 등)이면 형식 오류로 보지 않고
+  거부 message 가 계약 2.1 의 네 값(belt_occupied·unknown_order·not_ready·pool_exhausted) 밖이면 형식 오류로 보지 않고
   그대로 넘기고 warn 한다. orchestrator 는 accepted=false 를 message 와 상관없이 같은 거부로 보고
   (2 s 뒤 재호출, 총 3회), 끝내 거부면 그 message 를 ABORT reason 으로 남긴다.
 - stamp 는 JSON 의 sim time 을 header.stamp 로 옮긴다.

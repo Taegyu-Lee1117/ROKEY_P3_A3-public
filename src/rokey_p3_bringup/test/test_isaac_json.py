@@ -109,13 +109,19 @@ def test_malformed_messages_are_rejected(parser, text):
         parser(text)
 
 
-def test_a_stage_only_reject_message_is_not_a_format_error():
-    """sim/README 889d895: 풀 고갈은 계약 세 값 밖의 pool_exhausted 로 거부한다.
+def test_pool_exhausted_is_a_contract_rejection():
+    """9/24 계약 2.1: 풀 고갈(pool_exhausted)은 계약 거부다. 병원 10건 회차에서 아홉째 주문이 여기에 닿았다.
 
-    형식 오류가 아니고 계약 밖 표시만 붙는다.
+    그 전에는 계약 밖이라 어댑터가 warn 했다.
     """
     parsed = isaac_json.parse_dispense_response(mutate(DISPENSE_RESPONSE_REJECTED, message='pool_exhausted'))
-    assert (parsed['accepted'], parsed['message'], parsed['contract_message']) == (False, 'pool_exhausted', False)
+    assert (parsed['accepted'], parsed['message'], parsed['contract_message']) == (False, 'pool_exhausted', True)
+
+
+def test_a_reject_message_outside_the_contract_is_not_a_format_error():
+    """계약 네 값 밖의 거부는 형식 오류가 아니고 계약 밖 표시만 붙는다(어댑터가 그대로 넘기고 warn)."""
+    parsed = isaac_json.parse_dispense_response(mutate(DISPENSE_RESPONSE_REJECTED, message='belt_jammed'))
+    assert (parsed['accepted'], parsed['message'], parsed['contract_message']) == (False, 'belt_jammed', False)
 
 
 # sim/README.md 415e4ae 의 pick_notice 예시 두 개. 바꾸지 않는다.
