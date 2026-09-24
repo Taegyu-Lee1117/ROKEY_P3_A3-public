@@ -7,7 +7,11 @@
     source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=<도메인>
     python3 tools/boot_check.py --stage-log <stage 로그> --record <녹화 파일> [--skip window]
 
-점검 다섯(순서대로, 하나가 걸려도 나머지는 본다):
+점검 여섯(순서대로, 하나가 걸려도 나머지는 본다):
+
+- stale    지난 회차가 남긴 것이 없는가. 관제 웹 창이 둘 이상, 화면 녹화기(gst-launch·ffmpeg)가 `--max-recorders`(1)
+           보다 많음, 역할이 끝나 셸만 남은 `demo_v2` tmux 세션(`p3v2-*`)이면 걸리고 목록을 찍는다. 죽이지는 않는다.
+           master02 9/24: 관제 창 60개와 15시간 된 녹화기가 남아 load 19.7 이었다(master01 2.3).
 
 - window   `tools/demo_window_layout.py --check-only` 가 0 인가(Isaac 왼쪽 반·웹 오른쪽 반).
            `--window-wait-s`(20) 동안 다시 본다.
@@ -33,7 +37,7 @@ import time
 from pathlib import Path
 
 TAG = '[boot_check]'
-CHECKS = ('window', 'lock', 'viewport', 'clock', 'record')
+CHECKS = ('stale', 'window', 'lock', 'viewport', 'clock', 'record')
 WINDOW_TOOL = Path(__file__).resolve().with_name('demo_window_layout.py')
 WINDOW_RETRY_S = 3.0
 VIEWPORT_RE = re.compile(r'viewport camera resolution=\((\d+),\s*(\d+)\)')
@@ -217,8 +221,70 @@ def check_record(args):
     return second > first, f'{path.name} {first} → {second} B({args.record_wait_s:g} s){hint}'
 
 
-RUNNERS = {'window': check_window, 'lock': check_lock, 'viewport': check_viewport, 'clock': check_clock,
-           'record': check_record}
+def parse_window_list(text, pattern):
+    """`demo_window_layout.py --list` 줄 중 pattern(대소문자 무시)에 맞는 줄."""
+    rx = re.compile(pattern, re.IGNORECASE)
+    return [line.strip() for line in (text or '').splitlines() if line.startswith('0x') and rx.search(line)]
+
+
+RECORDER_RE = re.compile(r'(gst-launch-1\.0|ffmpeg)\b.*(ximagesrc|x11grab)')
+
+
+def parse_recorders(text):
+    """`ps -eo pid=,etimes=,args=` → 화면 녹화기 [(pid, 경과 s, 명령 앞 80자)]."""
+    found = []
+    for line in (text or '').splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit() and RECORDER_RE.search(parts[2]):
+            found.append((int(parts[0]), int(parts[1]), parts[2][:80]))
+    return found
+
+
+SHELLS = {'bash', 'sh', 'zsh', 'dash', 'fish'}
+
+
+def parse_idle_sessions(text, prefix):
+    """`tmux list-panes -a -F '#{session_name} #{pane_current_command}'` → 셸만 남은 prefix 세션 이름."""
+    idle = set()
+    for line in (text or '').splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0].startswith(prefix) and parts[1] in SHELLS:
+            idle.add(parts[0])
+    return sorted(idle)
+
+
+def check_stale(args):
+    problems, notes = [], []
+    web = args.web or r'navigator|p3 관제'
+    if WINDOW_TOOL.is_file():
+        ok, code, out = run([sys.executable, str(WINDOW_TOOL), '--list'], timeout=30)
+        if ok and code == 0:
+            windows = parse_window_list(out, web)
+            notes.append(f'관제 창 {len(windows)}')
+            if len(windows) > 1:
+                problems.append(f'관제 창 {len(windows)}개(1 이어야 한다): ' + ' | '.join(windows[:5]) +
+                                (' …' if len(windows) > 5 else ''))
+        else:
+            notes.append('창 목록 못 읽음')
+    ok, code, out = run(['ps', '-eo', 'pid=,etimes=,args='], timeout=10)
+    if ok and code == 0:
+        recorders = parse_recorders(out)
+        notes.append(f'녹화기 {len(recorders)}')
+        if len(recorders) > args.max_recorders:
+            problems.append(f'녹화기 {len(recorders)}개(최대 {args.max_recorders}): ' +
+                            ' | '.join(f'pid {pid} {etime // 60}분 {cmd}' for pid, etime, cmd in recorders))
+    ok, code, out = run(['tmux', 'list-panes', '-a', '-F', '#{session_name} #{pane_current_command}'], timeout=10)
+    if ok and code == 0:
+        idle = parse_idle_sessions(out, args.tmux_prefix)
+        if idle:
+            problems.append(f'셸만 남은 tmux 세션 {idle}')
+    if problems:
+        return False, '; '.join(problems) + ' — 정리한 뒤 다시 띄운다(boot_check 는 죽이지 않는다)'
+    return True, ', '.join(notes)
+
+
+RUNNERS = {'stale': check_stale, 'window': check_window, 'lock': check_lock, 'viewport': check_viewport,
+           'clock': check_clock, 'record': check_record}
 
 
 def main(argv=None):
@@ -232,6 +298,8 @@ def main(argv=None):
     parser.add_argument('--window-wait-s', type=float, default=20.0, help='창이 자리에 올 때까지 기다리는 최대 s')
     # x264 mp4 는 화면이 거의 멈춰 있으면 5 s 동안 크기가 그대로였다(마클1 9/24, 524336 B). 그래서 15 s 다.
     parser.add_argument('--record-wait-s', type=float, default=15.0)
+    parser.add_argument('--max-recorders', type=int, default=1, help='허용하는 화면 녹화기 수(stale 점검)')
+    parser.add_argument('--tmux-prefix', default='p3v2-', help='demo_v2 tmux 세션 접두(stale 점검)')
     parser.add_argument('--lock-unknown-ok', action='store_true', help='잠금 상태를 못 읽어도 통과로 친다')
     parser.add_argument('--summary', help='결과 한 줄을 덧붙일 파일(기본: --stage-log 옆 SUMMARY.txt, 없으면 안 쓴다)')
     args = parser.parse_args(argv)

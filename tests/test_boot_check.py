@@ -51,7 +51,8 @@ class Parsers(unittest.TestCase):
 class Checks(unittest.TestCase):
     def args(self, **kw):
         base = {'stage_log': None, 'record': None, 'skip': [], 'clock_wait_s': 0.0, 'record_wait_s': 0.3,
-                'window_wait_s': 0.0, 'lock_unknown_ok': False, 'isaac': None, 'web': None}
+                'window_wait_s': 0.0, 'lock_unknown_ok': False, 'isaac': None, 'web': None,
+                'max_recorders': 1, 'tmux_prefix': 'p3v2-'}
         base.update(kw)
         return type('Args', (), base)()
 
@@ -203,6 +204,63 @@ class Retries(unittest.TestCase):
         passed, detail = B.check_window(self.args(window_wait_s=0.0))
         self.assertFalse(passed)
         self.assertIn('demo_window_layout.py 를 한 번 돌리고', detail)
+
+
+class Stale(unittest.TestCase):
+    """master02 9/24: 관제 창 60개와 15시간 된 녹화기가 남아 load 19.7 이었다."""
+
+    WINDOWS = ("0x02800004 class='127.0.0.1 Google-chrome' title='P3 관제 · 개발자'\n"
+               "0x02a00009 class='IsaacSim Isaac Sim Python 5.1.0' title='Isaac Sim Python 5.1.0'\n")
+    PS = ("  4242    120 gst-launch-1.0 -e ximagesrc use-damage=0 ! videoconvert ! x264enc ! matroskamux\n"
+          "  1111  54000 gst-launch-1.0 -e ximagesrc ! x264enc ! filesink location=old.mkv\n"
+          "  2222     30 python3 pharmacy_stage.py --preset hospital\n")
+    PANES = 'p3v2-stage python3\np3v2-arm bash\nother bash\n'
+
+    def setUp(self):
+        self.saved = B.run
+
+    def tearDown(self):
+        B.run = self.saved
+
+    def fake(self, windows, ps, panes):
+        def run(cmd, timeout):
+            if '--list' in cmd:
+                return True, 0, windows
+            if cmd[0] == 'ps':
+                return True, 0, ps
+            if cmd[0] == 'tmux':
+                return True, 0, panes
+            return False, None, 'no'
+        B.run = run
+
+    def test_parsers(self):
+        self.assertEqual(1, len(B.parse_window_list(self.WINDOWS, r'navigator|p3 관제')))
+        recorders = B.parse_recorders(self.PS)
+        self.assertEqual([4242, 1111], [pid for pid, _, _ in recorders])
+        self.assertEqual(['p3v2-arm'], B.parse_idle_sessions(self.PANES, 'p3v2-'))
+
+    def test_clean_passes(self):
+        self.fake(self.WINDOWS, self.PS.splitlines()[0] + '\n', 'p3v2-stage python3\n')
+        passed, detail = B.check_stale(Checks.args(self))
+        self.assertTrue(passed, detail)
+
+    def test_leftovers_fail_with_a_list_and_nothing_is_killed(self):
+        many = self.WINDOWS + "0x03000001 class='127.0.0.1 Google-chrome' title='P3 관제 · 개발자'\n"
+        calls = []
+        self.fake(many, self.PS, self.PANES)
+        inner = B.run
+
+        def spy(cmd, timeout):
+            calls.append(cmd[0])
+            return inner(cmd, timeout)
+        B.run = spy
+        passed, detail = B.check_stale(Checks.args(self))
+        self.assertFalse(passed)
+        self.assertIn('관제 창 2개', detail)
+        self.assertIn('녹화기 2개', detail)
+        self.assertIn('pid 1111 900분', detail)
+        self.assertIn("p3v2-arm", detail)
+        self.assertNotIn('kill', calls)
 
 
 class Main(unittest.TestCase):
