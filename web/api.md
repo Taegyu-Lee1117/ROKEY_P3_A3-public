@@ -533,7 +533,7 @@ AMR 이 늘 수 있어 배열이고 `robot_id` 순이다. 아직 자세를 못 �
 
 촬영 때 비전·라이다를 보이게 하는 것이다. **기본은 꺼짐이다.** 끄면 구독이 하나도 없다. 카메라 API 는 404 `live_sensors_off` 이다. `snapshot.scan` 은 `null` 이다.
 
-JPEG 인코더는 Pillow 다. requirements 에는 없다. 실물 PC 는 venv 가 `--system-site-packages` 라 Ubuntu 의 `python3-pil` 을 쓴다. 없으면 서버가 `--live-sensors` 를 끄고 한 줄을 찍는다(`** --live-sensors 를 끈다: … **`).
+JPEG 인코더는 Pillow 다. requirements 에는 없다. 실물 PC 는 venv 가 `--system-site-packages` 다. 그래서 Ubuntu 의 `python3-pil` 을 쓴다. 없으면 서버가 `--live-sensors` 를 끈다. 한 줄을 찍는다(`** --live-sensors 를 끈다: … **`).
 
 켜도 서버가 지키는 부하 상한:
 
