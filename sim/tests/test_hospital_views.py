@@ -40,6 +40,10 @@ def pharmacy_to_hospital(x, y, z):
 # the corridor side before it (22.75 s turn, 25.05 s, 29.35 s). Surface heights are the probe's settled z.
 A1_ROLLER_END = (*hn.A1_SETTLED_XY, 0.39)   # 잰 정착 자리(hospital_nav 가 단일 출처)
 CONVEYOR_LAST_STRETCH = ((-9.763, 6.62, 0.41), (-9.368, 6.23, 0.41), (-8.314, 6.17, 0.41))
+#: 간호스테이션 B(작전 9/24): 테이블 SM_SideTable_02a4_01 상판 네 모서리, 놓는 점, 합본 정차 (x, y, yaw).
+STATION_B_TABLE = tuple((x, y, 0.587) for x in (9.39, 10.48) for y in (3.34, 4.16))
+STATION_B_PLACE = (9.934, 3.958, 0.587)
+STATION_B_STOP = (9.584, 4.660, math.pi)
 ARM_TOP = 1.4  # the UR5 above the deck, as in test_pharmacy_view_ur5
 BODY_HALF = hn.BODY_LENGTH / 2
 SIGHT_BAND = (1.0, 1.8)  # walls and tall shelves; conveyors, beds and tables stay under 1.0 m
@@ -68,6 +72,8 @@ class HospitalViews(unittest.TestCase):
             # 한 바퀴가 도는 자리 전부 + A1 끝. 이 목록이 floor_top 자세를 정한 근거다(views.py 주석).
             "floor_top": [(p[0], p[1], 0.0) for p in cls.all_pose.values() if p] + [A1_ROLLER_END],
             "bed_a1": [tuple(cabinet), *body_points(cls.pose["bed_a1"])],
+            # 간호스테이션 B 테이블 네 모서리(상판)·놓는 점·정차한 합본(작전 9/24 좌표)
+            "station_b": [*STATION_B_TABLE, STATION_B_PLACE, *body_points(STATION_B_STOP)],
             # 조제실 안. 대상은 지도가 아니라 워크셀 기하(layout_v2)에서 온다.
             "m0609_shelf": cls.shelf_points(),
             "m0609_dispenser": cls.dispenser_points(),
@@ -111,7 +117,7 @@ class HospitalViews(unittest.TestCase):
     def test_close_up_eyes_stand_on_free_floor(self):
         """An eye inside a bed or a wall shows its inside. A free cell under the eye (and 0.3 m around) keeps the
         close-ups out of mapped walls and furniture; floor_top stands above the building."""
-        for name in ("conveyor_a1", "a1_pick", "bed_a1"):
+        for name in ("conveyor_a1", "a1_pick", "bed_a1", "station_b"):
             eye, _ = views.hospital_view(name)
             self.assertGreater(eye[2], 0.5, name)
             for dx in (-EYE_MARGIN, 0.0, EYE_MARGIN):
@@ -142,6 +148,19 @@ class HospitalViews(unittest.TestCase):
             across = -(q[0] - x) * math.sin(yaw) + (q[1] - y) * math.cos(yaw)
             if abs(along) <= BODY_HALF and abs(across) <= half_w:
                 self.assertGreater(q[2], 0.8, f"sight to the roller end crosses the body at {q}")
+
+    def test_the_station_camera_sees_the_place_point_over_the_body(self):
+        """차체 뒤에서 본다. 놓는 점까지의 시선은 상판(0.8 m) 위 — 팔이 있는 높이 — 로만 차체를 지난다."""
+        eye, _ = views.hospital_view("station_b")
+        x, y, yaw = STATION_B_STOP
+        half_w = hn.BODY_WIDTH / 2
+        self.assertGreater(math.hypot(eye[0] - x, eye[1] - y), 1.5)
+        for k in range(1, 400):
+            q = tuple(e + (p - e) * k / 400 for e, p in zip(eye, STATION_B_PLACE, strict=True))
+            along = (q[0] - x) * math.cos(yaw) + (q[1] - y) * math.sin(yaw)
+            across = -(q[0] - x) * math.sin(yaw) + (q[1] - y) * math.cos(yaw)
+            if abs(along) <= BODY_HALF and abs(across) <= half_w:
+                self.assertGreater(q[2], 0.8, f"sight to the place point crosses the body at {q}")
 
     def test_the_bed_camera_shows_the_patient_plate(self):
         """발표 #611: 협탁 보관함·팔·인식표가 한 화면. 인식표 판(비전 77239a9)이 생겨 이제 잴 수 있다.
