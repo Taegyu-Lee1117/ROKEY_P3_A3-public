@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>튜터 평가표 대응</title>
+<style>
+:root{--teal:#0f4c5c;--teal2:#2a7f86;--tint:#eaf3f2;--ink:#16252b;--mute:#5b6b70;--amber:#b86e00;--amberT:#fff3de;--line:#d5e2e0;--bg:#fff;--page:#dfe8e6}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--page:#1b2427}}
+:root[data-theme="dark"]{--page:#1b2427}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);font-family:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",Arial,sans-serif;color:var(--ink)}
+.frame{width:1280px;height:720px;margin:24px auto;overflow:hidden}
+.slide{width:1280px;height:720px;background:var(--bg);position:relative;padding:28px 40px 30px;box-shadow:0 2px 10px rgba(0,0,0,.15);transform-origin:top left}
+.slide.dark{background:var(--teal);color:#fff;padding:120px 80px}
+.dark h1{font-size:46px;margin:14px 0}.dark .kick,.dark .meta{color:#cfe7e5}.dark .lead{font-size:21px}.dark .big{font-size:44px;font-weight:700;color:#cfe7e5}
+.dark .meta{position:absolute;bottom:90px;font-size:14px}
+h2{font-size:32px;margin:0}h3{font-size:17px;color:var(--teal);margin:0 0 12px}h4{font-size:14px;color:var(--teal);margin:0 0 8px}
+.head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px}
+h2{font-size:28px;margin:0}.num{color:var(--teal2)}.pts{font-size:22px;font-weight:700;color:var(--teal)}
+.chip{display:inline-block;color:#fff;font-weight:700;font-size:11.5px;padding:3px 10px;border-radius:6px;white-space:nowrap}
+.cards{display:grid;gap:14px;height:596px}
+.g4{grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}.g3{grid-template-columns:1fr 1fr 1fr}.g2{grid-template-columns:1fr 1fr}.g1{grid-template-columns:1fr}
+.card{border:1px solid var(--line);border-radius:12px;padding:12px 16px;display:flex;flex-direction:column;gap:6px;overflow:hidden}
+.ch{display:flex;justify-content:space-between;align-items:center;font-size:17px;color:var(--teal)}
+blockquote{margin:0;background:var(--tint);border-radius:8px;padding:6px 10px;font-style:italic;font-size:12.5px;line-height:1.4}
+.key{font-size:19px;font-weight:700;line-height:1.35;flex:1;display:flex;align-items:center}.g1 .key,.g2 .key{font-size:30px}.g3 .key{font-size:24px}
+.card ul{margin:0;padding-left:18px;flex:1}.card li{font-size:12.5px;line-height:1.4;margin-bottom:3px}
+.g1 .card li,.g2 .card li{font-size:14px;margin-bottom:6px}.g1 blockquote,.g2 blockquote{font-size:14px}
+.ev{font-size:11px;color:var(--mute);line-height:1.35}
+.left{background:var(--amberT);border-radius:8px;padding:6px 10px;font-size:13px;line-height:1.35;color:var(--ink)}
+.foot{position:absolute;left:48px;right:48px;bottom:10px;display:flex;justify-content:space-between;font-size:10px;color:var(--mute)}
+@media (max-width:1320px){.frame{width:calc(100vw - 32px);height:calc((100vw - 32px)*0.5625);margin:16px}}
+@media print{body{background:#fff}.frame{margin:0;page-break-after:always}.slide{box-shadow:none;transform:none!important}}
+</style></head><body>
+<div class="frame"><section class="slide">
+  <div class="head"><h2><span class="num">3.1</span> 디지털 트윈 설계 및 납품 품질</h2><span class="pts">20점</span></div>
+  <div class="cards g4"><div class="card">
+      <div class="ch"><b>문제 정의</b><span class="chip" style="background:#6d4c9a">문서</span></div>
+      <blockquote>“해결하려는 현실 문제와 디지털 트윈으로 검증해야 하는 이유가 명확히 서술되어 있다.”</blockquote>
+      <div class="key">보충 → 조제 → 병상 → 복귀 한 흐름 · 종료 상태 4개(9/16 확정)</div>
+      <div class="ev">docs/planning/scenario.md 10–27행(흐름) · 183–196행(종료 상태)</div>
+      <div class="left">남은 것 · "왜 디지털 트윈" 문장 확정</div>
+    </div><div class="card">
+      <div class="ch"><b>현실 반영도</b><span class="chip" style="background:#2e7d32">계약 합격</span></div>
+      <blockquote>“다중 로봇 작업 흐름이 실제 현장을 반영하고, 검증 목표(성공률, 한계)가 정의되어 있다.”</blockquote>
+      <div class="key">로봇 3대가 한 주문을 넘겨받음 · 판정선 선고정 · 95 % 하한 0.762 명시</div>
+      <div class="ev">main 66450ae 회차46 계약 합격 #240 5807102321</div>
+      <div class="left">남은 것 · protocol 동결 → 11회 재실행</div>
+    </div><div class="card">
+      <div class="ch"><b>저장소 완결성</b><span class="chip" style="background:#6d4c9a">문서</span></div>
+      <blockquote>“실행에 필요한 모든 파일과 버전·패키지·환경 변수가 저장소에 문서화되어 있다.”</blockquote>
+      <div class="key">인자 표 · 골든 런카드 · 자산 해시 · 녹화 SHA-256 170행</div>
+      <div class="ev">docs/architecture/stage-arguments.md</div>
+      <div class="left">남은 것 · 환경 변수 90종 한 표</div>
+    </div><div class="card">
+      <div class="ch"><b>실행 재현성</b><span class="chip" style="background:#b86e00">부분</span></div>
+      <blockquote>“README 순서만 따라 하면 어느 PC에서도 절대 경로 의존 없이 실행이 재현된다.”</blockquote>
+      <div class="key">새 clone: 주문 전 중단 → 문서 보강 → 4/5</div>
+      <div class="ev">#240 5800028169(회차32) · 5800180626(회차33)</div>
+      <div class="left">남은 것 · 새 clone 5/5 (G8)</div>
+    </div></div><div class="foot"><span>2026-09-25 01:00 KST, main e9fa2e8 · 수치는 9/28(월) 18:00 증거 동결 뒤 한 번 더 맞춘다</span><span>1</span></div></section></div>
+<div class="frame"><section class="slide">
+  <div class="head"><h2><span class="num">3.2</span> 시뮬레이션 환경 구성</h2><span class="pts">10점</span></div>
+  <div class="cards g4"><div class="card">
+      <div class="ch"><b>씬 구성</b><span class="chip" style="background:#2e7d32">계약 합격</span></div>
+      <blockquote>“환경·로봇·물체·센서 배치가 작업 목적에 적합하게 구성되어 있다.”</blockquote>
+      <div class="key">병원 USD + 조제실 + 로봇 3 + 라이다 · 카메라 · 병상 10</div>
+      <div class="ev">docs/architecture/system-overview.md</div>
+      <div class="left">남은 것 · 바닥 데코 main 반영</div>
+    </div><div class="card">
+      <div class="ch"><b>물리 속성</b><span class="chip" style="background:#2a7f86">L3 관측</span></div>
+      <blockquote>“RigidBody·Collider·Mass·마찰력 등이 올바르게 설정되어 있다.”</blockquote>
+      <div class="key">PhysX 경고 419,292 → 0 · 레일 멈춤 5 → 0</div>
+      <div class="ev">sim/standalone/p3sim/scene.py</div>
+      <div class="left">남은 것 · 마찰 미측정 · 흡착은 attach</div>
+    </div><div class="card">
+      <div class="ch"><b>ROS2 연동</b><span class="chip" style="background:#2a7f86">L3 관측</span></div>
+      <blockquote>“clock, 이미지, tf 등 시뮬레이션 데이터가 ROS2로 정상적으로 연동된다.”</blockquote>
+      <div class="key">/clock 1개 · scan 16 Hz → 감속기 · JSON → 어댑터</div>
+      <div class="ev">#240 5787139396(scan 16.0 Hz)</div>
+      <div class="left">남은 것 · 카메라 Hz 판정선에</div>
+    </div><div class="card">
+      <div class="ch"><b>재현성(Play/Stop)</b><span class="chip" style="background:#2a7f86">L3 관측</span></div>
+      <blockquote>“Play/Stop 반복 실행 시 매번 동일한 초기 상태에서 동일한 동작 결과가 재현된다.”</blockquote>
+      <div class="key">Stop → 자동 Play → 리셋 → 다시 DELIVERED(5회차)</div>
+      <div class="ev">#240 5802419185 · 5810138800 · 5815786839 · 5814610703 · 5816054551</div>
+      <div class="left">남은 것 · 초기 자세 대조 줄</div>
+    </div></div><div class="foot"><span>2026-09-25 01:00 KST, main e9fa2e8 · 수치는 9/28(월) 18:00 증거 동결 뒤 한 번 더 맞춘다</span><span>2</span></div></section></div>
+<div class="frame"><section class="slide">
+  <div class="head"><h2><span class="num">3.3</span> 개별 로봇 제어</h2><span class="pts">25점</span></div>
+  <div class="cards g2"><div class="card">
+      <div class="ch"><b>개별 로봇 동작</b><span class="chip" style="background:#2e7d32">계약 합격</span></div>
+      <blockquote>“Pick &amp; Place 또는 자율주행이 안정적으로 완수되고, 파라미터 튜닝 근거를 설명할 수 있다.”</blockquote>
+      <div class="key">병상 D1–D10 10/10 · ArmRiser 접촉 57 → 0 · 복도 113 → 72 s</div>
+      <div class="ev">beds-all #240 5810523930 · 5811299608 · 5814924837 · 5816206952</div>
+      <div class="left">남은 것 · 속도 90 % 판정</div>
+    </div><div class="card">
+      <div class="ch"><b>설계-구현 일치</b><span class="chip" style="background:#6d4c9a">문서</span></div>
+      <blockquote>“문서화된 설계가 코드에서 동일하게 동작하고, 센서·토픽 등 외부 데이터가 동작 결정에 반영된다.”</blockquote>
+      <div class="key">코드에서 옮긴 시스템 그림 · 설계↔구현 차이 13건 공개</div>
+      <div class="ev">docs/architecture/system-overview.md</div>
+      <div class="left">남은 것 · 결정 기록 없는 4건 · ADR</div>
+    </div></div><div class="foot"><span>2026-09-25 01:00 KST, main e9fa2e8 · 수치는 9/28(월) 18:00 증거 동결 뒤 한 번 더 맞춘다</span><span>3</span></div></section></div>
+<div class="frame"><section class="slide">
+  <div class="head"><h2><span class="num">3.4</span> AI 비전 인식 및 활용</h2><span class="pts">10점</span></div>
+  <div class="cards g3"><div class="card">
+      <div class="ch"><b>인식 안정성</b><span class="chip" style="background:#2a7f86">L3 관측</span></div>
+      <blockquote>“감지 모델(YOLO, HSV 등)이 대상을 안정적으로 인식하고, 인식률 개선 과정을 설명할 수 있다.”</blockquote>
+      <div class="key">약통 QR 못 읽음 → 스티커 · 펴기 · 키우기 → 장착 허용</div>
+      <div class="ev">docs/presentation/qr-reading-rounds.md</div>
+      <div class="left">남은 것 · 판독률 N/M · YOLO 가중치 없음</div>
+    </div><div class="card">
+      <div class="ch"><b>인식 결과 활용</b><span class="chip" style="background:#2a7f86">L3 관측</span></div>
+      <blockquote>“인식 결과가 로봇 동작에 실제로 반영된다.”</blockquote>
+      <div class="key">약통 QR 판독이 M0609 장착 허용 · 거부를 가른다</div>
+      <div class="ev">docs/presentation/qr-reading-rounds.md 2절</div>
+      <div class="left">남은 것 · 봉투 집기는 참값(v0)</div>
+    </div><div class="card">
+      <div class="ch"><b>처리 효율</b><span class="chip" style="background:#2a7f86">L3 관측</span></div>
+      <blockquote>“추론 주기 제한 등 실시간 대응과 시스템 부하를 고려한 설계가 있다.”</blockquote>
+      <div class="key">render_every 2: rtf 0.418 → 0.690 · 카메라 ≤ 10 Hz</div>
+      <div class="ev">#240 5755273685 · 5796069792</div>
+      <div class="left">남은 것 · 프레임 지연 ms 미측정</div>
+    </div></div><div class="foot"><span>2026-09-25 01:00 KST, main e9fa2e8 · 수치는 9/28(월) 18:00 증거 동결 뒤 한 번 더 맞춘다</span><span>4</span></div></section></div>
+<div class="frame"><section class="slide">
+  <div class="head"><h2><span class="num">3.5</span> 시스템 통합 및 동적 대응 검증</h2><span class="pts">35점</span></div>
+  <div class="cards g4"><div class="card">
+      <div class="ch"><b>시스템 통합</b><span class="chip" style="background:#2e7d32">계약 합격</span></div>
+      <blockquote>“다중 PC 간 ROS2 통신이 정상이고, 시작부터 완료까지 전체 파이프라인이 끊김 없이 연결된다.”</blockquote>
+      <div class="key">두 PC 계약 합격(회차19) · N=4 다중 PC PASS</div>
+      <div class="ev">#240 5797973069 · 5797973429(회차19)</div>
+      <div class="left">남은 것 · 다중 PC protocol 편입</div>
+    </div><div class="card">
+      <div class="ch"><b>다중 로봇 조율</b><span class="chip" style="background:#2e7d32">계약 합격</span></div>
+      <blockquote>“2대 이상 로봇의 작업 순서·역할이 충돌 없이 조율되고, 작업 완료 후 재실행이 가능하다.”</blockquote>
+      <div class="key">10건 연속 10/10 · 접촉 0 · 배출 실패 0</div>
+      <div class="ev">#240 5808852884(10건 I)</div>
+      <div class="left">남은 것 · 10건 재현 회차</div>
+    </div><div class="card">
+      <div class="ch"><b>동적 대응</b><span class="chip" style="background:#2a7f86">L3 관측</span></div>
+      <blockquote>“물체 위치가 매번 달라져도(랜덤 스폰) 정상 동작하고, 외부 이벤트에 따라 동작이 결정된다.”</blockquote>
+      <div class="key">진열 seed 0 → 7 에서 5/5 · 긴급 주문 끼어듦</div>
+      <div class="ev">#240 5802558111(회차40)</div>
+      <div class="left">남은 것 · seed 추가 · 회피 더미 회차</div>
+    </div><div class="card">
+      <div class="ch"><b>검증 및 분석</b><span class="chip" style="background:#2a7f86">L3 관측</span></div>
+      <blockquote>“성공률·소요 시간 등 사전 정의 기준으로 정량 측정하고, 실패 원인과 한계를 분석했다.”</blockquote>
+      <div class="key">10건 계보 5 → 7 → 10 → 9 → 4 → 8 → 10 · 원인 → 고침</div>
+      <div class="ev">docs/reha/rounds-240.md</div>
+      <div class="left">남은 것 · 동결 뒤 성공률 표</div>
+    </div></div><div class="foot"><span>2026-09-25 01:00 KST, main e9fa2e8 · 수치는 9/28(월) 18:00 증거 동결 뒤 한 번 더 맞춘다</span><span>5</span></div></section></div>
+<div class="frame"><section class="slide">
+  <div class="head"><h2><span class="num">3.6</span> 발표 및 시연</h2><span class="pts">5점</span></div>
+  <div class="cards g2"><div class="card">
+      <div class="ch"><b>최종 영상 발표</b><span class="chip" style="background:#2a7f86">L3 관측</span></div>
+      <blockquote>“최종 영상으로 발표!! 기능을 직관적으로 확인할 수 있는 영상 및 편집 필요!”</blockquote>
+      <div class="key">뷰 6개 · 1920×1080 30 fps · 테이크마다 sha256 · 같은 뷰 3번까지</div>
+      <div class="ev">docs/presentation/hospital-demo-shotlist.md 7-1절</div>
+      <div class="left">남은 것 · 9/25 리허설 · 영상 130/90 s 결정</div>
+    </div><div class="card">
+      <div class="ch"><b>문서 구성 · 시간</b><span class="chip" style="background:#6d4c9a">문서</span></div>
+      <blockquote>“PPT 및 발표가 제시한 문서 구성과 시간을 준수 여부를 평가 — flowchart, 시스템 아키텍쳐, 기술 스택 등”</blockquote>
+      <div class="key">flowchart · 아키텍처(코드와 동일본) · 기술 스택 · 5분표</div>
+      <div class="ev">docs/architecture/system-overview.svg</div>
+      <div class="left">남은 것 · 리허설 시간 기록(9/29)</div>
+    </div></div><div class="foot"><span>2026-09-25 01:00 KST, main e9fa2e8 · 수치는 9/28(월) 18:00 증거 동결 뒤 한 번 더 맞춘다</span><span>6</span></div></section></div>
+<div class="frame"><section class="slide">
+  <div class="head"><h2><span class="num">3.7</span> 챌린지</h2><span class="pts">5점</span></div>
+  <div class="cards g1"><div class="card">
+      <div class="ch"><b>기술 리포트</b><span class="chip" style="background:#6d4c9a">문서</span></div>
+      <blockquote>“공학적 탐구, 알고리즘 개선 · 센싱 데이터 분석 및 머신러닝 · 성능 개선을 위한 다양한 시도 기술 리포트”</blockquote>
+      <div class="key">Nav2 0/6 → 6/6 · rtf 0.34 → 0.69</div>
+      <div class="ev">docs/presentation/challenge-hospital-nav2.md</div>
+      <div class="left">남은 것 · 리포트 ② 본문</div>
+    </div></div><div class="foot"><span>2026-09-25 01:00 KST, main e9fa2e8 · 수치는 9/28(월) 18:00 증거 동결 뒤 한 번 더 맞춘다</span><span>7</span></div></section></div>
+<script>
+function fit(){document.querySelectorAll('.frame').forEach(f=>{const s=f.firstElementChild;const k=f.clientWidth/1280;s.style.transform=k<1?'scale('+k+')':'none'})}
+addEventListener('resize',fit);fit();
+</script>
+</body></html>

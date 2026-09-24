@@ -5,7 +5,7 @@ module.exports = {
   freeze: '수치는 9/28(월) 18:00 증거 동결 뒤 한 번 더 맞춘다',
   sections: [
     { id: '2', name: '발표 방식', points: null, items: [
-      { name: '최종 영상 발표',
+      { name: '최종 영상 발표', key: '뷰 6개 · 1920×1080 30 fps · 테이크마다 sha256 · 같은 뷰 3번까지', short: '9/25 리허설 · 영상 130/90 s 결정',
         quote: '최종 영상으로 발표!! 기능을 직관적으로 확인할 수 있는 영상 및 편집 필요!',
         claim: '카메라 여섯 뷰로 같은 SHA 를 찍고, 자막으로 단계·로봇·결과를 표시한다',
         did: [
@@ -17,7 +17,7 @@ module.exports = {
         status: 'L3 관측', left: '9/25 리허설 여섯 뷰 × 1테이크 → 재범 10초 샘플 검토. 편집본에 "회차를 이어 붙임" 자막' },
     ]},
     { id: '3.1', name: '디지털 트윈 설계 및 납품 품질', points: 20, items: [
-      { name: '문제 정의',
+      { name: '문제 정의', key: '보충 → 조제 → 병상 → 복귀 한 흐름 · 종료 상태 4개(9/16 확정)', short: '"왜 디지털 트윈" 문장 확정',
         quote: '해결하려는 현실 문제와 디지털 트윈으로 검증해야 하는 이유가 명확히 서술되어 있다.',
         claim: '병원 약제의 보충 → 조제 → 병동 전달 → 복귀를 한 흐름으로 정의했다',
         did: [
@@ -26,7 +26,7 @@ module.exports = {
           '왜 디지털 트윈(초안): 실제 병동에서 로봇 팔·AMR 을 반복 실험하면 환자 동선과 약 안전을 건드린다. 같은 조건을 몇십 번 다시 만들고 실패를 안전하게 일으킬 수 있는 시뮬레이션에서 흐름 · 인터락 · 실패 처리를 먼저 검증한다'],
         evidence: ['docs/planning/scenario.md 10–27행(흐름) · 183–196행(종료 상태)', 'PR #21'],
         status: '문서', left: '"왜 디지털 트윈" 문장은 초안이다 — 재범 확정 대기' },
-      { name: '현실 반영도',
+      { name: '현실 반영도', key: '로봇 3대가 한 주문을 넘겨받음 · 판정선 선고정 · 95 % 하한 0.762 명시', short: 'protocol 동결 → 11회 재실행',
         quote: '다중 로봇 작업 흐름이 실제 현장을 반영하고, 검증 목표(성공률, 한계)가 정의되어 있다.',
         claim: '병원 씬에서 로봇 셋(M0609 · UR5 · AMR)이 한 주문을 끝까지 넘겨받는다. 판정선은 결과 전에 고정했다',
         did: [
@@ -36,7 +36,7 @@ module.exports = {
           '주장 범위 고정: Nav2 는 접근점까지, 마지막 0.5 m 는 직접 추종기 · 위치는 시뮬 도크 TF(odom)'],
         evidence: ['main 66450ae 회차46 계약 합격 #240 5807102321', 'experiments/protocols/hospital-full-acceptance-v1.json(proposed)'],
         status: '계약 합격', left: 'protocol 은 proposed — 동결 뒤 attempt 11개를 다시 돌려야 evidence 가 된다' },
-      { name: '저장소 완결성',
+      { name: '저장소 완결성', key: '인자 표 · 골든 런카드 · 자산 해시 · 녹화 SHA-256 170행', short: '환경 변수 90종 한 표',
         quote: '실행에 필요한 모든 파일과 버전·패키지·환경 변수가 저장소에 문서화되어 있다.',
         claim: '코드 · 씬 · preset · 인자 · 자산 해시를 저장소에 둔다. 커스텀 자산은 Release 첨부 + 해시 검증',
         did: [
@@ -46,7 +46,7 @@ module.exports = {
           '녹화 원본 전체 SHA-256 표: master01 70행 · master02 100행'],
         evidence: ['docs/architecture/stage-arguments.md', 'docs/runbooks/hospital-full.md', 'docs/reha/recordings-master01.md · recordings-master02.md'],
         status: '문서', left: '환경 변수가 90종이다(설계 갭 P1-5). 한 표로 모으는 일이 남았다' },
-      { name: '실행 재현성',
+      { name: '실행 재현성', key: '새 clone: 주문 전 중단 → 문서 보강 → 4/5', short: '새 clone 5/5 (G8)',
         quote: 'README 순서만 따라 하면 어느 PC에서도 절대 경로 의존 없이 실행이 재현된다.',
         claim: '새 clone 에서 문서만 보고 돌려 막힌 곳을 문서로 되돌렸다',
         did: [
@@ -57,7 +57,7 @@ module.exports = {
         status: '부분', left: '새 clone 한 바퀴 5/5 는 아직 없다 — G8 재실측(gh 인증 대기)' },
     ]},
     { id: '3.2', name: '시뮬레이션 환경 구성', points: 10, items: [
-      { name: '씬 구성',
+      { name: '씬 구성', key: '병원 USD + 조제실 + 로봇 3 + 라이다 · 카메라 · 병상 10', short: '바닥 데코 main 반영',
         quote: '환경·로봇·물체·센서 배치가 작업 목적에 적합하게 구성되어 있다.',
         claim: '병원 USD 위에 조제실 · 로봇 셋 · 센서를 목적대로 올렸다',
         did: [
@@ -66,7 +66,7 @@ module.exports = {
           '촬영용 카메라 여섯 · 바닥 데코(채택) · 도크 충전 스테이션 표시(#688)'],
         evidence: ['docs/architecture/system-overview.md', '#240 5807102321(회차46)'],
         status: '계약 합격', left: '바닥 데코는 main 에 넣고 한 바퀴 확인 중(작전 배정)' },
-      { name: '물리 속성',
+      { name: '물리 속성', key: 'PhysX 경고 419,292 → 0 · 레일 멈춤 5 → 0', short: '마찰 미측정 · 흡착은 attach',
         quote: 'RigidBody·Collider·Mass·마찰력 등이 올바르게 설정되어 있다.',
         claim: '물리 값을 코드에 적고, 물리가 문제를 일으킨 곳을 고쳤다',
         did: [
@@ -75,7 +75,7 @@ module.exports = {
           '레일 드라이브 강성 1e5 · 1e4 · 5e4: 물리 멈춤 5 → 0'],
         evidence: ['sim/standalone/p3sim/scene.py', '#240 5795175482(레일 드라이브)', 'docs/analysis/2026-09-23-hospital-sim-load.md'],
         status: 'L3 관측', left: '마찰 계수는 재지 않았다. UR5 흡착은 물리 대신 거리 판정 attach — 발표에서 밝힌다' },
-      { name: 'ROS2 연동',
+      { name: 'ROS2 연동', key: '/clock 1개 · scan 16 Hz → 감속기 · JSON → 어댑터', short: '카메라 Hz 판정선에',
         quote: 'clock, 이미지, tf 등 시뮬레이션 데이터가 ROS2로 정상적으로 연동된다.',
         claim: '/clock · tf · 라이다 · 카메라 · 관절이 ROS2 로 온다. 나머지는 JSON 토픽 → 어댑터',
         did: [
@@ -85,7 +85,7 @@ module.exports = {
           'Isaac Python 3.11 ↔ Jazzy 3.12: JSON 토픽 + isaac_adapter(ADR 0002)'],
         evidence: ['#240 5787139396(scan 16.0 Hz)', 'docs/adr/0002', 'docs/architecture/system-overview.md'],
         status: 'L3 관측', left: '손 카메라 이미지 Hz 를 판정선에 넣는 안(v0.5.0 제안)' },
-      { name: '재현성(Play/Stop)',
+      { name: '재현성(Play/Stop)', key: 'Stop → 자동 Play → 리셋 → 다시 DELIVERED(5회차)', short: '초기 자세 대조 줄',
         quote: 'Play/Stop 반복 실행 시 매번 동일한 초기 상태에서 동일한 동작 결과가 재현된다.',
         claim: 'Stop → 자동 Play → 리셋 → 같은 주문이 다시 DELIVERED',
         did: [
@@ -97,7 +97,7 @@ module.exports = {
         status: 'L3 관측', left: '"같은 초기 상태" 를 자세로 대조하는 줄이 없다 — protocol 측정 추가 제안. master02 737fee9 는 트레이 drift 0.0342 > 0.03' },
     ]},
     { id: '3.3', name: '개별 로봇 제어', points: 25, items: [
-      { name: '개별 로봇 동작',
+      { name: '개별 로봇 동작', key: '병상 D1–D10 10/10 · ArmRiser 접촉 57 → 0 · 복도 113 → 72 s', short: '속도 90 % 판정',
         quote: 'Pick & Place 또는 자율주행이 안정적으로 완수되고, 파라미터 튜닝 근거를 설명할 수 있다.',
         claim: '로봇 셋이 각자 일을 반복해서 끝낸다. 설정마다 바꾼 이유와 전후 값이 있다',
         did: [
@@ -107,7 +107,7 @@ module.exports = {
           '병상 D1–D10 전부 10/10(beds-all) 여러 회차'],
         evidence: ['beds-all #240 5810523930 · 5811299608 · 5814924837 · 5816206952', '10건 #240 5808852884', 'docs/reha/ 골든 계보'],
         status: '계약 합격', left: '속도 90 % exp(#695)는 회차 판정 전' },
-      { name: '설계-구현 일치',
+      { name: '설계-구현 일치', key: '코드에서 옮긴 시스템 그림 · 설계↔구현 차이 13건 공개', short: '결정 기록 없는 4건 · ADR',
         quote: '문서화된 설계가 코드에서 동일하게 동작하고, 센서·토픽 등 외부 데이터가 동작 결정에 반영된다.',
         claim: '설계와 코드가 다른 곳을 숨기지 않고 표로 맞췄다. 센서가 결정을 바꾼다',
         did: [
@@ -118,7 +118,7 @@ module.exports = {
         status: '문서', left: '결정 기록 없음 4건(레일 3축 · 도크 4 · 묶음(병동) · 간호사 화면) — 재범 결정 + ADR 0003–0006' },
     ]},
     { id: '3.4', name: 'AI 비전 인식 및 활용', points: 10, items: [
-      { name: '인식 안정성',
+      { name: '인식 안정성', key: '약통 QR 못 읽음 → 스티커 · 펴기 · 키우기 → 장착 허용', short: '판독률 N/M · YOLO 가중치 없음',
         quote: '감지 모델(YOLO, HSV 등)이 대상을 안정적으로 인식하고, 인식률 개선 과정을 설명할 수 있다.',
         claim: 'QR 판독을 한 단계씩 고쳐 못 읽던 약통을 읽게 했다',
         did: [
@@ -128,7 +128,7 @@ module.exports = {
           '카메라 집기 exp: 흡착 잔차 0.10 → 0.057 m(한도 0.04, 불통과)'],
         evidence: ['docs/presentation/qr-reading-rounds.md', '#240 5799937654(회차31)'],
         status: 'L3 관측', left: '판독률(시도 대비 성공)은 로그 throttle 로 셀 수 없다 — 미실행. YOLO 가중치 없음' },
-      { name: '인식 결과 활용',
+      { name: '인식 결과 활용', key: '약통 QR 판독이 M0609 장착 허용 · 거부를 가른다', short: '봉투 집기는 참값(v0)',
         quote: '인식 결과가 로봇 동작에 실제로 반영된다.',
         claim: 'M0609 손 카메라의 약통 QR 이 장착 허용 · 거부를 가른다',
         did: [
@@ -137,7 +137,7 @@ module.exports = {
           '봉투 집기 · 인식표 인증은 v0 참값 센서(결정) — 카메라는 v1 옵션'],
         evidence: ['docs/presentation/qr-reading-rounds.md 2절', 'k5-delivery-interface.md 5행'],
         status: 'L3 관측', left: '카메라가 봉투 집기 좌표를 바꾼 통과 회차는 없다 — 발표에서 역할을 나눠 말한다' },
-      { name: '처리 효율',
+      { name: '처리 효율', key: 'render_every 2: rtf 0.418 → 0.690 · 카메라 ≤ 10 Hz', short: '프레임 지연 ms 미측정',
         quote: '추론 주기 제한 등 실시간 대응과 시스템 부하를 고려한 설계가 있다.',
         claim: '카메라 주기 · 해상도 · 렌더 주기를 줄여 부하를 관리했다',
         did: [
@@ -149,7 +149,7 @@ module.exports = {
         status: 'L3 관측', left: '프레임당 지연(ms) 실측 없음' },
     ]},
     { id: '3.5', name: '시스템 통합 및 동적 대응 검증', points: 35, items: [
-      { name: '시스템 통합',
+      { name: '시스템 통합', key: '두 PC 계약 합격(회차19) · N=4 다중 PC PASS', short: '다중 PC protocol 편입',
         quote: '다중 PC 간 ROS2 통신이 정상이고, 시작부터 완료까지 전체 파이프라인이 끊김 없이 연결된다.',
         claim: '두 PC 로 나눠 한 주문을 끝까지 돌렸다. 기본 실행은 한 PC 다',
         did: [
@@ -159,7 +159,7 @@ module.exports = {
           '이득 +0.025 → 촬영은 한 PC(결정 ⑤)'],
         evidence: ['#240 5797973069 · 5797973429(회차19)', '#240 5816379015 · 5816418529(fcec7a8)'],
         status: '계약 합격', left: '다중 PC 가 병원 protocol 밖이다 — phase E 추가 제안(#696). 오늘 밤 10건 · N=2 결과 대기' },
-      { name: '다중 로봇 조율',
+      { name: '다중 로봇 조율', key: '10건 연속 10/10 · 접촉 0 · 배출 실패 0', short: '10건 재현 회차',
         quote: '2대 이상 로봇의 작업 순서·역할이 충돌 없이 조율되고, 작업 완료 후 재실행이 가능하다.',
         claim: 'M0609 보충과 AMR 배송이 한 바퀴에서 이어지고, 10건을 끊김 없이 다시 돈다',
         did: [
@@ -169,7 +169,7 @@ module.exports = {
           '10건 계보 5 → 7 → 10(touch 1) → 9 → 4 → 8 → 10(touch 0)'],
         evidence: ['#240 5808852884(10건 I)', '#240 5796814149 · 5801263234(N=2)', 'docs/reha/reha-07.md A–I'],
         status: '계약 합격', left: '10건 계약 합격은 한 회차 — 재현 회차 필요' },
-      { name: '동적 대응',
+      { name: '동적 대응', key: '진열 seed 0 → 7 에서 5/5 · 긴급 주문 끼어듦', short: 'seed 추가 · 회피 더미 회차',
         quote: '물체 위치가 매번 달라져도(랜덤 스폰) 정상 동작하고, 외부 이벤트에 따라 동작이 결정된다.',
         claim: '진열 · 스폰이 seed 로 바뀌어도, 긴급 주문이 끼어들어도 배송한다',
         did: [
@@ -179,7 +179,7 @@ module.exports = {
           '목적지 추가: 간호스테이션 B 테이블(station_b)'],
         evidence: ['#240 5802558111(회차40)', 'docs/reha/reha-06.md', '#240 5808852884'],
         status: 'L3 관측', left: 'protocol 은 seed 7 한 블록 — seed 추가 · 스폰 좌표 로그 제안. 회피 더미(#688)는 L3 회차를 찾지 못했다' },
-      { name: '검증 및 분석',
+      { name: '검증 및 분석', key: '10건 계보 5 → 7 → 10 → 9 → 4 → 8 → 10 · 원인 → 고침', short: '동결 뒤 성공률 표',
         quote: '성공률·소요 시간 등 사전 정의 기준으로 정량 측정하고, 실패 원인과 한계를 분석했다.',
         claim: '판정선을 먼저 적고, 실패를 SHA · 회차별로 남기고, 원인을 고쳐 다시 쟀다',
         did: [
@@ -191,7 +191,7 @@ module.exports = {
         status: 'L3 관측', left: 'protocol 동결 뒤 attempt 11개 성공률 표 — 9/28 동결 전' },
     ]},
     { id: '3.6', name: '발표 및 시연', points: 5, items: [
-      { name: '문서 구성 · 시간',
+      { name: '문서 구성 · 시간', key: 'flowchart · 아키텍처(코드와 동일본) · 기술 스택 · 5분표', short: '리허설 시간 기록(9/29)',
         quote: 'PPT 및 발표가 제시한 문서 구성과 시간을 준수 여부를 평가 — flowchart, 시스템 아키텍쳐, 기술 스택 등',
         claim: 'flowchart · 아키텍처 · 기술 스택을 실제 코드와 같게 그렸다. 5분에 맞췄다',
         did: [
@@ -202,7 +202,7 @@ module.exports = {
         status: '문서', left: '리허설 시간 기록은 9/29 — 미실행' },
     ]},
     { id: '3.7', name: '챌린지', points: 5, items: [
-      { name: '기술 리포트',
+      { name: '기술 리포트', key: 'Nav2 0/6 → 6/6 · rtf 0.34 → 0.69', short: '리포트 ② 본문',
         quote: '공학적 탐구, 알고리즘 개선 · 센싱 데이터 분석 및 머신러닝 · 성능 개선을 위한 다양한 시도 기술 리포트',
         claim: '문제 → 가설 → 한 번에 한 변수 → 결과 → 한계로 두 편을 쓴다',
         did: [
