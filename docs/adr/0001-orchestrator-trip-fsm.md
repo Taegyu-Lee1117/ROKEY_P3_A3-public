@@ -76,7 +76,7 @@ GitHub 미리보기는 5열 표를 세로로 접는다. 상태마다 제목과 `
 
 | 항목 | 값 |
 | --- | --- |
-| 들어갈 때 | guard `at_home` 확인 후 `GoToZone(load)`. 시한 120 s. **지난 트립이 도크에 못 돌아온 채 끝났으면**(`undocked`) 먼저 `GoToZone(dock_zone)` — `arrived` 면 `undocked` 를 풀고 `GoToZone(load)` 로 다시 들어간다(도크 복귀 우선, #640, 계약 5절) |
+| 들어갈 때 | guard `at_home` 확인 후 `GoToZone(load)`. 시한 120 s. **지난 트립이 도크에 못 돌아온 채 끝났으면**(`undocked`) 먼저 `GoToZone(dock_zone)` 을 보낸다. `arrived` 면 `undocked` 를 푼다. 그 뒤에만 `GoToZone(load)` 로 다시 들어간다. 도크 복귀 우선이다(#640, 계약 5절) |
 | 나가는 조건 | `arrived` → `DOCKED_LOAD` |
 | 이벤트 | `AMR_DOCKED_LOAD`. `arrived` 결과를 받은 순간 |
 | 실패 | 거부 → 5 s 뒤 1회 다시 보낸다. 두 번째 거부, 타임아웃, `arrived=false` → 종료 안 된 주문 전부 `ABORT`(reason `goto_rejected`, `goto_timeout`, `goto_not_arrived`), `RETURNING`. 아직 실은 주문이 없어서 `HOLD_RETURN` 이 아니다([주문 상태](#주문-상태)) 재도킹(`undocked`) 중이면 시한 초과·미도착 reason 이 `redock_timeout`·`redock_not_arrived` 다(두 번째 거부는 그대로 `goto_rejected`) |
@@ -179,7 +179,7 @@ GitHub 미리보기는 5열 표를 세로로 접는다. 상태마다 제목과 `
 | reset_wait | `ok` → `ReloadStores`, `RESET_DONE`, `IDLE`. `ok` 가 아닌 응답(false·예외·`failed`) 또는 상한 `reset_timeout_s`(30 s) 초과 → failed. 이 barrier 의 token 이 아닌 응답은 버린다. 서버가 안 보이는 동안 노드는 호출을 잡고 있다가 `reset_timeout_s`(30 s)에 `failed` 를 넣는다. FSM 상한과 같은 tick 이라 실패는 한 번이다(#84) |
 | failed | 종착. `Note`(error)를 한 번 내고 노드가 10 s 마다 다시 로그를 남긴다. `Deliver` 거부, `RESET_DONE` 없음, 자동 재시도 없음, 재고는 되돌리지 않는다. 새 `reset` 입력은 새 epoch 로 새 barrier 를 시작한다 |
 
-트립 제한 시간(`trip_limit_s`, 기본 600 s sim — 9/24 기준 기동 경로 어디도 넘기지 않아 늘 이 값이다. **재범 결정 9/24: 600 s sim 유지.** 계약 7절 ①. 도구의 wall 대기 한도 ②와 다르고 그것으로 대체하지 않는다)이 `IDLE`·`RESETTING` 이 아닌 어느 상태에서든 넘으면 종료 안 된 주문을 `TIMEOUT`(reason `trip_limit`)으로 닫고 `RETURNING` 으로 간다. `RETURNING` 중이면 그대로 둔다.
+트립 제한 시간은 `trip_limit_s` 다. 기본은 600 s sim 이다. 9/24 기준 기동 경로는 이 값을 넘기지 않는다. 늘 이 값이다. **재범 결정 9/24: 600 s sim 유지.** 계약 7절 ①이다. 도구의 wall 대기 한도 ②와 다르다. ②로 대체하지 않는다. 이 시간이 `IDLE`·`RESETTING` 이 아닌 어느 상태에서든 넘으면 종료 안 된 주문을 `TIMEOUT`(reason `trip_limit`)으로 닫는다. `RETURNING` 으로 간다. `RETURNING` 중이면 그대로 둔다.
 진행 중인 goal 은 `Cancel` 하고, 그 goal 이 종결되거나 10 s wall 이 지난 뒤에 복귀 goal 을 보낸다.
 
 `pharmacy_only`(조제실 구간만, #57) 한 바퀴의 이벤트는 `REQUEST_ACCEPTED → AMR_DOCKED_LOAD → DISPENSED → POUCH_AT_END → PICK_ATTEMPT → POUCH_PICKED
@@ -385,7 +385,7 @@ planner 는 트립과 병렬로 돌고 goal 은 한 번에 하나다. 명령은 
 
 | 항목 | 지금 | 왜 미정인가 | 정해지는 시점 |
 | --- | --- | --- | --- |
-| **주행 시한 180 s** | `DEPARTING` 에서 `TRANSIT` 까지 180 s sim | 병동 구간은 P4 이고 주행만 따로 잰 분포가 없다. 보행자 회피나 저속 구역에서 모자랄 수 있다. 9/24 병원 10건(b40e133 · #240 5804528593): 1인 수락 → 보관함 잠김 148–168 sim s(적재·주행·인증 포함, 주행만의 값 아님). 138cbac(#240 5798100488·5798652432 는 이 골든의 회차 댓글, 10건 1회차 원문 ID 미확인)의 `ord-0003` `transit_timeout` 은 `bed_a3` 도착 뒤 방향(yaw) 정렬이 끝나지 않아 Nav2 가 취소된 것이다(마클2 fleet 로그) — 시한이 멈춘 주행을 끊은 사례이지 시한 값이 모자란 증거가 아니다. 50b658a 의 `ord-0003` `transit_not_arrived` 는 원인 미확인 | P4 pilot 주행 시간 분포 |
+| **주행 시한 180 s** | `DEPARTING` 에서 `TRANSIT` 까지 180 s sim | 병동 구간은 P4 이고 주행만 따로 잰 분포가 없다. 보행자 회피나 저속 구역에서 모자랄 수 있다. 9/24 병원 10건(b40e133 · #240 5804528593): 1인 수락 → 보관함 잠김 148–168 sim s(적재·주행·인증 포함, 주행만의 값 아님). 138cbac 의 `ord-0003` `transit_timeout` 은 `bed_a3` 도착 뒤 방향(yaw) 정렬이 끝나지 않아 Nav2 가 취소된 것이다(마클2 fleet 로그). #240 5798100488·5798652432 는 이 골든의 회차 댓글이다. 10건 1회차 원문 ID 는 미확인이다. 시한이 멈춘 주행을 끊은 사례다. 시한 값이 모자란 증거가 아니다. 50b658a 의 `ord-0003` `transit_not_arrived` 는 원인 미확인 | P4 pilot 주행 시간 분포 |
 | **멈춤 판정 방식** | 시한 하나 | 시한은 느려진 것과 멈춘 것을 구분하지 못한다. `distance_remaining` 변화 없음(짧은 상한)과 전체 상한(긴 값)을 같이 두는 쪽이 낫다는 제안이 있다. `ClockWatch` 가 sim time 에 이미 같은 방식을 쓴다 | 위와 같이 P4 pilot |
 | **묶음(병실)의 범위** | [정거장 표](#정거장)대로 침상 순회 | [시나리오 110·156·168줄](../planning/scenario.md)은 침상 순회이고, 병동 앞에서 간호사에게 넘긴다는 팀 이해와 다르다. 묶음(병실)을 빼면 `NEXT_STOP` 이 통과 상태가 된다. `DEPARTING` 은 인터락 guard 때문에 남는다 | 팀 결정 후 `scenario.md` 를 먼저 고친다 |
 

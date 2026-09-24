@@ -47,7 +47,7 @@
 | --- | --- | --- |
 | ① 개발 | 삼성 PC | `--mock`(fixture 재생), `127.0.0.1` 에만 bind |
 | ② ROS 연결 확인 | 개발 PC 로컬 | `stub_loop` 와 실물 모드 백엔드를 같은 PC 에서, 남과 겹치지 않는 `ROS_DOMAIN_ID` + `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`. `master02` 가 필요 없다 |
-| ③ 시연 | 스택과 같은 PC(`tools/demo_v2.sh` 의 `web` 역할, 두 PC 면 `P3_ROLES` 로 고른 쪽) | **`P3_DOMAIN`** — `demo_v2.sh` 가 스테이지·팔·스택·웹에 같은 값을 넘긴다. 도메인은 고정값이 아니라 회차의 기동 명령이 정한다(9/23–24 회차는 131·141, [9/24 설계 점검](../analysis/2026-09-24-design-gap-plan.md) G6). 명령은 `--allow-commands` 일 때만 |
+| ③ 시연 | 스택과 같은 PC(`tools/demo_v2.sh` 의 `web` 역할, 두 PC 면 `P3_ROLES` 로 고른 쪽) | 도메인은 **`P3_DOMAIN`** 이다. `demo_v2.sh` 가 스테이지·팔·스택·웹에 같은 값을 넘긴다. 도메인은 고정값이 아니다. 회차의 기동 명령이 정한다. 9/23–24 회차는 131·141 이다([9/24 설계 점검](../analysis/2026-09-24-design-gap-plan.md) G6). 명령은 `--allow-commands` 일 때만 |
 
 - **재범 결정(9/24)**: 웹의 도메인은 고정값을 두지 않는다 — 시연 웹은 `P3_DOMAIN`(스택과 같은 값)이다. 도메인 규칙은 [9/17 실측의 도메인 규칙](../setup/ros2-wired-network.md#도메인-규칙-제안-미결정)을 따른다.
 - 내릴 때는 `tmux send-keys -t m2-web C-c` 로 내린다([세션 운영](../process/agent-workflow.md#917-부터의-세션-운영)).

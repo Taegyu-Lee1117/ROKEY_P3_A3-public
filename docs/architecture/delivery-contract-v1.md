@@ -583,7 +583,7 @@ guard 는 **실행하는 쪽이 거부**하고 orchestrator 도 보내기 전에
 | --- | --- |
 | 허용 조건 | 새 트립의 적재 이동(`GoToZone(load)`)은 AMR 이 도크에 있을 때만. 지난 트립이 `DOCKED` 없이 끝났으면(`_finish(docked=False)`) FSM 이 `undocked` 를 기억한다 |
 | 확인 | orchestrator(`trip_fsm._enter_dispatching`) |
-| 깨지면 | 새 트립은 `DISPATCHING` 에서 먼저 `GoToZone(dock_zone)` 을 보낸다(경고 Note). `arrived` 면 `undocked` 를 풀고 `GoToZone(load)` 로 이어 간다. 실패하면 이 트립의 주문을 닫는다 — 시한 초과·미도착은 reason `redock_timeout`·`redock_not_arrived`, 두 번째 **거부**는 재도킹 중이어도 `goto_rejected`. 아직 실은 주문이 없으므로 `ABORT` 다(`_close_all`: `LOADED` 가 아닌 주문은 `HOLD_RETURN` 대신 `ABORT`). 리셋은 AMR 을 도크 자세로 되돌리므로 `undocked` 를 푼다 |
+| 깨지면 | 새 트립은 `DISPATCHING` 에서 먼저 `GoToZone(dock_zone)` 을 보낸다(경고 Note). `arrived` 면 `undocked` 를 푼다. 그 뒤에만 `GoToZone(load)` 로 이어 간다. 실패하면 이 트립의 주문을 닫는다. 시한 초과는 reason `redock_timeout` 이다. 미도착은 reason `redock_not_arrived` 이다. 두 번째 **거부**는 재도킹 중이어도 `goto_rejected` 다. 아직 실은 주문이 없으므로 `ABORT` 다. `_close_all` 에서 `LOADED` 가 아닌 주문은 `HOLD_RETURN` 대신 `ABORT` 다. 리셋은 AMR 을 도크 자세로 되돌린다. 그래서 리셋은 `undocked` 도 푼다 |
 | 관측 | b40e133 · #240 5804528593 — 10/10 회차에서 회복 경로는 **호출되지 않았다**(회귀 없음 증거뿐). 회복 동작 자체는 실측 전이다 |
 
 #### 팔 동작: `PickPouch`·`ScanTag` 수락
