@@ -504,6 +504,15 @@ class PouchPoolTests(unittest.TestCase):
                        'reason = "physics_view_lost"', "exit_code = 3", "refill respawn_retry"):
             self.assertIn(needle, source)
 
+    def test_timeline_stop_recovers_every_articulation_the_loop_drives(self):
+        """9/24 회차37: STOP 복구가 M0609·UR5 셀만 다시 잡고 합본 AMR 은 빼먹어 odom·joint_states 가 멈췄다."""
+        source = (STANDALONE / "pharmacy_stage.py").read_text()
+        block = source.split('log(f"physics_view lost by timeline STOP', 1)[1]
+        block = block.split('log(f"physics_view recovered', 1)[0]
+        for needle in ('arm["articulation"].initialize()', "cell.robot.initialize()", "amr.articulation.initialize()",
+                       "amr.articulation.get_joint_positions() is not None", "amr.reset()"):
+            self.assertIn(needle, block)
+
     def test_qr_quads_are_not_nested_under_pouch_gprims(self):
         source = (STANDALONE / "pharmacy_stage.py").read_text()
         self.assertIn('f"{STAGE_ROOT}/QrFaces/Qr_{index:02d}"', source)

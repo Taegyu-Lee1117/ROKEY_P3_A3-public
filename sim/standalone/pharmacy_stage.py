@@ -2879,6 +2879,11 @@ def run(args):
                     waited += 1
                     ready = arm is None or arm["articulation"].get_joint_positions() is not None
                     ready = ready and (cell is None or cell.robot.get_joint_positions() is not None)
+                    # 합본 AMR(베이스 3축 + UR5)도 같은 핸들을 잃는다. 9/24 회차37(aca8840): 이 줄이 없어 M0609 만
+                    # 살아나고 /amr_1/joint_states·odom 이 STOP 의 sim 시각에서 멈췄다("Physics Simulation View is
+                    # not created yet in order to use apply_action" 118,579줄). 리셋(do_reset_steps)도 핸들을 다시
+                    # 만들지 않는다 — amr.reset() 이 같은 경고로 끝난다.
+                    ready = ready and (amr is None or amr.articulation.get_joint_positions() is not None)
                     if ready:
                         recovered = True
                         break
@@ -2886,6 +2891,8 @@ def run(args):
                         arm["articulation"].initialize()
                     if cell is not None:
                         cell.robot.initialize()
+                    if amr is not None:
+                        amr.articulation.initialize()
                 if not recovered:
                     log("physics_view not recovered after 120 updates; exiting with code 3")
                     exit_code = 3
@@ -2907,6 +2914,12 @@ def run(args):
                     cell.suck(False, None)
                     state["carried"] = []
                     state["ur5"] = {"seq": None, "slot": 0}
+                if amr_suction is not None:
+                    amr_suction.suck(False, None, reason="timeline_stop", now=sim_now())
+                    state["carried"] = []
+                if amr is not None:
+                    # STOP 은 몸체를 USD 에 작성된 자세로 돌린다. 3축과 남은 속도 명령을 출발 자세·0 으로 맞춘다.
+                    amr.reset()
                 log(f"physics_view recovered updates={waited} timeline_subscriptions={len(timeline_subscriptions)}")
                 continue
             demo_now = arm.get("demo") if arm is not None else None
