@@ -84,6 +84,9 @@ HOSPITAL_POUCH_POOL = 12
 #: 병원 preset 의 가짜 AMR 대수(재범 9/25 00:2x: 회피 장면을 안전판 v0.5.0 에 넣는다). 판정선이 실패하면 0 으로
 #: 되돌리고 그 항목만 뺀 채 동결한다(작전 결정 규칙). 끄는 인자는 `--traffic-dummies 0`.
 HOSPITAL_TRAFFIC_DUMMIES = 2
+#: 병원 preset 의 보행자 수 — 왕복 선 둘(로비·병동 앞 복도)에 한 명씩(재범 9/25 회피 장면). 판정선이 실패하면
+#: 0 으로 되돌리고 그 항목만 뺀 채 동결한다(작전 결정 규칙). 끄는 인자는 `--pedestrians 0`.
+HOSPITAL_PEDESTRIANS = 2
 #: 병원 경로의 "벨트 위" 높이 띠(m). 출발점 바로 밑 트랙 높이를 재지 않아 BeltModel 의 0.05 보다 넉넉히 둔다(추정).
 HOSPITAL_ON_BELT_HEIGHT = 0.10
 #: at_end 시한 메모(로그만). 잰 운반 시간 34.58 s, 오케스트레이터 belt_timeout_s 60 과 같게 둔다.
@@ -192,7 +195,7 @@ PRESETS = {
                  "base_deactivate": ["ridgeback_ur5", "Graph", "gripper", HOSPITAL_CORRIDOR_CART],
                  "base_root_prims": True, "parking_origin": list(HOSPITAL_PARKING),
                  "pouch_pool": HOSPITAL_POUCH_POOL, "tray_clip": True,
-                 "traffic_dummies": HOSPITAL_TRAFFIC_DUMMIES,
+                 "traffic_dummies": HOSPITAL_TRAFFIC_DUMMIES, "pedestrians": HOSPITAL_PEDESTRIANS,
                  "zones_file": str(HOSPITAL_ZONES)},
     # No ROS: belt dispensing and the rail refill loop forever (what 마클2 runs for selfdemo refills).
     "selfdemo-refill": {"mode": "selfdemo", "loop": 0, "refill_loop": 0, "rail_drive": VERIFIED_RAIL_DRIVE},
@@ -352,7 +355,9 @@ def build_parser():
                              "1.5 m 안이면 선다. 충돌 상자는 /Amr 밖이라 기존 접촉 로그에 잡힌다. "
                              "--amr --amr-combined 와 병원 zones 가 있어야 한다(p3sim/traffic_dummies.py)")
     parser.add_argument("--pedestrians", type=int, default=0, metavar="N",
-                        help="병원 복도를 가로질러 왕복하는 보행자 N 명(0-2, 기본 0; 재범 9/25 회피 장면). 캡슐+머리, "
+                        help="병원 복도를 가로질러 왕복하는 보행자 N 명(0-2, 기본 0, "
+                             "병원 preset 은 HOSPITAL_PEDESTRIANS; "
+                             "끄려면 --pedestrians 0. 재범 9/25 회피 장면). 캡슐+머리, "
                              "옷 파랑/초록, 0.8 m/s 로 멈추지 않는다 — AMR 이 피하는 장면이다. 충돌체 ON(라이다·"
                              "접촉 로그). 병원 zones 가 있어야 한다(p3sim/pedestrians.py)")
     parser.add_argument("--amr-start", type=float, nargs=2, default=None, metavar=("X", "Y"),

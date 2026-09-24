@@ -170,6 +170,19 @@ class TrafficDummiesDefaultTests(unittest.TestCase):
         self.assertEqual(0, STAGE.parse_args(["--preset", "hospital-full"]).traffic_dummies)
 
 
+class PedestriansDefaultTests(unittest.TestCase):
+    """재범 9/25 00:2x: 보행자도 병원 preset 기본 ON(선 둘에 한 명씩), 끄는 인자는 그대로다."""
+
+    def test_hospital_walks_two_pedestrians_by_default_and_zero_turns_them_off(self):
+        args = STAGE.parse_args(["--preset", "hospital", *SITE])
+        self.assertEqual(STAGE.HOSPITAL_PEDESTRIANS, args.pedestrians)
+        self.assertEqual(2, STAGE.HOSPITAL_PEDESTRIANS)
+        self.assertEqual([], STAGE.validate(args))
+        off = STAGE.parse_args(["--preset", "hospital", *SITE, "--pedestrians", "0"])
+        self.assertEqual(0, off.pedestrians)
+        self.assertEqual(0, STAGE.parse_args(["--preset", "hospital-full"]).pedestrians)
+
+
 class HospitalPouchPoolTests(unittest.TestCase):
     """9/24 10건(50b658a): 풀 8 에 주문 10 — ord-0009·0010 배출이 pool_exhausted 로 거부됐다."""
 
