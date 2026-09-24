@@ -2,10 +2,17 @@
 
 물류 AMR 현장과 병원 복도에 실제로 있는 것 셋을 바닥에 칠한다.
 
-- **유도선**: 조제실(적재) → 간호사실 파랑, 간호사실 → A 병동 초록, → B 병동 주황. 자리는
+목적지는 세 갈래로 색을 나눈다(재범 9/25 03:3x): **병동 주문 → B(간호스테이션 테이블) 파랑, 병실 주문 → C(병실
+테이블) 초록, 병상 주문 → D(침상 협탁) 노랑.** 목적지가 아닌 자리(적재·도크·간호사실 A)는 주황이다.
+
+- **유도선**: 적재 → B 파랑, 적재 → C1·C2 초록, 적재 → A 병동·B 병동 첫 침상(D1·D5) 노랑. 자리는
   `routes.hospital.yaml` 의 경로다 — 몸체 중심이 장애물에서 0.56 m 떨어지게 이미 계산된 선이라 바닥 위에 있다.
-- **정차 칸**: 적재·도크 넷·간호사실·침상 열의 정차 자세에 몸체 크기 노란 테두리.
-- **글자 판**: 칸마다 이름(`적재`, `도크 1`, `B1` …). 글자는 아틀라스 한 장(`sim/assets/decor/labels.png`).
+  C 테이블 zone(`room_c1`·`room_c2`)이 zones 에 아직 없으면 그 선·칸은 까닭을 남기고 건너뛴다.
+- **정차 칸**: 목적지 정차 자세(zones 의 값 그대로)에 몸체 크기 테두리, 색은 위 갈래.
+- **글자 판**: 칸마다 이름(`적재`, `도크 1`, `B`, `C1`, `D1` …), 바탕은 갈래 색. 로비 바닥에 범례 판 하나
+  (`B 병동 / C 병실 / D 병상`). 글자는 아틀라스 한 장(`sim/assets/decor/labels.png`).
+- **테이블 윗면 색**: B 테이블은 파랑, D 협탁은 노랑(C 테이블이 생기면 초록) 시각 재질을 덮는다. 물리·기하는
+  그대로다. 인식표·QR 판은 테이블 밑 prim 이 아니라 따로 선 판이라 색이 안 바뀐다(`patient_plates`).
 
 제약(최적화 9/24 예산: rtf −0.02·기동 +3 s·VRAM +0.3 GB 이내)과 그 이유:
 
@@ -25,8 +32,12 @@ Isaac 이 있어야 도는 부분(`build`)은 L3 미실행이다. 자리 계산�
 import math
 import re
 
+from .hospital_nav import BED_ZONE, STATION_B_TABLE
+from .pedestrians import LINES as PEDESTRIAN_LINES
+from .traffic_dummies import LOOPS as DUMMY_LOOPS
+
 #: 선·칸·글자를 바닥에서 들어 올리는 높이(m). 서로 다른 높이라 겹쳐도 깜빡이지 않는다.
-LIFT_LINES = (0.0010, 0.0011, 0.0012)
+LIFT_LINES = (0.0010, 0.00105, 0.0011, 0.00115, 0.0012)
 LIFT_BAY = 0.0013
 LIFT_LABEL = 0.0014
 #: 선 폭(m). 병원 바닥 유도선 흔한 폭(5 cm).
@@ -45,23 +56,86 @@ GREEN = (0.10, 0.62, 0.30)
 ORANGE = (0.95, 0.50, 0.08)
 YELLOW = (0.98, 0.80, 0.10)
 
-#: (이름, 경로 출발, 경로 도착, 색, 들어 올림). 경로는 routes.hospital.yaml 에서 읽는다.
-GUIDE_LINES = (
-    ("pharmacy", "load", "station_a", BLUE, LIFT_LINES[0]),
-    ("ward_a", "station_a", "bed_a1", GREEN, LIFT_LINES[1]),
-    ("ward_b", "station_a", "bed_b1", ORANGE, LIFT_LINES[2]),
-)
-#: 두 병동 선은 간호사실에서 한동안 같은 길로 나간다. 진행 방향 왼쪽(+)·오른쪽(−)으로 나란히 띄운다.
-LINE_OFFSETS = {"pharmacy": 0.0, "ward_a": +0.06, "ward_b": -0.06}
+#: 목적지 갈래 색(재범 9/25 03:3x). B 병동 = 간호스테이션 테이블, C 병실 = 병실 테이블, D 병상 = 침상 협탁.
+CLASS_COLORS = {"B": BLUE, "C": GREEN, "D": YELLOW}
+#: 목적지가 아닌 자리(적재·도크·간호사실 A)의 색. D 노랑과 헷갈리지 않게 주황이다.
+OTHER_COLOR = ORANGE
+#: 글자 색. 파랑·초록 바탕에는 연노랑(흰색은 쓰지 않는다 — 봉투 검출기가 "밝고 채도 낮은 덩어리" 를 찾는다),
+#: 노랑·주황 바탕에는 검정.
+LIGHT_INK = (1.0, 0.92, 0.47)
+DARK_INK = (0.08, 0.08, 0.08)
+#: 병실 테이블 zone → 글자. zones 에 없으면 건너뛴다(C 테이블 목적지 작업이 zone 을 더한다).
+ROOM_TABLE_ZONES = {"room_c1": "C1", "room_c2": "C2"}
 
-#: 정차 칸과 그 글자. 글자는 아틀라스(`labels.json`)에 있어야 한다.
+#: (이름, 경로 출발, 경로 도착, 색, 들어 올림). 경로는 routes.hospital.yaml 에서 읽는다. 전부 적재에서 나간다.
+GUIDE_LINES = (
+    ("ward_b", "load", "station_b", BLUE, LIFT_LINES[0]),
+    ("bed_d1", "load", "bed_a1", YELLOW, LIFT_LINES[1]),
+    ("bed_d5", "load", "bed_b1", YELLOW, LIFT_LINES[2]),
+    ("room_c1", "load", "room_c1", GREEN, LIFT_LINES[3]),
+    ("room_c2", "load", "room_c2", GREEN, LIFT_LINES[4]),
+)
+#: 다섯 선은 적재에서 한동안 같은 복도로 나간다. 진행 방향 왼쪽(+)·오른쪽(−)으로 0.06 m 씩 나란히 띄운다
+#: (선 폭 0.05 보다 넓다). 들어 올림도 선마다 달라 모서리에서 겹쳐도 깜빡이지 않는다.
+LINE_OFFSETS = {"ward_b": 0.0, "bed_d1": +0.06, "bed_d5": -0.06, "room_c1": +0.12, "room_c2": -0.12}
+
+#: 정차 칸과 그 글자. 글자는 아틀라스(`labels.json`)에 있어야 한다. 순서가 겹칠 때 이기는 순서다.
 BAY_LABELS = {
     "load": "적재",
     "dock_1": "도크 1", "dock_2": "도크 2", "dock_3": "도크 3", "dock_4": "도크 4",
     "station_a": "간호사실",
-    **{f"bed_a{i}": f"A{i}" for i in range(1, 5)},
-    **{f"bed_b{i}": f"B{i}" for i in range(1, 7)},
+    "station_b": "B",
+    **ROOM_TABLE_ZONES,
+    **{zone: label for label, zone in sorted(BED_ZONE.items(), key=lambda kv: int(kv[0][1:]))},
 }
+#: 로비 범례 판(글자, 갈래). 판 하나가 LABEL_SIZE × LEGEND_SCALE 이고 위에서 아래로 쌓는다.
+LEGEND = (("B 병동", "B"), ("C 병실", "C"), ("D 병상", "D"))
+LEGEND_SCALE = 2.0
+LEGEND_GAP = 0.05
+#: 범례를 찾는 로비 상자(x0, y0, x1, y1)와 찾는 간격(m), 먼저 보는 자리. 간호사실 앞 로비다.
+LEGEND_SEARCH = (1.0, 2.5, 8.0, 7.5)
+LEGEND_STEP = 0.25
+LEGEND_PREFERRED = (3.5, 5.5)
+#: 보행자 왕복 선·더미 루프에서 이만큼 떨어뜨린다(m). 걸어가는 소품 밑에 판이 깔리면 안 읽힌다.
+LEGEND_CLEARANCE = 0.8
+#: 테이블 윗면 색(시각 재질만). D 협탁은 앵커 `bedside_tables` 의 prim 이다.
+STATION_B_TABLE_PRIM = STATION_B_TABLE["prim"]
+
+
+def zone_class(zone):
+    """정차 칸 zone → 목적지 갈래("B"·"C"·"D"), 목적지가 아니면 None."""
+    if zone == "station_b":
+        return "B"
+    if zone in ROOM_TABLE_ZONES:
+        return "C"
+    if zone in BED_ZONE.values():
+        return "D"
+    return None
+
+
+def text_class(text):
+    """글자 판 글자 → 갈래. 범례 글자도 첫 글자로 가른다."""
+    for legend_text, cls in LEGEND:
+        if text == legend_text:
+            return cls
+    if text == "B":
+        return "B"
+    if text in ROOM_TABLE_ZONES.values():
+        return "C"
+    if text in BED_ZONE:
+        return "D"
+    return None
+
+
+def label_style(text):
+    """(바탕 색, 글자 색). 아틀라스가 이 값으로 칸을 칠한다."""
+    background = CLASS_COLORS.get(text_class(text), OTHER_COLOR)
+    return background, (LIGHT_INK if background in (BLUE, GREEN) else DARK_INK)
+
+
+def atlas_texts():
+    """아틀라스에 있어야 하는 글자 전부(칸 글자 + 범례)."""
+    return sorted(set(BAY_LABELS.values()) | {text for text, _cls in LEGEND})
 
 #: 조제실 워크셀(M0609·선반·조제기)을 덮는 상자, 병원 좌표 (x0, y0, x1, y1). 약국 원점
 #: `base_scene.HOSPITAL_ORIGIN_A` (0.25, 10.53) 에 layout_v2 의 선반(−1.15..−0.15, y 0.91)·레일 행정 2.8 m·
@@ -260,7 +334,8 @@ def plan(routes, zones, grid, body_length, body_width, atlas):
         outer = points[:4]
         winner = next((other for other, ring in rings if overlaps(outer, ring)), None)
         if winner is None:
-            strips.append((f"bay_{zone}", points, counts, indices, YELLOW))
+            strips.append((f"bay_{zone}", points, counts, indices,
+                           CLASS_COLORS.get(zone_class(zone), OTHER_COLOR)))
             rings.append((zone, outer))
         else:
             merged.append((zone, winner))
@@ -277,7 +352,133 @@ def plan(routes, zones, grid, body_length, body_width, atlas):
                 break
         else:
             skipped.append((f"label:{zone}", "칸 네 옆이 다 막혔거나 다른 글자와 겹친다"))
+    legend = legend_plan(grid, strips, placed_labels, atlas)
+    if legend is None:
+        skipped.append(("legend", "로비에 빈 자리가 없다"))
+    else:
+        labels += legend
     return {"strips": strips, "labels": labels, "skipped": skipped, "merged": merged}
+
+
+def _segment_distance(p, a, b):
+    ax, ay = a
+    dx, dy = b[0] - ax, b[1] - ay
+    t = max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / (dx * dx + dy * dy)))
+    return math.hypot(p[0] - ax - t * dx, p[1] - ay - t * dy)
+
+
+def walker_segments():
+    """보행자 왕복 선과 더미 루프 변 [(a, b)]. 범례가 피한다."""
+    out = [tuple(ends) for _name, ends in PEDESTRIAN_LINES]
+    for _name, points in DUMMY_LOOPS:
+        out += [(points[i], points[(i + 1) % len(points)]) for i in range(len(points))]
+    return out
+
+
+def _inside(point, polygon):
+    """점이 볼록 다각형 안인가(더미 루프 안쪽 — 가짜 AMR 이 도는 자리)."""
+    signs = []
+    for i in range(len(polygon)):
+        ax, ay = polygon[i]
+        bx, by = polygon[(i + 1) % len(polygon)]
+        signs.append((bx - ax) * (point[1] - ay) - (by - ay) * (point[0] - ax) > 0)
+    return all(signs) or not any(signs)
+
+
+def legend_quads(centre):
+    """범례 판 셋의 네 점(위에서 아래로 LEGEND 순서). 판 크기는 LABEL_SIZE × LEGEND_SCALE."""
+    w, h = LABEL_SIZE[0] * LEGEND_SCALE, LABEL_SIZE[1] * LEGEND_SCALE
+    total = len(LEGEND) * h + (len(LEGEND) - 1) * LEGEND_GAP
+    top = centre[1] + total / 2.0
+    quads = []
+    for i in range(len(LEGEND)):
+        cy = top - h / 2.0 - i * (h + LEGEND_GAP)
+        quads.append([(centre[0] - w / 2.0, cy - h / 2.0, LIFT_LABEL), (centre[0] + w / 2.0, cy - h / 2.0, LIFT_LABEL),
+                      (centre[0] + w / 2.0, cy + h / 2.0, LIFT_LABEL), (centre[0] - w / 2.0, cy + h / 2.0, LIFT_LABEL)])
+    return quads
+
+
+def legend_plan(grid, strips, placed_labels, atlas):
+    """로비 바닥 범례 판 [("legend", 글자, 네 점, uv)] 또는 None. 순수 함수다.
+
+    `LEGEND_SEARCH` 상자를 `LEGEND_STEP` 격자로 훑어 `LEGEND_PREFERRED` 에 가까운 자리부터 본다. 조건: 네 점이
+    다 빈 바닥, 조제실 밖, 선·칸·다른 글자와 안 겹침, 보행자 선·더미 루프에서 `LEGEND_CLEARANCE` 이상, 더미 루프
+    안쪽이 아님. 첫 자리가 이긴다(같은 입력이면 같은 자리).
+    """
+    if any(text not in atlas for text, _cls in LEGEND):
+        return None
+    faces = []
+    for _name, points, counts, indices, _color in strips:
+        k = 0
+        for n in counts:
+            faces.append([points[i] for i in indices[k:k + n]])
+            k += n
+    segments = walker_segments()
+    loops = [points for _name, points in DUMMY_LOOPS]
+    x0, y0, x1, y1 = LEGEND_SEARCH
+    candidates = [(x0 + i * LEGEND_STEP, y0 + j * LEGEND_STEP)
+                  for i in range(int(round((x1 - x0) / LEGEND_STEP)) + 1)
+                  for j in range(int(round((y1 - y0) / LEGEND_STEP)) + 1)]
+    candidates.sort(key=lambda c: (math.dist(c, LEGEND_PREFERRED), c))
+    for centre in candidates:
+        quads = legend_quads(centre)
+        corners = [p for q in quads for p in q]
+        if not on_free_floor(grid, corners) or any(in_keep_out(p[0], p[1]) for p in corners):
+            continue
+        if any(overlaps(q, f) for q in quads for f in faces):
+            continue
+        if any(overlaps(q, o) for q in quads for o in placed_labels):
+            continue
+        probe = corners + [centre]
+        if any(_segment_distance(p[:2], a, b) < LEGEND_CLEARANCE for p in probe for a, b in segments):
+            continue
+        if any(_inside(p[:2], loop) for p in probe for loop in loops):
+            continue
+        return [("legend", text, quad, atlas[text]) for (text, _cls), quad in zip(LEGEND, quads, strict=True)]
+    return None
+
+
+def table_tints(bedside_tables, room_table_prims=()):
+    """[(테이블 prim, 색)] — B 테이블 파랑, C 테이블 초록, D 협탁 노랑. 시각 재질만 덮는다(순수 함수).
+
+    bedside_tables: 앵커 JSON 의 `bedside_tables`({D1: {prim, …}}). room_table_prims: C 테이블 prim 목록(없으면 빈 값).
+    """
+    out = [(STATION_B_TABLE_PRIM, CLASS_COLORS["B"])]
+    out += [(prim, CLASS_COLORS["C"]) for prim in room_table_prims]
+    out += [(bedside_tables[label]["prim"], CLASS_COLORS["D"])
+            for label in sorted(bedside_tables, key=lambda k: int(k[1:]))]
+    return out
+
+
+def build_table_tints(stage, root, tints, log=print):
+    """테이블 prim 에 단색 재질을 **더 강하게**(strongerThanDescendants) 묶는다. 물리·기하·USD 파일은 안 건드린다.
+
+    갈래마다 재질 하나(최대 셋). 없는 prim 은 건너뛰고 한 줄 남긴다. 반환은 칠한 prim 수.
+    """
+    from pxr import Gf, Sdf, UsdShade
+
+    looks, painted, missing = {}, 0, []
+    for prim_path, color in tints:
+        prim = stage.GetPrimAtPath(prim_path)
+        if not prim.IsValid():
+            missing.append(prim_path)
+            continue
+        if color not in looks:
+            name = {BLUE: "TableB", GREEN: "TableC", YELLOW: "TableD"}.get(color, f"Table{len(looks)}")
+            material = UsdShade.Material.Define(stage, f"{root}/Looks/{name}")
+            shader = UsdShade.Shader.Define(stage, f"{root}/Looks/{name}/Surface")
+            shader.CreateIdAttr("UsdPreviewSurface")
+            shader.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*color))
+            shader.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.6)
+            material.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), "surface")
+            looks[color] = material
+        UsdShade.MaterialBindingAPI.Apply(prim).Bind(looks[color], UsdShade.Tokens.strongerThanDescendants)
+        painted += 1
+    if missing:
+        log(f"WARN hospital_decor table tint missing prims={missing}")
+    log(f"hospital_decor table_tints painted={painted} missing={len(missing)} materials={len(looks)} "
+        f"visual_only=true")
+    return painted
 
 
 def merge(parts):
