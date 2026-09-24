@@ -188,7 +188,8 @@ PRESETS = {
                  "pharmacy_origin": [0.0, 0.0, 0.0, 0.0],
                  "base_deactivate": ["ridgeback_ur5", "Graph", "gripper", HOSPITAL_CORRIDOR_CART],
                  "base_root_prims": True, "parking_origin": list(HOSPITAL_PARKING),
-                 "pouch_pool": HOSPITAL_POUCH_POOL, "zones_file": str(HOSPITAL_ZONES)},
+                 "pouch_pool": HOSPITAL_POUCH_POOL, "tray_clip": True,
+                 "zones_file": str(HOSPITAL_ZONES)},
     # No ROS: belt dispensing and the rail refill loop forever (what 마클2 runs for selfdemo refills).
     "selfdemo-refill": {"mode": "selfdemo", "loop": 0, "refill_loop": 0, "rail_drive": VERIFIED_RAIL_DRIVE},
 }
@@ -273,6 +274,8 @@ def build_parser():
                              "BeltObservation as JSON) at 5 Hz from the same belt state as /isaac/pharmacy/belt")
     parser.add_argument("--pouch-size", type=common.positive_xyz, default=DEFAULT_POUCH_SIZE)
     parser.add_argument("--pouch-mass", type=common.positive_float, default=0.02, help="kg")
+    parser.add_argument("--tray-clip", action=argparse.BooleanOptionalAction, default=False,
+                        help="합본 AMR 트레이 홀더: 칸에 멈춘 봉투를 트레이에 붙이고 팔이 잡으면 푼다(병원 preset 켬)")
     parser.add_argument("--spawn-along", type=common.pair, default=(0.05, 0.15), help="belt-frame x range, m")
     parser.add_argument("--spawn-lateral", type=common.pair, default=(-0.04, 0.04), help="belt-frame y range, m")
     parser.add_argument("--spawn-yaw", type=common.pair, default=(-0.3, 0.3), help="rad range relative to the belt")
@@ -1837,6 +1840,12 @@ def run(args):
                 return None
 
         tray_drift = {}   # order_id -> 마지막으로 찍은 칸 이탈(2 cm 단위)
+        # 트레이 홀더(칸 클립). 합본 AMR 트레이가 있을 때만(amr_base.TrayClip).
+        tray_clip = None
+        if args.tray_clip and amr is not None and args.amr_combined and amr_slots:
+            tray_clip = amrlib.TrayClip(amr, amr_slots, roomlib.TRAY["slot_accept"], sensorlib.POUCH_STILL_SPEED,
+                                        log)
+            log("tray clip ready (칸에 멈춘 봉투를 붙이고 팔이 잡으면 푼다 — 실물 트레이 홀더 대응)")
 
         def log_tray_drift(order_id, obj, world, slots, speed):
             """트레이 위 봉투가 칸에서 2 cm 넘게 새로 밀릴 때마다 한 줄 — **움직이는 중에도** 찍는다(진단만).
@@ -2257,6 +2266,8 @@ def run(args):
             if amr_suction is not None:
                 amr_suction.suck(False, None, reason="reset", now=sim_now())
             remove_pouch("reset")
+            if tray_clip is not None:
+                tray_clip.release_all("reset")
             state["carried"] = []
             if amr is not None:  # K2: 3축을 출발 자세로. 속도 드라이브라 위치를 직접 쓴다
                 trace.mark("amr.reset")
@@ -3061,6 +3072,8 @@ def run(args):
                     break
                 set_belt(0.0)
                 remove_pouch("timeline_stop")
+                if tray_clip is not None:
+                    tray_clip.release_all("timeline_stop")
                 for index in range(args.pouch_pool):
                     park(index)
                 pool.release_all()
@@ -3186,6 +3199,10 @@ def run(args):
                 m0609_camera.follow()   # link_6 을 따라 손 카메라를 옮긴다(자식으로 못 단다)
             if amr_suction is not None:
                 amr_suction.follow()   # 붙잡은 봉투를 TCP 에 붙여 옮긴다(텔레포트 추종)
+            if tray_clip is not None:
+                held = amr_suction.held[0] if amr_suction is not None and amr_suction.held is not None else None
+                tray_clip.update([(oid, pool_objects[i]) for i, oid in sorted(pool.in_use.items())], held,
+                                 pouch_speed, now=sim_now())
             if amr is not None and amr_ros is not None and cell is None and amr.arm_indices:
                 # 합본의 팔: /amr_1/arm/joint_command 의 위치 목표를 같은 articulation 에 적용한다.
                 targets, closed_amr = amr_ros.take()
