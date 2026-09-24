@@ -288,6 +288,9 @@ class PharmacyDb:
         """보충 전 장착 여부(계약 2.3, `CheckContainer`). (허용, 이유). 스캔은 결과와 함께 한 줄 남긴다.
 
         - 다른 epoch 의 요청은 거부한다(`stale_epoch`). 기록은 남긴다.
+        - epoch 0 은 "아직 epoch 를 못 봤다" 로 보고 현재 epoch 로 받는다(`/sim/reset` 요청과 같은 규칙).
+          팔은 epoch 0 으로 시작해 `/events` 를 받아야 올린다 — 기동 직후 첫 보충이 이벤트보다 먼저면 0 이다
+          (회차33 5a51804: 모듈 보충 3/3 `stale_epoch`, 뒤 원통은 ok).
         - 약통 QR 형식이 아니면 `bad_format`, DB 에 없으면 `unknown_id`, 만료·회수면 그 이유다.
         """
         text = (container_id or '').strip()
@@ -297,7 +300,7 @@ class PharmacyDb:
                 reason = SCAN_BAD_FORMAT
                 self._insert_scan(robot, cell_id, stamp, epoch, text, kind, None, reason)
                 return False, reason
-            if int(epoch) != int(current_epoch):
+            if int(epoch) not in (0, int(current_epoch)):
                 self._insert_scan(robot, cell_id, stamp, epoch, text, kind, None, 'stale_epoch')
                 return False, 'stale_epoch'
             allowed, reason = self.can_mount(text)

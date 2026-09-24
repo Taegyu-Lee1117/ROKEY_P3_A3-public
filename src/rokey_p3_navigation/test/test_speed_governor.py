@@ -157,3 +157,64 @@ def test_the_inflation_band_is_not_the_wall():
     assert G.LETHAL == 100
     assert G.clearance(grid(11, 11, [(8, 5)], value=99), 11, 11, 0.05) is None
     assert G.clearance(grid(11, 11, [(8, 5)], value=100), 11, 11, 0.05) is not None
+
+
+def window_with_wall(distance_m, width=100, height=100, resolution=0.05, value=100):
+    """5 × 5 m 지역 코스트맵 창. 로봇(가운데)에서 +x 로 `distance_m` 떨어진 곳에 세로 벽 하나."""
+    cells = [0] * (width * height)
+    column = int(round((width - 1) / 2.0 + distance_m / resolution))
+    for row in range(height):
+        cells[row * width + column] = value
+    return cells, width, height, resolution
+
+
+def test_more_room_is_never_slower():
+    """138cbac 회차의 결함. 벽 2.2 m 면 50 %, 1.2 m 면 64 % 였다 — 넓을수록 느렸다.
+
+    far 안에서만 찾고 못 찾으면 '모름' 으로 돌려준 탓이다. 여유가 늘면 제한은 줄지 않아야 한다.
+    """
+    previous = None
+    for distance in (0.8, 1.0, 1.2, 1.5, 1.79, 1.9, 2.2):
+        free, _kind = G.free_space(*window_with_wall(distance), far=G.FAR_M)
+        percent = G.limit_percent(free)
+        if previous is not None:
+            assert percent >= previous, (distance, percent, previous)
+        previous = percent
+    assert previous == 100.0
+
+
+def test_a_wall_beyond_far_reads_as_open_not_unknown():
+    free, kind = G.free_space(*window_with_wall(2.2), far=G.FAR_M)
+    assert kind == G.OPEN
+    assert free == G.FAR_M
+    assert G.limit_percent(free) == 100.0
+
+
+def test_a_wall_inside_far_is_measured():
+    free, kind = G.free_space(*window_with_wall(1.2), far=G.FAR_M)
+    assert kind == G.MEASURED
+    assert abs(free - 1.2) < 0.06
+
+
+def test_an_empty_window_stays_blind_and_slow():
+    """장애물 층이 눈을 감으면 창이 통째로 빈다(9/23 스캔 토픽). 그걸 넓다고 읽으면 최고 속도가 된다."""
+    cells = [0] * (100 * 100)
+    free, kind = G.free_space(cells, 100, 100, 0.05, far=G.FAR_M)
+    assert kind == G.BLIND
+    assert free is None
+    assert G.limit_percent(free) == G.SLOW_PERCENT
+
+
+def test_unknown_cells_are_not_evidence_of_sight():
+    """-1(모르는 칸)만 있는 창도 눈을 감은 것이다. 모르는 칸은 벽이 아니다."""
+    cells = [G.UNKNOWN] * (100 * 100)
+    assert G.free_space(cells, 100, 100, 0.05, far=G.FAR_M) == (None, G.BLIND)
+
+
+def test_a_broken_grid_is_never_read_as_open():
+    """깨진 격자는 모름이다. 전에는 data 가 짧아도·해상도가 0 이어도 장애물 값 하나로 OPEN(100 %)이 됐다(커서 #631)."""
+    short = [0] * 50 + [100] * 50                              # 100 × 100 이라면서 100 칸뿐
+    assert G.free_space(short, 100, 100, 0.05) == (None, G.BLIND)
+    assert G.free_space([100] * 10000, 100, 100, 0.0) == (None, G.BLIND)
+    assert G.free_space([100] * 10000, 0, 100, 0.05) == (None, G.BLIND)
+    assert G.limit_percent(G.free_space(short, 100, 100, 0.05)[0]) == G.SLOW_PERCENT

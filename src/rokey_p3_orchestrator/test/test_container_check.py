@@ -90,8 +90,14 @@ def test_fresh_canister_is_allowed(node):
 
 
 def test_request_from_another_epoch_is_refused(node):
-    response = _ask(node, 'cn-0105', epoch=0)
+    response = _ask(node, 'cn-0105', epoch=node._epoch + 1)
     assert (response.allowed, response.reason) == (False, 'stale_epoch')
+
+
+def test_epoch_zero_from_an_arm_that_has_not_seen_events_yet_is_taken(node):
+    """회차33(5a51804): 팔 'epoch 0 에서 다시 안 고른다', orchestrator 'epoch=1' → 모듈 3/3 stale_epoch 였다."""
+    response = _ask(node, 'cn-0105', epoch=0)
+    assert (response.allowed, response.reason) == (True, 'ok')
 
 
 def test_reset_restores_the_tables_but_keeps_the_scans(node, monkeypatch, orch):

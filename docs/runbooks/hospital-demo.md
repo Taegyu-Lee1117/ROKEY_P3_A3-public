@@ -79,6 +79,29 @@ tools/demo_v2.sh cmds   # 띄우지 않고 명령만 본다
 - **다른 침상은 미확정이다.** 빈월드에서는 팔 params 의 `cabinet_frame` 이 한 zone 에 고정이라 다른 침상 주문이 부딪혔다(`demo_v2.sh` 336행 주석, 실습29). 병원 팔 params 가 여러 침상을 받는지 확인되기 전에는 `bed_a1` 만 넣는다.
 - 긴급(`ord-0002` → `bed_a2`, `mode: urgent`)과 병실 묶음(모드 2)은 **미확정**이다. 묶음이 되는 병실 규칙은 웹 백엔드(#563)에 있고 #553·#566 에는 없다.
 
+### 4.1 주문 10건을 차례로 — `tools/hospital_orders.py` (v2, 9/25)
+
+손으로 누르는 대신 웹 API 로 10건을 줄 세워 넣고 판정한다. 웹은 `--allow-commands` 로 떠 있어야 한다(`demo_v2.sh up`).
+
+```bash
+python3 tools/hospital_orders.py --web http://127.0.0.1:8000 --dry-run                 # 계획과 확인만
+python3 tools/hospital_orders.py --web http://127.0.0.1:8000 --out $HOME/p3_demo_logs/orders-$(date +%H%M%S)
+```
+
+- 계획(기본)이다. 1인은 `ord-0001` 이다. 그다음 **긴급 `ord-0002` 가 끼어든다.** 1인은 0003 과 0004 다. **병실 묶음 C2** 는 0005, 0006, 0007 이다. 1인은 0008, 0009, 0010 이다.
+  `--urgent-after N`(긴급 자리), `--batch`(묶음 주문, 빈 값이면 묶음 없음)로 바꾼다.
+- 보내기 전에 막는다. 풀에 없는 주문이다. **이미 쓴 주문**이다. 리셋하고 다시 넣는다. 한 병실이 아닌 묶음이다. 10건이 아닌 계획이다. 그러면 exit 2 다.
+- 트립이 끝날 때마다 다음을 보낸다. `refill_in_progress`·`trip_in_progress`·`barrier_running`·`insufficient_stock` 은 기다렸다 다시 보낸다.
+- 판정이다. 10건 모두 `delivered` 면 PASS 다. exit 0 이다. `--out` 에 `orders.jsonl`, `requests.jsonl`, `summary.md` 가 있다. 주문별 대기 wall s 와 배송 sim s 다. 요청별 재시도와 트립 sim s 다.
+- 9/23 스텁 스택이다. main `471c77c` 빌드다. 발행기는 꺼져 있다. **PASS 10/10** 이다. 1인 트립은 6.7 sim s 다. 병실 묶음은 15.0 sim s 다.
+- **Isaac 실물에서는 아직 `bed_a1` 밖 침상이 막힐 공산이 크다.** 병원 팔 params 의 `cabinet_frame` 이 `bed_a1/cabinet` 하나로
+  고정이다. 보관함 놓기 goal 에 구역이 없다. `PickPouch` 다. `target_slot` 은 -1 이다. `arm_node.py` 다. 위 "다른 침상은 미확정" 과 같은 문제다.
+  작전 결정(9/23): `PickPouch` goal 에 `zone_id` 를 넣고(계약 10.1) 오케스트레이터가 정거장 구역을 채운다 — 시뮬통합
+  `79c9934`(feat/place-zone-id). **v2 는 그 커밋이 들어간 트리에서 돌린다.** 그 트리의 스텁 스택에서도 **PASS 10/10**(9/23).
+  이 도구는 웹만 부르므로 그 변경에 맞춰 고칠 것이 없다.
+- 병동 묶음(모드 3)은 계획에 넣지 않았다. 병원 zones 의 `station_a` 에는 보관함(`cabinet`)이 없어, `zone_id=station_a` 로
+  Isaac 에서 놓으면 `station_a/cabinet` 을 못 찾는다(스텁은 흉내만 내서 통과한다).
+
 ## 5. 관찰 지점
 
 판정선은 #553 RC-6 표(결과 전 고정)다. 회차마다 아래 줄 원문을 적는다.
@@ -135,6 +158,7 @@ tools/demo_v2.sh status   # 남은 세션 0 인지 본다
 
 - 무엇: 촬영 화면(#585, `nurse.html?film=1`)이 실물 회차에서 맞게 도는지 보는 10줄이다. 마클2 가 다음 회차에서 웹 오른쪽 절반을 보며 채운다.
 - 여는 법: `P3_WEB_QUERY='nurse.html?film=1'` 을 주고 `tools/demo_v2.sh up` 하면 브라우저가 그 주소로 뜬다. 이미 떠 있으면 주소창에 `http://127.0.0.1:<포트>/nurse.html?film=1` 을 친다.
+- **먼저 화면을 확인한다.** 촬영 화면은 큰 배너 아래 막대가 **7칸**이다. 요청, 보충, 조제, 집기, 배송, 도착, 복귀다. 막대가 4칸이면 간호사 화면이다. `nurse.html` 이다. 괄호 안은 약 준비, 병실로 이동, 병상 도착, 전달, 끝이다. 칸 수와 이름이 맞지 않는다. 주소 끝에 `?film=1` 을 붙인다.
 - 요청은 이 화면 오른쪽 위 **[약 배송 요청]** 으로 넣어도 되고, 4절처럼 개발자 화면에서 넣어도 된다. 결과는 같다.
 - 단계 규칙은 `web/api.md` §1.7 이다. 이벤트 이름은 5절 로그와 같다.
 - 결과 칸에는 초록 또는 빨강만 적는다. 빨강이면 그때의 sim 시간을 #240 에 남긴다. 화면 캡처 한 장도 남긴다. 프론트는 빨간 줄만 고친다.

@@ -736,25 +736,34 @@ N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19]
 
 **정하지 않는 것.** 풀 크기(봉투 몇 개를 미리 만드나)는 스테이지 설정이다(시뮬레이션). 10건을 한 회차에 돌리려면 풀이 10 이상이어야 한다.
 
-### 10.1 `PickPouch` 에 `zone_id` (초안, 미확정)
+### 10.1 `PickPouch` 에 `zone_id` (작전 승인 9/23, 이 절을 담은 PR 머지로 확정)
 
-**왜.** 지금 `PickPouch` 는 보관함에 놓을 때 `target_slot = -1` 만 말한다. 어느 침상인지는 메시지에 없고,
-팔이 파라미터 `cabinet_frame` 한 값으로 정한다. 그래서 **한 회차에서 한 침상만** 내려놓을 수 있다.
-병원 주문 풀은 침상 열 곳이다. 파일은 `order_pool.hospital.yaml` 이다. `ord-0002` 는 `bed_a2` 다. 팔은 `bed_a1/cabinet` 에 놓는다. 9/23 데모는 `ord-0001` 한 건으로 피했다. 침상은 bed_a1 이다. 작전 결정 D1 이다.
+**왜.** 전에는 `PickPouch` 가 보관함에 놓을 때 `target_slot = -1` 만 말했다. 어느 침상인지는 메시지에 없었고,
+팔이 파라미터 `cabinet_frame` 한 값으로 정했다. 그래서 **한 회차에서 한 침상만** 내려놓을 수 있었다.
+병원 주문 풀은 침상 열 곳이다(`order_pool.hospital.yaml`). 9/23 데모는 `ord-0001`(bed_a1) 한 건으로 피했다(작전 D1).
 
-**안.**
+**정한 것.**
 
 | 파일 | 변경 |
 | --- | --- |
-| `action/PickPouch.action` | goal 에 `string zone_id` 추가. 빈 문자열이면 지금처럼 팔의 `cabinet_frame` 을 쓴다 |
-| 팔 노드 | `zone_id` 가 있으면 `{zone_id}/cabinet` 프레임을 쓴다. `cabinet_frame` 은 그 값이 없을 때의 기본으로 남는다 |
-| orchestrator | 주문의 침상을 `zone_id` 로 넣는다. 트립 FSM 은 이미 그 값을 들고 있다 |
+| `action/PickPouch.action` | goal 에 `string zone_id`. 빈 문자열이면 팔의 `cabinet_frame` 파라미터를 쓴다 |
+| 팔 노드 | `cabinet_frame_for(goal)` 한 곳이 이름을 만든다. `zone_id` 가 있으면 `{zone_id}/cabinet`, 없으면 `cabinet_frame` |
+| orchestrator | 트립 FSM 이 **보관함 놓기** goal 에 그 정거장의 zone 을 넣는다. 벨트→상판 집기 goal 에는 넣지 않는다(보관함이 아니라 뜻이 없다) |
 
 **빈 문자열을 기본으로 두는 이유.** 빈월드 한 바퀴와 조제실 회차는 침상이 하나다. 필드를 필수로 만들면
 그 경로가 같이 바뀐다 — 지금 도는 것을 건드리지 않고 병원만 여러 침상으로 연다.
 
-**아직 안 정한 것.** `zone_id` 가 `zones.yaml` 에 없을 때의 거절 값(`outcome`)을 정하지 않았다.
-`rejected_interlock` 은 뜻이 다르다. 새 값을 넣을지 `not_detected` 로 접을지는 이 초안이 승인될 때 정한다.
+**`zones.yaml` 에 없는 zone.** 새 `outcome` 을 만들지 않는다. goal 은 수락되고(수락 조건은 "보관함 놓기면
+zone_id 나 cabinet_frame 중 하나는 있다" 뿐이다), 실행에서 놓을 곳 TF 가 없으면 지금 있는 길대로
+`not_detected` 로 닫고 로그가 프레임 이름을 말한다(`놓을 곳 TF 없음: bed_zzz/cabinet`). 새 값은 ADR 0001 의
+종결 상태 대응까지 바꿔야 해서 이 절의 범위 밖이다.
+
+**병동 묶음(mode 3).** `station_a` 에는 `cabinet` 이 없다. 그래서 mode 3 주문은 위 규칙대로 `not_detected`
+로 닫힌다. v2 범위 밖이라 그대로 둔다(작전 결정 9/23) — 나중에 살릴 때는 `zones.hospital.yaml` 의
+`station_a` 에 cabinet 을 더하는 것 하나이고 코드는 안 바뀐다.
+
+**L3 관측.** 0819f80 이다. master02 다. `ord-0005` 다. bed_b1 이다. 다섯 장면 5/5 다. touch 는 0 이다. rtf 는 0.501 이다.
+리하03 이다. 다침상 첫 L3 관측이다. 팔 파라미터 `cabinet_frame` 은 bed_a1 그대로였다. goal 의 `zone_id` 가 이겼다.
 
 ## 11. 컨베이어↔팔 경계 보강 (A1)
 

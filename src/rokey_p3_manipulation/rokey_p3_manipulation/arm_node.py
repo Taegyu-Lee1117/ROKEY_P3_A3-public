@@ -338,8 +338,8 @@ class ArmNode(Node):
         # 재관측(9/23 카메라 L3: 첫 관측에서 QR 이 화면 구석·작게 찍혔다). 첫 관측의 검출(QR 을 못 읽어도 봉투 상자)로
         # 봉투 자리를 잡고, 그 위 이 거리에서 봉투 방향에 맞춰 다시 내려다본 뒤 QR 을 읽는다. 0 = 끔.
         self.declare_parameter('refine_view_standoff_m', 0.0)
-        # `<zone>/cabinet` 프레임. `PickPouch` goal 에 zone_id 가 없어서 파라미터로 받는다.
-        # 계약 10절 v1.1 에 `string zone_id` 가 들어오면 goal 에서 읽도록 바꾼다.
+        # 빈 `zone_id` 일 때의 `<zone>/cabinet`. goal 에 zone 이 있으면 `cabinet_frame_for` 가
+        # 그 이름을 쓴다(계약 10.1).
         self.declare_parameter('cabinet_frame', '')
         self.declare_parameter('pick_timeout_s', 60.0)          # 계약 7절
         self.declare_parameter('detection_timeout_s', 5.0)
@@ -1062,6 +1062,18 @@ class ArmNode(Node):
         """
         return 0
 
+    def cabinet_frame_for(self, goal):
+        """`PickPouch` goal → 보관함 TF 이름. 계약 10.1.
+
+        goal 의 `zone_id` 가 있으면 `{zone_id}/cabinet` 이다. 비었으면 파라미터 `cabinet_frame` 을 쓴다 —
+        침상이 하나인 빈월드·조제실 회차가 그대로 돌게 하려는 기본값이다(계약 10.1 "빈 문자열을 기본으로
+        두는 이유"). 이름을 여기 한 곳에서만 만든다.
+
+        `target_slot >= 0`(상판 칸)이면 부르지 않는다. 그 경로는 `deck_slot_frame` 이다.
+        """
+        zone_id = getattr(goal, 'zone_id', '') or ''
+        return f'{zone_id}/cabinet' if zone_id else self._cabinet_frame
+
     def deck_slot_frame(self, target_slot):
         """`PickPouch.target_slot` → 상판 칸 TF 이름. `{prefix}{target_slot + base}` 다.
 
@@ -1208,12 +1220,11 @@ class ArmNode(Node):
         if goal.source == PickPouch.Goal.SOURCE_BELT and goal.target_slot < 0:
             self.get_logger().warn('source=BELT 는 상판 칸 번호가 있어야 한다. 거부한다.')
             return GoalResponse.REJECT
-        if goal.target_slot < 0 and not self._cabinet_frame:
-            # `PickPouch` goal 에 zone_id 가 없어서 어느 보관함인지 알 수 없다.
-            # 계약 10절 v1.1 에 `string zone_id` 를 넣거나 `cabinet_frame` 파라미터를 준다.
+        if goal.target_slot < 0 and not self.cabinet_frame_for(goal):
+            # 어느 보관함인지 알 수 없다. goal 의 `zone_id`(계약 10.1)도, 파라미터 `cabinet_frame` 도 비었다.
             self.get_logger().error(
-                '보관함 플레이스인데 cabinet_frame 파라미터가 비어 있다. 거부한다. '
-                'PickPouch goal 에 zone_id 가 없다 — 계약 10절 v1.1 로 올려야 한다.')
+                '보관함 플레이스인데 놓을 곳을 모른다. 거부한다. '
+                'PickPouch goal 의 zone_id 가 비었고 cabinet_frame 파라미터도 비었다 — 둘 중 하나는 있어야 한다.')
             return GoalResponse.REJECT
         if self.goal_active():
             self.get_logger().warn('이미 활성 goal 이 있다. 거부한다.')
@@ -1315,7 +1326,7 @@ class ArmNode(Node):
             return perm.OUTCOME_REJECTED_INTERLOCK, reason
 
         place_frame = (self.deck_slot_frame(goal.target_slot)
-                       if goal.target_slot >= 0 else self._cabinet_frame)
+                       if goal.target_slot >= 0 else self.cabinet_frame_for(goal))
         place_target = self.frame_pose_in_base(place_frame)
         if place_target is None:
             return perm.OUTCOME_NOT_DETECTED, f'놓을 곳 TF 없음: {place_frame}'

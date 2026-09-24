@@ -76,6 +76,11 @@ HOSPITAL_ANCHORS = REPO / "sim" / "scenes" / "hospital_navigationv1.anchors.json
 HOSPITAL_V2_OFFSET = (-7.85, 9.50)
 #: 쉬는 봉투 자리(첫 봉투, 나머지는 +y 로 0.15 m 간격). 같은 닫힌 방 안, 모듈 남쪽. 우리가 고른 값이다.
 HOSPITAL_PARKING = (-8.5, 7.0)
+#: 병원 봉투 풀 크기. 배달한 봉투는 보관함에 남아 풀로 돌아오지 않는다. 그리고 QR 라벨은 풀 크기만큼만
+#: 주문 풀 id 를 돌려 붙인다(`pouch.pool_labels`). 9/24 50b658a 10건: 기본 8 이라 ord-0009·0010 은 QR 붙은
+#: 봉투가 없었고, 9·10번째 배출이 `pool_exhausted` 로 거부됐다. 주문 풀 10건 + 여벌 2. 주차 줄은 y 7.0–8.65 로
+#: 지도상 비어 있다(시험이 본다).
+HOSPITAL_POUCH_POOL = 12
 #: 병원 경로의 "벨트 위" 높이 띠(m). 출발점 바로 밑 트랙 높이를 재지 않아 BeltModel 의 0.05 보다 넉넉히 둔다(추정).
 HOSPITAL_ON_BELT_HEIGHT = 0.10
 #: at_end 시한 메모(로그만). 잰 운반 시간 34.58 s, 오케스트레이터 belt_timeout_s 60 과 같게 둔다.
@@ -163,6 +168,7 @@ PRESETS = {
     # 합본이 팔을 들고 오므로 받침대 UR5 는 안 생긴다(검사가 --amr-combined 를 요구한다).
     "hospital-full": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 0.0,
                       "rail_drive": VERIFIED_RAIL_DRIVE, "scene": "v2", "view": "overview",
+                      "render_every": 2,
                       "hospital_full": True, "ur5": True, "amr": True,
                       "pharmacy_origin": [0.0, 0.0, 0.0, 0.0],
                       "base_deactivate": ["ridgeback_ur5", "Graph", "gripper"], "base_root_prims": True,
@@ -175,11 +181,12 @@ PRESETS = {
     # 그대로 통과했다. 부드러운 드라이브가 레일을 얼마나 밀리게 하는지는 아래 `rail_follow` 줄이 잰다.
     "hospital": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 0.0,
                  "rail_drive": VERIFIED_RAIL_DRIVE, "scene": "v2", "view": "overview",
+                 "render_every": 2,
                  "hospital_full": True, "ur5": True, "amr": True,
                  "pharmacy_origin": [0.0, 0.0, 0.0, 0.0],
                  "base_deactivate": ["ridgeback_ur5", "Graph", "gripper", HOSPITAL_CORRIDOR_CART],
                  "base_root_prims": True, "parking_origin": list(HOSPITAL_PARKING),
-                 "zones_file": str(HOSPITAL_ZONES)},
+                 "pouch_pool": HOSPITAL_POUCH_POOL, "zones_file": str(HOSPITAL_ZONES)},
     # No ROS: belt dispensing and the rail refill loop forever (what 마클2 runs for selfdemo refills).
     "selfdemo-refill": {"mode": "selfdemo", "loop": 0, "refill_loop": 0, "rail_drive": VERIFIED_RAIL_DRIVE},
 }
@@ -439,6 +446,9 @@ def build_parser():
     parser.add_argument("--canister-qr-dir",
                         help="scene v2: directory of <cn-id>.png from make_qr_textures.py --catalog; every shelf "
                              "canister gets a QR on its front (-y) and top (+z) faces. Needs --catalog")
+    parser.add_argument("--patient-plates", action="store_true",
+                        help="hospital: a visual-only plate with the pt-<patient> QR on each bedside table "
+                             "(needs --zones-file, --order-pool, --qr-dir). Authentication stays on the truth sensor")
     parser.add_argument("--m0609-hand-camera", action="store_true",
                         help="colour camera that follows M0609 link_6 (mount from #520, not checked on the M0609) "
                              "and publishes /m0609/hand_camera/image_raw,camera_info (frame m0609/hand_camera_optical, "
@@ -525,7 +535,21 @@ def build_parser():
     parser.add_argument("--duration", type=common.non_negative_float, default=0.0)
     parser.add_argument("--physics-dt", type=common.positive_float, default=1.0 / 60.0)
     parser.add_argument("--render-dt", type=common.positive_float, default=1.0 / 60.0)
+    # 최적화 9/23: 물리는 60 Hz 로 두고 그리기만 N 틱에 한 번 한다. Kit 갱신과 OmniGraph(= ROS 발행)가
+    # 그리기에 얹혀 도니 그것들도 60/N Hz 가 된다 — 카메라·라이다 발행 주기도 같이 내려간다(아래 render_hz).
+    # 기본 1 은 지금 그대로다. 효과(rtf)는 회차가 본다.
+    parser.add_argument("--render-every", type=common.positive_int, default=1, metavar="N",
+                        help="N 틱마다 한 번만 그린다(기본 1 = 매 틱). 물리는 --physics-dt 그대로.")
     return parser
+
+
+def render_hz(args):
+    """실제로 그려지는 초당 횟수. `--render-every` 를 나눈 값이다.
+
+    센서 그래프의 frameSkipCount 가 이 값에서 나온다. 여기서 나누지 않으면 `--camera-max-hz` 가
+    거짓이 된다 — 그래프는 그려질 때만 도는데 계산은 매 틱 그린다고 치기 때문이다.
+    """
+    return 1.0 / (args.render_dt * args.render_every)
 
 
 def parse_args(argv=None):
@@ -995,6 +1019,10 @@ def run(args):
         from isaacsim.core.api.objects import DynamicCuboid, GroundPlane
 
         world = World(stage_units_in_meters=1.0, physics_dt=args.physics_dt, rendering_dt=args.render_dt)
+        if args.render_every > 1:
+            # 회차 로그에서 이 설정을 찾을 수 있게 남긴다. 센서 주기도 같이 내려간다는 것이 요점이다.
+            log(f"render_every n={args.render_every} physics_hz={1.0 / args.physics_dt:.1f} "
+                f"render_hz={render_hz(args):.1f} (Kit 갱신·OmniGraph·ROS 발행이 render_hz 로 돈다)")
         stage = omni.usd.get_context().get_stage()
         GroundPlane(prim_path=f"{STAGE_ROOT}/GroundPlane")
         refill.ensure_light(stage)
@@ -1113,6 +1141,17 @@ def run(args):
                     # K1: 구역 고정 프레임(계약 3절). map·odom 은 내지 않는다 — 그 작성자는 base_driver 다.
                     zone_paths = zoneslib.build(stage, f"{STAGE_ROOT}/Zones", layout["zones"], log)
                     zones_state["paths"] = zone_paths
+                if getattr(args, "patient_plates", False) and layout.get("hospital") and args.qr_dir:
+                    # 시각 소품만(작전 9/23). 인증은 참값 센서 그대로다. 실패해도 한 바퀴는 돈다.
+                    try:
+                        from p3sim import patient_plates
+
+                        plates = patient_plates.plates(layout["zones"], layout["hospital"]["cabinet_sizes"],
+                                                       bed_patients(args))
+                        patient_plates.build(stage, f"{STAGE_ROOT}/PatientPlates", plates,
+                                             Path(args.qr_dir).expanduser(), log)
+                    except Exception as error:
+                        log(f"WARN patient_plates disabled reason={type(error).__name__}: {error}")
             if layout["v2"] is None:
                 log(f"room shelf_cells={len(layout['cells'])} pick_cell={args.pick_cell} "
                     f"pick_xyz={common.format_values(layout['cells'][tuple(args.pick_cell)])} "
@@ -1230,7 +1269,7 @@ def run(args):
                     with common.step(log, "m0609_hand_camera"):
                         m0609_camera = canister_qr.M0609HandCamera(
                             stage, robot_prim, f"{STAGE_ROOT}/M0609HandCamera", f"{STAGE_ROOT}/M0609CameraGraph",
-                            1.0 / args.render_dt, tuple(args.m0609_camera_resolution), args.camera_max_hz, log,
+                            render_hz(args), tuple(args.m0609_camera_resolution), args.camera_max_hz, log,
                             body_asset=amrlib.gripper_usd_path())   # 화면에 보이는 D455 몸체(시각만)
                 except Exception as error:  # 카메라가 없어도 장면은 돈다
                     log(f"WARN m0609 hand_camera disabled reason={type(error).__name__}: {error}")
@@ -1273,7 +1312,7 @@ def run(args):
                     with common.step(log, "ur5_camera_and_tf"):
                         # `map` 이름의 프림을 부모로 준다 — 밑동 프레임이 map 에 붙어야 팔이 `<zone>/cabinet`
                         # (부모 `map`, 작성자 zones_tf)을 조회할 수 있다. 결정 47 로 이름을 가른 결과다.
-                        cell.add_camera_and_tf(1.0 / args.render_dt,
+                        cell.add_camera_and_tf(render_hz(args),
                                                world_root=zoneslib.parent_prim(stage, STAGE_ROOT))
                 except common.StepError as error:
                     log(f"ur5 camera_and_tf disabled reason={error}; the UR5 still runs")
@@ -1283,7 +1322,7 @@ def run(args):
             try:
                 with common.step(log, "amr_hand_camera"):
                     amr_camera_optical = amrlib.add_hand_camera(
-                        stage, AMR_ROOT, f"{AMR_ROOT}/HandCameraGraph", 1.0 / args.render_dt,
+                        stage, AMR_ROOT, f"{AMR_ROOT}/HandCameraGraph", render_hz(args),
                         tuple(args.camera_resolution), args.camera_max_hz, log=log)
             except Exception as error:  # 카메라가 없어도 장면은 돈다(팔은 not_detected 로 닫는다)
                 log(f"WARN amr hand_camera disabled reason={type(error).__name__}: {error}")
@@ -2487,13 +2526,20 @@ def run(args):
                 return True
             return ros_refill_holding() or (cell is not None and cell.held is not None)
 
+        ticks = {"n": 0}
+
         def step_world():
             """One update. While something is held by teleport, step physics only, move the held object to the
             gripper's new pose, then render: otherwise the rendered frame shows the canister where gravity and the
             finger contacts left it during the step, one update behind the gripper (재범 실습1 P1: the lifted
-            canister swung back and forth — our reading, not confirmed)."""
+            canister swung back and forth — our reading, not confirmed).
+
+            `--render-every N` 이면 N 틱마다만 그린다. 물리(`world.step`)와 잡은 것 따라 옮기기는 **매 틱**
+            한다 — 그리기만 건너뛴다. 안 그리는 틱에는 Kit 갱신도 OmniGraph 도 돌지 않는다."""
+            ticks["n"] += 1
+            draw = ticks["n"] % args.render_every == 0
             if not something_held():
-                world.step(render=True)
+                world.step(render=draw)
                 return
             world.step(render=False, update_fabric=True)
             if arm is not None and arm.get("demo"):
@@ -2501,8 +2547,9 @@ def run(args):
             ros_refill_follow()
             if cell is not None:
                 cell.follow()
-            trace.mark("world.render(after_follow)")
-            world.render()
+            if draw:
+                trace.mark("world.render(after_follow)")
+                world.render()
 
         def ros_refill_holding():
             ros_refill = arm.get("ros_refill") if arm is not None else None
@@ -2837,6 +2884,11 @@ def run(args):
                     waited += 1
                     ready = arm is None or arm["articulation"].get_joint_positions() is not None
                     ready = ready and (cell is None or cell.robot.get_joint_positions() is not None)
+                    # 합본 AMR(베이스 3축 + UR5)도 같은 핸들을 잃는다. 9/24 회차37(aca8840): 이 줄이 없어 M0609 만
+                    # 살아나고 /amr_1/joint_states·odom 이 STOP 의 sim 시각에서 멈췄다("Physics Simulation View is
+                    # not created yet in order to use apply_action" 118,579줄). 리셋(do_reset_steps)도 핸들을 다시
+                    # 만들지 않는다 — amr.reset() 이 같은 경고로 끝난다.
+                    ready = ready and (amr is None or amr.articulation.get_joint_positions() is not None)
                     if ready:
                         recovered = True
                         break
@@ -2844,6 +2896,8 @@ def run(args):
                         arm["articulation"].initialize()
                     if cell is not None:
                         cell.robot.initialize()
+                    if amr is not None:
+                        amr.articulation.initialize()
                 if not recovered:
                     log("physics_view not recovered after 120 updates; exiting with code 3")
                     exit_code = 3
@@ -2865,6 +2919,12 @@ def run(args):
                     cell.suck(False, None)
                     state["carried"] = []
                     state["ur5"] = {"seq": None, "slot": 0}
+                if amr_suction is not None:
+                    amr_suction.suck(False, None, reason="timeline_stop", now=sim_now())
+                    state["carried"] = []
+                if amr is not None:
+                    # STOP 은 몸체를 USD 에 작성된 자세로 돌린다. 3축과 남은 속도 명령을 출발 자세·0 으로 맞춘다.
+                    amr.reset()
                 log(f"physics_view recovered updates={waited} timeline_subscriptions={len(timeline_subscriptions)}")
                 continue
             demo_now = arm.get("demo") if arm is not None else None

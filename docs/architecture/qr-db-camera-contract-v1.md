@@ -84,7 +84,7 @@ QR 이미지는 **DB 시드**의 ID 로 만든다. 봉투는 지금처럼 `order
 string container_id      # QR 내용 cn-NNNN
 string robot_id          # m0609
 string cell_id           # 스테이지 선반 칸(기록용)
-uint32 epoch             # 팔이 본 마지막 RESET_DONE 의 epoch
+uint32 epoch             # 팔이 본 마지막 RESET_DONE 의 epoch. 0 = 아직 못 봄(현재 epoch 로 받는다)
 ---
 bool allowed
 string reason            # ok, expired, recalled, unknown_id, bad_format, stale_epoch
