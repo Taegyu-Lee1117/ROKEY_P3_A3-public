@@ -27,7 +27,7 @@ def main(argv=None):
     if args.zones:
         sys.stdout.write(hn.zones_yaml_text(hn.zones_doc(poses)))
         return
-    pairs, clear, missing = hn.routes(hn.with_boxes(grid, hn.room_tables().values()), poses)
+    pairs, clear, missing = hn.routes(grid, poses)
     if args.routes:
         if missing:
             sys.exit(f"경로를 못 이은 쌍: {missing}")

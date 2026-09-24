@@ -18,8 +18,8 @@ PLATE_COLOR = (0.97, 0.97, 0.97)
 def plates(zones, cabinet_sizes, bed_patients, stations=()):
     """[{bed, tag_id, center(판 중심), top(판 윗면 z)}]. 환자가 없거나 둘 이상인 침상은 뺀다.
 
-    `stations` 의 테이블(station_b·table_c*)은 환자와 상관없이 `st-<zone>` 판이다(재범 9/25: 테이블에는 스테이션
-    표가 붙는다 — 참값 센서 truth_sensors.tag_for_zone 과 같은 규칙).
+    `stations` 의 테이블(station_b·station_c·station_d)은 환자와 상관없이 `st-<zone>` 판이다
+    (재범 9/25: 테이블에는 스테이션 표가 붙는다 — 참값 센서 truth_sensors.tag_for_zone 과 같은 규칙).
 
     zones: `hospital_zones.zones_from_yaml` 의 {이름: (x, y, z, yaw)}. cabinet z 는 협탁 윗면이다.
     cabinet_sizes: {`<침상>/cabinet`: (x 폭, y 폭)}(월드 축). bed_patients: {침상: {환자 ID}}.

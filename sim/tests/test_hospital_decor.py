@@ -94,9 +94,9 @@ class Plan(unittest.TestCase):
         cls.bays = [s for s in cls.plan["strips"] if s[0].startswith("bay_")]
 
     def test_nothing_is_dropped_by_accident(self):
-        """빠지는 것이 없다 — C 테이블(table_c1·c2) zone 이 zones.hospital.yaml 에 들어와 초록 선·칸도 선다."""
+        """빠지는 것이 없다 — C 테이블(station_c·c2) zone 이 zones.hospital.yaml 에 들어와 초록 선·칸도 선다."""
         self.assertEqual([], self.plan["skipped"])
-        self.assertEqual([s[0] for s in self.lines], ["ward_b", "bed_d1", "bed_d5", "table_c1", "table_c2"])
+        self.assertEqual([s[0] for s in self.lines], ["ward_b", "bed_d1", "bed_d5", "station_c", "station_d"])
         zone_labels = [label for label in self.plan["labels"] if label[0] != "legend"]
         self.assertEqual(len(zone_labels), len(D.BAY_LABELS))  # 진 칸도 글자는 남긴다
 
@@ -209,27 +209,30 @@ class Plan(unittest.TestCase):
 
 
 class RoomTables(unittest.TestCase):
-    """C 테이블 zone 이 생기면(작업 중) 선·칸·글자가 초록으로 선다. 여기서는 가짜 zone·경로로 본다."""
+    """재범 9/25 오버헤드 컷: C 초록 칸·유도선이 병동 입구 복도 협탁 옆 **정차 자세**에.
 
-    def test_room_zones_draw_green_once_they_exist(self):
+    B 파랑 칸도 station_b 정차 자세에 있다."""
+
+    def test_bays_and_line_ends_sit_on_the_real_stop_poses(self):
         zones = dict(hospital_zones.zones_from_yaml(ZONES))
         routes = D.parse_routes_text(ROUTES.read_text(encoding="utf-8"))
-        via = next(r for r in routes if r["from"] == "load" and r["to"] == "bed_a1")["waypoints"]
-        zones["table_c1"] = (24.0, 6.9, 0.0, 0.0)
-        zones["table_c2"] = (25.5, 1.3, 0.0, 0.0)
-        routes += [{"from": "load", "to": "table_c1", "waypoints": via},
-                   {"from": "load", "to": "table_c2", "waypoints": via}]
         atlas = json.loads((ATLAS_DIR / "labels.json").read_text(encoding="utf-8"))["uv"]
         plan = D.plan(routes, zones, hn.load_map(), hn.BODY_LENGTH, hn.BODY_WIDTH, atlas)
-        self.assertFalse([what for what, _why in plan["skipped"] if "table_c" in what])
-        colours = {name: color for name, _p, _c, _i, color in plan["strips"]}
-        self.assertEqual(colours["table_c1"], D.GREEN)
-        self.assertEqual(colours["table_c2"], D.GREEN)
-        merged = dict(plan["merged"])
-        for zone in ("table_c1", "table_c2"):
-            self.assertTrue(colours.get(f"bay_{zone}") == D.GREEN or zone in merged, zone)
-        texts = {zone: text for zone, text, _q, _uv in plan["labels"]}
-        self.assertEqual((texts["table_c1"], texts["table_c2"]), ("C1", "C2"))
+        strips = {name: (points, color) for name, points, _c, _i, color in plan["strips"]}
+        for zone, line, colour in (("station_b", "ward_b", D.BLUE), ("station_c", "station_c", D.GREEN),
+                                   ("station_d", "station_d", D.GREEN)):
+            x, y = zones[zone][:2]
+            ring, ring_colour = strips[f"bay_{zone}"]
+            cx = sum(p[0] for p in ring[:4]) / 4
+            cy = sum(p[1] for p in ring[:4]) / 4
+            self.assertAlmostEqual(x, cx, places=3, msg=zone)
+            self.assertAlmostEqual(y, cy, places=3, msg=zone)
+            self.assertEqual(colour, ring_colour, zone)
+            points, line_colour = strips[line]
+            end = points[-1]
+            # 선 다섯은 0.06 m 씩 나란히 띄운다(LINE_OFFSETS) — 끝은 정차 중심에서 그 오프셋 + 반폭 안, 곧 칸 안이다.
+            self.assertLess(math.hypot(end[0] - x, end[1] - y), 0.2, f"{line} 끝 {end[:2]} ↔ {zone} ({x}, {y})")
+            self.assertEqual(colour, line_colour, line)
 
 
 class TableTints(unittest.TestCase):
@@ -417,3 +420,18 @@ class RoutesText(unittest.TestCase):
         with self.assertRaises(ValueError):
             D.parse_routes_text("routes:\n  - something else\n")
 
+
+class TableTintPaths(unittest.TestCase):
+    """회차74(50b8769): 앵커의 씬 경로(/World/…)를 그대로 찾아 `table_tints painted=2 missing=11` 이었다."""
+
+    def test_every_tint_prim_is_moved_under_the_base_scene_root(self):
+        from p3sim import base_scene, hospital_nav
+
+        tints = D.table_tints(hospital_nav.load_anchors()["bedside_tables"],
+                              [t["prim"] for t in hospital_nav.room_tables().values()])
+        self.assertEqual(13, len(tints))          # B 1 + C 2 + D 10
+        for prim, _color in tints:
+            moved = base_scene.scene_prim_path(prim)
+            self.assertTrue(moved.startswith(f"{base_scene.BASE_ROOT}/Scene/Environment/hospital/"), moved)
+        self.assertEqual("/Elsewhere/X", base_scene.scene_prim_path("/Elsewhere/X"))     # 기본 프림 밖은 그대로
+        self.assertEqual("/WorldX/Y", base_scene.scene_prim_path("/WorldX/Y"))           # 접두사만 같은 이름도 그대로

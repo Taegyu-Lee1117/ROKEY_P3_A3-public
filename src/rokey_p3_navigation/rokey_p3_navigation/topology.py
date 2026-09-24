@@ -3,8 +3,7 @@
 계약 v1 3절 "경유 zone 과 경로 토폴로지(F3, 제안)"를 따른다.
 
 - 토폴로지 파일은 좌표가 없다. zone id 만 참조하고, 절대 좌표는 `zones.yaml` 한 곳에 있다.
-- 종단은 `load`, `dock_N`, `bed_xN`, `station_x`, `table_xN` 다(`table_xN` 은 병실 테이블, 재범 9/25).
-  `door_*`·`cp_*`·`room_*` 은 경유 전용이다.
+- 종단은 `load`, `dock_N`, `bed_xN`, `station_x` 다. `door_*`·`cp_*`·`room_*` 은 경유 전용이다.
   경로의 중간에 종단 zone 이 오지 않는다. 종단 zone 은 경로의 시작이나 끝에만 온다.
 - 계층의 짝은 id 로 정한다: `room_a1` ↔ `door_a1`, `ward_a` ↔ `cp_a`·`station_a`.
   파일에 다시 적지 않는다. `<zone>/cabinet`·`<zone>/tag` 도 zone id 에서 만든다.
@@ -28,7 +27,7 @@ from rokey_p3_navigation.passage import PASSABLE, UNKNOWN, check_passage
 
 SCHEMA_VERSION = 1
 #: 경로의 끝이 될 수 있는 zone.
-_TERMINAL = re.compile(r'^(load|dock_[1-9][0-9]*|bed_[a-z][0-9]+|station_[a-z]|table_[a-z][0-9]+)$')
+_TERMINAL = re.compile(r'^(load|dock_[1-9][0-9]*|bed_[a-z][0-9]+|station_[a-z])$')
 #: 문 폭 판정의 yaw. 첫 버전은 문 법선에 맞춰 곧게 지난다고 본다(비스듬한 통과는 다루지 않는다).
 PASSAGE_YAW = 0.0
 

@@ -589,41 +589,6 @@ def decor_routes_path(zones_file):
     return zones.with_name(zones.name.replace("zones", "routes", 1))
 
 
-def build_room_tables(stage, zones, log):
-    """병실 C1·C2 테이블을 세운다(재범 9/25, 작전 결정 (나) — 씬 USD 에 방 안 테이블이 없다). 반환 세운 수.
-
-    station_b 테이블과 같은 자산·scale·yaw 180 이다. 강체 없이 충돌체만 둔다(움직이지 않는 가구). 자산 안 메시에
-    CollisionAPI 가 없으면 붙인다 — 라이다(렌더 메시)와 접촉 로그 둘 다에 보인다. zones 에 그 테이블 zone 이
-    없으면 세우지 않는다(정차 자세가 없는 테이블은 길만 막는다).
-    """
-    from pxr import Gf, Usd, UsdGeom, UsdPhysics
-
-    from p3sim import hospital_nav
-
-    built = 0
-    for zone, table in hospital_nav.room_tables().items():
-        if zone not in zones:
-            log(f"room_table {zone} skipped: zones 에 없다")
-            continue
-        prim = stage.DefinePrim(table["prim"], "Xform")
-        prim.GetReferences().AddReference(hospital_nav.SIDE_TABLE_ASSET)
-        xform = UsdGeom.Xformable(prim)
-        xform.ClearXformOpOrder()
-        cx, cy = table["centre"]
-        xform.AddTranslateOp().Set(Gf.Vec3d(cx, cy, 0.0))
-        xform.AddOrientOp().Set(Gf.Quatf(0.0, Gf.Vec3f(0.0, 0.0, 1.0)))     # yaw 180(station_b 와 같다)
-        xform.AddScaleOp().Set(Gf.Vec3f(*hospital_nav.SIDE_TABLE_SCALE))
-        added = 0
-        for child in Usd.PrimRange(prim):
-            if child.IsA(UsdGeom.Mesh) and not child.HasAPI(UsdPhysics.CollisionAPI):
-                UsdPhysics.CollisionAPI.Apply(child)
-                added += 1
-        built += 1
-        log(f"room_table {zone} room={table['room']} prim={table['prim']} centre=({cx:.3f}, {cy:.3f}) "
-            f"top_z={hospital_nav.SIDE_TABLE_TOP:.3f} colliders_added={added} (실행 중 세움, USD 불변)")
-    return built
-
-
 def build_hospital_decor(stage, args, layout, log):
     """병원 바닥 표시를 세운다(`p3sim/hospital_decor.py`). 반환 (띠 수, 글자 수)."""
     from p3sim import hospital_decor, hospital_nav
@@ -638,9 +603,12 @@ def build_hospital_decor(stage, args, layout, log):
                                 hospital_nav.BODY_LENGTH, hospital_nav.BODY_WIDTH, atlas["uv"])
     built = hospital_decor.build(stage, f"{STAGE_ROOT}/HospitalDecor", decor,
                                  DECOR_ATLAS.with_name(atlas["image"]), log)
-    # 테이블 윗면 색(재범 9/25): B 파랑·C 초록·D 노랑. 시각 재질만. C 테이블은 build_room_tables 가 먼저 세운다.
+    # 테이블 윗면 색(재범 9/25): B 파랑·C 초록·D 노랑. 시각 재질만. 앵커·hospital_nav 의 prim 경로는 씬 파일 기준
+    # (/World/…)이고, 스테이지는 씬을 base_scene.BASE_ROOT/Scene 아래에 붙인다 — 그 경로로 옮겨 찾는다
+    # (회차74 50b8769: 옮기지 않아 `table_tints painted=2 missing=11`).
     tints = hospital_decor.table_tints(hospital_nav.load_anchors()["bedside_tables"],
-                                          [t["prim"] for t in hospital_nav.room_tables().values()])
+                                       [t["prim"] for t in hospital_nav.room_tables().values()])
+    tints = [(base_scene.scene_prim_path(prim), color) for prim, color in tints]
     hospital_decor.build_table_tints(stage, f"{STAGE_ROOT}/HospitalDecor", tints, log)
     charging_atlas = json.loads(CHARGING_ATLAS.read_text(encoding="utf-8"))
     items, skipped = hospital_decor.charging_plan(layout["zones"], charging_atlas["uv"],
@@ -1278,12 +1246,6 @@ def run(args):
                                              Path(args.qr_dir).expanduser(), log)
                     except Exception as error:
                         log(f"WARN patient_plates disabled reason={type(error).__name__}: {error}")
-                if layout.get("hospital") and layout.get("zones"):
-                    # 병실 테이블(C1·C2)은 배송 목적지라 데코와 따로 늘 세운다. 실패하면 C 배송만 못 한다.
-                    try:
-                        build_room_tables(stage, layout["zones"], log)
-                    except Exception as error:
-                        log(f"WARN room_tables disabled reason={type(error).__name__}: {error}")
                 if getattr(args, "hospital_decor", False) and layout.get("hospital") and layout.get("zones"):
                     # 바닥 표시(재범 9/24 "병원 데코", 최적화 예산). 시각 소품만이고 바닥 1.5 mm 안이라
                     # 라이다가 못 본다. 실패해도 한 바퀴는 돈다.

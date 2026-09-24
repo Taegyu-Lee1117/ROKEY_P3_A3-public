@@ -9,12 +9,12 @@ ZONES = {'zones': {
     'bed_b3': {'kind': 'bed', 'room': 'C2'},
     'station_a': {'kind': 'station'},
     'station_b': {'kind': 'station'},
-    'table_c1': {'kind': 'station', 'room': 'C1'},
-    'table_c2': {'kind': 'station', 'room': 'C2'},
+    'station_c': {'kind': 'station', 'room': 'C1'},
+    'station_d': {'kind': 'station', 'room': 'C2'},
     'load': {'kind': 'load'},
 }}
 BEDS = {'2001': 'bed_a1', '2005': 'bed_b1', '2006': 'bed_b2', '2007': 'bed_b3',
-        '2011': 'station_b', '2012': 'table_c1', '2013': 'table_c2'}
+        '2011': 'station_b', '2012': 'station_c', '2013': 'station_d'}
 C2_BATCH = [{'order_id': f'ord-000{n}', 'patient_id': f'200{n}', 'item_id': 'drug-amox'} for n in (5, 6, 7)]
 
 
@@ -71,29 +71,29 @@ def deliver_at_one_stop(machine, tag_id, count):
 
 def test_zone_maps_reads_rooms_tables_and_station_zones():
     maps = fsm.zone_maps(ZONES)
-    assert maps['room_tables'] == {'C1': 'table_c1', 'C2': 'table_c2'}
+    assert maps['room_tables'] == {'C1': 'station_c', 'C2': 'station_d'}
     assert maps['zone_rooms']['bed_b2'] == 'C2'
-    assert maps['station_zones'] == {'station_a', 'station_b', 'table_c1', 'table_c2'}
+    assert maps['station_zones'] == {'station_a', 'station_b', 'station_c', 'station_d'}
     assert fsm.zone_maps(None) == {'zone_rooms': {}, 'room_tables': {}, 'station_zones': frozenset()}
 
 
 def test_room_batch_goes_to_the_room_table_once_with_all_three_pouches():
     machine = make()
     run = load(machine, request(fsm.MODE_BATCH_ROOM, C2_BATCH, 'bed_b1'))
-    assert machine.stops() == (fsm.Stop('table_c2', 'station', 'st-table_c2', ('ord-0005', 'ord-0006', 'ord-0007')),)
-    run += deliver_at_one_stop(machine, 'st-table_c2', 3)
+    assert machine.stops() == (fsm.Stop('station_d', 'station', 'st-station_d', ('ord-0005', 'ord-0006', 'ord-0007')),)
+    run += deliver_at_one_stop(machine, 'st-station_d', 3)
     assert events(run).count('ARRIVED') == 1
     assert events(run).count('AUTH_OK') == 1
     assert events(run).count('CABINET_LOCKED') == 3
-    assert goals(run, fsm.GO_TO_ZONE) == [{'zone_id': z} for z in ('load', 'table_c2', 'dock_1')]
-    assert goals(run, fsm.SCAN_TAG) == [{'kind': 'station', 'zone_id': 'table_c2'}]
-    assert [g['zone_id'] for g in goals(run, fsm.PICK_POUCH) if g['source'] == 'DECK'] == ['table_c2'] * 3
+    assert goals(run, fsm.GO_TO_ZONE) == [{'zone_id': z} for z in ('load', 'station_d', 'dock_1')]
+    assert goals(run, fsm.SCAN_TAG) == [{'kind': 'station', 'zone_id': 'station_d'}]
+    assert [g['zone_id'] for g in goals(run, fsm.PICK_POUCH) if g['source'] == 'DECK'] == ['station_d'] * 3
     assert set(machine.order_states().values()) == {'DELIVERED'}
     assert fsm.Finish(True) in run
 
 
 def test_room_batch_without_a_table_still_stops_at_every_bed():
-    no_tables = {'zones': {k: v for k, v in ZONES['zones'].items() if not k.startswith('table_')}}
+    no_tables = {'zones': {k: v for k, v in ZONES['zones'].items() if k not in ('station_c', 'station_d')}}
     machine = make(no_tables)
     machine.request(request(fsm.MODE_BATCH_ROOM, C2_BATCH, 'bed_b1'))
     assert [s.zone_id for s in machine.stops()] == ['bed_b1', 'bed_b2', 'bed_b3']
@@ -116,7 +116,7 @@ def test_room_batch_across_two_rooms_is_refused_when_tables_exist():
 
 def test_single_orders_to_station_zones_authenticate_with_the_station_tag():
     """station_b 1인 주문(ord-0011)은 pt-2011 이 아니라 st-station_b 로 인증한다. 침상은 그대로 pt-."""
-    for patient, zone in (('2011', 'station_b'), ('2012', 'table_c1'), ('2013', 'table_c2')):
+    for patient, zone in (('2011', 'station_b'), ('2012', 'station_c'), ('2013', 'station_d')):
         machine = make()
         run = load(machine, single('ord-0099', patient))
         assert machine.stops() == (fsm.Stop(zone, 'station', f'st-{zone}', ('ord-0099',)),)

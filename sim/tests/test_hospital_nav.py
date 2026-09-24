@@ -42,8 +42,7 @@ class HospitalNavFiles(unittest.TestCase):
         cls.anchors = hn.load_anchors()
         cls.poses = hn.zone_poses(cls.grid, cls.anchors)
         cls.doc = hn.zones_doc(cls.poses)
-        # 병실 테이블은 실행 중에 세운다 — 지도에 없으니 생성기처럼 막은 지도로 경로를 만든다.
-        cls.route_grid = hn.with_boxes(cls.grid, hn.room_tables().values())
+        cls.route_grid = cls.grid      # 병실 테이블(병동 입구 복도 협탁)은 씬 실물이라 지도에 이미 있다
         cls.pairs, cls.clear, cls.missing = hn.routes(cls.route_grid, cls.poses)
 
     def test_sources_are_the_committed_scene(self):
@@ -130,7 +129,6 @@ class HospitalNavFiles(unittest.TestCase):
         """9/24 병원 10건: bed_a3 접근점은 칸 중심 거리로 0.673 m 였지만 D3 협탁 상자까지 0.594 m 였고, 돌다 닿았다."""
         boxes = {f"bed {k}": v for k, v in self.anchors["beds"].items()}
         boxes.update({f"bedside {k}": v for k, v in self.anchors["bedside_tables"].items()})
-        boxes.update({f"room table {k}": v for k, v in hn.room_tables().items()})
         for name, _, (x, y) in self._approaches():
             self.assertGreaterEqual(hn.edge_clearance(self.route_grid, x, y), hn.TURN_RADIUS + 0.02, name)
             for what, box in boxes.items():
@@ -174,36 +172,31 @@ class HospitalNavFiles(unittest.TestCase):
         for key, wps in pairs.items():
             self.assertEqual(wps, self.pairs[key], key)
 
-    def test_room_tables_stand_in_their_room_off_every_other_route(self):
-        """C1·C2 병실 테이블(재범 9/25): 방 안(문 벽 x 20.8 동쪽), 지도상 빈 바닥, station_b 와 같은 놓는 기하,
-        그리고 테이블 zone 이 안 낀 쌍의 경로에서 PATH_RADIUS 넘게 떨어진다(테이블이 다른 배송을 막지 않는다)."""
+    def test_room_tables_are_the_ward_entrance_corridor_tables(self):
+        """재범 9/25(오버헤드 컷의 원): C1·C2 = 병동 입구 위·아래 복도 협탁. 씬 실물이라 지도에서 막혀 있고, 바로 서쪽
+        복도는 비었다. 놓는 기하는 station_b 와 같다(놓는 점이 몸체 왼쪽, 밑동↔놓는 점 0.70 m)."""
         tables = hn.room_tables()
+        self.assertEqual({"station_c": "C1", "station_d": "C2"}, {z: t["room"] for z, t in tables.items()})
         for zone, table in tables.items():
             lo, hi = table["min"], table["max"]
             door = self.anchors["doors"][table["room"]]
-            self.assertGreater(lo[0], door["max"][0])
-            for i in range(11):
-                for j in range(11):
+            self.assertLess(hi[0], door["min"][0])                          # 문 벽 서쪽(복도)
+            self.assertLess(abs((lo[1] + hi[1]) / 2 - door["center"][1]), 2.5)  # 그 병실 입구 옆
+            for i in range(1, 10):
+                for j in range(1, 10):
                     x = lo[0] + (hi[0] - lo[0]) * i / 10
                     y = lo[1] + (hi[1] - lo[1]) * j / 10
-                    self.assertFalse(self.grid.is_blocked(x, y), f"{zone} 테이블 자리 ({x:.2f}, {y:.2f}) 가 막혀 있다")
+                    self.assertTrue(self.grid.is_blocked(x, y), f"{zone} 협탁 ({x:.2f}, {y:.2f}) 가 지도에 없다")
             e = self.poses[zone]
+            x, y, yaw = e["pose"]
             self.assertAlmostEqual(self.poses["station_b"]["reach"], e["reach"], places=3)
+            self.assertLess(x + hn.BODY_WIDTH / 2, lo[0])                 # 협탁 서쪽 복도에 선다
+            ax, ay = hn._rot(yaw, hn.ARM_X, 0.0)
+            lx, ly = hn._rot(-yaw, e["cabinet"][0] - (x + ax), e["cabinet"][1] - (y + ay))
+            self.assertGreater(ly, abs(lx))                                  # 놓는 점이 몸체 왼쪽
             self.assertEqual("station", self.doc["zones"][zone]["kind"])
             self.assertEqual(table["room"], self.doc["zones"][zone]["room"])
             self.assertAlmostEqual(hn.SIDE_TABLE_TOP, e["cabinet"][2], places=3)
-            for (a, b), wps in self.pairs.items():
-                if zone in (a, b) or a in tables or b in tables:
-                    continue
-                pts = [self.poses[a]["pose"][:2], *wps, self.poses[b]["pose"][:2]]
-                for p, q in zip(pts[:-1], pts[1:], strict=True):
-                    n = max(1, int(math.hypot(q[0] - p[0], q[1] - p[1]) / 0.05))
-                    for k in range(n + 1):
-                        x = p[0] + (q[0] - p[0]) * k / n
-                        y = p[1] + (q[1] - p[1]) * k / n
-                        dx = max(lo[0] - x, 0.0, x - hi[0])
-                        dy = max(lo[1] - y, 0.0, y - hi[1])
-                        self.assertGreater(math.hypot(dx, dy), hn.PATH_RADIUS, f"{a}→{b} 가 {zone} 테이블에 붙는다")
 
     def test_route_legs_keep_half_width(self):
         for (a, b), wps in self.pairs.items():

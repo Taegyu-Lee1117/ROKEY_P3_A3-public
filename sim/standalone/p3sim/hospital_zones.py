@@ -116,7 +116,7 @@ def pharmacy_frames_from_yaml(text_or_path):
 
 
 def station_tables(text_or_path):
-    """놓는 테이블이 있는 스테이션 zone 이름들(kind station + cabinet) — station_b·table_c1·table_c2.
+    """놓는 테이블이 있는 스테이션 zone 이름들(kind station + cabinet) — station_b·station_c·station_d.
 
     재범 규칙(9/25 03:3x): 병동 → B, 병실 → C 테이블. 테이블에는 스테이션 인식표(`st-<zone>`)가 붙는다.
     보관함이 없는 station_a(간호사실 데스크 앞)는 빠진다.

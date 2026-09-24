@@ -41,7 +41,7 @@ def patient_ids(text):
     return {f"pt-{match.group(1)}" for match in PATIENT_LINE.finditer(text)}
 
 
-TABLE_LINE = re.compile(r"\bbed:\s*['\"]?((?:station_[a-z]|table_[a-z][0-9]+))\b")
+TABLE_LINE = re.compile(r"\bbed:\s*['\"]?(station_[a-z])\b")
 
 
 def station_ids(text):

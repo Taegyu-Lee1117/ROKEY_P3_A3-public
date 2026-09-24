@@ -106,7 +106,7 @@ def test_zones_lists_every_zone_with_pose_and_labels():
     ids = [z["zone_id"] for z in body["zones"]]
     assert ids == ["bed_a1", "bed_a2", "bed_a3", "bed_a4", "bed_b1", "bed_b2", "bed_b3", "bed_b4",
                    "bed_b5", "bed_b6", "dock_1", "dock_2", "dock_3", "dock_4", "load", "station_a", "station_b",
-                   "table_c1", "table_c2"]
+                   "station_c", "station_d"]
     by_id = {z["zone_id"]: z for z in body["zones"]}
     assert by_id["dock_1"] == {"zone_id": "dock_1", "kind": "dock", "x": -7.402, "y": 4.784, "yaw": -1.571,
                                "group": None, "group_label": None, "ward": None, "ward_label": None,

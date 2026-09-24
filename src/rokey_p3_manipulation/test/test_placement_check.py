@@ -70,12 +70,12 @@ def test_stop_slots_spread_pouches_on_one_table_and_keep_a_retry_in_its_slot():
     """재범 9/25: 병실 묶음 3 봉투가 C 테이블 하나에 겹치지 않게 놓인다. 침상(정거장당 1)은 늘 가운데다."""
     slots = placement.StopSlots()
     assert slots.index_for('deck_slot_0', 'ord-0005', deck=True) == 0
-    got = [slots.index_for('table_c2/cabinet', order, deck=False) for order in ('ord-0005', 'ord-0006', 'ord-0007')]
+    got = [slots.index_for('station_d/cabinet', order, deck=False) for order in ('ord-0005', 'ord-0006', 'ord-0007')]
     assert got == [0, 1, 2]
-    assert slots.index_for('table_c2/cabinet', 'ord-0006', deck=False) == 1        # 재시도는 같은 칸
+    assert slots.index_for('station_d/cabinet', 'ord-0006', deck=False) == 1        # 재시도는 같은 칸
     offsets = [placement.stop_slot_offset(i) for i in got]
     assert offsets == [0.0, placement.STOP_SLOT_SPACING, -placement.STOP_SLOT_SPACING]
     assert min(abs(a - b) for a in offsets for b in offsets if a != b) >= 0.15 - 1e-9   # 봉투 긴 변 0.10 + 틈 0.05
     assert slots.index_for('bed_a1/cabinet', 'ord-0001', deck=False) == 0         # 다른 정거장은 새로 센다
     slots.index_for('deck_slot_1', 'ord-0002', deck=True)
-    assert slots.index_for('table_c2/cabinet', 'ord-0013', deck=False) == 0       # 새 트립
+    assert slots.index_for('station_d/cabinet', 'ord-0013', deck=False) == 0       # 새 트립

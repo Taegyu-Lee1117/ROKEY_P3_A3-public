@@ -24,13 +24,13 @@ class Plates(unittest.TestCase):
         cls.plates = patient_plates.plates(cls.zones, cls.sizes, cls.patients, cls.stations)
 
     def test_every_bed_gets_its_patient_plate(self):
-        # 침상 10 + 테이블 셋(station_b·table_c1·table_c2, 풀에 ord-0011–0013). 테이블은 st-<zone> 판이다.
+        # 침상 10 + 테이블 셋(station_b·station_c·station_d, 풀에 ord-0011–0013). 테이블은 st-<zone> 판이다.
         self.assertEqual(len(self.plates), 13)
         by_bed = {p["bed"]: p["tag_id"] for p in self.plates}
         self.assertEqual(by_bed["bed_a1"], "pt-2001")
         self.assertEqual(by_bed["bed_b6"], "pt-2010")
-        self.assertEqual((by_bed["station_b"], by_bed["table_c1"], by_bed["table_c2"]),
-                         ("st-station_b", "st-table_c1", "st-table_c2"))
+        self.assertEqual((by_bed["station_b"], by_bed["station_c"], by_bed["station_d"]),
+                         ("st-station_b", "st-station_c", "st-station_d"))
 
     def test_plate_lies_on_the_table_top_away_from_the_robot_and_the_pouch_spot(self):
         for plate in self.plates:
@@ -58,7 +58,7 @@ class Plates(unittest.TestCase):
         ids = make_qr_textures.patient_ids(POOL.read_text())
         self.assertEqual(len(ids), 13)
         self.assertIn("pt-2001", ids)
-        self.assertEqual({"st-station_b", "st-table_c1", "st-table_c2"},
+        self.assertEqual({"st-station_b", "st-station_c", "st-station_d"},
                          make_qr_textures.station_ids(POOL.read_text()))
 
 

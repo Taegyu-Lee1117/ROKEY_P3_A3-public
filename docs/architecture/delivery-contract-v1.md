@@ -568,32 +568,34 @@ zone id 규칙은 `rokey_p3_navigation/zones.py` 의 정규식이다: `pharm`, `
 
 #### 병원 배송 목적지 B·C·D (재범 규칙 9/25 03:3x, #576)
 
-주문 종류가 놓는 곳을 정한다. **병동 주문 → B, 병실 주문 → C(그 방 테이블), 병상 주문 → D.** 코드는 이 표대로다
+주문 종류가 놓는 곳을 정한다. **병동 주문 → B, 병실 주문 → C(그 병실 입구 복도 협탁), 병상 주문 → D.**
+B·C 는 재범이 오버헤드 컷에 원으로 찍은 씬의 실물 협탁 셋이다(9/25 03:5x). 코드는 이 표대로다
 (`trip_fsm._build_stops`, `truth_sensors.tag_for_zone`, `hospital_nav`). 같은 색을 바닥 유도선·정차 칸·글자 판·
 테이블 윗면에 쓴다(시각 재질만, 물리·기하 불변). 로비 바닥에 범례 판 "B 병동 / C 병실 / D 병상" 이 있다.
 
 | 목적지 | zone id | 정차 자세 (x, y, yaw) | 놓는 점 (x, y, z) | 인식표 | 색 | 근거 |
 | --- | --- | --- | --- | --- | --- | --- |
 | B 간호스테이션 테이블 | `station_b` | (9.584, 4.660, 180°) | (9.934, 3.958, 0.587) | `st-station_b` | 파랑 | 테이블 `SM_SideTable_02a4_01`(씬). 재범 9/24, 983aef0 |
-| C1 병실 테이블 | `table_c1` | (24.150, 4.543, 180°) | (24.5, 3.841, 0.568) | `st-table_c1` | 초록 | 스테이지가 실행 중에 세운 테이블(씬에 없음, 작전 결정 9/25). 재범 9/25 |
-| C2 병실 테이블 | `table_c2` | (24.150, −2.687, 180°) | (24.5, −3.389, 0.568) | `st-table_c2` | 초록 | 같다 |
+| C1 병동 입구 위쪽 복도 협탁 | `station_c` (room C1) | (19.228, 5.522, −90°) | (19.930, 5.872, 0.568) | `st-station_c` | 초록 | 협탁 `SM_SideTable_02a4`(씬 over, translate (20.141, 5.872)). 재범 9/25 |
+| C2 병동 입구 아래쪽 복도 협탁 | `station_d` (room C2) | (19.238, −2.411, −90°) | (19.939, −2.061, 0.568) | `st-station_d` | 초록 | 협탁 `SM_SideTable_02a4_02`(씬 def, translate (20.151, −2.061)). 재범 9/25 |
 | D 침상 협탁 D1–D10 | `bed_a1`–`bed_a4`, `bed_b1`–`bed_b6` | `zones.hospital.yaml` | 협탁 윗면 | `pt-<환자 ID>` | 노랑 | 9/23 확정(PDF P3_Map) |
 
-- 인식표는 7절 규칙 그대로 `st-<스테이션 zone id>`·`pt-<환자 ID>` 다. 작전 카드의 "st-C1" 은 `st-table_c1` 이다.
+- 인식표는 7절 규칙 그대로 `st-<스테이션 zone id>`·`pt-<환자 ID>` 다. 작전 카드의 "st-C1"·"st-C2" 는 `st-station_c`·
+  `st-station_d` 다. zone id 가 `station_[a-z]` 한 글자 꼴인 것은 웹·주행 정규식을 바꾸지 않으려고다(회차74 50b8769 에서
+  `table_c1` 이 웹 `bad_destination` 으로 거부됐다). 병실은 zone 의 `room` 칸(C1·C2)이 정한다.
   **테이블에는 스테이션 표가 붙는다.** 테이블 zone 으로 가는 정거장은 주문 종류와 상관없이 `st-<zone>` 으로 인증한다
   (station_b 1인 주문 ord-0011 도 9/25 부터 `pt-2011` 이 아니라 `st-station_b`).
-- 두 테이블 모두 놓는 점이 몸체 왼쪽이고 팔 밑동↔놓는 점 0.70 m 다(병상과 같은 상대 기하). C 테이블 자리와 크기는
-  [스테이지 인자](stage-arguments.md) 1절에 있다.
+- 세 테이블 모두 놓는 점이 몸체 왼쪽이고 팔 밑동↔놓는 점 0.70 m 다(병상과 같은 상대 기하). C 협탁은 긴 변이 y 라
+  `<zone>/cabinet` yaw 가 90° 다 — 한 정거장에 봉투 여럿이면 긴 변을 따라 0/+0.15/−0.15 m 로 비켜 놓는다.
+  prim·상자는 [스테이지 인자](stage-arguments.md) 1절에 있다.
 
 | 주문 종류(`mode`) | 목적지 | 정거장 |
 | --- | --- | --- |
-| 1인 `0`·긴급 `1` | 주문의 `bed`(주문 풀). 침상이면 D, `station_b`·`table_c*` 이면 그 테이블 | 하나 |
+| 1인 `0`·긴급 `1` | 주문의 `bed`(주문 풀). 침상이면 D, `station_b`·`station_c`·`station_d` 이면 그 테이블 | 하나 |
 | 병실 묶음 `2` | 주문들 침상의 병실(zone `room`)에 테이블 zone 이 있으면 **그 테이블 하나**(n 봉투를 한 테이블에). 없으면 침상마다(옛 동작, 빈월드) | 하나 또는 침상 수 |
 | 병동 묶음 `3` | `destination_id`(병원은 `station_b`) | 하나 |
 
 - zones 에 테이블이 있는데 병실 묶음 주문이 두 병실에 걸치면 거부한다(웹은 `mixed_rooms` 로 먼저 막는다).
-- 병실 테이블 zone 은 `table_xN` 이다. `room_*` 은 아래 F3 가 경유 전용으로 잡아 두었고 fleet 이 `GoToZone` 목적지로
-  받지 않는다(`topology.is_terminal`). 그래서 `table_[a-z][0-9]+` 를 zone 정규식·종단 정규식·주문 풀 `bed` 정규식에 더했다.
 
 #### 경유 zone 과 경로 토폴로지 (F3: 병동 주행·인계, 제안)
 
@@ -606,7 +608,7 @@ zone id 규칙은 `rokey_p3_navigation/zones.py` 의 정규식이다: `pharm`, `
 | --- | --- |
 | 새 zone id | `door_xN`(병실 문 접근점, `room_a1` ↔ `door_a1`), `cp_x`(병동 checkpoint, `ward_a` ↔ `cp_a`) |
 | 경유 전용 | `door_*`·`cp_*`·`room_*`. `GoToZone` 목적지·주문 목적지가 되지 않는다 |
-| 종단 | `load`, `dock_N`, `bed_xN`, `station_x`, `table_xN`(병실 테이블, 9/25) |
+| 종단 | `load`, `dock_N`, `bed_xN`, `station_x` |
 | 영향 | 바뀌는 것은 `zones.py` 정규식과 토폴로지 검증기다. 주문 풀·orchestrator·스텁 태그·perception 은 바뀌지 않는다 |
 | 토폴로지 파일 | `hospital_topology.yaml` 하나. 위치는 `zones.yaml` 옆(`rokey_p3_description/config/`)을 제안한다. 두 번째 토폴로지 파일을 만들지 않는다 |
 | 좌표 | 토폴로지 파일은 좌표를 담지 않고 zone id 만 참조한다. 절대 좌표의 자리는 `zones.yaml` 하나다 |
