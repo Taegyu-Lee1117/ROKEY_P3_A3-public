@@ -48,9 +48,11 @@ def test_hospital_destinations_are_grouped_by_room_with_labels(tmp_path):
         ("bed_b4", "C2", "D8"), ("bed_b5", "C2", "D9"), ("bed_b6", "C2", "D10")]
     assert {(r["group"], r["group_label"]) for r in beds} == {("C1", "C1 병실"), ("C2", "C2 병실")}
     assert {(r["ward"], r["ward_label"]) for r in beds} == {("W1", "1병동")}
-    station = rows[-1]
-    assert station["destination_id"] == "station_a"
-    assert (station["group"], station["group_label"], station["label"]) == (None, None, None)
+    # 간호스테이션 둘: station_a(데스크 면, 병동 묶음), station_b(B 테이블 배송, 재범 9/24).
+    stations = [r for r in rows if r["kind"] == "station"]
+    assert [r["destination_id"] for r in stations] == ["station_a", "station_b"]
+    for station in stations:
+        assert (station["group"], station["group_label"], station["label"]) == (None, None, None)
 
 
 def test_the_room_comes_from_the_file_not_from_the_id_letter(tmp_path):
