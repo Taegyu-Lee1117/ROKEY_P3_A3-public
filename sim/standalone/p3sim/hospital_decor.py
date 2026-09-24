@@ -370,3 +370,119 @@ def build(stage, root, decor, atlas_image, log=print):
         f"meshes=2 materials=2 atlas={atlas_image} "
         f"lift_mm={LIFT_LINES[0] * 1000:.1f}-{LIFT_LABEL * 1000:.1f} visual_only=true")
     return len(decor["strips"]), len(decor["labels"])
+
+
+# ---- 도크 충전 스테이션 표시(재범 채택 9/24) -------------------------------------------------------------------
+#
+# 도크 넷(A1–A4)에 "충전 스테이션" 을 보인다. 둘이다.
+# - **표지판**: 정차 자리 뒤(차체 −x 쪽) 보조 테이블 위에 기둥 하나와 0.5 m 판(⚡ + A1…A4). 판은 차체가 보는 쪽을
+#   향한다. 도크 뒤에는 벽이 없다 — 보조 테이블(윗면 0.366 m, y 4.76–5.18)과 컨베이어 끝이 있고 벽은 그 너머
+#   (y ≥ 6.46)다(앵커 `outlets`, 지도). 그래서 벽이 아니라 테이블 위에 세운다.
+# - **바닥 ⚡**: 정차 칸 가운데. floor_top 뷰에서는 표지판이 옆으로 누워 안 보이므로.
+# 바닥에만 둔다는 원칙(머리말)의 예외는 기둥·판뿐이다. 기둥은 보조 테이블 바로 위(0.37 m 부터)라 라이다에 찍혀도
+# 이미 장애물인 테이블 자리 안이고, 판은 0.85 m 위라 스캔 띠(0.1–0.6 m) 밖이다. 물리 없음.
+# 메시 하나·재질 하나·텍스처 한 장(`sim/assets/decor/charging.png`, 6 칸).
+
+#: (도크 zone, 표지 글자). 앵커 `outlets` 의 A1–A4 와 같은 x 다.
+CHARGING_DOCKS = (("dock_1", "A1"), ("dock_2", "A2"), ("dock_3", "A3"), ("dock_4", "A4"))
+#: 아틀라스 칸 순서(`make_charging_atlas.py`). 표지 넷, 바닥 ⚡, 기둥 단색.
+CHARGING_CELLS = ("A1", "A2", "A3", "A4", "floor", "post")
+#: 표지판 한 변(m), 중심 높이(m), 정차 중심에서 뒤로 떨어진 거리(m, 보조 테이블 위 y 4.80).
+SIGN_SIZE = 0.50
+SIGN_CENTRE_Z = 1.10
+SIGN_BACK = 0.63
+#: 기둥 폭(m)과 밑(m, 보조 테이블 윗면 0.366 바로 위). 기둥은 판 면에서 뒤로 `POST_BEHIND` 물러 둔다(깜빡임 방지).
+POST_WIDTH = 0.05
+POST_BOTTOM = 0.37
+POST_BEHIND = 0.005
+#: 바닥 ⚡ 한 변(m)과 들어 올림(칸 1.3 mm·글자 1.4 mm 사이).
+FLOOR_MARK_SIZE = 0.40
+LIFT_MARK = 0.00135
+
+
+def _vertical_quad(centre, normal_xy, width, bottom, top):
+    """세운 판 네 점. 앞(법선 쪽)에서 보면 반시계 — 왼아래, 오른아래, 오른위, 왼위(st (0,0)…(0,1))."""
+    nx, ny = normal_xy
+    rx, ry = -ny, nx                         # 오른쪽 = 위(+z) × 법선
+    cx, cy = centre
+    half = width / 2.0
+    return [(cx - rx * half, cy - ry * half, bottom), (cx + rx * half, cy + ry * half, bottom),
+            (cx + rx * half, cy + ry * half, top), (cx - rx * half, cy - ry * half, top)]
+
+
+def charging_plan(zones, uv):
+    """[(이름, 네 점, (u0, v0, u1, v1))] 과 [(무엇, 까닭)]. 순수 함수다."""
+    items, skipped = [], []
+    for zone, text in CHARGING_DOCKS:
+        if zone not in zones:
+            skipped.append((f"charging:{zone}", "zones 에 없다"))
+            continue
+        x, y, _z, yaw = zones[zone]
+        forward = (math.cos(yaw), math.sin(yaw))
+        sign_xy = (x - forward[0] * SIGN_BACK, y - forward[1] * SIGN_BACK)
+        post_xy = (sign_xy[0] - forward[0] * POST_BEHIND, sign_xy[1] - forward[1] * POST_BEHIND)
+        if in_keep_out(*sign_xy) or in_keep_out(x, y):
+            skipped.append((f"charging:{zone}", "조제실 워크셀 안이다"))
+            continue
+        half = SIGN_SIZE / 2.0
+        items.append((f"sign_{zone}", _vertical_quad(sign_xy, forward, SIGN_SIZE, SIGN_CENTRE_Z - half,
+                                                     SIGN_CENTRE_Z + half), tuple(uv[text])))
+        items.append((f"post_{zone}", _vertical_quad(post_xy, forward, POST_WIDTH, POST_BOTTOM,
+                                                     SIGN_CENTRE_Z - half), tuple(uv["post"])))
+        m = FLOOR_MARK_SIZE / 2.0
+        items.append((f"floor_{zone}", [(x - m, y - m, LIFT_MARK), (x + m, y - m, LIFT_MARK),
+                                        (x + m, y + m, LIFT_MARK), (x - m, y + m, LIFT_MARK)],
+                      tuple(uv["floor"])))
+    return items, skipped
+
+
+def build_charging(stage, root, items, skipped, image, log=print):
+    """충전 표시 메시 하나(아틀라스). 물리 API 없음. 반환은 세운 판 수."""
+    from pxr import Gf, Sdf, UsdGeom, UsdShade, Vt
+
+    UsdGeom.Xform.Define(stage, root)
+    if items:
+        vertices, counts, indices, st, normals = [], [], [], [], []
+        for _name, quad, (u0, v0, u1, v1) in items:
+            base = len(vertices)
+            vertices += quad
+            counts.append(4)
+            indices += [base, base + 1, base + 2, base + 3]
+            st += [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+            a, b, c = quad[0], quad[1], quad[2]
+            e1 = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+            e2 = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
+            n = (e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0])
+            length = math.sqrt(sum(v * v for v in n)) or 1.0
+            normals += [tuple(v / length for v in n)] * 4
+        mesh = UsdGeom.Mesh.Define(stage, f"{root}/ChargingMarks")
+        mesh.CreatePointsAttr(Vt.Vec3fArray([Gf.Vec3f(*p) for p in vertices]))
+        mesh.CreateFaceVertexCountsAttr(counts)
+        mesh.CreateFaceVertexIndicesAttr(indices)
+        mesh.CreateNormalsAttr(Vt.Vec3fArray([Gf.Vec3f(*n) for n in normals]))
+        mesh.SetNormalsInterpolation(UsdGeom.Tokens.vertex)
+        mesh.CreateDoubleSidedAttr(False)
+        primvar = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray,
+                                                           UsdGeom.Tokens.vertex)
+        primvar.Set(Vt.Vec2fArray([Gf.Vec2f(*uv) for uv in st]))
+        material = UsdShade.Material.Define(stage, f"{root}/Looks/Charging")
+        shader = UsdShade.Shader.Define(stage, f"{root}/Looks/Charging/Surface")
+        shader.CreateIdAttr("UsdPreviewSurface")
+        shader.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.6)
+        reader = UsdShade.Shader.Define(stage, f"{root}/Looks/Charging/St")
+        reader.CreateIdAttr("UsdPrimvarReader_float2")
+        reader.CreateInput("varname", Sdf.ValueTypeNames.Token).Set("st")
+        texture = UsdShade.Shader.Define(stage, f"{root}/Looks/Charging/Atlas")
+        texture.CreateIdAttr("UsdUVTexture")
+        texture.CreateInput("file", Sdf.ValueTypeNames.Asset).Set(str(image))
+        texture.CreateInput("st", Sdf.ValueTypeNames.Float2).ConnectToSource(reader.ConnectableAPI(), "result")
+        texture.CreateOutput("rgb", Sdf.ValueTypeNames.Float3)
+        shader.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).ConnectToSource(
+            texture.ConnectableAPI(), "rgb")
+        material.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), "surface")
+        UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(material)
+    for what, why in skipped:
+        log(f"WARN hospital_decor skipped {what}: {why}")
+    log(f"hospital_decor charging quads={len(items)} docks={[z for z, _t in CHARGING_DOCKS]} "
+        f"sign={SIGN_SIZE} m @ z {SIGN_CENTRE_Z} back {SIGN_BACK} m atlas={image} visual_only=true")
+    return len(items)

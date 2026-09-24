@@ -337,6 +337,11 @@ def build_parser():
                         help="합본 AMR 을 N 대 세운다(1-4, 부하 측정용). 첫 대만 주문·Nav2 를 받고 나머지는 "
                              "센서만 켠 채 도크에서 서 있는다. 2..N 은 zones 의 dock_2..dock_4 다. "
                              "다중 배송 로직은 없다(재범 9/23)")
+    parser.add_argument("--traffic-dummies", type=int, default=0, metavar="N",
+                        help="병원 로비·복도를 도는 가짜 AMR N 대(0-2, 기본 0, 병원 preset 에서도 끔; 재범 9/24 부가 "
+                             "장면). 합본 모양·노란 단색·위에 DUMMY. 주행 스택 없이 고정 루프 0.5 m/s, 진짜 AMR 이 "
+                             "1.5 m 안이면 선다. 충돌 상자는 /Amr 밖이라 기존 접촉 로그에 잡힌다. "
+                             "--amr --amr-combined 와 병원 zones 가 있어야 한다(p3sim/traffic_dummies.py)")
     parser.add_argument("--amr-start", type=float, nargs=2, default=None, metavar=("X", "Y"),
                         help="AMR 출발 자리(m, map). 기본값은 빈월드의 dock_1 이다")
     parser.add_argument("--no-room", action="store_true", help="belt only: skip shelf, dispenser, rail tracks, wall")
@@ -551,6 +556,8 @@ def build_parser():
 
 
 DECOR_ATLAS = Path(__file__).resolve().parents[1] / "assets" / "decor" / "labels.json"
+#: 도크 충전 스테이션 표시 아틀라스(재범 채택 9/24). 데코와 같이 켜고 끈다(--no-hospital-decor).
+CHARGING_ATLAS = DECOR_ATLAS.with_name("charging.json")
 
 
 def decor_routes_path(zones_file):
@@ -571,8 +578,13 @@ def build_hospital_decor(stage, args, layout, log):
     atlas = json.loads(DECOR_ATLAS.read_text(encoding="utf-8"))
     decor = hospital_decor.plan(routes, layout["zones"], hospital_nav.load_map(),
                                 hospital_nav.BODY_LENGTH, hospital_nav.BODY_WIDTH, atlas["uv"])
-    return hospital_decor.build(stage, f"{STAGE_ROOT}/HospitalDecor", decor,
-                                DECOR_ATLAS.with_name(atlas["image"]), log)
+    built = hospital_decor.build(stage, f"{STAGE_ROOT}/HospitalDecor", decor,
+                                 DECOR_ATLAS.with_name(atlas["image"]), log)
+    charging_atlas = json.loads(CHARGING_ATLAS.read_text(encoding="utf-8"))
+    items, skipped = hospital_decor.charging_plan(layout["zones"], charging_atlas["uv"])
+    hospital_decor.build_charging(stage, f"{STAGE_ROOT}/HospitalDecor/Charging", items, skipped,
+                                  CHARGING_ATLAS.with_name(charging_atlas["image"]), log)
+    return built
 
 
 def render_hz(args):
@@ -791,6 +803,11 @@ def validate(args):
         problems.append("--canister-qr-dir needs --catalog and scene v2 (the catalog maps shelf cells to cn- ids)")
     if getattr(args, "m0609_hand_camera", False) and not args.robot_usd:
         problems.append("--m0609-hand-camera needs --robot-usd (the camera follows the M0609 link_6)")
+    if getattr(args, "traffic_dummies", 0):
+        if not (0 <= args.traffic_dummies <= 2):
+            problems.append(f"--traffic-dummies 는 0-2 다: {args.traffic_dummies}")
+        if not (args.amr and args.amr_combined):
+            problems.append("--traffic-dummies 는 --amr --amr-combined 와 같이 준다(더미가 합본 모양이다)")
     if getattr(args, "amr_count", 1) != 1 and not (args.amr and args.amr_combined):
         problems.append("--amr-count 는 --amr --amr-combined 와 같이 준다(합본 AMR 을 여러 대 세우는 것이다)")
     if getattr(args, "amr_count", 1) < 1 or getattr(args, "amr_count", 1) > len(amrlib.EXTRA_DOCK_NAMES) + 1:
@@ -1282,6 +1299,21 @@ def run(args):
             except Exception as error:  # 여벌이 없어도 한 바퀴는 돈다 — 부하 측정만 못 한다
                 log(f"WARN amr extras disabled reason={type(error).__name__}: {error}")
 
+        traffic = None
+        if getattr(args, "traffic_dummies", 0) and args.amr and args.amr_combined:
+            # 가짜 AMR(재범 9/24 부가 장면). 소품이라 실패해도 한 바퀴는 돈다.
+            try:
+                with common.step(log, "build_traffic_dummies"):
+                    from p3sim import hospital_nav as hnav
+                    from p3sim import traffic_dummies
+
+                    traffic = traffic_dummies.Dummies(
+                        stage, f"{STAGE_ROOT}/Traffic", args.traffic_dummies, args.amr_combined,
+                        hnav.BODY_LENGTH, hnav.BODY_WIDTH, DECOR_ATLAS.with_name("dummy_label.png"), log)
+            except Exception as error:
+                log(f"WARN traffic dummies disabled reason={type(error).__name__}: {error}")
+                traffic = None
+
         arm = None
         if args.robot_usd:
             with common.step(log, "build_rail_and_mount_robot"):
@@ -1508,6 +1540,32 @@ def run(args):
         for _ in range(10):
             world.step(render=True)
         chase_follow = None
+        traffic_state = {"last": None, "extras": None}
+
+        def traffic_tick(now_s):
+            """가짜 AMR 을 한 틱 옮긴다. 진짜 AMR 자리는 amr_1 몸체 + 여벌 합본의 base_link(서 있든 가든)."""
+            if traffic_state["extras"] is None:
+                from isaacsim.core.prims import SingleXFormPrim
+                from pxr import Usd
+
+                extras = []
+                for index in range(2, getattr(args, "amr_count", 1) + 1):
+                    root = stage.GetPrimAtPath(f"{AMR_ROOT}{index}")
+                    link = next((p for p in Usd.PrimRange(root) if p.GetName() == "base_link"), None) \
+                        if root.IsValid() else None
+                    if link is not None:
+                        extras.append(SingleXFormPrim(prim_path=str(link.GetPath()), name=f"traffic_real_{index}"))
+                traffic_state["extras"] = extras
+            real = []
+            if amr is not None:
+                base = amr.base_world_pose()
+                real.append(None if base is None else base[:2])
+            for prim in traffic_state["extras"]:
+                position, _quat = prim.get_world_pose()
+                real.append((float(position[0]), float(position[1])))
+            dt = 0.0 if traffic_state["last"] is None else max(0.0, now_s - traffic_state["last"])
+            traffic_state["last"] = now_s
+            traffic.update(dt, real)
         log_surface("after_reset")
         if args.view != "none":  # after reset so nothing moves the camera back; the user can orbit freely after
             hospital_viewport = hospital_full(args)
@@ -3185,6 +3243,8 @@ def run(args):
                 next_amr_states = common.next_publish_time(next_amr_states, now, amrlib.COMMAND_HZ)
             if chase_follow is not None:
                 chase_follow()
+            if traffic is not None:
+                traffic_tick(sim_now())       # 시뮬 시간 — 0.5 m/s 는 sim 기준이다(`now` 는 벽시계)
             if args.gripper_command_seq and ros is not None and cell is not None and now >= next_gripper:
                 ros.publish(bridge.GRIPPER_STATE, bridge.encode(
                     bridge.GRIPPER_STATE, stamp=bridge.stamp(sim_now()),
