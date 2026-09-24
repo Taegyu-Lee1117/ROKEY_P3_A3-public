@@ -304,6 +304,89 @@ class Stale(unittest.TestCase):
         self.assertNotIn('kill', calls)
 
 
+class Tree(unittest.TestCase):
+    """트리 게이트(작전 9/24): 카드의 SHA·깨끗한 트리·트리 안 도구·요구한 도구/프로필. 임시 git 저장소로 본다."""
+
+    def setUp(self):
+        import argparse
+        import subprocess
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name) / 'repo'
+        (self.root / 'tools').mkdir(parents=True)
+        (self.root / 'tools' / 'boot_check.py').write_text('# copy\n', encoding='utf-8')
+        (self.root / 'tools' / 'hospital_orders.py').write_text(
+            'PROFILES = ("default", "beds-all", "station-b")\n', encoding='utf-8')
+        git = ['git', '-C', str(self.root), '-c', 'user.name=t', '-c', 'user.email=t@t']
+        subprocess.run([*git, 'init', '-q'], check=True)
+        subprocess.run([*git, 'add', '.'], check=True)
+        subprocess.run([*git, 'commit', '-qm', 'init'], check=True)
+        self.sha = subprocess.run([*git, 'rev-parse', 'HEAD'], capture_output=True, text=True,
+                                  check=True).stdout.strip()
+        self.ns = argparse.Namespace
+        self.saved_run = B.run
+
+        def run(cmd, timeout):
+            if cmd[0] == 'ps':
+                return True, 0, ''
+            return self.saved_run(cmd, timeout)
+        B.run = run
+
+    def tearDown(self):
+        B.run = self.saved_run
+        self.tmp.cleanup()
+
+    def args(self, **kw):
+        base = {'tree_sha': self.sha, 'tree_root': str(self.root), 'need': [],
+                'self_path': str(self.root / 'tools' / 'boot_check.py')}
+        base.update(kw)
+        return self.ns(**base)
+
+    def check(self, **kw):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            passed, detail = B.check_tree(self.args(**kw))
+        return passed, detail, out.getvalue()
+
+    def test_matching_clean_tree_passes_and_prints_the_line(self):
+        passed, detail, out = self.check(need=['tools/hospital_orders.py', 'profile:beds-all'])
+        self.assertTrue(passed, detail)
+        self.assertIn(f'[boot_check] tree={self.sha[:12]} clean=y tools=in-tree need=ok', out)
+
+    def test_other_sha_fails(self):
+        passed, detail, _ = self.check(tree_sha='0' * 40)
+        self.assertFalse(passed)
+        self.assertIn('≠ --tree-sha', detail)
+
+    def test_dirty_tree_fails(self):
+        (self.root / 'tools' / 'hospital_orders.py').write_text('# 고침\n', encoding='utf-8')
+        passed, detail, out = self.check()
+        self.assertFalse(passed)
+        self.assertIn('clean=n', out)
+        self.assertIn('깨끗하지 않다', detail)
+
+    def test_a_copied_boot_check_is_a_copy(self):
+        passed, detail, out = self.check(self_path=str(Path(self.tmp.name) / 'boot_check.py'))
+        self.assertFalse(passed)
+        self.assertIn('tools=copy', out)
+
+    def test_missing_file_or_profile_fails(self):
+        passed, detail, out = self.check(need=['tools/record_qa.py', 'profile:all-rooms'])
+        self.assertFalse(passed)
+        self.assertIn('need=missing:tools/record_qa.py,profile:all-rooms', out)
+
+    def test_no_tree_sha_only_reports(self):
+        passed, detail, out = self.check(tree_sha=None)
+        self.assertTrue(passed)
+        self.assertIn('게이트 꺼짐', detail)
+        self.assertIn('[boot_check] tree=', out)
+
+    def test_tree_cannot_be_skipped_and_sha_must_be_40_hex(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            B.main(['--skip', 'tree'])
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            B.main(['--tree-sha', 'abc123'])
+
+
 class Main(unittest.TestCase):
     def run_main(self, results, argv=()):
         saved = dict(B.RUNNERS)
