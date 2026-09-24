@@ -2,6 +2,7 @@
 
 - 작성: Claude Code / 비전·팔 / 비전(Opus-Mac)-P3A3/0919. 2026-09-21.
 - 상태: **제안. 결정 44 대기.** 구현 완료·승인 표시가 아니다. **Isaac L3 미실행.**
+- 인증 v0 = **참값 인증**(`scan_tag_source: sim`, `ScanTag`·`CabinetObservation`). 카메라 인증은 v1 옵션이다(재범 결정 9/24, #576). 결정 44(집을 칸 전달, 3절)와는 다른 결정이고, 44 는 그대로 대기다.
 - 기준: main `5584114`, [배송 계약 v1](delivery-contract-v1.md). 코드는 [PR #414](https://github.com/jaebeom/ROKEY_P3_A3/pull/414)(Draft).
 - 범위: **팔(UR5) 쪽 인터페이스만.** orchestrator 의 `Deliver` 상태 머신은 재범 소유라 여기서 정하지 않는다.
 
@@ -73,6 +74,8 @@ v0 은 YOLO·봉투 QR 을 뒤 카드로 미뤘다. 그러면 검출(`PouchDetec
 ---
 
 ## 4. 인증 v0 — `scan_tag` 서버는 **팔 노드**다
+
+**재범 결정 9/24(#576)**: 인증 v0 은 아래 `scan_tag_source: sim`(참값 인증)이다. 손 카메라 QR 판독 인증(`camera`)은 v1 옵션이다. 코드 기본값(`camera`)은 이 문서가 바꾸지 않는다 — 한 바퀴 조합은 `demo_v2.sh` 가 `P3_SIM_SENSORS=1` 일 때 `scan_tag_source:=sim` 을 준다.
 
 orchestrator 는 트립마다 `{namespace}/scan_tag`(`ScanTag` 액션)를 부르고, 결과가 OK 가 아니면
 `UNREADABLE` → `AUTH_FAIL` 이다. **그 액션의 서버가 UR5 `arm` 노드다.**
