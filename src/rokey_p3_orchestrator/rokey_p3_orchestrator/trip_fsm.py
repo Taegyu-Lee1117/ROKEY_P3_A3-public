@@ -848,6 +848,10 @@ class TripFsm:
             # 이 트립에서 이미 끝난 주문(픽 실패 ABORT 등)의 봉투가 벨트에 남았다. 치울 주체가 없어서
             # 기다려도 안 풀린다. 성공한 픽 직후에는 그 주문이 LOADED 라 여기에 걸리지 않는다.
             return self._belt_blocked()
+        if (belt is not None and belt.get('occupied') and belt.get('order_id') == order_id
+                and order_id == self._current_order and self._dispense_calls > 0):
+            # 우리가 부른 배출이 늦게 됐다. 응답은 시한 뒤에 와서 거부로 받았지만 봉투는 벨트에 있다.
+            return self._adopt_late_dispense(order_id)
         if belt is None or belt.get('occupied') or self._waiting_retry() or not self._drained():
             return None
         if self.config.observation_guard and self._dispense_guard_reason() is not None:
@@ -1000,6 +1004,22 @@ class TripFsm:
         if outcome == REJECTED:
             return self._goto_rejected(DISPATCHING)
         return self._give_up_all(('redock_' if self._redocking else 'goto_') + outcome)
+
+    def _adopt_late_dispense(self, order_id):
+        """거부로 받은 배출이 실제로는 됐다 — 벨트 관측(그 주문의 봉투)을 배출 증거로 받는다.
+
+        9/24 090a976 10건 ord-0007: isaac_adapter 가 Dispense 응답을 10 s 안에 못 받아 거부로 답했고, 스테이지의
+        응답은 3 s 늦게 와서 버려졌다. 봉투는 벨트 끝에 섰는데 FSM 은 미배출로 알고 "벨트에 봉투가 있다" 로
+        1405 s 기다리다 trip_limit 로 끝났다. 그 봉투를 치울 주체가 없어서 기다림이 풀리지 않는다.
+        받는 조건은 좁다: 이 트립에서 **방금 배출을 부른 그 주문**의 봉투일 때만이다.
+        """
+        self._dispense_calls = 0
+        self._retry_at = None
+        self._belt_deadline = self._now + self.config.belt_timeout_s
+        self._trip.orders[order_id].state = ORDER_DISPENSED
+        self._goto(WAIT_BELT)
+        return [Note(f'{order_id} 배출 응답은 거부(시한)였지만 그 봉투가 벨트에 있다. 배출된 것으로 받는다.'),
+                OrderState(order_id, ORDER_DISPENSED)]
 
     def _result_docked_load(self, outcome, detail):
         order_id = self._current_order

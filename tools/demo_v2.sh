@@ -123,7 +123,7 @@ if [[ $P3_WORLD == hospital ]]; then
   P3_AMR_START=${P3_AMR_START:--8.238 4.169}
   P3_BELT_TIMEOUT_S=${P3_BELT_TIMEOUT_S:-60}
   P3_AMR_COUNT=${P3_AMR_COUNT:-1}   # hospital 만. 합본 AMR 대수(1-4, 부하 측정용)
-  P3_DISPENSE_TIMEOUT_S=${P3_DISPENSE_TIMEOUT_S:-10}   # hospital 만. 어댑터가 Isaac Dispense 응답 시한(s, wall)
+  P3_DISPENSE_TIMEOUT_S=${P3_DISPENSE_TIMEOUT_S:-30}   # hospital 만. 어댑터가 Isaac Dispense 응답 시한(s, wall). 10 에서 9/24 not_ready 3회(ord-0009)
 fi
 P3_ORDER_POOL=${P3_ORDER_POOL:-$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.yaml}
 if [[ $P3_WORLD == emptyworld ]]; then

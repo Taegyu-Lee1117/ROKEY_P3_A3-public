@@ -1,0 +1,40 @@
+# 스테이지 인자·기본값 (병원 preset, 9/24)
+
+- 상태: 현황 기록. 계약을 바꾸지 않는다. 값이 바뀌면 이 표와 근거 회차를 같이 고친다
+- 대상: `sim/standalone/pharmacy_stage.py` 의 `--preset hospital`(병원 전 구간)과 그것을 띄우는 `tools/demo_v2.sh`
+- 이웃: Isaac 쪽 토픽 형식과 어댑터는 [ADR 0002](../adr/0002-isaac-json-topics-and-ros-adapter.md), 이름·QoS 는 [계약 v1](delivery-contract-v1.md)
+
+스테이지 인자는 계약의 이름이 아니다. 그러나 회차 결과를 바꾸는 값이라 **값·근거 회차·바꾸는 법**을 한곳에 적는다.
+근거 열은 실행 조합 SHA 와 #240 댓글 ID 다(main SHA 가 아니다). "고른 값"은 잰 값이 아니라는 뜻이다.
+
+## 1. 값
+
+| 인자 | 병원 값 | 인자 기본(preset 밖) | 근거 | 바꾸는 법 |
+| --- | --- | --- | --- | --- |
+| `--pouch-pool` | **12**(`HOSPITAL_POUCH_POOL`) | 8 | 배달한 봉투는 보관함에 남아 풀로 돌아오지 않는다. QR 라벨은 풀 크기만큼만 주문 id 를 돌려 붙인다(`pouch.pool_labels`). 풀 8 에서 ord-0009·0010 은 라벨 봉투가 없었고 `pool_exhausted` 로 거부됐다(50b658a · 5802751527). 12 = 병원 주문 풀 10 + 여벌 2. 12 뒤 `pool_exhausted` 0(b40e133 · 5804528593). #643 | 주문 풀이 늘면 같이 늘린다. 주차 줄(x −8.5, y 7.0 + 0.15 i)이 빈 자리인지 `sim/tests/test_hospital_full.py` 가 본다 |
+| `--seed` | `P3_V2_SEED`(기본 **7**) | 0 | 진열(`workcell_stock`)·봉투 스폰의 랜덤. 전에는 팔 `v2_seed` 에만 가고 스테이지는 0 에 고정이었다(회차38). seed 7 진열에서 빈 칸 4개가 seed 0 과 달랐고 5/5(68dd351 · 5802558111). #642 | `P3_V2_SEED=<n>`. 예전 진열은 `P3_STAGE_ARGS="--seed 0"`(뒤 값이 이긴다) |
+| `--render-every` | **2** | 1 | 아래 2절 | `P3_STAGE_ARGS="--render-every 1"`. 촬영처럼 화면이 중요하면 |
+| `rail_drive` | **[1e5, 1e4, 5e4]**(`VERIFIED_RAIL_DRIVE`) | [1e7, 1e5, 1e8] | 아래 2절. 병원 preset 이 정한다 | `--rail-drive a b c`. 밀림은 `rail_follow … worst_m` 줄(문턱 `--rail-follow-warn-m` 0.02 m, 판정선 아님) |
+| `--canister-contact-threshold-n` | **5.0** N | 5.0 | 0 이면 선반에 얹힌 약통 쌍이 매 스텝 보고돼 PhysX 재질 경고 419,292줄, rtf 0.32(9/23 병원 한 바퀴). 5 N 은 약통 무게 위·밀린 접촉 아래로 **고른 값**이다(396958e). 런카드 4절 | 인자로 준다. 낮추면 경고가 는다 |
+| 바닥 데코 | 없음 | — | 데코 인자는 main 에 없다. 채택 여부는 재범 결정 ⑤ 대기(#576). 후보 c35a056 은 회차25 에서 통과 | — |
+
+## 2. 성능 기본값의 근거
+
+**성능 기본값의 근거.** 병원 preset 은 `--render-every 2` 가 기본이다. 물리는 1/60 s 그대로 매 틱 돌리고, 그리기와 Kit 갱신(OmniGraph·ROS 발행 포함)만 두 틱에 한 번 한다. 같은 장비·같은 인자에서 render 만 바꾼 대조(master01 `5a10c79` 회차 11·12, #240 댓글 5796069792)에서 rtf 0.418 → 0.690, loop_hz 24.8 → 40.9 였다. 다섯 장면은 통과했고 TF·/clock 경고는 0 이었다. 물리 1/30 은 집기·레일 동역학의 전제를 깨서 쓰지 않는다(`--render-dt 1/30` 시험은 rtf 0.273 으로 기각). 레일 드라이브 기본은 `[1e5, 1e4, 5e4]`(VERIFIED_RAIL_DRIVE)다. 1e7 에서는 보충 중 0.6-0.8 s 루프 멈춤이 5 번 났고, 이 값에서 0 번, 보충 성공이었다(master02 `94f19fb`, #240 댓글 5795175482). 모듈 넣기 때 레일 밀림은 `rail_follow … worst_m` 줄로 본다. GPU 는 노트북 RTX 5080 이라 80 W 에 묶여 있다(`nvidia-smi -pl` not supported). 그래서 rtf 목표는 0.7 이다(작전 결정 9/24). 측정 순서와 기각한 것은 #587(docs/analysis/hospital-perf-0923.md)·#622, 10건 연속에서 30분 뒤 rtf 가 0.34-0.35 로 내려앉는 것은 #647 에 있다. 장비마다 기준이 달라(같은 설정에서 master01 0.69, master02 0.45-0.50) 비교는 같은 장비끼리만 한다.
+
+## 3. 화면·브라우저 변수 (`tools/demo_v2.sh`)
+
+스테이지 인자로 바뀌어 들어가거나 기동 모양만 바꾸는 변수다. 판정선에는 영향이 없다.
+
+| 변수 | 기본 | 뜻 |
+| --- | --- | --- |
+| `P3_SCREEN_SIZE` | `"2048 1152"`(master02 패널) | Isaac 은 `--window-half left --screen-size W H`(스테이지가 그 인자를 알 때만), 브라우저는 오른쪽 반 |
+| `P3_BROWSER` | 비움(안 띄움) | 예: `firefox`. **비우면 웹 창이 안 떠 `boot_check` 의 창 점검이 걸린다**([런카드 2절](../runbooks/hospital-full.md#2-한-바퀴)) |
+| `P3_BROWSER_WIDTH` / `P3_BROWSER_HEIGHT` | 화면의 W/2, H | firefox `-width/-height`. 창 위치는 스크립트가 못 정한다 |
+| `P3_HEADLESS` | 0 | 1 이면 스테이지 `--headless`, 창 인자·브라우저·주기 캡처를 끈다 |
+| `P3_STAGE_ARGS` | 비움 | 스테이지에 더 넘길 인자. **골든 회차에서는 비운다**(촬영 뷰 `--view` 만 예외, 런카드 3.2) |
+
+## 4. 한계
+
+- 5 N 접촉 문턱과 `--rail-follow-warn-m` 은 고른 값이다. 잰 값으로 바꾸지 않았다.
+- rtf 는 장비마다 절대값이 다르다. 이 문서의 rtf 는 그 장비·그 회차의 값이다.
