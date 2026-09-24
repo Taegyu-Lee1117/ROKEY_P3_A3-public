@@ -21,8 +21,8 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 접수 | `REQUEST_ACCEPTED`(detail JSON: mode·목적지·주문), `trip.*` | 스텝퍼 `적재 위치로 이동`, 타임라인, 트립 칸 모드·목적지·주문 | 배너 `요청 접수`, 큐 `지금` | 보임 | — |
 | 2a | M0609 보충 — 시작·끝 | `REFILL_REQUESTED`·`REFILL_DONE`, `dispenser.paused`·`refilling`·`refilling_item_ids` | 조제기 칸 `PAUSED`·`보충 중`, 보충 흐름 띠(정지·보충 중·재개), 타임라인 | 간호사 띠(보충 중·재개 대기), 촬영 `보충` 칸(이 트립 약만, §1.7) | 보임 | — |
-| 2b | 보충 — round·module | `REFILL_DONE.refill.kind`(cylinder·module)·`target`(round·module) | 조제기 칸 "마지막 보충" 줄(원통형 → 원형 수납통 등), 타임라인 요약 | 없음 | 보임(백엔드 필드 뒤) | 보충 **중** 대상은 `REFILL_REQUESTED` 에 없다 → 백엔드 `dispenser.refill_targets`(6f1af52). 보충 흐름 띠에 "drug-ibu → A · 원통형 → 원형 수납통" |
-| 2c | 보충 — 약통 QR 확인 | 26 이벤트·snapshot 어디에도 없다(`refill` 필드는 item·slot·kind·cell·target·seed·draw·clearance) | 조제기 칸 "약통 QR" 줄(판독·못 읽음·tag·나이) | 없음 | 보임(백엔드 필드 뒤) | 백엔드 `dispenser.container_read`(6f1af52). 약통 확인을 켠 기동에서만 온다. **허용·거부 판정: 없음**(토픽이 없다) |
+| 2b | 보충 — round·module | `REFILL_DONE.refill.kind`(cylinder·module)·`target`(round·module) | 조제기 칸 "마지막 보충" 줄(원통형 → 원형 수납통 등), 타임라인 요약 | 없음 | 보임(백엔드 필드 뒤) | 보충 **중** 대상은 `REFILL_REQUESTED` 에 없다. 백엔드 필드는 `dispenser.refill_targets`(6f1af52)다. 보충 흐름 띠에 "drug-ibu → A · 원통형 → 원형 수납통" |
+| 2c | 보충 — 약통 QR 확인 | 26 이벤트·snapshot 어디에도 없다(`refill` 필드는 item·slot·kind·cell·target·seed·draw·clearance) | 조제기 칸 "약통 QR" 줄(판독·못 읽음·tag·나이) | 없음 | 보임(백엔드 필드 뒤) | 백엔드 `dispenser.container_read`(6f1af52). 약통 확인을 켠 기동에서만 온다. **허용·거부 판정: 없음**. 토픽이 없다. |
 | 3 | 조제 배출 | `AMR_DOCKED_LOAD`, `DISPENSED`, `dispenser.slots[].count` | 스텝퍼 `배출`·`벨트 이송`, 슬롯 재고 수, 타임라인 | 촬영 `조제` | 보임 | — |
 | 4 | 벨트 끝 도착 | `POUCH_AT_END`, `belt.at_end`·`occupied`·`order_id` | 스텝퍼 `벨트 끝 픽`, 벨트 줄 `AT_END` | 촬영 `조제`(지금: 벨트 끝 픽) | 보임 | — |
 | 5a | AMR 집기 | `PICK_ATTEMPT`(재시도는 개수), `POUCH_PICKED` | 스텝퍼 `픽`, 타임라인에 시도마다 한 줄 | 촬영 `집기` | 부분 | 몇 번째 시도인지 한눈에 없다 → **프론트만으로 됨**(PICK_ATTEMPT 개수를 트립 칸에) |
