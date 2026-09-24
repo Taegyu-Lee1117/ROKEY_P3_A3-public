@@ -8,7 +8,10 @@
 - 정차 자세 몸체가 지도의 막힌 칸과 겹치지 않고, 경로 위 몸체 중심이 장애물에서 반폭 이상 떨어져 있다.
 - PDF(P3_Map, 9/22)의 기대 경로 셋이 있다: A4 → D4, A3 → C2 병실, A1 → B.
 
-지키지 않는 것(미실행): 병원 높이에서 팔 IK, Isaac 의 PhysX 충돌 기반 지도와의 대조, 주행 중 회전 스윕.
+- 접근점(각 zone 으로 드는 마지막 경유점)에서 제자리 회전 반경이 나오고(막힌 칸 가장자리·침상·협탁 상자 기준),
+  거기서 yaw 를 고정한 채 정차 자리로 옮기는 동안 몸체가 막힌 칸과 겹치지 않는다(9/24 10건 D3 협탁 접촉).
+
+지키지 않는 것(미실행): 병원 높이에서 팔 IK, Isaac 의 PhysX 충돌 기반 지도와의 대조, 접근점 밖(Nav2 구간) 회전 스윕.
 """
 import hashlib
 import math
@@ -93,6 +96,38 @@ class HospitalNavFiles(unittest.TestCase):
             ax, ay = hn._rot(yaw, hn.ARM_X, 0.0)
             lx, ly = hn._rot(-yaw, tx - (x + ax), ty - (y + ay))
             self.assertGreater(ly, abs(lx), f"{name}: 대상이 옆이 아니다 (밑동 로컬 {lx:.2f}, {ly:.2f})")
+
+    def _approaches(self):
+        for name, e in self.poses.items():
+            if e["pose"] is None:
+                continue
+            point = hn.approach_point(self.grid, e["pose"])
+            if point is not None:
+                yield name, e["pose"], point
+
+    def test_routes_end_at_the_approach_point(self):
+        for name, _, point in self._approaches():
+            for (a, b), wps in self.pairs.items():
+                if b == name and wps:
+                    self.assertEqual(tuple(wps[-1]), point, f"{a}→{b}")
+
+    def test_approach_points_leave_room_to_turn(self):
+        """9/24 병원 10건: bed_a3 접근점은 칸 중심 거리로 0.673 m 였지만 D3 협탁 상자까지 0.594 m 였고, 돌다 닿았다."""
+        boxes = {f"bed {k}": v for k, v in self.anchors["beds"].items()}
+        boxes.update({f"bedside {k}": v for k, v in self.anchors["bedside_tables"].items()})
+        for name, _, (x, y) in self._approaches():
+            self.assertGreaterEqual(hn.edge_clearance(self.grid, x, y), hn.TURN_RADIUS + 0.02, name)
+            for what, box in boxes.items():
+                dx = max(box["min"][0] - x, 0.0, x - box["max"][0])
+                dy = max(box["min"][1] - y, 0.0, y - box["max"][1])
+                self.assertGreaterEqual(math.hypot(dx, dy), hn.TURN_RADIUS, f"{name} 접근점 ({x}, {y}) ↔ {what}")
+
+    def test_slide_from_the_approach_point_is_free(self):
+        """추종기는 접근점에서 yaw 를 맞춘 뒤 그 yaw 그대로 정차 자리로 옮긴다(turn_first). 그 길의 몸체가 비어 있다."""
+        for name, (sx, sy, yaw), (x, y) in self._approaches():
+            for k in range(21):
+                px, py = x + (sx - x) * k / 20, y + (sy - y) * k / 20
+                self.assertTrue(hn.footprint_free(self.grid, px, py, yaw), f"{name} 옆걸음 ({px:.3f}, {py:.3f})")
 
     def test_route_legs_keep_half_width(self):
         for (a, b), wps in self.pairs.items():

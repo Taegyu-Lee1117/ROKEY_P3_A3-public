@@ -372,14 +372,16 @@ class FleetNode(Node):
             return self._finish(goal_handle, self._closed_outcome())
         if status != GoalStatus.STATUS_SUCCEEDED:
             if staging is not None and self._near(staging):
-                # 넘김 반경 안에서 Nav2 가 멈췄거나(abort) 우리가 거뒀다(cancel). 접근점을 거쳐 추종기로 간다.
+                # 넘김 반경 안에서 Nav2 가 멈췄거나(abort) 우리가 거뒀다(cancel). yaw 는 아직 안 맞았다 — 추종기가
+                # 접근점까지 yaw 를 그대로 두고 옮긴 뒤 거기서 돈다(9/24 10건: 옮기며 돌다 D3 협탁에 닿았다).
                 self.get_logger().info(
                     f'{self._here} → {zone.zone_id}: Nav2 가 접근점 ({staging[0]:.3f}, {staging[1]:.3f}) '
                     f'{self._handoff_radius:.2f} m 안에서 status {status} 로 끝났다. 접근점부터 추종기로 간다.')
                 return self._follow_waypoints(goal_handle, zone, path=(staging,))
             return self._finish(goal_handle, f'nav2_status_{status}')
         if staging is not None:
-            # 접근점에서 yaw 는 이미 맞췄다. 정차 자리까지는 곧장(waypoint 0개) 추종기로 붙는다.
+            # Nav2 가 접근점에서 yaw 를 goal 공차 안으로 맞췄다. 남은 차이는 추종기가 접근점에서 제자리로 맞추고
+            # 정차 자리까지는 곧장(waypoint 0개) 옆걸음으로 붙는다.
             self.get_logger().info(
                 f'{self._here} → {zone.zone_id}: Nav2 로 접근점 ({staging[0]:.3f}, {staging[1]:.3f}) 도착. '
                 '마지막 구간은 추종기로 간다.')
@@ -399,6 +401,9 @@ class FleetNode(Node):
 
         도착은 추종기의 공차 판정 + 기존 정지 판정(`stopped_hold_s`)이다. 취소·리셋·제한 시간은
         tick 이 세운 `_outcome` 으로 끝난다(Nav2 경로와 같다).
+
+        `path` 를 주면(nav2 final approach) 접근점에서 먼저 제자리로 yaw 를 맞추고 옆걸음으로 정차 자리에 든다
+        (`follow` 의 `turn_first`). 접근점은 회전 여유가 트인 자리다(`hospital_nav.approach_point`).
         """
         explicit = path is not None
         if not explicit:
@@ -413,6 +418,9 @@ class FleetNode(Node):
         index = 0
         settled_at = None
         turning_logged = False
+        turn_started = None   # turn_first: 접근점에서 제자리 회전을 시작한 sim 시각
+        slide_logged = False
+        arrive_yaw = min(zone.tol_yaw, self._follower.arrive_yaw)
         #: 가속 상한의 기준이 되는 직전 명령(world (vx, vy), wz). 목표마다 정지에서 시작한다.
         previous = ((0.0, 0.0), 0.0)
         self.get_logger().info(
@@ -429,7 +437,7 @@ class FleetNode(Node):
                 return self._finish(goal_handle, self._closed_outcome())
             pose = self._current_pose()
             command = follow(pose, path, index, goal, zone.tol_xy, zone.tol_yaw, self._follower,
-                             previous=previous, dt=self._follower_period)
+                             previous=previous, dt=self._follower_period, turn_first=explicit)
             index = command.index
             previous = (command.world, command.wz)
             if command.reason is not None:
@@ -437,6 +445,19 @@ class FleetNode(Node):
             if not self._publish_cmd_vel(
                     Twist(linear=Vector3(x=command.vx, y=command.vy), angular=Vector3(z=command.wz))):
                 return self._finish(goal_handle, 'canceled')
+            if explicit and pose is not None and index >= len(path) and not slide_logged:
+                # 접근점에서 도는 시간과 옆걸음 시작을 남긴다. 회전이 어디서 끝났는지가 이 exp 의 판정선이다.
+                distance, angle = pose_error(pose, goal)
+                if turn_started is None and angle > arrive_yaw:
+                    turn_started = self._sim_now()
+                    self.get_logger().info(
+                        f'{zone.zone_id} 접근점 ({pose[0]:.3f}, {pose[1]:.3f}) 에서 제자리로 yaw 를 맞춘다'
+                        f'({pose[2]:.3f} → {zone.yaw:.3f} rad).')
+                elif angle <= arrive_yaw:
+                    slide_logged = True
+                    took = 0.0 if turn_started is None else self._sim_now() - turn_started
+                    self.get_logger().info(
+                        f'{zone.zone_id} yaw 맞춤 끝({took:.1f} s sim). 정차 자리까지 {distance:.3f} m 옆걸음.')
             if (pose is not None and not command.arrived and index >= len(path)
                     and pose_error(pose, goal)[0] <= zone.tol_xy and not turning_logged):
                 # 마지막 구간: 자리는 잡았고 yaw 만 돈다. feedback 의 distance_remaining 이 0 근처에서
