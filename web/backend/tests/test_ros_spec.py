@@ -72,9 +72,9 @@ def test_no_topic_is_subscribed_twice():
 @pytest.mark.parametrize("sub", SUBSCRIPTIONS, ids=lambda s: s.topic)
 def test_every_row_is_well_formed(sub: Sub):
     assert sub.topic.startswith("/")
-    assert sub.qos in {"sensor_qos", "heartbeat_qos", "latched_qos"}
+    assert sub.qos in {"sensor_qos", "heartbeat_qos", "latched_qos", "reliable_qos"}
     assert sub.kind in {"clock", "event", "order", "dispenser", "belt", "signal",
-                        "cabinet", "log"}
+                        "cabinet", "log", "shelf", "tag_read"}
 
 
 # ── 받은 것이 상태에 들어가는가 ─────────────────────────────────────────

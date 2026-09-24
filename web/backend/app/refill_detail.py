@@ -100,3 +100,55 @@ def refill_summary(detail: str | None, stamp: float) -> dict[str, Any]:
     if fields is None:
         return {"stamp": stamp, "parsed": False, **dict.fromkeys(FIELDS)}
     return {"stamp": stamp, "parsed": True, **fields}
+
+
+#: 약통 종류 → 수납 종류. 팔의 장면 v2(`scene_v2.parse_inventory`)가 `targets.round` 를 cylinder 에,
+#: `targets.module` 을 module 에 붙이는 것과 같은 짝이다.
+TARGET_OF_KIND = {"cylinder": "round", "module": "module"}
+
+
+def parse_shelf_kinds(text: str | None) -> dict[str, str] | None:
+    """`/m0609/shelf/inventory`(장면 v2 JSON) → {item_id: 약통 종류}. v2 가 아니거나 깨졌으면 None.
+
+    `items` 표가 먼저이고, 표에 없는 약은 칸(`cells[].item`·`type`)에서 채운다 — 팔과 같은 순서다.
+    알려진 종류(`KINDS`)만 남긴다. 어떤 입력에도 예외를 던지지 않는다.
+    """
+    if not isinstance(text, str) or not text.strip():
+        return None
+    try:
+        raw = json.loads(text)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(raw, dict) or raw.get("scene") != "v2":
+        return None
+    kinds: dict[str, str] = {}
+    items = raw.get("items")
+    if isinstance(items, dict):
+        for item, kind in items.items():
+            if isinstance(item, str) and item and kind in KINDS:
+                kinds[item] = kind
+    cells = raw.get("cells")
+    for cell in cells if isinstance(cells, list) else ():
+        if not isinstance(cell, dict):
+            continue
+        item, kind = cell.get("item"), cell.get("type")
+        if isinstance(item, str) and item and item not in kinds and kind in KINDS:
+            kinds[item] = kind
+    return kinds
+
+
+def refill_target(item_id: str, slots: list[dict[str, Any]], kinds: dict[str, str]) -> dict[str, Any]:
+    """보충 중인 약 하나의 대상. `slots` 는 `DispenserStatus.slots`(dict), `kinds` 는 `parse_shelf_kinds` 결과.
+
+    슬롯은 그 약의 빈 슬롯 중 A 먼저다 — `refill_planner.target_slot` 과 같은 규칙이다(goal 은 밖에서 안 보인다).
+    모르면 None 이다.
+    """
+    empty = sorted(int(s.get("slot", 0)) for s in slots
+                   if s.get("item_id") == item_id and int(s.get("count", 0)) == 0)
+    kind = kinds.get(item_id)
+    return {
+        "item_id": item_id,
+        "slot_name": ("A" if empty[0] == 0 else "B") if empty else None,
+        "kind": kind,
+        "target": TARGET_OF_KIND.get(kind) if kind else None,
+    }

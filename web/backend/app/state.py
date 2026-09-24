@@ -30,7 +30,7 @@ from app.alarms import (
 )
 from app.film import stage_for
 from app.orchestrator_view import event_key, phase_for
-from app.refill_detail import parse_refill_detail, refill_summary
+from app.refill_detail import parse_refill_detail, parse_shelf_kinds, refill_summary, refill_target
 from app.request_detail import parse_request_detail
 
 #: 트립을 수행하는 로봇의 ID 모양. `Event.msg` 의 robot_id 주석은 `amr_1 .. amr_5, m0609, dispenser`.
@@ -39,6 +39,15 @@ AMR_ID_RE = re.compile(r"^amr_[0-9]+$")
 
 # 트립을 닫는 이벤트. 이게 오면 trip 을 null 로 돌린다.
 TRIP_CLOSING = {"DOCKED"}
+
+#: AMR 이 도크에 있다고 보는 이벤트(그 AMR 의 이 epoch 마지막 이벤트일 때).
+#: RESET_DONE 은 리셋이 AMR 을 도크 자세로 되돌린 뒤다(계약 6절 2·4). orchestrator 는 이것도
+#: 트립 로봇의 robot_id 로 낸다(`orchestrator_node._emit`).
+DOCKED_EVENTS = {"DOCKED", "RESET_DONE"}
+
+#: `TagRead` 의 약통 종류·판독 상태(메시지 상수).
+TAG_KIND_CONTAINER = 3
+TAG_STATUS_OK = 0
 
 
 def iso_or_none(dt: datetime | None) -> str | None:
@@ -88,6 +97,10 @@ class WorldState:
         self.robots: dict[str, dict[str, Any]] = {}
         self.clock_sim_s: float | None = None
         self.clock_wall: datetime | None = None
+        # 선반의 약 → 약통 종류(`/m0609/shelf/inventory`). 받은 적이 없으면 빈 표다.
+        self.shelf_kinds: dict[str, str] = {}
+        # M0609 손 카메라의 마지막 약통(cn-) 판독. 세대가 바뀌면 비운다.
+        self.container_read: dict[str, Any] | None = None
         # request_id -> REQUEST_ACCEPTED.detail 파싱 결과 (없으면 None).
         # **세대가 바뀌면 비운다.** detail 은 그 epoch 의 트립에만 쓰인다. 리셋이 20 s 마다
         # 도는 실물에서 안 비우면 실행 내내 자란다.
@@ -140,6 +153,7 @@ class WorldState:
             self.trip_open = False
             self.reset_begin_wall = wall
             self.reset_done_wall = None
+            self.container_read = None
         elif name == "RESET_DONE":
             self.reset_done_wall = wall
             # _reload_stores 가 도는 시점. 주문 풀과 request_id 표가 함께 되살아난다.
@@ -195,6 +209,23 @@ class WorldState:
         self.cabinet = {"order_id": order_id, "cabinet_id": cabinet_id,
                         "present": present, "wall": wall}
 
+    def note_shelf(self, text: str) -> None:
+        """`/m0609/shelf/inventory` 한 장. 읽을 수 없는 것이면 지난 표를 그대로 둔다."""
+        kinds = parse_shelf_kinds(text)
+        if kinds is not None:
+            self.shelf_kinds = kinds
+
+    def note_tag_read(self, read: dict[str, Any], wall: datetime) -> None:
+        """M0609 손 카메라 판독 한 건. 약통(cn-) 판독만 담는다 — 허용·거부 판정은 토픽에 없다."""
+        if int(read.get("kind", -1)) != TAG_KIND_CONTAINER:
+            return
+        self.container_read = {
+            "tag_id": read.get("tag_id") or "",
+            "status": "ok" if int(read.get("status", -1)) == TAG_STATUS_OK else "unreadable",
+            "stamp": float(read.get("stamp", 0.0)),
+            "wall": wall,
+        }
+
     def note_signal(self, key: str, value: bool, wall: datetime) -> None:
         self.signals[key] = {"value": bool(value), "wall": wall}
 
@@ -212,7 +243,21 @@ class WorldState:
         self.robots[robot_id] = {"x": float(pose["x"]), "y": float(pose["y"]), "yaw": float(pose["yaw"]),
                                  "stamp": stamp, "wall": wall, "source": source, "static": static}
 
-    def _robots(self, now: datetime) -> list[dict[str, Any]]:
+    def _docked(self, robot_id: str, epoch_events: list[dict[str, Any]]) -> bool | None:
+        """이 AMR 이 도크에 있는가. 이 epoch 에서 그 AMR 의 **마지막** 이벤트로 본다.
+
+        `DOCKED`·`RESET_DONE` 이면 True, 다른 이벤트(다음 트립의 `REQUEST_ACCEPTED` 등)면 False,
+        그 AMR 의 이벤트가 없으면 None(모름). `DOCKED` 없이 끝난 트립(복귀 실패)은 마지막이
+        `RETURNED` 등이라 False 다 — orchestrator 가 다음 트립을 재도킹부터 하는 것과 같은 뜻이다.
+        `/<robot>/base/docked` 는 fleet 의 opt-in(`publish_docking_state`)이 꺼져 있어 쓰지 않는다.
+        """
+        last = None
+        for e in epoch_events:
+            if e["robot_id"] == robot_id:
+                last = e
+        return None if last is None else last["name"] in DOCKED_EVENTS
+
+    def _robots(self, now: datetime, epoch_events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         out = []
         for robot_id in sorted(self.robots):
             r = self.robots[robot_id]
@@ -222,7 +267,8 @@ class WorldState:
                         "source": r["source"],
                         # 지금 향하는 구역. GoToZone goal 은 밖에서 안 보이고 이벤트에도 안 실린다 — 늘 null.
                         # 목적지는 trip.destination_id 를 쓴다.
-                        "goal_zone": None})
+                        "goal_zone": None,
+                        "docked": self._docked(robot_id, epoch_events)})
         return out
 
     def note_clock(self, sim_s: float, wall: datetime) -> None:
@@ -463,6 +509,15 @@ class WorldState:
             refilling, refilling_items = self._refilling(epoch_events, paused)
             dispenser["refilling"] = refilling
             dispenser["refilling_item_ids"] = refilling_items
+            slots = list(self.dispenser.get("slots") or [])
+            dispenser["refill_targets"] = [refill_target(item, slots, self.shelf_kinds)
+                                           for item in refilling_items]
+            read = self.container_read
+            dispenser["container_read"] = None if read is None else {
+                **{k: read[k] for k in ("tag_id", "status", "stamp")},
+                "wall": iso(read["wall"]),
+                "age_wall_s": self._age(read["wall"], now),
+            }
             dispenser["last_refill"] = self._last_refill(epoch_events)
             dispenser["slots"] = [
                 {**s, "slot_name": "A" if int(s.get("slot", 0)) == 0 else "B"}
@@ -499,7 +554,7 @@ class WorldState:
                 }
                 for key in SIGNAL_KEYS if key in self.signals
             },
-            "robots": self._robots(now),
+            "robots": self._robots(now, epoch_events),
             "cabinet": (None if (self.cabinet is None or not self.show_evaluator) else {
                 **{k: self.cabinet[k] for k in ("order_id", "cabinet_id", "present")},
                 "wall": iso(self.cabinet["wall"]),

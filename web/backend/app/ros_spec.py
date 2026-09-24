@@ -43,6 +43,10 @@ SUBSCRIPTIONS: tuple[Sub, ...] = (
         signal_key="gripper_holding"),
     Sub("signal", f"/{M0609_ID}/arm/at_home", "Bool", "heartbeat_qos",
         signal_key="m0609_at_home"),
+    # 조제실 선반(장면 v2 JSON, latched). 보충 중 약의 약통 종류(→ 수납 종류)를 여기서 안다.
+    Sub("shelf", "/m0609/shelf/inventory", "String", "latched_qos", 1),
+    # M0609 손 카메라 QR 판독. 약통(cn-) 판독만 쓴다. `P3_CONTAINER_QR=1` 기동에서만 나온다.
+    Sub("tag_read", f"/{M0609_ID}/hand_camera/tag_reads", "TagRead", "reliable_qos", 10),
     # /rosout 은 reliable + transient_local 로 발행된다. 같은 내구성으로 받아야 지난 줄도 온다.
     Sub("log", "/rosout", "Log", "latched_qos", ROSOUT_DEPTH),
     # 평가 전용 경로. 기본으로 구독하지 않는다 (계약 2.1절).
@@ -93,3 +97,7 @@ def apply_update(state: Any, kind: str, payload: Any, wall: datetime) -> None:
                            payload["present"], wall)
     elif kind == "log":
         state.note_log(payload, wall)
+    elif kind == "shelf":
+        state.note_shelf(payload)
+    elif kind == "tag_read":
+        state.note_tag_read(payload, wall)
