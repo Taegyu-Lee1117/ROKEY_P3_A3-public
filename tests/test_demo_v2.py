@@ -137,10 +137,13 @@ case "$1 $2" in
 esac
 """
 FAKE_TMUX = """#!/usr/bin/env bash
-# 가짜 tmux — 세션은 하나도 없고, new-session 은 명령을 띄우지 않고 기록만 한다.
+# 가짜 tmux — 세션은 하나도 없고, new-session 은 기록만 한다. send-keys 로 받은 줄은 그 자리에서 돌린다 —
+# 안 돌리면 start_role 이 '[demo_v2] started' 를 10 s 기다려(부하 때 run() 의 30 s 시한에 닿았다, 시뮬통합 9/24).
+# 명령은 가짜 ros2 라 곧 끝나고, 로그에 exit= 가 남아 wait_line 이 바로 멈춘다.
 case "$1" in
   has-session) exit 1 ;;
   new-session) echo "$*" >> "$FAKE_DIR/tmux.log" ;;
+  send-keys) [[ ${5:-} == Enter ]] && eval "$4" >/dev/null 2>&1 ;;
 esac
 exit 0
 """
@@ -227,7 +230,8 @@ class TwoMasterTests(unittest.TestCase):
         self.assertIn('/clock 공유 확인: 발행자 1', out.stdout)
         self.assertIn('-arm', started)
         self.assertNotIn('-stage', started, '스테이지는 다른 PC 다')
-        self.assertIn('up 중단(arm)', out.stdout)          # 가짜 tmux 라 팔 준비 줄은 안 온다
+        self.assertIn('arm 이 준비 전에 끝났다', out.stdout)   # 가짜 ros2 라 팔이 곧 끝난다 — 10 s 기다리지 않는다
+        self.assertIn('up 중단(arm)', out.stdout)
 
     def test_peer_checks_stop_on_a_profile_without_both_addresses(self):
         with tempfile.TemporaryDirectory() as root:
