@@ -51,7 +51,8 @@ class Parsers(unittest.TestCase):
 class Checks(unittest.TestCase):
     def args(self, **kw):
         base = {'stage_log': None, 'record': None, 'skip': [], 'clock_wait_s': 0.0, 'record_wait_s': 0.3,
-                'window_wait_s': 0.0, 'lock_unknown_ok': False, 'isaac': None, 'web': None}
+                'window_wait_s': 0.0, 'lock_unknown_ok': False, 'isaac': None, 'web': None,
+                'max_recorders': 1, 'tmux_prefix': 'p3v2-', 'load_baseline': None, 'min_disk_gb': 20.0}
         base.update(kw)
         return type('Args', (), base)()
 
@@ -65,6 +66,14 @@ class Checks(unittest.TestCase):
             log.write_text('viewport camera resolution=(640, 720)\n', encoding='utf-8')
             self.assertTrue(B.check_viewport(self.args(stage_log=str(log)))[0])
         self.assertFalse(B.check_viewport(self.args())[0])
+
+    def test_disk_needs_the_free_space(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clip = Path(tmp) / 'clip.mkv'
+            self.assertTrue(B.check_disk(self.args(record=str(clip), min_disk_gb=0.0))[0])
+            passed, detail = B.check_disk(self.args(record=str(clip), min_disk_gb=1e9))
+            self.assertFalse(passed)
+            self.assertIn('여유', detail)
 
     def test_record_must_grow(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -203,6 +212,96 @@ class Retries(unittest.TestCase):
         passed, detail = B.check_window(self.args(window_wait_s=0.0))
         self.assertFalse(passed)
         self.assertIn('demo_window_layout.py 를 한 번 돌리고', detail)
+
+
+class Stale(unittest.TestCase):
+    """master02 9/24: 관제 창 60개와 15시간 된 녹화기가 남아 load 19.7 이었다.
+    마클1 회차50: 자기 회차의 래퍼 bash·pgrep·캡처·demo_v2 세션을 잔류로 잘못 세었다 — 그것도 여기서 막는다."""
+
+    WINDOWS = ("0x02800004 class='127.0.0.1 Google-chrome' title='P3 관제 · 개발자'\n"
+               "0x02a00009 class='IsaacSim Isaac Sim Python 5.1.0' title='Isaac Sim Python 5.1.0'\n")
+    # pid ppid etimes comm args
+    CURRENT = '4242 4200 120 ffmpeg ffmpeg -f x11grab -framerate 30 -i :0 clip.mp4\n'
+    OLD = '1111 1 54000 gst-launch-1.0 gst-launch-1.0 -e ximagesrc ! x264enc ! filesink location=old.mkv\n'
+    NOT_RECORDERS = ('4200 300 120 bash bash -c ffmpeg -f x11grab -framerate 30 -i :0 clip.mp4\n'
+                     '5000 4900 1 pgrep pgrep -fc ximagesrc|x11grab\n'
+                     '5100 310 1 gst-launch-1.0 gst-launch-1.0 -q ximagesrc num-buffers=1 ! pngenc ! filesink\n')
+    # demo_v2 역할 pane: 셸(300)이 bash -c trap … 아래 python3(301)을 자식으로 둔다. 끝난 pane 셸(400)은 자식이 없다.
+    ROLES = '301 300 100 python3 python3 pharmacy_stage.py\n'
+    PANES_LIVE = 'p3v2-stage 300\nother 310\n'
+    PANES_ENDED = 'p3v2-stage 300\np3v2-arm 400\n'
+
+    def setUp(self):
+        self.saved = B.run
+
+    def tearDown(self):
+        B.run = self.saved
+
+    def fake(self, windows, ps, panes):
+        def run(cmd, timeout):
+            if '--list' in cmd:
+                return True, 0, windows
+            if cmd[0] == 'ps':
+                return True, 0, ps
+            if cmd[0] == 'tmux':
+                return True, 0, panes
+            return False, None, 'no'
+        B.run = run
+
+    def test_only_real_recorders_count(self):
+        rows = B.parse_processes(self.CURRENT + self.NOT_RECORDERS)
+        self.assertEqual([4242], [pid for pid, _, _ in B.recorders_of(rows)])
+        rows = B.parse_processes(self.CURRENT + self.OLD)
+        self.assertEqual([4242, 1111], [pid for pid, _, _ in B.recorders_of(rows)])
+
+    def test_a_running_role_pane_is_not_idle(self):
+        rows = B.parse_processes(self.ROLES + self.NOT_RECORDERS)
+        self.assertEqual([], B.idle_sessions(self.PANES_LIVE, rows, 'p3v2-'))
+        self.assertEqual(['p3v2-arm'], B.idle_sessions(self.PANES_ENDED, rows, 'p3v2-'))
+
+    def test_clean_passes(self):
+        self.fake(self.WINDOWS, self.CURRENT + self.NOT_RECORDERS + self.ROLES, self.PANES_LIVE)
+        passed, detail = B.check_stale(Checks.args(self))
+        self.assertTrue(passed, detail)
+
+    def test_load_over_twice_the_baseline_fails(self):
+        saved = B.read_load
+        try:
+            self.fake(self.WINDOWS, '', '')
+            B.read_load = lambda: 19.7
+            passed, detail = B.check_stale(Checks.args(self, load_baseline=3.0))
+            self.assertFalse(passed)
+            self.assertIn('load 19.70 > 기준선 3 의 2 배', detail)
+            self.assertTrue(B.check_stale(Checks.args(self))[0])  # 기준선이 없으면 적기만 한다
+            B.read_load = lambda: 5.9
+            self.assertTrue(B.check_stale(Checks.args(self, load_baseline=3.0))[0])
+        finally:
+            B.read_load = saved
+
+    def test_read_load(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'loadavg'
+            path.write_text('19.65 19.80 18.86 3/1234 5678\n', encoding='ascii')
+            self.assertEqual(19.65, B.read_load(str(path)))
+        self.assertIsNone(B.read_load('/no/such/loadavg'))
+
+    def test_leftovers_fail_with_a_list_and_nothing_is_killed(self):
+        many = self.WINDOWS + "0x03000001 class='127.0.0.1 Google-chrome' title='P3 관제 · 개발자'\n"
+        calls = []
+        self.fake(many, self.CURRENT + self.OLD + self.ROLES, self.PANES_ENDED)
+        inner = B.run
+
+        def spy(cmd, timeout):
+            calls.append(cmd[0])
+            return inner(cmd, timeout)
+        B.run = spy
+        passed, detail = B.check_stale(Checks.args(self))
+        self.assertFalse(passed)
+        self.assertIn('관제 창 2개', detail)
+        self.assertIn('녹화기 2개', detail)
+        self.assertIn('pid 1111 900분', detail)
+        self.assertIn("p3v2-arm", detail)
+        self.assertNotIn('kill', calls)
 
 
 class Main(unittest.TestCase):

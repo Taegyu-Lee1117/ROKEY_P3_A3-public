@@ -7,7 +7,14 @@
     source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=<도메인>
     python3 tools/boot_check.py --stage-log <stage 로그> --record <녹화 파일> [--skip window]
 
-점검 다섯(순서대로, 하나가 걸려도 나머지는 본다):
+점검 일곱(순서대로, 하나가 걸려도 나머지는 본다):
+
+- disk     녹화 파일이 있는 곳(없으면 홈)의 여유가 `--min-disk-gb`(20) 이상인가. 90 분 녹화가 중간에 끊기지 않게.
+
+- stale    지난 회차가 남긴 것이 없는가. 관제 웹 창이 둘 이상, 화면 녹화기(gst-launch·ffmpeg)가 `--max-recorders`(1)
+           보다 많음(지금 회차의 것 하나만 허용), 역할이 끝나 셸만 남은 `demo_v2` tmux 세션(`p3v2-*`), 1 분 load 가
+           `--load-baseline`(또는 `P3_LOAD_BASELINE`) 의 2 배 초과면 걸리고 목록을 찍는다. 죽이지는 않는다.
+           master02 9/24: 관제 창 60개와 15시간 된 녹화기가 남아 load 19.7 이었다(master01 2.3).
 
 - window   `tools/demo_window_layout.py --check-only` 가 0 인가(Isaac 왼쪽 반·웹 오른쪽 반).
            `--window-wait-s`(20) 동안 다시 본다.
@@ -27,13 +34,14 @@
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 TAG = '[boot_check]'
-CHECKS = ('window', 'lock', 'viewport', 'clock', 'record')
+CHECKS = ('stale', 'disk', 'window', 'lock', 'viewport', 'clock', 'record')
 WINDOW_TOOL = Path(__file__).resolve().with_name('demo_window_layout.py')
 WINDOW_RETRY_S = 3.0
 VIEWPORT_RE = re.compile(r'viewport camera resolution=\((\d+),\s*(\d+)\)')
@@ -217,8 +225,112 @@ def check_record(args):
     return second > first, f'{path.name} {first} → {second} B({args.record_wait_s:g} s){hint}'
 
 
-RUNNERS = {'window': check_window, 'lock': check_lock, 'viewport': check_viewport, 'clock': check_clock,
-           'record': check_record}
+def parse_window_list(text, pattern):
+    """`demo_window_layout.py --list` 줄 중 pattern(대소문자 무시)에 맞는 줄."""
+    rx = re.compile(pattern, re.IGNORECASE)
+    return [line.strip() for line in (text or '').splitlines() if line.startswith('0x') and rx.search(line)]
+
+
+RECORDER_NAMES = {'ffmpeg', 'gst-launch-1.0'}
+RECORDER_SOURCE = re.compile(r'ximagesrc|x11grab')
+
+
+def parse_processes(text):
+    """`ps -eo pid=,ppid=,etimes=,comm=,args=` → [(pid, ppid, 경과 s, 실행 파일 이름, 명령)]."""
+    rows = []
+    for line in (text or '').splitlines():
+        parts = line.split(None, 4)
+        if len(parts) >= 4 and all(p.isdigit() for p in parts[:3]):
+            rows.append((int(parts[0]), int(parts[1]), int(parts[2]), parts[3], parts[4] if len(parts) > 4 else ''))
+    return rows
+
+
+def recorders_of(rows):
+    """화면 녹화기 [(pid, 경과 s, 명령 앞 80자)]. 실행 파일이 ffmpeg·gst-launch-1.0 인 것만 센다.
+
+    마클1 9/24 회차50: 명령줄만 보면 녹화기를 감싼 `bash -c ffmpeg …`, sys.csv 의 `pgrep -fc x11grab` 자신,
+    demo_v2 캡처(`num-buffers=1` 한 장짜리)까지 세어 자기 회차를 잔류로 걸었다."""
+    return [(pid, etime, args[:80]) for pid, _ppid, etime, name, args in rows
+            if name in RECORDER_NAMES and RECORDER_SOURCE.search(args) and 'num-buffers=1' not in args]
+
+
+def idle_sessions(panes_text, rows, prefix):
+    """`tmux list-panes -a -F '#{session_name} #{pane_pid}'` → 자식 프로세스가 하나도 없는 prefix 세션.
+
+    demo_v2 는 역할을 `bash -c 'trap …; 명령'` 으로 띄워 pane 의 현재 명령이 늘 bash 다(마클1 회차50). 그래서
+    명령 이름이 아니라 pane 셸에 자식이 남아 있는지로 본다 — 역할이 끝난 pane 만 자식이 없다."""
+    parents = {ppid for _pid, ppid, _etime, _name, _args in rows}
+    idle = set()
+    for line in (panes_text or '').splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0].startswith(prefix) and parts[1].isdigit() and int(parts[1]) not in parents:
+            idle.add(parts[0])
+    return sorted(idle)
+
+
+def check_stale(args):
+    problems, notes = [], []
+    web = args.web or r'navigator|p3 관제'
+    if WINDOW_TOOL.is_file():
+        ok, code, out = run([sys.executable, str(WINDOW_TOOL), '--list'], timeout=30)
+        if ok and code == 0:
+            windows = parse_window_list(out, web)
+            notes.append(f'관제 창 {len(windows)}')
+            if len(windows) > 1:
+                problems.append(f'관제 창 {len(windows)}개(1 이어야 한다): ' + ' | '.join(windows[:5]) +
+                                (' …' if len(windows) > 5 else ''))
+        else:
+            notes.append('창 목록 못 읽음')
+    ok, code, out = run(['ps', '-eo', 'pid=,ppid=,etimes=,comm=,args='], timeout=10)
+    rows = parse_processes(out) if ok and code == 0 else None
+    if rows is not None:
+        recorders = recorders_of(rows)
+        notes.append(f'녹화기 {len(recorders)}')
+        if len(recorders) > args.max_recorders:
+            problems.append(f'녹화기 {len(recorders)}개(최대 {args.max_recorders}): ' +
+                            ' | '.join(f'pid {pid} {etime // 60}분 {cmd}' for pid, etime, cmd in recorders))
+        ok, code, out = run(['tmux', 'list-panes', '-a', '-F', '#{session_name} #{pane_pid}'], timeout=10)
+        if ok and code == 0:
+            idle = idle_sessions(out, rows, args.tmux_prefix)
+            if idle:
+                problems.append(f'역할이 끝나 셸만 남은 tmux 세션 {idle}')
+    load = read_load()
+    if load is not None:
+        notes.append(f'load {load:.2f}')
+        baseline = args.load_baseline
+        if baseline is None:
+            notes.append('load 기준선 없음(--load-baseline 또는 P3_LOAD_BASELINE)')
+        elif load > 2.0 * baseline:
+            problems.append(f'load {load:.2f} > 기준선 {baseline:g} 의 2 배 — 다른 프로세스가 CPU 를 쓰고 있다')
+    if problems:
+        return False, '; '.join(problems) + ' — 정리한 뒤 다시 띄운다(boot_check 는 죽이지 않는다)'
+    return True, ', '.join(notes)
+
+
+def read_load(path='/proc/loadavg'):
+    """1 분 load average. 못 읽으면 None."""
+    try:
+        return float(Path(path).read_text(encoding='ascii').split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def check_disk(args):
+    base = Path(args.record).expanduser().parent if args.record else Path.home()
+    base = base if base.exists() else Path.home()
+    free = shutil.disk_usage(base).free / 1e9
+    return free >= args.min_disk_gb, f'{base} 여유 {free:.1f} GB(최소 {args.min_disk_gb:g})'
+
+
+RUNNERS = {'stale': check_stale, 'disk': check_disk, 'window': check_window, 'lock': check_lock,
+           'viewport': check_viewport, 'clock': check_clock, 'record': check_record}
+
+
+def _env_float(name):
+    try:
+        return float(os.environ[name])
+    except (KeyError, ValueError):
+        return None
 
 
 def main(argv=None):
@@ -232,6 +344,12 @@ def main(argv=None):
     parser.add_argument('--window-wait-s', type=float, default=20.0, help='창이 자리에 올 때까지 기다리는 최대 s')
     # x264 mp4 는 화면이 거의 멈춰 있으면 5 s 동안 크기가 그대로였다(마클1 9/24, 524336 B). 그래서 15 s 다.
     parser.add_argument('--record-wait-s', type=float, default=15.0)
+    parser.add_argument('--max-recorders', type=int, default=1, help='허용하는 화면 녹화기 수(stale 점검)')
+    parser.add_argument('--load-baseline', type=float, default=_env_float('P3_LOAD_BASELINE'),
+                        help='이 장비의 깨끗한 회차 load(1 분). 그 2 배를 넘으면 stale 이 걸린다. '
+                             '없으면 load 는 적기만 한다')
+    parser.add_argument('--min-disk-gb', type=float, default=20.0, help='녹화할 곳의 최소 여유(disk 점검)')
+    parser.add_argument('--tmux-prefix', default='p3v2-', help='demo_v2 tmux 세션 접두(stale 점검)')
     parser.add_argument('--lock-unknown-ok', action='store_true', help='잠금 상태를 못 읽어도 통과로 친다')
     parser.add_argument('--summary', help='결과 한 줄을 덧붙일 파일(기본: --stage-log 옆 SUMMARY.txt, 없으면 안 쓴다)')
     args = parser.parse_args(argv)
