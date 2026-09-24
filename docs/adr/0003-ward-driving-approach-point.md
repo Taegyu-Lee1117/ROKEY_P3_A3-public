@@ -32,7 +32,7 @@
 - 위치추정: `localization:=odom` 이면 AMCL 을 띄우지 않는다. map_server 는 남는다(`nav2.launch.py` 71·87–89행). 대신 `dock_origin_tf` 가 map→odom 을 도크 위치만큼 옮긴 정적 TF 로 낸다(3441321, `navigation.launch.py` 37·92–93행). 시뮬 전용 예외다(계약 451행, #514).
 - Nav2 는 경로의 마지막 waypoint(`staging_point`)인 접근점까지만 간다. 목표 yaw 는 zone yaw 다(`fleet_node.py` 357–359행).
 - 넘김: Nav2 가 접근점 0.5 m 안에 들면 cancel 하고 추종기가 받는다. 그 근처에서 abort 해도 받는다(`fleet_node.py` 392–393·581–586행, 3408883·9381c72).
-- 회전: 추종기가 접근점에서 먼저 제자리 회전하고, 정차점까지는 yaw 를 고정한 채 옆으로 간다(`waypoint_follower.py` 179행 `turn_first`, #639). 접근점은 가장자리 여유로 다시 골랐다(9/24 접근점은 모두 ≥ 0.655 m).
+- 회전: 추종기가 접근점에서 먼저 제자리 회전한다. 정차점까지는 yaw 를 고정한 채 옆으로 간다(`waypoint_follower.py` 179행 `turn_first`, #639). 접근점은 가장자리 여유로 다시 골랐다(9/24 접근점은 모두 ≥ 0.655 m).
 - 떠날 때: 들어온 접근점까지 옆걸음으로 물러난 뒤 Nav2 로 넘긴다(`fleet_node.py` 348–355·412행 `_back_out`, #645).
 - 넘김 속도: 추종기는 넘김 순간의 odom 속도에서 감속한다(#649, #240 5806153204).
 

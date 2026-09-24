@@ -20,7 +20,7 @@
   - 접촉 문턱 5 N(396958e), `slots_in_world` 성능 수정(3ad7c5e)도 여기서 들어왔다.
 - 성능:
   - tick 은 omni.graph 35 %, physx 17 %, `slots_in_world` 16 % 다([성능](../analysis/hospital-perf-0923.md) 6행).
-  - GPU 는 80 W 상한 노트북 부품이라 rtf 목표는 0.7 이다(작전 9/24). 같은 기계끼리만 비교한다(master01 0.69, master02 0.45–0.50).
+  - GPU 는 80 W 상한 노트북 부품이다. 그래서 rtf 목표는 0.7 이다(작전 9/24). 같은 기계끼리만 비교한다(master01 0.69, master02 0.45–0.50).
   - 10건 회차에서는 rtf 가 0.34–0.35 로 내려간다([rtf 레버](../presentation/challenge-rtf-levers.md) 37행).
 
 ## 대안

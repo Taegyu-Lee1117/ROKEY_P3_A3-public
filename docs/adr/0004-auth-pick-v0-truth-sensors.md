@@ -29,7 +29,7 @@
 **B안.**
 
 - 인증 v0 = 참값 인증이다(`scan_tag_source: sim`, ScanTag·CabinetObservation). 카메라 인증은 v1 옵션이다([K5](../architecture/k5-delivery-interface.md) 5행).
-- 결정 44(집을 칸을 어떻게 전달하나)는 **A = `PickPouch` 에 `int32 source_slot`** 로 확정했다([K5 3절](../architecture/k5-delivery-interface.md) 59–73행). 결정 44 는 인증 v0 과 따로 정한 것이다. 코드 반영은 촬영 뒤 별도 카드이고, 그때까지 `_source_slot()` 은 0 을 돌려준다.
+- 결정 44(집을 칸을 어떻게 전달하나)는 **A = `PickPouch` 에 `int32 source_slot`** 로 확정했다([K5 3절](../architecture/k5-delivery-interface.md) 59–73행). 결정 44 는 인증 v0 과 따로 정한 것이다. 코드 반영은 촬영 뒤 별도 카드다. 그때까지 `_source_slot()` 은 0 을 돌려준다.
 - 배선:
   - 스테이지 `/isaac/amr_1/tag_reads`·`/isaac/amr_1/pouches` → `isaac_adapter` → `/amr_1/sim/tag_reads`·`/amr_1/sim/pouches`(`isaac_adapter.py` 109–112행).
   - `sim` 이면 팔은 보기 자세로 움직이지 않고 스테이지 값을 기다린다(`arm_node.py` 1832행).
