@@ -10,11 +10,11 @@
 | --- | --- | --- | --- | --- |
 | S | `sensor_qos` | best effort | volatile | 5 |
 | R | `reliable_qos` | reliable | volatile | 10 |
-| H | `heartbeat_qos` | reliable | volatile | 1. 5 Hz 로 내고 1.0 s wall 동안 안 오면 unknown |
+| H | `heartbeat_qos` | reliable | volatile | 1. 5 Hz 로 낸다. 1.0 s wall 동안 안 오면 unknown 이다 |
 | L | `latched_qos` | reliable | transient local | 인자 |
 
 - "wall" 주기는 스테이지 루프의 `time.monotonic()` 기준이다(`pharmacy_stage.py` 3234행). sim 시간 기준이 아니다.
-- "미측정"은 코드에서 계산한 값이고 회차에서 잰 적이 없다는 뜻이다.
+- "미측정"은 코드에서 계산한 값이라는 뜻이다. 회차에서 잰 적이 없다.
 
 ## 1. `/clock` 과 `use_sim_time`
 
@@ -34,7 +34,7 @@
 - `nav2.launch.py` 40·68행: Nav2 전 노드, speed_governor. `nav2_params.yaml` 16행 등에도 있다.
 - `demo_v2.sh` 366행: m0609_arm 을 `-p use_sim_time:=true` 로 띄운다. launch 밖이다.
 - 팔·m0609 팔·pouch_detector 는 false 면 경고를 남긴다(`arm_node.py` 460행, `m0609_arm_node.py` 305행, `pouch_detector_node.py` 98행).
-- 웹(`web_gateway`)은 설정하지 않는다(`ros_bridge.py` 96행, 미확인). 신선도를 wall 로 재므로 표시에는 영향이 없다.
+- 웹(`web_gateway`)은 설정하지 않는다(`ros_bridge.py` 96행, 미확인). 신선도는 wall 로 잰다. 그래서 표시에는 영향이 없다.
 - 하트비트·watchdog 타이머는 wall 이다(`base_driver_node.py` 71행, `fleet_node.py` 200행, `isaac_adapter.py` 233행). 계약 4절(608행)과 같다.
 
 ## 2. TF 트리
@@ -74,7 +74,7 @@ map ─(dock_origin_tf, /tf_static)─ amr_1/odom ─(base_driver, /tf)─ amr_1
 
 ## 4. Isaac JSON 브리지 13 토픽
 
-Isaac 은 `std_msgs/String` JSON 을 내고, `isaac_adapter` 가 계약 이름·타입으로 바꾼다([ADR 0002](../adr/0002-isaac-json-topics-and-ros-adapter.md)).
+Isaac 은 `std_msgs/String` JSON 을 낸다. `isaac_adapter` 가 계약 이름·타입으로 바꾼다([ADR 0002](../adr/0002-isaac-json-topics-and-ros-adapter.md)).
 
 - 이름과 QoS 는 `sim/standalone/p3sim/bridge.py` 16–37·47–69행에 있다. 어댑터 쪽 거울은 `isaac_adapter.py` 99–113·191–235행이다.
 - 스테이지 쪽 노드는 `isaac_pharmacy_stage`(`pharmacy_stage.py` 3348–3373행), 어댑터 노드는 `isaac_adapter` 다.
@@ -127,7 +127,7 @@ Isaac 은 `std_msgs/String` JSON 을 내고, `isaac_adapter` 가 계약 이름·
 | `/m0609/refill` | `Refill` | m0609_arm(389행) | orchestrator | 90 s sim, 3회 | 2.1, 7 |
 | `/pharmacy/dispense` | `Dispense` | isaac_adapter(234행) | orchestrator | 2 s wall(기본). 병원은 `P3_DISPENSE_TIMEOUT_S` 30 s | 2.1, 7 |
 | `/sim/reset` | `Reset` | isaac_adapter(235행) | orchestrator | 30 s wall | 2.1, 6 |
-| `/orchestrator/reset` | `Reset` | orchestrator(280행). 응답은 곧바로 ok 이고 barrier 완료가 아니다 | web | — | 6 |
+| `/orchestrator/reset` | `Reset` | orchestrator(280행). 응답은 곧바로 ok 다. barrier 완료가 아니다 | web | — | 6 |
 | `/orchestrator/check_container` | `CheckContainer` | orchestrator(`pharmacy_db:=true` 일 때, 285행) | m0609_arm(`container_check` 일 때, 368행) | 팔 쪽 2 s wall | [QR·DB·카메라 계약](qr-db-camera-contract-v1.md) 2.3 |
 
 ## 7. 코드와 계약이 다른 곳
