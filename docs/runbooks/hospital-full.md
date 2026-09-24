@@ -63,7 +63,7 @@ README 와 이 문서만 보고 새 clone 에서 한 바퀴를 돌았다. 첫 �
    | 무엇 | 명령 | 기대 |
    | --- | --- | --- |
    | 관제 창(브라우저) | `pgrep -fc -- '--new-instance --profile .*-browser-profile'` | 0(기동 뒤 1) |
-   | 녹화기 | `pgrep -af 'ffmpeg\|gpu-screen-recorder\|wf-recorder\|obs'` | 없음 |
+   | 녹화기 | `pgrep -af 'gst-launch-1.0\|rec_guard\|ffmpeg'` | 없음(마클 녹화는 `rec_guard.sh` 가 띄우는 `gst-launch-1.0 … ximagesrc`) |
    | tmux | `tmux ls` | `p3v2-*` 세션 없음(다른 세션도 없어야 한다) |
    | load | `cat /proc/loadavg` 첫 값 | 그 장비 유휴 기준선의 2배 이하. 기준선은 회차 보고에 적는다 |
 
