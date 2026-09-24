@@ -75,6 +75,7 @@
 | `/amr_1/base/docked` (`DockingState`) | #300 fleet. 판정은 `docking_state.judge` | — | 없음 | fleet `publish_docking_state`(기본 false) | `test_docking_state.py` | 미실행 | 코드(import), 나머지 본문 |
 
 - `DockingState`: `amcl_max_age_s` 기본값이 0(미정)이라 `publish_docking_state` 를 켜도 L3 에서 값을 정하기 전에는 늘 UNKNOWN 이다(#300 본문). fleet L2 시험은 `test_fleet_nav2_l2.py` 다.
+  - **odom 모드에서는 쓰지 않는다(재범 결정 9/24, #576 G6 ③).** 병원 회차는 AMCL 없이 odom 으로 돈다(`publish_docking_state` 끔). AMCL 로 바꿀 때 `amcl_max_age_s` 와 이 토픽을 다시 정한다. 기본값 0 은 그대로 두고 채우지 않는다.
 
 ### 11.7 모드별 증거와 시험 벡터
 

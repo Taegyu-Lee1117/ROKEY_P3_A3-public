@@ -534,7 +534,17 @@ zone id 규칙은 `rokey_p3_navigation/zones.py` 의 정규식이다: `pharm`, `
 - 기존 프레임 이름·부모·번호 대응과 놓기 높이는 유지한다.
 - `target_slot` 은 논리 적재 위치 번호다. `-1` 은 보관함이다.
 - 트레이 몸체의 개수와 논리 자리 개수는 별개다.
-- 지금 쓰는 번호 매김(`deck_slot_frame_base`의 0/1 기준)은 그대로 둔다. 이는 결정 28의 확정이 아니라 현행 파라미터 유지다(결정 28 미결).
+- **번호 매김(결정 28, 재범 확정 9/24 — 현재 구현 번호를 그대로 계약으로 한다).**
+
+  | `target_slot`(goal, 0 부터) | TF 프레임(스테이지, 1 부터) | 자리(`amr_1/base_link` 로컬 x, y m) |
+  | --- | --- | --- |
+  | 0 | `deck_slot_1` | (0.05, −0.18) |
+  | 1 | `deck_slot_2` | (0.05, 0.00) |
+  | 2 | `deck_slot_3` | (0.05, +0.18) |
+
+  - 프레임 이름은 팔이 `deck_slot_frame(target_slot)` 한 곳에서 `deck_slot_{target_slot + deck_slot_frame_base}` 로 만든다. 합본 팔 설정(`ur5_arm.amr-combined*.yaml`)은 `deck_slot_frame_base: 1` 이다. 노드 기본값 0 은 받침대 조합의 옛 동작이다.
+  - 자리 좌표와 개수의 단일 출처는 `sim/standalone/p3sim/layout.py` 의 `TRAY["slots"]` 다. 스테이지는 그 순서대로 `deck_slot_1..N` 을 낸다(`amr_base.build_tray_on_base`, 세계 좌표는 `Runtime.slots_in_world` 가 AMR 자세로 매번 계산한다).
+  - orchestrator 는 트립 안에서 0 부터 차례로 채운다(`TripFsm._next_slot`). 자리 수는 `TripConfig.deck_slots` 와 스테이지 `TRAY["slots"]` 개수가 같아야 한다(`tests/test_demo_v2.py` 가 맞댄다).
 - 결정: 재범 9/20(사람 지시, 비서 세션이 전달). 세 프레임을 같은 기준으로 통일한다.
 - **값은 아직 미측정이다.** 값은 최종 합성 stage 에서 잰다.
 - `zones.yaml` 의 `pharmacy.belt_end` 와 각 `cabinet` 에 있는 0 은 측정값이 아니다. 비워 둔 자리다.
