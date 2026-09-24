@@ -622,7 +622,7 @@ class HospitalProfileTests(unittest.TestCase):
         for part in ('pharmacy_only:=false', 'use_stub_fleet:=false', 'use_stub_arm:=false', 'pick_notice:=false',
                      'use_ur5_arm:=true', 'ur5_arm_params_file:=/cfg/ur5_arm.yaml', 'deck_slots:=3',
                      'sim_pouches:=true', 'pouch_source:=sim', 'sim_cabinet:=true', 'belt_timeout_s:=60',
-                     f'order_pool_file:={pool}'):
+                     f'order_pool_file:={pool}', f'zones_file:={zones}'):
             self.assertIn(part, lines['stack'])
         self.assertIn(f'--zones-file {zones}', lines['web'])
         self.assertIn(f'--order-pool {pool}', lines['web'])

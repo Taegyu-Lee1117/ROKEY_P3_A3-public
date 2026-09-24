@@ -23,7 +23,9 @@ class Plates(unittest.TestCase):
         cls.plates = patient_plates.plates(cls.zones, cls.sizes, cls.patients)
 
     def test_every_bed_gets_its_patient_plate(self):
-        self.assertEqual(len(self.plates), 10)
+        # 침상 10 + station_b 1(풀에 ord-0011 이 들어왔다). room_c1·room_c2 는 zones 에 생기면 는다.
+        # 테이블 자리의 판을 st- 로 바꾸는 것은 시뮬 인식표 쪽 커밋이다(재범 9/25: 테이블은 st-<zone>).
+        self.assertEqual(len(self.plates), 11)
         by_bed = {p["bed"]: p["tag_id"] for p in self.plates}
         self.assertEqual(by_bed["bed_a1"], "pt-2001")
         self.assertEqual(by_bed["bed_b6"], "pt-2010")
@@ -48,11 +50,11 @@ class Plates(unittest.TestCase):
         patients = dict(self.patients, bed_a1={"2001", "9999"})
         beds = [p["bed"] for p in patient_plates.plates(self.zones, self.sizes, patients)]
         self.assertNotIn("bed_a1", beds)
-        self.assertEqual(len(beds), 9)
+        self.assertEqual(len(beds), 10)
 
     def test_qr_textures_include_patient_ids(self):
         ids = make_qr_textures.patient_ids(POOL.read_text())
-        self.assertEqual(len(ids), 10)
+        self.assertEqual(len(ids), 13)
         self.assertIn("pt-2001", ids)
 
 

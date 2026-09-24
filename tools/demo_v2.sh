@@ -429,6 +429,9 @@ stack_cmd() {
   [[ $P3_CONTAINER_QR == 1 ]] && printf ' m0609_save_reads_dir:=%q' "$P3_LOG_DIR/${STAMP:-unknown}-qr-reads"
   printf ' publish_clock:=false emulate_m0609:=false use_stub_m0609:=false dispenser_file:=%q order_pool_file:=%q run_host:=%q' \
     "$P3_DISPENSER_FILE" "$P3_ORDER_POOL" "$P3_RUN_HOST"
+  # 병원: 병실 묶음 → 그 방 테이블(C), 스테이션 자리 주문 → st- 인식표(재범 9/25). 주행·웹과 같은 구역 파일이다.
+  [[ $P3_WORLD == hospital ]] && printf ' zones_file:=%q' "$P3_ZONES"
+  return 0
 }
 
 web_cmd() {

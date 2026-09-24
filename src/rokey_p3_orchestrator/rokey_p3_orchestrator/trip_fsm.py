@@ -175,6 +175,23 @@ class TripConfig:
     reset_timeout_s: float = 30.0
 
 
+def zone_maps(zones_doc):
+    """zones 파일(계약 3절 형식) → TripFsm 키워드 {zone_rooms, room_tables, station_zones}.
+
+    병실은 zone 의 `room` 칸이다. 병상(kind bed)과 병실 테이블(kind station 에 room 이 있는 것)이 가진다.
+    테이블이 없는 병실은 room_tables 에 없다 — 그 병실 묶음은 예전처럼 침상마다 선다.
+    station_zones 는 kind station 인 zone 전부다(station_a·station_b·병실 테이블). 그 자리의 인식표는 st-<zone> 이다.
+    """
+    zones = (zones_doc or {}).get('zones') or {}
+    zone_rooms = {zone: str(body['room']) for zone, body in zones.items()
+                  if isinstance(body, dict) and body.get('room')}
+    room_tables = {str(body['room']): zone for zone, body in zones.items()
+                   if isinstance(body, dict) and body.get('room') and body.get('kind') == 'station'}
+    station_zones = frozenset(zone for zone, body in zones.items()
+                              if isinstance(body, dict) and body.get('kind') == 'station')
+    return {'zone_rooms': zone_rooms, 'room_tables': room_tables, 'station_zones': station_zones}
+
+
 @dataclass(frozen=True)
 class Token:
     """goal·서비스 호출 하나. owner 는 'trip'(FSM) 또는 'refill'(보충 클라이언트)."""
@@ -310,11 +327,19 @@ class _Trip:
 class TripFsm:
     """한 AMR 에 인스턴스 하나. Deliver goal 하나가 트립 하나다."""
 
-    def __init__(self, config=None, inventory=None, patient_beds=None):
+    def __init__(self, config=None, inventory=None, patient_beds=None, zone_rooms=None, room_tables=None,
+                 station_zones=None):
         self.config = config or TripConfig()
         # 노드가 리셋 때 새 재고로 갈아 끼운다(계약 6절 3).
         self.inventory = inventory
         self._patient_beds = dict(patient_beds or {})
+        # 병실 테이블(재범 9/25 03:3x: 병실 주문 → 그 방 테이블 C). zone → 병실, 병실 → 테이블 zone.
+        # 비어 있으면(빈월드·시험 기본) 병실 묶음은 예전처럼 침상마다 선다.
+        self._zone_rooms = dict(zone_rooms or {})
+        self._room_tables = dict(room_tables or {})
+        # kind station 인 zone. 그 자리에 서는 정거장은 주문 모드와 상관없이 스테이션 인식표(st-<zone>)로
+        # 인증한다(재범 9/25: 시뮬 인식표 센서가 스테이션 자리에서는 st- 를, 침상에서만 pt- 를 낸다).
+        self._station_zones = frozenset(station_zones or ())
         self._states = {}
         self._last_tag = ''
         self._now = 0.0
@@ -418,7 +443,11 @@ class TripFsm:
         if mode == MODE_BATCH_ROOM:
             missing = [f"{row.get('order_id')}(환자 {row.get('patient_id')!r})" for row in orders
                        if not self._patient_beds.get(row.get('patient_id', ''))]
-            return f'batch_room 인데 침상을 모르는 주문이 있다: {missing}'
+            if missing:
+                return f'batch_room 인데 침상을 모르는 주문이 있다: {missing}'
+            rooms = sorted({self._zone_rooms.get(self._patient_beds[row.get('patient_id', '')], '?')
+                            for row in orders})
+            return f'batch_room 인데 병실이 하나가 아니다(병실 테이블로 가려면 한 병실이어야 한다): {rooms}'
         return f'모르는 mode {mode!r}'
 
     # 입력 ---------------------------------------------------------------
@@ -672,9 +701,15 @@ class TripFsm:
             zone = self._patient_beds.get(row.get('patient_id', ''), destination)
             if not zone:
                 return None
-            return (Stop(zone, KIND_PATIENT, patient_tag_id(row.get('patient_id', '')),
-                         (row['order_id'],)),)
+            return (self._stop(zone, row.get('patient_id', ''), (row['order_id'],)),)
         if mode == MODE_BATCH_ROOM:
+            table = self._room_table(orders)
+            if table is False:
+                return None
+            if table:
+                # 병실 주문 → 그 방 테이블 한 곳에 전부 놓는다(재범 9/25). 인식표는 스테이션 st-<테이블 zone>.
+                return (Stop(table, KIND_STATION, station_tag_id(table),
+                             tuple(row['order_id'] for row in orders)),)
             grouped = []
             index = {}
             for row in orders:
@@ -685,9 +720,26 @@ class TripFsm:
                     index[bed] = len(grouped)
                     grouped.append((bed, row.get('patient_id', ''), []))
                 grouped[index[bed]][2].append(row['order_id'])
-            return tuple(Stop(bed, KIND_PATIENT, patient_tag_id(patient), tuple(ids))
-                         for bed, patient, ids in grouped)
+            return tuple(self._stop(bed, patient, tuple(ids)) for bed, patient, ids in grouped)
         return None
+
+    def _stop(self, zone, patient_id, order_ids):
+        """침상이면 환자 인식표(pt-), 스테이션 자리(station_zones)면 스테이션 인식표(st-<zone>) 정거장."""
+        if zone in self._station_zones:
+            return Stop(zone, KIND_STATION, station_tag_id(zone), order_ids)
+        return Stop(zone, KIND_PATIENT, patient_tag_id(patient_id), order_ids)
+
+    def _room_table(self, orders):
+        """병실 묶음의 테이블 zone. 테이블 표가 없으면 None(침상마다 선다), 병상을 모르거나 병실이 둘 이상이면 False."""
+        if not self._room_tables:
+            return None
+        beds = [self._patient_beds.get(row.get('patient_id', '')) for row in orders]
+        if not all(beds):
+            return False
+        rooms = {self._zone_rooms.get(bed) for bed in beds}
+        if len(rooms) != 1:
+            return False
+        return self._room_tables.get(rooms.pop())
 
     def _goto(self, state):
         # 같은 상태로 다시 들어가는 전이도 있다(다음 주문). _version 이 그것을 구분한다.

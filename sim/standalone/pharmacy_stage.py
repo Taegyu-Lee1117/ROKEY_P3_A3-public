@@ -79,9 +79,11 @@ HOSPITAL_V2_OFFSET = (-7.85, 9.50)
 HOSPITAL_PARKING = (-8.5, 7.0)
 #: 병원 봉투 풀 크기. 배달한 봉투는 보관함에 남아 풀로 돌아오지 않는다. 그리고 QR 라벨은 풀 크기만큼만
 #: 주문 풀 id 를 돌려 붙인다(`pouch.pool_labels`). 9/24 50b658a 10건: 기본 8 이라 ord-0009·0010 은 QR 붙은
-#: 봉투가 없었고, 9·10번째 배출이 `pool_exhausted` 로 거부됐다. 주문 풀 10건 + 여벌 2. 주차 줄은 y 7.0–8.65 로
+#: 봉투가 없었고, 9·10번째 배출이 `pool_exhausted` 로 거부됐다. 주차 줄은 y 7.0–9.1(15칸) 로
 #: 지도상 비어 있다(시험이 본다).
-HOSPITAL_POUCH_POOL = 12
+#: 15 = 병원 주문 풀 13(침상 10 + 테이블 B·C1·C2 3, 재범 9/25 03:3x beds-all) + 여벌 2. 12 에서는 ord-0013 의
+#: 라벨 봉투가 없다(`pouch.pool_labels` 가 id 를 돌려 붙이므로 풀 < 주문이면 뒤 주문이 pool_exhausted).
+HOSPITAL_POUCH_POOL = 15
 #: 병원 preset 의 가짜 AMR 대수(재범 9/25 00:2x: 회피 장면을 안전판 v0.5.0 에 넣는다). 판정선이 실패하면 0 으로
 #: 되돌리고 그 항목만 뺀 채 동결한다(작전 결정 규칙). 끄는 인자는 `--traffic-dummies 0`.
 HOSPITAL_TRAFFIC_DUMMIES = 2

@@ -192,7 +192,7 @@ class HospitalPouchPoolTests(unittest.TestCase):
         self.orders = sorted(set(re.findall(r"order_id:\s*(ord-[0-9]{4})", text)))
 
     def test_every_hospital_order_has_its_own_labelled_pouch(self):
-        self.assertEqual(10, len(self.orders))
+        self.assertEqual(13, len(self.orders))   # 침상 10 + 테이블 B·C1·C2(재범 9/25)
         labels = pouch.pool_labels(self.orders, self.args.pouch_pool)
         self.assertEqual(set(self.orders), set(labels))
         self.assertGreaterEqual(self.args.pouch_pool, len(self.orders) + 2)   # 여벌 2(보류·재시도)

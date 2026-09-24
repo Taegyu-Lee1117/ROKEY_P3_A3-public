@@ -163,6 +163,10 @@ def generate_launch_description():
         'dispenser_file', default_value='',
         description='orchestrator 재고 파일. 비우면 rokey_p3_orchestrator share 의 config/dispenser.yaml'))
     arguments.append(DeclareLaunchArgument(
+        'zones_file', default_value='',
+        description='orchestrator 구역 파일. 병실 테이블(kind station + room)이 있으면 병실 묶음을 그 테이블 한 곳에, '
+                    '스테이션 자리의 주문은 st- 인식표로 인증한다(재범 9/25). 비우면 예전 동작'))
+    arguments.append(DeclareLaunchArgument(
         'order_pool_file', default_value='',
         description='주문 풀 파일. orchestrator·order_generator·stub_sim·stub_arm·stub_detector 가 같이 읽는다. '
                     '비우면 share 의 config/order_pool.yaml'))
@@ -301,6 +305,7 @@ def generate_launch_description():
                  'belt_timeout_s': ParameterValue(LaunchConfiguration('belt_timeout_s'), value_type=float),
                  'pharmacy_db': ParameterValue(LaunchConfiguration('pharmacy_db'), value_type=bool),
                  'dispenser_file': ParameterValue(LaunchConfiguration('dispenser_file'), value_type=str),
+                 'zones_file': ParameterValue(LaunchConfiguration('zones_file'), value_type=str),
              }]),
         Node(package='rokey_p3_orchestrator', executable='order_generator',
              name='order_generator', output='screen',

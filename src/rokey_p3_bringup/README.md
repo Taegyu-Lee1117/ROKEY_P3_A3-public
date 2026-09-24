@@ -33,6 +33,7 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `pharmacy_only` | `false` | `orchestrator` 가 조제실 구간만 돈다. 적재 뒤 도크로 복귀하고 실은 주문은 `HOLD_RETURN`(reason `pharmacy_only`) | protocol `pharmacy-lap-pilot-v1` 을 돌릴 때 `true` |
 | `dispenser_file` | 빈 값 | `orchestrator` 재고 파일. 비우면 `rokey_p3_orchestrator` share 의 `config/dispenser.yaml` | 보충을 유도할 때(활성 슬롯 1, 다른 슬롯 0) |
 | `order_pool_file` | 빈 값 | 주문 풀 파일. `orchestrator`·`order_generator`·`stub_sim`·`stub_arm`·`stub_detector` 가 같은 파일을 읽는다. 비우면 share 의 `config/order_pool.yaml` | 다른 주문 풀로 돌릴 때 |
+| `zones_file` | 빈 값 | `orchestrator` 구역 파일. 병실 테이블(kind station + room)이 있으면 병실 묶음을 그 테이블 한 곳에 놓고, 스테이션 자리(kind station)의 주문은 `st-<zone>` 인식표로 인증한다(재범 9/25). 비우면 예전처럼 병실 묶음이 침상마다 서고 모든 1인 주문이 `pt-` 로 인증한다 | 병원(`tools/demo_v2.sh` 가 `P3_ZONES` 를 준다) |
 | `use_isaac_adapter` | `false` | `true` 면 `stub_sim` 의 `Dispense`·`Reset`·`/pharmacy/belt` 를 끄고 `isaac_adapter` 가 Isaac JSON 토픽으로 맡는다(아래) | Isaac 조제실 스테이지(`pharmacy_stage.py --mode ros`)를 붙일 때 `true`. `publish_clock`·`emulate_m0609` 중 하나라도 true 면 launch 가 경고한다 |
 | `publish_cabinet` | `true` | `stub_sim` 이 `/evaluator/cabinet`(`CabinetObservation`)을 낸다 | Isaac 이 보관함 참값을 낼 때 `false`(작성자 하나, 계약 2.1절). **끄면 그 회차는 run 기록의 `SUCCESS` 근거가 없다**(계약 8절) — Isaac 쪽이 실제로 낼 때만 끈다 |
 | `use_ur5_arm` | `false` | 실물 UR5 팔 노드(`rokey_p3_manipulation` 의 `arm`)를 같이 띄운다. 지금 시연 경로에는 이 노드가 없다 | 실물 UR5 가 Isaac 에서 집는 구성에서 `true`. `use_stub_arm:=false` · `pick_notice:=false` · `ur5_arm_params_file` 과 한 묶음이고, 어긋나면 launch 가 노드를 하나도 띄우지 않고 멈춘다 |

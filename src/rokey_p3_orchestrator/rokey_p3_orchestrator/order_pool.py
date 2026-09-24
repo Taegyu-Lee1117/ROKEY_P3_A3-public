@@ -19,7 +19,8 @@ _PREFIXES = (ORDER_PREFIX, PATIENT_PREFIX, STATION_PREFIX)
 
 # 계약 3절의 zone id 규칙 중 **보관함이 있는 목적지**: 침상과 간호스테이션(9/24 재범: 목적지 = 스테이션 B 테이블).
 # 칸 이름은 `bed` 그대로다 — 스테이션도 병상과 같은 흐름(ScanTag → 내려놓기 → CabinetObservation)으로 간다.
-_BED = re.compile(r'^(bed_[a-z][0-9]+|station_[a-z])$')
+# 병실 테이블(room_c1·room_c2, 재범 9/25: 병실 주문 → 그 방 테이블)도 받는다.
+_BED = re.compile(r'^(bed_[a-z][0-9]+|station_[a-z]|room_c[0-9]+)$')
 
 # 값은 DeliveryRequest.msg 의 MODE_ 상수와 같아야 한다.
 MODE_SINGLE = 0
@@ -142,7 +143,7 @@ def load_pool(document):
         if not is_bare_id(row['item_id']):
             raise PoolError(f'{order_id}: item_id 는 접두 없는 ID 여야 한다')
         if not _BED.match(row['bed']):
-            raise PoolError(f'{order_id}: bed 는 bed_a1·station_b 형태의 구역 ID 여야 한다')
+            raise PoolError(f'{order_id}: bed 는 bed_a1·station_b·room_c1 형태의 구역 ID 여야 한다')
 
         mode = row.get('mode', 'single')
         if mode not in POOL_MODES:
