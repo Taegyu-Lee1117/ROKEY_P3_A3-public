@@ -1,6 +1,6 @@
 # master02 회차 녹화 표 — 전체 SHA-256(마클2)
 
-> 작성: 발표(LOQ)-P3A3/0923. 출처는 마클2(MAC)-P3A3/0920+23 가 커밋한 표다. 브랜치 `docs/m2-clips-sha256` `ed0af10` 의 `docs/presentation/m2-clips-sha256-0924.tsv`(100행). 그 파일의 sha256 은 `b7685012fb52ee9d55b501d6d3b30f599fa4d5c432621e85c1208299e5937fb8` 이다. 이 세션에서 다시 계산해 맞췄다.
+> 작성: 발표(LOQ)-P3A3/0923. 출처는 마클2(MAC)-P3A3/0920+23 가 커밋한 표다. 브랜치는 `docs/m2-clips-sha256` `ed0af10` 이다. 파일은 `docs/presentation/m2-clips-sha256-0924.tsv` 다. 100행이다. 그 파일의 sha256 은 `b7685012fb52ee9d55b501d6d3b30f599fa4d5c432621e85c1208299e5937fb8` 이다. 이 세션에서 다시 계산해 맞췄다.
 > 원본은 master02 `~/markle_tmp/` 의 회차 폴더다. **원본 삭제 금지**(마클2). 이 표 뒤 회차는 각 폴더 `SHA256SUMS` 에 있다(마클2).
 > 이 표는 `verify-artifacts` 에 쓸 해시 목록이다. 적격 판정이 아니다. master01 은 [recordings-master01.md](recordings-master01.md) 다.
 > 전체 SHA(40)는 이 저장소에서 `git rev-parse` 로 풀었다. 풀리지 않은 것 0개. 실행 SHA 가 `-` 인 행은 SHA 없는 시험 폴더다(마클2 표 그대로).
