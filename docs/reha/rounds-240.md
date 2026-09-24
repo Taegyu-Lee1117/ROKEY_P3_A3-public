@@ -96,6 +96,8 @@
 
 ## 원문과 리하 문서가 다른 곳
 
+> master01 녹화 전체 SHA-256 은 [recordings-master01.md](recordings-master01.md)(마클1 표, 50행)에 있다. 이 목록의 master01 녹화 짧은 해시는 모두 그 표의 앞자리와 맞는다. 그 표로 회차26 은 결번이 아니라 `bfc8c38` 실패 시도, 회차27 SHA 는 `5a51804` 로 고쳤다(night-0924).
+
 > 9/24 재범 결정으로 아래 1–7 을 원문대로 정정했다. 각 자리에 "정정(9/24 …): 옛 문구" 를 남겼다(supersedes). 7 은 문서가 원문 로그와 맞아 문구를 두고 게시자 문구를 덧붙였다.
 
 1. **README 회차 목록 리하02 행** — "`DELIVERED` 다. AMR touch 0 전부다" 라고 적었다. 원문 5795627672(f8eac1c master02)에는 /Amr/ touch 값과 DELIVERED 줄이 없다(M0609 touch 34줄만 있다). reha-02 J 표도 이 두 값을 미보고로 적는다.
