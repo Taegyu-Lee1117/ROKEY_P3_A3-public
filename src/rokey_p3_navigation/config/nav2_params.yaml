@@ -93,7 +93,9 @@ controller_server:
     FollowPath:
       plugin: "dwb_core::DWBLocalPlanner"
       # 전방향 베이스라 vy 도 뽑는다. 가속도는 test_amr 구성과 같다.
-      # 최고 속도 0.5 → 1.0 (9/23). 가까운 곳은 `speed_governor` 가 50 % 로 줄여 **예전 0.5 가 그대로** 나온다.
+      # 최고 속도 0.5 → 1.0 (9/23). 가까운 곳은 `speed_governor` 가 되돌린다 — 그 노드는 **절대 속도**
+      # (`slow_speed_mps` 0.5)로 값을 받아 여기 최고 속도에서 몇 %인지 스스로 센다. 최고 속도를 올려도
+      # 근접 속도가 따라 올라가지 않는다. 두 곳이 어긋나지 않게 시험이 묶어 둔다.
       # 9/23 낮에 단순 두 배(#526)는 고정물 touch 로 되돌렸다(#547) — 근접 감속이 있어야 올린다.
       min_vel_x: -1.0
       max_vel_x: 1.0
@@ -128,6 +130,14 @@ controller_server:
       RotateToGoal.slowing_factor: 5.0
       RotateToGoal.lookahead_time: -1.0
 
+# 감속기(`speed_governor`). Nav2 lifecycle 이 아니라 nav2.launch.py 가 같은 네임스페이스에 띄우는 노드다.
+# `max_speed_mps` 는 위 FollowPath 의 `max_speed_xy` 와 같아야 한다 — 어긋나면 기동 줄의 m/s 가 틀린다.
+speed_governor:
+  ros__parameters:
+    use_sim_time: true
+    max_speed_mps: 1.0
+    slow_speed_mps: 0.5
+
 local_costmap:
   local_costmap:
     ros__parameters:
@@ -140,10 +150,6 @@ local_costmap:
       width: 5
       height: 5
       resolution: 0.05
-      # 기본(false)은 활성화 때 전체 격자를 한 번 내고 그 뒤로는 `costmap_updates` 델타만 낸다.
-      # `speed_governor` 는 전체 격자를 읽어 여유를 재므로 매 주기 전체를 받아야 한다 —
-      # 9/23 회차에서 `speed limit 50% (여유 모름)` 한 줄만 나오고 제한이 한 번도 안 바뀌었다(마클1).
-      always_send_full_costmap: true
       # Ridgeback 베이스 1.10 x 0.90 m. 수납한 팔·상판·적재물은 아직 넣지 않았다(RFC 0001 4절).
       footprint: "[[0.55, 0.45], [0.55, -0.45], [-0.55, -0.45], [-0.55, 0.45]]"
       # 2D scan 의 현재 관측을 우선한다. 정적 지도는 global_costmap 에 유지한다.
@@ -155,7 +161,17 @@ local_costmap:
         enabled: true
         observation_sources: scan
         scan:
-          topic: scan
+          # **절대 이름이어야 한다.** 코스트맵은 `/amr_1/local_costmap`(전역은 `/amr_1/global_costmap`)
+          # 네임스페이스의 노드라, 상대 `scan` 은 `/amr_1/local_costmap/scan` 으로 풀린다 —
+          # 라이다는 `/amr_1/scan` 으로 내므로 **아무도 안 내는 토픽**을 듣고 있었다.
+          # 마클1 회차18 실측: local_costmap 구독자에 `/amr_1/local_costmap/scan`,
+          # `/amr_1/scan` 은 Publisher 1 / **Subscription 0**.
+          # 그동안 장애물 층에 관측이 하나도 안 들어와 지역 코스트맵이 끝까지 비어 있었다.
+          # (위 `amcl.scan_topic: scan` 은 그대로 둔다. amcl 은 `/amr_1` 에 바로 떠서 상대 이름이 맞는다 —
+          #  한 단계 더 들어가는 코스트맵만 어긋났고, 그래서 측위는 멀쩡했다.)
+          # `<robot_namespace>` 는 nav2.launch.py 가 `/<namespace>` 로 바꾼다(nav2_common ReplaceString).
+          # 박아 두면 `--namespace amr_2` 가 죽는다.
+          topic: <robot_namespace>/scan
           data_type: "LaserScan"
           max_obstacle_height: 2.0
           clearing: true
@@ -169,6 +185,8 @@ local_costmap:
         # 로컬은 조금만 넓힌다: 고정물 옆 정차는 추종기가 맡지만(넘김 0.5 m) 접근점 근처에서 DWB 가 비용에 막히지 않게.
         cost_scaling_factor: 3.0
         inflation_radius: 0.9
+      # `speed_governor` 는 전체 격자를 읽어 여유를 잰다. 델타(`costmap_updates`)만 오면 못 읽는다.
+      # **이 값은 9/23 이전부터 켜져 있었다** — 코스트맵이 안 온 원인은 이것이 아니었다(#594 오진).
       always_send_full_costmap: true
 
 global_costmap:
@@ -191,7 +209,17 @@ global_costmap:
         enabled: true
         observation_sources: scan
         scan:
-          topic: scan
+          # **절대 이름이어야 한다.** 코스트맵은 `/amr_1/local_costmap`(전역은 `/amr_1/global_costmap`)
+          # 네임스페이스의 노드라, 상대 `scan` 은 `/amr_1/local_costmap/scan` 으로 풀린다 —
+          # 라이다는 `/amr_1/scan` 으로 내므로 **아무도 안 내는 토픽**을 듣고 있었다.
+          # 마클1 회차18 실측: local_costmap 구독자에 `/amr_1/local_costmap/scan`,
+          # `/amr_1/scan` 은 Publisher 1 / **Subscription 0**.
+          # 그동안 장애물 층에 관측이 하나도 안 들어와 지역 코스트맵이 끝까지 비어 있었다.
+          # (위 `amcl.scan_topic: scan` 은 그대로 둔다. amcl 은 `/amr_1` 에 바로 떠서 상대 이름이 맞는다 —
+          #  한 단계 더 들어가는 코스트맵만 어긋났고, 그래서 측위는 멀쩡했다.)
+          # `<robot_namespace>` 는 nav2.launch.py 가 `/<namespace>` 로 바꾼다(nav2_common ReplaceString).
+          # 박아 두면 `--namespace amr_2` 가 죽는다.
+          topic: <robot_namespace>/scan
           data_type: "LaserScan"
           max_obstacle_height: 2.0
           clearing: true

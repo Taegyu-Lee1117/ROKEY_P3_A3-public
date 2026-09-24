@@ -25,12 +25,33 @@ def _stage():
     return module
 
 
+NAMESPACE = "/amr_1"
+
+
+def resolve(topic, node_namespace):
+    """ROS 가 푸는 것처럼 이름을 푼다. `<robot_namespace>` 는 nav2.launch.py 의 ReplaceString 이 바꾼다."""
+    topic = topic.replace("<robot_namespace>", NAMESPACE)
+    return topic if topic.startswith("/") else f"{node_namespace.rstrip('/')}/{topic}"
+
+
 class LidarMatchesNav2(unittest.TestCase):
     def test_topic_is_what_amcl_and_the_costmaps_read(self):
-        self.assertIn(f"scan_topic: {amr_base.LIDAR_TOPIC}", NAV2)
+        """이름을 **푼 뒤** 비교한다.
+
+        예전에는 날것끼리 비교했다: 라이다 `scan` == 코스트맵 `scan`. 그 같음이 버그였다 — 코스트맵은
+        `/amr_1/local_costmap` 네임스페이스의 노드라 `scan` 이 `/amr_1/local_costmap/scan` 으로 풀려 아무도 안
+        내는 토픽을 들었다(9/23 회차18: `/amr_1/scan` Subscription 0, #620). 이 시험이 그 버그를 굳혀 두고 있었다.
+        """
+        lidar = resolve(amr_base.LIDAR_TOPIC, NAMESPACE)            # add_lidar 는 /<ns>/scan 으로 낸다
+        self.assertEqual("/amr_1/scan", lidar)
+        # amcl 은 /amr_1 에 바로 뜨는 노드라 상대 이름이 맞게 풀린다(병원 회차에는 AMCL 이 없다).
+        amcl = re.search(r"^\s+scan_topic:\s*(\S+)", NAV2, re.M).group(1)
+        self.assertEqual(lidar, resolve(amcl, NAMESPACE))
         topics = re.findall(r"^\s+topic:\s*(\S+)", NAV2, re.M)
         self.assertTrue(topics)
-        self.assertEqual({amr_base.LIDAR_TOPIC}, set(topics), "costmap 관측 토픽이 라이다 토픽과 다르다")
+        for costmap, topic in zip(("local_costmap", "global_costmap"), topics, strict=True):
+            self.assertEqual(lidar, resolve(topic, f"{NAMESPACE}/{costmap}"),
+                             f"{costmap} 관측 토픽이 풀고 나면 라이다 토픽과 다르다: {topic!r}")
 
     def test_frame_sits_under_the_namespace_like_base_link(self):
         self.assertIn('base_frame_id: "amr_1/base_link"', NAV2)

@@ -324,6 +324,10 @@ def build_parser():
     parser.add_argument("--amr-usd", default=None, metavar="PATH",
                         help="deprecated alias for --amr-combined (이름 통일 9/21). Kept so a run already in "
                              "flight is not broken; use --amr-combined")
+    parser.add_argument("--amr-count", type=int, default=1, metavar="N",
+                        help="합본 AMR 을 N 대 세운다(1-4, 부하 측정용). 첫 대만 주문·Nav2 를 받고 나머지는 "
+                             "센서만 켠 채 도크에서 서 있는다. 2..N 은 zones 의 dock_2..dock_4 다. "
+                             "다중 배송 로직은 없다(재범 9/23)")
     parser.add_argument("--amr-start", type=float, nargs=2, default=None, metavar=("X", "Y"),
                         help="AMR 출발 자리(m, map). 기본값은 빈월드의 dock_1 이다")
     parser.add_argument("--no-room", action="store_true", help="belt only: skip shelf, dispenser, rail tracks, wall")
@@ -731,6 +735,10 @@ def validate(args):
         problems.append("--canister-qr-dir needs --catalog and scene v2 (the catalog maps shelf cells to cn- ids)")
     if getattr(args, "m0609_hand_camera", False) and not args.robot_usd:
         problems.append("--m0609-hand-camera needs --robot-usd (the camera follows the M0609 link_6)")
+    if getattr(args, "amr_count", 1) != 1 and not (args.amr and args.amr_combined):
+        problems.append("--amr-count 는 --amr --amr-combined 와 같이 준다(합본 AMR 을 여러 대 세우는 것이다)")
+    if getattr(args, "amr_count", 1) < 1 or getattr(args, "amr_count", 1) > len(amrlib.EXTRA_DOCK_NAMES) + 1:
+        problems.append(f"--amr-count 는 1-{len(amrlib.EXTRA_DOCK_NAMES) + 1} 이다: {args.amr_count}")
     if getattr(args, "amr_hand_camera", False) and not (args.amr and args.amr_combined):
         problems.append("--amr-hand-camera needs --amr --amr-combined <ridgeback_ur5.usd> (the pedestal UR5 has "
                         "its own camera)")
@@ -1164,6 +1172,38 @@ def run(args):
                         f"limit={args.suck_distance} (wrist_3 == tool0. 그리퍼 자산이면 흡착점 오프셋, 아니면 0)")
                 log(f"amr built root={AMR_ROOT} start_xy={start_xy} joints={list(amrlib.JOINT_NAMES)} "
                     f"source={'usd:' + args.amr_combined if args.amr_combined else 'box'} articulation={art_path}")
+        if args.amr and args.amr_combined and args.amr_count > 1:
+            # 부하 측정용 여벌(재범 9/23). **첫 대의 경로는 건드리지 않는다** — 위 블록을 그대로 두고
+            # 여기서 따로 세운다. 이 대들은 `Runtime` 을 만들지 않으므로 명령을 받지 않고, 드라이브 목표가
+            # 스폰 관절값이라 도크에 서 있는다. 주문·Nav2 는 `amr_1` 하나다.
+            try:
+                with common.step(log, "build_extra_amrs"):
+                    plan = amrlib.extra_amr_plan(args.amr_count, layout.get("zones"))
+                    for index, namespace, spot in plan:
+                        root = f"{AMR_ROOT}{index}"
+                        amrlib.reference(stage, root, args.amr_combined, spot, log=log)
+                        amrlib.move_arm_mount(stage, root, log=log)
+                        amrlib.build_arm_base_frame(stage, root, log)
+                        _slots, _tray, deck_frames = amrlib.build_tray_on_base(stage, root, roomlib, log=log)
+                        optical = None
+                        if args.amr_hand_camera:
+                            optical = amrlib.add_hand_camera(
+                                stage, root, f"{root}/HandCameraGraph", 1.0 / args.render_dt,
+                                tuple(args.camera_resolution), args.camera_max_hz, namespace=namespace, log=log)
+                        lidar = None
+                        if args.amr_lidar:
+                            mount = tuple(args.amr_lidar_mount) if args.amr_lidar_mount else amrlib.LIDAR_MOUNT_LOCAL
+                            lidar = amrlib.add_lidar(stage, root, f"{root}/LidarGraph", mount=mount,
+                                                     namespace=namespace, log=log)
+                        amrlib.publish_tf(stage, root, f"{root}/TfGraph", deck_frames, namespace=namespace, log=log,
+                                          extra_static=(lidar,) if lidar else (),
+                                          extra_dynamic=(optical,) if optical else ())
+                        log(f"amr extra built root={root} ns={namespace} start_xy={spot} "
+                            f"lidar={'on' if lidar else 'off'} camera={'on' if optical else 'off'} "
+                            f"(주문·Nav2 없음. 서 있는다)")
+            except Exception as error:  # 여벌이 없어도 한 바퀴는 돈다 — 부하 측정만 못 한다
+                log(f"WARN amr extras disabled reason={type(error).__name__}: {error}")
+
         arm = None
         if args.robot_usd:
             with common.step(log, "build_rail_and_mount_robot"):
