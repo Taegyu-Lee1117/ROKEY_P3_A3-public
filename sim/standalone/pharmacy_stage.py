@@ -1836,6 +1836,33 @@ def run(args):
             except Exception:
                 return None
 
+        tray_drift = {}   # order_id -> 마지막으로 찍은 칸 이탈(2 cm 단위)
+
+        def log_tray_drift(order_id, obj, world, slots, speed):
+            """트레이 위 봉투가 칸에서 2 cm 넘게 새로 밀릴 때마다 한 줄 — **움직이는 중에도** 찍는다(진단만).
+
+            `pouch placed … in_slot=` 줄은 봉투가 멈췄을 때만 나와 언제 밀렸는지 못 가른다(RC-1 회차55·56:
+            첫 in_slot=False 가 접근점 회전 한가운데 찍혔지만 주행·넘김 중 밀렸을 수도 있다).
+            그 시각을 fleet 줄과 맞춘다.
+            """
+            if not slots:
+                return
+            holder = cell if cell is not None else amr_suction
+            if holder is not None and holder.held is not None and holder.held[0] is obj:
+                return
+            near = min(slots, key=lambda c: math.dist(world[:2], c[:2]))
+            gap = math.dist(world[:2], near[:2])
+            if gap > 0.35 or abs(world[2] - near[2]) > 0.05:
+                return   # 트레이 위가 아니다(벨트·공중·보관함)
+            bucket = int(gap / 0.02)
+            if bucket == tray_drift.get(order_id):
+                return
+            tray_drift[order_id] = bucket
+            if bucket == 0:
+                return
+            log(f"tray drift order_id={order_id} offset_xy={gap:.4f} d=({world[0] - near[0]:+.4f}, "
+                f"{world[1] - near[1]:+.4f}) speed={speed} sim_s={sim_now():.2f}")
+
         def pouch_detections():
             """지금 벨트 끝이나 상판 칸에 **실제로 있는** 봉투만. 들고 있는 것은 어느 쪽도 아니라 빠진다."""
             found = []
@@ -1857,6 +1884,7 @@ def run(args):
                 # 합본은 트레이라 받는 상자가 다르다 — 칸 벽이 없어 **자리 간격**이 경계를 정한다.
                 accept = roomlib.TRAY["slot_accept"] if args.amr_combined else ROOM["deck_slot_size"]
                 on_deck = bool(slots) and any(sensorlib.in_slot(world, slot, accept) for slot in slots)
+                log_tray_drift(order_id, obj, world, slots, speed)
                 if not on_deck and speed is not None and speed > sensorlib.POUCH_STILL_SPEED:
                     # **아직 굴러가는 봉투는 내지 않는다.** 센서 영역이 정지 구역보다 넓어 0.667 s 먼저
                     # 잡히는데, 팔이 그 자세로 풀면 봉투가 실제로 서는 자리와 0.10 m 어긋난다(lap5).
