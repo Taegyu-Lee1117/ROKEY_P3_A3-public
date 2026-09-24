@@ -228,7 +228,9 @@ def main():
                        args.dispenser_body_approximation)
         print(json.dumps({'cells': len(data['cells']), 'obstacles': len(data['obstacles']),
                           'round_center': data['targets']['round']['center'],
-                          'collision': data['collision']}))
+                          'collision': data['collision']}), flush=True)
+        # flush 가 없으면 출력을 파일로 돌렸을 때 이 줄이 사라졌다 — 아래 app.close() 가 버퍼를 비우기 전에
+        # 프로세스를 끝낸다(마클1 새 clone 회차32 의 prepare.log). 터미널에서는 줄 단위라 보였다.
     except Exception as failure:       # noqa: BLE001 — 앱을 닫기 전에 종료 코드를 정해야 한다
         traceback.print_exc()
         error = failure

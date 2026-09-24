@@ -5,6 +5,45 @@
 마스터에서 도는 병원 회차는 **창 모드 전 구간 한 바퀴 하나**다(재범 9/23). 기동만·보충만 같은 부분 회차는 돌리지
 않는다. 확인이 필요하면 오프라인(usd-core·단위 시험)으로 하고 Isaac 은 한 바퀴 안에서 본다.
 
+## 0. 새 PC 에서 처음 (한 번만)
+
+README 와 이 문서만 보고 새 clone 에서 한 바퀴를 돌았다. 첫 시도가 주문 전에 멈췄다. 마클1 이다. 회차32 다. 5a51804 다. #240 이다.
+그때 막힌 줄을 여기 순서대로 푼다. 이미 도는 PC 는 건너뛴다.
+
+1. **빌드.** 저장소 루트에서 `colcon build`. `P3_INSTALL` 기본이 `$REPO/install` 이다.
+2. **웹 백엔드 venv.** `demo_v2.sh` 는 `web/backend/.venv/bin/python` 으로 웹을 띄운다(`P3_WEB_PY`). 없으면 만든다.
+   `--system-site-packages` 가 빠지면 venv 안에서 `rclpy` 가 안 보여 실물 모드가 죽는다([web/backend/README](../../web/backend/README.md)).
+
+   ```bash
+   cd web/backend && python3 -m venv --system-site-packages .venv && . .venv/bin/activate \
+     && pip install -r requirements.txt && deactivate && cd -
+   ```
+
+3. **조제기(DPB-80) 자산.** 병원 씬은 조제기를 `sim/material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd`
+   에서 찾는다(`hospital_navigationv1.usda` 의 `../material/etc/…`). 팀 자산 ZIP 을 받아 **그 경로에** 풀어 둔다.
+   `sim/README.md` 의 "ZIP 을 `sim/outputs/` 에 두면 `hospital_main.py` 가 푼다" 는 **다른 실행 경로**(`hospital_main.py`)의
+   이야기다 — 이 런카드(`pharmacy_stage.py`)는 그 자리를 보지 않는다. 경로가 틀리면 조제기가 빠진 채 기동한다.
+   ZIP 받는 곳은 `sim/README.md` 의 링크다. 그 release 는 비공개라 인증이 필요하다(받는 법은 결정 대기, 아래 주의).
+4. **합본 AMR·M0609 자산.** `P3_AMR_COMBINED`(합본 `ridgeback_ur5.usd`)와 `P3_M0609`(아래에 `Collected_m0609_gripper/`·
+   `doosan-robot2/urdf/`·`rmpflow/`) 는 저장소에 없다. master01 에서 쓴 것(마클1 관측, 9/24)은 이렇다.
+   - `ridgeback_ur5.usd`: Isaac Sim 5.1 **공식 자산** `Isaac/Robots/Clearpath/RidgebackUr/ridgeback_ur5.usd` 를 Isaac
+     Collect Asset 으로 모은 사본이다(경로에 `omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/…`
+     가 그대로 남아 있다). 7,522,862 B 다. sha256 앞은 `908061d3` 다. master02 와 같다. 스테이지가 팔 받침·트레이를 자기
+     레이어에 덧대므로 자산 파일은 손대지 않은 원본이다. 모은 사본 대신 공식 자산 서버 주소를 그대로 줘도 되는지는
+     **미확인**이다.
+   - `P3_M0609`: P2 저장소 `jaebeom/cobot3_ws` 의 `isaacpjt/M0609/` 다(`Collected_m0609_gripper`·`doosan-robot2`·`rmpflow`).
+     그 저장소를 받을 권한이 있어야 한다.
+   - 누가 언제 모았는지는 기록이 없다. 새 PC 에서는 두 경로를 위처럼 맞추고 `sha256sum` 을 회차 보고에 적는다(3.2 절).
+5. **화면·브라우저.** `P3_SCREEN_SIZE` 기본은 `"2048 1152"`(master02 패널)다. 다른 모니터면 그 값을 준다(master01 은
+   `"1920 1080"`). `P3_BROWSER` 기본은 비어 있다. **웹 창이 안 뜬다.** boot_check 가 웹 창을 못 찾는다. 주문 전에
+   멈춘 자리다. 2절 명령처럼 `P3_BROWSER=firefox` 를 준다.
+6. **계획 캐시.** M0609 계획은 `~/.cache/rokey_p3/plan_cache/<키>.pkl` 에 남는다. 키가 씬·조제기·코드의 해시라 입력이
+   같으면 다시 써도 같은 계획이다 — 지우지 않아도 된다. **캐시 없이 처음부터** 도는지 보고 싶을 때만 그 폴더를 옆으로
+   옮긴다(`mv ~/.cache/rokey_p3/plan_cache ~/.cache/rokey_p3/plan_cache.off`). 첫 기동은 18칸을 새로 푸느라 그만큼 길다.
+
+**주의(결정 대기).** 자산 ZIP release 는 비공개라 인증 없이 `curl` 로 받으면 404 다(master01). 받는 방법(인증 안내 또는 공개)은
+재범 결정 뒤에 적는다.
+
 ## 1. 조제실 입력을 먼저 만든다
 
 씬과 조제기에서 base 와 워크셀을 함께 만든다. 한 번만 하면 된다. 씬이 바뀌면 다시 한다. 조제기 에셋이 바뀌면 다시 한다. 준비기가 바뀌면 다시 한다.
@@ -16,8 +55,12 @@
   --output ~/markle_tmp/m2-hospital-base-<SHA>
 ```
 
-- stdout 한 줄: `{"cells": 18, "obstacles": …, "round_center": [-8.05, 11.115, 0.98], "collision": {"shelf": "boxes", …}}`
-- 같은 폴더의 `dispenser-placement.json` 이 조제기 검사 결과다(`scene_geometry: PASS`).
+- 출력 폴더에 넷이 생긴다: `base.usda`·`workcell.json`·`measurements.json`·`dispenser-placement.json`.
+  (`manifest.json` 은 **없다** — 전에 이 문서가 있다고 적었는데 틀렸다.)
+- `dispenser-placement.json` 이 조제기 검사 결과다(`scene_geometry: PASS`).
+- stdout 끝에 한 줄: `{"cells": 18, "obstacles": …, "round_center": [-8.05, 11.115, 0.98], "collision": {"shelf": "boxes", …}}`.
+  출력을 파일로 돌리면 이 줄이 빠질 수 있었다 — Kit 가 프로세스를 끝내기 전에 버퍼를 안 비웠다(마클1 회차32 의
+  `prepare.log`). 준비기가 이제 바로 비운다. 종료 코드 0 과 위 파일 넷이 성공의 기준이다.
 - `pxr` 이 없으면 준비기가 스스로 Kit 을 headless 로 띄운다. 회차가 아니라 입력 만들기다.
 - **실습37 의 `integrated-09/base.usda` 를 그대로 쓰지 않는다.** 그 파일은 원통 투입구를 (+0.30, −0.10, 0) 옮겨 저작했다. 그래서 조제기 검사에서 멈춘다. 재범 9/22 결정 #496 이다. 투입구를 옮기지 않는다.
   그 회차의 입력은 `experiments/fixtures/hospital-integrated-09/` 에 보존돼 있다 — 재현 자료이지 실행 입력이 아니다.
@@ -30,9 +73,39 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 \
   P3_HOSPITAL_SCENE=~/markle_tmp/m2-hospital-base-<SHA>/base.usda \
   P3_WORKCELL_LAYOUT=~/markle_tmp/m2-hospital-base-<SHA>/workcell.json \
   P3_DISPENSER_FILE=$REPO/src/rokey_p3_orchestrator/config/dispenser.hospital-v0.yaml \
+  P3_BROWSER=firefox P3_SCREEN_SIZE="<W H>" \
   P3_DOMAIN=<도메인> tools/demo_v2.sh up
-# 웹에서 ord-0001(bed_a1) 한 건. 끝나면 tools/demo_v2.sh down
+# 웹 창(firefox)에서 ord-0001(bed_a1) 한 건. 끝나면 tools/demo_v2.sh down
 ```
+
+`P3_BROWSER` 가 없으면 웹 창이 안 뜨고, `P3_SCREEN_SIZE` 가 모니터와 다르면 화면 반반 배치가 어긋난다(0절 5).
+
+**주문 전 점검 — `up` 이 끝나고 브라우저 창이 뜬 다음, 주문을 넣기 전에 둘을 차례로 돌린다**(작전·최적화 9/24, #625).
+
+```bash
+python3 tools/demo_window_layout.py --screen <W> <H>        # 창 배치. P3_SCREEN_SIZE 와 같은 값
+
+# boot_check 는 스택과 **같은 ROS 환경**에서 돌린다(아래 설명)
+source /opt/ros/jazzy/setup.bash && source $REPO/install/setup.bash
+export ROS_DOMAIN_ID=<P3_DOMAIN 과 같은 값>
+[ -f ~/.ros/fastdds_whitelist.xml ] && export FASTRTPS_DEFAULT_PROFILES_FILE=~/.ros/fastdds_whitelist.xml
+# 두 PC 모드(P3_PEER 를 줬을 때)면 이것도: export ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
+python3 tools/boot_check.py --stage-log ~/p3_demo_logs/<기동시각>-stage.log --record <녹화 파일>
+```
+
+- **ROS 환경이 스택과 달라지면 `/clock` 이 안 보여 `clock` 점검이 걸린다**(마클1 회차 관측, 최적화 9/24). `demo_v2.sh` 는
+  역할마다 `source <P3_ROS_SETUP> && source <P3_INSTALL>/setup.bash && export ROS_DOMAIN_ID=<P3_DOMAIN>` 을 준다(`ros_env`).
+  Isaac 은 **한 PC 모드라도** `P3_FASTDDS_PROFILE`(기본 `~/.ros/fastdds_whitelist.xml`) 파일이 있으면 그 프로필로 뜬다
+  (`stage_cmd`). 두 PC 모드면 모든 역할에 그 프로필과 `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` 이 붙는다. 위 블록이 그
+  셋을 맞춘다. `P3_ROS_SETUP`·`P3_INSTALL`·`P3_FASTDDS_PROFILE` 을 바꿨으면 같은 값을 쓴다.
+
+- `boot_check` 가 끝나는 값이다. **0 은 통과다. 5 는 하나라도 걸린 것이다.** 2 는 인자가 잘못이다. 걸리면 마지막 줄이
+  `[boot_check] FAIL <점검> — 회차 중단` 이다. **5 면 주문을 넣지 않는다.** 내린다. 원인부터 본다.
+- 스테이지 로그는 `$P3_LOG_DIR/<기동시각>-stage.log` 다(기본 `~/p3_demo_logs`, `up` 끝 줄에 경로가 나온다).
+- 녹화는 `demo_v2.sh` 가 하지 않는다. `up` **전에** 따로 켠 녹화 파일을 준다(`record` 점검이 그 크기가 느는지 본다).
+- 창은 늦게 뜰 수 있다. 회차33 은 창이 늦게 떠 `window` 가 걸렸다. `boot_check` 는 창을 `--window-wait-s`(기본 20 s)
+  까지 기다린다. 그래도 걸리면 창 배치를 한 번 더 돌리고 다시 점검한다.
+- `boot_check.py` 는 #625 로 main 에 들어온다. 그 전 SHA 에는 없다.
 
 | 값 | 기본 | 뜻 |
 | --- | --- | --- |
@@ -48,6 +121,12 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 \
 | `P3_ARM_READY` | `완료 종류: .*cylinder` | 팔이 종류별 집계 뒤 찍는 줄. 18칸이라 빈월드의 `16/16칸` 을 기다리면 안 된다 |
 | `P3_CAMERA_POUCHES` | `0` | v0 는 참값 센서 집기. 1 이면 카메라 집기이고 팔 params 기본이 camera 판으로 바뀐다 |
 | `P3_STAGE_ARGS` | 없음 | 스테이지에 더 줄 인자. 예 `--seed 7 --workcell-empty-cells 6` (약통 시드 배치) |
+
+### Play/Stop
+
+Isaac 툴바 Stop 을 눌렀으면 이 순서로 잇는다. Stop 이다. 자동 Play 다. `POST /api/reset` 이다. 주문이다.
+Stop 을 누르면 스테이지가 스스로 다시 Play 한다. `physics_view recovered` 다. 몸체는 USD 에 작성된 자세로 돌아간다. 그래서 주문 전에 리셋이 필요하다.
+AMR 까지 되살아나는 것은 `79a0800` 부터다. #641 이다. 회차39 에서 두 주문 모두 5/5 였다. 그 전 SHA 는 AMR 이 멈춘다. 회차37 이다.
 
 ## 3. 판정 다섯 장면
 
@@ -75,8 +154,17 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 \
 바꾸고 싶은 것은 실험 SHA 로 돌린다. 회차마다 변수는 하나다(작전 규칙 ③).
 새 골든은 마1검증 초록과 판정선 한 바퀴 통과가 둘 다 있어야 선다(규칙 ④).
 
-**지금 골든은 `5a51804` 이다(골든-3).** SHA 는 바뀐다. 바뀌면 이 줄만 고친다.
+**지금 골든은 `aca8840` 이다(골든-4).** SHA 는 바뀐다. 바뀌면 이 줄만 고친다.
 
+- 골든-4 `aca8840` 은 골든-3 에 접근점 회전 수정을 더한 것이다. #639 다.
+  방향은 회전 여유가 트인 접근점에서만 제자리로 맞춘다. 정차 자리까지는 방향을 고정한다. 옆걸음으로 든다.
+  접근점은 막힌 칸 가장자리 기준으로 다시 골랐다. 침상 여섯 곳이 옮겨졌다. load 도 옮겨졌다.
+  138cbac 10건의 5건째다. bed_a3 로 돌았다. 팔 받침이 D3 협탁에 닿았다. 그 접촉을 막는다.
+  master01 회차35(bed_a3)는 5/5 다. 접촉은 0 이다. rtf 는 0.699 다. yaw 맞춤은 4.6–5.2 s 다.
+  master01 회차36(ord-0001)은 5/5 다. touch 는 0 이다. rtf 는 0.663 이다. 복도는 78 s 다. #240 5801363458 이다.
+  master02(ord-0001)는 5/5 다. touch 는 0 이다. ArmRiser 도 0 이다. rtf 는 0.444 다. yaw 맞춤은 3.9–4.7 s 다.
+  골든-4 에서는 Play/Stop 이 안 된다. Stop 뒤 AMR 이 멈춘다. 회차37 이다. exp `79a0800` 이 고쳤다. 회차39 다. #641 이다. 절차는 2절 끝이다.
+- supersedes: 골든-3 `5a51804` 는 기록만 남긴다. 골든-4 `aca8840` 이 대체한다(9/24).
 - 골든-3 `5a51804` 은 골든-2 에 감속기 "넓다" 판정을 더한 것이다. #631 이다.
   far 안에 장애물이 없고 창 어딘가에 있으면 넓다고 본다. 전에는 모름으로 읽어 50 % 였다.
   결정 ①을 채웠다. #576 이다.
@@ -104,6 +192,7 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 P3_CONTAINER_QR=1 \
   P3_HOSPITAL_SCENE=~/markle_tmp/m2-hospital-base-<SHA>/base.usda \
   P3_WORKCELL_LAYOUT=~/markle_tmp/m2-hospital-base-<SHA>/workcell.json \
   P3_DISPENSER_FILE=$REPO/src/rokey_p3_orchestrator/config/dispenser.hospital-v0.yaml \
+  P3_BROWSER=firefox P3_SCREEN_SIZE="<W H>" \
   P3_DOMAIN=<도메인> tools/demo_v2.sh up
 ```
 

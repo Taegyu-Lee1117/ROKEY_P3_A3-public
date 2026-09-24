@@ -58,6 +58,8 @@ OmniCache/
 .nvidia-omniverse/
 .local/share/ov/
 sim/outputs/
+# 팀 자산 ZIP 의 material/ 을 여기 푼다(병원 씬이 ../material/etc/… 로 조제기를 찾는다). 자산은 Git 에 넣지 않는다.
+sim/material/
 *.tmp
 
 # ---------- Python ----------
