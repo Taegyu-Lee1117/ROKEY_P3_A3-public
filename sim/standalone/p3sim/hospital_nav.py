@@ -385,20 +385,33 @@ def zone_poses(grid, anchors):
 
 
 def station_b_pose(grid, table=STATION_B_TABLE):
-    """간호스테이션 B 테이블에 올려놓는 자리. 병상과 같은 탐색(테이블을 몸체 뒤 = 팔 쪽에)으로 정차 자세를 고른다."""
+    """간호스테이션 B 테이블에 올려놓는 자리. 병상 (가)와 같이 **놓는 점을 몸체 왼쪽**에 둔다.
+
+    9/24 회차48(b45ad5d): 테이블을 몸체 뒤(팔 쪽)에 두었더니 UR5 가 어깨 높이로 뒤로 뻗다 위팔이 테이블 북쪽
+    모서리(z 0.588)에 걸렸다(`shoulder_lift` 0.21 rad 미도달). 병상 열 곳은 협탁을 왼쪽에 둔 자세(팔 밑동↔목표
+    0.702 m)로 통과했다 — 같은 상대 기하를 쓴다. 왼쪽 자세가 없을 때만 뒤 자세로 간다.
+    """
     lo, hi = table["min"], table["max"]
     place = ((lo[0] + hi[0]) / 2.0, hi[1] - STATION_B_PLACE_INSET, hi[2])
-    box = {"min": lo, "max": hi, "center": [(lo[i] + hi[i]) / 2.0 for i in range(3)]}
     found = None
-    for yaw in (math.pi / 2, 0.0, math.pi, -math.pi / 2):
-        half = _table_half_extent(box, yaw, lateral=False)
-        behind = half + STOP_CLEARANCE + BODY_LENGTH / 2 + RISER_OVERHANG + ARM_X + 0.005
-        found = choose_pose(grid, box["center"][:2], (-behind, 0.0), (yaw,), push_axis=0,
-                            reach_max=REACH_MAX_CABINET)
+    lateral = STATION_B_PLACE_INSET + STOP_CLEARANCE + BODY_WIDTH / 2 + 0.005
+    for yaw in (math.pi, 0.0, math.pi / 2, -math.pi / 2):
+        found = choose_pose(grid, place[:2], (0.0, lateral), (yaw,), push_axis=1, reach_max=REACH_MAX_CABINET)
         if found:
             break
+    side = "왼쪽"
+    if not found:
+        side = "뒤"
+        box = {"min": lo, "max": hi, "center": [(lo[i] + hi[i]) / 2.0 for i in range(3)]}
+        for yaw in (math.pi / 2, 0.0, math.pi, -math.pi / 2):
+            half = _table_half_extent(box, yaw, lateral=False)
+            behind = half + STOP_CLEARANCE + BODY_LENGTH / 2 + RISER_OVERHANG + ARM_X + 0.005
+            found = choose_pose(grid, box["center"][:2], (-behind, 0.0), (yaw,), push_axis=0,
+                                reach_max=REACH_MAX_CABINET)
+            if found:
+                break
     return {"pose": found and found[:3], "reach": found and found[3], "cabinet": place,
-            "note": f"PDF B 테이블 {table['prim'].rsplit('/', 1)[-1]}(재범 9/24), 테이블이 몸체 뒤"}
+            "note": f"PDF B 테이블 {table['prim'].rsplit('/', 1)[-1]}(재범 9/24), 놓는 점이 몸체 {side}"}
 
 
 def _table_half_extent(table, yaw, lateral=True):
