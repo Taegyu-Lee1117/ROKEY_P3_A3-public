@@ -10,7 +10,8 @@
 점검 여섯(순서대로, 하나가 걸려도 나머지는 본다):
 
 - stale    지난 회차가 남긴 것이 없는가. 관제 웹 창이 둘 이상, 화면 녹화기(gst-launch·ffmpeg)가 `--max-recorders`(1)
-           보다 많음, 역할이 끝나 셸만 남은 `demo_v2` tmux 세션(`p3v2-*`)이면 걸리고 목록을 찍는다. 죽이지는 않는다.
+           보다 많음(지금 회차의 것 하나만 허용), 역할이 끝나 셸만 남은 `demo_v2` tmux 세션(`p3v2-*`), 1 분 load 가
+           `--load-baseline`(또는 `P3_LOAD_BASELINE`) 의 2 배 초과면 걸리고 목록을 찍는다. 죽이지는 않는다.
            master02 9/24: 관제 창 60개와 15시간 된 녹화기가 남아 load 19.7 이었다(master01 2.3).
 
 - window   `tools/demo_window_layout.py --check-only` 가 0 인가(Isaac 왼쪽 반·웹 오른쪽 반).
@@ -278,13 +279,36 @@ def check_stale(args):
         idle = parse_idle_sessions(out, args.tmux_prefix)
         if idle:
             problems.append(f'셸만 남은 tmux 세션 {idle}')
+    load = read_load()
+    if load is not None:
+        notes.append(f'load {load:.2f}')
+        baseline = args.load_baseline
+        if baseline is None:
+            notes.append('load 기준선 없음(--load-baseline 또는 P3_LOAD_BASELINE)')
+        elif load > 2.0 * baseline:
+            problems.append(f'load {load:.2f} > 기준선 {baseline:g} 의 2 배 — 다른 프로세스가 CPU 를 쓰고 있다')
     if problems:
         return False, '; '.join(problems) + ' — 정리한 뒤 다시 띄운다(boot_check 는 죽이지 않는다)'
     return True, ', '.join(notes)
 
 
+def read_load(path='/proc/loadavg'):
+    """1 분 load average. 못 읽으면 None."""
+    try:
+        return float(Path(path).read_text(encoding='ascii').split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 RUNNERS = {'stale': check_stale, 'window': check_window, 'lock': check_lock, 'viewport': check_viewport,
            'clock': check_clock, 'record': check_record}
+
+
+def _env_float(name):
+    try:
+        return float(os.environ[name])
+    except (KeyError, ValueError):
+        return None
 
 
 def main(argv=None):
@@ -299,6 +323,9 @@ def main(argv=None):
     # x264 mp4 는 화면이 거의 멈춰 있으면 5 s 동안 크기가 그대로였다(마클1 9/24, 524336 B). 그래서 15 s 다.
     parser.add_argument('--record-wait-s', type=float, default=15.0)
     parser.add_argument('--max-recorders', type=int, default=1, help='허용하는 화면 녹화기 수(stale 점검)')
+    parser.add_argument('--load-baseline', type=float, default=_env_float('P3_LOAD_BASELINE'),
+                        help='이 장비의 깨끗한 회차 load(1 분). 그 2 배를 넘으면 stale 이 걸린다. '
+                             '없으면 load 는 적기만 한다')
     parser.add_argument('--tmux-prefix', default='p3v2-', help='demo_v2 tmux 세션 접두(stale 점검)')
     parser.add_argument('--lock-unknown-ok', action='store_true', help='잠금 상태를 못 읽어도 통과로 친다')
     parser.add_argument('--summary', help='결과 한 줄을 덧붙일 파일(기본: --stage-log 옆 SUMMARY.txt, 없으면 안 쓴다)')

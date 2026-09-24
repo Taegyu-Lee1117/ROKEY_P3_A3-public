@@ -52,7 +52,7 @@ class Checks(unittest.TestCase):
     def args(self, **kw):
         base = {'stage_log': None, 'record': None, 'skip': [], 'clock_wait_s': 0.0, 'record_wait_s': 0.3,
                 'window_wait_s': 0.0, 'lock_unknown_ok': False, 'isaac': None, 'web': None,
-                'max_recorders': 1, 'tmux_prefix': 'p3v2-'}
+                'max_recorders': 1, 'tmux_prefix': 'p3v2-', 'load_baseline': None}
         base.update(kw)
         return type('Args', (), base)()
 
@@ -243,6 +243,27 @@ class Stale(unittest.TestCase):
         self.fake(self.WINDOWS, self.PS.splitlines()[0] + '\n', 'p3v2-stage python3\n')
         passed, detail = B.check_stale(Checks.args(self))
         self.assertTrue(passed, detail)
+
+    def test_load_over_twice_the_baseline_fails(self):
+        saved = B.read_load
+        try:
+            self.fake(self.WINDOWS, '', '')
+            B.read_load = lambda: 19.7
+            passed, detail = B.check_stale(Checks.args(self, load_baseline=3.0))
+            self.assertFalse(passed)
+            self.assertIn('load 19.70 > 기준선 3 의 2 배', detail)
+            self.assertTrue(B.check_stale(Checks.args(self))[0])  # 기준선이 없으면 적기만 한다
+            B.read_load = lambda: 5.9
+            self.assertTrue(B.check_stale(Checks.args(self, load_baseline=3.0))[0])
+        finally:
+            B.read_load = saved
+
+    def test_read_load(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'loadavg'
+            path.write_text('19.65 19.80 18.86 3/1234 5678\n', encoding='ascii')
+            self.assertEqual(19.65, B.read_load(str(path)))
+        self.assertIsNone(B.read_load('/no/such/loadavg'))
 
     def test_leftovers_fail_with_a_list_and_nothing_is_killed(self):
         many = self.WINDOWS + "0x03000001 class='127.0.0.1 Google-chrome' title='P3 관제 · 개발자'\n"

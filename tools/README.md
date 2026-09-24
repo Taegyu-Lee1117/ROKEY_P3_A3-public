@@ -137,7 +137,7 @@ source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=<도메인>
 python3 tools/boot_check.py --stage-log <stage 로그> --record <녹화 파일>
 ```
 
-점검은 여섯이다. `stale` 은 지난 회차가 남긴 것이다. 관제 창이 둘 이상, 화면 녹화기가 하나보다 많음, 셸만 남은 `p3v2-*` tmux 세션이면 걸리고 목록을 찍는다. 죽이지는 않는다. 정리는 사람이 한다. `window` 는 `demo_window_layout.py --check-only` 다. `lock` 은 화면 잠금이다. 못 읽으면 걸림이다. `viewport` 는 stage 로그의 `viewport camera resolution=` 이 0 보다 크다. `clock` 은 시각이 흐른다. `/clock` 발행자는 둘 이상이 아니다. `record` 는 녹화 파일 크기가 15 s 사이에 는다. 녹화 없이 도는 회차는 `--skip record` 다. `tools/` 째 쓴다. 창 점검이 옆의 `demo_window_layout.py` 를 부른다.
+점검은 여섯이다. `stale` 은 지난 회차가 남긴 것이다. 관제 창이 둘 이상, 화면 녹화기가 하나보다 많음, 셸만 남은 `p3v2-*` tmux 세션이면 걸리고 목록을 찍는다. `--load-baseline`(또는 `P3_LOAD_BASELINE`)을 주면 1 분 load 가 그 2 배를 넘을 때도 걸린다. 죽이지는 않는다. 정리는 사람이 한다. `window` 는 `demo_window_layout.py --check-only` 다. `lock` 은 화면 잠금이다. 못 읽으면 걸림이다. `viewport` 는 stage 로그의 `viewport camera resolution=` 이 0 보다 크다. `clock` 은 시각이 흐른다. `/clock` 발행자는 둘 이상이 아니다. `record` 는 녹화 파일 크기가 15 s 사이에 는다. 녹화 없이 도는 회차는 `--skip record` 다. `tools/` 째 쓴다. 창 점검이 옆의 `demo_window_layout.py` 를 부른다.
 
 ## 시연 창 배치 (`demo_window_layout.py`)
 
