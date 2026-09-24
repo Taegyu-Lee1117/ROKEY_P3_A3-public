@@ -8,10 +8,16 @@
 3. accepted의 결정 내용을 소급해 고치지 않는다. 새 ADR로 대체하고 이전 상태/링크만 연결한다.
 4. rejected/superseded도 남긴다. inbox/RFC나 LLM 결론은 승인 이력이 아니다.
 
-| 번호 | 제목 | 상태 |
-| --- | --- | --- |
-| [0001](0001-orchestrator-trip-fsm.md) | 트립 순서는 오케스트레이터의 명시적 FSM 이 민다 (BT 아님) | proposed. 9/17 스텁 한 바퀴 뒤 accepted 여부 결정 |
-| [0002](0002-isaac-json-topics-and-ros-adapter.md) | Isaac 쪽은 `std_msgs/String` JSON 토픽, 계약 타입은 시스템 ROS 어댑터가 변환한다 | proposed. 9/17 작전 채택, 재범 승인 전 |
+상태는 문서의 `상태` 줄과 같다. **재범 결정** 칸은 재범이 accepted·rejected 와 결정 댓글 링크를 채운다. 비어 있으면 결정 전이다.
+
+| 번호 | 제목 | 상태 | 재범 결정 |
+| --- | --- | --- | --- |
+| [0001](0001-orchestrator-trip-fsm.md) | 트립 순서는 오케스트레이터의 명시적 FSM 이 민다 (BT 아님) | proposed | (결정 전. 9/17 스텁 한 바퀴 뒤 정하기로 했다) |
+| [0002](0002-isaac-json-topics-and-ros-adapter.md) | Isaac 쪽은 `std_msgs/String` JSON 토픽, 계약 타입은 시스템 ROS 어댑터가 변환한다 | proposed | (결정 전. 9/17 작전 채택) |
+| [0003](0003-ward-driving-approach-point.md) | 병동 주행: odom TF, Nav2 는 접근점까지, 마지막 구간은 직접 추종기, 회전은 접근점에서 | proposed | |
+| [0004](0004-auth-pick-v0-truth-sensors.md) | 인증·집기 v0 는 참값 센서, 카메라는 v1 옵션 | proposed | |
+| [0005](0005-deployment-single-master-default.md) | 배치: 단일 마스터가 기본, `P3_ROLES` 로 두 대 분리 | proposed | |
+| [0006](0006-hospital-scene-and-performance-defaults.md) | 병원 씬 채택과 성능 기본값 | proposed | |
 
 ADR 후보: 인계(하역) 모델 선택, 교차로 점유 정책(AMR 2대 채택 시). 각각 결과가 나온 뒤 쓴다.
 에이전트 역할 분리와 증거 기록 방식은 사용자 요청으로 도입한 작업 규칙이며
