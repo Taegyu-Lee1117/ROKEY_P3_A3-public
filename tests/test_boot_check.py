@@ -215,14 +215,21 @@ class Retries(unittest.TestCase):
 
 
 class Stale(unittest.TestCase):
-    """master02 9/24: 관제 창 60개와 15시간 된 녹화기가 남아 load 19.7 이었다."""
+    """master02 9/24: 관제 창 60개와 15시간 된 녹화기가 남아 load 19.7 이었다.
+    마클1 회차50: 자기 회차의 래퍼 bash·pgrep·캡처·demo_v2 세션을 잔류로 잘못 세었다 — 그것도 여기서 막는다."""
 
     WINDOWS = ("0x02800004 class='127.0.0.1 Google-chrome' title='P3 관제 · 개발자'\n"
                "0x02a00009 class='IsaacSim Isaac Sim Python 5.1.0' title='Isaac Sim Python 5.1.0'\n")
-    PS = ("  4242    120 gst-launch-1.0 -e ximagesrc use-damage=0 ! videoconvert ! x264enc ! matroskamux\n"
-          "  1111  54000 gst-launch-1.0 -e ximagesrc ! x264enc ! filesink location=old.mkv\n"
-          "  2222     30 python3 pharmacy_stage.py --preset hospital\n")
-    PANES = 'p3v2-stage python3\np3v2-arm bash\nother bash\n'
+    # pid ppid etimes comm args
+    CURRENT = '4242 4200 120 ffmpeg ffmpeg -f x11grab -framerate 30 -i :0 clip.mp4\n'
+    OLD = '1111 1 54000 gst-launch-1.0 gst-launch-1.0 -e ximagesrc ! x264enc ! filesink location=old.mkv\n'
+    NOT_RECORDERS = ('4200 300 120 bash bash -c ffmpeg -f x11grab -framerate 30 -i :0 clip.mp4\n'
+                     '5000 4900 1 pgrep pgrep -fc ximagesrc|x11grab\n'
+                     '5100 310 1 gst-launch-1.0 gst-launch-1.0 -q ximagesrc num-buffers=1 ! pngenc ! filesink\n')
+    # demo_v2 역할 pane: 셸(300)이 bash -c trap … 아래 python3(301)을 자식으로 둔다. 끝난 pane 셸(400)은 자식이 없다.
+    ROLES = '301 300 100 python3 python3 pharmacy_stage.py\n'
+    PANES_LIVE = 'p3v2-stage 300\nother 310\n'
+    PANES_ENDED = 'p3v2-stage 300\np3v2-arm 400\n'
 
     def setUp(self):
         self.saved = B.run
@@ -241,14 +248,19 @@ class Stale(unittest.TestCase):
             return False, None, 'no'
         B.run = run
 
-    def test_parsers(self):
-        self.assertEqual(1, len(B.parse_window_list(self.WINDOWS, r'navigator|p3 관제')))
-        recorders = B.parse_recorders(self.PS)
-        self.assertEqual([4242, 1111], [pid for pid, _, _ in recorders])
-        self.assertEqual(['p3v2-arm'], B.parse_idle_sessions(self.PANES, 'p3v2-'))
+    def test_only_real_recorders_count(self):
+        rows = B.parse_processes(self.CURRENT + self.NOT_RECORDERS)
+        self.assertEqual([4242], [pid for pid, _, _ in B.recorders_of(rows)])
+        rows = B.parse_processes(self.CURRENT + self.OLD)
+        self.assertEqual([4242, 1111], [pid for pid, _, _ in B.recorders_of(rows)])
+
+    def test_a_running_role_pane_is_not_idle(self):
+        rows = B.parse_processes(self.ROLES + self.NOT_RECORDERS)
+        self.assertEqual([], B.idle_sessions(self.PANES_LIVE, rows, 'p3v2-'))
+        self.assertEqual(['p3v2-arm'], B.idle_sessions(self.PANES_ENDED, rows, 'p3v2-'))
 
     def test_clean_passes(self):
-        self.fake(self.WINDOWS, self.PS.splitlines()[0] + '\n', 'p3v2-stage python3\n')
+        self.fake(self.WINDOWS, self.CURRENT + self.NOT_RECORDERS + self.ROLES, self.PANES_LIVE)
         passed, detail = B.check_stale(Checks.args(self))
         self.assertTrue(passed, detail)
 
@@ -276,7 +288,7 @@ class Stale(unittest.TestCase):
     def test_leftovers_fail_with_a_list_and_nothing_is_killed(self):
         many = self.WINDOWS + "0x03000001 class='127.0.0.1 Google-chrome' title='P3 관제 · 개발자'\n"
         calls = []
-        self.fake(many, self.PS, self.PANES)
+        self.fake(many, self.CURRENT + self.OLD + self.ROLES, self.PANES_ENDED)
         inner = B.run
 
         def spy(cmd, timeout):

@@ -231,28 +231,39 @@ def parse_window_list(text, pattern):
     return [line.strip() for line in (text or '').splitlines() if line.startswith('0x') and rx.search(line)]
 
 
-RECORDER_RE = re.compile(r'(gst-launch-1\.0|ffmpeg)\b.*(ximagesrc|x11grab)')
+RECORDER_NAMES = {'ffmpeg', 'gst-launch-1.0'}
+RECORDER_SOURCE = re.compile(r'ximagesrc|x11grab')
 
 
-def parse_recorders(text):
-    """`ps -eo pid=,etimes=,args=` → 화면 녹화기 [(pid, 경과 s, 명령 앞 80자)]."""
-    found = []
+def parse_processes(text):
+    """`ps -eo pid=,ppid=,etimes=,comm=,args=` → [(pid, ppid, 경과 s, 실행 파일 이름, 명령)]."""
+    rows = []
     for line in (text or '').splitlines():
-        parts = line.split(None, 2)
-        if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit() and RECORDER_RE.search(parts[2]):
-            found.append((int(parts[0]), int(parts[1]), parts[2][:80]))
-    return found
+        parts = line.split(None, 4)
+        if len(parts) >= 4 and all(p.isdigit() for p in parts[:3]):
+            rows.append((int(parts[0]), int(parts[1]), int(parts[2]), parts[3], parts[4] if len(parts) > 4 else ''))
+    return rows
 
 
-SHELLS = {'bash', 'sh', 'zsh', 'dash', 'fish'}
+def recorders_of(rows):
+    """화면 녹화기 [(pid, 경과 s, 명령 앞 80자)]. 실행 파일이 ffmpeg·gst-launch-1.0 인 것만 센다.
+
+    마클1 9/24 회차50: 명령줄만 보면 녹화기를 감싼 `bash -c ffmpeg …`, sys.csv 의 `pgrep -fc x11grab` 자신,
+    demo_v2 캡처(`num-buffers=1` 한 장짜리)까지 세어 자기 회차를 잔류로 걸었다."""
+    return [(pid, etime, args[:80]) for pid, _ppid, etime, name, args in rows
+            if name in RECORDER_NAMES and RECORDER_SOURCE.search(args) and 'num-buffers=1' not in args]
 
 
-def parse_idle_sessions(text, prefix):
-    """`tmux list-panes -a -F '#{session_name} #{pane_current_command}'` → 셸만 남은 prefix 세션 이름."""
+def idle_sessions(panes_text, rows, prefix):
+    """`tmux list-panes -a -F '#{session_name} #{pane_pid}'` → 자식 프로세스가 하나도 없는 prefix 세션.
+
+    demo_v2 는 역할을 `bash -c 'trap …; 명령'` 으로 띄워 pane 의 현재 명령이 늘 bash 다(마클1 회차50). 그래서
+    명령 이름이 아니라 pane 셸에 자식이 남아 있는지로 본다 — 역할이 끝난 pane 만 자식이 없다."""
+    parents = {ppid for _pid, ppid, _etime, _name, _args in rows}
     idle = set()
-    for line in (text or '').splitlines():
+    for line in (panes_text or '').splitlines():
         parts = line.split()
-        if len(parts) == 2 and parts[0].startswith(prefix) and parts[1] in SHELLS:
+        if len(parts) == 2 and parts[0].startswith(prefix) and parts[1].isdigit() and int(parts[1]) not in parents:
             idle.add(parts[0])
     return sorted(idle)
 
@@ -270,18 +281,19 @@ def check_stale(args):
                                 (' …' if len(windows) > 5 else ''))
         else:
             notes.append('창 목록 못 읽음')
-    ok, code, out = run(['ps', '-eo', 'pid=,etimes=,args='], timeout=10)
-    if ok and code == 0:
-        recorders = parse_recorders(out)
+    ok, code, out = run(['ps', '-eo', 'pid=,ppid=,etimes=,comm=,args='], timeout=10)
+    rows = parse_processes(out) if ok and code == 0 else None
+    if rows is not None:
+        recorders = recorders_of(rows)
         notes.append(f'녹화기 {len(recorders)}')
         if len(recorders) > args.max_recorders:
             problems.append(f'녹화기 {len(recorders)}개(최대 {args.max_recorders}): ' +
                             ' | '.join(f'pid {pid} {etime // 60}분 {cmd}' for pid, etime, cmd in recorders))
-    ok, code, out = run(['tmux', 'list-panes', '-a', '-F', '#{session_name} #{pane_current_command}'], timeout=10)
-    if ok and code == 0:
-        idle = parse_idle_sessions(out, args.tmux_prefix)
-        if idle:
-            problems.append(f'셸만 남은 tmux 세션 {idle}')
+        ok, code, out = run(['tmux', 'list-panes', '-a', '-F', '#{session_name} #{pane_pid}'], timeout=10)
+        if ok and code == 0:
+            idle = idle_sessions(out, rows, args.tmux_prefix)
+            if idle:
+                problems.append(f'역할이 끝나 셸만 남은 tmux 세션 {idle}')
     load = read_load()
     if load is not None:
         notes.append(f'load {load:.2f}')
