@@ -115,14 +115,14 @@
 | 항목 | 값 |
 | --- | --- |
 | 도구 판정 | **FAIL 9/10 delivered** |
-| 실패 | `ord-0009`(D9, bed_b5) held `not_detected` ← `PickPouch ord-0009: not_detected (검출 0건, 맞는 QR 없음)` ×2 |
-| touch | base ↔ 협탁 **0**(E 는 1) · /Amr/ touch **0** |
+| 실패 | `ord-0009` 다. D9 다. bed_b5 다. held `not_detected` 다. `PickPouch ord-0009: not_detected (검출 0건, 맞는 QR 없음)` 가 2번이다 |
+| touch | base 와 협탁 touch 는 **0** 이다. E 는 1 이다. /Amr/ touch 는 **0** 이다 |
 | 앞 회차 실패 줄 | `nav2_status_6` 0 · `pool_exhausted` 0 |
 | 병상 이탈 옆걸음 | 10회 |
 | rtf | 0.357 |
-| 요약 · 녹화 · SHA256SUMS | `~/markle_tmp/m2-hf-ten-953ff5c/orders/summary.md` · `clip-1.mkv` 576,762,863 B `a65fa22e32467c71` · `f4b8130b6e60` |
+| 요약 · 녹화 · SHA256SUMS | 요약은 `~/markle_tmp/m2-hf-ten-953ff5c/orders/summary.md` 다. 녹화는 `clip-1.mkv` 다. 576,762,863 B 다. `a65fa22e32467c71` 다. SHA256SUMS 는 `f4b8130b6e60` 다 |
 | 판정 단계 | 도구 판정선 불통과다. L3 관측이다. 10건에서 touch 0 은 처음이다. 계약 합격은 아니다 |
 | 해석(작전) | 9번째 봉투의 참값 센서 · QR 대응 문제로 본다. 풀 12 뒤 라벨인지, 벨트 끝 도달인지는 확인하지 않았다. 원인 카드는 시뮬통합 오프라인이다 |
 
-- 계보다. 같은 10건 도구다. 5/10(A) → 7/10(D) → 10/10 touch 1(E) → **9/10 touch 0**(F).
+- 계보다. 같은 10건 도구다. 5/10 이다. A 다. 7/10 이다. D 다. 10/10 이다. touch 는 1 이다. E 다. **9/10 이다. touch 는 0 이다.** F 다.
 - 남은 것: `ord-0009` 미검출 원인 카드. 10/10 과 touch 0 을 한 회차에서 함께 본 적은 아직 없다.
