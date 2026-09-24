@@ -270,6 +270,11 @@ body.is-disconnected .n-main { opacity: .5; filter: saturate(.3); }
   color: #fff; background: var(--n-urgent); border-radius: 4px; padding: 1px 6px; vertical-align: middle;
 }
 
+/* 도크 충전 대기 배지 */
+.n-charge-row { display: inline-flex; gap: 6px; margin-left: 10px; vertical-align: middle; }
+.n-charge { font-size: .9rem; font-weight: 800; padding: 3px 10px; border-radius: 999px; color: var(--n-ok); background: var(--n-ok-bg); border: 1.5px solid var(--n-ok); }
+.n-idle .n-charge-row { display: flex; margin: 6px 0 0; }
+
 /* 환자 확인(인식표 인증) 결과 칩 */
 .n-auth { display: inline-block; font-size: .8rem; font-weight: 800; padding: 2px 8px; border-radius: 6px; white-space: nowrap; }
 .n-auth.is-ok   { color: var(--n-ok);  background: var(--n-card); border: 1.5px solid var(--n-ok); }

@@ -48,6 +48,11 @@
 
 ## 백엔드에 넘길 것(작전 배정)
 
-- 2b 보충 중 대상(round·module): REFILL_REQUESTED 시점의 대상.
-- 2c 약통 QR 판독 결과.
-- 9 복귀 도크(어느 dock 으로 가는지). `goal_zone` 이 채워지면 함께 풀린다.
+백엔드가 snapshot 이름을 제안했고(9/24) 프론트는 이견이 없다.
+
+| 항목 | 제안 필드 | 프론트 |
+| --- | --- | --- |
+| 2b 보충 중 대상 | `dispenser.refill_targets` = [{item_id, slot_name, kind, target}] | 필드가 오면 조제기 칸·보충 흐름 띠에 붙인다 |
+| 2c 약통 QR | `dispenser.container_read` = {tag_id, status, stamp, wall, age_wall_s} 또는 null | 필드가 오면 붙인다. 허용·거부 판정은 토픽이 없어 없다 |
+| 9·10 도킹 | `robots[].docked` = true·false·null | **이 PR 에서 먼저 쓴다.** 없거나 null 이면 이벤트(마지막이 DOCKED)로 판정한다 |
+| 9 복귀 도크 | 없음(이벤트에 없다) | `goal_zone` 은 계속 null 이다. 복귀 중 목적지 고리는 병상에 남는다 |

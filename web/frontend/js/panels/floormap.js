@@ -89,7 +89,7 @@ export function createFloorMap(root, metaRoot, { onAvailable } = {}) {
   let crop = null;        // {c0, r0, c1, r1} 픽셀 범위 — 모르는 바깥을 잘라 낸다
   let base = null;        // 색칠한 지도 캔버스(팔레트가 바뀌면 다시)
   let baseKey = '';
-  let last = { robots: [], target: null, fresh: true };
+  let last = { robots: [], target: null, fresh: true, charging: new Set() };
   // AMR 보간. 자세는 snapshot 으로 최대 5 Hz(간격 최대 0.42 s, api.md §1.6)라 그대로 그리면 뚝뚝 끊긴다.
   // 새 자세가 오면 지금 보이는 자리에서 그 자리까지 한 간격 동안 미끄러지게 그린다. 3 m 넘게 뛰면 보간하지 않는다
   // (리셋·순간이동을 미끄러지는 것처럼 보이면 거짓말이다). 보간은 **그리는 자리만** 바꾸고 값은 서버 것이다.
@@ -248,7 +248,7 @@ export function createFloorMap(root, metaRoot, { onAvailable } = {}) {
         ctx.beginPath(); ctx.moveTo(x, y);
         ctx.lineTo(x + Math.cos(-r.yaw) * rad * 1.1, y + Math.sin(-r.yaw) * rad * 1.1); ctx.stroke();
       }
-      label(r.robotId || 'AMR', x, y + rad + font * 0.8, color);
+      label(`${r.robotId || 'AMR'}${last.charging && last.charging.has(r.robotId) ? ' ⚡' : ''}`, x, y + rad + font * 0.8, color);
     }
   }
 
@@ -297,13 +297,13 @@ export function createFloorMap(root, metaRoot, { onAvailable } = {}) {
     if (moving || last.target) raf = requestAnimationFrame(tick);
   }
 
-  function update(snap, fresh) {
+  function update(snap, fresh, charging = new Set()) {
     if (failed) return;
     const robots = snap && snap.robots ? snap.robots : [];
     track(robots);
     const goal = robots.map((r) => r.goalZone).find(Boolean) || null;
     const trip = snap && snap.trip;
-    last = { robots, target: goal || (trip && trip.destinationId) || null, fresh };
+    last = { robots, target: goal || (trip && trip.destinationId) || null, fresh, charging };
 
     if (metaRoot) {
       const r = robots[0];

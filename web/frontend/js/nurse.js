@@ -14,7 +14,7 @@ import { el, replace } from './dom.js';
 import { createFloorMap } from './panels/floormap.js';
 import {
   modeInfo, orderState, isBadOrder, isPharmacySegmentDone,
-  PHASE_TRACK, RESET_PHASES, trackIndex, phaseText, acceptWaitSuffix, groupDestinations, roomsOf, bedName,
+  PHASE_TRACK, RESET_PHASES, trackIndex, phaseText, acceptWaitSuffix, groupDestinations, roomsOf, bedName, authResult, chargingRobots,
 } from './format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -173,6 +173,12 @@ function rememberTrip(snap) {
   }
 }
 
+/** 도크에서 충전 대기 중인 AMR 배지(마지막 이벤트가 DOCKED). 배터리 수치는 모델이 없어 적지 않는다. */
+function chargeChips() {
+  const ids = [...chargingRobots(store.state.events, store.state.snapshot && store.state.snapshot.robots)];
+  return ids.length ? el('span', { class: 'n-charge-row' }, ids.map((id) => el('span', { class: 'n-charge', text: `${id} 충전 중 ⚡` }))) : null;
+}
+
 /** 트립이 병상에 도착했는가(도착·전달·복귀). 서버 stage(§1.7) 가 있으면 그것, 없으면 phase 묶음. */
 function tripArrived(t) {
   if (!t) return false;
@@ -185,14 +191,7 @@ function tripArrived(t) {
  *  주문 칸이 빈 인증(묶음 정거장, api.md §6)은 그 요청의 주문이 하나일 때만 그 주문 것으로 본다. 그 밖은 모른다(칩 없음).
  *  결과: 'ok' | 'fail' | null */
 function authOf(orderId, requestId, ordersInRequest) {
-  let last = null;
-  for (const e of store.state.events) {
-    if (e.name !== 'AUTH_OK' && e.name !== 'AUTH_FAIL') continue;
-    const mine = e.orderId ? e.orderId === orderId
-      : (requestId && e.requestId === requestId && ordersInRequest === 1);
-    if (mine) last = e.name === 'AUTH_OK' ? 'ok' : 'fail';
-  }
-  return last;
+  return authResult(store.state.events, orderId, requestId, ordersInRequest);
 }
 function authChip(orderId, requestId, ordersInRequest) {
   const a = authOf(orderId, requestId, ordersInRequest);
@@ -229,7 +228,7 @@ function render() {
 
   renderBanner(snap, up);
   renderNow(snap);
-  if (floorMap) floorMap.update(snap, live.fresh());
+  if (floorMap) floorMap.update(snap, live.fresh(), chargingRobots(store.state.events, store.state.snapshot && store.state.snapshot.robots));
   renderAlerts(s.alarms || []);
   renderPatients(snap);
   // 250 ms 마다 목록을 다시 그리면 누르던 체크박스의 초점을 뺏는다. 여기서는 보내기 가능 여부만.
@@ -279,6 +278,7 @@ function renderNow(snap) {
       finishedTrip ? finishedCard(finishedTrip) : null,
       el('div', { class: 'n-idle' }, [
         el('div', { class: `n-idle-title${ready ? ' is-ok' : ''}`, text: ready ? '배송 로봇 대기 중' : '준비 중' }),
+        chargeChips(),
         el('div', { class: 'n-idle-sub', text: ready ? '새 요청을 바로 받을 수 있습니다.' : `잠시 뒤 요청을 받을 수 있습니다${acceptWaitSuffix(snap)}.` }),
       ]),
     ]);
@@ -347,7 +347,7 @@ function filmBanner(snap) {
       big = d && d.refilling ? '약 보충 중' : '조제기 재개 대기'; tone = 'refill'; sub = refillIds.join(', ') || sub;
     }
     return el('div', { class: `f-banner is-${tone}` }, [
-      el('div', { class: 'f-big', text: big }),
+      el('div', { class: 'f-big-row' }, [el('span', { class: 'f-big', text: big }), chargeChips()]),
       el('div', { class: 'f-sub', text: sub }),
       filmSteps(null, snap, false),
     ]);

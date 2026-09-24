@@ -209,6 +209,12 @@ body.is-demo .panel-map { flex: 0 0 auto; }
 .flag-empty  { color: var(--error); border-color: color-mix(in srgb, var(--error) 55%, transparent); }
 .flag-stale  { color: var(--stale); border-color: var(--line); border-style: dashed; }
 .flag-reset  { color: var(--mode-3); border-color: var(--mode-3); background: color-mix(in srgb, var(--mode-3) 16%, transparent); }
+.flag-charge { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 55%, transparent); background: color-mix(in srgb, var(--ok) 12%, transparent); font-size: 15px; padding: 3px 10px; }
+.idle-charge { display: flex; gap: 8px; justify-content: center; margin-top: 8px; }
+.trip-attempts { font-size: 12px; font-weight: 700; color: var(--warn); }
+.auth-chip { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 3px; margin-right: 6px; }
+.auth-chip.is-ok { color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 55%, transparent); }
+.auth-chip.is-fail { color: #0d1117; background: var(--error); }
 .flag-done   { color: #0d1117; border-color: var(--ok); background: var(--ok); font-size: 15px; padding: 3px 10px; }
 
 .chip {

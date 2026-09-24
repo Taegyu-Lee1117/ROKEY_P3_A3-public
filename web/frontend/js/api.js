@@ -184,6 +184,8 @@ function mapRobot(r) {
     stale: bool(r.stale) || !Number.isFinite(age(r.age_wall_s)),
     // Nav 목표 구역. 서버가 모르면 null — 화면은 단계로 추측하지 않는다.
     goalZone: typeof r.goal_zone === 'string' && r.goal_zone ? r.goal_zone : null,
+    // 도크에 서 있는가(백엔드 제안 9/24). true·false·null(모름). 옛 서버는 키가 없다 → null.
+    docked: typeof r.docked === 'boolean' ? r.docked : null,
     source: str(r.source),
   };
 }

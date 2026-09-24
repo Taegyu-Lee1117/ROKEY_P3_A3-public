@@ -290,3 +290,36 @@ export function bedName(bed, list) {
   if (!d || !d.label) return bed;
   return d.groupLabel ? `${d.groupLabel} ${d.label}` : d.label;
 }
+
+// ---- 이벤트로 아는 것(순수 함수) ---------------------------------------
+// 오케스트레이터를 바꾸지 않고 기존 26 이벤트만 본다. 이벤트는 현재 epoch 것만 store 에 있다.
+
+/** 도크에 서서 충전 대기 중인 AMR. 그 AMR 의 마지막 이벤트가 DOCKED 면 그렇다고 본다.
+ *  배터리 수치는 모델이 없어 모른다 — 배지만 단다. 리셋하면 이벤트가 비므로 배지도 빠진다(모르면 안 단다). */
+export function chargingRobots(events, robots) {
+  // 서버가 robots[].docked 를 주면 그것을 쓴다(리셋 직후 도크 자세까지 안다). 규칙은 서버 한 곳에만 둔다.
+  const told = (robots || []).filter((r) => r.docked !== null && r.docked !== undefined);
+  if (told.length) return new Set(told.filter((r) => r.docked).map((r) => r.robotId));
+  const last = new Map();
+  for (const e of events || []) if (e.robotId && e.robotId.startsWith('amr')) last.set(e.robotId, e.name);
+  return new Set([...last].filter(([, name]) => name === 'DOCKED').map(([id]) => id));
+}
+
+/** 이 요청의 집기 시도 횟수(PICK_ATTEMPT 개수 — 재시도는 개수로 센다, Event.msg). */
+export function pickAttempts(events, requestId) {
+  if (!requestId) return 0;
+  return (events || []).filter((e) => e.name === 'PICK_ATTEMPT' && e.requestId === requestId).length;
+}
+
+/** 환자 확인(인식표 인증) 결과: 'ok' | 'fail' | null. 주문으로 맞추고, 주문 칸이 빈 인증(묶음 정거장)은
+ *  그 요청의 주문이 하나일 때만 그 주문 것으로 본다. 그 밖은 모른다. */
+export function authResult(events, orderId, requestId, ordersInRequest) {
+  let last = null;
+  for (const e of events || []) {
+    if (e.name !== 'AUTH_OK' && e.name !== 'AUTH_FAIL') continue;
+    const mine = e.orderId ? e.orderId === orderId
+      : (requestId && e.requestId === requestId && ordersInRequest === 1);
+    if (mine) last = e.name === 'AUTH_OK' ? 'ok' : 'fail';
+  }
+  return last;
+}
