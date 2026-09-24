@@ -122,6 +122,13 @@ def positive_float(text):
     return value
 
 
+def positive_int(text):
+    value = int(text)
+    if not value > 0:
+        raise argparse.ArgumentTypeError(f"must be > 0, got {text}")
+    return value
+
+
 def non_negative_float(text):
     value = float(text)
     if not value >= 0.0:

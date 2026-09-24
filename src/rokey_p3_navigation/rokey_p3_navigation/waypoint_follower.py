@@ -5,6 +5,7 @@
 
 - 베이스는 전방향이다(world 축 prismatic x·y + revolute z). 그래서 **목표를 향해 돌지 않고 그대로 간다.**
 - 중간 waypoint 에서는 yaw 를 바꾸지 않는다. 마지막 구간에서만 목표 yaw 로 맞춘다.
+  `turn_first` 면 마지막 구간의 **시작점에서 먼저 제자리로** 맞추고, 그 뒤 yaw 를 고정한 채 옮긴다.
 - 내는 속도는 `amr_1/base_link` 기준이다(`cmd_vel` 규약). 그래서 world 속도를 현재 yaw 로 되돌린다.
 - 도착은 **중심 가까이**(`arrive_xy`·`arrive_yaw`)까지 들어간 뒤에 낸다. zone 공차는 그보다 느슨한 **판정**의 선이라
   공차 원에 들어서자마자 멈추면 도착 정밀도가 곧 공차가 된다(K3 L3 관측: 목표에서 0.14 m 에 섰다).
@@ -85,7 +86,8 @@ def _ramp_scalar(desired, previous, max_delta):
     return max(previous - max_delta, min(previous + max_delta, desired))
 
 
-def follow(pose, waypoints, index, goal, tol_xy, tol_yaw, config, previous=None, dt=None):
+def follow(pose, waypoints, index, goal, tol_xy, tol_yaw, config, previous=None, dt=None,
+           turn_first=False):
     """다음 `Command` 를 만든다.
 
     `pose` 는 `map` 기준 `(x, y, yaw)`, `waypoints` 는 `map` 기준 `(x, y)` 목록,
@@ -95,6 +97,10 @@ def follow(pose, waypoints, index, goal, tol_xy, tol_yaw, config, previous=None,
     `previous` 는 **직전 명령의 `world` 와 `wz`** 인 `((vx, vy), wz)` 다. `dt` 와 함께 주면
     가속 상한을 적용한다. 정지 상태에서 시작하면 `previous=((0.0, 0.0), 0.0)` 이다.
     둘 중 하나만 주면 움직이지 않는다 — 가속을 적용하는지 아닌지를 추측하지 않는다.
+
+    `turn_first` 면 마지막 구간에서 yaw 오차가 도착 기준(`arrive_yaw`)보다 큰 동안 옮기지 않고 돌기만 한다.
+    옮기면서 돌면 몸체가 정차 자리 옆 고정물을 쓸고 지나간다 — 9/24 병원 10건에서 bed_a3 로 113° 를 돌며
+    팔 받침이 D3 협탁에 닿았다. 그래서 회전은 여유가 트인 마지막 waypoint(접근점)에서 끝내고 옆걸음으로 들어간다.
     """
     reason = _config_reason(config)
     if reason is None and not (isinstance(index, int) and not isinstance(index, bool) and index >= 0):
@@ -150,6 +156,6 @@ def follow(pose, waypoints, index, goal, tol_xy, tol_yaw, config, previous=None,
         # 도착 속도는 `max_linear * arrive_xy / slow_radius` 라 한 주기의 가속 상한보다 작다.
         # 그래도 같은 길로 보낸다 — 0 을 내는 자리가 두 곳이면 한쪽만 고치게 된다.
         return emit((0.0, 0.0), 0.0, True)
-    if distance <= arrive_xy:
-        world = (0.0, 0.0)   # 자리를 잡았으면 yaw 만 맞춘다
+    if distance <= arrive_xy or (turn_first and angle > arrive_yaw):
+        world = (0.0, 0.0)   # 자리를 잡았거나(turn_first 면 아직 접근점이면) yaw 만 맞춘다
     return emit(world, turn, False)
