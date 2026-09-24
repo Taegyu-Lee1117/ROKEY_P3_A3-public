@@ -4,7 +4,7 @@
 > 이 표는 **목록**이다. 적격 판정이 아니다. 적격 판정(실행 전 frozen protocol 대조)과 `evidence/runs` 등록은 마1검증이 한다.
 > 회차는 SHA 별·호스트별로 한 줄이다. 합치지 않는다. 예: rc2 `b40e133`(5804528593, 10/10 · touch 1)과 rc3 `953ff5c`(5805153340, 9/10 · touch 0)는 따로다.
 
-- 범위: `docs/reha/README.md`·`reha-01`–`reha-08`·`night-0924.md` 가 가리키는 #240 댓글. 기준 main `66450ae`. 리하07 G(5806153204)와 main 회차46(5807102321)은 이 목록을 만든 뒤 들어와 손으로 더했다.
+- 범위: `docs/reha/README.md`·`reha-01`–`reha-08`·`night-0924.md` 가 가리키는 #240 댓글. 기준 main `66450ae`. 리하07 G(5806153204)·main 회차46(5807102321)·리하07 H(5807295653)는 이 목록을 만든 뒤 들어와 손으로 더했다.
 - 값은 전부 #240 원문(`gh api repos/jaebeom/ROKEY_P3_A3/issues/comments/<ID>`, 2026-09-24 조회)에서 옮겼다. 리하 문서 값은 쓰지 않았다.
 - 전체 SHA 는 `git rev-parse <sha>^{commit}` 로 풀었다. 원문에 나온 짧은 SHA 는 모두 40자로 풀렸다.
 - 해시: "64자"는 원문에 전체 SHA-256 이 있는 경우다. "앞 16자만 보고"·"앞 12자만 보고"는 원문에 그만큼만 있다. **전체 SHA-256 은 지어내지 않았다.** 짧은 값뿐인 회차는 `verify-artifacts` 전에 원본에서 다시 계산해야 한다.
@@ -58,6 +58,7 @@
 | reha-07 F | 5805153340 | 953ff5c653831ad8d357a34eaeef3c5fdefa87b8(rc3) | b1f018b9e14f0e2ec4dcfa9b6ece6c7f90f2ecd9 | master02 | 실패 | **FAIL 9/10 delivered**, ord-0009 held `not_detected` ×2, base↔협탁 접촉 0, /Amr/ touch 0, rtf 0.357 | `~/markle_tmp/m2-hf-ten-953ff5c/orders/summary.md` | `clip-1.mkv` 576,762,863 B `a65fa22e32467c71`(앞 16자만 보고) | `f4b8130b6e60`(앞 12자만 보고) |
 | reha-07 G | 5806153204 | 090a976dc1d0cb61c506142de4d8e5e2757f09c8(rc4) | b1f018b9e14f0e2ec4dcfa9b6ece6c7f90f2ecd9 | master02 | 실패 | **FAIL 4/10**, `v2-05-room`(0005–0007) timeout `trip_limit`, `ord-0007` 벨트 끝 1405 s 대기, 0008 accepted 에서 멈춤, 0009–0010 미실행, /Amr/ touch 0, rtf 0.360 | `~/markle_tmp/m2-hf-ten-090a976/orders/summary.md` | `clip-1.mkv` 491,887,175 B `04863ec2f9d09b96`(앞 16자만 보고) | `d21618219438`(앞 12자만 보고) |
 | 회차46(main) | 5807102321 | 66450ae5cb40d1216504bf11fb37f047c6939fca | 원문에 없음 | master01 | 성공 | 5/5 · DELIVERED · rtf 0.698 · AMR touch 0 · ArmRiser 0 · 낙하 0 · boot_check OK | `~/markle_tmp/m1-rc-66450ae-46/` | `screen.mp4` 37,804,616 B `d413a4d8d1dbde5772e75afbab8ba88170d582730e2899b947fb8957d2d9fcd3`(64자) | 원문에 없음 |
+| reha-07 H | 5807295653 | c95e8f71200f89c079d2d2d31660195a40be4c50(rc5) | b1f018b9e14f0e2ec4dcfa9b6ece6c7f90f2ecd9 | master02 | 실패 | **FAIL 8/10**, `ord-0009` aborted `not_ready`(배출 응답 10 s 시한 초과 ×3), `ord-0010` 900 s 멈춤, /Amr/ touch 0, rtf 0.345 | `~/markle_tmp/m2-hf-ten-c95e8f7/orders/summary.md` | `clip-1.mkv` 544,666,531 B `3527a92608fa2fdf`(앞 16자만 보고) | `dcd6697a8359`(앞 12자만 보고) |
 
 ## 표 2 — 링크는 없고 문서 본문에 ID 만 적힌 #240 댓글의 회차(범위 밖, 참고로 같은 방식 추출)
 
