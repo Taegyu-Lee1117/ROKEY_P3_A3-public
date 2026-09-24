@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 600" width="1000" height="600" font-family="Pretendard, 'Noto Sans KR', Arial, sans-serif" role="img" aria-label="P3 시스템 그림: PC, 역할, 노드, 토픽 (9/24)">
+  <defs>
+    <marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5b6b70"/></marker>
+  </defs>
+  <rect width="1000" height="600" fill="#ffffff"/>
+  <text x="20" y="30" font-size="18" font-weight="700" fill="#0f4c5c">P3 시스템 그림 — PC ↔ 역할 ↔ 노드 ↔ 토픽 (2026-09-24, main 66450ae)</text>
+  <text x="20" y="52" font-size="13" fill="#5b6b70">기본: 한 PC 가 다섯 역할을 모두 띄운다(tools/demo_v2.sh up). 두 대: P3_ROLES 로 점선에서 나눈다(회차19, 4d01333).</text>
+
+  <!-- PC split -->
+  <rect x="14" y="66" width="300" height="520" rx="12" fill="#eef5f4" stroke="#2a7f86"/>
+  <text x="26" y="88" font-size="13" font-weight="700" fill="#2a7f86">두 대일 때 master01 — P3_ROLES=stage</text>
+  <rect x="328" y="66" width="658" height="520" rx="12" fill="#f7f9fa" stroke="#6b7478"/>
+  <text x="340" y="88" font-size="13" font-weight="700" fill="#6b7478">두 대일 때 master02 — P3_ROLES="arm nav stack web"</text>
+  <line x1="321" y1="70" x2="321" y2="582" stroke="#b86e00" stroke-width="2" stroke-dasharray="6 5"/>
+
+  <!-- stage -->
+  <rect x="28" y="100" width="272" height="306" rx="10" fill="#0f4c5c"/>
+  <text x="42" y="124" font-size="15" font-weight="700" fill="#fff">stage — Isaac Sim 5.1 (Python 3.11)</text>
+  <g font-size="13" fill="#e6f2f1">
+    <text x="42" y="150">병원 씬 · 물리 · /clock</text>
+    <text x="42" y="172">조제기 스폰 · 벨트</text>
+    <text x="42" y="194">M0609 레일 팔 · 약통 선반</text>
+    <text x="42" y="216">AMR 합본(Ridgeback + UR5 흡착)</text>
+    <text x="42" y="238">RTX 2D 라이다 · D455 손 카메라</text>
+    <text x="42" y="260">참값 센서(봉투 · 인식표)</text>
+    <text x="42" y="282">평가기(보관함 관측)</text>
+    <text x="42" y="304">단계형 리셋(epoch)</text>
+  </g>
+  <text x="42" y="336" font-size="12" fill="#cfe7e5">ROS 타입: /clock · /amr_1/scan · 관절 상태</text>
+  <text x="42" y="354" font-size="12" fill="#cfe7e5">JSON(String): /isaac/pharmacy/*</text>
+  <text x="42" y="372" font-size="12" fill="#cfe7e5">/isaac/amr_1/* · /isaac/evaluator/cabinet</text>
+  <text x="42" y="390" font-size="12" fill="#cfe7e5">/isaac/sim/reset_* · 모든 역할이 /clock 을 듣는다</text>
+  <text x="28" y="440" font-size="12" fill="#16252b">Isaac 3.11 은 Jazzy(3.12) 인터페이스를</text>
+  <text x="28" y="458" font-size="12" fill="#16252b">import 못 한다 → JSON 토픽 + 어댑터(ADR 0002)</text>
+
+  <!-- stack -->
+  <rect x="340" y="100" width="300" height="250" rx="10" fill="#fff" stroke="#0f4c5c" stroke-width="2"/>
+  <text x="354" y="122" font-size="14" font-weight="700" fill="#0f4c5c">stack — stub_loop.launch.py</text>
+  <g font-size="13" fill="#16252b">
+    <text x="354" y="148" font-weight="700">isaac_adapter</text><text x="470" y="148" font-size="12" fill="#5b6b70">JSON ↔ 계약 타입</text>
+    <text x="354" y="166" font-size="12" fill="#5b6b70">srv /pharmacy/dispense · /sim/reset</text>
+    <text x="354" y="192" font-weight="700">orchestrator</text><text x="470" y="192" font-size="12" fill="#5b6b70">트립 FSM · 재고 · 인터락</text>
+    <text x="354" y="210" font-size="12" fill="#5b6b70">act /deliver · srv /orchestrator/reset</text>
+    <text x="354" y="226" font-size="12" fill="#5b6b70">srv /orchestrator/check_container</text>
+    <text x="354" y="252" font-weight="700">arm (UR5)</text><text x="470" y="252" font-size="12" fill="#5b6b70">act /amr_1/pick_pouch</text>
+    <text x="470" y="268" font-size="12" fill="#5b6b70">act /amr_1/scan_tag</text>
+    <text x="354" y="294" font-weight="700">event_logger</text><text x="470" y="294" font-size="12" fill="#5b6b70">/events → run 기록</text>
+    <text x="354" y="320" font-weight="700" fill="#6b7478">pouch_detector</text><text x="470" y="320" font-size="12" fill="#6b7478">카메라 집기 — v1 옵션</text>
+    <text x="470" y="336" font-size="11" fill="#6b7478">P3_CAMERA_POUCHES=1 · 기본 0</text>
+  </g>
+
+  <!-- arm (m0609) -->
+  <rect x="660" y="100" width="312" height="80" rx="10" fill="#fff" stroke="#2a7f86"/>
+  <text x="674" y="124" font-size="14" font-weight="700" fill="#0f4c5c">arm — m0609_arm</text>
+  <text x="674" y="144" font-size="12" fill="#5b6b70">act /m0609/refill · /m0609/shelf/inventory</text>
+  <text x="674" y="162" font-size="12" fill="#5b6b70">약통 QR /m0609/hand_camera/tag_reads</text>
+
+  <!-- nav -->
+  <rect x="660" y="196" width="312" height="190" rx="10" fill="#fff" stroke="#2a7f86"/>
+  <text x="674" y="220" font-size="14" font-weight="700" fill="#0f4c5c">nav — navigation.launch.py</text>
+  <g font-size="12" fill="#16252b">
+    <text x="674" y="244"><tspan font-weight="700">fleet</tspan> act /amr_1/go_to_zone</text>
+    <text x="674" y="264"><tspan font-weight="700">Nav2</tspan> 접근점까지(map_server · planner · controller · bt)</text>
+    <text x="674" y="282" fill="#5b6b70">  + speed_governor(지역 코스트맵 여유 → 속도 제한)</text>
+    <text x="674" y="302"><tspan font-weight="700">직접 추종기</tspan>(fleet 안) 마지막 0.5 m</text>
+    <text x="674" y="322"><tspan font-weight="700">base_driver</tspan> /amr_1/cmd_vel → /amr_1/odom</text>
+    <text x="674" y="342"><tspan font-weight="700">dock_origin_tf</tspan> map→odom(localization:=odom)</text>
+    <text x="674" y="362"><tspan font-weight="700">zones_tf</tspan> 정차 자리 프레임 · AMCL 안 씀</text>
+  </g>
+
+  <!-- web -->
+  <rect x="340" y="370" width="300" height="80" rx="10" fill="#fff" stroke="#2a7f86"/>
+  <text x="354" y="394" font-size="14" font-weight="700" fill="#0f4c5c">web — 관제 백엔드 + 브라우저</text>
+  <text x="354" y="414" font-size="12" fill="#5b6b70">act 클라이언트 /deliver · srv /orchestrator/reset</text>
+  <text x="354" y="432" font-size="12" fill="#5b6b70">토픽 구독으로 상태 표시 · 평면도</text>
+
+  <!-- arrows -->
+  <path d="M300 250 H338" stroke="#5b6b70" stroke-width="2" marker-end="url(#a)"/>
+  <path d="M338 270 H302" stroke="#5b6b70" stroke-width="2" marker-end="url(#a)"/>
+  <path d="M490 368 V352" stroke="#5b6b70" stroke-width="2" marker-end="url(#a)"/>
+  <path d="M640 170 H658" stroke="#5b6b70" stroke-width="2" marker-end="url(#a)"/>
+  <path d="M640 246 H658" stroke="#5b6b70" stroke-width="2" marker-end="url(#a)"/>
+  <text x="649" y="186" font-size="10" fill="#5b6b70" text-anchor="middle">Refill</text>
+  <text x="649" y="262" font-size="10" fill="#5b6b70" text-anchor="middle">GoTo</text>
+
+  <!-- legend / claim -->
+  <rect x="340" y="466" width="632" height="110" rx="10" fill="#fff3de"/>
+  <text x="354" y="490" font-size="13" font-weight="700" fill="#b86e00">주장 범위(고정)</text>
+  <text x="354" y="512" font-size="12" fill="#16252b">① Nav2 는 접근점까지, 마지막 0.5 m 는 직접 추종기(회피 · 감속기 미적용)</text>
+  <text x="354" y="532" font-size="12" fill="#16252b">② 위치는 시뮬 도크 기준 TF(odom), AMCL 미사용  ③ 성공 판정은 평가기가 본 보관함 → event_logger</text>
+  <text x="354" y="556" font-size="12" fill="#16252b">기본 실행 = 한 PC. 두 대 = 회차19 계약 합격 1회(rtf 0.711, 한 PC 0.686). 이득 +0.025 로 촬영은 한 PC</text>
+</svg>
