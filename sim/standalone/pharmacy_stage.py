@@ -561,12 +561,11 @@ def decor_routes_path(zones_file):
 
 def build_hospital_decor(stage, args, layout, log):
     """병원 바닥 표시를 세운다(`p3sim/hospital_decor.py`). 반환 (띠 수, 글자 수)."""
-    import yaml
-
     from p3sim import hospital_decor, hospital_nav
 
     routes_path = decor_routes_path(args.zones_file)
-    routes = yaml.safe_load(routes_path.read_text(encoding="utf-8"))["routes"] if routes_path.is_file() else []
+    routes = (hospital_decor.parse_routes_text(routes_path.read_text(encoding="utf-8"))
+              if routes_path.is_file() else [])
     if not routes:
         log(f"WARN hospital_decor no routes at {routes_path}: guide lines skipped, bays and plates only")
     atlas = json.loads(DECOR_ATLAS.read_text(encoding="utf-8"))

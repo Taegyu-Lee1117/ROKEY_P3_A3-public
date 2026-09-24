@@ -23,6 +23,7 @@ Isaac 이 있어야 도는 부분(`build`)은 L3 미실행이다. 자리 계산�
 """
 
 import math
+import re
 
 #: 선·칸·글자를 바닥에서 들어 올리는 높이(m). 서로 다른 높이라 겹쳐도 깜빡이지 않는다.
 LIFT_LINES = (0.0010, 0.0011, 0.0012)
@@ -66,6 +67,35 @@ BAY_LABELS = {
 #: `base_scene.HOSPITAL_ORIGIN_A` (0.25, 10.53) 에 layout_v2 의 선반(−1.15..−0.15, y 0.91)·레일 행정 2.8 m·
 #: 투입구(0.9–1.15, 0.56–0.7)를 넉넉히 덮었다. 이 안에는 아무것도 두지 않는다.
 PHARMACY_KEEP_OUT = (-2.0, 9.0, 3.5, 13.0)
+
+
+_ROUTE_LINE = re.compile(r"^\s*-\s*\{from:\s*([A-Za-z0-9_]+),\s*to:\s*([A-Za-z0-9_]+),\s*waypoints:\s*\[(.*)\]\}\s*$")
+_POINT = re.compile(r"\[\s*(-?[0-9.]+(?:e-?[0-9]+)?)\s*,\s*(-?[0-9.]+(?:e-?[0-9]+)?)\s*\]")
+
+
+def parse_routes_text(text):
+    """`routes.hospital.yaml`(생성물, 한 줄에 한 쌍) → [{from, to, waypoints}]. PyYAML 없이 읽는다.
+
+    CI 의 Evidence 잡에는 PyYAML 이 없다(#669 런 35962201106, `import yaml` 에서 멈췄다). 파일은 생성기
+    `hospital_nav.routes_yaml_text` 가 쓰는 모양 그대로라 그 모양만 읽는다. `routes:` 아래 다른 모양의 줄이 있으면
+    ValueError — 조용히 건너뛰지 않는다.
+    """
+    out, inside = [], False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped == "routes:":
+            inside = True
+            continue
+        if not inside:
+            continue
+        match = _ROUTE_LINE.match(line)
+        if not match:
+            raise ValueError(f"routes 줄을 못 읽었다: {line!r}")
+        points = [[float(x), float(y)] for x, y in _POINT.findall(match.group(3))]
+        out.append({"from": match.group(1), "to": match.group(2), "waypoints": points})
+    return out
 
 
 def full_route(routes, zones, start, end):

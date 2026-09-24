@@ -16,7 +16,6 @@ import sys
 import unittest
 from pathlib import Path
 
-import yaml
 
 STANDALONE = Path(__file__).resolve().parents[1] / "standalone"
 REPO = STANDALONE.parents[1]
@@ -41,7 +40,7 @@ def png_header(path):
 def real_plan():
     """저장소의 zones·routes·지도·아틀라스로 만든 실제 배치. 시험들이 같은 것을 본다."""
     zones = hospital_zones.zones_from_yaml(ZONES)
-    routes = yaml.safe_load(ROUTES.read_text(encoding="utf-8"))["routes"]
+    routes = D.parse_routes_text(ROUTES.read_text(encoding="utf-8"))
     grid = hn.load_map()
     atlas = json.loads((ATLAS_DIR / "labels.json").read_text(encoding="utf-8"))["uv"]
     return D.plan(routes, zones, grid, hn.BODY_LENGTH, hn.BODY_WIDTH, atlas), grid
@@ -285,3 +284,27 @@ class BuildUsd(unittest.TestCase):
         self.assertIn("visual_only=true", summary[0])
         self.assertIn("meshes=2", summary[0])
         self.assertEqual(self.counts, (len(self.plan["strips"]), len(self.plan["labels"])))
+
+
+class RoutesText(unittest.TestCase):
+    """CI Evidence 잡에는 PyYAML 이 없다(#669). 경로표는 생성물 모양 그대로 PyYAML 없이 읽는다."""
+
+    def test_reads_the_generated_routes_file(self):
+        routes = D.parse_routes_text(ROUTES.read_text(encoding="utf-8"))
+        self.assertGreater(len(routes), 200)
+        first = routes[0]
+        self.assertEqual({"from", "to", "waypoints"}, set(first))
+        self.assertTrue(all(len(p) == 2 for r in routes for p in r["waypoints"]))
+
+    def test_matches_pyyaml_when_it_is_there(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest("PyYAML 없음 — CI Evidence 잡과 같은 환경")
+        text = ROUTES.read_text(encoding="utf-8")
+        self.assertEqual(yaml.safe_load(text)["routes"], D.parse_routes_text(text))
+
+    def test_an_unknown_line_under_routes_is_an_error(self):
+        with self.assertRaises(ValueError):
+            D.parse_routes_text("routes:\n  - something else\n")
+
