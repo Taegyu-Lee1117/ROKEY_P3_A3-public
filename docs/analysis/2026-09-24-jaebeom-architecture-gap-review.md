@@ -15,7 +15,7 @@
 2. Isaac(Python 3.11)은 `std_msgs/String` JSON 만 내고 `isaac_adapter` 가 계약 타입으로 옮긴다(ADR 0002). 이름·타입의 원본은 `rokey_p3_interfaces` 다.
 3. 실제 배치는 마스터 한 대가 기본이다. `P3_ROLES` 로 두 대를 나눈다. 기동은 `tools/demo_v2.sh` 하나다(시스템 그림 9/24).
 4. 측정 순서는 pilot 이다. 다음은 frozen protocol 이다. 다음은 acceptance 다. 증거는 `evidence/runs` 다. 외부 원본 해시도 증거다. 관측과 해석을 나눈다(지표 정책).
-5. 역할은 마스터 observer / 클라우드 developer / reviewer 로 나누고, 결정은 이슈·PR·ADR 에만 둔다(AGENTS.md).
+5. 역할은 마스터 observer 다. 클라우드 developer 다. reviewer 다. 결정은 이슈·PR·ADR 에만 둔다(AGENTS.md).
 
 ## 2. 시스템 반영 필요 항목 (우선순위 순)
 
@@ -30,14 +30,14 @@
 ### P0-1. 골든 구성이 런카드와 스크립트에서 다르다
 
 - **위치**: `docs/runbooks/hospital-full.md` 150·221–237행, `tools/demo_v2.sh` 128행, `docs/runbooks/emptyworld-lap-stack.md` 30–40·125행.
-- **현황·문제**: 런카드는 `P3_DISPENSE_TIMEOUT_S` 골든 값을 10 으로 적었다. 스크립트의 hospital 기본은 `af78350`(9/24)에서 30 이 됐다. 골든 명령은 이 값을 주지 않는다. 그래서 지금 골든 명령은 런카드 표와 다른 구성으로 돈다. 그 밖에 `judge_run.py --run` 호출은 `--logs`·`--stamp` 가 필수라 exit 2 다. 빈월드 기동 블록은 `need P3_DOMAIN P3_M0609 P3_DISPENSER_FILE` 에 걸린다. 런카드 6.1절이 필수로 쓰는 `tools/record_qa.py` 는 main 에 없다.
+- **현황·문제**: 런카드는 `P3_DISPENSE_TIMEOUT_S` 골든 값을 10 으로 적었다. 스크립트의 hospital 기본은 `af78350`(9/24)에서 30 이 됐다. 골든 명령은 이 값을 주지 않는다. 그래서 지금 골든 명령은 런카드 표와 다른 구성으로 돈다. 그 밖에 `judge_run.py --run` 호출은 `--logs`·`--stamp` 가 필수다. exit 2 다. 빈월드 기동 블록은 `need P3_DOMAIN P3_M0609 P3_DISPENSER_FILE` 에 걸린다. 런카드 6.1절이 필수로 쓰는 `tools/record_qa.py` 는 main 에 없다.
 - **제안**: 런카드 3.2 골든 표와 `docs/architecture/stage-arguments.md` 에 30 과 근거(`af78350`, ord-0009 not_ready 3회)를 적는다. 또는 골든 명령에 값을 명시한다. 런북의 명령 블록은 `tools/demo_v2.sh cmds` 출력을 붙여 넣는 규칙으로 바꾼다(손으로 옮겨 적지 않는다).
 - **영향·트레이드오프**: 문서만이다. 다만 "골든" 이라는 말의 근거가 바뀌므로 다음 회차 보고에 어느 값으로 돌았는지 적어야 한다.
 
 ### P0-2. 증거 파이프라인이 끝에서 끊겨 있다
 
 - **위치**: `experiments/protocols/ward-lap-b-acceptance-v1.json`, `evidence/runs/`, `evidence/deployments/`, `schemas/protocol.schema.json`, `tools/evidence.py`, `tools/hospital_orders.py`.
-- **현황·문제**: frozen acceptance protocol 은 0 이다. acceptance run 은 0 이다. 병원 골든 회차의 `evidence/runs` 등록은 0 이다. 마지막 run 은 9/22 pilot 이다. 배포 기록은 0 이다. 골든 SHA 4개(`4d01333`·`138cbac`·`5a51804`·`aca8840`)는 런카드 188행 한 줄로만 관리된다. 원격 태그는 `v0.4.0` 까지 있고 병원 골든에는 없다. `schedule.md` 의 "마스터 배포는 태그로만" 과 어긋난다. `hospital_orders.py` 의 판정 출력(`orders.jsonl`·`summary.md`)을 run manifest 로 옮기는 도구가 없다. `protocol.schema.json` 에는 `supersedes` 가 없다. `additionalProperties: false` 다. protocol 정정 규칙(새 파일 + supersedes)을 지킬 수 없다.
+- **현황·문제**: frozen acceptance protocol 은 0 이다. acceptance run 은 0 이다. 병원 골든 회차의 `evidence/runs` 등록은 0 이다. 마지막 run 은 9/22 pilot 이다. 배포 기록은 0 이다. 골든 SHA 4개(`4d01333`·`138cbac`·`5a51804`·`aca8840`)는 런카드 188행 한 줄로만 관리된다. 원격 태그는 `v0.4.0` 까지다. 병원 골든에는 없다. `schedule.md` 의 "마스터 배포는 태그로만" 과 어긋난다. `hospital_orders.py` 의 판정 출력(`orders.jsonl`·`summary.md`)을 run manifest 로 옮기는 도구가 없다. `protocol.schema.json` 에는 `supersedes` 가 없다. `additionalProperties: false` 다. protocol 정정 규칙(새 파일 + supersedes)을 지킬 수 없다.
 - **제안**:
   1. 실제 판정선(골든 5 + 감속기 2 + boot_check 게이트 + 10건 도구 판정)을 담은 `hospital-full-acceptance-v1.json` 을 **촬영 회차 전에** frozen 으로 머지한다. 기존 `ward-lap-b-acceptance-v1` 은 손대지 않는다.
   2. `tools/evidence.py from-run --logs <P3_LOG_DIR> --stamp <시각> --orders <hospital_orders 출력>` 을 더한다. `demo_v2.sh status` 의 tree sha·`demo_v2.sh env` 출력을 `code`·`environment` 칸에, `summary.md` 의 표를 `metrics` 에 넣은 골격을 만든다. 사람은 원본 위치·해시만 채운다.
@@ -81,7 +81,7 @@
 ### P1-1. 잠재 결함: 이전 트립의 인식표로 인증될 수 있다
 
 - **위치**: `src/rokey_p3_orchestrator/rokey_p3_orchestrator/trip_fsm.py` 319·443·627–642·1076행, `orchestrator_node.py` 325–329행.
-- **현황·문제**: `tag()` 가 채운 `_last_tag` 를 `_clear_trip` 이 비우지 않는다. 리셋도 비우지 않는다. `_result_authenticating` 은 ScanTag 결과에 `tag_id` 가 없으면 `_last_tag` 로 인증한다. 노드의 `_on_tag` 는 `stamp`·`kind` 를 보지 않는다. 계약 2.4 "1.0 s 넘게 오래된 판독은 쓰지 않는다" 가 orchestrator 쪽에는 없다. 지금 골든 경로(`scan_tag_source: sim`)는 결과에 `tag_id` 를 채우므로 드러나지 않았다.
+- **현황·문제**: `tag()` 가 채운 `_last_tag` 를 `_clear_trip` 이 비우지 않는다. 리셋도 비우지 않는다. `_result_authenticating` 은 ScanTag 결과에 `tag_id` 가 없으면 `_last_tag` 로 인증한다. 노드의 `_on_tag` 는 `stamp` 를 보지 않는다. `kind` 도 보지 않는다. 계약 2.4 "1.0 s 넘게 오래된 판독은 쓰지 않는다" 가 orchestrator 쪽에는 없다. 지금 골든 경로(`scan_tag_source: sim`)는 결과에 `tag_id` 를 채운다. 그래서 드러나지 않았다.
 - **제안**: `_clear_trip` 과 리셋에서 `_last_tag` 를 비운다. `_on_tag` 에서 `kind`(PATIENT·STATION)와 stamp 나이를 검사한다. L1 시험 하나: 트립 A 의 판독이 트립 B 의 빈 결과를 통과시키지 않는다.
 - **영향·트레이드오프**: 코드 10줄 안팎. 골든 경로 동작은 불변이다. 그래도 동작 변경 규칙대로 RC 뒤 L3 한 바퀴에 태운다.
 
