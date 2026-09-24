@@ -233,6 +233,14 @@ def generate_launch_description():
         'use_pouch_detector', default_value='false',
         description='실물 pouch_detector(color 검출 + QR)를 띄운다. use_stub_detector 와 같이 켜지 않는다'))
     arguments.append(DeclareLaunchArgument(
+        'vision_check', default_value='false',
+        description='UR5 팔의 비전 교차 확인(재범 9/25). pouch_source:=sim 으로 상판에서 집을 때 접근 자세에서 '
+                    'hand_camera/pouches 를 1 s 기다려 참값과 0.05 m 안이면 검출 좌표로 집고, 아니면 참값 + '
+                    'vision_mismatch 로그. use_pouch_detector:=true 와 같이 준다'))
+    arguments.append(DeclareLaunchArgument(
+        'detector_max_rate_hz', default_value='0.0',
+        description='pouch_detector 추론 주기 상한, Hz(0 = 없음). 재범 9/25: 5'))
+    arguments.append(DeclareLaunchArgument(
         'detector_pouch_width_m', default_value='0.0',
         description='pouch_detector 의 봉투 실제 폭, m. 현장값(0 = 안 씀)'))
     arguments.append(DeclareLaunchArgument(
@@ -344,7 +352,8 @@ def generate_launch_description():
                  'belt_view_frame': ParameterValue(LaunchConfiguration('belt_view_frame'), value_type=str),
                  'belt_view_standoff_m': ParameterValue(LaunchConfiguration('belt_view_standoff_m'),
                                                         value_type=float),
-                 'belt_view_offset_m': ParameterValue(LaunchConfiguration('belt_view_offset_m'), value_type=float)}],
+                 'belt_view_offset_m': ParameterValue(LaunchConfiguration('belt_view_offset_m'), value_type=float),
+                 'vision_check': ParameterValue(LaunchConfiguration('vision_check'), value_type=bool)}],
              output='screen', condition=IfCondition(LaunchConfiguration('use_ur5_arm'))),
         Node(package='rokey_p3_bringup', executable='stub_detector', name='stub_detector',
              parameters=sim_time + [pool], output='screen', condition=stub['use_stub_detector']),
@@ -354,11 +363,14 @@ def generate_launch_description():
                  'detector': 'color',
                  'pouch_width_m': ParameterValue(LaunchConfiguration('detector_pouch_width_m'), value_type=float),
                  'pouch_distance_m': ParameterValue(LaunchConfiguration('detector_pouch_distance_m'),
-                                                    value_type=float)}],
+                                                    value_type=float),
+                 'max_rate_hz': ParameterValue(LaunchConfiguration('detector_max_rate_hz'), value_type=float)}],
              output='screen', condition=IfCondition(LaunchConfiguration('use_pouch_detector'))),
         Node(package='rokey_p3_perception', executable='pouch_detector', name='m0609_detector',
              parameters=sim_time + [{'robot_id': 'm0609', 'detector': 'none', 'pouch_from_qr': False,
                                      'save_reads_dir': ParameterValue(LaunchConfiguration('m0609_save_reads_dir'),
-                                                                      value_type=str)}],
+                                                                      value_type=str),
+                                     'max_rate_hz': ParameterValue(LaunchConfiguration('detector_max_rate_hz'),
+                                                                   value_type=float)}],
              output='screen', condition=IfCondition(LaunchConfiguration('use_m0609_detector'))),
     ])

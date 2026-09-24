@@ -7,6 +7,8 @@ from rokey_p3_perception.pouch_geometry import (
     box_of,
     box_size,
     depth_from_width,
+    detection_pixel,
+    skip_for_rate,
     point_in_box,
     position_from_pixel,
     quad_min_side,
@@ -66,3 +68,20 @@ def test_quaternion_about_z():
     assert quaternion_about_z(0.0) == (0.0, 0.0, 0.0, 1.0)
     x, y, z, w = quaternion_about_z(math.pi)
     assert abs(z - 1.0) < 1e-12 and abs(w) < 1e-12 and (x, y) == (0.0, 0.0)
+
+
+def test_skip_for_rate_caps_inference_at_five_hertz():
+    """재범 9/25: 추론 5 Hz 상한. 10 Hz 영상이면 한 장 건너 한 장."""
+    assert not skip_for_rate(10.0, None, 5.0)          # 첫 장
+    assert skip_for_rate(10.1, 10.0, 5.0)
+    assert not skip_for_rate(10.2, 10.0, 5.0)
+    assert not skip_for_rate(10.1, 10.0, 0.0)          # 0 = 상한 없음
+    assert not skip_for_rate(3.0, 10.0, 5.0)           # 리셋으로 시계가 뒤로 가면 처리한다
+
+
+def test_detection_pixel_is_the_qr_centre_when_the_qr_was_read():
+    """병원 회차20: 색 사각형이 벨트 흰 부분과 합쳐져 넓어도, QR 을 읽었으면 QR 중심이 봉투 자리다."""
+    wide_box = (100.0, 100.0, 500.0, 200.0)
+    quad = [(120.0, 120.0), (180.0, 120.0), (180.0, 180.0), (120.0, 180.0)]
+    assert detection_pixel(wide_box, quad) == (150.0, 150.0)
+    assert detection_pixel(wide_box) == (300.0, 150.0)

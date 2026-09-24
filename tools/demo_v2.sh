@@ -153,6 +153,7 @@ P3_SIM_SENSORS=${P3_SIM_SENSORS:-0}     # emptyworld 만. 스테이지 --sim-sen
 # 병원도 0 이다(작전 결정 9/23: 리하 v0 는 참값 센서 집기. 41725ff 에서 카메라 QR 57 px 로 not_detected ×2).
 # 판독 크기(관측 자세·해상도·standoff)를 잡으면 v1 에서 병원 기본을 1 로 올린다.
 P3_CAMERA_POUCHES=${P3_CAMERA_POUCHES:-0}
+P3_DECK_VISION=${P3_DECK_VISION:-0}     # 1 = 상판 집기 비전 교차 확인(재범 9/25, P3_SIM_SENSORS=1 과 같이)
 P3_BELT_VIEW_STANDOFF=${P3_BELT_VIEW_STANDOFF:-0.30}
 P3_BELT_VIEW_OFFSET=${P3_BELT_VIEW_OFFSET:--0.075}
 P3_POUCH_HEIGHT=${P3_POUCH_HEIGHT:-0.01}   # 스테이지 DEFAULT_POUCH_SIZE 의 z 와 같아야 한다
@@ -408,6 +409,9 @@ stack_cmd() {
         "$(awk -v s="$P3_BELT_VIEW_STANDOFF" -v h="$P3_POUCH_HEIGHT" 'BEGIN { printf "%.3f", s - h }')"
     elif [[ $P3_SIM_SENSORS == 1 ]]; then
       printf ' sim_pouches:=true sim_tag_reads:=true pouch_source:=sim scan_tag_source:=sim sim_cabinet:=true'
+      # 비전 교차 확인(재범 9/25 점수판 AI 비전, opt-in): 참값으로 집되 상판 집기 직전 손 카메라 검출이 참값과
+      # 0.05 m 안이면 검출 좌표로 집는다. 검출기는 5 Hz 상한. 스텁 검출기와는 같이 켤 수 없다(launch 가 멈춘다).
+      [[ $P3_DECK_VISION == 1 ]] && printf ' use_stub_detector:=false use_pouch_detector:=true vision_check:=true detector_max_rate_hz:=5.0 detector_pouch_distance_m:=0.30'
     fi
     # 자동 주문은 기본으로 끈다. 그것이 먼저 뜨면 사람이 넣은 요청이 409 trip_in_progress 이고,
     # 그 주문의 침상(bed_a2)이 팔의 cabinet_frame(한 zone 고정)과 부딪힌다(실습29).
@@ -860,7 +864,7 @@ cmd_status() {
 
 cmd_env() {
   for name in P3_WORLD P3_ROLES P3_PEER P3_DOMAIN P3_M0609 P3_DISPENSER_FILE P3_REPO P3_INSTALL P3_ORDER_POOL P3_ZONES \
-      P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_CAMERA_POUCHES P3_CONTAINER_QR P3_CATALOG P3_CAMERA_VIEW P3_CAMERA_RESOLUTION P3_BELT_VIEW_STANDOFF P3_BELT_VIEW_OFFSET P3_QR_DIR P3_AUTO_ORDER P3_AMR_COMBINED P3_HEADLESS P3_ISAAC_PY \
+      P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_CAMERA_POUCHES P3_DECK_VISION P3_CONTAINER_QR P3_CATALOG P3_CAMERA_VIEW P3_CAMERA_RESOLUTION P3_BELT_VIEW_STANDOFF P3_BELT_VIEW_OFFSET P3_QR_DIR P3_AUTO_ORDER P3_AMR_COMBINED P3_HEADLESS P3_ISAAC_PY \
       P3_ISAAC_BRIDGE_LIB P3_FASTDDS_PROFILE P3_WEB_PY P3_WEB_HOST P3_WEB_PORT P3_V2_SEED P3_RUN_HOST P3_LOG_DIR \
       P3_V2_GUARDED_MODULE_PATH P3_SESSION_PREFIX P3_SCREEN_SIZE P3_ISAAC_WINDOW P3_STAGE_ARGS P3_BROWSER P3_BROWSER_WIDTH P3_BROWSER_HEIGHT P3_WEB_QUERY \
       P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN P3_STAGE_READY P3_STAGE_TIMEOUT_S P3_ARM_READY P3_STACK_READY; do

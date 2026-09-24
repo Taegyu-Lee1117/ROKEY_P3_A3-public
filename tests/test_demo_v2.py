@@ -370,6 +370,20 @@ class EmptyWorldProfileTests(unittest.TestCase):
         self.assertNotIn('--sim-sensors', off.stdout)               # 기본은 꺼짐
         self.assertNotIn('pouch_source:=sim', off.stdout)
 
+    def test_deck_vision_adds_the_detector_beside_the_truth_pick(self):
+        """재범 9/25 점수판 AI 비전: 참값 집기는 그대로(pouch_source:=sim), 검출기·교차 확인만 더한다. 기본은 꺼짐."""
+        with tempfile.TemporaryDirectory() as repo:
+            env = {**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_SIM_SENSORS': '1',
+                   'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'}
+            on = run('cmds', env={**env, 'P3_DECK_VISION': '1'}, repo=repo)
+            off = run('cmds', env=env, repo=repo)
+        self.assertEqual(0, on.returncode, on.stdout + on.stderr)
+        stack = dict(line.split(': ', 1) for line in on.stdout.splitlines() if ': ' in line)['stack']
+        for part in ('pouch_source:=sim', 'use_stub_detector:=false', 'use_pouch_detector:=true',
+                     'vision_check:=true', 'detector_max_rate_hz:=5.0', 'detector_pouch_distance_m:=0.30'):
+            self.assertIn(part, stack)
+        self.assertNotIn('vision_check:=true', off.stdout)
+
     def test_camera_pouches_swap_only_the_pouch_source(self):
         """카메라 모드: 봉투는 pouch_detector, 인식표·보관함은 시뮬 센서 그대로. 스테이지는 봉투에 QR 을 붙인다."""
         with tempfile.TemporaryDirectory() as repo:

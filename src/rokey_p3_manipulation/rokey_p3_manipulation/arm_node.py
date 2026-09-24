@@ -338,6 +338,13 @@ class ArmNode(Node):
         # 재관측(9/23 카메라 L3: 첫 관측에서 QR 이 화면 구석·작게 찍혔다). 첫 관측의 검출(QR 을 못 읽어도 봉투 상자)로
         # 봉투 자리를 잡고, 그 위 이 거리에서 봉투 방향에 맞춰 다시 내려다본 뒤 QR 을 읽는다. 0 = 끔.
         self.declare_parameter('refine_view_standoff_m', 0.0)
+        # 비전 교차 확인(재범 9/25, 점수판 AI 비전). 참값 센서(`pouch_source: sim`)로 상판 칸에서 집을 때 접근 자세
+        # (봉투 위 `approach_height_m`)에서 손 카메라 검출을 기다려, 참값과 `vision_check_tolerance_m` 안이면 **검출
+        # 좌표로** 집는다. 시한 안에 없거나 어긋나면 참값으로 집고 `vision_mismatch` 를 로그에 남긴다 — 한 바퀴를 깨지
+        # 않는다. 추가 동작이 없다(접근 자세에서 손목 카메라가 봉투를 내려다본다). false = 끔(지금 동작).
+        self.declare_parameter('vision_check', False)
+        self.declare_parameter('vision_check_timeout_s', 1.0)
+        self.declare_parameter('vision_check_tolerance_m', 0.05)
         # 빈 `zone_id` 일 때의 `<zone>/cabinet`. goal 에 zone 이 있으면 `cabinet_frame_for` 가
         # 그 이름을 쓴다(계약 10.1).
         self.declare_parameter('cabinet_frame', '')
@@ -428,6 +435,9 @@ class ArmNode(Node):
         self._pick_timeout = float(self.get_parameter('pick_timeout_s').value)
         self._detection_timeout = float(self.get_parameter('detection_timeout_s').value)
         self._detection_max_age = float(self.get_parameter('detection_max_age_s').value)
+        self._vision_check = bool(self.get_parameter('vision_check').value)
+        self._vision_timeout = float(self.get_parameter('vision_check_timeout_s').value)
+        self._vision_tolerance = float(self.get_parameter('vision_check_tolerance_m').value)
         self._approach_height = float(self.get_parameter('approach_height_m').value)
         self._grasp_z_offset = float(self.get_parameter('grasp_z_offset_m').value)
         self._place_z_offset = float(self.get_parameter('place_z_offset_m').value)
@@ -467,6 +477,7 @@ class ArmNode(Node):
         self._base_stopped = Freshness(STALE_STATUS_S)
         self._belt = Freshness(STALE_STATUS_S)
         self._pouches = None
+        self._vision_pouches = None
         self._tag_read = None
         self._epoch = 0
         self._goal_active = False
@@ -521,6 +532,12 @@ class ArmNode(Node):
         self._tag_topic = self._sensor_topic(self._scan_tag_source, namespace, 'tag_reads', 'tag_reads')
         self.create_subscription(PouchDetectionArray, self._pouch_topic, self._on_pouches,
                                  QOS_DETECTIONS, callback_group=self._callbacks)
+        self._vision_topic = ''
+        if self._vision_check and self._pouch_source == SOURCE_SIM:
+            # 참값으로 집으면서 카메라를 따로 듣는다. 카메라 집기(`pouch_source: camera`)면 이미 검출로 집는다.
+            self._vision_topic = self._sensor_topic(SOURCE_CAMERA, namespace, 'pouches', 'pouches')
+            self.create_subscription(PouchDetectionArray, self._vision_topic, self._on_vision_pouches,
+                                     QOS_DETECTIONS, callback_group=self._callbacks)
         self.create_subscription(TagRead, self._tag_topic, self._on_tag_read,
                                  QOS_RELIABLE, callback_group=self._callbacks)
         self.create_subscription(Event, '/events', self._on_event, QOS_LATCHED_EVENTS,
@@ -650,6 +667,10 @@ class ArmNode(Node):
         with self._lock:
             self._pouches = msg
 
+    def _on_vision_pouches(self, msg):
+        with self._lock:
+            self._vision_pouches = msg
+
     def _on_tag_read(self, msg):
         with self._lock:
             self._tag_read = msg
@@ -691,6 +712,7 @@ class ArmNode(Node):
             self._base_stopped.clear()
             self._belt.clear()
             self._pouches = None
+            self._vision_pouches = None
             self._tag_read = None
         self._tf_buffer.clear()
         self.get_logger().info(f'RESET_DONE epoch={epoch}. 캐시를 버리고 at_home 을 다시 낸다.')
@@ -1379,6 +1401,9 @@ class ArmNode(Node):
         moved = self.move_to_pose(pre_grasp, stop)
         if not moved:
             return self._move_failed(goal_handle, deadline, moved, '접근 자세 IK 실패')
+        if (getattr(self, '_vision_check', False) and getattr(self, '_vision_topic', '')
+                and goal.source == PickPouch.Goal.SOURCE_DECK):
+            grasp_pose = self._vision_grasp(goal.order_id, grasp_pose, stop)
         self._publish_feedback(goal_handle, 'grasp')
         moved = self.move_to_pose(grasp_pose, stop)
         if not moved:
@@ -1647,6 +1672,47 @@ class ArmNode(Node):
             if self.sim_now() >= limit:
                 return None, outcome, detail
             self.wait(0.05, stop)
+
+    def _vision_grasp(self, order_id, truth, stop):
+        """접근 자세에서 손 카메라 검출로 파지 자리를 정한다. 반환은 쓸 파지 자세(검출 또는 참값).
+
+        이 주문의 QR 을 읽은 검출을 봉투 윗면 평면(참값 파지 높이 − `grasp_z_offset_m`)에 투영한다. 참값과
+        `vision_check_tolerance_m` 안이면 검출의 (x, y) 로 바꾸고(높이·방향은 참값), 아니면 참값을 그대로 쓴다.
+        시도마다 한 줄: 결과·지연(ms, sim)·참값과의 차·판독률(이 주문 QR 을 읽은 프레임 / 받은 프레임).
+        """
+        truth = np.asarray(truth, dtype=float)
+        plane_z = float(truth[2, 3]) - self._grasp_z_offset
+        arrived = self.sim_now()
+        seen, read = set(), 0
+        result, gap, chosen = 'vision_mismatch', None, truth
+        while True:
+            with self._lock:
+                message = self._vision_pouches
+            if message is not None:
+                stamp = RclTime.from_msg(message.header.stamp).nanoseconds * 1e-9
+                if stamp >= arrived and stamp not in seen:
+                    seen.add(stamp)
+                    detection = next((d for d in message.detections if d.order_id == order_id), None)
+                    if detection is not None:
+                        read += 1
+                        pose, _detail = self._pouch_pose_in_base(message, detection, plane_z)
+                        if pose is not None:
+                            gap = float(np.hypot(*(pose[:2, 3] - truth[:2, 3])))
+                            if gap <= self._vision_tolerance:
+                                result = 'ok'
+                                chosen = truth.copy()
+                                chosen[:2, 3] = pose[:2, 3]
+                            break
+            # 시한 안에 이 주문 검출이 없으면 `vision_mismatch` 그대로 참값으로 간다
+            if stop() or self.sim_now() >= arrived + self._vision_timeout:
+                break
+            self.wait(0.05, stop)
+        latency_ms = (self.sim_now() - arrived) * 1000.0
+        self.get_logger().info(
+            f'vision pouch {order_id}: {result} 지연 {latency_ms:.0f} ms, 참값과 차 '
+            f'{"-" if gap is None else f"{gap:.3f} m"}, 판독 {read}/{len(seen)} 프레임, '
+            f'자리 {"검출" if chosen is not truth else "참값"}')
+        return chosen
 
     def _pouch_pose_in_base(self, message, detection, plane_z=None):
         """검출 자세(optical frame) → 팔 베이스 프레임 4x4. 변환은 header.stamp 의 TF 로 한다.

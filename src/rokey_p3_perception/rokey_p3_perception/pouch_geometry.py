@@ -21,6 +21,26 @@ def box_center(box):
     return (x0 + x1) / 2.0, (y0 + y1) / 2.0
 
 
+def detection_pixel(box, quad=None):
+    """봉투 자리로 쓸 영상 점 (u, v). QR 을 읽었으면 QR 네 점의 중심, 아니면 검출 사각형의 중심.
+
+    QR 면은 봉투 윗면 한가운데에 붙는다(계약 3절). 색 검출 사각형은 봉투 옆 흰 벨트·롤러와 합쳐져 커질 수 있다
+    (병원 회차20: 검출 16건, 흡착점이 봉투에서 0.10 m 옆). 그래서 QR 이 있으면 QR 이 봉투 자리다.
+    """
+    if quad is not None:
+        return box_center(box_of(quad))
+    return box_center(box)
+
+
+def skip_for_rate(stamp, last, rate_hz):
+    """추론 주기 상한(`max_rate_hz`). 마지막으로 처리한 프레임과 `1/rate_hz` 보다 가까우면 True(건너뛴다).
+
+    `rate_hz` 가 0 이하면 상한 없음. 시계가 뒤로 가면(리셋) 건너뛰지 않는다. 1 ms 여유를 둔다 — 10 Hz 영상의
+    stamp 차가 부동소수점으로 0.19999… 가 되어 한 장을 더 건너뛰면 5 Hz 가 3.3 Hz 가 된다.
+    """
+    return rate_hz > 0.0 and last is not None and 0.0 <= stamp - last < 1.0 / rate_hz - 1e-3
+
+
 def box_size(box):
     """사각형의 (너비, 높이) px."""
     x0, y0, x1, y1 = box

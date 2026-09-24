@@ -30,7 +30,7 @@ BORROWED = ('_accept_pick', '_execute_pick', '_run_pick', '_interlock', '_wait_f
             'goal_active', 'fenced', 'generation', 'fence_moved', 'stop_homing', 'homing', 'feedback_lost',
             'gripper_command_result', '_wait_for_command', '_wait_for_release', 'deck_slot_frame', 'cabinet_frame_for',
             '_source_slot', '_deck_grasp_from_frame', '_move_failed', 'move_via', '_view_plan',
-            '_camera_view_pose', '_refine_view_pose')
+            '_camera_view_pose', '_refine_view_pose', '_vision_grasp')
 
 
 class _Time:
@@ -972,3 +972,55 @@ def test_a_zone_the_robot_has_no_frame_for_is_refused_by_name(nodes, monkeypatch
     handle, result = r.execute(_goal(arm, 'deck', -1, zone_id='bed_zzz'))
     assert result.outcome == 'not_detected'
     # 이유(프레임 이름)는 로그에 남는다. 계약이 보는 것은 outcome 이다.
+
+
+# ---- 비전 교차 확인(재범 9/25 점수판 AI 비전) ----------------------------------------------------------------
+
+
+def _vision_rig(nodes, monkeypatch):
+    """접근 자세의 손 카메라: 참값 파지점 (0.51, 0, 0.11) 위 (0.5, 0, 0.4) 에서 아래를 본다."""
+    r, arm = _belt_view_rig(nodes, monkeypatch)
+    r.node._vision_tolerance = 0.05
+    r.node._vision_timeout = 1.0
+    r.node._grasp_z_offset = 0.0
+    r.node._vision_pouches = None
+    truth = np.eye(4)
+    truth[:3, 3] = (0.51, 0.0, 0.11)
+    lines = []
+    r.node.get_logger = lambda: types.SimpleNamespace(info=lines.append, warn=lines.append)
+    return r, truth, lines
+
+
+def test_vision_check_uses_the_detection_when_it_agrees_with_the_truth(nodes, monkeypatch):
+    r, truth, lines = _vision_rig(nodes, monkeypatch)
+    r.node._vision_pouches = _detections(r.clock, ORDER, position=(0.02, 0.0, 0.29))    # → (0.52, 0, 0.11)
+    chosen = r.node._vision_grasp(ORDER, truth, lambda: False)
+    np.testing.assert_allclose(chosen[:3, 3], (0.52, 0.0, 0.11), atol=1e-9)
+    assert 'ok' in lines[-1] and '자리 검출' in lines[-1] and '판독 1/1' in lines[-1]
+
+
+def test_vision_check_falls_back_to_the_truth_when_they_disagree(nodes, monkeypatch):
+    r, truth, lines = _vision_rig(nodes, monkeypatch)
+    r.node._vision_pouches = _detections(r.clock, ORDER, position=(0.20, 0.0, 0.29))    # → (0.70, …), 0.19 m 차
+    chosen = r.node._vision_grasp(ORDER, truth, lambda: False)
+    np.testing.assert_allclose(chosen, truth)
+    assert 'vision_mismatch' in lines[-1] and '자리 참값' in lines[-1]
+
+
+def test_vision_check_falls_back_after_the_timeout_without_a_read(nodes, monkeypatch):
+    """다른 주문의 QR 만 보이면(이 주문 판독 0) 1 s 뒤 참값으로 간다. 한 바퀴를 깨지 않는다."""
+    r, truth, lines = _vision_rig(nodes, monkeypatch)
+    r.node._vision_pouches = _detections(r.clock, OTHER, position=(0.02, 0.0, 0.29))
+    start = r.clock
+    chosen = r.node._vision_grasp(ORDER, truth, lambda: False)
+    np.testing.assert_allclose(chosen, truth)
+    assert r.clock - start >= 1.0
+    assert 'vision_mismatch' in lines[-1] and '판독 0/1' in lines[-1]
+
+
+def test_vision_check_ignores_frames_from_before_the_arrival(nodes, monkeypatch):
+    r, truth, lines = _vision_rig(nodes, monkeypatch)
+    r.node._vision_pouches = _detections(r.clock - 0.5, ORDER, position=(0.02, 0.0, 0.29))
+    chosen = r.node._vision_grasp(ORDER, truth, lambda: False)
+    np.testing.assert_allclose(chosen, truth)
+    assert '판독 0/0' in lines[-1]

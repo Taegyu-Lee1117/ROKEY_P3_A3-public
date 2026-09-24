@@ -58,6 +58,8 @@ STUB_LOOP_ARGUMENTS = {
     'gripper_command_seq': 'false',
     'use_pouch_detector': 'false',
     'use_m0609_detector': 'false',
+    'vision_check': 'false',
+    'detector_max_rate_hz': '0.0',
     'm0609_save_reads_dir': '',
     'pharmacy_db': 'false',
     'dispense_timeout_s': '2.0',
