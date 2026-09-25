@@ -1,6 +1,6 @@
 """가짜 AMR(재범 채택 9/24 부가 장면, `p3sim/traffic_dummies.py`)의 순수 부분. Isaac 쪽(`Dummies`)은 L3 미실행.
 
-오프라인 확인: 루프가 지도 빈 곳, 배송 경로와 만나는 곳은 넓은 곳, 진짜 AMR 1.5 m 안이면 멈춤·멀어지면 재개.
+오프라인 확인: 루프가 지도 빈 곳, 배송 경로 밖(회차107), 진짜 AMR 1.5 m 안이면 멈춤·멀어지면 재개.
 """
 
 import math
@@ -30,13 +30,6 @@ def crosses(a, b, c, d):
     return side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0
 
 
-def intersection(a, b, c, d):
-    """두 선분(교차가 확인된 것)의 교차점."""
-    denom = (a[0] - b[0]) * (c[1] - d[1]) - (a[1] - b[1]) * (c[0] - d[0])
-    t = ((a[0] - c[0]) * (c[1] - d[1]) - (a[1] - c[1]) * (c[0] - d[0])) / denom
-    return a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])
-
-
 def point_segment(p, a, b):
     ax, ay = b[0] - a[0], b[1] - a[1]
     t = max(0.0, min(1.0, ((p[0] - a[0]) * ax + (p[1] - a[1]) * ay) / (ax * ax + ay * ay)))
@@ -56,28 +49,34 @@ class Loops(unittest.TestCase):
         for name, points in T.LOOPS:
             self.assertEqual(T.loop_problems(self.grid, points, hn.PATH_RADIUS, hn.TURN_RADIUS), [], name)
 
-    def test_lobby_crosses_deliveries_only_in_the_open_lobby(self):
-        """로비 루프는 배송선과 만난다. 만나는 점마다 몸체 두 대가 비껴갈 폭(회전 원 둘)이 지도상 비어 있다."""
-        _name, loop = T.LOOPS[0]
-        hits = []
-        for route in self.deliveries:
-            for a, b in segments(route):
-                for c, d in segments(loop, closed=True):
-                    if crosses(a, b, c, d):
-                        hits.append((a, b, c, d))
-        self.assertTrue(hits)
-        for a, b, c, d in hits:
-            # 교차점에서 두 대가 비껴갈 폭: 교차점 둘레 2 × TURN_RADIUS 원이 지도상 비었다
-            x, y = intersection(a, b, c, d)
-            self.assertEqual(T.loop_problems(self.grid, ((x, y), (x + 0.01, y)), 0.0, 2 * hn.TURN_RADIUS), [],
-                             (round(x, 2), round(y, 2)))
+    def test_loops_stay_off_every_delivery_route(self):
+        """회차107: 로비 루프가 배송선과 겹쳐 선 더미가 경로 위에 있었고 진짜 AMR 트레이가 12 s 닿았다.
+        루프 어디에 서도 더미 중심이 배송 경로에서 `ROUTE_CLEARANCE` 밖이다."""
+        for name, loop in T.LOOPS:
+            nearest = min(point_segment(p, a, b) for p in walk_loop(loop)
+                          for route in self.deliveries for a, b in segments(route))
+            self.assertGreaterEqual(nearest, T.ROUTE_CLEARANCE, name)
+            for route in self.deliveries:                        # 가로지르지도 않는다
+                for a, b in segments(route):
+                    for c, d in segments(loop, closed=True):
+                        self.assertFalse(crosses(a, b, c, d), (name, a, b))
+
+    def test_route_clearance_keeps_both_bodies_apart(self):
+        """진짜 AMR 경로 반경(반길이 + 받침 + 여유) + 더미 반길이 + 여유."""
+        self.assertGreaterEqual(T.ROUTE_CLEARANCE, hn.PATH_RADIUS + hn.BODY_LENGTH / 2 + 0.05 - 1e-9)
 
     def test_corridor_runs_beside_the_ward_a_delivery(self):
         _name, loop = T.LOOPS[1]
         nearest = min(point_segment(p, a, b) for route in self.deliveries for a, b in segments(route)
                       for p in [(x / 10.0, loop[0][1]) for x in range(int(loop[0][0] * 10), int(loop[1][0] * 10))])
         self.assertLess(nearest, T.STOP_DISTANCE)               # 진짜 AMR 이 지나가면 선다
-        self.assertGreater(nearest, hn.BODY_WIDTH)              # 그래도 몸체끼리 겹치지는 않는 간격
+        self.assertGreaterEqual(nearest, T.ROUTE_CLEARANCE)     # 그래도 경로 밖에서
+
+
+def walk_loop(loop, step_m=0.05):
+    """루프 위 점들(`pose_at` 을 `step_m` 간격으로)."""
+    total = T.loop_length(loop)
+    return [T.pose_at(loop, k * step_m)[:2] for k in range(int(total / step_m) + 1)]
 
 
 class Walk(unittest.TestCase):
