@@ -9,7 +9,8 @@
   (1.0–1.2 mm)보다 낮은 0.8 mm 라 유도선이 매트 위로 그려진다.
 - **벽 자리는 지도로 찾는다.** 빈 쪽 점에서 벽 쪽으로 1 cm 씩 나가 처음 막힌 곳이 벽 앞면이다. 지도 칸(0.05 m)이
   실물보다 조금 크게 잡혀(도크 벽 실측: 지도 5.30 ↔ 실측 5.350) 판이 벽에서 최대 5 cm 떠 보일 수 있다 — L3 미확인.
-- 물리 API 없음. 표지판 메시 하나·재질 하나·텍스처 한 장(`sim/assets/decor/signs.png`), 매트 메시 하나(꼭짓점 색).
+- 물리 API 없음. 표지판 메시 하나·재질 하나·텍스처 한 장(`sim/assets/decor/signs.png`). 매트는 새 메시 없이
+  바닥 색 띠 메시(`hospital_decor.build`)에 합친다. 한 번 세우고 매 틱 쓰지 않는다.
 - 조제실 워크셀(`hospital_decor.PHARMACY_KEEP_OUT`) 안에는 두지 않는다. 조제실 판은 방 바깥 벽면에 붙고 바깥을 본다 —
   방 안 M0609 카메라에서는 판 뒷면이라 안 그려진다(단면, 시험이 본다).
 
@@ -211,8 +212,17 @@ def facing_eye(sign, eye):
     return (eye[0] - cx) * fx + (eye[1] - cy) * fy > 0.0
 
 
+def mat_strips(signage):
+    """매트 → 바닥 색 띠(`hospital_decor.plan` 의 strips 모양).
+
+    새 메시 없이 기존 색 띠 메시 하나에 합친다(최적화 예산, 재범 "막 무겁게 하지 말고").
+    """
+    return [(mat["name"], list(mat["quad"]), [4], [0, 1, 2, 3], mat["color"]) for mat in signage["mats"]]
+
+
 def build(stage, root, signage, uv, image, log=print):
-    """표지판 메시 하나(아틀라스) + 매트 메시 하나(꼭짓점 색). 물리 API 없음. 반환 (판 수, 매트 수)."""
+    """표지판 메시 하나·재질 하나·텍스처 한 장(아틀라스). 매트는 여기서 세우지 않는다(`mat_strips`).
+    물리 API 없음, 판마다 prim 을 만들지 않는다, 매 틱 쓰지 않는다. 반환 (판 수, 매트 수)."""
     from pxr import Gf, Sdf, UsdGeom, UsdShade, Vt
 
     UsdGeom.Xform.Define(stage, root)
@@ -250,39 +260,12 @@ def build(stage, root, signage, uv, image, log=print):
             texture.ConnectableAPI(), "rgb")
         material.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), "surface")
         UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(material)
-    mats = signage["mats"]
-    if mats:
-        vertices, counts, indices, colors = [], [], [], []
-        for mat in mats:
-            base = len(vertices)
-            vertices += mat["quad"]
-            counts.append(4)
-            indices += [base, base + 1, base + 2, base + 3]
-            colors.append(mat["color"])
-        mesh = UsdGeom.Mesh.Define(stage, f"{root}/Mats")
-        mesh.CreatePointsAttr(Vt.Vec3fArray([Gf.Vec3f(*p) for p in vertices]))
-        mesh.CreateFaceVertexCountsAttr(counts)
-        mesh.CreateFaceVertexIndicesAttr(indices)
-        display = UsdGeom.PrimvarsAPI(mesh).CreatePrimvar("displayColor", Sdf.ValueTypeNames.Color3fArray,
-                                                           UsdGeom.Tokens.uniform)
-        display.Set(Vt.Vec3fArray([Gf.Vec3f(*c) for c in colors]))
-        material = UsdShade.Material.Define(stage, f"{root}/Looks/Mats")
-        shader = UsdShade.Shader.Define(stage, f"{root}/Looks/Mats/Surface")
-        shader.CreateIdAttr("UsdPreviewSurface")
-        shader.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.9)
-        reader = UsdShade.Shader.Define(stage, f"{root}/Looks/Mats/Color")
-        reader.CreateIdAttr("UsdPrimvarReader_float3")
-        reader.CreateInput("varname", Sdf.ValueTypeNames.Token).Set("displayColor")
-        reader.CreateOutput("result", Sdf.ValueTypeNames.Float3)
-        shader.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).ConnectToSource(
-            reader.ConnectableAPI(), "result")
-        material.CreateSurfaceOutput().ConnectToSource(shader.ConnectableAPI(), "surface")
-        UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(material)
     skipped = [what for what, _why in signage["skipped"]]
     for what, why in signage["skipped"]:
         log(f"WARN hospital_decor signage skipped {what}: {why}")
-    log(f"hospital_decor signs={len(signs)} mats={len(mats)} skipped={skipped} visual_only=true")
-    return len(signs), len(mats)
+    log(f"hospital_decor signs={len(signs)} mats={len(signage['mats'])} skipped={skipped} visual_only=true "
+        f"(매트는 바닥 색 띠 메시에 합쳤다)")
+    return len(signs), len(signage["mats"])
 
 
 def sign_style(text):

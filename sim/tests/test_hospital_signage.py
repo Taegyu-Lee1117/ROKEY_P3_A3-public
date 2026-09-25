@@ -120,6 +120,32 @@ class Signage(unittest.TestCase):
             self.assertTrue(all(abs(a - b) <= 2 for a, b in zip(pixel, expected, strict=True)), (text, pixel))
 
 
+class Budget(unittest.TestCase):
+    """재범 9/25 "막 무겁게 하지 말고": 표지판 메시 하나·재질 하나·텍스처 한 장, 매트는 새 메시 없이 색 띠 메시에."""
+
+    def test_mats_become_color_strip_faces_and_signs_stay_modest(self):
+        grid, anchors = hn.load_map(), hn.load_anchors()
+        signage = S.plan(grid, anchors, hn.STATION_B_TABLE)
+        strips = S.mat_strips(signage)
+        self.assertEqual(len(signage["mats"]), len(strips))
+        for _name, points, counts, indices, color in strips:
+            self.assertEqual(([4], [0, 1, 2, 3]), (counts, indices))
+            self.assertEqual(4, len(points))
+            self.assertEqual(3, len(color))
+        self.assertLessEqual(len(signage["signs"]), 14)
+
+    def test_one_sign_mesh_one_material_one_texture_and_no_per_sign_prims(self):
+        source = (STANDALONE / "p3sim" / "hospital_signage.py").read_text(encoding="utf-8")
+        body = source[source.index("def build(stage, root, signage"):]
+        self.assertEqual(1, body.count("UsdGeom.Mesh.Define("))
+        self.assertEqual(1, body.count("UsdShade.Material.Define("))
+        self.assertEqual(1, body.count('CreateIdAttr("UsdUVTexture")'))
+        self.assertNotIn("for sign in signs:\n        stage.DefinePrim", body)
+        atlas = json.loads((ATLAS_DIR / "signs.json").read_text(encoding="utf-8"))
+        self.assertLessEqual(atlas["size"][0], 1024)
+        self.assertLessEqual(atlas["size"][1], 512)
+
+
 class StageWiring(unittest.TestCase):
     def test_signage_is_built_with_the_floor_decor(self):
         source = (STANDALONE / "pharmacy_stage.py").read_text(encoding="utf-8")
@@ -127,6 +153,8 @@ class StageWiring(unittest.TestCase):
         body = source[start:source.index("\ndef ", start + 10)]
         self.assertIn("hospital_signage.plan(", body)
         self.assertIn("hospital_signage.build(", body)
+        self.assertIn("hospital_signage.mat_strips(signage) + decor[\"strips\"]", body)
+        self.assertLess(body.index("mat_strips("), body.index("hospital_decor.build(stage"))
 
 
 if __name__ == "__main__":

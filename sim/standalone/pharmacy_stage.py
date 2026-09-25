@@ -616,6 +616,13 @@ def build_hospital_decor(stage, args, layout, log):
     atlas = json.loads(DECOR_ATLAS.read_text(encoding="utf-8"))
     decor = hospital_decor.plan(routes, layout["zones"], hospital_nav.load_map(),
                                 hospital_nav.BODY_LENGTH, hospital_nav.BODY_WIDTH, atlas["uv"])
+    # 벽 표지판·문 앞 매트(재범 9/25). 매트는 정차 칸·글자·범례와 겹치지 않게 잡고(유도선은 매트 위로 그려진다),
+    # 새 메시 없이 바닥 색 띠 메시에 합친다(최적화 예산). 표지판은 메시 하나.
+    from p3sim import hospital_signage
+
+    signage = hospital_signage.plan(hospital_nav.load_map(), hospital_nav.load_anchors(HOSPITAL_ANCHORS),
+                                    hospital_nav.STATION_B_TABLE, hospital_signage.decor_faces(decor))
+    decor["strips"] = hospital_signage.mat_strips(signage) + decor["strips"]
     built = hospital_decor.build(stage, f"{STAGE_ROOT}/HospitalDecor", decor,
                                  DECOR_ATLAS.with_name(atlas["image"]), log)
     # 테이블 윗면 색(재범 9/25): B 파랑·C 초록·D 노랑. 시각 재질만. 앵커·hospital_nav 의 prim 경로는 씬 파일 기준
@@ -625,21 +632,15 @@ def build_hospital_decor(stage, args, layout, log):
                                        [t["prim"] for t in hospital_nav.room_tables().values()])
     tints = [(base_scene.scene_prim_path(prim), color) for prim, color in tints]
     hospital_decor.build_table_tints(stage, f"{STAGE_ROOT}/HospitalDecor", tints, log)
+    signs_atlas = json.loads(SIGNS_ATLAS.read_text(encoding="utf-8"))
+    hospital_signage.build(stage, f"{STAGE_ROOT}/HospitalDecor/Signage", signage, signs_atlas["uv"],
+                           SIGNS_ATLAS.with_name(signs_atlas["image"]), log)
     charging_atlas = json.loads(CHARGING_ATLAS.read_text(encoding="utf-8"))
     items, skipped = hospital_decor.charging_plan(layout["zones"], charging_atlas["uv"],
                                                   hospital_nav.load_anchors(HOSPITAL_ANCHORS)["outlets"],
                                                   hospital_nav.BODY_LENGTH, hospital_nav.BODY_WIDTH)
     hospital_decor.build_charging(stage, f"{STAGE_ROOT}/HospitalDecor/Charging", items, skipped,
                                   CHARGING_ATLAS.with_name(charging_atlas["image"]), log)
-    # 벽 표지판·문 앞 매트(재범 9/25). 매트는 정차 칸·글자·범례와 겹치지 않게(유도선은 매트 위로 그려진다).
-    from p3sim import hospital_signage
-
-    avoid = hospital_signage.decor_faces(decor)
-    signage = hospital_signage.plan(hospital_nav.load_map(), hospital_nav.load_anchors(HOSPITAL_ANCHORS),
-                                    hospital_nav.STATION_B_TABLE, avoid)
-    signs_atlas = json.loads(SIGNS_ATLAS.read_text(encoding="utf-8"))
-    hospital_signage.build(stage, f"{STAGE_ROOT}/HospitalDecor/Signage", signage, signs_atlas["uv"],
-                           SIGNS_ATLAS.with_name(signs_atlas["image"]), log)
     workcell = getattr(args, "workcell_data", None)
     if workcell:
         # M0609 셀 바닥(재범 9/25). 워크셀 JSON 이 있을 때만 — 자리가 거기서 나온다.
