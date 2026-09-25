@@ -141,7 +141,7 @@
     },
     {
       "name": "governor_margin_lines",
-      "value": 62,
+      "value": 63,
       "unit": "count",
       "sample_count": 1,
       "missing_count": 0
@@ -197,7 +197,7 @@
     },
     {
       "name": "record_drop_ratio_max",
-      "value": 0,
+      "value": 0.0,
       "unit": "ratio",
       "sample_count": 1,
       "missing_count": 0
@@ -232,14 +232,14 @@
     },
     {
       "name": "vision_detect_rate",
-      "value": 1,
+      "value": 1.0,
       "unit": "ratio",
       "sample_count": 1,
       "missing_count": 0
     },
     {
       "name": "vision_latency_ms",
-      "value": 0,
+      "value": 0.0,
       "unit": "ms",
       "sample_count": 1,
       "missing_count": 0
@@ -267,7 +267,7 @@
     },
     {
       "name": "attempt_wall_s",
-      "value": 542.0,
+      "value": 541.992,
       "unit": "s",
       "sample_count": 1,
       "missing_count": 0
@@ -294,5 +294,5 @@
       "missing_count": 0
     }
   ],
-  "notes": "campaign 1 · attempt 4 · 원문 #240 5824269877. 원본은 master01 /home/rokey/markle_tmp/m1-camp1-a04-station_b-64e5ab7-98 다. 폴더 SHA256SUMS 전문의 sha256 은 841b66eaff96aedd14a37f39f696a4dfc5335ef856ae98bc2957d4f88ad351ea 다. artifacts 에는 크기(ls -l)와 전체 sha256 이 함께 보고된 파일만 넣었다. config 지문은 deployment.json, scene 지문은 sim/scenes/hospital_navigationv1.usda 다. metrics 는 aggregate_runs.py 가 이 protocol 을 지원하지 않아 #240 원문 (a)–(i) 줄과 마클1 보충의 손 metric 에서 옮겼다. 이 attempt 에 해당 없는 phase 지표는 null 이다. boot_check 는 --skip window(전체 창 촬영 예외). 목적지는 station_b(ord-0011, 1인). vision 은 기록만: ok 1/1 프레임, 지연 0 ms, 참값과 차 0.003 m, 자리 검출. attempt 3 정정대로 이 attempt 는 옛 회차 스크립트(120 s 조기 종료)로 돌았고 DOCKED 에 닿았다."
+  "notes": "campaign 1 · attempt 4 · 원문 #240 5824269877, 5824321598. 원본은 master01 /home/rokey/markle_tmp/m1-camp1-a04-station_b-64e5ab7-98 다. 폴더 SHA256SUMS 전문의 sha256 은 841b66eaff96aedd14a37f39f696a4dfc5335ef856ae98bc2957d4f88ad351ea 다. artifacts 에는 크기(ls -l)와 전체 sha256 이 함께 보고된 파일만 넣었다. config 지문은 deployment.json, scene 지문은 sim/scenes/hospital_navigationv1.usda 다. metrics 는 tools/aggregate_runs.py(#709 b38b74b) --attempt 4 --json 출력을 그대로 옮겼다(#240 5824321598). boot_check 는 --skip window(전체 창 촬영 예외). 목적지는 station_b(ord-0011, 1인). vision 은 기록만: ok 1/1 프레임, 지연 0 ms, 참값과 차 0.003 m, 자리 검출. attempt 3 정정대로 이 attempt 는 옛 회차 스크립트(120 s 조기 종료)로 돌았고 DOCKED 에 닿았다."
 }
