@@ -269,6 +269,17 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 P3_CONTAINER_QR=1 \
 
 스테이지 기본값은 preset `hospital` 이 준다. 인자로 주지 않는다.
 
+감속기 정지 규칙(#721)과 더미 경로(#720)의 계산 한계다. 골든 값이 아니다. 발동은 미검증이다.
+
+- 정지 문턱은 몸체 앞끝 0.6 m 다. Nav2 `max_speed_xy` 는 1.0 m/s 다. `decel_lim_x` 는 −1.0 m/s² 다.
+- 1.0 m/s 에서 제동 거리는 0.5 m 다(v²/(2a)). 0.6 m 에서 규칙을 걸면 남는 마진은 0.1 m 다.
+- 이 0.1 m 는 코스트맵 지연과 추종 오차를 빼지 않았다. 지연이 있으면 마진은 더 짧다. 접촉이 없다는 뜻이 아니다.
+- `--block-path` 기본은 꺼짐이다. 캡슐은 몸체 중심 1.5 m 에서 나타난다. 앞끝 간격은 1.0 m 다. 0.6 m 문턱까지 0.4 m 이고, 1.0 m/s 에서는 0.4 s 다.
+- 그 사이에 Nav2 가 진행 방향 띠(반폭 0.42 m) 밖으로 비키면 `governor stop` 은 안 찍힌다. 우회가 되면 발동 로그가 없다.
+- `station_a` 행은 캡슐 자리 (4.54, 4.21) 을 안 지난다. 발동 시험은 load 에서 병동이나 `station_b` 로 가는 주문이어야 한다.
+- L3 에서 볼 순서는 `block_path placed` 다음 `governor stop reason=obstacle dist=` 다. 그 다음 `block_path lifted` 와 `governor resume dist=` 다. `governor stop` 이 0줄이면 그 회차는 발동을 확인한 것이 아니다.
+
+
 RC-3·4 스테이지 로그의 기록 줄이다. 판정선이 아니다. protocol #697 (g) 의 metric 이 이 줄을 읽는다.
 
 - 봉투 스폰: 스폰마다 `spawn index=<i> pool_slot=<s> order_id=<id> path=… xyz=<x,y,z> yaw=… seed=<seed> epoch=<e>` 한 줄.
