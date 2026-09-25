@@ -363,6 +363,19 @@ def build_parser():
                              "끄려면 --pedestrians 0. 재범 9/25 회피 장면). 캡슐+머리, "
                              "옷 파랑/초록, 0.8 m/s 로 멈추지 않는다 — AMR 이 피하는 장면이다. 충돌체 ON(라이다·"
                              "접촉 로그). 병원 zones 가 있어야 한다(p3sim/pedestrians.py)")
+    parser.add_argument("--block-path", action="store_true",
+                        help="감속기 정지 규칙(#721) 발동 시험: 사람 크기 빨간 캡슐 하나가 바닥 아래 숨어 있다가 "
+                             "amr_1 몸체 중심이 --block-path-trigger m 안에 들면 배송 경로 위(--block-path-at)에 "
+                             "한 번 올라오고 --block-path-hold s 뒤 내려간다. 기대 로그 block_path placed → "
+                             "governor stop reason=obstacle → block_path lifted → governor resume, 접촉 0. "
+                             "--amr --amr-combined --amr-lidar 와 같이 주고 더미·보행자는 0 으로 둔다"
+                             "(p3sim/path_block.py)")
+    parser.add_argument("--block-path-at", type=float, nargs=2, default=None, metavar=("X", "Y"),
+                        help="캡슐 자리(m, map). 기본 p3sim/path_block.BLOCK_XY — load → 병동 공통 구간(로비 y 4.2)")
+    parser.add_argument("--block-path-trigger", type=float, default=None, metavar="M",
+                        help="캡슐이 올라오는 amr_1 거리(m, 몸체 중심 기준, 기본 path_block.TRIGGER_M 1.5)")
+    parser.add_argument("--block-path-hold", type=float, default=None, metavar="S",
+                        help="올라와 있는 시간(sim s, 기본 path_block.HOLD_S 5). Nav2 progress_checker 10 s 보다 짧게")
     parser.add_argument("--amr-start", type=float, nargs=2, default=None, metavar=("X", "Y"),
                         help="AMR 출발 자리(m, map). 기본값은 빈월드의 dock_1 이다")
     parser.add_argument("--no-room", action="store_true", help="belt only: skip shelf, dispenser, rail tracks, wall")
@@ -851,6 +864,14 @@ def validate(args):
             problems.append(f"--traffic-dummies 는 0-2 다: {args.traffic_dummies}")
         if not (args.amr and args.amr_combined):
             problems.append("--traffic-dummies 는 --amr --amr-combined 와 같이 준다(더미가 합본 모양이다)")
+    if getattr(args, "block_path", False):
+        if not (args.amr and args.amr_combined and getattr(args, "amr_lidar", False)):
+            problems.append("--block-path 는 --amr --amr-combined --amr-lidar 와 같이 준다(라이다가 캡슐을 봐야 "
+                            "정지 규칙이 든다)")
+        if args.block_path_trigger is not None and not args.block_path_trigger > 0:
+            problems.append(f"--block-path-trigger 는 0 보다 커야 한다: {args.block_path_trigger}")
+        if args.block_path_hold is not None and not args.block_path_hold > 0:
+            problems.append(f"--block-path-hold 는 0 보다 커야 한다: {args.block_path_hold}")
     if getattr(args, "amr_count", 1) != 1 and not (args.amr and args.amr_combined):
         problems.append("--amr-count 는 --amr --amr-combined 와 같이 준다(합본 AMR 을 여러 대 세우는 것이다)")
     if getattr(args, "amr_count", 1) < 1 or getattr(args, "amr_count", 1) > len(amrlib.EXTRA_DOCK_NAMES) + 1:
@@ -1370,6 +1391,22 @@ def run(args):
             except Exception as error:
                 log(f"WARN pedestrians disabled reason={type(error).__name__}: {error}")
                 walkers = None
+
+        blocker = None
+        if getattr(args, "block_path", False) and args.amr and args.amr_combined:
+            # 정지 규칙 발동 시험 캡슐(#721). 소품이라 실패해도 한 바퀴는 돈다.
+            try:
+                with common.step(log, "build_path_block"):
+                    from p3sim import path_block
+
+                    blocker = path_block.PathBlock(
+                        stage, f"{STAGE_ROOT}/PathBlock",
+                        tuple(args.block_path_at) if args.block_path_at else path_block.BLOCK_XY,
+                        path_block.TRIGGER_M if args.block_path_trigger is None else args.block_path_trigger,
+                        path_block.HOLD_S if args.block_path_hold is None else args.block_path_hold, log)
+            except Exception as error:
+                log(f"WARN path block disabled reason={type(error).__name__}: {error}")
+                blocker = None
 
         arm = None
         if args.robot_usd:
@@ -3394,11 +3431,15 @@ def run(args):
                 walker_state["last"] = walker_now
             if traffic is not None:
                 traffic_tick(sim_now())       # 시뮬 시간 — 0.5 m/s 는 sim 기준이다(`now` 는 벽시계)
-            if amr is not None and (walkers is not None or traffic is not None) and encounter_state["on"]:
-                # AMR 2 m 안에 든 보행자·더미 구간(#697 avoidance_encounters). 기록만 한다.
+            if blocker is not None and amr is not None:
+                blocker.update(sim_now(), real_amr_xys()[0])   # amr_1 몸체 중심(못 읽으면 None)
+            if amr is not None and (walkers is not None or traffic is not None or blocker is not None) \
+                    and encounter_state["on"]:
+                # AMR 2 m 안에 든 보행자·더미·정지 캡슐 구간(#697 avoidance_encounters). 기록만 한다.
                 try:
                     others = {**(walkers.positions() if walkers is not None else {}),
-                              **(traffic.positions() if traffic is not None else {})}
+                              **(traffic.positions() if traffic is not None else {}),
+                              **(blocker.positions() if blocker is not None else {})}
                     base = amr.base_world_pose()
                     for line in encounter_state["tracker"].update(sim_now(), None if base is None else base[:2],
                                                                   others):
