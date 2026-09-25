@@ -1375,25 +1375,33 @@ class ArmNode(Node):
                            detail='belt' if from_belt else 'deck')
         plane_z = None
         plan = self._view_plan(goal, from_belt)
+        # 참값으로 집는 비전 교차 확인의 관측은 덤이다 — 못 하면 로그만 남기고 참값 경로로 간다(한 바퀴를 깨지 않는다).
+        optional = self._pouch_source != SOURCE_CAMERA
         if plan is not None:
             frame, offset, standoff = plan
             target = self.frame_pose_in_base(frame)
-            if target is None:
-                return perm.OUTCOME_NOT_DETECTED, f'관측 프레임 TF 없음: {frame}'
-            target = np.array(target, dtype=float)
-            target[:3, 3] += target[:3, 0] * offset
-            # 봉투 윗면. 관측 자세에서는 검출을 이 평면과 광선의 교차로 놓는다(검출기의 고정 거리를 쓰지 않는다).
-            plane_z = float(target[2, 3]) + self._pouch_height
-            view, reason = self._camera_view_pose(target, standoff)
+            view, reason = None, f'관측 프레임 TF 없음: {frame}'
+            if target is not None:
+                target = np.array(target, dtype=float)
+                target[:3, 3] += target[:3, 0] * offset
+                # 봉투 윗면. 관측 자세에서는 검출을 이 평면과 광선의 교차로 놓는다(검출기의 고정 거리를 쓰지 않는다).
+                plane_z = float(target[2, 3]) + self._pouch_height
+                view, reason = self._camera_view_pose(target, standoff)
+                reason = f'관측 자세 없음: {reason}'
             if view is None:
-                return perm.OUTCOME_NOT_DETECTED, f'관측 자세 없음: {reason}'
-            self._publish_feedback(goal_handle, 'view')
-            self.get_logger().info(
-                f'관측 {goal.order_id}: {frame} + x {offset:.3f} → 목표 {_xyz(target)}, 거리 {standoff:.2f} m')
-            moved = self.move_to_pose(view, stop, tool=True)
-            if not moved:
-                return self._move_failed(goal_handle, deadline, moved, '관측 자세 IK 실패')
-            if self._refine_standoff > 0.0:
+                if not optional:
+                    return perm.OUTCOME_NOT_DETECTED, reason
+                self.get_logger().warn(f'비전 확인 관측 없이 간다 {goal.order_id}: {reason}')
+            else:
+                self._publish_feedback(goal_handle, 'view')
+                self.get_logger().info(
+                    f'관측 {goal.order_id}: {frame} + x {offset:.3f} → 목표 {_xyz(target)}, 거리 {standoff:.2f} m')
+                moved = self.move_to_pose(view, stop, tool=True)
+                if not moved and (not optional or stop()):
+                    return self._move_failed(goal_handle, deadline, moved, '관측 자세 IK 실패')
+                if not moved:
+                    self.get_logger().warn(f'비전 확인 관측 자세 IK 실패 {goal.order_id} — 참값 경로로 간다')
+            if self._refine_standoff > 0.0 and self._pouch_source == SOURCE_CAMERA:
                 refined, reason = self._refine_view_pose(target, plane_z, stop, deadline, goal.order_id)
                 if refined is None:
                     self.get_logger().info(f'재관측 없이 간다: {reason}')
@@ -1406,6 +1414,11 @@ class ArmNode(Node):
         grasp_pose, outcome, detail = self._wait_for_pouch(goal, goal_handle, stop, deadline, plane_z)
         if outcome != perm.OUTCOME_OK:
             return outcome, detail
+        deck_vision = self._deck_vision(goal)
+        if deck_vision:
+            # 관측 자세(칸 위 `deck_view_standoff_m`)에서 본다. 접근 자세(봉투 위 `approach_height_m`)는 너무 가까워
+            # QR 이 화면을 벗어났다(campaign1 a01·회차108: 0/13·0/9, 저장 프레임에 봉투 없음).
+            grasp_pose = self._vision_grasp(goal.order_id, grasp_pose, stop)
 
         # 2. 접근 → 파지. 접근은 위에서 내려온다(계약 3절).
         pre_grasp = kin.translate(grasp_pose, (0.0, 0.0, self._approach_height))
@@ -1417,9 +1430,6 @@ class ArmNode(Node):
         moved = self.move_to_pose(pre_grasp, stop)
         if not moved:
             return self._move_failed(goal_handle, deadline, moved, '접근 자세 IK 실패')
-        if (getattr(self, '_vision_check', False) and getattr(self, '_vision_topic', '')
-                and goal.source == PickPouch.Goal.SOURCE_DECK):
-            grasp_pose = self._vision_grasp(goal.order_id, grasp_pose, stop)
         self._publish_feedback(goal_handle, 'grasp')
         moved = self.move_to_pose(grasp_pose, stop)
         if not moved:
@@ -1508,9 +1518,18 @@ class ArmNode(Node):
             return 'tool_frame 미설정(손 카메라 → 공구 변환이 필요하다)'
         return ''
 
+    def _deck_vision(self, goal):
+        """참값으로 집되 상판 칸 픽에서 손 카메라 검출을 교차 확인하는가(`vision_check`, 재범 9/25)."""
+        return bool(getattr(self, '_vision_check', False) and getattr(self, '_vision_topic', '')
+                    and goal.source == PickPouch.Goal.SOURCE_DECK)
+
     def _view_plan(self, goal, from_belt):
-        """이 픽의 관측 자세 (프레임, x 오프셋, 거리). 안 쓰면 None. 카메라 검출일 때만 쓴다."""
-        if self._pouch_source != SOURCE_CAMERA:
+        """이 픽의 관측 자세 (프레임, x 오프셋, 거리). 안 쓰면 None.
+
+        카메라 검출일 때 쓴다. 참값 센서여도 상판 비전 교차 확인(`_deck_vision`)이면 상판 관측 자세를 쓴다 —
+        확인할 카메라가 봉투를 봐야 한다.
+        """
+        if self._pouch_source != SOURCE_CAMERA and (from_belt or not self._deck_vision(goal)):
             return None                     # 시뮬 센서는 팔 자세와 무관하다
         if from_belt:
             if self._belt_view_standoff > 0.0:
