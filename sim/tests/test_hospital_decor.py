@@ -201,6 +201,13 @@ class Plan(unittest.TestCase):
 
     def test_legend_sits_in_the_lobby_on_free_floor_away_from_walkers(self):
         legend = [label for label in self.plan["labels"] if label[0] == "legend"]
+        # 재범 9/25(도크 컷): 벽 모서리가 아니라 도크 열과 간호스테이션 사이 로비 가운데, 오버헤드 뷰 정방향(+15°).
+        points = [p for _z, _t, quad, _uv in legend for p in quad]
+        cx = sum(p[0] for p in points) / len(points)
+        cy = sum(p[1] for p in points) / len(points)
+        self.assertTrue(5.0 < cx < 8.0 and -1.0 < cy < 3.5, (cx, cy))
+        a, b = legend[0][2][0], legend[0][2][1]
+        self.assertAlmostEqual(15.0, math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])), places=6)
         self.assertEqual([text for _z, text, _q, _uv in legend], [text for text, _cls in D.LEGEND])
         for _zone, _text, quad, _uv in legend:
             self.assertTrue(D.on_free_floor(self.grid, quad))
