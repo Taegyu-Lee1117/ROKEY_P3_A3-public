@@ -81,6 +81,9 @@ class PouchDetectorNode(Node):
         # 추론 주기 상한(Hz, 0 = 없음). 영상이 더 자주 와도 이 주기보다 가까운 프레임은 건너뛴다(재범 9/25: 5 Hz).
         # 건너뛴 프레임은 검출도 빈 배열도 내지 않는다 — 소비자는 마지막 검출의 stamp 로 신선도를 본다.
         self.declare_parameter('max_rate_hz', 0.0)
+        # 상판 집기(`PICK_ATTEMPT` detail=deck) 뒤 이 시간(sim s) 동안 프레임마다 한 줄 + 초마다 한 장(save_reads_dir).
+        # campaign1 a01: 상판 비전 0/13 인데 검출기 로그 0줄이라 화면 밖·반사를 가를 수 없었다. 0 이면 끈다.
+        self.declare_parameter('deck_watch_s', 10.0)
 
         self._robot_id = self.get_parameter('robot_id').value
         self._detector = self.get_parameter('detector').value
@@ -106,6 +109,8 @@ class PouchDetectorNode(Node):
         self._intrinsics = None
         self._epoch = 0
         self._snapshots = read_snapshot.Snapshots(str(self.get_parameter('save_reads_dir').value))
+        self._deck_watch = read_snapshot.DeckWatch(self.get_parameter('deck_watch_s').value)
+        self._qr_quads = 0
         self._announced = set()
         self._yolo = None
         self.effective_detector = self._choose_detector()
@@ -191,6 +196,8 @@ class PouchDetectorNode(Node):
             self._epoch = msg.epoch
         if msg.name == Event.RESET_DONE:
             self._announced.clear()
+        elif (msg.name == Event.PICK_ATTEMPT and msg.detail == 'deck' and msg.robot_id == self._robot_id):
+            self._deck_watch.arm(msg.order_id, msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9)
 
     def _on_image(self, msg):
         """이미지 한 장 → QR 판독과 봉투 검출. 검출 0건이어도 빈 배열을 낸다. `max_rate_hz` 보다 잦으면 건너뛴다."""
@@ -214,11 +221,37 @@ class PouchDetectorNode(Node):
         array.detections = detections
         self._pouch_pub.publish(array)
         self._announce(detections)
+        self._watch_deck(image, msg.header, stamp, reads, boxes)
+
+    def _watch_deck(self, image, header, stamp, reads, boxes):
+        """상판 집기 창 안이면 한 줄(찾은 QR 자리 수·읽은 봉투·상자 수·밝기) + 초마다 한 장. 판정에는 안 쓴다."""
+        seen = self._deck_watch.frame(stamp)
+        if seen is None:
+            return
+        offset, first = seen
+        brightness, saturated = read_snapshot.frame_stats(image)
+        order_id = self._deck_watch.order_id
+        read_ids = [read_id for read_id, _quad in reads]
+        self.get_logger().info(
+            f'deck frame {order_id} +{offset:.2f} s sim={stamp:.2f}: QR 자리 {self._qr_quads}, '
+            f'읽은 봉투 {read_ids or "-"}, 상자 {len(boxes)}, 밝기 {brightness:.0f}, 포화 {saturated:.3f}')
+        if not first:
+            return
+        quad = next((q for read_id, q in reads if read_id == order_id), None)
+        try:
+            saved = self._snapshots.save(image, quad, f'deck-{order_id}-{int(offset):02d}s', header.stamp.sec,
+                                         header.stamp.nanosec, self._epoch)
+        except (OSError, cv2.error) as error:
+            saved = None
+            self.get_logger().warn(f'상판 프레임을 못 남겼다: {error}', throttle_duration_sec=5.0)
+        if saved:
+            self.get_logger().info(f'상판 프레임을 남겼다: {saved}')
 
     # ---- QR ------------------------------------------------------------
 
     def _read_qr(self, image, header):
         """QR 을 모두 읽어 `TagRead` 로 낸다. 반환은 봉투 QR 목록 [(order_id, 네 점)]."""
+        self._qr_quads = 0
         try:
             found, payloads, points, _ = self._qr.detectAndDecodeMulti(image)
         except cv2.error as error:
@@ -226,6 +259,7 @@ class PouchDetectorNode(Node):
             return []
         payloads = list(payloads) if found and points is not None else []
         points = list(points) if found and points is not None else []
+        self._qr_quads = len(points)
         if not any(payloads):
             # 아무것도 못 읽었다(자리도 못 찾았을 수 있다). 키워서 한 장짜리로 한 번 더 본다(qr_rectify).
             payload, quad = qr_rectify.read_enlarged(image, self._qr)

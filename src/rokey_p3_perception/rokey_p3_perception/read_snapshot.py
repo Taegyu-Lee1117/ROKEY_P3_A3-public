@@ -16,8 +16,11 @@ def file_name(stamp_sec, stamp_nanosec, tag_id):
 
 
 def annotate(image, quad, text):
-    """원본을 건드리지 않고, 네 점과 글자를 그린 사본."""
+    """원본을 건드리지 않고, 네 점과 글자를 그린 사본. `quad` 가 None 이면 글자만 왼쪽 위에 적는다."""
     out = image.copy()
+    if quad is None:
+        cv2.putText(out, text, (8, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
+        return out
     points = np.reshape(np.asarray(quad, dtype=np.float32), (4, 2)).astype(np.int32)
     cv2.polylines(out, [points], True, (0, 255, 0), 2)
     x, y = int(points[:, 0].min()), int(points[:, 1].min())
@@ -46,3 +49,43 @@ class Snapshots:
         if not cv2.imwrite(path, annotate(image, quad, tag_id)):
             return None
         return path
+
+
+def frame_stats(image):
+    """(밝기 V 평균 0–255, V ≥ 250 인 화소 비율). 조명·반사 단서다 — 판정에는 쓰지 않는다."""
+    value = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)[:, :, 2]
+    return float(value.mean()), float((value >= 250).mean())
+
+
+class DeckWatch:
+    """상판 집기(`PICK_ATTEMPT` detail=deck) 뒤 `seconds` 동안 손 카메라 프레임을 지켜본다.
+
+    campaign1 a01(bed_a1): 상판 비전이 0/13 프레임인데 검출기 로그가 0줄이라 QR 이 화면 밖이었는지, 보였는데
+    못 찾았는지(반사·조명) 가를 수 없었다. 창 안 프레임마다 한 줄, 그리고 초마다 한 장을 남긴다.
+    """
+
+    def __init__(self, seconds):
+        self.seconds = max(0.0, float(seconds))
+        self.order_id = ''
+        self._start = None
+        self._saved = set()
+
+    def arm(self, order_id, stamp):
+        """이벤트 stamp(sim s)부터 창을 연다. `seconds` 가 0 이면 꺼져 있다."""
+        if self.seconds <= 0.0:
+            return
+        self.order_id, self._start, self._saved = order_id, float(stamp), set()
+
+    def frame(self, stamp):
+        """이 프레임이 창 안이면 (창 시작부터 초, 이 초의 첫 장인가). 아니면 None."""
+        if self._start is None:
+            return None
+        offset = stamp - self._start
+        if offset < 0.0 or offset > self.seconds:
+            if offset > self.seconds:
+                self._start = None
+            return None
+        second = int(offset)
+        first = second not in self._saved
+        self._saved.add(second)
+        return offset, first

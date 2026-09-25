@@ -245,6 +245,9 @@ def generate_launch_description():
         'detector_max_rate_hz', default_value='0.0',
         description='pouch_detector 추론 주기 상한, Hz(0 = 없음). 재범 9/25: 5'))
     arguments.append(DeclareLaunchArgument(
+        'detector_save_reads_dir', default_value='',
+        description='pouch_detector 가 상판 집기 뒤 손 카메라 프레임(초마다 한 장)을 남길 디렉토리. 비우면 안 남긴다'))
+    arguments.append(DeclareLaunchArgument(
         'detector_pouch_width_m', default_value='0.0',
         description='pouch_detector 의 봉투 실제 폭, m. 현장값(0 = 안 씀)'))
     arguments.append(DeclareLaunchArgument(
@@ -369,7 +372,8 @@ def generate_launch_description():
                  'pouch_width_m': ParameterValue(LaunchConfiguration('detector_pouch_width_m'), value_type=float),
                  'pouch_distance_m': ParameterValue(LaunchConfiguration('detector_pouch_distance_m'),
                                                     value_type=float),
-                 'max_rate_hz': ParameterValue(LaunchConfiguration('detector_max_rate_hz'), value_type=float)}],
+                 'max_rate_hz': ParameterValue(LaunchConfiguration('detector_max_rate_hz'), value_type=float),
+                 'save_reads_dir': ParameterValue(LaunchConfiguration('detector_save_reads_dir'), value_type=str)}],
              output='screen', condition=IfCondition(LaunchConfiguration('use_pouch_detector'))),
         Node(package='rokey_p3_perception', executable='pouch_detector', name='m0609_detector',
              parameters=sim_time + [{'robot_id': 'm0609', 'detector': 'none', 'pouch_from_qr': False,

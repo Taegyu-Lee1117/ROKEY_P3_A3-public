@@ -83,19 +83,26 @@ LINE_OFFSETS = {"ward_b": 0.0, "bed_d1": +0.06, "bed_d5": -0.06, "station_c": +0
 BAY_LABELS = {
     "load": "적재",
     "dock_1": "도크 1", "dock_2": "도크 2", "dock_3": "도크 3", "dock_4": "도크 4",
-    "station_a": "간호사실",
+    # station_a(간호사실 데스크 서쪽 면)는 목적지가 아니다(재범 9/25 B·C·D) — 칸을 그리지 않는다.
+    # 오버헤드 컷에서 B 테이블 옆 실제 B 칸과 나란히 주황 칸이 하나 더 보여 "B 칸이 둘" 로 읽혔다(작전 9/25).
     "station_b": "B",
     **ROOM_TABLE_ZONES,
     **{zone: label for label, zone in sorted(BED_ZONE.items(), key=lambda kv: int(kv[0][1:]))},
 }
 #: 로비 범례 판(글자, 갈래). 판 하나가 LABEL_SIZE × LEGEND_SCALE 이고 위에서 아래로 쌓는다.
 LEGEND = (("B 병동", "B"), ("C 병실", "C"), ("D 병상", "D"))
-LEGEND_SCALE = 2.0
-LEGEND_GAP = 0.05
-#: 범례를 찾는 로비 상자(x0, y0, x1, y1)와 찾는 간격(m), 먼저 보는 자리. 간호사실 앞 로비다.
-LEGEND_SEARCH = (1.0, 2.5, 8.0, 7.5)
-LEGEND_STEP = 0.25
-LEGEND_PREFERRED = (3.5, 5.5)
+#: 9/25 재범(도크 컷): 벽 모서리(3.5, 5.25)에 몰려 작았다 → 로비 가운데로, 1.5배(판 하나 1.8 × 0.45 m), 오버헤드 뷰
+#: 정방향. 2배(2.4 m)는 더미 로비 루프(x ≤ 4.8, 0.8 m 띄움)와 간호사실 데스크(x 8.0) 사이 빈 폭 2.3 m 에 15° 돌려 넣을
+#: 수 없다(3.2 까지 들어가나 y 4.0 까지 올라가 주 경로 선에 붙는다).
+LEGEND_SCALE = 3.0
+LEGEND_GAP = 0.10
+#: 오버헤드 촬영 뷰(views `floor_top`: 눈 (11.44, −10.05) → 목표 (7.35, 5.21))의 화면 위쪽은 월드 105° 방향이다.
+#: 글자 위쪽을 그 방향에 맞춘다(판을 +15° 돌린다).
+LEGEND_YAW = math.radians(15.0)
+#: 범례를 찾는 로비 상자(x0, y0, x1, y1)와 찾는 간격(m), 먼저 보는 자리. 도크 열과 간호스테이션 사이 로비 가운데다.
+LEGEND_SEARCH = (4.8, -2.6, 8.5, 4.6)
+LEGEND_STEP = 0.1
+LEGEND_PREFERRED = (6.7, 1.2)
 #: 보행자 왕복 선·더미 루프에서 이만큼 떨어뜨린다(m). 걸어가는 소품 밑에 판이 깔리면 안 읽힌다.
 LEGEND_CLEARANCE = 0.8
 #: 테이블 윗면 색(시각 재질만). D 협탁은 앵커 `bedside_tables` 의 prim 이다.
@@ -418,17 +425,30 @@ def _inside(point, polygon):
     return all(signs) or not any(signs)
 
 
-def legend_quads(centre):
-    """범례 판 셋의 네 점(위에서 아래로 LEGEND 순서). 판 크기는 LABEL_SIZE × LEGEND_SCALE."""
+def legend_quads(centre, yaw=LEGEND_YAW):
+    """범례 판 셋의 네 점(위에서 아래로 LEGEND 순서). 판 크기는 LABEL_SIZE × LEGEND_SCALE.
+
+    가운데를 축으로 `yaw` 돌린다(오버헤드 뷰 정방향)."""
     w, h = LABEL_SIZE[0] * LEGEND_SCALE, LABEL_SIZE[1] * LEGEND_SCALE
     total = len(LEGEND) * h + (len(LEGEND) - 1) * LEGEND_GAP
-    top = centre[1] + total / 2.0
+    top = total / 2.0
+    c, s = math.cos(yaw), math.sin(yaw)
+
+    def at(lx, ly):
+        return (centre[0] + c * lx - s * ly, centre[1] + s * lx + c * ly, LIFT_LABEL)
+
     quads = []
     for i in range(len(LEGEND)):
         cy = top - h / 2.0 - i * (h + LEGEND_GAP)
-        quads.append([(centre[0] - w / 2.0, cy - h / 2.0, LIFT_LABEL), (centre[0] + w / 2.0, cy - h / 2.0, LIFT_LABEL),
-                      (centre[0] + w / 2.0, cy + h / 2.0, LIFT_LABEL), (centre[0] - w / 2.0, cy + h / 2.0, LIFT_LABEL)])
+        quads.append([at(-w / 2.0, cy - h / 2.0), at(w / 2.0, cy - h / 2.0),
+                      at(w / 2.0, cy + h / 2.0), at(-w / 2.0, cy + h / 2.0)])
     return quads
+
+
+def _quad_point(quad, u, v):
+    """네 점(0→1 이 x, 0→3 이 y) 판 안의 (u, v) ∈ [0, 1]² 점."""
+    a, b, _c, d = quad
+    return (a[0] + (b[0] - a[0]) * u + (d[0] - a[0]) * v, a[1] + (b[1] - a[1]) * u + (d[1] - a[1]) * v, a[2])
 
 
 def legend_plan(grid, strips, placed_labels, atlas):
@@ -456,7 +476,9 @@ def legend_plan(grid, strips, placed_labels, atlas):
     for centre in candidates:
         quads = legend_quads(centre)
         corners = [p for q in quads for p in q]
-        if not on_free_floor(grid, corners) or any(in_keep_out(p[0], p[1]) for p in corners):
+        # 판이 커서(2.4 m) 네 모서리만 보면 데스크 같은 가구 위로 걸칠 수 있다 — 판 안을 0.1 m 격자로 본다.
+        inner = [_quad_point(q, u / 24.0, v / 6.0) for q in quads for u in range(25) for v in range(7)]
+        if not on_free_floor(grid, inner) or any(in_keep_out(p[0], p[1]) for p in corners):
             continue
         if any(overlaps(q, f) for q in quads for f in faces):
             continue

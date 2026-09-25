@@ -111,6 +111,23 @@ def in_cabinet(world_xyz, cabinet_xyz, cabinet_size, height=CABINET_VOLUME_HEIGH
     return dx <= hx and dy <= hy and 0.0 <= dz <= float(height)
 
 
+def cabinet_updates(inside, before):
+    """한 보관함의 이번 관측 → ([(order_id, present)], 들어온 주문들, 새 상태). 순수 함수.
+
+    `inside` 는 지금 그 보관함 부피 안의 주문(순서 유지), `before` 는 지난번 안에 있던 주문 집합.
+    **안에 있는 주문마다** present 를 낸다 — 한 보관함(병실 C 테이블)에 봉투 여럿이 놓인다(재범 9/25).
+    9/25 campaign 1 attempt 6(#240 5824830092): 보관함마다 첫 주문 하나만 내서 station_d 3봉투 중 ord-0005 만
+    present 로 남았다. 빠져나간 주문은 false 를 한 번 낸다(true→false, #444 F04). 비었으면 빈 order_id 로 false.
+    """
+    now = list(dict.fromkeys(inside))
+    gone = sorted(set(before) - set(now))
+    updates = [(order_id, True) for order_id in now] + [(order_id, False) for order_id in gone]
+    if not updates:
+        updates = [("", False)]
+    entered = [order_id for order_id in now if order_id not in before]
+    return updates, entered, set(now)
+
+
 def cabinet_message(sim_time, epoch, cabinet_id, order_id, present):
     """`/isaac/evaluator/cabinet` 본문. **true→false 도 낸다** — 놓은 뒤 미끄러져 나가면 false 가 나가야
     한다(#444 F04). "해제 뒤 몇 초 유지" 판정은 받는 쪽(run 기록) 일이다."""

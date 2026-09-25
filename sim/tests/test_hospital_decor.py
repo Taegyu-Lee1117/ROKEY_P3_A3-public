@@ -171,8 +171,12 @@ class Plan(unittest.TestCase):
         for zone in hn.BED_ZONE.values():
             if f"bay_{zone}" in colours:
                 self.assertEqual(colours[f"bay_{zone}"], D.YELLOW, zone)
-        for zone in ("load", "dock_2", "station_a"):
+        for zone in ("load", "dock_2"):
             self.assertEqual(colours[f"bay_{zone}"], D.OTHER_COLOR, zone)
+        # 간호스테이션 칸은 B 하나다 — station_a(데스크 면) 칸은 없다(재범 9/25 오버헤드 컷 "B 칸이 둘").
+        self.assertNotIn("bay_station_a", colours)
+        stations = [name for name in colours if name.startswith("bay_station_")]
+        self.assertEqual(["bay_station_b", "bay_station_c", "bay_station_d"], sorted(stations))
         self.assertEqual(D.label_style("C1")[0], D.GREEN)
         self.assertNotIn((1.0, 1.0, 1.0), [c for text in D.atlas_texts() for c in D.label_style(text)])
 
@@ -197,6 +201,13 @@ class Plan(unittest.TestCase):
 
     def test_legend_sits_in_the_lobby_on_free_floor_away_from_walkers(self):
         legend = [label for label in self.plan["labels"] if label[0] == "legend"]
+        # 재범 9/25(도크 컷): 벽 모서리가 아니라 도크 열과 간호스테이션 사이 로비 가운데, 오버헤드 뷰 정방향(+15°).
+        points = [p for _z, _t, quad, _uv in legend for p in quad]
+        cx = sum(p[0] for p in points) / len(points)
+        cy = sum(p[1] for p in points) / len(points)
+        self.assertTrue(5.0 < cx < 8.0 and -1.0 < cy < 3.5, (cx, cy))
+        a, b = legend[0][2][0], legend[0][2][1]
+        self.assertAlmostEqual(15.0, math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])), places=6)
         self.assertEqual([text for _z, text, _q, _uv in legend], [text for text, _cls in D.LEGEND])
         for _zone, _text, quad, _uv in legend:
             self.assertTrue(D.on_free_floor(self.grid, quad))
