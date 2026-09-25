@@ -33,9 +33,11 @@ README 와 이 문서만 보고 새 clone 에서 한 바퀴를 돌았다. 첫 �
    unzip -q -o sim/outputs/hospital-custom-assets-20260918.zip material/etc/* -d sim
    ```
 
-   기대 파일은 `sim/material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd` 다.
-   전체 SHA-256 은 `f519fb2c3f0e386f99b27e7ce707db7a14c2f2730c0959ec6f472293d2410144` 다.
-   `sim/outputs/` 에만 둔다. `sim/material/` 에 안 풀면 조제기가 빠진 채 기동한다.
+   `f519fb2c3f0e386f99b27e7ce707db7a14c2f2730c0959ec6f472293d2410144` 는 **자산 ZIP**
+   (`hospital-custom-assets-20260918.zip`)의 전체 SHA-256 이다. 위 `sha256sum -c` 가 이 값을 대조한다.
+   풀고 나면 기대 파일은 `sim/material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd` 다. 그 파일의
+   전체 SHA-256 은 `731307e2c6ca2e3e9ea790112fba1bbd6e399023cf4ca84b818c1a5b631cb3ef` 다(마1검증 9/25 계산).
+   예전 이 절은 f519fb2c… 를 model.usd 의 값처럼 적었다. 착오였다. ZIP 은 `sim/outputs/` 에만 둔다. `sim/material/` 에 안 풀면 조제기가 빠진 채 기동한다.
 4. **합본 AMR·M0609 자산.** `P3_AMR_COMBINED`(합본 `ridgeback_ur5.usd`)와 `P3_M0609`(아래에 `Collected_m0609_gripper/`·
    `doosan-robot2/urdf/`·`rmpflow/`) 는 저장소에 없다. master01 에서 쓴 것(마클1 관측, 9/24)은 이렇다.
    - `ridgeback_ur5.usd`: Isaac Sim 5.1 **공식 자산** `Isaac/Robots/Clearpath/RidgebackUr/ridgeback_ur5.usd` 를 Isaac
