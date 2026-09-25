@@ -3,6 +3,7 @@
 재범 9/23: 넓은 복도에서 0.8–1.0 m/s, 장애물·문 근처에서만 0.5.
 값은 우리가 고른 것이다. 이 시험은 **규칙**이 뜻대로인지만 본다 — 실제 주행은 회차가 본다.
 """
+import math
 from pathlib import Path
 
 import pytest
@@ -229,3 +230,62 @@ def test_the_stale_limit_is_the_slow_one():
     """끊겼을 때 노드는 여유를 None 으로 둔다. None 은 늘 느린 쪽이다 — 이 두 줄이 묶여 있어야 한다."""
     assert G.limit_percent(None) == G.SLOW_PERCENT
     assert G.STALE_AFTER_S > 1.0 / 2.0 * 2                 # 2 Hz 발행에서 한두 장 늦는 것으로는 안 걸린다
+
+
+# ---- 정지 규칙(작전 9/25 exp/gov-stop, 회차107 더미를 밀고 감) ----------------------------------------
+
+def _grid_with(cells_m, size=101, resolution=0.05):
+    """가운데가 로봇인 size×size 격자. `cells_m` 의 (dx, dy)(m) 칸을 LETHAL 로 칠한다."""
+    grid = [0] * (size * size)
+    centre = (size - 1) // 2
+    for dx, dy in cells_m:
+        column = centre + int(round(dx / resolution))
+        row = centre + int(round(dy / resolution))
+        grid[row * size + column] = G.LETHAL
+    return grid, size, size, resolution
+
+
+def test_forward_gap_sees_only_what_is_ahead_within_body_width():
+    grid, w, h, r = _grid_with([(1.0, 0.0)])                 # 앞(+x) 1.0 m → 몸체 앞끝에서 0.5 m
+    assert G.forward_gap(grid, w, h, r, 0.0) == pytest.approx(0.5)
+    assert G.forward_gap(grid, w, h, r, math.pi) is None            # 뒤로 가면 안 본다
+    side, w, h, r = _grid_with([(0.3, 0.8)])                  # 옆으로 몸체 폭 밖
+    assert G.forward_gap(side, w, h, r, 0.0) is None
+    assert G.forward_gap(grid, w, h, r, None) is None               # 아직 안 움직였다
+
+
+def test_forward_gap_skips_what_the_static_map_has():
+    """문 앞·정차 접근의 벽·테이블(지도에 있다)로는 멈추지 않는다. 더미(지도에 없다)로만 멈춘다."""
+    grid, w, h, r = _grid_with([(0.9, 0.0), (1.2, 0.0)])
+    wall_at_0_9 = lambda dx, dy: abs(dx - 0.9) < 0.03   # noqa: E731
+    assert G.forward_gap(grid, w, h, r, 0.0, is_static=wall_at_0_9) == pytest.approx(0.7)
+
+
+def test_holonomic_heading_follows_the_motion_not_the_body():
+    assert G.motion_heading(0.0, 0.3, 0.0) == pytest.approx(math.pi / 2)      # 옆걸음은 옆이 앞
+    assert G.motion_heading(0.3, 0.0, math.pi / 2) == pytest.approx(math.pi / 2)
+    assert G.motion_heading(0.0, 0.01, 0.0, previous=1.0) == 1.0              # 멈춰 있으면 마지막 방향
+
+
+def test_stop_rule_stops_below_0_6_and_resumes_only_after_0_9_for_one_second():
+    rule = G.StopRule()
+    assert rule.update(0.8, 0.0) is None and not rule.stopped
+    assert rule.update(0.55, 1.0) == 'stop' and rule.stopped
+    assert rule.update(0.7, 2.0) is None and rule.stopped          # 0.6–0.9 사이는 그대로 선다
+    assert rule.update(1.0, 3.0) is None and rule.stopped          # 비기 시작
+    assert rule.update(0.85, 3.5) is None and rule.stopped         # 다시 가까워지면 지연을 새로 센다
+    assert rule.update(None, 4.0) is None and rule.stopped
+    assert rule.update(None, 5.0) == 'resume' and not rule.stopped
+
+
+def test_stop_limit_is_not_zero_because_zero_means_no_limit_in_nav2():
+    assert 0.0 < G.STOP_PERCENT < G.SLOW_PERCENT
+
+
+def test_blocked_near_reads_the_static_map_with_tolerance():
+    cells = [0] * 100
+    cells[5 * 10 + 5] = 100                                        # (0.55, 0.55) 칸, 해상도 0.1
+    assert G.blocked_near(cells, 10, 10, 0.1, 0.0, 0.0, 0.55, 0.55)
+    assert G.blocked_near(cells, 10, 10, 0.1, 0.0, 0.0, 0.68, 0.55)          # 0.15 안
+    assert not G.blocked_near(cells, 10, 10, 0.1, 0.0, 0.0, 0.95, 0.55)
+    assert not G.blocked_near(cells, 10, 10, 0.1, 0.0, 0.0, 5.0, 5.0)        # 지도 밖

@@ -22,6 +22,7 @@
 | 병실 테이블 C1·C2 | 씬 실물 | — | 재범 9/25(병실 주문 → C, 오버헤드 컷의 원): 병동 입구 복도 협탁 둘. C1 = `station_c` → `/World/Environment/hospital/SM_SideTable_02a4`(씬 over) translate (20.1414, 5.8722), C2 = `station_d` → `/World/Environment/hospital/SM_SideTable_02a4_02`(씬 def) translate (20.1508, −2.0611). 둘 다 scale 1.185·1.950·0.7, yaw −90 → 상자 0.823(x) × 1.088(y), 윗면 0.568 m. 상자 C1 x 19.730–20.553 y 5.328–6.416, C2 x 19.739–20.562 y −2.605–−1.517 — 지도의 막힌 칸과 맞다(시험). 스테이지가 세우지 않는다. 윗면 색(초록)은 스테이지 경로 `/World/P3Base/Scene/Environment/hospital/…` 에 입힌다 | zone 이름·자리는 `hospital_nav.CORRIDOR_TABLES` 에서 바꾸고 zones·routes 를 다시 만든다 |
 | `--traffic-dummies` | **2**(`HOSPITAL_TRAFFIC_DUMMIES`, RC-3) | 0 | 회피 장면(재범 9/25 00:2x, 안전판 v0.5.0). 합본 모양 가짜 AMR 이 로비·복도 고정 루프를 0.5 m/s 로 돌고 진짜 AMR 이 1.5 m 안이면 선다. 판정선이 실패하면 0 으로 되돌린다(작전 결정 규칙). L3 미실행 | `--traffic-dummies 0` |
 | `--pedestrians` | **2**(`HOSPITAL_PEDESTRIANS`, RC-3) | 0 | 회피 장면(재범 9/25). 로비(x 5.5)·병동 앞 복도(x 16.5) 왕복 선에 한 명씩, 0.8 m/s 로 멈추지 않는다. 충돌체가 있어 라이다·접촉 로그에 보인다(`63eeb29`). 판정선이 실패하면 0 으로 되돌린다. L3 미실행 | `--pedestrians 0` |
+| `--block-path` | 끔 | 끔 | 정지 규칙(#721) **발동** 시험 소품. 사람 크기 빨간 캡슐이 바닥 아래 숨어 있다가 amr_1 이 1.5 m 안에 들면 load → 병동 공통 구간(로비 (4.54, 4.21)) 에 한 번 올라오고 5 s 뒤 내려간다(고른 값, `p3sim/path_block.py`). 기대 로그 `block_path placed` → `governor stop reason=obstacle` → `block_path lifted` → `governor resume`, 접촉 0. 회차127 은 더미가 1.5 m 밖에서 서서 0.6 m 문턱에 든 적이 없었다. 시험 회차에만 켜고 더미·보행자는 0 으로 둔다. L3 미실행 | `P3_STAGE_ARGS='--block-path --traffic-dummies 0 --pedestrians 0'`, 자리·거리·시간은 `--block-path-at X Y`·`--block-path-trigger M`·`--block-path-hold S` |
 
 ## 2. 성능 기본값의 근거
 
@@ -43,3 +44,5 @@
 
 - 5 N 접촉 문턱과 `--rail-follow-warn-m` 은 고른 값이다. 잰 값으로 바꾸지 않았다.
 - rtf 는 장비마다 절대값이 다르다. 이 문서의 rtf 는 그 장비·그 회차의 값이다.
+- 1.0 m/s·감속 1.0 m/s² 에서 제동 거리는 0.5 m 다. 정지 문턱 0.6 m 의 마진은 0.1 m 다. 센서 지연은 이 계산에 없다.
+- `--block-path` 는 나타난 뒤 0.4 s 안에 재계획이 진행 방향 띠 밖으로 빠지면 `governor stop` 이 없다. 그 우회는 이 소품이 막지 못한다. L3 는 `governor stop reason=obstacle` 줄이 있는지로 발동을 본다.
