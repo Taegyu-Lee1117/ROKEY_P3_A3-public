@@ -171,8 +171,10 @@ class Plan(unittest.TestCase):
         for zone in hn.BED_ZONE.values():
             if f"bay_{zone}" in colours:
                 self.assertEqual(colours[f"bay_{zone}"], D.YELLOW, zone)
-        for zone in ("load", "dock_2"):
+        for zone in ("dock_1", "dock_2"):
             self.assertEqual(colours[f"bay_{zone}"], D.OTHER_COLOR, zone)
+        # 재범 9/25 컷 "A1 이 둘": 충전 표시 없는 적재 칸은 그리지 않는다(dock_1 충전 칸 하나만).
+        self.assertNotIn("bay_load", colours)
         # 간호스테이션 칸은 B 하나다 — station_a(데스크 면) 칸은 없다(재범 9/25 오버헤드 컷 "B 칸이 둘").
         self.assertNotIn("bay_station_a", colours)
         stations = [name for name in colours if name.startswith("bay_station_")]
@@ -205,15 +207,16 @@ class Plan(unittest.TestCase):
         points = [p for _z, _t, quad, _uv in legend for p in quad]
         cx = sum(p[0] for p in points) / len(points)
         cy = sum(p[1] for p in points) / len(points)
-        self.assertTrue(5.0 < cx < 8.0 and -1.0 < cy < 3.5, (cx, cy))
+        # 재범 9/25 컷에 짚은 자리: 복도 북쪽 계단 아래 로비 한가운데 (7.4, 7.2) 부근, 반듯하게(회전 없음).
+        self.assertLess(math.hypot(cx - D.LEGEND_PREFERRED[0], cy - D.LEGEND_PREFERRED[1]), 0.5, (cx, cy))
         a, b = legend[0][2][0], legend[0][2][1]
-        self.assertAlmostEqual(15.0, math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])), places=6)
+        self.assertAlmostEqual(0.0, math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])), places=6)
         self.assertEqual([text for _z, text, _q, _uv in legend], [text for text, _cls in D.LEGEND])
         for _zone, _text, quad, _uv in legend:
             self.assertTrue(D.on_free_floor(self.grid, quad))
             self.assertFalse([p for p in quad if D.in_keep_out(p[0], p[1])])
             for p in quad:
-                for a, b in D.walker_segments():
+                for a, b in D.dummy_segments():
                     self.assertGreaterEqual(D._segment_distance(p[:2], a, b), D.LEGEND_CLEARANCE)
             x0, y0, x1, y1 = D.LEGEND_SEARCH
             self.assertTrue(all(x0 - 1 <= p[0] <= x1 + 1 and y0 - 1 <= p[1] <= y1 + 1 for p in quad))
