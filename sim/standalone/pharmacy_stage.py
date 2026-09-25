@@ -2015,6 +2015,8 @@ def run(args):
         def pouches_payload():
             return sensorlib.pouches_message(sim_now(), state["epoch"], sensor_frame, pouch_detections())
 
+        cabinet_seen = {}   # 보관함 → 지난 관측에서 안에 있던 주문들
+
         def cabinet_payloads():
             """보관함마다 (참값 메시지). **이벤트가 아니라 자세로 본다** — 계약 145–150줄의 평가 전용 관측이다.
 
@@ -2029,14 +2031,19 @@ def run(args):
                     continue
                 if layout.get("hospital"):  # 병원: 그 침상 협탁의 bbox 크기(앵커 JSON)
                     size = layout["hospital"]["cabinet_sizes"].get(f"{zone}/cabinet", roomlib.WARD["cabinet_size"])
-                found = ""
+                inside, where = [], {}
                 for index, order_id in sorted(pool.in_use.items()):
                     position, _quat = pool_objects[index].get_world_pose()
-                    if sensorlib.in_cabinet(tuple(float(v) for v in position), pose[:3], size):
-                        found = order_id
-                        break
-                out.append(sensorlib.cabinet_message(sim_now(), state["epoch"], f"{zone}/cabinet",
-                                                     found, bool(found)))
+                    world = tuple(float(v) for v in position)
+                    if sensorlib.in_cabinet(world, pose[:3], size):
+                        inside.append(order_id)
+                        where[order_id] = world
+                updates, entered, cabinet_seen[zone] = sensorlib.cabinet_updates(inside, cabinet_seen.get(zone, set()))
+                for order_id in entered:   # 한 보관함 여러 봉투의 자리(칸 겹침) 증거 — 들어온 때 한 번
+                    log(f"cabinet present zone={zone} order_id={order_id} xyz={common.format_values(where[order_id])}")
+                for order_id, present in updates:
+                    out.append(sensorlib.cabinet_message(sim_now(), state["epoch"], f"{zone}/cabinet",
+                                                         order_id, present))
             return out
 
         def tag_payload():
@@ -2370,6 +2377,7 @@ def run(args):
                 f"amr={'start' if amr is not None else '-'}")
             state["epoch"] = epoch
             state["spawned"] = 0
+            cabinet_seen.clear()   # 새 run: 지난 run 주문의 false 를 새 epoch 에 내지 않는다
             state["obs_mode"] = obslib.MODE_SIM_SENSOR
             gripper_gate.reset()  # command_seq starts again at 1 after RESET_DONE
             ok, message = injection.outcome()

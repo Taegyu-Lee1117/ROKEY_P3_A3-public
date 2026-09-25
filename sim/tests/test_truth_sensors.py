@@ -459,6 +459,13 @@ class StageWiring(unittest.TestCase):
         """AMR 이 없으면 "서 있는 침상" 이 없다. 아무것도 안 내는 편이 낫다."""
         self.assertIn("if sensors_on and amr is not None and now >= next_tags:", self.source)
 
+    def test_cabinets_report_every_order_inside(self):
+        """campaign 1 attempt 6: 보관함마다 첫 주문에서 `break` 해 C2 테이블 3봉투 중 하나만 냈다."""
+        start = self.source.index("def cabinet_payloads():")
+        body = self.source[start:self.source.index("def tag_payload():", start)]
+        self.assertIn("sensorlib.cabinet_updates(", body)
+        self.assertNotIn("break", body)
+
     def test_a_zone_without_a_patient_publishes_nothing(self):
         """풀에 없는 침상 앞에서는 아무것도 안 낸다 → 팔이 시한까지 기다려 UNREADABLE 이 된다.
 
@@ -601,3 +608,22 @@ class AgreedWithTheOtherSessions(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CabinetUpdates(unittest.TestCase):
+    """9/25 campaign 1 attempt 6(#240 5824830092): C2 테이블 3봉투 중 ord-0005 만 present 로 남았다."""
+
+    def test_every_order_on_one_table_is_reported(self):
+        updates, entered, seen = T.cabinet_updates(["ord-0005", "ord-0006", "ord-0007"], set())
+        self.assertEqual([("ord-0005", True), ("ord-0006", True), ("ord-0007", True)], updates)
+        self.assertEqual(["ord-0005", "ord-0006", "ord-0007"], entered)
+        self.assertEqual({"ord-0005", "ord-0006", "ord-0007"}, seen)
+
+    def test_a_pouch_that_slips_out_gets_one_false(self):
+        updates, entered, _seen = T.cabinet_updates(["ord-0005"], {"ord-0005", "ord-0006"})
+        self.assertEqual([("ord-0005", True), ("ord-0006", False)], updates)
+        self.assertEqual([], entered)
+        self.assertEqual([("ord-0005", False)], T.cabinet_updates([], {"ord-0005"})[0])   # 빈 줄 없이 false 만
+
+    def test_an_empty_cabinet_is_one_blank_false_like_before(self):
+        self.assertEqual(([("", False)], [], set()), T.cabinet_updates([], set()))
