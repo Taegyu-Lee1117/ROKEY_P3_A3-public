@@ -101,6 +101,8 @@ class WorldState:
         self.shelf_kinds: dict[str, str] = {}
         # M0609 손 카메라의 마지막 약통(cn-) 판독. 세대가 바뀌면 비운다.
         self.container_read: dict[str, Any] | None = None
+        # 카메라·스캔 실시간 표시(api.md §1.8). `--live-sensors` 일 때만 main 이 넣는다. 없으면 scan 은 null.
+        self.live: Any = None
         # request_id -> REQUEST_ACCEPTED.detail 파싱 결과 (없으면 None).
         # **세대가 바뀌면 비운다.** detail 은 그 epoch 의 트립에만 쓰인다. 리셋이 20 s 마다
         # 도는 실물에서 안 비우면 실행 내내 자란다.
@@ -555,6 +557,7 @@ class WorldState:
                 for key in SIGNAL_KEYS if key in self.signals
             },
             "robots": self._robots(now, epoch_events),
+            "scan": self.live.scan_view(now) if self.live is not None else None,
             "cabinet": (None if (self.cabinet is None or not self.show_evaluator) else {
                 **{k: self.cabinet[k] for k in ("order_id", "cabinet_id", "present")},
                 "wall": iso(self.cabinet["wall"]),

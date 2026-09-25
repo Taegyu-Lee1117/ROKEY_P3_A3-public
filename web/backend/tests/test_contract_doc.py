@@ -18,6 +18,7 @@ import pytest
 
 from app.main import LOG_LEVELS, REJECT_CODES
 from app.mock import apply_frame, load_fixture
+from app.live_sensors import LiveSensors
 from app.state import WorldState
 
 DOC = (Path(__file__).resolve().parents[2] / "api.md").read_text(encoding="utf-8")
@@ -35,6 +36,9 @@ def populated_snapshot() -> dict:
     state.note_cabinet("ord-0001", "bed_a1", True, NOW)
     state.note_robot_pose("amr_1", {"x": 1.0, "y": 2.0, "yaw": 0.0}, NOW)
     state.note_tag_read({"kind": 3, "tag_id": "cn-0007", "status": 0, "stamp": 1.0}, NOW)
+    state.live = LiveSensors()
+    state.live.note_scan({"robot_id": "amr_1", "frame": "map", "stamp": 1.0,
+                          "points": [[1.0, 2.0]], "range_max": 10.0}, NOW)
     return state.snapshot(NOW)
 
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import threading
+import time
 from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
@@ -36,12 +37,14 @@ from rokey_p3_interfaces.msg import (
     Event,
     Order,
     OrderStatus,
+    PouchDetectionArray,
     TagRead,
 )
 from rokey_p3_interfaces.srv import Reset
 from rokey_p3_orchestrator.ros_qos import heartbeat_qos, latched_qos, reliable_qos, sensor_qos
 
 from app.ros_convert import (
+    header_stamp,
     transform_to_pose,
     LOG_WARN,
     belt_state_to_dict,
@@ -51,10 +54,13 @@ from app.ros_convert import (
     dispenser_status_to_dict,
     event_to_dict,
     log_to_dict,
+    image_to_dict,
     order_status_to_dict,
+    pouch_array_to_list,
     string_data,
     tag_read_to_dict,
 )
+from app import live_sensors
 from app.ros_spec import MAP_FRAME, ROBOT_POSE_PERIOD_S, apply_update, robot_base_frame, subscriptions
 from app.state import WorldState
 
@@ -90,7 +96,8 @@ class BridgeNode(Node):
 
     def __init__(self, submit: Callable[[str, Any], None], *,
                  robot_id: str = "amr_1", show_evaluator: bool = False,
-                 allow_commands: bool = False, track_pose: bool = False, context=None) -> None:
+                 allow_commands: bool = False, track_pose: bool = False, context=None,
+                 live: live_sensors.LiveSensors | None = None) -> None:
         # **context 를 반드시 넘긴다.** 안 넘기면 전역 기본 컨텍스트를 쓰는데, 우리는
         # 전용 컨텍스트를 init 했으므로 "rclpy.init() has not been called" 로 죽는다.
         super().__init__("web_gateway", context=context)
@@ -102,8 +109,11 @@ class BridgeNode(Node):
             self.create_subscription(MSG_TYPES[sub.msg], sub.topic,
                                      self._callback(sub), profile)
 
+        self._tf_buffer = None
         if track_pose:
             self._track_pose(robot_id)
+        if live is not None:
+            self._wire_live(robot_id, live)
 
         # 명령을 안 열었으면 클라이언트를 **만들지도 않는다.**
         self.reset_client = self.create_client(Reset, "/orchestrator/reset") \
@@ -132,6 +142,67 @@ class BridgeNode(Node):
             self._submit("robot_pose", {"robot_id": robot_id, "pose": transform_to_pose(t)})
         self.create_timer(ROBOT_POSE_PERIOD_S, on_pose_timer)
 
+    # ── 실시간 카메라·스캔 (--live-sensors, api.md §1.8) ───────────────────
+
+    def _wire_live(self, robot_id: str, live: live_sensors.LiveSensors) -> None:
+        """스캔·오버레이는 켜자마자, 카메라는 보는 사람이 있을 때만 구독한다.
+
+        모두 best effort 로 받는다 — reliable 발행자와도 맞고, 웹이 늦어도 발행자를 붙잡지 않는다.
+        카메라 구독을 걸고 푸는 것은 이 노드의 타이머(실행기 스레드)에서만 한다.
+        """
+        from sensor_msgs.msg import Image, LaserScan
+        self._live = live
+        self._image_subs: dict[str, Any] = {}
+        self._scan_last = -float("inf")
+        self.create_subscription(LaserScan, f"/{robot_id}/scan", self._on_scan, sensor_qos(1))
+        for name, spec in live_sensors.CAMERAS.items():
+            if spec.tag:
+                self.create_subscription(
+                    TagRead, live_sensors.topic_for(spec.tag, robot_id),
+                    lambda msg, n=name: live.note_tag(n, tag_read_to_dict(msg)), sensor_qos(5))
+            if spec.pouches:
+                self.create_subscription(
+                    PouchDetectionArray, live_sensors.topic_for(spec.pouches, robot_id),
+                    lambda msg, n=name: live.note_pouches(n, pouch_array_to_list(msg)), sensor_qos(1))
+        self._image_type = Image
+        self.create_timer(0.5, self._sync_image_subs)
+
+    def _sync_image_subs(self) -> None:
+        wanted = self._live.wanted_images()
+        for name in wanted - self._image_subs.keys():
+            topic = live_sensors.topic_for(live_sensors.CAMERAS[name].image, self._live.robot_id)
+            self._image_subs[name] = self.create_subscription(
+                self._image_type, topic, lambda msg, n=name: self._on_image(n, msg), sensor_qos(1))
+        for name in self._image_subs.keys() - wanted:
+            self.destroy_subscription(self._image_subs.pop(name))
+
+    def _on_image(self, name: str, msg) -> None:
+        # 복사(image_to_dict) 전에 주기를 먼저 본다 — 5 fps 를 넘는 프레임은 복사도 하지 않는다.
+        mono = time.monotonic()
+        if self._live.due(name, mono):
+            self._live.note_frame(name, image_to_dict(msg), datetime.now(timezone.utc), mono)
+
+    def _on_scan(self, msg) -> None:
+        mono = time.monotonic()
+        if mono - self._scan_last < live_sensors.SCAN_PERIOD_S:
+            return
+        self._scan_last = mono
+        frame, pose = msg.header.frame_id, None
+        if self._tf_buffer is not None and frame:
+            from rclpy.time import Time
+            from tf2_ros import TransformException
+            try:
+                p = transform_to_pose(self._tf_buffer.lookup_transform(MAP_FRAME, frame, Time()))
+                pose, frame = (p["x"], p["y"], p["yaw"]), MAP_FRAME
+            except TransformException:
+                pass
+        self._submit("scan", {
+            "robot_id": self._live.robot_id, "frame": frame, "stamp": header_stamp(msg),
+            "range_max": float(msg.range_max),
+            "points": live_sensors.scan_points(list(msg.ranges), msg.angle_min, msg.angle_increment,
+                                               msg.range_min, msg.range_max, pose=pose),
+        })
+
     def _callback(self, sub):
         """표 한 줄에 대한 콜백. 변환만 하고 넘긴다."""
         if sub.signal_key is not None:
@@ -157,12 +228,14 @@ class RosBridge:
 
     def __init__(self, state: WorldState, *, robot_id: str = "amr_1",
                  show_evaluator: bool = False, allow_commands: bool = False,
-                 on_change: Callable[[], None] | None = None, track_pose: bool = False) -> None:
+                 on_change: Callable[[], None] | None = None, track_pose: bool = False,
+                 live: live_sensors.LiveSensors | None = None) -> None:
         self.state = state
         self.robot_id = robot_id
         self.show_evaluator = show_evaluator
         self.allow_commands = allow_commands
         self.track_pose = track_pose
+        self.live = live
         self.on_change = on_change or (lambda: None)
         self.node: BridgeNode | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -179,7 +252,8 @@ class RosBridge:
         self.node = BridgeNode(self._submit, robot_id=self.robot_id,
                                show_evaluator=self.show_evaluator,
                                allow_commands=self.allow_commands,
-                               track_pose=self.track_pose, context=self._context)
+                               track_pose=self.track_pose, context=self._context,
+                               live=self.live)
         self._executor = SingleThreadedExecutor(context=self._context)
         self._executor.add_node(self.node)
         self._thread = threading.Thread(target=self._spin, name="ros-bridge", daemon=True)

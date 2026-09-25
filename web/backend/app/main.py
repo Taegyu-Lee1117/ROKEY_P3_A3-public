@@ -13,13 +13,14 @@ import argparse
 import asyncio
 import contextlib
 import json
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.alarms import (
@@ -32,6 +33,7 @@ from app.alarms import (
 from app.faults import HELP as FAULT_HELP
 from app.faults import Faults, FaultSpecError, parse_faults
 from app.film import queue_rows
+from app import live_sensors
 from app.floorplan import MapError, load_map, map_meta
 from app.mock import DEFAULT_ORDER_POOL, MockPlayer, load_fixture
 from app.order_pool import PoolResult, load_pool, pool_from_fixture, with_used
@@ -304,7 +306,8 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
                order_pool: str | None = None, static_dir: str | None = None,
                zones_file: str | None = None, show_evaluator: bool = False,
                faults: Faults | None = None, robot_id: str = "amr_1",
-               map_file: str | None = None, autostart: bool = True) -> FastAPI:
+               map_file: str | None = None, autostart: bool = True,
+               live: bool = False) -> FastAPI:
     state = WorldState(
         refill_timeout_sim_s=refill_timeout,
         reset_timeout_wall_s=reset_timeout,
@@ -314,6 +317,14 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
     )
     faults = faults or Faults()
     state.mock_faults = faults.active
+    # 카메라·스캔 실시간(api.md §1.8). 기본 꺼짐 — 끄면 이 객체가 없고 구독도 0 이다.
+    state.live = None
+    if live:
+        ok, why = live_sensors.available()
+        if ok:
+            state.live = live_sensors.LiveSensors(robot_id)
+        else:
+            print(f"** --live-sensors 를 끈다: {why} **")
     hub = Hub(state)
 
     # 평면도 — `--map-file` 을 준 실행(병원 월드)에서만 켠다. 안 주면 /api/map 은 404 이고
@@ -332,7 +343,7 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
         from app.ros_bridge import RosBridge
         bridge = RosBridge(state, robot_id=robot_id, show_evaluator=show_evaluator,
                            allow_commands=allow_commands, on_change=hub.mark_dirty,
-                           track_pose=floor_map is not None)
+                           track_pose=floor_map is not None, live=state.live)
     player: MockPlayer | None = None
     if mock:
         player = MockPlayer(state, load_fixture(fixture_path), speed=speed, loop=loop,
@@ -347,7 +358,14 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
             player.start()
         if autostart and bridge is not None:
             bridge.start()
+        mock_live = None
+        if autostart and mock and state.live is not None:
+            mock_live = asyncio.create_task(_mock_live(state, robot_id, hub.mark_dirty))
         yield
+        if mock_live is not None:
+            mock_live.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await mock_live
         if player is not None:
             await player.stop()
         if bridge is not None:
@@ -430,6 +448,63 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
             pass
         finally:
             hub.clients.discard(ws)
+
+    # ── 카메라·스캔 실시간 (§1.8) ───────────────────────────────────────
+
+    def live_problem(name: str | None = None) -> JSONResponse | None:
+        if state.live is None:
+            return error(404, "live_sensors_off", "실시간 카메라·스캔이 꺼져 있다(--live-sensors)")
+        if name is not None and name not in live_sensors.CAMERAS:
+            return error(404, "unknown_camera", f"{name} 은 카메라 이름이 아니다",
+                         {"cameras": list(live_sensors.CAMERAS)})
+        return None
+
+    @app.get("/api/cameras")
+    async def get_cameras():
+        if state.live is None:
+            return {"enabled": False, "limits": live_sensors.limits(), "cameras": []}
+        return {"enabled": True, "limits": live_sensors.limits(),
+                "cameras": state.live.cameras(now(), container_read=state.container_read)}
+
+    @app.get("/api/cameras/{name}/frame.jpg")
+    async def get_camera_frame(name: str):
+        if (problem := live_problem(name)) is not None:
+            return problem
+        # 한 장만 볼 때도 구독이 걸려야 프레임이 온다 — 잠깐 시청자로 들어가 한 장을 기다린다.
+        if not state.live.acquire(name):
+            return error(429, "too_many_viewers", f"{name} 은 이미 {live_sensors.MAX_VIEWERS}명이 보고 있다")
+        try:
+            for _ in range(int(live_sensors.CAMERA_STALE_WALL_S * 10) + 10):
+                got = await asyncio.to_thread(state.live.jpeg, name)
+                if got is not None:
+                    return Response(got[1], media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+                await asyncio.sleep(0.1)
+        finally:
+            state.live.release(name)
+        return error(404, "no_frame", f"{name} 프레임이 아직 없다(토픽이 안 온다)")
+
+    @app.get("/api/cameras/{name}/stream")
+    async def get_camera_stream(name: str, request: Request):
+        if (problem := live_problem(name)) is not None:
+            return problem
+        if not state.live.acquire(name):
+            return error(429, "too_many_viewers", f"{name} 은 이미 {live_sensors.MAX_VIEWERS}명이 보고 있다")
+
+        async def parts():
+            last = 0
+            try:
+                while not await request.is_disconnected():
+                    got = await asyncio.to_thread(state.live.jpeg, name)
+                    if got is not None and got[0] != last:
+                        last = got[0]
+                        yield (b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                               + str(len(got[1])).encode() + b"\r\n\r\n" + got[1] + b"\r\n")
+                    await asyncio.sleep(1.0 / live_sensors.STREAM_FPS)
+            finally:
+                state.live.release(name)
+
+        return StreamingResponse(parts(), media_type="multipart/x-mixed-replace; boundary=frame",
+                                 headers={"Cache-Control": "no-store"})
 
     # ── 주문 풀 (§7.3) ──────────────────────────────────────────────────
 
@@ -648,6 +723,35 @@ def host_warnings(host: str, allow_commands: bool) -> list[str]:
     return lines
 
 
+async def _mock_live(state: WorldState, robot_id: str, on_change) -> None:
+    """mock + --live-sensors: 합성 프레임(보는 사람이 있을 때만)과 원형 스캔을 낸다. 화면 개발용이다."""
+    import time
+
+    width, height = 640, 360
+    tick = 0
+    while True:
+        wall = datetime.now(timezone.utc)
+        for name in state.live.wanted_images():
+            # 가로로 초록이 짙어지고 틱마다 빨강이 바뀐다(bgr8). 움직이는 것이 보이면 된다.
+            red = (tick * 8) % 256
+            row = b"".join(bytes((0, 40 + 160 * x // (width - 1), red)) for x in range(width))
+            state.live.note_frame(name, {"data": row * height, "width": width, "height": height,
+                                         "encoding": "bgr8", "step": width * 3, "stamp": tick * 0.2},
+                                  wall, time.monotonic())
+        if tick % round(live_sensors.SCAN_PERIOD_S * live_sensors.STREAM_FPS) == 0:
+            robot = state.robots.get(robot_id)
+            pose = (robot["x"], robot["y"], robot["yaw"]) if robot else None
+            n = 360
+            state.live.note_scan({
+                "robot_id": robot_id, "frame": "map" if pose else f"{robot_id}/lidar_link",
+                "stamp": tick * 0.2, "range_max": 10.0,
+                "points": live_sensors.scan_points([2.0] * n, -math.pi, 2 * math.pi / n, 0.1, 10.0, pose=pose),
+            }, wall)
+            on_change()
+        tick += 1
+        await asyncio.sleep(1.0 / live_sensors.STREAM_FPS)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="app.main", description="ROKEY P3 관제 백엔드")
     p.add_argument("--mock", action="store_true", help="ROS 대신 fixture 를 재생한다")
@@ -674,6 +778,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Nav2 지도 yaml(maps/<월드>.yaml). 주면 평면도 API(/api/map)와 snapshot.robots 가 켜진다")
     p.add_argument("--show-evaluator", action="store_true",
                    help="/evaluator/cabinet 관측을 snapshot 에 싣는다 (표시 전용, 기본 꺼짐)")
+    p.add_argument("--live-sensors", action="store_true",
+                   help="카메라 MJPEG 스트림·라이다 스캔을 켠다(기본 꺼짐, 촬영용). "
+                        "카메라는 보는 사람이 있을 때만 구독한다")
     p.add_argument("--static", default=None,
                    help="이 디렉터리를 / 에서 서빙한다 (index.html). 같은 출처가 되어 CORS 가 필요 없다")
     return p
@@ -700,7 +807,8 @@ def main(argv: list[str] | None = None) -> int:
                      refill_timeout=args.refill_timeout, reset_timeout=args.reset_timeout,
                      order_pool=args.order_pool, static_dir=args.static,
                      zones_file=args.zones_file, show_evaluator=args.show_evaluator,
-                     faults=faults, robot_id=args.robot_id, map_file=args.map_file)
+                     faults=faults, robot_id=args.robot_id, map_file=args.map_file,
+                     live=args.live_sensors)
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0
 
