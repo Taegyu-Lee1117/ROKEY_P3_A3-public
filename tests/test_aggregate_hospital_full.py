@@ -20,7 +20,7 @@ FIXTURE = SOURCE / "tests/fixtures/runs/hospital-full-a01"
 
 
 def materialize(target):
-    """Copy the fixture and turn `*.log.fixture` back into the `*.log` names an attempt folder has."""
+    """Copy the fixture and drop the `.fixture` suffix (`*.log`, `STEPS.md`) as an attempt folder has them."""
     shutil.copytree(FIXTURE, target)
     for path in list(target.rglob("*.fixture")):
         path.rename(path.with_suffix(""))
@@ -84,6 +84,20 @@ class HospitalFullTests(unittest.TestCase):
                                                      '"stale": false, "stamp": 215.0'))
         got = values(self.run_on(self.attempt))
         self.assertEqual((0, 0), (got["scene_workcell_ready"], got["scene_delivered_docked"]))
+
+    def test_fresh_clone_from_steps(self):
+        got = values(self.run_on(self.attempt, attempt=16))
+        # STEPS.md clone 4 + build 18 + venv 4 + assets 2 + prep 10 = 38 s, then up 1790291922 → ORDER_DONE sim 224
+        # (W0 + 1.6 × 224 = 1790292313.4) = 391.4 s
+        self.assertEqual((429.4, 1), (got["fresh_clone_step_wall_s"], got["fresh_clone_asset_sha_ok"]))
+
+    def test_fresh_clone_asset_check_failure_is_zero(self):
+        steps = self.attempt / "STEPS.md"
+        steps.write_text(steps.read_text().replace("끝 10:05:59 exit=0", "끝 10:05:59 exit=1"))
+        self.assertEqual(0, values(self.run_on(self.attempt, attempt=16))["fresh_clone_asset_sha_ok"])
+        (self.attempt / "STEPS.md").unlink()
+        got = values(self.run_on(self.attempt, attempt=16))
+        self.assertEqual((None, None), (got["fresh_clone_step_wall_s"], got["fresh_clone_asset_sha_ok"]))
 
     def test_phase_metrics_need_the_attempt_index(self):
         result = self.run_on(self.attempt, attempt=None)

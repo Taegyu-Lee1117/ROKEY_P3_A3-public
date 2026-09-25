@@ -3,8 +3,8 @@
 The folder is what the master observer keeps per attempt (마클1 campaign1 attempt 1, #240 5824106296·5824117929):
 `logs/<stamp>-{stage,arm,nav,stack}.log`, `event_run/{events,order_status,orders,cabinet}.jsonl` + `meta.json`,
 `boot_check.txt`, `record_qa*.txt` or `SUMMARY.txt`, `speed.csv` (wall,stamp,…), `up.log`, `demo_v2-env.txt`,
-optional `phase.log`·`film.log` and a hospital_orders `summary.md`. `logs/*-kit.log` repeats the stage lines and is
-not read.
+optional `phase.log`·`film.log`, a hospital_orders `summary.md` and, for phase F, `STEPS.md` +
+`step-assets.log`. `logs/*-kit.log` repeats the stage lines and is not read.
 
 Rules are the protocol purpose 4 lines read literally. A source file that is absent gives null (record_missing) and a
 note; a present file without the judged line gives 0 for a pass line. Values that need a person (fresh clone step
@@ -48,6 +48,13 @@ CONTACT_TOUCH = re.compile(r"contact \w+ touch a=(\S+) b=(\S+)")
 RECORD_QA = re.compile(r"record_qa: fps=([\d.]+) frames=\d+ dur=([\d.]+)s wall=[\d.]+s drop=(\d+) corrupt=(\d+)")
 ENCOUNTER = re.compile(r"encounter (start|end) who=(\S+) dist_min=[\d.]+ sim=([\d.]+)")
 VISION = re.compile(r"vision pouch (\S+): (\S+) 지연 (\d+) ms")
+STEP_HEAD = re.compile(r"^### (\S+) (\d\d):(\d\d):(\d\d)")
+STEP_END = re.compile(r"^끝 (\d\d):(\d\d):(\d\d) exit=(-?\d+)")
+#: purpose 2 phase F: the one asset check is `sha256sum -c ../scenes/hospital_assets.sha256`. That file holds
+#: f519fb2c… for hospital-custom-assets-20260918.zip — the protocol calls it the dispenser model.usd SHA-256, but
+#: the repository keeps it only as the ZIP's (sim/scenes/hospital_assets.sha256, runbook 0절).
+ASSET_CHECK = "sha256sum -c ../scenes/hospital_assets.sha256"
+ASSET_OK = "hospital-custom-assets-20260918.zip: OK"
 RESET_POSE = re.compile(r"reset pose epoch=\d+ .*?amr_dxy=([\d.]+|-) .*?amr_arm_max_rad=([\d.]+|-) "
                         r"m0609_max_rad=([\d.]+|-)")
 
@@ -71,6 +78,8 @@ class Folder:
         self.boot_check = self._text(self.path / "boot_check.txt")
         self.up = self._text(self.path / "up.log")
         self.env = self._text(self.path / "demo_v2-env.txt")
+        self.steps = self._text(self.path / "STEPS.md")
+        self.step_assets = self._text(self.path / "step-assets.log")
         self.speed = self._speed(self.path / "speed.csv")
         stamp = next((LOG_STAMP.search(p.name) for p in self.logs.glob("*-stage.log")), None) \
             if self.logs.is_dir() else None
@@ -422,11 +431,56 @@ class Attempt:
         lines = self.vision_lines()
         return None if lines is None else float(statistics.median(int(m.group(3)) for m in lines))
 
+    def clone_steps(self):
+        """STEPS.md 의 `### <단계> HH:MM:SS` … `끝 HH:MM:SS exit=N` 짝 [(단계, 초, exit, 명령)], `기동` 앞까지.
+
+        마클1 attempt 16(#240 5825043496): clone·build·venv·assets·prep 다섯이고 다음 단계가 끝난 시각에 바로 선다.
+        """
+        if self.f.steps is None:
+            return None
+        steps, current, command = [], None, []
+        for line in self.f.steps:
+            head = STEP_HEAD.match(line)
+            if head:
+                if head.group(1) == "기동":
+                    break
+                current, command = (head.group(1), _clock(head.group(2, 3, 4))), []
+                continue
+            end = STEP_END.match(line)
+            if end and current:
+                seconds = (_clock(end.group(1, 2, 3)) - current[1]) % 86400   # 자정을 넘으면 +24 h
+                steps.append((current[0], seconds, int(end.group(4)), " ".join(command)))
+                current = None
+            elif current:
+                command.append(line)
+        return steps
+
     def fresh_clone_step_wall_s(self):
-        self.note("fresh_clone_*: 단계 시각은 STEPS.md 손 기록이라 도구가 읽지 않는다 — run 기록에 사람이 적는다")
+        """clone 부터 ORDER_DONE 까지 단계별 wall s 합: STEPS.md 의 up 전 단계 + up 시작 → 마지막 ORDER_DONE."""
+        steps = self.clone_steps()
+        if not steps:
+            self.note("fresh_clone_step_wall_s: STEPS.md 에 `### 단계 시각` … `끝 시각 exit=` 짝이 없다")
+            return None
+        failed = [name for name, _, code, _ in steps if code != 0]
+        if failed:
+            self.note(f"fresh_clone: exit 가 0 이 아닌 단계 {failed}")
+        start = self.up_start_wall()
+        done = self.named("ORDER_DONE")
+        if start is None or not done or self.f.speed is None:
+            self.note("fresh_clone_step_wall_s: up 시작이나 ORDER_DONE 의 벽시계를 못 구했다(up.log·speed.csv·events)")
+            return None
+        self.note("fresh_clone 단계 s: " + ", ".join(f"{name} {seconds}" for name, seconds, _, _ in steps))
+        return round(sum(seconds for _, seconds, _, _ in steps) + self.wall_at(done[-1]["stamp"]) - start, 3)
 
     def fresh_clone_asset_sha_ok(self):
-        """STEPS.md 손 기록(sha256 대조 줄)이라 도구는 값을 내지 않는다."""
+        """assets 단계가 `sha256sum -c ../scenes/hospital_assets.sha256` 을 돌려 exit 0 이고, 그 로그가 있으면
+        `…zip: OK` 줄이 있다. 대조 명령이 없으면 null(잰 적 없음), 있는데 실패면 0."""
+        assets = next((step for step in self.clone_steps() or [] if ASSET_CHECK in step[3]), None)
+        if assets is None:
+            self.note("fresh_clone_asset_sha_ok: STEPS.md 에 hospital_assets.sha256 대조 단계가 없다")
+            return None
+        logged = self.f.step_assets is None or any(ASSET_OK in line for line in self.f.step_assets)
+        return _flag(assets[2] == 0 and logged)
 
     def rtf(self):
         stop = next((m for m in (re.search(r"stop reason=\S+ .*?rtf=([\d.]+)", line) for line in self.f.stage or [])
@@ -476,6 +530,11 @@ class Attempt:
         if failed:
             self.note(f"attempt_success 0: purpose 4 ({', '.join(failed)}) 가 PASS 가 아니다")
         return _flag(not failed)
+
+
+def _clock(parts):
+    hours, minutes, seconds = map(int, parts)
+    return hours * 3600 + minutes * 60 + seconds
 
 
 def compute(run_dir, definitions, attempt=None):
