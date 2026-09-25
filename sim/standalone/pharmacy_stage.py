@@ -594,6 +594,8 @@ DECOR_ATLAS = Path(__file__).resolve().parents[1] / "assets" / "decor" / "labels
 CHARGING_ATLAS = DECOR_ATLAS.with_name("charging.json")
 #: M0609 셀 바닥 글자 아틀라스(재범 9/25). 데코와 같이 켜고 끈다.
 WORKCELL_LABELS = DECOR_ATLAS.with_name("workcell_labels.json")
+#: 병원 벽 표지판 아틀라스(재범 9/25 "조제실·병원·병동 데코"). 데코와 같이 켜고 끈다.
+SIGNS_ATLAS = DECOR_ATLAS.with_name("signs.json")
 
 
 def decor_routes_path(zones_file):
@@ -629,6 +631,15 @@ def build_hospital_decor(stage, args, layout, log):
                                                   hospital_nav.BODY_LENGTH, hospital_nav.BODY_WIDTH)
     hospital_decor.build_charging(stage, f"{STAGE_ROOT}/HospitalDecor/Charging", items, skipped,
                                   CHARGING_ATLAS.with_name(charging_atlas["image"]), log)
+    # 벽 표지판·문 앞 매트(재범 9/25). 매트는 정차 칸·글자·범례와 겹치지 않게(유도선은 매트 위로 그려진다).
+    from p3sim import hospital_signage
+
+    avoid = hospital_signage.decor_faces(decor)
+    signage = hospital_signage.plan(hospital_nav.load_map(), hospital_nav.load_anchors(HOSPITAL_ANCHORS),
+                                    hospital_nav.STATION_B_TABLE, avoid)
+    signs_atlas = json.loads(SIGNS_ATLAS.read_text(encoding="utf-8"))
+    hospital_signage.build(stage, f"{STAGE_ROOT}/HospitalDecor/Signage", signage, signs_atlas["uv"],
+                           SIGNS_ATLAS.with_name(signs_atlas["image"]), log)
     workcell = getattr(args, "workcell_data", None)
     if workcell:
         # M0609 셀 바닥(재범 9/25). 워크셀 JSON 이 있을 때만 — 자리가 거기서 나온다.

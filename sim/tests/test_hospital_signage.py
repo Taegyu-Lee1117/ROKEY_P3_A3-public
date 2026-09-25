@@ -1,0 +1,133 @@
+"""병원 벽 표지판·문 앞 매트(재범 9/25 "조제실이랑 병원, 병동이랑 데코 알아서 예쁘게"). Isaac 없이 자리만 본다.
+
+    python3 -m unittest discover -s sim/tests -p 'test_hospital_signage.py'
+"""
+
+import importlib.util
+import json
+import struct
+import sys
+import unittest
+from pathlib import Path
+
+STANDALONE = Path(__file__).resolve().parents[1] / "standalone"
+REPO = STANDALONE.parents[1]
+sys.path.insert(0, str(STANDALONE))
+from p3sim import hospital_decor as D  # noqa: E402
+from p3sim import hospital_nav as hn  # noqa: E402
+from p3sim import hospital_signage as S  # noqa: E402
+from p3sim import hospital_zones  # noqa: E402
+
+ATLAS_DIR = REPO / "sim" / "assets" / "decor"
+ZONES = REPO / "src" / "rokey_p3_description" / "config" / "zones.hospital.yaml"
+ROUTES = REPO / "src" / "rokey_p3_description" / "config" / "routes.hospital.yaml"
+
+
+class Signage(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.grid = hn.load_map()
+        cls.anchors = hn.load_anchors()
+        zones = hospital_zones.zones_from_yaml(ZONES)
+        routes = D.parse_routes_text(ROUTES.read_text(encoding="utf-8"))
+        atlas = json.loads((ATLAS_DIR / "labels.json").read_text(encoding="utf-8"))["uv"]
+        cls.decor = D.plan(routes, zones, cls.grid, hn.BODY_LENGTH, hn.BODY_WIDTH, atlas)
+        cls.avoid = S.decor_faces(cls.decor)
+        cls.plan = S.plan(cls.grid, cls.anchors, hn.STATION_B_TABLE, cls.avoid)
+
+    def test_everything_is_placed_and_the_plan_is_deterministic(self):
+        names = [s["name"] for s in self.plan["signs"]]
+        self.assertEqual(["ward_C1", "ward_C2", *[f"bed_D{i}" for i in range(1, 11)], "station_b", "pharmacy"], names)
+        self.assertEqual(["mat_C1", "mat_C2", "mat_pharmacy"], [m["name"] for m in self.plan["mats"]])
+        self.assertEqual([], self.plan["skipped"])
+        again = S.plan(self.grid, self.anchors, hn.STATION_B_TABLE, self.avoid)
+        self.assertEqual(self.plan, again)
+
+    def test_signs_sit_in_the_height_band_outside_the_lidar_plane(self):
+        """RTX 라이다 스캔 띠 0.1–0.6 m·충전 판 규칙 0.85 m 위. 모든 판이 1.0–1.8 m 안이다."""
+        for sign in self.plan["signs"]:
+            zs = [p[2] for p in sign["quad"]]
+            self.assertGreaterEqual(min(zs), S.Z_MIN, sign["name"])
+            self.assertLessEqual(max(zs), S.Z_MAX, sign["name"])
+
+    def test_every_sign_has_a_wall_behind_and_faces_the_free_side(self):
+        for sign in self.plan["signs"]:
+            (cx, cy), (fx, fy) = sign["centre"], sign["facing"]
+            behind = (cx - fx * (S.WALL_OFFSET + S.BEHIND), cy - fy * (S.WALL_OFFSET + S.BEHIND))
+            self.assertTrue(self.grid.is_blocked(*behind), f"{sign['name']} 뒤 {behind}")
+            if sign["name"].startswith("bed_"):
+                # 앞은 침상이다 — 판 아래 끝이 침상 윗면보다 위라 가리지 않는다.
+                bed = self.anchors["beds"][sign["text"]]
+                self.assertLess(bed["max"][2], min(p[2] for p in sign["quad"]))
+            else:
+                front = (cx + fx * S.FRONT, cy + fy * S.FRONT)
+                self.assertFalse(self.grid.is_blocked(*front), f"{sign['name']} 앞 {front}")
+
+    def test_ward_signs_are_beside_their_doors_and_bed_signs_at_their_beds(self):
+        for room in ("C1", "C2"):
+            door = self.anchors["doors"][room]
+            sign = next(s for s in self.plan["signs"] if s["name"] == f"ward_{room}")
+            self.assertLess(abs(sign["centre"][0] - door["center"][0]), 0.2)
+            self.assertLess(sign["centre"][1] - door["max"][1], 2.0)
+            self.assertEqual((-1.0, 0.0), sign["facing"])     # 복도(−x)를 본다
+        for label, bed in self.anchors["beds"].items():
+            sign = next(s for s in self.plan["signs"] if s["name"] == f"bed_{label}")
+            self.assertAlmostEqual((bed["min"][0] + bed["max"][0]) / 2.0, sign["centre"][0], places=6)
+
+    def test_nothing_in_the_pharmacy_workcell_and_the_pharmacy_sign_is_backwards_to_its_cameras(self):
+        """조제실 판은 방 바깥 벽면에서 바깥(+x)을 본다 — 방 안 M0609 카메라 눈에서는 단면의 뒷면이라 안 그려진다."""
+        for sign in self.plan["signs"]:
+            self.assertFalse(any(D.in_keep_out(p[0], p[1]) for p in sign["quad"]), sign["name"])
+        for mat in self.plan["mats"]:
+            self.assertFalse(any(D.in_keep_out(p[0], p[1]) for p in mat["quad"]), mat["name"])
+        pharmacy = next(s for s in self.plan["signs"] if s["name"] == "pharmacy")
+        for eye in S.PHARMACY_EYES:
+            self.assertFalse(S.facing_eye(pharmacy, eye), eye)
+
+    def test_mats_lie_on_free_floor_away_from_other_floor_plates_at_their_own_height(self):
+        lifts = [*D.LIFT_LINES, D.LIFT_BAY, D.LIFT_LABEL, D.LIFT_FILL, D.LIFT_MARK]
+        self.assertNotIn(S.LIFT_MAT, lifts)
+        self.assertLess(S.LIFT_MAT, min(D.LIFT_LINES))   # 유도선이 매트 위로 그려진다
+        for mat in self.plan["mats"]:
+            quad = mat["quad"]
+            self.assertTrue(all(abs(p[2] - S.LIFT_MAT) < 1e-12 for p in quad))
+            inner = [D._quad_point(quad, u / 10.0, v / 10.0) for u in range(11) for v in range(11)]
+            self.assertTrue(D.on_free_floor(self.grid, inner), mat["name"])
+            self.assertFalse(any(D.overlaps(quad, face) for face in self.avoid), mat["name"])
+
+    def test_atlas_has_every_sign_text_and_no_pale_background(self):
+        atlas = json.loads((ATLAS_DIR / "signs.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(S.SIGN_TEXTS), set(atlas["uv"]))
+        with open(ATLAS_DIR / atlas["image"], "rb") as fh:
+            data = fh.read(32)
+        width, height, _bits, color = struct.unpack(">IIBB", data[16:26])
+        self.assertEqual(2, color)                        # RGB, 알파 없음
+        self.assertLessEqual(max(width, height), 1024)
+        for text in S.SIGN_TEXTS:
+            background, _ink = S.sign_style(text)
+            self.assertGreater(max(background) - min(background), 0.3, text)   # 채도 — 흰·회색 바탕 없음
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "PIL 없음")
+    def test_atlas_pixels_match_the_style(self):
+        from PIL import Image
+
+        atlas = json.loads((ATLAS_DIR / "signs.json").read_text(encoding="utf-8"))
+        image = Image.open(ATLAS_DIR / atlas["image"]).convert("RGB")
+        w, h = image.size
+        for text, (u0, _v0, _u1, v1) in atlas["uv"].items():
+            pixel = image.getpixel((int(u0 * w) + 6, int((1.0 - v1) * h) + 1))
+            expected = tuple(int(round(c * 255)) for c in S.sign_style(text)[0])
+            self.assertTrue(all(abs(a - b) <= 2 for a, b in zip(pixel, expected, strict=True)), (text, pixel))
+
+
+class StageWiring(unittest.TestCase):
+    def test_signage_is_built_with_the_floor_decor(self):
+        source = (STANDALONE / "pharmacy_stage.py").read_text(encoding="utf-8")
+        start = source.index("def build_hospital_decor(")
+        body = source[start:source.index("\ndef ", start + 10)]
+        self.assertIn("hospital_signage.plan(", body)
+        self.assertIn("hospital_signage.build(", body)
+
+
+if __name__ == "__main__":
+    unittest.main()
