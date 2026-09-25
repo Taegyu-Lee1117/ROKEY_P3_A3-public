@@ -144,5 +144,50 @@ class WithoutXTests(unittest.TestCase):
         self.assertIn('Super+', result.stdout)                         # 손으로 하는 법
 
 
+class WaitForWindowsTests(unittest.TestCase):
+    """up 직후 웹 창이 늦게 뜨는 경우(마클1 9/25 회차73). X 없이 목록 함수와 시계를 흉내 낸다."""
+
+    PATTERNS = (('isaac', layout.ISAAC_DEFAULT), ('web', layout.WEB_DEFAULT))
+    ISAAC = (1, 'Isaac Sim Python 5.1.0', 'IsaacSim Isaac Sim Python 5.1.0')
+    WEB = (2, 'ROKEY P3 관제 — Mozilla Firefox', 'Navigator firefox_firefox')
+
+    def run_wait(self, snapshots, wait_s):
+        now = [0.0]
+        lists = iter(snapshots)
+        last = [None]
+
+        def list_windows():
+            last[0] = next(lists, last[0])
+            return last[0]
+
+        def sleep(seconds):
+            now[0] += seconds
+
+        windows, missing = layout.wait_for_windows(list_windows, self.PATTERNS, wait_s, sleep=sleep,
+                                                   clock=lambda: now[0])
+        return windows, missing, now[0]
+
+    def test_late_web_window_is_found_after_retries(self):
+        windows, missing, waited = self.run_wait([[self.ISAAC], [self.ISAAC], [self.ISAAC, self.WEB]], 30.0)
+        self.assertEqual([], missing)
+        self.assertIn(self.WEB, windows)
+        self.assertEqual(2 * layout.FIND_RETRY_S, waited)
+
+    def test_gives_up_at_the_deadline_and_names_the_missing(self):
+        _, missing, waited = self.run_wait([[self.ISAAC]], 5.0)
+        self.assertEqual(['web'], missing)
+        self.assertGreaterEqual(waited, 5.0)
+        self.assertLess(waited, 5.0 + layout.FIND_RETRY_S + 1e-9)
+
+    def test_zero_wait_reads_once(self):
+        _, missing, waited = self.run_wait([[self.ISAAC], [self.ISAAC, self.WEB]], 0.0)
+        self.assertEqual(['web'], missing)
+        self.assertEqual(0.0, waited)
+
+    def test_both_present_returns_without_sleeping(self):
+        _, missing, waited = self.run_wait([[self.ISAAC, self.WEB]], 30.0)
+        self.assertEqual(([], 0.0), (missing, waited))
+
+
 if __name__ == '__main__':
     unittest.main()
