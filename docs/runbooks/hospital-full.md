@@ -69,7 +69,8 @@ README 와 이 문서만 보고 새 clone 에서 한 바퀴를 돌았다. 첫 �
 
    `boot_check` 가 이 넷을 게이트로 보게 되면(담당 최적화, #576) 그 FAIL 을 따른다. 그 전까지는 위 표를 손으로 본다.
 
-   끝나면 `tools/demo_v2.sh down` 을 한다. 자기가 연 녹화기와 창을 닫는다. 위 표를 다시 본다. **잔류 0** 을 확인한다. 회차 보고
+   끝나면 `P3_WORLD=hospital tools/demo_v2.sh down` 을 한다(up 과 같은 월드. 없이 부르면 tmux `p3v2-nav` 가 남는다,
+   마클1 9/25 회차73). 자기가 연 녹화기와 창을 닫는다. 위 표를 다시 본다. **잔류 0** 을 확인한다. 회차 보고
    (마클 5줄)에 "잔류 0" 한 줄을 넣는다. 0 이 아니면 무엇이 남았는지 적는다.
 
 **주의.** 자산 ZIP release 는 비공개다. 인증 없이 `curl` 로 받으면 404 다(master01). 받는 법은 위 `gh` 다. 일반 공개는 하지 않는다. G7 후속이다.
@@ -106,7 +107,7 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 \
   P3_DISPENSER_FILE=$REPO/src/rokey_p3_orchestrator/config/dispenser.hospital-v0.yaml \
   P3_BROWSER=firefox P3_SCREEN_SIZE="<W H>" \
   P3_DOMAIN=<도메인> tools/demo_v2.sh up
-# 웹 창(firefox)에서 ord-0001(bed_a1) 한 건. 끝나면 tools/demo_v2.sh down, 그다음 0절 7 의 잔류 0 확인
+# 웹 창(firefox)에서 ord-0001(bed_a1) 한 건. 끝나면 P3_WORLD=hospital tools/demo_v2.sh down(월드 없이 내리면 p3v2-nav 가 남는다), 그다음 0절 7 의 잔류 0 확인
 ```
 
 `P3_BROWSER` 가 없으면 웹 창이 안 뜨고, `P3_SCREEN_SIZE` 가 모니터와 다르면 화면 반반 배치가 어긋난다(0절 5).
@@ -114,7 +115,7 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 \
 **주문 전 점검 — `up` 이 끝나고 브라우저 창이 뜬 다음, 주문을 넣기 전에 둘을 차례로 돌린다**(작전·최적화 9/24, #625).
 
 ```bash
-python3 tools/demo_window_layout.py --screen <W> <H>        # 창 배치. P3_SCREEN_SIZE 와 같은 값
+python3 tools/demo_window_layout.py --screen <W> <H>        # 창 배치. P3_SCREEN_SIZE 와 같은 값. 창이 없으면 30 s 기다린다
 
 # boot_check 는 스택과 **같은 ROS 환경**에서 돌린다(아래 설명)
 source /opt/ros/jazzy/setup.bash && source $REPO/install/setup.bash
@@ -134,8 +135,10 @@ python3 tools/boot_check.py --stage-log ~/p3_demo_logs/<기동시각>-stage.log 
   `[boot_check] FAIL <점검> — 회차 중단` 이다. **5 면 주문을 넣지 않는다.** 내린다. 원인부터 본다.
 - 스테이지 로그는 `$P3_LOG_DIR/<기동시각>-stage.log` 다(기본 `~/p3_demo_logs`, `up` 끝 줄에 경로가 나온다).
 - 녹화는 `demo_v2.sh` 가 하지 않는다. `up` **전에** 따로 켠 녹화 파일을 준다(`record` 점검이 그 크기가 느는지 본다).
-- 창은 늦게 뜰 수 있다. 회차33 은 창이 늦게 떠 `window` 가 걸렸다. `boot_check` 는 창을 `--window-wait-s`(기본 20 s)
-  까지 기다린다. 그래도 걸리면 창 배치를 한 번 더 돌리고 다시 점검한다.
+- 창은 늦게 뜰 수 있다. 회차33·73 은 웹 창이 늦게 떠 창 배치가 `창을 못 찾음: ['web']`(3)으로 끝났고, 그 뒤
+  `window` 가 걸렸다. 창 배치는 창이 없으면 `--wait-s`(기본 30 s) 동안 다시 찾는다. `boot_check` 는 창이 자리에 올 때까지
+  `--window-wait-s`(기본 20 s) 기다린다. **창 배치가 0 으로 끝난 뒤에 `boot_check` 를 돌린다.** 창 배치가 3 이면 웹 창이
+  떴는지 보고 창 배치부터 다시 돌린다.
 - `boot_check.py` 는 #625 로 main 에 들어온다. 그 전 SHA 에는 없다.
 
 | 값 | 기본 | 뜻 |
@@ -242,7 +245,7 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 P3_CONTAINER_QR=1 \
 | `P3_CONTAINER_QR` | `1` | 약통 QR 면과 M0609 손 카메라 |
 | `P3_DISPENSE_TIMEOUT_S` | `30` | 계약 기본 2 s 는 병원 틱에 짧다. 10 에서 ord-0009 `not_ready` 3회였다. #660(afc1135) 뒤다. `demo_v2.sh` 기본은 30 이다 |
 | `P3_STAGE_TIMEOUT_S` | `900` | 충돌체를 굽느라 기동이 길다 |
-| 속도(exp/speed-90) | M0609 관절 2.356/2.356/2.827/3.534/3.534/3.534 rad/s·TCP 0.9 m/s, 추종기 0.9 m/s·0.9 m/s²·slow_radius 1.5 m·0.9 rad/s·1.8 rad/s² | 재범 9/24 20:4x "속도 90% 바로" 다. M0609 은 두산 사양의 90% 다. 추종기는 Nav2 상한(1.0 m/s·1.0 rad/s·1.0/2.0)의 90% 다. Nav2 최고 1.0·감속기 50%·UR5·레일(0.8)·벨트·관절 가속은 그대로다. 표는 `docs/analysis/2026-09-24-speed-90-plan.md` 다. 두 마스터 통과 전에는 골든이 아니다 |
+| 속도(exp/speed-90) | M0609 관절 2.356/2.356/2.827/3.534/3.534/3.534 rad/s·TCP 0.9 m/s, 추종기 0.9 m/s·0.9 m/s²·slow_radius 1.5 m·0.9 rad/s·1.8 rad/s² | 재범 9/24 20:4x "속도 90% 바로" 다. M0609 은 두산 사양의 90% 다. 추종기는 Nav2 상한(1.0 m/s·1.0 rad/s·1.0/2.0)의 90% 다. Nav2 최고 1.0 은 그대로다. 감속기 50% 는 그대로다. UR5 는 그대로다. 레일(0.8)은 그대로다. 벨트는 그대로다. 관절 가속은 그대로다. 표는 `docs/analysis/2026-09-24-speed-90-plan.md` 다. 두 마스터 통과 전에는 골든이 아니다 |
 | `pouch_pool`(스테이지, preset 기본) | `15` | `HOSPITAL_POUCH_POOL`(`sim/standalone/pharmacy_stage.py`)이다. 풀 8 에서 ord-0009·0010 이 `pool_exhausted` 로 거부됐다. 12 = 주문 풀 10 + 여벌 2 였고(#643), 9/25 테이블 주문 셋(B·C1·C2)이 더해져 15 = 13 + 여벌 2 다. `docs/architecture/stage-arguments.md` 1절이다 |
 | `P3_ARM_READY` | `완료 종류: .*cylinder` | 18칸이다. 빈월드의 `16/16칸` 을 기다리지 않는다 |
 | `tray_clip`(스테이지, preset 기본, RC-3) | 켬 | 칸에 멈춘 봉투를 트레이에 붙이고 팔이 잡으면 푼다(`fcec7a8`). RC-2 10/10, 밀림 최대 0.0205 m 다. 끄기는 `--no-tray-clip` 이다 |

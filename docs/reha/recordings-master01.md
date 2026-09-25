@@ -58,3 +58,32 @@
 | 45 | `45223b7` | `45223b7bf12b1997ad11dcbce28233e05ca6a3d6` | 38,545,488 | `c0169946ed9dab181d7bfc0682d927bfc9ef4d2943af6477f9ef415512fce51a` |  |
 | 46 | `66450ae` | `66450ae5cb40d1216504bf11fb37f047c6939fca` | 37,804,616 | `d413a4d8d1dbde5772e75afbab8ba88170d582730e2899b947fb8957d2d9fcd3` |  |
 | 47 | `66450ae` | `66450ae5cb40d1216504bf11fb37f047c6939fca` | 70,588,486 | `9b988b045d72ef9a071db838971cd978cc6d350d8b15b31bef38deb89f487b08` |  |
+
+## 회차 49–62(마클1, 9/24 저녁)
+
+> 출처: 마클1(LOQ)-P3A3/0923 가 발표 세션에 보낸 표다. 원본 표 파일은 master01 `~/markle_tmp/m1-recordings-49-62.md` 다(sha256 `e09b9167e054789feb9814dc860bc1b6d73653408f7f04e9acce305da8bb5771`). 원본은 지우지 않았다. 디스크 여유는 770 G 다(마클1).
+> 파일은 모두 `screen.mp4` 다. `record_qa` 칸은 녹화 점검 도구의 출력이다. 회차49 는 그 도구 도입 전이다. 모든 줄이 drop=0 이다. corrupt=0 이다(마클1).
+> "녹화 결손" 인 짧은 실패 시도는 주문 전에 멈춘 것이다. 길이가 wall 보다 2–3 s 짧다. 길이 2 % 규칙에 걸린다(마클1).
+
+| 회차 | SHA | 전체 SHA | 크기(B) | `screen.mp4` SHA-256 | record_qa | 폴더 | 비고 |
+| ---: | --- | --- | ---: | --- | --- | --- | --- |
+| 49 | `5e33402` | `5e33402ac73da31e3855519e27dff8ee56b5c6fc` | 41,301,803 | `22cf7463a87913ffb242b06aa2a8e9a1de0f3c6cb0750948af8a473056a8dc95` | (record_qa 도입 전) | `m1-decor-5e33402-49` |  |
+| 49 | `5e33402` | `5e33402ac73da31e3855519e27dff8ee56b5c6fc` | 2,944,387 | `f0927bfb60b56f2c090fae7ee161845c1adb1caba2bfe05a6ee0c904c327e146` | (도입 전) | `m1-decor-5e33402-49-aborted-build` | 실패 시도 |
+| 50 | `983aef0` | `983aef0c3bd7a2c5bcaa048fd41122ba3a04bfb0` | 29,960,812 | `90bc604a82b5bd8e43cf770b181a656e0a5096d8e6be15583e05acb8ef2b9980` | fps=30.00 frames=12596 dur=419.8s wall=422.8s drop=0 corrupt=0 — OK | `m1-station_b-983aef0-50` |  |
+| 50 | `983aef0` | `983aef0c3bd7a2c5bcaa048fd41122ba3a04bfb0` | 9,581,832 | `69eb13214bbed512a71d1cc760fe462d97971593e0a2e4f7bf4cce60517927e6` | dur=138.6s wall=141.5s — 녹화 결손(길이 2% 초과) | `…-50-aborted-stale` | 실패 시도 |
+| 50 | `983aef0` | `983aef0c3bd7a2c5bcaa048fd41122ba3a04bfb0` | 9,650,724 | `0aab40beb23746c73d54027aee21af0928e376673f2a4831109e4a3a7af707e6` | dur=139.6s wall=142.5s — 녹화 결손 | `…-50-aborted-stale2` | 실패 시도 |
+| 50 | `983aef0` | `983aef0c3bd7a2c5bcaa048fd41122ba3a04bfb0` | 9,481,353 | `cc8bf81483358f940e3cbcd46ea7ccc3e9e0f46d4d2f18170e0301c884f1375a` | dur=137.8s wall=140.7s — 녹화 결손 | `…-50-aborted-stale3` | 실패 시도 |
+| 51 | `c99f119` | `c99f1196330e85de052cf0f8bf2666704dead968` | 33,599,985 | `f5b427c4b3869498642bdc96b86b5bbedaa297c53b433a7c874a23f9b2ae989c` | fps=30.00 frames=14088 dur=469.6s wall=472.6s — OK | `m1-filmrender-c99f119-51` |  |
+| 52 | `c99f119` | `c99f1196330e85de052cf0f8bf2666704dead968` | 33,235,460 | `43440bbe36a31bdae2993e24f5e2c611e716e74de81e41962564198a01e8f4d7` | fps=30.00 frames=15571 dur=519.0s wall=522.0s — OK | `m1-take-c99f119-52` |  |
+| 53 | `c99f119` | `c99f1196330e85de052cf0f8bf2666704dead968` | 45,632,525 | `b30fb429727df9a36b0eb0e86ad161e975d0ef7a22a9569a0991627699b78fee` | fps=30.00 frames=15174 dur=505.8s wall=508.8s — OK | `m1-take-c99f119-53` |  |
+| 54 | `3b8449d` | `3b8449de6074f4cc4b6ea8570f43036131f9aaf3` | 38,710,960 | `908a2c6cdcfdb6f85c9bb22cd7fc806ad3e998cab055324c3abd29e2f2d3b5ee` | fps=30.00 frames=15722 dur=524.0s wall=527.0s — OK | `m1-rc1-3b8449d-54` |  |
+| 54 | `3b8449d` | `3b8449de6074f4cc4b6ea8570f43036131f9aaf3` | 9,740,666 | `67a2db4fbea8830f13aee54808acf168346ab639e508c1d13e694ad876314143` | dur=140.6s wall=143.6s — 녹화 결손 | `…-54-aborted-stale` | 실패 시도 |
+| 55 | `3b8449d` | `3b8449de6074f4cc4b6ea8570f43036131f9aaf3` | 28,846,363 | `d026d373ed61a1c4eef877ed432ceb4776c9e17243f947bf5b9d131b9e2a50ae` | fps=30.00 frames=11787 dur=392.9s wall=395.9s — OK | `m1-rc1-station_b-3b8449d-55` |  |
+| 56 | `3b8449d` | `3b8449de6074f4cc4b6ea8570f43036131f9aaf3` | 67,989,498 | `3aa12737c37c453a0f068ccbff5dd0486b08877879ada4f3f8aff5e70dc70be7` | fps=30.00 frames=27248 dur=908.2s wall=911.1s — OK | `m1-rc1-playstop-3b8449d-56` |  |
+| 57 | `aedc735` | `aedc735261885cb204f142fba7dc6a930ff8abd8` | 325,699,284 | `c431657640e7fcb32427838d741372ceb8ae6357092194392403e183e1554ef6` | fps=30.00 frames=128969 dur=4298.9s wall=4301.9s — OK | `m1-bedsall-aedc735-57` |  |
+| 58 | `737fee9` | `737fee97802377cfc848a4491fafc22946da2ae4` | 9,921,351 | `abecd46c4dee6367e5fb54b63cd6ef4bb919a3c962c5cf75dacec4fecfdf3111` | dur=143.5s wall=146.5s — 녹화 결손 | `m1-bedsall-737fee9-58-aborted-notool` | 실패 시도 |
+| 59 | `737fee9` | `737fee97802377cfc848a4491fafc22946da2ae4` | 285,141,419 | `d4a8344179a5a7a5605b68a68c8f5b21cd37023b090ca3630bef31c33c1aa4d7` | fps=30.00 frames=113283 dur=3776.1s wall=3779.1s — OK | `m1-ten-737fee9-59` |  |
+| 60 | `29099cd` | `29099cd2f96ff3de5fed9bc01b99c5002eb5f4e6` | 332,876,716 | `4cb1cbba4da2860f2ce7e1732e8f1709a8f062bf0f53dd943365f5bc73880818` | fps=30.00 frames=131689 dur=4389.6s wall=4392.5s — OK | `m1-bedsall-29099cd-60` |  |
+| 61 | `b775fc1` | `b775fc115c38a24135789f3af70a4f0f3a2c17b1` | 31,731,820 | `cbb9c4d0966c0b688cb20c437714919e2a405fa4f02e8eee621fcc9d2e19cb02` | fps=30.00 frames=12930 dur=431.0s wall=433.9s — OK | `m1-rc2-station_b-b775fc1-61` |  |
+| 61 | `b775fc1` | `b775fc115c38a24135789f3af70a4f0f3a2c17b1` | 120,953,604 | `67d3e7da8c4a1e88725e632c82b8ca9916e2ca9ad2e89128f4fd8cf4214258d6` | fps=30.00 frames=49238 dur=1641.2s — OK | `…-61-aborted-nav2` | 실패 시도 |
+| 62 | `b775fc1` | `b775fc115c38a24135789f3af70a4f0f3a2c17b1` | 67,472,199 | `b45952fbd43e12b4f692aea48a70289f8934375e3d1fec566d8f7c8df3cd7657` | fps=30.00 frames=27065 dur=902.1s wall=905.2s — OK | `m1-rc2-playstop-b775fc1-62` |  |

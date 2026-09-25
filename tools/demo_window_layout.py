@@ -4,7 +4,7 @@
 설치 없이 python3 표준 라이브러리 ctypes 로 libX11 을 부른다(master02 에 wmctrl·xdotool 이 없다. 실습9 에서 마클2 가
 같은 방법으로 firefox 를 옮겼다). **우리 두 창만** 옮기고 올린다. 다른 창은 최소화하거나 건드리지 않는다.
 
-    python3 tools/demo_window_layout.py [--screen W H] [--isaac 식] [--web 식] [--list]
+    python3 tools/demo_window_layout.py [--screen W H] [--isaac 식] [--web 식] [--wait-s S] [--list]
 
 - 창은 _NET_CLIENT_LIST(창 관리자가 관리하는 최상위 창)에서 찾는다. 없으면 루트의 자식 창을 본다.
   제목(_NET_WM_NAME, 없으면 WM_NAME)과 WM_CLASS 를 합친 글자에 정규식(대소문자 무시)이 맞는 첫 창이다.
@@ -16,6 +16,8 @@
 - 배치 뒤(또는 --check-only 면 배치 없이) 실제 좌표가 맡은 반쪽에 들어왔는지 본다(verdict).
   조용히 실패하지 않게 하려는 것이다.
   9/20 master01 첫 실행에서 창 둘 다 안 옮겨졌는데(요청 993,32 → 실제 116,69) 0 으로 끝났다(#339 뒤 관측).
+- 창이 아직 없으면 `--wait-s`(배치 기본 30 s, `--check-only` 기본 0) 동안 2 s 마다 다시 찾는다. `up` 직후에는
+  웹 창이 아직 없을 수 있다(마클1 9/25 회차73: 바로 돌려 3 으로 끝났고, 뒤 boot_check window 가 걸렸다).
 - 끝나는 값: 0 다 됨, 3 X 를 못 열었거나(libX11·DISPLAY) 창을 하나라도 못 찾음,
   4 옮겼는데 자리가 아니다.
   3·4 면 Super+←/→ 안내를 찍는다. 시연 절차는 그때 손 배치(또는 Wnck)로 간다.
@@ -54,6 +56,8 @@ SOURCE_PAGER = 2            # EWMH 보낸 쪽 표시. 창 관리자는 도구(pa
 #: Wnck 방식이 요청=실제였던 것도 STATIC 으로 보냈기 때문이다(맥마클1 확인).
 GRAVITY_STATIC = 10
 STATE_WAIT_S = 1.0
+FIND_RETRY_S = 2.0
+PLACE_WAIT_S = 30.0
 SETTLE_WAIT_S = 2.0
 
 
@@ -94,6 +98,17 @@ def verdict(requested, actual, position_tolerance=POSITION_TOLERANCE, size_toler
     if abs(dw) > size_tolerance or abs(dh) > size_tolerance:
         why.append(f'크기 차이 {dw:+},{dh:+}(허용 ±{size_tolerance})')
     return not why, ', '.join(why)
+
+
+def wait_for_windows(list_windows, patterns, wait_s, sleep=time.sleep, clock=time.monotonic):
+    """(창 목록, 못 찾은 이름들). 하나라도 없으면 `wait_s` 동안 `FIND_RETRY_S` 마다 목록을 다시 읽는다."""
+    deadline = clock() + wait_s
+    while True:
+        windows = list_windows()
+        missing = [label for label, pattern in patterns if pick(windows, pattern) is None]
+        if not missing or clock() >= deadline:
+            return windows, missing
+        sleep(FIND_RETRY_S)
 
 
 def pick(windows, pattern):
@@ -297,6 +312,8 @@ def main(argv=None):
     parser.add_argument('--list', action='store_true', help='창 목록만 찍고 옮기지 않는다')
     parser.add_argument('--check-only', action='store_true',
                         help='옮기지 않고 지금 자리가 맞는지만 본다(리허설, 손·Wnck 배치 뒤 확인)')
+    parser.add_argument('--wait-s', type=float, default=None,
+                        help=f'창이 없으면 다시 찾는 최대 s(배치 기본 {PLACE_WAIT_S:g}, --check-only·--list 기본 0)')
     args = parser.parse_args(argv)
     try:
         x11 = X11()
@@ -304,11 +321,13 @@ def main(argv=None):
         print(f'[demo_window_layout] 창을 옮기지 못한다: {error}. {HINT}')
         return 3
     try:
-        windows = x11.windows()
         if args.list:
+            windows = x11.windows()
             for wid, title, klass in windows:
                 print(f'0x{wid:08x} class={klass!r} title={title!r}')
             return 0
+        wait_s = args.wait_s if args.wait_s is not None else (0.0 if args.check_only else PLACE_WAIT_S)
+        windows, _ = wait_for_windows(x11.windows, (('isaac', args.isaac), ('web', args.web)), wait_s)
         area = x11.workarea(args.screen)
         left, right = halves(area)
         missing, wrong = [], []
@@ -336,7 +355,8 @@ def main(argv=None):
                 print(f'[demo_window_layout] 배치 실패: {label} 요청 {rect[0]},{rect[1]} {rect[2]}x{rect[3]} '
                       f'→ 실제 {shown}({why})')
         if missing:
-            print(f'[demo_window_layout] 창을 못 찾음: {missing}(창 {len(windows)}개, --list 로 본다). {HINT}')
+            print(f'[demo_window_layout] 창을 못 찾음: {missing}(창 {len(windows)}개, {wait_s:g} s 기다림, '
+                  f'--list 로 본다). {HINT}')
             return 3
         if wrong:
             print(f'[demo_window_layout] 자리가 아니다: {wrong}. {HINT}')
