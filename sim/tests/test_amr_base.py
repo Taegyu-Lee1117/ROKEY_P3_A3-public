@@ -1215,3 +1215,86 @@ class TrayGrip(unittest.TestCase):
         self.assertLessEqual(grip["dynamic"], grip["static"])
         self.assertLessEqual(grip["static"], 1.2)   # 놓기·집기(흡착)를 막지 않는 범위
 
+
+class _Pose:
+    def __init__(self, xyz, quat=(1.0, 0.0, 0.0, 0.0)):
+        self.xyz, self.quat = list(xyz), list(quat)
+
+    def get_world_pose(self):
+        return self.xyz, self.quat
+
+
+class _Pouch(_Pose):
+    def __init__(self, xyz):
+        super().__init__(xyz)
+        self.set_calls = 0
+
+    def set_world_pose(self, position, orientation):
+        self.xyz, self.quat = [float(v) for v in position], [float(v) for v in orientation]
+        self.set_calls += 1
+
+    def set_linear_velocity(self, _v):
+        pass
+
+    def set_angular_velocity(self, _v):
+        pass
+
+
+class _Runtime:
+    """base_link 자세만 흉내 낸다. 트레이 칸 한 개 = base_link 로컬 (0.05, 0, 0.329)."""
+    root = "/Amr"
+
+    def __init__(self):
+        self.base = _Pose((1.0, 2.0, 0.0))
+
+    def _pose_reader(self, _path, _name):
+        return self.base
+
+    def slots_in_world(self, local_slots):
+        bx, by, bz = self.base.xyz
+        return [(bx + x, by + y, bz + z) for x, y, z in local_slots]
+
+
+class TrayClipTests(unittest.TestCase):
+    """재범 9/24 20:5x 트레이 홀더: 칸에 멈춘 봉투는 트레이에 붙고, 팔이 잡으면 떨어진다."""
+
+    SLOTS = [(0.05, 0.0, 0.329)]
+    ACCEPT = (0.18, 0.18, 0.04)
+
+    def make(self):
+        logs = []
+        clip = A.TrayClip(_Runtime(), self.SLOTS, self.ACCEPT, 0.02, log=logs.append)
+        return clip, logs
+
+    def test_a_still_pouch_in_a_slot_is_clipped_and_follows_the_tray(self):
+        clip, logs = self.make()
+        pouch = _Pouch((1.05, 2.0, 0.329))
+        clip.update([("ord-0001", pouch)], None, lambda _o: 0.0)
+        self.assertTrue(any("tray clip on order_id=ord-0001" in line for line in logs))
+        clip.runtime.base.xyz = [2.0, 2.5, 0.0]                       # AMR 이 움직였다
+        clip.update([("ord-0001", pouch)], None, lambda _o: 0.3)      # 붙은 뒤에는 속도와 상관없다
+        self.assertAlmostEqual(2.05, pouch.xyz[0])
+        self.assertAlmostEqual(2.5, pouch.xyz[1])
+
+    def test_a_moving_or_off_slot_pouch_is_not_clipped(self):
+        clip, logs = self.make()
+        clip.update([("ord-0001", _Pouch((1.05, 2.0, 0.329)))], None, lambda _o: 0.5)   # 아직 구른다
+        clip.update([("ord-0002", _Pouch((5.0, 5.0, 0.3)))], None, lambda _o: 0.0)       # 칸 밖(벨트·보관함)
+        self.assertEqual({}, clip.clips)
+        self.assertEqual([], logs)
+
+    def test_the_arm_picking_it_releases_the_clip(self):
+        clip, logs = self.make()
+        pouch = _Pouch((1.05, 2.0, 0.329))
+        clip.update([("ord-0001", pouch)], None, lambda _o: 0.0)
+        clip.update([("ord-0001", pouch)], pouch, lambda _o: 0.0)
+        self.assertEqual({}, clip.clips)
+        self.assertTrue(any("tray clip off order_id=ord-0001 reason=picked" in line for line in logs))
+
+    def test_release_all_on_reset(self):
+        clip, logs = self.make()
+        clip.update([("ord-0001", _Pouch((1.05, 2.0, 0.329)))], None, lambda _o: 0.0)
+        clip.release_all("reset")
+        self.assertEqual({}, clip.clips)
+        self.assertTrue(logs[-1].endswith("reason=reset"))
+

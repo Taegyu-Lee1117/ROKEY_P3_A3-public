@@ -1097,6 +1097,88 @@ class Suction:
         obj.set_angular_velocity(np.zeros(3))
 
 
+class TrayClip:
+    """트레이 홀더: 칸에 놓여 멈춘 봉투를 트레이에 붙이고(클립), 팔이 그 봉투를 잡으면 푼다.
+
+    실물 트레이의 봉투 홀더(칸 클립)에 대응한다. 재범 9/24 20:5x "밀림 확실히 끝내기". 트레이 고무 매트(μ 1.0)로도
+    1.0 m/s 곡선(원심 ≈ 0.16 m/s²)에서 3.4 cm 밀렸다(737fee9 Play/Stop) — 마찰로 설명이 안 되는 크기다.
+
+    **조인트 프림을 실행 중에 만들지 않는다**(프림 추가·삭제가 PhysX tensor view 를 깨뜨린 적이 있다, 9/17).
+    흡착(`Suction.follow`)과 같은 텔레포트 추종이다: 매 틱 트레이(base_link) 자세 × 붙인 순간의 상대 자세로
+    옮기고 속도를 0 으로 둔다. 벨트 끝 집기·보관함 놓기의 기하는 그대로다 — 붙이는 것은 칸 안에서 멈춘 뒤뿐이다.
+    """
+
+    def __init__(self, runtime, local_slots, slot_accept, still_speed, log=print):
+        self.runtime = runtime
+        self.local_slots = list(local_slots)
+        self.slot_accept = slot_accept
+        self.still_speed = still_speed
+        self.log = log
+        self.clips = {}   # id(obj) -> (obj, order_id, local_xyz, local_quat)
+
+    def _base_frame(self):
+        try:
+            position, quat = self.runtime._pose_reader(
+                f"{self.runtime.root}/{DECK_PARENT_LINK}", "amr_base_link_read").get_world_pose()
+        except Exception:  # 센서·추종이 멈추면 안 된다
+            return None
+        return tuple(float(v) for v in position), tuple(float(v) for v in quat)
+
+    def update(self, pouches, held_obj, speed_of, now=None):
+        """`pouches` = [(order_id, obj)] (쓰는 중인 봉투). 붙은 것은 따라 옮기고, 새로 칸에 멈춘 것은 붙인다."""
+        try:
+            import numpy as np
+
+            array, zeros = np.array, np.zeros
+        except ImportError:
+            # CI usd-core 잡에는 numpy 가 없다(run 36072192506). Isaac 에는 늘 있다 — 시험의 가짜 prim 은 튜플을 받는다.
+            array, zeros = tuple, (lambda n: (0.0,) * n)
+
+        from . import geometry as G
+        from . import truth_sensors as sensorlib
+
+        frame = self._base_frame()
+        if frame is None:
+            return
+        base_xyz, base_quat = frame
+        slots = None   # 한 번만 읽는다
+        for order_id, obj in pouches:
+            key = id(obj)
+            clipped = self.clips.get(key)
+            if clipped is not None:
+                if held_obj is obj:
+                    del self.clips[key]
+                    self.log(f"tray clip off order_id={order_id} reason=picked "
+                             f"t={'?' if now is None else f'{now:.3f}'}")
+                    continue
+                _obj, _order, local_xyz, local_quat = clipped
+                obj.set_world_pose(position=array(G.tcp_world(base_xyz, base_quat, local_xyz)),
+                                   orientation=array(G.quat_multiply(base_quat, local_quat)))
+                obj.set_linear_velocity(zeros(3))
+                obj.set_angular_velocity(zeros(3))
+                continue
+            if held_obj is obj:
+                continue
+            position, quat = obj.get_world_pose()
+            world = tuple(float(v) for v in position)
+            if slots is None:
+                slots = self.runtime.slots_in_world(self.local_slots)
+            if not any(sensorlib.in_slot(world, slot, self.slot_accept) for slot in slots):
+                continue
+            speed = speed_of(obj)
+            if speed is not None and speed > self.still_speed:
+                continue
+            local_xyz, local_quat = G.relative_pose(base_xyz, base_quat, world, tuple(float(v) for v in quat))
+            self.clips[key] = (obj, order_id, local_xyz, local_quat)
+            self.log(f"tray clip on order_id={order_id} xyz=({world[0]:.4f}, {world[1]:.4f}, {world[2]:.4f}) "
+                     f"t={'?' if now is None else f'{now:.3f}'}")
+
+    def release_all(self, reason):
+        for _obj, order_id, _xyz, _quat in self.clips.values():
+            self.log(f"tray clip off order_id={order_id} reason={reason}")
+        self.clips.clear()
+
+
 class Runtime:
     """스테이지가 쓰는 얇은 껍데기: articulation 을 잡고, 속도를 적용하고, 상태를 읽는다.
 

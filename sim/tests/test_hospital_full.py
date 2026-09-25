@@ -148,6 +148,16 @@ class TrayDriftLogTests(unittest.TestCase):
         self.assertIn('log(f"tray drift order_id={order_id} offset_xy=', source)
 
 
+class TrayClipWiringTests(unittest.TestCase):
+    def test_hospital_turns_the_tray_clip_on_and_releases_it_on_reset_and_stop(self):
+        self.assertTrue(STAGE.parse_args(["--preset", "hospital", *SITE]).tray_clip)
+        self.assertFalse(STAGE.parse_args(["--preset", "hospital-full"]).tray_clip)
+        source = (ROOT / "sim" / "standalone" / "pharmacy_stage.py").read_text()
+        self.assertIn('tray_clip.release_all("reset")', source)
+        self.assertIn('tray_clip.release_all("timeline_stop")', source)
+        self.assertIn("tray_clip.update(", source)
+
+
 class HospitalPouchPoolTests(unittest.TestCase):
     """9/24 10건(50b658a): 풀 8 에 주문 10 — ord-0009·0010 배출이 pool_exhausted 로 거부됐다."""
 
