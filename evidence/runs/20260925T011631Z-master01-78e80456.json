@@ -246,17 +246,17 @@
     },
     {
       "name": "fresh_clone_step_wall_s",
-      "value": null,
+      "value": 503.087,
       "unit": "s",
-      "sample_count": 0,
-      "missing_count": 1
+      "sample_count": 1,
+      "missing_count": 0
     },
     {
       "name": "fresh_clone_asset_sha_ok",
-      "value": null,
+      "value": 1,
       "unit": "ratio",
-      "sample_count": 0,
-      "missing_count": 1
+      "sample_count": 1,
+      "missing_count": 0
     },
     {
       "name": "rtf",
@@ -294,5 +294,5 @@
       "missing_count": 0
     }
   ],
-  "notes": "campaign 1 · attempt 16 · 원문 #240 5825043496. 원본은 master01 /home/rokey/markle_tmp/m1-camp1-a16-freshclone-64e5ab7-104 다. 폴더 SHA256SUMS 전문의 sha256 은 ab51c275d87d58f01aaa6b66085fd97b5fe9586c9201cc64e09a250bf0683fda 다. artifacts 에는 크기(ls -l)와 전체 sha256 이 함께 보고된 파일만 넣었다. config 지문은 deployment.json, scene 지문은 sim/scenes/hospital_navigationv1.usda 다. metrics 는 tools/aggregate_runs.py --attempt 16 --json 출력(보고 본문 첨부)을 그대로 옮겼다.  새 clone 재현(phase F, ~/g8c)이다. 폴더에 step-clone · step-assets · step-venv · step-build · step-prep 로그가 있다. 그러나 aggregate_runs 출력의 fresh_clone_step_wall_s · fresh_clone_asset_sha_ok 는 null 이다 — 도구가 이 둘을 계산하지 못했다. 손으로 채우지 않았다."
+  "notes": "campaign 1 · attempt 16 · 원문 #240 5825043496, 5825254484. 원본은 master01 /home/rokey/markle_tmp/m1-camp1-a16-freshclone-64e5ab7-104 다. 폴더 SHA256SUMS 전문의 sha256 은 ab51c275d87d58f01aaa6b66085fd97b5fe9586c9201cc64e09a250bf0683fda 다. artifacts 에는 크기(ls -l)와 전체 sha256 이 함께 보고된 파일만 넣었다. config 지문은 deployment.json, scene 지문은 sim/scenes/hospital_navigationv1.usda 다. metrics 는 tools/aggregate_runs.py --attempt 16 --json 출력(보고 본문 첨부)을 그대로 옮겼다.  새 clone 재현(phase F, ~/g8c)이다. 폴더에 step-clone · step-assets · step-venv · step-build · step-prep 로그가 있다. metrics 는 #714(ffabcb1) aggregate_runs --attempt 16 --json 출력 그대로다(#240 5825254484). b38b74b 판에서는 fresh_clone 두 지표가 null 이었다."
 }
