@@ -83,7 +83,8 @@ LINE_OFFSETS = {"ward_b": 0.0, "bed_d1": +0.06, "bed_d5": -0.06, "station_c": +0
 BAY_LABELS = {
     "load": "적재",
     "dock_1": "도크 1", "dock_2": "도크 2", "dock_3": "도크 3", "dock_4": "도크 4",
-    "station_a": "간호사실",
+    # station_a(간호사실 데스크 서쪽 면)는 목적지가 아니다(재범 9/25 B·C·D) — 칸을 그리지 않는다.
+    # 오버헤드 컷에서 B 테이블 옆 실제 B 칸과 나란히 주황 칸이 하나 더 보여 "B 칸이 둘" 로 읽혔다(작전 9/25).
     "station_b": "B",
     **ROOM_TABLE_ZONES,
     **{zone: label for label, zone in sorted(BED_ZONE.items(), key=lambda kv: int(kv[0][1:]))},

@@ -171,8 +171,12 @@ class Plan(unittest.TestCase):
         for zone in hn.BED_ZONE.values():
             if f"bay_{zone}" in colours:
                 self.assertEqual(colours[f"bay_{zone}"], D.YELLOW, zone)
-        for zone in ("load", "dock_2", "station_a"):
+        for zone in ("load", "dock_2"):
             self.assertEqual(colours[f"bay_{zone}"], D.OTHER_COLOR, zone)
+        # 간호스테이션 칸은 B 하나다 — station_a(데스크 면) 칸은 없다(재범 9/25 오버헤드 컷 "B 칸이 둘").
+        self.assertNotIn("bay_station_a", colours)
+        stations = [name for name in colours if name.startswith("bay_station_")]
+        self.assertEqual(["bay_station_b", "bay_station_c", "bay_station_d"], sorted(stations))
         self.assertEqual(D.label_style("C1")[0], D.GREEN)
         self.assertNotIn((1.0, 1.0, 1.0), [c for text in D.atlas_texts() for c in D.label_style(text)])
 
