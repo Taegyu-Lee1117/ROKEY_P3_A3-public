@@ -42,7 +42,8 @@ class HospitalNavFiles(unittest.TestCase):
         cls.anchors = hn.load_anchors()
         cls.poses = hn.zone_poses(cls.grid, cls.anchors)
         cls.doc = hn.zones_doc(cls.poses)
-        cls.pairs, cls.clear, cls.missing = hn.routes(cls.grid, cls.poses)
+        cls.route_grid = cls.grid      # 병실 테이블(병동 입구 복도 협탁)은 씬 실물이라 지도에 이미 있다
+        cls.pairs, cls.clear, cls.missing = hn.routes(cls.route_grid, cls.poses)
 
     def test_sources_are_the_committed_scene(self):
         with open(USDA, "rb") as fh:
@@ -83,9 +84,28 @@ class HospitalNavFiles(unittest.TestCase):
                 self.assertGreater(z["tag"]["z"], z["cabinet"]["z"], name)
 
     def test_stop_footprints_are_free(self):
+        """도크(벽 앞, 9/25)만 여유 0 으로 본다 — 지도 벽 칸(y ≥ 5.30)이 실측 벽(5.350)보다 5 cm 안쪽이다."""
         for name, e in self.poses.items():
             if e["pose"] is not None:
-                self.assertTrue(hn.footprint_free(self.grid, *e["pose"]), name)
+                clearance = 0.0 if name.startswith("dock_") else hn.STOP_CLEARANCE
+                self.assertTrue(hn.footprint_free(self.grid, *e["pose"], clearance=clearance), name)
+
+    def test_docks_stand_at_the_wall_right_of_their_module(self):
+        """재범 9/25 "전부 벽에 붙이고": 뒤끝(받침 포함)이 실측 벽 5.350 에서 0.10 m 안, 모듈과 0.12 m 넘게 떨어진다."""
+        for label, zone in hn.DOCK_ZONE.items():
+            x, y, yaw = self.poses[zone]["pose"]
+            self.assertAlmostEqual(-math.pi / 2, yaw, places=6)
+            back = y + hn.BODY_LENGTH / 2 + hn.RISER_OVERHANG
+            self.assertTrue(0.0 < 5.350 - back < 0.10, (zone, back))
+            shelf = self.anchors["outlets"][label]["shelf"]
+            gap = (x - hn.BODY_WIDTH / 2) - shelf["max"][0]
+            self.assertGreaterEqual(gap, hn.DOCK_MODULE_GAP - 0.001, zone)  # 자세는 1 mm 로 반올림한다
+            # 회차77(6812ee5): 도크에서 제자리로 돌다 받침이 모듈에 닿았다. 떠날 때는 접근점까지 물러나 거기서 돈다 —
+            # 그 점에서 모듈(앵커 상자)과 벽이 회전 반경 + 0.10 밖이다.
+            near = hn.approach_point(self.grid, (x, y, yaw))
+            self.assertGreaterEqual(hn._box_distance(shelf, *near), hn.TURN_RADIUS + hn.DOCK_TURN_MARGIN - 0.001, zone)
+            self.assertGreaterEqual(5.350 - near[1], hn.TURN_RADIUS + hn.DOCK_TURN_MARGIN, zone)
+            self.assertLess(5.350 - y, hn.TURN_RADIUS)          # 도크 자리에서는 못 돈다 — 그래서 물러난다
 
     def test_pick_and_place_targets_sit_beside_the_body(self):
         """재범 9/23: 집기(load: A1 끝)·내려놓기(bed_*: 협탁)는 대상이 팔 밑동 왼쪽(차체 긴 변)에 온다."""
@@ -101,7 +121,7 @@ class HospitalNavFiles(unittest.TestCase):
         for name, e in self.poses.items():
             if e["pose"] is None:
                 continue
-            point = hn.approach_point(self.grid, e["pose"])
+            point = hn.approach_point(self.route_grid, e["pose"])
             if point is not None:
                 yield name, e["pose"], point
 
@@ -116,7 +136,7 @@ class HospitalNavFiles(unittest.TestCase):
         boxes = {f"bed {k}": v for k, v in self.anchors["beds"].items()}
         boxes.update({f"bedside {k}": v for k, v in self.anchors["bedside_tables"].items()})
         for name, _, (x, y) in self._approaches():
-            self.assertGreaterEqual(hn.edge_clearance(self.grid, x, y), hn.TURN_RADIUS + 0.02, name)
+            self.assertGreaterEqual(hn.edge_clearance(self.route_grid, x, y), hn.TURN_RADIUS + 0.02, name)
             for what, box in boxes.items():
                 dx = max(box["min"][0] - x, 0.0, x - box["max"][0])
                 dy = max(box["min"][1] - y, 0.0, y - box["max"][1])
@@ -127,7 +147,9 @@ class HospitalNavFiles(unittest.TestCase):
         for name, (sx, sy, yaw), (x, y) in self._approaches():
             for k in range(21):
                 px, py = x + (sx - x) * k / 20, y + (sy - y) * k / 20
-                self.assertTrue(hn.footprint_free(self.grid, px, py, yaw), f"{name} 옆걸음 ({px:.3f}, {py:.3f})")
+                clearance = 0.0 if name.startswith("dock_") else hn.STOP_CLEARANCE
+                self.assertTrue(hn.footprint_free(self.grid, px, py, yaw, clearance=clearance),
+                                f"{name} 옆걸음 ({px:.3f}, {py:.3f})")
 
     def test_station_b_puts_the_place_point_beside_the_body_like_the_beds(self):
         """9/24 재범: 간호스테이션 B 테이블(SM_SideTable_02a4_01) 윗면에 놓는다."""
@@ -150,11 +172,37 @@ class HospitalNavFiles(unittest.TestCase):
 
     def test_station_b_did_not_move_the_golden_routes(self):
         """station_b 는 골든 경로표 뒤에 더했다. 그 zone 이 안 낀 쌍의 경로는 station_b 없이 만든 것과 같다."""
-        without = {k: v for k, v in self.poses.items() if k != "station_b"}
+        without = {k: v for k, v in self.poses.items() if k not in hn.ISOLATED_STOPS}
         pairs, _clear, missing = hn.routes(self.grid, without)
         self.assertEqual([], missing)
         for key, wps in pairs.items():
             self.assertEqual(wps, self.pairs[key], key)
+
+    def test_room_tables_are_the_ward_entrance_corridor_tables(self):
+        """재범 9/25(오버헤드 컷의 원): C1·C2 = 병동 입구 위·아래 복도 협탁. 씬 실물이라 지도에서 막혀 있고, 바로 서쪽
+        복도는 비었다. 놓는 기하는 station_b 와 같다(놓는 점이 몸체 왼쪽, 밑동↔놓는 점 0.70 m)."""
+        tables = hn.room_tables()
+        self.assertEqual({"station_c": "C1", "station_d": "C2"}, {z: t["room"] for z, t in tables.items()})
+        for zone, table in tables.items():
+            lo, hi = table["min"], table["max"]
+            door = self.anchors["doors"][table["room"]]
+            self.assertLess(hi[0], door["min"][0])                          # 문 벽 서쪽(복도)
+            self.assertLess(abs((lo[1] + hi[1]) / 2 - door["center"][1]), 2.5)  # 그 병실 입구 옆
+            for i in range(1, 10):
+                for j in range(1, 10):
+                    x = lo[0] + (hi[0] - lo[0]) * i / 10
+                    y = lo[1] + (hi[1] - lo[1]) * j / 10
+                    self.assertTrue(self.grid.is_blocked(x, y), f"{zone} 협탁 ({x:.2f}, {y:.2f}) 가 지도에 없다")
+            e = self.poses[zone]
+            x, y, yaw = e["pose"]
+            self.assertAlmostEqual(self.poses["station_b"]["reach"], e["reach"], places=3)
+            self.assertLess(x + hn.BODY_WIDTH / 2, lo[0])                 # 협탁 서쪽 복도에 선다
+            ax, ay = hn._rot(yaw, hn.ARM_X, 0.0)
+            lx, ly = hn._rot(-yaw, e["cabinet"][0] - (x + ax), e["cabinet"][1] - (y + ay))
+            self.assertGreater(ly, abs(lx))                                  # 놓는 점이 몸체 왼쪽
+            self.assertEqual("station", self.doc["zones"][zone]["kind"])
+            self.assertEqual(table["room"], self.doc["zones"][zone]["room"])
+            self.assertAlmostEqual(hn.SIDE_TABLE_TOP, e["cabinet"][2], places=3)
 
     def test_route_legs_keep_half_width(self):
         for (a, b), wps in self.pairs.items():

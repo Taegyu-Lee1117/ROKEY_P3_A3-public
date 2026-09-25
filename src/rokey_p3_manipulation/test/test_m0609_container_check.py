@@ -109,3 +109,15 @@ def test_missing_service_is_a_refusal(nodes):
     node, m0609 = harness(nodes, _Client((True, 'ok'), available=False), reads=[gate.Read(10.1, 'cn-0105')])
     status, detail, _ = check(node)
     assert status == m0609.STATUS_FAILED and 'reason=check_timeout' in detail
+
+
+def test_every_check_logs_latency_and_read_count_in_the_vision_format(nodes):
+    """재범 9/25 점수판 AI 비전: 봉투 `vision pouch` 줄과 같은 형식의 한 줄 — 결과·지연(ms)·도착 뒤 판독 수."""
+    node, _ = harness(nodes, _Client((True, 'ok')),
+                      reads=[gate.Read(9.5, 'cn-0105'), gate.Read(10.1, 'cn-0105'), gate.Read(10.2, 'cn-0105')])
+    infos = []
+    node.get_logger = lambda: types.SimpleNamespace(info=infos.append, warn=node.warnings.append)
+    assert check(node) is None
+    line = next(text for text in infos if text.startswith('vision container'))
+    assert line.startswith('vision container cn-0105: ok 지연 ')
+    assert '판독 2건(도착 뒤)' in line                            # 9.5 는 도착(10.0) 전이라 세지 않는다

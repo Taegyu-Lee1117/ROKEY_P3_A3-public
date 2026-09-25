@@ -150,6 +150,9 @@ class OrchestratorNode(Node):
         self.declare_parameter('server_wait_s', 10.0)
         self.declare_parameter('order_pool_file', '')
         self.declare_parameter('dispenser_file', '')
+        # 구역 파일. 병실 테이블(kind station + room)이 있으면 병실 묶음을 그 테이블 한 곳에 놓는다(재범 9/25).
+        # 비우면 예전처럼 병실 묶음이 침상마다 선다.
+        self.declare_parameter('zones_file', '')
         self.declare_parameter('load_zone', 'load')
         self.declare_parameter('dock_zone', 'dock_1')
         self.declare_parameter('arriving_distance_m', 3.0)
@@ -210,7 +213,8 @@ class OrchestratorNode(Node):
                 deck_slots=int(self.get_parameter('deck_slots').value),
                 belt_timeout_s=float(self.get_parameter('belt_timeout_s').value)),
             inventory=load_inventory(read_yaml(self._dispenser_path)),
-            patient_beds={order.patient_id: order.bed for order in self._pool.values()})
+            patient_beds={order.patient_id: order.bed for order in self._pool.values()},
+            **self._room_maps())
 
         # 보충 클라이언트. 트립 FSM 밖에서 트립과 병렬로 돈다(refill_planner.py).
         self.declare_parameter('refill_retry_delay_s', 5.0)
@@ -532,6 +536,20 @@ class OrchestratorNode(Node):
             if entry is not None:
                 self.get_logger().warning(
                     f'{entry.action} goal {token} 의 종결이 cancel_wait_s 안에 안 왔다. goal 표에서 뺀다.')
+
+    def _room_maps(self):
+        """zones_file → TripFsm 키워드(병실 테이블·스테이션 자리). 비었거나 못 읽으면 빈 표(예전 동작)."""
+        path = self.get_parameter('zones_file').value
+        if not path:
+            return {}
+        try:
+            maps = trip_fsm.zone_maps(read_yaml(path))
+        except (OSError, yaml.YAMLError) as exc:
+            self.get_logger().error(f'zones_file 을 못 읽었다({path}): {exc} — 병실 묶음은 침상마다 선다')
+            return {}
+        self.get_logger().info(f"zones_file={path} room_tables={maps['room_tables']} "
+                               f"station_zones={sorted(maps['station_zones'])}")
+        return maps
 
     def _open_pharmacy_db(self):
         """시드 세 파일로 약 DB 를 연다. 시드가 틀리면 CatalogError 로 기동을 거부한다(계약 2.1)."""

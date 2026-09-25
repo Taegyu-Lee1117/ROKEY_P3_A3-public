@@ -78,6 +78,9 @@ class PouchDetectorNode(Node):
         self.declare_parameter('pouch_from_qr', True)
         # 약통·모듈 QR 을 읽은 순간 영상 한 장을 여기에 남긴다(발표 PiP). 비우면 안 남긴다.
         self.declare_parameter('save_reads_dir', '')
+        # 추론 주기 상한(Hz, 0 = 없음). 영상이 더 자주 와도 이 주기보다 가까운 프레임은 건너뛴다(재범 9/25: 5 Hz).
+        # 건너뛴 프레임은 검출도 빈 배열도 내지 않는다 — 소비자는 마지막 검출의 stamp 로 신선도를 본다.
+        self.declare_parameter('max_rate_hz', 0.0)
 
         self._robot_id = self.get_parameter('robot_id').value
         self._detector = self.get_parameter('detector').value
@@ -190,7 +193,12 @@ class PouchDetectorNode(Node):
             self._announced.clear()
 
     def _on_image(self, msg):
-        """이미지 한 장 → QR 판독과 봉투 검출. 검출 0건이어도 빈 배열을 낸다."""
+        """이미지 한 장 → QR 판독과 봉투 검출. 검출 0건이어도 빈 배열을 낸다. `max_rate_hz` 보다 잦으면 건너뛴다."""
+        stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        if geom.skip_for_rate(stamp, getattr(self, '_last_processed', None),
+                              float(self.get_parameter('max_rate_hz').value)):
+            return
+        self._last_processed = stamp
         try:
             image = self._bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')
         except CvBridgeError as error:
@@ -313,15 +321,15 @@ class PouchDetectorNode(Node):
         detections = []
         used = set()
         for box, confidence in boxes:
-            order_id, yaw = '', 0.0
+            order_id, yaw, matched = '', 0.0, None
             for index, (read_id, quad) in enumerate(pouch_reads):
                 if index in used:
                     continue
                 if geom.point_in_box(geom.box_center(geom.box_of(quad)), box):
-                    order_id, yaw = read_id, geom.quad_yaw(quad)
+                    order_id, yaw, matched = read_id, geom.quad_yaw(quad), quad
                     used.add(index)
                     break
-            detections.append(self._detection(header, box, confidence, order_id, yaw))
+            detections.append(self._detection(header, box, confidence, order_id, yaw, matched))
 
         if self._pouch_from_qr:
             # 검출기가 못 잡았지만 QR 은 읽힌 봉투. QR 면이 봉투 윗면이라 사각형을 그대로 쓴다.
@@ -329,10 +337,10 @@ class PouchDetectorNode(Node):
                 if index in used:
                     continue
                 detections.append(self._detection(header, geom.box_of(quad), 1.0,
-                                                  read_id, geom.quad_yaw(quad)))
+                                                  read_id, geom.quad_yaw(quad), quad))
         return detections
 
-    def _detection(self, header, box, confidence, order_id, yaw):
+    def _detection(self, header, box, confidence, order_id, yaw, quad=None):
         """사각형 하나를 `PouchDetection` 으로. 거리를 모르면 pose 를 0 으로 둔다."""
         detection = PouchDetection()
         detection.header = header
@@ -343,7 +351,8 @@ class PouchDetectorNode(Node):
         depth = geom.resolve_depth(width, self._pouch_width,
                                    self._intrinsics[0] if self._intrinsics else 0.0,
                                    self._pouch_distance)
-        position = (geom.position_from_pixel(*geom.box_center(box), depth, self._intrinsics)
+        # 자리(영상 점)는 QR 을 읽었으면 QR 중심, 아니면 사각형 중심(`pouch_geometry.detection_pixel`).
+        position = (geom.position_from_pixel(*geom.detection_pixel(box, quad), depth, self._intrinsics)
                     if self._intrinsics else None)
         if position is None:
             # 거리를 모른다. 지어내지 않는다. 팔은 0 자세를 쓰지 않는다.

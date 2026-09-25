@@ -82,3 +82,32 @@ QR 에는 ID 만 담는다(계약 1절). 텍스처는 `sim/standalone/make_qr_te
 | 1 | `ur5_arm.amr-combined.camera.yaml` | `camera`(launch 인자 `pouch_source:=camera` 도 준다). params 에 `tool_frame`·`tcp_offset_m`·`refine_view_standoff_m` 이 없으면 기동 전에 막는다 |
 
 `P3_UR5_ARM_PARAMS` 를 직접 주면 그 파일이 이긴다. launch 인자가 있으면 파일의 `pouch_source` 보다 launch 인자가 이긴다.
+
+## 5. 비전 파이프라인 — 영상에서 동작까지 (재범 9/25, 점수판 AI 비전)
+
+두 곳에서 카메라가 **동작을 바꾼다**. 한 바퀴의 성공(참값 집기·참값 인증)은 깨지 않는다 — 비전이 틀리거나 늦으면
+참값으로 돌아가고 그 사실을 로그에 남긴다.
+
+| 단계 | 봉투(AMR 손 카메라, 상판 집기) | 약통(M0609 손 카메라, 보충 잡기 직전) |
+| --- | --- | --- |
+| 영상 | `/amr_1/hand_camera/image_raw` 1280×800, D455 컬러 | `/m0609/hand_camera/image_raw` 960×600, D455 컬러 |
+| 검출 | `pouch_detector`: 색(HSV, 밝고 채도 낮은 덩어리) + QR(`detectAndDecodeMulti` → 펴서 다시 읽기 → 2 배 키워 읽기). QR 을 읽은 검출은 **QR 중심**이 봉투 자리(색 덩어리 중심은 옆 흰 롤러와 합쳐져 9 cm 틀렸다, 회차20). 추론 5 Hz 상한(`max_rate_hz`) | `m0609_detector`: QR 만(같은 판독 경로), 5 Hz 상한 |
+| 판정 | 팔(`arm`, `vision_check`): 접근 자세(봉투 위 0.10 m)에서 1 s 안에 이 주문 QR 을 읽은 검출을 봉투 윗면에 투영, 참값과 0.05 m 안이면 **검출 좌표로 집는다**. 없거나 어긋나면 참값 + `vision_mismatch` | 팔(`m0609_arm`, `container_check`) → orchestrator `CheckContainer`(DB: 만료·회수·epoch). 거부면 **잡지 않는다** |
+| 동작 | 파지 자세의 (x, y) 가 검출에서 온다(높이·방향은 참값) | 장착 허용/거부, 거부 칸은 그 epoch 에서 다시 안 고른다 |
+| 로그(시도마다 한 줄) | `vision pouch ord-…: ok\|vision_mismatch 지연 N ms, 참값과 차 D m, 판독 R/F 프레임, 자리 검출\|참값` | `vision container cn-…: ok\|<거부 이유> 지연 N ms, 판독 R건(도착 뒤), cell=…` |
+| 켜는 법 | `P3_SIM_SENSORS=1 P3_DECK_VISION=1`(기본 0) | `P3_CONTAINER_QR=1`(병원 기본 1) |
+
+계약: 새 메시지·이벤트는 없다. `vision_mismatch` 는 로그 문자열이다(이벤트 이름을 늘리지 않는다). 새 파라미터는
+팔 `vision_check`·`vision_check_timeout_s`·`vision_check_tolerance_m`, 검출기 `max_rate_hz`, launch `vision_check`·
+`detector_max_rate_hz` 다.
+
+### 수치
+
+| 항목 | 값 | 출처 |
+| --- | --- | --- |
+| 약통 QR 판독 한 변 | 59–82 px(성공) | 회차17 `4d01333`(#240 게시 없음, [회차별 QR 판독](../presentation/qr-reading-rounds.md)) |
+| 봉투 QR 판독 한 변 | 45–135 px(성공), 41 px 실패 1 | 회차17·20 |
+| 약통 확인 결과 | 모듈 cn-0204 허용 → REFILL_DONE 71.58 | #240 5795627672(`f8eac1c`) |
+| 판독 지연·판독률(봉투 `vision pouch`, 약통 `vision container`) | **미실행** — 이 줄을 찍는 첫 회차에서 채운다 | 두 마스터 L3(작전 배정) |
+| 추론 처리 비용 | 2 배 키워 읽기 약 30 ms/프레임(오프라인 960×600) | 오프라인 |
+| 교차 확인의 참값 대비 오차 | **미실행** | 두 마스터 L3 |

@@ -1,7 +1,8 @@
 """병원 로비·복도를 도는 가짜 AMR(재범 채택 9/24 부가 장면). Isaac 임포트는 늦게 한다.
 
 진짜 AMR(센서·Nav2)이 사람·다른 로봇이 다니는 병원에서 돈다는 장면을 만든다. 더미는 **주행 스택이 없다** —
-고정 루프를 0.5 m/s 로 돌고, 진짜 AMR 이 `STOP_DISTANCE` 안이면 서고 멀어지면 다시 간다. 판단은 스테이지 안
+고정 루프를 0.5 m/s 로 돌고, 진짜 AMR 이 `STOP_DISTANCE` 안이면 서고, `RESUME_WAIT` 이 지나 `RESUME_DISTANCE`
+밖으로 멀어지면 다시 간다(히스테리시스, 회차69 떨림). 판단은 스테이지 안
 거리 검사뿐이다(ROS 없음).
 
 - **모양**: AMR 합본 USD 를 참조하되 **물리를 다 끈다**(강체·관절·articulation·충돌). 부품 가리지 않고 전체를
@@ -19,6 +20,10 @@ import math
 #: 도는 속도(m/s)와 멈추는 거리(m, 진짜 AMR 몸체 중심까지).
 SPEED = 0.5
 STOP_DISTANCE = 1.5
+#: 재개 거리(m)와 멈춘 뒤 최소 대기(s). 마클1 회차69: 한 경계(1.5 m)로 서고 가면 진짜 AMR 이 그 언저리에 있을 때
+#: stop↔go 가 10번 번갈아 떨었다. 멈춤 1.5 m / 재개 2.2 m 히스테리시스 + 멈춘 뒤 2 s 는 그대로 선다(작전 9/25).
+RESUME_DISTANCE = 2.2
+RESUME_WAIT = 2.0
 #: 사각 루프(시계 반대), 병원 좌표. 몸체 중심 경로다. 변 위 `hospital_nav.PATH_RADIUS`, 모서리(제자리 회전)
 #: `TURN_RADIUS` 원이 지도상 비어 있다(sim/tests, `loop_problems`).
 #: - lobby: 간호사실 앞 로비. 윗변(y 3.2)이 적재장→간호사실 선·도크↔간호사실 사선을 넓은 로비에서 가로지른다.
@@ -57,20 +62,24 @@ def pose_at(points, s):
     return (a[0], a[1], math.atan2(b[1] - a[1], b[0] - a[0]))
 
 
-def blocked_by(xy, real_xys, stop_distance=STOP_DISTANCE):
-    """가장 가까운 진짜 AMR 까지 거리가 `stop_distance` 안이면 그 거리, 아니면 None."""
-    near = [math.dist(xy, other) for other in real_xys if other is not None]
-    nearest = min(near, default=None)
-    return nearest if nearest is not None and nearest < stop_distance else None
+def step(points, s, dt, real_xys, stopped=False, held=0.0, speed=SPEED, stop_distance=STOP_DISTANCE,
+         resume_distance=RESUME_DISTANCE, resume_wait=RESUME_WAIT):
+    """한 틱. (새 s, (x, y, yaw), 멈췄나, 멈춰 있은 시간 s).
 
-
-def step(points, s, dt, real_xys, speed=SPEED, stop_distance=STOP_DISTANCE):
-    """한 틱. (새 s, (x, y, yaw), 멈췄나). 진짜 AMR 이 가까우면 그 자리에 선다(s 그대로)."""
+    가는 중이면 가장 가까운 진짜 AMR 이 `stop_distance` 안일 때 선다. 서 있으면 `resume_wait` 이상 지났고
+    가장 가까운 AMR 이 `resume_distance` 밖일 때 다시 간다(그 틱부터 움직인다). 위치를 모르는 AMR(None)은 뺀다.
+    """
     here = pose_at(points, s)
-    if blocked_by(here[:2], real_xys, stop_distance) is not None:
-        return s, here, True
+    near = [math.dist(here[:2], other) for other in real_xys if other is not None]
+    nearest = min(near, default=math.inf)
+    if stopped:
+        held += max(0.0, dt)
+        if held < resume_wait or nearest < resume_distance:
+            return s, here, True, held
+    elif nearest < stop_distance:
+        return s, here, True, 0.0
     s = (s + speed * max(0.0, dt)) % loop_length(points)
-    return s, pose_at(points, s), False
+    return s, pose_at(points, s), False, 0.0
 
 
 def plan(count):
@@ -149,13 +158,19 @@ class Dummies:
             scene.add_top_texture(stage, label, label_image, LABEL_SIZE, top + LABEL_LIFT)
             x, y, yaw = pose_at(points, 0.0)
             self._items.append({"name": name, "points": points, "s": 0.0, "stopped": False,
+                                "who": f"dummy_{index}", "xy": (x, y),
                                 "visual": SingleXFormPrim(prim_path=visual, name=f"traffic_{index}_visual"),
                                 "collider": SingleRigidPrim(prim_path=f"{base}_collider",
                                                             name=f"traffic_{index}_collider"),
                                 "z": COLLIDER_HEIGHT / 2.0, "lift": lift})
             log(f"traffic dummy_{index} loop={name} start=({x:.2f}, {y:.2f}, {math.degrees(yaw):.0f}°) "
-                f"speed={SPEED} stop_within={STOP_DISTANCE} m stripped={stripped} top_z={top:.2f} lift={lift:.3f} "
+                f"speed={SPEED} stop_within={STOP_DISTANCE} m resume_beyond={RESUME_DISTANCE} m after {RESUME_WAIT} s "
+                f"stripped={stripped} top_z={top:.2f} lift={lift:.3f} "
                 f"collider={base}_collider (kinematic, invisible)")
+
+    def positions(self):
+        """{dummy_i: (x, y)} — 마지막으로 옮긴 자리(`encounters` 가 쓴다)."""
+        return {item["who"]: item["xy"] for item in self._items}
 
     def update(self, dt, real_xys):
         """매 틱. 진짜 AMR (x, y) 목록을 받아 더미를 옮긴다. 멈춤·재개가 바뀔 때만 로그 한 줄."""
@@ -163,7 +178,9 @@ class Dummies:
 
         try:
             for item in self._items:
-                item["s"], (x, y, yaw), stopped = step(item["points"], item["s"], dt, real_xys)
+                item["s"], (x, y, yaw), stopped, item["held"] = step(item["points"], item["s"], dt, real_xys,
+                                                                     item["stopped"], item.get("held", 0.0))
+                item["xy"] = (x, y)
                 if stopped != item["stopped"]:
                     item["stopped"] = stopped
                     self._log(f"traffic {item['name']} {'stop' if stopped else 'go'} at ({x:.2f}, {y:.2f})")

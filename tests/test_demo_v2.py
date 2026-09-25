@@ -25,6 +25,20 @@ class DemoV2Tests(unittest.TestCase):
     def test_syntax(self):
         subprocess.run(['bash', '-n', str(SCRIPT)], check=True)
 
+    def test_down_without_a_world_still_looks_for_the_nav_session(self):
+        """마클1 회차73(#240 5818833284): P3_WORLD 없이 down 하면 DOWN_ORDER 에 nav 가 빠져 p3v2-nav 가 남았다."""
+        with tempfile.TemporaryDirectory() as tmp:
+            calls = Path(tmp) / 'tmux.log'
+            fake = Path(tmp) / 'tmux'
+            fake.write_text(f'#!/bin/sh\necho "$@" >> {calls}\nexit 1\n')
+            fake.chmod(0o755)
+            env = {**REQUIRED, 'P3_LOG_DIR': tmp, 'PATH': f"{tmp}:{os.environ['PATH']}"}
+            result = run('down', env=env, repo=tmp)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            asked = calls.read_text()
+            for role in ('camview', 'browser', 'cap', 'web', 'stack', 'nav', 'arm'):
+                self.assertIn(f'p3v2-{role}', asked, role)
+
     def test_usage_without_a_command(self):
         result = run()
         self.assertEqual(2, result.returncode)
@@ -370,6 +384,20 @@ class EmptyWorldProfileTests(unittest.TestCase):
         self.assertNotIn('--sim-sensors', off.stdout)               # 기본은 꺼짐
         self.assertNotIn('pouch_source:=sim', off.stdout)
 
+    def test_deck_vision_adds_the_detector_beside_the_truth_pick(self):
+        """재범 9/25 점수판 AI 비전: 참값 집기는 그대로(pouch_source:=sim), 검출기·교차 확인만 더한다. 기본은 꺼짐."""
+        with tempfile.TemporaryDirectory() as repo:
+            env = {**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_SIM_SENSORS': '1',
+                   'P3_UR5_ARM_PARAMS': '/cfg/ur5_arm.yaml'}
+            on = run('cmds', env={**env, 'P3_DECK_VISION': '1'}, repo=repo)
+            off = run('cmds', env=env, repo=repo)
+        self.assertEqual(0, on.returncode, on.stdout + on.stderr)
+        stack = dict(line.split(': ', 1) for line in on.stdout.splitlines() if ': ' in line)['stack']
+        for part in ('pouch_source:=sim', 'use_stub_detector:=false', 'use_pouch_detector:=true',
+                     'vision_check:=true', 'detector_max_rate_hz:=5.0', 'detector_pouch_distance_m:=0.30'):
+            self.assertIn(part, stack)
+        self.assertNotIn('vision_check:=true', off.stdout)
+
     def test_camera_pouches_swap_only_the_pouch_source(self):
         """카메라 모드: 봉투는 pouch_detector, 인식표·보관함은 시뮬 센서 그대로. 스테이지는 봉투에 QR 을 붙인다."""
         with tempfile.TemporaryDirectory() as repo:
@@ -597,7 +625,7 @@ class HospitalProfileTests(unittest.TestCase):
         lines = self.lines(out)
         self.assertIn(f'sim/standalone/pharmacy_stage.py --preset hospital --workcell-layout /site/workcell.json '
                       f'--base-usd {scene} '
-                      f'--amr-start -8.238 4.169 --amr --amr-combined /assets/ridgeback_ur5.usd --amr-lidar '
+                      f'--amr-start -7.272 4.784 --amr --amr-combined /assets/ridgeback_ur5.usd --amr-lidar '
                       f'--zones-file {zones} --sim-sensors', lines['stage'])
         self.assertIn(f'--order-pool {pool}', lines['stage'])
         self.assertIn('--robot-usd /assets/M0609/Collected_m0609_gripper/m0609_gripper.usd', lines['stage'])
@@ -608,7 +636,7 @@ class HospitalProfileTests(unittest.TestCase):
         for part in ('pharmacy_only:=false', 'use_stub_fleet:=false', 'use_stub_arm:=false', 'pick_notice:=false',
                      'use_ur5_arm:=true', 'ur5_arm_params_file:=/cfg/ur5_arm.yaml', 'deck_slots:=3',
                      'sim_pouches:=true', 'pouch_source:=sim', 'sim_cabinet:=true', 'belt_timeout_s:=60',
-                     f'order_pool_file:={pool}'):
+                     f'order_pool_file:={pool}', f'zones_file:={zones}'):
             self.assertIn(part, lines['stack'])
         self.assertIn(f'--zones-file {zones}', lines['web'])
         self.assertIn(f'--order-pool {pool}', lines['web'])
@@ -659,7 +687,7 @@ class HospitalProfileTests(unittest.TestCase):
     def test_hospital_waits_for_stage_ready_and_shows_its_values(self):
         shown = run('env', env=self.ENV).stdout
         self.assertRegex(shown, r'P3_STAGE_READY +stage ready\n')
-        self.assertRegex(shown, r'P3_AMR_START +-8.238 4.169\n')
+        self.assertRegex(shown, r'P3_AMR_START +-7.272 4.784\n')
         self.assertRegex(shown, r'P3_BELT_TIMEOUT_S +60\n')
         self.assertNotIn('P3_AMR_START', run('env', env={**REQUIRED, 'P3_WORLD': 'emptyworld'}).stdout)
 

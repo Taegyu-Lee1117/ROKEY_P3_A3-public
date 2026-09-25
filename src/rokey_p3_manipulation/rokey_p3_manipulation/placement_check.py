@@ -65,3 +65,39 @@ def dependency_problem(enabled, gripper_observation):
     if enabled and gripper_observation != 'state':
         return 'placement_check_enabled 는 gripper_observation=state 가 필요하다(해제 확인이 먼저다, 계약 11.4·11.6)'
     return ''
+
+
+# ---- 한 정거장에 봉투 여럿 (재범 9/25: 병실 묶음 → 그 방 테이블 하나에 n 봉투) --------------------------
+
+#: 같은 테이블에 놓는 봉투 사이 간격(m, 놓을 곳 프레임 x). 봉투 긴 변 0.10 + 틈 0.05.
+STOP_SLOT_SPACING = 0.15
+
+
+def stop_slot_offset(index, spacing=STOP_SLOT_SPACING):
+    """정거장 안 `index` 번째 봉투의 x 비킴(m): 0, +s, −s, +2s, −2s … 첫 봉투는 가운데(예전과 같다)."""
+    if index <= 0:
+        return 0.0
+    step = (index + 1) // 2
+    return spacing * step * (1.0 if index % 2 else -1.0)
+
+
+class StopSlots:
+    """한 정거장(같은 보관함 프레임)에서 주문마다 칸 번호. 같은 주문의 재시도는 같은 칸이다.
+
+    상판 칸(`deck_slot_*`)에 싣는 goal 이 오면 새 트립이라 비운다. 다른 보관함 프레임이 오면 새 정거장이라 비운다.
+    침상은 정거장마다 봉투 하나라 늘 0 번(가운데) — 동작이 예전과 같다.
+    """
+
+    def __init__(self):
+        self.frame = None
+        self.orders = []
+
+    def index_for(self, frame, order_id, deck):
+        if deck:
+            self.frame, self.orders = None, []
+            return 0
+        if frame != self.frame:
+            self.frame, self.orders = frame, []
+        if order_id not in self.orders:
+            self.orders.append(order_id)
+        return self.orders.index(order_id)

@@ -23,8 +23,10 @@ from p3sim import hospital_decor as decor  # noqa: E402
 OUT_DIR = HERE.parents[0] / "assets" / "decor"
 CELL = (256, 64)          # LABEL_SIZE 0.60 × 0.15 m 와 같은 4:1
 COLUMNS = 4
-BACKGROUND = tuple(int(round(c * 255)) for c in decor.YELLOW)
-INK = (20, 20, 20)
+
+
+def rgb(color):
+    return tuple(int(round(c * 255)) for c in color)
 DEFAULT_FONT = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"
 
 
@@ -59,17 +61,20 @@ def main(argv=None):
 
     from PIL import Image, ImageDraw, ImageFont
 
-    texts = sorted(set(decor.BAY_LABELS.values()))
+    texts = decor.atlas_texts()
     boxes, size = layout(texts)
-    image = Image.new("RGB", size, BACKGROUND)
+    image = Image.new("RGB", size, rgb(decor.OTHER_COLOR))
     draw = ImageDraw.Draw(image)
     font = ImageFont.truetype(args.font, 44, index=args.font_index)
     for text, (x0, y0, x1, y1) in boxes.items():
-        draw.rectangle((x0 + 3, y0 + 3, x1 - 4, y1 - 4), outline=INK, width=3)
+        # 칸마다 갈래 색 바탕(B 파랑·C 초록·D 노랑·그 밖 주황)과 그 위에서 읽히는 글자 색(재범 9/25 03:3x).
+        background, ink = (rgb(c) for c in decor.label_style(text))
+        draw.rectangle((x0, y0, x1 - 1, y1 - 1), fill=background)
+        draw.rectangle((x0 + 3, y0 + 3, x1 - 4, y1 - 4), outline=ink, width=3)
         left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
         tx = x0 + (x1 - x0 - (right - left)) / 2 - left
         ty = y0 + (y1 - y0 - (bottom - top)) / 2 - top
-        draw.text((tx, ty), text, fill=INK, font=font)
+        draw.text((tx, ty), text, fill=ink, font=font)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     image.save(out / "labels.png", optimize=True)

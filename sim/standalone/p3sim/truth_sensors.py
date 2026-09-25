@@ -128,6 +128,20 @@ def station_tag(zone_id):
     return f"st-{zone_id}"
 
 
+def tag_for_zone(zone_id, stations, bed_patients):
+    """정차한 구역의 인식표 (tag_id, kind). 테이블 스테이션이면 `st-<zone>`, 환자 침상이면 `pt-<환자>`, 아니면 None.
+
+    **스테이션이 먼저다.** 테이블에는 환자 표가 아니라 스테이션 표가 붙는다(재범 9/25: 병동 → B, 병실 → C).
+    station_b 는 1인 주문 풀(ord-0011)에서 환자 침상으로도 나오지만, 거기서도 `st-station_b` 를 낸다.
+    """
+    if zone_id in stations:
+        return station_tag(zone_id), "station"
+    patient = bed_patients.get(zone_id)
+    if patient is None:
+        return None
+    return patient_tag(patient), "patient"
+
+
 def tag_message(sim_time, epoch, frame_id, zone_id, tag_id, kind="patient", status="ok"):
     """`/isaac/amr_1/tag_reads` 본문. `tag_id` 를 비우면 안 된다 — 비면 orchestrator 가 스텁 태그로 비교해
     인증이 거짓 통과한다(비전 #417 4절). 그래서 부를 곳에서 없으면 **아예 안 내는** 쪽을 고른다."""

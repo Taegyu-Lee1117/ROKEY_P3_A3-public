@@ -728,6 +728,13 @@ class M0609ArmNode(Node):
                 response = future.result()
                 answer = (response.allowed, response.reason)
         allowed, reason, container_id = gate.decide(read, answer)
+        # 판독 수치(재범 9/25 점수판 AI 비전): 봉투 `vision pouch` 줄과 같은 형식. 지연은 잡기 자세 도착 → 첫 판독(sim).
+        with self._lock:
+            reads = [r for r in self._container_reads if r.stamp >= arrived]
+        latency_ms = ((read.stamp if read is not None else self.sim_now()) - arrived) * 1000.0
+        self.get_logger().info(
+            f'vision container {container_id or "-"}: {"ok" if allowed else reason} 지연 {latency_ms:.0f} ms, '
+            f'판독 {len(reads)}건(도착 뒤), cell={cell}')
         if allowed:
             self._read_container = container_id
             self.get_logger().info(f'약통 확인: {container_id} cell={cell} 장착 허용')

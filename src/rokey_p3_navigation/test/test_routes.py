@@ -144,10 +144,20 @@ def test_no_back_out_when_not_standing_at_the_bed():
     assert departure_point(routes, BED, 'dock_1', None, 0.05) is None               # 자세 모름
 
 
-def test_only_bed_stops_back_out():
+def test_only_bed_and_dock_stops_back_out():
     routes = parse(DEPART_ROUTES)
     load = ZONES.zones['load']
     assert departure_point(routes, load, 'bed_a1', (0.0, 0.0, 0.0), 0.05) is None
+
+
+def test_leaving_a_wall_dock_backs_out_before_turning_but_never_far():
+    """회차77(6812ee5): 벽 앞 dock_1 에서 제자리로 돌다 ArmRiser 가 모듈에 닿았다. 도크도 접근점까지 물러난다."""
+    dock = ZONES.zones['dock_1']
+    base = ROUTES.replace("  - {from: bed_a1, to: dock_1, waypoints: []}\n", "")
+    near = parse(base + f"  - {{from: bed_a1, to: dock_1, waypoints: [[3.0, 0.0], [{dock.x}, {dock.y - 0.4}]]}}\n")
+    assert departure_point(near, dock, 'bed_a1', (dock.x, dock.y, dock.yaw), 0.05) == (dock.x, dock.y - 0.4)
+    far = parse(base + f"  - {{from: bed_a1, to: dock_1, waypoints: [[{dock.x + 3.0}, {dock.y}]]}}\n")
+    assert departure_point(far, dock, 'bed_a1', (dock.x, dock.y, dock.yaw), 0.05) is None   # 빈월드처럼 먼 마지막 점
 
 
 def test_no_back_out_without_a_way_in_or_to_itself():

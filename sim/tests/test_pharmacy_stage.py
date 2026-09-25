@@ -611,6 +611,16 @@ class ResetTests(unittest.TestCase):
         self.assertEqual("stop_belt", reset.STEPS[0])
         self.assertEqual("set_epoch", reset.STEPS[-1])
 
+    def test_pose_line_reads_dock_error_from_the_dummy_axes(self):
+        """#696 제안 4: dummy 3축 원점이 출발 도크라 값 자체가 도크 자세 오차다. 없는 팔은 `-`."""
+        self.assertAlmostEqual(0.3, reset.max_joint_error([0.0, 1.0], [0.1, 0.7]))
+        self.assertIsNone(reset.max_joint_error(None, [0.0]))
+        self.assertIsNone(reset.max_joint_error([0.0], [0.0, 0.0]))
+        line = reset.pose_line(3, (0.003, 0.004, -0.02), {"amr_arm": 0.0123, "m0609": None})
+        self.assertEqual("reset pose epoch=3 after_s=1.0 amr_dxy=0.0050 amr_dyaw=0.0200 "
+                         "amr_arm_max_rad=0.0123 m0609_max_rad=-", line)
+        self.assertEqual("reset pose epoch=1 after_s=1.0 amr_dxy=- amr_dyaw=-", reset.pose_line(1, None, {}))
+
 
 class CommonTests(unittest.TestCase):
     def test_keep_running_and_schedule(self):

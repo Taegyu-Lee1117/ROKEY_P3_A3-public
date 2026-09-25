@@ -31,29 +31,29 @@ zones:
     tol_yaw: 0.2
   dock_1:
     kind: dock
-    x: -8.238
-    y: 4.169
+    x: -7.272
+    y: 4.784
     yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
   dock_2:
     kind: dock
-    x: -5.258
-    y: 4.169
+    x: -4.292
+    y: 4.784
     yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
   dock_3:
     kind: dock
-    x: -2.261
-    y: 4.169
+    x: -1.295
+    y: 4.784
     yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
   dock_4:
     kind: dock
-    x: 0.68
-    y: 4.169
+    x: 1.646
+    y: 4.784
     yaw: -1.571
     tol_xy: 0.15
     tol_yaw: 0.2
@@ -81,6 +81,42 @@ zones:
       y: 3.958
       z: 0.737
       yaw: 0.0
+  station_c:
+    kind: station
+    x: 19.228
+    y: 5.522
+    yaw: -1.571
+    tol_xy: 0.15
+    tol_yaw: 0.2
+    room: C1
+    cabinet:
+      x: 19.93
+      y: 5.872
+      z: 0.568
+      yaw: 1.571
+    tag:
+      x: 19.93
+      y: 5.872
+      z: 0.718
+      yaw: 1.571
+  station_d:
+    kind: station
+    x: 19.238
+    y: -2.411
+    yaw: -1.571
+    tol_xy: 0.15
+    tol_yaw: 0.2
+    room: C2
+    cabinet:
+      x: 19.939
+      y: -2.061
+      z: 0.568
+      yaw: 1.571
+    tag:
+      x: 19.939
+      y: -2.061
+      z: 0.718
+      yaw: 1.571
   bed_a1:
     kind: bed
     x: 22.298

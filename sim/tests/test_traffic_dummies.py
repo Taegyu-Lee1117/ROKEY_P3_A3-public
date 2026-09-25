@@ -84,24 +84,41 @@ class Walk(unittest.TestCase):
     loop = ((0.0, 0.0), (2.0, 0.0), (2.0, 1.0), (0.0, 1.0))
 
     def test_moves_at_half_a_metre_a_second_along_the_loop(self):
-        s, pose, stopped = T.step(self.loop, 0.0, 1.0, [])
+        s, pose, stopped, _held = T.step(self.loop, 0.0, 1.0, [])
         self.assertFalse(stopped)
         self.assertAlmostEqual(s, 0.5)
         self.assertAlmostEqual(pose[0], 0.5)
         self.assertAlmostEqual(pose[2], 0.0)
-        _s, pose, _stopped = T.step(self.loop, 2.4, 0.2, [])    # 모서리를 돌면 yaw 가 바뀐다
+        _s, pose, _stopped, _held = T.step(self.loop, 2.4, 0.2, [])    # 모서리를 돌면 yaw 가 바뀐다
         self.assertAlmostEqual(pose[2], math.pi / 2)
 
-    def test_stops_within_one_and_a_half_metres_and_goes_again(self):
-        s, pose, stopped = T.step(self.loop, 0.5, 1.0, [(0.5, 1.4)])
+    def test_stops_within_one_and_a_half_metres(self):
+        s, _pose, stopped, held = T.step(self.loop, 0.5, 1.0, [(0.5, 1.4)])
         self.assertTrue(stopped)
         self.assertAlmostEqual(s, 0.5)                           # 제자리
-        s, pose, stopped = T.step(self.loop, s, 1.0, [(0.5, 1.6)])
-        self.assertFalse(stopped)
-        self.assertAlmostEqual(s, 1.0)
+        self.assertEqual(held, 0.0)
+
+    def test_does_not_chatter_at_the_stop_boundary(self):
+        """회차69: 1.5 m 언저리에서 stop↔go 10번. 재개는 2.2 m 밖 + 멈춘 뒤 2 s 가 지나야 한다."""
+        s, _pose, stopped, held = T.step(self.loop, 0.5, 0.1, [(0.5, 1.4)])
+        self.assertTrue(stopped)
+        for _ in range(30):                                      # 3 s 동안 AMR 이 1.6 m(멈춤·재개 사이)에 있다
+            s, _pose, stopped, held = T.step(self.loop, s, 0.1, [(0.5, 1.6)], stopped, held)
+            self.assertTrue(stopped)
+        self.assertAlmostEqual(s, 0.5)
+
+    def test_resumes_only_after_the_wait_and_beyond_the_resume_distance(self):
+        s, _pose, stopped, held = T.step(self.loop, 0.5, 0.1, [(0.5, 1.4)])
+        for _ in range(10):                                      # 1 s 뒤 AMR 이 멀어졌지만 아직 2 s 안
+            s, _pose, stopped, held = T.step(self.loop, s, 0.1, [(0.5, 3.0)], stopped, held)
+        self.assertTrue(stopped)
+        for _ in range(11):
+            s, _pose, stopped, held = T.step(self.loop, s, 0.1, [(0.5, 3.0)], stopped, held)
+        self.assertFalse(stopped)                                # 2 s 넘고 2.2 m 밖 → 간다
+        self.assertGreater(s, 0.5)
 
     def test_unknown_real_pose_does_not_stop_it(self):
-        _s, _pose, stopped = T.step(self.loop, 0.0, 0.1, [None])
+        _s, _pose, stopped, _held = T.step(self.loop, 0.0, 0.1, [None])
         self.assertFalse(stopped)
 
     def test_count_is_bounded_by_the_loops(self):

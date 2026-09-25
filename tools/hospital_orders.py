@@ -15,9 +15,13 @@ ROS 를 직접 건드리지 않는다. 실물 경로(오케스트레이터)는 �
 
 **프로필**(`--profile`, 재범 9/24 "병상 병실 다 테스트") — 시한·판정선은 같다.
 
-- `default` — 위 계획(1인 7·긴급 1·병실 묶음 C2 1건, 주문 10). 풀 10건을 다 넣는다.
-- `beds-all` — D1–D10 각 1건: 1인 9 + 긴급 1(`--urgent-after` 자리), 병실 묶음 없음.
-  C1·C2 병상을 모두 한 번씩 간다. 풀 10건을 다 넣는다.
+- `default` — 위 계획(1인 7·긴급 1·병실 묶음 C2 1건, 주문 10). 풀의 **침상** 주문 10건을 다 넣는다.
+  병실 묶음 C2(0005–0007)는 구역 파일에 병실 테이블(station_d)이 있으면 그 테이블 한 곳에 세 봉투를 놓는다
+  (재범 9/25: 병실 주문 → 그 방 테이블 C). 없으면 예전처럼 침상마다 선다(orchestrator `zones_file`).
+- `beds-all` — 풀 13건을 다 넣는다(재범 9/25 03:3x "D1–D10 + C1 + C2 + B"). 요청 13개, 그중 긴급 1:
+  D1–D10 각 1건(1인 9 + 긴급 ord-0002 1, `--urgent-after` 자리) → C1 테이블 ord-0012(병실 묶음 1건,
+  station_c) → C2 테이블 ord-0013(병실 묶음 1건, station_d) → B 테이블 ord-0011(1인, station_b).
+  C·B 는 테이블 자리라 인식표가 st-<zone> 이다.
 - `station-b` — 병동 묶음(mode 3) 한 건 → `station_b`, 주문은 `--batch`(기본 C2 의 0005·0006·0007).
   `station_b` 가 zones 에 있어야 한다. 없으면 보내기 전에 멈춘다(exit 2).
 
@@ -56,9 +60,20 @@ DEFAULT_BATCH = ("ord-0005", "ord-0006", "ord-0007")
 
 # ── 계획(순수) ───────────────────────────────────────────────────────────
 
+#: 침상이 아니라 테이블인 목적지(병동 B = station_b, 병실 C = station_c·station_d). 10건 기본 계획은 침상 주문만 쓴다.
+TABLE_PREFIXES = ("station_",)
+#: 병실 C 테이블(병동 입구 복도 협탁, 재범 9/25). 나머지 station_* 은 병동 B 다.
+ROOM_TABLES = ("station_c", "station_d")
+
+
+def is_table_order(order: dict) -> bool:
+    return (order.get("bed") or "").startswith(TABLE_PREFIXES)
+
+
 def build_plan(pool: list[dict], batch: tuple[str, ...] = DEFAULT_BATCH, urgent_after: int = 1,
                prefix: str = "v2") -> list[dict]:
-    """풀 순서로 요청 목록을 짠다. 각 요청: request_id, mode, destination_id, orders, urgent."""
+    """풀 순서로 요청 목록을 짠다. 각 요청: request_id, mode, destination_id, orders, urgent. 침상 주문만 쓴다."""
+    pool = [o for o in pool if not is_table_order(o)]
     batch = tuple(b for b in batch if b)
     urgent = [o for o in pool if o.get("mode") == "urgent"]
     normal: list[dict] = []
@@ -75,17 +90,33 @@ def build_plan(pool: list[dict], batch: tuple[str, ...] = DEFAULT_BATCH, urgent_
     steps = [{"mode": MODE_URGENT, "destination_id": o.get("bed") or "", "orders": [o["order_id"]], "urgent": True}
              for o in urgent]
     at = max(0, min(urgent_after, len(normal)))
-    plan = normal[:at] + steps + normal[at:]
+    return _number(normal[:at] + steps + normal[at:], prefix)
+
+
+def _number(plan: list[dict], prefix: str) -> list[dict]:
     for n, step in enumerate(plan, 1):
         kind = "urgent" if step["urgent"] else ("room" if step["mode"] == MODE_BATCH_ROOM else "single")
         step["request_id"] = f"{prefix}-{n:02d}-{kind}"
     return plan
 
 
+def table_steps(pool: list[dict]) -> list[dict]:
+    """테이블 주문 → 요청. 병실 테이블(station_c·station_d)은 병실 묶음 1건, 병동 B(station_b)는 1인.
+
+    순서는 C 다음 B.
+    """
+    rooms = [o for o in pool if (o.get("bed") or "") in ROOM_TABLES]
+    wards = [o for o in pool if (o.get("bed") or "").startswith("station_") and o.get("bed") not in ROOM_TABLES]
+    return ([{"mode": MODE_BATCH_ROOM, "destination_id": o["bed"], "orders": [o["order_id"]], "urgent": False}
+             for o in rooms]
+            + [{"mode": MODE_SINGLE, "destination_id": o["bed"], "orders": [o["order_id"]], "urgent": False}
+               for o in wards])
+
+
 def profile_plan(profile: str, pool: list[dict], batch: tuple[str, ...], urgent_after: int) -> list[dict]:
     """프로필 → 계획. default 는 build_plan 그대로, beds-all 은 묶음 없이, station-b 는 병동 묶음 한 건."""
     if profile == "beds-all":
-        return build_plan(pool, (), urgent_after, prefix="beds")
+        return _number(build_plan(pool, (), urgent_after, prefix="beds") + table_steps(pool), "beds")
     if profile == "station-b":
         orders = [b for b in batch if b]
         return [{"request_id": "stb-01-ward", "mode": MODE_BATCH_WARD, "destination_id": STATION_B,
@@ -95,7 +126,11 @@ def profile_plan(profile: str, pool: list[dict], batch: tuple[str, ...], urgent_
 
 def check_plan(plan: list[dict], pool: list[dict], rooms: dict[str, str | None],
                require_all: bool = True) -> list[str]:
-    """보내기 전에 알 수 있는 문제. 빈 목록이면 보낸다. `require_all` 이면 풀 주문을 다 넣어야 한다."""
+    """보내기 전에 알 수 있는 문제. 빈 목록이면 보낸다.
+
+    `require_all` 이면 계획이 다뤄야 할 풀 주문을 다 넣어야 한다 — 계획에 테이블 주문이 하나라도 있으면(beds-all)
+    풀 전부, 없으면(default) 침상 주문 전부다.
+    """
     problems = []
     by_id = {o["order_id"]: o for o in pool}
     seen: list[str] = []
@@ -116,9 +151,10 @@ def check_plan(plan: list[dict], pool: list[dict], rooms: dict[str, str | None],
     dup = sorted({o for o in seen if seen.count(o) > 1})
     if dup:
         problems.append(f"두 번 넣는 주문: {dup}")
-    missing = [o for o in by_id if o not in seen]
+    tables = any(is_table_order(by_id.get(o, {})) for o in seen)
+    missing = [o for o, row in by_id.items() if o not in seen and (tables or not is_table_order(row))]
     if require_all and missing:
-        problems.append(f"계획에 없는 풀 주문(10건이 아니다): {missing}")
+        problems.append(f"계획에 없는 풀 주문: {missing}")
     return problems
 
 

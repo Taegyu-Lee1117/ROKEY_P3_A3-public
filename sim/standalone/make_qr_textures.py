@@ -41,6 +41,14 @@ def patient_ids(text):
     return {f"pt-{match.group(1)}" for match in PATIENT_LINE.finditer(text)}
 
 
+TABLE_LINE = re.compile(r"\bbed:\s*['\"]?(station_[a-z])\b")
+
+
+def station_ids(text):
+    """주문 풀의 테이블 목적지 → `st-<zone>`(계약 7절 스테이션 인식표). 재범 9/25: 테이블에는 스테이션 표가 붙는다."""
+    return {f"st-{match.group(1)}" for match in TABLE_LINE.finditer(text)}
+
+
 CATALOG_LINE = re.compile(r"(?:container_id|module_id):\s*['\"]?((?:cn|md)-[0-9]{4})")
 
 
@@ -83,7 +91,7 @@ def main(argv=None):
     ids = set()
     if args.order_pool:
         text = Path(args.order_pool).read_text()
-        ids |= pouch.order_ids_from_pool_text(text) | patient_ids(text)
+        ids |= pouch.order_ids_from_pool_text(text) | patient_ids(text) | station_ids(text)
     if args.catalog:
         ids |= catalog_ids(Path(args.catalog).read_text())
     ids = sorted(ids)

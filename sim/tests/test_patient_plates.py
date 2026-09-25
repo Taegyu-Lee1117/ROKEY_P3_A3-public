@@ -20,13 +20,17 @@ class Plates(unittest.TestCase):
         cls.zones = hospital_zones.zones_from_yaml(ZONES)
         cls.sizes = hospital_nav.cabinet_sizes(hospital_nav.load_anchors(ANCHORS))
         cls.patients = truth_sensors.bed_patients(POOL.read_text())
-        cls.plates = patient_plates.plates(cls.zones, cls.sizes, cls.patients)
+        cls.stations = hospital_zones.station_tables(ZONES)
+        cls.plates = patient_plates.plates(cls.zones, cls.sizes, cls.patients, cls.stations)
 
     def test_every_bed_gets_its_patient_plate(self):
-        self.assertEqual(len(self.plates), 10)
+        # 침상 10 + 테이블 셋(station_b·station_c·station_d, 풀에 ord-0011–0013). 테이블은 st-<zone> 판이다.
+        self.assertEqual(len(self.plates), 13)
         by_bed = {p["bed"]: p["tag_id"] for p in self.plates}
         self.assertEqual(by_bed["bed_a1"], "pt-2001")
         self.assertEqual(by_bed["bed_b6"], "pt-2010")
+        self.assertEqual((by_bed["station_b"], by_bed["station_c"], by_bed["station_d"]),
+                         ("st-station_b", "st-station_c", "st-station_d"))
 
     def test_plate_lies_on_the_table_top_away_from_the_robot_and_the_pouch_spot(self):
         for plate in self.plates:
@@ -46,14 +50,16 @@ class Plates(unittest.TestCase):
 
     def test_bed_with_two_patients_gets_no_plate(self):
         patients = dict(self.patients, bed_a1={"2001", "9999"})
-        beds = [p["bed"] for p in patient_plates.plates(self.zones, self.sizes, patients)]
+        beds = [p["bed"] for p in patient_plates.plates(self.zones, self.sizes, patients, self.stations)]
         self.assertNotIn("bed_a1", beds)
-        self.assertEqual(len(beds), 9)
+        self.assertEqual(len(beds), 12)
 
     def test_qr_textures_include_patient_ids(self):
         ids = make_qr_textures.patient_ids(POOL.read_text())
-        self.assertEqual(len(ids), 10)
+        self.assertEqual(len(ids), 13)
         self.assertIn("pt-2001", ids)
+        self.assertEqual({"st-station_b", "st-station_c", "st-station_d"},
+                         make_qr_textures.station_ids(POOL.read_text()))
 
 
 class StationBPlate(unittest.TestCase):

@@ -147,7 +147,8 @@ python3 tools/boot_check.py --stage-log ~/p3_demo_logs/<기동시각>-stage.log 
 | `P3_HOSPITAL_SCENE` | `sim/scenes/hospital_navigationv1.usda` | 1절이 만든 `base.usda` 를 준다. 기본값(씬 원본)은 조제실이 없다 |
 | `P3_AMR_COMBINED` | 없음 (**필수**) | 합본 ridgeback_ur5. 병원에서 봉투를 집는 팔이 이것이다 |
 | `P3_DISPENSER_FILE` | 없음 (**필수**) | `dispenser.hospital-v0.yaml` 이면 한 바퀴에 모듈 보충(기동 직후)과 원통 보충(첫 봉투 뒤)이 각각 난다 |
-| `P3_AMR_START` | `-8.238 4.169` | `zones.hospital.yaml` 의 `dock_1` |
+| `P3_AMR_START` | `-7.272 4.784` | `zones.hospital.yaml` 의 `dock_1`(9/25 벽 앞. 전에는 `-8.238 4.169`) |
+| 도크 정차(9/25 벽 앞) | dock_1 (−7.272, 4.784) · dock_2 (−4.292, 4.784) · dock_3 (−1.295, 4.784) · dock_4 (1.646, 4.784), yaw −90° | 재범 "전부 벽에 붙이고". 각 모듈 오른쪽 벽 앞, 모듈과 0.29 m. 뒤끝(받침 포함)은 실측 벽 5.350 에서 0.066 m. **떠날 때는 접근점(0.3 m 앞, y 4.484)까지 곧게 물러난 뒤 돈다** — 도크에서 제자리로 돌면 벽(중심↔벽 0.566 < 회전 반경 0.638)이나 모듈에 닿는다(회차77, #240 5820319699). 접근점에서 모듈까지 회전 반경 + 0.10 m. 여벌 AMR(N=2·4)은 dock_2–4 에 선다. `hospital_nav.dock_at_wall_pose`, navigation `routes.DEPART_BY_SLIDE_KINDS` |
 | `P3_ZONES`·`P3_ROUTES`·`P3_ORDER_POOL` | `*.hospital.yaml` | 주행·웹·스테이지가 같은 파일을 받는다(`up` 이 대조하고 다르면 멈춘다) |
 | `P3_BELT_TIMEOUT_S` | `60` | 잰 운반 34.58 s(#240)보다 넉넉히 |
 | `P3_DISPENSE_TIMEOUT_S` | `30` | 어댑터가 Isaac 조제 응답을 기다리는 wall 시한. 계약 기본 2 s 로는 병원 틱이 길어 거부된다. 10 에서 ord-0009 가 `not_ready` 로 3회 거부됐다. #660(afc1135) 뒤 `tools/demo_v2.sh` 128행 기본이 30 이다 |
@@ -191,6 +192,10 @@ AMR 까지 되살아나는 것은 `79a0800` 부터다. #641 이다. 회차39 에
 
 **지금 골든은 `aca8840` 이다(골든-4).** SHA 는 바뀐다. 바뀌면 이 줄만 고친다.
 
+- **RC-3 후보 `exp/rc3`** 는 `fcec7a8`(속도 90 %·트레이 홀더) + 셀 바닥 `0cfdb93` + 보행자 `63eeb29` 에
+  더미·보행자 기본 ON 과 기록 줄 하나를 더한 것이다. 두 마스터 풀랩 통과 전에는 골든이 아니다(#696).
+  아침 순서는 `fcec7a8` ‖ `0cfdb93` → 더미 ON ‖ `63eeb29` → RC-3 풀랩이다. 앞 단계가 빨강이면 그 항목만 0 으로 되돌린다.
+  아래 두 표의 "RC-3" 줄이 그 구성이다.
 - 골든-4 `aca8840` 은 골든-3 에 접근점 회전 수정을 더한 것이다. #639 다.
   방향은 회전 여유가 트인 접근점에서만 제자리로 맞춘다. 정차 자리까지는 방향을 고정한다. 옆걸음으로 든다.
   접근점은 막힌 칸 가장자리 기준으로 다시 골랐다. 침상 여섯 곳이 옮겨졌다. load 도 옮겨졌다.
@@ -241,10 +246,20 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 P3_CONTAINER_QR=1 \
 | `P3_DISPENSE_TIMEOUT_S` | `30` | 계약 기본 2 s 는 병원 틱에 짧다. 10 에서 ord-0009 `not_ready` 3회였다. #660(afc1135) 뒤다. `demo_v2.sh` 기본은 30 이다 |
 | `P3_STAGE_TIMEOUT_S` | `900` | 충돌체를 굽느라 기동이 길다 |
 | 속도(exp/speed-90) | M0609 관절 2.356/2.356/2.827/3.534/3.534/3.534 rad/s·TCP 0.9 m/s, 추종기 0.9 m/s·0.9 m/s²·slow_radius 1.5 m·0.9 rad/s·1.8 rad/s² | 재범 9/24 20:4x "속도 90% 바로" 다. M0609 은 두산 사양의 90% 다. 추종기는 Nav2 상한(1.0 m/s·1.0 rad/s·1.0/2.0)의 90% 다. Nav2 최고 1.0 은 그대로다. 감속기 50% 는 그대로다. UR5 는 그대로다. 레일(0.8)은 그대로다. 벨트는 그대로다. 관절 가속은 그대로다. 표는 `docs/analysis/2026-09-24-speed-90-plan.md` 다. 두 마스터 통과 전에는 골든이 아니다 |
-| `pouch_pool`(스테이지, preset 기본) | `12` | `HOSPITAL_POUCH_POOL`(`sim/standalone/pharmacy_stage.py`)이다. 풀 8 에서 ord-0009·0010 이 `pool_exhausted` 로 거부됐다. 12 = 주문 풀 10 + 여벌 2 다. #643 이다. `docs/architecture/stage-arguments.md` 1절이다 |
+| `pouch_pool`(스테이지, preset 기본) | `15` | `HOSPITAL_POUCH_POOL`(`sim/standalone/pharmacy_stage.py`)이다. 풀 8 에서 ord-0009·0010 이 `pool_exhausted` 로 거부됐다. 12 = 주문 풀 10 + 여벌 2 였고(#643), 9/25 테이블 주문 셋(B·C1·C2)이 더해져 15 = 13 + 여벌 2 다. `docs/architecture/stage-arguments.md` 1절이다 |
 | `P3_ARM_READY` | `완료 종류: .*cylinder` | 18칸이다. 빈월드의 `16/16칸` 을 기다리지 않는다 |
+| `tray_clip`(스테이지, preset 기본, RC-3) | 켬 | 칸에 멈춘 봉투를 트레이에 붙이고 팔이 잡으면 푼다(`fcec7a8`). RC-2 10/10, 밀림 최대 0.0205 m 다. 끄기는 `--no-tray-clip` 이다 |
+| `hospital_decor`(스테이지, preset 기본, RC-3) | 켬 | 바닥 안내선·자리 표시·충전 표시에 M0609 셀 바닥(`0cfdb93`)이 더해진다. 충돌체가 없다. 끄기는 `--no-hospital-decor` 다 |
+| `traffic_dummies`(스테이지, preset 기본, RC-3) | `2` | `HOSPITAL_TRAFFIC_DUMMIES` 다. 로비·복도 고정 루프 0.5 m/s, 진짜 AMR 이 1.5 m 안이면 선다. 끄기는 `--traffic-dummies 0` 이다 |
+| `pedestrians`(스테이지, preset 기본, RC-3) | `2` | `HOSPITAL_PEDESTRIANS` 다. 로비·병동 앞 복도 왕복 선에 한 명씩, 0.8 m/s 로 멈추지 않는다(`63eeb29`). 끄기는 `--pedestrians 0` 이다 |
 
 스테이지 기본값은 preset `hospital` 이 준다. 인자로 주지 않는다.
+
+RC-3 스테이지 로그의 기록 줄이다. 판정선이 아니다. protocol #697 (g) 의 metric 이 이 줄을 읽는다.
+
+- 봉투 스폰: 스폰마다 `spawn index=<i> pool_slot=<s> order_id=<id> path=… xyz=<x,y,z> yaw=… seed=<seed> epoch=<e>` 한 줄.
+- 리셋 뒤 자세: `/sim/reset` 1 s(sim) 뒤 `reset pose epoch=<e> after_s=1.0 amr_dxy=<m> amr_dyaw=<rad> amr_arm_max_rad=<rad> m0609_max_rad=<rad>` 한 줄.
+  `amr_dxy` 는 출발 자리(dock_1)에서 벗어난 거리다. `*_max_rad` 는 기동 때 잡은 홈 대비 최대 관절 오차다. 못 읽으면 `-` 다.
 
 | 항목 | 골든 | 근거 |
 | --- | --- | --- |

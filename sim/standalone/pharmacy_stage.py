@@ -38,6 +38,7 @@ from p3sim import layout as roomlib  # noqa: E402
 from p3sim import layout_v2  # noqa: E402
 from p3sim import motion  # noqa: E402
 from p3sim import bridge, common, diag, pouch  # noqa: E402
+from p3sim import encounters  # noqa: E402
 from p3sim import reset as resetlib  # noqa: E402
 from p3sim import scene  # noqa: E402
 from p3sim import truth_sensors as sensorlib  # noqa: E402
@@ -78,9 +79,17 @@ HOSPITAL_V2_OFFSET = (-7.85, 9.50)
 HOSPITAL_PARKING = (-8.5, 7.0)
 #: 병원 봉투 풀 크기. 배달한 봉투는 보관함에 남아 풀로 돌아오지 않는다. 그리고 QR 라벨은 풀 크기만큼만
 #: 주문 풀 id 를 돌려 붙인다(`pouch.pool_labels`). 9/24 50b658a 10건: 기본 8 이라 ord-0009·0010 은 QR 붙은
-#: 봉투가 없었고, 9·10번째 배출이 `pool_exhausted` 로 거부됐다. 주문 풀 10건 + 여벌 2. 주차 줄은 y 7.0–8.65 로
+#: 봉투가 없었고, 9·10번째 배출이 `pool_exhausted` 로 거부됐다. 주차 줄은 y 7.0–9.1(15칸) 로
 #: 지도상 비어 있다(시험이 본다).
-HOSPITAL_POUCH_POOL = 12
+#: 15 = 병원 주문 풀 13(침상 10 + 테이블 B·C1·C2 3, 재범 9/25 03:3x beds-all) + 여벌 2. 12 에서는 ord-0013 의
+#: 라벨 봉투가 없다(`pouch.pool_labels` 가 id 를 돌려 붙이므로 풀 < 주문이면 뒤 주문이 pool_exhausted).
+HOSPITAL_POUCH_POOL = 15
+#: 병원 preset 의 가짜 AMR 대수(재범 9/25 00:2x: 회피 장면을 안전판 v0.5.0 에 넣는다). 판정선이 실패하면 0 으로
+#: 되돌리고 그 항목만 뺀 채 동결한다(작전 결정 규칙). 끄는 인자는 `--traffic-dummies 0`.
+HOSPITAL_TRAFFIC_DUMMIES = 2
+#: 병원 preset 의 보행자 수 — 왕복 선 둘(로비·병동 앞 복도)에 한 명씩(재범 9/25 회피 장면). 판정선이 실패하면
+#: 0 으로 되돌리고 그 항목만 뺀 채 동결한다(작전 결정 규칙). 끄는 인자는 `--pedestrians 0`.
+HOSPITAL_PEDESTRIANS = 2
 #: 병원 경로의 "벨트 위" 높이 띠(m). 출발점 바로 밑 트랙 높이를 재지 않아 BeltModel 의 0.05 보다 넉넉히 둔다(추정).
 HOSPITAL_ON_BELT_HEIGHT = 0.10
 #: at_end 시한 메모(로그만). 잰 운반 시간 34.58 s, 오케스트레이터 belt_timeout_s 60 과 같게 둔다.
@@ -189,6 +198,7 @@ PRESETS = {
                  "base_deactivate": ["ridgeback_ur5", "Graph", "gripper", HOSPITAL_CORRIDOR_CART],
                  "base_root_prims": True, "parking_origin": list(HOSPITAL_PARKING),
                  "pouch_pool": HOSPITAL_POUCH_POOL, "tray_clip": True,
+                 "traffic_dummies": HOSPITAL_TRAFFIC_DUMMIES, "pedestrians": HOSPITAL_PEDESTRIANS,
                  "zones_file": str(HOSPITAL_ZONES)},
     # No ROS: belt dispensing and the rail refill loop forever (what 마클2 runs for selfdemo refills).
     "selfdemo-refill": {"mode": "selfdemo", "loop": 0, "refill_loop": 0, "rail_drive": VERIFIED_RAIL_DRIVE},
@@ -341,10 +351,18 @@ def build_parser():
                              "센서만 켠 채 도크에서 서 있는다. 2..N 은 zones 의 dock_2..dock_4 다. "
                              "다중 배송 로직은 없다(재범 9/23)")
     parser.add_argument("--traffic-dummies", type=int, default=0, metavar="N",
-                        help="병원 로비·복도를 도는 가짜 AMR N 대(0-2, 기본 0, 병원 preset 에서도 끔; 재범 9/24 부가 "
-                             "장면). 합본 모양·노란 단색·위에 DUMMY. 주행 스택 없이 고정 루프 0.5 m/s, 진짜 AMR 이 "
+                        help="병원 로비·복도를 도는 가짜 AMR N 대(0-2, 기본 0, 병원 preset 은 "
+                             "HOSPITAL_TRAFFIC_DUMMIES; 끄려면 --traffic-dummies 0. "
+                             "재범 9/25 안전판 v0.5.0 회피 장면). "
+                             "합본 모양·노란 단색·위에 DUMMY. 주행 스택 없이 고정 루프 0.5 m/s, 진짜 AMR 이 "
                              "1.5 m 안이면 선다. 충돌 상자는 /Amr 밖이라 기존 접촉 로그에 잡힌다. "
                              "--amr --amr-combined 와 병원 zones 가 있어야 한다(p3sim/traffic_dummies.py)")
+    parser.add_argument("--pedestrians", type=int, default=0, metavar="N",
+                        help="병원 복도를 가로질러 왕복하는 보행자 N 명(0-2, 기본 0, "
+                             "병원 preset 은 HOSPITAL_PEDESTRIANS; "
+                             "끄려면 --pedestrians 0. 재범 9/25 회피 장면). 캡슐+머리, "
+                             "옷 파랑/초록, 0.8 m/s 로 멈추지 않는다 — AMR 이 피하는 장면이다. 충돌체 ON(라이다·"
+                             "접촉 로그). 병원 zones 가 있어야 한다(p3sim/pedestrians.py)")
     parser.add_argument("--amr-start", type=float, nargs=2, default=None, metavar=("X", "Y"),
                         help="AMR 출발 자리(m, map). 기본값은 빈월드의 dock_1 이다")
     parser.add_argument("--no-room", action="store_true", help="belt only: skip shelf, dispenser, rail tracks, wall")
@@ -561,6 +579,8 @@ def build_parser():
 DECOR_ATLAS = Path(__file__).resolve().parents[1] / "assets" / "decor" / "labels.json"
 #: 도크 충전 스테이션 표시 아틀라스(재범 채택 9/24). 데코와 같이 켜고 끈다(--no-hospital-decor).
 CHARGING_ATLAS = DECOR_ATLAS.with_name("charging.json")
+#: M0609 셀 바닥 글자 아틀라스(재범 9/25). 데코와 같이 켜고 끈다.
+WORKCELL_LABELS = DECOR_ATLAS.with_name("workcell_labels.json")
 
 
 def decor_routes_path(zones_file):
@@ -583,10 +603,28 @@ def build_hospital_decor(stage, args, layout, log):
                                 hospital_nav.BODY_LENGTH, hospital_nav.BODY_WIDTH, atlas["uv"])
     built = hospital_decor.build(stage, f"{STAGE_ROOT}/HospitalDecor", decor,
                                  DECOR_ATLAS.with_name(atlas["image"]), log)
+    # 테이블 윗면 색(재범 9/25): B 파랑·C 초록·D 노랑. 시각 재질만. 앵커·hospital_nav 의 prim 경로는 씬 파일 기준
+    # (/World/…)이고, 스테이지는 씬을 base_scene.BASE_ROOT/Scene 아래에 붙인다 — 그 경로로 옮겨 찾는다
+    # (회차74 50b8769: 옮기지 않아 `table_tints painted=2 missing=11`).
+    tints = hospital_decor.table_tints(hospital_nav.load_anchors()["bedside_tables"],
+                                       [t["prim"] for t in hospital_nav.room_tables().values()])
+    tints = [(base_scene.scene_prim_path(prim), color) for prim, color in tints]
+    hospital_decor.build_table_tints(stage, f"{STAGE_ROOT}/HospitalDecor", tints, log)
     charging_atlas = json.loads(CHARGING_ATLAS.read_text(encoding="utf-8"))
-    items, skipped = hospital_decor.charging_plan(layout["zones"], charging_atlas["uv"])
+    items, skipped = hospital_decor.charging_plan(layout["zones"], charging_atlas["uv"],
+                                                  hospital_nav.load_anchors(HOSPITAL_ANCHORS)["outlets"],
+                                                  hospital_nav.BODY_LENGTH, hospital_nav.BODY_WIDTH)
     hospital_decor.build_charging(stage, f"{STAGE_ROOT}/HospitalDecor/Charging", items, skipped,
                                   CHARGING_ATLAS.with_name(charging_atlas["image"]), log)
+    workcell = getattr(args, "workcell_data", None)
+    if workcell:
+        # M0609 셀 바닥(재범 9/25). 워크셀 JSON 이 있을 때만 — 자리가 거기서 나온다.
+        from p3sim import views, workcell_decor
+
+        labels = json.loads(WORKCELL_LABELS.read_text(encoding="utf-8"))
+        cell_decor = workcell_decor.plan(workcell, labels["uv"], views.HOSPITAL_VIEWS)
+        workcell_decor.build(stage, f"{STAGE_ROOT}/HospitalDecor/Workcell", cell_decor,
+                             WORKCELL_LABELS.with_name(labels["image"]), log)
     return built
 
 
@@ -806,6 +844,8 @@ def validate(args):
         problems.append("--canister-qr-dir needs --catalog and scene v2 (the catalog maps shelf cells to cn- ids)")
     if getattr(args, "m0609_hand_camera", False) and not args.robot_usd:
         problems.append("--m0609-hand-camera needs --robot-usd (the camera follows the M0609 link_6)")
+    if getattr(args, "pedestrians", 0) and not (0 <= args.pedestrians <= 2):
+        problems.append(f"--pedestrians 는 0-2 다: {args.pedestrians}")
     if getattr(args, "traffic_dummies", 0):
         if not (0 <= args.traffic_dummies <= 2):
             problems.append(f"--traffic-dummies 는 0-2 다: {args.traffic_dummies}")
@@ -1198,8 +1238,10 @@ def run(args):
                     try:
                         from p3sim import patient_plates
 
+                        from p3sim import hospital_zones as hzones
+
                         plates = patient_plates.plates(layout["zones"], layout["hospital"]["cabinet_sizes"],
-                                                       bed_patients(args))
+                                                       bed_patients(args), hzones.station_tables(args.zones_file))
                         patient_plates.build(stage, f"{STAGE_ROOT}/PatientPlates", plates,
                                              Path(args.qr_dir).expanduser(), log)
                     except Exception as error:
@@ -1316,6 +1358,18 @@ def run(args):
             except Exception as error:
                 log(f"WARN traffic dummies disabled reason={type(error).__name__}: {error}")
                 traffic = None
+
+        walkers = None
+        if getattr(args, "pedestrians", 0) and layout.get("zones"):
+            # 보행자(재범 9/25 회피 장면). 소품이라 실패해도 한 바퀴는 돈다.
+            try:
+                with common.step(log, "build_pedestrians"):
+                    from p3sim import pedestrians
+
+                    walkers = pedestrians.Pedestrians(stage, f"{STAGE_ROOT}/Pedestrians", args.pedestrians, log)
+            except Exception as error:
+                log(f"WARN pedestrians disabled reason={type(error).__name__}: {error}")
+                walkers = None
 
         arm = None
         if args.robot_usd:
@@ -1544,9 +1598,11 @@ def run(args):
             world.step(render=True)
         chase_follow = None
         traffic_state = {"last": None, "extras": None}
+        walker_state = {"last": None}
+        encounter_state = {"tracker": encounters.Tracker(), "on": True}
 
-        def traffic_tick(now_s):
-            """가짜 AMR 을 한 틱 옮긴다. 진짜 AMR 자리는 amr_1 몸체 + 여벌 합본의 base_link(서 있든 가든)."""
+        def real_amr_xys():
+            """진짜 AMR (x, y) 목록: amr_1 몸체 + 여벌 합본의 base_link(서 있든 가든). 더미·보행자가 같이 쓴다."""
             if traffic_state["extras"] is None:
                 from isaacsim.core.prims import SingleXFormPrim
                 from pxr import Usd
@@ -1566,9 +1622,13 @@ def run(args):
             for prim in traffic_state["extras"]:
                 position, _quat = prim.get_world_pose()
                 real.append((float(position[0]), float(position[1])))
+            return real
+
+        def traffic_tick(now_s):
+            """가짜 AMR 을 한 틱 옮긴다."""
             dt = 0.0 if traffic_state["last"] is None else max(0.0, now_s - traffic_state["last"])
             traffic_state["last"] = now_s
-            traffic.update(dt, real)
+            traffic.update(dt, real_amr_xys())
         log_surface("after_reset")
         if args.view != "none":  # after reset so nothing moves the camera back; the user can orbit freely after
             hospital_viewport = hospital_full(args)
@@ -1709,6 +1769,7 @@ def run(args):
                             world.step(render=False)
                         names, positions, _velocities = amr.read_all()
                         arm_home = dict(zip(names[3:], (round(v, 6) for v in positions[3:]), strict=True))
+                        amr.arm_home = list(positions[3:])  # 리셋 뒤 자세 대조(`reset pose`)의 기준
                         log(f"amr arm_home steps={args.ur5_spawn_settle_steps} joints={arm_home} "
                             f"(비전: 이 값을 home_joint_positions 로 쓴다. 정착 뒤 값이다)")
             except Exception as error:  # 베이스가 안 붙어도 나머지 장면은 돈다
@@ -1807,7 +1868,7 @@ def run(args):
         state = {"epoch": beltlib.FIRST_EPOCH, "spawned": 0, "pouch": None, "pouch_path": None, "pouch_index": None,
                  "at_end_since": None,
                  "carried": [], "ur5": {"seq": None, "slot": 0},
-                 "reset_due": None, "reset_epoch": None, "demo_orders": None, "demo_count": 0,
+                 "reset_due": None, "reset_epoch": None, "reset_pose_due": None, "demo_orders": None, "demo_count": 0,
                  "pick_notices_ignored_ur5": 0, "obs_mode": obslib.MODE_SIM_SENSOR, "obs_zone": obslib.ZONE_UNKNOWN}
         physics_steps = obslib.StepCounter()  # one counter for every Isaac observation seq (belt now, gripper next)
         stall_log = common.ThrottledLog(20)   # 긴 틱은 몰려 온다. 첫 줄과 20번째마다만 남긴다
@@ -1816,6 +1877,11 @@ def run(args):
         # ---- K4·K5 참값 센서 (--sim-sensors). 스텁이 아니라 센서다: 판정 영역 안에 실제로 있는 것만 낸다.
         sensors_on = args.sim_sensors and ros is not None
         sensor_beds = {bed: sorted(patients)[0] for bed, patients in bed_patients(args).items()}
+        sensor_stations = []
+        if getattr(args, "zones_file", None) and Path(args.zones_file).is_file():
+            from p3sim import hospital_zones as hzones
+
+            sensor_stations = hzones.station_tables(args.zones_file)
         sensor_frame = args.ur5_base_frame or sensorlib_frame_default()
         if sensors_on:
             log(f"sim_sensors on pouches={bridge.POUCHES}@{sensorlib.POUCHES_HZ:g}Hz "
@@ -1982,11 +2048,13 @@ def run(args):
                 return None
             # 후보를 **침상으로 좁힌다.** 안 좁히면 가장 가까운 것이 `load`·`dock_1` 로 나와 침상 앞인데도
             # 아무것도 안 내는 경우가 생긴다(둘은 0.60 m 밖에 안 떨어져 있다).
-            candidates = {zone: pose for zone, pose in (layout["zones"] or {}).items() if zone in sensor_beds}
+            candidates = {zone: pose for zone, pose in (layout["zones"] or {}).items()
+                          if zone in sensor_beds or zone in sensor_stations}
             zone_id = sensorlib.parked_zone(positions, candidates,
                                             sensorlib.TAG_READ_RADIUS, roomlib.ZONE_TOL["tol_yaw"])
             patient = sensor_beds.get(zone_id)
-            if zone_id is None or patient is None:
+            read = None if zone_id is None else sensorlib.tag_for_zone(zone_id, sensor_stations, sensor_beds)
+            if read is None:
                 # **안 내는 것은 맞다** — 빈 `tag_id` 를 내면 인증이 거짓 통과한다(비전 #417 4절).
                 # 그런데 조용하면 lap8 처럼 ⑦ `AUTH_FAIL` 의 원인이 거리인지 yaw 인지 환자 표인지
                 # 갈리지 않는다. 메시지는 그대로 안 내고 **진단 줄만** 찍는다.
@@ -1995,11 +2063,10 @@ def run(args):
                                                             sensorlib.TAG_READ_RADIUS,
                                                             roomlib.ZONE_TOL["tol_yaw"])
                     log(f"tag_reads none base=({positions[0]:.4f}, {positions[1]:.4f}, {positions[2]:.4f}) "
-                        f"zone_id={zone_id} patient={patient} beds={sorted(sensor_beds)} "
+                        f"zone_id={zone_id} patient={patient} beds={sorted(sensor_beds)} stations={sensor_stations} "
                         f"nearest={near} (안 내는 것이 맞다 — 빈 tag_id 는 인증을 거짓 통과시킨다)")
                 return None
-            return sensorlib.tag_message(sim_now(), state["epoch"], sensor_frame, zone_id,
-                                         sensorlib.patient_tag(patient))
+            return sensorlib.tag_message(sim_now(), state["epoch"], sensor_frame, zone_id, read[0], kind=read[1])
         pouch_motion = obslib.MotionTracker(args.settle_speed, args.settle_time_s)
         gripper_gate = obslib.GripperCommandGate()  # --gripper-command-seq
         state["gripper_bool_ignored"] = 0
@@ -2306,9 +2373,28 @@ def run(args):
             state["obs_mode"] = obslib.MODE_SIM_SENSOR
             gripper_gate.reset()  # command_seq starts again at 1 after RESET_DONE
             ok, message = injection.outcome()
+            state["reset_pose_due"] = (sim_now() + resetlib.POSE_CHECK_DELAY_S, epoch)
             log(f"reset done epoch={epoch} ok={ok} message={message}")
             log_surface(f"after_sim_reset epoch={epoch}")
             return ok, message
+
+        def log_reset_pose():
+            """리셋 1 s 뒤 도크 자세 오차와 팔 관절 오차 한 줄(#696 제안 4). 판정하지 않고 적기만 한다."""
+            _due, epoch = state["reset_pose_due"]
+            state["reset_pose_due"] = None
+            errors = {}
+            base = None
+            if amr is not None:
+                base, _velocities = amr.read()
+                if getattr(amr, "arm_indices", None):
+                    _names, positions, _velocities = amr.read_all()
+                    errors["amr_arm"] = resetlib.max_joint_error(getattr(amr, "arm_home", None), positions[3:])
+            if cell is not None and getattr(cell, "home_positions", None) is not None:
+                errors["ur5"] = resetlib.max_joint_error(cell.home_positions, cell.robot.get_joint_positions())
+            if arm is not None and arm.get("home_positions") is not None:
+                errors["m0609"] = resetlib.max_joint_error(arm["home_positions"],
+                                                           arm["articulation"].get_joint_positions())
+            log(resetlib.pose_line(epoch, base, errors))
 
         def handle_ros():
             for text in ros.take(bridge.DISPENSE_REQUEST):
@@ -3288,8 +3374,30 @@ def run(args):
                 next_amr_states = common.next_publish_time(next_amr_states, now, amrlib.COMMAND_HZ)
             if chase_follow is not None:
                 chase_follow()
+            if state["reset_pose_due"] is not None and sim_now() >= state["reset_pose_due"][0]:
+                try:
+                    log_reset_pose()
+                except Exception as error:  # 로그 한 줄이 회차를 멈추지 않는다
+                    log(f"WARN reset pose unreadable reason={type(error).__name__}: {error}")
+            if walkers is not None:
+                walker_now = sim_now()
+                walkers.update(0.0 if walker_state["last"] is None else walker_now - walker_state["last"], walker_now,
+                               real_amr_xys())
+                walker_state["last"] = walker_now
             if traffic is not None:
                 traffic_tick(sim_now())       # 시뮬 시간 — 0.5 m/s 는 sim 기준이다(`now` 는 벽시계)
+            if amr is not None and (walkers is not None or traffic is not None) and encounter_state["on"]:
+                # AMR 2 m 안에 든 보행자·더미 구간(#697 avoidance_encounters). 기록만 한다.
+                try:
+                    others = {**(walkers.positions() if walkers is not None else {}),
+                              **(traffic.positions() if traffic is not None else {})}
+                    base = amr.base_world_pose()
+                    for line in encounter_state["tracker"].update(sim_now(), None if base is None else base[:2],
+                                                                  others):
+                        log(line)
+                except Exception as error:  # 로그 한 줄이 회차를 멈추지 않는다. 한 번 실패하면 끈다
+                    log(f"WARN encounters disabled reason={type(error).__name__}: {error}")
+                    encounter_state["on"] = False
             if args.gripper_command_seq and ros is not None and cell is not None and now >= next_gripper:
                 ros.publish(bridge.GRIPPER_STATE, bridge.encode(
                     bridge.GRIPPER_STATE, stamp=bridge.stamp(sim_now()),

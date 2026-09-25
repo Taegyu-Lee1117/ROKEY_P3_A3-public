@@ -16,6 +16,10 @@ POOL = [{'order_id': f'ord-{n:04d}', 'bed': bed, 'mode': 'urgent' if n == 2 else
         for n, bed in enumerate(BEDS, 1)]
 ROOMS = {bed: ('C1' if bed.startswith('bed_a') else 'C2') for bed in BEDS}
 LABELS = {bed: f'D{n}' for n, bed in enumerate(BEDS, 1)}
+#: 재범 9/25: 병동 B·병실 C 테이블 주문 셋을 더한 풀(order_pool.hospital.yaml 과 같은 모양).
+TABLES = [('ord-0011', 'station_b'), ('ord-0012', 'station_c'), ('ord-0013', 'station_d')]
+POOL13 = POOL + [{'order_id': o, 'bed': bed, 'mode': 'single', 'used': False} for o, bed in TABLES]
+ROOMS13 = {**ROOMS, 'station_b': None, 'station_c': 'C1', 'station_d': 'C2'}
 
 
 class PlanTests(unittest.TestCase):
@@ -64,6 +68,24 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual({ROOMS[b] for b in beds}, {'C1', 'C2'})
         self.assertTrue(all(s['request_id'].startswith('beds-') for s in plan))
         self.assertEqual(ho.check_plan(plan, POOL, ROOMS), [])
+
+    def test_beds_all_adds_the_two_room_tables_and_the_ward_table(self):
+        """재범 9/25 03:3x: D1–D10 + C1 + C2 + B = 요청 13(그중 긴급 1). C 는 병실 묶음 1건, B 는 1인."""
+        plan = ho.profile_plan('beds-all', POOL13, ho.DEFAULT_BATCH, urgent_after=1)
+        self.assertEqual(len(plan), 13)
+        self.assertEqual(sum(s['urgent'] for s in plan), 1)
+        self.assertEqual([(s['mode'], s['destination_id'], s['orders']) for s in plan[-3:]],
+                         [(2, 'station_c', ['ord-0012']), (2, 'station_d', ['ord-0013']),
+                          (0, 'station_b', ['ord-0011'])])
+        self.assertEqual([s['request_id'] for s in plan[-3:]], ['beds-11-room', 'beds-12-room', 'beds-13-single'])
+        self.assertEqual(ho.check_plan(plan, POOL13, ROOMS13), [])
+        self.assertIn('계획에 없는 풀 주문', ' '.join(ho.check_plan(plan[:-1], POOL13, ROOMS13)))
+
+    def test_default_plan_ignores_table_orders_and_still_needs_every_bed(self):
+        plan = ho.build_plan(POOL13)
+        self.assertEqual([s['orders'] for s in plan], [s['orders'] for s in ho.build_plan(POOL)])
+        self.assertEqual(ho.check_plan(plan, POOL13, ROOMS13), [])
+        self.assertIn('계획에 없는 풀 주문', ' '.join(ho.check_plan(plan[:-1], POOL13, ROOMS13)))
 
     def test_station_b_waits_for_the_zone(self):
         plan = ho.profile_plan('station-b', POOL, ho.DEFAULT_BATCH, urgent_after=1)

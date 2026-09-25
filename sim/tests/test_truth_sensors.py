@@ -465,7 +465,7 @@ class StageWiring(unittest.TestCase):
         빈 `tag_id` 를 내면 orchestrator 가 스텁 태그로 비교해 인증이 **거짓 통과**한다(비전 #417 4절).
         그래서 이 줄 뒤에는 메시지를 만드는 코드가 오면 안 된다.
         """
-        guard = self.source.index("if zone_id is None or patient is None:")
+        guard = self.source.index("if read is None:")
         end = self.source.index("return None", guard)
         # 판정 줄과 `return None` **사이**만 본다. 그 뒤는 성공 경로라 `tag_message` 가 있는 것이 맞다.
         self.assertNotIn("sensorlib.tag_message(", self.source[guard:end],

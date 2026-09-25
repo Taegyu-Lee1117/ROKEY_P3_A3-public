@@ -158,6 +158,47 @@ class TrayClipWiringTests(unittest.TestCase):
         self.assertIn("tray_clip.update(", source)
 
 
+class TrafficDummiesDefaultTests(unittest.TestCase):
+    """재범 9/25 00:2x: 회피 장면을 안전판에. 병원 preset 은 더미 2 대, 끄는 인자는 그대로다."""
+
+    def test_hospital_runs_two_dummies_by_default_and_zero_turns_them_off(self):
+        args = STAGE.parse_args(["--preset", "hospital", *SITE])
+        self.assertEqual(STAGE.HOSPITAL_TRAFFIC_DUMMIES, args.traffic_dummies)
+        self.assertEqual(2, STAGE.HOSPITAL_TRAFFIC_DUMMIES)
+        off = STAGE.parse_args(["--preset", "hospital", *SITE, "--traffic-dummies", "0"])
+        self.assertEqual(0, off.traffic_dummies)
+        self.assertEqual(0, STAGE.parse_args(["--preset", "hospital-full"]).traffic_dummies)
+
+
+class PedestriansDefaultTests(unittest.TestCase):
+    """재범 9/25 00:2x: 보행자도 병원 preset 기본 ON(선 둘에 한 명씩), 끄는 인자는 그대로다."""
+
+    def test_hospital_walks_two_pedestrians_by_default_and_zero_turns_them_off(self):
+        args = STAGE.parse_args(["--preset", "hospital", *SITE])
+        self.assertEqual(STAGE.HOSPITAL_PEDESTRIANS, args.pedestrians)
+        self.assertEqual(2, STAGE.HOSPITAL_PEDESTRIANS)
+        self.assertEqual([], STAGE.validate(args))
+        off = STAGE.parse_args(["--preset", "hospital", *SITE, "--pedestrians", "0"])
+        self.assertEqual(0, off.pedestrians)
+        self.assertEqual(0, STAGE.parse_args(["--preset", "hospital-full"]).pedestrians)
+
+
+class StationTagTests(unittest.TestCase):
+    """재범 9/25 03:3x: 병동 → B, 병실 → C 테이블, 병상 → D. 테이블에서는 `st-<zone>`, 침상에서는 `pt-<환자>`."""
+
+    def test_tables_are_the_three_station_zones_with_a_cabinet(self):
+        self.assertEqual(["station_b", "station_c", "station_d"], hospital_zones.station_tables(ZONES))
+
+    def test_tables_read_station_tags_first_and_beds_read_patient_tags(self):
+        stations = hospital_zones.station_tables(ZONES)
+        beds = {"bed_a1": "1001", "station_b": "2011"}
+        self.assertEqual(("st-station_b", "station"), truth_sensors.tag_for_zone("station_b", stations, beds))
+        self.assertEqual(("st-station_d", "station"), truth_sensors.tag_for_zone("station_d", stations, beds))
+        self.assertEqual(("pt-1001", "patient"), truth_sensors.tag_for_zone("bed_a1", stations, beds))
+        self.assertIsNone(truth_sensors.tag_for_zone("bed_b1", stations, beds))
+        self.assertIsNone(truth_sensors.tag_for_zone("station_a", stations, beds))
+
+
 class HospitalPouchPoolTests(unittest.TestCase):
     """9/24 10건(50b658a): 풀 8 에 주문 10 — ord-0009·0010 배출이 pool_exhausted 로 거부됐다."""
 
@@ -167,7 +208,7 @@ class HospitalPouchPoolTests(unittest.TestCase):
         self.orders = sorted(set(re.findall(r"order_id:\s*(ord-[0-9]{4})", text)))
 
     def test_every_hospital_order_has_its_own_labelled_pouch(self):
-        self.assertEqual(10, len(self.orders))
+        self.assertEqual(13, len(self.orders))   # 침상 10 + 테이블 B·C1·C2(재범 9/25)
         labels = pouch.pool_labels(self.orders, self.args.pouch_pool)
         self.assertEqual(set(self.orders), set(labels))
         self.assertGreaterEqual(self.args.pouch_pool, len(self.orders) + 2)   # 여벌 2(보류·재시도)
@@ -223,11 +264,16 @@ class HospitalRoomTests(unittest.TestCase):
         self.assertEqual((-8.1937, 4.9644, 0.3847, -1.5708), hospital["belt_end"])
         self.assertEqual(hconv.SPAWN, self.room["belt_start"])
         beds = {name for name in self.room["zones"] if name.startswith("bed_") and "/" not in name}
-        self.assertEqual({f"{bed}/cabinet" for bed in beds} | {"station_b/cabinet"}, set(hospital["cabinet_sizes"]))
+        tables = {"station_b/cabinet", "station_c/cabinet", "station_d/cabinet"}
+        self.assertEqual({f"{bed}/cabinet" for bed in beds} | tables, set(hospital["cabinet_sizes"]))
         for name, (sx, sy) in hospital["cabinet_sizes"].items():  # 협탁 bbox ≈ 0.50 × 0.53(앵커 JSON)
             if name == "station_b/cabinet":   # 스테이션 B 테이블 폭 × 놓는 띠(9/24)
                 self.assertAlmostEqual(1.088, sx, places=3)
                 self.assertAlmostEqual(hospital_nav.STATION_B_STRIP, sy, places=3)
+                continue
+            if name in tables:   # 병동 입구 복도 협탁(C1·C2): 긴 변이 y — 놓는 띠(x) × 긴 변(y)(9/25)
+                self.assertAlmostEqual(hospital_nav.STATION_B_STRIP, sx, places=3)
+                self.assertAlmostEqual(1.088, sy, places=3)
                 continue
             self.assertAlmostEqual(0.50, sx, places=3, msg=name)
             self.assertAlmostEqual(0.5295, sy, places=3, msg=name)

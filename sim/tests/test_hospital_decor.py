@@ -58,7 +58,9 @@ class Atlas(unittest.TestCase):
 
     def test_every_label_the_floor_uses_is_in_the_atlas(self):
         """글자를 바꾸고 아틀라스를 다시 안 만들면 여기서 걸린다(`make_decor_atlas.py`)."""
-        self.assertEqual(set(D.BAY_LABELS.values()), set(self.meta["uv"]))
+        self.assertEqual(set(D.atlas_texts()), set(self.meta["uv"]))
+        self.assertTrue({"B", "C1", "C2", "B 병동", "C 병실", "D 병상"} <= set(self.meta["uv"]))
+        self.assertTrue({f"D{i}" for i in range(1, 11)} <= set(self.meta["uv"]))
 
     def test_it_is_one_small_opaque_image(self):
         width, height, bits, color = png_header(ATLAS_DIR / self.meta["image"])
@@ -92,13 +94,17 @@ class Plan(unittest.TestCase):
         cls.bays = [s for s in cls.plan["strips"] if s[0].startswith("bay_")]
 
     def test_nothing_is_dropped_by_accident(self):
-        self.assertEqual(self.plan["skipped"], [])
-        self.assertEqual([s[0] for s in self.lines], [name for name, *_ in D.GUIDE_LINES])
-        self.assertEqual(len(self.plan["labels"]), len(D.BAY_LABELS))       # 진 칸도 글자는 남긴다
+        """빠지는 것이 없다 — C 테이블(station_c·c2) zone 이 zones.hospital.yaml 에 들어와 초록 선·칸도 선다."""
+        self.assertEqual([], self.plan["skipped"])
+        self.assertEqual([s[0] for s in self.lines], ["ward_b", "bed_d1", "bed_d5", "station_c", "station_d"])
+        zone_labels = [label for label in self.plan["labels"] if label[0] != "legend"]
+        self.assertEqual(len(zone_labels), len(D.BAY_LABELS))  # 진 칸도 글자는 남긴다
 
     def test_the_bays_that_give_way_are_the_known_ones(self):
-        """적재↔도크 1, B3↔B6 은 같이 서지 않는 이웃 자리다. zones 가 바뀌어 새 겹침이 생기면 여기서 본다."""
-        self.assertEqual(self.plan["merged"], [("dock_1", "load"), ("bed_b6", "bed_b3")])
+        """B3↔B6 은 같이 서지 않는 이웃 자리다. zones 가 바뀌어 새 겹침이 생기면 여기서 본다.
+
+        도크를 벽 앞으로 옮긴 9/25 뒤로 적재↔도크 1 은 안 겹친다. 도크 넷은 충전 칸으로 통일해 겹쳐도 늘 그린다."""
+        self.assertEqual(self.plan["merged"], [("bed_b6", "bed_b3")])
         self.assertEqual(len(self.bays), len(D.BAY_LABELS) - len(self.plan["merged"]))
 
     def test_everything_lies_flat_under_the_lidar_plane(self):
@@ -149,10 +155,116 @@ class Plan(unittest.TestCase):
             self.assertGreater(quad[1][0], quad[0][0])
             self.assertGreater(quad[3][1], quad[0][1])
 
-    def test_the_two_ward_lines_run_side_by_side(self):
-        """간호사실에서 같은 길로 나가는 두 선이 겹치면 깜빡이고 색이 섞인다. 나란히 띄운다."""
-        gap = D.LINE_OFFSETS["ward_a"] - D.LINE_OFFSETS["ward_b"]
-        self.assertGreater(gap, D.LINE_WIDTH)
+    def test_the_lines_from_load_run_side_by_side(self):
+        """적재에서 같은 복도로 나가는 선들이 겹치면 깜빡이고 색이 섞인다. 나란히 띄우고 높이도 다르게 둔다."""
+        offsets = sorted(D.LINE_OFFSETS.values())
+        self.assertTrue(all(b - a > D.LINE_WIDTH for a, b in zip(offsets, offsets[1:], strict=False)))
+        self.assertEqual(len({lift for *_rest, lift in D.GUIDE_LINES}), len(D.GUIDE_LINES))
+
+    def test_colours_follow_the_destination_class(self):
+        """재범 9/25 03:3x: B 병동 파랑, C 병실 초록, D 병상 노랑. 목적지가 아닌 자리는 주황."""
+        colours = {name: color for name, _p, _c, _i, color in self.plan["strips"]}
+        self.assertEqual(colours["ward_b"], D.BLUE)
+        self.assertEqual(colours["bed_d1"], D.YELLOW)
+        self.assertEqual(colours["bed_d5"], D.YELLOW)
+        self.assertEqual(colours["bay_station_b"], D.BLUE)
+        for zone in hn.BED_ZONE.values():
+            if f"bay_{zone}" in colours:
+                self.assertEqual(colours[f"bay_{zone}"], D.YELLOW, zone)
+        for zone in ("load", "dock_2", "station_a"):
+            self.assertEqual(colours[f"bay_{zone}"], D.OTHER_COLOR, zone)
+        self.assertEqual(D.label_style("C1")[0], D.GREEN)
+        self.assertNotIn((1.0, 1.0, 1.0), [c for text in D.atlas_texts() for c in D.label_style(text)])
+
+    def test_the_b_bay_is_the_real_station_b_stop(self):
+        """B 칸은 zones 의 station_b 정차 자세(9.584, 4.660, 180°) 가운데다 — 짐작한 자리가 아니다."""
+        zones = hospital_zones.zones_from_yaml(ZONES)
+        x, y, _z, yaw = zones["station_b"]
+        self.assertAlmostEqual(x, 9.584, places=3)
+        self.assertAlmostEqual(y, 4.66, places=3)
+        self.assertAlmostEqual(abs(yaw), math.pi, places=2)
+        points = next(s[1] for s in self.plan["strips"] if s[0] == "bay_station_b")
+        inner = points[4:]
+        self.assertAlmostEqual(sum(p[0] for p in inner) / 4, x, places=6)
+        self.assertAlmostEqual(sum(p[1] for p in inner) / 4, y, places=6)
+        texts = {zone: text for zone, text, _q, _uv in self.plan["labels"]}
+        self.assertEqual(texts["station_b"], "B")
+
+    def test_beds_are_labelled_d1_to_d10(self):
+        texts = {zone: text for zone, text, _q, _uv in self.plan["labels"]}
+        for label, zone in hn.BED_ZONE.items():
+            self.assertEqual(texts[zone], label)
+
+    def test_legend_sits_in_the_lobby_on_free_floor_away_from_walkers(self):
+        legend = [label for label in self.plan["labels"] if label[0] == "legend"]
+        self.assertEqual([text for _z, text, _q, _uv in legend], [text for text, _cls in D.LEGEND])
+        for _zone, _text, quad, _uv in legend:
+            self.assertTrue(D.on_free_floor(self.grid, quad))
+            self.assertFalse([p for p in quad if D.in_keep_out(p[0], p[1])])
+            for p in quad:
+                for a, b in D.walker_segments():
+                    self.assertGreaterEqual(D._segment_distance(p[:2], a, b), D.LEGEND_CLEARANCE)
+            x0, y0, x1, y1 = D.LEGEND_SEARCH
+            self.assertTrue(all(x0 - 1 <= p[0] <= x1 + 1 and y0 - 1 <= p[1] <= y1 + 1 for p in quad))
+
+
+class RoomTables(unittest.TestCase):
+    """재범 9/25 오버헤드 컷: C 초록 칸·유도선이 병동 입구 복도 협탁 옆 **정차 자세**에.
+
+    B 파랑 칸도 station_b 정차 자세에 있다."""
+
+    def test_bays_and_line_ends_sit_on_the_real_stop_poses(self):
+        zones = dict(hospital_zones.zones_from_yaml(ZONES))
+        routes = D.parse_routes_text(ROUTES.read_text(encoding="utf-8"))
+        atlas = json.loads((ATLAS_DIR / "labels.json").read_text(encoding="utf-8"))["uv"]
+        plan = D.plan(routes, zones, hn.load_map(), hn.BODY_LENGTH, hn.BODY_WIDTH, atlas)
+        strips = {name: (points, color) for name, points, _c, _i, color in plan["strips"]}
+        for zone, line, colour in (("station_b", "ward_b", D.BLUE), ("station_c", "station_c", D.GREEN),
+                                   ("station_d", "station_d", D.GREEN)):
+            x, y = zones[zone][:2]
+            ring, ring_colour = strips[f"bay_{zone}"]
+            cx = sum(p[0] for p in ring[:4]) / 4
+            cy = sum(p[1] for p in ring[:4]) / 4
+            self.assertAlmostEqual(x, cx, places=3, msg=zone)
+            self.assertAlmostEqual(y, cy, places=3, msg=zone)
+            self.assertEqual(colour, ring_colour, zone)
+            points, line_colour = strips[line]
+            end = points[-1]
+            # 선 다섯은 0.06 m 씩 나란히 띄운다(LINE_OFFSETS) — 끝은 정차 중심에서 그 오프셋 + 반폭 안, 곧 칸 안이다.
+            self.assertLess(math.hypot(end[0] - x, end[1] - y), 0.2, f"{line} 끝 {end[:2]} ↔ {zone} ({x}, {y})")
+            self.assertEqual(colour, line_colour, line)
+
+
+class TableTints(unittest.TestCase):
+    def test_b_blue_c_green_d_yellow(self):
+        anchors = hn.load_anchors()
+        tints = D.table_tints(anchors["bedside_tables"], ["/World/Fake/RoomC1"])
+        self.assertEqual(tints[0], ("/World/Environment/hospital/SM_SideTable_02a4_01", D.BLUE))
+        self.assertEqual(tints[1], ("/World/Fake/RoomC1", D.GREEN))
+        d = [prim for prim, color in tints if color == D.YELLOW]
+        self.assertEqual(d, [anchors["bedside_tables"][f"D{i}"]["prim"] for i in range(1, 11)])
+
+    def test_binding_is_visual_only_and_stronger_than_descendants(self):
+        try:
+            from pxr import Usd, UsdGeom, UsdShade
+        except ImportError:
+            self.skipTest("usd-core 없음")
+        stage = Usd.Stage.CreateInMemory()
+        table = UsdGeom.Xform.Define(stage, D.STATION_B_TABLE_PRIM)
+        UsdGeom.Cube.Define(stage, f"{D.STATION_B_TABLE_PRIM}/Top")
+        lines = []
+        painted = D.build_table_tints(stage, "/World/Decor", [(D.STATION_B_TABLE_PRIM, D.BLUE),
+                                                              ("/World/Missing", D.YELLOW)], log=lines.append)
+        self.assertEqual(painted, 1)
+        binding = UsdShade.MaterialBindingAPI(table.GetPrim()).GetDirectBindingRel()
+        self.assertEqual(UsdShade.MaterialBindingAPI.GetMaterialBindingStrength(binding),
+                         UsdShade.Tokens.strongerThanDescendants)
+        top_prim = stage.GetPrimAtPath(f"{D.STATION_B_TABLE_PRIM}/Top")
+        top, _ = UsdShade.MaterialBindingAPI(top_prim).ComputeBoundMaterial()
+        self.assertEqual(str(top.GetPath()), "/World/Decor/Looks/TableB")
+        for prim in stage.Traverse():
+            self.assertNotIn("Physics", " ".join(prim.GetAppliedSchemas()), str(prim.GetPath()))
+        self.assertTrue(any("missing prims=['/World/Missing']" in line for line in lines))
 
 
 class Geometry(unittest.TestCase):
@@ -308,3 +420,18 @@ class RoutesText(unittest.TestCase):
         with self.assertRaises(ValueError):
             D.parse_routes_text("routes:\n  - something else\n")
 
+
+class TableTintPaths(unittest.TestCase):
+    """회차74(50b8769): 앵커의 씬 경로(/World/…)를 그대로 찾아 `table_tints painted=2 missing=11` 이었다."""
+
+    def test_every_tint_prim_is_moved_under_the_base_scene_root(self):
+        from p3sim import base_scene, hospital_nav
+
+        tints = D.table_tints(hospital_nav.load_anchors()["bedside_tables"],
+                              [t["prim"] for t in hospital_nav.room_tables().values()])
+        self.assertEqual(13, len(tints))          # B 1 + C 2 + D 10
+        for prim, _color in tints:
+            moved = base_scene.scene_prim_path(prim)
+            self.assertTrue(moved.startswith(f"{base_scene.BASE_ROOT}/Scene/Environment/hospital/"), moved)
+        self.assertEqual("/Elsewhere/X", base_scene.scene_prim_path("/Elsewhere/X"))     # 기본 프림 밖은 그대로
+        self.assertEqual("/WorldX/Y", base_scene.scene_prim_path("/WorldX/Y"))           # 접두사만 같은 이름도 그대로

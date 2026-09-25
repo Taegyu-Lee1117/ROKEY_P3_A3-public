@@ -19,6 +19,7 @@ _PREFIXES = (ORDER_PREFIX, PATIENT_PREFIX, STATION_PREFIX)
 
 # 계약 3절의 zone id 규칙 중 **보관함이 있는 목적지**: 침상과 간호스테이션(9/24 재범: 목적지 = 스테이션 B 테이블).
 # 칸 이름은 `bed` 그대로다 — 스테이션도 병상과 같은 흐름(ScanTag → 내려놓기 → CabinetObservation)으로 간다.
+# 병실 테이블(station_c·station_d = C1·C2 병동 입구 협탁, 재범 9/25)도 스테이션 꼴이라 그대로 받는다.
 _BED = re.compile(r'^(bed_[a-z][0-9]+|station_[a-z])$')
 
 # 값은 DeliveryRequest.msg 의 MODE_ 상수와 같아야 한다.

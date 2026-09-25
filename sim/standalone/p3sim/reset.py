@@ -5,6 +5,8 @@ refilled before the reset, then ok. The timeline is NOT stopped: /clock stays mo
 epoch is carried on later events.
 """
 
+import math
+
 STEPS = ("stop_belt", "remove_pouches", "open_grippers", "m0609_home", "restore_canisters", "clear_timers",
          "set_epoch")
 
@@ -27,3 +29,29 @@ def epoch_note(current, requested):
     if requested <= current:
         return f"epoch {requested} is not greater than current {current}"
     return None
+
+
+#: 리셋 뒤 자세를 재는 때(sim s). 위치를 쓴 직후 값은 쓴 값 그대로라 드라이브가 버티는지 보려면 조금 기다린다(추정).
+POSE_CHECK_DELAY_S = 1.0
+
+
+def max_joint_error(home, now):
+    """관절마다 |now − home| 의 최댓값(rad). 어느 쪽이든 없거나 길이가 다르면 None."""
+    if home is None or now is None or len(home) != len(now) or not len(home):
+        return None
+    return max(abs(float(b) - float(a)) for a, b in zip(home, now, strict=True))
+
+
+def pose_line(epoch, amr_base, arm_errors):
+    """리셋 뒤 초기 자세 대조 한 줄(#696 제안 4, 로그만 — 판정하지 않는다).
+
+    `amr_base` 는 AMR dummy 3축 (x, y, yaw) 관절값이다. 그 원점이 출발 도크라 값 자체가 도크 자세 오차다.
+    `arm_errors` 는 {이름: 홈 대비 최대 관절 오차(rad) 또는 None}. 없는 값은 `-` 로 쓴다.
+    """
+    if amr_base is None:
+        amr = "amr_dxy=- amr_dyaw=-"
+    else:
+        amr = f"amr_dxy={math.hypot(amr_base[0], amr_base[1]):.4f} amr_dyaw={abs(amr_base[2]):.4f}"
+    arms = " ".join(f"{name}_max_rad={'-' if error is None else f'{error:.4f}'}"
+                    for name, error in arm_errors.items())
+    return f"reset pose epoch={epoch} after_s={POSE_CHECK_DELAY_S:.1f} {amr} {arms}".rstrip()

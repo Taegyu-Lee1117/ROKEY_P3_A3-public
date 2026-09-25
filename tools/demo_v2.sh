@@ -43,7 +43,7 @@
 #   P3_POUCH_AT_END     hospital 만. 1 이면 봉투를 A1 끝 롤러 위에 바로 놓는다(S3·S4 단독 회차, --pouch-at-end)
 #   P3_HOSPITAL_SCENE   hospital 만. 병원 씬(기본: $P3_REPO/sim/scenes/hospital_navigationv1.usda)
 #   P3_HOSPITAL_MAP     hospital 만. Nav2 지도(기본: $P3_REPO/src/rokey_p3_navigation/config/maps/hospital.yaml)
-#   P3_AMR_START        hospital 만. AMR 출발 자리 "X Y"(기본 "-8.238 4.169" = zones.hospital.yaml 의 dock_1)
+#   P3_AMR_START        hospital 만. AMR 출발 자리 "X Y"(기본 "-7.272 4.784" = zones.hospital.yaml 의 dock_1, 벽 앞 9/25)
 #   P3_AMR_COUNT        hospital 만. 합본 AMR 대수(1-4, 기본 1). 부하 측정용이고 배송은 첫 대만 한다
 #   P3_BELT_TIMEOUT_S   hospital 만. 오케스트레이터 belt_timeout_s(기본 60. 병원 컨베이어 운반 34.58 s 를 잼, #240)
 #   P3_AMR_COMBINED     AMR 합본(ridgeback_ur5.usd) 경로. 주면 그 구성으로 띄운다. 비우면 받침대 UR5.
@@ -122,7 +122,7 @@ if [[ $P3_WORLD == hospital ]]; then
   P3_ROUTES=${P3_ROUTES:-$P3_REPO/src/rokey_p3_description/config/routes.hospital.yaml}
   P3_HOSPITAL_SCENE=${P3_HOSPITAL_SCENE:-$P3_REPO/sim/scenes/hospital_navigationv1.usda}
   P3_HOSPITAL_MAP=${P3_HOSPITAL_MAP:-$P3_REPO/src/rokey_p3_navigation/config/maps/hospital.yaml}
-  P3_AMR_START=${P3_AMR_START:--8.238 4.169}
+  P3_AMR_START=${P3_AMR_START:--7.272 4.784}
   P3_BELT_TIMEOUT_S=${P3_BELT_TIMEOUT_S:-60}
   P3_AMR_COUNT=${P3_AMR_COUNT:-1}   # hospital 만. 합본 AMR 대수(1-4, 부하 측정용)
   P3_DISPENSE_TIMEOUT_S=${P3_DISPENSE_TIMEOUT_S:-30}   # hospital 만. 어댑터가 Isaac Dispense 응답 시한(s, wall). 10 에서 9/24 not_ready 3회(ord-0009)
@@ -153,6 +153,7 @@ P3_SIM_SENSORS=${P3_SIM_SENSORS:-0}     # emptyworld 만. 스테이지 --sim-sen
 # 병원도 0 이다(작전 결정 9/23: 리하 v0 는 참값 센서 집기. 41725ff 에서 카메라 QR 57 px 로 not_detected ×2).
 # 판독 크기(관측 자세·해상도·standoff)를 잡으면 v1 에서 병원 기본을 1 로 올린다.
 P3_CAMERA_POUCHES=${P3_CAMERA_POUCHES:-0}
+P3_DECK_VISION=${P3_DECK_VISION:-0}     # 1 = 상판 집기 비전 교차 확인(재범 9/25, P3_SIM_SENSORS=1 과 같이)
 P3_BELT_VIEW_STANDOFF=${P3_BELT_VIEW_STANDOFF:-0.30}
 P3_BELT_VIEW_OFFSET=${P3_BELT_VIEW_OFFSET:--0.075}
 P3_POUCH_HEIGHT=${P3_POUCH_HEIGHT:-0.01}   # 스테이지 DEFAULT_POUCH_SIZE 의 z 와 같아야 한다
@@ -244,6 +245,8 @@ has_role() { [[ " ${ROLES[*]} " == *" $1 "* ]]; }
 DOWN_ORDER=($(for role in "${DOWN_ORDER[@]}"; do
   case $role in camview|browser|cap) echo "$role" ;; *) has_role "$role" && echo "$role" ;; esac
 done))
+#: down 이 보는 세션 전부(월드와 무관). 순서는 DOWN_ORDER 와 같은 뜻 — 화면·녹화 먼저, 팔 마지막, 스테이지는 따로.
+DOWN_ALL=(camview browser cap web stack nav arm)
 P3_PEER=${P3_PEER:-}
 two_hosts() { [[ -n $P3_PEER ]]; }
 
@@ -408,6 +411,9 @@ stack_cmd() {
         "$(awk -v s="$P3_BELT_VIEW_STANDOFF" -v h="$P3_POUCH_HEIGHT" 'BEGIN { printf "%.3f", s - h }')"
     elif [[ $P3_SIM_SENSORS == 1 ]]; then
       printf ' sim_pouches:=true sim_tag_reads:=true pouch_source:=sim scan_tag_source:=sim sim_cabinet:=true'
+      # 비전 교차 확인(재범 9/25 점수판 AI 비전, opt-in): 참값으로 집되 상판 집기 직전 손 카메라 검출이 참값과
+      # 0.05 m 안이면 검출 좌표로 집는다. 검출기는 5 Hz 상한. 스텁 검출기와는 같이 켤 수 없다(launch 가 멈춘다).
+      [[ $P3_DECK_VISION == 1 ]] && printf ' use_stub_detector:=false use_pouch_detector:=true vision_check:=true detector_max_rate_hz:=5.0 detector_pouch_distance_m:=0.30'
     fi
     # 자동 주문은 기본으로 끈다. 그것이 먼저 뜨면 사람이 넣은 요청이 409 trip_in_progress 이고,
     # 그 주문의 침상(bed_a2)이 팔의 cabinet_frame(한 zone 고정)과 부딪힌다(실습29).
@@ -425,6 +431,9 @@ stack_cmd() {
   [[ $P3_CONTAINER_QR == 1 ]] && printf ' m0609_save_reads_dir:=%q' "$P3_LOG_DIR/${STAMP:-unknown}-qr-reads"
   printf ' publish_clock:=false emulate_m0609:=false use_stub_m0609:=false dispenser_file:=%q order_pool_file:=%q run_host:=%q' \
     "$P3_DISPENSER_FILE" "$P3_ORDER_POOL" "$P3_RUN_HOST"
+  # 병원: 병실 묶음 → 그 방 테이블(C), 스테이션 자리 주문 → st- 인식표(재범 9/25). 주행·웹과 같은 구역 파일이다.
+  [[ $P3_WORLD == hospital ]] && printf ' zones_file:=%q' "$P3_ZONES"
+  return 0
 }
 
 web_cmd() {
@@ -828,7 +837,9 @@ stop_role() {  # C-c 를 보내고 exit= 를 기다린다. 끝나면 빈 셸만 
 cmd_down() {
   [[ -f $STAMP_FILE ]] && STAMP=$(<"$STAMP_FILE") || STAMP=unknown
   local failed=0
-  for role in "${DOWN_ORDER[@]}"; do stop_role "$role" || failed=1; done
+  # down 은 월드·P3_ROLES 와 상관없이 우리 세션 전부를 본다. 없는 세션은 stop_role 이 건너뛴다.
+  # P3_WORLD 없이 부르면 DOWN_ORDER 에 nav 가 빠져 p3v2-nav 가 남았다(마클1 회차73, #240 5818833284).
+  for role in "${DOWN_ALL[@]}"; do stop_role "$role" || failed=1; done
   if ((failed)); then
     say "안 내려간 것이 있어 stage 는 내리지 않는다. status 로 본다."
     exit 1
@@ -860,7 +871,7 @@ cmd_status() {
 
 cmd_env() {
   for name in P3_WORLD P3_ROLES P3_PEER P3_DOMAIN P3_M0609 P3_DISPENSER_FILE P3_REPO P3_INSTALL P3_ORDER_POOL P3_ZONES \
-      P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_CAMERA_POUCHES P3_CONTAINER_QR P3_CATALOG P3_CAMERA_VIEW P3_CAMERA_RESOLUTION P3_BELT_VIEW_STANDOFF P3_BELT_VIEW_OFFSET P3_QR_DIR P3_AUTO_ORDER P3_AMR_COMBINED P3_HEADLESS P3_ISAAC_PY \
+      P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_CAMERA_POUCHES P3_DECK_VISION P3_CONTAINER_QR P3_CATALOG P3_CAMERA_VIEW P3_CAMERA_RESOLUTION P3_BELT_VIEW_STANDOFF P3_BELT_VIEW_OFFSET P3_QR_DIR P3_AUTO_ORDER P3_AMR_COMBINED P3_HEADLESS P3_ISAAC_PY \
       P3_ISAAC_BRIDGE_LIB P3_FASTDDS_PROFILE P3_WEB_PY P3_WEB_HOST P3_WEB_PORT P3_V2_SEED P3_RUN_HOST P3_LOG_DIR \
       P3_V2_GUARDED_MODULE_PATH P3_SESSION_PREFIX P3_SCREEN_SIZE P3_ISAAC_WINDOW P3_STAGE_ARGS P3_BROWSER P3_BROWSER_WIDTH P3_BROWSER_HEIGHT P3_WEB_QUERY \
       P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN P3_STAGE_READY P3_STAGE_TIMEOUT_S P3_ARM_READY P3_STACK_READY; do

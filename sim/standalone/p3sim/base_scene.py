@@ -147,6 +147,18 @@ def layer_units(data):
     return (meters.group(1) if meters else "unset"), (up.group(1) if up else "unset")
 
 
+def scene_prim_path(path, root=BASE_ROOT, default_prim="World"):
+    """씬 파일 기준 prim 경로(`/World/Environment/…`, 앵커 JSON 모양) → 스테이지에 붙은 경로
+    (`<root>/Scene/Environment/…`).
+
+    add_base_scene 은 씬의 기본 프림(`/World`)을 `<root>/Scene` 에 reference 한다. 기본 프림 밖 경로는 그대로 둔다.
+    """
+    prefix = f"/{default_prim}"
+    if path == prefix or path.startswith(prefix + "/"):
+        return f"{root}/Scene{path[len(prefix):]}"
+    return path
+
+
 def expand_paths(stage, base, patterns):
     """Absolute prim paths for patterns relative to `base`; the last component may hold fnmatch wildcards
     (e.g. Environment/hospital/SM_PillBottleSet_*). Returns (paths, patterns that matched nothing)."""

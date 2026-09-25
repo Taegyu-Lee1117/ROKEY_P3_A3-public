@@ -88,6 +88,50 @@ STATION_B_PLACE_INSET = 0.20
 #: 0.50 이면 인식표 판(0.10)이 놓는 점에서 0.18 떨어진 먼(남) 쪽에 선다. 띠의 북쪽 0.05 는 테이블 밖 허공이다.
 STATION_B_STRIP = 0.50
 
+#: 병실 테이블(C, 재범 9/25: 병실 주문 → C). 재범이 오버헤드 컷에 원으로 찍은 **병동 입구 복도 협탁 둘**이다(작전 정정
+#: 9/25 03:5x). 씬에 있는 실물이라 지도에도 막혀 있다 — 세우지 않는다. zone 이름은 웹·주행 정규식(`station_[a-z]`)을
+#: 지나게 station_c(C1, 위쪽 입구)·station_d(C2, 아래쪽 입구)다.
+#: 상자: 공개 자산 SM_SideTable_02a.usd bbox(x ±0.459, y ±0.211, z 0–0.812) × 씬 변환(scale 1.185·1.950·0.7, yaw −90,
+#: translate 는 아래). yaw −90 이라 월드 x 반폭 = 0.211 × 1.950, y 반폭 = 0.459 × 1.185. 씬 USD(9/25 main)에서 읽은 값:
+#: - C1 `/World/Environment/hospital/SM_SideTable_02a4`(over) translate (20.1414, 5.8722, 0.00004)
+#: - C2 `/World/Environment/hospital/SM_SideTable_02a4_02`(def) translate (20.1508, −2.0611, 0.00004)
+SIDE_TABLE_SCALE = (1.1849030256271362, 1.9497179985046387, 0.7)
+SIDE_TABLE_TOP = 0.812 * SIDE_TABLE_SCALE[2]
+CORRIDOR_TABLES = {
+    "station_c": ("C1", "/World/Environment/hospital/SM_SideTable_02a4", (20.141428075782308, 5.87218258787765)),
+    "station_d": ("C2", "/World/Environment/hospital/SM_SideTable_02a4_02", (20.150828682380293, -2.061100689320967)),
+}
+
+
+def room_tables():
+    """{zone: {"room", "prim", "centre", "min", "max"}} — 병동 입구 복도 협탁(C1·C2)의 월드 상자. 씬 prim 경로다."""
+    out = {}
+    hx, hy = 0.211 * SIDE_TABLE_SCALE[1], 0.459 * SIDE_TABLE_SCALE[0]      # yaw −90: 자산 y → 월드 x
+    for zone, (room, prim, (cx, cy)) in CORRIDOR_TABLES.items():
+        out[zone] = {"room": room, "prim": prim, "centre": (cx, cy),
+                     "min": [cx - hx, cy - hy, 0.0], "max": [cx + hx, cy + hy, SIDE_TABLE_TOP]}
+    return out
+
+
+def corridor_table_pose(grid, table):
+    """복도 협탁에 놓는 자리. station_b 처럼 놓는 점이 몸체 왼쪽이다. AMR 은 협탁 서쪽(복도)에 서고 앞이 −y(남).
+
+    놓는 점: 복도 쪽(서) 가장자리에서 STATION_B_PLACE_INSET 안, 협탁 y 가운데, 윗면.
+    """
+    lo, hi = table["min"], table["max"]
+    place = (lo[0] + STATION_B_PLACE_INSET, (lo[1] + hi[1]) / 2.0, hi[2])
+    lateral = STATION_B_PLACE_INSET + STOP_CLEARANCE + BODY_WIDTH / 2 + 0.005
+    found = None
+    for yaw in (-math.pi / 2, math.pi / 2):
+        local = (0.0, lateral) if yaw < 0 else (0.0, -lateral)    # +90 이면 오른쪽 — 왼쪽이 막힐 때만
+        found = choose_pose(grid, place[:2], local, (yaw,), push_axis=1, reach_max=REACH_MAX_CABINET)
+        if found:
+            break
+    side = "왼쪽" if found and found[2] < 0 else "오른쪽"
+    return {"pose": found and found[:3], "reach": found and found[3], "cabinet": place,
+            "note": (f"PDF {table['room']} 병동 입구 협탁 {table['prim'].rsplit('/', 1)[-1]}(재범 9/25), "
+                     f"놓는 점이 몸체 {side}")}
+
 
 def bed_places():
     """{bed zone: {"room", "ward", "label"}} — ROOM_BEDS·WARD·BED_ZONE 에서. 병실이 없는 병상이 있으면 멈춘다."""
@@ -315,12 +359,7 @@ def zone_poses(grid, anchors):
     out = {}
     all_yaws = (0.0, math.pi / 2, math.pi, -math.pi / 2)
     for label, zone in DOCK_ZONE.items():
-        shelf = anchors["outlets"][label]["shelf"]
-        target = (shelf["center"][0], shelf["center"][1])
-        # 창구는 방 벽(+y)에 붙어 있다 — 팔(뒤끝)이 +y 를 보게 몸체 앞은 −y 부터 시도한다.
-        found = choose_pose(grid, target, LOAD_TARGET_LOCAL, (-math.pi / 2,), push_axis=0, reach_max=REACH_MAX_LOAD)
-        out[zone] = {"pose": found and found[:3], "reach": found and found[3], "cabinet": None,
-                     "note": f"PDF {label}, 창구 받침 {shelf['prim'].rsplit('/', 1)[-1]}"}
+        out[zone] = dock_at_wall_pose(grid, anchors, label)
     # **잰 정착 자리**에서 잡는다(작전 결정 9/23). `belt_end` 는 계약 프레임이고 봉투는 그보다 0.12 m 안쪽에 선다.
     found = choose_pose(grid, A1_SETTLED_XY, LOAD_SIDE_TARGET_LOCAL, (0.0, math.pi, math.pi / 2, -math.pi / 2),
                         push_axis=1, reach_max=REACH_MAX_LOAD)
@@ -381,7 +420,51 @@ def zone_poses(grid, anchors):
     out["station_a"] = {"pose": best, "reach": None, "cabinet": None,
                         "note": f"PDF B, 간호스테이션 데스크 {side_used}쪽 면(앞이 데스크를 본다)"}
     out["station_b"] = station_b_pose(grid)
+    for zone, table in room_tables().items():
+        out[zone] = corridor_table_pose(grid, table)
     return out
+
+
+#: 도크를 벽에 붙인다(재범 9/25 "전부 벽에 붙이고 깔끔하게", 비전 산출). 도크 모듈(앵커 outlets `shelf`) 오른쪽(+x)
+#: 옆 벽 앞에 yaw −90(앞이 −y, 팔 뒤끝이 벽)으로 선다.
+#: - y: 걸레받이 앞면 5.335(마클1 실측 9/25, 판 5.330 과 같은 뜻으로 비전은 5.33) − 0.08 − 몸체 반길이.
+#:   받침 넘침 0.034 까지 넣은 뒤끝은 실측 벽 앞면 5.350 에서 0.066 m 다.
+#: - x: 모듈 받침 오른쪽 끝 + 0.12 + 몸체 반폭. 지도 칸(0.05 m)이 받침을 넓게 잡아 몸체가 그 칸에 닿으면 +x 로
+#:   0.005 m 씩 민다(dock_1 +0.040, dock_2 +0.010, dock_3 +0.015, dock_4 0).
+#: 여유: 지도의 벽 칸(y ≥ 5.30)은 실측 벽(5.350)보다 5 cm 안쪽이라, 이 자세만 STOP_CLEARANCE 0.05 대신 0 으로 지도와
+#: 겹치지 않는 것을 본다. 실측 기준 틈은 벽 0.066·모듈 0.12–0.16 이다.
+DOCK_TRIM_Y = 5.33
+DOCK_WALL_GAP = 0.08
+DOCK_MODULE_GAP = 0.12
+#: 도크를 떠날 때 접근점까지 곧게 물러난 뒤 거기서 돈다(navigation routes.DEPART_BY_SLIDE_KINDS, 9/25 회차77).
+#: 그 접근점에서 회전 반경(받침 포함) TURN_RADIUS 바깥으로 모듈 상자(앵커)까지 이만큼 남게 도크를 +x 로 민다.
+DOCK_TURN_MARGIN = 0.10
+
+
+def _box_distance(box, x, y):
+    dx = max(box["min"][0] - x, 0.0, x - box["max"][0])
+    dy = max(box["min"][1] - y, 0.0, y - box["max"][1])
+    return math.hypot(dx, dy)
+
+
+def dock_at_wall_pose(grid, anchors, label):
+    """도크 `label`(A1–A4)의 벽 앞 정차 자세. 몸체가 지도 막힌 칸에 닿지 않을 때까지 모듈 반대쪽(+x)으로 민다."""
+    shelf = anchors["outlets"][label]["shelf"]
+    yaw = -math.pi / 2
+    x = shelf["max"][0] + DOCK_MODULE_GAP + BODY_WIDTH / 2
+    y = DOCK_TRIM_Y - DOCK_WALL_GAP - BODY_LENGTH / 2
+    pushed = 0.0
+
+    def turn_clear(px):
+        near = approach_point(grid, (px, y, yaw))
+        return near is not None and _box_distance(shelf, *near) >= TURN_RADIUS + DOCK_TURN_MARGIN
+
+    while not (footprint_free(grid, x + pushed, y, yaw, clearance=0.0) and turn_clear(x + pushed)):
+        pushed += 0.005
+        if pushed > 0.4:
+            return {"pose": None, "reach": None, "cabinet": None, "note": f"PDF {label}: 벽 앞 자리가 막혔다"}
+    return {"pose": (_round(x + pushed), _round(y), yaw), "reach": None, "cabinet": None,
+            "note": f"PDF {label}, 모듈 {shelf['prim'].rsplit('/', 1)[-1]} 오른쪽 벽 앞(재범 9/25), x +{pushed:.3f}"}
 
 
 def station_b_pose(grid, table=STATION_B_TABLE):
@@ -570,7 +653,7 @@ def path_between(grid, ok, table, start_xy, goal_xy):
 
 
 #: 골든 경로표 뒤에 더한 zone. 이 zone 의 정차 자리 주변 완화(`passable` 의 near)는 그 zone 이 낀 쌍에만 쓴다.
-ISOLATED_STOPS = ("station_b",)
+ISOLATED_STOPS = ("station_b", "station_c", "station_d")
 
 
 def routes(grid, poses):
@@ -683,25 +766,34 @@ def cabinet_sizes(anchors):
         out[f"{zone}/cabinet"] = (table["max"][0] - table["min"][0], table["max"][1] - table["min"][1])
     lo, hi = STATION_B_TABLE["min"], STATION_B_TABLE["max"]
     out["station_b/cabinet"] = (hi[0] - lo[0], STATION_B_STRIP)
+    for zone, table in room_tables().items():
+        # 복도 협탁은 긴 변이 y 다 — 놓는 띠는 복도 쪽(x) 깊이 STATION_B_STRIP × 긴 변(y) 전체(월드 축).
+        out[f"{zone}/cabinet"] = (STATION_B_STRIP, table["max"][1] - table["min"][1])
     return out
 
 
 def zones_doc(poses):
     zones = {}
-    order = ["load"] + list(DOCK_ZONE.values()) + ["station_a", "station_b"] + list(BED_ZONE.values())
+    order = (["load"] + list(DOCK_ZONE.values()) + ["station_a", "station_b"] + list(CORRIDOR_TABLES)
+             + list(BED_ZONE.values()))
     for name in order:
         entry = poses.get(name)
         if not entry or entry["pose"] is None:
             continue
         x, y, yaw = entry["pose"]
-        kind = name.split("_", 1)[0]
+        kind = "station" if name in CORRIDOR_TABLES else name.split("_", 1)[0]
         e = {"kind": kind, "x": _round(x), "y": _round(y), "yaw": _round(yaw), **ZONE_TOL}
+        if name in CORRIDOR_TABLES:
+            e["room"] = CORRIDOR_TABLES[name][0]
         if name in BED_PLACE:
             e.update(BED_PLACE[name])
         if entry["cabinet"]:
             cx, cy, cz = entry["cabinet"]
-            e["cabinet"] = {"x": _round(cx), "y": _round(cy), "z": _round(cz), "yaw": 0.0}
-            e["tag"] = {"x": _round(cx), "y": _round(cy), "z": _round(cz + TAG_ABOVE_CABINET), "yaw": 0.0}
+            # 보관함 프레임 x 를 테이블 긴 변에 맞춘다. 한 정거장 여러 봉투의 칸 비킴(프레임 x)이 긴 변을 따라간다.
+            # station_b 는 긴 변이 월드 x 라 0, 복도 협탁(C1·C2)은 긴 변이 월드 y 라 90°.
+            cyaw = _round(math.pi / 2) if name in CORRIDOR_TABLES else 0.0
+            e["cabinet"] = {"x": _round(cx), "y": _round(cy), "z": _round(cz), "yaw": cyaw}
+            e["tag"] = {"x": _round(cx), "y": _round(cy), "z": _round(cz + TAG_ABOVE_CABINET), "yaw": cyaw}
         zones[name] = e
     fixed = {name: {"x": round(x, PHARMACY_PLACES) + 0.0, "y": round(y, PHARMACY_PLACES) + 0.0,
                     "z": round(z, PHARMACY_PLACES) + 0.0, "yaw": round(yaw, PHARMACY_PLACES) + 0.0}
