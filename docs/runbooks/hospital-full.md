@@ -194,10 +194,22 @@ AMR 까지 되살아나는 것은 `79a0800` 부터다. #641 이다. 회차39 에
 
 **지금 골든은 `aca8840` 이다(골든-4).** SHA 는 바뀐다. 바뀌면 이 줄만 고친다.
 
-- **RC-3 후보 `exp/rc3`** 는 `fcec7a8`(속도 90 %·트레이 홀더) + 셀 바닥 `0cfdb93` + 보행자 `63eeb29` 에
-  더미·보행자 기본 ON 과 기록 줄 하나를 더한 것이다. 두 마스터 풀랩 통과 전에는 골든이 아니다(#696).
-  아침 순서는 `fcec7a8` ‖ `0cfdb93` → 더미 ON ‖ `63eeb29` → RC-3 풀랩이다. 앞 단계가 빨강이면 그 항목만 0 으로 되돌린다.
-  아래 두 표의 "RC-3" 줄이 그 구성이다.
+- **지금 골든 후보는 main `0b1319b` 다**(작전 9/25). campaign 2 는 진행 중이다. 골든-5 승격은 campaign 2 뒤
+  재범이 한다. v0.5.0-rc.1 태그도 재범이 한다. 그 전까지 위 "지금 골든" 줄은 그대로다.
+  - main `0b1319b` = RC-4 `64e5ab7`(#706) + campaign 2 스택(#712: 보관함 참값이 안에 있는 주문마다 present, 상판 비전
+    계측, 간호스테이션 칸 B 하나, 로비 범례) + 자산 해시 정오표(#715: 0절 `f519fb2c…` 는 자산 ZIP, 조제기 `model.usd` 는
+    `731307e2…`) + phase F 집계(#714).
+- **RC-4 확정 `64e5ab7`**(작전 9/25, PR #706, main 에 들어갔다). RC-4 = RC-3(`7bf81cc`: 속도 90 %·트레이 홀더·셀 바닥·더미 2·보행자 2·
+  기록 줄) + 비전 v1·더미/보행자 양보 + 목적지 B·C·D(실물 협탁) + 도크 벽 앞·언도킹 + 칸 비켜 놓기 + `down` 전 역할.
+  - 목적지: 병동은 B `station_b` 다. 병실은 C 병동 입구 복도 협탁 `station_c`(C1)·`station_d`(C2) 다. 병상은 D 다.
+    테이블은 `st-<zone>` 다. 침상은 `pt-<환자>` 다. 정차·놓는 점은 계약 v1 3절 "병원 배송 목적지 B·C·D" 표다.
+  - 도크: 아래 표의 "도크 정차" 줄. 떠날 때 접근점까지 곧게 물러난다. 그 뒤에 돈다.
+  - 증거: master01 촬영 구성 회차82–87(C1·C2·B 1인, C2 병실 묶음 3봉투, Play/Stop, N=2) 전부 통과·touch 0,
+    #240 5820894798·5821025019·5821695136 외. master02 beds-all 13 요청 13/13·touch 0·rtf 0.397·134 분.
+    수정 전 6812ee5 는 두 마스터 모두 dock_1 언도킹 접촉(회차77·78, master02 touch 37)이었다.
+  - 미확인: 3봉투 월드 xy 수치는 로그 줄이 없다. 리셋 뒤 `m0609_max_rad` 0.306 은 기록만이다.
+  - 동결 protocol attempt 11(D1–D10 10건)은 `tools/hospital_orders.py --profile default --batch ""` 로 돈다.
+    `--profile beds-all` 은 테이블까지 13 요청이다.
 - 골든-4 `aca8840` 은 골든-3 에 접근점 회전 수정을 더한 것이다. #639 다.
   방향은 회전 여유가 트인 접근점에서만 제자리로 맞춘다. 정차 자리까지는 방향을 고정한다. 옆걸음으로 든다.
   접근점은 막힌 칸 가장자리 기준으로 다시 골랐다. 침상 여섯 곳이 옮겨졌다. load 도 옮겨졌다.
@@ -250,18 +262,21 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 P3_CONTAINER_QR=1 \
 | 속도(exp/speed-90) | M0609 관절 2.356/2.356/2.827/3.534/3.534/3.534 rad/s·TCP 0.9 m/s, 추종기 0.9 m/s·0.9 m/s²·slow_radius 1.5 m·0.9 rad/s·1.8 rad/s² | 재범 9/24 20:4x "속도 90% 바로" 다. M0609 은 두산 사양의 90% 다. 추종기는 Nav2 상한(1.0 m/s·1.0 rad/s·1.0/2.0)의 90% 다. Nav2 최고 1.0 은 그대로다. 감속기 50% 는 그대로다. UR5 는 그대로다. 레일(0.8)은 그대로다. 벨트는 그대로다. 관절 가속은 그대로다. 표는 `docs/analysis/2026-09-24-speed-90-plan.md` 다. 두 마스터 통과 전에는 골든이 아니다 |
 | `pouch_pool`(스테이지, preset 기본) | `15` | `HOSPITAL_POUCH_POOL`(`sim/standalone/pharmacy_stage.py`)이다. 풀 8 에서 ord-0009·0010 이 `pool_exhausted` 로 거부됐다. 12 = 주문 풀 10 + 여벌 2 였고(#643), 9/25 테이블 주문 셋(B·C1·C2)이 더해져 15 = 13 + 여벌 2 다. `docs/architecture/stage-arguments.md` 1절이다 |
 | `P3_ARM_READY` | `완료 종류: .*cylinder` | 18칸이다. 빈월드의 `16/16칸` 을 기다리지 않는다 |
-| `tray_clip`(스테이지, preset 기본, RC-3) | 켬 | 칸에 멈춘 봉투를 트레이에 붙이고 팔이 잡으면 푼다(`fcec7a8`). RC-2 10/10, 밀림 최대 0.0205 m 다. 끄기는 `--no-tray-clip` 이다 |
-| `hospital_decor`(스테이지, preset 기본, RC-3) | 켬 | 바닥 안내선·자리 표시·충전 표시에 M0609 셀 바닥(`0cfdb93`)이 더해진다. 충돌체가 없다. 끄기는 `--no-hospital-decor` 다 |
-| `traffic_dummies`(스테이지, preset 기본, RC-3) | `2` | `HOSPITAL_TRAFFIC_DUMMIES` 다. 로비·복도 고정 루프 0.5 m/s, 진짜 AMR 이 1.5 m 안이면 선다. 끄기는 `--traffic-dummies 0` 이다 |
-| `pedestrians`(스테이지, preset 기본, RC-3) | `2` | `HOSPITAL_PEDESTRIANS` 다. 로비·병동 앞 복도 왕복 선에 한 명씩, 0.8 m/s 로 멈추지 않는다(`63eeb29`). 끄기는 `--pedestrians 0` 이다 |
+| `tray_clip`(스테이지, preset 기본, RC-3·4) | 켬 | 칸에 멈춘 봉투를 트레이에 붙이고 팔이 잡으면 푼다(`fcec7a8`). RC-2 10/10, 밀림 최대 0.0205 m 다. 끄기는 `--no-tray-clip` 이다 |
+| `hospital_decor`(스테이지, preset 기본, RC-3·4) | 켬 | 바닥 안내선·자리 표시·충전 표시에 M0609 셀 바닥(`0cfdb93`)이 더해진다. RC-4 는 B 파랑·C 초록·D 노랑 유도선·정차 칸·테이블 윗면 색과 로비 범례를 더한다. 충돌체가 없다. 끄기는 `--no-hospital-decor` 다 |
+| `traffic_dummies`(스테이지, preset 기본, RC-3·4) | `2` | `HOSPITAL_TRAFFIC_DUMMIES` 다. 로비·복도 고정 루프 0.5 m/s, 진짜 AMR 이 1.5 m 안이면 선다. 끄기는 `--traffic-dummies 0` 이다 |
+| `pedestrians`(스테이지, preset 기본, RC-3·4) | `2` | `HOSPITAL_PEDESTRIANS` 다. 로비·병동 앞 복도 왕복 선에 한 명씩, 0.8 m/s(`63eeb29`). RC-4 는 AMR 1.5 m 안이면 선다(`0537e61`). 2.2 m·2 s 에 재개한다. 끄기는 `--pedestrians 0` 이다 |
 
 스테이지 기본값은 preset `hospital` 이 준다. 인자로 주지 않는다.
 
-RC-3 스테이지 로그의 기록 줄이다. 판정선이 아니다. protocol #697 (g) 의 metric 이 이 줄을 읽는다.
+RC-3·4 스테이지 로그의 기록 줄이다. 판정선이 아니다. protocol #697 (g) 의 metric 이 이 줄을 읽는다.
 
 - 봉투 스폰: 스폰마다 `spawn index=<i> pool_slot=<s> order_id=<id> path=… xyz=<x,y,z> yaw=… seed=<seed> epoch=<e>` 한 줄.
 - 리셋 뒤 자세: `/sim/reset` 1 s(sim) 뒤 `reset pose epoch=<e> after_s=1.0 amr_dxy=<m> amr_dyaw=<rad> amr_arm_max_rad=<rad> m0609_max_rad=<rad>` 한 줄.
   `amr_dxy` 는 출발 자리(dock_1)에서 벗어난 거리다. `*_max_rad` 는 기동 때 잡은 홈 대비 최대 관절 오차다. 못 읽으면 `-` 다.
+- 회피 구간: 보행자·더미가 AMR 중심 2.0 m 안에 들면 `encounter start who=<ped_i|dummy_i> dist_min=<m> sim=<s>`, 2.1 m 밖으로
+  나가면 `encounter end who=… dist_min=<m> sim=<s>`(end 의 dist_min 이 그 구간 최솟값, `7bf81cc`).
+- 한 정거장 여러 봉투(RC-4): 팔 로그 `정거장 칸 N: <주문> 를 <zone>/cabinet x ±0.15 m 에 놓는다`(첫 봉투는 줄 없음 = 가운데).
 
 | 항목 | 골든 | 근거 |
 | --- | --- | --- |
