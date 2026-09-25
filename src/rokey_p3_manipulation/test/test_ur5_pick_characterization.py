@@ -30,7 +30,7 @@ BORROWED = ('_accept_pick', '_execute_pick', '_run_pick', '_interlock', '_wait_f
             'goal_active', 'fenced', 'generation', 'fence_moved', 'stop_homing', 'homing', 'feedback_lost',
             'gripper_command_result', '_wait_for_command', '_wait_for_release', 'deck_slot_frame', 'cabinet_frame_for',
             '_source_slot', '_deck_grasp_from_frame', '_move_failed', 'move_via', '_view_plan',
-            '_camera_view_pose', '_refine_view_pose', '_vision_grasp')
+            '_camera_view_pose', '_refine_view_pose', '_vision_grasp', '_deck_vision')
 
 
 class _Time:
@@ -1046,3 +1046,54 @@ def test_vision_check_ignores_reads_older_than_the_lookback(nodes, monkeypatch):
     chosen = r.node._vision_grasp(ORDER, truth, lambda: False)
     np.testing.assert_allclose(chosen, truth)
     assert 'vision_mismatch' in lines[-1]
+
+
+def _deck_vision_rig(nodes, monkeypatch):
+    """참값 센서 + 상판 비전 교차 확인. `_vision_grasp` 는 불린 순간의 이동 수만 적고 참값을 돌려준다."""
+    r, arm = _belt_view_rig(nodes, monkeypatch)
+    r.node._pouch_source = arm.SOURCE_SIM
+    r.node._vision_check = True
+    r.node._vision_topic = '/amr_1/hand_camera/pouches'
+    r.node._deck_view_standoff = 0.25
+    r.node._refine_standoff = 0.20
+    slot = np.eye(4)
+    slot[:3, 3] = (0.2, 0.3, 0.05)
+    r.frames[f'{SLOT_PREFIX}0'] = slot
+    r.frames['amr_1/hand_camera_optical'] = _looking_down((0.2, 0.3, 0.3))
+    moves_at_check = []
+    r.node._vision_grasp = lambda order_id, truth, stop: (moves_at_check.append(len(r.poses)), truth)[1]
+    r.base(True)
+    r.hold(False)
+    r.pouches(ORDER)
+    return r, arm, moves_at_check
+
+
+def test_deck_vision_looks_from_the_view_pose_before_the_approach(nodes, monkeypatch):
+    """campaign1 a01·회차108: 접근 자세(봉투 위 8 cm)에서는 QR 이 화면 밖이었다. 칸 위 관측 자세에서 먼저 본다."""
+    r, arm, moves_at_check = _deck_vision_rig(nodes, monkeypatch)
+    handle, result = r.execute(_goal(arm, 'deck', -1))
+    assert result.outcome == 'ok'
+    assert handle.feedback[:2] == ['detect', 'view']
+    assert 'refine' not in handle.feedback              # 재관측은 카메라 검출 집기에서만
+    np.testing.assert_allclose(r.poses[0][:3, 3], (0.2, 0.3, 0.30))
+    assert r.tool_flags[0] is True
+    assert moves_at_check == [1]                         # 관측 자세 한 번 뒤, 접근 전에 확인한다
+
+
+def test_deck_vision_without_the_slot_frame_still_picks_by_the_truth(nodes, monkeypatch):
+    r, arm, moves_at_check = _deck_vision_rig(nodes, monkeypatch)
+    del r.frames[f'{SLOT_PREFIX}0']
+    handle, result = r.execute(_goal(arm, 'deck', -1))
+    assert result.outcome == 'ok'                        # 관측은 덤이다 — 한 바퀴를 깨지 않는다
+    assert 'view' not in handle.feedback
+    assert moves_at_check == [0]
+
+
+def test_belt_pick_with_deck_vision_does_not_add_a_view(nodes, monkeypatch):
+    r, arm, moves_at_check = _deck_vision_rig(nodes, monkeypatch)
+    r.node._belt_view_standoff = 0.0
+    r.ready_for_belt_pick()
+    handle, result = r.execute(_goal(arm, 'belt', 0))
+    assert result.outcome == 'ok'
+    assert 'view' not in handle.feedback
+    assert moves_at_check == []
