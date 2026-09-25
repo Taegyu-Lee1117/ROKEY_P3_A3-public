@@ -10,11 +10,15 @@
 코스트맵이 아직 안 왔으면 **느린 쪽**을 먼저 보낸다 — 모르는 채로 빨라지지 않는다.
 """
 
+import math
+
 import rclpy
 from nav2_msgs.msg import SpeedLimit
-from nav_msgs.msg import OccupancyGrid
+from nav_msgs.msg import OccupancyGrid, Odometry
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.time import Time
+from tf2_ros import Buffer, TransformException, TransformListener
 
 from rokey_p3_navigation import speed_governor as governor
 
@@ -70,11 +74,89 @@ class SpeedGovernor(Node):
         self._last_costmap_s = None
         self._stale_warned = False
         self._warn_topic = self.resolve_topic_name(costmap_topic)
+        # 정지 규칙(작전 9/25 exp/gov-stop): 진행 방향 앞, 몸체 폭 띠 안에 **지도에 없는** 장애물이 가까우면 멈춘다.
+        # 정적 지도(`map`)와 TF(map ← 코스트맵 프레임)가 있어야 "지도에 있는 것" 을 뺄 수 있다 — 없으면 규칙을 끈다
+        # (문 앞·정차 접근의 벽·테이블로 멈추면 회차가 못 끝난다). 기존 근접 감속은 그대로 돈다.
+        self._stop_enabled = bool(self.declare_parameter('stop_rule', True).value)
+        self._rule = governor.StopRule(float(self.declare_parameter('stop_m', governor.STOP_M).value),
+                                       float(self.declare_parameter('resume_m', governor.RESUME_M).value),
+                                       float(self.declare_parameter('resume_delay_s', governor.RESUME_DELAY_S).value))
+        self._heading = None
+        self._yaw = None
+        self._gap = None
+        self._static = None
+        self._stop_blind_warned = False
+        self._tf = Buffer()
+        self._tf_listener = TransformListener(self._tf, self)
+        self.create_subscription(Odometry, str(self.declare_parameter('odom_topic', 'odom').value), self._on_odom,
+                                 QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT,
+                                            durability=DurabilityPolicy.VOLATILE, history=HistoryPolicy.KEEP_LAST))
+        self.create_subscription(OccupancyGrid, str(self.declare_parameter('map_topic', 'map').value), self._on_map,
+                                 QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                                            durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                                            history=HistoryPolicy.KEEP_LAST))
         self._publish()              # 첫 코스트맵 전에는 느린 쪽으로 둔다
         self.create_timer(float(self.declare_parameter('publish_period_s', 1.0).value), self._publish)
         # 값이 안 바뀌면 로그가 조용해서 "잘 돌고 있음"과 "한 장도 못 받음"이 **구별이 안 됐다**(9/23).
         # 주기마다 한 줄 남긴다. 코스트맵을 못 받고 있으면 그 줄이 발행자와 QoS 까지 말한다.
         self.create_timer(float(self.declare_parameter('status_period_s', 10.0).value), self._status)
+
+    def _on_odom(self, msg):
+        q = msg.pose.pose.orientation
+        self._yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+        self._heading = governor.motion_heading(msg.twist.twist.linear.x, msg.twist.twist.linear.y, self._yaw,
+                                                self._heading)
+
+    def _on_map(self, msg):
+        info = msg.info
+        self._static = (list(msg.data), info.width, info.height, info.resolution,
+                        info.origin.position.x, info.origin.position.y, msg.header.frame_id or 'map')
+        self.get_logger().info(f'speed_governor 정지 규칙: 정적 지도 {info.width}×{info.height} 받음')
+
+    def _static_filter(self, msg):
+        """로봇 기준 (dx, dy) → 그 자리가 정적 지도에 막혀 있나. 지도·TF 가 없으면 None(규칙을 끈다)."""
+        if self._static is None:
+            return None
+        cells, width, height, resolution, ox, oy, map_frame = self._static
+        try:
+            tf = self._tf.lookup_transform(map_frame, msg.header.frame_id, Time())
+        except TransformException:
+            return None
+        t, q = tf.transform.translation, tf.transform.rotation
+        yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+        c, s = math.cos(yaw), math.sin(yaw)
+        info = msg.info
+        rx = info.origin.position.x + info.width * info.resolution / 2.0
+        ry = info.origin.position.y + info.height * info.resolution / 2.0
+
+        def is_static(dx, dy):
+            px, py = rx + dx, ry + dy
+            return governor.blocked_near(cells, width, height, resolution, ox, oy,
+                                         t.x + c * px - s * py, t.y + s * px + c * py)
+        return is_static
+
+    def _update_stop(self, msg):
+        if not self._stop_enabled:
+            return
+        is_static = self._static_filter(msg)
+        if is_static is None:
+            if not self._stop_blind_warned:
+                self.get_logger().warn('speed_governor 정지 규칙 꺼짐 — 정적 지도나 TF(map ← 코스트맵) 없음. '
+                                       '근접 감속만 돈다')
+                self._stop_blind_warned = True
+            self._gap = None
+            return
+        self._gap = governor.forward_gap(msg.data, msg.info.width, msg.info.height, msg.info.resolution, self._heading,
+                                         is_static=is_static, lethal=self._lethal)
+        event = self._rule.update(self._gap, self._now_s())
+        if event == 'stop':
+            self.get_logger().warn(f'governor stop reason=obstacle dist={self._gap:.2f} '
+                                   f'(지도에 없는 장애물이 진행 방향 앞 {self._rule.stop_m:g} m 안, 제한 '
+                                   f'{governor.STOP_PERCENT:g}%)')
+        elif event == 'resume':
+            dist = 'none' if self._gap is None else f'{self._gap:.2f}'
+            self.get_logger().info(f'governor resume dist={dist} (앞이 {self._rule.resume_m:g} m 넘게 '
+                                   f'{self._rule.delay_s:g} s 비었다)')
 
     def _status(self):
         # 판정은 이 줄로 한다: `받은 코스트맵` 이 늘고 제한이 100% 와 낮은 값을 오가야 감속기가 실제로 도는 것이다.
@@ -118,6 +200,7 @@ class SpeedGovernor(Node):
         # far 안에 없으면 "모름" 이 아니라 넓은 것이다 — 창 안에 장애물이 하나라도 있으면(`free_space`).
         self._free_m, self._free_kind = governor.free_space(msg.data, msg.info.width, msg.info.height,
                                                             msg.info.resolution, lethal=self._lethal, far=self._far)
+        self._update_stop(msg)
         self._publish()
 
     def _publish(self):
@@ -135,6 +218,8 @@ class SpeedGovernor(Node):
                     f'(stale_after_s={self._stale_after:g}, 받은 코스트맵 {self._seen}장)')
                 self._stale_warned = True
         self._percent = governor.limit_percent(self._free_m, self._near, self._far, self._slow)
+        if self._rule.stopped:
+            self._percent = governor.STOP_PERCENT   # 0 은 Nav2 에서 "제한 없음" 이다 — 1 % 로 멈춘다
         message = SpeedLimit()
         message.header.stamp = self.get_clock().now().to_msg()
         message.percentage = True
