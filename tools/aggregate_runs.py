@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Aggregate one event_logger run directory into protocol metrics; never writes a manifest.
 
+hospital-full-acceptance-v1 reads a whole attempt folder instead (tools/hospital_full_metrics.py, `--attempt N`).
+
 A person reads this output and writes evidence/runs/<run-id>.json separately. The input format is
 exactly what rokey_p3_orchestrator's event_logger_node.py and run_log.py write. No ROS import.
 """
@@ -16,11 +18,15 @@ ROOT = Path(__file__).resolve().parents[1]
 _SPEC = importlib.util.spec_from_file_location("evidence", Path(__file__).resolve().parent / "evidence.py")
 evidence = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(evidence)
+_HOSPITAL_SPEC = importlib.util.spec_from_file_location(
+    "hospital_full_metrics", Path(__file__).resolve().parent / "hospital_full_metrics.py")
+hospital = importlib.util.module_from_spec(_HOSPITAL_SPEC)
+_HOSPITAL_SPEC.loader.exec_module(hospital)
 Invalid = evidence.Invalid
 require = evidence.require
 
 # The calculation rules below implement the definitions of these protocol versions only.
-SUPPORTED_PROTOCOLS = ("pharmacy-lap-pilot-v1",)
+SUPPORTED_PROTOCOLS = ("pharmacy-lap-pilot-v1", hospital.PROTOCOL_ID)
 DEFAULT_TRIP_LIMIT_S = 600.0  # contract section 7 default; the orchestrator parameter trip_limit_s
 EXCLUDED_EPOCH = 1  # protocol purpose 2: the trip right after start-up never crossed the reset barrier
 SUCCESS_STATE = "HOLD_RETURN"
@@ -172,6 +178,18 @@ def lap_success(trip):
     return int(all(checks.values()))
 
 
+#: hospital-full-acceptance-v1 metric names with a rule in hospital_full_metrics.compute.
+HOSPITAL_RULES = {
+    "attempt_success", "scene_workcell_ready", "scene_refill_both", "scene_container_qr", "pouch_to_end_s",
+    "scene_pouch_at_end", "scene_pick_in_slot", "scene_delivered_docked", "amr_touch_count", "governor_margin_lines",
+    "governor_full_speed_lines", "governor_unknown_lines", "boot_check_pass", "orders10_delivered",
+    "orders_beds_all_delivered", "orders10_multipc_delivered", "record_fps_min", "record_drop_ratio_max",
+    "record_corrupt_sum", "unplanned_intervention_count", "avoidance_encounters",
+    "governor_limit_lines_during_encounters", "vision_detect_rate", "vision_latency_ms", "fresh_clone_step_wall_s",
+    "fresh_clone_asset_sha_ok", "rtf", "attempt_wall_s", "reset_dock_pose_error_m", "reset_arm_park_error_rad",
+    "pouch_spawn_records",
+}
+
 CALCULATORS = {
     "lap_s": lap_s,
     "load_s": load_s,
@@ -206,15 +224,39 @@ def load_protocol(protocol_path, root=ROOT):
     protocol = evidence.validate_protocol(root, protocol_path)
     require(protocol["protocol_id"] in SUPPORTED_PROTOCOLS,
             f"no calculation rules for protocol {protocol['protocol_id']}; supported: {', '.join(SUPPORTED_PROTOCOLS)}")
-    unknown = [metric["name"] for metric in protocol["metrics"] if metric["name"] not in CALCULATORS]
+    rules = HOSPITAL_RULES if protocol["protocol_id"] == hospital.PROTOCOL_ID else CALCULATORS
+    unknown = [metric["name"] for metric in protocol["metrics"] if metric["name"] not in rules]
     require(not unknown, f"no calculation rule for protocol metrics: {', '.join(unknown)}")
     return protocol, evidence.sha256(protocol_path)
 
 
-def aggregate(run_dir, protocol_path, trip_limit_s=DEFAULT_TRIP_LIMIT_S, root=ROOT):
+def aggregate_hospital(run_dir, protocol, protocol_sha256, attempt, root=ROOT):
+    """One attempt folder → one metrics list (hospital-full-acceptance-v1)."""
+    require((Path(run_dir) / "logs").is_dir() or (Path(run_dir) / "event_run").is_dir(),
+            f"{run_dir}: neither logs/ nor event_run/; not a hospital-full attempt folder")
+    values, notes, info = hospital.compute(run_dir, protocol["metrics"], attempt)
+    metrics = [_metric(definition, values[definition["name"]]) for definition in protocol["metrics"]]
+    check_metrics(metrics, root)
+    return {
+        "run_dir": str(run_dir),
+        "protocol_id": protocol["protocol_id"],
+        "protocol_sha256": protocol_sha256,
+        "trip_limit_s": None,
+        "epoch": info["epoch"],
+        "status": "trial",
+        "attempt": info,
+        "trips": [],
+        "metrics": metrics,
+        "notes": notes,
+    }
+
+
+def aggregate(run_dir, protocol_path, trip_limit_s=DEFAULT_TRIP_LIMIT_S, root=ROOT, attempt=None):
     require(type(trip_limit_s) in (int, float) and math.isfinite(trip_limit_s) and trip_limit_s > 0,
             "trip_limit_s must be a positive finite number")
     protocol, protocol_sha256 = load_protocol(protocol_path, root)
+    if protocol["protocol_id"] == hospital.PROTOCOL_ID:
+        return aggregate_hospital(run_dir, protocol, protocol_sha256, attempt, root)
     definitions = protocol["metrics"]
     names = {definition["name"] for definition in definitions}
     run = read_run(run_dir)
@@ -313,7 +355,13 @@ def render(result):
     lines = [
         f"run        {result['run_dir']}",
         f"protocol   {result['protocol_id']}  sha256 {result['protocol_sha256']}",
-        f"epoch      {_cell(result['epoch'])}  status {result['status']}  trip_limit_s {result['trip_limit_s']}",
+        f"epoch      {_cell(result['epoch'])}  status {result['status']}  trip_limit_s {_cell(result['trip_limit_s'])}",
+    ]
+    if result.get("attempt"):
+        info = result["attempt"]
+        lines.append(f"attempt    {_cell(info['attempt'])}  phase {_cell(info['phase'])}  orders {info['orders']}"
+                     f"  run_id {_cell(info['run_id'])}")
+    lines += [
         "",
         "trips",
     ]
@@ -344,7 +392,10 @@ def render(result):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run", type=Path, required=True, help="one event_logger run directory")
+    parser.add_argument("--run", type=Path, required=True,
+                        help="one event_logger run directory (hospital-full: one attempt folder)")
+    parser.add_argument("--attempt", type=int, default=None,
+                        help="hospital-full attempt index 1-16 (purpose 2); phase-only metrics need it")
     parser.add_argument("--protocol", type=Path, required=True, help="protocol JSON, e.g. experiments/protocols/...")
     parser.add_argument("--trip-limit-s", type=float, default=DEFAULT_TRIP_LIMIT_S,
                         help="orchestrator trip_limit_s used in the run (sim seconds, default 600)")
@@ -352,7 +403,7 @@ def main(argv=None):
     parser.add_argument("--repo", type=Path, default=ROOT, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
-        result = aggregate(args.run, args.protocol, args.trip_limit_s, args.repo.resolve())
+        result = aggregate(args.run, args.protocol, args.trip_limit_s, args.repo.resolve(), args.attempt)
     except (Invalid, OSError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
