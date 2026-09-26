@@ -230,15 +230,21 @@ def load_protocol(protocol_path, root=ROOT):
     return protocol, evidence.sha256(protocol_path)
 
 
-def aggregate_hospital(run_dir, protocol, protocol_sha256, attempt, root=ROOT):
-    """One attempt folder → one metrics list (hospital-full-acceptance-v1)."""
-    require((Path(run_dir) / "logs").is_dir() or (Path(run_dir) / "event_run").is_dir(),
-            f"{run_dir}: neither logs/ nor event_run/; not a hospital-full attempt folder")
-    values, notes, info = hospital.compute(run_dir, protocol["metrics"], attempt)
+def aggregate_hospital(run_dirs, protocol, protocol_sha256, attempt, root=ROOT):
+    """One or more attempt-folder roots → one metrics list (hospital-full-acceptance-v1).
+
+    Normally one root. Phase E (다중 PC) splits one attempt across two hosts — `--run` given twice — and
+    `hospital.compute` (via `Folder`) merges them; see its module docstring for the merge rules.
+    """
+    require(any((Path(root_dir) / "logs").is_dir() or (Path(root_dir) / "event_run").is_dir()
+               for root_dir in run_dirs),
+            f"{run_dirs}: none of the given roots has logs/ or event_run/; not a hospital-full attempt folder")
+    values, notes, info = hospital.compute(run_dirs if len(run_dirs) > 1 else run_dirs[0], protocol["metrics"],
+                                           attempt)
     metrics = [_metric(definition, values[definition["name"]]) for definition in protocol["metrics"]]
     check_metrics(metrics, root)
     return {
-        "run_dir": str(run_dir),
+        "run_dir": str(run_dirs[0]) if len(run_dirs) == 1 else [str(root_dir) for root_dir in run_dirs],
         "protocol_id": protocol["protocol_id"],
         "protocol_sha256": protocol_sha256,
         "trip_limit_s": None,
@@ -252,11 +258,16 @@ def aggregate_hospital(run_dir, protocol, protocol_sha256, attempt, root=ROOT):
 
 
 def aggregate(run_dir, protocol_path, trip_limit_s=DEFAULT_TRIP_LIMIT_S, root=ROOT, attempt=None):
+    """`run_dir` is one path, or (hospital-full-acceptance-v1 only, phase E 다중 PC) a list of roots to merge."""
     require(type(trip_limit_s) in (int, float) and math.isfinite(trip_limit_s) and trip_limit_s > 0,
             "trip_limit_s must be a positive finite number")
     protocol, protocol_sha256 = load_protocol(protocol_path, root)
+    run_dirs = list(run_dir) if isinstance(run_dir, (list, tuple)) else [run_dir]
+    require(run_dirs, "--run 이 하나도 없다")
     if protocol["protocol_id"] == hospital.PROTOCOL_ID:
-        return aggregate_hospital(run_dir, protocol, protocol_sha256, attempt, root)
+        return aggregate_hospital(run_dirs, protocol, protocol_sha256, attempt, root)
+    require(len(run_dirs) == 1, f"{protocol['protocol_id']} 은 --run 을 하나만 받는다({len(run_dirs)}개 받음)")
+    run_dir = run_dirs[0]
     definitions = protocol["metrics"]
     names = {definition["name"] for definition in definitions}
     run = read_run(run_dir)
@@ -352,8 +363,9 @@ def _cell(value):
 
 
 def render(result):
+    run_dir = result["run_dir"]
     lines = [
-        f"run        {result['run_dir']}",
+        f"run        {run_dir if isinstance(run_dir, str) else ' + '.join(run_dir)}",
         f"protocol   {result['protocol_id']}  sha256 {result['protocol_sha256']}",
         f"epoch      {_cell(result['epoch'])}  status {result['status']}  trip_limit_s {_cell(result['trip_limit_s'])}",
     ]
@@ -392,8 +404,9 @@ def render(result):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run", type=Path, required=True,
-                        help="one event_logger run directory (hospital-full: one attempt folder)")
+    parser.add_argument("--run", type=Path, action="append", required=True,
+                        help="one event_logger run directory (hospital-full: one attempt folder). Give it twice "
+                             "for phase E 다중 PC (master01 stage root + master02 arm·nav·stack·web root)")
     parser.add_argument("--attempt", type=int, default=None,
                         help="hospital-full attempt index 1-16 (purpose 2); phase-only metrics need it")
     parser.add_argument("--protocol", type=Path, required=True, help="protocol JSON, e.g. experiments/protocols/...")
@@ -403,7 +416,7 @@ def main(argv=None):
     parser.add_argument("--repo", type=Path, default=ROOT, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     try:
-        result = aggregate(args.run, args.protocol, args.trip_limit_s, args.repo.resolve(), args.attempt)
+        result = aggregate(list(args.run), args.protocol, args.trip_limit_s, args.repo.resolve(), args.attempt)
     except (Invalid, OSError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
