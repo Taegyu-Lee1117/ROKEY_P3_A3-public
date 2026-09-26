@@ -77,6 +77,7 @@ class HospitalViews(unittest.TestCase):
             # 조제실 안. 대상은 지도가 아니라 워크셀 기하(layout_v2)에서 온다.
             "m0609_shelf": cls.shelf_points(),
             "m0609_dispenser": cls.dispenser_points(),
+            "m0609_overhead": cls.overhead_points(),
         }
 
     @classmethod
@@ -99,6 +100,20 @@ class HospitalViews(unittest.TestCase):
         return [tuple(targets["round"]["center"]), hole, (hole[0], hole[1], hole[2] + 0.25),
                 (base[0], base[1], 0.0), (base[0], base[1], M0609_TOP)]
 
+    @classmethod
+    def overhead_points(cls):
+        """레일 양 끝(받침 높이), 선반 9개 칸 앞면 바닥·윗면, 투입구·모듈 구멍, 벨트 시작, 홈의 M0609 팔 위."""
+        rail = WORKCELL["rail"]
+        x0, y0, _z0 = rail["origin"]
+        half = rail["x_stroke"] / 2.0
+        points = [(x0 - half, y0, rail["carriage_height"]), (x0 + half, y0, rail["carriage_height"]),
+                  (x0, y0, M0609_TOP), tuple(WORKCELL["belt"]["start"]),
+                  tuple(WORKCELL["targets"]["round"]["center"]), tuple(WORKCELL["targets"]["module"]["entry_center"])]
+        for cell in WORKCELL["cells"].values():
+            x, y, z = cell["surface"]
+            points += [(x, y - 0.05, z), (x, y - 0.05, z + cell["height"])]
+        return points
+
     def test_names_are_apart_from_the_pharmacy_views(self):
         """Not --view choices of the pharmacy scenes: views.view(scene, name) would not know them."""
         self.assertEqual(set(views.HOSPITAL_VIEW_NAMES), set(self.subjects))
@@ -112,7 +127,25 @@ class HospitalViews(unittest.TestCase):
             for point in points:
                 for aspect in (views.ASPECT, views.HALF_SCREEN_ASPECT):  # full screen 16:9, 재범 half screen
                     with self.subTest(view=name, point=point, aspect=round(aspect, 2)):
-                        self.assertTrue(views.in_frame(eye, target, point, aspect=aspect))
+                        self.assertTrue(views.in_frame(eye, target, point, aspect=aspect,
+                                                       fov_deg=views.hospital_view_fov_deg(name)))
+
+    def test_only_the_overhead_widens_the_lens_and_the_default_would_cut_it(self):
+        """m0609_overhead 만 초점거리를 바꾼다. 기본 60° 로는 벨트 시작이 프레임 밖이라 넓힌 것이다(재범 9/27)."""
+        self.assertEqual(set(views.HOSPITAL_VIEW_FOCAL_MM), {"m0609_overhead"})
+        self.assertAlmostEqual(views.hospital_view_fov_deg("floor_top"), views.HORIZONTAL_FOV_DEG)
+        wide = views.hospital_view_fov_deg("m0609_overhead")
+        self.assertTrue(60.0 < wide < 75.0, wide)
+        eye, target = views.hospital_view("m0609_overhead")
+        self.assertFalse(all(views.in_frame(eye, target, p) for p in self.subjects["m0609_overhead"]))
+
+    def test_the_overhead_eye_stands_inside_the_pharmacy(self):
+        """동벽(x 3.0)·남벽(y 6.2) 안쪽이다. 문(y 6.6–7.8) 밖 복도에서 보면 벽이 가린다."""
+        eye, _target = views.hospital_view("m0609_overhead")
+        self.assertLessEqual(eye[0], 3.0 - EYE_MARGIN + 1e-9)
+        self.assertGreaterEqual(eye[1], 6.2 + EYE_MARGIN + 0.3 - 1e-9)
+        self.assertTrue(self.grid.is_blocked(3.0, 9.0))      # 동벽이 지도에 있다
+        self.assertTrue(self.grid.is_blocked(3.0, 11.0))
 
     def test_close_up_eyes_stand_on_free_floor(self):
         """An eye inside a bed or a wall shows its inside. A free cell under the eye (and 0.3 m around) keeps the
@@ -186,7 +219,7 @@ class HospitalViews(unittest.TestCase):
 
     def test_the_pharmacy_cameras_are_named_as_exempt_from_the_map(self):
         """지도 검사에서 빼는 것은 결정이다. 이름을 적어 두고, 그 이름이 실제 뷰여야 한다."""
-        self.assertEqual(set(views.HOSPITAL_PHARMACY_VIEW_NAMES), {"m0609_shelf", "m0609_dispenser"})
+        self.assertEqual(set(views.HOSPITAL_PHARMACY_VIEW_NAMES), {"m0609_shelf", "m0609_dispenser", "m0609_overhead"})
         for name in views.HOSPITAL_PHARMACY_VIEW_NAMES:
             self.assertIn(name, views.HOSPITAL_VIEWS)
         # 빼는 이유가 실재하는지 본다: 지도는 선반 앞을 막힘으로 안다(거기 우리 선반이 서 있다).

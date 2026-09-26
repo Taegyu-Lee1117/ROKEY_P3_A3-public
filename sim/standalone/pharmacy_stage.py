@@ -420,6 +420,10 @@ def build_parser():
                         help="with --amr --amr-combined, add an RTX 2D lidar between the base panels and publish "
                              "/amr_1/scan (LaserScan, frame amr_1/lidar_link) for AMCL and the Nav2 costmaps. "
                              "Off by default (the waypoints backend does not need it)")
+    parser.add_argument("--lidar-debug", action="store_true",
+                        help="draw the amr_1 lidar scan points in the viewport (filming, 재범 9/25: show that "
+                             "pedestrians and dummies show up in the scan). Needs --amr-lidar. Costs one more render "
+                             "product; off by default")
     parser.add_argument("--amr-lidar-mount", type=float, nargs=3, default=None, metavar=("X", "Y", "Z"),
                         help="lidar position in the combined base_link frame (default amr_base.LIDAR_MOUNT_LOCAL)")
     parser.add_argument("--base-rigid-off", nargs="*", default=[], metavar="PATH",
@@ -891,6 +895,8 @@ def validate(args):
     if getattr(args, "amr_hand_camera", False) and not (args.amr and args.amr_combined):
         problems.append("--amr-hand-camera needs --amr --amr-combined <ridgeback_ur5.usd> (the pedestal UR5 has "
                         "its own camera)")
+    if getattr(args, "lidar_debug", False) and not getattr(args, "amr_lidar", False):
+        problems.append("--lidar-debug 는 --amr-lidar 와 같이 준다(그릴 스캔이 있어야 한다)")
     if getattr(args, "amr_lidar", False) and not (args.amr and args.amr_combined):
         problems.append("--amr-lidar needs --amr --amr-combined <ridgeback_ur5.usd> (the lidar sits on the "
                         "combined base)")
@@ -1333,6 +1339,11 @@ def run(args):
                                                           log=log)
                     except Exception as error:
                         log(f"WARN amr lidar disabled reason={type(error).__name__}: {error}")
+                    if args.lidar_debug and amr_lidar_path:
+                        try:  # 촬영용 그림이다 — 못 그려도 라이다·회차는 그대로다
+                            amrlib.add_lidar_debug_draw(amr_lidar_path, log=log)
+                        except Exception as error:
+                            log(f"WARN amr lidar debug draw disabled reason={type(error).__name__}: {error}")
                 amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log, articulation_path=art_path)
                 if args.amr_combined:
                     # 합본 팔의 흡착. 받침대 셀이 없으므로 `/amr_1/gripper/*` 의 작성자·수신자가 여기다.
@@ -1710,6 +1721,10 @@ def run(args):
 
                     viewport = get_active_viewport()
                     cam = UsdGeom.Camera(stage.GetPrimAtPath("/OmniverseKit_Persp"))
+                    focal = views.HOSPITAL_VIEW_FOCAL_MM.get(name) if hospital_viewport else None
+                    if focal is not None:
+                        # 이 뷰만 화각을 넓힌다(m0609_overhead, 재범 9/27). 프림은 그대로 Perspective 다.
+                        cam.GetFocalLengthAttr().Set(float(focal))
                     if args.workcell_layout and not hospital_viewport:
                         from pxr import Gf
                         cam = UsdGeom.Camera.Define(stage, HOSPITAL_CAMERA_PRIM)

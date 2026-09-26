@@ -647,6 +647,34 @@ def add_lidar(stage, root, graph_path, mount=LIDAR_MOUNT_LOCAL, config=LIDAR_CON
     return str(prim.GetPath())
 
 
+#: RTX 라이다 점을 뷰포트에 그리는 replicator writer 이름. Isaac 버전마다 이름이 달라 앞에서부터 찾는다
+#: (4.x 튜토리얼 `RtxLidarDebugDrawPointCloudBuffer`, 이후 `RtxLidarDebugDrawPointCloud`). 5.1 에서 어느 것이
+#: 잡히는지는 기동 줄(`amr lidar debug draw writer=…`)이 말한다 — **L3 미확인**.
+LIDAR_DEBUG_WRITERS = ("RtxLidarDebugDrawPointCloudBuffer", "RtxLidarDebugDrawPointCloud")
+
+
+def add_lidar_debug_draw(lidar_path, writers=LIDAR_DEBUG_WRITERS, log=print):
+    """라이다 스캔 점을 뷰포트에 그린다(`--lidar-debug`, 촬영용, 재범 9/25). 판정·토픽과 무관하다.
+
+    회피 장면에서 보행자·더미가 스캔에 잡히는 것을 보이려는 것이다. 렌더 프로덕트를 하나 더 만들므로 rtf 를
+    먹는다 — 기본은 끈다. 반환은 쓴 writer 이름. 어느 이름도 없으면 RuntimeError(부르는 쪽이 경고로 남긴다).
+    """
+    import omni.replicator.core as rep
+
+    render_product = rep.create.render_product(lidar_path, [1, 1], name="LidarDebugDraw")
+    problems = []
+    for name in writers:
+        try:
+            writer = rep.writers.get(name)
+        except Exception as error:  # 이름이 없으면 replicator 가 예외를 낸다
+            problems.append(f"{name}: {type(error).__name__}")
+            continue
+        writer.attach([render_product])
+        log(f"amr lidar debug draw writer={name} lidar={lidar_path} (촬영용, 판정 없음)")
+        return name
+    raise RuntimeError(f"no lidar debug draw writer ({'; '.join(problems)})")
+
+
 #: 합본 손 카메라·흡착 그리퍼(9/23, 데이터비전). 받침대 UR5 는 `ur5_cell.add_camera_and_tf` 가 카메라를 달았고
 #: 합본에는 없었다. 세준 자산(#506, `sim/assets/amr_gripper/short_gripper.usd`)을 손목 아래에 reference 하고 그 안의
 #: D455 컬러 카메라로 낸다. 값은 오프라인(usd-core)으로 잰 것이다 — sim/assets/amr_gripper/README.md.
