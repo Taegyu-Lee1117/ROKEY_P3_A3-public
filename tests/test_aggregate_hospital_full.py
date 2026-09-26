@@ -172,6 +172,32 @@ class MultiRootPhaseETests(unittest.TestCase):
         self.assertIsNone(got["scene_container_qr"])            # arm.log 없음
         self.assertIsNone(got["vision_detect_rate"])            # stack.log 없음(P3_DECK_VISION 도 모른다)
 
+    def test_viewport_skip_on_the_non_stage_host_does_not_fail_the_gate(self):
+        """실제 회차(마클2 #240 5848373269, campaign2 attempt 12·13): master02(비-stage) 는 viewport 를,
+        master01(stage) 는 window 를 SKIP 했는데 예전 규칙은 viewport SKIP 만으로 게이트를 걸었다."""
+        non_stage = (self.full / "boot_check.txt").read_text().replace(
+            "[boot_check] viewport PASS viewport 1920x1080", "[boot_check] viewport SKIP")
+        (self.stack_root / "boot_check.txt").write_text(non_stage)
+        got = values(self.run_on([self.stage_root, self.stack_root]))
+        self.assertEqual((1, 1), (got["boot_check_pass"], got["attempt_success"]))
+
+    def test_viewport_skipped_on_every_root_still_fails_the_gate(self):
+        """양쪽 다 viewport 를 SKIP 하면(아무도 안 봤다) 다중 PC 라도 게이트는 실패다."""
+        no_viewport = (self.full / "boot_check.txt").read_text().replace(
+            "[boot_check] viewport PASS viewport 1920x1080", "[boot_check] viewport SKIP")
+        (self.stage_root / "boot_check.txt").write_text(no_viewport)
+        (self.stack_root / "boot_check.txt").write_text(no_viewport)
+        got = values(self.run_on([self.stage_root, self.stack_root]))
+        self.assertEqual(0, got["boot_check_pass"])
+
+    def test_viewport_skip_on_the_stage_host_itself_still_fails(self):
+        """비-stage host 의 viewport 가 어쩌다 PASS 로 찍혀도, stage host 자신이 SKIP 하면 안 봐준다."""
+        (self.stage_root / "boot_check.txt").write_text(
+            (self.full / "boot_check.txt").read_text().replace(
+                "[boot_check] viewport PASS viewport 1920x1080", "[boot_check] viewport SKIP"))
+        got = values(self.run_on([self.stage_root, self.stack_root]))
+        self.assertEqual(0, got["boot_check_pass"])
+
 
 if __name__ == "__main__":
     unittest.main()
