@@ -246,7 +246,7 @@
     },
     {
       "name": "unplanned_intervention_count",
-      "value": 0,
+      "value": 1,
       "unit": "count",
       "sample_count": 1,
       "missing_count": 0
@@ -329,5 +329,5 @@
       "missing_count": 0
     }
   ],
-  "notes": "campaign 2 · attempt 10 · 원문 #240 5828600444. 원본은 master02 ~/markle_tmp/m2-c2-a10-n2-0b1319b 다(호스트 IsaacSim07). SHA256SUMS 파일의 sha256 은 df50b1b7702b7a25646829d52b039e0f3e79b887398b82670970cfd031092e8d 다. artifacts 에는 크기(ls -l)와 전체 sha256 이 함께 보고된 파일만 넣었다. config 지문은 release 트리의 deployment.json, scene 지문은 master02 워크셀 준비 base.usda 다. created_at 은 ls 의 분 단위 시각(SHA256SUMS 16:26 KST)에서 초를 0 으로 둔 값이다. 녹화는 웹 창을 포함한 전체 화면 1파일이다. metrics 는 tools/aggregate_runs.py(#709 b38b74b) --attempt 10 --json 출력 그대로다. 원문: P3_STAGE_ARGS=\"--traffic-dummies 0\"(더미 OFF · 보행자 ON)로 돌았다. protocol 은 골든 STAGE_ARGS 비움 · 회피 요소 기본 ON 이다 — 이 차이의 적격 여부는 마1검증 판정에 맡긴다. FAIL reason=infra(원문): ORDER_DONE · RETURNED 뒤 15:43:39 스테이지 프로세스 Segmentation fault(core dumped), kit.log [Fatal] crash in libusd_usd.so Usd_CrateDataImpl::_GetFieldValue. /clock 멈춤(sim 206.45), DOCKED 없음. 러너는 16:27 에 작전 상태 질의로 발견해 수동 종료했다(재기동 없음) — unplanned_intervention 여부는 검증 판단(원문). 녹화는 세그폴트 뒤 약 40분 정지 화면을 포함한다."
+  "notes": "campaign 2 · attempt 10 · 원문 #240 5828600444. 원본은 master02 ~/markle_tmp/m2-c2-a10-n2-0b1319b 다(호스트 IsaacSim07). SHA256SUMS 파일의 sha256 은 df50b1b7702b7a25646829d52b039e0f3e79b887398b82670970cfd031092e8d 다. artifacts 에는 크기(ls -l)와 전체 sha256 이 함께 보고된 파일만 넣었다. config 지문은 release 트리의 deployment.json, scene 지문은 master02 워크셀 준비 base.usda 다. created_at 은 ls 의 분 단위 시각(SHA256SUMS 16:26 KST)에서 초를 0 으로 둔 값이다. 녹화는 웹 창을 포함한 전체 화면 1파일이다. metrics 는 tools/aggregate_runs.py(#709 b38b74b) --attempt 10 --json 출력 그대로다. 원문: P3_STAGE_ARGS=\"--traffic-dummies 0\"(더미 OFF · 보행자 ON)로 돌았다. protocol 은 골든 STAGE_ARGS 비움 · 회피 요소 기본 ON 이다 — 이 차이의 적격 여부는 마1검증 판정에 맡긴다. FAIL reason=infra(원문): ORDER_DONE · RETURNED 뒤 15:43:39 스테이지 프로세스 Segmentation fault(core dumped), kit.log [Fatal] crash in libusd_usd.so Usd_CrateDataImpl::_GetFieldValue. /clock 멈춤(sim 206.45), DOCKED 없음. 러너는 16:27 에 작전 상태 질의로 발견해 수동 종료했다(재기동 없음) — unplanned_intervention 여부는 검증 판단(원문). 녹화는 세그폴트 뒤 약 40분 정지 화면을 포함한다. 검토 정정(마1검증, #723): unplanned_intervention_count 는 aggregate 출력 0 이었으나 1 로 고쳤다. protocol 7)절은 마우스 이동 · 창 조작만 예외로 두고, 세그폴트로 죽은 스테이지를 사람이 발견해 러너를 수동 종료한 것은 실행 상태에 대한 능동 개입이라 센다. outcome=failed 는 그대로다."
 }
