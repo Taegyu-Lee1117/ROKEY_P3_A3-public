@@ -14,8 +14,8 @@
 | 4 | `a4b1a4e` | 9 | 9 | 0 | 0 | — | 6 · 9 · 10 · 11 · 12 · 13 · 16 | #729 · #731 · 15 는 PR 전 |
 | 합 | — | 49 | 44 | 2 | 1 | 2 | — | — |
 
-- 누적 성공률은 44/49 다(보류 2건 포함 등록 run 기준, 2026-09-27 06:50 KST). 반복 수는 합의로 정한 값이라 신뢰도 주장이 아니다(protocol 3절).
-- campaign 2 attempt 12 · 13 은 배송 · 도크 복귀까지 됐다. FAIL 은 protocol (c) 가 다중 PC 구성의 viewport SKIP 을 허용하지 않아서다. 마1검증은 적격(outcome=failed)으로 판정했고, protocol 정정(supersedes)을 제안했다(#726 5848434922). 재범 결정 대기다.
+- 누적 성공률은 44/49 다. 보류 2건을 포함한 등록 run 기준이다. 기준 시각은 2026-09-27 06:50 KST 다. 반복 수는 합의로 정한 값이다. 신뢰도 주장이 아니다(protocol 3절).
+- campaign 2 attempt 12 · 13 은 배송 · 도크 복귀까지 됐다. FAIL 은 protocol (c) 가 다중 PC 구성의 viewport SKIP 을 허용하지 않아서다. 마1검증은 적격(outcome=failed)으로 판정했다. protocol 정정(supersedes)을 제안했다(#726 5848434922). 재범 결정 대기다.
 - campaign 2 master02 attempt 6 · 9 · 10 · 11 은 더미 OFF · 보행자 ON 이다. 마1검증은 protocol 1)절이 허용한다고 판정했다(#723 5848424289). attempt 10 의 사람 개입 수는 검토 정정으로 1 이다.
 
 ## 2. 등록하지 못한 attempt
