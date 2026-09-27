@@ -337,6 +337,19 @@ export function normalizeSnapshot(raw) {
     belt: mapBelt(d.belt),
     cabinet: mapCabinet(d.cabinet),
     signals: mapSignals(d.signals),
+    // Isaac 타임라인 Play/Stop(§1.11). null = 받은 적 없음. stale(3 s) = Isaac 없음.
+    simRunning: d.sim_running && typeof d.sim_running === 'object' ? {
+      value: typeof d.sim_running.value === 'boolean' ? d.sim_running.value : null,
+      ageWallS: age(d.sim_running.age_wall_s),
+      stale: bool(d.sim_running.stale) || !Number.isFinite(age(d.sim_running.age_wall_s)),
+    } : null,
+    // 한 대인가 두 PC 인가(§1.10). 옛 서버는 키가 없다 → null.
+    deployment: d.deployment && typeof d.deployment === 'object' ? {
+      multiPc: bool(d.deployment.multi_pc),
+      roles: Array.isArray(d.deployment.roles) ? d.deployment.roles.map(String) : null,
+      peer: typeof d.deployment.peer === 'string' && d.deployment.peer ? d.deployment.peer : null,
+      domainId: typeof d.deployment.domain_id === 'number' ? d.deployment.domain_id : null,
+    } : null,
     // 감속기(§1.9). signals 안에 있지만 모양이 달라(value 없음) 따로 읽는다. 받은 적 없으면 키가 없다 → null.
     speedLimit: mapSpeedLimit(d.signals && d.signals.speed_limit),
     // AMR 위치(평면도). 서버가 모르면 빈 배열. 옛 서버는 키가 없다.

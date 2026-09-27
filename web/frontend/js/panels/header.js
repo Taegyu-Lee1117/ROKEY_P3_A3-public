@@ -1,5 +1,6 @@
 // 상단바: 연결 상태, epoch, sim 시간, /clock 생존.
-import { simClock, ageText } from '../format.js';
+import { simClock, ageText, simBadge, deploymentText } from '../format.js';
+import { el, replace } from '../dom.js';
 import { STALE_CLOCK_S } from '../api.js';
 
 const $ = (id) => document.getElementById(id);
@@ -20,6 +21,14 @@ export function renderHeader(store, conn, fresh, sinceMsg) {
     : '연결 끊김 — 아직 받은 데이터가 없습니다';
 
   // 고장 흉내가 켜져 있으면 숨기지 않는다. 시연에서 실수로 켠 채 띄우는 사고를 막는다.
+  // Play/Stop·다중 PC — 서버가 필드를 주면 단다(§1.10·§1.11). 한 대·받은 적 없음이면 비운다.
+  const sb = snap ? simBadge(snap.simRunning) : null;
+  const dep = snap ? deploymentText(snap.deployment) : null;
+  replace($('ops'), [
+    sb ? el('span', { class: `ops-badge is-${sb.tone}`, title: 'sim_running', text: sb.text }) : null,
+    dep ? el('span', { class: 'ops-badge is-dep', title: 'deployment', text: dep }) : null,
+  ].filter(Boolean));
+
   const badge = $('fault-badge');
   const faults = snap && snap.mockFaults ? snap.mockFaults : [];
   badge.hidden = !faults.length;

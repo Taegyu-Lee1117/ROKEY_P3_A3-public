@@ -6,7 +6,7 @@ import { startLive } from './live.js';
 import { renderNav } from './nav.js';
 import { loadPrefs, savePrefs, applyPrefs } from './prefs.js';
 import { el, replace } from './dom.js';
-import { groupDestinations } from './format.js';
+import { groupDestinations, simBadge, deploymentText } from './format.js';
 
 const $ = (id) => document.getElementById(id);
 const store = createStore();
@@ -69,6 +69,10 @@ function renderServer() {
     row('요청 넣기', snap ? (snap.commandsEnabled ? tag('허용됨', 'ok') : tag('막혀 있음', 'idle')) : '—',
       '서버를 --allow-commands 로 띄워야 요청·리셋 버튼이 보입니다'),
     faults.length ? row('고장 흉내', tag(faults.join(', '), 'bad'), '시험용 고장이 켜져 있습니다. 시연 전에 꺼야 합니다') : null,
+    row('시뮬(Isaac)', snap && simBadge(snap.simRunning) ? tag(simBadge(snap.simRunning).text, { run: 'ok', stop: 'warn', off: 'bad' }[simBadge(snap.simRunning).tone]) : '—',
+      '/p3/sim_running 이 3 s 넘게 안 오면 Isaac 없음이다'),
+    row('배포', snap && snap.deployment ? (deploymentText(snap.deployment) || '한 대') : '—',
+      snap && snap.deployment && snap.deployment.domainId !== null ? `ROS_DOMAIN_ID ${snap.deployment.domainId}` : null),
     row('서버 실행 ID', el('span', { class: 'n-mono', text: snap && snap.serverRunId ? snap.serverRunId : '—' }), '서버를 다시 띄우면 바뀝니다'),
   ].filter(Boolean));
 }

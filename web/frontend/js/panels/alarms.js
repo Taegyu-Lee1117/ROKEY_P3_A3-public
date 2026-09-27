@@ -5,7 +5,8 @@ import { simStamp } from '../format.js';
 const URGENT_KINDS = new Set(['URGENT_ARRIVING']);
 
 // 저절로 안 풀리는 알람 — 사람이 손대야 한다. 화면에서 가장 세게 다룬다.
-const CRITICAL_KINDS = new Set(['RESET_STUCK']);
+// 저절로 안 풀리는 것 — 사람이 손대야 한다. 맨 위에 고정한다(§4.1: 도킹 포기·지도 미수신은 다음 리셋까지 남는다).
+const CRITICAL_KINDS = new Set(['RESET_STUCK', 'DOCK_GIVEUP', 'MAP_GUARD_GIVEUP']);
 
 function alarmRow(a) {
   const ref = [a.requestId, a.orderId].filter(Boolean).join(' · ');
