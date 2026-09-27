@@ -213,17 +213,18 @@ MOVING_MPS = 0.03
 STATIC_TOLERANCE_M = 0.15
 
 
-def forward_gap(cells, width, height, resolution, heading, is_static=None, lethal=LETHAL,
-                half_length=BODY_HALF_LENGTH, half_width=BODY_HALF_WIDTH, reach=RESUME_M):
-    """진행 방향(`heading`, 격자 프레임 rad) 앞, 몸체 폭 띠 안에서 가장 가까운 막힌 칸까지 **몸체 앞끝에서** 잰 거리(m).
+def forward_scan(cells, width, height, resolution, heading, is_static=None, lethal=LETHAL,
+                 half_length=BODY_HALF_LENGTH, half_width=BODY_HALF_WIDTH, reach=RESUME_M):
+    """전방 띠 훑기 → (지도에 없는 것까지 gap, 지도에 있는 것 포함 gap, 지도 칸이라 뺀 칸 수).
 
-    `reach` 안에 없으면 None. `is_static(dx, dy)`(로봇 기준 m)가 True 인 칸은 지도에 있는 것이라 뺀다. 깨진 격자는 None.
+    gap 은 몸체 앞끝에서 잰 m, `reach` 안에 없으면 None. 셋째 값은 "보였는데 걸렀다" 를 가른다(9/27 block-path).
     """
     if heading is None or width <= 0 or height <= 0 or resolution <= 0 or len(cells) < width * height:
-        return None
+        return None, None, 0
     c, s = math.cos(heading), math.sin(heading)
     centre_x, centre_y = (width - 1) / 2.0, (height - 1) / 2.0
-    best = None
+    dynamic = anything = None
+    skipped = 0
     for row in range(height):
         base = row * width
         dy = (row - centre_y) * resolution
@@ -236,12 +237,25 @@ def forward_gap(cells, width, height, resolution, heading, is_static=None, letha
             gap = along - half_length
             if along <= 0.0 or gap > reach or abs(-dx * s + dy * c) > half_width:
                 continue
-            if best is not None and gap >= best:
-                continue
+            if anything is None or gap < anything:
+                anything = gap
             if is_static is not None and is_static(dx, dy):
+                skipped += 1
                 continue
-            best = gap
-    return None if best is None else max(0.0, best)
+            if dynamic is None or gap < dynamic:
+                dynamic = gap
+    return (None if dynamic is None else max(0.0, dynamic),
+            None if anything is None else max(0.0, anything), skipped)
+
+
+def forward_gap(cells, width, height, resolution, heading, is_static=None, lethal=LETHAL,
+                half_length=BODY_HALF_LENGTH, half_width=BODY_HALF_WIDTH, reach=RESUME_M):
+    """진행 방향(`heading`, 격자 프레임 rad) 앞, 몸체 폭 띠 안에서 가장 가까운 막힌 칸까지 **몸체 앞끝에서** 잰 거리(m).
+
+    `reach` 안에 없으면 None. `is_static(dx, dy)`(로봇 기준 m)가 True 인 칸은 지도에 있는 것이라 뺀다. 깨진 격자는 None.
+    """
+    return forward_scan(cells, width, height, resolution, heading, is_static, lethal, half_length, half_width,
+                        reach)[0]
 
 
 def motion_heading(vx, vy, yaw, previous=None, moving=MOVING_MPS):
@@ -300,3 +314,29 @@ def blocked_near(grid_cells, width, height, resolution, origin_x, origin_y, x, y
             if 0 <= column < width and grid_cells[row * width + column] >= 65:
                 return True
     return False
+
+
+def stop_rule_text(enabled, map_ready, heading, gap, stopped):
+    """현황 줄에 붙는 정지 규칙 상태 한 조각. 안 걸렸을 때 **왜** 인지 로그로 가른다.
+
+    9/27 block-path 확인 랩(a4b1a4e, #240 5853890018·5853906923): 캡슐 앞에서 `governor stop` 이 0줄이었는데, 규칙이
+    꺼졌는지·방향을 몰랐는지·앞이 비어 보였는지 로그로 가를 수 없었다.
+    """
+    if not enabled:
+        return '정지 규칙 끔(인자)'
+    if not map_ready:
+        return '정지 규칙 대기(정적 지도·TF 없음)'
+    if heading is None:
+        return '정지 규칙 대기(아직 안 움직임)'
+    state = '정지 중' if stopped else '감시'
+    ahead = '앞 비었음' if gap is None else f'앞 {gap:.2f} m'
+    return f'정지 규칙 {state}, {ahead}'
+
+
+def status_line(percent, max_mps, free_text, seen, stop_text=None):
+    """10 s 현황 줄. **괄호 안 모양은 바꾸지 않는다** — tools/hospital_full_metrics.py 의 SPEED_LIMIT 정규식이
+    `(여유 …, 받은 코스트맵 N장)` 로 닫는 괄호까지 고정해 판정선 (b) G1·G2 지표를 뽑는다(마1검증 9/27 e88b8bd 리뷰).
+    정지 규칙 상태는 괄호 **밖**에 붙인다.
+    """
+    line = f'speed limit {percent:.0f}%={percent * max_mps / 100.0:.2f} m/s (여유 {free_text}, 받은 코스트맵 {seen}장)'
+    return line if not stop_text else f'{line} {stop_text}'

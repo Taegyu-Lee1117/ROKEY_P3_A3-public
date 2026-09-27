@@ -46,3 +46,94 @@
 - rtf 는 장비마다 절대값이 다르다. 이 문서의 rtf 는 그 장비·그 회차의 값이다.
 - 1.0 m/s·감속 1.0 m/s² 에서 제동 거리는 0.5 m 다. 정지 문턱 0.6 m 의 마진은 0.1 m 다. 센서 지연은 이 계산에 없다.
 - `--block-path` 는 나타난 뒤 0.4 s 안에 재계획이 진행 방향 띠 밖으로 빠지면 `governor stop` 이 없다. 그 우회는 이 소품이 막지 못한다. L3 는 `governor stop reason=obstacle` 줄이 있는지로 발동을 본다.
+
+## 5. 정지 감지 실패 조사 (9/27, 아스트라6)
+
+**원인 미확인, 동작 수정 미완료다.** 아래는 `main 05297e6` 위에 진단 커밋 `0456afe`의 변경을 포함하고
+회귀시험을 보강한 상태다. 정지 판정·문턱·발행 주기는 변경하지 않았다. 이 시험 통과를 현장 수정 완료로 읽지 않는다.
+캠페인 `a4b1a4e`의 판정선·기록, 지도 서버 감시 #743, 도킹 재시도 #749는 이 조사 범위 밖이다.
+
+### 확인한 것과 아직 없는 것
+
+- master01 `m1-gap3-blockpath-a4b1a4e-r163014`: `placed` → `lifted`는 있지만 `stop/resume`은 없고
+  접촉은 6건이다([#240 원문](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5853890018)).
+- 여유 0.65 m가 유지됐다는 로그만으로 캡슐 미관측을 확정할 수 없다
+  ([발췌](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5853906923)).
+  `free_space`는 전방이 아니라 전체 방향의 최솟값이다. 옆 장애물이 0.65 m, 전방 캡슐 표면이 0.8 m이면
+  캡슐 유무와 무관하게 여유는 0.65 m이고, 전방 정지 판정만 달라진다. 추가 시험이 이 반례를 고정한다.
+- 9/27 17:58 KST까지 조회한 #240에는 `0456afe`의 `governor ahead` 시계열이 없다.
+  [착수·로그 요청](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5854324189)을 게시했다.
+  기존 설치본·odom 방향·지도 필터·높이 확인을 새 현장 증거 없이 뒤집지 않는다.
+- 순수 함수에 캡슐의 lethal 셀을 주면 현재 코드도 정지한다. 5 m, 0.05 m 해상도의 짝수 크기 격자에서
+  전진·대각·옆걸음·후진 다섯 방향과 실제 `blocked_near` → `forward_scan` → `StopRule` 연결을 시험했다.
+  같은 셀이 정적 지도에 있으면 정지하지 않고, 동적 셀이 사라지면 1 s 뒤 재개한다.
+  진행 띠 밖 더미·보행자 위치의 합성 입력도 정지하지 않는다. **센서·DDS·마스터 캠페인 검증은 아니다.**
+
+### 남은 후보를 가르는 기준
+
+| 관측 | 확인할 원인 | 아직 확정할 수 없는 것 |
+| --- | --- | --- |
+| 배치 구간에 `ahead` 줄 없음 | 코스트맵 미관측·지연 또는 진행 띠 밖 관측. 원본 격자와 odom을 함께 본다 | `ahead`는 띠 안에 lethal 셀이 있을 때만 찍으므로, 줄이 없다는 것만으로 둘을 구분하지 못한다 |
+| `any`가 있고 `dist=none`, `static_skipped>0` | 실제 좌표·TF·정적 지도 제외 결과를 대조한다 | 제외된 칸이 캡슐인지 기존 벽인지 로그만으로 모른다 |
+| `dist`가 0.6 m 미만인데 첫 `stop`이 없음 | 실행 소스·stop 파라미터·직전 정지 상태와 `StopRule.update` 경로를 대조한다 | 이미 정지 중이면 반복 `stop`은 나오지 않는다 |
+| 첫 `dist`가 아주 가까워진 뒤 나타남 | 스캔·5 Hz 갱신·2 Hz 발행·수신 시각과 제동 지연을 대조한다 | 문턱 확대만으로 해결된다고 단정하지 않는다 |
+| `stop`은 생기지만 접촉함 | 실제 speed_limit 수신, cmd_vel, odom 속도와 제동 거리를 본다 | 감지 성공은 접촉 0의 증거가 아니다 |
+
+기하 계산도 주의한다. 4절의 0.4 s는 캡슐 **중심**을 점으로 본 값이다.
+반지름 0.2 m 표면을 정면으로 보면 첫 간격은 약 `1.5 - 0.5 - 0.2 = 0.8 m`이고,
+0.6 m 문턱까지는 약 0.2 m다. 1 m/s에서 0.2 s로, 2 Hz 발행 간격 0.5 s보다 짧다.
+이는 지연 후보를 조사할 근거이지 회차163014의 속도·원인을 실측한 값은 아니다.
+
+| 항목 | 기존 → 현재 | 이유 |
+| --- | --- | --- |
+| stop / resume / delay | 0.6 m / 0.9 m / 1 s → 동일 | 진단 로그 없이 판정값을 바꾸지 않는다 |
+| 진행 띠 반길이 / 반폭 | 0.5 m / 0.42 m → 동일 | 띠 밖 관측인지 현장 확인 필요 |
+| 코스트맵 갱신 / 발행 | 5 Hz / 2 Hz → 동일 | 배치부터 감속기 수신까지의 지연은 미측정 |
+| 정지 속도 제한 | 1% → 동일 | 0%는 Nav2의 제한 해제값이다 |
+
+### 작전·마1검증 인계
+
+먼저 후보 **정확한 SHA**의 별도 체크아웃에서 아래를 실행한다. 캠페인 체크아웃은 바꾸지 않는다.
+
+```bash
+python3 tools/check_repository.py
+python3 tools/evidence.py validate --base origin/main
+python3 -m unittest discover -s tests
+ruff check .
+source /opt/ros/jazzy/setup.bash
+colcon build --packages-up-to rokey_p3_navigation --symlink-install
+source install/setup.bash
+colcon test --packages-select rokey_p3_navigation --event-handlers console_direct+
+colcon test-result --verbose
+```
+
+마스터 실행은 작전이 슬롯·시각·도메인을 배정한 관측 세션이 한다.
+회차163014와 같은 자산·주문·기동 설정, **새 로그 폴더**, 후보 SHA의 `P3_REPO`·`P3_INSTALL`을 사용한다.
+[병원 런카드](../runbooks/hospital-full.md)의 녹화·기동·boot_check를 통과한 뒤
+웹에서 `ord-0001 → bed_a1` 한 건을 보낸다. 기동 때 추가할 인자는 다음과 같다.
+
+```bash
+export P3_STAGE_ARGS='--block-path --traffic-dummies 0 --pedestrians 0'
+P3_WORLD=hospital tools/demo_v2.sh up
+```
+
+`P3_LOG_DIR`는 **이번 회차 폴더**여야 한다. 아래 결과와 원본 로그 해시를 #240에 남긴다.
+다른 회차 파일을 함께 검색하지 않는다. stage와 nav의 줄 번호를 시간순으로 합치지 않는다.
+
+```bash
+rg -n 'block_path (placed|lifted)|governor (ahead|stop|resume)|정지 규칙|speed limit|contact .*touch' "$P3_LOG_DIR"
+find "$P3_LOG_DIR" -type f -name '*nav.log' -exec sha256sum {} +
+find "$P3_LOG_DIR" -type f -name '*stage.log' -exec sha256sum {} +
+```
+
+`ahead`가 없으면 같은 슬롯에서 ROS 환경·도메인을 맞춘 별도 관측 터미널로
+`ros2 topic info -v /amr_1/local_costmap/costmap`,
+`ros2 topic hz /amr_1/local_costmap/costmap`을 확인한다.
+다음 진단 회차가 필요하면 작전 배정 뒤 `/clock`, `/amr_1/scan`, `/amr_1/odom`,
+`/amr_1/local_costmap/costmap`, `/amr_1/map`, `/amr_1/speed_limit`, `/amr_1/cmd_vel`, `/tf`, `/tf_static`을
+배치 전부터 함께 기록한다. map·tf_static의 transient-local QoS와 실제 토픽 이름은 `topic info -v`로 확인한다.
+원본 bag은 Git에 넣지 않는다.
+
+완료 판정은 **placed → stop → lifted → resume, 접촉 0**이다.
+더미·보행자 ON 회귀도 별도로 보고한다. 마스터 결과 댓글 ID·실행 SHA·로그 해시가 오면 PR에 연결한다.
+그 전에는 원인 확정·접촉 0·수정 완료로 보고하지 않는다.

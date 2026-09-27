@@ -95,6 +95,10 @@ class SpeedGovernor(Node):
                                  QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                                             durability=DurabilityPolicy.TRANSIENT_LOCAL,
                                             history=HistoryPolicy.KEEP_LAST))
+        self.get_logger().info(
+            f'speed_governor 정지 규칙 {"켬" if self._stop_enabled else "끔"}: 진행 방향 앞 지도에 없는 장애물 '
+            f'{self._rule.stop_m:g} m 안이면 {governor.STOP_PERCENT:g}%, {self._rule.resume_m:g} m·'
+            f'{self._rule.delay_s:g} s 뒤 재개 (이 줄이 없으면 옛 설치본이다)')
         self._publish()              # 첫 코스트맵 전에는 느린 쪽으로 둔다
         self.create_timer(float(self.declare_parameter('publish_period_s', 1.0).value), self._publish)
         # 값이 안 바뀌면 로그가 조용해서 "잘 돌고 있음"과 "한 장도 못 받음"이 **구별이 안 됐다**(9/23).
@@ -146,8 +150,15 @@ class SpeedGovernor(Node):
                 self._stop_blind_warned = True
             self._gap = None
             return
-        self._gap = governor.forward_gap(msg.data, msg.info.width, msg.info.height, msg.info.resolution, self._heading,
-                                         is_static=is_static, lethal=self._lethal)
+        self._gap, anything, skipped = governor.forward_scan(msg.data, msg.info.width, msg.info.height,
+                                                             msg.info.resolution, self._heading,
+                                                             is_static=is_static, lethal=self._lethal)
+        if anything is not None:
+            # 전방 띠(몸체 앞끝 0.9 m 안)에 막힌 칸이 있을 때만 한 줄 — 안 걸렸을 때 "안 보였다/보였는데 지도라 뺐다/
+            # 늦었다" 를 가른다(9/27 block-path 랩: stop 0줄, touch 6).
+            dyn = 'none' if self._gap is None else f'{self._gap:.2f}'
+            self.get_logger().info(f'governor ahead dist={dyn} any={anything:.2f} static_skipped={skipped} '
+                                   f'heading={math.degrees(self._heading):.0f}')
         event = self._rule.update(self._gap, self._now_s())
         if event == 'stop':
             self.get_logger().warn(f'governor stop reason=obstacle dist={self._gap:.2f} '
@@ -160,9 +171,9 @@ class SpeedGovernor(Node):
 
     def _status(self):
         # 판정은 이 줄로 한다: `받은 코스트맵` 이 늘고 제한이 100% 와 낮은 값을 오가야 감속기가 실제로 도는 것이다.
-        line = (f'speed limit {self._percent:.0f}%={self._percent * self._max_mps / 100.0:.2f} m/s '
-                f'(여유 {self._free_text()}, '
-                f'받은 코스트맵 {self._seen}장)')
+        stop = governor.stop_rule_text(self._stop_enabled, self._static is not None, self._heading, self._gap,
+                                       self._rule.stopped)
+        line = governor.status_line(self._percent, self._max_mps, self._free_text(), self._seen, stop)
         if self._seen:
             self.get_logger().info(line)
             return

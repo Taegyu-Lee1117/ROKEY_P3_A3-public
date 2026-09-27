@@ -289,3 +289,93 @@ def test_blocked_near_reads_the_static_map_with_tolerance():
     assert G.blocked_near(cells, 10, 10, 0.1, 0.0, 0.0, 0.68, 0.55)          # 0.15 안
     assert not G.blocked_near(cells, 10, 10, 0.1, 0.0, 0.0, 0.95, 0.55)
     assert not G.blocked_near(cells, 10, 10, 0.1, 0.0, 0.0, 5.0, 5.0)        # 지도 밖
+
+
+def test_status_says_why_the_stop_rule_did_not_fire():
+    """9/27 block-path 랩: governor stop 0줄의 이유를 로그로 가를 수 없었다. 현황 줄이 상태를 말한다."""
+    assert G.stop_rule_text(False, True, 0.0, None, False) == '정지 규칙 끔(인자)'
+    assert '지도' in G.stop_rule_text(True, False, 0.0, None, False)
+    assert '안 움직임' in G.stop_rule_text(True, True, None, None, False)
+    assert G.stop_rule_text(True, True, 0.0, None, False) == '정지 규칙 감시, 앞 비었음'
+    assert G.stop_rule_text(True, True, 0.0, 0.42, True) == '정지 규칙 정지 중, 앞 0.42 m'
+
+
+def test_forward_scan_tells_seen_filtered_and_dynamic_apart():
+    """9/27 block-path: 캡슐이 안 보였는지, 보였는데 지도 칸이라 뺐는지 로그로 가른다."""
+    grid, w, h, r = _grid_with([(0.9, 0.0), (1.2, 0.0)])
+    wall_at_0_9 = lambda dx, dy: abs(dx - 0.9) < 0.03   # noqa: E731
+    dynamic, anything, skipped = G.forward_scan(grid, w, h, r, 0.0, is_static=wall_at_0_9)
+    assert dynamic == pytest.approx(0.7) and anything == pytest.approx(0.4) and skipped == 1
+    assert G.forward_scan(grid, w, h, r, None) == (None, None, 0)
+
+
+def _capsule_window(heading, distance=1.0, radius=0.2, size=100, resolution=0.05):
+    """Synthetic occupied capsule cross-section; this does not simulate a lidar observation.
+
+    Use the shipped even-sized 5 m / 0.05 m window, including its half-cell centre.
+    """
+    cells = [0] * (size * size)
+    cx, cy = distance * math.cos(heading), distance * math.sin(heading)
+    for row in range(size):
+        dy = (row - (size - 1) / 2.0) * resolution
+        for column in range(size):
+            dx = (column - (size - 1) / 2.0) * resolution
+            if math.hypot(dx - cx, dy - cy) <= radius:
+                cells[row * size + column] = G.LETHAL
+    return cells, size, size, resolution
+
+
+@pytest.mark.parametrize('heading', [0.0, math.pi / 4, math.pi / 2, math.pi, -math.pi / 2])
+def test_capsule_observation_stops_and_lifting_resumes_after_delay(heading):
+    """#240: supplied lethal cells must reach StopRule through the real static-map filter."""
+    cells, width, height, resolution = _capsule_window(heading)
+    static = [0] * len(cells)
+
+    def is_static(dx, dy):
+        return G.blocked_near(static, width, height, resolution, -2.5, -2.5, dx, dy)
+
+    gap, anything, skipped = G.forward_scan(cells, width, height, resolution, heading, is_static=is_static)
+    assert gap is not None and 0.0 < gap < G.STOP_M
+    assert anything == gap and skipped == 0
+    rule = G.StopRule()
+    assert rule.update(gap, 0.0) == 'stop'
+    assert rule.update(gap, 5.0) is None and rule.stopped
+    lifted = G.forward_gap([0] * len(cells), width, height, resolution, heading, is_static=is_static)
+    assert lifted is None
+    assert rule.update(lifted, 5.5) is None and rule.stopped
+    assert rule.update(lifted, 6.0) is None and rule.stopped
+    assert rule.update(lifted, 6.5) == 'resume' and not rule.stopped
+
+
+@pytest.mark.parametrize('heading', [0.0, math.pi / 4, math.pi / 2, math.pi, -math.pi / 2])
+def test_same_occupied_shape_on_static_map_does_not_stop(heading):
+    cells, width, height, resolution = _capsule_window(heading)
+
+    def is_static(dx, dy):
+        return G.blocked_near(cells, width, height, resolution, -2.5, -2.5, dx, dy)
+
+    gap, anything, skipped = G.forward_scan(cells, width, height, resolution, heading, is_static=is_static)
+    assert gap is None and anything is not None and skipped > 0
+    rule = G.StopRule()
+    for now in (0.0, 0.5, 1.0, 5.0):
+        assert rule.update(gap, now) is None and not rule.stopped
+
+
+def test_nearby_side_obstacle_does_not_prove_capsule_was_seen():
+    """The reported 0.65 m clearance can stay identical with and without a forward capsule."""
+    side, width, height, resolution = _grid_with([(0.0, 0.65)])
+    with_capsule, _, _, _ = _grid_with([(0.0, 0.65), (0.8, 0.0)])
+    assert G.free_space(side, width, height, resolution) == G.free_space(
+        with_capsule, width, height, resolution)
+    for cells, expected in ((side, None), (with_capsule, 'stop')):
+        gap = G.forward_gap(cells, width, height, resolution, 0.0)
+        assert G.StopRule().update(gap, 0.0) == expected
+
+
+def test_off_path_dynamic_observations_do_not_trigger_stop():
+    """Synthetic dummy/pedestrian samples outside the band; not campaign L3 evidence."""
+    rule = G.StopRule()
+    for now, lateral in enumerate((1.5, 1.0, 0.8, 0.65, -0.65, -0.8, -1.5)):
+        cells, width, height, resolution = _grid_with([(0.8, lateral)])
+        gap = G.forward_gap(cells, width, height, resolution, 0.0)
+        assert rule.update(gap, float(now)) is None and not rule.stopped
