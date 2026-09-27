@@ -5,6 +5,7 @@ edited so that every rule fires. Expected values are worked out by hand in the c
 """
 
 import importlib.util
+import os
 import shutil
 import tempfile
 import unittest
@@ -265,6 +266,108 @@ class AggSubfolderTests(unittest.TestCase):
         got = values(aggregate_runs.aggregate([self.full, self.raw], PROTOCOL, attempt=1))
         expected = dict(ATTEMPT_1_VALUES, unplanned_intervention_count=2)
         self.assertEqual(expected, got)
+
+
+class BrokenAggSymlinkTests(unittest.TestCase):
+    """campaign3 attempt12 실제 버그(#240, 마클1·마클2): agg/ 의 심볼릭 링크가 절대경로
+    (`/home/rokey/markle_tmp/<folder>/event_logger/<run_id>` 등)라 마스터가 그 경로가 아니라 한 단계 더
+    들어간 곳(`~/markle_tmp/m2-received/<folder>/`)에 풀면 깨진다 — agg/ 는 디렉터리로 존재하니 Folder 가
+    검색 경로에 넣지만, 그 안의 모든 항목이 dangling 이라 event_run·boot_check·up.log·demo_v2-env 전부
+    record_missing 이 됐다. Folder 는 이제 raw 이름(FILE_ALIASES)과 event_logger/*/meta.json 을 root 에서
+    직접도 찾아, agg/ 가 깨져 있거나 아예 없어도 값이 나와야 한다."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.full = materialize(self.root / "full")
+
+    def build_raw_root(self, with_broken_agg):
+        raw = self.root / "m2-c3-a12v4-mp1-a4b1a4e"
+        (raw / "logs").mkdir(parents=True)
+        for kind in ("stage", "arm", "nav", "stack"):
+            shutil.copy(next((self.full / "logs").glob(f"*-{kind}.log")),
+                        raw / "logs" / f"20260925-081844-{kind}.log")
+        shutil.copy(self.full / "boot_check.txt", raw / "boot_check.log")
+        shutil.copy(self.full / "up.log", raw / "up.console")
+        shutil.copy(self.full / "demo_v2-env.txt", raw / "demo_env.txt")
+        run_id = "20260927T060230Z-master02-d621d3ce"
+        shutil.copytree(self.full / "event_run", raw / "event_logger" / run_id)
+        for name in ("SUMMARY.txt", "speed.csv", "phase.log", "record_qa.txt", "record_qa_web.txt"):
+            shutil.copy(self.full / name, raw / name)
+        if with_broken_agg:
+            # 실제 버그 그대로: 존재하지 않는 절대경로를 향한 심볼릭 링크(다른 위치에 풀린 것을 흉내낸다)
+            wrong_extraction = self.root / "markle_tmp" / "m2-received" / raw.name
+            (raw / "agg").mkdir()
+            for name, target in (
+                ("boot_check.txt", wrong_extraction / "boot_check.log"),
+                ("up.log", wrong_extraction / "up.console"),
+                ("demo_v2-env.txt", wrong_extraction / "demo_env.txt"),
+                ("event_run", wrong_extraction / "event_logger" / run_id),
+            ):
+                os.symlink(target, raw / "agg" / name)
+        return raw
+
+    def test_raw_names_alone_with_no_agg_at_all(self):
+        raw = self.build_raw_root(with_broken_agg=False)
+        got = values(aggregate_runs.aggregate(raw, PROTOCOL, attempt=1))
+        self.assertEqual(ATTEMPT_1_VALUES, got)
+
+    def test_raw_names_survive_a_broken_agg_symlink(self):
+        raw = self.build_raw_root(with_broken_agg=True)
+        got = values(aggregate_runs.aggregate(raw, PROTOCOL, attempt=1))
+        self.assertEqual(ATTEMPT_1_VALUES, got)
+
+
+class HealthyAggDedupTests(unittest.TestCase):
+    """마1검증 리뷰(PR #746, 1026d05) 발견: `_event_dirs()`/`_first_text()`가 raw 별칭과 agg 심볼릭 링크를
+    self.paths 의 별개 항목으로 순회하다 보니, agg 가 안 깨졌을 때(정상 케이스)는 같은 물리 파일을 두 번
+    찾아 "root N개에 있다" note 가 부풀었다(계산되는 값 자체는 안 바뀌어 기존 값-비교 테스트로는 안 잡혔다).
+    실제로 안전한 경우(같은 root 안에서 raw 이름과 agg 심볼릭 링크가 같은 파일을 가리키는 경우)와, 진짜로
+    서로 다른 두 host 인 경우를 둘 다 real symlink 로 재현해 note 개수가 물리 host 수와 일치하는지 본다."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.full = materialize(self.root / "full")
+
+    def build_raw_root_with_healthy_agg(self, name):
+        raw = self.root / name
+        (raw / "logs").mkdir(parents=True)
+        for kind in ("stage", "arm", "nav", "stack"):
+            shutil.copy(next((self.full / "logs").glob(f"*-{kind}.log")),
+                        raw / "logs" / f"20260925-081844-{kind}.log")
+        shutil.copy(self.full / "boot_check.txt", raw / "boot_check.log")
+        shutil.copy(self.full / "up.log", raw / "up.console")
+        shutil.copy(self.full / "demo_v2-env.txt", raw / "demo_env.txt")
+        run_id = "20260925T073611Z-master02-8b5c01d7"
+        shutil.copytree(self.full / "event_run", raw / "event_logger" / run_id)
+        for fname in ("SUMMARY.txt", "speed.csv", "phase.log", "record_qa.txt", "record_qa_web.txt"):
+            shutil.copy(self.full / fname, raw / fname)
+        (raw / "agg").mkdir()
+        os.symlink(raw / "boot_check.log", raw / "agg" / "boot_check.txt")
+        os.symlink(raw / "up.console", raw / "agg" / "up.log")
+        os.symlink(raw / "demo_env.txt", raw / "agg" / "demo_v2-env.txt")
+        os.symlink(raw / "event_logger" / run_id, raw / "agg" / "event_run")
+        return raw
+
+    def test_a_healthy_agg_symlinking_its_own_root_counts_as_one_host(self):
+        raw = self.build_raw_root_with_healthy_agg("m2-c3-healthy-agg")
+        result = aggregate_runs.aggregate(raw, PROTOCOL, attempt=1)
+        got = values(result)
+        self.assertEqual(ATTEMPT_1_VALUES, got)
+        inflated = [n for n in result["notes"] if "root 2개" in n or "root 3개" in n]
+        self.assertEqual([], inflated, result["notes"])
+
+    def test_two_real_hosts_still_get_a_two_root_note(self):
+        raw1 = self.build_raw_root_with_healthy_agg("m2-c3-healthy-agg-host1")
+        raw2 = self.build_raw_root_with_healthy_agg("m2-c3-healthy-agg-host2")
+        result = aggregate_runs.aggregate([raw1, raw2], PROTOCOL, attempt=1)
+        note_texts = " / ".join(result["notes"])
+        self.assertIn("root 2개", note_texts)
+        self.assertNotIn("root 3개", note_texts)
+        self.assertNotIn("root 4개", note_texts)
 
 
 if __name__ == "__main__":
