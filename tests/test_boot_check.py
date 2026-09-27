@@ -47,12 +47,32 @@ class Parsers(unittest.TestCase):
         self.assertAlmostEqual(12.5, B.parse_clock_csv('12,500000000\n'))
         self.assertIsNone(B.parse_clock_csv('WARNING: topic [/clock] does not appear to be published yet'))
 
+    def test_costmap_info_reads_the_three_fields(self):
+        text = ('map_load_time:\n  sec: 0\n  nanosec: 0\nresolution: 0.05000000074505806\n'
+               'width: 859\nheight: 534\norigin:\n  position:\n    x: -12.25\n    y: -6.5\n')
+        self.assertEqual({'width': 859, 'height': 534, 'resolution': 0.05000000074505806},
+                         B.parse_costmap_info(text))
+
+    def test_costmap_info_needs_all_three_fields(self):
+        self.assertIsNone(B.parse_costmap_info('width: 859\nheight: 534\n'))  # resolution 없음
+        self.assertIsNone(B.parse_costmap_info(''))
+        self.assertIsNone(B.parse_costmap_info(None))
+
+    def test_costmap_size_ok(self):
+        self.assertFalse(B.costmap_size_ok({'width': 100, 'height': 100, 'resolution': 0.05}, 10.0))  # 5x5 m
+        self.assertTrue(B.costmap_size_ok({'width': 859, 'height': 534, 'resolution': 0.05}, 10.0))
+        self.assertFalse(B.costmap_size_ok(None, 10.0))
+        # 가로만 넓고 세로가 좁으면(예: 회랑 하나만 받은 잘못된 지도) 걸린다 — 둘 다 넘어야 한다
+        self.assertFalse(B.costmap_size_ok({'width': 1000, 'height': 100, 'resolution': 0.05}, 10.0))
+
 
 class Checks(unittest.TestCase):
     def args(self, **kw):
         base = {'stage_log': None, 'record': None, 'skip': [], 'clock_wait_s': 0.0, 'record_wait_s': 0.3,
                 'window_wait_s': 0.0, 'lock_unknown_ok': False, 'isaac': None, 'web': None,
-                'max_recorders': 1, 'tmux_prefix': 'p3v2-', 'load_baseline': None, 'min_disk_gb': 20.0}
+                'max_recorders': 1, 'tmux_prefix': 'p3v2-', 'load_baseline': None, 'min_disk_gb': 20.0,
+                'costmap_topic': None, 'costmap_min_m': 10.0, 'costmap_wait_s': 0.0, 'costmap_retry_s': 0.0,
+                'nav_log': None}
         base.update(kw)
         return type('Args', (), base)()
 
@@ -212,6 +232,63 @@ class Retries(unittest.TestCase):
         passed, detail = B.check_window(self.args(window_wait_s=0.0))
         self.assertFalse(passed)
         self.assertIn('demo_window_layout.py 를 한 번 돌리고', detail)
+
+    def test_costmap_off_by_default_calls_nothing(self):
+        def fail(cmd, timeout):
+            raise AssertionError('costmap 이 꺼져 있으면 run() 을 부르면 안 된다')
+
+        B.run = fail
+        passed, detail = B.check_costmap(self.args())
+        self.assertTrue(passed)
+        self.assertIn('꺼짐', detail)
+
+    def test_costmap_default_grid_fails(self):
+        """Nav2 기본 빈 격자(100x100 @ 0.05 m/px = 5x5 m)로 남으면 지도를 못 받은 것이다."""
+        echo = 'resolution: 0.05\nwidth: 100\nheight: 100\n'
+        B.run = lambda cmd, timeout: (True, 0, echo)
+        passed, detail = B.check_costmap(self.args(costmap_topic='/amr_1/global_costmap/costmap'))
+        self.assertFalse(passed)
+        self.assertIn('기본 격자로 남음', detail)
+
+    def test_costmap_retries_until_the_real_map_arrives(self):
+        """회차133(#240 5848721883): 처음엔 기본 격자, 지도가 오면 병원 크기(859x534 @ 0.05 m/px)."""
+        replies = iter(['resolution: 0.05\nwidth: 100\nheight: 100\n',
+                        'resolution: 0.05\nwidth: 859\nheight: 534\n'])
+        B.run = lambda cmd, timeout: (True, 0, next(replies))
+        passed, detail = B.check_costmap(self.args(costmap_topic='/amr_1/global_costmap/costmap',
+                                                    costmap_wait_s=60.0))
+        self.assertTrue(passed, detail)
+        self.assertIn('시도 2', detail)
+        self.assertIn('43.0x26.7 m', detail)
+
+    def test_costmap_unreadable_output_is_treated_as_not_received(self):
+        B.run = lambda cmd, timeout: (False, None, 'ros2 없음')
+        passed, detail = B.check_costmap(self.args(costmap_topic='/amr_1/global_costmap/costmap'))
+        self.assertFalse(passed)
+        self.assertIn('못 읽음', detail)
+
+    def test_costmap_nav_log_phrase_fails_even_if_the_map_size_is_fine(self):
+        """보조 판정(시뮬통합 9/27): 크기는 맞아도 nav.log 에 지도를 못 받은 흔적이 있으면 걸린다."""
+        echo = 'resolution: 0.05\nwidth: 859\nheight: 534\n'
+        B.run = lambda cmd, timeout: (True, 0, echo)
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'nav.log'
+            log.write_text("global_costmap: Can't update static costmap layer, no map received\n",
+                           encoding='utf-8')
+            passed, detail = B.check_costmap(self.args(costmap_topic='/amr_1/global_costmap/costmap',
+                                                        nav_log=str(log)))
+        self.assertFalse(passed)
+        self.assertIn('지도를 못 받은 흔적', detail)
+
+    def test_costmap_nav_log_without_the_phrase_passes(self):
+        echo = 'resolution: 0.05\nwidth: 859\nheight: 534\n'
+        B.run = lambda cmd, timeout: (True, 0, echo)
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'nav.log'
+            log.write_text('nav2 up\n', encoding='utf-8')
+            passed, detail = B.check_costmap(self.args(costmap_topic='/amr_1/global_costmap/costmap',
+                                                        nav_log=str(log)))
+        self.assertTrue(passed, detail)
 
 
 class Stale(unittest.TestCase):
