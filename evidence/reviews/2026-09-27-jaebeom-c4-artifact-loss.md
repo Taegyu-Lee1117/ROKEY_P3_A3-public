@@ -9,7 +9,7 @@
 ## 확인 범위
 
 - **소실 전 확인**: 마1검증이 병합 전에 master01 원본으로 `verify-artifacts` 를 돌려 8건 모두 artifact 6개씩 sha256 · 크기 일치를 확인했다 — #729 5849258022(attempt 1–4), #731 5849633005(attempt 5 · 7 · 8 · 14). code.commit `a4b1a4e` · outcome succeeded · seed 7 · phase 정의 일치도 그 판정에 있다.
-- **소실**: 2026-09-27 09:40:44–10:02:55 KST 에 마클1의 `serial-controller.sh` 재작성 버그가 위 9폴더를 같은 이름으로 다시 실행해 up.log · boot_check.txt · events 등을 덮어썼다(#240 5851662212). 재작성이 "이미 있는 폴더는 복사만 건너뛴다" 로 바뀌었으나, 실행 목록에서 빼지는 않았다. 새 실행은 9개 모두 `boot_check FAIL exit=5`(record) 였다. 로봇 · 시뮬 결함이 아니라 관측자 스크립트 · 녹화기 정리 문제다(원문).
+- **소실**: 2026-09-27 09:40:44–10:02:55 KST 에 마클1의 `serial-controller.sh` 재작성 버그가 campaign 4 폴더 147–155(04:01–05:37 KST 에 정상 완료 · 유효 보고 #240 5850526866)를 다시 실행해 up.log · boot_check.txt · events 등을 덮어썼다(#240 5851662212). 재작성에서 "이미 있는 폴더는 mkdir · 복사만 건너뛴다" 로 고쳤지만, m1-chain.sh 는 목록 전체를 그대로 실행했다. 새 실행은 9개 모두 `boot_check FAIL exit=5`(record) 였다. 로봇 · 시뮬 결함이 아니라 관측자 스크립트 · 녹화기 정리 문제다(원문).
 - **이후**: 위 8개 run 의 artifact 는 원본 키와 같은 바이트로 남아 있지 않다. **`verify-artifacts` 로 다시 확인할 수 없다.**
 
 ## 모집단·재현
