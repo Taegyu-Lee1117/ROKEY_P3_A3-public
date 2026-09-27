@@ -213,5 +213,59 @@ class MultiRootPhaseETests(unittest.TestCase):
         self.assertEqual("hospital-full-acceptance-v2", v2["protocol_id"])
 
 
+class AggSubfolderTests(unittest.TestCase):
+    """master02의 실제 회차(#240 5851309536, campaign2 attempt 12·13, evidence-transfer-c2-multipc)는 이
+    도구가 쓰는 이름이 아니라 자기 관측 스크립트의 이름(`boot_check.log`·`up.console`·`demo_env.txt`·
+    `event_logger/<run_id>/`)을 쓴다. `agg/` 는 그 이름들을 이 도구가 쓰는 이름으로 이어주는 그 팀의 심볼릭
+    링크 폴더다(원본은 절대경로 심볼릭 링크라 옮기면 깨진다) — Folder 는 root 에 `agg/` 가 있으면 자동으로
+    같이 본다. 여기서는 심볼릭 링크 대신 같은 내용의 평범한 파일로 흉내 낸다(git 에 절대경로 링크를 넣을 수
+    없다)."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.full = materialize(self.root / "full")     # 이름이 이 도구와 맞는 대조용 원본
+        self.raw = self.build_raw_root()
+
+    def build_raw_root(self):
+        raw = self.root / "m2-c2-a12-mp1-raw"
+        (raw / "logs").mkdir(parents=True)
+        for kind in ("stage", "arm", "nav", "stack"):     # 이 넷은 master01·02 이름이 같다 — agg 가 안 필요하다
+            shutil.copy(next((self.full / "logs").glob(f"*-{kind}.log")), raw / "logs" / f"20260925-081844-{kind}.log")
+        # 관측 스크립트 자기 이름 그대로(agg 없이 이대로 주면 예전엔 이 넷을 못 찾았다)
+        shutil.copy(self.full / "boot_check.txt", raw / "boot_check.log")
+        shutil.copy(self.full / "up.log", raw / "up.console")
+        shutil.copy(self.full / "demo_v2-env.txt", raw / "demo_env.txt")
+        run_id = "20260925T073611Z-master02-8b5c01d7"
+        shutil.copytree(self.full / "event_run", raw / "event_logger" / run_id)
+        for name in ("SUMMARY.txt", "speed.csv", "phase.log", "record_qa.txt", "record_qa_web.txt"):
+            shutil.copy(self.full / name, raw / name)     # 이 이름들은 이미 같다 — agg 가 안 필요하다
+        # agg/ — 그 팀이 원본에서 절대경로 심볼릭 링크로 만드는 것을 여기서는 평범한 파일로 흉내 낸다
+        (raw / "agg").mkdir()
+        shutil.copy(self.full / "boot_check.txt", raw / "agg" / "boot_check.txt")
+        shutil.copy(self.full / "up.log", raw / "agg" / "up.log")
+        shutil.copy(self.full / "demo_v2-env.txt", raw / "agg" / "demo_v2-env.txt")
+        shutil.copytree(self.full / "event_run", raw / "agg" / "event_run")
+        return raw
+
+    def test_a_root_with_only_agg_naming_still_gives_the_full_values(self):
+        got = values(aggregate_runs.aggregate(self.raw, PROTOCOL, attempt=1))
+        self.assertEqual(ATTEMPT_1_VALUES, got)
+
+    def test_a_root_without_agg_is_unaffected(self):
+        """agg/ 가 없는 root(master01 처럼 이름이 이미 맞는 쪽)는 전과 똑같이 동작한다 — 회귀 없음."""
+        got = values(aggregate_runs.aggregate(self.full, PROTOCOL, attempt=1))
+        self.assertEqual(ATTEMPT_1_VALUES, got)
+
+    def test_agg_combines_with_a_second_named_correctly_root(self):
+        """다중 PC: master01 은 원래 이름 그대로, master02 는 agg/ 로만 찾아 합친 결과가 단일 root 와 같다.
+        (self.full·self.raw 는 같은 원본의 사본이라 phase.log 의 '수동 개입' 한 줄이 두 번 잡힌다 — 실제
+        회차라면 한쪽에만 있을 값이라 이 metric 만 빼고 대조한다.)"""
+        got = values(aggregate_runs.aggregate([self.full, self.raw], PROTOCOL, attempt=1))
+        expected = dict(ATTEMPT_1_VALUES, unplanned_intervention_count=2)
+        self.assertEqual(expected, got)
+
+
 if __name__ == "__main__":
     unittest.main()
