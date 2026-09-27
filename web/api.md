@@ -579,8 +579,8 @@ AMR 이 늘 수 있어 배열이고 `robot_id` 순이다. 아직 자세를 못 �
 | `peer` | 상대 PC 주소(`P3_PEER`). 한 대면 `null` 이다 |
 | `domain_id` | 웹 프로세스의 `ROS_DOMAIN_ID`. mock 이거나 숫자가 아니면 `null` 이다 |
 
-- `tools/demo_v2.sh` 는 두 PC 모드(`P3_PEER` 있음)일 때만 웹에 `--roles`·`--peer` 를 넘긴다. `ros_env` 가 환경을 비우므로(`env -i`) 환경 변수로는 전달되지 않는다.
-- `mode`(`"mock"`·`"ros"`)는 그대로다. 형을 바꾸면 화면이 깨지므로 새 필드로 뒀다.
+- `tools/demo_v2.sh` 는 두 PC 모드(`P3_PEER` 있음)일 때만 웹에 `--roles`·`--peer` 를 넘긴다. `ros_env` 가 환경을 비운다(`env -i`). 그래서 환경 변수로는 전달되지 않는다.
+- `mode`(`"mock"`·`"ros"`)는 그대로다. 형을 바꾸면 화면이 깨진다. 그래서 새 필드로 뒀다.
 
 ### 1.8 카메라·스캔 실시간 — `--live-sensors` (기본 꺼짐)
 
