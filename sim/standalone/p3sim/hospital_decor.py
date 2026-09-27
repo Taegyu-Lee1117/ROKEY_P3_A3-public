@@ -33,7 +33,6 @@ import math
 import re
 
 from .hospital_nav import BED_ZONE, STATION_B_TABLE
-from .pedestrians import LINES as PEDESTRIAN_LINES
 from .traffic_dummies import LOOPS as DUMMY_LOOPS
 
 #: 선·칸·글자를 바닥에서 들어 올리는 높이(m). 서로 다른 높이라 겹쳐도 깜빡이지 않는다.
@@ -81,7 +80,8 @@ LINE_OFFSETS = {"ward_b": 0.0, "bed_d1": +0.06, "bed_d5": -0.06, "station_c": +0
 
 #: 정차 칸과 그 글자. 글자는 아틀라스(`labels.json`)에 있어야 한다. 순서가 겹칠 때 이기는 순서다.
 BAY_LABELS = {
-    "load": "적재",
+    # load(적재, A1 컨베이어 끝)는 칸을 그리지 않는다 — 재범 9/25 컷: 충전 칸(dock_1 A1) 옆에 칸이 하나 더 있어 "A1 이
+    # 둘" 로 보였다. 충전 표시가 없는 쪽을 뺀다. 정차 자세·동작은 그대로다.
     "dock_1": "도크 1", "dock_2": "도크 2", "dock_3": "도크 3", "dock_4": "도크 4",
     # station_a(간호사실 데스크 서쪽 면)는 목적지가 아니다(재범 9/25 B·C·D) — 칸을 그리지 않는다.
     # 오버헤드 컷에서 B 테이블 옆 실제 B 칸과 나란히 주황 칸이 하나 더 보여 "B 칸이 둘" 로 읽혔다(작전 9/25).
@@ -91,19 +91,17 @@ BAY_LABELS = {
 }
 #: 로비 범례 판(글자, 갈래). 판 하나가 LABEL_SIZE × LEGEND_SCALE 이고 위에서 아래로 쌓는다.
 LEGEND = (("B 병동", "B"), ("C 병실", "C"), ("D 병상", "D"))
-#: 9/25 재범(도크 컷): 벽 모서리(3.5, 5.25)에 몰려 작았다 → 로비 가운데로, 1.5배(판 하나 1.8 × 0.45 m), 오버헤드 뷰
-#: 정방향. 2배(2.4 m)는 더미 로비 루프(x ≤ 4.8, 0.8 m 띄움)와 간호사실 데스크(x 8.0) 사이 빈 폭 2.3 m 에 15° 돌려 넣을
-#: 수 없다(3.2 까지 들어가나 y 4.0 까지 올라가 주 경로 선에 붙는다).
+#: 재범 9/25(오버헤드 컷에 원): 복도 북쪽 계단 아래 로비 한가운데, 반듯하게(회전 없음). 판 하나 1.8 × 0.45 m.
 LEGEND_SCALE = 3.0
 LEGEND_GAP = 0.10
-#: 오버헤드 촬영 뷰(views `floor_top`: 눈 (11.44, −10.05) → 목표 (7.35, 5.21))의 화면 위쪽은 월드 105° 방향이다.
-#: 글자 위쪽을 그 방향에 맞춘다(판을 +15° 돌린다).
-LEGEND_YAW = math.radians(15.0)
-#: 범례를 찾는 로비 상자(x0, y0, x1, y1)와 찾는 간격(m), 먼저 보는 자리. 도크 열과 간호스테이션 사이 로비 가운데다.
-LEGEND_SEARCH = (4.8, -2.6, 8.5, 4.6)
+#: 판 방향. 복도 축에 맞춰 돌리지 않는다(재범 "깔끔하게").
+LEGEND_YAW = 0.0
+#: 범례를 찾는 상자(x0, y0, x1, y1)와 찾는 간격(m), 먼저 보는 자리. 재범이 짚은 복도 북쪽 계단 아래 로비 한가운데다.
+LEGEND_SEARCH = (6.4, 6.4, 8.2, 8.0)
 LEGEND_STEP = 0.1
-LEGEND_PREFERRED = (6.7, 1.2)
-#: 보행자 왕복 선·더미 루프에서 이만큼 떨어뜨린다(m). 걸어가는 소품 밑에 판이 깔리면 안 읽힌다.
+LEGEND_PREFERRED = (7.4, 7.2)
+#: 더미 루프에서 이만큼 떨어뜨린다(m). 합본 모양 차체가 판을 덮으면 안 읽힌다. 보행자 선은 피하지 않는다(재범 9/25:
+#: 짚은 자리를 보행자가 지난다 — 바닥 판 위를 사람이 걷는 것은 병원에서 흔하다).
 LEGEND_CLEARANCE = 0.8
 #: 테이블 윗면 색(시각 재질만). D 협탁은 앵커 `bedside_tables` 의 prim 이다.
 STATION_B_TABLE_PRIM = STATION_B_TABLE["prim"]
@@ -407,9 +405,9 @@ def _segment_distance(p, a, b):
     return math.hypot(p[0] - ax - t * dx, p[1] - ay - t * dy)
 
 
-def walker_segments():
-    """보행자 왕복 선과 더미 루프 변 [(a, b)]. 범례가 피한다."""
-    out = [tuple(ends) for _name, ends in PEDESTRIAN_LINES]
+def dummy_segments():
+    """더미 루프 변 [(a, b)]. 범례가 피한다(보행자 선은 피하지 않는다)."""
+    out = []
     for _name, points in DUMMY_LOOPS:
         out += [(points[i], points[(i + 1) % len(points)]) for i in range(len(points))]
     return out
@@ -455,7 +453,7 @@ def legend_plan(grid, strips, placed_labels, atlas):
     """로비 바닥 범례 판 [("legend", 글자, 네 점, uv)] 또는 None. 순수 함수다.
 
     `LEGEND_SEARCH` 상자를 `LEGEND_STEP` 격자로 훑어 `LEGEND_PREFERRED` 에 가까운 자리부터 본다. 조건: 네 점이
-    다 빈 바닥, 조제실 밖, 선·칸·다른 글자와 안 겹침, 보행자 선·더미 루프에서 `LEGEND_CLEARANCE` 이상, 더미 루프
+    다 빈 바닥, 조제실 밖, 선·칸·다른 글자와 안 겹침, 더미 루프 변에서 `LEGEND_CLEARANCE` 이상, 더미 루프
     안쪽이 아님. 첫 자리가 이긴다(같은 입력이면 같은 자리).
     """
     if any(text not in atlas for text, _cls in LEGEND):
@@ -466,7 +464,6 @@ def legend_plan(grid, strips, placed_labels, atlas):
         for n in counts:
             faces.append([points[i] for i in indices[k:k + n]])
             k += n
-    segments = walker_segments()
     loops = [points for _name, points in DUMMY_LOOPS]
     x0, y0, x1, y1 = LEGEND_SEARCH
     candidates = [(x0 + i * LEGEND_STEP, y0 + j * LEGEND_STEP)
@@ -485,7 +482,7 @@ def legend_plan(grid, strips, placed_labels, atlas):
         if any(overlaps(q, o) for q in quads for o in placed_labels):
             continue
         probe = corners + [centre]
-        if any(_segment_distance(p[:2], a, b) < LEGEND_CLEARANCE for p in probe for a, b in segments):
+        if any(_segment_distance(p[:2], a, b) < LEGEND_CLEARANCE for p in probe for a, b in dummy_segments()):
             continue
         if any(_inside(p[:2], loop) for p in probe for loop in loops):
             continue

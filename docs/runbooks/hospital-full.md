@@ -397,6 +397,7 @@ master01 은 스테이지만 화면 전체로 띄운다. master02 는 나머지�
 | 스테이지 창 | master01(화면 1920×1080) | `P3_ISAAC_WINDOW=full P3_SCREEN_SIZE="1920 1080" P3_RENDER_MAX=1920x1080` |
 | 웹 창 | master02 | `P3_BROWSER=firefox`(또는 그 PC 의 관제 창). 웹 창은 맨 위에 둔다 |
 | fps | 둘 다 | **30**. `record_qa` 합격선이 fps ≥ 29 다 |
+| 뷰 | master01 | `P3_STAGE_ARGS="--view <이름>"`(3절: 촬영 뷰만 골든 예외). 조제실 전체는 `m0609_overhead`다. 이 뷰만 Perspective 초점거리를 14.0 mm(가로 약 74°)로 넓힌다. 동쪽 앞 모서리 3 m 높이에서 약 22°로 비스듬히 본다(`p3sim/views.py`). 천장·조명은 정지 캡처로 확인한다 |
 
 렌더 1920×1080 은 테이크에서만 쓴다. 기본 상한 1280×720 은 rtf 때문에 둔 값이다([stage-arguments](../architecture/stage-arguments.md)).
 

@@ -420,6 +420,10 @@ def build_parser():
                         help="with --amr --amr-combined, add an RTX 2D lidar between the base panels and publish "
                              "/amr_1/scan (LaserScan, frame amr_1/lidar_link) for AMCL and the Nav2 costmaps. "
                              "Off by default (the waypoints backend does not need it)")
+    parser.add_argument("--lidar-debug", action="store_true",
+                        help="draw the amr_1 lidar scan points in the viewport (filming, 재범 9/25: show that "
+                             "pedestrians and dummies show up in the scan). Needs --amr-lidar. Costs one more render "
+                             "product; off by default")
     parser.add_argument("--amr-lidar-mount", type=float, nargs=3, default=None, metavar=("X", "Y", "Z"),
                         help="lidar position in the combined base_link frame (default amr_base.LIDAR_MOUNT_LOCAL)")
     parser.add_argument("--base-rigid-off", nargs="*", default=[], metavar="PATH",
@@ -594,6 +598,8 @@ DECOR_ATLAS = Path(__file__).resolve().parents[1] / "assets" / "decor" / "labels
 CHARGING_ATLAS = DECOR_ATLAS.with_name("charging.json")
 #: M0609 셀 바닥 글자 아틀라스(재범 9/25). 데코와 같이 켜고 끈다.
 WORKCELL_LABELS = DECOR_ATLAS.with_name("workcell_labels.json")
+#: 병원 벽 표지판 아틀라스(재범 9/25 "조제실·병원·병동 데코"). 데코와 같이 켜고 끈다.
+SIGNS_ATLAS = DECOR_ATLAS.with_name("signs.json")
 
 
 def decor_routes_path(zones_file):
@@ -614,6 +620,13 @@ def build_hospital_decor(stage, args, layout, log):
     atlas = json.loads(DECOR_ATLAS.read_text(encoding="utf-8"))
     decor = hospital_decor.plan(routes, layout["zones"], hospital_nav.load_map(),
                                 hospital_nav.BODY_LENGTH, hospital_nav.BODY_WIDTH, atlas["uv"])
+    # 벽 표지판·문 앞 매트(재범 9/25). 매트는 정차 칸·글자·범례와 겹치지 않게 잡고(유도선은 매트 위로 그려진다),
+    # 새 메시 없이 바닥 색 띠 메시에 합친다(최적화 예산). 표지판은 메시 하나.
+    from p3sim import hospital_signage
+
+    signage = hospital_signage.plan(hospital_nav.load_map(), hospital_nav.load_anchors(HOSPITAL_ANCHORS),
+                                    hospital_nav.STATION_B_TABLE, hospital_signage.decor_faces(decor))
+    decor["strips"] = hospital_signage.mat_strips(signage) + decor["strips"]
     built = hospital_decor.build(stage, f"{STAGE_ROOT}/HospitalDecor", decor,
                                  DECOR_ATLAS.with_name(atlas["image"]), log)
     # 테이블 윗면 색(재범 9/25): B 파랑·C 초록·D 노랑. 시각 재질만. 앵커·hospital_nav 의 prim 경로는 씬 파일 기준
@@ -623,6 +636,9 @@ def build_hospital_decor(stage, args, layout, log):
                                        [t["prim"] for t in hospital_nav.room_tables().values()])
     tints = [(base_scene.scene_prim_path(prim), color) for prim, color in tints]
     hospital_decor.build_table_tints(stage, f"{STAGE_ROOT}/HospitalDecor", tints, log)
+    signs_atlas = json.loads(SIGNS_ATLAS.read_text(encoding="utf-8"))
+    hospital_signage.build(stage, f"{STAGE_ROOT}/HospitalDecor/Signage", signage, signs_atlas["uv"],
+                           SIGNS_ATLAS.with_name(signs_atlas["image"]), log)
     charging_atlas = json.loads(CHARGING_ATLAS.read_text(encoding="utf-8"))
     items, skipped = hospital_decor.charging_plan(layout["zones"], charging_atlas["uv"],
                                                   hospital_nav.load_anchors(HOSPITAL_ANCHORS)["outlets"],
@@ -879,6 +895,8 @@ def validate(args):
     if getattr(args, "amr_hand_camera", False) and not (args.amr and args.amr_combined):
         problems.append("--amr-hand-camera needs --amr --amr-combined <ridgeback_ur5.usd> (the pedestal UR5 has "
                         "its own camera)")
+    if getattr(args, "lidar_debug", False) and not getattr(args, "amr_lidar", False):
+        problems.append("--lidar-debug 는 --amr-lidar 와 같이 준다(그릴 스캔이 있어야 한다)")
     if getattr(args, "amr_lidar", False) and not (args.amr and args.amr_combined):
         problems.append("--amr-lidar needs --amr --amr-combined <ridgeback_ur5.usd> (the lidar sits on the "
                         "combined base)")
@@ -1322,6 +1340,11 @@ def run(args):
                                                           log=log)
                     except Exception as error:
                         log(f"WARN amr lidar disabled reason={type(error).__name__}: {error}")
+                    if args.lidar_debug and amr_lidar_path:
+                        try:  # 촬영용 그림이다 — 못 그려도 라이다·회차는 그대로다
+                            amrlib.add_lidar_debug_draw(amr_lidar_path, log=log)
+                        except Exception as error:
+                            log(f"WARN amr lidar debug draw disabled reason={type(error).__name__}: {error}")
                 amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log, articulation_path=art_path)
                 if args.amr_combined:
                     # 합본 팔의 흡착. 받침대 셀이 없으므로 `/amr_1/gripper/*` 의 작성자·수신자가 여기다.
@@ -1711,6 +1734,15 @@ def run(args):
 
                     viewport = get_active_viewport()
                     cam = UsdGeom.Camera(stage.GetPrimAtPath("/OmniverseKit_Persp"))
+                    focal = views.HOSPITAL_VIEW_FOCAL_MM.get(name) if hospital_viewport else None
+                    if focal is not None:
+                        # 이 뷰만 화각을 넓힌다(m0609_overhead, 재범 9/27). 프림은 그대로 Perspective 다.
+                        # Kit 의 Perspective 값은 **세션 레이어**에 있다. 편집 대상(루트)에 쓰면 더 약한 의견이라
+                        # 가려진다 — 8eee260 뷰 랩에서 Set 뒤 읽은 focal 이 18.1476 그대로였다(#240 5854639597).
+                        from pxr import Usd
+
+                        with Usd.EditContext(stage, stage.GetSessionLayer()):
+                            cam.GetFocalLengthAttr().Set(float(focal))
                     if args.workcell_layout and not hospital_viewport:
                         from pxr import Gf
                         cam = UsdGeom.Camera.Define(stage, HOSPITAL_CAMERA_PRIM)
