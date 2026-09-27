@@ -74,7 +74,7 @@ def test_every_row_is_well_formed(sub: Sub):
     assert sub.topic.startswith("/")
     assert sub.qos in {"sensor_qos", "heartbeat_qos", "latched_qos", "reliable_qos"}
     assert sub.kind in {"clock", "event", "order", "dispenser", "belt", "signal",
-                        "cabinet", "log", "shelf", "tag_read"}
+                        "cabinet", "log", "shelf", "tag_read", "speed_limit", "fleet_poses"}
 
 
 # ── 받은 것이 상태에 들어가는가 ─────────────────────────────────────────

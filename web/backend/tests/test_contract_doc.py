@@ -23,6 +23,9 @@ from app.state import WorldState
 
 DOC = (Path(__file__).resolve().parents[2] / "api.md").read_text(encoding="utf-8")
 NOW = datetime(2026, 9, 17, 8, 0, 0, tzinfo=timezone.utc)
+FLEET = ('{"v":1,"stamp":{"sec":5,"nanosec":0},"frame_id":"map","poses":['
+         '{"id":"amr_2","kind":"spare_amr","x":1.0,"y":2.0,"yaw":0.0},'
+         '{"id":"dummy_1","kind":"dummy","x":3.0,"y":4.0,"yaw":0.0}]}')
 
 
 def populated_snapshot() -> dict:
@@ -36,6 +39,8 @@ def populated_snapshot() -> dict:
     state.note_cabinet("ord-0001", "bed_a1", True, NOW)
     state.note_robot_pose("amr_1", {"x": 1.0, "y": 2.0, "yaw": 0.0}, NOW)
     state.note_tag_read({"kind": 3, "tag_id": "cn-0007", "status": 0, "stamp": 1.0}, NOW)
+    state.note_speed_limit({"speed_limit_pct": 50.0, "stop_reason": None, "stamp": 1.0}, NOW)
+    state.note_fleet_poses(FLEET, NOW)
     state.live = LiveSensors()
     state.live.note_scan({"robot_id": "amr_1", "frame": "map", "stamp": 1.0,
                           "points": [[1.0, 2.0]], "range_max": 10.0}, NOW)

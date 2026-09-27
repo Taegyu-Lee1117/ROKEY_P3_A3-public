@@ -29,6 +29,7 @@ from app.alarms import (
     unmatched_refill_requests,
 )
 from app.film import stage_for
+from app.fleet_poses import parse_fleet_poses
 from app.orchestrator_view import event_key, phase_for
 from app.refill_detail import parse_refill_detail, parse_shelf_kinds, refill_summary, refill_target
 from app.request_detail import parse_request_detail
@@ -44,6 +45,9 @@ TRIP_CLOSING = {"DOCKED"}
 #: RESET_DONE 은 리셋이 AMR 을 도크 자세로 되돌린 뒤다(계약 6절 2·4). orchestrator 는 이것도
 #: 트립 로봇의 robot_id 로 낸다(`orchestrator_node._emit`).
 DOCKED_EVENTS = {"DOCKED", "RESET_DONE"}
+
+#: 감속기 속도 제한은 1 Hz 로 다시 낸다(`speed_governor_node.py` publish_period_s). 3 주기를 놓치면 끊긴 것으로 본다.
+SPEED_LIMIT_STALE_WALL_S = 3.0
 
 #: `TagRead` 의 약통 종류·판독 상태(메시지 상수).
 TAG_KIND_CONTAINER = 3
@@ -97,6 +101,10 @@ class WorldState:
         self.robots: dict[str, dict[str, Any]] = {}
         self.clock_sim_s: float | None = None
         self.clock_wall: datetime | None = None
+        # 감속기 속도 제한(`/<robot>/speed_limit`). 받은 적이 없으면 None — snapshot 에 키가 없다.
+        self.speed_limit: dict[str, Any] | None = None
+        # 여벌 AMR·더미 자리(`/isaac/fleet/poses`). {"stamp", "wall", "poses"}. 받은 적이 없으면 None.
+        self.fleet: dict[str, Any] | None = None
         # 선반의 약 → 약통 종류(`/m0609/shelf/inventory`). 받은 적이 없으면 빈 표다.
         self.shelf_kinds: dict[str, str] = {}
         # M0609 손 카메라의 마지막 약통(cn-) 판독. 세대가 바뀌면 비운다.
@@ -211,6 +219,19 @@ class WorldState:
         self.cabinet = {"order_id": order_id, "cabinet_id": cabinet_id,
                         "present": present, "wall": wall}
 
+    def note_speed_limit(self, limit: dict[str, Any], wall: datetime) -> None:
+        self.speed_limit = {**limit, "wall": wall}
+
+    def speed_limit_view(self, now: datetime) -> dict[str, Any] | None:
+        """snapshot.signals.speed_limit. 1 Hz 재발행이라 신선도 기준은 `SPEED_LIMIT_STALE_WALL_S` 다."""
+        limit = self.speed_limit
+        if limit is None:
+            return None
+        age = self._age(limit["wall"], now)
+        return {"speed_limit_pct": limit["speed_limit_pct"], "stop_reason": limit["stop_reason"],
+                "wall": iso(limit["wall"]), "age_wall_s": age,
+                "stale": age is not None and age > SPEED_LIMIT_STALE_WALL_S}
+
     def note_shelf(self, text: str) -> None:
         """`/m0609/shelf/inventory` 한 장. 읽을 수 없는 것이면 지난 표를 그대로 둔다."""
         kinds = parse_shelf_kinds(text)
@@ -259,6 +280,25 @@ class WorldState:
                 last = e
         return None if last is None else last["name"] in DOCKED_EVENTS
 
+    def note_fleet_poses(self, text: str, wall: datetime) -> None:
+        """`/isaac/fleet/poses` 한 장. 읽을 수 없으면 버린다. stamp 가 같으면 새 정보가 아니다(TF 와 같은 규칙)."""
+        parsed = parse_fleet_poses(text)
+        if parsed is None:
+            return
+        if self.fleet is not None and self.fleet["stamp"] == parsed["stamp"]:
+            return
+        self.fleet = {**parsed, "wall": wall}
+
+    def _fleet(self, now: datetime, kind: str) -> list[dict[str, Any]]:
+        """fleet_poses 중 한 종류. 주 AMR(TF 로 받는 로봇)과 id 가 같으면 뺀다 — TF 가 기준이다."""
+        if self.fleet is None:
+            return []
+        age = self._age(self.fleet["wall"], now)
+        return [{"id": p["id"], "kind": p["kind"], "x": p["x"], "y": p["y"], "yaw": p["yaw"], "frame": "map",
+                 "age_wall_s": age, "stale": age is not None and age > STALE_WALL_S, "source": "fleet_poses"}
+                for p in sorted(self.fleet["poses"], key=lambda p: p["id"])
+                if p["kind"] == kind and p["id"] not in self.robots]
+
     def _robots(self, now: datetime, epoch_events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         out = []
         for robot_id in sorted(self.robots):
@@ -270,7 +310,13 @@ class WorldState:
                         # 지금 향하는 구역. GoToZone goal 은 밖에서 안 보이고 이벤트에도 안 실린다 — 늘 null.
                         # 목적지는 trip.destination_id 를 쓴다.
                         "goal_zone": None,
-                        "docked": self._docked(robot_id, epoch_events)})
+                        "docked": self._docked(robot_id, epoch_events),
+                        "kind": "amr"})
+        # 여벌 AMR — 주문·Nav2 가 없어 도킹·목표를 모른다.
+        for spare in self._fleet(now, "spare_amr"):
+            out.append({"robot_id": spare["id"], "x": spare["x"], "y": spare["y"], "yaw": spare["yaw"],
+                        "frame": "map", "age_wall_s": spare["age_wall_s"], "stale": spare["stale"],
+                        "source": "fleet_poses", "goal_zone": None, "docked": None, "kind": "spare_amr"})
         return out
 
     def note_clock(self, sim_s: float, wall: datetime) -> None:
@@ -555,8 +601,9 @@ class WorldState:
                     "stale": (signal_ages.get(key) or 0.0) > STALE_WALL_S,
                 }
                 for key in SIGNAL_KEYS if key in self.signals
-            },
+            } | ({"speed_limit": view} if (view := self.speed_limit_view(now)) is not None else {}),
             "robots": self._robots(now, epoch_events),
+            "dummies": self._fleet(now, "dummy"),
             "scan": self.live.scan_view(now) if self.live is not None else None,
             "cabinet": (None if (self.cabinet is None or not self.show_evaluator) else {
                 **{k: self.cabinet[k] for k in ("order_id", "cabinet_id", "present")},

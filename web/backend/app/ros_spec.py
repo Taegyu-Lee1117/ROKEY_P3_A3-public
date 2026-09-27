@@ -43,6 +43,11 @@ SUBSCRIPTIONS: tuple[Sub, ...] = (
         signal_key="gripper_holding"),
     Sub("signal", f"/{M0609_ID}/arm/at_home", "Bool", "heartbeat_qos",
         signal_key="m0609_at_home"),
+    # 감속기(speed_governor)의 Nav2 속도 제한. 1 Hz 재발행, reliable + transient local depth 1 이다.
+    # nav2_msgs 가 없는 PC 에서는 브리지가 이 줄만 빼고 경고를 남긴다.
+    Sub("speed_limit", "/{robot}/speed_limit", "SpeedLimit", "latched_qos", 1),
+    # 여벌 AMR·더미 자리(시뮬통합 #754). TF 가 없는 몸체라 스테이지가 JSON 으로 낸다. 없는 회차엔 안 온다.
+    Sub("fleet_poses", "/isaac/fleet/poses", "String", "reliable_qos", 1),
     # 조제실 선반(장면 v2 JSON, latched). 보충 중 약의 약통 종류(→ 수납 종류)를 여기서 안다.
     Sub("shelf", "/m0609/shelf/inventory", "String", "latched_qos", 1),
     # M0609 손 카메라 QR 판독. 약통(cn-) 판독만 쓴다. `P3_CONTAINER_QR=1` 기동에서만 나온다.
@@ -97,6 +102,10 @@ def apply_update(state: Any, kind: str, payload: Any, wall: datetime) -> None:
                            payload["present"], wall)
     elif kind == "log":
         state.note_log(payload, wall)
+    elif kind == "speed_limit":
+        state.note_speed_limit(payload, wall)
+    elif kind == "fleet_poses":
+        state.note_fleet_poses(payload, wall)
     elif kind == "shelf":
         state.note_shelf(payload)
     elif kind == "tag_read":

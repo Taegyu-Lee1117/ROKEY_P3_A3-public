@@ -6,7 +6,7 @@
 // 0 이 아니면 그리지 않고 알린다(돌려 그리다 틀리느니).
 import { fetchMap, fetchMapImage, fetchZones } from '../api.js';
 import { el, replace } from '../dom.js';
-import { ageText } from '../format.js';
+import { ageText, speedBadge } from '../format.js';
 
 /** P5(이진)·P2(글자) PGM 을 읽는다. 주석(#)을 건너뛴다. 8비트만. */
 export function parsePGM(buf) {
@@ -62,7 +62,7 @@ function cssColors(node) {
     free: v('--map-free', '#1b2330'), wall: v('--map-wall', '#8b97a8'), unknown: v('--map-unknown', '#0d1117'),
     bed: v('--map-bed', '#58a6ff'), dock: v('--map-dock', '#8b97a8'), load: v('--map-load', '#d29922'),
     robot: v('--map-robot', '#3fb950'), stale: v('--map-stale', '#7d8998'), target: v('--map-target', '#ff7ab6'),
-    text: v('--map-text', '#e4e9f0'), halo: v('--map-halo', '#0d1117'),
+    text: v('--map-text', '#e4e9f0'), halo: v('--map-halo', '#0d1117'), scan: v('--map-scan', '#ff4d6d'),
   };
 }
 
@@ -234,6 +234,16 @@ export function createFloorMap(root, metaRoot, { onAvailable } = {}) {
       }
     }
 
+    // 라이다 스캔(§1.8). map 좌표일 때만 찍는다 — lidar_link 좌표를 지도에 찍으면 거짓 위치다. 멎었으면 흐리게.
+    const sc = last.scan;
+    if (sc && sc.frame === 'map' && sc.points.length) {
+      ctx.fillStyle = col.scan;
+      ctx.globalAlpha = sc.stale ? 0.25 : 0.8;
+      const d = Math.max(1.5, 0.06 * m);
+      for (const [x0, y0] of sc.points) { const [x, y] = P(x0, y0); ctx.fillRect(x - d / 2, y - d / 2, d, d); }
+      ctx.globalAlpha = 1;
+    }
+
     // AMR
     for (const r0 of last.robots) {
       const r = shownPose(r0);
@@ -303,7 +313,7 @@ export function createFloorMap(root, metaRoot, { onAvailable } = {}) {
     track(robots);
     const goal = robots.map((r) => r.goalZone).find(Boolean) || null;
     const trip = snap && snap.trip;
-    last = { robots, target: goal || (trip && trip.destinationId) || null, fresh, charging };
+    last = { robots, target: goal || (trip && trip.destinationId) || null, fresh, charging, scan: snap ? snap.scan : null };
 
     if (metaRoot) {
       const r = robots[0];
@@ -313,6 +323,7 @@ export function createFloorMap(root, metaRoot, { onAvailable } = {}) {
           : r.stale ? el('span', { class: 'fmap-meta-warn', text: `위치 오래됨 ${ageText(r.ageWallS)}` })
           : el('span', { text: `위치 ${ageText(r.ageWallS)}` }),
         last.target ? el('span', { class: 'fmap-meta-target', text: `→ ${targetName(last.target)}` }) : null,
+        ...(() => { const sb = snap ? speedBadge(snap.speedLimit) : null; return sb ? [el('span', { class: `fmap-speed is-${sb.tone}`, text: sb.text })] : []; })(),
       ].filter(Boolean));
     }
     note.textContent = pgm && snap && !robots.length ? 'AMR 위치를 서버가 아직 주지 않습니다' : (failed || '');

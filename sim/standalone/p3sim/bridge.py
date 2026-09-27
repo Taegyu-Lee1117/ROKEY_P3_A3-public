@@ -35,6 +35,16 @@ POUCHES = "/isaac/amr_1/pouches"
 #: **평가 전용**이다 — 운영 노드(orchestrator·arm·fleet)는 구독하지 않고 event_logger 만 본다.
 CABINET = "/isaac/evaluator/cabinet"
 TAG_READS = "/isaac/amr_1/tag_reads"
+#: 관제 웹 전체 보기(재범 v1.0): 여벌 AMR·가짜 AMR(더미) 자리. 주문·Nav2 가 없는 몸체라 다른 원천이 없다.
+#: 백엔드가 std_msgs/String 으로 직접 구독한다(어댑터 없음). frame_id 는 "map"(병원 지도 = 월드 좌표).
+FLEET_POSES = "/isaac/fleet/poses"
+FLEET_POSES_HZ = 5.0
+FLEET_POSE_KINDS = ("spare_amr", "dummy")
+#: 관제 웹 Play/Stop(재범 v1.0, 작전 9/27 ③): Isaac 타임라인이 도는가. **JSON 이 아니라 std_msgs/Bool** 이라
+#: QOS·SCHEMAS 표에 없다. RELIABLE·volatile·depth 1 로 1 Hz 와 바뀔 때마다 낸다. 끝날 때 false 한 번.
+#: 3 s 넘게 안 오면 Isaac 이 없는 것이다(latched 로 두면 죽은 프로세스의 true 가 남는다).
+SIM_RUNNING = "/p3/sim_running"
+SIM_RUNNING_HZ = 1.0
 #: 정수 대신 문자열을 쓴다 — .msg 상수가 바뀌면 정수는 조용히 다른 뜻이 된다(비전 9/21).
 TAG_KINDS = ("patient", "station", "pouch")
 TAG_STATUSES = ("ok", "unreadable")
@@ -67,6 +77,7 @@ QOS = {
     # 늦게 붙은 구독자도 지난 값을 받아야 한다(stub 이 쓰던 latched 와 같은 자리).
     CABINET: ("reliable", "transient_local", 50),
     TAG_READS: ("reliable", "volatile", 1),
+    FLEET_POSES: ("reliable", "volatile", 1),
 }
 
 # Field name -> accepted Python types. "v" is the schema version on every message.
@@ -89,9 +100,13 @@ SCHEMAS = {
     CABINET: {"v": int, "stamp": dict, "epoch": int, "cabinet_id": str, "order_id": str, "present": bool},
     TAG_READS: {"v": int, "stamp": dict, "epoch": int, "frame_id": str, "zone_id": str, "kind": str,
                 "tag_id": str, "status": str},
+    FLEET_POSES: {"v": int, "stamp": dict, "frame_id": str, "poses": list},
 }
 #: 검출 원소의 필드. 원소에는 v·stamp·frame_id 가 없다(비전 9/21).
 DETECTION_SCHEMA = {"order_id": str, "confidence": float, "pose": dict, "slot_index": int}
+
+#: 자리 원소의 필드. yaw 는 rad(지도 +x 에서 반시계).
+FLEET_POSE_SCHEMA = {"id": str, "kind": str, "x": float, "y": float, "yaw": float}
 
 UINT32_MAX = 2**32 - 1
 
@@ -103,6 +118,34 @@ def stamp(sim_time):
     if nanosec >= 1_000_000_000:
         sec, nanosec = sec + 1, nanosec - 1_000_000_000
     return {"sec": sec, "nanosec": nanosec}
+
+
+def fleet_pose_items(spares=(), dummies=()):
+    """[(id, x, y, yaw)] 둘 → FLEET_POSES 의 `poses`. id 순서는 받은 그대로(여벌 먼저)."""
+    return ([{"id": who, "kind": "spare_amr", "x": float(x), "y": float(y), "yaw": float(yaw)}
+             for who, x, y, yaw in spares]
+            + [{"id": who, "kind": "dummy", "x": float(x), "y": float(y), "yaw": float(yaw)}
+               for who, x, y, yaw in dummies])
+
+
+def _fleet_pose_problems(poses):
+    problems = []
+    for index, item in enumerate(poses):
+        if not isinstance(item, dict):
+            problems.append(f"poses[{index}] is not an object")
+            continue
+        if set(item) != set(FLEET_POSE_SCHEMA):
+            problems.append(f"poses[{index}] fields must be {sorted(FLEET_POSE_SCHEMA)}")
+            continue
+        if not isinstance(item["id"], str) or not item["id"]:
+            problems.append(f"poses[{index}].id is empty")
+        if item["kind"] not in FLEET_POSE_KINDS:
+            problems.append(f"poses[{index}].kind must be one of {list(FLEET_POSE_KINDS)}")
+        for field in ("x", "y", "yaw"):
+            value = item[field]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                problems.append(f"poses[{index}].{field} must be a finite number")
+    return problems
 
 
 def _detection_problems(detections):
@@ -196,6 +239,10 @@ def validate(topic, message):
                     problems.append(f"{field} must be 0..{largest}")
         if topic == POUCHES:
             problems += _detection_problems(message["detections"])
+            if not message["frame_id"]:
+                problems.append("frame_id is empty")
+        if topic == FLEET_POSES:
+            problems += _fleet_pose_problems(message["poses"])
             if not message["frame_id"]:
                 problems.append("frame_id is empty")
         if topic == CABINET and not message["cabinet_id"]:

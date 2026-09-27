@@ -342,3 +342,17 @@ export function deploymentText(dep) {
     dep.roles && dep.roles.length ? `이 PC: ${dep.roles.join(', ')}` : null,
     dep.peer ? `상대 ${dep.peer}` : null].filter(Boolean).join(' · ');
 }
+
+// ---- 감속기(§1.9) ----------------------------------------------------
+
+const STOP_REASON = { obstacle_ahead: '앞 장애물' };
+
+/** 감속기 배지 하나: {text, tone} 또는 null(제한 없음이거나 받은 적 없음).
+ *  정지(stop_reason) > 감속(pct < 100) 순. 3 s 넘게 멎었으면 값을 믿지 않고 "감속기 멎음" 으로 흐리게. */
+export function speedBadge(sl) {
+  if (!sl) return null;
+  if (sl.stale) return { text: '감속기 멎음', tone: 'stale' };
+  if (sl.stopReason) return { text: `정지 — ${STOP_REASON[sl.stopReason] || sl.stopReason}`, tone: 'stop' };
+  if (sl.pct !== null && sl.pct < 100) return { text: `감속 ${Math.round(sl.pct)}%`, tone: 'slow' };
+  return null;
+}

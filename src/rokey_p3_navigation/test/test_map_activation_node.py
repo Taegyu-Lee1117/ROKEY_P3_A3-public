@@ -5,6 +5,7 @@
 """
 
 import importlib
+import json
 import sys
 import types
 
@@ -70,11 +71,30 @@ class _Logger:
         self.lines.append(('error', text))
 
 
+class _Publisher:
+    def __init__(self):
+        self.sent = []
+
+    def publish(self, msg):
+        self.sent.append(json.loads(msg.data))
+
+
 class _Node:
     def __init__(self, name):
         self.log = _Logger()
         self.clients = {}
+        self.publishers = {}
         self.timer = None
+
+    def create_publisher(self, _type, topic, _qos):
+        self.publishers[topic] = _Publisher()
+        return self.publishers[topic]
+
+    def get_clock(self):
+        return types.SimpleNamespace(now=lambda: types.SimpleNamespace(nanoseconds=42_500_000_000))
+
+    def get_namespace(self):
+        return '/amr_1'
 
     def declare_parameter(self, name, default):
         return types.SimpleNamespace(value=default)
@@ -107,8 +127,16 @@ def guard_module(monkeypatch):
     srv.GetState = types.SimpleNamespace(Request=lambda: 'get_state')
     srv.ChangeState = types.SimpleNamespace(Request=lambda: types.SimpleNamespace(transition=None))
     lifecycle = types.ModuleType('lifecycle_msgs')
+    qos = types.ModuleType('rclpy.qos')
+    qos.QoSProfile = lambda **kw: kw
+    qos.DurabilityPolicy = qos.HistoryPolicy = qos.ReliabilityPolicy = types.SimpleNamespace(
+        RELIABLE='reliable', TRANSIENT_LOCAL='transient_local', KEEP_LAST='keep_last')
+    std_msgs = types.ModuleType('std_msgs')
+    std_msgs_msg = types.ModuleType('std_msgs.msg')
+    std_msgs_msg.String = lambda: types.SimpleNamespace(data=None)
     for name, module in (('rclpy', rclpy), ('rclpy.node', rclpy_node), ('lifecycle_msgs', lifecycle),
-                         ('lifecycle_msgs.msg', msg), ('lifecycle_msgs.srv', srv)):
+                         ('lifecycle_msgs.msg', msg), ('lifecycle_msgs.srv', srv), ('rclpy.qos', qos),
+                         ('std_msgs', std_msgs), ('std_msgs.msg', std_msgs_msg)):
         monkeypatch.setitem(sys.modules, name, module)
     sys.modules.pop('rokey_p3_navigation.map_activation_guard_node', None)
     module = importlib.import_module('rokey_p3_navigation.map_activation_guard_node')
@@ -132,6 +160,7 @@ def test_a_healthy_bringup_reads_active_once_and_stops(guard_module):
     assert node.timer.cancelled
     assert any('개입 없음' in text for level, text in node.get_logger().lines if level == 'info')
     assert node.clients['change_state'].calls == []
+    assert node.publishers['/p3/alerts'].sent == []              # 정상 기동은 알림 없음
 
 
 def test_a_lost_reply_is_dropped_then_the_guard_activates_map_server(guard_module):
@@ -156,3 +185,17 @@ def test_a_lost_reply_is_dropped_then_the_guard_activates_map_server(guard_modul
     node.clients['get_state'].calls[2][1].finish(_state(M.ACTIVE))
     assert node.timer.cancelled
     assert any('직접 전이 1번 뒤' in text for _level, text in node.get_logger().lines)
+    [alert] = node.publishers['/p3/alerts'].sent                 # 개입 한 번 = 알림 한 건
+    assert (alert['kind'], alert['robot'], alert['sim']) == ('MAP_GUARD_INTERVENE', 'amr_1', 42.5)
+    assert 'activate' in alert['detail']
+
+
+def test_giving_up_after_lost_replies_sends_one_giveup_alert(guard_module):
+    module, clock = guard_module
+    node = module.MapActivationGuard()
+    for _ in range(M.MAX_TIMEOUTS):
+        node.tick()
+        clock['now'] += M.PENDING_TIMEOUT_S
+    node.tick()
+    assert node.timer.cancelled
+    assert [a['kind'] for a in node.publishers['/p3/alerts'].sent] == ['MAP_GUARD_GIVEUP']

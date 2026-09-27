@@ -101,6 +101,16 @@ class LidarStageWiring(unittest.TestCase):
     def test_the_lidar_frame_goes_out_with_the_robot_tf(self):
         self.assertIn("extra_static=(amr_lidar_path,) if amr_lidar_path else ()", self.source)
 
+    def test_debug_draw_is_off_by_default_and_needs_the_lidar(self):
+        """`--lidar-debug`(촬영용, 재범 9/25): 기본 끔, 라이다 없이 주면 기동 전에 멈춘다."""
+        self.assertFalse(self.stage.parse_args([]).lidar_debug)
+        args = self.stage.parse_args(["--lidar-debug"])
+        self.assertIn("--lidar-debug 는 --amr-lidar 와 같이 준다", " ".join(self.stage.validate(args)))
+
+    def test_debug_draw_failure_does_not_stop_the_lidar(self):
+        self.assertIn("WARN amr lidar debug draw disabled", self.source)
+        self.assertEqual(amr_base.LIDAR_DEBUG_WRITERS[0], "RtxLidarDebugDrawPointCloudBuffer")
+
 
 if __name__ == "__main__":
     unittest.main()

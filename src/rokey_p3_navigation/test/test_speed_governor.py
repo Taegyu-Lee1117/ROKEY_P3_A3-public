@@ -289,3 +289,231 @@ def test_blocked_near_reads_the_static_map_with_tolerance():
     assert G.blocked_near(cells, 10, 10, 0.1, 0.0, 0.0, 0.68, 0.55)          # 0.15 안
     assert not G.blocked_near(cells, 10, 10, 0.1, 0.0, 0.0, 0.95, 0.55)
     assert not G.blocked_near(cells, 10, 10, 0.1, 0.0, 0.0, 5.0, 5.0)        # 지도 밖
+
+
+def test_status_says_why_the_stop_rule_did_not_fire():
+    """9/27 block-path 랩: governor stop 0줄의 이유를 로그로 가를 수 없었다. 현황 줄이 상태를 말한다."""
+    assert G.stop_rule_text(False, True, 0.0, None, False) == '정지 규칙 끔(인자)'
+    assert '지도' in G.stop_rule_text(True, False, 0.0, None, False)
+    assert '안 움직임' in G.stop_rule_text(True, True, None, None, False)
+    assert G.stop_rule_text(True, True, 0.0, None, False) == '정지 규칙 감시, 앞 비었음'
+    assert G.stop_rule_text(True, True, 0.0, 0.42, True) == '정지 규칙 정지 중, 앞 0.42 m'
+
+
+def test_forward_scan_tells_seen_filtered_and_dynamic_apart():
+    """9/27 block-path: 캡슐이 안 보였는지, 보였는데 지도 칸이라 뺐는지 로그로 가른다."""
+    grid, w, h, r = _grid_with([(0.9, 0.0), (1.2, 0.0)])
+    wall_at_0_9 = lambda dx, dy: abs(dx - 0.9) < 0.03   # noqa: E731
+    dynamic, anything, skipped = G.forward_scan(grid, w, h, r, 0.0, is_static=wall_at_0_9)
+    assert dynamic == pytest.approx(0.7) and anything == pytest.approx(0.4) and skipped == 1
+    assert G.forward_scan(grid, w, h, r, None) == (None, None, 0)
+
+
+def _capsule_window(heading, distance=1.0, radius=0.2, size=100, resolution=0.05):
+    """Synthetic occupied capsule cross-section; this does not simulate a lidar observation.
+
+    Use the shipped even-sized 5 m / 0.05 m window, including its half-cell centre.
+    """
+    cells = [0] * (size * size)
+    cx, cy = distance * math.cos(heading), distance * math.sin(heading)
+    for row in range(size):
+        dy = (row - (size - 1) / 2.0) * resolution
+        for column in range(size):
+            dx = (column - (size - 1) / 2.0) * resolution
+            if math.hypot(dx - cx, dy - cy) <= radius:
+                cells[row * size + column] = G.LETHAL
+    return cells, size, size, resolution
+
+
+@pytest.mark.parametrize('heading', [0.0, math.pi / 4, math.pi / 2, math.pi, -math.pi / 2])
+def test_capsule_observation_stops_and_lifting_resumes_after_delay(heading):
+    """#240: supplied lethal cells must reach StopRule through the real static-map filter."""
+    cells, width, height, resolution = _capsule_window(heading)
+    static = [0] * len(cells)
+
+    def is_static(dx, dy):
+        return G.blocked_near(static, width, height, resolution, -2.5, -2.5, dx, dy)
+
+    gap, anything, skipped = G.forward_scan(cells, width, height, resolution, heading, is_static=is_static)
+    assert gap is not None and 0.0 < gap < G.STOP_M
+    assert anything == gap and skipped == 0
+    rule = G.StopRule()
+    assert rule.update(gap, 0.0) == 'stop'
+    assert rule.update(gap, 5.0) is None and rule.stopped
+    lifted = G.forward_gap([0] * len(cells), width, height, resolution, heading, is_static=is_static)
+    assert lifted is None
+    assert rule.update(lifted, 5.5) is None and rule.stopped
+    assert rule.update(lifted, 6.0) is None and rule.stopped
+    assert rule.update(lifted, 6.5) == 'resume' and not rule.stopped
+
+
+@pytest.mark.parametrize('heading', [0.0, math.pi / 4, math.pi / 2, math.pi, -math.pi / 2])
+def test_same_occupied_shape_on_static_map_does_not_stop(heading):
+    cells, width, height, resolution = _capsule_window(heading)
+
+    def is_static(dx, dy):
+        return G.blocked_near(cells, width, height, resolution, -2.5, -2.5, dx, dy)
+
+    gap, anything, skipped = G.forward_scan(cells, width, height, resolution, heading, is_static=is_static)
+    assert gap is None and anything is not None and skipped > 0
+    rule = G.StopRule()
+    for now in (0.0, 0.5, 1.0, 5.0):
+        assert rule.update(gap, now) is None and not rule.stopped
+
+
+def test_nearby_side_obstacle_does_not_prove_capsule_was_seen():
+    """The reported 0.65 m clearance can stay identical with and without a forward capsule."""
+    side, width, height, resolution = _grid_with([(0.0, 0.65)])
+    with_capsule, _, _, _ = _grid_with([(0.0, 0.65), (0.8, 0.0)])
+    assert G.free_space(side, width, height, resolution) == G.free_space(
+        with_capsule, width, height, resolution)
+    for cells, expected in ((side, None), (with_capsule, 'stop')):
+        gap = G.forward_gap(cells, width, height, resolution, 0.0)
+        assert G.StopRule().update(gap, 0.0) == expected
+
+
+def test_off_path_dynamic_observations_do_not_trigger_stop():
+    """Synthetic dummy/pedestrian samples outside the band; not campaign L3 evidence."""
+    rule = G.StopRule()
+    for now, lateral in enumerate((1.5, 1.0, 0.8, 0.65, -0.65, -0.8, -1.5)):
+        cells, width, height, resolution = _grid_with([(0.8, lateral)])
+        gap = G.forward_gap(cells, width, height, resolution, 0.0)
+        assert rule.update(gap, float(now)) is None and not rule.stopped
+
+
+@pytest.fixture(scope='module')
+def hospital_static_grid():
+    """Nav2 trinary 지도와 같은 행 방향·값. ROS/이미지 라이브러리 없이 실제 병원 지도를 읽는다."""
+    maps = Path(__file__).resolve().parents[1] / 'config' / 'maps'
+    metadata = yaml.safe_load((maps / 'hospital.yaml').read_text())
+    magic, dimensions, maximum, pixels = (maps / metadata['image']).read_bytes().split(b'\n', 3)
+    assert magic == b'P5' and maximum == b'255' and metadata['negate'] == 0
+    width, height = map(int, dimensions.split())
+    assert len(pixels) == width * height
+    cells = []
+    for row in range(height - 1, -1, -1):
+        for pixel in pixels[row * width:(row + 1) * width]:
+            occupancy = (255 - pixel) / 255.0
+            cells.append(100 if occupancy > metadata['occupied_thresh'] else
+                         0 if occupancy < metadata['free_thresh'] else -1)
+    return cells, width, height, metadata['resolution'], *metadata['origin'][:2]
+
+
+@pytest.mark.parametrize('transform', [(0.0, 0.0, 0.0), (-7.272, 4.784, 0.0),
+                                       (-7.272, 4.784, math.pi / 2)])
+def test_capsule_at_reported_hospital_position_survives_static_filter(hospital_static_grid, transform):
+    """#240 5854548169 가설 반증: 실제 지도·도크 TF를 넣어도 빈 로비의 캡슐을 벽으로 빼면 안 된다.
+
+    회전 TF는 추가 합성 사례이며 마스터의 실측 TF라고 주장하지 않는다.
+    """
+    tx, ty, yaw = transform
+    c, s = math.cos(yaw), math.sin(yaw)
+    # map에서 로봇 (3.54,4.21), 캡슐 중심 (4.54,4.21). 역변환으로 odom 격자 중심을 만든다.
+    wx, wy = 3.54 - tx, 4.21 - ty
+    centre = (c * wx + s * wy, -s * wx + c * wy)
+    cells, width, height, resolution = _capsule_window(-yaw)
+    # 노드가 쓰는 짝수 격자 원점→중심도 포함한다.
+    origin = (centre[0] - width * resolution / 2, centre[1] - height * resolution / 2)
+    centre = (origin[0] + width * resolution / 2, origin[1] + height * resolution / 2)
+    predicate = G.StaticMapFilter(hospital_static_grid, centre, transform, -yaw)
+    gap, anything, skipped = G.forward_scan(cells, width, height, resolution, -yaw, predicate)
+    assert gap == anything and 0.0 < gap < G.STOP_M and skipped == 0
+    assert predicate.nearest_skipped is None
+    assert predicate.sample_text() == 'skipped_cell=none skipped_map=none'
+    assert G.StopRule().update(gap, 177.5) == 'stop'
+
+
+def test_real_hospital_wall_is_excluded_and_sample_identifies_map_cell(hospital_static_grid):
+    cells, width, height, resolution, ox, oy = hospital_static_grid
+    index = cells.index(100)
+    row, column = divmod(index, width)
+    x, y = ox + (column + 0.5) * resolution, oy + (row + 0.5) * resolution
+    # 실제 지도 벽의 칸 중심이 몸체 앞끝에서 0.3 m인 합성 관측이다.
+    transform = (-7.272, 4.784, 0.0)
+    centre = (x - transform[0] - 0.8, y - transform[1])
+    predicate = G.StaticMapFilter(hospital_static_grid, centre, transform, 0.0)
+    local, w, h, r = _grid_with([(0.8, 0.0)])
+    gap, anything, skipped = G.forward_scan(local, w, h, r, 0.0, predicate)
+    assert gap is None and anything == pytest.approx(0.3) and skipped == 1
+    assert predicate.nearest_skipped == pytest.approx((0.8, 0.8, 0.0, x, y))
+    assert f'skipped_map=({x:.3f},{y:.3f})' in predicate.sample_text()
+    assert G.StopRule().update(gap, 177.5) is None
+
+
+def test_skipped_sample_uses_heading_and_resets_with_each_scan():
+    static = ([100] * 400, 20, 20, 0.1, -1.0, -1.0)
+    predicate = G.StaticMapFilter(static, (0.0, 0.0), (0.0, 0.0, 0.0), math.pi / 2)
+    assert predicate(0.0, 0.9)
+    assert predicate(0.0, 0.8)
+    assert predicate(0.0, 1.0)
+    assert predicate.nearest_skipped == pytest.approx((0.8, 0.0, 0.8, 0.0, 0.8))
+    assert G.StaticMapFilter(static, (0.0, 0.0), (0.0, 0.0, 0.0), 0.0).nearest_skipped is None
+
+
+def test_empty_static_map_keeps_a_cell_point_three_metres_ahead():
+    local, w, h, r = _grid_with([(0.8, 0.0)])
+    predicate = G.StaticMapFilter(([0] * (w * h), w, h, r, -2.525, -2.525),
+                                 (0.0, 0.0), (0.0, 0.0, 0.0), 0.0)
+    gap, anything, skipped = G.forward_scan(local, w, h, r, 0.0, predicate)
+    assert gap == pytest.approx(0.3) and anything == gap and skipped == 0
+    assert G.StopRule().update(gap, 0.0) == 'stop'
+
+
+@pytest.mark.parametrize('value', [65, 99, 100])
+def test_dynamic_cell_in_filter_input_reproduces_exclusion_and_reports_value(value):
+    """작전 가설: 동적 셀이 섞인 입력이면 같은 local 관측도 제외된다. 현장 토픽 증거는 아니다."""
+    local, w, h, r = _grid_with([(0.8, 0.0)])
+    static = [value if cell == G.LETHAL else 0 for cell in local]
+    predicate = G.StaticMapFilter((static, w, h, r, -2.525, -2.525),
+                                 (0.0, 0.0), (0.0, 0.0, 0.0), 0.0)
+    gap, anything, skipped = G.forward_scan(local, w, h, r, 0.0, predicate)
+    assert gap is None and anything == pytest.approx(0.3) and skipped == 1
+    assert G.StopRule().update(gap, 0.0) is None
+    assert predicate.nearest_skipped_value == value
+    assert f'static_value={value}' in predicate.sample_text()
+    assert f'static_match=(66,50,{value})' in predicate.sample_text()
+
+
+def test_free_centre_and_occupied_neighbour_are_distinguished_in_diagnostic():
+    local, w, h, r = _grid_with([(0.8, 0.0)])
+    static, _, _, _ = _grid_with([(0.9, 0.0)])
+    predicate = G.StaticMapFilter((static, w, h, r, -2.525, -2.525),
+                                 (0.0, 0.0), (0.0, 0.0, 0.0), 0.0)
+    assert G.forward_scan(local, w, h, r, 0.0, predicate)[2] == 1
+    assert predicate.nearest_skipped_value == 0
+    assert 'static_value=0 static_match=(68,50,100)' in predicate.sample_text()
+
+
+@pytest.mark.parametrize(('origin', 'robot_map', 'heading'), [
+    ((8.450, -3.400), (3.678, 3.884), 20.0),   # #240 5854823464, sim165.350
+    ((9.100, -3.150), (4.328, 4.134), 26.0),   # sim170.217, 이미 lifted 뒤인 자세
+])
+def test_fixed_dock_tf_maps_observed_moving_windows_to_capsule(
+        hospital_static_grid, monkeypatch, origin, robot_map, heading):
+    """고정 map←odom은 정상이다. 실제 원점에 합성 캡슐 셀을 넣으면 도크가 아닌 캡슐 자리를 조회한다.
+
+    둘째 입력은 그 자세에서도 캡슐이 남아 있다는 반사실 시험이다. 실제 costmap 재생이 아니다.
+    """
+    size, resolution = 100, 0.05
+    local = [0] * (size * size)
+    for row in range(size):
+        for col in range(size):
+            x = robot_map[0] + (col - 49.5) * resolution
+            y = robot_map[1] + (row - 49.5) * resolution
+            if math.hypot(x - 4.54, y - 4.21) <= 0.2:
+                local[row * size + col] = G.LETHAL
+    queried = []
+    real_lookup = G.blocking_cell_near
+
+    def record_lookup(*args):
+        queried.append(args[-2:])
+        return real_lookup(*args)  # 실제 병원 지도 판정은 그대로 실행한다.
+
+    monkeypatch.setattr(G, 'blocking_cell_near', record_lookup)
+    centre = (origin[0] + 2.5, origin[1] + 2.5)
+    predicate = G.StaticMapFilter(hospital_static_grid, centre, (-7.272, 4.784, 0.0),
+                                 math.radians(heading))
+    gap, anything, skipped = G.forward_scan(local, size, size, resolution, math.radians(heading), predicate)
+    assert queried and all(math.hypot(x - 4.54, y - 4.21) <= 0.2 + 1e-9 for x, y in queried)
+    assert gap == anything and gap < G.STOP_M and skipped == 0
+    assert G.StopRule().update(gap, 0.0) == 'stop'

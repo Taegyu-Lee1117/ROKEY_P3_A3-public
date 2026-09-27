@@ -12,9 +12,10 @@ import { renderNav } from './nav.js';
 import { applyPrefs } from './prefs.js';
 import { el, replace } from './dom.js';
 import { createFloorMap } from './panels/floormap.js';
+import { createCameraView, camerasAvailable } from './panels/cameras.js';
 import {
   modeInfo, orderState, isBadOrder, isPharmacySegmentDone,
-  PHASE_TRACK, RESET_PHASES, trackIndex, phaseText, acceptWaitSuffix, groupDestinations, roomsOf, bedName, authResult, chargingRobots, simBadge,
+  PHASE_TRACK, RESET_PHASES, trackIndex, phaseText, acceptWaitSuffix, groupDestinations, roomsOf, bedName, authResult, chargingRobots, simBadge, speedBadge,
 } from './format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -26,6 +27,9 @@ const FILM = new URLSearchParams(location.search).get('film') === '1';
 if (FILM) document.body.classList.add('is-film');
 let live = null;
 let floorMap = null;
+let camPip = null;        // 촬영 화면: 평면도 위 작은 카메라 창(단계에 맞춰 하나만)
+let camNames = [];        // 서버가 켠 카메라(--live-sensors)
+let camShown = '';        // 지금 연 카메라 — 바뀔 때만 다시 연다
 
 // ---------------------------------------------------------------- 말 바꾸기
 
@@ -175,6 +179,17 @@ function rememberTrip(snap) {
   }
 }
 
+/** 촬영 화면의 카메라 창: 보충·조제 동안은 M0609 손 카메라(약통 QR), 집기·도착 동안은 AMR 손 카메라(트레이 상판).
+ *  그 밖에는 닫는다(보이는 동안만 스트림, api.md §1.8). 서버 stage 가 없으면 열지 않는다. */
+const CAM_OF_STAGE = { refill: 'm0609_hand', dispense: 'm0609_hand', pick: 'amr_hand', arrive: 'amr_hand' };
+function updateCamPip(snap) {
+  const key = snap && snap.stage ? snap.stage.key : null;
+  const want = key && CAM_OF_STAGE[key] && camNames.includes(CAM_OF_STAGE[key]) ? CAM_OF_STAGE[key] : '';
+  if (want === camShown) return;
+  camShown = want;
+  if (want) camPip.open([want]); else camPip.close();
+}
+
 /** 도크에서 충전 대기 중인 AMR 배지(마지막 이벤트가 DOCKED). 배터리 수치는 모델이 없어 적지 않는다. */
 function chargeChips() {
   const ids = [...chargingRobots(store.state.events, store.state.snapshot && store.state.snapshot.robots)];
@@ -234,6 +249,7 @@ function render() {
 
   renderBanner(snap, up);
   renderNow(snap);
+  if (FILM) updateCamPip(snap);
   if (floorMap) floorMap.update(snap, live.fresh(), chargingRobots(store.state.events, store.state.snapshot && store.state.snapshot.robots));
   renderAlerts(s.alarms || []);
   renderPatients(snap);
@@ -368,6 +384,8 @@ function filmBanner(snap) {
     el('div', { class: 'f-big-row' }, [
       el('span', { class: 'f-big', text: step >= 0 && step < FILM_BIG.length ? FILM_BIG[step] : phaseText(t) }),
       refilling ? el('span', { class: 'f-chip is-refill', text: `보충 중 ${refillIds.join(', ')}`.trim() }) : null,
+      // 감속기: 배송 중에 앞 장애물로 서거나 줄이면 화면에서 바로 보이게(§1.9).
+      ...(() => { const sb = speedBadge(snap.speedLimit); return sb ? [el('span', { class: `f-chip is-speed-${sb.tone}`, text: sb.text })] : []; })(),
     ]),
     el('div', { class: 'f-sub' }, [
       el('span', { class: `n-mode n-mode-${t.mode === null ? 'x' : t.mode}`, text: m.unknown ? '방식 모름' : m.short }),
@@ -811,6 +829,12 @@ function start() {
   $('request-form').addEventListener('submit', submitRequest);
 
   // 지도는 AMR 이 어디쯤 가는지 한눈에 보려는 것이다. 서버가 지도를 모르면 칸째 감춘다.
+  if (FILM) {
+    camPip = createCameraView($('cam-pip'), { compact: true });
+    const checkCams = () => camerasAvailable().then((list) => { camNames = list; });
+    checkCams();
+    setInterval(checkCams, 10000);
+  }
   floorMap = createFloorMap($('map'), $('map-meta'), {
     onAvailable: (ok) => { $('map-card').hidden = !ok; },
   });

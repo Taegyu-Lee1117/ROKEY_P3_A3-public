@@ -57,6 +57,7 @@ from app.ros_convert import (
     image_to_dict,
     order_status_to_dict,
     pouch_array_to_list,
+    speed_limit_to_dict,
     string_data,
     tag_read_to_dict,
 )
@@ -84,8 +85,20 @@ CONVERTERS = {
     "clock": clock_to_seconds, "event": event_to_dict, "order": order_status_to_dict,
     "dispenser": dispenser_status_to_dict, "belt": belt_state_to_dict,
     "cabinet": cabinet_observation_to_dict, "log": log_to_dict,
-    "shelf": string_data, "tag_read": tag_read_to_dict,
+    "shelf": string_data, "tag_read": tag_read_to_dict, "speed_limit": speed_limit_to_dict,
+    "fleet_poses": string_data,
 }
+
+
+def _optional_types() -> dict[str, Any]:
+    """없을 수 있는 메시지 타입. Nav2 가 없는 PC(개발 PC)에서도 브리지는 떠야 한다."""
+    out = {}
+    try:
+        from nav2_msgs.msg import SpeedLimit
+        out["SpeedLimit"] = SpeedLimit
+    except ImportError:
+        pass
+    return out
 
 
 class BridgeNode(Node):
@@ -103,10 +116,14 @@ class BridgeNode(Node):
         super().__init__("web_gateway", context=context)
         self._submit = submit
 
+        types = {**MSG_TYPES, **_optional_types()}
         for sub in subscriptions(robot_id, show_evaluator=show_evaluator):
+            if sub.msg not in types:
+                self.get_logger().warning(f"{sub.topic} 는 구독하지 않는다: {sub.msg} 타입이 없다(패키지 미설치)")
+                continue
             qos = QOS_FACTORIES[sub.qos]
             profile = qos(sub.depth) if sub.depth is not None else qos()
-            self.create_subscription(MSG_TYPES[sub.msg], sub.topic,
+            self.create_subscription(types[sub.msg], sub.topic,
                                      self._callback(sub), profile)
 
         self._tf_buffer = None
