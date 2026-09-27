@@ -1,8 +1,8 @@
 # 증거 검토: campaign 4R 호스트 재배정 · attempt 4 · 5 의 FAIL 뒤 재시도
 
-- 상태: unreviewed(마1검증 확인 뒤 verified 로)
+- 상태: verified(마1검증 확인, 원문은 PR 댓글)
 - 작성자 / 작성 UTC: 발표(LOQ)-P3A3/0923 / 2026-09-27T05:32Z
-- 검토자 / 검토 UTC / 승인 PR: 마1검증(LOQ)-P3A3/0923 / 확인 대기 / 이 PR
+- 검토자 / 검토 UTC / 승인 PR: 마1검증(LOQ)-P3A3/0923 / 2026-09-27T05:33Z / 이 PR
 - 대상 run ID / protocol SHA: 4R run 은 아직 등록 전이다(이 기록이 식별 규칙을 정한다). protocol `hospital-full-acceptance-v1` sha256 `6cbd564a73388ba930ba3f72a38470e16ba4cf7a65eefde0b15f4af8854b286a`
 - supersedes: [2026-09-27-jaebeom-c4-artifact-loss.md](2026-09-27-jaebeom-c4-artifact-loss.md) 의 "모집단·재현" 중 호스트와 집계 규칙. 소실 경위 · 소실 전 검증 · 재검증 불가 판단은 그대로 둔다.
 
