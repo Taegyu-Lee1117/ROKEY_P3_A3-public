@@ -1125,7 +1125,8 @@ def run(args):
             ros = JsonBridge(
                 extra_publish=((bridge.BELT_OBSERVATION,) if args.belt_observation else ())
                 + ((bridge.GRIPPER_STATE,) if args.gripper_command_seq else ())
-                + ((bridge.POUCHES, bridge.TAG_READS, bridge.CABINET) if args.sim_sensors else ()),
+                + ((bridge.POUCHES, bridge.TAG_READS, bridge.CABINET) if args.sim_sensors else ())
+                + ((bridge.FLEET_POSES,) if fleet_poses_wanted(args) else ()),
                 extra_subscribe=(bridge.GRIPPER_COMMAND_SEQ,) if args.gripper_command_seq else ())
 
         from isaacsim.core.api import World
@@ -1650,16 +1651,28 @@ def run(args):
                     link = next((p for p in Usd.PrimRange(root) if p.GetName() == "base_link"), None) \
                         if root.IsValid() else None
                     if link is not None:
-                        extras.append(SingleXFormPrim(prim_path=str(link.GetPath()), name=f"traffic_real_{index}"))
+                        extras.append((f"amr_{index}",
+                                       SingleXFormPrim(prim_path=str(link.GetPath()), name=f"traffic_real_{index}")))
                 traffic_state["extras"] = extras
             real = []
             if amr is not None:
                 base = amr.base_world_pose()
                 real.append(None if base is None else base[:2])
-            for prim in traffic_state["extras"]:
+            for _who, prim in traffic_state["extras"]:
                 position, _quat = prim.get_world_pose()
                 real.append((float(position[0]), float(position[1])))
             return real
+
+        def fleet_poses_payload():
+            """관제 웹용 여벌 AMR·더미 자리. 여벌은 base_link 월드 자세를 그대로 읽는다(밀려도 따라간다)."""
+            real_amr_xys()                    # 여벌 프림 목록을 한 번 채운다
+            spares = []
+            for who, prim in traffic_state["extras"]:
+                position, quat = prim.get_world_pose()          # quat 는 (w, x, y, z)
+                w, qx, qy, qz = (float(v) for v in quat)
+                spares.append((who, float(position[0]), float(position[1]),
+                               math.atan2(2.0 * (w * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz))))
+            return bridge.fleet_pose_items(spares, traffic.poses() if traffic is not None else ())
 
         def traffic_tick(now_s):
             """가짜 AMR 을 한 틱 옮긴다."""
@@ -3151,6 +3164,8 @@ def run(args):
         sim_started = sim_now()
         next_tick = started
         next_belt = started
+        next_fleet = started
+        fleet_state = {"on": ros is not None and fleet_poses_wanted(args)}
         running = {"last": None, "next": started}
         next_arm_states = started
         next_ur5_states = started
@@ -3454,6 +3469,16 @@ def run(args):
                     **obslib.gripper_fields(state["epoch"], physics_steps.seq, gripper_gate.last_applied,
                                             cell.holding())))
                 next_gripper = common.next_publish_time(next_gripper, now, 10.0)
+            if fleet_state["on"] and now >= next_fleet:
+                # 관제 웹 전체 보기(재범 v1.0). 소품 자리라 한 번 실패하면 끄고 회차는 계속 간다.
+                try:
+                    ros.publish(bridge.FLEET_POSES, bridge.encode(
+                        bridge.FLEET_POSES, stamp=bridge.stamp(sim_now()), frame_id="map",
+                        poses=fleet_poses_payload()))
+                except Exception as error:
+                    log(f"WARN fleet poses disabled reason={type(error).__name__}: {error}")
+                    fleet_state["on"] = False
+                next_fleet = common.next_publish_time(next_fleet, now, bridge.FLEET_POSES_HZ)
             if ros is not None:
                 playing = bool(world.is_playing())
                 if playing != running["last"] or now >= running["next"]:
@@ -3587,6 +3612,12 @@ class JsonBridge:
         self.node.destroy_node()
         if self._rclpy.ok():
             self._rclpy.shutdown()
+
+
+def fleet_poses_wanted(args):
+    """`/isaac/fleet/poses` 를 내나: 여벌 AMR(`--amr-count` > 1)이나 더미(`--traffic-dummies`)가 있을 때."""
+    return bool(getattr(args, "amr", False) and getattr(args, "amr_combined", None)
+                and (getattr(args, "amr_count", 1) > 1 or getattr(args, "traffic_dummies", 0)))
 
 
 def main(argv=None):
