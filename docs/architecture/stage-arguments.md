@@ -100,7 +100,7 @@
 [배치 구간 발췌 5854836569](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5854836569)는
 sim 164.817–169.717의 10줄 모두 `any=none static_skipped=0`이다.
 placed=164.68, lifted=169.68이다. 이는 각 표본의 **진행 띠 안**에 lethal 후보가 없었다는 뜻이다.
-sim165.350은 캡슐 중심까지 약 0.92 m다. 방향은 약 21도이고 heading은 20도다. 접근 중인 표본이다.
+sim165.350은 캡슐 중심까지 약 0.92 m다. 방향은 약 21도다. heading은 20도다. 접근 중인 표본이다.
 이후 heading은 접촉 구간에서 달라진다. 모든 시각에 캡슐이 진행 띠 안이었다고 단정하지 않는다.
 전역/지역 격자 전체가 비었다거나 스캔 자체가 없었다는 뜻도 아니다.
 
@@ -115,8 +115,8 @@ sim165.350은 캡슐 중심까지 약 0.92 m다. 방향은 약 21도이고 headi
 
 ### 좌표 진단 필드
 
-상세 `governor ahead` 로그는 **`stop_diagnostics=false`가 기본**이라 평상시에는 출력하지 않는다.
-진단 랩에서만 아래 명령으로 켠다. ROS 환경·도메인을 맞추고 기동 뒤, 주문을 보내기 전에 실행한다.
+상세 `governor ahead` 로그는 **`stop_diagnostics=false`가 기본**이다. 평상시에는 출력하지 않는다.
+진단 랩에서만 아래 명령으로 켠다. ROS 환경·도메인을 맞춘다. 기동 뒤, 주문을 보내기 전에 실행한다.
 
 ```bash
 ros2 param set /amr_1/speed_governor stop_diagnostics true
@@ -149,13 +149,13 @@ ros2 param get /amr_1/speed_governor stop_diagnostics
 저장소 기본 경로는 `map_topic='map'` → `nav2.launch.py`의 `PushRosNamespace('amr_1')` →
 `/amr_1/map`이다. `nav2_params.yaml`의 speed_governor 블록은 이 값을 덮어쓰지 않는다.
 `navigation.launch.py`·`demo_v2.sh`의 기본 기동 경로에도 전역 코스트맵으로 remap하는 설정은 없다.
-`global_costmap`은 별도 토픽이며 static/obstacle/inflation 레이어를 합친다.
+`global_costmap`은 별도 토픽이다. static/obstacle/inflation 레이어를 합친다.
 지도 크기 859×534만으로 두 입력을 구분할 수는 없다.
 
 동적 셀(65/99/100)이 지도 입력에도 들어 있으면 필터가 그 셀을 제외하는 반례를 시험으로 재현했다.
 이는 **가설의 가능성**이다. 실제 구독 소스가 잘못됐다는 증거는 아니다.
 별도 ROS 연결 시험은 기본 namespace, map_topic 덮어쓰기, 런타임 remap 세 경우에
-실제 발행·구독으로 입력을 구분한다. ROS 없는 로컬에서는 이 세 시험을 생략하며 L2 통과로 세지 않는다.
+실제 발행·구독으로 입력을 구분한다. ROS 없는 로컬에서는 이 세 시험을 생략한다. L2 통과로 세지 않는다.
 판정식·문턱·구독 기본값은 바꾸지 않았다. 지도 수신 때 실제 토픽의 발행 노드와 QoS도 남긴다.
 0ac6659에서 추가한 지도 데이터 해시와 함께 토픽·발행자·값을 대조한다.
 저장소 hospital.pgm을 trinary 변환한 데이터의 기대 해시는
