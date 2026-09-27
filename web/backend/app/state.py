@@ -79,6 +79,8 @@ class WorldState:
         # 켜진 고장 흉내 목록. 화면이 "고장 흉내 중" 배지를 띄워, 시연 때 실수로
         # 켠 채 띄우는 사고를 막는다. 평소에는 빈 목록이다.
         self.mock_faults: list[str] = []
+        # 배치(api.md §1.10). main 이 채운다. 기본은 한 대.
+        self.deployment: dict[str, Any] = {"multi_pc": False, "roles": None, "peer": None, "domain_id": None}
         # /evaluator/cabinet 은 **평가 전용** 토픽이다. 계약상 운영 노드는 구독하지 않는다.
         # 웹은 운영 노드가 아니고 표시만 하므로 구독은 허용되지만, 기본은 꺼 둔다.
         self.show_evaluator = show_evaluator
@@ -576,6 +578,7 @@ class WorldState:
             "server_run_id": self.server_run_id,
             "server_time": iso(now),
             "mode": self.source_mode,
+            "deployment": dict(self.deployment),
             "commands_enabled": self.commands_enabled,
             "mock_faults": list(self.mock_faults),
             "seq": self.seq,

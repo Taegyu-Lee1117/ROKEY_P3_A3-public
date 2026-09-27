@@ -444,6 +444,8 @@ web_cmd() {
     "$(ros_env)" "$P3_REPO" "$P3_WEB_PY" "$P3_WEB_HOST" "$P3_WEB_PORT" "$P3_REPO/web/frontend"
   printf ' --order-pool %q --zones-file %q' "$P3_ORDER_POOL" "$P3_ZONES"
   if [[ $P3_WORLD == hospital ]]; then printf ' --map-file %q' "$P3_HOSPITAL_MAP"; fi   # 평면도(api.md §7.6)
+  # 두 PC 모드를 화면이 알게 한다(snapshot.deployment, api.md §1.10). ros_env 가 env -i 라 환경 변수로는 안 넘어간다.
+  if two_hosts; then printf ' --roles %q --peer %q' "${ROLES[*]}" "$P3_PEER"; fi
 }
 
 start_role() {  # $1 역할, $2 명령. 끝나면 로그 끝에 exit=N 을 남긴다

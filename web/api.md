@@ -170,6 +170,7 @@ Deliver goal 거부 {request_id or "-"}: {reason}
   "server_run_id": "5f2c1a90",
   "server_time": "2026-09-17T08:12:03.412Z",
   "mode": "mock",
+  "deployment": { "multi_pc": true, "roles": ["arm", "nav", "stack", "web"], "peer": "10.10.0.1", "domain_id": 131 },
   "commands_enabled": false,
   "mock_faults": [],
   "seq": 1042,
@@ -564,6 +565,22 @@ AMR 이 늘 수 있어 배열이고 `robot_id` 순이다. 아직 자세를 못 �
 
 - 감속기 쪽 값은 `rokey_p3_navigation/speed_governor.py` 다(`STOP_PERCENT` 1 %, 근접 50 %).
 - `nav2_msgs` 가 없는 PC(Nav2 미설치 개발 PC)에서는 이 구독만 빠지고 브리지가 경고 한 줄을 남긴다. 그때는 키가 없다.
+
+### 1.10 deployment — 한 대인가 두 PC 인가
+
+```json
+"deployment": { "multi_pc": true, "roles": ["arm", "nav", "stack", "web"], "peer": "10.10.0.1", "domain_id": 131 }
+```
+
+| 필드 | 뜻 |
+|---|---|
+| `multi_pc` | 두 PC 모드인가. `peer` 가 있으면 `true` 다 |
+| `roles` | 이 웹이 뜬 PC 가 맡은 역할(`P3_ROLES`, 월드 순서). 한 대 기본이면 `null` 이다 |
+| `peer` | 상대 PC 주소(`P3_PEER`). 한 대면 `null` 이다 |
+| `domain_id` | 웹 프로세스의 `ROS_DOMAIN_ID`. mock 이거나 숫자가 아니면 `null` 이다 |
+
+- `tools/demo_v2.sh` 는 두 PC 모드(`P3_PEER` 있음)일 때만 웹에 `--roles`·`--peer` 를 넘긴다. `ros_env` 가 환경을 비우므로(`env -i`) 환경 변수로는 전달되지 않는다.
+- `mode`(`"mock"`·`"ros"`)는 그대로다. 형을 바꾸면 화면이 깨지므로 새 필드로 뒀다.
 
 ### 1.8 카메라·스캔 실시간 — `--live-sensors` (기본 꺼짐)
 
@@ -1522,6 +1539,8 @@ python3 -m venv --system-site-packages .venv
 | `--map-file` | 없음 | Nav2 지도 yaml(`maps/hospital.yaml`). 주면 평면도 API(§7.6)와 `snapshot.robots`(§1.6)가 켜진다 |
 | `--show-evaluator` | 꺼짐 | `/evaluator/cabinet` 관측을 snapshot 에 싣는다 (표시 전용) |
 | `--live-sensors` | 꺼짐 | 카메라 MJPEG 스트림과 `snapshot.scan` 을 켠다(§1.8). 촬영 때만 켠다. 카메라는 보는 사람이 있을 때만 구독한다 |
+| `--roles` | 없음 | 이 PC 의 역할(`P3_ROLES`, 공백 구분). 두 PC 모드에서 `demo_v2.sh` 가 넘긴다(§1.10) |
+| `--peer` | 없음 | 상대 PC 주소(`P3_PEER`). 주면 `deployment.multi_pc` 가 `true` |
 | `--static` | 없음 | 이 디렉터리를 `/` 에 서빙한다 (예: `web/frontend`) |
 | `--speed` | `1.0` | mock 재생 배속 |
 | `--loop` | 꺼짐 | mock fixture 반복 |
