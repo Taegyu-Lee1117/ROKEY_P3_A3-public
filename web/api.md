@@ -273,7 +273,14 @@ Deliver goal 거부 {request_id or "-"}: {reason}
   "stage": { "key": "deliver", "label": "배송", "index": 4, "phase": "moving", "refill_item_ids": [] },
   "robots": [
     { "robot_id": "amr_1", "x": 12.41, "y": 6.93, "yaw": 0.02, "frame": "map",
-      "age_wall_s": 0.12, "stale": false, "source": "tf", "goal_zone": null, "docked": false }
+      "age_wall_s": 0.12, "stale": false, "source": "tf", "goal_zone": null, "docked": false, "kind": "amr" },
+    { "robot_id": "amr_2", "x": 3.20, "y": 9.10, "yaw": 1.57, "frame": "map",
+      "age_wall_s": 0.15, "stale": false, "source": "fleet_poses", "goal_zone": null, "docked": null,
+      "kind": "spare_amr" }
+  ],
+  "dummies": [
+    { "id": "dummy_1", "kind": "dummy", "x": 18.4, "y": 6.9, "yaw": 3.14, "frame": "map",
+      "age_wall_s": 0.15, "stale": false, "source": "fleet_poses" }
   ],
   "scan": null,
   "cabinet": {
@@ -501,12 +508,24 @@ AMR 이 늘 수 있어 배열이고 `robot_id` 순이다. 아직 자세를 못 �
 | `frame` | 늘 `"map"` |
 | `age_wall_s`, `stale` | 마지막으로 받은 뒤의 wall 초. `1.0 s` 를 넘으면 `stale`(signals 와 같다, §1.1) |
 | `source` | `"tf"` = 실물에서 TF `map → <robot>/base_link` 를 5 Hz 로 조회한 것. `"mock"` = 아래 |
+| `kind` | `"amr"` = 주 AMR(`--robot-id`, TF). `"spare_amr"` = 여벌 AMR(아래 fleet_poses) |
 | `goal_zone` | 늘 `null` 이다. `GoToZone` 목표는 밖에서 안 보인다. 이벤트에도 안 실린다. 목적지는 `trip.destination_id` 다. 단계로 짐작하지 않는다. 복귀 도크 zone 도 이벤트에 없다 |
 | `docked` | `true` \| `false` \| `null`. 이 epoch 에서 그 AMR(`robot_id`)의 **마지막** 이벤트가 `DOCKED`·`RESET_DONE` 이면 `true` 다. 다른 이벤트면 `false` 다. 그 AMR 의 이벤트가 없으면 `null`(모름)이다. 뜻은 "도크에 닿은 뒤 다음 트립이 시작되기 전"이다. 다음 트립의 `REQUEST_ACCEPTED` 에서 `false` 가 된다. `DOCKED` 없이 끝난 트립(복귀 실패)은 `false` 로 남는다. orchestrator 가 다음 트립을 재도킹부터 하는 것과 같은 뜻이다. `/<robot>/base/docked`(`DockingState`)는 fleet 의 opt-in(`publish_docking_state`)이다. 기본은 꺼짐이다. 그래서 쓰지 않는다 |
 
 - `map → <robot>/odom` 은 AMCL 또는 시뮬의 `dock_origin_tf` 가 낸다. `odom → base_link` 는 base_driver 가 낸다(계약 3절). TF 가 끊기면 마지막 자세가 남는다. `stale` 이 된다. 화면은 stale 자세를 흐리게 그리는 편이 좋다.
 - **mock**: fixture 에 자세가 없다. 평면도가 켜져 있으면 AMR 을 zones 의 `dock_1` 자리에 **세워 둔다**
   (`source: "mock"`, `age_wall_s: 0`, `stale: false`). 트립 단계로 움직이는 흉내는 내지 않는다.
+
+#### 여벌 AMR 과 더미 — `/isaac/fleet/poses`
+
+여벌 AMR(`P3_AMR_COUNT` > 1)과 가짜 AMR(더미, 스테이지 `--traffic-dummies`)은 주문·Nav2·base_driver 가 없다. 그래서 TF 가 없다.
+스테이지가 대신 `/isaac/fleet/poses`(`std_msgs/String` JSON, 5 Hz, `map`)로 낸다(시뮬통합 #754).
+
+- 여벌 AMR 은 `robots[]` 에 `kind: "spare_amr"`, `source: "fleet_poses"` 로 붙는다. 주문이 없어 `docked`·`goal_zone` 은 `null` 이다.
+- 더미는 새 최상위 `dummies[]` 다. 필드는 `id`, `kind`(`"dummy"`), `x`, `y`, `yaw`, `frame`, `age_wall_s`, `stale`, `source` 다. 없으면 `[]` 다.
+- `stale` 은 1 s 넘게 안 온 것이다(5 Hz). stamp 가 같은 메시지는 새 정보로 치지 않는다(TF 와 같은 규칙).
+- 마지막 메시지에 없는 id 는 빠진다. 주 AMR 과 id 가 같은 줄은 버린다. TF 가 기준이다.
+- 이 토픽은 `--map-file` 과 상관없이 받는다. 여벌·더미가 없는 회차에는 안 온다.
 
 ### 1.7 stage — 촬영 화면의 일곱 단계
 
@@ -890,6 +909,7 @@ GET /api/logs?level=warn&limit=100
 | `/amr_1/gripper/holding` | `std_msgs/Bool` | heartbeat |
 | `/m0609/arm/at_home` | `std_msgs/Bool` | heartbeat |
 | `/evaluator/cabinet` | `CabinetObservation` | depth 50 (선택) |
+| `/isaac/fleet/poses` | `std_msgs/String`(JSON) | reliable, depth 1. 여벌 AMR·더미 자리 5 Hz(§1.6) |
 | `/m0609/shelf/inventory` | `std_msgs/String`(장면 v2 JSON) | transient_local, depth 1. 약 → 약통 종류만 읽는다(§6.1 `refill_targets`) |
 | `/m0609/hand_camera/tag_reads` | `TagRead` | reliable, depth 10. 약통(`KIND_CONTAINER`) 판독만 쓴다(§6.1 `container_read`) |
 | `/tf`, `/tf_static` | TF — `map → amr_1/base_link` 조회(5 Hz) | `--map-file` 을 줄 때만 (§1.6) |

@@ -132,7 +132,7 @@ def test_mock_parks_the_amr_on_dock_1_when_the_map_is_on():
     assert robots == [{"robot_id": "amr_1", "x": -7.272, "y": 4.784, "yaw": -1.571, "frame": "map",
                        "age_wall_s": 0.0, "stale": False, "source": "mock", "goal_zone": None,
                        # mock 의 리셋 이벤트에는 robot_id 가 없다 — 첫 트립 전에는 모른다
-                       "docked": None}]
+                       "docked": None, "kind": "amr"}]
 
 
 def test_a_tf_pose_goes_stale_after_one_second():

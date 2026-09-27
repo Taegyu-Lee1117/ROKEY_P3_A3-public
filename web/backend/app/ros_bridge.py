@@ -86,6 +86,7 @@ CONVERTERS = {
     "dispenser": dispenser_status_to_dict, "belt": belt_state_to_dict,
     "cabinet": cabinet_observation_to_dict, "log": log_to_dict,
     "shelf": string_data, "tag_read": tag_read_to_dict, "speed_limit": speed_limit_to_dict,
+    "fleet_poses": string_data,
 }
 
 
