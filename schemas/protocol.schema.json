@@ -238,6 +238,10 @@
         ],
         "additionalProperties": false
       }
+    },
+    "requires_failure_classification": {
+      "type": "boolean",
+      "description": "true 면 이 protocol 로 기록된 outcome=failed run 은 failure_class·failure_cause 없이는 evidence.py validate 를 통과 못한다(schemas/run.schema.json). 없으면 false 와 같다(과거 protocol 은 그대로 통과한다)."
     }
   },
   "required": [

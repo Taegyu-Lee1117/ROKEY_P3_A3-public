@@ -211,6 +211,15 @@ def validate_run(root, path):
     require(run["phase"] == protocol["phase"], "run phase does not match protocol phase")
     require(protocol["status"] == "frozen", "recorded run requires a frozen protocol (including pilot)")
     require(timestamp(protocol["frozen_at"]) <= created, "run predates protocol freeze")
+    if run["outcome"] == "failed":
+        if protocol.get("requires_failure_classification"):
+            require("failure_class" in run and "failure_cause" in run,
+                    "failed run under a protocol requiring failure classification needs failure_class "
+                    "and failure_cause")
+    else:
+        require(not any(field in run for field in
+                         ("failure_class", "failure_cause", "failure_evidence", "retry_run_id")),
+                "failure_class/failure_cause/failure_evidence/retry_run_id require outcome=failed")
     if run["phase"] == "acceptance":
         require(not run["code"]["dirty"], "acceptance run requires a clean code commit")
         for component in ("config", "scene"):

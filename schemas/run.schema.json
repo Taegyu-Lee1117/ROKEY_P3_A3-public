@@ -320,6 +320,26 @@
     "correction_reason": {
       "type": "string",
       "minLength": 10
+    },
+    "failure_class": {
+      "enum": [
+        "robot",
+        "infra",
+        "operator"
+      ]
+    },
+    "failure_cause": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1
+    },
+    "failure_evidence": {
+      "type": "string",
+      "pattern": "\\S",
+      "minLength": 1
+    },
+    "retry_run_id": {
+      "$ref": "#/$defs/run_id"
     }
   },
   "required": [
