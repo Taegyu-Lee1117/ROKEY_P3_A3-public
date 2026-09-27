@@ -299,6 +299,41 @@ class StopRule:
         return None
 
 
+class StaticMapFilter:
+    """기존 노드의 좌표 변환·지도 판정을 ROS 없이 시험하고 제외 좌표를 보존한다.
+
+    grid: (data, width, height, resolution, origin_x, origin_y).
+    centre: 지역 격자 중심(코스트맵 프레임). transform: map ← 코스트맵 (x, y, yaw).
+    지도·지역 격자의 origin 회전은 기존과 같이 0인 구성을 전제한다.
+    한 번의 forward_scan마다 새 인스턴스를 써서 다른 시각의 표본이 섞이지 않게 한다.
+    """
+
+    def __init__(self, grid, centre, transform, heading):
+        self.grid, self.centre, self.transform = grid, centre, transform
+        self._c, self._s = math.cos(transform[2]), math.sin(transform[2])
+        self._direction = None if heading is None else (math.cos(heading), math.sin(heading))
+        self.nearest_skipped = None
+
+    def __call__(self, dx, dy):
+        px, py = self.centre[0] + dx, self.centre[1] + dy
+        x = self.transform[0] + self._c * px - self._s * py
+        y = self.transform[1] + self._s * px + self._c * py
+        blocked = blocked_near(*self.grid, x, y)
+        if blocked and self._direction is not None:
+            along = dx * self._direction[0] + dy * self._direction[1]
+            if self.nearest_skipped is None or along < self.nearest_skipped[0]:
+                self.nearest_skipped = (along, dx, dy, x, y)
+        return blocked
+
+    def sample_text(self):
+        """판정에 실제 쓴 가장 가까운 제외 칸. 없는 표본을 (0, 0)으로 오인하지 않게 한다."""
+        if self.nearest_skipped is None:
+            return 'skipped_cell=none skipped_map=none'
+        along, dx, dy, x, y = self.nearest_skipped
+        return (f'skipped_cell=({dx:.3f},{dy:.3f}) skipped_map=({x:.3f},{y:.3f}) '
+                f'skipped_gap={max(0.0, along - BODY_HALF_LENGTH):.3f}')
+
+
 def blocked_near(grid_cells, width, height, resolution, origin_x, origin_y, x, y, tolerance=STATIC_TOLERANCE_M):
     """정적 지도(OccupancyGrid, 원점 회전 없음)에서 (x, y) 둘레 `tolerance` 안에 막힌 칸(≥ 65)이 있나.
 

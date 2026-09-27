@@ -10,6 +10,7 @@
 코스트맵이 아직 안 왔으면 **느린 쪽**을 먼저 보낸다 — 모르는 채로 빨라지지 않는다.
 """
 
+import hashlib
 import math
 
 import rclpy
@@ -115,7 +116,14 @@ class SpeedGovernor(Node):
         info = msg.info
         self._static = (list(msg.data), info.width, info.height, info.resolution,
                         info.origin.position.x, info.origin.position.y, msg.header.frame_id or 'map')
-        self.get_logger().info(f'speed_governor 정지 규칙: 정적 지도 {info.width}×{info.height} 받음')
+        # 파일의 지도와 런타임 구독 지도가 같은지도 대조한다. -1..100을 0..101 바이트로 옮겨 해시한다.
+        digest = hashlib.sha256(bytes(value + 1 for value in msg.data)).hexdigest()
+        p, q = info.origin.position, info.origin.orientation
+        self.get_logger().info(
+            f'speed_governor 정지 규칙: 정적 지도 {info.width}×{info.height} 받음 '
+            f'frame={msg.header.frame_id} res={info.resolution:.3f} '
+            f'origin=({p.x:.3f},{p.y:.3f}) quaternion=({q.x:g},{q.y:g},{q.z:g},{q.w:g}) '
+            f'data_sha256={digest}')
 
     def _static_filter(self, msg):
         """로봇 기준 (dx, dy) → 그 자리가 정적 지도에 막혀 있나. 지도·TF 가 없으면 None(규칙을 끈다)."""
@@ -128,16 +136,12 @@ class SpeedGovernor(Node):
             return None
         t, q = tf.transform.translation, tf.transform.rotation
         yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
-        c, s = math.cos(yaw), math.sin(yaw)
         info = msg.info
         rx = info.origin.position.x + info.width * info.resolution / 2.0
         ry = info.origin.position.y + info.height * info.resolution / 2.0
 
-        def is_static(dx, dy):
-            px, py = rx + dx, ry + dy
-            return governor.blocked_near(cells, width, height, resolution, ox, oy,
-                                         t.x + c * px - s * py, t.y + s * px + c * py)
-        return is_static
+        return governor.StaticMapFilter((cells, width, height, resolution, ox, oy),
+                                         (rx, ry), (t.x, t.y, yaw), self._heading)
 
     def _update_stop(self, msg):
         if not self._stop_enabled:
@@ -153,13 +157,26 @@ class SpeedGovernor(Node):
         self._gap, anything, skipped = governor.forward_scan(msg.data, msg.info.width, msg.info.height,
                                                              msg.info.resolution, self._heading,
                                                              is_static=is_static, lethal=self._lethal)
-        if anything is not None:
-            # 전방 띠(몸체 앞끝 0.9 m 안)에 막힌 칸이 있을 때만 한 줄 — 안 걸렸을 때 "안 보였다/보였는데 지도라 뺐다/
-            # 늦었다" 를 가른다(9/27 block-path 랩: stop 0줄, touch 6).
-            dyn = 'none' if self._gap is None else f'{self._gap:.2f}'
-            self.get_logger().info(f'governor ahead dist={dyn} any={anything:.2f} static_skipped={skipped} '
-                                   f'heading={math.degrees(self._heading):.0f}')
-        event = self._rule.update(self._gap, self._now_s())
+        # #240 5854548169: 벽시계만으로는 캡슐 배치(sim)와 제외 칸을 맞출 수 없었다.
+        # 빈 띠도 한 줄 남겨 "그 시각에는 후보 자체가 없었다"를 구분한다. 판단·발행 주기는 그대로다.
+        now_s = self._now_s()
+        dyn = 'none' if self._gap is None else f'{self._gap:.2f}'
+        any_text = 'none' if anything is None else f'{anything:.2f}'
+        heading = 'none' if self._heading is None else f'{math.degrees(self._heading):.0f}'
+        info, stamp = msg.info, msg.header.stamp
+        q = info.origin.orientation
+        tx, ty, yaw = is_static.transform
+        _, mw, mh, mr, mx, my, map_frame = self._static
+        self.get_logger().info(
+            f'governor ahead dist={dyn} any={any_text} static_skipped={skipped} heading={heading} '
+            f'sim={now_s:.3f} stamp={stamp.sec + stamp.nanosec * 1e-9:.3f} '
+            f'{is_static.sample_text()} cost_frame={msg.header.frame_id} map_frame={map_frame} '
+            f'origin=({info.origin.position.x:.3f},{info.origin.position.y:.3f}) '
+            f'cost_quaternion=({q.x:g},{q.y:g},{q.z:g},{q.w:g}) '
+            f'size={info.width}x{info.height} res={info.resolution:.3f} '
+            f'tf=({tx:.3f},{ty:.3f},{yaw:.6f}) map_origin=({mx:.3f},{my:.3f}) '
+            f'map_size={mw}x{mh} map_res={mr:.3f}')
+        event = self._rule.update(self._gap, now_s)
         if event == 'stop':
             self.get_logger().warn(f'governor stop reason=obstacle dist={self._gap:.2f} '
                                    f'(지도에 없는 장애물이 진행 방향 앞 {self._rule.stop_m:g} m 안, 제한 '
