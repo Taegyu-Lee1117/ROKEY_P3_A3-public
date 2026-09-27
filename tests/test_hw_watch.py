@@ -12,8 +12,11 @@ spec = importlib.util.spec_from_file_location("hw_watch", SOURCE / "tools/hw_wat
 hw_watch = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hw_watch)
 
-FULL_ROW = "2026-09-27 13:51:29, 67.23, 80.00, 80.00, 48, 7512, 1672, 85, 0x0000000000000004"
+#: 0x20 = SW Thermal Slowdown — 늘 경보 대상(마클1 9/27 실측: 85→88 °C 오르며 0x20→0x4 로 걸렸다).
+FULL_ROW = "2026-09-27 13:51:29, 67.23, 80.00, 80.00, 48, 7512, 1672, 85, 0x0000000000000020"
 FULL_ROW_OK = "2026-09-27 13:51:29, 67.23, 80.00, 80.00, 48, 7512, 1672, 77, 0x0000000000000000"
+#: 0x4 = SW power cap. 마1검증 9/27 실측(86 °C, 만부하 정상 동작) — 전력이 상한 근처면 조용해야 한다.
+FULL_ROW_POWER_CAP = "2026-09-27 13:51:29, 67.23, 80.00, 80.00, 48, 7512, 1672, 86, 0x0000000000000004"
 
 
 def fixed_runner(rows, probe_row=FULL_ROW_OK):
@@ -99,14 +102,42 @@ class ThrottledTests(unittest.TestCase):
 
 
 class JudgeTests(unittest.TestCase):
-    def row(self, temp, mask="0x0000000000000000", draw=67.23):
-        text = FULL_ROW.replace("85", str(temp), 1).replace("0x0000000000000004", mask)
-        text = text.replace("67.23", str(draw), 1)
+    def row(self, temp, mask="0x0000000000000000", draw=67.23, limit=80.00):
+        text = (f"2026-09-27 13:51:29, {draw}, {limit:.2f}, {limit:.2f}, 48, 7512, 1672, {temp}, {mask}")
         return hw_watch.parse_row(text, hw_watch.PREFERRED_FIELDS)
 
-    def test_throttled_mask_warns_regardless_of_temperature(self):
-        warnings = hw_watch.judge(self.row(70, mask="0x0000000000000004"), [], None, 0.3, 40.0)
-        self.assertTrue(any("스로틀" in w for w in warnings))
+    def test_an_always_warn_bit_warns_regardless_of_temperature_or_power(self):
+        """0x20(SW thermal), 0x8/0x40/0x80(HW slowdown·열·power brake) 는 늘 경보다."""
+        for mask in ("0x0000000000000008", "0x0000000000000020", "0x0000000000000040", "0x0000000000000080"):
+            with self.subTest(mask=mask):
+                warnings = hw_watch.judge(self.row(70, mask=mask), [], None, 0.3, 40.0)
+                self.assertTrue(any("스로틀" in w for w in warnings))
+
+    def test_gpu_idle_bit_alone_is_quiet(self):
+        """0x1(GPU idle)은 유휴 GPU 가 항상 켜는 비트다 — 무해하다."""
+        self.assertEqual([], hw_watch.judge(self.row(45, mask="0x0000000000000001", draw=5.0), [], None, 0.3, 40.0))
+
+    def test_sw_power_cap_at_normal_draw_is_quiet(self):
+        """0x4(SW power cap)는 상한에 닿은 정상 만부하에서 늘 켜진다(마1검증 9/27 실측: 86 °C·0x4·정상)."""
+        row = self.row(86, mask="0x0000000000000004", draw=79.5, limit=80.0)
+        self.assertEqual([], hw_watch.judge(row, [], None, 0.3, 40.0, power_limit_expected_w=80.0))
+
+    def test_sw_power_cap_with_draw_far_under_the_limit_warns(self):
+        """0x4 인데 전력이 상한의 절반 밑이면 진짜 이상이다."""
+        row = self.row(86, mask="0x0000000000000004", draw=20.0, limit=80.0)
+        warnings = hw_watch.judge(row, [], None, 0.3, 40.0, power_limit_expected_w=80.0)
+        self.assertTrue(any("절반" in w for w in warnings))
+
+    def test_sw_power_cap_with_a_wrong_limit_warns(self):
+        """0x4 인데 상한 자체가 기대값과 다르면(예: 60 W 로 잘못 잡힘) 경보한다."""
+        row = self.row(86, mask="0x0000000000000004", draw=59.0, limit=60.0)
+        warnings = hw_watch.judge(row, [], None, 0.3, 40.0, power_limit_expected_w=80.0)
+        self.assertTrue(any("기대값" in w for w in warnings))
+
+    def test_an_unknown_bit_warns_defensively(self):
+        row = self.row(70, mask="0x0000000000000002")  # 목록에 없는 비트(ApplicationsClocksSetting)
+        warnings = hw_watch.judge(row, [], None, 0.3, 40.0)
+        self.assertTrue(any("알려지지 않은" in w for w in warnings))
 
     def test_high_temperature_without_throttle_bit_still_warns(self):
         warnings = hw_watch.judge(self.row(88), [], None, 0.3, 40.0)
@@ -272,6 +303,19 @@ class WatchLoopTests(unittest.TestCase):
         finally:
             hw_watch.boot_check.check_stale = original
         self.assertIn("잔류: 관제 창 3개", text)
+
+    def test_stale_check_never_sees_a_load_baseline(self):
+        """작전 9/27 지적: 회차 도중 --stale-every 를 켜면 그 회차 자신의 정상 부하가 load_baseline 의
+        2 배를 넘어 '잔류' 로 잘못 읽힐 수 있다. load 는 stale_warning() 이 애초에 boot_check.check_stale 에
+        넘기지 않는다(judge() 가 이미 따로, 옳게 이름 붙여 본다) — 여기서 그걸 코드로 확인한다."""
+        seen = []
+        original = hw_watch.boot_check.check_stale
+        hw_watch.boot_check.check_stale = lambda args: (seen.append(args.load_baseline), (True, ""))[-1]
+        try:
+            self.run_watch([FULL_ROW_OK, FULL_ROW_OK], stale_every=1, load_baseline=8.4)
+        finally:
+            hw_watch.boot_check.check_stale = original
+        self.assertEqual([None, None], seen)
 
     def test_rtf_from_stage_log_warns_once_then_stays_quiet(self):
         """stop 줄이 그대로 남아 있는 동안 매 표본 다시 경보하지 않는다 — 값이 바뀔 때만."""

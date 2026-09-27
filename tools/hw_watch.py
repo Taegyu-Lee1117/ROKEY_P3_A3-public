@@ -165,11 +165,49 @@ def latest_rtf(stage_log_path, tail_bytes=RTF_TAIL_BYTES):
 
 
 def throttled(row):
-    """스로틀 비트가 켜져 있나(0x0 이 아니면 켜짐). 필드가 없으면 None(모름)."""
+    """스로틀 비트가 켜져 있나(0x0 이 아니면 켜짐). 필드가 없으면 None(모름). 경보 여부는 이걸로 안 정한다
+    — 0x1(GPU idle)은 늘 켜지고 0x4(SW power cap)는 만부하에서 정상이라 `throttle_bit_warning` 을 쓴다."""
     value = row.get("clocks_throttle_reasons.active") or row.get("clocks_event_reasons.active")
     if value is None:
         return None
     return value.strip().lower() not in NOT_ACTIVE
+
+
+#: NVML 비트값(표준). 0x1 GPU idle, 0x4 SW power cap 은 각각 유휴·상한에 닿은 정상 만부하에서 항상 켜진다.
+#: 0x8 HW slowdown, 0x20 SW thermal, 0x40 HW thermal, 0x80 HW power brake 는 항상 실제 문제다.
+BIT_GPU_IDLE = 0x1
+BIT_SW_POWER_CAP = 0x4
+ALWAYS_WARN_BITS = 0x8 | 0x20 | 0x40 | 0x80
+
+
+def throttle_bit_warning(row, power_limit_expected_w, power_limit_tolerance_w, power_limit_text_fallback_w):
+    """None 이면(스로틀 비트만 보면) 정상. 작전 9/27 지적: 0x1 은 유휴 GPU 가 항상 켜는 비트라 무해하고,
+    0x4 는 80 W 상한에 정확히 닿은 정상 만부하에서 항상 켜진다(마1검증 9/27 실측: 86 °C·0x4 는 정상 동작).
+    0x4 는 전력 상한 자체가 기대값과 다르거나 실제 전력이 그 상한의 절반 밑일 때만(진짜 이상) 경보한다.
+    그 밖의 비트(HW slowdown·SW/HW 열·power brake, 그리고 목록에 없는 비트)는 늘 경보한다."""
+    text = row.get("clocks_throttle_reasons.active") or row.get("clocks_event_reasons.active")
+    if text is None:
+        return None
+    try:
+        mask = int(text, 16)
+    except ValueError:
+        return None  # 16진수가 아닌 형식 — 판정하지 않는다(모른다)
+    if mask & ALWAYS_WARN_BITS:
+        return f"GPU 스로틀 걸림({text}) — HW slowdown·열·power brake 계열"
+    if mask & BIT_SW_POWER_CAP:
+        limit, source = effective_power_limit(row, power_limit_text_fallback_w)
+        expected = limit if power_limit_expected_w is None else power_limit_expected_w
+        draw = row.get("power.draw")
+        if limit is not None and power_limit_expected_w is not None \
+                and abs(limit - power_limit_expected_w) > power_limit_tolerance_w:
+            return (f"GPU SW 전력 상한 걸림({text}) — 상한 자체가 기대값과 다르다"
+                   f"({source}: {limit:g} W, 기대 {power_limit_expected_w:g} W)")
+        if expected and draw is not None and draw < 0.5 * expected:
+            return f"GPU SW 전력 상한 걸림({text}) — 전력 {draw:g} W 가 상한의 절반({0.5 * expected:g} W) 밑"
+        return None  # 상한에 닿은 정상 만부하 — 조용하다
+    if mask & ~BIT_GPU_IDLE:
+        return f"GPU 스로틀 걸림({text}) — 알려지지 않은 비트, 안전하게 경보한다"
+    return None  # 0x1(idle)만 켜짐 — 무해
 
 
 def judge(row, history, load_baseline, power_drop_ratio, power_drop_min_w, temp_limit_c=87.0,
@@ -177,11 +215,11 @@ def judge(row, history, load_baseline, power_drop_ratio, power_drop_min_w, temp_
          rtf=None, rtf_min=None):
     """[경고 문장] — 없으면 정상. 기준값은 전부 인자다(작전 9/27: 코드에 박지 않는다)."""
     warnings = []
-    active = throttled(row)
-    if active:
-        reason = row.get("clocks_throttle_reasons.active") or row.get("clocks_event_reasons.active")
-        warnings.append(f"GPU 스로틀 걸림({reason})")
-    elif (row.get("temperature.gpu") or 0) >= temp_limit_c:
+    throttle_msg = throttle_bit_warning(row, power_limit_expected_w, power_limit_tolerance_w,
+                                        power_limit_text_fallback_w)
+    if throttle_msg:
+        warnings.append(throttle_msg)
+    if (row.get("temperature.gpu") or 0) >= temp_limit_c:
         warnings.append(f"GPU {row['temperature.gpu']:g} °C — 열 상한({temp_limit_c:g} °C) 근접")
     draw = row.get("power.draw")
     if draw is not None and len(history) >= 3:
@@ -201,10 +239,15 @@ def judge(row, history, load_baseline, power_drop_ratio, power_drop_min_w, temp_
     return warnings
 
 
-def stale_warning(load_baseline, web, max_recorders, tmux_prefix):
-    """boot_check 의 잔류 판정 그대로. 기준이 걸리면 그 문장, 아니면 None."""
-    args = argparse.Namespace(web=web, max_recorders=max_recorders, tmux_prefix=tmux_prefix,
-                              load_baseline=load_baseline)
+def stale_warning(web, max_recorders, tmux_prefix):
+    """boot_check 의 관제 창·녹화기·tmux 판정 그대로(회차 자신의 것과 남은 것을 코드로 이미 가른다 —
+    tmux 는 자식 프로세스가 없는 세션만 잔류로 본다, 살아 있는 회차의 세션은 안 걸린다).
+
+    load 는 여기서 빼고 None 으로 보낸다(작전 9/27 지적) — check_stale 의 load 판정은 "다른 프로세스가
+    CPU 를 쓴다"고 적지만, `--stale-every` 로 회차 도중에도 이 함수를 부르면 그 회차 자신의 정상적인 부하가
+    기준선의 2 배를 넘을 수 있어(잔류가 아닌데 잔류로 잘못 읽힌다). load 판정은 `judge()` 가 이미
+    독립적으로, 옳게 이름 붙여(`load ... > 기준선`) 하고 있으므로 여기서 또 하지 않는다."""
+    args = argparse.Namespace(web=web, max_recorders=max_recorders, tmux_prefix=tmux_prefix, load_baseline=None)
     ok, detail = boot_check.check_stale(args)
     return None if ok else f"잔류: {detail}"
 
@@ -265,7 +308,7 @@ def watch(args, runner=run_nvidia_smi, sleep=time.sleep, clock=time.monotonic, o
                     del history[:-args.history]
             sample += 1
             if args.stale_every and sample % args.stale_every == 0:
-                warning = stale_warning(args.load_baseline, args.web, args.max_recorders, args.tmux_prefix)
+                warning = stale_warning(args.web, args.max_recorders, args.tmux_prefix)
                 if warning:
                     print(f"[hw_watch] WARN {warning}", file=out)
             if args.once or (args.count and sample >= args.count) or (deadline and clock() >= deadline):
@@ -292,7 +335,9 @@ def main(argv=None):
     parser.add_argument("--power-drop-min-w", type=float, default=40.0,
                         help="최근 중앙값이 이 값 이상일 때만 급락을 본다(유휴 상태의 정상적인 낮은 값은 제외)")
     parser.add_argument("--stale-every", type=int, default=12,
-                        help="이 표본마다 한 번 잔류 프로세스(boot_check stale)를 본다. 0 이면 안 본다")
+                        help="이 표본마다 한 번 관제 창·녹화기·tmux 잔류(boot_check stale, load 는 뺀 값)"
+                             "를 본다. 회차 도중에도 안전하다(그 회차 자신의 창·녹화기·tmux 는 안 걸린다"
+                             " — stale_warning() 문서). 0 이면 안 본다")
     parser.add_argument("--temp-limit", type=float, default=87.0,
                         help="GPU 열 상한 °C(두 장비 공통 목표 온도, 9/24 관측). 이 이상이면 근접 경보")
     parser.add_argument("--power-limit-expected", type=float, default=80.0,
