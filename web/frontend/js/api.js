@@ -172,6 +172,20 @@ function mapCabinet(c) {
   };
 }
 
+/** 스캔 점. 숫자가 아닌 점은 버린다. 없으면 null. */
+function mapScan(sc) {
+  if (!sc || typeof sc !== 'object') return null;
+  return {
+    robotId: str(sc.robot_id),
+    frame: str(sc.frame),
+    stamp: num(sc.stamp),
+    ageWallS: age(sc.age_wall_s),
+    stale: bool(sc.stale) || !Number.isFinite(age(sc.age_wall_s)),
+    rangeMax: num(sc.range_max),
+    points: arr(sc.points).filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])),
+  };
+}
+
 /** 일곱 단계. index 는 0–6, 트립 밖(idle·reset)은 null. */
 function mapStage(g) {
   if (!g || typeof g !== 'object' || typeof g.key !== 'string') return null;
@@ -317,6 +331,8 @@ export function normalizeSnapshot(raw) {
     robots: arr(d.robots).map(mapRobot).filter(Boolean),
     // 촬영 화면의 일곱 단계(§1.7). 옛 서버는 키가 없다 — null 이면 화면이 trip.phase 로 떨어진다.
     stage: mapStage(d.stage),
+    // 라이다 스캔(§1.8, --live-sensors 일 때만). frame 이 map 이 아니면 평면도가 그리지 않는다.
+    scan: mapScan(d.scan),
     recentEvents: arr(d.recent_events).map(mapEvent),
     alarms: arr(d.alarms).map(mapAlarm),
     receivedAt: performance.now(),
@@ -622,3 +638,33 @@ export async function fetchQueue() {
     done: arr(d.done).map(row),
   };
 }
+
+// ---------------------------------------------------------------- 카메라(§1.8)
+
+/** 카메라 목록·오버레이. 서버가 --live-sensors 없이 떴으면 {enabled:false}. 1 Hz 정도로 부른다. */
+export async function fetchCameras() {
+  const d = await getJson('/api/cameras');
+  const lim = d.limits && typeof d.limits === 'object' ? d.limits : {};
+  return {
+    enabled: bool(d.enabled),
+    maxViewers: num(lim.max_viewers, 3),
+    cameras: arr(d.cameras).map((c) => {
+      const o = c.overlay && typeof c.overlay === 'object' ? c.overlay : {};
+      const tag = o.tag && typeof o.tag === 'object' ? o.tag : null;
+      return {
+        name: str(c.name),
+        label: str(c.label, str(c.name)),
+        width: num(c.width), height: num(c.height),
+        stamp: typeof c.stamp === 'number' ? c.stamp : null,   // 아직 프레임을 못 받았으면 null
+        ageWallS: age(c.age_wall_s),
+        stale: bool(c.stale),
+        viewers: num(c.viewers, 0),
+        tag: tag ? { tagId: str(tag.tag_id), status: str(tag.status), stamp: num(tag.stamp) } : null,
+        pouches: arr(o.pouches).map((p) => ({ orderId: str(p.order_id), confidence: num(p.confidence), slotIndex: num(p.slot_index) })),
+      };
+    }).filter((c) => c.name),
+  };
+}
+
+/** MJPEG 스트림 주소. <img src> 로 쓴다. 닫을 때 src 를 비워 연결을 끊는다(시청자에서 빠진다). */
+export const cameraStreamUrl = (name) => apiUrl(`/api/cameras/${encodeURIComponent(name)}/stream`);

@@ -11,6 +11,7 @@ import { renderAlarms } from './panels/alarms.js';
 import { renderTimeline } from './panels/timeline.js';
 import { renderLogs, renderLogFilters } from './panels/logs.js';
 import { createFloorMap } from './panels/floormap.js';
+import { createCameraView, camerasAvailable } from './panels/cameras.js';
 import { el, replace, emptyNote } from './dom.js';
 import { acceptWaitSuffix, groupDestinations, roomsOf, chargingRobots } from './format.js';
 
@@ -25,7 +26,9 @@ if (new URLSearchParams(location.search).get('demo') === '1') document.body.clas
 const store = createStore();
 let live = null;         // startLive() 결과 — 연결 상태와 신선도
 let activeTab = 'timeline';
-let floorMap = null;     // 병원 평면도. 서버가 지도를 모르면 칸째 감춘다
+let floorMap = null;
+let camView = null;      // 카메라 탭 — 탭이 보일 때만 스트림을 연다
+let camNames = [];       // 서버가 켠 카메라(--live-sensors). 비면 탭을 감춘다     // 병원 평면도. 서버가 지도를 모르면 칸째 감춘다
 let commandsHidden = false; // 서버가 403 을 주면 다시 안 보여준다
 
 // ---------------------------------------------------------------- 그리기
@@ -51,7 +54,7 @@ function render() {
   renderAlarms(s, $('alarms'), $('alarms-meta'));
 
   if (activeTab === 'timeline') renderTimeline(s, $('timeline'));
-  else renderLogs(s, $('logs'));
+  else if (activeTab === 'logs') renderLogs(s, $('logs'));
 
   // 대화상자가 떠 있는 동안 트립·리셋 상태가 바뀌면 보내기 가능 여부도 따라간다.
   if ($('request-dialog').open) updateSubmitState();
@@ -512,11 +515,23 @@ function wireTabs() {
       for (const t of document.querySelectorAll('.tab')) t.classList.toggle('is-active', t === tab);
       $('timeline').hidden = activeTab !== 'timeline';
       $('logs').hidden = activeTab !== 'logs';
+      $('cameras').hidden = activeTab !== 'cameras';
+      // 카메라는 탭이 보일 때만 스트림을 연다(서버 부하 규칙, api.md §1.8).
+      if (activeTab === 'cameras') camView.open(camNames); else camView.close();
       $('timeline-filters').hidden = activeTab !== 'timeline';
       $('log-filters').hidden = activeTab !== 'logs';
       render();
     });
   }
+  camView = createCameraView($('cameras'));
+  // 카메라가 켜진 서버에서만 탭을 보인다. 서버가 다시 뜰 수 있으니 10초마다 다시 묻는다.
+  const checkCams = () => camerasAvailable().then((list) => {
+    camNames = list;
+    $('tab-cameras').hidden = !list.length;
+    if (!list.length && activeTab === 'cameras') document.querySelector('.tab[data-tab="timeline"]').click();
+  });
+  checkCams();
+  setInterval(checkCams, 10000);
   renderLogFilters($('log-filters'), render);
   $('log-filters').hidden = true;
 }
