@@ -25,3 +25,19 @@ def test_launch_starts_the_guard_next_to_map_server():
     text = LAUNCH.read_text(encoding='utf-8')
     assert "executable='map_activation_guard'" in text
     assert "'target': 'map_server'" in text
+
+
+NODE = pathlib.Path(__file__).resolve().parents[1] / 'rokey_p3_navigation' / 'map_activation_guard_node.py'
+
+
+def test_a_lost_reply_does_not_freeze_the_guard():
+    """통합검증 #743 5854169997: change_state 응답이 안 오면 `_pending` 이 영원히 남아 가드가 멈췄다.
+    고치려는 고장이 바로 그 응답 유실이다. 시한이 지나면 버리고 다시 본다."""
+    assert not M.pending_expired(None, 100.0)                        # 기다리는 것이 없다
+    assert not M.pending_expired(10.0, 10.0 + M.PENDING_TIMEOUT_S - 0.01)
+    assert M.pending_expired(10.0, 10.0 + M.PENDING_TIMEOUT_S)
+    source = NODE.read_text(encoding='utf-8')
+    tick = source[source.index('def _tick'):source.index('def _start')]
+    assert 'pending_expired' in tick and 'cancel()' in tick and 'MAX_TIMEOUTS' in tick
+    # 버린 호출의 늦은 응답은 지금 기다리는 것이 아니면 무시한다.
+    assert 'done is self._pending' in source

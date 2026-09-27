@@ -38,3 +38,15 @@ def next_transition(state_id, elapsed_s, wait_s=WAIT_S):
     if state_id == INACTIVE:
         return ACTIVATE
     return None
+
+
+#: 서비스 응답을 기다리는 상한(s, 벽시계). 넘으면 그 호출을 버리고 상태를 다시 본다. **감시 자신도 응답 유실에 멈추면
+#: 안 된다** — 고치려는 고장이 바로 그 유실이다(통합검증 #743 5854169997).
+PENDING_TIMEOUT_S = 5.0
+#: 응답 시한 초과를 이만큼 겪으면 포기하고 한 줄 남긴다.
+MAX_TIMEOUTS = 10
+
+
+def pending_expired(started_s, now_s, timeout_s=PENDING_TIMEOUT_S):
+    """기다리는 호출이 시한을 넘었나. 기다리는 것이 없으면(started None) False."""
+    return started_s is not None and now_s - started_s >= timeout_s

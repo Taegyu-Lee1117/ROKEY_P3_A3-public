@@ -27,6 +27,8 @@ class MapActivationGuard(Node):
         self._target = self.resolve_topic_name(target)
         self._start = time.monotonic()        # 벽시계 — 기동 중에는 /clock 이 아직 없을 수 있다
         self._pending = None
+        self._pending_since = None
+        self._timeouts = 0
         self._sent = 0
         self._timer = self.create_timer(1.0, self._tick)
         self.get_logger().info(f'map_guard up: {self._target} 가 {self._wait:g} s 안에 active 가 아니면 직접 올린다')
@@ -35,13 +37,33 @@ class MapActivationGuard(Node):
         return time.monotonic() - self._start
 
     def _tick(self):
-        if self._pending is not None or not self._get.service_is_ready():
+        if self._pending is not None:
+            if not guard.pending_expired(self._pending_since, self._elapsed()):
+                return
+            # 응답이 안 온다 — 이 호출을 버리고 다시 본다(버린 호출의 늦은 응답은 _current 가 걸러낸다).
+            self._timeouts += 1
+            self._pending.cancel()
+            self._pending = None
+            if self._timeouts >= guard.MAX_TIMEOUTS:
+                self.get_logger().error(f'map_guard 포기: {self._target} 서비스 응답이 {self._timeouts}번 '
+                                        f'{guard.PENDING_TIMEOUT_S:g} s 안에 안 왔다')
+                self._timer.cancel()
+                return
+            self.get_logger().warn(f'map_guard {self._target} 응답 {guard.PENDING_TIMEOUT_S:g} s 넘게 없음 '
+                                   f'({self._timeouts}/{guard.MAX_TIMEOUTS}) — 버리고 상태를 다시 본다')
+        if not self._get.service_is_ready():
             return
-        self._pending = self._get.call_async(GetState.Request())
-        self._pending.add_done_callback(self._on_state)
+        self._start(self._get.call_async(GetState.Request()), self._on_state)
+
+    def _start(self, future, callback):
+        self._pending = future
+        self._pending_since = self._elapsed()
+        future.add_done_callback(lambda done: callback(done) if done is self._pending else None)
 
     def _on_state(self, future):
         self._pending = None
+        if future.cancelled():
+            return
         result = future.result()
         if result is None:
             return
@@ -66,11 +88,12 @@ class MapActivationGuard(Node):
                                f'{"configure" if transition == guard.CONFIGURE else "activate"} 를 보낸다')
         request = ChangeState.Request()
         request.transition = Transition(id=transition)
-        self._pending = self._change.call_async(request)
-        self._pending.add_done_callback(self._on_changed)
+        self._start(self._change.call_async(request), self._on_changed)
 
     def _on_changed(self, future):
         self._pending = None
+        if future.cancelled():
+            return
         result = future.result()
         if result is not None and not result.success:
             self.get_logger().warn(f'map_guard {self._target} 전이 거부됨 — 다음 틱에 상태를 다시 본다')
