@@ -41,6 +41,7 @@ def populated_snapshot() -> dict:
     state.note_tag_read({"kind": 3, "tag_id": "cn-0007", "status": 0, "stamp": 1.0}, NOW)
     state.note_speed_limit({"speed_limit_pct": 50.0, "stop_reason": None, "stamp": 1.0}, NOW)
     state.note_fleet_poses(FLEET, NOW)
+    state.note_sim_running(True, NOW)
     state.live = LiveSensors()
     state.live.note_scan({"robot_id": "amr_1", "frame": "map", "stamp": 1.0,
                           "points": [[1.0, 2.0]], "range_max": 10.0}, NOW)
