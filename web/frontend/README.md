@@ -76,8 +76,8 @@
 - 목적지는 `robots[].goal_zone`, 없으면 `trip.destination_id` 다. 단계로 목적지를 추측하지 않는다.
 - AMR 은 5 Hz 자세 사이를 보간해 그린다. 3 m 넘게 뛰면 보간하지 않는다. stale 이면 회색이다.
 
-- 여러 AMR(§1.6): 주 AMR(`kind: amr`, TF) 초록, 여벌 AMR(`spare_amr`, fleet_poses) 보라, 더미(`dummies[]`) 노랑. 멎으면 회색.
-  목적지 점선은 주 AMR 에서만 긋는다(여벌·더미는 주문이 없다). 평면도 머리에 `여벌 N · 더미 N` 을 적는다.
+- 여러 AMR(§1.6)이다. 주 AMR(`kind: amr`, TF)은 초록이다. 여벌 AMR(`spare_amr`, fleet_poses)은 보라다. 더미(`dummies[]`)는 노랑이다. 멎으면 회색.
+  목적지 점선은 주 AMR 에서만 긋는다. 여벌·더미는 주문이 없다. 평면도 머리에 `여벌 N · 더미 N` 을 적는다.
 
 ### 0.5 촬영 화면 (`nurse.html?film=1`)
 
