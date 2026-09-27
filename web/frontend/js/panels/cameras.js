@@ -62,8 +62,10 @@ export function createCameraView(root, { compact = false } = {}) {
     const t = tileFor(name);
     const c = info.get(name);
     t.label.textContent = c ? c.label : name;
-    t.meta.textContent = !c ? '' : c.stale ? '프레임 멎음' : `${ageText(c.ageWallS)}`;
-    t.box.classList.toggle('is-stale', !!(c && c.stale));
+    // 연 직후 첫 프레임 전에는 stamp 가 null 이고 stale 이다(api.md §1.8) — 멎은 것이 아니라 붙는 중이다.
+    const waiting = c && c.stamp === null;
+    t.meta.textContent = !c ? '' : waiting ? '연결 중…' : c.stale ? '프레임 멎음' : `${ageText(c.ageWallS)}`;
+    t.box.classList.toggle('is-stale', !!(c && c.stale && !waiting));
     const lines = [];
     if (c && c.tag) {
       const ok = c.tag.status === 'ok';

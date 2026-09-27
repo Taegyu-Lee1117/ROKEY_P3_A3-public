@@ -655,6 +655,7 @@ export async function fetchCameras() {
         name: str(c.name),
         label: str(c.label, str(c.name)),
         width: num(c.width), height: num(c.height),
+        stamp: typeof c.stamp === 'number' ? c.stamp : null,   // 아직 프레임을 못 받았으면 null
         ageWallS: age(c.age_wall_s),
         stale: bool(c.stale),
         viewers: num(c.viewers, 0),
