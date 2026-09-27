@@ -295,6 +295,14 @@ class Note:
 
 
 @dataclass(frozen=True)
+class Alert:
+    """관제 웹 알림(`/p3/alerts`, `rokey_p3_navigation.alerts`). 판정에는 쓰지 않는다. kind 는 alerts.KINDS."""
+
+    kind: str
+    detail: str
+
+
+@dataclass(frozen=True)
 class ReloadStores:
     """/sim/reset 이 ok 한 뒤 재고·선반·주문 사용 표를 설정 파일 값으로 되돌린다(계약 6절 3)."""
 
@@ -1179,9 +1187,14 @@ class TripFsm:
                 self._goto(RETURNING)
                 why = outcome if not detail else f'{outcome} {detail}'
                 return [Note(f'도크 복귀 실패({why}) — {self._return_failures}/{self.config.return_max_retries} '
-                             f'번째 재시도를 {delay:g} s 뒤에 한다', level='warning')]
+                             f'번째 재시도를 {delay:g} s 뒤에 한다', level='warning'),
+                        Alert('DOCK_RETRY', f'{self._return_failures}/{self.config.return_max_retries} {why}, '
+                                            f'{delay:g} s 뒤 재시도')]
             return [Note(f'도크 복귀 포기: 재시도 {self.config.return_max_retries}번 뒤에도 {outcome} — '
-                         f'AMR 이 도크 밖에 서 있다. 사람이 확인해야 한다', level='error')] + self._finish(docked=False)
+                         f'AMR 이 도크 밖에 서 있다. 사람이 확인해야 한다', level='error'),
+                    Alert('DOCK_GIVEUP',
+                          f'재시도 {self.config.return_max_retries}번 뒤에도 {outcome} — 도크 밖에 섰다')] \
+                + self._finish(docked=False)
         return self._finish(docked=False)
 
     _RESULT = {

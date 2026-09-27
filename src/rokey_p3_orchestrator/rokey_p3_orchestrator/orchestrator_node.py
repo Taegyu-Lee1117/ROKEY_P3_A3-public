@@ -34,12 +34,13 @@ from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallb
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.time import Time
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, String
 
 from rokey_p3_interfaces.action import Deliver, GoToZone, PickPouch, Refill, ScanTag
 from rokey_p3_interfaces.msg import (ArmClearance, BeltObservation, BeltState, DeliveryRequest, DispenserSlot,
                                      DispenserStatus, Event, OrderStatus, TagRead)
 from rokey_p3_interfaces.srv import CheckContainer, Dispense, Reset
+from rokey_p3_navigation import alerts
 from rokey_p3_navigation.zones import is_zone_id
 from rokey_p3_orchestrator import order_pool, pharmacy_db, refill_planner, trip_fsm, wait_report
 from rokey_p3_orchestrator.dispenser_inventory import load_inventory
@@ -243,6 +244,7 @@ class OrchestratorNode(Node):
                             trip_fsm.BASE_STOPPED: f'{namespace}/base/stopped',
                             trip_fsm.BELT: '/pharmacy/belt'}
         self._event_pub = self.create_publisher(Event, '/events', latched_qos(500))
+        self._alert_pub = self.create_publisher(String, alerts.TOPIC, latched_qos(alerts.QOS_DEPTH))
         self._status_pub = self.create_publisher(OrderStatus, '/orders/status', latched_qos(50))
         self._dispenser_pub = self.create_publisher(
             DispenserStatus, '/pharmacy/dispenser/status', latched_qos(1))
@@ -614,6 +616,8 @@ class OrchestratorNode(Node):
                 self._reload_stores()
             elif isinstance(command, trip_fsm.Note):
                 self._note(command)
+            elif isinstance(command, trip_fsm.Alert):
+                self._alert(command)
 
     def _note(self, command):
         """Note 를 로그로 남긴다. **수준마다 호출 지점이 달라야 한다.**
@@ -629,6 +633,18 @@ class OrchestratorNode(Node):
             log.error(command.text)
         else:
             log.warning(command.text)
+
+    def _alert(self, command):
+        """관제 웹 알림 한 건. 형식이 틀려도 트립은 계속 간다(로그만)."""
+        try:
+            text = alerts.encode(command.kind, self._robot_id, command.detail,
+                                 self.get_clock().now().nanoseconds * 1e-9, time.time())
+        except ValueError as error:
+            self.get_logger().warning(f'alert 버림: {error}')
+            return
+        msg = String()
+        msg.data = text
+        self._alert_pub.publish(msg)
 
     def _stamp(self, seconds):
         """명령에 snapshot stamp 가 있으면 그 sim 시각, 없으면 지금."""

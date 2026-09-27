@@ -895,6 +895,8 @@ def test_a_failed_return_is_retried_with_growing_waits_then_given_up():
         commands = machine.result(fsm.GO_TO_ZONE, fsm.NOT_ARRIVED)
         assert machine.state == fsm.RETURNING
         assert any(isinstance(c, fsm.Note) and '재시도' in c.text for c in commands)
+        [alert] = [c for c in commands if isinstance(c, fsm.Alert)]    # 관제 웹 알림(/p3/alerts)
+        assert alert.kind == 'DOCK_RETRY' and alert.detail.startswith(f'{_attempt + 1}/3 ')
         assert not any(isinstance(c, fsm.Finish) for c in commands)
         # 기다리는 동안은 안 보내고, 때가 되면 도크로 다시 보낸다.
         waits.append(machine._retry_at - now)
@@ -906,6 +908,7 @@ def test_a_failed_return_is_retried_with_growing_waits_then_given_up():
     assert waits == pytest.approx([10.0, 20.0, 40.0])
     commands = machine.result(fsm.GO_TO_ZONE, fsm.NOT_ARRIVED)
     assert any(isinstance(c, fsm.Note) and c.level == 'error' and '포기' in c.text for c in commands)
+    assert [c.kind for c in commands if isinstance(c, fsm.Alert)] == ['DOCK_GIVEUP']
     assert [c.success for c in commands if isinstance(c, fsm.Finish)] == [False]
     assert machine.state == fsm.IDLE
 
@@ -925,4 +928,15 @@ def test_a_canceled_return_is_not_retried():
     machine = _start_return_leg()
     commands = machine.result(fsm.GO_TO_ZONE, fsm.CANCELED)
     assert any(isinstance(c, fsm.Finish) for c in commands)
+    assert not any(isinstance(c, fsm.Alert) for c in commands)
     assert machine.state == fsm.IDLE
+
+
+def test_alert_kinds_are_the_ones_the_web_topic_accepts():
+    """trip_fsm 은 ROS 없이 돈다 — kind 를 글자로 적으므로 `/p3/alerts` 형식과 어긋나지 않는지 본다."""
+    from rokey_p3_navigation import alerts
+    import inspect
+    source = inspect.getsource(fsm)
+    for kind in ('DOCK_RETRY', 'DOCK_GIVEUP'):
+        assert f"Alert('{kind}'" in source
+        assert kind in alerts.KINDS
