@@ -184,6 +184,19 @@ function mapStage(g) {
   };
 }
 
+/** 더미 한 대. 평면도가 AMR 과 같은 모양으로 다루도록 robotId 로 맞춘다. */
+function mapDummy(r) {
+  if (!r || typeof r !== 'object') return null;
+  const x = num(r.x); const y = num(r.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return {
+    robotId: str(r.id), kind: 'dummy', x, y, yaw: num(r.yaw),
+    ageWallS: age(r.age_wall_s),
+    stale: bool(r.stale) || !Number.isFinite(age(r.age_wall_s)),
+    goalZone: null, docked: null, source: str(r.source),
+  };
+}
+
 /** AMR 한 대의 위치. 좌표가 숫자가 아니면 버린다 — 엉뚱한 곳에 그리느니 안 그린다. */
 function mapRobot(r) {
   if (!r || typeof r !== 'object') return null;
@@ -191,6 +204,8 @@ function mapRobot(r) {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
   return {
     robotId: str(r.robot_id),
+    // "amr" = 주 AMR(TF, 주문을 싣는다) · "spare_amr" = 여벌 AMR(fleet_poses, 주문 없음). 옛 서버는 키가 없다 → amr.
+    kind: str(r.kind) || 'amr',
     x, y,
     yaw: num(r.yaw),                 // 없으면 NaN — 방향 화살표를 안 그린다
     frame: str(r.frame, 'map'),
@@ -315,6 +330,8 @@ export function normalizeSnapshot(raw) {
     signals: mapSignals(d.signals),
     // AMR 위치(평면도). 서버가 모르면 빈 배열. 옛 서버는 키가 없다.
     robots: arr(d.robots).map(mapRobot).filter(Boolean),
+    // 더미(가짜 AMR, 스테이지 --traffic-dummies). /isaac/fleet/poses 에서 온다(§1.6). 없으면 빈 배열.
+    dummies: arr(d.dummies).map(mapDummy).filter(Boolean),
     // 촬영 화면의 일곱 단계(§1.7). 옛 서버는 키가 없다 — null 이면 화면이 trip.phase 로 떨어진다.
     stage: mapStage(d.stage),
     recentEvents: arr(d.recent_events).map(mapEvent),

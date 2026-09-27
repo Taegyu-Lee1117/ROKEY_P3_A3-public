@@ -31,6 +31,7 @@
   --map-bed: #58a6ff; --map-dock: #8b97a8; --map-load: #d29922;
   --map-robot: #3fb950; --map-stale: #7d8998; --map-target: #ff7ab6;
   --map-text: #e4e9f0; --map-halo: #0d1117;
+  --map-spare: #a371f7; --map-dummy: #f2cc0c;
 
   --radius: 6px;
   --gap: 10px;
@@ -148,6 +149,7 @@ body.is-demo .nav { display: none; }
 .fmap-note { position: absolute; left: 10px; bottom: 8px; font-size: 12px; color: var(--warn); }
 .fmap-note:empty { display: none; }
 .fmap-meta-warn { color: var(--warn); }
+.fmap-meta-fleet { color: var(--fg-dim); }
 .fmap-meta-target { color: var(--mode-2); font-weight: 700; }
 body.is-demo .panel-body.fmap { flex: 0 0 300px; height: 300px; padding: 4px; }
 /* 시연 배치 순서: 트립 · 평면도 · 조제기 · 알람 (DOM 에서는 평면도가 조제기 뒤다) */

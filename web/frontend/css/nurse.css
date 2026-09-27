@@ -29,6 +29,7 @@
   --map-bed: #1d5fd1; --map-dock: #6b778c; --map-load: #9a5b00;
   --map-robot: #1a7f45; --map-stale: #8d99ab; --map-target: #c4291c;
   --map-text: #18212c; --map-halo: #ffffff;
+  --map-spare: #7a3fd1; --map-dummy: #c9a100;
 
   --n-radius: 12px;
   --n-base: 16px;
@@ -61,6 +62,7 @@
   --map-bed: #6aa8ff; --map-dock: #8d99ab; --map-load: #e8b04d;
   --map-robot: #4cc27a; --map-stale: #8d99ab; --map-target: #ff7a6e;
   --map-text: #e6ebf2; --map-halo: #0f141b;
+  --map-spare: #b48cff; --map-dummy: #f2cc0c;
   color-scheme: dark;
 }
 
@@ -151,6 +153,7 @@ body.is-disconnected .n-main { opacity: .5; filter: saturate(.3); }
 .fmap-note { position: absolute; left: 8px; bottom: 6px; font-size: .85rem; color: var(--n-warn); }
 .fmap-note:empty { display: none; }
 .fmap-meta-warn { color: var(--n-warn); }
+.fmap-meta-fleet { color: var(--n-dim); margin-left: 8px; }
 .fmap-meta-target { color: var(--n-bad); font-weight: 700; margin-left: 8px; }
 @media (max-width: 900px) {
   .n-main { grid-template-columns: minmax(0, 1fr); grid-template-areas: "now" "alerts" "map" "patients"; padding: 12px 16px 24px; }
