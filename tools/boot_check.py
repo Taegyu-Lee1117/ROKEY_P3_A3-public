@@ -7,7 +7,7 @@
     source /opt/ros/jazzy/setup.bash && export ROS_DOMAIN_ID=<도메인>
     python3 tools/boot_check.py --stage-log <stage 로그> --record <녹화 파일> [--skip window]
 
-점검 여덟(순서대로, 하나가 걸려도 나머지는 본다):
+점검 아홉(순서대로, 하나가 걸려도 나머지는 본다):
 
 - tree     `--tree-sha <40자>` 를 주면 지금 도는 트리가 그 SHA 인가. (a) `git rev-parse HEAD` 일치 (b) `git status
            --porcelain` 이 빔(.gitignore 경로는 git 이 뺀다) (c) 이 boot_check 와 실행 중인 `hospital_orders.py`·
@@ -31,6 +31,13 @@
 - viewport stage 로그에 `viewport camera resolution=(W, H)` 가 있고 W·H 가 0 보다 큰가.
 - clock    `--clock-wait-s` 사이에 sim 시각이 흐르고, 발행자가 둘 이상이 아닌가(2 s 간격 세 번 중 최대).
            discovery 가 덜 돼 발행자가 0 으로 읽혀도 시각이 흐르면 통과다.
+- costmap  `--costmap-topic`(예: `/amr_1/global_costmap/costmap`)의 전역 코스트맵이 실제 지도를 받았는가
+           — width×resolution·height×resolution 이 `--costmap-min-m`(기본 10 m) 이상인가(Nav2 기본 빈
+           격자는 100×100, 0.05 m/px = 5×5 m 라 이 값으로 확실히 가린다). `--costmap-wait-s`(30) 동안
+           `--costmap-retry-s`(2)마다 다시 본다. `--nav-log` 를 주면 그 로그에 지도를 못 받은 흔적 문구가
+           있는지도 본다(보조 판정). **`--costmap-topic` 이 없으면(기본값) 이 점검은 항상 통과한다** —
+           v1.0 후보라 지금 도는 캠페인에는 안 넣는다(시뮬통합 9/27 카드, 회차133 #240 5848721883·
+           5853335533: 지도를 못 받아 로봇이 범위 밖이 되고 Nav2 목표가 전부 ABORTED 됐다).
 - record   녹화 파일이 있고, `--record-wait-s` 사이에 크기가 늘었는가.
 
 끝나는 값: 0 다 통과, 5 하나라도 걸림, 2 인자 잘못. 걸리면 마지막 줄이 `[boot_check] FAIL <점검> — 회차 중단` 이고
@@ -49,7 +56,10 @@ import time
 from pathlib import Path
 
 TAG = '[boot_check]'
-CHECKS = ('tree', 'stale', 'disk', 'window', 'lock', 'viewport', 'clock', 'record')
+CHECKS = ('tree', 'stale', 'disk', 'window', 'lock', 'viewport', 'clock', 'costmap', 'record')
+#: 지도를 못 받은 흔적(시뮬통합 9/27, 회차133). 하나라도 --nav-log 안에 있으면 costmap 판정을 보조한다.
+COSTMAP_FAIL_PHRASES = ("Can't update static costmap layer, no map received",
+                        "Robot is out of bounds of the costmap")
 SKIPPABLE = tuple(c for c in CHECKS if c != 'tree')   # tree 는 건너뛸 수 없다(작전 9/24)
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WINDOW_TOOL = Path(__file__).resolve().with_name('demo_window_layout.py')
@@ -235,6 +245,55 @@ def check_record(args):
     return second > first, f'{path.name} {first} → {second} B({args.record_wait_s:g} s){hint}'
 
 
+def parse_costmap_info(text):
+    """`ros2 topic echo --once --field info <전역 코스트맵 토픽>` 출력(MapMetaData YAML)에서
+    width·height·resolution. 셋 다 있어야 값을 낸다(없으면 None) — origin 은 판정에 안 쓴다."""
+    width = re.search(r'^width:\s*(\d+)', text or '', re.M)
+    height = re.search(r'^height:\s*(\d+)', text or '', re.M)
+    resolution = re.search(r'^resolution:\s*([\d.eE+-]+)', text or '', re.M)
+    if not (width and height and resolution):
+        return None
+    return {'width': int(width.group(1)), 'height': int(height.group(1)),
+           'resolution': float(resolution.group(1))}
+
+
+def costmap_size_ok(info, min_m):
+    return info is not None and info['width'] * info['resolution'] >= min_m \
+        and info['height'] * info['resolution'] >= min_m
+
+
+def check_costmap(args):
+    """--costmap-topic 이 없으면(기본값) 늘 통과한다 — v1.0 후보라 지금 도는 캠페인에는 안 넣는다(위 문서)."""
+    if not args.costmap_topic:
+        return True, '꺼짐(--costmap-topic 없음)'
+    deadline = time.monotonic() + args.costmap_wait_s
+    tries, info = 0, None
+    while True:
+        tries += 1
+        ok, code, out = run(['ros2', 'topic', 'echo', '--once', '--field', 'info', args.costmap_topic,
+                             '--no-daemon'], timeout=10)
+        info = parse_costmap_info(out) if ok and code == 0 else None
+        if costmap_size_ok(info, args.costmap_min_m) or time.monotonic() >= deadline:
+            break
+        time.sleep(args.costmap_retry_s)
+    shown = (f'{info["width"]}x{info["height"]} @ {info["resolution"]:.4f} m/px = '
+            f'{info["width"] * info["resolution"]:.1f}x{info["height"] * info["resolution"]:.1f} m'
+            if info else f'{args.costmap_topic} 을 못 읽음')
+    got = costmap_size_ok(info, args.costmap_min_m)
+    detail = f'{shown}(시도 {tries}, {args.costmap_wait_s:g} s)'
+    if not got:
+        return False, f'{detail} — 지도를 못 받았다(기본 격자로 남음)'
+    if args.nav_log:
+        try:
+            text = Path(args.nav_log).expanduser().read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            text = ''
+        bad = [phrase for phrase in COSTMAP_FAIL_PHRASES if phrase in text]
+        if bad:
+            return False, f'{detail} — nav.log 에 지도를 못 받은 흔적이 있다: {bad}'
+    return True, detail
+
+
 def parse_window_list(text, pattern):
     """`demo_window_layout.py --list` 줄 중 pattern(대소문자 무시)에 맞는 줄."""
     rx = re.compile(pattern, re.IGNORECASE)
@@ -409,7 +468,7 @@ def check_tree(args):
 
 
 RUNNERS = {'tree': check_tree, 'stale': check_stale, 'disk': check_disk, 'window': check_window, 'lock': check_lock,
-           'viewport': check_viewport, 'clock': check_clock, 'record': check_record}
+           'viewport': check_viewport, 'clock': check_clock, 'costmap': check_costmap, 'record': check_record}
 
 
 def _env_float(name):
@@ -431,6 +490,14 @@ def main(argv=None):
     parser.add_argument('--tree-root', default=str(REPO_ROOT), help=argparse.SUPPRESS)
     parser.add_argument('--self-path', default=str(Path(__file__).resolve()), help=argparse.SUPPRESS)
     parser.add_argument('--clock-wait-s', type=float, default=2.0)
+    parser.add_argument('--costmap-topic', help='전역 코스트맵 토픽(예: /amr_1/global_costmap/costmap). '
+                                                '없으면(기본) costmap 점검은 항상 통과한다(v1.0 후보)')
+    parser.add_argument('--costmap-min-m', type=float, default=10.0,
+                        help='width·height 가 이 m 이상이어야 지도를 받은 것으로 본다(Nav2 기본 격자는 5x5 m)')
+    parser.add_argument('--costmap-wait-s', type=float, default=30.0,
+                        help='costmap 이 자리에 올 때까지 기다리는 최대 s')
+    parser.add_argument('--costmap-retry-s', type=float, default=2.0, help='costmap 을 다시 보는 간격 s')
+    parser.add_argument('--nav-log', help='nav 로그(costmap 의 보조 판정 — 지도를 못 받은 흔적 문구를 본다)')
     parser.add_argument('--isaac', help='창 점검에 넘길 Isaac 창 식(기본은 demo_window_layout 의 것)')
     parser.add_argument('--web', help='창 점검에 넘길 웹 창 식(기본은 demo_window_layout 의 것)')
     parser.add_argument('--window-wait-s', type=float, default=20.0, help='창이 자리에 올 때까지 기다리는 최대 s')
