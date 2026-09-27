@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
@@ -388,6 +389,55 @@ def rule_reset_stuck(events, epoch, now_sim_s, reset_age_wall_s, timeout_wall_s
     )
 
 
+#: 감속기 정지(`signals.speed_limit.stop_reason`)가 이만큼(wall s) 이어지면 알린다. 작전 카드 ③ 값이다.
+#: 정지 규칙은 멀어진 뒤 1 s(sim) 만에 풀리므로(`speed_governor.RESUME_DELAY_S`) 5 s 는 "비키지 않는 것이 있다" 다.
+OBSTACLE_STOP_WALL_S = 5.0
+
+
+def rule_obstacle_stop(stop_age_wall_s, epoch, now_sim_s, threshold_wall_s=OBSTACLE_STOP_WALL_S) -> Iterable[dict]:
+    if stop_age_wall_s is None or stop_age_wall_s < threshold_wall_s:
+        return
+    yield make_alarm(
+        "OBSTACLE_STOP", "warn", f"AMR 정지 — 앞 장애물 ({stop_age_wall_s:.1f} s)",
+        epoch=epoch, stamp=now_sim_s,
+    )
+
+
+#: `/p3/alerts`(시뮬통합 #757, `rokey_p3_navigation/alerts.py`)의 kind → (알람 level, 문구 머리, 살아 있는 시간).
+#: 재시도·개입은 지나가는 일이라 받은 뒤 `ALERT_RECENT_WALL_S` 동안만, 포기는 다음 리셋까지(최대 `ALERT_GIVEUP_WALL_S`).
+ALERT_RECENT_WALL_S = 60.0
+ALERT_GIVEUP_WALL_S = 600.0
+P3_ALERTS = {
+    "DOCK_RETRY": ("warn", "도킹 재시도", ALERT_RECENT_WALL_S),
+    "DOCK_GIVEUP": ("error", "도킹 포기", ALERT_GIVEUP_WALL_S),
+    "MAP_GUARD_INTERVENE": ("warn", "지도 개입", ALERT_RECENT_WALL_S),
+    "MAP_GUARD_GIVEUP": ("error", "지도 미수신", ALERT_GIVEUP_WALL_S),
+}
+
+
+def parse_p3_alert(text: str | None) -> dict[str, Any] | None:
+    """`/p3/alerts` 한 줄(JSON {kind, robot, detail, sim, wall}) → dict. 모르는 kind·깨진 JSON 은 None."""
+    try:
+        raw = json.loads(text) if isinstance(text, str) else None
+    except ValueError:
+        return None
+    if not isinstance(raw, dict) or raw.get("kind") not in P3_ALERTS:
+        return None
+    sim = raw.get("sim")
+    return {"kind": raw["kind"], "robot": str(raw.get("robot") or ""), "detail": str(raw.get("detail") or ""),
+            "sim": float(sim) if isinstance(sim, (int, float)) and not isinstance(sim, bool) else 0.0}
+
+
+def rule_p3_alerts(alerts, epoch) -> Iterable[dict]:
+    """`alerts` = 살아 있는 알림 [{kind, robot, detail, sim}] (나이·리셋은 호출자가 이미 걸렀다)."""
+    for alert in alerts:
+        level, head, _ = P3_ALERTS[alert["kind"]]
+        where = f" — {alert['robot']}" if alert["robot"] else ""
+        detail = f": {alert['detail']}" if alert["detail"] else ""
+        yield make_alarm(alert["kind"], level, f"{head}{where}{detail}",
+                         epoch=epoch, stamp=alert["sim"], order_id=alert["robot"] or None)
+
+
 def rule_reset_in_progress(events, epoch, now_sim_s) -> Iterable[dict]:
     """RESET_BEGIN 뒤 RESET_DONE 전이면 리셋 중."""
     begin = _last_event(events, "RESET_BEGIN")
@@ -419,6 +469,8 @@ def evaluate_alarms(
     refill_timeout_sim_s: float = REFILL_TIMEOUT_SIM_S,
     reset_age_wall_s: float | None = None,
     reset_timeout_wall_s: float = RESET_TIMEOUT_WALL_S,
+    obstacle_stop_age_wall_s: float | None = None,
+    p3_alerts: Sequence[Mapping[str, Any]] = (),
 ) -> list[dict[str, Any]]:
     """현재 상태에서 살아있는 알람 목록을 만든다. 순수 함수.
 
@@ -440,6 +492,8 @@ def evaluate_alarms(
     produced += list(rule_reset_in_progress(events, epoch, now_sim_s))
     produced += list(rule_reset_stuck(events, epoch, now_sim_s,
                                       reset_age_wall_s, reset_timeout_wall_s))
+    produced += list(rule_obstacle_stop(obstacle_stop_age_wall_s, epoch, now_sim_s))
+    produced += list(rule_p3_alerts(p3_alerts, epoch))
 
     deduped: dict[str, dict[str, Any]] = {}
     for alarm in produced:
