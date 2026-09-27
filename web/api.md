@@ -948,7 +948,6 @@ GET /api/logs?level=warn&limit=100
 | `/p3/alerts` | `std_msgs/String`(JSON) | transient_local, depth 20. 도킹·지도 알림(§4.1). 계약 밖 토픽(시뮬통합 #757) |
 | `/evaluator/cabinet` | `CabinetObservation` | depth 50 (선택) |
 | `/isaac/fleet/poses` | `std_msgs/String`(JSON) | reliable, depth 1. 여벌 AMR·더미 자리 5 Hz(§1.6) |
-
 | `/p3/sim_running` | `std_msgs/Bool` | reliable, volatile, depth 1. 바뀔 때 + 1 Hz(§1.11, 시뮬통합 #759) |
 | `/m0609/shelf/inventory` | `std_msgs/String`(장면 v2 JSON) | transient_local, depth 1. 약 → 약통 종류만 읽는다(§6.1 `refill_targets`) |
 | `/m0609/hand_camera/tag_reads` | `TagRead` | reliable, depth 10. 약통(`KIND_CONTAINER`) 판독만 쓴다(§6.1 `container_read`) |
