@@ -6,7 +6,7 @@
 // 0 이 아니면 그리지 않고 알린다(돌려 그리다 틀리느니).
 import { fetchMap, fetchMapImage, fetchZones } from '../api.js';
 import { el, replace } from '../dom.js';
-import { ageText } from '../format.js';
+import { ageText, speedBadge } from '../format.js';
 
 /** P5(이진)·P2(글자) PGM 을 읽는다. 주석(#)을 건너뛴다. 8비트만. */
 export function parsePGM(buf) {
@@ -313,6 +313,7 @@ export function createFloorMap(root, metaRoot, { onAvailable } = {}) {
           : r.stale ? el('span', { class: 'fmap-meta-warn', text: `위치 오래됨 ${ageText(r.ageWallS)}` })
           : el('span', { text: `위치 ${ageText(r.ageWallS)}` }),
         last.target ? el('span', { class: 'fmap-meta-target', text: `→ ${targetName(last.target)}` }) : null,
+        ...(() => { const sb = snap ? speedBadge(snap.speedLimit) : null; return sb ? [el('span', { class: `fmap-speed is-${sb.tone}`, text: sb.text })] : []; })(),
       ].filter(Boolean));
     }
     note.textContent = pgm && snap && !robots.length ? 'AMR 위치를 서버가 아직 주지 않습니다' : (failed || '');
