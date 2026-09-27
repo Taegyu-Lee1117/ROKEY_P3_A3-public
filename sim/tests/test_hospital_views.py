@@ -112,6 +112,12 @@ class HospitalViews(unittest.TestCase):
         for cell in WORKCELL["cells"].values():
             x, y, z = cell["surface"]
             points += [(x, y - 0.05, z), (x, y - 0.05, z + cell["height"])]
+        # 선반 틀 양 끝의 바닥·꼭대기(16d170e 캡처: 칸만 보다가 동쪽 틀 위가 화면 밖이었다)
+        boards = [o for o in WORKCELL["obstacles"] if o["name"].startswith("Shelf")]
+        ends = [o["center"][0] + side * o["size"][0] / 2 for o in boards for side in (-1, 1)]
+        top = max(o["center"][2] + o["size"][2] / 2 for o in boards)
+        front = min(o["center"][1] - o["size"][1] / 2 for o in boards)
+        points += [(x, front, z) for x in (min(ends), max(ends)) for z in (0.0, top)]
         return points
 
     def test_names_are_apart_from_the_pharmacy_views(self):
