@@ -15,6 +15,15 @@ across every root's files (each host records its own screen), and `up.log`/`spee
 root and the first root that has `speed.csv`, respectively — with a note when more than one root offered a
 `speed.csv` (host clocks are not reconciled beyond that). Single-root callers pass one path, unchanged.
 
+master02's own observer wrapper names things differently from master01's (마클1·마클2, #240 5851309536,
+campaign2 attempt 12·13 real evidence: `boot_check.log` not `boot_check.txt`, `up.console` not `up.log`,
+`demo_env.txt` not `demo_v2-env.txt`, `event_logger/<run_id>/` not `event_run/`). Rather than chase every such
+name (it can change again), a given root that has an `agg/` subfolder gets that subfolder added right after
+itself as a second search location — `agg/` is the team's own symlink-adapter convention for exactly this
+mismatch (`agg/boot_check.txt -> ../boot_check.log` etc.), so this just lets the tool follow it automatically
+instead of requiring the caller to know to pass `<root>/agg`. A root without `agg/` is searched exactly as
+before (no behaviour change for master01-style folders).
+
 `boot_check.txt` is judged per root (마클2 9/27, #240 5848373269, campaign2 attempt 12·13): `window` can be skipped
 on any root — a role-split run has no single screen with both Isaac and the browser, the same reason the protocol
 already excuses it for an all-window capture rig. `viewport` can be skipped on a root that did not supply the stage
@@ -79,7 +88,13 @@ class Folder:
     """Reads one or more attempt-folder roots once and merges them. Missing files are None, never an exception."""
 
     def __init__(self, path):
-        self.paths = [Path(p) for p in path] if isinstance(path, (list, tuple)) else [Path(path)]
+        given = [Path(p) for p in path] if isinstance(path, (list, tuple)) else [Path(path)]
+        self.paths = []
+        for root in given:
+            self.paths.append(root)
+            agg = root / "agg"
+            if agg.is_dir():
+                self.paths.append(agg)
         self.notes = []
         self.stage, self.stage_root = self._one_root("*-stage.log")
         self.arm = self._one("*-arm.log")
