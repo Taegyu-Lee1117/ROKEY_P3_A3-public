@@ -17,12 +17,19 @@ root and the first root that has `speed.csv`, respectively — with a note when 
 
 master02's own observer wrapper names things differently from master01's (마클1·마클2, #240 5851309536,
 campaign2 attempt 12·13 real evidence: `boot_check.log` not `boot_check.txt`, `up.console` not `up.log`,
-`demo_env.txt` not `demo_v2-env.txt`, `event_logger/<run_id>/` not `event_run/`). Rather than chase every such
-name (it can change again), a given root that has an `agg/` subfolder gets that subfolder added right after
-itself as a second search location — `agg/` is the team's own symlink-adapter convention for exactly this
-mismatch (`agg/boot_check.txt -> ../boot_check.log` etc.), so this just lets the tool follow it automatically
-instead of requiring the caller to know to pass `<root>/agg`. A root without `agg/` is searched exactly as
-before (no behaviour change for master01-style folders).
+`demo_env.txt` not `demo_v2-env.txt`, `event_logger/<run_id>/` not `event_run/`). A given root that has an
+`agg/` subfolder gets that subfolder added right after itself as a second search location — `agg/` is the
+team's own symlink-adapter convention for exactly this mismatch (`agg/boot_check.txt -> ../boot_check.log`
+etc.). A root without `agg/` is searched exactly as before (no behaviour change for master01-style folders).
+
+`agg/`'s symlinks are absolute-path (`agg/event_run -> /home/rokey/markle_tmp/<folder>/event_logger/<run_id>`)
+and only resolve if the evidence tarball is extracted to that exact literal path — campaign3 attempt12
+(#240, 마클1·마클2) broke this by extracting one level deeper (`~/markle_tmp/m2-received/<folder>/`), leaving
+every `agg/*` entry dangling and every metric that reads through it `record_missing` even though the raw
+files were sitting right there on the root. So `FILE_ALIASES` and `_event_dirs()` below read `boot_check.log`
+/`up.console`/`demo_env.txt`/`event_logger/*/meta.json` directly off the given root as well, independent of
+whether `agg/` exists or its symlinks resolve — `agg/` still gets searched (harmless, and still needed for
+files that have no raw-name fallback here, e.g. `speed.csv`), but no metric depends on it resolving anymore.
 
 `boot_check.txt` is judged per root (마클2 9/27, #240 5848373269, campaign2 attempt 12·13): `window` can be skipped
 on any root — a role-split run has no single screen with both Isaac and the browser, the same reason the protocol
@@ -49,6 +56,15 @@ PROTOCOL_ID = "hospital-full-acceptance-v1"
 #: metrics·attempt 구조는 v1 과 같아 같은 규칙을 쓴다(experiments/protocols/hospital-full-acceptance-v2.json).
 PROTOCOL_ID_V2 = "hospital-full-acceptance-v2"
 PROTOCOL_IDS = (PROTOCOL_ID, PROTOCOL_ID_V2)
+#: master02 관측 래퍼의 원본 파일명(#240 5851309536) — `agg/` 심볼릭 링크가 (마스터 추출 경로가 심볼릭
+#: 링크의 절대경로 기대와 다를 때, 예: campaign3 attempt12 `m2-received/` 한 단계 더 들어간 경우처럼) 깨져도
+#: 이 이름들로 root 에 직접 있으면 찾는다 — `agg/` 는 그대로 두되(예: speed.csv 등 다른 파일은 여전히 덕을
+#: 본다) 이 세 파일만큼은 심볼릭 링크에 의존하지 않는다.
+FILE_ALIASES = {
+    "boot_check.txt": ("boot_check.log",),
+    "up.log": ("up.console",),
+    "demo_v2-env.txt": ("demo_env.txt",),
+}
 TARGET_FPS = 30.0
 POUCH_END_LIMIT_S = 60.0
 SETTLE_LIMIT_M = 0.005
@@ -104,17 +120,17 @@ class Folder:
         self.arm = self._one("*-arm.log")
         self.nav = self._one("*-nav.log")
         self.stack = self._one("*-stack.log")
-        event_roots = [root for root in self.paths if (root / "event_run" / "meta.json").is_file()]
-        if len(event_roots) > 1:
-            self.notes.append(f"event_run 이 root {len(event_roots)}개에 있다 — {event_roots[0]} 것만 썼다")
-        run = (event_roots[0] / "event_run") if event_roots else None
+        event_hits = self._event_dirs()
+        if len(event_hits) > 1:
+            self.notes.append(f"event_run 이 root {len(event_hits)}개에 있다 — {event_hits[0][0]} 것만 썼다")
+        run = event_hits[0][1] if event_hits else None
         self.meta = self._json(run / "meta.json") if run else None
         self.events = self._jsonl(run / "events.jsonl") if run else None
         self.orders = self._jsonl(run / "orders.jsonl") if run else None
         self.statuses = self._jsonl(run / "order_status.jsonl") if run else None
         self.cabinet = self._jsonl(run / "cabinet.jsonl") if run else None
-        self.boot_check_by_root = [(root, self._text(root / "boot_check.txt")) for root in self.paths]
-        self.up_by_root = [self._text(root / "up.log") for root in self.paths]
+        self.boot_check_by_root = [(root, self._text_alias(root, "boot_check.txt")) for root in self.paths]
+        self.up_by_root = [self._text_alias(root, "up.log") for root in self.paths]
         self.up = [line for lines in self.up_by_root if lines for line in lines]
         self.env = self._first_text("demo_v2-env.txt")
         self.steps = self._first_text("STEPS.md")
@@ -141,11 +157,46 @@ class Folder:
         return self._one_root(pattern)[0]
 
     def _first_text(self, name):
-        """Lines of the first root (in order) that has `name`; a note if more than one root has it."""
-        present = [root for root in self.paths if (root / name).is_file()]
+        """Lines of the first root (in order) that has `name` (or a FILE_ALIASES raw name); a note if
+        more than one root has it."""
+        aliases = (name,) + FILE_ALIASES.get(name, ())
+        present = []
+        for root in self.paths:
+            path = next((root / alias for alias in aliases if (root / alias).is_file()), None)
+            if path is not None:
+                present.append(path)
         if len(present) > 1:
             self.notes.append(f"{name}: root {len(present)}개에 있어 {present[0]} 것만 썼다")
-        return self._text(present[0] / name) if present else None
+        return self._text(present[0]) if present else None
+
+    def _text_alias(self, root, name):
+        """`_text(root/name)`, falling back to `root/<raw alias>` per FILE_ALIASES."""
+        found = self._text(root / name)
+        if found is not None:
+            return found
+        for alias in FILE_ALIASES.get(name, ()):
+            found = self._text(root / alias)
+            if found is not None:
+                return found
+        return None
+
+    def _event_dirs(self):
+        """(root, event_dir) for each root that has event data, root order preserved. Friendly
+        `event_run/` first; else `event_logger/<run_id>/` directly (latest run_id by name sort, since
+        run_ids are UTC-timestamp-prefixed) — this does not depend on `agg/` resolving at all, so it
+        survives a broken `agg/event_run` symlink (master evidence extracted to the wrong absolute path)."""
+        hits = []
+        for root in self.paths:
+            run = root / "event_run"
+            if (run / "meta.json").is_file():
+                hits.append((root, run))
+                continue
+            logger_dir = root / "event_logger"
+            candidates = sorted((p for p in logger_dir.glob("*") if (p / "meta.json").is_file()),
+                                 key=lambda p: p.name) if logger_dir.is_dir() else []
+            if candidates:
+                hits.append((root, candidates[-1]))
+        return hits
 
     @staticmethod
     def _text(path):
