@@ -26,7 +26,7 @@ Invalid = evidence.Invalid
 require = evidence.require
 
 # The calculation rules below implement the definitions of these protocol versions only.
-SUPPORTED_PROTOCOLS = ("pharmacy-lap-pilot-v1", hospital.PROTOCOL_ID)
+SUPPORTED_PROTOCOLS = ("pharmacy-lap-pilot-v1", *hospital.PROTOCOL_IDS)
 DEFAULT_TRIP_LIMIT_S = 600.0  # contract section 7 default; the orchestrator parameter trip_limit_s
 EXCLUDED_EPOCH = 1  # protocol purpose 2: the trip right after start-up never crossed the reset barrier
 SUCCESS_STATE = "HOLD_RETURN"
@@ -224,7 +224,7 @@ def load_protocol(protocol_path, root=ROOT):
     protocol = evidence.validate_protocol(root, protocol_path)
     require(protocol["protocol_id"] in SUPPORTED_PROTOCOLS,
             f"no calculation rules for protocol {protocol['protocol_id']}; supported: {', '.join(SUPPORTED_PROTOCOLS)}")
-    rules = HOSPITAL_RULES if protocol["protocol_id"] == hospital.PROTOCOL_ID else CALCULATORS
+    rules = HOSPITAL_RULES if protocol["protocol_id"] in hospital.PROTOCOL_IDS else CALCULATORS
     unknown = [metric["name"] for metric in protocol["metrics"] if metric["name"] not in rules]
     require(not unknown, f"no calculation rule for protocol metrics: {', '.join(unknown)}")
     return protocol, evidence.sha256(protocol_path)
@@ -264,7 +264,7 @@ def aggregate(run_dir, protocol_path, trip_limit_s=DEFAULT_TRIP_LIMIT_S, root=RO
     protocol, protocol_sha256 = load_protocol(protocol_path, root)
     run_dirs = list(run_dir) if isinstance(run_dir, (list, tuple)) else [run_dir]
     require(run_dirs, "--run 이 하나도 없다")
-    if protocol["protocol_id"] == hospital.PROTOCOL_ID:
+    if protocol["protocol_id"] in hospital.PROTOCOL_IDS:
         return aggregate_hospital(run_dirs, protocol, protocol_sha256, attempt, root)
     require(len(run_dirs) == 1, f"{protocol['protocol_id']} 은 --run 을 하나만 받는다({len(run_dirs)}개 받음)")
     run_dir = run_dirs[0]

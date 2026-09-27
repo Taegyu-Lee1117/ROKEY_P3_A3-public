@@ -16,6 +16,7 @@ aggregate_runs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(aggregate_runs)
 
 PROTOCOL = SOURCE / "experiments/protocols/hospital-full-acceptance-v1.json"
+PROTOCOL_V2 = SOURCE / "experiments/protocols/hospital-full-acceptance-v2.json"
 FIXTURE = SOURCE / "tests/fixtures/runs/hospital-full-a01"
 
 
@@ -197,6 +198,19 @@ class MultiRootPhaseETests(unittest.TestCase):
                 "[boot_check] viewport PASS viewport 1920x1080", "[boot_check] viewport SKIP"))
         got = values(self.run_on([self.stage_root, self.stack_root]))
         self.assertEqual(0, got["boot_check_pass"])
+
+    def test_protocol_v2_gives_the_same_metrics_as_v1_with_a_different_sha(self):
+        """v2(9/27, #576 5851279552)는 purpose 4(c) 문구만 phase E 로 넓혔다 — metrics·attempt 구조는 v1 과
+        글자 그대로 같아야 한다. v1(60e7d86, frozen)은 고치지 않았으니 sha256 은 다르다."""
+        non_stage = (self.full / "boot_check.txt").read_text().replace(
+            "[boot_check] viewport PASS viewport 1920x1080", "[boot_check] viewport SKIP")
+        (self.stack_root / "boot_check.txt").write_text(non_stage)
+        roots = [self.stage_root, self.stack_root]
+        v1 = aggregate_runs.aggregate(roots, PROTOCOL, attempt=1)
+        v2 = aggregate_runs.aggregate(roots, PROTOCOL_V2, attempt=1)
+        self.assertEqual(values(v1), values(v2))
+        self.assertNotEqual(v1["protocol_sha256"], v2["protocol_sha256"])
+        self.assertEqual("hospital-full-acceptance-v2", v2["protocol_id"])
 
 
 if __name__ == "__main__":
