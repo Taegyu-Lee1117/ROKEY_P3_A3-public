@@ -40,6 +40,11 @@ TAG_READS = "/isaac/amr_1/tag_reads"
 FLEET_POSES = "/isaac/fleet/poses"
 FLEET_POSES_HZ = 5.0
 FLEET_POSE_KINDS = ("spare_amr", "dummy")
+#: 관제 웹 Play/Stop(재범 v1.0, 작전 9/27 ③): Isaac 타임라인이 도는가. **JSON 이 아니라 std_msgs/Bool** 이라
+#: QOS·SCHEMAS 표에 없다. RELIABLE·volatile·depth 1 로 1 Hz 와 바뀔 때마다 낸다. 끝날 때 false 한 번.
+#: 3 s 넘게 안 오면 Isaac 이 없는 것이다(latched 로 두면 죽은 프로세스의 true 가 남는다).
+SIM_RUNNING = "/p3/sim_running"
+SIM_RUNNING_HZ = 1.0
 #: 정수 대신 문자열을 쓴다 — .msg 상수가 바뀌면 정수는 조용히 다른 뜻이 된다(비전 9/21).
 TAG_KINDS = ("patient", "station", "pouch")
 TAG_STATUSES = ("ok", "unreadable")

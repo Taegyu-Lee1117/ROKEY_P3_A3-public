@@ -3166,6 +3166,7 @@ def run(args):
         next_belt = started
         next_fleet = started
         fleet_state = {"on": ros is not None and fleet_poses_wanted(args)}
+        running = {"last": None, "next": started}
         next_arm_states = started
         next_ur5_states = started
         next_amr_states = started
@@ -3478,6 +3479,15 @@ def run(args):
                     log(f"WARN fleet poses disabled reason={type(error).__name__}: {error}")
                     fleet_state["on"] = False
                 next_fleet = common.next_publish_time(next_fleet, now, bridge.FLEET_POSES_HZ)
+            if ros is not None:
+                playing = bool(world.is_playing())
+                if playing != running["last"] or now >= running["next"]:
+                    # 관제 웹 Play/Stop(재범 v1.0). 바뀌면 곧바로, 아니면 1 Hz.
+                    ros.publish_running(playing)
+                    if playing != running["last"]:
+                        log(f"sim_running {str(playing).lower()} sim_time={sim_now():.3f}")
+                    running["last"] = playing
+                    running["next"] = common.next_publish_time(running["next"], now, bridge.SIM_RUNNING_HZ)
             if ros is not None and now >= next_belt:
                 st = model.state()
                 ros.publish(bridge.BELT, bridge.encode(bridge.BELT, stamp=bridge.stamp(sim_now()), epoch=state["epoch"],
@@ -3522,6 +3532,10 @@ def run(args):
     finally:
         if ros is not None:
             try:
+                ros.publish_running(False)      # 관제 웹: 끝났다(다음 1 Hz 가 안 오는 것보다 빠르다)
+            except Exception as exc:  # shutdown must continue
+                refill.write_line(f"[pharmacy_stage] sim_running false not sent {exc}", sys.stderr)
+            try:
                 ros.node.destroy_node()
                 for extra in (ur5_ros, arm_ros):
                     if extra is not None:
@@ -3561,6 +3575,12 @@ class JsonBridge:
                             else DurabilityPolicy.VOLATILE),
                 history=HistoryPolicy.KEEP_LAST, depth=depth)
 
+        from std_msgs.msg import Bool
+
+        self._bool = Bool
+        self._running_pub = self.node.create_publisher(Bool, bridge.SIM_RUNNING, QoSProfile(
+            reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE,
+            history=HistoryPolicy.KEEP_LAST, depth=1))
         self._publishers = {topic: self.node.create_publisher(String, topic, profile(topic))
                             for topic in (bridge.DISPENSE_RESPONSE, bridge.RESET_RESPONSE, bridge.BELT, bridge.EVENTS,
                                           *extra_publish)}
@@ -3582,6 +3602,11 @@ class JsonBridge:
         msg = self._string()
         msg.data = text
         self._publishers[topic].publish(msg)
+
+    def publish_running(self, playing):
+        msg = self._bool()
+        msg.data = bool(playing)
+        self._running_pub.publish(msg)
 
     def close(self):
         self.node.destroy_node()
