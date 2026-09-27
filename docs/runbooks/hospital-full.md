@@ -124,7 +124,8 @@ source /opt/ros/jazzy/setup.bash && source $REPO/install/setup.bash
 export ROS_DOMAIN_ID=<P3_DOMAIN 과 같은 값>
 [ -f ~/.ros/fastdds_whitelist.xml ] && export FASTRTPS_DEFAULT_PROFILES_FILE=~/.ros/fastdds_whitelist.xml
 # 두 PC 모드(P3_PEER 를 줬을 때)면 이것도: export ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
-python3 tools/boot_check.py --stage-log ~/p3_demo_logs/<기동시각>-stage.log --record <녹화 파일>
+python3 tools/boot_check.py --stage-log ~/p3_demo_logs/<기동시각>-stage.log --record <녹화 파일> \
+  --costmap-topic /amr_1/global_costmap/costmap --nav-log ~/p3_demo_logs/<기동시각>-nav.log
 ```
 
 - **ROS 환경이 스택과 달라지면 `/clock` 이 안 보여 `clock` 점검이 걸린다**(마클1 회차 관측, 최적화 9/24). `demo_v2.sh` 는
@@ -142,12 +143,11 @@ python3 tools/boot_check.py --stage-log ~/p3_demo_logs/<기동시각>-stage.log 
   `--window-wait-s`(기본 20 s) 기다린다. **창 배치가 0 으로 끝난 뒤에 `boot_check` 를 돌린다.** 창 배치가 3 이면 웹 창이
   떴는지 보고 창 배치부터 다시 돌린다.
 - `boot_check.py` 는 #625 로 main 에 들어온다. 그 전 SHA 에는 없다.
-- **v1.0 후보(다음 캠페인부터, 지금 캠페인 SHA 에는 안 넣는다)**: `costmap` 점검(#742, 시뮬통합 9/27 카드,
-  회차133 #240 5848721883). 병원 월드에서 `--costmap-topic /amr_1/global_costmap/costmap`
-  `--nav-log $P3_LOG_DIR/<기동시각>-nav.log` 를 위 명령에 더하면, 전역 코스트맵이 Nav2 기본 빈 격자
-  (5x5 m)로 남아 로봇이 범위 밖이 되는 사고(회차133)를 주문 전에 잡는다. `--costmap-topic` 을 안 주면
-  (지금 위 명령 그대로) 이 점검은 늘 통과라 지금 캠페인은 영향이 없다. 다음 캠페인부터 기본 명령에
-  올릴지는 작전 결정이다.
+- **`--costmap-topic`·`--nav-log` 는 v1.0 회전부터 기본이다**(작전 결정 9/27, "기능 기본 ON" — 9/23 교훈).
+  `costmap` 점검(#742, 시뮬통합 카드, 회차133 #240 5848721883): 전역 코스트맵이 Nav2 기본 빈 격자
+  (5x5 m)로 남아 로봇이 범위 밖이 되는 사고를 주문 전에 잡는다. `--costmap-topic` 을 안 주면 이 점검은
+  늘 통과다. **지금 도는 campaign3·4(a4b1a4e)는 이 플래그가 생기기 전 SHA 라 영향이 없다** — 그 회전은
+  위 명령에서 이 두 플래그를 빼고 그대로 쓴다.
 
 | 값 | 기본 | 뜻 |
 | --- | --- | --- |
