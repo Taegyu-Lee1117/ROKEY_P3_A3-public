@@ -139,6 +139,31 @@ class HospitalViews(unittest.TestCase):
         eye, target = views.hospital_view("m0609_overhead")
         self.assertFalse(all(views.in_frame(eye, target, p) for p in self.subjects["m0609_overhead"]))
 
+    def test_the_wide_lens_is_written_to_the_session_layer(self):
+        """Kit Perspective 의 값은 세션 레이어에 있다. 루트에 쓰면 가려진다(8eee260 뷰 랩: focal 18.1476 그대로)."""
+        source = (STANDALONE / "pharmacy_stage.py").read_text(encoding="utf-8")
+        block = source[source.index("focal = views.HOSPITAL_VIEW_FOCAL_MM"):][:900]
+        self.assertIn("Usd.EditContext(stage, stage.GetSessionLayer())", block)
+        self.assertLess(block.index("Usd.EditContext"), block.index("GetFocalLengthAttr().Set"))
+
+    def test_session_layer_opinion_wins_when_usd_is_here(self):
+        """usd-core 가 있으면 그 이유 자체를 본다: 세션 의견 18.147 위에 루트로 쓰면 안 바뀌고, 세션에 쓰면 바뀐다."""
+        try:
+            from pxr import Usd, UsdGeom
+        except ImportError:
+            self.skipTest("usd-core 없음")
+        stage = Usd.Stage.CreateInMemory()
+        with Usd.EditContext(stage, stage.GetSessionLayer()):
+            cam = UsdGeom.Camera.Define(stage, "/OmniverseKit_Persp")
+            cam.CreateFocalLengthAttr(18.147)
+        stage.GetRootLayer().ImportFromString('#usda 1.0\ndef Camera "OmniverseKit_Persp" {}')
+        cam = UsdGeom.Camera(stage.GetPrimAtPath("/OmniverseKit_Persp"))
+        cam.GetFocalLengthAttr().Set(15.5)
+        self.assertAlmostEqual(cam.GetFocalLengthAttr().Get(), 18.147, places=3)
+        with Usd.EditContext(stage, stage.GetSessionLayer()):
+            cam.GetFocalLengthAttr().Set(15.5)
+        self.assertAlmostEqual(cam.GetFocalLengthAttr().Get(), 15.5, places=3)
+
     def test_the_overhead_eye_stands_inside_the_pharmacy(self):
         """동벽(x 3.0)·남벽(y 6.2) 안쪽이다. 문(y 6.6–7.8) 밖 복도에서 보면 벽이 가린다."""
         eye, _target = views.hospital_view("m0609_overhead")

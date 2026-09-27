@@ -1724,7 +1724,12 @@ def run(args):
                     focal = views.HOSPITAL_VIEW_FOCAL_MM.get(name) if hospital_viewport else None
                     if focal is not None:
                         # 이 뷰만 화각을 넓힌다(m0609_overhead, 재범 9/27). 프림은 그대로 Perspective 다.
-                        cam.GetFocalLengthAttr().Set(float(focal))
+                        # Kit 의 Perspective 값은 **세션 레이어**에 있다. 편집 대상(루트)에 쓰면 더 약한 의견이라
+                        # 가려진다 — 8eee260 뷰 랩에서 Set 뒤 읽은 focal 이 18.1476 그대로였다(#240 5854639597).
+                        from pxr import Usd
+
+                        with Usd.EditContext(stage, stage.GetSessionLayer()):
+                            cam.GetFocalLengthAttr().Set(float(focal))
                     if args.workcell_layout and not hospital_viewport:
                         from pxr import Gf
                         cam = UsdGeom.Camera.Define(stage, HOSPITAL_CAMERA_PRIM)
