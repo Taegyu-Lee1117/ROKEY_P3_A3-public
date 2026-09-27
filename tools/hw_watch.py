@@ -183,8 +183,10 @@ ALWAYS_WARN_BITS = 0x8 | 0x20 | 0x40 | 0x80
 def throttle_bit_warning(row, power_limit_expected_w, power_limit_tolerance_w, power_limit_text_fallback_w):
     """None 이면(스로틀 비트만 보면) 정상. 작전 9/27 지적: 0x1 은 유휴 GPU 가 항상 켜는 비트라 무해하고,
     0x4 는 80 W 상한에 정확히 닿은 정상 만부하에서 항상 켜진다(마1검증 9/27 실측: 86 °C·0x4 는 정상 동작).
-    0x4 는 전력 상한 자체가 기대값과 다르거나 실제 전력이 그 상한의 절반 밑일 때만(진짜 이상) 경보한다.
-    그 밖의 비트(HW slowdown·SW/HW 열·power brake, 그리고 목록에 없는 비트)는 늘 경보한다."""
+    0x4 는 전력 상한 자체가 기대값과 다르거나 실제 전력이 그 상한의 절반 밑일 때만(진짜 이상) 경보한다 —
+    `power_limit_expected_w` 가 없으면(`--no-power-limit-check`) 이 둘 다 끈다(마1검증 9/27 비차단 관찰:
+    "전력 상한 판정을 전부 끈다" 는 뜻으로 읽는 게 덜 놀랍다 — GPU 자기 신고값을 기준 삼아 몰래 계속 보지
+    않는다). 그 밖의 비트(HW slowdown·SW/HW 열·power brake, 그리고 목록에 없는 비트)는 늘 경보한다."""
     text = row.get("clocks_throttle_reasons.active") or row.get("clocks_event_reasons.active")
     if text is None:
         return None
@@ -195,15 +197,16 @@ def throttle_bit_warning(row, power_limit_expected_w, power_limit_tolerance_w, p
     if mask & ALWAYS_WARN_BITS:
         return f"GPU 스로틀 걸림({text}) — HW slowdown·열·power brake 계열"
     if mask & BIT_SW_POWER_CAP:
+        if power_limit_expected_w is None:
+            return None  # --no-power-limit-check — 전력 상한 관련 판정을 전부 끈다
         limit, source = effective_power_limit(row, power_limit_text_fallback_w)
-        expected = limit if power_limit_expected_w is None else power_limit_expected_w
         draw = row.get("power.draw")
-        if limit is not None and power_limit_expected_w is not None \
-                and abs(limit - power_limit_expected_w) > power_limit_tolerance_w:
+        if limit is not None and abs(limit - power_limit_expected_w) > power_limit_tolerance_w:
             return (f"GPU SW 전력 상한 걸림({text}) — 상한 자체가 기대값과 다르다"
                    f"({source}: {limit:g} W, 기대 {power_limit_expected_w:g} W)")
-        if expected and draw is not None and draw < 0.5 * expected:
-            return f"GPU SW 전력 상한 걸림({text}) — 전력 {draw:g} W 가 상한의 절반({0.5 * expected:g} W) 밑"
+        if draw is not None and draw < 0.5 * power_limit_expected_w:
+            return (f"GPU SW 전력 상한 걸림({text}) — 전력 {draw:g} W 가 상한의 절반"
+                   f"({0.5 * power_limit_expected_w:g} W) 밑")
         return None  # 상한에 닿은 정상 만부하 — 조용하다
     if mask & ~BIT_GPU_IDLE:
         return f"GPU 스로틀 걸림({text}) — 알려지지 않은 비트, 안전하게 경보한다"

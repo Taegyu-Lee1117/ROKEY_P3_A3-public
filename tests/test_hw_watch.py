@@ -134,6 +134,12 @@ class JudgeTests(unittest.TestCase):
         warnings = hw_watch.judge(row, [], None, 0.3, 40.0, power_limit_expected_w=80.0)
         self.assertTrue(any("기대값" in w for w in warnings))
 
+    def test_no_power_limit_check_silences_the_sw_power_cap_branch_entirely(self):
+        """마1검증 9/27 비차단 관찰: --power-limit-expected 를 안 주면(--no-power-limit-check) 0x4 판정을
+        전부 끈다 — GPU 자기 신고 상한을 기준 삼아 절반-미만 판정을 몰래 계속하지 않는다."""
+        row = self.row(86, mask="0x0000000000000004", draw=1.0, limit=80.0)  # 전력이 거의 0 이어도
+        self.assertEqual([], hw_watch.judge(row, [], None, 0.3, 40.0, power_limit_expected_w=None))
+
     def test_an_unknown_bit_warns_defensively(self):
         row = self.row(70, mask="0x0000000000000002")  # 목록에 없는 비트(ApplicationsClocksSetting)
         warnings = hw_watch.judge(row, [], None, 0.3, 40.0)
