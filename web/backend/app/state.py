@@ -45,6 +45,9 @@ TRIP_CLOSING = {"DOCKED"}
 #: 트립 로봇의 robot_id 로 낸다(`orchestrator_node._emit`).
 DOCKED_EVENTS = {"DOCKED", "RESET_DONE"}
 
+#: 감속기 속도 제한은 1 Hz 로 다시 낸다(`speed_governor_node.py` publish_period_s). 3 주기를 놓치면 끊긴 것으로 본다.
+SPEED_LIMIT_STALE_WALL_S = 3.0
+
 #: `TagRead` 의 약통 종류·판독 상태(메시지 상수).
 TAG_KIND_CONTAINER = 3
 TAG_STATUS_OK = 0
@@ -97,6 +100,8 @@ class WorldState:
         self.robots: dict[str, dict[str, Any]] = {}
         self.clock_sim_s: float | None = None
         self.clock_wall: datetime | None = None
+        # 감속기 속도 제한(`/<robot>/speed_limit`). 받은 적이 없으면 None — snapshot 에 키가 없다.
+        self.speed_limit: dict[str, Any] | None = None
         # 선반의 약 → 약통 종류(`/m0609/shelf/inventory`). 받은 적이 없으면 빈 표다.
         self.shelf_kinds: dict[str, str] = {}
         # M0609 손 카메라의 마지막 약통(cn-) 판독. 세대가 바뀌면 비운다.
@@ -210,6 +215,19 @@ class WorldState:
                      wall: datetime) -> None:
         self.cabinet = {"order_id": order_id, "cabinet_id": cabinet_id,
                         "present": present, "wall": wall}
+
+    def note_speed_limit(self, limit: dict[str, Any], wall: datetime) -> None:
+        self.speed_limit = {**limit, "wall": wall}
+
+    def speed_limit_view(self, now: datetime) -> dict[str, Any] | None:
+        """snapshot.signals.speed_limit. 1 Hz 재발행이라 신선도 기준은 `SPEED_LIMIT_STALE_WALL_S` 다."""
+        limit = self.speed_limit
+        if limit is None:
+            return None
+        age = self._age(limit["wall"], now)
+        return {"speed_limit_pct": limit["speed_limit_pct"], "stop_reason": limit["stop_reason"],
+                "wall": iso(limit["wall"]), "age_wall_s": age,
+                "stale": age is not None and age > SPEED_LIMIT_STALE_WALL_S}
 
     def note_shelf(self, text: str) -> None:
         """`/m0609/shelf/inventory` 한 장. 읽을 수 없는 것이면 지난 표를 그대로 둔다."""
@@ -555,7 +573,7 @@ class WorldState:
                     "stale": (signal_ages.get(key) or 0.0) > STALE_WALL_S,
                 }
                 for key in SIGNAL_KEYS if key in self.signals
-            },
+            } | ({"speed_limit": view} if (view := self.speed_limit_view(now)) is not None else {}),
             "robots": self._robots(now, epoch_events),
             "scan": self.live.scan_view(now) if self.live is not None else None,
             "cabinet": (None if (self.cabinet is None or not self.show_evaluator) else {

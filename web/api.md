@@ -266,7 +266,9 @@ Deliver goal 거부 {request_id or "-"}: {reason}
     "base_stopped":    { "value": false, "wall": "2026-09-17T08:12:03.400Z", "age_wall_s": 0.01, "stale": false },
     "gripper_holding": { "value": true,  "wall": "2026-09-17T08:12:03.400Z", "age_wall_s": 0.01, "stale": false },
     "belt":            { "value": false, "wall": "2026-09-17T08:12:03.330Z", "age_wall_s": 0.08, "stale": false },
-    "m0609_at_home":   { "value": true,  "wall": "2026-09-17T08:10:41.000Z", "age_wall_s": 82.4, "stale": true }
+    "m0609_at_home":   { "value": true,  "wall": "2026-09-17T08:10:41.000Z", "age_wall_s": 82.4, "stale": true },
+    "speed_limit":     { "speed_limit_pct": 50.0, "stop_reason": null,
+                         "wall": "2026-09-17T08:12:03.100Z", "age_wall_s": 0.31, "stale": false }
   },
   "stage": { "key": "deliver", "label": "배송", "index": 4, "phase": "moving", "refill_item_ids": [] },
   "robots": [
@@ -529,6 +531,21 @@ AMR 이 늘 수 있어 배열이고 `robot_id` 순이다. 아직 자세를 못 �
 
 ---
 
+### 1.9 signals.speed_limit — 감속기 속도 제한
+
+`/amr_1/speed_limit`(`nav2_msgs/SpeedLimit`)이다. 감속기(`speed_governor`)가 코스트맵 여유로 정해 1 Hz 로 다시 낸다.
+받은 적이 없으면 **키가 없다**. 다른 신호 다섯(`arm_at_home` 등)과 모양이 다르다. `value` 가 없다.
+
+| 필드 | 뜻 |
+|---|---|
+| `speed_limit_pct` | 최고 속도의 몇 % 로 가는가. 100 이면 제한 없음(Nav2 의 0 도 100 으로 낸다). 50 은 근접 감속이다. m/s 로 온 값이면 `null` |
+| `stop_reason` | `"obstacle_ahead"` \| `null`. 감속기 정지 규칙(비율 ≤ 1 %)이면 `"obstacle_ahead"` 다. 진행 방향 앞, 몸체 폭 띠 안에 지도에 없는 장애물이 가깝다는 뜻이다. msg 에 사유 필드가 없어서 값에서 끌어낸다. 감속은 `null` 이다 |
+| `wall`, `age_wall_s` | 서버가 받은 wall 시각과 그 뒤 초 |
+| `stale` | 3 s 넘게 안 왔다. 1 Hz 발행이라 다른 신호의 1 s 기준을 쓰지 않는다. `STATUS_STALE` 알람도 이 키를 세지 않는다 |
+
+- 감속기 쪽 값은 `rokey_p3_navigation/speed_governor.py` 다(`STOP_PERCENT` 1 %, 근접 50 %).
+- `nav2_msgs` 가 없는 PC(Nav2 미설치 개발 PC)에서는 이 구독만 빠지고 브리지가 경고 한 줄을 남긴다. 그때는 키가 없다.
+
 ### 1.8 카메라·스캔 실시간 — `--live-sensors` (기본 꺼짐)
 
 촬영 때 비전·라이다를 보이게 하는 것이다. **기본은 꺼짐이다.** 끄면 구독이 하나도 없다. 카메라 API 는 404 `live_sensors_off` 이다. `snapshot.scan` 은 `null` 이다.
@@ -701,6 +718,7 @@ GET /api/events?epoch=3&since=1000&limit=200
 | `snapshot` | §1 snapshot 전문. 변화가 있으면 최대 **5 Hz** 로 합쳐서, 변화가 없어도 **최소 1 Hz** 로. `robots` 자세(§1.6)도 이 주기로 온다 — 따로 스트림이 없다 |
 | `events` | §2 의 `events` 배열 (새로 온 것만) |
 | `alarms` | §4 의 알람 배열 (뜨거나 사라진 것. 전체 목록이 아니라 변화분) |
+| `speed_limit` | §1.9 의 `signals.speed_limit` 객체. 비율이나 정지 사유가 **바뀔 때만** 보낸다. snapshot 에도 늘 있으니 안 받아도 된다 |
 
 #### 조용한 것과 죽은 것은 다르다
 
@@ -868,6 +886,7 @@ GET /api/logs?level=warn&limit=100
 | `/pharmacy/belt` | `BeltState` | heartbeat 5 Hz, depth 1 |
 | `/amr_1/arm/at_home` | `std_msgs/Bool` | heartbeat |
 | `/amr_1/base/stopped` | `std_msgs/Bool` | heartbeat |
+| `/amr_1/speed_limit` | `nav2_msgs/SpeedLimit` | transient_local, depth 1 (감속기가 1 Hz 로 다시 낸다). `nav2_msgs` 가 없는 PC 에서는 구독하지 않는다(§1.9) |
 | `/amr_1/gripper/holding` | `std_msgs/Bool` | heartbeat |
 | `/m0609/arm/at_home` | `std_msgs/Bool` | heartbeat |
 | `/evaluator/cabinet` | `CabinetObservation` | depth 50 (선택) |

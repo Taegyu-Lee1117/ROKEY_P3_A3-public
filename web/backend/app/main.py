@@ -248,6 +248,7 @@ class Hub:
         self._dirty = asyncio.Event()
         self._task: asyncio.Task | None = None
         self._last_alarm_ids: tuple[str, ...] = ()
+        self._last_speed: tuple[Any, Any] | None = None
 
     def mark_dirty(self) -> None:
         self._dirty.set()
@@ -278,6 +279,12 @@ class Hub:
                 if ids != self._last_alarm_ids:
                     self._last_alarm_ids = ids
                     await self.broadcast("alarms", snap["alarms"])
+                # 속도 제한은 값(비율·정지 사유)이 바뀔 때만 따로 보낸다. 나이만 바뀐 것은 snapshot 으로 충분하다.
+                speed = snap["signals"].get("speed_limit")
+                key = None if speed is None else (speed["speed_limit_pct"], speed["stop_reason"])
+                if speed is not None and key != self._last_speed:
+                    self._last_speed = key
+                    await self.broadcast("speed_limit", speed)
             await asyncio.sleep(WS_MIN_INTERVAL_S)
 
     async def broadcast(self, kind: str, data: Any) -> None:
