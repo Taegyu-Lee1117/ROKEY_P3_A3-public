@@ -37,7 +37,7 @@ def test_a_lost_reply_does_not_freeze_the_guard():
     assert not M.pending_expired(10.0, 10.0 + M.PENDING_TIMEOUT_S - 0.01)
     assert M.pending_expired(10.0, 10.0 + M.PENDING_TIMEOUT_S)
     source = NODE.read_text(encoding='utf-8')
-    tick = source[source.index('def _tick'):source.index('def _start')]
+    tick = source[source.index('def _tick'):source.index('def _await')]
     assert 'pending_expired' in tick and 'cancel()' in tick and 'MAX_TIMEOUTS' in tick
     # 버린 호출의 늦은 응답은 지금 기다리는 것이 아니면 무시한다.
     assert 'done is self._pending' in source

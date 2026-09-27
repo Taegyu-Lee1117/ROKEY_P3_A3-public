@@ -25,7 +25,7 @@ class MapActivationGuard(Node):
         self._get = self.create_client(GetState, f'{target}/get_state')
         self._change = self.create_client(ChangeState, f'{target}/change_state')
         self._target = self.resolve_topic_name(target)
-        self._start = time.monotonic()        # 벽시계 — 기동 중에는 /clock 이 아직 없을 수 있다
+        self._started_at = time.monotonic()        # 벽시계 — 기동 중에는 /clock 이 아직 없을 수 있다
         self._pending = None
         self._pending_since = None
         self._timeouts = 0
@@ -34,7 +34,7 @@ class MapActivationGuard(Node):
         self.get_logger().info(f'map_guard up: {self._target} 가 {self._wait:g} s 안에 active 가 아니면 직접 올린다')
 
     def _elapsed(self):
-        return time.monotonic() - self._start
+        return time.monotonic() - self._started_at
 
     def _tick(self):
         if self._pending is not None:
@@ -53,9 +53,9 @@ class MapActivationGuard(Node):
                                    f'({self._timeouts}/{guard.MAX_TIMEOUTS}) — 버리고 상태를 다시 본다')
         if not self._get.service_is_ready():
             return
-        self._start(self._get.call_async(GetState.Request()), self._on_state)
+        self._await(self._get.call_async(GetState.Request()), self._on_state)
 
-    def _start(self, future, callback):
+    def _await(self, future, callback):
         self._pending = future
         self._pending_since = self._elapsed()
         future.add_done_callback(lambda done: callback(done) if done is self._pending else None)
@@ -88,7 +88,7 @@ class MapActivationGuard(Node):
                                f'{"configure" if transition == guard.CONFIGURE else "activate"} 를 보낸다')
         request = ChangeState.Request()
         request.transition = Transition(id=transition)
-        self._start(self._change.call_async(request), self._on_changed)
+        self._await(self._change.call_async(request), self._on_changed)
 
     def _on_changed(self, future):
         self._pending = None
