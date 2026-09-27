@@ -323,3 +323,22 @@ export function authResult(events, orderId, requestId, ordersInRequest) {
   }
   return last;
 }
+
+// ---- 운영 상태: Play/Stop(§1.11)·다중 PC(§1.10) ------------------------
+
+/** Isaac 타임라인 배지: {text, tone} 또는 null(받은 적 없음 — 옛 서버이거나 아직 1 s 안). */
+export function simBadge(sr) {
+  if (!sr) return null;
+  if (sr.stale) return { text: 'Isaac 없음', tone: 'off' };
+  if (sr.value === true) return { text: '▶ 시뮬 실행 중', tone: 'run' };
+  if (sr.value === false) return { text: '⏸ 시뮬 멈춤', tone: 'stop' };
+  return null;
+}
+
+/** 배포 한 줄: 두 PC 면 "다중 PC · 도메인 131 · 이 PC: arm, nav", 한 대면 null(적지 않는다). */
+export function deploymentText(dep) {
+  if (!dep || !dep.multiPc) return null;
+  return ['다중 PC', dep.domainId !== null ? `도메인 ${dep.domainId}` : null,
+    dep.roles && dep.roles.length ? `이 PC: ${dep.roles.join(', ')}` : null,
+    dep.peer ? `상대 ${dep.peer}` : null].filter(Boolean).join(' · ');
+}

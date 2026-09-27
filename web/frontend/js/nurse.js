@@ -14,7 +14,7 @@ import { el, replace } from './dom.js';
 import { createFloorMap } from './panels/floormap.js';
 import {
   modeInfo, orderState, isBadOrder, isPharmacySegmentDone,
-  PHASE_TRACK, RESET_PHASES, trackIndex, phaseText, acceptWaitSuffix, groupDestinations, roomsOf, bedName, authResult, chargingRobots,
+  PHASE_TRACK, RESET_PHASES, trackIndex, phaseText, acceptWaitSuffix, groupDestinations, roomsOf, bedName, authResult, chargingRobots, simBadge,
 } from './format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -113,6 +113,8 @@ const NURSE_ALARM = {
   TIMEOUT:         { title: '배송 시간이 초과됐습니다', act: '약제실에 문의해 주세요.', tone: 'bad' },
   REFILL_FAILED:   { title: '약 보충이 늦어지고 있습니다', act: '약제실에 문의해 주세요.', tone: 'warn' },
   RESET_STUCK:     { title: '시스템이 멈췄습니다', act: '담당자를 불러 주세요.', tone: 'bad' },
+  // 감속기 정지가 5 s 넘게 이어짐(§4.1) — 복도에 무언가 막고 있다. 도킹·지도 알람은 담당자 몫이라 "시스템 경고" 로 센다.
+  OBSTACLE_STOP:   { title: '배송 로봇이 장애물 앞에 멈췄습니다', act: '복도에 막힌 것이 있는지 확인해 주세요.', tone: 'warn' },
 };
 const QUIET_ALARMS = new Set(['DISPENSER_PAUSED']);
 
@@ -225,6 +227,10 @@ function render() {
   document.body.classList.toggle('is-disconnected', !up);
 
   $('btn-request').hidden = commandsHidden || !(snap && snap.commandsEnabled);
+  // 시뮬이 멈췄거나 없으면 연결 표시 옆에 적는다(실행 중이면 비운다 — 늘 보이는 초록은 눈을 끌지 않는다).
+  const sb = snap ? simBadge(snap.simRunning) : null;
+  $('sim-state').hidden = !sb || sb.tone === 'run';
+  $('sim-state').textContent = sb ? sb.text : '';
 
   renderBanner(snap, up);
   renderNow(snap);

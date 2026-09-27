@@ -103,6 +103,14 @@ body.is-disconnected .board { opacity: .45; filter: saturate(.3); }
 .nav-link.is-active { color: #0d1117; background: var(--info); }
 body.is-demo .nav { display: none; }
 
+.ops { display: flex; gap: 8px; align-items: center; }
+.ops:empty { display: none; }
+.ops-badge { font-size: 13px; font-weight: 700; padding: 3px 9px; border-radius: 4px; border: 1px solid var(--line); white-space: nowrap; }
+.ops-badge.is-run { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 55%, transparent); }
+.ops-badge.is-stop { color: #0d1117; background: var(--warn); border-color: var(--warn); }
+.ops-badge.is-off { color: #0d1117; background: var(--error); border-color: var(--error); }
+.ops-badge.is-dep { color: var(--info); border-color: color-mix(in srgb, var(--info) 55%, transparent); font-family: var(--mono); font-size: 12px; }
+body.is-demo .ops-badge.is-dep { display: none; }
 .topbar-spacer { flex: 1; }
 .source-tag { font-size: 11px; color: var(--fg-faint); white-space: nowrap; }
 

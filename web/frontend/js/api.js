@@ -313,6 +313,19 @@ export function normalizeSnapshot(raw) {
     belt: mapBelt(d.belt),
     cabinet: mapCabinet(d.cabinet),
     signals: mapSignals(d.signals),
+    // Isaac 타임라인 Play/Stop(§1.11). null = 받은 적 없음. stale(3 s) = Isaac 없음.
+    simRunning: d.sim_running && typeof d.sim_running === 'object' ? {
+      value: typeof d.sim_running.value === 'boolean' ? d.sim_running.value : null,
+      ageWallS: age(d.sim_running.age_wall_s),
+      stale: bool(d.sim_running.stale) || !Number.isFinite(age(d.sim_running.age_wall_s)),
+    } : null,
+    // 한 대인가 두 PC 인가(§1.10). 옛 서버는 키가 없다 → null.
+    deployment: d.deployment && typeof d.deployment === 'object' ? {
+      multiPc: bool(d.deployment.multi_pc),
+      roles: Array.isArray(d.deployment.roles) ? d.deployment.roles.map(String) : null,
+      peer: typeof d.deployment.peer === 'string' && d.deployment.peer ? d.deployment.peer : null,
+      domainId: typeof d.deployment.domain_id === 'number' ? d.deployment.domain_id : null,
+    } : null,
     // AMR 위치(평면도). 서버가 모르면 빈 배열. 옛 서버는 키가 없다.
     robots: arr(d.robots).map(mapRobot).filter(Boolean),
     // 촬영 화면의 일곱 단계(§1.7). 옛 서버는 키가 없다 — null 이면 화면이 trip.phase 로 떨어진다.

@@ -103,6 +103,7 @@ body.nurse {
   outline: 3px solid var(--n-accent); outline-offset: 2px;
 }
 
+.n-sim { font-size: .85rem; font-weight: 800; padding: 3px 10px; border-radius: 999px; color: #fff; background: var(--n-warn); white-space: nowrap; }
 .n-conn { display: inline-flex; align-items: center; gap: 7px; font-size: .9rem; font-weight: 600; color: var(--n-dim); white-space: nowrap; }
 .n-conn-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--n-faint); }
 .n-conn.is-ok .n-conn-dot { background: var(--n-ok); }
