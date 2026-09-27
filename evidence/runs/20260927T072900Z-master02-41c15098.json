@@ -127,10 +127,10 @@
     },
     {
       "name": "scene_refill_both",
-      "value": null,
+      "value": 1,
       "unit": "ratio",
-      "sample_count": 0,
-      "missing_count": 1
+      "sample_count": 1,
+      "missing_count": 0
     },
     {
       "name": "scene_container_qr",
@@ -155,17 +155,17 @@
     },
     {
       "name": "scene_pick_in_slot",
-      "value": null,
+      "value": 1,
       "unit": "ratio",
-      "sample_count": 0,
-      "missing_count": 1
+      "sample_count": 1,
+      "missing_count": 0
     },
     {
       "name": "scene_delivered_docked",
-      "value": null,
+      "value": 0,
       "unit": "ratio",
-      "sample_count": 0,
-      "missing_count": 1
+      "sample_count": 1,
+      "missing_count": 0
     },
     {
       "name": "amr_touch_count",
@@ -197,10 +197,10 @@
     },
     {
       "name": "boot_check_pass",
-      "value": null,
+      "value": 0,
       "unit": "ratio",
-      "sample_count": 0,
-      "missing_count": 1
+      "sample_count": 1,
+      "missing_count": 0
     },
     {
       "name": "orders10_delivered",
@@ -329,5 +329,5 @@
       "missing_count": 0
     }
   ],
-  "notes": "campaign 3 · attempt 13 · phase E 다중 PC(master01 stage + master02 arm·nav·stack·web) · protocol v2 · 원문 #240 5853818745, 5853821719, 5853806766, 5853814806, 5853813880, 5853833685. 원본은 master02 ~/markle_tmp/m2-c3-a13-mpten-a4b1a4e-v2, 다(호스트 IsaacSim07). SHA256SUMS 파일의 sha256 은 fbbac11c6372243c24f78ee9dcbdd7c560f9dfd5aa210bf90bb57ffaa31cc20e 다. artifacts 에는 크기(ls -l)와 전체 sha256 이 함께 보고된 파일만 넣었다. config 지문은 release 트리의 deployment.json, scene 지문은 master02 워크셀 준비 base.usda 다. created_at 은 ls 의 분 단위 시각(SHA256SUMS 16:29 KST)에서 초를 0 으로 둔 값이다. 녹화는 웹 창을 포함한 전체 화면 1파일이다. metrics 는 마클1 이 main 3a5b822 도구로 master01(stage, m1-camp3-a13-mp10-a4b1a4e-r151251)과 master02 두 폴더를 --run 두 번 · --attempt 13 · protocol v2 로 합산한 --json 출력(#240 5853833685) 그대로다. 이 합산은 scene_refill_both · scene_pick_in_slot · scene_delivered_docked · boot_check_pass 를 \"원본 줄·파일 없음\" record_missing 으로 냈다(c2 12·13 과 같은 다중 root 증상, 최적화 재합산 대기). 재합산본이 나오면 같은 시행의 metrics 정정으로 새 파일 + supersedes 를 건다. host_id 는 c2 12·13 처럼 master02 로 두고 artifacts · 지문 · created_at 은 master02 폴더 기준이다(master01 부록은 versions · deployment.json 없음).  unplanned_intervention_count 는 도구 출력 0 이 아니라 1 로 적는다 — 관측자의 수동 down 이 FAIL 의 직접 원인인 사람 개입이다(#744 마1검증 판정 · #723 과 같은 기준). 도구는 로그의 \"수동 개입\" 문자열만 센다. 실패 사유(원문): reason=operator — 마클1이 ord-0010 의 state=2(DELIVERED, 도킹 아님)를 완료로 오판해 16:27:02 에 stage 를 수동 down, 그때 ord-0010 은 pick 동작 중이었다(#240 5853814806 원문: \"제가 수동으로 tools/demo_v2.sh down 실행(체인 자동 아님)\"). master02 쪽 보고는 reason=infra(master01 stage 조기 하강)로 적었고, 작전 결정으로 operator 로 둔다."
+  "notes": "campaign 3 · attempt 13 · phase E 다중 PC(master01 stage + master02 arm·nav·stack·web) · protocol v2 · 원문 #240 5854055865, 5853818745, 5853821719, 5853806766, 5853814806, 5853813880, 5853833685. 원본은 master02 ~/markle_tmp/m2-c3-a13-mpten-a4b1a4e-v2, 다(호스트 IsaacSim07). SHA256SUMS 파일의 sha256 은 fbbac11c6372243c24f78ee9dcbdd7c560f9dfd5aa210bf90bb57ffaa31cc20e 다. artifacts 에는 크기(ls -l)와 전체 sha256 이 함께 보고된 파일만 넣었다. config 지문은 release 트리의 deployment.json, scene 지문은 master02 워크셀 준비 base.usda 다. created_at 은 ls 의 분 단위 시각(SHA256SUMS 16:29 KST)에서 초를 0 으로 둔 값이다. 녹화는 웹 창을 포함한 전체 화면 1파일이다. metrics 는 최적화가 #746 도구(361f817)로 master01(stage, m1-camp3-a13-mp10-a4b1a4e-r151251)과 master02 두 폴더를 --run 두 번 · --attempt 13 · protocol v2 로 재합산한 --json 출력(#240 5854055865)이다. 도구 361f817 재합산, stage host boot_check 미실행 — boot_check_pass 0 은 stage 를 맡은 master01 에 boot_check 파일이 없고(#240 5854056297) master02 는 viewport SKIP 이라 어느 host 에서도 viewport PASS 가 없다는 도구 규칙의 결과다. 앞선 main 3a5b822 도구 합산(#240 5853833685)은 agg/ 링크가 풀린 위치에서 깨져 장면 지표를 비워 냈고, 이 파일은 그 값을 쓰지 않는다. host_id 는 c2 12·13 처럼 master02 로 두고 artifacts · 지문 · created_at 은 master02 폴더 기준이다(master01 부록은 versions · deployment.json 없음). unplanned_intervention_count 하나만 도구 값 0 에서 1 로 고쳤다 — 관측자 수동 down 이 FAIL 의 직접 원인인 사람 개입이다(#744 · #723 과 같은 기준). 실패 사유(원문): reason=operator — 마클1이 ord-0010 의 state=2(DELIVERED, 도킹 아님)를 완료로 오판해 16:27:02 에 stage 를 수동 down, 그때 ord-0010 은 pick 동작 중이었다(#240 5853814806 원문: \"제가 수동으로 tools/demo_v2.sh down 실행(체인 자동 아님)\"). master02 쪽 보고는 reason=infra(master01 stage 조기 하강)로 적었고, 작전 결정으로 operator 로 둔다. 실패 기록: failure_class=operator · 원인: 관측자가 ord-0010 완료 전(pick 중) stage 를 수동 down · 근거: #240 5853814806 · 재시도 run: 없음(재실행 취소, 재범 결정 안 2)."
 }
