@@ -215,9 +215,9 @@ def test_reset_terminal_snapshot_precedes_new_epoch(orch, monkeypatch):
 
 # G5 ----------------------------------------------------------------------------
 
-def returning_after_delivery():
+def returning_after_delivery(**config):
     """1인 배송을 보관함까지 끝내고 복귀 goal 을 막 보낸 트립."""
-    machine = gt.trip()
+    machine = gt.trip(**config)
     machine.request(REQUEST)
     token = machine._expected[fsm.GO_TO_ZONE]
     machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED, token=token)
@@ -245,11 +245,12 @@ def test_return_rejection_never_marks_lap_success():
     final = machine.result(fsm.GO_TO_ZONE, fsm.REJECTED, token=again.token)
     assert final == [fsm.Finish(False)] and 'DOCKED' not in [e.event for e in events(final)]
 
-    # 도착 못 함도 성공이 아니다(주문이 전부 DELIVERED 여도).
-    machine = returning_after_delivery()
+    # 도착 못 함도 성공이 아니다(주문이 전부 DELIVERED 여도). 재시도(회차133)는 끄고 끝을 본다.
+    machine = returning_after_delivery(return_max_retries=0)
     dock = machine._expected[fsm.GO_TO_ZONE]
     machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED, token=dock)
-    assert machine.result(fsm.GO_TO_ZONE, fsm.NOT_ARRIVED, token=dock) == [fsm.Finish(False)]
+    final = machine.result(fsm.GO_TO_ZONE, fsm.NOT_ARRIVED, token=dock)
+    assert [c for c in final if isinstance(c, fsm.Finish)] == [fsm.Finish(False)]     # 앞에 '복귀 포기' 줄이 붙는다
 
 
 def test_reload_stores_reads_the_file_only_after_reset_ok(orch, monkeypatch):
