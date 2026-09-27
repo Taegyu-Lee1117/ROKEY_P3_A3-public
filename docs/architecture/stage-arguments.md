@@ -91,11 +91,44 @@
 | `skipped_cell`, `skipped_map`, `skipped_gap` | 진행 방향으로 가장 가까운 제외 칸의 중심 상대 좌표·실제 판정 map 좌표·몸체 앞 간격. 제외 칸이 없으면 none |
 | `cost_frame`, `map_frame`, `origin`, `cost_quaternion`, `size`, `res`, `tf` | 코스트맵 원점·회전·크기·해상도와 실제 lookup한 map ← costmap 변환 `(x,y,yaw rad)` |
 | `map_origin`, `map_size`, `map_res` | 필터가 구독한 지도의 원점·크기·해상도 |
+| `static_topic`, 지도 수신 줄의 `topic` | Subscription의 실제 이름. namespace와 런타임 remap을 반영한 필터 입력 토픽 |
+| `static_value`, `static_match=(col,row,value)` | 최근접 제외 칸의 원래 지도 값과 0.15 m 이웃 탐색에서 실제로 ≥65가 나온 칸. 중심 값 0만으로 오분류라고 판단하지 않는다 |
 | 지도 수신 줄의 `data_sha256` | `OccupancyGrid.data` 각 값에 1을 더한 바이트의 SHA-256. 파일 바이트의 해시와 다르다. 구독 지도와 파일을 trinary 변환한 데이터를 대조한다 |
 
 배치 시각에 제외된 좌표가 캡슐 표면이고 실제 지도는 비었다면 필터 오분류를 조사한다.
 좌표가 다른 곳이라고만 해서 변환 오류를 확정하지 않는다. 올바르게 감지한 기존 벽일 수도 있다.
 코스트맵 원점·TF·odom으로 그 칸을 역산하고, 캡슐 관측이 별도로 있었는지 원본 격자와 비교한다.
+
+### 정적 지도 대신 전역 코스트맵을 받는다는 가설 (작전 9/27)
+
+저장소 기본 경로는 `map_topic='map'` → `nav2.launch.py`의 `PushRosNamespace('amr_1')` →
+`/amr_1/map`이다. `nav2_params.yaml`의 speed_governor 블록은 이 값을 덮어쓰지 않는다.
+`navigation.launch.py`·`demo_v2.sh`의 기본 기동 경로에도 전역 코스트맵으로 remap하는 설정은 없다.
+`global_costmap`은 별도 토픽이며 static/obstacle/inflation 레이어를 합친다.
+지도 크기 859×534만으로 두 입력을 구분할 수는 없다.
+
+동적 셀(65/99/100)이 지도 입력에도 들어 있으면 필터가 그 셀을 제외하는 반례를 시험으로 재현했다.
+이는 **가설의 가능성**이며 실제 구독 소스가 잘못됐다는 증거는 아니다.
+별도 ROS 연결 시험은 기본 namespace, map_topic 덮어쓰기, 런타임 remap 세 경우에
+실제 발행·구독으로 입력을 구분한다. ROS 없는 로컬에서는 이 세 시험을 생략하며 L2 통과로 세지 않는다.
+판정식·문턱·구독 기본값은 바꾸지 않았다. 지도 수신 때 실제 토픽의 발행 노드와 QoS도 남긴다.
+0ac6659에서 추가한 지도 데이터 해시와 함께 토픽·발행자·값을 대조한다.
+저장소 hospital.pgm을 trinary 변환한 데이터의 기대 해시는
+`bb191d2a9f6e924687cfa92bbd1d6d3805068efeabc2247bda8de0db3b20ac5c`이다.
+해시 불일치만으로 전역 코스트맵이라고 단정하지 않는다. 다른 지도 파일이나 복수 발행자도 확인한다.
+
+마1검증은 **보강 후 새 SHA**를 대상으로 한다. 0ac6659 초록을 새 head 검증으로 재사용하지 않는다.
+재랩은 작전 배정 뒤 시행하며, 같은 ROS 환경·도메인에서 다음 관측을 함께 남긴다.
+
+```bash
+ros2 param get /amr_1/speed_governor map_topic
+ros2 node info /amr_1/speed_governor
+ros2 topic info -v /amr_1/map
+ros2 topic info -v /amr_1/global_costmap/costmap
+```
+
+파라미터는 상대 이름일 수 있고 remap은 반영하지 않으므로 `node info`와 로그의 실제 토픽도 확인한다.
+`static_topic`이 위 둘과 다르면 그 토픽에도 `ros2 topic info -v`를 실행한다.
 
 ### 남은 후보를 가르는 기준
 

@@ -313,31 +313,50 @@ class StaticMapFilter:
         self._c, self._s = math.cos(transform[2]), math.sin(transform[2])
         self._direction = None if heading is None else (math.cos(heading), math.sin(heading))
         self.nearest_skipped = None
+        self.nearest_skipped_value = None
+        self.nearest_skipped_match = None
 
     def __call__(self, dx, dy):
         px, py = self.centre[0] + dx, self.centre[1] + dy
         x = self.transform[0] + self._c * px - self._s * py
         y = self.transform[1] + self._s * px + self._c * py
-        blocked = blocked_near(*self.grid, x, y)
-        if blocked and self._direction is not None:
+        match = blocking_cell_near(*self.grid, x, y)
+        if match is not None and self._direction is not None:
             along = dx * self._direction[0] + dy * self._direction[1]
             if self.nearest_skipped is None or along < self.nearest_skipped[0]:
                 self.nearest_skipped = (along, dx, dy, x, y)
-        return blocked
+                self.nearest_skipped_match = match
+                cells, width, height, resolution, ox, oy = self.grid
+                col, row = math.floor((x - ox) / resolution), math.floor((y - oy) / resolution)
+                self.nearest_skipped_value = (cells[row * width + col]
+                                              if 0 <= col < width and 0 <= row < height else None)
+        return match is not None
 
     def sample_text(self):
         """판정에 실제 쓴 가장 가까운 제외 칸. 없는 표본을 (0, 0)으로 오인하지 않게 한다."""
         if self.nearest_skipped is None:
             return 'skipped_cell=none skipped_map=none'
         along, dx, dy, x, y = self.nearest_skipped
+        col, row, value = self.nearest_skipped_match
+        own_value = 'outside' if self.nearest_skipped_value is None else str(self.nearest_skipped_value)
         return (f'skipped_cell=({dx:.3f},{dy:.3f}) skipped_map=({x:.3f},{y:.3f}) '
-                f'skipped_gap={max(0.0, along - BODY_HALF_LENGTH):.3f}')
+                f'skipped_gap={max(0.0, along - BODY_HALF_LENGTH):.3f} '
+                f'static_value={own_value} static_match=({col},{row},{value})')
 
 
 def blocked_near(grid_cells, width, height, resolution, origin_x, origin_y, x, y, tolerance=STATIC_TOLERANCE_M):
     """정적 지도(OccupancyGrid, 원점 회전 없음)에서 (x, y) 둘레 `tolerance` 안에 막힌 칸(≥ 65)이 있나.
 
     지도 밖은 False.
+    """
+    return blocking_cell_near(grid_cells, width, height, resolution, origin_x, origin_y, x, y, tolerance) is not None
+
+
+def blocking_cell_near(grid_cells, width, height, resolution, origin_x, origin_y, x, y,
+                       tolerance=STATIC_TOLERANCE_M):
+    """기존 탐색 순서의 첫 ≥65 칸 (column, row, value), 없으면 None. 판정 근거를 로그에 남긴다.
+
+    중심 칸이 0이어도 0.15 m 이웃 때문에 제외될 수 있다. 둘을 혼동하지 않도록 일치 칸도 보존한다.
     """
     r = int(math.ceil(tolerance / resolution))
     cx = int(math.floor((x - origin_x) / resolution))
@@ -347,8 +366,8 @@ def blocked_near(grid_cells, width, height, resolution, origin_x, origin_y, x, y
             continue
         for column in range(cx - r, cx + r + 1):
             if 0 <= column < width and grid_cells[row * width + column] >= 65:
-                return True
-    return False
+                return column, row, grid_cells[row * width + column]
+    return None
 
 
 def stop_rule_text(enabled, map_ready, heading, gap, stopped):

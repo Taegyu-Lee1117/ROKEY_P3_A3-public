@@ -457,3 +457,28 @@ def test_empty_static_map_keeps_a_cell_point_three_metres_ahead():
     gap, anything, skipped = G.forward_scan(local, w, h, r, 0.0, predicate)
     assert gap == pytest.approx(0.3) and anything == gap and skipped == 0
     assert G.StopRule().update(gap, 0.0) == 'stop'
+
+
+@pytest.mark.parametrize('value', [65, 99, 100])
+def test_dynamic_cell_in_filter_input_reproduces_exclusion_and_reports_value(value):
+    """작전 가설: 동적 셀이 섞인 입력이면 같은 local 관측도 제외된다. 현장 토픽 증거는 아니다."""
+    local, w, h, r = _grid_with([(0.8, 0.0)])
+    static = [value if cell == G.LETHAL else 0 for cell in local]
+    predicate = G.StaticMapFilter((static, w, h, r, -2.525, -2.525),
+                                 (0.0, 0.0), (0.0, 0.0, 0.0), 0.0)
+    gap, anything, skipped = G.forward_scan(local, w, h, r, 0.0, predicate)
+    assert gap is None and anything == pytest.approx(0.3) and skipped == 1
+    assert G.StopRule().update(gap, 0.0) is None
+    assert predicate.nearest_skipped_value == value
+    assert f'static_value={value}' in predicate.sample_text()
+    assert f'static_match=(66,50,{value})' in predicate.sample_text()
+
+
+def test_free_centre_and_occupied_neighbour_are_distinguished_in_diagnostic():
+    local, w, h, r = _grid_with([(0.8, 0.0)])
+    static, _, _, _ = _grid_with([(0.9, 0.0)])
+    predicate = G.StaticMapFilter((static, w, h, r, -2.525, -2.525),
+                                 (0.0, 0.0), (0.0, 0.0, 0.0), 0.0)
+    assert G.forward_scan(local, w, h, r, 0.0, predicate)[2] == 1
+    assert predicate.nearest_skipped_value == 0
+    assert 'static_value=0 static_match=(68,50,100)' in predicate.sample_text()

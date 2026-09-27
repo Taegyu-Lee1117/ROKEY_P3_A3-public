@@ -92,10 +92,14 @@ class SpeedGovernor(Node):
         self.create_subscription(Odometry, str(self.declare_parameter('odom_topic', 'odom').value), self._on_odom,
                                  QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT,
                                             durability=DurabilityPolicy.VOLATILE, history=HistoryPolicy.KEEP_LAST))
-        self.create_subscription(OccupancyGrid, str(self.declare_parameter('map_topic', 'map').value), self._on_map,
-                                 QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
-                                            durability=DurabilityPolicy.TRANSIENT_LOCAL,
-                                            history=HistoryPolicy.KEEP_LAST))
+        map_topic = str(self.declare_parameter('map_topic', 'map').value)
+        self._map_sub = self.create_subscription(
+            OccupancyGrid, map_topic, self._on_map,
+            QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                       durability=DurabilityPolicy.TRANSIENT_LOCAL, history=HistoryPolicy.KEEP_LAST))
+        # Subscription의 실제 이름은 namespace와 런타임 remap까지 반영한다.
+        self._map_topic = self._map_sub.topic_name
+        self.get_logger().info(f'governor static input topic={self._map_topic} parameter={map_topic}')
         self.get_logger().info(
             f'speed_governor 정지 규칙 {"켬" if self._stop_enabled else "끔"}: 진행 방향 앞 지도에 없는 장애물 '
             f'{self._rule.stop_m:g} m 안이면 {governor.STOP_PERCENT:g}%, {self._rule.resume_m:g} m·'
@@ -121,9 +125,12 @@ class SpeedGovernor(Node):
         p, q = info.origin.position, info.origin.orientation
         self.get_logger().info(
             f'speed_governor 정지 규칙: 정적 지도 {info.width}×{info.height} 받음 '
-            f'frame={msg.header.frame_id} res={info.resolution:.3f} '
+            f'topic={self._map_topic} frame={msg.header.frame_id} res={info.resolution:.3f} '
             f'origin=({p.x:.3f},{p.y:.3f}) quaternion=({q.x:g},{q.y:g},{q.z:g},{q.w:g}) '
             f'data_sha256={digest}')
+        self.get_logger().info(
+            f'governor static input topic={self._map_topic} '
+            + governor.describe_publishers(self.get_publishers_info_by_topic(self._map_topic)))
 
     def _static_filter(self, msg):
         """로봇 기준 (dx, dy) → 그 자리가 정적 지도에 막혀 있나. 지도·TF 가 없으면 None(규칙을 끈다)."""
@@ -170,7 +177,8 @@ class SpeedGovernor(Node):
         self.get_logger().info(
             f'governor ahead dist={dyn} any={any_text} static_skipped={skipped} heading={heading} '
             f'sim={now_s:.3f} stamp={stamp.sec + stamp.nanosec * 1e-9:.3f} '
-            f'{is_static.sample_text()} cost_frame={msg.header.frame_id} map_frame={map_frame} '
+            f'{is_static.sample_text()} static_topic={self._map_topic} '
+            f'cost_frame={msg.header.frame_id} map_frame={map_frame} '
             f'origin=({info.origin.position.x:.3f},{info.origin.position.y:.3f}) '
             f'cost_quaternion=({q.x:g},{q.y:g},{q.z:g},{q.w:g}) '
             f'size={info.width}x{info.height} res={info.resolution:.3f} '
