@@ -271,6 +271,7 @@ Deliver goal 거부 {request_id or "-"}: {reason}
     "speed_limit":     { "speed_limit_pct": 50.0, "stop_reason": null,
                          "wall": "2026-09-17T08:12:03.100Z", "age_wall_s": 0.31, "stale": false }
   },
+  "sim_running": { "value": true, "wall": "2026-09-17T08:12:03.200Z", "age_wall_s": 0.2, "stale": false },
   "stage": { "key": "deliver", "label": "배송", "index": 4, "phase": "moving", "refill_item_ids": [] },
   "robots": [
     { "robot_id": "amr_1", "x": 12.41, "y": 6.93, "yaw": 0.02, "frame": "map",
@@ -581,6 +582,20 @@ AMR 이 늘 수 있어 배열이고 `robot_id` 순이다. 아직 자세를 못 �
 
 - `tools/demo_v2.sh` 는 두 PC 모드(`P3_PEER` 있음)일 때만 웹에 `--roles`·`--peer` 를 넘긴다. `ros_env` 가 환경을 비운다(`env -i`). 그래서 환경 변수로는 전달되지 않는다.
 - `mode`(`"mock"`·`"ros"`)는 그대로다. 형을 바꾸면 화면이 깨진다. 그래서 새 필드로 뒀다.
+
+### 1.11 sim_running — Isaac 타임라인 Play/Stop
+
+`/p3/sim_running`(`std_msgs/Bool`)이다. 스테이지가 Play/Stop 이 바뀔 때 곧바로, 아니면 1 Hz 로 낸다. 끝날 때 `false` 를 한 번 낸다(시뮬통합 #759).
+
+| 값 | 화면 |
+|---|---|
+| `null` | 받은 적이 없다 |
+| `{value: true, stale: false}` | 실행 중 |
+| `{value: false, stale: false}` | 멈춤(Stop) |
+| `stale: true` | 3 s 넘게 안 왔다 — Isaac 이 없다. `value` 는 마지막으로 받은 값이다 |
+
+- latched 가 아니다. 죽은 프로세스의 `true` 가 남지 않게 하려는 것이다. 그래서 늦게 붙으면 최대 1 s 동안 `null` 이다.
+- `/clock` 이 멈추면 뜨는 `CLOCK_STOPPED` 알람(§4.1)과는 따로다. 이 필드는 타임라인 상태를 직접 본다.
 
 ### 1.8 카메라·스캔 실시간 — `--live-sensors` (기본 꺼짐)
 
@@ -933,6 +948,8 @@ GET /api/logs?level=warn&limit=100
 | `/p3/alerts` | `std_msgs/String`(JSON) | transient_local, depth 20. 도킹·지도 알림(§4.1). 계약 밖 토픽(시뮬통합 #757) |
 | `/evaluator/cabinet` | `CabinetObservation` | depth 50 (선택) |
 | `/isaac/fleet/poses` | `std_msgs/String`(JSON) | reliable, depth 1. 여벌 AMR·더미 자리 5 Hz(§1.6) |
+
+| `/p3/sim_running` | `std_msgs/Bool` | reliable, volatile, depth 1. 바뀔 때 + 1 Hz(§1.11, 시뮬통합 #759) |
 | `/m0609/shelf/inventory` | `std_msgs/String`(장면 v2 JSON) | transient_local, depth 1. 약 → 약통 종류만 읽는다(§6.1 `refill_targets`) |
 | `/m0609/hand_camera/tag_reads` | `TagRead` | reliable, depth 10. 약통(`KIND_CONTAINER`) 판독만 쓴다(§6.1 `container_read`) |
 | `/tf`, `/tf_static` | TF — `map → amr_1/base_link` 조회(5 Hz) | `--map-file` 을 줄 때만 (§1.6) |
