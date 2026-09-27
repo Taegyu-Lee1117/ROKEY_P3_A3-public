@@ -36,6 +36,10 @@ import time
 from pathlib import Path
 
 PROTOCOL_ID = "hospital-full-acceptance-v1"
+#: v2(9/27, 재범 승인, #576 5851279552)는 purpose 4(c) boot_check 를 phase E(다중 PC)로 확장한 것뿐,
+#: metrics·attempt 구조는 v1 과 같아 같은 규칙을 쓴다(experiments/protocols/hospital-full-acceptance-v2.json).
+PROTOCOL_ID_V2 = "hospital-full-acceptance-v2"
+PROTOCOL_IDS = (PROTOCOL_ID, PROTOCOL_ID_V2)
 TARGET_FPS = 30.0
 POUCH_END_LIMIT_S = 60.0
 SETTLE_LIMIT_M = 0.005
