@@ -839,6 +839,11 @@ GET /api/events?epoch=3&since=1000&limit=200
 | `REFILL_FAILED` | `error` | 열린 `REFILL_REQUESTED` 가 **`--refill-timeout` sim s**(기본 120) 안에 닫히지 않음. 각 `REFILL_DONE` 은 가장 이른 열린 요청만 닫는다 | `보충 실패 — 120 s 내 REFILL_DONE 없음` |
 | `STATUS_STALE` | `warn` | `signals` 중 `age_wall_s > 1.0` (§1.1) | `상태 끊김 — m0609_at_home (82.4 s)` |
 | `CLOCK_STOPPED` | `error` | `/clock` `age_wall_s > 2.0` | `/clock 멈춤 (3.1 s)` |
+| `DOCK_RETRY` | `warn` | `/p3/alerts` 의 `DOCK_RETRY`(복귀 실패 뒤 재시도). **받은 뒤 60 wall s** 동안. `order_id` 자리에 로봇 | `도킹 재시도 — amr_1: 1/3 NOT_ARRIVED, 10 s 뒤 재시도` |
+| `DOCK_GIVEUP` | `error` | `/p3/alerts` 의 `DOCK_GIVEUP`. 다음 `RESET_BEGIN` 까지(최대 600 wall s) | `도킹 포기 — amr_1: …` |
+| `MAP_GUARD_INTERVENE` | `warn` | `/p3/alerts` 의 `MAP_GUARD_INTERVENE`(지도 가드가 직접 전이). 60 wall s | `지도 개입 — amr_1: …` |
+| `MAP_GUARD_GIVEUP` | `error` | `/p3/alerts` 의 `MAP_GUARD_GIVEUP`. 다음 리셋까지(최대 600 wall s) | `지도 미수신 — amr_1: …` |
+| `OBSTACLE_STOP` | `warn` | `signals.speed_limit.stop_reason` 이 **5 wall s** 넘게 이어짐(§1.9). 신호가 끊기면(stale) 내리지 않는다 | `AMR 정지 — 앞 장애물 (6.2 s)` |
 | `RESET_IN_PROGRESS` | `info` | `RESET_BEGIN` 뒤 `RESET_DONE` 전 | `리셋 중 (epoch 4)` |
 | `RESET_STUCK` | `error` | `RESET_BEGIN` 뒤 **`--reset-timeout` wall s**(기본 35) 이 지나도 `RESET_DONE` 이 없음 | `리셋이 41 s 째 안 끝났다 (epoch 4)` |
 
@@ -925,6 +930,7 @@ GET /api/logs?level=warn&limit=100
 | `/amr_1/speed_limit` | `nav2_msgs/SpeedLimit` | transient_local, depth 1 (감속기가 1 Hz 로 다시 낸다). `nav2_msgs` 가 없는 PC 에서는 구독하지 않는다(§1.9) |
 | `/amr_1/gripper/holding` | `std_msgs/Bool` | heartbeat |
 | `/m0609/arm/at_home` | `std_msgs/Bool` | heartbeat |
+| `/p3/alerts` | `std_msgs/String`(JSON) | transient_local, depth 20. 도킹·지도 알림(§4.1). 계약 밖 토픽(시뮬통합 #757) |
 | `/evaluator/cabinet` | `CabinetObservation` | depth 50 (선택) |
 | `/isaac/fleet/poses` | `std_msgs/String`(JSON) | reliable, depth 1. 여벌 AMR·더미 자리 5 Hz(§1.6) |
 | `/m0609/shelf/inventory` | `std_msgs/String`(장면 v2 JSON) | transient_local, depth 1. 약 → 약통 종류만 읽는다(§6.1 `refill_targets`) |

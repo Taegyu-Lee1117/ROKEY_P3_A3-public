@@ -15,6 +15,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.alarms import (
+    P3_ALERTS,
+    parse_p3_alert,
     CLOCK_STALE_WALL_S,
     DISPENSER_STALE_WALL_S,
     RESET_SETTLE_WALL_S,
@@ -103,6 +105,8 @@ class WorldState:
         self.robots: dict[str, dict[str, Any]] = {}
         self.clock_sim_s: float | None = None
         self.clock_wall: datetime | None = None
+        # `/p3/alerts`(도킹·지도 알림). 받은 wall 을 붙여 둔다. 리셋(RESET_BEGIN)이 "포기" 를 지운다.
+        self.p3_alerts: list[dict[str, Any]] = []
         # 감속기 속도 제한(`/<robot>/speed_limit`). 받은 적이 없으면 None — snapshot 에 키가 없다.
         self.speed_limit: dict[str, Any] | None = None
         # 여벌 AMR·더미 자리(`/isaac/fleet/poses`). {"stamp", "wall", "poses"}. 받은 적이 없으면 None.
@@ -165,6 +169,8 @@ class WorldState:
             self.trip_open = False
             self.reset_begin_wall = wall
             self.reset_done_wall = None
+            # 도킹·지도 "포기" 는 그 세대의 일이다. 재시도·개입은 시간으로 저절로 사라진다.
+            self.p3_alerts = [a for a in self.p3_alerts if not a["kind"].endswith("_GIVEUP")]
             self.container_read = None
         elif name == "RESET_DONE":
             self.reset_done_wall = wall
@@ -221,8 +227,38 @@ class WorldState:
         self.cabinet = {"order_id": order_id, "cabinet_id": cabinet_id,
                         "present": present, "wall": wall}
 
+    def note_p3_alert(self, text: str, wall: datetime) -> None:
+        """`/p3/alerts` 한 줄. 모르는 kind·깨진 JSON 은 버린다. 같은 (kind, robot) 은 새 것이 옛 것을 덮는다."""
+        alert = parse_p3_alert(text)
+        if alert is None:
+            return
+        self.p3_alerts = [a for a in self.p3_alerts
+                          if (a["kind"], a["robot"]) != (alert["kind"], alert["robot"])][-49:]
+        self.p3_alerts.append({**alert, "wall": wall})
+
+    def active_p3_alerts(self, now: datetime) -> list[dict[str, Any]]:
+        """지금 살아 있는 알림. 나이는 **받은 시각**으로 잰다 — 알림의 wall 은 보낸 PC 의 시계라 두 PC 에서 어긋난다."""
+        return [a for a in self.p3_alerts if (self._age(a["wall"], now) or 0.0) <= P3_ALERTS[a["kind"]][2]]
+
     def note_speed_limit(self, limit: dict[str, Any], wall: datetime) -> None:
-        self.speed_limit = {**limit, "wall": wall}
+        # 정지가 시작된 wall 시각. 정지가 이어지는 동안(1 Hz 재발행) 그대로 두고, 풀리면 지운다.
+        prev = self.speed_limit
+        if not limit.get("stop_reason"):
+            since = None
+        elif prev is not None and prev.get("stop_reason") and prev.get("stop_since") is not None:
+            since = prev["stop_since"]
+        else:
+            since = wall
+        self.speed_limit = {**limit, "wall": wall, "stop_since": since}
+
+    def obstacle_stop_age(self, now: datetime) -> float | None:
+        """감속기 정지가 이어진 wall 초. 정지가 아니거나 신호가 끊겼으면(stale) None — 모르는 채로 알리지 않는다."""
+        limit = self.speed_limit
+        if limit is None or limit.get("stop_since") is None:
+            return None
+        if (self._age(limit["wall"], now) or 0.0) > SPEED_LIMIT_STALE_WALL_S:
+            return None
+        return self._age(limit["stop_since"], now)
 
     def speed_limit_view(self, now: datetime) -> dict[str, Any] | None:
         """snapshot.signals.speed_limit. 1 Hz 재발행이라 신선도 기준은 `SPEED_LIMIT_STALE_WALL_S` 다."""
@@ -630,5 +666,7 @@ class WorldState:
                 reset_age_wall_s=(self._age(self.reset_begin_wall, now)
                                   if self._reset_in_progress() else None),
                 reset_timeout_wall_s=self.reset_timeout_wall_s,
+                obstacle_stop_age_wall_s=self.obstacle_stop_age(now),
+                p3_alerts=self.active_p3_alerts(now),
             ),
         }
