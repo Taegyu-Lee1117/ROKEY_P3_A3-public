@@ -87,6 +87,11 @@ def generate_launch_description():
         nav2_node('nav2_amcl', 'amcl', 'amcl', condition=IfCondition(with_amcl)),
         lifecycle_manager('lifecycle_manager_localization', LOCALIZATION_NODES, condition=IfCondition(with_amcl)),
         lifecycle_manager('lifecycle_manager_localization', MAP_ONLY_NODES, condition=UnlessCondition(with_amcl)),
+        # map_server 활성화 감시(회차133: configure 응답이 DDS 에서 사라져 관리자가 멈추고 지도가 한 번도 안 나왔다).
+        # 20 s 안에 active 가 아니면 map_server 에 직접 configure/activate 를 보낸다. 정상이면 한 줄만 남긴다.
+        Node(package='rokey_p3_navigation', executable='map_activation_guard', name='map_activation_guard',
+             output='screen', parameters=[{'target': 'map_server'}],
+             arguments=['--ros-args', '--log-level', log_level]),
         nav2_node('nav2_controller', 'controller_server', 'controller_server'),
         # 속도 제한(재범 9/23: 넓은 복도에서 빠르게, 가까운 데서만 0.5). controller_server 와 **같은
         # 네임스페이스**여야 `local_costmap/costmap` 과 `speed_limit` 이 맞는다. Nav2 lifecycle 이
