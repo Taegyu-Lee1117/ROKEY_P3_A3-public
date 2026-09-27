@@ -420,6 +420,10 @@ def build_parser():
                         help="with --amr --amr-combined, add an RTX 2D lidar between the base panels and publish "
                              "/amr_1/scan (LaserScan, frame amr_1/lidar_link) for AMCL and the Nav2 costmaps. "
                              "Off by default (the waypoints backend does not need it)")
+    parser.add_argument("--lidar-debug", action="store_true",
+                        help="draw the amr_1 lidar scan points in the viewport (filming, 재범 9/25: show that "
+                             "pedestrians and dummies show up in the scan). Needs --amr-lidar. Costs one more render "
+                             "product; off by default")
     parser.add_argument("--amr-lidar-mount", type=float, nargs=3, default=None, metavar=("X", "Y", "Z"),
                         help="lidar position in the combined base_link frame (default amr_base.LIDAR_MOUNT_LOCAL)")
     parser.add_argument("--base-rigid-off", nargs="*", default=[], metavar="PATH",
@@ -594,6 +598,8 @@ DECOR_ATLAS = Path(__file__).resolve().parents[1] / "assets" / "decor" / "labels
 CHARGING_ATLAS = DECOR_ATLAS.with_name("charging.json")
 #: M0609 셀 바닥 글자 아틀라스(재범 9/25). 데코와 같이 켜고 끈다.
 WORKCELL_LABELS = DECOR_ATLAS.with_name("workcell_labels.json")
+#: 병원 벽 표지판 아틀라스(재범 9/25 "조제실·병원·병동 데코"). 데코와 같이 켜고 끈다.
+SIGNS_ATLAS = DECOR_ATLAS.with_name("signs.json")
 
 
 def decor_routes_path(zones_file):
@@ -614,6 +620,13 @@ def build_hospital_decor(stage, args, layout, log):
     atlas = json.loads(DECOR_ATLAS.read_text(encoding="utf-8"))
     decor = hospital_decor.plan(routes, layout["zones"], hospital_nav.load_map(),
                                 hospital_nav.BODY_LENGTH, hospital_nav.BODY_WIDTH, atlas["uv"])
+    # 벽 표지판·문 앞 매트(재범 9/25). 매트는 정차 칸·글자·범례와 겹치지 않게 잡고(유도선은 매트 위로 그려진다),
+    # 새 메시 없이 바닥 색 띠 메시에 합친다(최적화 예산). 표지판은 메시 하나.
+    from p3sim import hospital_signage
+
+    signage = hospital_signage.plan(hospital_nav.load_map(), hospital_nav.load_anchors(HOSPITAL_ANCHORS),
+                                    hospital_nav.STATION_B_TABLE, hospital_signage.decor_faces(decor))
+    decor["strips"] = hospital_signage.mat_strips(signage) + decor["strips"]
     built = hospital_decor.build(stage, f"{STAGE_ROOT}/HospitalDecor", decor,
                                  DECOR_ATLAS.with_name(atlas["image"]), log)
     # 테이블 윗면 색(재범 9/25): B 파랑·C 초록·D 노랑. 시각 재질만. 앵커·hospital_nav 의 prim 경로는 씬 파일 기준
@@ -623,6 +636,9 @@ def build_hospital_decor(stage, args, layout, log):
                                        [t["prim"] for t in hospital_nav.room_tables().values()])
     tints = [(base_scene.scene_prim_path(prim), color) for prim, color in tints]
     hospital_decor.build_table_tints(stage, f"{STAGE_ROOT}/HospitalDecor", tints, log)
+    signs_atlas = json.loads(SIGNS_ATLAS.read_text(encoding="utf-8"))
+    hospital_signage.build(stage, f"{STAGE_ROOT}/HospitalDecor/Signage", signage, signs_atlas["uv"],
+                           SIGNS_ATLAS.with_name(signs_atlas["image"]), log)
     charging_atlas = json.loads(CHARGING_ATLAS.read_text(encoding="utf-8"))
     items, skipped = hospital_decor.charging_plan(layout["zones"], charging_atlas["uv"],
                                                   hospital_nav.load_anchors(HOSPITAL_ANCHORS)["outlets"],
@@ -879,6 +895,8 @@ def validate(args):
     if getattr(args, "amr_hand_camera", False) and not (args.amr and args.amr_combined):
         problems.append("--amr-hand-camera needs --amr --amr-combined <ridgeback_ur5.usd> (the pedestal UR5 has "
                         "its own camera)")
+    if getattr(args, "lidar_debug", False) and not getattr(args, "amr_lidar", False):
+        problems.append("--lidar-debug 는 --amr-lidar 와 같이 준다(그릴 스캔이 있어야 한다)")
     if getattr(args, "amr_lidar", False) and not (args.amr and args.amr_combined):
         problems.append("--amr-lidar needs --amr --amr-combined <ridgeback_ur5.usd> (the lidar sits on the "
                         "combined base)")
@@ -1125,7 +1143,8 @@ def run(args):
             ros = JsonBridge(
                 extra_publish=((bridge.BELT_OBSERVATION,) if args.belt_observation else ())
                 + ((bridge.GRIPPER_STATE,) if args.gripper_command_seq else ())
-                + ((bridge.POUCHES, bridge.TAG_READS, bridge.CABINET) if args.sim_sensors else ()),
+                + ((bridge.POUCHES, bridge.TAG_READS, bridge.CABINET) if args.sim_sensors else ())
+                + ((bridge.FLEET_POSES,) if fleet_poses_wanted(args) else ()),
                 extra_subscribe=(bridge.GRIPPER_COMMAND_SEQ,) if args.gripper_command_seq else ())
 
         from isaacsim.core.api import World
@@ -1321,6 +1340,11 @@ def run(args):
                                                           log=log)
                     except Exception as error:
                         log(f"WARN amr lidar disabled reason={type(error).__name__}: {error}")
+                    if args.lidar_debug and amr_lidar_path:
+                        try:  # 촬영용 그림이다 — 못 그려도 라이다·회차는 그대로다
+                            amrlib.add_lidar_debug_draw(amr_lidar_path, log=log)
+                        except Exception as error:
+                            log(f"WARN amr lidar debug draw disabled reason={type(error).__name__}: {error}")
                 amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log, articulation_path=art_path)
                 if args.amr_combined:
                     # 합본 팔의 흡착. 받침대 셀이 없으므로 `/amr_1/gripper/*` 의 작성자·수신자가 여기다.
@@ -1650,16 +1674,28 @@ def run(args):
                     link = next((p for p in Usd.PrimRange(root) if p.GetName() == "base_link"), None) \
                         if root.IsValid() else None
                     if link is not None:
-                        extras.append(SingleXFormPrim(prim_path=str(link.GetPath()), name=f"traffic_real_{index}"))
+                        extras.append((f"amr_{index}",
+                                       SingleXFormPrim(prim_path=str(link.GetPath()), name=f"traffic_real_{index}")))
                 traffic_state["extras"] = extras
             real = []
             if amr is not None:
                 base = amr.base_world_pose()
                 real.append(None if base is None else base[:2])
-            for prim in traffic_state["extras"]:
+            for _who, prim in traffic_state["extras"]:
                 position, _quat = prim.get_world_pose()
                 real.append((float(position[0]), float(position[1])))
             return real
+
+        def fleet_poses_payload():
+            """관제 웹용 여벌 AMR·더미 자리. 여벌은 base_link 월드 자세를 그대로 읽는다(밀려도 따라간다)."""
+            real_amr_xys()                    # 여벌 프림 목록을 한 번 채운다
+            spares = []
+            for who, prim in traffic_state["extras"]:
+                position, quat = prim.get_world_pose()          # quat 는 (w, x, y, z)
+                w, qx, qy, qz = (float(v) for v in quat)
+                spares.append((who, float(position[0]), float(position[1]),
+                               math.atan2(2.0 * (w * qz + qx * qy), 1.0 - 2.0 * (qy * qy + qz * qz))))
+            return bridge.fleet_pose_items(spares, traffic.poses() if traffic is not None else ())
 
         def traffic_tick(now_s):
             """가짜 AMR 을 한 틱 옮긴다."""
@@ -1698,6 +1734,15 @@ def run(args):
 
                     viewport = get_active_viewport()
                     cam = UsdGeom.Camera(stage.GetPrimAtPath("/OmniverseKit_Persp"))
+                    focal = views.HOSPITAL_VIEW_FOCAL_MM.get(name) if hospital_viewport else None
+                    if focal is not None:
+                        # 이 뷰만 화각을 넓힌다(m0609_overhead, 재범 9/27). 프림은 그대로 Perspective 다.
+                        # Kit 의 Perspective 값은 **세션 레이어**에 있다. 편집 대상(루트)에 쓰면 더 약한 의견이라
+                        # 가려진다 — 8eee260 뷰 랩에서 Set 뒤 읽은 focal 이 18.1476 그대로였다(#240 5854639597).
+                        from pxr import Usd
+
+                        with Usd.EditContext(stage, stage.GetSessionLayer()):
+                            cam.GetFocalLengthAttr().Set(float(focal))
                     if args.workcell_layout and not hospital_viewport:
                         from pxr import Gf
                         cam = UsdGeom.Camera.Define(stage, HOSPITAL_CAMERA_PRIM)
@@ -3151,6 +3196,9 @@ def run(args):
         sim_started = sim_now()
         next_tick = started
         next_belt = started
+        next_fleet = started
+        fleet_state = {"on": ros is not None and fleet_poses_wanted(args)}
+        running = {"last": None, "next": started}
         next_arm_states = started
         next_ur5_states = started
         next_amr_states = started
@@ -3453,6 +3501,25 @@ def run(args):
                     **obslib.gripper_fields(state["epoch"], physics_steps.seq, gripper_gate.last_applied,
                                             cell.holding())))
                 next_gripper = common.next_publish_time(next_gripper, now, 10.0)
+            if fleet_state["on"] and now >= next_fleet:
+                # 관제 웹 전체 보기(재범 v1.0). 소품 자리라 한 번 실패하면 끄고 회차는 계속 간다.
+                try:
+                    ros.publish(bridge.FLEET_POSES, bridge.encode(
+                        bridge.FLEET_POSES, stamp=bridge.stamp(sim_now()), frame_id="map",
+                        poses=fleet_poses_payload()))
+                except Exception as error:
+                    log(f"WARN fleet poses disabled reason={type(error).__name__}: {error}")
+                    fleet_state["on"] = False
+                next_fleet = common.next_publish_time(next_fleet, now, bridge.FLEET_POSES_HZ)
+            if ros is not None:
+                playing = bool(world.is_playing())
+                if playing != running["last"] or now >= running["next"]:
+                    # 관제 웹 Play/Stop(재범 v1.0). 바뀌면 곧바로, 아니면 1 Hz.
+                    ros.publish_running(playing)
+                    if playing != running["last"]:
+                        log(f"sim_running {str(playing).lower()} sim_time={sim_now():.3f}")
+                    running["last"] = playing
+                    running["next"] = common.next_publish_time(running["next"], now, bridge.SIM_RUNNING_HZ)
             if ros is not None and now >= next_belt:
                 st = model.state()
                 ros.publish(bridge.BELT, bridge.encode(bridge.BELT, stamp=bridge.stamp(sim_now()), epoch=state["epoch"],
@@ -3497,6 +3564,10 @@ def run(args):
     finally:
         if ros is not None:
             try:
+                ros.publish_running(False)      # 관제 웹: 끝났다(다음 1 Hz 가 안 오는 것보다 빠르다)
+            except Exception as exc:  # shutdown must continue
+                refill.write_line(f"[pharmacy_stage] sim_running false not sent {exc}", sys.stderr)
+            try:
                 ros.node.destroy_node()
                 for extra in (ur5_ros, arm_ros):
                     if extra is not None:
@@ -3536,6 +3607,12 @@ class JsonBridge:
                             else DurabilityPolicy.VOLATILE),
                 history=HistoryPolicy.KEEP_LAST, depth=depth)
 
+        from std_msgs.msg import Bool
+
+        self._bool = Bool
+        self._running_pub = self.node.create_publisher(Bool, bridge.SIM_RUNNING, QoSProfile(
+            reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE,
+            history=HistoryPolicy.KEEP_LAST, depth=1))
         self._publishers = {topic: self.node.create_publisher(String, topic, profile(topic))
                             for topic in (bridge.DISPENSE_RESPONSE, bridge.RESET_RESPONSE, bridge.BELT, bridge.EVENTS,
                                           *extra_publish)}
@@ -3558,10 +3635,21 @@ class JsonBridge:
         msg.data = text
         self._publishers[topic].publish(msg)
 
+    def publish_running(self, playing):
+        msg = self._bool()
+        msg.data = bool(playing)
+        self._running_pub.publish(msg)
+
     def close(self):
         self.node.destroy_node()
         if self._rclpy.ok():
             self._rclpy.shutdown()
+
+
+def fleet_poses_wanted(args):
+    """`/isaac/fleet/poses` 를 내나: 여벌 AMR(`--amr-count` > 1)이나 더미(`--traffic-dummies`)가 있을 때."""
+    return bool(getattr(args, "amr", False) and getattr(args, "amr_combined", None)
+                and (getattr(args, "amr_count", 1) > 1 or getattr(args, "traffic_dummies", 0)))
 
 
 def main(argv=None):

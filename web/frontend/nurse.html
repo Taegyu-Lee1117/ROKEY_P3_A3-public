@@ -15,6 +15,7 @@
   </div>
   <nav class="n-nav" id="nav"></nav>
   <div class="n-spacer"></div>
+  <span class="n-sim" id="sim-state" hidden></span>
   <span class="n-conn" id="conn"><span class="n-conn-dot"></span><span id="conn-text">연결 중…</span></span>
   <button class="n-btn n-btn-primary" id="btn-request" type="button" hidden>약 배송 요청</button>
 </header>
@@ -35,7 +36,10 @@
 
   <section class="n-card n-map" id="map-card" aria-labelledby="map-title" hidden>
     <h2 id="map-title">병원 지도 <span class="n-sub" id="map-meta"></span></h2>
-    <div class="fmap" id="map"></div>
+    <div class="fmap-wrap">
+      <div class="fmap" id="map"></div>
+      <div class="cam-pip" id="cam-pip"></div>
+    </div>
   </section>
 
   <section class="n-card n-patients" aria-labelledby="patients-title">

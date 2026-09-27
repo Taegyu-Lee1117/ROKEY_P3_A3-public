@@ -84,14 +84,27 @@ HOSPITAL_VIEWS = {
     # 들어오며 눈 아래(0.3 m 둘레)가 지도상 빈 칸인 가장 가까운 자리다(비전 9/23, 오프라인 계산).
     "m0609_shelf": ((-3.81, 9.59, 2.2), (-3.3, 11.0, 0.8)),  # 홈의 M0609 + 가까운 선반 셋(68–70) + 선반 앞 작업점
     "m0609_dispenser": ((-7.08, 10.08, 2.2), (-7.72, 10.85, 0.8)),  # 넣는 자리의 M0609 + 원통 투입구·모듈 구멍
+    # 조제실 전체 공중 뷰(재범 요청 9/25, 작전 카드 ①): 레일 전 구간(x −9.0..2.4)·선반 9개·조제기·벨트 시작
+    # (−9.82, 10.9)이 한 프레임. 재범 9/27 선택 "전 구간, 모서리 대각": 높이 3 m·55° 로 내려다보며 12 m 를 담는
+    # 것은 방 깊이(남벽 y 6.2 ~ 선반 11.4)로 안 된다. 동쪽 앞 모서리(동벽 x 3.0·남벽 y 6.2 안쪽 0.3 m)에서 약 22° 로
+    # 비스듬히 본다. 방 안에서는 기본 60° 로 서쪽 끝이 8 % 모자라 이 뷰만 초점거리를 `HOSPITAL_VIEW_FOCAL_MM` 으로
+    # 넓힌다. 천장 높이·조명은 지도에 없다 — 마클 정지 캡처가 본다.
+    # 16d170e 캡처(#240 5854871191): 15.5 mm·목표 (−1.0, 11.2, 0.6) 에서 동쪽 끝 선반 틀 위(x 2.52, z 2.01)가
+    # 화면 오른쪽 위로 나갔다(계산 1.09–1.12). 시험 대상이 선반 **칸**뿐이고 틀 끝을 안 봤다. 틀 모서리까지 넣어
+    # 목표를 (−0.5, 11.0, 0.9), 초점을 14.0 mm(약 74°)로 다시 골랐다.
+    "m0609_overhead": ((2.7, 6.8, 3.0), (-0.5, 11.0, 0.9)),
 }
+#: 기본(18.147 mm, 60°)과 다른 초점거리(mm)를 쓰는 병원 뷰. Perspective 프림은 그대로 두고 초점거리만 바꾼다.
+HOSPITAL_VIEW_FOCAL_MM = {"m0609_overhead": 14.0}
+#: Kit Perspective 의 가로 조리개(mm). `HORIZONTAL_FOV_DEG` 는 이 값과 18.147 mm 에서 나온다.
+HORIZONTAL_APERTURE_MM = 20.955
 HOSPITAL_VIEW_NAMES = tuple(HOSPITAL_VIEWS)
 #: 조제실(워크셀) 안에 서는 카메라. **지도 검사에서 뺀다** — `maps/hospital.yaml` 은 원본 병원 씬을
 #: z 0.10-1.80 으로 눌러 만든 것이라, 우리가 그 자리에 세운 선반·조제기·레일을 모르고 원래 방 벽만 안다.
 #: 그 지도로 "눈이 빈 칸인가·시선이 막혔나" 를 물으면 답이 틀린다(선반 앞 (-0.40, 11.44)이 막힘으로 나온다).
 #: 이 둘은 프레임 검사만 하고, 실제로 보이는지는 마클2 정지 캡처가 본다. 복도 뷰(`CORRIDOR_VIEW_NAMES`)를
 #: 방 불변식에서 빼는 것과 같은 이유다.
-HOSPITAL_PHARMACY_VIEW_NAMES = ("m0609_shelf", "m0609_dispenser")
+HOSPITAL_PHARMACY_VIEW_NAMES = ("m0609_shelf", "m0609_dispenser", "m0609_overhead")
 
 #: 합본 AMR 을 따라가는 카메라(발표 #611 4절, 작전 9/23: 뒤 2.5 m, 위 1.6 m, 진행 방향).
 #: **정해진 자세가 없어 `HOSPITAL_VIEWS` 에 넣지 않는다** — 매 틱 차체 자세에서 계산한다.
@@ -128,6 +141,14 @@ def hospital_view(name):
     return HOSPITAL_VIEWS[name]
 
 
+def hospital_view_fov_deg(name):
+    """병원 뷰의 가로 화각(도). `HOSPITAL_VIEW_FOCAL_MM` 에 없으면 기본 60°."""
+    focal = HOSPITAL_VIEW_FOCAL_MM.get(name)
+    if focal is None:
+        return HORIZONTAL_FOV_DEG
+    return math.degrees(2.0 * math.atan(HORIZONTAL_APERTURE_MM / 2.0 / focal))
+
+
 def frame_coords(eye, target, point):
     """(forward distance, horizontal tan, vertical tan) of `point` seen from `eye` looking at `target`, z up."""
     fwd = [t - e for t, e in zip(target, eye, strict=True)]
@@ -146,11 +167,11 @@ def frame_coords(eye, target, point):
             sum(a * b for a, b in zip(rel, up, strict=True)) / depth)
 
 
-def in_frame(eye, target, point, margin=0.95, aspect=ASPECT):
-    """True when `point` falls inside the default camera's frame at image aspect width/height (margin < 1 keeps it
-    off the edge)."""
+def in_frame(eye, target, point, margin=0.95, aspect=ASPECT, fov_deg=HORIZONTAL_FOV_DEG):
+    """True when `point` falls inside the camera's frame (horizontal `fov_deg`, default Kit's 60) at image aspect
+    width/height (margin < 1 keeps it off the edge)."""
     depth, h, v = frame_coords(eye, target, point)
-    half_h = math.tan(math.radians(HORIZONTAL_FOV_DEG / 2.0)) * margin
+    half_h = math.tan(math.radians(fov_deg / 2.0)) * margin
     return depth > 0.0 and abs(h) <= half_h and abs(v) <= half_h / aspect
 
 

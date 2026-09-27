@@ -29,6 +29,7 @@
   --map-bed: #1d5fd1; --map-dock: #6b778c; --map-load: #9a5b00;
   --map-robot: #1a7f45; --map-stale: #8d99ab; --map-target: #c4291c;
   --map-text: #18212c; --map-halo: #ffffff;
+  --map-scan: #d63355;
 
   --n-radius: 12px;
   --n-base: 16px;
@@ -61,6 +62,7 @@
   --map-bed: #6aa8ff; --map-dock: #8d99ab; --map-load: #e8b04d;
   --map-robot: #4cc27a; --map-stale: #8d99ab; --map-target: #ff7a6e;
   --map-text: #e6ebf2; --map-halo: #0f141b;
+  --map-scan: #ff6b86;
   color-scheme: dark;
 }
 
@@ -103,6 +105,7 @@ body.nurse {
   outline: 3px solid var(--n-accent); outline-offset: 2px;
 }
 
+.n-sim { font-size: .85rem; font-weight: 800; padding: 3px 10px; border-radius: 999px; color: #fff; background: var(--n-warn); white-space: nowrap; }
 .n-conn { display: inline-flex; align-items: center; gap: 7px; font-size: .9rem; font-weight: 600; color: var(--n-dim); white-space: nowrap; }
 .n-conn-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--n-faint); }
 .n-conn.is-ok .n-conn-dot { background: var(--n-ok); }
@@ -418,6 +421,7 @@ body.is-film .n-alert { padding: 6px 10px; }
 body.is-film .n-alert-act { display: none; }
 body.is-film .n-alert-tech { display: none; }
 body.is-film .n-map { display: flex; flex-direction: column; min-height: 0; }
+body.is-film .fmap-wrap { flex: 1; min-height: 0; display: flex; }
 body.is-film .fmap { flex: 1; min-height: 0; height: auto; }
 body.is-film .n-patients .n-sub { display: none; }
 
@@ -442,6 +446,13 @@ body.is-film .n-patients .n-sub { display: none; }
 .f-dest { font-family: var(--n-mono); font-weight: 800; font-size: 1.25rem; }
 .f-who { color: var(--n-dim); }
 .f-chip { font-size: .95rem; font-weight: 800; padding: 4px 12px; border-radius: 999px; }
+.f-chip.is-speed-slow { color: var(--n-warn); background: var(--n-warn-bg); border: 2px solid var(--n-warn); }
+.f-chip.is-speed-stop { color: #fff; background: var(--n-bad); }
+.f-chip.is-speed-stale { color: var(--n-idle); background: var(--n-idle-bg); }
+.fmap-speed { font-weight: 800; margin-left: 8px; }
+.fmap-speed.is-slow { color: var(--n-warn); }
+.fmap-speed.is-stop { color: var(--n-bad); }
+.fmap-speed.is-stale { color: var(--n-idle); }
 .f-chip.is-refill { color: var(--n-accent-fg); background: var(--n-warn); }
 .f-phase { margin-top: 6px; font-size: .85rem; color: var(--n-dim); }
 
@@ -459,3 +470,25 @@ body.is-film .n-patients .n-sub { display: none; }
 .f-q-who { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .f-q-bed { font-family: var(--n-mono); color: var(--n-dim); }
 .f-queue .n-tag { font-size: .8rem; }
+
+/* ---------- 촬영 화면 카메라 창(평면도 오른쪽 위, --live-sensors) ---------- */
+/* 지도 위에 겹치지 않고 옆에 둔다 — 병원 지도는 오른쪽 위·아래가 병실(목적지)이라 겹치면 목적지 고리를 가린다.
+   카메라가 열리면 지도 칸이 그만큼 좁아지고, 평면도는 폭에 맞춰 다시 그린다. */
+/* 지도 칸은 늘 감싸개 높이로 늘인다(stretch) — 가운데 맞춤이면 지도 높이가 제 그림에서 나와, 카메라를 닫아도
+   다시 커지지 않았다(그림이 칸을, 칸이 그림을 정하는 되먹임). 카메라만 가운데에 둔다. */
+.fmap-wrap { position: relative; display: flex; gap: 8px; align-items: stretch; }
+.fmap-wrap .fmap { flex: 1; min-width: 0; }
+.cam-pip { flex: 0 0 340px; align-self: center; }
+.cam-pip:empty { display: none; }
+.cam-pip .cam { margin: 0; background: var(--n-card); border: 2px solid var(--n-accent); border-radius: 10px; padding: 4px; box-shadow: 0 4px 16px rgb(0 0 0 / .18); }
+.cam-pip .cam-frame { position: relative; aspect-ratio: 16 / 10; background: #0b0f14; border-radius: 6px; overflow: hidden; }
+.cam-pip .cam-img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.cam-pip .cam-img:not([src]), .cam-pip .cam-img[src=""] { visibility: hidden; }
+.cam-pip .cam-over { position: absolute; left: 6px; top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+.cam-pip .cam-tag { font-family: var(--n-mono); font-size: .75rem; font-weight: 800; padding: 2px 8px; border-radius: 6px; color: #fff; background: rgb(11 18 32 / .78); }
+.cam-pip .cam-tag.is-ok { background: var(--n-ok); }
+.cam-pip .cam-tag.is-bad { background: var(--n-bad); }
+.cam-pip .cam-msg { position: absolute; inset: auto 6px 6px 6px; font-size: .75rem; color: #fff; background: rgb(11 18 32 / .78); padding: 3px 6px; border-radius: 6px; }
+.cam-pip .cam-msg[hidden] { display: none; }
+.cam-pip .cam-cap { display: flex; justify-content: space-between; gap: 8px; margin-top: 3px; font-size: .8rem; font-weight: 700; }
+.cam-pip .cam-meta { font-family: var(--n-mono); font-weight: 500; color: var(--n-dim); }

@@ -5,7 +5,7 @@ import { STALE_CLOCK_S } from '../api.js';
 import {
   modeInfo, isUrgent, orderState, isBadOrder, isPharmacySegmentDone, isPharmacyLapDone,
   PHASE_TRACK, RESET_PHASES, trackIndex, phaseText, DEMO_ZONE,
-  simClock, simStamp, UNKNOWN, acceptWaitSuffix, chargingRobots, pickAttempts, authResult,
+  simClock, simStamp, UNKNOWN, acceptWaitSuffix, chargingRobots, pickAttempts, authResult, speedBadge,
 } from '../format.js';
 
 /** 값을 못 얻은 칸. 빈칸과 구분되게 점선 회색으로. */
@@ -148,6 +148,8 @@ export function renderTrip(store, root, metaRoot, fresh) {
     !stuck && snap.acceptingRequests === false
       ? el('span', { class: 'flag flag-stale', text: '요청 대기' }) : null,
     lapDone ? el('span', { class: 'flag flag-done', text: '조제실 한 바퀴 완료' }) : null,
+    // 감속기(§1.9): 감속·정지일 때만. 제한 없음(100 %)이면 비운다.
+    ...(() => { const sb = speedBadge(snap.speedLimit); return sb ? [el('span', { class: `flag flag-speed is-${sb.tone}`, title: 'signals.speed_limit', text: sb.text })] : []; })(),
   ].filter(Boolean));
 
   const t = snap.trip;
