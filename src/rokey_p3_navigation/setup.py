@@ -28,6 +28,7 @@ setup(
             'base_driver = rokey_p3_navigation.base_driver_node:main',
             'dock_origin_tf = rokey_p3_navigation.dock_origin_tf_node:main',
             'fleet = rokey_p3_navigation.fleet_node:main',
+            'map_activation_guard = rokey_p3_navigation.map_activation_guard_node:main',
             'speed_governor = rokey_p3_navigation.speed_governor_node:main',
             'zones_tf = rokey_p3_navigation.zones_tf_node:main',
         ],
