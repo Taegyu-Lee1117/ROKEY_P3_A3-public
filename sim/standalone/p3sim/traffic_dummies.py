@@ -166,7 +166,7 @@ class Dummies:
             scene.add_top_texture(stage, label, label_image, LABEL_SIZE, top + LABEL_LIFT)
             x, y, yaw = pose_at(points, 0.0)
             self._items.append({"name": name, "points": points, "s": 0.0, "stopped": False,
-                                "who": f"dummy_{index}", "xy": (x, y),
+                                "who": f"dummy_{index}", "xy": (x, y), "yaw": yaw,
                                 "visual": SingleXFormPrim(prim_path=visual, name=f"traffic_{index}_visual"),
                                 "collider": SingleRigidPrim(prim_path=f"{base}_collider",
                                                             name=f"traffic_{index}_collider"),
@@ -180,6 +180,10 @@ class Dummies:
         """{dummy_i: (x, y)} — 마지막으로 옮긴 자리(`encounters` 가 쓴다)."""
         return {item["who"]: item["xy"] for item in self._items}
 
+    def poses(self):
+        """[(dummy_i, x, y, yaw)] — 마지막으로 옮긴 자리(관제 웹 `/isaac/fleet/poses`)."""
+        return [(item["who"], *item["xy"], item["yaw"]) for item in self._items]
+
     def update(self, dt, real_xys):
         """매 틱. 진짜 AMR (x, y) 목록을 받아 더미를 옮긴다. 멈춤·재개가 바뀔 때만 로그 한 줄."""
         import numpy as np
@@ -188,7 +192,7 @@ class Dummies:
             for item in self._items:
                 item["s"], (x, y, yaw), stopped, item["held"] = step(item["points"], item["s"], dt, real_xys,
                                                                      item["stopped"], item.get("held", 0.0))
-                item["xy"] = (x, y)
+                item["xy"], item["yaw"] = (x, y), yaw
                 if stopped != item["stopped"]:
                     item["stopped"] = stopped
                     self._log(f"traffic {item['name']} {'stop' if stopped else 'go'} at ({x:.2f}, {y:.2f})")
