@@ -61,7 +61,8 @@ function cssColors(node) {
   return {
     free: v('--map-free', '#1b2330'), wall: v('--map-wall', '#8b97a8'), unknown: v('--map-unknown', '#0d1117'),
     bed: v('--map-bed', '#58a6ff'), dock: v('--map-dock', '#8b97a8'), load: v('--map-load', '#d29922'),
-    robot: v('--map-robot', '#3fb950'), stale: v('--map-stale', '#7d8998'), target: v('--map-target', '#ff7ab6'),
+    robot: v('--map-robot', '#3fb950'), spare: v('--map-spare', '#a371f7'), dummy: v('--map-dummy', '#f2cc0c'),
+    stale: v('--map-stale', '#7d8998'), target: v('--map-target', '#ff7ab6'),
     text: v('--map-text', '#e4e9f0'), halo: v('--map-halo', '#0d1117'), scan: v('--map-scan', '#ff4d6d'),
   };
 }
@@ -225,7 +226,9 @@ export function createFloorMap(root, metaRoot, { onAvailable } = {}) {
       const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 300);
       ctx.strokeStyle = col.target; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(tx, ty, Math.max(10, 0.6 * m) + pulse * 4, 0, Math.PI * 2); ctx.stroke();
-      const r0 = shownPose(last.robots.find((r) => !r.stale) || last.robots[0] || {});
+      // 목적지 점선은 주 AMR(주문을 싣는 차)에서만 긋는다. 여벌·더미는 주문이 없다.
+      const main = last.robots.filter((r) => (r.kind || 'amr') === 'amr');
+      const r0 = shownPose(main.find((r) => !r.stale) || main[0] || {});
       if (Number.isFinite(r0.x)) {
         const [rx, ry] = P(r0.x, r0.y);
         ctx.setLineDash([6, 5]); ctx.lineWidth = 2;
@@ -249,7 +252,9 @@ export function createFloorMap(root, metaRoot, { onAvailable } = {}) {
       const r = shownPose(r0);
       const [x, y] = P(r.x, r.y);
       const rad = Math.max(7, 0.45 * m);
-      const color = r.stale || !last.fresh ? col.stale : col.robot;
+      // 주 AMR 초록, 여벌 AMR 보라, 더미 노랑(재범 결정 9/27). 멎었으면 회색.
+      const color = r.stale || !last.fresh ? col.stale
+        : r.kind === 'dummy' ? col.dummy : r.kind === 'spare_amr' ? col.spare : col.robot;
       ctx.fillStyle = color; ctx.strokeStyle = col.halo; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       if (Number.isFinite(r.yaw)) {
@@ -309,14 +314,17 @@ export function createFloorMap(root, metaRoot, { onAvailable } = {}) {
 
   function update(snap, fresh, charging = new Set()) {
     if (failed) return;
-    const robots = snap && snap.robots ? snap.robots : [];
+    const mainRobots = snap && snap.robots ? snap.robots : [];
+    const robots = [...mainRobots, ...(snap && snap.dummies ? snap.dummies : [])];
     track(robots);
     const goal = robots.map((r) => r.goalZone).find(Boolean) || null;
     const trip = snap && snap.trip;
     last = { robots, target: goal || (trip && trip.destinationId) || null, fresh, charging, scan: snap ? snap.scan : null };
 
     if (metaRoot) {
-      const r = robots[0];
+      const r = mainRobots.find((x) => (x.kind || 'amr') === 'amr') || robots[0];
+      const spares = mainRobots.filter((x) => x.kind === 'spare_amr').length;
+      const dummies = robots.length - mainRobots.length;
       replace(metaRoot, [
         !snap ? null
           : !robots.length ? el('span', { class: 'fmap-meta-warn', text: 'AMR 위치 모름' })
@@ -324,6 +332,7 @@ export function createFloorMap(root, metaRoot, { onAvailable } = {}) {
           : el('span', { text: `위치 ${ageText(r.ageWallS)}` }),
         last.target ? el('span', { class: 'fmap-meta-target', text: `→ ${targetName(last.target)}` }) : null,
         ...(() => { const sb = snap ? speedBadge(snap.speedLimit) : null; return sb ? [el('span', { class: `fmap-speed is-${sb.tone}`, text: sb.text })] : []; })(),
+        spares || dummies ? el('span', { class: 'fmap-meta-fleet', text: [spares ? `여벌 ${spares}` : null, dummies ? `더미 ${dummies}` : null].filter(Boolean).join(' · ') }) : null,
       ].filter(Boolean));
     }
     note.textContent = pgm && snap && !robots.length ? 'AMR 위치를 서버가 아직 주지 않습니다' : (failed || '');
