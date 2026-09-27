@@ -15,8 +15,8 @@
 | 합 | — | 49 | 44 | 2 | 1 | 2 | — | — |
 
 - 누적 성공률은 44/49 다. 보류 2건을 포함한 등록 run 기준이다. 기준 시각은 2026-09-27 06:50 KST 다. 반복 수는 합의로 정한 값이다. 신뢰도 주장이 아니다(protocol 3절).
-- campaign 2 attempt 12 · 13 은 배송 · 도크 복귀까지 됐다. 그러나 protocol v1 FAIL(#726)로 그대로 둔다(작전 결정 (C), #576 5851441169). 사유는 protocol 문구 결함이다 — v1 (c) 가 phase E 비-stage host 의 viewport SKIP 을 예외로 두지 않았다(마1검증 #726 5848434922). 병합된 run 은 고치지 않고, v2 로 supersedes 를 걸 수 없다(correction 은 protocol 이 같아야 한다).
-- campaign 3 · 4 의 12 · 13(다중 PC)은 protocol v2(#733)를 동결한 뒤 돌려 v2 로 등록한다. 동결은 다중 root scene 지표 null 버그 수정 뒤다.
+- campaign 2 attempt 12 · 13 은 배송 · 도크 복귀까지 됐다. 그러나 protocol v1 FAIL(#726)로 그대로 둔다(작전 결정 (C), #576 5851441169). 사유는 protocol 문구 결함이다. v1 (c) 가 phase E 비-stage host 의 viewport SKIP 을 예외로 두지 않았다(마1검증 #726 5848434922). 병합된 run 은 고치지 않는다. v2 로 supersedes 를 걸 수 없다. correction 은 protocol 이 같아야 한다.
+- campaign 3 · 4 의 12 · 13(다중 PC)은 protocol v2(#733)를 동결한 뒤에 돌린다. v2 로 등록한다. 동결은 다중 root scene 지표 null 버그 수정 뒤다.
 - campaign 2 master02 attempt 6 · 9 · 10 · 11 은 더미 OFF · 보행자 ON 이다. 마1검증은 protocol 1)절이 허용한다고 판정했다(#723 5848424289). attempt 10 의 사람 개입 수는 검토 정정으로 1 이다.
 
 ## 2. 등록하지 못한 attempt
