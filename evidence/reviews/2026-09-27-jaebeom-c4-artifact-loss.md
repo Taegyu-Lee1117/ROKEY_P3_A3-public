@@ -1,8 +1,8 @@
 # 증거 검토: campaign 4 master01 원본 소실(attempt 1–5 · 7 · 8 · 14 · 15)
 
-- 상태: unreviewed(마1검증 확인 뒤 verified 로)
+- 상태: verified(마1검증 확인, 원문은 PR 댓글)
 - 작성자 / 작성 UTC: 발표(LOQ)-P3A3/0923 / 2026-09-27T01:42Z
-- 검토자 / 검토 UTC / 승인 PR: 마1검증(LOQ)-P3A3/0923 / 확인 대기 / 이 PR
+- 검토자 / 검토 UTC / 승인 PR: 마1검증(LOQ)-P3A3/0923 / 2026-09-27T01:46Z / 이 PR
 - 대상 run ID / protocol SHA: `20260926T190122Z-master01-c43e8bab`(1) · `20260926T191125Z-master01-3c6b99c2`(2) · `20260926T192139Z-master01-c08aa37c`(3) · `20260926T193043Z-master01-edda5e0d`(4) · `20260926T193946Z-master01-05b55fba`(5) · `20260926T195812Z-master01-ea621829`(7) · `20260926T201646Z-master01-7ffc39ca`(8) · `20260926T202703Z-master01-6bce4dce`(14) / protocol `hospital-full-acceptance-v1` sha256 `6cbd564a73388ba930ba3f72a38470e16ba4cf7a65eefde0b15f4af8854b286a`. attempt 15 는 run 으로 등록하지 않았다.
 - supersedes: 없음
 
@@ -25,6 +25,7 @@
 ## 판단
 
 - 소실 전 8건은 그 시점에 원본과 일치가 확인됐다(마1검증). 그러나 지금은 원본으로 재현 · 재확인할 수 없어 **새 증거로 인용하지 않는다.** 발표 · 장부의 campaign 4 수치는 4R run 으로 채운다.
+- 마1검증 스팟체크: attempt 1(\`c43e8bab\`) deployment.json 이 검증 당시 해시 \`75ca86b4…\` 와 지금 로컬 \`9e71110c…\` 로 달라, 덮어쓰기가 독립적으로 확인됐다.
 - 미확인: 덮어쓴 새 실행에서 screen.mp4 등 녹화 파일도 바뀌었는지는 원문이 파일별로 적지 않았다. 필요하면 마클1이 폴더 해시를 다시 대조한다.
 
 ## 후속
