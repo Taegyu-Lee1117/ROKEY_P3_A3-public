@@ -27,13 +27,16 @@ def test_filter_receives_only_the_resolved_input_topic(extra_args, suffix):
     node = probe = None
     try:
         node = SpeedGovernor()
-        probe = rclpy.create_node('map_source_probe')
+        # 전역 map remap은 감속기에만 적용한다. 시험 발행자까지 적용하면 decoy/source가 합쳐진다.
+        probe = rclpy.create_node('map_source_probe', use_global_arguments=False)
         expected = '/governor_source_test/' + suffix
         assert node._map_topic == expected
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         other = 'global_costmap/costmap' if suffix == 'map' else 'map'
         decoy = probe.create_publisher(OccupancyGrid, '/governor_source_test/' + other, qos)
         source = probe.create_publisher(OccupancyGrid, expected, qos)
+        assert source.topic_name == expected
+        assert decoy.topic_name != source.topic_name
         message = OccupancyGrid()
         message.header.frame_id = 'map'
         message.info.width = message.info.height = 1
