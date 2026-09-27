@@ -129,8 +129,9 @@ class Folder:
         self.orders = self._jsonl(run / "orders.jsonl") if run else None
         self.statuses = self._jsonl(run / "order_status.jsonl") if run else None
         self.cabinet = self._jsonl(run / "cabinet.jsonl") if run else None
-        self.boot_check_by_root = [(root, self._text_alias(root, "boot_check.txt")) for root in self.paths]
-        self.up_by_root = [self._text_alias(root, "up.log") for root in self.paths]
+        self.boot_check_by_root = [(root, self._text(path)) for root, path in
+                                   self._dedup_hits("boot_check.txt")]
+        self.up_by_root = [self._text(path) for _, path in self._dedup_hits("up.log")]
         self.up = [line for lines in self.up_by_root if lines for line in lines]
         self.env = self._first_text("demo_v2-env.txt")
         self.steps = self._first_text("STEPS.md")
@@ -159,43 +160,61 @@ class Folder:
     def _first_text(self, name):
         """Lines of the first root (in order) that has `name` (or a FILE_ALIASES raw name); a note if
         more than one root has it."""
+        hits = self._dedup_hits(name)
+        if len(hits) > 1:
+            self.notes.append(f"{name}: root {len(hits)}개에 있어 {hits[0][1]} 것만 썼다")
+        return self._text(hits[0][1]) if hits else None
+
+    def _dedup_hits(self, name):
+        """[(root, path)] across self.paths for `name` (or a FILE_ALIASES raw alias), one entry per
+        distinct *physical* file: a root and its own `agg/` subfolder often both resolve `name` to the
+        same file (agg's symlink just points back at the raw one) — that is one host, not two, so
+        `path.resolve()` collapses it to a single hit instead of inflating the root-count notes."""
         aliases = (name,) + FILE_ALIASES.get(name, ())
-        present = []
+        hits, seen = [], set()
         for root in self.paths:
             path = next((root / alias for alias in aliases if (root / alias).is_file()), None)
-            if path is not None:
-                present.append(path)
-        if len(present) > 1:
-            self.notes.append(f"{name}: root {len(present)}개에 있어 {present[0]} 것만 썼다")
-        return self._text(present[0]) if present else None
+            if path is None:
+                continue
+            real = path.resolve()
+            if real in seen:
+                continue
+            seen.add(real)
+            hits.append((root, path))
+        return hits
 
     def _text_alias(self, root, name):
         """`_text(root/name)`, falling back to `root/<raw alias>` per FILE_ALIASES."""
-        found = self._text(root / name)
-        if found is not None:
-            return found
-        for alias in FILE_ALIASES.get(name, ()):
+        for alias in (name,) + FILE_ALIASES.get(name, ()):
             found = self._text(root / alias)
             if found is not None:
                 return found
         return None
 
     def _event_dirs(self):
-        """(root, event_dir) for each root that has event data, root order preserved. Friendly
-        `event_run/` first; else `event_logger/<run_id>/` directly (latest run_id by name sort, since
-        run_ids are UTC-timestamp-prefixed) — this does not depend on `agg/` resolving at all, so it
-        survives a broken `agg/event_run` symlink (master evidence extracted to the wrong absolute path)."""
-        hits = []
+        """(root, event_dir) for each root that has event data, root order preserved, deduped by the
+        event dir's real path (see `_dedup_hits`) so a root and its `agg/` subfolder count once when
+        `agg/event_run` just symlinks back to the same run. Friendly `event_run/` first; else
+        `event_logger/<run_id>/` directly (latest run_id by name sort, since run_ids are
+        UTC-timestamp-prefixed) — this does not depend on `agg/` resolving at all, so it survives a
+        broken `agg/event_run` symlink (master evidence extracted to the wrong absolute path)."""
+        hits, seen = [], set()
         for root in self.paths:
             run = root / "event_run"
             if (run / "meta.json").is_file():
-                hits.append((root, run))
+                found = run
+            else:
+                logger_dir = root / "event_logger"
+                candidates = sorted((p for p in logger_dir.glob("*") if (p / "meta.json").is_file()),
+                                     key=lambda p: p.name) if logger_dir.is_dir() else []
+                found = candidates[-1] if candidates else None
+            if found is None:
                 continue
-            logger_dir = root / "event_logger"
-            candidates = sorted((p for p in logger_dir.glob("*") if (p / "meta.json").is_file()),
-                                 key=lambda p: p.name) if logger_dir.is_dir() else []
-            if candidates:
-                hits.append((root, candidates[-1]))
+            real = found.resolve()
+            if real in seen:
+                continue
+            seen.add(real)
+            hits.append((root, found))
         return hits
 
     @staticmethod
