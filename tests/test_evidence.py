@@ -329,6 +329,41 @@ class EvidenceTests(unittest.TestCase):
         del self.run["correction_reason"]
         self.reject("correction_reason")
 
+    def test_requires_failure_classification_is_opt_in(self):
+        """default synthetic fixture's protocol has no requires_failure_classification flag, so its
+        outcome=failed run (no failure_class/failure_cause) passes exactly as before — v3's new gate is
+        opt-in per protocol, not retroactive."""
+        self.assertEqual(evidence.validate_repository(self.root)["runs"], 1)
+
+    def test_requires_failure_classification_gate(self):
+        self.protocol["requires_failure_classification"] = True
+        self.write_protocol()
+        self.reject("needs failure_class and failure_cause")
+        self.run["failure_class"] = "robot"
+        self.run["failure_cause"] = "Synthetic robot fault for the classification gate test."
+        self.write_run()
+        self.assertEqual(evidence.validate_repository(self.root)["runs"], 1)
+
+    def test_failure_fields_require_outcome_failed(self):
+        self.run["outcome"] = "succeeded"
+        for field, value in (("failure_class", "robot"), ("failure_cause", "Synthetic cause."),
+                             ("failure_evidence", "#240 0000000000"),
+                             ("retry_run_id", "20000101T000009Z-master01-00000009")):
+            with self.subTest(field=field):
+                self.run[field] = value
+                self.reject("require outcome=failed")
+                del self.run[field]
+
+    def test_failure_class_enum_and_retry_run_id_pattern(self):
+        self.run["failure_class"] = "not_a_real_class"
+        self.run["failure_cause"] = "Synthetic cause."
+        self.reject("outside enum")
+        self.run["failure_class"] = "infra"
+        self.write_run()
+        evidence.validate_repository(self.root)
+        self.run["retry_run_id"] = "not-a-run-id"
+        self.reject("does not match pattern")
+
 
 if __name__ == "__main__":
     unittest.main()
