@@ -198,6 +198,16 @@ function mapStage(g) {
   };
 }
 
+function mapSpeedLimit(v) {
+  if (!v || typeof v !== 'object') return null;
+  return {
+    pct: typeof v.speed_limit_pct === 'number' ? v.speed_limit_pct : null,   // m/s 로 온 값이면 null
+    stopReason: typeof v.stop_reason === 'string' && v.stop_reason ? v.stop_reason : null,
+    ageWallS: age(v.age_wall_s),
+    stale: bool(v.stale) || !Number.isFinite(age(v.age_wall_s)),
+  };
+}
+
 /** AMR 한 대의 위치. 좌표가 숫자가 아니면 버린다 — 엉뚱한 곳에 그리느니 안 그린다. */
 function mapRobot(r) {
   if (!r || typeof r !== 'object') return null;
@@ -327,6 +337,8 @@ export function normalizeSnapshot(raw) {
     belt: mapBelt(d.belt),
     cabinet: mapCabinet(d.cabinet),
     signals: mapSignals(d.signals),
+    // 감속기(§1.9). signals 안에 있지만 모양이 달라(value 없음) 따로 읽는다. 받은 적 없으면 키가 없다 → null.
+    speedLimit: mapSpeedLimit(d.signals && d.signals.speed_limit),
     // AMR 위치(평면도). 서버가 모르면 빈 배열. 옛 서버는 키가 없다.
     robots: arr(d.robots).map(mapRobot).filter(Boolean),
     // 촬영 화면의 일곱 단계(§1.7). 옛 서버는 키가 없다 — null 이면 화면이 trip.phase 로 떨어진다.

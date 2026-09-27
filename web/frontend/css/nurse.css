@@ -445,6 +445,13 @@ body.is-film .n-patients .n-sub { display: none; }
 .f-dest { font-family: var(--n-mono); font-weight: 800; font-size: 1.25rem; }
 .f-who { color: var(--n-dim); }
 .f-chip { font-size: .95rem; font-weight: 800; padding: 4px 12px; border-radius: 999px; }
+.f-chip.is-speed-slow { color: var(--n-warn); background: var(--n-warn-bg); border: 2px solid var(--n-warn); }
+.f-chip.is-speed-stop { color: #fff; background: var(--n-bad); }
+.f-chip.is-speed-stale { color: var(--n-idle); background: var(--n-idle-bg); }
+.fmap-speed { font-weight: 800; margin-left: 8px; }
+.fmap-speed.is-slow { color: var(--n-warn); }
+.fmap-speed.is-stop { color: var(--n-bad); }
+.fmap-speed.is-stale { color: var(--n-idle); }
 .f-chip.is-refill { color: var(--n-accent-fg); background: var(--n-warn); }
 .f-phase { margin-top: 6px; font-size: .85rem; color: var(--n-dim); }
 

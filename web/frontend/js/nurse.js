@@ -15,7 +15,7 @@ import { createFloorMap } from './panels/floormap.js';
 import { createCameraView, camerasAvailable } from './panels/cameras.js';
 import {
   modeInfo, orderState, isBadOrder, isPharmacySegmentDone,
-  PHASE_TRACK, RESET_PHASES, trackIndex, phaseText, acceptWaitSuffix, groupDestinations, roomsOf, bedName, authResult, chargingRobots,
+  PHASE_TRACK, RESET_PHASES, trackIndex, phaseText, acceptWaitSuffix, groupDestinations, roomsOf, bedName, authResult, chargingRobots, speedBadge,
 } from './format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -378,6 +378,8 @@ function filmBanner(snap) {
     el('div', { class: 'f-big-row' }, [
       el('span', { class: 'f-big', text: step >= 0 && step < FILM_BIG.length ? FILM_BIG[step] : phaseText(t) }),
       refilling ? el('span', { class: 'f-chip is-refill', text: `보충 중 ${refillIds.join(', ')}`.trim() }) : null,
+      // 감속기: 배송 중에 앞 장애물로 서거나 줄이면 화면에서 바로 보이게(§1.9).
+      ...(() => { const sb = speedBadge(snap.speedLimit); return sb ? [el('span', { class: `f-chip is-speed-${sb.tone}`, text: sb.text })] : []; })(),
     ]),
     el('div', { class: 'f-sub' }, [
       el('span', { class: `n-mode n-mode-${t.mode === null ? 'x' : t.mode}`, text: m.unknown ? '방식 모름' : m.short }),
