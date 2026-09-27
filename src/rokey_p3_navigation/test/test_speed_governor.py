@@ -482,3 +482,38 @@ def test_free_centre_and_occupied_neighbour_are_distinguished_in_diagnostic():
     assert G.forward_scan(local, w, h, r, 0.0, predicate)[2] == 1
     assert predicate.nearest_skipped_value == 0
     assert 'static_value=0 static_match=(68,50,100)' in predicate.sample_text()
+
+
+@pytest.mark.parametrize(('origin', 'robot_map', 'heading'), [
+    ((8.450, -3.400), (3.678, 3.884), 20.0),   # #240 5854823464, sim165.350
+    ((9.100, -3.150), (4.328, 4.134), 26.0),   # sim170.217, 이미 lifted 뒤인 자세
+])
+def test_fixed_dock_tf_maps_observed_moving_windows_to_capsule(
+        hospital_static_grid, monkeypatch, origin, robot_map, heading):
+    """고정 map←odom은 정상이다. 실제 원점에 합성 캡슐 셀을 넣으면 도크가 아닌 캡슐 자리를 조회한다.
+
+    둘째 입력은 그 자세에서도 캡슐이 남아 있다는 반사실 시험이다. 실제 costmap 재생이 아니다.
+    """
+    size, resolution = 100, 0.05
+    local = [0] * (size * size)
+    for row in range(size):
+        for col in range(size):
+            x = robot_map[0] + (col - 49.5) * resolution
+            y = robot_map[1] + (row - 49.5) * resolution
+            if math.hypot(x - 4.54, y - 4.21) <= 0.2:
+                local[row * size + col] = G.LETHAL
+    queried = []
+    real_lookup = G.blocking_cell_near
+
+    def record_lookup(*args):
+        queried.append(args[-2:])
+        return real_lookup(*args)  # 실제 병원 지도 판정은 그대로 실행한다.
+
+    monkeypatch.setattr(G, 'blocking_cell_near', record_lookup)
+    centre = (origin[0] + 2.5, origin[1] + 2.5)
+    predicate = G.StaticMapFilter(hospital_static_grid, centre, (-7.272, 4.784, 0.0),
+                                 math.radians(heading))
+    gap, anything, skipped = G.forward_scan(local, size, size, resolution, math.radians(heading), predicate)
+    assert queried and all(math.hypot(x - 4.54, y - 4.21) <= 0.2 + 1e-9 for x, y in queried)
+    assert gap == anything and gap < G.STOP_M and skipped == 0
+    assert G.StopRule().update(gap, 0.0) == 'stop'
