@@ -160,6 +160,27 @@ def pouch_array_to_list(msg: Any) -> list[dict[str, Any]]:
             for d in (_get(msg, "detections") or [])]
 
 
+#: 감속기의 정지 값(%). `rokey_p3_navigation/speed_governor.py` 의 `STOP_PERCENT` 와 같다.
+#: 0 은 Nav2 에서 "제한 없음" 이라 감속기는 멈출 때 1 % 를 낸다.
+SPEED_STOP_PERCENT = 1.0
+
+
+def speed_limit_to_dict(msg: Any) -> dict[str, Any]:
+    """`nav2_msgs/SpeedLimit`(header, percentage, speed_limit) → {speed_limit_pct, stop_reason, stamp}.
+
+    감속기는 늘 `percentage=true` 로 낸다. Nav2 에서 0 은 "제한 없음" 이라 100 으로 바꾼다.
+    m/s 로 온 값(`percentage=false`)은 비율을 모르므로 `speed_limit_pct` 를 None 으로 둔다.
+    msg 에 사유 필드가 없다 — 정지 값(≤ 1 %)이면 감속기 정지 규칙(진행 방향 앞, 지도에 없는 장애물)이다.
+    """
+    value = float(_get(msg, "speed_limit", 0.0) or 0.0)
+    pct = None
+    if bool(_get(msg, "percentage", False)):
+        pct = 100.0 if value <= 0.0 else min(value, 100.0)
+    stopped = pct is not None and pct <= SPEED_STOP_PERCENT
+    return {"speed_limit_pct": pct, "stop_reason": "obstacle_ahead" if stopped else None,
+            "stamp": header_stamp(msg)}
+
+
 def string_data(msg: Any) -> str:
     """`std_msgs/String` → str."""
     return _text(msg, "data")
