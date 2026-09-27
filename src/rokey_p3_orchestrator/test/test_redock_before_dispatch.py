@@ -18,7 +18,11 @@ def notes(commands):
 
 
 def end_undocked(machine):
-    """적재 위치로 못 가고(not_arrived), 도크 복귀도 못 한(not_arrived) 트립 하나."""
+    """적재 위치로 못 가고(not_arrived), 도크 복귀도 못 한(not_arrived) 트립 하나.
+
+    복귀 실패 재시도(return_max_retries, 회차133)는 이 파일에서 0 으로 둔다 — 여기서 보는 것은 "도크 밖에서
+    끝난 뒤" 의 동작이다. 재시도는 test_trip_fsm 이 본다.
+    """
     commands = machine.request(request())
     commands += machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
     commands += machine.result(fsm.GO_TO_ZONE, fsm.NOT_ARRIVED)
@@ -31,7 +35,7 @@ def end_undocked(machine):
 
 
 def test_a_docked_finish_dispatches_straight_to_load():
-    machine = make()
+    machine = make(return_max_retries=0)
     commands = machine.request(request())
     commands += machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
     commands += machine.result(fsm.GO_TO_ZONE, fsm.NOT_ARRIVED)   # 적재 위치 실패 → 복귀
@@ -42,7 +46,7 @@ def test_a_docked_finish_dispatches_straight_to_load():
 
 
 def test_after_an_undocked_finish_the_next_trip_docks_first():
-    machine = make()
+    machine = make(return_max_retries=0)
     end_undocked(machine)
     first = machine.request(request())
     assert goals(first) == ['dock_1']
@@ -58,7 +62,7 @@ def test_after_an_undocked_finish_the_next_trip_docks_first():
 
 
 def test_the_redock_waits_for_the_arm_home_guard_like_any_dispatch():
-    machine = make()
+    machine = make(return_max_retries=0)
     end_undocked(machine)
     machine.state_update(fsm.AT_HOME, False, True)
     assert goals(machine.request(request())) == []
@@ -66,7 +70,7 @@ def test_the_redock_waits_for_the_arm_home_guard_like_any_dispatch():
 
 
 def test_a_failed_redock_closes_the_orders_and_keeps_the_flag():
-    machine = make()
+    machine = make(return_max_retries=0)
     end_undocked(machine)
     commands = machine.request(request())
     commands += machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
@@ -80,7 +84,7 @@ def test_a_failed_redock_closes_the_orders_and_keeps_the_flag():
 
 
 def test_a_redock_rejected_twice_gives_up_like_a_dispatch():
-    machine = make()
+    machine = make(return_max_retries=0)
     end_undocked(machine)
     machine.request(request())
     machine.result(fsm.GO_TO_ZONE, fsm.REJECTED)
@@ -90,7 +94,7 @@ def test_a_redock_rejected_twice_gives_up_like_a_dispatch():
 
 
 def test_reset_clears_the_flag():
-    machine = make()
+    machine = make(return_max_retries=0)
     end_undocked(machine)
     machine.reset(2)
     assert machine.result(fsm.RESET, fsm.OK)[-1] == fsm.Emit('RESET_DONE')

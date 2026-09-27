@@ -860,3 +860,69 @@ def test_deck_full_uses_the_configured_slot_count():
     """
     assert fsm.TripConfig().deck_slots == 5
     assert fsm.TripConfig(deck_slots=3).deck_slots == 3
+
+
+# 도크 복귀 실패 재시도(작전 카드, 회차133) ---------------------------------------------
+
+def _start_return_leg():
+    """배송까지 끝내고 도크 복귀 goal 이 수락된 상태의 기계."""
+    machine = make()
+    machine.request(request())
+    for step in (
+        (fsm.GO_TO_ZONE, fsm.ACCEPTED), (fsm.GO_TO_ZONE, fsm.ARRIVED), (fsm.DISPENSE, fsm.ACCEPTED)):
+        machine.result(*step)
+    machine.state_update(fsm.BELT, belt(True, True, ORDER), True)
+    machine.result(fsm.PICK_POUCH, fsm.ACCEPTED)
+    machine.state_update(fsm.BELT, belt(), True)
+    machine.result(fsm.PICK_POUCH, fsm.OK)
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    machine.result(fsm.SCAN_TAG, fsm.ACCEPTED)
+    machine.result(fsm.SCAN_TAG, fsm.OK, {'tag_id': 'pt-1001'})
+    machine.result(fsm.PICK_POUCH, fsm.ACCEPTED)
+    machine.result(fsm.PICK_POUCH, fsm.OK)
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    assert machine.state == fsm.RETURNING
+    return machine
+
+
+def test_a_failed_return_is_retried_with_growing_waits_then_given_up():
+    """회차133: 복귀 Nav2 목표 ABORTED 뒤 트립이 도크 밖에서 닫혀 AMR 이 600 s 넘게 섰다."""
+    machine = _start_return_leg()
+    waits = []
+    now = 0.0
+    for _attempt in range(3):
+        commands = machine.result(fsm.GO_TO_ZONE, fsm.NOT_ARRIVED)
+        assert machine.state == fsm.RETURNING
+        assert any(isinstance(c, fsm.Note) and '재시도' in c.text for c in commands)
+        assert not any(isinstance(c, fsm.Finish) for c in commands)
+        # 기다리는 동안은 안 보내고, 때가 되면 도크로 다시 보낸다.
+        waits.append(machine._retry_at - now)
+        assert not [c for c in machine.tick(machine._retry_at - 0.01) if isinstance(c, fsm.SendGoal)]
+        now = machine._retry_at
+        resent = [c for c in machine.tick(now) if isinstance(c, fsm.SendGoal)]
+        assert resent == [fsm.SendGoal(fsm.GO_TO_ZONE, {'zone_id': 'dock_1'})]
+        machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    assert waits == pytest.approx([10.0, 20.0, 40.0])
+    commands = machine.result(fsm.GO_TO_ZONE, fsm.NOT_ARRIVED)
+    assert any(isinstance(c, fsm.Note) and c.level == 'error' and '포기' in c.text for c in commands)
+    assert [c.success for c in commands if isinstance(c, fsm.Finish)] == [False]
+    assert machine.state == fsm.IDLE
+
+
+def test_a_retry_that_arrives_docks_normally():
+    machine = _start_return_leg()
+    machine.result(fsm.GO_TO_ZONE, fsm.TIMED_OUT)
+    machine.tick(machine._retry_at)
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    commands = machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    assert fsm.Emit('DOCKED', 'r001-0001') in commands
+    assert machine.state == fsm.IDLE
+
+
+def test_a_canceled_return_is_not_retried():
+    """취소는 리셋·정지다 — 다시 보내지 않는다(예전과 같다)."""
+    machine = _start_return_leg()
+    commands = machine.result(fsm.GO_TO_ZONE, fsm.CANCELED)
+    assert any(isinstance(c, fsm.Finish) for c in commands)
+    assert machine.state == fsm.IDLE

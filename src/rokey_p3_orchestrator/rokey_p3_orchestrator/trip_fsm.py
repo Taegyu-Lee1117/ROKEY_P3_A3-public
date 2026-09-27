@@ -156,6 +156,11 @@ class TripConfig:
     belt_timeout_s: float = 20.0
     goto_retry_delay_s: float = 5.0
     goto_max_rejects: int = 2
+    # 도크 복귀가 **거부가 아니라 실패**(도착 못 함·시한·서버 오류)로 끝나면 다시 보낸다. 간격은 두 배씩(10·20·40 s).
+    # 회차133(85b583c, #240 5848721883): 복귀 Nav2 목표가 ABORTED 로 끝나자 트립이 도크 밖에서 닫혔고, 다음 주문이
+    # 없어 AMR 이 600 s 넘게 그 자리에 섰다. 고른 값이다.
+    return_max_retries: int = 3
+    return_retry_delay_s: float = 10.0
     dispense_retry_delay_s: float = 2.0
     dispense_max_calls: int = 3
     pick_max_attempts: int = 2
@@ -669,6 +674,7 @@ class TripFsm:
         self._last_belt_pick_ok = None   # 이 트립의 마지막 벨트 픽. None = 아직 없음
         self._returned_emitted = False
         self._return_rejects = 0
+        self._return_failures = 0
 
     def _start_trip(self, request):
         self._clear_trip()
@@ -1163,6 +1169,19 @@ class TripFsm:
                 self._retry_at = self._now + self.config.goto_retry_delay_s
                 self._goto(RETURNING)
                 return []
+            return self._finish(docked=False)
+        if outcome in (NOT_ARRIVED, TIMED_OUT, FAILED):
+            # 실패는 다시 보낸다(취소 CANCELED 는 리셋·정지라 다시 보내지 않는다).
+            if self._return_failures < self.config.return_max_retries:
+                self._return_failures += 1
+                delay = self.config.return_retry_delay_s * 2 ** (self._return_failures - 1)
+                self._retry_at = self._now + delay
+                self._goto(RETURNING)
+                why = outcome if not detail else f'{outcome} {detail}'
+                return [Note(f'도크 복귀 실패({why}) — {self._return_failures}/{self.config.return_max_retries} '
+                             f'번째 재시도를 {delay:g} s 뒤에 한다', level='warning')]
+            return [Note(f'도크 복귀 포기: 재시도 {self.config.return_max_retries}번 뒤에도 {outcome} — '
+                         f'AMR 이 도크 밖에 서 있다. 사람이 확인해야 한다', level='error')] + self._finish(docked=False)
         return self._finish(docked=False)
 
     _RESULT = {
