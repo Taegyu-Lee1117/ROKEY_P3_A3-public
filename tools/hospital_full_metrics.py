@@ -55,7 +55,12 @@ PROTOCOL_ID = "hospital-full-acceptance-v1"
 #: v2(9/27, 재범 승인, #576 5851279552)는 purpose 4(c) boot_check 를 phase E(다중 PC)로 확장한 것뿐,
 #: metrics·attempt 구조는 v1 과 같아 같은 규칙을 쓴다(experiments/protocols/hospital-full-acceptance-v2.json).
 PROTOCOL_ID_V2 = "hospital-full-acceptance-v2"
-PROTOCOL_IDS = (PROTOCOL_ID, PROTOCOL_ID_V2)
+#: v3(9/27, 재범 결정 #240 5854486187)는 §7(실패 처리) 판정선만 바꿨다(16/16 → 15/16 + 실패 기록 의무화) —
+#: metrics·attempt 계산은 여기서 protocol_id 를 안 보므로 바뀔 게 없었다. 동결 뒤 커서 통합검증(#756
+#: 5855093172)이 purpose 문장 불일치를 지적했지만 frozen protocol 은 못 고쳐 v4 로 대체했다(어느 run 도
+#: v3 를 인용하지 않아 PROTOCOL_IDS 에는 넣지 않는다 — v4 만 추가).
+PROTOCOL_ID_V4 = "hospital-full-acceptance-v4"
+PROTOCOL_IDS = (PROTOCOL_ID, PROTOCOL_ID_V2, PROTOCOL_ID_V4)
 #: master02 관측 래퍼의 원본 파일명(#240 5851309536) — `agg/` 심볼릭 링크가 (마스터 추출 경로가 심볼릭
 #: 링크의 절대경로 기대와 다를 때, 예: campaign3 attempt12 `m2-received/` 한 단계 더 들어간 경우처럼) 깨져도
 #: 이 이름들로 root 에 직접 있으면 찾는다 — `agg/` 는 그대로 두되(예: speed.csv 등 다른 파일은 여전히 덕을

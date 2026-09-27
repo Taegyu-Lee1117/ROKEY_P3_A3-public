@@ -18,6 +18,7 @@ spec.loader.exec_module(aggregate_runs)
 
 PROTOCOL = SOURCE / "experiments/protocols/hospital-full-acceptance-v1.json"
 PROTOCOL_V2 = SOURCE / "experiments/protocols/hospital-full-acceptance-v2.json"
+PROTOCOL_V4 = SOURCE / "experiments/protocols/hospital-full-acceptance-v4.json"
 FIXTURE = SOURCE / "tests/fixtures/runs/hospital-full-a01"
 
 
@@ -212,6 +213,20 @@ class MultiRootPhaseETests(unittest.TestCase):
         self.assertEqual(values(v1), values(v2))
         self.assertNotEqual(v1["protocol_sha256"], v2["protocol_sha256"])
         self.assertEqual("hospital-full-acceptance-v2", v2["protocol_id"])
+
+    def test_protocol_v4_gives_the_same_metrics_as_v1_with_a_different_sha(self):
+        """v4(재범 결정 #240 5854486187, v3 를 커서 통합검증 #756 5855093172 지적으로 대체)는 §7 판정선
+        문장만 다르다 — metrics·attempt 계산 코드는 protocol_id 를 안 보므로 v1 과 글자 그대로 같은 값이
+        나와야 한다."""
+        non_stage = (self.full / "boot_check.txt").read_text().replace(
+            "[boot_check] viewport PASS viewport 1920x1080", "[boot_check] viewport SKIP")
+        (self.stack_root / "boot_check.txt").write_text(non_stage)
+        roots = [self.stage_root, self.stack_root]
+        v1 = aggregate_runs.aggregate(roots, PROTOCOL, attempt=1)
+        v4 = aggregate_runs.aggregate(roots, PROTOCOL_V4, attempt=1)
+        self.assertEqual(values(v1), values(v4))
+        self.assertNotEqual(v1["protocol_sha256"], v4["protocol_sha256"])
+        self.assertEqual("hospital-full-acceptance-v4", v4["protocol_id"])
 
 
 class AggSubfolderTests(unittest.TestCase):
