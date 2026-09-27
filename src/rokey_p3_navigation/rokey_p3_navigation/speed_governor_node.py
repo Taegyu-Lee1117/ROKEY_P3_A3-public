@@ -79,6 +79,8 @@ class SpeedGovernor(Node):
         # 정적 지도(`map`)와 TF(map ← 코스트맵 프레임)가 있어야 "지도에 있는 것" 을 뺄 수 있다 — 없으면 규칙을 끈다
         # (문 앞·정차 접근의 벽·테이블로 멈추면 회차가 못 끝난다). 기존 근접 감속은 그대로 돈다.
         self._stop_enabled = bool(self.declare_parameter('stop_rule', True).value)
+        # 상세 시계열은 진단 랩에서만 켠다. ros2 param set으로 켜고 끌 수 있으며 판정에는 관여하지 않는다.
+        self.declare_parameter('stop_diagnostics', False)
         self._rule = governor.StopRule(float(self.declare_parameter('stop_m', governor.STOP_M).value),
                                        float(self.declare_parameter('resume_m', governor.RESUME_M).value),
                                        float(self.declare_parameter('resume_delay_s', governor.RESUME_DELAY_S).value))
@@ -165,25 +167,26 @@ class SpeedGovernor(Node):
                                                              msg.info.resolution, self._heading,
                                                              is_static=is_static, lethal=self._lethal)
         # #240 5854548169: 벽시계만으로는 캡슐 배치(sim)와 제외 칸을 맞출 수 없었다.
-        # 빈 띠도 한 줄 남겨 "그 시각에는 후보 자체가 없었다"를 구분한다. 판단·발행 주기는 그대로다.
+        # 명시적으로 진단을 켰을 때만 빈 띠까지 남긴다. 판단·발행 주기는 그대로다.
         now_s = self._now_s()
-        dyn = 'none' if self._gap is None else f'{self._gap:.2f}'
-        any_text = 'none' if anything is None else f'{anything:.2f}'
-        heading = 'none' if self._heading is None else f'{math.degrees(self._heading):.0f}'
-        info, stamp = msg.info, msg.header.stamp
-        q = info.origin.orientation
-        tx, ty, yaw = is_static.transform
-        _, mw, mh, mr, mx, my, map_frame = self._static
-        self.get_logger().info(
-            f'governor ahead dist={dyn} any={any_text} static_skipped={skipped} heading={heading} '
-            f'sim={now_s:.3f} stamp={stamp.sec + stamp.nanosec * 1e-9:.3f} '
-            f'{is_static.sample_text()} static_topic={self._map_topic} '
-            f'cost_frame={msg.header.frame_id} map_frame={map_frame} '
-            f'origin=({info.origin.position.x:.3f},{info.origin.position.y:.3f}) '
-            f'cost_quaternion=({q.x:g},{q.y:g},{q.z:g},{q.w:g}) '
-            f'size={info.width}x{info.height} res={info.resolution:.3f} '
-            f'tf=({tx:.3f},{ty:.3f},{yaw:.6f}) map_origin=({mx:.3f},{my:.3f}) '
-            f'map_size={mw}x{mh} map_res={mr:.3f}')
+        if self.get_parameter('stop_diagnostics').value:
+            dyn = 'none' if self._gap is None else f'{self._gap:.2f}'
+            any_text = 'none' if anything is None else f'{anything:.2f}'
+            heading = 'none' if self._heading is None else f'{math.degrees(self._heading):.0f}'
+            info, stamp = msg.info, msg.header.stamp
+            q = info.origin.orientation
+            tx, ty, yaw = is_static.transform
+            _, mw, mh, mr, mx, my, map_frame = self._static
+            self.get_logger().info(
+                f'governor ahead dist={dyn} any={any_text} static_skipped={skipped} heading={heading} '
+                f'sim={now_s:.3f} stamp={stamp.sec + stamp.nanosec * 1e-9:.3f} '
+                f'{is_static.sample_text()} static_topic={self._map_topic} '
+                f'cost_frame={msg.header.frame_id} map_frame={map_frame} '
+                f'origin=({info.origin.position.x:.3f},{info.origin.position.y:.3f}) '
+                f'cost_quaternion=({q.x:g},{q.y:g},{q.z:g},{q.w:g}) '
+                f'size={info.width}x{info.height} res={info.resolution:.3f} '
+                f'tf=({tx:.3f},{ty:.3f},{yaw:.6f}) map_origin=({mx:.3f},{my:.3f}) '
+                f'map_size={mw}x{mh} map_res={mr:.3f}')
         event = self._rule.update(self._gap, now_s)
         if event == 'stop':
             self.get_logger().warn(f'governor stop reason=obstacle dist={self._gap:.2f} '

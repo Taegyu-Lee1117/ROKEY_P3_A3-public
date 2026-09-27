@@ -2,6 +2,7 @@
 
 import importlib.util
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -10,7 +11,9 @@ pytestmark = pytest.mark.skipif(MISSING, reason='ROS 없음 — map 입력 연�
 
 if not MISSING:
     import rclpy
+    from geometry_msgs.msg import TransformStamped
     from nav_msgs.msg import OccupancyGrid
+    from rclpy.parameter import Parameter
     from rclpy.qos import DurabilityPolicy, QoSProfile
 
     from rokey_p3_navigation.speed_governor_node import SpeedGovernor
@@ -58,6 +61,56 @@ def test_filter_receives_only_the_resolved_input_topic(extra_args, suffix):
     finally:
         if probe is not None:
             probe.destroy_node()
+        if node is not None:
+            node.destroy_node()
+        rclpy.try_shutdown()
+
+
+def test_diagnostics_default_off_and_runtime_toggle_preserve_stop_resume(monkeypatch):
+    rclpy.init(args=[])
+    node = None
+    try:
+        node = SpeedGovernor()
+        assert node.get_parameter('stop_diagnostics').value is False
+        lines = []
+        monkeypatch.setattr(node, 'get_logger', lambda: SimpleNamespace(
+            info=lines.append, warn=lines.append, error=lines.append))
+        now = [0.0]
+        monkeypatch.setattr(node, '_now_s', lambda: now[0])
+        message = OccupancyGrid()
+        message.header.frame_id = 'map'
+        message.info.width = message.info.height = 101
+        message.info.resolution = 0.05
+        message.info.origin.position.x = message.info.origin.position.y = -2.525
+        message.info.origin.orientation.w = 1.0
+        message.data = [0] * (101 * 101)
+        node._on_map(message)
+        transform = TransformStamped()
+        transform.header.frame_id, transform.child_frame_id = 'map', 'governor_test_odom'
+        transform.transform.rotation.w = 1.0
+        node._tf.set_transform_static(transform, 'test')
+        message.header.frame_id = 'governor_test_odom'
+        message.data[50 * 101 + 66] = 100  # 몸체 앞끝에서 0.3 m
+        node._heading = 0.0
+        node._on_costmap(message)
+        assert node._rule.stopped and node._percent == 1.0
+        assert not any('governor ahead ' in line for line in lines)
+        assert sum('governor stop reason=obstacle' in line for line in lines) == 1
+        result = node.set_parameters([Parameter('stop_diagnostics', value=True)])
+        assert all(item.successful for item in result)
+        node._on_costmap(message)
+        assert node._rule.stopped and node._percent == 1.0
+        assert sum('governor ahead ' in line for line in lines) == 1
+        assert all(item.successful for item in node.set_parameters([Parameter('stop_diagnostics', value=False)]))
+        message.data = [0] * (101 * 101)
+        now[0] = 1.0
+        node._on_costmap(message)
+        now[0] = 2.0
+        node._on_costmap(message)
+        assert not node._rule.stopped and node._percent > 1.0
+        assert sum('governor ahead ' in line for line in lines) == 1
+        assert sum('governor resume ' in line for line in lines) == 1
+    finally:
         if node is not None:
             node.destroy_node()
         rclpy.try_shutdown()
