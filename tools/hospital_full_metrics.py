@@ -1,10 +1,26 @@
-"""hospital-full-acceptance-v1 metrics from one attempt folder (aggregate_runs.py calls this). No ROS import.
+"""hospital-full-acceptance-v1 metrics from one or more attempt-folder roots (aggregate_runs.py calls this).
 
-The folder is what the master observer keeps per attempt (마클1 campaign1 attempt 1, #240 5824106296·5824117929):
-`logs/<stamp>-{stage,arm,nav,stack}.log`, `event_run/{events,order_status,orders,cabinet}.jsonl` + `meta.json`,
-`boot_check.txt`, `record_qa*.txt` or `SUMMARY.txt`, `speed.csv` (wall,stamp,…), `up.log`, `demo_v2-env.txt`,
-optional `phase.log`·`film.log`, a hospital_orders `summary.md` and, for phase F, `STEPS.md` +
-`step-assets.log`. `logs/*-kit.log` repeats the stage lines and is not read.
+No ROS import. One root is what the master observer keeps per attempt (마클1 campaign1 attempt 1,
+#240 5824106296·5824117929): `logs/<stamp>-{stage,arm,nav,stack}.log`,
+`event_run/{events,order_status,orders,cabinet}.jsonl` + `meta.json`, `boot_check.txt`, `record_qa*.txt` or
+`SUMMARY.txt`, `speed.csv` (wall,stamp,…), `up.log`, `demo_v2-env.txt`, optional `phase.log`·`film.log`, a
+hospital_orders `summary.md` and, for phase F, `STEPS.md` + `step-assets.log`. `logs/*-kit.log` repeats the stage
+lines and is not read.
+
+Phase E (다중 PC, attempt 12·13) splits one attempt across two roots — master01 (stage) and master02
+(arm·nav·stack·web·event_run) — because P3_ROLES puts them on different hosts. `--run` may be given more than once
+(작전 9/27 카드); `Folder` then merges: each log type (`*-stage.log` etc.) comes from whichever root has it (there is
+normally one), `event_run/*` comes from the first root that has `event_run/meta.json`, `record_qa` lines are summed
+across every root's files (each host records its own screen), and `up.log`/`speed.csv` use the earliest-starting
+root and the first root that has `speed.csv`, respectively — with a note when more than one root offered a
+`speed.csv` (host clocks are not reconciled beyond that). Single-root callers pass one path, unchanged.
+
+`boot_check.txt` is judged per root (마클2 9/27, #240 5848373269, campaign2 attempt 12·13): `window` can be skipped
+on any root — a role-split run has no single screen with both Isaac and the browser, the same reason the protocol
+already excuses it for an all-window capture rig. `viewport` can be skipped on a root that did not supply the stage
+log (it has nothing to check), but not on the stage root itself, and at least one given root must have actually
+passed `viewport` — a run where every root skipped it was never checked at all. Any other skip, or a `FAIL` line on
+any root, fails the gate.
 
 Rules are the protocol purpose 4 lines read literally. A source file that is absent gives null (record_missing) and a
 note; a present file without the judged line gives 0 for a pass line. Values that need a person (fresh clone step
@@ -60,34 +76,57 @@ RESET_POSE = re.compile(r"reset pose epoch=\d+ .*?amr_dxy=([\d.]+|-) .*?amr_arm_
 
 
 class Folder:
-    """Reads the attempt folder once. Missing files are None, never an exception."""
+    """Reads one or more attempt-folder roots once and merges them. Missing files are None, never an exception."""
 
     def __init__(self, path):
-        self.path = Path(path)
-        self.logs = self.path / "logs"
-        self.stage = self._one("*-stage.log")
+        self.paths = [Path(p) for p in path] if isinstance(path, (list, tuple)) else [Path(path)]
+        self.notes = []
+        self.stage, self.stage_root = self._one_root("*-stage.log")
         self.arm = self._one("*-arm.log")
         self.nav = self._one("*-nav.log")
         self.stack = self._one("*-stack.log")
-        run = self.path / "event_run"
-        self.meta = self._json(run / "meta.json")
-        self.events = self._jsonl(run / "events.jsonl")
-        self.orders = self._jsonl(run / "orders.jsonl")
-        self.statuses = self._jsonl(run / "order_status.jsonl")
-        self.cabinet = self._jsonl(run / "cabinet.jsonl")
-        self.boot_check = self._text(self.path / "boot_check.txt")
-        self.up = self._text(self.path / "up.log")
-        self.env = self._text(self.path / "demo_v2-env.txt")
-        self.steps = self._text(self.path / "STEPS.md")
-        self.step_assets = self._text(self.path / "step-assets.log")
-        self.speed = self._speed(self.path / "speed.csv")
-        stamp = next((LOG_STAMP.search(p.name) for p in self.logs.glob("*-stage.log")), None) \
-            if self.logs.is_dir() else None
+        event_roots = [root for root in self.paths if (root / "event_run" / "meta.json").is_file()]
+        if len(event_roots) > 1:
+            self.notes.append(f"event_run 이 root {len(event_roots)}개에 있다 — {event_roots[0]} 것만 썼다")
+        run = (event_roots[0] / "event_run") if event_roots else None
+        self.meta = self._json(run / "meta.json") if run else None
+        self.events = self._jsonl(run / "events.jsonl") if run else None
+        self.orders = self._jsonl(run / "orders.jsonl") if run else None
+        self.statuses = self._jsonl(run / "order_status.jsonl") if run else None
+        self.cabinet = self._jsonl(run / "cabinet.jsonl") if run else None
+        self.boot_check_by_root = [(root, self._text(root / "boot_check.txt")) for root in self.paths]
+        self.up_by_root = [self._text(root / "up.log") for root in self.paths]
+        self.up = [line for lines in self.up_by_root if lines for line in lines]
+        self.env = self._first_text("demo_v2-env.txt")
+        self.steps = self._first_text("STEPS.md")
+        self.step_assets = self._first_text("step-assets.log")
+        speed_root = next((root for root in self.paths if (root / "speed.csv").is_file()), None)
+        others = [root for root in self.paths if root != speed_root and (root / "speed.csv").is_file()]
+        if others:
+            self.notes.append(f"speed.csv 가 root 여러 개에 있어 {speed_root} 것만 썼다(호스트 시계 대조는 안 한다)")
+        self.speed = self._speed(speed_root / "speed.csv") if speed_root else None
+        stamp = next((LOG_STAMP.search(p.name) for root in self.paths if (root / "logs").is_dir()
+                     for p in (root / "logs").glob("*-stage.log")), None)
         self.log_date = stamp.group(1) if stamp else None
 
+    def _one_root(self, pattern):
+        """(lines, root) of the latest matching `logs/` file across all roots, or (None, None)."""
+        found = sorted((p, root) for root in self.paths if (root / "logs").is_dir()
+                       for p in (root / "logs").glob(pattern))
+        if not found:
+            return None, None
+        path, root = found[-1]
+        return path.read_text(encoding="utf-8", errors="replace").splitlines(), root
+
     def _one(self, pattern):
-        found = sorted(self.logs.glob(pattern)) if self.logs.is_dir() else []
-        return found[-1].read_text(encoding="utf-8", errors="replace").splitlines() if found else None
+        return self._one_root(pattern)[0]
+
+    def _first_text(self, name):
+        """Lines of the first root (in order) that has `name`; a note if more than one root has it."""
+        present = [root for root in self.paths if (root / name).is_file()]
+        if len(present) > 1:
+            self.notes.append(f"{name}: root {len(present)}개에 있어 {present[0]} 것만 썼다")
+        return self._text(present[0] / name) if present else None
 
     @staticmethod
     def _text(path):
@@ -129,7 +168,7 @@ class Attempt:
     def __init__(self, folder, attempt):
         self.f = folder
         self.attempt = attempt
-        self.notes = []
+        self.notes = list(folder.notes)
         epoch = (folder.meta or {}).get("epoch")
         events = folder.events or []
         self.live = sorted((e for e in events if not e.get("stale") and (epoch is None or e.get("epoch") == epoch)),
@@ -163,21 +202,31 @@ class Attempt:
         return w0 if s1 == s0 else w0 + (sim - s0) * (w1 - w0) / (s1 - s0)
 
     def up_start_wall(self):
-        """First up.log clock (local) turned into epoch s. The offset comes from an up.log line that carries both
-        the demo_v2 clock and a ROS [INFO] [epoch] stamp, so the tool does not assume the master's time zone."""
-        lines = self.f.up or []
-        first = next((UP_CLOCK.match(line) for line in lines if UP_CLOCK.match(line)), None)
-        pair = next(((UP_CLOCK.match(line), ROS_STAMP.search(line)) for line in lines
-                     if UP_CLOCK.match(line) and ROS_STAMP.search(line)), None)
-        if first is None or pair is None or self.f.log_date is None:
+        """Earliest up.log clock (local) turned into epoch s, over every root that has one.
+
+        Each root's offset comes from ITS OWN up.log line that carries both the demo_v2 clock and a ROS
+        [INFO] [epoch] stamp — phase E (다중 PC) usually has that pairing only on the arm/nav/stack host, so a
+        stage-only root without one is simply skipped, not treated as a zero. `up 시작` for a merged attempt is the
+        earliest of whichever roots could be resolved (the host that started `up` first).
+        """
+        if self.f.log_date is None:
             return None
-        clock, ros = pair
-        local = int(clock.group(1)) * 3600 + int(clock.group(2)) * 60 + int(clock.group(3))
-        utc = float(ros.group(1)) % 86400
-        offset = round(((local - utc + 43200) % 86400 - 43200) / 900) * 900
         midnight = calendar.timegm(time.strptime(self.f.log_date, "%Y%m%d"))
-        start = int(first.group(1)) * 3600 + int(first.group(2)) * 60 + int(first.group(3))
-        return midnight + start - offset
+        starts = []
+        for lines in self.f.up_by_root:
+            lines = lines or []
+            first = next((UP_CLOCK.match(line) for line in lines if UP_CLOCK.match(line)), None)
+            pair = next(((UP_CLOCK.match(line), ROS_STAMP.search(line)) for line in lines
+                        if UP_CLOCK.match(line) and ROS_STAMP.search(line)), None)
+            if first is None or pair is None:
+                continue
+            clock, ros = pair
+            local = int(clock.group(1)) * 3600 + int(clock.group(2)) * 60 + int(clock.group(3))
+            utc = float(ros.group(1)) % 86400
+            offset = round(((local - utc + 43200) % 86400 - 43200) / 900) * 900
+            start = int(first.group(1)) * 3600 + int(first.group(2)) * 60 + int(first.group(3))
+            starts.append(midnight + start - offset)
+        return min(starts) if starts else None
 
     # ---- purpose 4 (a) scenes ---------------------------------------------------------------------------
 
@@ -309,26 +358,48 @@ class Attempt:
     # ---- (c) boot_check, (d) orders tool, (e) recording -----------------------------------------------------
 
     def boot_check_pass(self):
-        lines = self.f.boot_check
-        if lines is None:
+        """root 마다 본다(모듈 docstring). `window` 는 어디서나 뺄 수 있다. `viewport` 는 stage 를 맡지 않은
+        root 면 뺄 수 있지만, stage root 자신은 못 빼고, 준 root 전체에서 `viewport PASS` 가 한 번도 없으면
+        (다중 PC 라도) 게이트 실패다 — 아무도 확인하지 않은 것이다."""
+        per_root = [(root, lines) for root, lines in self.f.boot_check_by_root if lines is not None]
+        if not per_root:
             return None
-        skipped = [line.split()[1] for line in lines if re.match(r"\[boot_check\] \w+ SKIP", line)]
-        if "window" in skipped:
-            self.note("boot_check: window SKIP — 전체 창 촬영 구성이면 run 기록에 적는다(purpose 4 c)")
-        ok = any(line.strip() == "[boot_check] OK" for line in lines)
-        return _flag(ok and not [name for name in skipped if name != "window"]
-                     and not any("[boot_check] FAIL" in line for line in lines))
+        multi = len(per_root) > 1
+        any_viewport_pass = any(re.match(r"\[boot_check\] viewport PASS", line) for _, lines in per_root
+                                for line in lines)
+        if not any_viewport_pass:
+            self.note("boot_check: 어느 root 도 viewport 를 통과하지 못했다(모두 SKIP·FAIL) — 확인된 적이 없다")
+        ok = any_viewport_pass
+        for root, lines in per_root:
+            skipped = [line.split()[1] for line in lines if re.match(r"\[boot_check\] \w+ SKIP", line)]
+            if "window" in skipped:
+                self.note("boot_check: window SKIP — 전체 창 촬영 구성이거나 다중 PC(phase E, Isaac·웹이 다른 "
+                          "host)면 run 기록에 적는다(purpose 4 c)")
+            allowed = {"window"}
+            if "viewport" in skipped and root != self.f.stage_root:
+                allowed.add("viewport")
+                if multi:
+                    self.note(f"boot_check: {root} 는 viewport SKIP — stage 를 맡지 않은 host 다(phase E)")
+            finished_ok = any(line.strip() == "[boot_check] OK" for line in lines)
+            failed = any("[boot_check] FAIL" in line for line in lines)
+            if not finished_ok or failed or [name for name in skipped if name not in allowed]:
+                ok = False
+        return _flag(ok)
 
     def orders_delivered(self):
-        for path in sorted(self.f.path.rglob("summary.md")):
-            m = re.search(r"\*\*(PASS|FAIL)\*\* \((\d+)/(\d+) delivered\)", path.read_text(encoding="utf-8"))
-            if m:
-                return int(m.group(2))
-        self.note("hospital_orders summary.md 가 폴더에 없다")
+        for root in self.f.paths:
+            for path in sorted(root.rglob("summary.md")):
+                m = re.search(r"\*\*(PASS|FAIL)\*\* \((\d+)/(\d+) delivered\)", path.read_text(encoding="utf-8"))
+                if m:
+                    return int(m.group(2))
+        self.note("hospital_orders summary.md 가 어느 root 에도 없다")
         return None
 
     def record_lines(self):
-        files = sorted(self.f.path.glob("record_qa*.txt")) or [self.f.path / "SUMMARY.txt"]
+        """record_qa 줄, root 마다(각 host 가 자기 화면을 녹화한다) — 여러 root 면 그 줄을 다 합친다."""
+        files = []
+        for root in self.f.paths:
+            files += sorted(root.glob("record_qa*.txt")) or [root / "SUMMARY.txt"]
         lines = [line for path in files if path.is_file()
                  for line in path.read_text(encoding="utf-8").splitlines() if "record_qa:" in line]
         return lines or None
@@ -359,7 +430,7 @@ class Attempt:
     # ---- recorded only ---------------------------------------------------------------------------------------
 
     def unplanned_intervention_count(self):
-        files = [self.f.path / name for name in ("phase.log", "up.log", "film.log")]
+        files = [root / name for root in self.f.paths for name in ("phase.log", "up.log", "film.log")]
         present = [path for path in files if path.is_file()]
         if not present:
             return None
