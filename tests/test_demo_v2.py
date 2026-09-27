@@ -223,6 +223,14 @@ class TwoMasterTests(unittest.TestCase):
         rest = self.cmds({**self.HOSPITALISH, 'P3_ROLES': 'web stack nav arm'})
         self.assertEqual(['arm', 'nav', 'stack', 'web'], list(rest), '월드 순서를 따른다')
 
+    def test_the_web_learns_the_two_host_layout_only_with_a_peer(self):
+        """관제 화면이 두 PC 모드를 안다(snapshot.deployment, 카드 ⑤). ros_env 가 env -i 라 인자로 넘긴다."""
+        one = self.cmds(self.HOSPITALISH)['web']
+        self.assertNotIn('--roles', one)
+        self.assertNotIn('--peer', one)
+        two = self.cmds({**self.HOSPITALISH, 'P3_ROLES': 'web stack nav arm', 'P3_PEER': '10.10.0.1'})['web']
+        self.assertIn(r'--roles arm\ nav\ stack\ web --peer 10.10.0.1', two)
+
     def test_a_role_the_world_does_not_have_is_rejected(self):
         for roles in ('nav', 'stage bogus'):          # demo 월드에는 nav 가 없다
             with self.subTest(roles=roles):

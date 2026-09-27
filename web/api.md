@@ -170,6 +170,7 @@ Deliver goal 거부 {request_id or "-"}: {reason}
   "server_run_id": "5f2c1a90",
   "server_time": "2026-09-17T08:12:03.412Z",
   "mode": "mock",
+  "deployment": { "multi_pc": true, "roles": ["arm", "nav", "stack", "web"], "peer": "10.10.0.1", "domain_id": 131 },
   "commands_enabled": false,
   "mock_faults": [],
   "seq": 1042,
@@ -270,6 +271,7 @@ Deliver goal 거부 {request_id or "-"}: {reason}
     "speed_limit":     { "speed_limit_pct": 50.0, "stop_reason": null,
                          "wall": "2026-09-17T08:12:03.100Z", "age_wall_s": 0.31, "stale": false }
   },
+  "sim_running": { "value": true, "wall": "2026-09-17T08:12:03.200Z", "age_wall_s": 0.2, "stale": false },
   "stage": { "key": "deliver", "label": "배송", "index": 4, "phase": "moving", "refill_item_ids": [] },
   "robots": [
     { "robot_id": "amr_1", "x": 12.41, "y": 6.93, "yaw": 0.02, "frame": "map",
@@ -565,6 +567,36 @@ AMR 이 늘 수 있어 배열이고 `robot_id` 순이다. 아직 자세를 못 �
 - 감속기 쪽 값은 `rokey_p3_navigation/speed_governor.py` 다(`STOP_PERCENT` 1 %, 근접 50 %).
 - `nav2_msgs` 가 없는 PC(Nav2 미설치 개발 PC)에서는 이 구독만 빠지고 브리지가 경고 한 줄을 남긴다. 그때는 키가 없다.
 
+### 1.10 deployment — 한 대인가 두 PC 인가
+
+```json
+"deployment": { "multi_pc": true, "roles": ["arm", "nav", "stack", "web"], "peer": "10.10.0.1", "domain_id": 131 }
+```
+
+| 필드 | 뜻 |
+|---|---|
+| `multi_pc` | 두 PC 모드인가. `peer` 가 있으면 `true` 다 |
+| `roles` | 이 웹이 뜬 PC 가 맡은 역할(`P3_ROLES`, 월드 순서). 한 대 기본이면 `null` 이다 |
+| `peer` | 상대 PC 주소(`P3_PEER`). 한 대면 `null` 이다 |
+| `domain_id` | 웹 프로세스의 `ROS_DOMAIN_ID`. mock 이거나 숫자가 아니면 `null` 이다 |
+
+- `tools/demo_v2.sh` 는 두 PC 모드(`P3_PEER` 있음)일 때만 웹에 `--roles`·`--peer` 를 넘긴다. `ros_env` 가 환경을 비운다(`env -i`). 그래서 환경 변수로는 전달되지 않는다.
+- `mode`(`"mock"`·`"ros"`)는 그대로다. 형을 바꾸면 화면이 깨진다. 그래서 새 필드로 뒀다.
+
+### 1.11 sim_running — Isaac 타임라인 Play/Stop
+
+`/p3/sim_running`(`std_msgs/Bool`)이다. 스테이지가 Play/Stop 이 바뀔 때 곧바로, 아니면 1 Hz 로 낸다. 끝날 때 `false` 를 한 번 낸다(시뮬통합 #759).
+
+| 값 | 화면 |
+|---|---|
+| `null` | 받은 적이 없다 |
+| `{value: true, stale: false}` | 실행 중 |
+| `{value: false, stale: false}` | 멈춤(Stop) |
+| `stale: true` | 3 s 넘게 안 왔다 — Isaac 이 없다. `value` 는 마지막으로 받은 값이다 |
+
+- latched 가 아니다. 죽은 프로세스의 `true` 가 남지 않게 하려는 것이다. 그래서 늦게 붙으면 최대 1 s 동안 `null` 이다.
+- `/clock` 이 멈추면 뜨는 `CLOCK_STOPPED` 알람(§4.1)과는 따로다. 이 필드는 타임라인 상태를 직접 본다.
+
 ### 1.8 카메라·스캔 실시간 — `--live-sensors` (기본 꺼짐)
 
 촬영 때 비전·라이다를 보이게 하는 것이다. **기본은 꺼짐이다.** 끄면 구독이 하나도 없다. 카메라 API 는 404 `live_sensors_off` 이다. `snapshot.scan` 은 `null` 이다.
@@ -822,6 +854,11 @@ GET /api/events?epoch=3&since=1000&limit=200
 | `REFILL_FAILED` | `error` | 열린 `REFILL_REQUESTED` 가 **`--refill-timeout` sim s**(기본 120) 안에 닫히지 않음. 각 `REFILL_DONE` 은 가장 이른 열린 요청만 닫는다 | `보충 실패 — 120 s 내 REFILL_DONE 없음` |
 | `STATUS_STALE` | `warn` | `signals` 중 `age_wall_s > 1.0` (§1.1) | `상태 끊김 — m0609_at_home (82.4 s)` |
 | `CLOCK_STOPPED` | `error` | `/clock` `age_wall_s > 2.0` | `/clock 멈춤 (3.1 s)` |
+| `DOCK_RETRY` | `warn` | `/p3/alerts` 의 `DOCK_RETRY`(복귀 실패 뒤 재시도). **받은 뒤 60 wall s** 동안. `order_id` 자리에 로봇 | `도킹 재시도 — amr_1: 1/3 NOT_ARRIVED, 10 s 뒤 재시도` |
+| `DOCK_GIVEUP` | `error` | `/p3/alerts` 의 `DOCK_GIVEUP`. 다음 `RESET_BEGIN` 까지(최대 600 wall s) | `도킹 포기 — amr_1: …` |
+| `MAP_GUARD_INTERVENE` | `warn` | `/p3/alerts` 의 `MAP_GUARD_INTERVENE`(지도 가드가 직접 전이). 60 wall s | `지도 개입 — amr_1: …` |
+| `MAP_GUARD_GIVEUP` | `error` | `/p3/alerts` 의 `MAP_GUARD_GIVEUP`. 다음 리셋까지(최대 600 wall s) | `지도 미수신 — amr_1: …` |
+| `OBSTACLE_STOP` | `warn` | `signals.speed_limit.stop_reason` 이 **5 wall s** 넘게 이어짐(§1.9). 신호가 끊기면(stale) 내리지 않는다 | `AMR 정지 — 앞 장애물 (6.2 s)` |
 | `RESET_IN_PROGRESS` | `info` | `RESET_BEGIN` 뒤 `RESET_DONE` 전 | `리셋 중 (epoch 4)` |
 | `RESET_STUCK` | `error` | `RESET_BEGIN` 뒤 **`--reset-timeout` wall s**(기본 35) 이 지나도 `RESET_DONE` 이 없음 | `리셋이 41 s 째 안 끝났다 (epoch 4)` |
 
@@ -908,8 +945,10 @@ GET /api/logs?level=warn&limit=100
 | `/amr_1/speed_limit` | `nav2_msgs/SpeedLimit` | transient_local, depth 1 (감속기가 1 Hz 로 다시 낸다). `nav2_msgs` 가 없는 PC 에서는 구독하지 않는다(§1.9) |
 | `/amr_1/gripper/holding` | `std_msgs/Bool` | heartbeat |
 | `/m0609/arm/at_home` | `std_msgs/Bool` | heartbeat |
+| `/p3/alerts` | `std_msgs/String`(JSON) | transient_local, depth 20. 도킹·지도 알림(§4.1). 계약 밖 토픽(시뮬통합 #757) |
 | `/evaluator/cabinet` | `CabinetObservation` | depth 50 (선택) |
 | `/isaac/fleet/poses` | `std_msgs/String`(JSON) | reliable, depth 1. 여벌 AMR·더미 자리 5 Hz(§1.6) |
+| `/p3/sim_running` | `std_msgs/Bool` | reliable, volatile, depth 1. 바뀔 때 + 1 Hz(§1.11, 시뮬통합 #759) |
 | `/m0609/shelf/inventory` | `std_msgs/String`(장면 v2 JSON) | transient_local, depth 1. 약 → 약통 종류만 읽는다(§6.1 `refill_targets`) |
 | `/m0609/hand_camera/tag_reads` | `TagRead` | reliable, depth 10. 약통(`KIND_CONTAINER`) 판독만 쓴다(§6.1 `container_read`) |
 | `/tf`, `/tf_static` | TF — `map → amr_1/base_link` 조회(5 Hz) | `--map-file` 을 줄 때만 (§1.6) |
@@ -1522,6 +1561,8 @@ python3 -m venv --system-site-packages .venv
 | `--map-file` | 없음 | Nav2 지도 yaml(`maps/hospital.yaml`). 주면 평면도 API(§7.6)와 `snapshot.robots`(§1.6)가 켜진다 |
 | `--show-evaluator` | 꺼짐 | `/evaluator/cabinet` 관측을 snapshot 에 싣는다 (표시 전용) |
 | `--live-sensors` | 꺼짐 | 카메라 MJPEG 스트림과 `snapshot.scan` 을 켠다(§1.8). 촬영 때만 켠다. 카메라는 보는 사람이 있을 때만 구독한다 |
+| `--roles` | 없음 | 이 PC 의 역할(`P3_ROLES`, 공백 구분). 두 PC 모드에서 `demo_v2.sh` 가 넘긴다(§1.10) |
+| `--peer` | 없음 | 상대 PC 주소(`P3_PEER`). 주면 `deployment.multi_pc` 가 `true` |
 | `--static` | 없음 | 이 디렉터리를 `/` 에 서빙한다 (예: `web/frontend`) |
 | `--speed` | `1.0` | mock 재생 배속 |
 | `--loop` | 꺼짐 | mock fixture 반복 |

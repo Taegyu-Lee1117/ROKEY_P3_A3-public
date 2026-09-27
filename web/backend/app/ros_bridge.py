@@ -87,6 +87,8 @@ CONVERTERS = {
     "cabinet": cabinet_observation_to_dict, "log": log_to_dict,
     "shelf": string_data, "tag_read": tag_read_to_dict, "speed_limit": speed_limit_to_dict,
     "fleet_poses": string_data,
+    "p3_alert": string_data,
+    "sim_running": bool_value,
 }
 
 

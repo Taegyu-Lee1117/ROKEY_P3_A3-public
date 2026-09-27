@@ -13,6 +13,7 @@ import argparse
 import asyncio
 import contextlib
 import json
+import os
 import math
 from datetime import datetime, timezone
 from pathlib import Path
@@ -306,6 +307,13 @@ class Hub:
             self.clients.discard(ws)
 
 
+def deployment_info(roles: list[str] | None, peer: str | None, domain: str | None) -> dict[str, Any]:
+    """snapshot.deployment. 역할이 비었으면 한 대 기본(null). 도메인은 숫자일 때만."""
+    peer = (peer or "").strip() or None
+    return {"multi_pc": peer is not None, "roles": list(roles) if roles else None, "peer": peer,
+            "domain_id": int(domain) if domain and domain.strip().isdigit() else None}
+
+
 def create_app(*, mock: bool = True, fixture_path: str | None = None,
                speed: float = 1.0, loop: bool = False, allow_commands: bool = False,
                refill_timeout: float = REFILL_TIMEOUT_SIM_S,
@@ -314,7 +322,7 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
                zones_file: str | None = None, show_evaluator: bool = False,
                faults: Faults | None = None, robot_id: str = "amr_1",
                map_file: str | None = None, autostart: bool = True,
-               live: bool = False) -> FastAPI:
+               live: bool = False, roles: list[str] | None = None, peer: str | None = None) -> FastAPI:
     state = WorldState(
         refill_timeout_sim_s=refill_timeout,
         reset_timeout_wall_s=reset_timeout,
@@ -324,6 +332,8 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
     )
     faults = faults or Faults()
     state.mock_faults = faults.active
+    # 배치(api.md §1.10). 두 PC 모드는 demo_v2.sh 가 --roles·--peer 로 알려 준다. 도메인은 이 프로세스의 것이다.
+    state.deployment = deployment_info(roles, peer, None if mock else os.environ.get("ROS_DOMAIN_ID"))
     # 카메라·스캔 실시간(api.md §1.8). 기본 꺼짐 — 끄면 이 객체가 없고 구독도 0 이다.
     state.live = None
     if live:
@@ -788,6 +798,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--live-sensors", action="store_true",
                    help="카메라 MJPEG 스트림·라이다 스캔을 켠다(기본 꺼짐, 촬영용). "
                         "카메라는 보는 사람이 있을 때만 구독한다")
+    p.add_argument("--roles", default=None,
+                   help="이 PC 가 맡은 역할(P3_ROLES, 공백 구분). 두 PC 모드에서 demo_v2.sh 가 넘긴다(§1.10)")
+    p.add_argument("--peer", default=None, help="상대 PC 주소(P3_PEER). 주면 snapshot.deployment.multi_pc 가 true")
     p.add_argument("--static", default=None,
                    help="이 디렉터리를 / 에서 서빙한다 (index.html). 같은 출처가 되어 CORS 가 필요 없다")
     return p
@@ -815,7 +828,7 @@ def main(argv: list[str] | None = None) -> int:
                      order_pool=args.order_pool, static_dir=args.static,
                      zones_file=args.zones_file, show_evaluator=args.show_evaluator,
                      faults=faults, robot_id=args.robot_id, map_file=args.map_file,
-                     live=args.live_sensors)
+                     live=args.live_sensors, roles=(args.roles or "").split() or None, peer=args.peer)
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0
 
