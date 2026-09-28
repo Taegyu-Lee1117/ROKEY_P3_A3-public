@@ -52,15 +52,15 @@
 
 | 항목 | 근거 | 확인한 것 |
 | --- | --- | --- |
-| 1 지도 서버 | [#743](https://github.com/jaebeom/ROKEY_P3_A3/pull/743) 병합 `313da8f`. `src/rokey_p3_navigation/rokey_p3_navigation/map_activation_guard_node.py` · `nav2.launch.py` | 응답 시한 초과를 세어 최대 횟수에서 포기하고 `MAP_GUARD_GIVEUP` 알림을 낸다(노드 57–67행). 노드를 실제로 돌리는 시험 `src/rokey_p3_navigation/test/test_map_activation_node.py` 가 있다. 20 s · 5 s · 10번 값과 첫 틱 버그 경위는 PR 대화에서 대조하지 않았다(미확인) |
+| 1 지도 서버 | [#743](https://github.com/jaebeom/ROKEY_P3_A3/pull/743) 병합 `313da8f`. `src/rokey_p3_navigation/rokey_p3_navigation/map_activation_guard_node.py` · `nav2.launch.py` | 응답 시한 초과를 센다(노드 57–67행). 최대 횟수에서 포기한다. `MAP_GUARD_GIVEUP` 알림을 낸다. 노드를 실제로 돌리는 시험 `src/rokey_p3_navigation/test/test_map_activation_node.py` 가 있다. 20 s · 5 s · 10번 값은 PR 대화에서 대조하지 않았다(미확인). 첫 틱 버그 경위도 대조하지 않았다. |
 | 2 도크 복귀 | [#749](https://github.com/jaebeom/ROKEY_P3_A3/pull/749) 병합 `976c8f1`. `trip_fsm.py` 1181–1197행 · `alerts.py` 18–21행 | 재시도 간격 10 · 20 · 40 s 가 시험으로 고정돼 있다(`test_trip_fsm.py` 908행). 알림 `DOCK_RETRY` · `DOCK_GIVEUP` 이 있다 |
-| 3 정지 규칙 | 진단 [#752](https://github.com/jaebeom/ROKEY_P3_A3/pull/752) 병합 `63e7c21`(제목 "수정 대기", 작성 아스트라6). [v1.0.0 배포 기록](../../evidence/deployments/2026-09-28-jaebeom-v1-0-0.md) "알려진 미해결" | v1.0 은 정지 규칙 미수정으로 나갔고 수정은 v1.0.1 이다. 랩 네 번 · 1.5 m / 2.5 m 경계의 원문 댓글 ID 는 대조하지 않았다(미확인) |
+| 3 정지 규칙 | 진단 [#752](https://github.com/jaebeom/ROKEY_P3_A3/pull/752) 병합 `63e7c21`(제목 "수정 대기", 작성 아스트라6). [v1.0.0 배포 기록](../../evidence/deployments/2026-09-28-jaebeom-v1-0-0.md) "알려진 미해결" | v1.0 은 정지 규칙 미수정으로 나갔다. 수정은 v1.0.1 이다. 랩 네 번 · 1.5 m / 2.5 m 경계의 원문 댓글 ID 는 대조하지 않았다(미확인) |
 | 4 도크 출발 | 회차 77 · 78(#240) | 원문 댓글 ID 는 대조하지 않았다(미확인) |
-| 덧붙임 r6 | [#776](https://github.com/jaebeom/ROKEY_P3_A3/pull/776) · #771 5861789514 | 회전 6 attempt 1–3 FAIL operator, 원인은 관측자 스크립트 사본의 gaps 기록기 누락 → watchdog 오탐 SIGINT. [v1.0.0 배포 기록](../../evidence/deployments/2026-09-28-jaebeom-v1-0-0.md) 실패 표와 같다 |
+| 덧붙임 r6 | [#776](https://github.com/jaebeom/ROKEY_P3_A3/pull/776) · #771 5861789514 | 회전 6 attempt 1–3 은 FAIL operator 다. 원인은 관측자 스크립트 사본의 gaps 기록기 누락 → watchdog 오탐 SIGINT 다. [v1.0.0 배포 기록](../../evidence/deployments/2026-09-28-jaebeom-v1-0-0.md) 실패 표와 같다 |
 
 ## 3. 발표에서 쓰는 법
 
-- 공통점 한 줄: **"응답이 안 오거나 늦는 경우"와 "원인이 둘 이상 겹친 경우"**. 1 · 2 는 앞의 것, 3 · 덧붙임은 뒤의 것이다.
+- 공통점 한 줄: **"응답이 안 오거나 늦는 경우"와 "원인이 둘 이상 겹친 경우"**. 1 · 2 는 앞의 것이다. 3 · 덧붙임은 뒤의 것이다.
 - 1 은 "예외처리가 또 다른 예외를 낳았다 → 검증 세션이 실제로 돌려 잡았다 → 노드를 실제로 돌리는 시험을 넣었다" 순서로 말한다.
 - 3 은 해결이 아니라 **원인을 가른 것**이다. v1.0 에서 정지 규칙은 미수정이다. "감속기로 긴급정지" 라고 말하지 않는다([tech-3 근거](tech-3-sources.md) 4절).
 - 덧붙임은 "로그로 갈리기 전에는 미판정" 원칙의 사례다. 실패 분류는 operator 다.

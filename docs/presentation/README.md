@@ -11,6 +11,7 @@
 | [튜터 평가 대응 — 근거 부록](tutor-response.html) | 평가 항목 7개 = 7쪽. 요구마다 원문 · 상태 · 증거 · 남은 것. 검토 원본은 [md](tutor-response.md). 생성기는 `tutor-deck/` | 질의응답 |
 | [챌린지 리포트 ①](challenge-hospital-nav2.md) | 병원 Nav2 0/6 → 6/6: 문제 → 가설 → 방법 → 결과 → 한계 | 제출 |
 | [챌린지 리포트 ②](challenge-report-0925.md) | 병원 시뮬 rtf 0.34 → 0.69 — 한 변수씩 시도, 장비별 결과 | 제출(본문 일부 미작성) |
+| [챌린지 재료: 가장 까다로웠던 예외처리](challenge-exceptions.md) | 팀원 회고 원문(지도 서버 · 도크 복귀 · 정지 규칙 · 도크 출발 · r6 오탐) + 저장소 근거 | 재료 |
 | [챌린지 재료: rtf 지렛대](challenge-rtf-levers.md) | 무엇을 바꿨고 얼마나 올랐나, 기각한 것, 한계 | 재료 |
 | [챌린지 재료: 다중 PC 벤치](challenge-multipc-bench.md) | 9/24 → 25 밤 다중 PC 회차와 단일 기준 비교 | 기록(동결) |
 | [약통 QR 판독 회차](qr-reading-rounds.md) | M0609 손 카메라 약통 QR 판독 개선 회차 | 기록 |
