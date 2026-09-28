@@ -45,9 +45,9 @@ blockquote{margin:0;background:var(--tint);border-radius:8px;padding:6px 10px;fo
       <div class="ch"><b>현실 반영도</b><span class="chip" style="background:#2e7d32">계약 합격</span></div>
       <blockquote>“다중 로봇 작업 흐름이 실제 현장을 반영하고, 검증 목표(성공률, 한계)가 정의되어 있다.”</blockquote>
       <div class="plain">로봇 셋(약통을 채우는 팔 M0609, 봉투를 집는 팔 UR5, 운반하는 AMR)이 한 주문을 차례로 넘겨받습니다. 무엇을 통과로 볼지는 실행 전에 먼저 적어 두었고, 시도 횟수가 적다는 한계도 숫자로 밝혔습니다.</div>
-      <div class="key">▸ 로봇 3대가 한 주문을 넘겨받음 · 판정선 선고정 · 95 % 하한 0.762 명시</div>
-      <div class="ev">main 66450ae 회차46 계약 합격 #240 5807102321</div>
-      <div class="left">남은 것 · protocol 동결 → 11회 재실행</div>
+      <div class="key">▸ 로봇 3대가 한 주문을 넘겨받음 · 판정선 선고정(protocol v4) · v1.0 14/14</div>
+      <div class="ev">experiments/protocols/hospital-full-acceptance-v4.json</div>
+      <div class="left">남은 것 · 다중 PC 두 칸 미실행</div>
     </div><div class="card">
       <div class="ch"><b>저장소 완결성</b><span class="chip" style="background:#6d4c9a">문서</span></div>
       <blockquote>“실행에 필요한 모든 파일과 버전·패키지·환경 변수가 저장소에 문서화되어 있다.”</blockquote>
@@ -56,13 +56,13 @@ blockquote{margin:0;background:var(--tint);border-radius:8px;padding:6px 10px;fo
       <div class="ev">docs/architecture/stage-arguments.md</div>
       <div class="left">남은 것 · 환경 변수 90종 한 표</div>
     </div><div class="card">
-      <div class="ch"><b>실행 재현성</b><span class="chip" style="background:#b86e00">부분</span></div>
+      <div class="ch"><b>실행 재현성</b><span class="chip" style="background:#2e7d32">계약 합격</span></div>
       <blockquote>“README 순서만 따라 하면 어느 PC에서도 절대 경로 의존 없이 실행이 재현된다.”</blockquote>
       <div class="plain">새 컴퓨터처럼 저장소를 처음부터 받아 문서만 보고 돌려 봤습니다. 처음엔 주문 전에 멈췄고, 막힌 곳을 문서에 채운 뒤 5단계 중 4단계까지 갔습니다.</div>
-      <div class="key">▸ 새 clone: 주문 전 중단 → 문서 보강 → 4/5</div>
+      <div class="key">▸ 새 clone: 주문 전 중단 → 문서 보강 → 4/5 → phase F PASS(503 s)</div>
       <div class="ev">#240 5800028169(회차32) · 5800180626(회차33)</div>
-      <div class="left">남은 것 · 새 clone 5/5 (G8)</div>
-    </div></div><div class="foot"><span>2026-09-25 01:00 KST, main e9fa2e8 · 수치는 9/28(월) 18:00 증거 동결 뒤 한 번 더 맞춘다</span><span>1</span></div></section></div>
+      <div class="left">남은 것 · v1.0 새 clone 소요 시간 값 없음</div>
+    </div></div><div class="foot"><span>2026-09-28, main 66eeee8 · v1.0.0 → a5d1107 · 수치는 evidence 의 v0.5.0 · v1.0.0 배포 기록에서 옮겼다</span><span>1</span></div></section></div>
 <div class="frame"><section class="slide">
   <div class="head"><h2><span class="num">3.2</span> 시뮬레이션 환경 구성</h2><span class="pts">10점</span></div>
   <div class="cards g4"><div class="card">
@@ -87,13 +87,13 @@ blockquote{margin:0;background:var(--tint);border-radius:8px;padding:6px 10px;fo
       <div class="ev">#240 5787139396(scan 16.0 Hz)</div>
       <div class="left">남은 것 · 카메라 Hz 판정선에</div>
     </div><div class="card">
-      <div class="ch"><b>재현성(Play/Stop)</b><span class="chip" style="background:#2a7f86">L3 관측</span></div>
+      <div class="ch"><b>재현성(Play/Stop)</b><span class="chip" style="background:#2e7d32">계약 합격</span></div>
       <blockquote>“Play/Stop 반복 실행 시 매번 동일한 초기 상태에서 동일한 동작 결과가 재현된다.”</blockquote>
       <div class="plain">시뮬레이션을 멈췄다가 다시 켜도 자동으로 복구되고, 초기화한 뒤 같은 주문을 다시 넣으면 다시 배송까지 성공합니다. 여러 회차에서 확인했습니다.</div>
-      <div class="key">▸ Stop → 자동 Play → 리셋 → 다시 DELIVERED(5회차)</div>
+      <div class="key">▸ Stop → 자동 Play → 리셋 → 다시 DELIVERED · protocol attempt 7 · 8 PASS</div>
       <div class="ev">#240 5802419185 · 5810138800 · 5815786839 · 5814610703 · 5816054551</div>
       <div class="left">남은 것 · 초기 자세 대조 줄</div>
-    </div></div><div class="foot"><span>2026-09-25 01:00 KST, main e9fa2e8 · 수치는 9/28(월) 18:00 증거 동결 뒤 한 번 더 맞춘다</span><span>2</span></div></section></div>
+    </div></div><div class="foot"><span>2026-09-28, main 66eeee8 · v1.0.0 → a5d1107 · 수치는 evidence 의 v0.5.0 · v1.0.0 배포 기록에서 옮겼다</span><span>2</span></div></section></div>
 <div class="frame"><section class="slide">
   <div class="head"><h2><span class="num">3.3</span> 개별 로봇 제어</h2><span class="pts">25점</span></div>
   <div class="cards g2"><div class="card">
@@ -110,7 +110,7 @@ blockquote{margin:0;background:var(--tint);border-radius:8px;padding:6px 10px;fo
       <div class="key">▸ 코드에서 옮긴 시스템 그림 · 설계↔구현 차이 13건 공개</div>
       <div class="ev">docs/architecture/system-overview.md</div>
       <div class="left">남은 것 · 결정 기록 없는 4건 · ADR</div>
-    </div></div><div class="foot"><span>2026-09-25 01:00 KST, main e9fa2e8 · 수치는 9/28(월) 18:00 증거 동결 뒤 한 번 더 맞춘다</span><span>3</span></div></section></div>
+    </div></div><div class="foot"><span>2026-09-28, main 66eeee8 · v1.0.0 → a5d1107 · 수치는 evidence 의 v0.5.0 · v1.0.0 배포 기록에서 옮겼다</span><span>3</span></div></section></div>
 <div class="frame"><section class="slide">
   <div class="head"><h2><span class="num">3.4</span> AI 비전 인식 및 활용</h2><span class="pts">10점</span></div>
   <div class="cards g3"><div class="card">
@@ -134,16 +134,16 @@ blockquote{margin:0;background:var(--tint);border-radius:8px;padding:6px 10px;fo
       <div class="key">▸ render_every 2: rtf 0.418 → 0.690 · 카메라 ≤ 10 Hz</div>
       <div class="ev">#240 5755273685 · 5796069792</div>
       <div class="left">남은 것 · 프레임 지연 ms 미측정</div>
-    </div></div><div class="foot"><span>2026-09-25 01:00 KST, main e9fa2e8 · 수치는 9/28(월) 18:00 증거 동결 뒤 한 번 더 맞춘다</span><span>4</span></div></section></div>
+    </div></div><div class="foot"><span>2026-09-28, main 66eeee8 · v1.0.0 → a5d1107 · 수치는 evidence 의 v0.5.0 · v1.0.0 배포 기록에서 옮겼다</span><span>4</span></div></section></div>
 <div class="frame"><section class="slide">
   <div class="head"><h2><span class="num">3.5</span> 시스템 통합 및 동적 대응 검증</h2><span class="pts">35점</span></div>
   <div class="cards g4"><div class="card">
-      <div class="ch"><b>시스템 통합</b><span class="chip" style="background:#2e7d32">계약 합격</span></div>
+      <div class="ch"><b>시스템 통합</b><span class="chip" style="background:#b86e00">부분</span></div>
       <blockquote>“다중 PC 간 ROS2 통신이 정상이고, 시작부터 완료까지 전체 파이프라인이 끊김 없이 연결된다.”</blockquote>
-      <div class="plain">시뮬레이터는 1번 컴퓨터, 로봇 제어·웹은 2번 컴퓨터로 나눠서 한 주문을 끝까지 돌리는 데 성공했습니다. 이득이 크지 않아 촬영은 한 대로 합니다.</div>
-      <div class="key">▸ 두 PC 계약 합격(회차19) · N=4 다중 PC PASS</div>
+      <div class="plain">시뮬레이터는 1번 컴퓨터, 로봇 제어·웹은 2번 컴퓨터로 나눠서 한 주문을 끝까지 돌린 기록이 있습니다. 판정 protocol 에도 다중 PC 칸(attempt 12 · 13)을 넣었지만, v1.0 에서는 두 번째 PC 세션이 없어 돌리지 못했습니다. 기본 실행은 한 대입니다.</div>
+      <div class="key">▸ 두 PC 계약 합격(회차19) · 다중 PC 판정 run 은 회전 1–3 · v1.0 미실행</div>
       <div class="ev">#240 5797973069 · 5797973429(회차19)</div>
-      <div class="left">남은 것 · 다중 PC protocol 편입</div>
+      <div class="left">남은 것 · v1.0 다중 PC</div>
     </div><div class="card">
       <div class="ch"><b>다중 로봇 조율</b><span class="chip" style="background:#2e7d32">계약 합격</span></div>
       <blockquote>“2대 이상 로봇의 작업 순서·역할이 충돌 없이 조율되고, 작업 완료 후 재실행이 가능하다.”</blockquote>
@@ -152,37 +152,37 @@ blockquote{margin:0;background:var(--tint);border-radius:8px;padding:6px 10px;fo
       <div class="ev">#240 5808852884(10건 I)</div>
       <div class="left">남은 것 · 10건 재현 회차</div>
     </div><div class="card">
-      <div class="ch"><b>동적 대응</b><span class="chip" style="background:#2a7f86">L3 관측</span></div>
+      <div class="ch"><b>동적 대응</b><span class="chip" style="background:#2e7d32">계약 합격</span></div>
       <blockquote>“물체 위치가 매번 달라져도(랜덤 스폰) 정상 동작하고, 외부 이벤트에 따라 동작이 결정된다.”</blockquote>
       <div class="plain">약통 배치를 무작위로 바꿔도 정상 동작하고, 급한 주문이 중간에 들어오면 먼저 처리합니다. 재고가 떨어지면 자동으로 보충합니다.</div>
       <div class="key">▸ 진열 seed 0 → 7 에서 5/5 · 긴급 주문 끼어듦</div>
       <div class="ev">#240 5802558111(회차40)</div>
       <div class="left">남은 것 · seed 추가 · 회피 더미 회차</div>
     </div><div class="card">
-      <div class="ch"><b>검증 및 분석</b><span class="chip" style="background:#2a7f86">L3 관측</span></div>
+      <div class="ch"><b>검증 및 분석</b><span class="chip" style="background:#2e7d32">계약 합격</span></div>
       <blockquote>“성공률·소요 시간 등 사전 정의 기준으로 정량 측정하고, 실패 원인과 한계를 분석했다.”</blockquote>
       <div class="plain">통과 기준을 먼저 적고 돌렸습니다. 실패하면 원인을 찾아 고치고 다시 쟀고, 10건 연속 성공률이 5건에서 10건까지 오른 과정을 기록했습니다.</div>
-      <div class="key">▸ 10건 계보 5 → 7 → 10 → 9 → 4 → 8 → 10 · 원인 → 고침</div>
+      <div class="key">▸ 판정 run 63/53/10(v0.5.0) → 14/14(v1.0) · 실패 10 분류</div>
       <div class="ev">docs/reha/rounds-240.md</div>
-      <div class="left">남은 것 · 동결 뒤 성공률 표</div>
-    </div></div><div class="foot"><span>2026-09-25 01:00 KST, main e9fa2e8 · 수치는 9/28(월) 18:00 증거 동결 뒤 한 번 더 맞춘다</span><span>5</span></div></section></div>
+      <div class="left">남은 것 · 실패 분류 · 원인 · 재시도</div>
+    </div></div><div class="foot"><span>2026-09-28, main 66eeee8 · v1.0.0 → a5d1107 · 수치는 evidence 의 v0.5.0 · v1.0.0 배포 기록에서 옮겼다</span><span>5</span></div></section></div>
 <div class="frame"><section class="slide">
   <div class="head"><h2><span class="num">3.6</span> 발표 및 시연</h2><span class="pts">5점</span></div>
   <div class="cards g2"><div class="card">
-      <div class="ch"><b>최종 영상 발표</b><span class="chip" style="background:#2a7f86">L3 관측</span></div>
+      <div class="ch"><b>최종 영상 발표</b><span class="chip" style="background:#6d4c9a">문서</span></div>
       <blockquote>“최종 영상으로 발표!! 기능을 직관적으로 확인할 수 있는 영상 및 편집 필요!”</blockquote>
-      <div class="plain">병원 씬을 카메라 여섯 대로 나눠 찍고, 편집해서 한 주문이 처음부터 끝까지 가는 모습을 보여 줍니다. 찍을 때마다 어떤 코드로 찍었는지와 파일 지문(sha256)을 남겨서, 영상이 실제 실행이라는 것을 확인할 수 있게 했습니다.<div class="dh">자세히</div><ul><li>촬영 계획 v4.2: 뷰 여섯(floor_top · m0609_shelf · m0609_dispenser · a1_pick · amr_chase · bed_a1), 손 카메라 PiP, 웹 화면 오른쪽 절반</li><li>테이크 조건: 1920×1080 원본 렌더 · F11 뷰포트 · 30 fps · --view &lt;이름&gt;. 테이크마다 SHA · 시각 · sha256 64자 · fps · 드롭</li><li>재테이크는 같은 뷰 3번까지, 버린 테이크도 원본 보존</li><li>5분 구성: 영상 130 s + 슬라이드 약 13장(영상 길이 130/90 s 는 재범 결정 대기)</li></ul></div>
-      <div class="key">▸ 뷰 6개 · 1920×1080 30 fps · 테이크마다 sha256 · 같은 뷰 3번까지</div>
-      <div class="ev">docs/presentation/hospital-demo-shotlist.md 7-1절</div>
-      <div class="left">남은 것 · 9/25 리허설 · 영상 130/90 s 결정</div>
+      <div class="plain">판정에 쓴 실제 실행(run)의 녹화를 이어 붙여 한 주문이 처음부터 끝까지 가는 모습을 보여 줍니다. 컷마다 어떤 run 인지와 파일 지문(sha256), 배속을 화면에 남겨서, 영상이 실제 실행이라는 것을 확인할 수 있게 했습니다.<div class="dh">자세히</div><ul><li>편집 계획: 안전판 = v0.5.0(a4b1a4e) 등록 PASS run 녹화 6개(한 바퀴 · seed 11/23 · 10건 · Play/Stop · AMR 2대)</li><li>시간표 300 s: 영상 158 s(M0609 보충은 1× 50 s) · 슬라이드 142 s(본 발표 7쪽 + 제어 · 구조 · 스택 3쪽)</li><li>첫 화면 "서로 다른 run 6개를 이어 붙였다", 끝 화면 run_id · sha256 표. 배속 구간은 ×N 계속 표시</li><li>촬영 계획 v5(여섯 뷰)는 본촬영 기록이 없어 기록(동결)으로 남겼다</li></ul></div>
+      <div class="key">▸ 300 s = 영상 158 s + 슬라이드 142 s · 등록 run 6개 · 컷마다 run ID · 배속</div>
+      <div class="ev">docs/presentation/edit-plan-5min.md</div>
+      <div class="left">남은 것 · 편집본 · 리허설 시간 기록</div>
     </div><div class="card">
       <div class="ch"><b>문서 구성 · 시간</b><span class="chip" style="background:#6d4c9a">문서</span></div>
       <blockquote>“PPT 및 발표가 제시한 문서 구성과 시간을 준수 여부를 평가 — flowchart, 시스템 아키텍쳐, 기술 스택 등”</blockquote>
-      <div class="plain">요구한 흐름도, 시스템 구조도, 기술 스택을 실제 코드와 똑같이 그렸고, 발표를 5분에 맞춘 시간표를 만들었습니다.<div class="dh">자세히</div><ul><li>시스템 그림 = 슬라이드 4장과 같은 SVG 파일(동일본)</li><li>orchestrator 트립 flowchart · 기술 스택 한 장</li><li>5분 시간표: 영상 130 s + 슬라이드, 부록 3장</li></ul></div>
+      <div class="plain">요구한 흐름도, 시스템 구조도, 기술 스택을 실제 코드와 똑같이 그렸고, 발표를 5분에 맞춘 시간표를 만들었습니다.<div class="dh">자세히</div><ul><li>로봇별 제어 flowchart · 시스템 아키텍처(PC · 역할 · 노드 · 도메인) · 기술 스택 3장, 값은 main 파일:줄에서</li><li>쓰지 않는 말 8개를 근거와 함께 적었다(참값 센서 집기 · 봉투 스폰 · AMCL 없음 · MoveIt 아님 등)</li><li>5분 시간표: 영상 158 s + 슬라이드 142 s</li></ul></div>
       <div class="key">▸ flowchart · 아키텍처(코드와 동일본) · 기술 스택 · 5분표</div>
-      <div class="ev">docs/architecture/system-overview.svg</div>
+      <div class="ev">docs/presentation/tech-3.html</div>
       <div class="left">남은 것 · 리허설 시간 기록(9/29)</div>
-    </div></div><div class="foot"><span>2026-09-25 01:00 KST, main e9fa2e8 · 수치는 9/28(월) 18:00 증거 동결 뒤 한 번 더 맞춘다</span><span>6</span></div></section></div>
+    </div></div><div class="foot"><span>2026-09-28, main 66eeee8 · v1.0.0 → a5d1107 · 수치는 evidence 의 v0.5.0 · v1.0.0 배포 기록에서 옮겼다</span><span>6</span></div></section></div>
 <div class="frame"><section class="slide">
   <div class="head"><h2><span class="num">3.7</span> 챌린지</h2><span class="pts">5점</span></div>
   <div class="cards g1"><div class="card">
@@ -192,7 +192,7 @@ blockquote{margin:0;background:var(--tint);border-radius:8px;padding:6px 10px;fo
       <div class="key">▸ Nav2 0/6 → 6/6 · rtf 0.34 → 0.69</div>
       <div class="ev">docs/presentation/challenge-hospital-nav2.md</div>
       <div class="left">남은 것 · 리포트 ② 본문</div>
-    </div></div><div class="foot"><span>2026-09-25 01:00 KST, main e9fa2e8 · 수치는 9/28(월) 18:00 증거 동결 뒤 한 번 더 맞춘다</span><span>7</span></div></section></div>
+    </div></div><div class="foot"><span>2026-09-28, main 66eeee8 · v1.0.0 → a5d1107 · 수치는 evidence 의 v0.5.0 · v1.0.0 배포 기록에서 옮겼다</span><span>7</span></div></section></div>
 <script>
 function fit(){document.querySelectorAll('.frame').forEach(f=>{const s=f.firstElementChild;const k=f.clientWidth/1280;s.style.transform=k<1?'scale('+k+')':'none'})}
 addEventListener('resize',fit);fit();

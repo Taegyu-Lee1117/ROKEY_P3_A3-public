@@ -30,13 +30,13 @@ figcaption{font-size:13px;color:var(--mute);margin-top:6px}
 <div class="frame"><section class="slide">
   <div class="head"><h2><span class="num">3.1</span> 디지털 트윈 설계 및 납품 품질</h2><span class="pts">20점</span></div>
   <div class="mid">
-    <div class="kpis"><div class="kpi"><div class="v">5/5</div><div class="l">다섯 장면 한 바퀴 · DELIVERED</div></div><div class="kpi"><div class="v">10/10</div><div class="l">병상 D1–D10 배송</div></div></div>
+    <div class="kpis"><div class="kpi"><div class="v">14/14</div><div class="l">v1.0 판정 회전 · 병원 전 구간</div></div><div class="kpi"><div class="v">10/10</div><div class="l">병상 D1–D10 배송(v0.5.0)</div></div></div>
     <figure class="vis"><img src="stills/0924/m1-floor_top.png" alt="병원 전체 — 조제실 · 복도 · 병실"><figcaption>병원 전체 — 조제실 · 복도 · 병실</figcaption></figure>
   </div>
   <ol class="three">
     <li><b>과제</b>병원 약이 조제실에서 병상까지 가는 과정을, 실제로 실험하기 위험한 병동 대신 시뮬레이션에서 검증한다</li>
-    <li><b>방법</b>확정 시나리오 한 흐름 · 통과 기준을 실행 전에 적음 · 실행 명령과 자산 해시를 저장소에</li>
-    <li><b>결과</b>한 바퀴가 판정선(5/5 · 배송 완료 · 접촉 0 · 녹화)을 넘었고, 병상 10곳 모두 배송했다</li>
+    <li><b>방법</b>확정 시나리오 한 흐름 · 통과 기준을 실행 전에 동결(protocol v4) · 실행 명령과 자산 해시를 저장소에</li>
+    <li><b>결과</b>v1.0 회전 7 에서 한 PC 로 14 attempt 모두 판정선(다섯 장면 · 배송 · 접촉 0 · 녹화) 통과. 다중 PC 두 칸은 미실행</li>
   </ol>
   <div class="foot"><span>근거 부록: tutor-response.html</span><span>1 / 7</span></div>
 </section></div>
@@ -62,7 +62,7 @@ figcaption{font-size:13px;color:var(--mute);margin-top:6px}
   <ol class="three">
     <li><b>과제</b>세 로봇(M0609 보충 · UR5 집기 · AMR 운반)이 각자 일을 안정적으로 끝내야 한다</li>
     <li><b>방법</b>팔 속도는 제조사 사양의 80 % · 병상에서 도는 자리를 접근점으로 옮김 · 감속기가 실제 벽까지 거리로 속도를 정함</li>
-    <li><b>결과</b>병상 10곳 모두 배송, 접촉 0. 경로 계획의 안전 여유(팽창 반경)는 그대로 두고 빨라졌다</li>
+    <li><b>결과</b>병상 10곳 모두 배송, 접촉 0. 경로 계획의 안전 여유(팽창 반경)는 그대로 두고 빨라졌다. 감속기 정지 규칙은 v1.0.1 로 미룸(#752)</li>
   </ol>
   <div class="foot"><span>근거 부록: tutor-response.html</span><span>3 / 7</span></div>
 </section></div>
@@ -75,33 +75,33 @@ figcaption{font-size:13px;color:var(--mute);margin-top:6px}
   <ol class="three">
     <li><b>과제</b>M0609 손 카메라가 약통 QR 을 읽지 못했다(모듈 3/3 판독 실패)</li>
     <li><b>방법</b>QR 을 카메라가 보는 면으로 · 네 점 원근 보정 뒤 재판독 · 작으면 2배 확대 재판독 · 로봇이 멈춘 뒤 읽기</li>
-    <li><b>결과</b>맞는 약이면 끼우고, 틀리거나 유효기간이 지나면 거부한다. 집기는 1단계 시뮬 센서 좌표로 검증, 2단계 카메라 좌표 집기는 흡착 잔차 0.10 → 0.057 m(목표 0.04)</li>
+    <li><b>결과</b>맞는 약이면 끼우고, 틀리거나 유효기간이 지나면 거부한다. 집기는 1단계 시뮬 센서 좌표로 검증, 2단계 카메라 좌표 집기는 흡착 잔차 0.10 → 0.057 m 로 목표 0.04 에 못 미쳐 판정 구성에서 뺐다</li>
   </ol>
   <div class="foot"><span>근거 부록: tutor-response.html</span><span>4 / 7</span></div>
 </section></div>
 <div class="frame"><section class="slide">
   <div class="head"><h2><span class="num">3.5</span> 시스템 통합 및 동적 대응 검증</h2><span class="pts">35점</span></div>
   <div class="mid">
-    <div class="kpis"><div class="kpi"><div class="v">10/10</div><div class="l">주문 10건 연속 · 접촉 0</div></div><div class="kpi"><div class="v">N=4 PASS</div><div class="l">다중 PC 분산 실행</div></div></div>
-    <figure class="vis"><img src="../architecture/system-overview.svg" alt="PC 두 대로 역할 분리(P3_ROLES) — 코드에서 옮긴 구조도"><figcaption>PC 두 대로 역할 분리(P3_ROLES) — 코드에서 옮긴 구조도</figcaption></figure>
+    <div class="kpis"><div class="kpi"><div class="v">10/10</div><div class="l">주문 10건 연속 · 접촉 0</div></div><div class="kpi"><div class="v">53/63 → 14/14</div><div class="l">판정 run: v0.5.0 → v1.0</div></div></div>
+    <figure class="vis"><img src="../architecture/system-overview.svg" alt="역할 분리 구조(P3_ROLES) — 기본은 한 PC. 다중 PC 판정은 회전 1–3 에만 있고 v1.0 에서는 미실행"><figcaption>역할 분리 구조(P3_ROLES) — 기본은 한 PC. 다중 PC 판정은 회전 1–3 에만 있고 v1.0 에서는 미실행</figcaption></figure>
   </div>
   <ol class="three">
-    <li><b>과제</b>PC 두 대와 로봇 셋이 끊김 없이 한 시나리오를 돌고, 배치가 바뀌거나 급한 주문이 끼어들어도 버텨야 한다</li>
-    <li><b>방법</b>시뮬레이터 / 제어 · 웹을 PC 로 나눔 · 로봇 사이 인터락 · 진열 무작위 · 긴급 주문 · 같은 10건 시험을 버전마다</li>
-    <li><b>결과</b>10건 시험이 4/10 회귀를 잡았고, 원인(배출 응답이 다른 입력 뒤에 밀림)을 고쳐 10/10</li>
+    <li><b>과제</b>로봇 셋이 한 시나리오를 끊김 없이 돌고, 배치가 바뀌거나 급한 주문이 끼어들어도 버텨야 한다</li>
+    <li><b>방법</b>로봇 사이 인터락 · 진열 무작위(seed 11 · 23) · 긴급 주문 · Play/Stop 복구 · AMR 2대 · 같은 16 attempt 판정을 버전마다</li>
+    <li><b>결과</b>10건 시험이 4/10 회귀를 잡아 10/10 으로. v0.5.0 실패 10건은 분류(robot 1 · infra 6 · operator 3)해 남기고, v1.0 은 14/14</li>
   </ol>
   <div class="foot"><span>근거 부록: tutor-response.html</span><span>5 / 7</span></div>
 </section></div>
 <div class="frame"><section class="slide">
   <div class="head"><h2><span class="num">3.6</span> 발표 및 시연</h2><span class="pts">5점</span></div>
   <div class="mid">
-    <div class="kpis"><div class="kpi"><div class="v">7쪽</div><div class="l">평가 7항목에 한 쪽씩</div></div><div class="kpi"><div class="v">6뷰</div><div class="l">1920×1080 · 30 fps 촬영</div></div></div>
-    <figure class="vis"><img src="stills/0924/m1-bed_a1.png" alt="병상 보관함에 약을 넣는 장면(촬영 뷰)"><figcaption>병상 보관함에 약을 넣는 장면(촬영 뷰)</figcaption></figure>
+    <div class="kpis"><div class="kpi"><div class="v">300 s</div><div class="l">영상 158 s · 슬라이드 142 s</div></div><div class="kpi"><div class="v">run 6개</div><div class="l">컷마다 run ID · 배속 표기</div></div></div>
+    <figure class="vis"><img src="stills/0924/m1-bed_a1.png" alt="병상 보관함에 약을 넣는 장면(9/24 정지 캡처)"><figcaption>병상 보관함에 약을 넣는 장면(9/24 정지 캡처)</figcaption></figure>
   </div>
   <ol class="three">
     <li><b>과제</b>5분 안에 기능이 눈에 보이게 전달해야 한다</li>
-    <li><b>방법</b>flowchart · 시스템 구조도 · 기술 스택을 실제 코드와 같게 · 카메라 여섯 뷰로 같은 버전을 찍어 편집</li>
-    <li><b>결과</b>본 발표 7쪽 + 질의응답용 근거 부록(증거 · 회차 · 한계 전부)</li>
+    <li><b>방법</b>flowchart · 시스템 구조도 · 기술 스택을 실제 코드와 같게 · 등록 run 녹화를 이어 붙이고 배속 · run ID 를 화면에</li>
+    <li><b>결과</b>본 발표 7쪽 + 제어 · 구조 · 스택 3쪽 + 질의응답용 근거 부록(증거 · 회차 · 한계 전부)</li>
   </ol>
   <div class="foot"><span>근거 부록: tutor-response.html</span><span>6 / 7</span></div>
 </section></div>
