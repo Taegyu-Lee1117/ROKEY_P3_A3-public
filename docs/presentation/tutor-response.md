@@ -1,23 +1,23 @@
 # 튜터 평가표 1:1 대응 — 발표 원본
 
 > 작성 세션: 발표(LOQ)-P3A3/0923. 재범 요청(9/25): 튜터 평가 문서의 요구를 1:1 로 말하고 어떻게 대응했는지 보이는 발표. 평가 항목 7개 = 7쪽이다.
-> 기준: 2026-09-25 01:00 KST, main e9fa2e8. 수치는 9/28(월) 18:00 증거 동결 뒤 한 번 더 맞춘다. 요구 원문은 [최종 발표 평가](../reference/tutor/final-presentation-evaluation.md) 2·3절 전사 그대로다. 4–8절은 우리 작성 가이드다. 요구로 세지 않는다. 2절(영상 발표)은 3.6 쪽에 넣었다.
+> 기준: 2026-09-28, main 66eeee8 · v1.0.0 → a5d1107. 수치는 evidence 의 v0.5.0 · v1.0.0 배포 기록에서 옮겼다. 요구 원문은 [최종 발표 평가](../reference/tutor/final-presentation-evaluation.md) 2·3절 전사 그대로다. 4–8절은 우리 작성 가이드다. 요구로 세지 않는다. 2절(영상 발표)은 3.6 쪽에 넣었다.
 > 발표 파일: [tutor-response.html](tutor-response.html). 이 md 와 html 은 [tutor-deck/](tutor-deck/) 의 같은 데이터에서 만든다. 쪽에는 한 일을 요구마다 앞 세 줄만 싣는다.
 
-## 2 최종 영상 발표 — L3 관측
+## 2 최종 영상 발표 — 문서
 
 > 튜터 요구: 최종 영상으로 발표!! 기능을 직관적으로 확인할 수 있는 영상 및 편집 필요!
 
-**대응**: 카메라 여섯 뷰로 같은 SHA 를 찍고, 자막으로 단계·로봇·결과를 표시한다
+**대응**: 등록 run 녹화를 이어 붙이고, 자막으로 단계 · 로봇 · 결과 · 배속 · run ID 를 표시한다
 
-- 촬영 계획 v4.2: 뷰 여섯(floor_top · m0609_shelf · m0609_dispenser · a1_pick · amr_chase · bed_a1), 손 카메라 PiP, 웹 화면 오른쪽 절반
-- 테이크 조건: 1920×1080 원본 렌더 · F11 뷰포트 · 30 fps · --view <이름>. 테이크마다 SHA · 시각 · sha256 64자 · fps · 드롭
-- 재테이크는 같은 뷰 3번까지, 버린 테이크도 원본 보존
-- 5분 구성: 영상 130 s + 슬라이드 약 13장(영상 길이 130/90 s 는 재범 결정 대기)
+- 편집 계획: 안전판 = v0.5.0(a4b1a4e) 등록 PASS run 녹화 6개(한 바퀴 · seed 11/23 · 10건 · Play/Stop · AMR 2대)
+- 시간표 300 s: 영상 158 s(M0609 보충은 1× 50 s) · 슬라이드 142 s(본 발표 7쪽 + 제어 · 구조 · 스택 3쪽)
+- 첫 화면 "서로 다른 run 6개를 이어 붙였다", 끝 화면 run_id · sha256 표. 배속 구간은 ×N 계속 표시
+- 촬영 계획 v5(여섯 뷰)는 본촬영 기록이 없어 기록(동결)으로 남겼다
 
-증거: docs/presentation/hospital-demo-shotlist.md 7-1절 · docs/presentation/talk-5min.md · 촬영 렌더 시험 #240 5809677615(30 fps 300프레임)
+증거: docs/presentation/edit-plan-5min.md · docs/presentation/tech-3.html · docs/presentation/hospital-demo-shotlist.md(기록)
 
-남은 것: 9/25 리허설은 여섯 뷰 × 1테이크다. 재범이 10초 샘플을 검토한다. 편집본에 "회차를 이어 붙임" 자막이 있다
+남은 것: 편집본 제작 · 리허설 시간 기록 — 미실행. 안전판은 기본 뷰 한 앵글이다
 
 ## 3.1 문제 정의 — 문서
 
@@ -41,12 +41,13 @@
 
 - 골든 다섯 장면: ① 조제실 준비 ② M0609 보충 둘 ③ 봉투 A1 끝 ④ UR5 집기 · 적재 ⑤ 목적지 · 복귀
 - 판정선(5/5 · DELIVERED · AMR touch 0 · 녹화)을 회차 전에 적었다(#240 5755830894)
-- 병원 acceptance protocol v1(#682): attempt 11개, 한계를 숫자로 적었다 — 11/11 이어도 95 % 하한 0.762
+- 병원 acceptance protocol v4(frozen): 16 attempt · 판정선 ≥15/16 · 실패마다 failure_class 필수. 15/16 의 95 % 하한 0.736 을 적었다(신뢰도 주장 아님)
+- v0.5.0 회전 1–5: 63 run · PASS 53 · FAIL 10(robot 1 · infra 6 · operator 3). v1.0 회전 7: master01 14/14
 - 주장 범위 고정: Nav2 는 접근점까지, 마지막 0.5 m 는 직접 추종기 · 위치는 시뮬 도크 TF(odom)
 
-증거: main 66450ae 회차46 계약 합격 #240 5807102321 · experiments/protocols/hospital-full-acceptance-v1.json(proposed)
+증거: experiments/protocols/hospital-full-acceptance-v4.json · evidence/deployments/2026-09-27-jaebeom-v0-5-0.md · evidence/deployments/2026-09-28-jaebeom-v1-0-0.md
 
-남은 것: protocol 은 proposed — 동결 뒤 attempt 11개를 다시 돌려야 evidence 가 된다
+남은 것: v1.0 에서 attempt 12 · 13(다중 PC)은 미실행이다. 다중 PC 판정 run 은 회전 1–3 에만 있다
 
 ## 3.1 저장소 완결성 — 문서
 
@@ -63,7 +64,7 @@
 
 남은 것: 환경 변수가 90종이다(설계 갭 P1-5). 한 표로 모으는 일이 남았다
 
-## 3.1 실행 재현성 — 부분
+## 3.1 실행 재현성 — 계약 합격
 
 > 튜터 요구: README 순서만 따라 하면 어느 PC에서도 절대 경로 의존 없이 실행이 재현된다.
 
@@ -72,10 +73,11 @@
 - 회차32: 새 clone · 문서만으로 → 주문 전에 멈춤, 막힌 줄 13개를 기록
 - 문서 보강(#635) 뒤 회차33: 새 clone 4/5 까지
 - Isaac 셸은 env -i 로 시스템 ROS 를 섞지 않는다(절대 경로 대신 P3_REPO)
+- protocol phase F(attempt 16): 새 clone → 주문 완료 PASS. 회전 1 503.087 s · 회전 4 503.786 s, 자산 해시 일치
 
-증거: #240 5800028169(회차32) · 5800180626(회차33) · docs/runbooks/hospital-demo.md
+증거: #240 5800028169(회차32) · 5800180626(회차33) · evidence/deployments/2026-09-27-jaebeom-v0-5-0.md 새 clone 절 · docs/runbooks/hospital-demo.md
 
-남은 것: 새 clone 한 바퀴 5/5 는 아직 없다 — G8 재실측(gh 인증 대기)
+남은 것: v1.0 회전 7 attempt 16 은 PASS 이나 fresh_clone 두 값이 비었다(null). 회전 4 값은 STEPS.md 를 회차 뒤 옮겨 쓴 입력이다
 
 ## 3.2 씬 구성 — 계약 합격
 
@@ -89,7 +91,7 @@
 
 증거: docs/architecture/system-overview.md · #240 5807102321(회차46)
 
-남은 것: 바닥 데코는 main 에 넣고 한 바퀴 확인 중(작전 배정)
+남은 것: 바닥 데코는 main 에 들어갔다(p3sim/hospital_decor.py)
 
 ## 3.2 물리 속성 — L3 관측
 
@@ -120,7 +122,7 @@
 
 남은 것: 손 카메라 이미지 Hz 를 판정선에 넣는 안(v0.5.0 제안)
 
-## 3.2 재현성(Play/Stop) — L3 관측
+## 3.2 재현성(Play/Stop) — 계약 합격
 
 > 튜터 요구: Play/Stop 반복 실행 시 매번 동일한 초기 상태에서 동일한 동작 결과가 재현된다.
 
@@ -133,7 +135,7 @@
 
 증거: #240 5802419185 · 5810138800 · 5815786839 · 5814610703 · 5816054551
 
-남은 것: "같은 초기 상태" 를 자세로 대조하는 줄이 없다. protocol 측정 추가 제안이다. master02 737fee9 는 트레이 drift 0.0342 > 0.03 이다
+남은 것: protocol phase C(attempt 7 · 8)로 들어가 v0.5.0 · v1.0 에서 PASS 했다. "같은 초기 상태" 를 자세로 대조하는 줄은 없다. master02 737fee9 는 트레이 drift 0.0342 > 0.03 이다
 
 ## 3.3 개별 로봇 동작 — 계약 합격
 
@@ -148,7 +150,7 @@
 
 증거: beds-all #240 5810523930 · 5811299608 · 5814924837 · 5816206952 · 10건 #240 5808852884 · docs/reha/ 골든 계보
 
-남은 것: 속도 90 % exp(#695)는 회차 판정 전
+남은 것: 속도 90 %(#695) 판정 여부는 미확인. 감속기 정지 규칙(긴급정지 감지)은 v1.0.1 로 미룸(#752)
 
 ## 3.3 설계-구현 일치 — 문서
 
@@ -189,7 +191,7 @@
 - 유효기간 지난 약통은 expired 로 거부(실습41 B)
 - 봉투 집기 · 인식표 인증은 v0 참값 센서(결정) — 카메라는 v1 옵션
 
-증거: docs/presentation/qr-reading-rounds.md 2절 · k5-delivery-interface.md 5행
+증거: docs/presentation/qr-reading-rounds.md 2절 · docs/architecture/k5-delivery-interface.md 5행
 
 남은 것: 카메라가 봉투 집기 좌표를 바꾼 통과 회차는 없다 — 발표에서 역할을 나눠 말한다
 
@@ -208,20 +210,21 @@
 
 남은 것: 프레임당 지연(ms) 실측 없음
 
-## 3.5 시스템 통합 — 계약 합격
+## 3.5 시스템 통합 — 부분
 
 > 튜터 요구: 다중 PC 간 ROS2 통신이 정상이고, 시작부터 완료까지 전체 파이프라인이 끊김 없이 연결된다.
 
-**대응**: 두 PC 로 나눠 한 주문을 끝까지 돌렸다. 기본 실행은 한 PC 다
+**대응**: 두 PC 로 나눠 한 주문을 끝까지 돌린 기록이 있다. v1.0 판정은 한 PC 다
 
 - P3_ROLES: master01 = stage(Isaac), master02 = arm · nav · stack · web(도메인 131)
 - 회차19 다중 PC 계약 합격: rtf 0.711(한 PC 0.686)
 - fcec7a8 N=4 다중 PC PASS: ORDER_DONE · DOCKED, /clock 발행자 1
 - 이득 +0.025 → 촬영은 한 PC(결정 ⑤)
+- protocol phase E(attempt 12 · 13): 회전 2 · 3 에서 돌았고 판정은 FAIL(#726 · #747 · #745 — protocol 문구 · operator)
 
-증거: #240 5797973069 · 5797973429(회차19) · #240 5816379015 · 5816418529(fcec7a8)
+증거: #240 5797973069 · 5797973429(회차19) · #240 5816379015 · 5816418529(fcec7a8) · evidence/deployments/2026-09-28-jaebeom-v1-0-0.md
 
-남은 것: 다중 PC 가 병원 protocol 밖이다 — phase E 추가 제안(#696). 오늘 밤 10건 · N=2 결과 대기
+남은 것: v1.0(a5d1107)에서 다중 PC attempt 12 · 13 은 미실행이다. "다중 PC 로 v1.0 검증" 이라고 말하지 않는다
 
 ## 3.5 다중 로봇 조율 — 계약 합격
 
@@ -236,9 +239,9 @@
 
 증거: #240 5808852884(10건 I) · #240 5796814149 · 5801263234(N=2) · docs/reha/reha-07.md A–I
 
-남은 것: 10건 계약 합격은 한 회차 — 재현 회차 필요
+남은 것: 10건 attempt 6 은 v0.5.0 · v1.0 판정 회전에서 여러 번 PASS 했다(v1.0 rtf 0.505)
 
-## 3.5 동적 대응 — L3 관측
+## 3.5 동적 대응 — 계약 합격
 
 > 튜터 요구: 물체 위치가 매번 달라져도(랜덤 스폰) 정상 동작하고, 외부 이벤트에 따라 동작이 결정된다.
 
@@ -251,9 +254,9 @@
 
 증거: #240 5802558111(회차40) · docs/reha/reha-06.md · #240 5808852884
 
-남은 것: protocol 은 seed 7 한 블록이다. seed 추가 제안이다. 스폰 좌표 로그 제안이다. 회피 더미(#688)는 L3 회차를 찾지 못했다
+남은 것: seed 11 · 23 은 protocol attempt 14 · 15 로 들어가 v1.0 에서 PASS 했다. 더미 · 보행자 ON 회차(v0.5.0 10건 조우 28)가 있다. 긴급 주문은 요청 대기열에서 앞서는 것이고 진행 중 배송을 선점하지 않는다
 
-## 3.5 검증 및 분석 — L3 관측
+## 3.5 검증 및 분석 — 계약 합격
 
 > 튜터 요구: 성공률·소요 시간 등 사전 정의 기준으로 정량 측정하고, 실패 원인과 한계를 분석했다.
 
@@ -266,7 +269,7 @@
 
 증거: docs/reha/rounds-240.md · docs/reha/reha-07.md · docs/analysis/2026-09-25-v050-scorecard-evidence-map.md
 
-남은 것: protocol 동결 뒤 attempt 11개 성공률 표 — 9/28 동결 전
+남은 것: 성공률 표: v0.5.0 회전 1–5 63 run · PASS 53 · FAIL 10(robot 1 · infra 6 · operator 3), 회전 6 중단(operator 3), v1.0 회전 7 14/14. 무실패 16/16 회전은 없다
 
 ## 3.6 문서 구성 · 시간 — 문서
 
@@ -274,11 +277,11 @@
 
 **대응**: flowchart · 아키텍처 · 기술 스택을 실제 코드와 같게 그렸다. 5분에 맞췄다
 
-- 시스템 그림 = 슬라이드 4장과 같은 SVG 파일(동일본)
-- orchestrator 트립 flowchart · 기술 스택 한 장
-- 5분 시간표: 영상 130 s + 슬라이드, 부록 3장
+- 로봇별 제어 flowchart · 시스템 아키텍처(PC · 역할 · 노드 · 도메인) · 기술 스택 3장, 값은 main 파일:줄에서
+- 쓰지 않는 말 8개를 근거와 함께 적었다(참값 센서 집기 · 봉투 스폰 · AMCL 없음 · MoveIt 아님 등)
+- 5분 시간표: 영상 158 s + 슬라이드 142 s
 
-증거: docs/architecture/system-overview.svg · docs/presentation/slides.html · docs/presentation/talk-5min.md
+증거: docs/presentation/tech-3.html · docs/presentation/tech-3-sources.md · docs/presentation/edit-plan-5min.md
 
 남은 것: 리허설 시간 기록은 9/29 — 미실행
 
@@ -294,4 +297,4 @@
 
 증거: docs/presentation/challenge-hospital-nav2.md · docs/presentation/challenge-report-0925.md · challenge-rtf-levers.md · challenge-multipc-bench.md
 
-남은 것: 리포트 ② 본문은 9/25 작성
+남은 것: 리포트 ② 는 9/28 에 자리표시를 채웠고 6절에 비는 곳을 적었다. rtf 0.34 → 0.69 는 장비가 섞인 값이다
