@@ -21,7 +21,7 @@
 - 기본은 한 PC: `tools/demo_v2.sh:234`, [ADR 0005](../adr/0005-deployment-single-master-default.md).
 - 도메인: `P3_DOMAIN` 은 필수 값이다(`tools/demo_v2.sh:14-17`). 다중 PC 판정 구성은 131 이다(protocol v4 §2 · §5).
 - [시스템 그림](../architecture/system-overview.md)(9/24, `66450ae`) 대비 이 슬라이드에서 더한 것: `map_activation_guard`(`nav2.launch.py:92`, 9/27 `33a45b86`), `m0609_detector`(`stub_loop.launch.py:378-384`, `P3_CONTAINER_QR=1` 이면 켜짐 `demo_v2.sh:163,431`), 도메인 131.
-- 이 슬라이드에서 뺀 것: `stub_detector` — 골든 구성에서 launch 기본값대로 켜질 수 있으나(`stub_loop.launch.py:136,366-367`) 실제로 떠 있는지 미확인이다.
+- 이 슬라이드에서 `stub_detector` 를 뺐다. 골든 구성에서 launch 기본값대로 켜질 수 있다(`stub_loop.launch.py:136,366-367`). 실제로 떠 있는지는 미확인이다.
 - 시스템 그림 문서 자체의 "두 대 회차는 한 번"(1절)은 낡았다. 이 슬라이드는 그 문장을 쓰지 않는다. 문서 갱신은 별도다.
 
 ## 3. 기술 스택(3쪽)
