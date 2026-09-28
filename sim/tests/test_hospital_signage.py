@@ -37,21 +37,27 @@ class Signage(unittest.TestCase):
 
     def test_everything_is_placed_and_the_plan_is_deterministic(self):
         names = [s["name"] for s in self.plan["signs"]]
-        self.assertEqual(["ward_C1", "ward_C2", *[f"bed_D{i}" for i in range(1, 11)], "station_b", "pharmacy"], names)
+        self.assertEqual(["ward_C1", "ward_C2", *[f"bed_D{i}" for i in range(1, 11)], "station_b", "pharmacy",
+                          "poster_hands", "poster_fall", "poster_quiet",
+                          "hang_lobby", "hang_lobby_back", "hang_C1", "hang_C2"], names)
         self.assertEqual(["mat_C1", "mat_C2", "mat_pharmacy"], [m["name"] for m in self.plan["mats"]])
         self.assertEqual([], self.plan["skipped"])
         again = S.plan(self.grid, self.anchors, hn.STATION_B_TABLE, self.avoid)
         self.assertEqual(self.plan, again)
 
     def test_signs_sit_in_the_height_band_outside_the_lidar_plane(self):
-        """RTX 라이다 스캔 띠 0.1–0.6 m·충전 판 규칙 0.85 m 위. 모든 판이 1.0–1.8 m 안이다."""
+        """RTX 라이다 스캔 띠 0.1–0.6 m·충전 판 규칙 0.85 m 위. 벽 판은 1.0–1.8 m 안이다(천장 안내판은 따로)."""
         for sign in self.plan["signs"]:
+            if sign.get("hang"):
+                continue
             zs = [p[2] for p in sign["quad"]]
             self.assertGreaterEqual(min(zs), S.Z_MIN, sign["name"])
             self.assertLessEqual(max(zs), S.Z_MAX, sign["name"])
 
     def test_every_sign_has_a_wall_behind_and_faces_the_free_side(self):
         for sign in self.plan["signs"]:
+            if sign.get("hang"):
+                continue
             (cx, cy), (fx, fy) = sign["centre"], sign["facing"]
             behind = (cx - fx * (S.WALL_OFFSET + S.BEHIND), cy - fy * (S.WALL_OFFSET + S.BEHIND))
             self.assertTrue(self.grid.is_blocked(*behind), f"{sign['name']} 뒤 {behind}")
@@ -62,6 +68,40 @@ class Signage(unittest.TestCase):
             else:
                 front = (cx + fx * S.FRONT, cy + fy * S.FRONT)
                 self.assertFalse(self.grid.is_blocked(*front), f"{sign['name']} 앞 {front}")
+
+    def test_hanging_signs_are_overhead_on_free_floor(self):
+        """천장 안내판(재범 9/28 데코 2차): 로봇·보행자 머리 위(2.0–2.5 m), 밑 바닥이 비었다(벽·기둥을 안 뚫는다)."""
+        hangs = [s for s in self.plan["signs"] if s.get("hang")]
+        self.assertEqual(4, len(hangs))
+        for sign in hangs:
+            zs = [p[2] for p in sign["quad"]]
+            self.assertGreaterEqual(min(zs), S.Z_HANG_MIN, sign["name"])
+            self.assertLessEqual(max(zs), S.Z_HANG_MAX, sign["name"])
+            for x, y, _z in sign["quad"]:
+                self.assertFalse(self.grid.is_blocked(x, y), (sign["name"], x, y))
+
+    def test_the_lobby_hanging_sign_reads_both_ways_and_ward_signs_face_the_corridor(self):
+        front = next(s for s in self.plan["signs"] if s["name"] == "hang_lobby")
+        back = next(s for s in self.plan["signs"] if s["name"] == "hang_lobby_back")
+        self.assertEqual(((-1.0, 0.0), (1.0, 0.0)), (front["facing"], back["facing"]))   # 단면 둘을 등지게
+        self.assertAlmostEqual(S.HANG_GAP, back["centre"][0] - front["centre"][0], places=9)
+        self.assertIn("병동", front["text"])
+        self.assertIn("조제실", back["text"])
+        for room, text in (("C1", "병동 A"), ("C2", "병동 B")):
+            door = self.anchors["doors"][room]
+            sign = next(s for s in self.plan["signs"] if s["name"] == f"hang_{room}")
+            self.assertEqual(text, sign["text"])
+            self.assertEqual((-1.0, 0.0), sign["facing"])
+            self.assertAlmostEqual(door["center"][1], sign["centre"][1], places=6)
+            self.assertLess(door["center"][0] - sign["centre"][0], 2.0)
+
+    def test_lobby_posters_are_on_the_south_wall_spread_out(self):
+        posters = [s for s in self.plan["signs"] if s["name"].startswith("poster_")]
+        self.assertEqual(3, len(posters))
+        for sign in posters:
+            self.assertEqual((0.0, 1.0), tuple(round(v, 9) + 0.0 for v in sign["facing"]))
+        xs = sorted(s["centre"][0] for s in posters)
+        self.assertTrue(all(b - a > 3.0 for a, b in zip(xs, xs[1:], strict=False)), xs)
 
     def test_ward_signs_are_beside_their_doors_and_bed_signs_at_their_beds(self):
         for room in ("C1", "C2"):
@@ -132,7 +172,8 @@ class Budget(unittest.TestCase):
             self.assertEqual(([4], [0, 1, 2, 3]), (counts, indices))
             self.assertEqual(4, len(points))
             self.assertEqual(3, len(color))
-        self.assertLessEqual(len(signage["signs"]), 14)
+        # 9/25 1차 14장 → 9/28 2차 21장(판 7장만 더함, 메시·재질·텍스처는 그대로 하나씩).
+        self.assertLessEqual(len(signage["signs"]), 21)
 
     def test_one_sign_mesh_one_material_one_texture_and_no_per_sign_prims(self):
         source = (STANDALONE / "p3sim" / "hospital_signage.py").read_text(encoding="utf-8")

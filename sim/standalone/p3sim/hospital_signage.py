@@ -38,15 +38,37 @@ SIGN_TEXTS = {
     **{f"D{i}": "D" for i in range(1, 11)},
     "간호스테이션 B": "B",
     "조제실": "P",
+    # 2차(재범 9/28 "릴리즈 1.0 찍었는데 데코"): 천장 방향 안내판(W)과 로비 벽 안내(I·주의 !).
+    "↑ 병동 A·B": "W", "↑ 로비·조제실": "W", "병동 A": "W", "병동 B": "W",
+    "손 위생": "I", "낙상 주의": "!", "정숙": "I",
 }
-SIGN_COLORS = {"B": BLUE, "C": GREEN, "D": YELLOW, "P": ORANGE}
+#: 안내판 남색, 안내 포스터 청록, 주의 노랑. 흰 바탕은 쓰지 않는다(아래 `sign_style`).
+NAVY = (0.10, 0.20, 0.50)
+TEAL = (0.05, 0.50, 0.50)
+SIGN_COLORS = {"B": BLUE, "C": GREEN, "D": YELLOW, "P": ORANGE, "W": NAVY, "I": TEAL, "!": YELLOW}
 #: 판 크기(폭, 높이, 아래 끝 z) — 아틀라스 칸과 같은 4:1.
 SIZE_WARD = (0.80, 0.20, 1.45)
 SIZE_BED = (0.60, 0.15, 1.20)
 SIZE_STATION = (1.20, 0.30, 1.40)
 SIZE_PHARMACY = (0.80, 0.20, 1.45)
-#: 판 높이 띠(m) — 라이다 스캔 띠·충전 판 규칙 밖.
+SIZE_POSTER = (1.00, 0.25, 1.40)
+#: 천장 안내판(폭, 높이, 아래 끝 z). 로봇(팔 포함 1.4 m 안팎)·보행자(1.64 m) 머리 위다.
+SIZE_HANG = (1.20, 0.30, 2.05)
+#: 판 높이 띠(m) — 라이다 스캔 띠·충전 판 규칙 밖. 천장 안내판은 따로(`Z_HANG_MIN`–`Z_HANG_MAX`).
 Z_MIN, Z_MAX = 1.0, 1.8
+Z_HANG_MIN, Z_HANG_MAX = 2.0, 2.5
+#: 두 면 안내판의 앞뒤 판 간격(m). 단면 판 둘을 등지게 붙인다(메시·재질은 그대로 하나).
+HANG_GAP = 0.01
+#: 천장 안내판 둘레에서 빈 바닥이어야 하는 반폭·앞뒤(m) — 기둥·벽을 뚫지 않게.
+HANG_CLEAR = 0.20
+#: 로비 → 동쪽 복도 갈림길(코어 북쪽, 복도 y 4.2–10.15). 앞(−x, 로비)·뒤(+x, 병동 쪽) 글자.
+HANG_LOBBY = {"centre": (12.5, 7.2), "front": "↑ 병동 A·B", "back": "↑ 로비·조제실"}
+#: 병동 문 앞에서 복도 쪽으로 띄우는 거리(m).
+HANG_DOOR_BACK = 1.50
+#: 로비 남쪽 벽 안내(빈 쪽 y 에서 −y 로 벽을 찾는다). 로비 폭에 고르게 — 벽 앞면이 판 폭 내내 같은 자리만
+#: (지도로 훑어 판이 서는 x: −11…−6.5, −4.5…−3.5, −2…−0.5, 1…2, 4.5).
+POSTERS = (("poster_hands", "손 위생", (-9.0, -1.8)), ("poster_fall", "낙상 주의", (-4.0, -1.8)),
+           ("poster_quiet", "정숙", (1.5, -1.8)))
 
 #: 병동 문 판은 문 북쪽 끝에서 이만큼 띄운다(m) — 앞의 값부터 시도해 벽이 판 전체 뒤에 고르게 있는 첫 자리.
 #: 문 남쪽에는 C 협탁(station_c/d)이 있다. C2 문 북쪽 (20.4–20.6, 0.9–1.1)에는 작은 물체가 있어 더 띄운다.
@@ -116,6 +138,20 @@ def _on_wall(grid, start, direction, along, size, check_front=True):
     return centre, None
 
 
+def _hang_clear(grid, centre, along, width):
+    """천장 안내판 밑 바닥이 비었나(판 폭 + 둘레 `HANG_CLEAR`). 막혔으면 까닭, 비었으면 None."""
+    half = width / 2.0 + HANG_CLEAR
+    n = int(math.ceil(2 * half / 0.05))
+    for i in range(n + 1):
+        s = -half + 2 * half * i / n
+        for d in (-HANG_CLEAR, 0.0, HANG_CLEAR):
+            x = centre[0] + along[0] * s - along[1] * d
+            y = centre[1] + along[1] * s + along[0] * d
+            if grid.is_blocked(x, y):
+                return f"안내판 밑 ({x:.2f}, {y:.2f}) 가 막혔다(벽·기둥)"
+    return None
+
+
 def _mat(name, x0, y0, x1, y1, color):
     quad = [(x0, y0, LIFT_MAT), (x1, y0, LIFT_MAT), (x1, y1, LIFT_MAT), (x0, y1, LIFT_MAT)]
     return {"name": name, "quad": quad, "color": color}
@@ -178,6 +214,25 @@ def plan(grid, anchors, station_b_table, avoid=()):
         x0 = PHARMACY_DOOR["probe_x"] - door_face + STEP
         mats.append(_mat("mat_pharmacy", x0, PHARMACY_DOOR["y0"], x0 + PHARMACY_MAT_DEPTH, PHARMACY_DOOR["y1"],
                          MAT_GRAY))
+    # 로비 남쪽 벽 안내 포스터(+y 를 본다).
+    for name, text, start in POSTERS:
+        add_sign(name, text, [start, (start[0] + 0.5, start[1]), (start[0] - 0.5, start[1])], (0.0, -1.0),
+                 (1.0, 0.0), SIZE_POSTER)
+    # 천장 안내판: 갈림길 두 면, 병동 문 앞 한 면(복도 −x 를 본다).
+    hangs = [("hang_lobby", HANG_LOBBY["centre"], HANG_LOBBY["front"], HANG_LOBBY["back"])]
+    for room, text in (("C1", "병동 A"), ("C2", "병동 B")):
+        door = anchors["doors"][room]
+        hangs.append((f"hang_{room}", (door["center"][0] - HANG_DOOR_BACK, door["center"][1]), text, None))
+    for name, centre, front, back in hangs:
+        why = _hang_clear(grid, centre, (0.0, 1.0), SIZE_HANG[0])
+        if why is not None:
+            skipped.append((f"sign:{name}", why))
+            continue
+        signs.append({**_sign(name, front, (centre[0] - HANG_GAP / 2.0, centre[1]), (-1.0, 0.0), SIZE_HANG),
+                      "hang": True})
+        if back is not None:
+            signs.append({**_sign(f"{name}_back", back, (centre[0] + HANG_GAP / 2.0, centre[1]), (1.0, 0.0),
+                                  SIZE_HANG), "hang": True})
     # 매트 검사: 빈 바닥(판 안 0.1 m 격자), 워크셀 밖, 다른 바닥 판과 안 겹침.
     kept = []
     for mat in mats:
@@ -274,4 +329,4 @@ def sign_style(text):
     흰 바탕은 쓰지 않는다 — 카메라 봉투 검출기가 밝고 채도 낮은 덩어리를 찾는다.
     """
     background = SIGN_COLORS[SIGN_TEXTS[text]]
-    return background, (D.LIGHT_INK if background in (BLUE, GREEN) else D.DARK_INK)
+    return background, (D.LIGHT_INK if background in (BLUE, GREEN, NAVY, TEAL) else D.DARK_INK)
