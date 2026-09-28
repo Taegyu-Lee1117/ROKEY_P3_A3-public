@@ -27,8 +27,8 @@
 | master01 | 0.418(`5a10c79`, render 기본) | 0.683 · 0.686(`0819f80` 인자 없음 · `bfc8c38`) | render_every 2 기본 |
 
 - 제목의 "0.34 → 0.69" 는 두 장비의 숫자를 섞은 것이다. 말할 때는 **장비가 다르다**고 같이 말한다.
-- 판정선(5/5 · touch 0 · DELIVERED)을 지키면서 빨라졌다: reha-04 master02 N=2 는 5/5 · touch 0 · rtf 0.429 다. reha-05 골든-2(`138cbac`)는 master02 계약 합격 rtf 0.550, master01 회차24 rtf 0.676 이다([리하 README](../reha/README.md) 04 · 05행).
-- 판정 구성(더미 · 보행자 · 비전 · 녹화 ON)에서는 더 낮다. v1.0 회전 7(`9760d9d`, master01) 14 attempt 가 모두 PASS · touch 0 이고 rtf 는 0.457–0.601 이다([v1.0.0 배포 기록](../../evidence/deployments/2026-09-28-jaebeom-v1-0-0.md), `evidence/runs/20260928*` · notes `campaign r7`). 골든 0.69 와의 차이를 무엇이 만드는지는 재지 않았다(미확인).
+- 판정선(5/5 · touch 0 · DELIVERED)을 지키면서 빨라졌다: reha-04 master02 N=2 는 5/5 · touch 0 · rtf 0.429 다. reha-05 골든-2(`138cbac`) master02 계약 합격 rtf 는 0.550 이다. master01 회차24 rtf 는 0.676 이다([리하 README](../reha/README.md) 04 · 05행).
+- 판정 구성(더미 · 보행자 · 비전 · 녹화 ON)에서는 더 낮다. v1.0 회전 7(`9760d9d`, master01) 14 attempt 가 모두 PASS 다. touch 는 0 이다. rtf 는 0.457–0.601 이다([v1.0.0 배포 기록](../../evidence/deployments/2026-09-28-jaebeom-v1-0-0.md), `evidence/runs/20260928*` · notes `campaign r7`). 골든 0.69 와의 차이를 무엇이 만드는지는 재지 않았다(미확인).
 
 ## 4. 곁가지 발견 — 감속기
 
