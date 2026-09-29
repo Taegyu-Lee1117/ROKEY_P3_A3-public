@@ -25,6 +25,21 @@ latest, final2, new_new를 버전 식별자로 쓰지 않는다.
 물리량은 단위를 함께 쓰고 yaw는 rad 기준으로 계약에 명시한다.
 clock과 frame의 단일 작성자는 [계약 가이드](../architecture/README.md)에서 확정한다.
 
+## 실제로 쓰인 이름 (관측, 2026-09-30)
+
+규칙이 아니라 관측이다. 위 표를 바꾼 결정은 찾지 못했다.
+
+- **브랜치.** 최근 머지된 PR 300건의 head 브랜치 접두사를 셌다(`gh pr list --state merged -L 300`).
+  - `docs/` 98, `feat/` 78, `fix/` 54, `evidence/` 28, `exp/` 17, `cursor/` 6, `perf/` 5, `codex/` 5, 그 밖 9 이다.
+  - 표에 없는 `evidence/`·`exp/`·`perf/`·`cursor/` 가 쓰였다.
+  - `evidence/` 는 run·배포 기록 PR 이다(예: #779 `evidence/deploy-v1-0-0`).
+  - `exp/` 는 실험 브랜치와 protocol 동결 PR 이다(예: #756 `exp/hospital-full-v3-freeze`).
+  - 표의 `test/`·`refactor/`·`chore/`·`ci/` 는 이 300건에 없다.
+  - ROS 코드 브랜치에 패키지 이름을 앞에 두지 않은 예가 있다. #788(navigation)은 `feat/governor-slow-70` 이다.
+- **태그.** 규칙은 `v<major>.<minor>.<patch>` 다([릴리즈 규칙](../planning/schedule.md#릴리즈-규칙)).
+  그 밖에 pre-release `v0.5.0-rc.1` 과 자산 태그 `assets/hospital-20260918` 이 있다(`gh release list`).
+  지금 최신 릴리스는 `v1.1.0`(`f316197`)이다.
+
 ## 본문에 물결표를 쓰지 않는 이유
 
 GitHub은 물결표 **하나 또는 둘**을 취소선 표시로 읽는다. `~~지운 글~~`뿐 아니라 `~지운 글~`도 취소선이 된다.

@@ -6,13 +6,16 @@ ROS 패키지의 share 설치 경로와 Isaac 런타임 경계를 유지한다.
 ```text
 ROKEY_P3_A3/
 ├── AGENTS.md / CLAUDE.md    # 공통 진입점
-├── src/                    # colcon 패키지; USD는 rokey_p3_description
-├── sim/                    # Isaac standalone와 L3
+├── README.md / CONTRIBUTING.md / ruff.toml
+├── .github/                # CI 워크플로·CODEOWNERS·이슈와 PR 틀
+├── src/                    # colcon 패키지 7개(rokey_p3_*); 조제기 USD·zones·routes 는 rokey_p3_description
+├── sim/                    # Isaac 실행 코드(standalone)·병원 씬(scenes)·자산(assets)·시험(tests)
 ├── config/                 # 배포 설정; local은 gitignored
-├── experiments/            # 측정 전에 검토하는 protocol
-├── evidence/               # 실행 manifest·검토·배포 기록
+├── experiments/            # protocol(동결 전 검토)·fixtures(성공 회차 입력)·templates
+├── evidence/               # runs·reviews·deployments 기록
 ├── schemas/                # 기계가 검사할 기록 계약
-├── tools/ / tests/         # GPU 없는 저장소 검증
+├── tools/                  # 기동(demo_v2.sh)·기동 전 확인·집계·저장소 검사 도구
+├── tests/                  # tools 와 저장소 규칙 시험(GPU 없음)
 ├── web/                    # 관제 웹(프론트·백엔드); colcon 제외
 ├── docs/
 │   ├── architecture/       # 구현 계약
@@ -20,6 +23,8 @@ ROKEY_P3_A3/
 │   ├── process/ / policy/  # 작업 절차·측정 규칙
 │   ├── setup/ / runbooks/  # 설치·반복 운영
 │   ├── practice/           # master02 실습 기록(evidence 아님)
+│   ├── reha/               # 병원 리하 회차·campaign 장부(evidence 아님)
+│   ├── presentation/       # 최종 발표 자료
 │   ├── images/             # 문서 이미지
 │   ├── analysis/           # 해석·반증·한계
 │   ├── adr/ / rfc/         # 결정 이력 / 제안
@@ -33,6 +38,7 @@ ROKEY_P3_A3/
 | 장비·포트 역할 | setup/host-inventory.md |
 | 인터페이스·실패 동작 | architecture 및 대응 소스 |
 | 지표 의미·평가 규칙 | policy/metrics.md + frozen protocol |
+| 회차 원문 요약·campaign 합계 | docs/reha; 원문은 이슈 #240·#771 |
 | 실행 수치·환경 | evidence/runs + 외부 원본 |
 | 설계 선택 이유 | ADR; run/analysis 링크 |
 | 미검증 조사 | RFC 또는 analysis |
