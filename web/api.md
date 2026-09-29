@@ -268,7 +268,7 @@ Deliver goal 거부 {request_id or "-"}: {reason}
     "gripper_holding": { "value": true,  "wall": "2026-09-17T08:12:03.400Z", "age_wall_s": 0.01, "stale": false },
     "belt":            { "value": false, "wall": "2026-09-17T08:12:03.330Z", "age_wall_s": 0.08, "stale": false },
     "m0609_at_home":   { "value": true,  "wall": "2026-09-17T08:10:41.000Z", "age_wall_s": 82.4, "stale": true },
-    "speed_limit":     { "speed_limit_pct": 50.0, "stop_reason": null,
+    "speed_limit":     { "speed_limit_pct": 70.0, "stop_reason": null,
                          "wall": "2026-09-17T08:12:03.100Z", "age_wall_s": 0.31, "stale": false }
   },
   "sim_running": { "value": true, "wall": "2026-09-17T08:12:03.200Z", "age_wall_s": 0.2, "stale": false },
@@ -327,7 +327,7 @@ Deliver goal 거부 {request_id or "-"}: {reason}
   `display_only:true` 가 붙는다 — **판정에 쓰지 마라.**
 - `recent_events` 는 §2 의 이벤트 객체 배열(기본 12개, `status_view.StatusModel(max_events=12)` 와 같게).
 - `alarms` 는 §4 의 알람 객체 배열(현재 살아있는 것).
-- `signals` 의 5개 키는 고정이다: `arm_at_home`, `base_stopped`, `gripper_holding`, `belt`, `m0609_at_home`.
+- `signals`의 기본 키는 `arm_at_home`, `base_stopped`, `gripper_holding`, `belt`, `m0609_at_home` 다. 속도 제한을 수신하면 선택 키 `speed_limit`이 더해진다(§1.9). 이 키는 `value`가 없는 별도 구조이며 미수신 시 생략된다.
 
 ### 1.1 신선도(stale) 기준
 
@@ -345,7 +345,7 @@ Deliver goal 거부 {request_id or "-"}: {reason}
 
 | 대상 | 임계 | 발행 주기 | 근거 |
 |---|---|---|---|
-| 상태 heartbeat (`signals.*`, `belt`) | `1.0 s` | **H = 5 Hz** (`gripper_holding` 은 10 Hz) | 계약 4절 값 |
+| 상태 heartbeat (`signals` 기본 5개, `belt`) | `1.0 s` | **H = 5 Hz** (`gripper_holding` 은 10 Hz) | 계약 4절 값 |
 | `/clock` | `2.0 s` → `clock.alive=false` | — | 계약 4절 값 |
 | `dispenser` | **`3.0 s`** | **L = 변화 시 + 1 Hz** | **계약에 임계 없음 — 웹 표시용** |
 
@@ -559,12 +559,12 @@ AMR 이 늘 수 있어 배열이고 `robot_id` 순이다. 아직 자세를 못 �
 
 | 필드 | 뜻 |
 |---|---|
-| `speed_limit_pct` | 최고 속도의 몇 % 로 가는가. 100 이면 제한 없음(Nav2 의 0 도 100 으로 낸다). 50 은 근접 감속이다. m/s 로 온 값이면 `null` |
+| `speed_limit_pct` | 최고 속도의 몇 % 로 가는가. 100 이면 제한 없음(Nav2 의 0 도 100 으로 낸다). v1.1.0 기본 근접 감속은 70이다(0.7/1.0 m/s). m/s 로 온 값이면 `null` |
 | `stop_reason` | `"obstacle_ahead"` \| `null`. 감속기 정지 규칙(비율 ≤ 1 %)이면 `"obstacle_ahead"` 다. 진행 방향 앞, 몸체 폭 띠 안에 지도에 없는 장애물이 가깝다는 뜻이다. msg 에 사유 필드가 없어서 값에서 끌어낸다. 감속은 `null` 이다 |
 | `wall`, `age_wall_s` | 서버가 받은 wall 시각과 그 뒤 초 |
 | `stale` | 3 s 넘게 안 왔다. 1 Hz 발행이라 다른 신호의 1 s 기준을 쓰지 않는다. `STATUS_STALE` 알람도 이 키를 세지 않는다 |
 
-- 감속기 쪽 값은 `rokey_p3_navigation/speed_governor.py` 다(`STOP_PERCENT` 1 %, 근접 50 %).
+- 감속기 쪽 값은 `rokey_p3_navigation/speed_governor.py` 다(`STOP_PERCENT` 1 %, v1.1.0 근접 70 %). 이 값의 수신만으로 정지 규칙의 현장 발동이 검증되지는 않는다.
 - `nav2_msgs` 가 없는 PC(Nav2 미설치 개발 PC)에서는 이 구독만 빠지고 브리지가 경고 한 줄을 남긴다. 그때는 키가 없다.
 
 ### 1.10 deployment — 한 대인가 두 PC 인가
@@ -646,7 +646,7 @@ JPEG 인코더는 Pillow 다. requirements 에는 없다. 실물 PC 는 venv 가
 | 시청자 | 한 카메라에 ≤ 3. 넘으면 429 `too_many_viewers` |
 | 스캔 | 2 Hz, 점 ≤ 360. best effort, depth 1 |
 
-rtf 영향: 끄면 0 이다. 켜고 패널을 열면 웹 프로세스가 이미지 토픽 하나를 5 fps 로 받는다. 발행자(Isaac)는 구독자가 없어도 같은 주기로 낸다(계약 2.1 ≤ 10 Hz). 켰을 때 rtf 를 잰 회차는 아직 없다.
+rtf 영향: 끄면 0 이다. 켜고 패널을 열면 선택한 카메라 토픽을 구독하며 영상 전달 상한은 카메라당 5 fps다. 여러 카메라를 열면 각각의 구독과 부하가 생긴다. 발행자(Isaac)는 구독자가 없어도 같은 주기로 낸다(계약 2.1 ≤ 10 Hz). 켰을 때 rtf 를 잰 회차는 아직 없다.
 
 #### GET /api/cameras
 
@@ -662,6 +662,12 @@ rtf 영향: 끄면 0 이다. 켜고 패널을 열면 웹 프로세스가 이미�
         "tag": { "tag_id": "pt-1001", "status": "ok", "stamp": 311.9 },
         "pouches": [ { "order_id": "ord-0001", "confidence": 0.91, "slot_index": 0 } ] } },
     { "name": "m0609_hand", "label": "M0609 손 카메라(약통 QR)", "topic": "/m0609/hand_camera/image_raw",
+      "width": null, "height": null, "stamp": null, "age_wall_s": null, "stale": true, "viewers": 0,
+      "overlay": { "tag": null, "pouches": [] } },
+    { "name": "amr_qr", "label": "AMR QR 추적(사각형)", "topic": "/amr_1/hand_camera/qr_view",
+      "width": null, "height": null, "stamp": null, "age_wall_s": null, "stale": true, "viewers": 0,
+      "overlay": { "tag": null, "pouches": [] } },
+    { "name": "m0609_qr", "label": "M0609 QR 추적(사각형)", "topic": "/m0609/hand_camera/qr_view",
       "width": null, "height": null, "stamp": null, "age_wall_s": null, "stale": true, "viewers": 0,
       "overlay": { "tag": null, "pouches": [] } }
   ]
@@ -806,7 +812,7 @@ GET /api/events?epoch=3&since=1000&limit=200
 | `snapshot` | §1 snapshot 전문. 변화가 있으면 최대 **5 Hz** 로 합쳐서, 변화가 없어도 **최소 1 Hz** 로. `robots` 자세(§1.6)도 이 주기로 온다 — 따로 스트림이 없다 |
 | `events` | §2 의 `events` 배열 (새로 온 것만) |
 | `alarms` | §4 의 알람 배열 (뜨거나 사라진 것. 전체 목록이 아니라 변화분) |
-| `speed_limit` | §1.9 의 `signals.speed_limit` 객체. 비율이나 정지 사유가 **바뀔 때만** 보낸다. snapshot 에도 늘 있으니 안 받아도 된다 |
+| `speed_limit` | §1.9 의 `signals.speed_limit` 객체. 비율이나 정지 사유가 **바뀔 때만** 보낸다. 수신 뒤에는 snapshot 에도 실리므로 이 WS 갱신만으로 복구할 필요는 없다 |
 
 #### 조용한 것과 죽은 것은 다르다
 
@@ -991,9 +997,11 @@ GET /api/logs?level=warn&limit=100
 | `/p3/sim_running` | `std_msgs/Bool` | reliable, volatile, depth 1. 바뀔 때 + 1 Hz(§1.11, 시뮬통합 #759) |
 | `/m0609/shelf/inventory` | `std_msgs/String`(장면 v2 JSON) | transient_local, depth 1. 약 → 약통 종류만 읽는다(§6.1 `refill_targets`) |
 | `/m0609/hand_camera/tag_reads` | `TagRead` | reliable, depth 10. 약통(`KIND_CONTAINER`) 판독만 쓴다(§6.1 `container_read`) |
+| `/amr_1/hand_camera/tag_reads` | `TagRead` | reliable, depth 10. 봉투·환자·스테이션 판독(§1.12) |
+| `/rosout` | `rcl_interfaces/Log` | reliable, transient_local, depth 200 |
 | `/tf`, `/tf_static` | TF — `map → amr_1/base_link` 조회(5 Hz) | `--map-file` 을 줄 때만 (§1.6) |
 
-`status_monitor` 가 지금 쓰는 것과 같다. 아래 두 m0609 토픽은 웹만 더 본다. 새 msg/srv 는 만들지 않는다.
+구독 정본은 `backend/app/ros_spec.py`의 `SUBSCRIPTIONS`다. 공통 토픽의 QoS는 `status_monitor`와 맞추고, 웹은 속도 제한·선반·QR·알림·실행 상태·로그를 더 받는다. §1.8의 영상 구독은 `--live-sensors`와 시청자 연결에 따라 별도로 열린다.
 
 ### 6.1 서버가 파생하는 조제기 필드
 
@@ -1026,7 +1034,7 @@ GET /api/logs?level=warn&limit=100
 #### `dispenser.container_read` — 약통 QR 판독
 
 `/m0609/hand_camera/tag_reads` 의 `KIND_CONTAINER` 마지막 한 건이다. 팔의 약통 확인(`container_check`,
-`tools/demo_v2.sh` 의 `P3_CONTAINER_QR=1`)을 켠 기동에서만 온다. 기본 기동에서는 늘 `null` 이다.
+`tools/demo_v2.sh` 의 `P3_CONTAINER_QR=1`)을 켠 기동에서 온다. 병원 기본은 1이다. 실제 판독을 받기 전에는 `null`이고, 일반 개발 구성에서는 생산자가 없을 수 있다.
 리셋(`RESET_BEGIN`)에서 `null` 로 돌아간다.
 
 | 필드 | 뜻 |

@@ -170,8 +170,8 @@ python fixtures/make_pharmacy_loop.py
 python fixtures/record_fixture.py --out fixtures/hospital_trip.json --duration 75 --name hospital_trip   # ROS source 뒤
 ```
 
-`rokey_p3_orchestrator/status_view.py` 의 `StatusModel`·`event_key` 는 ROS 를 import 하지 않으므로
-**그대로 import 해서 쓴다.** 복사하거나 고치지 않는다. 메시지는 `rokey_p3_interfaces` 만 쓰고
+`rokey_p3_orchestrator/status_view.py`의 `event_key`·단계표·신선도 임계를 import 한다.
+웹 snapshot과 이벤트 버퍼는 자체 `WorldState`가 관리한다. `StatusModel`은 터미널 상태 화면의 모델이며 웹 상태 저장소로 쓰지 않는다. 메시지는 `rokey_p3_interfaces` 만 쓰고
 **새 msg/srv 는 만들지 않는다.**
 
 ---

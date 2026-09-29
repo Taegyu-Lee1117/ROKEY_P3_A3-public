@@ -10,3 +10,8 @@
 pilot 후 확정한다. 개별 IP/interface/절대 경로·계정은 config/local/에 두고 커밋하지 않는다.
 실행에 적용된 설정의 비밀 없는 snapshot과 SHA-256을 artifact로 보존한다.
 설정 변경은 새 run이다. 주소 예시를 실제 구성으로 간주하지 않는다.
+
+프로필은 저장소 루트에서 `source config/hospital-camera-delivery.sh`로 적용한다.
+프로필은 `P3_SIM_SENSORS=1`도 켜지만 `demo_v2.sh` 자체 기본은 `0`이다. 카메라 모드에서도 평가용 보관함 관측에는 `1`이 필요하다.
+프로필이 zones·routes·팔 설정을 고정하므로, 소싱 뒤 `P3_CAMERA_POUCHES=0`만 바꿔 참값 회차를 만들지 않는다.
+서로 다른 구성은 별도 셸과 해당 회차의 전체 설정으로 실행한다. 성공 후보 SHA와 통합 릴리스 SHA도 구분한다([실습45](../docs/practice/simworld/practice-45.md)).

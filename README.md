@@ -76,9 +76,15 @@ AMR 은 Nav2 로 병상까지 간다.
 - 감속기 긴급정지는 #752 진단만 있다. `v1.1.0` 에도 수정은 없다(v1.0.0 배포 기록, v1.1.0 릴리스 본문).
 - 두 PC 로 나눠 도는 attempt 12·13 은 v1.0.0 SHA 에서 미실행이다. 두 PC 증거는 회전 1–3 을 인용한다(v1.0.0 배포 기록).
 
+새 실습 카드는 [#806](https://github.com/jaebeom/ROKEY_P3_A3/issues/806)이다.
+`v1.1.0` 두 마스터 분리와 휴대폰 관제를 대상으로 한다. 2026-09-30 점검 시 결과 댓글은 없었다.
+M0609 자기 충돌 gate 후보 [#805](https://github.com/jaebeom/ROKEY_P3_A3/pull/805)는 **병합 없이 닫혔다**.
+`preferred_first` 기본 설정과 자기 충돌 gate 구현·검증은 별개다.
+문서별 점검 범위와 진행 중 PR은 [문서 점검표](docs/analysis/2026-09-30-jaebeom-documentation-audit.md)에 있다.
+
 ## 병원 데모 실행
 
-병원 전 구간은 런북 두 개를 따른다. 명령과 기본값은 `tools/demo_v2.sh` 머리 주석이 정본이다.
+병원 전 구간은 아래 런북을 따른다. 실제 기본값과 조합은 `tools/demo_v2.sh env`·`cmds` 및 스크립트의 실행 코드로 확인한다. 머리 주석에는 과거 값이 남아 있을 수 있다.
 
 | 문서 | 무엇 |
 | --- | --- |
@@ -88,29 +94,35 @@ AMR 은 Nav2 로 병상까지 간다.
 
 순서만 적는다. 값과 주의는 런카드에 있다.
 
-1. 마스터에서는 릴리스 태그를 따로 받는다. `git worktree add ../release/v1.1.0 v1.1.0` 이다(릴리스 본문). 개발 clone 에 덮지 않는다.
+1. 마스터에서는 릴리스 태그를 따로 받는다. `git worktree add ../release/v1.1.0 v1.1.0` 이다(릴리스 본문). 개발 clone 에 덮지 않는다. 만든 worktree 로 `cd ../release/v1.1.0` 한 뒤 빌드·실행한다.
 2. 새 PC 면 런카드 0절을 한다. 빌드, 웹 백엔드 venv, 조제기 자산, 합본 AMR·M0609 자산, 화면·브라우저 순이다. 자산 파일은 저장소 트리에 없다.
 3. 런카드 1절로 조제실 입력(`base.usda`, `workcell.json`)을 만든다. 씬이나 조제기가 바뀌면 다시 만든다.
 4. 띄운다. 아래는 런카드 2절의 명령이다. `<...>` 는 그 PC 의 값이다.
 
    ```bash
-   P3_WORLD=hospital P3_SIM_SENSORS=1 \
-     P3_AMR_COMBINED=<ridgeback_ur5.usd> P3_M0609=<M0609 자산 루트> \
-     P3_HOSPITAL_SCENE=~/markle_tmp/m2-hospital-base-<SHA>/base.usda \
-     P3_WORKCELL_LAYOUT=~/markle_tmp/m2-hospital-base-<SHA>/workcell.json \
-     P3_DISPENSER_FILE=$REPO/src/rokey_p3_orchestrator/config/dispenser.hospital-v0.yaml \
-     P3_BROWSER=firefox P3_SCREEN_SIZE="<W H>" \
-     P3_DOMAIN=<도메인> tools/demo_v2.sh up
+   export P3_REPO="$PWD" P3_WORLD=hospital P3_SIM_SENSORS=1
+   export P3_AMR_COMBINED="<ridgeback_ur5.usd 절대 경로>" P3_M0609="<M0609 자산 루트>"
+   export P3_HOSPITAL_SCENE="<준비한 base.usda 절대 경로>"
+   export P3_WORKCELL_LAYOUT="<같이 만든 workcell.json 절대 경로>"
+   export P3_DISPENSER_FILE="$P3_REPO/src/rokey_p3_orchestrator/config/dispenser.hospital-v0.yaml"
+   export P3_BROWSER=firefox P3_SCREEN_SIZE="<W H>" P3_DOMAIN="<배정 도메인>"
+   export P3_RUN_HOST=master02  # 실행 장비에 따라 master01 또는 master02
+   tools/demo_v2.sh env
+   tools/demo_v2.sh cmds
+   tools/demo_v2.sh up
    ```
 
-   - 띄우기 전에 `tools/demo_v2.sh env` 와 `tools/demo_v2.sh cmds` 로 쓰일 값과 명령을 본다.
-   - 동결 protocol v4 회차는 `P3_CAMERA_POUCHES=0` 을 더한다. 안 주면 v4 밖 회차다.
+   - `<...>` 는 현장 값으로 바꾼다. `export` 한 같은 셸에서 점검·기동·종료를 실행한다. 명령 하나 앞에만 변수를 붙이면 다음 `env`·`cmds` 에는 전달되지 않는다.
+   - `P3_SIM_SENSORS=1` 은 카메라 모드에서도 평가용 보관함 관측을 켠다. 스크립트 자체 기본값은 `0` 이므로 생략하지 않는다.
+   - protocol v4 는 참값 집기(`P3_CAMERA_POUCHES=0`)용이다. 이 값만 바꿔도 회전 7이 재현되는 것은 아니다. 코드 SHA·zones·속도·설정까지 [회전 7 기록](docs/reha/reha-10.md)의 실행 조건과 맞춰야 한다.
 5. 주문 전에 `tools/demo_window_layout.py` 와 `tools/boot_check.py` 를 돌린다(런카드 2절). `boot_check` 가 5 로 끝나면 주문을 넣지 않는다.
 6. 웹 창에서 주문을 넣는다. 런카드 2절의 예는 `ord-0001`(`bed_a1`) 한 건이다.
-7. 끝나면 `P3_WORLD=hospital tools/demo_v2.sh down` 으로 내린다. 월드를 빼고 내리면 tmux `p3v2-nav` 가 남는다. 그다음 잔류 0 을 확인한다(런카드 0절 7).
+7. 끝나면 같은 셸에서 `tools/demo_v2.sh down`으로 내린다. 현재 `down`은 월드·`P3_ROLES`와 무관하게 이 PC의 자체 세션(nav 포함)을 정리한다. 두 PC 실행은 각 PC에서 내리고 잔류 0을 확인한다(런카드 0절 7).
 
 기본은 한 PC 가 다섯 역할(stage → arm → nav → stack → web)을 다 띄운다.
 두 PC 로 나누려면 `P3_ROLES` 와 `P3_PEER` 를 준다([병원 월드 데모](docs/runbooks/hospital-demo.md) 10절).
+
+<a id="실행-절차--isaac-없이-스텁-한-바퀴"></a>
 
 ## Isaac 없이 스텁 한 바퀴
 
