@@ -17,7 +17,8 @@ Frozen protocol은 공백 변경도 포함하여 수정·삭제하지 않는다.
 추가하고 이전 protocol과 변경 이유를 목적/관련 의사결정에 연결한다. 실행 기록은 protocol의
 정확한 파일 hash를 참조하므로, proposed 문서를 측정 도중 계속 편집하는 방식은 허용하지 않는다.
 
-현재 `protocols/`에는 실제 실험이 없다. 템플릿은 합의된 실험이나 측정값이 아니며 자동 검사 대상
-생산 기록에도 포함하지 않는다. 전체 계약과 검사는 [schemas](../schemas/README.md),
+`protocols/` 에는 protocol 7개가 있다(frozen 6, proposed 1). 목록과 run 수는 [protocols README](protocols/README.md) 에 있다.
+`fixtures/` 에는 성공·진단 회차의 입력 사본이 있다([integrated-09](fixtures/hospital-integrated-09/README.md), [practice38](fixtures/practice38/README.md)). 공용 기본값이 아니다.
+템플릿은 합의된 실험이나 측정값이 아니며 자동 검사 대상 생산 기록에도 포함하지 않는다. 전체 계약과 검사는 [schemas](../schemas/README.md),
 [tools](../tools/README.md)를 따른다. 실제 장비·GPU를 사용하는 통합 테스트 코드는
 `sim/tests/`에 둔다. 이 디렉터리는 ROS 패키지가 아니다.

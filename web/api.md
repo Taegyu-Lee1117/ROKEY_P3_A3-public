@@ -4,6 +4,8 @@ ROKEY_P3_A3 병원 약제 배송 시뮬의 ROS 2 상태를 브라우저로 내�
 프론트는 이 문서만 보고 시작할 수 있다.
 
 - 상태: **초안**. `status_view.py` 원문 대조는 끝났다(§9). 남은 "미확정" 표시 항목은 바뀔 수 있다.
+- 기준 코드: `v1.1.0`(`f316197`)의 `web/backend/app/main.py`. 라우트는 §1–§7 의 16개(`GET` 13, `POST` 2, `WS /ws` 1)다. 그 밖의 경로는 `--static` 을 줬을 때의 정적 파일뿐이다.
+- **인증이 없다.** `127.0.0.1` 밖으로 열면 망 안의 누구나 화면을 본다. `--allow-commands` 까지 켜면 누구나 리셋·요청을 넣는다(기동 로그 경고, `host_warnings`).
 - 기본 bind: `127.0.0.1:8000`. 호스트는 `--host`, 포트는 `--port` 로만 변경.
 - 개발용 실행: `python -m app.main --mock` (ROS 없이 fixture 재생, 프론트는 이 모드로 개발)
 - 실물 실행: `python -m app.main` (ROS 2 Jazzy 환경 source 필요)
@@ -423,7 +425,7 @@ means unknown, and unknown forbids both dispensing and picking."* 즉 벨트 상
 ```
 
 위 네 필드는 **전부 같은 출처**다. 그래서 출처 표시는 `mode_source` **하나로 묶는다**
-(`destination_source` 같은 필드를 따로 두지 않는다).
+(snapshot 에는 `destination_source` 같은 필드를 따로 두지 않는다. `POST /api/requests` 응답의 `destination_source` 는 §7.2 에 따로 있다).
 
 | `mode_source` | 뜻 |
 |---|---|
@@ -521,7 +523,7 @@ AMR 이 늘 수 있어 배열이고 `robot_id` 순이다. 아직 자세를 못 �
 #### 여벌 AMR 과 더미 — `/isaac/fleet/poses`
 
 여벌 AMR(`P3_AMR_COUNT` > 1)과 가짜 AMR(더미, 스테이지 `--traffic-dummies`)은 주문·Nav2·base_driver 가 없다. 그래서 TF 가 없다.
-스테이지가 대신 `/isaac/fleet/poses`(`std_msgs/String` JSON, 5 Hz, `map`)로 낸다(시뮬통합 #754).
+스테이지가 대신 `/isaac/fleet/poses`(`std_msgs/String` JSON, 5 Hz, `map`)로 낸다(#754).
 
 - 여벌 AMR 은 `robots[]` 에 `kind: "spare_amr"`, `source: "fleet_poses"` 로 붙는다. 주문이 없어 `docked`·`goal_zone` 은 `null` 이다.
 - 더미는 새 최상위 `dummies[]` 다. 필드는 `id`, `kind`(`"dummy"`), `x`, `y`, `yaw`, `frame`, `age_wall_s`, `stale`, `source` 다. 없으면 `[]` 다.
@@ -585,7 +587,7 @@ AMR 이 늘 수 있어 배열이고 `robot_id` 순이다. 아직 자세를 못 �
 
 ### 1.11 sim_running — Isaac 타임라인 Play/Stop
 
-`/p3/sim_running`(`std_msgs/Bool`)이다. 스테이지가 Play/Stop 이 바뀔 때 곧바로, 아니면 1 Hz 로 낸다. 끝날 때 `false` 를 한 번 낸다(시뮬통합 #759).
+`/p3/sim_running`(`std_msgs/Bool`)이다. 스테이지가 Play/Stop 이 바뀔 때 곧바로, 아니면 1 Hz 로 낸다. 끝날 때 `false` 를 한 번 낸다(#759).
 
 | 값 | 화면 |
 |---|---|
@@ -684,7 +686,7 @@ rtf 영향: 끄면 0 이다. 켜고 패널을 열면 웹 프로세스가 이미�
 
 - `stream`: MJPEG(`multipart/x-mixed-replace; boundary=frame`). `<img src="/api/cameras/amr_hand/stream">` 로 바로 쓴다. 연결이 끊기면 시청자에서 빠진다. 화면은 패널을 닫을 때 `src` 를 비워 연결을 끊는다.
 - `frame.jpg`: 한 장. 잠깐 시청자로 들어간다. 최대 약 3 s 기다린다. 프레임이 안 오면 404 `no_frame` 이다.
-- 오류: 404 `live_sensors_off`, 404 `unknown_camera`(이름은 `amr_hand`·`m0609_hand`), 429 `too_many_viewers`.
+- 오류: 404 `live_sensors_off`, 404 `unknown_camera`(이름은 `amr_hand`·`m0609_hand`·`amr_qr`·`m0609_qr`, `live_sensors.CAMERAS`), 429 `too_many_viewers`.
 
 #### snapshot.scan
 
@@ -985,10 +987,10 @@ GET /api/logs?level=warn&limit=100
 | `/amr_1/speed_limit` | `nav2_msgs/SpeedLimit` | transient_local, depth 1 (감속기가 1 Hz 로 다시 낸다). `nav2_msgs` 가 없는 PC 에서는 구독하지 않는다(§1.9) |
 | `/amr_1/gripper/holding` | `std_msgs/Bool` | heartbeat |
 | `/m0609/arm/at_home` | `std_msgs/Bool` | heartbeat |
-| `/p3/alerts` | `std_msgs/String`(JSON) | transient_local, depth 20. 도킹·지도 알림(§4.1). 계약 밖 토픽(시뮬통합 #757) |
+| `/p3/alerts` | `std_msgs/String`(JSON) | transient_local, depth 20. 도킹·지도 알림(§4.1). 계약 밖 토픽(#757) |
 | `/evaluator/cabinet` | `CabinetObservation` | depth 50 (선택) |
 | `/isaac/fleet/poses` | `std_msgs/String`(JSON) | reliable, depth 1. 여벌 AMR·더미 자리 5 Hz(§1.6) |
-| `/p3/sim_running` | `std_msgs/Bool` | reliable, volatile, depth 1. 바뀔 때 + 1 Hz(§1.11, 시뮬통합 #759) |
+| `/p3/sim_running` | `std_msgs/Bool` | reliable, volatile, depth 1. 바뀔 때 + 1 Hz(§1.11, #759) |
 | `/m0609/shelf/inventory` | `std_msgs/String`(장면 v2 JSON) | transient_local, depth 1. 약 → 약통 종류만 읽는다(§6.1 `refill_targets`) |
 | `/m0609/hand_camera/tag_reads` | `TagRead` | reliable, depth 10. 약통(`KIND_CONTAINER`) 판독만 쓴다(§6.1 `container_read`) |
 | `/tf`, `/tf_static` | TF — `map → amr_1/base_link` 조회(5 Hz) | `--map-file` 을 줄 때만 (§1.6) |
@@ -1137,8 +1139,11 @@ ros2 service call /orchestrator/reset rokey_p3_interfaces/srv/Reset "{epoch: 0}"
 ```
 →
 ```json
-{ "ok": true, "request_id": "web-0001", "mode_source": "web_request" }
+{ "ok": true, "request_id": "web-0001", "mode_source": "web_request",
+  "destination_id": "bed_a1", "destination_source": "order_pool", "order_ids": ["ord-31"] }
 ```
+
+`destination_id`·`destination_source` 는 아래 "1인·긴급은 목적지를 풀에서 자동으로 채운다" 를 본다. `order_ids` 는 보낸 주문 순서 그대로다.
 
 기존 `/deliver` 액션 경로로만 보낸다. orchestrator 수락 조건은 그대로다:
 `request_id` 가 새 것, `orders` 가 비지 않음, `destination_id` 가 `zones.yaml` 에 있음,
@@ -1409,7 +1414,7 @@ orchestrator 는 리셋 때 `_reload_stores` 로 재고·선반을 파일 값으
 | `label` | 병상 이름표(병원: PDF 번호 `D1`–`D10`) | zones bed 의 `label` |
 
 zones 에 그 필드가 없으면 **null** 이다(station, 빈월드·조제실 zones). 웹은 ID 글자로 짐작하지 않는다.
-병원 값(`zones.hospital.yaml`)은 생성기 `sim/standalone/p3sim/hospital_nav.py` 가 낸다 — 작전 9/23 결정:
+병원 값(`zones.hospital.yaml`)은 생성기 `sim/standalone/p3sim/hospital_nav.py` 가 낸다 — 9/23 에 정한 대응:
 C1 = D1–D4(`bed_a1`–`a4`), C2 = D5–D10(`bed_b1`–`b6`), 병동은 W1 하나.
 `source` 는 `"file"`(`--zones-file`) / `"repo_default"`(저장소 `src/rokey_p3_description/config/zones.yaml` 원문) /
 `"mock"`(둘 다 못 찾을 때의 고정 목록: `bed_a1`, `station_a`). §7.5 도 같다.
@@ -1553,7 +1558,8 @@ mock 에서도 `--allow-commands` 를 주면 §7 의 두 명령이 동작한다.
 풀에서 고른 대로 보내면 §7.2 의 검사는 통과하지만 실물 fleet 의 `GoToZone` 이 거부한다
 → `HOLD_RETURN`(`reason: goto_rejected`). `pharmacy_only` 에서는 드러나지 않는다.
 
-병원 월드에는 이 불일치가 없다. `order_pool.hospital.yaml` 의 침상 10개가 `zones.hospital.yaml` 에 다 있다. #553 의 생성기 시험이 지킨다. 시험 이름은 `test_hospital_order_pool_covers_every_bed_once` 다. main 에는 #553 과 함께 들어온다.
+병원 월드에는 이 불일치가 없다. `order_pool.hospital.yaml` 의 침상 10개가 `zones.hospital.yaml` 에 다 있다. #553 의 생성기 시험이 지킨다. 시험 이름은 `test_hospital_order_pool_covers_every_bed_once` 다. #553 은 2026-09-23 에 main 에 들어왔다.
+`v1.1.0` 의 `order_pool.hospital.yaml` 은 13건이다. 침상 10건 뒤에 테이블 3건(`ord-0011` → `station_b`, `ord-0012` → `station_c`, `ord-0013` → `station_d`)이 있다. 세 구역도 `zones.hospital.yaml` 에 있다.
 
 ---
 
@@ -1590,13 +1596,23 @@ ROS_DOMAIN_ID=118 python -m app.main
 
 ### 10.3 시연
 
-master02 에서 tmux `m2-web` 으로 띄운다.
+시연·회차에서는 `tools/demo_v2.sh up` 이 웹을 tmux `p3v2-web` 으로 띄운다(`web_cmd`). 인자는 이렇다.
 
 ```
-python -m app.main --host 10.10.0.2 --port 8000
+python -m app.main --host $P3_WEB_HOST --port $P3_WEB_PORT --allow-commands --static <저장소>/web/frontend
+    --order-pool $P3_ORDER_POOL --zones-file $P3_ZONES --catalog $P3_CATALOG
+    --dispenser-file $P3_DISPENSER_FILE     (P3_DISPENSER_FILE 이 있을 때)
+    --map-file $P3_HOSPITAL_MAP             (P3_WORLD=hospital 일 때)
+    --roles "<역할>" --peer <상대 주소>      (두 PC 모드일 때)
 ```
 
-그래서 서버는 **`python -m` 한 줄 + `requirements.txt`** 로 끝나야 한다. 별도 설치 스크립트 없음.
+`tools/demo_v2.sh cmds` 가 실제로 칠 한 줄을 보여 준다.
+
+- `P3_WEB_HOST`·`P3_WEB_PORT` 기본은 `127.0.0.1`·`8000` 이다.
+- `--live-sensors` 는 `demo_v2.sh` 가 넘기지 않는다. 카메라·스캔(§1.8)을 보려면 웹을 따로 띄우거나 `P3_WEB_CMD` 로 명령을 바꾼다.
+- 9/17–18 에는 master02 tmux `m2-web` 에서 `python -m app.main --host 10.10.0.2 --port 8000` 으로 손으로 띄웠다. 그 절차는 [`README.md`](README.md) 에 남아 있다.
+
+서버는 **`python -m` 한 줄 + `requirements.txt`** 로 끝난다. 별도 설치 스크립트는 없다.
 
 ### 10.4 venv
 
@@ -1621,8 +1637,8 @@ python3 -m venv --system-site-packages .venv
 | `--reset-timeout` | `35` | `RESET_STUCK` 임계 (**wall** s) |
 | `--mock-fault` | 없음 | **개발 전용, 시연 절차에 없음** — 고장 흉내 (§11) |
 | `--robot-id` | `amr_1` | 구독할 AMR 이름. 실물 모드에서 신호 토픽 접두가 된다 |
-| `--order-pool` | mock 은 저장소 원문 | `order_pool.yaml` 경로 (§7.3) |
-| `--zones-file` | 없음 | `zones.yaml` 경로. **후보 표시용**이고 검증에 안 쓴다 (§7.4) |
+| `--order-pool` | 저장소 원문 `src/rokey_p3_orchestrator/config/order_pool.yaml`(실물·mock 같음) | `order_pool.yaml` 경로 (§7.3) |
+| `--zones-file` | 저장소 원문 `src/rokey_p3_description/config/zones.yaml`, 못 찾으면 고정 목록(`source: "mock"`) | `zones.yaml` 경로. **후보 표시용**이고 검증에 안 쓴다 (§7.4) |
 | `--map-file` | 없음 | Nav2 지도 yaml(`maps/hospital.yaml`). 주면 평면도 API(§7.6)와 `snapshot.robots`(§1.6)가 켜진다 |
 | `--show-evaluator` | 꺼짐 | `/evaluator/cabinet` 관측을 snapshot 에 싣는다 (표시 전용) |
 | `--live-sensors` | 꺼짐 | 카메라 MJPEG 스트림과 `snapshot.scan` 을 켠다(§1.8). 촬영 때만 켠다. 카메라는 보는 사람이 있을 때만 구독한다 |
@@ -1654,8 +1670,8 @@ python -m app.main --mock --loop --allow-commands \
 | `--order-pool …hospital…` | 주문 풀 10건(§7.3), 큐 `/api/queue` 의 대기 목록(§7.7) |
 | `--loop` | 끝나면 리셋 뒤 다시 — 없으면 재생 끝에 stale 알람이 뜬다 |
 
-`--allow-commands` 를 주면 mock 에서도 요청·리셋 흉내가 된다(§8). #553 이 main 에 들어오면 `--order-pool` 은
-`../../src/rokey_p3_orchestrator/config/order_pool.hospital.yaml` 로 바꾼다.
+`--allow-commands` 를 주면 mock 에서도 요청·리셋 흉내가 된다(§8).
+`fixtures/order_pool.hospital.dev.yaml` 은 `hospital_trip.json` 을 녹화할 때 읽은 10건 사본이다. 원문 `src/rokey_p3_orchestrator/config/order_pool.hospital.yaml` 은 main 에 있고 13건이다(§9.1). 원문 풀로 보려면 `--order-pool ../../src/rokey_p3_orchestrator/config/order_pool.hospital.yaml` 을 준다.
 
 **실물** — `tools/demo_v2.sh` 의 `P3_WORLD=hospital` 이 `--order-pool`·`--zones-file`·`--map-file` 을 같은 파일로
 넘긴다(#553). 웹을 따로 띄울 때는 위 인자에서 `--mock --loop --fixture` 만 빼면 된다.
@@ -1741,6 +1757,10 @@ python -m app.main --mock --mock-fault stale:m0609_at_home,refill_fail
 계약이 맞다고 말할 수 있는 근거를 한자리에 둔다. **"통과했다" 보다 "그 통과가 무엇을 증명하는가"** 가
 중요하다 — 조건이 안 만들어진 표본에서의 통과는 아무것도 증명하지 않는다.
 
+> 이 절의 관측은 2026-09-23 까지의 스텁·master02 기록이다.
+> 그 뒤 Isaac 병원 acceptance 회차(`v0.5.0` 회전 1–4, `v1.0.0` 회전 7)는 주문을 이 웹 API 로 넣었다(`tools/hospital_orders.py`, protocol `hospital-full-acceptance-v1`·`v4`).
+> 그 회차들에서 12.2 항목을 하나씩 다시 확인한 기록은 이 문서에 없다(미확인).
+
 ### 12.1 실물 스택에서 본 것
 
 | 무엇 | 어디서 | 관측 |
@@ -1771,9 +1791,9 @@ python -m app.main --mock --mock-fault stale:m0609_at_home,refill_fail
 | `REFILL_DONE` v2 **왕복** | 팔이 detail 을 만드는 함수와 왕복해 보지 않았다. `REQUEST_ACCEPTED` 는 `request_summary` 를 직접 불러 왕복했다. v2 브랜치가 오면 같은 방식으로 추가한다 |
 | `SUCCESS` | orchestrator 가 발행하지 않는다(§1). 배송 완주 `DELIVERED` 는 9/23 스텁에서 봤다(§12.1) |
 | **"보충" 단계**(§1.7) 실측 | 스텁 보충이 0.4 s 이고 기동 때 끝나, 트립이 보충을 기다리는 순간이 안 생겼다. 단위 시험으로만 검증 |
-| **AMR 자세를 실제 TF 로** | 스텁은 TF 를 안 낸다(§10.7). 가짜 TF 로만 봤다 — Isaac 병원 전 구간(#553)에서 볼 것 |
-| 여러 AMR | 스택이 `amr_1` 하나만 띄운다 |
-| **신선도를 steady clock 으로 재기** | 계약 4절·`status_monitor` 는 `time.monotonic()` 인데 이 서버는 시스템 UTC 벽시계를 쓴다(§1.1). 서버 시계가 뛰면 나이·`stale` 이 한 번 틀어진다. 고치려면 `WorldState` 가 항목마다 monotonic 을 같이 들고 `_age` 가 그것으로 재야 한다. **9/21 뒤 과제.** 그때까지는 운영으로 막는다 — 시계 동기화 뒤에 띄우고, 뛰면 웹만 재기동(`web/README` §1.5) |
+| **AMR 자세를 실제 TF 로** | 스텁은 TF 를 안 낸다(§10.7). 가짜 TF 로만 봤다. Isaac 병원 회차에서 본 기록은 이 문서에 없다(미확인) |
+| 여러 AMR | 주문을 받는 AMR 은 `amr_1` 하나다. 여벌 AMR·더미는 `/isaac/fleet/poses` 로 자세만 보인다(§1.6, #754·#770·#775). 여러 AMR 배송은 없다 |
+| **신선도를 steady clock 으로 재기** | 계약 4절·`status_monitor` 는 `time.monotonic()` 인데 이 서버는 시스템 UTC 벽시계를 쓴다(§1.1). 서버 시계가 뛰면 나이·`stale` 이 한 번 틀어진다. 고치려면 `WorldState` 가 항목마다 monotonic 을 같이 들고 `_age` 가 그것으로 재야 한다. **`v1.1.0` 에서도 고치지 않았다**(`state.py` `_age` 는 벽시계 차이다). 운영으로 막는다 — 시계 동기화 뒤에 띄우고, 뛰면 웹만 재기동(`web/README` §1.5) |
 
 ### 12.3 mock 이 만들지 못하는 조건
 

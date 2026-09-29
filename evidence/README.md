@@ -1,6 +1,29 @@
 # 증거 저장과 검토
 
-**현재 P3 실측 run은 없다.** 테스트 fixture는 합성 데이터이며 프로젝트 성능으로 인용하지 않는다.
+## 지금 들어 있는 것 (2026-09-30, main `3b0b40b` = `v1.1.0` + 문서)
+
+`runs/` 에 run manifest 95개가 있다. 2026-09-19 부터 09-28 까지 master01(`IsaacSim14`)·master02(`IsaacSim07`)가 발급했다.
+아래 수는 `runs/*.json` 의 `protocol.path`·`host_id`·`outcome` 을 센 값이다. 판정은 아니다.
+
+| protocol | phase | master01 성공/실패 | master02 성공/실패 | 합계 |
+| --- | --- | --- | --- | --- |
+| `pharmacy-lap-pilot-v1` | pilot | 6 / 0 | — | 6 |
+| `hospital-refill-integration-pilot-v1` | pilot | — | 0 / 1 | 1 |
+| `hospital-full-acceptance-v1` | acceptance | 41 / 3 | 18 / 5 | 67 |
+| `hospital-full-acceptance-v2` | acceptance | 2 / 0 | 0 / 2 | 4 |
+| `hospital-full-acceptance-v4` | acceptance | 14 / 3 | — | 17 |
+
+- `v4` 의 실패 3건은 중단된 회전 6 의 attempt 1–3 이다(run `notes`). 성공 14건은 회전 7 이다.
+- 회전별 판정과 릴리스는 배포 기록과 GitHub 릴리스에 있다: `v0.5.0`(회전 1–4), `v1.0.0`(회전 7, 14/14, attempt 12·13 미실행).
+- `v1.1.0`(`f316197`) 코드로 돌린 acceptance run 은 없다. `v1.1.0` 배포 기록도 없다.
+- `supersedes` 로 정정한 run 은 없다.
+- 테스트 fixture(`tests/fixtures/`)는 합성 데이터다. 프로젝트 성능으로 인용하지 않는다.
+
+`deployments/` 에는 배포 기록 셋이 있다: [`v0.5.0-rc.1`](deployments/2026-09-27-jaebeom-v0-5-0-rc-1.md), [`v0.5.0`](deployments/2026-09-27-jaebeom-v0-5-0.md), [`v1.0.0`](deployments/2026-09-28-jaebeom-v1-0-0.md).
+`reviews/` 에는 검토 기록 둘이 있다(`2026-09-27-jaebeom-c4-artifact-loss.md`, `2026-09-27-jaebeom-c4r-host-split.md`).
+기록 파일은 커밋 뒤 고치지 않는다. 정정은 새 파일로 한다.
+
+## 층
 
 | 층 | 저장 위치 | 의미 |
 | --- | --- | --- |
@@ -29,7 +52,8 @@ hash는 바이트 동일성을 확인하며 관측의 정확성·무누락·원�
 최소 보존 기간은 프로젝트 종료와 평가 이의 확인이 끝날 때까지로 제안한다.
 삭제·장기 보관 기한은 팀이 저장 용량·자료 권한에 맞춰 결정하고 기록한다.
 보존 위치·담당·용량·복구 확인 전에는 acceptance를 시작하지 않는다.
-외부 저장소와 접근 권한은 아직 정하지 않았다. D6 전에 정한다.
+run 기록의 artifact 는 `sha256/<hash>/<파일>` 키·hash·크기만 담는다. 원본 파일은 이 저장소에 없다.
+팀 공용 외부 저장소와 접근 권한을 정한 기록은 이 저장소에서 찾지 못했다(미확인).
 
 ## 내용 규칙
 - raw를 Git/inbox에 넣지 않는다. URL에는 인증정보·서명 query를 넣지 않는다.

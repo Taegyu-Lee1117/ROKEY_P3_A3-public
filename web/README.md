@@ -9,6 +9,10 @@
 | [`backend/`](backend/) | ROS 2 상태를 HTTP/WebSocket 으로 내보내는 게이트웨이 | backend |
 | [`frontend/`](frontend/) | 브라우저 화면 | frontend |
 
+화면은 셋이다: 개발자 `index.html`(`/`), 간호사 `nurse.html`(촬영 배치 `nurse.html?film=1`), 설정 `settings.html`.
+폰 같은 좁은 폭에서는 `nurse.html` 만 쓸 만하다. `index.html` 은 1200 px 아래 배치가 없다([frontend README 6절](frontend/README.md#6-화면-크기--읽히는-것은-폭에-달려-있다)).
+**웹에는 인증이 없다**(아래 "안전 기본값").
+
 ## 빨리 띄워 보기 (ROS 없이)
 
 ```bash
@@ -26,6 +30,9 @@ ROS 도 Isaac 도 colcon 도 필요 없다. `--static` 을 주면 화면과 API 
 자세한 것은 [`backend/README.md`](backend/README.md) — 설치·3단계 띄우기·시연 점검표.
 
 ## master02 시연 절차
+
+> **상태: 지난 기록 (2026-09-18 기준).** 지금 시연·회차는 [`tools/demo_v2.sh`](../tools/README.md#시연-한-명령-demo_v2sh) `up` 이 웹을 tmux `p3v2-web` 으로 띄운다(인자는 [`api.md` §10.3](api.md)).
+> 아래는 웹만 손으로 띄울 때의 절차다. 설치(1)·시계(1.5)·ROS 환경(2)·점검표(4)는 지금도 같다.
 
 **master02 에서는 이미 한 번 돌렸다.** 아래는 다시 할 때의 절차다.
 
@@ -131,9 +138,10 @@ tmux kill-session -t m2-web
   WS keepalive, 커서 페이징 158건 빠짐·중복 0, `pharmacy_only` 정상 완주에 알람 0건.
 - **master02** 에서 기동·화면 로드·명령 잠금(403)·리셋 2회를 확인했다. firefox·google-chrome 둘 다.
 - **Isaac v2** 에서 `last_refill.parsed: true` 실데이터를 봤다.
+- **9/23 병원 풀 스텁**(#576 v1·v2)에서 긴급 `URGENT_ARRIVING`, 병실·병동 묶음, 주문 10건 연속 `CABINET_LOCKED` 10/10 을 봤다(`api.md` §12.1).
 
 **아직 못 본 것도 같은 문서에 적혀 있다** — `/rosout` 실데이터, `REFILL_DONE` v2 왕복,
-긴급 `ARRIVING`, 배송 완주, 여러 AMR. 스텁이 `pharmacy_only` 라서 병동에 가는 경로가 안 돈다.
+실제 TF 로 본 AMR 자세, 여러 AMR 배송(`api.md` §12.2).
 
 > **mock 이 만들지 못하는 조건이 있다**(`api.md` §12.3). 한 줄로 재생하니 도착 순서가 곧
 > 시각 순서라, `seq` 와 이벤트 순서를 다루는 코드는 **mock 으로 아무리 재도 검증되지 않는다.**
@@ -151,7 +159,7 @@ tmux kill-session -t m2-web
   `rokey_p3_orchestrator/status_view.py` 를 `import` 해서 쓴다(그 파일은 ROS 를 import 하지 않는다).
   베껴 두면 터미널 모니터와 웹이 서로 다른 말을 하게 된다.
 - **새 msg/srv 를 만들지 않는다.** 메시지는 `rokey_p3_interfaces` 만 쓴다.
-- **`src/` 를 웹 때문에 고치지 않는다.** 필요하면 작전에 올린다.
+- **`src/` 를 웹 때문에 고치지 않는다.** 필요하면 이슈로 올린다.
 
 ## 안전 기본값
 

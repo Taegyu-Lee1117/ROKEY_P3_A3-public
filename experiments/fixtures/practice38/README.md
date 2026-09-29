@@ -16,6 +16,7 @@
 | `dispenser-placement.json` | 원형/모듈/컨베이어 입구 world 좌표와 조제기 해시 |
 | `amr-placement.json` | 합본 에셋 해시·시작 XY·팔 mount. 이 진단에서는 고정 |
 | `hospital-pr484-resolved.usda` | 당시 실제 준비 병원 루트 레이어. 선반·문·벨트 등의 배치 보존. 외부 참조 자산은 별도 필요 |
+| `review-display-20260923.json` | 9/23 화면 검토 때 본 카메라 시점·조명 설정. 당시 입력과 따로 둔 관측값이고 런타임이 읽지 않는다 |
 | `manifest.json` | 모든 사본의 원본 경로·크기·SHA-256. 원본과 바이트 동일 |
 
 JSON과 USD의 master02 절대 경로는 **당시 출처**다. 실행할 때 새 파일의 inventory 경로 및 외부 자산 위치만 변환한다. USD의 delete payload 목록을 전역 문자열 치환해 같은 값으로 합치면 파싱이 깨질 수 있으므로 무차별 치환하지 않는다. `stock-mixed-1350.json`의 `source_sha256`은 원래 18칸 입력의 계보이며 현재 파일 해시는 `manifest.json`이 기준이다.
