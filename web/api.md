@@ -597,6 +597,39 @@ AMR 이 늘 수 있어 배열이고 `robot_id` 순이다. 아직 자세를 못 �
 - latched 가 아니다. 죽은 프로세스의 `true` 가 남지 않게 하려는 것이다. 그래서 늦게 붙으면 최대 1 s 동안 `null` 이다.
 - `/clock` 이 멈추면 뜨는 `CLOCK_STOPPED` 알람(§4.1)과는 따로다. 이 필드는 타임라인 상태를 직접 본다.
 
+### 1.12 qr_reads — 손 카메라 QR 판독과 그 내용 요약
+
+재범 9/29: "QR 을 찍는 걸 보여 주되, QR 이 아니라 QR 에 포함된 정보를 간략하게"(개발자·간호사 화면).
+QR 안에는 ID 만 있다(`ord-` 봉투, `pt-` 환자, `st-` 스테이션, `cn-` 약통, `md-` 모듈). 서버가 그 ID 를 주문 풀(`--order-pool`),
+약 카탈로그(`--catalog`), 조제기 파일(`--dispenser-file`)로 풀어 `info` 에 싣는다. 전부 합성 데이터다.
+
+```json
+"qr_reads": [
+  { "robot": "amr_1", "kind": "pouch", "tag_id": "ord-0001", "count": 14,
+    "first_wall": "2026-09-29T02:10:03.100Z", "last_wall": "2026-09-29T02:10:05.900Z", "age_wall_s": 0.4, "stamp": 812.3,
+    "info": { "order_id": "ord-0001", "patient_id": "2001", "bed": "bed_a1", "item_id": "drug-amox", "drug": "아목시실린 캡슐 500 mg" } },
+  { "robot": "amr_1", "kind": "patient", "tag_id": "2001", "count": 6, "first_wall": "…", "last_wall": "…", "age_wall_s": 3.1, "stamp": 861.0,
+    "info": { "patient_id": "2001", "bed": "bed_a1", "order_ids": ["ord-0001"] } },
+  { "robot": "amr_1", "kind": "station", "tag_id": "station_b", "count": 3, "first_wall": "…", "last_wall": "…", "age_wall_s": 9.0, "stamp": 700.2,
+    "info": { "zone": "station_b" } },
+  { "robot": "m0609", "kind": "container", "tag_id": "cn-0003", "count": 5, "first_wall": "…", "last_wall": "…", "age_wall_s": 40.2, "stamp": 31.0,
+    "info": { "container_id": "cn-0003", "lot_id": "lot-ibu-01", "item_id": "drug-ibu", "drug": "이부프로펜 정 200 mg", "expiry": "2027-05-31" } }
+]
+```
+
+| 필드 | 뜻 |
+|---|---|
+| `robot` | 읽은 카메라의 로봇. AMR 은 `--robot-id`(`/<robot>/hand_camera/tag_reads`), M0609 는 `m0609`(`/m0609/hand_camera/tag_reads`) |
+| `kind` | `patient` \| `station` \| `pouch` \| `container` \| `module` (`TagRead.kind`) |
+| `tag_id` | 판독 ID. 환자·스테이션은 접두를 뗀 값이다(`pt-2001` → `2001`) |
+| `count` | 이 세대에 같은 (로봇, ID)를 받은 횟수. 검출기는 보이는 동안 프레임마다 낸다. 한 줄로 합친다 |
+| `first_wall`·`last_wall`·`age_wall_s` | 처음·마지막으로 받은 wall 시각, 마지막 뒤 초 |
+| `stamp` | 처음 받은 판독의 sim 시각(`header.stamp`) |
+| `info` | 요약. 풀·카탈로그에 없는 값은 `null` 이다. 지어내지 않는다. 종류마다 키가 다르다(위 예) |
+
+- 최근 받은 것부터 최대 20줄이다. 못 읽은 판독(`status != OK`)은 싣지 않는다. `RESET_BEGIN` 에서 비운다.
+- 판독은 **주문과 맞았다는 뜻이 아니다.** 맞았는지는 이벤트다. 봉투는 `POUCH_DETECTED`·`PickPouch` 결과다. 환자는 `AUTH_OK`·`AUTH_FAIL` 이다. 약통은 `dispenser.container_read`·M0609 로그다.
+
 ### 1.8 카메라·스캔 실시간 — `--live-sensors` (기본 꺼짐)
 
 촬영 때 비전·라이다를 보이게 하는 것이다. **기본은 꺼짐이다.** 끄면 구독이 하나도 없다. 카메라 API 는 404 `live_sensors_off` 이다. `snapshot.scan` 은 `null` 이다.
@@ -1566,6 +1599,8 @@ python3 -m venv --system-site-packages .venv
 | `--live-sensors` | 꺼짐 | 카메라 MJPEG 스트림과 `snapshot.scan` 을 켠다(§1.8). 촬영 때만 켠다. 카메라는 보는 사람이 있을 때만 구독한다 |
 | `--roles` | 없음 | 이 PC 의 역할(`P3_ROLES`, 공백 구분). 두 PC 모드에서 `demo_v2.sh` 가 넘긴다(§1.10) |
 | `--peer` | 없음 | 상대 PC 주소(`P3_PEER`). 주면 `deployment.multi_pc` 가 `true` |
+| `--catalog` | 없음 | 약 카탈로그 YAML(`P3_CATALOG`). QR 판독 요약의 약 이름·약통 로트(§1.12) |
+| `--dispenser-file` | 없음 | 조제기 YAML(`P3_DISPENSER_FILE`). 약통 로트 → 약품·유통기한(§1.12) |
 | `--static` | 없음 | 이 디렉터리를 `/` 에 서빙한다 (예: `web/frontend`) |
 | `--speed` | `1.0` | mock 재생 배속 |
 | `--loop` | 꺼짐 | mock fixture 반복 |

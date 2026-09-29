@@ -39,6 +39,9 @@ def populated_snapshot() -> dict:
     state.note_cabinet("ord-0001", "bed_a1", True, NOW)
     state.note_robot_pose("amr_1", {"x": 1.0, "y": 2.0, "yaw": 0.0}, NOW)
     state.note_tag_read({"kind": 3, "tag_id": "cn-0007", "status": 0, "stamp": 1.0}, NOW)
+    # AMR 손 카메라 판독 셋(§1.12) — 종류마다 info 키가 달라서 다 채운다.
+    for kind, tag in ((2, "ord-0001"), (0, "2001"), (1, "station_b")):
+        state.note_qr_read("amr_1", {"kind": kind, "tag_id": tag, "status": 0, "stamp": 2.0}, NOW)
     state.note_speed_limit({"speed_limit_pct": 50.0, "stop_reason": None, "stamp": 1.0}, NOW)
     state.note_fleet_poses(FLEET, NOW)
     state.note_sim_running(True, NOW)

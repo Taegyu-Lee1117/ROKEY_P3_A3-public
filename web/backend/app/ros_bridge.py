@@ -89,6 +89,7 @@ CONVERTERS = {
     "fleet_poses": string_data,
     "p3_alert": string_data,
     "sim_running": bool_value,
+    "qr_read": tag_read_to_dict,
 }
 
 

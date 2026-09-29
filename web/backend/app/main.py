@@ -37,6 +37,7 @@ from app.film import queue_rows
 from app import live_sensors
 from app.floorplan import MapError, load_map, map_meta
 from app.mock import DEFAULT_ORDER_POOL, MockPlayer, load_fixture
+from app.qr_info import QrResolver
 from app.order_pool import PoolResult, load_pool, pool_from_fixture, with_used
 from app.reject_reason import find_reject_reason
 from app.request_detail import MODE_BATCH_ROOM
@@ -322,7 +323,8 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
                zones_file: str | None = None, show_evaluator: bool = False,
                faults: Faults | None = None, robot_id: str = "amr_1",
                map_file: str | None = None, autostart: bool = True,
-               live: bool = False, roles: list[str] | None = None, peer: str | None = None) -> FastAPI:
+               live: bool = False, roles: list[str] | None = None, peer: str | None = None,
+               catalog: str | None = None, dispenser_file: str | None = None) -> FastAPI:
     state = WorldState(
         refill_timeout_sim_s=refill_timeout,
         reset_timeout_wall_s=reset_timeout,
@@ -332,6 +334,9 @@ def create_app(*, mock: bool = True, fixture_path: str | None = None,
     )
     faults = faults or Faults()
     state.mock_faults = faults.active
+    # 손 카메라 QR 판독의 요약(api.md §1.12). QR 안 ID 를 주문 풀·약 카탈로그·조제기 파일로 푼다. 없으면 ID 만.
+    state.robot_id = robot_id
+    state.qr_resolver = QrResolver(load_pool(order_pool).orders if order_pool else [], catalog, dispenser_file)
     # 배치(api.md §1.10). 두 PC 모드는 demo_v2.sh 가 --roles·--peer 로 알려 준다. 도메인은 이 프로세스의 것이다.
     state.deployment = deployment_info(roles, peer, None if mock else os.environ.get("ROS_DOMAIN_ID"))
     # 카메라·스캔 실시간(api.md §1.8). 기본 꺼짐 — 끄면 이 객체가 없고 구독도 0 이다.
@@ -801,6 +806,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--roles", default=None,
                    help="이 PC 가 맡은 역할(P3_ROLES, 공백 구분). 두 PC 모드에서 demo_v2.sh 가 넘긴다(§1.10)")
     p.add_argument("--peer", default=None, help="상대 PC 주소(P3_PEER). 주면 snapshot.deployment.multi_pc 가 true")
+    p.add_argument("--catalog", default=None,
+                   help="약 카탈로그 YAML(P3_CATALOG). QR 판독 요약의 약 이름·약통 로트(api.md §1.12)")
+    p.add_argument("--dispenser-file", default=None,
+                   help="조제기 YAML(P3_DISPENSER_FILE). 약통 로트 → 약품·유통기한(api.md §1.12)")
     p.add_argument("--static", default=None,
                    help="이 디렉터리를 / 에서 서빙한다 (index.html). 같은 출처가 되어 CORS 가 필요 없다")
     return p
@@ -828,7 +837,8 @@ def main(argv: list[str] | None = None) -> int:
                      order_pool=args.order_pool, static_dir=args.static,
                      zones_file=args.zones_file, show_evaluator=args.show_evaluator,
                      faults=faults, robot_id=args.robot_id, map_file=args.map_file,
-                     live=args.live_sensors, roles=(args.roles or "").split() or None, peer=args.peer)
+                     live=args.live_sensors, roles=(args.roles or "").split() or None, peer=args.peer,
+                     catalog=args.catalog, dispenser_file=args.dispenser_file)
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0
 

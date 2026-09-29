@@ -495,3 +495,6 @@ body.is-film .n-patients .n-sub { display: none; }
 .cam-pip .cam-msg[hidden] { display: none; }
 .cam-pip .cam-cap { display: flex; justify-content: space-between; gap: 8px; margin-top: 3px; font-size: .8rem; font-weight: 700; }
 .cam-pip .cam-meta { font-family: var(--n-mono); font-weight: 500; color: var(--n-dim); }
+
+/* 로봇 카메라가 읽은 QR 의 내용(§1.12, 재범 9/29): 약 이름·환자 번호·병상. 주문 줄 아래 한 줄 */
+.n-qr { flex-basis: 100%; font-size: 0.85em; color: var(--n-dim); margin-top: 2px; }

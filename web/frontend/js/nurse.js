@@ -16,7 +16,7 @@ import { createCameraView, camerasAvailable } from './panels/cameras.js';
 import {
   modeInfo, orderState, isBadOrder, isPharmacySegmentDone,
   PHASE_TRACK, RESET_PHASES, trackIndex, phaseText, acceptWaitSuffix, groupDestinations, roomsOf, bedName, authResult, chargingRobots, simBadge, speedBadge,
-  pouchChecks,
+  pouchChecks, qrForOrder,
 } from './format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -350,10 +350,25 @@ function renderNow(snap) {
           el('span', { class: 'n-what', text: o.itemId || '약 모름' }),
           authChip(o.orderId, t.requestId, known.length),
           el('span', { class: `n-tag is-${w.tone}`, text: w.ko }),
+          qrLine(o),
         ]);
       })
       : [el('li', { class: 'n-empty', text: '실린 약 정보를 아직 받지 못했습니다.' })]),
   ]);
+}
+
+/** 이 주문을 로봇 카메라가 QR 로 읽은 내용(§1.12, 재범 9/29 "QR 에 포함된 정보를 간략하게"). 없으면 null.
+ *  약 봉투 QR → 약 이름, 환자 인식표 QR → 환자 번호·병상. QR 그림이 아니라 그 안의 정보다. */
+function qrLine(o) {
+  const snap = store.state.snapshot;
+  const row = pool && pool.orders ? pool.orders.find((x) => x.orderId === o.orderId) : null;
+  const q = qrForOrder(snap && snap.qrReads, o.orderId, o.patientId || (row && row.patientId));
+  const parts = [];
+  if (q.pouch) parts.push(`약 QR: ${q.pouch.info.drug || q.pouch.info.item_id || q.pouch.tagId}`);
+  if (q.patient) parts.push(`환자 QR: ${q.patient.tagId}${q.patient.info.bed ? ` (${bedText(q.patient.info.bed)})` : ''}`);
+  if (!parts.length) return null;
+  return el('div', { class: 'n-qr', title: [q.pouch && q.pouch.tagId, q.patient && `pt-${q.patient.tagId}`].filter(Boolean).join(' · '),
+    text: `▣ ${parts.join('  ·  ')}` });
 }
 
 /** 병상 이름. 병원 zones 면 "C2 병실 D5", 이름표가 없으면 ID 그대로. */

@@ -879,3 +879,12 @@ body.is-demo .slot { padding: 5px 7px; }
 .cam-cap { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 12px; color: var(--fg-dim); }
 .cam-meta { font-family: var(--mono); color: var(--fg-faint); }
 .cam.is-stale .cam-meta { color: var(--warn); }
+
+/* QR 판독(§1.12, 재범 9/29) — 읽은 QR 의 ID 와 그 안 정보 요약 */
+.panel-qr .panel-body { display: grid; gap: 4px; }
+.qr-row { display: grid; grid-template-columns: 4.5em 6.5em 1fr auto auto; gap: 8px; align-items: baseline; font-size: 12px; }
+.qr-kind { color: var(--fg-dim); }
+.qr-id { font-family: ui-monospace, monospace; }
+.qr-sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qr-cam, .qr-age { color: var(--fg-dim); font-size: 11px; }
+.qr-empty { color: var(--fg-dim); font-size: 12px; }

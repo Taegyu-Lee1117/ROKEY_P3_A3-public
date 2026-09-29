@@ -7,6 +7,7 @@ import { renderHeader } from './panels/header.js';
 import { renderTrip } from './panels/trip.js';
 import { renderDispenser } from './panels/dispenser.js';
 import { renderSignals } from './panels/signals.js';
+import { renderQrReads } from './panels/qr.js';
 import { renderAlarms } from './panels/alarms.js';
 import { renderTimeline } from './panels/timeline.js';
 import { renderLogs, renderLogFilters } from './panels/logs.js';
@@ -47,6 +48,7 @@ function render() {
   renderDispenser(s, $('dispenser'), $('dispenser-meta'), fresh);
   if (floorMap) floorMap.update(s.snapshot, fresh, chargingRobots(s.events, s.snapshot && s.snapshot.robots));
   renderSignals(s, $('signals'), $('signals-meta'), fresh, sinceMsg);
+  renderQrReads(s, $('qr'), $('qr-meta'), fresh);
   // 시연 모드에서 알람 패널은 알람이 있을 때만 자리를 쓴다.
   // **그리기 전에** 바꾼다 — renderAlarms 안의 접힘 계산이 clientHeight 를 읽으므로,
   // 패널이 아직 display:none 이면 전부 접힌 것으로 세고 "아래로 N건 더" 가 붙는다.
