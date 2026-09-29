@@ -29,7 +29,7 @@
   - 실패마다 `failure_class`(robot·infra·operator)·`failure_cause`·`failure_evidence`·`retry_run_id` 를 run 기록에 남긴다(purpose 7(b)). 출처는 재범 결정 2026-09-27(#240 댓글 5854486187)이다.
 - 마지막 판정 회전은 v1.0.0 의 회전 7 이다(코드 `9760d9d`). v1.0.0 릴리스 본문의 "회전 7" 표:
   - master01 attempt 1–11, 14–16: 14/14 통과(#777 #778).
-  - attempt 12·13: 미실행. master02 세션이 없었다.
+  - attempt 12·13: 미실행. master02 에서 돌리지 않았다.
   - 판정 표는 #771 댓글 5867873681 이다.
 - `evidence/runs/` 에 v4 로 기록된 run 은 17건이다(`9760d9d`). 회전 7 성공 14건, 회전 6 의 operator 중단 3건이다.
 - v1.1.0(`f316197`) 커밋으로 돌린 acceptance 회전은 없다(v1.1.0 릴리스 본문).

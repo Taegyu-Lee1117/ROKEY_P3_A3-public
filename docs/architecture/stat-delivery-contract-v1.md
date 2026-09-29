@@ -6,14 +6,14 @@ custody 는 Pod 가 지금 어디에 있는지다. journal 은 물리 작업을 
 - 상태: proposed
 - 시연 경로에 연결되지 않았다. `tools/demo_v2.sh`·`stub_loop.launch.py`·웹·`console_scripts`(`setup.py:24–29`) 어디에서도 `stat_*` 를 부르지 않는다. 실행 길은 `python3 -m rokey_p3_orchestrator.stat_cli` 하나다(`stat_cli.py:1–13`).
 - 기준: main `f316197`(v1.1.0)의 `stat_intake.py`·`stat_ledger.py`·`stat_dispatch.py`·`stat_stub.py`·`stat_cli.py` 와 대조했다(2026-09-30). STAT 코드는 9/20(`9a00242`) 뒤 바뀌지 않았다.
-- 담당 / 소비자 / 이슈: STAT S0 구현 세션(orchestration 레인의 신규 파일만) / 합성 입력 CLI·시험. 웹·ROS 소비자는 아직 없다 / #299
+- 담당 / 소비자 / 이슈: orchestration(신규 파일만) / 합성 입력 CLI·시험. 웹·ROS 소비자는 아직 없다 / #299
 - 버전 / 대체 계약: v1 / 없음. [배송 한 바퀴 v1](delivery-contract-v1.md)을 바꾸지 않는다
 - 요구사항 / 완료 조건: [STAT 계획서](../planning/p3-stat-implementation-plan.md) §19.1 의 1–5. 계획서는 proposed 이며 이 문서도 그렇다.
   완료 = 아래 "검증" 표의 시험이 ROS 없이(L1) 통과하고, 정상 한 바퀴와 crash 복구 하나를 CLI 로 재현할 수 있다.
 
 **이 문서가 정하는 것**: S0 의 객체 경계, 상태 축, 승인 대조, 멱등 접수, 물리 작업 journal 과 commit 조건, crash 경계별 복구,
 fence, 취소, 영속 저장. 이름은 순수 파이썬 모듈(`rokey_p3_orchestrator/stat_*.py`)의 상수다.
-**정하지 않는 것**: ROS 타입·토픽·QoS(계획서 §10 은 제안이다. `rokey_p3_interfaces` 추가는 v0.3.0 태그 뒤 통합·정비와 맞춘다),
+**정하지 않는 것**: ROS 타입·토픽·QoS(계획서 §10 은 제안이다. `rokey_p3_interfaces` 추가는 v0.3.0 태그 뒤 맞춘다),
 웹 표시, 본선 reset barrier 참여, 실제 장치, 합격선. v1.1.0 에도 `rokey_p3_interfaces` 에 STAT 타입은 없다.
 
 S0 의 장치는 전부 stub 이다. 여기서 "관측"은 stub 세계가 낸 표본이며 센서 정확도가 아니다. L3 는 미실행이다.

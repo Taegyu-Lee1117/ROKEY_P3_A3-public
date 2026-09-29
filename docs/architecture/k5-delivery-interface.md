@@ -3,7 +3,7 @@
 - 상태: **제안.** 구현 완료·승인 표시가 아니다. 결정 44 = A 확정(재범 9/24)이고, v1.1.0 코드에는 반영 전이다(3절). L3 는 7절에 적는다.
 - 기준: main `f316197`(v1.1.0)의 코드와 대조했다(2026-09-30). [배송 계약 v1](delivery-contract-v1.md). 처음 코드는 [PR #414](https://github.com/jaebeom/ROKEY_P3_A3/pull/414)(9/21 병합)다.
 - 인증 v0 = **참값 인증**(`scan_tag_source: sim`, `ScanTag`·`CabinetObservation`). 카메라 인증은 v1 옵션이다(재범 결정 9/24, #576). 결정 44(집을 칸 전달, 3절)와는 다른 결정이다.
-- **지금 코드 기본(v1.1.0)은 병원에서 카메라다.** 병원은 봉투 QR 과 인식표(`pt-`·`st-`)를 손 카메라로 읽는다(`P3_CAMERA_POUCHES`·`P3_CAMERA_TAGS` = 1, `tools/demo_v2.sh` 60–64·158–164행, 스택 `scan_tag_source:=camera` 442–444행). 재범 9/29 지시("QR 반드시 찍고", [#784](https://github.com/jaebeom/ROKEY_P3_A3/pull/784) 본문)가 병원에서 위 결정을 대신한다고 `demo_v2.sh` 158–160행이 적는다(#797 이 v1.1.0 기본으로 묶었다). 이 결정을 대체하는 ADR 은 아직 없다([ADR 0004](../adr/0004-auth-pick-v0-truth-sensors.md) 는 proposed 그대로다). 빈월드는 `P3_SIM_SENSORS=1` 일 때 참값 인증이다(454행).
+- **지금 코드 기본(v1.1.0)은 병원에서 카메라다.** 병원은 봉투 QR 과 인식표(`pt-`·`st-`)를 손 카메라로 읽는다(`P3_CAMERA_POUCHES`·`P3_CAMERA_TAGS` = 1, `tools/demo_v2.sh` 60–64·158–164행, 스택 `scan_tag_source:=camera` 442–444행). 재범 9/29 지시("QR 반드시 찍고", [#784](https://github.com/jaebeom/ROKEY_P3_A3/pull/784) 본문)가 병원에서 위 결정을 대신한다고 `demo_v2.sh` 158–160행이 적는다(#797 이 v1.1.0 기본으로 묶었다). 이 결정을 대체하는 ADR 은 [ADR 0007](../adr/0007-hospital-camera-qr-dock-at-load.md)(proposed)이다. [ADR 0004](../adr/0004-auth-pick-v0-truth-sensors.md) 본문은 그대로다. 빈월드는 `P3_SIM_SENSORS=1` 일 때 참값 인증이다(454행).
 - 범위: **팔(UR5) 쪽 인터페이스만.** orchestrator 의 `Deliver` 상태 머신은 재범 소유라 여기서 정하지 않는다.
 
 **결론부터: 새 액션도 새 메시지도 필요 없다.** 기존 `PickPouch`·`ScanTag`·`TagRead`·`CabinetObservation` 으로 된다.
@@ -66,8 +66,8 @@ string zone_id      # 보관함 침상. 비면 팔 파라미터 cabinet_frame (#
 | B. `order_id` 로 찾는다 | 팔이 "그 주문을 어느 칸에 넣었는지" 기억해 되쓴다 | 메시지 불변. 다만 **팔이 상태를 갖는다** — 리셋·재기동이 잦은 이 시스템에서 나중에 물린다 |
 | C. orchestrator 가 TF 이름을 준다 | 기존 문자열 필드가 없어 사실상 A 와 같다 | — |
 
-**비전·팔 권고는 A. 작전 권고도 A.** → **재범 결정 9/24(#576): A 확정.** `PickPouch` 에 `int32 source_slot` 을 더한다.
-코드(`.action`·`_source_slot()`)는 **촬영 뒤 별도 카드**다(작전 9/24). 그때까지 `.action` 은 건드리지 않는다.
+**권고는 A 였다.** → **재범 결정 9/24(#576): A 확정.** `PickPouch` 에 `int32 source_slot` 을 더한다.
+코드(`.action`·`_source_slot()`)는 **촬영 뒤 별도 카드**다(9/24). 그때까지 `.action` 은 건드리지 않는다.
 
 그때까지 코드는 **`_source_slot(goal)` 한 함수**가 `0` 을 돌려준다. v0 한 바퀴는 1인 주문 한 건이라 적재도 전달도 칸 0 이다.
 **v1.1.0(`f316197`)에서도 반영 전이다.** `PickPouch.action` 에 `source_slot` 이 없고, `_source_slot()` 은 0 을 돌려준다(`arm_node.py:1103–1110`). 영향은 7절에 적는다.
@@ -78,7 +78,7 @@ string zone_id      # 보관함 침상. 비면 팔 파라미터 cabinet_frame (#
 
 **재범 결정 9/24(#576)**: 인증 v0 은 아래 `scan_tag_source: sim`(참값 인증)이다. 손 카메라 QR 판독 인증(`camera`)은 v1 옵션이다. 코드 기본값(`camera`)은 이 문서가 바꾸지 않는다 — 한 바퀴 조합은 `demo_v2.sh` 가 `P3_SIM_SENSORS=1` 일 때 `scan_tag_source:=sim` 을 준다.
 
-**v1.1.0 병원 기본은 손 카메라 인증이다**([#784](https://github.com/jaebeom/ROKEY_P3_A3/pull/784)·#797). 이 결정을 대체하는 ADR 은 아직 없다(ADR 0004). 팔이 `<zone>/tag` 를 0.25 m 에서 보고 읽는다(`tag_standoff_m`, `ur5_arm.amr-combined.camera-receiver.yaml:39`). 참값 인증은 `P3_CAMERA_TAGS=0` 과 `P3_SIM_SENSORS=1` 을 함께 줄 때다(`demo_v2.sh` 446–447행).
+**v1.1.0 병원 기본은 손 카메라 인증이다**([#784](https://github.com/jaebeom/ROKEY_P3_A3/pull/784)·#797). 이 결정을 대체하는 ADR 은 [ADR 0007](../adr/0007-hospital-camera-qr-dock-at-load.md)(proposed)이다. 팔이 `<zone>/tag` 를 0.25 m 에서 보고 읽는다(`tag_standoff_m`, `ur5_arm.amr-combined.camera-receiver.yaml:39`). 참값 인증은 `P3_CAMERA_TAGS=0` 과 `P3_SIM_SENSORS=1` 을 함께 줄 때다(`demo_v2.sh` 446–447행).
 카메라 판독은 접두를 뗀 ID 를 낸다(`pt-2001` → `2001`, `qr_payload.py:23–29`). 참값 센서는 `pt-` 가 붙은 전체 문자열을 낸다(`truth_sensors.py:138–145`). orchestrator 는 그 정거장의 ID 이면 둘 다 받는다(`trip_fsm.py:1197–1205`, `f8341ba7`, #796).
 
 orchestrator 는 트립마다 `{namespace}/scan_tag`(`ScanTag` 액션)를 부르고, 결과가 OK 가 아니면
@@ -96,7 +96,7 @@ orchestrator 는 트립마다 `{namespace}/scan_tag`(`ScanTag` 액션)를 부르
 | --- | --- |
 | 토픽 | **`/{ns}/sim/tag_reads`**, 기존 `rokey_p3_interfaces/msg/TagRead`(`arm_node.py:635–638`) |
 | 내용 | `kind=KIND_PATIENT`, `status=STATUS_OK`, `tag_id = "pt-" + patient_id`(계약 7절). 스테이션 자리(kind station)면 `KIND_STATION`·`st-<zone>` 이다(`truth_sensors.py:148–160`, 재범 9/25) |
-| 환자 ID 출처 | **주문 풀**(작전 결정). 스테이지가 `--order-pool` 로 `bed → pt-<patient_id>` 표를 만든다 |
+| 환자 ID 출처 | **주문 풀**이다. 스테이지가 `--order-pool` 로 `bed → pt-<patient_id>` 표를 만든다 |
 | 언제 내나 | **AMR 이 실제로 서 있는 침상**의 인식표. 그것이 스텁이 아니라 센서인 이유다 |
 
 **계약 토픽 `hand_camera/tag_reads` 에 내지 않는다.** 거기는 `perception` 이 쓰는 토픽이라 작성자가 둘이 되고,
@@ -137,7 +137,7 @@ v1.1.0 병원 카메라 params 의 `tool_frame` 은 `amr_1/ur_arm_wrist_3_link` 
 못박고 있으므로 **팔은 구독하지 않는다.** 합격선은 event_logger 가 쓴 run 기록으로 본다.
 이 토픽은 `P3_SIM_SENSORS=1` 일 때만 나온다(스택 `sim_cabinet:=true`, `demo_v2.sh` 445·447·454행, `isaac_adapter.py:208–209`). 병원 기본(`P3_SIM_SENSORS=0`)에서는 나오지 않는다.
 
-보관함은 **위가 열린 칸**이어야 한다(작전 결정). 속이 찬 상자 위에 얹으면 `<zone>/cabinet` 이 계약과 다른 것을
+보관함은 **위가 열린 칸**이어야 한다. 속이 찬 상자 위에 얹으면 `<zone>/cabinet` 이 계약과 다른 것을
 가리키고, 참값도 "윗면 위에 있다"는 근사밖에 못 낸다. "월드는 갈아 끼우되 이름·프레임·계약은 같다"가 원칙이다.
 
 ---

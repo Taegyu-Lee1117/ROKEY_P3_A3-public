@@ -22,7 +22,7 @@
 | [관제 웹 서비스](web-console.md) | proposed | 웹 백엔드·프론트 구성과 띄우는 법. 계약 v1 의 GUI 소비자 자리이며 계약을 바꾸지 않는다. API 원문은 [`web/api.md`](../../web/api.md) |
 | [STAT S0 승인·접수·custody v1](stat-delivery-contract-v1.md) | proposed | STAT S0 의 승인 대조·멱등 접수·물리 작업 journal·관측 대조·crash 복구. 순수 파이썬 L1, 배송 계약 v1 을 바꾸지 않는다(#299) |
 
-결정 이력은 [ADR](../adr/README.md)에 있다. ADR 여섯은 모두 `proposed` 다. 지금 코드와 다른 ADR 은 0004(인증·집기 참값)다. v1.1.0 병원 기본은 카메라다([ADR README](../adr/README.md#지금-코드와의-관계)).
+결정 이력은 [ADR](../adr/README.md)에 있다. ADR 일곱은 모두 `proposed` 다. 지금 코드와 다른 ADR 은 0004(인증·집기 참값)다. v1.1.0 병원 기본은 카메라다. 그 기본은 [ADR 0007](../adr/0007-hospital-camera-qr-dock-at-load.md)이 적는다([ADR README](../adr/README.md#지금-코드와의-관계)).
 
 트립 순서를 미는 방식은 [ADR 0001](../adr/0001-orchestrator-trip-fsm.md).
 AMR 1대 v1의 노드 수 추정과 작성자·제어 소유권 점검은 [노드 구성 분석](../analysis/node-topology-v1.md)에 있다(9/17 정적 점검, 지난 기록).

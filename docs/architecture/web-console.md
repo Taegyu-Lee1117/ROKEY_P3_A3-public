@@ -119,7 +119,7 @@ cd web/backend && $P3_WEB_PY -m app.main --host $P3_WEB_HOST --port $P3_WEB_PORT
 - 도메인은 **`P3_DOMAIN`** 이다. `demo_v2.sh` 가 스테이지·팔·스택·웹에 같은 값을 넘긴다. 9/23–24 회차는 131·141 이었다([9/24 설계 점검](../analysis/2026-09-24-design-gap-plan.md) G6).
 - **재범 결정(9/24)**: 웹의 도메인은 고정값을 두지 않는다 — 시연 웹은 `P3_DOMAIN`(스택과 같은 값)이다. 도메인 규칙은 [9/17 실측의 도메인 규칙](../setup/ros2-wired-network.md#도메인-규칙)을 따른다.
   - 결정 기록은 [9/24 미결 결정표](../analysis/2026-09-24-open-decisions.md) 5행이다(재범 9/24 13:30 "미결 권고대로 진행", #576 댓글).
-- 내릴 때는 `tools/demo_v2.sh down` 을 쓴다. tmux 세션 이름(기본 `p3v2-web`)으로 C-c 를 보낸다. 손으로 띄운 웹도 그 tmux 세션에 C-c 를 보낸다([세션 운영](../process/agent-workflow.md#917-부터의-세션-운영)).
+- 내릴 때는 `tools/demo_v2.sh down` 을 쓴다. tmux 세션 이름(기본 `p3v2-web`)으로 C-c 를 보낸다. 손으로 띄운 웹도 그 tmux 세션에 C-c 를 보낸다. PID kill 은 쓰지 않는다(`tools/demo_v2.sh` 10–11행).
 
 ## 계약과의 관계
 
@@ -164,7 +164,7 @@ cd web/backend && $P3_WEB_PY -m app.main --host $P3_WEB_HOST --port $P3_WEB_PORT
 
 | 항목 | 9/17 내용 | 지금(v1.1.0) |
 | --- | --- | --- |
-| `master02` venv 에 pip 설치 | **정함: 허용(9/17 저녁, 재범, 작전 세션 전달).** 관제 웹 백엔드 requirements 를 venv 안에 설치한다. sudo 없음 | `demo_v2.sh` 는 `web/backend/.venv/bin/python` 을 쓴다(`P3_WEB_PY`) |
+| `master02` venv 에 pip 설치 | **정함: 허용(9/17 저녁, 재범).** 관제 웹 백엔드 requirements 를 venv 안에 설치한다. sudo 없음 | `demo_v2.sh` 는 `web/backend/.venv/bin/python` 을 쓴다(`P3_WEB_PY`) |
 | 9/21 범위 | 보기 + 리셋 버튼까지인지, 요청 넣기까지인지 | 시연 기동은 `--allow-commands` 로 띄운다. 보기·리셋·요청이 다 열린다 |
 | 포트 | 정하지 않았다. 9/17 관측으로는 8000-8010 이 비어 있다 | `P3_WEB_PORT` 기본 8000 |
 | 저장소(이력 조회) | 미결정 | 위 "이력 저장소" 절(재범 결정 9/24) |

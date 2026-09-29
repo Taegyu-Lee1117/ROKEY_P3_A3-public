@@ -82,7 +82,7 @@ v1 은 AMR 1대(`amr_1`)다. 2대째는 네임스페이스만 `amr_2` 로 바뀌
 
 - 실행 위치는 인터페이스가 아니다. `arm` 이 Isaac 프로세스 안에서 도는 편이 빠르면 그렇게 하되 위 이름·QoS 는 같다. 9/18 저녁에 정하고 `rokey_p3_bringup/config/hosts.yaml` 에 적는다.
 - 노트북은 손 카메라 이미지를 구독하지 않는다. 이미지는 master01 → master02 한 경로만 간다([일정 9/17](../planning/schedule.md)).
-- 마스터 위 에이전트는 observer 다. 위 노드의 코드는 클라우드 세션이 PR 로 바꾼다([에이전트 역할](../process/agent-workflow.md)).
+- 마스터 PC 에서는 코드를 고치지 않는다. 위 노드의 코드는 PR 로 바꾼다([역할 규칙](../process/agent-workflow.md)).
 
 ### 1.1 실제 배치 (9/24)
 
@@ -589,7 +589,7 @@ v1.1.0 정규식에는 경유 zone `door_xN`·`cp_x` 도 있다(#273, 아래 F3)
   - 프레임 이름은 팔이 `deck_slot_frame(target_slot)` 한 곳에서 `deck_slot_{target_slot + deck_slot_frame_base}` 로 만든다. 합본 팔 설정(`ur5_arm.amr-combined*.yaml`)은 `deck_slot_frame_base: 1` 이다. 노드 기본값 0 은 받침대 조합의 옛 동작이다.
   - 자리 좌표와 개수의 단일 출처는 `sim/standalone/p3sim/layout.py` 의 `TRAY["slots"]` 다. 스테이지는 그 순서대로 `deck_slot_1..N` 을 낸다(`amr_base.build_tray_on_base`, 세계 좌표는 `Runtime.slots_in_world` 가 AMR 자세로 매번 계산한다).
   - orchestrator 는 트립 안에서 0 부터 차례로 채운다(`TripFsm._next_slot`). 자리 수는 `TripConfig.deck_slots` 와 스테이지 `TRAY["slots"]` 개수가 같아야 한다(`tests/test_demo_v2.py` 가 맞댄다).
-- 결정: 재범 9/20(사람 지시, 비서 세션이 전달). 세 프레임을 같은 기준으로 통일한다.
+- 결정: 재범 9/20. 세 프레임을 같은 기준으로 통일한다.
 - **값은 아직 미측정이다.** 값은 최종 합성 stage 에서 잰다.
 - `zones.yaml` 의 `pharmacy.belt_end` 와 각 `cabinet` 에 있는 0 은 측정값이 아니다. 비워 둔 자리다.
 - 병원 두 파일의 `pharmacy.belt_end` 는 잰 값이다. `zones.hospital.yaml` 은 A1 끝 롤러 윗면이다. `zones.hospital-receiver.yaml` 은 A1 모듈 탁자 위 정착점이다(아래 병원 zones).
@@ -642,7 +642,7 @@ B·C 는 재범이 오버헤드 컷에 원으로 찍은 씬의 실물 협탁 셋
 | C2 병동 입구 아래쪽 복도 협탁 | `station_d` (room C2) | (19.238, −2.411, −90°) | (19.939, −2.061, 0.568) | `st-station_d` | 초록 | 협탁 `SM_SideTable_02a4_02`(씬 def, translate (20.151, −2.061)). 재범 9/25 |
 | D 침상 협탁 D1–D10 | `bed_a1`–`bed_a4`, `bed_b1`–`bed_b6` | `zones.hospital*.yaml`(두 벌 같다) | 협탁 윗면 | `pt-<환자 ID>` | 노랑 | 9/23 확정(PDF P3_Map) |
 
-- 인식표는 7절 규칙 그대로 `st-<스테이션 zone id>`·`pt-<환자 ID>` 다. 작전 카드의 "st-C1"·"st-C2" 는 `st-station_c`·
+- 인식표는 7절 규칙 그대로 `st-<스테이션 zone id>`·`pt-<환자 ID>` 다. 작업 카드의 "st-C1"·"st-C2" 는 `st-station_c`·
   `st-station_d` 다. zone id 가 `station_[a-z]` 한 글자 꼴인 것은 웹·주행 정규식을 바꾸지 않으려고다(회차74 50b8769 에서
   `table_c1` 이 웹 `bad_destination` 으로 거부됐다). 병실은 zone 의 `room` 칸(C1·C2)이 정한다.
   **테이블에는 스테이션 표가 붙는다.** 테이블 zone 으로 가는 정거장은 주문 종류와 상관없이 `st-<zone>` 으로 인증한다
@@ -931,11 +931,11 @@ v1.1 뒤에 더해진 것(v1.1.0 `rokey_p3_interfaces` 에 있다, 이름 추가
 - srv `CheckContainer`([QR·DB·카메라 계약](qr-db-camera-contract-v1.md) 2.3절).
 - `PickPouch` goal 의 `zone_id`(10.1).
 
-### 10.1 `PickPouch` 에 `zone_id` (작전 승인 9/23, 이 절을 담은 PR 머지로 확정)
+### 10.1 `PickPouch` 에 `zone_id` (9/23 승인, 이 절을 담은 PR 머지로 확정)
 
 **왜.** 전에는 `PickPouch` 가 보관함에 놓을 때 `target_slot = -1` 만 말했다. 어느 침상인지는 메시지에 없었고,
 팔이 파라미터 `cabinet_frame` 한 값으로 정했다. 그래서 **한 회차에서 한 침상만** 내려놓을 수 있었다.
-병원 주문 풀은 침상 열 곳이다(`order_pool.hospital.yaml`). 9/23 데모는 `ord-0001`(bed_a1) 한 건으로 피했다(작전 D1).
+병원 주문 풀은 침상 열 곳이다(`order_pool.hospital.yaml`). 9/23 데모는 `ord-0001`(bed_a1) 한 건으로 피했다(D1).
 
 **정한 것.**
 
@@ -954,7 +954,7 @@ zone_id 나 cabinet_frame 중 하나는 있다" 뿐이다), 실행에서 놓을 
 종결 상태 대응까지 바꿔야 해서 이 절의 범위 밖이다.
 
 **병동 묶음(mode 3).** `station_a` 에는 `cabinet` 이 없다. 그래서 mode 3 주문은 위 규칙대로 `not_detected`
-로 닫힌다. v2 범위 밖이라 그대로 둔다(작전 결정 9/23) — 나중에 살릴 때는 `zones.hospital.yaml` 의
+로 닫힌다. v2 범위 밖이라 그대로 둔다(9/23 결정) — 나중에 살릴 때는 `zones.hospital.yaml` 의
 `station_a` 에 cabinet 을 더하는 것 하나이고 코드는 안 바뀐다.
 9/25 부터 병원의 병동 묶음 목적지는 `station_b` 다(3절 "병원 배송 목적지 B·C·D", #576). v1.1.0 의 `station_a` 에는 여전히 cabinet 이 없다.
 

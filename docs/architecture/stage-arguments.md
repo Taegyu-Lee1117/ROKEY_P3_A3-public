@@ -22,9 +22,9 @@ v1.1.0 에서 새로 기본이 된 값(아래 **v1.1.0** 표시)은 L3 acceptanc
 | `P3_DISPENSE_TIMEOUT_S`(`demo_v2.sh`, 어댑터 `dispense_timeout_s`) | **30** s | 계약 기본 2 | 어댑터가 Isaac 조제 응답을 기다리는 wall 시한이다. 10 에서 ord-0009 가 `not_ready` 로 3회 거부됐다. 30 은 #660(afc1135) 뒤 `tools/demo_v2.sh` 기본값이다(v1.1.0 146행) | `P3_DISPENSE_TIMEOUT_S=<s>`. 병원(`P3_WORLD=hospital`)에만 붙는다 |
 | `--hospital-decor` | **켬** | 끔 | 바닥 안내선·자리 표시·충전 표시(#669). RC-3 은 M0609 셀 바닥(`0cfdb93`, 재범 9/25)을 더한다. 천장 방향 안내판 4장·로비 벽 안내 3장은 #781 이 더했다. 충돌체가 없어 라이다·접촉에 안 보인다 | `--no-hospital-decor` |
 | 병실 테이블 C1·C2 | 씬 실물 | — | 재범 9/25(병실 주문 → C, 오버헤드 컷의 원): 병동 입구 복도 협탁 둘. C1 = `station_c` → `/World/Environment/hospital/SM_SideTable_02a4`(씬 over) translate (20.1414, 5.8722), C2 = `station_d` → `/World/Environment/hospital/SM_SideTable_02a4_02`(씬 def) translate (20.1508, −2.0611). 둘 다 scale 1.185·1.950·0.7, yaw −90 → 상자 0.823(x) × 1.088(y), 윗면 0.568 m. 상자 C1 x 19.730–20.553 y 5.328–6.416, C2 x 19.739–20.562 y −2.605–−1.517 — 지도의 막힌 칸과 맞다(시험). 스테이지가 세우지 않는다. 윗면 색(초록)은 스테이지 경로 `/World/P3Base/Scene/Environment/hospital/…` 에 입힌다 | zone 이름·자리는 `hospital_nav.CORRIDOR_TABLES` 에서 바꾸고 zones·routes 를 다시 만든다 |
-| `--traffic-dummies` | **2**(`HOSPITAL_TRAFFIC_DUMMIES`, RC-3) | 0 | 회피 장면(재범 9/25 00:2x, 안전판 v0.5.0). 합본 모양 가짜 AMR 이 로비·복도 고정 루프를 0.5 m/s 로 돌고 진짜 AMR 이 1.5 m 안이면 선다. 판정선이 실패하면 0 으로 되돌린다(작전 결정 규칙). 병원 acceptance 회전 1–7 은 이 preset 기본으로 돌았다(회전 7 코드 `9760d9d` 도 2) | `--traffic-dummies 0` |
+| `--traffic-dummies` | **2**(`HOSPITAL_TRAFFIC_DUMMIES`, RC-3) | 0 | 회피 장면(재범 9/25 00:2x, 안전판 v0.5.0). 합본 모양 가짜 AMR 이 로비·복도 고정 루프를 0.5 m/s 로 돌고 진짜 AMR 이 1.5 m 안이면 선다. 판정선이 실패하면 0 으로 되돌린다(정해 둔 규칙). 병원 acceptance 회전 1–7 은 이 preset 기본으로 돌았다(회전 7 코드 `9760d9d` 도 2) | `--traffic-dummies 0` |
 | `--pedestrians` | **2**(`HOSPITAL_PEDESTRIANS`, RC-3) | 0 | 회피 장면(재범 9/25). 로비(x 5.5)·병동 앞 복도(x 16.5) 왕복 선에 한 명씩, 0.8 m/s 로 멈추지 않는다. 충돌체가 있어 라이다·접촉 로그에 보인다(`63eeb29`). 판정선이 실패하면 0 으로 되돌린다. 회전 7 코드 `9760d9d` 도 2 다 | `--pedestrians 0` |
-| `--lidar-debug` | 끔 | 끔 | 촬영용이다(재범 9/25). amr_1 라이다 스캔 점을 뷰포트에 그린다. 회피 장면에서 보행자·더미가 스캔에 잡히는 것을 보이려는 것이다. `--amr-lidar` 가 있어야 한다. 렌더 프로덕트를 하나 더 만든다. rtf 를 먹는다. 판정·토픽과 무관하다. 못 그리면 경고만 남긴다(`amr lidar debug draw writer=…` / `WARN … disabled`). writer 이름은 Isaac 버전마다 다르다. 두 이름을 차례로 찾는다. **L3 미달이다.** writer 는 등록된다. 점이 안 보인다(#240 5855007892). NVIDIA 예제도 이 PC 에서 점이 뚜렷하지 않다(#240 5855053269). 촬영에서는 쓰지 않는다. 회피 장면의 스캔은 웹 live-sensors 로 보인다(작전 9/27) | `P3_STAGE_ARGS="--lidar-debug"` |
+| `--lidar-debug` | 끔 | 끔 | 촬영용이다(재범 9/25). amr_1 라이다 스캔 점을 뷰포트에 그린다. 회피 장면에서 보행자·더미가 스캔에 잡히는 것을 보이려는 것이다. `--amr-lidar` 가 있어야 한다. 렌더 프로덕트를 하나 더 만든다. rtf 를 먹는다. 판정·토픽과 무관하다. 못 그리면 경고만 남긴다(`amr lidar debug draw writer=…` / `WARN … disabled`). writer 이름은 Isaac 버전마다 다르다. 두 이름을 차례로 찾는다. **L3 미달이다.** writer 는 등록된다. 점이 안 보인다(#240 5855007892). NVIDIA 예제도 이 PC 에서 점이 뚜렷하지 않다(#240 5855053269). 촬영에서는 쓰지 않는다. 회피 장면의 스캔은 웹 live-sensors 로 보인다(9/27) | `P3_STAGE_ARGS="--lidar-debug"` |
 | `--block-path` | 끔 | 끔 | 정지 규칙(#721) **발동** 시험 소품. 사람 크기 빨간 캡슐이 바닥 아래 숨어 있다가 amr_1 이 1.5 m 안에 들면 load → 병동 공통 구간(로비 (4.54, 4.21)) 에 한 번 올라오고 5 s 뒤 내려간다(고른 값, `p3sim/path_block.py`). 기대 로그 `block_path placed` → `governor stop reason=obstacle` → `block_path lifted` → `governor resume`, 접촉 0. 회차127 은 더미가 1.5 m 밖에서 서서 0.6 m 문턱에 든 적이 없었다. 시험 회차에만 켜고 더미·보행자는 0 으로 둔다. L3 미실행 | `P3_STAGE_ARGS='--block-path --traffic-dummies 0 --pedestrians 0'`, 자리·거리·시간은 `--block-path-at X Y`·`--block-path-trigger M`·`--block-path-hold S` |
 | `--workcell-empty-cells` / `--workcell-consume` | **0 / 켬**(**v1.1.0**, #791) | 4 / 끔 | 재범 9/29 N3 "쓴 만큼 줄게". 조제실 18칸을 가득 채운다. 조제기에 넣은 약통은 `--respawn-delay-s`(2 s) 뒤 바닥 아래(z −5 m)로 치우고 그 칸은 빈 칸이 된다. 리셋하면 다시 찬다. 웹이 재고를 보인다(`dispenser.stock`). L3 미실행 | `--workcell-empty-cells 4`, `--workcell-consume` 는 preset 에서만 켜진다(끄는 인자 없음, `P3_STAGE_ARGS` 로 되돌릴 수 없다) |
 | `--conveyor-speed-scale` | **2.0**(`HOSPITAL_CONVEYOR_SPEED_SCALE`, **v1.1.0**, #789) | 1.0 | 재범 9/29 "속도 올리기". 잰 표면 속도(롤러 0.5 m/s)에서 봉투는 출발→A1 에 34.58 sim s 걸렸다. 봉투가 롤러에서 미끄러져 실효 약 0.15 m/s 였다. 방향·분기·끝 롤러 잡기는 그대로다. **L3 미확인**: 끝 롤러 튐·분기 낙하·A1 정착을 마스터 랩에서 본다(`pharmacy_stage.py` 100–105행 주석) | `--conveyor-speed-scale 1` |
@@ -70,7 +70,7 @@ v1.1.0 에서 새로 기본이 된 값(아래 **v1.1.0** 표시)은 L3 acceptanc
 
 ## 2. 성능 기본값의 근거
 
-**성능 기본값의 근거.** 병원 preset 은 `--render-every 2` 가 기본이다. 물리는 1/60 s 그대로 매 틱 돌리고, 그리기와 Kit 갱신(OmniGraph·ROS 발행 포함)만 두 틱에 한 번 한다. 같은 장비·같은 인자에서 render 만 바꾼 대조(master01 `5a10c79` 회차 11·12, #240 댓글 5796069792)에서 rtf 0.418 → 0.690, loop_hz 24.8 → 40.9 였다. 다섯 장면은 통과했고 TF·/clock 경고는 0 이었다. 물리 1/30 은 집기·레일 동역학의 전제를 깨서 쓰지 않는다(`--render-dt 1/30` 시험은 rtf 0.273 으로 기각). 레일 드라이브 기본은 `[1e5, 1e4, 5e4]`(VERIFIED_RAIL_DRIVE)다. 1e7 에서는 보충 중 0.6-0.8 s 루프 멈춤이 5 번 났고, 이 값에서 0 번, 보충 성공이었다(master02 `94f19fb`, #240 댓글 5795175482). 모듈 넣기 때 레일 밀림은 `rail_follow … worst_m` 줄로 본다. GPU 는 노트북 RTX 5080 이라 80 W 에 묶여 있다(`nvidia-smi -pl` not supported). 그래서 rtf 목표는 0.7 이다(작전 결정 9/24). 측정 순서와 기각한 것은 #587(docs/analysis/hospital-perf-0923.md)·#622, 10건 연속에서 30분 뒤 rtf 가 0.34-0.35 로 내려앉는 것은 #647 에 있다. 장비마다 기준이 달라(같은 설정에서 master01 0.69, master02 0.45-0.50) 비교는 같은 장비끼리만 한다.
+**성능 기본값의 근거.** 병원 preset 은 `--render-every 2` 가 기본이다. 물리는 1/60 s 그대로 매 틱 돌리고, 그리기와 Kit 갱신(OmniGraph·ROS 발행 포함)만 두 틱에 한 번 한다. 같은 장비·같은 인자에서 render 만 바꾼 대조(master01 `5a10c79` 회차 11·12, #240 댓글 5796069792)에서 rtf 0.418 → 0.690, loop_hz 24.8 → 40.9 였다. 다섯 장면은 통과했고 TF·/clock 경고는 0 이었다. 물리 1/30 은 집기·레일 동역학의 전제를 깨서 쓰지 않는다(`--render-dt 1/30` 시험은 rtf 0.273 으로 기각). 레일 드라이브 기본은 `[1e5, 1e4, 5e4]`(VERIFIED_RAIL_DRIVE)다. 1e7 에서는 보충 중 0.6-0.8 s 루프 멈춤이 5 번 났고, 이 값에서 0 번, 보충 성공이었다(master02 `94f19fb`, #240 댓글 5795175482). 모듈 넣기 때 레일 밀림은 `rail_follow … worst_m` 줄로 본다. GPU 는 노트북 RTX 5080 이라 80 W 에 묶여 있다(`nvidia-smi -pl` not supported). 그래서 rtf 목표는 0.7 이다(9/24 결정). 측정 순서와 기각한 것은 #587(docs/analysis/hospital-perf-0923.md)·#622, 10건 연속에서 30분 뒤 rtf 가 0.34-0.35 로 내려앉는 것은 #647 에 있다. 장비마다 기준이 달라(같은 설정에서 master01 0.69, master02 0.45-0.50) 비교는 같은 장비끼리만 한다.
 
 ## 3. 화면·브라우저 변수 (`tools/demo_v2.sh`)
 
@@ -92,7 +92,7 @@ v1.1.0 에서 새로 기본이 된 값(아래 **v1.1.0** 표시)은 L3 acceptanc
 - 근접 속도를 0.7 m/s 로 올린 뒤(#788) touch 0·정차 지나침 0 은 마스터 랩에서 보지 않았다(L3 미확인).
 - `--block-path` 는 나타난 뒤 0.4 s 안에 재계획이 진행 방향 띠 밖으로 빠지면 `governor stop` 이 없다. 그 우회는 이 소품이 막지 못한다. L3 는 `governor stop reason=obstacle` 줄이 있는지로 발동을 본다.
 
-## 5. 정지 감지 실패 조사 (9/27, 아스트라6)
+## 5. 정지 감지 실패 조사 (9/27)
 
 > 이 절은 9/27 조사 기록이다. v1.1.0 에도 정지 규칙 수정은 없다. 감속기 긴급정지는 #752 진단만 있다([v1.1.0 릴리스](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.1.0)).
 > 진단 스위치 `stop_diagnostics` 는 지금도 기본 false 다(`speed_governor_node.py` 83행).
@@ -111,10 +111,10 @@ v1.1.0 에서 새로 기본이 된 값(아래 **v1.1.0** 표시)은 L3 acceptanc
   `free_space`는 전방이 아니라 전체 방향의 최솟값이다. 옆 장애물이 0.65 m, 전방 캡슐 표면이 0.8 m이면
   캡슐 유무와 무관하게 여유는 0.65 m다. 전방 정지 판정만 달라진다. 추가 시험이 이 반례를 고정한다.
 - `0456afe` 진단 랩 `m1-diag-stoprule-0456afe-r175825`은 접촉 5건이다. stop/resume은 0줄이다
-  ([마클1 원문](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5854532373)).
+  ([master01 원문](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5854532373)).
   nav 458–493의 `any=0.77→0.02`, `dist=none`, `static_skipped>0`은 후보 전부가 제외됐다는 뜻이다.
   다만 nav 벽시계와 stage 배치 sim 177.02–182.02는 아직 맞추지 못했다.
-- [시뮬통합 판독](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5854548169)의
+- [판독 댓글](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5854548169)의
   좌표 변환 오류는 조사 가설이다. 제외 칸이 캡슐인지 기존 벽인지는 아직 모른다.
   `origin + width*res/2 + (col-(width-1)/2)*res = origin + (col+0.5)*res`이므로,
   `rx+dx` 자체는 칸 중심 식과 같다. TF 방향·실제 메시지 원점·지도 데이터는 다음 관측으로 대조한다.
@@ -129,7 +129,7 @@ v1.1.0 에서 새로 기본이 된 값(아래 **v1.1.0** 표시)은 L3 acceptanc
 
 ### 랩 1-b 판독 정정 (0ac6659)
 
-[마클1 원문 5854823464](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5854823464)의
+[master01 원문 5854823464](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5854823464)의
 `tf=(-7.272,4.784,0)` 고정은 `map ← amr_1/odom` 관계다.
 `localization:=odom`의 `dock_origin_tf`가 의도적으로 내는 고정 변환이다.
 로봇 이동은 코스트맵 원점에 들어 있다. 이 값만으로 TF 캐시 고장을 주장할 수 없다.
@@ -153,7 +153,7 @@ sim165.350은 캡슐 중심까지 약 0.92 m다. 방향은 약 21도다. heading
 
 지도 수신 데이터 해시는 저장소 정적 지도의 기대값과 일치한다.
 이 수신 메시지가 동적 장애물을 포함한 다른 지도였다는 가설을 지지하지 않는다.
-[시뮬통합 정정 5854834399](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5854834399)도
+[정정 댓글 5854834399](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5854834399)도
 이전의 “지도로 걸러짐” 판독을 철회했다. 앞선 any>0 구간을 캡슐 배치 시각의 증거로 쓰지 않는다.
 
 다음 확인 대상은 배치 전후 `/scan`, local costmap, odom의 시각·좌표다.
@@ -191,7 +191,7 @@ ros2 param get /amr_1/speed_governor stop_diagnostics
 좌표가 다른 곳이라고만 해서 변환 오류를 확정하지 않는다. 올바르게 감지한 기존 벽일 수도 있다.
 코스트맵 원점·TF·odom으로 그 칸을 역산하고, 캡슐 관측이 별도로 있었는지 원본 격자와 비교한다.
 
-### 정적 지도 대신 전역 코스트맵을 받는다는 가설 (작전 9/27)
+### 정적 지도 대신 전역 코스트맵을 받는다는 가설 (9/27)
 
 저장소 기본 경로는 `map_topic='map'` → `nav2.launch.py`의 `PushRosNamespace('amr_1')` →
 `/amr_1/map`이다. `nav2_params.yaml`의 speed_governor 블록은 이 값을 덮어쓰지 않는다.
@@ -209,8 +209,8 @@ ros2 param get /amr_1/speed_governor stop_diagnostics
 `bb191d2a9f6e924687cfa92bbd1d6d3805068efeabc2247bda8de0db3b20ac5c`이다.
 해시 불일치만으로 전역 코스트맵이라고 단정하지 않는다. 다른 지도 파일이나 복수 발행자도 확인한다.
 
-마1검증은 **보강 후 새 SHA**를 대상으로 한다. 0ac6659 초록을 새 head 검증으로 재사용하지 않는다.
-재랩은 작전 배정 뒤 시행하며, 같은 ROS 환경·도메인에서 다음 관측을 함께 남긴다.
+재검증은 **보강 후 새 SHA**를 대상으로 한다. 0ac6659 초록을 새 head 검증으로 재사용하지 않는다.
+재랩은 슬롯을 배정한 뒤 시행하며, 같은 ROS 환경·도메인에서 다음 관측을 함께 남긴다.
 
 ```bash
 ros2 param get /amr_1/speed_governor map_topic
@@ -244,7 +244,7 @@ ros2 topic info -v /amr_1/global_costmap/costmap
 | 코스트맵 갱신 / 발행 | 5 Hz / 2 Hz → 동일 | 배치부터 감속기 수신까지의 지연은 미측정 |
 | 정지 속도 제한 | 1% → 동일 | 0%는 Nav2의 제한 해제값이다 |
 
-### 작전·마1검증 인계
+### 재검증 인계
 
 먼저 후보 **정확한 SHA**의 별도 체크아웃에서 아래를 실행한다. 캠페인 체크아웃은 바꾸지 않는다.
 
@@ -260,7 +260,7 @@ colcon test --packages-select rokey_p3_navigation --event-handlers console_direc
 colcon test-result --verbose
 ```
 
-마스터 실행은 작전이 슬롯·시각·도메인을 배정한 관측 세션이 한다.
+마스터 실행은 슬롯·시각·도메인을 배정받은 뒤 한다.
 회차163014와 같은 자산·주문·기동 설정, **새 로그 폴더**, 후보 SHA의 `P3_REPO`·`P3_INSTALL`을 사용한다.
 [병원 런카드](../runbooks/hospital-full.md)의 녹화·기동·boot_check를 통과한 뒤
 웹에서 `ord-0001 → bed_a1` 한 건을 보낸다. 기동 때 추가할 인자는 다음과 같다.
@@ -282,7 +282,7 @@ find "$P3_LOG_DIR" -type f -name '*stage.log' -exec sha256sum {} +
 `ahead`가 없으면 같은 슬롯에서 ROS 환경·도메인을 맞춘 별도 관측 터미널로
 `ros2 topic info -v /amr_1/local_costmap/costmap`,
 `ros2 topic hz /amr_1/local_costmap/costmap`을 확인한다.
-다음 진단 회차가 필요하면 작전 배정 뒤 `/clock`, `/amr_1/scan`, `/amr_1/odom`,
+다음 진단 회차가 필요하면 슬롯 배정 뒤 `/clock`, `/amr_1/scan`, `/amr_1/odom`,
 `/amr_1/local_costmap/costmap`, `/amr_1/map`, `/amr_1/speed_limit`, `/amr_1/cmd_vel`, `/tf`, `/tf_static`을
 배치 전부터 함께 기록한다. map·tf_static의 transient-local QoS와 실제 토픽 이름은 `topic info -v`로 확인한다.
 원본 bag은 Git에 넣지 않는다.
