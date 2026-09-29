@@ -1,6 +1,11 @@
 # scenes — 장면 식별·앵커·hospital_main 실측
 
-이 폴더의 병원 씬 파일(`hospital_layout.usda`, `hospital_assets.sha256`)의 사용법은 [sim README 병원 배치 씬](../README.md#병원-배치-씬-별도-자산)에 있다. 이 문서는 씬 파일을 고치지 않는다.
+> **상태: 지난 기록 (2026-09-22 기준).** 지금은 [sim README 현행 절](../README.md#지금-무엇이-현행인가-v110-병원-한-바퀴)을 따른다.
+> 지금 병원 한 바퀴의 씬은 [`hospital_navigationv1.usda`](hospital-navigation-v1-changes.md)다. world 원점은 0 이다(`--preset hospital`, `pharmacy_origin` 0).
+> 앵커는 `hospital_navigationv1.anchors.json` 이다. `../standalone/extract_hospital_anchors.py` 가 이 씬에서 뽑는다.
+> 구역은 `src/rokey_p3_description/config/zones.hospital.yaml`·`zones.hospital-receiver.yaml` 이다. 아래 3절의 "`zones.yaml` 값 0" 은 9/21 시기의 사실이다.
+
+이 폴더의 옛 병원 템플릿(`hospital_layout.usda`)과 자작 자산 해시(`hospital_assets.sha256`)의 사용법은 [sim README 병원 배치 씬](../README.md#병원-배치-씬-별도-자산)에 있다. 이 문서는 씬 파일을 고치지 않는다.
 
 이 문서는 합성 장면을 **무엇으로 식별하고, 어떤 앵커를 누가 재야 하는지** 정리한다.
 - 상태: 2026-09-21. 1-5절은 pharmacy_stage 합성 설계, 6절은 hospital_main 실행 씬 실측이다.

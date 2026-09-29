@@ -1,9 +1,13 @@
 # Hospital Standalone overlay
 
-These files are an overlay for `ROKEY_P3_A3`, not a separate Python project.
-Copy `sim/` onto the repository's existing `sim/` directory. Existing
-`p3sim/common.py`, `prepare_hospital_scene.py`, and `sim/scenes/hospital_layout.usda`
-are reused and must remain present.
+> **상태: 지난 기록 (2026-09-19 기준).** 지금 병원 한 바퀴는 [sim README 현행 절](../README.md#지금-무엇이-현행인가-v110-병원-한-바퀴)을 따른다.
+> 이 문서는 `hospital_main.py`(병원 씬 단독 실행·컨베이어 분기 제어, #233) 경로다. v1.1.0 한 바퀴(`pharmacy_stage.py --preset hospital`)는 이 스크립트를 쓰지 않는다.
+
+These files are part of the repository (merged in #233). They reuse
+`p3sim/common.py`, `prepare_hospital_scene.py`, and `sim/scenes/hospital_layout.usda`.
+`i_py` below is a site shell alias that is not defined in this repository.
+`~/isaacsim/python.sh` also works: `hospital_main.py` re-executes itself with
+Isaac's bundled Jazzy libraries (`configure_internal_ros`).
 
 ## Inspect sorter variables
 

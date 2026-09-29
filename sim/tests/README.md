@@ -1,6 +1,8 @@
 # sim/tests — 씬 로드 smoke 검사
 
 이 디렉토리에는 Isaac 에서 도는 파일과 일반 Python 으로 도는 파일이 섞여 있다.
+`test_*.py` 는 66개다. Isaac 이 필요한 것은 `test_stage_loads.py` 하나다. 나머지 65개는 Isaac·ROS 없이 돈다.
+아래 표는 대표 파일만 적는다. 병원 쪽 시험은 `test_hospital_*.py`·`test_workcell_*.py` 등이다.
 
 | 파일 | 실행 | 검사하는 것 |
 | --- | --- | --- |
@@ -10,13 +12,14 @@
 | `test_pharmacy_stage.py` | 일반 `python3`, Isaac 없음 | [`pharmacy_stage.py`](../standalone/pharmacy_stage.py) 와 [`p3sim`](../standalone/p3sim/__init__.py) 순수 모듈: JSON 스키마(README 예시 대조), 벨트·끝 센서·배출 규칙, seed 재현성, 리셋 주입. 물리·ROS 는 검사하지 않는다 |
 
 ```bash
-python3 -m unittest discover -s sim/tests -p 'test_[mp]*.py'
+python3 -m unittest discover -s sim/tests -p 'test_*.py'
 ```
 
 저장소 루트의 `python3 -m unittest discover -s tests` 는 이 파일들을 수집하지 않는다. 위 명령을 따로 돌린다.
+CI 는 `.github/workflows/harness.yml` 에서 같은 명령을 돌린다. Draft 가 아닌 PR 과 main push 에서 USD 관련 변경이 있으면 usd-core 24.5(Python 3.11)를 깔고 돌린다. 그때 USD 시험이 skip 되면 실패다.
 
 현재 `test_stage_loads.py`는 **USD를 열고 짧은 앱 업데이트를 수행하는 사전 검사**다.
-물리·ROS 통신·작업 시나리오를 검증하는 L3 시스템 테스트는 아직 구현되지 않았다.
+이 폴더에는 물리·ROS 통신·작업 시나리오를 검증하는 L3 시스템 테스트가 없다. L3 는 마스터의 한 바퀴 회차로 한다([병원 전 구간 런카드](../../docs/runbooks/hospital-full.md)).
 이 파일의 PASS를 작업 성공률이나 시뮬레이션 안정성의 증거로 사용하지 않는다.
 
 ## 현재 판정 범위

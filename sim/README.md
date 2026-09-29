@@ -1,25 +1,68 @@
 # sim — Isaac Sim 실행 코드
 
-Isaac Sim 전용 Python 으로 실행할 코드와 GPU 현장에서 수행하는 검사를 둔다.
-실행 코드는 [씬 로드 smoke 검사](tests/README.md)와 아래 표의 단계별 스테이지다. 지금 시연 기본은 0.7단계 조제실 스테이지의 **장면 v2**(`--preset demo-ros-refill-v2`, 팔 노드가 구동)다. 세준 병원 씬(`scenes/`)은 별도이고 아직 스테이지와 합치지 않았다. 벨트 끝 UR5·손 카메라(`--ur5`)는 미완이다([알려진 문제](#알려진-문제미확인)).
+Isaac Sim 5.1 전용 Python 으로 도는 스테이지와 준비 도구를 둔다.
+Isaac 없이 도는 시험도 둔다([sim/tests](tests/README.md)).
+
+## 지금 무엇이 현행인가 (v1.1.0 병원 한 바퀴)
+
+기준은 태그 `v1.1.0` 이다. 커밋은 `f316197`(#797)이다.
+이 절 밖의 절 대부분은 9/17–9/23 개발 기록이다. 그런 절은 첫 줄에 "지난 기록" 이라고 적었다.
+
+- **한 바퀴 명령**: `P3_WORLD=hospital tools/demo_v2.sh up`. 절차는 [병원 전 구간 런카드](../docs/runbooks/hospital-full.md)다.
+- **스테이지**: `standalone/pharmacy_stage.py --preset hospital`. `demo_v2.sh` 가 씬·워크셀·합본 AMR 인자를 채운다.
+- **씬**: [`scenes/hospital_navigationv1.usda`](scenes/hospital-navigation-v1-changes.md)(박세준 병원 씬).
+  조제실 입력(`base.usda`·`workcell.json`)은 `standalone/prepare_workcell_integration.py` 가 이 씬과 조제기 에셋으로 만든다.
+- **preset `hospital` 이 켜는 기본값**(코드 `PRESETS["hospital"]`):
+
+  | 항목 | 값 | 되돌리는 인자 |
+  | --- | --- | --- |
+  | 조제실 약통 | 18칸 가득(`--workcell-empty-cells 0`) | `--workcell-empty-cells N` |
+  | 쓴 약통 | 선반으로 안 돌아온다(`--workcell-consume`, #791) | 끄는 인자가 없다 |
+  | 씬 컨베이어 속도 | 잰 표면 속도 × 2.0(`HOSPITAL_CONVEYOR_SPEED_SCALE`, #789) | `--conveyor-speed-scale 1` |
+  | 도크 벽 | 불투명도 0.35(`HOSPITAL_DOCK_WALL_OPACITY`, #792) | `--dock-wall-opacity 1` |
+  | 바닥 안내선·표지 | 켬(`--hospital-decor`) | `--no-hospital-decor` |
+  | 가짜 AMR·보행자 | 2대·2명 | `--traffic-dummies 0`·`--pedestrians 0` |
+  | 봉투 풀 | 15개 | `--pouch-pool N` |
+  | 레일 드라이브 | (1e5, 1e4, 5e4) | `--rail-drive …` |
+  | 렌더 | 2틱에 한 번(`--render-every 2`) | `--render-every 1` |
+  | 뷰포트 | 건물 조망 `floor_top` | `--view <병원 뷰 이름>` |
+
+- **`demo_v2.sh` 의 병원 기본값**(`P3_WORLD=hospital`):
+  - 카메라 집기가 기본이다(`P3_CAMERA_POUCHES=1`, #796·#797). 인식표도 손 카메라 QR 로 읽는다(`P3_CAMERA_TAGS`).
+  - 봉투는 A1 모듈 탁자 `SM_SideTable_02a_74` 위에 선다(`--hospital-receiver-prim`).
+  - AMR 출발 자리는 dock_1 = 적재 자리 `-8.266 4.102` 다(`zones.hospital-receiver.yaml`, #790). 도크에서 바로 집는다.
+  - 합본 손목에 흡착 그리퍼+D455 를 붙인다(`--amr-hand-camera --camera-resolution 1280 800`). 자산은 [amr_gripper](assets/amr_gripper/README.md)다.
+  - 봉투 QR(`--qr-dir`)과 약통 QR(`P3_CONTAINER_QR=1`)을 붙인다.
+  - M0609 레일 후보 순서는 `preferred_first` 다(`P3_V2_RAIL_SELECT`). #797 에서 기본으로 켰다. 9/21 #391 에서는 opt-in 이었다.
+- **main 에 없는 것**: M0609 모듈 집기 레일 순서 수정, 쓴 약통 물리 끄기. 박세준 로컬 커밋 `8f106f6` 이고 push 되지 않았다.
+- 감속기 근접 속도 0.7 m/s(#788)는 주행 쪽 설정이다. 이 폴더 밖이다.
 
 ```text
 sim/
-├── scenes/         # 세준 병원 배치 씬(텍스트 USD, 자산은 저장소 밖) — 아래 절
-├── tests/          # 씬 로드 smoke 검사(Isaac), 스테이지 인자·순수 로직 검사(일반 Python, usd-core 있으면 가짜 장면 검사 1개 더)
-└── standalone/     # minimal_clock.py(0단계), m0609_refill_stage.py(0.5단계), pharmacy_stage.py(0.7단계),
-    │               # pharmacy_layout_json.py(Isaac 없이 v2 재고 JSON), make_qr_textures.py(봉투 QR), prepare_hospital_scene.py(세준 씬 경로 채우기)
-    └── p3sim/      # 공용 부품. 순수: common, geometry, bridge, belt, pouch, reset, layout, layout_v2, motion, sensors, views
-                    #           Isaac: scene, diag, ur5_cell
+├── assets/         # amr_gripper/(흡착 그리퍼+D455 USD), decor/(병원 표지·라벨 텍스처)
+├── scenes/         # hospital_navigationv1.usda(현행 병원 씬)·anchors.json, hospital_layout.usda(hospital_main.py·hospital-v2 용 옛 템플릿)
+├── tests/          # Isaac 없는 unittest 파일 65개(usd-core 있으면 USD 시험 포함), Isaac 씬 로드 smoke 1개
+└── standalone/     # pharmacy_stage.py(스테이지, 모든 preset), prepare_workcell_integration.py(병원 조제실 입력),
+    │               # hospital_main.py(병원 씬 단독·컨베이어 분기), minimal_clock.py(0단계), m0609_refill_stage.py(0.5단계) 등
+    └── p3sim/      # 공용 부품 48개. 병원 쪽은 hospital_*·workcell_*·amr_base·glass_wall 등
 ```
+
+## 목차
+
+- 현행: [지금 무엇이 현행인가](#지금-무엇이-현행인가-v110-병원-한-바퀴), [`src/`와의 경계](#src와의-경계), [빌드 셸과 실행 셸 분리](#빌드-셸과-실행-셸-분리), [Isaac ↔ ROS 어댑터 인터페이스](#isaac--ros-어댑터-인터페이스-json-v1), [병원 조제실 자동 인수 검토](#병원-조제실-자동-인수-검토)
+- 병원 씬 자산: [병원 배치 씬](#병원-배치-씬-별도-자산)
+- 지난 기록: [병원 씬 위에 조제실 얹기(hospital-v2)](#병원-씬-위에-조제실-얹기-이식-준비-isaac-미실행), [단계 요약](#단계-요약), [알려진 문제·미확인(9/18)](#알려진-문제미확인), [0단계](#0단계-빈-월드--clock), [0.5단계](#05단계-m0609-보충-스테이지), [0.7단계](#07단계-조제실-스테이지), [AMR 합본(9/21)](#amr-합본---amr-combined--오늘-회차로-알게-된-것)
 
 ## 병원 배치 씬 (별도 자산)
 
+이 절의 팀 자작 자산 ZIP 은 현행 한 바퀴에도 필요하다. 조제기(DPB-80) 모델이 그 안에 있다.
+현행 한 바퀴 씬은 `scenes/hospital_navigationv1.usda` 다. `pharmacy_stage.py --preset hospital` 이 그 씬을 쓴다.
+
 `scenes/hospital_layout.usda` 는 병원·기존 컨베이어·조제기 배치와 참조만 담은 텍스트 USD 다.
-Isaac Collect Asset 이 복사한 NVIDIA 자산은 저장소에 넣지 않는다. 이 씬은 기존
-`pharmacy_stage.py` 와 별개이며 ROS 제어·계약 연결은 아직 없다.
+`hospital_main.py`(병원 씬 단독 실행)와 옛 `--preset hospital-v2` 준비(`prepare_hospital_scene.py`)가 이 파일을 쓴다.
+Isaac Collect Asset 이 복사한 NVIDIA 자산은 저장소에 넣지 않는다.
 독립 실행 병원 씬에는 M0617 과 ROS `/clock` 그래프가 없으며, 맵의 기존 컨베이어와
-제어 그래프를 그대로 사용한다. 현재 씬만으로 ROS 전달 계약 연결 완료를 주장하지 않는다.
+제어 그래프를 그대로 사용한다.
 
 팀 자작 자산은 GitHub Release 태그 `assets/hospital-20260918` 의 비공개 첨부로 받는다.
 파일은 `hospital-custom-assets-20260918.zip` 이다.
@@ -39,7 +82,7 @@ gh release download assets/hospital-20260918 -R jaebeom/ROKEY_P3_A3 -D sim/outpu
 `hospital_main.py` 는 ZIP 을 `sim/outputs/hospital-custom-assets-20260918.zip` 에 둔다. 무시 대상인 `sim/outputs/hospital_runtime/` 아래에 자동으로 푼다.
 `pharmacy_stage.py` 병원 한 바퀴는 그 자리를 보지 않는다. 런카드는 [hospital-full.md](../docs/runbooks/hospital-full.md) 다.
 씬이 조제기를 `sim/material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd` 에서 찾는다.
-ZIP 안의 `material/` 을 `sim/material/` 로 푼다. 틀리면 조제기가 빠진 채 기동한다. 마클1 새 clone 회차32 다.
+ZIP 안의 `material/` 을 `sim/material/` 로 푼다. 틀리면 조제기가 빠진 채 기동한다. master01 새 clone 회차32(`5a51804`, #240)에서 드러났다.
 
 ```bash
 unzip -q -o sim/outputs/hospital-custom-assets-20260918.zip material/etc/* -d sim
@@ -60,11 +103,18 @@ ZIP 은 브랜치에 중복으로 넣지 않는다.
 i_py sim/standalone/hospital_main.py
 ```
 
+`i_py` 는 저장소에 정의가 없는 현장 셸 alias 다. Isaac `python.sh` 를 가리키는 것으로 본다(미확인).
+`~/isaacsim/python.sh` 로 띄워도 스크립트가 내부 Jazzy 환경으로 스스로 다시 뜬다(`configure_internal_ros`).
+
 인터넷이 없는 PC만 Complete Assets Pack의 `Assets/Isaac/5.1` 경로를
 `P3_HOSPITAL_ISAAC_ASSETS_ROOT`로 지정한다. 준비 과정과 선택 인자는
 [`standalone/hospital-standalone.md`](standalone/hospital-standalone.md)에 있다.
 
 ## 병원 씬 위에 조제실 얹기 (이식 준비, Isaac 미실행)
+
+> **상태: 지난 기록 (2026-09-18 기준).** 지금은 [현행 절](#지금-무엇이-현행인가-v110-병원-한-바퀴)의 `--preset hospital` 을 따른다.
+> `hospital-v2` preset 은 코드에 남아 있다. 지금 코드의 끄기 목록은 끔 47(씬 벨트 그래프 19)·강체 끔 19 다(`p3sim/base_scene.py`).
+> 아래의 50·22 는 9/18 씬 기준 수다.
 
 재범 계획 6단계 준비(9/18). 위 세준 씬 파일(`scenes/*`)은 고치지 않는다. 우리 스테이지가 그 씬을 **아래에 깔고** 조제실을 얹는다.
 
@@ -82,7 +132,7 @@ i_py sim/standalone/hospital_main.py
   - 경로를 채운 씬이면 벨트 몸체의 합성 scale·kinematic·surface velocity, articulation root 를 더 본다.
   - 원점을 주면 우리 v2 상자와 로봇 범위(레일 x ±1.9, y −0.25..1.0, 높이 2.3)가 씬의 어느 prim 과 겹치는지도 알려 준다.
 
-### 세준 씬 점검 결과 (9/18, Simu, usd-core)
+### 세준 씬 점검 결과 (9/18, usd-core)
 
 자산 읽기: NVIDIA 공개 자산 서버의 `Assets/Isaac/5.1`(병원·소품·컨베이어, ridgeback 제외)과 팀 릴리스 zip(sha256 이 `scenes/hospital_assets.sha256` 과 같음). 둘 다 읽기용으로 받았고, `prepare_hospital_scene.py` 로 경로를 채운 씬을 scratchpad 에만 만들었다.
 
@@ -109,7 +159,7 @@ i_py sim/standalone/hospital_main.py
 | 벨트 | **우리 벨트**를 쓴다. 씬 벨트 강체 22개는 끄고(모양·정적 충돌은 남음), 씬 벨트 그래프 22개(ConveyorBeltGraph 20·Sorter ActionGraph 2)는 끈다 |
 | /clock | 우리 스테이지 하나 |
 
-`--preset hospital-v2` 가 이 결정을 한 번에 켠다: `demo-ros-refill-v2` + `--pharmacy-origin 0.25 10.5285421018 0 0` + `--base-deactivate`(50)·`--base-rigid-off`(22) 목록. 준비된 씬 경로 `--base-usd` 는 현장 값이라 따로 준다(없으면 기동 전에 거절). 목록은 점검 도구가 경로를 채운 씬에서 낸 prim 경로로 고정했다(`p3sim/base_scene.py` `HOSPITAL_DEACTIVATE`·`HOSPITAL_RIGID_OFF`, 씬 기본 prim `/World` 기준).
+`--preset hospital-v2` 가 이 결정을 한 번에 켠다: `demo-ros-refill-v2` + `--pharmacy-origin 0.25 10.5285421018 0 0` + `--base-deactivate`(9/18 50, 지금 코드 47)·`--base-rigid-off`(9/18 22, 지금 코드 19) 목록. 준비된 씬 경로 `--base-usd` 는 현장 값이라 따로 준다(없으면 기동 전에 거절). 목록은 점검 도구가 경로를 채운 씬에서 낸 prim 경로로 고정했다(`p3sim/base_scene.py` `HOSPITAL_DEACTIVATE`·`HOSPITAL_RIGID_OFF`, 씬 기본 prim `/World` 기준).
 
 | 묶음 | 수 | 경로 |
 | --- | --- | --- |
@@ -140,13 +190,15 @@ grep -m1 "base_scene usd=" /tmp/p3-hospital-stage.log   # "missing": [], "rigid_
 
 ## 단계 요약
 
-"Isaac 실행 확인" 은 마스터에서 누가 언제 어떤 커밋으로 돌려 무엇을 봤는지다. 출처는 작전 세션이 전달한 마클 관측과 [실습 기록](../docs/practice/README.md)이고, 이 문서 작성자(Simu 세션)가 직접 본 것은 없다.
+> **상태: 지난 기록 (2026-09-18 기준).** 지금은 [현행 절](#지금-무엇이-현행인가-v110-병원-한-바퀴)을 따른다.
+
+"Isaac 실행 확인" 은 마스터에서 언제 어떤 커밋으로 돌려 무엇을 봤는지다. 출처는 전달받은 마스터 관측 보고와 [실습 기록](../docs/practice/README.md)이다. 이 문서 작성자가 직접 본 것은 없다.
 
 | 단계 | 스크립트 | 모드 | 무엇을 보여주나 | Isaac 실행 확인 |
 | --- | --- | --- | --- | --- |
-| 0 | `minimal_clock.py` | 창·headless | 빈 월드 + `/clock` 하나 | 9/17 master02 마클2, 창 모드·도메인 117: 714 s, `loop_hz=59.42 rtf=0.990`, `/clock` 발행자 1 RELIABLE 59.999 Hz, exit 0. headless(#94)·Stop/Play 단조성은 미실행 |
-| 0.5 | `m0609_refill_stage.py` | `selfdemo` | 고정 받침 M0609 가 선반 캐니스터를 조제기 슬롯 A·B 에 넣기 반복, `teach` 줄 | 9/17 master02 마클2: `--attach` 넣기 성공(`5d6a10b`), 슬롯 A·B 와 `teach` 값 추출(`38b08eb`). 물리 파지는 미확인 |
-| 0.5 | `m0609_refill_stage.py` | `ros` | 계약 `/m0609/*` 로 `m0609_arm` 이 이 씬을 움직임 | 9/17 master02 마클2: `--attach` 에서 `/m0609/refill` SUCCEEDED(feedback 6단계, 29 s), `joint_states` 22.9 Hz(목표 30, `38b08eb` 에서 주기 수정, 수정 후 미측정) |
+| 0 | `minimal_clock.py` | 창·headless | 빈 월드 + `/clock` 하나 | 9/17 master02, 창 모드·도메인 117: 714 s, `loop_hz=59.42 rtf=0.990`, `/clock` 발행자 1 RELIABLE 59.999 Hz, exit 0. headless(#94)·Stop/Play 단조성은 미실행 |
+| 0.5 | `m0609_refill_stage.py` | `selfdemo` | 고정 받침 M0609 가 선반 캐니스터를 조제기 슬롯 A·B 에 넣기 반복, `teach` 줄 | 9/17 master02: `--attach` 넣기 성공(`5d6a10b`), 슬롯 A·B 와 `teach` 값 추출(`38b08eb`). 물리 파지는 미확인 |
+| 0.5 | `m0609_refill_stage.py` | `ros` | 계약 `/m0609/*` 로 `m0609_arm` 이 이 씬을 움직임 | 9/17 master02: `--attach` 에서 `/m0609/refill` SUCCEEDED(feedback 6단계, 29 s), `joint_states` 22.9 Hz(목표 30, `38b08eb` 에서 주기 수정, 수정 후 미측정) |
 | 0.7 v1 | `pharmacy_stage.py --preset selfdemo-refill` | `selfdemo` | 약품 선반 랙, 2축 레일 위 M0609 보충 반복, 조제기(투입구·출구), 컨베이어, 벽 | 9/17 `f796210` 보충 3/3. 9/18 실습3-A(4바퀴, 한 바퀴 64 s → 28 s, 재범 "속도·레일 모양 괜찮다", exit 0). `--physics-grasp` 는 미확인 |
 | 0.7 v1 | `pharmacy_stage.py --preset demo-ros` | `ros` | JSON 어댑터 토픽 6개 + `/m0609/*` + 레일 토픽(계약 밖), 스테이지가 보충을 스스로 돎 | 9/17 `ed91f0b`·`9d0a441`: 어댑터와 `HOLD_RETURN`, pick_notice 로 봉투 치움, 리셋 30회 ABORT 0(자세한 값은 [0.7단계](#07단계-조제실-스테이지)). 9/18 실습1: 37분, 보충 28/28, 트립 완주, 벨트 xform `ratio=1.000`, 타임라인 STOP 5회(재범이 누름) 5/5 복구 |
 | 0.7 v1 | `pharmacy_stage.py --preset demo-ros-refill` | `ros` | 오케스트레이터 `/m0609/refill` → 팔 노드가 레일+M0609 를 토픽으로 구동 | 9/18 실습3-B 보충 2/2(79분, exit 0), 실습4 3/3(68분, 조제기 touch 0), 실습5 2/2(60분). 셋 모두 `app_stopped` 0 |
@@ -164,10 +216,15 @@ preset 은 **인자 기본값만** 바꾸고, 명령줄에 적은 인자가 이�
 | `demo-ros-refill-v2` | v2 | ros, 팔 노드가 구동, 봉투 치움 5 s | 1e7, 1e5, 1e8(우리 선택값, 실습7-a2 부터 레일 밀림 0) | `--view overview`, v2 파생 기본 `--rail-x-stroke 2.8`·`--carriage-height 0.25`·`--rail-z-limits 0 1.10` |
 | `selfdemo-refill` | v1 | selfdemo, 배출·보충 무한 | 1e5, 1e4, 5e4 | — |
 | (없음) | v1 | selfdemo, 배출 무한(`--loop 0`), 로봇 인자가 있으면 보충도 무한 | 1e7, 1e5, 1e8(`2b846f2` 기본, v1 비교 G-1 미실행) | — |
+| `emptyworld-loop` | v2 + 복도·병상·도크 | ros, 전 구간 한 바퀴(9/21 빈월드), 받침대 UR5 | 1e7, 1e5, 1e8 | `--ur5`, UR5 받침·대기 자세. `demo_v2.sh` `P3_WORLD=emptyworld` 가 쓴다 |
+| `hospital-v2` | v2 + `hospital_layout.usda` | ros, 팔 노드가 구동 | 1e7, 1e5, 1e8 | 원점 A, 끄기 목록(지금 코드 47·19). 지난 기록 |
+| `hospital-nav` | 병원 씬만(`--no-room`) | ros, AMR 합본 주행 | 1e7, 1e5, 1e8(기본값) | 9/23 병원 주행 v0 |
+| `hospital-full` | 병원 씬 + v2 조제실 평행이동 | ros, 전 구간 | 1e5, 1e4, 5e4 | 9/23 #527. `demo_v2.sh` 는 쓰지 않는다 |
+| `hospital` | 병원 씬 + 워크셀 JSON(`--workcell-layout`) | ros, 전 구간 | 1e5, 1e4, 5e4 | **현행**. 위 [현행 절](#지금-무엇이-현행인가-v110-병원-한-바퀴) |
 
-모든 preset 공통 기본: 벨트 몸체 `--belt-body xform`, 접촉 기록 켬(`--no-contact-log` 로 끔, 같은 쌍은 `--contact-log-every-s`(기본 2.0 sim s)마다 한 줄 — 진단 때만 0.05–0.1 로 줄인다. 부하 관측 1회(실습13c, 창 모드·녹화 동시, `0.05`): 접촉 줄 약 1,100 줄/s, 로그 합계 분당 약 33 MB, Isaac RSS 분당 약 27 MB(기동 구간 제외), **rtf 0.902·loop_hz 54.12**. 같은 창 모드·녹화라도 인자 없이 돈 13b 는 평평했고(0.9 MB/분, 7분 표본) rtf 0.991·loop_hz 59.44 였다 — 물리 루프가 약 9% 느려진다. 찍는 줄은 **두 번 남는다**: Kit 이 파이썬 stdout 을 제 로그에도 받아 적는다(13c 에서 `stage.log` 와 Kit 로그의 `contact ` 줄이 1,118,184 로 같고, Kit 쪽에 `[py stdout]` 접두사가 붙는다). 로그량의 절반 이상이 이 중복이다. 메모리를 무엇이 들고 있는지는 아직 안 갈렸다 — 접촉 기록 쪽 파이썬 코드에는 쌓이는 것이 없다(쌍 수만큼의 dict 둘). 진단 회차는 `0.1` 과 20분 안쪽으로 잡는다), `rail_overlap` 기록 12 업데이트마다(`--rail-overlap-every`), 놓은 약통 되돌림 `--respawn-delay-s 2.0`, 잡기 거리 `--hold-distance 0.08`, 물리·렌더 1/60 s. 시연 카메라는 v2 preset 만 켠다(`--view none` 으로 끔). 발표 반반 화면은 `--window-half left`(#212, 창을 화면 절반으로, master02 내장 패널은 `--screen-size 2048 1152`). 렌더 해상도는 창 비율을 유지한 채 1280×720 상자 안으로 줄인다. 작전 결정 5(9/23)다. master02 창 1024×1152 는 렌더 640×720 이 된다. `P3_RENDER_MAX=WxH` 로 상자를 바꾼다. `P3_RENDER_MAX=` 처럼 빈 값이면 상한이 없다. 그때 렌더는 창과 같다. 최종 데모 촬영 회차는 빈 값으로 찍는다.
+모든 preset 공통 기본: 벨트 몸체 `--belt-body xform`, 접촉 기록 켬(`--no-contact-log` 로 끔, 같은 쌍은 `--contact-log-every-s`(기본 2.0 sim s)마다 한 줄 — 진단 때만 0.05–0.1 로 줄인다. 부하 관측 1회(실습13c, 창 모드·녹화 동시, `0.05`): 접촉 줄 약 1,100 줄/s, 로그 합계 분당 약 33 MB, Isaac RSS 분당 약 27 MB(기동 구간 제외), **rtf 0.902·loop_hz 54.12**. 같은 창 모드·녹화라도 인자 없이 돈 13b 는 평평했고(0.9 MB/분, 7분 표본) rtf 0.991·loop_hz 59.44 였다 — 물리 루프가 약 9% 느려진다. 찍는 줄은 **두 번 남는다**: Kit 이 파이썬 stdout 을 제 로그에도 받아 적는다(13c 에서 `stage.log` 와 Kit 로그의 `contact ` 줄이 1,118,184 로 같고, Kit 쪽에 `[py stdout]` 접두사가 붙는다). 로그량의 절반 이상이 이 중복이다. 메모리를 무엇이 들고 있는지는 아직 안 갈렸다 — 접촉 기록 쪽 파이썬 코드에는 쌓이는 것이 없다(쌍 수만큼의 dict 둘). 진단 회차는 `0.1` 과 20분 안쪽으로 잡는다), `rail_overlap` 기록 12 업데이트마다(`--rail-overlap-every`), 놓은 약통 되돌림 `--respawn-delay-s 2.0`, 잡기 거리 `--hold-distance 0.08`, 물리·렌더 1/60 s. 시연 카메라는 v2 계열 preset 이 켠다(`--view none` 으로 끔). 병원 preset 의 뷰포트 기본은 `floor_top` 이다. 발표 반반 화면은 `--window-half left`(#212, 창을 화면 절반으로, master02 내장 패널은 `--screen-size 2048 1152`). 렌더 해상도는 창 비율을 유지한 채 1280×720 상자 안으로 줄인다. 9/23 결정 5 다. master02 창 1024×1152 는 렌더 640×720 이 된다. `P3_RENDER_MAX=WxH` 로 상자를 바꾼다. `P3_RENDER_MAX=` 처럼 빈 값이면 상한이 없다. 그때 렌더는 창과 같다. 최종 데모 촬영 회차는 빈 값으로 찍는다.
 
-### 실습별 확인 (Simu 레인 요지)
+### 실습별 확인 (스테이지 쪽 요지)
 
 실습 기록 원문은 [docs/practice](../docs/practice/README.md). 문제 번호 P1-P22 는 그 기록의 번호다.
 
@@ -189,7 +246,9 @@ preset 은 **인자 기본값만** 바꾸고, 명령줄에 적은 인자가 이�
 
 ## 알려진 문제·미확인
 
-9/18 저녁(main `c69eda9`) 기준이다. 근거는 실습 기록과 마클2 보고이고, 판단은 따로 표시한다.
+> **상태: 지난 기록 (2026-09-18 기준).** 지금은 [현행 절](#지금-무엇이-현행인가-v110-병원-한-바퀴)을 따른다.
+
+9/18 저녁(main `c69eda9`) 기준이다. 근거는 실습 기록과 master02 보고이고, 판단은 따로 표시한다.
 
 ### 해소된 것
 
@@ -225,7 +284,7 @@ preset 은 **인자 기본값만** 바꾸고, 명령줄에 적은 인자가 이�
 - **창 모드 `app_stopped`(원인 미확인, 외부 검토 A1).** 9/17 창 모드 실행 몇 개가 wall 9.7-788 s 에 STOP 없이 `kit_running=False` 로 끝났다(자세한 기록은 아래 [9/17 상세](#917-상세-기록)). 9/18 실습에서는 긴 창 모드 실행(실습1 37분, 3-B 79분, 4 68분, 5 60분)에서 `app_stopped` 0 이었다. #187 의 `a1_probe`(종료 원인 계측)는 아직 `app_stopped` 를 만나지 못했다. 9/21 시연은 창 모드로 간다.
 - **로봇↔레일 물리 충돌은 꺼져 있다.** `rail_overlap` 기록과 팔 계획의 회피로만 막는다. 켜면 articulation self-collision 이 같이 켜져 로봇 링크끼리도 부딪친다(판단). 팔과 맞춘 뒤에 정한다.
 - **P11 그리퍼 너클 `non-existent` 경고.** #175 에서 로봇 아래 모든 instanceable `visuals` 를 첫 앱 업데이트 전에 푼다. 그 뒤 경고 줄 수 집계 보고는 없다.
-- **P1 약통 흔들림.** 실습1 대응(물리 스텝 뒤 따라가기) 뒤 재범·마클2 보고에 다시 나오지 않았다. 확인한 것은 아니다.
+- **P1 약통 흔들림.** 실습1 대응(물리 스텝 뒤 따라가기) 뒤 재범·master02 보고에 다시 나오지 않았다. 확인한 것은 아니다.
 - **물리 파지 미확인.** 데모는 닫을 때 붙이는 방식(`--attach`, v2 는 `--hold-distance`)이다. 그리퍼 드라이브 기본값 (1e4, 1e2, 10)은 근거 없는 선택값이다.
 - **`--ur5`(벨트 끝 UR5) 미완.** 9/17 집기 실패. 수정은 미실행이고 시연에 쓰지 않는다.
 - **headless(#94)와 livestream 접속은 실행하지 않았다.**
@@ -258,7 +317,7 @@ preset 은 **인자 기본값만** 바꾸고, 명령줄에 적은 인자가 이�
 아래는 9/17 관측 원문 정리다. 상태는 위 표가 최신이다.
 
 **원인 미확인(관측만 있음):**
-- 창 모드 `app_stopped`(STOP 없이 `kit_running=False`): 15:22 빈 월드 `minimal_clock` 9.7 s, 18:37:49 wall 317, 18:56:36 wall 788, 19:43 wall 287.7(화면 잠금 막은 채). 우리 동작과 무관한 창 모드 Kit 쪽으로 본다(판단). 마클2 과거 로그 추출 대기.
+- 창 모드 `app_stopped`(STOP 없이 `kit_running=False`): 15:22 빈 월드 `minimal_clock` 9.7 s, 18:37:49 wall 317, 18:56:36 wall 788, 19:43 wall 287.7(화면 잠금 막은 채). 우리 동작과 무관한 창 모드 Kit 쪽으로 본다(판단). master02 과거 로그 추출 대기.
 - Kit 내부 timeline STOP: 16:50 `4c07d8f`(추정), 17:4x `3b114c4 --ur5`(STOP 뒤 앱 종료), 20:49:19 `021a80b`(복구됨). 전부 창 모드·레일 보충 중. 직전 봉투 텔레포트가 3건 중 2건(약한 단서).
 - headless selfdemo 8/8 이 `scaled-cube` 에서도 벨트 1.0 이었던 이유(창 모드 selfdemo 판별 대기).
 - 보충 `retreat` TIMEOUT(창 모드 cycle 2·5): 레일 드라이브 약함 대 IK 자세 분기 — G-1·G-2 대기.
@@ -266,7 +325,7 @@ preset 은 **인자 기본값만** 바꾸고, 명령줄에 적은 인자가 이�
 - `--ur5` 집기·손 카메라 hz·QR 판독·`--physics-grasp`.
 
 - **물리 파지 미확인.** 9/17 물리 파지(`5d6a10b`)는 약통이 들리지 않았다. 수정(`dcfe1cd`: 그리퍼 드라이브·마찰·닫힘 목표 유도·`grasp_verified`)은 Isaac 에서 돌지 않았다. 그리퍼 드라이브 기본값 (1e4, 1e2, 10)은 **근거 없는 선택값**이다. 데모는 `--attach`(닫을 때 고정)로 한다.
-- **`app_stopped` 2회, 원인 미확인.** 루프가 SIGINT·`--duration` 없이 끝난 실행이 두 번 있었다(9/17 15:22 `minimal_clock.py` 창 모드 9.7 s, 15:51 5.9 s — 두 번째는 스크립트·커밋 미확인, 작전 전달). 같은 기계에 다른 사람의 Isaac 이 떠 있던 것과 관련이 있을 수 있다(판단, 미확인). 이제 그 사유로 끝나면 `app_state kit_running=… exiting=… stage_missing=…` 을 찍는다.
+- **`app_stopped` 2회, 원인 미확인.** 루프가 SIGINT·`--duration` 없이 끝난 실행이 두 번 있었다(9/17 15:22 `minimal_clock.py` 창 모드 9.7 s, 15:51 5.9 s — 두 번째는 스크립트·커밋 미확인). 같은 기계에 다른 사람의 Isaac 이 떠 있던 것과 관련이 있을 수 있다(판단, 미확인). 이제 그 사유로 끝나면 `app_state kit_running=… exiting=… stage_missing=…` 을 찍는다.
 - **ros 모드 첫 실행 종료와 재실행.** 9/17 첫 `--mode ros` 는 기동 직후 물리 핸들이 사라져 끝났다(타임라인 STOP 이 원인으로 보이나 누가 멈췄는지 미확인). `7049c1a` 뒤 재실행에서는 STOP 이벤트가 없었고(`timeline_event` 는 PLAY 만) 정상 동작했다. 같은 조건이 다시 오면 `timeline_event type=STOP` 줄로 본다.
 - **운영 규칙: 같은 기계에 다른 사람의 Isaac 이 떠 있으면 띄우지 않는다.** GPU·도메인·스트리밍 포트를 나눠 쓰고, 위 두 문제와의 관련을 가를 수 없어서다. `pgrep -af isaacsim` 으로 먼저 본다(보기만, 끄지 않는다).
 - 0.7단계 기본 배치의 도달 범위, 레일 드라이브 값(우리 선택값), 컨베이어가 봉투를 옮기는지, 레일 재배선이 하나의 articulation 으로 잡히는지는 전부 미확인이다(0.7단계 가정 표).
@@ -326,12 +385,14 @@ export P3_SCENE_PATH=/absolute/path/to/install/rokey_p3_description/share/rokey_
 
 ## 0단계: 빈 월드 + `/clock`
 
+> **상태: 지난 기록 (2026-09-17 기준).** 지금은 [현행 절](#지금-무엇이-현행인가-v110-병원-한-바퀴)을 따른다.
+
 `standalone/minimal_clock.py` 는 ground plane 하나만 있는 월드를 띄우고 ROS 2 브릿지로 `/clock` 만 낸다.
 [계약 v1](../docs/architecture/delivery-contract-v1.md) 2.1절(`/clock`: `rosgraph_msgs/Clock`, R, 60 Hz 목표, 작성자 isaac 하나)과
 4절(stamp 는 sim time, 리셋 barrier 밖에서 되감지 않음)만 다룬다. 로봇·센서·벨트·조제기·병원 씬·`/sim/reset` 은 없다(1단계 이후, simulation 레인).
 
 상태: 스크립트는 main 에 있다(#83, headless 루프 수정 #94).
-9/17 마클2 가 master02 창 모드·도메인 117 에서 처음 돌렸다(작전 세션 전달):
+9/17 master02 창 모드·도메인 117 에서 처음 돌렸다:
 - 첫 실행(15:22)은 9.7 s 뒤 `stop reason=app_stopped` 로 끝났다. 원인 미확인. 이제 그 사유로 끝나면 `app_state kit_running=… exiting=… stage_missing=…` 줄을 찍는다.
 - 두 번째(15:28-15:41): `stop reason=sigint updates=42436 wall_s=714.137 loop_hz=59.42 sim_s=707.267 rtf=0.990`, exit 0. `/clock` 발행자 1(노드 `_P3ClockGraph_PublishClock`, RELIABLE), `ros2 topic hz` 59.999.
 - headless 경로(#94), Stop/Play 단조성(`--stop-play-after`), 스텁 한 바퀴 연결은 아직 실행하지 않았다.
@@ -387,25 +448,25 @@ export P3_SCENE_PATH=/absolute/path/to/install/rokey_p3_description/share/rokey_
 
 그래서 **경우 A(내부 Jazzy, 상속 환경 없음)가 기본**이다. 경우 B(시스템 Jazzy 를 source 한 셸)는 문서상 지원 경로가 아니다.
 master02 의 `~/.bashrc` 는 `ROS_DOMAIN_ID=115`, `ROS_DISTRO=jazzy`, `RMW_IMPLEMENTATION=rmw_fastrtps_cpp`, `FASTRTPS_DEFAULT_PROFILES_FILE=$HOME/.ros/fastdds_whitelist.xml` 을 export 하고
-`/opt/ros` 는 자동 source 하지 않는다(마클 관측 2026-09-17, 로그인 셸 `LD_LIBRARY_PATH` 에 `/opt/ros` 항목 0).
+`/opt/ros` 는 자동 source 하지 않는다(master02 관측 2026-09-17, 로그인 셸 `LD_LIBRARY_PATH` 에 `/opt/ros` 항목 0).
 A 가 실패했을 때 원인을 가르려고만 B 를 돌린다. B 가 되더라도 기본 절차로 삼지 않고 결과를 PR 에 적는다.
 
 ### 9/17 관측
 
-출처: **마클1** = master01 관측 세션, **마클2** = master02 관측 세션. 작전 세션이 전달한 보고를 옮긴 것이고 이 문서 작성자가 직접 본 것은 없다.
+출처는 master01·master02 에서 본 것을 전달받은 보고다. 이 문서 작성자가 직접 본 것은 없다.
 시각은 보고에 적힌 그대로다(시간대 표기 없음). 이 스크립트는 아래 어느 관측에서도 실행되지 않았다.
 
-master02 (`IsaacSim07`, 마클2, Isaac 미기동 상태의 파일·환경 읽기):
+master02 (`IsaacSim07`, Isaac 미기동 상태의 파일·환경 읽기):
 - `~/isaacsim/VERSION` 은 `5.1.0-rc.19+release.26219.9c81211b.gl`.
 - `~/isaacsim/exts` 에 `isaacsim.ros2.bridge`·`isaacsim.ros2.sim_control`·`isaacsim.ros2.tf_viewer`·`isaacsim.ros2.urdf` 가 있다. `isaacsim.ros2.bridge` 아래 `humble`·`jazzy` 가 있고 `jazzy` 아래 `lib`·`rclpy` 가 있다.
 - `standalone_examples/api/isaacsim.ros2.bridge/clock.py` 가 이 스크립트와 같은 그래프 패턴(`OnPlaybackTick` → `ROS2PublishClock`, `IsaacReadSimulationTime` → `timeStamp`)이다. 예제의 `topicName` 은 `sim_time` 이다.
 - 설치본 `docs/ogn/OgnIsaacReadSimulationTime.rst` 가 `resetOnStop` 을 기본 False, "False means time increases monotonically" 로 적는다.
 - `~/.bashrc` 는 `/opt/ros` 를 자동 source 하지 않고 `ROS_DOMAIN_ID=115`·`RMW_IMPLEMENTATION=rmw_fastrtps_cpp`·`FASTRTPS_DEFAULT_PROFILES_FILE`(whitelist)을 export 한다.
 
-master01 (`IsaacSim14`, 마클1):
+master01 (`IsaacSim14`):
 - `~/.bashrc` 124-147행이 `LD_LIBRARY_PATH` 에 `~/isaacsim/exts/isaacsim.ros2.bridge/jazzy/lib` 를 더한다.
 - 14:29: GUI 로 뜬 Isaac kit 프로세스(`apps/isaacsim.exp.full.kit`)의 environ 에 `ROS_DOMAIN_ID=115`·`rmw_fastrtps_cpp`·whitelist 프로파일이 있었다. 그런데 그 프로세스의 **UDP 소켓이 0개**였다(DDS 참여자 없음). 같은 기계에서도 `/clock` 이 보이지 않았다.
-- 14:11: 같은 기계 터미널에서 `/clock` echo 가 보였다. 그때 도메인은 116 이었다고 한다(재범 전언, 마클 관측 아님).
+- 14:11: 같은 기계 터미널에서 `/clock` echo 가 보였다. 그때 도메인은 116 이었다고 한다(재범 전언, master01 관측 아님).
 - 14:33:23: master02 의 토픽 목록에 `/clock` 이 한 번 보였다가 사라졌다. 누가 냈는지는 미확인.
 
 두 PC 사이:
@@ -446,15 +507,15 @@ master01 (`IsaacSim14`, 마클1):
 `ROS_DOMAIN_ID=115` 는 통합 도메인으로 쓰자는 **제안이고 아직 결정되지 않았다**. 계약 4절대로 한 도메인에서 `/clock` 작성자는 하나다.
 115 에서 이 스크립트를 띄우기 전에 `ros2 topic info /clock -v` 로 발행자 수를 본다. **발행자가 이미 있으면 115 에서 띄우지 않는다.** 다른 도메인에서 띄우고, 붙일 스텁 스택(`stub_loop.launch.py`)도 같은 도메인으로 띄운다.
 같은 기계에 다른 사람의 Isaac 이 돌 수 있다(9/17 master02 관측). 그 프로세스를 끄지 않는다.
-개발 확인은 115 가 아닌 도메인에서 한다. 예: 9/17 데모는 `ROS_DOMAIN_ID=117` 로 돌렸다. master01 의 `/clock` 이 115 에 간헐적으로 나타났기 때문이다(작전 세션 전달).
+개발 확인은 115 가 아닌 도메인에서 한다. 예: 9/17 데모는 `ROS_DOMAIN_ID=117` 로 돌렸다. master01 의 `/clock` 이 115 에 간헐적으로 나타났기 때문이다.
 
-### master02 절차 (마클)
+### master02 절차 (0단계)
 
 계약 1절의 isaac 호스트는 master01 이지만 이 절차는 관측 가능한 master02 기준이다. master01 절차는 세준 확인 뒤에 적는다.
 관측만 한다. 코드·설정을 고치지 않는다. 명령마다 출력 원문과 exit code 를 남긴다.
 같은 기계에 다른 사람의 Isaac 프로세스가 돌 수 있다(2026-09-17 관측: `m0617_pick_place_fsm.py`, `/clock` 미발행). 끄지 않는다.
 
-**0. 준비** — 경로 두 개는 현장 값으로 바꾼다(마클 확인 필요: 저장소 클론 위치와 `rokey_p3_bringup` 이 설치된 워크스페이스).
+**0. 준비** — 경로 두 개는 현장 값으로 바꾼다(현장 확인 필요: 저장소 클론 위치와 `rokey_p3_bringup` 이 설치된 워크스페이스).
 
 ```bash
 export P3_REPO=/absolute/path/to/ROKEY_P3_A3      # 이 브랜치를 체크아웃한 클론
@@ -479,7 +540,7 @@ ros2 topic info /clock -v
 
 **2A. Isaac 띄우기 — 경우 A(내부 Jazzy)**: 새 터미널. `env -i` 로 상속 환경을 버리고 필요한 값만 넘긴다.
 domain·RMW·DDS 프로파일 세 값은 `~/.bashrc` 에 있어도 `env -i` 가 지우므로 **명시해 넘긴다**([일정](../docs/planning/schedule.md) "교육장에서 최우선" 4번: Isaac 프로세스에 DDS 프로파일 전달).
-`FASTRTPS_DEFAULT_PROFILES_FILE` 은 [유선망 설정](../docs/setup/ros2-wired-network.md)의 whitelist 파일이다(master02 에 있음, 마클 관측: UDPv4 전용, `useBuiltinTransports` false, 127.0.0.1 과 10.10.0.1-10.10.0.4).
+`FASTRTPS_DEFAULT_PROFILES_FILE` 은 [유선망 설정](../docs/setup/ros2-wired-network.md)의 whitelist 파일이다(master02 에 있음, master02 관측: UDPv4 전용, `useBuiltinTransports` false, 127.0.0.1 과 10.10.0.1-10.10.0.4).
 우리 ROS 스택은 이 파일로 UDP 만 쓴다. Isaac 쪽이 이 파일을 안 읽으면 기본 전송(공유 메모리 + 모든 인터페이스 UDP)이 되어 경로가 어긋날 수 있다(가설, 미관측). 읽는지는 3b 에서 본다.
 
 ```bash
@@ -513,7 +574,7 @@ ros2 topic echo /clock --once; sleep 2; ros2 topic echo /clock --once   # 두 �
 
 1 의 ROS 셸은 `~/.bashrc` 로 whitelist 프로파일을 이미 쓴다. `printenv FASTRTPS_DEFAULT_PROFILES_FILE` 출력도 함께 남긴다.
 
-**3b. Isaac 의 Fast DDS 가 whitelist 프로파일을 읽는지** — 마클 확인 필요. Isaac 이 도는 동안. 한 가지 결과만으로 판정하지 않고 셋을 모두 적는다.
+**3b. Isaac 의 Fast DDS 가 whitelist 프로파일을 읽는지** — 현장 확인 필요. Isaac 이 도는 동안. 한 가지 결과만으로 판정하지 않고 셋을 모두 적는다.
 
 ```bash
 pgrep -af 'sim/standalone/minimal_clock.py'; PID=$(pgrep -f 'sim/standalone/minimal_clock.py' | tail -n 1); echo "$PID"
@@ -575,15 +636,15 @@ simulation 레인(세준)의 몫이다. 여기서는 구현하지 않고 후보�
 
 - 조제실 최소 구성: 직선 벨트 1구간 + 봉투 + 끝 정지 센서.
 - `/sim/reset`: 타임라인 Stop 없이 상태만 되돌리거나, Stop 을 쓰면 `resetOnStop` False 로 `/clock` 이 되감기지 않게 한다(계약 4절). 어느 쪽이 되는지는 미확인.
-- `isaacsim.ros2.sim_control` 확장: master02 `~/isaacsim/exts` 에 있다(마클2 관측). ROS 2 로 시뮬레이션을 제어하는 확장으로 보이며 동작은 미확인.
-- 수업 자산 `~/cobot3_ws/isaacpjt/M0609/`: dev01(재범 노트북)에서 작전 세션이 본 경로다. 292 MB, `Collected_m0609_gripper/m0609_gripper.usd` 와 `rmpflow/` 설정이 있다. master02 개발 클론의 미추적 `isaacpjt/M0609/` 는 마클2 관측이고 내용이 같은지는 미확인.
+- `isaacsim.ros2.sim_control` 확장: master02 `~/isaacsim/exts` 에 있다(master02 관측). ROS 2 로 시뮬레이션을 제어하는 확장으로 보이며 동작은 미확인.
+- 수업 자산 `~/cobot3_ws/isaacpjt/M0609/`: dev01(재범 노트북)에서 본 경로다. 292 MB, `Collected_m0609_gripper/m0609_gripper.usd` 와 `rmpflow/` 설정이 있다. master02 개발 클론의 미추적 `isaacpjt/M0609/` 는 master02 관측이고 내용이 같은지는 미확인.
   저장소에 넣지 않는다. 스크립트는 경로를 인자로 받고, 실행 기록에 쓴 파일의 sha256 을 남기는 방식을 권한다.
 
 ## Isaac ↔ ROS 어댑터 인터페이스 (JSON, v1)
 
-조제실 스테이지(`pharmacy_stage.py`)가 계약 타입 대신 쓰는 토픽이다. **이 표가 기준 문서다.** 결정 기록은 ADR 0002(proposed, 기록 세션 작성 중, `docs/adr/`)에 둔다. 시스템 ROS 쪽 어댑터(`rokey_p3_bringup` 의 `isaac_adapter`, 정비 담당)가 이 토픽을 계약 이름·타입(`/pharmacy/dispense`, `/sim/reset`, `/pharmacy/belt`, `/events`)으로 바꾼다. 어댑터는 `sim/` 을 import 하지 않는다.
+조제실 스테이지(`pharmacy_stage.py`)가 계약 타입 대신 쓰는 토픽이다. **이 표가 기준 문서다.** 결정 기록은 [ADR 0002](../docs/adr/0002-isaac-json-topics-and-ros-adapter.md)(proposed)에 둔다. 시스템 ROS 쪽 어댑터(`rokey_p3_bringup` 의 `isaac_adapter`)가 이 토픽을 계약 이름·타입(`/pharmacy/dispense`, `/sim/reset`, `/pharmacy/belt`, `/events`)으로 바꾼다. 어댑터는 `sim/` 을 import 하지 않는다.
 
-왜 JSON 인가(2026-09-17 결정, 작전 세션 채택): Isaac Sim 5.1 은 Python 3.11 전용이고 내부 ROS 라이브러리는 공통 인터페이스만 싣는다([5.1 ROS 설치 안내](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/install_ros.html)).
+왜 JSON 인가(2026-09-17 결정): Isaac Sim 5.1 은 Python 3.11 전용이고 내부 ROS 라이브러리는 공통 인터페이스만 싣는다([5.1 ROS 설치 안내](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/install_ros.html)).
 `rokey_p3_interfaces` 는 시스템 Jazzy(Python 3.12)로 빌드되므로 Isaac 안에서 import 되지 않는다고 봤다. Python 3.11 커스텀 빌드는 마스터 설치 작업이 필요해 택하지 않았다.
 9/17 master02 에서 Isaac 내부 rclpy 로 `std_msgs`·`sensor_msgs` 는 실제로 돌았다. `std_srvs` 는 확인하지 않아 서비스 대신 요청·응답 토픽 쌍으로 한다.
 
@@ -643,11 +704,11 @@ simulation 레인(세준)의 몫이다. 여기서는 구현하지 않고 후보�
 ```
 
 배출 판정 순서(Isaac): 준비 안 됨(기동 중·리셋 처리 중) → `not_ready`, `order_id` 가 `ord-` 숫자 4자리가 아니거나 `--order-pool` 에 없음 → `unknown_order`, 벨트에 봉투가 있음 → `belt_occupied`, 미리 만든 봉투가 전부 나가 있음(벨트·상판) → `pool_exhausted`, 아니면 수락.
-`pool_exhausted` 는 멈추는 대신 거부하려고 스테이지가 9/17 에 넣은 값이다. 9/24 부터 계약 2.1 의 거부 넷 가운데 하나다([계약 10.2](../docs/architecture/delivery-contract-v1.md#102-dispense-거부-pool_exhausted-924)). 어댑터는 #108 이다. `9eaf573` 이다. 네 값 밖 `message` 만 경고를 찍는다. 그대로 넘긴다. orchestrator 는 거부를 2 s 간격으로 최대 3회 다시 부른 뒤 그 주문을 `ABORT`(reason = message)로 닫는다(작전 세션 전달). 수락하면 봉투를 벨트 시작에 스폰하고 벨트를 돌리고 `DISPENSED` 를 낸다.
+`pool_exhausted` 는 멈추는 대신 거부하려고 스테이지가 9/17 에 넣은 값이다. 9/24 부터 계약 2.1 의 거부 넷 가운데 하나다([계약 10.2](../docs/architecture/delivery-contract-v1.md#102-dispense-거부-pool_exhausted-924)). 어댑터는 #108 이다. `9eaf573` 이다. 네 값 밖 `message` 만 경고를 찍는다. 그대로 넘긴다. orchestrator 는 거부를 2 s 간격으로 최대 3회 다시 부른 뒤 그 주문을 `ABORT`(reason = message)로 닫는다. 수락하면 봉투를 벨트 시작에 스폰하고 벨트를 돌리고 `DISPENSED` 를 낸다.
 배출·리셋 응답 시한(계약 7절: `Dispense` 2 s, `Reset` 30 s wall)은 어댑터가 잰다.
 
 `pick_notice` 처리(Isaac): 어댑터는 `/events` 의 `POUCH_PICKED` 를 받으면 그 `order_id`·`epoch`·`stamp` 로 보낸다. Isaac 은 `epoch` 가 현재와 같고, 벨트 끝에 선 봉투가 있고(`at_end`), `order_id` 가 그 봉투와 같을 때만 즉시 봉투를 주차하고 벨트를 비운다(`ros pick_notice order_id=… delay_s=…`, delay 는 `POUCH_AT_END` 부터). 아니면 이유를 찍고 무시한다. 응답 토픽은 없다. `--ros-pick-stand-in-s` 는 폴백으로 남고 둘 중 먼저 온 쪽이 치운다. 진짜 UR5(`--ur5`)가 봉투를 집는 구성에서는 어댑터가 이 토픽을 보내지 않는다.
-9/17 마클2 확인: `9d0a441`(`--preset demo-ros`) + 어댑터 `b3bb789`, 도메인 117. epoch 1 에서 `POUCH_AT_END` 11.95 → `ros pick_notice order_id=ord-0002 delay_s=0.350 sim_time=12.300` → `pouch_parked … reason=ros_pick_notice`, stand-in 은 발동하지 않았다. 이어서 reset 반복 30회(epoch 2→31)에서 pick_notice 31회 모두 처리(`delay_s` 0.317-0.717), stand-in·ignored·dropped 0.
+9/17 master02 확인: `9d0a441`(`--preset demo-ros`) + 어댑터 `b3bb789`, 도메인 117. epoch 1 에서 `POUCH_AT_END` 11.95 → `ros pick_notice order_id=ord-0002 delay_s=0.350 sim_time=12.300` → `pouch_parked … reason=ros_pick_notice`, stand-in 은 발동하지 않았다. 이어서 reset 반복 30회(epoch 2→31)에서 pick_notice 31회 모두 처리(`delay_s` 0.317-0.717), stand-in·ignored·dropped 0.
 
 벨트 이송 시간(기본값 계산): 스폰 벨트 좌표 x 0.05-0.15(`--spawn-along`), 끝 구역 시작 x = 길이 1.6 − `--end-zone` 0.15 = 1.45, 속도 0.15 m/s → 끝 구역까지 8.7-9.3 s, 거기에 정지 판정 `--settle-time-s` 0.3 s 를 더해 약 9.0-9.7 s.
 
@@ -663,13 +724,15 @@ simulation 레인(세준)의 몫이다. 여기서는 구현하지 않고 후보�
 
 ## 0.5단계: M0609 보충 스테이지
 
+> **상태: 지난 기록 (2026-09-17 기준).** 지금은 [현행 절](#지금-무엇이-현행인가-v110-병원-한-바퀴)을 따른다.
+
 `standalone/m0609_refill_stage.py` 는 빈 월드에 M0609 + 그리퍼 USD, 보관 선반(캐니스터 여러 개), 조제기 몸체 위의 슬롯 A·B 를 놓는다.
 M0609 가 선반 맨 앞 캐니스터를 집어 빈 슬롯에 넣는 장면을 반복해서 본다([시나리오](../docs/planning/scenario.md) 2·4절 "재고와 보충"의 조제실 쪽).
 컨베이어·조제기 배출·AMR·`/sim/reset` 은 없다(simulation·navigation 레인).
 
-### 9/17 첫 실행 (마클2, master02, Isaac 5.1.0-rc.19, 창 모드, 도메인 117)
+### 9/17 첫 실행 (master02, Isaac 5.1.0-rc.19, 창 모드, 도메인 117)
 
-작전 세션이 전달한 마클2 관측이다. 원본 로그는 master02 `~/markle_tmp/` 에 있다. 각 줄 뒤 괄호는 그 실행이 쓴 커밋이다.
+master02 관측을 전달받은 것이다. 원본 로그는 master02 `~/markle_tmp/` 에 있다. 각 줄 뒤 괄호는 그 실행이 쓴 커밋이다.
 - selfdemo 물리 파지(`5d6a10b`): 팔은 전 구간 도달(`tcp_error_m` 0.0001-0.0002). `to_shelf` 보간 중간점 7개에서 `ik_failed`.
   닫은 뒤 `holding=True` 였지만 lift 에서 `holding=False`, 약통은 거의 안 움직였고(`[0.3500, 0.2505, 0.1400]`) `canister_in_slot=False`. `holding` 은 거리 판정일 뿐 접촉 파지 증거가 아니다.
   dof 12개(팔 6 + 그리퍼 6), `finger_joint` 드라이브는 USD 값 그대로(stiffness 36.06, max effort 50), mimic 5개 stiffness 0. dof 종류가 전부 `type=invalid` 로 찍혔다. 종료 줄 `loop_hz=59.10 rtf=0.962`, exit 0. 기동 중 Ctrl+C 한 번이 섞인 오염된 실행이다.
@@ -743,7 +806,7 @@ M0609 가 선반 맨 앞 캐니스터를 집어 빈 슬롯에 넣는 장면을 �
 
 수업 자산 `~/cobot3_ws/isaacpjt/M0609/` 을 쓴다. 저장소에 커밋하지 않고 `--robot-usd` 등 절대 경로 인자로 준다. 시작 줄에 `--robot-usd` 파일의 sha256 을 찍는다(참조하는 `SubUSDs/` 는 해시에 안 들어간다).
 
-dev01(재범 노트북)의 사본을 읽은 사실(2026-09-17, Simu 가 `usd-core` 로 파일만 열었다. Isaac 실행 아님):
+dev01(재범 노트북)의 사본을 읽은 사실(2026-09-17, `usd-core` 로 파일만 열었다. Isaac 실행 아님):
 - `Collected_m0609_gripper/m0609_gripper.usd` 는 바이너리 usdc, defaultPrim `/World`, `metersPerUnit` 1.0, upAxis Z.
 - 로봇 `/World/m0609`(원점, 회전 없음). articulation root 는 `/World/m0609/root_joint`(body0 없는 fixed joint).
 - 팔 관절 `/World/m0609/joints/joint_1` 부터 `joint_6`, 전부 revolute. 한계(USD, 도) `joint_3` ±150, 나머지 ±360. 드라이브 강성 11 에서 1135 로 낮다.
@@ -753,7 +816,7 @@ dev01(재범 노트북)의 사본을 읽은 사실(2026-09-17, Simu 가 `usd-cor
 - 수업 예제 `7_pick_place_color.py`(실행 안 함)가 쓰는 값: TCP 는 `link_6` 로컬 z 0.19671 m, 도구 자세 쿼터니언 (0, 1, 0, 0), 그리퍼 `finger_joint`·`right_inner_knuckle_joint` 열기 0.0 닫기 0.8 rad, **팔** 드라이브 1e8·1e4·1e8(그리퍼 드라이브는 바꾸지 않는다). 팔 기본값과 닫힘 fallback 0.8 은 여기서 왔다.
 - 같은 예제 주석: headless 에서 `simulation_app.is_running()` 이 바로 False 가 되는 경우가 있다. 그래서 이 스크립트는 `--headless` 면 그 값으로 루프를 끝내지 않는다.
 
-master02 의 `~/cobot3_ws/isaacpjt/M0609` 세 파일 sha256 이 dev01 과 **전부 같다**(9/17 마클2 가 비교). 기준 값(dev01 에서 `sha256sum`):
+master02 의 `~/cobot3_ws/isaacpjt/M0609` 세 파일 sha256 이 dev01 과 **전부 같다**(9/17 master02 에서 비교). 기준 값(dev01 에서 `sha256sum`):
 
 ```text
 b4879c8319851a23828c562dc9dc4f5018ddfcbfde9b082c6ce5547eff19ebeb  Collected_m0609_gripper/m0609_gripper.usd
@@ -763,13 +826,13 @@ a6f0bb5bd566f47041938dc2d6020975b51609c5c744e033b87047f899f0364d  rmpflow/m0609_
 
 9/17 master01 Isaac 씬의 매니퓰레이터 prim 이 `/World/manipulator/m0617/…` 였다는 관측이 있다([manipulation README](../src/rokey_p3_manipulation/README.md#m0609_arm)). M0609 와 M0617 중 무엇으로 갈지는 정하지 않았다. 이 스크립트는 M0609 수업 자산 기준이다.
 
-### master02 절차 (마클2)
+### master02 절차 (0.5단계)
 
 관측만 한다. 명령마다 출력 원문과 exit code 를 남긴다. 셸 환경은 0단계 경우 A 와 같다(`env -i` + 내부 Jazzy + whitelist).
 개발 확인은 **115 가 아닌 도메인**에서 한다(9/17 데모는 117. master01 의 `/clock` 이 115 에 간헐적으로 나온다). 띄우기 전에 그 도메인에서 `/clock` 발행자가 없는지 본다.
 같은 기계에 다른 사람의 Isaac 이 돌 수 있다. 끄지 않는다.
 
-**0. 자산·경로·도메인** — 경로는 현장 값으로 바꾼다(마클 확인 필요).
+**0. 자산·경로·도메인** — 경로는 현장 값으로 바꾼다(현장 확인 필요).
 
 ```bash
 export P3_REPO=/absolute/path/to/ROKEY_P3_A3          # 이 브랜치를 체크아웃한 클론
@@ -781,7 +844,7 @@ sha256sum "$M0609/Collected_m0609_gripper/m0609_gripper.usd" "$M0609/rmpflow/m06
 # 위 "자산" 의 기준 값 세 줄과 같아야 한다
 ```
 
-Isaac 실행 셸의 공통 앞부분(아래 명령들의 `…` 자리). **이 배열 방식이 정본이다.** 9/17 마클2 는 `env -i` 를 풀어서 쳤고, 그 원문은 실제 실행 기록으로 `docs/runbooks/master02-m0609-refill-stage.md`(PR #103, 기록 세션, 머지 전)에 들어간다.
+Isaac 실행 셸의 공통 앞부분(아래 명령들의 `…` 자리). **이 배열 방식이 정본이다.** 9/17 master02 실행은 `env -i` 를 풀어서 쳤다. 그 원문은 [master02-m0609-refill-stage.md](../docs/runbooks/master02-m0609-refill-stage.md)(#103)에 있다.
 
 ```bash
 cd "$P3_REPO"
@@ -882,9 +945,9 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 `--livestream` 은 `--headless` 를 겸한다. 시작 줄 `livestream enabled=… extension=… size=…` 에 찍힌다. 위 명령에서 `--livestream` 을 더한다.
 
 접속:
-- 확장: master02 에 `omni.kit.livestream.webrtc-7.0.0`, `omni.kit.livestream.core-7.5.0`, `omni.kit.livestream.messaging-1.1.1`, `omni.services.livestream.nvcf-7.2.0` 넷 다 있다(9/17 마클2). 수업 예제는 앞의 것, NVIDIA 5.1.0 `standalone_examples/api/isaacsim.simulation_app/livestream.py` 는 `omni.services.livestream.nvcf` 를 켠다. 어느 쪽이 붙는지는 **마클 확인 필요**.
-- 클라이언트: 5.1 [livestream 클라이언트 안내](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/manual_livestream_clients.html)의 Isaac Sim WebRTC Streaming Client. 같은 네트워크에서 master02 IP 로 붙는다(같은 기계면 127.0.0.1). **마클 확인 필요**.
-- 포트: 같은 안내가 UDP 47998, TCP 49100 을 연다고 적는다. Isaac 을 띄운 뒤 `ss -lunp | grep 47998; ss -ltnp | grep 49100`. **마클 확인 필요**.
+- 확장: master02 에 `omni.kit.livestream.webrtc-7.0.0`, `omni.kit.livestream.core-7.5.0`, `omni.kit.livestream.messaging-1.1.1`, `omni.services.livestream.nvcf-7.2.0` 넷 다 있다(9/17 master02). 수업 예제는 앞의 것, NVIDIA 5.1.0 `standalone_examples/api/isaacsim.simulation_app/livestream.py` 는 `omni.services.livestream.nvcf` 를 켠다. 어느 쪽이 붙는지는 **현장 확인 필요**.
+- 클라이언트: 5.1 [livestream 클라이언트 안내](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/manual_livestream_clients.html)의 Isaac Sim WebRTC Streaming Client. 같은 네트워크에서 master02 IP 로 붙는다(같은 기계면 127.0.0.1). **현장 확인 필요**.
+- 포트: 같은 안내가 UDP 47998, TCP 49100 을 연다고 적는다. Isaac 을 띄운 뒤 `ss -lunp | grep 47998; ss -ltnp | grep 49100`. **현장 확인 필요**.
 - 제한(같은 안내): 인스턴스 하나에 클라이언트 하나, 스트리밍 방식도 하나. 같은 기계에 다른 사람의 Isaac 이 스트리밍 중이면 포트가 겹칠 수 있다(판단, 미관측).
 
 ### 확인할 가정
@@ -908,11 +971,15 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 
 ## 0.7단계: 조제실 스테이지
 
+> **상태: 지난 기록 (2026-09-18 기준).** 지금은 [현행 절](#지금-무엇이-현행인가-v110-병원-한-바퀴)을 따른다.
+
+`pharmacy_stage.py` 는 지금도 모든 preset 의 스테이지다. 이 절은 빈 월드 조제실(v1·v2) 시기의 기록이다.
+
 `standalone/pharmacy_stage.py` 는 빈 월드에 조제실 한 칸을 세운다. 재범 지시(9/17): **약품 선반, 2축 레일 위 M0609, 조제기(보충 투입구·약 출구), 컨베이어**를 시나리오대로.
 근거는 [시나리오](../docs/planning/scenario.md) 1절(조제실: 보관 선반·조제기·컨베이어, 문 밖 적재 위치)과 원안 그림(`docs/images/scenario-concept-v0.webp`)이다.
 2축 레일은 9/17 재범 결정이고, 시나리오 문서에는 #101 에서 제안으로 반영됐다.
 
-상태: v1 장면은 9/17 `f796210` 보충 3/3, 9/18 실습1·3·4·5 에서 돌았고, 장면 v2 는 실습6-8 에서 돌았다([단계 요약](#단계-요약), [실습별 확인](#실습별-확인-simu-레인-요지)). pick_notice 는 9/17 `9d0a441` 에서 확인했다. `--ur5` 수정(`f796210`)·손 카메라 hz 는 미실행이다. dev01 에는 Isaac 이 없다.
+상태: v1 장면은 9/17 `f796210` 보충 3/3, 9/18 실습1·3·4·5 에서 돌았고, 장면 v2 는 실습6-8 에서 돌았다([단계 요약](#단계-요약), [실습별 확인](#실습별-확인-스테이지-쪽-요지)). pick_notice 는 9/17 `9d0a441` 에서 확인했다. `--ur5` 수정(`f796210`)·손 카메라 hz 는 미실행이다. dev01 에는 Isaac 이 없다.
 
 ### 배치 (기본값, 위에서 본 그림, 단위 m, 원점 = 레일 중심 바닥)
 
@@ -940,7 +1007,7 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 | 2축 레일 | 바닥 X 트랙 + X 캐리지 + Y 캐리지(받침대). 직선 관절 `rail_x`·`rail_y` 와 M0609 가 한 articulation | `--rail-origin`(0 0.30 0) 또는 `--rail-origin-y`, `--retreat-back`(0.10), `--rail-x-stroke`(2.4), `--rail-y-limits`(-0.10 0.33), `--carriage-height`(0.6), `--rail-drive`(1e7 1e5 1e8, 우리 선택값), `--shelf-standoff`(= `--reach-offset`, 0.15 0.43), `--inlet-standoff`(0 0.40), `--carry-z`·`--retreat-z`(기본 계산값) |
 | M0609 | `--robot-usd` 를 주면 받침대 위에 올린다. 수업 자산의 `root_joint` 를 월드 고정에서 Y 캐리지 고정으로 바꾸고 articulation root 를 레일로 옮긴다 | `--robot-usd`, `--robot-child`(m0609), `--arm-drive`(1e8 1e4 1e8) |
 
-좌표·크기는 전부 임시다. 기본값은 두 실행을 섞은 것이다(작전 세션 제안):
+좌표·크기는 전부 임시다. 기본값은 두 실행을 섞은 것이다:
 - 선반 쪽: 원점 y 0.30, 선반 약통에서 x 0.15·y 0.43 떨어져 선다(베이스 월드 y 0.48), 선반 높이 약통 윗면 + 여유(0.98 m). 9/17 세 실행(`4c07d8f` 원점 y 0.2 에서 `rail_y` 0.28, `7ae2879`·`3b114c4` 원점 y 0.30 에서 0.18)에서 첫 `rail_to_shelf` 가 늘 베이스 월드 y 0.48 에서 멈췄고(목표는 더 선반 쪽), 거기서 선반 단계는 전부 0.0007 m 안에 도달했다. 그래서 거기에 세운다. 멈춘 원인은 미확인이다: 레일 트랙은 원점과 함께 움직였는데 멈춘 월드 위치는 같았고, 캐리지 부품에는 충돌이 없다. `7ae2879` 2바퀴(팔이 다른 자세)는 0.09 m 더 갔다 — 홈 자세 팔이 선반에 닿는 것이 가장 그럴듯하다(판단).
 - 투입구 쪽은 `d38a2c2` 값: 투입구 바로 앞 0.40 m(베이스 월드 위치가 `d38a2c2` 와 같다), 물러날 때도 운반 높이(1.10 m). 9/17 `7ae2879` 의 x 0.15·y 0.30 은 `above_inlet`·`insert` 가 6 cm 미달, `d38a2c2` 는 `insert` 0.0033 m 도달.
 - `rail_y` 하한 -0.10(투입구 주차가 -0.05). 9/17 `7ae2879` 에서 하한 -0.33 일 때 캐리지가 y -0.25 까지 밀려 걸렸고 5000 N 으로 못 돌아왔다. 팔 단계 중 레일이 밀렸다: `7ae2879`(5e3) 0.12 m, `f796210`(5e4) 2바퀴에서만 `rail_y` 가 목표 -0.05 에서 하한 -0.10 까지, `retreat` 에서 `rail_x` 0.09 m(4바퀴는 안 밀림). 레일 목표는 팔 단계에서 매 스텝 다시 건다. 팔 드라이브(1e8 1e4 1e8)보다 한참 약해서 밀린 것으로 보고 기본을 1e7 1e5 1e8 로 올렸다(우리 선택값, 미확인). 2바퀴에서만 밀린 이유는 미확인 — 단계 시작 줄과 도달 줄의 `applied_rail_target=`·`arm=`(팔 6관절)로 바퀴끼리 비교한다.
@@ -957,7 +1024,7 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
   줄: `rail drive joint=… stiffness=…`, `refill plan inlet=… shelf_rail=… inlet_rail=… above_canister=… above_inlet=… insert=… retreat=… rail_origin=… shelf_standoff=… inlet_standoff=… rail_y_limits=… rail_drive=…`(바퀴마다), `refill cycle=… phase=… kind=rail|tcp|hold target=… steps=… rail=… rail_target=… tcp=… tcp_target=… applied_rail_target=… arm=…`(단계 시작 때 실제값과 목표, 컨트롤러가 마지막으로 건 레일 목표, 팔 6관절), `refill reached|TIMEOUT … error_m=… extra_s=… rail=… canister=…`, `refill cycle=… canister_in_inlet=… sim_s=… next=…`, `refill respawn …`, `refill respawn_settled …`.
   봉투는 기동 때 `--pouch-pool`(8) 개를 바닥 주차 줄(`--parking-origin`)에 만들고 스폰·제거·리셋 모두 텔레포트한다(`pouch_pool …`, `spawn … pool_slot=…`, `pouch_parked …`).
 - `--mode ros`: 위 [JSON 인터페이스](#isaac--ros-어댑터-인터페이스-json-v1) 6개 토픽. `--robot-usd` 가 있으면 0.5단계와 같은 `/m0609/joint_states`·`/m0609/arm/joint_command`·`/m0609/gripper/command`·`/m0609/gripper/holding`(이 스테이지에서는 항상 false) 과 레일 토픽 `/m0609/rail/joint_states`(S, `rail_x`·`rail_y`)·`/m0609/rail/joint_command`(R, position) 를 연다.
-  **레일 토픽은 제안이고 계약 밖이다.** 계약 반영은 재범 결정으로 올라가 있다(작전 추천: 오케스트레이터는 보지 않고 팔 레인의 `m0609_arm` 이 구동).
+  **레일 토픽은 제안이고 계약 밖이다.** 계약 반영은 재범 결정으로 올라가 있다(추천안: 오케스트레이터는 보지 않고 팔 레인의 `m0609_arm` 이 구동).
 
 첫 실행 실패를 한 줄로 보는 법: 준비 단계마다 `step=<이름> ok` 또는 `step=<이름> FAILED <예외>: <원인>` 이 찍힌다. 단계는 `build_room`, `build_rail_and_mount_robot`(참조한 로봇 prim, `root_joint`, ArticulationRootAPI 제거, body0 재연결, articulation root 가 하나인지까지 검사), `create_conveyor_belt`(그래프 prim·`Velocity` 변수 유무), `articulation_ready`(관절값을 못 읽으면 스테이지의 ArticulationRootAPI prim 목록), `refill_demo_ik`. 성공하면 `rail rewire robot_root=… schemas_before=… schemas_after=… body0=… articulation_roots=…` 한 줄이 함께 나온다.
 
@@ -968,40 +1035,40 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 | | 관측 | 원인(판단 표시) | 한 것 |
 | --- | --- | --- | --- |
 | P1 약통이 들린 뒤 흔들림 | 재범 화면 | 잡힌 캐니스터는 동적 강체이고, 매 업데이트 **스텝 전에** 그리퍼 자세로 텔레포트하고 속도를 0 으로 둔다(코드 확인). 그 스텝 동안 중력(한 스텝에 약 2.7 mm)과 손가락 접촉이 캐니스터를 옮기고, 렌더된 프레임에는 그 자세가 한 업데이트 늦게 보인다(판단). | 무언가 잡혀 있으면 물리만 한 스텝(`update_fabric=True`) → 그리퍼의 새 자세로 텔레포트 → 렌더(`world.render()`, 물리 안 돎). 잡은 것이 없으면 전과 같다 |
-| P2 기둥에 밀림 | 실습1 로그(마클2): 매 바퀴 `insert`·`release` 에서 레일이 목표를 벗어났다. `insert` 는 `rail_y` 가 −0.05 에서 하한 −0.10 으로(a·b 모두), `release` 는 `rail_x` +5-15 cm(예: 553행 `rail=[1.0348, -0.1000]`, 1155행 cycle 11 `[1.1509, -0.1000]`). `retreat` 에서는 목표로 돌아왔다 | 후보(좌표): ① 투입구 테두리 — `above_inlet` 이 0.0258 m 오차(지나가는 자세 허용오차 0.03 안)로 끝난 뒤 내려가면 캐니스터(폭 0.06)가 안쪽(폭 0.08) 테두리에 닿는다 ② 투입구 벽 — `release` 에서 그리퍼가 투입구 안에서 열리며 손가락이 벽을 민다(x 밀림이 `release` 에서만 난다) ③ 선반 앞판(y 0.75) — 홈 자세 팔꿈치(첫 `rail_to_shelf` 가 베이스 y 0.48 에서 선다). 셋 모두 팔 드라이브(1e8)가 레일(1e5/5e4)보다 훨씬 세서 레일이 밀린다(판단). "기둥" 이 무엇인지는 재범에게 묻는 중 | 접촉 기록: 레일·M0609 링크와 선반 캐니스터에 `PhysxContactReportAPI`(기동 전 적용), `contact found|persist a=<prim> b=<prim> impulse=… at=[x,y,z] count=… sim_time=…`(쌍마다 처음과 이후 2 s 마다, 로봇 자기 링크끼리는 뺌). `--no-contact-log` 로 끈다 |
+| P2 기둥에 밀림 | 실습1 로그(master02): 매 바퀴 `insert`·`release` 에서 레일이 목표를 벗어났다. `insert` 는 `rail_y` 가 −0.05 에서 하한 −0.10 으로(a·b 모두), `release` 는 `rail_x` +5-15 cm(예: 553행 `rail=[1.0348, -0.1000]`, 1155행 cycle 11 `[1.1509, -0.1000]`). `retreat` 에서는 목표로 돌아왔다 | 후보(좌표): ① 투입구 테두리 — `above_inlet` 이 0.0258 m 오차(지나가는 자세 허용오차 0.03 안)로 끝난 뒤 내려가면 캐니스터(폭 0.06)가 안쪽(폭 0.08) 테두리에 닿는다 ② 투입구 벽 — `release` 에서 그리퍼가 투입구 안에서 열리며 손가락이 벽을 민다(x 밀림이 `release` 에서만 난다) ③ 선반 앞판(y 0.75) — 홈 자세 팔꿈치(첫 `rail_to_shelf` 가 베이스 y 0.48 에서 선다). 셋 모두 팔 드라이브(1e8)가 레일(1e5/5e4)보다 훨씬 세서 레일이 밀린다(판단). "기둥" 이 무엇인지는 재범에게 묻는 중 | 접촉 기록: 레일·M0609 링크와 선반 캐니스터에 `PhysxContactReportAPI`(기동 전 적용), `contact found|persist a=<prim> b=<prim> impulse=… at=[x,y,z] count=… sim_time=…`(쌍마다 처음과 이후 2 s 마다, 로봇 자기 링크끼리는 뺌). `--no-contact-log` 로 끈다 |
 | P3 느림 → 최고 속도의 80% | 전 기본: TCP 0.0007 m/업데이트(≈0.04 m/s), 레일 0.2 m/s | "가능 최고 속도" 출처: 관절은 USD `maxVelocity`(실습1 로그 485-490행: 2.618, 2.618, 3.142, 3.927, 3.927, 3.927 rad/s) = 두산 M0609 사양(150/150/180/225/225/225 °/s). TCP 는 사양 1.0 m/s. 레일은 실물이 없어 USD 가 무제한이라 1.0 m/s 를 제안(2.4 m 행정 갠트리의 흔한 값, 판단) | `p3sim/motion.py`. 기본 = 80%: `--tcp-max-speed 0.8`, `--rail-speed 0.8`, `--joint-max-speed` 2.094/2.094/2.514/3.142/3.142/3.142. 단계 이동은 사다리꼴 가감속(`--tcp-accel`·`--rail-accel` 1.0 m/s², 사양 없음·우리 선택), IK 결과는 직전 명령 대비 관절 속도 상한으로 자른다. `--tcp-speed` 는 없앴다 |
 | P4 1축으로 보임 | — | 코드는 처음부터 2축(`rail_x`·`rail_y`)이다. 보충 경로는 x 를 −0.10 → 0.94(a)/1.06(b) 로 1.0-1.2 m, y 를 0.18 → −0.05 로 0.23 m 쓴다(계획값). 다만 Y 쪽 부품이 바닥의 회색 판(높이 4 cm)이라 X 캐리지와 구분이 안 됐고, 두 축이 동시에 움직여 대각선 한 번으로 보였다(판단) | 보이게: X 트랙 노란색·높이 8 cm, X 와 같이 움직이는 **주황 Y 빔**(양쪽 트랙 위 트럭 포함), Y 빔 위를 움직이며 로봇을 싣는 **파란 Y 캐리지**. 전부 시각 부품(충돌 없음) |
 
-실습1 종료 때 Ctrl-C 가 exit 1 로 끝났다("rclpy publisher context invalid", 마클2 관측). rclpy 가 기본으로 다는 SIGINT 처리기가 우리 루프보다 먼저 컨텍스트를 닫아, 다음 발행에서 예외가 난 것으로 본다(판단). 이제 `rclpy.init(signal_handler_options=SignalHandlerOptions.NO)` 로 우리 처리기만 쓴다(`rclpy init=no_signal_handlers` 줄, 0.5단계 스크립트도 같음). 실습3·4·5 모두 `exit=0` 이었다.
+실습1 종료 때 Ctrl-C 가 exit 1 로 끝났다("rclpy publisher context invalid", master02 관측). rclpy 가 기본으로 다는 SIGINT 처리기가 우리 루프보다 먼저 컨텍스트를 닫아, 다음 발행에서 예외가 난 것으로 본다(판단). 이제 `rclpy.init(signal_handler_options=SignalHandlerOptions.NO)` 로 우리 처리기만 쓴다(`rclpy init=no_signal_handlers` 줄, 0.5단계 스크립트도 같음). 실습3·4·5 모두 `exit=0` 이었다.
 
-팔 노드(`--preset demo-ros-refill`)에도 같은 속도·가속을 보냈다(팔 세션, 9/18): 관절 80% 2.094/2.094/2.513/3.142/3.142/3.142 rad/s(joint_3 은 코드 반올림이 2.514), 가속 4/4/4/6/6/6 rad/s², TCP 0.8 m/s·1.0 m/s², 레일 0.8 m/s·1.0 m/s².
+팔 노드(`--preset demo-ros-refill`)에도 같은 속도·가속을 보냈다(9/18): 관절 80% 2.094/2.094/2.513/3.142/3.142/3.142 rad/s(joint_3 은 코드 반올림이 2.514), 가속 4/4/4/6/6/6 rad/s², TCP 0.8 m/s·1.0 m/s², 레일 0.8 m/s·1.0 m/s².
 
 ### 조제실 장면 v2 (`--preset demo-ros-refill-v2`, 재범 9/18)
 
-실제 시나리오에 가깝게 바꾼 장면이다. **치수는 전부 임시값**이고(`p3sim/layout_v2.py` `default_v2()`, 출처 "임시"), 세준 실제 USD 로 옮길 때 바뀐다. 기존 장면·preset(`demo-ros`, `demo-ros-refill`, `selfdemo-refill`)은 그대로이고 `--scene v2`(또는 새 preset)로만 켠다. v2 는 팔 노드가 구동한다(스테이지 selfdemo 보충 없음). 실습6(스테이지 단독)부터 실습8(오케스트레이터 + 웹)까지 돌았다([실습별 확인](#실습별-확인-simu-레인-요지)).
+실제 시나리오에 가깝게 바꾼 장면이다. **치수는 전부 임시값**이고(`p3sim/layout_v2.py` `default_v2()`, 출처 "임시"), 세준 실제 USD 로 옮길 때 바뀐다. 기존 장면·preset(`demo-ros`, `demo-ros-refill`, `selfdemo-refill`)은 그대로이고 `--scene v2`(또는 새 preset)로만 켠다. v2 는 팔 노드가 구동한다(스테이지 selfdemo 보충 없음). 실습6(스테이지 단독)부터 실습8(오케스트레이터 + 웹)까지 돌았다([실습별 확인](#실습별-확인-스테이지-쪽-요지)).
 
 - **레일 3축**: `rail_x` ±1.40, `rail_y` −0.10..0.33, **`rail_z` 0..1.10**(`--rail-z-limits`, 녹색 승강판. 팔 IK 가 위 선반 윗단 위 접근을 `rail_z` 0.40 에서만 풀어, 한계에 붙은 목표가 덜 가는 9/17 전례를 피해 0.20 m 여유를 둠). 베이스 = (`rail_x`, 0.30 + `rail_y`, 0.25 + `rail_z`)(v2 받침 0.25, 9/18 실습7-a 뒤). `/m0609/rail/*` 이름이 [`rail_x`, `rail_y`, `rail_z`] 가 된다(v1 장면에 `rail_z` 를 보내면 그 메시지는 통째로 버려진다).
 - **선반 4개**(앞면 y 0.75, 깊이 0.32, 칸 0.30×0.30, 2열×2단): 바닥 `floor_left`(x −1.30..−0.70)·`floor_right`(x −0.60..0.00), 그 위에 `upper_left`·`upper_right`(바닥 z 1.15). 바닥 선반 첫 판(받침)은 z 0.55 — 약통 중심 z 0.61/0.91/1.24/1.54(9/18 재범 결정 a_plinth055, 아래). 위 선반 윗단만 위가 열려 있다(`access: top`), 나머지는 앞 접근(`front`).
 - **약통 2종, 칸마다 하나(16개)**: 바닥 선반 = `cylinder`(지름 0.07, 높이 0.12, 품목 `drug-amox`), 위 선반 = `module`(x 0.06 × y 0.10 × z 0.14 세움, 품목 `drug-ibu`). 배정은 임시.
 - **원형 수납통(round)**: 조제기 앞 받침판 위, 중심 (0.90, 0.56), 안지름 0.12(9/18 실습7-a5 뒤 0.10 에서 넓힘: 원통 0.07 이 놓기 1.3 s 전부터 벽에 닿았다, 팔 동의 — 한쪽 틈 1.5 → 2.5 cm, 레일 자세 불변. #198, 실습8 에서 이 값으로 돎), 안쪽 바닥 z 0.86, 테두리 z 0.98. 원통을 위에서 넣는다.
 - **모듈 구멍(module)**: 조제기 앞면(y 0.70)에 입구 중심 (1.15, 0.70, 1.02), 열림 x 0.08 × z 0.16, 깊이 0.15, 넣는 방향 +y. 조제기 몸체를 구멍 둘레로 나눈 상자들(`DispenserFront*`)로 만든다.
-- **팔 접근(팔 세션 9/18)**: 네 단 모두 **앞 접근**(공구 +y, 손가락 x 로 닫힘)으로 통일, 위 접근은 쓰지 않는다. 위에서 잡은 모듈은 닫힌 손가락 폭 ±0.053 이 구멍 ±0.04 보다 넓어 +y 로 넣을 수 없어서다. 원통은 윗면 3 cm 아래를, 모듈은 뒤쪽 절반(중심 3 cm 뒤)을 잡는다. `access` 필드는 칸이 위로 열려 있는지를 알릴 뿐이다.
+- **팔 접근(9/18 팔 노드와 맞춤)**: 네 단 모두 **앞 접근**(공구 +y, 손가락 x 로 닫힘)으로 통일, 위 접근은 쓰지 않는다. 위에서 잡은 모듈은 닫힌 손가락 폭 ±0.053 이 구멍 ±0.04 보다 넓어 +y 로 넣을 수 없어서다. 원통은 윗면 3 cm 아래를, 모듈은 뒤쪽 절반(중심 3 cm 뒤)을 잡는다. `access` 필드는 칸이 위로 열려 있는지를 알릴 뿐이다.
 - **판정**: 닫기 명령 틱에 TCP–약통 중심이 `--hold-distance`(0.08) 안인 가장 가까운 약통을 붙인다. 열 때 약통 중심이 수납통 안쪽 원기둥 안이면 `target=round`, 앞면을 넘어(절반 넘게) 구멍 단면 안이면 `module`, 아니면 `none`(`refill_ros released cell=… type=… target=…`). 놓고 `--respawn-delay-s`(2.0 sim s) 뒤 원래 칸으로 돌아간다 — 5분 연속 보충이 끊기지 않는다.
-- **재고 토픽** `/m0609/shelf/inventory`(std_msgs/String JSON, reliable + transient local, depth 1): 기동·집힘·놓기·재배치 때 전체를 낸다. `items`(item_id → type), `rail`(이름·한계·베이스 원점), 칸마다 `cell`·`canister_id`·`item`·`type`·`access`·`present`·`pose.xyz`(약통 중심)·`size`, `targets`(round·module), `obstacles`(월드 축 정렬 `name`·`center`·`size` — 팔 #168 clearance 모델과 같은 꼴), `last_release`. 계약 v1 밖(팔 세션과 맞춘 제안).
+- **재고 토픽** `/m0609/shelf/inventory`(std_msgs/String JSON, reliable + transient local, depth 1): 기동·집힘·놓기·재배치 때 전체를 낸다. `items`(item_id → type), `rail`(이름·한계·베이스 원점), 칸마다 `cell`·`canister_id`·`item`·`type`·`access`·`present`·`pose.xyz`(약통 중심)·`size`, `targets`(round·module), `obstacles`(월드 축 정렬 `name`·`center`·`size` — 팔 #168 clearance 모델과 같은 꼴), `last_release`. 계약 v1 밖(팔 노드와 맞춘 제안).
 - Isaac 없이 같은 JSON: `python3 sim/standalone/pharmacy_layout_json.py --scene v2`.
 - 실습7-a(9/18, main `e558ee2` + 팔 v2, goal 6/6) 뒤 고친 것(#180, 실습7-a2 부터 "레일이 밀려" 0):
   - 레일이 밀림: 모듈 넣기에서 레일이 x 1.2000(한계)·z 0.4787(목표 0.576)로 튀었다가 돌아왔다(관측). 레일 드라이브(1e5/1e4/5e4)가 팔(1e8)보다 약하다고 보고(판단) v2 preset 만 (1e7, 1e5, 1e8)로 올렸다. 2b846f2 의 스테이지 기본과 같은 값이고, G-1 Isaac 비교는 없었다(우리 선택값). v1 preset 은 검증값 그대로다.
   - 한계 여유: 넣기 목표가 x 1.150(상한 1.20)·z 0.576(상한 0.60)이었다. v2 기본을 `rail_x` ±1.40(`--rail-x-stroke` 2.8, v2 에서만)으로 넓혔다. 칸·수납 좌표는 그대로다.
-  - 베이스 높이: 재범 "집을 때 로봇 베이스가 약통 높이 근처·홈 자세보다 낮게, 최단 거리"(원문은 실습7-a 재관찰). 받침 0.60 으로는 베이스가 바닥 칸 약통(z 0.36)보다 낮아질 수 없어, v2 만 받침 0.25(`--carriage-height`, v2 에서만)와 `rail_z` 0..1.10(베이스 z 0.25..1.35)로 바꿨다(작전 승인, 임시값). 재고 JSON `rail.origin` z 0.25. 레일 높이 선택은 팔 계획이 한다.
+  - 베이스 높이: 재범 "집을 때 로봇 베이스가 약통 높이 근처·홈 자세보다 낮게, 최단 거리"(원문은 실습7-a 재관찰). 받침 0.60 으로는 베이스가 바닥 칸 약통(z 0.36)보다 낮아질 수 없어, v2 만 받침 0.25(`--carriage-height`, v2 에서만)와 `rail_z` 0..1.10(베이스 z 0.25..1.35)로 바꿨다(임시값). 재고 JSON `rail.origin` z 0.25. 레일 높이 선택은 팔 계획이 한다.
   - 로봇이 제 레일을 뚫고 지나감: 레일 캐리지 부품은 충돌이 없는 시각 부품이고, 로봇과 레일이 한 articulation 이라 self-collision 도 꺼져 있다. 그래서 물리로 막지 않고, 접촉 보고로도 안 보인다(코드 확인). 조치: (1) 재고 JSON `rail.parts` 에 레일 부품 상자(레일 0 일 때 월드 bbox, 옮기는 축 `moves`, `collision`)를 넣어 팔 계획이 피한다. (2) 스테이지가 12 업데이트마다 PhysX 겹침 질의로 레일 부품 상자와 로봇 충돌체의 겹침을 찍는다(`rail_overlap part=… robot=… rail=[x, y, z]`, 쌍마다 2 s, `--rail-overlap-every`). 물리 충돌은 켜지 않았다 — 켜면 팔이 레일에 걸려 멈출 수 있어 팔과 맞춘 뒤에 한다.
   - 정적 X 트랙(`RailXLeft`·`RailXRight`)도 `obstacles` 에 넣었다.
 - 바닥 선반 받침 0.30 → 0.55(9/18 재범 결정, #188, 실습7-a4 16칸 계획 16/16): 팔 계획기 탐색(여유 1 cm, 레일 한계 5 cm, bbox 보수적)에서 바닥 선반 아랫단 4칸(약통 z 0.36)은 앞 접근 자세가 전수에서도 없었다(link_2 가 선반판·옆판·승강판에 걸림). 후보(받침 0.50·0.55, 칸 높이 0.36, 승강판 0.20, 조합) 중 받침을 올린 두 안만 16/16 이었고, 0.55 는 모든 칸이 레일 한계에서 0.10 m 넘게 떨어진다(`rail_z` 최대 0.99). 위 선반도 0.25 올라간다(바닥 z 1.15). 수납·레일·v1 은 그대로다. 선반이 떠 있거나 틈이 없는지(옆판·뒤판이 바닥부터, 위아래 선반 판·테두리가 맞닿음) 테스트로 묶었다.
-- 실습7-a2(9/18, main `1828bfe`, goal 4/4, 레일 밀림 0) 뒤 고친 것(#183, 7-a3 부터 기둥이 있다. 떠 보이지 않는지는 재범 화면 확인 대기): 재범 "M0609가 공중부양을 하잖아....". 받침(높이 0.16)은 x·y 만 따라가고 rail_z 를 따라가는 것은 승강판(0.04)뿐이라, 팔이 쓴 rail_z 0.44-0.95 에서 로봇과 판이 받침 위 0.4-0.9 m 허공에 떠 보였다(마클2 수치). 승강 가이드 대신 **승강 기둥**(`LiftColumn`, 0.16×0.16, 길이 = `rail_z` 상한 + 0.02)을 승강판 밑에 붙였다. 판과 함께 오르내리며 어느 `rail_z` 에서도 받침 윗면부터 판 아랫면까지 빈틈이 없다(테스트: z 0·0.55·1.10). 낮은 `rail_z` 에서는 나머지가 받침 안과 바닥 아래로 들어간다. 재고 JSON `rail.parts` 에 `LiftColumn`(moves x·y·z)이 들어가고 `LiftGuide` 는 빠졌다.
+- 실습7-a2(9/18, main `1828bfe`, goal 4/4, 레일 밀림 0) 뒤 고친 것(#183, 7-a3 부터 기둥이 있다. 떠 보이지 않는지는 재범 화면 확인 대기): 재범 "M0609가 공중부양을 하잖아....". 받침(높이 0.16)은 x·y 만 따라가고 rail_z 를 따라가는 것은 승강판(0.04)뿐이라, 팔이 쓴 rail_z 0.44-0.95 에서 로봇과 판이 받침 위 0.4-0.9 m 허공에 떠 보였다(master02 수치). 승강 가이드 대신 **승강 기둥**(`LiftColumn`, 0.16×0.16, 길이 = `rail_z` 상한 + 0.02)을 승강판 밑에 붙였다. 판과 함께 오르내리며 어느 `rail_z` 에서도 받침 윗면부터 판 아랫면까지 빈틈이 없다(테스트: z 0·0.55·1.10). 낮은 `rail_z` 에서는 나머지가 받침 안과 바닥 아래로 들어간다. 재고 JSON `rail.parts` 에 `LiftColumn`(moves x·y·z)이 들어가고 `LiftGuide` 는 빠졌다.
 - 실습6(9/18, main `6f59377`, v2 단독 창 모드) 뒤 고친 것(#175, 실습7-a 부터 들어감. 줄무늬·선반 구분은 재범 화면 확인 대기):
   - 받침대 무지개 줄: 녹색 승강판 윗면과 회색 받침대 윗면이 `rail_z` 0 에서 둘 다 z 0.60 인 겹친 면(z-fighting)으로 봤다(판단). v2 에서만 받침대를 판 두께 0.04 만큼 짧게 했다.
-  - 링크 visuals 경고: 9/17-9/18 Kit 로그를 모으니 실행마다 인스턴스 visuals 하나에 대한 경고 한 쌍이 나오고, 대상이 대개 link_2 이지만 가끔 그리퍼 `right_outer_knuckle` 이었다(같은 코드, 마클2 집계). 너클 메시에는 GeomSubset 이 없다. 그래서 "GeomSubset 메시" 가 아니라 Fabric 의 인스턴스 채우기 경합으로 보고(판단), 로봇 아래 **모든** instanceable `visuals`(팔·그리퍼)를 첫 앱 업데이트 전에 푼다(`link_visuals made non-instanceable count=… parts=…`).
-  - 재범 실습6 화면 답(마클2 전달): 선반 네 개가 "이어진 1개의 직사각형 선반" 으로 보였다. 그래서 선반마다 색을 달리하고(바닥 왼쪽·오른쪽 회색 두 톤, 위 왼쪽·오른쪽 나무색 두 톤), 선반마다 앞면에 어두운 테두리(양옆 기둥 + 위·아래 가로대, 시각 부품, 충돌·장애물 목록 없음)를 둘렀다. 바닥 선반 윗 가로대와 위 선반 아래 가로대가 z 0.90 에서 만나 경계선이 된다. 칸 좌표·장애물은 그대로다(`pharmacy_layout_json.py` 출력이 main `6f59377` 과 바이트 단위로 같음, 팔 teach 불변). 약통 색은 정상이었고(원통 노랑, 모듈 보라), 회색 캡처는 캡처 방식 탓이었다(마클2).
-  - `omni.hydra … MF0609_2_1/Scene/mesh update topology/point without updating normal, fallback to smooth normal`: 인스턴스를 푼 뒤 한 번 나온다. 메시에 법선은 저작돼 있다(마클2 자산 읽기). 모양은 같고 음영만 달라질 수 있는 알림으로 본다(판단, 조치 없음).
+  - 링크 visuals 경고: 9/17-9/18 Kit 로그를 모으니 실행마다 인스턴스 visuals 하나에 대한 경고 한 쌍이 나오고, 대상이 대개 link_2 이지만 가끔 그리퍼 `right_outer_knuckle` 이었다(같은 코드, master02 로그 집계). 너클 메시에는 GeomSubset 이 없다. 그래서 "GeomSubset 메시" 가 아니라 Fabric 의 인스턴스 채우기 경합으로 보고(판단), 로봇 아래 **모든** instanceable `visuals`(팔·그리퍼)를 첫 앱 업데이트 전에 푼다(`link_visuals made non-instanceable count=… parts=…`).
+  - 재범 실습6 화면 답: 선반 네 개가 "이어진 1개의 직사각형 선반" 으로 보였다. 그래서 선반마다 색을 달리하고(바닥 왼쪽·오른쪽 회색 두 톤, 위 왼쪽·오른쪽 나무색 두 톤), 선반마다 앞면에 어두운 테두리(양옆 기둥 + 위·아래 가로대, 시각 부품, 충돌·장애물 목록 없음)를 둘렀다. 바닥 선반 윗 가로대와 위 선반 아래 가로대가 z 0.90 에서 만나 경계선이 된다. 칸 좌표·장애물은 그대로다(`pharmacy_layout_json.py` 출력이 main `6f59377` 과 바이트 단위로 같음, 팔 teach 불변). 약통 색은 정상이었고(원통 노랑, 모듈 보라), 회색 캡처는 캡처 방식 탓이었다(master02).
+  - `omni.hydra … MF0609_2_1/Scene/mesh update topology/point without updating normal, fallback to smooth normal`: 인스턴스를 푼 뒤 한 번 나온다. 메시에 법선은 저작돼 있다(master02 자산 읽기). 모양은 같고 음영만 달라질 수 있는 알림으로 본다(판단, 조치 없음).
 
 ### 시연용 카메라 (`--view`)
 
@@ -1024,24 +1091,24 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 
 실습3 = 9/18 master02 창 모드, sim `7cd4b90`(main `eda7cb4` 와 실행 코드 같음). A = `--preset selfdemo-refill` 4바퀴, B = `--preset demo-ros-refill` + 팔 노드. 확인된 것: 속도(한 바퀴 64 s → 28 s, 재범 "괜찮다"), 레일 모양(재범 "괜찮다"), Ctrl-C exit 0, B 에서 팔 노드가 `/m0609/refill` 보충 성공. 새 문제 셋과 대응이다(#162. 실습4 에서 조제기 touch 0·보충 3/3, P6 은 #167·#175 뒤 실습6 에서 해소).
 
-| | 관측(마클2) | 원인(판단 표시) | 한 것 |
+| | 관측(master02) | 원인(판단 표시) | 한 것 |
 | --- | --- | --- | --- |
 | P6 로봇 중간이 잘림 | Kit(omni.fabric) 경고 `getAttributeCount/getTypes called on non-existent path …/link_2/visuals/MF0609_2_1/Scene`(9/17 부터). 자산 읽기: `link_2/visuals` 는 instanceable 이고 `MF0609_2_1/Scene/mesh` 는 **있다**. 링크 메시 중 유일하게 GeomSubset 이 둘(재질 둘)이다 | Fabric 이 instance proxy 아래 GeomSubset 메시를 못 찾아 link_2 가운데가 안 그려진다(판단) | 기동 때 링크의 `visuals` 가 instanceable 이고 GeomSubset 메시를 품으면 **우리 스테이지 레이어에서만** non-instanceable 로 바꾼다(`link_visuals link_2/visuals made non-instanceable …`). 자산 파일은 안 건드린다. 시각 gprim 이 아예 없는 링크는 다음 링크 원점까지 회색 원통을 붙인다(`link_visuals gprims=…`). usd-core 로 작은 가짜 장면에서 동작 확인(Isaac 아님) |
-| P7 기둥에 밀림 | 접촉 기록: 선반판·선반 옆판 쌍은 전부 impulse 0, 접촉점이 면보다 약 0.1 m 앞. **impulse 가 난 쌍**: A 에서 `link_4`↔`DispenserBody` 최대 540.6, `link_5`↔`DispenserBody` 최대 431.3(at y 0.69-0.70 = 조제기 앞면, z 1.23-1.35, 매 바퀴 `above_inlet`·`insert`), B 에서 `link_4`↔`DispenserBody` 10.0 | "기둥" = **조제기 몸체 앞면**(키 1.6 m 캐비닛)으로 본다(판단). 투입구가 앞면에 붙어 있어(중심 y 0.65, 앞면 0.70) 손목(link_4·5)이 앞면을 친다. 선반 쪽은 contact offset 안의 근접 보고(충돌 아님)로 본다 | 투입구를 앞면에서 `--inlet-gap` 0.07 m 띄웠다(중심 y 0.65 → 0.58, 받침판은 앞면까지). 투입구 앞 베이스 거리 0.40 → 0.33 m 로 레일 주차는 그대로(`rail_y` −0.05). 접촉 줄에 `touch\|near`(impulse>0 또는 sep≤1 mm 면 touch)와 `sep=`, 기동 때 충돌체 contactOffset·restOffset 분포(자산에는 authored 값 없음 — 마클2) |
+| P7 기둥에 밀림 | 접촉 기록: 선반판·선반 옆판 쌍은 전부 impulse 0, 접촉점이 면보다 약 0.1 m 앞. **impulse 가 난 쌍**: A 에서 `link_4`↔`DispenserBody` 최대 540.6, `link_5`↔`DispenserBody` 최대 431.3(at y 0.69-0.70 = 조제기 앞면, z 1.23-1.35, 매 바퀴 `above_inlet`·`insert`), B 에서 `link_4`↔`DispenserBody` 10.0 | "기둥" = **조제기 몸체 앞면**(키 1.6 m 캐비닛)으로 본다(판단). 투입구가 앞면에 붙어 있어(중심 y 0.65, 앞면 0.70) 손목(link_4·5)이 앞면을 친다. 선반 쪽은 contact offset 안의 근접 보고(충돌 아님)로 본다 | 투입구를 앞면에서 `--inlet-gap` 0.07 m 띄웠다(중심 y 0.65 → 0.58, 받침판은 앞면까지). 투입구 앞 베이스 거리 0.40 → 0.33 m 로 레일 주차는 그대로(`rail_y` −0.05). 접촉 줄에 `touch\|near`(impulse>0 또는 sep≤1 mm 면 touch)와 `sep=`, 기동 때 충돌체 contactOffset·restOffset 분포(자산에는 authored 값 없음 — master02) |
 | TIMEOUT(`above_inlet`, 매 바퀴) | error 0.034-0.035 m(허용 0.03), 끝 자세가 매 바퀴 같고 `joint_3` 0.115-0.117 rad(팔이 거의 펴짐), TCP 가 목표보다 y 3 cm 짧다 | 도달 한계: 베이스에서 0.40 m 앞·0.5 m 위는 팔을 다 펴도 약 3 cm 모자란다(판단). 80% 속도와는 무관하게 끝 자세가 같다 | 위 P7 과 같은 수정으로 수평 거리 0.40 → 0.33 m. 허용오차는 그대로 |
 
-선반 쪽 teach 는 그대로다. 투입구 쪽 직교 목표는 위 표(ROS 구동 절)가 새 값이고, 팔 세션에 같은 값을 보냈다.
+선반 쪽 teach 는 그대로다. 투입구 쪽 직교 목표는 위 표(ROS 구동 절)가 새 값이고, 팔 노드 쪽에 같은 값을 보냈다.
 
 ### ROS 로 레일+M0609 구동 (`--preset demo-ros-refill`)
 
-재범 결정(9/18): 9/21 시연의 보충 장면은 오케스트레이터 `/m0609/refill` 이 레일 위 M0609 를 구동한다. 레일은 `/m0609/refill` 안에 숨기고 계약 v1 은 바꾸지 않는다. 팔 노드(`src/` manipulation, 팔 세션)가 아래 토픽으로 명령하고, 스테이지는 명령을 따르며 잡힘만 판정한다. 9/18 팔 세션과 맞춘 내용이다. 실습3-B·4·5 에서 보충 2/2·3/3·2/2 로 돌았다. 장면 v2 도 같은 토픽에 `rail_z` 와 재고 토픽이 더해진 꼴이다([장면 v2](#조제실-장면-v2---preset-demo-ros-refill-v2-재범-918)).
+재범 결정(9/18): 9/21 시연의 보충 장면은 오케스트레이터 `/m0609/refill` 이 레일 위 M0609 를 구동한다. 레일은 `/m0609/refill` 안에 숨기고 계약 v1 은 바꾸지 않는다. 팔 노드(`src/` manipulation)가 아래 토픽으로 명령하고, 스테이지는 명령을 따르며 잡힘만 판정한다. 9/18 팔 노드 쪽과 맞춘 내용이다. 실습3-B·4·5 에서 보충 2/2·3/3·2/2 로 돌았다. 장면 v2 도 같은 토픽에 `rail_z` 와 재고 토픽이 더해진 꼴이다([장면 v2](#조제실-장면-v2---preset-demo-ros-refill-v2-재범-918)).
 
 | 토픽 | 방향 | 타입 | QoS | 내용 |
 | --- | --- | --- | --- | --- |
 | `/m0609/joint_states` | Isaac → | `sensor_msgs/JointState` | best effort, volatile, depth 5 | 30 Hz(sim 기준 스케줄). `name` = `joint_1`..`joint_6` **팔 6개만**(그리퍼·레일 없음), `position` rad, `velocity` rad/s, `header.stamp` = sim 시간 |
 | `/m0609/rail/joint_states` | Isaac → | `JointState` | 같음 | 30 Hz. `name` = `rail_x`, `rail_y`, `position` m(관절 0 = 레일 원점, 월드 (0, 0.30, 0)), `velocity` m/s. **계약 v1 밖** |
 | `/m0609/arm/joint_command` | → Isaac | `JointState` | reliable, volatile, depth 10 | `name`·`position` 짝(순서 무관, 일부만 가능). 모르는 이름·길이 불일치면 통째로 버리고 `joint_command dropped reason=…`. 드라이브 목표로 **바로** 들어간다(보간 없음, 팔 드라이브 1e8/1e4/1e8) — 궤적 점을 촘촘히 보낸다 |
-| `/m0609/rail/joint_command` | → Isaac | `JointState` | 같음 | `rail_x`·`rail_y`(하나만도 됨), m. 드라이브 목표 직행. 한계 `rail_x` ±1.20, `rail_y` −0.10..+0.33(USD 관절 한계). 팔 노드가 0.2 m/s·20 Hz(점 간격 1 cm)로 보간한다(팔 세션 답). **계약 v1 밖** |
+| `/m0609/rail/joint_command` | → Isaac | `JointState` | 같음 | `rail_x`·`rail_y`(하나만도 됨), m. 드라이브 목표 직행. 한계 `rail_x` ±1.20, `rail_y` −0.10..+0.33(USD 관절 한계). 팔 노드가 0.2 m/s·20 Hz(점 간격 1 cm)로 보간한다(팔 노드 쪽 답). **계약 v1 밖** |
 | `/m0609/gripper/command` | → Isaac | `std_msgs/Bool` | reliable, depth 10 | true = 닫기(`finger_joint` 목표 0.8 rad), false = 열기(0.0) |
 | `/m0609/gripper/holding` | Isaac → | `Bool` | reliable, volatile, depth 1 | 30 Hz(joint_states 와 같은 틱). 아래 잡힘 판정 |
 
@@ -1049,7 +1116,7 @@ ros2 action send_goal --feedback /m0609/refill rokey_p3_interfaces/action/Refill
 
 잡힘·들어감(스테이지 판정, 물리 파지 아님):
 - **잡힘**: 닫기 명령이 들어온 틱에 TCP(`link_6` 원점 + `link_6` z 방향 0.19671 m)와 선반 캐니스터 중심의 거리가 `--hold-distance`(0.08 m) 이하면 캐니스터를 `link_6` 에 붙인다(매 스텝 텔레포트로 따라감). 붙어 있는 동안 `holding=true`. 멀면 안 붙고 `refill_ros grasp miss distance=…`.
-- **들어감**: 열기 순간 캐니스터 중심이 투입구 a·b 내부 공간(바깥 0.10×0.10×0.12, 벽 0.01, 바닥 위)에 있으면 `refill_ros released inlet=a|b`, 아니면 `inlet=none`. 토픽은 없다 — 팔이 holding 과 자세로 REFILL_DONE 을 판단한다(팔 세션 답).
+- **들어감**: 열기 순간 캐니스터 중심이 투입구 a·b 내부 공간(바깥 0.10×0.10×0.12, 벽 0.01, 바닥 위)에 있으면 `refill_ros released inlet=a|b`, 아니면 `inlet=none`. 토픽은 없다 — 팔이 holding 과 자세로 REFILL_DONE 을 판단한다(팔 노드 쪽 답).
 - **되돌림**: 열고 `--respawn-delay-s`(2.0 sim s) 뒤 캐니스터를 선반 칸으로 순간이동(`refill_ros respawn …`). 선반 캐니스터는 1개(`--pick-cell` 2 4)이고 a·b 둘 다 이것으로 보충한다.
 - `/isaac/sim/reset` 때 붙은 것 해제, 팔 홈, 레일 (0, 0), 캐니스터 제자리(계약 6절 2).
 - 줄: `refill_ros on canister=… home=… grip_link=… tcp_offset=… hold_distance=… respawn_delay_s=…`, `refill_ros grasp attached|miss …`, `refill_ros released inlet=… respawn_in_s=…`, `refill_ros respawn …`.
@@ -1072,7 +1139,7 @@ teach(직교 목표, 코드 계산값 — `plan_rail_refill` 과 인자 기본�
 | `rail_home` | (0.00, 0.00) | — | — | 열림 |
 
 - selfdemo 허용오차: 레일 0.01 m, 잡기·넣기 TCP 0.01 m, 지나가는 자세 0.03 m.
-관절값(실측, **투입구 쪽 행은 9/18 실습3 뒤 투입구를 옮겨 더 이상 맞지 않는다** — 선반 쪽 행만 유효): 마클2 master02 9/18 10:05 창 모드, sim `174bb6a` `--preset demo-ros`(selfdemo 보충, 레일 드라이브 1e5/1e4/5e4), 로그 `master02:~/markle_tmp/demo18_stage.log` → `teach_raw_174bb6a.txt`. 각 단계 reached 줄의 `rail=`·`arm=`(joint_1..6 rad). cycle 1 = a, cycle 2 = b, 둘 다 TIMEOUT 0·`canister_in_inlet=True`.
+관절값(실측, **투입구 쪽 행은 9/18 실습3 뒤 투입구를 옮겨 더 이상 맞지 않는다** — 선반 쪽 행만 유효): master02 9/18 10:05 창 모드, sim `174bb6a` `--preset demo-ros`(selfdemo 보충, 레일 드라이브 1e5/1e4/5e4), 로그 `master02:~/markle_tmp/demo18_stage.log` → `teach_raw_174bb6a.txt`. 각 단계 reached 줄의 `rail=`·`arm=`(joint_1..6 rad). cycle 1 = a, cycle 2 = b, 둘 다 TIMEOUT 0·`canister_in_inlet=True`.
 
 | 단계 | 레일 실측 | joint_1..6 | 그리퍼 |
 | --- | --- | --- | --- |
@@ -1130,7 +1197,7 @@ python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrato
 - **손 카메라·TF**(`--no-hand-camera` 로 끔): `tool0` 아래 USD 카메라(`--camera-offset` 0.06 0 0, `--camera-focal-mm` 18, `--camera-resolution` 640×480)와 OmniGraph 한 개. 노드는 5.1.0 기본 노드 그대로: `IsaacCreateRenderProduct` → `ROS2CameraHelper`(rgb)·`ROS2CameraInfoHelper`, `ROS2PublishTransformTree` 둘.
   - 토픽 `/amr_1/hand_camera/image_raw`·`camera_info`, 프레임 `amr_1/hand_camera_optical`(REP 103, 카메라 prim 아래 x 축 180° 회전한 자식), QoS best effort depth 2, `frameSkipCount` 로 렌더 60 Hz 에서 10 Hz(계약 "10 Hz 이하"). 해상도는 QR 판독 거리 실측 전이라 임시값이다. 9/17 `7ae2879` 창 모드에서 1280×720 은 2.855 Hz 였다(기본을 640×480 으로 내림, 미실행).
   - `/tf`: 부모 `amr_1/base_link`, 자식 UR5 링크 6개·찾은 끝 prim(`amr_1/flange` 등)·`amr_1/hand_camera_optical`. `/tf_static`: `amr_1/deck_slot_1` 부터 `amr_1/deck_slot_5`. 프레임 이름은 prim 의 `isaac:nameOverride` 속성으로 붙인다(5.1.0 `PoseTree.h`). `map`·`odom` 은 내지 않는다(계약 3절).
-  - 계약과 다른 점: TF 끝 프레임은 찾은 USD prim 이름이다(5.1 `ur5.usd` 면 `amr_1/flange`). 계약 3절의 로봇 링크 이름과 맞추는 일은 이 받침대 단계에서 하지 않는다 — 세준 씬의 UR5 가 기준이 된다(작전 세션 결정).
+  - 계약과 다른 점: TF 끝 프레임은 찾은 USD prim 이름이다(5.1 `ur5.usd` 면 `amr_1/flange`). 계약 3절의 로봇 링크 이름과 맞추는 일은 이 받침대 단계에서 하지 않는다 — 세준 씬의 UR5 가 기준이 된다.
   - 계약과 다른 점: 계약은 `amr_1/base_link` 의 부모 `amr_1/odom` 을 base_driver 가 낸다. 이 스테이지에는 AMR 이 없어 `amr_1/base_link` 가 트리 뿌리로 남는다. 받침대 UR5 의 `base_link` 가 곧 `amr_1/base_link` 다.
   - 카메라·TF 준비가 실패하면(예: UR5 링크가 instance proxy 라 자식·속성을 못 붙임) `ur5 camera_and_tf disabled reason=…` 을 찍고 UR5 는 계속 돈다. UR5 자산을 못 받으면(자산 서버 시한 기본 10 s 뒤 오류, 또는 참조에 `base_link`·`tool0` 없음) `ur5 disabled reason=…` 을 찍고 UR5 없이 계속한다. 종료 줄에 `render_products=` 와 `ur5=on|off`.
   - 줄: `step=ur5_camera_and_tf ok`, `ur5 sensors camera=… resolution=… rate=10.0Hz(skip 5) topics=… frame=… tf_parent=… tf_dynamic=8 tf_static=5`.
@@ -1145,7 +1212,8 @@ python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrato
 | `demo-ros-refill` | `--mode ros --ros-pick-stand-in-s 5`, `--ros-refill-selfdemo` **끔**, `--rail-drive 1e5 1e4 5e4` | 오케스트레이터 `/m0609/refill`(팔 노드)이 레일+M0609 를 토픽으로 구동하는 시연. 아래 [ROS 로 레일+M0609 구동](#ros-로-레일m0609-구동---preset-demo-ros-refill) |
 | `selfdemo-refill` | `--mode selfdemo --loop 0 --refill-loop 0`, `--rail-drive 1e5 1e4 5e4` | ROS 없이 배출·벨트·보충 반복 무한 |
 | `demo-ros-refill-v2` | `--mode ros --ros-pick-stand-in-s 5 --scene v2 --view overview`, `--rail-drive 1e7 1e5 1e8`, v2 파생 `--rail-x-stroke 2.8 --carriage-height 0.25` | 장면 v2 시연(9/18 실습6-8). 팔 노드가 구동. 아래 [장면 v2](#조제실-장면-v2---preset-demo-ros-refill-v2-재범-918) |
-| `hospital-v2` | `demo-ros-refill-v2` 전부 + `--pharmacy-origin 0.25 10.5285421018 0 0`, `--base-deactivate`(50)·`--base-rigid-off`(22) 목록. `--base-usd` 는 따로 준다 | 세준 병원 씬 위 장면 v2(재범 결정 9/18). 위 [병원 씬 위에 조제실 얹기](#병원-씬-위에-조제실-얹기-이식-준비-isaac-미실행) |
+| `hospital-v2` | `demo-ros-refill-v2` 전부 + `--pharmacy-origin 0.25 10.5285421018 0 0`, `--base-deactivate`(지금 코드 47)·`--base-rigid-off`(지금 코드 19) 목록. `--base-usd` 는 따로 준다 | 세준 병원 씬 위 장면 v2(재범 결정 9/18). 위 [병원 씬 위에 조제실 얹기](#병원-씬-위에-조제실-얹기-이식-준비-isaac-미실행) |
+| `hospital` | 위 [현행 절](#지금-무엇이-현행인가-v110-병원-한-바퀴)의 표. 그 밖의 preset 은 [preset 과 기본값](#preset-과-기본값) 표 | 병원 한 바퀴(현행). `P3_WORLD=hospital tools/demo_v2.sh up` 이 띄운다 |
 
 기하 값(선반·투입구 standoff, 운반 높이, `rail_y` 한계)은 9/17 master02 에서 보충 3/3 을 확인한 `f796210` 의 기본값 그대로다. v1 preset 의 `--rail-drive` 는 `f796210` 값으로 고정했다. `2b846f2` 의 더 강한 값은 v1 에서 비교(G-1)가 돌지 않았다. v2 preset 은 그 강한 값을 쓰고 실습7-a2 부터 레일 밀림이 0 이다. 자산 경로·주문 풀·도메인은 현장 값이라 preset 에 넣지 않는다.
 
@@ -1169,7 +1237,7 @@ python3 sim/standalone/make_qr_textures.py --order-pool src/rokey_p3_orchestrato
 grep -m1 'preset=' /tmp/p3-demo-ros.log
 ```
 
-### master02 절차 (마클2)
+### master02 절차 (0.7단계)
 
 0.5단계 절차 0 의 `P3_REPO`·`M0609`·`P3_ISAAC_ENV` 를 그대로 쓴다. **도메인만 이 기계 값인 `export P3_DOMAIN=118` 로 바꾼다**(결정 33: master01=117, master02=118).
 
@@ -1244,9 +1312,13 @@ Isaac 프로세스에 domain·RMW·DDS 파일 경로를 전달하고 실제 읽�
 `sim/outputs/`는 추적하지 않는 로컬 산출물 자리다.
 공유할 실측은 [evidence](../evidence/README.md)의 원본 보존·manifest·리뷰 흐름을 따른다.
 
-공식 자료 확인일: **2026-09-15**(씬 로드), **2026-09-17**(0단계 `/clock`). 마스터에서의 실행 검증은 아직 없다.
+공식 자료 확인일: **2026-09-15**(씬 로드), **2026-09-17**(0단계 `/clock`). 0단계 `/clock` 은 9/17 master02 에서 돌았다([단계 요약](#단계-요약)). 씬 로드 smoke(`tests/test_stage_loads.py`)의 현장 실행 기록은 evidence·docs 에서 찾지 못했다.
 
 ## AMR 합본 (`--amr-combined`) — 오늘 회차로 알게 된 것
+
+> **상태: 지난 기록 (2026-09-21 기준).** 지금은 [현행 절](#지금-무엇이-현행인가-v110-병원-한-바퀴)을 따른다.
+
+합본 구성은 지금 병원 한 바퀴에서도 쓴다. 손목 그리퍼는 [amr_gripper](assets/amr_gripper/README.md)다. 아래의 "오늘" 은 9/21 이다.
 
 "AMR 합본" 은 공식 `ridgeback_ur5.usd`(Ridgeback + UR5 한 몸)를 쓰는 구성이다. 상자 베이스 + 받침대 UR5
 구성과 대비되는 말이다(재범 9/21: 상자로 한 시험은 뜻이 없다).
@@ -1318,7 +1390,7 @@ amr base_pose pos=(4.6, 0.55, 0.0562) expected_z_at_least=0.03 ← 결과
 그러면 팔 밑동의 **월드 자리가 옮기기 전과 같아져** 도달·자세 계산이 전부 그대로 살아 있다 —
 `load` 는 (3.40, 0.95) → (3.75, 0.95), 침상 정차는 보관함 x + 0.35.
 
-받침이 하는 일은 dz 를 줄이는 것이다. 비전 검증(9/21): 벨트 `sin|q3|` 0.967 → 0.999·뻗은비율 86 → 78 %,
+받침이 하는 일은 dz 를 줄이는 것이다. 9/21 검증: 벨트 `sin|q3|` 0.967 → 0.999·뻗은비율 86 → 78 %,
 보관함 0.912 → 0.988·92 → 85 %. **판 높이(0.129)와 올림량(0.15)은 다른 값이다** — 자산의 밑동(0.28)이
 몸체 윗면(0.301)보다 0.021 아래라 그만큼 짧다. 같다고 쓰면 판이 밑동을 뚫는다(`riser_height`).
 
@@ -1326,7 +1398,7 @@ amr base_pose pos=(4.6, 0.55, 0.0562) expected_z_at_least=0.03 ← 결과
 sep 0.010 으로 막혔던 그 형상이다. 대신 봉투가 트레이 안에서 미끄러질 수 있고, 그건 돌려 봐야 안다.
 그래서 `in_slot` 이 받는 상자도 벽이 아니라 **자리 간격**(0.18)이 정한다(`layout.TRAY["slot_accept"]`).
 
-**미확인**: 실물 장착 자리와 문 통과 높이(받침이 서면 팔 어깨가 0.519 다). 물리 거동은 맥마클2 회차.
+**미확인**: 실물 장착 자리와 문 통과 높이(받침이 서면 팔 어깨가 0.519 다). 물리 거동은 master02 회차에서 본다.
 
 ### 프레임
 
@@ -1338,4 +1410,5 @@ sep 0.010 으로 막혔던 그 형상이다. 대신 봉투가 트레이 안에�
 
 ## 병원 조제실 자동 인수 검토
 
-[#484/#485 배치·자동 인수 데모](standalone/hospital-workcell.md)는 opt-in 시각 시험이며 ROS/물리 보충 경로와 별개다.
+[병원 조제실 문서](standalone/hospital-workcell.md)는 `--workcell-layout` 입력 준비와 9/22 보충 실습 명령을 다룬다.
+같은 문서의 `hospital_workcell_demo.py`(#484/#485 배치·자동 인수 데모)는 opt-in 시각 시험이며 ROS/물리 보충 경로와 별개다.

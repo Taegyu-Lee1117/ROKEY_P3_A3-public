@@ -1,5 +1,7 @@
 # 보충 실습 결과 대조 도구
 
+> **상태: 지난 기록 (2026-09-22 기준, #489).** 도구 `summarize_workcell_trial.py` 는 main 에 있다. 9/22 원통 3회 실습용이다. 지금 병원 한 바퀴 절차는 [병원 전 구간 런카드](../../docs/runbooks/hospital-full.md)를 따른다.
+
 `summarize_workcell_trial.py`는 이미 수집한 events JSONL, action results JSON, stage 로그를 읽고 새 JSON 보고서를 만든다. ROS나 Isaac을 시작하지 않으며 로봇·좌표·속도·알고리즘을 수정하지 않는다.
 
 ```bash
