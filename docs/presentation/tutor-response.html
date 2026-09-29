@@ -123,7 +123,7 @@ blockquote{margin:0;background:var(--tint);border-radius:8px;padding:6px 10px;fo
     </div><div class="card">
       <div class="ch"><b>인식 결과 활용</b><span class="chip" style="background:#2a7f86">L3 관측</span></div>
       <blockquote>“인식 결과가 로봇 동작에 실제로 반영된다.”</blockquote>
-      <div class="plain">카메라로 읽은 약통 QR이 맞는 약이면 로봇 팔이 약통을 끼우고, 틀리거나 유효기간이 지났으면 거부합니다. 인식 결과가 로봇 동작을 직접 바꿉니다.<div class="dh">자세히</div><ul><li>D455 → 약통 QR → /orchestrator/check_container → 장착 허용이면 놓고, 못 읽음 · 거부면 닫지 않는다</li><li>유효기간 지난 약통은 expired 로 거부(실습41 B)</li><li>봉투 집기 · 인식표 인증은 v0 참값 센서(결정) — 카메라는 v1 옵션</li></ul></div>
+      <div class="plain">카메라로 읽은 약통 QR이 맞는 약이면 로봇 팔이 약통을 끼우고, 틀리거나 유효기간이 지났으면 거부합니다. 인식 결과가 로봇 동작을 직접 바꿉니다.<div class="dh">자세히</div><ul><li>D455 → 약통 QR → /orchestrator/check_container → 장착 허용이면 놓고, 못 읽음 · 거부면 닫지 않는다</li><li>유효기간 지난 약통은 expired 로 거부(실습41 B)</li><li>봉투 집기 · 인식표 인증은 v1.0 판정 구성에서 참값 센서(P3_CAMERA_POUCHES=0)</li></ul></div>
       <div class="key">▸ 약통 QR 판독이 M0609 장착 허용 · 거부를 가른다</div>
       <div class="ev">docs/presentation/qr-reading-rounds.md 2절</div>
       <div class="left">남은 것 · 봉투 집기는 참값(v0)</div>

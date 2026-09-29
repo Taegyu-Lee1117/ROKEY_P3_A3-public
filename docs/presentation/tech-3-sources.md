@@ -1,7 +1,7 @@
 # 슬라이드 3장 근거 — flowchart · 아키텍처 · 기술 스택
 
 > 작성 세션: 발표(LOQ)-P3A3/0923. 슬라이드는 [tech-3.html](tech-3.html)이고, `tutor-deck/build-tech.js` 로 만든다(`node docs/presentation/tutor-deck/build-tech.js docs/presentation`).
-> 기준은 main `3ade960`(9/28)이다. 경로는 저장소 루트 기준이다. 살아 있는 그래프(`ros2 node list`)와의 대조는 미실행이다.
+> 기준은 main `3ade960`(9/28) · v1.0 판정 구성이다. 9/29 main 변경(#784 봉투 · 병상 QR 손 카메라 판독 필수 · #790 도크 = 적재 자리 · #788 감속 0.7 m/s · #789 컨베이어 2배)은 L3 미실행이다(4절). 경로는 저장소 루트 기준이다. 살아 있는 그래프(`ros2 node list`)와의 대조는 미실행이다.
 
 ## 1. 로봇별 제어 flowchart(1쪽)
 
@@ -40,8 +40,8 @@
 
 | 쓰지 않는 말 | 사실 | 근거 |
 | --- | --- | --- |
-| 카메라로 봉투를 집는다 | 판정 구성은 참값 센서 좌표로 집는다. 카메라 집기는 옵션(기본 0) | `docs/runbooks/hospital-full.md:264`, `demo_v2.sh:153-155` |
-| 카메라로 환자 인식표 인증 | `scan_tag_source:=sim`. 카메라 QR 판독은 M0609 약통 QR 하나뿐 | `demo_v2.sh:413` |
+| (v1.0 증거로) 카메라로 봉투를 집는다 | v1.0 판정 구성(v4)은 참값 센서 좌표로 집는다(`P3_CAMERA_POUCHES=0`). 9/29 main(#784)은 병원 기본을 "손 카메라 봉투 QR 이 주문과 맞을 때만 집기"로 바꿨다. L3 미실행이라 v1.0 결과로 말하지 않는다 | `docs/runbooks/hospital-full.md`, 커밋 `a21f3ff` · `9844bb8` |
+| (v1.0 증거로) 카메라로 환자 인식표 인증 | v1.0 판정 구성은 `scan_tag_source:=sim` 이다. 9/29 main(#784)은 병원 기본을 `P3_CAMERA_TAGS` → `scan_tag_source:=camera`(병상 QR → AUTH_OK → 약 QR → 내려놓기)로 바꿨다. L3 미실행 | 커밋 `a21f3ff` |
 | 로봇이 배송 성공을 판정 | SUCCESS 는 평가기가 본 보관함으로 event_logger 가 적는다 | `OrderStatus.msg:9-12` |
 | 조제기가 조제한다 | 스테이지가 봉투 풀에서 순간이동 스폰 | `pharmacy_stage.py:2245-2256` |
 | AMCL · SLAM | 도크 기준 odom TF. 마지막 0.5 m 는 직접 추종(회피 · 감속기 미적용) | [시스템 그림](../architecture/system-overview.md) 4절 |
