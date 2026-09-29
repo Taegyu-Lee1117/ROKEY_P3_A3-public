@@ -22,7 +22,7 @@
 3. [시나리오](planning/scenario.md) — 무엇을 만드는가. 팀 확정 문서다(#21)
 4. [시스템 그림](architecture/system-overview.md) — PC·역할·노드·토픽
 5. [병원 전 구간 런카드](runbooks/hospital-full.md) — 병원 한 바퀴를 띄우고 판정하는 법
-6. [Git 시작 가이드](process/git-start-guide.md), [개발 프로세스](process/development-process.md), [에이전트 역할](process/agent-workflow.md) — 일하는 법
+6. [Git 시작 가이드](process/git-start-guide.md), [개발 프로세스](process/development-process.md), [역할](process/agent-workflow.md) — 일하는 법
 
 ## 폴더별
 
@@ -43,7 +43,7 @@
 | 문서 | 상태 | 무엇 |
 | --- | --- | --- |
 | [개발 프로세스](process/development-process.md) | 현행 | 합격 조건 먼저, L1·L2·L3, 이슈에서 배포까지 |
-| [에이전트 역할](process/agent-workflow.md) | 현행 | observer·developer·reviewer, 세션 사이 소통 |
+| [역할](process/agent-workflow.md) | 현행 | observer·developer·reviewer 역할과 소통 규칙 |
 | [GitHub 적용 상태](process/github-governance.md) | 현행 | 봇 머지 조건, Draft 로 열고 Ready 는 한 번. 설정 조회 결과는 2026-09-15 기준 |
 | [Git 시작 가이드](process/git-start-guide.md) | 현행 | 브랜치·커밋·PR 명령, 담당 자리 |
 | [이름 규칙](process/naming.md) | 현행 | 패키지·브랜치·문서·protocol·run ID |
@@ -203,8 +203,7 @@
 | **합본 AMR** | Ridgeback 차체와 UR5 팔을 한 USD(`ridgeback_ur5.usd`)로 묶은 이동 로봇 |
 | **rtf** | Real-Time Factor. 시뮬 시간 ÷ 실제 시간. 1.0 이면 실시간. 장비끼리 비교하지 않는다 |
 | **master01 / dev01** | 장비 별칭. 기록에서 사람 이름 대신 쓴다. [장비 목록](setup/host-inventory.md) |
-| **observer** | 마스터 PC 에 붙은 에이전트의 역할. 배포·실행·수치 수집만 하고 코드를 안 고친다 |
-| **마클1 / 마클2** | `master01`·`master02` 에서 실행과 데이터 추출만 하는 세션. [에이전트 역할](process/agent-workflow.md) |
+| **observer** | 마스터 PC 의 역할. 배포·실행·수치 수집만 하고 코드를 안 고친다([AGENTS.md](../AGENTS.md)) |
 | **ADR / RFC** | ADR = 되돌리기 어려운 결정의 기록. RFC = 아직 결정 안 된 제안 |
 
 문서를 추가하면 이 목차의 해당 폴더 표에 같이 추가한다.

@@ -14,18 +14,31 @@ AMR 은 Nav2 로 병상까지 간다.
 무엇을 만드는지는 [시나리오](docs/planning/scenario.md)가 정한다(팀 확정, #21).
 노드·토픽·역할 배치는 [시스템 그림](docs/architecture/system-overview.md)과 [배송 계약 v1](docs/architecture/delivery-contract-v1.md)에 있다.
 
+![시스템 그림 — PC·역할·노드·토픽](docs/architecture/system-overview.svg)
+
+발표·튜터 평가 자료는 [발표 자료](docs/presentation/README.md)에 있다.
+
+## 무엇이 되나
+
+근거 링크가 있는 수치만 적는다.
+
+| 무엇 | 결과 | 코드 | 근거 |
+| --- | --- | --- | --- |
+| 병원 전 구간 acceptance 회전 7(protocol v4, 참값 센서 집기) | attempt 14/14 PASS. 두 PC attempt 12·13 은 미실행 | `9760d9d`. 태그 [`v1.0.0`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.0.0) `a5d1107` 과 프론트 파일 5개 차이 | [v1.0.0 배포 기록](evidence/deployments/2026-09-28-jaebeom-v1-0-0.md), [리하10](docs/reha/reha-10.md) |
+| 병원 acceptance 회전 1–4(protocol v1·v2) | 61 run. PASS 51, FAIL 10(infra 6, robot 1, operator 3). 무실패 회전은 없다 | `64e5ab7`·`0b1319b`·`a4b1a4e`. 태그 [`v0.5.0`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v0.5.0) = `a4b1a4e` | [리하09](docs/reha/reha-09.md), [회전 장부](docs/reha/campaigns.md) |
+| M0609 보충, 레일 선택 `preferred_first`(#391) | 79회 중 ok 78(모듈 40, 원통 38). 실패 1건은 Isaac 창이 닫힌 뒤에 났다. rtf 0.974 | #391 `6246bde`. 9/21 master01 빈월드 조제실(실습21) | [#240 댓글 5754620387](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5754620387) |
+| 두 PC 분리 기동 | 회차19 계약 합격. rtf 0.711. 같은 날 한 PC 는 0.686 | `4d01333` | [시스템 그림](docs/architecture/system-overview.md) 1절, [리하05](docs/reha/reha-05.md), [#240 댓글 5797973069](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5797973069) |
+| 두 PC 분리 기동(9/24 밤) | 회차 64–66 모두 두 PC 통과. N=4, 10건 10/10, N=2. touch 0 | `fcec7a8` | [밤 일지 9/24–9/25](docs/reha/night-0925.md) |
+| 카메라 배송(`v1.1.0` 카메라 기본 설정) | `bed_a1` 1건. 봉투 카메라 파지, 환자 인식표 카메라 판독 → `AUTH_OK`, `DELIVERED`, 도크 복귀 | 후보 `05b8e28`(9/29 master02) | [실습45](docs/practice/simworld/practice-45.md) |
+| 카메라 QR 판독 | 봉투 `ord-0001` 한 변 49–65 px, 약통 `cn-0204` 59–74 px 판독 성공. 판독률은 미측정 | `4d01333` 회차17 | [QR 판독 회차 표](docs/presentation/qr-reading-rounds.md) |
+| 빌드·L1·L2 시험 | 7 packages. 1691 tests, 0 failures, 2 skipped | `f316197`(`v1.1.0`) | main push CI Actions run 36583524338 |
+
 ## 지금 상태 (2026-09-30)
 
 최신 릴리스는 [`v1.1.0`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.1.0)이다.
 태그는 main `f316197`(#797)을 가리킨다.
-게시 시각은 2026-09-30 00:00 KST 다.
+릴리스 게시 시각은 2026-09-30 00:00 KST 다.
 릴리스 목록은 `gh release list` 로 본다. 상세는 `gh release view <태그>` 다.
-
-| 릴리스 | 커밋 | 무엇 |
-| --- | --- | --- |
-| [`v1.1.0`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.1.0) | `f316197` | 카메라 집기 기본, 도크를 적재 자리로, 근접 0.7. 정지 규칙 수정은 없다 |
-| [`v1.0.0`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.0.0) | `a5d1107` | 병원 전 구간. 회전 7 은 14/14 다. attempt 12·13 은 미실행이다 |
-| [`v0.5.0`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v0.5.0) | `a4b1a4e` | 병원 acceptance 회전 1–4. 무실패 회전은 없다 |
 
 ### v1.1.0 에서 바뀐 것
 
@@ -45,14 +58,15 @@ AMR 은 Nav2 로 병상까지 간다.
 - `P3_CAMERA_TAGS` 는 병원에서 `P3_CAMERA_POUCHES` 를 따른다. 그래서 환자 인식표도 손 카메라로 읽는다.
 - `P3_V2_RAIL_SELECT` 기본은 `preferred_first` 다(#797). `m0609_arm` 에 그 값을 넘긴다.
 - `m0609_arm` 노드 자체의 기본값은 `first_feasible` 그대로다(`m0609_arm_node.py`). 9/21 #391 은 이 선택을 opt-in 으로 열었다.
+- `v1.0.0`(`a5d1107`)의 `tools/demo_v2.sh` 는 레일 선택 값을 넘기지 않았다. 그래서 노드 기본 `first_feasible` 로 돌았다.
 
-### 확인된 것
+### 표 밖의 사실
 
-- **병원 전 구간 한 바퀴.** 회전 7 은 protocol v4 로 코드 `9760d9d` 에서 돌았다. master01 몫 14건이 모두 통과했다([v1.0.0 배포 기록](evidence/deployments/2026-09-28-jaebeom-v1-0-0.md), [리하10](docs/reha/reha-10.md)).
-- `v1.0.0` 태그(`a5d1107`)와 `9760d9d` 의 차이는 프론트 파일 5개다(v1.0.0 배포 기록).
-- 회전 7 은 참값 센서로 집는 구성이다(`P3_CAMERA_POUCHES=0`). protocol v4 가 참값 집기 구성이다([병원 런카드](docs/runbooks/hospital-full.md) 2절 표).
-- **카메라 집기 설정.** 9/29 master02 에서 `bed_a1` 한 건이 카메라 파지·환자 인증·전달·도크 복귀까지 갔다. 코드는 후보 `05b8e28` 이다([실습45](docs/practice/simworld/practice-45.md)). v1.1.0 의 카메라 기본값은 이 회차 설정이다(#796, #797).
-- **빌드와 L1·L2 시험.** main push CI 가 `f316197` 에서 초록이다(Actions run 36583524338). `Summary: 7 packages finished` 와 `1691 tests, 0 errors, 0 failures, 2 skipped` 가 찍혔다. L2 스텁 한 바퀴 시험(`test_stub_loop`)이 여기에 들어 있다.
+수치는 위 [무엇이 되나](#무엇이-되나) 표에 있다.
+
+- 회전 7 은 참값 센서로 집는 구성이다(`P3_CAMERA_POUCHES=0`). protocol v4 가 참값 집기 구성이다([병원 런카드](docs/runbooks/hospital-full.md) 2절 표). `v1.1.0` 병원 기본(카메라 집기)과 다르다.
+- `v1.1.0` 의 카메라 기본값은 실습45 회차 설정이다(#796, #797).
+- L2 스텁 한 바퀴 시험(`test_stub_loop`)은 CI 의 `colcon test` 에 들어 있다.
 
 ### 안 된 것·확인 안 된 것
 
@@ -214,7 +228,7 @@ run 을 여러 번 돌렸으면 `runs/` 아래 가장 최근 디렉토리를 본
 - ROS 2 코드는 `src/rokey_p3_*/`, Isaac 런타임은 `sim/` 에 둔다.
 - 구현 전에 합격 조건을 먼저 정한다([개발 프로세스](docs/process/development-process.md)).
 - PR 은 Draft 로 연다. 검토를 반영한 뒤 Ready 로 한 번 바꾼다([GitHub 적용 상태](docs/process/github-governance.md), 재범 9/23 결정).
-- 마스터 PC 의 Claude Code 는 observer 다. 배포·실행·수치 수집만 하고 코드를 고치지 않는다([에이전트 역할](docs/process/agent-workflow.md)).
+- 마스터 PC 에서는 코드를 고치지 않는다. 지정 커밋의 배포·실행·수치 수집만 한다([역할](docs/process/agent-workflow.md)).
 - 이미 기록된 run 과 frozen protocol 은 고치지 않는다. 정정은 새 파일과 `supersedes` 로 한다.
 
 PR 전에 저장소 루트에서 돌린다. GPU·ROS 없이 Python 만 있으면 된다.

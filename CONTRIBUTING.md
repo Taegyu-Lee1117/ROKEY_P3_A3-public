@@ -10,7 +10,7 @@
    Draft에서는 colcon을 건너뛴다. Ready에서 전체 CI가 한 번 돈다.
    이 흐름은 2026-09-23 재범 결정이다([PR 흐름](docs/process/github-governance.md#pr-흐름-draft-로-열고-ready-는-한-번)).
 7. 병합은 merge commit이다. 작성자 외 검토가 있어야 한다.
-   사람이 하거나, [봇 머지 조건](docs/process/github-governance.md#봇-머지-조건)을 다 채운 cursor[bot]이 한다.
+   사람이 병합한다. 봇 병합은 [봇 머지 조건](docs/process/github-governance.md#봇-머지-조건)을 다 채운 PR 에만 한다.
    - 보호 경로(`.github/CODEOWNERS`)를 바꾸면 담당 사람의 승인이나 재범의 머지 댓글이 있어야 한다(봇 머지 조건 10).
    - 본문이나 최신 작성자 댓글에 "병합 보류", "Draft 유지" 같은 말이 있으면 넣지 않는다(봇 머지 조건 9).
    - GitHub에서 강제할 설정은 [별도 안내](docs/process/github-governance.md)에 있다. 설정이 적용됐다고 주장하지 않는다.
