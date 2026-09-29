@@ -461,7 +461,7 @@ master01 은 스테이지만 화면 전체로 띄운다. master02 는 나머지�
 수정하지 않는다. 이 통합본은 #795의 dock_2–4 왼쪽 배치를 유지한다.
 이 배치와 성공 설정을 합친 새 커밋의 L3는 미실행이다.
 
-PC별 자산·설치·로그 설정을 먼저 적용하고 저장소 루트에서 실행한다.
+PC별 자산·설치·로그 설정을 먼저 적용한다. 저장소 루트에서 실행한다.
 프로필은 시뮬레이터를 자동 시작하지 않는다.
 
 ```bash
@@ -481,9 +481,9 @@ python3 sim/standalone/hospital_nav_files.py --receiver --routes > src/rokey_p3_
 ```
 
 팔 설정은 `ur5_arm.amr-combined.camera-receiver.yaml`이다. 추가 하강 0.05 m는
-해당 회차의 실측 보정이며 odom/base 높이 불일치의 근본 수정은 아니다.
+해당 회차의 실측 보정이다. odom/base 높이 불일치의 근본 수정은 아니다.
 다른 자산에 그대로 적용한 결과, 다른 병실 및 반복 신뢰성은 확인하지 않았다.
-호스트 경로는 `config/local/`에 두고 원본 영상·실패 로그는 외부에 보존한다.
+호스트 경로는 `config/local/`에 둔다. 원본 영상·실패 로그는 외부에 보존한다.
 
 최신 성공 영상은 master02
 `/home/rokey/markle_tmp/m2-near-tag-auth-fix-20260929/delivery-success.mp4`다.
