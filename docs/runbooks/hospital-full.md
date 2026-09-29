@@ -102,6 +102,7 @@ README 와 이 문서만 보고 새 clone 에서 한 바퀴를 돌았다. 첫 �
 ## 2. 한 바퀴
 
 ```bash
+# #784 뒤 병원 기본은 카메라 QR(봉투·인식표)이다. 동결 protocol v4 회차면 P3_CAMERA_POUCHES=0 을 더한다(아래 골든 명령).
 P3_WORLD=hospital P3_SIM_SENSORS=1 \
   P3_AMR_COMBINED=<ridgeback_ur5.usd> P3_M0609=<M0609 자산 루트> \
   P3_HOSPITAL_SCENE=~/markle_tmp/m2-hospital-base-<SHA>/base.usda \
@@ -163,7 +164,8 @@ python3 tools/boot_check.py --stage-log ~/p3_demo_logs/<기동시각>-stage.log 
 | `P3_STAGE_TIMEOUT_S` | `900` | 병원은 충돌체를 굽느라 기동이 길다 |
 | `P3_LOAD_BASELINE` | master01 `8.4` · master02 `13.2` | `boot_check` stale 의 load 기준선이다. 1 분 load 가 그 2 배를 넘으면 걸린다. 값은 잔류를 정리한 N=1 회차의 load 중앙이다. master01 은 회차46 이다. master02 는 `af78350` 이다. 출처는 `docs/presentation/challenge-multipc-bench.md`(main `dd5f240`) 다 |
 | `P3_ARM_READY` | `완료 종류: .*cylinder` | 팔이 종류별 집계 뒤 찍는 줄. 18칸이라 빈월드의 `16/16칸` 을 기다리면 안 된다 |
-| `P3_CAMERA_POUCHES` | `0` | v0 는 참값 센서 집기. 1 이면 카메라 집기이고 팔 params 기본이 camera 판으로 바뀐다 |
+| `P3_CAMERA_POUCHES` | `1`(병원) | 재범 9/29 "QR 반드시 찍고"(#784). 봉투 QR 이 주문과 맞아야 집는다. 팔 params 기본이 camera 판이다. **동결 protocol v4 회차는 `0` 을 명시한다**(v4 는 참값 집기 구성이다. 카메라 회차는 새 protocol 이다) |
+| `P3_CAMERA_TAGS` | `P3_CAMERA_POUCHES` 를 따름 | 병상·스테이션 인식표(pt-·st-)도 손 카메라 QR 로 읽는다(`scan_tag_source:=camera`, 팔 `tag_standoff_m` 0.25 제안값). `0` 이면 인식표만 참값이다 |
 | `P3_STAGE_ARGS` | 없음 | 스테이지에 더 줄 인자. 예 `--seed 7 --workcell-empty-cells 6` (약통 시드 배치) |
 
 ### Play/Stop
@@ -247,7 +249,7 @@ AMR 까지 되살아나는 것은 `79a0800` 부터다. #641 이다. 회차39 에
 명령은 이렇다. 1절 준비기로 `base.usda`·`workcell.json` 을 먼저 만든다.
 
 ```bash
-P3_WORLD=hospital P3_SIM_SENSORS=1 P3_CONTAINER_QR=1 \
+P3_WORLD=hospital P3_SIM_SENSORS=1 P3_CONTAINER_QR=1 P3_CAMERA_POUCHES=0 \
   P3_AMR_COMBINED=<ridgeback_ur5.usd> P3_M0609=<M0609 자산 루트> \
   P3_HOSPITAL_SCENE=~/markle_tmp/m2-hospital-base-<SHA>/base.usda \
   P3_WORKCELL_LAYOUT=~/markle_tmp/m2-hospital-base-<SHA>/workcell.json \
@@ -262,6 +264,7 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 P3_CONTAINER_QR=1 \
 | --- | --- | --- |
 | `P3_AMR_COUNT` | `1` | 촬영은 `2` 다. 골든 N=2 는 5/5 다. DELIVERED 다. touch 는 0 이다. 3.1 표다. 리하04 다 |
 | `P3_SIM_SENSORS` | `1` | 봉투는 참값 센서로 집는다 |
+| `P3_CAMERA_POUCHES` | `0`(**명시**) | #784 뒤 병원 기본은 `1`(카메라 QR)이다. 골든·v4 는 참값 집기라 `0` 을 줘야 같은 구성이다. 안 주면 v4 밖 회차가 된다 |
 | `P3_CONTAINER_QR` | `1` | 약통 QR 면과 M0609 손 카메라 |
 | `P3_DISPENSE_TIMEOUT_S` | `30` | 계약 기본 2 s 는 병원 틱에 짧다. 10 에서 ord-0009 `not_ready` 3회였다. #660(afc1135) 뒤다. `demo_v2.sh` 기본은 30 이다 |
 | `P3_STAGE_TIMEOUT_S` | `900` | 충돌체를 굽느라 기동이 길다 |
