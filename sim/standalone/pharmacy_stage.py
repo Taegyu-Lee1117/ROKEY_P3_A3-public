@@ -86,6 +86,8 @@ CONSUMED_PARK_Z = -5.0
 #: 15 = 병원 주문 풀 13(침상 10 + 테이블 B·C1·C2 3, 재범 9/25 03:3x beds-all) + 여벌 2. 12 에서는 ord-0013 의
 #: 라벨 봉투가 없다(`pouch.pool_labels` 가 id 를 돌려 붙이므로 풀 < 주문이면 뒤 주문이 pool_exhausted).
 HOSPITAL_POUCH_POOL = 15
+#: 도크 벽 불투명도(재범 9/29). glass_wall.HOSPITAL_OPACITY 와 같다(시험이 묶는다). 라이다·rtf 는 L3 미확인.
+HOSPITAL_DOCK_WALL_OPACITY = 0.35
 #: 병원 preset 의 가짜 AMR 대수(재범 9/25 00:2x: 회피 장면을 안전판 v0.5.0 에 넣는다). 판정선이 실패하면 0 으로
 #: 되돌리고 그 항목만 뺀 채 동결한다(작전 결정 규칙). 끄는 인자는 `--traffic-dummies 0`.
 HOSPITAL_TRAFFIC_DUMMIES = 2
@@ -208,6 +210,7 @@ PRESETS = {
                  "base_root_prims": True, "parking_origin": list(HOSPITAL_PARKING),
                  "pouch_pool": HOSPITAL_POUCH_POOL, "tray_clip": True,
                  "traffic_dummies": HOSPITAL_TRAFFIC_DUMMIES, "pedestrians": HOSPITAL_PEDESTRIANS,
+                 "dock_wall_opacity": HOSPITAL_DOCK_WALL_OPACITY,
                  "conveyor_speed_scale": HOSPITAL_CONVEYOR_SPEED_SCALE,
                  "zones_file": str(HOSPITAL_ZONES)},
     # No ROS: belt dispensing and the rail refill loop forever (what 마클2 runs for selfdemo refills).
@@ -405,6 +408,9 @@ def build_parser():
     parser.add_argument("--zones-file", default=None, metavar="PATH",
                         help="zones yaml(계약 3절). --hospital-full 에서 zone 자세·pharmacy/belt_end·보관함을 이 "
                              "파일에서 읽는다(주행·웹과 같은 파일을 준다)")
+    parser.add_argument("--dock-wall-opacity", type=float, default=1.0, metavar="A",
+                        help="병원 도크 벽(조제실 남쪽 y 5.35) 불투명도 0–1(재범 9/29 \"반투명으로 약이 오는 것\"). "
+                             "1 = 원래 벽. preset hospital 은 glass_wall.HOSPITAL_OPACITY. 재질만 바꾼다")
     parser.add_argument("--conveyor-surfaces", default=str(hconv.SURFACES_JSON), metavar="PATH",
                         help="--hospital-full: 씬 컨베이어 몸체의 표면 속도 json(기본: 잰 값, #240)")
     parser.add_argument("--conveyor-speed-scale", type=common.positive_float, default=1.0, metavar="X",
@@ -653,6 +659,15 @@ def build_hospital_decor(stage, args, layout, log):
                                        [t["prim"] for t in hospital_nav.room_tables().values()])
     tints = [(base_scene.scene_prim_path(prim), color) for prim, color in tints]
     hospital_decor.build_table_tints(stage, f"{STAGE_ROOT}/HospitalDecor", tints, log)
+    # 도크 벽 반투명(재범 9/29 "약이 오는 것을 확인"). 재질만 — 충돌·지도 그대로. 실패해도 한 바퀴는 돈다.
+    try:
+        from p3sim import glass_wall
+
+        glass_wall.build(stage, f"{STAGE_ROOT}/HospitalDecor",
+                         [base_scene.scene_prim_path(p) for p in glass_wall.DOCK_WALL_PRIMS],
+                         getattr(args, "dock_wall_opacity", 1.0), log)
+    except Exception as error:
+        log(f"WARN dock_wall_glass disabled reason={type(error).__name__}: {error}")
     signs_atlas = json.loads(SIGNS_ATLAS.read_text(encoding="utf-8"))
     hospital_signage.build(stage, f"{STAGE_ROOT}/HospitalDecor/Signage", signage, signs_atlas["uv"],
                            SIGNS_ATLAS.with_name(signs_atlas["image"]), log)
