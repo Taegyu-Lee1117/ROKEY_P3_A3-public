@@ -44,6 +44,10 @@ CAMERAS: dict[str, CameraSpec] = {
                            "/{robot}/hand_camera/tag_reads", "/{robot}/hand_camera/pouches"),
     "m0609_hand": CameraSpec("M0609 손 카메라(약통 QR)", "/m0609/hand_camera/image_raw",
                              None, None),   # 약통 판독은 WorldState.container_read 가 이미 받는다
+    # QR 추적 영상(재범 9/29): 검출기가 찾은 QR 마다 네 꼭짓점 사각형과 판정 색(초록 읽음·OK, 빨강 다른 주문,
+    # 노랑 못 읽음)을 그려 낸다(`qr_overlay`). 글자는 영상 안에 있으니 오버레이 토픽이 없다.
+    "amr_qr": CameraSpec("AMR QR 추적(사각형)", "/{robot}/hand_camera/qr_view", None, None),
+    "m0609_qr": CameraSpec("M0609 QR 추적(사각형)", "/m0609/hand_camera/qr_view", None, None),
 }
 
 #: sensor_msgs/Image encoding → (채널 수, Pillow 모드, Pillow raw 디코더 모드).
