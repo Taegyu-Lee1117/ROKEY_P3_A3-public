@@ -5,8 +5,6 @@ import sys
 import unittest
 from pathlib import Path
 
-import yaml
-
 STANDALONE = Path(__file__).resolve().parents[1] / "standalone"
 REPO = STANDALONE.parents[1]
 sys.path.insert(0, str(STANDALONE))
@@ -44,9 +42,12 @@ class Consume(unittest.TestCase):
         self.assertLess(self.stage.CONSUMED_PARK_Z, -1.0)                    # 바닥 아래
 
     def test_the_logical_shelf_matches_the_nine_physical_canisters_per_kind(self):
-        doc = yaml.safe_load((REPO / "src" / "rokey_p3_orchestrator" / "config" / "dispenser.hospital-v0.yaml")
-                             .read_text(encoding="utf-8"))
-        self.assertEqual({"drug-amox": 9, "drug-ibu": 9}, {k: len(v) for k, v in doc["shelf"].items()})
+        # PyYAML 없이 센다 — CI 의 usd-core 단계에는 yaml 이 없다(작전 9/29 #791 Repository checks 실패).
+        text = (REPO / "src" / "rokey_p3_orchestrator" / "config" / "dispenser.hospital-v0.yaml").read_text(
+            encoding="utf-8")
+        shelf = text[text.index("\nshelf:\n"):]
+        self.assertEqual(9, shelf.count("lot_id: lot-amox-"))
+        self.assertEqual(9, shelf.count("lot_id: lot-ibu-"))
 
 
 if __name__ == "__main__":
