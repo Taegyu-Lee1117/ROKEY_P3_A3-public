@@ -194,6 +194,7 @@ def generate_launch_description():
         'observation_guard', default_value='false',
         description='시험용. orchestrator 가 계약 11.3·11.6 관측(BeltObservation·ArmClearance)을 피킹·다음 배출에 '
                     '더 요구한다. ArmClearance 는 L3 FK 대조 전에는 믿지 않는다'))
+    arguments.append(DeclareLaunchArgument('dispense_while_dispatching', default_value='false'))
     arguments.append(DeclareLaunchArgument(
         'use_isaac_adapter', default_value='false',
         description='true 면 stub_sim 의 조제기·리셋·벨트를 끄고 isaac_adapter 가 Isaac JSON 토픽으로 맡는다'))
@@ -306,6 +307,8 @@ def generate_launch_description():
                  'observation_guard': ParameterValue(LaunchConfiguration('observation_guard'), value_type=bool),
                  'deck_slots': ParameterValue(LaunchConfiguration('deck_slots'), value_type=int),
                  'belt_timeout_s': ParameterValue(LaunchConfiguration('belt_timeout_s'), value_type=float),
+                 'dispense_while_dispatching': ParameterValue(
+                     LaunchConfiguration('dispense_while_dispatching'), value_type=bool),
                  'pharmacy_db': ParameterValue(LaunchConfiguration('pharmacy_db'), value_type=bool),
                  'dispenser_file': ParameterValue(LaunchConfiguration('dispenser_file'), value_type=str),
                  'zones_file': ParameterValue(LaunchConfiguration('zones_file'), value_type=str),

@@ -443,6 +443,7 @@ stack_cmd() {
     # 병원은 스테이지 틱이 길어(9/23 rtf 0.375) 계약 기본 2 s 안에 Dispense 응답이 안 온다 —
     # `거부로 답한다. 2 s 안에 응답이 없다` ×3 으로 주문이 거부됐다. 어댑터 시한을 넓힌다.
     [[ $P3_WORLD == hospital ]] && printf ' dispense_timeout_s:=%q' "$P3_DISPENSE_TIMEOUT_S"
+    printf ' dispense_while_dispatching:=%q' "${P3_DISPENSE_WHILE_DISPATCHING:-false}"
   else
     printf '%s && ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=true' "$(ros_env)"
   fi

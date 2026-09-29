@@ -174,6 +174,7 @@ class OrchestratorNode(Node):
         # 조제 뒤 봉투가 벨트 끝에 닿기를 기다리는 시한(sim s). 빈월드 벨트는 몇 초지만, 병원 씬 컨베이어는
         # 스폰에서 A1 롤러 끝까지 약 35 s 다(실습38 probe06 34.567 s) — 기본 20 이면 병원에서는 ABORT 가 확정이다.
         self.declare_parameter('belt_timeout_s', 20.0)
+        self.declare_parameter('dispense_while_dispatching', False)
         self._robot_id = str(self.get_parameter('robot_id').value or DEFAULT_ROBOT_ID)
 
         self._pool_path = self.get_parameter('order_pool_file').value or share_config('order_pool.yaml')
@@ -206,6 +207,7 @@ class OrchestratorNode(Node):
                 load_zone=str(self.get_parameter('load_zone').value),
                 dock_zone=str(self.get_parameter('dock_zone').value),
                 load_at_dock=self._load_at_dock(),
+                dispense_while_dispatching=bool(self.get_parameter('dispense_while_dispatching').value),
                 arriving_distance_m=float(self.get_parameter('arriving_distance_m').value),
                 trip_limit_s=float(self.get_parameter('trip_limit_s').value),
                 pharmacy_only=bool(self.get_parameter('pharmacy_only').value),
