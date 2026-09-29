@@ -203,7 +203,7 @@
 | **합본 AMR** | Ridgeback 차체와 UR5 팔을 한 USD(`ridgeback_ur5.usd`)로 묶은 이동 로봇 |
 | **rtf** | Real-Time Factor. 시뮬 시간 ÷ 실제 시간. 1.0 이면 실시간. 장비끼리 비교하지 않는다 |
 | **master01 / dev01** | 장비 별칭. 기록에서 사람 이름 대신 쓴다. [장비 목록](setup/host-inventory.md) |
-| **observer** | 마스터 PC 의 역할. 배포·실행·수치 수집만 하고 코드를 안 고친다([AGENTS.md](../AGENTS.md)) |
+| **observer** | 마스터 PC 의 역할. 배포·실행·수치 수집만 한다. 코드를 고치지 않는다([AGENTS.md](../AGENTS.md)) |
 | **ADR / RFC** | ADR = 되돌리기 어려운 결정의 기록. RFC = 아직 결정 안 된 제안 |
 
 문서를 추가하면 이 목차의 해당 폴더 표에 같이 추가한다.
