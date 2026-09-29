@@ -3,13 +3,13 @@
 | 항목 | 값 |
 | --- | --- |
 | 날짜 | 2026-09-23, master02 |
-| 실행자 | Claude Code 맥마클2(master observer). 작전 지시·판정. 이 기록: 비전(Opus5.5)-P3A3/0923 |
+| 실행 | `master02` 원격 실행 |
 | 환경 | 병원 씬. 조제실은 회차마다 다르다(아래 표) |
 | 실행 코드 | `feat/hospital-full` 의 `bb3ac33`, `248b80b`, `603dfc1`, `d448530`, `f85dd70`, `c136757` |
-| 원문 | 맥마클2 보고. PR(Sonnet5)-P3A3/0923 가 받아 이 기록에 그대로 넘겼다. **#240 게시 전**이다(PR 세션의 게시 권한 대기) |
+| 원문 | `master02` 보고. 이 기록에 그대로 옮겼다. **#240 게시 전**이다(게시 권한 대기) |
 | 원본 | master02 `/home/rokey/markle_tmp/m2-hf-{s34-bb3ac33,s34-bb3ac33-r2,s34-603dfc1,full-d448530,full-f85dd70,cam-c136757}/`, 각 `SHA256SUMS` |
 
-이 문서는 실습 관찰 기록이다. frozen protocol 의 합격 evidence 가 아니다. "원문" 칸은 맥마클2 보고를 고치지 않고 옮긴 것이고, "해석"은 이 기록의 풀이다.
+이 문서는 실습 관찰 기록이다. frozen protocol 의 합격 evidence 가 아니다. "원문" 칸은 `master02` 보고를 고치지 않고 옮긴 것이고, "해석"은 이 기록의 풀이다.
 
 ## 한눈에
 
@@ -17,7 +17,7 @@
 | --- | --- | --- | --- |
 | 1 | S3·S4 1회차 `bb3ac33` | `hospital-full` + `P3_POUCH_AT_END=1`, 레이아웃 없음 | **불통과**(집기 전) |
 | 2 | S3·S4 2회차 `248b80b` | — | **미실행** |
-| 3 | S3·S4 3회차 `603dfc1` | hospital + integrated-09 `workcell.json` | **미완**(기동 대기에서 멈춤, 작전 지시로 down) |
+| 3 | S3·S4 3회차 `603dfc1` | hospital + integrated-09 `workcell.json` | **미완**(기동 대기에서 멈춤, 지시로 down) |
 | 4 | 전체 한 방 `d448530` | hospital + 실습37 workcell(`7fb6c613…`) | **기동 멈춤** 2회 |
 | 5 | 전체 한 바퀴 `f85dd70` | `P3_HOSPITAL_SCENE=base-523.usda` + integrated-09 `workcell.json` | **불통과**(기동 15 s) |
 | 6 | 봉투 QR 카메라 `c136757` | `hospital-full` + `P3_CAMERA_POUCHES=1`, `P3_POUCH_AT_END=1` | **불통과**. 재범 지시를 어기고 잘못 돌린 회차다 |
@@ -42,7 +42,7 @@ S3·S4 는 병원 시나리오의 3·4단계(A1 끝 봉투를 집어 AMR 에 싣
 
 ### 3. S3·S4 3회차 `603dfc1` — 미완
 
-> hospital + integrated-09 workcell.json — 미완(기동 대기 멈춤, stage ready 뒤 up 이 진행 안 됨, 작전 지시로 down)
+> hospital + integrated-09 workcell.json — 미완(기동 대기 멈춤, stage ready 뒤 up 이 진행 안 됨, 지시로 down)
 > m2-hf-s34-603dfc1/ SHA256SUMS 7555f5dd5d80
 
 ### 4. 전체 한 방 `d448530` — 기동 멈춤 2회
@@ -59,7 +59,7 @@ S3·S4 는 병원 시나리오의 3·4단계(A1 끝 봉투를 집어 AMR 에 싣
 > `p3sim.common.StepError: add_base_scene: ValueError: Inlets/PillSupport geometry/anchor transform override`
 > m2-hf-full-f85dd70/ SHA256SUMS 6a4153b8ccdc
 
-씬을 붙이는 단계에서 조제기 `Inlets/PillSupport` 의 기하·앵커 변환 덮어쓰기 검사에 걸려 멈췄다. 시뮬통합이 `3cf412c`(병원 조제실은 기준 조제기 그대로, base·workcell 을 저장소 준비기로 다시 만든다)로 고치는 중이다. **재회차는 미실행**이다.
+씬을 붙이는 단계에서 조제기 `Inlets/PillSupport` 의 기하·앵커 변환 덮어쓰기 검사에 걸려 멈췄다. `3cf412c`(병원 조제실은 기준 조제기 그대로, base·workcell 을 저장소 준비기로 다시 만든다)로 고치는 중이다. **재회차는 미실행**이다.
 
 ### 6. 봉투 QR 카메라 `c136757` — 불통과, 잘못 돌린 회차
 
@@ -67,7 +67,7 @@ S3·S4 는 병원 시나리오의 3·4단계(A1 끝 봉투를 집어 AMR 에 싣
 > `PickPouch ord-0001: not_detected (검출 12건, 맞는 QR 없음)` ×2 → ORDER_DONE 65.10, 배송 없이 복귀
 > m2-hf-cam-c136757/ SHA256SUMS 3db372081773
 
-**구성이 틀렸다.** 재범 지시는 "병원 실습에서 `hospital-full`(빈월드 조제실)은 쓰지 않는다. 카메라 회차도 `base-523.usda` + `workcell.json` 구성으로만 돌린다"였다. 이 회차는 그 지시 전에 비전이 요청했다. 지시 뒤 비전이 보류 메시지를 보냈지만, 회차가 그 메시지보다 먼저 돌았는지는 확인하지 않았다. 그래서 결과를 병원 카메라 판정에 쓰지 않는다.
+**구성이 틀렸다.** 재범 지시는 "병원 실습에서 `hospital-full`(빈월드 조제실)은 쓰지 않는다. 카메라 회차도 `base-523.usda` + `workcell.json` 구성으로만 돌린다"였다. 이 회차는 그 지시 전에 요청됐다. 지시 뒤 보류 메시지가 갔지만, 회차가 그 메시지보다 먼저 돌았는지는 확인하지 않았다. 그래서 결과를 병원 카메라 판정에 쓰지 않는다.
 
 관측으로 남기는 것:
 
@@ -89,5 +89,5 @@ S3·S4 는 병원 시나리오의 3·4단계(A1 끝 봉투를 집어 AMR 에 싣
 
 ## 다음 회차
 
-- 기동: 시뮬통합의 수정 SHA 로 `base-523.usda` + `workcell.json` 구성을 다시 띄운다. `P3_WORKCELL_LAYOUT` 은 이제 필수다(`3cf412c`).
+- 기동: 수정 SHA 로 `base-523.usda` + `workcell.json` 구성을 다시 띄운다. `P3_WORKCELL_LAYOUT` 은 이제 필수다(`3cf412c`).
 - 봉투 QR 카메라: 그 SHA 가 나온 뒤 같은 구성으로만 다시 요청한다. 판정선은 결과 전에 고정한다. 6번의 원인 후보 (가)–(다)를 가를 로그 항목을 요청에 넣는다.

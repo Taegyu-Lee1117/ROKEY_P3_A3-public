@@ -1,6 +1,6 @@
 # 실습33 — #484 병원 배치와 수정 조제기 합성 확인
 
-- 2026-09-22 master02, IsaacSim07, Isaac Sim 5.1. Codex 실행·기록, 임재범 요청.
+- 2026-09-22 master02, IsaacSim07, Isaac Sim 5.1. 임재범 요청.
 - #484 `db9d9ad`의 hospital_navigationv1.usda와 #485 `fc8a71e`의 조제기 시각 에셋을 외부 검토 레이어에서 합성했다. 제품 실행 기본값을 교체하지 않았다.
 - 실행 파일 `/tmp/p3_test484.py`, 외부 작업 폴더 `/home/rokey/markle_tmp/m2-pr484-test/`. r3 로그 2026-09-22T06:02:22Z(15:02:22 KST)에 레일 합성 기록, 이어 `PR484_INTEGRATION_READY` 확인. 매 시도 별도 Isaac 프로세스. 정식 protocol/run ID 없음.
 

@@ -3,14 +3,14 @@
 | 항목 | 값 |
 | --- | --- |
 | 날짜 | 2026-09-23, master02 |
-| 실행자 | 맥마클2(Opus)-P3A3/0920+23. 게시·판정: 작전(Opus5.5)-P3A3/0919+23. 요청·이 기록: 데이터비전(Opus)-P3A3/0923 |
+| 실행 | `master02` 원격 실행 |
 | 환경 | 빈월드(`P3_WORLD=emptyworld`), AMR 합본 lap16 조합, 창 모드 |
 | 회차 | A: 카메라 인식 `311b1fc`. B: 약통 QR `957347a` |
 | 상태 | 회차 A 는 불통과다. ord-0004 거부는 동작했다. 회차 B 는 불통과다. 첫 거부까지는 동작했다 |
 | 원본 | master02 외부 `~/markle_tmp/m2-camera-l3-311b1fc/{c0,c1}/`, `~/markle_tmp/m2-container-qr-957347a/` |
 | 출처 | #240 [5789183670](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5789183670)(A 판정선)·[5789606141](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5789606141)(A 결과)·[5790574350](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5790574350)(B 판정선)·[5790698806](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5790698806)(B 결과) |
 
-이 문서는 실습 관찰 기록이다. frozen protocol 의 합격 evidence 가 아니다. 판정선은 두 회차 모두 결과 전에 PR 본문(#532, #550)에 고정했고, 결과를 보고 바꾸지 않았다. 아래 "원문"은 #240 게시의 인용이고 "해석"은 게시자 덧붙임과 이 기록의 풀이다.
+이 문서는 실습 관찰 기록이다. frozen protocol 의 합격 evidence 가 아니다. 판정선은 두 회차 모두 결과 전에 PR 본문(#532, #550)에 고정했고, 결과를 보고 바꾸지 않았다. 아래 "원문"은 #240 게시의 인용이고 "해석"은 #240 덧붙임과 이 기록의 풀이다.
 
 ## 회차 A — 카메라 인식 L3 (`311b1fc`)
 
@@ -41,7 +41,7 @@ ord-0001 의 `PickPouch=ok` 이고, 직전 `/amr_1/hand_camera/pouches` 에 `ord
 | 캡처 | 단계 캡처 10장. 관측 자세 캡처에서 QR 은 화면 좌상단 구석에 작고 기울어져 보인다. **녹화 미실행** |
 | 기타 | IK 실패·TF 없음 줄 0, Traceback 0, 남은 프로세스 0 |
 
-판정(작전): **불통과.** ord-0001 은 카메라로 집기는 했다. 그러나 QR 판독에 실패했고(58–61 px), 흡착은 0.0365("붙었지만 걸림")였으며, ⑧ 침상 픽이 `not_detected` 로 전달하지 못했다. ord-0004 거부는 판정선대로 동작했다.
+판정: **불통과.** ord-0001 은 카메라로 집기는 했다. 그러나 QR 판독에 실패했고(58–61 px), 흡착은 0.0365("붙었지만 걸림")였으며, ⑧ 침상 픽이 `not_detected` 로 전달하지 못했다. ord-0004 거부는 판정선대로 동작했다.
 
 `ORDER_DONE` 은 결함이 아니다(계약 388행: 종료 상태 넷 모두에서 난다). 다음 회차부터 `/orders/status` 의 상태를 같이 적는다.
 
@@ -61,7 +61,7 @@ ord-0001 의 `PickPouch=ok` 이고, 직전 `/amr_1/hand_camera/pouches` 에 `ord
 
 ## 회차 B — 약통 QR L3 (`957347a`)
 
-카드 Q1(재범 결정 #527: 약통 QR 을 첫 바퀴부터). M0609 가 잡기 직전 약통 QR 을 읽고 orchestrator 에 장착 여부를 묻는다.
+Q1(재범 결정 #527: 약통 QR 을 첫 바퀴부터). M0609 가 잡기 직전 약통 QR 을 읽고 orchestrator 에 장착 여부를 묻는다.
 
 ### 구성
 
@@ -84,7 +84,7 @@ ord-0001 의 `PickPouch=ok` 이고, 직전 `/amr_1/hand_camera/pouches` 에 `ord
 | 판독 QR px·잡기 직전 캡처 | 미확보(트리거 미발동) |
 | 원본 | `~/markle_tmp/m2-container-qr-957347a/`, SHA256SUMS `0bdb2b456f73…` |
 
-판정(작전): **불통과.** 판정선 셋 중 앞의 둘(스테이지 줄, 첫 거부)은 관측됐다. 셋째(다른 칸 허용 → `REFILL_DONE`)는 서비스가 죽어 나오지 않았다.
+판정: **불통과.** 판정선 셋 중 앞의 둘(스테이지 줄, 첫 거부)은 관측됐다. 셋째(다른 칸 허용 → `REFILL_DONE`)는 서비스가 죽어 나오지 않았다.
 
 ### 원인
 
