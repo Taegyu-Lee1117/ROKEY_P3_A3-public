@@ -84,7 +84,7 @@
 
 ## 19 — 라이브 화면 설정 변경과 조제기 자산 누락 확인
 
-9/23 기존 bb3ac33 실행은 17:55:29 정상 종료 로그를 남겼다. Codex는 종료하지 않았다. 17:56:09 시작한 다른 담당의 603dfc1 실행에서 UI만 조정했다: Stage Lights→**Default**, focal7→**10mm**, render aspect0.89:1(1024×1152)→**16:9**. eye/target은 유지했다. 물리·목표·재고는 바꾸지 않았다. 아래 실제 화면에서 로봇과 선반이 크게 보인다.
+9/23 기존 bb3ac33 실행은 17:55:29 정상 종료 로그를 남겼다. 이 감사 쪽에서는 종료하지 않았다. 17:56:09 시작한 다른 담당의 603dfc1 실행에서 UI만 조정했다: Stage Lights→**Default**, focal7→**10mm**, render aspect0.89:1(1024×1152)→**16:9**. eye/target은 유지했다. 물리·목표·재고는 바꾸지 않았다. 아래 실제 화면에서 로봇과 선반이 크게 보인다.
 
 ![Default 조명과 가로 화면 적용](images/practice38-handoff/19-default-light-wide-view.webp)
 

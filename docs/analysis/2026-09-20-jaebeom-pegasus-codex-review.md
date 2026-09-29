@@ -4,7 +4,7 @@
 - 날짜: 2026-09-20.
 - P3 기준: `0ab13374096b024394e6fb1b5fb0426c7ff6b124`.
 - Pegasus 기준: `v5.1.0` → `644da37e9d5268e5f9a34e78bdcfd57a8bab82b4`.
-- 입력: 사용자가 전달한 Gemini 보고서, [기존 STAT 계획](../planning/p3-stat-implementation-plan.md), [STAT S0 계약](../architecture/stat-delivery-contract-v1.md).
+- 입력: 사용자가 전달한 외부 보고서, [기존 STAT 계획](../planning/p3-stat-implementation-plan.md), [STAT S0 계약](../architecture/stat-delivery-contract-v1.md).
 - 관측 범위: 1차 문서·고정 소스·이슈·PR의 정적 대조. GPU/ROS/PX4 현장 실행과 실물 시험은 미실행.
 
 ## 판단

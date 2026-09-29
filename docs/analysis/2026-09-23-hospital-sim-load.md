@@ -1,6 +1,6 @@
 # 병원 시뮬 부하 — rtf·기동·PhysX 경고 (2026-09-23)
 
-상태: unreviewed다. 해석은 master02 회차 로그를 맥마클2(master observer)가 잘라 보낸 발췌로 썼다. 원본은 읽지 않았다.
+상태: unreviewed다. 해석은 master02 회차 로그에서 잘라 보낸 발췌로 썼다. 원본은 읽지 않았다.
 원본: master02 `~/markle_tmp/` 의 `perf-extract-0923.txt`(sha256 `1a44f300bbbc54e0…`), `perf-extract-0923-b.txt`(`b51b11153faca95d…`),
 `perf-39d1ce5.txt`(`d7634da12b6f682c…`), `perf-39d1ce5-c.txt`. 전체 해시는 master02 에 있다.
 환경: master02(IsaacSim07), RTX 5080 Laptop 16 GB, 드라이버 580.173.02, Isaac Sim 5.1.0, 창 모드.
@@ -81,14 +81,14 @@ sleep 은 0 이다. 루프는 쉬지 않는다. 물리·렌더 밖의 Python 은
 
 ## 3. 조치와 다음 측정
 
-| # | 조치 | 누가 | 상태 |
+| # | 조치 | 어디서 | 상태 |
 | --- | --- | --- | --- |
-| 1 | 약통 접촉 보고 문턱 5 N(`--canister-contact-threshold-n`), 선반 `convexDecomposition`·조제기 몸통 `convexHull` | 시뮬통합 | 396958e(feat/hospital-full) |
-| 2 | 플랫폼 프로필 performance(결정 4, 재범 승인) | 맥마클2 | **실패**: `powerprofilesctl` AccessDenied, `/sys/firmware/acpi/platform_profile` 없음. 396958e 는 balanced 로 돈다 |
-| 3 | 다음 한 바퀴: gpu.csv·top.txt·py-spy 1분(`--native`) | 맥마클2 | gpu·top 기록. py-spy 는 5a59776 에서 실행(위 표) |
-| 4 | 같은 SHA 바퀴마다 kit.log 를 따로 남긴다(f5f7657 lap1 유실) | 맥마클2 | 요청 |
-| 5 | `slots_in_world`·`world_to_arm_base` 자세 읽기를 경로마다 한 번 만든다 | 최적화 | #574(L3 미실행) |
-| 6 | QR 면 추종은 쓰는 봉투만 한다. 바뀐 자세만 쓴다. `Sdf.ChangeBlock` 으로 묶는다 | 시뮬통합 | 요청 |
+| 1 | 약통 접촉 보고 문턱 5 N(`--canister-contact-threshold-n`), 선반 `convexDecomposition`·조제기 몸통 `convexHull` | `sim/` | 396958e(feat/hospital-full) |
+| 2 | 플랫폼 프로필 performance(결정 4, 재범 승인) | master02 | **실패**: `powerprofilesctl` AccessDenied, `/sys/firmware/acpi/platform_profile` 없음. 396958e 는 balanced 로 돈다 |
+| 3 | 다음 한 바퀴: gpu.csv·top.txt·py-spy 1분(`--native`) | master02 | gpu·top 기록. py-spy 는 5a59776 에서 실행(위 표) |
+| 4 | 같은 SHA 바퀴마다 kit.log 를 따로 남긴다(f5f7657 lap1 유실) | master02 | 요청 |
+| 5 | `slots_in_world`·`world_to_arm_base` 자세 읽기를 경로마다 한 번 만든다 | `sim/` | #574(L3 미실행) |
+| 6 | QR 면 추종은 쓰는 봉투만 한다. 바뀐 자세만 쓴다. `Sdf.ChangeBlock` 으로 묶는다 | `sim/` | 요청 |
 | 7 | 전력 상한 `-pl 175` | 재범 | not supported, 미적용 |
 
 다음 회차에서 볼 것:
@@ -99,5 +99,5 @@ sleep 은 0 이다. 루프는 쉬지 않는다. 물리·렌더 밖의 Python 은
 
 ## 4. 한계
 
-- 원본 로그를 직접 읽지 않았다. 모든 수치는 맥마클2가 master02 에서 grep·집계한 발췌다.
+- 원본 로그를 직접 읽지 않았다. 모든 수치는 master02 에서 grep·집계한 발췌다.
 - 경쟁 가설: 20 Hz 가 경고와 무관하게 조제실 v2 모듈·M0609·카메라 렌더 프로덕트의 합에서 나올 수 있다. 카메라 셋(M0609 D455 960×600, 합본 D455 640×480, RTX 라이다)의 몫은 따로 재지 않았다.

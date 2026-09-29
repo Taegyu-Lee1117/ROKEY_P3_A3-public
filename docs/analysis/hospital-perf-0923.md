@@ -7,7 +7,7 @@
 3. **렌더 해상도·카메라·라이다·PhysX 경고는 주 원인이 아니었다.** 남은 후보는 omni.graph 의 내역(미확인)과 매 틱 USD 쓰기다.
 
 상태: unreviewed.
-원본은 master02 `~/markle_tmp/` 회차 폴더다. 수치는 마클2(master observer)가 원본에서 뽑아 보낸 값이다. 원본은 직접 읽지 않았다.
+원본은 master02 `~/markle_tmp/` 회차 폴더다. 수치는 master02 원본에서 뽑아 보낸 값이다. 원본은 직접 읽지 않았다.
 앞 문서: [2026-09-23-hospital-sim-load.md](2026-09-23-hospital-sim-load.md)(회차별 rtf 표, 경고 출처).
 환경: master02(IsaacSim07), RTX 5080 Laptop 16 GB, 드라이버 580.173.02, Isaac Sim 5.1.0. 창 모드, `--window-half left --screen-size 2048 1152`.
 acceptance run 이 아니다. 판정선은 바꾸지 않는다.
@@ -52,10 +52,10 @@ py-spy 수치는 스택에 그 이름이 **포함된** 샘플의 몫이다(전�
 1. **omni.graph 35% 의 내역.** 이름을 붙인 노드는 합쳐 100 샘플이 안 된다. 나머지 약 900 샘플이 어느 프레임인지 집계를 요청해 두었다.
 2. **매 틱 USD 쓰기.** `HospitalConveyor.reassert()` 가 6% 다(4ef1cb4). 쓰기는 fabric 동기화(약 10%)와 Property 창 `_on_usd_changed` 로도 번진다.
 3. **joint_states 공백 0.67-1.13 s.** stage 루프가 벽시계 30 Hz 로 내므로 루프가 그만큼 멈춘 것이다. 셰이더 컴파일·프림 생성·GC 가 후보다. 루프 한 번이 0.25 s 를 넘으면 `trace.dump()` 를 찍게 해 달라고 요청했다.
-4. **GPU 80 W.** 하드웨어 한계다. 위 셋으로 CPU 쪽을 줄여도 rtf 0.95 에 닿지 않으면 목표를 다시 정해야 한다(작전 결정).
+4. **GPU 80 W.** 하드웨어 한계다. 위 셋으로 CPU 쪽을 줄여도 rtf 0.95 에 닿지 않으면 목표를 다시 정해야 한다.
 
 ## 5. 한계
 
-- 원본 로그를 직접 읽지 않았다. 모든 수치는 마클2가 grep·awk 로 뽑은 값이다.
+- 원본 로그를 직접 읽지 않았다. 모든 수치는 master02 에서 grep·awk 로 뽑은 값이다.
 - py-spy 는 60 s 표본 둘이다. 주행 구간·집기 구간을 나눠 재지 않았다.
 - 3ad7c5e·fe12f5d 가 들어간 회차는 아직 없다. 그 효과는 다음 회차에서 잰다.
