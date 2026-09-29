@@ -743,7 +743,8 @@ start_browser() {
 }
 
 camview_cmd() {  # 손 카메라 이미지 창. 카메라 모드에서만 뜻이 있다
-  printf '%s && ros2 run rqt_image_view rqt_image_view /amr_1/hand_camera/image_raw' "$(ros_env)"
+  # QR 추적 영상(재범 9/29): 검출기가 QR 네 꼭짓점 사각형·판정 색을 그린 것. 보는 창이 있어야 검출기가 그린다.
+  printf '%s && ros2 run rqt_image_view rqt_image_view /amr_1/hand_camera/qr_view' "$(ros_env)"
 }
 
 start_camview() {
@@ -751,7 +752,7 @@ start_camview() {
   camera_pouches || { say "P3_CAMERA_VIEW 는 카메라 모드(P3_CAMERA_POUCHES=1)에서만 띄운다"; return 0; }
   if [[ -z ${DISPLAY:-} ]]; then say "DISPLAY 가 없어 카메라 창을 띄우지 않는다"; return 0; fi
   start_role camview "$(camview_cmd)"
-  say "카메라 창: /amr_1/hand_camera/image_raw (rqt_image_view). 없으면 sudo apt install ros-jazzy-rqt-image-view"
+  say "카메라 창: /amr_1/hand_camera/qr_view — QR 추적 사각형 (rqt_image_view). 없으면 sudo apt install ros-jazzy-rqt-image-view"
 }
 
 web_url() { printf 'http://%s:%s/%s' "$P3_WEB_HOST" "$P3_WEB_PORT" "$P3_WEB_QUERY"; }

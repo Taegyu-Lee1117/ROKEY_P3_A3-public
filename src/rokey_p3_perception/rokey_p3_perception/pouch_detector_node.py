@@ -24,6 +24,7 @@ from rokey_p3_interfaces.msg import Event, PouchDetection, PouchDetectionArray, 
 from sensor_msgs.msg import CameraInfo, Image
 
 from rokey_p3_perception import pouch_geometry as geom
+from rokey_p3_perception import qr_overlay
 from rokey_p3_perception import qr_payload
 from rokey_p3_perception import qr_rectify
 from rokey_p3_perception import read_snapshot
@@ -121,6 +122,12 @@ class PouchDetectorNode(Node):
         self._pouch_pub = self.create_publisher(
             PouchDetectionArray, f'{namespace}/hand_camera/pouches', QOS_DETECTIONS)
         self._event_pub = self.create_publisher(Event, '/events', QOS_LATCHED_EVENTS)
+        # QR 추적 영상(재범 9/29, qr_overlay): 찾은 QR 마다 네 꼭짓점 사각형·판정 색. **보는 구독자가 있을 때만**
+        # 그리고 낸다 — 없으면 비용 0. 웹 카메라 탭(live_sensors `*_qr`)과 촬영 창(P3_CAMERA_VIEW)이 본다.
+        self._qr_view_pub = self.create_publisher(Image, f'{namespace}/hand_camera/qr_view', QOS_SENSOR)
+        self._marks = []
+        # 지금 집는 주문(이 로봇의 마지막 PICK_ATTEMPT). 봉투 QR 이 이것이면 초록 OK, 아니면 빨강 NOT ORDER.
+        self._expected_order = ''
 
         self.create_subscription(Image, f'{namespace}/hand_camera/image_raw',
                                  self._on_image, QOS_SENSOR)
@@ -196,6 +203,9 @@ class PouchDetectorNode(Node):
             self._epoch = msg.epoch
         if msg.name == Event.RESET_DONE:
             self._announced.clear()
+            self._expected_order = ''
+        if msg.name == Event.PICK_ATTEMPT and msg.robot_id == self._robot_id:
+            self._expected_order = msg.order_id
         elif (msg.name == Event.PICK_ATTEMPT and msg.detail == 'deck' and msg.robot_id == self._robot_id):
             self._deck_watch.arm(msg.order_id, msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9)
 
@@ -222,6 +232,23 @@ class PouchDetectorNode(Node):
         self._pouch_pub.publish(array)
         self._announce(detections)
         self._watch_deck(image, msg.header, stamp, reads, boxes)
+        self._publish_qr_view(image, msg.header)
+
+    def _publish_qr_view(self, image, header):
+        """QR 추적 영상 한 장(`hand_camera/qr_view`). 구독자가 없으면 아무것도 안 한다. 판정에는 안 쓴다."""
+        if self._qr_view_pub.get_subscription_count() == 0:
+            return
+        try:
+            out = self._bridge.cv2_to_imgmsg(qr_overlay.draw(image, self._marks), encoding='bgr8')
+        except (CvBridgeError, cv2.error, ValueError) as error:
+            self.get_logger().warn(f'QR 추적 영상을 못 그렸다: {error}', throttle_duration_sec=5.0)
+            return
+        out.header = header
+        self._qr_view_pub.publish(out)
+
+    def _mark(self, quad, kind=None, tag_id=None):
+        label, color, _state = qr_overlay.mark_for(kind, tag_id, self._expected_order)
+        self._marks.append((quad, label, color))
 
     def _watch_deck(self, image, header, stamp, reads, boxes):
         """상판 집기 창 안이면 한 줄(찾은 QR 자리 수·읽은 봉투·상자 수·밝기) + 초마다 한 장. 판정에는 안 쓴다."""
@@ -250,8 +277,9 @@ class PouchDetectorNode(Node):
     # ---- QR ------------------------------------------------------------
 
     def _read_qr(self, image, header):
-        """QR 을 모두 읽어 `TagRead` 로 낸다. 반환은 봉투 QR 목록 [(order_id, 네 점)]."""
+        """QR 을 모두 읽어 `TagRead` 로 낸다. 반환은 봉투 QR 목록 [(order_id, 네 점)]. 추적 영상 표시는 `_marks`."""
         self._qr_quads = 0
+        self._marks = []
         try:
             found, payloads, points, _ = self._qr.detectAndDecodeMulti(image)
         except cv2.error as error:
@@ -283,6 +311,7 @@ class PouchDetectorNode(Node):
                 # 펴도 못 읽었다. 해상도·거리 문제의 단서라 크기를 남긴다.
                 self.get_logger().warn(f'QR 을 못 읽었다(펴서 다시 읽기 포함). 한 변 {size:.0f} px',
                                        throttle_duration_sec=2.0)
+                self._mark(quad)
                 continue
             if self._qr_min_size > 0.0 and size < self._qr_min_size:
                 continue
@@ -290,6 +319,7 @@ class PouchDetectorNode(Node):
             if kind is None:
                 self.get_logger().warn(f'접두를 모르는 QR: {payload!r}', throttle_duration_sec=5.0)
                 continue
+            self._mark(quad, kind, tag_id)
             message = TagRead()
             message.header = header
             message.kind = KIND_TO_MSG[kind]
