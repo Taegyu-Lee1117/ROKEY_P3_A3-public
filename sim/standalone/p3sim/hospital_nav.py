@@ -74,7 +74,8 @@ ROOM_BEDS = {"C1": ("D1", "D2", "D3", "D4"), "C2": ("D5", "D6", "D7", "D8", "D9"
 #: 병동은 하나다(작전 9/23 확정. 화면 이름은 "1병동").
 WARD = "W1"
 DOCK_ZONE = {"A1": "dock_1", "A2": "dock_2", "A3": "dock_3", "A4": "dock_4"}
-#: 적재 자리와 같은 곳에 서는 충전 도크(재범 9/29 B안). 이 도크의 접근점은 도크 회전 여유(DOCK_TURN_MARGIN)를 지킨다.
+#: 적재 자리와 같은 곳에 서는 충전 도크(재범 9/29 B안). 나머지 도크도 제 모듈에 대해 같은 상대 자리다.
+#: 도크의 접근점은 도크 회전 여유(DOCK_TURN_MARGIN)를 지킨다.
 LOAD_DOCK = "dock_1"
 LOAD_OUTLET = "A1"
 
@@ -374,6 +375,11 @@ def zone_poses(grid, anchors):
         # (routes 의 LOAD_DOCK). 오케스트레이터는 두 zone 자세가 같으면 적재 GoToZone 을 보내지 않는다.
         out[LOAD_DOCK] = {"pose": found[:3], "reach": found[3], "cabinet": None,
                           "note": f"PDF A1 충전 도크 = 적재 자리(재범 9/29 B안), 팔 밑동↔봉투 {found[3]:.3f} m"}
+        # 나머지 도크도 같은 자리로(재범 9/29 "도킹 스테이션 옮길꺼면 다 옮겨야지"): 제 모듈에 대해 A1 도크와
+        # 같은 상대 자리(모듈 왼쪽). 막히면 9/25 벽 앞 자리를 그대로 쓴다.
+        for label, zone in DOCK_ZONE.items():
+            if zone != LOAD_DOCK:
+                out[zone] = dock_like_load_pose(grid, anchors, label, found[:3]) or out[zone]
     for label, zone in BED_ZONE.items():
         table = anchors["bedside_tables"][label] or virtual_table(anchors, label)
         target = (table["center"][0], table["center"][1])
@@ -474,6 +480,24 @@ def dock_at_wall_pose(grid, anchors, label):
             return {"pose": None, "reach": None, "cabinet": None, "note": f"PDF {label}: 벽 앞 자리가 막혔다"}
     return {"pose": (_round(x + pushed), _round(y), yaw), "reach": None, "cabinet": None,
             "note": f"PDF {label}, 모듈 {shelf['prim'].rsplit('/', 1)[-1]} 오른쪽 벽 앞(재범 9/25), x +{pushed:.3f}"}
+
+
+def dock_like_load_pose(grid, anchors, label, load_pose):
+    """도크 `label` 을 제 모듈에 대해 A1 적재 자리(`load_pose`)와 같은 상대 자리에 둔다. 몸체가 막히거나
+    접근점에서 모듈까지 회전 여유(TURN_RADIUS + DOCK_TURN_MARGIN)가 없으면 None."""
+    ref = anchors["outlets"][LOAD_OUTLET]["shelf"]
+    shelf = anchors["outlets"][label]["shelf"]
+    x = load_pose[0] + shelf["min"][0] - ref["min"][0]
+    y = load_pose[1] + shelf["min"][1] - ref["min"][1]
+    pose = (_round(x), _round(y), load_pose[2])
+    if not footprint_free(grid, *pose):
+        return None
+    near = approach_point(grid, pose, margin=DOCK_TURN_MARGIN)
+    if near is None or _box_distance(shelf, *near) < TURN_RADIUS + DOCK_TURN_MARGIN:
+        return None
+    return {"pose": pose, "reach": None, "cabinet": None,
+            "note": f"PDF {label} 충전 도크, 모듈 {shelf['prim'].rsplit('/', 1)[-1]} 왼쪽 — A1 적재 자리와 같은 "
+                    "상대 자리(재범 9/29)"}
 
 
 def station_b_pose(grid, table=STATION_B_TABLE):
@@ -662,7 +686,8 @@ def path_between(grid, ok, table, start_xy, goal_xy):
 
 
 #: 골든 경로표 뒤에 더한 zone. 이 zone 의 정차 자리 주변 완화(`passable` 의 near)는 그 zone 이 낀 쌍에만 쓴다.
-ISOLATED_STOPS = ("station_b", "station_c", "station_d")
+#: dock_2–4(9/29 모듈 왼쪽으로 옮김)도 여기 둔다 — 로비 복도 옆이라 공통 완화에 넣으면 배송 경로가 바뀐다.
+ISOLATED_STOPS = ("station_b", "station_c", "station_d", "dock_2", "dock_3", "dock_4")
 
 
 def routes(grid, poses):
@@ -673,7 +698,7 @@ def routes(grid, poses):
     ok_base = passable(grid, base_stops)
     ok_all = passable(grid, [poses[n]["pose"][:2] for n in names])
     near = {n: approach_point(grid, poses[n]["pose"],
-                              margin=DOCK_TURN_MARGIN if n == LOAD_DOCK else 0.02) for n in names}
+                              margin=DOCK_TURN_MARGIN if n in DOCK_ZONE.values() else 0.02) for n in names}
     pairs, clear, missing = {}, {}, []
     for a in names:
         pa = poses[a]["pose"][:2]
