@@ -6,6 +6,11 @@
 - 요구사항 / 완료 조건: [시나리오](../planning/scenario.md) 4절 단계 1-4 를 [인터페이스 초안](../../src/rokey_p3_interfaces/README.md)의 이름으로 돌린다.
   완료 = P1 스텁 한 바퀴(`v0.2.0`)와 P2 조제실 구간(`v0.3.0`)이 **이 문서의 이름만으로** 돈다.
   코드와 문서가 다르면 코드를 문서에 맞추거나, 문서를 고치는 PR 을 먼저 낸다.
+- 코드 대조 기준: main `f316197`(v1.1.0), 2026-09-30.
+  1.1·2·3·5·6·7·8·10·11절을 코드와 맞췄다.
+  4절은 값만 대조했다.
+  9절은 대조하지 않았다(미확인).
+  부록 A 는 정차 자세만 대조했다.
 
 **이 문서가 정하는 것**: 노드와 호스트 배치, 토픽·서비스·액션 이름과 QoS, 프레임과 단위, 시간·epoch·stale 판정,
 인터락, 리셋 barrier, ID·타임아웃·재시도, 이벤트 순서, 인터페이스 v1.1 변경 목록.
@@ -16,7 +21,8 @@
 
 ## 0. 한눈에
 
-아래 그림은 9/16–17 **계획 배치**(노트북 포함)다. 9/24 실제 배치는 [1.1](#11-실제-배치-924)에 있다. 그림은 이름·방향만 본다.
+아래 그림은 9/16–17 **계획 배치**(노트북 포함)다. 실제 배치는 [1.1](#11-실제-배치-924)에 있다. 그림은 이름·방향만 본다.
+지금(v1.1.0) 배치 그림은 [시스템 그림](system-overview.md)이다.
 
 ```mermaid
 flowchart LR
@@ -69,6 +75,10 @@ v1 은 AMR 1대(`amr_1`)다. 2대째는 네임스페이스만 `amr_2` 로 바뀌
 | `event_logger` | `rokey_p3_orchestrator` (orchestration) | master02 | `/events`, `/orders/status`, `/evaluator/cabinet` 을 run 기록 파일로 |
 | `isaac_adapter` | `rokey_p3_bringup` (orchestration) | master01 | Isaac 의 JSON 토픽(`std_msgs/String`)을 이 계약의 이름·타입으로 옮긴다. Isaac 5.1 내부 Python(3.11)이 `rokey_p3_interfaces` 를 import 하지 못해서 둔다([ADR 0002](../adr/0002-isaac-json-topics-and-ros-adapter.md)). 켜면 `/pharmacy/dispense`·`/sim/reset` 서버와 `/pharmacy/belt` 작성자가 이 노드다 — 같은 기능의 스텁과 **동시에 켜지 않는다** |
 | 스텁 서버 | `rokey_p3_bringup` (orchestration) | 어디든 | 실물이 없는 서버를 같은 이름으로 대신한다. [8절](#8-검증) |
+| `dock_origin_tf` (v1 뒤 추가) | `rokey_p3_navigation` (navigation) | `nav` 역할 | `localization:=odom` 또는 `motion_backend:=waypoints` 일 때만 뜬다(`navigation.launch.py`). `map → <ns>/odom` 을 도크 자리만큼 평행이동으로 1회 낸다([3절](#3-프레임과-단위)). 병원 기동이 이 경우다 |
+| `map_activation_guard` (v1 뒤 추가) | `rokey_p3_navigation` (navigation) | `nav` 역할(Nav2 안) | map_server 가 20 s 안에 active 가 아니면 직접 configure/activate 를 보낸다(#743). 개입·포기는 `/p3/alerts` 로 낸다([2.5](#25-오케스트레이션)) |
+| `m0609_detector` (v1 뒤 추가) | `rokey_p3_perception` 의 `pouch_detector` 실행 파일, `robot_id=m0609` | `stack` 역할 | M0609 손 카메라의 약통 QR 판독. launch `use_m0609_detector:=true` 일 때만 뜬다. [QR·DB·카메라 계약](qr-db-camera-contract-v1.md) |
+| 관제 웹 (v1 뒤 추가) | `web/backend` | `web` 역할 | `/deliver` 클라이언트이자 상태 구독자다. [관제 웹](web-console.md) |
 
 - 실행 위치는 인터페이스가 아니다. `arm` 이 Isaac 프로세스 안에서 도는 편이 빠르면 그렇게 하되 위 이름·QoS 는 같다. 9/18 저녁에 정하고 `rokey_p3_bringup/config/hosts.yaml` 에 적는다.
 - 노트북은 손 카메라 이미지를 구독하지 않는다. 이미지는 master01 → master02 한 경로만 간다([일정 9/17](../planning/schedule.md)).
@@ -80,11 +90,14 @@ v1 은 AMR 1대(`amr_1`)다. 2대째는 네임스페이스만 `amr_2` 로 바뀌
 
 | 방식 | 어떻게 | 근거 |
 | --- | --- | --- |
-| 기본: 마스터 1대 | `P3_ROLES`·`P3_PEER` 를 비운다. 스테이지·팔·주행·스택·웹을 한 PC 에 띄운다 | 병원 회차 대부분(#240). 런북 [hospital-full](../runbooks/hospital-full.md) |
-| 2대 분산 | master01 `P3_ROLES=stage`, master02 `P3_ROLES="arm nav stack web"`. 두 PC 는 같은 `P3_DOMAIN`·DDS 프로필이다. master02 는 `/clock` 발행자가 정확히 1 일 때만 뜬다 | 4d01333 · #240 5797973069·5797973429. 런북 [hospital-demo 10절](../runbooks/hospital-demo.md#10-두-마스터로-나눠-띄우기) |
+| 기본: 마스터 1대 | `P3_ROLES`·`P3_PEER` 를 비운다. 스테이지·팔·주행·스택·웹을 한 PC 에 띄운다 | 병원 회차 대부분(#240). v1.0.0 회전 7(`9760d9d`)의 master01 14건이 이 방식이다(#771 5867873681). 런북 [hospital-full](../runbooks/hospital-full.md) |
+| 2대 분산 | master01 `P3_ROLES=stage`, master02 `P3_ROLES="arm nav stack web"`. 두 PC 는 같은 `P3_DOMAIN`·DDS 프로필이다. master02 는 `/clock` 발행자가 정확히 1 일 때만 뜬다 | 4d01333 · #240 5797973069·5797973429. 런북 [hospital-demo 10절](../runbooks/hospital-demo.md#10-두-마스터로-나눠-띄우기). 회전 7 의 다중 PC attempt 12·13 은 미실행이다(v1.0.0 릴리스 본문). v1.1.0 에서도 다시 돌리지 않았다 |
 
 - 노드 이름·토픽·QoS 는 배치와 상관없이 같다. 위 표의 이름이 그대로다.
 - 역할 묶음(`stage`·`arm`·`nav`·`stack`·`web`)과 기동 순서는 `tools/demo_v2.sh` 가 정한다. 이 문서는 바꾸지 않는다.
+- v1.1.0(`f316197`)의 역할 묶음은 v1.0.0 과 같다(`tools/demo_v2.sh`).
+  v1.1.0 커밋으로 돌린 acceptance 회전은 없다(v1.1.0 릴리스 본문).
+- 지금 배치 그림은 [시스템 그림](system-overview.md)이다. 토픽 연결 표는 [ROS 2 통합 표](ros2-integration-table.md)다.
 
 ## 2. 토픽·서비스·액션
 
@@ -130,6 +143,7 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 | 타입 | `sensor_msgs/Image` rgb8, `CameraInfo`, `amr_1/hand_camera_optical` |
 | QoS | S(depth 2), **10 Hz 이하** |
 | 규칙 | 노트북은 구독하지 않는다(대역폭). 해상도는 QR 판독 거리에서 정한다(9/16 스파이크) |
+| v1.1.0 | 합본 손목 카메라를 `amr_base.py` 가 낸다. 해상도는 기동 값 `P3_CAMERA_RESOLUTION` 이다(기본 1280×800, `tools/demo_v2.sh`). 운영 소비자는 pouch_detector 하나다. 웹 카메라 탭(서버 `--live-sensors`, 기본 꺼짐)과 `P3_CAMERA_VIEW` 창(기본 0)도 볼 수 있다 |
 
 #### `/amr_1/front_camera/image_raw`
 
@@ -139,6 +153,7 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 | 타입 | `sensor_msgs/Image`, `amr_1/front_camera_optical` |
 | QoS | S, 5 Hz, 기본 **꺼짐** |
 | 규칙 | 파라미터로 켠다. v1 소비자 없음 |
+| v1.1.0 | 미구현이다. `src/`·`sim/` 코드에 이 토픽이 없다 |
 
 #### `/pharmacy/belt`
 
@@ -166,6 +181,8 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 | 타입 | `CabinetObservation` (v1.1): `cabinet_id`, `order_id`, `present` |
 | QoS | L(depth 50), 변화 시 + 1 Hz |
 | 규칙 | **운영 노드(orchestrator·arm·fleet) 구독 금지.** 평가 전용 경로이고 이것만이 `SUCCESS` 의 근거다 |
+| 작성자(v1.1.0) | 스텁이면 stub_sim(`publish_cabinet`)이다. Isaac 이면 isaac_adapter 가 `/isaac/evaluator/cabinet` 을 옮긴다(launch `sim_cabinet:=true`) |
+| 코드 읽기(v1.1.0) | 병원 기동은 `P3_SIM_SENSORS=1` 일 때만 `sim_cabinet:=true` 를 준다(`tools/demo_v2.sh` 스택 명령). `P3_SIM_SENSORS` 기본은 0 이다. 그래서 demo_v2 기본값만으로는 이 토픽의 작성자가 없다. 그때 event_logger 는 `SUCCESS` 를 쓰지 못한다. `config/hospital-camera-delivery.sh` 와 protocol v4(§5)는 `P3_SIM_SENSORS=1` 을 준다 |
 
 #### `/pharmacy/dispense`
 
@@ -173,7 +190,7 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 | --- | --- |
 | 방향 | orchestrator → isaac |
 | 타입 | srv `Dispense` |
-| QoS | 응답 시한(wall, 어댑터 `dispense_timeout_s`): 기본 2.0 s. 병원 기동(`tools/demo_v2.sh` `P3_WORLD=hospital`)은 `P3_DISPENSE_TIMEOUT_S` 기본 10 s 를 넘긴다 — 근거는 PR #593 본문·머지 커밋 `9ed054c`, #240 회차 ID 미확인. 실행 설정값은 회차의 기동 명령에서 본다 |
+| QoS | 응답 시한(wall, 어댑터 `dispense_timeout_s`): 기본 2.0 s. 병원 기동(`tools/demo_v2.sh` `P3_WORLD=hospital`)은 `P3_DISPENSE_TIMEOUT_S` 기본 30 s 를 넘긴다. 10 → 30 은 #660(커밋 `af78350`)이다. 그 전 10 s 는 PR #593(머지 커밋 `9ed054c`)이었다. protocol v4 fingerprint 도 30 이다. 실행 설정값은 회차의 기동 명령에서 본다 |
 | 규칙 | `order_id` 의 QR 텍스처를 붙인 봉투를 벨트 시작에 스폰(위치·yaw 는 설정 범위 무작위)하고 벨트를 돌린다. `accepted=false` 의 `message` 는 `belt_occupied`, `unknown_order`, `not_ready`, `pool_exhausted`([10.2](#102-dispense-거부-pool_exhausted-924)) 중 하나. `accepted` 는 도착이 아니다. 재전송은 [11.2](#112-pharmacydispense-재전송) |
 
 #### `/sim/reset`
@@ -219,6 +236,7 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 | 타입 | amr_1 팔과 같다. `JointState` 6개(USD 조인트 이름 그대로, `position` rad), `Bool` |
 | QoS | amr_1 팔과 같다(`joint_states` S, `joint_command` R 궤적 점마다, `holding`·`at_home` H) |
 | 규칙 | 네임스페이스만 `m0609` 다. 베이스가 없어 `base/*` 는 없다. 조제기 슬롯·선반 위치는 `zones.yaml` 의 `pharmacy` 프레임([3절](#3-프레임과-단위)) |
+| 계약 밖 이름(v1.1.0 코드) | 레일 `/m0609/rail/joint_command`·`/m0609/rail/joint_states`, `/m0609/arm/plan_cache`, 선반 재고 `/m0609/shelf/inventory`(`m0609_arm_node.py`). 손 카메라·약통 확인은 [QR·DB·카메라 계약](qr-db-camera-contract-v1.md)이다 |
 
 #### `/tf`, `/tf_static`
 
@@ -232,7 +250,7 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 
 | 항목 | 값 |
 | --- | --- |
-| 방향 | Nav2 → base_driver |
+| 방향 | Nav2 → base_driver. `nav2_final_approach` 또는 `motion_backend:=waypoints` 이면 fleet 의 waypoint 추종기도 낸다. 둘이 동시에 내지는 않는다(`fleet_node.py`) |
 | 타입 | `geometry_msgs/Twist`. m/s, rad/s, `amr_1/base_link` 기준 |
 | QoS | R, 20 Hz |
 | 규칙 | base_driver 는 0.5 s 없으면 0 을 낸다 |
@@ -280,11 +298,14 @@ GitHub 미리보기는 열 너비를 무시한다. 이름마다 제목을 두고
 | --- | --- |
 | 방향 | speed_governor → controller_server |
 | 타입 | `nav2_msgs/SpeedLimit`, `percentage=true` |
-| QoS | R, 1 Hz 다시 발행(값이 같아도). `controller_server` 구독이 VOLATILE 이라 먼저 낸 한 장은 못 받는다(#620) |
-| 입력 | `local_costmap/costmap`(`nav_msgs/OccupancyGrid`). 칸 값 0–100, -1 = 모름. **100 만 장애물**이다(`lethal_cost`). 99 는 팽창 띠라 쓰지 않는다 |
-| 규칙 | 로봇에서 가장 가까운 장애물 칸까지 거리 d. d ≤ `near_m`(1.0) → 근접 속도(`slow_speed_mps` 0.5 m/s = 50 %). d ≥ `far_m`(1.8) → 100 %. 사이는 직선. `far_m` 안엔 없고 창 어딘가엔 있으면 **넓다**(100 %). 창 전체에 장애물 칸이 0 이거나 격자가 깨졌거나 코스트맵이 `stale_after_s`(2.0 s sim) 넘게 끊기면 **모름** — 느린 쪽(50 %) |
+| QoS | 발행은 reliable·transient local·depth 1 이다(`speed_governor_node.py`). 1 Hz 로 다시 발행한다(값이 같아도). `controller_server` 구독이 VOLATILE 이라 먼저 낸 한 장은 못 받는다(#620) |
+| 입력 | `local_costmap/costmap`(`nav_msgs/OccupancyGrid`). 칸 값 0–100, -1 = 모름. **100 만 장애물**이다(`lethal_cost`). 99 는 팽창 띠라 쓰지 않는다. 정지 규칙은 `odom`·`map` 과 TF(map ← 코스트맵 프레임)도 읽는다 |
+| 규칙 | 로봇에서 가장 가까운 장애물 칸까지 거리 d. d ≤ `near_m`(1.0) → 근접 속도 `slow_speed_mps`. d ≥ `far_m`(1.8) → 100 %. 사이는 직선. `far_m` 안엔 없고 창 어딘가엔 있으면 **넓다**(100 %). 창 전체에 장애물 칸이 0 이거나 격자가 깨졌거나 코스트맵이 `stale_after_s`(2.0 s sim) 넘게 끊기면 **모름** — 느린 쪽(근접 속도) |
+| 근접 속도 | 0.7 m/s 다. 최고 속도 1.0 m/s(`nav2_params.yaml` `max_speed_xy`)의 70 % 다. 0.5 → 0.7 은 #788(재범 9/29)이다. 0.7 은 L3 미실행이다(#772 5891599172). 9/23–9/28 관측은 0.5 m/s(50 %) 때 값이다 |
+| 정지 규칙 | #721(9/25). 진행 방향 앞, 몸체 폭 띠 안에 정적 지도에 없는 막힌 칸이 몸체 앞끝에서 `stop_m`(0.6 m) 안이면 1 %(0.01 m/s)를 낸다. Nav2 에서 0 은 "제한 없음"이라 0 을 쓰지 않는다. `resume_m`(0.9 m) 밖으로 `resume_delay_s`(1.0 s) 비면 다시 간다. 기본 켬(`stop_rule`). 정적 지도나 TF 가 없으면 꺼지고 근접 감속만 돈다 |
+| 정지 규칙 상태 | 발동은 검증되지 않았다(#721 제목 "발동 미검증"). #752 는 진단만 있고 수정은 main 에 없다(v1.0.0·v1.1.0 릴리스 본문) |
 | 관측 | 138cbac · #240 5798652432(처음으로 실제 여유로 제한이 바뀜) · 5a51804 · 5799586820(넓다 판정, 복도 99 → 72 s) · ad2aaa9 · 5799861453 |
-| 미검증 | 코스트맵이 실제로 끊겼을 때 50 % 로 바뀌는 것은 회차에서 보지 못했다(L1 만) |
+| 미검증 | 코스트맵이 실제로 끊겼을 때 근접 속도로 바뀌는 것은 회차에서 보지 못했다(L1 만) |
 
 Nav2 BT 의 action server 수락 대기 `bt_navigator.default_server_timeout` 은 **200 ms** 다(Jazzy 기본 20). Isaac 과 한 PC(rtf 0.36–0.45)에서 재계획 수락이 20 ms 를 넘어 `Timed out while waiting for action server to acknowledge goal request` 로 NavigateToPose 가 abort 됐다(50b658a · #240 5802751527, ord-0003). 200 ms 뒤 10건 10/10, 그 줄 0(b40e133 · #240 5804528593). 계획·제어 시간은 바꾸지 않는다.
 
@@ -340,6 +361,7 @@ Nav2 BT 의 action server 수락 대기 `bt_navigator.default_server_timeout` �
 | 타입 | `TagRead`. `amr_1/hand_camera_optical`, stamp = 이미지 시각 |
 | QoS | R, 판독마다 |
 | 규칙 | `TagRead.kind` 는 QR 내용 접두: `pt-` 환자, `st-` 스테이션, `ord-` 봉투. `cn-` 약통·`md-` 모듈은 [QR·DB·카메라 계약](qr-db-camera-contract-v1.md) 1절. 요청 시각보다 1.0 s 이상 오래된 판독은 쓰지 않는다 |
+| 인증 대조(v1.1.0) | 환자·스테이션 `tag_id` 는 접두를 뺀 ID 다(`TagRead.msg`). orchestrator 는 정거장 인식표 전체(`pt-2001`)와 접두를 뺀 ID(`2001`)를 둘 다 받는다. 다른 정거장의 ID 는 `auth_mismatch` 다(#796, `trip_fsm._result_authenticating`) |
 
 #### `/amr_1/hand_camera/pouches`
 
@@ -352,6 +374,12 @@ Nav2 BT 의 action server 수락 대기 `bt_navigator.default_server_timeout` �
 
 파라미터: `detector` = `yolo` 또는 `color`(폴백). `qr_min_size_px`. 사람 인식은 C 등급이라 v1 토픽이 없다.
 
+v1.1.0 코드에서 더 본 것:
+
+- 팔의 입력 출처는 `pouch_source`·`scan_tag_source` 다. `camera` 면 위 두 토픽이다. `sim` 이면 계약 이름을 쓰지 않고 `/amr_1/sim/pouches`·`/amr_1/sim/tag_reads`(isaac_adapter, H)를 쓴다(`arm_node._sensor_topic`).
+- 병원 기동 기본은 둘 다 `camera` 다(`P3_CAMERA_POUCHES`·`P3_CAMERA_TAGS` 기본 1, #784·#797).
+- pouch_detector 는 `/amr_1/hand_camera/qr_view`(`sensor_msgs/Image`, S depth 2)도 낸다. 보는 구독자가 있을 때만 그린다(#787).
+
 ### 2.5 오케스트레이션
 
 #### `/deliver`
@@ -359,6 +387,7 @@ Nav2 BT 의 action server 수락 대기 `bt_navigator.default_server_timeout` �
 | 항목 | 값 |
 | --- | --- |
 | 방향 | order_generator, GUI → orchestrator |
+| v1.1.0 기동 | 병원·빈월드는 order_generator 를 띄우지 않는다(`P3_AUTO_ORDER` 기본 0, `tools/demo_v2.sh`). 요청은 관제 웹이 보낸다. `tools/hospital_orders.py` 도 웹 API 만 부른다 |
 | 타입 | action `Deliver` |
 | QoS | 트립 제한 시간은 [7절](#7-id타임아웃재시도) `trip_limit_s`(sim) |
 | 규칙 | 수락 조건(코드 `orchestrator_node._on_deliver_goal` 순서): 리셋 barrier 중이 아님, `RESET_DONE` 뒤 3 s wall 지남(`RESET_SETTLE_S`), `orders` 비지 않음, `request_id` 새 것, `destination_id` 가 **구역 ID 모양**(`rokey_p3_navigation/zones.py` 정규식 — `zones.yaml` 에 있는지는 보지 않는다. 없는 구역은 fleet 의 `GoToZone` 거부로 드러난다. **관측(9/24, main 66450ae 코드 읽기)**: 이 행의 옛 문장은 "`zones.yaml` 에 있음" 이었으나 코드는 정규식만 본다), 모든 `order_id` 가 주문 풀에 있고 미사용, 진행 중 트립 없음·정거장을 만들 수 있음(v1). 거부는 goal 거부로 끝난다. Event 없음, 지표 분모에 안 들어간다. 지난 트립이 도크에 못 돌아왔어도 수락한다 — 도크부터 간다([5절](#5-인터락) 도크 복귀 우선) |
@@ -388,6 +417,11 @@ Nav2 BT 의 action server 수락 대기 `bt_navigator.default_server_timeout` �
 | 방향 | orchestrator(재고 모듈) → GUI |
 | 타입 | `DispenserStatus` |
 | QoS | L(depth 1), 변화 시 + 1 Hz |
+
+계약 밖 이름(v1.1.0 코드):
+
+- `/p3/alerts`: `std_msgs/String` JSON, reliable·transient local depth 20. 작성자는 orchestrator(`DOCK_RETRY`·`DOCK_GIVEUP`)와 map_activation_guard(`MAP_GUARD_*`)다. 관제 웹 표시용이고 판정에 쓰지 않는다(`rokey_p3_navigation/alerts.py`). `/events`·`Event.msg` 는 바뀌지 않았다.
+- `/orchestrator/check_container`(srv `CheckContainer`): launch `pharmacy_db:=true` 일 때만 orchestrator 가 연다. 뜻은 [QR·DB·카메라 계약](qr-db-camera-contract-v1.md) 2.3절이다.
 
 `order_generator` 는 토픽이 아니라 액션 클라이언트다. 긴급 요청은 발행기 큐의 맨 앞에 넣는 것으로 선점을 구현한다. 진행 중인 트립은 건드리지 않는다.
 발행기의 보낸 수(`max_requests`)는 epoch 마다 세고, 결과까지 받은 요청을 그 요청을 **보낸 epoch 가 지금 epoch 일 때만** 센다. 리셋으로 끊긴 요청의 abort 결과는 새 epoch 의 수에 들어가지 않는다.
@@ -430,6 +464,8 @@ REQUEST_ACCEPTED → AMR_DOCKED_LOAD → DISPENSED → POUCH_AT_END → PICK_ATT
 → ARM_HOME → RETURNED → DOCKED
 ```
 
+도크 = 적재(`load_at_dock`, 병원 v1.1.0 기본)면 `GoToZone(load)` 를 보내지 않는다. `REQUEST_ACCEPTED` 뒤 바로 `AMR_DOCKED_LOAD` 다(#790, `trip_fsm._enter_dispatching`). 이름 순서는 같다.
+
 묶음(병실)은 `ARRIVED` 부터 `ORDER_DONE` 까지를 침상마다 반복한다(병실 테이블이 있는 병원은 테이블 한 정거장에서 봉투마다 반복한다, 3절 "병원 배송 목적지 B·C·D"). 묶음(병동)은 `AUTH_OK` 한 번 뒤 `POUCH_DETECTED` 부터 `ORDER_DONE` 까지를 봉투마다 반복한다.
 
 ## 3. 프레임과 단위
@@ -449,6 +485,7 @@ REQUEST_ACCEPTED → AMR_DOCKED_LOAD → DISPENSED → POUCH_AT_END → PICK_ATT
 | 부모 | `map` |
 | 작성자 | AMCL (navigation) |
 | 예외(시뮬 전용, #514) | `motion_backend:=waypoints` 또는 `localization:=odom` 이면 AMCL 을 띄우지 않는다. 그때 작성자는 `dock_origin_tf` 이고, 도크 자리만큼 평행이동한 정적 변환이다. `/amr_1/scan` 은 Nav2 costmap 에만 쓰인다. 오차 관측은 [병원 주행 런북](../runbooks/hospital-nav-l3.md)에 둔다 |
+| 병원 기동(v1.1.0) | `tools/demo_v2.sh` 의 nav 명령은 `localization:=odom` 을 준다. 그래서 병원 회차의 작성자는 `dock_origin_tf` 다. 도크 자세는 `P3_ZONES` 파일의 `dock_1` 이고 스테이지 `--amr-start` 와 같아야 한다 |
 
 #### `amr_1/base_link`
 
@@ -507,6 +544,12 @@ REQUEST_ACCEPTED → AMR_DOCKED_LOAD → DISPENSED → POUCH_AT_END → PICK_ATT
 
 `zones.yaml` 은 `rokey_p3_description/config/zones.yaml` 하나다(simulation 소유, navigation 이 9/17 맵 추출 뒤 값을 채우는 PR 을 내고 simulation 이 리뷰).
 
+v1.1.0 에서는 구역 파일이 월드마다 있다(`rokey_p3_description/config/`):
+
+- `zones.yaml`(demo), `zones.emptyworld.yaml`, `zones.hospital.yaml`, `zones.hospital-receiver.yaml`.
+- 기동이 `P3_ZONES` 로 하나를 고른다. 주행·웹·스택이 같은 파일을 받는다. 병원은 스테이지도 받는다(`tools/demo_v2.sh`).
+- 형식은 아래와 같다. 한 번에 한 파일만 쓴다.
+
 ```yaml
 frame: map
 zones:
@@ -519,6 +562,7 @@ zones:
 ```
 
 zone id 규칙은 `rokey_p3_navigation/zones.py` 의 정규식이다: `pharm`, `load`, `dock_N`, `ward_x`, `station_x`, `room_xN`, `bed_xN`.
+v1.1.0 정규식에는 경유 zone `door_xN`·`cp_x` 도 있다(#273, 아래 F3). 웹 백엔드의 정규식(`web/backend/app/zones.py`)에는 이 둘이 없다.
 
 #### 놓는 곳 프레임의 기준점
 
@@ -548,6 +592,7 @@ zone id 규칙은 `rokey_p3_navigation/zones.py` 의 정규식이다: `pharm`, `
 - 결정: 재범 9/20(사람 지시, 비서 세션이 전달). 세 프레임을 같은 기준으로 통일한다.
 - **값은 아직 미측정이다.** 값은 최종 합성 stage 에서 잰다.
 - `zones.yaml` 의 `pharmacy.belt_end` 와 각 `cabinet` 에 있는 0 은 측정값이 아니다. 비워 둔 자리다.
+- 병원 두 파일의 `pharmacy.belt_end` 는 잰 값이다. `zones.hospital.yaml` 은 A1 끝 롤러 윗면이다. `zones.hospital-receiver.yaml` 은 A1 모듈 탁자 위 정착점이다(아래 병원 zones).
 - 좌표 0 은 유효한 값이다. readiness 가 거르지 못한다.
 - 이 정의에 맞추는 것은 simulation 과 manipulation 의 구현 PR 에서 한다.
 - 지금 스테이지의 `deck_slot_N` TF 원점은 칸 바닥판의 중심이다. 윗면보다 0.004 m 아래다(시뮬 정적 확인).
@@ -566,6 +611,23 @@ zone id 규칙은 `rokey_p3_navigation/zones.py` 의 정규식이다: `pharm`, `
 | 여유 | [부록 A](#부록-a-병원-침상-정차접근점-여유-표-924). 정지 기하만이다. 추종·위치 추정 오차는 빠져 있다 |
 | 관측 | aca8840 · #240 5801268218·5801363458(ArmRiser 접촉 0) |
 
+v1.1.0 의 병원 zones·routes 는 두 벌이다.
+
+- `zones.hospital.yaml`·`routes.hospital.yaml`: 생성기 `--zones`·`--routes`.
+- `zones.hospital-receiver.yaml`·`routes.hospital-receiver.yaml`: 같은 생성기에 `--receiver` 를 더한다.
+- 병원 카메라 기본(`P3_CAMERA_POUCHES=1`)은 receiver 벌을 쓴다(`tools/demo_v2.sh`, #797).
+- `sim/tests/test_hospital_nav.py` 가 두 벌 모두 생성기와 같은지 본다.
+- 두 벌은 `load`·`dock_1`·`pharmacy.belt_end` 만 다르다. 나머지 zone 은 같다.
+
+| 항목 | 값 |
+| --- | --- |
+| 도크 = 적재(재범 9/29 B안, #790) | 두 벌 모두 `dock_1` 자세가 `load` 자세와 같다. 옛 `dock_1` 은 (−7.272, 4.784)였다(`tools/demo_v2.sh` 주석) |
+| `zones.hospital.yaml` | `load` = `dock_1` = (−8.995, 4.686, −90°). A1 끝 롤러에서 집는 자리다 |
+| `zones.hospital-receiver.yaml` | `load` = `dock_1` = (−8.266, 4.102, −90°). `belt_end` = (−8.266, 4.902, 0.366). 9/29 master02 탁자 정착 회차의 값이다(`hospital_nav_files.RECEIVER_*`, [실습 45](../practice/simworld/practice-45.md), #796·#797) |
+| dock_2–4 (#795) | 제 모듈 왼쪽, A1 도크와 같은 상대 자리다. 막히면 9/25 벽 앞 자리를 쓴다(`hospital_nav.zone_poses`). v1.1.0 값은 (−6.015 / −3.018 / −0.076, 4.686, −90°)다 |
+| 적재 이동 생략 | orchestrator 는 두 자세가 5 mm·0.01 rad 안이면(`trip_fsm.load_is_dock`) `GoToZone(load)` 를 보내지 않는다([5절](#5-인터락)) |
+| L3 | B안 도크와 dock_2–4 는 L3 미실행이다(#772 5891599172). 탁자 정착 원 회차(05b8e28, bed_a1 1건)는 도크에서 적재 자리로 이동했다. 도크 = 적재 구성으로 돈 기록은 없다 |
+
 #### 병원 배송 목적지 B·C·D (재범 규칙 9/25 03:3x, #576)
 
 주문 종류가 놓는 곳을 정한다. **병동 주문 → B, 병실 주문 → C(그 병실 입구 복도 협탁), 병상 주문 → D.**
@@ -578,7 +640,7 @@ B·C 는 재범이 오버헤드 컷에 원으로 찍은 씬의 실물 협탁 셋
 | B 간호스테이션 테이블 | `station_b` | (9.584, 4.660, 180°) | (9.934, 3.958, 0.587) | `st-station_b` | 파랑 | 테이블 `SM_SideTable_02a4_01`(씬). 재범 9/24, 983aef0 |
 | C1 병동 입구 위쪽 복도 협탁 | `station_c` (room C1) | (19.228, 5.522, −90°) | (19.930, 5.872, 0.568) | `st-station_c` | 초록 | 협탁 `SM_SideTable_02a4`(씬 over, translate (20.141, 5.872)). 재범 9/25 |
 | C2 병동 입구 아래쪽 복도 협탁 | `station_d` (room C2) | (19.238, −2.411, −90°) | (19.939, −2.061, 0.568) | `st-station_d` | 초록 | 협탁 `SM_SideTable_02a4_02`(씬 def, translate (20.151, −2.061)). 재범 9/25 |
-| D 침상 협탁 D1–D10 | `bed_a1`–`bed_a4`, `bed_b1`–`bed_b6` | `zones.hospital.yaml` | 협탁 윗면 | `pt-<환자 ID>` | 노랑 | 9/23 확정(PDF P3_Map) |
+| D 침상 협탁 D1–D10 | `bed_a1`–`bed_a4`, `bed_b1`–`bed_b6` | `zones.hospital*.yaml`(두 벌 같다) | 협탁 윗면 | `pt-<환자 ID>` | 노랑 | 9/23 확정(PDF P3_Map) |
 
 - 인식표는 7절 규칙 그대로 `st-<스테이션 zone id>`·`pt-<환자 ID>` 다. 작전 카드의 "st-C1"·"st-C2" 는 `st-station_c`·
   `st-station_d` 다. zone id 가 `station_[a-z]` 한 글자 꼴인 것은 웹·주행 정규식을 바꾸지 않으려고다(회차74 50b8769 에서
@@ -599,9 +661,14 @@ B·C 는 재범이 오버헤드 컷에 원으로 찍은 씬의 실물 협탁 셋
 
 #### 경유 zone 과 경로 토폴로지 (F3: 병동 주행·인계, 제안)
 
-아래 경유 zone·토폴로지는 **여전히 제안이고 구현되지 않았다**(위 병원 routes 는 zone 쌍마다 경유점 목록이라 이 구조를 쓰지 않는다).
-값은 아직 없다. 아래 ID 를 지금 `zones.yaml` 에 넣으면 로드가 거부된다.
-정규식 변경과 검증기는 navigation 의 `topology.py` 첫 PR 에서 같이 넣는다.
+아래 경유 zone·토폴로지는 **여전히 제안이다**(위 병원 routes 는 zone 쌍마다 경유점 목록이라 이 구조를 쓰지 않는다).
+v1.1.0 코드에는 일부만 있다.
+
+- 정규식의 `door_xN`·`cp_x` 와 검증기 `topology.py` 는 #273 에서 들어왔다. 그래서 아래 ID 는 zones 로드가 받는다.
+- fleet 은 경유 전용 zone 을 `GoToZone` 목적지로 거부한다(`topology.is_terminal`, #285).
+- 토폴로지 파일(`hospital_topology.yaml`)은 없다. 두 정거장 사이 경로 계산은 노드에 연결되지 않았다. 조항별 현황은 [구현 현황](delivery-contract-v1-status.md)이다.
+
+값은 아직 없다.
 병동 주행의 계층 경로(병동 → 병실 → 침상)에 필요한 것만 더한다.
 
 | 항목 | 값 |
@@ -661,7 +728,8 @@ guard 는 **실행하는 쪽이 거부**하고 orchestrator 도 보내기 전에
 | --- | --- |
 | 허용 조건 | 출발과 같다 |
 | 확인 | fleet 거부 + orchestrator 사전 확인 |
-| 깨지면 | REJECT. orchestrator 는 5 s 뒤 1회 재시도. 그래도 거부면 `DOCKED` 없이 트립을 끝내고 `Deliver` 결과는 `success=false`. `arrived=false`·타임아웃도 `DOCKED` 없이 `success=false` 이고 재시도하지 않는다(7절). **이때 다음 트립은 도크부터 간다**(아래 도크 복귀 우선) |
+| 깨지면 | REJECT. orchestrator 는 5 s 뒤 1회 재시도. 그래도 거부면 `DOCKED` 없이 트립을 끝내고 `Deliver` 결과는 `success=false`. **이때 다음 트립은 도크부터 간다**(아래 도크 복귀 우선) |
+| 실패(v1.1.0) | 거부가 아닌 실패(`arrived=false`·타임아웃·서버 오류)는 다시 보낸다. 간격은 10·20·40 s(sim)이고 최대 3번이다(`TripConfig.return_max_retries`·`return_retry_delay_s`, #749). 매번 `/p3/alerts` 에 `DOCK_RETRY` 를 낸다. 끝내 안 되면 `DOCK_GIVEUP` 을 내고 `DOCKED` 없이 `success=false` 다. cancel 은 다시 보내지 않는다. 9/24 판은 "재시도하지 않는다"였다. #749 는 회차133(#240 5848721883)에서 도크 밖 600 s 정지를 보고 넣었다 |
 
 #### 도크 복귀 우선 (#640, 9/24)
 
@@ -671,6 +739,7 @@ guard 는 **실행하는 쪽이 거부**하고 orchestrator 도 보내기 전에
 | 확인 | orchestrator(`trip_fsm._enter_dispatching`) |
 | 깨지면 | 새 트립은 `DISPATCHING` 에서 먼저 `GoToZone(dock_zone)` 을 보낸다(경고 Note). `arrived` 면 `undocked` 를 푼다. 그 뒤에만 `GoToZone(load)` 로 이어 간다. 실패하면 이 트립의 주문을 닫는다. 시한 초과는 reason `redock_timeout` 이다. 미도착은 reason `redock_not_arrived` 이다. 두 번째 **거부**는 재도킹 중이어도 `goto_rejected` 다. 아직 실은 주문이 없으므로 `ABORT` 다. `_close_all` 에서 `LOADED` 가 아닌 주문은 `HOLD_RETURN` 대신 `ABORT` 다. 리셋은 AMR 을 도크 자세로 되돌린다. 그래서 리셋은 `undocked` 도 푼다 |
 | 관측 | b40e133 · #240 5804528593 — 10/10 회차에서 회복 경로는 **호출되지 않았다**(회귀 없음 증거뿐). 회복 동작 자체는 실측 전이다 |
+| 도크 = 적재(v1.1.0) | `load_at_dock` 이면 재도킹 도착 뒤 이동 없이 적재한다. 도크에 서 있을 때도 `GoToZone(load)` 를 보내지 않고 바로 `AMR_DOCKED_LOAD` 다(#790, `trip_fsm._enter_dispatching`). 이 경로의 L3 는 미실행이다 |
 
 이 절의 `HOLD_RETURN`·`redock_*` reason 은 [예외 → 종료 상태 표](exception-outcomes-v1.md) 3.2 에 다른 조건과 함께 있다.
 
@@ -689,6 +758,7 @@ guard 는 **실행하는 쪽이 거부**하고 orchestrator 도 보내기 전에
 | 허용 조건 | `belt.occupied` false, `AMR_DOCKED_LOAD` 뒤, 배정 요청에 미배출 주문 있음, 그 약품의 활성 슬롯 `count > 0`. 다음 배출의 목표 조건은 [11.3](#113-다음-배출-허가) |
 | 확인 | orchestrator |
 | 깨지면 | 호출하지 않는다. 슬롯 둘 다 0 이면 `DISPENSER_PAUSED` 와 `REFILL_REQUESTED` |
+| 예외(v1.1.0) | `dispense_while_dispatching`(#796)이 참이면 적재 이동을 보내면서 첫 봉투를 배출한다. `AMR_DOCKED_LOAD` 전이다. 노드·launch 기본은 false 다. 병원 카메라 기본은 true 를 준다(`tools/demo_v2.sh`). 도크 = 적재면 이동이 없어 이 길을 타지 않는다(`trip_fsm._enter_dispatching` 순서, 코드 읽기) |
 
 #### 이송 중 파지
 
@@ -761,12 +831,12 @@ N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19]
 | 약통·모듈 QR | `cn-`·`md-`. ID 만 담고 정보는 DB 에서 찾는다. [QR·DB·카메라 계약](qr-db-camera-contract-v1.md) 1·2절 |
 | 주문 풀 | `rokey_p3_orchestrator/config/order_pool.yaml` (orchestration). QR 이미지는 이 파일로 생성해 `rokey_p3_description/models/qr/<id>.png` (simulation 이 생성 스크립트 소유) |
 | 액션 타임아웃(sim) | `GoToZone` 120 s(load·dock), 180 s(병동). `PickPouch` 60 s. `ScanTag` 30 s. `Refill` 90 s |
-| 서비스 시한(wall) | `Dispense` 2 s(기본. 병원 기동은 10 s — [2.1](#pharmacydispense)). `Reset`(`/sim/reset`) 30 s. 서버가 안 보이는 시간도 이 안에 든다. 넘으면 리셋 실패([6절](#6-리셋-barrier)) |
+| 서비스 시한(wall) | `Dispense` 2 s(기본. 병원 기동은 30 s — [2.1](#pharmacydispense)). `Reset`(`/sim/reset`) 30 s. 서버가 안 보이는 시간도 이 안에 든다. 넘으면 리셋 실패([6절](#6-리셋-barrier)) |
 | 서버 탐색(wall) | 액션 서버·서비스가 아직 안 보이면 거부가 아니라 기다린다. 최대 10 s(`server_wait_s`), 넘으면 거부로 본다. `/sim/reset` 만 `reset_timeout_s`(30 s) 전체를 기다린다 |
 | cancel 종결 대기(wall) | cancel 한 goal 은 종결(결과·거부)을 최대 10 s(`cancel_wait_s`) 기다린다. 트립에서는 그동안 대체 goal·`Dispense` 를 보내지 않는다. 리셋에서는 drain(6절 1)이다. 보충은 종결 뒤에 재시도한다 |
-| 벨트 | `Dispense` 뒤 `belt_timeout_s`(기본 20 s sim) 안에 `at_end` 가 안 오면 배출 실패. 주문 `ABORT`, 벨트는 리셋 대상. 병원 기동은 `P3_BELT_TIMEOUT_S` 기본 60 s 를 넘긴다(컨베이어 운반 34.58 s 실측 — 커밋 `8b7ccb8`, main 에는 PR #577 머지 `a2c8dc7` 로 들어옴, #240 회차 ID 미확인) |
-| 재시도 | `PickPouch` 1회(같은 goal 다시). `Dispense` `accepted=false` 면 2 s 뒤 재호출, 호출은 총 3회(코드 `TripConfig.dispense_max_calls`). 3회째도 거부면 그 주문 `ABORT`(reason = 거부 message, 예 `pool_exhausted` — 50b658a · #240 5802751527). `GoToZone` 거부는 5 s 뒤 1회(출발·복귀, [5절](#5-인터락)). `arrived=false`·타임아웃은 재시도 없음(Nav2 recovery 에 맡긴다). `ScanTag` 1회. `Refill` 실패는 `refill_retry_delay_s`(5 s sim) 뒤 최대 `refill_max_attempts`(3)번 |
-| 트립 제한 시간 ① FSM(sim) | **재범 결정(9/24): 600 s sim 유지.** orchestrator 파라미터 `trip_limit_s`(`TripConfig`), 기본 **600 s sim**. 기산점: 트립 수락 순간의 sim 시각(`started_s`, `REQUEST_ACCEPTED` 를 내는 같은 호출에서 정한다). 만료 효과: `IDLE`·`RESETTING`·`RETURNING` 이 아니면 남은 주문 `TIMEOUT`(reason `trip_limit`), 진행 중 goal cancel, 종결 뒤(최대 10 s wall) 복귀 goal. **실행 설정값(관측, 9/24 main 66450ae 코드 읽기)**: 어떤 기동 경로(`tools/demo_v2.sh`, `stub_loop.launch.py`)도 이 파라미터를 넘기지 않고 protocol 파일에도 값이 없다 — 지금까지 회차는 전부 기본값 600 s sim 이다. 값·판정 방식을 바꾸는 것은 별도 결정·계약·구현 검증이다(이 절은 코드를 바꾸지 않는다) |
+| 벨트 | `Dispense` 뒤 `belt_timeout_s`(기본 20 s sim) 안에 `at_end` 가 안 오면 배출 실패. 주문 `ABORT`, 벨트는 리셋 대상. 병원 기동은 `P3_BELT_TIMEOUT_S` 기본 60 s 를 넘긴다(컨베이어 운반 34.58 s 실측 — 커밋 `8b7ccb8`, main 에는 PR #577 머지 `a2c8dc7` 로 들어옴, #240 회차 ID 미확인). 34.58 s 는 컨베이어 배율 1 에서 잰 값이다. v1.1.0 병원 preset 은 배율 2 다(`HOSPITAL_CONVEYOR_SPEED_SCALE`, `--conveyor-speed-scale`, #789). 배율 2 의 운반 시간은 L3 미확인이다(`sim/standalone/pharmacy_stage.py` 100–105행). 병원 카메라 기본(receiver)에서 `at_end` 는 봉투가 A1 모듈 탁자에 1 s 정착한 것이다([11.1](#111-pharmacybelt-의-뜻과-한계)) |
+| 재시도 | `PickPouch` 1회(같은 goal 다시). `Dispense` `accepted=false` 면 2 s 뒤 재호출, 호출은 총 3회(코드 `TripConfig.dispense_max_calls`). 3회째도 거부면 그 주문 `ABORT`(reason = 거부 message, 예 `pool_exhausted` — 50b658a · #240 5802751527). `GoToZone` 거부는 5 s 뒤 1회(출발·복귀, [5절](#5-인터락)). `arrived=false`·타임아웃은 재시도 없음(Nav2 recovery 에 맡긴다). 예외: 도크 복귀의 실패는 10·20·40 s(sim) 뒤 최대 3번 다시 보낸다(#749, 5절). `ScanTag` 1회. `Refill` 실패는 `refill_retry_delay_s`(5 s sim) 뒤 최대 `refill_max_attempts`(3)번 |
+| 트립 제한 시간 ① FSM(sim) | **재범 결정(9/24): 600 s sim 유지.** orchestrator 파라미터 `trip_limit_s`(`TripConfig`), 기본 **600 s sim**. 기산점: 트립 수락 순간의 sim 시각(`started_s`, `REQUEST_ACCEPTED` 를 내는 같은 호출에서 정한다). 만료 효과: `IDLE`·`RESETTING`·`RETURNING` 이 아니면 남은 주문 `TIMEOUT`(reason `trip_limit`), 진행 중 goal cancel, 종결 뒤(최대 10 s wall) 복귀 goal. **실행 설정값(관측, 9/24 main 66450ae 코드 읽기)**: 어떤 기동 경로(`tools/demo_v2.sh`, `stub_loop.launch.py`)도 이 파라미터를 넘기지 않고 protocol 파일에도 값이 없다 — 지금까지 회차는 전부 기본값 600 s sim 이다. v1.1.0(`f316197`)에서도 넘기는 경로가 없다. 값·판정 방식을 바꾸는 것은 별도 결정·계약·구현 검증이다(이 절은 코드를 바꾸지 않는다) |
 | 관측 대기 한도 ② 도구(wall) | `tools/hospital_orders.py --trip-timeout`, 기본 900 s **wall** × 정거장 수(병실 묶음은 침상 수, 1인·긴급 1). 기산점: 앞 요청이 끝나고 도구가 그 요청을 보내기 시작한 순간(기다리면 풀리는 거부의 재시도 시간도 이 안에 든다). 만료 효과: **도구만 멈춘다** — 남은 요청을 보내지 않고 그때까지를 판정 로그에 남긴다(`stopped`·`stopped_at`). 오케스트레이터 트립은 건드리지 않는다. ②는 ①을 대체하지 않는다(재범 결정 9/24: 두 시계를 구분하고 ②는 대체가 아니다). 현장 값은 회차의 도구 명령에서 본다: 골든 138cbac(#240 5798100488·5798652432 가 이 골든의 회차 댓글이다. 10건 1회차 원문 댓글 ID 는 미확인), 도구 8df3513 은 1인 기준 900 s 에 병실 묶음이 걸렸고, 50b658a · #240 5802751527 · b40e133 · #240 5804528593 은 b1f018b(× 정거장 수) |
 | 중복·늦은 결과 | goal·서비스 호출마다 token(epoch, owner, seq)을 붙인다. 지금 기다리는 token 이 아닌 수락·결과·피드백은 같은 epoch 안이어도 버린다. 이전 epoch 의 결과는 버리되 리셋 drain 의 종결 확인에는 쓴다. 액션 결과는 wrapper status 를 payload 보다 먼저 본다(CANCELED 는 canceled, SUCCEEDED 가 아니면 성공으로 읽지 않는다) |
 
@@ -815,12 +885,24 @@ N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19]
 | 감속기 두 줄 | `speed limit … 받은 코스트맵 N장` 의 N 이 늘어난다(구독이 붙었다), 그리고 `여유 x.xx m` 또는 `여유 ≥1.80 m` 줄이 있다(`여유 모름` 만이면 감속기가 눈을 감은 것이다). [navigation README](../../src/rokey_p3_navigation/README.md#speed_governor) |
 | 연속 | 병원 주문 10건: 도구 `tools/hospital_orders.py`(#616). 10/10 관측 b40e133 · #240 5804528593 |
 
+위 표는 9/24 판이다. 그 뒤 acceptance 판정선은 frozen protocol 로 옮겨 갔다.
+
+#### L3 병원 acceptance (v1.0.0·v1.1.0)
+
+| 항목 | 값 |
+| --- | --- |
+| 판정선(지금) | protocol `hospital-full-acceptance-v4`(frozen, #773) §4·§7. 한 회전 16 attempt 중 성공 ≥ 15(≥ 90 %)면 PASS 다. 실패마다 failure_class·원인·근거를 남긴다. 감속기는 §4(b) G1·G2 다. rtf 는 기록만 한다(§4(e)). 판정선 결정은 재범 9/27(#240 5854486187)이다 |
+| 회전 7 (v1.0.0) | 코드 `9760d9d`, master01 attempt 1–11·14–16 14/14 성공. attempt 12·13(다중 PC)은 미실행이다. 판정표는 #771 5867873681 이다. 태그 `v1.0.0`(`a5d1107`)과의 차이는 프론트 5파일이다(릴리스 본문) |
+| v1.1.0 | `f316197` 로 돈 acceptance 회전은 없다(릴리스 본문). v1.1.0 의 새 기본(카메라 집기·도크 = 적재·근접 0.7 m/s·컨베이어 2배·`preferred_first`)은 전부 acceptance 미실행이다 |
+| 범위 | protocol v4 는 카메라 집기(`P3_CAMERA_POUCHES=1`)를 범위 밖으로 둔다(§1). fingerprint 는 `P3_SIM_SENSORS=1` 을 요구한다(§5). 그래서 v1.1.0 병원 기본 구성은 v4 의 attempt 가 아니다 |
+| 카메라 경로 L3 | 05b8e28 에서 bed_a1 1건 `DELIVERED`(9/29 master02, [실습 45](../practice/simworld/practice-45.md), #796)뿐이다. 탐색 실습이고 acceptance 가 아니다. 그 설정을 합친 7860b4c·f316197 은 L3 미실행이다(#772 5891599172) |
+
 스텁은 `rokey_p3_bringup` (orchestration 소유)에 둔다. 다른 레인 패키지를 건드리지 않고, launch 인자 `use_stub_arm`, `use_stub_fleet`, `use_stub_sim`, `use_stub_detector` 로 실물이 되는 대로 하나씩 끈다.
 
 `use_stub_sim` 은 `Dispense`·`Reset` 서버, `/pharmacy/belt`, `/amr_1/gripper/holding` 에 더해 **`/evaluator/cabinet` 을 낸다.** 스텁 arm 이 `POUCH_PLACED` 를 내면 그 주문을 그 정거장 보관함에서 `present=true` 로 관측한 것으로 발행한다.
 그래서 스텁 환경에서도 orchestrator 는 `SUCCESS` 를 내지 않고 event_logger 만 쓴다. `Deliver` 결과의 `success`(주장 `DELIVERED`)와 종료 상태 `SUCCESS`(평가 관측)는 다른 것이고 같은 단어로 쓰지 않는다.
 
-이 PR 시점의 검증: **전부 미실행.**
+이 PR 시점의 검증: **전부 미실행.** (v1 작성 때의 문장이다. 그 뒤 L3 기록은 위 두 병원 표에 있다.)
 
 ## 9. 변경·롤백
 
@@ -842,6 +924,12 @@ N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19]
 | `msg/OrderStatus.msg` | 상수 추가: `STATE_DELIVERED=2` (orchestrator 의 주장. `SUCCESS` 는 평가 경로만 쓴다) |
 | `action/Deliver.action` | 주석: `success` = 모든 주문이 `DELIVERED`. 필드 변경 없음 |
 | `README.md` | "정하지 않은 것" 세 항목을 이 문서 링크로 |
+
+v1.1 뒤에 더해진 것(v1.1.0 `rokey_p3_interfaces` 에 있다, 이름 추가라 호환):
+
+- msg 다섯: `BeltObservation`·`GripperState`·`GripperCommand`·`ArmClearance`·`DockingState`(11.6, #268).
+- srv `CheckContainer`([QR·DB·카메라 계약](qr-db-camera-contract-v1.md) 2.3절).
+- `PickPouch` goal 의 `zone_id`(10.1).
 
 ### 10.1 `PickPouch` 에 `zone_id` (작전 승인 9/23, 이 절을 담은 PR 머지로 확정)
 
@@ -868,6 +956,7 @@ zone_id 나 cabinet_frame 중 하나는 있다" 뿐이다), 실행에서 놓을 
 **병동 묶음(mode 3).** `station_a` 에는 `cabinet` 이 없다. 그래서 mode 3 주문은 위 규칙대로 `not_detected`
 로 닫힌다. v2 범위 밖이라 그대로 둔다(작전 결정 9/23) — 나중에 살릴 때는 `zones.hospital.yaml` 의
 `station_a` 에 cabinet 을 더하는 것 하나이고 코드는 안 바뀐다.
+9/25 부터 병원의 병동 묶음 목적지는 `station_b` 다(3절 "병원 배송 목적지 B·C·D", #576). v1.1.0 의 `station_a` 에는 여전히 cabinet 이 없다.
 
 **L3 관측.** 0819f80 이다. master02 다. `ord-0005` 다. bed_b1 이다. 다섯 장면 5/5 다. touch 는 0 이다. rtf 는 0.501 이다.
 리하03 이다. 다침상 첫 L3 관측이다. 팔 파라미터 `cabinet_frame` 은 bed_a1 그대로였다. goal 의 `zone_id` 가 이겼다.
@@ -887,6 +976,7 @@ zone_id 나 cabinet_frame 중 하나는 있다" 뿐이다), 실행에서 놓을 
 
 이름 추가라 호환이다. 발행자 `speed_governor`, 구독자 Nav2 `controller_server`(`speed_limit_topic`). 규칙은 [2.2](#amr_1speed_limit).
 구현 #620(다시 발행·LETHAL 100·scan 토픽)·#631(넓다 판정)·#634(끊김 2 s → 모름). 관측은 2.2 표의 회차다.
+그 뒤: 정지 규칙 #721(9/25, 기본 켬, 발동 미검증)과 근접 속도 0.5 → 0.7 m/s #788(9/29, L3 미실행). 메시지·토픽 이름은 그대로다.
 
 ### 10.4 GoToZone 마지막 구간 정책 (9/24)
 
@@ -908,6 +998,7 @@ A1 은 이 절의 보강 묶음 이름이다.
 각 항목의 "현재"는 지금 코드의 기본 동작이다. "목표"는 새 관측이나 opt-in 인자로 켜는 동작이다.
 **(제안·미확정)** 표시가 붙은 것은 아직 결정되지 않은 항목이다. 그 표시가 풀리기 전에는 기본값으로 켜지 않는다.
 근거와 코드 위치는 [컨베이어 CPS 계획](../planning/conveyor-cps-integration-plan.md) 3·5절이다.
+"현재"는 v1.1.0(`f316197`) 코드와 대조했다. 조항별 PR·켜는 인자·시험은 [구현 현황](delivery-contract-v1-status.md)이다.
 
 ### 11.1 `/pharmacy/belt` 의 뜻과 한계
 
@@ -923,6 +1014,11 @@ A1 은 이 절의 보강 묶음 이름이다.
   - 목표: 이때 `occupied=true` 를 유지해 배출을 막는다(fail-closed: 소실이어도 비었다고 보지 않음). 복구는 리셋이다.
   - 현재: 소실·이탈이면 `occupied=false` 가 된다 **(fail-closed 기본값 제안·미확정, 그 전에는 opt-in 인자)**.
 - `occupied=false` 는 다음 배출 허가가 아니다(11.3).
+- 병원 탁자 정착 모드(스테이지 `--hospital-receiver-prim`, #796)는 v1.1.0 병원 카메라 기본이다(`P3_HOSPITAL_RECEIVER_PRIM`, `tools/demo_v2.sh`).
+  - 종단 구역은 A1 모듈 탁자 윗면이다. 정착 시간은 1 s 다.
+  - 이 모드는 소실·이탈 때 `occupied=true` 를 유지한다(`sim/standalone/pharmacy_stage.py` 1988행 `fail_closed=bool(receiver) or …`).
+  - 위 "fail-closed 기본값 제안·미확정" 과 어긋난다. 이 모드에서 켜기로 한 결정의 출처는 찾지 못했다(미확인).
+  - 속도 미수신 규칙은 여전히 `--belt-fail-closed` 일 때만이다(같은 파일 2362행).
 
 ### 11.2 `/pharmacy/dispense` 재전송
 
@@ -970,9 +1066,9 @@ isaac: `POUCH_LOST`(추적 소실·벨트 밖 이탈), `BELT_AT_END_TIMEOUT`(종
 
 기존 토픽은 스텁·시연 경로용으로 그대로 둔다. 아래는 새 이름·타입 추가(9절상 호환)다. 기존 msg·srv·action 은 바꾸지 않는다.
 물리 피킹 경로는 해당 새 토픽이 없으면 시작을 거부한다. 기존 Bool·`BeltState` 로 물리 경로를 허가하지 않는다.
-지금은 아무도 발행하지 않는다.
-생산자·소비자 구현은 이 타입 뒤의 PR 에서 한다.
-Isaac JSON 이름과 adapter 변환도 그 PR 에서 한다.
+v1.1.0 에서는 다섯 토픽 모두 생산자가 코드에 있다. Isaac JSON 이름과 adapter 변환도 있다.
+전부 opt-in 이다. 기동 기본(`tools/demo_v2.sh`)은 하나도 켜지 않는다.
+생산자·소비자 PR 과 켜는 인자는 [구현 현황](delivery-contract-v1-status.md) 11.6 이다.
 
 | 이름 | 타입 | 생산자 | QoS | 뜻 |
 | --- | --- | --- | --- | --- |
@@ -1049,12 +1145,14 @@ Isaac JSON 이름과 adapter 변환도 그 PR 에서 한다.
   - 배출·피킹·다음 배출 허가별로 JSON 파일 하나씩 둔다. 한 벡터는 관측 열과 기대 허가다.
   - 물리(정지 거리·흡착)를 대신하지 않는다.
   - 위치 **(제안·미확정)**: `src/rokey_p3_interfaces/contract_vectors/conveyor_arm/`.
+  - v1.1.0 에는 `conveyor_arm/v1/` 에 `dispense.json`·`pick.json`·`next_dispense.json` 이 있다(#253·#261).
 
 ## 부록 A. 병원 침상 정차·접근점 여유 표 (9/24)
 
 앵커 `sim/scenes/hospital_navigationv1.anchors.json` 의 침상·협탁 상자와 대조한 **정지 기하**다. 추종·위치 추정 오차는 빠져 있다.
 몸체 반길이 0.466 · 반폭 0.397, 팔 받침 뒤끝 0.500(폭 0.30). 제자리 회전 반경은 몸체 모서리 0.612 m(생성기는 받침을 몸체 폭으로 잡은 0.638 m 를 쓴다).
 원 계산은 #240 5801006935. 생성기 기준값은 `sim/tests/test_hospital_nav.py` 가 매 커밋 본다.
+v1.1.0 대조: 아래 정차 자세는 `zones.hospital.yaml`·`zones.hospital-receiver.yaml` 의 bed 자세와 같다. 접근점·여유 값은 대조하지 않았다(미확인).
 
 | zone | 침상 | 정차 (x, y, yaw°) | 정지 여유 | 정차 자리 회전 여유 | 9/23 접근점 · 협탁까지 | 9/24 접근점 · 침상·협탁까지 |
 | --- | --- | --- | --- | --- | --- | --- |

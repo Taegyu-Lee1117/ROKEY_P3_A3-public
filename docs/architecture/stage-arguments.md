@@ -1,29 +1,72 @@
-# 스테이지 인자·기본값 (병원 preset, 9/24)
+# 스테이지 인자·기본값 (병원 preset, v1.1.0)
 
 - 상태: 현황 기록. 계약을 바꾸지 않는다. 값이 바뀌면 이 표와 근거 회차를 같이 고친다
+- 기준: main `f316197` = 태그 `v1.1.0`. 표의 값은 이 커밋의 `sim/standalone/pharmacy_stage.py`(`PRESETS["hospital"]`, 138–216행)와 `tools/demo_v2.sh` 에서 옮겼다
 - 대상: `sim/standalone/pharmacy_stage.py` 의 `--preset hospital`(병원 전 구간)과 그것을 띄우는 `tools/demo_v2.sh`
-- 이웃: Isaac 쪽 토픽 형식과 어댑터는 [ADR 0002](../adr/0002-isaac-json-topics-and-ros-adapter.md), 이름·QoS 는 [계약 v1](delivery-contract-v1.md)
+- 이웃: Isaac 쪽 토픽 형식과 어댑터는 [ADR 0002](../adr/0002-isaac-json-topics-and-ros-adapter.md), 이름·QoS 는 [계약 v1](delivery-contract-v1.md), 지금 구성 그림은 [시스템 그림](system-overview.md)
 
 스테이지 인자는 계약의 이름이 아니다. 그러나 회차 결과를 바꾸는 값이라 **값·근거 회차·바꾸는 법**을 한곳에 적는다.
 근거 열은 실행 조합 SHA 와 #240 댓글 ID 다(main SHA 가 아니다). "고른 값"은 잰 값이 아니라는 뜻이다.
+v1.1.0 에서 새로 기본이 된 값(아래 **v1.1.0** 표시)은 L3 acceptance 미실행이다([v1.1.0 릴리스](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.1.0), #772 [5891599172](https://github.com/jaebeom/ROKEY_P3_A3/issues/772#issuecomment-5891599172)).
 
 ## 1. 값
 
 | 인자 | 병원 값 | 인자 기본(preset 밖) | 근거 | 바꾸는 법 |
 | --- | --- | --- | --- | --- |
 | `--pouch-pool` | **15**(`HOSPITAL_POUCH_POOL`, 9/25) | 8 | 배달한 봉투는 보관함에 남아 풀로 돌아오지 않는다. QR 라벨은 풀 크기만큼만 주문 id 를 돌려 붙인다(`pouch.pool_labels`). 풀 8 에서 ord-0009·0010 은 라벨 봉투가 없었고 `pool_exhausted` 로 거부됐다(50b658a · 5802751527). 12 = 병원 주문 풀 10 + 여벌 2. 12 뒤 `pool_exhausted` 0(b40e133 · 5804528593). #643. 9/25: 주문 풀에 테이블 주문 셋(ord-0011 B·0012 C1·0013 C2)이 더해져 15 = 13 + 여벌 2 | 주문 풀이 늘면 같이 늘린다. 주차 줄(x −8.5, y 7.0 + 0.15 i)이 빈 자리인지 `sim/tests/test_hospital_full.py` 가 본다 |
-| `--seed` | `P3_V2_SEED`(기본 **7**) | 0 | 진열(`workcell_stock`)·봉투 스폰의 랜덤. 전에는 팔 `v2_seed` 에만 가고 스테이지는 0 에 고정이었다(회차38). seed 7 진열에서 빈 칸 4개가 seed 0 과 달랐고 5/5(68dd351 · 5802558111). #642 | `P3_V2_SEED=<n>`. 예전 진열은 `P3_STAGE_ARGS="--seed 0"`(뒤 값이 이긴다) |
+| `--seed` | `P3_V2_SEED`(기본 **7**) | 0 | 진열(`workcell_stock`)·봉투 스폰의 랜덤. 전에는 팔 `v2_seed` 에만 가고 스테이지는 0 에 고정이었다(회차38). seed 7 진열에서 빈 칸 4개가 seed 0 과 달랐고 5/5(68dd351 · 5802558111). #642. v1.1.0 병원 preset 은 빈 칸이 0 이다(#791). seed 가 비우는 칸은 없다(`--workcell-empty-cells` 도움말: 비울 칸을 seed 로 고른다) | `P3_V2_SEED=<n>`. 예전 진열은 `P3_STAGE_ARGS="--seed 0"`(뒤 값이 이긴다) |
 | `--render-every` | **2** | 1 | 아래 2절 | `P3_STAGE_ARGS="--render-every 1"`. 촬영처럼 화면이 중요하면 |
 | `rail_drive` | **[1e5, 1e4, 5e4]**(`VERIFIED_RAIL_DRIVE`) | [1e7, 1e5, 1e8] | 아래 2절. 병원 preset 이 정한다 | `--rail-drive a b c`. 밀림은 `rail_follow … worst_m` 줄(문턱 `--rail-follow-warn-m` 0.02 m, 판정선 아님) |
 | `--canister-contact-threshold-n` | **5.0** N | 5.0 | 0 이면 선반에 얹힌 약통 쌍이 매 스텝 보고돼 PhysX 재질 경고 419,292줄, rtf 0.32(9/23 병원 한 바퀴). 5 N 은 약통 무게 위·밀린 접촉 아래로 **고른 값**이다(396958e). 런카드 4절 | 인자로 준다. 낮추면 경고가 는다 |
 | `--tray-clip` | **켬** | 끔 | **실물 트레이 봉투 홀더(칸 클립)의 대응물**이다. 칸에 놓여 멈춘 봉투를 트레이에 붙인다(`tray clip on`). 팔이 그 봉투를 잡으면 푼다(`tray clip off … reason=picked`). 리셋·STOP 이면 모두 푼다. 트레이 고무 매트(μ 1.0)로도 1.0 m/s 곡선에서 3.4 cm 밀렸다(737fee9 Play/Stop). 마찰로 설명이 안 되는 크기다. 그래서 붙인다(재범 9/24 20:5x). 조인트 프림을 실행 중에 만들지 않는다. 흡착과 같은 텔레포트 추종이다 | `--no-tray-clip` |
-| `P3_DISPENSE_TIMEOUT_S`(`demo_v2.sh`, 어댑터 `dispense_timeout_s`) | **30** s | 계약 기본 2 | 어댑터가 Isaac 조제 응답을 기다리는 wall 시한이다. 10 에서 ord-0009 가 `not_ready` 로 3회 거부됐다. 30 은 #660(afc1135) 뒤 `tools/demo_v2.sh` 128행 기본값이다 | `P3_DISPENSE_TIMEOUT_S=<s>`. 병원(`P3_WORLD=hospital`)에만 붙는다 |
-| `--hospital-decor` | **켬** | 끔 | 바닥 안내선·자리 표시·충전 표시(#669). RC-3 은 M0609 셀 바닥(`0cfdb93`, 재범 9/25)을 더한다. 충돌체가 없어 라이다·접촉에 안 보인다 | `--no-hospital-decor` |
+| `P3_DISPENSE_TIMEOUT_S`(`demo_v2.sh`, 어댑터 `dispense_timeout_s`) | **30** s | 계약 기본 2 | 어댑터가 Isaac 조제 응답을 기다리는 wall 시한이다. 10 에서 ord-0009 가 `not_ready` 로 3회 거부됐다. 30 은 #660(afc1135) 뒤 `tools/demo_v2.sh` 기본값이다(v1.1.0 146행) | `P3_DISPENSE_TIMEOUT_S=<s>`. 병원(`P3_WORLD=hospital`)에만 붙는다 |
+| `--hospital-decor` | **켬** | 끔 | 바닥 안내선·자리 표시·충전 표시(#669). RC-3 은 M0609 셀 바닥(`0cfdb93`, 재범 9/25)을 더한다. 천장 방향 안내판 4장·로비 벽 안내 3장은 #781 이 더했다. 충돌체가 없어 라이다·접촉에 안 보인다 | `--no-hospital-decor` |
 | 병실 테이블 C1·C2 | 씬 실물 | — | 재범 9/25(병실 주문 → C, 오버헤드 컷의 원): 병동 입구 복도 협탁 둘. C1 = `station_c` → `/World/Environment/hospital/SM_SideTable_02a4`(씬 over) translate (20.1414, 5.8722), C2 = `station_d` → `/World/Environment/hospital/SM_SideTable_02a4_02`(씬 def) translate (20.1508, −2.0611). 둘 다 scale 1.185·1.950·0.7, yaw −90 → 상자 0.823(x) × 1.088(y), 윗면 0.568 m. 상자 C1 x 19.730–20.553 y 5.328–6.416, C2 x 19.739–20.562 y −2.605–−1.517 — 지도의 막힌 칸과 맞다(시험). 스테이지가 세우지 않는다. 윗면 색(초록)은 스테이지 경로 `/World/P3Base/Scene/Environment/hospital/…` 에 입힌다 | zone 이름·자리는 `hospital_nav.CORRIDOR_TABLES` 에서 바꾸고 zones·routes 를 다시 만든다 |
-| `--traffic-dummies` | **2**(`HOSPITAL_TRAFFIC_DUMMIES`, RC-3) | 0 | 회피 장면(재범 9/25 00:2x, 안전판 v0.5.0). 합본 모양 가짜 AMR 이 로비·복도 고정 루프를 0.5 m/s 로 돌고 진짜 AMR 이 1.5 m 안이면 선다. 판정선이 실패하면 0 으로 되돌린다(작전 결정 규칙). L3 미실행 | `--traffic-dummies 0` |
-| `--pedestrians` | **2**(`HOSPITAL_PEDESTRIANS`, RC-3) | 0 | 회피 장면(재범 9/25). 로비(x 5.5)·병동 앞 복도(x 16.5) 왕복 선에 한 명씩, 0.8 m/s 로 멈추지 않는다. 충돌체가 있어 라이다·접촉 로그에 보인다(`63eeb29`). 판정선이 실패하면 0 으로 되돌린다. L3 미실행 | `--pedestrians 0` |
+| `--traffic-dummies` | **2**(`HOSPITAL_TRAFFIC_DUMMIES`, RC-3) | 0 | 회피 장면(재범 9/25 00:2x, 안전판 v0.5.0). 합본 모양 가짜 AMR 이 로비·복도 고정 루프를 0.5 m/s 로 돌고 진짜 AMR 이 1.5 m 안이면 선다. 판정선이 실패하면 0 으로 되돌린다(작전 결정 규칙). 병원 acceptance 회전 1–7 은 이 preset 기본으로 돌았다(회전 7 코드 `9760d9d` 도 2) | `--traffic-dummies 0` |
+| `--pedestrians` | **2**(`HOSPITAL_PEDESTRIANS`, RC-3) | 0 | 회피 장면(재범 9/25). 로비(x 5.5)·병동 앞 복도(x 16.5) 왕복 선에 한 명씩, 0.8 m/s 로 멈추지 않는다. 충돌체가 있어 라이다·접촉 로그에 보인다(`63eeb29`). 판정선이 실패하면 0 으로 되돌린다. 회전 7 코드 `9760d9d` 도 2 다 | `--pedestrians 0` |
 | `--lidar-debug` | 끔 | 끔 | 촬영용이다(재범 9/25). amr_1 라이다 스캔 점을 뷰포트에 그린다. 회피 장면에서 보행자·더미가 스캔에 잡히는 것을 보이려는 것이다. `--amr-lidar` 가 있어야 한다. 렌더 프로덕트를 하나 더 만든다. rtf 를 먹는다. 판정·토픽과 무관하다. 못 그리면 경고만 남긴다(`amr lidar debug draw writer=…` / `WARN … disabled`). writer 이름은 Isaac 버전마다 다르다. 두 이름을 차례로 찾는다. **L3 미달이다.** writer 는 등록된다. 점이 안 보인다(#240 5855007892). NVIDIA 예제도 이 PC 에서 점이 뚜렷하지 않다(#240 5855053269). 촬영에서는 쓰지 않는다. 회피 장면의 스캔은 웹 live-sensors 로 보인다(작전 9/27) | `P3_STAGE_ARGS="--lidar-debug"` |
 | `--block-path` | 끔 | 끔 | 정지 규칙(#721) **발동** 시험 소품. 사람 크기 빨간 캡슐이 바닥 아래 숨어 있다가 amr_1 이 1.5 m 안에 들면 load → 병동 공통 구간(로비 (4.54, 4.21)) 에 한 번 올라오고 5 s 뒤 내려간다(고른 값, `p3sim/path_block.py`). 기대 로그 `block_path placed` → `governor stop reason=obstacle` → `block_path lifted` → `governor resume`, 접촉 0. 회차127 은 더미가 1.5 m 밖에서 서서 0.6 m 문턱에 든 적이 없었다. 시험 회차에만 켜고 더미·보행자는 0 으로 둔다. L3 미실행 | `P3_STAGE_ARGS='--block-path --traffic-dummies 0 --pedestrians 0'`, 자리·거리·시간은 `--block-path-at X Y`·`--block-path-trigger M`·`--block-path-hold S` |
+| `--workcell-empty-cells` / `--workcell-consume` | **0 / 켬**(**v1.1.0**, #791) | 4 / 끔 | 재범 9/29 N3 "쓴 만큼 줄게". 조제실 18칸을 가득 채운다. 조제기에 넣은 약통은 `--respawn-delay-s`(2 s) 뒤 바닥 아래(z −5 m)로 치우고 그 칸은 빈 칸이 된다. 리셋하면 다시 찬다. 웹이 재고를 보인다(`dispenser.stock`). L3 미실행 | `--workcell-empty-cells 4`, `--workcell-consume` 는 preset 에서만 켜진다(끄는 인자 없음, `P3_STAGE_ARGS` 로 되돌릴 수 없다) |
+| `--conveyor-speed-scale` | **2.0**(`HOSPITAL_CONVEYOR_SPEED_SCALE`, **v1.1.0**, #789) | 1.0 | 재범 9/29 "속도 올리기". 잰 표면 속도(롤러 0.5 m/s)에서 봉투는 출발→A1 에 34.58 sim s 걸렸다. 봉투가 롤러에서 미끄러져 실효 약 0.15 m/s 였다. 방향·분기·끝 롤러 잡기는 그대로다. **L3 미확인**: 끝 롤러 튐·분기 낙하·A1 정착을 마스터 랩에서 본다(`pharmacy_stage.py` 100–105행 주석) | `--conveyor-speed-scale 1` |
+| `--dock-wall-opacity` | **0.35**(`HOSPITAL_DOCK_WALL_OPACITY`, **v1.1.0**, #792) | 1.0 | 재범 9/29 "반투명으로 약이 오는 것". 조제실 남쪽 도크 벽(y 5.35)의 재질만 바꾼다. 환경 USD 는 그대로다. 라이다 통과 여부·rtf 는 L3 미확인(#772 5891599172) | `--dock-wall-opacity 1` |
+| `--hospital-receiver-prim` | `P3_HOSPITAL_RECEIVER_PRIM`. 카메라 기본에서 **`/World/P3Base/Scene/Environment/hospital/SM_SideTable_02a_74`**(**v1.1.0**, #796·#797) | 없음 | A1 모듈 탁자(receiver) 경계에서 봉투의 롤러 통과·정착을 본다. 끝 롤러 강제 정지는 하지 않는다. 합본은 그 탁자 앞 적재 자리(= dock_1)에서 집는다. 9/29 master02 탐색 실습 1건(`05b8e28`, `bed_a1` DELIVERED, [실습 45](../practice/simworld/practice-45.md))이 근거다. v1.1.0 통합본 L3 는 미실행 | `P3_HOSPITAL_RECEIVER_PRIM=`(빈 값)이면 끈다. 그때는 `P3_ZONES` 도 `zones.hospital.yaml` 로 준다(`tools/demo_v2.sh` 47–48행) |
+
+## 1.1 병원 기동 기본값 (`tools/demo_v2.sh`, v1.1.0)
+
+스테이지 밖에서 회차를 바꾸는 기동 변수다. `P3_WORLD=hospital` 일 때의 기본값이다.
+**v1.1.0** 표시는 #797(`2c08bef`)에서 기본이 된 값이다. L3 acceptance 미실행이다.
+
+| 변수 | 병원 기본 | 뜻 | 근거 |
+| --- | --- | --- | --- |
+| `P3_CAMERA_POUCHES` | **1**(**v1.1.0**) | 봉투를 손 카메라 QR 로 찾는다. QR 이 주문과 맞아야 집는다 | 재범 9/29 "QR 반드시 찍고"(#784). `tools/demo_v2.sh` 126·162행 |
+| `P3_CAMERA_TAGS` | `P3_CAMERA_POUCHES` 를 따른다(= 1) | 병상·스테이션 인식표(`pt-`·`st-`)도 손 카메라 QR 로 읽는다(`scan_tag_source:=camera`) | #784. 163행 |
+| `P3_ZONES` / `P3_ROUTES` | 카메라 기본: **`zones.hospital-receiver.yaml` / `routes.hospital-receiver.yaml`**(**v1.1.0**). 참값(`P3_CAMERA_POUCHES=0`): `zones.hospital.yaml` / `routes.hospital.yaml` | 주행·웹·스택·스테이지가 같은 파일을 받는다 | 131–139행 |
+| `P3_AMR_START` | 카메라 기본: **`-8.266 4.102`**(= receiver zones 의 dock_1 = load). 참값: `-8.995 4.686`(= zones.hospital 의 dock_1 = load) | A1 도크가 적재 자리다. 도크에서 이동 없이 바로 집는다(재범 9/29 B안, #790). dock_2–4 도 모듈 왼쪽이다(#795) | 133·143행, `zones.hospital*.yaml` 의 `load`·`dock_1` |
+| `P3_UR5_ARM_PARAMS` | 카메라: `ur5_arm.amr-combined.camera-receiver.yaml`. 참값: `ur5_arm.amr-combined.gripper.yaml` | 카메라 파일은 손목 고정 + 실측 추가 하강 0.05 m 다. 근본 수정이 아니다(#796) | 165–171행 |
+| `P3_BELT_VIEW_OFFSET` | 카메라 기본 **0**(그 밖 −0.075) | 벨트 관측점을 끝에서 옮기는 양(m) | 135·186행 |
+| `P3_DISPENSE_WHILE_DISPATCHING` | 카메라 기본 **true**(그 밖 false) | AMR 이 적재 자리로 가는 동안 첫 봉투를 먼저 낸다. 집기는 AMR 도착과 봉투 정착 뒤에만 한다. v1.1.0 병원 zones 는 dock_1 = load 라 orchestrator 가 `load_at_dock` 으로 이동 없이 적재한다. 그때는 이 값이 쓰이지 않는다(`trip_fsm.py` 931–946행) | 136·469행, [실습 45](../practice/simworld/practice-45.md) |
+| `P3_CONTAINER_QR` | **1** | 보충 전에 M0609 손 카메라로 약통 QR 을 읽고 약 DB 로 확인한다 | 191행 |
+| `P3_CAMERA_RESOLUTION` | `1280 800` | 손 카메라 해상도(D455 컬러 기본값) | 193행 |
+| `P3_V2_RAIL_SELECT` | **`preferred_first`**(**v1.1.0**) | M0609 보충 레일 후보 순서. `first_feasible` 로 되돌린다 | 재범 9/29 "디폴트로 켜서". 207행. 9/21 #391 에서는 opt-in 이었다. 팔 노드 자체의 기본은 `first_feasible` 이다(`m0609_arm_node.py` 230행). `demo_v2.sh` 가 값을 늘 넘긴다 |
+| `P3_V2_GUARDED_MODULE_PATH` | `false` | 가드 모듈 경로. 새 경로 L3 는 `true` 로 명시한다 | 206행 |
+| `P3_BELT_TIMEOUT_S` | 60 | 오케스트레이터 `belt_timeout_s`. 배율 1 컨베이어의 34.58 s 를 덮는다 | 144행 |
+| `P3_AMR_COUNT` | 1 | 합본 AMR 대수(1–4). 부하 측정용이고 배송은 첫 대만 한다 | 145행 |
+| `P3_V2_SEED` | 7 | 팔 `v2_seed` 와 스테이지 `--seed` | 205행 |
+
+- main 에 없는 것: M0609 모듈 집기 레일 순서 수정과 쓴 약통 물리 끄기(박세준 로컬 커밋 `8f106f6`)는 push 되지 않았다. 이 표에 없다.
+- M0609 팔 링크끼리의 충돌 검사는 플래너에 없다(`scene_v2.py` 57·131행, #772 5891599172). 자기 충돌 수정 PR 은 main 에 없다.
+
+## 1.2 주행 기본값 (병원)
+
+스테이지 인자는 아니다. 회차 결과를 바꾸는 값이라 같이 적는다.
+
+| 값 | 기본 | 근거 |
+| --- | --- | --- |
+| 감속기 근접 속도 `slow_speed_mps` | **0.7 m/s**(**v1.1.0**, #788. 전에는 0.5) | `speed_governor.py` 28행 `SLOW_SPEED_MPS`, `nav2_params.yaml` 139행. 재범 9/29 "속도 올리기". L3 미확인 |
+| 최고 속도 `max_speed_mps` | 1.0 m/s | `speed_governor.py` 30행, `nav2_params.yaml` 138행 |
+| 근접·원거리 문턱 `NEAR_M`·`FAR_M` | 1.0 m · 1.8 m | `speed_governor.py` 21·23행. 고른 값이다 |
+| 정지·재개 문턱 | 0.6 m · 0.9 m · 1 s | 아래 5절 표. 바꾸지 않았다 |
+| Nav2 → 추종기 넘김 `nav2_handoff_radius` | 0.5 m | `navigation_params.yaml` 31행 |
 
 ## 2. 성능 기본값의 근거
 
@@ -46,9 +89,13 @@
 - 5 N 접촉 문턱과 `--rail-follow-warn-m` 은 고른 값이다. 잰 값으로 바꾸지 않았다.
 - rtf 는 장비마다 절대값이 다르다. 이 문서의 rtf 는 그 장비·그 회차의 값이다.
 - 1.0 m/s·감속 1.0 m/s² 에서 제동 거리는 0.5 m 다. 정지 문턱 0.6 m 의 마진은 0.1 m 다. 센서 지연은 이 계산에 없다.
+- 근접 속도를 0.7 m/s 로 올린 뒤(#788) touch 0·정차 지나침 0 은 마스터 랩에서 보지 않았다(L3 미확인).
 - `--block-path` 는 나타난 뒤 0.4 s 안에 재계획이 진행 방향 띠 밖으로 빠지면 `governor stop` 이 없다. 그 우회는 이 소품이 막지 못한다. L3 는 `governor stop reason=obstacle` 줄이 있는지로 발동을 본다.
 
 ## 5. 정지 감지 실패 조사 (9/27, 아스트라6)
+
+> 이 절은 9/27 조사 기록이다. v1.1.0 에도 정지 규칙 수정은 없다. 감속기 긴급정지는 #752 진단만 있다([v1.1.0 릴리스](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.1.0)).
+> 진단 스위치 `stop_diagnostics` 는 지금도 기본 false 다(`speed_governor_node.py` 83행).
 
 **시각을 맞춘 진단 랩에서는 배치 구간의 전방 lethal 후보가 없었다. 감지 실패의 구체 원인은 미확인이다.**
 `main 05297e6` 위에 `0456afe`의 진단과 회귀시험을 포함했다. 이번 보강은 좌표·시각 진단이다.

@@ -20,9 +20,31 @@
 교착·오배송·충돌 관련 금지 조건은 측정 결과를 보고 완화하지 않는다.
 이 프로젝트는 교육용 시뮬레이션이다. 임상·실장비 안전성을 입증하지 않는다.
 
+## 지금 기준 protocol
+
+기준: main `f316197`(v1.1.0). 목록은 `experiments/protocols/` 다.
+
+- 병원 전 구간 acceptance 는 [hospital-full-acceptance-v4](../../experiments/protocols/hospital-full-acceptance-v4.json)다. frozen 이다(#773, 2026-09-27).
+  - 판정선: 한 회전 16 attempt 중 `attempt_success==1` 이 15개 이상(90% 이상)이면 PASS 다(purpose 7(a)).
+  - 실패마다 `failure_class`(robot·infra·operator)·`failure_cause`·`failure_evidence`·`retry_run_id` 를 run 기록에 남긴다(purpose 7(b)). 출처는 재범 결정 2026-09-27(#240 댓글 5854486187)이다.
+- 마지막 판정 회전은 v1.0.0 의 회전 7 이다(코드 `9760d9d`). v1.0.0 릴리스 본문의 "회전 7" 표:
+  - master01 attempt 1–11, 14–16: 14/14 통과(#777 #778).
+  - attempt 12·13: 미실행. master02 세션이 없었다.
+  - 판정 표는 #771 댓글 5867873681 이다.
+- `evidence/runs/` 에 v4 로 기록된 run 은 17건이다(`9760d9d`). 회전 7 성공 14건, 회전 6 의 operator 중단 3건이다.
+- v1.1.0(`f316197`) 커밋으로 돌린 acceptance 회전은 없다(v1.1.0 릴리스 본문).
+- v4 purpose 1 은 카메라로 봉투를 집는 구성(`P3_CAMERA_POUCHES=1`)을 protocol 밖에 둔다. v1.1.0 의 병원 기본은 `P3_CAMERA_POUCHES=1` 이다(`tools/demo_v2.sh` 126행).
+- 그 밖의 protocol:
+  - [pharmacy-lap-pilot-v1](../../experiments/protocols/pharmacy-lap-pilot-v1.json)은 frozen pilot 이다(아래 절).
+  - [hospital-refill-integration-pilot-v1](../../experiments/protocols/hospital-refill-integration-pilot-v1.json)은 frozen pilot 이다. run 1건이 있다.
+  - hospital-full-acceptance-v1·v2·v3 은 frozen 이다. v1·v2 의 판정선은 한 회전 16/16 이다(v1 purpose 7, v4 purpose 0).
+  - v4 는 v3 의 purpose 문장 다섯 곳만 고친 판이다. 판정선·지표·attempt 구조는 v3 와 같다(v4 purpose 0). v3 를 인용한 run 은 없다.
+  - [ward-lap-b-acceptance-v1](../../experiments/protocols/ward-lap-b-acceptance-v1.json)은 proposed 다. run 이 없다.
+
 ## 지표 정의 초안
 아래는 정의 제안이다. 수집기가 구현되었다는 뜻이 아니다.
 기획·계약 확정 후 실제 이벤트 이름을 protocol에 연결한다.
+지금 계산 규칙이 있는 것은 protocol 별이다. 조제실 pilot 은 `tools/aggregate_runs.py`, 병원 전 구간 v1·v2·v4 는 `tools/hospital_full_metrics.py` 다(v1.1.0).
 
 | 지표 | 정의·분모 | 같이 기록할 것 |
 | --- | --- | --- |
@@ -39,17 +61,18 @@ AprilTag/YOLO의 출력을 독립 정답으로 다시 쓰지 않는다.
 
 ### 조제실 구간 (pharmacy-lap-pilot-v1)
 
-[pharmacy-lap-pilot-v1](../../experiments/protocols/pharmacy-lap-pilot-v1.json) 은 **proposed** 다.
+[pharmacy-lap-pilot-v1](../../experiments/protocols/pharmacy-lap-pilot-v1.json) 은 **frozen** pilot 이다(`frozen_at` 2026-09-19T17:44:12Z, #301).
 정의·분모·성공 정의·outcome 규칙의 원문은 그 파일이다. 이 표는 각 지표가 어느 이벤트에서 오는지만 보인다.
-실측은 없다. 이 절에 숫자와 합격선을 쓰지 않는다. pilot 이라 threshold 도 없다.
+이 절에 숫자와 합격선을 쓰지 않는다. pilot 이라 threshold 도 없다.
+실행 기록은 `evidence/runs/` 에 6건 있다. master01 에서 9/19 `2c68b73` 로 3건, 9/20 `45d7fe3` 로 3건이다. 숫자는 그 run 기록을 본다.
 
 | 지표 | 시작 이벤트 | 종료 이벤트 | 분모 | 수집 상태 |
 | --- | --- | --- | --- | --- |
 | `lap_s` | `REQUEST_ACCEPTED` (orchestrator) | `DOCKED` (orchestrator) | 시작한 트립 하나 | 원본 있음 |
 | `load_s` | `REQUEST_ACCEPTED` (orchestrator) | `LOAD_DONE` (orchestrator) | 시작한 트립 하나 | 원본 있음 |
-| `dispense_to_end_s` | `DISPENSED` (isaac) | 같은 `order_id` 의 `POUCH_AT_END` (isaac) | `DISPENSED` 가 나온 주문 하나 | 스텁·Isaac 스테이지가 발행 |
+| `dispense_to_end_s` | `DISPENSED` (isaac) | 같은 `order_id` 의 `POUCH_AT_END` (isaac) | `DISPENSED` 가 나온 주문 하나 | 원본 있음. Isaac 스테이지와 `stub_sim` 이 낸다 |
 | `return_s` | `RETURNED` (orchestrator) | `DOCKED` (orchestrator) | `RETURNED` 가 나온 트립 하나 | 원본 있음 |
-| `refill_s` | `REFILL_REQUESTED` (orchestrator 재고 모듈) | `REFILL_DONE` (m0609/arm) | 그 epoch 의 보충 요청 하나 | 기본 설정에서는 누락, 아래 |
+| `refill_s` | `REFILL_REQUESTED` (orchestrator 재고 모듈) | `REFILL_DONE` (m0609/arm) | 그 epoch 의 보충 요청 하나 | 기본 재고 설정에서는 누락, 아래 |
 | `pick_attempts` | `PICK_ATTEMPT` 의 개수 (arm) | 없음 | 시작한 트립 하나 | 원본 있음 |
 | `lap_success` | `REQUEST_ACCEPTED` | `DOCKED`, 주문마다 `ORDER_DONE` 과 `HOLD_RETURN`(reason `pharmacy_only`) | 시작한 트립 | 원본 있음 |
 
@@ -59,23 +82,27 @@ AprilTag/YOLO의 출력을 독립 정답으로 다시 쓰지 않는다.
 - `pick_attempts` 는 `grasp_success` 의 분모 쪽만 센다.
 - inspection, docking, waiting/deadlock 은 이 protocol 에 없다.
 
-수집 상태의 근거. 2026-09-17 에 origin/main `5995899` 코드를 읽고 적었다. 실행은 하지 않았다. 9/18 에 바뀐 것은 각 줄 끝의 "9/18 갱신" 이다. 위 표의 일곱 지표는 모두 [`tools/aggregate_runs.py`](../../tools/README.md)(`f6a1626`)가 계산한다.
+수집 상태의 근거. 기준: main `f316197`(v1.1.0). `event_logger_node.py`·`run_log.py`(`src/rokey_p3_orchestrator/rokey_p3_orchestrator/`)와 `tools/aggregate_runs.py` 를 읽고 적었다.
+위 표의 일곱 지표는 모두 [`tools/aggregate_runs.py`](../../tools/README.md)가 계산한다.
 
-- `event_logger` 는 epoch 마다 run 디렉토리 하나를 연다. 그 안에 다섯 파일을 쓴다.
-  - `events.jsonl`: 이름·stamp·epoch·request_id·order_id
-  - `order_status.jsonl`
-  - `cabinet.jsonl`
-  - `orders.jsonl`: 주문별 판정과 reason
-  - `meta.json`
-- 위 지표를 이 파일들에서 계산하는 집계기는 아직 없다. (9/18 갱신: `tools/aggregate_runs.py` 가 있다.)
+- `event_logger` 는 epoch 마다 run 디렉토리 하나를 연다. 그 안에 다섯 파일을 쓴다(`run_log.py` `RUN_FILES`, `RunRecord.close`).
+  - `events.jsonl`: stamp·epoch·name·request_id·order_id·robot_id·detail, 그리고 `stale` 표시
+  - `order_status.jsonl`: 주문 상태, 그리고 `late` 표시
+  - `cabinet.jsonl`: 보관함 관측, 그리고 `pre_reset`·`used` 표시
+  - `orders.jsonl`: 주문별 판정과 reason. run 을 닫을 때 쓴다
+  - `meta.json`: run_id·host·epoch·시작·끝·건수. run 을 닫을 때 쓴다
+- epoch 가 오르면 새 run 을 연다. 이전 run 은 `run_drain_s`(기본 2.0 s wall) 동안 늦은 메시지를 받는다.
+- `tools/aggregate_runs.py` 는 run 디렉토리 하나를 읽어 지표를 낸다. manifest 는 쓰지 않는다. 사람이 그 출력을 보고 `evidence/runs/` 기록을 따로 만든다.
+  - epoch 1 은 시행에서 뺀다(protocol purpose 2). 원본은 남긴다.
 - arm 과 isaac 이 내는 이벤트에는 `request_id` 가 없다. 그래서 트립은 epoch 로 묶는다.
-- `DISPENSED` 와 `POUCH_AT_END` 를 내는 코드는 `stub_sim` 뿐이다. isaac 쪽 발행 코드는 저장소에 없다. (9/18 갱신: Isaac 스테이지가 낸다. `sim/standalone/p3sim/belt.py`, 어댑터가 ROS 로 옮긴다.)
-- `pharmacy_only` 파라미터는 작성 시점에 main 에 병합되지 않았다. `HOLD_RETURN`(reason `pharmacy_only`)은 병합 뒤에만 나온다. (9/18 갱신: #57 로 병합됐다.)
-- `refill_s` 는 기본 설정에서는 누락이다. 이유는 셋이다.
+- `DISPENSED`·`POUCH_AT_END` 는 Isaac 스테이지(`sim/standalone/p3sim/belt.py`)가 `/isaac/events` 로 낸다. `rokey_p3_bringup` 의 `isaac_adapter` 가 `/events` 로 옮긴다. `stub_sim` 도 낸다.
+- `HOLD_RETURN`(reason `pharmacy_only`)은 orchestrator 파라미터 `pharmacy_only`(기본 false)를 켤 때 나온다(#57).
+- `refill_s` 는 기본 재고 설정에서는 누락이다.
   - `REFILL_REQUESTED` 는 남은 봉투가 `refill_threshold` 이하일 때 나온다.
-  - 그런데 리셋마다 재고가 [설정 파일](../../src/rokey_p3_orchestrator/config/dispenser.yaml) 값으로 돌아가고, 한 시행은 주문 1건이라 그 조건이 오지 않는다.
-  - `/m0609/refill` goal 을 보내는 노드도 main 에 없다. (9/18 갱신: orchestrator 의 보충 클라이언트가 보낸다, #58.)
+  - 리셋마다 재고가 [설정 파일](../../src/rokey_p3_orchestrator/config/dispenser.yaml) 값으로 돌아간다. 한 시행은 주문 1건이다. 그래서 기본 값(슬롯마다 5)으로는 그 조건이 오지 않는다.
+  - `/m0609/refill` goal 은 orchestrator 의 보충 클라이언트가 보낸다(#58, `orchestrator_node.py`).
 - 보충을 관측하려면 run 의 dispenser 설정으로 `REFILL_REQUESTED` 를 유도한다. 예: 활성 슬롯 count 1, 다른 슬롯 0. 그 설정은 config fingerprint 로 남는다(protocol purpose 7).
+  - 위 6건은 모두 `refill_s` 가 누락 없이 기록됐다. 어떤 재고 설정을 썼는지는 각 run 의 deployment inventory 해시에 있다. 이 문서에서 대조하지 않았다.
 
 ## 오염을 막는 계산
 실패·중단·timeout을 지우거나 성공 retry로 덮지 않는다. 분모는 시작한 모든 배치·시도다.
