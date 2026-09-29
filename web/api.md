@@ -622,13 +622,13 @@ QR 안에는 ID 만 있다(`ord-` 봉투, `pt-` 환자, `st-` 스테이션, `cn-
 | `robot` | 읽은 카메라의 로봇. AMR 은 `--robot-id`(`/<robot>/hand_camera/tag_reads`), M0609 는 `m0609`(`/m0609/hand_camera/tag_reads`) |
 | `kind` | `patient` \| `station` \| `pouch` \| `container` \| `module` (`TagRead.kind`) |
 | `tag_id` | 판독 ID. 환자·스테이션은 접두를 뗀 값이다(`pt-2001` → `2001`) |
-| `count` | 이 세대에 같은 (로봇, ID)를 받은 횟수. 검출기는 보이는 동안 프레임마다 낸다 — 한 줄로 합친다 |
+| `count` | 이 세대에 같은 (로봇, ID)를 받은 횟수. 검출기는 보이는 동안 프레임마다 낸다. 한 줄로 합친다 |
 | `first_wall`·`last_wall`·`age_wall_s` | 처음·마지막으로 받은 wall 시각, 마지막 뒤 초 |
 | `stamp` | 처음 받은 판독의 sim 시각(`header.stamp`) |
-| `info` | 요약. 풀·카탈로그에 없는 값은 `null` 이다 — 지어내지 않는다. 종류마다 키가 다르다(위 예) |
+| `info` | 요약. 풀·카탈로그에 없는 값은 `null` 이다. 지어내지 않는다. 종류마다 키가 다르다(위 예) |
 
 - 최근 받은 것부터 최대 20줄이다. 못 읽은 판독(`status != OK`)은 싣지 않는다. `RESET_BEGIN` 에서 비운다.
-- 판독은 **주문과 맞았다는 뜻이 아니다.** 맞았는지는 이벤트다: 봉투는 `POUCH_DETECTED`·`PickPouch` 결과, 환자는 `AUTH_OK`·`AUTH_FAIL`, 약통은 `dispenser.container_read`·M0609 로그.
+- 판독은 **주문과 맞았다는 뜻이 아니다.** 맞았는지는 이벤트다. 봉투는 `POUCH_DETECTED`·`PickPouch` 결과다. 환자는 `AUTH_OK`·`AUTH_FAIL` 이다. 약통은 `dispenser.container_read`·M0609 로그다.
 
 ### 1.8 카메라·스캔 실시간 — `--live-sensors` (기본 꺼짐)
 
