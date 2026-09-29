@@ -7,6 +7,7 @@
 - [ROS 2 유선 폐쇄망 구성](ros2-wired-network.md) — 고정 IP·방화벽·DDS 설정 절차
 - [Tailscale 설정](tailscale.md) — 원격 접속
 - [워크스페이스 배치](../process/workspace-layout.md) — 어디서 빌드하는가
+- [새 PC 준비 순서](#새-pc-준비-순서) — 처음 한 바퀴를 돌리기까지
 
 ## 한눈에
 
@@ -24,10 +25,10 @@ graph TB
         SW["2.5G 스위치<br/>TP-Link TL-SG105S-M2<br/>케이블 4개"]
     end
 
-    M1["<b>마스터 1</b> · 10.10.0.1<br/>GPU 독점<br/>Isaac Sim 씬·물리·센서"]
-    M2["<b>마스터 2</b> · 10.10.0.2<br/>GPU 일부<br/>비전 · 오케스트레이터 · 메트릭"]
-    P1["<b>개인 노트북 A</b> · 10.10.0.1x<br/>제어 노드 개발"]
-    P2["<b>개인 노트북 B</b> · 10.10.0.1x<br/>Nav2 · 도킹 개발"]
+    M1["<b>마스터 1</b> · master01 · 10.10.0.1<br/>IsaacSim14 · RTX 5080 Laptop<br/>Isaac Sim + 전 스택"]
+    M2["<b>마스터 2</b> · master02 · 10.10.0.2<br/>IsaacSim07 · RTX 5080 Laptop<br/>Isaac Sim + 전 스택"]
+    P1["<b>개인 노트북 A</b> · 10.10.0.1x<br/>코드 · 문서"]
+    P2["<b>개인 노트북 B</b> · 10.10.0.1x<br/>코드 · 문서"]
 
     SW ---|"ROS 2 토픽"| M1
     SW ---|"ROS 2 토픽"| M2
@@ -81,6 +82,22 @@ DDS 는 노드를 찾을 때 **멀티캐스트**를 뿌린다. Wi-Fi 에서 멀�
 
 ## PC 마다 하는 일
 
+### 지금 배치 (2026-09-30)
+
+- 마스터 한 대가 월드의 역할을 전부 띄운다. 순서는 stage → arm → nav → stack → web 이다.
+  `tools/demo_v2.sh up` 의 `P3_ROLES` 기본값이 "전부"다. 결정 기록은 [ADR 0005](../adr/0005-deployment-single-master-default.md)(proposed)다.
+- 두 대로 나눌 수도 있다. `P3_ROLES`·`P3_PEER` 를 준다([병원 시연 런북 10절](../runbooks/hospital-demo.md)).
+  두 대로 나눈 회차는 회차19(9/24, ADR 0005)와 acceptance attempt 12·13(phase E)이다([campaign 장부](../reha/campaigns.md)).
+  v1.0.0 의 회전 7 은 attempt 12·13 을 생략했다([#772 댓글](https://github.com/jaebeom/ROKEY_P3_A3/issues/772#issuecomment-5868396013)).
+- 두 마스터는 각자 따로 회차를 돈다. 회전 2 에서는 master02 가 attempt 6·9·10·11 을 돌았다. 회전 7 은 master01 이 돌았다([campaign 장부](../reha/campaigns.md)).
+- 개인 노트북은 시연 실행에 쓰지 않았다(ADR 0005 맥락).
+- 관제 웹도 마스터에서 `web` 역할로 뜬다. 관제 창(브라우저)은 회차마다 1개다([병원 런카드 0절](../runbooks/hospital-full.md)).
+- 두 마스터의 GPU 는 RTX 5080 Laptop 이다. 전력 상한은 80 W 다([장비 목록](host-inventory.md)).
+
+### 처음 계획 (9/15)
+
+아래 그림과 표는 처음 세운 배치 계획이다. 지금 배치는 위 절이다.
+
 ```mermaid
 graph LR
     subgraph HEAVY["GPU 가 필요한 일"]
@@ -121,6 +138,9 @@ graph LR
 
 `master01` 같은 영문 별칭은 실행 기록(`evidence/`)에서 장비를 가리킬 때 쓰는 이름이다.
 대화에서는 "마스터 1"이라고 불러도 된다.
+
+이 표는 계획이었다. 지금은 두 마스터가 각자 Isaac 과 스택을 함께 띄운다(위 [지금 배치](#지금-배치-2026-09-30)).
+한 대에 다 띄운 부하는 [병원 전 구간 성능](../analysis/hospital-perf-0923.md)에 있다.
 
 ### 개인 노트북은 시뮬을 돌리지 않는다
 
@@ -186,6 +206,10 @@ Isaac Sim 5.1 은 자기 Python(3.11)을 쓰고, Ubuntu 24.04 의 Jazzy 는 3.12
 이상한 곳에서 죽는다. **Isaac 은 별도 터미널에서 `python.sh` 로** 띄운다.
 절차는 [`sim/README.md`](../../sim/README.md).
 
+`tools/demo_v2.sh` 는 이 분리를 스스로 한다. 스테이지를 `env -i` 로 띄워 시스템 ROS 를 source 하지 않는다.
+Isaac 은 `P3_ISAAC_PY`(기본 `~/isaacsim/python.sh`)로 부른다.
+브릿지 라이브러리는 `LD_LIBRARY_PATH` 로 준다(기본 `~/isaacsim/exts/isaacsim.ros2.bridge/jazzy/lib`).
+
 시간 기준도 하나여야 한다. Isaac 이 `/clock` 을 발행하고 나머지 노드는 `use_sim_time=true` 로 그 시계를 따른다.
 `/clock` 발행자가 둘이면 TF 가 튄다.
 
@@ -193,20 +217,43 @@ Isaac Sim 5.1 은 자기 Python(3.11)을 쓰고, Ubuntu 24.04 의 Jazzy 는 3.12
 
 | 자원 | 병목이 되는 곳 | 몰아주는 방법 |
 | --- | --- | --- |
-| **GPU** | 마스터 1 (Isaac Sim) | 마스터 1 에서 다른 것을 돌리지 않는다. 브라우저·빌드도 다른 PC 에서 |
+| **GPU** | 각 마스터의 Isaac Sim. 전력 상한 80 W | 회차 중에는 관제 창 1개 밖의 브라우저·빌드를 띄우지 않는다 |
 | **유선 대역폭** | 카메라·포인트클라우드 토픽 | 필요 없는 토픽은 발행하지 않는다. 이미지 압축 전송 검토 |
 | **사람** | 유선 슬롯 2개 | 유선이 필요한 작업(통신 테스트)과 아닌 작업(코드 작성)을 나눠 교대 |
 
-가장 흔한 낭비가 **마스터 1 에서 브라우저를 열어두는 것**이다.
-Isaac Sim 이 쓸 VRAM 을 브라우저가 잡고 있으면 프레임레이트가 눈에 띄게 떨어진다.
+가장 흔한 낭비가 **회차에 쓰지 않는 창과 프로세스를 마스터에 남겨 두는 것**이다.
+9/24 master02 에는 관제 창 60개와 15시간 된 녹화기가 남아 있었다. 그 상태로 회차가 돌았다.
+그래서 기동 전과 종료 뒤에 잔류를 본다([병원 런카드 0절 7](../runbooks/hospital-full.md#0-새-pc-에서-처음-한-번만)).
 
-## 마스터 PC 에 붙은 Claude Code 는 두 가지만 한다
+## 마스터 PC 에 붙은 에이전트는 두 가지만 한다
 
 1. **배포 지원** — 정해진 커밋을 받아 빌드·실행·중지·롤백.
 2. **수치 확인과 진단** — 로그·토픽·자원 사용량을 모아 "무엇이 관측됐는지"를 정리.
 
 코드 수정과 설계 변경은 하지 않는다. 그건 클라우드 세션이 PR 로 한다.
+마스터 관측 세션은 Claude Code 의 마클1(master01)·마클2(master02)다.
+9/25 에는 Codex 도 master observer 로 일했다([#240 댓글](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5833150211)).
 이유와 세부 규칙은 [에이전트 역할](../process/agent-workflow.md).
+
+## 새 PC 준비 순서
+
+마스터에서 병원 한 바퀴를 처음 돌리기까지의 순서다. 절차 본문은 링크한 문서에 있다.
+
+| 순서 | 할 일 | 절차 |
+| --- | --- | --- |
+| 1 | Ubuntu 24.04 와 ROS 2 Jazzy(`/opt/ros/jazzy`)를 둔다 | [유선망 문서 전제](ros2-wired-network.md#전제) |
+| 2 | 고정 IP·방화벽·ephemeral 포트·FastDDS 프로필·환경 변수를 맞춘다 | [유선망 문서 1–6번](ros2-wired-network.md#1-고정-ip-설정) |
+| 3 | 저장소를 받는다. push 훅을 건다(`git config core.hooksPath tools/git-hooks`) | [Git 가이드](../process/git-start-guide.md#최초-한-번-설정) |
+| 4 | 저장소 루트에서 `colcon build` 를 한다. `src/rokey_p3_*` 7개 패키지가 빌드된다 | [워크스페이스 배치](../process/workspace-layout.md) |
+| 5 | Isaac Sim 5.1 을 둔다. `tools/demo_v2.sh` 는 `~/isaacsim/python.sh` 를 기본으로 부른다 | [sim 안내](../../sim/README.md#빌드-셸과-실행-셸-분리) |
+| 6 | 웹 백엔드 venv 를 `web/backend/.venv` 에 만든다. `--system-site-packages` 가 필수다. Ubuntu 24.04 에는 `python3.12-venv` 가 있어야 한다 | [병원 런카드 0절 2](../runbooks/hospital-full.md#0-새-pc-에서-처음-한-번만), [웹 안내](../../web/README.md) |
+| 7 | 자산을 받는다. 조제기 ZIP 은 `gh release download assets/hospital-20260918` 로 받는다. 합본 AMR·M0609 자산은 저장소에 없다 | [병원 런카드 0절 3·4](../runbooks/hospital-full.md#0-새-pc-에서-처음-한-번만) |
+| 8 | 창 모드 전 구간 한 바퀴를 돌린다 | [병원 런카드](../runbooks/hospital-full.md) |
+
+- `package.xml` 이 선언한 의존성(Nav2·OpenCV·cv_bridge 등)이 있어야 한다.
+  CI 는 그중 `nav2_msgs`·`python3-opencv`·`cv_bridge` 만 apt 로 깐다(`.github/workflows/ci.yml`).
+  마스터에 무엇을 어떤 명령으로 깔았는지는 기록을 찾지 못했다(미확인).
+- 장비 사양과 확인일은 [장비 목록](host-inventory.md)에 적는다. 실측하지 않은 칸은 "미확인"으로 둔다.
 
 ## 문제가 생기면
 

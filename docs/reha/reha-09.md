@@ -1,6 +1,6 @@
 # 리하09 — acceptance 회전 1–4(protocol v1 · v2) · protocol v1 → v4 · v0.5.0 `a4b1a4e`
 
-> 작성 세션: 최적화(LOQ)-P3A3/0923(작전 카드 9/29, 발표 기록을 이어받음). 기간 2026-09-25 – 09-27 KST.
+> 기간 2026-09-25 – 09-27 KST.
 > 원문: `evidence/runs/` 의 run 기록, [v0.5.0 배포 기록](../../evidence/deployments/2026-09-27-jaebeom-v0-5-0.md)(#750), [campaign 장부](campaigns.md), protocol 파일, #240 댓글(아래 표마다 ID).
 > 원문에 없는 칸은 **보고되지 않았다**. 칸 규칙·판정 단계는 [README](README.md)에 있다. 리하08 까지의 골든 회차와 달리 이 회차부터는 **acceptance protocol 회전**이 단위다 — 회전 하나 = attempt 16개(seed 7 한 블록, 14 · 15 는 seed 11 · 23).
 

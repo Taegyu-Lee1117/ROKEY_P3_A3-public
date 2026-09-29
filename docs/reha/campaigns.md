@@ -1,6 +1,6 @@
 # acceptance campaign 장부 — hospital-full-acceptance v1 · v2 · v4
 
-> 작성 세션: 발표(LOQ)-P3A3/0923(9/27 06:50 판까지) → 최적화(LOQ)-P3A3/0923(9/29 갱신, 작전 카드). 기준 2026-09-29 15:00 KST, main `6928f4b`.
+> 기준 2026-09-29 15:00 KST, main `6928f4b`.
 > protocol 은 [v1](../../experiments/protocols/hospital-full-acceptance-v1.json)(frozen 2026-09-24T23:14:44Z) · [v2](../../experiments/protocols/hospital-full-acceptance-v2.json)(frozen 2026-09-27T02:56:34Z, phase E 와 회전 5) · [v4](../../experiments/protocols/hospital-full-acceptance-v4.json)(frozen 2026-09-27T10:55:54Z, 회전 6 · 7)이다. v3(frozen 09:56:06Z)는 어느 run 도 인용하지 않고 v4 로 대체됐다(#773). attempt 는 16개다. seed 7 한 블록이다. 14 · 15 는 seed 11 · 23 이다.
 > run 기록은 `evidence/runs/` 에 있다. 이 장부는 campaign 별 합계와 **등록하지 못한 attempt** 를 모은다. 판정은 마1검증이 한다. 9/28 부터 campaign 을 "회전"(r5 · r6 · r7)이라 부른다.
 > 9/29 갱신: 회전 3 · 4 행은 뒤에 등록된 run(#737–#748)과 [v0.5.0 배포 기록](../../evidence/deployments/2026-09-27-jaebeom-v0-5-0.md)으로 다시 셌다. FAIL 은 그 기록의 failure_class(infra · robot · operator)로 나눴다 — 옛 표의 "보류"(회전 2 · 12 · 13)는 v0.5.0 기록이 infra FAIL 로 센 것이다.

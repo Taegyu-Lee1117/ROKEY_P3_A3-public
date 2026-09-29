@@ -64,6 +64,8 @@ tailscale status
 ## 접속
 
 기기 이름이나 `100.x` 주소 둘 다 된다.
+마스터 두 대의 기기 이름은 `isaacsim14`(master01)와 `isaacsim07`(master02)다.
+호스트 이름은 [장비 목록](host-inventory.md#마스터-두-대-요약-2026-09-30)에 있다. `isaacsim14` 로 붙은 기록은 [실습22](../practice/practice-22.md)다.
 
 ```bash
 ssh rokey@isaacsim07

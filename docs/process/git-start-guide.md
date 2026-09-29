@@ -33,7 +33,7 @@ flowchart LR
     B -->|"② 고치고 저장<br/>git add → git commit"| C
     C -->|"③ 인터넷에 올리기<br/>git push"| D
     D -->|"④ 합쳐달라고 요청<br/>GitHub에서 PR 생성"| E
-    E -->|"⑤ 팀원 1명 승인 → 병합"| A
+    E -->|"⑤ 작성자 외 검토 → 병합"| A
 ```
 
 ①②③은 **내 컴퓨터에서 하는 일**, ④⑤는 **GitHub에서 하는 일**이다.
@@ -126,7 +126,7 @@ git push -u origin feat/description-hospital-scene
 4. `git add .`보다 내가 수정한 파일을 지정해서 추가한다.
 5. 다른 팀원의 변경을 삭제하거나 덮어쓰지 않는다.
 6. 커밋하기 전에 `git diff`와 `git diff --staged`를 확인한다.
-7. 원격에 올린 뒤에는 Pull Request와 작성자 외 1명의 검토를 거쳐 `main`에 병합한다.
+7. 원격에 올린 뒤에는 Pull Request와 작성자 외 검토를 거쳐 `main`에 병합한다. 검토는 사람, 또는 [봇 머지 조건](github-governance.md#봇-머지-조건)을 채운 봇이 한다.
 8. 모르는 오류가 나오면 명령을 반복하거나 강제 옵션을 쓰지 말고 화면을 캡처해 도움을 요청한다.
 
 다음 명령은 팀 합의와 충분한 이해 없이 쓰지 않는다.
@@ -198,6 +198,17 @@ git config user.email "GitHub에 등록된 이메일 또는 noreply 이메일"
 
 공동 작업은 커밋 메시지 끝에 `Co-authored-by:`를 쓴다. 실제로 함께 작업한 사람만 적는다.
 
+### push 훅 설치
+
+머지된 PR 의 브랜치에 커밋을 더 올리면 그 커밋은 `main` 에 들어가지 않는다. `tools/git-hooks/pre-push` 가 그 push 를 막는다.
+클론마다 한 번 건다. `.git/hooks` 는 복제되지 않는다.
+
+```bash
+git config core.hooksPath tools/git-hooks
+```
+
+`gh` 가 없거나 조회가 실패하면 훅은 통과시킨다. 자세한 것은 [에이전트 역할](agent-workflow.md#확인-대상과-push-대상-918-에-더함)에 있다.
+
 ## 매 작업의 표준 순서
 
 ### 1. 현재 상태 확인
@@ -250,7 +261,6 @@ git diff
 이 저장소에서 특히 확인할 것:
 
 - 새 문서·디렉토리 이름이 **ASCII kebab-case** 인가 (`naming.md`)
-- inbox 메모가 `inbox/personal/<내 handle>/YYYY-MM-DD-주제.md` 로 있는가
 - 측정 결과·run 파일이 규칙에 맞는 이름인가
 - 비밀번호·토큰·호스트 주소·개인정보가 섞이지 않았는가
 - 큰 원본을 저장소에 직접 넣고 있지 않은가 → [evidence](../../evidence/README.md)의 외부 저장소로 보낸다
@@ -283,6 +293,7 @@ git restore --staged <파일경로>
 python3 tools/check_repository.py
 python3 tools/evidence.py validate --base origin/main
 python3 -m unittest discover -s tests -v
+ruff check .          # pipx install ruff==0.15.8
 ```
 
 ROS 변경은 `colcon build` / `colcon test`, Isaac 변경은 [sim 안내](../../sim/README.md)를 따른다.
@@ -326,13 +337,16 @@ git push -u origin fix/interlock-timeout
 
 - Base: `main`
 - Compare: 자신의 작업 브랜치
+- **Draft** 로 연다. 터미널에서는 `gh pr create --draft --base main` 이다
 - 요구사항·변경·검사 결과·run·한계를 연결한다([기여 방법](../../CONTRIBUTING.md) 5번)
 - 통과한 검사뿐 아니라 **못 돌려본 검증**도 적는다
 - 단순 구현 선택은 PR에, 비용이 큰 결정은 [ADR](../adr/README.md)에 남긴다
-- [inbox](inbox.md)의 미검토 주장을 승인 사실로 인용하지 않는다
+- 기획·RFC의 미검토 주장을 승인 사실로 인용하지 않는다
 
-작성자 외 팀원 1명이 검토한 뒤 병합한다. 수정 요청을 받으면 같은 브랜치에서
+작성자 외 검토를 받은 뒤 병합한다. 검토는 사람, 또는 봇 머지 조건을 채운 cursor[bot] 이 한다. 수정 요청을 받으면 같은 브랜치에서
 수정·커밋·푸시하면 기존 PR이 자동으로 갱신된다.
+반영한 커밋의 SHA 는 PR 댓글로 남긴다(예: #762 댓글 5855160914). 검토를 다 반영했으면 Ready 로 바꾼다. Ready 에서 CI 전체가 돈다.
+순서와 실제 예(#762)는 [PR 흐름](github-governance.md#pr-흐름-draft-로-열고-ready-는-한-번)에 있다.
 
 ### 10. 병합 후 정리
 
@@ -459,6 +473,8 @@ flowchart LR
 - 이슈 하나 = 브랜치 하나 = PR 하나. **1-2일 안에** 병합한다. 길어지면 잘라서 먼저 올린다.
 - PR 하나는 리뷰어가 30분 안에 읽을 크기로 유지한다. 파일 10개가 넘으면 나눈다.
 - 병합되면 브랜치를 지운다([병합 후 정리](#10-병합-후-정리)). 후속 작업은 최신 `main`에서 새 브랜치를 딴다.
+- 원격 브랜치는 병합 뒤 GitHub 가 자동으로 지운다(저장소 설정 `delete_branch_on_merge`, 2026-09-30 조회).
+- 실제로 쓰인 접두사(`evidence/`·`exp/` 등)는 [이름과 위치](naming.md#실제로-쓰인-이름-관측-2026-09-30)에 있다.
 
 ### 매일 아침 3분
 
@@ -523,10 +539,10 @@ git worktree remove ../ROKEY_P3_A3-review
 마스터에서는 **클론 안에서 브랜치를 바꾸지 않는다.** 배포할 커밋마다 폴더를 하나 만든다.
 
 ```bash
-cd ~/p3/ROKEY_P3_A3                                  # 마스터의 클론. 여기서는 빌드하지 않는다
-git fetch origin
-git worktree add ../release/v0.3.0 v0.3.0              # 릴리즈 태그 이름으로. 태그가 없는 후보 커밋은 <날짜-SHA7>
-cd ../release/v0.3.0
+cd ~/Dev/cobot3_ws/ROKEY_P3_A3                       # 마스터의 클론. 여기서는 빌드하지 않는다
+git fetch origin --tags
+git worktree add ../release/v1.1.0 v1.1.0              # 릴리즈 태그 이름으로. 태그가 없는 후보 커밋은 <날짜-SHA7>
+cd ../release/v1.1.0
 source /opt/ros/jazzy/setup.bash
 colcon build --base-paths src --symlink-install
 source install/setup.bash                            # 이 터미널은 이 release 만 source 한다
@@ -536,6 +552,9 @@ source install/setup.bash                            # 이 터미널은 이 rele
 - 아직 병합 전인 후보 커밋(L3 측정용)도 같은 방식이다. 브랜치 이름이 아니라 **태그 또는 SHA**로 폴더를 만든다. 태그 규칙은 [일정의 릴리즈 규칙](../planning/schedule.md#릴리즈-규칙).
 - 배포 기록을 쓴 뒤 필요 없는 release는 `git worktree remove ../release/<폴더>`로 지운다. 마지막 정상 release 하나는 남긴다.
 - Isaac 셸은 [sim 안내](../../sim/README.md)대로 별도 환경이며, 씬 경로만 그 release의 `install/`을 가리키게 한다.
+- 마스터 클론 경로 `~/Dev/cobot3_ws/ROKEY_P3_A3` 는 두 마스터에서 관측한 값이다([장비 목록](../setup/host-inventory.md), [배포 runbook](../runbooks/deployment.md)).
+  9/20 master02 의 release 폴더 이름은 `<날짜>-<sha>` 였다(예: `20260920-644ec0a`).
+- `tools/demo_v2.sh` 를 release 폴더에서 부르면 `P3_REPO` 기본값이 그 폴더다. `P3_INSTALL` 기본값도 그 폴더의 `install/` 이다.
 
 ### 리뷰는 옆 레인이 한다
 
@@ -545,6 +564,8 @@ source install/setup.bash                            # 이 터미널은 이 rele
 - 봇(cursor[bot])이 병합해도 되는 PR 은 [봇 머지 조건](github-governance.md#봇-머지-조건)을 다 채운 것뿐이다. 보호 경로는 사람 승인이 필수다.
 - 봇이 병합한 PR 도 사람이 사후 검토한다. 다음 날 스크럼 "어제 달라진 것"에서 훑고, 문제면 24시간 안에 revert PR 을 낸다.
 - GitHub에서 main에 PR 필수·검사 required·보호 경로 Code Owners 승인을 켜는 것은 [GitHub 적용 상태](github-governance.md)의 첫 적용 체크대로 저장소 관리 담당이 한다.
+  2026-09-30 조회로는 PR 필수·필수 검사는 켜져 있다. Code Owners 승인 필수는 꺼져 있다([조회한 상태](github-governance.md#조회한-상태)).
+- 9/24 이후 PR 에는 cursor[bot] 의 문장 검토(Docs Readability)와 기술 판정(통합검증) 댓글이 붙었다([PR 흐름](github-governance.md#pr-흐름-draft-로-열고-ready-는-한-번)).
 
 ### 이럴 땐 이렇게
 
@@ -569,7 +590,7 @@ source install/setup.bash                            # 이 터미널은 이 rele
 | `docs/architecture/`, `schemas/` | **높음** | 계약을 바꾸면 메시지·검사·예제가 함께 움직인다 |
 | `docs/planning/`, `docs/adr/`, `docs/rfc/` | 중간 | 번호가 겹칠 수 있다. 충돌은 PR에서 조정한다 |
 | `config/`, `tools/` | 중간 | 검사기 변경은 모든 PR에 영향을 준다 |
-| `src/<패키지>/`, `inbox/personal/<본인 handle>/` | 낮음 | 담당자 단독 영역이다 |
+| `src/<패키지>/` | 낮음 | 담당자 단독 영역이다 |
 
 **높음** 경로는 먼저 팀에 알리고 한 사람이 한 PR로 짧게 끝낸다.
 이 파일들을 건드리는 PR을 이틀 이상 열어두지 않는다.
@@ -791,8 +812,9 @@ git remote -v
 - [ ] 비밀정보·호스트 주소·생성 파일이 포함되지 않았는가
 - [ ] 충돌 표시(`<<<<<<<`)가 0건인가
 - [ ] `git diff`와 `git diff --staged`를 확인했는가
-- [ ] 저장소 검사와 해당 L1/L2를 통과했는가
+- [ ] 저장소 검사·`ruff check .`·해당 L1/L2를 통과했는가
 - [ ] 커밋 메시지가 작업 결과를 설명하는가
-- [ ] Base가 `main`인 Pull Request를 만들었는가
+- [ ] Base가 `main`인 Pull Request를 **Draft** 로 만들었는가
 - [ ] 요구사항·변경·검사 결과·run·**미실행 검증**을 PR에 적었는가
-- [ ] 작성자 외 팀원 1명의 검토 후 병합했는가
+- [ ] 검토를 반영하고 그 SHA 를 PR 댓글로 남긴 뒤 Ready 로 바꿨는가
+- [ ] 작성자 외 검토(사람, 또는 봇 머지 조건을 채운 봇) 후 병합했는가

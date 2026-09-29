@@ -2,7 +2,7 @@
 
 - 무엇: [화면 버튼 리허설](demo-rehearsal-buttons.md)과 [배포 runbook](deployment.md)을 병원 월드(`P3_WORLD=hospital`)로 옮긴 것이다. 웹 요청 → M0609 보충·약통 QR → 병원 컨베이어로 A1 롤러 끝 → 합본 UR5 집기 → Nav2 → 병상 보관함 → 도크 복귀.
 - 상태: **초안. L3 미실행.** 값은 #553(열림, 헤드 `bdef711`)의 `tools/demo_v2.sh`·`l3-sim-conveyor.md` RC-6 과 #566(열림, 헤드 `aa2b04e`)의 fixture 에서만 가져왔다. 두 PR 에 없는 값은 **미확정**으로 둔다. 두 PR 이 머지되기 전에는 main 에서 `P3_WORLD=hospital` 이 거부된다(`demo, emptyworld` 만 받는다).
-- 작성: 발표(Opus5.5)-P3A3/0923. 첫 통과 회차가 나오면 그 회차 값으로 고친다.
+- 첫 통과 회차가 나오면 그 회차 값으로 고친다.
 
 ## 1. 역할
 

@@ -1,6 +1,6 @@
 # 2026-09-29 master02 카메라 배송 실습
 
-탐색적 현장 실습 기록이다. frozen protocol에 따른 acceptance manifest가 아니며, 전체 병실 성능으로 일반화하지 않는다.
+탐색적 현장 실습 기록이다. frozen protocol에 따른 acceptance manifest가 아니다. 전체 병실 성능으로 일반화하지 않는다.
 
 - 제품 코드: `05b8e2851a851ff9c2edebf2a5b39120a8121b41`, 후보 작업 트리 `candidate/hospital-dock-start-yaw`.
 - 원본 및 실행 설정: `/home/rokey/markle_tmp/m2-near-tag-auth-fix-20260929`. 코드/환경 변경별 이전 실패 회차는 각 폴더에 별도 보존했다.
@@ -16,7 +16,7 @@ DOCKED248.750 뒤 trip 없음·idle 확인. 현재 시뮬/UI는 도크 대기 �
 
 ## 변경 및 한계
 
-- 병실 태그를 로봇 가까운 가장자리로 옮기고 실제 QR 면과 TF를 일치시켰다. A1은 (22.82,7.625,0.6355).
+- 병실 태그를 로봇 가까운 가장자리로 옮겼다. 실제 QR 면과 TF를 일치시켰다. A1은 (22.82,7.625,0.6355).
 - 계약대로 접두를 뺀 카메라 ID와 기존 sim QR 전체 ID를 같은 정거장 ID일 때만 인증한다.
 - 동시 시작은 첫 파우치에 적용. 파지는 AMR 도착과 봉투 정착 후에만 허용한다.
 - load 위치·receiver 판정·파지 추가하강0.05m·동시 조제 활성화는 위 env.sh 및 외부 YAML 실행 설정이다.

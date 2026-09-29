@@ -23,7 +23,7 @@
 기준이 없으면(빈 값·0 40개) 아무것도 내지 않고, job 은 무거운 시험을 돈다.
 
 colcon 이 읽지 않는 경로:
-- 어디든 `*.md`, `docs/`, `inbox/`: 코드가 아니다.
+- 어디든 `*.md`, `docs/`, 그리고 없어진 `inbox/` 접두: 코드가 아니다.
 - `.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md`, `.github/CODEOWNERS`: 이슈·PR 틀과 소유자 표.
 - `sim/`: COLCON_IGNORE. `sim/tests/` 는 Evidence harness 가 ROS 없이 돈다.
 - `web/`: 관제 웹. COLCON_IGNORE. colcon 패키지도 테스트도 이 아래를 읽지 않는다.
