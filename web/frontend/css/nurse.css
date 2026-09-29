@@ -498,3 +498,6 @@ body.is-film .n-patients .n-sub { display: none; }
 
 /* 로봇 카메라가 읽은 QR 의 내용(§1.12, 재범 9/29): 약 이름·환자 번호·병상. 주문 줄 아래 한 줄 */
 .n-qr { flex-basis: 100%; font-size: 0.85em; color: var(--n-dim); margin-top: 2px; }
+
+/* 약제실 재고 한 줄(§6.1 stock, 재범 9/29 N3) */
+.n-stock { padding: 6px 20px; font-size: 0.9rem; color: var(--n-dim); border-bottom: 1px solid var(--n-line); }

@@ -33,7 +33,14 @@ from app.alarms import (
 from app.film import stage_for
 from app.fleet_poses import parse_fleet_poses
 from app.orchestrator_view import event_key, phase_for
-from app.refill_detail import parse_refill_detail, parse_shelf_kinds, refill_summary, refill_target
+from app.refill_detail import (
+    KINDS as REFILL_KINDS,
+    parse_refill_detail,
+    parse_shelf_kinds,
+    parse_shelf_stock,
+    refill_summary,
+    refill_target,
+)
 from app.qr_info import TAG_KINDS, QrResolver
 from app.request_detail import parse_request_detail
 
@@ -121,6 +128,8 @@ class WorldState:
         self.sim_running: dict[str, Any] | None = None
         # 선반의 약 → 약통 종류(`/m0609/shelf/inventory`). 받은 적이 없으면 빈 표다.
         self.shelf_kinds: dict[str, str] = {}
+        # 선반 약통 수(`/m0609/shelf/inventory` 의 cells[].present, api.md §6.1 `stock`). 받은 적 없으면 None.
+        self.shelf_stock: dict[str, dict[str, int]] | None = None
         # M0609 손 카메라의 마지막 약통(cn-) 판독. 세대가 바뀌면 비운다.
         self.container_read: dict[str, Any] | None = None
         # 손 카메라 QR 판독(재범 9/29, api.md §1.12). (로봇, ID) → 처음·마지막 받은 시각·횟수. 세대가 바뀌면 비운다.
@@ -301,6 +310,9 @@ class WorldState:
         kinds = parse_shelf_kinds(text)
         if kinds is not None:
             self.shelf_kinds = kinds
+        stock = parse_shelf_stock(text)
+        if stock is not None:
+            self.shelf_stock = stock
 
     def note_qr_read(self, robot: str, read: dict[str, Any], wall: datetime) -> None:
         """손 카메라 QR 판독 한 건(api.md §1.12). 못 읽은 것(status != OK)·모르는 종류는 버린다."""
@@ -608,6 +620,29 @@ class WorldState:
             return None
         return refill_summary(done["detail"], done["stamp"])
 
+    def _stock(self, slots: list[dict[str, Any]], epoch_events: list[dict[str, Any]]) -> dict[str, Any]:
+        """재고 한눈에(재범 9/29 N3 "현재 알약통 N개·모듈 N개·지금 조제기에 N개"). api.md §6.1 `stock`.
+
+        선반은 스테이지 재고 JSON 의 칸 수, 조제기는 DispenserStatus 슬롯, 보충 횟수는 이 세대의 REFILL_DONE(종류별).
+        """
+        pouches: dict[str, int] = {}
+        for s in slots:
+            item = s.get("item_id") or ""
+            if item:
+                pouches[item] = pouches.get(item, 0) + max(0, int(s.get("count") or 0))
+        refills = dict.fromkeys(REFILL_KINDS, 0)
+        for e in epoch_events:
+            if e["name"] == "REFILL_DONE":
+                kind = (e.get("refill") or {}).get("kind")
+                if kind in refills:
+                    refills[kind] += 1
+        return {
+            "shelf": None if self.shelf_stock is None else {k: dict(v) for k, v in self.shelf_stock.items()},
+            "canisters_loaded": sum(1 for s in slots if int(s.get("count") or 0) > 0),
+            "pouches_by_item": pouches,
+            "refills": refills,
+        }
+
     def _reset_in_progress(self) -> bool:
         """마지막 리셋이 아직 안 끝났는가.
 
@@ -657,6 +692,7 @@ class WorldState:
                 "age_wall_s": self._age(read["wall"], now),
             }
             dispenser["last_refill"] = self._last_refill(epoch_events)
+            dispenser["stock"] = self._stock(slots, epoch_events)
             dispenser["slots"] = [
                 {**s, "slot_name": "A" if int(s.get("slot", 0)) == 0 else "B"}
                 for s in (self.dispenser.get("slots") or [])

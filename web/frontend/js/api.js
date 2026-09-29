@@ -139,7 +139,27 @@ function mapDispenser(d) {
       stamp: num(d.container_read.stamp),
       ageWallS: age(d.container_read.age_wall_s),
     } : null,
+    // 재고 한눈에(§6.1 `stock`, 재범 9/29 N3). 옛 서버는 키가 없다 → null.
+    stock: mapStock(d.stock),
   };
+}
+
+/** `dispenser.stock`. 선반은 종류마다 {present, total}, 모르면 null. */
+function mapStock(s) {
+  if (!s || typeof s !== 'object') return null;
+  const shelf = s.shelf && typeof s.shelf === 'object' ? {} : null;
+  if (shelf) {
+    for (const [kind, v] of Object.entries(s.shelf)) {
+      if (v && typeof v === 'object') shelf[kind] = { present: num(v.present, 0), total: num(v.total, 0) };
+    }
+  }
+  const pouches = {};
+  for (const [item, n] of Object.entries(s.pouches_by_item && typeof s.pouches_by_item === 'object' ? s.pouches_by_item : {})) {
+    pouches[item] = num(n, 0);
+  }
+  const refills = {};
+  for (const [kind, n] of Object.entries(s.refills && typeof s.refills === 'object' ? s.refills : {})) refills[kind] = num(n, 0);
+  return { shelf, canistersLoaded: num(s.canisters_loaded, 0), pouchesByItem: pouches, refills };
 }
 
 /** parsed 가 거짓이면 stamp 만 있고 나머지는 null 이다.
