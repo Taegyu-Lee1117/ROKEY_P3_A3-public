@@ -102,6 +102,19 @@ class DemoV2Tests(unittest.TestCase):
         shown = run('env').stdout
         self.assertRegex(shown, r'P3_V2_GUARDED_MODULE_PATH +false\n')
 
+    def test_rail_select_defaults_to_preferred_first_and_can_be_reverted(self):
+        """재범 9/29 "디폴트로 켜서"(최적화 M0609 카드): 레일 후보는 선호 후보부터. first_feasible 로 되돌릴 수 있다."""
+        self.assertIn('-p v2_rail_select:=preferred_first', run('cmds', env=REQUIRED).stdout)
+        self.assertRegex(run('env').stdout, r'P3_V2_RAIL_SELECT +preferred_first\n')
+        out = run('cmds', env={**REQUIRED, 'P3_V2_RAIL_SELECT': 'first_feasible'})
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        self.assertIn('-p v2_rail_select:=first_feasible', out.stdout)
+        for value in ('typo', ''):
+            with self.subTest(value=value):
+                out = run('cmds', env={**REQUIRED, 'P3_V2_RAIL_SELECT': value})
+                self.assertEqual(2, out.returncode, out.stdout + out.stderr)
+                self.assertIn('P3_V2_RAIL_SELECT', out.stdout)
+
     def test_invalid_guarded_selection_is_rejected_before_starting_any_role(self):
         with tempfile.TemporaryDirectory() as root:
             logs = Path(root) / 'not-created'
@@ -657,18 +670,42 @@ class HospitalProfileTests(unittest.TestCase):
         camera 판이고 참값 센서(기본, v0)면 gripper 판(흡착점 같고 pouch_source 만 sim)이다 — 마클1 회차2 검출 0건."""
         env = {key: value for key, value in self.ENV.items() if key != 'P3_UR5_ARM_PARAMS'}
         shown = run('env', env=env).stdout
-        self.assertIn('config/ur5_arm.amr-combined.camera.yaml', shown)
+        self.assertIn('config/ur5_arm.amr-combined.camera-receiver.yaml', shown)   # v1.0.1: #796 성공 회차 설정
         self.assertIn('P3_CAMERA_POUCHES    1', shown)          # 재범 9/29: 병원은 QR 을 반드시 찍는다
         self.assertIn('P3_CAMERA_TAGS       1', shown)
         shown = run('env', env={**env, 'P3_CAMERA_POUCHES': '0'}).stdout
         self.assertIn('config/ur5_arm.amr-combined.gripper.yaml', shown)
         self.assertIn('P3_CAMERA_TAGS       0', shown)
+        self.assertIn('config/zones.hospital.yaml', shown)                # 참값 센서는 롤러 끝 적재(탁자 정착 아님)
+        self.assertRegex(shown, r'P3_AMR_START +-8.995 4.686\n')
+        self.assertRegex(shown, r'P3_HOSPITAL_RECEIVER_PRIM +\(없음\)\n')
+
+    def test_hospital_camera_default_is_the_table_receiver_with_the_dock_at_load(self):
+        """v1.0.1 기본 = 9/29 master02 카메라 배송 성공 설정(#796). 재범 9/29 B안: 충전 도크 = 적재 자리라
+        출발 자리가 탁자 앞 적재 자리다(도크에서 이동 없이 집는다)."""
+        out = run('cmds', env=self.ENV)
+        self.assertEqual(0, out.returncode, out.stdout + out.stderr)
+        lines = self.lines(out)
+        self.assertIn('--amr-start -8.266 4.102 ', lines['stage'])
+        self.assertIn('config/zones.hospital-receiver.yaml', lines['stage'])
+        self.assertIn(' --hospital-receiver-prim /World/P3Base/Scene/Environment/hospital/SM_SideTable_02a_74',
+                      lines['stage'])
+        for part in ('belt_view_offset_m:=0 ', 'dispense_while_dispatching:=true', 'zones.hospital-receiver.yaml'):
+            self.assertIn(part, lines['stack'])
+        self.assertIn('routes.hospital-receiver.yaml', lines['nav'])
+        zones = (SCRIPT.parents[1] / 'src' / 'rokey_p3_description' / 'config' /
+                 'zones.hospital-receiver.yaml').read_text(encoding='utf-8')
+        load = zones.split('  load:\n', 1)[1].split('\n  dock_2:', 1)[0]
+        self.assertEqual(2, load.count('x: -8.26605892'))                 # load 와 dock_1 이 같은 자세
+        self.assertEqual(2, load.count('y: 4.10165615'))
+        blank = self.lines(run('cmds', env={**self.ENV, 'P3_HOSPITAL_RECEIVER_PRIM': ''}))
+        self.assertNotIn('--hospital-receiver-prim', blank['stage'])
 
     def test_commands_for_the_hospital_run(self):
         with tempfile.TemporaryDirectory() as repo:
             out = run('cmds', env={**self.ENV, 'P3_SIM_SENSORS': '1'}, repo=repo)
             config = f'{repo}/src/rokey_p3_description/config'
-            zones, routes = f'{config}/zones.hospital.yaml', f'{config}/routes.hospital.yaml'
+            zones, routes = f'{config}/zones.hospital-receiver.yaml', f'{config}/routes.hospital-receiver.yaml'
             pool = f'{repo}/src/rokey_p3_orchestrator/config/order_pool.hospital.yaml'
             scene = f'{repo}/sim/scenes/hospital_navigationv1.usda'
             nav_map = f'{repo}/src/rokey_p3_navigation/config/maps/hospital.yaml'
@@ -676,8 +713,9 @@ class HospitalProfileTests(unittest.TestCase):
         lines = self.lines(out)
         self.assertIn(f'sim/standalone/pharmacy_stage.py --preset hospital --workcell-layout /site/workcell.json '
                       f'--base-usd {scene} '
-                      f'--amr-start -8.995 4.686 --amr --amr-combined /assets/ridgeback_ur5.usd --amr-lidar '
-                      f'--zones-file {zones} --sim-sensors', lines['stage'])
+                      f'--amr-start -8.266 4.102 --amr --amr-combined /assets/ridgeback_ur5.usd --amr-lidar '
+                      f'--zones-file {zones} --hospital-receiver-prim '
+                      f'/World/P3Base/Scene/Environment/hospital/SM_SideTable_02a_74 --sim-sensors', lines['stage'])
         self.assertIn(f'--order-pool {pool}', lines['stage'])
         self.assertIn('--robot-usd /assets/M0609/Collected_m0609_gripper/m0609_gripper.usd', lines['stage'])
         self.assertNotIn('emptyworld-loop', lines['stage'])
@@ -741,7 +779,7 @@ class HospitalProfileTests(unittest.TestCase):
     def test_hospital_waits_for_stage_ready_and_shows_its_values(self):
         shown = run('env', env=self.ENV).stdout
         self.assertRegex(shown, r'P3_STAGE_READY +stage ready\n')
-        self.assertRegex(shown, r'P3_AMR_START +-8.995 4.686\n')
+        self.assertRegex(shown, r'P3_AMR_START +-8.266 4.102\n')
         self.assertRegex(shown, r'P3_BELT_TIMEOUT_S +60\n')
         self.assertNotIn('P3_AMR_START', run('env', env={**REQUIRED, 'P3_WORLD': 'emptyworld'}).stdout)
 

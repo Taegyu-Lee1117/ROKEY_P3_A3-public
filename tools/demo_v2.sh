@@ -43,7 +43,9 @@
 #   P3_POUCH_AT_END     hospital 만. 1 이면 봉투를 A1 끝 롤러 위에 바로 놓는다(S3·S4 단독 회차, --pouch-at-end)
 #   P3_HOSPITAL_SCENE   hospital 만. 병원 씬(기본: $P3_REPO/sim/scenes/hospital_navigationv1.usda)
 #   P3_HOSPITAL_MAP     hospital 만. Nav2 지도(기본: $P3_REPO/src/rokey_p3_navigation/config/maps/hospital.yaml)
-#   P3_AMR_START        hospital 만. AMR 출발 자리 "X Y"(기본 "-7.272 4.784" = zones.hospital.yaml 의 dock_1, 벽 앞 9/25)
+#   P3_AMR_START        hospital 만. AMR 출발 자리 "X Y"(기본 = zones 의 dock_1: 카메라 "-8.266 4.102", 참값 "-8.995 4.686")
+#   P3_HOSPITAL_RECEIVER_PRIM  hospital 카메라 기본. 봉투가 정착하는 A1 모듈 탁자 prim(스테이지 --hospital-receiver-prim).
+#                       빈 값을 주면 끈다(봉투가 롤러 끝에 선다 — 그때는 P3_ZONES 도 zones.hospital.yaml 로 준다)
 #   P3_AMR_COUNT        hospital 만. 합본 AMR 대수(1-4, 기본 1). 부하 측정용이고 배송은 첫 대만 한다
 #   P3_BELT_TIMEOUT_S   hospital 만. 오케스트레이터 belt_timeout_s(기본 60. 병원 컨베이어 운반 34.58 s 를 잼, #240)
 #   P3_AMR_COMBINED     AMR 합본(ridgeback_ur5.usd) 경로. 주면 그 구성으로 띄운다. 비우면 받침대 UR5.
@@ -81,6 +83,7 @@
 #   P3_WEB_HOST/PORT    웹 bind(기본 127.0.0.1 / 8000)
 #   P3_V2_SEED          팔 v2_seed 와 스테이지 --seed(진열·봉투 스폰)(기본 7). 둘이 같은 값이어야 한 회차의 seed 가 하나다
 #   P3_V2_GUARDED_MODULE_PATH  기본 false(기존 시연 경로). 새 경로 L3 실행은 true 로 명시한다
+#   P3_V2_RAIL_SELECT   M0609 레일 후보 순서 preferred_first(기본, 재범 9/29 "디폴트로 켜서") | first_feasible(되돌리기)
 #   P3_RUN_HOST         run ID 호스트 칸(기본: hostname)
 #   P3_LOG_DIR          로그 디렉토리(기본: $HOME/p3_demo_logs). 파일 이름에 기동 시각이 붙는다
 #   P3_SESSION_PREFIX   tmux 세션 이름 앞부분(기본 p3v2 → p3v2-stage·-arm·-stack·-web·-cap·-browser)
@@ -120,6 +123,18 @@ full_loop_world() {  # 전 구간 한 바퀴(주행·UR5 팔이 붙는다): empt
 }
 if [[ $P3_WORLD == hospital ]]; then
   P3_ORDER_POOL=${P3_ORDER_POOL:-$P3_REPO/src/rokey_p3_orchestrator/config/order_pool.hospital.yaml}
+  P3_CAMERA_POUCHES=${P3_CAMERA_POUCHES:-1}   # 아래 "병원은 QR 을 반드시 찍는다" 와 같은 기본. 적재 자리를 고르려고 먼저 정한다
+  if [[ $P3_CAMERA_POUCHES == 1 ]]; then
+    # v1.0.1 기본 = 9/29 master02 카메라 배송 성공 설정(#796, docs/practice/simworld/practice-45.md): 봉투가 A1 모듈
+    # 탁자(receiver) 위에 정착하고, 합본이 탁자 앞 적재 자리에서 집는다. 재범 9/29 B안("그 자리에서 바로")대로
+    # 그 적재 자리가 dock_1 이다(zones.hospital-receiver.yaml, hospital_nav_files.py --receiver).
+    P3_ZONES=${P3_ZONES:-$P3_REPO/src/rokey_p3_description/config/zones.hospital-receiver.yaml}
+    P3_ROUTES=${P3_ROUTES:-$P3_REPO/src/rokey_p3_description/config/routes.hospital-receiver.yaml}
+    P3_AMR_START=${P3_AMR_START:--8.266 4.102}   # = zones.hospital-receiver 의 dock_1 = load
+    P3_HOSPITAL_RECEIVER_PRIM=${P3_HOSPITAL_RECEIVER_PRIM-/World/P3Base/Scene/Environment/hospital/SM_SideTable_02a_74}
+    P3_BELT_VIEW_OFFSET=${P3_BELT_VIEW_OFFSET:-0}
+    P3_DISPENSE_WHILE_DISPATCHING=${P3_DISPENSE_WHILE_DISPATCHING:-true}
+  fi
   P3_ZONES=${P3_ZONES:-$P3_REPO/src/rokey_p3_description/config/zones.hospital.yaml}
   P3_ROUTES=${P3_ROUTES:-$P3_REPO/src/rokey_p3_description/config/routes.hospital.yaml}
   P3_HOSPITAL_SCENE=${P3_HOSPITAL_SCENE:-$P3_REPO/sim/scenes/hospital_navigationv1.usda}
@@ -149,7 +164,8 @@ if [[ $P3_WORLD == hospital ]]; then
 fi
 if [[ $P3_WORLD == hospital ]]; then
   if [[ ${P3_CAMERA_POUCHES:-0} == 1 ]]; then
-    P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-$P3_REPO/src/rokey_p3_manipulation/config/ur5_arm.amr-combined.camera.yaml}
+    # 성공 회차 팔 설정(손목 고정 + 실측 추가 하강 0.05 m, 근본 수정 아님 — #796).
+    P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-$P3_REPO/src/rokey_p3_manipulation/config/ur5_arm.amr-combined.camera-receiver.yaml}
   else
     P3_UR5_ARM_PARAMS=${P3_UR5_ARM_PARAMS:-$P3_REPO/src/rokey_p3_manipulation/config/ur5_arm.amr-combined.gripper.yaml}
   fi
@@ -188,6 +204,7 @@ P3_WEB_HOST=${P3_WEB_HOST:-127.0.0.1}
 P3_WEB_PORT=${P3_WEB_PORT:-8000}
 P3_V2_SEED=${P3_V2_SEED:-7}
 P3_V2_GUARDED_MODULE_PATH=${P3_V2_GUARDED_MODULE_PATH-false}
+P3_V2_RAIL_SELECT=${P3_V2_RAIL_SELECT-preferred_first}
 P3_RUN_HOST=${P3_RUN_HOST:-$(hostname)}
 P3_LOG_DIR=${P3_LOG_DIR:-$HOME/p3_demo_logs}
 P3_SESSION_PREFIX=${P3_SESSION_PREFIX:-p3v2}
@@ -323,6 +340,7 @@ stage_cmd() {
       "$P3_HOSPITAL_SCENE" "$P3_AMR_START" "$P3_AMR_COMBINED_ARG" "$P3_AMR_COMBINED" "$P3_ZONES"
     [[ $P3_AMR_COUNT == 1 ]] || printf ' --amr-count %q' "$P3_AMR_COUNT"
     [[ $P3_POUCH_AT_END == 1 ]] && printf ' --pouch-at-end'
+    [[ -n ${P3_HOSPITAL_RECEIVER_PRIM:-} ]] && printf ' --hospital-receiver-prim %q' "$P3_HOSPITAL_RECEIVER_PRIM"
     [[ $P3_SIM_SENSORS == 1 ]] && printf ' --sim-sensors'
     # 합본 손목에 흡착 그리퍼+D455 를 늘 붙인다(재범 9/23). 흡착점이 자산 값(0.1555 m)이 된다.
     printf ' --amr-hand-camera --camera-resolution %s' "$P3_CAMERA_RESOLUTION"
@@ -371,8 +389,12 @@ stage_cmd() {
 validate_arm_mode() {
   [[ -n ${P3_ARM_CMD:-} ]] && return 0      # 전체 명령 덮어쓰기는 자체 설정을 따른다
   case "$P3_V2_GUARDED_MODULE_PATH" in
-    true|false) return 0 ;;
+    true|false) ;;
     *) say 'P3_V2_GUARDED_MODULE_PATH 는 true 또는 false 여야 한다'; return 2 ;;
+  esac
+  case "$P3_V2_RAIL_SELECT" in
+    first_feasible|preferred_first) return 0 ;;
+    *) say 'P3_V2_RAIL_SELECT 는 first_feasible 또는 preferred_first 여야 한다'; return 2 ;;
   esac
 }
 
@@ -381,6 +403,7 @@ arm_cmd() {
   printf '%s && ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true -p scene_version:=2 -p v2_seed:=%q' \
     "$(ros_env)" "$P3_V2_SEED"
   printf ' -p v2_guarded_module_path:=%q' "$P3_V2_GUARDED_MODULE_PATH"
+  printf ' -p v2_rail_select:=%q' "$P3_V2_RAIL_SELECT"
   [[ $P3_CONTAINER_QR == 1 ]] && printf ' -p container_check:=true'
   return 0
 }
@@ -906,12 +929,12 @@ cmd_env() {
   for name in P3_WORLD P3_ROLES P3_PEER P3_DOMAIN P3_M0609 P3_DISPENSER_FILE P3_REPO P3_INSTALL P3_ORDER_POOL P3_ZONES \
       P3_ROUTES P3_UR5_ARM_PARAMS P3_SIM_SENSORS P3_CAMERA_POUCHES P3_CAMERA_TAGS P3_DECK_VISION P3_CONTAINER_QR P3_CATALOG P3_CAMERA_VIEW P3_CAMERA_RESOLUTION P3_BELT_VIEW_STANDOFF P3_BELT_VIEW_OFFSET P3_QR_DIR P3_AUTO_ORDER P3_AMR_COMBINED P3_HEADLESS P3_ISAAC_PY \
       P3_ISAAC_BRIDGE_LIB P3_FASTDDS_PROFILE P3_WEB_PY P3_WEB_HOST P3_WEB_PORT P3_V2_SEED P3_RUN_HOST P3_LOG_DIR \
-      P3_DISPENSE_WHILE_DISPATCHING P3_V2_GUARDED_MODULE_PATH P3_SESSION_PREFIX P3_SCREEN_SIZE P3_ISAAC_WINDOW P3_STAGE_ARGS P3_BROWSER P3_BROWSER_WIDTH P3_BROWSER_HEIGHT P3_WEB_QUERY \
+      P3_DISPENSE_WHILE_DISPATCHING P3_V2_GUARDED_MODULE_PATH P3_V2_RAIL_SELECT P3_SESSION_PREFIX P3_SCREEN_SIZE P3_ISAAC_WINDOW P3_STAGE_ARGS P3_BROWSER P3_BROWSER_WIDTH P3_BROWSER_HEIGHT P3_WEB_QUERY \
       P3_CAPTURE_EVERY P3_CAPTURE_WINDOW P3_ISAAC_PATTERN P3_STAGE_READY P3_STAGE_TIMEOUT_S P3_ARM_READY P3_STACK_READY; do
     printf '%-20s %s\n' "$name" "${!name:-(없음)}"
   done
   if [[ $P3_WORLD == hospital ]]; then   # 다른 월드의 env 출력은 그대로 둔다
-    for name in P3_HOSPITAL_SCENE P3_HOSPITAL_MAP P3_AMR_START P3_BELT_TIMEOUT_S P3_AMR_COUNT \
+    for name in P3_HOSPITAL_SCENE P3_HOSPITAL_MAP P3_AMR_START P3_HOSPITAL_RECEIVER_PRIM P3_BELT_TIMEOUT_S P3_AMR_COUNT \
         P3_WORKCELL_LAYOUT P3_POUCH_AT_END; do
       printf '%-20s %s\n' "$name" "${!name:-(없음)}"
     done
