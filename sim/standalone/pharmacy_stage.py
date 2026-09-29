@@ -411,6 +411,8 @@ def build_parser():
     parser.add_argument("--dock-wall-opacity", type=float, default=1.0, metavar="A",
                         help="병원 도크 벽(조제실 남쪽 y 5.35) 불투명도 0–1(재범 9/29 \"반투명으로 약이 오는 것\"). "
                              "1 = 원래 벽. preset hospital 은 glass_wall.HOSPITAL_OPACITY. 재질만 바꾼다")
+    parser.add_argument("--hospital-receiver-prim", default=None, metavar="PRIM",
+                        help="병원 단일 봉투 검증: 이 받침 USD 경계에서 롤러 통과·정착을 감지. 끝 롤러 강제 정지 생략")
     parser.add_argument("--conveyor-surfaces", default=str(hconv.SURFACES_JSON), metavar="PATH",
                         help="--hospital-full: 씬 컨베이어 몸체의 표면 속도 json(기본: 잰 값, #240)")
     parser.add_argument("--conveyor-speed-scale", type=common.positive_float, default=1.0, metavar="X",
@@ -1379,7 +1381,11 @@ def run(args):
                             amrlib.add_lidar_debug_draw(amr_lidar_path, log=log)
                         except Exception as error:
                             log(f"WARN amr lidar debug draw disabled reason={type(error).__name__}: {error}")
-                amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log, articulation_path=art_path)
+                # 도크=적재이면 주행을 생략하므로, 기동 때부터 YAML 도크 방향으로 서야 한다.
+                # x/y 관절은 출발점 기준 변위이고 yaw 관절은 세계 방향이다(map->odom 은 평행이동만).
+                start_yaw = layout["zones"]["dock_1"][3] if hospital_full(args) else 0.0
+                amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log, articulation_path=art_path,
+                                     start_yaw=start_yaw)
                 if args.amr_combined:
                     # 합본 팔의 흡착. 받침대 셀이 없으므로 `/amr_1/gripper/*` 의 작성자·수신자가 여기다.
                     # 그리퍼 자산을 붙이면 흡착점이 손목에서 그리퍼 길이만큼 멀어진다.
@@ -1963,12 +1969,24 @@ def run(args):
             # 병원 경로: 트랙 여럿의 월드 AABB + 끝 롤러. 끝 판정은 잰 회차와 같은 terminal_status(가장자리 0.03,
             # 높이 0.02). 경사로가 있어 "벨트 위" 는 상자 높이 전체로 본다(z_band span).
             terminal = conveyor.terminal_surface()
+            receiver = None
+            if args.hospital_receiver_prim:
+                receiver_prim = stage.GetPrimAtPath(args.hospital_receiver_prim)
+                if not receiver_prim or not receiver_prim.IsValid():
+                    raise ValueError(f"receiver prim missing: {args.hospital_receiver_prim}")
+                bounds = UsdGeom.BBoxCache(Usd.TimeCode.Default(),
+                                          [UsdGeom.Tokens.default_, UsdGeom.Tokens.render])
+                box = bounds.ComputeWorldBound(receiver_prim).ComputeAlignedRange()
+                receiver = {"min": list(box.GetMin()), "max": list(box.GetMax())}
+                log(f"hospital receiver prim={args.hospital_receiver_prim} surface={receiver} settle_s=1.0")
             model = beltlib.RouteBeltModel(route_tracks, terminal, hconv.TERMINAL_DIRECTION, args.pouch_size,
-                                           settle_speed=args.settle_speed, settle_time_s=args.settle_time_s,
+                                           settle_speed=args.settle_speed,
+                                           settle_time_s=1.0 if receiver else args.settle_time_s,
                                            at_end_timeout_s=HOSPITAL_AT_END_TIMEOUT_S,
                                            on_belt_height=HOSPITAL_ON_BELT_HEIGHT,
                                            edge_margin=HOSPITAL_TERMINAL_EDGE_MARGIN,
-                                           fail_closed=args.belt_fail_closed, z_band="span")
+                                           fail_closed=bool(receiver) or args.belt_fail_closed,
+                                           z_band="span", receiver=receiver)
             spawn_on_belt = model.on_belt(beltlib.route_point(hconv.SPAWN))
             log(f"hospital belt_model tracks={len(route_tracks)} terminal={terminal} "
                 f"direction={hconv.TERMINAL_DIRECTION} spawn={hconv.SPAWN} spawn_on_belt={spawn_on_belt} "
@@ -2346,7 +2364,7 @@ def run(args):
                 if conveyor is not None:
                     # 병원 경로 벨트: belt_frame 이 없다(트랙 여럿). 봉투 월드 자세를 그대로 준다.
                     frame = beltlib.route_point(position, tuple(map(float, pose[1])))
-                    if not conveyor.terminal_held:
+                    if not args.hospital_receiver_prim and not conveyor.terminal_held:
                         near = beltlib.terminal_status(position, tuple(map(float, pose[1])), args.pouch_size,
                                                        model.terminal, model.direction,
                                                        HOSPITAL_TERMINAL_HOLD_MARGIN, model.height_tolerance)
@@ -2401,7 +2419,7 @@ def run(args):
                 return
             was_running = model.running
             events, notes = model.observe(frame, speed, sim_now())
-            if was_running and not model.running:
+            if was_running and not model.running and not args.hospital_receiver_prim:
                 set_belt(0.0)
             for note in notes:
                 speed_text = "none" if speed is None else f"{speed:.4f}"
@@ -2510,6 +2528,8 @@ def run(args):
             base = None
             if amr is not None:
                 base, _velocities = amr.read()
+                if base is not None:
+                    base = (base[0], base[1], amrlib.wrap_angle(base[2] - amr.start[2]))
                 if getattr(amr, "arm_indices", None):
                     _names, positions, _velocities = amr.read_all()
                     errors["amr_arm"] = resetlib.max_joint_error(getattr(amr, "arm_home", None), positions[3:])

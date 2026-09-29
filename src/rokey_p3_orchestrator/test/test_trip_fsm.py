@@ -980,3 +980,67 @@ def test_load_is_dock_compares_the_two_zone_poses():
     assert not fsm.load_is_dock(apart, 'load', 'dock_1')
     assert not fsm.load_is_dock({'zones': {'load': {'x': 0, 'y': 0, 'yaw': 0}}}, 'load', 'dock_1')
     assert not fsm.load_is_dock(None, 'load', 'dock_1')
+
+
+@pytest.mark.parametrize('dispense_first', [True, False])
+def test_dispatch_and_dispense_start_together_and_join(dispense_first):
+    m = make(dispense_while_dispatching=True)
+    commands = m.request(request())
+    assert any(isinstance(c, fsm.SendGoal) and c.action == fsm.GO_TO_ZONE for c in commands)
+    calls = [c for c in commands if isinstance(c, fsm.Call) and c.service == fsm.DISPENSE]
+    assert len(calls) == 1
+    m.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    if dispense_first:
+        m.result(fsm.DISPENSE, fsm.ACCEPTED, token=calls[0].token)
+        m.state_update(fsm.BELT, belt(True, True, ORDER), True)
+        assert m.state == fsm.DISPATCHING
+        commands = m.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    else:
+        commands = m.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+        assert not any(isinstance(c, fsm.Call) for c in commands)
+        assert m.state == fsm.DOCKED_LOAD
+        m.result(fsm.DISPENSE, fsm.ACCEPTED, token=calls[0].token)
+        commands = m.state_update(fsm.BELT, belt(True, True, ORDER), True)
+    assert m.state == fsm.PICKING_BELT
+    assert any(isinstance(c, fsm.SendGoal) and c.action == fsm.PICK_POUCH for c in commands)
+
+
+def test_dispatch_dispense_failure_does_not_interrupt_movement():
+    m = make(dispense_while_dispatching=True)
+    m.request(request())
+    m.result(fsm.DISPENSE, fsm.REJECTED, {'message': 'busy'})
+    assert m.state == fsm.DISPATCHING
+    m.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    assert m.state == fsm.DOCKED_LOAD
+    m.tick(m.config.dispense_retry_delay_s + 1)
+    assert m._dispense_calls == 2
+
+
+def test_dispatch_stale_or_occupied_belt_does_not_early_dispense():
+    for value, fresh in [(belt(True, False, 'old'), True), (belt(), False)]:
+        m = make(dispense_while_dispatching=True)
+        m.state_update(fsm.BELT, value, fresh)
+        commands = m.request(request())
+        assert not any(isinstance(c, fsm.Call) and c.service == fsm.DISPENSE for c in commands)
+        assert any(isinstance(c, fsm.SendGoal) for c in commands)
+
+
+def test_dispatch_failure_never_starts_pick_for_early_pouch():
+    m = make(dispense_while_dispatching=True)
+    commands = m.request(request())
+    token = next(c.token for c in commands if isinstance(c, fsm.Call) and c.service == fsm.DISPENSE)
+    m.result(fsm.GO_TO_ZONE, fsm.TIMEOUT)
+    commands = m.result(fsm.DISPENSE, fsm.ACCEPTED, token=token)
+    commands += m.state_update(fsm.BELT, belt(True, True, ORDER), True)
+    assert not any(isinstance(c, fsm.SendGoal) and c.action == fsm.PICK_POUCH for c in commands)
+
+
+@pytest.mark.parametrize('tag,valid', [('1001', True), ('pt-1001', True),
+                                      ('1002', False), ('st-1001', False), ('', False)])
+def test_camera_patient_id_contract_and_legacy_sim_id(tag, valid):
+    m = make()
+    m.request(request())
+    m._goto(fsm.AUTHENTICATING)
+    commands = m.result(fsm.SCAN_TAG, fsm.OK, {'tag_id': tag})
+    assert (fsm.EVENT_AUTH_OK in events(commands)) is valid
+    assert (fsm.EVENT_AUTH_FAIL in events(commands)) is not valid

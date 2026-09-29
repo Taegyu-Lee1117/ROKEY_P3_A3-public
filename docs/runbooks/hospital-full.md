@@ -447,3 +447,40 @@ master01 은 스테이지만 화면 전체로 띄운다. master02 는 나머지�
 - 창 id 녹화(`xid=`)는 창이 가려지면 가린 창까지 찍힐 수 있다(X11). 웹 창을 맨 위에 둔다.
 - `tools/record_qa.py` 는 main 미반영(#676)이다. `feat/boot-check` 브랜치에 있다(최적화). #676 이 머지되면 이 줄을 지운다. 6.1 7번의 표기도 지운다.
 - 한 PC 로 찍어야 하면 화면이 모자라 1920×1080 뷰포트가 안 나온다. 이 절 밖이다.
+
+
+## 7. 9/29 카메라 배송 성공 설정
+
+`bed_a1` 한 건이 카메라 파지·환자 인증·전달·도크 복귀까지 성공한 회차의
+코드와 현장값을 함께 보존했다. [원본 회차](../practice/simworld/practice-45.md)는
+수정하지 않는다. 이 통합본은 #795의 dock_2–4 왼쪽 배치를 유지한다.
+이 배치와 성공 설정을 합친 새 커밋의 L3는 미실행이다.
+
+PC별 자산·설치·로그 설정을 먼저 적용하고 저장소 루트에서 실행한다.
+프로필은 시뮬레이터를 자동 시작하지 않는다.
+
+```bash
+source config/hospital-camera-delivery.sh
+bash tools/demo_v2.sh cmds
+# 출력 명령을 확인한 뒤 기존 병원 기동 절차로 시작한다.
+```
+
+프로필은 탁자 정착 감지, 카메라 봉투·환자 태그 판독, 손목 고정 파지,
+적재 접근 중 첫 조제를 켠다. 기본 병원 설정과 다른 적재 위치는
+`zones.hospital-receiver.yaml`, 경로는 `routes.hospital-receiver.yaml`이다.
+두 파일은 아래처럼 함께 재생성한다.
+
+```bash
+python3 sim/standalone/hospital_nav_files.py --receiver --zones > src/rokey_p3_description/config/zones.hospital-receiver.yaml
+python3 sim/standalone/hospital_nav_files.py --receiver --routes > src/rokey_p3_description/config/routes.hospital-receiver.yaml
+```
+
+팔 설정은 `ur5_arm.amr-combined.camera-receiver.yaml`이다. 추가 하강 0.05 m는
+해당 회차의 실측 보정이며 odom/base 높이 불일치의 근본 수정은 아니다.
+다른 자산에 그대로 적용한 결과, 다른 병실 및 반복 신뢰성은 확인하지 않았다.
+호스트 경로는 `config/local/`에 두고 원본 영상·실패 로그는 외부에 보존한다.
+
+최신 성공 영상은 master02
+`/home/rokey/markle_tmp/m2-near-tag-auth-fix-20260929/delivery-success.mp4`다.
+전체 녹화는 같은 폴더의 `clip-1.mkv`다. 이전 시점별 촬영은
+[master02 녹화 목록](../reha/recordings-master02.md)에 있다.

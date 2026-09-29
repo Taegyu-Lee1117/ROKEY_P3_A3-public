@@ -1,6 +1,6 @@
 """저장소로 옮긴 UR5 팔 현장값 파일(lap14–16, 카메라 판). ROS 없이 돈다.
 
-두 파일은 카메라 판이 pouch_source·tool_frame·tcp_offset_m 만 다르다. 나머지가 갈리면 "카메라 때문에 바뀐 것"과
+두 파일은 카메라 판의 관측·파지 설정만 다르다. 나머지가 갈리면 "카메라 때문에 바뀐 것"과
 "현장값이 바뀐 것"이 섞인다.
 """
 
@@ -22,7 +22,8 @@ def test_camera_file_differs_only_in_source_and_tool_frame():
     changed = {key for key in base.keys() | camera.keys() if base.get(key) != camera.get(key)}
     # tag_standoff_m: 인식표도 손 카메라로 읽는다(재범 9/29 병상 QR → 약 QR → 매칭). 0 이면 ScanTag 가 곧바로 실패.
     assert changed == {'pouch_source', 'tool_frame', 'tcp_offset_m', 'deck_view_standoff_m', 'refine_view_standoff_m',
-                       'tag_standoff_m'}
+                       'tag_standoff_m', 'belt_pick_lock_wrist'}
+    assert camera['belt_pick_lock_wrist'] is True
     assert camera['tag_standoff_m'] > 0.0
     assert camera['pouch_source'] == 'camera'
     assert camera['tool_frame'] == 'amr_1/ur_arm_wrist_3_link'

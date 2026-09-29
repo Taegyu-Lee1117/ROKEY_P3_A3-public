@@ -40,9 +40,9 @@ class HospitalFileTests(unittest.TestCase):
                 self.assertTrue(all(isinstance(v, float) for v in pose))
                 expected = self.doc["zones"][bed][sub]
                 self.assertEqual((expected["x"], expected["y"], expected["z"], expected["yaw"]), pose)
-            # 인식표는 보관함 윗면 위다(hospital_nav.TAG_ABOVE_CABINET).
+            # 실제 QR 면과 태그 TF 높이가 같다: 판 두께 4mm + QR 면 0.5mm.
             self.assertAlmostEqual(self.zones[f"{bed}/tag"][2] - self.zones[f"{bed}/cabinet"][2],
-                                   hospital_nav.TAG_ABOVE_CABINET, places=6)
+                                   0.0045, places=6)
 
     def test_docks_and_load_are_present(self):
         self.assertIn("load", self.zones)

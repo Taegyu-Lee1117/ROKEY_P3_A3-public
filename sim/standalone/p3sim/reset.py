@@ -45,7 +45,8 @@ def max_joint_error(home, now):
 def pose_line(epoch, amr_base, arm_errors):
     """리셋 뒤 초기 자세 대조 한 줄(#696 제안 4, 로그만 — 판정하지 않는다).
 
-    `amr_base` 는 AMR dummy 3축 (x, y, yaw) 관절값이다. 그 원점이 출발 도크라 값 자체가 도크 자세 오차다.
+    `amr_base` 는 AMR 출발 자세 대비 (dx, dy, dyaw) 오차다. x/y 는 dummy 관절값이며,
+    yaw 는 세계 방향 관절값에서 설정된 출발 yaw 를 빼서 넘긴다.
     `arm_errors` 는 {이름: 홈 대비 최대 관절 오차(rad) 또는 None}. 없는 값은 `-` 로 쓴다.
     """
     if amr_base is None:

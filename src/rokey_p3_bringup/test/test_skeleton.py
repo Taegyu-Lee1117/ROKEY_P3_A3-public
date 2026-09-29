@@ -46,6 +46,7 @@ STUB_LOOP_ARGUMENTS = {
     'ur5_arm_params_file': '',
     'deck_slots': '5',
     'observation_guard': 'false',
+    'dispense_while_dispatching': 'false',
     'use_isaac_adapter': 'false',
     'pick_notice': 'true',
     'belt_observation': 'false',

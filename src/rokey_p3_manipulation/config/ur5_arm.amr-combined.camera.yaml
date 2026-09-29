@@ -1,6 +1,7 @@
 # UR5 팔 노드 현장값 — AMR 합본, 봉투 검출을 카메라로(P3_CAMERA_POUCHES=1).
 # ur5_arm.amr-combined.yaml(lap14–16)과 다른 줄은 아래 표시한 것뿐이다(주석의 hand_camera_frame 은 기본값이라 줄이 없다).
 # - pouch_source: camera (launch 인자가 이기므로 기록용이다)
+# - belt_pick_lock_wrist: 카메라 벨트 파지 동안 손목 관절을 고정한다.
 # - tool_frame: 합본 손목. 합본에는 tool0 프림이 없고 wrist_3 = tool0(항등, sim p3sim/amr_base.py)이다.
 #   관측 자세(벨트·인식표·안착 확인)에서만 쓰인다. 파지 TCP 는 바꾸지 않는다(test_ur5_pick_characterization).
 # - tcp_offset_m: 흡착 그리퍼 자산(스테이지 --amr-hand-camera)의 흡착점. 손목 +Z 0.1555 m(오프라인 측정,
@@ -21,6 +22,7 @@
     arm_base_frame_convention: base
     via_joint_positions: [0.0, -1.6, 0.3, -0.2708, 1.5708, 0.0]
     pouch_source: camera                       # 다른 줄
+    belt_pick_lock_wrist: true
     scan_tag_source: sim
     tool_frame: amr_1/ur_arm_wrist_3_link      # 다른 줄
     tcp_offset_m: [0.0, 0.0, 0.1555]           # 다른 줄

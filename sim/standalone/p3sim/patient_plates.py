@@ -1,9 +1,8 @@
 """침상 협탁의 환자 인식표 판(시각 소품, 작전 9/23 선택 카드). Isaac 임포트는 늦게 한다.
 
-- **시각 전용이다.** 인증은 참값 센서(`truth_sensors`, `<zone>/tag`)가 그대로 한다. 판에는 물리·충돌이 없고,
-  판의 QR 을 읽는 노드도 없다.
+- 판은 물리·충돌 없는 시각 자산이다. camera 인증은 이 QR 을 읽고, sim 인증은 참값 센서를 쓴다.
 - 판은 협탁 윗면에 눕힌 흰 판 + 그 위 `pt-<환자 ID>` QR 이다. 환자 ID 는 주문 풀의 침상 ↔ 환자(한 침상에 한 명)다.
-- 자리: 로봇이 서는 침상 zone 에서 협탁 쪽으로 본 먼 가장자리. 봉투를 놓는 협탁 가운데를 비운다.
+- 병실 판은 로봇에 가까운 가장자리의 `<zone>/tag` 위치를 따른다. 스테이션은 기존 먼 가장자리다.
 """
 
 #: 판 한 변·두께(m), QR 한 변(m), 판과 협탁 가장자리 사이 여유(m).
@@ -13,6 +12,18 @@ QR_SIDE = 0.08
 EDGE_MARGIN = 0.02
 #: 판 색(흰색).
 PLATE_COLOR = (0.97, 0.97, 0.97)
+QR_LIFT = 0.0005
+
+
+def near_tag_pose(base_xy, cabinet_xyz, width):
+    """탁자 안쪽 여유를 유지한 채 로봇에 가까운 가장자리의 QR 표면 좌표."""
+    cx, cy, top = cabinet_xyz
+    delta = (base_xy[0] - cx, base_xy[1] - cy)
+    axis = 0 if abs(delta[0]) >= abs(delta[1]) else 1
+    reach = max(0.0, width[axis] / 2.0 - PLATE_SIDE / 2.0 - EDGE_MARGIN)
+    center = [cx, cy]
+    center[axis] += (1.0 if delta[axis] >= 0 else -1.0) * reach
+    return (*center, top + PLATE_THICKNESS + QR_LIFT)
 
 
 def plates(zones, cabinet_sizes, bed_patients, stations=()):
@@ -44,6 +55,11 @@ def plates(zones, cabinet_sizes, bed_patients, stations=()):
         reach = max(0.0, width[axis] / 2.0 - PLATE_SIDE / 2.0 - EDGE_MARGIN)
         centre = [cx, cy]
         centre[axis] += sign * reach
+        if bed.startswith('bed_') and f'{bed}/tag' in zones:
+            # TF 목표와 눈에 보이는 QR 면을 같은 좌표로 만든다.
+            tx, ty, tz = zones[f'{bed}/tag'][:3]
+            centre = [tx, ty]
+            top = tz - PLATE_THICKNESS - QR_LIFT
         out.append({"bed": bed, "tag_id": tag_id,
                     "center": (centre[0], centre[1], top + PLATE_THICKNESS / 2.0),
                     "top": top + PLATE_THICKNESS})
@@ -69,7 +85,7 @@ def build(stage, root, items, qr_dir, log=print):
             missing.append(item["tag_id"])
             continue
         face = f"{root}/Qr_{item['bed']}"
-        scene.add_top_texture(stage, face, image, (QR_SIDE, QR_SIDE), 0.0005)
+        scene.add_top_texture(stage, face, image, (QR_SIDE, QR_SIDE), QR_LIFT)
         x, y, _z = item["center"]
         UsdGeom.XformCommonAPI(stage.GetPrimAtPath(face)).SetTranslate(Gf.Vec3d(x, y, item["top"]))
     if missing:

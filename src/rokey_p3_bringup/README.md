@@ -40,6 +40,7 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `ur5_arm_params_file` | 빈 값 | UR5 팔 노드의 현장값 파일(프레임 이름·홈 자세·오프셋). 이 인자로만 준다 | `use_ur5_arm:=true` 면 반드시 준다. 빈 값이면 기동을 거부한다 |
 | `deck_slots` | `5` | AMR 상판에 실을 수 있는 봉투 수. 넘치면 그 주문은 `ABORT deck_full` 이다 | 통짜 트레이 상판은 **3**(시뮬 #445). 빈월드 프로필이 그 값을 준다 |
 | `observation_guard` | `false` | orchestrator 의 계약 11.3·11.6 관측 guard(**시험용**). 피킹·다음 배출에 `BeltObservation`·`ArmClearance` 를 더 요구한다 | 관측 생산자(시뮬·팔)가 있는 시험 구성에서만. `ArmClearance` 의 CLEAR 는 L3 FK 대조 전에는 믿지 않는다 |
+| `dispense_while_dispatching` | `false` | 적재 위치로 이동하는 동안 첫 봉투 조제를 시작하고, 이동과 조제가 모두 끝난 뒤 적재한다 | 병원 카메라 배송 프로필에서 병행 조제를 시험할 때 `true` |
 | `pick_notice` | `true` | `isaac_adapter` 가 적재 픽 `POUCH_PICKED` 를 `/isaac/pharmacy/pick_notice` 로 Isaac 에 알려 벨트 끝 봉투를 치우게 한다 | 진짜 UR5 가 Isaac 에서 봉투를 집는 구성에서 `false` |
 | `belt_observation` | `false` | `isaac_adapter` 가 `/isaac/pharmacy/belt_observation`(JSON)을 `/pharmacy/belt/observation`(`BeltObservation`, 계약 11.6)으로 옮긴다 | 스테이지를 `--belt-observation` 으로 띄울 때 `true`. 기존 `/pharmacy/belt` 는 그대로 |
 | `sim_pouches` | `false` | `isaac_adapter` 가 `/isaac/amr_1/pouches`(JSON)를 `/amr_1/sim/pouches`(`PouchDetectionArray`)로 옮긴다. **계약 토픽 `hand_camera/pouches` 에는 내지 않는다**(작성자는 perception 하나) | 시뮬 봉투 센서를 쓸 때 `true`. `pouch_source:=sim` 과 한 묶음 |

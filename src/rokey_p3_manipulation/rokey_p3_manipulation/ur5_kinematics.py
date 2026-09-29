@@ -248,6 +248,42 @@ def solve_ik(target, seed, home=None, dh=UR5_DH, limits=UR5_JOINT_LIMITS,
     return fallback._replace(ok=False)
 
 
+def solve_suction_ik(target, seed, wrist, limits=UR5_JOINT_LIMITS):
+    """TCP +Z 방향과 위치만 맞춘다. 마지막 관절은 고정하고 축 주위 각은 자유다.
+
+    target 은 tool0 자세다. 흡착 TCP 오프셋이 tool +Z 축 위일 때만 사용할 수 있다.
+    현재 해에서만 연속적으로 푼다. 실패하면 다른 팔 자세로 뛰지 않는다.
+    """
+    joints = clamp_to_limits(seed, limits)
+    if not limits[-1][0] <= wrist <= limits[-1][1]:
+        return IkResult(joints, False, math.inf, math.inf, 0)
+    joints[-1] = wrist
+    axis = target[:3, 2]
+    projection = np.eye(3) - np.outer(axis, axis)
+    for iteration in range(401):
+        current = forward_kinematics(joints)
+        position = target[:3, 3] - current[:3, 3]
+        cross = np.cross(current[:3, 2], axis)
+        angle = math.atan2(float(np.linalg.norm(cross)),
+                           float(np.dot(current[:3, 2], axis)))
+        pos_error = float(np.linalg.norm(position))
+        if pos_error < 1e-5 and angle < 1e-5:
+            return IkResult(joints, True, pos_error, angle, iteration)
+        # 반대 축에서 영벡터를 수렴으로 오인하지 않는다.
+        if np.linalg.norm(cross) < 1e-10 and angle > 1e-3:
+            break
+        rotation = cross * angle / max(float(np.linalg.norm(cross)), 1e-12)
+        matrix = jacobian(joints)[:, :5].copy()
+        matrix[3:] = projection @ matrix[3:]
+        error = np.concatenate((position, rotation))
+        step = matrix.T @ np.linalg.solve(matrix @ matrix.T + 0.0004 * np.eye(6), error)
+        step *= min(1.0, 0.1 / max(float(np.max(np.abs(step))), 1e-12))
+        joints[:5] += step
+        joints = clamp_to_limits(joints, limits)
+        joints[-1] = wrist
+    return IkResult(joints, False, pos_error, angle, iteration)
+
+
 def interpolate_joint_path(start, goal, max_step=0.05):
     """관절 공간 직선 경로. 한 점 사이의 최대 관절 변화가 ``max_step`` 이하가 되게 나눈다."""
     begin = np.asarray(start, dtype=float)

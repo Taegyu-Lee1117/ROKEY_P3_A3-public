@@ -152,6 +152,7 @@ class TripConfig:
     # 참이면 도크에 서 있을 때 적재 자리로 가는 GoToZone 을 보내지 않고 곧바로 DOCKED_LOAD 다.
     # 노드가 zones 파일에서 두 zone 자세가 같은지 보고 정한다(`load_is_dock`). 빈월드는 거짓(0.94 m 떨어져 있다).
     load_at_dock: bool = False
+    dispense_while_dispatching: bool = False
     deck_slots: int = 5
     arriving_distance_m: float = 3.0
     goto_timeout_load_s: float = 120.0
@@ -698,6 +699,8 @@ class TripFsm:
         self._current_order = ''
         self._goto_rejects = 0
         self._dispense_calls = 0
+        self._dispatch_dispense_started = False
+        self._dispatch_dispense_result = None
         self._pick_attempts = 0
         self._scan_attempts = 0
         self._taken = set()
@@ -931,7 +934,17 @@ class TripFsm:
             self._goto(DOCKED_LOAD)
             return [Note(f'{self.config.dock_zone} = 적재 자리. 이동 없이 적재한다.', level='info'),
                     Emit(EVENT_AMR_DOCKED_LOAD, self._trip.request_id)]
-        return self._send_goto(self.config.load_zone, self.config.goto_timeout_load_s)
+        out = []
+        if self.config.dispense_while_dispatching and not self._dispatch_dispense_started:
+            order_id = self._next_undispensed()
+            stocked = (order_id is not None and (self.inventory is None or
+                       self.inventory.active_slot(self._trip.orders[order_id].item_id) is not None))
+            if stocked:
+                out = self._enter_docked_load() or []
+                self._dispatch_dispense_started = any(isinstance(c, Call) and c.service == DISPENSE for c in out)
+            if self._dispatch_dispense_started:
+                out.append(Note('적재 이동과 첫 파우치 조제를 함께 시작한다.', level='info'))
+        return self._send_goto(self.config.load_zone, self.config.goto_timeout_load_s) + out
 
     def _enter_docked_load(self):
         order_id = self._next_undispensed()
@@ -1095,10 +1108,23 @@ class TripFsm:
         if outcome == ARRIVED:
             self._goto_rejects = 0
             self._goto(DOCKED_LOAD)
-            return [Emit(EVENT_AMR_DOCKED_LOAD, self._trip.request_id)]
+            out = [Emit(EVENT_AMR_DOCKED_LOAD, self._trip.request_id)]
+            if self._dispatch_dispense_started:
+                if self._dispatch_dispense_result is not None:
+                    result = self._dispatch_dispense_result
+                    self._dispatch_dispense_result = None
+                    out += self._result_docked_load(*result)
+                else:
+                    self._entered = True  # 조제 응답 대기. 중복 배출을 보내지 않는다.
+            return out
         if outcome == REJECTED:
             return self._goto_rejected(DISPATCHING)
         return self._give_up_all(('redock_' if self._redocking else 'goto_') + outcome)
+
+    def _result_dispatch_dispense(self, outcome, detail):
+        # 주행 중 조제 응답이 와도 주행 상태/시한을 덮지 않는다.
+        self._dispatch_dispense_result = (outcome, detail)
+        return []
 
     def _adopt_late_dispense(self, order_id):
         """거부로 받은 배출이 실제로는 됐다 — 벨트 관측(그 주문의 봉투)을 배출 증거로 받는다.
@@ -1169,7 +1195,11 @@ class TripFsm:
         stop = self._current_stop()
         if outcome == OK:
             tag_id = detail.get('tag_id') or self._last_tag
-            if stop is not None and tag_id == stop.tag_id:
+            # 카메라 TagRead/ScanTag 는 계약대로 pt-/st- 를 뺀 ID 를 낸다.
+            # 기존 sim 센서의 QR 전체 문자열도 같은 정거장의 ID 일 때만 받는다.
+            expected = stop.tag_id if stop is not None else ''
+            bare = expected[3:] if expected.startswith(('pt-', 'st-')) else expected
+            if stop is not None and tag_id and tag_id in (expected, bare):
                 self._scan_attempts = 0
                 self._goto(DELIVERING)
                 return [Emit(EVENT_AUTH_OK, self._trip.request_id)]
@@ -1229,6 +1259,7 @@ class TripFsm:
     _RESULT = {
         (DISPATCHING, GO_TO_ZONE): _result_dispatching,
         (DOCKED_LOAD, DISPENSE): _result_docked_load,
+        (DISPATCHING, DISPENSE): _result_dispatch_dispense,
         (PICKING_BELT, PICK_POUCH): _result_picking_belt,
         (DEPARTING, GO_TO_ZONE): _result_departing,
         (TRANSIT, GO_TO_ZONE): _result_transit,

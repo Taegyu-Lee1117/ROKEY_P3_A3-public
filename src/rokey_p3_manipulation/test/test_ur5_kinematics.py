@@ -194,3 +194,26 @@ def test_nearest_wrapped_stays_inside_the_asset_limit():
     reference = (0.0, 0.0, math.pi - 0.2, 0.0, 0.0, 0.0)
     wrapped = kin.nearest_wrapped(joints, reference, kin.UR5_ASSET_LIMITS)
     assert kin.within_limits(wrapped, kin.UR5_ASSET_LIMITS)
+
+
+@pytest.mark.parametrize('yaw', [-2.5, 0.0, 2.5])
+def test_suction_ik_keeps_last_joint_and_ignores_qr_yaw(yaw):
+    seed = np.array([2.907216, -1.155645, 1.402267, 1.324175, 1.570796, 1.336419])
+    wrist = float(seed[-1])
+    for height in [0.2, 0.15, 0.1]:
+        target = top_down_pose([0.47, 0.0, height], yaw)
+        result = kin.solve_suction_ik(target, seed, wrist)
+        assert result.ok
+        assert result.joints[-1] == wrist
+        actual = forward_kinematics(result.joints)
+        assert np.linalg.norm(actual[:3, 3] - target[:3, 3]) < 1e-5
+        assert np.linalg.norm(actual[:3, 2] - target[:3, 2]) < 1e-5
+        seed = result.joints
+
+
+def test_suction_ik_rejects_unreachable_position():
+    target = top_down_pose([10.0, 0.0, 0.1], 0.0)
+    seed = np.array([2.907216, -1.155645, 1.402267, 1.324175, 1.570796, 1.336419])
+    result = kin.solve_suction_ik(target, seed, float(seed[-1]))
+    assert not result.ok
+    assert result.joints[-1] == seed[-1]
