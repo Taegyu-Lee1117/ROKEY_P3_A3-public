@@ -189,11 +189,12 @@
 
 - D455 → 약통 QR → /orchestrator/check_container → 장착 허용이면 놓고, 못 읽음 · 거부면 닫지 않는다
 - 유효기간 지난 약통은 expired 로 거부(실습41 B)
-- 봉투 집기 · 인식표 인증은 v0 참값 센서(결정) — 카메라는 v1 옵션
+- 봉투 집기 · 인식표 인증은 v1.0 판정 구성에서 참값 센서(P3_CAMERA_POUCHES=0)
+- 9/29 main(#784): 병원 기본 = 봉투 QR 이 주문과 맞을 때만 집고(qr_mismatch · not_detected 면 안 집음), 병상 QR → AUTH_OK → 약 QR → 내려놓기. 웹에 판독 요약 · 추적 영상(#786 · #787). L3 미실행
 
 증거: docs/presentation/qr-reading-rounds.md 2절 · docs/architecture/k5-delivery-interface.md 5행
 
-남은 것: 카메라가 봉투 집기 좌표를 바꾼 통과 회차는 없다 — 발표에서 역할을 나눠 말한다
+남은 것: 봉투 · 병상 QR 카메라 판독(#784)은 코드만 — 판독률 · tag_standoff 0.25 도달을 마스터에서 재지 않았다. 발표에서 v1.0 증거와 나눠 말한다
 
 ## 3.4 처리 효율 — L3 관측
 

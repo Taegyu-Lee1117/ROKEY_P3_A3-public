@@ -114,7 +114,7 @@ const stack = [
   ['미들웨어', 'ROS 2 Jazzy · rmw_fastrtps_cpp · Isaac ↔ ROS 는 JSON 토픽 + isaac_adapter'],
   ['주행', 'Nav2(NavFn · DWB · bt_navigator) · 자체 speed_governor · 도크 기준 odom TF(AMCL 없음)'],
   ['팔 제어', 'MoveIt 없이 자체 IK — M0609 다중 시드 IK 계획 캐시 · UR5 DH + 감쇠 최소자승'],
-  ['비전', 'OpenCV QRCodeDetector(M0609 약통 QR) · 학습 모델 없음 · 집기 좌표는 시뮬 센서'],
+  ['비전', 'OpenCV QRCodeDetector — v1.0: M0609 약통 QR · 9/29 main: 봉투 · 병상 QR 까지(L3 미실행) · 학습 모델 없음'],
   ['관제 웹', 'FastAPI 0.115 · uvicorn · WebSocket · 바닐라 JS(ES 모듈)'],
   ['빌드 · 검증', 'colcon · GitHub Actions(colcon test · 저장소 · 증거 검사 · ruff · pytest) · Isaac L3 는 마스터 PC'],
   ['증거', 'frozen protocol v4 · tools/evidence.py(append-only run 기록) · aggregate_runs · boot_check · record_qa'],
@@ -123,11 +123,11 @@ const stackHtml = `<table class="stk"><tbody>${stack.map(r => `<tr><th>${esc(r[0
 
 const S = [
   { id: '발표', name: '로봇별 제어 flowchart — 주문 1건', body: svg,
-    foot: '점선 = 레인 사이 의존. 인터락: 주행 goal ⇐ arm/at_home · 집기·스캔·놓기 ⇐ base/stopped · 배출 ⇐ 벨트 비어 있음 · 장착 ⇐ check_container 허가. M0609 보충은 트립과 병렬이고, 재고가 0 이면 DISPENSER_PAUSED → REFILL_DONE 뒤 DISPENSER_RESUMED. 실패: 배출 거부 3회·집기 2회·도크 복귀 10→20→40 s 재시도 · 보충 90 s 시한 3회. 봉투는 스테이지가 스폰, 집기 좌표는 참값 센서.' },
+    foot: '점선 = 레인 사이 의존. 인터락: 주행 goal ⇐ arm/at_home · 집기·스캔·놓기 ⇐ base/stopped · 배출 ⇐ 벨트 비어 있음 · 장착 ⇐ check_container 허가. M0609 보충은 트립과 병렬이고, 재고가 0 이면 DISPENSER_PAUSED → REFILL_DONE 뒤 DISPENSER_RESUMED. 실패: 배출 거부 3회·집기 2회·도크 복귀 10→20→40 s 재시도 · 보충 90 s 시한 3회. 봉투는 스테이지가 스폰. v1.0 판정 기준(집기 좌표 참값). 9/29 main 은 도크 = 적재 자리(GoToZone(load) 생략, #790) · 봉투 · 병상 QR 카메라 확인 필수(#784) — L3 미실행.' },
   { id: '발표', name: '시스템 아키텍처 — PC · 역할 · 노드', body: arch,
     foot: '기동은 tools/demo_v2.sh up 하나(stage → arm → nav → stack → web). 두 대는 P3_ROLES · P3_PEER · P3_DOMAIN. Nav2 는 접근점까지, 마지막 0.5 m 는 fleet 직접 추종(회피·감속기 미적용). 배송 성공은 평가기가 본 보관함으로 기록.' },
   { id: '발표', name: '기술 스택', body: stackHtml,
-    foot: '버전은 v1.0 판정 run 의 environment.versions(master01)에서 옮겼다. 쓰지 않은 것: MoveIt · YOLO 가중치 · AMCL · 실물 조제.' },
+    foot: '버전은 v1.0 판정 run 의 environment.versions(master01)에서 옮겼다. 쓰지 않은 것: MoveIt · YOLO 가중치 · AMCL · 실물 조제. 9/29 main 은 봉투 · 병상 QR 도 손 카메라 OpenCV 판독(#784, L3 미실행).' },
 ];
 const slides = S.map((s, i) => `<div class="frame"><section class="slide">
   <div class="head"><h2>${esc(s.name)}</h2><span class="pts">발표·시연 5점</span></div>

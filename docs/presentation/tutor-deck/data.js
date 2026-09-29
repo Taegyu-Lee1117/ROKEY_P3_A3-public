@@ -136,9 +136,10 @@ module.exports = {
         did: [
           'D455 → 약통 QR → /orchestrator/check_container → 장착 허용이면 놓고, 못 읽음 · 거부면 닫지 않는다',
           '유효기간 지난 약통은 expired 로 거부(실습41 B)',
-          '봉투 집기 · 인식표 인증은 v0 참값 센서(결정) — 카메라는 v1 옵션'],
+          '봉투 집기 · 인식표 인증은 v1.0 판정 구성에서 참값 센서(P3_CAMERA_POUCHES=0)',
+          '9/29 main(#784): 병원 기본 = 봉투 QR 이 주문과 맞을 때만 집고(qr_mismatch · not_detected 면 안 집음), 병상 QR → AUTH_OK → 약 QR → 내려놓기. 웹에 판독 요약 · 추적 영상(#786 · #787). L3 미실행'],
         evidence: ['docs/presentation/qr-reading-rounds.md 2절', 'docs/architecture/k5-delivery-interface.md 5행'],
-        status: 'L3 관측', left: '카메라가 봉투 집기 좌표를 바꾼 통과 회차는 없다 — 발표에서 역할을 나눠 말한다' },
+        status: 'L3 관측', left: '봉투 · 병상 QR 카메라 판독(#784)은 코드만 — 판독률 · tag_standoff 0.25 도달을 마스터에서 재지 않았다. 발표에서 v1.0 증거와 나눠 말한다' },
       { name: '처리 효율', plain: '화면 그리기를 두 번에 한 번으로 줄여 시뮬레이션 속도를 1.65배 올렸고, 카메라는 초당 10장 이하로 제한해 컴퓨터 부하를 관리했습니다.', key: 'render_every 2: rtf 0.418 → 0.690 · 카메라 ≤ 10 Hz', short: '프레임 지연 ms 미측정',
         quote: '추론 주기 제한 등 실시간 대응과 시스템 부하를 고려한 설계가 있다.',
         claim: '카메라 주기 · 해상도 · 렌더 주기를 줄여 부하를 관리했다',
