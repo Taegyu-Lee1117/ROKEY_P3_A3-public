@@ -6,14 +6,14 @@
 않는다. 확인이 필요하면 오프라인(usd-core·단위 시험)으로 하고 Isaac 은 한 바퀴 안에서 본다.
 
 - 기준: 릴리스 `v1.1.0` = main `f316197`(#797). 2026-09-30 에 `tools/demo_v2.sh`·`sim/standalone/pharmacy_stage.py` PRESETS 와 대조했다.
-- `v1.1.0` 기본은 **카메라 집기**다. 봉투는 A1 모듈 탁자에 정착한다. AMR 은 A1 도크(= 적재 자리)에서 움직이지 않고 집는다(#790, #797).
+- `v1.1.0` 기본은 **카메라 집기**다. 봉투는 A1 모듈 탁자에 정착한다. AMR 은 A1 도크(= 적재 자리)에서 움직이지 않는다. 그 자리에서 집는다(#790, #797).
 - `v1.1.0` 트리로 돈 한 바퀴 L3 기록은 이 문서를 고친 시각에 없었다. #797 은 L3 미실행으로 병합됐다. 카메라 배송 성공은 `05b8e28` 의 `bed_a1` 1건이다([실습45](../practice/simworld/practice-45.md)).
 - 동결 protocol v4 를 넘은 구성은 `v1.0.0` 회전 7(`9760d9d`, 참값 집기)이다([회전 장부](../reha/campaigns.md)). 3.2 절을 본다.
 - 받는 법·멈추는 법·되돌리는 법은 [배포 런북](deployment.md)이다. 런북 전체 목록은 [런북 색인](README.md)이다.
 
 ## 0. 새 PC 에서 처음 (한 번만)
 
-README 와 이 문서만 보고 새 clone 에서 한 바퀴를 돌았다. 첫 시도가 주문 전에 멈췄다. 마클1 이다. 회차32 다. 5a51804 다. #240 이다.
+README 와 이 문서만 보고 새 clone 에서 한 바퀴를 돌았다. 첫 시도가 주문 전에 멈췄다. master01 회차32 다. 5a51804 다. #240 이다.
 그때 막힌 줄을 여기 순서대로 푼다. 이미 도는 PC 는 건너뛴다.
 
 1. **받기와 빌드.** 릴리스는 따로 된 디렉토리로 받는다([배포 런북 3절](deployment.md#3-릴리스를-따로-받는다)).
@@ -44,10 +44,10 @@ README 와 이 문서만 보고 새 clone 에서 한 바퀴를 돌았다. 첫 �
    `f519fb2c3f0e386f99b27e7ce707db7a14c2f2730c0959ec6f472293d2410144` 는 **자산 ZIP**
    (`hospital-custom-assets-20260918.zip`)의 전체 SHA-256 이다. 위 `sha256sum -c` 가 이 값을 대조한다.
    풀고 나면 기대 파일은 `sim/material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd` 다. 그 파일의
-   전체 SHA-256 은 `731307e2c6ca2e3e9ea790112fba1bbd6e399023cf4ca84b818c1a5b631cb3ef` 다(마1검증 9/25 계산).
+   전체 SHA-256 은 `731307e2c6ca2e3e9ea790112fba1bbd6e399023cf4ca84b818c1a5b631cb3ef` 다(9/25 계산).
    예전 이 절은 f519fb2c… 를 model.usd 의 값처럼 적었다. 착오였다. ZIP 은 `sim/outputs/` 에만 둔다. `sim/material/` 에 안 풀면 조제기가 빠진 채 기동한다.
 4. **합본 AMR·M0609 자산.** `P3_AMR_COMBINED`(합본 `ridgeback_ur5.usd`)와 `P3_M0609`(아래에 `Collected_m0609_gripper/`·
-   `doosan-robot2/urdf/`·`rmpflow/`) 는 저장소에 없다. master01 에서 쓴 것(마클1 관측, 9/24)은 이렇다.
+   `doosan-robot2/urdf/`·`rmpflow/`) 는 저장소에 없다. master01 에서 쓴 것(9/24 관측)은 이렇다.
    - `ridgeback_ur5.usd`: Isaac Sim 5.1 **공식 자산** `Isaac/Robots/Clearpath/RidgebackUr/ridgeback_ur5.usd` 를 Isaac
      Collect Asset 으로 모은 사본이다(경로에 `omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/…`
      가 그대로 남아 있다). 7,522,862 B 다. sha256 앞은 `908061d3` 다. master02 와 같다. 스테이지가 팔 받침·트레이를 자기
@@ -73,15 +73,15 @@ README 와 이 문서만 보고 새 clone 에서 한 바퀴를 돌았다. 첫 �
    | 무엇 | 명령 | 기대 |
    | --- | --- | --- |
    | 관제 창(브라우저) | `pgrep -fc -- '--new-instance --profile .*-browser-profile'` | 기동 전 0. 기동 뒤 1 |
-   | 녹화기 | `pgrep -af 'gst-launch-1.0\|rec_guard\|ffmpeg'` | 없다. 마클 녹화는 `rec_guard.sh` 가 `gst-launch-1.0 … ximagesrc` 를 띄운다 |
+   | 녹화기 | `pgrep -af 'gst-launch-1.0\|rec_guard\|ffmpeg'` | 없다. 마스터 녹화는 `rec_guard.sh` 가 `gst-launch-1.0 … ximagesrc` 를 띄운다 |
    | tmux | `tmux ls` | `p3v2-*` 세션 없음(다른 세션도 없어야 한다) |
    | load | `cat /proc/loadavg` 첫 값 | 그 장비 유휴 기준선의 2배 이하. 기준선은 회차 보고에 적는다 |
 
    `boot_check` 의 `stale` 점검이 기동 뒤에 이 넷을 본다(#676, `P3_LOAD_BASELINE`). 기동 전에는 `boot_check` 가 돌지 않으므로 위 표를 손으로 본다.
 
-   끝나면 `P3_WORLD=hospital tools/demo_v2.sh down` 을 한다(up 과 같은 월드). 마클1 9/25 회차73 은 월드 없이 내려
+   끝나면 `P3_WORLD=hospital tools/demo_v2.sh down` 을 한다(up 과 같은 월드). master01 9/25 회차73 은 월드 없이 내려
    tmux `p3v2-nav` 가 남았다. 지금 `down` 은 월드와 상관없이 역할 세션을 다 본다(`DOWN_ALL`). 자기가 연 녹화기와 창을 닫는다. 위 표를 다시 본다. **잔류 0** 을 확인한다. 회차 보고
-   (마클 5줄)에 "잔류 0" 한 줄을 넣는다. 0 이 아니면 무엇이 남았는지 적는다.
+   (5줄)에 "잔류 0" 한 줄을 넣는다. 0 이 아니면 무엇이 남았는지 적는다.
 
 **주의.** 자산 ZIP release 는 비공개다. 인증 없이 `curl` 로 받으면 404 다(master01). 받는 법은 위 `gh` 다. 일반 공개는 하지 않는다. G7 후속이다.
 합본 AMR 경로는 이 ZIP 이 아니다. M0609 경로도 이 ZIP 이 아니다. 사이트 값이다.
@@ -101,7 +101,7 @@ README 와 이 문서만 보고 새 clone 에서 한 바퀴를 돌았다. 첫 �
   (`manifest.json` 은 **없다** — 전에 이 문서가 있다고 적었는데 틀렸다.)
 - `dispenser-placement.json` 이 조제기 검사 결과다(`scene_geometry: PASS`).
 - stdout 끝에 한 줄: `{"cells": 18, "obstacles": …, "round_center": [-8.05, 11.115, 0.98], "collision": {"shelf": "boxes", …}}`.
-  출력을 파일로 돌리면 이 줄이 빠질 수 있었다 — Kit 가 프로세스를 끝내기 전에 버퍼를 안 비웠다(마클1 회차32 의
+  출력을 파일로 돌리면 이 줄이 빠질 수 있었다 — Kit 가 프로세스를 끝내기 전에 버퍼를 안 비웠다(master01 회차32 의
   `prepare.log`). 준비기가 이제 바로 비운다. 종료 코드 0 과 위 파일 넷이 성공의 기준이다.
 - `pxr` 이 없으면 준비기가 스스로 Kit 을 headless 로 띄운다. 회차가 아니라 입력 만들기다.
 - **실습37 의 `integrated-09/base.usda` 를 그대로 쓰지 않는다.** 그 파일은 원통 투입구를 (+0.30, −0.10, 0) 옮겨 저작했다. 그래서 조제기 검사에서 멈춘다. 재범 9/22 결정 #496 이다. 투입구를 옮기지 않는다.
@@ -124,7 +124,7 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 \
 
 `P3_BROWSER` 가 없으면 웹 창이 안 뜨고, `P3_SCREEN_SIZE` 가 모니터와 다르면 화면 반반 배치가 어긋난다(0절 5).
 
-**주문 전 점검 — `up` 이 끝나고 브라우저 창이 뜬 다음, 주문을 넣기 전에 둘을 차례로 돌린다**(작전·최적화 9/24, #625).
+**주문 전 점검 — `up` 이 끝나고 브라우저 창이 뜬 다음, 주문을 넣기 전에 둘을 차례로 돌린다**(9/24, #625).
 
 ```bash
 python3 tools/demo_window_layout.py --screen <W> <H>        # 창 배치. P3_SCREEN_SIZE 와 같은 값. 창이 없으면 30 s 기다린다
@@ -139,7 +139,7 @@ python3 tools/boot_check.py --stage-log ~/p3_demo_logs/<기동시각>-stage.log 
   --tree-sha <카드가 준 40자 SHA>     # v1.1.0 이면 f316197d3e7b3b64a33a0dd29c4468fde26910a1
 ```
 
-- **ROS 환경이 스택과 달라지면 `/clock` 이 안 보여 `clock` 점검이 걸린다**(마클1 회차 관측, 최적화 9/24). `demo_v2.sh` 는
+- **ROS 환경이 스택과 달라지면 `/clock` 이 안 보여 `clock` 점검이 걸린다**(master01 회차 관측, 9/24). `demo_v2.sh` 는
   역할마다 `source <P3_ROS_SETUP> && source <P3_INSTALL>/setup.bash && export ROS_DOMAIN_ID=<P3_DOMAIN>` 을 준다(`ros_env`).
   Isaac 은 **한 PC 모드라도** `P3_FASTDDS_PROFILE`(기본 `~/.ros/fastdds_whitelist.xml`) 파일이 있으면 그 프로필로 뜬다
   (`stage_cmd`). 두 PC 모드면 모든 역할에 그 프로필과 `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` 이 붙는다. 위 블록이 그
@@ -154,8 +154,8 @@ python3 tools/boot_check.py --stage-log ~/p3_demo_logs/<기동시각>-stage.log 
   `--window-wait-s`(기본 20 s) 기다린다. **창 배치가 0 으로 끝난 뒤에 `boot_check` 를 돌린다.** 창 배치가 3 이면 웹 창이
   떴는지 보고 창 배치부터 다시 돌린다.
 - `boot_check.py` 는 #625 로 main 에 들어왔다. 그 전 SHA 에는 없다.
-- **`--costmap-topic`·`--nav-log` 는 v1.0 회전부터 기본이다**(작전 결정 9/27, "기능 기본 ON" — 9/23 교훈).
-  `costmap` 점검(#742, 시뮬통합 카드, 회차133 #240 5848721883): 전역 코스트맵이 Nav2 기본 빈 격자
+- **`--costmap-topic`·`--nav-log` 는 v1.0 회전부터 기본이다**(9/27 결정, "기능 기본 ON" — 9/23 교훈).
+  `costmap` 점검(#742, 회차133 #240 5848721883): 전역 코스트맵이 Nav2 기본 빈 격자
   (5x5 m)로 남아 로봇이 범위 밖이 되는 사고를 주문 전에 잡는다. `--costmap-topic` 을 안 주면 이 점검은
   늘 통과다. 플래그가 생기기 전 SHA(campaign3·4 의 `a4b1a4e` 등)에서는 이 두 플래그를 뺀다.
 - **`--tree-sha` 를 주면 tree 게이트가 켜진다.** 지금 트리가 그 SHA 인지, 작업 트리가 깨끗한지, `boot_check`·
@@ -230,16 +230,16 @@ AMR 까지 되살아나는 것은 `79a0800` 부터다. #641 이다. 회차39 에
 - 아래 명령을 `v1.1.0` 트리에서 돌리면 회전 7 과 다른 구성이다. 컨베이어 2배(#789), 감속기 근접 0.7 m/s(#788), 도크 = 적재(#790), 조제실 가득·소모(#791), 도크 벽 반투명(#792), 레일 `preferred_first`(#797)가 더해졌다.
 - 그 구성으로 돈 회전 기록은 이 문서를 고친 시각에 없었다.
 - 감속기 긴급정지 수정은 `v1.1.0` 에도 없다. #752 는 진단이다(릴리스 노트).
-- 바꾸고 싶은 것은 실험 SHA 로 돌린다. 회차마다 변수는 하나다(작전 규칙 ③).
+- 바꾸고 싶은 것은 실험 SHA 로 돌린다. 회차마다 변수는 하나다(운영 규칙 ③).
 
-**지난 골든 기록(9/23–9/25).** 골든은 그때 팀이 합의한 한 점이었다. 새 골든은 마1검증 초록과 판정선 한 바퀴 통과가 둘 다 있어야 섰다(규칙 ④).
+**지난 골든 기록(9/23–9/25).** 골든은 그때 팀이 합의한 한 점이었다. 새 골든은 검증 통과와 판정선 한 바퀴 통과가 둘 다 있어야 섰다(규칙 ④).
 마지막 골든은 골든-4 `aca8840` 이었다. 아래 줄은 그때 기록이다.
 
-- 9/25 골든 후보는 main `0b1319b` 였다(작전 9/25). 그 뒤 `v0.5.0-rc.1`·`v0.5.0` 태그가 찍혔다([v0.5.0 배포 기록](../../evidence/deployments/2026-09-27-jaebeom-v0-5-0.md)).
+- 9/25 골든 후보는 main `0b1319b` 였다(9/25). 그 뒤 `v0.5.0-rc.1`·`v0.5.0` 태그가 찍혔다([v0.5.0 배포 기록](../../evidence/deployments/2026-09-27-jaebeom-v0-5-0.md)).
   - main `0b1319b` = RC-4 `64e5ab7`(#706) + campaign 2 스택(#712: 보관함 참값이 안에 있는 주문마다 present, 상판 비전
     계측, 간호스테이션 칸 B 하나, 로비 범례) + 자산 해시 정오표(#715: 0절 `f519fb2c…` 는 자산 ZIP, 조제기 `model.usd` 는
     `731307e2…`) + phase F 집계(#714).
-- **RC-4 확정 `64e5ab7`**(작전 9/25, PR #706, main 에 들어갔다). RC-4 = RC-3(`7bf81cc`: 속도 90 %·트레이 홀더·셀 바닥·더미 2·보행자 2·
+- **RC-4 확정 `64e5ab7`**(9/25, PR #706, main 에 들어갔다). RC-4 = RC-3(`7bf81cc`: 속도 90 %·트레이 홀더·셀 바닥·더미 2·보행자 2·
   기록 줄) + 비전 v1·더미/보행자 양보 + 목적지 B·C·D(실물 협탁) + 도크 벽 앞·언도킹 + 칸 비켜 놓기 + `down` 전 역할.
   - 목적지: 병동은 B `station_b` 다. 병실은 C 병동 입구 복도 협탁 `station_c`(C1)·`station_d`(C2) 다. 병상은 D 다.
     테이블은 `st-<zone>` 다. 침상은 `pt-<환자>` 다. 정차·놓는 점은 계약 v1 3절 "병원 배송 목적지 B·C·D" 표다.
@@ -336,8 +336,8 @@ RC-3·4 스테이지 로그의 기록 줄이다. 판정선이 아니다. protoco
 
 | 항목 | v1.1.0 | 근거 |
 | --- | --- | --- |
-| `--rail-drive` | `1e5 1e4 5e4` | 마클2 94f19fb. loop stall 5 → 0. preset `VERIFIED_RAIL_DRIVE` 다 |
-| `--render-every` | `2` | 마클1 `5a10c79` 다. 회차 11 이다. 회차 12 다. rtf 는 0.418 에서 0.690 이다. 둘 다 5/5 다 |
+| `--rail-drive` | `1e5 1e4 5e4` | master02 94f19fb. loop stall 5 → 0. preset `VERIFIED_RAIL_DRIVE` 다 |
+| `--render-every` | `2` | master01 `5a10c79` 다. 회차 11 이다. 회차 12 다. rtf 는 0.418 에서 0.690 이다. 둘 다 5/5 다 |
 | 최고 속도 | `1.0 m/s` | 1.5 는 되돌렸다. 적재 자리 touch 가 났다(4절) |
 | 근접 속도 | `0.7 m/s` | #788(`slow_speed_mps`, `nav2_params.yaml`). 회전 7 과 골든은 `0.5 m/s` 였다(#240 의 잰 값). 0.7 의 touch·정차는 L3 미확인이다 |
 
@@ -374,7 +374,7 @@ rtf 는 **같은 장비끼리만** 비교한다. 켬/끔 같은 한 변수 비�
 | 정차 칸 | 적재·도크 넷·간호사실·침상 열(몸체 크기 + 5 cm) | 노랑 |
 | 글자 판 | 칸마다 이름. 아틀라스 `sim/assets/decor/labels.png` 한 장 | 노랑 바탕·검은 글자 |
 
-지키는 것(최적화 예산 9/24). rtf 는 −0.02 이내다. 기동은 +3 s 이내다. VRAM 은 +0.3 GB 이내다.
+지키는 것(9/24 예산). rtf 는 −0.02 이내다. 기동은 +3 s 이내다. VRAM 은 +0.3 GB 이내다.
 
 - **전부 바닥 1.5 mm 안이다.** RTX 라이다는 시각 메시도 본다. 세운 소품은 #620 으로 살아난 장애물 층에
   가짜 장애물로 찍힌다.
@@ -387,7 +387,7 @@ rtf 는 **같은 장비끼리만** 비교한다. 켬/끔 같은 한 변수 비�
 커밋한다. 한글 글꼴(Noto Sans CJK KR)이 있는 곳에서 만든다. 마스터에 그 글꼴이 있다는 보장이 없다.
 결과물을 Git 에 둔다. 시험(`sim/tests/test_hospital_decor.py`)이 글자 목록과 아틀라스를 대조한다.
 
-**미실행**: 렌더 모양은 마스터 회차가 본다. 성능은 마스터 회차가 본다. 최적화가 켬/끔 두 회차로 판정한다.
+**미실행**: 렌더 모양은 마스터 회차가 본다. 성능은 마스터 회차가 본다. 켬/끔 두 회차로 판정한다.
 
 ## 4. 알려진 실패와 원인 (2026-09-23)
 
@@ -417,7 +417,7 @@ rtf 는 **같은 장비끼리만** 비교한다. 켬/끔 같은 한 변수 비�
 아직 안 고친 것: **틱이 긴 것 자체**(rtf 0.375, `joint_states` 공백). `--render-every 2` 는 rtf 를 올렸다.
 틱 길이 자체는 그대로다. 틱이 0.25 s 를 넘으면
 `loop stall wall_s=… recent_calls=…` 가 그 틱의 호출을 남긴다 — 그 줄로 원인을 가린다.
-약통 QR `container_refused … reason=unreadable` 은 QR·카메라 담당 몫이다.
+약통 QR `container_refused … reason=unreadable` 은 QR·카메라 판독 쪽 문제다. 이 문서 범위 밖이다.
 
 `v1.1.0` 에 남은 것(릴리스 노트와 잠금 표 기준):
 

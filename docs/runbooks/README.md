@@ -4,7 +4,7 @@
 
 - 지금 기준은 릴리스 `v1.1.0` = main `f316197`(#797)이다. 목록은 `gh release list`, 상세는 `gh release view v1.1.0` 이다.
 - 장비는 `master01` = `IsaacSim14`, `master02` = `IsaacSim07` 이다([장비 목록](../setup/host-inventory.md)).
-- 마스터 세션은 [배포 런북](deployment.md)부터 읽는다([CLAUDE.md](../../CLAUDE.md)). 처음 돌리면 [병원 한 바퀴 런카드](hospital-full.md) 0절 → 1절 → 2절 순서다.
+- 마스터 PC 에서 작업하기 전에 [배포 런북](deployment.md)부터 읽는다([CLAUDE.md](../../CLAUDE.md)). 처음 돌리면 [병원 한 바퀴 런카드](hospital-full.md) 0절 → 1절 → 2절 순서다.
 
 ## 현행
 
@@ -12,13 +12,13 @@
 
 | 런북 | 무엇을 하나 | 마지막 확인 |
 | --- | --- | --- |
-| [deployment.md](deployment.md) | 마스터 observer 가 릴리스를 따로 받아 빌드·실행·중지·롤백한다 | `f316197` · 2026-09-30 |
+| [deployment.md](deployment.md) | 마스터에서 릴리스를 따로 받아 빌드·실행·중지·롤백한다 | `f316197` · 2026-09-30 |
 | [hospital-full.md](hospital-full.md) | 병원 전 구간 한 바퀴의 준비·명령·주문 전 점검·판정·기준 구성·촬영 테이크 | `f316197` · 2026-09-30 |
 | [hospital-demo.md](hospital-demo.md) | 병원 데모의 환경 변수·웹 요청·관찰 지점·촬영 화면 점검·두 PC 기동 | `f316197` · 2026-09-30 |
 | [hospital-nav-l3.md](hospital-nav-l3.md) | 병원 주행 참고. 지도·앵커·구역·경로 재생성과 장애물 층 토픽. 9/23 주행 단독 L3 기록이 같이 있다 | `f316197` · 2026-09-30 |
 | [stat-s0-stub.md](stat-s0-stub.md) | STAT S0(제안 계약) 스텁을 ROS·Isaac 없이 손으로 재현한다(L1). 병원 시연과 따로다 | `f316197` · 2026-09-30(1절 정상 한 바퀴를 개발 PC 에서 재현) |
 
-`v1.1.0` 트리로 돈 한 바퀴 L3 와 acceptance 회전은 이 색인을 쓴 시각에 없었다(릴리스 노트, #797).
+`v1.1.0` 트리로 돈 한 바퀴 L3 는 이 색인을 쓴 시각에 없었다. acceptance 회전도 없었다(릴리스 노트, #797).
 동결 protocol v4 를 넘은 것은 `v1.0.0` 회전 7(`9760d9d`, 참값 집기)이다([회전 장부](../reha/campaigns.md)).
 
 ## 지난 기록

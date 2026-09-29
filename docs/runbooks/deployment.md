@@ -1,13 +1,13 @@
 # 마스터 배포·실행·중지·롤백
 
-마스터 PC 의 master observer 가 지정 커밋을 배포하고, 실행하고, 멈추고, 되돌리는 절차다.
-[CLAUDE.md](../../CLAUDE.md)가 마스터 세션에 이 문서를 먼저 읽으라고 정했다.
+마스터 PC 에서 지정 커밋을 배포하고, 실행하고, 멈추고, 되돌리는 절차다.
+[CLAUDE.md](../../CLAUDE.md)는 마스터 PC 에서 이 문서를 먼저 읽으라고 정했다.
 
 - 기준: 릴리스 `v1.1.0` = main `f316197`(#797). 이 문서를 2026-09-30 에 그 코드와 대조했다.
 - 장비: `master01` = `IsaacSim14`, `master02` = `IsaacSim07`([장비 목록](../setup/host-inventory.md)). 둘 다 RTX 5080 Laptop 이다.
 - 병원 한 바퀴 명령은 [병원 한 바퀴 런카드](hospital-full.md)에 있다. 이 문서는 그 앞뒤(받기·확인·멈춤·되돌리기)를 다룬다.
 
-## 0. master observer 가 하는 것
+## 0. 마스터에서 하는 것과 하지 않는 것
 
 [AGENTS.md](../../AGENTS.md)의 역할 표를 따른다.
 
@@ -18,7 +18,7 @@
 | 로그·수치·녹화를 모으고 관측을 정리한다 | 의존성을 올린다 |
 | 승인된 롤백과 긴급 정지를 한다 | 임계값을 완화한다 |
 
-- 문제가 나면 [진단 packet](../templates/diagnostic.md)을 클라우드 세션에 보낸다. 고치는 것은 클라우드 세션의 PR 이다.
+- 문제가 나면 [진단 packet](../templates/diagnostic.md)을 이슈나 PR 에 올린다. 고치는 것은 개발 브랜치의 PR 이다.
 - 호스트를 재부팅하거나 로그아웃하지 않는다([병원 데모 1절](hospital-demo.md#1-역할)).
 - 남의 Isaac 은 내리지 않는다. `tools/demo_v2.sh` 는 다른 Isaac 이 떠 있으면 띄우지 않고 멈춘다.
 
@@ -38,7 +38,7 @@
 
 ## 2. 배포 전
 
-1. 이슈에 실험 슬롯과 담당을 예약한다. 두 마스터를 같이 쓰면 한 배포 세트로 잠근다.
+1. 이슈에 실험 슬롯을 예약한다. 누가 돌리는지 이름을 적는다. 두 마스터를 같이 쓰면 한 배포 세트로 잠근다.
 2. [기록 틀](../templates/deployment.md)에 host별 SHA·config·환경·롤백 조합을 쓴다. 기록은 `evidence/deployments/` 에 새 파일로 둔다.
 3. 작업 중인 실험이 없고 정지 상태인지 확인한다. 원본 수집과 보존 공간을 확인한다.
 4. 승인 PR·검사 결과·frozen protocol 을 확인한다. 후보의 의존성·자산은 버전을 고정한다.
@@ -74,7 +74,7 @@ colcon build
 4. 주문 전에 `tools/boot_check.py` 를 돌린다. `--tree-sha <40자>` 를 주면 tree 게이트가 켜진다. SHA·clean·도구 위치를 본다.
 5. 끝나는 값이 0 이 아니면 주문을 넣지 않는다. 로그를 보존하고 내린다.
 6. 운영 합격 조건은 frozen protocol 을 따른다. 실패하면 로그를 보존하고 출발을 멈춘다.
-7. 결과 run 과 누락을 대조한 뒤 담당자가 슬롯을 반환한다.
+7. 결과 run 과 누락을 대조한 뒤 슬롯을 반환한다.
 
 증거로 남길 회차는 `P3_RUN_HOST=master01`(또는 `master02`)을 준다.
 `demo_v2.sh` 의 기본은 `hostname`(`IsaacSim14`·`IsaacSim07`)이다.
@@ -120,17 +120,17 @@ docker kill -s INT p3-stub
 왜 SIGINT 인가:
 - `ros2 launch` 는 SIGTERM 을 받으면 자식 노드에 신호를 넘기지 않고 끝난다. 원인은 #65 에서 jazzy launch 소스를 읽고 판단했다. 셸에서 launch 에 `kill -TERM` 을 보내면 launch 만 끝나고 노드가 고아로 남는다(아래 확인).
 - `docker stop` 은 SIGTERM 을 보내고 10 s 뒤 SIGKILL 이다. 그래서 `event_logger` 가 run 을 닫지 못한다.
-- tmux 창을 닫으면(`kill-window`) SIGHUP 이 간다. 정비 세션 실측(`main` `7ac85b7`, docker)에서 `event_logger` 는 20 s 넘게 멈춘 채 남았고 두 파일이 없었다. `/events` 에 메시지가 하나 오자 그제야 run 을 닫았다(#73 본문).
+- tmux 창을 닫으면(`kill-window`) SIGHUP 이 간다. 9/17 실측(`main` `7ac85b7`, docker)에서 `event_logger` 는 20 s 넘게 멈춘 채 남았고 두 파일이 없었다. `/events` 에 메시지가 하나 오자 그제야 run 을 닫았다(#73 본문).
   #65 가 건 SIGHUP 처리기는 `spin` 이 메시지를 기다리는 동안 돌지 않기 때문이다. 고치는 변경은 #73 이고, 그 변경을 실제 신호로 확인한 기록은 아직 없다. 그래서 규칙은 `send-keys C-c` 다.
 
-확인(기록 세션, `dev01` docker, `main` `7ac85b7`, launch 를 PID 1 로 둔 컨테이너 둘):
+확인(`dev01` docker, `main` `7ac85b7`, launch 를 PID 1 로 둔 컨테이너 둘):
 - `docker kill -s INT`: exit 0, `orders.jsonl`·`meta.json` 이 생김.
 - `docker stop`: 10 s 뒤 exit 137, 두 파일 없음.
 - 셸에서 launch 에 `kill -TERM`(#74 커밋 `2b81b75` 컨테이너, orchestrator 패키지는 `main` 과 같음): launch exit 143. 5 s 뒤에도 노드 7개가 살아 있었고 파일은 `cabinet.jsonl`·`events.jsonl`·`order_status.jsonl` 셋뿐. 남은 노드에 SIGINT 를 보내자 두 파일이 생김.
-- tmux 는 기록 세션 미실행(위 정비 세션 실측이 출처).
+- tmux 는 이 확인에서 미실행이다(위 9/17 실측이 출처).
 
-마스터 observer 는 현장 코드를 수정하지 않는다.
-문제 발생 시 [진단 packet](../templates/diagnostic.md)을 클라우드에 보낸다.
+마스터에서는 현장 코드를 수정하지 않는다.
+문제 발생 시 [진단 packet](../templates/diagnostic.md)을 이슈나 PR 에 올린다.
 긴급 정지와 승인된 롤백은 가능하다. 새 실행 기록을 남긴다.
 
 ## 5. 롤백
@@ -149,8 +149,8 @@ docker kill -s INT p3-stub
 
 ## 부록 — 스텁 루프 절차(9/17 기록)
 
-9/17 에 `master02` 의 관측 세션(마클2)이 스텁 루프를 돌린 방식을 절차로 옮긴 것이다.
-기록 세션은 마스터에서 이 절차를 직접 돌리지 않았다. 명령은 그때 `main` 코드와 위 "중지" 절 기준이다.
+9/17 에 `master02` 에서 스텁 루프를 돌린 방식을 절차로 옮긴 것이다.
+옮겨 적으면서 마스터에서 다시 돌리지는 않았다. 명령은 그때 `main` 코드와 위 "중지" 절 기준이다.
 병원 한 바퀴에는 쓰지 않는다. 병원 한 바퀴는 [hospital-full](hospital-full.md)이다.
 Isaac M0609 보충 장면 절차([master02 M0609 보충 장면 띄우기](master02-m0609-refill-stage.md))와 스텁 없는 조제실 한 바퀴([master02 스텁 없는 조제실 한 바퀴](master02-pharmacy-stack.md))도 9/17 기록이다.
 

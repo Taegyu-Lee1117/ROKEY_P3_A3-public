@@ -5,7 +5,7 @@
 런카드는 Isaac 에서 한 장씩 돌리는 확인 절차다. RC-1 부터 RC-4 까지다.
 
 - 성격: **실행 계획이다.** 이 문서는 명령과 볼 줄, 판정 기준을 적는다. 관측 결과는 이슈 #240(슬롯·관측) 댓글과 `evidence/runs/` 기록에 남기고, 여기에는 링크만 둔다.
-- 대상: 마스터에서 Isaac 을 돌리는 관측 세션. 시뮬 레인이 9/19–20 에 넣은 변경을 Isaac 에서 확인한다.
+- 대상: 마스터에서 Isaac 을 돌리는 사람. 9/19–20 에 들어간 시뮬 변경을 Isaac 에서 확인한다.
 
 | 카드 | 무엇 | 상태 |
 | --- | --- | --- |
@@ -387,7 +387,7 @@ ROS 가 붙는 경우만(미확인): Isaac 이 selfdemo 에서도 TF 를 내는�
 
 ### 1–4 를 넘긴 뒤 처음 보게 될 실패 (스테이지 쪽)
 
-팔·IK 쪽 분류는 비전·팔 런카드에 있다. 아래는 스테이지가 찍는 줄이다.
+팔·IK 쪽 분류는 [팔·인식 런카드](l3-arm-perception.md)에 있다. 아래는 스테이지가 찍는 줄이다.
 
 | 보이는 줄 | 뜻 | 더 뽑을 것 |
 | --- | --- | --- |
@@ -426,11 +426,11 @@ ROS 가 붙는 경우만(미확인): Isaac 이 selfdemo 에서도 TF 를 내는�
 거리(**계산, 실측 아님**). UR5 도달 범위는 약 0.85 m 다.
 받침대에서 대기 TCP 0.585 m, 벨트 끝 0.697 m, 접근점 0.728 m, 상판 칸 0.569–0.622 m. 9/20 원점 기준이면 같은 점이 0.90 m 였다.
 
-**동작을 바꾸는 인자는 슬롯에서 임의로 쓰지 않는다**(`--tcp-tolerance`, `--phase-timeout-s`, `--suck-distance`, `--clearance`, `--ur5-tcp-speed`). 원인을 좁히려고 바꾸려면 작전에 먼저 알리고, 바꾼 값을 run 기록에 남긴다.
+**동작을 바꾸는 인자는 슬롯에서 임의로 쓰지 않는다**(`--tcp-tolerance`, `--phase-timeout-s`, `--suck-distance`, `--clearance`, `--ur5-tcp-speed`). 원인을 좁히려고 바꾸려면 #240 에 먼저 알리고, 바꾼 값을 run 기록에 남긴다.
 
 ## RC-3 새 관측 opt-in
 
-목적: #276·#252·#278 의 발행과 동작을 본다. adapter 변환은 통합 레인 몫이다. 여기서는 Isaac JSON 토픽만 본다.
+목적: #276·#252·#278 의 발행과 동작을 본다. adapter 변환은 이 카드 밖이다. 여기서는 Isaac JSON 토픽만 본다.
 
 3a. 벨트 관측과 fail-closed(UR5 없음, 스텁 경로):
 
@@ -450,7 +450,7 @@ ros2 topic hz /isaac/pharmacy/belt_observation
 - 종단에 정착하면 `pouch_zone=2`(종단 구역)·`pouch_motion=2`(멈춤)·`belt_command_applied=2`(정지 명령). 이송 중에는 1(벨트 위)·1(움직임)·1(구동 명령).
 - `mode` 기본은 2(SIM_SENSOR)다. 스텁 회수(`pick_notice`·stand-in) 뒤에만 잠깐 1(STUB)이다.
 - 배출이 한 번도 없었으면 유휴는 `mode=2`·`occupancy=1` 이다(9/20 실습15 관측과 같다).
-- 스택 없이 스테이지만 띄우면 `dispensed=0` 이라 전이(배출 → 이송 → 정착)는 볼 수 없다. 전이까지 보려면 스택을 붙인다. launch 짝은 [통합·정비의 스택 조합 문서](l3-stack-combos.md)를 따른다(`tools/demo_v2.sh` 로는 이 짝을 켤 수 없다).
+- 스택 없이 스테이지만 띄우면 `dispensed=0` 이라 전이(배출 → 이송 → 정착)는 볼 수 없다. 전이까지 보려면 스택을 붙인다. launch 짝은 [스택 조합 문서](l3-stack-combos.md)를 따른다(`tools/demo_v2.sh` 로는 이 짝을 켤 수 없다).
 - `belt_command_applied` 가 계속 0 이면 구동 속성을 읽지 못하는 것이다. 결과로 기록한다.
 
 3b. 그리퍼 command_seq(UR5, ros 모드). 팔 노드가 command_seq 를 내야 한다:
@@ -472,7 +472,7 @@ ros2 topic echo /isaac/amr_1/gripper/state std_msgs/msg/String --once
 ## RC-4 병원 씬 이식 smoke (`hospital-v2`)
 
 목적: 병원 씬 위에서 조제실이 그대로 도는지 본다. 대상은 #259·#274·결정 22(`ridgeback_ur5` 는 살리고 WARN)다.
-아래 준비·오프라인 점검·팔 단발 2회는 병원 씬 레인(Simu 0917)이 준 문장이다.
+아래 준비·오프라인 점검·팔 단발 2회는 9/17 병원 씬 작업에서 받은 문장이다.
 
 ### 1. 자산 준비 (한 번만)
 
@@ -493,7 +493,7 @@ find ~/markle_tmp/custom-assets -maxdepth 4 | head
 ```
 
 - 토큰이 없으면 재범님이 dev01·master01 사본을 넣어 준다. 관측자가 할 일이 아니다.
-- **지금 필요한 자작 파일은 `material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd` 하나다.** M0617 은 `b9ba0d6` 에서 씬에서 빠져 `prepare_hospital_scene.py` 가 요구하지 않는다(9/20 병원 씬 레인 확인).
+- **지금 필요한 자작 파일은 `material/etc/Automatic+Blister+Packing+Machine+(DPB-80)/model.usd` 하나다.** M0617 은 `b9ba0d6` 에서 씬에서 빠져 `prepare_hospital_scene.py` 가 요구하지 않는다(9/20 확인).
 - 그 파일과 Isaac 5.1 자산이 장비에 있으면 ZIP 을 받지 않는다. **쓴 경로와 파일의 sha256 을 적는다**(ZIP sha256 대조는 해당 없다).
 - master02 는 `/home/rokey/Downloads/Collected_hopital_custome` 에 넷 다 있다(9/20 확인). 자산은 `hospital.usd`·`ConveyorBelt_A24.usd`·`ridgeback_ur5.usd` 다.
 - **아래 절들이 쓰는 두 경로를 여기서 셸 변수로 잡는다**: `C=<자작 자산 폴더>`, `I=<Assets/Isaac/5.1>`.
@@ -513,7 +513,7 @@ print('footprint', r['footprint']); print('views', {k: v['hits'] for k, v in r['
 
 **어긋나면 Isaac 을 띄우지 않는다.** 값을 그대로 보고하고 멈춘다.
 
-기준값(병원 씬 레인이 dev01 에서 main `86afb7d`·지금 씬·같은 자작 자산으로 돌린 값. **Isaac 아님**):
+기준값(dev01 에서 main `86afb7d`·지금 씬·같은 자작 자산으로 돌린 값. **Isaac 아님**):
 
 | 어디 | 값 |
 | --- | --- |
@@ -524,12 +524,12 @@ print('footprint', r['footprint']); print('views', {k: v['hits'] for k, v in r['
 - **조건**: 이 값은 NVIDIA 공개 서버에서 받은 Isaac 자산 사본 기준이다. master02 는 `Collected_hopital_custome` 안의 사본을 쓴다. 병원 형상이 같으면 결과도 같겠지만 **두 사본이 같다는 것은 확인되지 않았다.**
 - **같은 이름인데 모양이 다르다**: 점검 출력의 `deactivated` 는 **개수**, 3절 스테이지 로그의 `"deactivated"` 는 **경로 목록**이다. 둘 다 50 이면 같은 뜻이다. 목록을 개수와 나란히 놓고 "다르다" 로 읽지 않는다.
 - `prepare_hospital_scene.py` 산출물의 **크기는 기계마다 다르다**(자산 절대 경로가 39곳 박힌다). 크기로 대조하지 않는다.
-- 씬이나 `base_scene.py` 의 목록이 바뀌면 이 표는 무효다. 병원 씬 레인에 다시 돌려 달라고 한다.
+- 씬이나 `base_scene.py` 의 목록이 바뀌면 이 표는 무효다. 다시 돌린다.
 - **`~/isaacsim/python.sh` 는 대체가 안 된다.** master02 에서 `python.sh -c "import pxr"` 가 `ModuleNotFoundError` 다(Isaac Sim 5.1.0-rc.19, 9/20 관측). Kit 앱 없이는 `pxr` 을 안 내놓는 것으로 본다(해석, 미검증). 앞서 런카드에 적어 두었던 대체 줄은 그래서 **지웠다.**
 - **`pxr` 이 어디에도 없으면 2절은 "미실행" 이다.** master02 가 그렇다(시스템 python3 에도 없고 `python3 -m pip` 자체가 없어 `pip install usd-core` 도 안 된다. apt 는 sudo 다). 억지로 넘기지 말고 이렇게 한다.
   - 2절을 **미실행**으로 적는다. 점검은 종료 코드 1, stdout 34 B, stderr `usd-core (pxr) is needed…` 다. `prepare_hospital_scene.py` 는 `pxr` 을 안 써서 **exit 0 으로 씬은 만들어진다**(9/20: 355,225 B).
   - 3절 로그로 **대체 확인되는 것**: `base_scene usd=… {"deactivated", "missing", "rigid_off"}` 줄의 세 항목과, `WARN base_scene articulations …` 줄(결정 22 의 ridgeback). `/clock` 작성자는 런타임 `ros2 topic info /clock -v` 로 본다. 어긋나면 팔 단발 전에 내린다.
-  - **대체 확인되지 않는 것은 전부 "미확인" 으로 남긴다**(병원 씬 레인 확인):
+  - **대체 확인되지 않는 것은 전부 "미확인" 으로 남긴다**(9/20 확인):
     - `footprint`(우리 상자·로봇 범위·벨트가 씬 prim 과 겹치나), 세 시점 `hits`(시선 가림).
     - 씬에 **`PhysicsScene` 이 있는지**. 있으면 중력·솔버가 둘이 된다. 지금 씬엔 없지만 씬이 바뀌면 이걸 보는 것은 이 점검뿐이다.
     - **우리 목록 밖의 벨트 그래프·강체가 남아 도는지.** `rigid_off 22` 는 "우리가 끈 수" 이지 "남은 게 없다" 가 아니다. 그건 `rigid_bodies_enabled`·`active_graphs` 가 0 인지로 본다.
@@ -546,7 +546,7 @@ print('footprint', r['footprint']); print('views', {k: v['hits'] for k, v in r['
   2>&1 | tee -i /tmp/p3-rc4.log
 ```
 
-팔 노드는 실습7-a5·7-b 와 같은 팔 레인 명령으로 띄우고, 첫 L3 이므로 `-p v2_guarded_module_path:=false` 를 명시한다. **팔 v2 단발 2회**(원통 1회, 모듈 1회)를 돌린다. 병원 유무로 팔 경로가 달라지지 않는지가 이 smoke 의 핵심이다.
+팔 노드는 실습7-a5·7-b 와 같은 팔 명령으로 띄우고, 첫 L3 이므로 `-p v2_guarded_module_path:=false` 를 명시한다. **팔 v2 단발 2회**(원통 1회, 모듈 1회)를 돌린다. 병원 유무로 팔 경로가 달라지지 않는지가 이 smoke 의 핵심이다.
 
 볼 줄:
 - `scene base_usd=/tmp/p3-hospital.usda base_usd_sha256=<64 hex> meters_per_unit=1 up_axis=Z`
@@ -689,7 +689,7 @@ ur5 home_positions=[…] spawn_ready=on
 ### 스테이지가 "늦게 붙인" 것이 아니라 팔이 아직 덜 온 것이다
 
 `amr suction on distance=…` 이 팔의 `gripper on` 보다 늦게 뜨면 스테이지 부착이 느린 것처럼 보인다.
-lap14 의 여섯 픽이 갈라 줬다(비전 9/21): **벨트 픽 0.350 / 0.016 / 0.166 s, 트레이 픽 0.017 ×3.**
+lap14 의 여섯 픽이 갈라 줬다(9/21): **벨트 픽 0.350 / 0.016 / 0.166 s, 트레이 픽 0.017 ×3.**
 트레이는 발행 주기 한 번으로 일정하고 **벨트에서만 흔들린다.**
 
 팔의 도달 판정은 **관절 공차**(0.05 rad)인데 그것이 만드는 **TCP 오차는 자세마다 다르다** —

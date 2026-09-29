@@ -32,13 +32,13 @@
 | 11 | zone 자세·공차 | **`zones.yaml` 파일**(`zones_file`). TF 가 아니다 | 파일이 없으면 goal 을 전부 거부한다 | 파일 |
 | 12 | waypoint | **`routes.*.yaml` 파일**(`routes_file`). 없으면 곧장 간다 | 벽을 통과하는 직선이 된다(빈월드에서는 충돌) | 파일 |
 
-## 2. 확인 요청에 대한 답 (작전 질문)
+## 2. 확인 요청에 대한 답
 
 1. **`fleet`·추종기는 zone 자세를 파일에서 읽는다.** `zones.yaml` 의 `x`·`y`·`yaw`·`tol_xy`·`tol_yaw` 다(`fleet_node._load_zones` → `self._zones.zones[zone_id]`). TF 에서 읽는 것은 **현재 로봇 자세**(`map`→`base_link`) 하나뿐이다.
    → 스테이지가 zone TF 를 `P3Pharmacy` 아래에 내는 것은 **도착 판정에 닿지 않는다.** 남는 것은 TF 트리에 같은 child 이름이 둘 생기는 것이다.
 2. **`zones_tf` 는 하위 프레임도 낸다.** `zones.yaml` 의 `pharmacy/*` 와 각 zone 의 `cabinet`·`tag` 를 `map` 아래 `/tf_static` 으로 1회 낸다(`zones_tf_node.py:56-65`). **zone 자체(`load`·`bed_a1` …)는 내지 않는다.**
    → 계약 59줄이 말하는 "`<zone>/cabinet`·`<zone>/tag` 의 단일 작성자 = `zones_tf`" 는 코드와 같다. 스테이지가 그 둘을 함께 내면 작성자가 둘이 된다(계약 3절 위반).
-   → 작전 안("구역 여섯은 `zones_tf` 하나가 낸다")에 대해 정정할 것이 있다: **지금 `zones_tf` 는 구역 여섯을 내지 않는다.** 스테이지가 `load`·`dock_1`·침상 넷을 내고 싶다면 부모만 `map` 으로 맞추면 충돌이 없다. 겹치는 것은 `*_cabinet`·`*_tag` 여덟이다.
+   → 제안("구역 여섯은 `zones_tf` 하나가 낸다")에 대해 정정할 것이 있다: **지금 `zones_tf` 는 구역 여섯을 내지 않는다.** 스테이지가 `load`·`dock_1`·침상 넷을 내고 싶다면 부모만 `map` 으로 맞추면 충돌이 없다. 겹치는 것은 `*_cabinet`·`*_tag` 여덟이다.
 
 ## 3. 멈출 수 있는 자리 (이 조합에서 답할 주체가 없는 것)
 
@@ -48,13 +48,13 @@
 | `ARRIVING` | orchestrator 가 낸다. 조건은 **긴급 모드**이고 `distance_remaining ≤ 3.0 m` 이다(`trip_fsm.py:425-436`). 추종기는 피드백을 매 주기 낸다 | 긴급이 아니면 원래 안 나온다. 주행 쪽 구멍은 아니다 |
 | `nav2_server_wait_s` 10 s | `waypoints` 모드는 `_execute` 에서 갈라져 `wait_for_server` 를 **부르지 않는다**. 이 대기는 `nav2` 모드에만 있다 | 문제 없음 |
 | `DockingState` 가 `DOCKED` 를 안 냄 | `amcl_max_age_s` 기본 0 = 미정이라 **늘 UNKNOWN** 이다. 빈월드에는 AMCL 도 없다 | 한 바퀴 판정과 무관(0절). 값을 정하는 것은 L3 뒤 |
-| 공차 0 | zones 공차가 0 이면 추종기가 0 을 내고 `arrived` 가 영원히 안 난다 → 제한 시간 | 빈월드 zones 는 양수(시뮬 확인) |
+| 공차 0 | zones 공차가 0 이면 추종기가 0 을 내고 `arrived` 가 영원히 안 난다 → 제한 시간 | 빈월드 zones 는 양수(확인됨) |
 
 ## 4. 리셋에서 무엇이 어떻게 되나
 
 | 대상 | 리셋에서 | 근거 |
 | --- | --- | --- |
-| 스테이지 베이스 | AMR 을 도크 자세로 되돌린다(시뮬 합의) | 계약 6절 2 |
+| 스테이지 베이스 | AMR 을 도크 자세로 되돌린다(합의) | 계약 6절 2 |
 | `base_driver` | `joint_states` 를 그대로 따라간다. **`odom` 이 순간이동한다**(위치는 조인트 값 그대로) | `odom_from_joints` |
 | 추종기 | 진행 중 goal 은 `RESET_DONE` 에서 `reset` 으로 끝난다. 끝낼 때 **0 속도를 먼저 낸다** | `fleet._follow_waypoints`, `_close_nav` |
 | 경로 출발점 | `RESET_DONE` 에서 `_here` 를 `dock_zone` 으로 되돌린다. **옛 위치를 출발점으로 잡지 않는다** | `fleet._on_event` |
@@ -66,5 +66,5 @@
 ## 5. 한계
 
 - 이 문서는 **코드를 읽어 만든 예상**이다. 빈월드 조합을 돌린 적이 없다.
-- `--amr` 스테이지가 실제로 무엇을 내는지(이름·주기·stamp)는 시뮬 쪽 문서를 따른다. 어긋나면 8·9번이 먼저 깨진다.
+- `--amr` 스테이지가 실제로 무엇을 내는지(이름·주기·stamp)는 스테이지 문서(`sim/README.md`)를 따른다. 어긋나면 8·9번이 먼저 깨진다.
 - 새 L2 3건(빈월드 대역 주행·경로·리셋)은 #407 에서 처음 도는 중이다. 그 결과가 4번 항목의 첫 증거다.

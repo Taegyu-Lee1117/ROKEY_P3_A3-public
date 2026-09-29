@@ -5,15 +5,15 @@
 - 대상: `master02` 에서 Isaac 조제실 스테이지(`sim/standalone/pharmacy_stage.py` ros 모드), `isaac_adapter`, 오케스트레이터, `status_monitor` 를 띄워 조제실 구간(A)을 stub_sim 없이 돈다. 팔 픽과 주행은 스텁이다.
 - 상태: **초안.**
   - 두 코드 모두 `main` 에 들어왔다(9/17 18:26-18:37 머지): 스테이지는 PR #100(마지막 커밋 `9d0a441`), 어댑터는 PR #108.
-  - 9/17 명령은 마클2 가 (C)(D) 실행에서 친 원문을 작전 세션이 전달한 것이다. 개인 경로는 변수로 뺐고 홈 줄임은 `$HOME` 으로 바꿨다. 반복 스크립트만 마클2 의 주의를 반영해 고친 판이다(아래 `m2-loop`).
+  - 9/17 명령은 `master02` 의 (C)(D) 실행에서 친 원문이다. 개인 경로는 변수로 뺐고 홈 줄임은 `$HOME` 으로 바꿨다. 반복 스크립트만 그때의 주의를 반영해 고친 판이다(아래 `m2-loop`).
 - 출처:
-  - #108 PR 본문의 master02 절(정비 세션)
-  - 9/17 저녁 관측([일정](../planning/schedule.md)의 "9/17 저녁 현재", 마클2)
+  - #108 PR 본문의 master02 절
+  - 9/17 저녁 관측([일정](../planning/schedule.md)의 "9/17 저녁 현재", master02)
 - 공통 절차는 [M0609 보충 장면 runbook](master02-m0609-refill-stage.md)을 따른다. 기동 전 확인·리셋·내리기는 거기 것을 쓰고 여기서 반복하지 않는다. 9/17 에 친 기동 전 확인 명령과 출력도 그 절과 같았다.
 
 ## 9/17 관측 요약
 
-마클2 관측, 작전 전달, 기록 세션 미확인. 도메인 117 개발 확인이고 protocol 밖이라 evidence 가 아니다.
+master02 관측. 이 문서를 쓰며 재확인하지 않았다. 도메인 117 개발 확인이고 protocol 밖이라 evidence 가 아니다.
 
 | 항목 | 값 |
 | --- | --- |
@@ -28,7 +28,7 @@
 | --- | --- |
 | 도메인 | `117`(개발 확인용). [보충 장면 runbook 규칙](master02-m0609-refill-stage.md#규칙)과 같다 |
 | 기동 전 확인 | 다른 Isaac 이 떠 있으면 띄우지 않는다. 명령과 출력은 [보충 장면 runbook 1](master02-m0609-refill-stage.md#1-기동-전-확인-isaac-을-띄우기-직전마다) |
-| 주문 풀 | 같은 내용의 `order_pool.yaml` 을 Isaac `--order-pool` 과 launch `order_pool_file` 에 준다(#108 본문). 9/17 은 Isaac 쪽이 `$W`, launch 쪽이 `$A` worktree 의 파일이었다(두 커밋의 파일이 같은지는 기록 세션 미확인) |
+| 주문 풀 | 같은 내용의 `order_pool.yaml` 을 Isaac `--order-pool` 과 launch `order_pool_file` 에 준다(#108 본문). 9/17 은 Isaac 쪽이 `$W`, launch 쪽이 `$A` worktree 의 파일이었다(두 커밋의 파일이 같은지는 미확인) |
 | 작성자 하나 | Isaac ros 모드가 `/clock` 과 `/m0609/*` 도 내므로 launch 에 `publish_clock:=false emulate_m0609:=false` 를 같이 준다. 안 주면 작성자가 둘이다(#108 본문) |
 | 내리기 | tmux 세션 이름으로 `C-c`(SIGINT)만. 순서와 확인은 [보충 장면 runbook 4](master02-m0609-refill-stage.md#4-내리기)와 같이 ROS 쪽을 먼저, Isaac 을 나중에 |
 
@@ -52,7 +52,7 @@ git worktree add ../candidate/$S $S
 git worktree add ../candidate/$A $A; cd ../candidate/$A && source /opt/ros/jazzy/setup.bash && colcon build --symlink-install > ../${A}_build.log 2>&1
 ```
 
-빌드 로그 마지막 줄은 `Summary: 7 packages finished [17.2s]` 였다(마클2). 이 블록의 `A` 는 짧은 해시이고, 그 뒤 명령의 `$A` 는 worktree 절대 경로다.
+빌드 로그 마지막 줄은 `Summary: 7 packages finished [17.2s]` 였다(master02). 이 블록의 `A` 는 짧은 해시이고, 그 뒤 명령의 `$A` 는 worktree 절대 경로다.
 
 ## tmux 세션과 순서
 
@@ -65,10 +65,10 @@ git worktree add ../candidate/$A $A; cd ../candidate/$A && source /opt/ros/jazzy
 
 ### `m2-stage`
 
-Isaac 셸 환경의 정본은 Simu README 의 `P3_ISAAC_ENV` 배열 방식이다. 9/17 에 풀어 쓴 `env -i …` 형태는 [보충 장면 runbook 2.1](master02-m0609-refill-stage.md#21-m2-stage)에 있다.
+Isaac 셸 환경의 정본은 sim README 의 `P3_ISAAC_ENV` 배열 방식이다. 9/17 에 풀어 쓴 `env -i …` 형태는 [보충 장면 runbook 2.1](master02-m0609-refill-stage.md#21-m2-stage)에 있다.
 
 **정본: `--preset demo-ros`.**
-- 출처: [Simu README 0.7단계 "시연 때 띄우는 명령"](../../sim/README.md#시연-때-띄우는-명령---preset) 절이다(#100, `9d0a441`).
+- 출처: [sim README 0.7단계 "시연 때 띄우는 명령"](../../sim/README.md#시연-때-띄우는-명령---preset) 절이다(#100, `9d0a441`).
 - 그 절이 기준이다. 아래는 옮긴 것이다(홈 줄임은 `$HOME` 으로 바꿈). 커밋 본문에는 "Isaac 미실행(인자 처리만)" 이었고, 9/18 [실습1](../practice/practice-01.md)이 `--preset demo-ros` 로 37분 돌렸다.
 
 ```bash
@@ -102,7 +102,7 @@ until grep -q -E "ros json topics|FAILED|\] error|Traceback" $LOG 2>/dev/null ||
 sleep 5; grep -E "step=|ros json|ros topics|timeline_event|physics_ready|epoch|FAILED|\] error|Traceback" $LOG
 ```
 
-준비 줄(마클2):
+준비 줄(master02):
 - `[pharmacy_stage] ros json topics pub=['/isaac/events', '/isaac/pharmacy/belt', '/isaac/pharmacy/dispense_response', '/isaac/sim/reset_response'] sub=['/isaac/pharmacy/dispense_request', '/isaac/sim/reset_request']`
 - `step=… ok` 여섯 줄
 - `[pharmacy_stage] timeline_event type=PLAY sim_time=0.000`
@@ -140,7 +140,7 @@ until grep -q "Deliver 결과" $HOME/markle_tmp/stack_C.log; do sleep 3; done
 ### `m2-loop`
 
 `DOCKED` 를 기다렸다가 5 s 뒤 리셋하는 것을 10회 반복한다. 파일은 저장소 밖(`$HOME/markle_tmp/loop_D.sh`)이다.
-아래는 마클2 의 주의 셋을 반영해 고친 판이다:
+아래는 9/17 주의 셋을 반영해 고친 판이다:
 - (a) `seq 1 10`
 - (b) `DOCKED` 는 `"name": "DOCKED"` 정확 일치로 센다. `grep -c DOCKED` 는 `AMR_DOCKED_LOAD` 도 세서 2 가 나온다.
 - (c) 최신 run 은 이름순으로 고른다.
@@ -176,16 +176,16 @@ tmux new -s m2-loop -d; tmux send-keys -t m2-loop "\$HOME/markle_tmp/loop_D.sh 2
 1. **반복 스크립트는 최신 run 을 mtime 으로 고르지 않는다. run 디렉토리 이름순으로 고른다.**
    - 9/17 첫 판은 `ls -td $R/*/ | head -1`(mtime)이었다. 닫힌 run 이 늦게 갱신돼 옛 run 을 집었고 `DOCKED` 전에 리셋을 한 번 더 불렀다. 그래서 epoch 3 이 `ABORT`(`reset_interrupted`)로 끝났다(개입 이력).
    - run ID 는 UTC 시각으로 시작하므로 이름순이 시작 순서다.
-2. **창 모드 Isaac 은 같은 PC 에서 다른 Isaac GUI 가 뜰 때 꺼진 적이 있다(원인 미확인). headless 는 꺼지지 않았다**(마클2, 작전 전달).
+2. **창 모드 Isaac 은 같은 PC 에서 다른 Isaac GUI 가 뜰 때 꺼진 적이 있다(원인 미확인). headless 는 꺼지지 않았다**(master02).
    - `master02` 는 다른 사용자와 같이 쓴다([장비 목록](../setup/host-inventory.md#master02-공유-사용-관측-917)).
 3. **터미널 Ctrl-C 로 launch 를 내리면 노드마다 `process has died … exit code -2` ERROR 줄이 나온다.** 이중 SIGINT 의 정상 표기다.
    - Ctrl-C 는 launch 와 노드가 모두 든 전경 프로세스 그룹에 SIGINT 를 보낸다. 노드는 직접 한 번, launch 가 넘기는 것으로 한 번 받는다.
    - `tmux send-keys C-c` 도 그 창의 전경 프로세스 그룹 전체에 SIGINT 를 보낸다. 터미널 Ctrl-C 와 같다.
    - launch 하나에만 한 번 보내면(launch 가 PID 1 인 컨테이너에 `docker kill -s INT`) 노드 8개 모두 `process has finished cleanly` 로 끝난다.
-   - 출처: 정비 관측(9/17, docker). 그룹에 보낸 `kill -INT %1` 은 -2 줄이 나왔고, `docker kill -s INT` 한 번은 cleanly 였다.
+   - 출처: 9/17 docker 관측. 그룹에 보낸 `kill -INT %1` 은 -2 줄이 나왔고, `docker kill -s INT` 한 번은 cleanly 였다.
 4. **순서는 Isaac 스테이지를 먼저 띄워 준비 줄을 확인한 뒤 `stub_loop`(orchestrator·order_generator)를 띄우기를 권한다.** 기동 확인이 쉽기 때문이다.
    - Isaac 스테이지가 늦게 떠도 트립은 끊기지 않는다. 적재 위치에서 기다렸다가 이어진다.
-     - 출처: 정비 재현(9/17, docker, `main` `98e0ec8`, `stub_loop use_isaac_adapter:=true pharmacy_only:=true` 를 먼저 띄우고 가짜 Isaac 을 N 초 뒤).
+     - 출처: 9/17 docker 재현( `main` `98e0ec8`, `stub_loop use_isaac_adapter:=true pharmacy_only:=true` 를 먼저 띄우고 가짜 Isaac 을 N 초 뒤).
      - N = 0·5·15·40·150 s 모두 첫 트립이 `HOLD_RETURN`(`pharmacy_only`)으로 완주했다.
      - 예: N=40 에서 `REQUEST_ACCEPTED` 3.0, `AMR_DOCKED_LOAD` 4.3, `DISPENSED` 39.8 sim s, 결과 45 s.
      - 한계: Isaac 이 `/clock` 도 내는 구성(`publish_clock:=false`)은 재현하지 않았다.
@@ -194,5 +194,5 @@ tmux new -s m2-loop -d; tmux send-keys -t m2-loop "\$HOME/markle_tmp/loop_D.sh 2
      - orchestrator 는 서버가 안 보이면 `server_wait_s`(10 s)를 기다린 뒤 거부로 본다.
      - `GoToZone` 은 이것을 출발 2회, 복귀 2회까지 되풀이한다(5 s 간격, `goto_max_rejects` 2, 약 40 s).
      - 그 안에 서버가 뜨지 않으면 첫 트립이 `goto_rejected` 로 닫힐 수 있다.
-     - 출처: 정비의 L2 로그 판독. 횟수 분해는 기록 세션이 `trip_fsm.py` 에서 읽었다.
+     - 출처: L2 로그 판독. 횟수 분해는 `trip_fsm.py` 에서 읽었다.
 5. 이 구성에서 M0609 보충은 오케스트레이터와 연동되지 않는다. 오케스트레이터 보충은 [보충 장면 runbook](master02-m0609-refill-stage.md)의 고정 받침 구성, `--preset demo-ros-refill` + 팔 `rail_enabled`([실습3](../practice/practice-03.md) 3-B, 실습4·5), 장면 v2 `--preset demo-ros-refill-v2` + 팔 `scene_version:=2`([실습8](../practice/practice-08.md))에서 돌았다.

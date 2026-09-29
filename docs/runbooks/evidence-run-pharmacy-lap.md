@@ -2,7 +2,7 @@
 
 > **상태: 지난 기록 (2026-09-20 기준).** 지금은 [병원 한 바퀴 런카드](hospital-full.md)를 따른다.
 
-- 대상: 마스터에서 L3-1(조제실 구간 한 바퀴)을 돌려 `evidence/runs/` 에 공식 run 으로 남기려는 사람과 관측 세션.
+- 대상: 마스터에서 L3-1(조제실 구간 한 바퀴)을 돌려 `evidence/runs/` 에 공식 run 으로 남기려는 사람.
 - 기준: `main` `e271081`. [`pharmacy-lap-pilot-v1`](../../experiments/protocols/pharmacy-lap-pilot-v1.json), `tools/aggregate_runs.py`, `tools/evidence.py`, `schemas/run.schema.json`, [evidence README](../../evidence/README.md), [tools README](../../tools/README.md#run-디렉토리-집계).
 - 상태: protocol 과 도구에 있는 것만 옮겼다. 수치·합격선을 새로 만들지 않았고, 없는 것은 "미정"으로 적었다. 1.1 의 관측 말고는 코드에서 읽은 것이다.
 - 스택을 띄우는 조합은 [L3 스택 기동 조합](l3-stack-combos.md)을 따른다.
@@ -14,7 +14,7 @@ B1 이 풀리지 않으면 기록 PR 이 CI(`evidence.py validate`)를 통과하
 | # | 막힘 | 근거 | 결정권자 |
 | --- | --- | --- | --- |
 | B1 | **#301 이 머지되기 전에는 공식 run 을 남기지 못한다.** protocol 은 아직 `proposed` 다. 머지는 재범만 한다(결정 26 = A) | `evidence.py` 의 frozen protocol 검사("recorded run requires a frozen protocol", "run predates protocol freeze") | 재범(`experiments/protocols/` 는 @jaebeom 보호 경로) |
-| B2 | 원본(raw) 보존 위치. **당분간 `master01` 로컬에 두고 sha256 을 기록한다. `verify-artifacts` 는 "미실행"으로 적는다.** 위치는 시연 뒤에 다시 정한다 | 결정 27 = A(9/20, 재범이 위임한 비서 세션이 정함, 작전 전달). [evidence README](../../evidence/README.md) 수집 순서: "외부 저장소와 접근 권한은 아직 정하지 않았다" | 재범 |
+| B2 | 원본(raw) 보존 위치. **당분간 `master01` 로컬에 두고 sha256 을 기록한다. `verify-artifacts` 는 "미실행"으로 적는다.** 위치는 시연 뒤에 다시 정한다 | 결정 27 = A(9/20, 재범 위임). [evidence README](../../evidence/README.md) 수집 순서: "외부 저장소와 접근 권한은 아직 정하지 않았다" | 재범 |
 
 - 기록할 수 있는 run 은 run 의 `created_at` 이 protocol 의 `frozen_at` 이후인 것뿐이다.
   - **그래서 9/20 02:17·02:31 의 L3-1 실행(#240)은 이 protocol 의 공식 기록이 될 수 없다.** 공식 run 은 #301 이 머지된 뒤 새로 돌린다.
@@ -95,24 +95,24 @@ protocol 의 정의(purpose 2):
 | `metrics[]` | `aggregate_runs.py --json` 의 `metrics` 그대로 | 일곱 개. null 이면 `sample_count`·`missing_count` 로 누락을 표시한다 |
 | `notes` | `RESET_DONE` 의 epoch(purpose 2 필수), 리셋 방법, 시드 미적용, 보충 요청 없음 등 | 집계기 notes 도 옮긴다 |
 
-### 2.2 packet(마스터 관측 세션 → 기록 PR 작성자), 시행마다
+### 2.2 packet(마스터 → 기록 PR 작성자), 시행마다
 
 | 파일 | 출처 | 넘길 값 |
 | --- | --- | --- |
 | `events.jsonl`, `order_status.jsonl`, `cabinet.jsonl`, `orders.jsonl`, `meta.json` | `event_logger` 의 그 epoch run 디렉토리 | sha256, 크기 |
-| deployment inventory | 관측 세션이 쓴다: 실행 SHA, `stub_loop.launch.py` 인자 전부, 스테이지 인자(`P3_STAGE_ARGS` 포함), `ROS_DOMAIN_ID`, 재고·주문 풀·zones 파일 경로와 해시 | 파일 하나로 sha256, 크기 |
+| deployment inventory | 마스터에서 쓴다: 실행 SHA, `stub_loop.launch.py` 인자 전부, 스테이지 인자(`P3_STAGE_ARGS` 포함), `ROS_DOMAIN_ID`, 재고·주문 풀·zones 파일 경로와 해시 | 파일 하나로 sha256, 크기 |
 | 스테이지 로그 | 둘째 줄 `scene base_usd_sha256=… meters_per_unit=… up_axis=…`(#259) | sha256, 크기. scene fingerprint 의 근거 |
 | 스택·팔 로그 | orchestrator·adapter·m0609_arm | sha256, 크기 |
-| `aggregate_runs.py --run <dir> --protocol … --json` 출력 | 관측 세션이 release 워크트리에서 실행 | 출력 전문. `status` 가 `trial` 인지 |
+| `aggregate_runs.py --run <dir> --protocol … --json` 출력 | 마스터의 release 워크트리에서 실행 | 출력 전문. `status` 가 `trial` 인지 |
 | 원본 위치 | `master01` 의 경로(사용자 이름은 빼고). 결정 27 | 텍스트 |
 
 epoch 1(시행 아님)의 run 디렉토리도 같은 방식으로 해시해 packet 에 넣는다. protocol 이 "원본은 보존하고 분모에 넣지 않는다"고 한다.
 
 ## 3. 기록 PR 절차 (제안)
 
-누가 무엇을 하는지는 작전·재범이 정한다. 아래는 제안이다.
+누가 무엇을 하는지는 재범이 정한다. 아래는 제안이다.
 
-1. 마스터 관측 세션은 gh 가 없다. 2.2 packet(해시·크기·집계 출력·경로)을 **텍스트로** #240 댓글이나 작전 경유로 넘긴다. 원본 파일은 `master01` 에 둔다(결정 27).
+1. 마스터에는 gh 가 없다. 2.2 packet(해시·크기·집계 출력·경로)을 **텍스트로** #240 댓글로 넘긴다. 원본 파일은 `master01` 에 둔다(결정 27).
 2. 기록 PR 작성자는 packet 으로 `evidence/runs/<run-id>.json` 을 시행마다 하나씩 쓰고 PR 을 올린다.
    - `python3 tools/evidence.py validate --base origin/main` 을 돌린다(schema, protocol hash, 이름, 기존 기록 불변).
    - `verify-artifacts` 는 **미실행**으로 적는다(결정 27. 원본이 작성자 PC 에 없다).
