@@ -108,7 +108,7 @@ def test_zones_lists_every_zone_with_pose_and_labels():
                    "bed_b5", "bed_b6", "dock_1", "dock_2", "dock_3", "dock_4", "load", "station_a", "station_b",
                    "station_c", "station_d"]
     by_id = {z["zone_id"]: z for z in body["zones"]}
-    assert by_id["dock_1"] == {"zone_id": "dock_1", "kind": "dock", "x": -7.272, "y": 4.784, "yaw": -1.571,
+    assert by_id["dock_1"] == {"zone_id": "dock_1", "kind": "dock", "x": -8.995, "y": 4.686, "yaw": -1.571,
                                "group": None, "group_label": None, "ward": None, "ward_label": None,
                                "label": None}
     assert (by_id["bed_b6"]["group_label"], by_id["bed_b6"]["label"]) == ("C2 병실", "D10")
@@ -129,7 +129,7 @@ def test_mock_parks_the_amr_on_dock_1_when_the_map_is_on():
     client, _ = hospital()
     with client:
         robots = client.get("/api/snapshot").json()["robots"]
-    assert robots == [{"robot_id": "amr_1", "x": -7.272, "y": 4.784, "yaw": -1.571, "frame": "map",
+    assert robots == [{"robot_id": "amr_1", "x": -8.995, "y": 4.686, "yaw": -1.571, "frame": "map",
                        "age_wall_s": 0.0, "stale": False, "source": "mock", "goal_zone": None,
                        # mock 의 리셋 이벤트에는 robot_id 가 없다 — 첫 트립 전에는 모른다
                        "docked": None, "kind": "amr"}]

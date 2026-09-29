@@ -74,6 +74,8 @@ ROOM_BEDS = {"C1": ("D1", "D2", "D3", "D4"), "C2": ("D5", "D6", "D7", "D8", "D9"
 #: 병동은 하나다(작전 9/23 확정. 화면 이름은 "1병동").
 WARD = "W1"
 DOCK_ZONE = {"A1": "dock_1", "A2": "dock_2", "A3": "dock_3", "A4": "dock_4"}
+#: 적재 자리와 같은 곳에 서는 충전 도크(재범 9/29 B안). 이 도크의 접근점은 도크 회전 여유(DOCK_TURN_MARGIN)를 지킨다.
+LOAD_DOCK = "dock_1"
 LOAD_OUTLET = "A1"
 
 
@@ -365,6 +367,13 @@ def zone_poses(grid, anchors):
                         push_axis=1, reach_max=REACH_MAX_LOAD)
     out["load"] = {"pose": found and found[:3], "reach": found and found[3], "cabinet": None,
                    "note": f"창구 1(PDF {LOAD_OUTLET}) 끝 롤러 — 잰 정착 자리가 팔 밑동 왼쪽(차체 옆)에 온다"}
+    if found is not None:
+        # A1 충전 도크 = 적재 자리(재범 9/29 B안: "도크에서 AMR 이 이동하지 않고 그 자리에서 바로 파지").
+        # 도크에서 봉투까지 팔 밑동 수평 1.03 m 라 UR5(설계 한도 0.70) 가 안 닿았다. 도크를 적재 자리로 옮긴다.
+        # 떠날 때는 도크 회전 규칙(모듈까지 TURN_RADIUS + DOCK_TURN_MARGIN)을 지키게 접근점을 더 멀리 잡는다
+        # (routes 의 LOAD_DOCK). 오케스트레이터는 두 zone 자세가 같으면 적재 GoToZone 을 보내지 않는다.
+        out[LOAD_DOCK] = {"pose": found[:3], "reach": found[3], "cabinet": None,
+                          "note": f"PDF A1 충전 도크 = 적재 자리(재범 9/29 B안), 팔 밑동↔봉투 {found[3]:.3f} m"}
     for label, zone in BED_ZONE.items():
         table = anchors["bedside_tables"][label] or virtual_table(anchors, label)
         target = (table["center"][0], table["center"][1])
@@ -533,7 +542,7 @@ def edge_clearance(grid, x, y, reach=1.0):
     return best
 
 
-def approach_point(grid, pose, max_d=2.0):
+def approach_point(grid, pose, max_d=2.0, margin=0.02):
     """정차 자세에서 몸체 축 네 방향으로 나가 제자리 회전 반경(`TURN_RADIUS`)이 나오는 가장 가까운 점.
 
     추종기는 마지막 구간(마지막 waypoint → 목표)에서 **이 점에서 먼저 제자리로 목표 yaw 를 맞추고**, 그 뒤 yaw 를
@@ -541,7 +550,7 @@ def approach_point(grid, pose, max_d=2.0):
     회전 여유는 막힌 칸 가장자리까지(`edge_clearance`) 잰다. 없으면 None.
     """
     x, y, yaw = pose
-    need = TURN_RADIUS + 0.02
+    need = TURN_RADIUS + margin
     best = None
     for ax, ay in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         dx, dy = _rot(yaw, ax, ay)
@@ -663,7 +672,8 @@ def routes(grid, poses):
     base_stops = [poses[n]["pose"][:2] for n in names if n not in ISOLATED_STOPS]
     ok_base = passable(grid, base_stops)
     ok_all = passable(grid, [poses[n]["pose"][:2] for n in names])
-    near = {n: approach_point(grid, poses[n]["pose"]) for n in names}
+    near = {n: approach_point(grid, poses[n]["pose"],
+                              margin=DOCK_TURN_MARGIN if n == LOAD_DOCK else 0.02) for n in names}
     pairs, clear, missing = {}, {}, []
     for a in names:
         pa = poses[a]["pose"][:2]

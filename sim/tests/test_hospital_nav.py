@@ -91,8 +91,11 @@ class HospitalNavFiles(unittest.TestCase):
                 self.assertTrue(hn.footprint_free(self.grid, *e["pose"], clearance=clearance), name)
 
     def test_docks_stand_at_the_wall_right_of_their_module(self):
-        """재범 9/25 "전부 벽에 붙이고": 뒤끝(받침 포함)이 실측 벽 5.350 에서 0.10 m 안, 모듈과 0.12 m 넘게 떨어진다."""
+        """재범 9/25 "전부 벽에 붙이고": 뒤끝(받침 포함)이 실측 벽 5.350 에서 0.10 m 안, 모듈과 0.12 m 넘게 떨어진다.
+        A1(dock_1)은 9/29 B안으로 적재 자리에 선다 — 아래 시험이 따로 본다."""
         for label, zone in hn.DOCK_ZONE.items():
+            if zone == hn.LOAD_DOCK:
+                continue
             x, y, yaw = self.poses[zone]["pose"]
             self.assertAlmostEqual(-math.pi / 2, yaw, places=6)
             back = y + hn.BODY_LENGTH / 2 + hn.RISER_OVERHANG
@@ -121,9 +124,24 @@ class HospitalNavFiles(unittest.TestCase):
         for name, e in self.poses.items():
             if e["pose"] is None:
                 continue
-            point = hn.approach_point(self.route_grid, e["pose"])
+            margin = hn.DOCK_TURN_MARGIN if name == hn.LOAD_DOCK else 0.02   # routes() 와 같은 규칙
+            point = hn.approach_point(self.route_grid, e["pose"], margin=margin)
             if point is not None:
                 yield name, e["pose"], point
+
+    def test_the_a1_dock_is_the_load_pose_and_leaves_room_to_turn(self):
+        """재범 9/29 B안 "도크에서 AMR 이 이동하지 않고 그 자리에서 바로 파지": dock_1 = load(같은 자세).
+        팔 밑동↔봉투 정착 자리 수평이 적재 한도 안이고, 떠날 때 접근점에서 모듈·벽이 도크 회전 규칙(반경 + 0.10) 밖이다."""
+        dock, load = self.poses[hn.LOAD_DOCK], self.poses["load"]
+        self.assertEqual(dock["pose"], load["pose"])
+        self.assertLessEqual(dock["reach"], hn.REACH_MAX_LOAD)
+        x, y, yaw = dock["pose"]
+        near = hn.approach_point(self.grid, (x, y, yaw), margin=hn.DOCK_TURN_MARGIN)
+        shelf = self.anchors["outlets"]["A1"]["shelf"]
+        self.assertGreaterEqual(hn._box_distance(shelf, *near), hn.TURN_RADIUS + hn.DOCK_TURN_MARGIN)
+        self.assertGreaterEqual(hn.edge_clearance(self.grid, *near), hn.TURN_RADIUS + hn.DOCK_TURN_MARGIN)
+        # 도크에서 봉투까지 팔이 안 닿던 옛 자리(-7.272, 4.784)가 아니다.
+        self.assertLess(x, shelf["min"][0])
 
     def test_routes_end_at_the_approach_point(self):
         for name, _, point in self._approaches():
