@@ -376,7 +376,7 @@ Nav2 BT 의 action server 수락 대기 `bt_navigator.default_server_timeout` �
 
 v1.1.0 코드에서 더 본 것:
 
-- 팔의 입력 출처는 `pouch_source`·`scan_tag_source` 다. `camera` 면 위 두 토픽이다. `sim` 이면 계약 이름을 쓰지 않고 `/amr_1/sim/pouches`·`/amr_1/sim/tag_reads`(isaac_adapter, H)를 쓴다(`arm_node._sensor_topic`).
+- 팔의 입력 출처는 `pouch_source`·`scan_tag_source` 다. `camera` 면 위 두 토픽이다. `sim` 이면 계약 이름을 쓰지 않는다. `/amr_1/sim/pouches`·`/amr_1/sim/tag_reads`(isaac_adapter, H)를 쓴다(`arm_node._sensor_topic`).
 - 병원 기동 기본은 둘 다 `camera` 다(`P3_CAMERA_POUCHES`·`P3_CAMERA_TAGS` 기본 1, #784·#797).
 - pouch_detector 는 `/amr_1/hand_camera/qr_view`(`sensor_msgs/Image`, S depth 2)도 낸다. 보는 구독자가 있을 때만 그린다(#787).
 
@@ -420,7 +420,7 @@ v1.1.0 코드에서 더 본 것:
 
 계약 밖 이름(v1.1.0 코드):
 
-- `/p3/alerts`: `std_msgs/String` JSON, reliable·transient local depth 20. 작성자는 orchestrator(`DOCK_RETRY`·`DOCK_GIVEUP`)와 map_activation_guard(`MAP_GUARD_*`)다. 관제 웹 표시용이고 판정에 쓰지 않는다(`rokey_p3_navigation/alerts.py`). `/events`·`Event.msg` 는 바뀌지 않았다.
+- `/p3/alerts`: `std_msgs/String` JSON, reliable·transient local depth 20. 작성자는 orchestrator(`DOCK_RETRY`·`DOCK_GIVEUP`)와 map_activation_guard(`MAP_GUARD_*`)다. 관제 웹 표시용이다. 판정에 쓰지 않는다(`rokey_p3_navigation/alerts.py`). `/events`·`Event.msg` 는 바뀌지 않았다.
 - `/orchestrator/check_container`(srv `CheckContainer`): launch `pharmacy_db:=true` 일 때만 orchestrator 가 연다. 뜻은 [QR·DB·카메라 계약](qr-db-camera-contract-v1.md) 2.3절이다.
 
 `order_generator` 는 토픽이 아니라 액션 클라이언트다. 긴급 요청은 발행기 큐의 맨 앞에 넣는 것으로 선점을 구현한다. 진행 중인 트립은 건드리지 않는다.

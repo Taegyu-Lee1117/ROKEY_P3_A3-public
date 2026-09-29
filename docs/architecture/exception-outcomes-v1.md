@@ -8,11 +8,11 @@
 ## 1. 읽는 법
 
 - **근거**는 main `f316197` 의 `src/rokey_p3_orchestrator/rokey_p3_orchestrator/trip_fsm.py` 줄 번호다. 다른 파일은 `파일:줄` 로 적는다.
-- **종료 상태**는 `OrderStatus` 의 네 가지(`DELIVERED`·`HOLD_RETURN`·`ABORT`·`TIMEOUT`)다. FSM 은 `terminal_states.py:4–6` 의 셋과 자기 `DELIVERED`(100–101)로 닫는다. `SUCCESS`(`terminal_states.py:3`)는 evaluator 관측이라 오케스트레이터가 내지 않는다(`OrderStatus.msg` 10–12행).
+- **종료 상태**는 `OrderStatus` 의 네 가지(`DELIVERED`·`HOLD_RETURN`·`ABORT`·`TIMEOUT`)다. FSM 은 `terminal_states.py:4–6` 의 셋과 자기 `DELIVERED`(100–101)로 닫는다. `SUCCESS`(`terminal_states.py:3`)는 evaluator 관측이다. 오케스트레이터가 내지 않는다(`OrderStatus.msg` 10–12행).
 - 주문 하나를 닫을 때마다 `OrderState(state, reason)` 와 `ORDER_DONE` 이 함께 나간다(1354–1360).
 - **`_close_all` 변환**(1370): `HOLD_RETURN` 으로 닫으려 해도 봉투가 아직 상판에 없는 주문(`ACCEPTED`·`DISPENSED`)은 `ABORT` 가 된다. reason 은 같다. 표에서 "실은 주문 `HOLD_RETURN` / 나머지 `ABORT`" 로 적은 줄이 이것이다.
 - **재시도 횟수**(`TripConfig`, 163–173): `GoToZone` 거부는 2회까지다. 간격은 5 s 다. `Dispense` 호출은 3회다. 간격은 2 s 다. `PickPouch` 는 2회다. `ScanTag` 는 2회다. "N회째"는 이 한도에 닿은 때다.
-- **도크 복귀 재시도**(168–169): 복귀가 거부가 아니라 실패(`not_arrived`·시한)로 끝나면 3번 더 보낸다. 간격은 10·20·40 s(sim)다([#749](https://github.com/jaebeom/ROKEY_P3_A3/pull/749)).
+- **도크 복귀 재시도**(168–169): 복귀가 실패(`not_arrived`·시한)로 끝난다. 그러면 3번 더 보낸다. 거부로 끝난 복귀는 이 재시도에 들지 않는다. 간격은 10·20·40 s(sim)다([#749](https://github.com/jaebeom/ROKEY_P3_A3/pull/749)).
 - **시한**(`TripConfig`, 158–174, 모두 sim s): `GoToZone` 120(load·dock)·180(병동), `PickPouch` 60, `ScanTag` 30, 벨트 20, 트립 600. 액션 시한이 지나면 FSM 이 goal 을 cancel 한다. 그 goal 은 outcome `timeout` 으로 처리한다(541–544). 그 goal 의 늦은 결과는 token 으로 버린다(607–614).
 - **기동 값**: 병원 `demo_v2.sh` 는 `belt_timeout_s` 60(144·465행), 한 바퀴 월드는 `deck_slots` 3(435행)을 준다. 표의 코드 기본과 다르다.
 
