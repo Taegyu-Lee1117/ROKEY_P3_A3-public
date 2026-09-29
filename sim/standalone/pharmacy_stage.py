@@ -84,6 +84,8 @@ HOSPITAL_PARKING = (-8.5, 7.0)
 #: 15 = 병원 주문 풀 13(침상 10 + 테이블 B·C1·C2 3, 재범 9/25 03:3x beds-all) + 여벌 2. 12 에서는 ord-0013 의
 #: 라벨 봉투가 없다(`pouch.pool_labels` 가 id 를 돌려 붙이므로 풀 < 주문이면 뒤 주문이 pool_exhausted).
 HOSPITAL_POUCH_POOL = 15
+#: 도크 벽 불투명도(재범 9/29). glass_wall.HOSPITAL_OPACITY 와 같다(시험이 묶는다). 라이다·rtf 는 L3 미확인.
+HOSPITAL_DOCK_WALL_OPACITY = 0.35
 #: 병원 preset 의 가짜 AMR 대수(재범 9/25 00:2x: 회피 장면을 안전판 v0.5.0 에 넣는다). 판정선이 실패하면 0 으로
 #: 되돌리고 그 항목만 뺀 채 동결한다(작전 결정 규칙). 끄는 인자는 `--traffic-dummies 0`.
 HOSPITAL_TRAFFIC_DUMMIES = 2
@@ -94,8 +96,11 @@ HOSPITAL_PEDESTRIANS = 2
 HOSPITAL_ON_BELT_HEIGHT = 0.10
 #: at_end 시한 메모(로그만). 잰 운반 시간 34.58 s, 오케스트레이터 belt_timeout_s 60 과 같게 둔다.
 HOSPITAL_AT_END_TIMEOUT_S = 60.0
-#: 도크 벽 불투명도(재범 9/29). glass_wall.HOSPITAL_OPACITY 와 같다(시험이 묶는다). 라이다·rtf 는 L3 미확인.
-HOSPITAL_DOCK_WALL_OPACITY = 0.35
+#: 병원 씬 컨베이어 표면 속도 배율(재범 9/29 "속도 올리기"). 잰 값(롤러 0.5 m/s)으로는 봉투가 출발→A1 에 34.58 sim s
+#: 걸렸다 — 봉투가 롤러에서 미끄러져 실효 ~0.15 m/s. 2 배로 올린다. **L3 미확인**: 끝 롤러 튐(39fc30b)·분기 낙하
+#: (`pouch_left_belt`)·A1 정착(`pouch_at_end … in_sensor_zone`)을 마스터 랩에서 본다.
+#: 되돌리기는 `--conveyor-speed-scale 1`.
+HOSPITAL_CONVEYOR_SPEED_SCALE = 2.0
 #: 병원 끝 롤러 도착 구역: 봉투 앞 끝이 출구 가장자리에서 이 거리 안(m). 작전 결정 9/23: 끝 롤러 표면 속도를 0 으로
 #: 두어(hospital_conveyor_surfaces.json `_terminal`) 봉투가 롤러 위 조금 안쪽에 선다.
 #: 0.03 이면 그 자리를 도착으로 못 본다.
@@ -202,6 +207,7 @@ PRESETS = {
                  "pouch_pool": HOSPITAL_POUCH_POOL, "tray_clip": True,
                  "traffic_dummies": HOSPITAL_TRAFFIC_DUMMIES, "pedestrians": HOSPITAL_PEDESTRIANS,
                  "dock_wall_opacity": HOSPITAL_DOCK_WALL_OPACITY,
+                 "conveyor_speed_scale": HOSPITAL_CONVEYOR_SPEED_SCALE,
                  "zones_file": str(HOSPITAL_ZONES)},
     # No ROS: belt dispensing and the rail refill loop forever (what 마클2 runs for selfdemo refills).
     "selfdemo-refill": {"mode": "selfdemo", "loop": 0, "refill_loop": 0, "rail_drive": VERIFIED_RAIL_DRIVE},
@@ -403,6 +409,9 @@ def build_parser():
                              "1 = 원래 벽. preset hospital 은 glass_wall.HOSPITAL_OPACITY. 재질만 바꾼다")
     parser.add_argument("--conveyor-surfaces", default=str(hconv.SURFACES_JSON), metavar="PATH",
                         help="--hospital-full: 씬 컨베이어 몸체의 표면 속도 json(기본: 잰 값, #240)")
+    parser.add_argument("--conveyor-speed-scale", type=common.positive_float, default=1.0, metavar="X",
+                        help="--hospital-full: 위 표면 속도에 곱할 배율(재범 9/29 \"속도 올리기\"). preset hospital 은 "
+                             "HOSPITAL_CONVEYOR_SPEED_SCALE. 방향·분기·끝 롤러 잡기는 그대로다")
     parser.add_argument("--workcell-layout", help="Measured hospital geometry JSON; uses existing ROS controllers")
     parser.add_argument("--base-usd", default=None,
                         help="base scene under the stage (세준 hospital, prepared by prepare_hospital_scene.py); "
@@ -1203,13 +1212,15 @@ def run(args):
                 while waited < 600 and context.get_stage_loading_status()[2] > 0:
                     simulation_app.update()
                     waited += 1
-                conveyor = hconv.HospitalConveyor(stage, hconv.REFERENCED_CONVEYOR_ROOT, args.conveyor_surfaces)
+                conveyor = hconv.HospitalConveyor(stage, hconv.REFERENCED_CONVEYOR_ROOT, args.conveyor_surfaces,
+                                                  speed_scale=args.conveyor_speed_scale)
                 conveyor_info = conveyor.discover()
                 route_tracks = conveyor.tracks()
                 # 발견이 끝나면 씬 그래프를 끈다. 켜 두면 ConveyorNode 가 매 틱 자기 Velocity(우리가 0 으로
                 # 둔 값)를 몸체에 써서 우리가 쓴 잰 값을 덮는다 — 9/23 회차에서 before_play (-0.5,0,0) 이
                 # after_reset (0,0,0) 이 되고 봉투가 출발점에 섰다(m2-hf-full-5a59776).
                 conveyor_info["graphs_off"] = conveyor.silence_graphs()
+                conveyor_info["speed_scale"] = conveyor.speed_scale
                 # 잰 탐침 02 처럼 Play 전에 써 두고 끝까지 둔다. Play 뒤 USD 속성 쓰기는 PhysX 에 닿지 않았다
                 # (I1 bbedd65: DISPENSED 뒤 running=False·표면 속도 0, 봉투가 제자리). 끝 롤러에서도 탐침은 켠 채 섰다.
                 conveyor.run()
