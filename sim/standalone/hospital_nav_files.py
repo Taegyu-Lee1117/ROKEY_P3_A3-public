@@ -14,18 +14,33 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from p3sim import hospital_nav as hn  # noqa: E402
 
 
+# 원본 실행: docs/practice/simworld/practice-45.md.
+# 측정한 탁자 정착점과 접근 자세다. 기본 병원/다른 자산의 보정값으로 쓰지 않는다.
+RECEIVER_LOAD = (-8.26605892, 4.10165615, -math.pi / 2)
+RECEIVER_BELT_END = {"x": -8.26605892, "y": 4.90165615, "z": 0.36554548, "yaw": -1.5708}
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--zones", action="store_true")
     g.add_argument("--routes", action="store_true")
     g.add_argument("--report", action="store_true")
+    p.add_argument("--receiver", action="store_true",
+                   help="9/29 master02 카메라 배송의 탁자 정착 좌표를 사용한다")
     args = p.parse_args(argv)
     grid = hn.load_map()
     anchors = hn.load_anchors()
     poses = hn.zone_poses(grid, anchors)
+    if args.receiver:
+        poses["load"]["pose"] = RECEIVER_LOAD
+        poses["load"]["note"] = "9/29 master02 탁자 정착 카메라 배송"
     if args.zones:
-        sys.stdout.write(hn.zones_yaml_text(hn.zones_doc(poses)))
+        doc = hn.zones_doc(poses)
+        if args.receiver:
+            doc["zones"]["load"].update(zip(("x", "y", "yaw"), RECEIVER_LOAD, strict=True))
+            doc["pharmacy"]["belt_end"] = RECEIVER_BELT_END
+        sys.stdout.write(hn.zones_yaml_text(doc))
         return
     pairs, clear, missing = hn.routes(grid, poses)
     if args.routes:

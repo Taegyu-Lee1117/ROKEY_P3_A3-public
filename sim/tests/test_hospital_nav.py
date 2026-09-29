@@ -22,6 +22,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "standalone"))
 from p3sim import hospital_nav as hn  # noqa: E402
+import hospital_nav_files as generator  # noqa: E402
 
 REPO = hn.REPO
 CONFIG = os.path.join(REPO, "src", "rokey_p3_description", "config")
@@ -44,6 +45,25 @@ class HospitalNavFiles(unittest.TestCase):
         cls.doc = hn.zones_doc(cls.poses)
         cls.route_grid = cls.grid      # 병실 테이블(병동 입구 복도 협탁)은 씬 실물이라 지도에 이미 있다
         cls.pairs, cls.clear, cls.missing = hn.routes(cls.route_grid, cls.poses)
+
+    def test_receiver_profile_preserves_docks_and_has_connected_clear_routes(self):
+        """성공 회차 적재점을 써도 왼쪽 도크를 유지하고 지도에서 모든 목적지로 연결된다."""
+        import copy
+
+        poses = copy.deepcopy(self.poses)
+        poses["load"]["pose"] = generator.RECEIVER_LOAD
+        self.assertTrue(hn.footprint_free(self.grid, *generator.RECEIVER_LOAD))
+        for zone in hn.DOCK_ZONE.values():
+            self.assertEqual(poses[zone], self.poses[zone])
+        pairs, _clear, missing = hn.routes(self.grid, poses)
+        self.assertEqual(missing, [])
+        self.assertEqual(_read(os.path.join(CONFIG, "routes.hospital-receiver.yaml")),
+                         hn.routes_yaml_text(pairs))
+        doc = hn.zones_doc(poses)
+        doc["zones"]["load"].update(zip(("x", "y", "yaw"), generator.RECEIVER_LOAD, strict=True))
+        doc["pharmacy"]["belt_end"] = generator.RECEIVER_BELT_END
+        self.assertEqual(_read(os.path.join(CONFIG, "zones.hospital-receiver.yaml")), hn.zones_yaml_text(doc))
+        self.assertNotEqual(doc["zones"]["load"]["x"], doc["zones"]["dock_1"]["x"])
 
     def test_sources_are_the_committed_scene(self):
         with open(USDA, "rb") as fh:
