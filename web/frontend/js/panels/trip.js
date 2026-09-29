@@ -6,6 +6,7 @@ import {
   modeInfo, isUrgent, orderState, isBadOrder, isPharmacySegmentDone, isPharmacyLapDone,
   PHASE_TRACK, RESET_PHASES, trackIndex, phaseText, DEMO_ZONE,
   simClock, simStamp, UNKNOWN, acceptWaitSuffix, chargingRobots, pickAttempts, authResult, speedBadge,
+  pouchChecks, reasonText,
 } from '../format.js';
 
 /** 값을 못 얻은 칸. 빈칸과 구분되게 점선 회색으로. */
@@ -49,6 +50,8 @@ function orderRow(o, t, events) {
   const st = orderState(o);
   // 환자 확인 결과(AUTH_OK·AUTH_FAIL). 간호사 화면과 같은 규칙(format.js authResult).
   const auth = authResult(events, o.orderId, t.requestId, t.orders.filter((x) => x.orderId).length);
+  // 약 QR 확인(#784): 벨트 끝에서 한 번, 병상에서 환자 확인 뒤 한 번(약 ↔ 환자 매칭).
+  const pouch = pouchChecks(events, o.orderId, t.requestId);
   const done = isPharmacySegmentDone(o);
   return el('div', { class: `order${isBadOrder(o) ? ' is-bad' : ''}${done ? ' is-done' : ''}` }, [
     el('span', { class: 'order-id', text: o.orderId || '—' }),
@@ -60,8 +63,10 @@ function orderRow(o, t, events) {
       text: st.ko,
     }),
     el('span', { class: 'order-reason', title: o.reason }, [
+      pouch.belt ? el('span', { class: 'auth-chip is-ok', title: 'POUCH_DETECTED (벨트 끝)', text: '✓ 약 QR' }) : null,
       auth ? el('span', { class: `auth-chip is-${auth}`, title: auth === 'ok' ? 'AUTH_OK' : 'AUTH_FAIL', text: auth === 'ok' ? '✓ 확인' : '✕ 확인 실패' }) : null,
-      o.reason || '',
+      pouch.bed ? el('span', { class: 'auth-chip is-ok', title: 'POUCH_DETECTED (병상, 환자 확인 뒤)', text: '✓ 약 매칭' }) : null,
+      reasonText(o.reason),
     ]),
     el('span', { class: 'order-stamp', text: simStamp(o.stamp) }),
   ]);

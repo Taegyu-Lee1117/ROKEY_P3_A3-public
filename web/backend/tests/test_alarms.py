@@ -116,6 +116,17 @@ def test_terminal_alarm_always_carries_the_reason():
     assert "gripper_lost" in a["message"]
 
 
+@pytest.mark.parametrize(("reason", "words", "state", "kind"), [
+    ("qr_mismatch", "약 QR 이 주문과 다름", STATE_ABORT, "ABORT"),          # 벨트 끝 집기 실패는 ABORT
+    ("not_detected", "약 QR 을 못 읽음", STATE_HOLD_RETURN, "HOLD_RETURN"),  # 상판(병상) 집기 실패는 회수
+])
+def test_pouch_qr_reasons_are_said_in_korean_with_the_code(reason, words, state, kind):
+    """#784(재범 9/29 QR 필수): 봉투 QR 이 다르거나 못 읽어 닫힌 주문은 사람 말로, 원문 코드도 같이."""
+    orders = {"ord-12": {"state": state, "reason": reason, "stamp": 50.0, "request_id": "req-1"}}
+    a = by_kind(evaluate_alarms(orders=orders, epoch=3, now_sim_s=51.0), kind)
+    assert f"(사유: {words} — {reason})" in a["message"]
+
+
 def test_empty_reason_does_not_leave_a_dangling_label():
     orders = {"ord-12": {"state": STATE_ABORT, "reason": "", "stamp": 50.0}}
     a = by_kind(evaluate_alarms(orders=orders, epoch=3, now_sim_s=51.0), "ABORT")

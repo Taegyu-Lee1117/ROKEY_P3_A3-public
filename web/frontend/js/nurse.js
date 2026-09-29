@@ -16,6 +16,7 @@ import { createCameraView, camerasAvailable } from './panels/cameras.js';
 import {
   modeInfo, orderState, isBadOrder, isPharmacySegmentDone,
   PHASE_TRACK, RESET_PHASES, trackIndex, phaseText, acceptWaitSuffix, groupDestinations, roomsOf, bedName, authResult, chargingRobots, simBadge, speedBadge,
+  pouchChecks,
 } from './format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -121,6 +122,17 @@ const NURSE_ALARM = {
   OBSTACLE_STOP:   { title: '배송 로봇이 장애물 앞에 멈췄습니다', act: '복도에 막힌 것이 있는지 확인해 주세요.', tone: 'warn' },
 };
 const QUIET_ALARMS = new Set(['DISPENSER_PAUSED']);
+/** 주문이 약 QR 때문에 닫혔을 때(#784: QR 을 반드시 찍는다) 회수·중단 대신 쓰는 말. 사유는 주문의 reason 코드다. */
+const NURSE_PICK_QR = {
+  qr_mismatch:  { title: '약 봉투가 주문과 달라 멈췄습니다', act: '약제실에 문의해 주세요.', tone: 'bad' },
+  not_detected: { title: '약 봉투의 QR 을 읽지 못해 멈췄습니다', act: '약제실에 문의해 주세요.', tone: 'warn' },
+};
+/** 스냅샷 트립에 있는 주문의 닫힌 사유 코드. 없으면 ''. */
+function orderReason(orderId) {
+  const t = store.state.snapshot && store.state.snapshot.trip;
+  const o = orderId && t && t.orders ? t.orders.find((x) => x.orderId === orderId) : null;
+  return o ? o.reason : '';
+}
 
 /** 요청 거부 → 간호사 말. **분기는 code 로만 한다**(api.md §0.4). detail 은 없을 수 있다.
  *  개발자 화면(main.js REJECT_HINT)과 같은 code 를 다루지만 말투와 할 일이 다르다 —
@@ -213,7 +225,12 @@ function authOf(orderId, requestId, ordersInRequest) {
 function authChip(orderId, requestId, ordersInRequest) {
   const a = authOf(orderId, requestId, ordersInRequest);
   if (!a) return null;
-  return el('span', { class: `n-auth is-${a}`, title: a === 'ok' ? 'AUTH_OK' : 'AUTH_FAIL', text: a === 'ok' ? '환자 확인됨' : '환자 확인 실패' });
+  const auth = el('span', { class: `n-auth is-${a}`, title: a === 'ok' ? 'AUTH_OK' : 'AUTH_FAIL', text: a === 'ok' ? '환자 확인됨' : '환자 확인 실패' });
+  // 병상에서 환자 확인 뒤 약 QR 을 읽어 맞췄다(#784 "병상 QR → 약 QR 매칭 → 내려놓기").
+  if (a !== 'ok' || !pouchChecks(store.state.events, orderId, requestId).bed) return auth;
+  return el('span', { class: 'n-checks' }, [
+    auth, ' ', el('span', { class: 'n-auth is-ok', title: 'POUCH_DETECTED (환자 확인 뒤)', text: '약 확인됨' }),
+  ]);
 }
 
 /** 이번 epoch 에 ORDER_DONE 이 지나간 주문. 결말은 모르지만 "끝났다" 는 안다. */
@@ -460,7 +477,10 @@ function renderAlerts(alarms) {
   let tech = 0;
   for (const a of alarms) {
     if (QUIET_ALARMS.has(a.kind)) continue;
-    const say = NURSE_ALARM[a.kind];
+    let say = NURSE_ALARM[a.kind];
+    if ((a.kind === 'HOLD_RETURN' || a.kind === 'ABORT') && NURSE_PICK_QR[orderReason(a.orderId)]) {
+      say = NURSE_PICK_QR[orderReason(a.orderId)];
+    }
     if (!say) { tech += 1; continue; }
     // "곧 도착" 은 그 트립이 도는 동안만 뜻이 있다. 알람은 epoch 이 바뀔 때까지 남으므로(api.md §6)
     // 트립이 끝났거나 다른 트립이면 간호사에게 보이지 않는다. 개발자 화면에는 그대로 남는다.
