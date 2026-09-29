@@ -1424,9 +1424,14 @@ class ArmNode(Node):
         pre_grasp = kin.translate(grasp_pose, (0.0, 0.0, self._approach_height))
         self._publish_feedback(goal_handle, 'approach')
         self.set_gripper(False)
-        moved = self.move_via(stop)
-        if not moved:
-            return self._move_failed(goal_handle, deadline, moved, '경유 자세 IK 실패')
+        if from_belt and self._pouch_source == SOURCE_CAMERA:
+            # 카메라 관측 직후 고정 경유 자세로 접으면 IK 기준 자세도 바뀐다.
+            # 현 관측 관절값을 유지한 채 봉투 위 접근점의 IK 를 푼다.
+            self.get_logger().info(f'직접 접근 {goal.order_id}: 카메라 관측 → 봉투 위, 고정 경유 생략')
+        else:
+            moved = self.move_via(stop)
+            if not moved:
+                return self._move_failed(goal_handle, deadline, moved, '경유 자세 IK 실패')
         moved = self.move_to_pose(pre_grasp, stop)
         if not moved:
             return self._move_failed(goal_handle, deadline, moved, '접근 자세 IK 실패')
