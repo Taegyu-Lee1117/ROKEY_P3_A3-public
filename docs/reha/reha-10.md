@@ -12,7 +12,7 @@
 | 6(중단) | `9760d9d` | v4 | 3 | 0 | 3 | 3/16 | 4–16(중단) | 0.641(0.640–0.688) | 0 | L3 관측(중단 회전) |
 | 7 | `9760d9d` | v4 | 14 | 14 | 0 | 14/16(master01 몫) | 12 · 13(두 PC, 결정 A 로 생략) | 0.544(0.457–0.601) | 0 | **계약 합격**(v4 판정선, 아래 B) |
 
-- 회전 5 는 v2 로 attempt 1 · 2 를 등록했다(#240 [5854213338](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5854213338) · [5854270785](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5854270785)). 중단 사유는 v0.5.0 기록 "실행" 절의 "재범 결정 안 2" 다. 그 결정의 원문 댓글 ID 는 보고되지 않았다.
+- 회전 5 는 v2 로 attempt 1 · 2 를 등록했다(#240 [5854213338](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5854213338) · [5854270785](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5854270785)). 중단 사유는 재범 결정 안 2 "2안 가자"(원문 시각 2026-09-27 17:28 KST, #772 [5884698592](https://github.com/jaebeom/ROKEY_P3_A3/issues/772#issuecomment-5884698592) 늦은 게시)다 — 회전 5 를 접고 마스터를 정지 규칙 진단 · 수정 검증 랩에 쓴다는 안이다.
 - 회전 6 은 main `9760d9d` · v4 로 master01 단독 시작했다(#771 [5861649339](https://github.com/jaebeom/ROKEY_P3_A3/issues/771#issuecomment-5861649339)). attempt 1 · 2 · 3 모두 operator FAIL 이다 — 관측자 스크립트 사본에 gaps 기록기가 빠져 watchdog 이 오탐으로 SIGINT 를 보냈다(#240 5861691409 · 5861713705 · 5861737167, 원인 5861789514). 중단 회전으로 닫고 같은 SHA 로 회전 7 을 시작했다(#771 [5861917816](https://github.com/jaebeom/ROKEY_P3_A3/issues/771#issuecomment-5861917816)).
 
 ## B — 회전 7 attempt 별
