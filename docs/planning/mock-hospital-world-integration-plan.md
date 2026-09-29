@@ -1,9 +1,9 @@
 # 빈월드·병원 씬 통합 상세 계획
 
-- 상태: **proposed — 구현·배포·합격 선언 아님**. 2026-09-19, 아스트라6 작성.
-- 추진 순서·역할은 [기능 통합 F → 리소스 최적화 O의 2단계 계획](integration-resource-two-phase-plan.md)을 따른다. 이 문서의 1–4단계는 F의 상세 WBS다. 임재범이 전체 구조·코어와 검토 결정을 총괄하고, 아스트라6는 골격 인계 후 배정된 단위 모듈·인터페이스를 구현한다.
+- 상태: **proposed — 구현·배포·합격 선언 아님**. 2026-09-19.
+- 추진 순서·역할은 [기능 통합 F → 리소스 최적화 O의 2단계 계획](integration-resource-two-phase-plan.md)을 따른다. 이 문서의 1–4단계는 F의 상세 WBS다. 임재범이 전체 구조·코어와 검토 결정을 총괄하고, 골격 인계 후 배정된 단위 모듈·인터페이스를 구현한다.
 - 기준: main `52be136ec1042b0a7ef469ae486d5999f71fe065`, Isaac Sim 5.1 / ROS 2 Jazzy.
-- 입력 검토: [Gemini 원안과 현행 코드의 차이](../analysis/2026-09-19-jaebeom-world-integration-codex-review.md).
+- 입력 검토: [사용자 제공 원안과 현행 코드의 차이](../analysis/2026-09-19-jaebeom-world-integration-codex-review.md).
 - 후속 보완: [컨베이어 감지·정지·피킹 CPS 계획](conveyor-cps-integration-plan.md). 기존 단일 벨트부터 적용할 관측·피킹 허가·재가동 조건이며 분기 벨트 교체와 별개다.
 - 상위 범위: [시나리오](scenario.md), [공식 일정](schedule.md), [배송 계약](../architecture/delivery-contract-v1.md), [#232 UR5 배송 구현 계획](ur5-hospital-delivery-implementation-plan.md).
 - 이 문서의 새 profile·파일명·스키마·함수는 설계안이다. 현재 실행 가능한 CLI와 구분한다. 공식 P2/P4 범위 및 기한을 변경하지 않는다.
@@ -311,6 +311,6 @@ commit/tag, scene·외부 자산·map·zones·offset·topology 해시, robot/TCP
 - 첫 이식의 #215 유지와 분기 벨트 교체 시점, 원점/명령 소유권.
 - 배포할 USD/자산 revision·prim 바인딩·출구 관측, map/footprint·문 폭·도킹 기준.
 - UR5 장착/TCP·상판/보관함 앵커·#232 계약, 신규 분산 독/예약의 범위와 포트.
-- 전체 골격 기준 commit과 아스트라6가 구현할 단위 모듈·수정 경로·인터페이스.
+- 전체 골격 기준 commit과 구현할 단위 모듈·수정 경로·인터페이스.
 
 골격과 배정이 인계되면 해당 모듈부터 구현한다. 이번 문서 검사 통과는 기능 완료나 로봇 동작 승인이 아니다.

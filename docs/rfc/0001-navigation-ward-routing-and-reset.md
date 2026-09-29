@@ -7,7 +7,7 @@
 | 관련 | 작업표 #239. 코드 #242 #250 #258 #263 #273 #285 #293 #295, #300(대기) |
 | 담당·기한 | navigation. 기한 없음 — 이동 베이스 담당 결정(아래 차단) 뒤 |
 
-이 문서는 저장소 밖 작업 메모(작전 `_ops` 26·27번)에 있던 F3 설계를 옮긴 것이다. **결정된 것**과 **제안**을 나눠 적는다. 값은 하나도 채우지 않았다.
+이 문서는 저장소 밖 작업 메모(`_ops` 26·27번)에 있던 F3 설계를 옮긴 것이다. **결정된 것**과 **제안**을 나눠 적는다. 값은 하나도 채우지 않았다.
 
 - 계층 경로는 병동에서 병실 문을 지나 침상으로, 경유 zone 을 차례로 가는 것이다.
 - costmap 은 Nav2 가 장애물을 그리는 지도다. 리셋 뒤 이것을 비우는 것이 계약 6절 4단계다.
@@ -81,7 +81,7 @@ Nav2 기본 BT 에는 spin·backup 이 있다(`nav2_params.yaml`). 계약 7절�
 ## 5. 관측된 사실
 
 - `rokey_p3_description/config/zones.yaml` 의 병동 쪽 zone 은 `bed_a1`·`station_a` 둘뿐이다(`load`·`dock_1` 과 함께 네 개).
-- `rokey_p3_orchestrator/config/order_pool.yaml` 은 `bed_a1`·`bed_a2`·`bed_b1`·`bed_b2` 를 쓴다(13–16줄). `bed_a2`·`bed_b1`·`bed_b2` 는 `zones.yaml` 에 없다. 시뮬 세션이 제보했고, 두 파일을 main 에서 직접 확인했다.
+- `rokey_p3_orchestrator/config/order_pool.yaml` 은 `bed_a1`·`bed_a2`·`bed_b1`·`bed_b2` 를 쓴다(13–16줄). `bed_a2`·`bed_b1`·`bed_b2` 는 `zones.yaml` 에 없다. `sim/` 쪽 제보를 받아 두 파일을 main 에서 직접 확인했다.
   - 이 주문으로 병동 구간을 돌리면 fleet 은 GoToZone 을 "모르는 구역"으로 거부한다.
   - **pharmacy_only 시연(9/21)에는 영향이 없다.** `pharmacy_only` 트립은 출발 뒤 바로 복귀하고 침상 zone 으로 가지 않는다(`trip_fsm.py` 727·872줄).
 - `hospital_topology.yaml` 실제 파일은 아직 없다. 값이 없어서 만들지 않았다.

@@ -167,15 +167,15 @@ Tailscale에서 direct/relay 경로를 기록하고 [S7], 기존 2.5G 스위치 
 
 | 단계 | 예상 집중 공수 | 작업과 산출물 | 다음 단계 진입 조건 | 주 담당 제안 |
 | --- | --- | --- | --- | --- |
-| P7-0 기준 확보 | 0.5일 | 장비 inventory 갱신, 실제 process 배치·태그·자산 hash, direct/relay·NIC 실효 속도, 기준 run 3개·복구 절차 | 장비 사용 기간/슬롯 확보, 기존 시나리오 3회 완료 | 재범 + 마클1·2 관측 |
-| P7-1 역할 분리 | 1일 | 기존 네이티브 실행·유선 DDS 유지, Master 02 Isaac / Master 01 제어 배치 PR, 사용자별 build와 부모 slice 예산 | 무부하·동시 빌드 조건에서 반복 루프 유지 | 정비 + Simu |
+| P7-0 기준 확보 | 0.5일 | 장비 inventory 갱신, 실제 process 배치·태그·자산 hash, direct/relay·NIC 실효 속도, 기준 run 3개·복구 절차 | 장비 사용 기간/슬롯 확보, 기존 시나리오 3회 완료 | 재범 + master01·master02 관측 |
+| P7-1 역할 분리 | 1일 | 기존 네이티브 실행·유선 DDS 유지, Master 02 Isaac / Master 01 제어 배치 PR, 사용자별 build와 부모 slice 예산 | 무부하·동시 빌드 조건에서 반복 루프 유지 | 정비 + `sim/` |
 | P7-2 Zenoh 전환 | 1-1.5일 | 버전 고정 브리지 설정, domain/allowlist/endpoint, 위 최소 연결 검증과 유선/Tailscale 비교 | 서비스·액션·리셋·센서·단절 검사 통과 | 정비 + 재범 계약 검토 |
-| P7-3 headless·Docker | 1일 | 네이티브 headless 동등성 확인 후 Docker 별도 PR, 이미지 digest·streaming·NVMe 마운트·정상 종료 | 실제 P3 씬 로드, 1인 WebRTC 관측, Ctrl+C/서비스 중지 후 기록 보존 | Simu + 정비 |
+| P7-3 headless·Docker | 1일 | 네이티브 headless 동등성 확인 후 Docker 별도 PR, 이미지 digest·streaming·NVMe 마운트·정상 종료 | 실제 P3 씬 로드, 1인 WebRTC 관측, Ctrl+C/서비스 중지 후 기록 보존 | `sim/` + 정비 |
 | P7-4 복구 자동화 | 0.5-1일 | systemd 서비스와 준비 상태 검사, 제한 재시작, 운영 runbook | 브리지/Isaac 각각 장애와 재부팅 후 주문 비활성 대기 | 정비 + 재범 OS 적용 |
 | P7-5 최종 비교 | 1일 | 부하/지연/메모리/복구 protocol과 run·리뷰, 현행 셋업·계약 갱신 | 고정 protocol 통과, reviewer 판정, 롤백 재현 | 재범 + 각 레인 |
 
 각 단계는 브랜치·PR로 제출하고 앞 단계 증거가 있어야 다음 단계에 들어간다.
-OS 권한이 필요한 설정은 기존 observer 규칙대로 재범이 적용하고 마클 세션은 지정 배포의 관측을 맡는다.
+OS 권한이 필요한 설정은 기존 observer 규칙대로 재범이 적용하고 마스터에서는 지정 배포의 관측만 한다.
 최종 배포 태그 번호는 검증 후 정한다. 계획 문서만으로 신규 릴리즈나 장비 설정을 만들지 않는다.
 
 ## 7. 옵션 B — 자원·자동 복구 설계

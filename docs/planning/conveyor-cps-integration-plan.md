@@ -1,10 +1,10 @@
 # 컨베이어 감지·정지·피킹 CPS 보완 계획
 
 - 상태: **proposed — 구현·배포·물리 검증 완료 아님**. 2026-09-19.
-- 기준: main `52be136ec1042b0a7ef469ae486d5999f71fe065`, #238 계획 `4ebf56b`; 사용자 제공 `P3-ASTRA6-DIR-FINAL` 검토.
+- 기준: main `52be136ec1042b0a7ef469ae486d5999f71fe065`, #238 계획 `4ebf56b`; 사용자 제공 최종 지시문 검토.
 - 연결: [통합 계획](mock-hospital-world-integration-plan.md), [시나리오](scenario.md), [배송 계약](../architecture/delivery-contract-v1.md), [#232 구현 계획](ur5-hospital-delivery-implementation-plan.md).
 - 목적: 기존 단일 벨트부터 **배출 허가 → 도착 감지 → 실제 정지 확인 → 주문 확인·피킹 → 점유 해제 → 다음 배출**을 닫는다. 세준 분기 벨트 채택까지 미루지 않는다.
-- 후속 역할·순서: [2단계 추진 계획](integration-resource-two-phase-plan.md). 재범의 상위 골격 인계 후 아스트라6는 배정된 CPS 단위 모듈·포트만 구현한다. 분산 충전은 신규 F4 목표로 추적한다.
+- 후속 역할·순서: [2단계 추진 계획](integration-resource-two-phase-plan.md). 재범의 상위 골격 인계 후 배정된 CPS 단위 모듈·포트만 구현한다. 분산 충전은 신규 F4 목표로 추적한다.
 
 ## 1. 현행 구현과 부족한 경계
 
@@ -147,7 +147,7 @@ HOLD에서는 벨트 정지, base 주행 금지, 팔의 제어된 홀드와 파�
 10회 정상 반복은 smoke이며 센서 실패 시험을 대신하지 않는다. deadline/오차 예산을 측정·검토하고 새 protocol로 고정한 뒤 acceptance를 판정한다.
 이 문서 작성 시 위 신규 시험 및 Isaac/ROS 실행은 **미실행**이다.
 
-## 7. Gemini 추가 요구의 채택 경계
+## 7. 외부 추가 요구의 채택 경계
 
 | 요구 | 판단 / 후속 |
 | --- | --- |

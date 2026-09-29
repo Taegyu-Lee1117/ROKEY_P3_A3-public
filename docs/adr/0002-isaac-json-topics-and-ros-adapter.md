@@ -2,14 +2,14 @@
 
 - 상태: proposed
 - 날짜: 2026-09-17
-- 결정자: 작전 세션 채택(9/17). 재범 승인 전
+- 결정자: 9/17 채택. 재범 승인 전
 - 승인 PR: 없음(이 ADR 의 PR 에서 검토)
 - 관련 issue / RFC / evidence review: PR #100(조제실 스테이지와 JSON 표, 머지됨), PR #108(`isaac_adapter`, 머지됨), 계약 v1 2.1절·7절
 - 대체 관계: 없음
 
 ## 맥락
 
-관측과 제약. 출처가 따로 없는 줄은 작전 세션 전달이며 기록 세션은 확인하지 않았다.
+관측과 제약. 출처가 따로 없는 줄은 전달받은 관측이며 이 문서를 쓸 때 확인하지 않았다.
 
 - Isaac Sim 5.1 의 내부 Python 은 3.11 이다. 시스템 ROS 2 Jazzy 는 Python 3.12 다([네트워크 문서 6번](../setup/ros2-wired-network.md#6-환경-변수-등록), [5.1 ROS 설치 안내](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/install_ros.html)).
 - Isaac 내부 ROS 라이브러리는 공통 인터페이스만 싣는다. `rokey_p3_interfaces` 는 시스템 Jazzy(3.12)로 빌드되므로 Isaac 안에서 import 되지 않는다고 판단했다. **import 실패를 직접 확인한 기록은 없다(추정).**

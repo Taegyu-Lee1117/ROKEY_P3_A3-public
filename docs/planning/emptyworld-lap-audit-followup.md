@@ -111,7 +111,7 @@ ros2 action send_goal /amr_1/pick_pouch rokey_p3_interfaces/action/PickPouch \
 
 - `source`: **0 = BELT**, 1 = DECK. `target_slot` 은 **0 부터**(프레임 이름은 `deck_slot_frame_base` 가 만든다).
 - **인터락이 먼저 선다**: `base/stopped` 가 true 여야 한다(계약 5절). 주행을 안 띄우면 그 토픽을 아무도 안 내
-  `rejected_interlock` 으로 닫힌다 — **관측 세션이 그 토픽을 직접 내거나 주행을 같이 띄워야 한다.**
+  `rejected_interlock` 으로 닫힌다 — **마스터에서 그 토픽을 직접 내거나 주행을 같이 띄워야 한다.**
 - 벨트 봉투는 `/pharmacy/dispense` 를 직접 쏴서 만든다.
 - 검출은 조합에 따라 다르다 — `pouch_source: sim` 이면 스테이지가, `camera` 면 perception 이 내야 한다.
   **둘 다 없으면 `not_detected` 다**(그 자체가 ④의 음성 사례다).

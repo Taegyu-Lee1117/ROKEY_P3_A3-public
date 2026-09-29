@@ -113,24 +113,24 @@ A 가 9/20 에 안 돌면 B 를 시작하지 않는다. 9/22 는 A 안정화에 
 `rokey_p3_manipulation` 은 UR5 IK·`arm`·`PickPouch`·`ScanTag` 서버, `rokey_p3_perception` 은 QR·색 검출 `pouch_detector`,
 `rokey_p3_navigation` 은 `base_driver`·`fleet`·`zones_tf`·Nav2 launch, `rokey_p3_description` 은 `zones.yaml` 뼈대(값 0).
 전부 CI 의 colcon 과 스텁 L2 까지만 통과했고 **ROS 노트북·Isaac 실행은 한 번도 없다.** 실물 노드가 스텁을 대신하려면
-`stub_loop.launch.py` 의 `use_stub_*` 인자를 하나씩 `false` 로 바꾸며 붙인다. 세션들이 "마스터에서 확인"으로 남긴 값은
+`stub_loop.launch.py` 의 `use_stub_*` 인자를 하나씩 `false` 로 바꾸며 붙인다. "마스터에서 확인"으로 남은 값은
 USD 조인트 이름, QR 판독 거리·해상도·`qr_min_size_px`, 봉투 폭 `pouch_width_m`, 색 검출 HSV, 도킹 허용오차 `tol_xy`·`tol_yaw` 다.
 
 **9/17 저녁 현재.** `main` 에 #50-#87 이 들어갔다. 코드 쪽은 리셋 barrier v2(#76 `RESET_BEGIN`, #77 goal token, #78 팔 울타리, #80), 조제실 구간만 도는 `pharmacy_only`(#57),
 M0609 보충 `m0609_arm`·`Refill` 클라이언트(#51, #58), stub_sim `publish_clock`(#54), `event_logger` 신호 처리와 run 경계(#65, #73, #87), 리셋 뒤 발행기(#72, #84), `sim/standalone/minimal_clock.py` 0단계(#83)다.
 문서 쪽은 계약 v1·ADR 0001 을 코드에 맞춤(#59, #61, #81, #82, #86), pilot protocol·집계기(#62, #63), README 실행 절차(#64, #70, #75)다. 계약·ADR 은 여전히 proposed 다.
-`master02` 에서 네이티브 빌드로 스텁 루프를 돌렸고 리셋 3회, 트립 중 리셋 5회를 관측했다(마클2). `master01`·`master02` 사이 도메인 115 토픽 양방향도 확인했다([9/17 실측](../setup/ros2-wired-network.md#917-실측)).
+`master02` 에서 네이티브 빌드로 스텁 루프를 돌렸고 리셋 3회, 트립 중 리셋 5회를 관측했다(`master02`). `master01`·`master02` 사이 도메인 115 토픽 양방향도 확인했다([9/17 실측](../setup/ros2-wired-network.md#917-실측)).
 Isaac 브릿지로 실물 노드가 스텁을 대신한 기록은 저장소에 없고 PC 간 Isaac `/clock` 은 미확인이다. 그래서 9/17 판정은 **미달(부분)** 이다.
-- 관측(`master02`, 도메인 117, 마클2 보고를 작전 세션이 전달, 기록 세션은 run 파일을 보지 않음): orchestrator → `/m0609/refill` → Isaac 의 M0609 로 보충 2회 성공, 28.3 s·27.35 s(sim).
+- 관측(`master02`, 도메인 117, `master02` 보고를 전달받음, 이 문서는 run 파일을 보지 않음): orchestrator → `/m0609/refill` → Isaac 의 M0609 로 보충 2회 성공, 28.3 s·27.35 s(sim).
   스테이지는 **레일 없는 고정 받침** 스테이지(`sim/standalone/m0609_refill_stage.py`, `ab90cd5`)다. 이 두 run 에서 레일 스테이지(`pharmacy_stage.py`, #100)는 쓰지 않았다.
-  run ID `20260917T070727Z-master02-9e95a366`, `20260917T070822Z-master02-6c3f14b1`. 두 run 모두 파일 다섯 개가 있고 스테이지는 SIGINT 로 끝나 exit 0 이었다(마클2).
+  run ID `20260917T070727Z-master02-9e95a366`, `20260917T070822Z-master02-6c3f14b1`. 두 run 모두 파일 다섯 개가 있고 스테이지는 SIGINT 로 끝나 exit 0 이었다(`master02`).
 - 판단: M0609 보충 구간은 고정 받침 스테이지에서 Isaac 쪽이 stub_sim 을 대신해 돌았다. 레일 위 보충은 아직 기록이 없다. (9/18 갱신: 레일 위 오케스트레이터 보충이 [실습3](../practice/practice-03.md) 3-B 2/2, 실습4 3/3, 실습5 2/2 로 돌았다.)
   도메인 117 은 개발 확인용이다(115 는 통합용, 9/17 운영 규칙이며 재범 확정 전). protocol 밖의 개발 확인이라 evidence run 으로 올리지 않는다. 위 판정을 바꿀지는 재범이 정한다.
 - 재범 결정 대기(9/17 오후):
   M0609 레일을 계약에 넣을지(#101 은 시나리오만 바꿨다. 9/18 갱신: 레일은 `/m0609/refill` 안에 두고 계약 v1 은 바꾸지 않는다, #154), `/m0609/refill` 수락에 `at_home` 인터락을 둘지(#99 본문 질문), 도메인 규칙(115 통합·117 개발),
   `master02` 시간 창(다른 사용자와 공유), 웹 관제의 `master02` pip 설치 동의([관제 웹 서비스](../architecture/web-console.md)). 조제실 레일 스테이지(#100)는 뒤에 Isaac 에서 돌았다.
-- 관측(마클2, 작전 전달, 기록 미확인): #100 `147c8ee` 첫 실행은 sim 12.8 s 에 crash 했다(실행 중 봉투 prim 삭제로 physics tensor view 무효화). `--pick-delay-s` 로 우회한 실행은 반복되지만 `canister_in_inlet=False` 였다(레일이 0.35 m 못 미침). 수정 `16a6f09` 는 재실행 대기다.
-- 관측(9/17 17:08 부터 `master02`, 도메인 117 개발 확인, 마클2 관측, 작전 전달·기록 미확인). protocol `pharmacy-lap-pilot-v1`(proposed) 밖이라 evidence run 이 아니다.
+- 관측(`master02` 보고, 문서 미확인): #100 `147c8ee` 첫 실행은 sim 12.8 s 에 crash 했다(실행 중 봉투 prim 삭제로 physics tensor view 무효화). `--pick-delay-s` 로 우회한 실행은 반복되지만 `canister_in_inlet=False` 였다(레일이 0.35 m 못 미침). 수정 `16a6f09` 는 재실행 대기다.
+- 관측(9/17 17:08 부터 `master02`, 도메인 117 개발 확인, `master02` 관측, 문서 미확인). protocol `pharmacy-lap-pilot-v1`(proposed) 밖이라 evidence run 이 아니다.
   - 구성:
     - sim `ed91f0b`: `pharmacy_stage.py --mode ros --ros-refill-selfdemo --ros-pick-stand-in-s 3`.
     - ROS `9eaf573`(#108 `isaac_adapter`): `stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=true publish_clock:=false emulate_m0609:=false`.
@@ -153,14 +153,14 @@ Isaac 브릿지로 실물 노드가 스텁을 대신한 기록은 저장소에 �
   - 팔 픽은 스텁이다(봉투는 시간 대역으로 치움). 주행도 스텁이다.
   - M0609 보충은 이 구성에서 오케스트레이터와 연동되지 않았다. 고정 받침 구성에서는 따로 2회 성공했다.
   - 9/17 판정을 바꿀지는 재범이 정한다.
-- 관측(9/17 18시대 `master02`, 도메인 117 개발 확인, 마클2 관측, 작전 전달·기록 미확인):
-  - 레일 보충 selfdemo: sim `f796210`, 창 모드. 11바퀴 모두 `canister_in_inlet=True` 였다(TIMEOUT 2, 마클2 보고 그대로).
+- 관측(9/17 18시대 `master02`, 도메인 117 개발 확인, `master02` 관측, 문서 미확인):
+  - 레일 보충 selfdemo: sim `f796210`, 창 모드. 11바퀴 모두 `canister_in_inlet=True` 였다(TIMEOUT 2, `master02` 보고 그대로).
   - 18:09:12 에 `app_stopped` 로 꺼졌다. 원인은 미확인이다. 같은 X 세션의 다른 창 모드 Isaac 과 시간대가 겹친다는 관찰이 있다. headless 실행은 꺼지지 않았다.
   - 18:32 부터 시연 구성: sim `9d0a441` `--preset demo-ros` + 어댑터 `b3bb789`.
     - pick_notice 가 실물 경로로 처음 확인됐다: `ros pick_notice order_id=ord-0002 delay_s=0.350`.
     - stand-in(시간 대역 픽)은 발동하지 않았고 어댑터 WARN 은 0 이었다.
 - 판단: 시연 구성(preset + 어댑터)에서 봉투 치우기가 시간 대역이 아니라 pick_notice 로 돈다. 시연을 창 모드로 띄울지 headless 로 띄울지는 재범 결정이다.
-- 관측(9/17 저녁 `master02`, 도메인 117 개발 확인, 마클2 관측, 작전 전달·기록 미확인):
+- 관측(9/17 저녁 `master02`, 도메인 117 개발 확인, `master02` 관측, 문서 미확인):
   - 시연 구성(sim `9d0a441` `--preset demo-ros` + 어댑터 `b3bb789`): reset 30회 모두 완주했다. pick_notice 31회, delay 0.317-0.717 s, 폴백(stand-in) 0회.
   - 벨트 실측 속도가 같은 설정(0.15 m/s)에서 실행마다 0.24 또는 0.15 m/s 였다.
     - 0.24 는 창 모드 + ros 모드에서만 나왔다(17:08, 18:32, 19:38 실행). headless selfdemo 8/8 은 0.15 였다.
@@ -172,7 +172,7 @@ Isaac 브릿지로 실물 노드가 스텁을 대신한 기록은 저장소에 �
   - 벨트를 거치는 시간 지표(`dispense_to_end_s`)는 벨트 실측 속도를 같이 적지 않으면 실행끼리 비교할 수 없다.
   - 화면 유휴·잠금 가설은 기각이다. `app_stopped` 원인은 미확인이다.
   - headless 는 9/17 에 꺼진 적이 없다. 다만 가장 긴 headless 실행이 330 s 라 장시간 생존은 미확인이다.
-- 관측(9/17 밤 `master02`, 도메인 117 개발 확인, 마클2 관측, 작전 전달·기록 미확인):
+- 관측(9/17 밤 `master02`, 도메인 117 개발 확인, `master02` 관측, 문서 미확인):
   - 벨트 1.6배 판별(20:38-20:49, 창 모드 + ros 모드, 각 5바퀴):
     - scale (1.6, 0.25, 0.1) Cube 몸체는 5/5 가 1.6배였다.
     - 같은 몸체에 surface velocity API 를 미리 붙여도 5/5 가 1.6배였다.
