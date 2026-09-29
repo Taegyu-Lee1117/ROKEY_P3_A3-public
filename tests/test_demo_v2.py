@@ -598,11 +598,11 @@ class HospitalProfileTests(unittest.TestCase):
     def test_hospital_pouch_camera_reads_the_ord_qr_at_a1(self):
         """시나리오 3단계(A1 에서 봉투 QR 스캔 → 집기): 봉투에 QR, 스택은 카메라 검출·관측 자세.
 
-        병원도 기본은 끔이다(리하 v0 는 참값 센서 집기, 작전 9/23). 켜면 이렇다.
+        병원 기본이다(재범 9/29 "QR 반드시 찍고 가져가야함"). 참값 센서 집기는 P3_CAMERA_POUCHES=0 을 줄 때만이다.
         """
         with tempfile.TemporaryDirectory() as repo:
-            on = run('cmds', env={**self.ENV, 'P3_CAMERA_POUCHES': '1'}, repo=repo)
-            off = run('cmds', env=self.ENV, repo=repo)
+            on = run('cmds', env=self.ENV, repo=repo)
+            off = run('cmds', env={**self.ENV, 'P3_CAMERA_POUCHES': '0'}, repo=repo)
             qr = f'{repo}/sim/outputs/qr'
         self.assertEqual(0, on.returncode, on.stdout + on.stderr)
         lines = self.lines(on)
@@ -613,15 +613,35 @@ class HospitalProfileTests(unittest.TestCase):
         self.assertIn('make_qr_textures.py', self.lines(off)['stage'])
         self.assertNotIn('use_pouch_detector', self.lines(off)['stack'])
 
+    def test_hospital_reads_the_bed_and_station_tags_with_the_camera_too(self):
+        """재범 9/29: 병상 QR 을 찍고 → 약 QR 을 찍어 매칭 → 내려놓기. 인식표도 손 카메라 QR 이다(참값 인식표 없음)."""
+        stack = self.lines(run('cmds', env={**self.ENV, 'P3_SIM_SENSORS': '1'}))['stack']
+        self.assertIn('scan_tag_source:=camera', stack)
+        self.assertNotIn('sim_tag_reads:=true', stack)
+        self.assertNotIn('scan_tag_source:=sim', stack)
+        self.assertIn('sim_cabinet:=true', stack)                 # 보관함 참값은 평가용이라 그대로
+        # 인식표만 참값으로 되돌릴 수 있다(명시적으로 줄 때만).
+        old = self.lines(run('cmds', env={**self.ENV, 'P3_SIM_SENSORS': '1', 'P3_CAMERA_TAGS': '0'}))['stack']
+        self.assertIn('scan_tag_source:=sim', old)
+        self.assertIn('pouch_source:=camera', old)
+
+    def test_the_hospital_camera_arm_params_have_a_tag_reading_distance(self):
+        """인식표 카메라는 판독 거리가 있어야 한다(arm_node tag_standoff_m 0 이면 ScanTag 가 곧바로 실패)."""
+        params = SCRIPT.parents[1] / 'src' / 'rokey_p3_manipulation' / 'config' / 'ur5_arm.amr-combined.camera.yaml'
+        self.assertRegex(params.read_text(encoding='utf-8'), r'(?m)^ +tag_standoff_m: 0\.\d+')
+        self.assertIn('tag_standoff_m', SCRIPT.read_text(encoding='utf-8'))
+
     def test_hospital_arm_params_follow_the_pouch_source(self):
         """병원은 그리퍼+D455 가 늘 붙는다. 팔 params 를 안 주면 저장소 파일을 쓰되, 봉투를 카메라로 찾을 때만
         camera 판이고 참값 센서(기본, v0)면 gripper 판(흡착점 같고 pouch_source 만 sim)이다 — 마클1 회차2 검출 0건."""
         env = {key: value for key, value in self.ENV.items() if key != 'P3_UR5_ARM_PARAMS'}
         shown = run('env', env=env).stdout
-        self.assertIn('config/ur5_arm.amr-combined.gripper.yaml', shown)
-        self.assertIn('P3_CAMERA_POUCHES    0', shown)          # v0: 참값 센서 집기가 기본
-        shown = run('env', env={**env, 'P3_CAMERA_POUCHES': '1'}).stdout
         self.assertIn('config/ur5_arm.amr-combined.camera.yaml', shown)
+        self.assertIn('P3_CAMERA_POUCHES    1', shown)          # 재범 9/29: 병원은 QR 을 반드시 찍는다
+        self.assertIn('P3_CAMERA_TAGS       1', shown)
+        shown = run('env', env={**env, 'P3_CAMERA_POUCHES': '0'}).stdout
+        self.assertIn('config/ur5_arm.amr-combined.gripper.yaml', shown)
+        self.assertIn('P3_CAMERA_TAGS       0', shown)
 
     def test_commands_for_the_hospital_run(self):
         with tempfile.TemporaryDirectory() as repo:
@@ -645,7 +665,7 @@ class HospitalProfileTests(unittest.TestCase):
         self.assertNotIn('motion_backend:=waypoints', lines['nav'])
         for part in ('pharmacy_only:=false', 'use_stub_fleet:=false', 'use_stub_arm:=false', 'pick_notice:=false',
                      'use_ur5_arm:=true', 'ur5_arm_params_file:=/cfg/ur5_arm.yaml', 'deck_slots:=3',
-                     'sim_pouches:=true', 'pouch_source:=sim', 'sim_cabinet:=true', 'belt_timeout_s:=60',
+                     'pouch_source:=camera', 'scan_tag_source:=camera', 'sim_cabinet:=true', 'belt_timeout_s:=60',
                      f'order_pool_file:={pool}', f'zones_file:={zones}'):
             self.assertIn(part, lines['stack'])
         self.assertIn(f'--zones-file {zones}', lines['web'])

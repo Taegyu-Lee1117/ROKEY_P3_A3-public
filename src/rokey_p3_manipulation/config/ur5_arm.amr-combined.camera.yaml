@@ -26,6 +26,7 @@
     tcp_offset_m: [0.0, 0.0, 0.1555]           # 다른 줄
     deck_view_standoff_m: 0.30                 # 다른 줄
     refine_view_standoff_m: 0.20               # 다른 줄
+    tag_standoff_m: 0.25                       # 다른 줄 — 인식표 카메라 판독 거리(재범 9/29, 제안값·L3 미확인)
     detection_max_age_s: 0.2
     deck_slot_frame_base: 1
     pouch_height_m: 0.01
