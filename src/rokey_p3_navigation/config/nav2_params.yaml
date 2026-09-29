@@ -94,7 +94,7 @@ controller_server:
       plugin: "dwb_core::DWBLocalPlanner"
       # 전방향 베이스라 vy 도 뽑는다. 가속도는 test_amr 구성과 같다.
       # 최고 속도 0.5 → 1.0 (9/23). 가까운 곳은 `speed_governor` 가 되돌린다 — 그 노드는 **절대 속도**
-      # (`slow_speed_mps` 0.5)로 값을 받아 여기 최고 속도에서 몇 %인지 스스로 센다. 최고 속도를 올려도
+      # (`slow_speed_mps` 0.7, 9/29)로 값을 받아 여기 최고 속도에서 몇 %인지 스스로 센다. 최고 속도를 올려도
       # 근접 속도가 따라 올라가지 않는다. 두 곳이 어긋나지 않게 시험이 묶어 둔다.
       # 9/23 낮에 단순 두 배(#526)는 고정물 touch 로 되돌렸다(#547) — 근접 감속이 있어야 올린다.
       min_vel_x: -1.0
@@ -136,7 +136,7 @@ speed_governor:
   ros__parameters:
     use_sim_time: true
     max_speed_mps: 1.0
-    slow_speed_mps: 0.5
+    slow_speed_mps: 0.7                  # 재범 9/29: 0.5 → 0.7 (speed_governor.SLOW_SPEED_MPS 와 같게, L3 미확인)
 
 local_costmap:
   local_costmap:
