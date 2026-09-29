@@ -1,6 +1,6 @@
 # 빈월드·병원 씬 통합 제안 검토
 
-- 상태: **unreviewed — 정적 검토, 사람 승인·L3 판정 아님**. 작성: 아스트라6, 2026-09-19.
+- 상태: **unreviewed — 정적 검토, 사람 승인·L3 판정 아님**. 2026-09-19.
 - 기준: main `52be136ec1042b0a7ef469ae486d5999f71fe065`; 사용자 제공 Gemini 통합 지시문.
 - 추가 대조: #233 HEAD `b9ba0d65e074d8ddd967a2eff96fbd2ea21238cf`, #236 HEAD `22745d11dfa2a17315eb77445e1b5779ec67ad28`.
 - 후속 산출물: [4단계 통합 계획·추출기·공용 스키마 설계](../planning/mock-hospital-world-integration-plan.md).

@@ -3,7 +3,6 @@
 | 항목 | 내용 |
 | --- | --- |
 | 무엇 | 빈월드 조합에서 **주행 구간이 멈출 수 있는 자리**를 전부 적는다. 인증 구간에서 나온 "이 조합에서 답할 주체가 없다"와 같은 구멍이 주행에도 있는지 본다 |
-| 작성 | Claude Code / 주행·도킹 / 주행(Opus-Mac)-P3A3/0919 |
 | 기준 | `main` + PR #400(K3a)·#407(K3b). 계약 v1 2.2·3·5·6·7절 |
 | 조합 | `use_stub_fleet:=false` + `navigation.launch.py motion_backend:=waypoints zones_file:=… routes_file:=…` + 스테이지 `--amr`. **Nav2·AMCL 없음** |
 | 상태 | **읽기만 했다.** 이 조합을 돌린 적이 없다(Isaac L3 미실행). 아래는 코드에서 읽은 사실과 그것에서 나온 예상이다 |

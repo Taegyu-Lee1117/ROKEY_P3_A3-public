@@ -6,8 +6,8 @@
 
 | 별칭 | 누구 | GitHub | 유선 IP | 유선 슬롯 | 하는 일 |
 | --- | --- | --- | --- | --- | --- |
-| `master01` (마스터 1) | 공용 | 없음 | `10.10.0.1` | 포트 1 상시 | Isaac Sim 씬·물리·센서, `/clock` |
-| `master02` (마스터 2) | 공용 | 없음 | `10.10.0.2` | 포트 2 상시 | YOLO 추론, 오케스트레이터, 메트릭 |
+| `master01` (마스터 1, `IsaacSim14`) | 공용 | 없음 | `10.10.0.1` | 포트 1 상시 | Isaac Sim 과 스택 전부(한 대 기본) |
+| `master02` (마스터 2, `IsaacSim07`) | 공용 | 없음 | `10.10.0.2` | 포트 2 상시 | Isaac Sim 과 스택 전부(한 대 기본) |
 | `dev01` | 임재범 | [@jaebeom](https://github.com/jaebeom) | `10.10.0.11` | 포트 3·4 교대 | 개발 |
 | `dev02` | 전제환 | [@JeonJehwan](https://github.com/JeonJehwan) | `10.10.0.12` | 포트 3·4 교대 | 개발 |
 | `dev03` | 이태규 | [@Taegyu-Lee1117](https://github.com/Taegyu-Lee1117) | `10.10.0.13` | 포트 3·4 교대 | 개발 |
@@ -18,8 +18,7 @@
 - 스위치: TP-Link TL-SG105S-M2 (5포트, 2.5G). 케이블 4개. 마스터가 2개를 상시 점유하므로 **개인 노트북은 동시에 2대**.
 - Tailscale: 6대 모두 연결. 주소는 `100.x.x.x` 로 자동 배정되며 유선 IP 와 무관하다. `tailscale status` 로 확인.
 - 별칭(`master01`, `dev01`)은 실행 기록(`evidence/runs/`)에서 장비를 가리키는 ID 다. 사람 이름 대신 쓴다.
-- GitHub handle 은 PR 리뷰 요청과 이슈 배정에 쓴다. `inbox/personal/` 의 디렉토리 이름은 이 handle 을
-  소문자로 쓴 것이다([이름 규칙](../process/naming.md)이 디렉토리를 소문자로 정한다).
+- GitHub handle 은 PR 리뷰 요청과 이슈 배정에 쓴다.
 - 전화번호와 개인 이메일은 저장소에 두지 않는다. 팀 Notion 페이지에 있다.
 
 ## 주소는 케이블이 아니라 PC 에 붙는다
@@ -30,18 +29,34 @@
 9/14 까지는 개인 노트북이 `.3`(이태규/박세준), `.4`(임재범/전제환)를 둘씩 나눠 썼다.
 **아직 `.3`/`.4` 로 설정된 PC 는 위 표의 자기 주소로 바꾼다.** 절차는 [유선망 문서 1번](ros2-wired-network.md#1-고정-ip-설정).
 
+## 마스터 두 대 요약 (2026-09-30)
+
+값마다 근거가 따로 있다. 근거가 없는 칸은 "미확인"이다.
+
+| 항목 | `master01` | `master02` | 근거 |
+| --- | --- | --- | --- |
+| 호스트 이름 | `IsaacSim14` | `IsaacSim07` | 아래 사양 표 |
+| GPU | RTX 5080 Laptop, 16303 MiB | RTX 5080 Laptop, 16303 MiB | 아래 사양 표 |
+| GPU 전력 상한 | 80 W | 80 W | 다음 줄 |
+| 전력 상한 관측 | 9/27 13:43 KST 댓글은 Current Power Limit 15 W(Default 80 W)를 적었다. 1분 뒤 댓글의 조회는 80 W 였다. 왜 15 W 였는지, 언제 돌아왔는지는 모른다 | `nvidia-smi -pl 175` 는 노트북 GPU 라 지원되지 않는다 | master01: [#240 5852701923](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5852701923)·[5852708824](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5852708824). master02: [병원 전 구간 성능](../analysis/hospital-perf-0923.md) |
+| Isaac Sim | 5.1.0(`5.1.0-rc.19+release.26219`) | 5.1.0(`5.1.0-rc.19+release.26219`) | 아래 사양 표 |
+| 하는 일 | stage·arm·nav·stack·web 을 한 대에서 띄운다 | stage·arm·nav·stack·web 을 한 대에서 띄운다 | [ADR 0005](../adr/0005-deployment-single-master-default.md)(proposed), `tools/demo_v2.sh` |
+| 관측 세션 | 마클1. 9/25 에는 Codex master observer 도 있었다 | 마클2. 9/25 에는 Codex master observer 도 있었다 | [#240 5833150211](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5833150211)·[5833230900](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5833230900) |
+| `ROS_DOMAIN_ID` | 회차마다 `P3_DOMAIN` 으로 준다 | 회차마다 `P3_DOMAIN` 으로 준다 | [도메인 규칙](ros2-wired-network.md#도메인-규칙) |
+| OS·드라이버 재확인 | 9/20 뒤 미확인 | 9/17 뒤 미확인 | 아래 사양 표의 확인일 |
+
 ## 첫날에 채울 것
 
-각 PC 에서 아래를 실행해 결과를 이 표 아래에 붙인다. 실측 전까지 사양 칸은 비워 둔다.
+각 PC 에서 아래를 실행해 결과를 이 표 아래에 붙인다. 실측하지 않은 칸은 "미확인"으로 둔다.
 
 | 별칭 | OS / 커널 | CPU / RAM | GPU / VRAM / 드라이버 | Isaac | ROS·RMW | 확인일 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `master01` (`IsaacSim14`) | Ubuntu 24.04.4 / 6.14.0-27-generic | 24 코어 / 62G | RTX 5080 Laptop / 16303 MiB / 580.173.02 | 5.1.0-rc.19+release.26219.9c81211b | Jazzy(`/opt/ros/jazzy`) / `rmw_fastrtps_cpp` | 2026-09-20 (맥마클) |
 | `master02` (`IsaacSim07`) | Ubuntu 24.04.4 / 6.14.0-27 | 24 코어 / 62G / NVMe 937G | RTX 5080 Laptop / 16303 MiB / 580.173.02 | 5.1.0-rc.19+release.26219 (홈 디렉토리 `isaacsim/VERSION`) | Jazzy / `rmw_fastrtps_cpp` | 2026-09-17 (마클2) |
 | `dev01` (`romanty-LOQ-15AHP10`, Lenovo LOQ 15AHP10) | Ubuntu 26.04.1 LTS / 커널 미확인 | AMD Ryzen 7 250 / 16 GiB / 512 GB | Radeon 780M 내장 (NVIDIA 없음) | 해당 없음 | 미확인 — **26.04 라 Jazzy 설치 가능 여부 확인 필요** | 2026-09-15 |
-| `dev02` | | | | | | |
-| `dev03` | | | | | | |
-| `dev04` | | | | | | |
+| `dev02` | 미확인 | 미확인 | 미확인 | 미확인 | 미확인 | 미확인 |
+| `dev03` | 미확인 | 미확인 | 미확인 | 미확인 | 미확인 | 미확인 |
+| `dev04` | 미확인 | 미확인 | 미확인 | 미확인 | 미확인 | 미확인 |
 
 ```bash
 hostnamectl; uname -r
@@ -56,6 +71,8 @@ GPU 가 없는 노트북은 `nvidia-smi` 가 실패하는 게 정상이다. 그�
 `dev01` 은 설정 → 정보 화면 기준이며 커널·ROS 는 위 명령으로 다시 채운다.
 마스터는 Ubuntu 24.04 인데 노트북이 26.04 면 ROS 2 Jazzy 공식 패키지(24.04 용)가 안 잡힐 수 있다. `ls /opt/ros` 로 확인하고 없으면 24.04 Docker 또는 듀얼부팅을 검토한다.
 로그인 이메일, 키, 토큰은 표에 넣지 않는다.
+
+아래 절들은 그날의 관측 기록이다. 지금 값과 다를 수 있다. 지금 요약은 [마스터 두 대 요약](#마스터-두-대-요약-2026-09-30)이다.
 
 ## 마스터 9/17 실측
 
@@ -103,8 +120,8 @@ GPU 가 없는 노트북은 `nvidia-smi` 가 실패하는 게 정상이다. 그�
 | GPU / VRAM / 드라이버 | RTX 5080 Laptop / 16303 MiB / 580.173.02 |
 | Isaac | 5.1.0-rc.19+release.26219.9c81211b |
 | ROS 2 | Jazzy, `/opt/ros/jazzy` |
-| tmux | **없음**(9/20 02시). 설치는 재범 결정 대기 |
-| `tools/demo_v2.sh up` | tmux 가 없어 지금은 이 스크립트로 띄우지 못한다 |
+| tmux | **없음**(9/20 02시). 설치는 재범 결정 대기. 뒤 관측: 같은 날 03:11 에 `demo_v2 up` 이 돌았다([#240 5744270086](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744270086)). 설치 원문은 #240 에서 찾지 못했다 |
+| `tools/demo_v2.sh up` | 9/20 02시에는 tmux 가 없어 이 스크립트로 띄우지 못했다. 03:11 부터 띄웠다(위 줄) |
 | release 워크트리 | 08:53 에 셋이다: `419b20b`, `2c68b73`, `13a2dfd` |
 | 9/20 02시 워크트리 | 없었다. 그날 처음 만들었다([배포 runbook](../runbooks/deployment.md)) |
 | 유선 밖 인터페이스 | `wlp128s20f3` `172.18.0.61/24`, `tailscale0` `100.77.227.62`. Tailscale 1.102.4 |
@@ -145,7 +162,7 @@ untracked 목록(08:53): `sim/Collected_hospital_custome/`, `sim/standalone/hosp
 
 **이미 찾아본 곳**: `/etc/crontab`·`/etc/cron.d/*`·사용자 crontab·systemd timer 에는 **없다**. `/var/spool/cron/crontabs/` 는 권한이 없어 못 읽는다. 그래서 확인은 `journalctl | grep "CMD (/usr/sbin/rtcwake"` 로 한다.
 
-끄는 것은 재범 몫이다(sudo). 9/20 21:30 시점 아직 안 꺼졌다.
+끄는 것은 재범 몫이다(sudo). 9/20 21:30 시점 아직 안 꺼졌다. 그 뒤 상태는 미확인이다.
 
 **자동 로그인 — 켜져 있고 값이 `master01` 과 다르다.** `/etc/gdm3/custom.conf` 의 **`[daemon]` 절 6·7행**에 있다(sha256 `8e1ebbe7…5bda`, 600 B, 10:23:42).
 
@@ -162,7 +179,7 @@ untracked 목록(08:53): `sim/Collected_hospital_custome/`, `sim/standalone/hosp
 
 **워크트리·산출물.** 실행은 개발 클론이 아니라 `$HOME/Dev/cobot3_ws/release/<날짜>-<sha>/` 에서 한다(9/20 에 `20260920-644ec0a`·`20260920-eba5351`·`20260920-1585a91` 셋). 회차 산출물은 `$HOME/markle_tmp/m2-*/`, sha256 인벤토리는 `$HOME/markle_tmp/inventory-20260920.txt` 다. **`$HOME/test_amr/` 는 다른 사람의 Nav2 작업이고 저장소 밖이다(9/20 기준 미커밋). 건드리지 않는다.**
 
-**도메인.** `master01`=117 / `master02`=118 은 **재범 결정 33**이다(9/20. [도메인 규칙](ros2-wired-network.md#도메인-규칙)).
+**도메인.** `master01`=117 / `master02`=118 은 **재범 결정 33**이다(9/20. [도메인 규칙](ros2-wired-network.md#도메인-규칙)). 9/21 이후 쓰인 값도 그 절에 있다.
 
 기동 전 `ROS_DOMAIN_ID=118 ros2 topic info /clock` 의 발행자가 0 이어야 한다. Isaac 없이 남은 ROS 노드는 `/clock` 으로 못 잡으니 **`ros2 node list` 로 118 의 남의 노드도 본다.**
 

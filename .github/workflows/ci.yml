@@ -51,7 +51,7 @@ jobs:
           fi
           changed=$(git diff --name-only "$BASE" "$HEAD")
           echo "$changed"
-          # colcon 이 보지 않는 경로(문서·inbox·sim·web·tests·이슈·PR 틀·CODEOWNERS)만 바뀌면 빌드 대상이 없다.
+          # colcon 이 보지 않는 경로(문서·sim·web·tests·이슈·PR 틀·CODEOWNERS)만 바뀌면 빌드 대상이 없다.
           # 판정 규칙과 근거는 tools/ci_changed_paths.py, 단위 테스트는 tests/test_ci_changed_paths.py.
           echo "$changed" | python3 tools/ci_changed_paths.py | tee -a "$GITHUB_OUTPUT"
 

@@ -1,6 +1,6 @@
 # K5 인증·전달 v0 — 팔이 필요로 하는 인터페이스
 
-- 작성: Claude Code / 비전·팔 / 비전(Opus-Mac)-P3A3/0919. 2026-09-21.
+- 2026-09-21.
 - 상태: **제안. 결정 44 = A 확정(재범 9/24), 코드 반영 전.** 구현 완료·승인 표시가 아니다. **Isaac L3 미실행.**
 - 인증 v0 = **참값 인증**(`scan_tag_source: sim`, `ScanTag`·`CabinetObservation`). 카메라 인증은 v1 옵션이다(재범 결정 9/24, #576). 결정 44(집을 칸 전달, 3절)와는 다른 결정이다.
 - 기준: main `5584114`, [배송 계약 v1](delivery-contract-v1.md). 코드는 [PR #414](https://github.com/jaebeom/ROKEY_P3_A3/pull/414)(Draft).

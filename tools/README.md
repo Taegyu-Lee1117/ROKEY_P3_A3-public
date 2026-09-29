@@ -72,7 +72,7 @@ git diff --name-only "$BASE" "$HEAD" | python3 tools/ci_changed_paths.py
   - 전에는 `github.event.pull_request.base.sha` 와 비교했다. 그 값은 PR 을 열거나 push 한 시점의 main 이라, 그 뒤 main 이 움직이면 main 쪽 변경이 섞였다.
     예: #128(sim/ 7개만 바꿈)이 colcon 을 탔다. #118 뒤 PR run 가운데 이 구멍으로 헛돈 것이 적어도 2 PR·8 run·37.8 분이었다.
 - 판정
-  - 바뀐 파일이 전부 colcon 이 읽지 않는 경로(어디든 `*.md`, `docs/`, `inbox/`, `sim/`, `web/`, `tests/`, 이슈·PR 틀, `CODEOWNERS`)면 `ros=false` 다.
+  - 바뀐 파일이 전부 colcon 이 읽지 않는 경로(어디든 `*.md`, `docs/`, `sim/`, `web/`, `tests/`, 이슈·PR 틀, `CODEOWNERS`)면 `ros=false` 다.
   - `sim/` 또는 `.github/workflows/harness.yml`이 있으면 `sim=true`와 `usd=true`. 문서·src·web만이면 둘 다 false.
   - 문서·실습 사진만이면 `unit=false`·`lint=false`. `check_repository.py`는 그대로 돈다.
   - `tools/`·`experiments/`·`schemas/`는 Ready에서 colcon을 태운다. Draft의 colcon과 usd-core 설치는 워크플로가 생략한다. 경로 판정 값은 그대로다.

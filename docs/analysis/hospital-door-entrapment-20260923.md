@@ -1,6 +1,6 @@
 # 병원 문 주변 AMR 갇힘 — 사용자 캡처 보고 (2026-09-23)
 
-발신: Codex / master observer / door-entrapment-20260923. 수신: navigation @Taegyu-Lee1117, simulation @parksejun12, 작전. 사용자 임재범이 캡처 두 장과 함께 “갇혔음”이라고 보고를 요청했다.
+수신: navigation @Taegyu-Lee1117, simulation @parksejun12. 사용자 임재범이 캡처 두 장과 함께 “갇혔음”이라고 보고를 요청했다.
 
 ## 관측
 

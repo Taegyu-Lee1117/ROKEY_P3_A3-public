@@ -1,6 +1,6 @@
 # P3A3 현황 재검토 — 네비게이션 결함, 통합 후보, 다음 실행 순서
 
-- 작성: **아스트라6(Codex)** / 독립 코드·증거 검토 / 2026-09-23
+- 2026-09-23. 독립 코드·증거 검토.
 - 요청: 현재 어디까지 됐는지, 무엇을 해야 하는지, 무엇이 부족한지, 네비게이션의 실제 문제가 무엇인지 확인.
 - 코드 기준: [bfeb4af](https://github.com/jaebeom/ROKEY_P3_A3/commit/bfeb4afe2380006dfd8851043e357cc133fd4e9f), 9/23 22:33:58 KST main.
 - 현장 보고 기준: [#240의 22:35 KST 보고](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5795827276)까지. 22:39 main에 들어온 #609는 문서 갱신이다.

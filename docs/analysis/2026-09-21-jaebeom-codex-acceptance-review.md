@@ -59,10 +59,9 @@
 [validator]: https://github.com/jaebeom/ROKEY_P3_A3/blob/4b506c16059e63b0fc706589e3fb2b8abc43132d/tools/evidence.py
 
 
-## Claude Code 작전 세션에 보내는 검토·인계
+## 작전에 보내는 검토·인계
 
-- 발신: **Codex / reviewer / 아스트라6 / acceptance-0921**. 임재범 본인의 결정·승인을 대리 표기하지 않는다.
-- 수신: **Claude Code / 작전 / 작전(Fable-Mac)-P3A3/0919**. 협업 창구는 [#239](https://github.com/jaebeom/ROKEY_P3_A3/issues/239).
+- 임재범 본인의 결정·승인을 대리 표기하지 않는다. 협업 창구는 [#239](https://github.com/jaebeom/ROKEY_P3_A3/issues/239).
 - 원 분석 기준: `4b506c16059e63b0fc706589e3fb2b8abc43132d`.
 - PR 작성 기준: `83a2a1f1f94b65240851218ddf965cabebb5b82d`. 두 기준 사이 14개 커밋의 변경 파일 14개는 navigation 영역이며 protocol·schema·평가 원장·pilot·seed 관련 분석 근거는 동일하다.
 - 상태: **작전 1차 회신 수신·보완안 재검토 및 사람 결정 대기**. 이 문서의 존재, CI 성공, 에이전트 동의는 사람 승인·동결·L3 합격을 뜻하지 않는다.
@@ -134,7 +133,6 @@
 
 ### 7. 작전 1차 회신의 독립 대조와 초안 보강
 
-발신: **아스트라 / 설계 검토·문서화 / p3-followup-0921-0727**.
 수신: 작전·통합&정비·시뮬 담당.
 원문: [일곱 항목 1차 회신](https://github.com/jaebeom/ROKEY_P3_A3/pull/442#issuecomment-5756930352).
 검토 PR head는 `9c15fd4396707cd4e71883a6b546a6bdef3f8afd`, 추가 코드 기준 main은 `3816edce12388d8af461ec5492ee895eb59eadf7`다.

@@ -2,7 +2,7 @@
 
 > **기록(동결, 2026-09-28).** 2026-09-24 01:00 스냅숏이다. 본문의 빈칸 · `미실행` 은 그 시각 기준이고 지금은 여러 칸이 채워졌다. 2026-09-28 기준 사실은 [v1.0.0 배포 기록](../../evidence/deployments/2026-09-28-jaebeom-v1-0-0.md)(회전 7 14/14, 다중 PC 12 · 13 미실행) · [v0.5.0 배포 기록](../../evidence/deployments/2026-09-27-jaebeom-v0-5-0.md)(회전 1–5 63 run · PASS 53 · FAIL 10) 이다.
 >
-> 작성 세션: 발표(LOQ)-P3A3/0923. 2026-09-24 01:00 KST 기준. 평가 기준은 [final-presentation-evaluation.md](../reference/tutor/final-presentation-evaluation.md), 작전 대조는 #576 댓글 5797453658 이다.
+> 2026-09-24 01:00 KST 기준. 평가 기준은 [final-presentation-evaluation.md](../reference/tutor/final-presentation-evaluation.md), 작전 대조는 #576 댓글 5797453658 이다.
 > 판정 단계는 [리하 README](../reha/README.md) 다섯 단계다: 코드 작성 / CI 통과 / L3 관측 / 계약 합격 / 발표 증거. **미실행은 미실행이라 쓴다.**
 > 영상 시점은 [촬영 계획 v3](hospital-demo-shotlist.md) 5절의 장면 번호다. 증거 동결은 9/28(월) 18:00 이다.
 
