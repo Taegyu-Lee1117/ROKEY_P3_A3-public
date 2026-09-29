@@ -1033,3 +1033,14 @@ def test_dispatch_failure_never_starts_pick_for_early_pouch():
     commands = m.result(fsm.DISPENSE, fsm.ACCEPTED, token=token)
     commands += m.state_update(fsm.BELT, belt(True, True, ORDER), True)
     assert not any(isinstance(c, fsm.SendGoal) and c.action == fsm.PICK_POUCH for c in commands)
+
+
+@pytest.mark.parametrize('tag,valid', [('1001', True), ('pt-1001', True),
+                                      ('1002', False), ('st-1001', False), ('', False)])
+def test_camera_patient_id_contract_and_legacy_sim_id(tag, valid):
+    m = make()
+    m.request(request())
+    m._goto(fsm.AUTHENTICATING)
+    commands = m.result(fsm.SCAN_TAG, fsm.OK, {'tag_id': tag})
+    assert (fsm.EVENT_AUTH_OK in events(commands)) is valid
+    assert (fsm.EVENT_AUTH_FAIL in events(commands)) is not valid

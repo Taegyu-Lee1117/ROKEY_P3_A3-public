@@ -1195,7 +1195,11 @@ class TripFsm:
         stop = self._current_stop()
         if outcome == OK:
             tag_id = detail.get('tag_id') or self._last_tag
-            if stop is not None and tag_id == stop.tag_id:
+            # 카메라 TagRead/ScanTag 는 계약대로 pt-/st- 를 뺀 ID 를 낸다.
+            # 기존 sim 센서의 QR 전체 문자열도 같은 정거장의 ID 일 때만 받는다.
+            expected = stop.tag_id if stop is not None else ''
+            bare = expected[3:] if expected.startswith(('pt-', 'st-')) else expected
+            if stop is not None and tag_id and tag_id in (expected, bare):
                 self._scan_attempts = 0
                 self._goto(DELIVERING)
                 return [Emit(EVENT_AUTH_OK, self._trip.request_id)]
