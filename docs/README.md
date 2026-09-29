@@ -1,6 +1,6 @@
 # 문서
 
-프로젝트 소개와 팀 구성은 [루트 README](../README.md)에 있다. 정리 전 자료는 [`inbox/`](../inbox/README.md).
+프로젝트 소개와 팀 구성은 [루트 README](../README.md)에 있다.
 
 ## 처음 읽는 순서
 
@@ -16,13 +16,13 @@
 | --- | --- |
 | 셋업 | [셋업 설명](setup/README.md), [장비 목록](setup/host-inventory.md), [유선망 절차](setup/ros2-wired-network.md), [Tailscale](setup/tailscale.md), [워크스페이스](process/workspace-layout.md) |
 | 기획 | [시나리오](planning/scenario.md), [제안·P0 M0609 레일·팔 최적화와 안정성 개선 계획](planning/m0609-rail-arm-optimization-plan.md), [기획서](planning/p3-project-plan.md), [기획 검토 의견](planning/plan-review.md), [일정](planning/schedule.md), [첫날](planning/first-day-checks.md), [조제실 장면 변경 계획](planning/pharmacy-scene-v2-plan.md), [비전 데이터·이상 탐지 계획](planning/vision-data-and-anomaly-plan.md), [P7 마스터 PC 운영: 안정형 A / 고도화형 B](planning/two-master-final-stage-plan.md), [UR5 약포지 피킹·병원 배송 구현 계획](planning/ur5-hospital-delivery-implementation-plan.md), [기능 통합·리소스 최적화 2단계 계획](planning/integration-resource-two-phase-plan.md), [빈월드·병원 씬 통합 상세](planning/mock-hospital-world-integration-plan.md), [컨베이어 감지·정지·피킹 CPS 계획](planning/conveyor-cps-integration-plan.md), [P3-STAT 응급 물품 항공 배송 계획 — S0/S1 우선·후속 확장](planning/p3-stat-implementation-plan.md) |
-| 작업 방식 | [무엇이 어디에](process/README.md), [Git 시작 가이드](process/git-start-guide.md), [개발 프로세스](process/development-process.md), [에이전트 역할](process/agent-workflow.md), [이름 규칙](process/naming.md), [저장소 구조](process/repository-layout.md), [inbox](process/inbox.md) |
+| 작업 방식 | [무엇이 어디에](process/README.md), [Git 시작 가이드](process/git-start-guide.md), [개발 프로세스](process/development-process.md), [에이전트 역할](process/agent-workflow.md), [이름 규칙](process/naming.md), [저장소 구조](process/repository-layout.md) |
 | 설계 계약 | [architecture](architecture/README.md) — 토픽·프레임·시간·실패 동작. [배송 한 바퀴 v1](architecture/delivery-contract-v1.md) |
 | 측정 | [지표 정책](policy/metrics.md), [실험 protocol](../experiments/README.md), [실행 기록](../evidence/README.md) |
 | 운영 | [마스터 배포·롤백](runbooks/deployment.md), [병원 월드 데모(초안)](runbooks/hospital-demo.md), [master02 M0609 보충 장면(고정 받침)](runbooks/master02-m0609-refill-stage.md), [master02 스텁 없는 조제실](runbooks/master02-pharmacy-stack.md), [실습 기록](practice/README.md), [조제기·병원 정합 진단](analysis/2026-09-22-dispenser-hospital-alignment.md) |
 | 결정 | [ADR](adr/README.md) — 되돌리기 어려운 결정, [RFC](rfc/README.md) — 결정 전 제안, [분석](analysis/README.md)([노드 구성](analysis/node-topology-v1.md), [통신 경로·상태 소유권](analysis/communication-state-inventory-v1.md), [A1-A4 기술 검토](analysis/2026-09-18-jaebeom-a1-a4-codex-review.md)) |
 | 참고 | [강사 평가 기준](reference/tutor/evaluation.md), [외부 자료](reference/README.md), [구조 조사 근거](process/foundation-research.md), [GitHub 설정](process/github-governance.md) |
-| 작성 틀 | [계약](templates/contract.md), [진단](templates/diagnostic.md), [증거 검토](templates/evidence-review.md), [배포 기록](templates/deployment.md), [inbox 메모](templates/inbox-note.md) |
+| 작성 틀 | [계약](templates/contract.md), [진단](templates/diagnostic.md), [증거 검토](templates/evidence-review.md), [배포 기록](templates/deployment.md) |
 
 ## 용어
 

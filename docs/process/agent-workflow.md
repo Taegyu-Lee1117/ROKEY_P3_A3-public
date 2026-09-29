@@ -16,11 +16,13 @@ P2 에서 마스터 PC 에 붙은 Claude Code 가 로봇 데이터를 직접 보
 
 | 역할 | 입력 → 출력 | 경계 |
 | --- | --- | --- |
-| **master observer** (마스터 PC Claude Code) | 지정 커밋 + runbook → 로그·수치·진단 packet | 제품 코드·설정·합격선 수정 금지 |
-| **cloud developer** (클라우드 세션) | 이슈·계약·진단 packet → 원인 가설·수정 PR | 현장 수치를 지어내지 않음. 자기 PR 을 승인된 것으로 표시하지 않음 |
-| **reviewer** (작성자 외 팀원 1명) | 원본·재현·PR → 검토 | 숫자만 보고 원인을 확정하지 않음 |
+| **master observer** (마스터 PC Claude Code) | 지정 커밋 + runbook → 로그·수치·진단 packet | `src/`·`sim/`·`config/`·합격선 수정, hotfix, 의존성 업그레이드를 하지 않음 |
+| **cloud developer** (클라우드 세션) | 이슈·계약·진단 packet → 원인 가설·수정 PR | 현장 수치를 지어내지 않음. 자기 PR 을 사람 승인으로 표시하지 않음 |
+| **reviewer** (작성자 외 팀원, 또는 [봇 머지 조건](github-governance.md#봇-머지-조건)을 채운 봇) | 원본·재현·PR → 검토 | 숫자만 보고 원인을 확정하지 않음. 에이전트 자기 평가를 승인으로 기록하지 않음. 보호 경로를 사람 승인 없이 병합하지 않음 |
 
+역할 표의 원문은 [AGENTS.md](../../AGENTS.md)다. 둘이 다르면 AGENTS.md 를 따른다.
 담당자는 이슈에서 배정한다. 장비와 사람의 대응은 [장비 목록](../setup/host-inventory.md).
+9/25 에는 Codex 도 master observer 로 일했다([#240 5833150211](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5833150211)).
 
 ## 에이전트 간 소통
 
@@ -115,7 +117,7 @@ P2 에서 마스터 PC 에 붙은 Claude Code 가 로봇 데이터를 직접 보
 ## 새 세션에 줄 컨텍스트
 
 AGENTS.md, 해당 이슈, 관련 계약·ADR. 관측은 run ID 로 골라서 준다.
-`inbox/`·RFC·분석 가설은 요청한 범위만. 세션 요약은 출처 링크를 대신하지 않는다.
+RFC·분석 가설은 요청한 범위만. 세션 요약은 출처 링크를 대신하지 않는다.
 
 ## 이 규칙이 강제하는 것과 못 하는 것
 
@@ -126,11 +128,13 @@ AGENTS.md/CLAUDE.md는 행동 규약이다. CI는 형식과 기록 변경 여부
 Claude Code 의 파일 Read/Edit 권한 설정은 Bash 하위 프로세스까지 막는 OS 경계가 아니다.
 ([권한 문서](https://code.claude.com/docs/en/permissions), [메모리 import](https://code.claude.com/docs/en/memory))
 이 설정은 아직 적용하지 않았다. 첫 배포 전에 마스터 담당자가 한다.
+2026-09-30 기준 적용 여부는 미확인이다. `docs/`·`evidence/` 와 #240 댓글에서 "observer 계정"·"자격증명" 을 찾았고 적용 기록은 없었다.
 
 ## 9/17 부터의 세션 운영
 
 9/17 부터는 `dev01` 한 대에 역할별 Claude Code 세션을 여럿 띄우고, 마스터 두 대에는 관측 세션을 하나씩 둔다.
 위 "마스터는 관측, 코드는 PR" 원칙은 그대로다.
+아래 세션 표는 9/17 편성이다. 9/23 이후 쓰인 세션 이름은 [9/23 이후 세션](#923-이후-세션-관측)에 있다.
 
 | 세션 | 하는 일 |
 | --- | --- |
@@ -146,6 +150,7 @@ Claude Code 의 파일 Read/Edit 권한 설정은 Bash 하위 프로세스까지
 - 세션마다 손대는 경로는 재범이 정한다. 작전 세션은 그 범위를 넓히지 못한다. 범위 밖이 필요하면 재범에게 묻는다.
 - PR 은 작전 세션이 Draft 로 연다. 머지는 사람이 하거나, [봇 머지 조건](github-governance.md#봇-머지-조건)을 채운 봇이 한다. 세션은 머지하지 않는다.
 - PR 본문의 "머지 보류" 문구는 봇 머지를 막지 못한다. 관측: 9/17 #100 은 작전 세션이 머지 보류를 권고했는데 봇이 머지했다. 막으려면 Draft 로 되돌리거나 라벨·리뷰 요청을 바꿔야 한다. 어떤 방법을 규칙으로 할지는 재범 결정이다.
+  9/23 에 정했다. 본문이 보류를 말하면 봇이 넣지 않는다([봇 머지 조건](github-governance.md#봇-머지-조건) 9번).
 - 문서와 PR 본문의 "통과" 는 명령과 그 출력이 함께 있을 때만 쓴다.
 - 관측 세션이 결함을 찾고, 코드 세션이 PR 로 고친다. 9/17 예:
   - 마클 세션이 마스터에서 리셋 뒤 발행기가 새 요청을 보내지 않는 것을 찾았다. 끊긴 요청의 abort 결과가 새 epoch 의 요청 수를 채웠다 → #84.
@@ -220,7 +225,34 @@ Claude Code 의 파일 Read/Edit 권한 설정은 Bash 하위 프로세스까지
    "없습니다" 는 확인이 아니다. 조건이 좁아서 못 찾은 것과 정말 없는 것을 읽는 쪽이 구별할 수 있어야
    한다(9/21 맥마클1 자기 교정).
 
+### 9/23 이후 세션 (관측)
+
+2026-09-30 에 이슈·PR 댓글로 확인한 것만 적는다. 세션을 새로 정하는 절이 아니다.
+세션 이름은 `<역할>(…)-P3A3/<날짜>` 모양으로 쓰였다.
+예는 `작전(MAC)-P3A3/0919+23`(#772 본문)과 `시뮬통합(LOQ)-P3A3/0923`([#240 5855327779](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5855327779))이다.
+
+| 세션 | 한 일 | 근거 |
+| --- | --- | --- |
+| 작전 | 계획과 카드를 쓴다. 재범 결정을 이슈에 옮긴다 | [#576 5797408402](https://github.com/jaebeom/ROKEY_P3_A3/issues/576#issuecomment-5797408402), #772 본문 |
+| 시뮬통합 | 회차 로그를 판독한다. 카드 초안을 쓴다 | [#240 5855327779](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5855327779), [#772 5891599172](https://github.com/jaebeom/ROKEY_P3_A3/issues/772#issuecomment-5891599172) |
+| 최적화 | M0609 자기 충돌 수정 PR 을 요청받았다 | [#772 5892423883](https://github.com/jaebeom/ROKEY_P3_A3/issues/772#issuecomment-5892423883) |
+| 비전 | PR 을 쓰고 검토를 반영한다 | [#762 5855160914](https://github.com/jaebeom/ROKEY_P3_A3/pull/762#issuecomment-5855160914) |
+| 마클1·마클2 | master01·master02 에서 회차를 돌리고 원문을 보고한다 | [#240 5852701923](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5852701923)(마클1), #771 |
+| Codex master observer | 9/25 에 master01·master02 를 관측했다 | [#240 5833150211](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5833150211)·[5833230900](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5833230900) |
+| 마1검증 | 격리 검사를 돌린다. run 기록의 적격을 판정한다 | [#762 5855034322](https://github.com/jaebeom/ROKEY_P3_A3/pull/762#issuecomment-5855034322), [#240 5862356753](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5862356753) |
+| 아스트라6(Codex) | 독립 검토를 한다. 정지 규칙 수정 담당으로 적혔다 | [#576 5795760146](https://github.com/jaebeom/ROKEY_P3_A3/issues/576#issuecomment-5795760146), [#772 5855332314](https://github.com/jaebeom/ROKEY_P3_A3/issues/772#issuecomment-5855332314) |
+| 통합검증·머지 집행자(Cursor) | PR 기술 판정과 병합을 한다. 게시 계정은 cursor[bot] 이다 | [PR 흐름](github-governance.md#pr-흐름-draft-로-열고-ready-는-한-번) |
+
+이슈는 이렇게 나눠 썼다.
+
+- 회차 원문은 #240 에 모았다(9/19 개설). #240 은 9/27 에 닫혔다. 닫힌 뒤에도 댓글이 달렸다(예: [9/29 5882748236](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5882748236)).
+- 9/28 회차 보고는 #771 이다.
+- 빨강(로봇 결함·마스터 장애)과 재범 결정은 #772 다(9/28 부터). #772 본문은 진척·완료 보고를 쓰지 않는다고 적는다.
+- 리하 작전의 카드와 결정 전달은 #576 이다.
+
 ## PR 댓글 소환과 검토 문서화 (9/21)
+
+> 이 절은 2026-09-21 기록이다. 그 뒤 자동화 설정이 바뀌었는지는 이 저장소에서 확인하지 못했다(미확인).
 
 ### 사용자 결정과 담당 범위
 

@@ -3,7 +3,6 @@
 | 항목 | 내용 |
 | --- | --- |
 | 상태 | **unreviewed** — 인수 기록이다. 결정·합격선이 아니다 |
-| 작성 | Claude Code / 주행·도킹 / 주행(Opus-Mac)-P3A3/0919 |
 | 검토자 | 미정 (navigation 담당) |
 | 기준 | `main` @ `50d887c`. 반영 PR [#383](https://github.com/jaebeom/ROKEY_P3_A3/pull/383)(머지 `5d1c46f`, README 문장 분리 `76fd685`) |
 | 원본 | master02 `~/test_amr`, 이태규님 작업, **저장소 밖**, 2026-09-20 |

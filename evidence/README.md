@@ -32,7 +32,7 @@ hash는 바이트 동일성을 확인하며 관측의 정확성·무누락·원�
 외부 저장소와 접근 권한은 아직 정하지 않았다. D6 전에 정한다.
 
 ## 내용 규칙
-- raw를 Git/inbox에 넣지 않는다. URL에는 인증정보·서명 query를 넣지 않는다.
+- raw를 Git에 넣지 않는다. URL에는 인증정보·서명 query를 넣지 않는다.
 - code.commit은 제품 코드 SHA다. manifest 추가로 생긴 커밋과 다르다.
 - 환경 versions와 fingerprints는 실제값, 적용 안 되는 항목은 이유를 남긴다.
   모르는 값을 not_applicable로 위장하지 않는다.

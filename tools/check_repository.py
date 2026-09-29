@@ -7,14 +7,14 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-AREAS = {'.github', 'src', 'sim', 'config', 'docs', 'inbox', 'experiments',
+AREAS = {'.github', 'src', 'sim', 'config', 'docs', 'experiments',
          'evidence', 'schemas', 'tools', 'tests', 'web'}
 ROOT_FILES = {'README.md', 'CONTRIBUTING.md', 'AGENTS.md', 'CLAUDE.md',
               '.gitignore', '.gitattributes', '.editorconfig', 'LICENSE', 'LICENSE.md',
               'ruff.toml'}
 # colcon 이 들어가면 안 되는 영역. check() 는 이 영역 디렉토리가 있으면 COLCON_IGNORE 가 있는지만 본다
 # (다른 검사를 건너뛰지 않는다). 아직 없는 영역(예: web/ 이 들어오기 전)은 요구하지 않는다.
-IGNORED_AREAS = ('docs', 'inbox', 'sim', 'config', 'experiments', 'evidence', 'schemas', 'tools', 'tests', 'web')
+IGNORED_AREAS = ('docs', 'sim', 'config', 'experiments', 'evidence', 'schemas', 'tools', 'tests', 'web')
 RAW_SUFFIXES = {'.mcap', '.bag', '.db3', '.log', '.mp4', '.avi', '.mov', '.wav',
                 '.pt', '.pth', '.onnx', '.npy', '.npz', '.zip', '.tar', '.gz'}
 # NUL 검사에서 빼는 것. 이 목록 밖은 전부 텍스트로 본다(새 텍스트 확장자가 저절로 검사된다).
@@ -119,9 +119,7 @@ def check(root):
             errors.append(f'{relative}: exceeds 10 MiB; use external artifacts or review asset storage policy')
         if path.suffix.lower() in RAW_SUFFIXES:
             errors.append(f'{relative}: raw data/model/log/archive belongs outside Git')
-        # inbox/**/reference/ 는 참고 코드다(#543). colcon 은 inbox/COLCON_IGNORE 로 빠진다.
-        reference = parts[0] == 'inbox' and 'reference' in parts[1:-1]
-        if path.name == 'package.xml' and parts[0] != 'src' and not reference:
+        if path.name == 'package.xml' and parts[0] != 'src':
             errors.append(f'{relative}: ROS packages must live under src/')
         if path.suffix.lower() not in BINARY_SUFFIXES and path.suffix.lower() not in RAW_SUFFIXES:
             errors.extend(nul_errors(relative, path.read_bytes()))

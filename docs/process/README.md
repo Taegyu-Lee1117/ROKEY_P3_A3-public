@@ -12,10 +12,9 @@
 | 문서 | 답하는 질문 |
 | --- | --- |
 | [개발 프로세스](development-process.md) | 구현 전에 무엇을 정하는가. 테스트 L1·L2·L3는 각각 어디서 도는가. 한 변경이 이슈에서 배포까지 가는 순서는 |
-| [에이전트 역할](agent-workflow.md) | 마스터 PC의 Claude Code는 무엇을 하고 무엇을 안 하는가. 문제가 생기면 현장과 클라우드가 어떻게 주고받는가 |
-| [이름과 위치](naming.md) | 패키지·브랜치·문서·protocol·run ID의 이름을 어떻게 짓는가 |
+| [에이전트 역할](agent-workflow.md) | 마스터 PC의 Claude Code는 무엇을 하고 무엇을 안 하는가. 문제가 생기면 현장과 클라우드가 어떻게 주고받는가. 9/23 이후 어떤 세션이 어느 이슈에 쓰는가 |
+| [이름과 위치](naming.md) | 패키지·브랜치·문서·protocol·run ID의 이름을 어떻게 짓는가. 실제로 쓰인 브랜치 접두사와 태그는 무엇인가 |
 | [저장소 구조](repository-layout.md) | 어떤 정보가 어느 디렉토리로 가는가 |
-| [inbox 승격](inbox.md) | 받은 자료와 미검토 메모를 어떤 단계를 거쳐 승인된 문서로 올리는가 |
 
 ### 환경 배치
 
@@ -39,7 +38,7 @@ Git 명령은 우리와 무관하게 참인 내용이 대부분이다. 그래도
 
 | 문서 | 답하는 질문 |
 | --- | --- |
-| [GitHub 적용 상태](github-governance.md) | branch protection·리뷰 강제가 실제로 켜져 있는가. 첫 적용에 무엇을 확인하는가 |
+| [GitHub 적용 상태](github-governance.md) | branch protection·리뷰 강제가 실제로 켜져 있는가(2026-09-30 조회). 봇은 언제 병합하는가. PR 은 Draft → 검토 → Ready → 병합으로 어떻게 도는가 |
 | [기반 구조 조사](foundation-research.md) | 이 저장소 구조를 왜 이렇게 골랐는가. 어떤 대안을 비교했는가 |
 
 ## 여기 두지 않는 것
@@ -47,7 +46,8 @@ Git 명령은 우리와 무관하게 참인 내용이 대부분이다. 그래도
 | 내용 | 위치 |
 | --- | --- |
 | 무엇을 만들 것인가, 언제까지 | [planning](../planning/) |
-| 장비·네트워크·Isaac 설치 절차 | [setup](../setup/) |
+| 장비·네트워크·Isaac 설치 절차, 새 PC 준비 순서 | [setup](../setup/README.md) |
+| 병원 회차 기록과 campaign 장부 | [reha](../reha/README.md) |
 | 지표 정의와 합격 판정 규칙 | [policy/metrics.md](../policy/metrics.md) |
 | 토픽·프레임·시간·실패 동작 계약 | [architecture](../architecture/README.md) |
 | 마스터에서 반복하는 배포·롤백 절차 | [runbooks](../runbooks/deployment.md) |

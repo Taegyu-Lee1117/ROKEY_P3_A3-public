@@ -1,6 +1,5 @@
 # 병원 시뮬 부하 — rtf·기동·PhysX 경고 (2026-09-23)
 
-발신: 최적화(Opus5.5)-P3A3/0923 / Claude Code / 부하 분석. 수신: 작전, 시뮬통합, 맥마클2.
 상태: unreviewed다. 해석은 master02 회차 로그를 맥마클2(master observer)가 잘라 보낸 발췌로 썼다. 원본은 읽지 않았다.
 원본: master02 `~/markle_tmp/` 의 `perf-extract-0923.txt`(sha256 `1a44f300bbbc54e0…`), `perf-extract-0923-b.txt`(`b51b11153faca95d…`),
 `perf-39d1ce5.txt`(`d7634da12b6f682c…`), `perf-39d1ce5-c.txt`. 전체 해시는 master02 에 있다.

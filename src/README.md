@@ -55,4 +55,3 @@ ros2 pkg create --build-type ament_python <패키지명>
 | --- | --- |
 | Isaac Sim standalone 스크립트 | [`sim/`](../sim/README.md) — Isaac 의 `python.sh` 로 실행되므로 colcon 빌드 대상과 섞지 않는다 |
 | 강사 배포 자료 | [`docs/reference/tutor/`](../docs/reference/tutor/README.md) |
-| 정리 전 메모·초안 | [`inbox/`](../inbox/README.md) |

@@ -1,6 +1,6 @@
 # 사전 실험 설계
 
-실행 전 측정 계약을 정하는 곳이다. 실제 실행 결과는 `evidence/runs/`, 외부 자료는 `inbox/`,
+실행 전 측정 계약을 정하는 곳이다. 실제 실행 결과는 `evidence/runs/`, 외부 자료는 저장소 밖에,
 프로젝트 운영 규칙은 `docs/`로 보낸다.
 
 1. [pilot template](templates/pilot-smoke-v1.json)을 복사해 `protocols/<kebab-id>.json`을 만든다.
