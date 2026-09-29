@@ -34,6 +34,7 @@ from app.film import stage_for
 from app.fleet_poses import parse_fleet_poses
 from app.orchestrator_view import event_key, phase_for
 from app.refill_detail import parse_refill_detail, parse_shelf_kinds, refill_summary, refill_target
+from app.qr_info import TAG_KINDS, QrResolver
 from app.request_detail import parse_request_detail
 
 #: 트립을 수행하는 로봇의 ID 모양. `Event.msg` 의 robot_id 주석은 `amr_1 .. amr_5, m0609, dispenser`.
@@ -57,6 +58,8 @@ SIM_RUNNING_STALE_WALL_S = 3.0
 #: `TagRead` 의 약통 종류·판독 상태(메시지 상수).
 TAG_KIND_CONTAINER = 3
 TAG_STATUS_OK = 0
+#: 스냅샷에 싣는 QR 판독 수(서로 다른 (로봇, ID) 기준, 최근 것부터).
+QR_READS_MAX = 20
 
 
 def iso_or_none(dt: datetime | None) -> str | None:
@@ -120,6 +123,12 @@ class WorldState:
         self.shelf_kinds: dict[str, str] = {}
         # M0609 손 카메라의 마지막 약통(cn-) 판독. 세대가 바뀌면 비운다.
         self.container_read: dict[str, Any] | None = None
+        # 손 카메라 QR 판독(재범 9/29, api.md §1.12). (로봇, ID) → 처음·마지막 받은 시각·횟수. 세대가 바뀌면 비운다.
+        # 검출기는 보이는 동안 프레임마다 낸다 — 한 줄로 합친다. 요약은 `qr_resolver`(main 이 넣는다)가 푼다.
+        self.qr_reads: dict[tuple[str, str], dict[str, Any]] = {}
+        self.qr_resolver = QrResolver()
+        #: 트립 AMR 의 ID(`--robot-id`). `/{robot}/hand_camera/tag_reads` 판독에 붙인다.
+        self.robot_id = "amr_1"
         # 카메라·스캔 실시간 표시(api.md §1.8). `--live-sensors` 일 때만 main 이 넣는다. 없으면 scan 은 null.
         self.live: Any = None
         # request_id -> REQUEST_ACCEPTED.detail 파싱 결과 (없으면 None).
@@ -177,6 +186,7 @@ class WorldState:
             # 도킹·지도 "포기" 는 그 세대의 일이다. 재시도·개입은 시간으로 저절로 사라진다.
             self.p3_alerts = [a for a in self.p3_alerts if not a["kind"].endswith("_GIVEUP")]
             self.container_read = None
+            self.qr_reads.clear()
         elif name == "RESET_DONE":
             self.reset_done_wall = wall
             # _reload_stores 가 도는 시점. 주문 풀과 request_id 표가 함께 되살아난다.
@@ -292,8 +302,34 @@ class WorldState:
         if kinds is not None:
             self.shelf_kinds = kinds
 
+    def note_qr_read(self, robot: str, read: dict[str, Any], wall: datetime) -> None:
+        """손 카메라 QR 판독 한 건(api.md §1.12). 못 읽은 것(status != OK)·모르는 종류는 버린다."""
+        kind = TAG_KINDS.get(int(read.get("kind", -1)))
+        tag_id = read.get("tag_id") or ""
+        if kind is None or not tag_id or int(read.get("status", -1)) != TAG_STATUS_OK:
+            return
+        key = (robot, tag_id)
+        row = self.qr_reads.get(key)
+        if row is None:
+            row = self.qr_reads[key] = {"robot": robot, "kind": kind, "tag_id": tag_id, "count": 0,
+                                        "first_wall": wall, "first_stamp": float(read.get("stamp", 0.0))}
+        row["count"] += 1
+        row["last_wall"] = wall
+        if len(self.qr_reads) > QR_READS_MAX * 2:     # 오래된 것부터 버린다
+            for old in sorted(self.qr_reads, key=lambda k: self.qr_reads[k]["last_wall"])[:QR_READS_MAX]:
+                del self.qr_reads[old]
+
+    def qr_reads_view(self, now: datetime) -> list[dict[str, Any]]:
+        """최근 받은 것부터 `QR_READS_MAX` 줄. `info` 는 QR 안 ID 를 주문 풀·카탈로그로 푼 요약이다."""
+        rows = sorted(self.qr_reads.values(), key=lambda r: r["last_wall"], reverse=True)[:QR_READS_MAX]
+        return [{"robot": r["robot"], "kind": r["kind"], "tag_id": r["tag_id"], "count": r["count"],
+                 "first_wall": iso(r["first_wall"]), "last_wall": iso(r["last_wall"]),
+                 "age_wall_s": self._age(r["last_wall"], now), "stamp": r["first_stamp"],
+                 "info": self.qr_resolver.info(r["kind"], r["tag_id"])} for r in rows]
+
     def note_tag_read(self, read: dict[str, Any], wall: datetime) -> None:
         """M0609 손 카메라 판독 한 건. 약통(cn-) 판독만 담는다 — 허용·거부 판정은 토픽에 없다."""
+        self.note_qr_read("m0609", read, wall)
         if int(read.get("kind", -1)) != TAG_KIND_CONTAINER:
             return
         self.container_read = {
@@ -658,6 +694,7 @@ class WorldState:
                 for key in SIGNAL_KEYS if key in self.signals
             } | ({"speed_limit": view} if (view := self.speed_limit_view(now)) is not None else {}),
             "sim_running": self.sim_running_view(now),
+            "qr_reads": self.qr_reads_view(now),
             "robots": self._robots(now, epoch_events),
             "dummies": self._fleet(now, "dummy"),
             "scan": self.live.scan_view(now) if self.live is not None else None,

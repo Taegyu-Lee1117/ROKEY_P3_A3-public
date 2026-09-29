@@ -460,6 +460,9 @@ web_cmd() {
   printf '%s && cd %q/web/backend && %q -m app.main --host %q --port %q --allow-commands --static %q' \
     "$(ros_env)" "$P3_REPO" "$P3_WEB_PY" "$P3_WEB_HOST" "$P3_WEB_PORT" "$P3_REPO/web/frontend"
   printf ' --order-pool %q --zones-file %q' "$P3_ORDER_POOL" "$P3_ZONES"
+  # QR 판독 요약(약 이름·약통 로트, api.md §1.12). 스택과 같은 파일이다.
+  printf ' --catalog %q' "$P3_CATALOG"
+  [[ -n ${P3_DISPENSER_FILE:-} ]] && printf ' --dispenser-file %q' "$P3_DISPENSER_FILE"
   if [[ $P3_WORLD == hospital ]]; then printf ' --map-file %q' "$P3_HOSPITAL_MAP"; fi   # 평면도(api.md §7.6)
   # 두 PC 모드를 화면이 알게 한다(snapshot.deployment, api.md §1.10). ros_env 가 env -i 라 환경 변수로는 안 넘어간다.
   if two_hosts; then printf ' --roles %q --peer %q' "${ROLES[*]}" "$P3_PEER"; fi

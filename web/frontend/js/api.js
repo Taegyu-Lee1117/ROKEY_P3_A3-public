@@ -198,6 +198,19 @@ function mapStage(g) {
   };
 }
 
+/** QR 판독 한 줄(§1.12). 요약 `info` 는 종류마다 키가 달라 그대로 두되 문자열·배열만 남긴다. */
+function mapQrRead(r) {
+  if (!r || typeof r !== 'object' || typeof r.tag_id !== 'string' || !r.tag_id) return null;
+  const info = {};
+  for (const [k, v] of Object.entries(r.info && typeof r.info === 'object' ? r.info : {})) {
+    info[k] = Array.isArray(v) ? v.map(String) : (typeof v === 'string' && v ? v : null);
+  }
+  return {
+    robot: str(r.robot), kind: str(r.kind), tagId: r.tag_id, count: num(r.count, 0),
+    ageWallS: age(r.age_wall_s), stamp: num(r.stamp), info,
+  };
+}
+
 function mapSpeedLimit(v) {
   if (!v || typeof v !== 'object') return null;
   return {
@@ -352,6 +365,8 @@ export function normalizeSnapshot(raw) {
     belt: mapBelt(d.belt),
     cabinet: mapCabinet(d.cabinet),
     signals: mapSignals(d.signals),
+    // 손 카메라 QR 판독과 그 내용 요약(§1.12). 최근 것부터. 옛 서버는 키가 없다 → 빈 배열.
+    qrReads: arr(d.qr_reads).map(mapQrRead).filter(Boolean),
     // Isaac 타임라인 Play/Stop(§1.11). null = 받은 적 없음. stale(3 s) = Isaac 없음.
     simRunning: d.sim_running && typeof d.sim_running === 'object' ? {
       value: typeof d.sim_running.value === 'boolean' ? d.sim_running.value : null,

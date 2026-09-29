@@ -56,6 +56,8 @@ SUBSCRIPTIONS: tuple[Sub, ...] = (
     Sub("shelf", "/m0609/shelf/inventory", "String", "latched_qos", 1),
     # M0609 손 카메라 QR 판독. 약통(cn-) 판독만 쓴다. `P3_CONTAINER_QR=1` 기동에서만 나온다.
     Sub("tag_read", f"/{M0609_ID}/hand_camera/tag_reads", "TagRead", "reliable_qos", 10),
+    # AMR 손 카메라 QR 판독(봉투 ord-·환자 pt-·스테이션 st-). 재범 9/29 "QR 정보를 웹에"(api.md §1.12).
+    Sub("qr_read", "/{robot}/hand_camera/tag_reads", "TagRead", "reliable_qos", 10),
     # /rosout 은 reliable + transient_local 로 발행된다. 같은 내구성으로 받아야 지난 줄도 온다.
     Sub("log", "/rosout", "Log", "latched_qos", ROSOUT_DEPTH),
     # 평가 전용 경로. 기본으로 구독하지 않는다 (계약 2.1절).
@@ -118,5 +120,7 @@ def apply_update(state: Any, kind: str, payload: Any, wall: datetime) -> None:
         state.note_shelf(payload)
     elif kind == "tag_read":
         state.note_tag_read(payload, wall)
+    elif kind == "qr_read":
+        state.note_qr_read(state.robot_id, payload, wall)
     elif kind == "scan" and state.live is not None:
         state.live.note_scan(payload, wall)

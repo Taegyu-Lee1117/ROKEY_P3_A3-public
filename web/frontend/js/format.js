@@ -346,6 +346,36 @@ export function pouchChecks(events, orderId, requestId) {
   return out;
 }
 
+// ---- QR 판독 내용(§1.12, 재범 9/29 "QR 에 포함된 정보를 간략하게") ---------------
+
+export const QR_KIND_KO = { pouch: '약 봉투', patient: '환자', station: '스테이션', container: '약통', module: '모듈' };
+export const QR_ROBOT_KO = { m0609: 'M0609 카메라' };
+export const qrRobotText = (robot) => QR_ROBOT_KO[robot] || `${robot || 'AMR'} 카메라`;
+
+/** 판독 한 줄의 요약(사람 말). `bedLabel` 은 병상 ID → 화면 이름(없으면 ID). 모르는 값은 빼고, 남는 게 없으면 ID. */
+export function qrSummary(r, bedLabel = (b) => b) {
+  const i = r.info || {};
+  const parts = {
+    pouch: [i.drug || i.item_id, i.patient_id ? `환자 ${i.patient_id}` : null, i.bed ? bedLabel(i.bed) : null],
+    patient: [`환자 ${i.patient_id || r.tagId}`, i.bed ? bedLabel(i.bed) : null,
+      i.order_ids && i.order_ids.length ? `주문 ${i.order_ids.join(', ')}` : null],
+    station: [i.zone ? bedLabel(i.zone) : r.tagId],
+    container: [i.drug || i.item_id, i.lot_id, i.expiry ? `유효 ${i.expiry}` : null],
+    module: [i.drug || i.item_id, i.lot_id, i.expiry ? `유효 ${i.expiry}` : null],
+  }[r.kind] || [];
+  const text = parts.filter(Boolean).join(' · ');
+  return text || r.tagId;
+}
+
+/** 이 주문의 봉투 판독과 이 환자의 인식표 판독(간호사 카드용). 없으면 null. */
+export function qrForOrder(qrReads, orderId, patientId) {
+  const reads = qrReads || [];
+  return {
+    pouch: orderId ? reads.find((r) => r.kind === 'pouch' && r.tagId === orderId) || null : null,
+    patient: patientId ? reads.find((r) => r.kind === 'patient' && r.tagId === patientId) || null : null,
+  };
+}
+
 // ---- 운영 상태: Play/Stop(§1.11)·다중 PC(§1.10) ------------------------
 
 /** Isaac 타임라인 배지: {text, tone} 또는 null(받은 적 없음 — 옛 서버이거나 아직 1 s 안). */

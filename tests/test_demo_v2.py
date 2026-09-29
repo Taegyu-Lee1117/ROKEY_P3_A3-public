@@ -692,6 +692,9 @@ class HospitalProfileTests(unittest.TestCase):
         self.assertIn(f'--zones-file {zones}', lines['web'])
         self.assertIn(f'--order-pool {pool}', lines['web'])
         self.assertIn(f'--map-file {nav_map}', lines['web'])
+        # QR 판독 요약(웹 api.md §1.12): 약 이름·약통 로트를 스택과 같은 카탈로그·조제기 파일에서 푼다.
+        self.assertIn(f'--catalog {repo}/src/rokey_p3_orchestrator/config/pharmacy_catalog.yaml', lines['web'])
+        self.assertIn('--dispenser-file /cfg/', lines['web'])
 
     def test_hospital_waits_for_the_cylinder_cells_only(self):
         # 18칸이고 모듈 칸은 안 풀린다. 원통이 다 풀리면 간다(작전 9/23).
