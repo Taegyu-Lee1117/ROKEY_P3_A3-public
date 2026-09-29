@@ -205,6 +205,7 @@ class OrchestratorNode(Node):
             config=trip_fsm.TripConfig(
                 load_zone=str(self.get_parameter('load_zone').value),
                 dock_zone=str(self.get_parameter('dock_zone').value),
+                load_at_dock=self._load_at_dock(),
                 arriving_distance_m=float(self.get_parameter('arriving_distance_m').value),
                 trip_limit_s=float(self.get_parameter('trip_limit_s').value),
                 pharmacy_only=bool(self.get_parameter('pharmacy_only').value),
@@ -538,6 +539,20 @@ class OrchestratorNode(Node):
             if entry is not None:
                 self.get_logger().warning(
                     f'{entry.action} goal {token} 의 종결이 cancel_wait_s 안에 안 왔다. goal 표에서 뺀다.')
+
+    def _load_at_dock(self):
+        """zones_file 에서 적재 zone 과 도크 zone 이 같은 자리인가(병원 B안, 재범 9/29). 못 읽으면 거짓."""
+        path = self.get_parameter('zones_file').value
+        if not path:
+            return False
+        try:
+            same = trip_fsm.load_is_dock(read_yaml(path), str(self.get_parameter('load_zone').value),
+                                         str(self.get_parameter('dock_zone').value))
+        except (OSError, yaml.YAMLError):
+            return False
+        if same:
+            self.get_logger().info('적재 자리 = 도크: 도크에서 이동 없이 적재·파지한다(load_at_dock)')
+        return same
 
     def _room_maps(self):
         """zones_file → TripFsm 키워드(병실 테이블·스테이션 자리). 비었거나 못 읽으면 빈 표(예전 동작)."""

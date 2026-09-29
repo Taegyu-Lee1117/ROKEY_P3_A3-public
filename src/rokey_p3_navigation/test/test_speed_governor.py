@@ -76,12 +76,12 @@ def test_not_knowing_means_slow():
 
 
 def test_the_slow_percent_keeps_todays_speed_where_it_is_tight():
-    """근접 속도는 최고 속도가 얼마든 잰 값 0.5 m/s 다 — 최고 속도를 올려도 가까운 곳은 안 빨라진다."""
-    assert G.SLOW_SPEED_MPS == 0.5
-    assert pytest.approx(0.5) == G.SLOW_PERCENT / 100.0 * G.MAX_SPEED_MPS
+    """근접 속도는 최고 속도가 얼마든 고정 m/s 다(재범 9/29 0.5 → 0.7) — 최고 속도를 올려도 가까운 곳은 안 빨라진다."""
+    assert G.SLOW_SPEED_MPS == 0.7
+    assert pytest.approx(0.7) == G.SLOW_PERCENT / 100.0 * G.MAX_SPEED_MPS
     # 최고 속도를 올려도 근접 속도는 그대로여야 한다. 9/23 의 #526 이 이것을 어겼다(#547).
     for maximum in (1.0, 1.5, 2.0):
-        assert G.slow_percent(0.5, maximum) / 100.0 * maximum == pytest.approx(0.5)
+        assert G.slow_percent(0.7, maximum) / 100.0 * maximum == pytest.approx(0.7)
 
 
 def test_slow_percent_refuses_values_that_cannot_mean_anything():

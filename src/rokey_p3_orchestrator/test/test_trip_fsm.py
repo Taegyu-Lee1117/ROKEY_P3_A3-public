@@ -940,3 +940,43 @@ def test_alert_kinds_are_the_ones_the_web_topic_accepts():
     for kind in ('DOCK_RETRY', 'DOCK_GIVEUP'):
         assert f"Alert('{kind}'" in source
         assert kind in alerts.KINDS
+
+
+# 도크 = 적재 자리(병원 B안, 재범 9/29 "도크에서 AMR 이 이동하지 않고 그 자리에서 바로 파지") -------------------
+
+def test_when_the_load_is_the_dock_the_trip_loads_without_moving():
+    machine = make(load_at_dock=True)
+    commands = machine.request(request())
+    assert not [c for c in commands if isinstance(c, fsm.SendGoal) and c.action == fsm.GO_TO_ZONE]
+    assert fsm.Emit(fsm.EVENT_AMR_DOCKED_LOAD, 'r001-0001') in commands
+    assert [c.service for c in commands if isinstance(c, fsm.Call)] == [fsm.DISPENSE]
+    assert machine.state == fsm.DOCKED_LOAD
+
+
+def test_an_undocked_amr_still_redocks_first_and_then_loads_in_place():
+    machine = make(load_at_dock=True)
+    machine._undocked = True
+    commands = machine.request(request())
+    [goal] = [c for c in commands if isinstance(c, fsm.SendGoal)]
+    assert goal.goal == {'zone_id': 'dock_1'}
+    machine.result(fsm.GO_TO_ZONE, fsm.ACCEPTED)
+    commands = machine.result(fsm.GO_TO_ZONE, fsm.ARRIVED)
+    assert not [c for c in commands if isinstance(c, fsm.SendGoal)]
+    assert fsm.Emit(fsm.EVENT_AMR_DOCKED_LOAD, 'r001-0001') in commands
+    assert machine.state == fsm.DOCKED_LOAD
+
+
+def test_the_default_still_drives_to_the_load_zone():
+    commands = make().request(request())
+    assert [c.goal for c in commands if isinstance(c, fsm.SendGoal)] == [{'zone_id': 'load'}]
+
+
+def test_load_is_dock_compares_the_two_zone_poses():
+    same = {'zones': {'load': {'x': -8.995, 'y': 4.686, 'yaw': -1.571},
+                      'dock_1': {'x': -8.995, 'y': 4.686, 'yaw': -1.5708}}}
+    apart = {'zones': {'load': {'x': -8.995, 'y': 4.686, 'yaw': -1.571},
+                       'dock_1': {'x': -7.272, 'y': 4.784, 'yaw': -1.571}}}
+    assert fsm.load_is_dock(same, 'load', 'dock_1')
+    assert not fsm.load_is_dock(apart, 'load', 'dock_1')
+    assert not fsm.load_is_dock({'zones': {'load': {'x': 0, 'y': 0, 'yaw': 0}}}, 'load', 'dock_1')
+    assert not fsm.load_is_dock(None, 'load', 'dock_1')
