@@ -16,7 +16,7 @@ import { createCameraView, camerasAvailable } from './panels/cameras.js';
 import {
   modeInfo, orderState, isBadOrder, isPharmacySegmentDone,
   PHASE_TRACK, RESET_PHASES, trackIndex, phaseText, acceptWaitSuffix, groupDestinations, roomsOf, bedName, authResult, chargingRobots, simBadge, speedBadge,
-  pouchChecks, qrForOrder,
+  pouchChecks, qrForOrder, shelfText, dispenserStockText,
 } from './format.js';
 
 const $ = (id) => document.getElementById(id);
@@ -265,6 +265,7 @@ function render() {
   $('sim-state').textContent = sb ? sb.text : '';
 
   renderBanner(snap, up);
+  renderStock(snap);
   renderNow(snap);
   if (FILM) updateCamPip(snap);
   if (floorMap) floorMap.update(snap, live.fresh(), chargingRobots(store.state.events, store.state.snapshot && store.state.snapshot.robots));
@@ -276,6 +277,15 @@ function render() {
 
 /** 위 띠 하나 — 가장 급한 것 하나만. 끊김 > 리셋 중 > 요청 대기 > 보충 중.
  *  리셋 멈춤(RESET_STUCK)은 알림 칸이 말한다. */
+/** 약제실 재고 한 줄(§6.1 `stock`, 재범 9/29 N3): "약제실 재고 — 약통 8/9 · 모듈 9/9 · 조제기 약통 2개 …". */
+function renderStock(snap) {
+  const box = $('stock');
+  const s = snap && snap.dispenser ? snap.dispenser.stock : null;
+  const shelf = shelfText(s);
+  box.hidden = FILM || !s;
+  box.textContent = s ? `약제실 재고 — ${[shelf, dispenserStockText(s)].filter(Boolean).join(' · ')}` : '';
+}
+
 function renderBanner(snap, up) {
   const b = $('banner');
   let text = null;

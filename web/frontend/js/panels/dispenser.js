@@ -1,7 +1,10 @@
 // 조제기: 약별 슬롯, 재고, PAUSED, 보충 중. 벨트·보관함도 같이 본다.
 // 1차 시연 구간(조제실)의 핵심 패널이라 보충 진행을 따로 드러낸다.
 import { el, replace, emptyNote } from '../dom.js';
-import { wallClock, refillSummary, CANISTER_KIND, REFILL_TARGET, ageText, simStamp } from '../format.js';
+import {
+  wallClock, refillSummary, CANISTER_KIND, REFILL_TARGET, ageText, simStamp, shelfText, dispenserStockText,
+  refillCountText,
+} from '../format.js';
 
 /** 보충 흐름 띠의 칸. **서버의 `dispenser.paused`·`dispenser.refilling` 으로만 단계를 정한다**(#560).
  *  예전에는 이벤트(정지·보충 요청·보충 완료·재개) 가운데 마지막 것 하나로 정했는데, 두 품목이
@@ -107,6 +110,20 @@ function containerLine(d) {
 
 /** 마지막 보충이 무엇을 어디에 넣었는지 한 줄.
  *  v1 이거나 파싱이 깨졌으면(parsed=false) 이 줄을 그리지 않는다 — 지어낼 값이 없다. */
+/** 재고 한눈에(§6.1 `stock`, 재범 9/29 N3): 선반 약통·모듈 남은 수, 조제기 약통·봉투, 이번 세대 보충 횟수. */
+function stockLine(d) {
+  const s = d.stock;
+  if (!s) return null;
+  const shelf = shelfText(s);
+  return el('div', { class: 'strip strip-stock' }, [
+    el('span', { class: 'strip-label', text: '재고' }),
+    el('span', { class: 'strip-note', text: shelf ? `선반 ${shelf}` : '선반 모름' }),
+    el('span', { class: 'strip-note', text: dispenserStockText(s) }),
+    el('span', { class: 'strip-spacer' }),
+    el('span', { class: 'strip-note', text: refillCountText(s) }),
+  ]);
+}
+
 function lastRefillLine(d) {
   const r = d.lastRefill;
   if (!r || !r.parsed) return null;
@@ -159,6 +176,8 @@ export function renderDispenser(store, root, metaRoot, fresh) {
     if (cq) blocks.push(cq);
     const last = lastRefillLine(d);
     if (last) blocks.push(last);
+    const stock = stockLine(d);
+    if (stock) blocks.push(stock);
   }
 
   blocks.push(el('div', { class: `strip${beltStale ? ' is-stale' : ''}` }, [

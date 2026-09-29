@@ -888,3 +888,6 @@ body.is-demo .slot { padding: 5px 7px; }
 .qr-sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qr-cam, .qr-age { color: var(--fg-dim); font-size: 11px; }
 .qr-empty { color: var(--fg-dim); font-size: 12px; }
+
+/* 재고 한눈에(§6.1 stock, 재범 9/29 N3) */
+.strip-stock .strip-note { margin-right: 10px; }

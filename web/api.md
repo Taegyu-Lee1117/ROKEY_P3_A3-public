@@ -1061,6 +1061,31 @@ GET /api/logs?level=warn&limit=100
 **`parsed` 는 장면 버전이 아니다.** 서버는 장면 버전을 모른다 — `detail` 이 JSON 으로 읽혔는지
 만 말한다. 이 값으로 장면 버전을 판단하지 마라.
 
+#### `dispenser.stock` — 재고 한눈에(재범 9/29 N3)
+
+"현재 알약통 N개·모듈 N개·지금 조제기에 N개". 선반은 스테이지 재고 JSON(`/m0609/shelf/inventory` 의 `cells[].present`),
+조제기는 `DispenserSlot`, 보충 횟수는 이 세대의 `REFILL_DONE` 이다.
+
+```json
+"stock": {
+  "shelf": { "cylinder": { "present": 8, "total": 9 }, "module": { "present": 9, "total": 9 } },
+  "canisters_loaded": 2,
+  "pouches_by_item": { "drug-amox": 2, "drug-ibu": 5 },
+  "refills": { "cylinder": 1, "module": 0 }
+}
+```
+
+| 필드 | 뜻 |
+|---|---|
+| `shelf` | 약통 종류마다 선반에 남은 칸(`present`)과 칸 수(`total`). 재고 JSON 을 받은 적 없으면 `null` |
+| `canisters_loaded` | 조제기 슬롯 중 `count > 0` 인 수(약통이 든 슬롯) |
+| `pouches_by_item` | 약품마다 조제기 슬롯 `count` 합(낼 수 있는 봉투 수) |
+| `refills` | 이 세대의 `REFILL_DONE` 수, 약통 종류별(`last_refill.kind` 와 같은 값). 종류를 못 읽은 보충은 안 센다 |
+
+- 병원(preset `hospital`)은 선반을 가득(18/18) 채우고 **조제기에 넣은 약통은 선반으로 안 돌아온다**(스테이지
+  `--workcell-consume`). 그래서 `shelf.*.present` 는 보충마다 하나씩 준다. 리셋하면 다시 가득이다.
+- 잡고 있는 약통도 그 순간 `present: false` 다(들린 칸). 놓인 뒤 되돌아오지 않으면 그대로 빈 칸이다.
+
 **`DispenserSlot` 에 `capacity` 는 없다 — 넣지 않는다.** `item_id`, `slot`, `lot_id`, `expiry`,
 `count`, `active` 가 전부다. msg 확장도 하지 않는다(보호 경로·계약 변경이고 시연 전 가치가 없다).
 재고는 **숫자 `count` 로 표시**한다. 기준치를 가정한 막대는 만들지 않는다.

@@ -346,6 +346,30 @@ export function pouchChecks(events, orderId, requestId) {
   return out;
 }
 
+// ---- 재고 한눈에(§6.1 `stock`, 재범 9/29 N3 "현재 알약통 N개·모듈 N개·지금 조제기에 N개") ----------
+
+/** 선반 요약 "약통 8/9 · 모듈 9/9". 선반을 모르면 null. */
+export function shelfText(stock) {
+  if (!stock || !stock.shelf) return null;
+  const part = (kind, word) => (stock.shelf[kind] ? `${word} ${stock.shelf[kind].present}/${stock.shelf[kind].total}` : null);
+  return [part('cylinder', '약통'), part('module', '모듈')].filter(Boolean).join(' · ') || null;
+}
+
+/** 조제기 요약 "조제기 약통 2개 · 봉투 amox 2 · ibu 5". */
+export function dispenserStockText(stock) {
+  if (!stock) return null;
+  const items = Object.entries(stock.pouchesByItem || {}).map(([item, n]) => `${item.replace(/^drug-/, '')} ${n}`);
+  return [`조제기 약통 ${stock.canistersLoaded}개`, items.length ? `봉투 ${items.join(' · ')}` : null]
+    .filter(Boolean).join(' · ');
+}
+
+/** 이번 세대 보충 횟수 "보충 약통 1 · 모듈 0". */
+export function refillCountText(stock) {
+  if (!stock || !stock.refills) return null;
+  const r = stock.refills;
+  return `보충 약통 ${r.cylinder || 0} · 모듈 ${r.module || 0}`;
+}
+
 // ---- QR 판독 내용(§1.12, 재범 9/29 "QR 에 포함된 정보를 간략하게") ---------------
 
 export const QR_KIND_KO = { pouch: '약 봉투', patient: '환자', station: '스테이션', container: '약통', module: '모듈' };

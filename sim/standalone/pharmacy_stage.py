@@ -77,6 +77,8 @@ HOSPITAL_ANCHORS = REPO / "sim" / "scenes" / "hospital_navigationv1.anchors.json
 HOSPITAL_V2_OFFSET = (-7.85, 9.50)
 #: 쉬는 봉투 자리(첫 봉투, 나머지는 +y 로 0.15 m 간격). 같은 닫힌 방 안, 모듈 남쪽. 우리가 고른 값이다.
 HOSPITAL_PARKING = (-8.5, 7.0)
+#: 조제기에 넣어 쓴 약통을 치울 높이(m, --workcell-consume). 바닥 아래라 카메라·라이다에 안 보이고 기구학적으로 둔다.
+CONSUMED_PARK_Z = -5.0
 #: 병원 봉투 풀 크기. 배달한 봉투는 보관함에 남아 풀로 돌아오지 않는다. 그리고 QR 라벨은 풀 크기만큼만
 #: 주문 풀 id 를 돌려 붙인다(`pouch.pool_labels`). 9/24 50b658a 10건: 기본 8 이라 ord-0009·0010 은 QR 붙은
 #: 봉투가 없었고, 9·10번째 배출이 `pool_exhausted` 로 거부됐다. 주차 줄은 y 7.0–9.1(15칸) 로
@@ -197,6 +199,8 @@ PRESETS = {
     "hospital": {"mode": "ros", "ros_refill_selfdemo": False, "ros_pick_stand_in_s": 0.0,
                  "rail_drive": VERIFIED_RAIL_DRIVE, "scene": "v2", "view": "overview",
                  "hospital_decor": True,
+                 # 조제실을 가득 채우고(18/18) 쓴 약통은 선반으로 안 돌아온다(재범 9/29 N3).
+                 "workcell_empty_cells": 0, "workcell_consume": True,
                  "render_every": 2,
                  "hospital_full": True, "ur5": True, "amr": True,
                  "pharmacy_origin": [0.0, 0.0, 0.0, 0.0],
@@ -545,6 +549,10 @@ def build_parser():
     parser.add_argument("--respawn-delay-s", type=common.non_negative_float, default=2.0,
                         help="ros refill: sim seconds after the gripper opens before the canister goes back to its "
                              "shelf cell")
+    parser.add_argument("--workcell-consume", action="store_true",
+                        help="ros refill: 조제기에 넣은 약통을 선반으로 되돌리지 않는다(재범 9/29 \"쓴 만큼 줄게\"). "
+                             "--respawn-delay-s 뒤 치우고 그 칸은 빈 칸이다. 리셋하면 다시 찬다. "
+                             "preset hospital 은 켠다")
     parser.add_argument("--hold-distance", type=common.positive_float, default=0.08,
                         help="attach when closed and TCP to canister centre is below this, m")
     parser.add_argument("--ur5", action="store_true",
@@ -2675,12 +2683,14 @@ def run(args):
                     candidates = dict(canisters)
                 ros_refill = {"grip": SingleXFormPrim(prim_path=links[args.grip_link], name="ros_grip"),
                               "candidates": candidates, "held": None, "local": None, "closed": False,
-                              "pending": {}, "last_release": None, "faces_synced": None}
+                              "pending": {}, "last_release": None, "faces_synced": None,
+                              # 조제기에 넣어 치운 칸(--workcell-consume). 이 세대에는 다시 안 잡는다. 리셋이 비운다.
+                              "consumed": set()}
                 arm["ros_refill"] = ros_refill
                 log(f"refill_ros on scene={args.scene} canisters={len(candidates)} "
                     f"first={next(iter(candidates.values()))[0]} grip_link={args.grip_link} "
                     f"tcp_offset={args.tcp_offset} hold_distance={args.hold_distance} "
-                    f"respawn_delay_s={args.respawn_delay_s}")
+                    f"respawn_delay_s={args.respawn_delay_s} consume={args.workcell_consume}")
                 publish_inventory()
             grip = ros_refill["grip"].get_world_pose()
             link_xyz, link_quat = tuple(map(float, grip[0])), tuple(map(float, grip[1]))
@@ -2689,7 +2699,8 @@ def run(args):
                 tcp = refill.tcp_world(link_xyz, link_quat, args.tcp_offset)
                 if closed:
                     poses = {key: ros_refill["candidates"][key][1].get_world_pose()
-                             for key in ros_refill["candidates"] if key not in ros_refill["pending"]}
+                             for key in ros_refill["candidates"]
+                             if key not in ros_refill["pending"] and key not in ros_refill["consumed"]}
                     nearest = min(poses, key=lambda k: math.dist(tcp, tuple(map(float, poses[k][0]))), default=None)
                     can_xyz = None if nearest is None else tuple(map(float, poses[nearest][0]))
                     distance = math.inf if can_xyz is None else math.dist(tcp, can_xyz)
@@ -2746,6 +2757,21 @@ def run(args):
                     continue
                 del ros_refill["pending"][key]
                 obj = ros_refill["candidates"][key][1]
+                if args.workcell_consume:
+                    # 조제기에 들어간 약통이다 — 선반으로 안 돌아온다.
+                    # 보이지 않는 곳(바닥 아래)으로 치우고 그 칸은 빈 칸이다.
+                    home = canister_home(key)
+                    obj.set_world_pose(position=np.array((home[0], home[1], CONSUMED_PARK_Z)),
+                                       orientation=np.array([1.0, 0.0, 0.0, 0.0]))
+                    obj.set_linear_velocity(np.zeros(3))
+                    obj.set_angular_velocity(np.zeros(3))
+                    if canister_faces is not None:
+                        canister_faces.follow(key, (home[0], home[1], CONSUMED_PARK_Z), (1.0, 0.0, 0.0, 0.0))
+                    ros_refill["consumed"].add(key)
+                    log(f"refill_ros consumed cell={cell_label(key)} left_on_shelf="
+                        f"{len(ros_refill['candidates']) - len(ros_refill['consumed'])}")
+                    publish_inventory()
+                    continue
                 trace.mark("canister.teleport_respawn")
                 obj.set_world_pose(position=np.array(canister_home(key)), orientation=np.array([1.0, 0.0, 0.0, 0.0]))
                 obj.set_linear_velocity(np.zeros(3))
@@ -2770,7 +2796,7 @@ def run(args):
             if layout["v2"] is None or arm_ros is None:
                 return
             ros_refill = arm.get("ros_refill") or {}
-            absent = set(ros_refill.get("pending", {}))
+            absent = set(ros_refill.get("pending", {})) | set(ros_refill.get("consumed", ()))
             if ros_refill.get("held") is not None:
                 absent.add(ros_refill["held"])
             present = {cell_id: (stock_present is None or stock_present.get(cell_id, True))
@@ -2790,7 +2816,7 @@ def run(args):
             """Reset / STOP recovery: drop the attachment; canisters go home through the reset itself."""
             ros_refill = arm.get("ros_refill") if arm is not None else None
             if ros_refill:
-                ros_refill.update(local=None, held=None, closed=False, pending={})
+                ros_refill.update(local=None, held=None, closed=False, pending={}, consumed=set())
                 publish_inventory()
 
         def ros_refill_follow():

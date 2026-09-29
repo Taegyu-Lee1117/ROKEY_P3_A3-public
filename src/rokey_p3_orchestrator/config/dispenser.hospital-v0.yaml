@@ -28,10 +28,27 @@ items:
     - {slot: a, lot_id: lot-ibu-01, expiry: "2027-05-31", count: 0}
     - {slot: b, lot_id: lot-ibu-02, expiry: "2027-11-30", count: 0}
 
+# 선반(논리 재고). 재범 9/29 N3 "쓴 만큼 줄게": 물리 선반 18칸(원통 9·모듈 9, 스테이지 --workcell-consume 로
+# 쓴 약통은 안 돌아온다)에 맞춰 약품마다 9통이다. 보충 한 번에 한 통씩 줄고 리셋이 이 파일 값으로 되돌린다.
+# 로트 05–11 은 합성값이다(카탈로그 cn- 가 없다 — 장착 확인은 물리 칸의 cn-02xx QR 로 한다).
 shelf:
   drug-amox:
     - {lot_id: lot-amox-03, expiry: "2028-03-31", count: 5}
     - {lot_id: lot-amox-04, expiry: "2028-09-30", count: 5}
+    - {lot_id: lot-amox-05, expiry: "2028-12-31", count: 5}
+    - {lot_id: lot-amox-06, expiry: "2028-12-31", count: 5}
+    - {lot_id: lot-amox-07, expiry: "2028-12-31", count: 5}
+    - {lot_id: lot-amox-08, expiry: "2028-12-31", count: 5}
+    - {lot_id: lot-amox-09, expiry: "2028-12-31", count: 5}
+    - {lot_id: lot-amox-10, expiry: "2028-12-31", count: 5}
+    - {lot_id: lot-amox-11, expiry: "2028-12-31", count: 5}
   drug-ibu:
     - {lot_id: lot-ibu-03, expiry: "2028-05-31", count: 5}
     - {lot_id: lot-ibu-04, expiry: "2028-11-30", count: 5}
+    - {lot_id: lot-ibu-05, expiry: "2028-12-31", count: 5}
+    - {lot_id: lot-ibu-06, expiry: "2028-12-31", count: 5}
+    - {lot_id: lot-ibu-07, expiry: "2028-12-31", count: 5}
+    - {lot_id: lot-ibu-08, expiry: "2028-12-31", count: 5}
+    - {lot_id: lot-ibu-09, expiry: "2028-12-31", count: 5}
+    - {lot_id: lot-ibu-10, expiry: "2028-12-31", count: 5}
+    - {lot_id: lot-ibu-11, expiry: "2028-12-31", count: 5}

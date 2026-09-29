@@ -137,6 +137,30 @@ def parse_shelf_kinds(text: str | None) -> dict[str, str] | None:
     return kinds
 
 
+def parse_shelf_stock(text: str | None) -> dict[str, dict[str, int]] | None:
+    """`/m0609/shelf/inventory`(장면 v2 JSON) → {약통 종류: {"present", "total"}}.
+
+    재범 9/29 N3 "현재 알약통 N개·모듈 N개".
+
+    `present` 는 칸(`cells[].present`)이 참인 수 — 스테이지가 들고 있는 것·조제기에 넣어 치운 것(--workcell-consume)은
+    거짓이다. 알려진 종류(`KINDS`)만 센다. v2 가 아니거나 깨졌으면 None. 어떤 입력에도 예외를 던지지 않는다.
+    """
+    if not isinstance(text, str) or not text.strip():
+        return None
+    try:
+        raw = json.loads(text)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(raw, dict) or raw.get("scene") != "v2" or not isinstance(raw.get("cells"), list):
+        return None
+    stock = {kind: {"present": 0, "total": 0} for kind in KINDS}
+    for cell in raw["cells"]:
+        if isinstance(cell, dict) and cell.get("type") in KINDS:
+            stock[cell["type"]]["total"] += 1
+            stock[cell["type"]]["present"] += 1 if cell.get("present") is True else 0
+    return stock
+
+
 def refill_target(item_id: str, slots: list[dict[str, Any]], kinds: dict[str, str]) -> dict[str, Any]:
     """보충 중인 약 하나의 대상. `slots` 는 `DispenserStatus.slots`(dict), `kinds` 는 `parse_shelf_kinds` 결과.
 
