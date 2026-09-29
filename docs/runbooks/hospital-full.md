@@ -5,12 +5,20 @@
 마스터에서 도는 병원 회차는 **창 모드 전 구간 한 바퀴 하나**다(재범 9/23). 기동만·보충만 같은 부분 회차는 돌리지
 않는다. 확인이 필요하면 오프라인(usd-core·단위 시험)으로 하고 Isaac 은 한 바퀴 안에서 본다.
 
+- 기준: 릴리스 `v1.1.0` = main `f316197`(#797). 2026-09-30 에 `tools/demo_v2.sh`·`sim/standalone/pharmacy_stage.py` PRESETS 와 대조했다.
+- `v1.1.0` 기본은 **카메라 집기**다. 봉투는 A1 모듈 탁자에 정착한다. AMR 은 A1 도크(= 적재 자리)에서 움직이지 않고 집는다(#790, #797).
+- `v1.1.0` 트리로 돈 한 바퀴 L3 기록은 이 문서를 고친 시각에 없었다. #797 은 L3 미실행으로 병합됐다. 카메라 배송 성공은 `05b8e28` 의 `bed_a1` 1건이다([실습45](../practice/simworld/practice-45.md)).
+- 동결 protocol v4 를 넘은 구성은 `v1.0.0` 회전 7(`9760d9d`, 참값 집기)이다([회전 장부](../reha/campaigns.md)). 3.2 절을 본다.
+- 받는 법·멈추는 법·되돌리는 법은 [배포 런북](deployment.md)이다. 런북 전체 목록은 [런북 색인](README.md)이다.
+
 ## 0. 새 PC 에서 처음 (한 번만)
 
 README 와 이 문서만 보고 새 clone 에서 한 바퀴를 돌았다. 첫 시도가 주문 전에 멈췄다. 마클1 이다. 회차32 다. 5a51804 다. #240 이다.
 그때 막힌 줄을 여기 순서대로 푼다. 이미 도는 PC 는 건너뛴다.
 
-1. **빌드.** 저장소 루트에서 `colcon build`. `P3_INSTALL` 기본이 `$REPO/install` 이다.
+1. **받기와 빌드.** 릴리스는 따로 된 디렉토리로 받는다([배포 런북 3절](deployment.md#3-릴리스를-따로-받는다)).
+   `git worktree add ../release/v1.1.0 v1.1.0` 다음 그 디렉토리에서 `colcon build`. `P3_INSTALL` 기본이 `$REPO/install` 이다.
+   새 worktree 에는 아래 2·3 의 Git 밖 파일(웹 venv, 조제기 자산)이 없다. 그 디렉토리에서 다시 한다.
 2. **웹 백엔드 venv.** `demo_v2.sh` 는 `web/backend/.venv/bin/python` 으로 웹을 띄운다(`P3_WEB_PY`). 없으면 만든다.
    `--system-site-packages` 가 빠지면 venv 안에서 `rclpy` 가 안 보여 실물 모드가 죽는다([web/backend/README](../../web/backend/README.md)).
 
@@ -69,10 +77,10 @@ README 와 이 문서만 보고 새 clone 에서 한 바퀴를 돌았다. 첫 �
    | tmux | `tmux ls` | `p3v2-*` 세션 없음(다른 세션도 없어야 한다) |
    | load | `cat /proc/loadavg` 첫 값 | 그 장비 유휴 기준선의 2배 이하. 기준선은 회차 보고에 적는다 |
 
-   `boot_check` 가 이 넷을 게이트로 보게 되면(담당 최적화, #576) 그 FAIL 을 따른다. 그 전까지는 위 표를 손으로 본다.
+   `boot_check` 의 `stale` 점검이 기동 뒤에 이 넷을 본다(#676, `P3_LOAD_BASELINE`). 기동 전에는 `boot_check` 가 돌지 않으므로 위 표를 손으로 본다.
 
-   끝나면 `P3_WORLD=hospital tools/demo_v2.sh down` 을 한다(up 과 같은 월드. 없이 부르면 tmux `p3v2-nav` 가 남는다,
-   마클1 9/25 회차73). 자기가 연 녹화기와 창을 닫는다. 위 표를 다시 본다. **잔류 0** 을 확인한다. 회차 보고
+   끝나면 `P3_WORLD=hospital tools/demo_v2.sh down` 을 한다(up 과 같은 월드). 마클1 9/25 회차73 은 월드 없이 내려
+   tmux `p3v2-nav` 가 남았다. 지금 `down` 은 월드와 상관없이 역할 세션을 다 본다(`DOWN_ALL`). 자기가 연 녹화기와 창을 닫는다. 위 표를 다시 본다. **잔류 0** 을 확인한다. 회차 보고
    (마클 5줄)에 "잔류 0" 한 줄을 넣는다. 0 이 아니면 무엇이 남았는지 적는다.
 
 **주의.** 자산 ZIP release 는 비공개다. 인증 없이 `curl` 로 받으면 404 다(master01). 받는 법은 위 `gh` 다. 일반 공개는 하지 않는다. G7 후속이다.
@@ -102,7 +110,8 @@ README 와 이 문서만 보고 새 clone 에서 한 바퀴를 돌았다. 첫 �
 ## 2. 한 바퀴
 
 ```bash
-# #784 뒤 병원 기본은 카메라 QR(봉투·인식표)이다. 동결 protocol v4 회차면 P3_CAMERA_POUCHES=0 을 더한다(아래 골든 명령).
+# v1.1.0 병원 기본은 카메라 집기다(봉투·인식표 QR, A1 탁자 정착, 도크 = 적재). 동결 protocol v4 회차면
+# P3_CAMERA_POUCHES=0 을 더한다(3.2 절 명령). 증거 회차면 P3_RUN_HOST=master01(또는 master02)도 준다.
 P3_WORLD=hospital P3_SIM_SENSORS=1 \
   P3_AMR_COMBINED=<ridgeback_ur5.usd> P3_M0609=<M0609 자산 루트> \
   P3_HOSPITAL_SCENE=~/markle_tmp/m2-hospital-base-<SHA>/base.usda \
@@ -110,7 +119,7 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 \
   P3_DISPENSER_FILE=$REPO/src/rokey_p3_orchestrator/config/dispenser.hospital-v0.yaml \
   P3_BROWSER=firefox P3_SCREEN_SIZE="<W H>" \
   P3_DOMAIN=<도메인> tools/demo_v2.sh up
-# 웹 창(firefox)에서 ord-0001(bed_a1) 한 건. 끝나면 P3_WORLD=hospital tools/demo_v2.sh down(월드 없이 내리면 p3v2-nav 가 남는다), 그다음 0절 7 의 잔류 0 확인
+# 웹 창(firefox)에서 ord-0001(bed_a1) 한 건. 끝나면 P3_WORLD=hospital tools/demo_v2.sh down, 그다음 0절 7 의 잔류 0 확인
 ```
 
 `P3_BROWSER` 가 없으면 웹 창이 안 뜨고, `P3_SCREEN_SIZE` 가 모니터와 다르면 화면 반반 배치가 어긋난다(0절 5).
@@ -126,7 +135,8 @@ export ROS_DOMAIN_ID=<P3_DOMAIN 과 같은 값>
 [ -f ~/.ros/fastdds_whitelist.xml ] && export FASTRTPS_DEFAULT_PROFILES_FILE=~/.ros/fastdds_whitelist.xml
 # 두 PC 모드(P3_PEER 를 줬을 때)면 이것도: export ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET
 python3 tools/boot_check.py --stage-log ~/p3_demo_logs/<기동시각>-stage.log --record <녹화 파일> \
-  --costmap-topic /amr_1/global_costmap/costmap --nav-log ~/p3_demo_logs/<기동시각>-nav.log
+  --costmap-topic /amr_1/global_costmap/costmap --nav-log ~/p3_demo_logs/<기동시각>-nav.log \
+  --tree-sha <카드가 준 40자 SHA>     # v1.1.0 이면 f316197d3e7b3b64a33a0dd29c4468fde26910a1
 ```
 
 - **ROS 환경이 스택과 달라지면 `/clock` 이 안 보여 `clock` 점검이 걸린다**(마클1 회차 관측, 최적화 9/24). `demo_v2.sh` 는
@@ -143,30 +153,37 @@ python3 tools/boot_check.py --stage-log ~/p3_demo_logs/<기동시각>-stage.log 
   `window` 가 걸렸다. 창 배치는 창이 없으면 `--wait-s`(기본 30 s) 동안 다시 찾는다. `boot_check` 는 창이 자리에 올 때까지
   `--window-wait-s`(기본 20 s) 기다린다. **창 배치가 0 으로 끝난 뒤에 `boot_check` 를 돌린다.** 창 배치가 3 이면 웹 창이
   떴는지 보고 창 배치부터 다시 돌린다.
-- `boot_check.py` 는 #625 로 main 에 들어온다. 그 전 SHA 에는 없다.
+- `boot_check.py` 는 #625 로 main 에 들어왔다. 그 전 SHA 에는 없다.
 - **`--costmap-topic`·`--nav-log` 는 v1.0 회전부터 기본이다**(작전 결정 9/27, "기능 기본 ON" — 9/23 교훈).
   `costmap` 점검(#742, 시뮬통합 카드, 회차133 #240 5848721883): 전역 코스트맵이 Nav2 기본 빈 격자
   (5x5 m)로 남아 로봇이 범위 밖이 되는 사고를 주문 전에 잡는다. `--costmap-topic` 을 안 주면 이 점검은
-  늘 통과다. **지금 도는 campaign3·4(a4b1a4e)는 이 플래그가 생기기 전 SHA 라 영향이 없다** — 그 회전은
-  위 명령에서 이 두 플래그를 빼고 그대로 쓴다.
+  늘 통과다. 플래그가 생기기 전 SHA(campaign3·4 의 `a4b1a4e` 등)에서는 이 두 플래그를 뺀다.
+- **`--tree-sha` 를 주면 tree 게이트가 켜진다.** 지금 트리가 그 SHA 인지, 작업 트리가 깨끗한지, `boot_check`·
+  `demo_v2.sh`·`hospital_orders.py` 가 그 트리 안의 파일인지 본다. `tree` 는 `--skip` 으로 뺄 수 없다(`boot_check.py` 머리 주석).
 
 | 값 | 기본 | 뜻 |
 | --- | --- | --- |
 | `P3_WORKCELL_LAYOUT` | 없음 (**필수**) | 1절이 만든 `workcell.json`. 비우면 기동이 멈춘다 — 빈월드 조제실로 되돌아가는 길은 없다(재범 9/23) |
 | `P3_HOSPITAL_SCENE` | `sim/scenes/hospital_navigationv1.usda` | 1절이 만든 `base.usda` 를 준다. 기본값(씬 원본)은 조제실이 없다 |
 | `P3_AMR_COMBINED` | 없음 (**필수**) | 합본 ridgeback_ur5. 병원에서 봉투를 집는 팔이 이것이다 |
-| `P3_DISPENSER_FILE` | 없음 (**필수**) | `dispenser.hospital-v0.yaml` 이면 한 바퀴에 모듈 보충(기동 직후)과 원통 보충(첫 봉투 뒤)이 각각 난다 |
-| `P3_AMR_START` | `-8.995 4.686` | `zones.hospital.yaml` 의 `dock_1`. 9/29 재범 B안으로 A1 충전 도크 = 적재 자리(도크에서 바로 파지). 전에는 `-7.272 4.784`(9/25 벽 앞)·`-8.238 4.169` |
-| 도크 정차(9/29 모듈 왼쪽) | dock_1 (−8.995, 4.686) = `load` · dock_2 (−6.015, 4.686) · dock_3 (−3.018, 4.686) · dock_4 (−0.076, 4.686), yaw −90° | 재범 9/29 B안(A1 도크 = 적재 자리) 뒤 "도킹 스테이션 옮길꺼면 다 옮겨야지": 넷 다 제 모듈 왼쪽, A1 도크와 같은 상대 자리(모듈 왼끝에서 0.577 m). 전에는 9/25 벽 앞(모듈 오른쪽, dock_2 −4.292 · dock_3 −1.295 · dock_4 1.646, y 4.784). **떠날 때는 접근점까지 곧게 물러난 뒤 돈다** — 도크에서 제자리로 돌면 옆 모듈(중심↔모듈 0.577 < 회전 반경 0.638)에 닿는다(회차77, #240 5820319699). 접근점에서 모듈까지 회전 반경 + 0.10 m. 여벌 AMR(N=2·4)은 dock_2–4 에 선다. `hospital_nav.dock_like_load_pose`, navigation `routes.DEPART_BY_SLIDE_KINDS` |
-| `P3_ZONES`·`P3_ROUTES`·`P3_ORDER_POOL` | `*.hospital.yaml` | 주행·웹·스테이지가 같은 파일을 받는다(`up` 이 대조하고 다르면 멈춘다) |
-| `P3_BELT_TIMEOUT_S` | `60` | 잰 운반 34.58 s(#240)보다 넉넉히 |
-| `P3_DISPENSE_TIMEOUT_S` | `30` | 어댑터가 Isaac 조제 응답을 기다리는 wall 시한. 계약 기본 2 s 로는 병원 틱이 길어 거부된다. 10 에서 ord-0009 가 `not_ready` 로 3회 거부됐다. #660(afc1135) 뒤 `tools/demo_v2.sh` 128행 기본이 30 이다 |
+| `P3_DISPENSER_FILE` | 없음 (**필수**) | `dispenser.hospital-v0.yaml` 을 준다. #791 뒤 선반 논리 재고는 약품마다 9통이다. #791 전 회차에서는 한 바퀴에 모듈 보충(기동 직후)과 원통 보충(첫 봉투 뒤)이 각각 났다. v1.1.0 에서 같은지는 L3 미확인이다 |
+| `P3_CAMERA_POUCHES` | `1`(병원) | 재범 9/29 "QR 반드시 찍고"(#784). 봉투 QR 이 주문과 맞아야 집는다. **동결 protocol v4 회차는 `0` 을 명시한다**(v4 는 참값 집기 구성이다. 카메라 회차는 새 protocol 이다). 이 값이 아래 여러 기본을 가른다. 아래 행에 "카메라 · 참값" 으로 나눠 적었다 |
+| `P3_AMR_START` | 카메라 `-8.266 4.102` · 참값 `-8.995 4.686` | 둘 다 그 구성의 zones 파일에 있는 `dock_1` 이다. `dock_1` = `load` 다(#790 B안, #797). 카메라 자리는 `zones.hospital-receiver.yaml`, 참값 자리는 `zones.hospital.yaml` 이다. 전 값은 `-7.272 4.784`(9/25 벽 앞)·`-8.238 4.169` 였다 |
+| 도크 정차(9/29 모듈 왼쪽) | 참값 zones: dock_1 (−8.995, 4.686) = `load` · dock_2 (−6.015, 4.686) · dock_3 (−3.018, 4.686) · dock_4 (−0.076, 4.686), yaw −90°. 카메라 zones: dock_1 = `load` (−8.266, 4.102), dock_2–4 는 같다 | 재범 9/29 B안(A1 도크 = 적재 자리) 뒤 "도킹 스테이션 옮길꺼면 다 옮겨야지": 넷 다 제 모듈 왼쪽, A1 도크와 같은 상대 자리(모듈 왼끝에서 0.577 m, #795). 카메라 구성의 dock_1 은 #797 이 탁자 앞 적재 자리로 옮겼다. 전에는 9/25 벽 앞(모듈 오른쪽, dock_2 −4.292 · dock_3 −1.295 · dock_4 1.646, y 4.784). **떠날 때는 접근점까지 곧게 물러난 뒤 돈다** — 도크에서 제자리로 돌면 옆 모듈(중심↔모듈 0.577 < 회전 반경 0.638)에 닿는다(회차77, #240 5820319699). 접근점에서 모듈까지 회전 반경 + 0.10 m. 여벌 AMR(N=2·4)은 dock_2–4 에 선다. `hospital_nav.dock_like_load_pose`, navigation `routes.DEPART_BY_SLIDE_KINDS` |
+| `P3_ZONES`·`P3_ROUTES` | 카메라 `zones/routes.hospital-receiver.yaml` · 참값 `zones/routes.hospital.yaml` | 주행·웹·스테이지가 같은 파일을 받는다(`up` 이 대조하고 다르면 멈춘다). 두 벌은 `sim/standalone/hospital_nav_files.py` 로 다시 만든다(7절, [hospital-nav-l3 5절](hospital-nav-l3.md#5-다시-만들기isaac-없이)) |
+| `P3_ORDER_POOL` | `order_pool.hospital.yaml` | 스택·웹·스테이지가 같은 파일을 받는다 |
+| `P3_UR5_ARM_PARAMS` | 카메라 `ur5_arm.amr-combined.camera-receiver.yaml` · 참값 `ur5_arm.amr-combined.gripper.yaml` | 주지 않으면 `demo_v2.sh` 가 고른다. 카메라 판은 추가 하강 0.05 m 실측 보정이 들어 있다(#796, 근본 수정 아님) |
+| `P3_HOSPITAL_RECEIVER_PRIM` | 카메라 `/World/P3Base/Scene/Environment/hospital/SM_SideTable_02a_74` · 참값 없음 | A1 모듈 탁자다. 봉투가 여기 정착한다. 빈 값을 주면 끈다. 그때는 `P3_ZONES` 도 `zones.hospital.yaml` 로 준다(`demo_v2.sh` 머리 주석) |
+| `P3_BELT_VIEW_OFFSET`·`P3_DISPENSE_WHILE_DISPATCHING` | 카메라 `0`·`true` · 참값 (쓰지 않음)·`false` | 카메라 기본은 적재 자리로 가는 동안 첫 조제를 시작한다(#796 프로필). 관측점 오프셋은 카메라 집기에서만 스택에 넘어간다 |
+| `P3_V2_RAIL_SELECT` | `preferred_first` | M0609 레일 후보 순서다. #797 에서 기본이 됐다(재범 9/29 "디폴트로 켜서"). 되돌리기는 `first_feasible` 이다 |
+| `P3_BELT_TIMEOUT_S` | `60` | 잰 운반 34.58 s(#240)보다 넉넉히. 34.58 s 는 컨베이어 배율 1 에서 잰 값이다. #789 가 preset 배율을 2 로 올렸다. 2 배에서 잰 운반 시간은 아직 없다 |
+| `P3_DISPENSE_TIMEOUT_S` | `30` | 어댑터가 Isaac 조제 응답을 기다리는 wall 시한. 계약 기본 2 s 로는 병원 틱이 길어 거부된다. 10 에서 ord-0009 가 `not_ready` 로 3회 거부됐다. #660(afc1135) 뒤 `tools/demo_v2.sh` 의 hospital 기본이 30 이다 |
 | `P3_STAGE_TIMEOUT_S` | `900` | 병원은 충돌체를 굽느라 기동이 길다 |
 | `P3_LOAD_BASELINE` | master01 `8.4` · master02 `13.2` | `boot_check` stale 의 load 기준선이다. 1 분 load 가 그 2 배를 넘으면 걸린다. 값은 잔류를 정리한 N=1 회차의 load 중앙이다. master01 은 회차46 이다. master02 는 `af78350` 이다. 출처는 `docs/presentation/challenge-multipc-bench.md`(main `dd5f240`) 다 |
 | `P3_ARM_READY` | `완료 종류: .*cylinder` | 팔이 종류별 집계 뒤 찍는 줄. 18칸이라 빈월드의 `16/16칸` 을 기다리면 안 된다 |
-| `P3_CAMERA_POUCHES` | `1`(병원) | 재범 9/29 "QR 반드시 찍고"(#784). 봉투 QR 이 주문과 맞아야 집는다. 팔 params 기본이 camera 판이다. **동결 protocol v4 회차는 `0` 을 명시한다**(v4 는 참값 집기 구성이다. 카메라 회차는 새 protocol 이다) |
-| `P3_CAMERA_TAGS` | `P3_CAMERA_POUCHES` 를 따름 | 병상·스테이션 인식표(pt-·st-)도 손 카메라 QR 로 읽는다(`scan_tag_source:=camera`, 팔 `tag_standoff_m` 0.25 제안값). `0` 이면 인식표만 참값이다 |
-| `P3_STAGE_ARGS` | 없음 | 스테이지에 더 줄 인자. 예 `--seed 7 --workcell-empty-cells 6` (약통 시드 배치) |
+| `P3_CAMERA_TAGS` | `P3_CAMERA_POUCHES` 를 따름 | 병상·스테이션 인식표(pt-·st-)도 손 카메라 QR 로 읽는다(`scan_tag_source:=camera`). `demo_v2.sh` 가 팔 params 의 `tag_standoff_m` 이 0 보다 큰지 본다. `0` 이면 인식표만 참값이다 |
+| `P3_CAMERA_VIEW` | `0` | `1` 이면 QR 추적 영상 `/amr_1/hand_camera/qr_view` 를 `rqt_image_view` 창으로 띄운다(#787). 카메라 집기일 때만 뜬다 |
+| `P3_STAGE_ARGS` | 없음 | 스테이지에 더 줄 인자. 예 `--seed 7 --workcell-empty-cells 6` (약통 시드 배치). 병원 preset 기본은 18칸을 다 채운다(`workcell_empty_cells` 0, #791) |
 
 ### Play/Stop
 
@@ -186,6 +203,13 @@ AMR 까지 되살아나는 것은 `79a0800` 부터다. #641 이다. 회차39 에
 | ④ | 합본이 집어 싣는다 | `pouch placed … in_slot=True offset_xy=`, `PickPouch … ok` | 트레이 칸 안. 놓기 오차는 기록만 한다 |
 | ⑤ | 병상·복귀·주문 | `GoToZone bed_a1` SUCCEEDED, `bed_a1/cabinet present=true`, `ORDER_DONE`, AMR 이 도크 | 주행 touch 0, 주문 1건 완료 |
 
+위 줄 이름은 참값 집기 회차(protocol v4)에서 쓴 것이다. `v1.1.0` 카메라 기본에서는 둘이 다르다.
+
+- ③: 봉투가 롤러 끝이 아니라 A1 탁자에 정착한다. 기동 줄 `hospital receiver prim=… settle_s=1.0` 이 나온다. 정착을 알리는 줄의 이름은 이 문서에서 코드와 대조하지 않았다(미확인).
+- ③: 기준 60 s 와 잰 값 34.58 s 는 컨베이어 배율 1 의 것이다. 배율 2(#789)의 값은 아직 없다.
+- ④·⑤: 봉투 `ord-` QR 과 병상 `pt-` QR 을 손 카메라로 읽는다. [실습45](../practice/simworld/practice-45.md)는 `AUTH_OK` 뒤 `ORDER_DONE`·`DELIVERED`·`DOCKED` 였다.
+- 카메라 집기에서 `bed_a1` 밖 목적지와 반복 신뢰성은 확인하지 않았다(#796, #797).
+
 ### 3.1 골든 회차
 
 같은 골든 SHA 로 돈 회차를 한 줄씩 적는다. 기록은 `docs/reha/`, 원문은 #240 이다.
@@ -194,16 +218,24 @@ AMR 까지 되살아나는 것은 `79a0800` 부터다. #641 이다. 회차39 에
 | --- | --- | --- | --- | --- |
 | 9/23 23:23 | `4d01333` · master02 · 합본 **N=2**(`amr_2` dock 대기) | 5/5 | **state 는 2 다. DELIVERED 다.** /Amr/ touch 는 0 이다. rtf 는 0.429 다. stall 은 1 이다 | #240 5796814149 다. [리하04](../reha/reha-04.md) 다. 촬영 2대 판정을 충족한다. 감속기는 `여유 모름` 이다. 50 % 로 고정이다. #620 이다 |
 
-### 3.2 골든 구성
+### 3.2 기준 구성 — 릴리스와 골든
 
-골든은 팀이 합의한 한 점이다. 이 구성이면 판정선을 넘는다. 회차 보고는 이 절을 가리킨다.
-바꾸고 싶은 것은 실험 SHA 로 돌린다. 회차마다 변수는 하나다(작전 규칙 ③).
-새 골든은 마1검증 초록과 판정선 한 바퀴 통과가 둘 다 있어야 선다(규칙 ④).
+회차 보고는 이 절을 가리킨다. 9/27 `v0.5.0-rc.1` 부터 기준 SHA 는 릴리스 태그와 [배포 기록](../../evidence/deployments/README.md)으로 남았다.
 
-**지금 골든은 `aca8840` 이다(골든-4).** SHA 는 바뀐다. 바뀌면 이 줄만 고친다.
+| | 태그 · 커밋 | 구성 | 판정 기록 |
+| --- | --- | --- | --- |
+| 지금 릴리스 | `v1.1.0` · `f316197` | 카메라 집기 기본(2절 명령) | acceptance 회전 없음(릴리스 노트). 한 바퀴 L3 기록 없음 |
+| 마지막 acceptance 통과 | `v1.0.0` · `a5d1107`(회전 7 은 `9760d9d` 트리) | 참값 집기, protocol v4(아래 명령) | 회전 7 14/14, attempt 12·13 미실행([회전 장부](../reha/campaigns.md), [v1.0.0 배포 기록](../../evidence/deployments/2026-09-28-jaebeom-v1-0-0.md)) |
 
-- **지금 골든 후보는 main `0b1319b` 다**(작전 9/25). campaign 2 는 진행 중이다. 골든-5 승격은 campaign 2 뒤
-  재범이 한다. v0.5.0-rc.1 태그도 재범이 한다. 그 전까지 위 "지금 골든" 줄은 그대로다.
+- 아래 명령을 `v1.1.0` 트리에서 돌리면 회전 7 과 다른 구성이다. 컨베이어 2배(#789), 감속기 근접 0.7 m/s(#788), 도크 = 적재(#790), 조제실 가득·소모(#791), 도크 벽 반투명(#792), 레일 `preferred_first`(#797)가 더해졌다.
+- 그 구성으로 돈 회전 기록은 이 문서를 고친 시각에 없었다.
+- 감속기 긴급정지 수정은 `v1.1.0` 에도 없다. #752 는 진단이다(릴리스 노트).
+- 바꾸고 싶은 것은 실험 SHA 로 돌린다. 회차마다 변수는 하나다(작전 규칙 ③).
+
+**지난 골든 기록(9/23–9/25).** 골든은 그때 팀이 합의한 한 점이었다. 새 골든은 마1검증 초록과 판정선 한 바퀴 통과가 둘 다 있어야 섰다(규칙 ④).
+마지막 골든은 골든-4 `aca8840` 이었다. 아래 줄은 그때 기록이다.
+
+- 9/25 골든 후보는 main `0b1319b` 였다(작전 9/25). 그 뒤 `v0.5.0-rc.1`·`v0.5.0` 태그가 찍혔다([v0.5.0 배포 기록](../../evidence/deployments/2026-09-27-jaebeom-v0-5-0.md)).
   - main `0b1319b` = RC-4 `64e5ab7`(#706) + campaign 2 스택(#712: 보관함 참값이 안에 있는 주문마다 present, 상판 비전
     계측, 간호스테이션 칸 B 하나, 로비 범례) + 자산 해시 정오표(#715: 0절 `f519fb2c…` 는 자산 ZIP, 조제기 `model.usd` 는
     `731307e2…`) + phase F 집계(#714).
@@ -246,7 +278,8 @@ AMR 까지 되살아나는 것은 `79a0800` 부터다. #641 이다. 회차39 에
   복도 DEPARTED→ARRIVED 는 113 s 에서 99 s 다.
 - 골든-1 `4d01333` 은 기록만 남긴다. supersedes 다. 골든-2 `138cbac` 가 대체한다. 9/24 다.
 
-명령은 이렇다. 1절 준비기로 `base.usda`·`workcell.json` 을 먼저 만든다.
+protocol v4(참값 집기) 회차의 명령은 이렇다. 1절 준비기로 `base.usda`·`workcell.json` 을 먼저 만든다.
+`P3_CAMERA_POUCHES=0` 이면 `demo_v2.sh` 가 참값 쪽 기본을 고른다. zones 는 `zones.hospital.yaml`, 출발은 `-8.995 4.686`, 팔은 gripper 판, 탁자 정착은 끔이다.
 
 ```bash
 P3_WORLD=hospital P3_SIM_SENSORS=1 P3_CONTAINER_QR=1 P3_CAMERA_POUCHES=0 \
@@ -258,23 +291,26 @@ P3_WORLD=hospital P3_SIM_SENSORS=1 P3_CONTAINER_QR=1 P3_CAMERA_POUCHES=0 \
   P3_DOMAIN=<도메인> tools/demo_v2.sh up
 ```
 
-`P3_STAGE_ARGS` 는 비운다. 인자를 더 주면 골든이 아니다. 촬영 뷰(`--view <이름>`)만 예외다.
+`P3_STAGE_ARGS` 는 비운다. 골든 시절 규칙은 "인자를 더 주면 골든이 아니다" 였다. 촬영 뷰(`--view <이름>`)만 예외였다.
 
-| 값 | 골든 | 비고 |
+| 값 | v4 회차(참값) | 비고 |
 | --- | --- | --- |
-| `P3_AMR_COUNT` | `1` | 촬영은 `2` 다. 골든 N=2 는 5/5 다. DELIVERED 다. touch 는 0 이다. 3.1 표다. 리하04 다 |
+| `P3_AMR_COUNT` | `1` | 촬영은 `2` 다. 골든 N=2 는 5/5 다. DELIVERED 다. touch 는 0 이다. 3.1 표다. 리하04 다. protocol v4 의 N=2 는 attempt 9·10 이다 |
 | `P3_SIM_SENSORS` | `1` | 봉투는 참값 센서로 집는다 |
-| `P3_CAMERA_POUCHES` | `0`(**명시**) | #784 뒤 병원 기본은 `1`(카메라 QR)이다. 골든·v4 는 참값 집기라 `0` 을 줘야 같은 구성이다. 안 주면 v4 밖 회차가 된다 |
+| `P3_CAMERA_POUCHES` | `0`(**명시**) | #784 뒤 병원 기본은 `1`(카메라 QR)이다. v4 는 참값 집기라 `0` 을 줘야 같은 구성이다. 안 주면 v4 밖 회차가 된다 |
 | `P3_CONTAINER_QR` | `1` | 약통 QR 면과 M0609 손 카메라 |
 | `P3_DISPENSE_TIMEOUT_S` | `30` | 계약 기본 2 s 는 병원 틱에 짧다. 10 에서 ord-0009 `not_ready` 3회였다. #660(afc1135) 뒤다. `demo_v2.sh` 기본은 30 이다 |
 | `P3_STAGE_TIMEOUT_S` | `900` | 충돌체를 굽느라 기동이 길다 |
-| 속도(exp/speed-90) | M0609 관절 2.356/2.356/2.827/3.534/3.534/3.534 rad/s·TCP 0.9 m/s, 추종기 0.9 m/s·0.9 m/s²·slow_radius 1.5 m·0.9 rad/s·1.8 rad/s² | 재범 9/24 20:4x "속도 90% 바로" 다. M0609 은 두산 사양의 90% 다. 추종기는 Nav2 상한(1.0 m/s·1.0 rad/s·1.0/2.0)의 90% 다. Nav2 최고 1.0 은 그대로다. 감속기 50% 는 그대로다. UR5 는 그대로다. 레일(0.8)은 그대로다. 벨트는 그대로다. 관절 가속은 그대로다. 표는 `docs/analysis/2026-09-24-speed-90-plan.md` 다. 두 마스터 통과 전에는 골든이 아니다 |
+| 속도(exp/speed-90) | M0609 관절 2.356/2.356/2.827/3.534/3.534/3.534 rad/s·TCP 0.9 m/s, 추종기 0.9 m/s·0.9 m/s²·slow_radius 1.5 m·0.9 rad/s·1.8 rad/s² | 재범 9/24 20:4x "속도 90% 바로" 다. M0609 은 두산 사양의 90% 다. 추종기는 Nav2 상한(1.0 m/s·1.0 rad/s·1.0/2.0)의 90% 다. Nav2 최고 1.0 은 그대로다. 감속기 50% 는 그대로다. UR5 는 그대로다. 레일(0.8)은 그대로다. 벨트는 그대로다. 관절 가속은 그대로다. 표는 `docs/analysis/2026-09-24-speed-90-plan.md` 다. RC-3 부터 main 값이다(`module_path.py`·`navigation_params.yaml`). 감속기 근접은 #788 에서 0.7 m/s 가 됐다(아래 작은 표) |
 | `pouch_pool`(스테이지, preset 기본) | `15` | `HOSPITAL_POUCH_POOL`(`sim/standalone/pharmacy_stage.py`)이다. 풀 8 에서 ord-0009·0010 이 `pool_exhausted` 로 거부됐다. 12 = 주문 풀 10 + 여벌 2 였고(#643), 9/25 테이블 주문 셋(B·C1·C2)이 더해져 15 = 13 + 여벌 2 다. `docs/architecture/stage-arguments.md` 1절이다 |
 | `P3_ARM_READY` | `완료 종류: .*cylinder` | 18칸이다. 빈월드의 `16/16칸` 을 기다리지 않는다 |
 | `tray_clip`(스테이지, preset 기본, RC-3·4) | 켬 | 칸에 멈춘 봉투를 트레이에 붙이고 팔이 잡으면 푼다(`fcec7a8`). RC-2 10/10, 밀림 최대 0.0205 m 다. 끄기는 `--no-tray-clip` 이다 |
 | `hospital_decor`(스테이지, preset 기본, RC-3·4) | 켬 | 바닥 안내선·자리 표시·충전 표시에 M0609 셀 바닥(`0cfdb93`)이 더해진다. RC-4 는 B 파랑·C 초록·D 노랑 유도선·정차 칸·테이블 윗면 색과 로비 범례를 더한다. 충돌체가 없다. 끄기는 `--no-hospital-decor` 다 |
 | `traffic_dummies`(스테이지, preset 기본, RC-3·4) | `2` | `HOSPITAL_TRAFFIC_DUMMIES` 다. 로비·복도 고정 루프 0.5 m/s, 진짜 AMR 이 1.5 m 안이면 선다. 끄기는 `--traffic-dummies 0` 이다 |
 | `pedestrians`(스테이지, preset 기본, RC-3·4) | `2` | `HOSPITAL_PEDESTRIANS` 다. 로비·병동 앞 복도 왕복 선에 한 명씩, 0.8 m/s(`63eeb29`). RC-4 는 AMR 1.5 m 안이면 선다(`0537e61`). 2.2 m·2 s 에 재개한다. 끄기는 `--pedestrians 0` 이다 |
+| `conveyor_speed_scale`(스테이지, preset 기본, v1.1.0) | `2.0` | `HOSPITAL_CONVEYOR_SPEED_SCALE` 다(#789). 잰 표면 속도에 곱한다. 회전 7 은 배율 1 이었다. 되돌리기는 `--conveyor-speed-scale 1` 이다. 끝 롤러 튐·분기 낙하·A1 정착은 L3 미확인이다 |
+| `workcell_empty_cells`·`workcell_consume`(스테이지, preset 기본, v1.1.0) | `0`·켬 | 선반 18칸을 다 채운다. 쓴 약통은 선반으로 안 돌아오고 바닥 아래로 치운다. 리셋이 다시 채운다(#791). #791 전 preset 은 4칸을 비웠고 쓴 약통이 돌아왔다 |
+| `dock_wall_opacity`(스테이지, preset 기본, v1.1.0) | `0.35` | `HOSPITAL_DOCK_WALL_OPACITY` 다(#792). 조제실 남쪽 도크 벽의 재질만 바꾼다. 라이다·rtf 영향은 L3 미확인이다 |
 
 스테이지 기본값은 preset `hospital` 이 준다. 인자로 주지 않는다.
 
@@ -298,17 +334,18 @@ RC-3·4 스테이지 로그의 기록 줄이다. 판정선이 아니다. protoco
   나가면 `encounter end who=… dist_min=<m> sim=<s>`(end 의 dist_min 이 그 구간 최솟값, `7bf81cc`).
 - 한 정거장 여러 봉투(RC-4): 팔 로그 `정거장 칸 N: <주문> 를 <zone>/cabinet x ±0.15 m 에 놓는다`(첫 봉투는 줄 없음 = 가운데).
 
-| 항목 | 골든 | 근거 |
+| 항목 | v1.1.0 | 근거 |
 | --- | --- | --- |
-| `--rail-drive` | `1e5 1e4 5e4` | 마클2 94f19fb. loop stall 5 → 0 |
+| `--rail-drive` | `1e5 1e4 5e4` | 마클2 94f19fb. loop stall 5 → 0. preset `VERIFIED_RAIL_DRIVE` 다 |
 | `--render-every` | `2` | 마클1 `5a10c79` 다. 회차 11 이다. 회차 12 다. rtf 는 0.418 에서 0.690 이다. 둘 다 5/5 다 |
 | 최고 속도 | `1.0 m/s` | 1.5 는 되돌렸다. 적재 자리 touch 가 났다(4절) |
-| 근접 속도 | `0.5 m/s` | #240 의 잰 값이다 |
+| 근접 속도 | `0.7 m/s` | #788(`slow_speed_mps`, `nav2_params.yaml`). 회전 7 과 골든은 `0.5 m/s` 였다(#240 의 잰 값). 0.7 의 touch·정차는 L3 미확인이다 |
 
 씬은 `sim/scenes/hospital_navigationv1.usda` 이고 sha256 앞 16자는 `8c144b9b85b1967e` 다.
 `ridgeback_ur5.usd`·M0609 자산은 사이트 값이다. 여기서 못 잰다. 회차 보고가 경로와 sha256 을 적는다.
 
-판정선은 다섯이다. 하나라도 못 넘으면 골든이 아니다.
+한 바퀴 판정선은 다섯이다. 골든 시절에는 하나라도 못 넘으면 골든이 아니었다.
+acceptance 회전의 판정선(성공 ≥ 15/16, 실패 분류 의무)은 동결 protocol `experiments/protocols/hospital-full-acceptance-v4.json` 의 §7 이다.
 
 | # | 보는 것 | 기준 |
 | --- | --- | --- |
@@ -382,11 +419,19 @@ rtf 는 **같은 장비끼리만** 비교한다. 켬/끔 같은 한 변수 비�
 `loop stall wall_s=… recent_calls=…` 가 그 틱의 호출을 남긴다 — 그 줄로 원인을 가린다.
 약통 QR `container_refused … reason=unreadable` 은 QR·카메라 담당 몫이다.
 
+`v1.1.0` 에 남은 것(릴리스 노트와 잠금 표 기준):
+
+- 감속기 긴급정지 감지는 고치지 않았다. #752 는 진단이다.
+- M0609 자기 충돌 수정 PR 은 `v1.1.0` 에 없다. v1.0.1 잠금 표에 "PR 없음" 으로 남았다(#772 5891599172).
+- 다중 PC 는 `v1.0.0`·`v1.1.0` SHA 에서 검증하지 않았다(`v1.0.0` 배포 기록, #772 5891599172).
+
 ## 5. 같이 볼 것
 
-- [컨베이어 L3 런카드](l3-sim-conveyor.md) RC-6 — I1·I2 와 명령 원문
-- [병원 주행 L3](hospital-nav-l3.md) — Nav2 구성과 지도
-- [실습38 인계](practice38-handoff.md) — 1350개 진열과 18칸의 차이
+- [런북 색인](README.md) — 현행과 지난 기록
+- [병원 데모](hospital-demo.md) — 웹 요청·관찰·두 PC·촬영 화면
+- [병원 주행 L3](hospital-nav-l3.md) — Nav2 구성과 지도·구역 재생성
+- [컨베이어 L3 런카드](l3-sim-conveyor.md) RC-6 — I1·I2 와 명령 원문(지난 기록)
+- [실습38 인계](practice38-handoff.md) — 1350개 진열과 18칸의 차이(지난 기록)
 - `experiments/fixtures/hospital-integrated-09/` — 9/22 성공 회차의 입력 사본(재현 자료)
 
 ## 6. 촬영 테이크 (재범 9/24 14:4x 확정)
@@ -430,7 +475,7 @@ master01 은 스테이지만 화면 전체로 띄운다. master02 는 나머지�
 
 5. 녹화를 시작한 뒤 60 s 마다 두 파일 크기가 느는지 본다. 안 늘면 그 파일을 닫는다. 번호를 올린 새 파일로 다시 시작한다(`-2.mkv`).
 6. 주문을 넣는다. `DOCKED` 뒤 10 s 에 두 녹화를 닫는다. `kill -INT $(cat $T/*.pid)` 로 닫는다. INT 라야 EOS 가 나가 파일이 닫힌다.
-7. 파일마다 `record_qa` 를 돌린다. 벽시계는 시작 기록부터 닫을 때까지다. **`tools/record_qa.py` 는 main 미반영(#676)이다.** 머지 전에는 `feat/boot-check` 브랜치의 `tools/` 를 쓴다.
+7. 파일마다 `record_qa` 를 돌린다. 벽시계는 시작 기록부터 닫을 때까지다. `tools/record_qa.py` 는 #676(`00da79f`)으로 main 에 들어왔다.
 
    ```bash
    python3 tools/record_qa.py --record $T/viewport-1.mkv --wall-s $(( $(date +%s) - $(cat $T/viewport.start) ))
@@ -442,16 +487,17 @@ master01 은 스테이지만 화면 전체로 띄운다. master02 는 나머지�
 
 ### 6.2 한계 (미확인)
 
-- **L3 미실행이다.** 첫 테이크에서 확인할 것은 셋이다. 렌더 1920×1080 에서의 rtf, 30 fps 녹화 부하, `record_qa` 판정이다.
+- 이 절을 쓸 때(9/24)는 L3 미실행이었다. 첫 테이크에서 확인할 것은 셋이었다. 렌더 1920×1080 에서의 rtf, 30 fps 녹화 부하, `record_qa` 판정이다. 그 뒤 테이크 기록은 [master01 녹화 목록](../reha/recordings-master01.md)·[master02 녹화 목록](../reha/recordings-master02.md)에 있다.
 - 뷰포트 녹화는 Isaac **창 전체**를 찍는다. 창 안의 메뉴·패널만큼 뷰포트 영역이 1920×1080 보다 작다. UI 를 숨겨 뷰포트만 채우는 설정은 확인하지 않았다.
 - 창 id 녹화(`xid=`)는 창이 가려지면 가린 창까지 찍힐 수 있다(X11). 웹 창을 맨 위에 둔다.
-- `tools/record_qa.py` 는 main 미반영(#676)이다. `feat/boot-check` 브랜치에 있다(최적화). #676 이 머지되면 이 줄을 지운다. 6.1 7번의 표기도 지운다.
 - 한 PC 로 찍어야 하면 화면이 모자라 1920×1080 뷰포트가 안 나온다. 이 절 밖이다.
+- `v1.1.0` 카메라 기본에서 `conveyor_a1`·`a1_pick` 뷰가 새 적재 자리(−8.266, 4.102)를 담는지는 확인하지 않았다. 두 뷰는 참값 적재 자리(−8.995, 4.686) 기준으로 골랐다(`p3sim/views.py` 주석).
 
 
 ## 7. 9/29 카메라 배송 성공 설정
 
-**v1.0.1 부터 병원 카메라 기본값이 이 설정이다**(`tools/demo_v2.sh`, P3_CAMERA_POUCHES=1 일 때).
+**`v1.1.0`(#797) 부터 병원 카메라 기본값이 이 설정이다**(`tools/demo_v2.sh`, P3_CAMERA_POUCHES=1 일 때).
+#797 과 코드 주석의 "v1.0.1" 은 이 기본을 가리킨다. 태그는 `v1.1.0` 으로 나갔다.
 그 기본에서는 재범 9/29 B안("그 자리에서 바로")대로 A1 충전 도크(dock_1)가 탁자 앞 적재 자리
 (−8.266, 4.102, −90°)다. 옛 dock_1(−8.995, 4.686)에서 탁자 정착점까지 팔 밑동 수평이 0.741 m 라
 적재 한도 0.70 을 넘어 도크를 옮겼다. dock_2–4 는 #795 자리 그대로다. 아래 `source` 는 값을 드러내는 기록용이다.

@@ -1,5 +1,7 @@
 # master02 스텁 없는 조제실 한 바퀴
 
+> **상태: 지난 기록 (2026-09-20 기준).** 지금은 [병원 한 바퀴 런카드](hospital-full.md)를 따른다.
+
 - 대상: `master02` 에서 Isaac 조제실 스테이지(`sim/standalone/pharmacy_stage.py` ros 모드), `isaac_adapter`, 오케스트레이터, `status_monitor` 를 띄워 조제실 구간(A)을 stub_sim 없이 돈다. 팔 픽과 주행은 스텁이다.
 - 상태: **초안.**
   - 두 코드 모두 `main` 에 들어왔다(9/17 18:26-18:37 머지): 스테이지는 PR #100(마지막 커밋 `9d0a441`), 어댑터는 PR #108.

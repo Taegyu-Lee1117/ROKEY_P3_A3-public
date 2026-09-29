@@ -1,5 +1,7 @@
 # master02 M0609 보충 장면 띄우기
 
+> **상태: 지난 기록 (2026-09-20 기준).** 지금은 [병원 한 바퀴 런카드](hospital-full.md)를 따른다.
+
 - 대상: `master02` 에서 Isaac M0609 보충 스테이지(`sim/standalone/m0609_refill_stage.py`, 레일 없는 고정 받침)와 시스템 ROS 스택을 띄워 orchestrator → `/m0609/refill` → Isaac 팔 보충을 돌린다.
 - 출처: 9/17 마클2 가 `master02` 에서 실제로 친 명령 원문(작전 세션이 전달). 기록 세션은 마스터에서 돌리지 않았다.
   - 개인 경로는 아래 변수로 뺐다.

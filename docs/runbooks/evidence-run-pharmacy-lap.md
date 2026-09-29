@@ -1,5 +1,7 @@
 # 조제실 한 바퀴 증거 실행 (`pharmacy-lap-pilot-v1`)
 
+> **상태: 지난 기록 (2026-09-20 기준).** 지금은 [병원 한 바퀴 런카드](hospital-full.md)를 따른다.
+
 - 대상: 마스터에서 L3-1(조제실 구간 한 바퀴)을 돌려 `evidence/runs/` 에 공식 run 으로 남기려는 사람과 관측 세션.
 - 기준: `main` `e271081`. [`pharmacy-lap-pilot-v1`](../../experiments/protocols/pharmacy-lap-pilot-v1.json), `tools/aggregate_runs.py`, `tools/evidence.py`, `schemas/run.schema.json`, [evidence README](../../evidence/README.md), [tools README](../../tools/README.md#run-디렉토리-집계).
 - 상태: protocol 과 도구에 있는 것만 옮겼다. 수치·합격선을 새로 만들지 않았고, 없는 것은 "미정"으로 적었다. 1.1 의 관측 말고는 코드에서 읽은 것이다.

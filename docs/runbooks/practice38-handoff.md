@@ -1,4 +1,5 @@
 # 실습38 인계 — 동일 장면 복원과 ROS 통합을 구분한다
+> **상태: 지난 기록 (2026-09-23 기준).** 지금은 [병원 한 바퀴 런카드](hospital-full.md)를 따른다.
 
 작성: Codex / master observer / practice38-handoff-20260923. 수신: Claude 작전·시뮬·팔·master02 관측 담당.
 
