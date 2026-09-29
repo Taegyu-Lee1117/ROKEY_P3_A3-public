@@ -522,6 +522,27 @@ class EmptyWorldProfileTests(unittest.TestCase):
         for key in ('tool_frame', 'tcp_offset_m', 'refine_view_standoff_m'):
             self.assertIn(key, result.stdout)
 
+    def test_camera_tags_refuse_a_zero_tag_reading_distance(self):
+        """인식표 카메라(P3_CAMERA_TAGS=1)는 tag_standoff_m 이 0 보다 커야 한다 — 키만 있고 0 이면 기동 전에 멈춘다
+        (통합검증 5882413759: 0 이면 ScanTag 가 팔을 안 움직이고 UNREADABLE 로 닫힌다)."""
+        keys = ('joint_names: [ur_arm_shoulder_pan_joint]\narm_base_frame_convention: base\n'
+                'tool_frame: w\ntcp_offset_m: [0, 0, 0.1555]\nrefine_view_standoff_m: 0.2\n')
+        results = {}
+        for value in ('0.0', '0.25'):
+            with tempfile.TemporaryDirectory() as repo:
+                root = self.world_files(repo)
+                usd = root / 'ridgeback_ur5.usd'
+                usd.write_text('', encoding='utf-8')
+                params = root / 'camera.yaml'
+                params.write_text(keys + f'tag_standoff_m: {value}\n', encoding='utf-8')
+                env = {**REQUIRED, 'P3_WORLD': 'emptyworld', 'P3_LOG_DIR': str(root / 'not-created'),
+                       'P3_CAMERA_POUCHES': '1', 'P3_CAMERA_TAGS': '1',
+                       'P3_UR5_ARM_PARAMS': str(params), 'P3_AMR_COMBINED': str(usd)}
+                results[value] = run('up', env=env, repo=repo)
+        self.assertEqual(2, results['0.0'].returncode)
+        self.assertIn('tag_standoff_m 이 없거나 0 이하다', results['0.0'].stdout)
+        self.assertNotIn('tag_standoff_m', results['0.25'].stdout)
+
     def test_the_combined_run_refuses_a_pedestal_params_file(self):
         """합본은 팔 params 가 다르다. 받침대용으로 띄우면 관절 이름과 밑동 기준이 조용히 어긋난다."""
         with tempfile.TemporaryDirectory() as repo:

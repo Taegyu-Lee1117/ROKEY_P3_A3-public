@@ -609,9 +609,10 @@ check_world_files() {  # 구역·경로 파일이 주행·웹에 같은 경로�
         || missing+=("카메라 집기(P3_CAMERA_POUCHES=1)인데 팔 params 에 $key 가 없다: $P3_UR5_ARM_PARAMS")
     done
     # 인식표를 카메라로 읽으면 판독 거리가 있어야 한다. 0 이면 ScanTag 가 곧바로 실패한다(arm_node tag_standoff_m).
+    # 키만 보지 않고 값이 0 보다 큰지 본다(통합검증 5882413759: 0 이면 tag_view_pose 가 없어 UNREADABLE 로 닫힌다).
     if [[ $P3_CAMERA_TAGS == 1 ]]; then
-      grep -q "^ *tag_standoff_m:" "$P3_UR5_ARM_PARAMS" \
-        || missing+=("인식표 카메라(P3_CAMERA_TAGS=1)인데 팔 params 에 tag_standoff_m 이 없다: $P3_UR5_ARM_PARAMS")
+      awk '/^ *tag_standoff_m:/ { found = 1; if ($2 + 0 > 0) ok = 1 } END { exit !(found && ok) }' "$P3_UR5_ARM_PARAMS" \
+        || missing+=("인식표 카메라(P3_CAMERA_TAGS=1)인데 팔 params 의 tag_standoff_m 이 없거나 0 이하다: $P3_UR5_ARM_PARAMS")
     fi
   fi
   if [[ $P3_WORLD == hospital ]]; then
