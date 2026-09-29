@@ -93,6 +93,7 @@ Ready 에서 전체 CI 가 한 번 돌고, 봇은 Ready·초록·위 조건을 �
 | 6. 기술 판정 `[검증 결과]` | cursor[bot], 발신 "통합검증" | [5855229654](https://github.com/jaebeom/ROKEY_P3_A3/pull/762#issuecomment-5855229654) |
 | 7. 병합하고 병합 댓글을 단다 | cursor[bot], 발신 "머지 집행자" | [5855672756](https://github.com/jaebeom/ROKEY_P3_A3/pull/762#issuecomment-5855672756) |
 
+- #762 는 보호 경로(`/sim/`·`/docs/architecture/`)를 바꿨다. 그 PR 에는 10번이 요구하는 담당 APPROVE 나 재범 머지 댓글이 없다. 다른 곳에 근거가 있는지는 미확인이다.
 - Docs Readability 의 남은 지적(leftover)은 게이트가 아니다. 채택은 작성자가 한다. 그 댓글이 스스로 그렇게 적는다([#762 5855285859](https://github.com/jaebeom/ROKEY_P3_A3/pull/762#issuecomment-5855285859)).
 - 통합검증 댓글은 사람 승인이 아니라고 스스로 적는다([#790 5884383674](https://github.com/jaebeom/ROKEY_P3_A3/pull/790#issuecomment-5884383674)).
 - 재범이 병합하기도 한다. #790 은 재범이 "바로 머지." 라고 쓴 뒤 병합됐다([#790 5884437467](https://github.com/jaebeom/ROKEY_P3_A3/pull/790#issuecomment-5884437467)).
