@@ -1102,7 +1102,8 @@ class Suction:
         distance = math.dist(tcp, best[1])
         if distance > self.suck_distance:
             self.log(f"amr suction miss target=none candidates={len(placed)} nearest={distance:.4f} "
-                     f"limit={self.suck_distance}")
+                     f"limit={self.suck_distance} tcp={tuple(round(float(v), 5) for v in tcp)} "
+                     f"pouch={tuple(round(v, 5) for v in best[1])}")
             return
         self.suck(True, best[0], reason=reason, now=now)
 

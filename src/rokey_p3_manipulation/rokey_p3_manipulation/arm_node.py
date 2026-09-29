@@ -278,6 +278,7 @@ class ArmNode(Node):
         # 절반만 갔는데 노드가 성공으로 넘어가 흡착을 켰고 결과가 `grasp_failed` 로 닫혔다.
         # 그 값은 **틀린 정보**였고, 없는 것보다 나빴다.
         self.declare_parameter('arrival_check_enabled', True)
+        self.declare_parameter('belt_pick_lock_wrist', False)
         # 도달로 볼 관절 공차. `home_tolerance_rad` 와 같은 급으로 둔다(같은 종류의 판정이다).
         self.declare_parameter('arrival_tolerance_rad', 0.05)
         # 마지막 궤적점을 낸 뒤 도달을 기다리는 시간. 명령 자체가 `max_joint_speed` 로 이미
@@ -431,6 +432,7 @@ class ArmNode(Node):
         self._belt_view_offset = float(self.get_parameter('belt_view_offset_m').value)
         self._deck_view_standoff = float(self.get_parameter('deck_view_standoff_m').value)
         self._refine_standoff = float(self.get_parameter('refine_view_standoff_m').value)
+        self._belt_pick_lock_wrist = bool(self.get_parameter('belt_pick_lock_wrist').value)
         if self._belt_view_standoff > 0.0 and not self._belt_view_frame:
             raise ValueError('belt_view_standoff_m 을 주면 belt_view_frame 도 준다(예: pharmacy/belt_end)')
         self._pouch_height = float(self.get_parameter('pouch_height_m').value)
@@ -1066,6 +1068,18 @@ class ArmNode(Node):
             return MoveResult(False)
         return self.move_to(result.joints, cancelled)
 
+    def move_suction_locked(self, target, wrist, cancelled):
+        """흡착면은 아래로, 마지막 관절은 관측 직후 값으로 유지하며 이동한다."""
+        seed = self.joint_positions()
+        if seed is None or np.linalg.norm(self._tool_from_tcp[:2, 3]) > 1e-8:
+            return MoveResult(False, detail='관절값 없음 또는 축 밖 TCP')
+        result = kin.solve_suction_ik(self.tool_target(target), seed, wrist, self._limits)
+        self.get_logger().info(f'손목 고정 접근: TCP 목표 {_xyz(target)}, J6 {wrist:+.4f}, '
+                               f'IK={result.ok} 오차 {result.position_error:.5f} m')
+        if not result.ok:
+            return MoveResult(False, detail='손목 고정 IK 실패')
+        return self.move_to(result.joints, cancelled)
+
     def lookup_pose(self, parent_frame, child_frame, stamp=None):
         """TF 로 `parent_frame` 에서 본 `child_frame` 의 4x4. 못 찾으면 None."""
         try:
@@ -1374,6 +1388,8 @@ class ArmNode(Node):
         self.publish_event(Event.PICK_ATTEMPT, order_id=goal.order_id,
                            detail='belt' if from_belt else 'deck')
         plane_z = None
+        locked_pick = (from_belt and self._pouch_source == SOURCE_CAMERA
+                       and getattr(self, '_belt_pick_lock_wrist', False))
         plan = self._view_plan(goal, from_belt)
         # 참값으로 집는 비전 교차 확인의 관측은 덤이다 — 못 하면 로그만 남기고 참값 경로로 간다(한 바퀴를 깨지 않는다).
         optional = self._pouch_source != SOURCE_CAMERA
@@ -1401,7 +1417,7 @@ class ArmNode(Node):
                     return self._move_failed(goal_handle, deadline, moved, '관측 자세 IK 실패')
                 if not moved:
                     self.get_logger().warn(f'비전 확인 관측 자세 IK 실패 {goal.order_id} — 참값 경로로 간다')
-            if self._refine_standoff > 0.0 and self._pouch_source == SOURCE_CAMERA:
+            if self._refine_standoff > 0.0 and self._pouch_source == SOURCE_CAMERA and not locked_pick:
                 refined, reason = self._refine_view_pose(target, plane_z, stop, deadline, goal.order_id)
                 if refined is None:
                     self.get_logger().info(f'재관측 없이 간다: {reason}')
@@ -1414,6 +1430,22 @@ class ArmNode(Node):
         grasp_pose, outcome, detail = self._wait_for_pouch(goal, goal_handle, stop, deadline, plane_z)
         if outcome != perm.OUTCOME_OK:
             return outcome, detail
+        pick_move = self.move_to_pose
+        if locked_pick:
+            joints = self.joint_positions()
+            if joints is None:
+                return perm.OUTCOME_TIMEOUT, '손목 고정 기준 관절값 없음'
+            wrist = float(joints[-1])
+            if plane_z is None:
+                return perm.OUTCOME_NOT_DETECTED, '탁자 기준 파지 평면 없음'
+            # belt_end TF 는 실제 탁자 상판. plane_z 는 상판 + 봉투 두께다.
+            # 접촉 흡착이므로 기존 5 mm 공중 오프셋을 더하지 않는다.
+            grasp_pose[2, 3] = plane_z
+
+            def pick_move(pose, stopped):
+                return self.move_suction_locked(pose, wrist, stopped)
+            self.get_logger().info(f'탁자 파지: 평면 z={plane_z}, TCP {_xyz(grasp_pose)}, '
+                                   f'J6 고정 {wrist:+.4f}; QR 방향 재관측 생략')
         deck_vision = self._deck_vision(goal)
         if deck_vision:
             # 관측 자세(칸 위 `deck_view_standoff_m`)에서 본다. 접근 자세(봉투 위 `approach_height_m`)는 너무 가까워
@@ -1432,11 +1464,11 @@ class ArmNode(Node):
             moved = self.move_via(stop)
             if not moved:
                 return self._move_failed(goal_handle, deadline, moved, '경유 자세 IK 실패')
-        moved = self.move_to_pose(pre_grasp, stop)
+        moved = pick_move(pre_grasp, stop)
         if not moved:
             return self._move_failed(goal_handle, deadline, moved, '접근 자세 IK 실패')
         self._publish_feedback(goal_handle, 'grasp')
-        moved = self.move_to_pose(grasp_pose, stop)
+        moved = pick_move(grasp_pose, stop)
         if not moved:
             return self._move_failed(goal_handle, deadline, moved, '파지 자세 IK 실패')
         self.set_gripper(True)
@@ -1452,7 +1484,7 @@ class ArmNode(Node):
 
         # 3. 들어 올리기 → 놓을 곳으로.
         self._publish_feedback(goal_handle, 'transfer')
-        moved = self.move_to_pose(pre_grasp, stop)
+        moved = pick_move(pre_grasp, stop)
         if not moved:
             return self._move_failed(goal_handle, deadline, moved, '들어 올리기 IK 실패')
         if self.dropped():

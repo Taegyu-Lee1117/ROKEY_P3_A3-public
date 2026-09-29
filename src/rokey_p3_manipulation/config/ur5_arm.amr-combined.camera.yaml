@@ -21,6 +21,7 @@
     arm_base_frame_convention: base
     via_joint_positions: [0.0, -1.6, 0.3, -0.2708, 1.5708, 0.0]
     pouch_source: camera                       # 다른 줄
+    belt_pick_lock_wrist: true
     scan_tag_source: sim
     tool_frame: amr_1/ur_arm_wrist_3_link      # 다른 줄
     tcp_offset_m: [0.0, 0.0, 0.1555]           # 다른 줄
