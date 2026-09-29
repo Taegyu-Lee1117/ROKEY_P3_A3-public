@@ -113,11 +113,11 @@ M0609 자기 충돌 gate 후보 [#805](https://github.com/jaebeom/ROKEY_P3_A3/pu
    ```
 
    - `<...>` 는 현장 값으로 바꾼다. `export` 한 같은 셸에서 점검·기동·종료를 실행한다. 명령 하나 앞에만 변수를 붙이면 다음 `env`·`cmds` 에는 전달되지 않는다.
-   - `P3_SIM_SENSORS=1` 은 카메라 모드에서도 평가용 보관함 관측을 켠다. 스크립트 자체 기본값은 `0` 이므로 생략하지 않는다.
+   - `P3_SIM_SENSORS=1` 은 카메라 모드에서도 평가용 보관함 관측을 켠다. 스크립트 자체 기본값은 `0` 이다. 생략하지 않는다.
    - protocol v4 는 참값 집기(`P3_CAMERA_POUCHES=0`)용이다. 이 값만 바꿔도 회전 7이 재현되는 것은 아니다. 코드 SHA·zones·속도·설정까지 [회전 7 기록](docs/reha/reha-10.md)의 실행 조건과 맞춰야 한다.
 5. 주문 전에 `tools/demo_window_layout.py` 와 `tools/boot_check.py` 를 돌린다(런카드 2절). `boot_check` 가 5 로 끝나면 주문을 넣지 않는다.
 6. 웹 창에서 주문을 넣는다. 런카드 2절의 예는 `ord-0001`(`bed_a1`) 한 건이다.
-7. 끝나면 같은 셸에서 `tools/demo_v2.sh down`으로 내린다. 현재 `down`은 월드·`P3_ROLES`와 무관하게 이 PC의 자체 세션(nav 포함)을 정리한다. 두 PC 실행은 각 PC에서 내리고 잔류 0을 확인한다(런카드 0절 7).
+7. 끝나면 같은 셸에서 `tools/demo_v2.sh down`으로 내린다. 현재 `down`은 월드·`P3_ROLES`와 무관하게 이 PC의 자체 세션(nav 포함)을 정리한다. 두 PC 실행은 각 PC에서 내린다. 잔류 0을 확인한다(런카드 0절 7).
 
 기본은 한 PC 가 다섯 역할(stage → arm → nav → stack → web)을 다 띄운다.
 두 PC 로 나누려면 `P3_ROLES` 와 `P3_PEER` 를 준다([병원 월드 데모](docs/runbooks/hospital-demo.md) 10절).

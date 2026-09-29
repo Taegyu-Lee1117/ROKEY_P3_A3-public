@@ -327,7 +327,7 @@ Deliver goal 거부 {request_id or "-"}: {reason}
   `display_only:true` 가 붙는다 — **판정에 쓰지 마라.**
 - `recent_events` 는 §2 의 이벤트 객체 배열(기본 12개, `status_view.StatusModel(max_events=12)` 와 같게).
 - `alarms` 는 §4 의 알람 객체 배열(현재 살아있는 것).
-- `signals`의 기본 키는 `arm_at_home`, `base_stopped`, `gripper_holding`, `belt`, `m0609_at_home` 다. 속도 제한을 수신하면 선택 키 `speed_limit`이 더해진다(§1.9). 이 키는 `value`가 없는 별도 구조이며 미수신 시 생략된다.
+- `signals`의 기본 키는 `arm_at_home`, `base_stopped`, `gripper_holding`, `belt`, `m0609_at_home` 다. 속도 제한을 수신하면 선택 키 `speed_limit`이 더해진다(§1.9). 이 키는 `value`가 없는 별도 구조다. 미수신 시 생략된다.
 
 ### 1.1 신선도(stale) 기준
 
@@ -646,7 +646,7 @@ JPEG 인코더는 Pillow 다. requirements 에는 없다. 실물 PC 는 venv 가
 | 시청자 | 한 카메라에 ≤ 3. 넘으면 429 `too_many_viewers` |
 | 스캔 | 2 Hz, 점 ≤ 360. best effort, depth 1 |
 
-rtf 영향: 끄면 0 이다. 켜고 패널을 열면 선택한 카메라 토픽을 구독하며 영상 전달 상한은 카메라당 5 fps다. 여러 카메라를 열면 각각의 구독과 부하가 생긴다. 발행자(Isaac)는 구독자가 없어도 같은 주기로 낸다(계약 2.1 ≤ 10 Hz). 켰을 때 rtf 를 잰 회차는 아직 없다.
+rtf 영향: 끄면 0 이다. 켜고 패널을 열면 선택한 카메라 토픽을 구독한다. 영상 전달 상한은 카메라당 5 fps다. 여러 카메라를 열면 각각의 구독과 부하가 생긴다. 발행자(Isaac)는 구독자가 없어도 같은 주기로 낸다(계약 2.1 ≤ 10 Hz). 켰을 때 rtf 를 잰 회차는 아직 없다.
 
 #### GET /api/cameras
 
