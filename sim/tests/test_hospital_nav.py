@@ -52,18 +52,36 @@ class HospitalNavFiles(unittest.TestCase):
 
         poses = copy.deepcopy(self.poses)
         poses["load"]["pose"] = generator.RECEIVER_LOAD
+        poses[hn.LOAD_DOCK] = dict(poses["load"])     # 재범 9/29 B안: A1 충전 도크 = 적재 자리
         self.assertTrue(hn.footprint_free(self.grid, *generator.RECEIVER_LOAD))
         for zone in hn.DOCK_ZONE.values():
-            self.assertEqual(poses[zone], self.poses[zone])
+            if zone != hn.LOAD_DOCK:
+                self.assertEqual(poses[zone], self.poses[zone])
         pairs, _clear, missing = hn.routes(self.grid, poses)
         self.assertEqual(missing, [])
         self.assertEqual(_read(os.path.join(CONFIG, "routes.hospital-receiver.yaml")),
                          hn.routes_yaml_text(pairs))
         doc = hn.zones_doc(poses)
-        doc["zones"]["load"].update(zip(("x", "y", "yaw"), generator.RECEIVER_LOAD, strict=True))
+        for zone in ("load", hn.LOAD_DOCK):
+            doc["zones"][zone].update(zip(("x", "y", "yaw"), generator.RECEIVER_LOAD, strict=True))
         doc["pharmacy"]["belt_end"] = generator.RECEIVER_BELT_END
         self.assertEqual(_read(os.path.join(CONFIG, "zones.hospital-receiver.yaml")), hn.zones_yaml_text(doc))
-        self.assertNotEqual(doc["zones"]["load"]["x"], doc["zones"]["dock_1"]["x"])
+        self.assertEqual(doc["zones"]["load"], dict(doc["zones"][hn.LOAD_DOCK], kind="load"))
+
+    def test_receiver_dock_reaches_the_table_pouch_without_moving(self):
+        """재범 9/29 "그 자리에서 바로": 탁자 정착점이 도크(= 적재)에서 팔 적재 한도 안이고, 옛 dock_1 에서는 밖이다.
+        도크 접근점에서 A1 모듈까지 도크 회전 규칙(반경 + 0.10) 밖이다."""
+        target = (generator.RECEIVER_BELT_END["x"], generator.RECEIVER_BELT_END["y"])
+
+        def reach(pose):
+            ax, ay = hn._rot(pose[2], hn.ARM_X, 0.0)
+            return math.hypot(target[0] - pose[0] - ax, target[1] - pose[1] - ay)
+
+        self.assertLessEqual(reach(generator.RECEIVER_LOAD), hn.REACH_MAX_LOAD)
+        self.assertGreater(reach(self.poses[hn.LOAD_DOCK]["pose"]), hn.REACH_MAX_LOAD)
+        near = hn.approach_point(self.grid, generator.RECEIVER_LOAD, margin=hn.DOCK_TURN_MARGIN)
+        shelf = self.anchors["outlets"]["A1"]["shelf"]
+        self.assertGreaterEqual(hn._box_distance(shelf, *near), hn.TURN_RADIUS + hn.DOCK_TURN_MARGIN)
 
     def test_sources_are_the_committed_scene(self):
         with open(USDA, "rb") as fh:

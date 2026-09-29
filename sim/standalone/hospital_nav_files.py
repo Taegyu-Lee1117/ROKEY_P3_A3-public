@@ -35,10 +35,14 @@ def main(argv=None):
     if args.receiver:
         poses["load"]["pose"] = RECEIVER_LOAD
         poses["load"]["note"] = "9/29 master02 탁자 정착 카메라 배송"
+        # 재범 9/29 B안 "그 자리에서 바로": A1 충전 도크 = 적재 자리. dock_1 에서 탁자 정착점까지 팔 밑동 수평이
+        # 0.741 m 라 적재 한도(REACH_MAX_LOAD 0.70)를 넘는다 — 도크를 성공 회차의 적재 자리로 옮긴다.
+        poses[hn.LOAD_DOCK] = dict(poses["load"], note="PDF A1 충전 도크 = 적재 자리(탁자 정착, 재범 9/29 B안)")
     if args.zones:
         doc = hn.zones_doc(poses)
         if args.receiver:
-            doc["zones"]["load"].update(zip(("x", "y", "yaw"), RECEIVER_LOAD, strict=True))
+            for zone in ("load", hn.LOAD_DOCK):   # 도크 = 적재(오케스트레이터 load_is_dock 이 같은 자세로 본다)
+                doc["zones"][zone].update(zip(("x", "y", "yaw"), RECEIVER_LOAD, strict=True))
             doc["pharmacy"]["belt_end"] = RECEIVER_BELT_END
         sys.stdout.write(hn.zones_yaml_text(doc))
         return
