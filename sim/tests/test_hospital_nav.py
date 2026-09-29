@@ -131,7 +131,8 @@ class HospitalNavFiles(unittest.TestCase):
 
     def test_the_a1_dock_is_the_load_pose_and_leaves_room_to_turn(self):
         """재범 9/29 B안 "도크에서 AMR 이 이동하지 않고 그 자리에서 바로 파지": dock_1 = load(같은 자세).
-        팔 밑동↔봉투 정착 자리 수평이 적재 한도 안이고, 떠날 때 접근점에서 모듈·벽이 도크 회전 규칙(반경 + 0.10) 밖이다."""
+        팔 밑동↔봉투 정착 자리 수평이 적재 한도 안이다.
+        떠날 때 접근점에서 모듈·벽이 도크 회전 규칙(반경 + 0.10) 밖이다."""
         dock, load = self.poses[hn.LOAD_DOCK], self.poses["load"]
         self.assertEqual(dock["pose"], load["pose"])
         self.assertLessEqual(dock["reach"], hn.REACH_MAX_LOAD)
