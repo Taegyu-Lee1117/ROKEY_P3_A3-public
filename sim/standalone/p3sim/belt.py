@@ -304,7 +304,8 @@ class RouteBeltModel(BeltModel):
             gap = (lo[axis] - self.terminal["max"][axis] if self.direction[0] == "+"
                    else self.terminal["min"][axis] - hi[axis])
             status["edge_gap_m"] = gap
-            status["reached"] = status["reached"] and gap >= 0.0
+            # 탁자는 롤러 끝 아래로 겹친다. 상판 지지·높이·평탄성으로 도착을
+            # 판단하고, 롤러 경계와의 XY 겹침은 진단값으로만 남긴다.
             return status
         return terminal_status(position, orientation, self.pouch_size, self.terminal, self.direction,
                                self.edge_margin, self.height_tolerance)

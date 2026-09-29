@@ -36,12 +36,20 @@ class ReceiverTests(unittest.TestCase):
         return model(receiver={"min": [1.7, -2.6, 0.0], "max": [2.0, -2.25, TOP]},
                      settle_time_s=1.0, fail_closed=True)
 
-    def test_roller_is_not_arrival(self):
+    def test_table_support_allows_xy_overlap_with_roller(self):
         m = self.receiver_model()
         self.assertFalse(m.in_end_zone(at(1.85, -2.27)))
-        self.assertFalse(m.in_end_zone(at(1.85, -2.32)))  # trailing edge still over roller
+        self.assertTrue(m.in_end_zone(at(1.85, -2.32)))  # supported by table despite roller XY overlap
         self.assertTrue(m.in_end_zone(at(1.85, -2.4)))
         self.assertTrue(m.on_belt(at(1.85, -2.4)))
+
+    def test_stationary_supported_overlap_emits_arrival(self):
+        m = self.receiver_model()
+        m.accept('table-overlap', 'ord-1', 0.0)
+        point = at(1.85, -2.32)
+        self.assertLess(m.end_status(point)['edge_gap_m'], 0.0)
+        m.observe(point, 0.0, 1.0)
+        self.assertIn(belt.POUCH_AT_END, m.observe(point, 0.0, 2.1)[0])
 
     def test_requires_continuous_rest_and_keeps_occupancy(self):
         m = self.receiver_model()
