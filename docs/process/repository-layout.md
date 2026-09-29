@@ -25,9 +25,6 @@ ROKEY_P3_A3/
 │   ├── adr/ / rfc/         # 결정 이력 / 제안
 │   ├── templates/          # 작성 틀
 │   └── reference/          # 외부 자료
-└── inbox/
-    ├── personal/<handle>/  # 사람마다 하나. 미검토 개인 자료
-    └── topics/             # 논의 안건
 ```
 
 | 정보 | 기준 위치 |
@@ -38,16 +35,14 @@ ROKEY_P3_A3/
 | 지표 의미·평가 규칙 | policy/metrics.md + frozen protocol |
 | 실행 수치·환경 | evidence/runs + 외부 원본 |
 | 설계 선택 이유 | ADR; run/analysis 링크 |
-| 미검증 조사 | inbox → RFC 또는 analysis |
+| 미검증 조사 | RFC 또는 analysis |
 
 ## 이번 이관
-- inbox 개인 자료는 `inbox/personal/<handle>/` 에 둔다. 파일 이름은 YYYY-MM-DD-주제.md. 공동 안건은 `inbox/topics/`.
-- 빈 inbox/주제/.gitkeep → inbox/topics/.
 - 존재하지 않던 docs/network/ 안내 → docs/setup/.
 - 기획의 isaac/, p3_interfaces/, results/ 표기 → sim/,
   src/rokey_p3_interfaces/(향후 구현), experiments/·evidence/.
 - 기존 src·USD는 이동하지 않는다. CMake 설치와 자산 참조를 보존한다.
-- 원본 로그를 inbox에 두라는 과거 규칙은 evidence 흐름으로 대체한다.
+- 원본 로그는 evidence 와 외부 저장소로 간다.
 
 비패키지 영역에는 COLCON_IGNORE를 둔다. 빌드는 저장소 루트에서
 `colcon build --base-paths src --symlink-install`.

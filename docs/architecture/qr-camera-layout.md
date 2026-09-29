@@ -1,7 +1,7 @@
 # QR 배치와 카메라 구성 (시뮬)
 
 - 상태: 현황 기록. [QR·DB·카메라 계약 v1](qr-db-camera-contract-v1.md)을 바꾸지 않는다. 그 계약의 시뮬 쪽 구현이 어디에 무엇을 두는지 적는다.
-- 작성: Claude Code / 비전(MAC)-P3A3/0923. 2026-09-23. 기준 `feat/hospital-full` `87394bb`(팔 params 두 판은 `feat/hospital-full-2` `ae8b0b9`).
+- 2026-09-23. 기준 `feat/hospital-full` `87394bb`(팔 params 두 판은 `feat/hospital-full-2` `ae8b0b9`).
 - 값의 원본은 코드다. 이 문서와 코드가 다르면 코드가 맞고, 이 문서를 고친다.
 - 판독 픽셀은 **계산값**이다. Isaac L3 에서 잰 값이 아니다(L3 미실행). 관측값은 따로 표시한다.
 

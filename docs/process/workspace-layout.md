@@ -6,7 +6,7 @@
 <개발 위치>/ROKEY_P3_A3/
 ├── src/
 ├── sim/
-├── docs/ · inbox/ · evidence/ · experiments/
+├── docs/ · evidence/ · experiments/
 └── build/ · install/ · log/  # 생성, Git 미추적
 ```
 

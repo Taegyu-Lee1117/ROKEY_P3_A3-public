@@ -250,7 +250,6 @@ git diff
 이 저장소에서 특히 확인할 것:
 
 - 새 문서·디렉토리 이름이 **ASCII kebab-case** 인가 (`naming.md`)
-- inbox 메모가 `inbox/personal/<내 handle>/YYYY-MM-DD-주제.md` 로 있는가
 - 측정 결과·run 파일이 규칙에 맞는 이름인가
 - 비밀번호·토큰·호스트 주소·개인정보가 섞이지 않았는가
 - 큰 원본을 저장소에 직접 넣고 있지 않은가 → [evidence](../../evidence/README.md)의 외부 저장소로 보낸다
@@ -329,7 +328,7 @@ git push -u origin fix/interlock-timeout
 - 요구사항·변경·검사 결과·run·한계를 연결한다([기여 방법](../../CONTRIBUTING.md) 5번)
 - 통과한 검사뿐 아니라 **못 돌려본 검증**도 적는다
 - 단순 구현 선택은 PR에, 비용이 큰 결정은 [ADR](../adr/README.md)에 남긴다
-- [inbox](inbox.md)의 미검토 주장을 승인 사실로 인용하지 않는다
+- 기획·RFC의 미검토 주장을 승인 사실로 인용하지 않는다
 
 작성자 외 팀원 1명이 검토한 뒤 병합한다. 수정 요청을 받으면 같은 브랜치에서
 수정·커밋·푸시하면 기존 PR이 자동으로 갱신된다.
@@ -569,7 +568,7 @@ source install/setup.bash                            # 이 터미널은 이 rele
 | `docs/architecture/`, `schemas/` | **높음** | 계약을 바꾸면 메시지·검사·예제가 함께 움직인다 |
 | `docs/planning/`, `docs/adr/`, `docs/rfc/` | 중간 | 번호가 겹칠 수 있다. 충돌은 PR에서 조정한다 |
 | `config/`, `tools/` | 중간 | 검사기 변경은 모든 PR에 영향을 준다 |
-| `src/<패키지>/`, `inbox/personal/<본인 handle>/` | 낮음 | 담당자 단독 영역이다 |
+| `src/<패키지>/` | 낮음 | 담당자 단독 영역이다 |
 
 **높음** 경로는 먼저 팀에 알리고 한 사람이 한 PR로 짧게 끝낸다.
 이 파일들을 건드리는 PR을 이틀 이상 열어두지 않는다.

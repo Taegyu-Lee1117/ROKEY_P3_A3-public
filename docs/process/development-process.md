@@ -127,7 +127,7 @@ pilot 결과로 기준을 바꿨으면 새 protocol 파일을 만든다. 옛 파
 | L2 launch_testing 확대 | 계약의 액션·서비스가 실제로 구현된 뒤 | 패키지마다 반나절 |
 
 필수 검사로는 `Repository and evidence checks`, `Python lint (ruff)`, `CI gate` **셋**을 건다. 모든 PR 에서 끝까지 돌기 때문이다.
-`L1 · L2 (colcon build + test)` 자체는 걸지 않는다. colcon 이 보지 않는 경로(문서, `inbox/`, `sim/`, `web/`, `tests/`)만 바뀐 PR 에서는
+`L1 · L2 (colcon build + test)` 자체는 걸지 않는다. colcon 이 보지 않는 경로(문서, `sim/`, `web/`, `tests/`)만 바뀐 PR 에서는
 경로 필터로 생략되므로, 필수로 걸면 그런 PR 이 pending 에 머문다. `CI gate` 가 그 경우를 대신 통과시킨다(#89).
 
 ## 추적과 진단
