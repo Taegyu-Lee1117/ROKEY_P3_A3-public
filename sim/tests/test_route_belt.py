@@ -31,6 +31,35 @@ def at(x, y, z=REST_Z, orientation=(1.0, 0.0, 0.0, 0.0)):
     return belt.route_point((x, y, z), orientation)
 
 
+class ReceiverTests(unittest.TestCase):
+    def receiver_model(self):
+        return model(receiver={"min": [1.7, -2.6, 0.0], "max": [2.0, -2.25, TOP]},
+                     settle_time_s=1.0, fail_closed=True)
+
+    def test_roller_is_not_arrival(self):
+        m = self.receiver_model()
+        self.assertFalse(m.in_end_zone(at(1.85, -2.27)))
+        self.assertFalse(m.in_end_zone(at(1.85, -2.32)))  # trailing edge still over roller
+        self.assertTrue(m.in_end_zone(at(1.85, -2.4)))
+        self.assertTrue(m.on_belt(at(1.85, -2.4)))
+
+    def test_requires_continuous_rest_and_keeps_occupancy(self):
+        m = self.receiver_model()
+        m.accept("receiver-test", "ord-1", 0.0)
+        point = at(1.85, -2.4)
+        self.assertNotIn(belt.POUCH_AT_END, m.observe(point, 0.1, 1.0)[0])
+        self.assertNotIn(belt.POUCH_AT_END, m.observe(point, 0.0, 2.0)[0])
+        self.assertNotIn(belt.POUCH_AT_END, m.observe(point, None, 2.7)[0])
+        self.assertNotIn(belt.POUCH_AT_END, m.observe(point, 0.0, 3.0)[0])
+        self.assertIn(belt.POUCH_AT_END, m.observe(point, 0.0, 4.1)[0])
+        self.assertTrue(m.occupied)
+        self.assertFalse(m.observe_held(point))
+        self.assertTrue(m.observe_held(at(1.4, -2.4, 1.1)))
+
+    def test_floor_is_not_arrival(self):
+        self.assertFalse(self.receiver_model().in_end_zone(at(1.85, -2.4, .005)))
+
+
 class RouteGeometryTests(unittest.TestCase):
     def test_on_route(self):
         m = model()

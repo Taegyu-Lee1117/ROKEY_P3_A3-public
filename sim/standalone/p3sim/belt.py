@@ -7,7 +7,7 @@ from Dispense to at_end), scenario 4 step 1 (one pouch on the belt at a time).
 import math
 from collections import namedtuple
 
-from .conveyor_end import item_bounds, terminal_status
+from .conveyor_end import item_bounds, receiver_status, terminal_status
 
 BELT_OCCUPIED = "belt_occupied"
 UNKNOWN_ORDER = "unknown_order"
@@ -239,7 +239,7 @@ class RouteBeltModel(BeltModel):
 
     def __init__(self, tracks, terminal, direction, pouch_size, edge_margin=0.03, height_tolerance=0.02,
                  settle_speed=0.01, settle_time_s=0.3, at_end_timeout_s=20.0, on_belt_height=0.05,
-                 fail_closed=False, xy_margin=0.02, z_band="top"):
+                 fail_closed=False, xy_margin=0.02, z_band="top", receiver=None):
         tracks = [{"min": list(t["min"]), "max": list(t["max"])} for t in tracks]
         if not tracks:
             raise ValueError("트랙이 하나 이상 있어야 한다")
@@ -254,6 +254,10 @@ class RouteBeltModel(BeltModel):
                          (terminal["min"][1] + terminal["max"][1]) / 2.0, terminal["max"][2] + pouch_size[2] / 2.0),
                         (1.0, 0.0, 0.0, 0.0), pouch_size, terminal, direction, edge_margin, height_tolerance)
         self.tracks = tracks
+        self.receiver = receiver
+        if receiver is not None:
+            _check_box(receiver, "receiver")
+            self.tracks.append(receiver)
         self.terminal = terminal
         self.direction = direction
         self.pouch_size = tuple(float(v) for v in pouch_size)
@@ -292,6 +296,16 @@ class RouteBeltModel(BeltModel):
     def end_status(self, frame_point):
         """terminal_status 전체(로그용): reached·supported_xy·edge_gap_m·bottom_gap_m."""
         position, orientation = self._split(frame_point)
+        if self.receiver is not None:
+            status = receiver_status(position, orientation, self.pouch_size,
+                                     self.receiver, self.height_tolerance)
+            lo, hi = item_bounds(position, orientation, self.pouch_size)
+            axis = 0 if self.direction[1] == "x" else 1
+            gap = (lo[axis] - self.terminal["max"][axis] if self.direction[0] == "+"
+                   else self.terminal["min"][axis] - hi[axis])
+            status["edge_gap_m"] = gap
+            status["reached"] = status["reached"] and gap >= 0.0
+            return status
         return terminal_status(position, orientation, self.pouch_size, self.terminal, self.direction,
                                self.edge_margin, self.height_tolerance)
 
