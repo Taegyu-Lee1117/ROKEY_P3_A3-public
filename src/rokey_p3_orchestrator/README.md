@@ -1,5 +1,9 @@
 # rokey_p3_orchestrator
 
+v1.1.0 병원 한 바퀴에서 `orchestrator` 가 웹에서 들어온 `Deliver` 요청을 받아 조제 → 적재 → 병상 배송 → 도크 복귀를 트립 FSM 으로 돈다.
+조제기 재고가 떨어지면 `/m0609/refill` 로 보충을 시키고, 약 DB(`pharmacy_db:=true`)로 M0609 의 약통 QR 을 확인해 준다.
+`event_logger` 가 run 기록을 남기고 `SUCCESS` 는 Isaac 보관함 관측으로만 쓴다. `order_generator` 는 병원 구성에서 끈다(`use_order_generator:=false`).
+
 요청 수락, 배차, 조제기 재고 로직, 주문 종료 상태, 메트릭 이벤트. **orchestration 담당**의 단독 영역이다.
 공용 패키지 `rokey_p3_interfaces`, `rokey_p3_bringup`, `config/` 도 이 담당이 소유한다.
 
@@ -29,6 +33,7 @@
 | `refill_planner.py` | 보충 goal 을 언제·어느 슬롯으로 보내고 결과를 재고에 넣을지. 재시도·시한·리셋 |
 | `status_view.py` | status_monitor 화면 조립. 받은 메시지 모으기(`StatusModel`)와 텍스트 한 장(`render`) |
 | `wait_report.py` | 트립이 guard 로 멈춰 있을 때 5 s 마다 WARN, 풀리면 INFO 를 낼지 정한다 |
+| `stat_cli.py`, `stat_dispatch.py`, `stat_intake.py`, `stat_ledger.py`, `stat_stub.py` | STAT S0 합성 입력·원장·작업 실행·stub 세계([STAT 계약](../../docs/architecture/stat-delivery-contract-v1.md), proposed). 한 바퀴 노드는 이 모듈을 쓰지 않는다. 재현은 [STAT S0 런북](../../docs/runbooks/stat-s0-stub.md) |
 
 `ros_qos.py` 는 계약 2절의 QoS 약어(S·R·H·L)를 함수로 옮긴 것이고 `rclpy` 를 import 한다.
 
@@ -158,7 +163,7 @@ ROS 를 import 하지 않는다. 시각 인자 `wall` 은 수신 쪽 monotonic �
   약품별 캐니스터를 꺼내는 순서대로 적는다. 보낼 때 맨 앞을 보고(peek), 성공했을 때만 뺀다(pop). 선반이 비면 보내지 않고 경고를 한 번 남긴다.
   리셋하면 파일을 다시 읽어 선반도 돌아간다. arm 결과의 `lot_id` 는 기록용이다. 성공 로그에만 남기고, 달라도 재고는 선반 값이다.
   m0609_arm 은 lot 을 지어내지 않아 빈 값을 낸다(#99). 그러면 로그는 `arm lot_id=-` 이고 "다르다" 경고가 나오지 않는다.
-- 작전 결정: Astra 1호 답 전에 A 안(선반 데이터)을 먼저 넣었다. B 안(`Refill.action` 필드)으로 결정되면 이 출처 커밋을 되돌린다.
+- 로트 출처는 A 안(선반 데이터)이다. B 안(`Refill.action` 에 로트 필드)은 들어가지 않았다. v1.1.0 `Refill.action` 의 goal 은 `item_id`·`slot` 뿐이다.
 
 ## orchestrator
 
@@ -225,6 +230,7 @@ ROS 를 import 하지 않는다. 시각 인자 `wall` 은 수신 쪽 monotonic �
 | `pharmacy_db_path` | 빈 값 | sqlite 파일. 비우면 메모리 |
 | `pharmacy_today` | 빈 값 | 만료 기준일. 비우면 카탈로그의 `today` |
 | `dispenser_file` | 빈 값 | 비우면 share 의 `config/dispenser.yaml` |
+| `zones_file` | 빈 값 | 구역 파일. 병실 테이블(kind station + room)이 있으면 병실 묶음을 그 테이블 한 곳에 놓는다(재범 9/25). `load` 와 `dock_zone` 이 같은 자세면 도크에서 이동 없이 적재한다(`load_at_dock`, #790). 비우면 예전 동작 |
 | `load_zone` | `load` | 적재 위치 zone |
 | `dock_zone` | `dock_1` | 복귀할 도크 zone |
 | `arriving_distance_m` | `3.0` | 긴급 `ARRIVING` 을 내는 남은 거리 |
@@ -234,6 +240,9 @@ ROS 를 import 하지 않는다. 시각 인자 `wall` 은 수신 쪽 monotonic �
 | `cancel_wait_s` | `10.0` | cancel 한 goal 의 종결을 기다리는 상한(wall). 대체 goal·보충 재시도·리셋 drain 이 같이 쓴다 |
 | `reset_timeout_s` | `30.0` | `/sim/reset` 응답 상한(wall, 서버 탐색 포함). 넘으면 리셋 실패로 멈춘다 |
 | `observation_guard` | `false` | **시험용.** 계약 11.3·11.6 관측 guard. 켜면 `/pharmacy/belt/observation`·`<robot>/arm/clear_of_belt` 를 구독한다. 피킹은 종단 정착(END·STOPPED·STOP, 이 주문)일 때만, 다음 배출은 빈 벨트(EMPTY)·팔 통로 CLEAR·앞 벨트 픽 ok 일 때만 한다. 관측은 seq 가 앞으로 갔을 때만 신선하고, 없거나 다른 epoch 면 허가하지 않는다. `ArmClearance` 의 CLEAR 는 L3 FK↔TCP 대조 전에는 믿지 않는다 |
+| `deck_slots` | `5` | AMR 상판에 실을 수 있는 봉투 수. 자리가 없으면 그 주문은 `deck_full` 로 닫는다. 통짜 트레이는 3(시뮬 #445) |
+| `belt_timeout_s` | `20.0` | 조제 뒤 봉투가 벨트 끝에 닿기를 기다리는 시한(sim s). 병원 컨베이어는 약 35 s 라 `demo_v2.sh` 가 60 을 준다 |
+| `dispense_while_dispatching` | `false` | 적재 자리로 가는 동안 첫 봉투 조제를 시작한다. 이동과 조제가 모두 끝난 뒤 적재한다. v1.1.0 병원 카메라 기본은 `true` |
 | `refill_retry_delay_s` | `5.0` | 보충 실패 뒤 다시 보내기까지(sim) |
 | `refill_max_attempts` | `3` | 이 횟수만큼 실패하면 리셋 전까지 그 약품을 보충하지 않는다 |
 

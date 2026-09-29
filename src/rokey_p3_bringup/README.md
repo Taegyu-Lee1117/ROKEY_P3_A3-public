@@ -1,5 +1,9 @@
 # rokey_p3_bringup
 
+v1.1.0 병원 한 바퀴에서 `tools/demo_v2.sh` 의 stack 역할이 `stub_loop.launch.py` 하나로 ROS 쪽 노드 여섯을 띄운다.
+그 여섯은 `orchestrator`·`event_logger`·`isaac_adapter`·UR5 `arm`·`pouch_detector`·`m0609_detector` 다. 스텁 넷은 끈다([아래 절](#v110-병원-한-바퀴의-stack-인자)).
+`isaac_adapter` 가 Isaac 스테이지의 JSON 토픽을 계약 이름·타입으로 옮긴다.
+
 기동 조합과 스텁 서버 넷. **orchestration 담당**이 소유한다.
 
 ## 스텁 한 바퀴
@@ -38,7 +42,8 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `publish_cabinet` | `true` | `stub_sim` 이 `/evaluator/cabinet`(`CabinetObservation`)을 낸다 | Isaac 이 보관함 참값을 낼 때 `false`(작성자 하나, 계약 2.1절). **끄면 그 회차는 run 기록의 `SUCCESS` 근거가 없다**(계약 8절) — Isaac 쪽이 실제로 낼 때만 끈다 |
 | `use_ur5_arm` | `false` | 실물 UR5 팔 노드(`rokey_p3_manipulation` 의 `arm`)를 같이 띄운다. 지금 시연 경로에는 이 노드가 없다 | 실물 UR5 가 Isaac 에서 집는 구성에서 `true`. `use_stub_arm:=false` · `pick_notice:=false` · `ur5_arm_params_file` 과 한 묶음이고, 어긋나면 launch 가 노드를 하나도 띄우지 않고 멈춘다 |
 | `ur5_arm_params_file` | 빈 값 | UR5 팔 노드의 현장값 파일(프레임 이름·홈 자세·오프셋). 이 인자로만 준다 | `use_ur5_arm:=true` 면 반드시 준다. 빈 값이면 기동을 거부한다 |
-| `deck_slots` | `5` | AMR 상판에 실을 수 있는 봉투 수. 넘치면 그 주문은 `ABORT deck_full` 이다 | 통짜 트레이 상판은 **3**(시뮬 #445). 빈월드 프로필이 그 값을 준다 |
+| `deck_slots` | `5` | AMR 상판에 실을 수 있는 봉투 수. 넘치면 그 주문은 `ABORT deck_full` 이다 | 통짜 트레이 상판은 **3**(시뮬 #445). `demo_v2.sh` 의 한 바퀴 월드(emptyworld·hospital)가 그 값을 준다 |
+| `belt_timeout_s` | `20.0` | 조제 뒤 봉투가 벨트 끝에 닿기를 기다리는 시한(sim s) | 병원 컨베이어는 A1 롤러 끝까지 34.58 s 였다(#240). `demo_v2.sh` 병원 기본은 60(`P3_BELT_TIMEOUT_S`) |
 | `observation_guard` | `false` | orchestrator 의 계약 11.3·11.6 관측 guard(**시험용**). 피킹·다음 배출에 `BeltObservation`·`ArmClearance` 를 더 요구한다 | 관측 생산자(시뮬·팔)가 있는 시험 구성에서만. `ArmClearance` 의 CLEAR 는 L3 FK 대조 전에는 믿지 않는다 |
 | `dispense_while_dispatching` | `false` | 적재 위치로 이동하는 동안 첫 봉투 조제를 시작하고, 이동과 조제가 모두 끝난 뒤 적재한다 | 병원 카메라 배송 프로필에서 병행 조제를 시험할 때 `true` |
 | `pick_notice` | `true` | `isaac_adapter` 가 적재 픽 `POUCH_PICKED` 를 `/isaac/pharmacy/pick_notice` 로 Isaac 에 알려 벨트 끝 봉투를 치우게 한다 | 진짜 UR5 가 Isaac 에서 봉투를 집는 구성에서 `false` |
@@ -50,16 +55,21 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_stub_fleet:=false
 | `scan_tag_source` | `camera` | UR5 팔이 인식표를 어디서 보나 | 위와 같다 |
 | `deck_pick_from_frame` | `false` | 상판 칸에서 집을 때 검출 대신 칸 TF 로 파지 자세를 만든다(K5) | `pouch_source:=sim` 과 **같이 켜지 않는다**(검출을 조용히 무시한다). 어긋나면 기동 전에 멈춘다 |
 | `gripper_command_seq` | `false` | `isaac_adapter` 가 `/isaac/amr_1/gripper/state` → `/amr_1/gripper/state`(`GripperState`), `/amr_1/gripper/command_seq`(`GripperCommand`) → `/isaac/amr_1/gripper/command_seq` 를 옮긴다(계약 11.6) | 스테이지를 `--gripper-command-seq` 로 띄울 때 `true`. 기존 Bool `gripper/command`·`holding` 은 다루지 않는다 |
-| `use_pouch_detector` | `false` | 실물 `pouch_detector` 를 띄운다. color 검출과 QR 을 쓴다. `hand_camera/tag_reads`·`pouches` 를 카메라 이미지에서 낸다 | `use_stub_detector` 와 **같이 켜지 않는다**. 켜면 계약 2.4 작성자가 둘이다. 어긋나면 기동 전에 멈춘다 |
-| `use_m0609_detector` | `false` | M0609 손 카메라 QR 판독(`pouch_detector`, `robot_id=m0609`, `detector=none`). `/m0609/hand_camera/tag_reads` 를 낸다 | 보충 전 약통 확인(QR·DB·카메라 계약 2.3). 스테이지 `--m0609-hand-camera` 와 같이 쓴다 |
+| `use_pouch_detector` | `false` | 실물 `pouch_detector` 를 띄운다. color 검출과 QR 을 쓴다. `hand_camera/tag_reads`·`pouches` 를 카메라 이미지에서 낸다 | `use_stub_detector` 와 **같이 켜지 않는다**. 켜면 계약 2.4 작성자가 둘이다. 어긋나면 기동 전에 멈춘다. v1.1.0 병원 기본은 켬(`P3_CAMERA_POUCHES=1`, #796·#797) |
+| `vision_check` | `false` | UR5 팔의 비전 교차 확인. `pouch_source:=sim` 으로 상판에서 집을 때 접근 자세에서 `hand_camera/pouches` 를 1 s 기다려 참값과 0.05 m 안이면 검출 좌표로 집는다 | `use_pouch_detector:=true` 와 같이 준다(`P3_DECK_VISION=1`) |
+| `detector_max_rate_hz` | `0.0` | `pouch_detector`·`m0609_detector` 의 추론 주기 상한(Hz). 0 이면 상한 없음 | `P3_DECK_VISION=1` 이 5.0 을 준다 |
+| `detector_save_reads_dir` | 빈 값 | `pouch_detector` 가 상판 집기 뒤 손 카메라 프레임(초마다 한 장)을 남길 디렉토리 | 비우면 안 남긴다 |
+| `use_m0609_detector` | `false` | M0609 손 카메라 QR 판독(`pouch_detector`, `robot_id=m0609`, `detector=none`). `/m0609/hand_camera/tag_reads` 를 낸다 | 보충 전 약통 확인(QR·DB·카메라 계약 2.3). 스테이지 `--m0609-hand-camera` 와 같이 쓴다. 병원 기본 켬(`P3_CONTAINER_QR=1`) |
+| `m0609_save_reads_dir` | 빈 값 | `m0609_detector` 가 약통 QR 을 읽은 순간 영상 한 장을 남길 디렉토리 | `demo_v2.sh` 는 `P3_CONTAINER_QR=1` 이면 `<기동시각>-qr-reads/` 를 준다 |
 | `pharmacy_db` | `false` | orchestrator 가 약 DB 를 열고 `/orchestrator/check_container` 를 낸다 | 팔 `container_check` 와 같이 쓴다 |
+| `dispense_timeout_s` | `2.0` | `isaac_adapter` 가 Isaac 의 `Dispense` 응답을 기다리는 시한(s, wall). 계약 7절 기본 | 병원은 스테이지 틱이 길어 2 s 안에 답이 안 왔다(9/23 거부 ×3). `demo_v2.sh` 병원 기본은 30(`P3_DISPENSE_TIMEOUT_S`) |
 | `belt_view_frame` | `pharmacy/belt_end` | UR5 팔이 벨트 픽 전에 손 카메라로 내려다볼 프레임(+z 위) | `belt_view_standoff_m` 이 0 이면 안 쓴다 |
 | `belt_view_standoff_m` | `0.0` | 벨트 관측 자세에서 카메라와 프레임 사이 거리(m). 0 이면 끈다(지금 동작) | `pouch_source:=camera` 일 때만 쓴다. **이 인자가 params 파일보다 앞선다.** 계약 2.1 손 카메라 토픽은 그대로다. 그 토픽을 보기 전에 팔만 옮긴다 |
 | `belt_view_offset_m` | `0.0` | 벨트 관측점을 `belt_view_frame` 의 x(진행 방향)로 옮긴다(m). 음수 = 상류 | 봉투는 끝 구역에 멈추므로 끝 구역 가운데를 볼 때 쓴다 |
 | `detector_pouch_width_m` | `0.0` | `pouch_detector` 의 봉투 실제 폭(m). 거리 추정에 쓴다 | 현장값. 0 이면 안 쓴다 |
 | `detector_pouch_distance_m` | `0.0` | `pouch_detector` 의 카메라-봉투 고정 거리(m) | 현장값. 폭·거리가 둘 다 0 이면 검출 자세가 0 이라 팔이 그 검출로 집지 않는다 |
 
-이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 37개와 이름·기본값이 1:1 이다. `test_skeleton` 이 이름·기본값을 확인한다(#91).
+이 표는 `launch/stub_loop.launch.py` 의 `DeclareLaunchArgument` 45개와 이름·기본값이 1:1 이다(v1.1.0 기준). `test_skeleton` 이 이름·기본값을 확인한다(#91).
 
 `/clock` 작성자는 하나다(계약 4절). 기본값에서는 `stub_sim` 이 `/clock` 을 만들고, 그래서 `stub_sim` 만 `use_sim_time` 을 쓰지 않는다.
 브릿지가 `/clock` 을 내는 구성에서는 `publish_clock:=false` 를 준다. `stub_sim` 은 `/clock` 을 내지 않고
@@ -102,15 +112,16 @@ ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true
 
 ③ Isaac 조제실 스테이지(`sim/standalone/pharmacy_stage.py --mode ros`)가 조제기·벨트·리셋을 JSON 토픽으로 맡는 조합(아래 "Isaac 어댑터").
 스테이지가 `/clock`·`/m0609/joint_states`·`/m0609/gripper/holding` 도 내므로 `publish_clock:=false emulate_m0609:=false` 를 같이 준다.
-9/17 master02(도메인 117) 에서 마클2 가 이 조합으로 두 바퀴를 돌렸다(PR #108 본문).
+9/17 master02(도메인 117)에서 이 조합으로 두 바퀴를 돌렸다(PR #108 본문).
 
 ```bash
 ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=true \
   publish_clock:=false emulate_m0609:=false order_pool_file:=/abs/order_pool.yaml run_host:=master02
 ```
 
-④ 실물 UR5 팔이 Isaac 에서 봉투를 집는 조합(카드 K4). **아직 한 번도 돌지 않았다(L3 미실행).**
-스테이지는 `--ur5` 와 함께 `--ros-pick-stand-in-s 0` 을 같이 줘야 뜬다(#244).
+④ 실물 UR5 팔이 Isaac 에서 봉투를 집는 조합(카드 K4).
+지금은 `tools/demo_v2.sh` 의 한 바퀴 월드(emptyworld·hospital)가 이 묶음으로 띄운다(`stack_cmd`). v1.0.0 회전 7(`9760d9d`, #777·#778)도 이 구성이다.
+아래는 받침대 UR5 조제실 스테이지로 띄울 때의 명령이다. 스테이지는 `--ur5` 와 함께 `--ros-pick-stand-in-s 0` 을 같이 줘야 뜬다(#244).
 
 ```bash
 ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true \
@@ -122,7 +133,10 @@ ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true \
 스텁 팔이 같이 살면 `PickPouch`·`ScanTag` 서버가 둘이 되고, `pick_notice` 가 켜져 있으면
 실물 팔이 집기 전에 Isaac 이 봉투를 치운다(`--ur5` 스테이지는 `pick_notice` 를 세기만 한다).
 
-`ur5_arm_params_file` 뼈대(비전·팔 제공, 2026-09-21). **채워진 값은 코드·계약에서 나온 것이고,
+> **상태: 지난 기록 (2026-09-21 기준).** 아래 YAML 은 그날의 뼈대다. 지금 쓰는 값은 [`rokey_p3_manipulation/config/`](../rokey_p3_manipulation/config/) 의 `ur5_arm.amr-combined*.yaml` 넷이다.
+> v1.1.0 병원 카메라 기본은 `ur5_arm.amr-combined.camera-receiver.yaml` 이다(#796, `tools/demo_v2.sh`).
+
+`ur5_arm_params_file` 뼈대(2026-09-21). **채워진 값은 코드·계약에서 나온 것이고,
 빈 값은 아직 재지 않은 것이다. 지어낸 값은 없다.**
 
 ```yaml
@@ -179,12 +193,12 @@ arm:
   - 재는 법: **팔 노드 없이 스테이지만 띄워** `/amr_1/joint_states` 를 한 번 받는다(30 Hz, `--mode ros`
     면 UR5 6축 포함). 스테이지가 내는 토픽이라 팔 노드와 무관하다. `ready` 에 선 순간의 값을 적는다.
   - 시뮬이 계산한 값은 쓰지 않는다. DH 와 Lula 가 다른 가지를 고르는 것이 관측됐다.
-    계산값은 "시뮬이 간 자세" 가 아니라 "우리 모형이 고른 자세" 다(비전·팔 판단).
+    계산값은 "시뮬이 간 자세" 가 아니라 "우리 모형이 고른 자세" 다(판단).
 - `robot_id`(기본 `amr_1`)에서 파생되는 프레임 이름들은 기본값이 이미 맞아 적지 않아도 된다.
 - `cabinet_frame` 은 보관함 전달(K5) 값이라 이 조합에는 필요 없다.
 - `placement_check_enabled`·`arm_clearance_enabled` 는 기본 꺼짐으로 둔다(L3 미실행).
 
-M0609 를 누가 움직이느냐에 따라 `use_stub_m0609` 가 갈린다. 9/17 마클2 관측: 기본값이면 `/m0609/arm/at_home` 은 `stub_arm`, 관절·파지는 Isaac 이 내서 둘이 섞인다.
+M0609 를 누가 움직이느냐에 따라 `use_stub_m0609` 가 갈린다. 9/17 master02 관측: 기본값이면 `/m0609/arm/at_home` 은 `stub_arm`, 관절·파지는 Isaac 이 내서 둘이 섞인다.
 - Isaac 이 보충을 혼자 돌리는 시연(`pharmacy_stage.py --ros-refill-selfdemo`): `use_stub_m0609` 기본값(`true`). 오케스트레이터가 M0609 를 구동하지 않아 섞여도 무해하다.
 - 오케스트레이터가 Isaac M0609 를 구동: `use_stub_m0609:=false emulate_m0609:=false` 에 실물 `m0609_arm` 을 같이 띄운다. 스테이지에 맞는 모드로 띄운다.
   자세한 것은 [manipulation README](../rokey_p3_manipulation/README.md) 의 M0609 절.
@@ -194,6 +208,33 @@ M0609 를 누가 움직이느냐에 따라 `use_stub_m0609` 가 갈린다. 9/17 
   | `m0609_refill_stage.py --mode ros`(고정 받침) | `-p use_sim_time:=true`(+ teach 한 waypoint 파라미터 파일) | teach 자세만 따라간다 |
   | `pharmacy_stage.py --preset demo-ros-refill`(레일 2축) | `-p use_sim_time:=true -p rail_enabled:=true` | 팔이 접힌 자세일 때만 레일을 옮기고, 레일이 닿은 뒤 팔이 움직인다(#154·#165) |
   | `pharmacy_stage.py --preset demo-ros-refill-v2`(레일 3축, 선반 16칸) | `-p use_sim_time:=true -p scene_version:=2 -p v2_seed:=7` | 스테이지의 `/m0609/shelf/inventory` 로 칸·수납·장애물을 받아 실행 중 IK 로 계획한다(#177·#186). 기동 뒤 `v2 계획 캐시: 16/16칸 풀림` 줄을 기다린다 |
+
+## v1.1.0 병원 한 바퀴의 stack 인자
+
+`P3_WORLD=hospital P3_SIM_SENSORS=1 tools/demo_v2.sh cmds` 가 v1.1.0 트리(`f316197`)에서 내는 stack 줄이다.
+2026-09-30 에 이 저장소에서 `cmds` 로 뽑았다(띄우지는 않았다). `<…>` 는 환경 변수·경로 자리다.
+
+```bash
+ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=false \
+  use_stub_sim:=false publish_cabinet:=false deck_slots:=3 \
+  use_stub_fleet:=false use_stub_arm:=false pick_notice:=false use_ur5_arm:=true \
+  ur5_arm_params_file:=<repo>/src/rokey_p3_manipulation/config/ur5_arm.amr-combined.camera-receiver.yaml \
+  scan_tag_source:=camera sim_cabinet:=true \
+  use_stub_detector:=false use_pouch_detector:=true pouch_source:=camera \
+  belt_view_standoff_m:=0.30 belt_view_offset_m:=0 detector_pouch_distance_m:=0.290 \
+  use_order_generator:=false belt_timeout_s:=60 dispense_timeout_s:=30 dispense_while_dispatching:=true \
+  use_m0609_detector:=true pharmacy_db:=true m0609_save_reads_dir:=<P3_LOG_DIR>/<기동시각>-qr-reads \
+  publish_clock:=false emulate_m0609:=false use_stub_m0609:=false dispenser_file:=<P3_DISPENSER_FILE> \
+  order_pool_file:=<repo>/src/rokey_p3_orchestrator/config/order_pool.hospital.yaml run_host:=<호스트> \
+  zones_file:=<repo>/src/rokey_p3_description/config/zones.hospital-receiver.yaml
+```
+
+- 뜨는 노드는 `orchestrator`·`event_logger`·`isaac_adapter`·`arm`·`pouch_detector`·`m0609_detector` 여섯이다.
+- 봉투와 인식표는 손 카메라 QR 로 읽는다(`pouch_source:=camera`, `scan_tag_source:=camera`, #784).
+- 보관함 참값(`/evaluator/cabinet`)은 Isaac 이 낸다(`sim_cabinet:=true`). run 기록의 `SUCCESS` 근거다(계약 8절).
+- `zones.hospital-receiver.yaml` 에서 `load` 와 `dock_1` 이 같은 자리다. orchestrator 는 이때 도크에서 이동 없이 적재한다(`load_at_dock`, #790).
+- `dispense_while_dispatching:=true` 면 적재 자리로 가는 동안 첫 봉투 조제를 시작한다.
+- M0609 팔(`m0609_arm`)과 주행(`navigation.launch.py`)은 이 launch 밖에서 따로 뜬다([src README](../README.md#v110-병원-한-바퀴에서-뜨는-노드)).
 
 ## Isaac 어댑터
 
@@ -290,6 +331,7 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 | `stub_sim` | `m0609_reset_homes` | `true` | `/sim/reset` 때 M0609 관절을 0 으로. false 면 관절은 두고 그리퍼만 연다 | 아니오 |
 | `stub_sim` | `reset_fail` | `false` | 검증용 실패 주입. true 면 씬을 건드리지 않고 `/sim/reset` 에 `ok=false` 로 답한다 | 아니오 |
 | `stub_sim` | `reset_delay_s` | `0.0` | 검증용 실패 주입. `/sim/reset` 응답 전 wall 대기. orchestrator `reset_timeout_s`(기본 30 s)보다 길면 무응답과 같고, 응답은 결국 늦게 간다 | 아니오 |
+| `stub_sim` | `publish_cabinet` | `true` | `/evaluator/cabinet`(`CabinetObservation`)을 낸다 | `publish_cabinet` |
 | `stub_sim` | `serve_dispense` | `true` | `/pharmacy/dispense` 서버. false 면 `DISPENSED`·`POUCH_AT_END` 도 내지 않는다 | `use_isaac_adapter` 의 반대 |
 | `stub_sim` | `serve_reset` | `true` | `/sim/reset` 서버. false 면 새 epoch 의 `RESET_DONE` 에 스텁 씬 상태를 비운다 | `use_isaac_adapter` 의 반대 |
 | `stub_sim` | `publish_belt` | `true` | `/pharmacy/belt` 를 낸다 | `use_isaac_adapter` 의 반대 |
@@ -303,13 +345,14 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 | `stub_fleet` | `start_distance_m` | `6.0` | feedback `distance_remaining` 의 시작값 | 아니오 |
 | `stub_detector` | `order_pool_file` | 빈 값 | 주문 풀. 정거장 인식표를 안다 | `order_pool_file` |
 | `stub_detector` | `rate_hz` | `5.0` | `tag_reads`·`pouches` 발행 주기 | 아니오 |
-| `isaac_adapter` | `dispense_timeout_s` | `2.0` | `Dispense` 응답 시한(wall) | 아니오 |
+| `isaac_adapter` | `dispense_timeout_s` | `2.0` | `Dispense` 응답 시한(wall) | `dispense_timeout_s` |
 | `isaac_adapter` | `reset_timeout_s` | `30.0` | `/sim/reset` 응답 시한(wall) | 아니오 |
 | `isaac_adapter` | `pick_notice` | `true` | 적재 픽을 `/isaac/pharmacy/pick_notice` 로 알린다 | `pick_notice` |
 | `isaac_adapter` | `belt_observation` | `false` | `BeltObservation` 변환(계약 11.6)을 켠다 | `belt_observation` |
 | `isaac_adapter` | `gripper_command_seq` | `false` | `GripperState`·`GripperCommand` 변환(계약 11.6)을 켠다 | `gripper_command_seq` |
 | `isaac_adapter` | `sim_pouches` | `false` | 시뮬 봉투 센서를 `/amr_1/sim/pouches` 로 옮긴다. **구독 QoS 는 H(reliable·volatile·depth 1)** — 스테이지가 best effort 로 내면 한 건도 못 받는다 | `sim_pouches` |
 | `isaac_adapter` | `sim_tag_reads` | `false` | 시뮬 인식표 센서를 `/amr_1/sim/tag_reads` 로 옮긴다 | `sim_tag_reads` |
+| `isaac_adapter` | `sim_cabinet` | `false` | `/isaac/evaluator/cabinet`(JSON)을 `/evaluator/cabinet` 으로 옮긴다(K5b) | `sim_cabinet` |
 | `isaac_adapter` | `isaac_missing_after_s` | `5.0` | 요청 토픽 구독자 0 이고 belt 무소식이 이만큼(wall) 넘으면 Isaac 이 안 보인다고 본다 | 아니오 |
 | `isaac_adapter` | `isaac_missing_warn_every_s` | `10.0` | 안 보이는 동안 WARN 간격(wall) | 아니오 |
 
@@ -322,7 +365,7 @@ launch 인자로 올라가지 않은 것은 `ros2 run rokey_p3_bringup <스텁> 
 colcon test --packages-select rokey_p3_bringup
 ```
 
-`test_*.py` 열한 파일 모두 `colcon test` 가 pytest 로 돈다. `fake_isaac.py`·`l2_discovery.py`·`l2_teardown.py` 는 테스트가 쓰는 노드·도우미다(아래 "L2 테스트 구조").
+`test_*.py` 열여섯 파일 모두 `colcon test` 가 pytest 로 돈다(v1.1.0). `fake_isaac.py`·`l2_discovery.py`·`l2_teardown.py` 는 테스트가 쓰는 노드·도우미다(아래 "L2 테스트 구조").
 루트 `tests/` 의 unittest 와는 따로다([tests/README](../../tests/README.md)).
 
 ### `test_skeleton.py` — launch 파일을 읽기만 한다
@@ -330,9 +373,9 @@ colcon test --packages-select rokey_p3_bringup
 `launch_ros` 가 없으면 건너뛴다(`importorskip`). 노드를 띄우지 않는다.
 
 - `test_skeleton_launch_lists_four_nodes` — `skeleton.launch.py` 가 노드 4개를 나열한다.
-- `test_stub_loop_launch_declares_every_argument_with_its_default` — `stub_loop.launch.py` 의 `DeclareLaunchArgument` 15개의 이름과 기본값이 위 인자 표와 같다.
+- `test_stub_loop_launch_declares_every_argument_with_its_default` — `stub_loop.launch.py` 의 `DeclareLaunchArgument` 45개의 이름과 기본값이 테스트의 `STUB_LOOP_ARGUMENTS` 와 같다.
   이름·기본값이 하나라도 더해지거나 빠지거나 바뀌면 실패한다. 인자를 고칠 때는 테스트의 `STUB_LOOP_ARGUMENTS` 와 인자 표를 같이 고친다.
-- `test_stub_loop_launch_runs_the_three_orchestration_nodes_four_stubs_and_the_isaac_adapter` — `stub_loop.launch.py` 의 Node 가 8개다(`isaac_adapter` 는 조건부).
+- `test_stub_loop_launch_runs_the_three_orchestration_nodes_four_stubs_and_the_isaac_adapter` — `stub_loop.launch.py` 의 Node 가 11개다(`isaac_adapter`·`arm`·`pouch_detector`·`m0609_detector` 는 조건부).
 - `test_stub_loop_warns_when_the_isaac_adapter_runs_with_stub_clock_or_m0609[…]` — `use_isaac_adapter:=true` 인데 `publish_clock`·`emulate_m0609` 중 하나라도 true 인 조합에만 경고 `LogInfo` 의 조건이 참이다(5가지).
 
 ### `test_stub_loop.py` — L2, 스텁 한 바퀴
@@ -383,6 +426,14 @@ colcon test --packages-select rokey_p3_bringup
 - `test_m0609_at_home_waits_for_reset_done` — `REFILL_DONE` 직후(결과 전 홈 복귀 중) `RESET_BEGIN`(e2). 결과가 곧 오고 `home_s` 가 지나도 false 이고, `RESET_DONE`(e2) 뒤 `home_s` 에 true. `lot_id` 는 리셋 앞뒤 모두 빈 값이다.
 - `test_refill_that_ends_inside_the_barrier_homes_only_after_reset_done` — `Refill` 실행 중 `RESET_BEGIN`(e2). barrier 안에서 결과가 나도 `home_s` 가 지나도록 false 이고, `RESET_DONE`(e2) 뒤 `home_s` 에 true.
 - `test_one_writer_for_m0609_at_home[stub|real]` — 작성자가 하나다. 기본 구성은 `stub_arm`, `serve_refill=false` 와 실물 `m0609_arm` 구성은 `m0609_arm`.
+
+### 그 밖의 테스트 다섯
+
+- `test_container_check_loop.py`(L2) — 실물 orchestrator(`pharmacy_db` 켬)가 `Refill` 결과를 기다리는 중에도 `/orchestrator/check_container` 에 2 s 안에 답한다. 만료 약통은 `expired`, 허용 약통은 `ok` 다.
+- `test_conveyor_contract_vectors.py`(L1) — [컨베이어↔팔 계약 벡터](../rokey_p3_interfaces/contract_vectors/conveyor_arm/v1/README.md)의 형식과 기준 판정기(`conveyor_contract.py`)의 기대값.
+- `test_m0609_defaults.py`(L2) — 실제 ROS 파라미터로 띄운 `m0609_arm` 이 `v2_guarded_module_path` 기본값을 조건대로 고르고, 명시한 값은 그대로 둔다.
+- `test_stub_sim_cabinet.py`(L2) — `/evaluator/cabinet` 작성자가 하나다. `publish_cabinet:=false` 면 `stub_sim` 이 내지 않는다.
+- `test_stub_station_scan.py`(L2) — 병동 묶음(mode 3)의 스테이션 인증과 스캔 실패 뒤 스텁 팔의 홈 복귀(#576).
 
 ### `test_isaac_json.py` — L1, Isaac JSON 형식
 
@@ -452,11 +503,11 @@ CI 의 `colcon test` step 은 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`, run 마
 
 ## 검증 방법
 
-이 노트북 세션에는 ROS 가 없어서 L1·L2·launch 검증을 docker 로 돌린다. CI(`ci.yml`)와 같은 이미지·명령·환경 변수다.
+개발 노트북(macOS)에는 ROS 가 없어서 L1·L2·launch 검증을 docker 로 돌린다. CI(`ci.yml`)와 같은 이미지·명령·환경 변수다.
 
 - 이미지 `ros:jazzy-ros-base-noble`. CI 의 colcon job 도 이 이미지 컨테이너에서 돈다(#129). 컨테이너 안에 저장소를 복사해 `colcon build --symlink-install`, `colcon test --executor sequential`, `colcon test-result --verbose`.
 - CI 와 같이 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` 와 쓰지 않는 `ROS_DOMAIN_ID` 를 준다.
-- 노트북을 여러 세션이 같이 쓰면 `--cpus`·`--memory` 로 줄이고 컨테이너는 한 번에 하나만 돌린다(9/18, 가용 메모리 부족으로 대기 명령이 멈춘 일이 있다).
+- 노트북에서 다른 작업이 같이 돌면 `--cpus`·`--memory` 로 줄이고 컨테이너는 한 번에 하나만 돌린다(9/18, 가용 메모리 부족으로 대기 명령이 멈춘 일이 있다).
 - `--network none`. 검증 노드가 팀 DDS 도메인에 나가지 않는다.
 - 케이스마다 새 컨테이너(`--rm`). 한 컨테이너에서 이어 돌리면 내린 노드가 discovery 캐시에 남아 `ros2 topic info` 의 발행자 수가 틀리게 나왔다.
 - 컨테이너 이름은 `p3v-<케이스>` 이고 이름으로만 내린다(위 "내리기").
@@ -482,7 +533,7 @@ docker run --rm --name p3v-colcon --network none --cpus 3 --memory 2500m --user 
 
 ## 알려진 문제·9/21 뒤 과제
 
-시연(9/21) 전에는 실행 노드를 바꾸지 않기로 해서(작전 9/18) 미뤄 둔 것이다.
+시연(9/21) 전에는 실행 노드를 바꾸지 않기로 해서(9/18) 미뤄 둔 것이다. 9/21 뒤 처리 여부는 이 README 에서 추적하지 않았다(미확인).
 
 - **스텁 heartbeat 흔들림.** `stub_arm`·`stub_fleet` 의 5 Hz heartbeat 발행 간격이 `MultiThreadedExecutor` 에서 관찰자 기준 최대 0.6-1.0 s 까지 흔들린다(팔 측정 9/18).
   stale 판정 1.0 s 에 가깝다. GoToZone 거부(`arm/at_home` stale)·`goto_rejected` 불안정과의 관계는 미확인이다.
@@ -495,7 +546,7 @@ docker run --rm --name p3v-colcon --network none --cpus 3 --memory 2500m --user 
 
 ### 9/17 에 돌린 기준선
 
-출처: 9/17 정비 세션 보고(4호·7호·8호, 작전 세션에 보냄). 명령·출력 원문은 이 정리 PR 본문과 PR #54·#55·#66·#74·#79 본문. 트리 SHA 는 각 행에 적었다.
+출처: 9/17 docker 검증 보고. 명령·출력 원문은 PR #54·#55·#66·#74·#79 본문에 있다. 트리 SHA 는 각 행에 적었다.
 
 | 항목 | 트리 | 결과 |
 | --- | --- | --- |
