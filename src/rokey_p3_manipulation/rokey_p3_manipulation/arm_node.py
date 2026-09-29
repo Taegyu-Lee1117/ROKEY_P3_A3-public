@@ -279,6 +279,7 @@ class ArmNode(Node):
         # 그 값은 **틀린 정보**였고, 없는 것보다 나빴다.
         self.declare_parameter('arrival_check_enabled', True)
         self.declare_parameter('belt_pick_lock_wrist', False)
+        self.declare_parameter('belt_pick_contact_drop_m', 0.0)
         # 도달로 볼 관절 공차. `home_tolerance_rad` 와 같은 급으로 둔다(같은 종류의 판정이다).
         self.declare_parameter('arrival_tolerance_rad', 0.05)
         # 마지막 궤적점을 낸 뒤 도달을 기다리는 시간. 명령 자체가 `max_joint_speed` 로 이미
@@ -433,6 +434,9 @@ class ArmNode(Node):
         self._deck_view_standoff = float(self.get_parameter('deck_view_standoff_m').value)
         self._refine_standoff = float(self.get_parameter('refine_view_standoff_m').value)
         self._belt_pick_lock_wrist = bool(self.get_parameter('belt_pick_lock_wrist').value)
+        self._belt_pick_contact_drop = float(self.get_parameter('belt_pick_contact_drop_m').value)
+        if not 0.0 <= self._belt_pick_contact_drop <= 0.06:
+            raise ValueError('belt_pick_contact_drop_m must be between 0 and 0.06 m')
         if self._belt_view_standoff > 0.0 and not self._belt_view_frame:
             raise ValueError('belt_view_standoff_m 을 주면 belt_view_frame 도 준다(예: pharmacy/belt_end)')
         self._pouch_height = float(self.get_parameter('pouch_height_m').value)
@@ -1440,12 +1444,13 @@ class ArmNode(Node):
                 return perm.OUTCOME_NOT_DETECTED, '탁자 기준 파지 평면 없음'
             # belt_end TF 는 실제 탁자 상판. plane_z 는 상판 + 봉투 두께다.
             # 접촉 흡착이므로 기존 5 mm 공중 오프셋을 더하지 않는다.
-            grasp_pose[2, 3] = plane_z
+            contact_drop = getattr(self, '_belt_pick_contact_drop', 0.0)
+            grasp_pose[2, 3] = plane_z - contact_drop
 
             def pick_move(pose, stopped):
                 return self.move_suction_locked(pose, wrist, stopped)
             self.get_logger().info(f'탁자 파지: 평면 z={plane_z}, TCP {_xyz(grasp_pose)}, '
-                                   f'J6 고정 {wrist:+.4f}; QR 방향 재관측 생략')
+                                   f'추가 하강 {contact_drop:.3f} m, J6 고정 {wrist:+.4f}; QR 방향 재관측 생략')
         deck_vision = self._deck_vision(goal)
         if deck_vision:
             # 관측 자세(칸 위 `deck_view_standoff_m`)에서 본다. 접근 자세(봉투 위 `approach_height_m`)는 너무 가까워
