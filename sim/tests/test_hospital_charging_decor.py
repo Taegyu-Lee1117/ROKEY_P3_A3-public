@@ -63,8 +63,8 @@ class ChargingPlan(unittest.TestCase):
         self.assertLessEqual(max(width, height), 1024)
         self.assertEqual(color, 2)
 
-    def test_sign_sits_on_the_wall_face_right_of_the_dock_module(self):
-        """창벽 앞면 실측 y 5.350(마클1 9/25). 판 앞면은 그 5 mm 앞, 모듈 오른쪽 옆."""
+    def test_sign_sits_on_the_wall_face_left_of_the_dock_module(self):
+        """창벽 앞면 실측 y 5.350(마클1 9/25). 판 앞면은 그 5 mm 앞, 도크 정면. 9/29 부터 도크 넷 다 모듈 왼쪽이다."""
         for zone, text in D.CHARGING_DOCKS:
             sign, _uv = self.by_name[f"sign_{zone}"]
             for p in sign:                                             # 도크 yaw 가 −1.571(≠ −π/2)이라 0.05 mm 흔들린다
@@ -72,17 +72,8 @@ class ChargingPlan(unittest.TestCase):
             gap = D.WALL_FACE_MEASURED_Y - D.WALL_FRONT_Y
             self.assertTrue(0.0 < gap <= 0.01)                         # 벽 앞 1 cm 안(뜨지도 묻히지도 않게)
             table = self.tables[text]["shelf"]
-            left = min(p[0] for p in sign)
-            if zone == hn.LOAD_DOCK:                                   # 9/29 B안: 도크가 모듈 왼쪽(적재 자리)이다
-                self.assertLess(max(p[0] for p in sign), table["min"][0])
-                self.assertAlmostEqual(sum(p[0] for p in sign) / 4, self.zones[zone][0], places=6)
-                continue
-            self.assertGreater(left, table["max"][0])                  # 모듈 오른쪽
-            x = self.zones[zone][0]
-            if x - hn.BODY_WIDTH / 2.0 >= table["max"][0]:             # 도크가 모듈 옆 벽 앞(9/25 zones): 도크 정면
-                self.assertAlmostEqual(sum(p[0] for p in sign) / 4, x, places=6)
-            else:                                                      # 옛 zones: 모듈 바로 옆
-                self.assertLess(left - table["max"][0], 0.10)
+            self.assertLess(max(p[0] for p in sign), table["min"][0])  # 모듈 왼쪽
+            self.assertAlmostEqual(sum(p[0] for p in sign) / 4, self.zones[zone][0], places=6)
             self.assertAlmostEqual(sum(p[2] for p in sign) / 4, D.SIGN_CENTRE_Z)
             n = normal(sign)
             self.assertAlmostEqual(n[1], -1.0, places=4)               # 방 쪽을 본다
@@ -116,11 +107,9 @@ class ChargingPlan(unittest.TestCase):
             self.assertAlmostEqual(normal(plate)[2], 1.0)
 
     def test_dock_bays_share_one_shape(self):
-        """벽 앞 도크 칸의 크기가 같다(통일). A1(dock_1)은 9/29 적재 자리(B안)라 벽에서 0.1 m 더 떨어져 칸이 길다."""
+        """도크 칸 넷의 크기가 같다(통일). 9/29 부터 넷 다 모듈 왼쪽 같은 상대 자리다."""
         sizes = set()
         for zone, _text in D.CHARGING_DOCKS:
-            if zone == hn.LOAD_DOCK:
-                continue
             x0, y0, x1, y1 = D.charging_bay_rect(self.zones[zone][:2] + (self.zones[zone][3],),
                                                  hn.BODY_LENGTH, hn.BODY_WIDTH)
             sizes.add((round(x1 - x0, 3), round(y1 - y0, 3)))
