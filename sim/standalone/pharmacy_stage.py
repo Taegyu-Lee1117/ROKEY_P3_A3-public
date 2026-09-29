@@ -1379,7 +1379,11 @@ def run(args):
                             amrlib.add_lidar_debug_draw(amr_lidar_path, log=log)
                         except Exception as error:
                             log(f"WARN amr lidar debug draw disabled reason={type(error).__name__}: {error}")
-                amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log, articulation_path=art_path)
+                # 도크=적재이면 주행을 생략하므로, 기동 때부터 YAML 도크 방향으로 서야 한다.
+                # x/y 관절은 출발점 기준 변위이고 yaw 관절은 세계 방향이다(map->odom 은 평행이동만).
+                start_yaw = layout["zones"]["dock_1"][3] if hospital_full(args) else 0.0
+                amr = amrlib.Runtime(world, AMR_ROOT, start_xy, log=log, articulation_path=art_path,
+                                     start_yaw=start_yaw)
                 if args.amr_combined:
                     # 합본 팔의 흡착. 받침대 셀이 없으므로 `/amr_1/gripper/*` 의 작성자·수신자가 여기다.
                     # 그리퍼 자산을 붙이면 흡착점이 손목에서 그리퍼 길이만큼 멀어진다.
@@ -2510,6 +2514,8 @@ def run(args):
             base = None
             if amr is not None:
                 base, _velocities = amr.read()
+                if base is not None:
+                    base = (base[0], base[1], amrlib.wrap_angle(base[2] - amr.start[2]))
                 if getattr(amr, "arm_indices", None):
                     _names, positions, _velocities = amr.read_all()
                     errors["amr_arm"] = resetlib.max_joint_error(getattr(amr, "arm_home", None), positions[3:])

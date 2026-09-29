@@ -1213,12 +1213,13 @@ class Runtime:
     판단은 전부 위의 순수 함수에 있다(L1 이 잡는다). 여기서는 Isaac 호출만 한다 — 이 클래스는 L1 미검증이다.
     """
 
-    def __init__(self, world, root, start_xy, limits=None, drive=None, log=print, articulation_path=None):
+    def __init__(self, world, root, start_xy, limits=None, drive=None, log=print, articulation_path=None,
+                 start_yaw=0.0):
         self.world = world
         self.root = root
         #: articulation 뿌리의 경로. 상자는 `{root}/root_joint`, 합본은 자산이 정한 자리다 — **하드코딩하지 않는다.**
         self.articulation_path = articulation_path or f"{root}/root_joint"
-        self.start = (float(start_xy[0]), float(start_xy[1]), 0.0)
+        self.start = (float(start_xy[0]), float(start_xy[1]), wrap_angle(float(start_yaw)))
         self.limits = limits or DEFAULT_LIMITS
         self.drive = drive or DEFAULT_DRIVE
         self.log = log
@@ -1291,7 +1292,7 @@ class Runtime:
         로 어느 구역도 못 맞혔다. ⑦ `AUTH_FAIL` 이 거기서 났다. **숫자가 그럴듯해서 조용했다** —
         자리를 못 찾은 것이지 형식이 틀린 것이 아니었다.
 
-        yaw 는 회전 관절이라 원점 보정이 없다(도크에서 0 이고 세계에서도 0 이다).
+        yaw 관절값은 세계 방향이다. 초기 도크 yaw 를 다시 더하지 않는다.
         """
         positions, _velocities = self.read()
         if positions is None:
@@ -1436,8 +1437,8 @@ class Runtime:
 
         indices = np.array(self.indices)
         zero = np.array([0.0, 0.0, 0.0])
-        self.articulation.set_joint_positions(np.array([0.0, 0.0, 0.0]), joint_indices=indices)
+        self.articulation.set_joint_positions(np.array([0.0, 0.0, self.start[2]]), joint_indices=indices)
         self.articulation.set_joint_velocities(zero, joint_indices=indices)
         self.articulation.apply_action(self._action(joint_velocities=zero, joint_indices=indices))
         self._last_command_s = None
-        self.log(f"amr reset joints=zero start_xy={self.start[:2]}")
+        self.log(f"amr reset joint_xy=zero start_xy={self.start[:2]} start_yaw={self.start[2]:.6f}")
