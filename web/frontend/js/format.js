@@ -324,6 +324,28 @@ export function authResult(events, orderId, requestId, ordersInRequest) {
   return last;
 }
 
+// ---- 약 QR 확인(재범 9/29, #784: QR 을 반드시 찍고 집는다) -----------------------
+
+/** 주문이 닫힌 사유 코드 → 사람 말. 서버 알람 문구(alarms.py REASON_TEXT)와 같은 말이다. 모르는 코드는 그대로. */
+export const REASON_KO = { qr_mismatch: '약 QR 이 주문과 다름', not_detected: '약 QR 을 못 읽음' };
+export const reasonText = (reason) => (reason && REASON_KO[reason]) || reason || '';
+
+/** 이 주문의 약 QR 확인(`POUCH_DETECTED`, 검출기가 봉투 QR 을 읽으면 낸다): 환자 확인(AUTH_OK) 전이면 벨트 끝,
+ *  뒤면 병상에서 약을 맞춘 것이다. 반환 {belt, bed}. 주문 칸이 빈 AUTH_OK(묶음 정거장)는 같은 요청이면 본다. */
+export function pouchChecks(events, orderId, requestId) {
+  const out = { belt: false, bed: false };
+  if (!orderId) return out;
+  let authed = false;
+  for (const e of events || []) {
+    if (e.name === 'AUTH_OK' && (e.orderId ? e.orderId === orderId : (requestId && e.requestId === requestId))) {
+      authed = true;
+    } else if (e.name === 'POUCH_DETECTED' && e.orderId === orderId) {
+      out[authed ? 'bed' : 'belt'] = true;
+    }
+  }
+  return out;
+}
+
 // ---- 운영 상태: Play/Stop(§1.11)·다중 PC(§1.10) ------------------------
 
 /** Isaac 타임라인 배지: {text, tone} 또는 null(받은 적 없음 — 옛 서버이거나 아직 1 s 안). */

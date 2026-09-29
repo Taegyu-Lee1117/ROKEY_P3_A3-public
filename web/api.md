@@ -849,6 +849,10 @@ GET /api/events?epoch=3&since=1000&limit=200
 | `AUTH_FAIL` | `error` | `AUTH_FAIL` 이벤트. 묶음 정거장처럼 `order_id` 가 없으면 `request_id` 를 적는다 | `bed_a1 인증 실패 — ord-12` |
 | `HOLD_RETURN` | `warn` | `state == 11` **이고 reason 이 `pharmacy_only` 가 아닐 때** | `주문 회수 — ord-12 (사유: auth_mismatch)` |
 | `ABORT` | `error` | `OrderStatus.state == 12` | `주문 중단 — ord-12 (사유: ...)` |
+
+- 봉투 QR 사유(#784, 병원은 QR 을 반드시 찍는다)는 사람 말을 앞에 두고 원문 코드를 같이 싣는다:
+  `qr_mismatch` → `(사유: 약 QR 이 주문과 다름 — qr_mismatch)`, `not_detected` → `(사유: 약 QR 을 못 읽음 — not_detected)`.
+  벨트 끝 집기 실패는 `ABORT`, 상판(병상) 집기 실패는 `HOLD_RETURN` 으로 닫힌다. 알람 객체의 필드는 그대로 8개다.
 | `TIMEOUT` | `error` | `OrderStatus.state == 13` | `주문 시간초과 — ord-12 (사유: ...)` |
 | `DISPENSER_PAUSED` | `warn` | `DispenserStatus.paused_item_ids` 가 비지 않음 | `조제기 정지 — drug-ibu` |
 | `REFILL_FAILED` | `error` | 열린 `REFILL_REQUESTED` 가 **`--refill-timeout` sim s**(기본 120) 안에 닫히지 않음. 각 `REFILL_DONE` 은 가장 이른 열린 요청만 닫는다 | `보충 실패 — 120 s 내 REFILL_DONE 없음` |

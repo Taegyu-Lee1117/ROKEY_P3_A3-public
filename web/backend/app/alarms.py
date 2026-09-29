@@ -195,10 +195,21 @@ def make_alarm(
     }
 
 
+#: 집기 실패 사유(팔 `pick_permission` outcome) → 사람 말. 병원은 QR 을 반드시 찍는다(재범 9/29, #784):
+#: 봉투 QR 이 주문과 다르면 `qr_mismatch`, 못 읽으면 `not_detected` 로 주문이 닫힌다. 원문 코드도 같이 싣는다.
+REASON_TEXT = {
+    "qr_mismatch": "약 QR 이 주문과 다름",
+    "not_detected": "약 QR 을 못 읽음",
+}
+
+
 def _with_reason(base: str, reason: str | None) -> str:
-    """HOLD_RETURN·ABORT·TIMEOUT 은 reason 을 반드시 싣는다."""
+    """HOLD_RETURN·ABORT·TIMEOUT 은 reason 을 반드시 싣는다. 아는 사유는 사람 말을 앞에 둔다."""
     reason = (reason or "").strip()
-    return f"{base} (사유: {reason})" if reason else base
+    if not reason:
+        return base
+    text = REASON_TEXT.get(reason)
+    return f"{base} (사유: {text} — {reason})" if text else f"{base} (사유: {reason})"
 
 
 def _last_event(events: Sequence[Mapping[str, Any]], *names: str) -> Mapping[str, Any] | None:
