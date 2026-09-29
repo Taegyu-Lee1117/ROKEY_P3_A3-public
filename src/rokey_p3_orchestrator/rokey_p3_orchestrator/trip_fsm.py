@@ -30,6 +30,7 @@ wall 로 상한을 잰다(sim 이 멈춰도 상한이 돈다).
 """
 
 import json
+import math
 from dataclasses import dataclass, field
 
 from rokey_p3_orchestrator.order_pool import patient_tag_id, station_tag_id
@@ -147,6 +148,10 @@ class TripConfig:
 
     load_zone: str = 'load'
     dock_zone: str = 'dock_1'
+    # 적재 자리가 곧 도크다(병원, 재범 9/29 "도크에서 AMR 이 이동하지 않고 그 자리에서 바로 파지" B안).
+    # 참이면 도크에 서 있을 때 적재 자리로 가는 GoToZone 을 보내지 않고 곧바로 DOCKED_LOAD 다.
+    # 노드가 zones 파일에서 두 zone 자세가 같은지 보고 정한다(`load_is_dock`). 빈월드는 거짓(0.94 m 떨어져 있다).
+    load_at_dock: bool = False
     deck_slots: int = 5
     arriving_distance_m: float = 3.0
     goto_timeout_load_s: float = 120.0
@@ -178,6 +183,24 @@ class TripConfig:
     cancel_wait_s: float = 10.0
     # /sim/reset 응답을 기다리는 상한(wall). 서버 탐색 대기도 이 안이다. 계약 7절 Reset 30 s.
     reset_timeout_s: float = 30.0
+
+
+#: 두 zone 이 "같은 자리" 인 한도(m·rad). zones 파일은 mm 로 적힌다.
+SAME_POSE_M = 0.005
+SAME_POSE_RAD = 0.01
+
+
+def load_is_dock(zones_doc, load_zone, dock_zone):
+    """zones 파일에서 적재 zone 과 도크 zone 이 같은 자세인가. 둘 중 하나라도 없으면 거짓(예전 동작)."""
+    zones = (zones_doc or {}).get('zones') or {}
+    load, dock = zones.get(load_zone), zones.get(dock_zone)
+    if not (isinstance(load, dict) and isinstance(dock, dict)):
+        return False
+    try:
+        return (math.hypot(float(load['x']) - float(dock['x']), float(load['y']) - float(dock['y'])) <= SAME_POSE_M
+                and abs(math.remainder(float(load['yaw']) - float(dock['yaw']), math.tau)) <= SAME_POSE_RAD)
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def zone_maps(zones_doc):
@@ -902,6 +925,12 @@ class TripFsm:
                          f'{self.config.dock_zone} 로 먼저 간다.', level='warning'),
                     *self._send_goto(self.config.dock_zone, self.config.goto_timeout_load_s)]
         self._redocking = False
+        if self.config.load_at_dock:
+            # 도크 = 적재 자리(병원 B안): 이미 서 있다. 움직이지 않고 적재로 간다 — 도착한 것과 같은 결과다.
+            self._goto_rejects = 0
+            self._goto(DOCKED_LOAD)
+            return [Note(f'{self.config.dock_zone} = 적재 자리. 이동 없이 적재한다.', level='info'),
+                    Emit(EVENT_AMR_DOCKED_LOAD, self._trip.request_id)]
         return self._send_goto(self.config.load_zone, self.config.goto_timeout_load_s)
 
     def _enter_docked_load(self):

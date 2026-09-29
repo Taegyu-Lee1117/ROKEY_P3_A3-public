@@ -153,7 +153,7 @@ articulation root 는 `/World/hopital_custome/ridgeback_ur5` 다. 철자는 USD 
 | 파라미터 | 기본 | 뜻 |
 | --- | --- | --- |
 | `max_speed_mps` | `1.0` | `nav2_params.yaml` FollowPath 의 `max_speed_xy` 와 **같아야 한다**(시험이 묶는다) |
-| `slow_speed_mps` | `0.5` | 근접 속도. **%가 아니라 m/s** — 최고 속도를 올려도 근접 속도가 따라 오르지 않는다(#526 → #547) |
+| `slow_speed_mps` | `0.7` (9/29, 전 0.5) | 근접 속도. **%가 아니라 m/s** — 최고 속도를 올려도 근접 속도가 따라 오르지 않는다(#526 → #547) |
 | `near_m`, `far_m` | `1.0`, `1.8` | 벽까지 `near_m` 이하면 근접 속도다. `far_m` 이상이면 최고 속도다. 사이는 직선이다. 고른 값이다. 회차의 `여유` 실측으로 다시 정한다 |
 | `lethal_cost` | `100` | OccupancyGrid(0–100) 값. 100 = 실제 장애물 칸. **99 는 팽창 띠라 벽 + 내접 반지름을 잰다** |
 | `publish_period_s` | `1.0` | 값이 같아도 다시 낸다. controller_server 구독이 VOLATILE 이라 먼저 낸 한 장은 못 받는다 |

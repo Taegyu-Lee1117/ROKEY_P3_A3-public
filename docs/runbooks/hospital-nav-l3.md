@@ -32,7 +32,7 @@ REPO=<repo 절대 경로>
 # 1) 스테이지: 병원 씬 + AMR 합본. 우리 방·상자는 만들지 않는다(--preset hospital-nav).
 ~/isaacsim/python.sh $REPO/sim/standalone/pharmacy_stage.py --preset hospital-nav \
   --base-usd $REPO/sim/scenes/hospital_navigationv1.usda \
-  --amr-combined "$P3_AMR_COMBINED" --amr-start -7.272 4.784 \
+  --amr-combined "$P3_AMR_COMBINED" --amr-start -8.995 4.686 \
   --duration 1200 --kit-log-file <로그>
 # 2) 주행: waypoints 백엔드, 병원 zones·routes
 ros2 launch rokey_p3_navigation navigation.launch.py motion_backend:=waypoints use_nav2:=false \
@@ -60,7 +60,7 @@ AMR은 yaw 0으로 선다. `dock_1`의 yaw(−90°)는 첫 복귀 때 맞춘다.
 - 병상이 빠진다 → 스테이지 `base_scene …` 줄의 `root_prims_loaded` 에 `SM_HospitalBed_02d4_02`–`_07` 여섯 →
   **여섯 다 있다**, `WARN base_scene root prims … not loaded` 줄 **0**.
 - 로봇이 둘이다 → 같은 줄 `deactivated` = `['ridgeback_ur5']`, `WARN base_scene articulations …` **0**.
-- 출발 자리가 어긋난다 → `amr built … start_xy=(-7.272 4.784)`, `tf2_echo map amr_1/base_link` 가 그 자리에서 **0.02 m 안**.
+- 출발 자리가 어긋난다 → `amr built … start_xy=(-8.995 4.686)`, `tf2_echo map amr_1/base_link` 가 그 자리에서 **0.02 m 안**.
 
 **goal 마다(여섯)**
 - 못 간다 → result `arrived: true`, 걸린 시간(sim)을 적는다.
@@ -123,7 +123,7 @@ ros2 launch rokey_p3_navigation navigation.launch.py \
   nav2_final_approach:=true localization:=odom
 # 3) 첫 초기 자세(리셋 전에는 fleet 가 안 낸다). AMR 은 dock_1 에 yaw 0 으로 선다
 ros2 topic pub --once /amr_1/initialpose geometry_msgs/msg/PoseWithCovarianceStamped \
-  "{header: {frame_id: map}, pose: {pose: {position: {x: -7.272, y: 4.784}, orientation: {w: 1.0}}}}"
+  "{header: {frame_id: map}, pose: {pose: {position: {x: -8.995, y: 4.686}, orientation: {w: 1.0}}}}"
 # 4) stub_arm, 그리고 2절과 같은 goal 여섯
 ```
 

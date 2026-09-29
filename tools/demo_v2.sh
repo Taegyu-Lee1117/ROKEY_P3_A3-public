@@ -124,7 +124,8 @@ if [[ $P3_WORLD == hospital ]]; then
   P3_ROUTES=${P3_ROUTES:-$P3_REPO/src/rokey_p3_description/config/routes.hospital.yaml}
   P3_HOSPITAL_SCENE=${P3_HOSPITAL_SCENE:-$P3_REPO/sim/scenes/hospital_navigationv1.usda}
   P3_HOSPITAL_MAP=${P3_HOSPITAL_MAP:-$P3_REPO/src/rokey_p3_navigation/config/maps/hospital.yaml}
-  P3_AMR_START=${P3_AMR_START:--7.272 4.784}
+  # = zones.hospital 의 dock_1. 9/29 재범 B안: A1 충전 도크를 적재 자리로 옮겼다(도크에서 바로 파지, 전 -7.272 4.784).
+  P3_AMR_START=${P3_AMR_START:--8.995 4.686}
   P3_BELT_TIMEOUT_S=${P3_BELT_TIMEOUT_S:-60}
   P3_AMR_COUNT=${P3_AMR_COUNT:-1}   # hospital 만. 합본 AMR 대수(1-4, 부하 측정용)
   P3_DISPENSE_TIMEOUT_S=${P3_DISPENSE_TIMEOUT_S:-30}   # hospital 만. 어댑터가 Isaac Dispense 응답 시한(s, wall). 10 에서 9/24 not_ready 3회(ord-0009)

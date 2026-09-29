@@ -28,7 +28,7 @@
 | **`P3_WORKCELL_LAYOUT`** | 병원 M0609 워크셀 실측 JSON | `sim/standalone/prepare_workcell_integration.py` 가 병원 씬 + 기준 조제기에서 만든다(#553). #566 의 `workcell.json` 은 9/22 `integrated-09` 회차 입력(18칸)이고 공용 기본값이 아니다. 데모에 무엇을 줄지: **미확정** |
 | `P3_HOSPITAL_SCENE` | 기본 `$P3_REPO/sim/scenes/hospital_navigationv1.usda` | #553 기본값. `base-523.usda` 는 #553·#566 어디에도 없다 → **미확정** |
 | `P3_HOSPITAL_MAP` | 기본 `src/rokey_p3_navigation/config/maps/hospital.yaml` | #553 |
-| `P3_AMR_START` | 기본 `-7.272 4.784`(= zones.hospital 의 dock_1, 9/25 벽 앞) | #553 |
+| `P3_AMR_START` | 기본 `-8.995 4.686`(= zones.hospital 의 dock_1, 9/29 적재 자리 B안. 전 `-7.272 4.784`) | #553 |
 | `P3_BELT_TIMEOUT_S` | 기본 60 | #553. 병원 컨베이어 운반 34.58 s(#240 5790540704) |
 | `P3_ORDER_POOL`·`P3_ZONES`·`P3_ROUTES` | 기본 `order_pool.hospital.yaml`·`zones.hospital.yaml`·`routes.hospital.yaml` | #553. 스테이지·주행·웹이 같은 zones 를 받는지 `up` 이 검사한다 |
 | `P3_SIM_SENSORS` | RC-6 I3 는 1 | #553 RC-6 |
