@@ -133,9 +133,9 @@ zones:
       z: 0.631
       yaw: 0.0
     tag:
-      x: 23.0
+      x: 22.82
       y: 7.625
-      z: 0.781
+      z: 0.6355
       yaw: 0.0
   bed_a2:
     kind: bed
@@ -153,9 +153,9 @@ zones:
       z: 0.631
       yaw: 0.0
     tag:
-      x: 26.0
+      x: 25.82
       y: 7.633
-      z: 0.781
+      z: 0.6355
       yaw: 0.0
   bed_a3:
     kind: bed
@@ -173,9 +173,9 @@ zones:
       z: 0.631
       yaw: 0.0
     tag:
-      x: 23.0
+      x: 23.18
       y: 5.46
-      z: 0.781
+      z: 0.6355
       yaw: 0.0
   bed_a4:
     kind: bed
@@ -194,8 +194,8 @@ zones:
       yaw: 0.0
     tag:
       x: 26.0
-      y: 5.46
-      z: 0.781
+      y: 5.654
+      z: 0.6355
       yaw: 0.0
   bed_b1:
     kind: bed
@@ -213,9 +213,9 @@ zones:
       z: 0.631
       yaw: 0.0
     tag:
-      x: 23.0
+      x: 22.82
       y: 0.244
-      z: 0.781
+      z: 0.6355
       yaw: 0.0
   bed_b2:
     kind: bed
@@ -233,9 +233,9 @@ zones:
       z: 0.631
       yaw: 0.0
     tag:
-      x: 26.0
+      x: 25.82
       y: 0.244
-      z: 0.781
+      z: 0.6355
       yaw: 0.0
   bed_b3:
     kind: bed
@@ -253,9 +253,9 @@ zones:
       z: 0.631
       yaw: 0.0
     tag:
-      x: 29.0
+      x: 28.82
       y: 0.244
-      z: 0.781
+      z: 0.6355
       yaw: 0.0
   bed_b4:
     kind: bed
@@ -273,9 +273,9 @@ zones:
       z: 0.631
       yaw: 0.0
     tag:
-      x: 23.0
+      x: 23.18
       y: -1.735
-      z: 0.781
+      z: 0.6355
       yaw: 0.0
   bed_b5:
     kind: bed
@@ -293,9 +293,9 @@ zones:
       z: 0.631
       yaw: 0.0
     tag:
-      x: 26.0
+      x: 26.18
       y: -1.735
-      z: 0.781
+      z: 0.6355
       yaw: 0.0
   bed_b6:
     kind: bed
@@ -314,8 +314,8 @@ zones:
       yaw: 0.0
     tag:
       x: 29.0
-      y: -1.735
-      z: 0.781
+      y: -1.54
+      z: 0.6355
       yaw: 0.0
 pharmacy:
   belt_end:

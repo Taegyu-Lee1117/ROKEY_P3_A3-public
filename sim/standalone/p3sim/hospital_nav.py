@@ -24,7 +24,7 @@ import json
 import math
 import os
 
-from . import amr_base
+from . import amr_base, patient_plates
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
@@ -809,6 +809,7 @@ def cabinet_sizes(anchors):
 
 def zones_doc(poses):
     zones = {}
+    table_sizes = cabinet_sizes(load_anchors())
     order = (["load"] + list(DOCK_ZONE.values()) + ["station_a", "station_b"] + list(CORRIDOR_TABLES)
              + list(BED_ZONE.values()))
     for name in order:
@@ -829,6 +830,10 @@ def zones_doc(poses):
             cyaw = _round(math.pi / 2) if name in CORRIDOR_TABLES else 0.0
             e["cabinet"] = {"x": _round(cx), "y": _round(cy), "z": _round(cz), "yaw": cyaw}
             e["tag"] = {"x": _round(cx), "y": _round(cy), "z": _round(cz + TAG_ABOVE_CABINET), "yaw": cyaw}
+            if name.startswith('bed_'):
+                tx, ty, tz = patient_plates.near_tag_pose(
+                    entry['pose'][:2], (cx, cy, cz), table_sizes[f'{name}/cabinet'])
+                e['tag'] = {'x': _round(tx), 'y': _round(ty), 'z': round(tz, 4), 'yaw': cyaw}
         zones[name] = e
     fixed = {name: {"x": round(x, PHARMACY_PLACES) + 0.0, "y": round(y, PHARMACY_PLACES) + 0.0,
                     "z": round(z, PHARMACY_PLACES) + 0.0, "yaw": round(yaw, PHARMACY_PLACES) + 0.0}

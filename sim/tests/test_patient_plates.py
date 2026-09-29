@@ -45,7 +45,13 @@ class Plates(unittest.TestCase):
             self.assertAlmostEqual(plate["top"], top + patient_plates.PLATE_THICKNESS)
             robot_to_table = (cx - bx) ** 2 + (cy - by) ** 2
             robot_to_plate = (x - bx) ** 2 + (y - by) ** 2
-            self.assertGreater(robot_to_plate, robot_to_table, bed)                 # 로봇 반대편 가장자리
+            if bed.startswith('bed_'):
+                self.assertLess(robot_to_plate, robot_to_table, bed)
+                tag = self.zones[f'{bed}/tag']
+                self.assertEqual((x, y), tag[:2])
+                self.assertAlmostEqual(plate['top'] + patient_plates.QR_LIFT, tag[2])
+            else:
+                self.assertGreater(robot_to_plate, robot_to_table, bed)
             self.assertGreater(max(abs(x - cx), abs(y - cy)), 0.15, bed)            # 가운데(봉투 자리)를 비운다
 
     def test_bed_with_two_patients_gets_no_plate(self):
