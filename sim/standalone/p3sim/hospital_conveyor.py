@@ -83,6 +83,12 @@ def load_surfaces(path=SURFACES_JSON):
     return out
 
 
+def scaled(value, scale):
+    """(linear, angular) 에 같은 배율. 1.0 이면 그대로다."""
+    linear, angular = value
+    return (tuple(float(v) * scale for v in linear), tuple(float(v) * scale for v in angular))
+
+
 def spawn_pose(seed, epoch, index, spawn=SPAWN, jitter_xy=SPAWN_JITTER_XY, jitter_yaw=SPAWN_JITTER_YAW):
     """(xyz, yaw) 봉투 출발 자세. pouch.spawn_rng 와 같은 (seed, epoch, index) 규칙이라 같은 입력이면 같은 값이다."""
     rng = random.Random(f"{seed}:{epoch}:{index}")
@@ -104,11 +110,15 @@ class HospitalConveyor:
     """
 
     def __init__(self, stage, root=REFERENCED_CONVEYOR_ROOT, surfaces=SURFACES_JSON, terminal=TERMINAL,
-                 reroute=REROUTE):
+                 reroute=REROUTE, speed_scale=1.0):
         self.stage = stage
         self.root = root.rstrip("/")
         table = surfaces if isinstance(surfaces, dict) else load_surfaces(surfaces)
-        self.surfaces = {moved(body, self.root): value for body, value in table.items()}
+        # 잰 표면 속도에 곱한다(재범 9/29 "속도 올리기"). 방향은 그대로다 — 분기·끝 롤러 잡기 규칙이 같이 간다.
+        self.speed_scale = float(speed_scale)
+        if not self.speed_scale > 0.0:
+            raise ValueError(f"speed_scale 은 0 보다 커야 한다: {speed_scale}")
+        self.surfaces = {moved(body, self.root): scaled(value, self.speed_scale) for body, value in table.items()}
         self.terminal_path = moved(terminal, self.root)
         self.reroute_paths = [moved(path, self.root) for path in reroute]
         self.bodies = []          # 표면 속도를 쓰는 몸체 경로(json 순서)
