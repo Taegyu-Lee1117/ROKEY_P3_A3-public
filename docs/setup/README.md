@@ -230,10 +230,10 @@ Isaac 은 `P3_ISAAC_PY`(기본 `~/isaacsim/python.sh`)로 부른다.
 1. **배포 지원** — 정해진 커밋을 받아 빌드·실행·중지·롤백.
 2. **수치 확인과 진단** — 로그·토픽·자원 사용량을 모아 "무엇이 관측됐는지"를 정리.
 
-코드 수정과 설계 변경은 하지 않는다. 그건 클라우드 세션이 PR 로 한다.
-마스터 관측 세션은 Claude Code 의 마클1(master01)·마클2(master02)다.
-9/25 에는 Codex 도 master observer 로 일했다([#240 댓글](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5833150211)).
-이유와 세부 규칙은 [에이전트 역할](../process/agent-workflow.md).
+코드 수정과 설계 변경은 하지 않는다. 그건 클라우드 개발 환경에서 PR 로 한다.
+마스터마다 관측 에이전트가 하나씩 붙는다(master01·master02).
+9/25 에는 다른 코딩 도구도 master observer 로 일했다([#240 댓글](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5833150211)).
+이유와 세부 규칙은 [도구 사용 규칙](../process/agent-workflow.md).
 
 ## 새 PC 준비 순서
 

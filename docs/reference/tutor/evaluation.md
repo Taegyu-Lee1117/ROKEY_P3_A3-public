@@ -89,8 +89,8 @@ PPT 및 발표가 제시한 문서 구성과 시간을 준수하였는가.
 
 | 평가 항목 | 받는 곳 | 현재 |
 | --- | --- | --- |
-| 시스템 통합 — 다중 PC ROS2 통신 | [네트워크 문서](../../setup/ros2-wired-network.md), [9/17 실측](../../setup/ros2-wired-network.md#917-실측) | 통신 준비 문서가 있다. 9/17 에 `master01`·`master02` 사이 도메인 115 토픽 양방향 수신을 관측 세션(마클1·마클2)이 확인했다. evidence run 은 아니다. 여러 PC 에 노드를 나눠 띄우는 절차와 그 실행 기록, 노트북 참여는 없다 |
-| 시뮬레이션 환경 구성 — ROS2 연동(`/clock`) | [`sim/standalone/minimal_clock.py`](../../../sim/standalone/minimal_clock.py), [9/17 실측의 Isaac 과 `/clock`](../../setup/ros2-wired-network.md#isaac-과-clock) | 빈 월드에서 `/clock` 만 내는 0단계 스크립트가 있다(#83). 기록 세션은 Isaac 에서 돌리지 않았다. PC 간에 Isaac `/clock` 이 안정적으로 오는지는 **미확인**이다 |
+| 시스템 통합 — 다중 PC ROS2 통신 | [네트워크 문서](../../setup/ros2-wired-network.md), [9/17 실측](../../setup/ros2-wired-network.md#917-실측) | 통신 준비 문서가 있다. 9/17 에 `master01`·`master02` 사이 도메인 115 토픽 양방향 수신을 두 마스터에서 확인했다. evidence run 은 아니다. 여러 PC 에 노드를 나눠 띄우는 절차와 그 실행 기록, 노트북 참여는 없다 |
+| 시뮬레이션 환경 구성 — ROS2 연동(`/clock`) | [`sim/standalone/minimal_clock.py`](../../../sim/standalone/minimal_clock.py), [9/17 실측의 Isaac 과 `/clock`](../../setup/ros2-wired-network.md#isaac-과-clock) | 빈 월드에서 `/clock` 만 내는 0단계 스크립트가 있다(#83). 이 문서를 쓸 때 Isaac 에서 돌리지 않았다. PC 간에 Isaac `/clock` 이 안정적으로 오는지는 **미확인**이다 |
 | 제어 구조 설계 — 다이어그램 문서화 | [ADR 0001 FSM 명세](../../adr/0001-orchestrator-trip-fsm.md#fsm-명세-v1)의 mermaid 상태도 둘(정상·실패 경로), [계약 v1 0절](../../architecture/delivery-contract-v1.md#0-한눈에)의 노드 배치도 | 있다. 둘 다 proposed. ADR 상태도는 2026-09-17 코드와 대조했고 미해결 코드 차이 4건을 표시했다 |
 | 제어 방식 선택 근거 (FSM/BT 등) | [ADR 0001](../../adr/0001-orchestrator-trip-fsm.md) | 있다. 행동 트리·SMACH·순차 스크립트·명시적 FSM 을 비교해 FSM 을 골랐다. 상태는 proposed(accepted 아님) |
 | 검증 및 분석 — 정량 지표 | [지표 정책](../../policy/metrics.md), [조제실 구간 pilot protocol](../../../experiments/protocols/pharmacy-lap-pilot-v1.json), 집계기 [`tools/aggregate_runs.py`](../../../tools/aggregate_runs.py) | 조제실 구간 지표 7개의 정의·분모가 proposed protocol 에 있다(freeze 전). 집계기는 있고 합성 fixture 로만 테스트했다. **실측 run 0.** 병동 구간 지표와 acceptance protocol 은 없다 |

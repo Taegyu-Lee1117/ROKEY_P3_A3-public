@@ -41,7 +41,7 @@
 | 전력 상한 관측 | 9/27 13:43 KST 댓글은 Current Power Limit 15 W(Default 80 W)를 적었다. 1분 뒤 댓글의 조회는 80 W 였다. 왜 15 W 였는지, 언제 돌아왔는지는 모른다 | `nvidia-smi -pl 175` 는 노트북 GPU 라 지원되지 않는다 | master01: [#240 5852701923](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5852701923)·[5852708824](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5852708824). master02: [병원 전 구간 성능](../analysis/hospital-perf-0923.md) |
 | Isaac Sim | 5.1.0(`5.1.0-rc.19+release.26219`) | 5.1.0(`5.1.0-rc.19+release.26219`) | 아래 사양 표 |
 | 하는 일 | stage·arm·nav·stack·web 을 한 대에서 띄운다 | stage·arm·nav·stack·web 을 한 대에서 띄운다 | [ADR 0005](../adr/0005-deployment-single-master-default.md)(proposed), `tools/demo_v2.sh` |
-| 관측 세션 | 마클1. 9/25 에는 Codex master observer 도 있었다 | 마클2. 9/25 에는 Codex master observer 도 있었다 | [#240 5833150211](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5833150211)·[5833230900](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5833230900) |
+| 관측 | 관측 에이전트 하나. 9/25 에는 다른 코딩 도구의 observer 도 있었다 | 관측 에이전트 하나. 9/25 에는 다른 코딩 도구의 observer 도 있었다 | [#240 5833150211](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5833150211)·[5833230900](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5833230900) |
 | `ROS_DOMAIN_ID` | 회차마다 `P3_DOMAIN` 으로 준다 | 회차마다 `P3_DOMAIN` 으로 준다 | [도메인 규칙](ros2-wired-network.md#도메인-규칙) |
 | OS·드라이버 재확인 | 9/20 뒤 미확인 | 9/17 뒤 미확인 | 아래 사양 표의 확인일 |
 
@@ -51,8 +51,8 @@
 
 | 별칭 | OS / 커널 | CPU / RAM | GPU / VRAM / 드라이버 | Isaac | ROS·RMW | 확인일 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `master01` (`IsaacSim14`) | Ubuntu 24.04.4 / 6.14.0-27-generic | 24 코어 / 62G | RTX 5080 Laptop / 16303 MiB / 580.173.02 | 5.1.0-rc.19+release.26219.9c81211b | Jazzy(`/opt/ros/jazzy`) / `rmw_fastrtps_cpp` | 2026-09-20 (맥마클) |
-| `master02` (`IsaacSim07`) | Ubuntu 24.04.4 / 6.14.0-27 | 24 코어 / 62G / NVMe 937G | RTX 5080 Laptop / 16303 MiB / 580.173.02 | 5.1.0-rc.19+release.26219 (홈 디렉토리 `isaacsim/VERSION`) | Jazzy / `rmw_fastrtps_cpp` | 2026-09-17 (마클2) |
+| `master01` (`IsaacSim14`) | Ubuntu 24.04.4 / 6.14.0-27-generic | 24 코어 / 62G | RTX 5080 Laptop / 16303 MiB / 580.173.02 | 5.1.0-rc.19+release.26219.9c81211b | Jazzy(`/opt/ros/jazzy`) / `rmw_fastrtps_cpp` | 2026-09-20 |
+| `master02` (`IsaacSim07`) | Ubuntu 24.04.4 / 6.14.0-27 | 24 코어 / 62G / NVMe 937G | RTX 5080 Laptop / 16303 MiB / 580.173.02 | 5.1.0-rc.19+release.26219 (홈 디렉토리 `isaacsim/VERSION`) | Jazzy / `rmw_fastrtps_cpp` | 2026-09-17 |
 | `dev01` (`romanty-LOQ-15AHP10`, Lenovo LOQ 15AHP10) | Ubuntu 26.04.1 LTS / 커널 미확인 | AMD Ryzen 7 250 / 16 GiB / 512 GB | Radeon 780M 내장 (NVIDIA 없음) | 해당 없음 | 미확인 — **26.04 라 Jazzy 설치 가능 여부 확인 필요** | 2026-09-15 |
 | `dev02` | 미확인 | 미확인 | 미확인 | 미확인 | 미확인 | 미확인 |
 | `dev03` | 미확인 | 미확인 | 미확인 | 미확인 | 미확인 | 미확인 |
@@ -76,9 +76,9 @@ GPU 가 없는 노트북은 `nvidia-smi` 가 실패하는 게 정상이다. 그�
 
 ## 마스터 9/17 실측
 
-위 표의 `master02` 줄과, 아래 `master01` 9/17 칸은 그날 각 마스터의 관측 세션(마클1 은 `master01`, 마클2 는 `master02`)이 확인한 값이다.
+위 표의 `master02` 줄과, 아래 `master01` 9/17 칸은 그날 각 마스터에서 확인한 값이다.
 `master01` 표 줄의 지금 값은 9/20 재확인이다(아래 「`master01` 9/20 재확인」).
-기록 세션은 마스터에서 직접 확인하지 않았다. "미확인" 칸은 그날 명령을 돌리지 않은 것이다.
+이 문서를 쓸 때 마스터에서 직접 확인하지 않았다. "미확인" 칸은 그날 명령을 돌리지 않은 것이다.
 
 두 대 공통:
 
@@ -109,9 +109,9 @@ GPU 가 없는 노트북은 `nvidia-smi` 가 실패하는 게 정상이다. 그�
 
 ## `master01` 9/20 재확인
 
-기록 세션은 master01 에서 직접 확인하지 않았다.
-값은 master01 관측 세션(맥마클)이 읽기·조회 명령으로 얻은 결과다.
-출처는 슬롯 이슈 #240 댓글과 작전 세션이 전한 맥마클 보고다. 08:53 값은 master01 관측 세션이 읽기 명령으로 보냈다.
+이 문서를 쓸 때 master01 에서 직접 확인하지 않았다.
+값은 master01 에서 읽기·조회 명령으로 얻은 결과다.
+출처는 슬롯 이슈 #240 댓글과 전달받은 master01 보고다. 08:53 값은 master01 에서 읽기 명령으로 보냈다.
 
 | 항목 | 값 |
 | --- | --- |
@@ -134,11 +134,11 @@ GPU 가 없는 노트북은 `nvidia-smi` 가 실패하는 게 정상이다. 그�
 
 untracked 목록(08:53): `sim/Collected_hospital_custome/`, `sim/standalone/hospital_main.py`·`README_hospital.md`·`conveyor_config.example.json`·`test_conveyor_routes.py`, `sim/standalone/p3sim/hospital_assets.py`·`hospital_scene.py`·`sorter.py`, `src/m0609/`.
 
-가설(관측 세션): 병원 씬 작업의 잔여물이다. 확인하지 않았다.
+가설(master01 관측): 병원 씬 작업의 잔여물이다. 확인하지 않았다.
 
-## 삼성 PC (웹 세션, 9/17)
+## 삼성 PC (웹, 9/17)
 
-프론트·백엔드 세션이 쓰는 PC 다. 값은 그 세션들의 보고를 작전 세션이 전달한 것이고, 기록 세션은 확인하지 않았다.
+프론트·백엔드 작업에 쓰는 PC 다. 값은 전달받은 보고이고, 이 문서를 쓸 때 확인하지 않았다.
 위 장비 표의 별칭·유선 IP 는 아직 없다.
 
 | 항목 | 값 |
@@ -150,11 +150,11 @@ untracked 목록(08:53): `sim/Collected_hospital_custome/`, `sim/standalone/hosp
 
 ## `master02` 공유 사용 관측 (9/17)
 
-- 관측(작전 세션 전달, 기록 세션 미확인): 16:11-16:29 에 우리 팀이 띄우지 않은 M0617 Isaac 프로세스가 몇 분 간격으로 다시 떴다.
+- 관측(전달받음, 문서 미확인): 16:11-16:29 에 우리 팀이 띄우지 않은 M0617 Isaac 프로세스가 몇 분 간격으로 다시 떴다.
 - 추정: 같은 PC 를 쓰는 다른 사용자다. 누구인지는 확인하지 않았다.
 - 판단: 우리 스택을 띄우기 전에 다른 Isaac 이 떠 있는지 본다. 떠 있으면 띄우지 않는다([보충 장면 runbook](../runbooks/master02-m0609-refill-stage.md)). 시간 창을 나눌지는 재범 결정 대기다.
 
-## `master02` 9/20 인수인계 (기록(마2보조) 정리)
+## `master02` 9/20 인수인계
 
 9/20 에 한 번씩 헛디딘 뒤 확정한 값들이다. 다시 쓰는 사람이 같은 함정을 반복하지 않도록 남긴다. 모두 그날 관측이고, 바뀔 수 있는 값이다.
 
@@ -187,6 +187,6 @@ untracked 목록(08:53): `sim/Collected_hospital_custome/`, `sim/standalone/hosp
 
 **118 을 함께 쓰는 곳들을 어떻게 가를지는 결정 43 대기다.**
 
-(**"작전 배정" 이라는 표현은 틀렸다.** 기록(마2보조)이 이 값을 그렇게 **알고** 넘겼고 기록 세션이 그대로 적었다. 작전 지시문들이 결정 번호 없이 "118 로" 라고만 말한 **탓이다** — 작전 확인. **같은 저장소의 두 문서가 어긋나면 안 되므로** 결정 번호로 바로잡는다.)
+(**이 값을 "배정" 이라고 적은 옛 표현은 틀렸다.** 지시문들이 결정 번호 없이 "118 로" 라고만 말해 그렇게 옮겨 적혔다. **같은 저장소의 두 문서가 어긋나면 안 되므로** 결정 번호로 바로잡는다.)
 
-**세션은 자동 복귀하지 않는다.** `$HOME/.config/autostart/markle2.desktop` 이 9/20 에 제거됐다. 부팅해도 Claude 세션이 뜨지 않으므로 **필요하면 사람이 띄운다.** 남은 `screen-off.desktop` 은 `DISPLAY=:1` 을 써서 이미 동작하지 않는다(실제는 `:0`).
+**관측 에이전트는 자동 복귀하지 않는다.** `$HOME/.config/autostart/markle2.desktop` 이 9/20 에 제거됐다. 부팅해도 에이전트가 뜨지 않으므로 **필요하면 사람이 띄운다.** 남은 `screen-off.desktop` 은 `DISPLAY=:1` 을 써서 이미 동작하지 않는다(실제는 `:0`).

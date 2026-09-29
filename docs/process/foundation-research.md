@@ -9,7 +9,7 @@
 | 문서 정보 구조 | Diátaxis는 학습·작업 절차·참조·설명을 구분 | 기존 setup/process는 살리고 architecture/runbooks를 구분; 목적 없는 4분류 폴더 복제는 피함 |
 | 결정 기록 | Nygard는 맥락·결정·결과와 변경 이력을 작은 문서로 보존 | ADR은 비싼 결정만, RFC의 미확정 주장과 분리 |
 | 데이터 출처 | W3C PROV는 entity·activity·agent와 유래 관계를 표현 | artifact·run·작성자·protocol·SHA를 연결; RDF 서버 없이 JSON으로 시작 |
-| 에이전트 규칙 | Claude memory는 공통 파일 import, permissions는 별도 접근 제어 | AGENTS 한 곳 + CLAUDE import, 마스터 권한은 OS 계정/배포 경계로 보완 |
+| 에이전트 규칙 | 에이전트 메모리는 공통 파일 import, permissions는 별도 접근 제어 | AGENTS 한 곳 + CLAUDE.md import, 마스터 권한은 OS 계정/배포 경계로 보완 |
 | PR 검증 | GitHub는 required checks·review·code owner 설정을 제공 | docs-only에도 가벼운 harness, L3는 예약된 master; settings 적용은 별도 확인 |
 
 출처:
@@ -17,8 +17,8 @@
 [Diátaxis 실무 적용](https://diataxis.fr/how-to-use-diataxis/),
 [Nygard ADR](https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions),
 [W3C PROV Overview](https://www.w3.org/TR/prov-overview/),
-[Claude memory](https://code.claude.com/docs/en/memory),
-[Claude permissions](https://code.claude.com/docs/en/permissions),
+[에이전트 메모리 문서](https://code.claude.com/docs/en/memory),
+[에이전트 권한 문서](https://code.claude.com/docs/en/permissions),
 [GitHub 보호 규칙](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches).
 
 ## 비교한 구조
