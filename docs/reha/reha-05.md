@@ -22,7 +22,7 @@
 | --- | --- | --- | --- |
 | `bfc8c38`(골든 4d01333 + docs) · master01 회차18 · 재현 1/3 | [5796887254](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5796887254) | 5/5 · `/orders/status` 0→1→1→2(**DELIVERED**) · AMR touch 0 · rtf 0.686(loop_hz 40.78), 약통 낙하 0, stall 0 | 28줄 모두 `여유 모름`, `여유 x m` 0줄, 전환 0, odom 최고 0.50 |
 
-감속기 원인(원문): `local_costmap` 이 `/amr_1/local_costmap/scan` 을 구독하는데 아무도 내지 않고, `/amr_1/scan` 구독자는 0 이다. 마클1 이 토픽 연결로 확인했다(원문은 "시뮬통합 가설"이라고도 적는다). 고침은 #620 `810af9a` → `138cbac`.
+감속기 원인(원문): `local_costmap` 이 `/amr_1/local_costmap/scan` 을 구독하는데 아무도 내지 않고, `/amr_1/scan` 구독자는 0 이다. master01 에서 토픽 연결로 확인했다(원문은 "가설"이라고도 적는다). 고침은 #620 `810af9a` → `138cbac`.
 
 ## A — `138cbac` 승격 회차
 
@@ -37,7 +37,7 @@
 | 녹화 | 파일은 `m2-hf-full-138cbac/clip-1.mkv` 다. 크기는 66,588,800 B 다. sha256 은 `58abb9574640dfab…` 다 | 보고되지 않았다 |
 | 판정 단계 | **계약 합격**(승격 판정선 여섯 모두) | 승격 판정선 여섯을 모두 통과했다. 녹화는 승격 기준 밖이다. 미보고다. |
 
-**승격 판정: 골든-2 는 `138cbac` 이다.** 확정이다. 재범 결정 ①을 채웠다. #240 5798652432 게시자가 덧붙였다.
+**승격 판정: 골든-2 는 `138cbac` 이다.** 확정이다. 재범 결정 ①을 채웠다. #240 5798652432 덧붙임에 있다.
 두 마스터가 각 1바퀴다. 5/5 다. touch 는 0 이다. DELIVERED 다.
 master02 rtf 는 0.550 이다. master01 rtf 는 0.676 이다.
 감속기 실제 전환은 29회다. 53회다.
@@ -45,11 +45,11 @@ master02 rtf 는 0.550 이다. master01 rtf 는 0.676 이다.
 이후 회차는 `138cbac` 기준이다. seed 다. 10건이다. 데코다.
 골든-1 `4d01333` 은 기록만 남는다.
 
-rtf 0.550 은 장애물 층(라이다 구독)이 켜진 뒤 값이다. 같은 장비의 골든 N=1 회차와 비교한다(작전) — 다른 장비 값과 섞지 않는다.
+rtf 0.550 은 장애물 층(라이다 구독)이 켜진 뒤 값이다. 같은 장비의 골든 N=1 회차와 비교한다 — 다른 장비 값과 섞지 않는다.
 
 ## B — 다중 PC 회차19(#527 P) — **통과**
 
-원문: #240 [5797973069](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5797973069)(master01 쪽), [5797973429](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5797973429)(master02 쪽). 작전 대리 게시.
+원문: #240 [5797973069](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5797973069)(master01 쪽), [5797973429](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5797973429)(master02 쪽).
 **한 시나리오를 두 PC 에 나눠 돈 첫 회차다**(앞선 리하01 은 두 마스터가 따로 돈 두 회차였다).
 
 | 항목 | 값 |
@@ -65,7 +65,7 @@ rtf 0.550 은 장애물 층(라이다 구독)이 켜진 뒤 값이다. 같은 �
 | 내리기 | 런북 10.4 순서: master02 노드 사라짐 23:50:00 → master01 down 23:50:06 exit 0 |
 | 폴더 · SHA256SUMS | master01 `~/markle_tmp/m1-multipc-stage-4d01333-19/`(보고되지 않았다) · master02 `~/markle_tmp/m2-hf-multi-4d01333/` `846330fe8443` |
 | 녹화 | master02 화면 `m2-hf-multi-4d01333/clip-1.mkv` 49,880,886 B · sha256 `94d7c5fe2409ef3d…`(#240 5798100488). master01 화면 보고되지 않았다 |
-| **촬영 결정(⑤)** | rtf 이득 0.025 < 0.1 → **촬영은 단일 PC**(작전) |
+| **촬영 결정(⑤)** | rtf 이득 0.025 < 0.1 → **촬영은 단일 PC** |
 | 판정 단계 | **계약 합격**이다. 5/5 다. DELIVERED 다. touch 는 0 이다. 창 모드 녹화가 원문에 있다 |
 
 ## 문제

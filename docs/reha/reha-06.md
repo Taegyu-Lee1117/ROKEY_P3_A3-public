@@ -37,21 +37,21 @@
 **seed 의 범위 — 정정(#240 [5801936313](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5801936313), 9/24 05:0x)**
 
 - `P3_V2_SEED` 는 **팔의 칸 선택만** 바꾼다. 스테이지 진열 배치 seed 는 **0 고정**이다(`workcell_stock seed=0 cells=18 present=14 empty=[…]`). 그래서 지금 증거는 "같은 진열에서 팔이 다른 칸을 집어도 5/5"이다.
-- 스테이지 진열 seed 를 연결하는 exp(시뮬통합) 뒤에 다시 잰다. 그때 진열 자체가 바뀌는지 `workcell_stock seed=` 줄로 확인한다.
+- 스테이지 진열 seed 를 연결하는 exp 뒤에 다시 잰다. 그때 진열 자체가 바뀌는지 `workcell_stock seed=` 줄로 확인한다.
 
 | 회차 | 원문 | 결과 |
 | --- | --- | --- |
 | `138cbac` + seed 23 · master02 | 5799443133 | 5/5 · DELIVERED · touch 0 · rtf 0.443(위 표) |
-| `aca8840` 이다. `P3_V2_SEED=23` 이다. master01 회차38 이다. `ord-0001` 이다 | 5801936313 | 5/5 다. DELIVERED 다. AMR touch 는 0 이다. ArmRiser 는 0 이다. rtf 는 0.669 다. 팔 칸이다. draw1 모듈은 shelf_75/r0c0 이다. **`container_refused cn-0217 reason=stale_epoch`** 다. 1/3 실패다. draw2 모듈 shelf_68/r0c1 은 허용이다. draw3 원통은 shelf_74/r0c1 이다. `aca8840` 에는 epoch 0 허용이 없다. `d6b88b1` 이다. RC 조합에 #636 이 필요하다. 작전이다. 녹화 `screen.mp4` 다. 36,249,724 B 다. `77d6491c48c2edc8…` 다 |
+| `aca8840` 이다. `P3_V2_SEED=23` 이다. master01 회차38 이다. `ord-0001` 이다 | 5801936313 | 5/5 다. DELIVERED 다. AMR touch 는 0 이다. ArmRiser 는 0 이다. rtf 는 0.669 다. 팔 칸이다. draw1 모듈은 shelf_75/r0c0 이다. **`container_refused cn-0217 reason=stale_epoch`** 다. 1/3 실패다. draw2 모듈 shelf_68/r0c1 은 허용이다. draw3 원통은 shelf_74/r0c1 이다. `aca8840` 에는 epoch 0 허용이 없다. `d6b88b1` 이다. RC 조합에 #636 이 필요하다. 녹화 `screen.mp4` 다. 36,249,724 B 다. `77d6491c48c2edc8…` 다 |
 
 **스테이지 진열 seed 연결 — `68dd351` master01 회차40(#240 [5802558111](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5802558111))**
 
 | 항목 | 값 |
 | --- | --- |
-| 진열 | `workcell_stock seed=7 cells=18 present=14 empty=['shelf_68/r0c1','shelf_70/r0c1','shelf_72/r0c1','shelf_73/r0c0']` — seed 0 의 빈 칸(shelf_68/r0c0 · 72/r0c0 · 72/r0c1 · 75/r0c1)과 4칸 중 3칸이 다르다(두 목록 대조, `shelf_72/r0c1` 이 겹친다). 원문 게시자 덧붙임(5802558111)은 "빈 칸 4개 다름" 이다. 이 문서는 원문 로그 두 목록을 따른다. 계획 캐시 key 가 새로 잡혀(`d35bdd4b249f`) 18칸을 새로 계획했다 |
+| 진열 | `workcell_stock seed=7 cells=18 present=14 empty=['shelf_68/r0c1','shelf_70/r0c1','shelf_72/r0c1','shelf_73/r0c0']` — seed 0 의 빈 칸(shelf_68/r0c0 · 72/r0c0 · 72/r0c1 · 75/r0c1)과 4칸 중 3칸이 다르다(두 목록 대조, `shelf_72/r0c1` 이 겹친다). 원문 덧붙임(5802558111)은 "빈 칸 4개 다름" 이다. 이 문서는 원문 로그 두 목록을 따른다. 계획 캐시 key 가 새로 잡혀(`d35bdd4b249f`) 18칸을 새로 계획했다 |
 | 다섯 장면 | 5/5 다. 집기는 05:33:53 이다. `DEPARTED` 는 05:34:20 이다. `ARRIVED` 는 05:35:39 이다. `POUCH_PLACED` 는 05:36:12 이다. `ORDER_DONE` 은 05:36:12 이다. `DOCKED` 는 05:37:48 이다. DELIVERED 다 |
 | touch · rtf | AMR 0 · ArmRiser 0 · rtf 0.712 |
-| 관측(주의) | 모듈 보충 drug-ibu 가 3번째에 성공했다. ① `container_refused cn-0215 cell=shelf_74/r0c0 reason=stale_epoch` 다. `d6b88b1` 은 없다. ② `grasp: holding 이 2.0 s 안에 true 가 되지 않았다` 다. ③ shelf_70/r0c0 이다. `cn-0207` 장착은 허용이다. 원인은 시뮬통합 오프라인이다 |
+| 관측(주의) | 모듈 보충 drug-ibu 가 3번째에 성공했다. ① `container_refused cn-0215 cell=shelf_74/r0c0 reason=stale_epoch` 다. `d6b88b1` 은 없다. ② `grasp: holding 이 2.0 s 안에 true 가 되지 않았다` 다. ③ shelf_70/r0c0 이다. `cn-0207` 장착은 허용이다. 원인은 오프라인에서 본다 |
 | 녹화 | `screen.mp4` 37,305,547 B · 463.1 s · sha256 `d2a1d11d263f3f0a3b22965198e14bbcf66c4704ad416086aea595f6f4937e4e` |
 | 판정 단계 | **계약 합격**(exp `68dd351`) — 평가표 "랜덤 스폰"의 스테이지 쪽 첫 증거. RC 조합에 `68dd351` 필요 |
 

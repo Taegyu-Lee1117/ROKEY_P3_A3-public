@@ -22,14 +22,14 @@
 
 | 회전 · attempt | host | failure_class | 원인 1줄 | 근거 #240 | 재시도 |
 | --- | --- | --- | --- | --- | --- |
-| 1 · 3 | master01 | infra | 관측자 회차 스크립트가 ORDER_DONE 뒤 120 s 에 내려 DOCKED 전 종료 | 5824183133 | 없음 |
+| 1 · 3 | master01 | infra | 회차 관측 스크립트가 ORDER_DONE 뒤 120 s 에 내려 DOCKED 전 종료 | 5824183133 | 없음 |
 | 1 · 6 | master02 | **robot** | 시뮬 보관함 기록이 보관함마다 첫 주문에서 멈춰 병실 묶음 2 · 3번째 present 누락(배송 10/10 · touch 0) | 5824830092 · #711 | 없음 |
 | 2 · 10 | master02 | infra | Isaac 스테이지 세그폴트 | 5828600444 | 없음 |
 | 2 · 12 | master02 | infra | protocol v1 (c) 가 phase E 비-stage host 의 viewport SKIP 을 예외로 두지 않음(배송 · 도크 복귀는 됨) | 5828957109 · 5848373269 | 없음(결정 (C)) |
 | 2 · 13 | master02 | infra | 2 · 12 와 같다 | 5833920864 · 5848373269 | 없음(결정 (C)) |
 | 3 · 12 | master02 | operator | stage 를 맡은 master01 에서 boot_check 미실행 | 5854056297 | 없음(취소) |
-| 3 · 13 | master02 | operator | 관측자가 ord-0010 완료 전 stage 를 수동으로 내림 | 5853814806 | 없음(취소) |
-| 3 · 15 | master02 | operator | 관측자 preclean 이 진행 중 stage 를 강제 종료 | 5853199580 | `20260927T081600Z-master02-569a44d4` PASS |
+| 3 · 13 | master02 | operator | ord-0010 완료 전 stage 를 수동으로 내림 | 5853814806 | 없음(취소) |
+| 3 · 15 | master02 | operator | preclean 이 진행 중 stage 를 강제 종료 | 5853199580 | `20260927T081600Z-master02-569a44d4` PASS |
 | 4 · 4 | master01 | infra | GPU 전력 15 W 구간에서 실행, 64분 | 5852722207 | `20260927T051900Z-master02-e3599c98` PASS |
 | 4 · 5 | master01 | infra | 녹화기 버퍼 정지(screen.mp4 60 s 동안 104304 B) | 5852728369 | `20260927T053000Z-master02-7a6fe8a2` PASS |
 
@@ -46,7 +46,7 @@
 | v4 | 2026-09-27T10:55:54Z | v3 의 purpose 문장 불일치 5곳 수정(자기 참조 · "proposed" 잔존 문장 · 15/16 신뢰 하한 0.736 · §8 판정선 명시 · 봉투 풀 15)으로 v3 를 대체. `requires_failure_classification: true` · `tools/round_summary.py` 추가 | #773 | 회전 6 · 7 |
 
 - 완화 근거는 재범 결정 "목표를 성공률 90% 정도로 완화하고, 실패 상황을 명확하게 기록할것"(#240 [5854486187](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5854486187))이다. 게시 원문대로 회전 1–4 판정은 v1 · v2 그대로 둔다.
-- v3 는 커서 통합검증(#756 5855093172)이 문장 불일치를 짚었을 때 이미 동결돼 제자리에서 고칠 수 없었다. 어느 run 도 v3 를 인용하지 않았다.
+- v3 는 #756 검토(5855093172)가 문장 불일치를 짚었을 때 이미 동결돼 제자리에서 고칠 수 없었다. 어느 run 도 v3 를 인용하지 않았다.
 
 ## D — v0.5.0 = `a4b1a4e`
 

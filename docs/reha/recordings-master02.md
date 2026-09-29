@@ -1,9 +1,9 @@
-# master02 회차 녹화 표 — 전체 SHA-256(마클2)
+# master02 회차 녹화 표 — 전체 SHA-256
 
-> 출처는 마클2가 커밋한 표다. 브랜치는 `docs/m2-clips-sha256` `ed0af10` 이다. 파일은 `docs/presentation/m2-clips-sha256-0924.tsv` 다. 100행이다. 그 파일의 sha256 은 `b7685012fb52ee9d55b501d6d3b30f599fa4d5c432621e85c1208299e5937fb8` 이다. 이 세션에서 다시 계산해 맞췄다.
-> 원본은 master02 `~/markle_tmp/` 의 회차 폴더다. **원본 삭제 금지**(마클2). 이 표 뒤 회차는 각 폴더 `SHA256SUMS` 에 있다(마클2).
+> 출처는 master02 에서 커밋한 표다. 브랜치는 `docs/m2-clips-sha256` `ed0af10` 이다. 파일은 `docs/presentation/m2-clips-sha256-0924.tsv` 다. 100행이다. 그 파일의 sha256 은 `b7685012fb52ee9d55b501d6d3b30f599fa4d5c432621e85c1208299e5937fb8` 이다. 이 문서를 쓰며 다시 계산해 맞췄다.
+> 원본은 master02 `~/markle_tmp/` 의 회차 폴더다. **원본 삭제 금지**. 이 표 뒤 회차는 각 폴더 `SHA256SUMS` 에 있다.
 > 이 표는 `verify-artifacts` 에 쓸 해시 목록이다. 적격 판정이 아니다. master01 은 [recordings-master01.md](recordings-master01.md) 다.
-> 전체 SHA(40)는 이 저장소에서 `git rev-parse` 로 풀었다. 풀리지 않은 것 0개. 실행 SHA 가 `-` 인 행은 SHA 없는 시험 폴더다(마클2 표 그대로).
+> 전체 SHA(40)는 이 저장소에서 `git rev-parse` 로 풀었다. 풀리지 않은 것 0개. 실행 SHA 가 `-` 인 행은 SHA 없는 시험 폴더다(master02 표 그대로).
 > 대조: [회차 목록](rounds-240.md) 의 master02 녹화 해시(앞 16자) 16개 가운데 13개가 이 표의 앞자리와 맞는다. 맞지 않는 셋(`bbcd814f060baac2` · `fdad2eea6b08fd81` · `33ae0fb7889aa8e6`)은 녹화가 아니라 정지 캡처 png 해시다(#240 5803000625). 녹화 해시는 모두 맞는다
 
 | 회차 폴더 | SHA | 전체 SHA | 파일 | 크기(B) | SHA-256 |

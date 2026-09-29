@@ -14,7 +14,7 @@
 | 다섯 장면 · DELIVERED | 5/5 · DELIVERED | 5/5 · DELIVERED | 5/5 · DELIVERED |
 | AMR touch · ArmRiser↔협탁 | 0 · **0** | 0 · **0** | 0 · **0** |
 | rtf | 0.699 | 0.663 | 0.444 |
-| 복도 `DEPARTED`→`ARRIVED` | 85 s | 78 s 다. 골든-3 회차28 은 72 s 다. +6 s 다. 접근점 옆걸음 몫이다. 게시자 해석이다 | 보고되지 않았다 |
+| 복도 `DEPARTED`→`ARRIVED` | 85 s | 78 s 다. 골든-3 회차28 은 72 s 다. +6 s 다. 접근점 옆걸음 몫이다. 해석이다 | 보고되지 않았다 |
 | yaw 맞춤 끝(fleet) · 옆걸음 | load 4.6 s(0.364 m) · bed_a3 5.2 s(0.263 m) · dock_1 4.6 s(0.320 m) | load 4.6 s(0.365 m) · bed_a1 4.5 s(0.349 m) · dock_1 4.8 s(0.322 m) | 3.9 s(0.362 m) · 4.5 s(0.348 m) · 4.7 s(0.322 m) |
 | 녹화 | `screen.mp4` 35,555,335 B `9e112596c808e5ab…` | `screen.mp4` 35,451,797 B · 417.1 s `fcf7a7dda546a9ef…` | `clip-1.mkv` 66,190,574 B `4f98beeb53367a62…` |
 | 판정 단계 | 계약 합격 | 계약 합격 | 계약 합격 |
@@ -30,11 +30,11 @@
 | 2 이다. 04:14:47 이다 | 5801972839 | 5/5 다. DELIVERED 다. /Amr/ touch 는 0 이다. rtf 는 **0.392** 다. 100 % 는 9줄이다 | **완전**이다. `clip-1.mkv` 다. 89,053,524 B 다. `66f5be79b0d9260e…` 다 |
 
 - **촬영 2대 판정**은 확정이다. rtf ≥ 0.35 다. touch 0 이다. DELIVERED 다. 골든-3 에서 2/2 다. 판정 단계는 회차 2 다. **계약 합격**이다.
-- 촬영은 합본 2대(배송 1 + dock 대기 1)로 간다([촬영 계획](../presentation/hospital-demo-shotlist.md) 2-1). 촬영 SHA 는 골든-4 기준으로 다시 고른다(작전).
+- 촬영은 합본 2대(배송 1 + dock 대기 1)로 간다([촬영 계획](../presentation/hospital-demo-shotlist.md) 2-1). 촬영 SHA 는 골든-4 기준으로 다시 고른다.
 
 ## C — 골든-4 `aca8840` 합본 2대(N=2) master01 회차41 — **통과**(촬영 2대 판정, 골든-4)
 
-원문: #240 [5802664758](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5802664758)(마클1 05:5x).
+원문: #240 [5802664758](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5802664758)(master01 05:5x).
 
 | 항목 | 값 |
 | --- | --- |
@@ -50,4 +50,4 @@
 
 ## 곁 회차 — 10건 재실행(진행 중)
 
-master02 다. 04:39 이다. `50b658a` 다. 10건을 이미 기동했다. 완주 중이다. boot 는 통과다. dry-run 은 통과다. `50b658a` 는 epoch 0 허용이 없다. #636 이다. `stale_epoch` 재시도가 나면 관측으로 적는다. 작전이다. 결과는 다음 리하에 적는다.
+master02 다. 04:39 이다. `50b658a` 다. 10건을 이미 기동했다. 완주 중이다. boot 는 통과다. dry-run 은 통과다. `50b658a` 는 epoch 0 허용이 없다. #636 이다. `stale_epoch` 재시도가 나면 관측으로 적는다. 결과는 다음 리하에 적는다.
