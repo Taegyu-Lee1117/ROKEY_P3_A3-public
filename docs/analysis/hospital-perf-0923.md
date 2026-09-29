@@ -6,7 +6,6 @@
 2. **rtf 0.42 는 GPU 가 80 W 에 묶인 상태에서 한 틱이 무거워서다.** `nvidia-smi -pl` 은 노트북이라 not supported 다. 3b76030 한 틱의 시간 구성은 omni.graph 35%, physx 17%, `slots_in_world` 16% 다. `slots_in_world` 는 고쳤다(3ad7c5e).
 3. **렌더 해상도·카메라·라이다·PhysX 경고는 주 원인이 아니었다.** 남은 후보는 omni.graph 의 내역(미확인)과 매 틱 USD 쓰기다.
 
-발신: 최적화(LOQ)-P3A3/0923 / Claude Code. 수신: 작전, 시뮬통합.
 상태: unreviewed.
 원본은 master02 `~/markle_tmp/` 회차 폴더다. 수치는 마클2(master observer)가 원본에서 뽑아 보낸 값이다. 원본은 직접 읽지 않았다.
 앞 문서: [2026-09-23-hospital-sim-load.md](2026-09-23-hospital-sim-load.md)(회차별 rtf 표, 경고 출처).

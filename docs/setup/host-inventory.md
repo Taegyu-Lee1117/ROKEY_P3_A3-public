@@ -18,8 +18,7 @@
 - 스위치: TP-Link TL-SG105S-M2 (5포트, 2.5G). 케이블 4개. 마스터가 2개를 상시 점유하므로 **개인 노트북은 동시에 2대**.
 - Tailscale: 6대 모두 연결. 주소는 `100.x.x.x` 로 자동 배정되며 유선 IP 와 무관하다. `tailscale status` 로 확인.
 - 별칭(`master01`, `dev01`)은 실행 기록(`evidence/runs/`)에서 장비를 가리키는 ID 다. 사람 이름 대신 쓴다.
-- GitHub handle 은 PR 리뷰 요청과 이슈 배정에 쓴다. `inbox/personal/` 의 디렉토리 이름은 이 handle 을
-  소문자로 쓴 것이다([이름 규칙](../process/naming.md)이 디렉토리를 소문자로 정한다).
+- GitHub handle 은 PR 리뷰 요청과 이슈 배정에 쓴다.
 - 전화번호와 개인 이메일은 저장소에 두지 않는다. 팀 Notion 페이지에 있다.
 
 ## 주소는 케이블이 아니라 PC 에 붙는다

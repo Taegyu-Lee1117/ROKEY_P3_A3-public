@@ -380,8 +380,7 @@ planner 는 트립과 병렬로 돌고 goal 은 한 번에 하나다. 명령은 
 ## 미해결 항목
 
 아래는 이 ADR 이 **정하지 못한 것**이다. 표의 값이 확정값으로 읽히지 않도록 여기 모은다.
-출처는 [issue #33](https://github.com/jaebeom/ROKEY_P3_A3/issues/33) 의 검토이고,
-정리본이 [inbox 노트](../../inbox/personal/jeonjehwan/2026-09-17-fsm-question-review.md)에 있다.
+출처는 [issue #33](https://github.com/jaebeom/ROKEY_P3_A3/issues/33) 의 검토이다.
 
 | 항목 | 지금 | 왜 미정인가 | 정해지는 시점 |
 | --- | --- | --- | --- |

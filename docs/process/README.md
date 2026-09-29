@@ -15,7 +15,6 @@
 | [에이전트 역할](agent-workflow.md) | 마스터 PC의 Claude Code는 무엇을 하고 무엇을 안 하는가. 문제가 생기면 현장과 클라우드가 어떻게 주고받는가 |
 | [이름과 위치](naming.md) | 패키지·브랜치·문서·protocol·run ID의 이름을 어떻게 짓는가 |
 | [저장소 구조](repository-layout.md) | 어떤 정보가 어느 디렉토리로 가는가 |
-| [inbox 승격](inbox.md) | 받은 자료와 미검토 메모를 어떤 단계를 거쳐 승인된 문서로 올리는가 |
 
 ### 환경 배치
 

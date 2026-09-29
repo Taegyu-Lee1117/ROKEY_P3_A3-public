@@ -70,20 +70,11 @@ class RepositoryTests(unittest.TestCase):
         self.assertFalse(any('hospital.pgm' in error for error in errors), errors)
 
     def test_raw_log_and_copied_package_fail(self):
-        (self.root / 'inbox/capture.mcap').write_bytes(b'fake')
-        (self.root / 'inbox/package.xml').write_text('<package/>')
+        (self.root / 'docs/capture.mcap').write_bytes(b'fake')
+        (self.root / 'docs/package.xml').write_text('<package/>')
         errors = repository.check(self.root)
         self.assertTrue(any('outside Git' in error for error in errors))
         self.assertTrue(any('under src/' in error for error in errors))
-
-    def test_reference_code_may_hold_a_ros_package_but_raw_files_still_fail(self):
-        ref = self.root / 'inbox/personal/someone/reference/pkg'
-        ref.mkdir(parents=True)
-        (ref / 'package.xml').write_text('<package/>')
-        (ref / 'capture.mcap').write_bytes(b'fake')
-        errors = repository.check(self.root)
-        self.assertFalse(any('under src/' in error for error in errors), errors)
-        self.assertTrue(any('outside Git' in error for error in errors))
 
     def test_web_area_is_declared_and_still_checked(self):
         # web/(관제 웹)은 선언된 영역이고 COLCON_IGNORE 가 필요하다. Markdown 링크·물결표 검사는 그대로 돈다.
@@ -104,8 +95,8 @@ class RepositoryTests(unittest.TestCase):
         self.assertFalse(any('COLCON_IGNORE' in error for error in repository.check(self.root)))
 
     def test_missing_colcon_boundary_fails(self):
-        (self.root / 'inbox/COLCON_IGNORE').unlink()
-        self.assertTrue(any('inbox/COLCON_IGNORE' in error for error in repository.check(self.root)))
+        (self.root / 'docs/COLCON_IGNORE').unlink()
+        self.assertTrue(any('docs/COLCON_IGNORE' in error for error in repository.check(self.root)))
 
     def test_nonstandard_markdown_name_fails(self):
         (self.root / 'docs/final_2.md').write_text('draft')

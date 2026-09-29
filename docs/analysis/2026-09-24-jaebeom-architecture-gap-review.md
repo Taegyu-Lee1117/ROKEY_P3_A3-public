@@ -1,7 +1,5 @@
 # 설계 문서 ↔ 시스템 반영 점검 (9/24) — 아키텍처 갭 검토
 
-- 작성 세션: 설계검토(클라우드)-P3A3/0924
-- 발신: Claude Code / cloud developer(설계자 역할) / `claude/dreamy-goodall-yl5pok`
 - 상태: **unreviewed**. 검토자: 미지정. 대응 run: 없음.
 - 요청: 재범 9/24 "전체 docs 를 훑고 시스템적으로 반영할 수 있는 부분을 훑어 달라".
 - 기준: `main` `c99f119`(2026-09-24). **정적 점검이다.** 코드·회차를 실행하지 않았다.
@@ -77,7 +75,7 @@
 
 - **위치**: `docs/README.md`, `docs/analysis/README.md`, `tools/check_repository.py`, `docs/process/naming.md`.
 - **현황·문제**: 골든 런카드 `hospital-full.md` 가 `docs/README.md` 운영 행에 없다. 런북 16개 중 4개만 색인에 있다. analysis 9개가 analysis 색인에 없다. analysis 날짜 접두 규칙에 안 맞는 파일이 약 17개다. `check_repository.py` 는 kebab-case 와 물결표만 본다.
-- **제안**: `check_repository.py` 에 두 단계를 더한다. (a) `docs/<영역>/*.md` 가 그 영역 README 또는 `docs/README.md` 에서 링크되는지(이미 있는 `local_link_errors` 의 링크 파서를 쓴다). (b) `docs/analysis/`·`inbox/personal/` 의 날짜 접두. 기존 위반은 한 번에 고치지 말고 허용 목록으로 시작한다.
+- **제안**: `check_repository.py` 에 두 단계를 더한다. (a) `docs/<영역>/*.md` 가 그 영역 README 또는 `docs/README.md` 에서 링크되는지(이미 있는 `local_link_errors` 의 링크 파서를 쓴다). (b) `docs/analysis/` 의 날짜 접두. 기존 위반은 한 번에 고치지 말고 허용 목록으로 시작한다.
 - **영향·트레이드오프**: 도구 코드 소량(L1). 허용 목록이 없으면 첫 CI 가 빨개진다.
 
 ### P1-1. 잠재 결함: 이전 트립의 인식표로 인증될 수 있다
@@ -248,7 +246,7 @@
 
 - 원격 태그: `v0.1.0`–`v0.4.0`(patch 포함 9개) + `assets/hospital-20260918`. `v0.4.0` 은 "빈월드 전 구간 통합" 이고 schedule 39행의 v0.4.0 판정(acceptance frozen)은 미충족. schedule 72행 patch 목록에 `v0.2.3`·`v0.3.1` 이 빠졌다.
 - `evidence/runs` 7건 전부 pilot(pharmacy 6, hospital-refill 1 failed). frozen protocol 2, proposed 1(acceptance).
-- 강제되는 것: run·frozen protocol 불변(`evidence.py check_immutable` + harness `--base`). 강제 안 되는 것: 브랜치 접두, ADR 번호·상태 전이, inbox 날짜, analysis 날짜, 증거 inbox 금지(부분), 색인 완결성, USD 변경 확인(CODEOWNERS 만), 봇 머지 조건(설정 파일 없음), 잔류 넷 확인(boot_check 밖).
+- 강제되는 것: run·frozen protocol 불변(`evidence.py check_immutable` + harness `--base`). 강제 안 되는 것: 브랜치 접두, ADR 번호·상태 전이, analysis 날짜, 색인 완결성, USD 변경 확인(CODEOWNERS 만), 봇 머지 조건(설정 파일 없음), 잔류 넷 확인(boot_check 밖).
 - CI 는 세 workflow. `harness.yml` 이 `sim/tests`·ruff·`evidence validate` 를, `web-backend.yml` 이 pytest 를 돈다. AGENTS.md 네 줄과 다르다.
 
 ## 5. 한계·미실행

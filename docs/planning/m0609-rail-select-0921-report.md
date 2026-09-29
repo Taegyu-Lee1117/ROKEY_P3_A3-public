@@ -1,6 +1,6 @@
 # M0609 레일 자세 고르기(`v2_rail_select`) — 9/20 밤 경위
 
-- 작성: Claude Code / 비전·팔 / 비전(Opus-Mac)-P3A3/0919. 2026-09-21.
+- 2026-09-21.
 - 상태: **경위 기록.** 구현 완료·배포 승인 표시가 아니다. **Isaac 에서 실패했고 원인은 미확정이다.**
 - 기준: main `50d887c`. 코드는 [PR #391](https://github.com/jaebeom/ROKEY_P3_A3/pull/391), 계획은 [레일·팔 최적화 계획](m0609-rail-arm-optimization-plan.md), 추적은 [#388](https://github.com/jaebeom/ROKEY_P3_A3/issues/388).
 - 9/21 시연은 **v0.3.0 으로 확정**됐다. 이 문서의 어떤 값도 시연 빌드에 들어가지 않았다.
