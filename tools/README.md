@@ -120,7 +120,7 @@ tools/demo_v2.sh down      # browser·cap·web·stack·arm 에 C-c → 다 내�
   `env`와 팔 기동 명령 로그에 선택값이 남는다. `P3_ARM_CMD`가 있으면 그 전체 명령의 설정이 우선한다.
   guarded 경로의 Isaac L3·완주 검증은 미실행이며, 기존 시연 기록을 새 경로의 증거로 사용하지 않는다.
 - **준비 줄을 시한 안에 못 보면** 거기서 멈추고 로그 끝을 보여 준다(exit 4). 이미 띄운 것은 `down` 으로 내린다.
-- **시계 동기화**: 기동 전 확인에서 `timedatectl show -p NTPSynchronized --value`(읽기만)가 yes 가 아니면 멈추지 않고 경고만 한다. 웹 백엔드가 신선도를 벽시계로 재서(계약 4절과 다름, 백엔드 #219, `v1.1.0` 에서도 그대로) 시계가 보정될 때 한 번 틀어질 수 있다. 동기화 뒤 web 만 다시 띄운다. `status` 에도 한 줄 나온다.
+- **시계 동기화**: 기동 전 확인에서 `timedatectl show -p NTPSynchronized --value`(읽기만)가 yes 가 아니면 멈추지 않고 경고만 한다. 웹 백엔드가 신선도를 벽시계로 잰다. 계약 4절과 다르다. 백엔드는 #219 다. `v1.1.0` 에서도 그대로다. 시계가 보정될 때 한 번 틀어질 수 있다. 동기화 뒤 web 만 다시 띄운다. `status` 에도 한 줄 나온다.
 - **안 내려가면 보고만 한다.** `P3_DOWN_TIMEOUT_S`(30 s) 안에 `exit=` 가 없으면 그 세션을 그대로 두고 stage 는 내리지 않는다(exit 1). kill·pkill·sudo 는 쓰지 않는다.
 - 로그: `P3_LOG_DIR`(기본 `$HOME/p3_demo_logs`)의 `<기동시각>-stage.log`·`-kit.log`·`-arm.log`·`-stack.log`·`-web.log`. 각 로그 끝에 `exit=N` 이 남는다.
 - **지금 도는 것이 고친 그것인가**(9/18 공통 규칙): `up` 이 첫 줄에 저장소 sha·커밋 시각·커밋 안 한 변경 수·install(`setup.bash`) 시각을 찍고 `<기동시각>-tree.txt` 에 남긴다.
