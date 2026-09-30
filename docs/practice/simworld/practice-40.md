@@ -6,7 +6,7 @@
 | 항목 | 값 |
 | --- | --- |
 | 날짜 | 2026-09-23, master02 |
-| 실행자 | Claude Code 맥마클2(master observer), 작전 지시 |
+| 실행 | `master02` 원격 실행 |
 | 환경 | `hospital-nav` preset + 회차 SHA 의 `sim/scenes/hospital_navigationv1.usda` + AMR 합본 `ridgeback_ur5.usd` + `--amr-lidar` |
 | 주행 | `navigation.launch.py` 다. zones·routes 는 `*.hospital.yaml` 이다. 4회차부터 `map` 은 `hospital.yaml` 이고 `nav2_final_approach:=true` 이며 `localization:=odom` 이다. 3회차는 `hospital_scan.yaml` 과 AMCL 이다 |
 | 목표 | `/amr_1/go_to_zone` 6개 station_a → dock_3 → bed_b1 → dock_4 → bed_a4 → dock_1, 목표당 180 s |
@@ -67,7 +67,7 @@ Isaac 창만 gst `ximagesrc`로 잡았다. 전체 해시는 각 디렉토리 `SH
 ## 해석
 
 - 4-6회차 실패는 트레이·받침처럼 본체 밖으로 나온 부분이 문짝·몰딩에 닿은 것이다. 문을 없앤 새 씬(7회차)부터 원래 속도에서 6/6 이 반복됐다(7·8회차, 속도 대조).
-- 녹화1 abort 는 복도 카트(폭 약 1.2 m 복도 vs footprint 0.9 m, 작전 해석)로 보이며, 카트를 뺀 694ac9b 에서 `No valid trajectories` 는 0 이 됐다.
+- 녹화1 abort 는 복도 카트(폭 약 1.2 m 복도 vs footprint 0.9 m, 해석)로 보이며, 카트를 뺀 694ac9b 에서 `No valid trajectories` 는 0 이 됐다.
 - 속도 두 배(#526)에서만 고정물 touch 가 났고, 같은 씬에서 속도만 되돌린 f5f7657 은 3/3 이다. inflation(0eab978)은 복도 touch 를 없앴지만 bed_b1 출발 회전에서 협탁 touch 가 새로 생겼다.
 - rtf 가 같은 조건에서 0.47-1.0 으로 흔들렸다. 원인은 확인하지 않았다(**미실행**). 목표별 벽시계 시간은 rtf 에 따라 달라지므로 비교는 sim 시간으로 한다.
 - main e4ae5ab L3 의 `nav2_unavailable` 은 실행 절차(Nav2 활성 전 goal)로 보이며 주행 결함으로 판정하지 않는다. 재실행은 **미실행**이다.

@@ -1,6 +1,6 @@
 # 실습34 — 9개 선반 물품과 조제기 자동 인수 데모
 
-- 2026-09-22 master02 (`IsaacSim07`), Isaac Sim 5.1. Codex 구현·실행·기록, 임재범 요청.
+- 2026-09-22 master02 (`IsaacSim07`), Isaac Sim 5.1. 임재범 요청.
 - 기반 main `3a809fc` (#484 병원과 #485 조제기 포함). 새 opt-in `inlet_capture.py`와 `workcell_preview.py`를 열린 #484 검토 stage에 로드했다. 실행 당시 새 기능은 미커밋 작업본이며 아래 PR의 소스가 그 결과물이다.
 - 범위: **KINEMATIC_INTAKE_FIXTURE**. 실제 로봇 파지·운반, 접촉·흡입력 physics, ROS/생산 재고 연동은 미실행. 물품을 시험 위치에 배치하는 장치가 그리퍼 해제/각도 입력을 대신한다.
 - 코드·명령: [병원 조제실 데모](../../sim/standalone/hospital-workcell.md). 이번 실행은 기존 뷰어에 `IntakeDemo(stage, output).subscribe()`를 붙이는 경로이며 새 CLI 전체를 재기동한 검증은 미실행이다.

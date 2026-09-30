@@ -6,7 +6,7 @@
 | 항목 | 값 |
 | --- | --- |
 | 날짜 | 2026-09-23, master02 |
-| 실행자 | Claude Code 맥마클2(master observer), 작전 지시 |
+| 실행 | `master02` 원격 실행 |
 | 환경 | preset 은 `hospital-nav` 다. 씬은 `hospital_navigationv1.usda` 다. AMR 합본은 `ridgeback_ur5.usd` 다. `--amr-start` 는 `-8.234 3.86` 이다 |
 | 주행 | `navigation.launch.py motion_backend:=waypoints use_nav2:=false`, zones·routes `*.hospital.yaml`, 팔 인터록은 `stub_arm` |
 | 목표 | `/amr_1/go_to_zone` 6개 순서 station_a → dock_3 → bed_b1 → dock_4 → bed_a4 → dock_1, 목표당 180 s |

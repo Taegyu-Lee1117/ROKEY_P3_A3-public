@@ -4,14 +4,14 @@
 | --- | --- |
 | 번호 | 실습22 |
 | 날짜·시각 | 2026-09-21 12:06:31-12:12:17 (KST, `up.console`·`down.console` 벽시계) |
-| 돌린 사람 | 맥마클2 (관측 기록(마2보조), 지시 작전) |
+| 실행 | `master02` 원격 실행과 관측 |
 | 기계 | `master02` |
 | 코드 | v0.3.0 `45d7fe3`(`45d7fe3b065d90617075a1c0b1260dc1664e9e7e`), 워크트리 `release/20260921-45d7fe3`, porcelain 전후 0, colcon 7 packages 11.8 s |
-| 목적 | `master02` 에서 v0.3.0 시연 경로 기준선을 잡는다. 이 회차부터 `master02` 가 새 작전의 기준 기계다 |
+| 목적 | `master02` 에서 v0.3.0 시연 경로 기준선을 잡는다. 이 회차부터 `master02` 가 새 작업의 기준 기계다 |
 | 조작 | `tools/demo_v2.sh up` 뒤 `curl`. 대본은 자동 긴급 → 1인 → 묶음 → 리셋 → 한 바퀴 더 → `down` |
-| 판정선 | #240 issuecomment-5754812068(결과 전 게시). **이 문서는 원문과 대조하지 않았다**(`master02` 에 `gh` 없음). 판정선 문구는 맥마클2 `checklist.md` 에서 옮겼다 |
+| 판정선 | #240 issuecomment-5754812068(결과 전 게시). **이 문서는 원문과 대조하지 않았다**(`master02` 에 `gh` 없음). 판정선 문구는 `master02` `checklist.md` 에서 옮겼다 |
 
-**결과 한 줄: 판정은 통과(headless 기준선)다**(작전 확정, #240 issuecomment-5754948948, 원문 미대조). **`PAUSED` 한 건(21.483 s)은 하한 22 s 아래라 기준선 불일치 1건으로 따로 적는다.**
+**결과 한 줄: 판정은 통과(headless 기준선)다**(#240 issuecomment-5754948948, 원문 미대조). **`PAUSED` 한 건(21.483 s)은 하한 22 s 아래라 기준선 불일치 1건으로 따로 적는다.**
 
 ## 구성
 
@@ -24,7 +24,7 @@
 
 런카드와 다른 것 셋:
 
-1. **`--headless`**. 기동 직전 캡처(`shots/p22-00-preflight-120440.png`, 12:04:40)에 **콘솔에서 사람이 작업 중**이었다(`IdleHint=no`). 작전이 창 모드 대신 headless 로 정했다(결정 (c)). 콘솔 세션은 건드리지 않았다.
+1. **`--headless`**. 기동 직전 캡처(`shots/p22-00-preflight-120440.png`, 12:04:40)에 **콘솔에서 사람이 작업 중**이었다(`IdleHint=no`). 창 모드 대신 headless 로 정했다(결정 (c)). 콘솔은 건드리지 않았다.
 2. `P3_SCREEN_SIZE="1920 1080"`(기본 `2048 1152`). 1920×1080 두 대 미러링 값이다. headless 라 실제로는 쓰이지 않았다.
 3. 웹 venv 는 `candidate/practice-02` 의 것이다.
 
@@ -60,7 +60,7 @@ real 0m7.080s
 
 ## 결과 수치
 
-기록(마2보조)가 원본에서 다시 셌다. 맥마클2 `checklist.md` 와 전부 일치한다.
+원본에서 다시 셌다. `master02` `checklist.md` 와 전부 일치한다.
 
 | 항목 | 값 | 근거 |
 | --- | --- | --- |
@@ -74,13 +74,13 @@ real 0m7.080s
 | 주문 | 8/8 `HOLD_RETURN` reason=`pharmacy_only` | `order_status.jsonl` 최종 상태 |
 | 리셋 | `RESET_BEGIN` 224.083 → `RESET_DONE` 224.100, 첫 요청 228.000 | epoch2 `events.jsonl` |
 | `rtf` | **0.995 [headless]** | stage.log:10984 `stop reason=sigint updates=19992 wall_s=334.942 loop_hz=59.69 sim_s=333.200 rtf=0.995 dispensed=4 render_products=0 ur5=off … contact_watch=on` |
-| VRAM | Isaac 2606 MiB / 전체 2813 MiB [headless] | 맥마클2 측정. 다시 재지 않았다 |
+| VRAM | Isaac 2606 MiB / 전체 2813 MiB [headless] | `master02` 측정. 다시 재지 않았다 |
 | `[ERROR]` | stage 0 · arm 0 · stack 0 · web 0 | `grep -c '\[ERROR\]'` 로그 4개 |
 | WARN | arm 4(`joint_states` 수신 공백 2, `rail/joint_states` 수신 공백 2, 0.21-0.22 s) · stack 1(`[launch]: user interrupted with ctrl-c (SIGINT)`, `down`) · web 0 | `grep '\[WARN'` |
 | 낙하 | 0/4 | stage.log 에서 `groundplane`(대소문자 무시) 0줄 |
 | web 응답 | 90줄(200 ×89, 202 ×1), 4xx 0 | `web.log` 응답줄 **전부**(정적 파일 포함)를 셌다 |
 | 회차 중 118 남의 노드 | 0 (1분 간격 4회, 기준 13노드 = 이 스택) | `watch118.tsv`, `nodes_baseline.txt` |
-| 종료 | 네 프로세스 `exit=0`, 7.1 s, 잔여 0, tmux 없음, `compute-apps` 0, porcelain 0 | `down.console`, 맥마클2 확인 |
+| 종료 | 네 프로세스 `exit=0`, 7.1 s, 잔여 0, tmux 없음, `compute-apps` 0, porcelain 0 | `down.console` |
 
 run 디렉토리(`master02` `~/.ros/rokey_p3/runs/`):
 
@@ -106,14 +106,14 @@ run 디렉토리(`master02` `~/.ros/rokey_p3/runs/`):
 
 결과가 나온 뒤 판정 문구 세 곳을 바로잡았다. **덧붙인 것과 결과 전에 고정한 것은 다르다.** 그래서 따로 적는다.
 
-1. **WARN 판정이 arm 기준이었다.** `checklist.md` 는 "WARN 은 기준 두 종류뿐"(arm 의 `joint_states`·`rail/joint_states` 수신 공백)이라고 썼다. stack.log 의 `[launch]: user interrupted with ctrl-c (SIGINT)` 1건은 그 셈 밖에 있었다(기록(마2보조)이 짚음). 작전이 `master01` stack 로그 11개와 대조했다. 11개 모두에 이 줄이 1건씩 있었다. 그래서 **새 종류가 아니라 `down` 의 정상 종료 줄**로 확정했다(#240 issuecomment-5754948948, 원문 미대조).
+1. **WARN 판정이 arm 기준이었다.** `checklist.md` 는 "WARN 은 기준 두 종류뿐"(arm 의 `joint_states`·`rail/joint_states` 수신 공백)이라고 썼다. stack.log 의 `[launch]: user interrupted with ctrl-c (SIGINT)` 1건은 그 셈 밖에 있었다. `master01` stack 로그 11개와 대조했다. 11개 모두에 이 줄이 1건씩 있었다. 그래서 **새 종류가 아니라 `down` 의 정상 종료 줄**로 확정했다(#240 issuecomment-5754948948, 원문 미대조).
 2. **`PAUSED` 하한을 포함하는지 결과 전에 적지 않았다.** 22.000 s 는 하한 22 s 와 정확히 같다. 판정선에 `≥`·`>` 가 없어 경계값의 판정이 문구로 정해지지 않는다. 21.483 s 는 어느 쪽으로 읽어도 하한 아래다. 그래서 **경계 1건(22.000)과 불일치 1건(21.483)을 따로 기록한다.**
    - 두 값은 둘 다 epoch 의 **두 번째 요청(1인, `ord-0001`)** 에서 나왔다. 첫 요청(`ord-0002`)은 23.716·25.183 s 다. 표본이 둘뿐이라 경향이라고 하지 않는다(해석 보류). [실습19](practice-19.md) 는 1인을 넣는 시점이 이 대기를 22 s 와 35 s 로 가른다고 적었다.
 3. **"stage warn 은 전부 PLAY 이전" 이 틀렸다.** 처음에는 PLAY 시각을 `demo_v2` 의 `stage 준비` 줄(12:06:45)로 잡았다. 그러면 stage warn 124줄이 전부 그 앞이다. Kit 로그의 PLAY 줄(`[py stdout]: [pharmacy_stage] timeline_event type=PLAY`)의 ms 카운터로 다시 잰 값은 `03:06:40Z [9,246ms]` 다. 그 기준으로 **123줄은 PLAY 이전이고, 1줄은 PLAY 2 ms 뒤**다:
    ```text
    2026-09-21T03:06:40Z [9,248ms] [Warning] [omni.timeline.plugin] Deprecated: direct use of ITimeline callbacks is deprecated. …
    ```
-   `[pharmacy_stage]` 가 낸 WARN 은 0 이다. 이 줄은 실습23 에서 기준 목록 ⑤로 들어갔다(작전 12:22 확정 문구 덧붙임, #240 issuecomment-5754948948, 원문 미대조).
+   `[pharmacy_stage]` 가 낸 WARN 은 0 이다. 이 줄은 실습23 에서 기준 목록 ⑤로 들어갔다(12:22 확정 문구 덧붙임, #240 issuecomment-5754948948, 원문 미대조).
 
 ## 이 회차에서 나온 읽기 함정
 
@@ -125,7 +125,7 @@ run 디렉토리(`master02` `~/.ros/rokey_p3/runs/`):
 
 - **판정선 7 의 클립·회차 중 캡처**: 미실행. 콘솔에서 사람이 작업 중이라 headless 로 돌렸다(12:04 캡처). 기동 직전 캡처 1장(`p22-00-preflight-120440.png`, 1,189,430 B)만 있다.
 - **창 모드 기준선**: 미실행. 이 회차의 `rtf`·VRAM 은 headless 값이다.
-- **#240 원문 대조**: 미실행. 판정선·판정·정정은 작전·맥마클2 메시지로 받은 내용이다.
+- **#240 원문 대조**: 미실행. 판정선·판정·정정은 메시지로 받은 내용이다.
 
 ## 산출물
 
@@ -134,10 +134,10 @@ run 디렉토리(`master02` `~/.ros/rokey_p3/runs/`):
 | 판 | 줄 | 크기 | sha256 | 바뀐 이유 |
 | --- | --- | --- | --- | --- |
 | 1 | 18 | 1,567 B | `c0a672cd9e4839f99754443b93906f64f6511090931ac9636298ebb171e38567` | 회차 직후 |
-| 2 | 19 | 1,654 B | `5b49a8fe64992836a45eb73476b4a645e746ddd020cbc69887b51914361ddf6f` | 작전 요청으로 `stage_warn_kinds.txt`(104 종류, 합계 124) 추가 |
+| 2 | 19 | 1,654 B | `5b49a8fe64992836a45eb73476b4a645e746ddd020cbc69887b51914361ddf6f` | 요청으로 `stage_warn_kinds.txt`(104 종류, 합계 124) 추가 |
 | 3 | 20 | 1,744 B | `d600611f9244a3349618ba64c184a67bc6557da6b10b54a0bd8b276cb0c9765a` | 정정 3 으로 `stage_warn_kinds.v2.txt`(머리 주석 정정, 종류 목록은 v1 과 같음) 추가 |
 
-3판은 기록(마2보조)이 `sha256sum -c` 를 돌려 실패 0 을 확인했다. 주요 파일: `logs/20260921-120631-{stage,kit,arm,stack,web}.log`, `checklist.md`, `preflight.txt`, `up.console`, `down.console`, `requests.log`, `watch118.tsv`, `nodes_baseline.txt`, `shots/p22-00-preflight-120440.png`.
+3판은 `sha256sum -c` 를 다시 돌려 실패 0 을 확인했다. 주요 파일: `logs/20260921-120631-{stage,kit,arm,stack,web}.log`, `checklist.md`, `preflight.txt`, `up.console`, `down.console`, `requests.log`, `watch118.tsv`, `nodes_baseline.txt`, `shots/p22-00-preflight-120440.png`.
 
 ## 에셋 복사 (회차 뒤)
 
@@ -150,7 +150,7 @@ run 디렉토리(`master02` `~/.ros/rokey_p3/runs/`):
 | rsync | 1차 1,834 파일 1,312,007,788 B 7.1 s / 2차 776 파일 2,398,885,824 B 12.7 s |
 | 원본 목록 | `hospital_custome_master01.sha256` 2,611줄(`efe82f0bf4223bed…`) |
 | 제외 | `hopital_custome/Collected_hopital_custome.zip` 1개(2,236,357,058 B). `master02` `~/Downloads/` 의 같은 파일과 sha256 동일이라 보내지 않았다 |
-| 대조 | `sha256sum -c` **2,610/2,610 OK**, 불일치 0(기록(마2보조)이 다시 돌림) |
+| 대조 | `sha256sum -c` **2,610/2,610 OK**, 불일치 0(다시 돌림) |
 
 ## 다음 실습에서 확인할 것
 

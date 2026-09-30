@@ -3,7 +3,7 @@
 | 항목 | 값 |
 | --- | --- |
 | 날짜 | 2026-09-23, master02 |
-| 실행자 | Claude Code 맥마클2(master observer), 작전 지시·판정선 |
+| 실행 | `master02` 원격 실행 |
 | 환경 | `sim/scenes/hospital_navigationv1.usda` 를 새 stage 의 `/World/P3Base/Scene` 에 reference(pharmacy_stage 와 같은 방식) |
 | 실행 코드 | 01 `a412882`, 02 `955e14b`(`feat/conveyor-reference-probe`) |
 | 명령 | `conveyor_reference_probe.py --base-usd hospital_navigationv1.usda --config <probe06> --output <폴더>` 다. 02 는 `--surface-velocities hospital_conveyor_surfaces.json` 을 더한다 |
