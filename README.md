@@ -35,9 +35,9 @@ AMR 은 Nav2 로 병상까지 간다.
 
 ## 지금 상태 (2026-09-30)
 
-최신 릴리스는 [`v1.1.1`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.1.1)이다.
-동작은 [`v1.1.0`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.1.0)(`f316197`, #797)과 같다. 이 태그는 그 코드에 문서를 맞춘 제출본이다.
-게시 시각과 커밋은 `gh release view v1.1.1` 로 본다.
+최신 릴리스는 [`v1.1.2`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.1.2)이다.
+병원 동작은 [`v1.1.0`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.1.0)(`f316197`, #797)과 같다. D455 몸체 재질만 다르다(#823).
+게시 시각과 커밋은 `gh release view v1.1.2` 로 본다.
 릴리스 목록은 `gh release list` 로 본다.
 
 ### v1.1.0 에서 바뀐 것
@@ -234,7 +234,7 @@ run 을 여러 번 돌렸으면 `runs/` 아래 가장 최근 디렉토리를 본
 
 ## 작업 규칙
 
-- 공통 규칙은 [AGENTS.md](AGENTS.md) 한 곳이다. 사람도 같은 규칙을 따른다.
+- 공통 규칙은 [repository-rules.md](docs/process/repository-rules.md) 한 곳이다. 사람도 같은 규칙을 따른다.
 - 절차는 [CONTRIBUTING.md](CONTRIBUTING.md)에 있다.
 - 작업은 폴더가 아니라 브랜치로 나눈다(`feat/`, `fix/`, `docs/`). 이름은 [이름 규칙](docs/process/naming.md)을 따른다.
 - ROS 2 코드는 `src/rokey_p3_*/`, Isaac 런타임은 `sim/` 에 둔다.

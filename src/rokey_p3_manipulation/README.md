@@ -322,10 +322,10 @@ ros2 run rokey_p3_manipulation m0609_arm --ros-args -p use_sim_time:=true -p rai
 새 경로를 시연 스크립트로 검증할 때만 `P3_V2_GUARDED_MODULE_PATH=true`로 선택한다.
 `-p v2_guarded_module_path:=false`를 명시하면 기존 v2 경로로 돌아간다.
 v0·v1에서는 기본 false이고 명시적인 true는 기동 오류다. `scene_version` 자체의 기본값은 계속 1이다.
-기본값 변경 범위·복귀 명령은 [기본 활성화 검토](../../docs/analysis/2026-09-18-jaebeom-module-default-codex-review.md)에 있다.
+기본값 변경 범위·복귀 명령은 [기본 활성화 검토](../../docs/analysis/2026-09-18-jaebeom-module-default-code-review.md)에 있다.
 이 경로의 Isaac L3는 미실행이며 아래 기존 v2 실측 결과를 이 모드의 검증으로 사용하면 안 된다.
 계산 예제·동작 차이·제조사 문서 검토·L3 절차는
-[모듈 경로 검토](../../docs/analysis/2026-09-18-jaebeom-module-path-codex-review.md)에 있다.
+[모듈 경로 검토](../../docs/analysis/2026-09-18-jaebeom-module-path-code-review.md)에 있다.
 실기 순응 제어나 힘/토크 E-Stop은 구현하지 않았다. 실패하면 hold를 요청하고 RESET_DONE 전 자동 홈 복귀를 막는다.
 
 **아래 기존 계획·단계·실측 설명의 범위:** 원통과 `v2_guarded_module_path:=false`로 실행하는 모듈.

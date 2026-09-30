@@ -17,7 +17,7 @@
 
 메모 날짜는 작성자 현지 날짜, 측정·배포 시각은 ISO 8601 UTC Z.
 host ID와 사람의 담당은 분리한다. 번호 충돌은 PR에서 조정한다.
-README.md, AGENTS.md, CLAUDE.md, CMakeLists.txt, COLCON_IGNORE 등 표준명은 예외다.
+README.md, CONTRIBUTING.md, CMakeLists.txt, COLCON_IGNORE 등 표준명은 예외다.
 외부 자료의 원제·자산명은 출처 추적을 위해 유지한다.
 
 latest, final2, new_new를 버전 식별자로 쓰지 않는다.
@@ -38,7 +38,7 @@ clock과 frame의 단일 작성자는 [계약 가이드](../architecture/README.
   - ROS 코드 브랜치에 패키지 이름을 앞에 두지 않은 예가 있다. #788(navigation)은 `feat/governor-slow-70` 이다.
 - **태그.** 규칙은 `v<major>.<minor>.<patch>` 다([릴리즈 규칙](../planning/schedule.md#릴리즈-규칙)).
   그 밖에 pre-release `v0.5.0-rc.1` 과 자산 태그 `assets/hospital-20260918` 이 있다(`gh release list`).
-  지금 최신 릴리스는 `v1.1.1`이다. 동작은 `v1.1.0`(`f316197`)과 같다.
+  지금 최신 릴리스는 `v1.1.2`이다. 병원 동작은 `v1.1.0`(`f316197`)과 같고, D455 몸체 재질만 다르다.
 
 ## 본문에 물결표를 쓰지 않는 이유
 

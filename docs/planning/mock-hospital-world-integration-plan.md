@@ -3,7 +3,7 @@
 - 상태: **proposed — 구현·배포·합격 선언 아님**. 2026-09-19.
 - 추진 순서·역할은 [기능 통합 F → 리소스 최적화 O의 2단계 계획](integration-resource-two-phase-plan.md)을 따른다. 이 문서의 1–4단계는 F의 상세 WBS다. 임재범이 전체 구조·코어와 검토 결정을 총괄하고, 골격 인계 후 배정된 단위 모듈·인터페이스를 구현한다.
 - 기준: main `52be136ec1042b0a7ef469ae486d5999f71fe065`, Isaac Sim 5.1 / ROS 2 Jazzy.
-- 입력 검토: [사용자 제공 원안과 현행 코드의 차이](../analysis/2026-09-19-jaebeom-world-integration-codex-review.md).
+- 입력 검토: [사용자 제공 원안과 현행 코드의 차이](../analysis/2026-09-19-jaebeom-world-integration-code-review.md).
 - 후속 보완: [컨베이어 감지·정지·피킹 CPS 계획](conveyor-cps-integration-plan.md). 기존 단일 벨트부터 적용할 관측·피킹 허가·재가동 조건이며 분기 벨트 교체와 별개다.
 - 상위 범위: [시나리오](scenario.md), [공식 일정](schedule.md), [배송 계약](../architecture/delivery-contract-v1.md), [#232 UR5 배송 구현 계획](ur5-hospital-delivery-implementation-plan.md).
 - 이 문서의 새 profile·파일명·스키마·함수는 설계안이다. 현재 실행 가능한 CLI와 구분한다. 공식 P2/P4 범위 및 기한을 변경하지 않는다.

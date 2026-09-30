@@ -26,19 +26,19 @@ verified는 검토한 범위의 결론이다. 다른 환경 적용은 재검증�
 | [2026-09-24-open-decisions.md](2026-09-24-open-decisions.md) | 미결 설계 결정표(G6). 재범 9/24 13:30 "미결 권고대로 진행"(#576) 뒤의 결정 기록이다. 반영은 담당 문서 PR 이 한다 |
 | [2026-09-24-web-order-process-coverage.md](2026-09-24-web-order-process-coverage.md) | 관제 화면이 주문 한 건의 단계를 다 보여 주는지 점검했다(main `8caa155`). 코드와 계약으로 본 오프라인 점검이다 |
 | [2026-09-23-hospital-sim-load.md](2026-09-23-hospital-sim-load.md) | 병원 시뮬 부하. 회차 rtf 는 두 무리다. 약통과 선반 접촉 보고 경고는 41만 줄이다. 39d1ce5 rtf 는 0.340 이다. GPU 는 80 W 상한이다 |
-| [2026-09-23-jaebeom-session-ops-codex-review.md](2026-09-23-jaebeom-session-ops-codex-review.md) | 9/23 현황 재검토. 네비게이션 결함, 통합 후보, 다음 실행 순서다(main `bfeb4af`). Isaac·ROS 실행은 하지 않았다 |
+| [2026-09-23-jaebeom-session-ops-code-review.md](2026-09-23-jaebeom-session-ops-code-review.md) | 9/23 현황 재검토. 네비게이션 결함, 통합 후보, 다음 실행 순서다(main `bfeb4af`). Isaac·ROS 실행은 하지 않았다 |
 | [2026-09-22-dispenser-hospital-alignment.md](2026-09-22-dispenser-hospital-alignment.md) | #483/#486 후속: 준비기 실패, 조제기·투입구 좌표, #484/#485 연결, 레일 IK와 미실행 검증 |
 | [2026-09-21-test-amr-intake.md](2026-09-21-test-amr-intake.md) | 이태규님 `test_amr` 인수 — #383 으로 반영한 값과 출처, 반영하지 않은 것, 남은 질문(지도 출처·문 폭), 맵 원점 판정선 |
-| [2026-09-21-jaebeom-codex-acceptance-review.md](2026-09-21-jaebeom-codex-acceptance-review.md) | acceptance protocol 설계 검토(9/21, main `4b506c1`). 권고는 동결 보류다. 검토 제안이다 |
+| [2026-09-21-jaebeom-acceptance-review.md](2026-09-21-jaebeom-acceptance-review.md) | acceptance protocol 설계 검토(9/21, main `4b506c1`). 권고는 동결 보류다. 검토 제안이다 |
 | [2026-09-21-stub-hidden-truth-review.md](2026-09-21-stub-hidden-truth-review.md) | 스텁이 가린 진실. 독립 감사와 acceptance 동결 판단이다(9/21, `83a2a1f`). 검토 제안이다. 현장 실행은 미실행이다 |
-| [2026-09-20-jaebeom-status-bottlenecks-codex-review.md](2026-09-20-jaebeom-status-bottlenecks-codex-review.md) | main·시연 태그·#383 대조, P32·INT-3·주행/관측/증거 병목, 시연 및 최종 통합 진행 순서 |
-| [2026-09-20-jaebeom-pegasus-codex-review.md](2026-09-20-jaebeom-pegasus-codex-review.md) | Pegasus 보고서 검증과 STAT 비행·Pod 인계·단계별 검증 계획 보강 |
-| [2026-09-19-jaebeom-world-integration-codex-review.md](2026-09-19-jaebeom-world-integration-codex-review.md) | 빈월드·세준 병원 씬 통합 제안 대조, #215 좌표 결정·#233 분기 벨트·문 통과 기준 검토 |
-| [2026-09-19-ur5-delivery-codex-review.md](2026-09-19-ur5-delivery-codex-review.md) | UR5 배송 계획 재검토 R1–R9, 목적지·물품 위치·제어권 계약, 설계 이미지 4종과 T01–T10. #232 |
-| [2026-09-18-jaebeom-module-path-codex-review.md](2026-09-18-jaebeom-module-path-codex-review.md) | 모듈 운반 지시문 검토, 후보 전체 경로 시간 비교, LIN·파지·외축 정지 인터록. 선택형 Isaac 후보 |
-| [2026-09-18-jaebeom-module-default-codex-review.md](2026-09-18-jaebeom-module-default-codex-review.md) | v2 모듈 경로 기본 활성화 구현 검토(main `0baef83`). Isaac L3·실기는 미실행이다 |
+| [2026-09-20-jaebeom-status-bottlenecks-code-review.md](2026-09-20-jaebeom-status-bottlenecks-code-review.md) | main·시연 태그·#383 대조, P32·INT-3·주행/관측/증거 병목, 시연 및 최종 통합 진행 순서 |
+| [2026-09-20-jaebeom-pegasus-code-review.md](2026-09-20-jaebeom-pegasus-code-review.md) | Pegasus 보고서 검증과 STAT 비행·Pod 인계·단계별 검증 계획 보강 |
+| [2026-09-19-jaebeom-world-integration-code-review.md](2026-09-19-jaebeom-world-integration-code-review.md) | 빈월드·세준 병원 씬 통합 제안 대조, #215 좌표 결정·#233 분기 벨트·문 통과 기준 검토 |
+| [2026-09-19-ur5-delivery-code-review.md](2026-09-19-ur5-delivery-code-review.md) | UR5 배송 계획 재검토 R1–R9, 목적지·물품 위치·제어권 계약, 설계 이미지 4종과 T01–T10. #232 |
+| [2026-09-18-jaebeom-module-path-code-review.md](2026-09-18-jaebeom-module-path-code-review.md) | 모듈 운반 지시문 검토, 후보 전체 경로 시간 비교, LIN·파지·외축 정지 인터록. 선택형 Isaac 후보 |
+| [2026-09-18-jaebeom-module-default-code-review.md](2026-09-18-jaebeom-module-default-code-review.md) | v2 모듈 경로 기본 활성화 구현 검토(main `0baef83`). Isaac L3·실기는 미실행이다 |
 | [2026-09-18-jaebeom-guarded-feedback-review.md](2026-09-18-jaebeom-guarded-feedback-review.md) | Guarded 모듈 피드백 8개 항목과 기본 활성화의 연쇄 영향(main `0baef83`). unreviewed 수정 후보다. Isaac L3·실기는 미실행이다 |
-| [2026-09-18-jaebeom-a1-a4-codex-review.md](2026-09-18-jaebeom-a1-a4-codex-review.md) | 외부 기술 검토 A1-A4(창 모드 종료, executor, ActionServer 종료, 벨트 scale). #185 |
+| [2026-09-18-jaebeom-a1-a4-code-review.md](2026-09-18-jaebeom-a1-a4-code-review.md) | 외부 기술 검토 A1-A4(창 모드 종료, executor, ActionServer 종료, 벨트 scale). #185 |
 
 ## 날짜 없는 분석
 

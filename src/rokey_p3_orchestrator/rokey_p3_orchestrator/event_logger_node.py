@@ -4,7 +4,7 @@ SUCCESS 는 /evaluator/cabinet 관측으로만 쓴다. 오케스트레이터의 
 관측이 없으면 ABORT(eval_not_observed)로 닫는다. 판정 규칙은 run_log.py 에 있다.
 평가 경로는 이 노드만 구독한다. 운영 노드는 구독하지 않는다(계약 2.1절).
 
-원본 로그는 저장소 밖에 쓴다(AGENTS.md). 기본 위치는 $ROS_HOME/rokey_p3/runs 다.
+원본 로그는 저장소 밖에 쓴다(docs/process/repository-rules.md). 기본 위치는 $ROS_HOME/rokey_p3/runs 다.
 evidence/runs/ 의 증거 기록은 사람이 이 파일들을 보고 따로 만든다.
 
 epoch 가 오르면 새 run 을 열고 이전 run 은 run_drain_s(wall) 동안 열어 둔다. 토픽마다 도착 순서가 달라서

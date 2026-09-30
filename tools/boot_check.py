@@ -150,7 +150,7 @@ def check_window(args):
 def locked_state():
     """(True/False/None, 어디서 읽었나)."""
     # 화면 잠금은 seat0(그래픽) 세션의 것이다. 셸의 `XDG_SESSION_ID` 는 pts 세션일 수 있어(마클1 9/24 master01:
-    # Claude 셸이 세션 11, 화면은 세션 2) seat0 세션을 먼저 찾고, 없을 때만 셸의 세션을 본다.
+    # 셸이 세션 11, 화면은 세션 2) seat0 세션을 먼저 찾고, 없을 때만 셸의 세션을 본다.
     ok, code, out = run(['loginctl', 'list-sessions', '--no-legend'], timeout=10)
     session = parse_seat_session(out, os.getuid()) if ok and code == 0 else None
     session = session or os.environ.get('XDG_SESSION_ID')

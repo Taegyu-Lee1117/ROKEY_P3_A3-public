@@ -13,7 +13,7 @@
 | **현행** | 지금 코드·절차의 기준이다 | 바뀌면 그 문서를 고친다 |
 | **현황** | 어느 날 코드를 읽어 적은 사실이다. 괄호 안이 기준일이다 | 코드가 바뀌면 다시 읽어 고친다. 코드와 다르면 코드가 맞다 |
 | **기록** | 그날의 관측·경위·계획이다. 지금 기준이 아니다 | 본문을 고치지 않는다. 정정은 새 문서와 `supersedes` 로 한다 |
-| **제안** | 결정 전이다. 검토 대상이다 | 사실로 인용하지 않는다. 결정은 이슈·PR·ADR 에만 있다([AGENTS.md](../AGENTS.md)) |
+| **제안** | 결정 전이다. 검토 대상이다 | 사실로 인용하지 않는다. 결정은 이슈·PR·ADR 에만 있다([공통 규칙](process/repository-rules.md)) |
 
 ## 처음 읽는 순서
 
@@ -38,7 +38,7 @@
 ### `process/` — 일하는 방식
 
 목차는 [process/README](process/README.md)에 있다.
-[CONTRIBUTING.md](../CONTRIBUTING.md)와 [AGENTS.md](../AGENTS.md)가 상위 문서다.
+[CONTRIBUTING.md](../CONTRIBUTING.md)와 [공통 규칙](process/repository-rules.md)이 상위 문서다.
 
 | 문서 | 상태 | 무엇 |
 | --- | --- | --- |
@@ -106,7 +106,7 @@
 
 ### `planning/` — 기획과 계획
 
-이 폴더는 검토 대상이다([AGENTS.md](../AGENTS.md)).
+이 폴더는 검토 대상이다([공통 규칙](process/repository-rules.md)).
 [시나리오](planning/scenario.md)만 팀 확정 문서다(#21). 나머지는 제안이거나 그날의 계획이다.
 
 | 문서 | 상태 | 무엇 |
@@ -205,7 +205,7 @@
 | **합본 AMR** | Ridgeback 차체와 UR5 팔을 한 USD(`ridgeback_ur5.usd`)로 묶은 이동 로봇 |
 | **rtf** | Real-Time Factor. 시뮬 시간 ÷ 실제 시간. 1.0 이면 실시간. 장비끼리 비교하지 않는다 |
 | **master01 / dev01** | 장비 별칭. 기록에서 사람 이름 대신 쓴다. [장비 목록](setup/host-inventory.md) |
-| **observer** | 마스터 PC 의 역할. 배포·실행·수치 수집만 한다. 코드를 고치지 않는다([AGENTS.md](../AGENTS.md)) |
+| **observer** | 마스터 PC 의 역할. 배포·실행·수치 수집만 한다. 코드를 고치지 않는다([공통 규칙](process/repository-rules.md)) |
 | **ADR / RFC** | ADR = 되돌리기 어려운 결정의 기록. RFC = 아직 결정 안 된 제안 |
 
 문서를 추가하면 이 목차의 해당 폴더 표에 같이 추가한다.

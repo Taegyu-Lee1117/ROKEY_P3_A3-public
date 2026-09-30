@@ -5,7 +5,7 @@ ROS 패키지의 share 설치 경로와 Isaac 런타임 경계를 유지한다.
 
 ```text
 ROKEY_P3_A3/
-├── AGENTS.md / CLAUDE.md    # 공통 진입점
+├── docs/process/repository-rules.md  # 공통 규칙
 ├── README.md / CONTRIBUTING.md / ruff.toml
 ├── .github/                # CI 워크플로·CODEOWNERS·이슈와 PR 틀
 ├── src/                    # colcon 패키지 7개(rokey_p3_*); 조제기 USD·zones·routes 는 rokey_p3_description
