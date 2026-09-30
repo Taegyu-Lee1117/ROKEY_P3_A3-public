@@ -20,7 +20,7 @@ AMR 은 Nav2 로 병상까지 간다.
 
 ## 제출 요약
 
-### 주요 기능
+### 주요 기능 (Key Features)
 
 | 기능 | 내용 |
 | --- | --- |
@@ -35,15 +35,15 @@ AMR 은 Nav2 로 병상까지 간다.
 | 리셋·복귀 | 배송 뒤 도크 복귀. 단계형 리셋(epoch)으로 다음 임무를 받는다 |
 | 두 PC 분리 | `P3_ROLES`·`P3_PEER` 로 Isaac 과 나머지 역할을 두 PC 에 나눠 띄운다(기본은 한 PC) |
 
-### 시스템 아키텍처
+### 시스템 설계 (System Architecture)
 
 ![시스템 아키텍처 — 메인 PC(웹 백엔드·ROS 2 제어·Isaac Sim·약품 DB·event_logger)와 보조 PC 의 간호사·개발자 UI](docs/images/presentation/system-architecture.png)
 
-### 전체 시스템 플로우 차트
+### 플로우 차트 (Flow Chart)
 
 ![전체 시스템 플로우 차트 — 주문과 조제실, 복도 주행, 병실 인계와 종료](docs/images/presentation/system-flowchart.png)
 
-### 운영체제 환경
+### 운영체제 환경 (Environment)
 
 | 항목 | 값 |
 | --- | --- |
@@ -54,7 +54,7 @@ AMR 은 Nav2 로 병상까지 간다.
 | 빌드 | `colcon`, Python 3.12(ROS 쪽) |
 | 웹 | Python venv(`web/backend`), FastAPI·uvicorn |
 
-### 사용한 장비
+### 사용한 장비 목록 (Hardware Setup)
 
 | 장비 | 사양 | 역할 |
 | --- | --- | --- |
@@ -66,14 +66,14 @@ AMR 은 Nav2 로 병상까지 간다.
 
 자세한 사양은 [장비 목록](docs/setup/host-inventory.md)에 있다.
 
-### 의존성
+### 의존성 (requirements.txt)
 
 - Python 패키지: 저장소 루트의 [`requirements.txt`](requirements.txt). `pip install -r requirements.txt`
 - ROS 패키지: `rosdep install --from-paths src --ignore-src -y`(각 `package.xml` 기준).
 - 웹 백엔드만: [`web/backend/requirements.txt`](web/backend/requirements.txt).
 - Isaac Sim 5.1 과 로봇 자산(합본 AMR `ridgeback_ur5.usd`, M0609)은 저장소에 없다. 받는 곳은 [병원 전 구간 런카드](docs/runbooks/hospital-full.md) 0절에 있다.
 
-### 실행 순서
+### 실행 순서 (launch 순서 및 스크립트)
 
 1. **빌드**: `source /opt/ros/jazzy/setup.bash && colcon build && source install/setup.bash`
 2. **자산 준비**(새 PC 한 번): [병원 전 구간 런카드](docs/runbooks/hospital-full.md) 0절(웹 venv, 로봇 자산) → 1절(조제실 입력 `base.usda`·`workcell.json`).
