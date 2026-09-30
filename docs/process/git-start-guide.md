@@ -112,7 +112,7 @@ git push -u origin feat/description-hospital-scene
 - **커밋 작성자를 먼저 확인한다.** 마스터 PC는 공용 계정이라 내 커밋이 다른 사람 이름으로
   남을 수 있다. 아래 [작성자 확인](#작성자-확인)을 먼저 한다.
 - **사람이 마스터 PC에서 브랜치를 만들어 PR을 올리는 것은 정상이다.**
-  [에이전트 역할](agent-workflow.md)이 제한하는 것은 마스터에 붙은 Claude Code가
+  [에이전트 역할](agent-workflow.md)이 제한하는 것은 마스터에 붙은 코딩 에이전트가
   현장에서 즉석으로 코드를 고치는 것이지, 사람의 작업이 아니다.
 - **긴 작업은 마스터에서 하지 않는 편이 낫다.** 마스터 1은 Isaac Sim이 GPU를 다 쓰므로
   빌드나 편집을 얹으면 시뮬레이션이 느려진다. 코드 작성은 개인 노트북에서 하고,
@@ -238,7 +238,7 @@ git pull --ff-only origin main
 브랜치 이름은 [이름과 위치](naming.md)를 따른다.
 `feat` / `fix` / `docs` / `test` / `refactor` / `chore` / `ci` 뒤에 **주제**를 쓴다.
 ROS 코드면 주제 앞에 **패키지 이름**을 먼저 쓴다 — [브랜치 이름과 수명](#브랜치-이름과-수명).
-도구 이름 `codex` / `claude` 도 허용한다.
+코딩 도구 이름 접두도 허용한다.
 
 ```bash
 git switch -c fix/navigation-dock-timeout
@@ -343,7 +343,7 @@ git push -u origin fix/interlock-timeout
 - 단순 구현 선택은 PR에, 비용이 큰 결정은 [ADR](../adr/README.md)에 남긴다
 - 기획·RFC의 미검토 주장을 승인 사실로 인용하지 않는다
 
-작성자 외 검토를 받은 뒤 병합한다. 검토는 사람, 또는 봇 머지 조건을 채운 cursor[bot] 이 한다. 수정 요청을 받으면 같은 브랜치에서
+작성자 외 검토를 받은 뒤 병합한다. 검토는 사람, 또는 봇 머지 조건을 채운 봇이 한다. 수정 요청을 받으면 같은 브랜치에서
 수정·커밋·푸시하면 기존 PR이 자동으로 갱신된다.
 반영한 커밋의 SHA 는 PR 댓글로 남긴다(예: #762 댓글 5855160914). 검토를 다 반영했으면 Ready 로 바꾼다. Ready 에서 CI 전체가 돈다.
 순서와 실제 예(#762)는 [PR 흐름](github-governance.md#pr-흐름-draft-로-열고-ready-는-한-번)에 있다.
@@ -561,11 +561,11 @@ source install/setup.bash                            # 이 터미널은 이 rele
 - 리뷰어는 **다른 담당**이다. manipulation PR은 navigation이나 orchestration 담당이 본다.
 - 리뷰에서 보는 것 세 가지: 자기 단독 영역 밖의 파일을 고쳤는가, 계약(메시지·프레임·이벤트 이름)을 어겼는가, 검사 결과와 미실행 검증이 PR에 적혔는가.
 - 병합은 merge commit이다(squash 아님). 병합 후 브랜치를 지운다.
-- 봇(cursor[bot])이 병합해도 되는 PR 은 [봇 머지 조건](github-governance.md#봇-머지-조건)을 다 채운 것뿐이다. 보호 경로는 사람 승인이 필수다.
+- 봇이 병합해도 되는 PR 은 [봇 머지 조건](github-governance.md#봇-머지-조건)을 다 채운 것뿐이다. 보호 경로는 사람 승인이 필수다.
 - 봇이 병합한 PR 도 사람이 사후 검토한다. 다음 날 스크럼 "어제 달라진 것"에서 훑고, 문제면 24시간 안에 revert PR 을 낸다.
 - GitHub에서 main에 PR 필수·검사 required·보호 경로 Code Owners 승인을 켜는 것은 [GitHub 적용 상태](github-governance.md)의 첫 적용 체크대로 저장소 관리 담당이 한다.
   2026-09-30 조회로는 PR 필수·필수 검사는 켜져 있다. Code Owners 승인 필수는 꺼져 있다([조회한 상태](github-governance.md#조회한-상태)).
-- 9/24 이후 PR 에는 cursor[bot] 의 문장 검토(Docs Readability)와 기술 판정(통합검증) 댓글이 붙었다([PR 흐름](github-governance.md#pr-흐름-draft-로-열고-ready-는-한-번)).
+- 9/24 이후 PR 에는 봇의 문장 검토(Docs Readability)와 기술 판정 댓글이 붙었다([PR 흐름](github-governance.md#pr-흐름-draft-로-열고-ready-는-한-번)).
 
 ### 이럴 땐 이렇게
 

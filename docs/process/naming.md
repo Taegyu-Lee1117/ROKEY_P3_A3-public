@@ -8,7 +8,7 @@
 | Markdown·디렉토리 | ASCII kebab-case; 내용은 한국어 가능 | plan-review.md |
 | Python 파일·함수 | snake_case | collect_metrics.py |
 | ROS 토픽·프레임 | 소문자 snake_case; robot namespace 명시 | carter_a/odom |
-| 브랜치 | feat/fix/docs/test/refactor/chore/ci + topic; ROS 코드는 topic 앞에 패키지 이름; 도구 codex/claude 허용 | feat/manipulation-belt-pick |
+| 브랜치 | feat/fix/docs/test/refactor/chore/ci + topic; ROS 코드는 topic 앞에 패키지 이름; 코딩 도구 이름 접두 두 가지 허용 | feat/manipulation-belt-pick |
 | ADR·RFC | NNNN-kebab-title.md; 디렉토리 내 증가 | 0001-intersection-lease-policy.md |
 | review·analysis | YYYY-MM-DD-owner-topic.md; owner는 GitHub handle | 2026-09-15-jaebeom-reset.md |
 | protocol | scenario-phase-vN.json | delivery-pilot-v1.json |
@@ -30,8 +30,8 @@ clock과 frame의 단일 작성자는 [계약 가이드](../architecture/README.
 규칙이 아니라 관측이다. 위 표를 바꾼 결정은 찾지 못했다.
 
 - **브랜치.** 최근 머지된 PR 300건의 head 브랜치 접두사를 셌다(`gh pr list --state merged -L 300`).
-  - `docs/` 98, `feat/` 78, `fix/` 54, `evidence/` 28, `exp/` 17, `cursor/` 6, `perf/` 5, `codex/` 5, 그 밖 9 이다.
-  - 표에 없는 `evidence/`·`exp/`·`perf/`·`cursor/` 가 쓰였다.
+  - `docs/` 98, `feat/` 78, `fix/` 54, `evidence/` 28, `exp/` 17, 코딩 도구 이름 접두 11(허용 목록 밖 6, 안 5), `perf/` 5, 그 밖 9 이다.
+  - 표에 없는 `evidence/`·`exp/`·`perf/` 와 허용 목록 밖의 도구 이름 접두(6건)가 쓰였다.
   - `evidence/` 는 run·배포 기록 PR 이다(예: #779 `evidence/deploy-v1-0-0`).
   - `exp/` 는 실험 브랜치와 protocol 동결 PR 이다(예: #756 `exp/hospital-full-v3-freeze`).
   - 표의 `test/`·`refactor/`·`chore/`·`ci/` 는 이 300건에 없다.

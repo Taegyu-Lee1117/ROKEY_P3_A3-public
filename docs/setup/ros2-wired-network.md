@@ -217,8 +217,8 @@ ros2 topic echo /chatter
 
 ## 9/17 실측
 
-마스터 두 대의 관측 세션(마클1 은 `master01`, 마클2 는 `master02`)이 9/17 에 확인한 것이다.
-기록 세션은 마스터에서 직접 돌리지 않았다. 장비 사양은 [장비 목록](host-inventory.md#마스터-917-실측).
+마스터 두 대(`master01`, `master02`)에서 9/17 에 확인한 것이다.
+이 문서를 쓸 때 마스터에서 직접 돌리지 않았다. 장비 사양은 [장비 목록](host-inventory.md#마스터-917-실측).
 
 ### 양방향 토픽
 
@@ -236,7 +236,7 @@ ros2 topic echo /chatter
 
 확인에는 한쪽에서 발행하고 다른 쪽에서 `ros2 topic echo` 로 받는 짝을 썼다.
 `ros2 multicast send`·`receive` 는 기본 경로(무선)로 나가서 유선 확인이 되지 않는다.
-토픽 이름은 PC 마다 다르게(`/chatter_m1`, `/chatter_m2`) 해서 어느 쪽이 보낸 것인지 구분한다. 9/17 에 쓴 발행 명령의 정확한 형태는 기록 세션 미확인이다. 예:
+토픽 이름은 PC 마다 다르게(`/chatter_m1`, `/chatter_m2`) 해서 어느 쪽이 보낸 것인지 구분한다. 9/17 에 쓴 발행 명령의 정확한 형태는 미확인이다. 예:
 
 ```bash
 # 보내는 PC
@@ -266,17 +266,17 @@ ros2 topic echo /chatter_m1
   - 두 마스터가 같은 유선망에 있어 같은 값을 쓰면 서로 보인다. 9/20 09:27 에 `master01` 의 기동 전 확인이 "도메인 117 에 `/clock` 발행자 1" 로 멈췄다. `master02` 의 스테이지가 보인 것이다.
   - `selfdemo` 스테이지도 `/clock` 을 낸다. 씬만 띄운 것도 남의 실행에 보인다.
   - [9/21 시연 runbook](../runbooks/demo-0921-v2.md)의 실습 명령에 적힌 117 은 **그대로 둔다**(재범 지시). 그 문서는 실습 원문을 옮긴 것이다. 이 규칙대로면 `master02` 에서 돌릴 때는 118 이다.
-- **웹 PC 는 119, 개인 실험은 120 이다(재범 결정 43, 9/21. 작전 세션 전달).**
+- **웹 PC 는 119, 개인 실험은 120 이다(재범 결정 43, 9/21).**
   - 이것으로 실습·시연에 쓰는 네 자리가 다 정해졌다: `master01` 117 · `master02` 118 · 웹 PC 119 · 개인 120.
   - 그 전의 `115`(통합 실행 전용) 제안은 이 결정으로 대체한다.
 - 9/17 에 `master01` 이 `116` 이었다가 `115` 로 바뀌었다.
 - 마스터 실습·시연 값과 웹 PC·개인 실험 값은 정해졌다(위). **이 문서의 전제 표는 아직이다.**
 - **9/21 이후 기록에 남은 값(관측).** 위 결정 33·43 을 바꾼다는 결정 원문은 찾지 못했다(미확인).
-  - 9/21: master02 작전 회차를 임시 도메인 121 로 돌렸다. 118 에 다른 사람의 Nav2 가 떠 있었다([#240 5755534953](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5755534953)).
+  - 9/21: master02 회차를 임시 도메인 121 로 돌렸다. 118 에 다른 사람의 Nav2 가 떠 있었다([#240 5755534953](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5755534953)).
   - 9/23 오전: master02 병원 Nav2 회차가 121 이었다([#240 5787005979](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5787005979)).
   - 9/23 저녁: master01 리하 회차1 이 131 이었다([#240 5794286637](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5794286637)).
     두 PC 회차19 도 131 이었다([#240 5797973069](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5797973069)).
-  - 9/24: 작전의 리하 실습 계획이 두 마스터의 도메인을 131 로 적었다. 재범은 "계획 수립해서 바로 진행" 이라고 했다([#576 5808255601](https://github.com/jaebeom/ROKEY_P3_A3/issues/576#issuecomment-5808255601)).
+  - 9/24: 리하 실습 계획이 두 마스터의 도메인을 131 로 적었다. 재범은 "계획 수립해서 바로 진행" 이라고 했다([#576 5808255601](https://github.com/jaebeom/ROKEY_P3_A3/issues/576#issuecomment-5808255601)).
   - 9/27: acceptance 회차의 기동 줄에 `P3_DOMAIN=131` 이 있다([#240 5852183688](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5852183688)).
   - 131 은 [전제](#전제) 표의 조 배정 범위(`115`-`121`) 밖이다.
 - `tools/demo_v2.sh` 는 도메인을 필수 변수 `P3_DOMAIN` 으로 받는다. 기본값은 없다.
@@ -303,7 +303,7 @@ Isaac 프로세스가 ROS 참가자인지는 그 프로세스의 UDP 소켓으�
 ss -uanp | grep 'pid=<kit PID>,'
 ```
 
-- 9/17 14:29 `master01` 에서는 0개였다(마클1). 그 시각 Isaac 은 ROS 참가자가 아니었다.
+- 9/17 14:29 `master01` 에서는 0개였다(`master01` 관측). 그 시각 Isaac 은 ROS 참가자가 아니었다.
 - 소켓이 없으면 Play 상태, ROS 2 bridge 확장이 켜졌는지, 저장된 그래프에 `/clock` 발행 노드가 있는지를 본다.
 - PC 간에 Isaac `/clock` 이 안정적으로 오는지는 아직 **미확인**이다.
 

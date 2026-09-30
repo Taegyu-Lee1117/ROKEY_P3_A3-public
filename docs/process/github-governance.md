@@ -23,7 +23,7 @@ gh api repos/jaebeom/ROKEY_P3_A3/branches/main/protection
 
 첫 조회(2026-09-15)는 달랐다. 그때 ruleset 의 대상 브랜치가 비어 있었다. 필수 검사도 없었다.
 조회 이후 설정이 바뀔 수 있다. 위 명령으로 다시 확인한다.
-2026-09-17: 9/16-9/17 에 cursor[bot] 이 PR 대부분을 병합했고 9/16 저녁엔 일괄 병합으로 main 이 30분 빨갰다(#43 이 고침). 그래서 [봇 머지 조건](#봇-머지-조건)을 정했다.
+2026-09-17: 9/16-9/17 에 봇이 PR 대부분을 병합했고 9/16 저녁엔 일괄 병합으로 main 이 30분 빨갰다(#43 이 고침). 그래서 [봇 머지 조건](#봇-머지-조건)을 정했다.
 
 ## 첫 적용 체크
 1. 팀원이 실제 사용하는 GitHub handle과 담당/리뷰 대체자를 확인한다.
@@ -52,7 +52,7 @@ GitHub 설정 일부는 ruleset 으로 적용돼 있다(위 [조회한 상태](#
 ## 봇 머지 조건
 
 2026-09-17 결정(재범, 저장소 관리). 사람 넷이 PR 을 전부 승인하기엔 PR 이 하루 30개를 넘는다.
-그래서 봇(cursor[bot])의 병합을 허용하되 아래를 **전부** 채운 PR 에만 허용한다. 하나라도 빠지면 사람이 본다.
+그래서 봇의 병합을 허용하되 아래를 **전부** 채운 PR 에만 허용한다. 하나라도 빠지면 사람이 본다.
 [CONTRIBUTING 6](../../CONTRIBUTING.md) 이 이 절을 가리킨다.
 
 | # | 조건 | 어디서 강제하나 |
@@ -60,7 +60,7 @@ GitHub 설정 일부는 ruleset 으로 적용돼 있다(위 [조회한 상태](#
 | 1 | 검사 초록: `Repository and evidence checks`, `Python lint (ruff)`, `CI gate`(src 변경이면 colcon L1·L2 포함) | GitHub required checks |
 | 2 | 브랜치가 main 최신을 포함한다 | 봇 규칙. GitHub "up to date" 필수는 꺼져 있다(2026-09-30 조회) |
 | 3 | 보호 경로(`.github/CODEOWNERS`)를 바꾸면 그 담당 사람의 승인 | 10번(봇 규칙). GitHub Code Owners 리뷰 필수는 꺼져 있다(2026-09-30 조회) |
-| 4 | 교차 검증: 작성자와 **다른 에이전트**가 검토한다. Claude 세션 PR 은 cursor[bot] 이 검토한다. `cursor/*` 브랜치 PR 은 Claude 세션의 "검증" 코멘트나 사람 승인이 있어야 한다 | 봇 규칙, 사후 검토 |
+| 4 | 교차 검증: 작성자가 아닌 쪽이 검토한다. 봇이 쓴 PR 은 봇이 아닌 쪽의 "검증" 코멘트나 사람 승인이 있어야 한다 | 봇 규칙, 사후 검토 |
 | 5 | 검토 코멘트에 넷이 있어야 한다: 대조한 계약 절, PR 본문의 검증 명령과 결과 인용, 스텁 한 바퀴 L2 상태, 배선(인터페이스·launch·스텁·계약) 변경 여부 | 봇 규칙, 사후 검토 |
 | 6 | 크기: 파일 10개, 400줄 이하. 넘으면 사람 | 봇 규칙 |
 | 7 | merge commit 만. main 이 빨강이면 고치는 PR 이 들어갈 때까지 봇 병합 정지 | ruleset 이 merge 만 허용한다(2026-09-30 조회). 빨강 정지는 봇 규칙 |
@@ -74,8 +74,8 @@ GitHub 설정 일부는 ruleset 으로 적용돼 있다(위 [조회한 상태](#
 ### PR 흐름: Draft 로 열고 Ready 는 한 번
 
 2026-09-23 재범 결정. PR 에는 거의 늘 검토 댓글이 붙고 수정 커밋이 따른다. Ready 로 열면 수정마다 colcon(10분 안팎)이 다시 돈다.
-Draft 에서는 무거운 검사를 건너뛴다(#497). 그래서 **Draft 로 열고 → 검토(cursor[bot]·TW) → 수정 → Ready 로 한 번 바꾼다.**
-Ready 에서 전체 CI 가 한 번 돌고, 봇은 Ready·초록·위 조건을 다 채운 PR 만 넣는다. 작성 세션은 **자기 PR 을 검토 반영 뒤 Ready 로 바꿔도 된다.**
+Draft 에서는 무거운 검사를 건너뛴다(#497). 그래서 **Draft 로 열고 → 검토(봇·TW) → 수정 → Ready 로 한 번 바꾼다.**
+Ready 에서 전체 CI 가 한 번 돌고, 봇은 Ready·초록·위 조건을 다 채운 PR 만 넣는다. 작성자는 **자기 PR 을 검토 반영 뒤 Ready 로 바꿔도 된다.**
 
 "검토" 는 CI 초록을 옮겨 적는 것이 아니다. 5번의 넷이 없는 승인 코멘트는 검토가 아니고, 그 PR 은 사람이 본다.
 
@@ -85,23 +85,23 @@ Ready 에서 전체 CI 가 한 번 돌고, 봇은 Ready·초록·위 조건을 �
 
 | 단계 | 누가 | 근거 |
 | --- | --- | --- |
-| 1. Draft 로 연다 | 작성 세션 | 타임라인에 `ready_for_review`(2026-09-27 19:52 KST)가 있다 |
-| 2. 격리 검사 결과를 적는다 | 마1검증 | [5855034322](https://github.com/jaebeom/ROKEY_P3_A3/pull/762#issuecomment-5855034322) |
-| 3. 문장 검토 `### [Docs Readability]` | cursor[bot] | [5855108559](https://github.com/jaebeom/ROKEY_P3_A3/pull/762#issuecomment-5855108559) |
-| 4. 반영 커밋을 올리고 SHA 를 댓글로 남긴다 | 작성 세션 | [5855160914](https://github.com/jaebeom/ROKEY_P3_A3/pull/762#issuecomment-5855160914)(`6dc3d31`) |
-| 5. Ready 로 바꾼다. 전체 CI 가 돈다 | 작성 세션 | 1번의 `ready_for_review` |
-| 6. 기술 판정 `[검증 결과]` | cursor[bot], 발신 "통합검증" | [5855229654](https://github.com/jaebeom/ROKEY_P3_A3/pull/762#issuecomment-5855229654) |
-| 7. 병합하고 병합 댓글을 단다 | cursor[bot], 발신 "머지 집행자" | [5855672756](https://github.com/jaebeom/ROKEY_P3_A3/pull/762#issuecomment-5855672756) |
+| 1. Draft 로 연다 | 작성자 | 타임라인에 `ready_for_review`(2026-09-27 19:52 KST)가 있다 |
+| 2. 격리 검사 결과를 적는다 | 작성자 외 검사 | [5855034322](https://github.com/jaebeom/ROKEY_P3_A3/pull/762#issuecomment-5855034322) |
+| 3. 문장 검토 `### [Docs Readability]` | 봇 | [5855108559](https://github.com/jaebeom/ROKEY_P3_A3/pull/762#issuecomment-5855108559) |
+| 4. 반영 커밋을 올리고 SHA 를 댓글로 남긴다 | 작성자 | [5855160914](https://github.com/jaebeom/ROKEY_P3_A3/pull/762#issuecomment-5855160914)(`6dc3d31`) |
+| 5. Ready 로 바꾼다. 전체 CI 가 돈다 | 작성자 | 1번의 `ready_for_review` |
+| 6. 기술 판정 `[검증 결과]` | 봇 | [5855229654](https://github.com/jaebeom/ROKEY_P3_A3/pull/762#issuecomment-5855229654) |
+| 7. 병합하고 병합 댓글을 단다 | 봇 | [5855672756](https://github.com/jaebeom/ROKEY_P3_A3/pull/762#issuecomment-5855672756) |
 
 - #762 는 보호 경로(`/sim/`·`/docs/architecture/`)를 바꿨다. 그 PR 에는 10번이 요구하는 담당 APPROVE 나 재범 머지 댓글이 없다. 다른 곳에 근거가 있는지는 미확인이다.
 - Docs Readability 의 남은 지적(leftover)은 게이트가 아니다. 채택은 작성자가 한다. 그 댓글이 스스로 그렇게 적는다([#762 5855285859](https://github.com/jaebeom/ROKEY_P3_A3/pull/762#issuecomment-5855285859)).
-- 통합검증 댓글은 사람 승인이 아니라고 스스로 적는다([#790 5884383674](https://github.com/jaebeom/ROKEY_P3_A3/pull/790#issuecomment-5884383674)).
+- 봇의 기술 판정 댓글은 사람 승인이 아니라고 스스로 적는다([#790 5884383674](https://github.com/jaebeom/ROKEY_P3_A3/pull/790#issuecomment-5884383674)).
 - 재범이 병합하기도 한다. #790 은 재범이 "바로 머지." 라고 쓴 뒤 병합됐다([#790 5884437467](https://github.com/jaebeom/ROKEY_P3_A3/pull/790#issuecomment-5884437467)).
-- 9/24 작전 카드는 판정을 통합검증에, 병합을 머지 집행자에 맡겼다. 레인별 PR 은 파일 25개 이하로 잡았다([#576 5806300285](https://github.com/jaebeom/ROKEY_P3_A3/issues/576#issuecomment-5806300285)).
+- 9/24 카드는 기술 판정과 병합을 봇에 맡겼다. 레인별 PR 은 파일 25개 이하로 잡았다([#576 5806300285](https://github.com/jaebeom/ROKEY_P3_A3/issues/576#issuecomment-5806300285)).
   - 25개는 위 6번(파일 10개·400줄)과 다르다. 둘을 맞춘 결정은 찾지 못했다(미확인).
-- 같은 날 작전 인계는 "병합 범위 승인은 재범만 한다"고 적었다([#576 5805003612](https://github.com/jaebeom/ROKEY_P3_A3/issues/576#issuecomment-5805003612)).
+- 같은 날 인계 댓글은 "병합 범위 승인은 재범만 한다"고 적었다([#576 5805003612](https://github.com/jaebeom/ROKEY_P3_A3/issues/576#issuecomment-5805003612)).
   9/25 인계는 머지 지시를 재범이 각 PR 에 직접 쓴다고 적었다([#576 5824235551](https://github.com/jaebeom/ROKEY_P3_A3/issues/576#issuecomment-5824235551)).
-- 모든 PR 이 이 모양은 아니다. #797·#798 은 Draft 를 거치지 않았다. #797 은 재범이 병합했다. #798 은 머지 집행자가 병합했다.
+- 모든 PR 이 이 모양은 아니다. #797·#798 은 Draft 를 거치지 않았다. #797 은 재범이 병합했다. #798 은 봇이 병합했다.
 
 ### 적용할 GitHub 설정 (재범, admin)
 
