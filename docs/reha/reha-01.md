@@ -1,10 +1,10 @@
 # 리하01 — 병원 전 구간 v0, `3b76030` 두 마스터 각각 한 회차
 
-> 원문: #240 [5794286395](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5794286395)(마클2), [5794286637](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5794286637)(마클1). 둘 다 작전 대리 게시(2026-09-23 20:50 KST).
+> 원문: #240 [5794286395](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5794286395)(master02), [5794286637](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5794286637)(master01). 둘 다 2026-09-23 20:50 KST 게시.
 > **같은 SHA 를 두 마스터에서 따로 돈 두 회차다.** 한 시나리오를 두 PC 에 나눠 돈 것이 아니다(도메인·구성이 다르다). 다중 PC 증거가 아니다.
 > 원문에 없는 칸은 **보고되지 않았다**. 다음 회차는 이 파일을 복사해 `reha-02.md` 로 만든다. 칸 규칙은 [README](README.md)에 있다.
 
-| 항목 | A — master02(마클2) | B — master01(마클1, IS14) |
+| 항목 | A — master02 | B — master01(IS14) |
 | --- | --- | --- |
 | 회차 폴더 | `~/markle_tmp/m2-hf-full-3b76030/` | `~/markle_tmp/m1-hospital-full-289a384-01/` |
 | 단계 · SHA | v0 · `3b76030` | v0 · `3b76030`(폴더 이름의 `289a384` 와의 관계는 보고되지 않았다) |
@@ -44,9 +44,9 @@ A 에서 ② 가 끊겼는데 ③ 이 이어진 것은 보충이 트립과 병�
 
 | 번호 | 문제 | 장면 | 상태 |
 | --- | --- | --- | --- |
-| r01-P1 | M0609 보충이 `grasp_pose` 로 가지 못한다(waypoint 10 s 미도달). 두 마스터에서 같다 | ② | 게시자: 코드 문제로 본다 → 시뮬통합 |
+| r01-P1 | M0609 보충이 `grasp_pose` 로 가지 못한다(waypoint 10 s 미도달). 두 마스터에서 같다 | ② | 해석: 코드 문제로 본다 |
 | r01-P2 | 병상에서 내려놓을 봉투 검출이 0 이다(`AUTH_OK` 뒤, 참값 센서 구성) | ⑤ | 원인: 참값 센서가 세계 속도로 정지를 봐서 `speed=0.1056 > 0.02` 로 보류(stage 로그 마지막 줄). 수정 SHA 대기 — [reha-02](reha-02.md) |
-| r01-P3 | A1 에서 카메라 집기 `not_detected` ×2 | ③(B) | 원문을 비전에 보냄 |
+| r01-P3 | A1 에서 카메라 집기 `not_detected` ×2 | ③(B) | 비전 코드 확인 대기 |
 
 ## 다음
 

@@ -13,7 +13,7 @@
 | 7 | `9760d9d` | v4 | 14 | 14 | 0 | 14/16(master01 몫) | 12 · 13(두 PC, 결정 A 로 생략) | 0.544(0.457–0.601) | 0 | **계약 합격**(v4 판정선, 아래 B) |
 
 - 회전 5 는 v2 로 attempt 1 · 2 를 등록했다(#240 [5854213338](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5854213338) · [5854270785](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5854270785)). 중단 사유는 재범 결정 안 2 "2안 가자"(원문 시각 2026-09-27 17:28 KST, #772 [5884698592](https://github.com/jaebeom/ROKEY_P3_A3/issues/772#issuecomment-5884698592) 늦은 게시)다 — 회전 5 를 접고 마스터를 정지 규칙 진단 · 수정 검증 랩에 쓴다는 안이다.
-- 회전 6 은 main `9760d9d` · v4 로 master01 단독 시작했다(#771 [5861649339](https://github.com/jaebeom/ROKEY_P3_A3/issues/771#issuecomment-5861649339)). attempt 1 · 2 · 3 모두 operator FAIL 이다 — 관측자 스크립트 사본에 gaps 기록기가 빠져 watchdog 이 오탐으로 SIGINT 를 보냈다(#240 5861691409 · 5861713705 · 5861737167, 원인 5861789514). 중단 회전으로 닫고 같은 SHA 로 회전 7 을 시작했다(#771 [5861917816](https://github.com/jaebeom/ROKEY_P3_A3/issues/771#issuecomment-5861917816)).
+- 회전 6 은 main `9760d9d` · v4 로 master01 단독 시작했다(#771 [5861649339](https://github.com/jaebeom/ROKEY_P3_A3/issues/771#issuecomment-5861649339)). attempt 1 · 2 · 3 모두 operator FAIL 이다 — 관측 스크립트 사본에 gaps 기록기가 빠져 watchdog 이 오탐으로 SIGINT 를 보냈다(#240 5861691409 · 5861713705 · 5861737167, 원인 5861789514). 중단 회전으로 닫고 같은 SHA 로 회전 7 을 시작했다(#771 [5861917816](https://github.com/jaebeom/ROKEY_P3_A3/issues/771#issuecomment-5861917816)).
 
 ## B — 회전 7 attempt 별
 
@@ -35,8 +35,8 @@
 | 15 | A(seed 23) | `20260928T034442Z-master01-aa98f04c` | 0.579 | 5862950329 | |
 | 16 | F(새 clone) | `20260928T043737Z-master01-dad7964c` | 0.601 | 5863626340 | 6 과 같은 재집계. `fresh_clone_step_wall_s` 는 run 기록에 null — 보고되지 않았다 |
 
-- **판정: 14/14 = 100 %**(v4 판정선 ≥15/16 의 90 % 참고선 이상). failure_class robot 0 · infra 0 · operator 0. 판정 표 #771 [5867873681](https://github.com/jaebeom/ROKEY_P3_A3/issues/771#issuecomment-5867873681)(`tools/round_summary.py`), 마1검증 적격(#778).
-- 분모가 16 이 아니라 14 인 것은 결정 A 다(#772 [5868396013](https://github.com/jaebeom/ROKEY_P3_A3/issues/772#issuecomment-5868396013)): master02 세션 부재로 12 · 13 을 생략하고, 두 PC 증거는 회전 1–3(#726 · #747 · #745)을 인용하며 v1.0 SHA 에서는 미검증이라고 배포 기록에 적는다.
+- **판정: 14/14 = 100 %**(v4 판정선 ≥15/16 의 90 % 참고선 이상). failure_class robot 0 · infra 0 · operator 0. 판정 표 #771 [5867873681](https://github.com/jaebeom/ROKEY_P3_A3/issues/771#issuecomment-5867873681)(`tools/round_summary.py`), 적격(#778).
+- 분모가 16 이 아니라 14 인 것은 결정 A 다(#772 [5868396013](https://github.com/jaebeom/ROKEY_P3_A3/issues/772#issuecomment-5868396013)): master02 부재로 12 · 13 을 생략하고, 두 PC 증거는 회전 1–3(#726 · #747 · #745)을 인용하며 v1.0 SHA 에서는 미검증이라고 배포 기록에 적는다.
 - 셈 제외 3건(7 · 8 · 11 첫 실행)은 [campaign 장부](campaigns.md) 3절이다.
 
 ## C — v1.0.0 = `a5d1107`
@@ -54,8 +54,8 @@
 | 항목 | 값 | 원문 |
 | --- | --- | --- |
 | 관측 | 캡슐 장애물이 앞 1.5 m 에 갑자기 놓인 랩 1-b 에서 정지 · 재개 없이 본체 touch 5 | #240 5854823464(#752 인용) |
-| 판독 | 정지 규칙이 "보고도 안 선" 사례는 없다. 2.5 m 이상이면 Nav2 가 먼저 비켜 지나갔다(옆 1.06 m). 필터 · TF · 구독은 정상 | #240 [5855327779](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5855327779)(시뮬통합) |
+| 판독 | 정지 규칙이 "보고도 안 선" 사례는 없다. 2.5 m 이상이면 Nav2 가 먼저 비켜 지나갔다(옆 1.06 m). 필터 · TF · 구독은 정상 | #240 [5855327779](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5855327779) |
 | 원인 | 정지 규칙이 보는 로컬 코스트맵이 **2 Hz** 로 발행된다. 약 1 m/s 에서 1.5 m 안쪽에 갑자기 들어온 것은 검출 지연(0.67 s 초과) 때문에 규칙이 볼 때 이미 닿아 있다. 이 판단은 랩 1-b 한 건에 기댄다(원문) | 같은 댓글 |
-| 결정 | (b) 정지 규칙이 `/scan` 을 직접 본다 + (a) 코스트맵 5 Hz 보조. 담당 아스트라6 | #772 [5855332314](https://github.com/jaebeom/ROKEY_P3_A3/issues/772#issuecomment-5855332314) |
+| 결정 | (b) 정지 규칙이 `/scan` 을 직접 본다 + (a) 코스트맵 5 Hz 보조 | #772 [5855332314](https://github.com/jaebeom/ROKEY_P3_A3/issues/772#issuecomment-5855332314) |
 | 진단 코드 | #752(진단만, "수정 대기") · #774 | PR |
 | 판정 단계 | 코드 작성 전(수정 커밋 없음). v1.0.0 은 이 상태로 나갔다. 수정은 v1.0.1 로 미뤘다 | v1.0.0 기록 "알려진 미해결" |
