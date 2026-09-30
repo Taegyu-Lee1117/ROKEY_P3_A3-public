@@ -86,8 +86,23 @@ git diff --name-only origin/main...HEAD | python3 tools/ci_changed_paths.py
 
 ## 시연 한 명령 (`demo_v2.sh`)
 
-v2 시연(Isaac v2 스테이지 → 팔 노드 v2 → 어댑터 스택 → 관제 웹)을 tmux 세션 이름으로 띄우고 내린다(9/21 시연용).
-명령은 실습7·8 의 마클2 절차(stage·arm·stack·web 네 줄)를 그대로 옮긴 것이다. `tools/demo_v2.sh cmds` 로 칠 명령을 먼저 볼 수 있다.
+v2 시연(Isaac v2 스테이지 → 팔 노드 v2 → 어댑터 스택 → 관제 웹)을 tmux 세션 이름으로 띄우고 내린다.
+9/21 시연용으로 만들었다. 지금은 병원 acceptance 회차와 발표 촬영도 이 명령으로 띄운다.
+명령은 실습7·8 의 master02 절차(stage·arm·stack·web 네 줄)를 옮긴 것이다. `tools/demo_v2.sh cmds` 로 칠 명령을 먼저 볼 수 있다.
+
+`v1.1.0`(`f316197`) 기준 주요 환경 변수다. 전체 목록은 스크립트 머리 주석과 `tools/demo_v2.sh env` 다.
+
+| 변수 | 기본 | 뜻 |
+| --- | --- | --- |
+| `P3_WORLD` | `demo` | `demo`(조제실), `emptyworld`(빈월드 한 바퀴), `hospital`(병원 전 구간, 주행 Nav2) |
+| `P3_ROLES`·`P3_PEER` | 월드의 전부 · 없음 | 두 PC 모드. 스테이지 PC 는 `stage`, 나머지 PC 는 `arm nav stack web`. 절차는 [병원 데모 10절](../docs/runbooks/hospital-demo.md) |
+| `P3_V2_RAIL_SELECT` | `preferred_first` | M0609 보충 레일 후보 순서. #391 에서 opt-in 으로 들어왔고 #797(`v1.1.0`)에서 기본이 됐다. `first_feasible` 은 되돌리기 |
+| `P3_V2_GUARDED_MODULE_PATH` | `false` | 새 모듈 경로. 아래 "새 모듈 경로 검증" |
+| `P3_CAMERA_POUCHES`·`P3_CAMERA_TAGS` | 병원 `1`, 그 밖 `0` | 봉투·인식표를 손 카메라 QR 로 읽는다 |
+| `P3_CONTAINER_QR` | 병원 `1`, 그 밖 `0` | 보충 전 약통 QR 확인 |
+| `P3_WEB_HOST`·`P3_WEB_PORT` | `127.0.0.1` · `8000` | 웹 bind. 웹 인자는 [`web/api.md` §10.3](../web/api.md) |
+
+병원 카메라 기본값을 드러내 적은 기록은 [`config/hospital-camera-delivery.sh`](../config/hospital-camera-delivery.sh) 다([config README](../config/README.md)).
 팔 명령은 `v2_guarded_module_path:=false`를 명시해 노드의 기본값이 바뀌어도 기존 시연 경로를 유지한다.
 
 ```bash
@@ -105,17 +120,17 @@ tools/demo_v2.sh down      # browser·cap·web·stack·arm 에 C-c → 다 내�
   `env`와 팔 기동 명령 로그에 선택값이 남는다. `P3_ARM_CMD`가 있으면 그 전체 명령의 설정이 우선한다.
   guarded 경로의 Isaac L3·완주 검증은 미실행이며, 기존 시연 기록을 새 경로의 증거로 사용하지 않는다.
 - **준비 줄을 시한 안에 못 보면** 거기서 멈추고 로그 끝을 보여 준다(exit 4). 이미 띄운 것은 `down` 으로 내린다.
-- **시계 동기화**: 기동 전 확인에서 `timedatectl show -p NTPSynchronized --value`(읽기만)가 yes 가 아니면 멈추지 않고 경고만 한다. 웹 백엔드가 신선도를 벽시계로 재서(계약 4절과 다름, 백엔드 #219, 9/21 뒤 수정) 시계가 보정될 때 한 번 틀어질 수 있다. 동기화 뒤 web 만 다시 띄운다. `status` 에도 한 줄 나온다.
+- **시계 동기화**: 기동 전 확인에서 `timedatectl show -p NTPSynchronized --value`(읽기만)가 yes 가 아니면 멈추지 않고 경고만 한다. 웹 백엔드가 신선도를 벽시계로 재서(계약 4절과 다름, 백엔드 #219, `v1.1.0` 에서도 그대로) 시계가 보정될 때 한 번 틀어질 수 있다. 동기화 뒤 web 만 다시 띄운다. `status` 에도 한 줄 나온다.
 - **안 내려가면 보고만 한다.** `P3_DOWN_TIMEOUT_S`(30 s) 안에 `exit=` 가 없으면 그 세션을 그대로 두고 stage 는 내리지 않는다(exit 1). kill·pkill·sudo 는 쓰지 않는다.
 - 로그: `P3_LOG_DIR`(기본 `$HOME/p3_demo_logs`)의 `<기동시각>-stage.log`·`-kit.log`·`-arm.log`·`-stack.log`·`-web.log`. 각 로그 끝에 `exit=N` 이 남는다.
-- **지금 도는 것이 고친 그것인가**(작전 공통 규칙 9/18): `up` 이 첫 줄에 저장소 sha·커밋 시각·커밋 안 한 변경 수·install(`setup.bash`) 시각을 찍고 `<기동시각>-tree.txt` 에 남긴다.
+- **지금 도는 것이 고친 그것인가**(9/18 공통 규칙): `up` 이 첫 줄에 저장소 sha·커밋 시각·커밋 안 한 변경 수·install(`setup.bash`) 시각을 찍고 `<기동시각>-tree.txt` 에 남긴다.
   install 이 커밋보다 오래됐으면 경고를 붙인다. `status` 는 띄울 때와 지금의 값, 세션마다 기동 시각을 같이 보여 준다. 브라우저 프로필은 기동마다 새로 만들어 지난 프론트 캐시를 쓰지 않는다.
 - **화면 반반**(재범 9/18: 왼쪽 Isaac, 오른쪽 웹): `P3_SCREEN_SIZE`(기본 `2048 1152`)로 Isaac 에 `--window-half left --screen-size W H` 를 넘기고(스테이지가 이 인자를 알 때만. Simu `feat/sim-view-aspect`), 브라우저를 W/2 x H 로 연다(`firefox --new-instance --profile <로그 디렉토리>/browser-profile -width -height`).
   창 위치는 스크립트가 못 정한다(master02 에 wmctrl·xdotool 없음). 창 관리자가 무시하면 Isaac 창은 **Super+←**, 웹 창은 **Super+→**.
 - 웹 주소에는 프론트 시연 모드 쿼리 `?demo=1`(#217)이 기본으로 붙는다(`P3_WEB_QUERY`). 일반 화면은 `P3_WEB_QUERY=` 로 빈 값을 준다. 폭을 자동으로 바꾸지는 않는다(창 크기는 위 `P3_SCREEN_SIZE`).
 - 캡처: `P3_CAPTURE_EVERY=5` 면 5 s 마다 화면을 저장한다(`<기동시각>-shots/`). 있는 도구만 쓴다(gst-launch-1.0 ximagesrc → png, 없으면 xwd, 둘 다 없으면 끔). `P3_CAPTURE_WINDOW` 로 창 이름을 주면 xwininfo 가 있을 때 그 창만.
 - 경로·도메인·자산·재고 파일은 전부 환경 변수다(`tools/demo_v2.sh env` 로 본다, 목록은 스크립트 머리 주석).
-- 검증: GPU 없는 docker(`p3-verify/jazzy-tmux:local`)에서 스테이지·팔을 가짜로 바꿔(`P3_STAGE_CMD`·`P3_ARM_CMD`) up/status/down 과 멈춤 셋을 봤다. 실물(master02)은 마클2 실습9.
+- 검증: GPU 없는 docker(`p3-verify/jazzy-tmux:local`)에서 스테이지·팔을 가짜로 바꿔(`P3_STAGE_CMD`·`P3_ARM_CMD`) up/status/down 과 멈춤 셋을 봤다. 실물(master02)은 실습9.
 
 ## 병원 주문 10건 (`hospital_orders.py`)
 
@@ -128,7 +143,7 @@ python3 tools/hospital_orders.py --web http://127.0.0.1:8000 --out $HOME/p3_demo
 
 ## 기동 직후 점검 (`boot_check.py`)
 
-주문을 넣기 **전에** 화면·시계·녹화를 본다(마클1 제안, 작전 카드 9/24). 하나라도 걸리면 끝난 값 5 이고, 그때는 주문을 넣지 않는다.
+주문을 넣기 **전에** 화면·시계·녹화를 본다(9/24 도입). 하나라도 걸리면 끝난 값 5 이고, 그때는 주문을 넣지 않는다.
 걸리면 마지막 줄이 `[boot_check] FAIL <점검> — 회차 중단` 이다. 막대 두 줄 사이다. stderr 에도 나온다.
 결과 한 줄은 stage 로그 옆 `SUMMARY.txt` 에 덧붙인다. `--summary` 로 바꿀 수 있다.
 
@@ -169,18 +184,18 @@ python3 tools/demo_window_layout.py --check-only   # 옮기지 않고 지금 자
   그 뒤 창 좌표가 연속 두 번 같게 읽힐 때까지 최대 2 s 기다린다. 요청을 안 받는 창 관리자면 옛 방식(`XMoveResizeWindow`)으로 한 번 더 해 본다.
   관리 중인 창에 직접 이동을 걸면 mutter 가 무시하거나 되돌린다(9/20 master01: 요청이 통째로 무시됐다).
 - 설치가 필요 없다. python3 표준 라이브러리 `ctypes` 로 `libX11` 을 부른다(master01·master02 에 wmctrl·xdotool 이 없다).
-  실습9 에서 마클2 가 같은 방법으로 firefox 를 옮겼다. `gi` 의 Wnck 로도 되지만(9/20 새벽 master01 관측 세션) 여기서는 쓰지 않는다.
+  실습9 에서 master02 의 firefox 를 같은 방법으로 옮겼다. `gi` 의 Wnck 로도 되지만(9/20 새벽 master01) 여기서는 쓰지 않는다.
 - **우리 두 창만** 옮기고 올린다. 다른 창은 최소화하지 않는다(남의 창이다).
 - 자리는 `_NET_WORKAREA`(위 막대를 뺀 영역)를 그대로 반으로 나눈 값이다. 그 속성이 없으면 `--screen W H`, 그것도 없으면 화면 크기를 쓴다.
   `--screen` 에 기본값은 없다(호스트마다 다르다: master01 1920x1080, master02 2048x1152). 준 값이 그대로 쓰인다.
-- 창 관리자가 요청과 다르게 놓을 수 있다(마클2 9/18 master02: 요청 y 0 → 실제 +9). 고치지 않고 배치 뒤 **실제 좌표를 다시 읽어** 한 줄로 찍는다.
-  9/20 새벽 master01(1920x1080)에서 관측 세션이 **손으로** 놓은 값은 Isaac 66,32 894x1048 / firefox 1026,32 894x1048 이었다. 규칙이 아니라 그때 값이다.
+- 창 관리자가 요청과 다르게 놓을 수 있다(9/18 master02: 요청 y 0 → 실제 +9). 고치지 않고 배치 뒤 **실제 좌표를 다시 읽어** 한 줄로 찍는다.
+  9/20 새벽 master01(1920x1080)에서 **손으로** 놓은 값은 Isaac 66,32 894x1048 / firefox 1026,32 894x1048 이었다. 규칙이 아니라 그때 값이다.
 - 창은 제목(`_NET_WM_NAME`·`WM_NAME`)과 `WM_CLASS` 로 고른다. 기본 식은 master02 실측이다. Isaac 은 `isaac sim python` 이다. 호스트 이름 `IsaacSim14` 의 터미널을 잡지 않는다. 9/24 다. 웹은 `navigator|p3 관제` 다. firefox 대화상자 `Firefox` 와 가른다. master02 의 Chrome --app 창(제목 `P3 관제 · 개발자`)도 잡는다. 9/24 다. 다르면 `--isaac`·`--web` 으로 준다. `boot_check.py` 도 `--isaac` 을 그대로 넘긴다. `--web` 도 그대로 넘긴다.
 - 옮긴 뒤(또는 `--check-only` 면 지금 자리로) 배치가 됐는지 본다. 창 중심이 맡은 반쪽 안에 있고, 위치가 ±80 px·크기가 ±120 px 안이어야 한다.
   아니면 `배치 실패: … 요청 … → 실제 …(이유)` 를 찍고 **종료 코드 4** 로 끝난다. 9/20 master01 에서는 요청이 통째로 무시됐는데도 0 으로 끝났다(#339 뒤 관측, x 가 877 px 어긋남).
   허용값은 관측된 창 관리자 밀림(y +9·+37, 크기 ±33 안팎)을 통과시키고 "안 움직임" 을 걸리게 잡은 것이다.
 - 창을 못 찾거나 `libX11`·`DISPLAY` 가 없으면 아무것도 옮기지 않고 이유와 손으로 하는 법(Isaac 창에 Super+←, 웹 창에 Super+→)을 찍고 종료 코드 3 으로 끝난다.
-- 종료 코드가 3 이든 4 든 시연 절차는 같다: 손으로 붙이거나(Super+←/→) 관측 세션의 Wnck 방식으로 옮기고, `--check-only` 로 확인한다.
+- 종료 코드가 3 이든 4 든 시연 절차는 같다: 손으로 붙이거나(Super+←/→) Wnck 방식으로 옮기고, `--check-only` 로 확인한다.
 
 ## run 디렉토리 집계
 
@@ -194,7 +209,8 @@ python3 tools/aggregate_runs.py --run /path/to/runs/<run-id> \
   --protocol experiments/protocols/pharmacy-lap-pilot-v1.json [--trip-limit-s 600] [--json]
 ```
 
-- 계산 규칙은 `pharmacy-lap-pilot-v1` 의 정의만 구현한다.
+- 계산 규칙은 `pharmacy-lap-pilot-v1` 과 `hospital-full-acceptance-v1`·`v2`·`v4` 의 정의를 구현한다(`SUPPORTED_PROTOCOLS`).
+  - 병원 protocol 은 attempt 폴더를 `hospital_full_metrics.py` 로 읽는다(`--attempt N`). 두 PC 회차는 `--run` 을 두 번 준다.
   - 다른 protocol ID 나 규칙이 없는 지표 이름을 받으면 오류로 끝난다.
   - 지표 이름과 단위는 protocol 파일에서 읽고, protocol 에 없는 지표는 내지 않는다.
 - 지표 일곱(`pharmacy-lap-pilot-v1`). 시간은 모두 `events.jsonl` 의 sim time `stamp` 차이다. 한 구간의 끝이 없으면 null(누락)이다.
@@ -226,9 +242,9 @@ python3 tools/aggregate_runs.py --run /path/to/runs/<run-id> \
 
 ### 실제 run 으로 돌린 기록
 
-9/17 에 `master02` 관측 세션(마클2)이 `main` `fd13a46`·`c3ca8fa` 로 스텁 루프를 돌리고, 그 run 디렉토리(epoch 2-11)에 이 집계기를 돌렸다.
+9/17 에 `master02` 에서 `main` `fd13a46`·`c3ca8fa` 로 스텁 루프를 돌리고, 그 run 디렉토리(epoch 2-11)에 이 집계기를 돌렸다.
 스텁 조합이라 시간 값은 스텁이 정한 대기 시간이다. 성능 수치로 쓰지 않는다. evidence run 으로도 올리지 않았다.
-기록 세션은 그 출력을 직접 보지 않았다. 아래는 세 경우의 출력 모양을 위 규칙과 코드로 정리한 것이다.
+이 절을 쓸 때 그 출력 원문은 보지 않았다. 아래는 세 경우의 출력 모양을 위 규칙과 코드로 정리한 것이다.
 
 | 경우 | 출력 |
 | --- | --- |
@@ -240,3 +256,19 @@ python3 tools/aggregate_runs.py --run /path/to/runs/<run-id> \
   - `late` 행도 다른 행과 똑같이 `request_id` 로 트립에 붙는다. 이전 epoch 요청의 늦은 상태는 새 run 에 있어도 그 run 의 트립 `request_id` 와 달라 지표에 들어가지 않는다.
   - `closed_by_reset_epoch` 는 출력에 나오지 않는다. 리셋으로 닫힌 run 인지는 `meta.json` 을 직접 본다.
   - `cabinet.jsonl` 의 `pre_reset`·`used` 표시도 읽지 않는다(`pharmacy-lap-pilot-v1` 지표에 보관함 관측이 없다).
+
+## 그 밖의 도구
+
+위 절에 없는 파일이다. 한 줄 설명은 각 파일 머리 docstring 에서 옮겼다.
+
+| 파일 | 하는 일 |
+| --- | --- |
+| `hospital_full_metrics.py` | `hospital-full-acceptance-v1`·`v2`·`v4` 의 attempt 폴더(로그·`event_run/`·`boot_check.txt`·녹화 QA 등)에서 지표를 센다. `aggregate_runs.py` 가 부른다 |
+| `judge_run.py` + `judge_criteria.example.yaml` | 회차 로그와 run 기록을 읽기만 하고 보충·낙하·거부 등을 센다. 센 값 옆에 근거 원문 한 줄을 낸다. 판정선은 `--criteria` 파일에 있다 |
+| `round_summary.py` | 한 회전의 run 기록 여럿에서 `attempt_success` 성공률과 `failure_class`(robot·infra·operator)별 건수를 낸다. `--pass-ratio`(기본 0.9)는 표시용이다. 판정선은 protocol `purpose` 다 |
+| `hw_watch.py` | GPU 온도(87 도)·스로틀·load 기준선 2 배·전력 급락을 감시하고 문제일 때만 한 줄 낸다. 잔류 프로세스 판정은 `boot_check.py` 의 것을 그대로 쓴다 |
+| `ci_test_counts.py` | `colcon test` 뒤 패키지별 실행된 시험 수를 찍는다. 시험 파일이 있는데 실행 0 개면 실패한다. skip·xfail 수는 `ALLOWED` 표와 같아야 한다(`ci.yml` 이 부른다) |
+| `check_dispenser_asset.py` | 조제기 USD 자산의 hash·크기·구조·입구 기준점을 metadata 와 대조한다. `pxr`(usd-core)이 필요하다 |
+| `git-hooks/pre-push` | 머지된 PR 의 브랜치에 커밋을 더 올리는 push 를 막는다. 설치는 클론마다 `git config core.hooksPath tools/git-hooks` 다 |
+
+각 도구의 시험은 [`tests/`](../tests/README.md) 에 있다.

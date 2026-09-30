@@ -27,6 +27,7 @@ JSON Schema 2020-12로 정의한다. [검사기](../tools/evidence.py)는 이 �
 | 표본 수 | `sample_count + missing_count > 0`; 두 값의 정의는 protocol의 denominator를 따름 |
 | Seed | protocol의 사전 seed 목록에 포함, `repetition_index`는 1부터 지정 반복 수까지 |
 | 정정 | 새 run의 `supersedes`는 실제 존재하는 더 이른 run ID; 원본 삭제·변경 불가 |
+| 실패 분류 | protocol의 `requires_failure_classification`이 참이면(`hospital-full-acceptance-v3`·`v4`) `failed` run에 `failure_class`(`robot`·`infra`·`operator`)와 `failure_cause` 필수, `failure_evidence`·`retry_run_id`는 선택; `failed`가 아닌 run에는 네 필드를 둘 수 없음 |
 
 `environment.versions`에는 배포판 이름만으로 모호한 패키지는 패키지 버전 또는 이미지 식별자까지
 기록한다. 여러 파일로 구성된 config/scene/model/dataset은 정렬된 파일 목록과 개별 SHA-256을 담은

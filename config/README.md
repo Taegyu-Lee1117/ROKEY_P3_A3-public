@@ -5,6 +5,8 @@
 같은 값의 기준 파일을 루트와 패키지에 중복하지 않는다.
 
 [카메라 배송 프로필](hospital-camera-delivery.sh)은 9/29 master02 성공 회차의 현장값이다.
+`v1.1.0`(#797, `2c08bef`)부터 `tools/demo_v2.sh` 의 병원 카메라 기본값이 이 프로필과 같다. 그래서 이 파일은 값을 드러내 적어 둔 기록이다.
+파일 머리 주석의 "v1.0.1" 은 태그가 아니다. 이 기본값이 들어간 릴리스는 `v1.1.0` 이다.
 적용과 한계는 [병원 런북 7절](../docs/runbooks/hospital-full.md#7-929-카메라-배송-성공-설정)에 있다.
 다른 배포의 검증된 실행 profile은 아직 없다. [호스트 목록](../docs/setup/host-inventory.md) 확인과
 pilot 후 확정한다. 개별 IP/interface/절대 경로·계정은 config/local/에 두고 커밋하지 않는다.
