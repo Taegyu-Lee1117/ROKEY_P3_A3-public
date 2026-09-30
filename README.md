@@ -18,6 +18,71 @@ AMR 은 Nav2 로 병상까지 간다.
 
 발표·튜터 평가 자료는 [발표 자료](docs/presentation/README.md)에 있다.
 
+## 제출 요약
+
+### 1. 시스템 설계와 흐름
+
+시스템 구성은 위 그림과 [시스템 그림](docs/architecture/system-overview.md)에 있다.
+주문 한 건이 흐르는 순서는 아래와 같다.
+
+```mermaid
+flowchart TD
+    A[관제 웹에서 간호사가 약 요청] --> B[오케스트레이터가 요청 수락]
+    B --> C{조제기 재고 있음?}
+    C -- 없음 --> D[M0609 가 레일로 선반 약통을 집어 조제기에 보충<br/>약통 QR 로 장착 확인]
+    D --> E
+    C -- 있음 --> E[조제기가 약 봉투 배출]
+    E --> F[컨베이어로 창구 A1 까지 이동]
+    F --> G[AMR 손 카메라가 봉투 QR 을 읽고 주문과 대조]
+    G --> H[AMR 의 UR5 가 봉투를 집어 트레이에 싣기]
+    H --> I[Nav2 로 병상까지 주행]
+    I --> J[환자 인식표 QR 확인]
+    J --> K[협탁 보관함에 봉투 놓기]
+    K --> L[시뮬 평가기가 보관함에서 배송 확인]
+    L --> M[도크로 복귀, 다음 요청]
+```
+
+긴급 요청은 대기 중인 일반 요청보다 먼저 나간다. 진행 중인 배송은 끊지 않는다([배송 계약 v1](docs/architecture/delivery-contract-v1.md) 2.5절).
+
+### 2. 운영체제 환경
+
+| 항목 | 값 |
+| --- | --- |
+| OS | Ubuntu 24.04.4 LTS, 커널 6.14 |
+| ROS | ROS 2 Jazzy(`/opt/ros/jazzy`), RMW `rmw_fastrtps_cpp` |
+| 시뮬레이터 | Isaac Sim 5.1.0(Python 3.11) |
+| GPU 드라이버 | NVIDIA 580.173.02 |
+| 빌드 | `colcon`, Python 3.12(ROS 쪽) |
+| 웹 | Python venv(`web/backend`), FastAPI·uvicorn |
+
+### 3. 사용한 장비
+
+| 장비 | 사양 | 역할 |
+| --- | --- | --- |
+| master01(`IsaacSim14`) | 24 코어, 62 GB RAM, RTX 5080 Laptop 16 GB(80 W) | 시뮬 실행. 두 PC 분리 때는 Isaac(stage) |
+| master02(`IsaacSim07`) | 24 코어, 62 GB RAM, NVMe 937 GB, RTX 5080 Laptop 16 GB(80 W) | 시뮬 실행. 두 PC 분리 때는 팔·주행·스택·웹 |
+| 개발 PC 4대(dev01–dev04) | 개인 노트북 | 코드 작성·시험 |
+| 유선망 | 2.5G 스위치, `10.10.0.x` 고정 IP | 두 PC 사이 ROS 2 통신 |
+| Tailscale | `100.x` 주소 | 원격 접속, 폰에서 관제 웹 |
+
+자세한 사양은 [장비 목록](docs/setup/host-inventory.md)에 있다.
+
+### 4. 의존성
+
+- Python 패키지: 저장소 루트의 [`requirements.txt`](requirements.txt). `pip install -r requirements.txt`.
+- ROS 패키지: `rosdep install --from-paths src --ignore-src -y`(각 `package.xml` 기준).
+- 웹 백엔드만: [`web/backend/requirements.txt`](web/backend/requirements.txt).
+- Isaac Sim 5.1 과 로봇 자산(합본 AMR `ridgeback_ur5.usd`, M0609)은 저장소에 없다. 받는 곳은 [병원 전 구간 런카드](docs/runbooks/hospital-full.md) 0절에 있다.
+
+### 5. 사용 설명
+
+1. 빌드: `source /opt/ros/jazzy/setup.bash && colcon build && source install/setup.bash`
+2. 한 PC 기동: 아래 [병원 데모 실행](#병원-데모-실행) 4번의 `export` 뒤 `tools/demo_v2.sh up`. stage → arm → nav → stack → web 순서로 뜬다.
+3. 두 PC 기동: master01 에서 `P3_ROLES=stage P3_PEER=10.10.0.2 tools/demo_v2.sh up` 을 먼저 한다. 준비 완료 뒤 master02 에서 `P3_ROLES="arm nav stack web" P3_PEER=10.10.0.1 tools/demo_v2.sh up`([병원 월드 데모](docs/runbooks/hospital-demo.md) 10절).
+4. 주문: 관제 웹(`http://127.0.0.1:8000/nurse.html`)에서 요청하거나 `python3 tools/hospital_orders.py --out <폴더>`.
+5. 종료: `tools/demo_v2.sh down`.
+6. Isaac 없이 확인: 아래 [Isaac 없이 스텁 한 바퀴](#isaac-없이-스텁-한-바퀴).
+
 ## 무엇이 되나
 
 근거 링크가 있는 수치만 적는다.
@@ -35,7 +100,7 @@ AMR 은 Nav2 로 병상까지 간다.
 
 ## 지금 상태 (2026-09-30)
 
-최신 릴리스는 [`v1.1.2`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.1.2)이다.
+최신 릴리스는 [`v1.1.3`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.1.3)이다.
 병원 동작은 [`v1.1.0`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.1.0)(`f316197`, #797)과 같다. D455 몸체 재질만 다르다(#823).
 게시 시각과 커밋은 `gh release view v1.1.2` 로 본다.
 릴리스 목록은 `gh release list` 로 본다.
@@ -94,7 +159,7 @@ M0609 자기 충돌 gate 후보 [#805](https://github.com/jaebeom/ROKEY_P3_A3/pu
 
 순서만 적는다. 값과 주의는 런카드에 있다.
 
-1. 마스터에서는 릴리스 태그를 따로 받는다. `git worktree add ../release/v1.1.0 v1.1.0` 이다(릴리스 본문). 개발 clone 에 덮지 않는다. 만든 worktree 로 `cd ../release/v1.1.0` 한 뒤 빌드·실행한다.
+1. 마스터에서는 릴리스 태그를 따로 받는다. `git worktree add ../release/v1.1.3 v1.1.3` 이다. 개발 clone 에 덮지 않는다. 만든 worktree 로 `cd ../release/v1.1.3` 한 뒤 빌드·실행한다.
 2. 새 PC 면 런카드 0절을 한다. 빌드, 웹 백엔드 venv, 조제기 자산, 합본 AMR·M0609 자산, 화면·브라우저 순이다. 자산 파일은 저장소 트리에 없다.
 3. 런카드 1절로 조제실 입력(`base.usda`, `workcell.json`)을 만든다. 씬이나 조제기가 바뀌면 다시 만든다.
 4. 띄운다. 아래는 런카드 2절의 명령이다. `<...>` 는 그 PC 의 값이다.
