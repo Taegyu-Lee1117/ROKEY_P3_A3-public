@@ -2,7 +2,7 @@
 
 - 상태: proposed
 - 날짜: 2026-09-25
-- 결정자: 재범. 호스트 배치 결정 ⑤ [#576 5797408402](https://github.com/jaebeom/ROKEY_P3_A3/issues/576#issuecomment-5797408402)(시나리오 284행). ⑤ 확정은 9/24 14:2x 에 작전이 전달했다([촬영 샷리스트](../presentation/hospital-demo-shotlist.md) 51·55행). 그 확정의 댓글 URL 은 없다. PR #602 는 재범 요청(9/23)이다
+- 결정자: 재범. 호스트 배치 결정 ⑤ [#576 5797408402](https://github.com/jaebeom/ROKEY_P3_A3/issues/576#issuecomment-5797408402)(시나리오 284행). ⑤ 확정은 9/24 14:2x 에 전달됐다([촬영 샷리스트](../presentation/hospital-demo-shotlist.md) 51·55행). 그 확정의 댓글 URL 은 없다. PR #602 는 재범 요청(9/23)이다
 - 승인 PR: 없음(이 ADR 의 PR 에서 검토)
 - 관련 issue / RFC / evidence review: PR #602(bfeb4af), [계약 v1 1.1](../architecture/delivery-contract-v1.md#11-실제-배치-924), [시스템 그림](../architecture/system-overview.md), [병원 시연 런북 10절](../runbooks/hospital-demo.md), [리하 05](../reha/reha-05.md), [rtf 레버](../presentation/challenge-rtf-levers.md), [유선망 설정](../setup/ros2-wired-network.md)
 - 대체 관계: 계약 v1 0–1절의 계획 배치(Isaac = master1, YOLO·QR·오케스트레이터·GUI = master2, 노트북)를 대신한다. 계획은 9/18 부하 측정 뒤 `rokey_p3_bringup/config/hosts.yaml` 에 적기로 했다. 그 파일은 main 에 없다. 9/18 측정 기록도 찾지 못했다(미확인)

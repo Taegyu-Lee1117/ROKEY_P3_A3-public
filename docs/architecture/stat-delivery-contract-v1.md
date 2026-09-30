@@ -4,15 +4,17 @@ STAT 는 응급 물품 항공 배송 제안([계획서](../planning/p3-stat-impl
 custody 는 Pod 가 지금 어디에 있는지다. journal 은 물리 작업을 명령 전·후로 한 줄씩 남기는 원장 기록이다.
 
 - 상태: proposed
-- 담당 / 소비자 / 이슈: STAT S0 구현 세션(orchestration 레인의 신규 파일만) / 합성 입력 CLI·시험. 웹·ROS 소비자는 아직 없다 / #299
+- 시연 경로에 연결되지 않았다. `tools/demo_v2.sh`·`stub_loop.launch.py`·웹·`console_scripts`(`setup.py:24–29`) 어디에서도 `stat_*` 를 부르지 않는다. 실행 길은 `python3 -m rokey_p3_orchestrator.stat_cli` 하나다(`stat_cli.py:1–13`).
+- 기준: main `f316197`(v1.1.0)의 `stat_intake.py`·`stat_ledger.py`·`stat_dispatch.py`·`stat_stub.py`·`stat_cli.py` 와 대조했다(2026-09-30). STAT 코드는 9/20(`9a00242`) 뒤 바뀌지 않았다.
+- 담당 / 소비자 / 이슈: orchestration(신규 파일만) / 합성 입력 CLI·시험. 웹·ROS 소비자는 아직 없다 / #299
 - 버전 / 대체 계약: v1 / 없음. [배송 한 바퀴 v1](delivery-contract-v1.md)을 바꾸지 않는다
 - 요구사항 / 완료 조건: [STAT 계획서](../planning/p3-stat-implementation-plan.md) §19.1 의 1–5. 계획서는 proposed 이며 이 문서도 그렇다.
   완료 = 아래 "검증" 표의 시험이 ROS 없이(L1) 통과하고, 정상 한 바퀴와 crash 복구 하나를 CLI 로 재현할 수 있다.
 
 **이 문서가 정하는 것**: S0 의 객체 경계, 상태 축, 승인 대조, 멱등 접수, 물리 작업 journal 과 commit 조건, crash 경계별 복구,
 fence, 취소, 영속 저장. 이름은 순수 파이썬 모듈(`rokey_p3_orchestrator/stat_*.py`)의 상수다.
-**정하지 않는 것**: ROS 타입·토픽·QoS(계획서 §10 은 제안이다. `rokey_p3_interfaces` 추가는 v0.3.0 태그 뒤 통합·정비와 맞춘다),
-웹 표시, 본선 reset barrier 참여, 실제 장치, 합격선.
+**정하지 않는 것**: ROS 타입·토픽·QoS(계획서 §10 은 제안이다. `rokey_p3_interfaces` 추가는 v0.3.0 태그 뒤 맞춘다),
+웹 표시, 본선 reset barrier 참여, 실제 장치, 합격선. v1.1.0 에도 `rokey_p3_interfaces` 에 STAT 타입은 없다.
 
 S0 의 장치는 전부 stub 이다. 여기서 "관측"은 stub 세계가 낸 표본이며 센서 정확도가 아니다. L3 는 미실행이다.
 
@@ -28,7 +30,9 @@ S0 의 장치는 전부 stub 이다. 여기서 "관측"은 stub 세계가 낸 �
 | Pod | 원장(처음 한 번 seed) | 재고 1개. kit·품질·custody·예약·보류 | |
 
 관측은 사건만 만든다. 주문은 승인 레코드가 있어야만 생긴다. 무응답 시간이 지나도 승인으로 바뀌지 않는다.
-시험 제품 ID 는 `SIM-KIT-*` 다.
+시험 제품 ID 는 `SIM-KIT-*` 다(`stat_cli.py:29`).
+ID 형식은 incident `INC-0001`, 주문 `STAT-0001`, op `<order_id>/<kind>` 다(`stat_intake.py:94·194`, `stat_dispatch.py:186`).
+허용 승인자 역할은 합성 역할 `synthetic_charge_nurse` 하나다(`stat_intake.py:21`). 실제 의료진 권한 체계가 아니다.
 
 ## 2. 상태 축
 
@@ -51,7 +55,7 @@ S0 의 장치는 전부 stub 이다. 여기서 "관측"은 stub 세계가 낸 �
 ## 3. 승인 대조와 접수
 
 접수 요청: `request_id, incident_id, approval_id, approval_revision, subject_ref, kit_id, kit_revision, destination_id`.
-빈 문자열 필드가 있으면 `invalid_request`. 접수는 다음 순서로 보고 첫 실패를 거부 사유로 낸다.
+빈 문자열 필드나 64자를 넘는 필드가 있으면 `invalid_request` 다(`stat_intake.py:23·164–165`). 접수는 다음 순서로 보고 첫 실패를 거부 사유로 낸다.
 
 | 순서 | 조건 | 거부 사유 |
 | --- | --- | --- |
@@ -69,10 +73,12 @@ S0 의 장치는 전부 stub 이다. 여기서 "관측"은 stub 세계가 낸 �
 
 - 결과 `disposition`: `ACCEPTED · REPLAY · REJECTED`. `ACCEPTED` 는 원장에 기록됐다는 뜻이지 출고가 아니다.
 - 내용 해시는 `request_id` 를 뺀 요청 필드의 정렬된 JSON 의 SHA-256 이다.
-- 거부는 멱등 키를 묶지 않는다. 같은 요청을 고쳐 다시 보내면 다시 판단한다. 거부도 이벤트로 남긴다.
+- 거부는 멱등 키를 묶지 않는다. 같은 요청을 고쳐 다시 보내면 다시 판단한다.
+- 거부는 `STAT_ORDER_REJECTED` 이벤트로 남긴다(`stat_intake.py:170–171`). `invalid_request` 는 원장을 열기 전에 돌려주고, `ledger_unavailable` 은 트랜잭션이 되돌려진다. 그래서 이 둘은 이벤트가 남지 않는다(`stat_intake.py:164–165·173–174`).
 - 같은 사건을 여러 번 보내면 incident 의 관측 수만 늘고 주문은 생기지 않는다. 같은 source·boot·seq 표본은 한 번만 센다.
   같은 방·침상의 관측이 기존 incident 의 [처음 − 300 s, 마지막 + 300 s] 안이면 그 incident 로 묶는다.
 - 승인 레코드는 같은 approval_id 에 **새 revision** 으로만 다시 쓸 수 있다. 같은 revision 을 다시 쓰면 거부한다(철회 표시가 풀리지 않게).
+- S0 승인 레코드는 수량 1 이고 만료가 발급 뒤여야 한다. 아니면 기록하지 않는다(`ValueError`, `stat_intake.py:111–112`).
 
 ## 4. 물리 작업 journal
 
@@ -95,6 +101,7 @@ operation 상태: `INTENT → SENT → COMMITTED`, 또는 `FAILED`, `RECONCILE`.
 3. **COMMIT**: 장치 결과가 오면 관측을 새로 받는다. 관측이 fresh 이고 "후" 조건과 맞을 때만 custody·주문을 한 트랜잭션으로 바꾸고 이벤트를 같은 트랜잭션의 outbox 에 쓴다.
    장치 결과만으로는 commit 하지 않는다. 결과는 관측을 받을 계기일 뿐이다.
 4. 결과가 시한 안에 오지 않거나 응답이 사라지면 `RECONCILE` 로 간다. 재전송하지 않는다.
+   시한은 `result_timeout_s`(기본 5 s, monotonic)다(`stat_dispatch.py:33·228–229`).
 
 **fresh 관측**: 나이가 `obs_max_age_s`(기본 1.0 s) 이하다. INTENT 때와 같은 source boot 이면 seq 가 하한보다 커야 한다.
 장치가 재부팅되면(boot 변경) 나이만 본다. 같은 seq 반복·없는 관측·오래된 관측은 fresh 가 아니다.
@@ -112,17 +119,22 @@ stub 은 같은 호스트의 시계로 표본 시각을 찍는다. 호스트가 
 | fresh, 제3의 위치 | 무엇이든 | 관측된 위치를 custody 로 기록, 주문 `PAUSED_RECONCILE`(`pod_mismatch`) |
 | 없음·오래됨 | 무엇이든 | 계속 `PAUSED_RECONCILE`. Pod 를 움직이는 op 면 custody `UNKNOWN` |
 
+재전송 횟수를 세는 칸은 없다. 대조할 때마다 "전" 관측과 `UNKNOWN_OPERATION` 이 겹치면 같은 op id 로 다시 보낸다(`stat_dispatch.py:256–257`). 장치가 op id 로 멱등하므로 적용은 한 번이다(`stat_stub.py:118–123`).
 `PAUSED_RECONCILE` 은 매 tick 다시 대조한다. 새 Pod 출고·대체 주문을 자동으로 만들지 않는다.
 `DISPENSE` 가 확정되지 않으면 픽업 스테이지도 관측해 예약하지 않은 Pod 가 있으면 그 Pod 의 위치를 기록하고 `RECONCILE` 보류를 건다(잘못된 Pod).
 
 **목적지 확인**: 예약할 때(출고 전) 목적지 스테이션 관측이 fresh 이고 태그가 맞고 수납칸이 비어 있어야 한다(계획서 §12.2).
 아니면 `destination_not_ready` 로 기다리고 출고하지 않는다.
 
+**예약**: 기체가 1대라 진행 중인 주문이 있으면 예약하지 않고 기다린다(`stat_dispatch.py:135–136`).
+맞는 Pod(같은 kit·revision, `QUALIFIED`, `SOURCE`, 예약·보류 없음)가 없으면 주문은 `FAILED`(`no_qualified_pod`)다(139–143).
+
 **인계 전 확인**(`RELEASE` INTENT 전): 같은 조건에 더해 기체가 그 스테이션에 도킹해 있어야 한다. 아니면 해제하지 않고 기다린다.
 기체가 다른 스테이션에 있으면 `FLY` commit 에서 `destination_mismatch` 로 주문 `FAILED`, Pod 는 `DRONE` 에 `RECOVERY_REQUIRED` 로 남고 해제 명령은 0 건이다.
 
-**단계별 승인 재확인**: `DISPENSE` 전에 만료·철회, `FLY`·`RELEASE` 전에 철회를 본다. 출고 전 만료는 `EXPIRED`,
-철회는 `CANCELLED` 다. 비행 뒤 철회는 해제를 막고 Pod 를 실은 채 복귀한다.
+**단계별 승인 재확인**: `DISPENSE`·`LOAD`·`FLY`·`RELEASE` 전마다 승인을 다시 본다(`stat_dispatch.py:111–117·123–132`).
+만료는 `DISPENSE` 전에만 본다. 출고 전 만료는 `EXPIRED` 다. 철회는 어느 단계 전이든 `CANCELLED` 다.
+그 밖의 승인 문제(권한·발급 전 등)는 `FAILED` 다. 비행 뒤 철회는 해제를 막고 Pod 를 실은 채 복귀한다.
 
 ## 5. crash 경계와 재시작
 
@@ -156,6 +168,7 @@ fence 는 낡은 명령과 결과를 막는 칸막이다. 더 큰 generation 이
 | Pod 가 `SOURCE` 밖 | `CANCELLED`, Pod 는 관측된 custody 그대로 `RECOVERY_REQUIRED` 보류. 원장만 되돌리지 않는다 |
 | 기체가 도크 밖 | 해제 없이 `RETURN` 으로 복귀 |
 | `DELIVERED` 뒤 | 거부(`already_delivered`). 회수는 새 승인 작업이다 |
+| 다른 종료 상태(`FAILED`·`CANCELLED`·`EXPIRED`) 뒤 | 거부(`already_done`). 모르는 주문이면 `order_unknown` 이다(`stat_dispatch.py:75–86`) |
 
 `RECOVERY_REQUIRED` Pod 는 예약 대상이 아니다. S0 에서 회수 작업은 사람 절차이며 자동 명령이 없다.
 
@@ -188,6 +201,8 @@ fence 는 낡은 명령과 결과를 막는 칸막이다. 더 큰 generation 이
 
 T08·T13·T15–T17·T19–T31·T33–T35·T37–T44 는 S0 에서 미구현이다. "L1 부분"은 ROS 통신·물리 없이 논리만 본 것이다.
 계획서가 L2 로 적은 T09–T12 도 여기서는 ROS 없이(L1) 본 것이다. ROS L2 와 L3 는 미실행이다.
+v1.1.0(`f316197`)에서 `test_stat_intake.py`·`test_stat_dispatch.py`·`test_stat_cli.py` 를 ROS 없이 돌려 63건 통과했다(로컬 macOS, Python 3.11, 2026-09-30).
+CLI 손 재현([런북](../runbooks/stat-s0-stub.md))은 이번에 미실행이다.
 
 ## 10. 변경·롤백
 
