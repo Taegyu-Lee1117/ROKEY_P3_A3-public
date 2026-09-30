@@ -1801,7 +1801,7 @@ python -m app.main --mock --mock-fault stale:m0609_at_home,refill_fail
 | **"보충" 단계**(§1.7) 실측 | 스텁 보충이 0.4 s 이고 기동 때 끝나, 트립이 보충을 기다리는 순간이 안 생겼다. 단위 시험으로만 검증 |
 | **AMR 자세를 실제 TF 로** | 스텁은 TF 를 안 낸다(§10.7). 가짜 TF 로만 봤다. Isaac 병원 회차에서 본 기록은 이 문서에 없다(미확인) |
 | 여러 AMR | 주문을 받는 AMR 은 `amr_1` 하나다. 여벌 AMR·더미는 `/isaac/fleet/poses` 로 자세만 보인다(§1.6, #754·#770·#775). 여러 AMR 배송은 없다 |
-| **신선도를 steady clock 으로 재기** | 계약 4절·`status_monitor` 는 `time.monotonic()` 인데 이 서버는 시스템 UTC 벽시계를 쓴다(§1.1). 서버 시계가 뛰면 나이·`stale` 이 한 번 틀어진다. 고치려면 `WorldState` 가 항목마다 monotonic 을 같이 들고 `_age` 가 그것으로 재야 한다. **`v1.1.0` 에서도 고치지 않았다**(`state.py` `_age` 는 벽시계 차이다). 운영으로 막는다 — 시계 동기화 뒤에 띄우고, 뛰면 웹만 재기동(`web/README` §1.5) |
+| **신선도를 steady clock 으로 재기** | 계약 4절·`status_monitor` 는 `time.monotonic()` 인데 이 서버는 시스템 UTC 벽시계를 쓴다(§1.1). 서버 시계가 뛰면 나이·`stale` 이 한 번 틀어진다. 고치려면 `WorldState` 가 항목마다 monotonic 을 같이 들고 `_age` 가 그것으로 재야 한다. **`v1.1.0` 에서도 고치지 않았다**(`state.py` `_age` 는 벽시계 차이다). 운영으로 막는다. 시계 동기화 뒤에 띄운다. 시계가 뛰면 웹만 재기동한다(`web/README` §1.5) |
 
 ### 12.3 mock 이 만들지 못하는 조건
 

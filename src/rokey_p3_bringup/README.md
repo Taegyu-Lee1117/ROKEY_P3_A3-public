@@ -431,7 +431,7 @@ colcon test --packages-select rokey_p3_bringup
 
 - `test_container_check_loop.py`(L2) — 실물 orchestrator(`pharmacy_db` 켬)가 `Refill` 결과를 기다리는 중에도 `/orchestrator/check_container` 에 2 s 안에 답한다. 만료 약통은 `expired`, 허용 약통은 `ok` 다.
 - `test_conveyor_contract_vectors.py`(L1) — [컨베이어↔팔 계약 벡터](../rokey_p3_interfaces/contract_vectors/conveyor_arm/v1/README.md)의 형식과 기준 판정기(`conveyor_contract.py`)의 기대값.
-- `test_m0609_defaults.py`(L2) — 실제 ROS 파라미터로 띄운 `m0609_arm` 이 `v2_guarded_module_path` 기본값을 조건대로 고르고, 명시한 값은 그대로 둔다.
+- `test_m0609_defaults.py`(L2) — 실제 ROS 파라미터로 띄운 `m0609_arm` 이 `v2_guarded_module_path` 기본값을 조건대로 고른다. 명시한 값은 그대로 둔다.
 - `test_stub_sim_cabinet.py`(L2) — `/evaluator/cabinet` 작성자가 하나다. `publish_cabinet:=false` 면 `stub_sim` 이 내지 않는다.
 - `test_stub_station_scan.py`(L2) — 병동 묶음(mode 3)의 스테이션 인증과 스캔 실패 뒤 스텁 팔의 홈 복귀(#576).
 

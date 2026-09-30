@@ -74,7 +74,7 @@
 목차와 결정 상태는 [adr/README](adr/README.md)에 있다.
 0001–0006 이 있다. 2026-09-30 파일 기준으로 모두 `proposed` 다.
 `0007-hospital-camera-qr-dock-at-load.md` 는 #804 로 들어온다. 상태는 `proposed` 다.
-0007 은 병원 카메라 QR 집기·인증, 도크 = 적재 자리, M0609 레일 후보 `preferred_first` 를 다룬다.
+0007 은 병원 카메라 QR 집기·인증을 다룬다. 도크 = 적재 자리도 다룬다. M0609 레일 후보 `preferred_first` 도 다룬다.
 결정 내용은 소급해 고치지 않는다. 바뀌면 새 ADR 로 대체한다.
 
 ### `policy/` — 측정과 판정
