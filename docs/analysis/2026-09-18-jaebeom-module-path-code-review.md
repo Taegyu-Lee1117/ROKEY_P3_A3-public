@@ -1,7 +1,7 @@
 # 사용자 제공 모듈 운반 지시문 검토와 P3 경로 계산 적용
 
 이 문서는 #229 구현·재검토 당시의 기록이다. 아래 기본값 false와 데모 비활성 설명은 그 커밋 기준이다.
-이후 사용자 요청에 따른 v2 기본 활성화 변경은 [별도 검토](2026-09-18-jaebeom-module-default-codex-review.md)에 기록한다.
+이후 사용자 요청에 따른 v2 기본 활성화 변경은 [별도 검토](2026-09-18-jaebeom-module-default-code-review.md)에 기록한다.
 
 상태: **unreviewed — 구현 후보, Isaac L3·실기 미실행**. 요청자: 임재범.
 코드 기준: `main` `4d059baa850b5bf2c619e32204ee25f3e7fbd4f8`.

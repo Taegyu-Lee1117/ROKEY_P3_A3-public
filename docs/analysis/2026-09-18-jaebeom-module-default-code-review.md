@@ -71,4 +71,4 @@ wall-clock/open-loop의 기존 기동 유지, 명시적 guarded의 잘못된 조
 
 Isaac L3와 실기 순응 제어는 미실행이다.
 기존 실습7·8의 성공 기록을 guarded 경로의 검증으로 사용하지 않는다.
-전체 경로 모델과 남은 검증 범위는 [#229 검토 기록](2026-09-18-jaebeom-module-path-codex-review.md)을 따른다.
+전체 경로 모델과 남은 검증 범위는 [#229 검토 기록](2026-09-18-jaebeom-module-path-code-review.md)을 따른다.

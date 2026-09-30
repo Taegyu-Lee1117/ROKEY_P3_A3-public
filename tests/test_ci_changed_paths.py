@@ -63,7 +63,7 @@ class CiChangedPathsTests(unittest.TestCase):
         sample = ['README.md', 'docs/a/b.md', 'inbox/x.png', 'sim/tests/t.py', 'src/a/b.py', 'src/a/README.md',
                   'tools/check_repository.py', 'experiments/p.json', 'schemas/s.json', '.github/workflows/ci.yml',
                   '.github/CODEOWNERS', '.github/ISSUE_TEMPLATE/task.yml', '.github/pull_request_template.md',
-                  'config/README.md', 'config/x.yaml', 'AGENTS.md', 'evidence/runs/r.json',
+                  'config/README.md', 'config/x.yaml', 'CONTRIBUTING.md', 'evidence/runs/r.json',
                   'docsx/a.py', 'simulator/a.py', 'webapp/a.js', 'testsuite/a.py']
         for path in sample:
             self.assertEqual(old_needs_colcon([path]), paths.needs_colcon([path]), path)

@@ -586,7 +586,7 @@ source install/setup.bash                            # 이 터미널은 이 rele
 
 | 경로 | 충돌 위험 | 이유 |
 |---|---|---|
-| `docs/process/`, `CONTRIBUTING.md`, `AGENTS.md` | **높음** | 규약이 바뀌면 여러 PR이 동시에 건드린다 |
+| `docs/process/`, `CONTRIBUTING.md` | **높음** | 규약이 바뀌면 여러 PR이 동시에 건드린다 |
 | `docs/architecture/`, `schemas/` | **높음** | 계약을 바꾸면 메시지·검사·예제가 함께 움직인다 |
 | `docs/planning/`, `docs/adr/`, `docs/rfc/` | 중간 | 번호가 겹칠 수 있다. 충돌은 PR에서 조정한다 |
 | `config/`, `tools/` | 중간 | 검사기 변경은 모든 PR에 영향을 준다 |

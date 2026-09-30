@@ -4,7 +4,7 @@
 - 검토 기준: `main` `462b143eb38c0faccd3ede63df7878dfe4371517`. 코드 정적 검토이며 Isaac 실행·실측은 하지 않았다.
 - 입력: 사용자가 제공한 「P3 조제실 컨베이어 약포지 피킹 및 병원 계층 자율배송 구현 명세서 v1.0.0」.
 - 우선순위: [확정 시나리오](scenario.md) → [배송 계약 v1](../architecture/delivery-contract-v1.md) → 이 제안.
-- 개정: 목적지 결합·물품 위치 상태·제어권 전환을 재검토했다. [재검토 보고서와 설계 이미지](../analysis/2026-09-19-ur5-delivery-codex-review.md)의 R1–R9와 T01–T10을 함께 적용한다.
+- 개정: 목적지 결합·물품 위치 상태·제어권 전환을 재검토했다. [재검토 보고서와 설계 이미지](../analysis/2026-09-19-ur5-delivery-code-review.md)의 R1–R9와 T01–T10을 함께 적용한다.
 - 이 PR은 계획·검토 문서와 설계 이미지만 추가한다. 계약 채택, 코드 구현, 배포, L3 합격을 뜻하지 않는다.
 
 ![명령·운영 관측·독립 평가 구조](../images/ur5-delivery/architecture.svg)
@@ -80,7 +80,7 @@ Gazebo Classic은 2025년 1월 지원 종료를 안내한다([공식 공지](htt
 ### PR-A에서 먼저 확정할 계약 차이
 
 기존 Bool heartbeat만으로는 소스 시각·epoch·명령 확인을 표현할 수 없고, PickPouch에는 목적지 zone과 원본 상판 칸이 없다.
-[재검토 §3](../analysis/2026-09-19-ur5-delivery-codex-review.md#3-액션관측의-구체적인-변경안)의 선택안을 적용한다. 액션 이름·소유자는 유지하지만 ROS 필드 확장은 wire 호환이 아니므로 모든 client/server/stub을 일괄 빌드·배포한다.
+[재검토 §3](../analysis/2026-09-19-ur5-delivery-code-review.md#3-액션관측의-구체적인-변경안)의 선택안을 적용한다. 액션 이름·소유자는 유지하지만 ROS 필드 확장은 wire 호환이 아니므로 모든 client/server/stub을 일괄 빌드·배포한다.
 아래는 **새 인터페이스 제안**이며 현재 메시지에 이미 있는 필드가 아니다.
 
 | 제안 | 최소 데이터 / 규칙 | 호환성 작업 |
@@ -179,7 +179,7 @@ batch_ward는 병동 스테이션 인증과 보관함 적재다. “room”은 r
 이는 지정 그래프 비용의 최단 경로이며, 병실 다중 정거장 순회나 연속 공간의 전역 최적성을 주장하지 않는다.
 첫 batch_room 방문 순서는 기존 FSM의 주문 그룹 순서를 보존한다. 순회 순서 최적화는 별도 측정 후 추가한다.
 
-fleet의 신규 물리 모드는 Dijkstra → `ComputePathThroughPoses` → 허용 구역/footprint 경로 검증 → `FollowPath` 순서로 실행하고 최종 작업 위치에서만 `arrived=true`를 반환한다. 기존 NavigateToPose/BT와 동시에 하위 goal을 소유하지 않는다. 실제 Jazzy 필드와 버전 근거는 [재검토 §6](../analysis/2026-09-19-ur5-delivery-codex-review.md#6-충돌-검증과-경로-실행의-구체화)에 있다.
+fleet의 신규 물리 모드는 Dijkstra → `ComputePathThroughPoses` → 허용 구역/footprint 경로 검증 → `FollowPath` 순서로 실행하고 최종 작업 위치에서만 `arrived=true`를 반환한다. 기존 NavigateToPose/BT와 동시에 하위 goal을 소유하지 않는다. 실제 Jazzy 필드와 버전 근거는 [재검토 §6](../analysis/2026-09-19-ur5-delivery-code-review.md#6-충돌-검증과-경로-실행의-구체화)에 있다.
 문 앞 대기·양보가 필요한 노드는 through가 아닌 필수 정지점으로 표시한다.
 외부 GoToZone은 유지한다. 허용 구역은 global/local costmap에도 동일 적용하며 최초 경로뿐 아니라 추종·재계획을 제한한다. 현재 pose→첫 edge 연결, 종단 goal_checker_id 선택, 전체 deadline·취소 전파를 Jazzy 설치 버전에서 검증한다.
 
@@ -195,7 +195,7 @@ fleet의 신규 물리 모드는 Dijkstra → `ComputePathThroughPoses` → 허�
 
 ## 7. 구현 PR 분할과 선행 조건
 
-아래 파일명 중 “신규”는 생성 계획이다. 각 PR은 계약·launch·adapter·stub·테스트의 변경 여부를 본문과 수정 댓글에 함께 기록한다. [재검토 §7–§8](../analysis/2026-09-19-ur5-delivery-codex-review.md#7-구현-의존성과-출구-조건)의 추가 작업·T01–T10도 각 완료 gate에 포함한다.
+아래 파일명 중 “신규”는 생성 계획이다. 각 PR은 계약·launch·adapter·stub·테스트의 변경 여부를 본문과 수정 댓글에 함께 기록한다. [재검토 §7–§8](../analysis/2026-09-19-ur5-delivery-code-review.md#7-구현-의존성과-출구-조건)의 추가 작업·T01–T10도 각 완료 gate에 포함한다.
 담당은 기존 패키지 소유 역할이며 실제 사람 배정은 이슈에서 한다.
 
 | PR / 담당 | 선행 조건 | 구체적 변경 | 완료 기준 |

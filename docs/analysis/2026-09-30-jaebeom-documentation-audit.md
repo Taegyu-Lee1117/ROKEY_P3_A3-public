@@ -108,8 +108,7 @@
 | 문서 | 처리 |
 | --- | --- |
 | [.github/pull_request_template.md](../../.github/pull_request_template.md) | 보존·점검 |
-| [AGENTS.md](../../AGENTS.md) | 보존·점검 |
-| [CLAUDE.md](../../CLAUDE.md) | 보존·점검 |
+| [docs/process/repository-rules.md](../process/repository-rules.md) | v1.1.2 에서 루트 규칙 파일을 여기로 옮김 |
 | [CONTRIBUTING.md](../../CONTRIBUTING.md) | 보존·점검 |
 | [README.md](../../README.md) | 이 PR |
 | [config/README.md](../../config/README.md) | 이 PR, #809 |
@@ -123,20 +122,20 @@
 | [docs/adr/0005-deployment-single-master-default.md](../adr/0005-deployment-single-master-default.md) | #804, #815 |
 | [docs/adr/0006-hospital-scene-and-performance-defaults.md](../adr/0006-hospital-scene-and-performance-defaults.md) | #815 |
 | [docs/adr/README.md](../adr/README.md) | #804 |
-| [docs/analysis/2026-09-18-jaebeom-a1-a4-codex-review.md](2026-09-18-jaebeom-a1-a4-codex-review.md) | 보존·점검 |
+| [docs/analysis/2026-09-18-jaebeom-a1-a4-code-review.md](2026-09-18-jaebeom-a1-a4-code-review.md) | 보존·점검 |
 | [docs/analysis/2026-09-18-jaebeom-guarded-feedback-review.md](2026-09-18-jaebeom-guarded-feedback-review.md) | 보존·점검 |
-| [docs/analysis/2026-09-18-jaebeom-module-default-codex-review.md](2026-09-18-jaebeom-module-default-codex-review.md) | 보존·점검 |
-| [docs/analysis/2026-09-18-jaebeom-module-path-codex-review.md](2026-09-18-jaebeom-module-path-codex-review.md) | #814 |
-| [docs/analysis/2026-09-19-jaebeom-world-integration-codex-review.md](2026-09-19-jaebeom-world-integration-codex-review.md) | #814 |
-| [docs/analysis/2026-09-19-ur5-delivery-codex-review.md](2026-09-19-ur5-delivery-codex-review.md) | 보존·점검 |
-| [docs/analysis/2026-09-20-jaebeom-pegasus-codex-review.md](2026-09-20-jaebeom-pegasus-codex-review.md) | #814 |
-| [docs/analysis/2026-09-20-jaebeom-status-bottlenecks-codex-review.md](2026-09-20-jaebeom-status-bottlenecks-codex-review.md) | #814 |
-| [docs/analysis/2026-09-21-jaebeom-codex-acceptance-review.md](2026-09-21-jaebeom-codex-acceptance-review.md) | #814 |
+| [docs/analysis/2026-09-18-jaebeom-module-default-code-review.md](2026-09-18-jaebeom-module-default-code-review.md) | 보존·점검 |
+| [docs/analysis/2026-09-18-jaebeom-module-path-code-review.md](2026-09-18-jaebeom-module-path-code-review.md) | #814 |
+| [docs/analysis/2026-09-19-jaebeom-world-integration-code-review.md](2026-09-19-jaebeom-world-integration-code-review.md) | #814 |
+| [docs/analysis/2026-09-19-ur5-delivery-code-review.md](2026-09-19-ur5-delivery-code-review.md) | 보존·점검 |
+| [docs/analysis/2026-09-20-jaebeom-pegasus-code-review.md](2026-09-20-jaebeom-pegasus-code-review.md) | #814 |
+| [docs/analysis/2026-09-20-jaebeom-status-bottlenecks-code-review.md](2026-09-20-jaebeom-status-bottlenecks-code-review.md) | #814 |
+| [docs/analysis/2026-09-21-jaebeom-acceptance-review.md](2026-09-21-jaebeom-acceptance-review.md) | #814 |
 | [docs/analysis/2026-09-21-stub-hidden-truth-review.md](2026-09-21-stub-hidden-truth-review.md) | #814 |
 | [docs/analysis/2026-09-21-test-amr-intake.md](2026-09-21-test-amr-intake.md) | #814 |
 | [docs/analysis/2026-09-22-dispenser-hospital-alignment.md](2026-09-22-dispenser-hospital-alignment.md) | 보존·점검 |
 | [docs/analysis/2026-09-23-hospital-sim-load.md](2026-09-23-hospital-sim-load.md) | #814 |
-| [docs/analysis/2026-09-23-jaebeom-session-ops-codex-review.md](2026-09-23-jaebeom-session-ops-codex-review.md) | #814 |
+| [docs/analysis/2026-09-23-jaebeom-session-ops-code-review.md](2026-09-23-jaebeom-session-ops-code-review.md) | #814 |
 | [docs/analysis/2026-09-24-design-gap-plan.md](2026-09-24-design-gap-plan.md) | #814 |
 | [docs/analysis/2026-09-24-jaebeom-architecture-gap-review.md](2026-09-24-jaebeom-architecture-gap-review.md) | #814 |
 | [docs/analysis/2026-09-24-open-decisions.md](2026-09-24-open-decisions.md) | #814 |

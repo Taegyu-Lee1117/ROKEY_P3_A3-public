@@ -15,7 +15,7 @@
 2. Isaac(Python 3.11)은 `std_msgs/String` JSON 만 내고 `isaac_adapter` 가 계약 타입으로 옮긴다(ADR 0002). 이름·타입의 원본은 `rokey_p3_interfaces` 다.
 3. 실제 배치는 마스터 한 대가 기본이다. `P3_ROLES` 로 두 대를 나눈다. 기동은 `tools/demo_v2.sh` 하나다(시스템 그림 9/24).
 4. 측정 순서는 pilot 이다. 다음은 frozen protocol 이다. 다음은 acceptance 다. 증거는 `evidence/runs` 다. 외부 원본 해시도 증거다. 관측과 해석을 나눈다(지표 정책).
-5. 역할은 마스터 observer 다. 클라우드 developer 다. reviewer 다. 결정은 이슈·PR·ADR 에만 둔다(AGENTS.md).
+5. 역할은 마스터 observer 다. 클라우드 developer 다. reviewer 다. 결정은 이슈·PR·ADR 에만 둔다(공통 규칙).
 
 ## 2. 시스템 반영 필요 항목 (우선순위 순)
 
@@ -132,9 +132,9 @@
 
 ### P1-7. 프로세스 규칙이 CI 에 없다
 
-- **위치**: `.github/workflows/ci.yml` 8–10행, `AGENTS.md` 36–43행, `.github/CODEOWNERS`, `docs/process/naming.md` 11행, `tools/git-hooks/pre-push`.
-- **현황·문제**: base 가 `main` 이 아닌 쌓은 PR 은 CI 가 안 돈다(문서가 이미 아는 구멍, agent-workflow 4번). 브랜치 접두는 강제되지 않는다(머지 이력에 `perf/`·`exp/`·`film/` 과 도구 이름 접두). AGENTS.md 의 네 명령에 `sim/tests`·web pytest·`ci_test_counts` 가 없어 sim·web 변경은 로컬 초록·CI 빨강이 가능하다. colcon 명령이 3벌이다(AGENTS 인자 없음, repository-layout `--base-paths src`, CI `--executor sequential`). CODEOWNERS 에 `docs/process`·`docs/runbooks`·`config`·`web` 이 없다.
-- **제안**: `tools/check_local.sh` 하나가 CI 와 같은 순서로 다 돌리고, AGENTS.md 는 그 한 줄만 적는다. `ci.yml` 의 `branches: [main]` 필터를 뺀다(쌓은 PR 도 돈다). `changes` job 에서 `github.head_ref` 접두를 본다. CODEOWNERS 를 채운다.
+- **위치**: `.github/workflows/ci.yml` 8–10행, 공통 규칙의 PR 전 명령, `.github/CODEOWNERS`, `docs/process/naming.md` 11행, `tools/git-hooks/pre-push`.
+- **현황·문제**: base 가 `main` 이 아닌 쌓은 PR 은 CI 가 안 돈다(문서가 이미 아는 구멍, agent-workflow 4번). 브랜치 접두는 강제되지 않는다(머지 이력에 `perf/`·`exp/`·`film/` 과 도구 이름 접두). 공통 규칙의 네 명령에 `sim/tests`·web pytest·`ci_test_counts` 가 없어 sim·web 변경은 로컬 초록·CI 빨강이 가능하다. colcon 명령이 3벌이다(규칙 파일은 인자 없음, repository-layout `--base-paths src`, CI `--executor sequential`). CODEOWNERS 에 `docs/process`·`docs/runbooks`·`config`·`web` 이 없다.
+- **제안**: `tools/check_local.sh` 하나가 CI 와 같은 순서로 다 돌리고, 공통 규칙은 그 한 줄만 적는다. `ci.yml` 의 `branches: [main]` 필터를 뺀다(쌓은 PR 도 돈다). `changes` job 에서 `github.head_ref` 접두를 본다. CODEOWNERS 를 채운다.
 - **영향·트레이드오프**: CI 러너 사용이 는다. 쌓은 PR 에서 두 번 도는 것을 `concurrency` 가 이미 막는다.
 
 ### P2-1. god 모듈과 의존 방향
@@ -167,7 +167,7 @@
 
 ## 3. 즉각 실행 가능한 액션 아이템
 
-한 항목 = PR 하나. 검증 명령은 `AGENTS.md` 네 줄 + 항목별 한 줄이다. 담당은 이 문서가 정하지 않는다. #576 카드표에서 정한다. 시점은 #680 댓글 5809908189 의 권고를 따른다.
+한 항목 = PR 하나. 검증 명령은 공통 규칙 네 줄 + 항목별 한 줄이다. 담당은 이 문서가 정하지 않는다. #576 카드표에서 정한다. 시점은 #680 댓글 5809908189 의 권고를 따른다.
 
 **촬영 전(문서·설정·도구, 동작 불변)**
 
@@ -247,7 +247,7 @@
 - 원격 태그: `v0.1.0`–`v0.4.0`(patch 포함 9개) + `assets/hospital-20260918`. `v0.4.0` 은 "빈월드 전 구간 통합" 이고 schedule 39행의 v0.4.0 판정(acceptance frozen)은 미충족. schedule 72행 patch 목록에 `v0.2.3`·`v0.3.1` 이 빠졌다.
 - `evidence/runs` 7건 전부 pilot(pharmacy 6, hospital-refill 1 failed). frozen protocol 2, proposed 1(acceptance).
 - 강제되는 것: run·frozen protocol 불변(`evidence.py check_immutable` + harness `--base`). 강제 안 되는 것: 브랜치 접두, ADR 번호·상태 전이, analysis 날짜, 색인 완결성, USD 변경 확인(CODEOWNERS 만), 봇 머지 조건(설정 파일 없음), 잔류 넷 확인(boot_check 밖).
-- CI 는 세 workflow. `harness.yml` 이 `sim/tests`·ruff·`evidence validate` 를, `web-backend.yml` 이 pytest 를 돈다. AGENTS.md 네 줄과 다르다.
+- CI 는 세 workflow. `harness.yml` 이 `sim/tests`·ruff·`evidence validate` 를, `web-backend.yml` 이 pytest 를 돈다. 공통 규칙 네 줄과 다르다.
 
 ## 5. 한계·미실행
 

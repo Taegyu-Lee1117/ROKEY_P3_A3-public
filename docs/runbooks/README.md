@@ -4,7 +4,7 @@
 
 - 지금 기준은 릴리스 `v1.1.0` = main `f316197`(#797)이다. 목록은 `gh release list`, 상세는 `gh release view v1.1.0` 이다.
 - 장비는 `master01` = `IsaacSim14`, `master02` = `IsaacSim07` 이다([장비 목록](../setup/host-inventory.md)).
-- 마스터 PC 에서 작업하기 전에 [배포 런북](deployment.md)부터 읽는다([CLAUDE.md](../../CLAUDE.md)). 처음 돌리면 [병원 한 바퀴 런카드](hospital-full.md) 0절 → 1절 → 2절 순서다.
+- 마스터 PC 에서 작업하기 전에 [배포 런북](deployment.md)부터 읽는다([공통 규칙](../process/repository-rules.md)). 처음 돌리면 [병원 한 바퀴 런카드](hospital-full.md) 0절 → 1절 → 2절 순서다.
 
 ## 현행
 

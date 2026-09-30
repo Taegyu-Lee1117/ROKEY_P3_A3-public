@@ -27,7 +27,7 @@ ruff check .          # pipx install ruff==0.15.8
 - ROS 변경은 `colcon build`·`colcon test`다.
 - `sim/`을 바꿨으면 `python3 -m unittest discover -s sim/tests -p 'test_*.py'`도 돌린다(CI `harness.yml`과 같다).
 - Isaac 변경은 마스터에서 L3로 확인한다([sim 안내](sim/README.md)).
-- 환경 USD를 바꿨으면 [AGENTS.md의 환경 USD 제출 전 확인](AGENTS.md#환경-usd-제출-전-확인)을 따른다.
+- 환경 USD를 바꿨으면 [공통 규칙의 환경 USD 제출 전 확인](docs/process/repository-rules.md#환경-usd-제출-전-확인)을 따른다.
 
 CI와 실제 장비 검증은 구분해 보고한다.
 못 한 검증은 "미실행"이라고 쓴다.

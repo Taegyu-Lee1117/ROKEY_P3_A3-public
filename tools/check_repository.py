@@ -9,7 +9,7 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 AREAS = {'.github', 'src', 'sim', 'config', 'docs', 'experiments',
          'evidence', 'schemas', 'tools', 'tests', 'web'}
-ROOT_FILES = {'README.md', 'CONTRIBUTING.md', 'AGENTS.md', 'CLAUDE.md',
+ROOT_FILES = {'README.md', 'CONTRIBUTING.md',
               '.gitignore', '.gitattributes', '.editorconfig', 'LICENSE', 'LICENSE.md',
               'ruff.toml'}
 # colcon 이 들어가면 안 되는 영역. check() 는 이 영역 디렉토리가 있으면 COLCON_IGNORE 가 있는지만 본다
@@ -26,7 +26,7 @@ BINARY_SUFFIXES = {'.webp', '.png', '.jpg', '.jpeg', '.gif', '.ico', '.bmp', '.s
                    '.pgm', '.pcd', '.stl', '.ply', '.glb', '.gltf', '.dae',
                    '.bin', '.pkl', '.h5', '.so', '.pyc', '.mp3', '.ogg',
                    '.xlsx', '.pptx', '.docx'}
-STANDARD_MD = {'README.md', 'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md',
+STANDARD_MD = {'README.md', 'CONTRIBUTING.md',
                'pull_request_template.md'}
 LINK = re.compile(r'!?\[[^\]\n]*\]\((<[^>\n]+>|[^\s)]+)(?:\s+"[^"]*")?\)')
 FENCE = re.compile(r'(?ms)^(\s*)(```|~~~)[^\n]*$.*?^\s*\2[^\n]*$')

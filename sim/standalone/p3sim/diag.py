@@ -293,7 +293,7 @@ def robot_rail_overlaps(parts, rail_positions, robot_prefix, skip=(("LiftPlate",
 
 
 class A1Probe:
-    """Exit-cause probe from the 9/18 external review (docs/analysis/2026-09-18-jaebeom-a1-a4-codex-review.md, A1
+    """Exit-cause probe from the 9/18 external review (docs/analysis/2026-09-18-jaebeom-a1-a4-code-review.md, A1
     "확인 실험 1"): push and pop subscriptions on the Kit shutdown, timeline (STOP only) and app-window close streams,
     kept for the whole run, and the raw Kit state checked right before every evaluation of the loop condition — also
     headless, because our keep_running() ignores app_running=False there, so "headless never stopped" was no

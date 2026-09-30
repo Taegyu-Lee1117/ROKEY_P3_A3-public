@@ -56,4 +56,4 @@ macOS(python 3.11)에서 위 명령은 394개 통과, `test_demo_v2.TwoMasterTes
 - `tests/`·`tools/`·`sim/` 에는 `COLCON_IGNORE` 가 있어서 `colcon test` 도 이 디렉토리들을 돌지 않는다.
   `colcon test` 는 `src/<package>/test/` 만 pytest 로 돈다.
 - `ruff check .` 는 세 곳을 모두 린트한다(`harness.yml` 의 lint job, 설정은 루트 `ruff.toml`).
-- PR 전 명령 전체는 [AGENTS.md](../AGENTS.md) 에 있다. ROS 없는 세션에서 `colcon` 을 돌리는 방법은 [bringup README 검증 방법](../src/rokey_p3_bringup/README.md#검증-방법)에 있다.
+- PR 전 명령 전체는 [공통 규칙](../docs/process/repository-rules.md) 에 있다. ROS 없는 세션에서 `colcon` 을 돌리는 방법은 [bringup README 검증 방법](../src/rokey_p3_bringup/README.md#검증-방법)에 있다.
