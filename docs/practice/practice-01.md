@@ -6,12 +6,12 @@
 | 날짜·시각 | 2026-09-18 10:05:28-10:43:37(KST). 기동 전 확인 10:05:28, PLAY 10:05:42, 스테이지 C-c 10:42:45, 스택·웹 내림 10:43:37 |
 | 장소 | `master02`, 창 모드, 도메인 117 |
 | 돌린 사람 | 재범 |
-| 기동·로그 | 마클2 |
-| 출처 | 작전 세션 전달(재범 지시, 마클2 중간 보고 10:11:45), 마클2 종료 보고(기록 세션이 직접 받음). 기록 세션은 `master02` 를 직접 보지 않았다 |
+| 기동·로그 | `master02` tmux |
+| 출처 | 재범 지시, master02 중간 보고(10:11:45), master02 종료 보고. 이 기록은 `master02` 화면을 직접 보지 않고 썼다 |
 
 ## 목적
 
-- 처음 목적(재범, 마클2 경유 원문 취지): 개발 클론을 `main` 최신으로 올리고, 어제 시연을 최신 버전으로 실습한다.
+- 처음 목적(재범, 원문 취지): 개발 클론을 `main` 최신으로 올리고, 어제 시연을 최신 버전으로 실습한다.
 - 도중에 더한 목적: 관제 웹이 sim 시간 정지를 보여 주는지 확인한다(재범이 창에서 정지 버튼을 누른 이유, 아래 로그 관측).
 
 ## 구성
@@ -26,7 +26,7 @@
 
 띄우는 절차는 [master02 스텁 없는 조제실 한 바퀴](../runbooks/master02-pharmacy-stack.md) runbook 과 [`web/README.md`](../../web/README.md)를 따른다.
 
-### 변수와 tmux 줄 원문 (마클2)
+### 변수와 tmux 줄 원문
 
 개인 경로는 변수로 둔다. 홈 줄임 기호는 `$HOME` 으로 바꿨다. 그 밖은 원문이다.
 
@@ -47,7 +47,7 @@ tmux new -s m2-web -d; tmux send-keys -t m2-web "source /opt/ros/jazzy/setup.bas
 tmux new -s m2-browser -d; tmux send-keys -t m2-browser "DISPLAY=:1 XAUTHORITY=/run/user/1000/gdm/Xauthority firefox http://127.0.0.1:8000/" Enter
 ```
 
-준비(마클2):
+준비:
 - 웹 venv: `cd $R && python3 -m venv --system-site-packages web/backend/.venv && web/backend/.venv/bin/pip install -r web/backend/requirements.txt`
 - ROS: `cd $R && colcon build --symlink-install`. 빌드 로그 끝 줄은 `Summary: 7 packages finished [12.6s]` 였다.
 
@@ -62,7 +62,7 @@ tmux new -s m2-browser -d; tmux send-keys -t m2-browser "DISPLAY=:1 XAUTHORITY=/
 3. 속도가 너무 느리다. 가능 최고 속도의 80% 로 하고 싶다.
 4. 1축 레일이 아니라 2축 레일로 구성해야 한다.
 
-### 로그로 본 것 (마클2. 표의 "10:11:45" 행은 중간 보고, 나머지는 종료 보고)
+### 로그로 본 것 (표의 "10:11:45" 행은 중간 보고, 나머지는 종료 보고)
 
 | 항목 | 값 |
 | --- | --- |
@@ -74,11 +74,11 @@ tmux new -s m2-browser -d; tmux send-keys -t m2-browser "DISPLAY=:1 XAUTHORITY=/
 | 레일(P2 관련) | 매 바퀴 insert 에서 `rail_y` 가 하한 -0.10 까지 간다. release 에서 `rail_x` 가 5-15 cm 밀린다. 레일 드라이브는 1e5/5e4 |
 | 타임라인 STOP | 10:09:52 부터 5회. 재범이 창에서 정지 버튼을 눌렀다(재범 확인). 5/5 자동 복구(`physics_view recovered`) |
 | 웹의 시간 정지 표시 | STOP 복구가 곧바로 PLAY 해서 `/clock` 이 2 s 넘게 멈추지 않았다. 그래서 웹에 정지가 뜨지 않았다 |
-| 내린 방식 | 10:42:45.443 `m2-stage` 에 tmux C-c. 10:43:37 `m2-stack`·`m2-web` 을 이름으로 C-c 한 뒤 kill-session. 남긴 세션은 `m2-pswatch`, `m2-browser`(firefox) |
-| 스테이지 종료 줄 | 종료 중 `rclpy … RCLError: Failed to publish: publisher's context is invalid`(`m0609_refill_stage.py:914` `publish_joint_states`) 뒤 `[pharmacy_stage] exit code=1 (skipping simulation_app.close(), which exits 0)`, 창 `exit=1`. 마클2 판단: SIGINT 종료 경합 |
-| 그 밖 | 10:06:43 kit traceback 은 `omni.kit.manipulator.selector`(뷰포트 선택 조작)에서 났다. 동작 영향 없음(마클2) |
+| 내린 방식 | 10:42:45.443 `m2-stage` 에 tmux C-c. 10:43:37 `m2-stack`·`m2-web` 을 이름으로 C-c 한 뒤 kill-session. 남긴 tmux 세션은 `m2-pswatch`, `m2-browser`(firefox) |
+| 스테이지 종료 줄 | 종료 중 `rclpy … RCLError: Failed to publish: publisher's context is invalid`(`m0609_refill_stage.py:914` `publish_joint_states`) 뒤 `[pharmacy_stage] exit code=1 (skipping simulation_app.close(), which exits 0)`, 창 `exit=1`. 판단: SIGINT 종료 경합 |
+| 그 밖 | 10:06:43 kit traceback 은 `omni.kit.manipulator.selector`(뷰포트 선택 조작)에서 났다. 동작 영향 없음 |
 
-#### 웹의 `/clock` 멈춤 표시 시험 (마클2)
+#### 웹의 `/clock` 멈춤 표시 시험
 
 웹과 스택은 그대로 두고 스테이지만 10:42:45.443 에 C-c 했다. 1 s 간격 snapshot 12장을 떴다.
 
@@ -94,11 +94,11 @@ tmux new -s m2-browser -d; tmux send-keys -t m2-browser "DISPLAY=:1 XAUTHORITY=/
 
 | 번호 | 무엇(재범) | 고치는 쪽 | PR |
 | --- | --- | --- | --- |
-| P1 | 약통을 들어올리면 약통이 왔다갔다 흔들린다 | Simu | #157(`cc89de9`, 머지) |
-| P2 | 로봇이 뭔가 기둥에 밀린다(로그: 위 레일 행) | Simu | #157(`0f31349`, 머지) |
-| P3 | 속도가 너무 느리다. 가능 최고 속도의 80% 로 | Simu(스테이지 selfdemo), 팔(`m0609_arm` 경로) | 스테이지: #157(`cc89de9`, 머지). 팔: 속도 80% 는 #165(머지). 팔 레일 구동 #154·짝 #149 도 머지 |
-| P4 | 1축 레일이 아니라 2축 레일로 구성 | Simu | #157(`0f31349`, 머지) |
-| P5 | (로그, 재범이 본 것 아님) 스테이지를 C-c 로 내리면 `publish_joint_states` 가 무효 context 로 publish 해 `exit=1` 로 끝난다 | Simu(작전 배정. 실습1 개선 PR 에 작으면 같이, 아니면 `sim/README.md` 알려진 문제) | #157(`9679d40`, 머지) |
+| P1 | 약통을 들어올리면 약통이 왔다갔다 흔들린다 | `sim` | #157(`cc89de9`, 머지) |
+| P2 | 로봇이 뭔가 기둥에 밀린다(로그: 위 레일 행) | `sim` | #157(`0f31349`, 머지) |
+| P3 | 속도가 너무 느리다. 가능 최고 속도의 80% 로 | `sim`(스테이지 selfdemo), 팔(`m0609_arm` 경로) | 스테이지: #157(`cc89de9`, 머지). 팔: 속도 80% 는 #165(머지). 팔 레일 구동 #154·짝 #149 도 머지 |
+| P4 | 1축 레일이 아니라 2축 레일로 구성 | `sim` | #157(`0f31349`, 머지) |
+| P5 | (로그, 재범이 본 것 아님) 스테이지를 C-c 로 내리면 `publish_joint_states` 가 무효 context 로 publish 해 `exit=1` 로 끝난다 | `sim`(실습1 개선 PR 에 작으면 같이, 아니면 `sim/README.md` 알려진 문제) | #157(`9679d40`, 머지) |
 
 ## 다음 실습에서 확인할 것
 
