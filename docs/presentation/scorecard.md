@@ -30,7 +30,7 @@
 | 개별 제어 | 25 | M0609 보충 다회, UR5 픽 18/18, 병원 Nav2 1→7회차 | 병원 Nav2 통과 1회(머지 전 트리). 튜닝 근거가 흩어져 있다 |
 | AI 비전 | 10 | 비전 노드 L1L2, 카메라 부하 on/off 비교 | **통합 시연의 인식은 참값 센서였다.** 카메라 인식이 Isaac 에서 동작을 바꾼 기록 0 |
 | 통합·동적 | 35 | 빈월드 ①–⑩ 연속 3바퀴 ×3회(9/9), 판정선 결과 전 고정 | **다중 PC 실행 0.** 랜덤 스폰 정량 없음. AMR 1대 |
-| 발표·시연 | 5 | — | flowchart·아키텍처·기술 스택 슬라이드(발표 세션 작업 중), 리허설 시간 |
+| 발표·시연 | 5 | — | flowchart·아키텍처·기술 스택 슬라이드(작업 중), 리허설 시간 |
 | 챌린지 | 5 | [챌린지 리포트 초안](challenge-hospital-nav2.md) | 8회차(반복·참값) 결과 |
 
 ---
@@ -51,7 +51,7 @@
 | --- | --- | --- | --- | --- |
 | 씬 구성 — 빈월드 | 코드로 만드는 조제실: 선반 4·약통 16·3축 레일 M0609·조제기·컨베이어·시연 카메라 | `sim/standalone/pharmacy_stage.py`(preset `demo-ros-refill-v2`), `p3sim/scene.py`, 실습 6–9 | Isaac 확인 | 배치도 캡처(슬라이드용) |
 | 씬 구성 — 병원 | 병원 USD 위에 AMR 합본·RTX 2D 라이다, zones·routes 는 USD 에서 뽑는다 | `sim/scenes/hospital_navigationv1.usda`, `zones.hospital.yaml`·`routes.hospital.yaml`, [병원 주행 런북](../runbooks/hospital-nav-l3.md) | Isaac 확인(주행만) | 병원 씬에서 컨베이어·픽·전달 전 구간 없음(#527 재범 결정 (가)/(나)). 새 씬 #523·#524 머지 전 |
-| 물리 속성 | 강체·충돌·질량을 코드에서 명시: 벨트 kinematic+collider, 레일 Base 50 kg·Carriage 10 kg, 약통 0.1 kg, 봉투 0.02 kg, dt 1/60 s | `p3sim/scene.py` 104–107·128–145·245–260행, `pharmacy_stage.py` 196·806·407행. 벨트 속도 `ratio=1.000` 5/5([sim/README.md](../../sim/README.md) 179행) | 구현(벨트 속도만 Isaac 확인) | **마찰은 0.5단계 스크립트에만, 값은 "not measured"**(`m0609_refill_stage.py` 71행). 주력 스테이지에 마찰 재질 없음. 파지는 물리가 아니라 attach. 물리 속성 표(발표 세션이 만든다) |
+| 물리 속성 | 강체·충돌·질량을 코드에서 명시: 벨트 kinematic+collider, 레일 Base 50 kg·Carriage 10 kg, 약통 0.1 kg, 봉투 0.02 kg, dt 1/60 s | `p3sim/scene.py` 104–107·128–145·245–260행, `pharmacy_stage.py` 196·806·407행. 벨트 속도 `ratio=1.000` 5/5([sim/README.md](../../sim/README.md) 179행) | 구현(벨트 속도만 Isaac 확인) | **마찰은 0.5단계 스크립트에만, 값은 "not measured"**(`m0609_refill_stage.py` 71행). 주력 스테이지에 마찰 재질 없음. 파지는 물리가 아니라 attach. 물리 속성 표(발표 자료로 만든다) |
 | ROS2 연동 | `/clock`(OmniGraph, 59.999 Hz, rtf 0.990), TF, 손 카메라, RTX 라이다 `/amr_1/scan` 16 Hz. 그 밖의 계약 메시지는 JSON 토픽 → 어댑터 | `minimal_clock.py` 172–194행, `p3sim/amr_base.py`, `p3sim/bridge.py`, [ADR 0002](../adr/0002-isaac-json-topics-and-ros-adapter.md), #240/5787139396(scan 16.0 Hz) | Isaac 확인 | 손 카메라는 9/17 2.855 Hz(목표 10)로 뜬 뒤 시연에서 빠졌다 |
 | 재현성 — Play/Stop | 타임라인을 멈추지 않는 단계형 리셋(epoch). 리셋 30회 ABORT 0, 사람이 누른 STOP 5/5 복구, 연속 3바퀴 epoch 2→3→4 | `p3sim/reset.py`, [sim/README.md](../../sim/README.md) 132행, [실습1](../practice/practice-01.md) 75행, #240/5759211441 | Isaac 확인 | **"같은 초기 상태"를 prim 자세로 대조한 기록 없음.** Stop→Play 뒤 `/clock` 단조성 시험 미실행. `측정 중(#527 환경: Play/Stop 반복 재현 — 병원 8회차)` |
 
@@ -66,7 +66,7 @@
 | UR5 픽·플레이스 — 완수 | 빈월드 AMR 합본 연속 3바퀴 ×3회: 픽 18/18 첫 시도, `in_slot=True` 9/9, 흡착 거리 0.004–0.0063 m | #240/5758609237·5759013132·5759211441, [실습30](../practice/practice-30.md) | Isaac 확인(통합 한계) | 흡착은 거리 판정 attach. 병원 씬 UR5 0회. 흡착 압력(`/amr_1/gripper/pressure`)은 계약만 있고 코드 0 |
 | UR5 — 튜닝 근거 | lap13 흡착이 0.55 s 늦게 붙어 실패 → 확인 시한 2.0 s(#469) 뒤 9/9. 경유 자세 v4 여유 +0.023(v2 −0.003) | PR #469, `arm_node.py` 331행 주석 | Isaac 확인 | v4 경유 자세·`approach_height_m` 0.08 이 저장소 config 가 아니라 runbook 에만 있다 |
 | AMR 주행 — 완수 | 빈월드 waypoints 6/6(d_xy 0.018–0.019). 병원 waypoints 6/6(2회차). 병원 Nav2 7회차 6/6·touch 0 | #240/5755737538·5787139396·5788371477, [챌린지 리포트](challenge-hospital-nav2.md) | Isaac 확인(waypoints) / **미검증(Nav2: 통과 1회, 머지 전 트리 `cb6eaa5`)** | `측정 중(#527 개별 제어: 병원 8회차 3바퀴·참값)` |
-| AMR — 튜닝 근거 | 속도·가속을 Nav2 상한의 80%(#453). 도착 공차 0.02 로 정차 오차 0.14→0.019(#407). 경로 반경 0.56(#504), 넘김 반경 0.5·`localization:=odom`(#514), 로컬 static layer | `navigation_params.yaml` 주석, #240/5756853381, `p3sim/hospital_nav.py` 36–41행, `nav2_params.yaml` 139–142행 | Isaac 확인 | **footprint 1.10×0.90·inflation 0.65·goal 공차 0.2 근거 문서 없음.** 튜닝 근거 한 장 정리(발표 세션), 속도 두 배(#526) 9회차 `측정 중(#527 개별 제어)` |
+| AMR — 튜닝 근거 | 속도·가속을 Nav2 상한의 80%(#453). 도착 공차 0.02 로 정차 오차 0.14→0.019(#407). 경로 반경 0.56(#504), 넘김 반경 0.5·`localization:=odom`(#514), 로컬 static layer | `navigation_params.yaml` 주석, #240/5756853381, `p3sim/hospital_nav.py` 36–41행, `nav2_params.yaml` 139–142행 | Isaac 확인 | **footprint 1.10×0.90·inflation 0.65·goal 공차 0.2 근거 문서 없음.** 튜닝 근거 한 장 정리(발표 자료), 속도 두 배(#526) 9회차 `측정 중(#527 개별 제어)` |
 | 설계-구현 일치 | 계약의 인터락(`arm/at_home`·`base/stopped` 1.0 s), PickPouch outcome 7종, GoToZone 정지 판정이 코드와 같다. 센서가 결정을 바꾼다: `holding`→파지·낙하, `joint_states`→도착, `at_home`→출발 거부, `/amr_1/scan`→Nav2 costmap | [delivery-contract-v1.md](../architecture/delivery-contract-v1.md) 136–143·241–270·562–582행, `arm_node.py` 1443행, `fleet_node.py` 290·589행 | Isaac 확인 | 계약과 코드가 다른 곳이 셋이다. (1) Refill: 계약은 결과 뒤 홈, 코드는 홈 뒤 결과(#99). (2) Nav2→추종기 넘김은 계약에 없다. (3) 계약은 scan 을 AMCL 입력으로 적는다. 통과 구성은 `localization:=odom` 이다. 발표 전에 계약을 고칠지, 슬라이드에 「계약 뒤 변경」으로 밝힐지 고른다 |
 
 ## 3.4 AI 비전 인식 및 활용 — 10점
@@ -96,8 +96,8 @@
 
 | 세부 기준 | 준비물 | 상태 | 빈칸 |
 | --- | --- | --- | --- |
-| flowchart | 주문→DELIVERED FSM(`trip_fsm.py` 39–50·803–1045행) | 발표 세션 작업 중 | — |
-| 시스템 아키텍처 | 계획 배치(계약 1절)와 **실제 실행(한 마스터에 전부)** 을 나눠 그린다 | 발표 세션 작업 중 | 다중 PC 결과에 따라 그림이 바뀐다 |
+| flowchart | 주문→DELIVERED FSM(`trip_fsm.py` 39–50·803–1045행) | 작업 중 | — |
+| 시스템 아키텍처 | 계획 배치(계약 1절)와 **실제 실행(한 마스터에 전부)** 을 나눠 그린다 | 작업 중 | 다중 PC 결과에 따라 그림이 바뀐다 |
 | 기술 스택 | Ubuntu 24.04·ROS 2 Jazzy(rmw_fastrtps)·Isaac Sim 5.1.0·Python 3.11/3.12·Nav2·OpenCV·(YOLO 선택)·M0609·Ridgeback+UR5·RTX 5080 Laptop | 근거: [host-inventory.md](../setup/host-inventory.md), `src/*/package.xml` | — |
 | 시간 준수 | 발표 시간·지정 목차·영상 규격 | **미확인**(평가 문서 8절) | 강사 공지 확인 필요 |
 
@@ -111,17 +111,17 @@
 
 ## 빈칸 → 담당
 
-발표 세션이 채울 것은 **발표**, 나머지는 #527 담당이다.
+발표 자료로 채울 것은 **발표**, 나머지는 #527 담당이다.
 
 | # | 빈칸 | 필요한 증거 | 담당 |
 | --- | --- | --- | --- |
-| 1 | 다중 PC 한 시나리오 | 노드를 두 PC 이상에 나눠 한 바퀴, 호스트별 노드 목록·`ros2 node list` | 작전 |
-| 2 | 깨끗한 클론 재현 | 새 폴더 clone → README 순서 → Isaac 까지, 막힌 곳 기록 | 작전(+맥마클2) |
-| 3 | 카메라 인식이 동작을 바꾸는 장면 | 참값 센서 대신 `pouch_detector` 로 한 바퀴 또는 VA-2 판독률 N/M | 작전·데이터비전 |
-| 4 | 랜덤 스폰 정량 | 시드 N 개 × 스폰 좌표 × 성공·실패 | 작전 |
-| 5 | Play/Stop 동일 초기 상태 | 리셋 전후 prim 자세 대조, 병원 8회차 | 작전 |
-| 6 | 병원 Nav2 반복 | 8회차 3바퀴, 참값 d_xy, **main 에 머지된 SHA** | 작전 |
-| 7 | 계약↔코드 어긋남 3건 | 계약 문구 고침 PR 또는 발표에서 밝힐지 결정 | 작전 |
+| 1 | 다중 PC 한 시나리오 | 노드를 두 PC 이상에 나눠 한 바퀴, 호스트별 노드 목록·`ros2 node list` | — |
+| 2 | 깨끗한 클론 재현 | 새 폴더 clone → README 순서 → Isaac 까지, 막힌 곳 기록 | master02 |
+| 3 | 카메라 인식이 동작을 바꾸는 장면 | 참값 센서 대신 `pouch_detector` 로 한 바퀴 또는 VA-2 판독률 N/M | 비전 |
+| 4 | 랜덤 스폰 정량 | 시드 N 개 × 스폰 좌표 × 성공·실패 | — |
+| 5 | Play/Stop 동일 초기 상태 | 리셋 전후 prim 자세 대조, 병원 8회차 | — |
+| 6 | 병원 Nav2 반복 | 8회차 3바퀴, 참값 d_xy, **main 에 머지된 SHA** | — |
+| 7 | 계약↔코드 어긋남 3건 | 계약 문구 고침 PR 또는 발표에서 밝힐지 결정 | — |
 | 8 | "왜 디지털 트윈인가" 문장 | 확정 문서에 없다 — 발표 문장만 쓸지, 시나리오에 넣을지 | 발표(초안) → 재범 |
 | 9 | 물리 속성 표·튜닝 근거 한 장·성공률 표 | 위 3.2·3.3·3.5 증거를 모은 표 | 발표 |
 | 10 | 발표 시간·영상 규격 | 강사 공지 | 재범 |

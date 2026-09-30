@@ -4,7 +4,7 @@
 >
 > 재범 지시(9/24 14:1x): 밤마다 다중 PC 실습을 한다. 아침에 보고한다.
 > 다중 PC 는 master01 이 stage(Isaac)만 맡는다. master02 가 팔·Nav2·스택·웹을 맡는다. 도메인은 131 이다.
-> 수치는 마클1(master01)·마클2(master02) 관측 세션이 회차 폴더에서 뽑는다. **표는 회차 자료가 오면 채운다.**
+> 수치는 master01·master02 회차 폴더에서 뽑는다. **표는 회차 자료가 오면 채운다.**
 > 앞 표: [rtf 지렛대](challenge-rtf-levers.md)(10건 연속 절 포함).
 
 ## 결론
@@ -46,13 +46,13 @@
 | exp A | 다중 | N=1·1건 | a503611 | | 이번 밤 안 돌림 | | | | | | | |
 | exp B | 다중 | N=1·1건 | 45bf501 | | 이번 밤 안 돌림 | | | | | | | |
 
-- rtf 는 stage `stop` 줄 값이다. 주문 전 대기를 포함한다. "주행 구간" 은 마클1 이 odom 으로 잰 주행 시작부터 끝까지의 Δsim/Δwall 이다.
+- rtf 는 stage `stop` 줄 값이다. 주문 전 대기를 포함한다. "주행 구간" 은 master01 에서 odom 으로 잰 주행 시작부터 끝까지의 Δsim/Δwall 이다.
 - 스택 PC %CPU 는 master02 의 프로세스별 중앙값이다. Nav2 는 controller·planner·bt_navigator 합이다. 스택 PC 1분 load 중앙값은 N=4 3.75, 10건 4.08, N=2 3.41 이다(기준선 13.2).
 - stage VRAM 최대: N=4 7.31 GB, N=2 6.92 GB, 10건 6.86-6.88 GB.
 - 회차 폴더: master01 `~/markle_tmp/m1-mpc-{n4,ten,n2}-fcec7a8-{64,65,66}`, master02 `m2-mp-{n4,ten,n2}-fcec7a8`. master01 녹화 sha256 은 N=4 `767b3d1f…`, N=2 `692813da…` 다.
 - master01 은 브라우저·창 배치 없이 돌았다(렌더 상한 기본 1280x720). 단일 PC 기준 회차와 이 점도 다르다.
 
-복도(병동행 DEPARTED→ARRIVED)와 장면 ②-⑤ 는 마클2 가 master02 nav.log·events.log 에서 뽑았다. 장면 ①·touch·보충 두 번·in_slot 은 stage 로그라 마클1 값이다.
+복도(병동행 DEPARTED→ARRIVED)와 장면 ②-⑤ 는 master02 nav.log·events.log 에서 뽑았다. 장면 ①·touch·보충 두 번·in_slot 은 stage 로그라 master01 값이다.
 
 | 회차 | 복도 sim s | 복도 벽시계 s | ② REFILL_DONE | ③ POUCH_AT_END | ④ POUCH_LOADED | ⑤ ORDER_DONE · DOCKED (sim s) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -87,7 +87,7 @@
 ## 잔류 부하 제거 효과 (master02, 단일 PC, 9/24 오후)
 
 master02 는 9/24 오후까지 관제 Chrome 창이 60개 남아 있었다. 15시간 된 녹화기가 남아 있었다. 그 상태로 회차가 돌았다. 정리 뒤 같은 장비 N=1 한 바퀴다.
-수치는 마클2가 회차 폴더(gpu.csv·sys.csv·stage 로그)에서 뽑았다(#240 최신 마클2 댓글).
+수치는 master02 회차 폴더(gpu.csv·sys.csv·stage 로그)에서 뽑았다(#240 최신 master02 댓글).
 
 | 상태 | 회차 | rtf | loop_hz | load1 중앙 | GPU 온도 중앙 | 열 스로틀(0x20) | 전력 상한(0x4) | GPU W 중앙 | 녹화 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
