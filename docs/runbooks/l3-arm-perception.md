@@ -1,5 +1,7 @@
 # L3 런카드 — UR5 팔·인식
 
+> **상태: 지난 기록 (2026-09-20 기준).** 지금은 [병원 한 바퀴 런카드](hospital-full.md)를 따른다.
+
 런카드는 Isaac 에서 한 장씩 돌리는 확인 절차다. 아래는 VA-1 부터 VA-7 이다.
 
 - 대상: 마스터에서 Isaac 으로 UR5(벨트 끝 받침대 셀)와 손 카메라 인식을 확인하는 카드 7장과, UR5 selfdemo 픽 결과 분류표.
@@ -28,7 +30,7 @@
   - 1·2회차의 첫 세 줄과 첫 실패 줄이 같다. `placed` 3건은 `in_slot=False` 다.
   - 원인 칸: **UR5 prim 이 USD 합성 월드에서 원점**이다. 관절 `localPos0` 쓰기는 됐다(`set_ok`, readback 일치). `SingleArticulation(position=…)` 이 prim 변환에 쓰이지 않았다([진단 회차](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744488538), #322).
   - 이 회차의 `ik_failed` 는 배치 결함이 아니다. Lula `base_pose` 도 `[0,0,0]` 이라 벨트 끝으로 가는 첫 점부터 도달 범위 밖이다.
-  - 수정: 시뮬 SIM-9 2단계(#324, prim 변환을 물리 파싱 전에 USD 에 직접 쓰기)가 main 에 들어갔다.
+  - 수정: SIM-9 2단계(#324, prim 변환을 물리 파싱 전에 USD 에 직접 쓰기)가 main 에 들어갔다.
 - **받침대 고정은 통과했다**(9/20 09:05 master02 headless, tree `644ec0a`, 실습12).
   - `ur5 pin_failed`·`base_frame_mismatch` 0줄. prim·`base_link`·Lula `base_pose` 가 모두 받침대 `[3.25, 0.55, 0.45]`, `tool0_from_pedestal_m=0.839`.
   - 그래도 **픽은 0/5** 다. `placed` 5회 모두 `in_slot=False`, `suction on` 0.
@@ -130,38 +132,38 @@ VA-1 → VA-4 → VA-2 → VA-3 → VA-6 → VA-5 → VA-7. VA-1 은 다른 카�
 - tcp 단계는 보간 뒤 오차가 `--tcp-tolerance`(0.01 m)보다 크면 `--phase-timeout-s`(5 s sim) 동안 더 시도한다.
 - 그래도 못 가면 `TIMEOUT` 을 찍고 **다음 단계로 넘어간다.** 그래서 TIMEOUT 뒤의 줄은 앞 단계를 못 끝낸 상태에서 나온 것이다.
 
-| 보이는 줄 | 가장 그럴듯한 원인(추정) | 추가로 뽑을 줄 | 담당 |
+| 보이는 줄 | 가장 그럴듯한 원인(추정) | 추가로 뽑을 줄 | 볼 코드 |
 | --- | --- | --- | --- |
-| `ur5 disabled reason=…; continuing without --ur5` | 자산 서버에서 `ur5.usd` 를 못 받음, 또는 참조에 `base_link`·끝 링크가 없음 | `reason=` 전문, 자산 루트 경로. 재시도는 `--ur5-usd <로컬 파일>` | 시뮬 |
-| `ur5 world_joints count=0 none (…)` | 자산에 월드 고정 관절이 없어 받침대 보정이 적용되지 않음 | 이어지는 `tcp_source`·`base_frame_mismatch` | 시뮬 |
-| `ur5 world_joints … (instance proxy, not moved …)` | 고정 관절이 instance proxy 라 옮기지 못함(9/17 재발 가능) | 같은 줄의 `local_pos0`, `tcp_source` | 시뮬 |
-| `ur5 pin_failed` · `ur5_prim=[0,0,0]` | UR5 prim 이 USD 에서 원점이다. `localPos0` 쓰기는 됐다(9/20 L3-2 의 사례) | `ur5 pin_check` 전문, `ready … base_pose=` | 시뮬 |
-| `ur5 prim_translate set_ok=False` 또는 `composed_world` 가 받침대가 아님(#324) | prim 변환 쓰기가 실패했거나 부모 변환에 눌렸다 | 같은 줄의 `composed_world=`·`pedestal=`, 이어지는 `pin_check` | 시뮬 |
-| `pin_check` 는 받침대인데 `base_frame_mismatch` 가 남음 | USD 는 맞는데 물리가 다른 자세다 | `tcp_source` 전문, `base_pose=` | 시뮬 |
-| `ur5 base_frame_mismatch` | 판정 조건: `tool0_from_pedestal_m > 1.2` 또는 `base_link` 가 받침대에서 5 cm 넘게 벗어남. 9/17 원인의 재발. **있으면 뒤의 ik_failed·miss 는 결과일 뿐이다** | `ur5 tcp_source` 전문(`base_link=`·`articulation=`·`pedestal=`), `ur5 world_joints` | 시뮬 |
-| `ur5 tcp_source … difference_m=` 가 수 cm 이상 | Lula FK 의 `tool0` 과 끝 prim 이 다른 링크(`end_to_tool=identity (unconfirmed)`) | `ur5 end_link=… end_to_tool=…`, `ur5 ready …` | 시뮬, 비전(L3-VA-4 와 같이 봄) |
-| `ur5 ik_failed phase=above_pouch\|touch\|lift` | 벨트 끝 봉투가 도달 범위 밖이거나 아래를 보는 자세 제약으로 안 풀림(배치 기하) | `ur5 pick … pick=`, 같은 단계의 `ur5 phase=… target=… tcp=… base=…`, `count=` 증가 모양 | 시뮬 |
-| `ur5 ik_failed phase=above_slot\|lower\|retreat` | 상판 칸이 도달 범위 끝이거나 자세 전환이 커서 가지가 튐 | `deck_slot=`, 특정 칸에서만 반복되는지 | 시뮬 |
-| `ur5 TIMEOUT phase=… error_m=…` | IK 는 풀렸지만 드라이브가 5 s 안에 1 cm 안으로 못 감(드라이브·속도 `--ur5-tcp-speed` 0.003·충돌) | 같은 단계의 `ik_failed` 동반 여부, `error_m` 크기(수 mm = 드라이브, 수십 cm = 막힘·IK) | 시뮬 |
-| `ur5 suction miss distance=… limit=0.04` | `touch` 에서 봉투 윗면에 못 닿음(앞 단계 실패의 결과), 또는 TCP 오프셋(`--ur5-tcp-offset` 기본 0)이 흡착면과 다름 | 직전 `ur5 reached\|TIMEOUT phase=touch error_m=`, `distance=` 크기(0.04 바로 위 = 오프셋, 수십 cm = 도달 실패) | 시뮬, 비전(흡착면 정의) |
-| `ur5 suction miss target=none …` | 흡착할 봉투 객체가 없음(이미 치웠거나 pool 에서 빠짐) | `candidates=… nearest=…`, 같은 시각 `pouch picked_by=ur5`·`ros pick_stand_in` | 시뮬 |
-| `ur5 placed deck_slot=N in_slot=False` | 놓기 위치가 칸 밖(벽 위에 걸침, 떨어지며 튐) 또는 운반 중 낙하 | `pouch=` 좌표와 칸 중심, 직전 `lower`·`drop` 의 `error_m`, `holding=` | 시뮬, 비전(놓기 높이) |
-| `suction on` 뒤 `in_slot=False` 이고 봉투가 벨트 근처 | 운반 중 놓쳤다 | `lift`·`above_slot` 의 `TIMEOUT`, `holding=` | 시뮬 |
-| `ur5 deck full slots=…` | 상판 칸을 다 썼다. `--loop` 보다 칸이 적거나 앞 봉투가 칸을 차지했다 | `placed` 줄의 `deck_slot=` 목록, `--deck-count` | 시뮬 |
-| `--loop N` 을 채웠는데 안 끝남 | 종료는 배출 횟수다. 픽 실패여도 루프가 돈다 | `stop reason=` | 시뮬 |
-| 끝이 `app_stopped`·Kit 종료 | 창 모드 `app_stopped`(원인 미확인) 또는 GPU | `a1_probe {…}`, `kit_log tail …` 경로의 마지막 50줄 | 시뮬 |
+| `ur5 disabled reason=…; continuing without --ur5` | 자산 서버에서 `ur5.usd` 를 못 받음, 또는 참조에 `base_link`·끝 링크가 없음 | `reason=` 전문, 자산 루트 경로. 재시도는 `--ur5-usd <로컬 파일>` | 스테이지(`sim/`) |
+| `ur5 world_joints count=0 none (…)` | 자산에 월드 고정 관절이 없어 받침대 보정이 적용되지 않음 | 이어지는 `tcp_source`·`base_frame_mismatch` | 스테이지(`sim/`) |
+| `ur5 world_joints … (instance proxy, not moved …)` | 고정 관절이 instance proxy 라 옮기지 못함(9/17 재발 가능) | 같은 줄의 `local_pos0`, `tcp_source` | 스테이지(`sim/`) |
+| `ur5 pin_failed` · `ur5_prim=[0,0,0]` | UR5 prim 이 USD 에서 원점이다. `localPos0` 쓰기는 됐다(9/20 L3-2 의 사례) | `ur5 pin_check` 전문, `ready … base_pose=` | 스테이지(`sim/`) |
+| `ur5 prim_translate set_ok=False` 또는 `composed_world` 가 받침대가 아님(#324) | prim 변환 쓰기가 실패했거나 부모 변환에 눌렸다 | 같은 줄의 `composed_world=`·`pedestal=`, 이어지는 `pin_check` | 스테이지(`sim/`) |
+| `pin_check` 는 받침대인데 `base_frame_mismatch` 가 남음 | USD 는 맞는데 물리가 다른 자세다 | `tcp_source` 전문, `base_pose=` | 스테이지(`sim/`) |
+| `ur5 base_frame_mismatch` | 판정 조건: `tool0_from_pedestal_m > 1.2` 또는 `base_link` 가 받침대에서 5 cm 넘게 벗어남. 9/17 원인의 재발. **있으면 뒤의 ik_failed·miss 는 결과일 뿐이다** | `ur5 tcp_source` 전문(`base_link=`·`articulation=`·`pedestal=`), `ur5 world_joints` | 스테이지(`sim/`) |
+| `ur5 tcp_source … difference_m=` 가 수 cm 이상 | Lula FK 의 `tool0` 과 끝 prim 이 다른 링크(`end_to_tool=identity (unconfirmed)`) | `ur5 end_link=… end_to_tool=…`, `ur5 ready …` | 스테이지, 인식(L3-VA-4 와 같이 봄) |
+| `ur5 ik_failed phase=above_pouch\|touch\|lift` | 벨트 끝 봉투가 도달 범위 밖이거나 아래를 보는 자세 제약으로 안 풀림(배치 기하) | `ur5 pick … pick=`, 같은 단계의 `ur5 phase=… target=… tcp=… base=…`, `count=` 증가 모양 | 스테이지(`sim/`) |
+| `ur5 ik_failed phase=above_slot\|lower\|retreat` | 상판 칸이 도달 범위 끝이거나 자세 전환이 커서 가지가 튐 | `deck_slot=`, 특정 칸에서만 반복되는지 | 스테이지(`sim/`) |
+| `ur5 TIMEOUT phase=… error_m=…` | IK 는 풀렸지만 드라이브가 5 s 안에 1 cm 안으로 못 감(드라이브·속도 `--ur5-tcp-speed` 0.003·충돌) | 같은 단계의 `ik_failed` 동반 여부, `error_m` 크기(수 mm = 드라이브, 수십 cm = 막힘·IK) | 스테이지(`sim/`) |
+| `ur5 suction miss distance=… limit=0.04` | `touch` 에서 봉투 윗면에 못 닿음(앞 단계 실패의 결과), 또는 TCP 오프셋(`--ur5-tcp-offset` 기본 0)이 흡착면과 다름 | 직전 `ur5 reached\|TIMEOUT phase=touch error_m=`, `distance=` 크기(0.04 바로 위 = 오프셋, 수십 cm = 도달 실패) | 스테이지, 인식(흡착면 정의) |
+| `ur5 suction miss target=none …` | 흡착할 봉투 객체가 없음(이미 치웠거나 pool 에서 빠짐) | `candidates=… nearest=…`, 같은 시각 `pouch picked_by=ur5`·`ros pick_stand_in` | 스테이지(`sim/`) |
+| `ur5 placed deck_slot=N in_slot=False` | 놓기 위치가 칸 밖(벽 위에 걸침, 떨어지며 튐) 또는 운반 중 낙하 | `pouch=` 좌표와 칸 중심, 직전 `lower`·`drop` 의 `error_m`, `holding=` | 스테이지, 인식(놓기 높이) |
+| `suction on` 뒤 `in_slot=False` 이고 봉투가 벨트 근처 | 운반 중 놓쳤다 | `lift`·`above_slot` 의 `TIMEOUT`, `holding=` | 스테이지(`sim/`) |
+| `ur5 deck full slots=…` | 상판 칸을 다 썼다. `--loop` 보다 칸이 적거나 앞 봉투가 칸을 차지했다 | `placed` 줄의 `deck_slot=` 목록, `--deck-count` | 스테이지(`sim/`) |
+| `--loop N` 을 채웠는데 안 끝남 | 종료는 배출 횟수다. 픽 실패여도 루프가 돈다 | `stop reason=` | 스테이지(`sim/`) |
+| 끝이 `app_stopped`·Kit 종료 | 창 모드 `app_stopped`(원인 미확인) 또는 GPU | `a1_probe {…}`, `kit_log tail …` 경로의 마지막 50줄 | 스테이지(`sim/`) |
 
 ### ROS 경로(`--ur5 --mode ros` + 실물 `arm`·`pouch_detector`)에서 처음 볼 것
 
 selfdemo 가 통과해도 이 경로는 따로 본다. 팔 노드가 자체 DH IK 로 관절 명령을 내고 목표를 TF 로 받기 때문이다.
 계약 3절은 `deck_slot_N` 의 N 이 0 부터인지 1 부터인지 적지 않았다. 결정 전에는 첫 픽이 팔을 움직이기 전에 닫힌다.
 
-| 보이는 줄 | 가장 그럴듯한 원인(추정) | 추가로 뽑을 줄 | 담당 |
+| 보이는 줄 | 가장 그럴듯한 원인(추정) | 추가로 뽑을 줄 | 볼 코드 |
 | --- | --- | --- | --- |
 | `not_detected` + `놓을 곳 TF 없음: amr_1/deck_slot_0` | 칸 TF 번호가 어긋난다. Isaac 은 1부터, `target_slot` 은 0부터다 | `tf2_echo …/deck_slot_1`, goal `target_slot` | 계약 결정 |
-| `not_detected` 인데 TF 는 있고 `pose` 가 0 | `pouch_width_m`·`pouch_distance_m` 가 둘 다 0 이다 | detector 기동 경고, pouches `pose` | 비전·팔 |
-| 접근·파지 자세에서 `grasp_failed`(IK 실패) | 팔 노드 DH 가 자산과 다르거나(`L3-VA-4` 미확인), 흡착면 오프셋(`grasp_z_offset_m`)이 0 이다 | arm 로그의 IK 실패 줄(위치·회전 오차), `L3-VA-4` 의 FK↔TCP 값 | 비전·팔 |
-| 파지는 됐는데 `POUCH_LOADED` 뒤 봉투가 칸 밖 | 놓기 높이(`place_z_offset_m`)가 0 이거나 칸 프레임 원점 해석이 다르다(윗면 중심, 결정 23번) | `deck_slot_N` TF 와 봉투 월드 위치, `place_z_offset_m` | 비전·팔, 시뮬(프레임) |
+| `not_detected` 인데 TF 는 있고 `pose` 가 0 | `pouch_width_m`·`pouch_distance_m` 가 둘 다 0 이다 | detector 기동 경고, pouches `pose` | 인식·팔 노드 |
+| 접근·파지 자세에서 `grasp_failed`(IK 실패) | 팔 노드 DH 가 자산과 다르거나(`L3-VA-4` 미확인), 흡착면 오프셋(`grasp_z_offset_m`)이 0 이다 | arm 로그의 IK 실패 줄(위치·회전 오차), `L3-VA-4` 의 FK↔TCP 값 | 인식·팔 노드 |
+| 파지는 됐는데 `POUCH_LOADED` 뒤 봉투가 칸 밖 | 놓기 높이(`place_z_offset_m`)가 0 이거나 칸 프레임 원점 해석이 다르다(윗면 중심, 결정 23번) | `deck_slot_N` TF 와 봉투 월드 위치, `place_z_offset_m` | 인식·팔 노드, 스테이지(프레임) |
 
 ### 받침대 고정 뒤: 막힘인가 추종인가 (실습12·12c 기준)
 
@@ -182,13 +184,13 @@ selfdemo 가 통과해도 이 경로는 따로 본다. 팔 노드가 자체 DH I
 
 ## 3. 9/20 L3-1 보충 시간 — 관측과 해석
 
-**관측**(이슈 #240, 맥마클 관측을 작전이 대리 게시):
+**관측**(이슈 #240, master01 관측):
 - 1회차 [issuecomment-5743927668](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5743927668), 2회차 [issuecomment-5744000805](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5744000805). tree `419b20b`.
 - M0609 보충(`REFILL_REQUESTED` → `REFILL_DONE`)은 ibu 19.95·21.27 s, amox 18.69 s 였다. 실습8(`a94f06e`)은 46.4–52.4 s 였다.
 - 팔 로그의 단계 시간 합은 23.68·21.47·25.02 s 였다. 잡기·넣기·재생성 줄과 이벤트 셋은 보충마다 모두 있었다.
 - `guarded module: motion=…` 줄은 0건이었다.
 
-**해석**(비전·팔, 코드와 PR 본문을 읽은 판단이고 원본 로그로 구간을 나누지 않았다):
+**해석**(코드와 PR 본문을 읽은 판단이고 원본 로그로 구간을 나누지 않았다):
 - 단축의 원인은 #228 로 본다. 실습8 은 #228 머지 전의 tree 에서 돌았다.
   - #228 전에는 궤적 점마다 고정 대기를 했는데, Isaac 시계가 1/60 s 계단이라 점마다 두 틱이 들었다. 그래서 모든 궤적이 설계의 1.67배였다.
   - #228 은 이것을 흐른 sim 시간 기준으로 바꾸고, 이어지는 이동 사이의 중간 도착 대기를 없앴다.

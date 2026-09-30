@@ -1,6 +1,8 @@
 # L3 스택 기동 조합과 opt-in 짝
 
-- 대상: 마스터(`master01`·`master02`)에서 Isaac 스테이지·스택·팔을 같이 띄우는 사람과 관측 세션.
+> **상태: 지난 기록 (2026-09-20 기준).** 지금은 [병원 데모 런북](hospital-demo.md)을 따른다.
+
+- 대상: 마스터(`master01`·`master02`)에서 Isaac 스테이지·스택·팔을 같이 띄우는 사람.
 - 기준: `main` `e271081`(#296 머지 뒤). `tools/demo_v2.sh`, `src/rokey_p3_bringup/launch/stub_loop.launch.py`, 패키지 README, [계약 v1](../architecture/delivery-contract-v1.md).
 - 상태: 코드와 README 에서 읽은 것이다. 이 조합을 Isaac 에서 켜 본 것은 1절(시연 경로)뿐이고, 3절의 opt-in 은 **L3 미실행**이다.
 - 증거 run 을 돌리는 순서는 [증거 실행 runbook](evidence-run-pharmacy-lap.md)에 있다.

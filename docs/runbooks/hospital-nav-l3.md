@@ -1,9 +1,12 @@
 # 병원 씬 주행 v0 — PDF 기대 경로 셋 (L3 런북)
 
-기준: 브랜치 `feat/sim-hospital-nav-anchors`(이 문서와 같은 PR). 장면: `sim/scenes/hospital_navigationv1.usda`.
-**Isaac 에서 돈 적이 없다**(L3 미실행). 지도·앵커·구역·경로는 이 PR에서 USD로 만든 것이다.
+- 상태: 병원 주행 참고 문서다. **지금도 쓰는 절은 5절(지도·앵커·구역·경로 다시 만들기)과 8절(장애물 층이 듣는 토픽)이다.**
+- 2–4절과 6·7절은 9/23 주행 단독 L3 기록이다(waypoints v0, Nav2 트랙 3–6회차). 스테이지 preset 은 `hospital-nav` 다.
+- 지금 한 바퀴의 주행은 `tools/demo_v2.sh` 가 띄운다. Nav2, 전 높이 `hospital.yaml`, `nav2_final_approach:=true localization:=odom` 이다(`nav_cmd`). 명령은 [hospital-full 2절](hospital-full.md#2-한-바퀴)이다.
+- 기준: 2026-09-30 에 `v1.1.0`(`f316197`)의 `nav_cmd`·`sim/standalone/hospital_nav_files.py`·zones 두 벌과 대조했다. 장면: `sim/scenes/hospital_navigationv1.usda`.
+- 처음 쓸 때(9/23, 브랜치 `feat/sim-hospital-nav-anchors`)는 Isaac 에서 돈 적이 없었다. 지도·앵커·구역·경로는 그 PR 에서 USD 로 만들었다.
 
-> **한계.** 지도는 USD **렌더 기하**로 만든 것이다. Isaac PhysX 충돌 기반 생성기와는 대조하지 않았다.
+> **한계(9/23 v0).** 지도는 USD **렌더 기하**로 만든 것이다. Isaac PhysX 충돌 기반 생성기와는 대조하지 않았다.
 > 정차 자세의 팔 도달은 표준 UR5 DH로 IK만 풀었다. 경로 충돌은 안 봤다.
 > 주행은 고정 경로 추종(waypoints)이다. Nav2·AMCL·라이다는 쓰지 않는다.
 > 합본 자산에는 라이다·손목 카메라가 없다(#408 6.5절).
@@ -50,7 +53,7 @@ done
 AMR은 yaw 0으로 선다. `dock_1`의 yaw(−90°)는 첫 복귀 때 맞춘다.
 병원 컨베이어와의 통합은 다음 단계다. `--no-room`이어도 스테이지 벨트는 만들어진다.
 빈월드 자리, x 1.35–2.95·y 1.0·z 0.75다. 로비에 남는다. 경로에서 가장 가까운 곳은 2.0 m다.
-이 숫자는 작전 세션이 계산한 값이다.
+이 숫자는 오프라인 계산값이다.
 
 ## 3. 판정선 (결과를 보기 전에 고정)
 
@@ -91,9 +94,21 @@ python3 sim/standalone/usd_occupancy_map.py --usd <로컬 사본.usda> --out-dir
 python3 sim/standalone/hospital_nav_files.py --zones  > src/rokey_p3_description/config/zones.hospital.yaml
 python3 sim/standalone/hospital_nav_files.py --routes > src/rokey_p3_description/config/routes.hospital.yaml
 python3 sim/standalone/hospital_nav_files.py --report    # 정차 자세·접근점·경로 여유·팔 IK
+# 카메라 집기(v1.1.0 병원 기본)의 zones·routes 는 --receiver 로 만든다(dock_1 = load = 탁자 앞 적재 자리, #797)
+python3 sim/standalone/hospital_nav_files.py --receiver --zones  > src/rokey_p3_description/config/zones.hospital-receiver.yaml
+python3 sim/standalone/hospital_nav_files.py --receiver --routes > src/rokey_p3_description/config/routes.hospital-receiver.yaml
 ```
 
 pxr 는 usd-core 또는 Isaac python 이다. 씬이 바뀌면 위를 다시 돌리고 `sim/tests/test_hospital_nav.py` 가 잡는다.
+
+`v1.1.0` 의 두 zones 파일에서 `dock_1` 은 `load` 와 같은 자세다(#790, #797). 오케스트레이터는 그때 적재 GoToZone 없이 도크에서 바로 싣는다(`trip_fsm.load_is_dock`).
+
+| 파일 | `dock_1` = `load` (x, y, yaw) | 쓰는 구성 |
+| --- | --- | --- |
+| `zones.hospital.yaml` | (−8.995, 4.686, −90°) | 참값 집기(`P3_CAMERA_POUCHES=0`, protocol v4) |
+| `zones.hospital-receiver.yaml` | (−8.266, 4.102, −90°) | 카메라 집기(`v1.1.0` 병원 기본) |
+
+dock_2–4 는 두 파일에서 같다. (−6.015, 4.686)·(−3.018, 4.686)·(−0.076, 4.686), yaw −90° 다(#795).
 
 ## 6. Nav2 트랙(같은 경로 셋을 Nav2 로)
 
@@ -186,7 +201,7 @@ Isaac 5.1 원본 `ridgeback_ur5.usd`를 읽어 `base_link/visuals/mesh_0`가 시
 
 **같이 볼 것.** 장애물 층이 살아나면 7절의 차체 반사가 처음으로 비용에 들어간다. `여유` 가 자리와 상관없이
 0.5 m 근처에 붙어 있으면 자기 몸이다. 그리고 **라이다는 시각 메시도 본다** — 스캔 높이(0.1–0.6 m)에 세운
-소품은 가짜 장애물이 된다. 최적화 9/24 다. 병원 데코는 벽에 붙인다. 1.0 m 위다. 바닥 띠는 1 mm 이하다.
+소품은 가짜 장애물이 된다(9/24). 병원 데코는 벽에 붙인다. 1.0 m 위다. 바닥 띠는 1 mm 이하다.
 
 **교훈.** 코스트맵 미수신·제한 미적용·관측원 미구독 셋 다 **조용히** 났다. 구독은 붙고 메시지도 오는데
 내용이 비었다. 로그를 오래 읽기보다 `ros2 node info <노드>` 로 무엇을 실제로 구독하는지 먼저 본다.
