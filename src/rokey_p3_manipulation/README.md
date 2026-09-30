@@ -1,5 +1,9 @@
 # rokey_p3_manipulation
 
+v1.1.0 병원 한 바퀴에서 `m0609_arm` 은 orchestrator 가 `/m0609/refill` 을 부르면 3축 레일 위 M0609 로 선반 약통을 조제기에 넣는다(`scene_version:=2`, `v2_rail_select:=preferred_first`, `container_check:=true`).
+UR5 `arm`(AMR 합본)은 A1 탁자에서 봉투를 손 카메라 QR 로 확인해 집고, 병상 인식표 QR 을 읽은 뒤 보관함에 놓는다(`ur5_arm.amr-combined.camera-receiver.yaml`, #796).
+두 노드 모두 `tools/demo_v2.sh` 가 띄운다. 레일 선택 기본값의 차이는 [아래 절](#레일-후보-선택-노드-기본과-시연-기본)에 있다.
+
 M0609 캐니스터 보충, UR5 의 벨트 끝 픽과 침상·스테이션 플레이스. **manipulation 담당**의 단독 영역이다.
 같은 담당이 `rokey_p3_perception` 도 소유한다.
 
@@ -13,13 +17,14 @@ M0609 캐니스터 보충, UR5 의 벨트 끝 픽과 침상·스테이션 플레
 | M0609 Isaac `selfdemo` | Lula IK 로 목표 TCP 자세를 풀고 도달한 관절값을 `teach` 후보로 기록 | 별도 Isaac 실행이다. ROS `m0609_arm` 이 Lula 를 호출하지는 않는다 |
 
 M0609 의 USD·URDF·Lula robot description YAML 은 [sim README 의 9/17 자산 확인](../../sim/README.md#배치--임시-시나리오-자리)에 기록된 현장 파일이다. 이 저장소에는 없다. DH 를 직접 확인하지 않았다는 사실은 **자체 DH 모델의 미확인 상태**이며, Lula IK 에 필요한 모델 파일이 없다는 뜻은 아니다.
-`m0609_arm` 은 세 모드가 있다. 기본(v0)은 레일 없는 고정 스테이지의 관절 waypoint 다. `rail_enabled:=true`(v1, #154·#165)는 2축 레일 teach 파일, `scene_version:=2`(v2, #177·#186·#190)는 3축 레일과 실행 중 IK 계획이다. 9/21 시연은 v2 다(아래 [레일 보충 v2](#레일-보충-v2-scene_version2)). Lula(Isaac `selfdemo`)는 여전히 이 노드의 실행 경로에 없다. v2 는 저장소의 명목 기구학(#144)을 쓴다(TCP 대조는 아래 `m0609_kinematics` 항목).
+`m0609_arm` 은 세 모드가 있다. 기본(v0)은 레일 없는 고정 스테이지의 관절 waypoint 다. `rail_enabled:=true`(v1, #154·#165)는 2축 레일 teach 파일, `scene_version:=2`(v2, #177·#186·#190)는 3축 레일과 실행 중 IK 계획이다. 9/21 시연과 v1.1.0 병원 한 바퀴는 v2 다(아래 [레일 보충 v2](#레일-보충-v2-scene_version2), `tools/demo_v2.sh` 의 `arm_cmd`). Lula(Isaac `selfdemo`)는 여전히 이 노드의 실행 경로에 없다. v2 는 저장소의 명목 기구학(#144)을 쓴다(TCP 대조는 아래 `m0609_kinematics` 항목).
 
 - 노드: `ros2 run rokey_p3_manipulation arm`
   - 내는 것: `/<robot>/arm/joint_command` (UR5 6개만 position), `/<robot>/gripper/command`,
     `/<robot>/arm/at_home` (5 Hz, 홈 0.05 rad 이내 + 활성 goal 없음), `/events`
   - 받는 것: `/<robot>/joint_states`, `/<robot>/gripper/holding`, `/<robot>/base/stopped`,
-    `/<robot>/hand_camera/pouches`, `/<robot>/hand_camera/tag_reads`, `/pharmacy/belt`, `/events`
+    `/<robot>/hand_camera/pouches`, `/<robot>/hand_camera/tag_reads`, `/pharmacy/belt`, `/events`.
+    `pouch_source`·`scan_tag_source` 가 `sim` 이면 `/<robot>/sim/pouches`·`/<robot>/sim/tag_reads` 를 대신 받는다
   - 파라미터(기본값). 프레임 이름·오프셋·거리는 **마스터에서 확인**하고 덮는다.
     - `robot_id`(`amr_1`), `joint_names`(`shoulder_pan_joint` 등 UR5 표준 6개), `home_joint_positions`(0 × 6), `home_tolerance_rad`(`0.05`)
     - `joint_limits_low/high`(**Isaac 자산 한계**: elbow 만 ±π, 나머지 ±2π). 파라미터가 자산보다 넓으면 좁힌다
@@ -30,6 +35,13 @@ M0609 의 USD·URDF·Lula robot description YAML 은 [sim README 의 9/17 자산
     - `pick_timeout_s`(`60.0`, 계약 7절), `detection_timeout_s`(`5.0`), `detection_max_age_s`(`1.0`, 계약 2.4절), `approach_height_m`(`0.10`)
     - `grasp_z_offset_m`·`place_z_offset_m`(`0.0`), `grasp_settle_s`(`0.5`), `release_settle_s`(`0.3`)
     - `scan_timeout_s`(`30.0`, 계약 7절), `tag_standoff_m`(`0.0`. 0 이면 `ScanTag` 를 시도하지 않고 `UNREADABLE`)
+    - `via_joint_positions`(형만 선언, 비면 끔. 홈↔작업 사이 경유 관절 자세 6개), `arrival_check_enabled`(`true`), `arrival_tolerance_rad`(`0.05`), `arrival_timeout_s`(`2.0`)
+    - `arm_base_frame_convention`(`base`), `arm_base_frame_check`(`true`, 기동 때 FK 와 손목 TF 로 프레임 축을 확인하고 다르면 기동 거부), `arm_base_frame_check_tries`(`40`), `wrist_link_frame`(빈 값)
+    - `deck_slot_frame_base`(`0`. Isaac 칸 프레임은 1 부터라 합본 파일은 1), `deck_pick_from_frame`(`false`), `pouch_height_m`(`0.01`), `grasp_hold_timeout_s`(`2.0`)
+    - `pouch_source`·`scan_tag_source`(`camera` | `sim`). launch 인자가 params 파일보다 우선한다([bringup README](../rokey_p3_bringup/README.md))
+    - `vision_check`(`false`), `vision_check_timeout_s`(`1.0`), `vision_check_tolerance_m`(`0.05`), `vision_check_lookback_s`(`3.0`). 참값으로 집을 때 검출과 대조한다
+    - `belt_pick_lock_wrist`(`false`), `belt_pick_contact_drop_m`(`0.0`, 0–0.06 m). 켜면 카메라 벨트(탁자) 픽에서 손목(J6)을 관측 직후 값으로 고정하고 이 거리만큼 더 내려 접촉 흡착한다.
+      v1.1.0 병원 카메라 파일은 `true`·`0.05` 다(#796, 실측 보정이고 근본 수정이 아니다)
   - 선택(opt-in) `arm_clear_of_belt`(계약 11.6): `arm_clearance_enabled`(`false`). 켜면 `/<robot>/arm/clear_of_belt`(`ArmClearance`,
     `arm_clearance_rate_hz` 10 Hz)를 내고 `/<robot>/gripper/state`(`GripperState`)를 받는다. 끄면 토픽·구독을 만들지 않는다.
     - 판정은 `belt_lane_clearance.judge`: 실측 `joint_states` FK 의 링크 6 + 공구 + 파지물 vs 통로 상자 → UNKNOWN/CLEAR/INTRUDING.
@@ -107,7 +119,7 @@ M0609 의 USD·URDF·Lula robot description YAML 은 [sim README 의 9/17 자산
 
 ## 칸별 계획 캐시 파일 (`plan_cache_dir`)
 
-`m0609_arm` 은 inventory 를 받으면 칸마다 보충 계획을 미리 푼다. 병원 18칸이 **73.6 s** 였다(최적화 9/23,
+`m0609_arm` 은 inventory 를 받으면 칸마다 보충 계획을 미리 푼다. 병원 18칸이 **73.6 s** 였다(9/23 측정,
 기동 1분 52초 중). 장면·계획 입력·계획 코드가 같으면 답이 같으므로, 다 푼 뒤 파일 하나로 저장하고 다음
 기동에서 읽는다. 순수 로직은 `plan_cache_file.py` 다(ROS 를 import 하지 않는다).
 
@@ -144,13 +156,14 @@ M0609 보충 팔. `ros2 run rokey_p3_manipulation m0609_arm`. 계약 2.1절 M060
   `python3 -m rokey_p3_manipulation.clearance config/m0609_rail_teach.yaml config/m0609_collision.yaml` 로 슬롯마다 표를 낸다. `test/test_clearance.py` 가 L1 이다(실습3 접촉 재현 포함).
 - 순수 로직: `m0609_kinematics.py` — M0609 **명목** 기구학(정기구학, 야코비안, 감쇠 Newton 역기구학, 관절 한계·손목 특이점 검사).
   P2(`ROKEY_P2_B2` `56d8246`)에서 옮겼다(#144). v0·v1 에서는 노드가 실행 중에 IK 를 쓰지 않는다(v1 teach 의 IK 점은 오프라인으로 풀었고, 실행 중에는 TCP 속도 상한용 FK 만). v2 는 실행 중 계획에 IK·FK 를 쓴다.
-  기본값은 blue URDF 명목값이다. TCP 오프셋은 그리퍼가 달라 기본값이 없다. 9/18 에 TCP = `link_6` z 0.19671 m(Simu)로 두고
+  기본값은 blue URDF 명목값이다. TCP 오프셋은 그리퍼가 달라 기본값이 없다. 9/18 에 TCP = `link_6` z 0.19671 m 로 두고
   조제실 스테이지 selfdemo 실측 자세 9개의 FK 를 스테이지 TCP 목표와 대조했더니 1 mm 안이었다. `m0609_isaac_sim.urdf` 와 파일을 직접 대조하지는 않았다.
   `test/test_m0609_kinematics.py` 가 L1 이다.
   파라미터 `shelf_approach_joints`, `shelf_grasp_joints`, `slot_a_approach_joints`, `slot_a_insert_joints`, `slot_b_approach_joints`, `slot_b_insert_joints`, `home_joint_positions` (각 6개, 기본 0 = 아직 안 쟀다).
 - 나머지 파라미터(기본값): `robot_id`(`m0609`), `joint_names`(`joint_1` 에서 `joint_6`), `home_tolerance_rad`(`0.05`), `waypoint_tolerance_rad`(`0.05`),
-  `waypoint_timeout_s`(`10.0`), `joint_limits_low/high`(M0609 자산 한계: `joint_3` ±2.618 rad(±150°), 나머지 ±2π(±360°). sim README·마클2 master02 자산), `command_rate_hz`(`20.0`), `max_joint_speed`(`0.5`), `refill_timeout_s`(`90.0`, 계약 7절),
-  `grasp_settle_s`(`0.5`), `release_settle_s`(`0.3`), `hold_timeout_s`(`2.0`), `open_loop`(`false`).
+  `waypoint_timeout_s`(`10.0`), `joint_limits_low/high`(M0609 자산 한계: `joint_3` ±2.618 rad(±150°), 나머지 ±2π(±360°). sim README·master02 자산), `command_rate_hz`(`20.0`), `max_joint_speed`(`0.5`), `refill_timeout_s`(`90.0`, 계약 7절),
+  `grasp_settle_s`(`0.5`), `release_settle_s`(`0.3`), `hold_timeout_s`(`2.0`), `open_loop`(`false`),
+  `state_gap_grace_s`(`0.2`. 상태 수신 공백만큼 waypoint 시한을 뒤로 민다. 0 이면 예전처럼 공백도 시한에 센다).
 - 결과 `lot_id` 는 지어내지 않는다. goal 에 lot 이 있으면 그대로 되돌리고, 없으면(지금 `Refill` goal 에는 없다) 빈 값이다. `REFILL_DONE` detail 도 lot 없이 `<item_id> slot <a|b>` 다.
   로트·유통기한 데이터는 orchestrator 재고 모듈 것이다(계약 2.1절 끝, 재고는 `dispenser.yaml` 선반 값). 그래서 orchestrator 의 "다르다" 경고가 정상 경로에서 나오지 않는다.
 - 관절 한계: 보충을 시작하기 전에 이 슬롯이 갈 자세 넷(`shelf_approach`, `shelf_grasp`, `slot_<a|b>_approach`, `slot_<a|b>_insert`)과 `home_joint_positions` 를 한계와 비교한다.
@@ -166,10 +179,10 @@ M0609 보충 팔. `ros2 run rokey_p3_manipulation m0609_arm`. 계약 2.1절 M060
   goal 로 홈을 떠난 뒤 `RESET_DONE` 이 오면 새 `joint_states` 로 복귀를 다시 시작한다. 이미 홈이면 명령을 내지 않는다. `ARM_HOME` 은 내지 않는다(계약 2.6절에서 m0609/arm 은 `REFILL_DONE` 만).
 - 닫힌 루프(기본 `open_loop:=false`)는 `/m0609/joint_states` 가 1.0 s 안에 없으면 관절 명령을 내지 않는다. 그래서 **joint_states 없이 띄우면 모든 `Refill` 이 `success=false`** 로 끝난다.
 - `open_loop:=true` 면 `joint_states`·`holding` 없이 시퀀스를 낸다. 도착·낙하 판정을 건너뛴다. stub_sim 의 M0609 흉내도 브릿지도 없을 때만 쓴다.
-- 마스터에서 확인할 것(9/17 저녁 기준, 이 세션은 직접 보지 않았다. 출처를 적는다):
-  - USD 조인트 이름 `joint_1`-`joint_6`: 확인([sim README](../../sim/README.md) 의 9/17 dof 줄, Simu).
-  - 관절 한계: USD 는 `joint_3` ±150°, 나머지 ±360°([sim README](../../sim/README.md), Simu). #107 부터 노드 기본값이 이 값이다(위 파라미터 목록과 "관절 한계" 항목).
-  - waypoint 7개: master02 에서 한 세트를 티칭해 보충 2회가 성공했다(마클2, 작전 전달). 값은 저장소 밖 파라미터 파일이다.
+- 마스터에서 확인할 것(9/17 저녁 기준. 이 절을 쓸 때 직접 보지 않았다. 출처를 적는다):
+  - USD 조인트 이름 `joint_1`-`joint_6`: 확인([sim README](../../sim/README.md) 의 9/17 dof 줄).
+  - 관절 한계: USD 는 `joint_3` ±150°, 나머지 ±360°([sim README](../../sim/README.md)). #107 부터 노드 기본값이 이 값이다(위 파라미터 목록과 "관절 한계" 항목).
+  - waypoint 7개: master02 에서 한 세트를 티칭해 보충 2회가 성공했다(9/17 master02 관측). 값은 저장소 밖 파라미터 파일이다.
   - 그리퍼 `holding`: master02 보충이 성공했으니 왔다고 본다(판단, 토픽 출력은 미확인).
 - **기종: M0609 기준으로 모든 것을 우선 설계한다**(재범 9/18, 병원 씬의 M0617 은 끈다). 계약·코드·이 README·이름·토픽은 `m0609` 다.
   배경: 9/17 master01 Isaac 병원 씬의 매니퓰레이터 prim 경로가 `/World/manipulator/m0617/…` 였다(재범 사진).
@@ -216,7 +229,7 @@ ros2 run rokey_p3_manipulation m0609_arm --ros-args --params-file /absolute/path
 m0609_arm:
   ros__parameters:
     use_sim_time: true
-    max_joint_speed: 0.3          # master02 9/17 실행 값(마클2). 기본 0.5
+    max_joint_speed: 0.3          # master02 9/17 실행 값. 기본 0.5
     waypoint_timeout_s: 10.0      # 기본값
     home_joint_positions: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     shelf_approach_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
@@ -227,11 +240,11 @@ m0609_arm:
     slot_b_insert_joints: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 ```
 
-- **teach 값 7개는 한 실행에서 나온 한 세트만 쓴다.** `joint_6` 은 실행마다 2π 만큼 다르게 나올 수 있다(작전 전달). 다른 실행의 값을 섞으면 waypoint 사이에서 `joint_6` 이 한 바퀴 돈다. 관절 공간 직선 보간이라 2π 를 줄여 주지 않는다.
+- **teach 값 7개는 한 실행에서 나온 한 세트만 쓴다.** `joint_6` 은 실행마다 2π 만큼 다르게 나올 수 있다(9/17 master02 관측). 다른 실행의 값을 섞으면 waypoint 사이에서 `joint_6` 이 한 바퀴 돈다. 관절 공간 직선 보간이라 2π 를 줄여 주지 않는다.
 - `use_sim_time: true` — 대기(`grasp_settle_s` 등)·시한은 sim time 이다(계약 4절). false 면 시작 때 경고가 나온다. `/clock` 이 멈추면 대기는 wall 상한(sim 초 + 4 s)에서 빠져나와 실패한다.
 - `max_joint_speed`(rad/s, 기본 0.5) — 보간 한 점의 크기다(÷ `command_rate_hz`). 줄이면 느리고 부드럽다. 복귀 시간은 (후퇴 자세와 홈의 관절 차 최댓값) ÷ 이 값에 추종 지연을 더한 만큼이다.
 - `waypoint_timeout_s`(sim, 기본 10) — 마지막 점을 낸 뒤 `waypoint_tolerance_rad`(0.05) 이내로 닿기를 기다리는 상한이다. 드라이브가 느리면(sim README: 강성이 낮다) 늘린다.
-- master02 실측(마클2 관측, 작전 전달): 5d6a10b install, `max_joint_speed` 0.3 에서 orchestrator 보충 2회가 성공했다. `REFILL_REQUESTED` → `REFILL_DONE` 28.3 s, 27.35 s sim. #99 전 코드라 결과 뒤 복귀였고 lot_id 를 지어냈다.
+- master02 실측(9/17): 5d6a10b install, `max_joint_speed` 0.3 에서 orchestrator 보충 2회가 성공했다. `REFILL_REQUESTED` → `REFILL_DONE` 28.3 s, 27.35 s sim. #99 전 코드라 결과 뒤 복귀였고 lot_id 를 지어냈다.
 
 - 스텁 한 바퀴에서 이 노드로 바꾸려면 `stub_loop.launch.py use_stub_m0609:=false` 로 stub_arm 의 `/m0609/refill` 을 끄고 이 노드를 따로 띄운다. launch 는 이 노드를 띄우지 않는다.
   stub_sim 이 `emulate_m0609`(기본 true)로 `/m0609/joint_states`·`/m0609/gripper/holding` 을 흉내 내므로 `open_loop` 없이 닫힌 루프로 돈다:
@@ -246,27 +259,27 @@ m0609_arm:
 orchestrator 가 `/m0609/refill` 로 구동한다. **레일은 `/m0609/refill` 안에 숨긴다.** orchestrator·계약 v1·액션 타입은 그대로다.
 
 - 켜기: `rail_enabled:=true`. 끄면(기본) 레일 토픽을 만들지 않고 동작이 이전과 같다(아래 검증).
-- 레일 토픽(**계약 v1 밖**, 스테이지 제안 이름, Simu 9/18 표): 내는 것 `/m0609/rail/joint_command`(reliable, `rail_x`·`rail_y` m), 받는 것 `/m0609/rail/joint_states`(best effort, 30 Hz).
+- 레일 토픽(**계약 v1 밖**, 스테이지 제안 이름, 9/18 표): 내는 것 `/m0609/rail/joint_command`(reliable, `rail_x`·`rail_y` m), 받는 것 `/m0609/rail/joint_states`(best effort, 30 Hz).
   스테이지는 명령을 드라이브 목표로 바로 넣고 보간하지 않는다. 이 노드가 궤적 점을 `rail_command_rate_hz`(50 Hz)로 낸다.
-- 속도(재범 9/18, 실습1 "너무 느리다" → **M0609 최고 속도의 80%**). 레일 모드에서만 쓰고, 레일 끔(v0)은 `max_joint_speed` 등속 그대로다.
+- 속도(재범 9/18, 실습1 "너무 느리다" → M0609 최고 속도의 80%. 재범 9/24 → 팔 관절·TCP 는 **90%**, 레일 축은 80% 그대로). 레일 모드에서만 쓰고, 레일 끔(v0)은 `max_joint_speed` 등속 그대로다.
 
   | 파라미터 | 기본값 | 출처 |
   | --- | --- | --- |
-  | `rail_joint_max_speed` | 2.094, 2.094, 2.513, 3.142, 3.142, 3.142 rad/s | 최고 150/150/180/225/225/225 °/s 의 80%. USD `max_velocity`(실습1 로그 `demo18_stage.log` 485-490행)와 두산 M0609 사양이 같다(Simu 9/18) |
-  | `rail_joint_max_accel` | 4, 4, 4, 6, 6, 6 rad/s² | Simu 제안(사양 근거 없음, 흔들림을 줄이려고 낮게, 판단) |
-  | `rail_tcp_max_speed` | 0.8 m/s | 두산 TCP 1.0 m/s 의 80%. 관절 사다리꼴의 TCP 최고 속도(FK, `rail_tcp_offset_m` = link_6 z 0.19671)가 넘으면 속도 f·가속 f² 로 줄인다 |
-  | `rail_max_speed`, `rail_max_accel` | 0.8, 0.8 m/s · 1.0, 1.0 m/s² | 레일 실물 없음, USD 무제한. Simu 제안 1.0 m/s 의 80%, 가속은 제안값 |
+  | `rail_joint_max_speed` | 2.356, 2.356, 2.827, 3.534, 3.534, 3.534 rad/s | 최고 150/150/180/225/225/225 °/s 의 90%(9/24, 전 80%). USD `max_velocity`(실습1 로그 `demo18_stage.log` 485-490행)와 두산 M0609 사양이 같다(9/18) |
+  | `rail_joint_max_accel` | 4, 4, 4, 6, 6, 6 rad/s² | 스테이지 쪽 제안(사양 근거 없음, 흔들림을 줄이려고 낮게, 판단) |
+  | `rail_tcp_max_speed` | 0.9 m/s | 두산 TCP 1.0 m/s 의 90%(9/24, 전 80%). 관절 사다리꼴의 TCP 최고 속도(FK, `rail_tcp_offset_m` = link_6 z 0.19671)가 넘으면 속도 f·가속 f² 로 줄인다 |
+  | `rail_max_speed`, `rail_max_accel` | 0.8, 0.8 m/s · 1.0, 1.0 m/s² | 레일 실물 없음, USD 무제한. 스테이지 쪽 제안 1.0 m/s 의 80%, 가속은 제안값 |
   | `rail_command_rate_hz` | 50 | 80% 속도에서 20 Hz 면 점 간격이 TCP 4.3 cm(스테이지는 점을 바로 드라이브 목표로 넣는다), 50 Hz 면 1.7 cm |
 
   - 궤적은 **동기화 사다리꼴**이다(`refill_sequence.trapezoid_points`). 모든 관절이 같이 출발·도착하고, 축마다 속도·가속을 넘지 않는다. 짧은 이동은 삼각형이다.
   - **점은 흐른 sim 시간에 맞춰 낸다**(`_stream`, 레일 모드 v1·v2). 점 i 는 시작 뒤 i × 주기에 낼 차례이고, `/clock` 이 한 번 오를 때마다 차례가 된 점 중 마지막 것을 낸다.
     예전에는 점마다 주기(0.02 s)를 기다렸다. Isaac `/clock` 은 계단으로 올라(physics_dt 1/60) 점 하나에 2틱(0.0333 s)이 들었다.
-    실습7-a4 명령 stamp 간격 중앙값이 0.0333 s 였다(마클2). 궤적이 설계의 1.67배였고, 설정 80% 가 실제로는 설정의 약 60%(최고 속도의 약 48%)였다.
+    실습7-a4 명령 stamp 간격 중앙값이 0.0333 s 였다(master02). 궤적이 설계의 1.67배였고, 설정 80% 가 실제로는 설정의 약 60%(최고 속도의 약 48%)였다.
     지금은 시계가 30·60 Hz 어느 쪽이어도 설계 시간이다(L1 `test_a_stream_takes_the_designed_time_on_a_stepped_clock`).
     상태가 끊겼다가 이어 가면 그 점부터 시간을 다시 센다(건너뛰어 튀지 않게). 레일 끔(v0)은 예전 그대로 점마다 기다린다.
   - 가감속 없이 속도만 올리지 않는다. `rail_joint_max_speed` 를 주고 `rail_joint_max_accel` 을 비우면(`[0.0]`) 기동하지 않는다. 둘 다 `[0.0]` 이면 `max_joint_speed` 등속이다.
 - 상태 끊김(레일 모드): `joint_states`·`rail/joint_states` 가 stale(1.0 s, 계약 4절)이면 명령을 멈추고 `stale_grace_s`(3 s wall) 동안 다시 오기를 기다렸다가 이어 간다. 안 오면 실패다.
-  Isaac 창 모드는 한 틱이 느리거나 timeline 복구 중에 세 상태 토픽이 같이 끊길 수 있다(Simu 9/18, 9/17 로그에 0.7 s 공백).
+  Isaac 창 모드는 한 틱이 느리거나 timeline 복구 중에 세 상태 토픽이 같이 끊길 수 있다(9/18, 9/17 로그에 0.7 s 공백).
 - 상태 구독 스레드(레일 모드): `joint_states`·`rail/joint_states`·`gripper/holding` 구독은 `m0609_arm_states` 노드에 있고 전용
   SingleThreadedExecutor 스레드가 돈다. 이 노드의 MultiThreadedExecutor 는 30 Hz 구독 콜백을 0.2-4 s 씩 늦게 한꺼번에 처리했다
   (9/18 docker: 발행은 30 Hz 그대로, 최소 rclpy 노드로도 재현, MultiThreaded 2·4·16 스레드 모두, SingleThreaded 0건).
@@ -283,11 +296,11 @@ orchestrator 가 `/m0609/refill` 로 구동한다. **레일은 `/m0609/refill` �
     기다리는 곳: 잡기·놓기 앞, 레일 이동 앞(접힌 자세 검사), 단계의 마지막, 자기 허용오차가 있는 점(v1 투입구 0.0025 rad).
   - 결과 전 복귀까지 끝나면 단계별 sim 시간 한 줄을 남긴다: `Refill <item> 단계 시간(sim s, …): plan 0.00, rail_to_shelf_z 0.95, … 합 N`.
     마지막 단계 값에는 결과 전 홈 복귀가 들어 있다. 실습7-a4·7-b 에는 단계 시각 기록이 없어 시간을 나누지 못했다.
-  - 팔이 도착했을 때 레일이 목표에서 밀려 있으면 WARN 한 줄(`<phase>: 레일이 밀려 있다 …`). 실패로 보지는 않는다. selfdemo 에서 insert 동안 레일이 `rail_y` 하한까지 밀렸다(Simu).
+  - 팔이 도착했을 때 레일이 목표에서 밀려 있으면 WARN 한 줄(`<phase>: 레일이 밀려 있다 …`). 실패로 보지는 않는다. selfdemo 에서 insert 동안 레일이 `rail_y` 하한까지 밀렸다.
   - 잡기 뒤 놓기 전까지는 매 단계 뒤 낙하(`holding` false)를 본다.
 - 홈 복귀: 팔이 접힌 자세면 레일 홈 → 팔 홈(스테이지 selfdemo 순서). 단계 중간에 끊겼으면 지나온 팔 자세를 거꾸로 되짚어 접힌 자세로 간 뒤 같은 순서다.
-  레일이 선반 앞에 있을 때 홈 자세로 곧장 가면 팔이 선반에 닿을 수 있어서다(Simu: 홈 자세로 레일이 선반 쪽에 가다 막혔다, 판단). 성공·실패는 결과 전, 취소는 결과 뒤인 것은 같다.
-- 시간(v1, 계산): 기본(80%)에서 팔 11.4 s + 레일 4.9-5.3 s ≈ 17 s 에 settle 0.8 s·도착 대기가 더해진다(9/18 첫 판 0.3 rad/s 등속은 ≈ 44 s). `refill_timeout_s` 90 s 안이다. v2 실측은 아래 v2 절.
+  레일이 선반 앞에 있을 때 홈 자세로 곧장 가면 팔이 선반에 닿을 수 있어서다(selfdemo: 홈 자세로 레일이 선반 쪽에 가다 막혔다, 판단). 성공·실패는 결과 전, 취소는 결과 뒤인 것은 같다.
+- 시간(v1, 9/18 계산): 그때 기본(80%)에서 팔 11.4 s + 레일 4.9-5.3 s ≈ 17 s 에 settle 0.8 s·도착 대기가 더해진다(9/18 첫 판 0.3 rad/s 등속은 ≈ 44 s). `refill_timeout_s` 90 s 안이다. v2 실측은 아래 v2 절.
 - 띄우기(스테이지는 [sim README](../../sim/README.md) 의 `demo-ros-refill` 절):
 
 ```bash
@@ -319,12 +332,12 @@ v0·v1에서는 기본 false이고 명시적인 true는 기동 오류다. `scene
 기본 guarded 모듈의 자세·단계·시간은 위 모듈 경로 검토를 따른다.
 
 재범 9/18: 레일 3축(x·y·z), 약통 2종(원통 `cylinder`·모듈 `module`), 선반 4개 16칸, 수납 2종(원형 수납통·조제기 모듈 구멍),
-5분 연속 투입, 선반 칸 랜덤 파지. 스테이지는 Simu `--preset demo-ros-refill-v2`(#170). **새 파라미터로만 켜진다.** 기본값(`1`)·#165 레일 모드·레일 끔은 그대로다.
+5분 연속 투입, 선반 칸 랜덤 파지. 스테이지는 `--preset demo-ros-refill-v2`(#170). **새 파라미터로만 켜진다.** 기본값(`1`)·#165 레일 모드·레일 끔은 그대로다.
 
 - 기하는 스테이지가 준다: `/m0609/shelf/inventory`(std_msgs/String JSON, reliable + transient_local, depth 1, 계약 v1 밖).
-  칸(약통 중심·종류·있음), `items`(item → 종류), 수납 자세, 장애물 박스, 레일 이름·한계·원점. 치수는 하드코딩하지 않는다(세준 실제 USD 로 옮기면 바뀐다).
+  칸(약통 중심·종류·있음), `items`(item → 종류), 수납 자세, 장애물 박스, 레일 이름·한계·원점. 치수는 하드코딩하지 않는다(박세준 실제 USD 로 옮기면 바뀐다).
 - goal 하나: item → 종류 → 칸 시드 랜덤(`v2_seed`, 매 선택을 로그: seed·draw·kind·cell·후보 수) → 계획 → 레일 단계 실행(#154·#165 의 안전 규칙·속도·되짚기 그대로).
-  slot 은 수납 위치를 정하지 않는다(종류가 정한다, Simu 합의). 결과·로그에만 남는다.
+  slot 은 수납 위치를 정하지 않는다(종류가 정한다, 스테이지 쪽과 합의). 결과·로그에만 남는다.
 - 계획(`scene_v2.py`, 순수): 잡기·넣기 자세를 teach 대신 #144 IK 로 실행 중 푼다.
   - 모두 **앞 접근**(공구 +y, 손가락 x 로 닫힘). 위에서 잡은 모듈은 +y 구멍에 못 넣는다(닫힌 손가락 ±0.053 > 구멍 ±0.04).
   - 원통은 윗면 2 cm 아래를 앞에서 잡아 원형 수납통에 중심이 테두리 1 cm 아래로 들어간 곳에서 놓는다(손가락은 테두리 1.5 cm 위).
@@ -339,8 +352,8 @@ v0·v1에서는 기본 false이고 명시적인 true는 기동 오류다. `scene
   - IK 시드 여러 개의 해 중 여유가 가장 큰 것을 쓴다. 넣기 구간은 칸 위치와 무관해 종류마다 한 번만 푼다.
   - 잡은 약통↔자기 수납(RoundBin*·DispenserFront*)은 여유에서 빼고 치수(지름 < 안지름, 단면 < 열림)로 본다.
   - 계획은 `refill_sequence.validate_plan` 으로 teach 와 같은 규칙을 다시 검사한다.
-  - 바닥 선반 받침 0.30 이던 장면(Simu 6543ec4)에서는 아랫단 4칸(약통 z 0.36)이 통과 자세가 없었다(link_2 ↔ 승강판·선반 옆판·윗판).
-    재범 결정으로 받침을 0.55 로 올렸다(Simu c40c3f3, 약통 z 0.61/0.91/1.24/1.54). 이제 16칸 모두 통과한다. 계획 없는 칸이 생기면 처음부터 고르지 않는다.
+  - 바닥 선반 받침 0.30 이던 장면(`6543ec4`)에서는 아랫단 4칸(약통 z 0.36)이 통과 자세가 없었다(link_2 ↔ 승강판·선반 옆판·윗판).
+    재범 결정으로 받침을 0.55 로 올렸다(`c40c3f3`, 약통 z 0.61/0.91/1.24/1.54). 이제 16칸 모두 통과한다. 계획 없는 칸이 생기면 처음부터 고르지 않는다.
 - **기동 캐시**: inventory 를 받으면 별도 스레드가 칸마다 계획을 미리 풀어 둔다(`PlanCache`, #186).
   - 장면(장애물·수납·레일)이 바뀌면 전부 버린다. 칸의 종류·중심·크기가 바뀌면 그 칸만 다시 푼다.
   - 넣기 구간은 종류마다 한 번 풀어 칸끼리 같이 쓴다.
@@ -349,11 +362,11 @@ v0·v1에서는 기본 false이고 명시적인 true는 기동 오류다. `scene
   - master02 실측: 67.8 s(실습7-a4), 75.7 s(7-a5), 83.7 s(실습8), 모두 16/16.
   - goal 이 캐시 전에 오면 그 칸을 그 자리에서 푼다. 로그에 `계산 N s` 로 남는다.
 - 칸: 16칸이다. 바닥 선반 둘(`floor_left`·`floor_right`, 2×2)에 원통 8, 위 선반 둘(`upper_left`·`upper_right`, 2×2)에 모듈 8.
-  수납은 원통 → 원형 수납통(`round`, 안지름 0.12 m, Simu #198. 이전 0.10), 모듈 → 조제기 앞면 구멍(`module`).
+  수납은 원통 → 원형 수납통(`round`, 안지름 0.12 m, #198. 이전 0.10), 모듈 → 조제기 앞면 구멍(`module`).
 - feedback 에 `plan cell=<칸> kind=<종류> seed=<n> draw=<n>` 한 줄을 낸 뒤 단계 이름이 이어진다.
   원통 16단계: `rail_to_shelf_z`·`rail_to_shelf_xy` → `shelf_front`·`grasp_pose`·`grasp`·`lift`·`pull_out`·`fold` → `rail_to_inlet_z`·`rail_to_inlet_xy` →
   `inlet_front`·`above_inlet`·`insert`·`release`·`retreat`·`fold_back`. 모듈은 `above_inlet` 이 없는 15단계다. 레일 단계는 오를 땐 z 먼저, 내릴 땐 xy 먼저라 순서가 바뀐다(예: 위 선반 → 구멍은 `rail_to_inlet_xy` → `rail_to_inlet_z`).
-- `REFILL_DONE` detail(v2): compact JSON 한 줄(`scene_v2.refill_done_detail`, 작전 9/18 결정, 계약 2.6절의 판정에 안 쓰는 메모).
+- `REFILL_DONE` detail(v2): compact JSON 한 줄(`scene_v2.refill_done_detail`, 9/18, 계약 2.6절의 판정에 안 쓰는 메모).
 
   | 필드 | 뜻 |
   | --- | --- |
@@ -383,7 +396,9 @@ v0·v1에서는 기본 false이고 명시적인 true는 기동 오류다. `scene
 
 - 파라미터(기본값): `scene_version`(1), `inventory_topic`(`/m0609/shelf/inventory`), `v2_rail_joint_names`(rail_x·rail_y·rail_z), `v2_rail_max_speed`(0.8 ×3), `v2_rail_max_accel`(1.0 ×3),
   `v2_seed`(0), `v2_ik_seeds`(12), `v2_min_clearance`(0.01), `v2_max_skips`(3), `v2_collision_file`(설치된 `config/m0609_collision.yaml`),
-  `v2_guarded_module_path`(v2·sim time·closed-loop에서는 true, 그 외 기본 false; 시연 스크립트는 false를 명시).
+  `v2_guarded_module_path`(v2·sim time·closed-loop에서는 true, 그 외 기본 false; 시연 스크립트는 false를 명시),
+  `v2_rail_select`(`first_feasible`, 아래 [레일 후보 선택](#레일-후보-선택-노드-기본과-시연-기본)), `plan_cache_dir`(`~/.cache/rokey_p3/plan_cache`, 빈 값이면 끔),
+  `container_check`(`false`), `container_tag_topic`(`/m0609/hand_camera/tag_reads`), `container_read_timeout_s`(`2.0`, sim), `container_check_timeout_s`(`2.0`, wall).
   팔 관절 속도·가속·TCP 상한·명령 주기·settle 은 v1 레일 표와 같은 파라미터다. 계획 제약(`scene_v2.DEFAULT_PARAMS`)은 파라미터가 아니고 코드 값이다.
 
   | 계획 값 | 기본 | 뜻 |
@@ -416,18 +431,30 @@ v0·v1에서는 기본 false이고 명시적인 true는 기동 오류다. `scene
   - `DISPENSER_RESUMED` 는 `Refill` 결과 뒤에 나오고, 결과는 홈 복귀 뒤에 나온다(위 홈 복귀 규칙).
 - 알려진 문제
   - 레일 부품 대부분에 스테이지 collision 이 없다. 그래서 겹침은 계획의 여유와 스테이지의 `rail_overlap` 기록으로만 본다(실습7 P15).
-  - 계획 값의 근거는 Simu 장면(받침 0.55, 원형 수납통 0.12)이다. 세준 실제 USD 로 옮기면 후보(`rail_pick` 등)를 다시 찾아야 할 수 있다.
+  - 계획 값의 근거는 조제실 스테이지 장면(받침 0.55, 원형 수납통 0.12)이다. 병원은 스테이지가 워크셀 실측 JSON(`P3_WORKCELL_LAYOUT`, 18칸)으로 inventory 를 낸다. 박세준 실제 USD 로 옮기면 후보(`rail_pick` 등)를 다시 찾아야 할 수 있다.
   - 보충 중 리셋이면 goal 을 취소한다(실습8: `Refill drug-amox: 취소됨. grasp_pose: 이동 실패`). 잡은 약통은 스테이지 리셋이 되돌린다.
-- 9/21 뒤 과제(작전 9/18, 순서 그대로)
+- 9/21 뒤 과제(9/18 에 적은 순서 그대로. 처리 여부는 이 README 에서 추적하지 않았다)
   1. orchestrator 상태 구독 분리(`feat/orchestrator-state-subscriptions`, PR 없음)를 #185 A2 기준으로 다듬는다.
      수신 노드는 monotonic 수신 시각과 짧은 lock 아래 snapshot 교체만 한다. EventsExecutor 로 바꾸지 않는다. 이 노드의 v2 L2 수신 공백 표본(0-0.59 s)을 근거로 붙인다.
   2. orchestrator·`arm`·`m0609_arm` `main()` 종료 경로 점검. rclpy 7.1.11 `Executor.shutdown` 이 진행 중 callback 을 기다리지 않는다(#189). 지금은 `close()` 가 먼저 돈다(#111·#113·#121).
-- 검증: L1 `test/test_scene_v2.py`(같은 시드 같은 순서, 종류·있음 필터, IK 해 고르기·여유 부족 거부, 계획의 레일 z 안전 순서, 건너뛰기, 캐시, 16칸 모두 계획, 레일 한계 5 cm, detail 왕복, 구동기 요약). 장면은 `test/data/pharmacy_v2.json`(Simu 3f20086 의 `pharmacy_layout_json.py --scene v2`, 받침 0.55·원형 수납통 안지름 0.12, #200). Isaac 은 위 실측 표.
+- 검증: L1 `test/test_scene_v2.py`(같은 시드 같은 순서, 종류·있음 필터, IK 해 고르기·여유 부족 거부, 계획의 레일 z 안전 순서, 건너뛰기, 캐시, 16칸 모두 계획, 레일 한계 5 cm, detail 왕복, 구동기 요약). 장면은 `test/data/pharmacy_v2.json`(`3f20086` 의 `pharmacy_layout_json.py --scene v2`, 받침 0.55·원형 수납통 안지름 0.12, #200). Isaac 은 위 실측 표.
 
-### 레일 후보 선택 옵션과 PR #391 보강
+### 레일 후보 선택: 노드 기본과 시연 기본
 
-`v2_rail_select:=first_feasible`이 기본이다. `preferred_first`는 오프라인 선호 후보를 먼저 검사하는
-실험 옵션이며, open-loop로 켤 수 없다. `mission_cost`는 지원하지 않는 값이다.
+기본값이 두 곳에서 다르다.
+
+| 어디 | 기본값 | 근거 |
+| --- | --- | --- |
+| `m0609_arm` 노드 파라미터 `v2_rail_select` | `first_feasible` | `m0609_arm_node.py`. `ros2 run` 으로 값 없이 띄우면 이 값이다 |
+| `tools/demo_v2.sh` 의 `P3_V2_RAIL_SELECT` | `preferred_first` | #797(v1.1.0)에서 기본으로 켰다(재범 9/29 "디폴트로 켜서"). 되돌리려면 `P3_V2_RAIL_SELECT=first_feasible` |
+
+- `preferred_first` 는 #391(9/21 머지, `914d23d`)이 넣은 모드다. M0609 가 선반 앞에 바짝 붙어 팔을 깊게 접고 비틀어 집던 자세를 피하려고 넣었다(#391 본문).
+- 9/21 이 모드는 opt-in 이었다. v1.0.0(`a5d1107`)의 `demo_v2.sh` 에는 `P3_V2_RAIL_SELECT` 가 없어 노드 기본 `first_feasible` 로 돌았다. 9/29 영상의 비틀기는 그 구성에서 나왔다.
+- 근거는 실습21(9/21, 빈월드, master01, `6246bde` + `v2_rail_select:=preferred_first`)이다. 보충 79회(module 40·cylinder 39) 중 ok 78 이다.
+  실패 1건은 Isaac 창이 닫힌 0.942 s 뒤에 났다. 놓은 뒤 약통 낙하가 2건(둘 다 module) 있었다([#240 5754620387](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5754620387)).
+- v1.1.0 커밋으로 돌린 acceptance 회전은 없다. 병원 워크셀에서 이 모드로 돈 보충 수는 이 README 에서 확인하지 않았다(미확인).
+
+`preferred_first`는 오프라인 선호 후보를 먼저 검사한다. open-loop로 켤 수 없다. `mission_cost`는 지원하지 않는 값이다.
 
 - `first_feasible`은 extra 후보와 `min_elbow_sin`을 읽지 않는다. guarded module 계획기도 기존 경로를 쓴다.
 - `preferred_first`의 팔꿈치 기준은 IK 해마다 여유 순위를 매기기 전에 적용한다.
@@ -448,4 +475,4 @@ v0·v1에서는 기본 false이고 명시적인 true는 기동 오류다. `scene
 이동·도착 대기 중 자세 이탈과 상태 소실, 실패 시 파지 유지·재시도 금지·리셋 경계를 검증한다.
 장면 모델의 오프라인 검사이며 Isaac L3 성공을 뜻하지 않는다. 실습20-B에서 y가 멈춘 직접 원인과
 접촉 전후 관절 시계열은 여전히 현장 확인 대상이다. 배포 전 같은 조건의 A/B 보충 12회 이상 전부 성공과
-사람의 승인이 필요하다. 기존 PR의 성능 표는 이 우회·복귀 경로를 포함하지 않으므로 새 모드의 수치로 재사용하지 않는다.
+사람의 승인이 필요하다(#391 에 적은 조건). #797 은 임재범 결정(9/29)으로 시연 기본을 켰다. 이 조건의 A/B 12회 기록은 이 README 에서 확인하지 않았다(미확인). 기존 PR의 성능 표는 이 우회·복귀 경로를 포함하지 않으므로 새 모드의 수치로 재사용하지 않는다.

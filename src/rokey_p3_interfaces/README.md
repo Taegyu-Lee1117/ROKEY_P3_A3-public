@@ -1,5 +1,9 @@
 # rokey_p3_interfaces
 
+v1.1.0 병원 한 바퀴의 ROS 노드는 모두 이 패키지의 msg 16·srv 3·action 5 로 말한다. 한 바퀴는 `Deliver` 요청 하나에서 시작한다.
+그 안에서 `GoToZone`·`PickPouch`·`ScanTag`·`Refill` 액션과 `Dispense`·`CheckContainer` 서비스가 오간다. 회차 사이 리셋은 `Reset` 이다. 진행은 `/events`(`Event`)에 남는다.
+CODEOWNERS 는 `@jaebeom`(임재범)이다. 필드 변경은 보호 경로 검토를 거친다.
+
 P3 메시지·서비스·액션이다. [시나리오 7절](../../docs/planning/scenario.md#7-이-시나리오가-요구하는-계약-항목)의
 후보 이름을 파일로 옮겼고, 이름과 규칙은 [계약 v1](../../docs/architecture/delivery-contract-v1.md)이 정한다.
 **계약 문서의 상태는 아직 `proposed` 다**(계약 머리). 스텁 한 바퀴는 `v0.2.0` 부터 이 이름들로 돌고, CI 의 L2(`rokey_p3_bringup` 테스트)가 PR 마다 다시 돌린다.
@@ -25,8 +29,8 @@ accepted 로 바꾸는 것은 팀 결정이다.
 | `msg/Event.msg` | 실행 이벤트 한 줄. 이름 상수 26개(`RESET_BEGIN` 포함, #76) | 모든 노드 → 메트릭 |
 | `msg/BeltState.msg` | 벨트 점유·끝 정지·봉투 주문 ID | isaac → 오케스트레이터·manipulation |
 | `msg/CabinetObservation.msg` | 평가 전용 보관함 관측 | isaac → `event_logger` **만** |
-| `msg/DispenserSlot.msg`, `msg/DispenserStatus.msg` | 조제기 슬롯·상태 | 조제기 → 오케스트레이터 |
-| `msg/TagRead.msg` | QR 판독 결과 | perception → manipulation·오케스트레이터 |
+| `msg/DispenserSlot.msg`, `msg/DispenserStatus.msg` | 조제기 슬롯·상태(`/pharmacy/dispenser/status`) | 오케스트레이터(재고 모듈) → `status_monitor`·관제 웹 |
+| `msg/TagRead.msg` | QR 판독 결과. `kind` 는 환자·스테이션·봉투·약통(`cn-`)·모듈(`md-`) 다섯 | perception → manipulation·오케스트레이터 |
 | `msg/PouchDetection.msg`, `msg/PouchDetectionArray.msg` | 봉투 검출 + QR | perception → manipulation |
 | `msg/BeltObservation.msg` | 벨트 관측(점유·봉투 운동·적용된 구동 명령, epoch·seq·mode). `/pharmacy/belt` 와 병행 | isaac → 오케스트레이터·manipulation |
 | `msg/GripperState.msg`, `msg/GripperCommand.msg` | 흡착 관측(HELD/RELEASED, VIRTUAL/PHYSICAL, 적용한 명령 seq)과 seq 붙은 흡착 명령. `gripper/holding`·`gripper/command` 와 병행 | isaac ↔ manipulation |
@@ -46,7 +50,7 @@ accepted 로 바꾸는 것은 팀 결정이다.
 아래 셋은 [계약 v1](../../docs/architecture/delivery-contract-v1.md)이 정한다(상태 proposed).
 
 - QR 내용 형식 — [계약 7절](../../docs/architecture/delivery-contract-v1.md#7-id타임아웃재시도).
-  `ord-`, `pt-`, `st-` 접두로 `TagRead.kind` 를 정한다.
+  `ord-`, `pt-`, `st-` 접두로 `TagRead.kind` 를 정한다. 약통 `cn-`·모듈 `md-` 는 [QR·DB·카메라 계약](../../docs/architecture/qr-db-camera-contract-v1.md)이 더했다.
 - 좌표 프레임 이름과 시간 기준 — [계약 3절](../../docs/architecture/delivery-contract-v1.md#3-프레임과-단위),
   [계약 4절](../../docs/architecture/delivery-contract-v1.md#4-시간epochstale).
 - 토픽 이름과 QoS — [계약 2절](../../docs/architecture/delivery-contract-v1.md#2-토픽서비스액션).
