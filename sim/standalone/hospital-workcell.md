@@ -1,5 +1,8 @@
 # 병원 조제실 ROS 실습과 투입구 시각 데모
 
+> **상태: 지난 기록 (2026-09-22 기준).** 지금 병원 한 바퀴는 [병원 전 구간 런카드](../../docs/runbooks/hospital-full.md)와 [sim README 현행 절](../README.md#지금-무엇이-현행인가-v110-병원-한-바퀴)을 따른다.
+> 지금은 `--preset hospital --workcell-layout` 을 `tools/demo_v2.sh` 가 띄운다. 아래 `--preset demo-ros-refill-v2` 명령은 9/22 실습31·35 의 구성이다.
+
 #484 병원 배치와 #485 조제기 에셋을 사용한다. 실제 로봇 실습은 `pharmacy_stage.py --workcell-layout`와 기존 `m0609_arm`을 연결한다. 아래의 `hospital_workcell_demo.py`는 별도의 키네마틱 시각 데모다. 색상·데코는 후속 작업이다.
 
 ## 기존 알고리즘으로 실행
@@ -7,13 +10,14 @@
 `prepare_workcell_integration.py`는 선반 67-75의 판 높이·측면·뒷면, 조제기 메시와 투입구를 측정하고 새 외부 폴더에 `base.usda`, `workcell.json`, `measurements.json`을 만든다. 소스 USD는 수정하지 않는다. 9개 선반 각각 원통·모듈 1개, 총 18개다. 기본 물품 치수는 아래 시각 데모와 같다.
 
 ```bash
-python3 sim/standalone/prepare_workcell_integration.py \
-  --base-usd /absolute/path/to/resolved-hospital-navigationv1.usda \
+~/isaacsim/python.sh sim/standalone/prepare_workcell_integration.py \
+  --base-usd sim/scenes/hospital_navigationv1.usda \
   --dispenser-usd src/rokey_p3_description/models/dispenser/dispenser.usdc \
-  --output /absolute/path/to/new-layout --pill-offset .30 -.10 0
+  --output /absolute/path/to/new-layout
 ```
 
-이 준비 명령에는 `pxr`이 필요하다(Isaac Python 또는 usd-core 환경). `--pill-offset`은 원통 투입구의 월드 X/Y/Z 이동량이다. 위 후보는 오른쪽 30 cm/앞쪽 10 cm 이동하며 조제기 고정판과 연결 받침을 유지한다. 준비 파일과 계획 로그를 같이 보존한다. 기본 offset은 0이므로 생략한 배치는 동일 후보가 아니다.
+이 준비 명령에는 `pxr`이 필요하다. usd-core 가 있는 `python3` 로도 돈다. Isaac `python.sh` 면 준비기가 Kit 를 headless 로 띄운다. 출력은 `base.usda`·`workcell.json`·`measurements.json`·`dispenser-placement.json` 넷이다. 준비 파일과 계획 로그를 같이 보존한다.
+9/22 실습 원본은 `--pill-offset .30 -.10 0`(원통 투입구 이동)을 썼다. 저장소 준비기에는 이 인자가 없다. 투입구를 옮기지 않기로 한 결정은 재범 9/22 #496 이다(`prepare_workcell_integration.py` 머리말). 투입구를 옮긴 base 는 조제기 검사에서 physics 시작 전에 멈춘다.
 
 ROS를 source하지 않은 Isaac 셸에서 실행한다. `ROS_DOMAIN_ID`는 다른 실습과 겹치지 않는 값으로 고정하고 Isaac·노드·기록기에 똑같이 준다.
 
@@ -71,7 +75,7 @@ PYTHONPATH=sim/standalone:src/rokey_p3_manipulation \
 
 ## 기존 실습 합본 1대와 병원 벨트 진단
 
-`--amr-combined /absolute/path/to/ridgeback_ur5.usd`와 `--amr-start X Y`를 함께 주면 합본 1대를 둔다. 경로는 이전 실습과 같다. `amr_base.reference`, 팔 받침 이동, 밑동 프레임, 통짜 트레이다. 원본 병원의 `ridgeback_ur5`는 이 세션에서 비활성화한다. `--view loading`은 합본과 출구 쪽을 보여준다. 위치는 로컬 인자이며 공용 기본값으로 넣지 않는다.
+`--amr-combined /absolute/path/to/ridgeback_ur5.usd`와 `--amr-start X Y`를 함께 주면 합본 1대를 둔다. 경로는 이전 실습과 같다. `amr_base.reference`, 팔 받침 이동, 밑동 프레임, 통짜 트레이다. 원본 병원의 `ridgeback_ur5`는 이 실행에서 비활성화한다. `--view loading`은 합본과 출구 쪽을 보여준다. 위치는 로컬 인자이며 공용 기본값으로 넣지 않는다.
 
 `--conveyor-probe /absolute/path/to/probe.local.json`은 병원에 이미 있는 `IsaacConveyor` 그래프를 사용한다. 별도 직선 벨트나 물품 위치 애니메이션으로 대체하지 않는다. `spawn`과 `end`는 실측한 시작·종점 XYZ, `reroute`는 켤 분기 Boolean 속성 경로 목록, `inventory`는 측정한 전체 진열 JSON(`cells`) 경로다. `end`는 카메라 조준에만 쓰며 도착 판정에는 쓰지 않는다.
 
@@ -140,7 +144,7 @@ PYTHONPATH=sim/standalone:src/rokey_p3_manipulation python3 sim/standalone/check
 
 ## 기존 ROS 연결 검토
 
-공용 연결 코드와 현장 설정의 구분, 담당별 검토 범위는 [병원 월드 연결 로직](workcell-integration-review.md)에 있다. Draft 후보이며 기존 시각 데모의 완료를 실제 파지·이송 검증으로 확대하지 않는다.
+공용 연결 코드와 현장 설정의 구분, 담당별 검토 범위는 [병원 월드 연결 로직](workcell-integration-review.md)에 있다. 그 코드는 #490 으로 main 에 들어갔다. 기존 시각 데모의 완료를 실제 파지·이송 검증으로 확대하지 않는다.
 
 ## 중도 종료
 

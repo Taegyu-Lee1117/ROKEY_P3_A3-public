@@ -1,7 +1,7 @@
 # AMR 흡착 그리퍼 + D455
 
 `short_gripper.usd` 는 [#506](https://github.com/jaebeom/ROKEY_P3_A3/pull/506) 에서 그대로 옮긴 것이다.
-옮긴 날은 2026-09-23 이다. 재범 전결이다. 작성은 데이터비전(Opus)-P3A3/0923 이다.
+옮긴 날은 2026-09-23 이다. 재범 전결이다.
 
 | 항목 | 값 |
 | --- | --- |
@@ -24,11 +24,11 @@
 
 ## 붙일 때 끄는 것
 
-지금은 **겉모양·카메라·TCP 만** 쓴다. 진짜 흡착(SurfaceGripper)은 다음 단계다.
+v1.1.0 에서도 **겉모양·카메라·TCP 만** 쓴다. 진짜 흡착(SurfaceGripper)은 쓰지 않는다(`amr_base.GRIPPER_PRIMS_OFF`).
 
 - `short_gripper_01` 의 강체(`physics:rigidBodyEnabled=false`): 팔 링크 아래 강체가 중첩되지 않게 한다.
 - `AssemblerFixedJoint`·`Suction_Joint`(`physics:jointEnabled=false`): body0 이 이 장면에 없는 경로를 가리킨다.
 - `SurfaceGripper` 프림(비활성): 흡착은 기존 가상 흡착(거리 판정)이 한다. 그 거리는 흡착점(위 0.1555 m)에서 잰다.
 - 충돌(`physics:collisionEnabled=false`): 그리퍼 끝이 봉투를 밀지 않게 한다.
 
-Isaac 에서 붙인 결과(L3)는 **미실행**이다.
+병원 한 바퀴는 `tools/demo_v2.sh` 가 늘 `--amr-hand-camera` 를 준다. v1.0.0 회전 7(`9760d9d`)의 `demo_v2.sh` 도 이 인자를 준다. 그래서 `demo_v2.sh` 로 돈 병원 회차는 이 그리퍼를 붙인 구성이다.

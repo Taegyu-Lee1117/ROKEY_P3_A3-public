@@ -1,5 +1,8 @@
 # 병원 navigation v1 장면 갱신 (2026-09-23)
 
+> **상태: 지난 기록 (2026-09-23 기준).** 지금은 [sim README 현행 절](../README.md#지금-무엇이-현행인가-v110-병원-한-바퀴)을 따른다.
+> 이 씬은 v1.1.0 병원 한 바퀴의 씬이다. 마지막 절의 지도·앵커·zones·routes 재생성은 #523 에서 했다(`b1f8cef5`, `a05767db`).
+
 ## 출처와 파일
 
 - 작성 원본: `/home/rokey/hospital_custome/hopital_custome/hospital_navigationv1.usd` (SHA-256 `7b725f010f961faf44c510bfd86238af0c6a4bbe83d7151a99e737f6b982481a`). 경로의 `hopital_custome` 철자는 원본 그대로다.
