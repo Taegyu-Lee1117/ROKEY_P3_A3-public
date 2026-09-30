@@ -20,31 +20,7 @@ AMR 은 Nav2 로 병상까지 간다.
 
 ## 제출 요약
 
-### 1. 시스템 설계와 흐름
-
-시스템 구성은 위 그림과 [시스템 그림](docs/architecture/system-overview.md)에 있다.
-주문 한 건이 흐르는 순서는 아래와 같다.
-
-```mermaid
-flowchart TD
-    A[관제 웹에서 간호사가 약 요청] --> B[오케스트레이터가 요청 수락]
-    B --> C{조제기 재고 있음?}
-    C -- 없음 --> D[M0609 가 레일로 선반 약통을 집어 조제기에 보충<br/>약통 QR 로 장착 확인]
-    D --> E
-    C -- 있음 --> E[조제기가 약 봉투 배출]
-    E --> F[컨베이어로 창구 A1 까지 이동]
-    F --> G[AMR 손 카메라가 봉투 QR 을 읽고 주문과 대조]
-    G --> H[AMR 의 UR5 가 봉투를 집어 트레이에 싣기]
-    H --> I[Nav2 로 병상까지 주행]
-    I --> J[환자 인식표 QR 확인]
-    J --> K[협탁 보관함에 봉투 놓기]
-    K --> L[시뮬 평가기가 보관함에서 배송 확인]
-    L --> M[도크로 복귀, 다음 요청]
-```
-
-긴급 요청은 대기 중인 일반 요청보다 먼저 나간다. 진행 중인 배송은 끊지 않는다([배송 계약 v1](docs/architecture/delivery-contract-v1.md) 2.5절).
-
-### 2. 운영체제 환경
+### 운영체제 환경
 
 | 항목 | 값 |
 | --- | --- |
@@ -55,7 +31,7 @@ flowchart TD
 | 빌드 | `colcon`, Python 3.12(ROS 쪽) |
 | 웹 | Python venv(`web/backend`), FastAPI·uvicorn |
 
-### 3. 사용한 장비
+### 사용한 장비
 
 | 장비 | 사양 | 역할 |
 | --- | --- | --- |
@@ -67,21 +43,12 @@ flowchart TD
 
 자세한 사양은 [장비 목록](docs/setup/host-inventory.md)에 있다.
 
-### 4. 의존성
+### 의존성
 
-- Python 패키지: 저장소 루트의 [`requirements.txt`](requirements.txt). `pip install -r requirements.txt`.
+- Python 패키지: 저장소 루트의 [`requirements.txt`](requirements.txt). `pip install -r requirements.txt`
 - ROS 패키지: `rosdep install --from-paths src --ignore-src -y`(각 `package.xml` 기준).
 - 웹 백엔드만: [`web/backend/requirements.txt`](web/backend/requirements.txt).
 - Isaac Sim 5.1 과 로봇 자산(합본 AMR `ridgeback_ur5.usd`, M0609)은 저장소에 없다. 받는 곳은 [병원 전 구간 런카드](docs/runbooks/hospital-full.md) 0절에 있다.
-
-### 5. 사용 설명
-
-1. 빌드: `source /opt/ros/jazzy/setup.bash && colcon build && source install/setup.bash`
-2. 한 PC 기동: 아래 [병원 데모 실행](#병원-데모-실행) 4번의 `export` 뒤 `tools/demo_v2.sh up`. stage → arm → nav → stack → web 순서로 뜬다.
-3. 두 PC 기동: master01 에서 `P3_ROLES=stage P3_PEER=10.10.0.2 tools/demo_v2.sh up` 을 먼저 한다. 준비 완료 뒤 master02 에서 `P3_ROLES="arm nav stack web" P3_PEER=10.10.0.1 tools/demo_v2.sh up`([병원 월드 데모](docs/runbooks/hospital-demo.md) 10절).
-4. 주문: 관제 웹(`http://127.0.0.1:8000/nurse.html`)에서 요청하거나 `python3 tools/hospital_orders.py --out <폴더>`.
-5. 종료: `tools/demo_v2.sh down`.
-6. Isaac 없이 확인: 아래 [Isaac 없이 스텁 한 바퀴](#isaac-없이-스텁-한-바퀴).
 
 ## 무엇이 되나
 
