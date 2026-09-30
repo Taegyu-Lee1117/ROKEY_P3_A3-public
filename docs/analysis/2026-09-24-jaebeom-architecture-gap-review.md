@@ -5,7 +5,7 @@
 - 기준: `main` `c99f119`(2026-09-24). **정적 점검이다.** 코드·회차를 실행하지 않았다.
 - 방법: `docs/` 전체(architecture·adr·rfc·analysis·planning·process·policy·presentation·runbooks)를 읽고, 여섯 갈래로 코드와 대조했다.
   배송 계약 ↔ orchestrator, `sim/README.md` ↔ `sim/standalone` ↔ 어댑터, STAT 계획 ↔ 코드, `web/api.md` ↔ 백엔드 ↔ 프론트 ↔ orchestrator, 기획 12편 ↔ 코드, 런북·프로세스 ↔ 도구·CI.
-  2절의 결함 인용(P1-1, P1-4, P1-6)과 4절의 굵은 수치는 이 세션이 소스에서 직접 다시 확인했다. 그 밖의 행 번호는 갈래별 감사 인용이다.
+  2절의 결함 인용(P1-1, P1-4, P1-6)과 4절의 굵은 수치는 이 점검에서 소스로 직접 다시 확인했다. 그 밖의 행 번호는 갈래별 감사 인용이다.
 - 전제: [설계 갭 계획(9/24)](2026-09-24-design-gap-plan.md) G1–G8 과 [미결 결정표](2026-09-24-open-decisions.md)가 맡은 항목(계약 §1·§2·§7 현행화, 시스템 그림, G5 증거 등록)은 반복하지 않는다. 이 문서는 **구조·코드·도구에 반영할 것**만 더한다.
 - 이 문서는 제안이다. 구현·통과를 선언하지 않는다. 결정은 재범이 한다. 저장소에 ADR 0006 은 없다. ADR 은 0001·0002 둘뿐이다. 둘 다 proposed 다. 2절 P0-4 가 0003부터 0006까지를 제안한다.
 
@@ -133,7 +133,7 @@
 ### P1-7. 프로세스 규칙이 CI 에 없다
 
 - **위치**: `.github/workflows/ci.yml` 8–10행, `AGENTS.md` 36–43행, `.github/CODEOWNERS`, `docs/process/naming.md` 11행, `tools/git-hooks/pre-push`.
-- **현황·문제**: base 가 `main` 이 아닌 쌓은 PR 은 CI 가 안 돈다(문서가 이미 아는 구멍, agent-workflow 4번). 브랜치 접두는 강제되지 않는다(머지 이력에 `perf/`·`exp/`·`film/`·`astra/`·`cursor/`). AGENTS.md 의 네 명령에 `sim/tests`·web pytest·`ci_test_counts` 가 없어 sim·web 변경은 로컬 초록·CI 빨강이 가능하다. colcon 명령이 3벌이다(AGENTS 인자 없음, repository-layout `--base-paths src`, CI `--executor sequential`). CODEOWNERS 에 `docs/process`·`docs/runbooks`·`config`·`web` 이 없다.
+- **현황·문제**: base 가 `main` 이 아닌 쌓은 PR 은 CI 가 안 돈다(문서가 이미 아는 구멍, agent-workflow 4번). 브랜치 접두는 강제되지 않는다(머지 이력에 `perf/`·`exp/`·`film/` 과 도구 이름 접두). AGENTS.md 의 네 명령에 `sim/tests`·web pytest·`ci_test_counts` 가 없어 sim·web 변경은 로컬 초록·CI 빨강이 가능하다. colcon 명령이 3벌이다(AGENTS 인자 없음, repository-layout `--base-paths src`, CI `--executor sequential`). CODEOWNERS 에 `docs/process`·`docs/runbooks`·`config`·`web` 이 없다.
 - **제안**: `tools/check_local.sh` 하나가 CI 와 같은 순서로 다 돌리고, AGENTS.md 는 그 한 줄만 적는다. `ci.yml` 의 `branches: [main]` 필터를 뺀다(쌓은 PR 도 돈다). `changes` job 에서 `github.head_ref` 접두를 본다. CODEOWNERS 를 채운다.
 - **영향·트레이드오프**: CI 러너 사용이 는다. 쌓은 PR 에서 두 번 도는 것을 `concurrency` 가 이미 막는다.
 
@@ -167,7 +167,7 @@
 
 ## 3. 즉각 실행 가능한 액션 아이템
 
-한 항목 = PR 하나. 검증 명령은 `AGENTS.md` 네 줄 + 항목별 한 줄이다. 담당은 이 문서가 정하지 않는다. #576 카드표에서 정한다. 시점은 작전 권고(#680 댓글 5809908189)를 따른다.
+한 항목 = PR 하나. 검증 명령은 `AGENTS.md` 네 줄 + 항목별 한 줄이다. 담당은 이 문서가 정하지 않는다. #576 카드표에서 정한다. 시점은 #680 댓글 5809908189 의 권고를 따른다.
 
 **촬영 전(문서·설정·도구, 동작 불변)**
 
