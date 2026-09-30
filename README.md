@@ -11,7 +11,7 @@ AMR 은 Nav2 로 병상까지 간다.
 배송 성공은 오케스트레이터가 정하지 않는다.
 시뮬 평가기가 본 보관함 상태로 판정한다([시스템 그림](docs/architecture/system-overview.md) 4절).
 
-무엇을 만드는지는 [시나리오](docs/planning/scenario.md)가 정한다(팀 확정, #21).
+무엇을 만드는지는 [시나리오](https://github.com/jaebeom/ROKEY_P3_A3/blob/v1.1.3/docs/planning/scenario.md)가 정한다(팀 확정, #21).
 노드·토픽·역할 배치는 [시스템 그림](docs/architecture/system-overview.md)과 [배송 계약 v1](docs/architecture/delivery-contract-v1.md)에 있다.
 
 ![시스템 그림 — PC·역할·노드·토픽](docs/architecture/system-overview.svg)
@@ -22,11 +22,11 @@ AMR 은 Nav2 로 병상까지 간다.
 
 ### 시스템 아키텍처
 
-![시스템 아키텍처 — 메인 PC(웹 백엔드·ROS 2 제어·Isaac Sim·약품 DB·event_logger)와 보조 PC 의 간호사·개발자 UI](docs/images/presentation/최종_시스템아키텍처.png)
+![시스템 아키텍처 — 메인 PC(웹 백엔드·ROS 2 제어·Isaac Sim·약품 DB·event_logger)와 보조 PC 의 간호사·개발자 UI](docs/images/presentation/system-architecture.png)
 
 ### 전체 시스템 플로우 차트
 
-![전체 시스템 플로우 차트 — 주문과 조제실, 복도 주행, 병실 인계와 종료](docs/images/presentation/플로우차트.png)
+![전체 시스템 플로우 차트 — 주문과 조제실, 복도 주행, 병실 인계와 종료](docs/images/presentation/system-flowchart.png)
 
 ### 운영체제 환경
 
@@ -64,12 +64,12 @@ AMR 은 Nav2 로 병상까지 간다.
 
 | 무엇 | 결과 | 코드 | 근거 |
 | --- | --- | --- | --- |
-| 병원 전 구간 acceptance 회전 7(protocol v4, 참값 센서 집기) | attempt 14/14 PASS. 두 PC attempt 12·13 은 미실행 | `9760d9d`. 태그 [`v1.0.0`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.0.0) `a5d1107` 과 프론트 파일 5개 차이 | [v1.0.0 배포 기록](evidence/deployments/2026-09-28-jaebeom-v1-0-0.md), [리하10](docs/reha/reha-10.md) |
-| 병원 acceptance 회전 1–4(protocol v1·v2) | 61 run. PASS 51, FAIL 10(infra 6, robot 1, operator 3). 무실패 회전은 없다 | `64e5ab7`·`0b1319b`·`a4b1a4e`. 태그 [`v0.5.0`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v0.5.0) = `a4b1a4e` | [리하09](docs/reha/reha-09.md), [회전 장부](docs/reha/campaigns.md) |
+| 병원 전 구간 acceptance 회전 7(protocol v4, 참값 센서 집기) | attempt 14/14 PASS. 두 PC attempt 12·13 은 미실행 | `9760d9d`. 태그 [`v1.0.0`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.0.0) `a5d1107` 과 프론트 파일 5개 차이 | [v1.0.0 배포 기록](https://github.com/jaebeom/ROKEY_P3_A3/blob/v1.1.3/evidence/deployments/2026-09-28-jaebeom-v1-0-0.md), [리하10](https://github.com/jaebeom/ROKEY_P3_A3/blob/v1.1.3/docs/reha/reha-10.md) |
+| 병원 acceptance 회전 1–4(protocol v1·v2) | 61 run. PASS 51, FAIL 10(infra 6, robot 1, operator 3). 무실패 회전은 없다 | `64e5ab7`·`0b1319b`·`a4b1a4e`. 태그 [`v0.5.0`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v0.5.0) = `a4b1a4e` | [리하09](https://github.com/jaebeom/ROKEY_P3_A3/blob/v1.1.3/docs/reha/reha-09.md), [회전 장부](https://github.com/jaebeom/ROKEY_P3_A3/blob/v1.1.3/docs/reha/campaigns.md) |
 | M0609 보충, 레일 선택 `preferred_first`(#391) | 79회 중 ok 78(모듈 40, 원통 38). 실패 1건은 Isaac 창이 닫힌 뒤에 났다. rtf 0.974 | #391 `6246bde`. 9/21 master01 빈월드 조제실(실습21) | [#240 댓글 5754620387](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5754620387) |
-| 두 PC 분리 기동 | 회차19 계약 합격. rtf 0.711. 같은 날 한 PC 는 0.686 | `4d01333` | [시스템 그림](docs/architecture/system-overview.md) 1절, [리하05](docs/reha/reha-05.md), [#240 댓글 5797973069](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5797973069) |
-| 두 PC 분리 기동(9/24 밤) | 회차 64–66 모두 두 PC 통과. N=4, 10건 10/10, N=2. touch 0 | `fcec7a8` | [밤 일지 9/24–9/25](docs/reha/night-0925.md) |
-| 카메라 배송(`v1.1.0` 카메라 기본 설정) | `bed_a1` 1건. 봉투 카메라 파지, 환자 인식표 카메라 판독 → `AUTH_OK`, `DELIVERED`, 도크 복귀 | 후보 `05b8e28`(9/29 master02) | [실습45](docs/practice/simworld/practice-45.md) |
+| 두 PC 분리 기동 | 회차19 계약 합격. rtf 0.711. 같은 날 한 PC 는 0.686 | `4d01333` | [시스템 그림](docs/architecture/system-overview.md) 1절, [리하05](https://github.com/jaebeom/ROKEY_P3_A3/blob/v1.1.3/docs/reha/reha-05.md), [#240 댓글 5797973069](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5797973069) |
+| 두 PC 분리 기동(9/24 밤) | 회차 64–66 모두 두 PC 통과. N=4, 10건 10/10, N=2. touch 0 | `fcec7a8` | [밤 일지 9/24–9/25](https://github.com/jaebeom/ROKEY_P3_A3/blob/v1.1.3/docs/reha/night-0925.md) |
+| 카메라 배송(`v1.1.0` 카메라 기본 설정) | `bed_a1` 1건. 봉투 카메라 파지, 환자 인식표 카메라 판독 → `AUTH_OK`, `DELIVERED`, 도크 복귀 | 후보 `05b8e28`(9/29 master02) | [실습45](https://github.com/jaebeom/ROKEY_P3_A3/blob/v1.1.3/docs/practice/simworld/practice-45.md) |
 | 카메라 QR 판독 | 봉투 `ord-0001` 한 변 49–65 px, 약통 `cn-0204` 59–74 px 판독 성공. 판독률은 미측정 | `4d01333` 회차17 | [QR 판독 회차 표](docs/presentation/qr-reading-rounds.md) |
 | 빌드·L1·L2 시험 | 7 packages. 1691 tests, 0 failures, 2 skipped | `f316197`(`v1.1.0`) | main push CI Actions run 36583524338 |
 
@@ -120,7 +120,7 @@ AMR 은 Nav2 로 병상까지 간다.
 `v1.1.0` 두 마스터 분리와 휴대폰 관제를 대상으로 한다. 2026-09-30 점검 시 결과 댓글은 없었다.
 M0609 자기 충돌 gate 후보 [#805](https://github.com/jaebeom/ROKEY_P3_A3/pull/805)는 **병합 없이 닫혔다**.
 `preferred_first` 기본 설정과 자기 충돌 gate 구현·검증은 별개다.
-문서별 점검 범위와 진행 중 PR은 [문서 점검표](docs/analysis/2026-09-30-jaebeom-documentation-audit.md)에 있다.
+문서별 점검 범위와 진행 중 PR은 [문서 점검표](https://github.com/jaebeom/ROKEY_P3_A3/blob/v1.1.3/docs/analysis/2026-09-30-jaebeom-documentation-audit.md)에 있다.
 
 ## 병원 데모 실행
 
@@ -154,7 +154,7 @@ M0609 자기 충돌 gate 후보 [#805](https://github.com/jaebeom/ROKEY_P3_A3/pu
 
    - `<...>` 는 현장 값으로 바꾼다. `export` 한 같은 셸에서 점검·기동·종료를 실행한다. 명령 하나 앞에만 변수를 붙이면 다음 `env`·`cmds` 에는 전달되지 않는다.
    - `P3_SIM_SENSORS=1` 은 카메라 모드에서도 평가용 보관함 관측을 켠다. 스크립트 자체 기본값은 `0` 이다. 생략하지 않는다.
-   - protocol v4 는 참값 집기(`P3_CAMERA_POUCHES=0`)용이다. 이 값만 바꿔도 회전 7이 재현되는 것은 아니다. 코드 SHA·zones·속도·설정까지 [회전 7 기록](docs/reha/reha-10.md)의 실행 조건과 맞춰야 한다.
+   - protocol v4 는 참값 집기(`P3_CAMERA_POUCHES=0`)용이다. 이 값만 바꿔도 회전 7이 재현되는 것은 아니다. 코드 SHA·zones·속도·설정까지 [회전 7 기록](https://github.com/jaebeom/ROKEY_P3_A3/blob/v1.1.3/docs/reha/reha-10.md)의 실행 조건과 맞춰야 한다.
 5. 주문 전에 `tools/demo_window_layout.py` 와 `tools/boot_check.py` 를 돌린다(런카드 2절). `boot_check` 가 5 로 끝나면 주문을 넣지 않는다.
 6. 웹 창에서 주문을 넣는다. 런카드 2절의 예는 `ord-0001`(`bed_a1`) 한 건이다.
 7. 끝나면 같은 셸에서 `tools/demo_v2.sh down`으로 내린다. 현재 `down`은 월드·`P3_ROLES`와 무관하게 이 PC의 자체 세션(nav 포함)을 정리한다. 두 PC 실행은 각 PC에서 내린다. 잔류 0을 확인한다(런카드 0절 7).
@@ -251,8 +251,8 @@ run 을 여러 번 돌렸으면 `runs/` 아래 가장 최근 디렉토리를 본
 | [`web/`](web/README.md) | 관제 웹. 프론트 정적 페이지와 백엔드 게이트웨이. API 정본은 [`web/api.md`](web/api.md) |
 | [`config/`](config/README.md) | 배포 profile. `local/` 은 커밋하지 않는다. [카메라 배송 프로필](config/hospital-camera-delivery.sh)이 있다 |
 | [`tools/`](tools/README.md) | 기동(`demo_v2.sh`), 기동 점검(`boot_check.py`), 녹화 점검, 집계, 저장소 검사 |
-| [`experiments/`](experiments/README.md) | 실험 설계(protocol). 병원 acceptance v1–v4 와 성공 회차 입력 fixture |
-| [`evidence/`](evidence/README.md) | run 기록, 배포 기록, 증거 검토 |
+| [`experiments/`](https://github.com/jaebeom/ROKEY_P3_A3/blob/v1.1.3/experiments/README.md) | 실험 설계(protocol). 병원 acceptance v1–v4 와 성공 회차 입력 fixture |
+| [`evidence/`](https://github.com/jaebeom/ROKEY_P3_A3/blob/v1.1.3/evidence/README.md) | run 기록, 배포 기록, 증거 검토 |
 | [`tests/`](tests/README.md), [`schemas/`](schemas/README.md) | 도구 시험과 기록 형식 |
 | [`docs/`](docs/README.md) | 셋업, 계약, ADR, 런북, 회차 기록, 발표 자료 |
 
@@ -268,7 +268,7 @@ run 을 여러 번 돌렸으면 `runs/` 아래 가장 최근 디렉토리를 본
 | 이태규 | [@Taegyu-Lee1117](https://github.com/Taegyu-Lee1117) | navigation 주, simulation 부 | `dev03` |
 | 박세준 | [@parksejun12](https://github.com/parksejun12) | simulation 주 | `dev04` |
 
-- 역할별로 맡는 일은 [일정의 담당 표](docs/planning/schedule.md#담당)에 있다.
+- 역할별로 맡는 일은 [일정의 담당 표](https://github.com/jaebeom/ROKEY_P3_A3/blob/v1.1.3/docs/planning/schedule.md#담당)에 있다.
 - 마스터 PC 는 두 대다. `master01` 은 `IsaacSim14`, `master02` 는 `IsaacSim07` 이다. 둘 다 RTX 5080 Laptop 이다([장비 목록](docs/setup/host-inventory.md)).
 - PC 별칭과 IP 도 [장비 목록](docs/setup/host-inventory.md)에 있다.
 
@@ -296,11 +296,11 @@ ruff check .          # pipx install ruff==0.15.8
 
 | 알고 싶은 것 | 문서 |
 | --- | --- |
-| 무엇을 만드나 | [시나리오](docs/planning/scenario.md)(팀 확정) |
+| 무엇을 만드나 | [시나리오](https://github.com/jaebeom/ROKEY_P3_A3/blob/v1.1.3/docs/planning/scenario.md)(팀 확정) |
 | 시스템이 어떻게 생겼나 | [시스템 그림](docs/architecture/system-overview.md), [배송 계약 v1](docs/architecture/delivery-contract-v1.md), [ROS2 연동 표](docs/architecture/ros2-integration-table.md), [ADR](docs/adr/README.md) |
 | 병원 데모를 어떻게 띄우나 | [병원 전 구간 런카드](docs/runbooks/hospital-full.md), [병원 월드 데모](docs/runbooks/hospital-demo.md), [스테이지 인자](docs/architecture/stage-arguments.md) |
-| 무엇으로 합격을 판정하나 | [지표 정책](docs/policy/metrics.md), [실험 protocol](experiments/README.md), [증거](evidence/README.md) |
-| 어떤 회차가 돌았나 | [리하 회차 기록](docs/reha/README.md), [실습 기록](docs/practice/README.md) |
+| 무엇으로 합격을 판정하나 | [지표 정책](docs/policy/metrics.md), [실험 protocol](https://github.com/jaebeom/ROKEY_P3_A3/blob/v1.1.3/experiments/README.md), [증거](https://github.com/jaebeom/ROKEY_P3_A3/blob/v1.1.3/evidence/README.md) |
+| 어떤 회차가 돌았나 | [리하 회차 기록](https://github.com/jaebeom/ROKEY_P3_A3/blob/v1.1.3/docs/reha/README.md), [실습 기록](https://github.com/jaebeom/ROKEY_P3_A3/blob/v1.1.3/docs/practice/README.md) |
 | 장비·네트워크 | [우리 셋업](docs/setup/README.md), [장비 목록](docs/setup/host-inventory.md) |
 | 어떻게 일하나 | [작업 절차](docs/process/README.md), [Git 시작 가이드](docs/process/git-start-guide.md) |
 | 최종 발표 | [발표 자료](docs/presentation/README.md) |
