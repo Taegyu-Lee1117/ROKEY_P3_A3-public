@@ -119,7 +119,7 @@ run 디렉토리(`master02` `~/.ros/rokey_p3/runs/`):
 
 1. **stage 로그는 줄 순서와 시각 순서가 다르다.** stderr·stdout 이 섞여 기록된다. 실습22 stage.log 는 PLAY 줄이 558행이다. 그 뒤인 654-661행에 Kit warn 6줄이 있다. 시각으로 보면 5줄은 PLAY 앞이고, 661행 1줄만 PLAY 뒤다. **"PLAY 뒤" 는 줄 번호가 아니라 선두 UTC 타임스탬프로 자른다.**
 2. **PLAY 시각은 Kit 로그의 ms 카운터로 잰다.** `demo_v2` 의 `stage 준비` 줄은 PLAY 를 알아챈 시각이라 약 5 s 늦다.
-3. **"WARN 새 종류 0" 이라고 쓸 때는 어느 로그를 셌는지 밝힌다.** arm 만 세면 stack 의 SIGINT 줄을 놓친다([README 함정](README.md#로그-읽기-함정-920-기록마1보조-정리)과 같은 자리).
+3. **"WARN 새 종류 0" 이라고 쓸 때는 어느 로그를 셌는지 밝힌다.** arm 만 세면 stack 의 SIGINT 줄을 놓친다([README 함정](README.md#로그-읽기-함정-920-정리)과 같은 자리).
 
 ## 미실행
 

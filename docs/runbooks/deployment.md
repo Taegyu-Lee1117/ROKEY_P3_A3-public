@@ -99,7 +99,7 @@ P3_WORLD=hospital tools/demo_v2.sh down     # tmux 세션 이름으로 C-c. PID 
 tools/demo_v2.sh status                     # 남은 세션이 없는지 본다
 ```
 
-- `up` 과 같은 `P3_WORLD` 를 준다. hospital 을 빼고 내리면 tmux `p3v2-nav` 가 남은 일이 있다(마클1 9/25 회차73). 지금 `down` 은 월드와 상관없이 모든 역할 세션을 본다.
+- `up` 과 같은 `P3_WORLD` 를 준다. hospital 을 빼고 내리면 tmux `p3v2-nav` 가 남은 일이 있다(9/25 회차73). 지금 `down` 은 월드와 상관없이 모든 역할 세션을 본다.
 - 두 PC 면 나머지 PC(웹·스택·주행·팔)를 먼저 내리고 스테이지 PC 를 나중에 내린다([hospital-demo 10.4](hospital-demo.md#104-내리기)).
 - 내린 뒤 잔류 0 을 확인한다([hospital-full 0절 7](hospital-full.md#0-새-pc-에서-처음-한-번만)).
 

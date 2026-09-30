@@ -1,6 +1,6 @@
 # P3 에이전트 규칙
 
-이 저장소에서 작업하는 에이전트(Claude Code, Codex 등)의 공통 규칙. 사람도 같은 규칙을 따른다.
+이 저장소에서 작업하는 에이전트의 공통 규칙. 사람도 같은 규칙을 따른다.
 
 ## 먼저 읽을 것
 1. [README](README.md) → [에이전트 역할](docs/process/agent-workflow.md) → 작업 이슈와 관련 [계약](docs/architecture/README.md).
@@ -12,7 +12,7 @@
 ## 역할
 | 역할 | 하는 것 | 하지 않는 것 |
 | --- | --- | --- |
-| **master observer** (마스터 PC 의 Claude Code) | 지정 커밋 배포·실행·중지·롤백, 로그·수치 수집, 관측 정리 | `src/`·`sim/`·`config/`·합격선 수정, hotfix, 의존성 업그레이드 |
+| **master observer** (마스터 PC 의 관측 세션) | 지정 커밋 배포·실행·중지·롤백, 로그·수치 수집, 관측 정리 | `src/`·`sim/`·`config/`·합격선 수정, hotfix, 의존성 업그레이드 |
 | **cloud developer** (클라우드 세션) | 브랜치에서 분석·구현·테스트·PR | 현장값 추측, 자기 PR 을 사람 승인으로 표시 |
 | **reviewer** (작성자 외 팀원, 또는 [봇 머지 조건](docs/process/github-governance.md#봇-머지-조건)을 채운 봇) | 관측과 해석 구분 확인, 실패 포함 여부 확인, 계약 대조 | 에이전트 자기 평가를 승인으로 기록, 보호 경로를 사람 승인 없이 병합 |
 
