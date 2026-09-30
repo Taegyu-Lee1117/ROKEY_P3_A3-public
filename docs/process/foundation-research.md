@@ -7,7 +7,7 @@
 | 검토 축 | 자료가 지지하는 내용 | P3 적용 판단 |
 | --- | --- | --- |
 | 문서 정보 구조 | Diátaxis는 학습·작업 절차·참조·설명을 구분 | 기존 setup/process는 살리고 architecture/runbooks를 구분; 목적 없는 4분류 폴더 복제는 피함 |
-| 결정 기록 | Nygard는 맥락·결정·결과와 변경 이력을 작은 문서로 보존 | ADR은 비싼 결정만, inbox/RFC의 미확정 주장과 분리 |
+| 결정 기록 | Nygard는 맥락·결정·결과와 변경 이력을 작은 문서로 보존 | ADR은 비싼 결정만, RFC의 미확정 주장과 분리 |
 | 데이터 출처 | W3C PROV는 entity·activity·agent와 유래 관계를 표현 | artifact·run·작성자·protocol·SHA를 연결; RDF 서버 없이 JSON으로 시작 |
 | 에이전트 규칙 | Claude memory는 공통 파일 import, permissions는 별도 접근 제어 | AGENTS 한 곳 + CLAUDE import, 마스터 권한은 OS 계정/배포 경계로 보완 |
 | PR 검증 | GitHub는 required checks·review·code owner 설정을 제공 | docs-only에도 가벼운 harness, L3는 예약된 master; settings 적용은 별도 확인 |
@@ -24,7 +24,7 @@
 ## 비교한 구조
 | 대안 | 이점 | 비용·오염 위험 | 선택 |
 | --- | --- | --- | --- |
-| docs/inbox에 로그·결론을 함께 저장 | 시작이 쉬움 | 출처·버전·신뢰 상태가 섞임, binary 누적 | 사용하지 않음 |
+| docs에 로그·결론을 함께 저장 | 시작이 쉬움 | 출처·버전·신뢰 상태가 섞임, binary 누적 | 사용하지 않음 |
 | Git에 작은 manifest + 외부 raw + PR review | 코드·조건·출처 추적, 운영 부담 작음 | 외부 보존/접근·사람 리뷰 필요 | 초기 제안 |
 | 별도 실험 추적 서비스·데이터 버전 플랫폼 | 검색·집계·다수 실험 관리 확장 | 지금은 계정·저장소·서비스 운영 범위 추가 | 수작업 비용이 측정되면 ADR로 재검토 |
 

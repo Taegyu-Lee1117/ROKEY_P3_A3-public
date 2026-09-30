@@ -3,6 +3,10 @@
 병원 월드 통합이 한 바퀴 돌면, 그때부터는 실습이 아니라 **리하**다. 병원 운영을 실제처럼 꾸리고 "실제처럼 돌아가는가"로 본다([#576](https://github.com/jaebeom/ROKEY_P3_A3/issues/576), 재범 9/23).
 회차 하나 = 파일 하나(`reha-NN.md`)다. 회차 원문은 [#240](https://github.com/jaebeom/ROKEY_P3_A3/issues/240)에 둔다. 이 폴더는 그 원문을 회차 틀에 옮긴 기록이다. evidence 가 아니다.
 
+> **상태: 기록(9/23–9/28).** 이 폴더의 파일은 회차 기록이라 본문을 고치지 않는다.
+> 지금 상태(`v1.1.0`)는 [루트 README](../../README.md), 실행 절차는 [병원 전 구간 런카드](../runbooks/hospital-full.md)를 본다.
+> 2026-09-30 파일 기준으로 리하11 은 없다. 9/29 작업(#784–#789)은 L3 전이라 리하10 에 넣지 않았다([리하10](reha-10.md) 머리).
+
 ## 단계(#576)
 
 | 단계 | 무엇을 도나 | 통과 |
@@ -43,7 +47,7 @@
 
 - 창 모드·전체 한 바퀴만 돈다. 부분 회차·headless 는 리하 회차가 아니다.
 - 판정선은 결과 전에 #240 에 고정한다. 결과를 보고 고치지 않는다.
-- 회차가 끝나면 5줄 보고 → PR 세션 → #240. 이 폴더의 `reha-NN.md` 는 그 뒤에 채운다.
+- 회차가 끝나면 5줄 보고를 #240 에 올린다. 이 폴더의 `reha-NN.md` 는 그 뒤에 채운다.
 - 빈칸은 비우지 않는다. **미실행**(돌리지 않았다) / **보고되지 않았다**(받지 못했다) / **일어나지 않음**(조건이 안 됐다)으로 구분해 적는다.
 - 최종 촬영 회차는 `P3_RENDER_MAX=`(빈 값, 렌더 상한 해제)로 띄운다([병원 데모 런북](../runbooks/hospital-demo.md)).
 
@@ -64,9 +68,13 @@
 
 ## 골든 계보
 
+> **상태: 지난 기록(9/24 기준).** 골든 계보는 골든-4 `aca8840` 에서 끝난다. 골든-5 승격 기록은 없다.
+> 리하09 부터는 acceptance protocol 회전이 단위다([리하09](reha-09.md) 머리).
+> 그 뒤 릴리스는 `v0.5.0`(`a4b1a4e`), `v1.0.0`(`a5d1107`), `v1.1.0`(`f316197`)이다. 마스터 배포는 태그로만 한다([릴리즈 규칙](../planning/schedule.md#릴리즈-규칙)).
+
 골든은 SHA 하나다. 승격은 두 마스터에서 각 1바퀴가 판정선을 넘을 때만 한다(재범 결정 ①).
 
-main 반영 기준은 `66450ae` 다(9/24, 작전: PR 22개 병합). 관측: 아래 골든과 rc SHA(`aca8840`·`b40e133`·`953ff5c`·`090a976`)는 `66450ae` 의 조상이 아니다. PR 병합 커밋으로 들어갔다. `66450ae` 는 rc3 와 코드가 다르다(`src`·`sim`·`config`·`tools` 47 파일). #649 는 들어 있다. 작전 결정(9/24): #649 는 되돌리지 않는다. 10건 #5 회귀 원인은 배출 응답 경합으로 본다(시뮬통합, #240 5806153204 뒤). **`66450ae`: L3 1/2(master01)** — 회차46 통과(#240 [5807102321](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5807102321)): 5/5 · DELIVERED · AMR touch 0 · rtf 0.698 · 복도 79 s · 감속기 100 % 13줄. Play/Stop 회차는 대기. RC 는 main + #653 + #659 다(작전). 그 RC 의 마클2 10건 #6 도 대기. 둘 다 통과하면 골든-5 = RC 로 승격한다(두 마스터 규칙).
+main 반영 기준은 `66450ae` 다(9/24, PR 22개 병합). 관측: 아래 골든과 rc SHA(`aca8840`·`b40e133`·`953ff5c`·`090a976`)는 `66450ae` 의 조상이 아니다. PR 병합 커밋으로 들어갔다. `66450ae` 는 rc3 와 코드가 다르다(`src`·`sim`·`config`·`tools` 47 파일). #649 는 들어 있다. #649 는 되돌리지 않았다(9/24). 10건 #5 회귀 원인은 배출 응답 경합으로 본다(#240 5806153204 뒤). **`66450ae`: L3 1/2(master01)** — 회차46 통과(#240 [5807102321](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5807102321)): 5/5 · DELIVERED · AMR touch 0 · rtf 0.698 · 복도 79 s · 감속기 100 % 13줄. Play/Stop 회차는 대기. RC 는 main + #653 + #659 다. 그 RC 의 master02 10건 #6 도 대기. 둘 다 통과하면 골든-5 = RC 로 승격한다(두 마스터 규칙).
 
 | 골든 | SHA | 무엇을 더했나 | 확정 | 복도 `DEPARTED`→`ARRIVED`(master01) | odom 중앙(master01) | 기록 |
 | --- | --- | --- | --- | ---: | ---: | --- |
@@ -82,12 +90,12 @@ main 반영 기준은 `66450ae` 다(9/24, 작전: PR 22개 병합). 관측: 아�
 | 9/23 밤–9/24 아침 | master01 회차 24–45 · master02 같은 밤 — 골든-4, 10건 5→7→10, Play/Stop, 진열 seed, 새 clone 실측, 촬영 SHA-2 | [night-0924.md](night-0924.md) |
 | 9/24 밤–9/25 아침 | 다중 PC 실습(`fcec7a8`, 회차 64–66) 모두 두 PC 통과(N=4 · 10건 10/10 · N=2, touch 0) · 새 clone 재현 주문 PASS · 보행자 접촉은 양보 규칙(RC-4 `64e5ab7`)으로 닫힘 · 비전 v1 봉투 판독 0 프레임(참값 대체). 9/25 06:3x 아침 요약 | [night-0925.md](night-0925.md) |
 | 회차 목록(G5-1) | #240 원문 기준 회차별 실행·도구 전체 SHA · 호스트 · 결과 · 원본 위치 · 녹화 해시. 적격 판정 전 목록 | [rounds-240.md](rounds-240.md) |
-| master01 녹화 표 | 마클1 녹화 전체 SHA-256 이다. 크기다. 회차 1–47 이다. 실패 시도를 포함한다. 원본 삭제 금지 | [recordings-master01.md](recordings-master01.md) |
-| master02 녹화 표 | 마클2 녹화 100개의 전체 SHA-256 이다. 크기다. 회차 폴더다. 실행 SHA 다. 원본 삭제 금지 | [recordings-master02.md](recordings-master02.md) |
+| master01 녹화 표 | master01 녹화 전체 SHA-256 이다. 크기다. 회차 1–47 이다. 실패 시도를 포함한다. 원본 삭제 금지 | [recordings-master01.md](recordings-master01.md) |
+| master02 녹화 표 | master02 녹화 100개의 전체 SHA-256 이다. 크기다. 회차 폴더다. 실행 SHA 다. 원본 삭제 금지 | [recordings-master02.md](recordings-master02.md) |
 | acceptance campaign 장부 | 회전 1–7 별 run · PASS · FAIL(failure_class) · 누적 · 등록 못 한 attempt · 회전 7 셈 제외(9/29 갱신) | [campaigns.md](campaigns.md) |
 
 ## 검증 기록
 
 | 날짜 | 무엇 | 파일 |
 | --- | --- | --- |
-| 2026-09-23 | 병원 전체 브랜치 SHA 별 격리 build·colcon test·sim/tests(마1검증) | [verification-0923.md](verification-0923.md) |
+| 2026-09-23 | 병원 전체 브랜치 SHA 별 격리 build·colcon test·sim/tests | [verification-0923.md](verification-0923.md) |

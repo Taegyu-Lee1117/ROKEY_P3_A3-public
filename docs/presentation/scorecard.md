@@ -2,7 +2,7 @@
 
 > **기록(동결, 2026-09-28).** main `992dddb`(9/23) 기준 대응표다. `측정 중` 자리와 '다중 PC 실행 0' 등은 그 시각 기준이다. 2026-09-28 기준 사실은 [v1.0.0 배포 기록](../../evidence/deployments/2026-09-28-jaebeom-v1-0-0.md)(회전 7 14/14, 다중 PC 12 · 13 미실행) · [v0.5.0 배포 기록](../../evidence/deployments/2026-09-27-jaebeom-v0-5-0.md)(회전 1–5 63 run · PASS 53 · FAIL 10) 이다. 발표에 쓰지 않는 말은 [tech-3 근거](tech-3-sources.md) 4절이다.
 >
-> 작성 세션: 발표(Opus5.5)-P3A3/0923. 기준 `main` `992dddb`(2026-09-23). 평가 기준은 [final-presentation-evaluation.md](../reference/tutor/final-presentation-evaluation.md).
+> 기준 `main` `992dddb`(2026-09-23). 평가 기준은 [final-presentation-evaluation.md](../reference/tutor/final-presentation-evaluation.md).
 > 증거 목록 원본은 [#527](https://github.com/jaebeom/ROKEY_P3_A3/issues/527)이다. 이 표는 #527 을 세부 기준 단위로 편 것이다. 실행 원문은 [#240](https://github.com/jaebeom/ROKEY_P3_A3/issues/240).
 > **9/28(월) 18:00 증거 동결.** 9/29(화) 편집·리허설, 9/30(수) 발표. 동결 전 수치·영상 자리는 `측정 중(#527 항목명)` 으로 둔다.
 

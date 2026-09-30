@@ -19,8 +19,8 @@
 
 | 좌측 (설계) | 우측 (검증) | 어디서 |
 | --- | --- | --- |
-| 요구사항 정의 | 인수 테스트 (acceptance) | D7 (9/23), frozen protocol |
-| 시스템 요구사항 | 시스템 테스트 (**L3**) | Isaac Sim — 마스터에서 `sim/tests/` |
+| 요구사항 정의 | 인수 테스트 (acceptance) | frozen protocol `hospital-full-acceptance-v1`–`v4`, 회전 1–7 (9/25–9/28 KST) |
+| 시스템 요구사항 | 시스템 테스트 (**L3**) | Isaac Sim — 마스터에서 창 모드 전 구간 한 바퀴([병원 런카드](../runbooks/hospital-full.md)) |
 | 상위 설계 | 통합 테스트 (**L2**) | ROS 2 토픽·서비스·액션 — 패키지의 `test/` |
 | 상세 설계 | 단위 테스트 (**L1**) | 순수 로직·좌표 변환 — 패키지의 `test/` |
 
@@ -32,7 +32,7 @@
 | **Python 정적 검사** | 문법 오류, 미사용 이름, 흔한 잔버그, 줄 길이 | `ruff check .` ([설정](../../ruff.toml)) | **모든 PR** 에서 돈다. 몇 초 |
 | **L1 단위** | 물리 엔진 없는 순수 로직 — 좌표 변환, 파라미터 검증, 상태 전이 | `colcon test` | Ready·main, 코드 변경 시. Draft 는 생략 |
 | **L2 통합** | 노드 간 인터페이스 — 액션/서비스가 규격대로 응답하는지 | `colcon test` (`launch_testing`) | Ready·main, 코드 변경 시. Draft 는 생략 |
-| **L3 시스템** | Isaac Sim 시나리오 — 실제로 집어서 옮기는지 | `python.sh` ([`sim/tests/`](../../sim/tests/README.md)) | **안 돈다** |
+| **L3 시스템** | Isaac Sim 시나리오 — 실제로 집어서 옮기는지 | 마스터에서 `tools/demo_v2.sh up`([병원 런카드](../runbooks/hospital-full.md)). Isaac 씬 로드 smoke 는 `python.sh` ([`sim/tests/`](../../sim/tests/README.md)) | **안 돈다** |
 
 ROS CI(colcon L1·L2)는 colcon이 읽지 않는 경로만 바뀐 PR과 Draft에서는 건너뛴다. 판정은 [`tools/ci_changed_paths.py`](../../tools/ci_changed_paths.py)다.
 Ready로 바꾸면 `ready_for_review`로 colcon이 다시 돈다. 저장소 검사와 ruff는 문서·Draft에서도 돈다. `sim/tests/`는 `sim/`이 바뀐 때만 한 패스다. Ready·main은 usd-core를 포함한다.
@@ -73,8 +73,9 @@ self-hosted 러너를 붙이면 러너 등록과 헤드리스 디버깅에 며�
 2. 실패를 구분할 테스트를 먼저 쓴다. 문구 수정에 의미 없는 테스트는 만들지 않는다.
 3. 브랜치에서 구현하고 L1/L2 와 저장소 검사를 통과시킨다.
 4. 동작에 영향이 있으면 마스터에 후보 커밋 배포를 요청하고 L3 를 측정한다.
-5. PR 에 요구사항·테스트 결과·run·실패와 한계를 연결한다.
-6. 작성자 외 팀원 1명이 검토한다.
+5. PR 을 Draft 로 연다. 요구사항·테스트 결과·run·실패와 한계를 연결한다.
+6. 작성자 외 검토를 받는다. 사람이거나 [봇 머지 조건](github-governance.md#봇-머지-조건)을 채운 봇이다.
+   검토를 반영한 뒤 Ready 로 바꾼다([PR 흐름](github-governance.md#pr-흐름-draft-로-열고-ready-는-한-번)).
 7. 머지된 커밋을 배포하고 [배포 기록](../runbooks/deployment.md)을 남긴다.
 
 ## pilot 과 acceptance
@@ -86,7 +87,19 @@ self-hosted 러너를 붙이면 러너 등록과 헤드리스 디버깅에 며�
 
 pilot 결과로 기준을 바꿨으면 새 protocol 파일을 만든다. 옛 파일은 그대로 둔다.
 
+실제로 돈 것(2026-09-30 기준)은 이렇다. 위 D6·D7 날짜는 계획이었다.
+
+- pilot protocol 은 `pharmacy-lap-pilot-v1`(동결 9/20 KST)과 `hospital-refill-integration-pilot-v1`(동결 9/22 KST)이다.
+- 처음 동결된 병원 acceptance protocol 은 `hospital-full-acceptance-v1` 이다. 동결은 2026-09-24T23:14:44Z 다.
+- 그 뒤 v2·v3·v4 를 새 파일로 동결했다. 옛 파일은 그대로다([`experiments/protocols/`](../../experiments/protocols/README.md)).
+- 판정선은 v1·v2 가 16/16 무실패였다. v3·v4 는 회전마다 15/16(90 %) 이상이다. 재범 결정이다([#240 5854486187](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5854486187)).
+- 회전 1–4 는 `v0.5.0` 에 묶였다. 회전 7(`9760d9d`, v4)은 14/14 로 `v1.0.0` 의 근거다([campaign 장부](../reha/campaigns.md)).
+- `v1.1.0`(`f316197`) 커밋으로 돌린 acceptance 회전은 없다. `evidence/runs/` 에도 그 커밋의 run 이 없다.
+
 ## DevOps — 무엇이 들어왔고 다음은 무엇인가
+
+이 절은 2026-09-16 기준 기록이다. 그 뒤 들어온 CI 가드는 위 [CI 가드](#ci-가드--초록의-뜻) 표에 있다.
+브랜치 보호의 지금 상태는 [GitHub 적용 상태](github-governance.md#조회한-상태)에 있다.
 
 자동화는 **인터페이스를 고정하는 행위**다. 토픽 이름과 액션 규격이 정해지기 전에 자동화를 만들면,
 그것들이 바뀔 때 자동화도 같이 버려진다. 착수 순서는 **계약에 얼마나 묶여 있는지**로 정한다.
@@ -122,12 +135,12 @@ pilot 결과로 기준을 바꿨으면 새 protocol 파일을 만든다. 옛 파
 
 | 항목 | 착수 조건 | 비용 |
 | --- | --- | --- |
-| 브랜치 보호 — PR 필수, 승인 1명, 필수 검사 지정 | 지금 가능. **팀장이 GitHub UI 에서** ([절차](github-governance.md)) | 15분 |
+| 브랜치 보호 — PR 필수, 승인 1명, 필수 검사 지정 | 지금 가능. **팀장이 GitHub UI 에서** ([절차](github-governance.md)). 9/18 에 ruleset 으로 PR 필수·필수 검사가 적용됐다. 필수 승인은 0 이다([조회한 상태](github-governance.md#조회한-상태)) | 15분 |
 | L3 self-hosted runner (마스터 1) | 사이클 한 바퀴가 돈 뒤. 시연 중 GPU 점유 위험을 먼저 정리 | 반나절에서 하루 |
 | L2 launch_testing 확대 | 계약의 액션·서비스가 실제로 구현된 뒤 | 패키지마다 반나절 |
 
 필수 검사로는 `Repository and evidence checks`, `Python lint (ruff)`, `CI gate` **셋**을 건다. 모든 PR 에서 끝까지 돌기 때문이다.
-`L1 · L2 (colcon build + test)` 자체는 걸지 않는다. colcon 이 보지 않는 경로(문서, `inbox/`, `sim/`, `web/`, `tests/`)만 바뀐 PR 에서는
+`L1 · L2 (colcon build + test)` 자체는 걸지 않는다. colcon 이 보지 않는 경로(문서, `sim/`, `web/`, `tests/`)만 바뀐 PR 에서는
 경로 필터로 생략되므로, 필수로 걸면 그런 PR 이 pending 에 머문다. `CI gate` 가 그 경우를 대신 통과시킨다(#89).
 
 ## 추적과 진단

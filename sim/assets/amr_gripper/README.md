@@ -1,6 +1,6 @@
 # AMR 흡착 그리퍼 + D455
 
-`short_gripper.usd` 는 [#506](https://github.com/jaebeom/ROKEY_P3_A3/pull/506) 의 `inbox/topics/amr-gripper/gripper-only.usd` 를 그대로 옮긴 것이다.
+`short_gripper.usd` 는 [#506](https://github.com/jaebeom/ROKEY_P3_A3/pull/506) 에서 그대로 옮긴 것이다.
 옮긴 날은 2026-09-23 이다. 재범 전결이다.
 
 | 항목 | 값 |

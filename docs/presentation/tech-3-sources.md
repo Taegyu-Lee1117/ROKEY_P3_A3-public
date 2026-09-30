@@ -1,6 +1,6 @@
 # 슬라이드 3장 근거 — flowchart · 아키텍처 · 기술 스택
 
-> 작성 세션: 발표(LOQ)-P3A3/0923. 슬라이드는 [tech-3.html](tech-3.html)이고, `tutor-deck/build-tech.js` 로 만든다(`node docs/presentation/tutor-deck/build-tech.js docs/presentation`).
+> 슬라이드는 [tech-3.html](tech-3.html)이고, `tutor-deck/build-tech.js` 로 만든다(`node docs/presentation/tutor-deck/build-tech.js docs/presentation`).
 > 기준은 main `3ade960`(9/28) · v1.0 판정 구성이다. 9/29 main 변경(#784 봉투 · 병상 QR 손 카메라 판독 필수 · #790 도크 = 적재 자리 · #788 감속 0.7 m/s · #789 컨베이어 2배)은 L3 미실행이다(4절). 경로는 저장소 루트 기준이다. 살아 있는 그래프(`ros2 node list`)와의 대조는 미실행이다.
 
 ## 1. 로봇별 제어 flowchart(1쪽)

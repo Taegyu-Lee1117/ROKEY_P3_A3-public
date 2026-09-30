@@ -9,7 +9,7 @@
 | --- | --- |
 | OS / ROS 2 | Ubuntu 24.04 / Jazzy (Isaac Sim 5.1.0 이 요구하는 조합. Humble 아님) |
 | RMW | `rmw_fastrtps_cpp` (Jazzy 기본) |
-| ROS_DOMAIN_ID | 우리 조 배정 `115`-`121` 중 **115** (팀 전원 동일) |
+| ROS_DOMAIN_ID | 우리 조 배정 `115`-`121` 중 **115** (팀 전원 동일). 처음 값이다. 마스터 회차는 `P3_DOMAIN` 으로 따로 준다([도메인 규칙](#도메인-규칙)) |
 | 유선 대역 | `10.10.0.0/24` (= 넷마스크 `255.255.255.0`). 스위치 폐쇄망 |
 | 무선 | rokey3 AP. 인터넷 전용, ROS 트래픽 없음 |
 | 스위치 | TP-Link TL-SG105S-M2 (5포트 2.5G), 케이블 4개 |
@@ -185,6 +185,10 @@ ros2 daemon stop && ros2 daemon start
 **Isaac Sim 은 이 `~/.bashrc` 가 적용된 터미널에서 띄우지 않는다.** Isaac 5.1 은 내부 Python 3.11 을 쓰고
 Jazzy 는 3.12 라서 섞이면 죽는다. Isaac 용 터미널은 [`sim/README.md`](../../sim/README.md) 대로 따로 연다.
 
+마스터 회차를 `tools/demo_v2.sh` 로 띄우면 도메인은 `P3_DOMAIN` 값을 쓴다. 위 115 가 아니다([도메인 규칙](#도메인-규칙)).
+프로필 파일은 `P3_FASTDDS_PROFILE`(기본 `~/.ros/fastdds_whitelist.xml`)이다.
+스테이지에는 그 파일이 있으면 늘 넘긴다. 나머지 역할에는 두 PC 모드(`P3_PEER`)일 때만 넘긴다.
+
 ## 7. 통신 테스트
 
 같은 PC 안에서 먼저 확인한다.
@@ -267,6 +271,17 @@ ros2 topic echo /chatter_m1
   - 그 전의 `115`(통합 실행 전용) 제안은 이 결정으로 대체한다.
 - 9/17 에 `master01` 이 `116` 이었다가 `115` 로 바뀌었다.
 - 마스터 실습·시연 값과 웹 PC·개인 실험 값은 정해졌다(위). **이 문서의 전제 표는 아직이다.**
+- **9/21 이후 기록에 남은 값(관측).** 위 결정 33·43 을 바꾼다는 결정 원문은 찾지 못했다(미확인).
+  - 9/21: master02 작전 회차를 임시 도메인 121 로 돌렸다. 118 에 다른 사람의 Nav2 가 떠 있었다([#240 5755534953](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5755534953)).
+  - 9/23 오전: master02 병원 Nav2 회차가 121 이었다([#240 5787005979](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5787005979)).
+  - 9/23 저녁: master01 리하 회차1 이 131 이었다([#240 5794286637](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5794286637)).
+    두 PC 회차19 도 131 이었다([#240 5797973069](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5797973069)).
+  - 9/24: 작전의 리하 실습 계획이 두 마스터의 도메인을 131 로 적었다. 재범은 "계획 수립해서 바로 진행" 이라고 했다([#576 5808255601](https://github.com/jaebeom/ROKEY_P3_A3/issues/576#issuecomment-5808255601)).
+  - 9/27: acceptance 회차의 기동 줄에 `P3_DOMAIN=131` 이 있다([#240 5852183688](https://github.com/jaebeom/ROKEY_P3_A3/issues/240#issuecomment-5852183688)).
+  - 131 은 [전제](#전제) 표의 조 배정 범위(`115`-`121`) 밖이다.
+- `tools/demo_v2.sh` 는 도메인을 필수 변수 `P3_DOMAIN` 으로 받는다. 기본값은 없다.
+  머리 주석은 어느 값을 쓸지가 재범 결정이라고 적는다.
+  스크립트는 역할마다 `ROS_DOMAIN_ID` 를 그 값으로 준다. 위 6번의 `.bashrc` 값 115 는 그 역할들에 쓰이지 않는다.
 
 ### Isaac 과 `/clock`
 

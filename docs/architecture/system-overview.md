@@ -1,7 +1,7 @@
 # 시스템 그림 — PC ↔ 역할 ↔ 노드 ↔ 토픽 (2026-09-24)
 
 상태: **현황 기록**. 계약을 바꾸지 않는다. 기준은 main `66450ae5cb40d1216504bf11fb37f047c6939fca` 의 코드다.
-작성 세션: 발표(LOQ)-P3A3/0923. 설계 갭 계획 G4([계획](../analysis/2026-09-24-design-gap-plan.md)).
+설계 갭 계획 G4([계획](../analysis/2026-09-24-design-gap-plan.md)).
 발표 슬라이드 4장은 이 문서의 그림 파일 [system-overview.svg](system-overview.svg) 를 그대로 쓴다. 그림을 고치면 두 곳이 같이 바뀐다.
 
 ![P3 시스템 그림](system-overview.svg)
