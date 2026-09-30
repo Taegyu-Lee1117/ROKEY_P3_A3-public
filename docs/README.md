@@ -59,10 +59,10 @@
 | --- | --- | --- |
 | [배송 한 바퀴 계약 v1](architecture/delivery-contract-v1.md) | 현행(proposed 계약) | 노드 배치, 토픽·서비스·액션, 프레임, 인터락, 리셋, 판정 |
 | [QR·약 DB·카메라 계약 v1](architecture/qr-db-camera-contract-v1.md) | 현행(proposed 계약) | 계약 v1 에 더한 QR·약 DB·카메라 이름 |
-| [시스템 그림](architecture/system-overview.md) | 현황(9/24, `66450ae`) | PC ↔ 역할 ↔ 노드 ↔ 토픽 |
+| [시스템 그림](architecture/system-overview.md) | 현행(v1.1.0, #804) | PC ↔ 역할 ↔ 노드 ↔ 토픽 |
 | [ROS2 연동 표](architecture/ros2-integration-table.md) | 현황(9/25, `e9fa2e8`) | 발행자·구독자·QoS·계약 절 |
 | [예외 → 종료 상태 표](architecture/exception-outcomes-v1.md) | 현황(9/25, `874b0a3`) | 조건마다 종료 상태와 근거 줄 |
-| [스테이지 인자·기본값](architecture/stage-arguments.md) | 현황(9/24) | 병원 preset 인자와 근거 회차 |
+| [스테이지 인자·기본값](architecture/stage-arguments.md) | 현행(v1.1.0, #804) | 병원 preset 인자와 근거 회차 |
 | [QR 배치와 카메라 구성](architecture/qr-camera-layout.md) | 현황(9/23) | QR 위치·크기, D455 장착값 |
 | [계약 v1 구현 현황](architecture/delivery-contract-v1-status.md) | 현황(9/20, `d3a1fda`) | 조항별 구현 PR |
 | [관제 웹 서비스](architecture/web-console.md) | 제안 | 웹 구성. API 정본은 [`web/api.md`](../web/api.md) |
@@ -73,6 +73,8 @@
 
 목차와 결정 상태는 [adr/README](adr/README.md)에 있다.
 0001–0006 이 있다. 2026-09-30 파일 기준으로 모두 `proposed` 다.
+`0007-hospital-camera-qr-dock-at-load.md` 는 #804 로 들어온다. 상태는 `proposed` 다.
+0007 은 병원 카메라 QR 집기·인증, 도크 = 적재 자리, M0609 레일 후보 `preferred_first` 를 다룬다.
 결정 내용은 소급해 고치지 않는다. 바뀌면 새 ADR 로 대체한다.
 
 ### `policy/` — 측정과 판정
@@ -203,7 +205,7 @@
 | **합본 AMR** | Ridgeback 차체와 UR5 팔을 한 USD(`ridgeback_ur5.usd`)로 묶은 이동 로봇 |
 | **rtf** | Real-Time Factor. 시뮬 시간 ÷ 실제 시간. 1.0 이면 실시간. 장비끼리 비교하지 않는다 |
 | **master01 / dev01** | 장비 별칭. 기록에서 사람 이름 대신 쓴다. [장비 목록](setup/host-inventory.md) |
-| **observer** | 마스터 PC 의 역할. 배포·실행·수치 수집만 하고 코드를 안 고친다([AGENTS.md](../AGENTS.md)) |
+| **observer** | 마스터 PC 의 역할. 배포·실행·수치 수집만 한다. 코드를 고치지 않는다([AGENTS.md](../AGENTS.md)) |
 | **ADR / RFC** | ADR = 되돌리기 어려운 결정의 기록. RFC = 아직 결정 안 된 제안 |
 
 문서를 추가하면 이 목차의 해당 폴더 표에 같이 추가한다.
