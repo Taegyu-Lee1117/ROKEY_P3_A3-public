@@ -20,6 +20,21 @@ AMR 은 Nav2 로 병상까지 간다.
 
 ## 제출 요약
 
+### 주요 기능
+
+| 기능 | 내용 |
+| --- | --- |
+| 웹 주문·관제 | 간호사 화면(`nurse.html`)에서 병상별 약 배송을 요청한다. 개발자 화면(`index.html`)에서 단계·알람·카메라·재고를 본다. FastAPI·WebSocket |
+| 긴급 우선 | 긴급 요청은 대기 중인 일반 요청보다 먼저 나간다. 진행 중인 배송은 끊지 않는다. 도착 전 `URGENT_ARRIVING` 알람 |
+| 조제실 자동 보충 | 조제기 재고가 모자라면 레일 위 M0609 가 선반 약통을 집어 조제기에 채운다. 약통 QR 로 약품·유효기간을 확인하고, 만료 약통은 거부한다. 레일 자세는 `preferred_first` |
+| 조제·이송 | 조제기가 약 봉투를 내고, 컨베이어가 창구 A1 까지 옮긴다 |
+| 카메라 QR 확인 집기 | AMR 손 카메라(D455)가 봉투 QR 을 읽어 주문과 맞을 때만 UR5 가 흡착으로 집어 트레이에 싣는다. 트레이 클립이 주행 중 봉투를 고정한다 |
+| 병동 주행 | Nav2 로 병상 접근점까지 간다. 라이다 costmap, 사람·다른 로봇 근처 감속 |
+| 환자 확인·인계 | 환자 인식표 QR 을 읽어 주문 환자와 대조한 뒤 협탁 보관함에 봉투를 놓는다. 배송 성공은 시뮬 평가기가 보관함에서 판정한다 |
+| 기록·재고 DB | SQLite 약품 DB(약품·약통·봉투·QR 조회), `event_logger` 가 실행 이벤트·주문 결과를 JSONL 로 남긴다 |
+| 리셋·복귀 | 배송 뒤 도크 복귀. 단계형 리셋(epoch)으로 다음 임무를 받는다 |
+| 두 PC 분리 | `P3_ROLES`·`P3_PEER` 로 Isaac 과 나머지 역할을 두 PC 에 나눠 띄운다(기본은 한 PC) |
+
 ### 시스템 아키텍처
 
 ![시스템 아키텍처 — 메인 PC(웹 백엔드·ROS 2 제어·Isaac Sim·약품 DB·event_logger)와 보조 PC 의 간호사·개발자 UI](docs/images/presentation/system-architecture.png)
@@ -57,6 +72,29 @@ AMR 은 Nav2 로 병상까지 간다.
 - ROS 패키지: `rosdep install --from-paths src --ignore-src -y`(각 `package.xml` 기준).
 - 웹 백엔드만: [`web/backend/requirements.txt`](web/backend/requirements.txt).
 - Isaac Sim 5.1 과 로봇 자산(합본 AMR `ridgeback_ur5.usd`, M0609)은 저장소에 없다. 받는 곳은 [병원 전 구간 런카드](docs/runbooks/hospital-full.md) 0절에 있다.
+
+### 실행 순서
+
+1. **빌드**: `source /opt/ros/jazzy/setup.bash && colcon build && source install/setup.bash`
+2. **자산 준비**(새 PC 한 번): [병원 전 구간 런카드](docs/runbooks/hospital-full.md) 0절(웹 venv, 로봇 자산) → 1절(조제실 입력 `base.usda`·`workcell.json`).
+3. **환경 변수**: 아래 [병원 데모 실행](#병원-데모-실행) 4번의 `export` 를 한 셸에서 한다.
+4. **기동**: `tools/demo_v2.sh up`. 한 PC 가 다섯 역할을 이 순서로 띄운다.
+
+   | 순서 | 역할 | 띄우는 것 |
+   | --- | --- | --- |
+   | 1 | stage | Isaac Sim `sim/standalone/pharmacy_stage.py --preset hospital`(병원 씬·로봇·센서·`/clock`). PLAY 대기 |
+   | 2 | arm | `m0609_arm`(보충 팔). 계획 캐시 16/16 대기 |
+   | 3 | nav | `ros2 launch rokey_p3_navigation navigation.launch.py`(Nav2) |
+   | 4 | stack | `ros2 launch rokey_p3_bringup stub_loop.launch.py use_isaac_adapter:=true pharmacy_only:=false`(오케스트레이터·Isaac 어댑터·UR5 팔·QR 인식·약품 DB·event_logger) |
+   | 5 | web | 웹 백엔드 `web/backend` `app.main`(`:8000`)과 브라우저 |
+
+5. **점검**: `tools/demo_window_layout.py` → `tools/boot_check.py`. 5 로 끝나면 주문하지 않는다.
+6. **주문**: 웹 `http://127.0.0.1:8000/nurse.html` 에서 요청하거나 `python3 tools/hospital_orders.py --out <폴더>`.
+7. **종료**: `tools/demo_v2.sh down`.
+
+- 두 PC: master01 에서 `P3_ROLES=stage P3_PEER=10.10.0.2 tools/demo_v2.sh up` 을 먼저 하고, 준비가 끝나면 master02 에서 `P3_ROLES="arm nav stack web" P3_PEER=10.10.0.1 tools/demo_v2.sh up`([병원 월드 데모](docs/runbooks/hospital-demo.md) 10절).
+- Isaac 없이: `ros2 launch rokey_p3_bringup stub_loop.launch.py`([Isaac 없이 스텁 한 바퀴](#isaac-없이-스텁-한-바퀴)).
+- 기동 명령 전체는 `tools/demo_v2.sh cmds` 로 본다.
 
 ## 무엇이 되나
 
