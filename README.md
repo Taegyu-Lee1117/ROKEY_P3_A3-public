@@ -20,6 +20,14 @@ AMR 은 Nav2 로 병상까지 간다.
 
 ## 제출 요약
 
+### 시스템 아키텍처
+
+![시스템 아키텍처 — 메인 PC(웹 백엔드·ROS 2 제어·Isaac Sim·약품 DB·event_logger)와 보조 PC 의 간호사·개발자 UI](docs/images/presentation/최종_시스템아키텍처.png)
+
+### 전체 시스템 플로우 차트
+
+![전체 시스템 플로우 차트 — 주문과 조제실, 복도 주행, 병실 인계와 종료](docs/images/presentation/플로우차트.png)
+
 ### 운영체제 환경
 
 | 항목 | 값 |
