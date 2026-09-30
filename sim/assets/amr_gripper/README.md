@@ -6,9 +6,21 @@
 | 항목 | 값 |
 | --- | --- |
 | 원본 | master01 `/home/rokey/hospital_custome/Collected_gripper/gripper.usd` (세준 작성, #506) |
-| sha256 | `4ad69ced306231d3a1ca75923bbbdd3b6daf90b0574c05aedef5b703bd29dea2` (옮긴 뒤 같다) |
-| 형식 | USD crate 한 레이어, 1 m 단위, Z-up, defaultPrim `/World`, 외부 참조 없음 |
+| sha256 | `10b0508bb244c0ea4a189c0de92e4facd433ff2110ffb06249dd181d189a560a` (2026-09-30 D455 재질 수정 뒤). 옮길 때(#506) 값은 `4ad69ced306231d3a1ca75923bbbdd3b6daf90b0574c05aedef5b703bd29dea2` 다 |
+| 형식 | USD crate 한 레이어, 1 m 단위, Z-up, defaultPrim `/World`, 외부 참조 없음. 재질은 Isaac 내장 `OmniPBR.mdl`·`OmniGlass.mdl` 만 쓴다 |
 | 쓰는 곳 | `--amr-hand-camera` 일 때 붙인다. 부모는 합본 `ur_arm_wrist_3_link` 다. 프림 이름은 `/World/short_gripper_01` 이다. 코드는 `p3sim/amr_base.py` 다 |
+
+## D455 재질 수정 (2026-09-30)
+
+D455 몸체가 Isaac 에서 빨갛게 보였다.
+원인은 재질 셋(`Aluminum_Anodized`·`Aluminum_Cast`·`Plastic_ABS`)의 MDL 경로다.
+경로가 `./omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1/…` 였다.
+인터넷 주소의 `https:/` 가 빠진 상대 경로라 MDL 을 찾지 못했다.
+세 재질을 `OmniPBR.mdl` 로 바꿨다.
+색은 D455 겉모습에 맞췄다: 짙은 회색 몸체(0.12), 밝은 회색 주물(0.55), 검정 플라스틱(0.02).
+인터넷 없이도 같은 화면이 나온다.
+`sim/tests/test_canister_qr.py` 의 `test_gripper_materials_use_only_builtin_mdl` 이 다시 깨지는 것을 막는다.
+Isaac 화면 확인(L3)은 미실행이다.
 
 ## 오프라인으로 잰 값 (usd-core, Isaac 없이)
 

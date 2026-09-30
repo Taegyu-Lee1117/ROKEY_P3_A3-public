@@ -246,6 +246,20 @@ class D455Body(unittest.TestCase):
         self.assertEqual(active, [])
         self.assertTrue(self.stage.GetPrimAtPath("/Stage/M0609HandCamera").IsA(self.UsdGeom.Camera))
 
+    def test_gripper_materials_use_only_builtin_mdl(self):
+        """그리퍼·D455 재질은 Isaac 내장 MDL 이름만 쓴다.
+        9/30: D455 재질 셋이 `./omniverse-content-production…` 상대 경로라 MDL 을 못 찾아 몸체가 빨갛게 보였다
+        (인터넷 주소의 `https:/` 가 빠진 채 내보내졌다)."""
+        asset = self.Usd.Stage.Open(amr_base.gripper_usd_path())
+        sources = []
+        for prim in asset.Traverse():
+            attr = prim.GetAttribute("info:mdl:sourceAsset")
+            if attr and attr.Get() is not None:
+                sources.append((str(prim.GetPath()), attr.Get().path))
+        self.assertTrue(sources)
+        for prim, source in sources:
+            self.assertIn(source, ("OmniPBR.mdl", "OmniGlass.mdl"), prim)
+
     def test_amr_gripper_turns_off_every_d455_camera_but_colour(self):
         """합본 손목 그리퍼(amr_base.add_hand_camera)가 끄는 경로가 자산에 다 있고, 남는 카메라는 컬러 하나다."""
         asset = self.Usd.Stage.Open(amr_base.gripper_usd_path())
