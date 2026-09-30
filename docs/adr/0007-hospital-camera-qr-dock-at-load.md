@@ -71,7 +71,7 @@
   - M0609 플래너에는 팔 링크끼리의 충돌 검사가 없다(`scene_v2.py` 57·131행).
   - `P3_SIM_SENSORS` 기본 0 이면 `/evaluator/cabinet` 작성자가 없다. 런카드와 `config/hospital-camera-delivery.sh` 는 1 을 준다.
 - 재검토 조건:
-  - 카메라 구성 protocol 회전이 판정선(성공률 90% 이상)에 못 미친다.
+  - 카메라 구성 protocol 회전이 판정선에 못 미친다. 성공률 90% 는 v4 protocol 문장 그대로다(승인 아님).
   - 다른 병실·다른 도크의 반복에서 `grasp_failed`·`not_detected`·`auth_mismatch` 가 난다.
   - `preferred_first` 에서 M0609 자기 충돌이 재현된다.
 

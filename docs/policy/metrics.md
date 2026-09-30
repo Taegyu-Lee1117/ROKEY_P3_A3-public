@@ -25,8 +25,10 @@
 기준: main `f316197`(v1.1.0). 목록은 `experiments/protocols/` 다.
 
 - 병원 전 구간 acceptance 는 [hospital-full-acceptance-v4](../../experiments/protocols/hospital-full-acceptance-v4.json)다. frozen 이다(#773, 2026-09-27).
-  - 판정선: 한 회전 16 attempt 중 `attempt_success==1` 이 15개 이상(90% 이상)이면 PASS 다(purpose 7(a)).
-  - 실패마다 `failure_class`(robot·infra·operator)·`failure_cause`·`failure_evidence`·`retry_run_id` 를 run 기록에 남긴다(purpose 7(b)). 출처는 재범 결정 2026-09-27(#240 댓글 5854486187)이다.
+  - purpose 7(a) 는 「한 회전 16 attempt 중 attempt_success==1 인 attempt 가 15 개 이상(전체의 90% 이상)이면 PASS 다」라고 쓴다(v4 protocol 문장 그대로, 승인 아님).
+  - purpose 7(b) 는 실패마다 `failure_class`(robot·infra·operator)·`failure_cause`·`failure_evidence`·`retry_run_id` 를 남기라고 쓴다. protocol 이 인용한 출처는 재범 결정 2026-09-27(#240 댓글 5854486187)이다.
+  - 도구가 요구하는 것은 둘이다. `tools/evidence.py` 는 `requires_failure_classification` 인 protocol 의 실패 run 에 `failure_class`·`failure_cause` 가 없으면 거부한다(215–218행).
+  - `failure_evidence`·`retry_run_id` 는 실패 run 에서 선택이다. 네 필드 중 하나라도 성공 run 에 있으면 거부한다(219–222행).
 - 마지막 판정 회전은 v1.0.0 의 회전 7 이다(코드 `9760d9d`). v1.0.0 릴리스 본문의 "회전 7" 표:
   - master01 attempt 1–11, 14–16: 14/14 통과(#777 #778).
   - attempt 12·13: 미실행. master02 에서 돌리지 않았다.
@@ -38,7 +40,8 @@
   - [pharmacy-lap-pilot-v1](../../experiments/protocols/pharmacy-lap-pilot-v1.json)은 frozen pilot 이다(아래 절).
   - [hospital-refill-integration-pilot-v1](../../experiments/protocols/hospital-refill-integration-pilot-v1.json)은 frozen pilot 이다. run 1건이 있다.
   - hospital-full-acceptance-v1·v2·v3 은 frozen 이다. v1·v2 의 판정선은 한 회전 16/16 이다(v1 purpose 7, v4 purpose 0).
-  - v4 는 v3 의 purpose 문장 다섯 곳만 고친 판이다. 판정선·지표·attempt 구조는 v3 와 같다(v4 purpose 0). v3 를 인용한 run 은 없다.
+  - v4 purpose 0 은 v4 가 v3 의 purpose 문장 다섯 곳만 고친 판이라고 쓴다. 판정선·지표·attempt 구조는 v3 와 같다고 쓴다. v3 를 인용한 run 은 없다.
+  - 같은 purpose 0 은 §8 이 v2 와 문자 그대로 같다고도 쓴다. v4 §8 은 판정선(성공 ≥15)을 적는다. v2 §8 에는 그 문장이 없다. 두 서술은 같이 참일 수 없다. frozen 이라 고치지 않는다. 정정은 새 protocol 이다.
   - [ward-lap-b-acceptance-v1](../../experiments/protocols/ward-lap-b-acceptance-v1.json)은 proposed 다. run 이 없다.
 
 ## 지표 정의 초안

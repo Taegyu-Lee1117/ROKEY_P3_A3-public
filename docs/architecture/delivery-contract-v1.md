@@ -891,7 +891,7 @@ N 회마다 Isaac 프로세스를 통째로 재시작하는 래퍼([일정 9/19]
 
 | 항목 | 값 |
 | --- | --- |
-| 판정선(지금) | protocol `hospital-full-acceptance-v4`(frozen, #773) §4·§7. 한 회전 16 attempt 중 성공 ≥ 15(≥ 90 %)면 PASS 다. 실패마다 failure_class·원인·근거를 남긴다. 감속기는 §4(b) G1·G2 다. rtf 는 기록만 한다(§4(e)). 판정선 결정은 재범 9/27(#240 5854486187)이다 |
+| 판정선(지금) | protocol `hospital-full-acceptance-v4`(frozen, #773) §4·§7. §7(a) 는 한 회전 16 attempt 중 성공 ≥ 15(≥ 90 %)면 PASS 라고 쓴다(v4 protocol 문장 그대로, 승인 아님). §7(b) 는 실패마다 네 필드를 남기라고 쓴다. `tools/evidence.py` 가 실패 run 에 요구하는 것은 `failure_class`·`failure_cause` 둘이다([지표 정책](../policy/metrics.md#지금-기준-protocol)). 감속기는 §4(b) G1·G2 다. rtf 는 기록만 한다(§4(e)). protocol 이 인용한 출처는 재범 9/27(#240 5854486187)이다 |
 | 회전 7 (v1.0.0) | 코드 `9760d9d`, master01 attempt 1–11·14–16 14/14 성공. attempt 12·13(다중 PC)은 미실행이다. 판정표는 #771 5867873681 이다. 태그 `v1.0.0`(`a5d1107`)과의 차이는 프론트 5파일이다(릴리스 본문) |
 | v1.1.0 | `f316197` 로 돈 acceptance 회전은 없다(릴리스 본문). v1.1.0 의 새 기본(카메라 집기·도크 = 적재·근접 0.7 m/s·컨베이어 2배·`preferred_first`)은 전부 acceptance 미실행이다 |
 | 범위 | protocol v4 는 카메라 집기(`P3_CAMERA_POUCHES=1`)를 범위 밖으로 둔다(§1). fingerprint 는 `P3_SIM_SENSORS=1` 을 요구한다(§5). 그래서 v1.1.0 병원 기본 구성은 v4 의 attempt 가 아니다 |
