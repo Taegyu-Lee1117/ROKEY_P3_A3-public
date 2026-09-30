@@ -34,7 +34,7 @@ Isaac 없이 도는 시험도 둔다([sim/tests](tests/README.md)).
   - 합본 손목에 흡착 그리퍼+D455 를 붙인다(`--amr-hand-camera --camera-resolution 1280 800`). 자산은 [amr_gripper](assets/amr_gripper/README.md)다.
   - 봉투 QR(`--qr-dir`)과 약통 QR(`P3_CONTAINER_QR=1`)을 붙인다.
   - M0609 레일 후보 순서는 `preferred_first` 다(`P3_V2_RAIL_SELECT`). #797 에서 기본으로 켰다. 9/21 #391 에서는 opt-in 이었다.
-- **main 에 없는 것**: M0609 모듈 집기 레일 순서 수정, 쓴 약통 물리 끄기. 박세준 로컬 커밋 `8f106f6` 이고 push 되지 않았다.
+- **main 에 없는 것**: M0609 모듈 집기 레일 순서 수정. 쓴 약통 물리 끄기. 박세준 로컬 커밋은 `8f106f6` 이다. push 되지 않았다.
 - 감속기 근접 속도 0.7 m/s(#788)는 주행 쪽 설정이다. 이 폴더 밖이다.
 
 ```text
