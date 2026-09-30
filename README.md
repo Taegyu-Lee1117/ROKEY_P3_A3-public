@@ -77,7 +77,7 @@ AMR 은 Nav2 로 병상까지 간다.
 
 최신 릴리스는 [`v1.1.3`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.1.3)이다.
 병원 동작은 [`v1.1.0`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.1.0)(`f316197`, #797)과 같다. D455 몸체 재질만 다르다(#823).
-게시 시각과 커밋은 `gh release view v1.1.2` 로 본다.
+게시 시각과 커밋은 `gh release view v1.1.3` 로 본다.
 릴리스 목록은 `gh release list` 로 본다.
 
 ### v1.1.0 에서 바뀐 것
