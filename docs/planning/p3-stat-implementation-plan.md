@@ -6,7 +6,7 @@
 - 입력: 사용자 첨부 「P3-STAT 병실 엣지 센싱 기반 초응급 약물 드론 직배송 서브시스템」 1–8장 전체.
 - 완성도 기준: [UR5 약포지 피킹·병원 배송 구현 계획 및 원안 검토](https://github.com/jaebeom/ROKEY_P3_A3/blob/68d9d10b83b055e1b7f97fe20a83ead9644bf699/docs/planning/ur5-hospital-delivery-implementation-plan.md).
 - 저장소 검토 기준: [`68d9d10b83b055e1b7f97fe20a83ead9644bf699`](https://github.com/jaebeom/ROKEY_P3_A3/commit/68d9d10b83b055e1b7f97fe20a83ead9644bf699). 아래 현재 상태는 이 커밋의 문서와 관련 코드 경계에 대한 정적 검토다. 저장소 전체 감사나 동작 확인이 아니다.
-- v1.2 추가 검토: P3 `0ab13374096b024394e6fb1b5fb0426c7ff6b124`, Pegasus `v5.1.0`의 실제 커밋 `644da37e9d5268e5f9a34e78bdcfd57a8bab82b4`. Gemini 보고서를 1차 출처와 대조했다. 기존 기준의 전면 재감사가 아니며, 추가 근거는 §24.4에 둔다.
+- v1.2 추가 검토: P3 `0ab13374096b024394e6fb1b5fb0426c7ff6b124`, Pegasus `v5.1.0`의 실제 커밋 `644da37e9d5268e5f9a34e78bdcfd57a8bab82b4`. 외부 보고서를 1차 출처와 대조했다. 기존 기준의 전면 재감사가 아니며, 추가 근거는 §24.4에 둔다.
 - 실행 상태: **ROS/Isaac/PX4 실행, 기구 실측, 모델 학습, 약제 검증 모두 미실행**. 본 문서의 수치는 출처가 있는 제품 사양, 산술 예시, 원안 목표, 검증 예정값으로 구분한다.
 - 우선순위: 확정 시나리오 → 채택된 계약·ADR → 별도 채택할 STAT 계약 → 이 구현 제안. 기존 배송 계약도 문서상 `proposed`인 부분이 있으므로 존재 자체를 승인으로 해석하지 않는다.
 
@@ -1271,7 +1271,7 @@ STAT 장애로 기본 배송을 복구할 때는 feature를 끄고 잔여 STAT �
 | 7. Isaac·SITL | §13, §17–19 |
 | 8. 발표·Future Work | §1, §20, §22–23 |
 
-### 24.4 Gemini Pegasus 보고서 대조 및 v1.2 근거
+### 24.4 외부 Pegasus 보고서 대조 및 v1.2 근거
 
 조회일 2026-09-20. 소스 판단은 Pegasus `644da37e9d5268e5f9a34e78bdcfd57a8bab82b4` 기준이다. 논문은 모듈 구조의 근거이며 2025/2026 릴리스·이슈의 증거는 아니다. 이슈 작성자의 재현 보고도 P3에서 재현한 사실과 구분한다. [Pegasus 논문 v2](https://arxiv.org/html/2307.05263v2)
 

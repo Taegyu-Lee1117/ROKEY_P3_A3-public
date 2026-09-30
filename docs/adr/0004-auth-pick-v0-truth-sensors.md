@@ -13,7 +13,7 @@
   - 리하01 B 5794286637(3b76030): 카메라 집기 not_detected ×2.
   - 회차20 5798030004(626cb3f): grasp_failed ×2.
   - 회차31 5799937654(8e63d37): 카메라 집기 오차 0.057 m 로 한계 0.04 m 를 넘었다. grasp_failed ×2, ABORT.
-  - 41725ff 에서 QR 57 px 로 not_detected ×2 였다. 그래서 9/23 작전 결정으로 병원도 `P3_CAMERA_POUCHES=0` 이다(`tools/demo_v2.sh` 153행).
+  - 41725ff 에서 QR 57 px 로 not_detected ×2 였다. 그래서 9/23 결정으로 병원도 `P3_CAMERA_POUCHES=0` 이다(`tools/demo_v2.sh` 153행).
 - YOLO 가중치가 없고 카메라 판독률 N/M 도 없다([스코어카드](../presentation/scorecard.md) 76행).
 - 참값 센서(스테이지 `--sim-sensors`, `sim/standalone/p3sim/truth_sensors.py`)로 돈 병원 회차는 5/5 를 넘겼다. 예: 회차46 5807102321(66450ae, rtf 0.698). 10건 PASS 는 5804528593(b40e133)·5808852884(af78350)이다. **회차표에 센서 모드 칸이 없다.** 이 회차들이 참값 센서라는 것은 런북 명령과 `demo_v2.sh` 153행으로 본 추정이다.
 
