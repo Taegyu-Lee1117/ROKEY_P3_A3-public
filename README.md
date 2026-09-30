@@ -35,10 +35,10 @@ AMR 은 Nav2 로 병상까지 간다.
 
 ## 지금 상태 (2026-09-30)
 
-최신 릴리스는 [`v1.1.0`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.1.0)이다.
-태그는 main `f316197`(#797)을 가리킨다.
-릴리스 게시 시각은 2026-09-30 00:00 KST 다.
-릴리스 목록은 `gh release list` 로 본다. 상세는 `gh release view <태그>` 다.
+최신 릴리스는 [`v1.1.1`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.1.1)이다.
+동작은 [`v1.1.0`](https://github.com/jaebeom/ROKEY_P3_A3/releases/tag/v1.1.0)(`f316197`, #797)과 같다. 이 태그는 그 코드에 문서를 맞춘 제출본이다.
+게시 시각과 커밋은 `gh release view v1.1.1` 로 본다.
+릴리스 목록은 `gh release list` 로 본다.
 
 ### v1.1.0 에서 바뀐 것
 

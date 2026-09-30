@@ -38,7 +38,7 @@ clock과 frame의 단일 작성자는 [계약 가이드](../architecture/README.
   - ROS 코드 브랜치에 패키지 이름을 앞에 두지 않은 예가 있다. #788(navigation)은 `feat/governor-slow-70` 이다.
 - **태그.** 규칙은 `v<major>.<minor>.<patch>` 다([릴리즈 규칙](../planning/schedule.md#릴리즈-규칙)).
   그 밖에 pre-release `v0.5.0-rc.1` 과 자산 태그 `assets/hospital-20260918` 이 있다(`gh release list`).
-  지금 최신 릴리스는 `v1.1.0`(`f316197`)이다.
+  지금 최신 릴리스는 `v1.1.1`이다. 동작은 `v1.1.0`(`f316197`)과 같다.
 
 ## 본문에 물결표를 쓰지 않는 이유
 
